@@ -40,16 +40,71 @@ FString FTag::GetFullTag() const
 	return strBuilder.ToString();
 }
 
-bool FTag::ParseTag(const FString& source)
+FString FTag::GetParsePattern() const
 {
 	// regex pattern example, replacing tag, delimiter and min/maxvalues
 	// (?:(?:\r\n|\r|\n)?TAGID(?= |\n|$))( +(?:[DELIMITERS]*(?!#)(?:[\w!"\$-\/\:-\@\[-\`\{-\~]+)){MINVALUES,MAXVALUES})?
 	// (?:(?:\r\n|\r|\n)?#jira(?= |\n|$))( +(?:[, ]*(?!#)(?:[\w!"\$-\/\:-\@\[-\`\{-\~]+)){1,256})?
-
 	const FString TagIdParse = Definition.RegexParseOverride.IsEmpty() ? Definition.GetTagId() : Definition.RegexParseOverride;
-	const FString RegexPat = "(?:(?:\\r\\n|\\r|\\n)?(" + TagIdParse + ")(?= |\n|$))( +(?:[" + Definition.ValueDelimiter + "]*(?!#)(?:[\\w!\"\\$-\\/\\:-\\@\\[-\\`\\{-\\~]+)){" + FString::FromInt(Definition.MinValues) + "," + FString::FromInt(Definition.MaxValues) + "})?";
-	FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
-	FRegexMatcher Regex = FRegexMatcher(Pattern, source);
+	return "(?:(?:\\r\\n|\\r|\\n)?(" + TagIdParse + ")(?= |\n|$))( +(?:[" + Definition.ValueDelimiter + "]*(?!#)(?:[\\w!\"\\$-\\/\\:-\\@\\[-\\`\\{-\\~]+)){" + FString::FromInt(Definition.MinValues) + "," + FString::FromInt(Definition.MaxValues) + "})?";
+}
+
+const FRegexPattern& FTag::GetCompiledParsePattern() const
+{
+	if(!CachedParsePattern.IsSet())
+	{
+		CachedParsePattern.Emplace(GetParsePattern(), ERegexPatternFlags::CaseInsensitive);
+	}
+
+	return CachedParsePattern.GetValue();
+}
+
+bool FTag::HasValidSpan(const FString& InDescription) const
+{
+	const size_t DescriptionLen = static_cast<size_t>(InDescription.Len());
+	if(!IsEnabled() || StartPos > DescriptionLen || LastSize > DescriptionLen - StartPos)
+	{
+		return false;
+	}
+
+	// The text at StartPos must parse as this tag - a prefix check would accept a longer id sharing the prefix
+	const FString TextFromSpanStart = InDescription.Mid(static_cast<int32>(StartPos));
+	FRegexMatcher Regex = FRegexMatcher(GetCompiledParsePattern(), TextFromSpanStart);
+	if(!Regex.FindNext() || Regex.GetMatchBeginning() != 0)
+	{
+		return false;
+	}
+
+	const size_t MatchEnd = static_cast<size_t>(Regex.GetMatchEnding());
+	if(MatchEnd == LastSize)
+	{
+		return true;
+	}
+
+	// Applied tag text can hold value characters the pattern won't consume (e.g. '#'), ending the
+	// match short of LastSize. Accept if the remainder stays on this line and the span ends at a line boundary
+	if(MatchEnd > LastSize)
+	{
+		return false;
+	}
+
+	for(int32 Idx = static_cast<int32>(MatchEnd); Idx < static_cast<int32>(LastSize); ++Idx)
+	{
+		if(TextFromSpanStart[Idx] == TCHAR('\n') || TextFromSpanStart[Idx] == TCHAR('\r'))
+		{
+			return false;
+		}
+	}
+
+	const int32 CharAfterSpan = static_cast<int32>(LastSize);
+	return CharAfterSpan == TextFromSpanStart.Len()
+		|| TextFromSpanStart[CharAfterSpan] == TCHAR('\n')
+		|| TextFromSpanStart[CharAfterSpan] == TCHAR('\r');
+}
+
+bool FTag::ParseTag(const FString& source)
+{
+	FRegexMatcher Regex = FRegexMatcher(GetCompiledParsePattern(), source);
 	bool Match = Regex.FindNext();
 	if(Match)
 	{

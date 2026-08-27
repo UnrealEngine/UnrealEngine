@@ -63,8 +63,10 @@ public:
 
 	virtual const TArray<const FTag*>& GetTagsArray() const override;
 
+protected:
+	virtual FString& GetCLDescription() { return const_cast<FString&>(ChangelistService->GetCLDescription()); }
+
 private:
-	FString& GetCLDescription() { return const_cast<FString&>(ChangelistService->GetCLDescription()); }
 
 	mutable TArray<const FTag*> CachedTags;
 
@@ -73,6 +75,7 @@ private:
 	TSharedPtr<IChangelistService> ChangelistService;
 
 	void RegisterTags();
+	void ReParsePreservingPendingValues();
 	void UpdateTagsPositions(size_t changePos, int32 delta);
 };
 

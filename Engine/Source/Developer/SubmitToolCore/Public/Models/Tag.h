@@ -4,6 +4,8 @@
 
 #include "TagDefinition.h"
 #include "SCFile.h"
+#include "Internationalization/Regex.h"
+#include "Misc/Optional.h"
 
 class FTag;
 
@@ -25,6 +27,7 @@ public:
 
 	FTag(const FTag& InOther) : FTag(InOther.Definition, InOther.StartPos)
 	{
+		LastSize = InOther.LastSize;
 		TagValues = InOther.TagValues;
 		TagKeyValue = InOther.TagKeyValue;
 
@@ -35,6 +38,7 @@ public:
 
 	FTag(FTag && InOther) : FTag(InOther.Definition, InOther.StartPos)
 	{
+		LastSize = InOther.LastSize;
 		TagValues = MoveTemp(InOther.TagValues);
 		TagKeyValue = MoveTemp(InOther.TagKeyValue);
 
@@ -48,6 +52,9 @@ public:
 
 	FString GetFullTag() const;
 	bool ParseTag(const FString& source);
+
+	// True when StartPos/LastSize still point at this tag's text in the description.
+	bool HasValidSpan(const FString& InDescription) const;
 	
 	void SetValues(const FString& valuesText);
 	FString GetValuesText() const;
@@ -80,6 +87,9 @@ public:
 	size_t StartPos = std::numeric_limits<size_t>::max();
 	size_t LastSize = std::numeric_limits<size_t>::max();
 private:
+	FString GetParsePattern() const;
+	const FRegexPattern& GetCompiledParsePattern() const;
+
 	void Reset()
 	{
 		ValidationState = ETagState::Unchecked;
@@ -90,6 +100,7 @@ private:
 		OnTagUpdated.Broadcast(*this);
 	}
 
+	mutable TOptional<FRegexPattern> CachedParsePattern;
 	TArray<TCHAR const*> Delimiters;
 	TArray<FString> SplittedDelims;
 	TArray<FString> TagValues;

@@ -119,8 +119,21 @@ void FTagService::UpdateTagsInCL()
 		if(Tag.Value.bIsDirty)
 		{
 			FString& CLDescription = GetCLDescription();
-			size_t PreviousSize = Tag.Value.LastSize;
 
+			// Cached tag positions go stale when the description changes without a re-parse
+			// (e.g. an async changelist refresh); re-parse before splicing at a stale span.
+			if(!Tag.Value.HasValidSpan(CLDescription))
+			{
+				ReParsePreservingPendingValues();
+
+				if(!Tag.Value.IsEnabled())
+				{
+					ApplyTag(Tag.Value);
+					continue;
+				}
+			}
+
+			const size_t PreviousSize = Tag.Value.LastSize;
 			const FString& NewTag = Tag.Value.GetFullTag();
 
 			CLDescription.RemoveAt(Tag.Value.StartPos, PreviousSize);
@@ -149,8 +162,20 @@ void FTagService::RemoveTag(FTag& Tag)
 	{
 		UE_LOGF(LogSubmitToolDebug, Log, "Removing tag: %ls", *Tag.Definition.GetTagId());
 
-		GetCLDescription().RemoveAt(Tag.StartPos, Tag.LastSize);
-		UpdateTagsPositions(Tag.StartPos, -static_cast<int32>(Tag.LastSize));
+		FString& CLDescription = GetCLDescription();
+
+		// A stale span means every tag's span is suspect; re-parse them all so the splice and
+		// position fix-up below use real positions. Parsing disables tags whose text is gone.
+		if(!Tag.HasValidSpan(CLDescription))
+		{
+			ReParsePreservingPendingValues();
+		}
+
+		if(Tag.IsEnabled())
+		{
+			CLDescription.RemoveAt(Tag.StartPos, Tag.LastSize);
+			UpdateTagsPositions(Tag.StartPos, -static_cast<int32>(Tag.LastSize));
+		}
 
 		Tag.bIsDirty = false;
 		Tag.StartPos = std::numeric_limits<size_t>::max();
@@ -198,6 +223,26 @@ void FTagService::SetTagValues(FTag& tag, const TArray<FString>& values)
 	else
 	{
 		UpdateTagsInCL();
+	}
+}
+
+void FTagService::ReParsePreservingPendingValues()
+{
+	TMap<FString, TArray<FString>> PendingValues;
+	for(const TPair<FString, FTag>& DirtyTag : RegisteredTags)
+	{
+		if(DirtyTag.Value.bIsDirty)
+		{
+			// GetValues returns empty for a disabled tag unless bEvenIfDisabled, wiping the pending values.
+			PendingValues.Add(DirtyTag.Key, DirtyTag.Value.GetValues(true));
+		}
+	}
+
+	ParseCLDescription();
+
+	for(const TPair<FString, TArray<FString>>& Pending : PendingValues)
+	{
+		RegisteredTags[Pending.Key].SetValues(Pending.Value);
 	}
 }
 
