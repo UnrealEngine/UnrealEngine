@@ -661,7 +661,7 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 											.AutoHeight()
 											[
 												SNew(STextBlock)
-												.Text(this, &SNewClassDialog::OnGetClassPathText)
+												.Text(this, &SNewClassDialog::OnGetBlueprintClassPathText)
 											]
 
 											+SVerticalBox::Slot()
@@ -1070,6 +1070,11 @@ FText SNewClassDialog::OnGetClassPathText() const
 	return FText::FromString(NewClassPath);
 }
 
+FText SNewClassDialog::OnGetBlueprintClassPathText() const
+{
+	return FText::AsCultureInvariant(IAssetTools::Get().GetUserFacingLongPackagePath(NewClassPath));
+}
+
 void SNewClassDialog::OnClassPathTextChanged(const FText& NewText)
 {
 	NewClassPath = NewText.ToString();
@@ -1462,7 +1467,7 @@ void SNewClassDialog::UpdateInputValidity()
 			if (AssetRegistry.GetAssetByObjectPath(ObjectPath).IsValid())
 			{
 				bLastInputValidityCheckSuccessful = false;
-				LastInputValidityErrorText = FText::Format(LOCTEXT("AssetAlreadyExists", "An asset called {0} already exists in {1}."), FText::FromString(NewClassName), FText::FromString(NewClassPath));
+				LastInputValidityErrorText = FText::Format(LOCTEXT("AssetAlreadyExists", "An asset called {0} already exists in {1}."), FText::AsCultureInvariant(NewClassName), FText::AsCultureInvariant(IAssetTools::Get().GetUserFacingLongPackagePath(NewClassPath)));
 			}
 		}
 	}

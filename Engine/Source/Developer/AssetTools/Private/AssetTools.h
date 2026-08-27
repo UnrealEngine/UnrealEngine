@@ -168,6 +168,7 @@ public:
 	virtual FString GetUserFacingLongPackagePath(FStringView LongPackagePath) const override;
 	virtual FString GetUserFacingLongPackageName(FName PackageName) const override;
 	virtual FString GetUserFacingLongPackageName(const FAssetData& AssetData) const override;
+	virtual FString GetUserFacingLongPackageName(const FSoftObjectPath& ObjectPath) const override;
 	virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames) const override;
 	virtual FString GetUserFacingObjectPath(const FSoftObjectPath& ObjectPath) const override;
 	virtual TArray<FString> GetUserFacingObjectPaths(TConstArrayView<FSoftObjectPath> ObjectPaths) const override;

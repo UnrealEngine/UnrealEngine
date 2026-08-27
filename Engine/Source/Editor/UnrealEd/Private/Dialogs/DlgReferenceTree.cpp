@@ -147,16 +147,7 @@ struct FReferenceTreeDataContainer
 
 	FText GetToolTipText() const
 	{
-		if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
-		{
-			UE::Core::FVersePath VersePath = Object->GetVersePath();
-			if (VersePath.IsValid())
-			{
-				return FText::FromString(MoveTemp(VersePath).ToString());
-			}
-		}
-
-		return FText::FromString(Object->GetPathName());
+		return FText::AsCultureInvariant(FAssetToolsModule::GetModule().Get().GetUserFacingPathName(*Object));
 	}
 };
 

@@ -4,6 +4,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Widgets/Notifications/SProgressBar.h"
@@ -958,33 +960,33 @@ FText SDeleteAssetsDialog::GetReferencingAssetsEmptyText() const
 {
 	FString DiskReferences = "There Are Some Non-Displayable References\n\n";
 
-	static FName NAME_ActorLabel(TEXT("ActorLabel"));
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	const IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
 
-	for ( const FName& DiskReference : DeleteModel->GetAssetReferences() )
+	const TSet<FName>& AssetReferences = DeleteModel->GetAssetReferences();
+
+	TMap<FName, FAssetData> PackageAssets;
+	UE::AssetRegistry::GetAssetForPackages(AssetReferences.Array(), PackageAssets);
+
+	for ( const FName& DiskReference : AssetReferences )
 	{
 		FString ReferenceToAppend;
 
-		FARFilter Filter;
-		Filter.PackageNames = { DiskReference };
-		
-		TArray<FAssetData> Assets;
-		if (AssetRegistry.GetAssets(Filter, Assets))
+		if (const FAssetData* Asset = PackageAssets.Find(DiskReference))
 		{
-			for (const FAssetData& Asset : Assets)
+			if (Asset->GetOptionalOuterPathName().IsNone())
 			{
-				FString ActorLabel;
-				if (Asset.GetTagValue(NAME_ActorLabel, ActorLabel))
-				{
-					ReferenceToAppend = Asset.GetOptionalOuterPathName().ToString() + TEXT(".") + ActorLabel;
-					break;
-				}
+				ReferenceToAppend = AssetTools.GetUserFacingLongPackageName(*Asset);
+			}
+			else
+			{
+				ReferenceToAppend = FString::Printf(TEXT("%s (%s)"),
+					*AssetTools.GetUserFacingName(*Asset).ToString(),
+					*AssetTools.GetUserFacingOuterLongPackageName(*Asset));
 			}
 		}
-		
-		if (ReferenceToAppend.IsEmpty())
+		else
 		{
-			ReferenceToAppend = DiskReference.ToString();
+			ReferenceToAppend = AssetTools.GetUserFacingLongPackageName(DiskReference);
 		}
 
 		DiskReferences += ReferenceToAppend + TEXT("\n");

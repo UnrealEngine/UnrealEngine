@@ -1343,40 +1343,12 @@ FText SPropertyEditorAsset::OnGetToolTip() const
 		}
 		else if( Value.Object != nullptr )
 		{
-			UE::Core::FVersePath VersePath;
-
-			if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
-			{
-				VersePath = Value.Object->GetVersePath();
-			}
-
-			if (VersePath.IsValid())
-			{
-				ToolTipText = MoveTemp(VersePath).AsText();
-			}
-			else
-			{
-				// Display the package name which is a valid path to the object without redundant information
-				ToolTipText = FText::AsCultureInvariant(Value.Object->GetOutermost()->GetName());
-			}
+			// Display the package name which is a valid path to the object without redundant information
+			ToolTipText = FText::AsCultureInvariant(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*Value.Object->GetPackage()));
 		}
 		else if( Value.AssetData.IsValid() )
 		{
-			UE::Core::FVersePath VersePath;
-
-			if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
-			{
-				VersePath = Value.AssetData.GetVersePath();
-			}
-
-			if (VersePath.IsValid())
-			{
-				ToolTipText = MoveTemp(VersePath).AsText();
-			}
-			else
-			{
-				ToolTipText = FText::AsCultureInvariant(Value.AssetData.PackageName.ToString());
-			}
+			ToolTipText = FText::AsCultureInvariant(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(Value.AssetData));
 		}
 	}
 	else if( Result == FPropertyAccess::MultipleValues )
@@ -1386,30 +1358,7 @@ FText SPropertyEditorAsset::OnGetToolTip() const
 
 	if( ToolTipText.IsEmpty() )
 	{
-		UE::Core::FVersePath VersePath;
-
-		if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
-		{
-			FSoftObjectPath SoftObjectPath(ObjectPath.Get());
-			if (SoftObjectPath.IsValid())
-			{
-				const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-				FAssetData AssetData;
-				if (AssetRegistryModule.Get().TryGetAssetByObjectPath(SoftObjectPath, AssetData) == UE::AssetRegistry::EExists::Exists)
-				{
-					VersePath = AssetData.GetVersePath();
-				}
-			}
-		}
-
-		if (VersePath.IsValid())
-		{
-			ToolTipText = MoveTemp(VersePath).AsText();
-		}
-		else
-		{
-			ToolTipText = FText::AsCultureInvariant(ObjectPath.Get());
-		}
+		ToolTipText = FText::AsCultureInvariant(FAssetToolsModule::GetModule().Get().GetUserFacingObjectPath(FSoftObjectPath(ObjectPath.Get())));
 	}
 
 	return ToolTipText;

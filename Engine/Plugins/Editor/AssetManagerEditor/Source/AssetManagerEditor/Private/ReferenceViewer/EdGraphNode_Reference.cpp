@@ -173,12 +173,13 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 			}
 		}
 	}
+	else if (InAssetData.IsValid())
+	{
+		MainAssetName = AssetToolsModule.Get().GetUserFacingName(InAssetData).ToString();
+	}
 
 	if (NewIdentifiers.Num() == 1 )
 	{
-		static const FName NAME_ActorLabel(TEXT("ActorLabel"));
-		InAssetData.GetTagValue(NAME_ActorLabel, MainAssetName); 
-
 		// append the type so it shows up on the extra line
 		static const FTextFormat NodeTitleFmt = INVTEXT("{0}\n{1}");
 		NodeTitle = FText::Format(NodeTitleFmt, FText::FromString(MainAssetName), AssetTypeDisplayName);
@@ -471,25 +472,21 @@ void UEdGraphNode_Reference::UpdatePath()
 {
 	if (!IsCollapsed() && Identifiers.Num() == 1)
 	{
-		UE::Core::FVersePath VersePath;
-
-		if (bIsPackage && CachedAssetData.IsValid() && GetReferenceViewerGraph()->IsShowingContentVersePath())
+		if (bIsPackage && CachedAssetData.IsValid())
 		{
-			VersePath = CachedAssetData.GetVersePath();
-		}
-
-		if (!VersePath.IsValid())
-		{
-			VersePath = UE::ReferenceViewer::Private::GetRuntimeGeneratedClassVersePath(Identifiers[0]);
-		}
-
-		if (VersePath.IsValid())
-		{
-			NodeComment = MoveTemp(VersePath).ToString();
+			NodeComment = IAssetTools::Get().GetUserFacingOuterLongPackageName(CachedAssetData);
 		}
 		else
 		{
-			NodeComment = Identifiers[0].PackageName.ToString();
+			UE::Core::FVersePath VersePath = UE::ReferenceViewer::Private::GetRuntimeGeneratedClassVersePath(Identifiers[0]);
+			if (VersePath.IsValid())
+			{
+				NodeComment = MoveTemp(VersePath).ToString();
+			}
+			else
+			{
+				NodeComment = Identifiers[0].PackageName.ToString();
+			}
 		}
 	}
 	else

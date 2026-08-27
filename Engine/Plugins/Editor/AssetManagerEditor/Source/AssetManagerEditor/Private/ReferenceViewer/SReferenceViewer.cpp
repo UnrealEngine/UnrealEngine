@@ -67,7 +67,7 @@ bool DoesAssetPassSearchTextFilter(const FAssetIdentifier& InNode, const FAssetD
 	return true;
 }
 
-EAppReturnType::Type ShowAssetsNeedsToLoadMessage(const TSet<FAssetData>& UnloadedAssetsData, bool bShowingContentVersePath)
+EAppReturnType::Type ShowAssetsNeedsToLoadMessage(const TSet<FAssetData>& UnloadedAssetsData)
 {
 	FString UnloadedAssetsNames;
 
@@ -83,19 +83,7 @@ EAppReturnType::Type ShowAssetsNeedsToLoadMessage(const TSet<FAssetData>& Unload
 
 		UnloadedAssetsNames += TEXT("\n\n");
 
-		if (bShowingContentVersePath)
-		{
-			const UE::Core::FVersePath VersePath = Data.GetVersePath();
-			if (VersePath.IsValid())
-			{
-				UnloadedAssetsNames += Data.AssetClassPath.ToString();
-				UnloadedAssetsNames += TEXT(' ');
-				UnloadedAssetsNames += VersePath.ToString();
-				continue;
-			}
-		}
-
-		UnloadedAssetsNames += Data.GetFullName();
+		UnloadedAssetsNames += IAssetTools::Get().GetUserFacingFullName(Data);
 	}
 
 	if (UnloadedAssetsData.Num() > MaxAssetsShown)
@@ -1023,18 +1011,10 @@ FText SReferenceViewer::GetIdentifierSummaryText(const TArray<FAssetIdentifier>&
 
 FText SReferenceViewer::GetIdentifierText(const FAssetIdentifier& Identifier) const
 {
-	if (bShowingContentVersePath && !Identifier.GetPrimaryAssetId().IsValid() && !Identifier.IsValue())
+	if (Identifier.PackageName != NAME_None && !Identifier.IsValue())
 	{
-		TMap<FName, FAssetData> Assets;
-		UE::AssetRegistry::GetAssetForPackages({ Identifier.PackageName }, Assets);
-		if (const FAssetData* Asset = Assets.Find(Identifier.PackageName))
-		{
-			UE::Core::FVersePath VersePath = Asset->GetVersePath();
-			if (VersePath.IsValid())
-			{
-				return FText::FromString(MoveTemp(VersePath).ToString());
-			}
-		}
+		const FSoftObjectPath ObjectPath(FTopLevelAssetPath(Identifier.PackageName, Identifier.ObjectName));
+		return FText::AsCultureInvariant(IAssetTools::Get().GetUserFacingLongPackageName(ObjectPath));
 	}
 	return FText::FromString(Identifier.ToString());
 }
@@ -2145,7 +2125,7 @@ void SReferenceViewer::ReCenterGraph()
 	ReCenterGraphOnNodes( GraphEditorPtr->GetSelectedNodes() );
 }
 
-FString SReferenceViewer::GetObjectsList(EObjectsListType ObjectsListType) const
+FString SReferenceViewer::GetObjectsList(EObjectsListType ObjectsListType, bool bUserFacing) const
 {
 	FString ObjectsList;
 
@@ -2197,7 +2177,7 @@ FString SReferenceViewer::GetObjectsList(EObjectsListType ObjectsListType) const
 			
 			UE::AssetRegistry::GetAssetForPackages(AllPackageNames, Assets);
 
-			auto AppendPackageNames = [this, &ObjectsList, &Assets](const TCHAR* Title, const TArray<FName>& PackageNames)
+			auto AppendPackageNames = [&ObjectsList, &Assets, bUserFacing](const TCHAR* Title, const TArray<FName>& PackageNames)
 			{
 				if (PackageNames.IsEmpty())
 				{
@@ -2213,14 +2193,10 @@ FString SReferenceViewer::GetObjectsList(EObjectsListType ObjectsListType) const
 					ObjectsList += TEXT("    ");
 					if (const FAssetData* Asset = Assets.Find(PackageName))
 					{
-						if (bShowingContentVersePath)
+						if (bUserFacing)
 						{
-							UE::Core::FVersePath VersePath = Asset->GetVersePath();
-							if (VersePath.IsValid())
-							{
-								ObjectsList += VersePath.ToString();
-								continue;
-							}
+							ObjectsList += IAssetTools::Get().GetUserFacingPathName(*Asset);
+							continue;
 						}
 
 						ObjectsList += Asset->GetObjectPathString();
@@ -2240,19 +2216,10 @@ FString SReferenceViewer::GetObjectsList(EObjectsListType ObjectsListType) const
 
 			FString SelectedPackageString;
 			{
-				UE::Core::FVersePath VersePath;
-
-				if (bShowingContentVersePath)
+				const FAssetData* SelectedAsset = Assets.Find(SelectedPackageName);
+				if (bUserFacing && SelectedAsset)
 				{
-					if (const FAssetData* Asset = Assets.Find(SelectedPackageName))
-					{
-						VersePath = Asset->GetVersePath();
-					}
-				}
-
-				if (VersePath.IsValid())
-				{
-					SelectedPackageString = MoveTemp(VersePath).ToString();
+					SelectedPackageString = IAssetTools::Get().GetUserFacingLongPackageName(*SelectedAsset);
 				}
 				else
 				{
@@ -2271,25 +2238,25 @@ FString SReferenceViewer::GetObjectsList(EObjectsListType ObjectsListType) const
 
 void SReferenceViewer::CopyReferencedObjects()
 {
-	const FString ReferencedObjectsList = GetObjectsList(EObjectsListType::Referenced);
+	const FString ReferencedObjectsList = GetObjectsList(EObjectsListType::Referenced, /*bUserFacing*/false);
 	FPlatformApplicationMisc::ClipboardCopy(*ReferencedObjectsList);
 }
 
 void SReferenceViewer::CopyReferencingObjects()
 {
-	const FString ReferencingObjectsList = GetObjectsList(EObjectsListType::Referencing);
+	const FString ReferencingObjectsList = GetObjectsList(EObjectsListType::Referencing, /*bUserFacing*/false);
 	FPlatformApplicationMisc::ClipboardCopy(*ReferencingObjectsList);
 }
 
 void SReferenceViewer::ShowReferencedObjects()
 {
-	const FString ReferencedObjectsList = GetObjectsList(EObjectsListType::Referenced);
+	const FString ReferencedObjectsList = GetObjectsList(EObjectsListType::Referenced, /*bUserFacing*/true);
 	SGenericDialogWidget::OpenDialog(LOCTEXT("ReferencedObjectsDlgTitle", "Referenced Objects"), SNew(STextBlock).Text(FText::FromString(ReferencedObjectsList)));
 }
 
 void SReferenceViewer::ShowReferencingObjects()
 {	
-	const FString ReferencingObjectsList = GetObjectsList(EObjectsListType::Referencing);
+	const FString ReferencingObjectsList = GetObjectsList(EObjectsListType::Referencing, /*bUserFacing*/true);
 	SGenericDialogWidget::OpenDialog(LOCTEXT("ReferencingObjectsDlgTitle", "Referencing Objects"), SNew(STextBlock).Text(FText::FromString(ReferencingObjectsList)));
 }
 
@@ -2728,7 +2695,7 @@ void SReferenceViewer::ResolveReferencingProperties() const
 		// If assets need to be loaded in order to resolve properties, let the user know
 		if (!UnloadedAssetsData.IsEmpty())
 		{
-			const EAppReturnType::Type Ret = ShowAssetsNeedsToLoadMessage(UnloadedAssetsData, bShowingContentVersePath);
+			const EAppReturnType::Type Ret = ShowAssetsNeedsToLoadMessage(UnloadedAssetsData);
 			if (Ret == EAppReturnType::Cancel)
 			{
 				return;

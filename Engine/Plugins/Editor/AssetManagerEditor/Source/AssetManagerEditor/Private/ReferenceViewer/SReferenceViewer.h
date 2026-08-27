@@ -225,7 +225,7 @@ private:
 		Referencing,
 	};
 
-	FString GetObjectsList(EObjectsListType ObjectsListType) const;
+	FString GetObjectsList(EObjectsListType ObjectsListType, bool bUserFacing) const;
 
 	UObject* GetObjectFromSingleSelectedNode() const;
 	void GetPackageNamesFromSelectedNodes(TSet<FName>& OutNames) const;

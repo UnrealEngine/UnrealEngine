@@ -175,6 +175,9 @@ private:
 	/** Returns the text in the class path edit box */
 	FText OnGetClassPathText() const;
 
+	/** Returns the chosen blueprint class path, shown as a Verse path when Verse paths are enabled */
+	FText OnGetBlueprintClassPathText() const;
+
 	/** Handler for when the text in the class path edit box has changed */
 	void OnClassPathTextChanged(const FText& NewText);
 

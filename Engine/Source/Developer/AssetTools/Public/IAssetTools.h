@@ -837,6 +837,12 @@ public:
 	UE_INTERNAL virtual FString GetUserFacingLongPackageName(const FAssetData& AssetData) const = 0;
 
 	/**
+	 * Return the path to display to the user in editor UI for the package holding the given soft object path.
+	 * Attempts to convert the top level asset the path names to a Verse path if ShowingContentVersePath is true, and otherwise the package's primary asset.
+	 */
+	UE_INTERNAL virtual FString GetUserFacingLongPackageName(const FSoftObjectPath& ObjectPath) const = 0;
+
+	/**
 	 * Return the paths to display to the user in editor UI for the given long package names.
 	 * Attempts to convert the primary asset in each package to a Verse path if ShowingContentVersePath is true.
 	 * @note The array return value is guaranteed to have the same size as PackageNames.
@@ -921,13 +927,13 @@ public:
 
 	/**
 	 * Return the path to display to the user in editor UI for the package that owns the given asset.
-	 * Attempts to convert the package to a Verse path if ShowingContentVersePath is true.
+	 * Attempts to convert the asset that owns it to a Verse path if ShowingContentVersePath is true, and otherwise the package's primary asset.
 	 */
 	UE_INTERNAL virtual FString GetUserFacingOuterLongPackageName(const FAssetData& AssetData) const = 0;
 
 	/**
 	 * Return the path to display to the user in editor UI for the package that owns the given object.
-	 * Attempts to convert the package to a Verse path if ShowingContentVersePath is true.
+	 * Attempts to convert the object that owns it to a Verse path if ShowingContentVersePath is true, and otherwise the package's primary asset.
 	 */
 	UE_INTERNAL virtual FString GetUserFacingOuterLongPackageName(const UObject& Object) const = 0;
 
