@@ -3168,11 +3168,10 @@ class AUTORTFM_DISABLE FInterpreter
 
 	FOpResult RequireConcreteClassLayout(VClass& Class)
 	{
-		auto Inherited = Class.GetInherited();
-		if (Inherited.Num() > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
+		for (TWriteBarrier<VClass>& Inherited : Class.GetInherited())
 		{
-			REQUIRE_CONCRETE(Inherited[0]->NativeType.Follow());
-			UStruct* Super = Inherited[0]->GetOrCreateNativeType(Context);
+			REQUIRE_CONCRETE(Inherited->NativeType.Follow());
+			UStruct* Super = Inherited->GetOrCreateNativeType(Context);
 			if (UVerseClass* VerseSuper = Cast<UVerseClass>(Super))
 			{
 				REQUIRE_CONCRETE(VerseSuper->Shape.Get(Context));
