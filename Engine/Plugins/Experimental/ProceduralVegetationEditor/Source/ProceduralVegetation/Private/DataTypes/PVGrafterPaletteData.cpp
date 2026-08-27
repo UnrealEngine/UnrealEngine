@@ -4,7 +4,7 @@
 
 PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrafterPalette, UPVGrafterPaletteData);
 
-void UPVGrafterPaletteData::Initialize(TArray<TObjectPtr<UPVGrowthData>>&& InGrowthDataElements)
+void UPVGrafterPaletteData::Initialize(TArray<TObjectPtr<UPVData>>&& InGrowthDataElements)
 {
 	GrowthDataElements = MoveTemp(InGrowthDataElements);
 }
@@ -43,7 +43,7 @@ void UPVGrafterPaletteData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 UPCGSpatialData* UPVGrafterPaletteData::CopyInternal(FPCGContext* Context) const
 {
 	UPVGrafterPaletteData* NewData = FPCGContext::NewObject_AnyThread<UPVGrafterPaletteData>(Context);
-	TArray<TObjectPtr<UPVGrowthData>> Elements = GrowthDataElements;
+	TArray<TObjectPtr<UPVData>> Elements = GrowthDataElements;
 	NewData->Initialize(MoveTemp(Elements));
 	return NewData;
 }

@@ -18,6 +18,7 @@
 
 #include "Helpers/PVAttributesHelper.h"
 #include "Helpers/PVFoliageJSONHelper.h"
+#include "Helpers/PVImportHelpers.h"
 #include "Helpers/PVUtilities.h"
 
 #include "Utils/PVFloatRamp.h"
@@ -106,7 +107,8 @@ namespace PVGrafter
 		const TArray<PV::DistributionHelper::FAttachmentPoint>& AttachmentPoints,
 		const FPVDistributionConditionParams& DistributionConditions,
 		FRandomStream& RandomStream,
-		bool bRecomputeLightDetected
+		bool bRecomputeLightDetected,
+		FPVGraftGeometryMergeContext* InOutGeometryContext = nullptr
 	)
 	{
 		auto BudNumberAttribute = PV::FPointBudNumberAttribute::GetAttribute(OutCollection);
@@ -121,30 +123,49 @@ namespace PVGrafter
 			return;
 		}
 
-		// We extract all individual plants from the graft source as separate collections for simplicity
+		// We extract all individual plants from the graft source as separate collections for simplicity.
+		// CandidateGeometry is index-aligned with GraftSourcesExtracted; a null entry falls back to tube synthesis.
 		TArray<FPVGraftInfo> CandidateGraftData;
 		TArray<FManagedArrayCollection> GraftSourcesExtracted;
-		for (FManagedArrayCollection& Source : SourceGraftCollections)
+		TArray<const FManagedArrayCollection*> CandidateGeometry;
+		for (int32 SourceIndex = 0; SourceIndex < SourceGraftCollections.Num(); ++SourceIndex)
 		{
+			FManagedArrayCollection& Source = SourceGraftCollections[SourceIndex];
 			const PV::Facades::FMetaInfoFacade MetaInfoFacade(Source);
 			const FPVGraftInfo GraftAttributes = MetaInfoFacade.GetGraftAttributes();
+
+			const FManagedArrayCollection* SourceGeometry = (InOutGeometryContext && InOutGeometryContext->SourceGeometries
+				&& InOutGeometryContext->SourceGeometries->IsValidIndex(SourceIndex))
+				? (*InOutGeometryContext->SourceGeometries)[SourceIndex]
+				: nullptr;
+
 			if (!MetaInfoFacade.GraftEntryUseAsMask())
 			{
 				TArray<FManagedArrayCollection> IndividualPlants = FPVGrafter::ExtractIndividualPlants(Source);
+				// Only a single-plant source maps 1:1 onto its imported geometry; multi-plant sources have no per-plant split.
+				const bool bSinglePlant = IndividualPlants.Num() == 1;
 				for (FManagedArrayCollection& IndividualPlant : IndividualPlants)
 				{
 					GraftSourcesExtracted.Add(MoveTemp(IndividualPlant));
 					CandidateGraftData.Add(GraftAttributes);
+					CandidateGeometry.Add(bSinglePlant ? SourceGeometry : nullptr);
 				}
 			}
 			else
 			{
 				GraftSourcesExtracted.AddDefaulted();
 				CandidateGraftData.Add(GraftAttributes);
+				CandidateGeometry.Add(nullptr);
 			}
 		}
 
 		check(GraftSourcesExtracted.Num() > 0);
+
+		// Remaps re-key each instance's bind data to the grafted skeleton; held by value so the merge can point at them.
+		TArray<const FManagedArrayCollection*> AccumulatedGeometry;
+		TArray<TMap<int32, int32>> AccumulatedRemaps;
+		// Per-instance position scale (FPVGraftAttributes::Scale) so the merge can seat each graft's re-folded base.
+		TArray<float> AccumulatedPositionScales;
 
 		const auto IsValidCandidate = [&CandidateGraftData](int32 CandidateIndex) -> bool
 		{
@@ -269,7 +290,40 @@ namespace PVGrafter
 
 			check(GraftSourcesExtracted.Num() > 0);
 			const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
-			FPVGrafter::SetGraft(OutCollection, PickedSourceGraft, Attributes);
+
+			const FManagedArrayCollection* PickedGeometry = CandidateGeometry.IsValidIndex(PickedCandidateIndex)
+				? CandidateGeometry[PickedCandidateIndex]
+				: nullptr;
+			const bool bMergeThisGraft = InOutGeometryContext && PickedGeometry;
+
+			TMap<int32, int32> BudRemap;
+			FPVGrafter::SetGraft(OutCollection, PickedSourceGraft, Attributes, bMergeThisGraft ? &BudRemap : nullptr);
+
+			if (bMergeThisGraft)
+			{
+				AccumulatedGeometry.Add(PickedGeometry);
+				AccumulatedRemaps.Add(MoveTemp(BudRemap));
+				AccumulatedPositionScales.Add(Attributes.Scale);
+			}
+		}
+
+		if (InOutGeometryContext && InOutGeometryContext->OutMergedGeometry)
+		{
+			// Fold the host payload plus every grafted instance (each re-keyed to its grafted skeleton buds) into the
+			// single payload the Mesh Builder deforms. Returns false when nothing contributed geometry.
+			TArray<PV::ImportHelper::FGraftGeometryInstance> Instances;
+			Instances.Reserve(AccumulatedGeometry.Num());
+			for (int32 InstanceIndex = 0; InstanceIndex < AccumulatedGeometry.Num(); ++InstanceIndex)
+			{
+				PV::ImportHelper::FGraftGeometryInstance Instance;
+				Instance.Geometry = AccumulatedGeometry[InstanceIndex];
+				Instance.BudRemap = &AccumulatedRemaps[InstanceIndex];
+				Instance.PositionScale = AccumulatedPositionScales[InstanceIndex];
+				Instances.Add(Instance);
+			}
+
+			InOutGeometryContext->bMerged = PV::ImportHelper::MergeImportedGeometryPayloads(
+				InOutGeometryContext->HostGeometry, Instances, *InOutGeometryContext->OutMergedGeometry);
 		}
 
 		if (bRecomputeLightDetected)
@@ -377,7 +431,8 @@ void FPVGrafter::RescaleBranchForGraftingOnTip(FManagedArrayCollection& OutColle
 
 void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
                           const FManagedArrayCollection& SourceGraftCollection,
-                          const FPVGraftAttributes& InAttributes)
+                          const FPVGraftAttributes& InAttributes,
+                          TMap<int32, int32>* OutBudRemap)
 {
 	// Transform and set points
 	PV::Facades::FPointFacade PointFacadeOut(OutCollection);
@@ -449,6 +504,13 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 			TargetPointIndex++;
 		}
 		SourcePointIndex++;
+	}
+
+	if (OutBudRemap)
+	{
+		// The trunk root is fused into the host attachment point, so its entry here is a phantom bud with no frame:
+		// FillGraftBindData re-folds root-bound vertices onto point[1] to keep a round collar, not a flat ribbon.
+		*OutBudRemap = SourceGraftOldToNewBudNumbers;
 	}
 
 	const int32 PointFacadeOutStartIndex = PointFacadeOut.GetElementCount();
@@ -1024,7 +1086,8 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	const FPVDistributionVectorParams& VectorSettings,
 	const FPVDistributionConditionParams& DistributionConditions,
 	const int32 RandomSeed,
-	const bool bRecomputeLightDetected)
+	const bool bRecomputeLightDetected,
+	FPVGraftGeometryMergeContext* InOutGeometryContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
 
@@ -1075,7 +1138,8 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 		AttachmentPoints,
 		DistributionConditions,
 		RandomStream,
-		bRecomputeLightDetected
+		bRecomputeLightDetected,
+		InOutGeometryContext
 	);
 }
 
@@ -1088,7 +1152,8 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
                                                        const FPVDistributionVectorParams& VectorSettings,
                                                        const FPVDistributionConditionParams& DistributionConditions,
                                                        const int32 RandomSeed,
-                                                       const bool bRecomputeLightDetected)
+                                                       const bool bRecomputeLightDetected,
+                                                       FPVGraftGeometryMergeContext* InOutGeometryContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithParametricSettings);
 
@@ -1132,6 +1197,7 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 		AttachmentPoints,
 		DistributionConditions,
 		RandomStream,
-		bRecomputeLightDetected
+		bRecomputeLightDetected,
+		InOutGeometryContext
 	);
 }

@@ -917,14 +917,14 @@ void FPVDataVisualization::GrafterPaletteGridRenderer(const UPVData* InData, con
 	UMaterial* BackgroundMat = LoadObject<UMaterial>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/TextBackgroundMat.TextBackgroundMat"));
 	UMaterialInterface* TextMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/GridVisualizationTextMaterial_Inst.GridVisualizationTextMaterial_Inst"));
 	
-	const TArray<TObjectPtr<UPVGrowthData>>& Elements = Data->GetGrowthDataElements();
+	const TArray<TObjectPtr<UPVData>>& Elements = Data->GetGrowthDataElements();
 	FBox MaxSkeletonBounds(ForceInit);
 	float MaxSkeletonHeight = 0.0f;
 
 	//First Pass - Calculate bounds and horizontal and vertical padding
 	for (int32 Index = 0; Index < Elements.Num(); ++Index)
 	{
-		const UPVGrowthData* GrowthData = Elements[Index].Get();
+		const UPVData* GrowthData = Elements[Index].Get();
 		if (!GrowthData)
 		{
 			continue;
@@ -969,7 +969,7 @@ void FPVDataVisualization::GrafterPaletteGridRenderer(const UPVData* InData, con
 	//Second Pass - Render plant skeleton data
 	for (int32 Index = 0; Index < Elements.Num(); ++Index)
 	{
-		const UPVGrowthData* GrowthData = Elements[Index].Get();
+		const UPVData* GrowthData = Elements[Index].Get();
 		if (!GrowthData)
 		{
 			GridPos.X += SkeletonsHorizontalPadding;
