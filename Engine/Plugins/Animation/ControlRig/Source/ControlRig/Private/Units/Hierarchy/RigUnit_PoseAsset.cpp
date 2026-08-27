@@ -900,7 +900,7 @@ FRigUnit_PoseAssetGetRigPose_Execute()
 		const int32 BoneIndex = SourceSkeleton->GetReferenceSkeleton().FindBoneIndex(BoneKeys[KeyIndex].Name);
 		if (BoneIndex != INDEX_NONE)
 		{
-			SkeletonIndexToTransformIndex[KeyIndex] = BoneIndex + 1;
+			SkeletonIndexToTransformIndex[BoneIndex] = KeyIndex + 1;
 			
 			const int32 ParentBoneIndex = SourceSkeleton->GetReferenceSkeleton().GetParentIndex(BoneIndex);
 			if (ParentBoneIndex != INDEX_NONE)
