@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "CurveDataAbstraction.h"
 #include "IBufferedCurveModel.h"
 #include "TweenModel.h"
+#include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Math/ContiguousKeyMapping.h"
 #include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
@@ -15,7 +18,13 @@ class FCurveEditor;
 
 namespace UE::TweeningUtilsEditor
 {
-/** Recomputes all keys output values such that the curve is effectively shifted to left and right without modifying the keys' input values. */
+/**
+ * Recomputes all keys output values such that the curve is effectively shifted to left and right without modifying the keys' input values.
+ *
+ * The tangents are shifted along with the values, so this model must not be wrapped in TTangentFlatteningTweenProxy:
+ * that proxy squishes tangents by how much the selection was squished vertically, which would undo the shift.
+ * @see TEditorTweenModelNoTangentFlattening
+ */
 class FCurveTimeOffsetTweenModel : public FTweenModel, public FNoncopyable
 {
 public:
@@ -38,6 +47,21 @@ protected:
 
 	/** The state of the curves before they were blended. Created in StartBlendOperation. Used to evaluate original curve value during time shift. */
 	TMap<FCurveModelID, TUniquePtr<IBufferedCurveModel>> OriginalBlendedCurves;
+
+	/**
+	 * The key attributes as they were before the blend. Created in StartBlendOperation.
+	 * There is one entry per key of the curve, so it can be indexed with FContiguousKeys::Indices. Auto computed tangents
+	 * are excluded so the entries remain valid input for FCurveModel::SetKeyAttributes.
+	 */
+	TMap<FCurveModelID, TArray<FKeyAttributes>> OriginalKeyAttributes;
+
+private:
+
+	/**
+	 * Recomputes the blended keys' tangents from the original curve's slope at the shifted time.
+	 * Without this only the key values would follow the shift, so a curve would only keep its shape if every frame was keyed.
+	 */
+	void OffsetTangents(const FCurveEditor& InCurveEditor, double InBlendValue);
 };
 }
 

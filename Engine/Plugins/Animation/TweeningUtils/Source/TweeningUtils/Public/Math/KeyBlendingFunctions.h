@@ -153,32 +153,23 @@ TWEENINGUTILS_API double Blend_SmoothRough(double InBlendValue,
 
 /**
  * Effectively shifts the curve to the left and right without actually changing the keys' X values: the Y values are recomputed to achieve the shift.
- * 
+ *
  * Blend values of -1 or 1 shift the range a period to the left or right, respectively; the period is in (InFirstBlendedX, InLastBlendedX).
  * For example, imagine the keys formed a sin wave: a blend value of 0.5 would effectively make it cos wave.
- * Keys for which the X value would be shifted out of the blend range have their Y value clamped.
  *
  * @param InBlendValue The blend value in [-1,1] that determines the shift amount (relative to InLastBlendedX - InFirstBlendedX).
  * @param InCurrent The value of the current key to blend
  * @param InFirstBlended The minimum of all keys being blended
  * @param InLastBlended The maximum X of all keys being blended
- * @param InBeforeBlendRange The value to return if the ShiftedX <= InFirstBlendedX.
- *	Usually the X of the first key before the blended range; should be InFirstBlendedX if there is none. 
- * @param InAfterBlendRange The value to return if the InLastBlendedX <= ShiftedX.
- *	Usually the X of the first key before the blended range; should be InLastBlendedX if there is none. 
- * @param InEvaluate Evaluates the function to shift; only needs to handle X in range InBlendInfo.FirstBlended <= X InBlendInfo.LastBlended.X,
- *	unless bAllowExtrapolation is true, in which case it must handle any X value.
- * @param bAllowExtrapolation If true, InEvaluate is called for ShiftedX values outside the blended range instead of clamping to the edge.
- *	Use this when the curve has cyclic extrapolation and InEvaluate already handles out-of-range X via the curve's infinity settings.
+ * @param InEvaluate Evaluates the function to shift. Must handle any X value: keys shifted past the blended range are
+ *	sampled from the surrounding animation, and past the curve's own bounds it is the curve's extrapolation that answers.
  *
  * @return The new Y value that the current key should have.
  */
 TWEENINGUTILS_API double Blend_OffsetTime(
 	double InBlendValue, const FVector2d& InCurrent,
 	const FVector2d& InFirstBlended, const FVector2d& InLastBlended,
-	const FVector2d& InBeforeBlendRange, const FVector2d& InAfterBlendRange,
-	const TFunctionRef<double(double X)>& InEvaluate,
-	bool bAllowExtrapolation = false
+	const TFunctionRef<double(double X)>& InEvaluate
 	);
 
 /**

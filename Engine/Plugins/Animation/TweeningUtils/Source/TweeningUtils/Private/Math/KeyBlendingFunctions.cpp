@@ -320,9 +320,7 @@ double Blend_SmoothRough(double InBlendValue, const FVector2d& InBeforeCurrent, 
 double Blend_OffsetTime(
 	double InBlendValue, const FVector2d& InCurrent,
 	const FVector2d& InFirstBlended, const FVector2d& InLastBlended,
-	const FVector2d& InBeforeBlendRange, const FVector2d& InAfterBlendRange,
-	const TFunctionRef<double(double X)>& InEvaluate,
-	bool bAllowExtrapolation
+	const TFunctionRef<double(double X)>& InEvaluate
 	)
 {
 	if (FMath::IsNearlyZero(InBlendValue))
@@ -335,27 +333,10 @@ double Blend_OffsetTime(
 	const double ShiftAmount = Period * InBlendValue;
 	const double ShiftedX = InCurrent.X - ShiftAmount; // For function g to shift f to the right by a, g(x) := f(x - a).
 
-	const auto BlendEdge = [&ShiftedX](const FVector2d& Border, const FVector2d& BeyondBorder)
-	{
-		const double ExceedAmount = ShiftedX - Border.X;
-		const double BlendEdgeToNext = BeyondBorder.X - Border.X;
-		const double BlendValue = FMath::IsNearlyZero(BlendEdgeToNext) ? 1.0 : FMath::Min(1.0, ExceedAmount / (BlendEdgeToNext));
-		const double RemappedBlendValue = BlendValue * 2.0 - 1.0; // [0,1] to [-1, 1]
-		return Blend_ControlsToTween(RemappedBlendValue, Border, BeyondBorder);
-	};
-
-	// If ShiftedX lies to the left or right of blended range of X values, use the Y value of the key to the left or right of the blended range, respectively.
-	// Previous implementations would wrap around (i.e. evaluating it as mathematically periodic function) but that does not make any sense for animators.
-	// When bAllowExtrapolation is true (e.g. cyclic curves), delegate to InEvaluate which handles the curve's infinity settings correctly.
-	if (ShiftedX >= InLastBlended.X)
-	{
-		return bAllowExtrapolation ? InEvaluate(ShiftedX) : BlendEdge(InLastBlended, InAfterBlendRange);
-	}
-	if (ShiftedX <= InFirstBlended.X)
-	{
-		return bAllowExtrapolation ? InEvaluate(ShiftedX) : BlendEdge(InFirstBlended, InBeforeBlendRange);
-	}
-
+	// InEvaluate samples the whole curve, not just the blended range, so keys shifted past the selection take on the real
+	// values of the surrounding animation; past the curve's own bounds its extrapolation (cyclic, constant, ...) answers.
+	// Earlier implementations faded to the neighbouring key instead, which collapsed the entire selection onto a single
+	// value as soon as the shift exceeded the selection's length.
 	return InEvaluate(ShiftedX);
 }
 

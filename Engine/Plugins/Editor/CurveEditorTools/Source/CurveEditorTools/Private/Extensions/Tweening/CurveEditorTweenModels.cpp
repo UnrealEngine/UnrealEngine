@@ -42,9 +42,8 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 	AddCurveTweenable.template operator()<EBlendFunction::EasyEase>();
 	AddCurveTweenable.template operator()<EBlendFunction::BlendRelative>();
 	Result.Emplace(
-		MakeUnique<TEditorTweenModel<FCurveTimeOffsetTweenModel>>(
-			InCurveEditor,			// TTransactionalTweenModelProxy
-			InCurveEditor,		// TTangentFlatteningTweenProxy
+		MakeUnique<TEditorTweenModelNoTangentFlattening<FCurveTimeOffsetTweenModel>>(
+			InCurveEditor,		// TTransactionalTweenModelProxy
 			InCurveEditor		// FCurveTimeOffsetTweenModel
 			),
 		FTweenModelDisplayInfo(EBlendFunction::TimeOffset)
