@@ -33,6 +33,8 @@ class UMockAI : public UObject
 
 	virtual ~UMockAI() override;
 
+	virtual void BeginDestroy() override;
+
 	FTestTickHelper TickHelper;
 
 	UPROPERTY()

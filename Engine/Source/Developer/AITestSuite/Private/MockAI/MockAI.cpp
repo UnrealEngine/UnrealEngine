@@ -46,11 +46,16 @@ UMockAI::UMockAI(const FObjectInitializer& ObjectInitializer)
 UMockAI::~UMockAI()
 {
 	TickHelper.Owner.Reset();
+}
 
+void UMockAI::BeginDestroy()
+{
 	if (Actor != nullptr)
 	{
 		Actor->Destroy();
 	}
+
+	Super::BeginDestroy();
 }
 
 void UMockAI::SetEnableTicking(bool bShouldTick)
