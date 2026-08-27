@@ -571,9 +571,9 @@ public:
 			int32 ValidMinY = MinY;
 			int32 ValidMaxX = MaxX;
 			int32 ValidMaxY = MaxY;
-			EditLayerHeightDataCache.Read(ValidMinX, ValidMinY, ValidMaxX, ValidMaxY, Data);
+			const bool bHasData = EditLayerHeightDataCache.Read(ValidMinX, ValidMinY, ValidMaxX, ValidMaxY, Data);
 
-			if (ValidMinX > ValidMaxX || ValidMinY > ValidMaxY)
+			if (!bHasData || ValidMinX > ValidMaxX || ValidMinY > ValidMaxY)
 			{
 				// The bounds don't intersect any data, so we skip applying the ramp entirely
 				return;
