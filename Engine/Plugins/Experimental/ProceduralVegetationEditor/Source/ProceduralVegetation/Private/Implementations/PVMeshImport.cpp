@@ -106,7 +106,9 @@ namespace PV::MeshImport
 				*OutMeshCollection.FindOrAddAttributeTyped<FString>(MaterialPathAttributeName, FGeometryCollection::MaterialGroup);
 			for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
 			{
-				const UMaterialInterface* Material = StaticMaterials.IsValidIndex(MaterialIndex) ? StaticMaterials[MaterialIndex].MaterialInterface : nullptr;
+				const UMaterialInterface* Material = StaticMaterials.IsValidIndex(MaterialIndex)
+					? ToRawPtr(StaticMaterials[MaterialIndex].MaterialInterface)
+					: nullptr;
 				MaterialPaths[MaterialIndex] = Material ? Material->GetPathName() : TEXT("None");
 			}
 		}
