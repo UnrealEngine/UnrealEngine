@@ -9,7 +9,8 @@
 #include "PropertyInterfaceEditorStyle.h"
 #include "PropertyEditorModule.h"
 #include "VerseAssetCompileToolbar.h"
-#include "VerseAssetCustomizations.h"
+#include "VerseAssetCustomization.h"
+#include "VerseMaterialLikeCustomization.h"
 #include "VerseLogging.h"
 
 
@@ -53,7 +54,10 @@ void FVerseAssetsEditorModule::StartupModule()
 
 	if (GIsEditor && !IsRunningCommandlet())
 	{
-		FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").RegisterCustomPropertyTypeLayout(FName("Assets_asset"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseAssetCustomization::MakeInstance));
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyEditorModule.RegisterCustomPropertyTypeLayout(FName("Assets_material"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseMaterialLikeCustomization::MakeInstance));
+		PropertyEditorModule.RegisterCustomPropertyTypeLayout(FName("Assets_texture"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseMaterialLikeCustomization::MakeInstance));
+		PropertyEditorModule.RegisterCustomPropertyTypeLayout(FName("Assets_asset"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseAssetCustomization::MakeInstance));
 
 		FVerseCompileToolbar::Register();
 	}
@@ -75,7 +79,10 @@ void FVerseAssetsEditorModule::ShutdownModule()
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
 		// StaticClass can fail here for verse classes
-		FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").UnregisterCustomPropertyTypeLayout(FName("Assets_asset"));
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyEditorModule.UnregisterCustomPropertyTypeLayout(FName("Assets_material"));
+		PropertyEditorModule.UnregisterCustomPropertyTypeLayout(FName("Assets_texture"));
+		PropertyEditorModule.UnregisterCustomPropertyTypeLayout(FName("Assets_asset"));
 	}
 }
 
