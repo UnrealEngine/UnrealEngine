@@ -229,6 +229,30 @@ private:
 };
 
 USTRUCT()
+struct FRigVMEdGraphSchemaAction_NewComment : public FEdGraphSchemaAction
+{
+	GENERATED_BODY()
+
+public:
+
+	static FName StaticGetTypeId()
+	{
+		static const FLazyName Type("FRigVMEdGraphSchemaAction_NewComment");
+		return Type;
+	}
+	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
+
+	UE_API FRigVMEdGraphSchemaAction_NewComment();
+
+	virtual bool IsA(const FName& InType) const override
+	{
+		return InType == GetTypeId();
+	}
+
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode) override;
+};
+
+USTRUCT()
 struct FRigVMEdGraphSchemaAction_Event : public FEdGraphSchemaAction
 {
 	GENERATED_BODY()
