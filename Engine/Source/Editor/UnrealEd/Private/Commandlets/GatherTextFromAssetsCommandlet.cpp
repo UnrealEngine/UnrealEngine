@@ -20,6 +20,7 @@
 #include "Engine/World.h"
 #include "Framework/Commands/Commands.h"
 #include "GatherTextMetaDataHelper.h"
+#include "GatherTextPathMatcher.h"
 #include "HAL/FileManager.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"

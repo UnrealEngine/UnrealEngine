@@ -5,6 +5,7 @@
 #include "Algo/Transform.h"
 #include "Algo/Unique.h"
 #include "Async/ParallelFor.h"
+#include "GatherTextPathMatcher.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMath.h"
 #include "Internationalization/InternationalizationMetadata.h"

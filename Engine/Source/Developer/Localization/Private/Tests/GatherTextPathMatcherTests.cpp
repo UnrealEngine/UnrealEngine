@@ -2,7 +2,7 @@
 
 #if WITH_TESTS
 
-#include "Commandlets/GatherTextCommandletBase.h"
+#include "GatherTextPathMatcher.h"
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"

@@ -4,6 +4,7 @@
 
 #include "Commandlets/Commandlet.h"
 #include "GatherTextMetaDataHelper.h"
+#include "GatherTextPathMatcher.h"
 #include "HAL/PlatformCrt.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"

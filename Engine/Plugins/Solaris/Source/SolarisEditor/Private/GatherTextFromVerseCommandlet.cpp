@@ -2,6 +2,7 @@
 
 #include "GatherTextFromVerseCommandlet.h"
 
+#include "GatherTextPathMatcher.h"
 #include "Internationalization/InternationalizationMetadata.h"
 #include "ISolarisEditorModule.h"
 #include "Logging/LogMacros.h"
