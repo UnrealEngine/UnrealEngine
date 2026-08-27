@@ -810,6 +810,11 @@ void SSourceControlChangelistsWidget::Tick(const FGeometry& AllottedGeometry, co
 		{
 			RefreshItemPath(*Entry.Value);
 		}
+
+		for (const TSharedPtr<IChangelistTreeItem>& Item : FileListNodes)
+		{
+			RefreshItemPath(*static_cast<IFileViewTreeItem*>(Item.Get()));
+		}
 	}
 
 	// If requested timestamps were gathered in background.
