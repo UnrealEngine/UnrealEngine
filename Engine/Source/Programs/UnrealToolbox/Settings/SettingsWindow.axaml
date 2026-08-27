@@ -36,7 +36,7 @@
 			<ui:FANavigationView.PaneHeader>
 				<Button Width="82" Height="56" Padding="8 4" Margin="4 0 10 0" ToolTip.Tip="Open menu">
 					<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-						<Image Source="/Resources/UnrealEngineLogo.png" Width="42" Height="42" Stretch="Uniform"/>
+						<Image Source="/Resources/Toolbox.png" Width="42" Height="42" Stretch="Uniform"/>
 						<TextBlock Text="v" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 					</StackPanel>
 					<Button.Flyout>

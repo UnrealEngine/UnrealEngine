@@ -90,7 +90,7 @@ project_dir="$(cd "$script_dir/../.." && pwd -P)"
 engine_dir="$(cd "$project_dir/../../.." && pwd -P)"
 plist_template="$script_dir/Info.plist.template"
 entitlements="$script_dir/Entitlements.plist"
-icon_source="$engine_dir/Source/Runtime/Launch/Resources/Mac/UnrealEngine.icns"
+icon_source="$project_dir/Resources/Toolbox.icns"
 build_version_source="$engine_dir/Build/Build.version"
 
 action=""
