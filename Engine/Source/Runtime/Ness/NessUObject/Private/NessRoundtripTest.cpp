@@ -341,7 +341,7 @@ struct FMemoryPropertyBatchBindings
 
 struct FMemoryBatch
 {
-	TArray64<uint8>				Data;
+	FUObjectPacket				Packet;
 	TArray<FStructId>			RuntimeIds; // To avoid reindexing schema FType
 	FMemoryPropertyBatch		Properties;
 };
@@ -349,9 +349,9 @@ struct FMemoryBatch
 class FMemoryBatchLoader
 {
 public:
-	FMemoryBatchLoader(const FCustomBindings& Customs, FMemoryView Data, TConstArrayView<FStructId> RuntimeIds)
+	FMemoryBatchLoader(const FCustomBindings& Customs, const FUObjectPacket& Packet, TConstArrayView<FStructId> RuntimeIds)
 	{
-		FByteReader It(Data);
+		FByteReader It(Packet);
 
 		auto ExpectMagic = [&It] (uint32 Magic) {
 			It.SkipAlignmentPadding<uint64>();
@@ -772,29 +772,23 @@ static uint32 RoundtripText(
 class FBatchTextRoundtripper
 {
 public:
-	FBatchTextRoundtripper(FMemoryView Data, ESchemaFormat InFormat, EMarkupFormat InMarkupFormat)
+	FBatchTextRoundtripper(const FUObjectPacket& Packet, ESchemaFormat InFormat, EMarkupFormat InMarkupFormat)
 	: Format(InFormat)
 	, MarkupFormat(InMarkupFormat)
 	{
-		const uint8* Begin = static_cast<const uint8*>(Data.GetData());
-		const uint8* End = Begin + Data.GetSize();
-
-		FUObjectPacketToc Toc;
-		Toc.Read(Data, Format);
-
 		// Read FNames when using Stable Names (InMemoryNames packets have no names section)
 		if (Format == ESchemaFormat::StableNames)
 		{
-			FByteReader It = Toc.GetNameStream(Begin, End);
+			FByteReader It = Packet.GetNameStream();
 			Names = ReadStableNames(It);
 		}
 
-		const FSchemaBatch* SavedSchemas = ValidateSchemas(Toc.GetSchemas(Begin));
+		const FSchemaBatch* SavedSchemas = ValidateSchemas(Packet.GetSchemas());
 		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
 
 		// Read objects
 		{
-			FByteReader It = Toc.GetValueStream(Begin, End);
+			FByteReader It = Packet.GetValueStream();
 			while (uint64 NumBytes = It.GrabVarIntU())
 			{
 				FByteReader ObjIt(It.GrabSlice(NumBytes));
@@ -806,7 +800,7 @@ public:
 
 		// Read default instances stored on the side, keyed by object index
 		{
-			FByteReader It = Toc.GetDefaultInstanceStream(Begin, End);
+			FByteReader It = Packet.GetDefaultInstanceStream();
 			while (uint64 NumBytes = It.GrabVarIntU())
 			{
 				FByteReader InstanceIt(It.GrabSlice(NumBytes));
@@ -818,7 +812,7 @@ public:
 
 		// Read property bags stored on the side
 		{
-			FByteReader It = Toc.GetPropertyBagStream(Begin, End);
+			FByteReader It = Packet.GetPropertyBagStream();
 			while (uint64 NumBytes = It.GrabVarIntU())
 			{
 				FByteReader BagIt(It.GrabSlice(NumBytes));
@@ -1498,16 +1492,16 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 	{
 		FBatchSaver Batch(Customs.Overlay, GUObjectArray.GetObjectArrayNum());
 		SaveNess(Batch, Instances);
-		Plain.Data = Batch.Write(/* out */ &Plain.RuntimeIds);
+		Plain.Packet = Batch.Write(/* out */ &Plain.RuntimeIds);
 
 		if (EnumHasAnyFlags(PrintFlags, EPrint::Yaml))
 		{
-			FBatchTextRoundtripper MemoryBatch(MakeMemoryView(Plain.Data), ESchemaFormat::InMemoryNames, EMarkupFormat::Yaml);
+			FBatchTextRoundtripper MemoryBatch(Plain.Packet, ESchemaFormat::InMemoryNames, EMarkupFormat::Yaml);
 			NumTextDiffs += MemoryBatch.RoundtripTextForDiffTest(Instances);
 		}
 		if (EnumHasAnyFlags(PrintFlags, EPrint::Json))
 		{
-			FBatchTextRoundtripper MemoryBatch(MakeMemoryView(Plain.Data), ESchemaFormat::InMemoryNames, EMarkupFormat::Json);
+			FBatchTextRoundtripper MemoryBatch(Plain.Packet, ESchemaFormat::InMemoryNames, EMarkupFormat::Json);
 			NumTextDiffs += MemoryBatch.RoundtripTextForDiffTest(Instances);
 		}
 	}
@@ -1516,7 +1510,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 	uint32 NumNessDiffs = 0;
 	{
 		UE_LOGFMT(LogNessUObject, Display, "Loading UObjects from Ness...");
-		FMemoryBatchLoader Batch(Customs.Overlay, MakeMemoryView(Plain.Data), Plain.RuntimeIds);
+		FMemoryBatchLoader Batch(Customs.Overlay, Plain.Packet, Plain.RuntimeIds);
 		LoadNess(Batch, Instances);
 
 		// Diff original vs UE::Ness
@@ -1563,7 +1557,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 			}
 		}
 		GNessDiff.Str = NessDiffPaths.GetData();
-		UE_LOGFMT(LogNessUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using Ness{DiffText}", NumNessDiffs, Instances.Num(), Plain.Data.NumBytes() / 1024, NessDiffPaths.ToString());
+		UE_LOGFMT(LogNessUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using Ness{DiffText}", NumNessDiffs, Instances.Num(), Plain.Packet.GetSize() / 1024, NessDiffPaths.ToString());
 		for (const FInstance* Instance : GNessDiff.Instances)
 		{
 			StringifyUObjectToJsonFile(Instance->Orig);
