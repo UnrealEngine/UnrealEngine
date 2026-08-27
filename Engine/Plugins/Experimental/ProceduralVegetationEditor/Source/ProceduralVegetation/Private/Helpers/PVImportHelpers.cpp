@@ -11,6 +11,8 @@
 #include "Helpers/PVDynamicMeshHelpers.h"
 #include "Helpers/PVUtilities.h"
 
+#include "Facades/PVAttributesNames.h"
+
 #include "Engine/StaticMesh.h"
 
 namespace PV::ImportHelper
@@ -37,7 +39,8 @@ namespace PV::ImportHelper
 		InGeometryCollection.CopyTo(&InOutManagedArrayCollection);
 	}
 
-	static void AppendGeometryFromManagedArrayCollection(FGeometryCollection& InOutGeometryCollection, const FManagedArrayCollection& InManagedArrayCollection)
+	// Returns false if AppendGeometry rejected the source, in which case no geometry or material was added.
+	static bool AppendGeometryFromManagedArrayCollection(FGeometryCollection& InOutGeometryCollection, const FManagedArrayCollection& InManagedArrayCollection)
 	{
 		TArray<FName> GroupsToSkip;
 		GroupsToSkip.Reserve(InManagedArrayCollection.GroupNames().Num());
@@ -83,8 +86,343 @@ namespace PV::ImportHelper
 				}
 			}
 		}
+
+		return bHasCopiedGeometry;
+	}
+
+	// A minimal bind-time frame read back from a payload's PVBindPose: position + orthonormal basis + scale.
+	struct FSourceBindFrame
+	{
+		FVector3f Position = FVector3f::ZeroVector;
+		FVector3f Tangent = FVector3f::ForwardVector;
+		FVector3f Up = FVector3f::UpVector;
+		FVector3f Binormal = FVector3f::RightVector;
+		float Scale = 1.0f;
+		bool bValid = false;
+	};
+
+	// SetGraft fuses the graft's trunk root into the host attachment rather than adding it as a grafted point, so its
+	// remapped bud has no current frame; the root is the unique bind-pose entry at BranchPointIndex 0, point[1] the next.
+	static bool FindSourceRootAndFirstPoint(
+		const FManagedArrayCollection& InSource,
+		int32& OutRootBud, FSourceBindFrame& OutRootFrame,
+		int32& OutFirstBud, FSourceBindFrame& OutFirstFrame)
+	{
+		const PV::FBindPoseBudNumberAttributeConstView BudNumbers = PV::FBindPoseBudNumberAttribute::FindAttribute(InSource);
+		const PV::FBindPosePositionAttributeConstView Positions = PV::FBindPosePositionAttribute::FindAttribute(InSource);
+		const PV::FBindPoseScaleAttributeConstView Scales = PV::FBindPoseScaleAttribute::FindAttribute(InSource);
+		const PV::FBindPoseTangentAttributeConstView Tangents = PV::FBindPoseTangentAttribute::FindAttribute(InSource);
+		const PV::FBindPoseUpAttributeConstView UpVectors = PV::FBindPoseUpAttribute::FindAttribute(InSource);
+		const PV::FBindPoseBinormalAttributeConstView Binormals = PV::FBindPoseBinormalAttribute::FindAttribute(InSource);
+		const PV::FBindPoseBranchIndexAttributeConstView BranchIndices = PV::FBindPoseBranchIndexAttribute::FindAttribute(InSource);
+		const PV::FBindPoseBranchPointIndexAttributeConstView BranchPointIndices = PV::FBindPoseBranchPointIndexAttribute::FindAttribute(InSource);
+		if (!BudNumbers || !Positions || !Scales || !Tangents || !UpVectors || !Binormals || !BranchIndices || !BranchPointIndices)
+		{
+			return false;
+		}
+
+		const int32 NumBindPoseEntries = BudNumbers.Num();
+		int32 RootIndex = INDEX_NONE;
+		for (int32 EntryIndex = 0; EntryIndex < NumBindPoseEntries; ++EntryIndex)
+		{
+			if (BranchPointIndices[EntryIndex] == 0)
+			{
+				RootIndex = EntryIndex;
+				break;
+			}
+		}
+		if (RootIndex == INDEX_NONE)
+		{
+			return false;
+		}
+
+		const int32 RootBranchIndex = BranchIndices[RootIndex];
+		int32 FirstIndex = INDEX_NONE;
+		for (int32 EntryIndex = 0; EntryIndex < NumBindPoseEntries; ++EntryIndex)
+		{
+			if (BranchIndices[EntryIndex] == RootBranchIndex && BranchPointIndices[EntryIndex] == 1)
+			{
+				FirstIndex = EntryIndex;
+				break;
+			}
+		}
+		if (FirstIndex == INDEX_NONE)
+		{
+			return false;
+		}
+
+		auto ReadFrame = [&](int32 InEntryIndex, FSourceBindFrame& OutFrame)
+		{
+			OutFrame.Position = Positions[InEntryIndex];
+			OutFrame.Tangent = Tangents[InEntryIndex];
+			OutFrame.Up = UpVectors[InEntryIndex];
+			OutFrame.Binormal = Binormals[InEntryIndex];
+			OutFrame.Scale = Scales[InEntryIndex];
+			OutFrame.bValid = true;
+		};
+		OutRootBud = BudNumbers[RootIndex];
+		ReadFrame(RootIndex, OutRootFrame);
+		OutFirstBud = BudNumbers[FirstIndex];
+		ReadFrame(FirstIndex, OutFirstFrame);
+		return true;
+	}
+
+	// Copies one instance's per-vertex PVBind* attributes into the vertex block AppendGeometry just appended at
+	// [InVertexBase, InVertexBase + NumSourceVertices), remapping bud numbers onto the grafted skeleton points.
+	static void FillGraftBindData(
+		FManagedArrayCollection& InOutMerged,
+		const FManagedArrayCollection& InSource,
+		int32 InVertexBase,
+		const TMap<int32, int32>* InBudRemap,
+		float InPositionScale)
+	{
+		const PV::FBindBudNumbersAttributeConstView SourceBudNumbers = PV::FBindBudNumbersAttribute::FindAttribute(InSource);
+		const PV::FBindWeightsAttributeConstView SourceWeights = PV::FBindWeightsAttribute::FindAttribute(InSource);
+		const PV::FBindAlongTangentAttributeConstView SourceAlongTangents = PV::FBindAlongTangentAttribute::FindAttribute(InSource);
+		const PV::FBindRadialLocalAttributeConstView SourceRadialLocals = PV::FBindRadialLocalAttribute::FindAttribute(InSource);
+		const PV::FBindRadialDistNormAttributeConstView SourceRadialDistNorms = PV::FBindRadialDistNormAttribute::FindAttribute(InSource);
+		if (!SourceBudNumbers || !SourceWeights || !SourceAlongTangents || !SourceRadialLocals || !SourceRadialDistNorms)
+		{
+			return;
+		}
+
+		PV::FBindBudNumbersAttributeView DestBudNumbers = PV::FBindBudNumbersAttribute::AddAttribute(InOutMerged);
+		PV::FBindWeightsAttributeView DestWeights = PV::FBindWeightsAttribute::AddAttribute(InOutMerged);
+		PV::FBindAlongTangentAttributeView DestAlongTangents = PV::FBindAlongTangentAttribute::AddAttribute(InOutMerged);
+		PV::FBindRadialLocalAttributeView DestRadialLocals = PV::FBindRadialLocalAttribute::AddAttribute(InOutMerged);
+		PV::FBindRadialDistNormAttributeView DestRadialDistNorms = PV::FBindRadialDistNormAttribute::AddAttribute(InOutMerged);
+
+		// The graft's trunk root is fused away by SetGraft, so root-bound influences re-fold onto point[1] (which exists
+		// and is graft-oriented) or the base collapses into the trunk-oriented host frame. MinScale mirrors BindVertices.
+		int32 RootBud = INDEX_NONE;
+		int32 FirstBud = INDEX_NONE;
+		FSourceBindFrame RootFrame;
+		FSourceBindFrame FirstFrame;
+		const bool bFoldRoot = FindSourceRootAndFirstPoint(InSource, RootBud, RootFrame, FirstBud, FirstFrame)
+			&& RootFrame.bValid && FirstFrame.bValid;
+		constexpr float MinScale = 0.01f;
+
+		const int32 NumSourceVertices = SourceBudNumbers.Num();
+		for (int32 SourceVertexIndex = 0; SourceVertexIndex < NumSourceVertices; ++SourceVertexIndex)
+		{
+			const int32 DestVertexIndex = InVertexBase + SourceVertexIndex;
+			if (!DestBudNumbers.IsValidIndex(DestVertexIndex))
+			{
+				continue;
+			}
+
+			TArray<int32> BudNumbers = SourceBudNumbers[SourceVertexIndex];
+			TArray<float> AlongTangents = SourceAlongTangents[SourceVertexIndex];
+			TArray<FVector2f> RadialLocals = SourceRadialLocals[SourceVertexIndex];
+			TArray<float> RadialDistNorms = SourceRadialDistNorms[SourceVertexIndex];
+
+			// Reconstruct the vertex from the root frame and re-express it against the first frame exactly as
+			// BindVertices did, then retarget the bud so the generic remap below sends it to the grafted bud.
+			if (bFoldRoot)
+			{
+				for (int32 InfluenceIndex = 0; InfluenceIndex < BudNumbers.Num(); ++InfluenceIndex)
+				{
+					if (BudNumbers[InfluenceIndex] != RootBud)
+					{
+						continue;
+					}
+
+					const float AlongTangent = AlongTangents.IsValidIndex(InfluenceIndex) ? AlongTangents[InfluenceIndex] : 0.0f;
+					const FVector2f RadialLocal = RadialLocals.IsValidIndex(InfluenceIndex) ? RadialLocals[InfluenceIndex] : FVector2f::ZeroVector;
+					const float RadialDistNorm = RadialDistNorms.IsValidIndex(InfluenceIndex) ? RadialDistNorms[InfluenceIndex] : 0.0f;
+
+					const float RootRadial = RadialDistNorm * FMath::Max(RootFrame.Scale, MinScale);
+					const FVector3f VertexPosition = RootFrame.Position + AlongTangent * RootFrame.Tangent
+						+ (RadialLocal.X * RootFrame.Up + RadialLocal.Y * RootFrame.Binormal) * RootRadial;
+
+					const FVector3f Delta = VertexPosition - FirstFrame.Position;
+					const float NewAlongTangent = FVector3f::DotProduct(Delta, FirstFrame.Tangent);
+					const FVector3f RadialVector = Delta - NewAlongTangent * FirstFrame.Tangent;
+					const float RadialDistance = RadialVector.Size();
+					const FVector3f RadialDirection = RadialDistance > UE_KINDA_SMALL_NUMBER ? (RadialVector / RadialDistance) : FVector3f::ZeroVector;
+
+					if (AlongTangents.IsValidIndex(InfluenceIndex))
+					{
+						// DeformVertices adds Along*Tangent rigidly while SetGraft scaled the root->point[1] spacing, so
+						// pre-scale or the base stops (Scale-1)*span short of the attachment.
+						AlongTangents[InfluenceIndex] = NewAlongTangent * InPositionScale;
+					}
+					if (RadialLocals.IsValidIndex(InfluenceIndex))
+					{
+						RadialLocals[InfluenceIndex] = FVector2f(FVector3f::DotProduct(RadialDirection, FirstFrame.Up),
+							FVector3f::DotProduct(RadialDirection, FirstFrame.Binormal));
+					}
+					if (RadialDistNorms.IsValidIndex(InfluenceIndex))
+					{
+						RadialDistNorms[InfluenceIndex] = RadialDistance / FMath::Max(FirstFrame.Scale, MinScale);
+					}
+					BudNumbers[InfluenceIndex] = FirstBud;
+				}
+			}
+
+			if (InBudRemap)
+			{
+				for (int32& BudNumber : BudNumbers)
+				{
+					if (const int32* RemappedBudNumber = InBudRemap->Find(BudNumber))
+					{
+						BudNumber = *RemappedBudNumber;
+					}
+				}
+			}
+
+			DestBudNumbers[DestVertexIndex] = MoveTemp(BudNumbers);
+			DestWeights[DestVertexIndex] = SourceWeights[SourceVertexIndex];
+			DestAlongTangents[DestVertexIndex] = MoveTemp(AlongTangents);
+			DestRadialLocals[DestVertexIndex] = MoveTemp(RadialLocals);
+			DestRadialDistNorms[DestVertexIndex] = MoveTemp(RadialDistNorms);
+		}
+	}
+
+	// Frames (position/tangent/up/binormal/scale) are appended verbatim: they are source-local and only used by
+	// DeformVertices to reconstruct per-vertex normals relative to the current grafted frame. Bud numbers are remapped.
+	static void AppendGraftBindPose(
+		FManagedArrayCollection& InOutMerged,
+		const FManagedArrayCollection& InSource,
+		const TMap<int32, int32>* InBudRemap)
+	{
+		const PV::FBindPoseBudNumberAttributeConstView SourceBudNumbers = PV::FBindPoseBudNumberAttribute::FindAttribute(InSource);
+		const PV::FBindPosePositionAttributeConstView SourcePositions = PV::FBindPosePositionAttribute::FindAttribute(InSource);
+		const PV::FBindPoseScaleAttributeConstView SourceScales = PV::FBindPoseScaleAttribute::FindAttribute(InSource);
+		const PV::FBindPoseTangentAttributeConstView SourceTangents = PV::FBindPoseTangentAttribute::FindAttribute(InSource);
+		const PV::FBindPoseUpAttributeConstView SourceUpVectors = PV::FBindPoseUpAttribute::FindAttribute(InSource);
+		const PV::FBindPoseBinormalAttributeConstView SourceBinormals = PV::FBindPoseBinormalAttribute::FindAttribute(InSource);
+		const PV::FBindPoseBranchIndexAttributeConstView SourceBranchIndices = PV::FBindPoseBranchIndexAttribute::FindAttribute(InSource);
+		const PV::FBindPoseBranchPointIndexAttributeConstView SourceBranchPointIndices = PV::FBindPoseBranchPointIndexAttribute::FindAttribute(InSource);
+		if (!SourceBudNumbers || !SourcePositions || !SourceScales || !SourceTangents || !SourceUpVectors || !SourceBinormals)
+		{
+			return;
+		}
+
+		const int32 NumSourceEntries = SourceBudNumbers.Num();
+		if (NumSourceEntries == 0)
+		{
+			return;
+		}
+
+		const int32 DestBaseIndex = InOutMerged.AddElements(NumSourceEntries, PV::GroupNames::BindPoseGroup);
+
+		PV::FBindPoseBudNumberAttributeView DestBudNumbers = PV::FBindPoseBudNumberAttribute::AddAttribute(InOutMerged);
+		PV::FBindPosePositionAttributeView DestPositions = PV::FBindPosePositionAttribute::AddAttribute(InOutMerged);
+		PV::FBindPoseScaleAttributeView DestScales = PV::FBindPoseScaleAttribute::AddAttribute(InOutMerged);
+		PV::FBindPoseTangentAttributeView DestTangents = PV::FBindPoseTangentAttribute::AddAttribute(InOutMerged);
+		PV::FBindPoseUpAttributeView DestUpVectors = PV::FBindPoseUpAttribute::AddAttribute(InOutMerged);
+		PV::FBindPoseBinormalAttributeView DestBinormals = PV::FBindPoseBinormalAttribute::AddAttribute(InOutMerged);
+		PV::FBindPoseBranchIndexAttributeView DestBranchIndices = PV::FBindPoseBranchIndexAttribute::AddAttribute(InOutMerged);
+		PV::FBindPoseBranchPointIndexAttributeView DestBranchPointIndices = PV::FBindPoseBranchPointIndexAttribute::AddAttribute(InOutMerged);
+		PV::FBindPoseIsGraftAttributeView DestIsGraft = PV::FBindPoseIsGraftAttribute::AddAttribute(InOutMerged);
+
+		for (int32 EntryIndex = 0; EntryIndex < NumSourceEntries; ++EntryIndex)
+		{
+			const int32 DestIndex = DestBaseIndex + EntryIndex;
+			int32 BudNumber = SourceBudNumbers[EntryIndex];
+			if (InBudRemap)
+			{
+				if (const int32* RemappedBudNumber = InBudRemap->Find(BudNumber))
+				{
+					BudNumber = *RemappedBudNumber;
+				}
+			}
+
+			DestBudNumbers[DestIndex] = BudNumber;
+			DestPositions[DestIndex] = SourcePositions[EntryIndex];
+			DestScales[DestIndex] = SourceScales[EntryIndex];
+			DestTangents[DestIndex] = SourceTangents[EntryIndex];
+			DestUpVectors[DestIndex] = SourceUpVectors[EntryIndex];
+			DestBinormals[DestIndex] = SourceBinormals[EntryIndex];
+			DestBranchIndices[DestIndex] = SourceBranchIndices ? SourceBranchIndices[EntryIndex] : INDEX_NONE;
+			DestBranchPointIndices[DestIndex] = SourceBranchPointIndices ? SourceBranchPointIndices[EntryIndex] : INDEX_NONE;
+			DestIsGraft[DestIndex] = 1;
+		}
 	}
 };
+
+bool PV::ImportHelper::MergeImportedGeometryPayloads(
+	const FManagedArrayCollection* InHostGeometry,
+	const TArray<FGraftGeometryInstance>& InGraftInstances,
+	FManagedArrayCollection& OutMerged)
+{
+	bool bHaveInstanceGeometry = false;
+	for (const FGraftGeometryInstance& Instance : InGraftInstances)
+	{
+		if (Instance.Geometry)
+		{
+			bHaveInstanceGeometry = true;
+			break;
+		}
+	}
+
+	if (!InHostGeometry && !bHaveInstanceGeometry)
+	{
+		return false;
+	}
+
+	FGeometryCollection Merged;
+
+	// Seed from the host payload verbatim so its geometry, materials and bind data keep their exact indexing
+	// (grafts are appended after and their material indices offset relative to it).
+	if (InHostGeometry)
+	{
+		InHostGeometry->CopyTo(&Merged);
+	}
+
+	// Ensure the bind schema exists up front so every AppendGeometry / AddElements below grows the custom
+	// per-vertex and bind-pose attributes (AppendGeometry itself only copies the standard geometry attributes).
+	if (!Merged.HasGroup(PV::GroupNames::BindPoseGroup))
+	{
+		Merged.AddGroup(PV::GroupNames::BindPoseGroup);
+	}
+	PV::FBindBudNumbersAttribute::AddAttribute(Merged);
+	PV::FBindWeightsAttribute::AddAttribute(Merged);
+	PV::FBindAlongTangentAttribute::AddAttribute(Merged);
+	PV::FBindRadialLocalAttribute::AddAttribute(Merged);
+	PV::FBindRadialDistNormAttribute::AddAttribute(Merged);
+	PV::FBindPoseBudNumberAttribute::AddAttribute(Merged);
+	PV::FBindPosePositionAttribute::AddAttribute(Merged);
+	PV::FBindPoseScaleAttribute::AddAttribute(Merged);
+	PV::FBindPoseTangentAttribute::AddAttribute(Merged);
+	PV::FBindPoseUpAttribute::AddAttribute(Merged);
+	PV::FBindPoseBinormalAttribute::AddAttribute(Merged);
+	PV::FBindPoseBranchIndexAttribute::AddAttribute(Merged);
+	PV::FBindPoseBranchPointIndexAttribute::AddAttribute(Merged);
+	// Host entries copied verbatim above default to 0 (host-imported); appended graft entries are stamped 1
+	// by AppendGraftBindPose so the grown-geometry classifier can tell a tip graft's appended points apart.
+	PV::FBindPoseIsGraftAttribute::AddAttribute(Merged);
+
+	for (const FGraftGeometryInstance& Instance : InGraftInstances)
+	{
+		if (!Instance.Geometry)
+		{
+			continue;
+		}
+
+		const int32 VertexBase = Merged.NumElements(FGeometryCollection::VerticesGroup);
+		const int32 NumSourceVertices = Instance.Geometry->NumElements(FGeometryCollection::VerticesGroup);
+		const bool bAppendedGeometry = AppendGeometryFromManagedArrayCollection(Merged, *Instance.Geometry);
+		const int32 NumAppendedVertices = Merged.NumElements(FGeometryCollection::VerticesGroup) - VertexBase;
+
+		// Both calls below index off [VertexBase, VertexBase + NumSourceVertices). A failed or short append leaves
+		// that block aliasing host vertices, so the bind data would overwrite already-merged geometry and the
+		// bind-pose frames would be stamped IsGraft for points that never arrived. Leave the instance unbound.
+		if (!ensureMsgf(bAppendedGeometry && NumAppendedVertices == NumSourceVertices,
+			TEXT("Graft geometry append produced %d of %d expected vertices; skipping its skin binding."),
+			NumAppendedVertices, NumSourceVertices))
+		{
+			continue;
+		}
+
+		FillGraftBindData(Merged, *Instance.Geometry, VertexBase, Instance.BudRemap, Instance.PositionScale);
+		AppendGraftBindPose(Merged, *Instance.Geometry, Instance.BudRemap);
+	}
+
+	Merged.CopyTo(&OutMerged);
+	return true;
+}
 
 void PV::ImportHelper::ComputeLengthFromRoot(
 	const UE::Geometry::FDynamicMesh3& DynamicMesh,
