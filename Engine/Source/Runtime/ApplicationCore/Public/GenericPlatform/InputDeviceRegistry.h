@@ -62,9 +62,10 @@ struct FInputDeviceDescriptor final
  *
  * Threading: broadcast runs on whichever thread called RegisterDevice and AFTER the registry's
  * write lock is released, so handlers may safely call back into FInputDeviceRegistry. Game-thread
- * work must be marshalled by the subscriber.
+ * work must be marshalled by the subscriber. The delegate is the thread-safe variant because
+ * registrations (and therefore broadcasts) can happen on any thread concurrently.
  */
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnInputDeviceDescriptorChanged, const FInputDeviceDescriptor& /*NewDescriptor*/);
+DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnInputDeviceDescriptorChanged, const FInputDeviceDescriptor& /*NewDescriptor*/);
 
 /**
  * Thread-safe singleton registry mapping FInputDeviceId to FInputDeviceDescriptor.
