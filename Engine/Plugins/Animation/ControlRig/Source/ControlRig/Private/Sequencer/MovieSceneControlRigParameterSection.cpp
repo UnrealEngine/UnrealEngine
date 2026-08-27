@@ -41,6 +41,7 @@
 #include "Misc/MessageDialog.h"
 #include "Settings/ControlRigSettings.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "HAL/IConsoleManager.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterSection)
@@ -2269,6 +2270,53 @@ void UMovieSceneControlRigParameterSection::ReconstructChannelProxy()
 	BroadcastChanged();
 }
 
+#if WITH_EDITOR
+
+namespace UE::ControlRig::Private
+{
+	enum class EDuplicateControlsHandling : int32
+	{
+		ShowDialog = 1,
+		KeepOriginalCurves = 2,
+		LeaveDuplicates = 3
+	};
+
+	int32 GDuplicateControlsHandling = static_cast<int32>(EDuplicateControlsHandling::ShowDialog);
+	FAutoConsoleVariableRef CVarDuplicateControlsHandling(
+		TEXT("ControlRig.Sequencer.DuplicateControlsHandling"),
+		GDuplicateControlsHandling,
+		TEXT("How to handle duplicate corrupted controls found in a level sequence section.\n")
+		TEXT("  1: Ask whether to keep just the first set of original Control curves (default)\n")
+		TEXT("  2: Keep just the first set of original Control curves without asking\n")
+		TEXT("  3: Leave the duplicates in place without asking"),
+		ECVF_Default
+	);
+
+	//unrecognized values fall through to the dialog so a typo cannot silently discard curves
+	bool ShouldRemoveDuplicateControls()
+	{
+		switch (static_cast<EDuplicateControlsHandling>(GDuplicateControlsHandling))
+		{
+			case EDuplicateControlsHandling::KeepOriginalCurves:
+			{
+				return true;
+			}
+			case EDuplicateControlsHandling::LeaveDuplicates:
+			{
+				UE_LOGF(LogControlRig, Verbose, "Duplicate curves found, leaving them in place because ControlRig.Sequencer.DuplicateControlsHandling is 3");
+				return false;
+			}
+			default:
+			{
+				const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("Sequencer", "Duplicate corrupted controls found in level sequence, just keep first set of original Control curves (recommended but may revert to an older version)?"));
+				return Choice == EAppReturnType::Yes;
+			}
+		}
+	}
+}
+
+#endif
+
 //hopefully remove after a bit
 void UMovieSceneControlRigParameterSection::HACK_FixMultipleParamsWithSameName()
 {
@@ -2284,10 +2332,7 @@ void UMovieSceneControlRigParameterSection::HACK_FixMultipleParamsWithSameName()
 	bHasDup = HACK_CheckForDupParameters(TransformParameterNamesAndCurves) || bHasDup;
 	if (bHasDup)
 	{
-
-		const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("Sequencer", "Duplicate corrupted controls found in level sequence, just keep first set of original Control curves (recommended but may revert to an older version)?"));
-
-		if (Choice == EAppReturnType::Yes)
+		if (UE::ControlRig::Private::ShouldRemoveDuplicateControls())
 		{
 			bool bRemovedSomething = false;
 			bRemovedSomething = HACK_CleanForEachParameter(ScalarParameterNamesAndCurves) || bRemovedSomething;
