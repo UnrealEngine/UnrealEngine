@@ -216,6 +216,7 @@ TArray<FString> RigVMStringUtils::SplitDefaultValue(const FString& InDefaultValu
 	FString Content = InDefaultValue.Mid(1, InDefaultValue.Len() - 2);
 	int32 BraceCount = 0;
 	int32 QuoteCount = 0;
+	bool bEscaped = false;
 
 	const int32 ContentLen = Content.Len();
 	FString CurrentPart;
@@ -231,9 +232,20 @@ TArray<FString> RigVMStringUtils::SplitDefaultValue(const FString& InDefaultValu
 			continue;
 		}
 
+		if (bEscaped)
+		{
+			bEscaped = false;
+			CurrentPart.AppendChar(Char);
+			continue;
+		}
+
 		if (QuoteCount > 0)
 		{
-			if (Char == TCHAR('"'))
+			if (Char == TCHAR('\\')) // an escaped quote must not close the token
+			{
+				bEscaped = true;
+			}
+			else if (Char == TCHAR('"'))
 			{
 				QuoteCount = 0;
 			}
@@ -275,6 +287,32 @@ TArray<FString> RigVMStringUtils::SplitDefaultValue(const FString& InDefaultValu
 		Parts.Add(Content.Mid(LastPartStartIndex).TrimStartAndEnd());
 	}
 	return Parts;
+}
+
+FString RigVMStringUtils::QuoteDefaultValue(const FString& InDefaultValue)
+{
+	return TEXT("\"") + InDefaultValue.ReplaceCharWithEscapedChar() + TEXT("\"");
+}
+
+FString RigVMStringUtils::UnquoteDefaultValue(const FString& InDefaultValue)
+{
+	if (InDefaultValue.Len() >= 2 && InDefaultValue.StartsWith(TEXT("\"")) && InDefaultValue.EndsWith(TEXT("\"")))
+	{
+		// strip exactly one pair, otherwise an escaped quote closing the content gets eaten along with it
+		return InDefaultValue.Mid(1, InDefaultValue.Len() - 2).ReplaceEscapedCharWithChar();
+	}
+
+	// values stored before quoting was symmetric can carry stray quotes rather than a balanced pair
+	FString Result = InDefaultValue;
+	while (Result.StartsWith(TEXT("\"")))
+	{
+		Result = Result.RightChop(1);
+	}
+	while (Result.EndsWith(TEXT("\"")))
+	{
+		Result = Result.LeftChop(1);
+	}
+	return Result;
 }
 
 // Sanitizes a name as per ruleset
