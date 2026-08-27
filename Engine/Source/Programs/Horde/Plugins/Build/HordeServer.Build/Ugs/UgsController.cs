@@ -324,7 +324,7 @@ namespace HordeServer.Ugs
 				Owner = owner?.Login,
 				NominatedBy = nominatedBy?.Login,
 				AcknowledgedAt = issue.AcknowledgedAt,
-				FixChange = issue.FixCommitId?.GetPerforceChange(),
+				FixChange = issue.FixCommitId?.TryGetOrder(),
 				ResolvedAt = issue.ResolvedAt,
 				BNotify = notify,
 				BWarning = issue.Severity == IssueSeverity.Warning,
@@ -360,7 +360,7 @@ namespace HordeServer.Ugs
 		/// <returns>Response object</returns>
 		GetUgsIssueBuildResponse CreateBuildResponse(IIssueSpan span, IIssueStep step, IssueBuildOutcome outcome)
 		{
-			GetUgsIssueBuildResponse response = new GetUgsIssueBuildResponse(span.StreamName, step.CommitId.GetPerforceChange(), outcome);
+			GetUgsIssueBuildResponse response = new GetUgsIssueBuildResponse(span.StreamName, step.CommitId.TryGetOrder() ?? 0, outcome);
 			response.Id = step.LogId.GetHashCode();
 			response.JobName = $"{step.JobName}: {span.NodeName}";
 			response.JobUrl = new Uri(_serverInfo.DashboardUrl, $"job/{step.JobId}");

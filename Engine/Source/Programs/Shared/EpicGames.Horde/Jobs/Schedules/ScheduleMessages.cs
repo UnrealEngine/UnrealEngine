@@ -62,7 +62,7 @@ namespace EpicGames.Horde.Jobs.Schedules
 		[Obsolete("Use LastTriggerCommitId instead")]
 		public int LastTriggerChange
 		{
-			get => _lastTriggerChange ?? _lastTriggerCommitId?.TryGetPerforceChange() ?? 0;
+			get => _lastTriggerChange ?? _lastTriggerCommitId?.TryGetOrder() ?? 0;
 			set => _lastTriggerChange = value;
 		}
 		int? _lastTriggerChange;

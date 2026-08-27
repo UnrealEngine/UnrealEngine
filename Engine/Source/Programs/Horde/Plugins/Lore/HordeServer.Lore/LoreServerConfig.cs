@@ -17,5 +17,17 @@ namespace HordeServer
 		/// file, and this key is forwarded to every agent that runs a Lore job.
 		/// </summary>
 		public string ApiKey { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Whether to mirror Lore commit metadata to the database and serve reads from it.
+		/// </summary>
+		/// <remarks>
+		/// Boot-time rather than runtime because it selects which implementation is registered as the
+		/// VCS service: exactly one may claim the name, so it cannot be switched after startup.
+		/// Mirrors the Build plugin's <c>Commits.ReplicateMetadata</c>, and defaults to on for the
+		/// same reason - without it every commit range read costs one RevisionInfo call per commit,
+		/// and Lore's v1 surface has no batch form of that call.
+		/// </remarks>
+		public bool ReplicateCommitMetadata { get; set; } = true;
 	}
 }

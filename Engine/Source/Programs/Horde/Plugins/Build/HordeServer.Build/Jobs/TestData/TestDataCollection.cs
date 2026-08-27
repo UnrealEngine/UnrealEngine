@@ -478,15 +478,27 @@ namespace HordeServer.Jobs.TestData
 				}
 			}
 
-			if (minCommitId != null)
+			// TODO: need to resolve against correct stream. This method takes a set of streams, so
+			// there is no single stream to resolve a bare commit id against; TryGetOrder only answers
+			// for an id that already carries an order (or is a Perforce changelist). A
+			// content-addressed id - a Lore revision signature - cannot be ordered without its stream,
+			// so the bound is dropped rather than applied wrongly or parsed and thrown on.
+			if (minCommitId?.TryGetOrder() is int minCommitOrder)
 			{
-				int minCommitOrder = minCommitId.GetPerforceChange(); // TODO: need to resolve against correct stream
 				filter &= filterBuilder.Gte(x => x.BuildCommitOrder, minCommitOrder);
 			}
-			if (maxCommitId != null)
+			else if (minCommitId != null)
 			{
-				int maxCommitOrder = maxCommitId.GetPerforceChange(); // TODO: need to resolve against correct stream
+				_logger.LogWarning("Ignoring minCommitId {CommitId} in test ref query: it carries no ordering value, and this query spans {NumStreams} streams so it cannot be resolved against one. Results are NOT bounded below.", minCommitId, streamIds.Length);
+			}
+
+			if (maxCommitId?.TryGetOrder() is int maxCommitOrder)
+			{
 				filter &= filterBuilder.Lte(x => x.BuildCommitOrder, maxCommitOrder);
+			}
+			else if (maxCommitId != null)
+			{
+				_logger.LogWarning("Ignoring maxCommitId {CommitId} in test ref query: it carries no ordering value, and this query spans {NumStreams} streams so it cannot be resolved against one. Results are NOT bounded above.", maxCommitId, streamIds.Length);
 			}
 
 			List<TestDataRefDocument> results;

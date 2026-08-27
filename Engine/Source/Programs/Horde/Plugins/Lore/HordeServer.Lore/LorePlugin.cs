@@ -16,11 +16,14 @@ namespace HordeServer
 	[Plugin("Lore", EnabledByDefault = false, DependsOn = ["Build"], GlobalConfigType = typeof(LoreConfig), ServerConfigType = typeof(LoreServerConfig))]
 	public class LorePlugin : IPluginStartup
 	{
+		readonly LoreServerConfig _staticConfig;
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public LorePlugin()
+		public LorePlugin(LoreServerConfig staticConfig)
 		{
+			_staticConfig = staticConfig;
 		}
 
 		/// <inheritdoc/>
@@ -31,7 +34,19 @@ namespace HordeServer
 		/// <inheritdoc/>
 		public void ConfigureServices(IServiceCollection serviceCollection)
 		{
-			serviceCollection.AddSingleton<LoreService>();
+			// Register exactly ONE implementation as the VCS service. CommitService keys services by
+			// their Name and throws from its CONSTRUCTOR on a duplicate, so registering both the
+			// cached and uncached variants stops the server from starting at all.
+			if (_staticConfig.ReplicateCommitMetadata)
+			{
+				serviceCollection.AddSingleton<LoreServiceCache>();
+				serviceCollection.AddSingleton<LoreService>(sp => sp.GetRequiredService<LoreServiceCache>());
+			}
+			else
+			{
+				serviceCollection.AddSingleton<LoreService>();
+			}
+
 			serviceCollection.AddSingleton<IVersionControlService>(sp => sp.GetRequiredService<LoreService>());
 			serviceCollection.AddSingleton<IHostedService>(sp => sp.GetRequiredService<LoreService>());
 

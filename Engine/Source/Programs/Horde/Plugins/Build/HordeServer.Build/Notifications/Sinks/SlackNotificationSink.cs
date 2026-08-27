@@ -1621,7 +1621,15 @@ namespace HordeServer.Notifications.Sinks
 			}
 			else
 			{
-				return new Uri(_settings.P4SwarmUrl, $"files/{span.StreamName.TrimStart('/')}?range=@{span.LastSuccess.CommitId.GetPerforceChange() + 1},@{span.FirstFailure.CommitId}#commits");
+				// Swarm addresses revisions by changelist number, so this needs a genuine Perforce
+				// change - not merely an ordering value. A stream on another VCS has no Swarm page to
+				// link to, so omit the link rather than fabricating a range from an unrelated number.
+				int? lastSuccessChange = span.LastSuccess.CommitId.TryGetPerforceChange();
+				if (lastSuccessChange == null || span.FirstFailure.CommitId.TryGetPerforceChange() == null)
+				{
+					return null;
+				}
+				return new Uri(_settings.P4SwarmUrl, $"files/{span.StreamName.TrimStart('/')}?range=@{lastSuccessChange.Value + 1},@{span.FirstFailure.CommitId}#commits");
 			}
 		}
 
@@ -1653,10 +1661,18 @@ namespace HordeServer.Notifications.Sinks
 				{
 					return null;
 				}
-				
+
+				// The Commits Viewer query is a depot path plus a CL range, so it needs genuine
+				// Perforce changes. A stream on another VCS has no page here; omit the link.
+				int? lastSuccessChange = span.LastSuccess.CommitId.TryGetPerforceChange();
+				if (lastSuccessChange == null || span.FirstFailure.CommitId.TryGetPerforceChange() == null)
+				{
+					return null;
+				}
+
 				string query_string = $"?depot={depot_stream_split[0]}&stream={depot_stream_split[1]}" +
 					"&query_range_type=Custom+CL+Range" +
-					$"&query_range_start_cl={span.LastSuccess.CommitId.GetPerforceChange() + 1}&query_range_end_cl={span.FirstFailure.CommitId}";
+					$"&query_range_start_cl={lastSuccessChange.Value + 1}&query_range_end_cl={span.FirstFailure.CommitId}";
 
 				return new Uri(_settings.CommitsViewerUrl, query_string);
 			}
@@ -1914,10 +1930,14 @@ namespace HordeServer.Notifications.Sinks
 					}
 					else
 					{
-						List<int> changes = details.Suspects.Where(x => x.AuthorId == userId).Select(x => x.CommitId.GetPerforceChange()).OrderBy(x => x).ToList();
-						if (changes.Count > 0)
+						// Order by the commit's order, but name it by its id. A Perforce commit id is a
+						// changelist number and reads best as "CL 12345"; a commit from any other VCS
+						// has no changelist, so name the commit itself rather than parsing its id.
+						List<CommitIdWithOrder> suspectCommits = details.Suspects.Where(x => x.AuthorId == userId).Select(x => x.CommitId).OrderBy(x => x.Order).ToList();
+						if (suspectCommits.Count > 0)
 						{
-							string text = $"Horde has determined that {StringUtils.FormatList(changes.Select(x => $"CL {x}"), "or")} is the most likely cause for this issue.";
+							IEnumerable<string> names = suspectCommits.Select(x => (x.TryGetPerforceChange() is int change) ? $"CL {change}" : $"commit {x.Name}");
+							string text = $"Horde has determined that {StringUtils.FormatList(names, "or")} is the most likely cause for this issue.";
 							attachment.AddSection(text);
 						}
 					}

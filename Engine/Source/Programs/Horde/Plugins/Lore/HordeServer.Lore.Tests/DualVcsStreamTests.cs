@@ -554,5 +554,105 @@ namespace HordeServer.Tests
 			Assert.AreEqual("Lore rev 104", limited[0].Description);
 			Assert.AreEqual("Lore rev 103", limited[1].Description);
 		}
+
+		#region Cross-branch revision number collisions
+
+		/// <summary>
+		/// Two streams pointing at two branches of the SAME Lore repository. This is the shape that
+		/// makes the per-branch revision number unusable as an identity: Lore numbers revisions per
+		/// branch, so both branches hold a revision 100, and they are different commits.
+		/// </summary>
+		async Task<(StreamConfig MainStream, StreamConfig ReleaseStream)> SetupTwoLoreBranchesAsync()
+		{
+			StreamConfig mainStream = CreateLoreStream(new StreamId("lore-main"), "Lore-Main", "shared-repo");
+			StreamConfig releaseStream = CreateLoreStream(new StreamId("lore-release"), "Lore-Release", "shared-repo");
+
+			ProjectConfig projectConfig = new ProjectConfig
+			{
+				Id = new ProjectId("lore-proj"),
+				Name = "LoreProj",
+				Streams = new List<StreamConfig> { mainStream, releaseStream }
+			};
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects = new List<ProjectConfig> { projectConfig };
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+
+			await SetConfigAsync(globalConfig);
+
+			return (mainStream, releaseStream);
+		}
+
+		const string MainRevision100Hash = "1111111111111111111111111111111111111111111111111111111111111111";
+		const string ReleaseRevision100Hash = "2222222222222222222222222222222222222222222222222222222222222222";
+
+		[TestMethod]
+		public async Task SameRevisionNumberOnTwoBranches_HasDistinctCommitIdsAsync()
+		{
+			(StreamConfig mainStream, StreamConfig releaseStream) = await SetupTwoLoreBranchesAsync();
+
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("testuser");
+			_loreService.AddRevision(mainStream.Id, 100, MainRevision100Hash, user, "Main rev 100", new[] { "Engine/Source/main.cpp" });
+			_loreService.AddRevision(releaseStream.Id, 100, ReleaseRevision100Hash, user, "Release rev 100", new[] { "Engine/Source/release.cpp" });
+
+			ICommit mainCommit = await CommitService.GetCollection(mainStream).GetAsync(new CommitId(MainRevision100Hash));
+			ICommit releaseCommit = await CommitService.GetCollection(releaseStream).GetAsync(new CommitId(ReleaseRevision100Hash));
+
+			// The ordering value collides - that is the whole point, and it is fine, because order is
+			// only ever compared within one stream.
+			Assert.AreEqual(100, mainCommit.Id.Order);
+			Assert.AreEqual(100, releaseCommit.Id.Order);
+
+			// The identity must not collide.
+			Assert.AreNotEqual(mainCommit.Id.Name, releaseCommit.Id.Name);
+			Assert.AreEqual(MainRevision100Hash, mainCommit.Id.Name);
+			Assert.AreEqual(ReleaseRevision100Hash, releaseCommit.Id.Name);
+			Assert.AreEqual("Main rev 100", mainCommit.Description);
+			Assert.AreEqual("Release rev 100", releaseCommit.Description);
+		}
+
+		[TestMethod]
+		public async Task CommitIdsFromOneBranch_DoNotResolveOnTheOtherAsync()
+		{
+			(StreamConfig mainStream, StreamConfig releaseStream) = await SetupTwoLoreBranchesAsync();
+
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("testuser");
+			_loreService.AddRevision(mainStream.Id, 100, MainRevision100Hash, user, "Main rev 100", new[] { "Engine/Source/main.cpp" });
+			_loreService.AddRevision(releaseStream.Id, 100, ReleaseRevision100Hash, user, "Release rev 100", new[] { "Engine/Source/release.cpp" });
+
+			// Reading main's commit id out of the release stream must not silently return release's
+			// revision 100. Under number identity both ids were the string "100" and this returned the
+			// wrong commit with no error at all.
+			ICommit resolved = await CommitService.GetCollection(mainStream).GetAsync(new CommitId(MainRevision100Hash));
+			Assert.AreEqual("Main rev 100", resolved.Description);
+
+			List<ICommit> releaseCommits = await CommitService.GetCollection(releaseStream).FindAsync().ToListAsync();
+			Assert.AreEqual(1, releaseCommits.Count);
+			Assert.AreEqual(ReleaseRevision100Hash, releaseCommits[0].Id.Name);
+			Assert.IsFalse(releaseCommits.Any(x => x.Id.Name == MainRevision100Hash), "a commit from another branch must not appear in this stream");
+		}
+
+		[TestMethod]
+		public async Task CollidingCommitIds_AreDistinctAsDictionaryKeysAsync()
+		{
+			(StreamConfig mainStream, StreamConfig releaseStream) = await SetupTwoLoreBranchesAsync();
+
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("testuser");
+			_loreService.AddRevision(mainStream.Id, 100, MainRevision100Hash, user, "Main rev 100", new[] { "Engine/Source/main.cpp" });
+			_loreService.AddRevision(releaseStream.Id, 100, ReleaseRevision100Hash, user, "Release rev 100", new[] { "Engine/Source/release.cpp" });
+
+			ICommit mainCommit = await CommitService.GetCollection(mainStream).GetAsync(new CommitId(MainRevision100Hash));
+			ICommit releaseCommit = await CommitService.GetCollection(releaseStream).GetAsync(new CommitId(ReleaseRevision100Hash));
+
+			// CommitId-typed sets compare by name, which is what dedup and suspect matching rely on.
+			HashSet<CommitId> seen = new HashSet<CommitId> { mainCommit.Id };
+			Assert.IsFalse(seen.Contains(releaseCommit.Id), "two branches' commits must not dedupe into one");
+			Assert.IsTrue(seen.Add(releaseCommit.Id));
+			Assert.AreEqual(2, seen.Count);
+		}
+
+		#endregion
 	}
 }

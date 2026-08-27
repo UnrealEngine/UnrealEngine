@@ -174,7 +174,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		[Obsolete("Use CommitId instead")]
 		public int Change
 		{
-			get => _change ?? _commitId?.GetPerforceChangeOrMinusOne() ?? 0;
+			get => _change ?? _commitId?.GetOrderOrMinusOne() ?? 0;
 			set => _change = value;
 		}
 		int? _change;

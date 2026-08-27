@@ -1462,12 +1462,15 @@ namespace HordeServer.Issues
 							.FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, halfLimit, tags, CommitSortOrder.Ascending, cancellationToken)
 							.ToListAsync(cancellationToken);
 
-						// Merge and deduplicate, maintaining descending order by commit number
-						HashSet<int> seenChanges = new HashSet<int>();
+						// Merge and deduplicate, maintaining descending order by commit number. Dedupe on
+						// the commit id itself rather than a parsed changelist number: a Lore commit id
+						// is a revision signature, which does not parse as an integer at all, and its
+						// order is only unique within one branch.
+						HashSet<CommitId> seenCommits = new HashSet<CommitId>();
 						changes = new List<ICommit>();
 						foreach (ICommit commit in recentChanges.Concat(oldChanges).OrderByDescending(c => c.Id.Order))
 						{
-							if (seenChanges.Add(commit.Id.GetPerforceChange()))
+							if (seenCommits.Add(commit.Id))
 							{
 								changes.Add(commit);
 							}

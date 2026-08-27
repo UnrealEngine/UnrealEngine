@@ -1596,15 +1596,18 @@ namespace HordeServer.Jobs
 					}
 				}
 
-				// The changelist number to display the badge for
+				// The changelist number to display the badge for. UGS keys its metadata by an integer,
+				// so use the commit's order rather than parsing its name: for Perforce the two are the
+				// same value, and for a hash-named commit id parsing would throw. The order is unique
+				// within a stream, which is the scope the badge is keyed at.
 				int change;
 				if (label.Change == LabelChange.Code)
 				{
-					change = job.CodeCommitId?.GetPerforceChange() ?? 0;
+					change = job.CodeCommitId?.TryGetOrder() ?? 0;
 				}
 				else
 				{
-					change = job.CommitId.GetPerforceChange();
+					change = job.CommitId.TryGetOrder() ?? 0;
 				}
 
 				// Get the current metadata state

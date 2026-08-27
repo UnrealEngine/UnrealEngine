@@ -537,7 +537,7 @@ namespace EpicGames.Horde.Jobs
 		[Obsolete("Use CommitId instead")]
 		public int Change
 		{
-			get => _change ?? _commitId?.GetPerforceChangeOrMinusOne() ?? 0;
+			get => _change ?? _commitId?.GetOrderOrMinusOne() ?? 0;
 			set => _change = value;
 		}
 		int? _change;
@@ -558,7 +558,7 @@ namespace EpicGames.Horde.Jobs
 		[Obsolete("Use CodeCommitId instead")]
 		public int? CodeChange
 		{
-			get => _codeChange ?? _codeCommitId?.GetPerforceChangeOrMinusOne();
+			get => _codeChange ?? _codeCommitId?.GetOrderOrMinusOne();
 			set => _codeChange = value;
 		}
 		int? _codeChange;
@@ -1539,7 +1539,7 @@ namespace EpicGames.Horde.Jobs
 		[Obsolete("Use CommitId instead")]
 		public int Change
 		{
-			get => _change ?? _commitId?.GetPerforceChangeOrMinusOne() ?? 0;
+			get => _change ?? _commitId?.GetOrderOrMinusOne() ?? 0;
 			set => _change = value;
 		}
 		int? _change;

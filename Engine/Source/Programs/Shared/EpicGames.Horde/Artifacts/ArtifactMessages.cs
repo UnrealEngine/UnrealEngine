@@ -98,7 +98,7 @@ namespace EpicGames.Horde.Artifacts
 		[Obsolete("Use CommitId instead")]
 		public int Change
 		{
-			get => _change ?? _commitId?.TryGetPerforceChange() ?? -1;
+			get => _change ?? _commitId?.TryGetOrder() ?? -1;
 			set => _change = value;
 		}
 		int? _change;

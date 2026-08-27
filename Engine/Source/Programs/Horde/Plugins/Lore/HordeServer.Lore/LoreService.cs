@@ -124,20 +124,18 @@ namespace HordeServer.VersionControl.Lore
 	/// Lore Service for version control integration with Lore (Universal Revision Control)
 	/// </summary>
 	/// <remarks>
-	/// Commit identity is the per-branch revision number: <see cref="CommitId.Name"/> for a Lore
-	/// commit is the decimal number, and <see cref="CommitIdWithOrder.Order"/> is the same value.
-	/// A 64-hex revision signature is also accepted wherever a commit id is read, so a user can
-	/// name a commit by signature (a preflight, typically), and internal lookups against the Lore
-	/// server go through the signature because that is a direct content-addressed read.
+	/// Commit identity is the revision SIGNATURE: <see cref="CommitId.Name"/> for a Lore commit is
+	/// the 64-hex signature, which Lore's wire contract guarantees is "globally unique; never
+	/// appears on two branches". <see cref="CommitIdWithOrder.Order"/> carries the per-branch
+	/// revision number, and is an ORDERING KEY ONLY - it is unique within one branch, so two
+	/// branches of the same repository hold different commits under the same number. Never treat it
+	/// as an identity, and never compare it across streams.
 	///
-	/// Identity is NOT the signature, and that is a deliberate, temporary limitation. Revision
-	/// numbers are per-branch, so two branches can hold different commits with the same number -
-	/// the number is a sound identity only within one branch, which is all a single stream spans.
-	/// Moving identity to the signature is a separate change with a wide blast radius: every Build
-	/// call site that parses a commit name as a Perforce changelist starts throwing
-	/// (IssueService suspect dedup, JobTaskSource UGS badge keys, SlackNotificationSink range URLs,
-	/// UgsController), the legacy numeric fields on the REST responses collapse to -1, and the
-	/// numeric commit names already written to Mongo need migrating.
+	/// A decimal revision number is still accepted wherever a commit id is read, so a user can name
+	/// a commit by number and so commit names written to Mongo before this change keep resolving.
+	/// A number resolves as "revision N on this stream's branch"; a signature resolves as a direct
+	/// content-addressed read on any branch, which is also what makes it cacheable - see
+	/// <see cref="GetRevisionAsync(IPooledLoreConnection, string, Google.Protobuf.ByteString, CancellationToken)"/>.
 	/// </remarks>
 	public class LoreService : IVersionControlService, IHostedService, IAsyncDisposable
 	{
@@ -175,6 +173,12 @@ namespace HordeServer.VersionControl.Lore
 		// so the record behind it is immutable — entries need a size bound but no invalidation.
 		readonly MemoryCache _revisionCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 10000 });
 		static readonly TimeSpan s_revisionCacheDuration = TimeSpan.FromHours(1);
+
+		// (repository, branch, number) -> signature. Short-lived on purpose: a signature is immutable
+		// but the number that points at it is not, because a force-push rewrites the mapping. This
+		// only exists so a burst of number-keyed lookups collapses onto one round trip and then reuses
+		// the immutable record above; see LoreConfig.RevisionNumberCacheSeconds.
+		readonly MemoryCache _revisionNumberCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 10000 });
 
 		volatile RepositoryCacheSnapshot _repositorySnapshot = RepositoryCacheSnapshot.Empty;
 		readonly SemaphoreSlim _repositoryCacheRefreshLock = new(1, 1);
@@ -242,7 +246,7 @@ namespace HordeServer.VersionControl.Lore
 		}
 
 		/// <inheritdoc/>
-		public Task StartAsync(CancellationToken cancellationToken)
+		public virtual Task StartAsync(CancellationToken cancellationToken)
 		{
 			// Fire-and-forget: prepopulate cache in the background to avoid blocking app startup
 			_ = Task.Run(() => PopulateRepositoryCacheAsync(cancellationToken), cancellationToken);
@@ -250,7 +254,7 @@ namespace HordeServer.VersionControl.Lore
 		}
 
 		/// <inheritdoc/>
-		public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+		public virtual Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
 		async Task PopulateRepositoryCacheAsync(CancellationToken cancellationToken)
 		{
@@ -301,6 +305,7 @@ namespace HordeServer.VersionControl.Lore
 			_userCache.Dispose();
 			_branchIdCache.Dispose();
 			_revisionCache.Dispose();
+			_revisionNumberCache.Dispose();
 			_repositoryCacheRefreshLock.Dispose();
 			GC.SuppressFinalize(this);
 			return ValueTask.CompletedTask;
@@ -704,16 +709,28 @@ namespace HordeServer.VersionControl.Lore
 		}
 
 		/// <summary>
-		/// Gets the full revision record for a per-branch identifier. Identifier lookups always hit
-		/// the server — a (branch, number) pair is not immutable under force-push, and number 0 is
-		/// the moving branch tip — but the resolved record is cached under its signature.
+		/// Gets the full revision record for a per-branch identifier.
 		/// </summary>
+		/// <remarks>
+		/// A (branch, number) pair is not immutable — a force-push rewrites which commit a number
+		/// refers to — and number 0 is the moving branch tip, so this cannot be cached the way a
+		/// signature can. What it does instead is remember the number-to-signature mapping for
+		/// <see cref="LoreConfig.RevisionNumberCacheSeconds"/>, which lets a repeated lookup reuse the
+		/// immutable signature-keyed record rather than issuing another RevisionInfo. Number 0 is
+		/// never mapped: it means "tip", and the tip is exactly the thing that moves.
+		/// </remarks>
 		internal async ValueTask<LoreRPC.ThinClient.V1.Revision> GetRevisionAsync(
 			IPooledLoreConnection connection,
 			string repositoryName,
 			LoreRPC.Model.V1.RevisionIdentifier identifier,
 			CancellationToken cancellationToken)
 		{
+			string? numberCacheKey = GetRevisionNumberCacheKey(repositoryName, identifier);
+			if (numberCacheKey != null && _revisionNumberCache.TryGetValue(numberCacheKey, out Google.Protobuf.ByteString? mappedSignature))
+			{
+				return await GetRevisionAsync(connection, repositoryName, mappedSignature!, cancellationToken);
+			}
+
 			LoreRPC.ThinClient.V1.Revision revision = await RevisionInfoAsync(
 				connection,
 				new LoreRPC.ThinClient.V1.RevisionInfoRequest { Identifier = identifier },
@@ -721,7 +738,59 @@ namespace HordeServer.VersionControl.Lore
 				cancellationToken);
 
 			AddRevisionToCache(repositoryName, revision);
+
+			if (numberCacheKey != null)
+			{
+				AddRevisionNumberToCache(numberCacheKey, revision.Signature);
+			}
+
 			return revision;
+		}
+
+		/// <summary>
+		/// Cache key for a (branch, number) to signature mapping, or null if the pair must not be
+		/// cached: number 0 is the moving branch tip, and a zero TTL disables the mapping entirely.
+		/// </summary>
+		string? GetRevisionNumberCacheKey(string repositoryName, LoreRPC.Model.V1.RevisionIdentifier identifier)
+		{
+			if (identifier.Number == 0 || _loreConfig.CurrentValue.RevisionNumberCacheSeconds <= 0)
+			{
+				return null;
+			}
+			return $"revnum:{repositoryName}:{ToHexString(identifier.BranchId)}:{identifier.Number}";
+		}
+
+		void AddRevisionNumberToCache(string cacheKey, Google.Protobuf.ByteString signature)
+		{
+			using ICacheEntry entry = _revisionNumberCache.CreateEntry(cacheKey);
+			entry.SetValue(signature);
+			entry.SetSize(1);
+			entry.SetAbsoluteExpiration(TimeSpan.FromSeconds(_loreConfig.CurrentValue.RevisionNumberCacheSeconds));
+		}
+
+		/// <summary>
+		/// Records the (branch, number) to signature mappings carried by a RevisionList page.
+		/// </summary>
+		/// <remarks>
+		/// A list page already names each revision by both coordinates, so the walk can seed the
+		/// mapping for free. This does NOT avoid the per-commit detail fetch: a RevisionItem carries
+		/// only the number, signature, a metadata hash and a state header — no commit message, author
+		/// or timestamp — and Lore's v1 surface has no batch RevisionInfo to fetch them together.
+		/// </remarks>
+		internal void PrimeRevisionNumbers(string repositoryName, Google.Protobuf.ByteString branchId, IEnumerable<LoreRPC.Model.V1.RevisionItem> items)
+		{
+			if (_loreConfig.CurrentValue.RevisionNumberCacheSeconds <= 0)
+			{
+				return;
+			}
+
+			foreach (LoreRPC.Model.V1.RevisionItem item in items)
+			{
+				if (item.Number != 0 && !item.Signature.IsEmpty)
+				{
+					AddRevisionNumberToCache($"revnum:{repositoryName}:{ToHexString(branchId)}:{item.Number}", item.Signature);
+				}
+			}
 		}
 
 		static async Task<LoreRPC.ThinClient.V1.Revision> RevisionInfoAsync(
@@ -1087,7 +1156,7 @@ namespace HordeServer.VersionControl.Lore
 		}
 
 		/// <inheritdoc/>
-		public ICommitCollection GetCommits(StreamConfig streamConfig)
+		public virtual ICommitCollection GetCommits(StreamConfig streamConfig)
 		{
 			return new CommitSource(this, streamConfig, _logger);
 		}
@@ -1135,19 +1204,18 @@ namespace HordeServer.VersionControl.Lore
 			/// </summary>
 			public ulong Number { get; }
 
-			// Identity stays on the per-branch revision number for now, matching the pre-v1
-			// behaviour. Switching CommitId.Name to the revision signature is a separate change:
-			// it makes every Build call site that parses a commit name as a Perforce changelist
-			// throw (IssueService suspect dedup, JobTaskSource UGS badge keys, SlackNotificationSink
-			// range URLs, UgsController), and it strands the numeric commit names already stored in
-			// Mongo. Internal lookups still go through Hash, so the v1 surface is used as intended.
-			CommitIdWithOrder ICommit.Id => CommitIdWithOrder.FromPerforceChange(ToOrder(Number));
+			// Identity is the signature; the per-branch number rides along as the ordering key only.
+			// Do NOT collapse these to one value: Name must stay globally unique so that anything
+			// keyed on a commit id (issue suspects, preflight lookups, cache keys) cannot conflate
+			// two branches, while Order must stay the branch-local number because every Mongo range
+			// query and index in Build sorts on it.
+			CommitIdWithOrder ICommit.Id => new CommitIdWithOrder(Hash, ToOrder(Number));
 
 			/// <summary>
 			/// Hash of the original revision (before Robomerge)
 			/// </summary>
 			public string OriginalHash { get; }
-			CommitIdWithOrder ICommit.OriginalCommitId => CommitIdWithOrder.FromPerforceChange(ToOrder(Number));
+			CommitIdWithOrder ICommit.OriginalCommitId => new CommitIdWithOrder(OriginalHash, ToOrder(Number));
 
 			/// <summary>
 			/// Hex-encoded hash of the self parent, or null for a branch root
@@ -1313,7 +1381,7 @@ namespace HordeServer.VersionControl.Lore
 			}
 
 			/// <inheritdoc/>
-			public async Task<ICommit> GetAsync(CommitId commitId, CancellationToken cancellationToken = default)
+			public virtual async Task<ICommit> GetAsync(CommitId commitId, CancellationToken cancellationToken = default)
 			{
 				string repositoryName = GetRepositoryName();
 
@@ -1330,7 +1398,12 @@ namespace HordeServer.VersionControl.Lore
 				{
 					if (IsRevisionHash(commitId.Name))
 					{
-						// Signatures resolve as a direct content-addressed read, on any branch
+						// Signatures resolve as a direct content-addressed read, on any branch. That
+						// is deliberate - a preflight lives on a personal branch, not the stream's -
+						// but it means the resolved commit's Order is that OTHER branch's number, and
+						// so is not a valid ordering key in this stream. Callers that need an ordering
+						// key for a commit off the stream's branch already treat it as unordered: a
+						// preflight is stored in PreflightCommitName with no order at all.
 						revision = await LoreService.GetRevisionAsync(connection, repositoryName, FromHexString(commitId.Name), cancellationToken);
 					}
 					else if (UInt64.TryParse(commitId.Name, out ulong revisionNumber))
@@ -1362,7 +1435,7 @@ namespace HordeServer.VersionControl.Lore
 			}
 
 			/// <inheritdoc/>
-			public async ValueTask<CommitIdWithOrder> GetOrderedAsync(CommitId commitId, CancellationToken cancellationToken = default)
+			public virtual async ValueTask<CommitIdWithOrder> GetOrderedAsync(CommitId commitId, CancellationToken cancellationToken = default)
 			{
 				// Anything carrying an order was already resolved against the branch
 				if (commitId is CommitIdWithOrder ordered && ordered.Order > 0)
@@ -1581,6 +1654,10 @@ namespace HordeServer.VersionControl.Lore
 						request,
 						cancellationToken: cancellationToken);
 
+					// Seed the number-to-signature mapping from the whole page, not just the in-range
+					// slice: an overlapping later query will resolve its bounds without a round trip.
+					LoreService.PrimeRevisionNumbers(repositoryName, branchId, page.Items);
+
 					(List<LoreRPC.Model.V1.RevisionItem> pageItems, bool pastMinBound) = FilterRevisionListPage(page.Items, lastYieldedNumber, minOrder, includeMinCommit, maxOrder, includeMaxCommit);
 					reachedEnd |= pastMinBound;
 
@@ -1663,7 +1740,7 @@ namespace HordeServer.VersionControl.Lore
 			}
 
 			/// <inheritdoc/>
-			public async IAsyncEnumerable<ICommit> SubscribeAsync(
+			public virtual async IAsyncEnumerable<ICommit> SubscribeAsync(
 				CommitId minCommitId,
 				IReadOnlyList<CommitTag>? tags = null,
 				[EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -1719,6 +1796,8 @@ namespace HordeServer.VersionControl.Lore
 									listRequest,
 									cancellationToken: cancellationToken);
 
+								LoreService.PrimeRevisionNumbers(repositoryName, branchId, page.Items);
+
 								foreach (LoreRPC.Model.V1.RevisionItem item in page.Items)
 								{
 									if (item.Number <= minNumber)
@@ -1754,22 +1833,62 @@ namespace HordeServer.VersionControl.Lore
 								listRequest = new LoreRPC.Revision.V1.RevisionListRequest { Signature = page.SignatureBackward };
 							}
 
-							foreach (ulong number in gapItems.Keys.OrderBy(n => n))
+							// Fetch the gap's detail records concurrently. Awaiting them one at a time
+							// cost one serial round trip per revision, up to MaxGapRevisions of them,
+							// on IssueTagService's poll path - once per stream, every 10 seconds. The
+							// bound and the shape match FindDescendingAsync's fan-out; ordering is
+							// preserved by awaiting the tasks in ascending revision order afterwards,
+							// since minNumber is a watermark and must advance monotonically.
+							ulong[] gapNumbers = gapItems.Keys.OrderBy(n => n).ToArray();
+							using SemaphoreSlim gapSemaphore = new SemaphoreSlim(8, 8);
+
+							async Task<LoreRPC.ThinClient.V1.Revision> FetchGapDetailAsync(ulong number)
 							{
-								LoreRPC.ThinClient.V1.Revision revision = await LoreService.GetRevisionAsync(connection, repositoryName, gapItems[number].Signature, cancellationToken);
-								Commit commit = await LoreService.CreateCommitAsync(StreamConfig, revision, cancellationToken);
-								minNumber = number;
-
-								if (tags != null && tags.Count > 0)
+								await gapSemaphore.WaitAsync(cancellationToken);
+								try
 								{
-									IReadOnlyList<CommitTag> commitTags = await commit.GetTagsAsync(cancellationToken);
-									if (!commitTags.Intersect(tags).Any())
-									{
-										continue;
-									}
+									return await LoreService.GetRevisionAsync(connection, repositoryName, gapItems[number].Signature, cancellationToken);
 								}
+								finally
+								{
+									gapSemaphore.Release();
+								}
+							}
 
-								pendingCommits.Add(commit);
+							Task<LoreRPC.ThinClient.V1.Revision>[] gapTasks = Array.ConvertAll(gapNumbers, FetchGapDetailAsync);
+							try
+							{
+								for (int idx = 0; idx < gapNumbers.Length; idx++)
+								{
+									LoreRPC.ThinClient.V1.Revision revision = await gapTasks[idx];
+									Commit commit = await LoreService.CreateCommitAsync(StreamConfig, revision, cancellationToken);
+									minNumber = gapNumbers[idx];
+
+									if (tags != null && tags.Count > 0)
+									{
+										IReadOnlyList<CommitTag> commitTags = await commit.GetTagsAsync(cancellationToken);
+										if (!commitTags.Intersect(tags).Any())
+										{
+											continue;
+										}
+									}
+
+									pendingCommits.Add(commit);
+								}
+							}
+							finally
+							{
+								// Let outstanding fetches finish before the pooled connection goes
+								// back; a failure here has either been observed by the loop above or
+								// belongs to a revision the watermark never reached.
+								try
+								{
+									await Task.WhenAll(gapTasks);
+								}
+								catch (Exception)
+								{
+									// Ignored - see above
+								}
 							}
 						}
 

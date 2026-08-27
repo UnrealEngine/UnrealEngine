@@ -75,6 +75,20 @@ namespace HordeServer
 		/// </summary>
 		public bool SkipSslValidation { get; set; } = false;
 
+		/// <summary>
+		/// How long a resolved (branch, revision number) to revision signature mapping may be reused,
+		/// in seconds. Zero disables the mapping cache.
+		/// </summary>
+		/// <remarks>
+		/// Deliberately short. Unlike a signature, which is content-addressed and immutable, a
+		/// (branch, number) pair is not stable: a force-push rewrites which commit a number refers to.
+		/// This cache exists to collapse the duplicate lookups within one burst - a dashboard page
+		/// that resolves the same bound several times, or a legacy numeric commit name read
+		/// repeatedly - not to serve as a durable index. Raising it trades correctness under
+		/// force-push for fewer round trips.
+		/// </remarks>
+		public int RevisionNumberCacheSeconds { get; set; } = 30;
+
 		/// <inheritdoc/>
 		public void PostLoad(PluginConfigOptions configOptions)
 		{

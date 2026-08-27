@@ -809,6 +809,11 @@ namespace HordeServer.Issues
 
 			List<MongoIndex<IssueSuspectDocument>> issueSuspectIndexes = new List<MongoIndex<IssueSuspectDocument>>();
 			issueSuspectIndexes.Add(keys => keys.Ascending(x => x.CommitOrder));
+			// Backs FindIssuesForChangesAsync, which matches suspects by commit name rather than by
+			// order - the order is only unique within a branch. Not unique: the CommitOrder index
+			// below stays the uniqueness constraint, and a legacy suspect written before Lore commit
+			// ids became signatures can share a name with one written after.
+			issueSuspectIndexes.Add(keys => keys.Ascending(x => x.CommitName));
 			issueSuspectIndexes.Add(keys => keys.Ascending(x => x.AuthorId).Ascending(x => x.ResolvedAt));
 			issueSuspectIndexes.Add(keys => keys.Ascending(x => x.IssueId).Ascending(x => x.CommitOrder), unique: true);
 			_issueSuspects = mongoService.GetCollection<IssueSuspectDocument>("IssuesV2.Suspects", issueSuspectIndexes);
@@ -1352,8 +1357,16 @@ namespace HordeServer.Issues
 		/// <inheritdoc/>
 		public async Task<IReadOnlyList<IIssue>> FindIssuesForChangesAsync(List<CommitIdWithOrder> commits, CancellationToken cancellationToken)
 		{
-			List<int> commitOrders = commits.ConvertAll(x => x.Order);
-			List<int> issueIds = await (await _issueSuspects.DistinctAsync(x => x.IssueId, Builders<IssueSuspectDocument>.Filter.In(x => x.CommitOrder, commitOrders), cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
+			// Match on the commit NAME, not its order. This query is deliberately not scoped to a
+			// stream - callers pass each suspect's SourceCommitId where there is one, so that an issue
+			// raised in the stream a change originated in is found from the stream it merged into.
+			// That makes the order useless as a key: it is only unique within one branch, so two
+			// branches of the same Lore repository hold different commits under the same number, and
+			// unrelated issues would match each other. The name is unique across branches - a Perforce
+			// changelist number is globally unique in its depot, and a Lore revision signature is
+			// content-addressed and, per Lore's own wire contract, "never appears on two branches".
+			List<string> commitNames = commits.ConvertAll(x => x.Name);
+			List<int> issueIds = await (await _issueSuspects.DistinctAsync(x => x.IssueId, Builders<IssueSuspectDocument>.Filter.In(x => x.CommitName, commitNames), cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
 			return await _issues.Find(Builders<IssueDocument>.Filter.In(x => x.Id, issueIds)).ToListAsync(cancellationToken);
 		}
 

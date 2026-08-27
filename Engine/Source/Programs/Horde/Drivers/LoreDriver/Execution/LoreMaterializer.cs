@@ -387,6 +387,16 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		_logger.LogInformation("Revision: {RevisionHash} (change: {ChangeNum}, CLI format: {CliRevision})",
 			_options.AgentWorkspace.RevisionHash, changeNum, cliRevision);
 
+		// A numeric revision is only unique within one branch, so it is resolved against whichever
+		// branch this workspace is on. The server sends signatures now; a number means the job
+		// predates that, and if its branch is not the one the number was minted on, this materializes
+		// the wrong commit with no other symptom. Say so.
+		if (!String.IsNullOrEmpty(_options.AgentWorkspace.RevisionHash) && UInt64.TryParse(_options.AgentWorkspace.RevisionHash, out _))
+		{
+			_logger.LogWarning("Revision {RevisionHash} is a per-branch revision number, not a signature; resolving it against branch '{Branch}'. Revision numbers are not unique across branches.",
+				_options.AgentWorkspace.RevisionHash, String.IsNullOrEmpty(_options.Branch) ? "main" : _options.Branch);
+		}
+
 		// Write view file before sync
 		await WriteViewFileAsync(cancellationToken);
 
@@ -899,11 +909,15 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// the workspace branch accordingly.
 	/// </summary>
 	/// <remarks>
-	/// A numeric revision resolves against <paramref name="branch"/>, and revision numbers are
-	/// only unique per branch - so a number paired with the wrong branch materializes the wrong
-	/// commit silently. That is tolerable only while the server's commit identity IS the
-	/// per-branch number, which is the case today. When identity moves to the revision
-	/// signature, this should require a signature and throw on a number instead.
+	/// A signature is the preferred form and the one the server now sends: it is content-addressed,
+	/// so it names exactly one commit regardless of branch.
+	///
+	/// A numeric revision resolves against <paramref name="branch"/>, and revision numbers are only
+	/// unique per branch - so a number paired with the wrong branch materializes the wrong commit
+	/// silently. It is still accepted, and deliberately does NOT throw: a job created before the
+	/// server's commit identity moved to the signature carries a numeric RevisionHash, and throwing
+	/// would turn every replay of one into a hard lease failure. The caller logs a warning naming
+	/// the branch the number is being resolved against.
 	/// </remarks>
 	/// <param name="changeNum">Change number passed to <see cref="SyncAsync"/>; may be
 	/// <see cref="IWorkspaceMaterializer.LatestChangeNumber"/> to sync the branch head (conform)</param>

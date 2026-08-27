@@ -517,6 +517,23 @@ namespace LoreDriver.Tests.Execution
 		}
 
 		[TestMethod]
+		public void GetCliRevision_LegacyNumericRevision_DoesNotThrow()
+		{
+			// The server now sends a revision signature, so a bare number means the job was created
+			// before commit identity moved off the per-branch number. Accepting it is DELIBERATE:
+			// rejecting a number would turn every replay of such a job into a hard lease failure.
+			// The caller logs a warning naming the branch the number is resolved against.
+			//
+			// This test exists because the method's own remarks used to say the opposite - that once
+			// identity moved to the signature this should require one and throw on a number. Do not
+			// "fix" it to throw.
+			Assert.AreEqual("main@451126", LoreMaterializer.GetCliRevision(451126, "451126", null));
+
+			string hash = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+			Assert.AreEqual(hash, LoreMaterializer.GetCliRevision(451126, hash, "release"), "a signature wins over the change number and is not branch-qualified");
+		}
+
+		[TestMethod]
 		public void GetCliRevision_EmptyHashWithChangeNumber_UsesChangeNumber()
 		{
 			Assert.AreEqual("main@12345", LoreMaterializer.GetCliRevision(12345, null, null));

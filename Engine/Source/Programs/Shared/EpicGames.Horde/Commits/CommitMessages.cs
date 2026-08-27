@@ -29,7 +29,7 @@ namespace EpicGames.Horde.Commits
 		[Obsolete("Use Id instead")]
 		public int Number
 		{
-			get => _number ?? _id?.TryGetPerforceChange() ?? -1;
+			get => _number ?? _id?.TryGetOrder() ?? -1;
 			set => _number = value;
 		}
 		int? _number;

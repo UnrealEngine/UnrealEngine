@@ -45,7 +45,7 @@ namespace EpicGames.Horde.Issues
 		[Obsolete("Use Commit instead")]
 		public int Change
 		{
-			get => _change ?? _commitId?.TryGetPerforceChange() ?? -1;
+			get => _change ?? _commitId?.TryGetOrder() ?? -1;
 			set => _change = value;
 		}
 		int? _change;
@@ -153,7 +153,7 @@ namespace EpicGames.Horde.Issues
 		[Obsolete("Use MinCommitId instead")]
 		public int? MinChange
 		{
-			get => _minChange ?? _minCommitId?.GetPerforceChangeOrMinusOne();
+			get => _minChange ?? _minCommitId?.GetOrderOrMinusOne();
 			set => _minChange = value;
 		}
 		int? _minChange;
@@ -164,7 +164,7 @@ namespace EpicGames.Horde.Issues
 		[Obsolete("Use MaxCommitId instead")]
 		public int? MaxChange
 		{
-			get => _maxChange ?? _maxCommitId?.GetPerforceChangeOrMinusOne();
+			get => _maxChange ?? _maxCommitId?.GetOrderOrMinusOne();
 			set => _maxChange = value;
 		}
 		int? _maxChange;

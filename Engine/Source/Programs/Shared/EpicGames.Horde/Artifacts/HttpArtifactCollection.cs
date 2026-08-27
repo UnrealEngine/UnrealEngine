@@ -129,7 +129,10 @@ namespace EpicGames.Horde.Artifacts
 		{
 			HordeHttpClient hordeHttpClient = _hordeClient.CreateHttpClient();
 			CreateArtifactResponse response = await hordeHttpClient.CreateArtifactAsync(name, type, description, streamId, commitId, keys, metadata, cancellationToken);
-			Artifact artifact = new(this, response.ArtifactId, name, type, description, streamId, CommitIdWithOrder.FromPerforceChange(commitId.GetPerforceChange()), [.. keys], [.. metadata], response.NamespaceId, response.RefName, DateTime.UtcNow);
+			// Use the commit id the server resolved, not the one we sent. Reconstructing it from the
+			// request id assumed the name was a Perforce changelist number, which threw outright for a
+			// content-addressed id such as a Lore revision signature.
+			Artifact artifact = new(this, response.ArtifactId, name, type, description, streamId, response.CommitId, [.. keys], [.. metadata], response.NamespaceId, response.RefName, DateTime.UtcNow);
 			return new ArtifactBuilder(this, artifact, response);
 		}
 

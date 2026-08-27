@@ -64,6 +64,30 @@ namespace EpicGames.Horde.Commits
 		public int? TryGetPerforceChange()
 			=> Int32.TryParse(Name, out int value) ? value : null;
 
+		/// <summary>
+		/// Gets a numeric ordering value for this commit, or null if the id alone does not carry one.
+		/// </summary>
+		/// <remarks>
+		/// A Perforce commit id is a changelist number, so the value is that changelist. A
+		/// content-addressed id - a Lore revision signature - has no order without the stream it was
+		/// resolved against, and returns null here; <see cref="CommitIdWithOrder"/> overrides this to
+		/// return its resolved <see cref="CommitIdWithOrder.Order"/>.
+		///
+		/// Prefer this over <see cref="TryGetPerforceChange"/> wherever the value is used for ordering
+		/// or for display in a legacy numeric field. Use <see cref="TryGetPerforceChange"/> only where
+		/// a genuine Perforce changelist is required, such as a Swarm URL or a shelved-change submit.
+		/// </remarks>
+		public virtual int? TryGetOrder()
+			=> TryGetPerforceChange();
+
+		/// <summary>
+		/// Gets the numeric ordering value for this commit, or -1 if the id alone does not carry one.
+		/// The order-aware counterpart of <see cref="GetPerforceChangeOrMinusOne"/>, for the legacy
+		/// numeric fields on the REST responses.
+		/// </summary>
+		public int GetOrderOrMinusOne()
+			=> TryGetOrder() ?? -1;
+
 		/// <inheritdoc/>
 		public override bool Equals(object? obj)
 			=> obj is CommitId other && Equals(other);
@@ -171,6 +195,25 @@ namespace EpicGames.Horde.Commits
 		/// </summary>
 		public int GetPerforceChangeOrOrder()
 			=> TryGetPerforceChange() ?? Order;
+
+		/// <inheritdoc/>
+		/// <remarks>
+		/// Reports <see cref="Order"/> only when this id also names a commit. Both halves of that
+		/// condition are load-bearing:
+		///
+		/// The order must be non-zero, because a real commit never has order 0 in either VCS -
+		/// Perforce change 0 is not a valid changelist, and a Lore revision number of 0 means "the
+		/// branch tip" in a request and never appears in response state. So order 0 means "no order
+		/// was resolved", and the id may still be a Perforce changelist by name; falling through to
+		/// the base implementation is what keeps that working.
+		///
+		/// The name must be non-empty, because an empty name is not an identity, and an id in that
+		/// state carries an order that describes nothing. Trusting it would make the legacy numeric
+		/// response fields report that order where they have always reported -1 - reachable from a
+		/// deserialized payload whose name was null but whose order was not.
+		/// </remarks>
+		public override int? TryGetOrder()
+			=> (Order != 0 && Name.Length > 0) ? Order : base.TryGetOrder();
 
 		/// <inheritdoc/>
 		public override bool Equals(object? obj)
