@@ -327,7 +327,9 @@ const renderTags = (navigate: NavigateFunction, line: LogLine, lineNumber: numbe
             );
       }
 
-      return linkProps ? <a key={key} {...linkProps}>{highlight}</a> : <span key={key}/>
+      // A tag whose type we recognize may still not resolve to a link, eg. a SourceFile
+      // with no depotPath. Fall back to the text rather than rendering nothing.
+      return linkProps ? <a key={key} {...linkProps}>{highlight}</a> : <span key={key}>{highlight}</span>
    }).filter(t => !!t);
 
    let remaining = line.format;
