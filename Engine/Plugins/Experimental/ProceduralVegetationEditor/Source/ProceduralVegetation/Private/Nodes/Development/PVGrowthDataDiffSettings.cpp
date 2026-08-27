@@ -5,133 +5,15 @@
 #include "ProceduralVegetationModule.h"
  
 #include "DataTypes/PVGrowthData.h"
+#include "Helpers/PVDiffHelpers.h"
 #include "Utils/PVAttributes.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "PVCommon.h"
- 
+
 #define LOCTEXT_NAMESPACE "PVGrowthDataDiffSettings"
 
 namespace PV::DiffHelpers
 {
-	struct FGrowthDataHierarchyAttributes
-	{
-		FPointPositionAttributeConstView PointPosition;
-		FBranchPointsAttributeConstView BranchPoints;
-		FBranchParentNumberAttributeConstView BranchParentNumber;
-		FBranchParentsAttributeConstView BranchParents;
-		FBranchNumberAttributeConstView BranchNumber;
-		FBranchChildrenAttributeConstView BranchChildren;
-		FBranchHierarchyNumberAttributeConstView BranchHierarchyNumber;
-		FBranchPlantNumberAttributeConstView BranchPlantNumber;
-
-		FGrowthDataHierarchyAttributes() = default;
-		FGrowthDataHierarchyAttributes(const FManagedArrayCollection& InCollection)
-			: PointPosition(FPointPositionAttribute::FindAttribute(InCollection))
-			, BranchPoints(FBranchPointsAttribute::FindAttribute(InCollection))
-			, BranchParentNumber(FBranchParentNumberAttribute::FindAttribute(InCollection))
-			, BranchParents(FBranchParentsAttribute::FindAttribute(InCollection))
-			, BranchNumber(FBranchNumberAttribute::FindAttribute(InCollection))
-			, BranchChildren(FBranchChildrenAttribute::FindAttribute(InCollection))
-			, BranchHierarchyNumber(FBranchHierarchyNumberAttribute::FindAttribute(InCollection))
-			, BranchPlantNumber(FBranchPlantNumberAttribute::FindAttribute(InCollection))
-		{}
-	};
-
-	bool HasSameGrowthDataHierarchy(
-		const FGrowthDataHierarchyAttributes& AttributesA,
-		const FGrowthDataHierarchyAttributes& AttributesB)
-	{
-		if (AttributesA.PointPosition.IsValid() != AttributesB.PointPosition.IsValid()
-			|| AttributesA.BranchPoints.IsValid() != AttributesB.BranchPoints.IsValid()
-			|| AttributesA.BranchParentNumber.IsValid() != AttributesB.BranchParentNumber.IsValid()
-			|| AttributesA.BranchParents.IsValid() != AttributesB.BranchParents.IsValid()
-			|| AttributesA.BranchNumber.IsValid() != AttributesB.BranchNumber.IsValid()
-			|| AttributesA.BranchChildren.IsValid() != AttributesB.BranchChildren.IsValid()
-			|| AttributesA.BranchHierarchyNumber.IsValid() != AttributesB.BranchHierarchyNumber.IsValid()
-			|| AttributesA.BranchPlantNumber.IsValid() != AttributesB.BranchPlantNumber.IsValid())
-		{
-			return false;
-		}
-
-		if (AttributesA.PointPosition.Num() != AttributesB.PointPosition.Num()
-			|| AttributesA.BranchPoints.Num() != AttributesB.BranchPoints.Num()
-			|| AttributesA.BranchParentNumber.Num() != AttributesB.BranchParentNumber.Num()
-			|| AttributesA.BranchParents.Num() != AttributesB.BranchParents.Num()
-			|| AttributesA.BranchNumber.Num() != AttributesB.BranchNumber.Num()
-			|| AttributesA.BranchChildren.Num() != AttributesB.BranchChildren.Num()
-			|| AttributesA.BranchHierarchyNumber.Num() != AttributesB.BranchHierarchyNumber.Num()
-			|| AttributesA.BranchPlantNumber.Num() != AttributesB.BranchPlantNumber.Num())
-		{
-			return false;
-		}
-
-		for (int32 i = 0; i < AttributesA.PointPosition.Num(); ++i)
-		{
-			if (!AttributesA.PointPosition[i].Equals(AttributesB.PointPosition[i]))
-			{
-				return false;
-			}
-		}
-
-		for (int32 i = 0; i < AttributesA.BranchPoints.Num(); ++i)
-		{
-			if (AttributesA.BranchPoints[i] != AttributesB.BranchPoints[i])
-			{
-				return false;
-			}
-		}
-
-		for (int32 i = 0; i < AttributesA.BranchParentNumber.Num(); ++i)
-		{
-			if (AttributesA.BranchParentNumber[i] != AttributesB.BranchParentNumber[i])
-			{
-				return false;
-			}
-		}
-
-		for (int32 i = 0; i < AttributesA.BranchParents.Num(); ++i)
-		{
-			if (AttributesA.BranchParents[i] != AttributesB.BranchParents[i])
-			{
-				return false;
-			}
-		}
-
-		for (int32 i = 0; i < AttributesA.BranchNumber.Num(); ++i)
-		{
-			if (AttributesA.BranchNumber[i] != AttributesB.BranchNumber[i])
-			{
-				return false;
-			}
-		}
-
-		for (int32 i = 0; i < AttributesA.BranchChildren.Num(); ++i)
-		{
-			if (AttributesA.BranchChildren[i] != AttributesB.BranchChildren[i])
-			{
-				return false;
-			}
-		}
-
-		for (int32 i = 0; i < AttributesA.BranchHierarchyNumber.Num(); ++i)
-		{
-			if (AttributesA.BranchHierarchyNumber[i] != AttributesB.BranchHierarchyNumber[i])
-			{
-				return false;
-			}
-		}
-
-		for (int32 i = 0; i < AttributesA.BranchPlantNumber.Num(); ++i)
-		{
-			if (AttributesA.BranchPlantNumber[i] != AttributesB.BranchPlantNumber[i])
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-
 	template<typename TAttributeType>
 	TAttributeType DiffAttributeValue(const TAttributeType& A, const TAttributeType& B) { return A - B; }
 
