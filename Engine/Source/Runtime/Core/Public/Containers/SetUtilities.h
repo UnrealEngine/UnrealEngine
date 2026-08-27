@@ -56,7 +56,7 @@ struct DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bInAllowDuplicateK
 	/**
 	 * @return The key used to index the given element.
 	 */
-	[[nodiscard]] static UE_FORCEINLINE_HINT KeyInitType GetSetKey(ElementInitType Element)
+	[[nodiscard]] UE_REWRITE static KeyInitType GetSetKey(ElementInitType Element)
 	{
 		return Element;
 	}
@@ -64,7 +64,7 @@ struct DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bInAllowDuplicateK
 	/**
 	 * @return True if the keys match.
 	 */
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, KeyInitType B)
+	[[nodiscard]] UE_REWRITE static bool Matches(KeyInitType A, KeyInitType B)
 	{
 		return A == B;
 	}
@@ -73,20 +73,20 @@ struct DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bInAllowDuplicateK
 	 * @return True if the keys match.
 	 */
 	template<typename ComparableKey>
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, ComparableKey B)
+	[[nodiscard]] UE_REWRITE static bool Matches(KeyInitType A, const ComparableKey& B)
 	{
 		return A == B;
 	}
 
 	/** Calculates a hash index for a key. */
-	[[nodiscard]] static UE_FORCEINLINE_HINT uint32 GetKeyHash(KeyInitType Key)
+	[[nodiscard]] UE_REWRITE static uint32 GetKeyHash(KeyInitType Key)
 	{
 		return GetTypeHash(Key);
 	}
 
 	/** Calculates a hash index for a key. */
 	template<typename ComparableKey>
-	[[nodiscard]] static UE_FORCEINLINE_HINT uint32 GetKeyHash(ComparableKey Key)
+	[[nodiscard]] UE_REWRITE static uint32 GetKeyHash(const ComparableKey& Key)
 	{
 		return GetTypeHash(Key);
 	}
