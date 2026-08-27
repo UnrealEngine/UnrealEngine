@@ -321,7 +321,7 @@ static int compute_edit_distance(const char* s1, const char* s2, int max_dist)
 		s1 = s2;
 		s2 = ts;
 	}
-	if (s1len + 1 > (unsigned int)sizeof(column))
+	if (s1len + 1 > (unsigned int)(sizeof(column) / sizeof(column[0])))
 		return 9999;
 	if (s2len > s1len + max_dist)
 		return 9999;
