@@ -79,7 +79,7 @@ FPCGDataTypeIdentifier UPVGraftPaletteSettings::GetOutputPinTypeIdentifier() con
 
 FPCGDataTypeIdentifier UPVGraftPaletteSettings::GetInputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};;
+	return PV::Types::SkeletonFamilyInput();
 }
 
 FPCGElementPtr UPVGraftPaletteSettings::CreateElement() const
@@ -116,7 +116,7 @@ bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPVGraftPaletteSettings* Settings = InContext->GetInputSettings<UPVGraftPaletteSettings>();
 	check(Settings);
 
-	TArray<TObjectPtr<UPVGrowthData>> GrowthDataElements;
+	TArray<TObjectPtr<UPVData>> GrowthDataElements;
 
 	const TArray<FPCGPinProperties> InputPins = Settings->AllInputPinProperties();
 	const int32 NumOfInputPins = InputPins.Num();
@@ -127,19 +127,19 @@ bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (Settings->GraftInfos.IsValidIndex(PinIndex))
 		{
-			UPVGrowthData* NewGrowthDataElement = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-			
 			FManagedArrayCollection OutCopy;
 			PV::Facades::FMetaInfoFacade Facade(OutCopy);
 
 			const FPVGraftInfo& GrafterInfo = Settings->GraftInfos[PinIndex];
-			
-			const UPVGrowthData* InGrowthData = Inputs.IsValidIndex(0) ? Cast<UPVGrowthData>(Inputs[0].Data) : nullptr;
-			if (!GrafterInfo.bUseAsMask && InGrowthData)
+
+			// The graft accepts the whole skeleton family (Growth / ImportedMesh / ImportedMeshLOD).
+			const UPVData* InGraftData = Inputs.IsValidIndex(0) ? Cast<UPVData>(Inputs[0].Data) : nullptr;
+			const bool bIsRealGraft = !GrafterInfo.bUseAsMask && InGraftData;
+			if (bIsRealGraft)
 			{
-				if (PV::Utilities::IsValidGrowthData(InGrowthData->GetCollection()))
+				if (PV::Utilities::IsValidGrowthData(InGraftData->GetCollection()))
 				{
-					InGrowthData->GetCollection().CopyTo(&OutCopy);
+					InGraftData->GetCollection().CopyTo(&OutCopy);
 				}
 				else
 				{
@@ -147,20 +147,33 @@ bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 					return true;
 				}
 			}
-			else if (!GrafterInfo.bUseAsMask && !InGrowthData)
+			else if (!GrafterInfo.bUseAsMask && !InGraftData)
 			{
 				PCGLog::InputOutput::LogInvalidInputDataError(InContext);
 				return true;
 			}
-			else if (GrafterInfo.bUseAsMask && InGrowthData)
+			else if (GrafterInfo.bUseAsMask && InGraftData)
 			{
 				PCGLog::LogWarningOnGraph(LOCTEXT("MaskPinWithGrowthData", "A mask pin is connected to growth data. It will be ignored"), InContext);
 			}
-			
+
 			Facade.SetGraftAttributes(GrafterInfo);
-			
-			NewGrowthDataElement->Initialize(MoveTemp(OutCopy));
-			GrowthDataElements.Add(NewGrowthDataElement);
+
+			// A real graft clones its concrete input type so an imported mesh carries its geometry (a separate mesh
+			// entry) through to the Graft Distributor to deform. A mask entry has no geometry, so a bare skeleton does.
+			UPVData* NewGraftElement;
+			if (bIsRealGraft)
+			{
+				NewGraftElement = InGraftData->CloneWithCollection(InContext, MoveTemp(OutCopy));
+			}
+			else
+			{
+				UPVGrowthData* NewGrowthDataElement = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+				NewGrowthDataElement->Initialize(MoveTemp(OutCopy));
+				NewGraftElement = NewGrowthDataElement;
+			}
+
+			GrowthDataElements.Add(NewGraftElement);
 		}
 	}
 

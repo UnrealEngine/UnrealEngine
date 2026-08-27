@@ -29,16 +29,18 @@ public:
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrafterPalette)
 	//~ End UPCGData interface
 
-	void Initialize(TArray<TObjectPtr<UPVGrowthData>>&& InGrowthDataElements);
+	// Palette entries are stored as the base UPVData so a graft can be a bare skeleton (UPVGrowthData) or an
+	// imported mesh (UPVImportedMeshData / UPVImportedMeshLODData) that carries its geometry through to the Distributor.
+	void Initialize(TArray<TObjectPtr<UPVData>>&& InGrowthDataElements);
 	// Prevent callers from using the base initializer, which would leave GrowthDataElements unpopulated.
 	void Initialize(FManagedArrayCollection&&) = delete;
-	
+
 	// ~Begin UPCGData interface
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
-	
-	const TArray<TObjectPtr<UPVGrowthData>>& GetGrowthDataElements() const { return GrowthDataElements; }
-	TArray<TObjectPtr<UPVGrowthData>>& GetGrowthDataElements() { return GrowthDataElements; }
+
+	const TArray<TObjectPtr<UPVData>>& GetGrowthDataElements() const { return GrowthDataElements; }
+	TArray<TObjectPtr<UPVData>>& GetGrowthDataElements() { return GrowthDataElements; }
 	
 protected:
 	// ~Begin UPCGData interface
@@ -50,5 +52,5 @@ protected:
 	// ~End UPCGSpatialData interface
 	
 	UPROPERTY()
-	TArray<TObjectPtr<UPVGrowthData>> GrowthDataElements;
+	TArray<TObjectPtr<UPVData>> GrowthDataElements;
 };
