@@ -96,6 +96,7 @@ namespace uba
 		logger.Info(TC("  -sendraw                Disable compression of send. This will use more bandwidth but less cpu"));
 		logger.Info(TC("  -sendsize               Max size of messages being sent from client to server (does not affect server to client). Accepts b/kb/mb/gb/tb suffix"));
 		logger.Info(TC("  -named=<name>           Use named events and file mappings by providing the base name in this option"));
+		logger.Info(TC("  -trace                  Enable local live trace creation for this agent"));
 		logger.Info(TC("  -nopoll                 Does not keep polling for work; attempts to connect once then exits"));
 		logger.Info(TC("  -nostore                Does not use storage to store files (with a few exceptions such as binaries)"));
 		logger.Info(TC("  -nodetoursdownload      Does not download UbaDetours library from server and instead use local."));
@@ -365,6 +366,7 @@ namespace uba
 		TString agentName;
 		bool useListen = false;
 		bool logToFile = false;
+		bool enableTrace = false;
 		bool storeCompressed = true;
 		bool sendCompressed = true;
 		bool disableCustomAllocator = false;
@@ -532,6 +534,10 @@ namespace uba
 			else if (name.Equals(TCV("-log")))
 			{
 				logToFile = true;
+			}
+			else if (name.Equals(TCV("-trace")))
+			{
+				enableTrace = true;
 			}
 			else if (name.Equals(TCV("-quiet")))
 			{
@@ -1364,6 +1370,9 @@ namespace uba
 			info.memKillLoadPercent = u8(memKillLoadPercent);
 			info.useDependencyCrawler = useCrawler;
 			info.osVersion = osVersion;
+			info.detailedTrace = enableTrace;
+			info.traceEnabled = enableTrace;
+
 			info.Apply(config);
 
 			if (!quiet)

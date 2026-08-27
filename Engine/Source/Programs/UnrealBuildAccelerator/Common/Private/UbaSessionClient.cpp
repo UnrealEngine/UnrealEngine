@@ -1702,7 +1702,7 @@ namespace uba
 		m_sessionId = reader.ReadU32();
 		m_uiLanguage = reader.ReadU32();
 		m_storeIntermediateFilesCompressed = reader.ReadBool();
-		m_detailedTrace = reader.ReadBool();
+		m_detailedTrace = reader.ReadBool() || m_detailedTrace;
 		m_shouldSendLogToServer = reader.ReadBool();
 		m_shouldSendTraceToServer = reader.ReadBool();
 		m_readIntermediateFilesCompressed = reader.ReadBool();
@@ -1721,9 +1721,10 @@ namespace uba
 			//if (m_detailedTrace)
 				m_client.SetWorkTracker(&m_trace);
 
-			m_trace.StartWriteAndThread(nullptr, 256*1024*1024, true);
+			if (!m_trace.IsWriting())
+				m_trace.StartWriteAndThread(nullptr, 256*1024*1024, true);
 		}
-		else
+		else if (!m_trace.IsWriting())
 		{
 			m_trace.StartThread(); // We still use trace thread for ping messages
 		}
