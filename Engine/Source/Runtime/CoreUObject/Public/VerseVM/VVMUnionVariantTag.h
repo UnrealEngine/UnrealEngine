@@ -6,14 +6,14 @@
 
 #include "Containers/StringFwd.h"
 #include "VVMCell.h"
-#include "VVMEnumeration.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
+#include "VVMUnion.h"
 #include "VVMWriteBarrier.h"
 
 namespace Verse
 {
 enum class EValueStringFormat;
-struct VEnumeration;
+struct VUnion;
 struct VUniqueString;
 
 // A first-class union variant tag, e.g. `some_union.Number` before it is applied to a payload.
@@ -24,9 +24,9 @@ struct VUnionVariantTag : VHeapValue
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	VUniqueString* GetName() const { return Name.Get(); }
-	VEnumeration* GetUnion() const { return Union.Get(); }
+	VUnion* GetUnion() const { return Union.Get(); }
 
-	void SetUnion(FAccessContext Context, VEnumeration* InUnion)
+	void SetUnion(FAccessContext Context, VUnion* InUnion)
 	{
 		checkf(!Union.Get(), TEXT("Cannot set VUnionVariantTag::Union after it is initialized."));
 		Union.Set(Context, InUnion);
@@ -52,7 +52,7 @@ private:
 	}
 
 	TWriteBarrier<VUniqueString> Name;
-	TWriteBarrier<VEnumeration> Union;
+	TWriteBarrier<VUnion> Union;
 };
 
 } // namespace Verse

@@ -40,6 +40,8 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMProgram.h"
+#include "VerseVM/VVMUnion.h"
+#include "VerseVM/VVMUnionVariant.h"
 #include "VerseVM/VVMUnionVariantTag.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerse.h"
@@ -6168,9 +6170,23 @@ public:
 			VariantCells.Add(&Outer->Lookup(Variant.Get()).AsValue().StaticCast<VUnionVariantTag>());
 		}
 
-		VEnumeration& UnionCell = VEnumeration::New(
-			Config.Context, &Package, &ToUniqueString(Config.Context, RelativePath), &UnionName,
-			/*AttributeIndicesArray=*/nullptr, /*AttributesArray=*/nullptr, /*ImportAsType=*/nullptr, /*bNative=*/false, TArray<VEnumerator*>{});
+		TArray<VUnionVariant*> Variants;
+		Variants.Reserve(VariantCells.Num());
+		for (int32 Index = 0; Index < VariantCells.Num(); ++Index)
+		{
+			const uLang::CUnionVariant& Variant = *Union.GetVariants()[Index];
+			const uLang::CDataDefinition* PayloadField = Variant.GetPayloadField().Get();
+			const uLang::CTypeBase* PayloadType = PayloadField ? PayloadField->GetType() : nullptr;
+			// A `void` variant is constructed from an empty tuple, so record that as its payload type.
+			if (uLang::SemanticTypeUtils::IsSubtype(PayloadType, &Config.InProgram._trueType, Definition._EnclosingScope.GetPackage()->_UploadedAtFNVersion))
+			{
+				PayloadType = &Config.InProgram._EmptyTupleType;
+			}
+			Variants.Add(&VUnionVariant::New(Config.Context, VariantCells[Index], CompileType(&Package, PayloadType).AsValue()));
+		}
+
+		VUnion& UnionCell = VUnion::New(
+			Config.Context, &Package, &ToUniqueString(Config.Context, RelativePath), &UnionName, Variants);
 		for (VUnionVariantTag* Variant : VariantCells)
 		{
 			Variant->SetUnion(Config.Context, &UnionCell);

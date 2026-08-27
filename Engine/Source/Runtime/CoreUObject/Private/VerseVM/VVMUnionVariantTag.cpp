@@ -5,9 +5,9 @@
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
-#include "VerseVM/VVMEnumeration.h"
 #include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
+#include "VerseVM/VVMUnion.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValuePrinting.h"
 
@@ -31,7 +31,7 @@ uint32 VUnionVariantTag::GetTypeHashImpl()
 
 void VUnionVariantTag::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	if (VEnumeration* MyUnion = GetUnion())
+	if (VUnion* MyUnion = GetUnion())
 	{
 		MyUnion->AppendQualifiedName(Builder);
 	}
