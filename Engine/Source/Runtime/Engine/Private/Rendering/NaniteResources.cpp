@@ -1080,16 +1080,6 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 
 		bHasRayTracingRepresentation = WPOConfig.bHasRayTracingRepresentation;
 		bDynamicRayTracingGeometry = WPOConfig.bDynamicRayTracingGeometry;
-
-		if (WPOConfig.bPerInstanceDynamicGeometryRefused)
-		{
-			static bool bWarnOnce = true;
-			if (bWarnOnce)
-			{
-				bWarnOnce = false;
-				UE_LOGF(LogStaticMesh, Warning, "Nanite instanced static mesh using World Position Offset not supported in ray tracing yet (%ls). Falling back to static ray tracing geometry.", *StaticMesh->GetPathName());
-			}
-		}
 	}
 
 	if (bHasRayTracingRepresentation)
@@ -1795,9 +1785,6 @@ FRayTracingWPOInputs FSceneProxy::GetRayTracingWPOInputs(bool bEvaluateWorldPosi
 	WPOInputs.bEvaluateWorldPositionOffsetInRayTracing = bEvaluateWorldPositionOffsetInRayTracing;
 	WPOInputs.bHasValidRayTracingGeometry = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
 
-	// TODO: Support per-instance dynamic ray tracing geometry for instanced Nanite proxies.
-	WPOInputs.bSupportsPerInstanceDynamicGeometry = !bIsInstancedMesh;
-
 	return WPOInputs;
 }
 
@@ -2080,22 +2067,14 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 
 	// Setup a new instance
 	FRayTracingInstance RayTracingInstance;
+
+	// A single dynamic geometry is built for the whole proxy, so all of its instances share one BLAS and world position offset is only evaluated once.
 	RayTracingInstance.Geometry = bUseDynamicGeometry ? DynamicRayTracingGeometry : RayTracingLOD.RayTracingGeometry;
 
 	check(RayTracingInstance.Geometry->IsInitialized());
 
-	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers();
-	const int32 InstanceCount = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetNumInstances() : 1;
-	
-	// NOTE: For now, only single-instance dynamic ray tracing is supported.
-	// ResolveRayTracingWPOConfig refuses a dynamic geometry for instanced proxies precisely so this early out cannot silently hide the primitive.
-	if (!ensureMsgf(InstanceCount == 1, TEXT("Nanite proxy reached dynamic ray tracing with %d instances (%s)."), InstanceCount, *StaticMesh->GetPathName()))
-	{
-		return;
-	}
-
-	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
-	RayTracingInstance.NumTransforms = 1;
+	const int32 NumInstances = GetInstanceDataHeader().NumInstances;
+	RayTracingInstance.NumTransforms = NumInstances;
 
 	const int32 NumRayTracingMaterialEntries = RayTracingFallbackLODs[ValidLODIndex].Sections.Num();
 
