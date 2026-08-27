@@ -410,6 +410,7 @@ void FAssetLinkMessageToken::OpenAsset(const TSharedRef<IMessageToken>& Token, F
 void SolBuildNotifications::LogDiagnosticMessage(const FSolDiagnostic& Diagnostic)
 {
 	using namespace SolBuildNotifications_Impl;
+
 	// Ensure the log listing is properly created with the expected display name
 	GetDiagnosticMessageLog();
 
