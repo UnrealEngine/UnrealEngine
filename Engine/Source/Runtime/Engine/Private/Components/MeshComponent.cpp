@@ -213,6 +213,7 @@ void UMeshComponent::CleanUpOverrideMaterials()
 
 	if (bUpdated)
 	{
+		MarkCachedMaterialParameterNameIndicesDirty();
 		MarkRenderStateDirty();
 	}
 }
@@ -237,6 +238,7 @@ void UMeshComponent::CleanUpMaterialSlotsOverlayMaterial()
 
 	if (bUpdated)
 	{
+		MarkCachedMaterialParameterNameIndicesDirty();
 		MarkRenderStateDirty();
 	}
 }
@@ -273,10 +275,22 @@ void UMeshComponent::EmptyOverrideMaterials()
 
 	if(bRefresh)
 	{
+		MarkCachedMaterialParameterNameIndicesDirty();
 		MarkRenderStateDirty();
 
 		// Precache PSOs again
 		PrecachePSOs();
+	}
+}
+
+void UMeshComponent::EmptyMaterialSlotsOverlayMaterial()
+{
+	if (MaterialSlotsOverlayMaterial.Num())
+	{
+		MaterialSlotsOverlayMaterial.Reset();
+		MarkCachedMaterialParameterNameIndicesDirty();
+		PrecachePSOs();
+		MarkRenderStateDirty();
 	}
 }
 
@@ -389,7 +403,69 @@ void UMeshComponent::SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial, 
 
 	if (OverrideOverlaySlot && *OverrideOverlaySlot != NewOverlayMaterial)
 	{
+		// Same rule as SetMaterial: a dynamic instance of the current slot material or a fill of an empty slot keeps the parameter cache valid
+		if (bSetMaterialSlot && NewOverlayMaterial != nullptr)
+		{
+			const UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(NewOverlayMaterial);
+			const bool bIsDynamicInstanceOfCurrentSlot = DynamicMaterial != nullptr && DynamicMaterial->Parent == *OverrideOverlaySlot;
+			const bool bIsFillingEmptySlot = *OverrideOverlaySlot == nullptr;
+			if (!bIsDynamicInstanceOfCurrentSlot && !bIsFillingEmptySlot)
+			{
+				MarkCachedMaterialParameterNameIndicesDirty();
+			}
+		}
+
 		*OverrideOverlaySlot = NewOverlayMaterial;
+		// Precache PSOs again
+		PrecachePSOs();
+		MarkRenderStateDirty();
+	}
+}
+
+void UMeshComponent::ApplyMaterialSlotsOverlayMaterial(const TArray<TObjectPtr<UMaterialInterface>>& NewMaterialSlotsOverlayMaterial)
+{
+	const int32 NumSlots = FMath::Min(NewMaterialSlotsOverlayMaterial.Num(), GetNumMaterials());
+	bool bAnySlotChanged = false;
+	bool bAnyCacheDirty = false;
+
+	for (int32 SlotIndex = 0; SlotIndex < NumSlots; ++SlotIndex)
+	{
+		UMaterialInterface* NewOverlayMaterial = NewMaterialSlotsOverlayMaterial[SlotIndex];
+		if (!MaterialSlotsOverlayMaterial.IsValidIndex(SlotIndex))
+		{
+			if (NewOverlayMaterial == nullptr)
+			{
+				continue;
+			}
+			MaterialSlotsOverlayMaterial.SetNum(SlotIndex + 1);
+		}
+
+		TObjectPtr<UMaterialInterface>& OverrideOverlaySlot = MaterialSlotsOverlayMaterial[SlotIndex];
+		if (OverrideOverlaySlot != NewOverlayMaterial)
+		{
+			// Same rule as SetMaterial: a dynamic instance of the current slot material or a fill of an empty slot keeps the parameter cache valid
+			if (NewOverlayMaterial != nullptr)
+			{
+				const UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(NewOverlayMaterial);
+				const bool bIsDynamicInstanceOfCurrentSlot = DynamicMaterial != nullptr && DynamicMaterial->Parent == OverrideOverlaySlot;
+				const bool bIsFillingEmptySlot = OverrideOverlaySlot == nullptr;
+				if (!bIsDynamicInstanceOfCurrentSlot && !bIsFillingEmptySlot)
+				{
+					bAnyCacheDirty = true;
+				}
+			}
+
+			OverrideOverlaySlot = NewOverlayMaterial;
+			bAnySlotChanged = true;
+		}
+	}
+
+	if (bAnySlotChanged)
+	{
+		if (bAnyCacheDirty)
+		{
+			MarkCachedMaterialParameterNameIndicesDirty();
+		}
 		// Precache PSOs again
 		PrecachePSOs();
 		MarkRenderStateDirty();
@@ -575,7 +651,7 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
 		}
 
 		auto GetMaterialAtIndex = [this](int32 MaterialIndex) { return GetMaterial(MaterialIndex); };
-		auto GetMaterialSlotOverlayMaterialAtIndex = [RetrievedMaterialSlotsOverlayMaterials](int32 MaterialIndex) { return RetrievedMaterialSlotsOverlayMaterials[MaterialIndex]; };
+		auto GetMaterialSlotOverlayMaterialAtIndex = [&RetrievedMaterialSlotsOverlayMaterials](int32 MaterialIndex) { return RetrievedMaterialSlotsOverlayMaterials.IsValidIndex(MaterialIndex) ? RetrievedMaterialSlotsOverlayMaterials[MaterialIndex].Get() : nullptr; };
 
 		auto SetParameterValueOnMaterials_Internal = [&SetParameterFunction, &GetMaterialIndicesFromCacheFunction, ParameterName, this]
 			(FMaterialParameterCache* ParameterCache

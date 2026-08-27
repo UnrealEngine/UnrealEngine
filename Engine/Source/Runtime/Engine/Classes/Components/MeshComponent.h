@@ -64,27 +64,44 @@ public:
 	ENGINE_API void SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance);
 
 	/**
-	 * Translucent material to blend on top of this mesh. Mesh will be rendered twice - once with a base material and once with overlay material.
-	 * The difference with the  global OverlayMaterial is those are per material slot, if the entry is null or doesn't exist the global
-	 * OverlayMaterial will be use for sections using the material slot.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category=Rendering)
-	TArray<TObjectPtr<class UMaterialInterface>> MaterialSlotsOverlayMaterial;
-
-	/**
-	 * Fill the array with every material slot overlay material use by this instance.
-	 * 
-	 * If this component material slot overlay material will be used if not null.
+	 * Fill the array with every material slot overlay material used by this instance.
+	 *
+	 * For each slot, the component material slot overlay material will be used if not null.
 	 * If there is no valid component material slot overlay material, the mesh material slot overlay material will be used if not null.
 	 * If there is no valid asset material slot overlay material, a null entry will be set for the material slot overlay material.
 	 */
 	ENGINE_API void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<class UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
 
+	/**
+	 * Apply the given overlay materials to the first Min(Num, GetNumMaterials()) material slots, precaching PSOs and updating the render state once.
+	 * Never shrinks the array - use EmptyMaterialSlotsOverlayMaterial() to clear.
+	 */
+	ENGINE_API void ApplyMaterialSlotsOverlayMaterial(const TArray<TObjectPtr<class UMaterialInterface>>& NewMaterialSlotsOverlayMaterial);
+
+	/** Empty the material slots overlay materials used by this instance. */
+	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
+	ENGINE_API void EmptyMaterialSlotsOverlayMaterial();
+
+protected:
+	/**
+	 * Translucent material to blend on top of this mesh. Mesh will be rendered twice - once with a base material and once with overlay material.
+	 * The difference with the  global OverlayMaterial is those are per material slot, if the entry is null or doesn't exist the global
+	 * OverlayMaterial will be use for sections using the material slot.
+	 *
+	 * Protected because every write must be paired with MarkRenderStateDirty(): the scene proxy holds raw pointers to these
+	 * materials, so mutating the array without recreating the render state leaves the proxy referencing materials the GC can
+	 * destroy, causing crashes. Use SetOverlayMaterial(), ApplyMaterialSlotsOverlayMaterial(), EmptyMaterialSlotsOverlayMaterial()
+	 * and GetComponentMaterialSlotsOverlayMaterial() instead.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category=Rendering, meta=(AllowPrivateAccess="true"))
+	TArray<TObjectPtr<class UMaterialInterface>> MaterialSlotsOverlayMaterial;
+
+public:
+
 #if WITH_EDITOR
 	/*
-	 * Make sure the Override array is using only the space it should use.
-	 * 1. The override array cannot be bigger then the number of mesh material.
-	 * 2. The override array must not end with a nullptr UMaterialInterface.
+	 * Trim the override array so it is never bigger than the number of mesh materials.
+	 * Trailing nullptr entries within that range are kept, not removed.
 	 */
 	ENGINE_API void CleanUpOverrideMaterials();
 
