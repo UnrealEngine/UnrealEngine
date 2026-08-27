@@ -7,6 +7,7 @@
 #include "AssetEditorViewportLayout.h"
 #include "EditorViewportCommands.h"
 #include "PCGEditorSettings.h"
+#include "PCGPin.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSettings.h"
 #include "ToolMenu.h"
@@ -151,6 +152,7 @@ TSharedPtr<SWidget> SPVEditorViewport::BuildViewportToolbar()
 			UE::AdvancedPreviewScene::Menus::FSettingsOptions()
 		);
 
+		RightSection.AddEntry(CreateOutputPinToolbarMenu());
 		RightSection.AddEntry(CreateVisualizationModeToolbarMenu());
 		RightSection.AddEntry(CreateSettingsToolbarMenu());
 	}
@@ -718,6 +720,18 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 	case EPVVisualizationMode::GraftsGrid:
 		return {EPVRenderType::GrafterGrid};
 
+	case EPVVisualizationMode::MeshImportedOnly:
+		return {EPVRenderType::MeshImportedOnly};
+
+	case EPVVisualizationMode::MeshGeneratedOnly:
+		return {EPVRenderType::MeshGeneratedOnly};
+
+	case EPVVisualizationMode::MeshBlendOnly:
+		return {EPVRenderType::MeshBlendOnly};
+
+	case EPVVisualizationMode::MeshPartsDebugColor:
+		return {EPVRenderType::MeshPartsDebugColor};
+
 	case EPVVisualizationMode::BoundingBoxOnly:
 		return {EPVRenderType::BoundingBoxOnly};
 
@@ -733,6 +747,98 @@ TSharedPtr<SPVEditorViewport> GetViewportFromViewportToolbarContext(const UUnrea
 		return StaticCastSharedPtr<SPVEditorViewport>(Viewport);
 	}
 	return nullptr;
+}
+
+FToolMenuEntry SPVEditorViewport::CreateOutputPinToolbarMenu()
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"OutputPin",
+		FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InnerSection) -> void
+			{
+				TWeakObjectPtr ToolbarContext(InnerSection.FindContext<UUnrealEdViewportToolbarContext>());
+
+				TAttribute<FText> LabelAttribute = TAttribute<FText>::CreateLambda([ToolbarContext]
+					{
+						if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+						{
+							if (const UPCGPin* Pin = Viewport->CurrentOutputPin.Get())
+							{
+								return FText::FromName(Pin->Properties.Label);
+							}
+						}
+						return LOCTEXT("OutputPinNoneLabel", "Output Pin");
+					}
+				);
+
+				FToolMenuEntry& Entry = InnerSection.AddSubMenu(
+					"OutputPinModes",
+					LabelAttribute,
+					LOCTEXT("OutputPinToolTip", "Choose which output pin's data is previewed in the viewport"),
+					FNewToolMenuDelegate::CreateLambda([ToolbarContext](UToolMenu* Submenu) -> void
+						{
+							FToolMenuSection& OutputPinSelectionSection = Submenu->FindOrAddSection(
+								"OutputPinSelectionSection",
+								LOCTEXT("OutputPinSelectionSectionLabel", "Output pins")
+							);
+
+							if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+							{
+								for (const TWeakObjectPtr<UPCGPin>& WeakPin : Viewport->SelectablePins)
+								{
+									UPCGPin* Pin = WeakPin.Get();
+									if (!Pin)
+									{
+										continue;
+									}
+
+									OutputPinSelectionSection.AddMenuEntry(
+										NAME_None,
+										FText::FromName(Pin->Properties.Label),
+										FText::GetEmpty(),
+										FSlateIcon(),
+										FUIAction(
+											FExecuteAction::CreateLambda([ToolbarContext, WeakPin]
+												{
+													if (const TSharedPtr<SPVEditorViewport> ActionViewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+													{
+														ActionViewport->OnOutputPinChanged(WeakPin);
+													}
+												}
+											),
+											FCanExecuteAction(),
+											FIsActionChecked::CreateLambda([ToolbarContext, WeakPin]
+												{
+													if (const TSharedPtr<SPVEditorViewport> ActionViewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+													{
+														return ActionViewport->CurrentOutputPin == WeakPin;
+													}
+													return false;
+												}
+											)
+										),
+										EUserInterfaceActionType::RadioButton
+									);
+								}
+							}
+						}
+					),
+					false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Pin.Connected")
+				);
+				Entry.ToolBarData.ResizeParams.ClippingPriority = 1090;
+
+				Entry.Visibility = TAttribute<bool>::CreateLambda([ToolbarContext]
+					{
+						if (const TSharedPtr<SPVEditorViewport> Viewport = GetViewportFromViewportToolbarContext(ToolbarContext.Get()))
+						{
+							return Viewport->SelectablePins.Num() > 1;
+						}
+						return false;
+					}
+				);
+			}
+		)
+	);
 }
 
 FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
@@ -1084,6 +1190,30 @@ void SPVEditorViewport::ClearNodeInspection()
 	SupportedRenderTypes = {};
 	CurrentVisualizationMode = EPVVisualizationMode::Default;
 	InspectedNodeSettings = nullptr;
+	SelectablePins.Reset();
+	CurrentOutputPin = nullptr;
+}
+
+void SPVEditorViewport::SetSelectablePins(const TArray<TObjectPtr<UPCGPin>>& InPins, UPCGPin* InDefaultPin)
+{
+	SelectablePins.Reset(InPins.Num());
+	for (const TObjectPtr<UPCGPin>& Pin : InPins)
+	{
+		SelectablePins.Add(TWeakObjectPtr<UPCGPin>(Pin.Get()));
+	}
+
+	CurrentOutputPin = InDefaultPin;
+}
+
+void SPVEditorViewport::OnOutputPinChanged(TWeakObjectPtr<UPCGPin> InPin)
+{
+	if (CurrentOutputPin == InPin)
+	{
+		return;
+	}
+
+	CurrentOutputPin = InPin;
+	OnOutputPinSelected.ExecuteIfBound(InPin.Get());
 }
 
 void SPVEditorViewport::SetOverlayText(const FText& CurrentlyLockedNodeName)

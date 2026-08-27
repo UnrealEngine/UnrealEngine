@@ -77,6 +77,12 @@ private:
 	EPCGGenerationStatus InGenerationStatus);
 
 	void ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode);
+	/** Resolves SelectedOutputPin (falling back to the node's default output pin) and re-populates the viewport scene for it. */
+	void RefreshViewportForInspectedPin();
+	/** Returns the pin whose data the viewport should currently show: the user's override if set, else the node's default output pin. */
+	UPCGPin* GetInspectedOutputPin();
+	/** Bound to the viewport's output-pin selector; changes which pin's data is previewed. */
+	void OnOutputPinSelected(UPCGPin* InPin);
 	void OnLockNodeSelection();
 
 	TObjectPtr<UPCGNode> GetFirstSelectedNode();
@@ -119,6 +125,8 @@ private:
 	TSharedPtr<SPVEditorViewport> EditorViewport = nullptr;
 
 	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
+	/** User's override of which output pin's data the viewport previews; null means "use the node's default output pin". Reset whenever the inspected node changes. */
+	TWeakObjectPtr<UPCGPin> SelectedOutputPin = nullptr;
 	TArray<TObjectPtr<UPCGEditorGraphNodeBase>> SelectedNodes;
 
 	TSharedPtr<SCollectionSpreadSheetWidget> CollectionSpreadSheetWidget;
