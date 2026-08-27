@@ -119,8 +119,10 @@ static FAutoConsoleVariableRef CVarForcePluginConfigOperations(
 	TEXT("If true, then DoesRegisteredPluginHaveConfigs will return true, so any optimizations for missing plugin configs will not happen (escape hatch)."));
 
 
-#if WITH_EDITOR
+#if WITH_EDITOR && !UE_IS_COOKED_EDITOR
 // editor wants full replay - and we can't put this in a cvar since we need way too early for cvar processing!
+// Full replay retains each static layer's parsed source to support editing/saving Default ini files.
+// A cooked editor stages read-only config, so it uses dynamic-layer replay and drops per-file sources.
 static int GDefaultReplayMethod = 2;
 #else
 static int GDefaultReplayMethod = 1;
