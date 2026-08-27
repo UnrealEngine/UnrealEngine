@@ -7,6 +7,7 @@
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"
 #include "Details/WidgetPropertyDragDropOp.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
+#include "EdGraph/EdGraphPin.h"
 #include "Editor/EditorEngine.h"
 #include "EdGraphSchema_K2.h"
 #include "EdGraphUtilities.h"
@@ -26,6 +27,7 @@
 #include "Styling/AppStyle.h"
 
 #include "MVVMEditorSubsystem.h"
+#include "MVVMBlueprintPin.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMBlueprintViewConversionFunction.h"
@@ -443,6 +445,71 @@ FMVVMBlueprintPropertyPath MigratePropertyPathSource(const UMVVMBlueprintView* T
 	return TargetPath;
 }
 
+/*
+	Retarget the saved pin paths of a pasted conversion function. The binding-level paths are migrated by the caller,
+	but a conversion function keeps its own per-pin paths and those still reference the source view's viewmodel ids.
+*/
+void MigrateConversionFunctionPins(UWidgetBlueprint* WidgetBlueprint, const UMVVMBlueprintView* TargetBlueprintView, const UMVVMBlueprintView* SourceBlueprintView, UMVVMBlueprintViewConversionFunction* ConversionFunction)
+{
+	if (ConversionFunction == nullptr)
+	{
+		return;
+	}
+
+	// SetGraphPin can grow SavedPins while loading the wrapper graph, so iterate a copy.
+	TArray<FMVVMBlueprintPin> Pins(ConversionFunction->GetPins().GetData(), ConversionFunction->GetPins().Num());
+	for (const FMVVMBlueprintPin& Pin : Pins)
+	{
+		if (!Pin.UsedPathAsValue())
+		{
+			continue;
+		}
+
+		const FMVVMBlueprintPropertyPath MigratedPath = MigratePropertyPathSource(TargetBlueprintView, SourceBlueprintView, Pin.GetPath());
+		if (MigratedPath == Pin.GetPath())
+		{
+			continue;
+		}
+
+		// SetGraphPin checks that the graph pin exists, so skip pins that are not part of the node anymore.
+		if (ConversionFunction->GetOrCreateGraphPin(WidgetBlueprint, Pin.GetId()) != nullptr)
+		{
+			ConversionFunction->SetGraphPin(WidgetBlueprint, Pin.GetId(), MigratedPath);
+		}
+	}
+}
+
+/* Retarget the saved pin paths of a pasted event or condition, same reasoning as MigrateConversionFunctionPins.
+   CopiedPins is captured before SetDestinationPath, which resets the saved pins when the destination changes. */
+template<typename ViewObjectType>
+void MigrateSavedPins(UWidgetBlueprint* WidgetBlueprint, const UMVVMBlueprintView* TargetBlueprintView, const UMVVMBlueprintView* SourceBlueprintView, ViewObjectType* ViewObject, const TArray<FMVVMBlueprintPin>& CopiedPins)
+{
+	bool bRestoredValuePin = false;
+	for (const FMVVMBlueprintPin& Pin : CopiedPins)
+	{
+		if (Pin.UsedPathAsValue())
+		{
+			const FMVVMBlueprintPropertyPath MigratedPath = MigratePropertyPathSource(TargetBlueprintView, SourceBlueprintView, Pin.GetPath());
+			if (MigratedPath == ViewObject->GetPinPath(Pin.GetId()))
+			{
+				continue;
+			}
+
+			ViewObject->SetPinPath(Pin.GetId(), MigratedPath);
+		}
+		else if (UEdGraphPin* GraphPin = ViewObject->GetOrCreateGraphPin(Pin.GetId()))
+		{
+			Pin.CopyTo(WidgetBlueprint, GraphPin->GetOwningNode());
+			bRestoredValuePin = true;
+		}
+	}
+
+	if (bRestoredValuePin)
+	{
+		ViewObject->SavePinValues();
+	}
+}
+
 const UMVVMBlueprintView* FindMVVMBlueprintView(const UBlueprint* Blueprint)
 {
 	for (const UBlueprintExtension* Extension : Blueprint->GetExtensions())
@@ -778,6 +845,8 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 				LocalBinding.DestinationPath = Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, LocalBinding.DestinationPath);
 
 				const FMVVMBlueprintViewBinding* NewBinding = BlueprintView->DuplicateBinding(&LocalBinding);
+				Private::MigrateConversionFunctionPins(WidgetBlueprint, BlueprintView, ClipboardBlueprintView, NewBinding->Conversion.SourceToDestinationConversion);
+				Private::MigrateConversionFunctionPins(WidgetBlueprint, BlueprintView, ClipboardBlueprintView, NewBinding->Conversion.DestinationToSourceConversion);
 
 				TSharedPtr<FBindingEntry> NewEntry = MakeShared<FBindingEntry>();
 				NewEntry->SetBindingId(NewBinding->BindingId);
@@ -786,8 +855,10 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 			{
 				UMVVMBlueprintViewCondition* Condition = Item.Get<UMVVMBlueprintViewCondition*>();
 				UMVVMBlueprintViewCondition* NewCondition = BlueprintView->DuplicateCondition(Condition);
+				const TArray<FMVVMBlueprintPin> CopiedPins(NewCondition->GetPins().GetData(), NewCondition->GetPins().Num());
 				NewCondition->SetConditionPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewCondition->GetConditionPath()));
 				NewCondition->SetDestinationPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewCondition->GetDestinationPath()));
+				Private::MigrateSavedPins(WidgetBlueprint, BlueprintView, ClipboardBlueprintView, NewCondition, CopiedPins);
 
 				TSharedPtr<FBindingEntry> NewEntry = MakeShared<FBindingEntry>();
 				NewEntry->SetCondition(NewCondition);
@@ -796,8 +867,10 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 			{
 				UMVVMBlueprintViewEvent* Event = Item.Get<UMVVMBlueprintViewEvent*>();
 				UMVVMBlueprintViewEvent* NewEvent = BlueprintView->DuplicateEvent(Event);
+				const TArray<FMVVMBlueprintPin> CopiedPins(NewEvent->GetPins().GetData(), NewEvent->GetPins().Num());
 				NewEvent->SetEventPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewEvent->GetEventPath()));
 				NewEvent->SetDestinationPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewEvent->GetDestinationPath()));
+				Private::MigrateSavedPins(WidgetBlueprint, BlueprintView, ClipboardBlueprintView, NewEvent, CopiedPins);
 
 				TSharedPtr<FBindingEntry> NewEntry = MakeShared<FBindingEntry>();
 				NewEntry->SetEvent(NewEvent);
@@ -843,12 +916,14 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		{
 			BindingSelected->Conversion.SourceToDestinationConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
 			BindingSelected->Conversion.SourceToDestinationConversion->RecreateWrapperGraph(WidgetBlueprint);
+			Private::MigrateConversionFunctionPins(WidgetBlueprint, BlueprintView, ClipboardBlueprintView, BindingSelected->Conversion.SourceToDestinationConversion);
 		}
 
 		if (UMVVMBlueprintViewConversionFunction* ConversionFunction = BindingToPaste.Conversion.DestinationToSourceConversion)
 		{
 			BindingSelected->Conversion.DestinationToSourceConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
 			BindingSelected->Conversion.DestinationToSourceConversion->RecreateWrapperGraph(WidgetBlueprint);
+			Private::MigrateConversionFunctionPins(WidgetBlueprint, BlueprintView, ClipboardBlueprintView, BindingSelected->Conversion.DestinationToSourceConversion);
 		}
 
 		const FMVVMBlueprintPropertyPath& DesiredPath = BindingToPaste.DestinationPath; 
@@ -874,6 +949,7 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		UMVVMBlueprintViewCondition* ConditionSelected = Entry->GetCondition();
 		UMVVMBlueprintViewCondition* ConditionToPaste = ClipboardItem.Get<UMVVMBlueprintViewCondition*>();
 		UMVVMBlueprintViewCondition* NewCondition = DuplicateObject<UMVVMBlueprintViewCondition>(ConditionToPaste, BlueprintView);
+		const TArray<FMVVMBlueprintPin> CopiedPins(NewCondition->GetPins().GetData(), NewCondition->GetPins().Num());
 
 		// Set the old operation path values to the newly duplicated condition. 
 		NewCondition->SetConditionPath(ConditionSelected->GetConditionPath());
@@ -881,7 +957,8 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		NewCondition->SetOperation(ConditionSelected->GetOperation());
 		NewCondition->SetOperationValue(ConditionSelected->GetOperationValue());
 		NewCondition->SetOperationMaxValue(ConditionSelected->GetOperationMaxValue());
-		
+		Private::MigrateSavedPins(WidgetBlueprint, BlueprintView, ClipboardBlueprintView, NewCondition, CopiedPins);
+
 		BlueprintView->ReplaceCondition(ConditionSelected, NewCondition);
 	}
 	else if (ClipboardItem.IsType<UMVVMBlueprintViewEvent*>())
@@ -899,12 +976,14 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		UMVVMBlueprintViewEvent* EventSelected = Entry->GetEvent();
 		UMVVMBlueprintViewEvent* EventToPaste = ClipboardItem.Get<UMVVMBlueprintViewEvent*>();
 		UMVVMBlueprintViewEvent* NewEvent = DuplicateObject<UMVVMBlueprintViewEvent>(EventToPaste, BlueprintView);
+		const TArray<FMVVMBlueprintPin> CopiedPins(NewEvent->GetPins().GetData(), NewEvent->GetPins().Num());
 
 		// Set the old event path values to the newly duplicated event. Rebuild to update conversion graph 
 		NewEvent->SetEventPath(EventSelected->GetEventPath());
 		NewEvent->SetDestinationPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewEvent->GetDestinationPath()));
 		NewEvent->RecreateWrapperGraph();
 		NewEvent->UpdatePinValues();
+		Private::MigrateSavedPins(WidgetBlueprint, BlueprintView, ClipboardBlueprintView, NewEvent, CopiedPins);
 
 		BlueprintView->ReplaceEvent(EventSelected, NewEvent);
 	}
