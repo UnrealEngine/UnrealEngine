@@ -14,7 +14,6 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "MeshPartitionModifierComponentDesc.h"
-#include "MeshPartitionClusterDescInfo.h" // FClusterDescInfo
 #include "Engine/LevelStreaming.h"
 #include "MeshPartition.h"
 #include "Algo/ForEach.h"
@@ -66,7 +65,6 @@ FModifierDesc::FModifierDesc()
 	, Priority(0.)
 	, OwnerGuid(FGuid())
 	, MegaMeshGuid(FGuid())
-	, ClusterPath()
 	, Bounds(EForceInit::ForceInit)
 	, BaseGrowth()
 	, Complexity(0.f)
@@ -78,14 +76,13 @@ FModifierDesc::FModifierDesc()
 }
 
 // build a modifier desc from a loaded modifier
-FModifierDesc::FModifierDesc(const MeshPartition::UModifierComponent& InModifier, const EClusterResolution InResolution)
+FModifierDesc::FModifierDesc(const MeshPartition::UModifierComponent& InModifier)
 	: ModifierPath(FSoftObjectPath(&InModifier))
 	, ClassPath(InModifier.GetClass())
 	, Type(InModifier.GetType())
 	, Priority(InModifier.GetPriority())
 	, OwnerGuid(FGuid())							// filled out below
 	, MegaMeshGuid(FGuid())							// filled out below
-	, ClusterPath(InModifier.GetClusterPath())
 	, Bounds(InModifier.ComputeCombinedBounds())
 	, BaseGrowth(InModifier.GetBaseGrowth())
 	, Complexity(InModifier.GetComplexity())
@@ -102,24 +99,6 @@ FModifierDesc::FModifierDesc(const MeshPartition::UModifierComponent& InModifier
 	{
 		MegaMeshGuid = MeshPartition->GetActorGuid();
 	}
-
-	if (InResolution == EClusterResolution::FromCluster && InModifier.HasResolvableCluster())
-	{
-		// Stash the modifier's own priority before the cluster's replaces it.
-		PriorityWithinCluster = Priority;
-		Type = InModifier.GetResolvedType();
-		Priority = InModifier.GetResolvedPriority();
-	}
-}
-
-FModifierDesc::FModifierDesc(const MeshPartition::UModifierComponent& InModifier)
-	: FModifierDesc(InModifier, EClusterResolution::FromCluster)
-{
-}
-
-FModifierDesc FModifierDesc::MakeUnresolved(const MeshPartition::UModifierComponent& InModifier)
-{
-	return FModifierDesc(InModifier, EClusterResolution::Own);
 }
 
 bool FModifierDesc::IsValid() const
@@ -293,7 +272,6 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDesc
 	Priority = InComponentDesc.Priority;
 	OwnerGuid = InActorDescInstance.GetGuid();
 	MegaMeshGuid = InComponentDesc.MegaMeshGuid;
-	ClusterPath = InComponentDesc.ClusterPath;
 
 	// Compose the actor's world transform from the descriptor's container-local actor
 	// transform and the container instance's world transform. For actors directly in the
@@ -514,29 +492,9 @@ int8 FModifierGroup::CompareModifierOrder(TConstArrayView<FName> InLayerPrioriti
 	{
 		return ApplyBefore;
 	}
-	// if priorities are equal, sort by cluster path, within-cluster priority, and finally modifier path
+	// if priorities are equal, sort by guid to ensure determinism and consistency across modifier boundaries
 	else if (InModifier.Priority == InOtherModifier.Priority)
 	{
-		if (InModifier.ClusterPath != InOtherModifier.ClusterPath)
-		{
-			// use LexicalLess to ensure stable ordering of equal-priority clusters across different processes
-			return InModifier.ClusterPath.LexicalLess(InOtherModifier.ClusterPath) ? ApplyBefore : ApplyAfter;
-		}
-
-		if (!InModifier.ClusterPath.IsNull())
-		{
-			const double PriorityInCluster = InModifier.PriorityWithinCluster.Get(InModifier.Priority);
-			const double OtherPriorityInCluster = InOtherModifier.PriorityWithinCluster.Get(InOtherModifier.Priority);
-			if (PriorityInCluster < OtherPriorityInCluster)
-			{
-				return ApplyBefore;
-			}
-			else if (PriorityInCluster > OtherPriorityInCluster)
-			{
-				return ApplyAfter;
-			}
-		}
-		
 		if (InModifier.ModifierPath == InOtherModifier.ModifierPath)
 		{
 			return Unresolved;
@@ -984,7 +942,6 @@ FBlake3Hash FModifierGroup::ComputeGroupBuildHash() const
 
 	FBlake3 Hasher;
 
-	// Type / Priority reach the build only through the sort comparators, so hashing in application order covers them
 	for (FModifierIndex Modifier : AllModifierIndices())
 	{
 		ensure(ModifierCacheKeys[Modifier].IsValid());
@@ -1005,30 +962,6 @@ FBlake3Hash FModifierGroup::ComputeGroupBuildHash() const
 	}
 
 	return Hasher.Finalize();
-}
-
-bool ResolveClusteredModifierDescriptor(MeshPartition::FModifierDesc& InOutModifierDescriptor, const TMap<FSoftObjectPath, MeshPartition::FClusterDescInfo>& InClusterInfoByPath)
-{
-	if (InOutModifierDescriptor.ClusterPath.IsNull())
-	{
-		return false;
-	}
-
-	const MeshPartition::FClusterDescInfo* ClusterInfo = InClusterInfoByPath.Find(InOutModifierDescriptor.ClusterPath);
-	if (ClusterInfo == nullptr)
-	{
-		// No cluster descriptor (e.g. the cluster has not been saved yet), so leave Type / Priority as they are.
-		return false;
-	}
-
-	// Guarded so a second call keeps the member's own priority rather than stashing the cluster's.
-	if (!InOutModifierDescriptor.PriorityWithinCluster.IsSet())
-	{
-		InOutModifierDescriptor.PriorityWithinCluster = InOutModifierDescriptor.Priority;
-	}
-	InOutModifierDescriptor.Type = ClusterInfo->PriorityLayer;
-	InOutModifierDescriptor.Priority = ClusterInfo->SubPriority;
-	return true;
 }
 
 void SortModifierDescriptors(TConstArrayView<const FName> InModifierTypePriorities, TArray<MeshPartition::FModifierDesc>& InOutModifierDescriptors)

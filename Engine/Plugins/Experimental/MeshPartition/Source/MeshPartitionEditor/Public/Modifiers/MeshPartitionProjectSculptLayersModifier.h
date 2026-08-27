@@ -99,7 +99,6 @@ public:
 	UE_API virtual bool IsUsed() const override;
 
 	// MeshPartition::UModifierComponent implementation
-	virtual bool SupportsClustering() const override { return true; }
 	UE_API virtual TArray<FBox> ComputeBounds() const override;
 	UE_API virtual TSharedPtr<const MeshPartition::IModifierBackgroundOp> CreateBackgroundOp(const MeshPartition::EBuildType InBuildType) const override;
 	UE_API virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const override;

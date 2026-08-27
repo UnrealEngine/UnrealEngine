@@ -12,13 +12,8 @@
 #include "WorldPartitionMeshPartitionBuilder.h" // UWorldPartitionMeshPartitionBuilder
 #include "LevelEditor.h" // FLevelEditorModule
 #include "LevelEditorOutlinerSettings.h" // FLevelEditorOutlinerSettings
-#include "MeshPartitionCluster.h" // AMeshPartitionCluster
-#include "MeshPartitionClusterRegistry.h" // FClusterRegistry
 #include "MeshPartitionOutlinerFilter.h" // FMeshPartitionOutlinerFilter
-#include "MeshPartitionModifierComponent.h" // UModifierComponent
-#include "Modifiers/MeshPartitionClusterEditorCommands.h" // RegisterClusterContextMenu
 #include "EngineUtils.h" // TActorRange
-#include "UObject/UObjectIterator.h" // TObjectIterator
 #include "WorldPartition/WorldPartitionMiniMapBuilder.h"
 #include "FoliageModule.h"
 
@@ -31,34 +26,8 @@ namespace UE::MeshPartition
 static const FName EditorBuildType(TEXT("BuildMeshPartitionReuseByPackageHash"));
 static const FName EditorBuildTypeForce(TEXT("BuildMeshPartitionForceRebuild"));
 
-static FDelegateHandle GClusterResolutionChangedHandle;
-
-// A cluster edit or deletion changes what its loaded members resolve to without dirtying them, so each member needs its outliner
-// row re-resolved and its built result invalidated -- preview builds read the layer through the loaded cluster.
-static void RefreshLoadedClusterMembers(const AMeshPartitionCluster& Cluster)
-{
-	// Note matching by path lets us refresh members of just-deleted clusters, which still hold their stale (now-unresolvable) cluster path
-	const FSoftObjectPath ClusterPath(&Cluster);
-	const UWorld* World = Cluster.GetWorld();
-	for (TObjectIterator<UModifierComponent> It; It; ++It)
-	{
-		UModifierComponent* Modifier = *It;
-		if (IsValid(Modifier) && Modifier->HasClusterPath() && Modifier->GetWorld() == World
-			&& FClusterRegistry::RefersToSameCluster(Modifier->GetClusterPath(), ClusterPath))
-		{
-			// Nothing on the member changed, only what it resolves to, so no real property is there to name.
-			FPropertyChangedEvent EmptyEvent(nullptr);
-			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(Modifier, EmptyEvent);
-
-			Modifier->OnChanged(Modifier->ComputeBounds(), MeshPartition::EChangeType::StateChange);
-		}
-	}
-}
-
 void FMeshPartitionEditorModule::StartupModule()
 {
-	GClusterResolutionChangedHandle = FClusterRegistry::OnClusterResolutionChanged.AddStatic(&RefreshLoadedClusterMembers);
-
 	const FText SectionLabel = LOCTEXT("MeshPartition", "Mesh Partition");
 
 	FEditorBuildUtils::RegisterCustomBuildType(EditorBuildType,
@@ -103,9 +72,6 @@ void FMeshPartitionEditorModule::StartupModule()
 
 void FMeshPartitionEditorModule::ShutdownModule()
 {
-	FClusterRegistry::OnClusterResolutionChanged.Remove(GClusterResolutionChangedHandle);
-	UnregisterClusterContextMenu();
-
 	if (IFoliageEditModuleBase* FoliageModule = IFoliageEditModuleBase::Get())
 	{
 		FoliageModule->UnregisterComponentBaseIDClassToIgnore(MeshPartition::UPreviewMeshComponent::StaticClass());
@@ -164,8 +130,6 @@ void FMeshPartitionEditorModule::OnPostEngineInit()
 	{
 		return MakeShared<FBuiltSectionFilter>(MeshPartitionFilters);
 	}));
-
-	RegisterClusterContextMenu();
 }
 
 void FMeshPartitionEditorModule::ModulesChangedCallback(FName InModuleName, EModuleChangeReason InChangeReason)

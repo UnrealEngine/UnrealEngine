@@ -10,7 +10,6 @@
 #include "MeshPartitionEditorModule.h" // LogMegaMeshEditor
 #include "Subsystems/UnrealEditorSubsystem.h" // UUnrealEditorSubsystem
 #include "EngineUtils.h" // TActorIterator
-#include "MeshPartitionCluster.h" // MeshPartition::AMeshPartitionCluster
 #include "MeshPartitionModifierComponent.h" // MeshPartition::UModifierComponent
 #include "MeshPartitionWorldUpdater.h" // FMeshPartitionWorldUpdater
 #include "MeshPartitionRuntimeCellTransformer.h" // MeshPartition::URuntimeCellTransformer
@@ -300,52 +299,28 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 			// TODO [chris.tchou] : (until we build the code to copy changes to the separate builder world)
 			{
 				int32 PotentiallyDirtyModifiersCount = 0;
-				int32 PotentiallyDirtyClustersCount = 0;
 				for (TActorIterator<AActor> It(World); It; ++It)
 				{
 					AActor* Actor = *It;
-					if (!Actor->GetPackage()->IsDirty())
-					{
-						continue;
-					}
-
 					TInlineComponentArray<MeshPartition::UModifierComponent*> Modifiers(Actor, false);
-					PotentiallyDirtyModifiersCount += Modifiers.Num();
-
-					// A cluster hands its members their priority layer from its saved descriptor, so an unsaved cluster
-					// builds with the old layer even when every member is saved.
-					if (Actor->IsA<MeshPartition::AMeshPartitionCluster>())
+					if (Modifiers.Num() > 0)
 					{
-						PotentiallyDirtyClustersCount++;
+						if (Actor->GetPackage()->IsDirty())
+						{
+							PotentiallyDirtyModifiersCount += Modifiers.Num();
+						}
 					}
 				}
-				if (PotentiallyDirtyModifiersCount > 0 || PotentiallyDirtyClustersCount > 0)
+				if (PotentiallyDirtyModifiersCount > 0)
 				{
-					UE_LOGF(LogMegaMeshEditor, Warning, "Your editor world contains %d dirty Mesh Partition modifiers and %d dirty clusters.  Any changes will not be reflected in PIE until you save them.",
-						PotentiallyDirtyModifiersCount, PotentiallyDirtyClustersCount);
+					UE_LOGF(LogMegaMeshEditor, Warning, "Your editor world contains %d dirty Mesh Partition modifiers.  Any changes will not be reflected in PIE until you save them.", PotentiallyDirtyModifiersCount);
 
-					FText WarningMessage;
-					if (PotentiallyDirtyModifiersCount > 0 && PotentiallyDirtyClustersCount > 0)
-					{
-						WarningMessage = FText::Format(
-							NSLOCTEXT("MeshPartitionEditor", "DirtyModifiersAndClusters_Message", "Your editor world contains {0} unsaved Mesh Partition {0}|plural(one=modifier,other=modifiers) and {1} unsaved {1}|plural(one=cluster,other=clusters). Any changes will not be reflected in PIE until you save them."),
-							PotentiallyDirtyModifiersCount, PotentiallyDirtyClustersCount);
-					}
-					else if (PotentiallyDirtyClustersCount > 0)
-					{
-						WarningMessage = FText::Format(
-							NSLOCTEXT("MeshPartitionEditor", "DirtyClusters_Message", "Your editor world contains {0} unsaved Mesh Partition {0}|plural(one=cluster,other=clusters). Their members will build with the last saved priority layer until you save them."),
-							PotentiallyDirtyClustersCount);
-					}
-					else
-					{
-						WarningMessage = FText::Format(
-							NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Message", "Your editor world contains {0} unsaved Mesh Partition {0}|plural(one=modifier,other=modifiers). Any changes will not be reflected in PIE until you save them."),
-							PotentiallyDirtyModifiersCount);
-					}
-					const FText WarningTitle = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Title", "Unsaved Mesh Partition Changes");
+					const FText WarningMessage = FText::Format(
+						NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Message", "Your editor world contains {0} unsaved Mesh Partition {0}|plural(one=modifier,other=modifiers). Any changes will not be reflected in PIE until you save them."),
+						PotentiallyDirtyModifiersCount);
+					const FText WarningTitle = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Title", "Unsaved Mesh Partition Modifiers");
 
-					FSuppressableWarningDialog::FSetupInfo SetupInfo(WarningMessage, WarningTitle, TEXT("MeshPartition_DirtyModifiersOrClustersPIEWarning"));
+					FSuppressableWarningDialog::FSetupInfo SetupInfo(WarningMessage, WarningTitle, TEXT("MeshPartition_DirtyModifiersPIEWarning"));
 					SetupInfo.ConfirmText = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_OK", "OK");
 					SetupInfo.CancelText = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Cancel", "Cancel");
 					SetupInfo.bDefaultToSuppressInTheFuture = false;

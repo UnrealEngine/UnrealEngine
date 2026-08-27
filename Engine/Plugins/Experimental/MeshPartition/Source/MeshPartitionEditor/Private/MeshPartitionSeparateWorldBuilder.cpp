@@ -10,9 +10,7 @@
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionEditorSubsystem.h"
 #include "MeshPartitionMeshBuilder.h"
-#include "MeshPartitionCluster.h"
 #include "MeshPartitionModifierComponent.h"
-#include "MeshPartitionModifierComponentDesc.h"
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
 #include "MaterialCache/MaterialCache.h"
@@ -73,14 +71,12 @@ private:
 namespace MeshPartitionSeparateWorldBuilderLocals
 {
 
-// Walks every level-instance child container under InEditorWorldPartition and appends an FWorldPartitionRuntimeCellObjectMapping
-// for each non-ALevelInstance actor desc. Clusters are mapped in alongside their members, which take their layer and order from
-// the cluster once both are loaded into the same level. Clusters in the main container are left to the caller to locate.
+// Walks every level-instance child container under InEditorWorldPartition and appends an
+// FWorldPartitionRuntimeCellObjectMapping for each non-ALevelInstance actor desc.
 static void GatherLevelInstanceActorMappings(
 	UWorldPartition*                                 InEditorWorldPartition,
 	FName                                            InOriginalPackageName,
-	TArray<FWorldPartitionRuntimeCellObjectMapping>& InOutActorPackagesToLoad,
-	TSet<FSoftObjectPath>&                           InOutClusterPathsToLoad)
+	TArray<FWorldPartitionRuntimeCellObjectMapping>& InOutActorPackagesToLoad)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::GatherLevelInstanceActorMappings);
 
@@ -94,8 +90,6 @@ static void GatherLevelInstanceActorMappings(
 	{
 		return;
 	}
-
-	TSet<FSoftObjectPath> GatheredClusterPaths;
 
 	TFunction<void(UActorDescContainerInstance*)> VisitContainer = [&](UActorDescContainerInstance* Container)
 	{
@@ -141,41 +135,25 @@ static void GatherLevelInstanceActorMappings(
 				continue;
 			}
 			
-			const bool bIsCluster = NativeClass && NativeClass->IsChildOf(MeshPartition::AMeshPartitionCluster::StaticClass());
-			if (bIsCluster)
+			// Only consider actor descs inside level instances which have modifier components:
+			bool bHasModifierComponent = false;
+			const FWorldPartitionActorDesc* ActorDesc = DescInstance->GetActorDesc();
+			for (const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc : ActorDesc->GetComponentDescs())
 			{
-				GatheredClusterPaths.Add(DescInstance->GetActorSoftPath());
-			}
-
-			// Only modifier clusters and actors with modifier components matter here
-			bool bIsRelevantToMeshPartition = bIsCluster;
-
-			if (!bIsCluster)
-			{
-				const FWorldPartitionActorDesc* ActorDesc = DescInstance->GetActorDesc();
-				for (const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc : ActorDesc->GetComponentDescs())
+				if (!ensure(ComponentDesc.IsValid()))
 				{
-					if (!ensure(ComponentDesc.IsValid()))
-					{
-						continue;
-					}
+					continue;
+				}
 
-					UClass* ComponentDescClass = ComponentDesc->GetComponentNativeClass();
-					if (ComponentDescClass->IsChildOf<MeshPartition::UModifierComponent>())
-					{
-						bIsRelevantToMeshPartition = true;
-
-						// The caller never sees modifiers inside level instances, so name their clusters here for it to load too.
-						const MeshPartition::FWorldPartitionModifierComponentDesc* ModifierComponentDesc = static_cast<const MeshPartition::FWorldPartitionModifierComponentDesc*>(ComponentDesc.Get());
-						if (!ModifierComponentDesc->ClusterPath.IsNull())
-						{
-							InOutClusterPathsToLoad.Add(ModifierComponentDesc->ClusterPath);
-						}
-					}
+				UClass* ComponentDescClass = ComponentDesc->GetComponentNativeClass();
+				if (ComponentDescClass->IsChildOf<MeshPartition::UModifierComponent>())
+				{
+					bHasModifierComponent = true;
+					break;
 				}
 			}
 			
-			if (!bIsRelevantToMeshPartition)
+			if (!bHasModifierComponent)
 			{
 				continue;
 			}
@@ -205,9 +183,6 @@ static void GatherLevelInstanceActorMappings(
 	};
 
 	VisitContainer(RootContainer);
-
-	// Clusters found here are already mapped in above, so drop them from what the caller still has to locate itself.
-	InOutClusterPathsToLoad = InOutClusterPathsToLoad.Difference(GatheredClusterPaths);
 }
 static bool LoadAndInitializeModifiers(
 	MeshPartition::FModifierGroup& InOutModifierGroup,
@@ -295,28 +270,16 @@ static bool LoadAndInitializeModifiers(
 	// seeded with the mesh partition actor, which we just added, and which may itself own modifiers
 	TSet<FGuid> SeenOwnerGuids;
 	SeenOwnerGuids.Add(MeshPartitionActorGuid);
-
-	// Separate from SeenOwnerGuids: an actor can be both a modifier owner and some member's cluster.
-	TSet<FGuid> QueuedActorGuids;
-	QueuedActorGuids.Add(MeshPartitionActorGuid);
-
-	TSet<FSoftObjectPath> ClusterPathsToLoad;
-
 	for (const MeshPartition::FModifierDesc& ModifierDesc : InOutModifierGroup.AllModifierDescs())
 	{
-		if (!ModifierDesc.ClusterPath.IsNull())
+		bool bAlreadyAdded = false;
+		SeenOwnerGuids.Add(ModifierDesc.OwnerGuid, &bAlreadyAdded);
+		if (bAlreadyAdded)
 		{
-			ClusterPathsToLoad.Add(ModifierDesc.ClusterPath);
+			continue;
 		}
 
-		SeenOwnerGuids.Add(ModifierDesc.OwnerGuid);
-
-		bool bAlreadyQueued = false;
-		QueuedActorGuids.Add(ModifierDesc.OwnerGuid, &bAlreadyQueued);
-		if (!bAlreadyQueued)
-		{
-			AddActorToLoad(ModifierDesc.OwnerGuid);
-		}
+		AddActorToLoad(ModifierDesc.OwnerGuid);
 	}
 
 	// Remap the package and into the BuilderPackage so they are instanced and loaded actors resolve under our transient world.
@@ -324,23 +287,7 @@ static bool LoadAndInitializeModifiers(
 	InstancingContext.SetSoftObjectPathRemappingEnabled(false);
 	InstancingContext.AddPackageMapping(OriginalPackageName, BuilderPackageName);
 
-	GatherLevelInstanceActorMappings(WorldPartition, OriginalPackageName, ActorPackagesToLoad, ClusterPathsToLoad);
-
-	for (const FSoftObjectPath& ClusterPath : ClusterPathsToLoad)
-	{
-		const FWorldPartitionActorDescInstance* ClusterDescInstance = WorldPartition->GetActorDescInstanceByPath(ClusterPath);
-		if (ClusterDescInstance == nullptr) // common for cluster paths to not have a desc, e.g. if the cluster was deleted
-		{
-			continue;
-		}
-
-		bool bAlreadyQueued = false;
-		QueuedActorGuids.Add(ClusterDescInstance->GetGuid(), &bAlreadyQueued);
-		if (!bAlreadyQueued)
-		{
-			AddActorDescToLoad(ClusterDescInstance);
-		}
-	}
+	GatherLevelInstanceActorMappings(WorldPartition, OriginalPackageName, ActorPackagesToLoad);
 
 	for (const FWorldPartitionRuntimeCellObjectMapping& Mapping : ActorPackagesToLoad)
 	{
@@ -426,7 +373,8 @@ static bool LoadAndInitializeModifiers(
 					continue;
 				}
 
-				// Skip actors whose modifiers are already in the group, leaving the ones that came in alongside them from level instances.
+				// Skip any actors which were seen in the initial loading pass. This filters the loop down to only those actors which were not in the modifier group initially.
+				// These can only be the ones loaded from level instances.
 				if (!SeenOwnerGuids.Contains(Actor->GetActorGuid()))
 				{
 					if (Modifier->IsBase())
@@ -435,8 +383,7 @@ static bool LoadAndInitializeModifiers(
 							*Modifier->GetName(), *Actor->GetName());
 						continue;
 					}
-
-					InOutModifierGroup.AddModifierSorted(ModifierTypePriorities, MeshPartition::FModifierDesc(*Modifier));
+					InOutModifierGroup.AddModifierSorted(ModifierTypePriorities, *Modifier);
 				}
 			}
 		}

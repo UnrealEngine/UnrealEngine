@@ -10,11 +10,7 @@
 #include "MeshPartitionCompiledSection.h"		// FCompiledSectionDescriptor
 #include "MeshPartitionModifierUtils.h"			// ForEachMegaMeshDescInWorldPartition, BetterHashCombine
 #include "MeshPartitionEditorSubsystem.h"		// FPIEPathFixer
-#include "MeshPartitionClusterActorDesc.h"		// FClusterActorDesc, FClusterDescInfo
 #include "WorldPartition/WorldPartition.h"
-#include "WorldPartition/WorldPartitionHelpers.h"
-#include "WorldPartition/WorldPartitionActorDescInstance.h"
-#include "WorldPartition/ActorDescContainerInstance.h"
 #include "Algo/AnyOf.h"
 #include "Algo/ForEach.h"
 #include "EngineUtils.h"					// TActorIterator
@@ -165,34 +161,6 @@ void FCachedDescriptors::ForAllBuildVariants(TFunctionRef<bool(const MeshPartiti
 	}
 }
 
-static TMap<FSoftObjectPath, MeshPartition::FClusterDescInfo> GatherClusterInfoByPath(UWorldPartition* InWorldPartition,
-	UE::MeshPartition::EditorUtils::FPIEPathFixer* InPIEPathFixer = nullptr)
-{
-	TMap<FSoftObjectPath, MeshPartition::FClusterDescInfo> ClusterInfoByPath;
-	if (InWorldPartition == nullptr)
-	{
-		return ClusterInfoByPath;
-	}
-
-	// Same scope as the modifier traversal below. Members inside level instances resolve through their loaded cluster instead.
-	FWorldPartitionHelpers::ForEachActorDescInstance(InWorldPartition,
-		[&ClusterInfoByPath, &InPIEPathFixer](const FWorldPartitionActorDescInstance* ActorDescInstance)
-		{
-			if (const MeshPartition::FClusterActorDesc* ClusterDesc = MeshPartition::FClusterActorDesc::GetFromActorDescInstance(*ActorDescInstance))
-			{
-				FSoftObjectPath ClusterPath = ActorDescInstance->GetActorSoftPath();
-				if (InPIEPathFixer)
-				{
-					InPIEPathFixer->FixInPlace(ClusterPath);
-				}
-				ClusterInfoByPath.Add(MoveTemp(ClusterPath), ClusterDesc->GetInfo());
-			}
-			return true;
-		});
-
-	return ClusterInfoByPath;
-}
-
 void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* InWorld, TArray<FGuid> *OutAllMeshPartitionGuidsInWorld)
 {
 	using namespace Utils;
@@ -213,12 +181,10 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 
 	// check if this is a PIE world
 	bool bIsPIE = InWorld->IsPlayInEditor();
-	
-	const TMap<FSoftObjectPath, MeshPartition::FClusterDescInfo> ClusterInfoByPath = GatherClusterInfoByPath(WorldPartition, bIsPIE ? &PIEPathFixer : nullptr);
 
 	// NOTE: this only grabs actor descs from the Main world/level -- not from any level instances
 	ForEachMegaMeshDescInWorldPartition(WorldPartition,
-		[&ModifiersByMeshPartitionGuid, &Modifiers, &PIEPathFixer, bIsPIE, &ClusterInfoByPath](MeshPartition::FModifierDesc& Descriptor)
+		[&ModifiersByMeshPartitionGuid, &Modifiers, &PIEPathFixer, bIsPIE](MeshPartition::FModifierDesc& Descriptor)
 		{
 			if (Descriptor.MegaMeshGuid.IsValid())
 			{
@@ -229,11 +195,7 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 				{
 					// replace the PIE package name with the non-PIE package name
 					PIEPathFixer.FixInPlace(Descriptor.ModifierPath);
-					PIEPathFixer.FixInPlace(Descriptor.ClusterPath);
 				}
-
-				// Take the cluster's shared priority layer / sub-priority before grouping and sorting, with nothing loaded.
-				ResolveClusteredModifierDescriptor(Descriptor, ClusterInfoByPath);
 
 				ModifierDescriptors.Add(Descriptor);
 				Modifiers++;
@@ -267,9 +229,7 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 		TArray<MeshPartition::FModifierDesc>* ModifierDescriptors = ModifiersByMeshPartitionGuid.Find(MeshPartitionGuid);
 		if ((ModifierDescriptors == nullptr) || ModifierDescriptors->IsEmpty())
 		{
-			// No descriptors found, so drop any stale entry from a previous update
-			CachedDescriptors.Remove(MeshPartitionPath);
-
+			// no descriptors found.. this mesh partition will be empty
 			UE_LOGF(LogMegaMeshEditor, Warning, "MeshPartition '%ls' (GUID '%ls') does not have any modifiers in the world, the MeshPartition will be empty",
 				*MeshPartitionPath.ToString(),
 				*MeshPartitionGuid.ToString());

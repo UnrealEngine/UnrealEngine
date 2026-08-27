@@ -291,7 +291,7 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 					if (Modifier->IntersectsAnyBounds({ InGroup.ComputeBaseBounds() }))
 					{
 						TConstArrayView<FName> ModifierTypePriorities = InMegaMesh && InMegaMesh->GetMeshPartitionDefinition() ? InMegaMesh->GetMeshPartitionDefinition()->GetModifierTypePriorities() : TConstArrayView<FName>();
-						InGroup.AddModifierSorted(ModifierTypePriorities, MeshPartition::FModifierDesc(*Modifier));
+						InGroup.AddModifierSorted(ModifierTypePriorities, *Modifier);
 					}
 
 					PerModifierCallback(Modifier, bIsInLevelInstance);

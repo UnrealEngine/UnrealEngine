@@ -26,7 +26,6 @@ class FWorldPartitionActorDescInstance;
 namespace UE::MeshPartition
 {
 class AMeshPartition;
-class AMeshPartitionCluster;
 class APreviewSection;
 class UMeshPartitionDefinition;
 class UMeshPartitionEditorComponent;
@@ -234,7 +233,6 @@ public:
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;
-	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	// End UObject Implementation
 
 	// UActorComponent Implementation
@@ -242,7 +240,6 @@ public:
 	UE_API virtual void OnUnregister() override;
 	UE_API virtual void OnComponentDestroyed(bool bInDestroyingHierarchy) override;
 	UE_API virtual TUniquePtr<FWorldPartitionComponentDesc> CreateClassComponentDesc() const;
-	UE_API virtual void CheckForErrors() override;
 	UE_API virtual FBox GetStreamingBoundsEditor() const override;
 	UE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	// We need this for the SceneProxy to function properly.
@@ -368,37 +365,6 @@ public:
 	*/
 	void SetType(const FName& InType) { Type = InType; }
 	
-	// Cluster membership is a soft reference rather than attachment or outer, so there is no parent link to follow.
-
-	/** @return True if this kind of modifier may be grouped into a cluster. */
-	virtual bool SupportsClustering() const { return false; }
-
-	/** @return True if a cluster is recorded. Note: includes deleted/stale/other-world clusters; see also HasResolvableCluster() */
-	bool HasClusterPath() const { return !Cluster.IsNull(); }
-
-	/** @return The path of the owning cluster, if any. Resolves without loading, so prefer it to GetLoadedCluster() for lookups and logging. */
-	const FSoftObjectPath& GetClusterPath() const { return Cluster.ToSoftObjectPath(); }
-
-	/** @return The owning cluster actor, or null if standalone / not loaded. */
-	UE_API AMeshPartitionCluster* GetLoadedCluster() const;
-
-	/** @return True if this modifier is clustered and its cluster is reachable: the loaded actor, else a descriptor in this world's own container. */
-	UE_API bool HasResolvableCluster() const;
-
-	/** Assigns (or clears, when null) the owning cluster. */
-	UE_API void SetCluster(AMeshPartitionCluster* InCluster);
-
-	/** @return True if these modifiers all affect the same MeshPartition, so they may share a cluster. */
-	static UE_API bool CanShareCluster(TConstArrayView<UModifierComponent*> InModifiers);
-
-	/**
-	* @return The effective priority layer, via the loaded cluster (if any), else the cluster descriptor (if any), else the modifier itself.
-	*/
-	UE_API FName GetResolvedType() const;
-
-	/** @return The effective sub-priority, resolved on the same three tiers as GetResolvedType(). */
-	UE_API double GetResolvedPriority() const;
-
 	/**
 	* Allows to modulate OnChanged behavior. 
 	* @param bInIgnoreChanged If true, OnChanged will not forward the callback to UMeshPartitionEditorComponent.
@@ -725,12 +691,6 @@ private:
 	*/
 	UPROPERTY(EditAnywhere, Category = "Modifier", Meta = (DisplayName = "Sub-Priority"))
 	double Priority = 0.;
-
-	/**
-	* Owning cluster, or null if standalone
-	*/
-	UPROPERTY(VisibleAnywhere, Category = "Modifier|Cluster", AdvancedDisplay)
-	TSoftObjectPtr<AMeshPartitionCluster> Cluster;
 
 	UPROPERTY(VisibleAnywhere, Category = "Modifier|Advanced", AdvancedDisplay, DuplicateTransient, TextExportTransient)
 	FGuid CacheKey;
