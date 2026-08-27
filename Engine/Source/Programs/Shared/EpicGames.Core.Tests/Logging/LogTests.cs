@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Core.Tests.Logging;
@@ -66,6 +70,28 @@ public class LogTests
 				Assert.IsNotNull(properties);
 			}
 		});
+	}
+
+	[TestMethod]
+	public void ActiveActivityIsNotIncludedInStructuredEvents()
+	{
+		using DefaultLogger logger = new();
+		using Activity activity = new("BuildGraph.Task");
+		activity.SetTag("resource", "Command");
+		activity.SetTag("source", "Engine/Build/Graph.xml(123)");
+		activity.Start();
+
+		JsonLogEvent logEvent = logger.CreateJsonLogEvent(LogLevel.Information, default, "Representative process output", null, static (state, _) => state);
+
+		Assert.IsFalse(logEvent.Any(x => x.Key.Equals("Activity", StringComparison.Ordinal)));
+
+		using (logger.BeginScope(new Dictionary<string, object?> { ["ScopeProperty"] = "ScopeValue" }))
+		{
+			JsonLogEvent scopedLogEvent = logger.CreateJsonLogEvent(LogLevel.Information, default, "Representative scoped process output", null, static (state, _) => state);
+
+			Assert.IsFalse(scopedLogEvent.Any(x => x.Key.Equals("Activity", StringComparison.Ordinal)));
+			Assert.IsTrue(scopedLogEvent.Any(x => x.Key.Equals("ScopeProperty", StringComparison.Ordinal) && Equals(x.Value, "ScopeValue")));
+		}
 	}
 
 	public TestContext TestContext { get; set; }

@@ -1286,6 +1286,21 @@ namespace EpicGames.Core
 			return logLevel >= OutputLevel;
 		}
 
+		/// <summary>
+		/// Creates the structured event written to JSON sinks.
+		/// </summary>
+		internal JsonLogEvent CreateJsonLogEvent<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		{
+			if (_scopeCollection.IsEmpty())
+			{
+				return JsonLogEvent.FromLoggerState(logLevel, eventId, state, exception, formatter);
+			}
+
+			LogEvent logEvent = LogEvent.FromState(logLevel, eventId, state, exception, formatter);
+			logEvent.AddProperties(_scopeCollection.GetProperties());
+			return new JsonLogEvent(logEvent);
+		}
+
 		/// <inheritdoc/>
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 		{
@@ -1323,23 +1338,7 @@ namespace EpicGames.Core
 					}
 				}
 
-				Activity? activity = Activity.Current;
-
-				JsonLogEvent jsonLogEvent;
-				if (activity == null && _scopeCollection.IsEmpty())
-				{
-					jsonLogEvent = JsonLogEvent.FromLoggerState(logLevel, eventId, state, exception, formatter);
-				}
-				else
-				{
-					LogEvent logEvent = LogEvent.FromState(logLevel, eventId, state, exception, formatter);
-					logEvent.AddProperties(_scopeCollection.GetProperties());
-					if (activity != null)
-					{
-						logEvent.AddProperty("Activity", activity);
-					}
-					jsonLogEvent = new JsonLogEvent(logEvent);
-				}
+				JsonLogEvent jsonLogEvent = CreateJsonLogEvent(logLevel, eventId, state, exception, formatter);
 				_eventChannel.Writer.TryWrite(jsonLogEvent);
 
 				// Handle the console output separately; we format things differently
