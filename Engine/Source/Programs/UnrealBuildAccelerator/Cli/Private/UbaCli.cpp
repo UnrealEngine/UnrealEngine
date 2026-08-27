@@ -320,7 +320,7 @@ namespace uba
 		TString crypto;
 		TString coordinatorName;
 		TString coordinatorPool;
-		u32 coordinatorMaxCoreCount = 400;
+		u32 maxWorkerCount = 0;
 		u16 port = DefaultPort;
 		u16 cachePort = DefaultCachePort;
 		u16 httpPort = 8080;
@@ -352,6 +352,7 @@ namespace uba
 		bool useMemsock = false;
 		bool decompressInPlace = false;
 		bool cacheRequested = false;
+		bool remoteTraceEnabled = false;
 		TString checkFileTable;
 		TString cacheFilterString;
 		TString cacheCommand;
@@ -512,6 +513,11 @@ namespace uba
 				{
 					if (!value.Parse(maxProcessCount))
 						return PrintHelp(TC("Invalid value for -maxcpu"));
+				}
+				else if (name.Equals(TCV("-maxworkers")))
+				{
+					if (!value.Parse(maxWorkerCount))
+						return PrintHelp(TC("Invalid value for -maxworkers"));
 				}
 				else if (name.Equals(TCV("-nostdout")))
 				{
@@ -1453,7 +1459,11 @@ namespace uba
 			//nsci.threadedSendHandoffMaxBytes = 2ull * 1024 * 1024;
 			nsci.Apply(config);
 
-			//nsci.workerCount = 4;
+			if (maxWorkerCount)
+				nsci.workerCount = maxWorkerCount;
+			else
+				nsci.workerCount = useScheduler ? 3*DefaultProcessorCount : 0;
+
 			bool ctorSuccess = true;
 			NetworkServer& networkServer = *new NetworkServer(ctorSuccess, nsci);
 			auto destroyServer = MakeGuard([&]() { delete &networkServer; });
@@ -1476,7 +1486,8 @@ namespace uba
 			SessionServerCreateInfo info(storageServer, networkServer, logWriter);
 			info.useUniqueId = useUniqueId || useScheduler;
 			info.logToFile = logToFile;
-			info.traceEnabled = cacheCommand.empty() || writeCacheSummary;
+			info.traceEnabled = cacheCommand.empty() || writeCacheSummary || remoteTraceEnabled;
+			info.remoteTraceEnabled = remoteTraceEnabled;
 			info.detailedTrace = detailedTrace;
 			info.traceChildProcesses = traceChildProcesses;
 			info.launchVisualizer = launchVisualizer;
@@ -1492,11 +1503,12 @@ namespace uba
 			//info.treatTempDirAsEmpty = false;
 			info.writeFilesBottleneck = 24;
 			info.writeFilesFileMapMaxMb = 1;
+			info.dirTableSnapshotEnabled = false; // Need to revisit
+			info.traceReserveSizeMb = 512;
 
 			#if UBA_DEBUG_LOG_ENABLED
 			info.remoteLogEnabled = true;
 			#endif
-			//info.remoteTraceEnabled = true;
 
 			info.deleteSessionsOlderThanSeconds = info.useUniqueId ? 0 : 1;
 			info.Apply(config);
@@ -1505,7 +1517,7 @@ namespace uba
 			auto destroySession = MakeGuard([&]()
 				{
 					#if !UBA_DEBUG
-					if (info.useUniqueId)
+					if (info.useUniqueId && !remoteTraceEnabled)
 						DeleteAllFiles(logger, sessionServer.GetSessionDir());
 					#endif
 					delete &sessionServer;
@@ -1627,10 +1639,15 @@ namespace uba
 				};
 			destroyCoordinator = [&]() { coordinator.Destroy(); };
 
-			auto stopServer = MakeGuard([&]() { networkServer.DisconnectClients(); });
-			auto stopListen = MakeGuard([&]() { networkBackend.StopListen(); });
-
 			bool res = func(sessionServer);
+
+			networkBackend.StopListen();
+			if (remoteTraceEnabled)
+			{
+				sessionServer.DisableRemoteExecution();
+				sessionServer.WaitOnAllClients(5*1000);
+			}
+			networkServer.DisconnectClients();
 
 			logger.BeginScope();
 			if (printSummary)
@@ -1940,6 +1957,12 @@ namespace uba
 					if (structuredLogSuccess && !structuredLogDir.empty())
 						logger.Info(TC("Structured log written to %s"), structuredLogDir.c_str());
 					logger.Info(TC(""));
+					networkBackend.StopListen();
+					if (remoteTraceEnabled)
+					{
+						sessionServer.DisableRemoteExecution();
+						sessionServer.WaitOnAllClients(5*1000);
+					}
 					sessionServer.GetServer().DisconnectClients();
 					return success && structuredLogSuccess;
 				};
