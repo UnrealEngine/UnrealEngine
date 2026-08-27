@@ -37,12 +37,17 @@ static FVector GenerateFillerVertex(const FVector& Pos1, const FVector& Pos2)
 	return ((Pos1 + Pos2) * 0.5)  + (Pos1 - Pos2).GetSafeNormal().Cross(FVector::ForwardVector).Cross(FVector::UpVector)/* * 0.01*/;
 }
 
-static void RemoveUnusedVertices(FDynamicMesh3& DynamicMesh)
+// bCompact renumbers to a dense index range via CompactInPlace(), an O(mesh) adjacency rebuild that dominates
+// import cost. Optional: this importer is sparse-safe (MaxVertexID()-sized arrays + VertexIndicesItr()).
+static void RemoveUnusedVertices(FDynamicMesh3& DynamicMesh, bool bCompact = true)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(OrphanRemoval);
 
 	DynamicMesh.RemoveUnusedVertices();
-	DynamicMesh.CompactInPlace();
+	if (bCompact)
+	{
+		DynamicMesh.CompactInPlace();
+	}
 }
 
 static bool FilterTrianglesUsingMaterials(FDynamicMesh3& DynamicMesh, const UStaticMesh* StaticMesh, const TArray<FName>& MaterialsToKeep)
@@ -436,7 +441,9 @@ static void FuseVerticesUsingFuseAttribute(
 		}
 	}
 
-	RemoveUnusedVertices(DynamicMesh);
+	// Skip compaction: only sparse-safe analysis passes follow, so the O(mesh) CompactInPlace rebuild
+	// would cost more than the sparsity it removes.
+	RemoveUnusedVertices(DynamicMesh, /*bCompact=*/false);
 }
 
 static void CollapseBranchesToLine(

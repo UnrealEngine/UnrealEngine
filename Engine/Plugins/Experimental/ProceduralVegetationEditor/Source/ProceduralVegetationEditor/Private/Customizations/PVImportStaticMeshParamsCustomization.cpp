@@ -22,6 +22,8 @@
 
 namespace PVImportStaticMeshParamsCustomization
 {
+	// Null entries are dropped, so Num() is the count of params a tri-state helper can actually inspect. Comparing a
+	// match count against a Num() that still included nulls would make ECheckBoxState::Checked unreachable.
 	TArray<FPVImportStaticMeshParams*> ResolveParams(TSharedRef<IPropertyHandle> Handle)
 	{
 		TArray<void*> RawData;
@@ -31,7 +33,10 @@ namespace PVImportStaticMeshParamsCustomization
 		Result.Reserve(RawData.Num());
 		for (int32 i = 0; i < RawData.Num(); ++i)
 		{
-			Result.Add(static_cast<FPVImportStaticMeshParams*>(RawData[i]));
+			if (FPVImportStaticMeshParams* Params = static_cast<FPVImportStaticMeshParams*>(RawData[i]))
+			{
+				Result.Add(Params);
+			}
 		}
 		return Result;
 	}
@@ -123,7 +128,7 @@ namespace PVImportStaticMeshParamsCustomization
 		int32 CheckedCount = 0;
 		for (const FPVImportStaticMeshParams* Params : AllParams)
 		{
-			if (Params && Params->MaterialsToKeep.Contains(SlotName))
+			if (Params->MaterialsToKeep.Contains(SlotName))
 			{
 				++CheckedCount;
 			}
@@ -215,6 +220,171 @@ namespace PVImportStaticMeshParamsCustomization
 			.OnGetMenuContent_Static(&BuildDropdownMenuContent, StructHandle, PropertyHandle);
 	}
 
+	// Number of LOD bits actually usable for this mesh (0 if none assigned). Bits at or past this index
+	// have no backing source model, so their checkboxes are disabled rather than left silently no-op.
+	int32 GetNumAvailableLODs(const FPVImportStaticMeshParams* Params)
+	{
+		return (Params && Params->StaticMeshAsset)
+			? FMath::Min(Params->StaticMeshAsset->GetNumSourceModels(), NumPVMeshImportLODs)
+			: 0;
+	}
+
+	ECheckBoxState IsLODChecked(const TArray<FPVImportStaticMeshParams*>& AllParams, int32 LODIndex)
+	{
+		int32 CheckedCount = 0;
+		for (const FPVImportStaticMeshParams* Params : AllParams)
+		{
+			if ((Params->SelectedLODs & (1 << LODIndex)) != 0)
+			{
+				++CheckedCount;
+			}
+		}
+
+		if (CheckedCount == 0)
+		{
+			return ECheckBoxState::Unchecked;
+		}
+		if (CheckedCount == AllParams.Num())
+		{
+			return ECheckBoxState::Checked;
+		}
+		return ECheckBoxState::Undetermined;
+	}
+
+	bool IsLODEnabled(const TArray<FPVImportStaticMeshParams*>& AllParams, int32 LODIndex)
+	{
+		if (AllParams.IsEmpty())
+		{
+			return false;
+		}
+
+		for (const FPVImportStaticMeshParams* Params : AllParams)
+		{
+			if (LODIndex >= GetNumAvailableLODs(Params))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	void OnLODCheckStateChanged(ECheckBoxState State, int32 LODIndex, TSharedRef<IPropertyHandle> StructHandle, TSharedRef<IPropertyHandle> PropertyHandle)
+	{
+		TArray<TPair<UObject*, FPVImportStaticMeshParams*>> AllParams = ResolveObjectsAndParams(StructHandle);
+		if (AllParams.IsEmpty())
+		{
+			return;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("ToggleSelectedLOD", "Toggle Selected LOD"));
+
+		for (auto& [OuterObject, Params] : AllParams)
+		{
+			if (!OuterObject || !Params || LODIndex >= GetNumAvailableLODs(Params))
+			{
+				continue;
+			}
+
+			OuterObject->Modify();
+
+			if (State == ECheckBoxState::Checked)
+			{
+				Params->SelectedLODs |= (1 << LODIndex);
+			}
+			else
+			{
+				Params->SelectedLODs &= ~(1 << LODIndex);
+			}
+
+			FPropertyChangedEvent PropertyChangedEvent(PropertyHandle->GetProperty(), EPropertyChangeType::ValueSet);
+			OuterObject->PostEditChangeProperty(PropertyChangedEvent);
+		}
+	}
+
+	FText GetLODButtonSummaryText(const TArray<FPVImportStaticMeshParams*>& AllParams)
+	{
+		if (AllParams.IsEmpty())
+		{
+			return LOCTEXT("NoneSelected", "None selected");
+		}
+
+		// A count of fully-checked LODs cannot describe a selection whose members disagree, so match the material
+		// dropdown and refuse to summarise it rather than under-report the partially-checked ones as unselected.
+		const int32 FirstSelectedLODs = AllParams[0]->SelectedLODs;
+		for (int32 i = 1; i < AllParams.Num(); ++i)
+		{
+			if (AllParams[i]->SelectedLODs != FirstSelectedLODs)
+			{
+				return LOCTEXT("MultipleValues", "Multiple Values");
+			}
+		}
+
+		int32 MaxAvailableLODs = 0;
+		for (const FPVImportStaticMeshParams* Params : AllParams)
+		{
+			MaxAvailableLODs = FMath::Max(MaxAvailableLODs, GetNumAvailableLODs(Params));
+		}
+
+		int32 SelectedCount = 0;
+		for (int32 LODIndex = 0; LODIndex < NumPVMeshImportLODs; ++LODIndex)
+		{
+			if ((FirstSelectedLODs & (1 << LODIndex)) != 0)
+			{
+				++SelectedCount;
+			}
+		}
+
+		if (SelectedCount == 0)
+		{
+			return LOCTEXT("NoLODsSelected", "None selected");
+		}
+
+		return FText::Format(
+			LOCTEXT("SelectedLODCount", "{0} / {1} selected"),
+			FText::AsNumber(SelectedCount),
+			FText::AsNumber(MaxAvailableLODs));
+	}
+
+	TSharedRef<SWidget> BuildLODDropdownMenuContent(TSharedRef<IPropertyHandle> StructHandle, TSharedRef<IPropertyHandle> PropertyHandle)
+	{
+		TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+
+		const UEnum* LODEnum = StaticEnum<EPVMeshImportLOD>();
+		for (int32 LODIndex = 0; LODIndex < NumPVMeshImportLODs; ++LODIndex)
+		{
+			Box->AddSlot()
+				.AutoHeight()
+				.Padding(2.0f, 1.0f)
+				[
+					SNew(SCheckBox)
+						.IsEnabled_Lambda([StructHandle, LODIndex]() { return IsLODEnabled(ResolveParams(StructHandle), LODIndex); })
+						.IsChecked_Lambda([StructHandle, LODIndex]() { return IsLODChecked(ResolveParams(StructHandle), LODIndex); })
+						.OnCheckStateChanged_Static(&OnLODCheckStateChanged, LODIndex, StructHandle, PropertyHandle)
+						.ToolTipText_Lambda([StructHandle, LODIndex]()
+						{
+							return IsLODEnabled(ResolveParams(StructHandle), LODIndex)
+								? FText::GetEmpty()
+								: LOCTEXT("LODNotAvailable", "This LOD has no source model on the assigned mesh (or on all meshes, for a multi-selection), so it can't be imported.");
+						})
+						[
+							SNew(STextBlock).Text(LODEnum->GetDisplayNameTextByValue(LODIndex))
+						]
+				];
+		}
+
+		return Box;
+	}
+
+	TSharedRef<SWidget> BuildLODsDropdown(TSharedRef<IPropertyHandle> StructHandle, TSharedRef<IPropertyHandle> PropertyHandle)
+	{
+		return SNew(SComboButton)
+			.ButtonContent()
+			[
+				SNew(STextBlock).Text_Lambda([StructHandle]() { return GetLODButtonSummaryText(ResolveParams(StructHandle)); })
+			]
+			.OnGetMenuContent_Static(&BuildLODDropdownMenuContent, StructHandle, PropertyHandle);
+	}
+
 	void OnStaticMeshAssetChanged(TSharedRef<IPropertyHandle> StructHandle, TSharedPtr<IPropertyHandle> StaticMeshHandle)
 	{
 		const TArray<TPair<UObject*, FPVImportStaticMeshParams*>> AllParams = ResolveObjectsAndParams(StructHandle);
@@ -237,6 +407,7 @@ namespace PVImportStaticMeshParamsCustomization
 			if (!Params->StaticMeshAsset)
 			{
 				Params->MaterialsToKeep.Empty();
+				Params->SelectedLODs = 0;
 			}
 			else
 			{
@@ -250,6 +421,16 @@ namespace PVImportStaticMeshParamsCustomization
 				{
 					return !ValidSlots.Contains(Name);
 				});
+
+				// Keep only the LOD bits the new mesh actually has; if that clears everything, fall back to LOD 0
+				// so at least one LOD is always imported.
+				const int32 NumLODs = FMath::Min(Params->StaticMeshAsset->GetNumSourceModels(), NumPVMeshImportLODs);
+				const int32 ValidMask = NumLODs > 0 ? ((1 << NumLODs) - 1) : 0;
+				Params->SelectedLODs &= ValidMask;
+				if (Params->SelectedLODs == 0 && NumLODs > 0)
+				{
+					Params->SelectedLODs = 1;
+				}
 			}
 
 			FPropertyChangedEvent PropertyChangedEvent(StaticMeshHandle->GetProperty(), EPropertyChangeType::ValueSet);
@@ -300,6 +481,19 @@ void FPVImportStaticMeshParamsCustomization::CustomizeChildren(
 				.HAlign(HAlign_Fill)
 				[
 					BuildMaterialsDropdown(InPropertyHandle, ChildHandle.ToSharedRef())
+				];
+		}
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(FPVImportStaticMeshParams, SelectedLODs))
+		{
+			ChildBuilder.AddProperty(ChildHandle.ToSharedRef()).CustomWidget()
+				.NameContent()
+				[
+					ChildHandle->CreatePropertyNameWidget()
+				]
+				.ValueContent()
+				.HAlign(HAlign_Fill)
+				[
+					BuildLODsDropdown(InPropertyHandle, ChildHandle.ToSharedRef())
 				];
 		}
 		else

@@ -128,6 +128,25 @@ namespace PV::ImportHelper
 	};
 	EAppendGrowthDataResult AppendGrowthData(FManagedArrayCollection& Target, const FManagedArrayCollection& Source);
 
+	// One grafted imported-mesh instance to fold into a merged graft payload.
+	struct FGraftGeometryInstance
+	{
+		// Imported-mesh payload for this instance (standard FGeometryCollection geometry + PVBind*/PVBindPose).
+		const FManagedArrayCollection* Geometry = nullptr;
+		// Source-bud -> grafted-bud remap (from FPVGrafter::SetGraft). Null means identity (used for the host).
+		const TMap<int32, int32>* BudRemap = nullptr;
+		// Uniform scale SetGraft applied to this instance's point POSITIONS (FPVGraftAttributes::Scale); the re-baked
+		// base along-span is pre-scaled by it because DeformVertices applies along rigidly. 1.0 for the host.
+		float PositionScale = 1.0f;
+	};
+
+	// Folds a host imported-mesh payload plus grafted instances into one payload, remapping PVBind*/PVBindPose bud
+	// numbers so DeformVertices relocates each instance onto its grafted skeleton. False if there is nothing to merge.
+	bool MergeImportedGeometryPayloads(
+		const FManagedArrayCollection* InHostGeometry,
+		const TArray<FGraftGeometryInstance>& InGraftInstances,
+		FManagedArrayCollection& OutMerged);
+
 	// Creates a collection containing all attributes (of the supplied size) required for creating PV growth data.
 	void CreateEmptyGrowthData(FManagedArrayCollection& OutCollection, int32 NumPoints, int32 NumBranches);
 
