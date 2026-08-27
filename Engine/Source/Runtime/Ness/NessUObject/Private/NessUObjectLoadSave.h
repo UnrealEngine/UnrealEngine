@@ -127,6 +127,7 @@ public:
 					FUObjectPacket(FUObjectPacket&& Rhs) = default;
 	FUObjectPacket& operator = (FUObjectPacket&& Rhs) = default;
 	bool			IsValid() const			{ return !Data.IsEmpty(); }
+	int64			GetSize() const			{ return IsValid() ? Data.Num() : -1ll; }
 	operator		FBufferType& ()			{ return Data; }
 	operator		FMemoryView () const	{ return FMemoryView(Data); }
 
