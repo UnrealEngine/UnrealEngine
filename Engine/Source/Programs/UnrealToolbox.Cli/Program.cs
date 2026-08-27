@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Security;
+using System.Text.Json;
 using EpicGames.Core;
 using UnrealToolbox;
 
@@ -8,7 +10,7 @@ namespace UnrealToolbox.Cli
 {
 	static class Program
 	{
-		static int Main(string[] args)
+		static async Task<int> Main(string[] args)
 		{
 			try
 			{
@@ -22,6 +24,7 @@ namespace UnrealToolbox.Cli
 				{
 					"manifest" => RunManifest(args.Skip(1).ToArray()),
 					"run-local" => RunLocal(args.Skip(1).ToArray()),
+					"tool" => await RunToolAsync(args.Skip(1).ToArray()),
 					_ => UsageError($"Unknown command '{args[0]}'."),
 				};
 			}
@@ -50,6 +53,110 @@ namespace UnrealToolbox.Cli
 				"add-claude-plugin" => RunAddClaudePlugin(args.Skip(1).ToArray()),
 				_ => UsageError($"Unknown manifest command '{args[0]}'."),
 			};
+		}
+
+		internal static async Task<int> RunToolAsync(string[] args,
+			Func<ToolUpdateRequest, CancellationToken, Task<ToolUpdateResponse>>? sendAsync = null, TextWriter? output = null)
+		{
+			output ??= Console.Out;
+			ToolUpdateRequest request;
+			try
+			{
+				request = ParseToolUpdateRequest(args);
+			}
+			catch (ArgumentException exception)
+			{
+				return WriteToolUpdateResponse(new ToolUpdateResponse(false, "invalid_request", exception.Message), output);
+			}
+
+			using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+			ToolUpdateResponse response = await SendToolUpdateRequestAsync(request, sendAsync ?? ToolUpdateProtocol.SendAsync, timeout.Token);
+			return WriteToolUpdateResponse(response, output);
+		}
+
+		static int WriteToolUpdateResponse(ToolUpdateResponse response, TextWriter output)
+		{
+			output.WriteLine(JsonSerializer.Serialize(response, ToolUpdateProtocol.JsonOptions));
+			return response.Ok ? 0 : 1;
+		}
+
+		internal static ToolUpdateRequest ParseToolUpdateRequest(string[] args)
+		{
+			if (args.Length == 0 || args[0].ToLowerInvariant() is not ("status" or "update"))
+			{
+				throw new ArgumentException("Expected tool status <tool-id> or tool update <tool-id> --deployment <id> --wait-pid <pid>.");
+			}
+			string operation = args[0].ToLowerInvariant();
+			string[] commandArgs = args.Skip(1).ToArray();
+			string[] valueOptions = operation == "update" ? new[] { "--deployment", "--wait-pid" } : Array.Empty<string>();
+			if (!TryValidateArguments(commandArgs, valueOptions, maximumPositionals: 1, out string? error, repeatableOptions: new[] { "--wait-pid" }))
+			{
+				throw new ArgumentException(error);
+			}
+			string? toolId = GetFirstPositional(commandArgs, valueOptions);
+			if (String.IsNullOrWhiteSpace(toolId))
+			{
+				throw new ArgumentException("A tool command requires a tool ID.");
+			}
+			string? deploymentId = GetOptionValue(commandArgs, "--deployment");
+			IReadOnlyList<string> processIdValues = GetOptionValues(commandArgs, "--wait-pid");
+			if (operation == "update" && (String.IsNullOrWhiteSpace(deploymentId) || processIdValues.Count is 0 or > 64))
+			{
+				throw new ArgumentException("An update requires --deployment and 1 to 64 --wait-pid values.");
+			}
+			List<int> processIds = new List<int>();
+			foreach (string value in processIdValues)
+			{
+				if (!Int32.TryParse(value, out int processId) || processId <= 0)
+				{
+					throw new ArgumentException("Each --wait-pid must be a positive process ID.");
+				}
+				processIds.Add(processId);
+			}
+			return new ToolUpdateRequest(operation, toolId, deploymentId, processIds.ToArray());
+		}
+
+		internal static async Task<ToolUpdateResponse> SendToolUpdateRequestAsync(ToolUpdateRequest request,
+			Func<ToolUpdateRequest, CancellationToken, Task<ToolUpdateResponse>> sendAsync, CancellationToken cancellationToken)
+		{
+			string retryAdvice = request.Operation == "update"
+				? " An update may already be queued. Check Toolbox before retrying."
+				: " Check Toolbox and try again.";
+			try
+			{
+				ToolUpdateResponse response = await sendAsync(request, cancellationToken);
+				if (String.IsNullOrWhiteSpace(response.State) || String.IsNullOrWhiteSpace(response.Message)
+					|| (response.Ok && (response.ToolId != request.ToolId
+						|| (request.Operation == "update" && (response.State != "queued" || response.DeploymentId != request.DeploymentId)))))
+				{
+					throw new InvalidDataException("Toolbox did not acknowledge the requested operation.");
+				}
+				return response;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				return new ToolUpdateResponse(false, "timeout", "Toolbox did not respond in time." + retryAdvice, request.ToolId);
+			}
+			catch (PlatformNotSupportedException)
+			{
+				return new ToolUpdateResponse(false, "unsupported", "Tool update commands currently require Windows.", request.ToolId);
+			}
+			catch (Exception exception) when (exception is JsonException or InvalidDataException)
+			{
+				return new ToolUpdateResponse(false, "invalid_response", "Toolbox returned an invalid response." + retryAdvice, request.ToolId);
+			}
+			catch (UnauthorizedAccessException)
+			{
+				return new ToolUpdateResponse(false, "access_denied", "Access to Toolbox was denied. Run the CLI as the same user as Toolbox.", request.ToolId);
+			}
+			catch (SecurityException)
+			{
+				return new ToolUpdateResponse(false, "identity_unavailable", "The Windows user identity could not be read. Run the CLI from your signed-in Windows session.", request.ToolId);
+			}
+			catch (IOException)
+			{
+				return new ToolUpdateResponse(false, "unreachable", "The connection to Toolbox failed." + retryAdvice, request.ToolId);
+			}
 		}
 
 		static int RunSchema(string[] args)
@@ -320,7 +427,7 @@ namespace UnrealToolbox.Cli
 			return new FileReference(fullPath);
 		}
 
-		static string ResolveToolboxExecutable(string? configuredPath)
+		internal static string ResolveToolboxExecutable(string? configuredPath, string? cliDirectory = null)
 		{
 			if (!String.IsNullOrWhiteSpace(configuredPath))
 			{
@@ -332,14 +439,24 @@ namespace UnrealToolbox.Cli
 				return fullConfiguredPath;
 			}
 
+			cliDirectory ??= AppContext.BaseDirectory;
 			string defaultToolboxFileName = OperatingSystem.IsWindows() ? "UnrealToolbox.exe" : "UnrealToolbox";
-			string localExecutable = Path.Combine(AppContext.BaseDirectory, defaultToolboxFileName);
+			string localExecutable = Path.Combine(cliDirectory, defaultToolboxFileName);
 			if (File.Exists(localExecutable))
 			{
 				return localExecutable;
 			}
 
-			throw new FileNotFoundException($"Toolbox executable was not found next to the CLI: {localExecutable}. Pass --toolbox or set UNREAL_TOOLBOX_EXE.", localExecutable);
+			if (String.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(cliDirectory)), "cli", StringComparison.OrdinalIgnoreCase))
+			{
+				string bundledExecutable = Path.GetFullPath(Path.Combine(cliDirectory, "..", defaultToolboxFileName));
+				if (File.Exists(bundledExecutable))
+				{
+					return bundledExecutable;
+				}
+			}
+
+			throw new FileNotFoundException($"Toolbox executable was not found for CLI directory {cliDirectory}. Pass --toolbox or set UNREAL_TOOLBOX_EXE.", localExecutable);
 		}
 
 		static string? GetFirstValue(string[] args)
@@ -516,6 +633,9 @@ namespace UnrealToolbox.Cli
 		static void PrintUsage()
 		{
 			Console.WriteLine("Usage:");
+			Console.WriteLine("  UnrealToolbox.Cli tool status <tool-id>");
+			Console.WriteLine("  UnrealToolbox.Cli tool update <tool-id> --deployment <id> --wait-pid <pid> [--wait-pid <pid> ...]");
+			Console.WriteLine("    Windows only. Toolbox must be running. JSON output. Queued does not mean installed.");
 			Console.WriteLine("  UnrealToolbox.Cli manifest schema [--out <file>]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest init --out <package-dir>");
 			Console.WriteLine("  UnrealToolbox.Cli manifest validate <Toolbox.json|package-dir>");

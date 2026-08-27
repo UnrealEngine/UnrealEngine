@@ -53,6 +53,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UnrealToolbox.ToolManifest\UnrealToolbox.ToolManifest.csproj" />
+    <ProjectReference Include="..\UnrealToolbox.Cli\UnrealToolbox.Cli.csproj" ReferenceOutputAssembly="false" Condition="'$(IsOSX)'!='true'" />
     <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
@@ -126,4 +127,5 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
 
+  <Import Project="Build\ToolboxCli.targets" />
 </Project>

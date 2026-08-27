@@ -29,6 +29,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="..\UnrealToolbox.Cli\UnrealToolbox.Cli.csproj" Aliases="ToolboxCli" />
 		<ProjectReference Include="..\UnrealToolbox.ToolManifest\UnrealToolbox.ToolManifest.csproj" />
 		<ProjectReference Include="..\UnrealToolbox\UnrealToolbox.csproj" />
 	</ItemGroup>

@@ -9,6 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="UnrealToolbox.Tests" />
+    <Compile Include="..\UnrealToolbox\Infrastructure\ToolUpdateProtocol.cs" Link="ToolUpdateProtocol.cs" />
     <ProjectReference Include="..\UnrealToolbox.ToolManifest\UnrealToolbox.ToolManifest.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
   </ItemGroup>

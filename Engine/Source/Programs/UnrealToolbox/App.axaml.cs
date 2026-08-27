@@ -120,6 +120,10 @@ namespace UnrealToolbox
 
 			serviceCollection.AddSingleton<ToolCatalog>();
 			serviceCollection.AddSingleton<IToolCatalog, ToolCatalog>(sp => sp.GetRequiredService<ToolCatalog>());
+			if (OperatingSystem.IsWindows())
+			{
+				serviceCollection.AddSingleton<ToolUpdateServer>();
+			}
 			serviceCollection.AddSingleton<IToolboxPluginHost>(this);
 			if (runtimeFeatures.SelfUpdateEnabled)
 			{
@@ -277,6 +281,7 @@ namespace UnrealToolbox
 			toolCatalog.OnItemsChanged += UpdateMenu;
 			toolCatalog.Start();
 			ObserveStartupCompletion(toolCatalog);
+			_serviceProvider.GetService<ToolUpdateServer>()?.Start();
 
 			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
 			notificationManager.Start();
@@ -293,6 +298,30 @@ namespace UnrealToolbox
 			_settingsThread.Start();
 
 			RegisterProtocolHandlers();
+			RegisterToolUpdateCli();
+		}
+
+		void RegisterToolUpdateCli()
+		{
+			if (!OperatingSystem.IsWindows())
+			{
+				return;
+			}
+			string cliPath = Path.Combine(AppContext.BaseDirectory, "cli", "UnrealToolbox.Cli.exe");
+			if (!File.Exists(cliPath))
+			{
+				_logger.LogWarning("Tool update CLI is missing from the Toolbox deployment");
+				return;
+			}
+			try
+			{
+				using RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\UnrealToolbox.Cli.exe");
+				key.SetValue(null, cliPath, RegistryValueKind.String);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+			{
+				_logger.LogWarning(exception, "Unable to register the tool update CLI for this user");
+			}
 		}
 
 		void RecordAppProcessStarted()
