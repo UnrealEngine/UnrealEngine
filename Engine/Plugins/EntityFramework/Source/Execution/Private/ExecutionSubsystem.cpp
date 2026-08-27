@@ -7,15 +7,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ExecutionSubsystem)
 
+FExecutionManager* UExecutionSubsystem::ActiveManager = nullptr;
+
 void UExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	
-	Manager = SystemManager = new FExecutionManager();
+	ActiveManager = SystemManager = new FExecutionManager();
 
 	ExecuteHandle = FCoreDelegates::OnBeginFrame.AddLambda([this]() { SystemManager->Execute(FApp::GetDeltaTime()); });
 }
-
 
 void UExecutionSubsystem::Deinitialize()
 {
@@ -41,18 +42,17 @@ UExecutionSubsystem::UExecutionSubsystem()
 UExecutionSubsystem::~UExecutionSubsystem()
 {
 	delete SystemManager;
-	Manager = SystemManager = nullptr;
+	ActiveManager = SystemManager = nullptr;
 }
-
 
 void UExecutionSubsystem::Reset()
 {
-	check(Manager != SystemManager);
-	Manager = SystemManager;
+	check(ActiveManager != SystemManager);
+	ActiveManager = SystemManager;
 }
 
 void UExecutionSubsystem::Override(FExecutionManager& InOverrideManager)
 {	
-	check (Manager == SystemManager); // can't override twice
-	Manager = &InOverrideManager;	
+	check(ActiveManager == SystemManager); // can't override twice
+	ActiveManager = &InOverrideManager;
 }

@@ -482,7 +482,8 @@ public:
 
 	static FExecutionManager& Get()
 	{
-		return UExecutionSubsystem::Get()->GetManager();
+		// This will crash if there is no active execution manager, so return the cached one
+		return *UExecutionSubsystem::ActiveManager;
 	}
 
 	static FExecutionManager* TryGet()

@@ -30,30 +30,30 @@ public:
 
 	FExecutionManager& GetManager()
 	{
-		check(Manager);
-		return *Manager;
+		check(ActiveManager);
+		return *ActiveManager;
 	}
 
 	FExecutionManager* TryGetManager()
 	{
-		return Manager;
+		return ActiveManager;
 	}
 	
 	static UExecutionSubsystem* Get()
 	{
-		// @todo-ec : strong smell of "no I don't want to pay for this everytime I get the manager"
-		if (!GEngine)
-			return nullptr;
-
-		return GEngine->GetEngineSubsystem<UExecutionSubsystem>();
+		return GEngine ? GEngine->GetEngineSubsystem<UExecutionSubsystem>() : nullptr;
 	}
 
 	UE_API void Override(FExecutionManager& InOverrideManager);
 	UE_API void Reset();
 
 private:
-		
-	FExecutionManager* Manager = nullptr;
+	friend class FExecutionManager;
+
+	// Currently active execution manager used for static FExecutionManager::Get()
+	UE_API static FExecutionManager* ActiveManager;
+
+	// Execution manager created at startup and owned by the subsystem
 	FExecutionManager* SystemManager = nullptr;
 
 	FDelegateHandle ExecuteHandle;

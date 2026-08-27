@@ -88,7 +88,7 @@ struct FUpdateConnector
 	{
 		return UpdateNode == Other.UpdateNode &&
 			   SerialNumber == Other.SerialNumber &&
-			   Object == Other.Object;
+			   Object.HasSameIndexAndSerialNumber(Other.Object);
 	}
 
 
