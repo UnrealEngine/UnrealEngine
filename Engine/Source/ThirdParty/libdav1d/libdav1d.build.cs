@@ -9,7 +9,7 @@ public class LibDav1d : ModuleRules
     {
         get
         {
-            return (Target.Platform == UnrealTargetPlatform.Win64)
+            return Target.IsInPlatformGroup(UnrealPlatformGroup.Windows)
                 || (Target.Platform == UnrealTargetPlatform.Mac)
                 || (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture != UnrealArch.Arm64);
         }
@@ -19,7 +19,7 @@ public class LibDav1d : ModuleRules
     {
         get
         {
-            if (Target.Platform == UnrealTargetPlatform.Win64 ||
+            if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
                 Target.Platform == UnrealTargetPlatform.Mac)
             {
                 return "v1.5.4";
@@ -39,7 +39,7 @@ public class LibDav1d : ModuleRules
         if (bHaveLibDav1d)
         {
 			PublicDefinitions.Add("WITH_LIBDAV1D_AV1_DECODER=1");
-            if (Target.Platform == UnrealTargetPlatform.Win64)
+            if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		    {
 			    string Config = "Release";
 			    string PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
