@@ -148,7 +148,8 @@ public:
 struct FModifierDescriptorCache
 {
 public:
-	// returns an array of the mesh partition guids that exist in the world
+	// Rebuilds cache entry for every AMeshPartition in the world from its actor descriptors, dropping entries with no modifier descriptors.
+	// Entries for mesh partitions outside the world are left alone, as they may be in use by other worlds. Optionally reports the guids found.
 	void UpdateCacheForAllMeshPartitionsInWorld(UWorld* World, TArray<FGuid>* OutAllMeshPartitionGuidsInWorld = nullptr);
 
 	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptors(const AMeshPartition* MeshPartition);

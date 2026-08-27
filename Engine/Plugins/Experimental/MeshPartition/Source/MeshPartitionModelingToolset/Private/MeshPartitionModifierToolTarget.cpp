@@ -144,7 +144,7 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 
 						BuilderSettings.ModifiersToProcess = MoveTemp(Modifiers);
 						BuilderSettings.Transform = EditorComponent->GetOwner()->GetTransform();
-						BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(*TargetModifier, true);
+						BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(UE::MeshPartition::FModifierDesc(*TargetModifier), true);
 						BuilderSettings.FilterBounds = GetBounds();
 						BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Exclusive;
 						// Note: Large max section complexity to get a single contiguous/combined mesh
@@ -296,7 +296,7 @@ void UModifierToolTarget::BuildModifiedMeshUpToTarget(FDynamicMesh3& OutResultMe
 
 		BuilderSettings.ModifiersToProcess = MoveTemp(ModifiersToProcess);
 		BuilderSettings.Transform = EditorComponent->GetOwner()->GetTransform();
-		BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(*TargetModifier, bIncludeTargetModifier);
+		BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(UE::MeshPartition::FModifierDesc(*TargetModifier), bIncludeTargetModifier);
 		BuilderSettings.FilterBounds = ModifierBounds;
 		// Note: Large max section complexity to get a single contiguous/combined mesh
 		BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;

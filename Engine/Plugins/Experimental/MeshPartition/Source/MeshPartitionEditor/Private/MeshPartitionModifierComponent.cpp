@@ -6,16 +6,21 @@
 #include "Components/BillboardComponent.h"
 #include "CoreGlobals.h" // GIsTransacting
 #include "Engine/Texture2D.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
+#include "Logging/MessageLog.h"
 #include "MeshPartition.h"
+#include "MeshPartitionCluster.h"
+#include "MeshPartitionClusterDescInfo.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionModule.h" // FCustomVersion
+#include "Misc/Optional.h"
+#include "Misc/UObjectToken.h"
 #include "MeshPartitionPreviewSection.h"
 #include "MeshPartitionDefinition.h"
-#include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "MeshPartitionActorDescUtils.h"
 #include "MeshPartitionDependencyContext.h"
 #include "MeshPartitionEditorSubsystem.h"
@@ -906,4 +911,125 @@ void UModifierComponent::CreateModifierSpriteComponent()
 	}
 }
 #endif // WITH_EDITOR
+
+namespace
+{
+// The shared settings of InModifier's cluster, or unset when it is standalone or its cluster is out of reach.
+TOptional<FClusterDescInfo> FindClusterInfo(const UModifierComponent& InModifier)
+{
+	const FClusterRegistry* Registry = UMeshPartitionEditorSubsystem::GetClusterRegistry();
+	if (Registry == nullptr || !InModifier.HasClusterPath())
+	{
+		return {};
+	}
+
+	const AActor* Owner = InModifier.GetOwner();
+	return Registry->FindClusterInfo(Owner ? Owner->GetLevel() : nullptr, InModifier.GetClusterPath());
+}
+} // anonymous namespace
+
+AMeshPartitionCluster* UModifierComponent::GetLoadedCluster() const
+{
+	const FClusterRegistry* Registry = UMeshPartitionEditorSubsystem::GetClusterRegistry();
+	if (Registry == nullptr)
+	{
+		return nullptr;
+	}
+
+	const AActor* Owner = GetOwner();
+	return Registry->FindLoadedCluster(Owner ? Owner->GetLevel() : nullptr, GetClusterPath());
+}
+
+void UModifierComponent::SetCluster(AMeshPartitionCluster* InCluster)
+{
+	Cluster = InCluster;
+}
+
+bool UModifierComponent::CanShareCluster(TConstArrayView<UModifierComponent*> InModifiers)
+{
+	const FSoftObjectPath* SharedPath = nullptr;
+	for (const UModifierComponent* Modifier : InModifiers)
+	{
+		if (Modifier == nullptr)
+		{
+			return false;
+		}
+
+		const FSoftObjectPath& Path = Modifier->AffectedMegaMesh.ToSoftObjectPath();
+		if (SharedPath == nullptr)
+		{
+			SharedPath = &Path;
+		}
+		else if (Path != *SharedPath)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+
+bool UModifierComponent::HasResolvableCluster() const
+{
+	return FindClusterInfo(*this).IsSet();
+}
+
+FName UModifierComponent::GetResolvedType() const
+{
+	const TOptional<FClusterDescInfo> ClusterInfo = FindClusterInfo(*this);
+	return ClusterInfo.IsSet() ? ClusterInfo->PriorityLayer : GetType();
+}
+
+double UModifierComponent::GetResolvedPriority() const
+{
+	const TOptional<FClusterDescInfo> ClusterInfo = FindClusterInfo(*this);
+	return ClusterInfo.IsSet() ? ClusterInfo->SubPriority : GetPriority();
+}
+
+bool UModifierComponent::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+	// Don't let users edit standalone layer if the modifier layer is defined by a valid (resolvable) cluster.
+	// They can still edit Priority, which affects order within a cluster via PriorityWithinCluster.
+	if (HasResolvableCluster() && InProperty != nullptr
+		&& InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UModifierComponent, Type)
+		&& InProperty->GetOwnerClass() == UModifierComponent::StaticClass())
+	{
+		return false;
+	}
+	return true;
+}
+
+void UModifierComponent::CheckForErrors()
+{
+	Super::CheckForErrors();
+
+	const UWorld* World = GetWorld();
+	if (IsTemplate() || World == nullptr || World->WorldType == EWorldType::EditorPreview)
+	{
+		return;
+	}
+
+	// Clustered but this kind of modifier does not support clustering, e.g. SupportsClustering() changed after it was clustered.
+	if (HasClusterPath() && !SupportsClustering())
+	{
+		FMessageLog("MapCheck").AddMessage(FTokenizedMessage::Create(EMessageSeverity::Warning)
+			->AddToken(FUObjectToken::Create(this))
+			->AddToken(FTextToken::Create(NSLOCTEXT("MeshPartitionModifierComponent", "MapCheck_ClusterUnsupported",
+				"Modifier belongs to a cluster but is not a kind that supports clustering. Remove it from the cluster with Uncluster Modifiers."))));
+	}
+
+	// Stale membership: the cluster no longer resolves, so this member falls back silently to its own Type / Priority.
+	if (HasClusterPath() && !HasResolvableCluster())
+	{
+		FMessageLog("MapCheck").AddMessage(FTokenizedMessage::Create(EMessageSeverity::Warning)
+			->AddToken(FUObjectToken::Create(this))
+			->AddToken(FTextToken::Create(FText::Format(NSLOCTEXT("MeshPartitionModifierComponent", "MapCheck_ClusterMissing",
+				"Modifier references cluster '{0}', which cannot be found; it will build with its own priority layer. Re-cluster it, or clear the membership with MeshPartition.Cluster.UnclusterSelected."),
+				FText::FromString(GetClusterPath().ToString())))));
+	}
+}
 } // namespace UE::MeshPartition

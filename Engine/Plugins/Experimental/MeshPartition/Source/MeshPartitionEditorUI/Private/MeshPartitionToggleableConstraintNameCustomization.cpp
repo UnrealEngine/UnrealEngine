@@ -31,6 +31,9 @@ void UE::MeshPartition::FToggleableConstraintNameCustomization::CustomizeChildre
 
 	IDetailPropertyRow& Row = ChildBuilder.AddProperty(NameHandle.ToSharedRef());
 
+	// Explicitly carry over CanEditChange/EditConst state from the default value widget that we're replacing
+	Row.IsEnabled(TAttribute<bool>::CreateLambda([NameHandle]() { return !NameHandle->IsEditConst(); }));
+
 	// Get the default widgets so that we can reuse the default value widget
 	//  when we're not creating an options box
 	TSharedPtr<SWidget> DefaultNameWidget, DefaultValueWidget;

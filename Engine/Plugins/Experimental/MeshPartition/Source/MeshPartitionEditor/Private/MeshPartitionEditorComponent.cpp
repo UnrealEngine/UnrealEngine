@@ -1272,7 +1272,7 @@ void UMeshPartitionEditorComponent::OnSelectionChanged(UObject* InObject)
 void UMeshPartitionEditorComponent::QueuePendingModifierChange(MeshPartition::UModifierComponent* InChangedModifier, TConstArrayView<FBox> InBoundingBoxes, MeshPartition::EChangeType InChangeType)
 {
 	TArray<MeshPartition::FModifierChangeInfo>& ModifierChanges = PendingChangedModifiers.FindOrAdd(InChangedModifier->GetPathName());
-	ModifierChanges.Add({ *InChangedModifier, TArray<FBox>(InBoundingBoxes), InChangeType });
+	ModifierChanges.Add({ MeshPartition::FModifierDesc(*InChangedModifier), TArray<FBox>(InBoundingBoxes), InChangeType });
 }
 
 TArray<FBox> UMeshPartitionEditorComponent::GetIntersectingPreviewSections(TConstArrayView<FBox> InBounds, TArray<TObjectPtr<MeshPartition::APreviewSection>>& OutIntersectingPreviewSections)

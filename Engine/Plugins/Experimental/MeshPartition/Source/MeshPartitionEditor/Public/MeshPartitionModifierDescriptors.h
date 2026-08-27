@@ -6,6 +6,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
 #include "WorldPartition/WorldPartitionHandle.h"
+#include "MeshPartitionClusterDescInfo.h" // FClusterDescInfo
 #include "MeshPartitionMeshView.h" // EMeshViewComponents
 
 #include "MeshPartitionModifierDescriptors.generated.h"
@@ -103,6 +104,12 @@ struct FModifierDesc
 	/** The world partition actor desc GUID for the parent mega mesh actor */
 	FGuid MegaMeshGuid;
 
+	/** Path to the owning cluster actor, if any */
+	FSoftObjectPath ClusterPath;
+
+	/** The modifier's own priority, for within-cluster ordering. Set exactly when Type / Priority are the cluster's. */
+	TOptional<double> PriorityWithinCluster;
+
 	/* Other values used to compute groups */
 	FBox Bounds;
 	MeshPartition::FBaseGrowth BaseGrowth;
@@ -113,10 +120,13 @@ struct FModifierDesc
 	bool bIsBase;
 
 	// construct an empty / default descriptor
-	FModifierDesc();
+	MESHPARTITIONEDITOR_API FModifierDesc();
 
-	// construct from a modifier
-	MESHPARTITIONEDITOR_API FModifierDesc(const MeshPartition::UModifierComponent& InModifier);
+	// construct from a modifier, taking its cluster's shared priority layer / sub-priority when the cluster resolves
+	MESHPARTITIONEDITOR_API explicit FModifierDesc(const MeshPartition::UModifierComponent& InModifier);
+
+	/** Builds a descriptor holding the modifier's own Type / Priority instead of its cluster's shared values */
+	MESHPARTITIONEDITOR_API static FModifierDesc MakeUnresolved(const MeshPartition::UModifierComponent& InModifier);
 
 	// construct from InActorDescInstance (which can have multiple modifiers, this builds the one indicated by InModifierIndex)
 	// #todo: remove once all modifiers in older maps have been resaved.
@@ -127,6 +137,16 @@ struct FModifierDesc
 
 	MESHPARTITIONEDITOR_API bool IsValid() const;
 	bool IsBase() const { return bIsBase; }
+
+private:
+	enum class EClusterResolution : uint8
+	{
+		Own,
+		FromCluster
+	};
+
+	/** Fills every field from the modifier, taking Type / Priority from its cluster or from the modifier itself. */
+	FModifierDesc(const MeshPartition::UModifierComponent& InModifier, EClusterResolution InResolution);
 };
 
 /** Typesafe wrapper for identifying and indexing modifier component data inside Modifier Groups */
@@ -487,6 +507,14 @@ private:
 	EState CurrentState = EState::Uninitialized;
 	TOptional<MeshPartition::EBuildType> BuildType;
 };
+
+/**
+ * Replaces a clustered descriptor's Type / Priority with its cluster's shared values, stashing its own priority in PriorityWithinCluster.
+ * Idempotent. Standalone descriptors, and members whose cluster is absent from the map, are untouched.
+ * @param InClusterInfoByPath cluster paths to actor descs, with any PIE prefixing removed
+ * @return true if Type / Priority were replaced.
+ */
+UE_API bool ResolveClusteredModifierDescriptor(MeshPartition::FModifierDesc& InOutModifierDescriptor, const TMap<FSoftObjectPath, MeshPartition::FClusterDescInfo>& InClusterInfoByPath);
 
 UE_API void SortModifierDescriptors(TConstArrayView<const FName> InModifierTypePriorities, TArray<MeshPartition::FModifierDesc>& InOutModifierDescriptors);
 TArray<MeshPartition::FModifierGroup> BuildModifierGroups(TConstArrayView<MeshPartition::FModifierDesc> InModifierDescriptors, const MeshPartition::FBuilderSettings& InSettings);
