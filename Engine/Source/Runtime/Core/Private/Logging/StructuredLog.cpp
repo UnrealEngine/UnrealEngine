@@ -1338,24 +1338,23 @@ FLogTemplateFieldIterator& FLogTemplateFieldIterator::operator++()
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if LOGTRACE_ENABLED
-template <typename StaticLogRecordType>
-FORCENOINLINE static void EnsureLogMessageSpec(const FLogCategoryBase& Category, const StaticLogRecordType& Log, ELogVerbosity::Type Verbosity)
-{
-	if (!Log.DynamicData.bInitializedTrace.load(std::memory_order_acquire))
-	{
-		FLogTrace::OutputLogMessageSpec(&Log, &Category, Verbosity, Log.File, Log.Line, TEXT("%s"));
-		Log.DynamicData.bInitializedTrace.store(true, std::memory_order_release);
-	}
-}
-
-// Tracing the log happens in its own function because that allows stack space for the message to
+// Tracing logs happens in FORCENOINLINE functions because that allows stack space for the message to
 // be returned before calling into the output devices.
-FORCENOINLINE static void LogToTrace(const void* LogPoint, const FLogRecord& Record)
+
+template <typename StaticLogRecordType>
+FORCENOINLINE static void DispatchStaticLogToTrace(const StaticLogRecordType& Log, const FLogCategoryBase& Category, const FLogRecord& Record)
 {
+	uint64 TraceId = Log.DynamicData.TraceId.load(std::memory_order_relaxed);
+	if (TraceId == 0)
+	{
+		TraceId = FLogTrace::OutputLogMessageSpec(Log.DynamicData.TraceId, &Category, Record.GetVerbosity(), Log.File, Log.Line, TEXT("%s"));
+	}
+
 	TStringBuilder<1024> Message;
 	Record.FormatMessageTo(Message);
-	FLogTrace::OutputLogMessage(LogPoint, *Message);
+	FLogTrace::OutputLogMessage(TraceId, *Message);
 }
+
 #endif // LOGTRACE_ENABLED
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1460,13 +1459,6 @@ inline static FInlineLogTemplate CreateLogTemplate(const FStaticLocalizedLogReco
 template <typename StaticLogRecordType>
 inline static FLogRecord CreateLogRecord(const FLogCategoryBase& Category, const StaticLogRecordType& Log, const FLogField* Fields, const int32 FieldCount)
 {
-#if LOGTRACE_ENABLED
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
-	{
-		EnsureLogMessageSpec(Category, Log, Log.Verbosity);
-	}
-#endif
-
 	const FInlineLogTemplate Template = CreateLogTemplate(Log, Fields, FieldCount);
 
 	FLogRecord Record;
@@ -1511,12 +1503,12 @@ inline static void DispatchLogRecord(const FLogRecord& Record)
 #if !NO_LOGGING
 
 template <typename StaticLogRecordType>
-inline static void DispatchStaticLogRecord(const StaticLogRecordType& Log, const FLogRecord& Record)
+inline static void DispatchStaticLogRecord(const StaticLogRecordType& Log, const FLogCategoryBase& Category, const FLogRecord& Record)
 {
 #if LOGTRACE_ENABLED
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
 	{
-		LogToTrace(&Log, Record);
+		DispatchStaticLogToTrace(Log, Category, Record);
 	}
 #endif
 
@@ -1525,7 +1517,7 @@ inline static void DispatchStaticLogRecord(const StaticLogRecordType& Log, const
 
 void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
-	DispatchStaticLogRecord(Log, CreateLogRecord(Category, Log, Fields, FieldCount));
+	DispatchStaticLogRecord(Log, Category, CreateLogRecord(Category, Log, Fields, FieldCount));
 }
 
 void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log)
@@ -1540,7 +1532,7 @@ void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedL
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
 	Record.SetTextNamespace(Log.TextNamespace);
 	Record.SetTextKey(Log.TextKey);
-	DispatchStaticLogRecord(Log, Record);
+	DispatchStaticLogRecord(Log, Category, Record);
 }
 
 void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log)
@@ -1656,13 +1648,6 @@ AUTORTFM_OPEN
 static void BasicLogV(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, va_list Args)
 {
 #if !NO_LOGGING
-#if LOGTRACE_ENABLED
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
-	{
-		EnsureLogMessageSpec(Category, Log, Verbosity);
-	}
-#endif
-
 	FCbObject Fields = SerializeBasicLogMessage(Log.Format, Args);
 
 	FLogRecord Record;
@@ -1676,7 +1661,7 @@ static void BasicLogV(TStaticBasicLogRecordParam<FormatCharType> Log, const FLog
 	Record.SetVerbosity(Verbosity);
 	Record.SetTime(FLogTime::Now());
 
-	DispatchStaticLogRecord(Log, Record);
+	DispatchStaticLogRecord(Log, Category, Record);
 #endif
 }
 

@@ -366,7 +366,7 @@ namespace UE::Logging::Private
 struct FStaticLogDynamicData
 {
 #if LOGTRACE_ENABLED
-	std::atomic<bool> bInitializedTrace = false;
+	std::atomic<uint64> TraceId = 0;
 #endif
 };
 

@@ -16,8 +16,11 @@ FLogCategoryBase::FLogCategoryBase(const FLogCategoryName& InCategoryName, ELogV
 	: DefaultVerbosity(InDefaultVerbosity)
 	, CompileTimeVerbosity(InCompileTimeVerbosity)
 	, CategoryName(InCategoryName)
+#if LOGTRACE_ENABLED
+	, TraceId(FLogTrace::AllocateTraceId())
+#endif
 {
-	TRACE_LOG_CATEGORY(this, *FName(CategoryName).ToString(), InDefaultVerbosity);
+	TRACE_LOG_CATEGORY(this, *CategoryName.ToString(), InDefaultVerbosity);
 	ResetFromDefault();
 	if (CompileTimeVerbosity > ELogVerbosity::NoLogging)
 	{

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Logging/LogTrace.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/Build.h"
 #include "UObject/NameTypes.h"
@@ -52,6 +53,11 @@ struct FLogCategoryBase
 
 	inline const FLogCategoryName& GetCategoryName() const { return CategoryName; }
 
+#if LOGTRACE_ENABLED
+	/** Gets the identifier that refers to this category in trace output. Never zero. */
+	inline uint64 GetTraceId() const { return TraceId; }
+#endif
+
 	/** Gets the working verbosity. */
 	inline ELogVerbosity::Type GetVerbosity() const { return (ELogVerbosity::Type)Verbosity; }
 	
@@ -77,8 +83,12 @@ private:
 	/** Holds compile time suppression */
 	const ELogVerbosity::Type CompileTimeVerbosity;
 	/** Name for this category */
-
 	const FLogCategoryName CategoryName;
+
+#if LOGTRACE_ENABLED
+	/** Holds the identifier for this category in trace output. */
+	const uint64 TraceId;
+#endif
 };
 
 /** Template for log categories that transfers the compile-time constant default and compile time verbosity to the FLogCategoryBase constructor. */
