@@ -853,8 +853,9 @@ namespace uba
 		FlushDeadProcesses(true);
 	}
 
-	void SessionServer::WaitOnAllClients()
+	bool SessionServer::WaitOnAllClients(u64 timeoutMs)
 	{
+		u64 start = GetTime();
 		while (true)
 		{
 			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
@@ -863,7 +864,9 @@ namespace uba
 				connected |= s->connected;
 			queueLock.Leave();
 			if (!connected)
-				break;
+				return true;
+			if (TimeToMs(GetTime() - start) >= timeoutMs)
+				return false;
 			Sleep(10);
 		}
 	}

@@ -64,7 +64,7 @@ namespace uba
 		void WaitOnAllTasks();
 
 		// Wait for all clients to disconnect.
-		void WaitOnAllClients();
+		bool WaitOnAllClients(u64 timeoutMs = ~0u);
 
 		// Can be used to hint the session how many processes (that can run remotely that are left.. session can then start disabling remote execution on clients not needed anymore
 		void SetMaxRemoteProcessCount(u32 count);
