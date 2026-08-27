@@ -3913,6 +3913,11 @@ void PreparePathTracingRTPSO()
 	ENQUEUE_RENDER_COMMAND(PreparePathTracingRTPSO)([](FRHICommandListImmediate& RHICmdList)
 		{
 			int NumValidPermutations = 0;
+			// Either the current machine does not support SER at all, or the user disabled it in the startup config.
+			// In either case, avoid compiling these permutations. This can also help with older drivers that crashed
+			// during RTPSO compilation for the SER variant.
+			// This doesn't prevent from the user turning SER back on later, they just won't benefit from a pre-built RTPSO
+			const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
 			for (int PermutationId = 0; PermutationId < FPathTracingRG::FPermutationDomain::PermutationCount; PermutationId++)
 			{
 				FGlobalShaderPermutationParameters Parameters(FPathTracingRG::GetStaticType().GetFName(), GMaxRHIShaderPlatform, PermutationId);
@@ -3936,9 +3941,9 @@ void PreparePathTracingRTPSO()
 					continue;
 				}
 
-				if (PermutationVector.Get<FPathTracingRG::FUseSER>() && !GRHIGlobals.SupportsShaderExecutionReordering)
+				if (PermutationVector.Get<FPathTracingRG::FUseSER>() && !bUseSER)
 				{
-					// we can safely skip these if the current machine does not support SER
+					// we can safely skip these if SER will not be used
 					// ShouldCompilePermutation will not take this into account because it could be called in a cooking context
 					// where the machine that decides what to compile is not the machine that will run the code
 					continue;
