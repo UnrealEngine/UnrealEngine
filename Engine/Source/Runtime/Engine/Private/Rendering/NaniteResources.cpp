@@ -435,7 +435,7 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 		{
 			TaggedMetaData.SetCallback([](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
 				{
-					MetaData.Emplace(TEXT("Nanite"), TEXT("Enabled"));
+					MetaData.Emplace(TEXT("Nanite"), TEXT("true"));
 				});
 		}
 #endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
