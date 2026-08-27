@@ -163,7 +163,7 @@ public:
 		{
 			using namespace CascadeConv;
 			UCascadeConvScriptContext* FacingScript = EmitterContext->FindOrAddModuleScript(
-				TEXT("MeshCameraFacingOption"),
+				TEXT("MeshCameraFacingOptionToNiagara"),
 				FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_MeshCameraFacingOption)),
 				ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
