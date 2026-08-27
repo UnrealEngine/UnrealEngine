@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
 using UnrealBuildTool;
 
 public class ProceduralVegetationEditor : ModuleRules
@@ -8,8 +7,6 @@ public class ProceduralVegetationEditor : ModuleRules
 	public ProceduralVegetationEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		
-		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "../ProceduralVegetation/Private"));
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

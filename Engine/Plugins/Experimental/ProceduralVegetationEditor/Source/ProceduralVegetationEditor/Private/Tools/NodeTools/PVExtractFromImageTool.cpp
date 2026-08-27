@@ -3,8 +3,6 @@
 #include "PVExtractFromImageTool.h"
 
 #include "Nodes/PVExtractFromImageSettings.h"
-#include "Implementations/PVImporter_Texture2D.h"
-#include "Helpers/PVImportHelpers.h"
 
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "HitProxies.h"
