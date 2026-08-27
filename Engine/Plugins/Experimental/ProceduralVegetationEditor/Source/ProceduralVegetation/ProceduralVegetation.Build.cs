@@ -25,6 +25,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AssetRegistry",
 					"ChaosCore",
 					"GeometryFramework",
 					"Json",
@@ -40,6 +41,14 @@ namespace UnrealBuildTool.Rules
 					"ImageCore"
 				}
 			);
+
+			if (Target.bBuildEditor == true)
+			{
+				// Headers only, no link dependency. ELevelViewportType is a bare UENUM used purely as a
+				// by-value return type, and no UPROPERTY has that type, so UHT emits no StaticEnum<>
+				// reference and there is no symbol to resolve.
+				PublicIncludePathModuleNames.Add("UnrealEd");
+			}
 		}
 	}
 }
