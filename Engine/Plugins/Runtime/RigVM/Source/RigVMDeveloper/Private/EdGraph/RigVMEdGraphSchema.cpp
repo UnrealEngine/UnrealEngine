@@ -22,6 +22,8 @@
 #include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
+#include "RigVMModel/Nodes/RigVMCommentNode.h"
+#include "GraphEditorSettings.h"
 #include "RigVMCore/RigVMVariableDescription.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Algo/Count.h"
@@ -484,8 +486,50 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToExposedPin::PerformAction(UEdGr
 	}
 
 	Controller->CloseUndoBracket();
-	
+
 	return Result;
+}
+
+FRigVMEdGraphSchemaAction_NewComment::FRigVMEdGraphSchemaAction_NewComment()
+: FEdGraphSchemaAction(	FText(),
+						LOCTEXT("AddComment", "Add Comment..."),
+						LOCTEXT("AddCommentTooltip", "Create a resizable comment box."),
+						1)
+{
+}
+
+UEdGraphNode* FRigVMEdGraphSchemaAction_NewComment::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
+{
+	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
+	if(RigGraph == nullptr)
+	{
+		return nullptr;
+	}
+
+	URigVMController* Controller = RigGraph->GetController();
+	if(Controller == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("GraphEd_CreateComment", "Create Comment"));
+
+	Controller->OpenUndoBracket(TEXT("Create Comment"));
+	URigVMCommentNode* CommentModelNode = Controller->AddCommentNode(
+		TEXT("Comment"), FDeprecateSlateVector2D(Location), FVector2D(400.f, 100.f),
+		GetDefault<UGraphEditorSettings>()->DefaultCommentNodeTitleColor, FString(), true, true);
+	if(CommentModelNode && bSelectNewNode)
+	{
+		Controller->SelectNode(CommentModelNode, true);
+	}
+	Controller->CloseUndoBracket();
+
+	if(CommentModelNode)
+	{
+		return RigGraph->FindNodeForModelNodeName(CommentModelNode->GetFName());
+	}
+
+	return nullptr;
 }
 
 FRigVMEdGraphSchemaAction_Event::FRigVMEdGraphSchemaAction_Event(const FName& InEventName, const FString& InNodePath, const FText& InNodeCategory)
@@ -951,6 +995,13 @@ void URigVMEdGraphSchema::InsertAdditionalActions(TArray<UBlueprint*> InBlueprin
 void URigVMEdGraphSchema::InsertAdditionalActions(TArray<FRigVMEditorAssetInterfacePtr> InAssets, TArray<UEdGraph*> InGraphs,
 	TArray<UEdGraphPin*> InPins, FGraphActionListBuilderBase& OutAllActions) const
 {
+	if(InPins.Num() == 0 && InAssets.Num() > 0 && InAssets[0] != nullptr && !InAssets[0]->IsBlueprintAsset())
+	{
+		OutAllActions.AddAction(TSharedPtr<FRigVMEdGraphSchemaAction_NewComment>(
+			new FRigVMEdGraphSchemaAction_NewComment()
+		));
+	}
+
 	if(InPins.Num() > 0)
 	{
 		if(const URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(InPins[0]->GetOwningNode()))

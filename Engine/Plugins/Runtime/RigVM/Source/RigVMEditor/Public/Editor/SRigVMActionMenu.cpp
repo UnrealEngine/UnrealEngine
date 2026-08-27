@@ -19,6 +19,7 @@
 #include "RigVMBlueprintLegacy.h"
 #include "RigVMBlueprintUtils.h"
 #include "EdGraph/NodeSpawners/RigVMEdGraphNodeSpawner.h"
+#include "EdGraphNode_Comment.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SToolTip.h"
@@ -426,6 +427,12 @@ TSharedRef<SWidget> SRigVMActionMenu::OnCreateWidgetForAction(FCreateWidgetForAc
 		{
 			FRigVMGraphSchemaAction_NewNode* NodeSpawnerAction = (FRigVMGraphSchemaAction_NewNode*)GraphAction.Get();
 			IconBrush = NodeSpawnerAction->NodeSpawner->GetMenuIcon().GetOptionalIcon();
+		}
+		else if (GraphAction->GetTypeId() == FRigVMEdGraphSchemaAction_NewComment::StaticGetTypeId())
+		{
+			FLinearColor CommentIconColor = FLinearColor::White;
+			IconBrush = GetDefault<UEdGraphNode_Comment>()->GetIconAndTint(CommentIconColor).GetOptionalIcon();
+			IconColor = CommentIconColor;
 		}
 	}
 	TSharedRef<SWidget> IconWidget = SPinTypeSelector::ConstructPinTypeImage(
