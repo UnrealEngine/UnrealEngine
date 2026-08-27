@@ -17,6 +17,7 @@ import { getHordeStyling } from "../../styles/Styles";
 import { errorDialogStore } from "../error/ErrorStore";
 import { NewBuild } from "../NewBuild";
 import { JobDetailsV2 } from "../jobDetailsV2/JobDetailsViewCommon";
+import { isDefaultJobName, jobNameForRequest } from "./JobDefaults";
 
 type ValidationError = {
    paramString: string;
@@ -263,7 +264,9 @@ class BuildOptions {
 
    get advancedModified(): boolean {
 
-      return !!((this.advJobPriority && this.advJobPriority !== Priority.Normal) || !!this.advJobName || !!this.advAdditionalArgs || !!this.advTargets)
+      // the name is seeded from the job we were opened on, so only a name differing from the
+      // template default counts as modified
+      return !!((this.advJobPriority && this.advJobPriority !== Priority.Normal) || !isDefaultJobName(this.advJobName, this.template) || !!this.advAdditionalArgs || !!this.advTargets)
    }
 
    change?: number;
@@ -1892,7 +1895,8 @@ const AdvancedPanel: React.FC = observer(() => {
             </Stack>}
             <Stack>
                <TextField key={`key_adv_job_name_${options.currentRenderKey}`} disabled={options.readOnly} spellCheck={false} defaultValue={options.advJobName} label="Job Name" onChange={(ev, newValue) => {
-                  options.advJobName = newValue;
+                  // sending no name to the server defaults to the template name
+                  options.advJobName = newValue?.trim() ? newValue : undefined;
                   options.setChanged();
                }} />
             </Stack>
@@ -2114,7 +2118,8 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
       const data: CreateJobRequest = {
          streamId: options.streamId,
          templateId: templateId,
-         name: options.advJobName,
+         // skip a default name rather than pinning one inherited from the job we cloned
+         name: jobNameForRequest(options.advJobName, template),
          priority: options.advJobPriority,
          changeQueries: changeQueries,
          parameters: parameters,
