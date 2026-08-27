@@ -28,6 +28,22 @@
 #include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
 #include "RigMapperGraph/SRigMapperValidationBanner.h"
 #include "RigMapperDefinitionEditorToolkit.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Paths.h"
+#include "ScopedTransaction.h"
+#include "Engine/SkeletalMesh.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Styling/AppStyle.h"
+#include "WorkspaceMenuStructureModule.h"
+#include "WorkspaceMenuStructure.h"
+
+#include "CrossRig/SRigMapperCurveImportPicker.h"
 
 namespace UE::RigMapper::Editor::Private
 {
@@ -56,27 +72,6 @@ namespace UE::RigMapper::Editor::Private
 		return static_cast<FRigMapperDefinitionEditorToolkit*>(EditorInstance);
 	}
 }
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/Paths.h"
-#include "ScopedTransaction.h"
-#include "Engine/SkeletalMesh.h"
-#include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/Docking/SDockTab.h"
-#include "Styling/AppStyle.h"
-#include "WorkspaceMenuStructureModule.h"
-#include "WorkspaceMenuStructure.h"
-
-#include "IContentBrowserSingleton.h"
-#include "ContentBrowserModule.h"
-#include "Animation/AnimCurveMetadata.h"
-#include "ControlRig.h"
-#include "ControlRigBlueprintLegacy.h"
-#include "Widgets/Input/SCheckBox.h"
 
 const FName FRigMapperEditorModule::AppIdentifier("RigMapperEditorApp");
 
@@ -629,171 +624,45 @@ void FRigMapperEditorModule::ValidateLinkedDefinitions(const FToolMenuContext& T
 	}
 }
 
+/**
+ * Pick a Skeletal Mesh, then pick which of its curves to import, and return the chosen names.
+ */
 static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 {
 	TSharedPtr<SWindow> PickerWindow;
-	USkeletalMesh* SelectedMesh = nullptr;
-	bool bImportControls = false;
-	bool bUserConfirmed = false;
+	TSharedPtr<SRigMapperCurveImportPicker> Picker;
 
-	FContentBrowserModule& ContentBrowserModule =
-		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-
-	FAssetPickerConfig AssetPickerConfig;
-	AssetPickerConfig.SelectionMode = ESelectionMode::Single;
-	AssetPickerConfig.Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
-	AssetPickerConfig.Filter.bRecursiveClasses = false;
-	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
-
-	// Just store the selection and don't close the window
-	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda(
-		[&SelectedMesh](const FAssetData& AssetData)
+	const FSimpleDelegate CloseWindow = FSimpleDelegate::CreateLambda(
+		[&PickerWindow]()
 		{
-			SelectedMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
-		});
-
-	// Double-click confirms the selection (common UX pattern)
-	AssetPickerConfig.OnAssetDoubleClicked = FOnAssetDoubleClicked::CreateLambda(
-		[&SelectedMesh, &bUserConfirmed, &PickerWindow](const FAssetData& AssetData)
-		{
-			SelectedMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
-			if (SelectedMesh)
+			if (PickerWindow.IsValid())
 			{
-				bUserConfirmed = true;
 				PickerWindow->RequestDestroyWindow();
 			}
 		});
 
-	TSharedRef<SCheckBox> ImportControlsCheckBox = SNew(SCheckBox)
-		.IsChecked(ECheckBoxState::Unchecked)
-		.OnCheckStateChanged_Lambda(
-			[&bImportControls](ECheckBoxState NewState)
-			{
-				bImportControls = (NewState == ECheckBoxState::Checked);
-			})
-		[
-			SNew(STextBlock)
-				.Text(LOCTEXT("RigMapperEditor_IncludeControlRigCurves", "Include curves from attached Control Rig"))
-				.ToolTipText(LOCTEXT("RigMapperEditor_IncludeControlRigCurvesTooltip",
-					"If enabled, also imports float controls and curves from the mesh's default animating rig."))
-		];
-
 	PickerWindow = SNew(SWindow)
-		.Title(LOCTEXT("RigMapperEditorActions_PickSourceMesh", "Select Skeletal Mesh"))
-		.ClientSize(FVector2D(500, 650))
+		.Title(LOCTEXT("RigMapperEditorActions_PickCurves", "Import Curves from Skeletal Mesh"))
+		.ClientSize(FVector2D(560, 700))
 		.SupportsMinimize(false).SupportsMaximize(false)
 		[
 			SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-				.Padding(8)
-				[
-					SNew(SVerticalBox)
-
-						// Asset picker
-						+ SVerticalBox::Slot()
-						.FillHeight(1.0f)
-						[
-							ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
-						]
-
-						// Checkbox
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Padding(0, 8)
-						[
-							ImportControlsCheckBox
-						]
-
-						// OK / Cancel buttons
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.HAlign(HAlign_Right)
-						[
-							SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.Padding(0, 0, 4, 0)
-								[
-									SNew(SButton)
-										.Text(LOCTEXT("RigMapperEditor_OK", "OK"))
-										.IsEnabled_Lambda([&SelectedMesh]() { return SelectedMesh != nullptr; })
-										.OnClicked_Lambda(
-											[&bUserConfirmed, &PickerWindow]()
-											{
-												bUserConfirmed = true;
-												PickerWindow->RequestDestroyWindow();
-												return FReply::Handled();
-											})
-								]
-							+ SHorizontalBox::Slot()
-								.AutoWidth()
-								[
-									SNew(SButton)
-										.Text(LOCTEXT("RigMapperEditor_Cancel", "Cancel"))
-										.OnClicked_Lambda(
-											[&PickerWindow]()
-											{
-												PickerWindow->RequestDestroyWindow();
-												return FReply::Handled();
-											})
-								]
-						]
-				]
+			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+			.Padding(8)
+			[
+				SAssignNew(Picker, SRigMapperCurveImportPicker)
+				.OnConfirmed(CloseWindow)
+				.OnCancelled(CloseWindow)
+			]
 		];
 
 	GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
 
-	if (!bUserConfirmed || !SelectedMesh)
+	// Reading the selection only on confirm is what makes closing the window by any other route (the X,
+	// Escape) behave as a cancel rather than importing whatever happened to be highlighted.
+	if (Picker.IsValid() && Picker->WasConfirmed())
 	{
-		return;
-	}
-
-	// Skeleton-level curves
-	if (USkeleton* Skeleton = SelectedMesh->GetSkeleton())
-	{
-		if (UAnimCurveMetaData* SkeletonCurveData = Skeleton->GetAssetUserData<UAnimCurveMetaData>())
-		{
-			SkeletonCurveData->ForEachCurveMetaData(
-				[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
-				{
-					OutCurveNames.Add(CurveName);
-				});
-		}
-	}
-
-	// Mesh-level curves
-	if (UAnimCurveMetaData* MeshCurveData = SelectedMesh->GetAssetUserData<UAnimCurveMetaData>())
-	{
-		MeshCurveData->ForEachCurveMetaData(
-			[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
-			{
-				OutCurveNames.Add(CurveName);
-			});
-	}
-
-	// Control Rig curves (only if user opted in)
-	if (bImportControls)
-	{
-		if (UObject* DefaultAnimatingRig = SelectedMesh->GetDefaultAnimatingRig().LoadSynchronous())
-		{
-			if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(DefaultAnimatingRig))
-			{
-				URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
-
-				for (FRigControlElement* Control : Hierarchy->GetControlElements())
-				{
-					if (Hierarchy->GetControlType(Control) == ERigControlType::Float)
-					{
-						OutCurveNames.Add(Control->GetFName());
-					}
-				}
-
-				for (FRigCurveElement* Curve : Hierarchy->GetCurveElements())
-				{
-					OutCurveNames.Add(Curve->GetFName());
-				}
-			}
-		}
+		OutCurveNames = Picker->GetSelectedCurveNames();
 	}
 }
 
