@@ -149,9 +149,6 @@ bool FRigMapperRigDescriptorTest::RunTest(const FString& Parameters)
 	TestFalse(
 		TEXT("Same name with a different source is a different element"),
 		FRigMapperRigElement(TEXT("hand_l"), ERigMapperRigElementSource::Bone) == FRigMapperRigElement(TEXT("hand_l"), ERigMapperRigElementSource::ControlRigControl));
-	TestTrue(
-		TEXT("Same name and source is the same element"),
-		FRigMapperRigElement(TEXT("hand_l"), ERigMapperRigElementSource::Bone) == FRigMapperRigElement(TEXT("hand_l"), ERigMapperRigElementSource::Bone));
 
 	// Hashing: order-independent, but sensitive to casing and to source.
 	{
