@@ -146,8 +146,9 @@ void UTedsActorFolderFactory::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* I
 {
 	using namespace UE::Editor::DataStorage;
 
-	// Actor folder levels manage their own rows in TEDS Compat / ULevel::FixupActorFolders, so there is nothing for us to clean up here
-	if (!InLevel || !InWorld || InLevel->IsUsingActorFolders() || InLevel->IsPersistentLevel())
+	// Actor folder levels manage their own rows in TEDS Compat / ULevel::FixupActorFolders, so there is nothing for us to clean up here.
+	// FActorFolders::Get below asserts on GEditor, which -game/-server processes of an editor binary never have.
+	if (!GEditor || !InLevel || !InWorld || InLevel->IsUsingActorFolders() || InLevel->IsPersistentLevel())
 	{
 		return;
 	}
