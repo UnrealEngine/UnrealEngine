@@ -1041,6 +1041,12 @@ namespace UE
 							ExitCode = 0;
 							return UnrealProcessResult.ExitOk;
 						}
+						else if (InLog.WorkerDiscoveryTimedOut)
+						{
+							ExitReason = "No tests were executed - timed out waiting to discover automation workers!";
+							ExitCode = -1;
+							return UnrealProcessResult.WorkerDiscoveryTimeout;
+						}
 						else
 						{
 							ExitReason = "No tests were executed!";

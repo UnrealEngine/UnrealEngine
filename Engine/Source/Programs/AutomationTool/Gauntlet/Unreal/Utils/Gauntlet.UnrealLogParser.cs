@@ -236,6 +236,7 @@ namespace Gauntlet
 			_lineCount = new(() => _parser.GetLogReader().GetAvailableLineCount());
 			_hasTestExitCode = new(() => _parser.GetTestExitCode(out _testExitCode));
 			_engineInitialized = new(() => HasEngineInitialized());
+			_workerDiscoveryTimedOut = new(() => HasFailedToFindWorkers());
 			_hasParseRequestedExitReason = new(() => GetRequestedExitReason());
 		}
 
@@ -292,6 +293,11 @@ namespace Gauntlet
 		{
 			// Search for Engine initialized pattern.
 			return _parser.GetAllMatches(EngineInitializedPattern).Any();
+		}
+
+		private bool HasFailedToFindWorkers()
+		{
+			return _parser.GetAllMatches(FailedToFindWorkersPattern).Any();
 		}
 
 		/// <summary>
@@ -356,6 +362,12 @@ namespace Gauntlet
 		/// Regex pattern used to detect if the engine was initialized
 		/// </summary>
 		public string EngineInitializedPattern = @"LogInit.+Engine is initialized\.";
+
+		// True if the instance gave up waiting to discover automation workers
+		public bool WorkerDiscoveryTimedOut { get { return _workerDiscoveryTimedOut.Value; } set { _workerDiscoveryTimedOut = new(() => value); } }
+		private Lazy<bool> _workerDiscoveryTimedOut;
+
+		public string FailedToFindWorkersPattern = @"LogAutomationCommandLine.+Failed to find workers after.+seconds\.\s*Giving up";
 
 		/// <summary>
 		/// True if the instance requested exit

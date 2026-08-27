@@ -109,5 +109,10 @@ namespace Gauntlet
 		/// Attempts to unconstained a constrained application. Correlates to FCoreDelegates::ApplicationHasReactivatedDelegate
 		/// </summary>
 		bool Unconstrain();
+
+		/// <summary>
+		/// Returns true if currently Constrained.
+		/// </summary>
+		bool IsConstrained();
 	}
 }

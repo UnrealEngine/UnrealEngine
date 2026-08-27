@@ -13,6 +13,7 @@ namespace Gauntlet
 		EncounteredEnsure,              // An ensure occurred (will only be returned if the test considers ensures as fatal)
 		LoginFailed,					// Client never successfully logged in.
 		TimeOut,                        // A timeout occurred
+		WorkerDiscoveryTimeout,         // Gave up waiting to discover automation workers
 		TestFailure,                    // A test is known to have failed
 		EngineTestError,                // Unreal exited with an error code related to Engine Tests
 		Unknown,                        // Something not in the above

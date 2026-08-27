@@ -825,6 +825,12 @@ namespace Gauntlet
 		public int ForceVerticalRes = 0;
 
 		/// <summary>
+		/// Seconds a device may stay Constrained before the test is ended. 0 disables.
+		/// </summary>
+		[AutoParam]
+		public int ConstrainedDeviceTimeoutSeconds = 60;
+
+		/// <summary>
 		/// Consider the package as CookedEditor
 		/// </summary>
 		[AutoParam(false)]

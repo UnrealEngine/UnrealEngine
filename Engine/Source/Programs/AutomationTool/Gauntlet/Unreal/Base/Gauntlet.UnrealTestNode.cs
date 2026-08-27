@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Threading.Tasks;
 using AutomationTool;
 using UnrealBuildTool;
 using System.Text.RegularExpressions;
@@ -442,6 +443,23 @@ namespace Gauntlet
 		protected DateTime LastHeartbeatTime = DateTime.MinValue;
 		protected DateTime LastActiveHeartbeatTime = DateTime.MinValue;
 		private DateTime LastHeartbeatLogTime = DateTime.MinValue;
+
+		// Constrained-state tracking for CheckConstrainedDevices()
+		private Dictionary<IAppInstance, DateTime> ConstrainedSinceTime = new Dictionary<IAppInstance, DateTime>();
+		private HashSet<IAppInstance> AttemptedUnconstrainRecovery = new HashSet<IAppInstance>();
+		// IsConstrained() can block on a live device query - polled off the shared tick thread so a slow
+		// query can't stall every other running test's tick.
+		private Dictionary<IAppInstance, Task<bool?>> ConstrainedPollTasks = new Dictionary<IAppInstance, Task<bool?>>();
+		private Dictionary<IAppInstance, bool> LastKnownConstrained = new Dictionary<IAppInstance, bool>();
+
+		// Each pass/restart launches new IAppInstances, so entries keyed on old ones would otherwise leak.
+		private void ResetConstrainedDeviceTracking()
+		{
+			ConstrainedSinceTime.Clear();
+			AttemptedUnconstrainRecovery.Clear();
+			ConstrainedPollTasks.Clear();
+			LastKnownConstrained.Clear();
+		}
 
 		// End  UnrealTestNode properties and members
 
@@ -1066,6 +1084,7 @@ namespace Gauntlet
 			NumPasses = InNumPasses;
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
+			ResetConstrainedDeviceTracking();
 			Phases.Clear();
 
 			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
@@ -1433,6 +1452,7 @@ namespace Gauntlet
 
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
+			ResetConstrainedDeviceTracking();
 
 			//Reset phases
 			Phases.Clear();
@@ -1464,6 +1484,8 @@ namespace Gauntlet
 
 			// Detect missed heartbeats and fail the test
 			CheckHeartbeat();
+
+			CheckConstrainedDevices(InInstance);
 		}
 
 		/// <summary>
@@ -1548,6 +1570,17 @@ namespace Gauntlet
 			// Create results from all roles from these artifacts
 			RoleResults = CreateRoleResultsFromArtifacts(InReason, SessionArtifacts);
 
+			// Checked ahead of InitializationFailure - UpdateStepMessage is first-wins, and these are more accurate.
+			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.WorkerDiscoveryTimeout))
+			{
+				Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.WorkerDiscoveryTimeout);
+			}
+
+			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.TimeOut))
+			{
+				Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.TestTimeoutExceeded);
+			}
+
 			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.InitializationFailure))
 			{
 				Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.EngineInitFailure);
@@ -1576,7 +1609,7 @@ namespace Gauntlet
 			// Update Test node result from Role processed results when they don't match
 			if (GetTestResult() == TestResult.Passed && RoleResults.Any(R => R.ProcessResult != UnrealProcessResult.ExitOk))
 			{
-				if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.TimeOut))
+				if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.TimeOut || R.ProcessResult == UnrealProcessResult.WorkerDiscoveryTimeout))
 				{
 					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.TestTimeoutExceeded);
 					SetTestResult(TestResult.TimedOut);
@@ -1696,6 +1729,10 @@ namespace Gauntlet
 				if (DistinctResults.Contains(UnrealProcessResult.TimeOut))
 				{
 					AddTestEvent(new UnrealTestEvent(EventSeverity.Error, "Test Timed Out", new List<string> { "Test terminated due to timeout. Check ClientOutput.log and ServerOutput.log for more info." }));
+				}
+				if (DistinctResults.Contains(UnrealProcessResult.WorkerDiscoveryTimeout))
+				{
+					AddTestEvent(new UnrealTestEvent(EventSeverity.Fatal, "Timed Out Waiting For Workers", new List<string> { "Engine initialized but gave up waiting to discover automation workers. Check for a stuck (e.g. suspended/constrained) role." }));
 				}
 			}
 		}
@@ -1833,7 +1870,7 @@ namespace Gauntlet
 					foreach (UnrealRoleResult Item in RoleResults)
 					{
 						string RoleType = Item.Artifacts.SessionRole.RoleType.ToString();
-						if (Item.ProcessResult == UnrealProcessResult.InitializationFailure || Item.ProcessResult == UnrealProcessResult.LoginFailed)
+						if (Item.ProcessResult == UnrealProcessResult.InitializationFailure || Item.ProcessResult == UnrealProcessResult.LoginFailed || Item.ProcessResult == UnrealProcessResult.WorkerDiscoveryTimeout)
 						{
 							var RelevantStream = InitPhase.GetStream();
 							foreach (UnrealTestEvent Event in Item.Events)
@@ -1969,7 +2006,7 @@ namespace Gauntlet
 			{
 				foreach (UnrealRoleResult Item in RoleResults)
 				{
-					if (Item.ProcessResult != UnrealProcessResult.InitializationFailure && Item.ProcessResult != UnrealProcessResult.LoginFailed)
+					if (Item.ProcessResult != UnrealProcessResult.InitializationFailure && Item.ProcessResult != UnrealProcessResult.LoginFailed && Item.ProcessResult != UnrealProcessResult.WorkerDiscoveryTimeout)
 					{
 						TestEventStream RelevantStream = ClosurePhase.GetStream();
 						foreach (UnrealTestEvent Event in Item.Events)
@@ -2174,9 +2211,9 @@ namespace Gauntlet
 							}
 
 							// In case of a fatal error or initialization failure, it is an interrupted outcome
-							if (RoleResult.ProcessResult == UnrealProcessResult.EncounteredFatalError || RoleResult.ProcessResult == UnrealProcessResult.InitializationFailure)
+							if (RoleResult.ProcessResult == UnrealProcessResult.EncounteredFatalError || RoleResult.ProcessResult == UnrealProcessResult.InitializationFailure || RoleResult.ProcessResult == UnrealProcessResult.WorkerDiscoveryTimeout)
 							{
-								if (RoleResult.ProcessResult == UnrealProcessResult.InitializationFailure)
+								if (RoleResult.ProcessResult == UnrealProcessResult.InitializationFailure || RoleResult.ProcessResult == UnrealProcessResult.WorkerDiscoveryTimeout)
 								{
 									InitPhase.GetStream().AddError("No tests were executed!");
 								}
@@ -2492,10 +2529,11 @@ namespace Gauntlet
 			}
 
 			bool TrackAllWarnings = GetCachedConfiguration().ShowWarningsInSummary || Flags.HasFlag(BehaviorFlags.PromoteWarnings);
-			// if we are getting an initialization failure it is still not clear what the reason was, may differ from one case to another,
-			// so we would like to enforce all-error tracking in this situation, even if it is disabled in the config
+			// if we are getting an initialization failure (or gave up discovering workers) it is still not clear
+			// what the reason was, may differ from one case to another, so we would like to enforce all-error
+			// tracking in this situation, even if it is disabled in the config
 			bool TrackAllErrors = GetCachedConfiguration().ShowErrorsInSummary || Flags.HasFlag(BehaviorFlags.PromoteErrors)
-				|| ProcessResult == UnrealProcessResult.InitializationFailure;
+				|| ProcessResult == UnrealProcessResult.InitializationFailure || ProcessResult == UnrealProcessResult.WorkerDiscoveryTimeout;
 
 			// now look at the log. Add events for warnings/errors if the category is monitored or if this test is flagged to 
 			// promote all warnings/errors
@@ -2730,6 +2768,82 @@ namespace Gauntlet
 					Log.Error(KnownLogEvents.Gauntlet_TestEvent, "{Time} seconds have passed without detecting any Gauntlet heartbeats.", HeartbeatOptions.TimeoutBetweenAnyHeartbeats);
 					MarkTestComplete();
 					SetUnrealTestResult(TestResult.TimedOut);
+				}
+			}
+		}
+
+		// Ends the test early if a role's device stays Constrained past ConstrainedDeviceTimeoutSeconds,
+		// attempting one Unconstrain() recovery partway through.
+		private void CheckConstrainedDevices(UnrealSessionInstance InInstance)
+		{
+			if (CachedConfig == null
+				|| CachedConfig.ConstrainedDeviceTimeoutSeconds <= 0
+				|| GetTestStatus() != TestStatus.InProgress)
+			{
+				return;
+			}
+
+			foreach (RoleInstance Role in InInstance.RunningRoles)
+			{
+				IWithPLMConstrain ConstrainableInstance = Role.AppInstance as IWithPLMConstrain;
+				if (ConstrainableInstance == null)
+				{
+					continue;
+				}
+
+				// IsConstrained() may shell out to query the device - never call it inline here, it would
+				// block every other running test's tick. Poll in the background and use the last result.
+				if (!ConstrainedPollTasks.TryGetValue(Role.AppInstance, out Task<bool?> PollTask) || PollTask.IsCompleted)
+				{
+					if (PollTask != null && PollTask.Status == TaskStatus.RanToCompletion && PollTask.Result.HasValue)
+					{
+						LastKnownConstrained[Role.AppInstance] = PollTask.Result.Value;
+					}
+					ConstrainedPollTasks[Role.AppInstance] = Task.Run(() =>
+					{
+						try
+						{
+							return (bool?)ConstrainableInstance.IsConstrained();
+						}
+						catch (Exception Ex)
+						{
+							Log.Verbose("Failed to query Constrained state for Role {Role}: {Exception}", Role, Ex.Message);
+							return (bool?)null;
+						}
+					});
+				}
+
+				bool bIsConstrained = LastKnownConstrained.TryGetValue(Role.AppInstance, out bool bLastKnown) && bLastKnown;
+
+				if (!bIsConstrained)
+				{
+					ConstrainedSinceTime.Remove(Role.AppInstance);
+					AttemptedUnconstrainRecovery.Remove(Role.AppInstance);
+					continue;
+				}
+
+				if (!ConstrainedSinceTime.TryGetValue(Role.AppInstance, out DateTime FirstSeenConstrained))
+				{
+					ConstrainedSinceTime[Role.AppInstance] = DateTime.Now;
+					continue;
+				}
+
+				double SecondsConstrained = DateTime.Now.Subtract(FirstSeenConstrained).TotalSeconds;
+
+				// Attempt one recovery partway through the window before giving up.
+				if (SecondsConstrained > CachedConfig.ConstrainedDeviceTimeoutSeconds / 2.0 && AttemptedUnconstrainRecovery.Add(Role.AppInstance))
+				{
+					Log.Warning("Role {Role} has been Constrained for {Seconds:0}s. Attempting to unconstrain before giving up.", Role, SecondsConstrained);
+					Task.Run(() => ConstrainableInstance.Unconstrain());
+				}
+
+				if (SecondsConstrained > CachedConfig.ConstrainedDeviceTimeoutSeconds)
+				{
+					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.DeviceConstrained);
+					Log.Error(KnownLogEvents.Gauntlet_TestEvent, "Role {Role}'s device has been stuck in a Constrained PLM state for {Seconds:0}s. Ending test.", Role, SecondsConstrained);
+					MarkTestComplete();
+					SetUnrealTestResult(TestResult.TimedOut);
+					return;
 				}
 			}
 		}
