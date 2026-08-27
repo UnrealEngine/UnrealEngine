@@ -4319,11 +4319,16 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld_FinishRemovingLevel);
 
+			const int32 NumActorsToProcess = (!bAllowIncrementalRemoval || !bIsGameWorld || IsRunningCommandlet()) ? 0 : GLevelStreamingRouteActorEndPlayForRemoveFromWorldGranularity;
+			if (NumActorsToProcess <= 0)
+			{
+				Timeout = UE::FTimeout::Never();
+			}
+
 			// Route various initialization functions and set volumes.
 			if (!Timeout.IsExpired() && !FLevelRemoveFromWorldAccessor::IsFinishedRouteActorEndPlayForRemoveFromWorld(Level))
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld_RouteActorEndPlay);
-				const int32 NumActorsToProcess = (!bAllowIncrementalRemoval || !bIsGameWorld || IsRunningCommandlet()) ? 0 : GLevelStreamingRouteActorEndPlayForRemoveFromWorldGranularity;
 				do
 				{
 					FLevelRemoveFromWorldAccessor::RouteActorEndPlayForRemoveFromWorld(Level, NumActorsToProcess);
