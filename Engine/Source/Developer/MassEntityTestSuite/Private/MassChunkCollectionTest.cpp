@@ -734,6 +734,83 @@ struct FArchetypeEntityCollection_StaleRange_PayloadAbort : FArchetypeEntityColl
 IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_StaleRange_PayloadAbort, "System.Mass.Entity.ZeroLengthRanges.StaleRange.PayloadAbort");
 
 /**
+ * BatchSetFragmentValues refuses a collection containing a stale range before writing anything: unlike the
+ * sparse batch (PayloadAbort above), payload-to-entity correspondence spans the whole batch, so ranges
+ * preceding the invalid one must not receive values either.
+ */
+struct FArchetypeEntityCollection_StaleRange_BatchSetRefusal : FArchetypeEntityCollection_StaleRangeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype);
+		TArray<FTestFragment_Float> Payload;
+		Payload.Init(FTestFragment_Float(7.f), 2 * EntitiesPerChunk);
+		FStructArrayView PayloadView(Payload);
+		const FMassGenericPayloadView GenericPayload(MakeArrayView(&PayloadView, 1));
+
+		bool bApplied = true;
+		{
+			GetTestRunner().AddExpectedError(TEXT("refusing the whole batch"), EAutomationExpectedErrorFlags::Contains, 1);
+			MASS_SCOPED_ENSURE_TEST(TEXT("expecting valid entity ranges"), 1);
+			bApplied = ArchetypeData.BatchSetFragmentValues(Collection.GetRanges()
+				, FMassGenericPayloadViewSlice(GenericPayload, 0, Payload.Num()));
+		}
+		AITEST_FALSE("The batch reports refusal", bApplied);
+		AITEST_EQUAL("No partial writes: the surviving chunk's first entity kept its value"
+			, EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities[0]).Value, 0.f);
+		AITEST_EQUAL("No partial writes: the surviving chunk's last entity kept its value"
+			, EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities.Last()).Value, 0.f);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_StaleRange_BatchSetRefusal, "System.Mass.Entity.ZeroLengthRanges.StaleRange.BatchSetRefusal");
+
+/**
+ * A Length==0-encoded range over a chunk that shrank resolves successfully to a shorter length, so no range
+ * is ever invalid; only the resolved total betrays that the payload no longer corresponds to the entities.
+ * BatchSetFragmentValues must refuse on that total before writing anything.
+ */
+struct FArchetypeEntityCollection_ShrunkChunk_BatchSetRefusal : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+		const FMassArchetypeHandle SourceArchetype = FloatsArchetype;
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype);
+		const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+		AITEST_TRUE("Test needs chunks holding at least two entities so the shrink below destroys something", EntitiesPerChunk >= 2);
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(SourceArchetype, {}, 2 * EntitiesPerChunk, Entities);
+
+		FMassArchetypeEntityCollection Collection(SourceArchetype);
+		AITEST_EQUAL("Whole-archetype collection covers both chunks", Collection.GetRanges().Num(), 2);
+
+		// Shrink the first chunk after the collection (and a payload matching it) got built.
+		EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData(), EntitiesPerChunk / 2));
+
+		TArray<FTestFragment_Float> Payload;
+		Payload.Init(FTestFragment_Float(7.f), 2 * EntitiesPerChunk);
+		FStructArrayView PayloadView(Payload);
+		const FMassGenericPayloadView GenericPayload(MakeArrayView(&PayloadView, 1));
+
+		bool bApplied = true;
+		{
+			GetTestRunner().AddExpectedError(TEXT("refusing the whole batch"), EAutomationExpectedErrorFlags::Contains, 1);
+			MASS_SCOPED_ENSURE_TEST(TEXT("payload entries were supplied"), 1);
+			bApplied = ArchetypeData.BatchSetFragmentValues(Collection.GetRanges()
+				, FMassGenericPayloadViewSlice(GenericPayload, 0, Payload.Num()));
+		}
+		AITEST_FALSE("The batch reports refusal", bApplied);
+		AITEST_EQUAL("No partial writes: the shrunk chunk's surviving entities kept their values"
+			, EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities[EntitiesPerChunk - 1]).Value, 0.f);
+		AITEST_EQUAL("No partial writes: the second chunk's entities kept their values"
+			, EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities[EntitiesPerChunk]).Value, 0.f);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_ShrunkChunk_BatchSetRefusal, "System.Mass.Entity.ZeroLengthRanges.ShrunkChunk.BatchSetRefusal");
+
+/**
  * Covers ExportEntityHandles' rejection of a stale range, which resolves to INDEX_NONE rather than to a
  * length spanning a chunk that is gone.
  * Goes at the archetype directly because FMassArchetypeEntityCollection::ExportEntityHandles gates on

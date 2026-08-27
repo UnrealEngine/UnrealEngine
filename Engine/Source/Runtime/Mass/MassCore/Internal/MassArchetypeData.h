@@ -755,7 +755,7 @@ public:
 	{
 		return Chunks.Num();
 	}
-	int32 GetNonEmptyChunkCount() const;
+	UE_API int32 GetNonEmptyChunkCount() const;
 
 	FORCEINLINE static int32 CalculateRangeLength(FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange, const FMassArchetypeChunk& Chunk)
 	{
@@ -1037,15 +1037,40 @@ public:
 	void BatchAddEntities(TConstArrayView<FMassEntityHandle> Entities, const FMassArchetypeSharedFragmentValues& SharedFragmentValues
 		, TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange>& OutNewRanges);
 	/**
-	 * @param SharedFragmentValuesOverride if provided will override shared fragment values for the entities being moved
+	 * Moves the entities described by EntityCollection out of this archetype into NewArchetype. Stale or invalid
+	 * ranges are skipped - and reported where DO_ENSURE is enabled - so fewer entities than EntityCollection
+	 * describes may end up moved; a skipped range desyncs OutEntitiesBeingMoved and OutNewRanges from anything
+	 * the caller built to correspond to EntityCollection, per-entity payloads included.
+	 * Each moved chunk's shared fragment values carry over unless one of the three shared-composition params is
+	 * provided, in which case the per-chunk values are recomputed: SharedFragmentValuesToAdd is appended, then
+	 * every type absent from the requested composition (current, minus the remove bitsets, plus the added types)
+	 * is dropped - which is what makes removing a type that is also added a no-op. The resulting composition
+	 * must match NewArchetype's shared composition or the whole move is refused. None of the pointer params are
+	 * retained past the call.
+	 * @param EntityCollection entities to move; must have been created for this archetype
+	 * @param NewArchetype destination archetype; must not be this archetype
+	 * @param OutEntitiesBeingMoved appended (not reset) with the handles of the entities actually moved, in
+	 *    EntityCollection's order
+	 * @param OutNewRanges when non-null, appended with the ranges in NewArchetype the moved entities landed in,
+	 *    adjacent ranges merged - the first produced range can extend the last entry of a non-empty incoming
+	 *    array; entry order matches the entities appended to OutEntitiesBeingMoved
+	 * @param SharedFragmentValuesToAdd when non-null, values to combine with each source chunk's existing shared
+	 *    fragment values: new types get added, types the chunk already has get their values replaced
+	 * @param SharedFragmentToRemoveBitSet when non-null, shared fragment types to drop from each chunk's values
+	 * @param ConstSharedFragmentToRemoveBitSet when non-null, const shared fragment types to drop from each
+	 *    chunk's values
 	 */
 	void BatchMoveEntitiesToAnotherArchetype(const FMassArchetypeEntityCollection& EntityCollection, FMassArchetypeData& NewArchetype
-		, TArray<FMassEntityHandle>& OutEntitiesBeingMoved, TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange>* OutNewChunks = nullptr
+		, TArray<FMassEntityHandle>& OutEntitiesBeingMoved, TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange>* OutNewRanges = nullptr
 		, const FMassArchetypeSharedFragmentValues* SharedFragmentValuesToAdd = nullptr
 		, const FMassSharedFragmentBitSet* SharedFragmentToRemoveBitSet = nullptr
 		, const FMassConstSharedFragmentBitSet* ConstSharedFragmentToRemoveBitSet = nullptr);
-	/** @return whether every range got its payload values applied; false means the batch was aborted on an invalid range. */
-	[[nodiscard]] bool BatchSetFragmentValues(TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> EntityCollection
+	/**
+	 * @return whether every range got its payload values applied; false means the batch was refused before any
+	 *    value was written, on an invalid range or on the ranges' resolved total disagreeing with the payload
+	 *    size; either refusal is logged to LogMass at Error wherever logging is compiled in
+	 */
+	[[nodiscard]] UE_API bool BatchSetFragmentValues(TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> EntityCollection
 		, const FMassGenericPayloadViewSlice& Payload);
 
 	/** Works with all sparse element types (fragments and tags). */

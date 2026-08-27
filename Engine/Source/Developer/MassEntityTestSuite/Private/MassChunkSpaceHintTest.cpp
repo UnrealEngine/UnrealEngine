@@ -155,6 +155,50 @@ struct FChunkSpaceHint_BatchReuse : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FChunkSpaceHint_BatchReuse, "System.Mass.ChunkSpaceHint.BatchReuse");
 
+// The batch add path recycles a chunk emptied by a DIFFERENT shared-values group instead of appending a new
+// chunk, mirroring the single-entity path: an empty chunk's stale values must not gate batch placement.
+struct FChunkSpaceHint_BatchCrossGroupRecycle : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeSharedFragmentValues SharedValuesA;
+		SharedValuesA.Add(FSharedStruct::Make<FTestSharedFragment_Int>(10));
+		SharedValuesA.Sort();
+		FMassArchetypeSharedFragmentValues SharedValuesB;
+		SharedValuesB.Add(FSharedStruct::Make<FTestSharedFragment_Int>(20));
+		SharedValuesB.Sort();
+
+		const FMassEntityHandle FirstA = EntityManager->CreateEntity(FloatsArchetype, SharedValuesA);
+		const FMassArchetypeHandle Archetype = EntityManager->GetArchetypeForEntity(FirstA);
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(Archetype);
+		const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+
+		TArray<FMassEntityHandle> EntitiesA;
+		EntitiesA.Add(FirstA);
+		EntityManager->BatchCreateEntities(Archetype, SharedValuesA, EntitiesPerChunk * 2 - 1, EntitiesA);
+		TArray<FMassEntityHandle> EntitiesB;
+		EntityManager->BatchCreateEntities(Archetype, SharedValuesB, EntitiesPerChunk, EntitiesB);
+		AITEST_EQUAL("Setup: two full A chunks plus one full B chunk", ArchetypeData.GetChunkCount(), 3);
+
+		// Empty A's first chunk. It is not trailing, so it stays in the array, empty, still carrying A's values.
+		EntityManager->BatchDestroyEntities(MakeArrayView(EntitiesA.GetData(), EntitiesPerChunk));
+		AITEST_EQUAL("Emptied leading chunk stays in the array", ArchetypeData.GetChunkCount(), 3);
+
+		TArray<FMassEntityHandle> NewB;
+		EntityManager->BatchCreateEntities(Archetype, SharedValuesB, EntitiesPerChunk, NewB);
+		AITEST_EQUAL("New B entities land in the same archetype", EntityManager->GetArchetypeForEntity(NewB[0]), Archetype);
+		AITEST_EQUAL("The batch recycles the chunk A emptied instead of appending a new one", ArchetypeData.GetChunkCount(), 3);
+		// with the other two chunks full, all three being non-empty pins the batch to the recycled chunk
+		AITEST_EQUAL("No chunk is left empty after the recycle", ArchetypeData.GetNonEmptyChunkCount(), 3);
+		const FTestSharedFragment_Int* NewBValues = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Int>(NewB[0]);
+		AITEST_NOT_NULL("Recycled placement carries shared fragment values", NewBValues);
+		AITEST_EQUAL("Recycled placement carries B's values", NewBValues->Value, 20);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FChunkSpaceHint_BatchCrossGroupRecycle, "System.Mass.ChunkSpaceHint.BatchCrossGroupRecycle");
+
 // Compaction empties a chunk without going through the entity-removal paths; a later add of a DIFFERENT
 // shared-values group must still find the space it freed, which requires compaction to pull every group's
 // hint entry down, not just the emptied chunk's own.

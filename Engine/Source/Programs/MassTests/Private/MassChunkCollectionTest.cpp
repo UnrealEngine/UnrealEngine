@@ -560,6 +560,88 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Entity::ZeroLengthRanges::StaleRa
 	CHECK(ArchetypeData.HasSparseElementForEntity(SparseType, Entities[0]));
 }
 
+// BatchSetFragmentValues refuses a collection containing a stale range before writing anything: unlike the
+// sparse batch (PayloadAbort above), payload-to-entity correspondence spans the whole batch, so ranges
+// preceding the invalid one must not receive values either.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Entity::ZeroLengthRanges::StaleRange::BatchSetRefusal", "[Mass][ArchetypeEntityCollection][Debug]")
+{
+	FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype);
+	const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+	const int32 EntityCount = 2 * EntitiesPerChunk;
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(FloatsArchetype, {}, EntityCount, Entities);
+
+	FMassArchetypeEntityCollection Collection(FloatsArchetype);
+	INFO("Whole-archetype collection covers both chunks");
+	REQUIRE(Collection.GetRanges().Num() == 2);
+
+	EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, EntitiesPerChunk));
+	INFO("Emptied trailing chunk got trimmed");
+	REQUIRE(ArchetypeData.GetChunkCount() == 1);
+
+	TArray<FTestFragment_Float> Payload;
+	Payload.Init(FTestFragment_Float(7.f), EntityCount);
+	FStructArrayView PayloadView(Payload);
+	const FMassGenericPayloadView GenericPayload(MakeArrayView(&PayloadView, 1));
+
+	bool bApplied = true;
+	{
+		// the expected refusal drives a production Error log; clamp it so log severity alone cannot flip
+		// the step (the AITEST twin pins the message and count; this harness only has verbosity clamps)
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMass, ELogVerbosity::Fatal);
+		UE::Mass::Test::FInProgressTestScope TestScope;
+		bApplied = ArchetypeData.BatchSetFragmentValues(Collection.GetRanges()
+			, FMassGenericPayloadViewSlice(GenericPayload, 0, Payload.Num()));
+	}
+	INFO("The batch reports refusal");
+	CHECK_FALSE(bApplied);
+	INFO("No partial writes: the surviving chunk kept its values");
+	CHECK(EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities[0]).Value == 0.f);
+	CHECK(EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities[EntitiesPerChunk - 1]).Value == 0.f);
+}
+
+// A Length==0-encoded range over a chunk that shrank resolves successfully to a shorter length, so no range
+// is ever invalid; only the resolved total betrays that the payload no longer corresponds to the entities.
+// BatchSetFragmentValues must refuse on that total before writing anything.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Entity::ZeroLengthRanges::ShrunkChunk::BatchSetRefusal", "[Mass][ArchetypeEntityCollection][Debug]")
+{
+	FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype);
+	const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+	INFO("Test needs chunks holding at least two entities so the shrink below destroys something");
+	REQUIRE(EntitiesPerChunk >= 2);
+	const int32 EntityCount = 2 * EntitiesPerChunk;
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(FloatsArchetype, {}, EntityCount, Entities);
+
+	FMassArchetypeEntityCollection Collection(FloatsArchetype);
+	INFO("Whole-archetype collection covers both chunks");
+	REQUIRE(Collection.GetRanges().Num() == 2);
+
+	// shrink the first chunk after the collection (and a payload matching it) got built
+	EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData(), EntitiesPerChunk / 2));
+
+	TArray<FTestFragment_Float> Payload;
+	Payload.Init(FTestFragment_Float(7.f), EntityCount);
+	FStructArrayView PayloadView(Payload);
+	const FMassGenericPayloadView GenericPayload(MakeArrayView(&PayloadView, 1));
+
+	bool bApplied = true;
+	{
+		// the expected refusal drives a production Error log; clamp it so log severity alone cannot flip
+		// the step (the AITEST twin pins the message and count; this harness only has verbosity clamps)
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMass, ELogVerbosity::Fatal);
+		UE::Mass::Test::FInProgressTestScope TestScope;
+		bApplied = ArchetypeData.BatchSetFragmentValues(Collection.GetRanges()
+			, FMassGenericPayloadViewSlice(GenericPayload, 0, Payload.Num()));
+	}
+	INFO("The batch reports refusal");
+	CHECK_FALSE(bApplied);
+	INFO("No partial writes: the shrunk chunk's surviving entities kept their values");
+	CHECK(EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities[EntitiesPerChunk - 1]).Value == 0.f);
+	INFO("No partial writes: the second chunk's entities kept their values");
+	CHECK(EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities[EntitiesPerChunk]).Value == 0.f);
+}
+
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::ArchetypeEntityCollection::ExportHandles::CreatedEntities", "[Mass][ArchetypeEntityCollection][Debug]")
 {
 	REQUIRE(EntityManager);

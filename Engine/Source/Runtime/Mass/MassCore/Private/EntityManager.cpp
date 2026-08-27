@@ -856,7 +856,8 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 		const bool bAllValuesApplied = TargetArchetypeHandle.DataPtr->BatchSetFragmentValues(TargetArchetypeEntityRanges
 			, EncodedEntitiesWithPayload.GetPayload());
 		UE_CLOGF(bAllValuesApplied == false, LogMass, Error
-			, "%hs: fragment value application aborted on an invalid entity range; affected entities keep default values", __FUNCTION__);
+			, "%hs: fragment value application refused, on an invalid entity range or on the ranges' resolved total disagreeing with the payload size; every entity in the batch keeps default values"
+			, __FUNCTION__);
 	}
 
 	// With this call we're either creating a fresh context populated with EntityHandles, or it will append
@@ -2145,7 +2146,8 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 			const bool bAllValuesApplied = TargetArchetypeHandle.DataPtr->BatchSetFragmentValues(TargetArchetypeEntityRanges
 				, EntityRangesWithPayload.GetPayload());
 			UE_CLOGF(bAllValuesApplied == false, LogMass, Error
-				, "%hs: fragment value application aborted on an invalid entity range; affected entities keep default values", __FUNCTION__);
+				, "%hs: fragment value application refused, on an invalid entity range or on the ranges' resolved total disagreeing with the payload size; every entity in the batch keeps default values"
+				, __FUNCTION__);
 
 			if (bElementsAddedAreObserved && (ElementsAdded.IsEmpty() == false))
 			{

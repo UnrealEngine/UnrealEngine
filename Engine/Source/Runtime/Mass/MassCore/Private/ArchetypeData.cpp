@@ -1217,13 +1217,13 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 
 	for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
 	{
-		const int32 SubchunkLength = ChunkIterator->Length > 0
-			? ChunkIterator->Length
-			: (Chunks[ChunkIterator->ChunkIndex].GetNumInstances() - ChunkIterator->SubchunkStart);
-
-		ExecuteForSubchunk(RunContext, Function, RequirementMapping
-			, ChunkIterator->ChunkIndex, ChunkIterator->SubchunkStart, SubchunkLength
-			, Filter, &PrevSharedFragmentValuesHash);
+		const int32 SubchunkLength = TryResolveRangeLength(*ChunkIterator, __FUNCTION__);
+		if (SubchunkLength > 0)
+		{
+			ExecuteForSubchunk(RunContext, Function, RequirementMapping
+				, ChunkIterator->ChunkIndex, ChunkIterator->SubchunkStart, SubchunkLength
+				, Filter, &PrevSharedFragmentValuesHash);
+		}
 	}
 }
 
@@ -2037,7 +2037,12 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 		}
 
 		const bool bIsValidArchetype = DoContainEquivalentSharedFragments(NewArchetype.GetCompositionBitSet(), NewSharedElementComposition);
-		testableCheckfReturn(bIsValidArchetype, return, "%hs combined new shared fragment composition doesn't match the  target archetype's composition", __FUNCTION__);
+		if (!testableEnsureAlwaysMsgf(bIsValidArchetype
+			, "%hs: combined new shared fragment composition doesn't match the target archetype's composition; refusing the move"
+			, __FUNCTION__))
+		{
+			return;
+		}
 	}
 
 	TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange> Subchunks(EntityCollection.GetRanges());
@@ -2157,6 +2162,7 @@ FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::Prepar
 	FMassArchetypeChunk* DestinationChunk = nullptr;
 
 	int32 ChunkIndex = StartingChunk;
+	int32 EmptyChunkIndex = INDEX_NONE;
 	// find a chunk with any room left
 	for (; ChunkIndex < Chunks.Num(); ++ChunkIndex)
 	{
@@ -2167,29 +2173,54 @@ FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::Prepar
 			// forcing every per-range reseed to re-walk the full chunks already filled.
 			FirstChunkWithSpaceHint = ChunkIndex + 1;
 		}
-		if (Chunk.GetNumInstances() < NumEntitiesPerChunk && Chunk.GetSharedFragmentValues().IsEquivalent(SharedFragmentValues))
+		if (Chunk.GetNumInstances() == 0)
+		{
+			// remember the first empty chunk; unlike GetOrAddChunk's scan, which never stops at an empty
+			// chunk, this one stops at one whose stale values already match, trading the chance of a
+			// later same-group partial chunk for ending the scan early
+			if (EmptyChunkIndex == INDEX_NONE)
+			{
+				EmptyChunkIndex = ChunkIndex;
+			}
+			if (Chunk.GetSharedFragmentValues().IsEquivalent(SharedFragmentValues))
+			{
+				// the recycle below still targets EmptyChunkIndex, the lowest empty index, not this chunk:
+				// Recycle rewrites values either way, and filling the earliest chunk keeps later ones
+				// removable once they become trailing
+				break;
+			}
+		}
+		else if (Chunk.GetNumInstances() < NumEntitiesPerChunk && Chunk.GetSharedFragmentValues().IsEquivalent(SharedFragmentValues))
 		{
 			StartIndexWithinChunk = Chunk.GetNumInstances();
 			AbsoluteStartIndex = ChunkIndex * NumEntitiesPerChunk + StartIndexWithinChunk;
 
 			DestinationChunk = &Chunk;
-
-			if (StartIndexWithinChunk == 0)
-			{
-				Chunk.Recycle(ChunkFragmentsTemplate, SharedFragmentValues);
-			}
 			break;
 		}
 	}
 
-	// if no chunk found create one
 	if (DestinationChunk == nullptr)
 	{
-		ChunkIndex = Chunks.Num();
-		AbsoluteStartIndex = Chunks.Num() * NumEntitiesPerChunk;
-		StartIndexWithinChunk = 0;
+		// no partial chunk of this group; recycle the first empty chunk found regardless of its stale values
+		if (EmptyChunkIndex != INDEX_NONE)
+		{
+			ChunkIndex = EmptyChunkIndex;
+			StartIndexWithinChunk = 0;
+			AbsoluteStartIndex = ChunkIndex * NumEntitiesPerChunk;
 
-		DestinationChunk = &Chunks.Emplace_GetRef(GetChunkAllocSize(), ChunkFragmentsTemplate, SharedFragmentValues);
+			DestinationChunk = &Chunks[ChunkIndex];
+			DestinationChunk->Recycle(ChunkFragmentsTemplate, SharedFragmentValues);
+		}
+		// if no chunk found create one
+		else
+		{
+			ChunkIndex = Chunks.Num();
+			AbsoluteStartIndex = Chunks.Num() * NumEntitiesPerChunk;
+			StartIndexWithinChunk = 0;
+
+			DestinationChunk = &Chunks.Emplace_GetRef(GetChunkAllocSize(), ChunkFragmentsTemplate, SharedFragmentValues);
+		}
 	}
 
 	check(DestinationChunk);
@@ -2343,28 +2374,57 @@ bool FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 {
 	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
 
+	// resolve every range up front so the batch can be refused before the first write
+	// payload slices all share a single per-entity count, so Payload[0].Num() is the number of entries supplied
+	// per fragment type; a payload with no layers is legal (composition-only changes) and exempt from the
+	// total check, which is why the exemption tests the layer count rather than IsEmpty
+	int32 TotalResolvedLength = 0;
+	for (int32 RangeIndex = 0; RangeIndex < EntityCollection.Num(); ++RangeIndex)
+	{
+		const int32 RangeLength = TryResolveRangeLength(EntityCollection[RangeIndex], __FUNCTION__);
+		if (RangeLength == INDEX_NONE)
+		{
+			UE_LOGF(LogMass, Error
+				, "%hs: range %d of %d (chunk %d) failed to resolve; refusing the whole batch, dropping %d payload entries per fragment type"
+				, __FUNCTION__, RangeIndex, EntityCollection.Num(), EntityCollection[RangeIndex].ChunkIndex
+				, Payload.Num() > 0 ? Payload[0].Num() : 0);
+			return false;
+		}
+		TotalResolvedLength += RangeLength;
+	}
+	// the total catches net-size drift only: offsetting shrinkage and growth across ranges still passes,
+	// so this refuses payload sizes that cannot pair, not every stale collection
+	if (Payload.Num() > 0 && !testableEnsureAlwaysMsgf(TotalResolvedLength == Payload[0].Num()
+		, "%hs: ranges resolve to %d entities but %d payload entries were supplied; the collection no longer"
+		" corresponds to the payload (a stale range dropped by BatchMoveEntitiesToAnotherArchetype, or a Length==0"
+		" range resolving against changed chunk fill); refusing the batch rather than pairing entries with the"
+		" wrong entities"
+		, __FUNCTION__, TotalResolvedLength, Payload[0].Num()))
+	{
+		UE_LOGF(LogMass, Error
+			, "%hs: ranges resolve to %d entities against a %d-entry payload; the collection no longer corresponds"
+			" to the payload (a stale range dropped by BatchMoveEntitiesToAnotherArchetype, or a Length==0 range"
+			" resolving against changed chunk fill); refusing the whole batch"
+			, __FUNCTION__, TotalResolvedLength, Payload[0].Num());
+		return false;
+	}
+
 	int32 EntitiesHandled = 0;
 
 	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : EntityCollection)
 	{
-		const FResolvedEntityRange ResolvedRange = TryResolveEntityRange(EntityRange, __FUNCTION__);
-		if (!ResolvedRange.IsValid())
-		{
-			// An invalid range invalidates the payload-to-entity correspondence for all subsequent
-			// ranges; bail rather than apply values to the wrong entities.
-			return false;
-		}
-		if (ResolvedRange.IsEmpty())
+		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
+		// every range was validated above and nothing in this loop changes chunk population, so the plain
+		// recompute cannot disagree with the validating pass
+		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
+		if (RangeLength == 0)
 		{
 			continue;
 		}
-		FMassArchetypeChunk& Chunk = ResolvedRange.GetChunkChecked();
-		const int32 RangeLength = ResolvedRange.GetLength();
 
 		for (int i = 0; i < Payload.Num(); ++i)
 		{
 			FStructArrayView FragmentPayload = Payload[i];
-			check(FragmentPayload.Num() - EntitiesHandled >= RangeLength);
 
 			const UScriptStruct* FragmentType = FragmentPayload.GetScriptStruct();
 			check(FragmentType);
@@ -2396,15 +2456,6 @@ bool FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 		EntitiesHandled += RangeLength;
 	}
 
-	// Payload slices all share a single per-entity count, so any slice's length is the number of payload
-	// entries supplied per fragment type. A mismatch means some ranges got skipped upstream (e.g. by
-	// BatchMoveEntitiesToAnotherArchetype), in which case the values applied above may have landed on the
-	// wrong entities. An empty payload is legal (composition-only changes) and exempt.
-	if (Payload.Num() > 0)
-	{
-		checkf(EntitiesHandled == Payload[0].Num(), TEXT("%hs: consumed %d payload entries but %d were supplied")
-			, __FUNCTION__, EntitiesHandled, Payload[0].Num());
-	}
 	return true;
 }
 
