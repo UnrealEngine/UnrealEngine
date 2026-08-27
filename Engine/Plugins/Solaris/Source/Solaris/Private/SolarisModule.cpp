@@ -1066,30 +1066,40 @@ TOptional<FString> FSolarisModule::GetDebugCallstackHash(const Verse::EDebugCall
 #endif  // WITH_VERSE_COMPILER
 }
 
-FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const Verse::EDebugCallstackOptions Options, FText& OutText) const
+FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const Verse::EDebugCallstackOptions Options, const FString& InCallstack, FText& OutText) const
 {
 #if WITH_VERSE_COMPILER
 	TStringBuilder<0> MessageBuilder;
 	MessageBuilder.Appendf(TEXT("%s\n"), *Verse::AsFormattedString(Diagnostic, MessageText));
 
-	::TArray<FSolMethodDiagnosticLocus> Callstack;
-	Callstack.Reserve(16);	  // Arbitrary size chosen here.
-	const bool bCallstackAvailable = ISolarisModule::Get().GetDebugCallstack(Callstack, Options);
-	if (bCallstackAvailable)
+	if (!InCallstack.IsEmpty())
 	{
-		MessageBuilder.Appendf(TEXT("\n%s callstack follows:\n"), EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack) ? TEXT("Truncated") : TEXT("Full"));
-		bool bPrintingFirstDiagnostic = true;
-		for (const FSolMethodDiagnosticLocus& Frame : Callstack)
-		{
-			const uLang::CUTF8String DemangledFunctionName = FSolarisDebugDatabase::DemangleFunctionName(Frame.FunctionName);
-			MessageBuilder.Appendf(TEXT("%s\t%s\t(Source: %s)"), bPrintingFirstDiagnostic ? TEXT("") : LINE_TERMINATOR, UTF8_TO_TCHAR(DemangledFunctionName.AsUTF8()), *Frame.Location.ToString());
-			bPrintingFirstDiagnostic = false;
-		}
+		MessageBuilder.Appendf(TEXT("\nCallstack follows:\n"));
+		MessageBuilder.Append(InCallstack);
 	}
 	else
 	{
-		MessageBuilder.Append(TEXT("\n(Callstack unavailable)\n"));
+		// We need to synthesize a callstack, because the caller didn't pass one in.
+		::TArray<FSolMethodDiagnosticLocus> Callstack;
+		Callstack.Reserve(16);	  // Arbitrary size chosen here.
+		const bool bCallstackAvailable = ISolarisModule::Get().GetDebugCallstack(Callstack, Options);
+		if (bCallstackAvailable)
+		{
+			MessageBuilder.Appendf(TEXT("\n%s callstack follows:\n"), EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack) ? TEXT("Truncated") : TEXT("Full"));
+			bool bPrintingFirstDiagnostic = true;
+			for (const FSolMethodDiagnosticLocus& Frame : Callstack)
+			{
+				const uLang::CUTF8String DemangledFunctionName = FSolarisDebugDatabase::DemangleFunctionName(Frame.FunctionName);
+				MessageBuilder.Appendf(TEXT("%s\t%s\t(Source: %s)"), bPrintingFirstDiagnostic ? TEXT("") : LINE_TERMINATOR, UTF8_TO_TCHAR(DemangledFunctionName.AsUTF8()), *Frame.Location.ToString());
+				bPrintingFirstDiagnostic = false;
+			}
+		}
+		else
+		{
+			MessageBuilder.Append(TEXT("\n(Callstack unavailable)\n"));
+		}
 	}
+
 	OutText = FText::FromString(FString{ MessageBuilder });
 	return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::Success;
 #else // WITH_VERSE_COMPILER
@@ -3489,13 +3499,13 @@ bool FSolarisModule::IsExperimentalAllowed(bool bIsExperimentalPluginVersion, EV
 #endif
 }
 
-FString FSolarisModule::GetVerseRuntimeLog(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message)
+FString FSolarisModule::GetVerseRuntimeLog(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& Callstack)
 {
 #if WITH_VERSE_COMPILER
 	// NOTE: (yiliang.siew) We truncate the callstack here just in case there is a stack overflow.
 	// TODO: (yiliang.siew) This should handle event signal-ed tasks with different callstacks. Need to check the different `FExecutionContextManager` and scope guard stuff.
 	FText DiagnosticText;
-	ISolarisModule::Get().GetVerseRuntimeCallstackAsText(DiagnosticCode, Message, Verse::EDebugCallstackOptions::TruncateStack | Verse::EDebugCallstackOptions::UseRelativeSourcePaths, DiagnosticText);
+	ISolarisModule::Get().GetVerseRuntimeCallstackAsText(DiagnosticCode, Message, Verse::EDebugCallstackOptions::TruncateStack | Verse::EDebugCallstackOptions::UseRelativeSourcePaths, Callstack, DiagnosticText);
 	return DiagnosticText.ToString();
 #else
 	return FString::Format(TEXT("{0}. This build does not have the Verse compiler runtime bundled with it, so no other information is available."), { *Message.ToString() });

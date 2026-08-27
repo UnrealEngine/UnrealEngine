@@ -92,6 +92,14 @@ enum class EEnterVMMode
 	NewTransaction // ensures a new transaction is made
 };
 
+// Used in the interpreter to indicate the instruction which caused a runtime error.
+struct FCallstackData
+{
+	const FOp* PC = nullptr;
+	VFrame* Frame = nullptr;
+	VTask* Task = nullptr;
+};
+
 // A frame which we execute C++ from in the VM
 struct AUTORTFM_DISABLE FNativeFrame
 {

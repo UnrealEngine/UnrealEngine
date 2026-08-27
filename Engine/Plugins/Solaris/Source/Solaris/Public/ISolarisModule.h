@@ -352,10 +352,12 @@ public:
 	 * @param Diagnostic		The runtime diagnostic code.
 	 * @param Message			The message to include with the report.
 	 * @param Options			Controls how the debug information should be generated.
+	 * @param Callstack			The callstack rendered by the raising VM. Used verbatim when populated; when empty,
+	 *							GetDebugCallstack is used.
 	 *
 	 * @return					Whether or not the callstack was retrieved successfully.
 	 */
-	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& Message, const Verse::EDebugCallstackOptions Options, FText& OutText) const = 0;
+	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& Message, const Verse::EDebugCallstackOptions Options, const FString& Callstack, FText& OutText) const = 0;
 
 	/// These options control the behaviour of how Verse runtime errors are reported to the content service/Crash Reporter.
 	enum class EReportVerseRuntimeErrors : uint8_t

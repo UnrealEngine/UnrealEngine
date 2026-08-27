@@ -12,6 +12,11 @@
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFailureContext.h"
 
+#if WITH_VERSE_VM
+#include "VerseVM/Inline/VVMContextImplInline.h"
+#include "VerseVM/VVMFrame.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogVerseRuntime);
 
 namespace Verse
@@ -45,15 +50,48 @@ FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& Mes
 }
 
 // Captures the fully-formatted Verse runtime error text (diagnostic + message + callstack).
-static FString CaptureRuntimeErrorText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
+static FString CaptureRuntimeErrorText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& Callstack)
 {
 	return FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.IsBound()
-			 ? FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.Execute(Diagnostic, MessageText)
+			 ? FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.Execute(Diagnostic, MessageText, Callstack)
 			 : FString();
 }
 
 #if WITH_VERSE_VM
-void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
+// Renders the Verse callstack, one frame per line.
+AUTORTFM_DISABLE static FString RenderCallstack(const FNativeFrame& TopNativeFrame, const FCallstackData& Callstack)
+{
+	TStringBuilder<2048> Builder;
+	int32 Depth = 0;
+	const int32 MaxDepth = CVarTruncatedCallstackMaxDepth.GetValueOnAnyThread();
+
+	auto CountFrame = [&Builder, &Depth, MaxDepth](int32 PreviousLength) {
+		if (Builder.Len() > PreviousLength)
+		{
+			++Depth;
+		}
+		return Depth >= MaxDepth;
+	};
+
+	TopNativeFrame.WalkCallstackFrames(
+		Callstack.PC,
+		Callstack.Frame,
+		Callstack.Task,
+		[&Builder, &CountFrame](const FOp* CurrentOp, VFrame* Frame) {
+			const int32 PreviousLength = Builder.Len();
+			Frame->GetStackDescription(Builder, CurrentOp);
+			return CountFrame(PreviousLength);
+		},
+		[&Builder, &CountFrame](const FNativeFrame* NativeFrame) {
+			const int32 PreviousLength = Builder.Len();
+			NativeFrame->GetStackDescription(Builder);
+			return CountFrame(PreviousLength);
+		});
+
+	return FString(Builder);
+}
+
+void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FCallstackData& Callstack)
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
@@ -62,9 +100,14 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 		PLATFORM_BREAK();
 	}
 
-	// Capture the formatted runtime error text now, while the Verse stack is still intact. The abort below unwinds it,
-	// so by the time we broadcast it can no longer be re-acquired by subscribers.
-	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText);
+	// Render the callstack and capture the formatted runtime error text now, while the Verse stack is still intact.
+	// The abort below unwinds it, so by the time we broadcast neither can be re-acquired by subscribers.
+	FString CallstackText;
+	if (const FNativeFrame* TopNativeFrame = NativeFrame())
+	{
+		CallstackText = RenderCallstack(*TopNativeFrame, Callstack);
+	}
+	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, CallstackText);
 
 	FRunningContext RunningContext(FRunningContextPromise{});
 	if (Verse::FNativeFrame* NativeFrame = RunningContext.NativeFrame())
@@ -135,7 +178,7 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 	if (AutoRTFM::IsTransactional())
 	{
 		// Capture the runtime error text before the cascading abort unwinds the stack.
-		FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText);
+		FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, {});
 
 		// We use a cascading abort here because when a runtime error occurs, script execution is entirely halted.
 		// Runtime errors are unrecoverable.
@@ -147,7 +190,7 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 	}
 	else
 	{
-		const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText);
+		const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, {});
 		DoRaiseVerseRuntimeErrorInOpen(Diagnostic, MessageText, RuntimeErrorText);
 	}
 }
@@ -155,8 +198,9 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 
 void RaiseVerseRuntimeWarning(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
 {
-	// The warning does not stop execution, so no transactional code is needed
-	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText);
+	// The warning does not stop execution, so no transactional code is needed. Warnings only ever originate in
+	// native code, so the reporting side can source their callstack itself.
+	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, {});
 	FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
 }
 

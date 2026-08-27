@@ -143,7 +143,9 @@ struct FContext
 		FContextImpl::DetachedDebugger();
 	}
 
-	COREUOBJECT_API void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& ErrorMsg);
+	// `Callstack` corresponds to the current interpreter position, if the Verse interpreter itself is
+	// raising the runtime error. If we are in native code, this can be left empty.
+	COREUOBJECT_API void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& ErrorMsg, const FCallstackData& Callstack = {});
 
 protected:
 	friend class FHeap; // FHeap should try to use FContext API whenever possible, but sometimes it isn't practical.

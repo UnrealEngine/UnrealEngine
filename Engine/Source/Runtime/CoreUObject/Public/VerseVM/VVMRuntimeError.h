@@ -74,8 +74,10 @@ UE_API void RaiseVerseRuntimeWarning(const Verse::ERuntimeDiagnostic Diagnostic,
 DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseUnwindRuntimeErrorHandler, const Verse::ERuntimeDiagnostic, const FText&);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FVerseRuntimeReportHandler, const Verse::ERuntimeDiagnostic, const FText&, const FString& /* RuntimeErrorText */);
 
-// Given a diagnostic and a message, returns fully-formatted runtime error text (diagnostic + message + callstack).
-DECLARE_DELEGATE_RetVal_TwoParams(FString, FVerseRuntimeErrorTextProvider, const Verse::ERuntimeDiagnostic, const FText&);
+// Given a diagnostic, message, and callstack, returns fully-formatted runtime error text (diagnostic + message + callstack).
+// When `Callstack` is non-empty, the VM has already rendered a callstack and the provider should use it verbatim;
+// when it's empty, the provider should attempt to generate its own callstack.
+DECLARE_DELEGATE_RetVal_ThreeParams(FString, FVerseRuntimeErrorTextProvider, const Verse::ERuntimeDiagnostic, const FText&, const FString& /* Callstack */);
 
 class FVerseRuntimeErrorDelegates
 {

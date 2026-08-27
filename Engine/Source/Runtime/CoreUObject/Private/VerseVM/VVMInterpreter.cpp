@@ -1548,13 +1548,10 @@ class AUTORTFM_DISABLE FInterpreter
 
 #define RAISE_RUNTIME_ERROR_CODE(Context, Diagnostic)                                           \
 	const Verse::SRuntimeDiagnosticInfo& DiagnosticInfo = GetRuntimeDiagnosticInfo(Diagnostic); \
-	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description));
-
-#define RAISE_RUNTIME_ERROR(Context, Diagnostic, Message) \
-	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description));
+	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description), {State.PC, State.Frame, Task});
 
 #define RAISE_RUNTIME_ERROR_FORMAT(Context, Diagnostic, FormatString, ...) \
-	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(FString::Printf(FormatString, ##__VA_ARGS__)));
+	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(FString::Printf(FormatString, ##__VA_ARGS__)), {State.PC, State.Frame, Task});
 
 	template <typename Token>
 	V_FORCEINLINE VFastFailureContext& UpdateIndicatorForSuspend(FTrail& Trail, Token LeniencyIndicator, FOp* OnFailure)
@@ -4697,8 +4694,15 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		if (Context.IsRuntimeErrorRequested())
 		{
+			const ERuntimeDiagnostic Diagnostic = Context.GetRequestedRuntimeError();
 			Context.ClearRuntimeErrorRequest();
-			State.PC = &ThrowRuntimeErrorSentry;
+
+			// Guards against the unlikely-but-not-impossible case of getting two watchdog timeouts back-to-back.
+			if (State.PC != &ThrowRuntimeErrorSentry)
+			{
+				RAISE_RUNTIME_ERROR_CODE(Context, Diagnostic);
+				State.PC = &ThrowRuntimeErrorSentry;
+			}
 			return;
 		}
 
@@ -5330,18 +5334,18 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(Err)
 	{
-		// If this is the stop interpreter sentry op, return.
+		// If this is the stop interpreter sentry op, just return.
 		if (&Op == &StopInterpreterSentry)
 		{
 			return FOpResult::Return;
 		}
-
-		// The throw sentry raises the requested diagnostic; a real `Err` op gives Internal.
-		const ERuntimeDiagnostic Diagnostic = &Op == &ThrowRuntimeErrorSentry
-												? Context.GetRequestedRuntimeError()
-												: ERuntimeDiagnostic::ErrRuntime_Internal;
-
-		RAISE_RUNTIME_ERROR_CODE(Context, Diagnostic);
+		// If this is the throw-runtime-error sentry op, then we've _already_ raised a runtime error.
+		if (&Op == &ThrowRuntimeErrorSentry)
+		{
+			return FOpResult::Error;
+		}
+		// This is an actual Err opcode in the instruction stream.
+		RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_Internal);
 		return FOpResult::Error;
 	}
 	END_OP_CASE(Err)
@@ -6270,7 +6274,6 @@ class AUTORTFM_DISABLE FInterpreter
 #undef YIELD
 #undef RUNTIME_ERROR
 #undef RAISE_RUNTIME_ERROR_CODE
-#undef RAISE_RUNTIME_ERROR
 #undef RAISE_RUNTIME_ERROR_FORMAT
 #undef OP_RESULT_HELPER
 

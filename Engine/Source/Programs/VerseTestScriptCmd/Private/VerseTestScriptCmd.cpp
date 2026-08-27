@@ -7630,10 +7630,10 @@ TOptional<EVerseTrue> TestRuntimeErrorHasValidCallstack()
 
     ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')
 
-    Truncated callstack follows:
-	    (/Verse.org/Verse:)Err(:[]char)	(Source: Unknown source location.)
-	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: RuntimeErrorCallstack.versetest(7,1, 8,2))
-	    (/Verse.org/VerseTests/_TestScript:)assert0	(Source: RuntimeErrorCallstack.versetest(10,1, 11,2))
+    Callstack follows:
+	    [native] (/Verse.org/Verse:)Err(:[]char)
+	    RuntimeErrorCallstack.versetest (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest:7
+	    RuntimeErrorCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0:10
 
     ---------- BPVM ----------
 
@@ -7645,15 +7645,66 @@ TOptional<EVerseTrue> TestRuntimeErrorHasValidCallstack()
     */
 
     bool bIsValid = ErrorText.Contains(TEXT("ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')"));
+
+#if WITH_VERSE_VM
+    bIsValid &= ErrorText.Contains(TEXT("\nCallstack follows:\n"));
+    bIsValid &= ErrorText.Contains(TEXT("[native] (/Verse.org/Verse:)Err(:[]char)"));
+    bIsValid &= ErrorText.Contains(TEXT("RuntimeErrorCallstack.versetest (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest:7"));
+    bIsValid &= ErrorText.Contains(TEXT("RuntimeErrorCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0:10"));
+#else
     bIsValid &= ErrorText.Contains(TEXT("Truncated callstack follows:"));
 
     // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest\t(Source: RuntimeErrorCallstack.versetest("));
+    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)\t(Source: Unknown(0,0, 0,0))"));
+#endif
+
+    // clang-format on
+
+    return bIsValid ? TOptional{EVerseTrue::Value} : NullOpt;
+}
+
+TOptional<EVerseTrue> TestComputationLimitHasValidCallstack()
+{
+    const FString& ErrorText = GState.LastRuntimeErrorText;
+
+    // clang-format off
+
+    /*
+    ---------- Verse VM ----------
+
+    ErrRuntime_ComputationLimitExceeded: The runtime terminated prematurely because Verse code took too long to execute within a single server tick. Try offloading heavy computation to async contexts. (...)
+
+    Callstack follows:
+	    ComputationLimit.versetest (/Verse.org/VerseTests:)SpinForCallstackTest:11
+	    ComputationLimit.versetest (/Verse.org/VerseTests:)HangForCallstackTest:15
+	    ComputationLimit.versetest (/Verse.org/VerseTests/__TestScript:)assert0:19
+
+    ---------- BPVM ----------
+
+    ErrRuntime_InfiniteLoop: The runtime terminated prematurely because Verse code was running in an infinite loop. (Runaway loop detected ...)
+
+    Truncated callstack follows:
+	    (/Verse.org/VerseTests:)SpinForCallstackTest	(Source: ComputationLimit.versetest(11,5, 12,6))
+	    (/Verse.org/VerseTests:)HangForCallstackTest	(Source: ComputationLimit.versetest(16,25, 17,26))
+	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0, 0,0))
+    */
+
 #if WITH_VERSE_VM
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/Verse:)Err(:[]char)\t(Source: Unknown source location.)"));
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest\t(Source: RuntimeErrorCallstack.versetest("));
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests/_TestScript:)assert0\t(Source: RuntimeErrorCallstack.versetest("));
+    bool bIsValid = ErrorText.Contains(TEXT("\nCallstack follows:\n"));
+    bIsValid &= ErrorText.Contains(TEXT("ErrRuntime_ComputationLimitExceeded: The runtime terminated prematurely because Verse code took too long to execute within a single server tick."));
+
+    // The leaf frame's line is wherever the watchdog happened to interrupt the loop, so only its function is checked.
+    bIsValid &= ErrorText.Contains(TEXT("ComputationLimit.versetest (/Verse.org/VerseTests:)SpinForCallstackTest:"));
+    bIsValid &= ErrorText.Contains(TEXT("ComputationLimit.versetest (/Verse.org/VerseTests:)HangForCallstackTest:15"));
+    bIsValid &= ErrorText.Contains(TEXT("ComputationLimit.versetest (/Verse.org/VerseTests/__TestScript:)assert0:19"));
 #else
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest\t(Source: RuntimeErrorCallstack.versetest("));
+    bool bIsValid = ErrorText.Contains(TEXT("Truncated callstack follows:"));
+    bIsValid &= ErrorText.Contains(TEXT("ErrRuntime_InfiniteLoop: The runtime terminated prematurely because Verse code was running in an infinite loop."));
+
+    // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)SpinForCallstackTest\t(Source: ComputationLimit.versetest("));
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)HangForCallstackTest\t(Source: ComputationLimit.versetest("));
     bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)\t(Source: Unknown(0,0, 0,0))"));
 #endif
 

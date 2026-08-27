@@ -25,6 +25,9 @@ TestPrintScriptCallstack<public><native>()<computes>:logic
 @doc("Verifies that the callstack captured for the most recent Verse runtime error is valid.")
 TestRuntimeErrorHasValidCallstack<public><native>()<computes><decides>:void
 
+@doc("Verifies that the callstack captured for the most recent computation-limit timeout is valid.")
+TestComputationLimitHasValidCallstack<public><native>()<computes><decides>:void
+
 @doc("Silently raises a runtime warning; returns true if the warning text contained a valid callstack.")
 TestRuntimeWarningCallstack<public><native>()<computes>:logic
 
