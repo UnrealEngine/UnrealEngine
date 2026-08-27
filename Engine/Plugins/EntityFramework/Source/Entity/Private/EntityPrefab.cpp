@@ -255,7 +255,7 @@ void UEntityPrefab::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 		EntityPrefabInternal::CaptureTedsAccessSpecifiers(this);
 	}
 
-	if (!ObjectSaveContext.IsCooking())
+	if (!ObjectSaveContext.IsCooking() && !ObjectSaveContext.IsFromAutoSave())
 	{
 		FKismetEditorUtilities::CompileBlueprint(this, EBlueprintCompileOptions::SkipSave);
 
