@@ -5,7 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 #include "Misc/EnumClassFlags.h"
-#include "Tasks/TaskFwd.h"
+#include "Tasks/Task.h"
 #include "Templates/Invoke.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"

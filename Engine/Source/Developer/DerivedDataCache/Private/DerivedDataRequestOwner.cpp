@@ -9,7 +9,6 @@
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
-#include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include <atomic>
