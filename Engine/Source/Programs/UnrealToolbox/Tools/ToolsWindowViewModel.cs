@@ -147,6 +147,7 @@ namespace UnrealToolbox
 		readonly ToolboxTelemetryEventBuilder? _telemetryEventBuilder;
 		readonly ManagedToolInstallDialogDelegate? _showInstallDialog;
 		readonly IHordeClientProvider? _hordeClientProvider;
+		readonly ToolNoticeService? _notices;
 		readonly Dictionary<IToolCatalogItem, ToolsWindowItemViewModel> _items = new Dictionary<IToolCatalogItem, ToolsWindowItemViewModel>();
 		readonly Dictionary<string, ToolExtensionItemViewModel> _toolExtensionRows = new Dictionary<string, ToolExtensionItemViewModel>(StringComparer.OrdinalIgnoreCase);
 		readonly HashSet<IToolCatalogItem> _subscribedItems = new HashSet<IToolCatalogItem>();
@@ -256,7 +257,7 @@ namespace UnrealToolbox
 			: this(catalog, toolExtensionManager, null, telemetry, telemetryEventBuilder)
 		{ }
 
-		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null, JsonConfig<ToolsSettings>? settings = null, ILogger<ToolsWindowViewModel>? logger = null, ManagedToolInstallDialogDelegate? showInstallDialog = null, IHordeClientProvider? hordeClientProvider = null)
+		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null, JsonConfig<ToolsSettings>? settings = null, ILogger<ToolsWindowViewModel>? logger = null, ManagedToolInstallDialogDelegate? showInstallDialog = null, IHordeClientProvider? hordeClientProvider = null, ToolNoticeService? notices = null)
 		{
 			_catalog = catalog;
 			_toolExtensionManager = toolExtensionManager;
@@ -267,6 +268,7 @@ namespace UnrealToolbox
 			_telemetryEventBuilder = telemetryEventBuilder;
 			_showInstallDialog = showInstallDialog;
 			_hordeClientProvider = hordeClientProvider;
+			_notices = notices;
 			_showInstalledOnly = settings?.Current.ShowInstalledOnly ?? false;
 			int savedStatusIndex = settings?.Current.SelectedStatusIndex ?? 0;
 			_selectedStatusIndex = savedStatusIndex >= 0 && savedStatusIndex < StatusOptions.Count ? savedStatusIndex : 0;
@@ -629,7 +631,7 @@ namespace UnrealToolbox
 				{
 					if (!_items.ContainsKey(item))
 					{
-						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog, _showInstallDialog);
+						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog, _showInstallDialog, _notices);
 						itemViewModel.OnProfileExpansionChanged += RebuildFlattenedGridItems;
 						_items.Add(item, itemViewModel);
 					}

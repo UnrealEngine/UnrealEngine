@@ -154,21 +154,31 @@ namespace UnrealToolbox
 				updateNotificationOperations = _updateNotificationOperations.ToArray();
 			}
 
-			await _backgroundTask.DisposeAsync();
-			await Task.WhenAll(updateNotificationOperations);
-
-			INotificationManager? platformManager;
-			lock (_updateNotificationLock)
+			try
 			{
-				_updateRestartRequests.Clear();
-				platformManager = _platformManager;
-				_platformManager = null;
+				await _backgroundTask.DisposeAsync();
+				await Task.WhenAll(updateNotificationOperations);
 			}
-			if (platformManager != null)
+			catch (OperationCanceledException)
 			{
-				platformManager.NotificationActivated -= OnNotificationActivated;
-				platformManager.NotificationDismissed -= OnNotificationDismissed;
-				platformManager.Dispose();
+				// Display callers still observe cancellation, but it must not abort shutdown.
+				_logger.LogDebug("Notification display was canceled during shutdown");
+			}
+			finally
+			{
+				INotificationManager? platformManager;
+				lock (_updateNotificationLock)
+				{
+					_updateRestartRequests.Clear();
+					platformManager = _platformManager;
+					_platformManager = null;
+				}
+				if (platformManager != null)
+				{
+					platformManager.NotificationActivated -= OnNotificationActivated;
+					platformManager.NotificationDismissed -= OnNotificationDismissed;
+					platformManager.Dispose();
+				}
 			}
 		}
 
@@ -198,6 +208,56 @@ namespace UnrealToolbox
 				Task<bool> notificationOperation = ShowUpdateReadyNotificationCoreAsync(updateVersion, restartRequested, showNotification);
 				_updateNotificationOperations.Add(notificationOperation);
 				return notificationOperation;
+			}
+		}
+
+		public Task<bool> ShowToolNoticeAsync(string toolName, ToolNotice notice)
+		{
+			lock (_updateNotificationLock)
+			{
+				INotificationManager? platformManager = _platformManager;
+				return platformManager == null || _disposing
+					? Task.FromResult(false)
+					: ShowToolNoticeAsync(toolName, notice, platformManager.ShowNotification);
+			}
+		}
+
+		internal Task<bool> ShowToolNoticeAsync(string toolName, ToolNotice notice, Func<Notification, DateTimeOffset?, Task> showNotification)
+		{
+			lock (_updateNotificationLock)
+			{
+				if (_disposing)
+				{
+					return Task.FromResult(false);
+				}
+
+				Task<bool> operation = ShowToolNoticeCoreAsync(toolName, notice, showNotification);
+				_updateNotificationOperations.RemoveAll(task => task.IsCompleted);
+				_updateNotificationOperations.Add(operation);
+				return operation;
+			}
+		}
+
+		async Task<bool> ShowToolNoticeCoreAsync(string toolName, ToolNotice notice, Func<Notification, DateTimeOffset?, Task> showNotification)
+		{
+			try
+			{
+				// Do not use the generic notification queue, which coalesces simultaneous messages.
+				await showNotification(new Notification
+				{
+					Title = $"{toolName}: {notice.Title}",
+					Body = "Open Unreal Toolbox to read this tool's notice."
+				}, DateTimeOffset.Now + TimeSpan.FromSeconds(30));
+				return true;
+			}
+			catch (OperationCanceledException)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to display a notice for tool {ToolName}", toolName);
+				return false;
 			}
 		}
 

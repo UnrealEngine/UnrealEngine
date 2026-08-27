@@ -130,6 +130,8 @@ namespace UnrealToolbox
 				serviceCollection.AddSingleton<SelfUpdateService>();
 			}
 			serviceCollection.AddSingleton<ToolboxNotificationManager>();
+			serviceCollection.AddSingleton(new JsonConfig<ToolNoticeSettings>(FileReference.Combine(Program.DataDir, "ToolNotices.json")));
+			serviceCollection.AddSingleton<ToolNoticeService>();
 
 			// Configure plugins
 			serviceCollection.AddSingleton<IToolboxPlugin, ArtifactsPlugin>();
@@ -285,6 +287,7 @@ namespace UnrealToolbox
 
 			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
 			notificationManager.Start();
+			_serviceProvider.GetRequiredService<ToolNoticeService>().Start();
 
 			SelfUpdateService? selfUpdateService = _serviceProvider.GetService<SelfUpdateService>();
 			if (selfUpdateService != null)

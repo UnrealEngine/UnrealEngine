@@ -42,7 +42,8 @@ namespace UnrealToolbox
 				_logger = serviceProvider.GetService<ILogger<ToolsView>>();
 				ILogger<ToolsWindowViewModel> viewModelLogger = serviceProvider.GetRequiredService<ILogger<ToolsWindowViewModel>>();
 				IHordeClientProvider? hordeClientProvider = serviceProvider.GetService<IHordeClientProvider>();
-				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider);
+				ToolNoticeService? notices = serviceProvider.GetService<ToolNoticeService>();
+				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider, notices);
 				DataContext = _viewModel;
 			}
 
@@ -264,6 +265,22 @@ namespace UnrealToolbox
 				}
 
 				profile.Run();
+			}
+		}
+
+		async void OnToolNoticeClickAsync(object? sender, RoutedEventArgs e)
+		{
+			e.Handled = true;
+			if (TryGetToolItem(sender, out ToolsWindowItemViewModel item) && item.Notice is ToolNotice notice && TopLevel.GetTopLevel(this) is Window owner)
+			{
+				try
+				{
+					await ToolNoticeDialog.ShowAsync(owner, item.Name, notice);
+				}
+				catch (Exception ex)
+				{
+					_logger?.LogWarning(ex, "Unable to show the notice for tool {ToolId}", item.Item.Id);
+				}
 			}
 		}
 

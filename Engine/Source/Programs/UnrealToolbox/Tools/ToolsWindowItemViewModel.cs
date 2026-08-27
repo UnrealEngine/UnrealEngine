@@ -110,6 +110,7 @@ namespace UnrealToolbox
 		readonly IToolCatalog _catalog;
 		readonly IWorkspaceProfileLoading? _workspaceProfileLoading;
 		readonly ManagedToolInstallDialogDelegate? _showInstallDialog;
+		readonly ToolNoticeService? _notices;
 		DispatcherTimer? _profileLoadingTimer;
 		DateTimeOffset _profileLoadingStartedAt;
 		bool _disposed;
@@ -121,13 +122,18 @@ namespace UnrealToolbox
 		/// </summary>
 		public IToolCatalogItem Item => _item;
 
-		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null)
+		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null, ToolNoticeService? notices = null)
 		{
 			_item = item;
 			_profileItem = item as IToolProfileCatalogItem;
 			_catalog = catalog;
 			_workspaceProfileLoading = catalog as IWorkspaceProfileLoading;
 			_showInstallDialog = showInstallDialog;
+			_notices = notices;
+			if (_notices != null)
+			{
+				_notices.OnNoticesChanged += UpdateNotice;
+			}
 			_item.OnItemChanged += UpdateFromModel;
 			if (_workspaceProfileLoading != null)
 			{
@@ -140,6 +146,10 @@ namespace UnrealToolbox
 		{
 			_disposed = true;
 			_item.OnItemChanged -= UpdateFromModel;
+			if (_notices != null)
+			{
+				_notices.OnNoticesChanged -= UpdateNotice;
+			}
 			if (_workspaceProfileLoading != null)
 			{
 				_workspaceProfileLoading.OnWorkspaceProfileLoadingChanged -= OnWorkspaceProfileLoadingChanged;
@@ -164,6 +174,21 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		string _description = String.Empty;
+
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(ShowNotice), nameof(NoticeTitle))]
+		ToolNotice? _notice;
+
+		public bool ShowNotice => Notice != null;
+		public string NoticeTitle => Notice?.Title ?? String.Empty;
+
+		void UpdateNotice()
+		{
+			if (!_disposed)
+			{
+				Notice = _notices?.GetNotice(_item);
+			}
+		}
 
 		[ObservableProperty]
 		string _dependencyText = String.Empty;
@@ -348,6 +373,7 @@ namespace UnrealToolbox
 
 		void UpdateFromModel()
 		{
+			UpdateNotice();
 			Name = PreventHyphenBreak(SplitCamelCase(_item.Name));
 			Description = PreventHyphenBreak(_item.Description);
 
