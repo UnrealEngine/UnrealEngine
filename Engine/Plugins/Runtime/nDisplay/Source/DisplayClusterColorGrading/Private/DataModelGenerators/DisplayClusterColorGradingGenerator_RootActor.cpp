@@ -690,27 +690,18 @@ FText FDisplayClusterColorGradingGenerator_RootActor::GetViewportComboBoxText(in
 				// If a valid per-viewport color grading group is passed in, determine the number of viewports associated with that group; otherwise,
 				// count the total viewports in the configuration
 				int32 NumViewports = 0;
-				if (ConfigData->StageSettings.PerViewportColorGrading.IsValidIndex(PerViewportColorGradingIndex))
+				if (PerViewportColorGradingIndex > INDEX_NONE && PerViewportColorGradingIndex < ConfigData->StageSettings.PerViewportColorGrading.Num())
 				{
 					FDisplayClusterConfigurationViewport_PerViewportColorGrading& PerViewportColorGrading = ConfigData->StageSettings.PerViewportColorGrading[PerViewportColorGradingIndex];
 					NumViewports = PerViewportColorGrading.ApplyPostProcessToObjects.Num();
 				}
-				else if (ConfigData->Cluster)
+				else
 				{
 					for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : ConfigData->Cluster->Nodes)
 					{
-						if (IsValid(Node.Value) && !Node.Key.IsEmpty())
+						if (Node.Value)
 						{
-							// [UE-386933] A key can outlive its viewport object, so count resolvable
-							// viewports rather than the raw map size, to match the list shown by
-							// GetViewportComboBoxMenu.
-							for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
-							{
-								if (IsValid(Viewport.Value) && !Viewport.Key.IsEmpty())
-								{
-									++NumViewports;
-								}
-							}
+							NumViewports += Node.Value->Viewports.Num();
 						}
 					}
 				}
@@ -742,36 +733,22 @@ TSharedRef<SWidget> FDisplayClusterColorGradingGenerator_RootActor::GetViewportC
 				// Extract all viewport names from the configuration data, so they can be sorted alphabetically
 				TArray<FString> ViewportNames;
 
-				if (ConfigData->Cluster)
+				for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : ConfigData->Cluster->Nodes)
 				{
-					for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : ConfigData->Cluster->Nodes)
+					if (Node.Value)
 					{
-						// [UE-386933] A key can outlive its node object, and an empty key is not a usable
-						// node id, so skip both. There are no viewports to offer from an entry like that.
-						if (IsValid(Node.Value) && !Node.Key.IsEmpty())
+						for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
 						{
-							for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
-							{
-								// [UE-386933] Skip keys whose viewport object no longer resolves. Listing them
-								// would let the user add a dead viewport name to ApplyPostProcessToObjects.
-								if (IsValid(Viewport.Value) && !Viewport.Key.IsEmpty())
-								{
-									ViewportNames.Add(Viewport.Key);
-								}
-							}
+							ViewportNames.Add(Viewport.Key);
 						}
 					}
 				}
 
 				ViewportNames.Sort();
 
-				// The index is captured when the combo box is built but the menu is not built until the
-				// user clicks it, so the group it refers to may be gone by then. Bounds-check instead of
-				// only testing INDEX_NONE; both cases fall back to the entire-cluster group, which is
-				// what GetViewportComboBoxText already does for an out-of-range index.
-				FDisplayClusterConfigurationViewport_PerViewportColorGrading* PerViewportColorGrading =
-					ConfigData->StageSettings.PerViewportColorGrading.IsValidIndex(PerViewportColorGradingIndex)
-					? &ConfigData->StageSettings.PerViewportColorGrading[PerViewportColorGradingIndex] : nullptr;
+				const bool bForEntireCluster = PerViewportColorGradingIndex == INDEX_NONE;
+				FDisplayClusterConfigurationViewport_PerViewportColorGrading* PerViewportColorGrading = !bForEntireCluster ? 
+					&ConfigData->StageSettings.PerViewportColorGrading[PerViewportColorGradingIndex] : nullptr;
 
 				MenuBuilder.BeginSection(TEXT("ViewportSection"), LOCTEXT("ViewportsMenuSectionLabel", "Viewports"));
 				for (const FString& ViewportName : ViewportNames)
@@ -1348,18 +1325,7 @@ FText FDisplayClusterColorGradingGenerator_ICVFXCamera::GetNodeComboBoxText(int3
 				{
 					if (UDisplayClusterConfigurationData* ConfigData = ParentRootActor->GetConfigData())
 					{
-						if (ConfigData->Cluster)
-						{
-							// [UE-386933] A key can outlive its node object, so count resolvable nodes
-							// rather than the raw map size to match the list shown by GetNodeComboBoxMenu.
-							for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : ConfigData->Cluster->Nodes)
-							{
-								if (IsValid(Node.Value) && !Node.Key.IsEmpty())
-								{
-									++NumNodes;
-								}
-							}
-						}
+						NumNodes = ConfigData->Cluster->Nodes.Num();
 					}
 				}
 			}
@@ -1388,29 +1354,16 @@ TSharedRef<SWidget> FDisplayClusterColorGradingGenerator_ICVFXCamera::GetNodeCom
 		{
 			if (ADisplayClusterRootActor* ParentRootActor = Cast<ADisplayClusterRootActor>(CameraComponent->GetOwner()))
 			{
-				UDisplayClusterConfigurationData* ConfigData = ParentRootActor->GetConfigData();
-				if (ConfigData && ConfigData->Cluster)
+				if (UDisplayClusterConfigurationData* ConfigData = ParentRootActor->GetConfigData())
 				{
-					// [UE-386933] Skip keys whose node object no longer resolves. Listing them would
-					// let the user add a dead node name to ApplyPostProcessToObjects.
 					TArray<FString> NodeNames;
-					for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : ConfigData->Cluster->Nodes)
-					{
-						if (IsValid(Node.Value) && !Node.Key.IsEmpty())
-						{
-							NodeNames.Add(Node.Key);
-						}
-					}
+					ConfigData->Cluster->Nodes.GetKeys(NodeNames);
 
 					NodeNames.Sort();
 
-					// The index is captured when the combo box is built but the menu is not built until the
-					// user clicks it, so the group it refers to may be gone by then. Bounds-check instead of
-					// only testing INDEX_NONE; both cases fall back to the all-nodes group, which is what
-					// GetNodeComboBoxText already does for an out-of-range index.
-					FDisplayClusterConfigurationViewport_PerNodeColorGrading* PerNodeColorGrading =
-						CameraComponent->CameraSettings.PerNodeColorGrading.IsValidIndex(PerNodeColorGradingIndex)
-						? &CameraComponent->CameraSettings.PerNodeColorGrading[PerNodeColorGradingIndex] : nullptr;
+					const bool bForAllNodes = PerNodeColorGradingIndex == INDEX_NONE;
+					FDisplayClusterConfigurationViewport_PerNodeColorGrading* PerNodeColorGrading = !bForAllNodes ?
+						&CameraComponent->CameraSettings.PerNodeColorGrading[PerNodeColorGradingIndex] : nullptr;
 
 					MenuBuilder.BeginSection(TEXT("NodeSection"), LOCTEXT("NodeMenuSectionLabel", "Nodes"));
 					for (const FString& NodeName : NodeNames)

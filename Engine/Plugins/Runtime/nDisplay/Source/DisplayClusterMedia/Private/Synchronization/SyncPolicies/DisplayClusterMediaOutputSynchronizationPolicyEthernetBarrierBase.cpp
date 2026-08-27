@@ -201,19 +201,11 @@ void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 	if (const ADisplayClusterRootActor* const RootActor = IDisplayCluster::Get().GetGameMgr()->GetRootActor())
 	{
 		// Get config data
-		// [UE-386933] Guard the cluster as well as the config; the value guards below only cover the maps.
-		const UDisplayClusterConfigurationData* const CfgData = RootActor->GetConfigData();
-		if (CfgData && CfgData->Cluster)
+		if (const UDisplayClusterConfigurationData* const CfgData = RootActor->GetConfigData())
 		{
 			// Iterate over cluster nodes
 			for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& NodeIt : CfgData->Cluster->Nodes)
 			{
-				// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
-				if (NodeIt.Key.IsEmpty() || !IsValid(NodeIt.Value))
-				{
-					continue;
-				}
-
 				/////////////////////
 				// Backbuffer capture
 				{
@@ -274,12 +266,6 @@ void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 					// Iterate over viewports
 					for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportIt : NodeIt.Value->Viewports)
 					{
-						// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
-						if (ViewportIt.Key.IsEmpty() || !IsValid(ViewportIt.Value))
-						{
-							continue;
-						}
-
 						const FDisplayClusterConfigurationMediaViewport& MediaSettings = ViewportIt.Value->RenderSettings.Media;
 
 						if (MediaSettings.bEnable)

@@ -437,28 +437,14 @@ void FDisplayClusterConfiguratorBlueprintEditor::SelectAncillaryComponents(const
 
 void FDisplayClusterConfiguratorBlueprintEditor::SelectAncillaryViewports(const TArray<FString>& ComponentNames)
 {
-	// [UE-386933] Guard the cluster as well as the config; the value guards below only cover the maps.
-	UDisplayClusterConfigurationData* Config = GetConfig();
-	if (Config && Config->Cluster)
+	if (UDisplayClusterConfigurationData* Config = GetConfig())
 	{
 		TArray<UObject*> ViewportsToSelect;
 		for (TPair<FString, UDisplayClusterConfigurationClusterNode*> ClusterNodePair : Config->Cluster->Nodes)
 		{
-			// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
-			if (ClusterNodePair.Key.IsEmpty() || !ClusterNodePair.Value)
-			{
-				continue;
-			}
-
 			UDisplayClusterConfigurationClusterNode* ClusterNode = ClusterNodePair.Value;
 			for (TPair<FString, UDisplayClusterConfigurationViewport*> ViewportPair : ClusterNode->Viewports)
 			{
-				// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
-				if (ViewportPair.Key.IsEmpty() || !ViewportPair.Value)
-				{
-					continue;
-				}
-
 				UDisplayClusterConfigurationViewport* Viewport = ViewportPair.Value;
 
 				FString ComponentName;
@@ -812,27 +798,13 @@ void FDisplayClusterConfiguratorBlueprintEditor::OnRenameVariable(UBlueprint* Bl
 
 	// Check the configuration's viewports for any matching references to the component variable being renamed, and update those references
 	// to the new variable name
-	// [UE-386933] Guard the cluster as well as the config; the value guards below only cover the maps.
-	const UDisplayClusterConfigurationData* Config = GetConfig();
-	if (Config && Config->Cluster)
+	if (const UDisplayClusterConfigurationData* Config = GetConfig())
 	{
 		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& ClusterNodePair : Config->Cluster->Nodes)
 		{
-			// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
-			if (ClusterNodePair.Key.IsEmpty() || !ClusterNodePair.Value)
-			{
-				continue;
-			}
-
 			UDisplayClusterConfigurationClusterNode* ClusterNode = ClusterNodePair.Value;
 			for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportPair : ClusterNode->Viewports)
 			{
-				// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
-				if (ViewportPair.Key.IsEmpty() || !ViewportPair.Value)
-				{
-					continue;
-				}
-
 				UDisplayClusterConfigurationViewport* Viewport = ViewportPair.Value;
 
 				// Don't attempt to replace variable names in custom projection policies as users should be in complete control
@@ -1197,10 +1169,7 @@ bool FDisplayClusterConfiguratorBlueprintEditor::OnRequestClose(EAssetEditorClos
 void FDisplayClusterConfiguratorBlueprintEditor::OnClose()
 {
 	// When closing the blueprint editor, take the time to remove any unused host display data objects.
-	// [UE-386933] Guard the cluster as well as the config: RemoveUnusedHostDisplayData() dereferences
-	// it immediately, matching the guards in SelectAncillaryViewports and OnRenameVariable.
-	UDisplayClusterConfigurationData* Config = GetConfig();
-	if (Config && Config->Cluster)
+	if (UDisplayClusterConfigurationData* Config = GetConfig())
 	{
 		bool bIsDirty = LoadedBlueprint->GetOutermost()->IsDirty();
 		bool bHostDataRemoved = UE::DisplayClusterConfiguratorClusterUtils::RemoveUnusedHostDisplayData(Config->Cluster);

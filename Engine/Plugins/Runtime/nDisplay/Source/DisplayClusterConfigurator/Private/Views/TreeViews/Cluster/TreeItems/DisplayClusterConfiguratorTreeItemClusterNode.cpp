@@ -216,15 +216,6 @@ FReply FDisplayClusterConfiguratorTreeItemClusterNode::HandleAcceptDrop(const FD
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("DropViewports", "Drop {0}|plural(one=Viewport, other=Viewports)"), ViewportDragDropOp->GetDraggedViewports().Num()));
 
 		UDisplayClusterConfigurationClusterNode* ClusterNode = GetObjectChecked<UDisplayClusterConfigurationClusterNode>();
-
-		// [UE-386933] The node this item represents can be pending kill after an undo. It is dereferenced
-		// throughout the loop below, so check it once here rather than relying on the callee rejecting it.
-		if (!IsValid(ClusterNode))
-		{
-			Transaction.Cancel();
-			return FReply::Unhandled();
-		}
-
 		bool bClusterModified = false;
 		for (TWeakObjectPtr<UDisplayClusterConfigurationViewport> Viewport : ViewportDragDropOp->GetDraggedViewports())
 		{
@@ -236,13 +227,8 @@ FReply FDisplayClusterConfiguratorTreeItemClusterNode::HandleAcceptDrop(const FD
 					continue;
 				}
 
-				// [UE-386933] AddViewportToClusterNode() returns nullptr when the drop cannot be applied.
-				// Only report the cluster as modified if something was actually added, otherwise the
-				// transaction below is kept and the package dirtied for a no-op.
-				if (UE::DisplayClusterConfiguratorClusterUtils::AddViewportToClusterNode(Viewport.Get(), ClusterNode))
-				{
-					bClusterModified = true;
-				}
+				UE::DisplayClusterConfiguratorClusterUtils::AddViewportToClusterNode(Viewport.Get(), ClusterNode);
+				bClusterModified = true;
 			}
 		}
 

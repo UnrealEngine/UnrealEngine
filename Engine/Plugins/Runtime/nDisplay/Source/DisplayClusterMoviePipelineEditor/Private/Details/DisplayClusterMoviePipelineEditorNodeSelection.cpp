@@ -151,62 +151,29 @@ void FDisplayClusterMoviePipelineEditorNodeSelection::ResetOptions()
 		TArray<FString> UsedValues;
 		TArray<FString> ValuesFromCurrentConfig;
 
-		// Cleared if any node or viewport could not be resolved, which makes ValuesFromCurrentConfig an
-		// incomplete picture of the config. The pruning pass below only runs while this stays true: a
-		// saved selection missing from an incomplete read is not proof that the selection is stale, and
-		// removing it would be permanent.
-		bool bConfigFullyRead = true;
-
 		if (SelectedOptionsHandle.IsValid())
 		{
 			const TSharedPtr<IPropertyHandleArray> ArrayOptionsHandle = SelectedOptionsHandle->AsArray();
 			if (ArrayOptionsHandle.IsValid())
 			{
-				// Collect the node or viewport names the DCRA's config currently offers. Entries that cannot
-				// be resolved are skipped, so this ends up as the set of names still valid to select. With
-				// no usable config there are no names to offer and the saved list is cleared instead.
-				UDisplayClusterConfigurationData* ConfigData = GetConfigData();
-				if (IsValid(ConfigData) && IsValid(ConfigData->Cluster))
+				// Get values from DCRA
+				if (UDisplayClusterConfigurationData* ConfigData = GetConfigData())
 				{
-					// Walk the cluster nodes, collecting the node names in ClusterNodes mode, or the names
-					// of the viewports inside each node otherwise.
 					for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : ConfigData->Cluster->Nodes)
 					{
-						if (Node.Key.IsEmpty() || !IsValid(Node.Value))
-						{
-							// Skip invalid values to prevent crashes.
-							bConfigFullyRead = false;
-							continue;
-						}
-
 						if (OperationMode == ClusterNodes)
 						{
 							ValuesFromCurrentConfig.Add(Node.Value->GetName());
 							continue;
 						}
-
 						for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
 						{
-							if (Viewport.Key.IsEmpty() || !IsValid(Viewport.Value))
-							{
-								// Skip invalid values to prevent crashes.
-								bConfigFullyRead = false;
-								continue;
-							}
-
-							// Collect viewports names.
 							ValuesFromCurrentConfig.Add(Viewport.Value->GetName());
 						}
 					}
 				}
-				else if (IsValid(ConfigData))
-				{
-					// Config exists but its cluster could not be resolved: unreadable, not empty.
-    				bConfigFullyRead = false;
-				}
 				else
 				{
-					// No config data at all, so no DCRA to validate against. Clear the selections					
 					uint32 NumElements = 0;
 					if (FPropertyAccess::Result::Success == ArrayOptionsHandle->GetNumElements(NumElements))
 					{
@@ -229,17 +196,11 @@ void FDisplayClusterMoviePipelineEditorNodeSelection::ResetOptions()
 						{
 							if (!StrValue.IsEmpty())
 							{
-								// Only prune once the whole config was read. If some entries could not be
-								// resolved, a name missing from ValuesFromCurrentConfig proves nothing, and
-								// dropping the user's selection would be permanent.
-								if (bConfigFullyRead && ValuesFromCurrentConfig.Find(StrValue) == INDEX_NONE)
+								if (ValuesFromCurrentConfig.Find(StrValue) == INDEX_NONE)
 								{
-									// Remove invalid values. Deleting shifts the following element down
-									// into ElementIndex, so step the cursor back as well as the count,
-									// otherwise the element after a deleted one is never examined.
+									// Remove invalid values
 									ArrayOptionsHandle->DeleteItem(ElementIndex);
 									NumElements--;
-									ElementIndex--;
 								}
 								else
 								{
