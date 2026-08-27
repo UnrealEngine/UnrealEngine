@@ -24,6 +24,15 @@ public sealed class ScyllaDriverMetricsProvider : IDriverMetricsProvider
 	/// </summary>
 	private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, Func<double?>>> _valueProviders = new();
 	private readonly HashSet<string> _registeredInstruments = new();
+
+	/// <summary>
+	/// Counters and histograms are cached by metric name for the same reason the gauges are registered once:
+	/// the driver asks for an instrument per node, so creating one each time would leave several instruments
+	/// sharing a name on the meter, and the OTel SDK is free to drop the duplicates. The node is carried as a
+	/// tag on each measurement instead.
+	/// </summary>
+	private readonly Dictionary<string, Counter<long>> _counters = new();
+	private readonly Dictionary<string, Histogram<double>> _histograms = new();
 	private readonly object _registrationLock = new();
 	private readonly Meter _meter;
 
@@ -64,7 +73,7 @@ public sealed class ScyllaDriverMetricsProvider : IDriverMetricsProvider
 			double? value = provider.Value();
 			if (value.HasValue)
 			{
-				yield return new Measurement<double>(value.Value, new KeyValuePair<string, object?>("scylla.node", NodeFromBucket(provider.Key)));
+				yield return new Measurement<double>(value.Value, NodeTags(NodeFromBucket(provider.Key)));
 			}
 		}
 	}
@@ -77,25 +86,59 @@ public sealed class ScyllaDriverMetricsProvider : IDriverMetricsProvider
 		}
 	}
 
-	// Only gauges are enabled today, but the driver will call these if more metrics are turned on later, so
-	// they have to produce something valid rather than throwing.
 	public IDriverCounter Counter(string bucket, IMetric metric) =>
-		new DriverCounter(_meter.CreateCounter<long>(InstrumentName(metric.Name)), NodeFromBucket(bucket));
+		new DriverCounter(GetOrCreateCounter(metric.Name), NodeFromBucket(bucket));
 
 	public IDriverMeter Meter(string bucket, IMetric metric) =>
-		new DriverMeter(_meter.CreateCounter<long>(InstrumentName(metric.Name)), NodeFromBucket(bucket));
+		new DriverMeter(GetOrCreateCounter(metric.Name), NodeFromBucket(bucket));
 
 	public IDriverTimer Timer(string bucket, IMetric metric) =>
-		new DriverTimer(_meter.CreateHistogram<double>(InstrumentName(metric.Name)), NodeFromBucket(bucket));
+		new DriverTimer(GetOrCreateHistogram(metric.Name), NodeFromBucket(bucket));
+
+	private Counter<long> GetOrCreateCounter(string metricName)
+	{
+		lock (_registrationLock)
+		{
+			if (!_counters.TryGetValue(metricName, out Counter<long>? counter))
+			{
+				counter = _meter.CreateCounter<long>(InstrumentName(metricName));
+				_counters[metricName] = counter;
+			}
+
+			return counter;
+		}
+	}
+
+	private Histogram<double> GetOrCreateHistogram(string metricName)
+	{
+		lock (_registrationLock)
+		{
+			if (!_histograms.TryGetValue(metricName, out Histogram<double>? histogram))
+			{
+				histogram = _meter.CreateHistogram<double>(InstrumentName(metricName));
+				_histograms[metricName] = histogram;
+			}
+
+			return histogram;
+		}
+	}
 
 	private static string InstrumentName(string metricName) => "scylla.driver." + metricName.Replace('-', '_');
 
-	private static string NodeFromBucket(string bucket)
+	/// <summary>
+	/// Node buckets are "&lt;session&gt;.nodes.&lt;address&gt;", session level buckets are just the session name.
+	/// Returns null for the latter so that session metrics are not mislabelled with a scylla.node tag holding
+	/// the session name.
+	/// </summary>
+	private static string? NodeFromBucket(string bucket)
 	{
 		const string NodeSeparator = ".nodes.";
 		int index = bucket.IndexOf(NodeSeparator, StringComparison.Ordinal);
-		return index == -1 ? bucket : bucket[(index + NodeSeparator.Length)..];
+		return index == -1 ? null : bucket[(index + NodeSeparator.Length)..];
 	}
+
+	private static KeyValuePair<string, object?>[] NodeTags(string? node) =>
+		node == null ? Array.Empty<KeyValuePair<string, object?>>() : new[] { new KeyValuePair<string, object?>("scylla.node", node) };
 
 	private sealed class NullDriverMetric : IDriverGauge
 	{
@@ -105,44 +148,44 @@ public sealed class ScyllaDriverMetricsProvider : IDriverMetricsProvider
 	private sealed class DriverCounter : IDriverCounter
 	{
 		private readonly Counter<long> _counter;
-		private readonly KeyValuePair<string, object?> _nodeTag;
+		private readonly KeyValuePair<string, object?>[] _tags;
 
-		public DriverCounter(Counter<long> counter, string node)
+		public DriverCounter(Counter<long> counter, string? node)
 		{
 			_counter = counter;
-			_nodeTag = new KeyValuePair<string, object?>("scylla.node", node);
+			_tags = NodeTags(node);
 		}
 
-		public void Increment() => _counter.Add(1, _nodeTag);
-		public void Increment(long value) => _counter.Add(value, _nodeTag);
+		public void Increment() => _counter.Add(1, _tags);
+		public void Increment(long value) => _counter.Add(value, _tags);
 	}
 
 	private sealed class DriverMeter : IDriverMeter
 	{
 		private readonly Counter<long> _counter;
-		private readonly KeyValuePair<string, object?> _nodeTag;
+		private readonly KeyValuePair<string, object?>[] _tags;
 
-		public DriverMeter(Counter<long> counter, string node)
+		public DriverMeter(Counter<long> counter, string? node)
 		{
 			_counter = counter;
-			_nodeTag = new KeyValuePair<string, object?>("scylla.node", node);
+			_tags = NodeTags(node);
 		}
 
-		public void Mark(long amount) => _counter.Add(amount, _nodeTag);
+		public void Mark(long amount) => _counter.Add(amount, _tags);
 	}
 
 	private sealed class DriverTimer : IDriverTimer
 	{
 		private readonly Histogram<double> _histogram;
-		private readonly KeyValuePair<string, object?> _nodeTag;
+		private readonly KeyValuePair<string, object?>[] _tags;
 
-		public DriverTimer(Histogram<double> histogram, string node)
+		public DriverTimer(Histogram<double> histogram, string? node)
 		{
 			_histogram = histogram;
-			_nodeTag = new KeyValuePair<string, object?>("scylla.node", node);
+			_tags = NodeTags(node);
 		}
 
 		// The driver reports nanoseconds, the rest of our timings are in milliseconds.
-		public void Record(long elapsedNanoseconds) => _histogram.Record(elapsedNanoseconds / 1_000_000.0, _nodeTag);
+		public void Record(long elapsedNanoseconds) => _histogram.Record(elapsedNanoseconds / 1_000_000.0, _tags);
 	}
 }

@@ -449,18 +449,31 @@ namespace Jupiter
 
 			if (settings.EnableDriverMetrics)
 			{
-				// The two pool gauges are sampled on export rather than on the request path.
-				// Notably NodeMetric.Timers.CqlMessages is
-				// left off on purpose, as enabling it puts a timer around every message the driver sends.
+				// The pool gauges are sampled on export and the counters only touched when something fails or is
+				// retried, so none of this costs anything per request. Deliberately left off: NodeMetric.Timers
+				// .CqlMessages puts a timer around every message the driver sends, and the bytes-sent/received
+				// meters are marked per message.
+				// These are only observable from in here - the node level TCP counters live in the host network
+				// namespace, which cannot see the pods sockets.
 				clusterBuilder.WithMetrics(
 					new ScyllaDriverMetricsProvider(provider.GetRequiredService<Meter>()),
 					new DriverMetricsOptions()
 						.SetEnabledNodeMetrics(new[]
 						{
 							NodeMetric.Gauges.OpenConnections,
-							NodeMetric.Gauges.InFlight
+							NodeMetric.Gauges.InFlight,
+							NodeMetric.Counters.ConnectionInitErrors,
+							NodeMetric.Counters.AuthenticationErrors,
+							// The 12s request timeouts and the retries they trigger - the loop that turns a slow
+							// node into NoHostAvailableException. Unsent requests are the ones that never made it
+							// onto the wire at all.
+							NodeMetric.Counters.ClientTimeouts,
+							NodeMetric.Counters.Retries,
+							NodeMetric.Counters.UnsentRequests
 						})
-						.SetEnabledSessionMetrics(Array.Empty<SessionMetric>()));
+						// Leading indicator for NoHostAvailableException - it is raised once the query plan is
+						// exhausted, so this dropping below the cluster size is the warning.
+						.SetEnabledSessionMetrics(new[] { SessionMetric.Gauges.ConnectedNodes }));
 			}
 
 			if (settings.ReadTimeout != -1)
