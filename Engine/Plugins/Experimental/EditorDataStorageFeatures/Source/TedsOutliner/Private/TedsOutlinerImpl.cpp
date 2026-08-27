@@ -503,8 +503,10 @@ void FTedsOutlinerImpl::ProcessPendingMonitoredRows()
 				continue;
 			}
 
-			// Don't display the new row unless it is in the filtered row list, but there is no need to check if there are no filters active
-			if (bHasNoActiveFilters || FinalCombinedRowNode->GetRows().Contains(RowToAdd))
+			// Don't display the new row unless it is in the filtered row list, but there is no need to check if there are no filters active.
+			// RowHandleSortNode holds a copy of FinalCombinedRowNode's rows sorted by row handle and the caller just updated the query stack, so
+			// the two hold the same set; searching the sorted copy makes this a binary search rather than a linear scan per added row.
+			if (bHasNoActiveFilters || RowHandleSortNode->GetRows().Contains(RowToAdd))
 			{
 				// If the row we are adding is selected, we are probably synced to some external selection and the Outliner needs to update selection
 				if (Storage->HasColumns<FTypedElementSelectionColumn>(RowToAdd))
@@ -1327,9 +1329,14 @@ void FTedsOutlinerImpl::RecompileQueries()
 	TSharedRef<FRowCopyNode> CopyNode = MakeShared<FRowCopyNode>(FinalCombinedRowNode);
 	RowHandleSortNode = MakeShared<FRowHandleSortNode>(CopyNode);
 
+	// The column sort and order inversion nodes below reorder their parent's rows in place. Pointing them straight at
+	// RowHandleSortNode would leave the array it hands out for lookups ordered by column value and flagged as unsorted,
+	// silently degrading every FRowHandleArrayView::Contains() call on it to a linear scan. Give them their own copy.
+	TSharedRef<FRowCopyNode> ColumnSortCopyNode = MakeShared<FRowCopyNode>(RowHandleSortNode);
+
 	// Nodes to actually sort the rows by the column the user requested
 	// Persist the sort order if the sorting nodes are being reset
-	RowPrimarySortingNode = MakeShared<FRowSortNode>(*Storage, RowHandleSortNode, RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
+	RowPrimarySortingNode = MakeShared<FRowSortNode>(*Storage, ColumnSortCopyNode, RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
 	RowPrimaryInversionNode = MakeShared<FRowOrderInversionNode>(RowPrimarySortingNode, RowPrimaryInversionNode ? RowPrimaryInversionNode->IsEnabled() : false);
 
 	// A custom node to store row handle -> sort index mapping.
