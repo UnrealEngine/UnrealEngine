@@ -232,7 +232,7 @@ struct FRigUnit_SetScale : public FRigUnitMutable
 #endif
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to set the scale for

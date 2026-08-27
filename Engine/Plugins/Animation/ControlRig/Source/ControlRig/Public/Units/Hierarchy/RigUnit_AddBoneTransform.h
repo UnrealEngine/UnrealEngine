@@ -5,6 +5,8 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_AddBoneTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * Offset Transform is used to perform a change in the hierarchy by setting a single bone's transform.
@@ -22,7 +24,7 @@ struct FRigUnit_AddBoneTransform : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Bone to set the transform for.
@@ -65,3 +67,5 @@ struct FRigUnit_AddBoneTransform : public FRigUnitMutable
 	RIGVM_METHOD()
 	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

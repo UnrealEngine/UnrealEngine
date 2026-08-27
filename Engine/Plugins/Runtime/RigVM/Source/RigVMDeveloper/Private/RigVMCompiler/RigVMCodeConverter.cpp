@@ -294,12 +294,23 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 			for (const FRigVMPropertyPath& PropertyPath : (*PropertyPathArray))
 			{
 				const uint32 Hash = GetPropertyPathHash(PropertyPath);
-				if (PropertyPathMap.Contains(Hash))
+				inja::json JsonPropertyPath = ToJson(PropertyPath);
+
+				if (const int32* ExistingIndex = PropertyPathMap.Find(Hash))
 				{
+					// Same resolver, different chain: the name carries the head CPP type, so two
+					// distinct types that stringify alike land here. Keeping the first would emit
+					// a resolver that reads through the wrong type.
+					if (UniqueJsonPropertyPaths[*ExistingIndex] != JsonPropertyPath)
+					{
+						UE_LOGF(LogRigVMDeveloper, Warning,
+							"Property path '%ls' resolves two different segment chains; the first is kept "
+							"and the second will read through the wrong type.", *PropertyPath.GetName());
+					}
 					continue;
 				}
 				PropertyPathMap.Add(Hash, UniqueJsonPropertyPaths.size());
-				UniqueJsonPropertyPaths.push_back(ToJson(PropertyPath));
+				UniqueJsonPropertyPaths.push_back(MoveTemp(JsonPropertyPath));
 			}
 		}
 		Json["PropertyPaths"] = UniqueJsonPropertyPaths;
@@ -829,6 +840,31 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMFunction* InFunction)
 
 	{
 		inja::json JsonArguments = inja::json::array();
+#if WITH_EDITOR
+		// An argument that is hidden and not a singleton is backed by an array register, one element
+		// per slice, and the dispatch reads it back through that array - so the property describing
+		// its handle has to be the array rather than the element type. Only the template records
+		// that direction; FRigVMFunctionArgument distinguishes nothing but input from output.
+		TSet<FName> SlicedArgumentNames;
+		if (InFunction->Factory)
+		{
+			// Asking the factory rather than the function: a synthesized permutation carries no
+			// owning registry, which FRigVMFunction::GetTemplate asserts on. Directions are the
+			// same across permutations, so the factory's template answers for all of them.
+			if (const FRigVMTemplate* Template = InFunction->Factory->GetTemplate())
+			{
+				for (int32 TemplateArgumentIndex = 0; TemplateArgumentIndex < Template->NumArguments(); TemplateArgumentIndex++)
+				{
+					const FRigVMTemplateArgument* TemplateArgument = Template->GetArgument(TemplateArgumentIndex);
+					if (TemplateArgument->GetDirection() == ERigVMPinDirection::Hidden &&
+						!InFunction->Factory->HasArgumentMetaData(TemplateArgument->GetName(), FRigVMStruct::SingletonMetaName))
+					{
+						SlicedArgumentNames.Add(TemplateArgument->GetName());
+					}
+				}
+			}
+		}
+#endif
 		for (int32 ArgumentIndex = 0; ArgumentIndex < InFunction->Arguments.Num(); ++ArgumentIndex)
 		{
 			const FRigVMFunctionArgument& Argument = InFunction->Arguments[ArgumentIndex];
@@ -856,6 +892,8 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMFunction* InFunction)
 			{
 				LazyFunctionArguments.Add({InFunction->Index, ArgumentIndex});
 			}
+
+			JsonArgument["IsSliced"] = SlicedArgumentNames.Contains(Argument.Name);
 #endif
 			JsonArguments.push_back(JsonArgument);
 		}
@@ -971,6 +1009,23 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMCallableInfo* InCallable)
 			}
 		}
 		JsonCallable["Instructions"] = JsonInstructions;
+
+		// Every Invoke Callable this callable owns, straight from the instruction to callable map.
+		// Callable ranges are disjoint, so this is duplicate free by construction - unlike unioning
+		// the blockless instructions above with the instructions of each block, where a block's
+		// range covers the blocks nested inside it and a nested callsite comes back once per
+		// enclosing block. Emitting a work member per entry, that produced a redefinition.
+		inja::json JsonInvokeCallableInstructions = inja::json::array();
+		for (int32 InstructionIndex = InCallable->FirstInstruction; InstructionIndex <= InCallable->LastInstruction; InstructionIndex++)
+		{
+			if (CallableIndexPerInstruction[InstructionIndex] == InCallable->Index &&
+				Instructions[InstructionIndex].OpCode == ERigVMOpCode::InvokeCallable)
+			{
+				JsonInvokeCallableInstructions.push_back(InstructionIndex);
+			}
+		}
+		JsonCallable["InvokeCallableInstructions"] = JsonInvokeCallableInstructions;
+
 		JsonCallable["LazyBlocks"] = GetLazyBlocks(InCallable->FirstInstruction, InCallable->LastInstruction, InCallable->Index, INDEX_NONE);
 	}
 	
@@ -1806,12 +1861,10 @@ FString FRigVMCodeConverter::SanitizePropertyName(const FString& InString, int32
 
 uint32 FRigVMCodeConverter::GetPropertyPathHash(const FRigVMPropertyPath& InPropertyPath)
 {
-	uint32 Hash = GetTypeHash(InPropertyPath.GetHeadCPPType());
-	for (const FRigVMPropertyPathSegment& Segment : InPropertyPath.GetSegments())
-	{
-		Hash = HashCombine(Hash, GetTypeHash(Segment.Name), GetTypeHash(Segment.Index));
-	}
-	return Hash;
+	// Identifies the resolver the path emits, not the path itself. GetName is what the resolver
+	// is named from, so hashing it keeps the two in step: an array element is identified by its
+	// index alone, because the array it came from is not part of the resolver's signature.
+	return GetTypeHash(InPropertyPath.GetName());
 }
 
 void FRigVMCodeConverter::GetNativePathForProperty(const FProperty* InProperty, inja::json& OutJsonObject)

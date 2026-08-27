@@ -5,6 +5,8 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetCurveValue.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * SetCurveValue is used to perform a change in the curve container by setting a single Curve value.
@@ -20,7 +22,7 @@ struct FRigUnit_SetCurveValue : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Curve to set the Value for.
@@ -39,3 +41,5 @@ private:
 	UPROPERTY()
 	FCachedRigElement CachedCurveIndex;
 };
+
+#undef UE_API

@@ -336,7 +336,7 @@ struct FRigUnit_HierarchyReset : public FRigUnit_DynamicHierarchyBaseMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
@@ -356,7 +356,7 @@ struct FRigUnit_HierarchyImportFromSkeleton : public FRigUnit_DynamicHierarchyBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	virtual bool CanSpawnElements() const override
 	{

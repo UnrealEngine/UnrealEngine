@@ -322,6 +322,30 @@ inja::json FRigVMCodeEnvironment::cpp_get_initialize_code_for_property(inja::Ren
 
 	struct Local
 	{
+		// Suffixes each component of an exported "(a,b,c)" list so it stops truncating from
+		// double. Only structs whose members are float need this - FVector and friends are
+		// double in UE5, so suffixing those would be wrong.
+		static FString SuffixFloatComponents(const FString& InComponentList)
+		{
+			FString Components = InComponentList;
+			Components.RemoveFromStart(TEXT("("));
+			Components.RemoveFromEnd(TEXT(")"));
+
+			TArray<FString> Parsed;
+			Components.ParseIntoArray(Parsed, TEXT(","), false);
+			for (FString& Component : Parsed)
+			{
+				Component.TrimStartAndEndInline();
+				// Only a decimal literal takes the suffix: 1.0f is valid C++, 1f is not.
+				if (Component.Contains(TEXT(".")) && !Component.EndsWith(TEXT("f")))
+				{
+					Component.AppendChar(TEXT('f'));
+				}
+			}
+
+			return FString::Printf(TEXT("(%s)"), *FString::Join(Parsed, TEXT(",")));
+		}
+
 		static bool ProcessSimpleType(const FString& InPath, const FString& InNativeType, const FString& InDefaultValue, const FRigVMCodeConverter* InConverter, TArray<FString>& OutLines)
 		{
 			if (InNativeType == TEXT("FName"))
@@ -450,7 +474,7 @@ inja::json FRigVMCodeEnvironment::cpp_get_initialize_code_for_property(inja::Ren
 				DefaultValue.ReplaceInline(TEXT("G="), TEXT(""), ESearchCase::IgnoreCase);
 				DefaultValue.ReplaceInline(TEXT("B="), TEXT(""), ESearchCase::IgnoreCase);
 				DefaultValue.ReplaceInline(TEXT("A="), TEXT(""), ESearchCase::IgnoreCase);
-				OutLines.Add(FString::Printf(TEXT("%s = %s%s;"), *InPath, *InNativeType, *DefaultValue));
+				OutLines.Add(FString::Printf(TEXT("%s = %s%s;"), *InPath, *InNativeType, *SuffixFloatComponents(DefaultValue)));
 				return true;
 			}
 

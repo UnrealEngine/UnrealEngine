@@ -5,6 +5,8 @@
 #include "RigVMFunction_DebugBase.h"
 #include "RigVMFunction_VisualLog.generated.h"
 
+#define UE_API RIGVM_API
+
 /** Base RigVMFunction used for Visual Logger output */
 USTRUCT(meta=(Abstract, Keywords = "Draw,Point"))
 struct FRigVMFunction_VisualLogBase : public FRigVMFunction_DebugBaseMutable
@@ -27,7 +29,7 @@ struct FRigVMFunction_VisualLogText : public FRigVMFunction_VisualLogBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /** Base RigVMFunction for visual logging of objects */ 
@@ -48,7 +50,7 @@ struct FRigVMFunction_VisualLogLocation : public FRigVMFunction_VisualLogObject
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The location to log */
 	UPROPERTY(meta=(Input))
@@ -66,7 +68,7 @@ struct FRigVMFunction_VisualLogWorldText : public FRigVMFunction_VisualLogObject
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The world-space location to anchor the text at */
 	UPROPERTY(meta=(Input))
@@ -91,7 +93,7 @@ struct FRigVMFunction_VisualLogSphere : public FRigVMFunction_VisualLogWireframe
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The centre of the sphere */
 	UPROPERTY(meta=(Input))
@@ -109,7 +111,7 @@ struct FRigVMFunction_VisualLogCone : public FRigVMFunction_VisualLogWireframeOp
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The origin of the cone */
 	UPROPERTY(meta=(Input))
@@ -135,7 +137,7 @@ struct FRigVMFunction_VisualLogCylinder : public FRigVMFunction_VisualLogWirefra
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The start of the line segment forming the cylinder */
 	UPROPERTY(meta=(Input))
@@ -157,7 +159,7 @@ struct FRigVMFunction_VisualLogCapsule : public FRigVMFunction_VisualLogWirefram
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The base or origin of the capsule */
 	UPROPERTY(meta=(Input))
@@ -183,7 +185,7 @@ struct FRigVMFunction_VisualLogBox : public FRigVMFunction_VisualLogWireframeOpt
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The box to draw */
 	UPROPERTY(meta=(Input))
@@ -197,7 +199,7 @@ struct FRigVMFunction_VisualLogOrientedBox : public FRigVMFunction_VisualLogWire
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The box to draw */
 	UPROPERTY(meta=(Input))
@@ -215,7 +217,7 @@ struct FRigVMFunction_VisualLogArrow : public FRigVMFunction_VisualLogObject
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The start of the arrow */
 	UPROPERTY(meta=(Input))
@@ -237,7 +239,7 @@ struct FRigVMFunction_VisualLogCircle : public FRigVMFunction_VisualLogWireframe
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The center of the circle */
 	UPROPERTY(meta=(Input))
@@ -263,7 +265,7 @@ struct FRigVMFunction_VisualLogSegment : public FRigVMFunction_VisualLogObject
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The start of the line segment */
 	UPROPERTY(meta=(Input))
@@ -277,3 +279,5 @@ struct FRigVMFunction_VisualLogSegment : public FRigVMFunction_VisualLogObject
 	UPROPERTY(meta=(Input))
 	float Thickness = 0.0f;
 };
+
+#undef UE_API
