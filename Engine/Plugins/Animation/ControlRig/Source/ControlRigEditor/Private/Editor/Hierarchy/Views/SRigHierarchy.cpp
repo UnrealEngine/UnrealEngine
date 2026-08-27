@@ -1082,44 +1082,52 @@ void SRigHierarchy::OnPostConstruction_AnyThread(UControlRig* InRig, const FName
 
 	const URigHierarchy* Hierarchy = InRig->GetHierarchy();
 	const uint32 HierarchyVersion = Hierarchy->GetTopologyVersion();
-	if(LastHierarchyVersion != HierarchyVersion)
+	const bool bTopologyChanged = LastHierarchyVersion != HierarchyVersion;
+	if(bTopologyChanged)
 	{
 		LastHierarchyVersion = HierarchyVersion;
-		
-		auto Task = [this]()
+	}
+
+	auto Task = [this, bTopologyChanged]()
+	{
+		if(bTopologyChanged)
 		{
 			TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
 
 			RefreshTreeView(true);
 
 			TreeView->ClearSelection();
-			if(!SelectionBeforeConstruction.IsEmpty())
+		}
+
+		// Construction recreates the elements, leaving the hierarchy with nothing selected. Restore onto the
+		// hierarchy rather than onto the tree, since the hierarchy owns selection and its notifications are
+		// what keep the tree in step. A tree holding a selection the hierarchy has dropped pushes that stale
+		// superset back out on the next pick, so the newly picked element joins the old one.
+		if(!SelectionBeforeConstruction.IsEmpty())
+		{
+			if(URigHierarchy* HierarchyToSelectOn = GetHierarchy())
 			{
-				for (int32 RootIndex = 0; RootIndex < TreeView->RootElements.Num(); ++RootIndex)
+				if(URigHierarchyController* Controller = HierarchyToSelectOn->GetController(true))
 				{
-					for(const FRigHierarchyKey& Key : SelectionBeforeConstruction)
-					{
-						TSharedPtr<FRigHierarchyTreeElement> Found = TreeView->FindElement(Key, TreeView->RootElements[RootIndex]);
-						if (Found.IsValid())
-						{
-							TreeView->SetItemSelection(Found, true, ESelectInfo::OnNavigation);
-						}
-					}
+					Controller->SetHierarchySelection(SelectionBeforeConstruction);
 				}
 			}
-		};
-				
-		if(IsInGameThread())
-		{
-			Task();
 		}
-		else
+	};
+
+	if(IsInGameThread())
+	{
+		Task();
+	}
+	else
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak(), Task]()
 		{
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [Task]()
+			if(WeakThis.IsValid())
 			{
 				Task();
-			});
-		}
+			}
+		});
 	}
 }
 
