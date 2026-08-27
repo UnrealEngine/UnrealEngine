@@ -90,6 +90,11 @@ public:
 		}
 	}
 
+	static bool HasViewModelForObject(ObjectType* Object)
+	{
+		return ObjectsToViewModels.Find(Object) != nullptr;
+	}
+
 	static bool GetAllViewModelsForObject(ObjectType* Object, TArray<TSharedPtr<ViewModelType>>& OutViewModels)
 	{
 		TArray<ViewModelType*>* FoundItem = ObjectsToViewModels.Find(Object);
