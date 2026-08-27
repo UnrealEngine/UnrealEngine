@@ -182,6 +182,9 @@ public:
 	void SetEnabled(bool bInEnabled) { bEnabled = bInEnabled; }
 	bool GetEnabled() const { return bEnabled; }
 
+	/** Cascade emitter array index; stamped onto every renderer's SortOrderHint to preserve Cascade's draw order. */
+	void SetSortOrderHint(int32 InSortOrderHint) { SortOrderHint = InSortOrderHint; }
+
 	/** Push an enabled state onto the underlying emitter handle view model (does not change the intended bEnabled). */
 	void SetViewModelEnabled(bool bInEnabled);
 
@@ -211,6 +214,8 @@ private:
 	TMap<FString, int32> ModuleInstanceCounts;
 
 	bool bEnabled = false;
+
+	int32 SortOrderHint = 0;
 
 	// Handles for the modules pasted in the current batch, used to apply per-module finalization after the single paste.
 	UPROPERTY()

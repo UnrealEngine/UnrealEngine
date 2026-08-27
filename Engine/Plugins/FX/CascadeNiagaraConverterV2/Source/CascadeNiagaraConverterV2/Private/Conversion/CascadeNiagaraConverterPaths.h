@@ -86,6 +86,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_LightProperties;
 	extern const TCHAR* const Script_LineAttractor;
 	extern const TCHAR* const Script_LocationShape;
+	extern const TCHAR* const Script_MeshCameraFacingOption;
 	extern const TCHAR* const Script_Orbit;
 	extern const TCHAR* const Script_ParticleState;
 	extern const TCHAR* const Script_PointAttractor;

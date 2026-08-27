@@ -5,8 +5,10 @@
 #include "Converters/FXConverterFactories.h"
 #include "Converters/Modules/CascadeMeshRotationRateShared.h"
 #include "Converters/Renderers/CascadeRendererHelpers.h"
+#include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraRenderMappings.h"
+#include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "NiagaraMeshRendererProperties.h"
@@ -78,7 +80,17 @@ UNiagaraMeshRendererProperties* CascadeConvRenderers::BuildMeshRendererPropertie
 		const bool bVelocityAligned =
 			FacingOption == VelocityAligned_ZAxisFacing || FacingOption == VelocityAligned_NegativeZAxisFacing ||
 			FacingOption == VelocityAligned_YAxisFacing || FacingOption == VelocityAligned_NegativeYAxisFacing;
-		FacingMode = bVelocityAligned ? ENiagaraMeshFacingMode::Velocity : ENiagaraMeshFacingMode::CameraPlane;
+		// The non-velocity options point the mesh at the per-particle camera POSITION by default; only at the camera
+		// plane (view direction) when bFaceCameraDirectionRatherThanPosition is set. (The stateful path replaces the
+		// velocity-aligned Velocity mode below with the MeshCameraFacingOption emulation module.)
+		if (bVelocityAligned)
+		{
+			FacingMode = ENiagaraMeshFacingMode::Velocity;
+		}
+		else
+		{
+			FacingMode = Mesh->bFaceCameraDirectionRatherThanPosition ? ENiagaraMeshFacingMode::CameraPlane : ENiagaraMeshFacingMode::CameraPosition;
+		}
 	}
 	else if (Required->ScreenAlignment == PSA_Velocity)
 	{
@@ -118,6 +130,20 @@ public:
 		auto Log = [EmitterContext](const FString& Message, ENiagaraMessageSeverity Severity) { EmitterContext->Log(Message, Severity); };
 		UNiagaraMeshRendererProperties* Props = CascadeConvRenderers::BuildMeshRendererProperties(TypeDataModule, Required, EmitterContext, CustomSortBinding, Log);
 
+		UParticleModuleTypeDataMesh* Mesh = CastChecked<UParticleModuleTypeDataMesh>(TypeDataModule);
+		const EMeshCameraFacingOptions FacingOption = Mesh->CameraFacingOption.GetValue();
+		const bool bVelocityAligned = Mesh->bCameraFacing &&
+			(FacingOption == VelocityAligned_ZAxisFacing || FacingOption == VelocityAligned_NegativeZAxisFacing ||
+			 FacingOption == VelocityAligned_YAxisFacing || FacingOption == VelocityAligned_NegativeYAxisFacing);
+
+		// Cascade's velocity-aligned facing (align X to velocity, roll the ±Y/±Z axis toward the camera, plus the
+		// zero-velocity fallback) has no native Niagara facing mode, so emulate it with the MeshCameraFacingOption
+		// module writing MeshOrientation directly and leave the renderer un-facing.
+		if (bVelocityAligned)
+		{
+			Props->FacingMode = ENiagaraMeshFacingMode::Default;
+		}
+
 		if (CustomSortBinding != NAME_None)
 		{
 			EmitterContext->SetRendererBinding(Props, TEXT("CustomSortingBinding"), CustomSortBinding, ENiagaraRendererSourceDataMode::Particles);
@@ -128,10 +154,29 @@ public:
 		// Cascade bakes a mesh-local orientation (RollPitchYawRange, in degrees) into the mesh data itself; reproduce it
 		// as an initial MeshOrientation on spawn so it survives (and composes with any MeshRotation module). It can be a
 		// range, so this can't be a single constant on the renderer.
-		UParticleModuleTypeDataMesh* Mesh = CastChecked<UParticleModuleTypeDataMesh>(TypeDataModule);
 		if (!CascadeConv::DistributionAlwaysEqualsFloat(Mesh->RollPitchYawRange.Distribution, 0.0f))
 		{
 			CascadeConvMeshRotation::ApplyInitialMeshOrientation(EmitterContext, Mesh->RollPitchYawRange.Distribution, /*bNormalizedAngle*/ false, /*bInheritParent*/ false);
+		}
+
+		if (bVelocityAligned)
+		{
+			using namespace CascadeConv;
+			UCascadeConvScriptContext* FacingScript = EmitterContext->FindOrAddModuleScript(
+				TEXT("MeshCameraFacingOption"),
+				FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_MeshCameraFacingOption)),
+				ECascadeConvScriptExecutionCategory::ParticleUpdate);
+
+			FacingScript->SetParameter(TEXT("CameraFacingOption"), CreateScriptInputInt(static_cast<int32>(FacingOption)));
+			FacingScript->SetParameter(TEXT("bFaceCameraDirectionRatherThanPosition"), CreateScriptInputBool(Mesh->bFaceCameraDirectionRatherThanPosition));
+			FacingScript->SetParameter(TEXT("bApplyParticleRotationAsSpin"), CreateScriptInputBool(Mesh->bApplyParticleRotationAsSpin));
+
+			// The module writes its facing quat to its own output attribute, not Particles.MeshOrientation, so point the
+			// renderer's orientation binding at it (Props is staged by pointer, so this applies before the deferred paste).
+			const FString FacingAttr = FacingScript->MakeModuleOutputParameter(TEXT("Particles"), TEXT("Facing"));
+			EmitterContext->SetRendererBinding(Props, TEXT("MeshOrientationBinding"), FName(FacingAttr), ENiagaraRendererSourceDataMode::Particles);
+
+			FacingScript->Log(TEXT("Mesh CameraFacingOption is emulated with the Camera data interface, which may not behave correctly in split screen."), ENiagaraMessageSeverity::Warning);
 		}
 	}
 };

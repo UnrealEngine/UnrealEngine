@@ -36,7 +36,7 @@ namespace
 	// Cascade emitters at this render mode and above do not render sprites (lights/none); skip renderer conversion.
 	constexpr int32 EmitterRenderModeLight = 3;
 
-	void ConvertEmitter(UParticleEmitter* CascadeEmitter, UCascadeConvSystemContext* SystemCtx, const FFXConverterRegistry& Registry, FCascadeConvConversionReport* OutReport, const FCascadeConvOptions& Options)
+	void ConvertEmitter(UParticleEmitter* CascadeEmitter, UCascadeConvSystemContext* SystemCtx, const FFXConverterRegistry& Registry, FCascadeConvConversionReport* OutReport, const FCascadeConvOptions& Options, int32 EmitterIndex)
 	{
 		// Check LOD 0 before adding the emitter, so a Cascade emitter with no LOD 0 doesn't leave an empty,
 		// unconfigured emitter in the converted Niagara system.
@@ -63,7 +63,7 @@ namespace
 				if (StatelessEmitter != nullptr)
 				{
 					Log(TEXT("Converted as a Lightweight (Stateless) emitter."), ENiagaraMessageSeverity::Info);
-					CascadeConvStateless::BuildStatelessEmitter(StatelessEmitter, CascadeEmitter, Lod, Log);
+					CascadeConvStateless::BuildStatelessEmitter(StatelessEmitter, CascadeEmitter, Lod, EmitterIndex, Log);
 				}
 				else
 				{
@@ -85,6 +85,7 @@ namespace
 		}
 
 		UCascadeConvEmitterContext* EmitterCtx = SystemCtx->AddEmptyEmitter(CascadeEmitter->GetEmitterName().ToString());
+		EmitterCtx->SetSortOrderHint(EmitterIndex);
 
 		if (bLightweightBlockedByWorldSpace)
 		{
@@ -256,15 +257,18 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 
 	bool bKillEmittersOnDeactivate = false;
 	bool bCompleteEmittersOnDeactivate = false;
-	for (UParticleEmitter* CascadeEmitter : CascadeSystem->Emitters)
+	// Iterate by array index so the SortOrderHint reflects the raw Cascade emitter position (draw order); a skipped or
+	// null emitter then leaves a harmless gap rather than shifting every later emitter's hint.
+	for (int32 EmitterIndex = 0; EmitterIndex < CascadeSystem->Emitters.Num(); ++EmitterIndex)
 	{
+		UParticleEmitter* CascadeEmitter = CascadeSystem->Emitters[EmitterIndex];
 		if (CascadeEmitter == nullptr)
 		{
 			continue;
 		}
 
 		EmitterTask.EnterProgressFrame(1.0f, FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmitterFmt", "Converting emitter \"{0}\"..."), FText::FromName(CascadeEmitter->GetEmitterName())));
-		ConvertEmitter(CascadeEmitter, SystemCtx, Registry, OutReport, Options);
+		ConvertEmitter(CascadeEmitter, SystemCtx, Registry, OutReport, Options, EmitterIndex);
 
 		UParticleLODLevel* Lod = CascadeEmitter->GetLODLevel(0);
 		if (Lod && Lod->RequiredModule)

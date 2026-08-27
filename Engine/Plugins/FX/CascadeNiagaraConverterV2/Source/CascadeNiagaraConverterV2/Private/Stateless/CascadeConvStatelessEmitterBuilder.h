@@ -18,5 +18,5 @@ namespace CascadeConvStateless
 	 * modules. Warnings/errors are routed to Log. This is the Phase B skeleton — the full module→stateless mapping
 	 * (velocity, forces, rotation, shape location, sub-UV, etc.) is Phase C.
 	 */
-	void BuildStatelessEmitter(UNiagaraStatelessEmitter* StatelessEmitter, UParticleEmitter* CascadeEmitter, UParticleLODLevel* Lod, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> Log);
+	void BuildStatelessEmitter(UNiagaraStatelessEmitter* StatelessEmitter, UParticleEmitter* CascadeEmitter, UParticleLODLevel* Lod, int32 SortOrderHint, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> Log);
 }

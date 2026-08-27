@@ -79,6 +79,7 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_LightProperties = TEXT("/Niagara/Modules/CascadeConversion/CascadeConversion_LightProperties.CascadeConversion_LightProperties");
 	const TCHAR* const Script_LineAttractor = TEXT("/Niagara/Modules/Update/Forces/LineAttractionForce.LineAttractionForce");
 	const TCHAR* const Script_LocationShape = TEXT("/Niagara/Modules/Spawn/Location/V2/ShapeLocation.ShapeLocation");
+	const TCHAR* const Script_MeshCameraFacingOption = TEXT("/CascadeNiagaraConverterV2/Modules/MeshCameraFacingOptionToNiagara.MeshCameraFacingOptionToNiagara");
 	const TCHAR* const Script_Orbit = TEXT("/Niagara/Modules/CascadeConversion/CascadeConversion_Orbit.CascadeConversion_Orbit");
 	const TCHAR* const Script_ParticleState = TEXT("/Niagara/Modules/Update/Lifetime/ParticleState.ParticleState");
 	const TCHAR* const Script_PointAttractor = TEXT("/Niagara/Modules/Update/Forces/PointAttractionForce.PointAttractionForce");

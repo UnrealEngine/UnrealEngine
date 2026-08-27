@@ -962,7 +962,7 @@ namespace
 	}
 }
 
-void CascadeConvStateless::BuildStatelessEmitter(UNiagaraStatelessEmitter* StatelessEmitter, UParticleEmitter* CascadeEmitter, UParticleLODLevel* Lod, FLogFn Log)
+void CascadeConvStateless::BuildStatelessEmitter(UNiagaraStatelessEmitter* StatelessEmitter, UParticleEmitter* CascadeEmitter, UParticleLODLevel* Lod, int32 SortOrderHint, FLogFn Log)
 {
 	if (StatelessEmitter == nullptr || Lod == nullptr)
 	{
@@ -983,4 +983,13 @@ void CascadeConvStateless::BuildStatelessEmitter(UNiagaraStatelessEmitter* State
 	ConfigureRenderer(StatelessEmitter, TypeData, Required, Log);
 	ConfigureInitializeParticle(StatelessEmitter, Lod, Log);
 	ConfigureModules(StatelessEmitter, Lod, Required, Log);
+
+	// Preserve Cascade's draw order (emitter array index) on every renderer, matching the stateful path.
+	for (UNiagaraRendererProperties* Renderer : StatelessEmitter->GetRenderers())
+	{
+		if (Renderer != nullptr)
+		{
+			Renderer->SortOrderHint = SortOrderHint;
+		}
+	}
 }

@@ -442,6 +442,8 @@ void UCascadeConvEmitterContext::SetParameterDirectly(FString ParameterNameStrin
 
 void UCascadeConvEmitterContext::AddRenderer(FString RendererNameString, UNiagaraRendererProperties* NewRendererProperties)
 {
+	// Make Cascade's draw order (emitter array order) explicit rather than relying on the emitter add order tiebreak.
+	NewRendererProperties->SortOrderHint = SortOrderHint;
 	RendererNameToStagedRendererPropertiesMap.Add(RendererNameString, NewRendererProperties);
 }
 
@@ -721,14 +723,17 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 	//
 	// The consumers also depend on each other, so they are pasted in this fixed order (fixup is off for them, so paste
 	// order IS stack/execution order, top to bottom) rather than Cascade authored order:
-	//   SolveForcesAndVelocity integrates forces into the final velocity/position; Collision then reacts to that solved
-	//   position; SolveOrbit layers a render-space orbit offset onto the collided (un-orbited) position; UpdateMeshOrientation
-	//   orients from the final velocity; SourceMovement is Cascade's FinalUpdate and must run last.
+	//   Collision computes the collision response into velocity/advection and requires (PostDependency) SolveForcesAndVelocity
+	//   immediately after it; SolveForcesAndVelocity then integrates that into the final velocity/position; SolveOrbit layers a
+	//   render-space orbit offset onto the solved (un-orbited) position; UpdateMeshOrientation orients from the final velocity;
+	//   MeshCameraFacingOption then composes the camera-facing rotation on top of that orientation; SourceMovement is Cascade's
+	//   FinalUpdate and must run last.
 	static const TArray<FName> DeferredModuleOrder = {
-		FName(TEXT("SolveForcesAndVelocity")),
 		FName(TEXT("Collision")),
+		FName(TEXT("SolveForcesAndVelocity")),
 		FName(TEXT("SolveOrbit")),
 		FName(TEXT("UpdateMeshOrientation")),
+		FName(TEXT("MeshCameraFacingOption")),
 		FName(TEXT("SourceMovement")),
 	};
 
