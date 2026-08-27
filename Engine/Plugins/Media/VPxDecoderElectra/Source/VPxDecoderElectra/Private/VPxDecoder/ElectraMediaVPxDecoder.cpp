@@ -272,9 +272,20 @@ public:
 			return 0;
 		}
 		const Electra::FCodecTypeFormat::FVideo& vi = InCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+		#if defined(ELECTRA_DECODERS_LIBVPX_VP8_MAX_PIXELS_PER_SEC) || defined(ELECTRA_DECODERS_LIBVPX_VP9_PROF2_MAX_PIXELS_PER_SEC) || defined(ELECTRA_DECODERS_LIBVPX_VP9_PROF0_MAX_PIXELS_PER_SEC)
+		auto GetNumPixelsPerSec = [&]() -> uint64
+		{
+			return static_cast<uint64>(static_cast<uint64>(vi.Width) * vi.Height * (vi.FrameRate.IsValid() && vi.FrameRate.AsDecimal() > 0.0f ? (double)vi.FrameRate.AsDecimal() : 30.0));
+		};
+		#endif
 		if (InCodecFormat.RFC6381.StartsWith(TEXT("vp08"), ESearchCase::IgnoreCase))
 		{
-			return 1;
+			int32 Sup = 1;
+			#ifdef ELECTRA_DECODERS_LIBVPX_VP8_MAX_PIXELS_PER_SEC
+				const uint64 Pixels = GetNumPixelsPerSec();
+				Sup = Pixels && Pixels > ELECTRA_DECODERS_LIBVPX_VP8_MAX_PIXELS_PER_SEC ? 0 : Sup;
+			#endif
+			return Sup;
 		}
 		else if (InCodecFormat.RFC6381.StartsWith(TEXT("vp09"), ESearchCase::IgnoreCase))
 		{
@@ -284,9 +295,20 @@ public:
 			{
 			#if defined(VPX_CODEC_CAP_HIGHBITDEPTH)
 				Sup = !!(vpx_codec_get_caps(vpx_codec_vp9_dx()) & VPX_CODEC_CAP_HIGHBITDEPTH) ? 1 : 0;
+				#ifdef ELECTRA_DECODERS_LIBVPX_VP9_PROF2_MAX_PIXELS_PER_SEC
+					const uint64 Pixels = GetNumPixelsPerSec();
+					Sup = Pixels && Pixels > ELECTRA_DECODERS_LIBVPX_VP9_PROF2_MAX_PIXELS_PER_SEC ? 0 : Sup;
+				#endif
 			#else
 				Sup = 0;
 			#endif
+			}
+			else
+			{
+				#ifdef ELECTRA_DECODERS_LIBVPX_VP9_PROF0_MAX_PIXELS_PER_SEC
+					const uint64 Pixels = GetNumPixelsPerSec();
+					Sup = Pixels && Pixels > ELECTRA_DECODERS_LIBVPX_VP9_PROF0_MAX_PIXELS_PER_SEC ? 0 : Sup;
+				#endif
 			}
 			if (Sup && bAlphaRequired)
 			{
