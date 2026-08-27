@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVGrowerSettings.h"
+#include "Nodes/PVGrowerSettings.h"
 
 #include "ProceduralVegetationModule.h"
 #include "PVCommon.h"
@@ -12,6 +12,7 @@
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "DataTypes/PVGrowerParamsData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Implementations/PVGrower.h"
 #include "Implementations/PVSeedGenerator.h"
 #include "Implementations/PVLightDetection.h"
 #include "Helpers/PCGSettingsHelpers.h"

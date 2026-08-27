@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
  
-#include "ProceduralVegetationPlantProfileDataAsset.h"
+#include "DataAssets/ProceduralVegetationPlantProfileDataAsset.h"
 #include "ProceduralVegetationModule.h"
 #include "Helpers/PVJSONHelper.h"
 

@@ -46,8 +46,6 @@
 
 #include "Helpers/PVUtilities.h"
 
-#include "Implementations/PVFoliage.h"
-
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
