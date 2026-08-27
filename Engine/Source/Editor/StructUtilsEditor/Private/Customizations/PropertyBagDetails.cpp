@@ -7,6 +7,7 @@
 #include "DataHierarchyViewModelBase.h"
 #include "StructUtilsEditorUtilsPrivate.h"
 
+#include "Algo/IndexOf.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
@@ -28,6 +29,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/EnumProperty.h"
+#include "UObject/UObjectGlobals.h"
 #include "Layout/Visibility.h"
 
 #include "Widgets/SDataHierarchyEditor.h"
@@ -473,6 +475,66 @@ bool IsUniqueName(const FName NewName, const FName OldName, const TSharedPtr<IPr
 	return !bFound;
 }
 
+/**
+ * Builds a variation of InBaseName that is not yet used by the property bag structure common 
+ * to all edited properties, or NAME_None if no unique name could be found.
+ */
+FName MakeUniquePropertyName(const FName InBaseName, const TSharedPtr<IPropertyHandle>& StructProperty)
+{
+	const FString BaseName = InBaseName.ToString();
+
+	constexpr int32 MaxDigits = 9;
+
+	auto IsNotDigit = [](TCHAR Char)
+	{
+		return !FChar::IsDigit(Char);
+	};
+
+	// Finds the last number in the base name
+	const int32 NumberEnd = 1 + BaseName.FindLastCharByPredicate(&FChar::IsDigit);
+	const int32 NumberStart = NumberEnd == 0 ? 0 : 1 + BaseName.FindLastCharByPredicate(IsNotDigit, NumberEnd);
+
+	const bool bHasUnderscoredNumber = NumberEnd > 0
+		&& NumberStart > 0
+		&& BaseName[NumberStart - 1] == TEXT('_')
+		&& (NumberEnd - NumberStart) <= MaxDigits;
+
+	FString Prefix = BaseName;
+	FString Suffix;
+	int32 Number = 0;
+	int32 NumDigits = 1;
+
+	if (bHasUnderscoredNumber)
+	{
+		// The underscore is part of the token, so it drops out of the prefix and is put back when rebuilding the name.
+		Prefix = BaseName.Left(NumberStart - 1);
+		Suffix = BaseName.RightChop(NumberEnd);
+		NumDigits = NumberEnd - NumberStart;
+		Number = FCString::Atoi(*BaseName.Mid(NumberStart, NumDigits));
+	}
+
+	constexpr int32 MaxIterations = 100;
+
+	FName UniqueName = InBaseName;
+	int32 Iteration = 0;
+	while (!IsUniqueName(UniqueName, FName(), StructProperty) && Iteration < MaxIterations)
+	{
+		Number++;
+		Iteration++;
+
+		// Preserve zero padding in the numbers
+		FString NumberString = FString::FromInt(Number);
+		if (NumberString.Len() < NumDigits)
+		{
+			NumberString = FString::ChrN(NumDigits - NumberString.Len(), TEXT('0')) + NumberString;
+		}
+
+		UniqueName = FName{ *FString::Format(TEXT("{0}_{1}{2}"), { Prefix, NumberString, Suffix }) };
+	}
+
+	return Iteration < MaxIterations ? UniqueName : FName();
+}
+
 bool CanHaveMemberVariableOfType(const FEdGraphPinType& PinType)
 {
 	if (PinType.PinCategory == UEdGraphSchema_K2::PC_Exec
@@ -659,6 +721,124 @@ void DeleteProperty(TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPr
 			const FProperty* Property = ChildPropertyHandle ? ChildPropertyHandle->GetProperty() : nullptr;
 			PropertyDescs.RemoveAll([Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty == Property; });
 		});
+}
+
+/**
+ * Mirrors a duplicated property into the hierarchy, for the schemas that opt into one.
+ */
+void CopyHierarchyPropertyForDuplicate(UPropertyBagHierarchyRoot* Root, const FPropertyBagPropertyDesc& SourceDesc, const FPropertyBagPropertyDesc& DuplicateDesc)
+{
+	const bool bSearchRecursively = true;
+	UHierarchyElement* SourceElement = Root->FindChildWithIdentity(UPropertyBagHierarchyProperty::ConstructIdentity(SourceDesc), bSearchRecursively);
+
+	if (!SourceElement)
+	{
+		return;
+	}
+
+	UPropertyBagHierarchyProperty* SourceHierarchyProperty = Cast<UPropertyBagHierarchyProperty>(SourceElement);
+	if (!SourceHierarchyProperty)
+	{
+		// Nothing to inherit from; AddMissingPropertiesToRoot() still adopts the duplicate.
+		return;
+	}
+
+	// Elements are parented by outer: the source's category, or the root.
+	UHierarchyElement* ParentElement = Cast<UHierarchyElement>(SourceHierarchyProperty->GetOuter());
+	if (!ParentElement)
+	{
+		return;
+	}
+
+	UPropertyBagHierarchyProperty* NewHierarchyProperty = DuplicateObject<UPropertyBagHierarchyProperty>(SourceHierarchyProperty, ParentElement);
+	NewHierarchyProperty->SetFlags(RF_Transactional);
+	NewHierarchyProperty->Initialize(DuplicateDesc);
+
+	TArray<TObjectPtr<UHierarchyElement>>& Siblings = ParentElement->GetChildrenMutable();
+	const int32 SourceSiblingIndex = Siblings.IndexOfByKey(SourceHierarchyProperty);
+	if (SourceSiblingIndex == INDEX_NONE)
+	{
+		Siblings.Add(NewHierarchyProperty);
+	}
+	else
+	{
+		Siblings.Insert(NewHierarchyProperty, SourceSiblingIndex + 1);
+	}
+}
+
+/**
+ * Duplicates a property of the bag, inserting the copy directly after its source.
+ */
+void DuplicateProperty(TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyUtilities>& PropUtils)
+{
+	if (!InStructProperty || !InStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	TArray<FPropertyBagPropertyDesc> PropertyDescs = GetCommonPropertyDescs(InStructProperty);
+
+	const FProperty* SourceProperty = ChildPropertyHandle->GetProperty();
+
+	if (!SourceProperty)
+	{
+		return;
+	}
+
+	const int32 SourceIndex = Algo::IndexOfBy(PropertyDescs, SourceProperty, &FPropertyBagPropertyDesc::CachedProperty);
+
+	if (SourceIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	// The copy inherits the source's type, flags and metadata, but needs an identity of its own.
+	FPropertyBagPropertyDesc DuplicateDesc = PropertyDescs[SourceIndex];
+	DuplicateDesc.Name = MakeUniquePropertyName(DuplicateDesc.Name, InStructProperty);
+	if (DuplicateDesc.Name.IsNone())
+	{
+		return;
+	}
+
+	DuplicateDesc.ID = FGuid::NewGuid();
+
+	const FGuid SourceID = PropertyDescs[SourceIndex].ID;
+	const FGuid DuplicateID = DuplicateDesc.ID;
+
+	PropertyDescs.Insert(MoveTemp(DuplicateDesc), SourceIndex + 1);
+
+	const FScopedTransaction Transaction(FText::Format(LOCTEXT("OnPropertyDuplicated", "Duplicated property: {0}"), ChildPropertyHandle->GetPropertyDisplayName()));
+	InStructProperty->NotifyPreChange();
+
+	if (UPropertyBagHierarchyRoot* Root = ExtractHierarchyRoot(InStructProperty.ToSharedRef()))
+	{
+		// Modify() cascades to children, so this also snapshots the category receiving the duplicate.
+		Root->Modify();
+
+		CopyHierarchyPropertyForDuplicate(Root, PropertyDescs[SourceIndex], PropertyDescs[SourceIndex + 1]);
+	}
+
+	SetPropertyDescs(InStructProperty, PropertyDescs);
+
+	InStructProperty->EnumerateRawData([SourceID, DuplicateID](void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
+	{
+		if (FInstancedPropertyBag* Bag = static_cast<FInstancedPropertyBag*>(RawData))
+		{
+			const FPropertyBagPropertyDesc* SourceDesc = Bag->FindPropertyDescByID(SourceID);
+			const FPropertyBagPropertyDesc* TargetDesc = Bag->FindPropertyDescByID(DuplicateID);
+
+			check(SourceDesc != TargetDesc);
+
+			CopyPropertyValue(SourceDesc, *Bag, TargetDesc, *Bag);
+		}
+
+		return true;
+	});
+
+	InStructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+	InStructProperty->NotifyFinishedChangingProperties();
+
+	InStructProperty->RequestRebuildChildren();
 }
 
 FEdGraphPinType GetPinInfo(const TSharedPtr<IPropertyHandle>& ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty)
@@ -1868,8 +2048,9 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 
 			const bool bMenuRenameEnabled = EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Renaming | EPropertyBagChildRowFeatures::Menu_Rename);
 			const bool bMenuDeleteEnabled = EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Deletion | EPropertyBagChildRowFeatures::Menu_Delete);
+			const bool bMenuDuplicateEnabled = EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Duplication | EPropertyBagChildRowFeatures::Menu_Duplicate);
 
-			if (bMenuRenameEnabled | bMenuDeleteEnabled)
+			if (bMenuRenameEnabled || bMenuDeleteEnabled || bMenuDuplicateEnabled)
 			{
 				MenuBuilder.BeginSection(/*InExtensionHook=*/NAME_None, LOCTEXT("DropDownMenuSectionGeneral", "General"));
 
@@ -1887,6 +2068,19 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 								NameWidget->EnterEditingMode();
 							}
 						})));
+				}
+
+				if (bMenuDuplicateEnabled)
+				{
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("DropDownMenuDuplicateProperty", "Duplicate property"),
+						LOCTEXT("DropDownMenuDuplicatePropertyToolTip", "Create a copy of the property, including its type, metadata and current value."),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
+						FUIAction(FExecuteAction::CreateLambda([BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle]()
+						{
+							Private::DuplicateProperty(BagStructProperty, ChildPropertyHandle, PropUtils);
+						}))
+					);
 				}
 
 				if (bMenuDeleteEnabled)
@@ -2633,6 +2827,16 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 	);
 
 	MenuBuilder.AddMenuEntry(
+		LOCTEXT("Duplicate", "Duplicate"),
+		LOCTEXT("Duplicate_ToolTip", "Duplicate property"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
+		FUIAction(FExecuteAction::CreateLambda([BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle]()
+		{
+			UE::StructUtils::Private::DuplicateProperty(BagStructProperty, ChildPropertyHandle, PropUtils);
+		}))
+	);
+
+	MenuBuilder.AddMenuEntry(
 		LOCTEXT("Remove", "Remove"),
 		LOCTEXT("Remove_ToolTip", "Remove property"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
@@ -3256,15 +3460,8 @@ TSharedPtr<SWidget> FPropertyBagDetails::MakeAddPropertyWidget(TSharedPtr<IPrope
 		.ToolTipText(LOCTEXT("AddProperty_Tooltip", "Add new property"))
 		.OnClicked_Lambda([StructProperty = InStructProperty, PropUtils = InPropUtils, DefaultType]()
 		{
-			constexpr int32 MaxIterations = 100;
-			FName NewName(TEXT("NewProperty"));
-			int32 Number = 1;
-			while (!UE::StructUtils::Private::IsUniqueName(NewName, FName(), StructProperty) && Number < MaxIterations)
-			{
-				Number++;
-				NewName.SetNumber(Number);
-			}
-			if (Number == MaxIterations)
+			const FName NewName = UE::StructUtils::Private::MakeUniquePropertyName(FName(TEXT("NewProperty")), StructProperty);
+			if (NewName.IsNone())
 			{
 				return FReply::Handled();
 			}
