@@ -9,6 +9,7 @@
 #include "Helpers/PCGHelpers.h"
 #include "MeshSelectors/PCGISMDescriptor.h"
 
+#include "HitProxies.h"
 #include "InstanceDataSceneProxy.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "NaniteSceneProxy.h"
@@ -18,6 +19,7 @@
 #include "SceneInterface.h"
 #include "StaticMeshSceneProxyDesc.h"
 #include "Algo/Compare.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/StaticMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGProceduralISMComponent)
@@ -42,6 +44,39 @@ namespace PCGProceduralISMComponentPrivate
 
 		virtual bool AllowInstanceCullingOcclusionQueries() const override { return false; }
 	};
+
+#if WITH_EDITOR
+	// Suppress hit proxies for non-selectable instances so clicks pass through, scoped to PCG so other Nanite meshes (e.g. landscape) are unaffected.
+	class FNaniteSceneProxy : public Nanite::FSceneProxy
+	{
+	public:
+		FNaniteSceneProxy(const Nanite::FMaterialAudit& InNaniteMaterials, const FInstancedStaticMeshSceneProxyDesc& InDesc)
+			: Nanite::FSceneProxy(InNaniteMaterials, InDesc)
+		{
+		}
+
+		// Must override both overloads: the engine calls the UPrimitiveComponent one for UPrimitiveComponent-based components, and Nanite's forwards non-virtually.
+		virtual HHitProxy* CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies) override
+		{
+			return CreateHitProxies(Component->GetPrimitiveComponentInterface(), OutHitProxies);
+		}
+
+		virtual HHitProxy* CreateHitProxies(IPrimitiveComponent* ComponentInterface, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies) override
+		{
+			HHitProxy* DefaultHitProxy = Nanite::FSceneProxy::CreateHitProxies(ComponentInterface, OutHitProxies);
+
+			if (!IsSelectable())
+			{
+				for (FHitProxyId& HitProxyId : HitProxyIds)
+				{
+					HitProxyId = FHitProxyId::InvisibleHitProxyId;
+				}
+			}
+
+			return DefaultHitProxy;
+		}
+	};
+#endif // WITH_EDITOR
 }
 
 UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext)
@@ -239,6 +274,7 @@ void UPCGProceduralISMComponent::InitFromDescriptor(const FPCGProceduralISMCompo
 	DetailMode = InDescriptor.DetailMode;
 	bVisibleInRayTracing = InDescriptor.bVisibleInRayTracing;
 	bVisibleInReflections = InDescriptor.bVisibleInReflections;
+	bSelectable = InDescriptor.bSelectable;
 	RayTracingGroupId = InDescriptor.RayTracingGroupId;
 	RayTracingGroupCullingPriority = InDescriptor.RayTracingGroupCullingPriority;
 }
@@ -263,7 +299,11 @@ FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateStaticMeshSceneProxy(Nan
 
 	if (bCreateNanite)
 	{
+#if WITH_EDITOR
+		return ::new PCGProceduralISMComponentPrivate::FNaniteSceneProxy(NaniteMaterials, Desc);
+#else
 		return ::new Nanite::FSceneProxy(NaniteMaterials, Desc);
+#endif
 	}
 	else if (CVarPCGProceduralISMAllowInstanceOcclusionQueries.GetValueOnGameThread() != 0)
 	{

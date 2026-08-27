@@ -48,6 +48,7 @@ FProceduralISMComponentDescriptor& FProceduralISMComponentDescriptor::operator=(
 	DetailMode = Other.DetailMode;
 	bVisibleInRayTracing = Other.bVisibleInRayTracing;
 	bVisibleInReflections = Other.bVisibleInReflections;
+	bSelectable = Other.bSelectable;
 	RayTracingGroupId = Other.RayTracingGroupId;
 	RayTracingGroupCullingPriority = Other.RayTracingGroupCullingPriority;
 
@@ -117,6 +118,7 @@ bool FProceduralISMComponentDescriptor::operator==(const FProceduralISMComponent
 		&& DetailMode == Other.DetailMode
 		&& bVisibleInRayTracing == Other.bVisibleInRayTracing
 		&& bVisibleInReflections == Other.bVisibleInReflections
+		&& bSelectable == Other.bSelectable
 		&& RayTracingGroupId == Other.RayTracingGroupId
 		&& RayTracingGroupCullingPriority == Other.RayTracingGroupCullingPriority;
 }
