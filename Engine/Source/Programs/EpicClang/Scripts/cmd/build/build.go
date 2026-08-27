@@ -2596,7 +2596,7 @@ func (b *Builder) invokeWithEnv(exe, dir string, env map[string]string, args ...
 }
 
 var (
-	reBuildStep    = regexp.MustCompile(`\[(\d+)/(\d+)\] (.*)+`)
+	reBuildStep    = regexp.MustCompile(`\[(\d+)/(\d+)\](?: (.*)+)?`)
 	reSwitchTarget = regexp.MustCompile(`\*\* For ([\w-]+) \*\*`)
 	spinSymbols    = []rune{'⣷', '⣯', '⣟', '⡿', '⢿', '⣻', '⣽', '⣾'}
 	blockSymbols   = []rune{'▏', '▎', '▍', '▌', '▋', '▊', '▉'}
@@ -2659,7 +2659,7 @@ func (w *progressWriter) onLine(line string) error {
 		w.currentTarget = match[1]
 		return nil
 	}
-	if match := reBuildStep.FindStringSubmatch(line); len(match) == 4 {
+	if match := reBuildStep.FindStringSubmatch(line); len(match) >= 3 {
 		buf := &bytes.Buffer{}
 		if w.hasPrinted {
 			fmt.Fprint(buf, ansiEscEraseLine, ansiEscCursorLeft)
@@ -2671,7 +2671,10 @@ func (w *progressWriter) onLine(line string) error {
 		const progressWidth = 20
 		step, _ := strconv.Atoi(match[1])
 		count, _ := strconv.Atoi(match[2])
-		desc := match[3]
+		desc := ""
+		if len(match) >= 3 {
+			desc = match[3]
+		}
 		progressRatio := float64(step) / float64(count)
 
 		fmt.Fprint(buf, string(spinSymbols[w.statusCount%len(spinSymbols)]))
