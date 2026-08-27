@@ -299,34 +299,27 @@ void AutoRTFMLogV(const char* File, int Line, void* ProgramCounter, autortfm_log
 		return;
 	}
 
-	static ::UE::Logging::Private::FStaticBasicLogDynamicData DynamicData;
-	UE::Logging::Private::TStaticBasicLogRecord<TCHAR> Record(
-		/* Format */ TEXT("%s"),
-		/* File */ File,
-		/* Line */ Line,
-		/* DynamicData */ &DynamicData
-	);
-
-	auto Message = FmtToTChar(Format, Args);
-
+	ELogVerbosity::Type Verbosity = ELogVerbosity::NoLogging;
 	switch (Severity)
 	{
 		case autortfm_log_verbose:
-			UE::Logging::Private::BasicLog<ELogVerbosity::Verbose>(Record, &LogAutoRTFM, Message.Get());
+			Verbosity = ELogVerbosity::Verbose;
 			break;
 		case autortfm_log_info:
-			UE::Logging::Private::BasicLog<ELogVerbosity::Display>(Record, &LogAutoRTFM, Message.Get());
+			Verbosity = ELogVerbosity::Display;
 			break;
 		case autortfm_log_warn:
-			UE::Logging::Private::BasicLog<ELogVerbosity::Warning>(Record, &LogAutoRTFM, Message.Get());
+			Verbosity = ELogVerbosity::Warning;
 			break;
 		case autortfm_log_error:
-			UE::Logging::Private::BasicLog<ELogVerbosity::Error>(Record, &LogAutoRTFM, Message.Get());
+			Verbosity = ELogVerbosity::Error;
 			break;
 		case autortfm_log_fatal:
-			UE::Logging::Private::BasicFatalLogWithProgramCounter(Record, &LogAutoRTFM, ProgramCounter, Message.Get());
+			Verbosity = ELogVerbosity::Fatal;
 			break;
 	}
+
+	UE::Logging::DynamicLogV(File, Line, LogAutoRTFM, Verbosity, ProgramCounter, Format, Args);
 #endif
 }
 
