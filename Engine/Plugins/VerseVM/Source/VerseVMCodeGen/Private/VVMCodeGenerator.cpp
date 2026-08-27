@@ -4570,7 +4570,13 @@ public:
 			FRegisterIndex IncomingResult = Emitter.AllocateRegister(Location);
 			Emitter.Move(Location, IncomingResult, MutableResult);
 			Emitter.Reset(Location, MutableResult);
-			Emitter.ArrayAdd(GetLocation(*IteratedBody), MutableResult, IncomingResult, AsValueOperand(Value));
+			// If the loop body can suspend, the Add may run in a different transaction
+			// than the one the array was allocated in, and that transaction may begin,
+			// run, then abort. If the body is not <suspends> then the array is allocated
+			// and filled in a single transaction, and therefore, we don't need to add to
+			// it transactionally.
+			bool bTransactional = IteratedBody->Effects[uLang::EEffect::suspends];
+			Emitter.ArrayAdd(GetLocation(*IteratedBody), MutableResult, IncomingResult, AsValueOperand(Value), bTransactional);
 
 			// Re-enter the stack of nested failure contexts and continue the innermost loop.
 			for (int32 Index = 0; Index < ForFailLabels.Num() - 1; ++Index)

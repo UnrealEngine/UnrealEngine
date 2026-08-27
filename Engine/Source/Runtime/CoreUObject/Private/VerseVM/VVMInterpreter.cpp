@@ -2912,7 +2912,14 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(Container);
 		if (VMutableArray* Array = Container.DynamicCast<VMutableArray>())
 		{
-			Array->AddValueTransactionally(Context, ValueToAdd);
+			if (Op.bTransactional)
+			{
+				Array->AddValueTransactionally(Context, ValueToAdd);
+			}
+			else
+			{
+				Array->AddValue(Context, ValueToAdd);
+			}
 		}
 		else
 		{
