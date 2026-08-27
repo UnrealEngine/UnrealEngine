@@ -68,6 +68,7 @@ namespace Jupiter.Controllers
 		private readonly IBlobIndex _blobIndex;
 		private readonly IReferenceResolver _referenceResolver;
 		private readonly ILogger? _auditLogger;
+		private readonly IOptionsMonitor<BuildsSettings> _settings;
 
 		/// <summary>
 		/// Constant used for access control of parts
@@ -91,7 +92,18 @@ namespace Jupiter.Controllers
 			_tracer = tracer;
 			_logger = logger;
 			_auditLogger = settings.CurrentValue.EnableAuditLog ? Serilog.Log.ForContext("LogType", "Audit") : null;
+			_settings = settings;
 		}
+
+		/// <summary>
+		/// Caps how many scylla queries one request fans out to at once - see
+		/// <see cref="BuildsSettings.MaxConcurrentQueriesPerRequest"/>.
+		/// </summary>
+		private ParallelOptions BoundedParallelism(CancellationToken cancellationToken) => new ParallelOptions
+		{
+			MaxDegreeOfParallelism = _settings.CurrentValue.MaxConcurrentQueriesPerRequest,
+			CancellationToken = cancellationToken
+		};
 
 		#region Build endpoints
 		[HttpPut("{ns}/{bucket}/{buildId}.{format?}")]
@@ -609,7 +621,8 @@ namespace Jupiter.Controllers
 
 			SortedList<CbObjectId, BuildMetadata> foundResults = new (new CbObjectIdReverseComparer());
 
-			using CancellationTokenSource cancellationTokenSource = new CancellationTokenSource();
+			// Linked to the request so that a client going away stops the search, not just the MaxTimeMs budget
+			using CancellationTokenSource cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
 			try
 			{
 				string sessionHeader = "None";
@@ -624,7 +637,7 @@ namespace Jupiter.Controllers
 				string username = User.Identity?.Name ?? "Unknown-user";
 				string ip = Request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown";
 
-				await Parallel.ForEachAsync(bucketsToSearch, cancellationTokenSource.Token, async (bucket, token) =>
+				await Parallel.ForEachAsync(bucketsToSearch, BoundedParallelism(cancellationTokenSource.Token), async (bucket, token) =>
 				{
 					LogAuditEntry(HttpMethod.Post, nameof(SearchBucketsAsync), sessionHeader, username, userAgentString, ip, jti, ns, bucket, null, null);
 				
@@ -1323,7 +1336,7 @@ namespace Jupiter.Controllers
 
 		private async Task DoFinalizeBuildPartAsync(NamespaceId ns, BlockContext blockContext, List<BlobId> blockMetadataIds, CancellationToken cancellationToken)
 		{
-			await Parallel.ForEachAsync(blockMetadataIds, cancellationToken, async (metadataBlobId, token) =>
+			await Parallel.ForEachAsync(blockMetadataIds, BoundedParallelism(cancellationToken), async (metadataBlobId, token) =>
 			{
 				// this is a valid block because it has metadata submitted
 				await _blockStore.AddBlockToContextAsync(ns, blockContext, metadataBlobId);
@@ -2217,7 +2230,7 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				await Parallel.ForEachAsync(request.Blocks, async (blockHash, token) =>
+				await Parallel.ForEachAsync(request.Blocks, BoundedParallelism(HttpContext.RequestAborted), async (blockHash, token) =>
 				{
 					// in case the block is a raw hash we need to resolve it into the actual hash of the block
 					BlobId id = BlobId.FromIoHash(blockHash);
@@ -2372,7 +2385,7 @@ namespace Jupiter.Controllers
 					using TelemetrySpan fetchScope = _tracer.StartActiveSpan("list.blocks.fetch_metadata").SetAttribute("operation.name", "list.blocks.fetch_metadata");
 					fetchScope.SetAttribute("countRequested", selected.Count);
 
-					await Parallel.ForEachAsync(selected, async (pair, token) =>
+					await Parallel.ForEachAsync(selected, BoundedParallelism(HttpContext.RequestAborted), async (pair, token) =>
 					{
 						(DateTime _, BlobId blockMetadata) = pair;
 						Task<bool> blobExistsTask = _blobIndex.BlobExistsInRegionAsync(ns, blockMetadata, cancellationToken: token);
@@ -2642,6 +2655,16 @@ namespace Jupiter.Controllers
 	public class BuildsSettings
 	{
 		public bool EnableAuditLog { get; set; }
+
+		/// <summary>
+		/// Upper bound on how many scylla queries a single build request will have in flight at once.
+		/// Without this the fan out defaults to Environment.ProcessorCount, which is not a limit so much as a
+		/// property of the machine - a burst of concurrent requests then multiplies into far more concurrent
+		/// queries than the connection pool can carry. Lower it to trade response time for a smaller footprint
+		/// on scylla.
+		/// </summary>
+		[Range(1, 128)]
+		public int MaxConcurrentQueriesPerRequest { get; set; } = 16;
 	}
 
 	public class GetBlockMetadataRequest
