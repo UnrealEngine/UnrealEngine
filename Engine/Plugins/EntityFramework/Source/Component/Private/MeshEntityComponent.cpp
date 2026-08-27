@@ -39,6 +39,7 @@
 #include "TransformEntityComponent.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/VerseValueProperty.h"
 #include "VerseEvent.h"
 #include "MeshEntityComponentBaseImpl.h"
 #include "MeshEntityComponentImpl.h"
@@ -330,7 +331,7 @@ namespace verse {
 			Impl->BeginSimulation();
 		}
 
-		ForEachMeshPart([this](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+		ForEachMeshPart([this](verse::mesh_part& MeshPart, const FProperty&)
 		{
 			MeshPart.OnBeginSimulationInternal();
 			return EVisitResult::Continue;
@@ -412,7 +413,7 @@ namespace verse {
 			Impl->EndSimulation();
 		}
 
-		ForEachMeshPart([this](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+		ForEachMeshPart([this](verse::mesh_part& MeshPart, const FProperty&)
 		{
 			MeshPart.OnEndSimulationInternal();
 			return EVisitResult::Continue;
@@ -1262,7 +1263,7 @@ namespace verse {
 	bool mesh_component::HasMeshParts()
 	{
 		bool bHasMeshParts = false;
-		ForEachMeshPart([&bHasMeshParts](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+		ForEachMeshPart([&bHasMeshParts](verse::mesh_part& MeshPart, const FProperty&)
 			{
 				bHasMeshParts = true;
 				return EVisitResult::Stop;
@@ -1273,10 +1274,10 @@ namespace verse {
 	bool mesh_component::InitMeshParts()
 	{
 		bool bHasMeshParts = false;
-		ForEachMeshPart([this, &bHasMeshParts](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+		ForEachMeshPart([this, &bHasMeshParts](verse::mesh_part& MeshPart, const FProperty& Property)
 		{
 			bHasMeshParts = true;
-			const FName MeshPartName = *ObjectProperty.GetAuthoredName();
+			const FName MeshPartName = *Property.GetAuthoredName();
 			MeshPart.OnInitializedInternal(this, MeshPartName);
 			return EVisitResult::Continue;
 		});
@@ -1303,7 +1304,7 @@ namespace verse {
 	// Per-instance caching costs memory on every mesh_component for class-identical data; per-class
 	// caching needs invalidation on Verse class reinstancing or the FProperty pointers dangle. Worth
 	// doing if it shows in a profile - this is on the per-hit query path via FindMeshPartsForPhysicsObject.
-	void mesh_component::ForEachMeshPart(TFunctionRef<EVisitResult(verse::mesh_part&, const FObjectProperty&)> Lambda)
+	void mesh_component::ForEachMeshPart(TFunctionRef<EVisitResult(verse::mesh_part&, const FProperty&)> Lambda)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::ForEachMeshPart);
 
@@ -1312,17 +1313,39 @@ namespace verse {
 		{
 			for (TFieldIterator<FProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
 			{
-				if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(*It))
-				{
-					if (ObjectProperty->PropertyClass->IsChildOf<verse::mesh_part>())
+				const FProperty* Property = *It;
+				auto ExtractMeshPartPropertyValue = [this, Property] -> mesh_part* {
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+					if (const FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(Property))
 					{
-						if (verse::mesh_part* MeshPart = Cast<mesh_part>(ObjectProperty->GetObjectPropertyValue_InContainer(this)))
+						if (Verse::VClass* VerseClass = VerseProperty->Type.Get().DynamicCast<Verse::VClass>())
 						{
-							if (Lambda(*MeshPart, *ObjectProperty) == EVisitResult::Stop)
+							if (UClass* PropertyClass = VerseClass->GetUEType<UClass>())
 							{
-								return;
+								if (PropertyClass->IsChildOf<mesh_part>())
+								{
+									return Cast<mesh_part>(VerseProperty->GetVersePropertyValue_InContainer<TNonNullPtr<UObject>>(this).Get());
+								}
 							}
 						}
+					}
+#endif
+#if !WITH_VERSE_VM
+					if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+					{
+						if (ObjectProperty->PropertyClass->IsChildOf<mesh_part>())
+						{
+							return Cast<mesh_part>(ObjectProperty->GetObjectPtrPropertyValue_InContainer(this));
+						}
+					}
+#endif
+					return nullptr;
+				};
+				if (verse::mesh_part* MeshPart = ExtractMeshPartPropertyValue())
+				{
+					if (Lambda(*MeshPart, *Property) == EVisitResult::Stop)
+					{
+						return;
 					}
 				}
 			}
@@ -1335,7 +1358,7 @@ namespace verse {
 		TArray<TNonNullPtr<verse::mesh_part>> Result;
 
 		// Because we don't have a cached mesh_part array (like Materials does), there's not a nice way to know how many mesh_part's there are before iterating
-		const_cast<mesh_component*>(this)->ForEachMeshPart([&Result](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+		const_cast<mesh_component*>(this)->ForEachMeshPart([&Result](verse::mesh_part& MeshPart, const FProperty&)
 		{
 			Result.Add(&MeshPart);
 			return EVisitResult::Continue;

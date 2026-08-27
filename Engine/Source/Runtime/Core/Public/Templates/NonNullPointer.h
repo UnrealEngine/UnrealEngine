@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
@@ -29,6 +30,7 @@ template<typename ObjectType>
 class TNonNullPtr
 {
 public:
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
 
 	/**
 	 * Start as uninitialized, so it can be used as a member variable and set during later object initialization

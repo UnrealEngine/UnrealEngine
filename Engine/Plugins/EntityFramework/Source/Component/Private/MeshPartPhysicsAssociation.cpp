@@ -148,7 +148,7 @@ namespace verse
 		// Visits the mesh_part properties the component's class declares. This used to repeat that
 		// class-chain walk here rather than calling ForEachMeshPart. Note ForEachMeshPart is itself
 		// uncached, so the walk still happens per query result - see the TODO on it.
-		MeshComponent->ForEachMeshPart([&MeshParts, &PhysicsObject, ShapeIndex](verse::mesh_part& VisitedMeshPart, const FObjectProperty&)
+		MeshComponent->ForEachMeshPart([&MeshParts, &PhysicsObject, ShapeIndex](verse::mesh_part& VisitedMeshPart, const FProperty&)
 		{
 			verse::mesh_part* MeshPart = &VisitedMeshPart;
 			for (const FPerBodyAccessor PerBody : GetBodies(MeshPart))

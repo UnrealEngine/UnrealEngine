@@ -184,7 +184,7 @@ namespace verse {
 		// Iterates over each mesh part. The lambda returns EVisitResult::Continue to keep iterating, or EVisitResult::Stop to break out early.
 		// Prefer this to GetMeshParts when the parts are only being visited: it builds no array, and the
 		// visitor is only ever called during the visit, so TFunctionRef keeps the lambda off the heap.
-		UE_API void ForEachMeshPart(TFunctionRef<EVisitResult(verse::mesh_part&, const FObjectProperty&)> Lambda);
+		UE_API void ForEachMeshPart(TFunctionRef<EVisitResult(verse::mesh_part&, const FProperty&)> Lambda);
 
 #if WITH_EDITOR
 
