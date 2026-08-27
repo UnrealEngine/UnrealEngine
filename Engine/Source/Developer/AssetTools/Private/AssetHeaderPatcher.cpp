@@ -1891,6 +1891,22 @@ bool FAssetHeaderPatcherInner::DoPatch(FString& InOutString)
 			return false;
 		};
 
+	// Attempt a direct replacement when given "ClassName'ObjectName'" because FCoreRedirectObjectName does not handle "ClassName'ObjectName'"
+	{
+		FString ClassPath;
+		FString ObjectPath;
+		if (FPackageName::ParseExportTextPath(InOutString, &ClassPath, &ObjectPath))
+		{
+			const bool bPatchedClassPath = DoPatch(ClassPath);
+			const bool bPatchedObjectPath = DoPatch(ObjectPath);
+			if (bPatchedClassPath || bPatchedObjectPath)
+			{
+				InOutString = FString::Printf(TEXT("%s'%s'"), *ClassPath, *ObjectPath);
+				return true;
+			}
+		}
+	}
+
 	// Attempt a direct replacement
 	if (RedirectString(InOutString, InOutString))
 	{
