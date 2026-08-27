@@ -4,6 +4,7 @@
 
 #include "Entity.h"
 #include "Logging/MessageLog.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "TransformEntityComponent.h"
 #include "MeshEntityComponent.h"
@@ -28,18 +29,11 @@ namespace verse
 
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 		checkf(TransformComponent.IsValid(), TEXT("This component is expecting a transform_component"));
-
-		{
-			FUpdateDependencies Deps;
-			Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
-			UpdateTransformConnector = FExecutionManager::Get().RegisterObject(this, (TUObjectExecuteFn)&ThisClass::UpdateTransform, Deps);
-		}
 	}
 
 	void render_settings_volume_component::OnUninitializingInternal()
 	{
 		TransformComponent.Reset();
-		FExecutionManager::Get().Unregister(UpdateTransformConnector);
 
 		Super::OnUninitializingInternal();
 	}
@@ -48,11 +42,21 @@ namespace verse
 	{
 		Super::OnAddedToSceneInternal();
 
+		// Consumes the finalized entity transform right after the TransformComputation graph
+		FUpdateDependencies Deps;
+		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+		UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, (TUObjectExecuteFn)&ThisClass::UpdateTransform, Deps);
+
 		UpdateAllProperties();
 	}
 
 	void render_settings_volume_component::OnRemovingFromSceneInternal()
 	{
+		if (UpdateTransformConnector.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(UpdateTransformConnector);
+		}
+
 		if (PostProcessComponent)
 		{
 			if (PostProcessComponent->GetOwner())

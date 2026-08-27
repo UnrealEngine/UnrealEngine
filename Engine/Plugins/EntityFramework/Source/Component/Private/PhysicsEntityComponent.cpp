@@ -3,6 +3,7 @@
 
 #include "Chaos/PhysicsObjectInterface.h"
 #include "Entity.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "MeshEntityComponent.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
@@ -179,27 +180,34 @@ void physics_component::UpdateImplState()
 
 void UPhysicsEntityComponent_Implementation::Initialize()
 {
-	verse::physics_component* PhysicsComponent = GetPhysicsComponent();
-	if (PhysicsComponent && PhysicsComponent->TransformComponent)
-	{
-		FUpdateDependencies Deps;
-		Deps.RunAfter.Add(PhysicsComponent->TransformComponent->GetTransformChangedConnector());
-		UpdateBodyInstanceTransformConnector = FExecutionManager::Get().RegisterObject(this, &UPhysicsEntityComponent_Implementation::UpdateBodyInstanceTransform, Deps);
-	}
 }
 
 void UPhysicsEntityComponent_Implementation::Uninitialize()
 {
-	FExecutionManager::Get().Unregister(UpdateBodyInstanceTransformConnector);
 }
 
 void UPhysicsEntityComponent_Implementation::AddToWorld()
 {
 	InitBodyInstance();
+
+	// The body instance receives the finalized entity transform before the physics simulation consumes it.
+	// UpdateImplState can call AddToWorld again while the connector is still registered.
+	verse::physics_component* PhysicsComponent = GetPhysicsComponent();
+	if (PhysicsComponent && PhysicsComponent->TransformComponent && !UpdateBodyInstanceTransformConnector.IsConnected())
+	{
+		FUpdateDependencies Deps;
+		Deps.SignaledBy.Add(PhysicsComponent->TransformComponent->GetTransformChangedConnector());
+		UpdateBodyInstanceTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &UPhysicsEntityComponent_Implementation::UpdateBodyInstanceTransform, Deps);
+	}
 }
 
 void UPhysicsEntityComponent_Implementation::RemoveFromWorld()
 {
+	if (UpdateBodyInstanceTransformConnector.IsConnected())
+	{
+		FExecutionManager::Get().Unregister(UpdateBodyInstanceTransformConnector);
+	}
+
 	TermBodyInstance();
 }
 

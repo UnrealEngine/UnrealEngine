@@ -8,6 +8,7 @@
 #include "Engine/DecalActor.h"
 #include "Entity.h"
 #include "EntityTypedElementSupport.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TransformEntityComponent.h"
@@ -27,16 +28,11 @@ namespace verse
 
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 		checkf(TransformComponent.IsValid(), TEXT("This decal component is expecting a transform component"));
-	
-		FUpdateDependencies Deps;
-		Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
-		UpdateTransformConnector = FExecutionManager::Get().RegisterObject(this, &ThisClass::UpdateTransform, Deps);
 	}
 
 	void decal_component::OnUninitializingInternal()
 	{
 		TransformComponent.Reset();
-		FExecutionManager::Get().Unregister(UpdateTransformConnector);
 
 		Super::OnUninitializingInternal();
 	}
@@ -44,6 +40,11 @@ namespace verse
 	void decal_component::OnAddedToSceneInternal()
 	{
 		Super::OnAddedToSceneInternal();
+
+		// Consumes the finalized entity transform right after the TransformComputation graph
+		FUpdateDependencies Deps;
+		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+		UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &ThisClass::UpdateTransform, Deps);
 
 		if (GetWorldChecked()->GetNetMode() != NM_DedicatedServer)
 		{
@@ -123,6 +124,11 @@ namespace verse
 
 	void decal_component::OnRemovingFromSceneInternal()
 	{
+		if (UpdateTransformConnector.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(UpdateTransformConnector);
+		}
+
 		if (DecalProxyActor)
 		{
 			GetWorldChecked()->DestroyActor(DecalProxyActor.Get());

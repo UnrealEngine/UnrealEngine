@@ -5,6 +5,7 @@
 #include "Entity.h"
 #include "EntityReplicationUtil.h"
 #include "EntityTypedElementSupport.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "TransformEntityComponent.h"
 
@@ -568,16 +569,11 @@ void particle_system_component::OnInitializedInternal()
 
 	TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 	checkf(TransformComponent.IsValid(), TEXT("This particle system component is expecting a transform component"));
-
-	FUpdateDependencies Deps;
-	Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
-	UpdateTransformConnector = FExecutionManager::Get().RegisterObject(this, &particle_system_component::UpdateTransform, Deps);
 }
 
 void particle_system_component::OnUninitializingInternal()
 {
 	TransformComponent.Reset();
-	FExecutionManager::Get().Unregister(UpdateTransformConnector);
 
 	Super::OnUninitializingInternal();
 }
@@ -585,6 +581,11 @@ void particle_system_component::OnUninitializingInternal()
 void particle_system_component::OnAddedToSceneInternal()
 {
 	Super::OnAddedToSceneInternal();
+
+	// Consumes the finalized entity transform right after the TransformComputation graph
+	FUpdateDependencies Deps;
+	Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+	UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &particle_system_component::UpdateTransform, Deps);
 
 	bool bIsDedicatedServer = GetWorldChecked()->GetNetMode() == NM_DedicatedServer;
 	if (bWantsImplementation.Get() && !bIsDedicatedServer)
@@ -661,6 +662,11 @@ void particle_system_component::OnAddedToSceneInternal()
 
 void particle_system_component::OnRemovingFromSceneInternal()
 {
+	if (UpdateTransformConnector.IsConnected())
+	{
+		FExecutionManager::Get().Unregister(UpdateTransformConnector);
+	}
+
 	if (ParticleSystemProxy)
 	{
 #if WITH_EDITOR

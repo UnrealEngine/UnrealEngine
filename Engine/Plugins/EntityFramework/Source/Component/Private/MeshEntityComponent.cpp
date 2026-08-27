@@ -226,15 +226,7 @@ namespace verse {
 		// Signals raised later in the frame are consumed at the next frame's window.
 		FUpdateDependencies Deps;
 		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
-		const UWorld* World = GetWorld();
-		if (UWorldExecutionSubsystem* ExecutionSubsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr)
-		{
-			UpdateMeshTransformConnector = ExecutionSubsystem->GetPrePhysicsTransformUpdated()->RegisterObject(this, &mesh_component::UpdateMeshTransform, Deps);
-		}
-		else
-		{
-			UpdateMeshTransformConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::UpdateMeshTransform, Deps);
-		}
+		UpdateMeshTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &mesh_component::UpdateMeshTransform, Deps);
 
 		if (Impl)
 		{

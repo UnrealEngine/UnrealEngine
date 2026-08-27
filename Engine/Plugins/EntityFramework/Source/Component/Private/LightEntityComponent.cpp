@@ -8,6 +8,7 @@
 #include "Engine/TextureLightProfile.h"
 #include "Entity.h"
 #include "EntityTypedElementSupport.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "Logging/MessageLog.h"
 #include "Materials/MaterialInterface.h"
@@ -32,16 +33,11 @@ namespace verse
 
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 		checkf(TransformComponent.IsValid(), TEXT("This light component is expecting a transform component"));
-
-		FUpdateDependencies Deps;
-		Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
-		UpdateTransformConnector = FExecutionManager::Get().RegisterObject(this, &ThisClass::UpdateTransform, Deps);
 	}
 
 	void light_component::OnUninitializingInternal()
 	{
 		TransformComponent.Reset();
-		FExecutionManager::Get().Unregister(UpdateTransformConnector);
 
 		Super::OnUninitializingInternal();
 	}
@@ -49,6 +45,11 @@ namespace verse
 	void light_component::OnAddedToSceneInternal()
 	{
 		Super::OnAddedToSceneInternal();
+
+		// Consumes the finalized entity transform right after the TransformComputation graph
+		FUpdateDependencies Deps;
+		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+		UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &ThisClass::UpdateTransform, Deps);
 
 		LightProxy = CreateProxyLightActor();
 
@@ -99,6 +100,11 @@ namespace verse
 
 	void light_component::OnRemovingFromSceneInternal()
 	{
+		if (UpdateTransformConnector.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(UpdateTransformConnector);
+		}
+
 		if (LightProxy)
 		{
 			GetWorldChecked()->DestroyActor(LightProxy.Get());

@@ -3,6 +3,7 @@
 #include "TransformComponentBridge.h"
 #include "Components/SceneComponent.h"
 #include "Entity.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GameFramework/Actor.h"
 #include "SpatialMath/Vector3.h"
@@ -55,16 +56,19 @@ void FTransformComponentBridge::Bind()
 		if (CVar_AllowEntityToActorOnClient || (Actor && Actor->HasAuthority()))
 		{
 			TWeakPtr<FTransformComponentBridge> LocalWeakThis(SharedThis(this));
-			FUpdateDependencies Deps;
-			Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
-			UpdateTransformConnector = FExecutionManager::Get().RegisterFunction(TEXT("TransformBridgeComponent.UpdateTransformConnector"), [LocalWeakThis](float DT)
+			TExecuteFn UpdateTransformFn = [LocalWeakThis](float DT)
 				{
 					TSharedPtr<FTransformComponentBridge> LocalSharedThis = LocalWeakThis.Pin();
 					if (LocalSharedThis.IsValid())
 					{
 						LocalSharedThis->OnEntityComponentTransformChanged();
 					}
-				}, Deps);
+				};
+
+			// Pushes the finalized entity transform onto the bound scene component right after the TransformComputation graph
+			FUpdateDependencies Deps;
+			Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+			UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(SceneComponent->GetWorld()).RegisterFunction(TEXT("TransformBridgeComponent.UpdateTransformConnector"), MoveTemp(UpdateTransformFn), Deps);
 		}
 	}
 }

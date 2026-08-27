@@ -5,6 +5,7 @@
 #include "AudioDevice.h"
 #include "Entity.h"
 #include "EntityTypedElementSupport.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -27,18 +28,11 @@ namespace verse
 
 		// TODO: Do we want to do validation that the sound has spatialization enabled if the transform is added?
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
-		if (TransformComponent.IsValid())
-		{
-			FUpdateDependencies Deps;
-			Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
-			UpdateTransformConnector = FExecutionManager::Get().RegisterObject(this, &sound_component::UpdateTransform, Deps);
-		}
 	}
 
 	void sound_component::OnUninitializingInternal()
 	{
 		TransformComponent.Reset();
-		FExecutionManager::Get().Unregister(UpdateTransformConnector);
 
 		Super::OnUninitializingInternal();
 	}
@@ -48,6 +42,14 @@ namespace verse
 		component::OnAddedToSceneInternal();
 
 		const TNotNull<UWorld*> World = GetWorldChecked();
+
+		// Consumes the finalized entity transform right after the TransformComputation graph
+		if (TransformComponent.IsValid())
+		{
+			FUpdateDependencies Deps;
+			Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+			UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(World).RegisterObject(this, &sound_component::UpdateTransform, Deps);
+		}
 
 		const bool bIsDedicatedServer = World->GetNetMode() == NM_DedicatedServer;
 
@@ -117,6 +119,11 @@ namespace verse
 
 	void sound_component::OnRemovingFromSceneInternal()
 	{
+		if (UpdateTransformConnector.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(UpdateTransformConnector);
+		}
+
 		if (SoundProxy)
 		{
 			GetWorldChecked()->DestroyActor(SoundProxy.Get());

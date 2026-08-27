@@ -15,6 +15,7 @@
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "TransformEntityComponent.h"
 
@@ -936,9 +937,10 @@ void replication_component::RegisterTransformConnector()
 {
 	if (CachedTransformComponent && !OnTransformChangedConnector.IsConnected())
 	{
+		// Marks the entity net-dirty right after the TransformComputation graph
 		FUpdateDependencies Deps;
-		Deps.RunAfter.Add(CachedTransformComponent->GetTransformChangedConnector());
-		OnTransformChangedConnector = FExecutionManager::Get().RegisterObject(this, &replication_component::OnTransformChanged, Deps);
+		Deps.SignaledBy.Add(CachedTransformComponent->GetTransformChangedConnector());
+		OnTransformChangedConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &replication_component::OnTransformChanged, Deps);
 	}
 }
 

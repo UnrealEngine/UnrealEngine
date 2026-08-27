@@ -6,6 +6,7 @@
 #include "Engine/Font.h"
 #include "Entity.h"
 #include "EntityTypedElementSupport.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "TimerManager.h"
 #include "TransformEntityComponent.h"
@@ -258,9 +259,10 @@ namespace verse
 
 			if (TransformComponent.IsValid())
 			{
+				// Consumes the finalized entity transform right after the TransformComputation graph
 				FUpdateDependencies Deps;
-				Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
-				UpdateTransformConnector = FExecutionManager::Get().RegisterObject(this, &text_display_component::UpdateTransform, Deps);
+				Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+				UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(World).RegisterObject(this, &text_display_component::UpdateTransform, Deps);
 			}
 		}
 	}
