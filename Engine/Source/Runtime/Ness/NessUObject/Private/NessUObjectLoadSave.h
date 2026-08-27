@@ -115,8 +115,7 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 // Owns the serialized packet bytes and knows their section layout. Callers ask for a specific
 // section (GetSchemas/GetValueStream/...); each accessor returns a fresh reader/view that is
-// valid for as long as this packet is alive. The section table-of-contents must be parsed
-// (ReadSectionToc) before any accessor is used.
+// valid for as long as this packet is alive.
 class FUObjectPacket
 {
 public:
@@ -131,12 +130,7 @@ public:
 	operator		FBufferType& ()			{ return Data; }
 	operator		FMemoryView () const	{ return FMemoryView(Data); }
 
-	// Walks the blob once to record each section's offset. Idempotent. Call before using any accessor.
-	// Note that UObjectPackets can only have stable names.
-	void			ReadSectionToc()				{ Toc.Read(FMemoryView(Data), ESchemaFormat::StableNames); }
-
 	// Section accessors. Each returns a reader/view into the owned buffer positioned at that section.
-	// @pre ReadSectionToc has to be called before any of these accessors.
 	FMemoryView		GetSchemas() const;
 	FMemoryView		GetNameStream() const;
 	FMemoryView		GetValueStream() const;
@@ -148,11 +142,7 @@ private:
 					FUObjectPacket(const FUObjectPacket&) = delete;
 					FUObjectPacket& operator = (const FUObjectPacket&) = delete;
 
-	const uint8*	DataBegin() const				{ return Data.GetData(); }
-	const uint8*	DataEnd() const					{ return Data.GetData() + Data.Num(); }
-
 	FBufferType			Data;
-	// Table Of Contents
 	FUObjectPacketToc	Toc;
 };
 
