@@ -144,6 +144,25 @@ bool FGatherTextExcludePath::Validate(const bool bIsEngineTarget, FText& OutErro
 	return true;
 }
 
+bool FGatherTextPathFilter::Validate(const bool bIsEngineTarget, FText& OutError) const
+{
+	if (Pattern.IsEmpty())
+	{
+		OutError = LOCTEXT("PathFilterEmptyError", "Path filter not specified. Use \".\" to specify the root directory.");
+		return false;
+	}
+
+	if (!Pattern.Contains(TEXT("*")))
+	{
+		OutError = FilterType == EGatherTextPathFilterType::Include
+			? LOCTEXT("PathFilterIncludeNoWildcardError", "Include filter does not specify a wild card (\"*\"). Append \"*\" or only the file at the exact specified directory will be gathered from.")
+			: LOCTEXT("PathFilterExcludeNoWildcardError", "Exclude filter does not specify a wild card (\"*\"). Append \"*\" or only the file at the exact specified directory will be excluded.");
+		return false;
+	}
+
+	return true;
+}
+
 bool FGatherTextFileExtension::Validate(const bool bIsEngineTarget, FText& OutError) const
 {
 	if (Pattern.IsEmpty())

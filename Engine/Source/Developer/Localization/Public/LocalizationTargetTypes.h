@@ -100,6 +100,31 @@ struct FGatherTextExcludePath
 	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
+UENUM()
+enum class EGatherTextPathFilterType : uint8
+{
+	Include,
+	Exclude,
+};
+
+/** An include or exclude path filter within an ordered filter list, where the last entry matching a path wins. */
+USTRUCT()
+struct FGatherTextPathFilter
+{
+	GENERATED_BODY()
+
+	UPROPERTY(config)
+	EGatherTextPathFilterType FilterType = EGatherTextPathFilterType::Include;
+
+	UPROPERTY(config)
+	ELocalizationGatherPathRoot PathRoot = ELocalizationGatherPathRoot::Auto;
+
+	UPROPERTY(config)
+	FString Pattern;
+
+	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+};
+
 USTRUCT()
 struct FGatherTextFileExtension
 {
@@ -184,6 +209,10 @@ struct FGatherTextFromTextFilesConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	TArray<FGatherTextExcludePath> ExcludePathWildcards;
 
+	/* Ordered include and exclude filters for text file paths, where the last entry matching a path wins. */
+	UPROPERTY(config)
+	TArray<FGatherTextPathFilter> PathFilters;
+
 	/* Text files whose names match these wildcard patterns may be parsed for text to gather. */
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	TArray<FGatherTextFileExtension> FileExtensions;
@@ -228,6 +257,10 @@ struct FGatherTextFromPackagesConfiguration
 	/* Packages whose paths match these wildcard patterns will be excluded from gathering. */
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	TArray<FGatherTextExcludePath> ExcludePathWildcards;
+
+	/* Ordered include and exclude filters for package paths, where the last entry matching a path wins. */
+	UPROPERTY(config)
+	TArray<FGatherTextPathFilter> PathFilters;
 
 	/* Packages whose names match these wildcard patterns may be processed for text to gather. */
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
@@ -314,6 +347,10 @@ struct FGatherTextFromVerseConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	TArray<FGatherTextExcludePath> ExcludePathWildcards;
 
+	/* Ordered include and exclude filters for Verse file paths, where the last entry matching a path wins. */
+	UPROPERTY(config)
+	TArray<FGatherTextPathFilter> PathFilters;
+
 	/* Additional named Verse projects to gather localization from. */
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	TArray<FString> VerseProjects;
@@ -347,6 +384,10 @@ struct FGatherTextFromMetaDataConfiguration
 	/* Metadata from source files whose paths match these wildcard patterns will be excluded from gathering. */
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	TArray<FGatherTextExcludePath> ExcludePathWildcards;
+
+	/* Ordered include and exclude filters for source file paths, where the last entry matching a path wins. */
+	UPROPERTY(config)
+	TArray<FGatherTextPathFilter> PathFilters;
 
 	/* Specifications for how to gather text from specific metadata keys. */
 	UPROPERTY(config, EditAnywhere, Category = "MetaData")
