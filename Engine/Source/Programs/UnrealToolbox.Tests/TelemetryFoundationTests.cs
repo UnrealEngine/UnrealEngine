@@ -71,6 +71,7 @@ namespace UnrealToolbox.Tests
 				["deploymentId"] = @"C:\Users\someone\tool",
 				["rawException"] = "System.Exception: token=secret",
 				["durationMs"] = 123,
+				["installedToolCount"] = 2,
 			};
 
 			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(properties);
@@ -78,6 +79,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("horde", redactedProperties["sourceKind"]);
 			Assert.Equal("unreal-toolbox", redactedProperties["toolId"]);
 			Assert.Equal(123, redactedProperties["durationMs"]);
+			Assert.Equal(2, redactedProperties["installedToolCount"]);
 			Assert.False(redactedProperties.ContainsKey("deploymentId"));
 			Assert.False(redactedProperties.ContainsKey("rawException"));
 		}

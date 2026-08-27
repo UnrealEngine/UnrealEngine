@@ -170,11 +170,11 @@ namespace UnrealToolbox.Tests
 			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
 		}
 
-		ToolCatalog CreateCatalog(IProcessRunner processRunner)
+		ToolCatalog CreateCatalog(IProcessRunner processRunner, params IToolMarketplace[] marketplaces)
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, processRunner: processRunner);
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, processRunner: processRunner);
 		}
 
 		static IReadOnlyList<ToolboxTelemetryEvent> GetCompletionEvents(CapturingTelemetry telemetry)
@@ -324,7 +324,7 @@ namespace UnrealToolbox.Tests
 			return await resultTask;
 		}
 
-		ToolCatalog CreateCatalogWithStateWriter(CatalogStateWriter stateWriter, Action? requestCleanup = null, ILogger<ToolCatalog>? logger = null)
+		ToolCatalog CreateCatalogWithStateWriter(CatalogStateWriter stateWriter, Action? requestCleanup = null, ILogger<ToolCatalog>? logger = null, IProcessRunner? processRunner = null)
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
@@ -339,7 +339,8 @@ namespace UnrealToolbox.Tests
 				_configFile,
 				_toolsDir,
 				requestCleanup: requestCleanup,
-				stateWriter: stateWriter);
+				stateWriter: stateWriter,
+				processRunner: processRunner);
 		}
 
 		ToolCatalog CreateCatalogWithMsiSeams(
@@ -1874,8 +1875,7 @@ namespace UnrealToolbox.Tests
 			DirectoryReference.CreateDirectory(previousDirectory);
 			FileReference.WriteAllText(FileReference.Combine(previousDirectory, "Toolbox.json"), "{}");
 			WriteState(new PersistedToolState(toolId, previousDeploymentId, SourceKind: ToolSourceKind.UnrealGameSync, SourceDetail: "UnrealGameSync"));
-			MarketplaceToolDeployment attempted = MakeMarketplaceDeployment(attemptedDeploymentId.ToString(), "2.0", directory =>
-				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}"));
+			MarketplaceToolDeployment attempted = MakeMarketplaceDeployment(attemptedDeploymentId.ToString(), "2.0");
 
 			await using ToolCatalog catalog = CreateCatalogWithStateWriter((_, _, _) => throw new IOException("The UGS state cannot be written."));
 			catalog.AutoUpdate = false;
@@ -1887,8 +1887,156 @@ namespace UnrealToolbox.Tests
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 
 			Assert.Equal(previousDeploymentId, item.Current?.Id);
+			Assert.Equal(previousDirectory, item.Current?.Dir);
 			Assert.Equal(attemptedDeploymentId, item.Pending?.Deployment?.Id);
 			Assert.Equal("The deployment state could not be saved.", item.LifecycleError);
+		}
+
+		[Fact]
+		public async Task UgsExternalUpdateDoesNotCreateToolboxDeploymentDirectory()
+		{
+			ToolId toolId = new ToolId("ugs-external-update");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001ae"));
+			ToolDeploymentId updatedDeploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001af"));
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs" } };
+			CurrentToolDeploymentInfo previous = new CurrentToolDeploymentInfo(previousDeploymentId, "11111111-1111-1111-1111-111111111111", null, config);
+			bool installCalled = false;
+			MarketplaceToolDeployment updated = MakeMarketplaceDeployment(updatedDeploymentId.ToString(), previous.Version, directory =>
+			{
+				Assert.Equal(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar), directory.FullName.TrimEnd(Path.DirectorySeparatorChar));
+				installCalled = true;
+			});
+
+			await using ToolCatalog catalog = CreateCatalog();
+			catalog.AutoUpdate = false;
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			ApplyAndFlush(catalog, MakeTool(toolId, "Externally Managed UGS Tool", current: previous, latest: updated, source: source));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.True(installCalled);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(updatedDeploymentId, current.Id);
+			Assert.Null(current.Dir);
+			Assert.Same(config, current.Config);
+			Assert.False(DirectoryReference.Exists(_toolsDir));
+		}
+
+		[Fact]
+		public async Task UgsExternalUninstallRunsWithoutToolboxDeploymentDirectory()
+		{
+			ToolId toolId = new ToolId("ugs-external-uninstall");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001b0"));
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentId, "11111111-1111-1111-1111-111111111111", null,
+				new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs", Arguments = new List<string> { "tools", "-Uninstall=11111111-1111-1111-1111-111111111111" } } });
+			RecordingProcessRunner processRunner = new RecordingProcessRunner();
+			await using ToolCatalog catalog = CreateCatalog(processRunner);
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			ApplyAndFlush(catalog, MakeTool(toolId, "Externally Managed UGS Tool", current: current, source: source));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.NotNull(processRunner.AwaitableLaunch);
+			Assert.Null(item.Current);
+			Assert.False(DirectoryReference.Exists(_toolsDir));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyUgsUpdatePreservesRemovalAndLeavesExistingFilesUntouched(bool restartBeforeRemoval)
+		{
+			// Old synthetic folders do not make UGS installations Toolbox-owned.
+			ToolId toolId = new ToolId("legacy-ugs-update-remove");
+			ToolDeploymentId previousId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001b4"));
+			ToolDeploymentId updatedId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001b5"));
+			string toolGuid = "11111111-1111-1111-1111-111111111111";
+			DirectoryReference legacyDirectory = DirectoryReference.Combine(_toolsDir, toolId.ToString(), previousId.ToString());
+			DirectoryReference updatedDirectory = DirectoryReference.Combine(_toolsDir, toolId.ToString(), updatedId.ToString());
+			DirectoryReference.CreateDirectory(legacyDirectory);
+			FileReference legacyManifest = FileReference.Combine(legacyDirectory, "Toolbox.json");
+			string manifest = "{\"hidden\":true,\"uninstallCommand\":{\"fileName\":\"ugs\"}}";
+			FileReference.WriteAllText(legacyManifest, manifest);
+			FileReference sentinel = FileReference.Combine(legacyDirectory, "settings.ini");
+			FileReference.WriteAllText(sentinel, "preserve legacy tool data");
+			FileReference.WriteAllText(_configFile, JsonSerializer.Serialize(new
+			{
+				autoUpdate = false,
+				items = new[]
+				{
+					new
+					{
+						id = toolId.ToString(),
+						name = "Legacy UGS Tool",
+						current = new { id = previousId.ToString(), version = toolGuid },
+						sourceKind = ToolSourceKind.UnrealGameSync,
+						sourceDetail = "UnrealGameSync",
+					}
+				}
+			}));
+
+			bool updateCalled = false;
+			MarketplaceToolDeployment updated = MakeMarketplaceDeployment(updatedId.ToString(), toolGuid, _ => updateCalled = true);
+			RecordingProcessRunner processRunner = new RecordingProcessRunner();
+			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
+
+			void AssertLegacyFilesUntouched(ToolCatalog catalog)
+			{
+				Assert.True(catalog.CleanupOnce());
+				Assert.Equal(manifest, FileReference.ReadAllText(legacyManifest));
+				Assert.Equal("preserve legacy tool data", FileReference.ReadAllText(sentinel));
+				Assert.False(DirectoryReference.Exists(updatedDirectory));
+			}
+
+			async Task VerifyRemovalAsync(ToolCatalog catalog)
+			{
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				Assert.Null(Assert.IsType<CurrentToolDeploymentInfo>(item.Current).Dir);
+				item.Uninstall();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+				CapturedLaunch launch = Assert.IsType<CapturedLaunch>(processRunner.AwaitableLaunch);
+				Assert.Equal(OperatingSystem.IsWindows() ? "ugs.exe" : "ugs", Path.GetFileName(launch.Executable));
+				Assert.Equal(new[] { "tools", $"-Uninstall={toolGuid}" }, launch.Arguments);
+				Assert.Null(item.Current);
+				Assert.Null(item.Pending);
+				AssertLegacyFilesUntouched(catalog);
+			}
+
+			{
+				await using ToolCatalog catalog = CreateCatalog(processRunner, marketplace);
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				CurrentToolDeploymentInfo previous = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+				Assert.Equal(legacyDirectory, previous.Dir);
+				Assert.NotNull(previous.Config.UninstallCommand);
+				ApplyAndFlush(catalog, MakeTool(toolId, "Legacy UGS Tool", latest: updated, source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+
+				item.Install();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+				Assert.True(updateCalled);
+				Assert.Null(item.Pending);
+				CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+				Assert.Equal(updatedId, current.Id);
+				Assert.Same(previous.Config.UninstallCommand, current.Config.UninstallCommand);
+				Assert.Null(current.Dir);
+				Assert.Null(processRunner.AwaitableLaunch);
+				AssertLegacyFilesUntouched(catalog);
+				if (!restartBeforeRemoval)
+				{
+					await VerifyRemovalAsync(catalog);
+				}
+			}
+
+			if (restartBeforeRemoval)
+			{
+				await using ToolCatalog restartedCatalog = CreateCatalog(processRunner, marketplace);
+				await VerifyRemovalAsync(restartedCatalog);
+			}
 		}
 
 		[Fact]
@@ -1923,7 +2071,7 @@ namespace UnrealToolbox.Tests
 			Assert.False(File.Exists(Path.Combine(ManagedToolStorage.GetToolDirectory(_toolsDir.FullName, toolId).FullName, ManagedToolStorage.MarkerFileName)));
 			Assert.True(catalog.CleanupOnce());
 			Assert.True(Directory.Exists(item.Current?.Dir?.FullName));
-			Assert.False(Directory.Exists(staleDirectory.FullName));
+			Assert.True(Directory.Exists(staleDirectory.FullName));
 		}
 
 		[Fact]
@@ -1964,7 +2112,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task UgsCleanupPreservesActivePendingDeployment()
+		public async Task UgsCleanupPreservesPendingAndLegacyDeployments()
 		{
 			ToolId toolId = new ToolId("ugs-pending-cleanup");
 			ToolDeploymentId pendingDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000137"));
@@ -1997,14 +2145,14 @@ namespace UnrealToolbox.Tests
 			Assert.True(Directory.Exists(pendingDirectory.FullName));
 			Assert.True(catalog.CleanupOnce());
 			Assert.True(Directory.Exists(pendingDirectory.FullName));
-			Assert.False(Directory.Exists(staleDirectory.FullName));
+			Assert.True(Directory.Exists(staleDirectory.FullName));
 
 			releaseExtract.TrySetResult();
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 		}
 
 		[Fact]
-		public async Task UgsCleanupPreservesUnknownDeploymentChildren()
+		public async Task UgsCleanupLeavesAllDeploymentChildrenUntouched()
 		{
 			ToolId toolId = new ToolId("ugs-unknown-cleanup-children");
 			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000141"));
@@ -2038,8 +2186,8 @@ namespace UnrealToolbox.Tests
 			Assert.True(catalog.CleanupOnce());
 			Assert.True(Directory.Exists(currentDirectory.FullName));
 			Assert.True(Directory.Exists(pendingDirectory.FullName));
-			Assert.False(Directory.Exists(obsoleteDirectory.FullName));
-			Assert.False(Directory.Exists(deadDirectory.FullName));
+			Assert.True(Directory.Exists(obsoleteDirectory.FullName));
+			Assert.True(Directory.Exists(deadDirectory.FullName));
 			Assert.Equal("do not delete", File.ReadAllText(unknownSentinel));
 			Assert.Equal("do not delete", File.ReadAllText(unknownDeadSentinel));
 		}
@@ -2057,8 +2205,7 @@ namespace UnrealToolbox.Tests
 				"1.0",
 				previousDirectory,
 				new ToolConfig { UninstallCommand = new ToolCommand { FileName = $"missing-ugs-uninstall-{Guid.NewGuid():N}.exe" } });
-			MarketplaceToolDeployment updated = MakeMarketplaceDeployment(updatedDeploymentId.ToString(), "2.0", directory =>
-				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}"));
+			MarketplaceToolDeployment updated = MakeMarketplaceDeployment(updatedDeploymentId.ToString(), "2.0");
 
 			await using ToolCatalog catalog = CreateCatalog();
 			catalog.AutoUpdate = false;
@@ -2286,23 +2433,35 @@ namespace UnrealToolbox.Tests
 			// A pin controls ordering only. It must not leave a dead card after the last usable deployment is removed.
 			ToolId toolId = new ToolId("pinned-unavailable-tool");
 			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			TaskCompletionSource commandStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<int> commandExitCode = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+			RecordingProcessRunner processRunner = new RecordingProcessRunner(new ControlledProcessHandle(commandStarted, commandExitCode));
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "uninstall.exe" } };
 
-			await using ToolCatalog catalog = CreateCatalog();
-			ApplyAndFlush(catalog, MakeTool(toolId, "Pinned Unavailable Tool", current: MakeCurrent(), source: source));
+			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
+			await using ToolCatalog catalog = CreateCatalog(processRunner, marketplace);
+			ApplyAndFlush(catalog, MakeTool(toolId, "Pinned Unavailable Tool", current: MakeCurrent(config: config), source: source));
 			catalog.SetPinned(toolId, true);
 			catalog.UpdateMainThread();
 
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			Assert.True(item.IsPinned);
 			Assert.Null(item.Latest);
-			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
-			catalog.UpdateMainThread();
-
 			item.Uninstall();
-			FieldInfo deploymentTaskField = item.GetType().GetField("_deploymentTask", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
-			object? deploymentTask = deploymentTaskField.GetValue(item);
-			Assert.NotNull(deploymentTask);
-			await WaitForDeploymentTaskAsync(deploymentTask);
+			object deploymentTask = GetDeploymentTask(catalog, toolId);
+			try
+			{
+				await commandStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				// UGS can stop reporting the tool before its uninstall process finishes.
+				catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+				catalog.UpdateMainThread();
+				Assert.Same(item, Assert.Single(((IToolCatalog)catalog).Items));
+			}
+			finally
+			{
+				commandExitCode.TrySetResult(0);
+				await WaitForDeploymentTaskAsync(deploymentTask);
+			}
 			catalog.UpdateMainThread();
 
 			Assert.Empty(((IToolCatalog)catalog).Items);
@@ -2313,9 +2472,9 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task FailedUninstallRemainsVisibleAfterAuthoritativeRefresh()
+		public async Task FailedUgsUninstallRemainsVisibleWhileDiscoveryStillReportsInstalled()
 		{
-			// An unavailable tool is still installed until its uninstall command succeeds.
+			// A failed removal must retain the installation while UGS still reports it as installed.
 			ToolId toolId = new ToolId("failed-uninstall-tool");
 			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
 			ToolConfig config = new ToolConfig
@@ -2323,17 +2482,16 @@ namespace UnrealToolbox.Tests
 				UninstallCommand = new ToolCommand { FileName = $"missing-uninstall-{Guid.NewGuid():N}.exe" }
 			};
 
-			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
-			await using ToolCatalog catalog = CreateCatalog(marketplace);
-			ApplyAndFlush(catalog, MakeTool(toolId, "Failed Uninstall Tool", current: MakeCurrent(config: config), source: source));
-			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+			await using ToolCatalog catalog = CreateCatalog();
+			MarketplaceTool installedTool = MakeTool(toolId, "Failed Uninstall Tool", current: MakeCurrent(config: config), source: source);
+			catalog.SetMarketplaceTools(new[] { installedTool }, new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
 			catalog.UpdateMainThread();
 
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			item.Uninstall();
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 
-			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+			catalog.SetMarketplaceTools(new[] { installedTool }, new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
 			catalog.UpdateMainThread();
 
 			IToolCatalogItem retainedItem = Assert.Single(((IToolCatalog)catalog).Items);
@@ -2347,6 +2505,10 @@ namespace UnrealToolbox.Tests
 		{
 			ToolId toolId = new ToolId("uninstall-shutdown-race-tool");
 			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			TaskCompletionSource commandStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<int> commandExitCode = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+			RecordingProcessRunner processRunner = new RecordingProcessRunner(new ControlledProcessHandle(commandStarted, commandExitCode));
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "uninstall.exe" } };
 			TaskCompletionSource stateWriteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			TaskCompletionSource releaseStateWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			CatalogStateWriter stateWriter = async (file, data, cancellationToken) =>
@@ -2360,24 +2522,27 @@ namespace UnrealToolbox.Tests
 				FileReference.WriteAllBytes(file, data);
 			};
 
-			await using ToolCatalog catalog = CreateCatalogWithStateWriter(stateWriter);
-			ApplyAndFlush(catalog, MakeTool(toolId, "Uninstall Shutdown Race", current: MakeCurrent(), source: source));
+			await using ToolCatalog catalog = CreateCatalogWithStateWriter(stateWriter, processRunner: processRunner);
+			ApplyAndFlush(catalog, MakeTool(toolId, "Uninstall Shutdown Race", current: MakeCurrent(config: config), source: source));
 
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
-			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
-			catalog.UpdateMainThread();
 			item.Uninstall();
-			await stateWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
-
-			Task stopTask = catalog.StopAsync(CancellationToken.None);
 			try
 			{
+				await commandStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+				commandExitCode.TrySetResult(0);
+				await stateWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+				Task stopTask = catalog.StopAsync(CancellationToken.None);
 				Assert.False(stopTask.IsCompleted);
+				releaseStateWrite.TrySetResult();
+				await stopTask.WaitAsync(TimeSpan.FromSeconds(30));
 			}
 			finally
 			{
+				commandExitCode.TrySetResult(0);
 				releaseStateWrite.TrySetResult();
-				await stopTask.WaitAsync(TimeSpan.FromSeconds(30));
 			}
 		}
 
@@ -3239,6 +3404,173 @@ namespace UnrealToolbox.Tests
 			Assert.IsType<ArgumentException>(exception.InnerException);
 			Assert.Equal(state, FileReference.ReadAllText(_configFile));
 			Assert.False(DirectoryReference.Exists(_toolsDir));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PersistedUgsInstallationUsesPlatformUninstallCommand(bool hasLegacyDirectory)
+		{
+			ToolId toolId = new ToolId("ugs-external-persisted");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001b1"));
+			string toolGuid = "11111111-1111-1111-1111-111111111111";
+			DirectoryReference.CreateDirectory(_tempRoot);
+			DirectoryReference legacyDirectory = DirectoryReference.Combine(_toolsDir, toolId.ToString(), deploymentId.ToString());
+			if (hasLegacyDirectory)
+			{
+				DirectoryReference.CreateDirectory(legacyDirectory);
+				FileReference.WriteAllText(FileReference.Combine(legacyDirectory, "Toolbox.json"), "{\"uninstallCommand\":{\"fileName\":\"ugs\"}}");
+			}
+			string state = JsonSerializer.Serialize(new
+			{
+				items = new[]
+				{
+					new
+					{
+						id = toolId.ToString(),
+						name = "Externally Managed UGS Tool",
+						description = "Managed by UnrealGameSync",
+						current = new { id = deploymentId.ToString(), version = toolGuid },
+						sourceKind = ToolSourceKind.UnrealGameSync,
+						sourceDetail = "UnrealGameSync",
+					}
+				}
+			});
+			FileReference.WriteAllText(_configFile, state);
+
+			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+
+			Assert.Equal(hasLegacyDirectory ? legacyDirectory : null, current.Dir);
+			ToolCommand uninstallCommand = Assert.IsType<ToolCommand>(current.Config.UninstallCommand);
+			Assert.Equal(OperatingSystem.IsWindows() ? "ugs.exe" : "ugs", uninstallCommand.FileName);
+			Assert.Contains($"-Uninstall={toolGuid}", uninstallCommand.Arguments!);
+			Assert.Equal(hasLegacyDirectory, DirectoryReference.Exists(_toolsDir));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AuthoritativeUgsOmissionPrunesPersistedInstallationsWithoutDeletingFiles(bool hasLegacyDirectory)
+		{
+			ToolId toolId = new ToolId("stale-installed-ugs-tool");
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001b2"));
+			DirectoryReference legacyDirectory = DirectoryReference.Combine(_toolsDir, toolId.ToString(), deploymentId.ToString());
+			FileReference legacyManifest = FileReference.Combine(legacyDirectory, "Toolbox.json");
+			if (hasLegacyDirectory)
+			{
+				DirectoryReference.CreateDirectory(legacyDirectory);
+				FileReference.WriteAllText(legacyManifest, "{}");
+			}
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentId, "11111111-1111-1111-1111-111111111111", hasLegacyDirectory ? legacyDirectory : null, new ToolConfig());
+			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
+			await using (ToolCatalog original = CreateCatalog(marketplace))
+			{
+				original.AutoUpdate = false;
+				ApplyAndFlush(original, MakeTool(toolId, "Stale Installed UGS Tool", current: current, source: source));
+				original.SetPinned(toolId, true);
+				await SaveStateAsync(original);
+			}
+
+			await using (ToolCatalog reloaded = CreateCatalog(marketplace))
+			{
+				Assert.True(Assert.Single(((IToolCatalog)reloaded).Items).IsPinned);
+				reloaded.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+				reloaded.UpdateMainThread();
+
+				Assert.Empty(((IToolCatalog)reloaded).Items);
+				await SaveStateAsync(reloaded);
+				Assert.True(reloaded.CleanupOnce());
+			}
+			await using ToolCatalog restarted = CreateCatalog(marketplace);
+			Assert.Empty(((IToolCatalog)restarted).Items);
+			using JsonDocument persisted = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			Assert.Empty(persisted.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(hasLegacyDirectory, DirectoryReference.Exists(_toolsDir));
+			if (hasLegacyDirectory)
+			{
+				Assert.Equal("{}", FileReference.ReadAllText(legacyManifest));
+			}
+		}
+
+		[Fact]
+		public async Task NonAuthoritativeUgsOmissionRetainsInstalledState()
+		{
+			ToolId toolId = new ToolId("cached-installed-ugs-tool");
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			ApplyAndFlush(catalog, MakeTool(toolId, "Cached Installed UGS Tool", current: MakeCurrent(), source: source));
+			catalog.SetPinned(toolId, true);
+
+			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>());
+			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.Horde });
+			catalog.UpdateMainThread();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.NotNull(item.Current);
+			Assert.True(item.IsPinned);
+		}
+
+		[Fact]
+		public async Task AuthoritativeUgsOmissionRetainsInFlightUpdateUntilCompletion()
+		{
+			ToolId toolId = new ToolId("in-flight-ugs-prune");
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("0000000000000000000001b3")), "2.0")
+			{
+				ExtractAsync = async (_, cancellationToken) =>
+				{
+					started.TrySetResult();
+					await release.Task.WaitAsync(cancellationToken);
+				},
+			};
+			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "In-flight UGS Tool", current: MakeCurrent(), latest: latest, source: source));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			object deploymentTask = GetDeploymentTask(catalog, toolId);
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+				catalog.UpdateMainThread();
+				Assert.Same(item, Assert.Single(((IToolCatalog)catalog).Items));
+				Assert.NotNull(item.Pending);
+			}
+			finally
+			{
+				release.TrySetResult();
+				await WaitForDeploymentTaskAsync(deploymentTask);
+			}
+			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+			catalog.UpdateMainThread();
+			Assert.Empty(((IToolCatalog)catalog).Items);
+		}
+
+		[Fact]
+		public async Task AuthoritativeUgsSnapshotDoesNotPruneAmbiguousInstalledEntries()
+		{
+			ToolId toolId = new ToolId("ambiguous-installed-ugs-tool");
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			MarketplaceTool first = MakeTool(toolId, "First UGS Tool", current: MakeCurrent(), source: source);
+			ApplyAndFlush(catalog, first);
+
+			catalog.SetMarketplaceTools(new[] { first, MakeTool(toolId, "Second UGS Tool", current: MakeCurrent(), source: source) }, new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+			catalog.UpdateMainThread();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.NotNull(item.Current);
+			Assert.False(item.IsInstallReady);
 		}
 
 		[Fact]
@@ -9464,7 +9796,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task DuplicateMarketplaceToolIdsPreserveInstalledStateAndBlockReplacement()
+		public async Task DuplicateMarketplaceToolIdsPreserveInstalledOwnerAndItsOwnUpdate()
 		{
 			ToolId toolId = new ToolId("colliding-tool");
 			ToolSourceInfo firstSource = new ToolSourceInfo(ToolSourceKind.GitHub, "first-marketplace");
@@ -9486,10 +9818,63 @@ namespace UnrealToolbox.Tests
 
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			Assert.Equal(current.Id, item.Current?.Id);
-			Assert.Equal("Installed Tool", item.Name);
+			Assert.Equal("First Candidate", item.Name);
 			Assert.Equal(firstSource, item.Source);
-			Assert.Null(item.Latest);
-			Assert.False(item.IsInstallReady);
+			Assert.Equal("3.0", item.Latest?.Version);
+			Assert.True(item.IsInstallReady);
+		}
+
+		[Fact]
+		public async Task DuplicateMarketplaceToolIdsRecognizeUnrealGameSyncInstalledOnFirstRefresh()
+		{
+			ToolId toolId = new ToolId("existing-ugs-collision");
+			ToolSourceInfo hordeSource = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			ToolSourceInfo unrealGameSyncSource = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			CurrentToolDeploymentInfo current = MakeCurrent();
+
+			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(
+				catalog,
+				MakeTool(toolId, "Horde Candidate", latest: MakeMarketplaceDeployment("000000000000000000000082", "2.0"), source: hordeSource),
+				MakeTool(toolId, "Existing UGS Tool", current: current, latest: MakeMarketplaceDeployment("000000000000000000000083", "3.0"), source: unrealGameSyncSource));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Equal("Existing UGS Tool", item.Name);
+			Assert.Equal(unrealGameSyncSource, item.Source);
+			Assert.Equal("3.0", item.Latest?.Version);
+		}
+
+		[Fact]
+		public async Task DuplicateMarketplaceToolIdsWithoutAnInstalledOwnerRemainUnavailable()
+		{
+			ToolId toolId = new ToolId("unowned-tool-collision");
+			ToolSourceInfo hordeSource = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			ToolSourceInfo unrealGameSyncSource = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+
+			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(
+				catalog,
+				MakeTool(toolId, "Horde Candidate", latest: MakeMarketplaceDeployment("000000000000000000000084"), source: hordeSource),
+				MakeTool(toolId, "UGS Candidate", latest: MakeMarketplaceDeployment("000000000000000000000085"), source: unrealGameSyncSource));
+
+			Assert.Empty(((IToolCatalog)catalog).Items);
+		}
+
+		[Fact]
+		public async Task DuplicateMarketplaceToolIdsWithMultipleInstalledOwnersRemainUnavailable()
+		{
+			ToolId toolId = new ToolId("multiple-installed-tool-collision");
+			ToolSourceInfo hordeSource = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			ToolSourceInfo unrealGameSyncSource = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+
+			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(
+				catalog,
+				MakeTool(toolId, "Installed Horde Candidate", current: MakeCurrent(), source: hordeSource),
+				MakeTool(toolId, "Installed UGS Candidate", current: MakeCurrent(), source: unrealGameSyncSource));
+
+			Assert.Empty(((IToolCatalog)catalog).Items);
 		}
 
 		[Fact]
@@ -12534,7 +12919,6 @@ namespace UnrealToolbox.Tests
 			MarketplaceToolDeployment latest = MakeMarketplaceDeployment(latestDeploymentId.ToString(), "2.0.0", directory =>
 			{
 				Interlocked.Increment(ref extractCalls);
-				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
 			});
 
 			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(runner, (FileReference _, out string productCode) =>

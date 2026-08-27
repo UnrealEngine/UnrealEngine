@@ -64,6 +64,7 @@ namespace UnrealToolbox.Tests
 			public int InstallCalls { get; private set; }
 			public ManagedToolInstallRequest? InstallRequest { get; private set; }
 			public int UninstallCalls { get; private set; }
+			public int RunCalls { get; private set; }
 			public int OpenDirectoryCalls { get; private set; }
 
 			public event Action? OnItemChanged;
@@ -76,7 +77,7 @@ namespace UnrealToolbox.Tests
 				return Task.CompletedTask;
 			}
 			public void Uninstall() => UninstallCalls++;
-			public void Run() { }
+			public void Run() => RunCalls++;
 			public void OpenDirectory() => OpenDirectoryCalls++;
 			public IReadOnlyList<ToolLaunchProfile> GetProfiles() => Profiles;
 			public bool RunProfile(ToolLaunchProfileId profileId) => false;
@@ -400,6 +401,101 @@ namespace UnrealToolbox.Tests
 
 			Assert.Equal("Internal Catalog", viewModel.SourceLabel);
 			Assert.Equal("Internal Catalog", viewModel.SourceTooltip);
+		}
+
+		[AvaloniaFact]
+		public void InstalledUnrealGameSyncToolExplainsOwnershipAndPotentialDuplicateInstallation()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.UnrealGameSync);
+			item.Current = MakeCurrent(new ToolConfig());
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal("Managed by UGS", viewModel.SourceLabel);
+			Assert.Equal("Installed and managed by UnrealGameSync. A separately installed Toolbox version may also appear.", viewModel.SourceTooltip);
+		}
+
+		[AvaloniaFact]
+		public void InstalledUnrealGameSyncToolWithoutToolboxDirectoryStillOffersUpdate()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.UnrealGameSync);
+			item.Current = new CurrentToolDeploymentInfo(new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")), "1.0", null, new ToolConfig());
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.True(viewModel.ShowUpdate);
+			Assert.False(viewModel.ShowRun);
+			Assert.False(viewModel.ShowOpenFolder);
+		}
+
+		[AvaloniaFact]
+		public void InstalledUnrealGameSyncToolNeverOffersLaunchOrSyntheticFolderActions()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.UnrealGameSync);
+			item.Current = MakeCurrent(new ToolConfig
+			{
+				RunCommand = new ToolCommand { FileName = "Tool.exe", WorkspaceTool = true },
+			});
+			item.Profiles = new[]
+			{
+				new ToolLaunchProfile
+				{
+					Id = new ToolLaunchProfileId
+					{
+						DeploymentId = item.Current.Id,
+					},
+					Name = "First Profile",
+					Command = new ToolCommand { FileName = "Tool.exe" },
+				},
+				new ToolLaunchProfile
+				{
+					Id = new ToolLaunchProfileId
+					{
+						DeploymentId = item.Current.Id,
+					},
+					Name = "Second Profile",
+					Command = new ToolCommand { FileName = "Tool.exe" },
+				},
+			};
+			FakeCatalog catalog = new FakeCatalog { IsLoadingWorkspaceProfiles = true };
+			using ToolsWindowItemViewModel viewModel = CreateVm(item, catalog);
+
+			Assert.False(viewModel.ShowRun);
+			Assert.False(viewModel.ShowOpenFolder);
+			Assert.False(viewModel.ShowAdditionalArguments);
+			Assert.False(viewModel.ShowSecondaryBadge);
+			Assert.False(viewModel.HasProfiles);
+			Assert.False(viewModel.ShowProfileLoading);
+			Assert.Empty(viewModel.Profiles);
+
+			viewModel.Run();
+			viewModel.OpenFolder();
+			Assert.Equal(0, item.RunCalls);
+			Assert.Equal(0, item.OpenDirectoryCalls);
+		}
+
+		[AvaloniaFact]
+		public void AvailableUnrealGameSyncToolDoesNotClaimExistingOwnership()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.UnrealGameSync);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal("UGS", viewModel.SourceLabel);
+			Assert.Equal("test source", viewModel.SourceTooltip);
+		}
+
+		[AvaloniaFact]
+		public void UnrealGameSyncOwnershipIndicatorUpdatesWhenInstallationStateChanges()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.UnrealGameSync);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			item.Current = MakeCurrent(new ToolConfig());
+			item.RaiseChanged();
+			Assert.Equal("Managed by UGS", viewModel.SourceLabel);
+
+			item.Current = null;
+			item.RaiseChanged();
+			Assert.Equal("UGS", viewModel.SourceLabel);
+			Assert.Equal("test source", viewModel.SourceTooltip);
 		}
 
 		[AvaloniaFact]

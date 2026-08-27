@@ -365,7 +365,8 @@ namespace UnrealToolbox
 
 			CurrentToolDeploymentInfo? current = _item.Current;
 			string? lifecycleError = _item.LifecycleError;
-			bool hasUsableCurrent = current?.Dir != null && String.IsNullOrWhiteSpace(lifecycleError);
+			bool isUnrealGameSyncTool = _item.Source?.Kind == ToolSourceKind.UnrealGameSync;
+			bool hasUsableCurrent = current != null && (current.Dir != null || isUnrealGameSyncTool) && String.IsNullOrWhiteSpace(lifecycleError);
 			PendingToolDeploymentInfo? pending = _item.Pending;
 			if (!String.IsNullOrWhiteSpace(lifecycleError))
 			{
@@ -437,11 +438,11 @@ namespace UnrealToolbox
 			UpdateProfiles();
 			UpdateProfileLoading();
 
-			bool canRun = pending == null || pending.Failed;
+			bool canRun = !isUnrealGameSyncTool && (pending == null || pending.Failed);
 			ShowRun = hasUsableCurrent && canRun && (_profileItem?.CanRun ?? current!.Config.RunCommand != null);
-			ShowAdditionalArguments = hasUsableCurrent && current!.Config.RunCommand != null;
+			ShowAdditionalArguments = !isUnrealGameSyncTool && hasUsableCurrent && current!.Config.RunCommand != null;
 			bool hasNoRunCommand = current?.Config.RunCommand == null;
-			ShowOpenFolder = hasUsableCurrent && (hasNoRunCommand || (!ShowRun && !HasProfiles));
+			ShowOpenFolder = !isUnrealGameSyncTool && hasUsableCurrent && (hasNoRunCommand || (!ShowRun && !HasProfiles));
 			OpenFolderTooltip = hasNoRunCommand
 				? "No launch command is defined. Open the installed tool folder."
 				: (ShowOpenFolder ? "No applicable launch profile is available. Open the installed tool folder." : String.Empty);
@@ -459,7 +460,11 @@ namespace UnrealToolbox
 				}
 				else if (source.Kind == ToolSourceKind.UnrealGameSync)
 				{
-					SourceLabel = "UGS";
+					SourceLabel = current != null ? "Managed by UGS" : "UGS";
+					if (current != null)
+					{
+						SourceTooltip = "Installed and managed by UnrealGameSync. A separately installed Toolbox version may also appear.";
+					}
 					SourceBrush = CreateBrush(s_ugsSourceColor);
 				}
 				else if (source.Kind == ToolSourceKind.GitHub)
@@ -617,7 +622,9 @@ namespace UnrealToolbox
 
 		void UpdateProfiles()
 		{
-			IReadOnlyList<ToolLaunchProfile> profiles = _profileItem?.GetProfiles() ?? Array.Empty<ToolLaunchProfile>();
+			IReadOnlyList<ToolLaunchProfile> profiles = _item.Source?.Kind == ToolSourceKind.UnrealGameSync
+				? Array.Empty<ToolLaunchProfile>()
+				: _profileItem?.GetProfiles() ?? Array.Empty<ToolLaunchProfile>();
 			bool hasMultipleProfiles = profiles.Count > 1;
 
 			HasProfiles = hasMultipleProfiles;
@@ -654,7 +661,8 @@ namespace UnrealToolbox
 				return;
 			}
 
-			bool isWorkspaceTool = _item.Current?.Config.RunCommand?.WorkspaceTool == true;
+			bool isWorkspaceTool = _item.Source?.Kind != ToolSourceKind.UnrealGameSync
+				&& _item.Current?.Config.RunCommand?.WorkspaceTool == true;
 			bool isRefreshing = isWorkspaceTool && _workspaceProfileLoading?.IsLoadingWorkspaceProfiles == true;
 			bool showStale = isWorkspaceTool
 				&& ProfileCount > 0
@@ -922,7 +930,9 @@ namespace UnrealToolbox
 
 		public void Run()
 		{
-			if (_item.Current?.Dir != null && String.IsNullOrWhiteSpace(_item.LifecycleError))
+			if (_item.Source?.Kind != ToolSourceKind.UnrealGameSync
+				&& _item.Current?.Dir != null
+				&& String.IsNullOrWhiteSpace(_item.LifecycleError))
 			{
 				_item.Run();
 			}
@@ -930,7 +940,9 @@ namespace UnrealToolbox
 
 		public void OpenFolder()
 		{
-			if (_item.Current?.Dir != null && String.IsNullOrWhiteSpace(_item.LifecycleError))
+			if (_item.Source?.Kind != ToolSourceKind.UnrealGameSync
+				&& _item.Current?.Dir != null
+				&& String.IsNullOrWhiteSpace(_item.LifecycleError))
 			{
 				_item.OpenDirectory();
 			}

@@ -199,6 +199,71 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
+		[InlineData(0)]
+		[InlineData(2)]
+		public async Task AuthoritativeUnrealGameSyncRefreshRecordsInstalledToolCount(int installedToolCount)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			List<MarketplaceTool> tools = new List<MarketplaceTool>();
+			for (int index = 0; index < installedToolCount; index++)
+			{
+				tools.Add(MakeTool(new ToolId($"installed-ugs-tool-{index}"), $"Installed UGS Tool {index}", MakeCurrent(new ToolConfig())));
+			}
+
+			NamedMarketplace marketplace = new NamedMarketplace(new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync"), isAuthoritative: true, tools);
+			await using ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
+
+			catalog.Start();
+			await catalog.InitialRefreshTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events, item => item.EventName == ToolboxTelemetryEventNames.CatalogRefreshCompleted);
+			Assert.Equal("unrealGameSync", telemetryEvent.Properties["sourceKind"]);
+			Assert.Equal(true, telemetryEvent.Properties["isAuthoritative"]);
+			Assert.Equal(installedToolCount, telemetryEvent.Properties["returnedToolCount"]);
+			Assert.Equal(installedToolCount, telemetryEvent.Properties["installedToolCount"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("installedToolIds"));
+		}
+
+		[Theory]
+		[InlineData(ToolSourceKind.UnrealGameSync, false)]
+		[InlineData(ToolSourceKind.Horde, true)]
+		public async Task InstalledToolCountIsOmittedForStaleOrNonUnrealGameSyncSnapshots(ToolSourceKind sourceKind, bool isAuthoritative)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			MarketplaceTool installedTool = MakeTool(new ToolId("installed-tool"), "Installed Tool", MakeCurrent(new ToolConfig()));
+			NamedMarketplace marketplace = new NamedMarketplace(new ToolSourceInfo(sourceKind, "TestMarketplace"), isAuthoritative, new[] { installedTool });
+			await using ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
+
+			catalog.Start();
+			await catalog.InitialRefreshTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events, item => item.EventName == ToolboxTelemetryEventNames.CatalogRefreshCompleted);
+			Assert.False(telemetryEvent.Properties.ContainsKey("installedToolCount"));
+		}
+
+		[Theory]
+		[InlineData("Perforce")]
+		[InlineData("Horde")]
+		public async Task ZeroExitUgsBackendFailureOmitsAuthoritativeInstalledCount(string backend)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			await using UnrealGameSyncMarketplace marketplace = new UnrealGameSyncMarketplace(
+				new UnrealGameSyncMarketplaceDeploySettings(),
+				new BackendFailureUgsInterop(backend),
+				FileReference.Combine(_tempRoot, "UnrealGameSyncMarketplace.json"),
+				NullLogger<UnrealGameSyncMarketplace>.Instance);
+			await using ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
+
+			catalog.Start();
+			await catalog.InitialRefreshTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events, item => item.EventName == ToolboxTelemetryEventNames.CatalogRefreshCompleted);
+			Assert.Equal("unrealGameSync", telemetryEvent.Properties["sourceKind"]);
+			Assert.Equal(false, telemetryEvent.Properties["isAuthoritative"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("installedToolCount"));
+		}
+
+		[Theory]
 		[InlineData("Roost", "roost")]
 		[InlineData("OtherMarketplace", "external")]
 		public async Task CatalogRefreshAttributesExternalSourcesAndExposesNonauthoritativeResults(string sourceDetail, string expectedSourceKind)
@@ -540,12 +605,24 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		sealed class BackendFailureUgsInterop(string backend) : UnrealGameSyncInterop(NullLogger<UnrealGameSyncInterop>.Instance)
+		{
+			internal override Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				return Task.FromResult((0, $"Error while polling {backend} for available tools: unavailable\nAvailable Tools:\n"));
+			}
+		}
+
 		sealed class NamedMarketplace : IToolMarketplace, IToolMarketplaceSource, IToolMarketplaceRefreshState
 		{
-			public NamedMarketplace(ToolSourceInfo source, bool isAuthoritative)
+			readonly IReadOnlyList<MarketplaceTool> _tools;
+
+			public NamedMarketplace(ToolSourceInfo source, bool isAuthoritative, IReadOnlyList<MarketplaceTool>? tools = null)
 			{
 				Source = source;
 				LastRefreshWasAuthoritative = isAuthoritative;
+				_tools = tools ?? Array.Empty<MarketplaceTool>();
 			}
 
 #pragma warning disable CS0067 // Required by IToolMarketplace. Tests directly drive GetToolsAsync.
@@ -558,7 +635,7 @@ namespace UnrealToolbox.Tests
 
 			public Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
 			{
-				return Task.FromResult<IReadOnlyList<MarketplaceTool>>(Array.Empty<MarketplaceTool>());
+				return Task.FromResult(_tools);
 			}
 		}
 

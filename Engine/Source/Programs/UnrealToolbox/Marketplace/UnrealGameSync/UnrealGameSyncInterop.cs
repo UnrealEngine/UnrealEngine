@@ -37,16 +37,20 @@ namespace UnrealToolbox
 		readonly ILogger _logger;
 
 		// we rely on UGS CLI being added to the user path in ugs installation, but allow overriding the executable name or path if needed
-		string _ugsExe = "ugs";
+		string _ugsExe = DefaultUgsExe;
+
+		internal static string DefaultUgsExe => OperatingSystem.IsWindows() ? "ugs.exe" : "ugs";
 
 		/// <summary>
-		/// Path to the UGS executable. Defaults to <c>"ugs"</c> (found via PATH).
+		/// Path to the UGS executable. Defaults to the platform's UGS executable on PATH.
 		/// </summary>
 		public string UgsExe
 		{
 			get => _ugsExe;
 			set => _ugsExe = value;
 		}
+
+		internal virtual TimeSpan DiscoveryTimeout => TimeSpan.FromSeconds(15.0);
 
 		public UnrealGameSyncInterop(ILogger<UnrealGameSyncInterop> logger)
 		{
@@ -58,7 +62,7 @@ namespace UnrealToolbox
 		/// </summary>
 		public async Task<List<ParsedToolInfo>> ListToolsAsync(CancellationToken cancellationToken)
 		{
-			(int ExitCode, string Output) result = await RunCommandAsync("tools -List", cancellationToken);
+			(int ExitCode, string Output) result = await RunDiscoveryCommandAsync("tools -List", cancellationToken);
 			if (result.ExitCode != 0)
 			{
 				throw new InvalidOperationException($"ugs tools -List failed with exit code {result.ExitCode}.");
@@ -72,7 +76,7 @@ namespace UnrealToolbox
 		/// </summary>
 		public async Task<List<ParsedToolUpdateInfo>> CheckAvailableUpdatesAsync(CancellationToken cancellationToken)
 		{
-			(int ExitCode, string Output) result = await RunCommandAsync("tools -CheckAvailableUpdates", cancellationToken);
+			(int ExitCode, string Output) result = await RunDiscoveryCommandAsync("tools -CheckAvailableUpdates", cancellationToken);
 			if (result.ExitCode != 0)
 			{
 				_logger.LogWarning("ugs tools -CheckAvailableUpdates exited with code {ExitCode}.", result.ExitCode);
@@ -80,6 +84,31 @@ namespace UnrealToolbox
 			}
 
 			return ParseCheckUpdatesOutput(result.Output);
+		}
+
+		async Task<(int ExitCode, string Output)> RunDiscoveryCommandAsync(string arguments, CancellationToken cancellationToken)
+		{
+			using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeoutSource.CancelAfter(DiscoveryTimeout);
+			try
+			{
+				(int ExitCode, string Output) result = await RunCommandAsync(arguments, timeoutSource.Token);
+				// UGS can report backend failures on stdout while still exiting zero.
+				foreach (string line in result.Output.Split('\n'))
+				{
+					string message = line.TrimStart();
+					if (message.StartsWith("Error while polling Perforce for available tools:", StringComparison.Ordinal)
+						|| message.StartsWith("Error while polling Horde for available tools:", StringComparison.Ordinal))
+					{
+						throw new InvalidOperationException("UGS tool discovery reported a backend failure.");
+					}
+				}
+				return result;
+			}
+			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+			{
+				throw new TimeoutException($"ugs {arguments} did not finish within {DiscoveryTimeout.TotalSeconds} seconds.");
+			}
 		}
 
 		internal virtual async Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
@@ -96,9 +125,21 @@ namespace UnrealToolbox
 				throw new InvalidOperationException("Failed to start ugs process.");
 			}
 
-			string output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
-			await process.WaitForExitAsync(cancellationToken);
-			return (process.ExitCode, output);
+			try
+			{
+				string output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
+				await process.WaitForExitAsync(cancellationToken);
+				return (process.ExitCode, output);
+			}
+			catch (OperationCanceledException)
+			{
+				if (!process.HasExited)
+				{
+					process.Kill(entireProcessTree: true);
+					await process.WaitForExitAsync(CancellationToken.None);
+				}
+				throw;
+			}
 		}
 
 		/// <summary>

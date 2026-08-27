@@ -53,6 +53,7 @@ namespace UnrealToolbox
 			"droppedEventCount",
 			"durationMs",
 			"exitCode",
+			"installedToolCount",
 			"isAuthoritative",
 			"pendingUpdateOnClose",
 			"previousSessionEndedCleanly",

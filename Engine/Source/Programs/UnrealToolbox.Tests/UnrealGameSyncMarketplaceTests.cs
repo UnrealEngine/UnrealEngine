@@ -19,18 +19,41 @@ namespace UnrealToolbox.Tests
 		sealed class FakeUnrealGameSyncInterop : UnrealGameSyncInterop
 		{
 			readonly int _listExitCode;
+			readonly string _listOutput;
 
-			public FakeUnrealGameSyncInterop(int listExitCode = 0)
+			public FakeUnrealGameSyncInterop(int listExitCode = 0, string? listOutput = null)
 				: base(NullLogger<UnrealGameSyncInterop>.Instance)
 			{
 				_listExitCode = listExitCode;
+				_listOutput = listOutput ?? String.Empty;
 			}
 
 			internal override Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 				int exitCode = arguments == "tools -List" ? _listExitCode : 0;
-				return Task.FromResult((exitCode, String.Empty));
+				string output = arguments == "tools -List" ? _listOutput : String.Empty;
+				return Task.FromResult((exitCode, output));
+			}
+		}
+
+		sealed class HangingUnrealGameSyncInterop : UnrealGameSyncInterop
+		{
+			public HangingUnrealGameSyncInterop(TimeSpan discoveryTimeout)
+				: base(NullLogger<UnrealGameSyncInterop>.Instance)
+			{
+				DiscoveryTimeout = discoveryTimeout;
+			}
+
+			internal override TimeSpan DiscoveryTimeout { get; }
+
+			internal override async Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+			{
+				if (arguments == "tools -List")
+				{
+					await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+				}
+				return (0, String.Empty);
 			}
 		}
 
@@ -67,7 +90,7 @@ namespace UnrealToolbox.Tests
 				new Guid("11111111-1111-1111-1111-111111111111"),
 				"Cached UGS Tool",
 				"Cached before the current discovery attempt",
-				false,
+				true,
 				Array.Empty<string>());
 			cachedToolsField.SetValue(marketplace, new List<ParsedToolInfo> { cachedTool });
 		}
@@ -87,6 +110,73 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task TimedOutDiscoveryPreservesCachedToolsAndIsNonAuthoritative()
+		{
+			UnrealGameSyncInterop interop = new HangingUnrealGameSyncInterop(TimeSpan.FromMilliseconds(25.0));
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
+			SeedCachedTool(marketplace);
+
+			IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Single(tools);
+			IToolMarketplaceRefreshState refreshState = Assert.IsAssignableFrom<IToolMarketplaceRefreshState>(marketplace);
+			Assert.False(refreshState.LastRefreshWasAuthoritative);
+		}
+
+		[Theory]
+		[InlineData("Perforce", false)]
+		[InlineData("Horde", false)]
+		[InlineData("Perforce", true)]
+		[InlineData("Horde", true)]
+		public async Task ZeroExitBackendFailurePreservesCachedInventory(string backend, bool includesPartialResults)
+		{
+			// UGS can print a backend error and still exit zero. Neither empty nor partial output is authoritative.
+			string output = $"Retrieving tools information, please wait.\nError while polling {backend} for available tools: unavailable\nAvailable Tools:\n"
+				+ "Id\tName\tEnabled\tDescription\tDependencies\n";
+			if (includesPartialResults)
+			{
+				output += "22222222-2222-2222-2222-222222222222\tPartialTool\tTrue\tIncomplete inventory\t\n";
+			}
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(new FakeUnrealGameSyncInterop(listOutput: output));
+			SeedCachedTool(marketplace);
+
+			IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+
+			Assert.Equal(new ToolId("cached-ugs-tool"), Assert.Single(tools).Id);
+			Assert.False(marketplace.LastRefreshWasAuthoritative);
+		}
+
+		[Fact]
+		public async Task BackendErrorWordsInToolDescriptionDoNotInvalidateDiscovery()
+		{
+			string output = "11111111-1111-1111-1111-111111111111\tLogViewer\tTrue\tExplains Error while polling Horde for available tools: failures\t";
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(new FakeUnrealGameSyncInterop(listOutput: output));
+
+			IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+
+			Assert.Single(tools);
+			Assert.True(marketplace.LastRefreshWasAuthoritative);
+		}
+
+		[Fact]
+		public async Task DiscoveredUgsUninstallResolvesThePlatformExecutable()
+		{
+			// The installed UGS bundle can contain both an extensionless ELF binary and the Windows executable.
+			DirectoryReference.CreateDirectory(_tempRoot);
+			FileReference.WriteAllText(FileReference.Combine(_tempRoot, "ugs"), "non-Windows executable fixture");
+			FileReference.WriteAllText(FileReference.Combine(_tempRoot, "ugs.exe"), "Windows executable fixture");
+			string output = "11111111-1111-1111-1111-111111111111\tInstalledTool\tTrue\tAlready installed\t";
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(new FakeUnrealGameSyncInterop(listOutput: output));
+
+			MarketplaceTool tool = Assert.Single(await marketplace.GetToolsAsync(CancellationToken.None));
+			ToolCommand command = Assert.IsType<ToolCommand>(Assert.IsType<CurrentToolDeploymentInfo>(tool.CurrentDeployment).Config.UninstallCommand);
+			string expectedName = OperatingSystem.IsWindows() ? "ugs.exe" : "ugs";
+
+			Assert.Equal(expectedName, command.FileName);
+			Assert.Equal(Path.Combine(_tempRoot.FullName, expectedName), ToolCommand.ResolveExecutablePath(_tempRoot.FullName, _tempRoot.FullName, command.FileName));
+		}
+
+		[Fact]
 		public async Task SuccessfulEmptyDiscoveryClearsCachedToolsAndIsAuthoritative()
 		{
 			UnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop();
@@ -100,12 +190,43 @@ namespace UnrealToolbox.Tests
 			Assert.True(refreshState.LastRefreshWasAuthoritative);
 		}
 
-		[Theory]
-		[InlineData(1, true)]
-		[InlineData(0, false)]
-		public async Task CatalogPrunesCachedPinnedToolOnlyAfterAuthoritativeRefresh(int listExitCode, bool expectedPresent)
+		[Fact]
+		public async Task DiscoveryReturnsOnlyToolsAlreadyInstalledThroughUnrealGameSync()
 		{
-			// Failed discovery must retain cached catalog state. A successful empty snapshot must remove it, even when pinned.
+			string output = "11111111-1111-1111-1111-111111111111\tInstalledTool\tTrue\tAlready installed\n"
+				+ "22222222-2222-2222-2222-222222222222\tAvailableTool\tFalse\tNot installed";
+			UnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: output);
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
+
+			IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+
+			MarketplaceTool installedTool = Assert.Single(tools);
+			Assert.Equal("InstalledTool", installedTool.Name);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(installedTool.CurrentDeployment);
+			Assert.Null(current.Dir);
+			Assert.NotNull(current.Config.UninstallCommand);
+			Assert.False(Directory.Exists(Path.Combine(_tempRoot.FullName, "Tools")));
+		}
+
+		[Fact]
+		public async Task DiscoveryWithOnlyAvailableToolsReturnsAuthoritativeEmptySnapshot()
+		{
+			string output = "22222222-2222-2222-2222-222222222222\tAvailableTool\tFalse\tNot installed";
+			UnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: output);
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
+
+			IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+
+			Assert.Empty(tools);
+			Assert.True(marketplace.LastRefreshWasAuthoritative);
+		}
+
+		[Theory]
+		[InlineData(1, false)]
+		[InlineData(0, false)]
+		public async Task CatalogNeverShowsCachedUninstalledUnrealGameSyncTools(int listExitCode, bool expectedPresent)
+		{
+			// Cached uninstalled UGS tools must remain hidden even when discovery fails or the item was pinned.
 			ToolId toolId = new ToolId("cached-pinned-ugs-tool");
 			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
 			UnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listExitCode);
@@ -132,6 +253,19 @@ namespace UnrealToolbox.Tests
 			cancellationSource.Cancel();
 
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => marketplace.GetToolsAsync(cancellationSource.Token));
+		}
+
+		[Fact]
+		public async Task DiscoveryCancellationDuringCommandIsNotReportedAsTimeout()
+		{
+			// Caller cancellation must not race the separate discovery timeout.
+			UnrealGameSyncInterop interop = new HangingUnrealGameSyncInterop(Timeout.InfiniteTimeSpan);
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+			Task<List<ParsedToolInfo>> discoveryTask = interop.ListToolsAsync(cancellationSource.Token);
+			Assert.False(discoveryTask.IsCompleted);
+			cancellationSource.Cancel();
+
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => discoveryTask);
 		}
 	}
 }

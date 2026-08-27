@@ -2,7 +2,6 @@
 
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
@@ -183,16 +182,20 @@ namespace UnrealToolbox
 
 			foreach (ParsedToolInfo info in tools)
 			{
+				if (!info.Enabled)
+				{
+					continue;
+				}
+
 				// Capture for closure
 				Guid toolGuid = info.ToolGuid;
 
 				// Determine deployment IDs based on install/update state:
 				// - Enabled with update: latest != current -> UI shows "Update available"
 				// - Enabled without update: latest == current -> UI shows "Installed"
-				// - Not enabled: only latest, no current -> UI shows "Install"
 				bool hasUpdate = updatesAvailable.Contains(info.ToolGuid);
 				ToolDeploymentId latestDeploymentId;
-				if (info.Enabled && hasUpdate)
+				if (hasUpdate)
 				{
 					latestDeploymentId = SynthesizeDeploymentId($"ugs:{info.ToolGuid}:latest");
 				}
@@ -203,38 +206,25 @@ namespace UnrealToolbox
 
 				MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(latestDeploymentId, info.ToolGuid.ToString())
 				{
-					ExtractAsync = async (DirectoryInfo targetDir, CancellationToken ct) =>
-					{
-						await interop.InstallToolAsync(toolGuid, ct);
-
-						// Write Toolbox.json so the catalog can uninstall via ugs later
-						WriteToolboxConfig(targetDir, toolGuid, ugsExe);
-					}
+					ExtractAsync = (_, ct) => interop.InstallToolAsync(toolGuid, ct)
 				};
 
 				// For tools already enabled in UGS, create CurrentDeployment so the catalog
 				// recognizes them as installed.
-				CurrentToolDeploymentInfo? currentDeployment = null;
-				if (info.Enabled)
+				ToolDeploymentId currentDeploymentId;
+				if (hasUpdate)
 				{
-					ToolDeploymentId currentDeploymentId;
-					if (hasUpdate)
-					{
-						currentDeploymentId = SynthesizeDeploymentId($"ugs:{info.ToolGuid}:current");
-					}
-					else
-					{
-						currentDeploymentId = SynthesizeDeploymentId($"ugs:{info.ToolGuid}");
-					}
-
-					DirectoryReference toolDir = DirectoryReference.Combine(ToolCatalog.GetToolsDir(), info.Id.ToString(), currentDeploymentId.ToString());
-					DirectoryReference.CreateDirectory(toolDir);
-					WriteToolboxConfig(toolDir.ToDirectoryInfo(), toolGuid, ugsExe);
-					ToolConfig toolConfig = new ToolConfig();
-					toolConfig.Hidden = true;
-					toolConfig.UninstallCommand = CreateUninstallCommand(toolGuid, ugsExe);
-					currentDeployment = new CurrentToolDeploymentInfo(currentDeploymentId, info.ToolGuid.ToString(), toolDir, toolConfig);
+					currentDeploymentId = SynthesizeDeploymentId($"ugs:{info.ToolGuid}:current");
 				}
+				else
+				{
+					currentDeploymentId = SynthesizeDeploymentId($"ugs:{info.ToolGuid}");
+				}
+
+				ToolConfig toolConfig = new ToolConfig();
+				toolConfig.Hidden = true;
+				toolConfig.UninstallCommand = CreateUninstallCommand(toolGuid, ugsExe);
+				CurrentToolDeploymentInfo currentDeployment = new CurrentToolDeploymentInfo(currentDeploymentId, info.ToolGuid.ToString(), null, toolConfig);
 
 				List<ToolId> depIds = new List<ToolId>();
 				foreach (string depName in info.DependencyNames)
@@ -255,7 +245,7 @@ namespace UnrealToolbox
 		/// <summary>
 		/// Creates a <see cref="ToolCommand"/> that runs <c>ugs tools -Uninstall</c>.
 		/// </summary>
-		static ToolCommand CreateUninstallCommand(Guid toolGuid, string ugsExe)
+		internal static ToolCommand CreateUninstallCommand(Guid toolGuid, string ugsExe)
 		{
 			ToolCommand command = new ToolCommand();
 			command.FileName = ugsExe;
@@ -265,25 +255,6 @@ namespace UnrealToolbox
 				$"-Uninstall={toolGuid}"
 			};
 			return command;
-		}
-
-		/// <summary>
-		/// Writes a <c>Toolbox.json</c> to the tool directory with the uninstall command
-		/// so the catalog can run <c>ugs tools -Uninstall</c> when the user uninstalls.
-		/// </summary>
-		static void WriteToolboxConfig(DirectoryInfo targetDir, Guid toolGuid, string ugsExe)
-		{
-			ToolConfig config = new ToolConfig();
-			config.Hidden = true;
-			config.UninstallCommand = CreateUninstallCommand(toolGuid, ugsExe);
-
-			JsonSerializerOptions options = new JsonSerializerOptions();
-			options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-			options.WriteIndented = true;
-			options.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
-
-			string json = JsonSerializer.Serialize(config, options);
-			File.WriteAllText(Path.Combine(targetDir.FullName, "Toolbox.json"), json);
 		}
 
 		static ToolDeploymentId SynthesizeDeploymentId(string input)

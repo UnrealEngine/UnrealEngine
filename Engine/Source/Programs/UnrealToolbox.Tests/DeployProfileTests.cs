@@ -78,7 +78,7 @@ namespace UnrealToolbox.Tests
 			string content = File.ReadAllText(deployProfile.FullName);
 			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(content, s_jsonSerializerOptions)!;
 
-			Assert.False(settings.UnrealGameSyncMarketplace.Enabled);
+			Assert.True(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox-prerelease", settings.SelfUpdate.ToolId);
 			Assert.Equal("pre-release", settings.Telemetry.BuildChannel);
 			Assert.NotEmpty(settings.ToolExtensions.Hosts);

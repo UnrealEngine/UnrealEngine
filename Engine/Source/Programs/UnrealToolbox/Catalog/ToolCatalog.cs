@@ -472,6 +472,9 @@ namespace UnrealToolbox
 			bool hasUnrealGameSyncMarketplace = _marketplaces.Any(marketplace => marketplace is UnrealGameSyncMarketplace);
 			_mainThreadItemList = _items.Values
 				.Where(item => !IsUnavailableAndUninstalled(item)
+					&& (!hasUnrealGameSyncMarketplace
+						|| item._state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
+						|| item._state.Current != null)
 					&& (hasUnrealGameSyncMarketplace
 						|| item._state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
 						|| !_unavailableToolIds.Contains(item.Id)))
@@ -995,13 +998,27 @@ namespace UnrealToolbox
 					}
 					else if (String.IsNullOrEmpty(jsonItem.MsiProductId) && !DirectoryReference.Exists(toolDir))
 					{
-						_logger.LogWarning("Ignoring installed state for tool {ToolId} deployment {DeploymentId} because directory {ToolDir} does not exist", jsonItem.Id, jsonItem.Current.Id, toolDir);
+						if (Guid.TryParse(jsonItem.Current.Version, out Guid toolGuid))
+						{
+							ToolConfig toolConfig = new ToolConfig();
+							toolConfig.Hidden = true;
+							toolConfig.UninstallCommand = UnrealGameSyncMarketplace.CreateUninstallCommand(toolGuid, UnrealGameSyncInterop.DefaultUgsExe);
+							current = new CurrentToolDeploymentInfo(jsonItem.Current.Id, jsonItem.Current.Version, null, toolConfig);
+						}
+						else
+						{
+							_logger.LogWarning("Ignoring installed state for tool {ToolId} deployment {DeploymentId} because directory {ToolDir} does not exist", jsonItem.Id, jsonItem.Current.Id, toolDir);
+						}
 					}
 					else
 					{
 						try
 						{
 							ToolConfig toolConfig = LoadToolConfig(toolDir, jsonItem.Current.Version);
+							if (Guid.TryParse(jsonItem.Current.Version, out Guid toolGuid))
+							{
+								toolConfig.UninstallCommand = UnrealGameSyncMarketplace.CreateUninstallCommand(toolGuid, UnrealGameSyncInterop.DefaultUgsExe);
+							}
 							if (requiresManifestMsiPolicyHydration)
 							{
 								MsiInstallerDeclaration? installer = LoadManifestMsiInstaller(toolDir);
@@ -2055,19 +2072,30 @@ namespace UnrealToolbox
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			try
 			{
-				DirectoryReference toolDir = GetToolDir(item.Id, deploymentInfo.Id);
-				if (!ManagedToolStorage.TryValidateDeploymentDirectory(_toolsDir.FullName, item.Id, deploymentInfo.Id, out string? deploymentPathError))
-				{
-					SetLifecycleError(item, deploymentPathError ?? "The UnrealGameSync tool deployment path is unsafe.");
-					return;
-				}
 				ThrowIfToolProcessRunning(stateBeforeUpdate.Current?.Dir);
-				ThrowIfToolProcessRunning(toolDir);
-				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo), LifecycleError = null });
-				DirectoryReference.CreateDirectory(toolDir);
-				await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
-				ToolConfig toolConfig = LoadToolConfig(toolDir, deployment.Version);
-				CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
+				CurrentToolDeploymentInfo current;
+				// Legacy synthetic folders do not change ownership of an existing UGS installation.
+				if (stateBeforeUpdate.Current is { } externalCurrent)
+				{
+					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo), LifecycleError = null });
+					await deployment.ExtractAsync(new DirectoryInfo(AppContext.BaseDirectory), cancellationToken);
+					current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, null, externalCurrent.Config);
+				}
+				else
+				{
+					DirectoryReference toolDir = GetToolDir(item.Id, deploymentInfo.Id);
+					if (!ManagedToolStorage.TryValidateDeploymentDirectory(_toolsDir.FullName, item.Id, deploymentInfo.Id, out string? deploymentPathError))
+					{
+						SetLifecycleError(item, deploymentPathError ?? "The UnrealGameSync tool deployment path is unsafe.");
+						return;
+					}
+					ThrowIfToolProcessRunning(toolDir);
+					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo), LifecycleError = null });
+					DirectoryReference.CreateDirectory(toolDir);
+					await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
+					ToolConfig toolConfig = LoadToolConfig(toolDir, deployment.Version);
+					current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
+				}
 				UpdateStateAndNotify(item, state => state with { Pending = null, Current = current, ObservedVersion = null, LifecycleError = null });
 				try
 				{
@@ -2909,12 +2937,12 @@ namespace UnrealToolbox
 				{
 					return await UninstallManifestMsiAsync(item, current, cancellationToken);
 				}
-				if (current.Dir != null && current.Config.UninstallCommand != null)
+				if (current.Config.UninstallCommand != null && (current.Dir != null || item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync))
 				{
 					PendingToolDeploymentInfo? pending = new PendingToolDeploymentInfo(false, $"Removing {current.Version}", null);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
 
-					exitCode = await RunCommandAsync(item.Id.ToString(), current.Config.UninstallCommand, current.Dir.FullName,
+					exitCode = await RunCommandAsync(item.Id.ToString(), current.Config.UninstallCommand, current.Dir?.FullName ?? AppContext.BaseDirectory,
 						current.Config.RequiresElevation, current.Config.Hidden, cancellationToken);
 					if (exitCode != 0)
 					{
@@ -3440,16 +3468,12 @@ namespace UnrealToolbox
 			}
 
 			bool result = true;
-			foreach ((ToolId id, ItemState state) in items)
+			foreach ((ToolId _, ItemState state) in items)
 			{
 				if (IsMsiLifecycleBlocked(state))
 				{
 					result = false;
 					continue;
-				}
-				if (state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync)
-				{
-					result &= CleanupKnownToolDirectory(_toolsDir.FullName, id, requireMarker: false);
 				}
 			}
 
@@ -3491,6 +3515,7 @@ namespace UnrealToolbox
 					}
 					if (state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync)
 					{
+						// Leave UGS installations and legacy synthetic folders untouched.
 						continue;
 					}
 					string retainedRoot = String.IsNullOrWhiteSpace(state.ManagedToolsRoot) ? _toolsDir.FullName : state.ManagedToolsRoot;
@@ -4355,7 +4380,7 @@ namespace UnrealToolbox
 			{
 				IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(cancellationToken);
 				bool isAuthoritative = IsAuthoritativeResult(marketplace);
-				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), tools.Count, ToolboxTelemetryErrorKind.None, isAuthoritative);
+				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), tools.Count, ToolboxTelemetryErrorKind.None, isAuthoritative, tools);
 
 				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None, source, sourceKind, isAuthoritative);
 			}
@@ -4375,11 +4400,12 @@ namespace UnrealToolbox
 		static bool IsAuthoritativeResult(IToolMarketplace marketplace)
 			=> marketplace is IToolMarketplaceRefreshState refreshState ? refreshState.LastRefreshWasAuthoritative : true;
 
-		void RecordCatalogRefresh(IToolMarketplace marketplace, bool success, long durationMs, int returnedToolCount, ToolboxTelemetryErrorKind errorKind, bool isAuthoritative)
+		void RecordCatalogRefresh(IToolMarketplace marketplace, bool success, long durationMs, int returnedToolCount, ToolboxTelemetryErrorKind errorKind, bool isAuthoritative, IReadOnlyList<MarketplaceTool>? tools = null)
 		{
+			ToolboxTelemetrySourceKind sourceKind = GetSourceKind(marketplace);
 			Dictionary<string, object?> properties = new Dictionary<string, object?>
 			{
-				["sourceKind"] = GetSourceKind(marketplace),
+				["sourceKind"] = sourceKind,
 				["sourceConfigured"] = marketplace.IsConfigured,
 				["isAuthoritative"] = isAuthoritative,
 				["success"] = success,
@@ -4387,6 +4413,10 @@ namespace UnrealToolbox
 				["returnedToolCount"] = returnedToolCount,
 				["errorKind"] = errorKind,
 			};
+			if (sourceKind == ToolboxTelemetrySourceKind.UnrealGameSync && isAuthoritative && tools != null)
+			{
+				properties["installedToolCount"] = tools.Count(tool => tool.CurrentDeployment != null);
+			}
 
 			_telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.CatalogRefreshCompleted, properties));
 			if (!success)
@@ -4567,26 +4597,43 @@ namespace UnrealToolbox
 
 		void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds)
 		{
-			HashSet<ToolId> duplicateToolIds = marketplaceTools
-				.GroupBy(tool => tool.Id)
-				.Where(group => group.Count() > 1)
-				.Select(group => group.Key)
-				.ToHashSet();
-
-			// Build a ToolId-to-Name lookup for resolving dependency names
-			Dictionary<ToolId, string> toolIdToName = new Dictionary<ToolId, string>();
-			foreach (MarketplaceTool t in marketplaceTools)
-			{
-				if (!duplicateToolIds.Contains(t.Id))
-				{
-					toolIdToName[t.Id] = t.Name;
-				}
-			}
-
 			lock (_workerThreadLockObject)
 			{
+				List<MarketplaceTool> selectedTools = new List<MarketplaceTool>();
+				HashSet<ToolId> ambiguousToolIds = new HashSet<ToolId>();
+				foreach (IGrouping<ToolId, MarketplaceTool> group in marketplaceTools.GroupBy(tool => tool.Id))
+				{
+					if (group.Count() == 1)
+					{
+						selectedTools.Add(group.First());
+						continue;
+					}
+
+					List<MarketplaceTool> ownerCandidates;
+					if (_items.TryGetValue(group.Key, out Item? existingItem)
+						&& existingItem._state.Current != null
+						&& existingItem._state.MarketplaceSource != null)
+					{
+						ownerCandidates = group.Where(tool => Equals(tool.Source, existingItem._state.MarketplaceSource)).ToList();
+					}
+					else
+					{
+						ownerCandidates = group.Where(tool => tool.CurrentDeployment != null && tool.CurrentDeployment.Config.Installer == null).ToList();
+					}
+
+					if (ownerCandidates.Count == 1)
+					{
+						selectedTools.Add(ownerCandidates[0]);
+					}
+					else
+					{
+						ambiguousToolIds.Add(group.Key);
+					}
+				}
+
+				Dictionary<ToolId, string> toolIdToName = selectedTools.ToDictionary(tool => tool.Id, tool => tool.Name);
 				Dictionary<ToolId, Item> newItems = new Dictionary<ToolId, Item>(_items);
-				foreach (ToolId duplicateToolId in duplicateToolIds)
+				foreach (ToolId duplicateToolId in ambiguousToolIds)
 				{
 					_logger.LogWarning("Ignoring marketplace tool {ToolId} because more than one source returned that ID", duplicateToolId);
 					_unavailableToolIds.Add(duplicateToolId);
@@ -4596,17 +4643,11 @@ namespace UnrealToolbox
 					}
 				}
 
-				HashSet<ToolId> marketplaceToolIds = marketplaceTools
-					.Where(tool => !duplicateToolIds.Contains(tool.Id))
-					.Select(tool => tool.Id)
-					.ToHashSet();
-				foreach (MarketplaceTool tool in marketplaceTools)
+				HashSet<ToolId> marketplaceToolIds = selectedTools.Select(tool => tool.Id).ToHashSet();
+				// Ambiguous installed tools are unavailable, but not absent from discovery.
+				marketplaceToolIds.UnionWith(ambiguousToolIds);
+				foreach (MarketplaceTool tool in selectedTools)
 				{
-					if (duplicateToolIds.Contains(tool.Id))
-					{
-						continue;
-					}
-
 					MarketplaceToolDeployment? latestDeployment = tool.LatestDeployment;
 					_unavailableToolIds.Remove(tool.Id);
 					List<string>? depNames = null;
@@ -4692,7 +4733,7 @@ namespace UnrealToolbox
 					}
 				}
 
-				PruneMissingMarketplaceTools(newItems, marketplaceToolIds, prunableSources, prunableSourceKinds);
+				PruneMissingMarketplaceTools(newItems, marketplaceToolIds, prunableSources, prunableSourceKinds, pruneInstalledUgs: true);
 
 				_items = newItems;
 
@@ -4763,7 +4804,7 @@ namespace UnrealToolbox
 			};
 		}
 
-		bool PruneMissingMarketplaceTools(Dictionary<ToolId, Item> items, IReadOnlySet<ToolId> marketplaceToolIds, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds)
+		bool PruneMissingMarketplaceTools(Dictionary<ToolId, Item> items, IReadOnlySet<ToolId> marketplaceToolIds, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds, bool pruneInstalledUgs = false)
 		{
 			if ((prunableSources == null || prunableSources.Count == 0)
 				&& (prunableSourceKinds == null || prunableSourceKinds.Count == 0))
@@ -4781,7 +4822,8 @@ namespace UnrealToolbox
 				if (sourceIsPrunable && !marketplaceToolIds.Contains(id))
 				{
 					bool availabilityChanged = _unavailableToolIds.Add(id);
-					if (item._state.Current == null
+					// Only authoritative discovery may discard UGS-owned installed state. Disabling the source retains it.
+					if ((item._state.Current == null || (pruneInstalledUgs && source?.Kind == ToolSourceKind.UnrealGameSync))
 						&& item._state.ManagedToolsRoot == null
 						&& item._state.MsiLifecycleIntent == null
 						&& !item._state.MsiLifecycleBlocked
