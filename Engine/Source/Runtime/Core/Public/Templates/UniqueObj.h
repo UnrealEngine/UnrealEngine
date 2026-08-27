@@ -2,7 +2,12 @@
 
 #pragma once
 
+#include "Concepts/EqualityComparable.h"
+#include "Concepts/GetTypeHashable.h"
 #include "CoreTypes.h"
+#include "Misc/UEOps.h"
+#include "Templates/Models.h"
+#include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 
 // This is essentially a reference version of TUniquePtr
@@ -58,9 +63,28 @@ public:
 	      T& operator*()       { return *Obj; }
 	const T& operator*() const { return *Obj; }
 
+	bool UEOpEquals(const TUniqueObj& Other) const
+		requires TModels_V<CEqualityComparable, T>
+	{
+		return *Obj == *Other.Obj;
+	}
+
+	template <typename ComparableType>
+		requires TModels_V<CEqualityComparableWith, T, ComparableType>
+	bool UEOpEquals(const ComparableType& Other) const
+	{
+		return *Obj == Other;
+	}
+
 	void Serialize(FArchive& Ar)
 	{
 		Ar << *Obj;
+	}
+
+	friend uint32 GetTypeHash(const TUniqueObj& Self)
+		requires TModels_V<CGetTypeHashable, T>
+	{
+		return GetTypeHashHelper(*Self.Obj);
 	}
 
 private:
