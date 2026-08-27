@@ -20,6 +20,8 @@
 #include "E2E/MTFWorkerLaunchStrategy.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
+#include "Features/IModularFeatures.h"
+#include "INetworkMessagingExtension.h"
 #include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
@@ -295,6 +297,34 @@ namespace
 	TUniquePtr<FMTFWorkerBootstrapListener> GBootstrapListener;
 }
 
+// A plugin config can ship the bus transport disabled behind an initializer this process never runs (an editor-only module re-enables it); the worker wire is bus-only, so force it back on rather than boot deaf. Reflection keeps the transport plugin a soft dependency.
+static void EnsureMessageBusTransportEnabled()
+{
+	UClass* SettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/UdpMessaging.UdpMessagingSettings"));
+	if (SettingsClass == nullptr)
+	{
+		return;
+	}
+
+	UObject* Settings = SettingsClass->GetDefaultObject();
+	FBoolProperty* EnableTransportProperty = CastField<FBoolProperty>(SettingsClass->FindPropertyByName(TEXT("EnableTransport")));
+	if (Settings == nullptr || EnableTransportProperty == nullptr || EnableTransportProperty->GetPropertyValue_InContainer(Settings))
+	{
+		return;
+	}
+
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	if (!ModularFeatures.IsModularFeatureAvailable(INetworkMessagingExtension::ModularFeatureName))
+	{
+		return;
+	}
+
+	EnableTransportProperty->SetPropertyValue_InContainer(Settings, true);
+	ModularFeatures.GetModularFeature<INetworkMessagingExtension>(INetworkMessagingExtension::ModularFeatureName).RestartServices();
+
+	UE_LOGF(LogMTFE2EProc, Warning, "Worker: message-bus transport was config-disabled; force-enabled it so the wire can reach this process");
+}
+
 void FMTFWorkerEndpoint::StartBootstrapListener()
 {
 	// A standalone process is in no controller's session, so nothing can ever claim it; IsStandalone() is false only when -SessionId placed us in one.
@@ -307,6 +337,9 @@ void FMTFWorkerEndpoint::StartBootstrapListener()
 	{
 		return;
 	}
+
+	// Doorbell-launched workers carry no MTF.E2EWorker= cmdline, so this is their only chance to un-deafen before the bootstrap endpoint is built.
+	EnsureMessageBusTransportEnabled();
 
 	GBootstrapListener = MakeUnique<FMTFWorkerBootstrapListener>();
 	if (!GBootstrapListener->Build())
@@ -373,6 +406,8 @@ void FMTFWorkerEndpoint::StartIfRequested(UWorld* InWorld)
 	}
 
 	UE_LOGF(LogMTFE2EProc, Log, "StartIfRequested: FGuid::Parse OK; guid=%ls", *Guid.ToString(EGuidFormats::Digits));
+
+	EnsureMessageBusTransportEnabled();
 
 	uint32 ParentPid = 0;
 	FParse::Value(FCommandLine::Get(), TEXT("MTF.E2EWorker.ParentPid="), ParentPid);
