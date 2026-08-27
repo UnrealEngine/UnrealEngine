@@ -32,9 +32,23 @@ namespace HordeServer.VersionControl.Lore
 		public byte[]? RepositoryId { get; private set; }
 
 		/// <summary>
+		/// Resource ID the multiresource token was issued for. A pooled connection can serve
+		/// requests for different repositories, so a cached token is only valid for the
+		/// resource it was issued against.
+		/// </summary>
+		public string? MultiresourceResourceId { get; private set; }
+
+		/// <summary>
 		/// When the current token expires
 		/// </summary>
 		public DateTime? ExpiresAt { get; private set; }
+
+		/// <summary>
+		/// When the user token expires. Tracked separately from <see cref="ExpiresAt"/> because
+		/// <see cref="SetMultiresourceToken"/> overwrites that with the multiresource token's expiry;
+		/// <see cref="ClearMultiresourceToken"/> needs the user token's own expiry to restore.
+		/// </summary>
+		DateTime? _userTokenExpiresAt;
 
 		/// <summary>
 		/// Whether the credentials are expired or about to expire (within 5-minute buffer)
@@ -61,18 +75,48 @@ namespace HordeServer.VersionControl.Lore
 		public void SetUserToken(string userToken, DateTime expiresAt)
 		{
 			UserToken = userToken;
+			_userTokenExpiresAt = expiresAt;
 			ExpiresAt = expiresAt;
+		}
+
+		/// <summary>
+		/// Drops the multiresource token so the next call falls back to the user token.
+		/// </summary>
+		/// <remarks>
+		/// Must be called before exchanging the user token for a multiresource token. The auth channel
+		/// shares this instance's <c>CallCredentials</c> interceptor, and the interceptor prefers
+		/// <see cref="MultiresourceToken"/> unconditionally - so without this the exchange RPC goes out
+		/// bearing the PREVIOUS repository's resource-scoped token and its
+		/// <c>urc-repository-id-bin</c> header. The auth service then either rejects it, or issues a
+		/// token still scoped to the wrong repository.
+		/// </remarks>
+		public void ClearMultiresourceToken()
+		{
+			MultiresourceToken = null;
+			MultiresourceResourceId = null;
+			RepositoryId = null;
+			ExpiresAt = _userTokenExpiresAt;
 		}
 
 		/// <summary>
 		/// Sets the multiresource token for a specific repository
 		/// </summary>
-		public void SetMultiresourceToken(string token, byte[] repositoryId, DateTime expiresAt)
+		public void SetMultiresourceToken(string token, string resourceId, byte[] repositoryId, DateTime expiresAt)
 		{
 			MultiresourceToken = token;
+			MultiresourceResourceId = resourceId;
 			RepositoryId = repositoryId;
 			ExpiresAt = expiresAt;
 		}
+
+		/// <summary>
+		/// Whether the multiresource token must be refreshed before serving a request for the given
+		/// resource: missing, expired, or issued for a different resource sharing this connection.
+		/// </summary>
+		public bool NeedsMultiresourceRefresh(string resourceId, DateTime utcNow)
+			=> MultiresourceToken == null
+				|| IsExpiredAt(utcNow)
+				|| !String.Equals(MultiresourceResourceId, resourceId, StringComparison.Ordinal);
 	}
 
 	/// <summary>
@@ -98,18 +142,20 @@ namespace HordeServer.VersionControl.Lore
 		/// <summary>
 		/// Cached repository information
 		/// </summary>
-		public LoreRPC.Repository? Repository { get; set; }
+		public LoreRPC.Model.V1.Repository? Repository { get; set; }
 
 		/// <summary>
 		/// When this connection should be considered expired
 		/// </summary>
 		public DateTime ExpiresAt { get; }
 
-		// Pre-created clients for reuse
-		public LoreRPC.EnvironmentService.EnvironmentServiceClient EnvironmentClient { get; }
+		// Pre-created clients for reuse. Auth stays on the legacy epic_urc package; everything
+		// else is on the lore.*.v1 surface.
+		public LoreRPC.Environment.V1.EnvironmentService.EnvironmentServiceClient EnvironmentClient { get; }
 		public LoreRPC.UrcAuthApi.UrcAuthApiClient AuthClient { get; }
-		public LoreRPC.RepositoryService.RepositoryServiceClient RepositoryClient { get; }
-		public LoreRPC.RevisionService.RevisionServiceClient RevisionClient { get; }
+		public LoreRPC.Repository.V1.RepositoryService.RepositoryServiceClient RepositoryClient { get; }
+		public LoreRPC.Revision.V1.RevisionService.RevisionServiceClient RevisionClient { get; }
+		public LoreRPC.ThinClient.V1.ThinClientService.ThinClientServiceClient ThinClientClient { get; }
 
 		public LorePooledConnection(
 			GrpcChannel mainChannel,
@@ -123,10 +169,11 @@ namespace HordeServer.VersionControl.Lore
 			ExpiresAt = expiresAt;
 
 			// Create clients once per connection
-			EnvironmentClient = new LoreRPC.EnvironmentService.EnvironmentServiceClient(mainChannel);
+			EnvironmentClient = new LoreRPC.Environment.V1.EnvironmentService.EnvironmentServiceClient(mainChannel);
 			AuthClient = new LoreRPC.UrcAuthApi.UrcAuthApiClient(authChannel);
-			RepositoryClient = new LoreRPC.RepositoryService.RepositoryServiceClient(mainChannel);
-			RevisionClient = new LoreRPC.RevisionService.RevisionServiceClient(mainChannel);
+			RepositoryClient = new LoreRPC.Repository.V1.RepositoryService.RepositoryServiceClient(mainChannel);
+			RevisionClient = new LoreRPC.Revision.V1.RevisionService.RevisionServiceClient(mainChannel);
+			ThinClientClient = new LoreRPC.ThinClient.V1.ThinClientService.ThinClientServiceClient(mainChannel);
 		}
 
 		public void Dispose()
@@ -144,22 +191,27 @@ namespace HordeServer.VersionControl.Lore
 		/// <summary>
 		/// Gets the repository service client
 		/// </summary>
-		LoreRPC.RepositoryService.RepositoryServiceClient RepositoryClient { get; }
+		LoreRPC.Repository.V1.RepositoryService.RepositoryServiceClient RepositoryClient { get; }
 
 		/// <summary>
 		/// Gets the revision service client
 		/// </summary>
-		LoreRPC.RevisionService.RevisionServiceClient RevisionClient { get; }
+		LoreRPC.Revision.V1.RevisionService.RevisionServiceClient RevisionClient { get; }
+
+		/// <summary>
+		/// Gets the thin-client service client (revision info, diffs, trees)
+		/// </summary>
+		LoreRPC.ThinClient.V1.ThinClientService.ThinClientServiceClient ThinClientClient { get; }
 
 		/// <summary>
 		/// Gets the cached repository, or null if not yet set
 		/// </summary>
-		LoreRPC.Repository? Repository { get; }
+		LoreRPC.Model.V1.Repository? Repository { get; }
 
 		/// <summary>
 		/// Sets the repository for this connection (caches it for reuse)
 		/// </summary>
-		void SetRepository(LoreRPC.Repository repository);
+		void SetRepository(LoreRPC.Model.V1.Repository repository);
 
 		/// <summary>
 		/// Ensures authentication is complete and valid
@@ -180,13 +232,16 @@ namespace HordeServer.VersionControl.Lore
 		readonly LoreService _owner;
 		LorePooledConnection? _inner;
 
-		public LoreRPC.RepositoryService.RepositoryServiceClient RepositoryClient
+		public LoreRPC.Repository.V1.RepositoryService.RepositoryServiceClient RepositoryClient
 			=> _inner!.RepositoryClient;
 
-		public LoreRPC.RevisionService.RevisionServiceClient RevisionClient
+		public LoreRPC.Revision.V1.RevisionService.RevisionServiceClient RevisionClient
 			=> _inner!.RevisionClient;
 
-		public LoreRPC.Repository? Repository => _inner!.Repository;
+		public LoreRPC.ThinClient.V1.ThinClientService.ThinClientServiceClient ThinClientClient
+			=> _inner!.ThinClientClient;
+
+		public LoreRPC.Model.V1.Repository? Repository => _inner!.Repository;
 
 		public LorePooledConnectionHandle(LoreService owner, LorePooledConnection inner)
 		{
@@ -194,7 +249,7 @@ namespace HordeServer.VersionControl.Lore
 			_inner = inner;
 		}
 
-		public void SetRepository(LoreRPC.Repository repository)
+		public void SetRepository(LoreRPC.Model.V1.Repository repository)
 		{
 			_inner!.Repository = repository;
 		}
@@ -211,7 +266,9 @@ namespace HordeServer.VersionControl.Lore
 		{
 			await EnsureAuthenticatedAsync(cancellationToken);
 
-			if (_inner!.Credentials.MultiresourceToken == null || _inner.Credentials.IsExpiredAt(_owner.UtcNow))
+			// Refresh on scope mismatch as well as expiry: the cached token may have been
+			// issued for a different repository sharing this pooled connection.
+			if (_inner!.Credentials.NeedsMultiresourceRefresh(repositoryResourceId, _owner.UtcNow))
 			{
 				await _owner.RefreshMultiresourceTokenAsync(_inner, repositoryResourceId, cancellationToken);
 			}

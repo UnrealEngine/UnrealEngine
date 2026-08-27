@@ -52,7 +52,8 @@ namespace HordeServer.VersionControl.Lore
 				return;
 			}
 
-			// For Lore workspaces, CommitId.Name contains the revision number or hash
+			// For Lore workspaces, CommitId.Name is the per-branch revision number, or a 64-hex
+			// revision signature when the user supplied one directly (a preflight, typically).
 			// For preflights, use PreflightCommitId (the preflight commit) instead of CommitId (the base commit)
 			string? revisionIdentifier = job.PreflightCommitId?.Name ?? job.CommitId.Name;
 
@@ -67,12 +68,11 @@ namespace HordeServer.VersionControl.Lore
 
 			// For preflights, resolve the branch from the commit hash and update the Method query string
 			// Only do this if branch resolution is enabled in config
-			// Branch resolution requires a 64-char hex hash; numeric revision numbers cannot be used directly
-			// TODO: This branch resolution is limited - only works when commit is HEAD of a branch.
-			// Future improvement: Accept branch name directly in dashboard UI.
 			if (_config.CurrentValue.EnablePreflightBranchResolution && job.PreflightCommitId != null && !String.IsNullOrEmpty(revisionIdentifier))
 			{
-				// Skip branch resolution for numeric revision numbers - it requires a 64-char hex hash
+				// Branch resolution needs a signature: it looks the commit up by content address.
+				// A numeric revision number is the normal case and is not resolvable this way, so
+				// skip it quietly - the driver syncs branch@N against the workspace branch.
 				if (revisionIdentifier.Length == 64 && revisionIdentifier.All(Char.IsAsciiHexDigit))
 				{
 					await ResolveAndSetPreflightBranchAsync(workspace, job, revisionIdentifier, cancellationToken);
@@ -143,10 +143,10 @@ namespace HordeServer.VersionControl.Lore
 				}
 				else
 				{
-					// Expected when the commit is not the HEAD of any branch. Best-effort metadata:
-					// the driver syncs the raw hash, which works regardless of branch.
+					// The commit (or its branch) was not found in the repository. Best-effort
+					// metadata: the driver syncs the raw hash, which works regardless of branch.
 					_logger.LogInformation(
-						"Could not resolve branch for preflight commit {CommitHash} (not the HEAD of any branch); the agent syncs the hash directly",
+						"Could not resolve branch for preflight commit {CommitHash}; the agent syncs the hash directly",
 						commitHash.Substring(0, Math.Min(12, commitHash.Length)));
 				}
 			}

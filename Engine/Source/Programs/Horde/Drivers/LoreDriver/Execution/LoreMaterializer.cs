@@ -898,6 +898,13 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// hash signatures, which may live on any branch - syncing to one fetches it and moves
 	/// the workspace branch accordingly.
 	/// </summary>
+	/// <remarks>
+	/// A numeric revision resolves against <paramref name="branch"/>, and revision numbers are
+	/// only unique per branch - so a number paired with the wrong branch materializes the wrong
+	/// commit silently. That is tolerable only while the server's commit identity IS the
+	/// per-branch number, which is the case today. When identity moves to the revision
+	/// signature, this should require a signature and throw on a number instead.
+	/// </remarks>
 	/// <param name="changeNum">Change number passed to <see cref="SyncAsync"/>; may be
 	/// <see cref="IWorkspaceMaterializer.LatestChangeNumber"/> to sync the branch head (conform)</param>
 	/// <param name="revisionHash">Revision from the workspace message: a hash, a numeric revision number, or empty</param>

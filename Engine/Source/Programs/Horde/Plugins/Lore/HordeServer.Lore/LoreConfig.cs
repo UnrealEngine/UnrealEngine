@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Reflection;
 using HordeServer.Plugins;
 
 namespace HordeServer
@@ -16,16 +17,22 @@ namespace HordeServer
 		public string Address { get; set; } = String.Empty;
 
 		/// <summary>
-		/// User agent string sent with Lore requests
+		/// User agent string sent with Lore requests. The Lore server classifies traffic by
+		/// user-agent pattern for telemetry, so this identifies Horde rather than the Lore CLI.
 		/// </summary>
-		public string UserAgent { get; set; } = "lore/0.4.3-nightly+0";
+		public string UserAgent { get; set; } = s_defaultUserAgent;
 
-		/// <summary>
-		/// Enable the RevisionList API for efficient number-to-hash resolution.
-		/// Requires Lore server support for the RevisionList RPC method.
-		/// When disabled, falls back to iterating from HEAD with client-side filtering.
-		/// </summary>
-		public bool UseRevisionListApi { get; set; } = false;
+		// Read from the ENTRY assembly (the server), not this plugin assembly: nothing stamps a
+		// version onto HordeServer.Lore.dll, so its AssemblyVersion is always 1.0.0.0 and would make
+		// the version component useless for telemetry. Computed once - a property initializer would
+		// re-run reflection for every config instance deserialized from globals.json.
+		static readonly string s_defaultUserAgent = CreateDefaultUserAgent();
+
+		static string CreateDefaultUserAgent()
+		{
+			string? version = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+			return $"horde-server/{(String.IsNullOrEmpty(version) ? "unknown" : version)}";
+		}
 
 		/// <summary>
 		/// Enable gRPC connection pooling for improved performance.
@@ -50,11 +57,6 @@ namespace HordeServer
 		/// When enabled, the server attempts to resolve which branch a preflight commit belongs to.
 		/// </summary>
 		public bool EnablePreflightBranchResolution { get; set; } = true;
-
-		/// <summary>
-		/// Duration in minutes to cache branch lookups.
-		/// </summary>
-		public int BranchCacheDurationMinutes { get; set; } = 2;
 
 		/// <summary>
 		/// Maximum number of cached user entries.

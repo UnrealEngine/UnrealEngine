@@ -20,16 +20,42 @@
   </ItemGroup>
 
   <!-- Copies of the parts of the Lore server's gRPC API this client calls, and nothing
-       more. Their imports are self-contained: everything here imports only model.proto.
-       When re-syncing from upstream, take only what is used rather than the whole
-       surface, because this tree is public. -->
+       more, from https://github.com/EpicGames/lore (lore-proto/proto/**). The
+       lore/<area>/v1 files keep the upstream directory layout because they import each
+       other by path relative to the proto root. When re-syncing, take only what is used
+       rather than the whole surface, because this tree is public.
+
+       Each copy carries exactly ONE local edit: option csharp_namespace. Upstream declares
+       none, so protoc would derive the namespace from the package and generate a top-level
+       "Lore.*" - which squats a very generic root namespace in a public engine tree, and
+       collides with this plugin's own HordeServer.VersionControl.Lore so that every call
+       site needs global:: qualification. Pinning it to LoreRPC.* matches auth_api.proto and
+       the retired urc.* protos. Diff for upstream drift with that line excluded, e.g.
+       diff -I csharp_namespace. On a Windows workspace these sync CRLF while upstream
+       stores LF, so ignore trailing CR there too.
+
+       auth_api.proto is different in kind, and will never gain a v1. Its package is
+       epic_urc, not lore.*: it is the external UCS auth service, which Lore itself only
+       consumes - lore-proto generates a client for it and lore-server calls out to it
+       (src/authnz/auth.rs). The lore.*.v1 scheme versions Lore's OWN surface, so an API
+       owned by another service sits outside it. Do not go looking for lore/auth/v1.
+
+       That copy also has deviations beyond csharp_namespace and must NOT be resynced
+       blindly: it omits the LookupUserPermissions paging fields, and it rewords two
+       comments away from internal service names that upstream still exposes verbatim. -->
+  <!-- Upstream's own v1 migration is partial. Of its six migrated areas we take five;
+       lore/storage/v1 is deliberately skipped because nothing here calls it (the retired
+       flat storage.proto was compiled but unreferenced). admin, lock, notification and
+       replication are still Lore's own legacy urc.* packages, not yet migrated - if this
+       client ever needs one, check for a v1 first. -->
   <ItemGroup>
     <Protobuf Include="Protos\auth_api.proto" ProtoRoot="Protos" GrpcServices="Client" />
-    <Protobuf Include="Protos\environment.proto" ProtoRoot="Protos" GrpcServices="Client" />
-    <Protobuf Include="Protos\model.proto" ProtoRoot="Protos" GrpcServices="Client" />
-    <Protobuf Include="Protos\repository.proto" ProtoRoot="Protos" GrpcServices="Client" />
-    <Protobuf Include="Protos\revision.proto" ProtoRoot="Protos" GrpcServices="Client" />
-    <Protobuf Include="Protos\storage.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\lore\model\v1\model.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\lore\environment\v1\environment.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\lore\repository\v1\repository.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\lore\revision\v1\revision.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\lore\thin_client\v1\model.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\lore\thin_client\v1\thin_client.proto" ProtoRoot="Protos" GrpcServices="Client" />
   </ItemGroup>
 
   <ItemGroup>

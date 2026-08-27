@@ -123,6 +123,22 @@ namespace HordeServer.VersionControl.Lore
 	/// <summary>
 	/// Lore Service for version control integration with Lore (Universal Revision Control)
 	/// </summary>
+	/// <remarks>
+	/// Commit identity is the per-branch revision number: <see cref="CommitId.Name"/> for a Lore
+	/// commit is the decimal number, and <see cref="CommitIdWithOrder.Order"/> is the same value.
+	/// A 64-hex revision signature is also accepted wherever a commit id is read, so a user can
+	/// name a commit by signature (a preflight, typically), and internal lookups against the Lore
+	/// server go through the signature because that is a direct content-addressed read.
+	///
+	/// Identity is NOT the signature, and that is a deliberate, temporary limitation. Revision
+	/// numbers are per-branch, so two branches can hold different commits with the same number -
+	/// the number is a sound identity only within one branch, which is all a single stream spans.
+	/// Moving identity to the signature is a separate change with a wide blast radius: every Build
+	/// call site that parses a commit name as a Perforce changelist starts throwing
+	/// (IssueService suspect dedup, JobTaskSource UGS badge keys, SlackNotificationSink range URLs,
+	/// UgsController), the legacy numeric fields on the REST responses collapse to -1, and the
+	/// numeric commit names already written to Mongo need migrating.
+	/// </remarks>
 	public class LoreService : IVersionControlService, IHostedService, IAsyncDisposable
 	{
 		/// <summary>
@@ -150,7 +166,16 @@ namespace HordeServer.VersionControl.Lore
 		readonly IUserCollection _userCollection;
 		MemoryCache _userCache;
 		int _lastUserCacheSizeLimit;
-		readonly MemoryCache _branchCache = new MemoryCache(new MemoryCacheOptions());
+
+		// Branch name -> branch id cache. A branch id is stable for the life of the name, so
+		// entries share the repository cache duration. Branch *tips* are never cached here.
+		readonly MemoryCache _branchIdCache = new MemoryCache(new MemoryCacheOptions());
+
+		// Full revision records keyed by (repository, signature). A signature is a content hash,
+		// so the record behind it is immutable — entries need a size bound but no invalidation.
+		readonly MemoryCache _revisionCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 10000 });
+		static readonly TimeSpan s_revisionCacheDuration = TimeSpan.FromHours(1);
+
 		volatile RepositoryCacheSnapshot _repositorySnapshot = RepositoryCacheSnapshot.Empty;
 		readonly SemaphoreSlim _repositoryCacheRefreshLock = new(1, 1);
 
@@ -162,7 +187,7 @@ namespace HordeServer.VersionControl.Lore
 		readonly object _poolLock = new();
 
 		// Environment info cache
-		LoreRPC.EnvironmentGetResponse? _cachedEnvironment;
+		LoreRPC.Environment.V1.EnvironmentGetResponse? _cachedEnvironment;
 		DateTime _environmentCacheExpiry = DateTime.MinValue;
 
 		// Environment cache duration (not currently configurable)
@@ -173,9 +198,6 @@ namespace HordeServer.VersionControl.Lore
 
 		// Helper to get connection lifetime from config
 		TimeSpan ConnectionLifetime => TimeSpan.FromMinutes(_loreConfig.CurrentValue.ConnectionLifetimeMinutes);
-
-		// Helper to get branch cache duration from config
-		TimeSpan BranchCacheDuration => TimeSpan.FromMinutes(_loreConfig.CurrentValue.BranchCacheDurationMinutes);
 
 		// Helper to check if connection pooling is enabled
 		bool IsConnectionPoolingEnabled => _loreConfig.CurrentValue.EnableConnectionPooling;
@@ -249,18 +271,10 @@ namespace HordeServer.VersionControl.Lore
 					using IPooledLoreConnection connection = await ConnectAsync(timeoutCts.Token);
 					await connection.EnsureAuthenticatedAsync(timeoutCts.Token);
 
-					LoreRPC.RepositoryListResponse response = await connection.RepositoryClient.RepositoryListAsync(
-						new LoreRPC.RepositoryListRequest(),
-						cancellationToken: timeoutCts.Token);
-
-					Dictionary<string, LoreRPC.Repository> repos = new(StringComparer.Ordinal);
-					foreach (LoreRPC.Repository repository in response.Repositories)
-					{
-						repos[repository.Name] = repository;
-					}
+					Dictionary<string, LoreRPC.Model.V1.Repository> repos = await ListRepositoriesAsync(connection, timeoutCts.Token);
 					_repositorySnapshot = new RepositoryCacheSnapshot(repos, _clock.UtcNow + s_repositoryCacheDuration);
 
-					_logger.LogInformation("Prepopulated repository cache with {Count} repositories", response.Repositories.Count);
+					_logger.LogInformation("Prepopulated repository cache with {Count} repositories", repos.Count);
 				}
 				finally
 				{
@@ -285,7 +299,8 @@ namespace HordeServer.VersionControl.Lore
 				_pooledConnections.Clear();
 			}
 			_userCache.Dispose();
-			_branchCache.Dispose();
+			_branchIdCache.Dispose();
+			_revisionCache.Dispose();
 			_repositoryCacheRefreshLock.Dispose();
 			GC.SuppressFinalize(this);
 			return ValueTask.CompletedTask;
@@ -344,7 +359,7 @@ namespace HordeServer.VersionControl.Lore
 			LoreConfig config = _loreConfig.CurrentValue;
 
 			// Get or refresh environment info
-			LoreRPC.EnvironmentGetResponse environment = await GetEnvironmentAsync(config, cancellationToken);
+			LoreRPC.Environment.V1.EnvironmentGetResponse environment = await GetEnvironmentAsync(config, cancellationToken);
 
 			// Create credentials
 			LoreCredentials credentials = new LoreCredentials(_serverConfig.CurrentValue.ApiKey);
@@ -414,7 +429,7 @@ namespace HordeServer.VersionControl.Lore
 			}
 		}
 
-		async Task<LoreRPC.EnvironmentGetResponse> GetEnvironmentAsync(
+		async Task<LoreRPC.Environment.V1.EnvironmentGetResponse> GetEnvironmentAsync(
 			LoreConfig config,
 			CancellationToken cancellationToken)
 		{
@@ -426,10 +441,10 @@ namespace HordeServer.VersionControl.Lore
 			// Create temporary channel just for environment lookup
 			GrpcChannelOptions tempOptions = CreateGrpcChannelOptions(config, null);
 			using GrpcChannel tempChannel = GrpcChannel.ForAddress(config.Address, tempOptions);
-			LoreRPC.EnvironmentService.EnvironmentServiceClient envClient = new LoreRPC.EnvironmentService.EnvironmentServiceClient(tempChannel);
+			LoreRPC.Environment.V1.EnvironmentService.EnvironmentServiceClient envClient = new LoreRPC.Environment.V1.EnvironmentService.EnvironmentServiceClient(tempChannel);
 
-			_cachedEnvironment = await envClient.GetAsync(
-				new LoreRPC.EnvironmentGetRequest(),
+			_cachedEnvironment = await envClient.EnvironmentGetAsync(
+				new LoreRPC.Environment.V1.EnvironmentGetRequest(),
 				cancellationToken: cancellationToken);
 			_environmentCacheExpiry = _clock.UtcNow + s_environmentCacheDuration;
 
@@ -463,6 +478,12 @@ namespace HordeServer.VersionControl.Lore
 			LoreRPC.ExchangeUserTokenForMultiresourceTokenRequest request = new LoreRPC.ExchangeUserTokenForMultiresourceTokenRequest();
 			request.ResourceId.Add(resourceId);
 
+			// Drop any token held for a different repository first. The auth channel shares this
+			// connection's CallCredentials interceptor, which prefers the multiresource token
+			// unconditionally, so leaving it in place would authenticate this exchange with the
+			// previous repository's resource-scoped token instead of the user token it needs.
+			connection.Credentials.ClearMultiresourceToken();
+
 			LoreRPC.ExchangeUserTokenForMultiresourceTokenResponse response = await connection.AuthClient.ExchangeUserTokenForMultiresourceTokenAsync(
 				request,
 				cancellationToken: cancellationToken);
@@ -475,6 +496,7 @@ namespace HordeServer.VersionControl.Lore
 
 			connection.Credentials.SetMultiresourceToken(
 				response.Token.UserToken_,
+				resourceId,
 				repositoryIdBytes,
 				expiresAt);
 		}
@@ -549,10 +571,58 @@ namespace HordeServer.VersionControl.Lore
 		}
 
 		/// <summary>
+		/// Converts a protobuf byte string to the lowercase hex form used for commit names
+		/// </summary>
+		internal static string ToHexString(Google.Protobuf.ByteString bytes)
+			=> Convert.ToHexString(bytes.Span).ToLowerInvariant();
+
+		/// <summary>
+		/// Converts a hex string to a protobuf byte string
+		/// </summary>
+		internal static Google.Protobuf.ByteString FromHexString(string hex)
+			=> Google.Protobuf.ByteString.CopyFrom(Convert.FromHexString(hex));
+
+		/// <summary>
+		/// Tests whether a commit name is a 64-hex revision signature
+		/// </summary>
+		internal static bool IsRevisionHash(string name)
+			=> name.Length == 64 && name.All(Char.IsAsciiHexDigit);
+
+		/// <summary>
+		/// Gets the multiresource resource id for a repository
+		/// </summary>
+		internal static string GetResourceId(LoreRPC.Model.V1.Repository repository)
+		{
+			// Legacy: Rust backend uses "urc-" prefix
+			return "urc-" + ToHexString(repository.Id);
+		}
+
+		/// <summary>
+		/// Streams the full repository list into a name-keyed dictionary
+		/// </summary>
+		static async Task<Dictionary<string, LoreRPC.Model.V1.Repository>> ListRepositoriesAsync(
+			IPooledLoreConnection connection,
+			CancellationToken cancellationToken)
+		{
+			Dictionary<string, LoreRPC.Model.V1.Repository> repos = new(StringComparer.Ordinal);
+
+			using AsyncServerStreamingCall<LoreRPC.Repository.V1.RepositoryListResponse> call = connection.RepositoryClient.RepositoryList(
+				new LoreRPC.Repository.V1.RepositoryListRequest(),
+				cancellationToken: cancellationToken);
+
+			await foreach (LoreRPC.Repository.V1.RepositoryListResponse response in call.ResponseStream.ReadAllAsync(cancellationToken))
+			{
+				repos[response.Repository.Name] = response.Repository;
+			}
+
+			return repos;
+		}
+
+		/// <summary>
 		/// Gets a repository by name, using the service-level cache (prepopulated on startup) or falling back to a gRPC call.
 		/// Cache entries expire after <see cref="s_repositoryCacheDuration"/> and are refreshed on the next request.
 		/// </summary>
-		public async Task<LoreRPC.Repository> GetRepositoryAsync(
+		public async Task<LoreRPC.Model.V1.Repository> GetRepositoryAsync(
 			IPooledLoreConnection connection,
 			string repositoryName,
 			CancellationToken cancellationToken)
@@ -565,7 +635,7 @@ namespace HordeServer.VersionControl.Lore
 
 			// Check service-level cache if not expired
 			RepositoryCacheSnapshot snapshot = _repositorySnapshot;
-			if (_clock.UtcNow < snapshot.Expiry && snapshot.TryGetValue(repositoryName, out LoreRPC.Repository? cached))
+			if (_clock.UtcNow < snapshot.Expiry && snapshot.TryGetValue(repositoryName, out LoreRPC.Model.V1.Repository? cached))
 			{
 				connection.SetRepository(cached);
 				return cached;
@@ -591,19 +661,10 @@ namespace HordeServer.VersionControl.Lore
 
 				await connection.EnsureAuthenticatedAsync(cancellationToken);
 
-				LoreRPC.RepositoryListResponse response = await connection.RepositoryClient.RepositoryListAsync(
-					new LoreRPC.RepositoryListRequest(),
-					cancellationToken: cancellationToken);
-
-				Dictionary<string, LoreRPC.Repository> newRepos = new(StringComparer.Ordinal);
-				foreach (LoreRPC.Repository repo in response.Repositories)
-				{
-					newRepos[repo.Name] = repo;
-				}
+				Dictionary<string, LoreRPC.Model.V1.Repository> newRepos = await ListRepositoriesAsync(connection, cancellationToken);
 				_repositorySnapshot = new RepositoryCacheSnapshot(newRepos, _clock.UtcNow + s_repositoryCacheDuration);
 
-				LoreRPC.Repository? repository = response.Repositories.FirstOrDefault(r => r.Name == repositoryName);
-				if (repository == null)
+				if (!newRepos.TryGetValue(repositoryName, out LoreRPC.Model.V1.Repository? repository))
 				{
 					throw new LoreRepositoryNotFoundException($"Repository '{repositoryName}' not found");
 				}
@@ -618,42 +679,83 @@ namespace HordeServer.VersionControl.Lore
 		}
 
 		/// <summary>
-		/// Attempts to find which branch has the given revision as its latest (HEAD) commit.
-		/// This is used for preflight resolution where we need to determine the branch from a commit hash.
+		/// Gets the full revision record for a signature, using the immutable revision cache
 		/// </summary>
-		/// <param name="connection">The pooled Lore connection</param>
-		/// <param name="revisionHash">The revision hash to look up</param>
-		/// <param name="cancellationToken">Cancellation token</param>
-		/// <returns>The branch if found, or null if no branch has this revision as HEAD</returns>
-		/// <remarks>
-		/// TODO: This approach is error-prone as it only works when the commit is the HEAD of a branch.
-		/// It will fail to find the branch if:
-		/// - The commit is not the latest on any branch (e.g., an older commit)
-		/// - The branch has been pushed to after the preflight was created
-		///
-		/// Future improvement: Accept the branch name directly in the dashboard UI instead of just
-		/// a commit hash. This would be more reliable and explicit for preflight workflows.
-		/// </remarks>
-		public static async Task<LoreRPC.Branch?> GetBranchForRevisionAsync(
+		internal async ValueTask<LoreRPC.ThinClient.V1.Revision> GetRevisionAsync(
 			IPooledLoreConnection connection,
-			byte[] revisionHash,
+			string repositoryName,
+			Google.Protobuf.ByteString signature,
 			CancellationToken cancellationToken)
 		{
-			LoreRPC.BranchListResponse branchResponse = await connection.RevisionClient.BranchListAsync(
-				new LoreRPC.BranchListRequest(),
-				cancellationToken: cancellationToken);
-
-			// Find the branch where the latest revision matches the given hash
-			// Note: This only works if the revision is the HEAD of a branch
-			foreach (LoreRPC.Branch branch in branchResponse.Branches)
+			string cacheKey = $"revision:{repositoryName}:{ToHexString(signature)}";
+			if (_revisionCache.TryGetValue(cacheKey, out LoreRPC.ThinClient.V1.Revision? cached))
 			{
-				if (branch.Latest.ToByteArray().SequenceEqual(revisionHash))
-				{
-					return branch;
-				}
+				return cached!;
 			}
 
-			return null;
+			LoreRPC.ThinClient.V1.Revision revision = await RevisionInfoAsync(
+				connection,
+				new LoreRPC.ThinClient.V1.RevisionInfoRequest { Signature = signature },
+				ToHexString(signature),
+				cancellationToken);
+
+			AddRevisionToCache(repositoryName, revision);
+			return revision;
+		}
+
+		/// <summary>
+		/// Gets the full revision record for a per-branch identifier. Identifier lookups always hit
+		/// the server — a (branch, number) pair is not immutable under force-push, and number 0 is
+		/// the moving branch tip — but the resolved record is cached under its signature.
+		/// </summary>
+		internal async ValueTask<LoreRPC.ThinClient.V1.Revision> GetRevisionAsync(
+			IPooledLoreConnection connection,
+			string repositoryName,
+			LoreRPC.Model.V1.RevisionIdentifier identifier,
+			CancellationToken cancellationToken)
+		{
+			LoreRPC.ThinClient.V1.Revision revision = await RevisionInfoAsync(
+				connection,
+				new LoreRPC.ThinClient.V1.RevisionInfoRequest { Identifier = identifier },
+				identifier.Number == 0 ? "tip" : identifier.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+				cancellationToken);
+
+			AddRevisionToCache(repositoryName, revision);
+			return revision;
+		}
+
+		static async Task<LoreRPC.ThinClient.V1.Revision> RevisionInfoAsync(
+			IPooledLoreConnection connection,
+			LoreRPC.ThinClient.V1.RevisionInfoRequest request,
+			string description,
+			CancellationToken cancellationToken)
+		{
+			try
+			{
+				LoreRPC.ThinClient.V1.RevisionInfoResponse response = await connection.ThinClientClient.RevisionInfoAsync(
+					request,
+					cancellationToken: cancellationToken);
+
+				if (response.Revision == null)
+				{
+					throw new LoreRevisionNotFoundException($"Revision '{description}' not found");
+				}
+
+				return response.Revision;
+			}
+			catch (RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+			{
+				throw new LoreRevisionNotFoundException($"Revision '{description}' not found");
+			}
+		}
+
+		void AddRevisionToCache(string repositoryName, LoreRPC.ThinClient.V1.Revision revision)
+		{
+			string cacheKey = $"revision:{repositoryName}:{ToHexString(revision.Signature)}";
+			using ICacheEntry entry = _revisionCache.CreateEntry(cacheKey);
+			entry.SetValue(revision);
+			entry.SetSize(1);
+			entry.SetSlidingExpiration(s_revisionCacheDuration);
 		}
 
 		/// <summary>
@@ -662,11 +764,7 @@ namespace HordeServer.VersionControl.Lore
 		/// <param name="repositoryName">The Lore repository name</param>
 		/// <param name="commitHash">The hex-encoded commit hash</param>
 		/// <param name="cancellationToken">Cancellation token</param>
-		/// <returns>The branch name, or null if the commit is not the HEAD of any branch</returns>
-		/// <remarks>
-		/// TODO: This method has limitations - see GetBranchForRevisionAsync remarks.
-		/// Consider accepting branch name directly from the UI in the future.
-		/// </remarks>
+		/// <returns>The branch name, or null if the commit or its branch cannot be resolved</returns>
 		public async Task<string?> ResolvePreflightBranchAsync(
 			string repositoryName,
 			string commitHash,
@@ -674,21 +772,31 @@ namespace HordeServer.VersionControl.Lore
 		{
 			using IPooledLoreConnection connection = await ConnectAsync(cancellationToken);
 
-			// Get repository
-			LoreRPC.Repository repository = await GetRepositoryAsync(connection, repositoryName, cancellationToken);
+			LoreRPC.Model.V1.Repository repository = await GetRepositoryAsync(connection, repositoryName, cancellationToken);
+			await connection.EnsureMultiresourceTokenAsync(GetResourceId(repository), cancellationToken);
 
-			// Legacy: Rust backend uses "urc-" prefix
-			// Get resource ID for multiresource token
-			string resourceId = "urc-" + Convert.ToHexString(repository.Id.ToByteArray()).ToLowerInvariant();
-			await connection.EnsureMultiresourceTokenAsync(resourceId, cancellationToken);
+			try
+			{
+				// RevisionInfo echoes the resolved (branch, number) for any commit, not just branch
+				// heads; one more keyed read turns the branch id into its name.
+				LoreRPC.ThinClient.V1.Revision revision = await GetRevisionAsync(connection, repositoryName, FromHexString(commitHash), cancellationToken);
 
-			// Convert hex string to bytes
-			byte[] revisionHash = Convert.FromHexString(commitHash);
+				LoreRPC.Revision.V1.BranchGetResponse branchResponse = await connection.RevisionClient.BranchGetAsync(
+					new LoreRPC.Revision.V1.BranchGetRequest { Id = revision.Identifier.BranchId },
+					cancellationToken: cancellationToken);
 
-			// Find the branch
-			LoreRPC.Branch? branch = await GetBranchForRevisionAsync(connection, revisionHash, cancellationToken);
-
-			return branch?.Name;
+				return branchResponse.Branch.Name;
+			}
+			catch (LoreRevisionNotFoundException)
+			{
+				_logger.LogDebug("Preflight commit {CommitHash} not found in repository {RepositoryName}", commitHash, repositoryName);
+				return null;
+			}
+			catch (RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+			{
+				_logger.LogDebug("Branch for preflight commit {CommitHash} not found in repository {RepositoryName}", commitHash, repositoryName);
+				return null;
+			}
 		}
 
 		/// <summary>
@@ -776,7 +884,7 @@ namespace HordeServer.VersionControl.Lore
 		/// </summary>
 		async ValueTask<Commit> CreateCommitAsync(
 			StreamConfig streamConfig,
-			LoreRPC.Revision revision,
+			LoreRPC.ThinClient.V1.Revision revision,
 			CancellationToken cancellationToken)
 		{
 			string description = revision.CommitMessage;
@@ -804,10 +912,15 @@ namespace HordeServer.VersionControl.Lore
 				ownerUser = await FindOrAddUserAsync(repositoryName, owner, cancellationToken);
 			}
 
-			// Parse original commit from Robomerge source
-			int? originalCommitNumber = ParseRobomergeSource(description);
+			// The Robomerge source is a Perforce changelist in the source stream, which has no Lore
+			// identity to map to, so OriginalCommitId falls back to this commit's own identity. The
+			// parse is still invoked (and covered by RobomergeParsingTests) so the helper stays live
+			// for when cross-VCS original-commit mapping exists; discarding the result here is
+			// deliberate, not an oversight.
+			_ = ParseRobomergeSource(description);
 
-			string hashString = Convert.ToHexString(revision.Id.ToByteArray()).ToLowerInvariant();
+			string hashString = ToHexString(revision.Signature);
+			string? parentHash = revision.ParentSelf != null ? ToHexString(revision.ParentSelf.Signature) : null;
 			DateTime dateTime = DateTimeOffset.FromUnixTimeMilliseconds((long)revision.Timestamp).UtcDateTime;
 
 			return new Commit(
@@ -815,36 +928,162 @@ namespace HordeServer.VersionControl.Lore
 				streamConfig,
 				revision.Number,
 				hashString,
-				originalCommitNumber.HasValue ? hashString : hashString, // TODO: Map original commit properly when available
+				hashString,
+				parentHash,
 				authorUser.Id,
 				ownerUser.Id,
 				description,
 				dateTime);
 		}
 
-		/// <inheritdoc/>
-#pragma warning disable IDE0060 // Parameters required by IVersionControlService interface
-		public Task RefreshCachedCommitAsync(string clusterName, int change)
-#pragma warning restore IDE0060
-		{
-			// Invalidate any cached branch data that might reference this commit
-			// The actual commit data comes directly from Lore, so we mainly need to
-			// clear branch caches to ensure fresh data on next query
-			_branchCache.Compact(1.0);
-			return Task.CompletedTask;
-		}
-
 		/// <summary>
-		/// Safely converts a Lore revision number (ulong) to a Horde change number (int).
+		/// Safely converts a Lore per-branch revision number (ulong) to a CommitIdWithOrder order (int).
 		/// Throws if the value exceeds Int32.MaxValue.
 		/// </summary>
-		static int ToChangeNumber(ulong revisionNumber)
+		internal static int ToOrder(ulong revisionNumber)
 		{
 			if (revisionNumber > Int32.MaxValue)
 			{
 				throw new OverflowException($"Revision number {revisionNumber} exceeds maximum supported value ({Int32.MaxValue})");
 			}
 			return (int)revisionNumber;
+		}
+
+		/// <summary>
+		/// Filters one RevisionList page to the requested per-branch number range. The anchor is
+		/// guaranteed to appear somewhere in the page but not necessarily first — the server may
+		/// align pages on cached-segment boundaries and return items both newer and older than the
+		/// anchor — so every item is range-checked by its number. Pages overlap at the cursor
+		/// anchor, so items at or above <paramref name="lastYieldedNumber"/> are dropped as
+		/// already seen.
+		/// </summary>
+		/// <returns>The in-range items and whether the page crossed below the min bound (items
+		/// within a page are newest-to-oldest, so everything after that point is older still)</returns>
+		internal static (List<LoreRPC.Model.V1.RevisionItem> Items, bool PastMinBound) FilterRevisionListPage(
+			IEnumerable<LoreRPC.Model.V1.RevisionItem> items,
+			ulong? lastYieldedNumber,
+			ulong? minOrder,
+			bool includeMinCommit,
+			ulong? maxOrder,
+			bool includeMaxCommit)
+		{
+			List<LoreRPC.Model.V1.RevisionItem> result = new List<LoreRPC.Model.V1.RevisionItem>();
+			foreach (LoreRPC.Model.V1.RevisionItem item in items)
+			{
+				if (lastYieldedNumber.HasValue && item.Number >= lastYieldedNumber.Value)
+				{
+					continue;
+				}
+				if (maxOrder.HasValue && (item.Number > maxOrder.Value || (item.Number == maxOrder.Value && !includeMaxCommit)))
+				{
+					continue;
+				}
+				if (minOrder.HasValue && (item.Number < minOrder.Value || (item.Number == minOrder.Value && !includeMinCommit)))
+				{
+					return (result, true);
+				}
+				result.Add(item);
+			}
+			return (result, false);
+		}
+
+		/// <summary>
+		/// The paths a single RevisionDiff record contributes to a commit's changed-file list.
+		/// </summary>
+		/// <remarks>
+		/// <see cref="LoreRPC.ThinClient.V1.Action.Keep"/> on a file node is NOT "unchanged", despite
+		/// what the proto comment on the enum value says: it is Lore's action for an ordinary in-place
+		/// edit. The diff walk only emits a node at all when it is modified, staged, dirty or renamed
+		/// (lore-revision <c>state/diff.rs</c>), and the wire mapping folds <c>FileAction::Keep</c> onto
+		/// <c>Action.KEEP</c> rather than widening the enum (lore-server
+		/// <c>grpc/thinclient/v1/helpers.rs</c>: "Report a modification rather than widen the wire
+		/// enum"). Filtering Keep out therefore discards the majority case and leaves commit-tag
+		/// filtering matching nothing at all.
+		///
+		/// MOVE and COPY also carry <c>path_from</c>. Commit-tag filters and issue file matching are
+		/// path-based, so a rename out of a filtered directory has to be visible on both sides.
+		/// </remarks>
+		internal static IEnumerable<string> GetChangedPaths(LoreRPC.ThinClient.V1.DiffChange change)
+		{
+			if (change.NodeType == LoreRPC.ThinClient.V1.NodeType.Directory)
+			{
+				yield break;
+			}
+
+			yield return change.Path;
+
+			if (change.PathFrom.Length > 0 && !String.Equals(change.PathFrom, change.Path, StringComparison.Ordinal))
+			{
+				yield return change.PathFrom;
+			}
+		}
+
+		/// <summary>
+		/// Lists the files a commit changed relative to its self parent, via a RevisionDiff stream.
+		/// </summary>
+		/// <returns>The changed file paths (up to maxFiles) and whether the list is complete</returns>
+		internal async Task<(IReadOnlyList<string> Files, bool HasAllFiles)> GetCommitChangedFilesAsync(
+			StreamConfig streamConfig,
+			string signatureHex,
+			string? parentSignatureHex,
+			int maxFiles,
+			CancellationToken cancellationToken)
+		{
+			string repositoryName = streamConfig.RepositoryName ?? throw new InvalidOperationException($"Stream '{streamConfig.Id}' does not have a RepositoryName configured for Lore");
+
+			using IPooledLoreConnection connection = await ConnectAsync(cancellationToken);
+			LoreRPC.Model.V1.Repository repository = await GetRepositoryAsync(connection, repositoryName, cancellationToken);
+			await connection.EnsureMultiresourceTokenAsync(GetResourceId(repository), cancellationToken);
+
+			LoreRPC.ThinClient.V1.RevisionDiffRequest request = new LoreRPC.ThinClient.V1.RevisionDiffRequest
+			{
+				SignatureTo = FromHexString(signatureHex),
+				// A branch-root revision has no self parent; the zero signature diffs against the
+				// empty tree, listing every path as added.
+				SignatureFrom = parentSignatureHex != null ? FromHexString(parentSignatureHex) : Google.Protobuf.ByteString.CopyFrom(new byte[32]),
+			};
+
+			List<string> files = new List<string>();
+			bool hasAllFiles = true;
+			try
+			{
+				using AsyncServerStreamingCall<LoreRPC.ThinClient.V1.RevisionDiffResponse> call = connection.ThinClientClient.RevisionDiff(
+					request,
+					cancellationToken: cancellationToken);
+
+				await foreach (LoreRPC.ThinClient.V1.RevisionDiffResponse response in call.ResponseStream.ReadAllAsync(cancellationToken))
+				{
+					if (response.PayloadCase != LoreRPC.ThinClient.V1.RevisionDiffResponse.PayloadOneofCase.Change)
+					{
+						continue;
+					}
+
+					foreach (string path in GetChangedPaths(response.Change))
+					{
+						if (files.Count >= maxFiles)
+						{
+							hasAllFiles = false;
+							break;
+						}
+						files.Add(path);
+					}
+
+					if (!hasAllFiles)
+					{
+						break;
+					}
+				}
+			}
+			catch (RpcException ex)
+			{
+				// Do not degrade to an empty diff: an empty changed-file list is indistinguishable
+				// from "this commit touched nothing", which silently clears every commit tag and
+				// makes tag-filtered schedules stop firing. Fail so the caller retries.
+				_logger.LogWarning(ex, "Failed to fetch changed files for revision {Revision}", signatureHex);
+				throw new LoreServiceException($"Failed to fetch changed files for revision '{signatureHex}'", ex);
+			}
+
+			return (files, hasAllFiles);
 		}
 
 		/// <inheritdoc/>
@@ -858,19 +1097,19 @@ namespace HordeServer.VersionControl.Lore
 		/// </summary>
 		sealed class RepositoryCacheSnapshot
 		{
-			public static readonly RepositoryCacheSnapshot Empty = new(new Dictionary<string, LoreRPC.Repository>(), DateTime.MinValue);
+			public static readonly RepositoryCacheSnapshot Empty = new(new Dictionary<string, LoreRPC.Model.V1.Repository>(), DateTime.MinValue);
 
-			readonly Dictionary<string, LoreRPC.Repository> _repositories;
+			readonly Dictionary<string, LoreRPC.Model.V1.Repository> _repositories;
 
 			public DateTime Expiry { get; }
 
-			public RepositoryCacheSnapshot(Dictionary<string, LoreRPC.Repository> repositories, DateTime expiry)
+			public RepositoryCacheSnapshot(Dictionary<string, LoreRPC.Model.V1.Repository> repositories, DateTime expiry)
 			{
 				_repositories = repositories;
 				Expiry = expiry;
 			}
 
-			public bool TryGetValue(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out LoreRPC.Repository? repository)
+			public bool TryGetValue(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out LoreRPC.Model.V1.Repository? repository)
 				=> _repositories.TryGetValue(name, out repository);
 		}
 
@@ -891,17 +1130,29 @@ namespace HordeServer.VersionControl.Lore
 			public string Hash { get; }
 
 			/// <summary>
-			/// Revision number
+			/// Per-branch revision number. An ordering key within the branch, never an identity —
+			/// two branches can hold different commits with the same number.
 			/// </summary>
 			public ulong Number { get; }
 
-			CommitIdWithOrder ICommit.Id => CommitIdWithOrder.FromPerforceChange(ToChangeNumber(Number));
+			// Identity stays on the per-branch revision number for now, matching the pre-v1
+			// behaviour. Switching CommitId.Name to the revision signature is a separate change:
+			// it makes every Build call site that parses a commit name as a Perforce changelist
+			// throw (IssueService suspect dedup, JobTaskSource UGS badge keys, SlackNotificationSink
+			// range URLs, UgsController), and it strands the numeric commit names already stored in
+			// Mongo. Internal lookups still go through Hash, so the v1 surface is used as intended.
+			CommitIdWithOrder ICommit.Id => CommitIdWithOrder.FromPerforceChange(ToOrder(Number));
 
 			/// <summary>
 			/// Hash of the original revision (before Robomerge)
 			/// </summary>
 			public string OriginalHash { get; }
-			CommitIdWithOrder ICommit.OriginalCommitId => CommitIdWithOrder.FromPerforceChange(ToChangeNumber(Number));
+			CommitIdWithOrder ICommit.OriginalCommitId => CommitIdWithOrder.FromPerforceChange(ToOrder(Number));
+
+			/// <summary>
+			/// Hex-encoded hash of the self parent, or null for a branch root
+			/// </summary>
+			public string? ParentHash { get; }
 
 			/// <inheritdoc/>
 			public UserId AuthorId { get; }
@@ -917,6 +1168,7 @@ namespace HordeServer.VersionControl.Lore
 			// Lazy-loaded file list
 			IReadOnlyList<string> _files = Array.Empty<string>();
 			bool _hasAllFiles;
+			int _fetchedCap;
 
 			/// <summary>
 			/// Constructor
@@ -927,6 +1179,7 @@ namespace HordeServer.VersionControl.Lore
 				ulong number,
 				string hash,
 				string originalHash,
+				string? parentHash,
 				UserId authorId,
 				UserId ownerId,
 				string description,
@@ -937,6 +1190,7 @@ namespace HordeServer.VersionControl.Lore
 				Number = number;
 				Hash = hash;
 				OriginalHash = originalHash;
+				ParentHash = parentHash;
 				AuthorId = authorId;
 				OwnerId = ownerId;
 				Description = description;
@@ -969,7 +1223,7 @@ namespace HordeServer.VersionControl.Lore
 			/// <inheritdoc/>
 			public async ValueTask<bool> MatchesFilterAsync(FileFilter filter, CancellationToken cancellationToken)
 			{
-				int maxFiles = 1000;
+				int maxFiles = MaxFiles;
 				int prevCount = -1;
 				for (;;)
 				{
@@ -993,26 +1247,27 @@ namespace HordeServer.VersionControl.Lore
 			}
 
 			/// <inheritdoc/>
-			public ValueTask<IReadOnlyList<string>> GetFilesAsync(int? minFiles, int? maxFiles, CancellationToken cancellationToken)
+			public async ValueTask<IReadOnlyList<string>> GetFilesAsync(int? minFiles, int? maxFiles, CancellationToken cancellationToken)
 			{
-				if (minFiles.HasValue && minFiles.Value > _files.Count && !_hasAllFiles)
+				// Re-fetch with a wider cap when the caller asks for more than the cap we last used.
+				// MatchesFilterAsync widens its window when a filter finds no match in the fetched
+				// slice, so latching after a single attempt would silently limit tag filtering to the
+				// first MaxFiles paths of a large commit and report "no match" for the rest.
+				int requestedCap = Math.Max(minFiles ?? 0, MaxFiles);
+				if (!_hasAllFiles && requestedCap > _fetchedCap)
 				{
-					// TODO: Use RevisionTree gRPC endpoint when available to get file list
-					_owner._logger.LogWarning(
-						"Lore file list not yet implemented (RevisionTree API required). " +
-						"Commit tag filtering may be incomplete for revision {Number}.",
-						Number);
-					// Do NOT set _hasAllFiles = true — keep returning what we have
-					// so callers know the file list is incomplete
+					(IReadOnlyList<string> files, bool hasAllFiles) = await _owner.GetCommitChangedFilesAsync(_streamConfig, Hash, ParentHash, requestedCap, cancellationToken);
+					_fetchedCap = requestedCap;
+					SetFiles(files, hasAllFiles);
 				}
 
-				IReadOnlyList<string> files = _files;
-				if (maxFiles.HasValue && files.Count > maxFiles)
+				IReadOnlyList<string> result = _files;
+				if (maxFiles.HasValue && result.Count > maxFiles.Value)
 				{
-					files = files.Take(maxFiles.Value).ToArray();
+					result = result.Take(maxFiles.Value).ToArray();
 				}
 
-				return new ValueTask<IReadOnlyList<string>>(files);
+				return result;
 			}
 		}
 
@@ -1046,6 +1301,9 @@ namespace HordeServer.VersionControl.Lore
 				Logger = logger;
 			}
 
+			string GetRepositoryName()
+				=> StreamConfig.RepositoryName ?? throw new InvalidOperationException($"Stream '{StreamConfig.Id}' does not have a RepositoryName configured for Lore");
+
 			/// <inheritdoc/>
 			public Task<CommitIdWithOrder> CreateNewAsync(string path, string description, CancellationToken cancellationToken = default)
 			{
@@ -1057,185 +1315,133 @@ namespace HordeServer.VersionControl.Lore
 			/// <inheritdoc/>
 			public async Task<ICommit> GetAsync(CommitId commitId, CancellationToken cancellationToken = default)
 			{
-				// Check if this is a hash-based lookup (64 hex chars) - used for preflight commits
-				// which may be on different branches than the stream's configured branch
-				if (commitId.Name.Length == 64 && commitId.Name.All(Char.IsAsciiHexDigit))
-				{
-					return await GetByHashAsync(commitId.Name, cancellationToken);
-				}
-
-				// For numeric commit IDs, resolve to hash first for an efficient O(1) lookup
-				// instead of iterating from HEAD backwards through FindAsync
-				if (UInt64.TryParse(commitId.Name, out ulong revisionNumber))
-				{
-					string repositoryName = StreamConfig.RepositoryName ?? throw new InvalidOperationException($"Stream '{StreamConfig.Id}' does not have a RepositoryName configured for Lore");
-
-					using IPooledLoreConnection connection = await LoreService.ConnectAsync(cancellationToken);
-
-					LoreRPC.Repository repository = await LoreService.GetRepositoryAsync(connection, repositoryName, cancellationToken);
-					// Legacy: Rust backend uses "urc-" prefix
-					string resourceId = "urc-" + Convert.ToHexString(repository.Id.ToByteArray()).ToLowerInvariant();
-					await connection.EnsureMultiresourceTokenAsync(resourceId, cancellationToken);
-
-					LoreRPC.Branch branch = await GetBranchAsync(connection, cancellationToken);
-					byte[]? hash = await ResolveRevisionNumberToHashAsync(connection, branch.Id, revisionNumber, cancellationToken);
-					if (hash == null)
-					{
-						throw new LoreRevisionNotFoundException($"Revision '{commitId.Name}' not found on branch '{branch.Name}'");
-					}
-
-					Logger.LogDebug("Resolved numeric revision {RevisionNumber} to hash {Hash}", revisionNumber, Convert.ToHexString(hash).ToLowerInvariant());
-
-					// Describe the revision using the same authenticated connection
-					try
-					{
-						LoreRPC.RevisionDescribeResponse response = await connection.RevisionClient.RevisionDescribeAsync(
-							new LoreRPC.RevisionDescribeRequest { Id = Google.Protobuf.ByteString.CopyFrom(hash) },
-							cancellationToken: cancellationToken);
-
-						if (response.Revision == null)
-						{
-							throw new LoreRevisionNotFoundException($"Revision '{commitId.Name}' not found");
-						}
-
-						return await LoreService.CreateCommitAsync(StreamConfig, response.Revision, cancellationToken);
-					}
-					catch (RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
-					{
-						throw new LoreRevisionNotFoundException($"Revision '{commitId.Name}' not found");
-					}
-				}
-
-				// Fallback for unrecognized formats
-				Logger.LogWarning("Commit ID '{CommitId}' is not a recognized hash or numeric revision, falling back to FindAsync", commitId.Name);
-				ICommit? commit = await FindAsync(minCommitId: commitId, includeMinCommit: true, maxCommitId: commitId, includeMaxCommit: true, maxResults: 1, cancellationToken: cancellationToken).FirstOrDefaultAsync(cancellationToken);
-				if (commit == null)
-				{
-					throw new LoreRevisionNotFoundException($"Revision '{commitId.Name}' not found");
-				}
-				return commit;
-			}
-
-			/// <summary>
-			/// Gets a commit by its hash using RevisionDescribe, which works across all branches.
-			/// This is used for preflight commits which may be on branches other than the stream's configured branch.
-			/// </summary>
-			async Task<ICommit> GetByHashAsync(string hashString, CancellationToken cancellationToken)
-			{
-				string repositoryName = StreamConfig.RepositoryName ?? throw new InvalidOperationException($"Stream '{StreamConfig.Id}' does not have a RepositoryName configured for Lore");
+				string repositoryName = GetRepositoryName();
 
 				using IPooledLoreConnection connection = await LoreService.ConnectAsync(cancellationToken);
+				LoreRPC.Model.V1.Repository repository = await LoreService.GetRepositoryAsync(connection, repositoryName, cancellationToken);
+				await connection.EnsureMultiresourceTokenAsync(GetResourceId(repository), cancellationToken);
 
-				LoreRPC.Repository repository = await LoreService.GetRepositoryAsync(connection, repositoryName, cancellationToken);
-				// Legacy: Rust backend uses "urc-" prefix
-				string resourceId = "urc-" + Convert.ToHexString(repository.Id.ToByteArray()).ToLowerInvariant();
-				await connection.EnsureMultiresourceTokenAsync(resourceId, cancellationToken);
-
+				// A malformed or unresolvable commit id is caller error, not a server fault. The
+				// ICommitCollection contract signals it with CommitCollectionException, which callers
+				// such as JobsController's preflight lookup translate into 400; letting an
+				// ArgumentException or a raw Lore*NotFoundException escape instead surfaces as 502.
+				LoreRPC.ThinClient.V1.Revision revision;
 				try
 				{
-					byte[] hashBytes = Convert.FromHexString(hashString);
-					LoreRPC.RevisionDescribeResponse response = await connection.RevisionClient.RevisionDescribeAsync(
-						new LoreRPC.RevisionDescribeRequest { Id = Google.Protobuf.ByteString.CopyFrom(hashBytes) },
-						cancellationToken: cancellationToken);
-
-					if (response.Revision == null)
+					if (IsRevisionHash(commitId.Name))
 					{
-						throw new LoreRevisionNotFoundException($"Revision '{hashString}' not found");
+						// Signatures resolve as a direct content-addressed read, on any branch
+						revision = await LoreService.GetRevisionAsync(connection, repositoryName, FromHexString(commitId.Name), cancellationToken);
 					}
-
-					return await LoreService.CreateCommitAsync(StreamConfig, response.Revision, cancellationToken);
+					else if (UInt64.TryParse(commitId.Name, out ulong revisionNumber))
+					{
+						// A bare number is user input; the only well-defined reading is "revision N on
+						// the stream's branch". Everything downstream carries the resolved hash.
+						Google.Protobuf.ByteString branchId = await GetBranchIdAsync(connection, repository, cancellationToken);
+						revision = await LoreService.GetRevisionAsync(
+							connection,
+							repositoryName,
+							new LoreRPC.Model.V1.RevisionIdentifier { BranchId = branchId, Number = revisionNumber },
+							cancellationToken);
+					}
+					else
+					{
+						throw new CommitCollectionException($"Invalid commit id '{commitId.Name}' for Lore stream '{StreamConfig.Id}': expected a 64-character revision hash or a numeric revision number", null);
+					}
 				}
-				catch (RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+				catch (LoreRevisionNotFoundException ex)
 				{
-					throw new LoreRevisionNotFoundException($"Revision '{hashString}' not found");
+					throw new CommitCollectionException($"Commit '{commitId.Name}' does not exist in Lore stream '{StreamConfig.Id}'", ex);
 				}
+				catch (LoreBranchNotFoundException ex)
+				{
+					throw new CommitCollectionException($"Cannot resolve commit '{commitId.Name}': branch for Lore stream '{StreamConfig.Id}' does not exist", ex);
+				}
+
+				return await LoreService.CreateCommitAsync(StreamConfig, revision, cancellationToken);
 			}
 
 			/// <inheritdoc/>
 			public async ValueTask<CommitIdWithOrder> GetOrderedAsync(CommitId commitId, CancellationToken cancellationToken = default)
 			{
-				// If already a CommitIdWithOrder with a valid Order, return it as-is (the name may be
-				// a hash that must survive - see below)
+				// Anything carrying an order was already resolved against the branch
 				if (commitId is CommitIdWithOrder ordered && ordered.Order > 0)
 				{
 					return ordered;
 				}
 
-				// If numeric, convert directly
-				if (UInt64.TryParse(commitId.Name, out ulong number))
-				{
-					return CommitIdWithOrder.FromPerforceChange(ToChangeNumber(number));
-				}
-
-				// Hash-named commit: keep the hash as the name so downstream consumers (the RevisionHash
-				// forwarded to the agent workspace) can sync the exact commit. Revision numbers are
-				// per-branch, so the number alone would resolve against the stream's default branch and
-				// point a feature-branch commit at the wrong revision. The per-branch number still
-				// provides the order.
+				// A bare name has no order yet. Resolve through GetAsync, which accepts either a
+				// revision number or a signature and returns the commit with both populated.
 				ICommit commit = await GetAsync(commitId, cancellationToken);
-				return new CommitIdWithOrder(commitId.Name, commit.Id.Order);
+				return commit.Id;
 			}
 
 			/// <summary>
-			/// Gets the branch for this stream, using cache when available
+			/// Cache key for a resolved branch id. Keyed by repository as well as branch name, since
+			/// the same branch name exists independently in every repository.
 			/// </summary>
-			async Task<LoreRPC.Branch> GetBranchAsync(IPooledLoreConnection connection, CancellationToken cancellationToken)
+			static string GetBranchIdCacheKey(string repositoryName, string branchName)
+				=> $"branchid:{repositoryName}:{branchName}";
+
+			/// <summary>
+			/// Drops this stream's cached branch id. A branch id is stable for the life of the name,
+			/// but a branch deleted and recreated upstream gets a new id, and the cached tombstone
+			/// then makes every call fail NotFound until the TTL expires. Callers that see NotFound
+			/// invalidate rather than wait it out.
+			/// </summary>
+			void InvalidateBranchId()
 			{
-				string branchName = StreamConfig.DefaultBranchName ?? "main";
-
-				string repositoryName = StreamConfig.RepositoryName ?? throw new InvalidOperationException($"Stream '{StreamConfig.Id}' does not have a RepositoryName configured for Lore");
-				string cacheKey = $"branch:{repositoryName}:{branchName}";
-				if (!LoreService._branchCache.TryGetValue(cacheKey, out LoreRPC.Branch? branch))
+				string? repositoryName = StreamConfig.RepositoryName;
+				string? branchName = StreamConfig.DefaultBranchName;
+				if (repositoryName != null && branchName != null)
 				{
-					LoreRPC.BranchListResponse branchResponse = await connection.RevisionClient.BranchListAsync(
-						new LoreRPC.BranchListRequest(),
-						cancellationToken: cancellationToken);
-
-					branch = branchResponse.Branches.FirstOrDefault(b => b.Name == branchName);
-					if (branch == null)
-					{
-						throw new LoreBranchNotFoundException($"Branch '{branchName}' not found");
-					}
-
-					using (ICacheEntry entry = LoreService._branchCache.CreateEntry(cacheKey))
-					{
-						entry.AbsoluteExpirationRelativeToNow = LoreService.BranchCacheDuration;
-						entry.Value = branch;
-					}
+					LoreService._branchIdCache.Remove(GetBranchIdCacheKey(repositoryName, branchName));
 				}
-
-				return branch!;
 			}
 
 			/// <summary>
-			/// Resolves a revision number to its hash using the RevisionList API.
-			/// This uses O(1) lookup via Lore's history step optimization.
+			/// Resolves the branch id for this stream. The repository's default branch id is free —
+			/// it rides the cached Repository record; a named non-default branch costs one keyed
+			/// BranchGet, cached for the repository cache duration (a branch id is stable for the
+			/// life of the name).
 			/// </summary>
-			static async Task<byte[]?> ResolveRevisionNumberToHashAsync(
+			async Task<Google.Protobuf.ByteString> GetBranchIdAsync(
 				IPooledLoreConnection connection,
-				Google.Protobuf.ByteString branchId,
-				ulong revisionNumber,
+				LoreRPC.Model.V1.Repository repository,
 				CancellationToken cancellationToken)
 			{
-				LoreRPC.RevisionListRequest request = new LoreRPC.RevisionListRequest
+				string branchName = StreamConfig.DefaultBranchName ?? repository.DefaultBranchName;
+				if (String.Equals(branchName, repository.DefaultBranchName, StringComparison.Ordinal))
 				{
-					Identifier = new LoreRPC.RevisionIdentifer
-					{
-						Branch = branchId,
-						Number = revisionNumber
-					}
-				};
-
-				LoreRPC.RevisionListResponse response = await connection.RevisionClient.RevisionListAsync(
-					request,
-					cancellationToken: cancellationToken);
-
-				if (response.Items.Count > 0)
-				{
-					return response.Items[0].Signature.ToByteArray();
+					return repository.DefaultBranchId;
 				}
 
-				return null;
+				string cacheKey = GetBranchIdCacheKey(repository.Name, branchName);
+				if (LoreService._branchIdCache.TryGetValue(cacheKey, out Google.Protobuf.ByteString? cachedId))
+				{
+					return cachedId!;
+				}
+
+				LoreRPC.Model.V1.Branch branch;
+				try
+				{
+					LoreRPC.Revision.V1.BranchGetResponse response = await connection.RevisionClient.BranchGetAsync(
+						new LoreRPC.Revision.V1.BranchGetRequest { Name = branchName },
+						cancellationToken: cancellationToken);
+					branch = response.Branch;
+				}
+				catch (RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+				{
+					throw new LoreBranchNotFoundException($"Branch '{branchName}' not found in repository '{repository.Name}'");
+				}
+
+				using (ICacheEntry entry = LoreService._branchIdCache.CreateEntry(cacheKey))
+				{
+					entry.AbsoluteExpirationRelativeToNow = s_repositoryCacheDuration;
+					entry.Value = branch.Id;
+				}
+
+				return branch.Id;
 			}
 
 			/// <inheritdoc/>
@@ -1249,291 +1455,210 @@ namespace HordeServer.VersionControl.Lore
 				CommitSortOrder sortOrder = CommitSortOrder.Descending,
 				[EnumeratorCancellation] CancellationToken cancellationToken = default)
 			{
+				if (sortOrder == CommitSortOrder.Descending)
+				{
+					await foreach (ICommit commit in FindDescendingAsync(minCommitId, includeMinCommit, maxCommitId, includeMaxCommit, maxResults, tags, cancellationToken))
+					{
+						yield return commit;
+					}
+					yield break;
+				}
+
+				// RevisionList only walks newest-to-oldest from an anchor, so ascending order means
+				// buffering the window and reversing it. maxResults must NOT be pushed into the
+				// descending walk: with a limit, ascending has to return the OLDEST n to match the
+				// ICommitCollection contract (Perforce implements it as p4 changes -m n with
+				// ChangesOptions.Reverse), and capping the descending walk would keep the newest n
+				// instead. IssueService's bidirectional suspect query depends on this - it asks for
+				// the commits nearest lastSuccess, and getting the newest half twice collapses the
+				// query back to one direction.
+				List<ICommit> newestFirst = new List<ICommit>();
+				await foreach (ICommit commit in FindDescendingAsync(minCommitId, includeMinCommit, maxCommitId, includeMaxCommit, null, tags, cancellationToken))
+				{
+					newestFirst.Add(commit);
+				}
+
+				int limit = maxResults ?? Int32.MaxValue;
+				int yielded = 0;
+				for (int idx = newestFirst.Count - 1; idx >= 0 && yielded < limit; idx--)
+				{
+					yield return newestFirst[idx];
+					yielded++;
+				}
+			}
+
+			/// <summary>
+			/// Walks the commit window newest-first, the only order the RevisionList wire supports.
+			/// </summary>
+			async IAsyncEnumerable<ICommit> FindDescendingAsync(
+				CommitId? minCommitId,
+				bool includeMinCommit,
+				CommitId? maxCommitId,
+				bool includeMaxCommit,
+				int? maxResults,
+				IReadOnlyList<CommitTag>? tags,
+				[EnumeratorCancellation] CancellationToken cancellationToken)
+			{
 				using TelemetrySpan span = LoreService._tracer.StartActiveSpan($"{nameof(LoreService)}.{nameof(CommitSource)}.{nameof(FindAsync)}");
 				span.SetAttribute("stream", StreamConfig.Name);
 				span.SetAttribute("minChange", minCommitId?.Name);
 				span.SetAttribute("maxChange", maxCommitId?.Name);
 				span.SetAttribute("maxResults", maxResults ?? -1);
 
-				string repositoryName = StreamConfig.RepositoryName ?? throw new InvalidOperationException($"Stream '{StreamConfig.Id}' does not have a RepositoryName configured for Lore");
+				string repositoryName = GetRepositoryName();
 
 				using IPooledLoreConnection connection = await LoreService.ConnectAsync(cancellationToken);
+				LoreRPC.Model.V1.Repository repository = await LoreService.GetRepositoryAsync(connection, repositoryName, cancellationToken);
+				await connection.EnsureMultiresourceTokenAsync(GetResourceId(repository), cancellationToken);
+				Google.Protobuf.ByteString branchId = await GetBranchIdAsync(connection, repository, cancellationToken);
 
-				LoreRPC.Repository repository = await LoreService.GetRepositoryAsync(connection, repositoryName, cancellationToken);
-
-				// Legacy: Rust backend uses "urc-" prefix
-				string resourceId = "urc-" + Convert.ToHexString(repository.Id.ToByteArray()).ToLowerInvariant();
-				await connection.EnsureMultiresourceTokenAsync(resourceId, cancellationToken);
-
-				LoreRPC.Branch branch = await GetBranchAsync(connection, cancellationToken);
-
-				// Parse commit IDs to determine query strategy
-				// IDs can be either:
-				// - Numeric strings (revision numbers like "434724")
-				// - 64-char hex strings (BLAKE3 hashes)
-				ulong? minRevisionNumber = null;
-				ulong? maxRevisionNumber = null;
-				byte[]? minCommitHash = null;
-				byte[]? maxCommitHash = null;
-
-				// Check if we should use the new RevisionList API for efficient number-to-hash resolution
-				bool useRevisionListApi = LoreService._loreConfig.CurrentValue.UseRevisionListApi;
-
-				if (minCommitId != null)
+				// Resolve each bound to its per-branch number up front. Bounds normally arrive as a
+				// CommitIdWithOrder whose Order is already the number; a bare hash costs one cached
+				// RevisionInfo; a bare number is already the ordering key.
+				async ValueTask<ulong> ResolveOrderAsync(CommitId commitId)
 				{
-					if (UInt64.TryParse(minCommitId.Name, out ulong minNum))
+					if (commitId is CommitIdWithOrder withOrder && withOrder.Order > 0)
 					{
-						minRevisionNumber = minNum;
-						// Resolve number to hash for efficient range query (only if RevisionList API is enabled)
-						if (useRevisionListApi)
-						{
-							minCommitHash = await ResolveRevisionNumberToHashAsync(connection, branch.Id, minNum, cancellationToken);
-						}
+						return (ulong)withOrder.Order;
 					}
-					else if (minCommitId.Name.Length == 64 && minCommitId.Name.All(Char.IsAsciiHexDigit))
+					if (UInt64.TryParse(commitId.Name, out ulong number))
 					{
-						minCommitHash = Convert.FromHexString(minCommitId.Name);
-						if (minCommitId is CommitIdWithOrder minOrdered && minOrdered.Order > 0)
-						{
-							minRevisionNumber = (ulong)minOrdered.Order;
-						}
+						return number;
 					}
+					if (IsRevisionHash(commitId.Name))
+					{
+						LoreRPC.ThinClient.V1.Revision revision = await LoreService.GetRevisionAsync(connection, repositoryName, FromHexString(commitId.Name), cancellationToken);
+						return revision.Number;
+					}
+					throw new ArgumentException($"Invalid commit id '{commitId.Name}' for Lore stream '{StreamConfig.Id}': expected a 64-character revision hash or a numeric revision number");
 				}
 
-				if (maxCommitId != null)
+				ulong? minOrder = minCommitId != null ? await ResolveOrderAsync(minCommitId) : null;
+				ulong? maxOrder = maxCommitId != null ? await ResolveOrderAsync(maxCommitId) : null;
+
+				// Anchor the first page at the max bound when there is one (its signature if we have
+				// it, else its per-branch identifier), otherwise at the branch tip.
+				LoreRPC.Revision.V1.RevisionListRequest request = new LoreRPC.Revision.V1.RevisionListRequest();
+				if (maxCommitId != null && IsRevisionHash(maxCommitId.Name))
 				{
-					if (UInt64.TryParse(maxCommitId.Name, out ulong maxNum))
-					{
-						maxRevisionNumber = maxNum;
-						// Resolve number to hash for efficient range query (only if RevisionList API is enabled)
-						if (useRevisionListApi)
-						{
-							maxCommitHash = await ResolveRevisionNumberToHashAsync(connection, branch.Id, maxNum, cancellationToken);
-						}
-					}
-					else if (maxCommitId.Name.Length == 64 && maxCommitId.Name.All(Char.IsAsciiHexDigit))
-					{
-						maxCommitHash = Convert.FromHexString(maxCommitId.Name);
-						if (maxCommitId is CommitIdWithOrder maxOrdered && maxOrdered.Order > 0)
-						{
-							maxRevisionNumber = (ulong)maxOrdered.Order;
-						}
-					}
-					else
-					{
-						throw new ArgumentException($"Invalid commit ID format: '{maxCommitId.Name}'. Expected a numeric revision number or 64-character hex hash.");
-					}
-				}
-
-				// Build request
-				int limit = maxResults ?? 100;
-				bool sameCommit = minCommitId != null && maxCommitId != null && minCommitId.Name == maxCommitId.Name;
-
-				LoreRPC.BranchRevisionListRequest request = new LoreRPC.BranchRevisionListRequest
-				{
-					Branch = branch.Id,
-					Limit = (uint)limit,
-				};
-
-				// Set source (start point - higher revision number, more recent)
-				if (maxCommitHash != null)
-				{
-					request.Source = Google.Protobuf.ByteString.CopyFrom(maxCommitHash);
-				}
-
-				// Set target (end point - lower revision number, older) for server-side range termination
-				// Only set if we have resolved the hash (i.e., RevisionList API is enabled or it was already a hash)
-				if (minCommitHash != null)
-				{
-					request.Target = Google.Protobuf.ByteString.CopyFrom(minCommitHash);
-				}
-
-				int numResults = maxResults ?? Int32.MaxValue;
-
-				if (tags == null || tags.Count == 0)
-				{
-					// Simple query without tag filtering
-					// If we have both source and target hashes, use efficient server-side range query
-					// Otherwise, fall back to iterating with client-side filtering
-					if (maxCommitHash != null || (minRevisionNumber == null && maxRevisionNumber == null))
-					{
-						// Query with hash-based range (server handles termination via target if set)
-						LoreRPC.BranchRevisionListResponse revisions = await connection.RevisionClient.BranchRevisionListAsync(
-							request,
-							cancellationToken: cancellationToken);
-
-						foreach (LoreRPC.Revision rev in revisions.Revisions)
-						{
-							// Check include flags for exact matches at boundaries
-							if (maxRevisionNumber != null && rev.Number == maxRevisionNumber && !includeMaxCommit)
-							{
-								continue;
-							}
-							if (minRevisionNumber != null && rev.Number == minRevisionNumber && !includeMinCommit)
-							{
-								continue;
-							}
-							// Client-side filtering for min boundary if target wasn't set
-							if (minCommitHash == null && minRevisionNumber != null && rev.Number < minRevisionNumber)
-							{
-								break;
-							}
-
-							if (numResults-- <= 0)
-							{
-								yield break;
-							}
-
-							Commit commit = await LoreService.CreateCommitAsync(StreamConfig, rev, cancellationToken);
-							yield return commit;
-
-							// If looking for a single commit (same min/max), we're done
-							if (sameCommit)
-							{
-								break;
-							}
-						}
-					}
-					else
-					{
-						// Legacy path: Query by revision number with client-side filtering
-						// Used when RevisionList API is disabled and we have numeric IDs
-						const uint BatchSize = 100;
-						const int MaxIterations = 100; // Safety limit to prevent infinite iteration
-						int iterations = 0;
-						bool found = false;
-
-						while (numResults > 0 && !found && iterations < MaxIterations)
-						{
-							iterations++;
-							request.Limit = BatchSize;
-
-							LoreRPC.BranchRevisionListResponse revisions = await connection.RevisionClient.BranchRevisionListAsync(
-								request,
-								cancellationToken: cancellationToken);
-
-							if (revisions.Revisions.Count == 0)
-							{
-								break;
-							}
-
-							foreach (LoreRPC.Revision rev in revisions.Revisions)
-							{
-								// Check if revision number matches our filter
-								if (maxRevisionNumber != null && rev.Number > maxRevisionNumber)
-								{
-									continue; // Skip revisions newer than max
-								}
-								if (minRevisionNumber != null && rev.Number < minRevisionNumber)
-								{
-									found = true; // We've gone past the min, stop searching
-									break;
-								}
-
-								// Check include flags for exact matches
-								if (maxRevisionNumber != null && rev.Number == maxRevisionNumber && !includeMaxCommit)
-								{
-									continue;
-								}
-								if (minRevisionNumber != null && rev.Number == minRevisionNumber && !includeMinCommit)
-								{
-									found = true;
-									break;
-								}
-
-								if (numResults-- <= 0)
-								{
-									yield break;
-								}
-
-								Commit commit = await LoreService.CreateCommitAsync(StreamConfig, rev, cancellationToken);
-								yield return commit;
-
-								// If looking for a single commit (same min/max), we're done
-								if (sameCommit)
-								{
-									found = true;
-									break;
-								}
-							}
-
-							if (!found && revisions.HasMore)
-							{
-								// Set up next batch starting after the last revision
-								LoreRPC.Revision lastRev = revisions.Revisions[^1];
-								request.Source = lastRev.Id;
-							}
-							else
-							{
-								break;
-							}
-						}
-					}
+					request.Signature = FromHexString(maxCommitId.Name);
 				}
 				else
 				{
-					// Query with tag filtering - need to fetch and filter by tags
-					const int BatchSize = 20;
-					const int MaxTagIterations = 50; // Safety limit - 50 iterations * 20 = 1000 revisions max
-					int tagIterations = 0;
-					while (numResults > 0 && tagIterations < MaxTagIterations)
+					request.Identifier = new LoreRPC.Model.V1.RevisionIdentifier { BranchId = branchId, Number = maxOrder ?? 0 };
+				}
+
+				// Tag filtering loads a file diff per scanned commit, so it gets a tighter cap.
+				bool filterByTags = tags != null && tags.Count > 0;
+				int scanCap = filterByTags ? 2000 : 10000;
+				int scanned = 0;
+
+				int remaining = maxResults ?? Int32.MaxValue;
+				ulong? lastYieldedNumber = null; // pages overlap at the cursor anchor; only walk strictly downward
+				Google.Protobuf.ByteString? cursor = null; // last backward cursor, to detect non-progress
+				bool reachedEnd = false;
+
+				// Detail fetches fan out per page under a small concurrency bound; the revision
+				// cache makes overlapping dashboard pages and poll windows cheap after first touch.
+				using SemaphoreSlim detailSemaphore = new SemaphoreSlim(8, 8);
+
+				async Task<LoreRPC.ThinClient.V1.Revision> FetchDetailAsync(LoreRPC.Model.V1.RevisionItem item)
+				{
+					await detailSemaphore.WaitAsync(cancellationToken);
+					try
 					{
-						tagIterations++;
-						request.Limit = (uint)BatchSize;
+						return await LoreService.GetRevisionAsync(connection, repositoryName, item.Signature, cancellationToken);
+					}
+					finally
+					{
+						detailSemaphore.Release();
+					}
+				}
 
-						LoreRPC.BranchRevisionListResponse revisions = await connection.RevisionClient.BranchRevisionListAsync(
-							request,
-							cancellationToken: cancellationToken);
+				while (!reachedEnd && remaining > 0)
+				{
+					LoreRPC.Revision.V1.RevisionListResponse page = await connection.RevisionClient.RevisionListAsync(
+						request,
+						cancellationToken: cancellationToken);
 
-						if (revisions.Revisions.Count == 0)
+					(List<LoreRPC.Model.V1.RevisionItem> pageItems, bool pastMinBound) = FilterRevisionListPage(page.Items, lastYieldedNumber, minOrder, includeMinCommit, maxOrder, includeMaxCommit);
+					reachedEnd |= pastMinBound;
+
+					scanned += page.Items.Count;
+
+					// Without tag filtering every item yields, so anything past the result limit
+					// would be wasted detail fetches.
+					if (!filterByTags && pageItems.Count > remaining)
+					{
+						pageItems.RemoveRange(remaining, pageItems.Count - remaining);
+					}
+
+					Task<LoreRPC.ThinClient.V1.Revision>[] detailTasks = pageItems.Select(FetchDetailAsync).ToArray();
+					try
+					{
+						foreach (Task<LoreRPC.ThinClient.V1.Revision> detailTask in detailTasks)
 						{
-							break;
-						}
+							LoreRPC.ThinClient.V1.Revision revision = await detailTask;
+							Commit commit = await LoreService.CreateCommitAsync(StreamConfig, revision, cancellationToken);
+							lastYieldedNumber = revision.Number;
 
-						foreach (LoreRPC.Revision rev in revisions.Revisions)
-						{
-							// Apply revision number filtering if specified
-							if (maxRevisionNumber != null && rev.Number > maxRevisionNumber)
+							if (filterByTags)
 							{
-								continue;
-							}
-							if (minRevisionNumber != null && rev.Number < minRevisionNumber)
-							{
-								yield break; // We've gone past the min, stop
-							}
-
-							// Check include flags for exact matches at boundaries
-							if (maxRevisionNumber != null && rev.Number == maxRevisionNumber && !includeMaxCommit)
-							{
-								continue;
-							}
-							if (minRevisionNumber != null && rev.Number == minRevisionNumber && !includeMinCommit)
-							{
-								continue;
-							}
-
-							Commit commit = await LoreService.CreateCommitAsync(StreamConfig, rev, cancellationToken);
-
-							IReadOnlyList<CommitTag> commitTags = await commit.GetTagsAsync(cancellationToken);
-							if (commitTags.Intersect(tags).Any())
-							{
-								yield return commit;
-								if (--numResults <= 0)
+								IReadOnlyList<CommitTag> commitTags = await commit.GetTagsAsync(cancellationToken);
+								if (!commitTags.Intersect(tags!).Any())
 								{
-									yield break;
+									continue;
 								}
 							}
-						}
 
-						if (!revisions.HasMore)
-						{
-							break;
+							yield return commit;
+							if (--remaining <= 0)
+							{
+								break;
+							}
 						}
-
-						// Set up next batch starting after the last revision
-						LoreRPC.Revision lastRev = revisions.Revisions[^1];
-						request.Source = lastRev.Id;
 					}
+					finally
+					{
+						// Let outstanding detail fetches finish before the pooled connection is
+						// released; failures here have either been observed by the loop above or
+						// belong to results the caller no longer wants.
+						try
+						{
+							await Task.WhenAll(detailTasks);
+						}
+						catch (Exception)
+						{
+							// Ignored — see above
+						}
+					}
+
+					if (reachedEnd || remaining <= 0)
+					{
+						break;
+					}
+					if (scanned >= scanCap)
+					{
+						Logger.LogWarning("Lore commit search on stream {StreamId} truncated after scanning {Count} revisions (cap {Cap}); narrow the commit range or lower maxResults", StreamConfig.Id, scanned, scanCap);
+						break;
+					}
+					if (!page.HasSignatureBackward)
+					{
+						// Branch root reached
+						break;
+					}
+
+					// Every cap above counts items, so a page that returns no items but does return a
+					// backward cursor would leave the caps untouched and spin here forever. This runs
+					// on the job-creation and schedule-tick paths, so require the cursor to advance.
+					if (cursor != null && page.SignatureBackward.Equals(cursor))
+					{
+						Logger.LogWarning("Lore RevisionList cursor did not advance for stream {StreamId} (signature {Signature}); ending the scan", StreamConfig.Id, ToHexString(page.SignatureBackward));
+						break;
+					}
+
+					cursor = page.SignatureBackward;
+					request = new LoreRPC.Revision.V1.RevisionListRequest { Signature = page.SignatureBackward };
 				}
 			}
 
@@ -1543,55 +1668,97 @@ namespace HordeServer.VersionControl.Lore
 				IReadOnlyList<CommitTag>? tags = null,
 				[EnumeratorCancellation] CancellationToken cancellationToken = default)
 			{
-				// Poll for new revisions at a regular interval (similar to Perforce implementation)
+				// Per-branch order is exactly what a single-branch subscription needs for its
+				// watermark; the branch never changes within one subscription.
 				ulong minNumber = 0;
 				if (minCommitId is CommitIdWithOrder ordered)
 				{
 					minNumber = (ulong)ordered.Order;
 				}
 
-				string repositoryName = StreamConfig.RepositoryName
-					?? throw new InvalidOperationException($"Stream '{StreamConfig.Id}' does not have a RepositoryName configured");
+				string repositoryName = GetRepositoryName();
+				string? lastTipHex = null;
 
-				IPooledLoreConnection? connection = null;
-				try
+				for (; ; )
 				{
-					for (; ; )
+					List<Commit> pendingCommits = [];
+					bool failed = false;
+
+					try
 					{
-						const int MaxChanges = 10;
-						List<Commit> pendingCommits = [];
-						bool shouldPoll = false;
+						// Acquire a connection per poll rather than pinning one from the pool for
+						// the subscription's lifetime — IssueTagService opens one subscription per
+						// stream, and pinned connections starve the pool.
+						using IPooledLoreConnection connection = await LoreService.ConnectAsync(cancellationToken);
+						LoreRPC.Model.V1.Repository repository = await LoreService.GetRepositoryAsync(connection, repositoryName, cancellationToken);
+						await connection.EnsureMultiresourceTokenAsync(GetResourceId(repository), cancellationToken);
+						Google.Protobuf.ByteString branchId = await GetBranchIdAsync(connection, repository, cancellationToken);
 
-						try
+						// One call resolves the branch tip in full (number 0 = tip). Compare tips by
+						// signature, not number — numbers can repeat across a force-push.
+						LoreRPC.ThinClient.V1.Revision tip = await LoreService.GetRevisionAsync(
+							connection,
+							repositoryName,
+							new LoreRPC.Model.V1.RevisionIdentifier { BranchId = branchId, Number = 0 },
+							cancellationToken);
+						string tipHex = ToHexString(tip.Signature);
+
+						if (!String.Equals(tipHex, lastTipHex, StringComparison.Ordinal) && tip.Number > minNumber)
 						{
-							// Reuse existing connection or create a new one
-							connection ??= await LoreService.ConnectAsync(cancellationToken);
+							// Collect every revision in (minNumber, tip], newest first, bounded. The
+							// tip's full record is already cached, so its detail fetch below is free.
+							const int MaxGapRevisions = 1000;
+							Dictionary<ulong, LoreRPC.Model.V1.RevisionItem> gapItems = new Dictionary<ulong, LoreRPC.Model.V1.RevisionItem>();
+							bool reachedWatermark = false;
+							Google.Protobuf.ByteString? gapCursor = null; // last backward cursor, to detect non-progress
 
-							LoreRPC.Repository repository = await LoreService.GetRepositoryAsync(connection, repositoryName, cancellationToken);
-							string resourceId = "urc-" + Convert.ToHexString(repository.Id.ToByteArray()).ToLowerInvariant();
-							await connection.EnsureMultiresourceTokenAsync(resourceId, cancellationToken);
-
-							LoreRPC.Branch branch = await GetBranchAsync(connection, cancellationToken);
-
-							LoreRPC.BranchRevisionListRequest request = new LoreRPC.BranchRevisionListRequest
+							LoreRPC.Revision.V1.RevisionListRequest listRequest = new LoreRPC.Revision.V1.RevisionListRequest { Signature = tip.Signature };
+							for (; ; )
 							{
-								Branch = branch.Id,
-								Limit = MaxChanges,
-							};
+								LoreRPC.Revision.V1.RevisionListResponse page = await connection.RevisionClient.RevisionListAsync(
+									listRequest,
+									cancellationToken: cancellationToken);
 
-							LoreRPC.BranchRevisionListResponse revisions = await connection.RevisionClient.BranchRevisionListAsync(
-								request,
-								cancellationToken: cancellationToken);
-
-							int newCommitCount = 0;
-							foreach (LoreRPC.Revision rev in revisions.Revisions.OrderBy(r => r.Number))
-							{
-								if (rev.Number <= minNumber)
+								foreach (LoreRPC.Model.V1.RevisionItem item in page.Items)
 								{
-									continue;
+									if (item.Number <= minNumber)
+									{
+										reachedWatermark = true;
+									}
+									else if (item.Number <= tip.Number)
+									{
+										gapItems[item.Number] = item;
+									}
 								}
 
-								Commit commit = await LoreService.CreateCommitAsync(StreamConfig, rev, cancellationToken);
+								if (reachedWatermark || !page.HasSignatureBackward)
+								{
+									break;
+								}
+								if (gapItems.Count >= MaxGapRevisions)
+								{
+									Logger.LogWarning("Lore subscription for stream {StreamId} fell more than {Cap} revisions behind; skipping older revisions", StreamConfig.Id, MaxGapRevisions);
+									break;
+								}
+
+								// The cap above counts collected revisions, so a page whose items are all
+								// skipped (empty, or every number above the tip) leaves it untouched and this
+								// loop would never end. Require the cursor to advance.
+								if (gapCursor != null && page.SignatureBackward.Equals(gapCursor))
+								{
+									Logger.LogWarning("Lore RevisionList cursor did not advance for stream {StreamId} (signature {Signature}); ending the gap scan", StreamConfig.Id, ToHexString(page.SignatureBackward));
+									break;
+								}
+
+								gapCursor = page.SignatureBackward;
+								listRequest = new LoreRPC.Revision.V1.RevisionListRequest { Signature = page.SignatureBackward };
+							}
+
+							foreach (ulong number in gapItems.Keys.OrderBy(n => n))
+							{
+								LoreRPC.ThinClient.V1.Revision revision = await LoreService.GetRevisionAsync(connection, repositoryName, gapItems[number].Signature, cancellationToken);
+								Commit commit = await LoreService.CreateCommitAsync(StreamConfig, revision, cancellationToken);
+								minNumber = number;
 
 								if (tags != null && tags.Count > 0)
 								{
@@ -1603,34 +1770,40 @@ namespace HordeServer.VersionControl.Lore
 								}
 
 								pendingCommits.Add(commit);
-								minNumber = rev.Number;
-								newCommitCount++;
 							}
-
-							shouldPoll = newCommitCount < MaxChanges;
-						}
-						catch (RpcException) when (!cancellationToken.IsCancellationRequested)
-						{
-							// Connection failure — dispose and reconnect on next iteration
-							connection?.Dispose();
-							connection = null;
-							await Task.Delay(TimeSpan.FromSeconds(5.0), cancellationToken);
 						}
 
-						foreach (Commit commit in pendingCommits)
-						{
-							yield return commit;
-						}
+						lastTipHex = tipHex;
+					}
+					catch (RpcException ex) when (!cancellationToken.IsCancellationRequested)
+					{
+						Logger.LogWarning(ex, "Lore subscription poll failed for stream {StreamId}; retrying", StreamConfig.Id);
+						failed = true;
+					}
+					catch (LoreServiceException ex) when (!cancellationToken.IsCancellationRequested)
+					{
+						// The v1 wrappers translate gRPC NotFound into Lore*NotFoundException before it
+						// can reach the RpcException filter above, and these do not derive from
+						// RpcException. Without this arm a recoverable NotFound - a branch deleted and
+						// recreated upstream, or a tombstoned branch id still held in cache - ends the
+						// enumerable for good, and the subscription never recovers without a restart.
+						Logger.LogWarning(ex, "Lore subscription poll failed for stream {StreamId}; retrying", StreamConfig.Id);
+						failed = true;
 
-						if (shouldPoll)
+						// A stale branch id is self-inflicted and cached, so drop it rather than
+						// waiting out the TTL while the subscription spins.
+						if (ex is LoreBranchNotFoundException or LoreRevisionNotFoundException)
 						{
-							await Task.Delay(TimeSpan.FromSeconds(10.0), cancellationToken);
+							InvalidateBranchId();
 						}
 					}
-				}
-				finally
-				{
-					connection?.Dispose();
+
+					foreach (Commit commit in pendingCommits)
+					{
+						yield return commit;
+					}
+
+					await Task.Delay(failed ? TimeSpan.FromSeconds(5.0) : TimeSpan.FromSeconds(10.0), cancellationToken);
 				}
 			}
 		}

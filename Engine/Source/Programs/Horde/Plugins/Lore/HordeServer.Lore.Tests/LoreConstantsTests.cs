@@ -64,12 +64,14 @@ namespace HordeServer.Tests
 		}
 
 		[TestMethod]
-		public void BranchCacheTTL_Is2Minutes()
+		public void RevisionCacheTTL_Is1Hour()
 		{
-			// Branch lookup cache duration - now configurable via LoreConfig (in minutes)
-			LoreConfig config = new LoreConfig();
+			// Signature-keyed revision cache duration. Entries are immutable content-addressed
+			// records, so the TTL only bounds memory, not staleness.
+			TimeSpan? revisionCacheDuration = GetPrivateStaticField<TimeSpan>(typeof(LoreService), "s_revisionCacheDuration");
 
-			Assert.AreEqual(2, config.BranchCacheDurationMinutes, "BranchCacheDurationMinutes should default to 2");
+			Assert.IsNotNull(revisionCacheDuration, "s_revisionCacheDuration field not found");
+			Assert.AreEqual(TimeSpan.FromHours(1), revisionCacheDuration!.Value, "Revision cache duration should be 1 hour");
 		}
 
 		#endregion
@@ -102,22 +104,14 @@ namespace HordeServer.Tests
 		#region Config Default Values
 
 		[TestMethod]
-		public void LoreConfig_UseRevisionListApi_DefaultsFalse()
-		{
-			// The only feature flag currently implemented
-			LoreConfig config = new LoreConfig();
-
-			Assert.IsFalse(config.UseRevisionListApi, "UseRevisionListApi should default to false");
-		}
-
-		[TestMethod]
 		public void LoreConfig_UserAgent_HasDefaultValue()
 		{
 			LoreConfig config = new LoreConfig();
 
 			Assert.IsFalse(String.IsNullOrEmpty(config.UserAgent), "UserAgent should have a default value");
-			// Legacy wire format: user-agent prefix is "lore/" for Lore service
-			Assert.IsTrue(config.UserAgent.StartsWith("lore/", StringComparison.Ordinal), "UserAgent should start with 'lore/'");
+			// The Lore server classifies traffic by user-agent pattern; Horde identifies itself
+			// rather than impersonating the Lore CLI.
+			Assert.IsTrue(config.UserAgent.StartsWith("horde-server/", StringComparison.Ordinal), "UserAgent should start with 'horde-server/'");
 		}
 
 		[TestMethod]

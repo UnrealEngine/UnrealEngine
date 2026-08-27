@@ -96,18 +96,9 @@ namespace HordeServer.Tests
 
 			// Assert
 			Assert.IsFalse(String.IsNullOrEmpty(config.UserAgent));
-			// Legacy wire format: user-agent prefix is "lore/" for Lore service
-			Assert.IsTrue(config.UserAgent.StartsWith("lore/", StringComparison.Ordinal));
-		}
-
-		[TestMethod]
-		public void LoreConfig_UseRevisionListApi_DefaultsFalse()
-		{
-			// Arrange & Act
-			LoreConfig config = new LoreConfig();
-
-			// Assert
-			Assert.IsFalse(config.UseRevisionListApi);
+			// The Lore server classifies traffic by user-agent pattern; Horde identifies itself
+			// rather than impersonating the Lore CLI.
+			Assert.IsTrue(config.UserAgent.StartsWith("horde-server/", StringComparison.Ordinal));
 		}
 
 		#endregion
@@ -138,19 +129,6 @@ namespace HordeServer.Tests
 
 			// Assert
 			Assert.AreEqual("my-api-key", serverConfig.ApiKey);
-		}
-
-		[TestMethod]
-		public void LoreConfig_UseRevisionListApi_CanBeEnabled()
-		{
-			// Arrange
-			LoreConfig config = new LoreConfig();
-
-			// Act
-			config.UseRevisionListApi = true;
-
-			// Assert
-			Assert.IsTrue(config.UseRevisionListApi);
 		}
 
 		#endregion
