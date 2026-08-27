@@ -146,7 +146,9 @@ UFrustumSelectInteraction::UFrustumSelectInteraction()
 		ClickDragBehavior->SetBindings({
 			UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
 			EKeys::LeftControl,
-			EKeys::LeftAlt
+			EKeys::LeftAlt,
+			// Optional since not required to activate the drag selection
+			UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftShift).Required(false)
 		});
 	}
 }
