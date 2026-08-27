@@ -5,6 +5,8 @@
 #include "PVCommon.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
+#include "DataTypes/PVImportedMeshData.h"
+#include "DataTypes/PVImportedMeshLODData.h"
 #include "DataTypes/PVMeshData.h"
 #include "Data/PCGBasePointData.h"
 #include "DataTypes/PVTrunkTextureSetupData.h"
@@ -181,11 +183,12 @@ bool UPVMeshBuilderSettings::CanEditChange(const FProperty* InProperty) const
 
 FPCGDataTypeIdentifier UPVMeshBuilderSettings::GetInputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
+	return PV::Types::SkeletonFamilyInput();
 }
 
 FPCGDataTypeIdentifier UPVMeshBuilderSettings::GetOutputPinTypeIdentifier() const
 {
+	// Output is always Mesh regardless of which skeleton-family input is wired, so no dynamic-pin mirroring here.
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
 }
 
@@ -197,6 +200,17 @@ FPCGElementPtr UPVMeshBuilderSettings::CreateElement() const
 TArray<FPCGPinProperties> UPVMeshBuilderSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties = Super::InputPinProperties();
+
+#if WITH_EDITORONLY_DATA
+	// The skeleton input accepts the whole family (Growth / ImportedMesh / ImportedMeshLOD). When an imported-mesh
+	// type is wired we deform its retained geometry; a bare skeleton (Growth) synthesizes tubes as usual.
+	if (Properties.Num() > 0)
+	{
+		Properties[0].Tooltip = LOCTEXT("GrowthInputMeshTooltip",
+			"Plant skeleton to build a mesh from. If an imported mesh (from Mesh Import) is wired, "
+			"that geometry is deformed by the edited skeleton; otherwise tube geometry is synthesized.");
+	}
+#endif
 
 	FPCGPinProperties& ProfilePin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderProfileInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoPlantProfile::AsId()});
 	ProfilePin.SetAllowMultipleConnections(false);
@@ -265,7 +279,7 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (!Inputs.IsEmpty())
 	{
-		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
+		if (const UPVData* InputData = Cast<UPVData>(Inputs[0].Data))
 		{
 			const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
 
@@ -370,8 +384,34 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 
 			PVE_PARAM_DEBUG_INIT(Settings, OutManagedArrayCollectionData);
 
+			// A bare skeleton (UPVGrowthData) has none and synthesizes tubes; an imported-mesh type carries its
+			// geometry as a separate immutable entry, which we skin-deform against the current (edited) skeleton.
+			const FManagedArrayCollection* ImportedMesh = nullptr;
+			if (const UPVImportedMeshData* ImportedMeshData = Cast<UPVImportedMeshData>(InputData))
+			{
+				if (ImportedMeshData->HasMesh())
+				{
+					ImportedMesh = ImportedMeshData->GetMesh().Get();
+				}
+			}
+			else if (const UPVImportedMeshLODData* ImportedMeshLODData = Cast<UPVImportedMeshLODData>(InputData))
+			{
+				// The Mesh Builder emits a single mesh, so deform the first (highest-detail) LOD entry.
+				if (const FPVLODMeshEntry* LODEntry = ImportedMeshLODData->FindLODEntry(0))
+				{
+					ImportedMesh = LODEntry->Mesh.Get();
+				}
+			}
+
 			FGeometryCollection OutGeometryCollection;
-			FPVMeshBuilder::GenerateGeometryCollection(SkeletonCollection, PlantProfileCollection, ResolvedParams, OutGeometryCollection);
+			if (ImportedMesh)
+			{
+				FPVMeshBuilder::GenerateDeformedGeometryCollection(SkeletonCollection, *ImportedMesh, PlantProfileCollection, ResolvedParams, OutGeometryCollection);
+			}
+			else
+			{
+				FPVMeshBuilder::GenerateGeometryCollection(SkeletonCollection, PlantProfileCollection, ResolvedParams, OutGeometryCollection);
+			}
 
 			PVE_PARAM_DEBUG_END()
 
