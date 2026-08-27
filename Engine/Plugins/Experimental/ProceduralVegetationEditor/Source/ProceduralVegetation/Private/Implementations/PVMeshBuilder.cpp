@@ -15,6 +15,16 @@
 #include "Facades/PVTreeFacade.h"
 #include "Helpers/PVAttributesHelper.h"
 #include "Helpers/PVPlantTraversalHelper.h"
+#include "Helpers/PVImportHelpers.h"
+#include "Helpers/PVMeshSkinning.h"
+#include "Implementations/PVMeshImport.h"
+#include "Utils/PVAttributes.h"
+#include "DataTypes/PVData.h"
+#include "Facades/PVAttributesNames.h"
+
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "GeometryCollectionToDynamicMesh.h"
 
 #include "Helpers/PVUtilities.h"
 
@@ -238,6 +248,2415 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 
 		SectionIndex++;
 	}
+
+	OutGeometryCollection.UpdateBoundingBox();
+}
+
+// Synthesize tube geometry for skeleton points grown beyond the imported mesh (BudNumber absent from the
+// bind pose) and append it, anchored at each branch's last imported point so it meets the deformed geometry.
+void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& SynthSkeleton, const FManagedArrayCollection& InPlantProfileCollection,
+	const FPVMeshBuilderParams& MeshBuilderParams, const FManagedArrayCollection& InImportedMeshCollection, FGeometryCollection& OutGeometryCollection)
+{
+		using namespace PV::MeshSkinning;
+
+		// A point is "grown" iff its BudNumber is absent from the bind pose. Resample reuses the segment start
+		// point's BudNumber for insertions, so the classification survives it (the vertex binding is done elsewhere).
+		TArray<FSkeletonFrame> BindFrames;
+		TMap<int32, int32> BudToBind;
+		if (!ReadBindPose(InImportedMeshCollection, BindFrames, BudToBind))
+		{
+			// No bind pose means nothing to classify grown regions against; an imported-mesh package that reaches
+			// here without one is an upstream plumbing bug (the Graft Distributor / Combine paths rebuild the payload).
+			UE_LOGF(LogProceduralVegetation, Warning,
+				"AppendGrownGeometry: imported mesh has no bind pose - no grown geometry will be synthesized.");
+			return;
+		}
+
+		// Run the same skeleton passes as the normal synthesis path so grown geometry inherits every MeshBuilder
+		// control. Safe only because SynthSkeleton is a throwaway copy - resample here would break the binding.
+		{
+			PV::Facades::FBranchFacade BranchFacade(SynthSkeleton);
+			if (BranchFacade.GetElementCount() == 0)
+			{
+				return;
+			}
+			BranchFacade.RecomputeBranchChildren();
+		}
+		ApplyDaVinciRule(SynthSkeleton, MeshBuilderParams);
+		ApplyBranchGenerationRamps(SynthSkeleton, MeshBuilderParams);
+		ApplyMinRadius(SynthSkeleton, MeshBuilderParams);
+		ApplyBranchGenerationScales(SynthSkeleton, MeshBuilderParams);
+		AddPointsToSkeleton(SynthSkeleton, MeshBuilderParams.MeshDetails.SkeletonResolution);
+		ApplyNoiseToSkeleton(SynthSkeleton, MeshBuilderParams);
+
+		if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(SynthSkeleton))
+		{
+			PV::FPointNjordPixelIndexAttribute::AddAttribute(SynthSkeleton);
+		}
+		PV::AttributesHelper::ComputeNjordPixelIndex(SynthSkeleton);
+		PV::AttributesHelper::ComputeLengthFromRoot(SynthSkeleton);
+		PV::AttributesHelper::ComputePointPlantGradient(SynthSkeleton);
+		PV::AttributesHelper::ComputePointGroundGradient(SynthSkeleton);
+		PV::AttributesHelper::ComputePointScaleGradient(SynthSkeleton);
+		PV::AttributesHelper::ComputePointHullGradient(SynthSkeleton);
+		PV::AttributesHelper::ComputePointMainTrunkGradient(SynthSkeleton);
+		MeshBuilderParams.MaterialDetails.ApplyMaterialSettings(SynthSkeleton);
+
+		// Mesh every branch like the normal path. MeshesData[].MaterialID is the branch's GetBranchUVMaterial
+		// index into MaterialDetails.MaterialSetups, so grown faces must use that atlas material (resolved below).
+		TArray<FLocalDynamicMeshData> MeshesData;
+		GetLocalDynamicMeshData(SynthSkeleton, InPlantProfileCollection, MeshBuilderParams, MeshesData);
+		if (MeshesData.Num() == 0)
+		{
+			return;
+		}
+
+		// Classify per branch in root->tip ORDER, not per point: resample gives inserted points their segment
+		// START bud, so a per-point test misclassifies junction insertions as imported and drops that geometry.
+		const PV::FPointBudNumberAttributeConstView BudNumbers = PV::FPointBudNumberAttribute::FindAttribute(SynthSkeleton);
+		if (!BudNumbers)
+		{
+			UE_LOGF(LogProceduralVegetation, Warning,
+				"AppendGrownGeometry: edited skeleton has no BudNumber attribute - no grown geometry will be synthesized.");
+			return;
+		}
+		const PV::Facades::FBranchFacade SynthBranchFacade(SynthSkeleton);
+
+		int32 NumGrownBranches = 0;
+
+		// A "graft" point's bud maps to a bind-pose entry a graft payload appended: it carries its own imported
+		// geometry, so it is neither synthesized nor eligible as the tip anchor.
+		auto IsGraftPoint = [&BudNumbers, &BudToBind, &BindFrames](int32 PointIndex) -> bool
+		{
+			if (!BudNumbers.IsValidIndex(PointIndex))
+			{
+				return false;
+			}
+			const int32* Frame = BudToBind.Find(BudNumbers[PointIndex]);
+			return Frame && BindFrames.IsValidIndex(*Frame) && BindFrames[*Frame].bIsGraft;
+		};
+
+		// Raw contiguity test used to walk a grown run. Deliberately pure: an attachment point embedded in a
+		// genuine grown run (see GraftAttachmentBuds) must not split the run.
+		auto IsGrown = [&BudNumbers, &BudToBind](int32 PointIndex) -> bool
+		{
+			return BudNumbers.IsValidIndex(PointIndex) && !BudToBind.Contains(BudNumbers[PointIndex]);
+		};
+
+		// Buds of graft ATTACHMENT points (a graft branch's fused root, point[0]). A freshly-interpolated
+		// attachment is absent from the bind pose, so it classifies as grown despite already being covered geometry.
+		TSet<int32> GraftAttachmentBuds;
+		for (int32 BranchIndex = 0; BranchIndex < SynthBranchFacade.GetElementCount(); ++BranchIndex)
+		{
+			const TArray<int32>& BranchPoints = SynthBranchFacade.GetPoints(BranchIndex);
+			if (BranchPoints.Num() == 0 || !BudNumbers.IsValidIndex(BranchPoints[0]))
+			{
+				continue;
+			}
+			bool bHasGraft = false;
+			for (int32 PointIndex : BranchPoints)
+			{
+				if (IsGraftPoint(PointIndex))
+				{
+					bHasGraft = true;
+					break;
+				}
+			}
+			if (bHasGraft)
+			{
+				GraftAttachmentBuds.Add(BudNumbers[BranchPoints[0]]);
+			}
+		}
+
+		// A "genuine" grown point is grown AND not a graft attachment artifact - i.e. actually authored by a Grower.
+		// A grown run must contain at least one of these to be worth synthesizing.
+		auto IsGenuineGrown = [&BudNumbers, &IsGrown, &GraftAttachmentBuds](int32 PointIndex) -> bool
+		{
+			return IsGrown(PointIndex) && BudNumbers.IsValidIndex(PointIndex) && !GraftAttachmentBuds.Contains(BudNumbers[PointIndex]);
+		};
+
+		// Diagnostic tally: genuinely-grown points only. Non-zero here with no branch classified grown below means
+		// the tip-anchored classification and the payload's bind pose disagree ("only the imported mesh shows").
+		int32 NumGrownPoints = 0;
+		for (int32 PointIndex = 0; PointIndex < BudNumbers.Num(); ++PointIndex)
+		{
+			if (IsGenuineGrown(PointIndex))
+			{
+				++NumGrownPoints;
+			}
+		}
+
+		// Returns the ordinal where grown geometry starts (OutGrownEnd = last grown ordinal), else INDEX_NONE.
+		// Anchored on the tip-most NON-graft point, then walked back over equal buds to regroup resample insertions.
+		auto ComputeGrownStart = [&BudNumbers, &IsGrown, &IsGenuineGrown, &IsGraftPoint](const TArray<int32>& BranchPoints, int32& OutGrownEnd) -> int32
+		{
+			OutGrownEnd = INDEX_NONE;
+			const int32 NumPoints = BranchPoints.Num();
+			if (NumPoints == 0)
+			{
+				return INDEX_NONE;
+			}
+			// Skip trailing graft points (a tip-instance graft's appended trunk): they carry their own imported
+			// geometry and are not synthesized. The tip-most non-graft point is the effective tip.
+			int32 TipEnd = NumPoints - 1;
+			while (TipEnd >= 0 && IsGraftPoint(BranchPoints[TipEnd]))
+			{
+				--TipEnd;
+			}
+			if (TipEnd < 0)
+			{
+				return INDEX_NONE; // whole branch is graft geometry
+			}
+			// Effective tip not grown => branch (minus its graft suffix) is covered by the deformed imported mesh.
+			if (!IsGrown(BranchPoints[TipEnd]))
+			{
+				return INDEX_NONE;
+			}
+			OutGrownEnd = TipEnd;
+			// IsGrown is pure here so the walk passes straight through a graft attachment sorted into the run: splitting
+			// there would orphan the lower grown points and start the weld on a bud with no imported ring to bridge.
+			int32 FirstGrown = TipEnd;
+			while (FirstGrown > 0 && IsGrown(BranchPoints[FirstGrown - 1]))
+			{
+				--FirstGrown;
+			}
+			// The run must contain at least one GENUINE grown point: a run of only attachment artifacts is a graft
+			// fused-root collar, already covered by the deformed imported + graft geometry (the grey band at graft bases).
+			bool bAnyGenuineGrown = false;
+			for (int32 PointOrdinal = FirstGrown; PointOrdinal <= TipEnd; ++PointOrdinal)
+			{
+				if (IsGenuineGrown(BranchPoints[PointOrdinal]))
+				{
+					bAnyGenuineGrown = true;
+					break;
+				}
+			}
+			if (!bAnyGenuineGrown)
+			{
+				OutGrownEnd = INDEX_NONE;
+				return INDEX_NONE;
+			}
+			if (FirstGrown == 0)
+			{
+				return 0; // branch grows from its root (e.g. a brand-new child branch)
+			}
+			const int32 BoundaryBud = BudNumbers.IsValidIndex(BranchPoints[FirstGrown - 1]) ? BudNumbers[BranchPoints[FirstGrown - 1]] : INDEX_NONE;
+			int32 Start = FirstGrown - 1;
+			while (Start > 0)
+			{
+				const int32 PreviousPointIndex = BranchPoints[Start - 1];
+				const int32 PreviousBud = BudNumbers.IsValidIndex(PreviousPointIndex) ? BudNumbers[PreviousPointIndex] : INDEX_NONE;
+				if (PreviousBud != BoundaryBud)
+				{
+					break;
+				}
+				--Start;
+			}
+			return Start;
+		};
+
+		// Grown faces carry MeshBuilder ATLAS UVs, so they must use the MeshBuilder atlas material: pairing them
+		// with the imported bark material samples the wrong atlas region and shows as a seam. One entry per slot.
+		const auto& MaterialSetups = MeshBuilderParams.MaterialDetails.MaterialSetups;
+		const FName MaterialPathAttributeName("MaterialPath");
+		TManagedArray<FString>* MaterialPaths = OutGeometryCollection.FindOrAddAttributeTyped<FString>(MaterialPathAttributeName, FGeometryCollection::MaterialGroup);
+		TMap<int32, int32> SetupToCollectionMaterial;
+		auto ResolveMaterial = [&](const int32 SetupIndex) -> int32
+		{
+			if (const int32* Found = SetupToCollectionMaterial.Find(SetupIndex))
+			{
+				return *Found;
+			}
+			FString Path;
+			if (MaterialSetups.IsValidIndex(SetupIndex) && MaterialSetups[SetupIndex].Material)
+			{
+				Path = MaterialSetups[SetupIndex].Material->GetPathName();
+			}
+			int32 CollectionIndex = INDEX_NONE;
+			for (int32 MaterialIndex = 0; MaterialIndex < MaterialPaths->Num(); ++MaterialIndex)
+			{
+				if ((*MaterialPaths)[MaterialIndex] == Path)
+				{
+					CollectionIndex = MaterialIndex;
+					break;
+				}
+			}
+			if (CollectionIndex == INDEX_NONE)
+			{
+				CollectionIndex = OutGeometryCollection.AddElements(1, FGeometryCollection::MaterialGroup);
+				(*MaterialPaths)[CollectionIndex] = Path;
+			}
+			SetupToCollectionMaterial.Add(SetupIndex, CollectionIndex);
+			return CollectionIndex;
+		};
+
+		// One overlay element per vertex reproduces the normal path exactly (it already bakes ring seams as
+		// duplicate vertices). Only triangles lying entirely in a branch's grown region are kept.
+		UE::Geometry::FDynamicMesh3 GrownMesh;
+		GrownMesh.EnableAttributes();
+		GrownMesh.Attributes()->SetNumUVLayers(3);
+		GrownMesh.Attributes()->EnableMaterialID();
+		UE::Geometry::FDynamicMeshNormalOverlay* NormalOverlay = GrownMesh.Attributes()->PrimaryNormals();
+		UE::Geometry::FDynamicMeshUVOverlay* UV0 = GrownMesh.Attributes()->GetUVLayer(0);
+		UE::Geometry::FDynamicMeshUVOverlay* UV1 = GrownMesh.Attributes()->GetUVLayer(1);
+		UE::Geometry::FDynamicMeshUVOverlay* UV2 = GrownMesh.Attributes()->GetUVLayer(2);
+		UE::Geometry::FDynamicMeshMaterialAttribute* MaterialIDAttr = GrownMesh.Attributes()->GetMaterialID();
+
+		// Overlay element ids, indexed by dynamic-mesh vertex id (vertex ids are sequential from AppendVertex).
+		TArray<int32> NormalElem;
+		TArray<int32> UV0Elem;
+		TArray<int32> UV1Elem;
+		TArray<int32> UV2Elem;
+		// Provenance per GrownMesh vertex id, kept in lockstep with the overlay-element arrays above (one entry per
+		// AppendVertex). Copied into the collection's MeshPartType attribute at the end of this function.
+		TArray<uint8> GrownVertexPartType;
+		bool bAnyGrown = false;
+
+		// Group imported verts by DOMINANT bind bud: the group for a branch's boundary bud is its last imported ring,
+		// the open loop to bridge. Read from OutGeometryCollection - post-deform, and the cull pass reindexed it.
+		const PV::FBindBudNumbersAttributeConstView WeldBudNumbers = PV::FBindBudNumbersAttribute::FindAttribute(OutGeometryCollection);
+		const PV::FBindWeightsAttributeConstView WeldWeights = PV::FBindWeightsAttribute::FindAttribute(OutGeometryCollection);
+		TMap<int32, TArray<int32>> BoundaryBudToImportedVerts;
+		if (WeldBudNumbers && WeldWeights)
+		{
+			const int32 NumImportedVerts = OutGeometryCollection.Vertex.Num();
+			for (int32 VertexIndex = 0; VertexIndex < NumImportedVerts; ++VertexIndex)
+			{
+				if (!WeldBudNumbers.IsValidIndex(VertexIndex))
+				{
+					continue;
+				}
+				const TArray<int32>& VertexBudNumbers = WeldBudNumbers[VertexIndex];
+				const TArray<float>& VertexWeights = WeldWeights[VertexIndex];
+				int32 DominantBud = INDEX_NONE;
+				float BestWeight = -1.0f;
+				for (int32 BudIndex = 0; BudIndex < VertexBudNumbers.Num(); ++BudIndex)
+				{
+					const float Weight = VertexWeights.IsValidIndex(BudIndex) ? VertexWeights[BudIndex] : 0.0f;
+					if (Weight > BestWeight)
+					{
+						BestWeight = Weight;
+						DominantBud = VertexBudNumbers[BudIndex];
+					}
+				}
+				if (DominantBud != INDEX_NONE)
+				{
+					BoundaryBudToImportedVerts.FindOrAdd(DominantBud).Add(VertexIndex);
+				}
+			}
+		}
+
+		// Imported vertex -> touching faces, built while OutGeometryCollection is still imported-only. Lets the blend
+		// snap below project onto the true imported SURFACE instead of a mean-radius circle (non-circular sections).
+		const int32 NumImportedVerts = OutGeometryCollection.Vertex.Num();
+		const TManagedArray<FIntVector>& ImportedIndices = OutGeometryCollection.Indices;
+		TArray<TArray<int32>> ImportedVertToFaces;
+		ImportedVertToFaces.SetNum(NumImportedVerts);
+		for (int32 FaceIndex = 0; FaceIndex < ImportedIndices.Num(); ++FaceIndex)
+		{
+			const FIntVector& Tri = ImportedIndices[FaceIndex];
+			if (ImportedVertToFaces.IsValidIndex(Tri.X)) { ImportedVertToFaces[Tri.X].Add(FaceIndex); }
+			if (ImportedVertToFaces.IsValidIndex(Tri.Y)) { ImportedVertToFaces[Tri.Y].Add(FaceIndex); }
+			if (ImportedVertToFaces.IsValidIndex(Tri.Z)) { ImportedVertToFaces[Tri.Z].Add(FaceIndex); }
+		}
+
+		for (int32 BranchIndex = 0; BranchIndex < MeshesData.Num(); ++BranchIndex)
+		{
+			const FLocalDynamicMeshData& BranchMeshData = MeshesData[BranchIndex];
+			if (BranchMeshData.Vertices.Num() == 0 || BranchMeshData.Triangles.Num() == 0)
+			{
+				continue;
+			}
+
+			// Grown region = this branch's points from the boundary ordinal onward, as a point-index set so the triangle
+			// test below is a lookup. Scoped per branch so a fused root shared with a parent is classified on each side.
+			const TArray<int32>& BranchPointList = SynthBranchFacade.GetPoints(BranchIndex);
+			int32 GrownEnd = INDEX_NONE;
+			const int32 GrownStart = ComputeGrownStart(BranchPointList, GrownEnd);
+			if (GrownStart == INDEX_NONE)
+			{
+				continue;
+			}
+			++NumGrownBranches;
+
+			// Start the grown tube EARLIER so it overlays the deformed imported surface and hides the seam. The region
+			// is exactly the last imported segment; BlendStart fades the overlay in, and at 0 gates it off entirely.
+			const FPVMeshBuilderImportBlendParams& BlendParams = MeshBuilderParams.ImportBlend;
+			int32 EffectiveStart = GrownStart;
+			if (BlendParams.bEnableBlend && GrownStart > 0 && BlendParams.BlendStart > KINDA_SMALL_NUMBER)
+			{
+				const int32 PreviousBud = BudNumbers.IsValidIndex(BranchPointList[GrownStart - 1]) ? BudNumbers[BranchPointList[GrownStart - 1]] : INDEX_NONE;
+				int32 SecondLastRunStart = GrownStart - 1;
+				while (SecondLastRunStart > 0)
+				{
+					const int32 PreviousPointIndex = BranchPointList[SecondLastRunStart - 1];
+					const int32 Bud = BudNumbers.IsValidIndex(PreviousPointIndex) ? BudNumbers[PreviousPointIndex] : INDEX_NONE;
+					if (Bud != PreviousBud)
+					{
+						break;
+					}
+					--SecondLastRunStart;
+				}
+				EffectiveStart = SecondLastRunStart;
+			}
+			// True only when the grown tube actually reaches back over the imported surface (a real overlap).
+			const bool bDoOverlap = (EffectiveStart < GrownStart);
+
+			// Span ends at GrownEnd, not the branch's raw end: points beyond it are a tip-instance graft's appended
+			// trunk, which deforms itself and must not be tube-synthesized on top.
+			TSet<int32> BranchGrownPoints;
+			BranchGrownPoints.Reserve(GrownEnd - EffectiveStart + 1);
+			for (int32 PointOrdinal = EffectiveStart; PointOrdinal <= GrownEnd; ++PointOrdinal)
+			{
+				BranchGrownPoints.Add(BranchPointList[PointOrdinal]);
+			}
+
+			// Points tagged "Blend" for provenance (PVDataVisualization): the overlay region, which collapses to the
+			// boundary ring when !bDoOverlap. Everything else in BranchGrownPoints is "Generated".
+			TSet<int32> BranchBlendPoints;
+			for (int32 PointOrdinal = EffectiveStart; PointOrdinal <= GrownStart; ++PointOrdinal)
+			{
+				BranchBlendPoints.Add(BranchPointList[PointOrdinal]);
+			}
+
+			// Seam ring = the grown region's first point. Its bud is the imported boundary bud (resample keeps existing
+			// buds), so it also selects the imported open-tip loop to bridge to.
+			const int32 BoundaryPointIndex = BranchPointList[GrownStart];
+			const int32 BoundaryBud = BudNumbers.IsValidIndex(BoundaryPointIndex) ? BudNumbers[BoundaryPointIndex] : INDEX_NONE;
+			// UV.V anchor: subtract the seam V so the grown atlas cell boundary lands on the ring where grown geometry
+			// first becomes visible, instead of mid-cell (a hard V jump). A true cross-fade needs a blend material.
+			const int32 AnchorPointIndex = bDoOverlap ? BranchPointList[EffectiveStart] : BoundaryPointIndex;
+			float SeamV = 0.0f;
+			{
+				double SeamVSum = 0.0;
+				int32 SeamVCount = 0;
+				for (const FLocalDynamicMeshData::FVertex& SourceVertex : BranchMeshData.Vertices)
+				{
+					if (FMath::RoundToInt(SourceVertex.PointIndex) == AnchorPointIndex)
+					{
+						SeamVSum += SourceVertex.UV.Y;
+						++SeamVCount;
+					}
+				}
+				if (SeamVCount > 0)
+				{
+					SeamV = static_cast<float>(SeamVSum / SeamVCount);
+				}
+			}
+
+			// This branch's MeshBuilder MaterialSetups slot (BranchMeshData.MaterialID), resolved to a collection
+			// MaterialGroup entry - matching the atlas UVs the synthesizer wrote for these faces.
+			const int32 CollectionMaterial = ResolveMaterial(BranchMeshData.MaterialID);
+
+			// Lazily map each source vertex to a dynamic-mesh vertex id, appending its overlay elements the
+			// first time it is referenced by a kept triangle. Reset per branch (source indices are local).
+			TArray<int32> LocalToVid;
+			LocalToVid.Init(INDEX_NONE, BranchMeshData.Vertices.Num());
+			auto GetVid = [&](const int32 LocalVertex) -> int32
+			{
+				if (LocalToVid[LocalVertex] != INDEX_NONE)
+				{
+					return LocalToVid[LocalVertex];
+				}
+				const FLocalDynamicMeshData::FVertex& Vertex = BranchMeshData.Vertices[LocalVertex];
+				const int32 Vid = GrownMesh.AppendVertex(FVector(Vertex.Position));
+				check(Vid == NormalElem.Num());
+				NormalElem.Add(NormalOverlay->AppendElement(Vertex.Normal));
+				UV0Elem.Add(UV0->AppendElement(FVector2f(Vertex.UV.X, Vertex.UV.Y - SeamV)));
+				UV1Elem.Add(UV1->AppendElement(Vertex.UV1));
+				UV2Elem.Add(UV2->AppendElement(Vertex.UV2));
+				GrownVertexPartType.Add(static_cast<uint8>(
+					BranchBlendPoints.Contains(FMath::RoundToInt(Vertex.PointIndex)) ? EPVMeshPartType::Blend : EPVMeshPartType::Generated));
+				LocalToVid[LocalVertex] = Vid;
+				return Vid;
+			};
+
+			for (const FIntVector4& Tri : BranchMeshData.Triangles)
+			{
+				const int32 LocalVertexA = Tri.X;
+				const int32 LocalVertexB = Tri.Y;
+				const int32 LocalVertexC = Tri.Z;
+				if (!LocalToVid.IsValidIndex(LocalVertexA) || !LocalToVid.IsValidIndex(LocalVertexB) || !LocalToVid.IsValidIndex(LocalVertexC))
+				{
+					continue;
+				}
+
+				// Require ALL three vertices grown (not any) so the tube starts exactly at the boundary point and meets the
+				// imported mesh instead of overlapping it by a segment. PointIndex is integral, so its float round-trip is exact.
+				const bool bAllGrown =
+					BranchGrownPoints.Contains(FMath::RoundToInt(BranchMeshData.Vertices[LocalVertexA].PointIndex)) &&
+					BranchGrownPoints.Contains(FMath::RoundToInt(BranchMeshData.Vertices[LocalVertexB].PointIndex)) &&
+					BranchGrownPoints.Contains(FMath::RoundToInt(BranchMeshData.Vertices[LocalVertexC].PointIndex));
+				if (!bAllGrown)
+				{
+					continue;
+				}
+
+				const int32 VertexIdA = GetVid(LocalVertexA);
+				const int32 VertexIdB = GetVid(LocalVertexB);
+				const int32 VertexIdC = GetVid(LocalVertexC);
+				const int32 Tid = GrownMesh.AppendTriangle(UE::Geometry::FIndex3i(VertexIdA, VertexIdB, VertexIdC));
+				if (Tid < 0)
+				{
+					// Rejected as non-manifold/degenerate - skip; leaves only unused vertices behind.
+					continue;
+				}
+				NormalOverlay->SetTriangle(Tid, UE::Geometry::FIndex3i(NormalElem[VertexIdA], NormalElem[VertexIdB], NormalElem[VertexIdC]));
+				UV0->SetTriangle(Tid, UE::Geometry::FIndex3i(UV0Elem[VertexIdA], UV0Elem[VertexIdB], UV0Elem[VertexIdC]));
+				UV1->SetTriangle(Tid, UE::Geometry::FIndex3i(UV1Elem[VertexIdA], UV1Elem[VertexIdB], UV1Elem[VertexIdC]));
+				UV2->SetTriangle(Tid, UE::Geometry::FIndex3i(UV2Elem[VertexIdA], UV2Elem[VertexIdB], UV2Elem[VertexIdC]));
+				MaterialIDAttr->SetValue(Tid, CollectionMaterial);
+				bAnyGrown = true;
+			}
+
+			// Pull BOTH rings onto a common center and mean radius across the overlap (t: 0 at overlap start -> 1 at the
+			// junction) so they coincide ring-for-ring; otherwise thin grown rings hide inside the fatter imported mesh.
+			if (bDoOverlap)
+			{
+				// Grown vids grouped by their skeleton point (collection point index).
+				TMap<int32, TArray<int32>> RingVidsByPoint;
+				for (int32 LocalVertexIndex = 0; LocalVertexIndex < LocalToVid.Num(); ++LocalVertexIndex)
+				{
+					if (LocalToVid[LocalVertexIndex] == INDEX_NONE)
+					{
+						continue;
+					}
+					RingVidsByPoint.FindOrAdd(FMath::RoundToInt(BranchMeshData.Vertices[LocalVertexIndex].PointIndex)).Add(LocalToVid[LocalVertexIndex]);
+				}
+
+				const int32 Span = FMath::Max(1, GrownStart - EffectiveStart);
+
+				// Slide each overlay ring toward the junction so the overlay occupies only axis-param [1-BlendAmount, 1] and its
+				// start lerps continuously with BlendStart. SegmentAxis is read before the conform below mutates positions.
+				auto ImportedRingCentroid = [&](int32 PointOrdinal, FVector3f& OutCentroid) -> bool
+				{
+					const int32 PointIndex = BranchPointList[PointOrdinal];
+					const int32 BudNumber = BudNumbers.IsValidIndex(PointIndex) ? BudNumbers[PointIndex] : INDEX_NONE;
+					const TArray<int32>* ImportedVerts = (BudNumber != INDEX_NONE) ? BoundaryBudToImportedVerts.Find(BudNumber) : nullptr;
+					if (!ImportedVerts || ImportedVerts->Num() == 0) { return false; }
+					FVector3f Accumulated = FVector3f::ZeroVector;
+					for (int32 ImportedVertexIndex : *ImportedVerts) { Accumulated += OutGeometryCollection.Vertex[ImportedVertexIndex]; }
+					OutCentroid = Accumulated / (float)ImportedVerts->Num();
+					return true;
+				};
+				FVector3f SegmentStartCentroid, SegmentEndCentroid;
+				FVector3f SegmentAxis = FVector3f::ZeroVector;
+				if (ImportedRingCentroid(EffectiveStart, SegmentStartCentroid) && ImportedRingCentroid(GrownStart, SegmentEndCentroid))
+				{
+					SegmentAxis = SegmentEndCentroid - SegmentStartCentroid;
+				}
+
+				for (int32 PointOrdinal = EffectiveStart; PointOrdinal <= GrownStart; ++PointOrdinal)
+				{
+					const int32 PointIndex = BranchPointList[PointOrdinal];
+					const int32 Bud = BudNumbers.IsValidIndex(PointIndex) ? BudNumbers[PointIndex] : INDEX_NONE;
+					const TArray<int32>* Ring = RingVidsByPoint.Find(PointIndex);
+					const TArray<int32>* ImportedVerts = (Bud != INDEX_NONE) ? BoundaryBudToImportedVerts.Find(Bud) : nullptr;
+
+					// Grown ring centroid + mean radius.
+					FVector3f GrownCentroid = FVector3f::ZeroVector;
+					double GrownRadius = 0.0;
+					const bool bHaveGrown = (Ring && Ring->Num() > 0);
+					if (bHaveGrown)
+					{
+						for (int32 Vid : *Ring) { GrownCentroid += FVector3f(GrownMesh.GetVertex(Vid)); }
+						GrownCentroid /= (float)Ring->Num();
+						for (int32 Vid : *Ring) { GrownRadius += (FVector3f(GrownMesh.GetVertex(Vid)) - GrownCentroid).Size(); }
+						GrownRadius /= Ring->Num();
+					}
+
+					// Imported ring centroid + mean radius (deformed positions).
+					FVector3f ImportedCentroid = FVector3f::ZeroVector;
+					double ImportedRadius = 0.0;
+					const bool bHaveImported = (ImportedVerts && ImportedVerts->Num() > 0);
+					if (bHaveImported)
+					{
+						for (int32 ImportedVertexIndex : *ImportedVerts) { ImportedCentroid += OutGeometryCollection.Vertex[ImportedVertexIndex]; }
+						ImportedCentroid /= (float)ImportedVerts->Num();
+						for (int32 ImportedVertexIndex : *ImportedVerts) { ImportedRadius += (OutGeometryCollection.Vertex[ImportedVertexIndex] - ImportedCentroid).Size(); }
+						ImportedRadius /= ImportedVerts->Num();
+					}
+
+					// BaseAlpha: 0 at the second-last imported point, 1 at the junction. The slid axis-param
+					// u = (1-BlendAmount) + BlendAmount*BaseAlpha is monotonic in BaseAlpha, so rings never invert.
+					const float BaseAlpha = FMath::Clamp((float)(PointOrdinal - EffectiveStart) / (float)Span, 0.0f, 1.0f);
+					const float BlendAmount = FMath::Clamp(BlendParams.BlendStart, 0.0f, 1.0f);
+					const float Alpha = FMath::Clamp(BaseAlpha * BlendAmount, 0.0f, 1.0f);
+					const float SlideAmount = (1.0f - BlendAmount) * (1.0f - BaseAlpha);
+					const FVector3f SlideDelta = SegmentAxis * SlideAmount;
+
+					// Common center + target radius. If one side is missing/degenerate, fall back to the other so
+					// we never conform toward a zero/garbage target (and leave the present side unchanged).
+					const bool bGrownValid = bHaveGrown && GrownRadius > KINDA_SMALL_NUMBER;
+					const bool bImportedValid = bHaveImported && ImportedRadius > KINDA_SMALL_NUMBER;
+					FVector3f Center;
+					double TargetRadius;
+					if (bGrownValid && bImportedValid)
+					{
+						Center = FMath::Lerp(ImportedCentroid, GrownCentroid, Alpha);
+						TargetRadius = FMath::Lerp(ImportedRadius, GrownRadius, (double)Alpha);
+					}
+					else if (bGrownValid)
+					{
+						Center = GrownCentroid;
+						TargetRadius = GrownRadius;
+					}
+					else if (bImportedValid)
+					{
+						Center = ImportedCentroid;
+						TargetRadius = ImportedRadius;
+					}
+					else
+					{
+						continue;
+					}
+
+					if (bGrownValid)
+					{
+						// Keep the grown ring's own center (Pass 2 re-snaps it onto the imported surface anyway) but slide it
+						// toward the junction; only the radius conforms toward TargetRadius.
+						const float Scale = (float)(TargetRadius / GrownRadius);
+						const FVector3f GrownCenter = GrownCentroid + SlideDelta;
+						for (int32 Vid : *Ring)
+						{
+							const FVector3f Position = FVector3f(GrownMesh.GetVertex(Vid));
+							GrownMesh.SetVertex(Vid, FVector(GrownCenter + (Position - GrownCentroid) * Scale));
+						}
+					}
+					if (bImportedValid)
+					{
+						const float Scale = (float)(TargetRadius / ImportedRadius);
+						for (int32 ImportedVertexIndex : *ImportedVerts)
+						{
+							const FVector3f Position = OutGeometryCollection.Vertex[ImportedVertexIndex];
+							OutGeometryCollection.Vertex[ImportedVertexIndex] = Center + (Position - ImportedCentroid) * Scale;
+						}
+					}
+				}
+
+				// Pass 2: mean-radius rings still diverge from a non-circular imported contour, leaving a gap. Project each
+				// overlap-ring vertex onto the closest point of a nearby imported face, after the conform pass above.
+				for (int32 PointOrdinal = EffectiveStart; PointOrdinal <= GrownStart; ++PointOrdinal)
+				{
+					const TArray<int32>* Ring = RingVidsByPoint.Find(BranchPointList[PointOrdinal]);
+					if (!Ring || Ring->Num() == 0)
+					{
+						continue;
+					}
+
+					// Candidates from EVERY bud in the segment, not just neighbours: the longitudinal slide moves a ring away
+					// from its own bud, so it must be able to land on imported surface anywhere along the segment.
+					TSet<int32> CandidateFaces;
+					for (int32 NeighbourOrdinal = EffectiveStart; NeighbourOrdinal <= GrownStart; ++NeighbourOrdinal)
+					{
+						const int32 NeighbourPointIndex = BranchPointList[NeighbourOrdinal];
+						const int32 NeighbourBud = BudNumbers.IsValidIndex(NeighbourPointIndex) ? BudNumbers[NeighbourPointIndex] : INDEX_NONE;
+						const TArray<int32>* NeighbourVerts = (NeighbourBud != INDEX_NONE) ? BoundaryBudToImportedVerts.Find(NeighbourBud) : nullptr;
+						if (!NeighbourVerts)
+						{
+							continue;
+						}
+						for (int32 ImportedVertexIndex : *NeighbourVerts)
+						{
+							if (ImportedVertToFaces.IsValidIndex(ImportedVertexIndex))
+							{
+								CandidateFaces.Append(ImportedVertToFaces[ImportedVertexIndex]);
+							}
+						}
+					}
+					if (CandidateFaces.Num() == 0)
+					{
+						continue;
+					}
+
+					// Ring centroid (post-conform) for the small outward bias.
+					FVector3f RingCentroid = FVector3f::ZeroVector;
+					for (int32 Vid : *Ring) { RingCentroid += FVector3f(GrownMesh.GetVertex(Vid)); }
+					RingCentroid /= (float)Ring->Num();
+
+					for (int32 Vid : *Ring)
+					{
+						const FVector GrownPosition(FVector3f(GrownMesh.GetVertex(Vid)));
+						FVector BestSurfacePoint = GrownPosition;
+						double BestDistSq = TNumericLimits<double>::Max();
+						for (int32 FaceIndex : CandidateFaces)
+						{
+							const FIntVector& Tri = ImportedIndices[FaceIndex];
+							const FVector VertexA(OutGeometryCollection.Vertex[Tri.X]);
+							const FVector VertexB(OutGeometryCollection.Vertex[Tri.Y]);
+							const FVector VertexC(OutGeometryCollection.Vertex[Tri.Z]);
+							const FVector SurfacePoint = FMath::ClosestPointOnTriangleToPoint(GrownPosition, VertexA, VertexB, VertexC);
+							const double DistSq = FVector::DistSquared(GrownPosition, SurfacePoint);
+							if (DistSq < BestDistSq)
+							{
+								BestDistSq = DistSq;
+								BestSurfacePoint = SurfacePoint;
+							}
+						}
+						// Bias the surface target 1% outward from the ring centroid so the grown surface covers
+						// the imported one instead of coinciding with it (avoids z-fighting / imported pokethrough).
+						FVector3f Target = FVector3f(BestSurfacePoint);
+						Target = RingCentroid + (Target - RingCentroid) * 1.01f;
+						GrownMesh.SetVertex(Vid, FVector(Target));
+					}
+				}
+			}
+
+			// Bridge the imported open-tip loop to this grown tube's first ring to close the seam. Skipped when blending
+			// (the overlay already covers it); any degenerate case just skips, leaving the pre-existing unwelded look.
+			const TArray<int32>* ImportedLoopPtr = (BoundaryBud != INDEX_NONE) ? BoundaryBudToImportedVerts.Find(BoundaryBud) : nullptr;
+			TArray<int32> GrownRingVids;
+			for (int32 LocalVertexIndex = 0; LocalVertexIndex < LocalToVid.Num(); ++LocalVertexIndex)
+			{
+				if (LocalToVid[LocalVertexIndex] != INDEX_NONE && FMath::RoundToInt(BranchMeshData.Vertices[LocalVertexIndex].PointIndex) == BoundaryPointIndex)
+				{
+					GrownRingVids.Add(LocalToVid[LocalVertexIndex]);
+				}
+			}
+			if (!bDoOverlap && ImportedLoopPtr && ImportedLoopPtr->Num() >= 3 && GrownRingVids.Num() >= 3)
+			{
+				const TArray<int32>& ImportedLoop = *ImportedLoopPtr;
+
+				// Grown ring centroid + tube axis. The axis only defines the plane both loops are sorted around, so its sign
+				// is irrelevant; fall back to the imported->grown direction, then skip if still degenerate.
+				FVector3f GrownCentroid = FVector3f::ZeroVector;
+				for (int32 Vid : GrownRingVids) { GrownCentroid += FVector3f(GrownMesh.GetVertex(Vid)); }
+				GrownCentroid /= (float)GrownRingVids.Num();
+				FVector3f ImportedCentroid = FVector3f::ZeroVector;
+				for (int32 ImportedVertexIndex : ImportedLoop) { ImportedCentroid += OutGeometryCollection.Vertex[ImportedVertexIndex]; }
+				ImportedCentroid /= (float)ImportedLoop.Num();
+
+				FVector3f Axis = FVector3f::ZeroVector;
+				if (GrownStart + 1 < BranchPointList.Num())
+				{
+					const int32 NextPointIndex = BranchPointList[GrownStart + 1];
+					FVector3f NextRingCentroid = FVector3f::ZeroVector;
+					int32 NextRingCount = 0;
+					for (int32 LocalVertexIndex = 0; LocalVertexIndex < LocalToVid.Num(); ++LocalVertexIndex)
+					{
+						if (LocalToVid[LocalVertexIndex] != INDEX_NONE && FMath::RoundToInt(BranchMeshData.Vertices[LocalVertexIndex].PointIndex) == NextPointIndex)
+						{
+							NextRingCentroid += FVector3f(GrownMesh.GetVertex(LocalToVid[LocalVertexIndex]));
+							++NextRingCount;
+						}
+					}
+					if (NextRingCount > 0)
+					{
+						NextRingCentroid /= (float)NextRingCount;
+						Axis = NextRingCentroid - GrownCentroid;
+					}
+				}
+				if (Axis.SizeSquared() < KINDA_SMALL_NUMBER)
+				{
+					Axis = GrownCentroid - ImportedCentroid;
+				}
+				if (Axis.Normalize())
+				{
+					// Orthonormal basis in the ring plane, shared by both loops so their angles are comparable.
+					const FVector3f ReferenceAxis = (FMath::Abs(Axis.X) < 0.9f) ? FVector3f(1.0f, 0.0f, 0.0f) : FVector3f(0.0f, 1.0f, 0.0f);
+					FVector3f BasisU = ReferenceAxis - Axis * FVector3f::DotProduct(ReferenceAxis, Axis);
+					if (BasisU.Normalize())
+					{
+						const FVector3f BasisV = FVector3f::CrossProduct(Axis, BasisU);
+						auto AngleOf = [&](const FVector3f& Position, const FVector3f& Center) -> float
+						{
+							const FVector3f Delta = Position - Center;
+							return FMath::Atan2(FVector3f::DotProduct(Delta, BasisV), FVector3f::DotProduct(Delta, BasisU));
+						};
+
+						// Sort grown ring vids and imported loop verts by angle around the shared axis.
+						TArray<int32> GrownRing = GrownRingVids;
+						GrownRing.Sort([&](const int32& VertexIdA, const int32& VertexIdB)
+						{
+							return AngleOf(FVector3f(GrownMesh.GetVertex(VertexIdA)), GrownCentroid) < AngleOf(FVector3f(GrownMesh.GetVertex(VertexIdB)), GrownCentroid);
+						});
+						TArray<int32> ImportedRing = ImportedLoop;
+						ImportedRing.Sort([&](const int32& VertexIdA, const int32& VertexIdB)
+						{
+							return AngleOf(OutGeometryCollection.Vertex[VertexIdA], ImportedCentroid) < AngleOf(OutGeometryCollection.Vertex[VertexIdB], ImportedCentroid);
+						});
+
+						// Append the imported-loop verts to the grown mesh (V=0 so the collar matches the seam ring). Overlay-element
+						// arrays must stay in lockstep with vertex ids - the invariant GetVid relies on (NormalElem.Num() == vid).
+						TArray<int32> ImportedLoopVids;
+						ImportedLoopVids.Reserve(ImportedRing.Num());
+						for (int32 ImportedVertexIndex : ImportedRing)
+						{
+							const FVector3f ImportedPosition = OutGeometryCollection.Vertex[ImportedVertexIndex];
+							const FVector3f ImportedNormal = OutGeometryCollection.Normal.IsValidIndex(ImportedVertexIndex) ? OutGeometryCollection.Normal[ImportedVertexIndex] : Axis;
+							const int32 Vid = GrownMesh.AppendVertex(FVector(ImportedPosition));
+							check(Vid == NormalElem.Num());
+							NormalElem.Add(NormalOverlay->AppendElement(ImportedNormal));
+							UV0Elem.Add(UV0->AppendElement(FVector2f(0.0f, 0.0f)));
+							UV1Elem.Add(UV1->AppendElement(FVector2f(0.0f, 0.0f)));
+							UV2Elem.Add(UV2->AppendElement(FVector2f(0.0f, 0.0f)));
+							// Seam-bridge collar vertex: duplicates the imported-surface loop to hide the gap, so
+							// it's provenance-tagged Blend regardless of the branch's blend-region classification.
+							GrownVertexPartType.Add(static_cast<uint8>(EPVMeshPartType::Blend));
+							ImportedLoopVids.Add(Vid);
+						}
+
+						auto AddBridgeTri = [&](const int32 VertexId0, const int32 VertexId1, const int32 VertexId2)
+						{
+							const int32 Tid = GrownMesh.AppendTriangle(UE::Geometry::FIndex3i(VertexId0, VertexId1, VertexId2));
+							if (Tid < 0)
+							{
+								return;
+							}
+							NormalOverlay->SetTriangle(Tid, UE::Geometry::FIndex3i(NormalElem[VertexId0], NormalElem[VertexId1], NormalElem[VertexId2]));
+							UV0->SetTriangle(Tid, UE::Geometry::FIndex3i(UV0Elem[VertexId0], UV0Elem[VertexId1], UV0Elem[VertexId2]));
+							UV1->SetTriangle(Tid, UE::Geometry::FIndex3i(UV1Elem[VertexId0], UV1Elem[VertexId1], UV1Elem[VertexId2]));
+							UV2->SetTriangle(Tid, UE::Geometry::FIndex3i(UV2Elem[VertexId0], UV2Elem[VertexId1], UV2Elem[VertexId2]));
+							MaterialIDAttr->SetValue(Tid, CollectionMaterial);
+							bAnyGrown = true;
+						};
+
+						// Advance whichever loop's next vertex has the smaller unwrapped angle, so the strip follows the tighter loop
+						// and never crosses itself; NumGrownRing + NumImportedRing triangles close the full collar.
+						const int32 NumGrownRing = GrownRing.Num();
+						const int32 NumImportedRing = ImportedRing.Num();
+						const auto GrownAngleAt = [&](int32 Index) { return AngleOf(FVector3f(GrownMesh.GetVertex(GrownRing[Index % NumGrownRing])), GrownCentroid) + 2.0f * PI * (float)(Index / NumGrownRing); };
+						const auto ImportedAngleAt = [&](int32 Index) { return AngleOf(OutGeometryCollection.Vertex[ImportedRing[Index % NumImportedRing]], ImportedCentroid) + 2.0f * PI * (float)(Index / NumImportedRing); };
+						int32 GrownCursor = 0, ImportedCursor = 0;
+						for (int32 Step = 0; Step < NumGrownRing + NumImportedRing; ++Step)
+						{
+							bool bAdvanceGrown;
+							if (GrownCursor >= NumGrownRing) { bAdvanceGrown = false; }
+							else if (ImportedCursor >= NumImportedRing) { bAdvanceGrown = true; }
+							else { bAdvanceGrown = GrownAngleAt(GrownCursor + 1) <= ImportedAngleAt(ImportedCursor + 1); }
+							if (bAdvanceGrown)
+							{
+								AddBridgeTri(GrownRing[GrownCursor % NumGrownRing], GrownRing[(GrownCursor + 1) % NumGrownRing], ImportedLoopVids[ImportedCursor % NumImportedRing]);
+								++GrownCursor;
+							}
+							else
+							{
+								AddBridgeTri(GrownRing[GrownCursor % NumGrownRing], ImportedLoopVids[(ImportedCursor + 1) % NumImportedRing], ImportedLoopVids[ImportedCursor % NumImportedRing]);
+								++ImportedCursor;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if (NumGrownPoints > 0 && GrownMesh.TriangleCount() == 0)
+		{
+			// The skeleton grew past the imported mesh but nothing was synthesized, so the Mesh Builder emits only
+			// the deformed imported geometry - the grown branches are silently missing.
+			UE_LOGF(LogProceduralVegetation, Warning,
+				"AppendGrownGeometry: %d skeleton point(s) are grown beyond the imported mesh across %d branch(es), "
+				"but no grown geometry was synthesized (bind pose has %d frame(s), skeleton has %d point(s) / %d branch(es)).",
+				NumGrownPoints, NumGrownBranches, BindFrames.Num(), BudNumbers.Num(), SynthBranchFacade.GetElementCount());
+		}
+		else
+		{
+			UE_LOGF(LogProceduralVegetation, Verbose,
+				"AppendGrownGeometry: synthesized %d triangle(s) for %d grown branch(es) (%d grown point(s)).",
+				GrownMesh.TriangleCount(), NumGrownBranches, NumGrownPoints);
+		}
+
+		if (bAnyGrown && GrownMesh.TriangleCount() > 0)
+		{
+			// Not PV::ImportHelper::AddDynamicMeshToCollection: its RemoveGroup + CopyTo is only safe on a plain
+			// FManagedArrayCollection and would destroy TransformToGeometryIndex here. bAllowAppendAsRoot adds a root.
+			UE::Geometry::FGeometryCollectionToDynamicMeshes::FToCollectionOptions AppendOptions;
+			AppendOptions.bAllowAppendAsRoot = true;
+			UE::Geometry::FGeometryCollectionToDynamicMeshes::AppendMeshToCollection(
+				OutGeometryCollection, GrownMesh, FTransform::Identity, AppendOptions);
+
+			// AppendMeshToCollection assigns one collection vertex per GrownMesh vertex id in ascending order from
+			// NumImportedVerts (one overlay element per layer each, so none can split), giving this 1:1 mapping.
+			if (TManagedArray<uint8>* MeshPartTypeAttr = OutGeometryCollection.FindOrAddAttributeTyped<uint8>(
+				PV::AttributeNames::MeshPartType, FGeometryCollection::VerticesGroup))
+			{
+				for (int32 Index = 0; Index < GrownVertexPartType.Num(); ++Index)
+				{
+					const int32 CollectionIndex = NumImportedVerts + Index;
+					if (MeshPartTypeAttr->IsValidIndex(CollectionIndex))
+					{
+						(*MeshPartTypeAttr)[CollectionIndex] = GrownVertexPartType[Index];
+					}
+				}
+			}
+		}
+	}
+
+namespace
+{
+	// Diagnostic only: flipping caps from Imported to Blend isolates them in "Mesh - Blend only", answering
+	// "did a cap land on THIS hole?" directly. TODO: remove along with the PV HoleFill warning logs.
+	static bool GPVHoleFillShowCaps = false;
+	static FAutoConsoleVariableRef CVarPVHoleFillShowCaps(
+		TEXT("pv.HoleFill.ShowCaps"),
+		GPVHoleFillShowCaps,
+		TEXT("Tag generated hole-cap geometry as Blend instead of Imported so it can be isolated in the viewport."),
+		ECVF_Default);
+
+	// bFillHoles and bRestoreIntactShells were CVars; they are node settings (FPVMeshBuilderImportCullParams)
+	// because they are per-plant authoring decisions and a CVar cannot be saved with the graph or cooked.
+
+	// Finer-grained companion to the intact-shell rule, for fused junctions where a per-shell fraction is blind
+	// (see its use site). TODO: fold into node settings, or hard-enable, once confirmed.
+	static bool GPVCullRestoreSeverance = true;
+	static FAutoConsoleVariableRef CVarPVCullRestoreSeverance(
+		TEXT("pv.Cull.RestoreSeverance"),
+		GPVCullRestoreSeverance,
+		TEXT("Un-cull vertices whose removal would cut a branch in two, so a cull can only ever detach a "
+			 "terminal piece and never sever a surface that continues past the gap."),
+		ECVF_Default);
+
+	// One edge of a socket rim, already wound for an outward-facing cap (see FindCullExposedHoles).
+	struct FPVCapEdge
+	{
+		int32 CanonFrom = INDEX_NONE;	// position-welded index the cap edge leaves
+		int32 CanonTo = INDEX_NONE;		// position-welded index it arrives at
+		int32 VertFrom = INDEX_NONE;	// real collection vertex to use for CanonFrom on THIS edge
+		int32 VertTo = INDEX_NONE;		// real collection vertex to use for CanonTo on THIS edge
+		int32 Face = INDEX_NONE;		// the surviving face that exposed this edge
+	};
+
+	// A closed rim, i.e. one hole to patch.
+	struct FPVHoleLoop
+	{
+		TArray<FPVCapEdge> Edges;
+		int32 MaterialID = 0;
+	};
+
+	// One skipped rim, kept only so the log can describe the biggest thing this pass declined to patch.
+	struct FPVRimReport
+	{
+		int32 NumEdges = 0;
+		int32 NumNewlyExposed = 0;
+		FVector3f Centroid = FVector3f::ZeroVector;
+	};
+
+	// The biggest cap this pass actually built: the visible sockets are the big ones, so this says whether the
+	// cap that landed there was domed or flat and how far its apex moved - unanswerable from a triangle count.
+	struct FPVCapReport
+	{
+		int32 NumEdges = 0;
+		FVector3f Centroid = FVector3f::ZeroVector;
+		float MeanRadius = 0.0f;
+		float NormalCoherence = 0.0f;	// 0 = rim normals cancel (tube cut), 1 = all parallel (flat wall)
+		float Lift = 0.0f;
+		int32 NumRings = 0;				// 0 = flat fan, >0 = tessellated dome
+
+		// Pass-wide: how many caps the geometric orientation test pointed opposite to the rim's shading normals.
+		// Non-zero means the normal-only test had been inverting caps into the surface (a dark socket).
+		int32 NumAxisDisagreements = 0;
+
+		// Pass-wide: caps wound backwards to face the way their axis points. An inside-out cap is invisible to the
+		// renderer but present in wireframe, so this is the only number that tells the two apart from a log.
+		int32 NumWindingReversals = 0;
+
+		// Pass-wide: caps that got no dome because the curvature fit gave too little lift. These can still read as
+		// a dent - a lift-free disc across a curved branch sits on a chord of it, below its surface.
+		int32 NumFlatFans = 0;
+
+		// Pass-wide: caps whose apex direction had to come from the rim's shading normals because the positional
+		// orientation test could not commit. Those are the caps whose axis can still be inverted.
+		int32 NumAxisAbstentions = 0;
+
+		// Pass-wide: how many caps had their lift raised so the apex clears the rim's own highest point. High
+		// counts mean the rims are saddles rather than the flat circles the sagitta formulas assume.
+		int32 NumLiftsRaisedToRim = 0;
+
+		// Pass-wide: how many vertices had their normal rebuilt from the post-cap topology. Covers the rims as
+		// well as the patches, since the seam is only gone once both sides of it agree.
+		int32 NumSeamVertsReshaded = 0;
+	};
+
+	// Why a rim was found but not patched. Split by stage so that a "capped 0" result says which stage to look
+	// at instead of leaving the choice between "detection found nothing" and "the filter threw it all away".
+	struct FPVHoleFillStats
+	{
+		int32 RimsUnclosed = 0;			// walked but never returned to its start - malformed neighbourhood
+		int32 RimsPreExisting = 0;		// a boundary the source mesh already had, with nothing removed in its mouth
+		int32 RimsUnplugged = 0;		// pre-existing, but the geometry that was filling it is being culled
+		int32 LargestAcceptedEdges = 0;	// compare against the skipped rims below to see which bucket is wrong
+		TArray<FPVRimReport> LargestSkipped;
+	};
+
+	uint64 MakePVEdgeKey(int32 InVertexA, int32 InVertexB)
+	{
+		const uint32 LowIndex = static_cast<uint32>(FMath::Min(InVertexA, InVertexB));
+		const uint32 HighIndex = static_cast<uint32>(FMath::Max(InVertexA, InVertexB));
+		return (static_cast<uint64>(HighIndex) << 32) | static_cast<uint64>(LowIndex);
+	}
+
+	/** Finds boundary loops the deform cull leaves exposed: rims it cut open (before/after edge counts) and
+	 *  pre-existing rims it unplugged (spatial, at BIND POSE). Position-welded; run BEFORE RemoveElements. */
+	void FindCullExposedHoles(
+		const FGeometryCollection& InCollection,
+		const TArray<FVector3f>& InBindPositions,
+		const TBitArray<>& InFaceRemoved,
+		TArray<FPVHoleLoop>& OutLoops,
+		FPVHoleFillStats& OutStats)
+	{
+		const int32 NumVerts = InCollection.Vertex.Num();
+		const int32 NumFaces = InCollection.Indices.Num();
+
+		// Weld by exact position: the duplicates to collapse are render splits of one source vertex, and
+		// DeformVertices is a pure function of (position, binding), so a distance tolerance would risk false merges.
+		TArray<int32> VertToCanon;
+		VertToCanon.SetNumUninitialized(NumVerts);
+		{
+			TMap<FVector3f, int32> PosToCanon;
+			PosToCanon.Reserve(NumVerts);
+			for (int32 VertexIndex = 0; VertexIndex < NumVerts; ++VertexIndex)
+			{
+				if (const int32* Existing = PosToCanon.Find(InCollection.Vertex[VertexIndex]))
+				{
+					VertToCanon[VertexIndex] = *Existing;
+				}
+				else
+				{
+					PosToCanon.Add(InCollection.Vertex[VertexIndex], VertexIndex);
+					VertToCanon[VertexIndex] = VertexIndex;
+				}
+			}
+		}
+
+		// How many faces used each welded edge BEFORE the cull. An edge that is a boundary afterwards but had a
+		// neighbour here is one this cull opened; an edge that was already at one was always a boundary.
+		TMap<uint64, int32> EdgeCountAll;
+		EdgeCountAll.Reserve(NumFaces * 2);
+
+		// Surviving half-edges, indexed 3*Face+Corner and keyed by their DIRECTED welded pair. Keeping direction
+		// is the whole point: it is what lets the rim be walked per-corner instead of per-vertex further down.
+		TMap<uint64, int32> DirectedToHalfEdge;
+		DirectedToHalfEdge.Reserve(NumFaces * 3);
+
+		auto DirectedKey = [](int32 InCanonFrom, int32 InCanonTo) -> uint64
+		{
+			return (static_cast<uint64>(static_cast<uint32>(InCanonFrom)) << 32) | static_cast<uint64>(static_cast<uint32>(InCanonTo));
+		};
+		auto HalfEdgeTail = [&InCollection](int32 HalfEdge) { return InCollection.Indices[HalfEdge / 3][HalfEdge % 3]; };
+		auto HalfEdgeHead = [&InCollection](int32 HalfEdge) { return InCollection.Indices[HalfEdge / 3][(HalfEdge % 3 + 1) % 3]; };
+		auto NextInFace = [](int32 HalfEdge) { return (HalfEdge / 3) * 3 + (HalfEdge % 3 + 1) % 3; };
+
+		for (int32 FaceIndex = 0; FaceIndex < NumFaces; ++FaceIndex)
+		{
+			const FIntVector& Tri = InCollection.Indices[FaceIndex];
+
+			// A triangle whose welded corners collapse has no area. Letting it take part would give the fan rotation
+			// below a corner with no twin, inventing a rim where the surface is closed - so drop it from both counts.
+			bool bDegenerate = false;
+			for (int32 EdgeIndex = 0; EdgeIndex < 3 && !bDegenerate; ++EdgeIndex)
+			{
+				bDegenerate = VertToCanon[Tri[EdgeIndex]] == VertToCanon[Tri[(EdgeIndex + 1) % 3]];
+			}
+			if (bDegenerate)
+			{
+				continue;
+			}
+
+			const bool bKept = !InFaceRemoved[FaceIndex];
+			for (int32 EdgeIndex = 0; EdgeIndex < 3; ++EdgeIndex)
+			{
+				const int32 CanonA = VertToCanon[Tri[EdgeIndex]];
+				const int32 CanonB = VertToCanon[Tri[(EdgeIndex + 1) % 3]];
+
+				++EdgeCountAll.FindOrAdd(MakePVEdgeKey(CanonA, CanonB));
+				if (bKept)
+				{
+					DirectedToHalfEdge.Add(DirectedKey(CanonA, CanonB), 3 * FaceIndex + EdgeIndex);
+				}
+			}
+		}
+
+		auto FindTwin = [&](int32 HalfEdge) -> int32
+		{
+			const int32* Twin = DirectedToHalfEdge.Find(DirectedKey(VertToCanon[HalfEdgeHead(HalfEdge)], VertToCanon[HalfEdgeTail(HalfEdge)]));
+			return Twin ? *Twin : INDEX_NONE;
+		};
+
+		// Successor of a rim half-edge: rotate around its head vertex through twins until the rotation falls off the
+		// surface. Per-corner handles PINCH vertices, and makes the successor a permutation - hence disjoint loops.
+		constexpr int32 MaxFanRotations = 512;
+		auto RimSuccessor = [&](int32 HalfEdge) -> int32
+		{
+			int32 Current = NextInFace(HalfEdge);
+			for (int32 Rotation = 0; Rotation < MaxFanRotations; ++Rotation)
+			{
+				const int32 Twin = FindTwin(Current);
+				if (Twin == INDEX_NONE)
+				{
+					return Current;
+				}
+				Current = NextInFace(Twin);
+			}
+			return INDEX_NONE;
+		};
+
+		// Bind-pose positions of everything the cull is about to remove, for the "was this rim plugged?" test. A
+		// vertex shared with a surviving face still counts as removed: the question is where the geometry SAT.
+		const bool bHaveBindPose = InBindPositions.Num() == NumVerts;
+		TArray<FVector3f> RemovedBindPositions;
+		if (bHaveBindPose)
+		{
+			TBitArray<> RemovedVert(false, NumVerts);
+			for (int32 FaceIndex = 0; FaceIndex < NumFaces; ++FaceIndex)
+			{
+				if (InFaceRemoved[FaceIndex])
+				{
+					const FIntVector& Tri = InCollection.Indices[FaceIndex];
+					RemovedVert[Tri.X] = true;
+					RemovedVert[Tri.Y] = true;
+					RemovedVert[Tri.Z] = true;
+				}
+			}
+			RemovedBindPositions.Reserve(RemovedVert.CountSetBits());
+			for (int32 VertexIndex = 0; VertexIndex < NumVerts; ++VertexIndex)
+			{
+				if (RemovedVert[VertexIndex])
+				{
+					RemovedBindPositions.Add(InBindPositions[VertexIndex]);
+				}
+			}
+		}
+
+		// Sizing the search by the rim's own mean radius keeps one constant honest from trunk socket to twig tip.
+		// Slightly over 1 so a base ring seated proud still registers; erring long is cheap, erring short leaves a hole.
+		constexpr float PlugSearchFactor = 1.25f;
+		auto WasPluggedByRemovedGeometry = [&](const TArray<int32>& InLoopHalfEdges) -> bool
+		{
+			if (!bHaveBindPose || RemovedBindPositions.IsEmpty())
+			{
+				return false;
+			}
+
+			FVector3f Centroid = FVector3f::ZeroVector;
+			for (const int32 HalfEdge : InLoopHalfEdges)
+			{
+				Centroid += InBindPositions[HalfEdgeTail(HalfEdge)];
+			}
+			Centroid /= static_cast<float>(InLoopHalfEdges.Num());
+
+			float MeanRadius = 0.0f;
+			for (const int32 HalfEdge : InLoopHalfEdges)
+			{
+				MeanRadius += FVector3f::Dist(InBindPositions[HalfEdgeTail(HalfEdge)], Centroid);
+			}
+			MeanRadius /= static_cast<float>(InLoopHalfEdges.Num());
+
+			const float SearchRadiusSq = FMath::Square(MeanRadius * PlugSearchFactor);
+			if (SearchRadiusSq <= UE_SMALL_NUMBER)
+			{
+				return false;	// collapsed rim - no mouth to plug
+			}
+			for (const FVector3f& RemovedPos : RemovedBindPositions)
+			{
+				if (FVector3f::DistSquared(RemovedPos, Centroid) <= SearchRadiusSq)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		// Only a runaway guard - a rim is bounded by the perimeter of the removed region, not by mesh size.
+		constexpr int32 MaxLoopEdges = 65536;
+
+		TSet<int32> VisitedHalfEdges;
+		for (const TPair<uint64, int32>& Entry : DirectedToHalfEdge)
+		{
+			const int32 Start = Entry.Value;
+			if (VisitedHalfEdges.Contains(Start) || FindTwin(Start) != INDEX_NONE)
+			{
+				continue;	// interior to the surviving surface, or already walked as part of another rim
+			}
+
+			TArray<int32> LoopHalfEdges;
+			int32 Current = Start;
+			bool bClosed = false;
+			while (LoopHalfEdges.Num() < MaxLoopEdges)
+			{
+				LoopHalfEdges.Add(Current);
+				VisitedHalfEdges.Add(Current);
+
+				Current = RimSuccessor(Current);
+
+				// Closing the loop must be tested BEFORE the visited test: Start was marked visited on the first pass, so
+				// checking visited first rejects every loop at the moment it succeeds.
+				if (Current == Start)
+				{
+					bClosed = true;
+					break;
+				}
+				if (Current == INDEX_NONE || VisitedHalfEdges.Contains(Current))
+				{
+					break;	// only reachable on malformed input; loops are disjoint so this strands no other rim
+				}
+			}
+
+			if (!bClosed || LoopHalfEdges.Num() < 3)
+			{
+				++OutStats.RimsUnclosed;
+				continue;
+			}
+
+			// Rule 1 - did the cull cut this rim open? A majority rather than all edges, so a socket that breaks into
+			// an existing tip opening is still recognised instead of abandoned over one shared edge.
+			int32 NumNewlyExposed = 0;
+			for (const int32 HalfEdge : LoopHalfEdges)
+			{
+				const int32* AllCount = EdgeCountAll.Find(MakePVEdgeKey(VertToCanon[HalfEdgeTail(HalfEdge)], VertToCanon[HalfEdgeHead(HalfEdge)]));
+				if (AllCount && *AllCount >= 2)
+				{
+					++NumNewlyExposed;
+				}
+			}
+			const bool bCullOpened = NumNewlyExposed * 2 >= LoopHalfEdges.Num();
+
+			// Rule 2 - was it already a rim, but plugged by something the cull is removing? This is the case
+			// the edge counts are blind to, and on this asset it is the overwhelming majority of them.
+			const bool bWasPlugged = !bCullOpened && WasPluggedByRemovedGeometry(LoopHalfEdges);
+
+			if (!bCullOpened && !bWasPlugged)
+			{
+				++OutStats.RimsPreExisting;
+
+				FPVRimReport& Report = OutStats.LargestSkipped.AddDefaulted_GetRef();
+				Report.NumEdges = LoopHalfEdges.Num();
+				Report.NumNewlyExposed = NumNewlyExposed;
+				for (const int32 HalfEdge : LoopHalfEdges)
+				{
+					Report.Centroid += InCollection.Vertex[HalfEdgeTail(HalfEdge)];
+				}
+				Report.Centroid /= static_cast<float>(LoopHalfEdges.Num());
+				continue;
+			}
+
+			OutStats.RimsUnplugged += bWasPlugged ? 1 : 0;
+			OutStats.LargestAcceptedEdges = FMath::Max(OutStats.LargestAcceptedEdges, LoopHalfEdges.Num());
+
+			// Flip to cap winding: the hole is on the far side of the surviving triangles, so the cap must traverse the
+			// rim the other way round. Reversing the walk and swapping each edge's ends does both and still chains.
+			FPVHoleLoop& OutLoop = OutLoops.AddDefaulted_GetRef();
+			const int32 SeedFace = LoopHalfEdges[0] / 3;
+			OutLoop.MaterialID = InCollection.MaterialID.IsValidIndex(SeedFace) ? InCollection.MaterialID[SeedFace] : 0;
+			OutLoop.Edges.Reserve(LoopHalfEdges.Num());
+			for (int32 LoopEdgeIndex = LoopHalfEdges.Num() - 1; LoopEdgeIndex >= 0; --LoopEdgeIndex)
+			{
+				const int32 HalfEdge = LoopHalfEdges[LoopEdgeIndex];
+				FPVCapEdge& Cap = OutLoop.Edges.AddDefaulted_GetRef();
+				Cap.VertFrom = HalfEdgeHead(HalfEdge);
+				Cap.VertTo = HalfEdgeTail(HalfEdge);
+				Cap.CanonFrom = VertToCanon[Cap.VertFrom];
+				Cap.CanonTo = VertToCanon[Cap.VertTo];
+				Cap.Face = HalfEdge / 3;
+			}
+		}
+
+		// Keep only the biggest few skipped rims - enough to say whether the filter is rejecting something
+		// large, without dumping a line per open twig tip.
+		OutStats.LargestSkipped.Sort([](const FPVRimReport& InLeft, const FPVRimReport& InRight) { return InLeft.NumEdges > InRight.NumEdges; });
+		constexpr int32 MaxReportedSkips = 4;
+		if (OutStats.LargestSkipped.Num() > MaxReportedSkips)
+		{
+			OutStats.LargestSkipped.SetNum(MaxReportedSkips);
+		}
+	}
+
+	/** Builds the old-index to new-index map a RemoveElements call implies. Rims are found in pre-cull
+	 *  indexing, so anything they recorded must be rewritten through this; removed elements map to INDEX_NONE. */
+	void BuildRemovalRemap(const TArray<int32>& InSortedRemoved, int32 InNumOld, TArray<int32>& OutOldToNew)
+	{
+		OutOldToNew.SetNumUninitialized(InNumOld);
+		int32 NextRemoval = 0;
+		int32 RemovedSoFar = 0;
+		for (int32 Index = 0; Index < InNumOld; ++Index)
+		{
+			if (NextRemoval < InSortedRemoved.Num() && InSortedRemoved[NextRemoval] == Index)
+			{
+				++NextRemoval;
+				++RemovedSoFar;
+				OutOldToNew[Index] = INDEX_NONE;
+				continue;
+			}
+			OutOldToNew[Index] = Index - RemovedSoFar;
+		}
+	}
+
+	/** Rewrites each rim edge's exposing-face index through the cull's face compaction - left unremapped it
+	 *  silently names an unrelated triangle. Must run after the face removal and before the vertex removal. */
+	void RemapHoleLoopFaces(TArray<FPVHoleLoop>& InOutLoops, const TArray<int32>& InSortedRemovedFaces, int32 InNumOldFaces)
+	{
+		TArray<int32> OldToNew;
+		BuildRemovalRemap(InSortedRemovedFaces, InNumOldFaces, OldToNew);
+
+		for (FPVHoleLoop& Loop : InOutLoops)
+		{
+			for (FPVCapEdge& Edge : Loop.Edges)
+			{
+				// A rim edge is by definition exposed by a surviving face, so this should never resolve to a removed one.
+				// Fall back to INDEX_NONE rather than a stale index: the orientation tests skip invalid faces.
+				Edge.Face = OldToNew.IsValidIndex(Edge.Face) ? OldToNew[Edge.Face] : INDEX_NONE;
+			}
+		}
+	}
+
+	/** Rewrites rim vertex indices through the cull's unreferenced-vertex compaction: RemoveElements
+	 *  reindexes everything after each removed vertex, and the rims were found in pre-cull indexing. */
+	void RemapHoleLoops(TArray<FPVHoleLoop>& InOutLoops, const TArray<int32>& InSortedRemovedVerts, int32 InNumOldVerts)
+	{
+		TArray<int32> OldToNew;
+		BuildRemovalRemap(InSortedRemovedVerts, InNumOldVerts, OldToNew);
+
+		for (FPVHoleLoop& Loop : InOutLoops)
+		{
+			for (FPVCapEdge& Edge : Loop.Edges)
+			{
+				Edge.VertFrom = OldToNew.IsValidIndex(Edge.VertFrom) ? OldToNew[Edge.VertFrom] : INDEX_NONE;
+				Edge.VertTo = OldToNew.IsValidIndex(Edge.VertTo) ? OldToNew[Edge.VertTo] : INDEX_NONE;
+			}
+		}
+
+		// Every rim vertex is referenced by the surviving face that exposed it, so none can have been dropped as
+		// unreferenced - but a stale index would corrupt the index buffer, so verify and discard the rim instead.
+		InOutLoops.RemoveAll([](const FPVHoleLoop& Loop)
+		{
+			return Loop.Edges.ContainsByPredicate([](const FPVCapEdge& Edge)
+			{
+				return Edge.VertFrom == INDEX_NONE || Edge.VertTo == INDEX_NONE;
+			});
+		});
+	}
+
+	/** Fans a cap over each rim, sharing the rim's own vertices so the patched surface is genuinely closed. */
+	int32 AppendHoleCaps(FGeometryCollection& InOutCollection, const TArray<FPVHoleLoop>& InLoops, FPVCapReport& OutLargestCap)
+	{
+		if (InLoops.IsEmpty())
+		{
+			return 0;
+		}
+
+		// The caps are welded into the existing geometry rather than appended as their own transform, which only
+		// works while the collection holds exactly one geometry (AddElements appends to the end of a group).
+		if (InOutCollection.VertexCount.Num() != 1 || InOutCollection.FaceCount.Num() != 1)
+		{
+			return 0;
+		}
+
+		// A cap whose apex sits above a curvature radius this many times the rim's own radius is flat for all
+		// practical purposes; past that the sagitta is sub-pixel and the fit is only amplifying noise.
+		constexpr float MaxUsefulCurvatureRatio = 40.0f;
+
+		// Rim-normal coherence, |sum(Ni)|/n, at or above which the rim counts as a socket in a curved wall.
+		constexpr float WallRimCoherence = 0.5f;
+
+		// A cut tube gets a rounded end, not a flat disc: a disc across the end of a branch is lit edge-on and goes
+		// dark exactly where the branch stops. Well under a hemisphere, so a pruned twig ends bluntly.
+		constexpr float TubeCapDomeFraction = 0.35f;
+
+		// How far the ring of surface behind a rim has to sit off the rim's own plane, as a fraction of the rim
+		// radius, before the geometric orientation test will commit to a sign (see the axis block below).
+		constexpr float MinAxialSeparationFraction = 0.05f;
+
+		// A dome shallower than this fraction of the rim radius is indistinguishable from a flat fan at the
+		// scale these are seen, so it is not worth spending concentric rings on.
+		constexpr float MinDomeFraction = 0.1f;
+
+		// Concentric rings between rim and apex on a domed cap. A single fan to a lifted apex is a CONE and reads
+		// as a spike on a 16-edge socket; two rings reads as a dome and costs ~2x the rim in vertices.
+		constexpr int32 NumDomeRings = 2;
+
+		// Everything about a cap must be worked out before anything is allocated: a domed cap carries concentric
+		// rings of extra vertices and a flat one does not, so the element counts are unknown until the fit has run.
+		struct FPVCapPlan
+		{
+			FVector3f Centroid = FVector3f::ZeroVector;
+			FVector3f Axis = FVector3f::UpVector;			// unit, pointing out of the surface
+			FVector3f SphereCentre = FVector3f::ZeroVector;	// only meaningful when NumRings > 0
+			float SphereRadius = 0.0f;
+			float MeanRadius = 0.0f;
+			float NormalCoherence = 0.0f;
+			float Lift = 0.0f;
+			int32 NumRings = 0;
+			bool bReverseWinding = false;					// rim order runs the wrong way round for this Axis
+		};
+
+		// Which way this mesh winds a front face. The engine is not self-consistent (GeometryCollection builds face
+		// normals as Edge2^Edge1, CollectionRenderingFacade as AB^AC), so measure it against the authored normals.
+		float ConventionScore = 0.0f;
+		{
+			const TManagedArray<FVector3f>& SrcVertices = InOutCollection.Vertex;
+			const TManagedArray<FVector3f>& SrcNormals = InOutCollection.Normal;
+			const TManagedArray<FIntVector>& SrcIndices = InOutCollection.Indices;
+
+			for (const FPVHoleLoop& Loop : InLoops)
+			{
+				for (const FPVCapEdge& Edge : Loop.Edges)
+				{
+					if (!SrcIndices.IsValidIndex(Edge.Face))
+					{
+						continue;
+					}
+					const FIntVector& Tri = SrcIndices[Edge.Face];
+					const FVector3f RightHanded = FVector3f::CrossProduct(
+						SrcVertices[Tri.Y] - SrcVertices[Tri.X], SrcVertices[Tri.Z] - SrcVertices[Tri.X]).GetSafeNormal();
+					const FVector3f Authored = (SrcNormals[Tri.X] + SrcNormals[Tri.Y] + SrcNormals[Tri.Z]).GetSafeNormal();
+					ConventionScore += FVector3f::DotProduct(RightHanded, Authored);
+				}
+			}
+		}
+		const float ConventionSign = ConventionScore < 0.0f ? -1.0f : 1.0f;
+
+		TArray<FPVCapPlan> Plans;
+		Plans.Reserve(InLoops.Num());
+
+		int32 NumNewVerts = 0;
+		int32 NumNewFaces = 0;
+		{
+			const TManagedArray<FVector3f>& SrcVertices = InOutCollection.Vertex;
+			const TManagedArray<FVector3f>& SrcNormals = InOutCollection.Normal;
+			const TManagedArray<FIntVector>& SrcIndices = InOutCollection.Indices;
+
+			for (const FPVHoleLoop& Loop : InLoops)
+			{
+				const float NumRim = static_cast<float>(Loop.Edges.Num());
+				FPVCapPlan& Plan = Plans.AddDefaulted_GetRef();
+
+				// Perimeter-weighted, not a plain vertex average: these rims are unevenly tessellated, and a plain average
+				// is dragged toward the densely subdivided side, which puts the apex off the socket axis.
+				FVector3f Centroid = FVector3f::ZeroVector;
+				float Perimeter = 0.0f;
+				for (const FPVCapEdge& Edge : Loop.Edges)
+				{
+					const FVector3f& FromPosition = SrcVertices[Edge.VertFrom];
+					const FVector3f& ToPosition = SrcVertices[Edge.VertTo];
+					const float EdgeLength = FVector3f::Dist(FromPosition, ToPosition);
+					Centroid += (FromPosition + ToPosition) * (0.5f * EdgeLength);
+					Perimeter += EdgeLength;
+				}
+				if (Perimeter > UE_SMALL_NUMBER)
+				{
+					Centroid /= Perimeter;
+				}
+				else
+				{
+					// Fully degenerate rim, every vertex on top of the next - there is nothing to weight by.
+					Centroid = FVector3f::ZeroVector;
+					for (const FPVCapEdge& Edge : Loop.Edges)
+					{
+						Centroid += SrcVertices[Edge.VertFrom];
+					}
+					Centroid /= NumRim;
+				}
+				Plan.Centroid = Centroid;
+
+				FVector3f WindingNormal = FVector3f::ZeroVector;
+				FVector3f SumNormals = FVector3f::ZeroVector;
+				FVector3f SumPositions = FVector3f::ZeroVector;
+				float SumNormalDotPosition = 0.0f;
+				float MeanRadius = 0.0f;
+				for (const FPVCapEdge& Edge : Loop.Edges)
+				{
+					const FVector3f FromOffset = SrcVertices[Edge.VertFrom] - Centroid;
+					const FVector3f ToOffset = SrcVertices[Edge.VertTo] - Centroid;
+					WindingNormal += FVector3f::CrossProduct(FromOffset, ToOffset);
+					MeanRadius += FromOffset.Size();
+
+					SumNormals += SrcNormals[Edge.VertFrom];
+					SumPositions += SrcVertices[Edge.VertFrom];
+					SumNormalDotPosition += FVector3f::DotProduct(SrcNormals[Edge.VertFrom], SrcVertices[Edge.VertFrom]);
+				}
+				MeanRadius /= NumRim;
+				Plan.MeanRadius = MeanRadius;
+
+				// Newell recovers the axis LINE robustly on a non-planar rim, but its SIGN only records the walk direction;
+				// take the sign from the exposing face's third corner (the solid side). This orients the APEX ONLY.
+				FVector3f BehindSum = FVector3f::ZeroVector;
+				int32 NumBehind = 0;
+				for (const FPVCapEdge& Edge : Loop.Edges)
+				{
+					if (!SrcIndices.IsValidIndex(Edge.Face))
+					{
+						continue;
+					}
+					const FIntVector& Tri = SrcIndices[Edge.Face];
+					for (int32 Corner = 0; Corner < 3; ++Corner)
+					{
+						if (Tri[Corner] != Edge.VertFrom && Tri[Corner] != Edge.VertTo)
+						{
+							BehindSum += SrcVertices[Tri[Corner]];
+							++NumBehind;
+						}
+					}
+				}
+
+				WindingNormal = WindingNormal.GetSafeNormal();
+				FVector3f Axis = WindingNormal.IsNearlyZero() ? FVector3f::UpVector : WindingNormal;
+
+				const bool bNormalsSayFlip = !SumNormals.IsNearlyZero() && FVector3f::DotProduct(Axis, SumNormals) < 0.0f;
+				bool bOriented = false;
+				if (NumBehind > 0)
+				{
+					const FVector3f OutOfSurface = Centroid - BehindSum / static_cast<float>(NumBehind);
+					const float AxialSeparation = FVector3f::DotProduct(Axis, OutOfSurface);
+
+					// Below this the surface behind the rim is level with it and genuinely says nothing about which side is
+					// solid (a socket in a flat wall). Scaled by the rim's own radius so one constant covers every size.
+					if (FMath::Abs(AxialSeparation) > MeanRadius * MinAxialSeparationFraction)
+					{
+						const bool bGeometrySaysFlip = AxialSeparation < 0.0f;
+						if (bGeometrySaysFlip)
+						{
+							Axis = -Axis;
+						}
+						bOriented = true;
+						OutLargestCap.NumAxisDisagreements += bGeometrySaysFlip != bNormalsSayFlip ? 1 : 0;
+					}
+				}
+				if (!bOriented)
+				{
+					// Flat neighbourhood: fall back to the rim's shading normals, which on a flat wall are all
+					// parallel and unambiguous - precisely the case the positional test has to abstain from.
+					++OutLargestCap.NumAxisAbstentions;
+					if (bNormalsSayFlip)
+					{
+						Axis = -Axis;
+					}
+				}
+				Plan.Axis = Axis;
+
+				// Lift = the sagitta of the surface the hole was cut out of. Rim-normal coherence separates the two rim
+				// shapes: a socket in a wall fits the sphere its rim implies (closed form below); a cut tube cannot.
+				const float NormalCoherence = SumNormals.Size() / NumRim;
+				Plan.NormalCoherence = NormalCoherence;
+				if (NormalCoherence >= WallRimCoherence)
+				{
+					// Denominator vanishes as the rim normals become parallel, i.e. as the surface flattens
+					// and the radius it implies runs off to infinity. A flat surface wants a flat cap.
+					const float Denominator = NumRim * NumRim - SumNormals.SizeSquared();
+					if (Denominator > UE_KINDA_SMALL_NUMBER)
+					{
+						const float FittedRadius = FMath::Abs(
+							(NumRim * SumNormalDotPosition - FVector3f::DotProduct(SumNormals, SumPositions)) / Denominator);
+
+						// Below the rim's own radius the fit has degenerated (a sphere smaller than the hole
+						// in it); clamp up so the worst case is a hemisphere, not a NaN out of the sqrt.
+						const float SafeRadius = FMath::Max(FittedRadius, MeanRadius);
+						if (SafeRadius < MeanRadius * MaxUsefulCurvatureRatio)
+						{
+							Plan.SphereRadius = SafeRadius;
+							Plan.Lift = SafeRadius - FMath::Sqrt(FMath::Max(0.0f, SafeRadius * SafeRadius - MeanRadius * MeanRadius));
+						}
+					}
+				}
+				else if (MeanRadius > UE_SMALL_NUMBER)
+				{
+					// Tube cut: round the end by a fixed fraction of its own radius, then invert the sagitta to get the sphere
+					// the rings sit on, so both cases share one construction from here on.
+					Plan.Lift = MeanRadius * TubeCapDomeFraction;
+					Plan.SphereRadius = (MeanRadius * MeanRadius + Plan.Lift * Plan.Lift) / (2.0f * Plan.Lift);
+				}
+
+				// Floor the lift at the rim's own high point: a branch socket rim is a saddle whose extremes already stand
+				// proud of the centroid plane, so an apex below them is dished. Max, so this can only ever raise a cap.
+				float MaxAxial = 0.0f;
+				for (const FPVCapEdge& Edge : Loop.Edges)
+				{
+					MaxAxial = FMath::Max(MaxAxial, FVector3f::DotProduct(SrcVertices[Edge.VertFrom] - Centroid, Axis));
+				}
+				if (MaxAxial > Plan.Lift)
+				{
+					Plan.Lift = MaxAxial;
+					++OutLargestCap.NumLiftsRaisedToRim;
+
+					// Re-derive the sphere from the raised sagitta so the rings still land on one surface with
+					// the apex, instead of bulging to a pole the profile underneath them never reaches.
+					Plan.SphereRadius = (MeanRadius * MeanRadius + Plan.Lift * Plan.Lift) / (2.0f * Plan.Lift);
+				}
+
+				// Centre of that fitted sphere, so the ring vertices can be placed ON the sphere rather than
+				// interpolated toward the apex - which is the whole difference between a dome and a cone.
+				Plan.SphereCentre = Centroid - Axis * (Plan.SphereRadius - Plan.Lift);
+				Plan.NumRings = Plan.Lift > MeanRadius * MinDomeFraction ? NumDomeRings : 0;
+				OutLargestCap.NumFlatFans += Plan.NumRings == 0 ? 1 : 0;
+
+				// Winding must agree with the axis or the cap is built inside-out - drawn in wireframe, culled by the
+				// renderer. The rim order's right-hand normal is the cap front, corrected by the convention measured above.
+				Plan.bReverseWinding = FVector3f::DotProduct(WindingNormal, Axis) * ConventionSign < 0.0f;
+				OutLargestCap.NumWindingReversals += Plan.bReverseWinding ? 1 : 0;
+
+				NumNewVerts += Plan.NumRings * Loop.Edges.Num() + 1;
+				NumNewFaces += (2 * Plan.NumRings + 1) * Loop.Edges.Num();
+
+				if (Loop.Edges.Num() > OutLargestCap.NumEdges)
+				{
+					OutLargestCap.NumEdges = Loop.Edges.Num();
+					OutLargestCap.Centroid = Centroid;
+					OutLargestCap.MeanRadius = MeanRadius;
+					OutLargestCap.NormalCoherence = NormalCoherence;
+					OutLargestCap.Lift = Plan.Lift;
+					OutLargestCap.NumRings = Plan.NumRings;
+				}
+			}
+		}
+
+		int32 VertexIndex = InOutCollection.Vertex.Num();
+		int32 FaceIndex = InOutCollection.Indices.Num();
+		const int32 FirstCapVertex = VertexIndex;
+		InOutCollection.AddElements(NumNewVerts, FGeometryCollection::VerticesGroup);
+		InOutCollection.AddElements(NumNewFaces, FGeometryCollection::FacesGroup);
+
+		TManagedArray<FVector3f>& Vertices = InOutCollection.Vertex;
+		TManagedArray<FVector3f>& Normals = InOutCollection.Normal;
+		TManagedArray<FVector3f>& TangentsU = InOutCollection.TangentU;
+		TManagedArray<FVector3f>& TangentsV = InOutCollection.TangentV;
+		TManagedArray<FLinearColor>& Colors = InOutCollection.Color;
+		TManagedArray<int32>& BoneMap = InOutCollection.BoneMap;
+		TManagedArray<FIntVector>& Indices = InOutCollection.Indices;
+		TManagedArray<int32>& MaterialIDs = InOutCollection.MaterialID;
+		TManagedArray<bool>& Visible = InOutCollection.Visible;
+		const int32 NumUVLayers = InOutCollection.NumUVLayers();
+
+		const PV::FVerticesBranchIdsAttributeView BranchIds = PV::FVerticesBranchIdsAttribute::AddAttribute(InOutCollection);
+		const PV::FVerticesBranchPointIdsAttributeView BranchPointIds = PV::FVerticesBranchPointIdsAttribute::AddAttribute(InOutCollection);
+
+		for (int32 LoopIndex = 0; LoopIndex < InLoops.Num(); ++LoopIndex)
+		{
+			const FPVHoleLoop& Loop = InLoops[LoopIndex];
+			const FPVCapPlan& Plan = Plans[LoopIndex];
+			const int32 NumRim = Loop.Edges.Num();
+			const float InvNumRim = 1.0f / static_cast<float>(NumRim);
+
+			// The rim vertices keep their own UVs; only the vertices this pass adds need one. Averaging the rim keeps
+			// the patch sampling bark near the surrounding surface instead of snapping to an unrelated island.
+			TArray<FVector2f, TInlineAllocator<4>> CentreUVs;
+			CentreUVs.SetNumZeroed(NumUVLayers);
+			for (int32 Layer = 0; Layer < NumUVLayers; ++Layer)
+			{
+				if (const TManagedArray<FVector2f>* UVLayer = InOutCollection.FindUVLayer(Layer))
+				{
+					FVector2f UVSum = FVector2f::ZeroVector;
+					for (const FPVCapEdge& Edge : Loop.Edges)
+					{
+						UVSum += (*UVLayer)[Edge.VertFrom];
+					}
+					CentreUVs[Layer] = UVSum * InvNumRim;
+				}
+			}
+
+			auto WriteCapVertex = [&](int32 Dest, const FVector3f& Position, const FVector3f& Normal, int32 SrcVert, float UVBlend)
+			{
+				Vertices[Dest] = Position;
+				Normals[Dest] = Normal;
+
+				// Carry the bark's tangent frame across the patch: re-orthogonalise the rim vertex's tangent against the
+				// new normal, rather than inventing a frame, which would make normal-mapped bark swim over the cap.
+				FVector3f Tangent = TangentsU[SrcVert] - Normal * FVector3f::DotProduct(Normal, TangentsU[SrcVert]);
+				Tangent = Tangent.GetSafeNormal();
+				if (Tangent.IsNearlyZero())
+				{
+					FVector3f Unused;
+					Normal.FindBestAxisVectors(Tangent, Unused);
+				}
+				TangentsU[Dest] = Tangent;
+				TangentsV[Dest] = FVector3f::CrossProduct(Normal, Tangent).GetSafeNormal();
+
+				Colors[Dest] = Colors[SrcVert];
+				BoneMap[Dest] = BoneMap[SrcVert];
+				BranchIds[Dest] = BranchIds[SrcVert];
+				BranchPointIds[Dest] = BranchPointIds[SrcVert];
+
+				for (int32 Layer = 0; Layer < NumUVLayers; ++Layer)
+				{
+					if (TManagedArray<FVector2f>* UVLayer = InOutCollection.FindUVLayer(Layer))
+					{
+						(*UVLayer)[Dest] = FMath::Lerp((*UVLayer)[SrcVert], CentreUVs[Layer], UVBlend);
+					}
+				}
+			};
+
+			// Rings outermost first, then the apex, placed by shrink-and-lift along the fitted sphere rather than a
+			// slerp from its centre: a rim wrapping past 90 degrees makes the slerp sweep right across the interior.
+			const float SinAlpha = Plan.SphereRadius > UE_SMALL_NUMBER
+				? FMath::Clamp(Plan.MeanRadius / Plan.SphereRadius, 0.0f, 1.0f) : 0.0f;
+			const float Alpha = FMath::Asin(SinAlpha);
+			const float CosAlpha = FMath::Cos(Alpha);
+
+			const int32 RingBase = VertexIndex;
+			for (int32 Ring = 1; Ring <= Plan.NumRings; ++Ring)
+			{
+				const float RingFraction = static_cast<float>(Ring) / static_cast<float>(Plan.NumRings + 1);
+
+				// Polar angle on the fitted sphere, rim (RingFraction 0) to pole (1). Scale is the fraction of its rim
+				// radius this ring sits at, Rise its height above the rim plane; at 1 the pair degenerate to the apex.
+				const float RingAlpha = Alpha * (1.0f - RingFraction);
+				const float Scale = SinAlpha > UE_SMALL_NUMBER ? FMath::Sin(RingAlpha) / SinAlpha : 0.0f;
+				const float Rise = Plan.SphereRadius * (FMath::Cos(RingAlpha) - CosAlpha);
+
+				for (int32 Slot = 0; Slot < NumRim; ++Slot)
+				{
+					const int32 SrcVert = Loop.Edges[Slot].VertFrom;
+					const FVector3f Offset = Vertices[SrcVert] - Plan.Centroid;
+					const float Axial = FVector3f::DotProduct(Offset, Plan.Axis);
+					const FVector3f Radial = Offset - Plan.Axis * Axial;
+
+					const FVector3f Position = Plan.Centroid + Radial * Scale + Plan.Axis * (Axial * Scale + Rise);
+					const FVector3f Normal = (Position - Plan.SphereCentre).GetSafeNormal(UE_SMALL_NUMBER, Plan.Axis);
+
+					WriteCapVertex(VertexIndex, Position, Normal, SrcVert, RingFraction);
+					++VertexIndex;
+				}
+			}
+
+			const int32 ApexIndex = VertexIndex;
+			WriteCapVertex(ApexIndex, Plan.Centroid + Plan.Axis * Plan.Lift, Plan.Axis, Loop.Edges[0].VertFrom, 1.0f);
+			++VertexIndex;
+
+			// Every cap triangle goes through here so the "does this rim run the right way round" decision is applied
+			// in one place. Reversing the last two corners mirrors the face without changing which vertices it uses.
+			auto EmitCapTriangle = [&](int32 InCornerA, int32 InCornerB, int32 InCornerC)
+			{
+				Indices[FaceIndex] = Plan.bReverseWinding ? FIntVector(InCornerA, InCornerC, InCornerB) : FIntVector(InCornerA, InCornerB, InCornerC);
+				MaterialIDs[FaceIndex] = Loop.MaterialID;
+				Visible[FaceIndex] = true;
+				++FaceIndex;
+			};
+
+			// OuterRowStart == INDEX_NONE means the outer row is the rim itself, which is not a contiguous block: each
+			// edge carries its own VertFrom/VertTo (UV seams split a position), and those keep the patch welded.
+			int32 OuterRowStart = INDEX_NONE;
+			for (int32 Ring = 1; Ring <= Plan.NumRings; ++Ring)
+			{
+				const int32 InnerRowStart = RingBase + (Ring - 1) * NumRim;
+				for (int32 Slot = 0; Slot < NumRim; ++Slot)
+				{
+					const int32 NextSlot = (Slot + 1) % NumRim;
+					const int32 OuterFrom = OuterRowStart == INDEX_NONE ? Loop.Edges[Slot].VertFrom : OuterRowStart + Slot;
+					const int32 OuterTo = OuterRowStart == INDEX_NONE ? Loop.Edges[Slot].VertTo : OuterRowStart + NextSlot;
+
+					EmitCapTriangle(OuterFrom, OuterTo, InnerRowStart + NextSlot);
+					EmitCapTriangle(OuterFrom, InnerRowStart + NextSlot, InnerRowStart + Slot);
+				}
+				OuterRowStart = InnerRowStart;
+			}
+
+			for (int32 Slot = 0; Slot < NumRim; ++Slot)
+			{
+				const int32 NextSlot = (Slot + 1) % NumRim;
+				const int32 OuterFrom = OuterRowStart == INDEX_NONE ? Loop.Edges[Slot].VertFrom : OuterRowStart + Slot;
+				const int32 OuterTo = OuterRowStart == INDEX_NONE ? Loop.Edges[Slot].VertTo : OuterRowStart + NextSlot;
+
+				EmitCapTriangle(OuterFrom, OuterTo, ApexIndex);
+			}
+		}
+
+		// Rebuild the normal of every vertex the patch touches from the faces that reference it NOW: rim normals
+		// were authored for the geometry the cull removed. Not normalising each cross product area-weights it.
+		{
+			TSet<int32> Affected;
+			Affected.Reserve((Vertices.Num() - FirstCapVertex) * 2);
+			for (int32 Vert = FirstCapVertex; Vert < Vertices.Num(); ++Vert)
+			{
+				Affected.Add(Vert);
+			}
+			for (const FPVHoleLoop& Loop : InLoops)
+			{
+				for (const FPVCapEdge& Edge : Loop.Edges)
+				{
+					Affected.Add(Edge.VertFrom);
+					Affected.Add(Edge.VertTo);
+				}
+			}
+
+			// Accumulate per welded POSITION, matching the exact-position weld the rim search uses: a rim vertex split
+			// by a UV seam is two entries for one surface point, each otherwise seeing only its own side's faces.
+			TMap<FVector3f, FVector3f> Accumulated;
+			Accumulated.Reserve(Affected.Num());
+			for (int32 Face = 0; Face < Indices.Num(); ++Face)
+			{
+				const FIntVector& Tri = Indices[Face];
+				if (!Affected.Contains(Tri.X) && !Affected.Contains(Tri.Y) && !Affected.Contains(Tri.Z))
+				{
+					continue;
+				}
+
+				const FVector3f FaceNormal = FVector3f::CrossProduct(
+					Vertices[Tri.Y] - Vertices[Tri.X], Vertices[Tri.Z] - Vertices[Tri.X]);
+				for (int32 Corner = 0; Corner < 3; ++Corner)
+				{
+					if (Affected.Contains(Tri[Corner]))
+					{
+						Accumulated.FindOrAdd(Vertices[Tri[Corner]], FVector3f::ZeroVector) += FaceNormal;
+					}
+				}
+			}
+
+			for (const int32 Vert : Affected)
+			{
+				const FVector3f* Sum = Accumulated.Find(Vertices[Vert]);
+				if (Sum == nullptr)
+				{
+					continue;
+				}
+
+				FVector3f Normal = Sum->GetSafeNormal();
+				if (Normal.IsNearlyZero())
+				{
+					// Everything around this vertex cancelled - a fold, or a ring of degenerate slivers. Keeping
+					// the old normal is wrong by a little; writing a zero-length one is wrong by everything.
+					continue;
+				}
+
+				// Sign against what the vertex already had: the accumulated direction follows the asset's winding
+				// convention, and the old normal - unreliable as a direction - is still reliable about which side is out.
+				if (FVector3f::DotProduct(Normal, Normals[Vert]) < 0.0f)
+				{
+					Normal = -Normal;
+				}
+				Normals[Vert] = Normal;
+				++OutLargestCap.NumSeamVertsReshaded;
+
+				// Re-orthogonalise the bark's tangent frame against the normal it now has, or normal-mapped
+				// detail shears against the very seam this is trying to hide.
+				FVector3f Tangent = TangentsU[Vert] - Normal * FVector3f::DotProduct(Normal, TangentsU[Vert]);
+				Tangent = Tangent.GetSafeNormal();
+				if (Tangent.IsNearlyZero())
+				{
+					FVector3f Unused;
+					Normal.FindBestAxisVectors(Tangent, Unused);
+				}
+				TangentsU[Vert] = Tangent;
+				TangentsV[Vert] = FVector3f::CrossProduct(Normal, Tangent).GetSafeNormal();
+			}
+		}
+
+		// AddElements appended to the end of each group, which is the end of geometry 0's range.
+		InOutCollection.VertexCount[0] = InOutCollection.Vertex.Num() - InOutCollection.VertexStart[0];
+		InOutCollection.FaceCount[0] = InOutCollection.Indices.Num() - InOutCollection.FaceStart[0];
+
+		return NumNewFaces;
+	}
+}
+
+void FPVMeshBuilder::GenerateDeformedGeometryCollection(
+	const FManagedArrayCollection& InSkeletonCollection,
+	const FManagedArrayCollection& InImportedMeshCollection,
+	const FManagedArrayCollection& InPlantProfileCollection,
+	const FPVMeshBuilderParams& MeshBuilderParams,
+	FGeometryCollection& OutGeometryCollection)
+{
+	// Retain all imported render data + skin binding, and embed the EDITED skeleton so downstream Mesh consumers
+	// find the Points / Primitives groups. Skips the tube-synthesis passes - resample would break the binding.
+	PV::MeshImport::ConvertImportedMeshToMeshData(InImportedMeshCollection, OutGeometryCollection, &InSkeletonCollection);
+
+	const int32 NumVertices = OutGeometryCollection.Vertex.Num();
+	if (NumVertices == 0)
+	{
+		OutGeometryCollection.UpdateBoundingBox();
+		return;
+	}
+
+	TArray<FVector3f> Positions;
+	Positions.SetNumUninitialized(NumVertices);
+	TArray<FVector3f> Normals;
+	Normals.SetNumUninitialized(NumVertices);
+	for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+	{
+		Positions[VertexIndex] = OutGeometryCollection.Vertex[VertexIndex];
+		Normals[VertexIndex] = OutGeometryCollection.Normal[VertexIndex];
+	}
+
+	// Keep the bind pose before the deform overwrites Positions in place: it is the only space where the imported
+	// shells still interpenetrate as authored, so the only one where "is this opening plugged?" has an answer.
+	const TArray<FVector3f> BindPositions = Positions;
+
+	const bool bDeformed = PV::MeshSkinning::DeformVertices(InImportedMeshCollection, InSkeletonCollection, Positions, Normals);
+	if (bDeformed)
+	{
+		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+		{
+			OutGeometryCollection.Vertex[VertexIndex] = Positions[VertexIndex];
+			OutGeometryCollection.Normal[VertexIndex] = Normals[VertexIndex];
+		}
+	}
+
+	// Copy the per-vertex bind attributes onto OutGeometryCollection BEFORE the cull: RemoveElements reindexes the
+	// survivors, so in the VerticesGroup they stay in lockstep instead of silently drifting against the source.
+	{
+		const PV::FBindBudNumbersAttributeConstView SourceBindBuds = PV::FBindBudNumbersAttribute::FindAttribute(InImportedMeshCollection);
+		const PV::FBindWeightsAttributeConstView SourceBindWeights = PV::FBindWeightsAttribute::FindAttribute(InImportedMeshCollection);
+		if (SourceBindBuds && SourceBindWeights)
+		{
+			PV::FBindBudNumbersAttributeView DestBindBuds = PV::FBindBudNumbersAttribute::AddAttribute(OutGeometryCollection);
+			PV::FBindWeightsAttributeView DestBindWeights = PV::FBindWeightsAttribute::AddAttribute(OutGeometryCollection);
+			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			{
+				if (SourceBindBuds.IsValidIndex(VertexIndex) && SourceBindWeights.IsValidIndex(VertexIndex))
+				{
+					DestBindBuds[VertexIndex] = SourceBindBuds[VertexIndex];
+					DestBindWeights[VertexIndex] = SourceBindWeights[VertexIndex];
+				}
+			}
+		}
+	}
+
+	// Cull imported geometry whose skeleton support was removed upstream (e.g. Carve): the geometry rides the
+	// separate MeshData pin, and the deform only DROPS missing influences. Policy: majority of bind weight lost.
+	int32 CapVertexStart = INDEX_NONE;	// diagnostic: range of appended cap vertices, for pv.HoleFill.ShowCaps
+	int32 CapVertexEnd = INDEX_NONE;
+	{
+		const PV::FBindBudNumbersAttributeConstView BindBudNumbers = PV::FBindBudNumbersAttribute::FindAttribute(InImportedMeshCollection);
+		const PV::FBindWeightsAttributeConstView BindWeights = PV::FBindWeightsAttribute::FindAttribute(InImportedMeshCollection);
+		const PV::FPointBudNumberAttributeConstView CurrentBudNumbers = PV::FPointBudNumberAttribute::FindAttribute(InSkeletonCollection);
+
+		if (BindBudNumbers && BindWeights && CurrentBudNumbers)
+		{
+			TSet<int32> LiveBuds;
+			LiveBuds.Reserve(CurrentBudNumbers.Num());
+			for (int32 PointIndex = 0; PointIndex < CurrentBudNumbers.Num(); ++PointIndex)
+			{
+				LiveBuds.Add(CurrentBudNumbers[PointIndex]);
+			}
+
+			TBitArray<> VertexCulled(false, NumVertices);
+			bool bAnyCulled = false;
+			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			{
+				if (!BindBudNumbers.IsValidIndex(VertexIndex))
+				{
+					continue;
+				}
+				const TArray<int32>& Buds = BindBudNumbers[VertexIndex];
+				const TArray<float>& Weights = BindWeights[VertexIndex];
+				if (Buds.Num() == 0)
+				{
+					// Unbound vertex: no skeleton support to lose, so nothing to cull.
+					continue;
+				}
+
+				// Cull on the SURVIVING WEIGHT FRACTION, not the dominant influence: weights are 1/dist, so the dominant one
+				// is merely the nearest point - at a junction often a side twig, whose loss would hole its healthy parent.
+				float LiveWeight = 0.0f;
+				float TotalWeight = 0.0f;
+				for (int32 InfluenceIndex = 0; InfluenceIndex < Buds.Num(); ++InfluenceIndex)
+				{
+					const float Weight = Weights.IsValidIndex(InfluenceIndex) ? Weights[InfluenceIndex] : 0.0f;
+					TotalWeight += Weight;
+					if (LiveBuds.Contains(Buds[InfluenceIndex]))
+					{
+						LiveWeight += Weight;
+					}
+				}
+
+				constexpr float MinSurvivingWeightFraction = 0.5f;
+				if (TotalWeight <= UE_SMALL_NUMBER || (LiveWeight / TotalWeight) < MinSurvivingWeightFraction)
+				{
+					VertexCulled[VertexIndex] = true;
+					bAnyCulled = true;
+				}
+			}
+
+			// A shell reduced to a fringe is a remnant, not a stump: the per-vertex test keeps a dead branch's base
+			// collar, which crumples and keeps the socket reading "plugged". Shell topology owes the binding nothing.
+			int32 NumShells = 0;
+			int32 NumShellsFinished = 0;
+			int32 NumPromotedVerts = 0;
+			int32 NumShellsRestored = 0;
+			int32 NumRestoredVerts = 0;
+			int32 NumSeverancePasses = 0;
+			int32 NumSeveranceVertsRestored = 0;
+			if (bAnyCulled)
+			{
+				// Weld by exact position first, for the same reason the rim pass does (see FindCullExposedHoles):
+				// render-split duplicates along every UV seam make one shell look like several in raw index space.
+				TArray<int32> Parent;
+				Parent.SetNumUninitialized(NumVertices);
+				for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+				{
+					Parent[VertexIndex] = VertexIndex;
+				}
+
+				TFunction<int32(int32)> FindRoot = [&Parent](int32 Vertex)
+				{
+					int32 Root = Vertex;
+					while (Parent[Root] != Root)
+					{
+						Root = Parent[Root];
+					}
+					while (Parent[Vertex] != Root)	// path compression
+					{
+						const int32 Next = Parent[Vertex];
+						Parent[Vertex] = Root;
+						Vertex = Next;
+					}
+					return Root;
+				};
+				auto Union = [&Parent, &FindRoot](int32 InA, int32 InB)
+				{
+					const int32 RootA = FindRoot(InA);
+					const int32 RootB = FindRoot(InB);
+					if (RootA != RootB)
+					{
+						Parent[RootB] = RootA;
+					}
+				};
+
+				{
+					TMap<FVector3f, int32> PosToFirst;
+					PosToFirst.Reserve(NumVertices);
+					for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+					{
+						if (const int32* First = PosToFirst.Find(OutGeometryCollection.Vertex[VertexIndex]))
+						{
+							Union(*First, VertexIndex);
+						}
+						else
+						{
+							PosToFirst.Add(OutGeometryCollection.Vertex[VertexIndex], VertexIndex);
+						}
+					}
+				}
+				for (int32 FaceIndex = 0; FaceIndex < OutGeometryCollection.Indices.Num(); ++FaceIndex)
+				{
+					const FIntVector& Tri = OutGeometryCollection.Indices[FaceIndex];
+					Union(Tri.X, Tri.Y);
+					Union(Tri.X, Tri.Z);
+				}
+
+				TArray<int32> VertShell;
+				VertShell.SetNumUninitialized(NumVertices);
+				TMap<int32, TPair<int32, int32>> ShellCounts;	// root -> (total verts, culled verts)
+				for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+				{
+					VertShell[VertexIndex] = FindRoot(VertexIndex);
+					TPair<int32, int32>& Counts = ShellCounts.FindOrAdd(VertShell[VertexIndex]);
+					++Counts.Key;
+					Counts.Value += VertexCulled[VertexIndex] ? 1 : 0;
+				}
+				NumShells = ShellCounts.Num();
+
+				// DIAGNOSTIC (temporary): is the cull removing dead branches or wounding healthy ones? The two have
+				// opposite shell-level signatures - a removed branch loses its WHOLE shell, a wounded wall a few verts.
+				int32 DiagCulledOnIntactShells = 0;			// >=90% of the shell survives - healthy geometry damaged
+				int32 DiagCulledOnPartialShells = 0;		// 50-90% - plausible mid-branch break
+				int32 DiagCulledOnMostlyGoneShells = 0;		// 10-50%
+				int32 DiagCulledOnRemnantShells = 0;		// <10% left - the remnant pass below finishes these off
+				int32 DiagCulledOnDeadShells = 0;			// nothing left - a branch that really was removed
+				int32 DiagIntactShellsDamaged = 0;
+				int32 DiagWorstIntactShellVerts = 0;		// the largest shell taking damage while otherwise whole
+				int32 DiagWorstIntactShellCulled = 0;
+				for (const TPair<int32, TPair<int32, int32>>& Shell : ShellCounts)
+				{
+					const int32 ShellVerts = Shell.Value.Key;
+					const int32 ShellCulled = Shell.Value.Value;
+					if (ShellCulled == 0)
+					{
+						continue;
+					}
+
+					if (ShellCulled == ShellVerts)
+					{
+						DiagCulledOnDeadShells += ShellCulled;
+						continue;
+					}
+
+					const float Survived = 1.0f - static_cast<float>(ShellCulled) / static_cast<float>(ShellVerts);
+					if (Survived >= 0.9f)
+					{
+						DiagCulledOnIntactShells += ShellCulled;
+						++DiagIntactShellsDamaged;
+						if (ShellVerts > DiagWorstIntactShellVerts)
+						{
+							DiagWorstIntactShellVerts = ShellVerts;
+							DiagWorstIntactShellCulled = ShellCulled;
+						}
+					}
+					else if (Survived >= 0.5f)
+					{
+						DiagCulledOnPartialShells += ShellCulled;
+					}
+					else if (Survived >= 0.1f)
+					{
+						DiagCulledOnMostlyGoneShells += ShellCulled;
+					}
+					else
+					{
+						DiagCulledOnRemnantShells += ShellCulled;
+					}
+				}
+
+				// TODO: remove along with the other PV HoleFill diagnostics.
+				UE_LOGF(LogProceduralVegetation, Warning,
+					"PV CullAudit: culled verts by how much of their own shell survived - %i on intact shells "
+					"(>=90%% left, %i shell(s) damaged), %i on partial (50-90%%), %i on mostly-gone (10-50%%), "
+					"%i on remnants (<10%%), %i on shells removed entirely | worst intact shell lost %i of %i verts.",
+					DiagCulledOnIntactShells, DiagIntactShellsDamaged, DiagCulledOnPartialShells,
+					DiagCulledOnMostlyGoneShells, DiagCulledOnRemnantShells, DiagCulledOnDeadShells,
+					DiagWorstIntactShellCulled, DiagWorstIntactShellVerts);
+
+				// Mirror of the remnant rule below: put back the few vertices culled from an otherwise intact shell (a wall
+				// wounded at a junction). Kept far from ShellRemnantFraction so the two rules can never contend.
+				constexpr float ShellIntactFraction = 0.9f;
+
+				if (MeshBuilderParams.ImportCull.bRestoreIntactShells)
+				{
+					TSet<int32> ShellsToRestore;
+					for (const TPair<int32, TPair<int32, int32>>& Shell : ShellCounts)
+					{
+						const int32 ShellVerts = Shell.Value.Key;
+						const int32 ShellCulled = Shell.Value.Value;
+						if (ShellCulled == 0 || ShellCulled == ShellVerts)
+						{
+							continue;	// untouched, or genuinely gone in its entirety
+						}
+						if (ShellCulled > ShellVerts * (1.0f - ShellIntactFraction))
+						{
+							continue;	// lost enough of itself to be a real break - leave the weight test alone
+						}
+						ShellsToRestore.Add(Shell.Key);
+					}
+					NumShellsRestored = ShellsToRestore.Num();
+
+					if (NumShellsRestored > 0)
+					{
+						for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+						{
+							if (VertexCulled[VertexIndex] && ShellsToRestore.Contains(VertShell[VertexIndex]))
+							{
+								// Restored vertices whose every influence died are left at their imported position by DeformVertices
+								// rather than collapsed, so this puts the wall back exactly where the source mesh had it.
+								VertexCulled[VertexIndex] = false;
+								++NumRestoredVerts;
+							}
+						}
+					}
+				}
+
+				// How much of itself a shell must have lost before the remainder is written off. High on purpose: a branch
+				// broken part-way through leaves a legitimate stump, which loses only about half its shell and must survive.
+				constexpr float ShellRemnantFraction = 0.85f;
+
+				// Never write off a shell that is a large share of the whole plant: an asset arriving as one welded surface
+				// instead of separate tubes would otherwise be deleted entirely the moment the cull passed its threshold.
+				constexpr float MaxFinishableShellFraction = 0.2f;
+				const int32 MaxFinishableShellVerts = FMath::Max(1, FMath::FloorToInt(NumVertices * MaxFinishableShellFraction));
+
+				TSet<int32> ShellsToFinish;
+				for (const TPair<int32, TPair<int32, int32>>& Shell : ShellCounts)
+				{
+					const int32 ShellVerts = Shell.Value.Key;
+					const int32 ShellCulled = Shell.Value.Value;
+					if (ShellCulled == ShellVerts || ShellVerts > MaxFinishableShellVerts)
+					{
+						continue;	// already gone entirely, or too big to write off
+					}
+					if (ShellCulled < ShellVerts * ShellRemnantFraction)
+					{
+						continue;	// a real stump - leave the weight test's answer alone
+					}
+					ShellsToFinish.Add(Shell.Key);
+				}
+				NumShellsFinished = ShellsToFinish.Num();
+
+				if (NumShellsFinished > 0)
+				{
+					for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+					{
+						if (!VertexCulled[VertexIndex] && ShellsToFinish.Contains(VertShell[VertexIndex]))
+						{
+							VertexCulled[VertexIndex] = true;
+							++NumPromotedVerts;
+						}
+					}
+				}
+
+				// Both shell rules are blind inside a FUSED junction, where parent and children are one welded shell. Finer
+				// grain: a cull may DETACH a terminal lobe but never SEVER a surface, so give back the bridging vertices.
+				constexpr int32 MaxSeveranceIterations = 8;
+
+				// Ignore specks when deciding "two pieces": a few stray vertices left by the face removal are not a branch
+				// continuing past the gap, and reattaching them would re-grow a ring nobody wanted.
+				constexpr int32 MinSeveredPieceVerts = 8;
+
+				if (GPVCullRestoreSeverance)
+				{
+					for (int32 Iteration = 0; Iteration < MaxSeveranceIterations; ++Iteration)
+					{
+						// Connectivity of the SURVIVORS alone: the same weld-then-union idiom as the shell pass above, but only
+						// over faces whose every corner is still alive - a face with a culled corner joins nothing.
+						TArray<int32> SurvivorParent;
+						SurvivorParent.SetNumUninitialized(NumVertices);
+						for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+						{
+							SurvivorParent[VertexIndex] = VertexIndex;
+						}
+
+						TFunction<int32(int32)> SurvivorFindRoot = [&SurvivorParent](int32 Vertex)
+						{
+							int32 Root = Vertex;
+							while (SurvivorParent[Root] != Root)
+							{
+								Root = SurvivorParent[Root];
+							}
+							while (SurvivorParent[Vertex] != Root)	// path compression
+							{
+								const int32 Next = SurvivorParent[Vertex];
+								SurvivorParent[Vertex] = Root;
+								Vertex = Next;
+							}
+							return Root;
+						};
+						auto SurvivorUnion = [&SurvivorParent, &SurvivorFindRoot](int32 InA, int32 InB)
+						{
+							const int32 RootA = SurvivorFindRoot(InA);
+							const int32 RootB = SurvivorFindRoot(InB);
+							if (RootA != RootB)
+							{
+								SurvivorParent[RootB] = RootA;
+							}
+						};
+
+						{
+							TMap<FVector3f, int32> PosToFirst;
+							PosToFirst.Reserve(NumVertices);
+							for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+							{
+								if (VertexCulled[VertexIndex])
+								{
+									continue;
+								}
+								if (const int32* First = PosToFirst.Find(OutGeometryCollection.Vertex[VertexIndex]))
+								{
+									SurvivorUnion(*First, VertexIndex);
+								}
+								else
+								{
+									PosToFirst.Add(OutGeometryCollection.Vertex[VertexIndex], VertexIndex);
+								}
+							}
+						}
+						for (int32 FaceIndex = 0; FaceIndex < OutGeometryCollection.Indices.Num(); ++FaceIndex)
+						{
+							const FIntVector& Tri = OutGeometryCollection.Indices[FaceIndex];
+							if (VertexCulled[Tri.X] || VertexCulled[Tri.Y] || VertexCulled[Tri.Z])
+							{
+								continue;
+							}
+							SurvivorUnion(Tri.X, Tri.Y);
+							SurvivorUnion(Tri.X, Tri.Z);
+						}
+
+						TMap<int32, int32> ComponentSize;
+						for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+						{
+							if (!VertexCulled[VertexIndex])
+							{
+								++ComponentSize.FindOrAdd(SurvivorFindRoot(VertexIndex));
+							}
+						}
+
+						// Key the bridge test by POSITION, for the same reason the shell pass welds: a culled vertex on a UV seam
+						// exists several times over, and each copy only ever sees the faces on its own side of the seam.
+						TMap<FVector3f, int32> BridgeFirstComponent;
+						TSet<FVector3f> BridgePositions;
+						for (int32 FaceIndex = 0; FaceIndex < OutGeometryCollection.Indices.Num(); ++FaceIndex)
+						{
+							const FIntVector& Tri = OutGeometryCollection.Indices[FaceIndex];
+							const int32 Corners[3] = { Tri.X, Tri.Y, Tri.Z };
+
+							int32 FaceComponents[3];
+							int32 NumFaceComponents = 0;
+							for (const int32 Corner : Corners)
+							{
+								if (VertexCulled[Corner])
+								{
+									continue;
+								}
+								const int32 Component = SurvivorFindRoot(Corner);
+								const int32* Size = ComponentSize.Find(Component);
+								if (!Size || *Size < MinSeveredPieceVerts)
+								{
+									continue;
+								}
+								FaceComponents[NumFaceComponents++] = Component;
+							}
+							if (NumFaceComponents == 0)
+							{
+								continue;
+							}
+
+							for (const int32 Corner : Corners)
+							{
+								if (!VertexCulled[Corner])
+								{
+									continue;
+								}
+								const FVector3f& Position = OutGeometryCollection.Vertex[Corner];
+								for (int32 ComponentIndex = 0; ComponentIndex < NumFaceComponents; ++ComponentIndex)
+								{
+									if (int32* First = BridgeFirstComponent.Find(Position))
+									{
+										if (*First != FaceComponents[ComponentIndex])
+										{
+											BridgePositions.Add(Position);
+										}
+									}
+									else
+									{
+										BridgeFirstComponent.Add(Position, FaceComponents[ComponentIndex]);
+									}
+								}
+							}
+						}
+
+						if (BridgePositions.IsEmpty())
+						{
+							break;
+						}
+
+						int32 NumRestoredThisPass = 0;
+						for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+						{
+							if (VertexCulled[VertexIndex] && BridgePositions.Contains(OutGeometryCollection.Vertex[VertexIndex]))
+							{
+								VertexCulled[VertexIndex] = false;
+								++NumRestoredThisPass;
+							}
+						}
+						if (NumRestoredThisPass == 0)
+						{
+							break;
+						}
+						NumSeveranceVertsRestored += NumRestoredThisPass;
+						++NumSeverancePasses;
+					}
+				}
+			}
+
+			if (bAnyCulled)
+			{
+				// Remove every face that touches a culled vertex (RemoveElements fixes up the geometry-group
+				// face counts and reindexes the face group for us).
+				TArray<int32> FacesToRemove;
+				for (int32 FaceIndex = 0; FaceIndex < OutGeometryCollection.Indices.Num(); ++FaceIndex)
+				{
+					const FIntVector& Tri = OutGeometryCollection.Indices[FaceIndex];
+					if (VertexCulled[Tri.X] || VertexCulled[Tri.Y] || VertexCulled[Tri.Z])
+					{
+						FacesToRemove.Add(FaceIndex);
+					}
+				}
+
+				if (FacesToRemove.Num() > 0)
+				{
+					// Find the sockets this removal is about to open while the mesh is still whole: the rims are only
+					// recognisable by comparing each edge's before/after face counts. See FindCullExposedHoles.
+					TBitArray<> FaceRemoved(false, OutGeometryCollection.Indices.Num());
+					for (const int32 FaceToRemove : FacesToRemove)
+					{
+						FaceRemoved[FaceToRemove] = true;
+					}
+					TArray<FPVHoleLoop> HoleLoops;
+					FPVHoleFillStats HoleStats;
+					if (MeshBuilderParams.ImportCull.bFillHoles)
+					{
+						FindCullExposedHoles(OutGeometryCollection, BindPositions, FaceRemoved, HoleLoops, HoleStats);
+					}
+					// Leaving HoleLoops empty is all it takes to disable capping: the remaps below and
+					// AppendHoleCaps all iterate it, so they become no-ops and the sockets stay open.
+
+					// The rims recorded which surviving face exposed each of their edges, in pre-cull face
+					// indexing, so rewrite those before the removal shifts them out from under us.
+					RemapHoleLoopFaces(HoleLoops, FacesToRemove, OutGeometryCollection.Indices.Num());
+					OutGeometryCollection.RemoveElements(FGeometryCollection::FacesGroup, FacesToRemove);
+
+					// Drop vertices no longer referenced by any surviving face so they don't inflate the
+					// bounds or linger as stray points (RemoveElements reindexes the surviving faces' indices).
+					TBitArray<> VertexUsed(false, OutGeometryCollection.Vertex.Num());
+					for (int32 FaceIndex = 0; FaceIndex < OutGeometryCollection.Indices.Num(); ++FaceIndex)
+					{
+						const FIntVector& Tri = OutGeometryCollection.Indices[FaceIndex];
+						VertexUsed[Tri.X] = true;
+						VertexUsed[Tri.Y] = true;
+						VertexUsed[Tri.Z] = true;
+					}
+					TArray<int32> VerticesToRemove;
+					for (int32 VertexIndex = 0; VertexIndex < VertexUsed.Num(); ++VertexIndex)
+					{
+						if (!VertexUsed[VertexIndex])
+						{
+							VerticesToRemove.Add(VertexIndex);
+						}
+					}
+					if (VerticesToRemove.Num() > 0)
+					{
+						RemapHoleLoops(HoleLoops, VerticesToRemove, OutGeometryCollection.Vertex.Num());
+						OutGeometryCollection.RemoveElements(FGeometryCollection::VerticesGroup, VerticesToRemove);
+					}
+
+					// Patch the sockets shut here - after the compaction, before the MeshPartType tagging - so the cap vertices
+					// are tagged Imported and show up in the very render type the holes were diagnosed in.
+					CapVertexStart = OutGeometryCollection.Vertex.Num();
+					FPVCapReport LargestCap;
+					const int32 NumCapTris = AppendHoleCaps(OutGeometryCollection, HoleLoops, LargestCap);
+					CapVertexEnd = OutGeometryCollection.Vertex.Num();
+
+					// TODO: drop to Verbose (or remove) along with the pv.Skinning.Diagnostics counters.
+					UE_LOGF(LogProceduralVegetation, Warning,
+						"PV HoleFill: %i shell(s), restored %i intact shell(s) (-%i verts), unsevered %i vert(s) in "
+						"%i pass(es), finished off %i remnant(s) (+%i verts) | culled %i faces | "
+						"capped %i hole(s) with %i triangle(s), largest rim %i edges (%i cut open, %i unplugged) | "
+						"skipped %i unclosed, %i still-plugged.",
+						NumShells, NumShellsRestored, NumRestoredVerts,
+						NumSeveranceVertsRestored, NumSeverancePasses, NumShellsFinished, NumPromotedVerts,
+						FacesToRemove.Num(), HoleLoops.Num(), NumCapTris, HoleStats.LargestAcceptedEdges,
+						HoleLoops.Num() - HoleStats.RimsUnplugged, HoleStats.RimsUnplugged,
+						HoleStats.RimsUnclosed, HoleStats.RimsPreExisting);
+
+					UE_LOGF(LogProceduralVegetation, Warning,
+						"PV HoleFill:   largest cap - %i edges, radius %.3f, rim-normal coherence %.3f, apex lift %.3f, "
+						"%i dome ring(s), centroid %ls | %i cap(s) re-aimed against their rim normals, %i wound backwards, "
+						"%i left flat, %i could not orient positionally, %i raised to clear their rim, %i vert(s) reshaded",
+						LargestCap.NumEdges, LargestCap.MeanRadius, LargestCap.NormalCoherence, LargestCap.Lift,
+						LargestCap.NumRings, *LargestCap.Centroid.ToString(), LargestCap.NumAxisDisagreements,
+						LargestCap.NumWindingReversals, LargestCap.NumFlatFans, LargestCap.NumAxisAbstentions,
+						LargestCap.NumLiftsRaisedToRim, LargestCap.NumSeamVertsReshaded);
+
+					for (const FPVRimReport& Report : HoleStats.LargestSkipped)
+					{
+						UE_LOGF(LogProceduralVegetation, Warning,
+							"PV HoleFill:   skipped rim - %i edges, %i newly exposed, centroid %ls",
+							Report.NumEdges, Report.NumNewlyExposed, *Report.Centroid.ToString());
+					}
+				}
+			}
+		}
+	}
+
+	// Tag every retained imported vertex "Imported" so the part-filtered debug render types (PVDataVisualization)
+	// can tell it from what AppendGrownGeometry appends below. Must run after the cull, which reindexes.
+	const int32 NumImportedVerts = OutGeometryCollection.Vertex.Num();
+	{
+		TManagedArray<uint8>* MeshPartTypeAttr = OutGeometryCollection.FindOrAddAttributeTyped<uint8>(
+			PV::AttributeNames::MeshPartType, FGeometryCollection::VerticesGroup);
+		for (int32 VertexIndex = 0; VertexIndex < NumImportedVerts; ++VertexIndex)
+		{
+			(*MeshPartTypeAttr)[VertexIndex] = static_cast<uint8>(EPVMeshPartType::Imported);
+		}
+
+		// Diagnostic re-tag: lift the caps out of the Imported bucket so "Mesh - Blend only" shows the patches alone.
+		// Only the vertices this pass added are in this range; shared rim vertices stay Imported. TODO: remove.
+		if (GPVHoleFillShowCaps && CapVertexStart != INDEX_NONE)
+		{
+			for (int32 VertexIndex = CapVertexStart; VertexIndex < CapVertexEnd && VertexIndex < NumImportedVerts; ++VertexIndex)
+			{
+				(*MeshPartTypeAttr)[VertexIndex] = static_cast<uint8>(EPVMeshPartType::Blend);
+			}
+		}
+	}
+
+	// Route grown geometry through the SAME branch synthesizer the normal path uses, so it inherits every
+	// MeshBuilder control. Pass a fresh copy: those passes mutate the skeleton the deform above binds against.
+	FManagedArrayCollection SynthSkeleton;
+	InSkeletonCollection.CopyTo(&SynthSkeleton);
+	AppendGrownGeometry(SynthSkeleton, InPlantProfileCollection, MeshBuilderParams, InImportedMeshCollection, OutGeometryCollection);
 
 	OutGeometryCollection.UpdateBoundingBox();
 }
@@ -1378,7 +3797,8 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 				UV2,
 				UpVector,
 				BranchIndex,
-				BranchLocalPointIndices[BranchPointIndex]));
+				BranchLocalPointIndices[BranchPointIndex],
+				PointIndex));
 		}
 		else
 		[[likely]]
@@ -1438,7 +3858,8 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 					UV2,
 					VertexTangent,
 					BranchIndex,
-					BranchLocalPointIndices[BranchPointIndex]
+					BranchLocalPointIndices[BranchPointIndex],
+					PointIndex
 				));
 			}
 		}
@@ -1448,7 +3869,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		UV0.X += UVOGenerationOffset;
 
 		UV1.X = 0;
-		
+
 		const FLocalDynamicMeshData::FVertex FirstVertex = OutLocalMeshData.Vertices[CurrentIndices[0]];
 		CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(
 			FirstVertex.Position,
@@ -1458,7 +3879,8 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 			UV2,
 			FirstVertex.Tangent,
 			BranchIndex,
-			BranchLocalPointIndices[BranchPointIndex]
+			BranchLocalPointIndices[BranchPointIndex],
+			PointIndex
 		));
 
 		PreviousPosition = PointPosition;
@@ -1543,7 +3965,8 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 						UV2,
 						PreviousUpVector,
 						BranchIndex,
-						LastBranchPointIndex
+						LastBranchPointIndex,
+						LastPointIndex
 					));
 				}
 			}
@@ -1571,23 +3994,24 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 					const FVector3f VertexTangent = FVector3f::CrossProduct(Normal, TangentVector).GetUnsafeNormal();
 
 					CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(
-						RadialPoint, 
-						Normal, 
-						FVector2f(UV_U, FinalTextureV), 
+						RadialPoint,
+						Normal,
+						FVector2f(UV_U, FinalTextureV),
 						UV1,
 						UV2,
 						VertexTangent,
 						BranchIndex,
-						LastBranchPointIndex
+						LastBranchPointIndex,
+						LastPointIndex
 					));
 				}
-				
+
 				const auto FirstVertex = OutLocalMeshData.Vertices[CurrentIndices[0]];
 				float UV_U = FMath::GetMappedRangeValueUnclamped(
 					OldRange, LastURange, FMath::Wrap(LastTextureCoordUOffset, OldRange.X, OldRange.Y)
 				);
 				UV_U += UVOGenerationOffset;
-				
+
 				UV1.X = 0;
 
 				CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(
@@ -1598,7 +4022,8 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 					UV2,
 					FirstVertex.Tangent,
 					BranchIndex,
-					LastBranchPointIndex
+					LastBranchPointIndex,
+					LastPointIndex
 				));
 			}
 			

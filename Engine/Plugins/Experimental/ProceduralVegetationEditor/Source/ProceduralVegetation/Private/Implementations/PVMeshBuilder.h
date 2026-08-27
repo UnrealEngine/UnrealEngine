@@ -48,6 +48,12 @@ struct FPVMeshBuilderParams
 	UPROPERTY(EditAnywhere, Category="Displacement", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVMeshBuilderDisplacementParams Displacement;
 
+	UPROPERTY(EditAnywhere, Category="Import Blend", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVMeshBuilderImportBlendParams ImportBlend;
+
+	UPROPERTY(EditAnywhere, Category="Import Cull", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVMeshBuilderImportCullParams ImportCull;
+
 	UPROPERTY(Transient, NonTransactional)
 	TArray<float> DisplacementValues;
 };
@@ -64,6 +70,9 @@ struct FLocalDynamicMeshData
 		FVector3f Tangent;
 		int32 BranchIndex;
 		int32 BranchPointIndex;
+		// GLOBAL Points-group index (not branch-local): the import/graft stitching needs it to test
+		// branch/graft membership. Float so consumers round-trip it exactly via FMath::RoundToInt().
+		float PointIndex;
 	};
 
 	TArray<FVertex> Vertices;
@@ -146,6 +155,12 @@ struct FPVMeshBuilder
 	static void GenerateGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
 	                                       FGeometryCollection& OutGeometryCollection);
 
+	// Deform-mode entry point: skin the retained imported geometry to the edited skeleton, then append
+	// synthesized tubes for grown regions. Skips resample - it reuses source BudNumbers and breaks the binding.
+	static void GenerateDeformedGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FManagedArrayCollection& InImportedMeshCollection,
+	                                                const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
+	                                                FGeometryCollection& OutGeometryCollection);
+
 	static void AddPointsToSkeleton(FManagedArrayCollection& OutCollection, int32 SkeletonResolution);
 
 	static void ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams);
@@ -188,6 +203,12 @@ private:
 	static FMeshPointUVData ComputePointUVData(int32 PointIndex, int32 BranchPointIndex, bool bPrimitiveIsTrunk,
 	                                       const TArray<int32>& PrimitivePoints, const PV::Facades::FPointFacade& PointFacade,
 	                                       const TManagedArray<FVector3f>& PointPositions, float PointScale);
+
+	// Deform-path helper: synthesize and append geometry for skeleton regions grown beyond the imported mesh.
+	// SynthSkeleton must be a throwaway copy - the normal-path skeleton passes are re-run on it in place.
+	static void AppendGrownGeometry(FManagedArrayCollection& SynthSkeleton, const FManagedArrayCollection& InPlantProfileCollection,
+	                                const FPVMeshBuilderParams& MeshBuilderParams, const FManagedArrayCollection& InImportedMeshCollection,
+	                                FGeometryCollection& OutGeometryCollection);
 
 	/**
 	 * PrimitivePoints holds only the points that survived path simplification, so its indices do not match the
