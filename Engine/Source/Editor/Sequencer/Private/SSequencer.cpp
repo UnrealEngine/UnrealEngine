@@ -4672,8 +4672,6 @@ void SSequencer::SetTransportControlsPoppedOut(const bool bInPoppedOut)
 		return;
 	}
 
-	const bool bWasTransportControlsPoppedOut = IsTransportControlsPoppedOut();
-
 	// Update both the live state and the hidden persisted restore preference
 	SequencerSettings->SetTransportControlsPoppedOut(bInPoppedOut);
 	SequencerSettings->SetRestoreTransportControlsPoppedOut(bInPoppedOut);
@@ -4681,21 +4679,6 @@ void SSequencer::SetTransportControlsPoppedOut(const bool bInPoppedOut)
 	if (SequencerSettings->ShouldShowTransportControls() && TransportControlsPopoutTab.IsValid())
 	{
 		TransportControlsPopoutTab->Popout(bInPoppedOut);
-	}
-
-	if (bInPoppedOut)
-	{
-		if (!bWasTransportControlsPoppedOut)
-		{
-			SetSelectionDetailsPoppedOut(true);
-		}
-	}
-	else
-	{
-		if (bWasTransportControlsPoppedOut)
-		{
-			SetSelectionDetailsPoppedOut(false);
-		}
 	}
 
 	RebuildMainContent();
