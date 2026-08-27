@@ -229,7 +229,6 @@ FUObjectPacket ReadUObjectPacket(FArchive& Archive, const FPackageOffsetTable* S
 	check(Marker == ENessMarker::Close);
 
 	FUObjectPacket Packet(MoveTemp(Data));
-	Packet.ReadSectionToc();
 	return Packet;
 }
 
@@ -256,6 +255,13 @@ FUObjectPacket ReadUObjectPacket(FLinkerLoad& Linker, int64 Pos)
 }
 
 
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacket::FUObjectPacket(FBufferType&& Rhs)
+: Data(MoveTemp(Rhs))
+{
+	Toc.FUObjectPacketTocBase::Read(Data);
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 FMemoryView FUObjectPacket::GetSchemas() const

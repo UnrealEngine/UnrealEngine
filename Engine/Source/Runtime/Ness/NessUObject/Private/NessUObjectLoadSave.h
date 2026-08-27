@@ -123,7 +123,7 @@ public:
 	using FBufferType = TArray64<uint8>;
 
 					FUObjectPacket() = default;
-					FUObjectPacket(FBufferType&& Rhs) : Data(MoveTemp(Rhs)) {}
+					FUObjectPacket(FBufferType&& Rhs);
 					FUObjectPacket(FUObjectPacket&& Rhs) = default;
 	FUObjectPacket& operator = (FUObjectPacket&& Rhs) = default;
 	bool			IsValid() const			{ return !Data.IsEmpty(); }
