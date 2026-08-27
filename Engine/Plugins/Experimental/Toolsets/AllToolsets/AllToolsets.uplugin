@@ -80,6 +80,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MovieRenderPipelineToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "NavigationLoggerToolSet",
 			"Enabled": true
 		},
