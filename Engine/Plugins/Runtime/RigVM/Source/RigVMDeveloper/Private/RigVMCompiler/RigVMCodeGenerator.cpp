@@ -453,6 +453,40 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 		CallableJson["CurrentCallableIndex"] = Entry.Index;
 		CallableJson["CodeGenVersion"] = static_cast<int32>(CurrentCodeGenVersion);
 
+		// Declare only the work memory this callable reads.
+		// PropertyOrder is the emission list; Properties stays the operand index space.
+		// Properties could narrow too, but only alongside remapping every stored operand index,
+		// including the copies embedded in each LazyBlock.
+		if (CallableJson.contains("Memory") && CallableJson["Memory"].contains("Work"))
+		{
+			TSet<int32> ReferencedProperties;
+			for (const inja::json& Instruction : CallableJson["Instructions"])
+			{
+				if (Instruction.value("CallableIndex", -1) != Entry.Index)
+				{
+					continue;
+				}
+				for (const inja::json& Operand : Instruction.value("Operands", inja::json::array()))
+				{
+					if (Operand.value("Type", std::string()) == "Work" && Operand.contains("Property"))
+					{
+						ReferencedProperties.Add(Operand["Property"].get<int32>());
+					}
+				}
+			}
+
+			// Filtered from the asset's order, not the set, so size descending packing survives.
+			inja::json NarrowedOrder = inja::json::array();
+			for (const inja::json& PropertyIndex : CallableJson["Memory"]["Work"]["PropertyOrder"])
+			{
+				if (ReferencedProperties.Contains(PropertyIndex.get<int32>()))
+				{
+					NarrowedOrder.push_back(PropertyIndex);
+				}
+			}
+			CallableJson["Memory"]["Work"]["PropertyOrder"] = NarrowedOrder;
+		}
+
 		// Replace asset-scoped 2D array wrapper types with raw TArray<TArray<T>>
 		// in Work properties so shared functions are asset-independent.
 		// These properties are emitted without UPROPERTY() in the template.
@@ -485,37 +519,18 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 
 		// Build InnerCallables: unique list of callables invoked by this callable.
 		// Templates use this to emit #include directives and _Work members.
-		// Must scan both direct instructions AND block instructions.
 		{
 			TSet<int32> SeenIndices;
 			inja::json InnerCallablesArr = inja::json::array();
 
-			auto ScanInstructions = [&](const inja::json& InstructionIndices)
+			for (const inja::json& InstructionIdx : Callable.value("InvokeCallableInstructions", inja::json::array()))
 			{
-				for (const auto& InstructionIdx : InstructionIndices)
+				const inja::json& Inst = CallableJson["Instructions"][InstructionIdx.get<int32>()];
+				const int32 InnerIdx = Inst.value("CallableIndexToInvoke", -1);
+				if (InnerIdx >= 0 && !SeenIndices.Contains(InnerIdx))
 				{
-					const inja::json& Inst = CallableJson["Instructions"][InstructionIdx.get<int32>()];
-					if (Inst.value("Type", std::string()) == "Invoke Callable")
-					{
-						const int32 InnerIdx = Inst.value("CallableIndexToInvoke", -1);
-						if (InnerIdx >= 0 && !SeenIndices.Contains(InnerIdx))
-						{
-							SeenIndices.Add(InnerIdx);
-							InnerCallablesArr.push_back(CallableJson["Callables"][InnerIdx]);
-						}
-					}
-				}
-			};
-
-			// Scan direct callable instructions.
-			ScanInstructions(Callable.value("Instructions", inja::json::array()));
-
-			// Scan instructions within blocks belonging to this callable.
-			for (const auto& Block : CallableJson["Blocks"])
-			{
-				if (Block.value("CallableIndex", -1) == Entry.Index)
-				{
-					ScanInstructions(Block.value("Instructions", inja::json::array()));
+					SeenIndices.Add(InnerIdx);
+					InnerCallablesArr.push_back(CallableJson["Callables"][InnerIdx]);
 				}
 			}
 

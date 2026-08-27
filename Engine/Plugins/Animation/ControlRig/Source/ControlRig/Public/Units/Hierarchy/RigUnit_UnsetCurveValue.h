@@ -5,6 +5,8 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_UnsetCurveValue.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * UnsetCurveValue is used to perform a change in the curve container by invalidating a single Curve value.
@@ -19,7 +21,7 @@ struct FRigUnit_UnsetCurveValue : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Curve to unset/invalidate.
@@ -32,3 +34,5 @@ private:
 	UPROPERTY()
 	FCachedRigElement CachedCurveIndex;
 };
+
+#undef UE_API

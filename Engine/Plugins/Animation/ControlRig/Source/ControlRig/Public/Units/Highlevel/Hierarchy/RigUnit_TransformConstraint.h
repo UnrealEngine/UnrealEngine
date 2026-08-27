@@ -289,7 +289,7 @@ struct FRigUnit_ParentConstraintMath : public FRigUnit_HighlevelBase
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	*	Input is used to calculate offsets from parents' initial transform
@@ -440,7 +440,7 @@ struct FRigUnit_RotationConstraint : public FRigUnit_HighlevelBaseMutable
 	}
 	
 	RIGVM_METHOD()
-    virtual void Execute() override;
+    UE_API virtual void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
@@ -483,7 +483,7 @@ struct FRigUnit_RotationConstraintLocalSpaceOffset : public FRigUnit_HighlevelBa
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The child to constrain
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
@@ -533,7 +533,7 @@ struct FRigUnit_ScaleConstraint : public FRigUnit_HighlevelBaseMutable
 	}
 	
 	RIGVM_METHOD()
-    virtual void Execute() override;
+    UE_API virtual void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
@@ -573,7 +573,7 @@ struct FRigUnit_ScaleConstraintLocalSpaceOffset : public FRigUnit_HighlevelBaseM
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The child to constrain
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
