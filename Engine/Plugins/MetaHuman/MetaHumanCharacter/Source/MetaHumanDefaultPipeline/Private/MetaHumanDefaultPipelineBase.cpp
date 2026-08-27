@@ -4,7 +4,6 @@
 
 #include "Item/MetaHumanGroomPipeline.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
-#include "MetaHumanCharacter.h"
 #include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"

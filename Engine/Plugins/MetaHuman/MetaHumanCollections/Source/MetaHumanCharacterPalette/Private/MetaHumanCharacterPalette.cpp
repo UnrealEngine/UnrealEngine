@@ -5,7 +5,6 @@
 #include "MetaHumanCharacterEditorPipeline.h"
 #include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteLog.h"
-#include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemPath.h"

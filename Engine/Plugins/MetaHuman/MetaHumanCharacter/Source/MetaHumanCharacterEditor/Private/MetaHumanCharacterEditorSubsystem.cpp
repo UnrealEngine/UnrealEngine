@@ -21,6 +21,7 @@
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterThumbnailRenderer.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanIdentity.h"
@@ -1624,7 +1625,8 @@ void UMetaHumanCharacterEditorSubsystem::InitializeMetaHumanCharacter(TNotNull<U
 
 	// Set the Character's internal collection to use the default Pipeline, so that the Character can 
 	// be built without the user having to manually assign a pipeline.
-	InMetaHumanCharacter->GetMutableInternalCollection()->SetDefaultPipeline();
+	TSubclassOf<UMetaHumanCollectionPipeline> DefaultCharacterPipelineClass = GetDefault<UMetaHumanCharacterPaletteProjectSettings>()->DefaultCharacterPipelineClass.LoadSynchronous();
+	InMetaHumanCharacter->GetMutableInternalCollection()->SetPipelineFromClass(DefaultCharacterPipelineClass);
 
 	// Initialize the default eye parameters
 	FMetaHumanCharacterSkinMaterials::GetDefaultEyeSettings(InMetaHumanCharacter->EyesSettings);

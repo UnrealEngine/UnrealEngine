@@ -11,7 +11,7 @@
 
 #include "MetaHumanMaterialPipelineCommon.generated.h"
 
-#define UE_API METAHUMANDEFAULTPIPELINE_API
+#define UE_API METAHUMANCHARACTERPALETTE_API
 
 // Material parameters that can be changed at runtime
 //

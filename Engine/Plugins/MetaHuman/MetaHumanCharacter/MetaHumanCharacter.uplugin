@@ -27,16 +27,6 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "MetaHumanCharacterPaletteEditor",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "MetaHumanCharacterPalette",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "MetaHumanDefaultPipeline",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
@@ -53,6 +43,10 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "MetaHumanCollections",
+			"Enabled": true
+		},
 		{
 			"Name": "MeshModelingToolset",
 			"Enabled": true

@@ -9,6 +9,7 @@
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanInstance.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "ToolMenu.h"
@@ -373,7 +374,8 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 					continue;
 				}
 
-				MetaHumanCharacter->GetMutableInternalCollection()->SetDefaultPipeline();
+				TSubclassOf<UMetaHumanCollectionPipeline> DefaultCharacterPipelineClass = GetDefault<UMetaHumanCharacterPaletteProjectSettings>()->DefaultCharacterPipelineClass.LoadSynchronous();
+				MetaHumanCharacter->GetMutableInternalCollection()->SetPipelineFromClass(DefaultCharacterPipelineClass);
 				MetaHumanCharacter->MarkPackageDirty();
 			}
 		}

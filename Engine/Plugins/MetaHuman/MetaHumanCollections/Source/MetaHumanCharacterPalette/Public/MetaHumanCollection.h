@@ -124,8 +124,10 @@ public:
 	/** 
 	 * Sets the default Pipeline from the project settings.
 	 * 
-	 * Call this after constructing a Collection if you don't have a specific Pipeline to use.
+	 * Collections can no longer resolve project settings, so this does nothing. Resolve the
+	 * pipeline class in the caller and use SetPipelineFromClass instead.
 	 */
+	UE_DEPRECATED(5.8, "Collections no longer resolve project settings. Resolve the pipeline class in the caller and use SetPipeline() or SetPipelineFromClass() instead.")
 	void SetDefaultPipeline();
 
 	/**

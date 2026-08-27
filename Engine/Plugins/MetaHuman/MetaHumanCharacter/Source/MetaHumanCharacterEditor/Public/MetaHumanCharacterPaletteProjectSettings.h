@@ -10,7 +10,7 @@
 enum class EMetaHumanQualityLevel : uint8;
 
 UCLASS(Config = MetaHumanCharacter, DefaultConfig)
-class METAHUMANCHARACTERPALETTE_API UMetaHumanCharacterPaletteProjectSettings : public UDeveloperSettings
+class METAHUMANCHARACTEREDITOR_API UMetaHumanCharacterPaletteProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -20,13 +20,10 @@ public:
 	// Begin UDeveloperSettings interface
 	virtual FName GetCategoryName() const override { return FName("Plugins"); }
 	virtual FName GetSectionName() const override { return FName("MetaHumanCharacterPalette"); }
-#if WITH_EDITOR
 	virtual FText GetSectionText() const override { return NSLOCTEXT("MetaHumanCharacterPaletteProjectSettings", "SettingsName", "MetaHuman Character Build"); }
 	virtual FText GetSectionDescription() const override { return NSLOCTEXT("MetaHumanCharacterProjectSettings", "SettingsDescription", "Configuration settings for MetaHuman Character build features"); }
-#endif // WITH_EDITOR
 	// End UDeveloperSettings interface
 
-#if WITH_EDITORONLY_DATA
 	/** The default MetaHuman Collection Pipeline that will be used by new MetaHuman Characters and Collections */
 	UPROPERTY(Config, EditAnywhere, Category = "Build")
 	TSoftClassPtr<class UMetaHumanCollectionPipeline> DefaultCharacterPipelineClass;
@@ -37,6 +34,5 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Build", EditFixedSize, NoClear)
 	TMap<EMetaHumanQualityLevel, TSoftClassPtr<class UMetaHumanCollectionPipeline>> DefaultCharacterUEFNPipelines;
-#endif // WITH_EDITORONLY_DATA
 
 };

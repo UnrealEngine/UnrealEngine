@@ -4,7 +4,6 @@
 
 #include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteLog.h"
-#include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
@@ -341,19 +340,9 @@ void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacke
 
 void UMetaHumanCollection::SetDefaultPipeline()
 {
-	// If this is a blueprint class, the project code should load it at startup to avoid a hitch here.
-	TSubclassOf<UMetaHumanCollectionPipeline> PipelineClass = GetDefault<UMetaHumanCharacterPaletteProjectSettings>()->DefaultCharacterPipelineClass.LoadSynchronous();
-
-	if (PipelineClass)
-	{
-		SetPipeline(NewObject<UMetaHumanCollectionPipeline>(this, PipelineClass));
-	}
-	else
-	{
-		UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
-			"Failed to load DefaultCharacterPipelineClass: {DefaultClass}", 
-			GetDefault<UMetaHumanCharacterPaletteProjectSettings>()->DefaultCharacterPipelineClass.ToString());
-	}
+	UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+		"SetDefaultPipeline() is deprecated and cannot resolve project settings from Collections. "
+		"Call SetPipelineFromClass() from the caller instead.");
 }
 
 void UMetaHumanCollection::SetPipeline(UMetaHumanCollectionPipeline* InPipeline)
