@@ -119,10 +119,10 @@ namespace Gauntlet
 		/// <summary>Slowest install throughput we tolerate before calling the transfer hung. Calibrate against observed rack throughput.</summary>
 		private const long MinInstallBytesPerSecond = 1024 * 1024;
 
-		/// <summary>MaxInstallTime is a floor, so large APKs scale past it instead of tripping a constant that nobody revisits as the build grows.</summary>
-		private int GetApkInstallTimeout(string ApkPath)
+		/// <summary>MaxInstallTime is a floor, so large transfers (APK install or AFS/adb push) scale past it instead of tripping a constant that nobody revisits as the build grows.</summary>
+		private int GetTransferTimeout(string FilePath)
 		{
-			long Size = File.Exists(ApkPath) ? new FileInfo(ApkPath).Length : 0;
+			long Size = File.Exists(FilePath) ? new FileInfo(FilePath).Length : 0;
 			return Math.Max(MaxInstallTime, (int)(Size / MinInstallBytesPerSecond));
 		}
 
@@ -620,7 +620,7 @@ namespace Gauntlet
 						QuotedSourcePath = '"' + QuotedSourcePath + '"';
 					}
 
-					IProcessResult AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath), TimeoutSec: GetApkInstallTimeout(ApkPath));
+					IProcessResult AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(ApkPath));
 					if (AdbResult.ExitCode != 0)
 					{
 						throw new DeviceException("Failed to install non-AFS APK {0}. Error {1}", QuotedSourcePath, AdbResult.Output);
@@ -1276,7 +1276,7 @@ namespace Gauntlet
 				LogToHost(string.Format("{0} : FAILED - {1}", StepLabel, Message), LogEventType.Error);
 				return new DeviceException("{0}", Message); // Message holds raw device output; pass as an arg so braces in it aren't re-parsed as a format string
 			}
-			// Reported from two sites (initial push + post-reconnect retry); keep the message in one place.
+			// Reported from both retry sites (post-reconnect retry + generic-failure retry); keep the message in one place.
 			DeviceException PushFailed() => Fail("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
 
 			// for the APK there's no easy/reliable way to get the date of the version installed, so
@@ -1371,7 +1371,7 @@ namespace Gauntlet
 					Log.Info("Installing {0} to {1}", SourcePath, Name);
 
 					AdbCommand = string.Format("install {0}", QuotedSourcePath);
-					AdbResult = RunAdbDeviceCommand(AdbCommand, TimeoutSec: GetApkInstallTimeout(SourcePath));
+					AdbResult = RunAdbDeviceCommand(AdbCommand, TimeoutSec: GetTransferTimeout(SourcePath));
 
 					if (AdbResult.ExitCode != 0)
 					{
@@ -1386,17 +1386,19 @@ namespace Gauntlet
 				{
 					string FileDirectory = Path.GetDirectoryName(DestPath).Replace('\\', '/');
 
+					int TransferTimeout = GetTransferTimeout(SourcePath);
+
 					if (UseAFS)
 					{
 						Log.Info("Copying {0} to {1} via AFS", QuotedSourcePath, DestPath);
-						AdbResult = RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" push \"{2}\" \"{3}\"", PackageName, AFSToken, SourcePath, DestPath), TimeoutSec: MaxInstallTime);
+						AdbResult = RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" push \"{2}\" \"{3}\"", PackageName, AFSToken, SourcePath, DestPath), TimeoutSec: TransferTimeout);
 					}
 					else
 					{
 						RunAdbDeviceCommand(string.Format("shell mkdir -p {0}/", FileDirectory));
 
 						Log.Info("Copying {0} to {1} via adb push", QuotedSourcePath, DestPath);
-						AdbResult = RunAdbDeviceCommand(string.Format("push {0} {1}", QuotedSourcePath, DestPath), TimeoutSec: MaxInstallTime);
+						AdbResult = RunAdbDeviceCommand(string.Format("push {0} {1}", QuotedSourcePath, DestPath), TimeoutSec: TransferTimeout);
 					}
 
 					// Note: Presently, AdbResult NEVER reports failures to push when using AFS. Should be fixed at some point.
@@ -1413,12 +1415,12 @@ namespace Gauntlet
 								if (UseAFS)
 								{
 									Log.Info("Retrying to copy via AFS...");
-									AdbResult = RunAFSDeviceCommand(string.Format("-p {0} -k {1} push \"{2}\" \"{3}\"", PackageName, AFSToken, SourcePath, DestPath), TimeoutSec: MaxInstallTime);
+									AdbResult = RunAFSDeviceCommand(string.Format("-p {0} -k {1} push \"{2}\" \"{3}\"", PackageName, AFSToken, SourcePath, DestPath), TimeoutSec: TransferTimeout);
 								}
 								else
 								{
 									Log.Info("Retrying to copy via adb push...");
-									AdbResult = RunAdbDeviceCommand(string.Format("push {0} {1}", QuotedSourcePath, DestPath), TimeoutSec: MaxInstallTime);
+									AdbResult = RunAdbDeviceCommand(string.Format("push {0} {1}", QuotedSourcePath, DestPath), TimeoutSec: TransferTimeout);
 								}
 								if (AdbResult.ExitCode != 0)
 								{
@@ -1432,7 +1434,17 @@ namespace Gauntlet
 						}
 						else
 						{
-							throw PushFailed();
+							// A single push timeout/failure (e.g. the UE-392439 AFS stall) doesn't necessarily mean the
+							// device is dead - retry once before letting the caller discard the whole reservation.
+							Log.Info("Retrying to copy {0} after a failed push...", UseAFS ? "via AFS" : "via adb push");
+							AdbResult = UseAFS
+								? RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" push \"{2}\" \"{3}\"", PackageName, AFSToken, SourcePath, DestPath), TimeoutSec: TransferTimeout)
+								: RunAdbDeviceCommand(string.Format("push {0} {1}", QuotedSourcePath, DestPath), TimeoutSec: TransferTimeout);
+
+							if (AdbResult.ExitCode != 0)
+							{
+								throw PushFailed();
+							}
 						}
 					}
 
