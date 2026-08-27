@@ -17,6 +17,8 @@ namespace PV::Graph
 	
 	UPCGPin* GetInPinFromNode(UPCGNode* InNode);
 	UPCGPin* GetOutPinFromNode(UPCGNode* InNode);
+	/** Returns every output pin of InNode that can carry data, for UI that lets the user pick which output to preview. */
+	TArray<TObjectPtr<UPCGPin>> GetSelectablePinsForNode(const UPCGNode* InNode);
 	UPCGPin* GetUpstreamPin(UPCGPin* InPin);
 	UPCGPin* GetDownstreamPin(UPCGPin* InPin);
 

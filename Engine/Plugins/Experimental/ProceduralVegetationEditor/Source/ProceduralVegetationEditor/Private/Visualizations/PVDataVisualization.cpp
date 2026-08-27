@@ -5,6 +5,7 @@
 #include "AdvancedPreviewScene.h"
 #include "EditorViewportClient.h"
 #include "GeometryCollectionToDynamicMesh.h"
+#include "IndexTypes.h"
 #include "PCGComponent.h"
 #include "PCGDataVisualization.h"
 #include "PlanarCut.h"
@@ -31,9 +32,12 @@
 
 #include "DebugVisualization/PVDebugVisualizer.h"
 
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
+#include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
@@ -85,6 +89,11 @@ void FPVDataVisualization::RegisterVisualizations()
 	RenderMap.Add(EPVRenderType::PlantProfile, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::PlantProfileRenderer));
 	
 	RenderMap.Add(EPVRenderType::BoundingBoxOnly, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::SetupBoundingBoxOnly));
+
+	RenderMap.Add(EPVRenderType::MeshImportedOnly, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::MeshImportedOnlyRenderer));
+	RenderMap.Add(EPVRenderType::MeshGeneratedOnly, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::MeshGeneratedOnlyRenderer));
+	RenderMap.Add(EPVRenderType::MeshBlendOnly, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::MeshBlendOnlyRenderer));
+	RenderMap.Add(EPVRenderType::MeshPartsDebugColor, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::MeshPartsDebugColorRenderer));
 }
  
 void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
@@ -242,6 +251,174 @@ void FPVDataVisualization::MeshRenderer(const UPVData* Data, const FManagedArray
  
 			OutBounds = OutBounds + DynamicMeshComponent->CalcLocalBounds();
 		}
+	}
+}
+
+namespace
+{
+	// One-hot RGB encoding so the exact same baked colors serve both the debug view's flat-color materialless
+	// render and (decoded back) the per-part filtering below - avoids re-deriving per-vertex provenance twice.
+	FLinearColor GetMeshPartTypeColor(EPVMeshPartType InPartType)
+	{
+		switch (InPartType)
+		{
+		case EPVMeshPartType::Imported:	return FLinearColor::Red;
+		case EPVMeshPartType::Blend:		return FLinearColor::Blue;
+		case EPVMeshPartType::Generated:
+		default:							return FLinearColor::Green;
+		}
+	}
+
+	EPVMeshPartType GetMeshPartTypeFromColor(const FVector4f& InColor)
+	{
+		if (InColor.X > 0.5f)
+		{
+			return EPVMeshPartType::Imported;
+		}
+		if (InColor.Z > 0.5f)
+		{
+			return EPVMeshPartType::Blend;
+		}
+		return EPVMeshPartType::Generated;
+	}
+
+	EPVMeshPartType GetFacePartType(EPVMeshPartType InPartTypeA, EPVMeshPartType InPartTypeB, EPVMeshPartType InPartTypeC)
+	{
+		if (InPartTypeA == EPVMeshPartType::Blend || InPartTypeB == EPVMeshPartType::Blend || InPartTypeC == EPVMeshPartType::Blend)
+		{
+			return EPVMeshPartType::Blend;
+		}
+		if (InPartTypeA == EPVMeshPartType::Imported && InPartTypeB == EPVMeshPartType::Imported && InPartTypeC == EPVMeshPartType::Imported)
+		{
+			return EPVMeshPartType::Imported;
+		}
+		return EPVMeshPartType::Generated;
+	}
+}
+
+void FPVDataVisualization::MeshImportedOnlyRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+                                                      FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
+{
+	MeshPartsRenderer(Data, InCollection, InOutParams, OutBounds, Settings, EPVMeshPartType::Imported);
+}
+
+void FPVDataVisualization::MeshGeneratedOnlyRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+                                                      FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
+{
+	MeshPartsRenderer(Data, InCollection, InOutParams, OutBounds, Settings, EPVMeshPartType::Generated);
+}
+
+void FPVDataVisualization::MeshBlendOnlyRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+                                                      FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
+{
+	MeshPartsRenderer(Data, InCollection, InOutParams, OutBounds, Settings, EPVMeshPartType::Blend);
+}
+
+void FPVDataVisualization::MeshPartsDebugColorRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+                                                      FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
+{
+	MeshPartsRenderer(Data, InCollection, InOutParams, OutBounds, Settings, {});
+}
+
+void FPVDataVisualization::MeshPartsRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+                                                      FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings, TOptional<EPVMeshPartType> FilterType)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::MeshPartsRenderer);
+
+	// Baking per-vertex provenance into a "Color" copy lets the conversion carry it into the FDynamicMesh3
+	// color overlay, surviving any vertex splitting, instead of re-deriving a vertex-id remap ourselves.
+	FManagedArrayCollection ColoredCollection = InCollection;
+	{
+		const TManagedArray<uint8>* PartTypes = ColoredCollection.HasAttribute(PV::AttributeNames::MeshPartType, FGeometryCollection::VerticesGroup)
+			? &ColoredCollection.GetAttribute<uint8>(PV::AttributeNames::MeshPartType, FGeometryCollection::VerticesGroup)
+			: nullptr;
+
+		TManagedArray<FLinearColor>& Colors = ColoredCollection.AddAttribute<FLinearColor>(FGeometryCollection::ColorAttribute, FGeometryCollection::VerticesGroup);
+		for (int32 VertexIndex = 0; VertexIndex < Colors.Num(); ++VertexIndex)
+		{
+			const EPVMeshPartType PartType = PartTypes ? static_cast<EPVMeshPartType>((*PartTypes)[VertexIndex]) : EPVMeshPartType::Generated;
+			Colors[VertexIndex] = GetMeshPartTypeColor(PartType);
+		}
+	}
+
+	TArray<UMaterialInterface*> Materials;
+	const bool bHasMaterialPaths = InCollection.HasAttribute("MaterialPath", FGeometryCollection::MaterialGroup);
+	if (FilterType.IsSet())
+	{
+		if (bHasMaterialPaths)
+		{
+			const TManagedArray<FString>& MaterialPaths = InCollection.GetAttribute<FString>("MaterialPath", FGeometryCollection::MaterialGroup);
+			for (const FString& MaterialPath : MaterialPaths.GetConstArray())
+			{
+				Materials.Add(LoadObject<UMaterialInterface>(nullptr, MaterialPath, {}, LOAD_NoWarn | LOAD_Quiet));
+			}
+		}
+	}
+	else
+	{
+		// Debug view: no real materials, just the engine's built-in vertex-color material reading the colors
+		// baked above - same material the viewport's "Vertex Color" view mode uses.
+		UMaterialInterface* DebugMaterial = LoadObject<UMaterialInterface>(
+			nullptr, TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const int32 NumMaterialSlots = bHasMaterialPaths
+			? FMath::Max(1, InCollection.GetAttribute<FString>("MaterialPath", FGeometryCollection::MaterialGroup).Num())
+			: 1;
+		Materials.Init(DebugMaterial, NumMaterialSlots);
+	}
+
+	UE::Geometry::FGeometryCollectionToDynamicMeshes Converter;
+	Converter.Init(ColoredCollection, {});
+	for (const auto& MeshInfo : Converter.Meshes)
+	{
+		FDynamicMesh3* DynamicMesh = MeshInfo.Mesh.Get();
+		if (!DynamicMesh->VertexCount())
+		{
+			continue;
+		}
+
+		if (FilterType.IsSet())
+		{
+			const UE::Geometry::FDynamicMeshColorOverlay* ColorOverlay = DynamicMesh->Attributes() ? DynamicMesh->Attributes()->PrimaryColors() : nullptr;
+			TArray<int32> TrianglesToRemove;
+			for (const int32 TriangleID : DynamicMesh->TriangleIndicesItr())
+			{
+				EPVMeshPartType FacePartType = EPVMeshPartType::Generated;
+				if (ColorOverlay && ColorOverlay->IsSetTriangle(TriangleID))
+				{
+					const UE::Geometry::FIndex3i ColorElementIDs = ColorOverlay->GetTriangle(TriangleID);
+					FacePartType = GetFacePartType(
+						GetMeshPartTypeFromColor(ColorOverlay->GetElement(ColorElementIDs.A)),
+						GetMeshPartTypeFromColor(ColorOverlay->GetElement(ColorElementIDs.B)),
+						GetMeshPartTypeFromColor(ColorOverlay->GetElement(ColorElementIDs.C)));
+				}
+
+				if (FacePartType != FilterType.GetValue())
+				{
+					TrianglesToRemove.Add(TriangleID);
+				}
+			}
+
+			for (const int32 TriangleID : TrianglesToRemove)
+			{
+				DynamicMesh->RemoveTriangle(TriangleID);
+			}
+
+			if (!DynamicMesh->TriangleCount())
+			{
+				continue;
+			}
+		}
+
+		TObjectPtr<UDynamicMeshComponent> DynamicMeshComponent = NewObject<UDynamicMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		DynamicMeshComponent->SetMesh(MoveTemp(*DynamicMesh));
+		DynamicMeshComponent->SetTangentsType(EDynamicMeshComponentTangentsMode::AutoCalculated);
+		DynamicMeshComponent->ConfigureMaterialSet(Materials);
+		DynamicMeshComponent->UpdateBounds();
+
+		InOutParams.ManagedResources.Add(DynamicMeshComponent);
+		InOutParams.Scene->AddComponent(DynamicMeshComponent, FTransform::Identity);
+
+		OutBounds = OutBounds + DynamicMeshComponent->CalcLocalBounds();
 	}
 }
 
@@ -917,6 +1094,8 @@ void FPVDataVisualization::GrafterPaletteGridRenderer(const UPVData* InData, con
 	UMaterial* BackgroundMat = LoadObject<UMaterial>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/TextBackgroundMat.TextBackgroundMat"));
 	UMaterialInterface* TextMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/GridVisualizationTextMaterial_Inst.GridVisualizationTextMaterial_Inst"));
 	
+	// Palette entries are the base UPVData (a graft can be a bare skeleton or an imported mesh); this
+	// visualization only reads each entry's skeleton collection, so the base type is sufficient.
 	const TArray<TObjectPtr<UPVData>>& Elements = Data->GetGrowthDataElements();
 	FBox MaxSkeletonBounds(ForceInit);
 	float MaxSkeletonHeight = 0.0f;

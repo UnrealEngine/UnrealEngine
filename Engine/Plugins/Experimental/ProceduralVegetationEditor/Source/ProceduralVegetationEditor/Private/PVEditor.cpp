@@ -10,9 +10,12 @@
 #include "EngineAnalytics.h"
 #include "InteractiveToolManager.h"
 #include "PackagesDialog.h"
+#include "PCGDataVisualization.h"
+#include "PCGDataVisualizationRegistry.h"
 #include "PCGDefaultExecutionSource.h"
 #include "PCGEditorCommands.h"
 #include "PCGEditorTabFactories.h"
+#include "PCGModule.h"
 #include "ProceduralVegetation.h"
 #include "ProceduralVegetationEditorModule.h"
 #include "PVEditorCommands.h"
@@ -426,6 +429,7 @@ TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget(int32 Index)
 		// ViewportModeManagers[Index] is guaranteed valid for index 0 (set by CreateEditorModeManager).
 		FAssetEditorModeManager* ModeManager = GetViewportModeManager(Index);
 		EditorViewport = ViewportWidget = SNew(SPVEditorViewport).ModeTools(ModeManager);
+		EditorViewport->OnOutputPinSelected.BindSP(this, &FPVEditor::OnOutputPinSelected);
 
 		ModeManager->SetPreviewScene(ViewportWidget->GetAdvancedPreviewScene());
 		ModeManager->SetSupportsViewportITF(true);
@@ -564,6 +568,13 @@ void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
 		}
 	}
 
+	if (EditorViewport.IsValid())
+	{
+		EditorViewport->SetSelectablePins(
+			PV::Graph::GetSelectablePinsForNode(InNode->GetPCGNode()),
+			PV::Graph::GetOutPinFromNode(InNode->GetPCGNode()));
+	}
+
 	SetNodeBeingInspected(InNode);
 }
 
@@ -577,6 +588,7 @@ void FPVEditor::ClearInspection()
 	const TObjectPtr<UPCGEditorGraphNodeBase> PreviouslyInspectedNode = NodeBeingInspected;
 	NodeBeingInspected = nullptr;
 	CollectionBeingInspected = nullptr;
+	SelectedOutputPin = nullptr;
 
 	if (PreviouslyInspectedNode && PreviouslyInspectedNode->GetPCGNode() && PreviouslyInspectedNode->GetPCGNode()->GetSettings())
 	{
@@ -664,23 +676,65 @@ bool FPVEditor::IsInspectedNodeStale() const
 void FPVEditor::SetNodeBeingInspected(const TObjectPtr<UPCGEditorGraphNodeBase> InNode)
 {
 	NodeBeingInspected = InNode;
+	SelectedOutputPin = nullptr;
 	SetNodeInspected(NodeBeingInspected, true);
-	
+
 	UpdateInspectedCollection();
 	UpdateStats();
+}
+
+UPCGPin* FPVEditor::GetInspectedOutputPin()
+{
+	if (UPCGPin* OverridePin = SelectedOutputPin.Get())
+	{
+		return OverridePin;
+	}
+
+	return GetOutPinFromNode(GetNodeBeingInspected());
+}
+
+void FPVEditor::RefreshViewportForInspectedPin()
+{
+	// Overrides only: for the default pin, FPCGEditor's own hidden attribute-list-view widget refreshes this viewport
+	// on a deferred tick, which would clobber a synchronous SetupScene made here and leave the viewport empty.
+	if (!NodeBeingInspected || !EditorViewport.IsValid() || !SelectedOutputPin.IsValid())
+	{
+		return;
+	}
+
+	const UPVData* const Data = GetDataFromPin(GetInspectedOutputPin());
+	if (!Data)
+	{
+		return;
+	}
+
+	const FPCGDataVisualizationRegistry& DataVisualizationRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
+	if (const IPCGDataVisualization* DataVisualization = DataVisualizationRegistry.GetDataVisualization(Data->GetClass()))
+	{
+		const UPCGNode* const PCGNode = NodeBeingInspected->GetPCGNode();
+		const UPCGSettingsInterface* const SettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+		EditorViewport->SetupScene(TArray<UObject*>{}, DataVisualization->GetViewportSetupFunc(SettingsInterface, Data));
+	}
+}
+
+void FPVEditor::OnOutputPinSelected(UPCGPin* InPin)
+{
+	SelectedOutputPin = InPin;
+	RefreshViewportForInspectedPin();
 }
 
 void FPVEditor::UpdateInspectedCollection()
 {
 	if (NodeBeingInspected)
 	{
-		if (const UPVData* const Data = GetDataFromPin(GetOutPinFromNode(GetNodeBeingInspected())))
+		if (const UPVData* const Data = GetDataFromPin(GetInspectedOutputPin()))
 		{
 			CollectionBeingInspected = Data->GetSharedCollection();
 		}
 	}
 
 	UpdateCollectionSpreadSheet();
+	RefreshViewportForInspectedPin();
 }
 
 void FPVEditor::UpdateCollectionSpreadSheet()

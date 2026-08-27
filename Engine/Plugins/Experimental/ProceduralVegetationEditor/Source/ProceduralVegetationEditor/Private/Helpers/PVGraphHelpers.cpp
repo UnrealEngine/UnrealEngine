@@ -71,6 +71,25 @@ namespace PV::Graph
 		return DefaultPin;
 	}
 
+	TArray<TObjectPtr<UPCGPin>> GetSelectablePinsForNode(const UPCGNode* InNode)
+	{
+		TArray<TObjectPtr<UPCGPin>> SelectablePins;
+		if (!InNode)
+		{
+			return SelectablePins;
+		}
+
+		for (const TObjectPtr<UPCGPin>& Pin : InNode->GetOutputPins())
+		{
+			if (Pin && !Pin->Properties.bInvisiblePin && !Pin->Properties.IsDatalessPin())
+			{
+				SelectablePins.Add(Pin);
+			}
+		}
+
+		return SelectablePins;
+	}
+
 	UPCGPin* GetUpstreamPin(UPCGPin* InPin)
 	{
 		return (InPin && InPin->Edges.Num())

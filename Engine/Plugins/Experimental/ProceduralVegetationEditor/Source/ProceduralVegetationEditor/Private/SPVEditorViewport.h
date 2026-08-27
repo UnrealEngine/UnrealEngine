@@ -13,6 +13,9 @@
 #include "SPVEditorViewport.generated.h"
 
 class IPVRenderSettings;
+class UPCGPin;
+
+DECLARE_DELEGATE_OneParam(FOnOutputPinSelected, UPCGPin*);
 
 UENUM()
 enum class EPVVisualizationMode : uint8
@@ -29,6 +32,10 @@ enum class EPVVisualizationMode : uint8
 	FoliageAttachmentMesh			UMETA(DisplayName = "Foliage attachments + Mesh"),
 	BonesMesh						UMETA(DisplayName = "Bones + Mesh"),
 	GraftsGrid						UMETA(DisplayName = "Grafts grid"),
+	MeshImportedOnly				UMETA(DisplayName = "Mesh - Imported only"),
+	MeshGeneratedOnly				UMETA(DisplayName = "Mesh - Generated only"),
+	MeshBlendOnly					UMETA(DisplayName = "Mesh - Blend only"),
+	MeshPartsDebugColor			UMETA(DisplayName = "Mesh - Parts Debug Color"),
 	BoundingBoxOnly					UMETA(Hidden, DisplayName = "Bounding Box Only")
 };
 
@@ -79,10 +86,17 @@ public:
 	void Construct(const FArguments& InArgs);
 	FToolMenuEntry CreateSettingsToolbarMenu();
 	FToolMenuEntry CreateVisualizationModeToolbarMenu();
+	FToolMenuEntry CreateOutputPinToolbarMenu();
 	void CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMenu);
 
 	void OnNodeInspectionChanged(IPVRenderSettings* InSettings);
 	void ClearNodeInspection();
+
+	/** Populates the "Output Pin" toolbar selector. InDefaultPin is preselected when no override is active. */
+	void SetSelectablePins(const TArray<TObjectPtr<UPCGPin>>& InPins, UPCGPin* InDefaultPin);
+
+	/** Broadcast when the user picks a different pin from the "Output Pin" toolbar selector. */
+	FOnOutputPinSelected OnOutputPinSelected;
 
 	void SetOverlayText(const FText& CurrentlyLockedNodeName = FText::GetEmpty());
 	void PopulateStatsOverlayText(const TArrayView<FText> TextItems);
@@ -138,7 +152,11 @@ private:
 	EPVVisualizationMode CurrentVisualizationMode = EPVVisualizationMode::Default;
 	IPVRenderSettings* InspectedNodeSettings = nullptr;
 
+	TArray<TWeakObjectPtr<UPCGPin>> SelectablePins;
+	TWeakObjectPtr<UPCGPin> CurrentOutputPin;
+
 	void OnVisualizationModeChanged(EPVVisualizationMode InMode);
+	void OnOutputPinChanged(TWeakObjectPtr<UPCGPin> InPin);
 
 	bool bFocusOnNextUpdate = true;
 	
