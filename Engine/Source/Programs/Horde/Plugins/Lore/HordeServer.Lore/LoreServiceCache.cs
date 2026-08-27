@@ -632,11 +632,8 @@ namespace HordeServer.VersionControl.Lore
 				// The lower end disqualifies for the plain reason that those commits were never
 				// replicated. Serving the covered part here and the rest live would mean merging two
 				// ordered streams, which is not worth it for a range that is by definition unusual.
-				bool covered =
-					minOrder.HasValue && minOrder.Value >= streamState.MinCommitOrder &&
-					maxOrder.HasValue && maxOrder.Value <= streamState.MaxCommitOrder;
-
-				if (!covered)
+				if (minOrder is not int minOrderValue || minOrderValue < streamState.MinCommitOrder ||
+					maxOrder is not int maxOrderValue || maxOrderValue > streamState.MaxCommitOrder)
 				{
 					await foreach (ICommit commit in base.FindAsync(minCommitId, includeMinCommit, maxCommitId, includeMaxCommit, maxResults, tags, sortOrder, cancellationToken))
 					{
@@ -648,12 +645,12 @@ namespace HordeServer.VersionControl.Lore
 				FilterDefinition<CachedLoreCommitDoc> filter = Builders<CachedLoreCommitDoc>.Filter.Eq(x => x.StreamId, StreamConfig.Id);
 
 				filter &= includeMinCommit
-					? Builders<CachedLoreCommitDoc>.Filter.Gte(x => x.CommitOrder, minOrder.Value)
-					: Builders<CachedLoreCommitDoc>.Filter.Gt(x => x.CommitOrder, minOrder.Value);
+					? Builders<CachedLoreCommitDoc>.Filter.Gte(x => x.CommitOrder, minOrderValue)
+					: Builders<CachedLoreCommitDoc>.Filter.Gt(x => x.CommitOrder, minOrderValue);
 
 				filter &= includeMaxCommit
-					? Builders<CachedLoreCommitDoc>.Filter.Lte(x => x.CommitOrder, maxOrder.Value)
-					: Builders<CachedLoreCommitDoc>.Filter.Lt(x => x.CommitOrder, maxOrder.Value);
+					? Builders<CachedLoreCommitDoc>.Filter.Lte(x => x.CommitOrder, maxOrderValue)
+					: Builders<CachedLoreCommitDoc>.Filter.Lt(x => x.CommitOrder, maxOrderValue);
 
 				if (tags != null && tags.Count > 0)
 				{
