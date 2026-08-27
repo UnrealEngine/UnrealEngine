@@ -80,10 +80,6 @@ class TStaticBitArray
 {
 	typedef uint64 WordType;
 
-	struct FBoolType;
-	typedef int32* FBoolType::* UnspecifiedBoolType;
-	typedef float* FBoolType::* UnspecifiedZeroType;
-
 public:
 
 	/** Minimal initialization constructor */
@@ -223,7 +219,7 @@ public:
 	[[nodiscard]] friend inline TStaticBitArray<NumBits> operator|(const TStaticBitArray<NumBits>& A, const TStaticBitArray<NumBits>& B)
 	{
 		// is not calling |= because doing it in here has less LoadHitStores and is therefore faster.
-		TStaticBitArray Results(0);
+		TStaticBitArray Results;
 
 		const WordType* RESTRICT APtr = (const WordType* RESTRICT)A.Words;
 		const WordType* RESTRICT BPtr = (const WordType* RESTRICT)B.Words;
@@ -238,7 +234,7 @@ public:
 	[[nodiscard]] friend inline TStaticBitArray<NumBits> operator&(const TStaticBitArray<NumBits>& A, const TStaticBitArray<NumBits>& B)
 	{
 		// is not calling &= because doing it in here has less LoadHitStores and is therefore faster.
-		TStaticBitArray Results(0);
+		TStaticBitArray Results;
 
 		const WordType* RESTRICT APtr = (const WordType* RESTRICT)A.Words;
 		const WordType* RESTRICT BPtr = (const WordType* RESTRICT)B.Words;
@@ -386,12 +382,6 @@ private:
 	static_assert(NumBitsPerWord == (1u << NumBitsPerWordLog2), "Update NumBitsPerWordLog2 to reflect WordType");
 	static constexpr uint32 NumWords = ((NumBits + NumBitsPerWord - 1) & ~(NumBitsPerWord - 1)) / NumBitsPerWord;
 	WordType Words[NumWords];
-
-	// Helper class for bool conversion
-	struct FBoolType
-	{
-		int32* Valid;
-	};
 
 	/**
 	 * Resets the bit array to a 0 value
