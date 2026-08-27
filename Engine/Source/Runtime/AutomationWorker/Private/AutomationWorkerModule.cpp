@@ -371,6 +371,11 @@ void FAutomationWorkerModule::HandleFindWorkersMessage(const FAutomationWorkerFi
 			SendWorkerFound(Context->GetSender());
 		}
 	}
+	else
+	{
+		UE_LOGF(LogAutomationWorker, Verbose, "Ignoring FindWorkersMessage from %ls: SessionId %ls (expected %ls)",
+			*Context->GetSender().ToString(), *Message.SessionId.ToString(), *FApp::GetSessionId().ToString());
+	}
 }
 
 
