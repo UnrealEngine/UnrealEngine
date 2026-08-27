@@ -23,5 +23,7 @@ public class AudioCQTests : ModuleRules
 					"SoundFieldRendering",
 				 }
 			);
+
+		PrivateIncludePathModuleNames.Add("TargetPlatform");
 	}
 }
