@@ -23,6 +23,50 @@ namespace uba
 
 	u8 g_emptyMemory;
 
+	SharedMemoryBuffer::~SharedMemoryBuffer()
+	{
+		Reset();
+	}
+
+	SharedMemoryBuffer::SharedMemoryBuffer(SharedMemoryBuffer&& other) noexcept
+	: slices(std::move(other.slices))
+	, size(other.size)
+	, m_allocator(other.m_allocator)
+	, m_handle(other.m_handle)
+	{
+		other.size = 0;
+		other.m_allocator = nullptr;
+		other.m_handle = {};
+	}
+
+	SharedMemoryBuffer& SharedMemoryBuffer::operator=(SharedMemoryBuffer&& other) noexcept
+	{
+		if (this == &other)
+			return *this;
+		Reset();
+		slices = std::move(other.slices);
+		size = other.size;
+		m_allocator = other.m_allocator;
+		m_handle = other.m_handle;
+		other.size = 0;
+		other.m_allocator = nullptr;
+		other.m_handle = {};
+		return *this;
+	}
+
+	void SharedMemoryBuffer::Reset()
+	{
+		slices.clear();
+		size = 0;
+		if (!m_allocator)
+			return;
+		SharedMemoryAllocator* allocator = m_allocator;
+		SharedMemoryHandle handle = m_handle;
+		m_allocator = nullptr;
+		m_handle = {};
+		allocator->ReleaseHandle(handle);
+	}
+
 	const u8* SharedMemoryBuffer::GetMemory(u64 offset, u64 memorySize) const
 	{
 		if (offset + memorySize < offset || offset + memorySize > size)
@@ -465,23 +509,27 @@ namespace uba
 
 	bool SharedMemoryAllocator::GetMemoryBuffer(SharedMemoryBuffer& out, SharedMemoryHandle handle, u64 offset, u64 size)
 	{
-		out.slices.clear();
-		out.size = 0;
+		out.Reset();
 		if (!handle.internalHandle || IsExternalMapping(handle))
 			return false;
 
+		if (!DuplicateHandle(handle, TC("SharedMemoryBuffer")).IsValid())
+			return false;
+
 		auto& h = GetHandle(handle);
-		UBA_REF_COUNT(GetMemoryBuffer);
+		out.m_allocator = this;
+		out.m_handle = handle;
+		auto fail = [&out]() { out.Reset(); return false; };
 
 		u64 totalSize = 0;
 		for (const Slice& slice : h.slices)
 			totalSize += slice.size;
 		if (offset > totalSize)
-			return false;
+			return fail();
 		if (size == ~0ull)
 			size = totalSize - offset;
 		if (size > totalSize - offset)
-			return false;
+			return fail();
 
 		u64 left = size;
 		for (const Slice& slice : h.slices)
@@ -504,7 +552,9 @@ namespace uba
 			if (!left)
 				break;
 		}
-		return !left;
+		if (left)
+			return fail();
+		return true;
 	}
 
 	bool SharedMemoryAllocator::WriteMemory(SharedMemoryHandle handle, const void* source, u64 size, u64 offset)

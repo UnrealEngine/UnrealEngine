@@ -15,6 +15,7 @@ namespace uba
 {
 	class Logger;
 	class Trace;
+	class SharedMemoryAllocator;
 	struct BinaryWriter;
 	struct FileMappingBackend;
 
@@ -22,11 +23,24 @@ namespace uba
 
 	struct SharedMemoryBuffer
 	{
+		SharedMemoryBuffer() = default;
+		~SharedMemoryBuffer();
+		SharedMemoryBuffer(const SharedMemoryBuffer&) = delete;
+		SharedMemoryBuffer& operator=(const SharedMemoryBuffer&) = delete;
+		SharedMemoryBuffer(SharedMemoryBuffer&& other) noexcept;
+		SharedMemoryBuffer& operator=(SharedMemoryBuffer&& other) noexcept;
+
 		struct Slice { const u8* data; u64 size; };
 		const u8* GetMemory(u64 offset, u64 size) const;
 		bool ReadMemory(void* destination, u64 offset, u64 size) const;
+		void Reset();
 		Vector<Slice> slices;
 		u64 size = 0;
+
+	private:
+		friend class SharedMemoryAllocator;
+		SharedMemoryAllocator* m_allocator = nullptr;
+		SharedMemoryHandle m_handle;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -82,6 +96,7 @@ namespace uba
 		void UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size);
 
 	private:
+		friend struct SharedMemoryBuffer;
 		struct InternalHandle;
 		struct Slice;
 
