@@ -6,6 +6,8 @@
 #include "Containers/Map.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Math/Transform.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 namespace UE::Anim
@@ -37,7 +39,7 @@ struct FAnimationEvaluationTask
  * finally up to date.
 */
 	
-struct FAnimationEvaluator
+struct FAnimationEvaluator : public TSharedFromThis<FAnimationEvaluator>
 {
 	FAnimationEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent);
 	~FAnimationEvaluator();
@@ -58,7 +60,9 @@ struct FAnimationEvaluator
 
 	/** Adds a post-evaluation task to this evaluator if it has not already been added (returns true if added). */
 	bool AddPostEvaluationTask(const FAnimationEvaluationTask& InTask);
-	
+
+	static CONSTRAINTS_API TSharedRef<const FAnimationEvaluator> GetInvalid();
+
 private:
 
 	FAnimationEvaluator() = default;
@@ -83,6 +87,7 @@ private:
 	FAnimationEvaluationContext Context;
 	FDelegateHandle OnBoneTransformsFinalizedHandle;
 	TMap<FGuid, FAnimationEvaluationTask> PostEvaluationTasks;
+	bool bIsEvaluating = false;
 };
 
 /**
@@ -104,22 +109,24 @@ public:
 	 * Returns and up-to-date evaluator to be queried.
 	 * Note that calling this function will actually evaluate the animation if the evaluator has been previously dirtied.
 	 */
-	const FAnimationEvaluator& GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent);
-	
+	TSharedRef<const FAnimationEvaluator> GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent);
+
 	/**
 	 * Returns and up-to-date evaluator to be queried and adds the post-evaluation task if it has not already been added.
 	 * Note that calling this function will actually evaluate the animation and the post-evaluation tasks if the evaluator has been previously dirtied.
 	 */
-	const FAnimationEvaluator& GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent, const FAnimationEvaluationTask& InTask);
-	
+	TSharedRef<const FAnimationEvaluator> GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent, const FAnimationEvaluationTask& InTask);
+
 	/**
 	 * Returns the evaluator related to InSkeletalMeshComponent if any or an invalid one otherwise.
-	 * Note that calling this function won't update the evaluator so make sure to use FAnimationEvaluator::IsValid after calling that function.  
+	 * Note that calling this function won't update the evaluator so make sure to use FAnimationEvaluator::IsValid after calling that function.
 	 */
-	const FAnimationEvaluator& FindEvaluator(const USkeletalMeshComponent* InSkeletalMeshComponent) const;
+	TSharedRef<const FAnimationEvaluator> FindEvaluator(const USkeletalMeshComponent* InSkeletalMeshComponent) const;
 
 private:
 	FAnimationEvaluationCache() = default;
+
+	TSharedPtr<FAnimationEvaluator> FindOrCreateEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent, bool& bOutCreated);
 
 	/** Listen to the constraint manager notification to avoid keeping useless or invalid data. */
 	void RegisterNotifications();
@@ -128,7 +135,7 @@ private:
 	void UnregisterNotifications();
 
 	/** List of connected skeletal mesh components and animation evaluators. */
-	TMap<USkeletalMeshComponent*, TUniquePtr<FAnimationEvaluator>> PerSkeletalMeshEvaluator;
+	TMap<FObjectKey, TSharedPtr<FAnimationEvaluator>> PerSkeletalMeshEvaluator;
 
 	FDelegateHandle ConstraintsNotificationHandle;
 };
