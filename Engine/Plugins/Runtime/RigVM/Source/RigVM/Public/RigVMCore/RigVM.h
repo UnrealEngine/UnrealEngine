@@ -15,7 +15,9 @@
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "RigVMByteCode.h"
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMCore/RigVMFunction.h"
@@ -756,9 +758,9 @@ public:
 	// Sets the external variables instance data required for execution
 	virtual void SetExternalVariablesInstanceData(FRigVMExtendedExecuteContext& Context, const TArray<FRigVMExternalVariable>& InExternalVariables, bool bAllowNullMemory = false)
 	{
-		// The instance data itself lives on the context, but this reads the VM-owned defs to validate and
-		// pair against, so it has to be consistent with whoever is rewriting them.
-		UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+		// Exclusive, not shared: the checks below pair each VM-owned def against the incoming variable, so
+		// a def rewrite landing mid-loop would leave the context half-paired.
+		UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
 
 		const int32 NumExternalVariables = InExternalVariables.Num();
 		check(ExternalVariables.Num() == NumExternalVariables);
@@ -785,7 +787,7 @@ public:
 		check(bAllowNullMemory || InExternalVariable.GetMemory() != nullptr);
 
 		// ExternalVariables is VM-owned state that Initialize reads while building the handle cache.
-		UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+		UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
 
 		const int32 VariableIndex = ExternalVariables.Add(InExternalVariable);
 		Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(const_cast<uint8*>(InExternalVariable.GetMemory())));
@@ -1109,29 +1111,13 @@ protected:
 	FTransactionallySafeCriticalSection ResolveFunctionsMutex;
 	mutable FTransactionallySafeCriticalSection CreateLocalizedRegistryMutex;
 
-	// Serializes Initialize against itself and against the external variable accessors that can overlap
-	// with it: SetExternalVariableDefs, ClearExternalVariables, SetExternalVariablesInstanceData and
-	// AddExternalVariable.
-	//
-	// A URigVM is shared by every host built from one asset (URigVMRuntimeAsset::InitializeInstance hands out
-	// the asset's VM pointer), so the state Initialize rebuilds - FirstHandleForInstruction,
-	// MemoryHandleCount, PreCachedMemoryHandles / PreCachedMemoryHandlesMemoryType, LazyBranches and
-	// ExternalVariables - is rebuilt once per instance even though the contents are identical for all of
-	// them. Instances can be created from worker threads, and the per-instance
-	// FRigVMExtendedExecuteContext offers no protection for VM-owned state: without this, two instances
-	// initializing at once tear FirstHandleForInstruction apart mid-rebuild.
-	//
-	// This is not a general ownership claim over those members. Two known gaps, both predating this mutex
-	// and neither addressed by it:
-	//
-	//  - ExternalPropertyPaths is public, and RefreshExternalPropertyPaths is called from several sites in
-	//    RigVM.cpp, RigVMCompiler and RigVMCodeConverter that do not take this lock. Cached handles hold
-	//    raw FRigVMPropertyPath* into it, so they are unprotected against a concurrent refresh.
-	//  - The wholesale copy path (CopyFrom / CopyExternalVariableDefs) replaces ExternalVariables and the
-	//    memory storages without taking this lock. It runs at load and duplicate time, where it is not
-	//    expected to overlap with instance initialization, and locking one line of it would only give a
-	//    false sense of safety.
-	mutable FTransactionallySafeCriticalSection SharedCacheMutex;
+	// Guards the caches Initialize rebuilds - FirstHandleForInstruction, MemoryHandleCount,
+	// PreCachedMemoryHandles, LazyBranches, ExternalVariables - against the readers in ExecuteVM. One VM
+	// is shared by every host built from one asset, so one instance's rebuild lands under another's
+	// evaluation. Writers take it exclusively, a root ExecuteVM shared; root only, as it is not recursive
+	// and InvokeEntry recurses. Does not cover RefreshExternalPropertyPaths or CopyFrom /
+	// CopyExternalVariableDefs, which run at load and compile time.
+	mutable FTransactionallySafeRWLock SharedCacheMutex;
 
 	friend class URigVMCompiler;
 	friend struct FRigVMCompilerWorkData;

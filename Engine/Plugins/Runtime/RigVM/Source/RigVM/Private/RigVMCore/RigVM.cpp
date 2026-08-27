@@ -1369,7 +1369,7 @@ void URigVM::CheckSharedCacheLockHeld() const
 
 void URigVM::InvalidateCachedMemory(FRigVMExtendedExecuteContext& Context)
 {
-	UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
 	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
 
 	InvalidateCachedMemory_Internal();
@@ -1703,7 +1703,7 @@ bool URigVM::Initialize(FRigVMExtendedExecuteContext& Context)
 		ensureMsgf(Context.ExecutingThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("RigVM::Initialize from multiple threads (%d and %d)"), Context.ExecutingThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
 	}
 
-	UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
 	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
 
 	return Initialize_NoLock(Context);
@@ -1766,6 +1766,18 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 {
 	// if this the first entry being executed - get ready for execution
 	const bool bIsRootEntry = Context.EntriesBeingExecuted.IsEmpty();
+
+	// The VM is shared by every host built from one asset, and Initialize rebuilds the caches read below
+	// while executing threads still hold raw interior pointers into them. Shared, so instances of one
+	// asset keep evaluating in parallel; only a rebuild excludes them.
+	//
+	// Root entry only: InvokeEntry recurses into this function on the same thread and the lock is not
+	// recursive. EntriesBeingExecuted is pushed after the test above, so nested calls skip the acquire.
+	TOptional<UE::TReadScopeLock<FTransactionallySafeRWLock>> SharedCacheReadLock;
+	if (bIsRootEntry)
+	{
+		SharedCacheReadLock.Emplace(SharedCacheMutex);
+	}
 
 	TGuardValue<FName> EntryNameGuard(Context.CurrentEntryName, InEntryName);
 	TGuardValue<bool> RootEntryGuard(Context.bCurrentlyRunningRootEntry, bIsRootEntry);
@@ -2809,7 +2821,7 @@ ERigVMExecuteResult URigVM::ExecuteBranch(FRigVMExtendedExecuteContext& Context,
 
 void URigVM::ClearExternalVariables(FRigVMExtendedExecuteContext& Context)
 {
-	UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
 	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
 
 	ClearExternalVariables_NoLock(Context);
@@ -2852,7 +2864,7 @@ FRigVMExternalVariable URigVM::GetExternalVariableByName(const FRigVMExtendedExe
 
 void URigVM::SetExternalVariableDefs(const TArray<FRigVMExternalVariable>& InExternalVariables)
 {
-	UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
 	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
 
 	SetExternalVariableDefs_NoLock(InExternalVariables);
