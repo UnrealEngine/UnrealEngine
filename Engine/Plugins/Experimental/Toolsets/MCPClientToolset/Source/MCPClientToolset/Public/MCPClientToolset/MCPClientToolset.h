@@ -177,11 +177,12 @@ private:
 		return (ExpiresAt - RefreshWindow) <= Now;
 	}
 
-	// True iff BOTH signals match: HTTP 404 and JSON-RPC error code -32000. Either alone is
-	// ambiguous (404 can be a path typo; -32000 with 200 would be a different server bug).
-	static bool IsSessionExpired(int32 ResponseCode, int32 JsonRpcErrorCode)
+	// True iff HTTP 404 is paired with either JSON-RPC -32000 or a plain-text session-not-found
+	// signal. Either alone is ambiguous: a bare 404 can be a path typo, while -32000 with a
+	// successful HTTP response is a different server error.
+	static bool IsSessionExpired(int32 ResponseCode, int32 JsonRpcErrorCode, bool bSessionNotFound)
 	{
-		return ResponseCode == 404 && JsonRpcErrorCode == -32000;
+		return ResponseCode == 404 && (JsonRpcErrorCode == -32000 || bSessionNotFound);
 	}
 
 	// True when Port is a fixed, caller-specified OAuth callback port (non-zero); 0 means auto-scan.
@@ -195,6 +196,9 @@ private:
 
 	// UTF-8-decode Body for a log line, capped to a few hundred bytes; "<no body>" when empty.
 	static FString TruncatedBodyForLog(const TArrayView<const uint8> Body);
+
+	// True when Body contains the plain-text session-expiry signal used by some MCP servers.
+	static bool BodyContainsSessionNotFound(const TArrayView<const uint8> Body);
 
 	// Pop one complete event block from the front of Buffer at the blank-line delimiter.
 	static bool ExtractSSEEventBlock(FString& Buffer, FString& OutBlock);
@@ -294,14 +298,14 @@ private:
 	void FailStdioHandshake(const FString& Stage);
 	void ShutdownStdio(); // stop tickers, kill child, join reader thread (called from the destructor)
 
-	// ---- Mid-session recovery (coalesced retry: 401 -> token refresh; 404+-32000 -> session reinit) ----
+	// ---- Mid-session recovery (coalesced retry: 401 -> token refresh; dead session -> reinit) ----
 	enum class ERetryKind : uint8 { Auth, Session };
 
-	// HTTP-completion hook. Returns true (request parked) when ResponseCode signals an auth or
-	// session failure we can recover from. Checks auth first (a session reinit sends Authorization,
-	// so a dead token must be healed first). Session retry only triggers for streamable HTTP.
+	// HTTP-completion hook. Returns true (request parked) when the response signals an auth or
+	// dead-session failure we can recover from. Checks auth first (a session reinit sends
+	// Authorization, so a dead token must be healed first). Session retry only triggers for streamable HTTP.
 	bool TryEnqueueRecoveryRetry(
-		int32 ResponseCode, int32 JsonRpcErrorCode,
+		int32 ResponseCode, int32 JsonRpcErrorCode, bool bSessionNotFound,
 		bool bAllowAuthRetry, bool bAllowSessionRetry, int32 CapturedId,
 		const FString& Method, TSharedPtr<FJsonObject> Params,
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable);

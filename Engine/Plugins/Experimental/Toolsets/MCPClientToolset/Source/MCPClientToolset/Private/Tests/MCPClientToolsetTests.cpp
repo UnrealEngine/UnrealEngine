@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "MCPClientToolset/MCPClientToolset.h"
@@ -12,6 +13,14 @@
 BEGIN_DEFINE_SPEC(FMCPClientToolsetSpec,
 	"Editor.Plugins.MCPClientToolset.MCPClientToolset",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+	static TArray<uint8> Utf8Bytes(const FString& Text)
+	{
+		FTCHARToUTF8 Converted(*Text);
+		TArray<uint8> Bytes;
+		Bytes.Append(reinterpret_cast<const uint8*>(Converted.Get()), Converted.Length());
+		return Bytes;
+	}
 
 	// Parse `Json` and return its root object. Used by the schema/result tests to inspect
 	// the helper's output structurally rather than via brittle string compare.
@@ -103,32 +112,70 @@ void FMCPClientToolsetSpec::Define()
 	});
 
 	// -------------------------------------------------------------------------
-	// Streamable HTTP session-expiry signal. Requires both 404 and JSON-RPC -32000
-	// "Session not found" so an unrelated 404 (path typo, etc.) doesn't trigger reinit.
+	// Streamable HTTP session-expiry signal. A 404 alone is not enough - a path
+	// typo would trigger a pointless reinit - so it must be paired with either
+	// JSON-RPC -32000 or a plain-text "session not found" body. Hodor returns the
+	// latter, which is why the body flag exists at all.
 	// -------------------------------------------------------------------------
+	Describe(TEXT("BodyContainsSessionNotFound"), [this]()
+	{
+		It(TEXT("matches case-insensitively across the full body"), [this]()
+		{
+			FString Body = FString::ChrN(600, TCHAR('x')) + TEXT("SeSsIoN NoT FoUnD");
+			const TArray<uint8> Bytes = Utf8Bytes(Body);
+			TestTrue(TEXT("long body marker"), FMCP::BodyContainsSessionNotFound(Bytes));
+		});
+
+		It(TEXT("rejects empty and unrelated bodies"), [this]()
+		{
+			const TArray<uint8> Empty;
+			TestFalse(TEXT("empty body"), FMCP::BodyContainsSessionNotFound(Empty));
+
+			const TArray<uint8> Bytes = Utf8Bytes(TEXT("different failure"));
+			TestFalse(TEXT("unrelated body"), FMCP::BodyContainsSessionNotFound(Bytes));
+		});
+	});
+
 	Describe(TEXT("IsSessionExpired"), [this]()
 	{
 		It(TEXT("matches 404 + -32000 together"), [this]()
 		{
-			TestTrue(TEXT("both signals"), FMCP::IsSessionExpired(404, -32000));
+			TestTrue(TEXT("both signals"), FMCP::IsSessionExpired(404, -32000, false));
+		});
+
+		It(TEXT("matches 404 + plain-text session-not-found body"), [this]()
+		{
+			// Hodor's observed response: 404 with a plain-text body, so no JSON-RPC code is parsed.
+			TestTrue(TEXT("404 + body flag"), FMCP::IsSessionExpired(404, 0, true));
+		});
+
+		It(TEXT("matches when both signals are present"), [this]()
+		{
+			TestTrue(TEXT("404 + -32000 + body flag"), FMCP::IsSessionExpired(404, -32000, true));
 		});
 
 		It(TEXT("rejects 404 with any other JSON-RPC error code"), [this]()
 		{
-			TestFalse(TEXT("404 + 0"),      FMCP::IsSessionExpired(404, 0));
-			TestFalse(TEXT("404 + -32601"), FMCP::IsSessionExpired(404, -32601)); // method not found
+			TestFalse(TEXT("404 + 0"),      FMCP::IsSessionExpired(404, 0, false));
+			TestFalse(TEXT("404 + -32601"), FMCP::IsSessionExpired(404, -32601, false)); // method not found
 		});
 
 		It(TEXT("rejects -32000 paired with any non-404 HTTP code"), [this]()
 		{
-			TestFalse(TEXT("200 + -32000"), FMCP::IsSessionExpired(200, -32000));
-			TestFalse(TEXT("500 + -32000"), FMCP::IsSessionExpired(500, -32000));
+			TestFalse(TEXT("200 + -32000"), FMCP::IsSessionExpired(200, -32000, false));
+			TestFalse(TEXT("500 + -32000"), FMCP::IsSessionExpired(500, -32000, false));
+		});
+
+		It(TEXT("rejects a session-not-found body paired with any non-404 HTTP code"), [this]()
+		{
+			TestFalse(TEXT("200 + body flag"), FMCP::IsSessionExpired(200, 0, true));
+			TestFalse(TEXT("500 + body flag"), FMCP::IsSessionExpired(500, 0, true));
 		});
 
 		It(TEXT("rejects unrelated failures"), [this]()
 		{
-			TestFalse(TEXT("0 + 0"),        FMCP::IsSessionExpired(0, 0));
-			TestFalse(TEXT("401 + 0"),      FMCP::IsSessionExpired(401, 0));
+			TestFalse(TEXT("0 + 0"),        FMCP::IsSessionExpired(0, 0, false));
+			TestFalse(TEXT("401 + 0"),      FMCP::IsSessionExpired(401, 0, false));
 		});
 	});
 

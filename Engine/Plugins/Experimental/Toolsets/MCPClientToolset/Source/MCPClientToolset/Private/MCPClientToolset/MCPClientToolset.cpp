@@ -218,6 +218,18 @@ int32 UE::ToolsetRegistry::FMCPClientToolset::ExtractJsonRpcErrorCode(const TArr
 	return static_cast<int32>(CodeDouble);
 }
 
+bool UE::ToolsetRegistry::FMCPClientToolset::BodyContainsSessionNotFound(const TArrayView<const uint8> Body)
+{
+	if (Body.Num() == 0)
+	{
+		return false;
+	}
+
+	FUTF8ToTCHAR Converted(reinterpret_cast<const ANSICHAR*>(Body.GetData()), Body.Num());
+	const FString BodyString(Converted.Length(), Converted.Get());
+	return BodyString.Contains(TEXT("session not found"), ESearchCase::IgnoreCase);
+}
+
 FString UE::ToolsetRegistry::FMCPClientToolset::TruncatedBodyForLog(const TArrayView<const uint8> Body)
 {
 	if (Body.Num() == 0)
@@ -1351,9 +1363,9 @@ void FMCPClientToolset::FireSSERequest(
 			}
 
 			const int32 ResponseCode = Response.IsValid() ? Response->GetResponseCode() : 0;
-
 			if (StrongThis->TryEnqueueRecoveryRetry(
-				ResponseCode, /*JsonRpcErrorCode=*/0, bAllowAuthRetry, /*bAllowSessionRetry=*/false,
+				ResponseCode, /*JsonRpcErrorCode=*/0, /*bSessionNotFound=*/false,
+				bAllowAuthRetry, /*bAllowSessionRetry=*/false,
 				CapturedId, Method, Params, Promise, /*bIsStreamable=*/false))
 			{
 				return;
@@ -1847,14 +1859,17 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 
 			const int32 ResponseCode = Response.IsValid() ? Response->GetResponseCode() : 0;
 
-			// Peek at the JSON-RPC error code only when the HTTP failed; session-expiry needs both
-			// signals (404 + -32000) and a 200 response is parsed for content below regardless.
+			// Parse JSON-RPC errors only for failed HTTP responses; some servers return plain text.
 			const int32 JsonRpcErrorCode = !EHttpResponseCodes::IsOk(ResponseCode)
 				? ExtractJsonRpcErrorCode(AllBytes)
 				: 0;
+			const bool bSessionNotFound = !EHttpResponseCodes::IsOk(ResponseCode)
+				? BodyContainsSessionNotFound(AllBytes)
+				: false;
 
 			if (StrongThis->TryEnqueueRecoveryRetry(
-				ResponseCode, JsonRpcErrorCode, bAllowAuthRetry, bAllowSessionRetry,
+				ResponseCode, JsonRpcErrorCode, bSessionNotFound,
+				bAllowAuthRetry, bAllowSessionRetry,
 				CapturedId, Method, Params, Promise, /*bIsStreamable=*/true))
 			{
 				return;
@@ -1966,11 +1981,11 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 }
 
 // ---------------------------------------------------------------------------
-// Mid-session recovery (coalesced 401 -> token refresh; 404+-32000 -> session reinit)
+// Mid-session recovery (coalesced 401 -> token refresh; dead session -> reinit)
 // ---------------------------------------------------------------------------
 
 bool FMCPClientToolset::TryEnqueueRecoveryRetry(
-	int32 ResponseCode, int32 JsonRpcErrorCode,
+	int32 ResponseCode, int32 JsonRpcErrorCode, bool bSessionNotFound,
 	bool bAllowAuthRetry, bool bAllowSessionRetry, int32 CapturedId,
 	const FString& Method, TSharedPtr<FJsonObject> Params,
 	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable)
@@ -1985,7 +2000,8 @@ bool FMCPClientToolset::TryEnqueueRecoveryRetry(
 	}
 
 	// Then session expiry. Only streamable HTTP carries Mcp-Session-Id, so SSE is a no-op here.
-	if (bAllowSessionRetry && bIsStreamable && IsSessionExpired(ResponseCode, JsonRpcErrorCode))
+	if (bAllowSessionRetry && bIsStreamable
+		&& IsSessionExpired(ResponseCode, JsonRpcErrorCode, bSessionNotFound))
 	{
 		PendingRequests.Remove(CapturedId);
 		EnqueueRecoveryRetry(ERetryKind::Session, Method, Params, Promise, bIsStreamable,
@@ -2123,7 +2139,7 @@ void FMCPClientToolset::BeginSessionReinitIfNeeded()
 	StreamableSessionId.Reset();
 
 	UE_LOGF(LogMCPClientToolset, Log,
-		"MCPClientToolset '%ls': session expired (404 + -32000) - reinitializing", *Config.Name);
+		"MCPClientToolset '%ls': session expired - reinitializing", *Config.Name);
 
 	TSharedPtr<FJsonObject> InitParams = MakeShared<FJsonObject>();
 	InitParams->SetStringField(TEXT("protocolVersion"), TEXT("2024-11-05"));
