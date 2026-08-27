@@ -1400,9 +1400,8 @@ namespace uba
 		{
 			Event ev(EventResetType_Manual);
 
-			// Right now we are experimenting with if we can ignore taking a lock around the entire thing and only the WSASend.
-			// Documentation is slightly unclear and network forums claim the order of data is correct even though multiple
-			// threads call WSASend and then wait on event.
+			// Serialize WSASend calls, but do not hold the lock while the operation is pending. The result query
+			// below takes a shared lock so receive teardown cannot close and recycle the socket underneath it.
 			#if UBA_USE_OVERLAPPED_SEND_WITH_LOCK
 			SCOPED_FUTEX(connection.sendLock, lock);
 			#endif
@@ -1462,6 +1461,15 @@ namespace uba
 						if (sinceStartSeconds >= DefaultNetworkSendTimeoutSeconds)
 						{
 							logger.Info(TC("SendSocket - WSASend returned timeout after 10 minutes for socket %llu (%s)"), socket.internal, hint);
+							#if !UBA_USE_OVERLAPPED_SEND_WITH_LOCK
+							lock.Enter();
+							#endif
+							if (connection.socket == socket)
+								CancelIoEx((HANDLE)ToPlatformSocket(socket), &overlapped);
+							#if !UBA_USE_OVERLAPPED_SEND_WITH_LOCK
+							lock.Leave();
+							#endif
+							ev.IsSet(); // OVERLAPPED and its event must remain alive until cancellation completes
 							return false;
 						}
 					}
@@ -1469,7 +1477,16 @@ namespace uba
 
 				DWORD bytesSent;
 				DWORD flags;
-				if (!WSAGetOverlappedResult(ToPlatformSocket(socket), &overlapped, &bytesSent, FALSE, &flags))
+				bool gotResult;
+				{
+					#if !UBA_USE_OVERLAPPED_SEND_WITH_LOCK
+					SCOPED_FUTEX_READ(connection.sendLock, resultLock);
+					if (connection.socket != socket)
+						return false;
+					#endif
+					gotResult = WSAGetOverlappedResult(ToPlatformSocket(socket), &overlapped, &bytesSent, FALSE, &flags) != FALSE;
+				}
+				if (!gotResult)
 				{
 					#if UBA_LOG_SOCKET_ERRORS
 					logger.Info(TC("WSAGetOverlappedResult - error for socket %llu: %s (%s)"), socket.internal, LastErrorToText().data, hint);
