@@ -45,8 +45,8 @@ const FTimespan HackDeltaTimeOffset(1);
 #if WITH_EDITOR
 namespace
 {
-	// File-static so the deferred-completion lambda can record analytics from a worker thread
-	// without needing to capture FImgMediaPlayer* (which may have been destroyed by then).
+	// File-static to avoid capturing FImgMediaPlayer*, which may have been destroyed by the time the
+	// RecordEvent call is made, which must be done on GameThread
 	void RecordImgMediaSourceOpenedEvent(const FImgMediaLoader& Loader)
 	{
 		if (!FEngineAnalytics::IsAvailable())
@@ -86,7 +86,14 @@ namespace
 			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)Encoding)));
 		}
 
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.ImgMediaSourceOpened"), EventAttributes);
+		// RecordEvent must be called on GameThread to avoid race conditions
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [EventAttributes = MoveTemp(EventAttributes)]()
+		{
+			if (FEngineAnalytics::IsAvailable())
+			{
+				FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.ImgMediaSourceOpened"), EventAttributes);
+			}
+		});
 	}
 }
 #endif
