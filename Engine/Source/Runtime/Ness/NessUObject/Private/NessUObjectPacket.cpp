@@ -258,6 +258,40 @@ FUObjectPacket ReadUObjectPacket(FLinkerLoad& Linker, int64 Pos)
 
 
 ////////////////////////////////////////////////////////////////////////////////
+FMemoryView FUObjectPacket::GetSchemas() const
+{
+	FMemoryView View = Toc.Find(FMagics::Schemas, *this);
+	return View.RightChop(sizeof(uint32)); // the chop skips data's leading size uint32
+}
+
+FByteReader FUObjectPacket::GetNameStream() const
+{
+	return FByteReader(Toc.Find(FMagics::Names, *this));
+}
+
+FByteReader FUObjectPacket::GetValueStream() const
+{
+	return FByteReader(Toc.Find(FMagics::Values, *this));
+}
+
+FByteReader FUObjectPacket::GetObjectMapStream() const
+{
+	return FByteReader(Toc.Find(FMagics::ObjectMap, *this));
+}
+
+FByteReader FUObjectPacket::GetDefaultInstanceStream() const
+{
+	return FByteReader(Toc.Find(FMagics::Defaults, *this));
+}
+
+FByteReader FUObjectPacket::GetPropertyBagStream() const
+{
+	return FByteReader(Toc.Find(FMagics::PropBags, *this));
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
 struct FUObjectPacketTocBase::FTocEntry
 {
 	char	Magic[3];

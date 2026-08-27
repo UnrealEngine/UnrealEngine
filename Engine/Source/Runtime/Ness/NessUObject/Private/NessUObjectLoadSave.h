@@ -136,12 +136,12 @@ public:
 
 	// Section accessors. Each returns a reader/view into the owned buffer positioned at that section.
 	// @pre ReadSectionToc has to be called before any of these accessors.
-	FMemoryView		GetSchemas() const				{ return Toc.GetSchemas(DataBegin()); }
-	FByteReader		GetNameStream() const			{ return Toc.GetNameStream(DataBegin(), DataEnd()); }
-	FByteReader		GetValueStream() const			{ return Toc.GetValueStream(DataBegin(), DataEnd()); }
-	FByteReader		GetObjectMapStream() const		{ return Toc.GetObjectMapStream(DataBegin(), DataEnd()); }
-	FByteReader		GetDefaultInstanceStream() const	{ return Toc.GetDefaultInstanceStream(DataBegin(), DataEnd()); }
-	FByteReader		GetPropertyBagStream() const		{ return Toc.GetPropertyBagStream(DataBegin(), DataEnd()); }
+	FMemoryView		GetSchemas() const;
+	FByteReader		GetNameStream() const;
+	FByteReader		GetValueStream() const;
+	FByteReader		GetObjectMapStream() const;
+	FByteReader		GetDefaultInstanceStream() const;
+	FByteReader		GetPropertyBagStream() const;
 
 private:
 					FUObjectPacket(const FUObjectPacket&) = delete;
