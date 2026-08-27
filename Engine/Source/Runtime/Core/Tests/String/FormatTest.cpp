@@ -4,6 +4,7 @@
 
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Misc/StringFormatArg.h"
 #include "Tests/TestHarnessAdapter.h"
 
 TEST_CASE_NAMED(FStringFormattingTestStaticRequirements, "System::Core::String Formatting::Static Requirements", "[Core][String][EditorContext][SmokeFilter]")
