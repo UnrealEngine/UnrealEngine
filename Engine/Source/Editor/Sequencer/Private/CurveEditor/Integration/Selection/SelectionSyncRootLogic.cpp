@@ -63,7 +63,7 @@ void FSelectionSyncRootLogic::UpdateIsolationFilter()
 		{
 			SelectionCurveEditorFilter = MakeShared<FSequencerSelectionCurveFilter>();
 		}
-		SelectionCurveEditorFilter->Update(Sequencer->GetViewModel()->GetSelection(), SequencerSettings->GetAutoExpandNodesOnSelection());
+		SelectionCurveEditorFilter->Update(Sequencer->GetViewModel()->GetSelection(), SequencerSettings->GetAutoExpandCurveEditorOnSelection());
 		CurveEditor->GetTree()->AddFilter(SelectionCurveEditorFilter);
 	}
 	// If we're not isolating to the selection (or there is no selection) remove the filter
