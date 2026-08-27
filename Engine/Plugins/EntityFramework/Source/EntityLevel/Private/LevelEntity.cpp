@@ -603,6 +603,12 @@ void ALevelEntity::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 		if (!bShouldSave)
 		{
+			// Also consider the level entity's packed entities.
+			bShouldSave = !GetLevelEntity()->GetPackedEntities().IsEmpty();
+		}
+
+		if (!bShouldSave)
+		{
 			SetFlags(RF_Transient);
 			RootComponent->SetFlags(RF_Transient);
 		}
