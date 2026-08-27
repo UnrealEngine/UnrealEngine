@@ -95,7 +95,7 @@ public:
 	 *
 	 * @note The debug name is not copied and must remain valid for the duration of the task.
 	 */
-	UE_API void LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<UE::Tasks::FTask> Dependencies = {});
+	UE_API Tasks::FTask LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<Tasks::FTask> Dependencies = {});
 };
 
 /**
@@ -136,10 +136,7 @@ public:
 	inline bool IsCanceled() const { return Owner->IsCanceled(); }
 
 	/** Launches a task that executes the task body when scheduled after all provided dependencies. See IRequestOwner::LaunchTask. */
-	inline void LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<UE::Tasks::FTask> Dependencies = {})
-	{
-		Owner->LaunchTask(DebugName, MoveTemp(TaskBody), Dependencies);
-	}
+	UE_API Tasks::FTask LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<Tasks::FTask> Dependencies = {});
 
 	/** Access as a request owner. */
 	inline operator IRequestOwner&() { return *Owner; }

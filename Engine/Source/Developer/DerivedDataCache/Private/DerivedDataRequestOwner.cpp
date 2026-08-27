@@ -274,7 +274,12 @@ bool FRequestOwner::Poll() const                        { return ToSharedOwner(O
 FRequestOwner::operator IRequest*()                     { return ToSharedOwner(Owner.Get()); }
 void FRequestOwner::Destroy(IRequestOwner& SharedOwner) { return ToSharedOwner(&SharedOwner)->Destroy(); }
 
-void IRequestOwner::LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<UE::Tasks::FTask> Dependencies)
+Tasks::FTask FRequestOwner::LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<Tasks::FTask> Dependencies)
+{
+	return Owner->LaunchTask(DebugName, MoveTemp(TaskBody), Dependencies);
+}
+
+Tasks::FTask IRequestOwner::LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<Tasks::FTask> Dependencies)
 {
 	using namespace Tasks;
 
@@ -308,7 +313,7 @@ void IRequestOwner::LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&
 	AllDependencies.Append(Dependencies.GetData(), Dependencies.Num());
 	AllDependencies.Add(TaskEvent);
 
-	Request->Task = Launch(
+	FTask Task = Launch(
 		DebugName,
 		[this, Request, TaskBody = MoveTemp(TaskBody)]
 		{
@@ -316,8 +321,10 @@ void IRequestOwner::LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&
 		},
 		AllDependencies,
 		TaskPriority);
+	Request->Task = Task;
 	Begin(Request);
 	TaskEvent.Trigger();
+	return Task;
 }
 
 static thread_local FRequestBarrier* GRequestBarriersByThread;
