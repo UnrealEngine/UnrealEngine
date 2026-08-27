@@ -2474,6 +2474,10 @@ export type GetStreamResponse = {
 	/**Revision of the config file */
 	configRevision?: string;
 
+	/**Version control system backing this stream, e.g. "Perforce" or "Lore". Absent means
+	 * Perforce -- an older server does not send this at all. */
+	vcs?: string;
+
 	/**List of tabs to display for this stream*/
 	tabs: GetStreamTabResponse[];
 

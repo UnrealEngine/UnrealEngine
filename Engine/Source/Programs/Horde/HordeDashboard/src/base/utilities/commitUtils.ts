@@ -1,5 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+const REVISION_SIGNATURE_REGEX = /^[0-9a-f]{64}$/i;
+
+/**
+ * Canonicalizes a preflight reference for a stream whose commits are content hashes.
+ * Signatures are case-insensitive and fold to lowercase; anything else is a branch name, which
+ * the server matches case-sensitively and must reach it verbatim.
+ */
+export function normalizePreflightRef(value: string): string {
+	return REVISION_SIGNATURE_REGEX.test(value) ? value.toLowerCase() : value;
+}
+
 /**
  * Resolves a preflight display string from the available fields.
  * Prefers preflightCommitId; returns the numeric value if the entire string is digits,

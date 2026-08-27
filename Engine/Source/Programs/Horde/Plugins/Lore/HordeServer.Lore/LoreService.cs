@@ -594,6 +594,55 @@ namespace HordeServer.VersionControl.Lore
 			=> name.Length == 64 && name.All(Char.IsAsciiHexDigit);
 
 		/// <summary>
+		/// The form a commit id name takes for a Lore stream.
+		/// </summary>
+		internal enum LoreCommitIdKind
+		{
+			/// <summary>Empty or whitespace; resolvable as nothing.</summary>
+			Invalid,
+
+			/// <summary>A 64-hex revision signature.</summary>
+			Signature,
+
+			/// <summary>A per-branch revision number, resolved against the stream's branch.</summary>
+			RevisionNumber,
+
+			/// <summary>A branch name, resolved to that branch's tip.</summary>
+			BranchName,
+		}
+
+		/// <summary>
+		/// Classifies a commit id name into the form it resolves as.
+		/// </summary>
+		/// <remarks>
+		/// First match wins, settling both ambiguities in favour of the older reading: a 64-hex name
+		/// is a signature and an all-digit name is a revision number, even if a branch shares that
+		/// name. Every commit id that resolved before branch names were accepted still resolves to
+		/// the same commit.
+		///
+		/// Branch name is the fallback because Lore barely constrains one - non-empty, at most 1000
+		/// bytes, not an id - so there is no pattern to match and a bad name is caught at the server.
+		/// </remarks>
+		internal static LoreCommitIdKind ClassifyCommitId(string name, out ulong revisionNumber)
+		{
+			revisionNumber = 0;
+
+			if (String.IsNullOrWhiteSpace(name))
+			{
+				return LoreCommitIdKind.Invalid;
+			}
+			if (IsRevisionHash(name))
+			{
+				return LoreCommitIdKind.Signature;
+			}
+			if (UInt64.TryParse(name, out revisionNumber))
+			{
+				return LoreCommitIdKind.RevisionNumber;
+			}
+			return LoreCommitIdKind.BranchName;
+		}
+
+		/// <summary>
 		/// Gets the multiresource resource id for a repository
 		/// </summary>
 		internal static string GetResourceId(LoreRPC.Model.V1.Repository repository)
@@ -1396,30 +1445,40 @@ namespace HordeServer.VersionControl.Lore
 				LoreRPC.ThinClient.V1.Revision revision;
 				try
 				{
-					if (IsRevisionHash(commitId.Name))
+					switch (ClassifyCommitId(commitId.Name, out ulong revisionNumber))
 					{
-						// Signatures resolve as a direct content-addressed read, on any branch. That
-						// is deliberate - a preflight lives on a personal branch, not the stream's -
-						// but it means the resolved commit's Order is that OTHER branch's number, and
-						// so is not a valid ordering key in this stream. Callers that need an ordering
-						// key for a commit off the stream's branch already treat it as unordered: a
-						// preflight is stored in PreflightCommitName with no order at all.
-						revision = await LoreService.GetRevisionAsync(connection, repositoryName, FromHexString(commitId.Name), cancellationToken);
-					}
-					else if (UInt64.TryParse(commitId.Name, out ulong revisionNumber))
-					{
-						// A bare number is user input; the only well-defined reading is "revision N on
-						// the stream's branch". Everything downstream carries the resolved hash.
-						Google.Protobuf.ByteString branchId = await GetBranchIdAsync(connection, repository, cancellationToken);
-						revision = await LoreService.GetRevisionAsync(
-							connection,
-							repositoryName,
-							new LoreRPC.Model.V1.RevisionIdentifier { BranchId = branchId, Number = revisionNumber },
-							cancellationToken);
-					}
-					else
-					{
-						throw new CommitCollectionException($"Invalid commit id '{commitId.Name}' for Lore stream '{StreamConfig.Id}': expected a 64-character revision hash or a numeric revision number", null);
+						case LoreCommitIdKind.Signature:
+							// Signatures resolve as a direct content-addressed read, on any branch. That
+							// is deliberate - a preflight lives on a personal branch, not the stream's -
+							// but it means the resolved commit's Order is that OTHER branch's number, and
+							// so is not a valid ordering key in this stream. Callers that need an ordering
+							// key for a commit off the stream's branch already treat it as unordered: a
+							// preflight is stored in PreflightCommitName with no order at all.
+							revision = await LoreService.GetRevisionAsync(connection, repositoryName, FromHexString(commitId.Name), cancellationToken);
+							break;
+
+						case LoreCommitIdKind.RevisionNumber:
+							// A bare number is user input; the only well-defined reading is "revision N on
+							// the stream's branch". Everything downstream carries the resolved hash.
+							Google.Protobuf.ByteString branchId = await GetBranchIdAsync(connection, repository, cancellationToken);
+							revision = await LoreService.GetRevisionAsync(
+								connection,
+								repositoryName,
+								new LoreRPC.Model.V1.RevisionIdentifier { BranchId = branchId, Number = revisionNumber },
+								cancellationToken);
+							break;
+
+						case LoreCommitIdKind.BranchName:
+							// A snapshot, not a reference: JobsController overwrites the request's
+							// PreflightCommitId with what comes back, pinning the job to the commit the
+							// branch held at creation. Passing branch@HEAD to the driver would instead
+							// re-resolve per lease, letting two batches build different commits.
+							Google.Protobuf.ByteString headSignature = await GetBranchHeadAsync(connection, repository, commitId.Name, cancellationToken);
+							revision = await LoreService.GetRevisionAsync(connection, repositoryName, headSignature, cancellationToken);
+							break;
+
+						default:
+							throw new CommitCollectionException($"Invalid commit id '{commitId.Name}' for Lore stream '{StreamConfig.Id}': expected a 64-character revision hash, a numeric revision number, or a branch name", null);
 					}
 				}
 				catch (LoreRevisionNotFoundException ex)
@@ -1428,7 +1487,7 @@ namespace HordeServer.VersionControl.Lore
 				}
 				catch (LoreBranchNotFoundException ex)
 				{
-					throw new CommitCollectionException($"Cannot resolve commit '{commitId.Name}': branch for Lore stream '{StreamConfig.Id}' does not exist", ex);
+					throw new CommitCollectionException($"Cannot resolve commit '{commitId.Name}' in Lore stream '{StreamConfig.Id}': {ex.Message}", ex);
 				}
 
 				return await LoreService.CreateCommitAsync(StreamConfig, revision, cancellationToken);
@@ -1515,6 +1574,41 @@ namespace HordeServer.VersionControl.Lore
 				}
 
 				return branch.Id;
+			}
+
+			/// <summary>
+			/// Resolves a branch name to the signature of its current tip. Never cached, unlike the
+			/// branch id: the tip is the one thing that moves, and a stale one resolves to the wrong
+			/// commit.
+			/// </summary>
+			async Task<Google.Protobuf.ByteString> GetBranchHeadAsync(
+				IPooledLoreConnection connection,
+				LoreRPC.Model.V1.Repository repository,
+				string branchName,
+				CancellationToken cancellationToken)
+			{
+				LoreRPC.Model.V1.Branch branch;
+				try
+				{
+					// Lookup by name resolves live branches only; a tombstoned name is not a preflight target.
+					LoreRPC.Revision.V1.BranchGetResponse response = await connection.RevisionClient.BranchGetAsync(
+						new LoreRPC.Revision.V1.BranchGetRequest { Name = branchName },
+						cancellationToken: cancellationToken);
+					branch = response.Branch;
+				}
+				catch (RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+				{
+					throw new LoreBranchNotFoundException($"Branch '{branchName}' not found in repository '{repository.Name}'");
+				}
+
+				if (branch.Latest.IsEmpty)
+				{
+					// The branch exists but nothing has been pushed to it, so say that rather than let
+					// the caller report a missing commit.
+					throw new CommitCollectionException($"Branch '{branchName}' in Lore stream '{StreamConfig.Id}' has no revisions", null);
+				}
+
+				return branch.Latest;
 			}
 
 			/// <inheritdoc/>

@@ -183,7 +183,8 @@ namespace HordeServer.Streams
 				}
 			}
 
-			return new GetStreamResponse(stream, apiTemplateRefs);
+			// Set here rather than in the constructor: VCS lives on the config, not on IStream.
+			return new GetStreamResponse(stream, apiTemplateRefs) { Vcs = streamConfig.VCS };
 		}
 
 		/// <summary>

@@ -13,6 +13,7 @@ import dashboard from "../../backend/Dashboard";
 import { ProjectStore } from "../../backend/ProjectStore";
 import templateCache from "../../backend/TemplateCache";
 import { copyToClipboard, copyToClipboardAsync } from "../../base/utilities/clipboard";
+import { getPreflightCL, normalizePreflightRef } from "../../base/utilities/commitUtils";
 import { getHordeStyling } from "../../styles/Styles";
 import { errorDialogStore } from "../error/ErrorStore";
 import { NewBuild } from "../NewBuild";
@@ -130,13 +131,17 @@ class BuildOptions {
       this.isPreflightSubmit = !!query.get("shelvedchange");
       this.isFromP4V = !!query.get("p4v");
       this.queryTemplateId = !query.get("templateId") ? "" : query.get("templateId")!;
-      const queryShelvedParam = query.get("shelvedchange") ?? "";
+      const queryShelvedParam = (query.get("shelvedchange") ?? "").trim();
       if (queryShelvedParam) {
-         const parsed = parseInt(queryShelvedParam);
-         if (!isNaN(parsed) && parsed) {
-            this.queryShelvedChange = parsed;
-         } else if (/^[a-f0-9]+$/i.test(queryShelvedParam)) {
-            this.queryShelvedCommitId = queryShelvedParam.trim().toLowerCase();
+         // Match the whole string, not parseInt: parseInt("2fix-crash") is 2, which would preflight
+         // an unrelated changelist. Anything non-numeric is a signature or a branch name.
+         if (/^\d+$/.test(queryShelvedParam)) {
+            const parsed = parseInt(queryShelvedParam);
+            if (parsed) {
+               this.queryShelvedChange = parsed;
+            }
+         } else {
+            this.queryShelvedCommitId = normalizePreflightRef(queryShelvedParam);
          }
       }
 
@@ -144,7 +149,9 @@ class BuildOptions {
       // job the redirector landed on, so don't carry that job's name, priority or arguments over
       const jobDetails = (this.isPreflightSubmit && this.queryTemplateId && !readOnly) ? undefined : this.construction.jobDetails;
 
-      this.preflightChange = jobDetails?.jobData?.preflightChange;
+      // Not jobData.preflightChange directly: GetJobResponse derives that legacy field from the
+      // commit id, so a job on a hash VCS reports -1 and the field would render "-1".
+      this.preflightChange = getPreflightCL(jobDetails?.jobData?.preflightCommitId, jobDetails?.jobData?.preflightChange);
       this.preflightCommitId = jobDetails?.jobData?.preflightCommitId;
       this.change = jobDetails?.jobData?.change;
 
@@ -361,6 +368,23 @@ class BuildOptions {
       this.setChanged();
    }
 
+   // Whether commits are changelist numbers or content hashes. Absent means Perforce: a server
+   // predating the vcs field sends nothing, and StreamConfig.VCS defaults to Perforce anyway.
+   get isPerforceStream(): boolean {
+      const vcs = this.stream?.vcs;
+      return !vcs || vcs.toLowerCase() === "perforce";
+   }
+
+   get preflightFieldLabel(): string {
+      return this.isPerforceStream ? "Shelved Change" : "Commit or Branch";
+   }
+
+   get preflightFieldToolTip(): string {
+      return this.isPerforceStream
+         ? "Number of a shelved changelist to preflight."
+         : "A commit hash, or a branch name. A branch preflights the commit at its head when the job is created, and stays pinned to it if the branch moves on.";
+   }
+
    onPreflightChange(preflightCL?: number) {
 
       if (this.preflightChange === preflightCL) {
@@ -519,7 +543,7 @@ class BuildOptions {
       }
 
       if (this.preflightChange && !this.template.allowPreflights) {
-         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: "Preflight Change", value: this.preflightChange.toString() })
+         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: this.preflightFieldLabel, value: this.preflightChange.toString() })
       }
 
       if (this.change !== undefined && isNaN(this.change)) {
@@ -532,14 +556,25 @@ class BuildOptions {
 
       if (this.preflightChange !== undefined && isNaN(this.preflightChange)) {
          errors.push({
-            paramString: "Preflight Change",
+            paramString: this.preflightFieldLabel,
             value: this.preflightChange.toString(),
             error: "Invalid shelved changelist"
          });
       }
 
       if (this.preflightCommitId && !this.template.allowPreflights) {
-         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: "Preflight Change", value: this.preflightCommitId })
+         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: this.preflightFieldLabel, value: this.preflightCommitId })
+      }
+
+      // A Perforce preflight is a shelved changelist and nothing else. Test the value, not just its
+      // presence: cloning a Perforce job carries its changelist over as a preflightCommitId string.
+      if (this.preflightCommitId && this.isPerforceStream && getPreflightCL(this.preflightCommitId) === undefined) {
+         errors.push({
+            paramString: this.preflightFieldLabel,
+            value: this.preflightCommitId,
+            error: `Stream "${this.stream.name}" is a Perforce stream and expects a shelved changelist number`,
+            context: "Commit hashes and branch names only apply to streams backed by a content-addressed version control system."
+         });
       }
 
       this.template.parameters.forEach(p => {
@@ -588,7 +623,9 @@ class BuildOptions {
          });
       }
 
-      if (!!this.preflightChange) {
+      // Must match the auto-submit checkbox's render condition, or the panel reserves a row that
+      // never appears.
+      if (!!this.preflightChange && this.isPerforceStream) {
          estimatedHeight += 32;
       }
 
@@ -1606,7 +1643,9 @@ const BuildParametersPanel: React.FC = observer(() => {
                   }
 
                })}
-               {!!options.preflightChange && <Stack style={{ paddingTop: 8 }}><Checkbox label={`Automatically submit changelist ${options.preflightChange} upon preflight success`}
+               {/* Auto-submit submits a shelf, so JobService skips it for any non-Perforce preflight.
+                   On a hash VCS a numeric preflight is a revision number, not a shelf. */}
+               {!!options.preflightChange && options.isPerforceStream && <Stack style={{ paddingTop: 8 }}><Checkbox label={`Automatically submit changelist ${options.preflightChange} upon preflight success`}
                   checked={options.autoSubmit}
                   onChange={(ev, checked) => {
                      options.onAutoSubmitChanged(checked ? true : false);
@@ -2301,30 +2340,32 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                      </Stack>
 
                      <Stack>
-                        <TextField
-                           key={`build_preflight_key_${options.currentRenderKey}`}
-                           label="Shelved Change"
-                           style={{ width: 120 }}
-                           placeholder={!template!.allowPreflights ? "Disabled" : ""}
-                           autoComplete="off"
-                           spellCheck={false}
-                           value={options.preflightChange?.toString() ?? options.preflightCommitId ?? ""}
-                           disabled={!template!.allowPreflights || options.readOnly || options.isPreflightSubmit}
-                           onChange={(ev, newValue) => {
-                              ev.preventDefault();
-                              const trimmed = newValue?.trim() ?? "";
-                              if (!trimmed) {
-                                 options.onPreflightChange(undefined);
-                                 options.onPreflightCommitIdChange(undefined);
-                                 return;
-                              }
-                              if (/^\d+$/.test(trimmed)) {
-                                 options.onPreflightChange(parseInt(trimmed));
-                              } else {
-                                 options.onPreflightCommitIdChange(trimmed.toLowerCase());
-                              }
-                           }}
-                        />
+                        <TooltipHost content={options.preflightFieldToolTip} id="new_build_preflight_tooltip" directionalHint={DirectionalHint.bottomCenter}>
+                           <TextField
+                              key={`build_preflight_key_${options.currentRenderKey}`}
+                              label={options.preflightFieldLabel}
+                              style={{ width: 120 }}
+                              placeholder={!template!.allowPreflights ? "Disabled" : ""}
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={options.preflightChange?.toString() ?? options.preflightCommitId ?? ""}
+                              disabled={!template!.allowPreflights || options.readOnly || options.isPreflightSubmit}
+                              onChange={(ev, newValue) => {
+                                 ev.preventDefault();
+                                 const trimmed = newValue?.trim() ?? "";
+                                 if (!trimmed) {
+                                    options.onPreflightChange(undefined);
+                                    options.onPreflightCommitIdChange(undefined);
+                                    return;
+                                 }
+                                 if (/^\d+$/.test(trimmed)) {
+                                    options.onPreflightChange(parseInt(trimmed));
+                                 } else {
+                                    options.onPreflightCommitIdChange(normalizePreflightRef(trimmed));
+                                 }
+                              }}
+                           />
+                        </TooltipHost>
                      </Stack>
                   </Stack>
                </Stack>

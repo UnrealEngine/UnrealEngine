@@ -6,8 +6,8 @@ namespace HordeServer.Tests
 {
 	/// <summary>
 	/// Tests for the revision identity helpers in LoreService: hex/ByteString conversion,
-	/// revision-signature shape checks, per-branch number conversion, the RevisionList page
-	/// filter, and changed-path selection from a RevisionDiff record.
+	/// revision-signature shape checks, commit id classification, per-branch number conversion,
+	/// the RevisionList page filter, and changed-path selection from a RevisionDiff record.
 	/// </summary>
 	[TestClass]
 	public class LoreRevisionIdentityTests
@@ -62,6 +62,48 @@ namespace HordeServer.Tests
 			Assert.IsFalse(LoreService.IsRevisionHash(Hash[..63]), "63 chars is not a hash");
 			Assert.IsFalse(LoreService.IsRevisionHash(Hash + "a"), "65 chars is not a hash");
 			Assert.IsFalse(LoreService.IsRevisionHash(new string('g', 64)), "non-hex content is not a hash");
+		}
+
+		#endregion
+
+		#region Commit id classification
+
+		static LoreService.LoreCommitIdKind Classify(string name)
+			=> LoreService.ClassifyCommitId(name, out _);
+
+		[TestMethod]
+		public void ClassifyCommitId_RecognisesEachForm()
+		{
+			// Order matters wherever a form is ambiguous: a branch may be named "4711" or 64 hex
+			// characters, and the older reading wins so existing commit ids resolve as they did.
+			Assert.AreEqual(LoreService.LoreCommitIdKind.Signature, Classify(Hash));
+			Assert.AreEqual(LoreService.LoreCommitIdKind.RevisionNumber, Classify("4711"));
+			Assert.AreEqual(LoreService.LoreCommitIdKind.BranchName, Classify("main"));
+		}
+
+		[TestMethod]
+		public void ClassifyCommitId_YieldsTheParsedRevisionNumber()
+		{
+			Assert.AreEqual(LoreService.LoreCommitIdKind.RevisionNumber, LoreService.ClassifyCommitId("4711", out ulong number));
+			Assert.AreEqual(4711UL, number);
+		}
+
+		[TestMethod]
+		public void ClassifyCommitId_EmptyOrWhitespaceIsInvalid()
+		{
+			// An empty id has no reading. Falling through to BranchName would spend a lookup to
+			// discover that, and report caller error as a missing branch.
+			Assert.AreEqual(LoreService.LoreCommitIdKind.Invalid, Classify(""));
+			Assert.AreEqual(LoreService.LoreCommitIdKind.Invalid, Classify("   "));
+		}
+
+		[TestMethod]
+		public void ClassifyCommitId_FallsBackToBranchName()
+		{
+			Assert.AreEqual(LoreService.LoreCommitIdKind.BranchName, Classify("users/AnneDroid/lore-preflight"));
+			Assert.AreEqual(LoreService.LoreCommitIdKind.BranchName, Classify("2fix-crash"), "a number-led name is not a revision number");
+			Assert.AreEqual(LoreService.LoreCommitIdKind.BranchName, Classify(Hash[..63]), "63 hex chars is a name, not a signature");
+			Assert.AreEqual(LoreService.LoreCommitIdKind.BranchName, Classify("-1"), "a negative number is not a revision number");
 		}
 
 		#endregion

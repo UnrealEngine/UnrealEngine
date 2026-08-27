@@ -48,6 +48,15 @@ namespace EpicGames.Horde.Streams
 		public string ConfigRevision { get; set; } = String.Empty;
 
 		/// <summary>
+		/// Version control system backing this stream, matching an <c>IVersionControlService.Name</c>.
+		/// </summary>
+		/// <remarks>
+		/// Lets a client tell a changelist-numbered stream from a content-addressed one. Treat empty
+		/// as "Perforce": it means a server predating this field, not a stream with no VCS.
+		/// </remarks>
+		public string Vcs { get; set; } = String.Empty;
+
+		/// <summary>
 		/// Order to display in the list
 		/// </summary>
 		public int Order { get; set; }
