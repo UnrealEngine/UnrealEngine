@@ -68,48 +68,6 @@ FUObjectPacket	ReadUObjectPacket(FLinkerLoad&, int64 Pos=-1);
 
 
 
-////////////////////////////////////////////////////////////////////////////////
-// Records the byte offset of each section of a serialized packet blob. Stores only the offsets - not the
-// blob - so callers pass the blob bounds (Begin/End) to the accessors. Lets the section layout be parsed
-// once and reused (e.g. by FUObjectPacket) without copying or owning the bytes.
-class FUObjectPacketToc
-	: public FUObjectPacketTocBase
-{
-public:
-	// Sections of the packet, in serialized order (see Magics). Magics[3] is a per-object slice marker
-	// rather than a section boundary, so there are fewer sections than magics.
-	enum class ESection : uint8 { Names, Schemas, Objects, ObjectMap, DefaultInstances, PropertyBags, Count };
-	static_assert((int32)ESection::Count == FMagics::MagicNum, "Update ESection when the packet section layout changes");
-
-	// Parses the blob once to record each section's offset. Idempotent.
-	// Note: InMemoryNames packets have no names section.
-	void			Read(FMemoryView Data, ESchemaFormat Format);
-
-	// Section accessors. Begin/End bound the same blob that was passed to Read (the caller owns it).
-	// @pre Read has to be called before any of these accessors.
-	FMemoryView		GetSchemas(const uint8* Begin) const;
-	FByteReader		GetNameStream(const uint8* Begin, const uint8* End) const;
-	FByteReader		GetValueStream(const uint8* Begin, const uint8* End) const;
-	FByteReader		GetObjectMapStream(const uint8* Begin, const uint8* End) const;
-	FByteReader		GetDefaultInstanceStream(const uint8* Begin, const uint8* End) const;
-	FByteReader		GetPropertyBagStream(const uint8* Begin, const uint8* End) const;
-
-	bool			HasNames() const { return SectionOffsets[(int32)ESection::Names] != UnreadOffset; }
-
-private:
-	// Offset 0 can never be a real section offset (any leading magic occupies bytes 0..3), so it
-	// doubles as "not recorded": Schemas marks whether the TOC was read at all, and a zero Names offset
-	// marks an absent names section (InMemoryNames packets have none - see GetNameStream).
-	static constexpr uint32 UnreadOffset = 0;
-
-	bool		 IsRead() const { return SectionOffsets[(int32)ESection::Schemas] != UnreadOffset; }
-
-	FByteReader	 ReadSection(ESection Section, const uint8* Begin, const uint8* End) const
-				 { check(IsRead()); return FByteReader(Begin + SectionOffsets[(int32)Section], End); }
-
-	uint32		SectionOffsets[(int32)ESection::Count] = {};
-};
-
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -118,6 +76,8 @@ private:
 // valid for as long as this packet is alive.
 class FUObjectPacket
 {
+	using FUObjectPacketToc = FUObjectPacketTocBase;
+
 public:
 	using FBufferType = TArray64<uint8>;
 

@@ -90,65 +90,6 @@ void FInstancedStructTypeHandleBinding::LoadCustom(void* Dst, FStructLoadView Sr
 	}
 }
 
-void FUObjectPacketToc::Read(FMemoryView Data, ESchemaFormat Format)
-{
-	if (IsRead())
-	{
-		return;
-	}
-
-	int32 TocNum = FUObjectPacketTocBase::Read(Data);
-	check(TocNum > 0);
-
-	SectionOffsets[int32(ESection::Names)] = uint32(Find(FMagics::Names).Offset);
-	SectionOffsets[int32(ESection::Schemas)] = uint32(Find(FMagics::Schemas).Offset);
-	SectionOffsets[int32(ESection::Objects)] = uint32(Find(FMagics::Values).Offset);
-	SectionOffsets[int32(ESection::ObjectMap)] = uint32(Find(FMagics::ObjectMap).Offset);
-	SectionOffsets[int32(ESection::DefaultInstances)] = uint32(Find(FMagics::Defaults).Offset);
-	SectionOffsets[int32(ESection::PropertyBags)] = uint32(Find(FMagics::PropBags).Offset);
-
-	check(Format != ESchemaFormat::StableNames || SectionOffsets[int32(ESection::Names)] != 0);
-}
-
-FMemoryView FUObjectPacketToc::GetSchemas(const uint8* Begin) const
-{
-	check(IsRead());
-
-	Begin += SectionOffsets[(int32)ESection::Schemas];
-
-	uint32 SchemasSize;
-	std::memcpy(&SchemasSize, Begin, sizeof(uint32));
-
-	return FMemoryView(Begin + sizeof(SchemasSize), SchemasSize);
-}
-
-FByteReader FUObjectPacketToc::GetNameStream(const uint8* Begin, const uint8* End) const
-{
-	check(IsRead());
-	checkf(SectionOffsets[(int32)ESection::Names] != UnreadOffset, TEXT("Packet has no names section (InMemoryNames format)"));
-	return ReadSection(ESection::Names, Begin, End);
-}
-
-FByteReader FUObjectPacketToc::GetValueStream(const uint8* Begin, const uint8* End) const
-{
-	return ReadSection(ESection::Objects, Begin, End);
-}
-
-FByteReader FUObjectPacketToc::GetObjectMapStream(const uint8* Begin, const uint8* End) const
-{
-	return ReadSection(ESection::ObjectMap, Begin, End);
-}
-
-FByteReader FUObjectPacketToc::GetDefaultInstanceStream(const uint8* Begin, const uint8* End) const
-{
-	return ReadSection(ESection::DefaultInstances, Begin, End);
-}
-
-FByteReader FUObjectPacketToc::GetPropertyBagStream(const uint8* Begin, const uint8* End) const
-{
-	return ReadSection(ESection::PropertyBags, Begin, End);
-}
-
 FUObjectBatch::FUObjectBatch(const FUObjectPacket& Packet, TPair<FSensitiveName, FSensitiveName> RemapNames)
 {
 	// Intern saved names
