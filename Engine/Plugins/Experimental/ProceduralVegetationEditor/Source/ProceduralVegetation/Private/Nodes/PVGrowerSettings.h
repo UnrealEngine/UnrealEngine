@@ -38,6 +38,12 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const override;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
+
+	// Input accepts the skeleton family (Growth / ImportedMesh / ImportedMeshLOD). The default (skeleton) output pin
+	// mirrors that input type so a resumed imported mesh keeps flowing downstream; the Params pin keeps its own type.
+	virtual bool HasDynamicPins() const override { return true; }
+	virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
+
 	virtual FPCGElementPtr CreateElement() const override;
 
 #if WITH_EDITOR

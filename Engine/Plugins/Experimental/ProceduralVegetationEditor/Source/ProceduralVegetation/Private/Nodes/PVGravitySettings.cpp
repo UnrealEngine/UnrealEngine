@@ -40,7 +40,7 @@ FText UPVGravitySettings::GetNodeTooltipText() const
 
 FPCGDataTypeIdentifier UPVGravitySettings::GetInputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
+	return PV::Types::SkeletonFamilyInput();
 }
 
 FPCGDataTypeIdentifier UPVGravitySettings::GetOutputPinTypeIdentifier() const
@@ -64,22 +64,21 @@ bool FPVGravityElement::ExecuteInternal(FPCGContext* InContext) const
 	
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		if(const UPVGrowthData* InputData = Cast<UPVGrowthData>(Input.Data))
+		if(const UPVData* InputData = Cast<UPVData>(Input.Data))
 		{
-			FManagedArrayCollection OutCollection = InputData->GetCollection();
-		
-			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			// Cloned before the edit because the out object must already exist when the loop debugger latches onto it.
+			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, FManagedArrayCollection(InputData->GetCollection()));
+			FManagedArrayCollection& OutCollection = OutManagedArrayCollectionData->GetCollection();
 
 #if WITH_EDITORONLY_DATA
 			PVE_LOOP_DEBUG_INIT(Settings, LoopDebugStepper, OutManagedArrayCollectionData);
 #endif
-			
+
 			if (Settings->GravitySettings.Gravity != 0.0f)
 			{
 				FPVGravity::ApplyGravity(Settings->GravitySettings, OutCollection);
 			}
 
-			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 
 			PVE_LOOP_DEBUG_END();

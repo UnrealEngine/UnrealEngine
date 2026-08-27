@@ -47,7 +47,7 @@ FText UPVManualEditSettings::GetCategoryOverride() const
 
 FPCGDataTypeIdentifier UPVManualEditSettings::GetInputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
+	return PV::Types::SkeletonFamilyInput();
 }
 
 FPCGDataTypeIdentifier UPVManualEditSettings::GetOutputPinTypeIdentifier() const
@@ -86,7 +86,7 @@ bool FPVManualEditElement::ExecuteInternal(FPCGContext* InContext) const
 	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	if (!Inputs.IsEmpty())
 	{
-		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
+		if (const UPVData* InputData = Cast<UPVData>(Inputs[0].Data))
 		{
 			FManagedArrayCollection OutCollection = InputData->GetCollection();
 
@@ -251,8 +251,7 @@ bool FPVManualEditElement::ExecuteInternal(FPCGContext* InContext) const
 				);
 			}
 
-			UPVData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
+			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
 	}
