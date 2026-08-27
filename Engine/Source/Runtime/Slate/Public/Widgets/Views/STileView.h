@@ -56,6 +56,7 @@ public:
 		, _ItemHeight(128)
 		, _ItemWidth(128)
 		, _ItemAlignment(EListItemAlignment::EvenlyDistributed)
+		, _FixedNumItemsPerLine(0)
 		, _OnContextMenuOpening()
 		, _OnItemsRebuilt()
 		, _OnMouseButtonClick()
@@ -84,6 +85,7 @@ public:
 		, _OnItemToString_Debug()
 		, _OnEnteredBadState()
 		, _WrapHorizontalNavigation(true)
+		, _EnableProximateEntryNavigation(false)
 		{
 			this->_Clipping = EWidgetClipping::ClipToBounds;
 		}
@@ -113,6 +115,9 @@ public:
 		SLATE_ATTRIBUTE( float, ItemWidth )
 
 		SLATE_ATTRIBUTE( EListItemAlignment, ItemAlignment )
+
+		/** When > 0, lines wrap after exactly this many tiles. Fill, EvenlyWide, and EvenlySize resize tiles to fill each line; other alignments keep the item size. */
+		SLATE_ATTRIBUTE( int32, FixedNumItemsPerLine )
 
 		SLATE_EVENT( FOnContextMenuOpening, OnContextMenuOpening )
 
@@ -255,6 +260,7 @@ public:
 		{
 			// Make the TableView
 			this->ConstructChildren(InArgs._ItemWidth, InArgs._ItemHeight, InArgs._ItemAlignment, TSharedPtr<SHeaderRow>(), InArgs._ExternalScrollbar, InArgs._Orientation, InArgs._OnTileViewScrolled, InArgs._ScrollBarStyle);
+			this->SetFixedNumItemsPerLine(InArgs._FixedNumItemsPerLine);
 			if (this->ScrollBar.IsValid())
 			{
 				this->ScrollBar->SetDragFocusCause(InArgs._ScrollbarDragFocusCause);
@@ -329,13 +335,15 @@ public:
 
 			const int32 NumItems = Items.Num();
 			const int32 NumItemsPerLine = GetNumItemsPerLine();
+			const bool bHasFixedNumItemsPerLine = this->GetFixedNumItemsPerLine() > 0;
 			const int32 NumItemsPaddedToFillLastLine = (NumItems % NumItemsPerLine != 0)
 				? NumItems + NumItemsPerLine - NumItems % NumItemsPerLine
 				: NumItems;
 
 			const double LinesPerScreen = AllottedDimensions.ScrollAxis / TileDimensions.ScrollAxis;
 			const double EndOfListOffset = NumItemsPaddedToFillLastLine - NumItemsPerLine * LinesPerScreen;
-			const double ClampedScrollOffset = FMath::Clamp(this->CurrentScrollOffset, 0.0, EndOfListOffset);
+			// EndOfListOffset is negative when the whole list fits on screen; floor it so the clamp range cannot invert.
+			const double ClampedScrollOffset = FMath::Clamp(this->CurrentScrollOffset, 0.0, FMath::Max(0.0, EndOfListOffset));
 			const float LayoutScaleMultiplier = MyGeometry.GetAccumulatedLayoutTransform().GetScale();
 			
 			// Once we run out of vertical and horizontal space, we stop generating widgets.
@@ -387,7 +395,10 @@ public:
 
 				bIsAtEndOfList = ItemIndex >= NumItems - 1;
 
-				if (DimensionsUsedSoFar.LineAxis + TileDimensions.LineAxis > AllottedDimensions.LineAxis)
+				// With a fixed items-per-line count, wrap by count so generation matches SListPanel's count-based arrangement.
+				const bool bLineSizeExceeded = DimensionsUsedSoFar.LineAxis + TileDimensions.LineAxis > AllottedDimensions.LineAxis;
+				const bool bIsLineFull = bHasFixedNumItemsPerLine ? (ItemIndex + 1) % NumItemsPerLine == 0 : bLineSizeExceeded;
+				if (bIsLineFull)
 				{
 					// A new line of widgets was completed - time to start another one
 					DimensionsUsedSoFar.LineAxis = 0;
@@ -433,6 +444,7 @@ public:
 
 protected:
 
+	/** Returns the arranged tile size: GetItemWidth/GetItemHeight resolve through SListPanel::GetItemSize using the cached PanelGeometryLastTick, so alignment and fixed-count adjustments are applied. */
 	FTableViewDimensions GetTileDimensions() const
 	{
 		return FTableViewDimensions(this->Orientation, this->GetItemWidth(), this->GetItemHeight());
@@ -463,6 +475,12 @@ protected:
 
 	virtual int32 GetNumItemsPerLine() const override
 	{
+		const int32 FixedNumItemsPerLine = this->GetFixedNumItemsPerLine();
+		if (FixedNumItemsPerLine > 0)
+		{
+			return FixedNumItemsPerLine;
+		}
+
 		FTableViewDimensions PanelDimensions(this->Orientation, this->PanelGeometryLastTick.GetLocalSize());
 		FTableViewDimensions TileDimensions = GetTileDimensions();
 

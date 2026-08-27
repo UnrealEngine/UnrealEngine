@@ -1380,6 +1380,18 @@ void STableViewBase::SetItemWidth(TAttribute<float> Width)
 	ItemsPanel->SetItemWidth(Width);
 }
 
+// ItemsPanel is created in ConstructChildren before any external call path can reach these accessors,
+// so it is non-null by contract here, matching SetItemWidth/SetItemHeight above.
+void STableViewBase::SetFixedNumItemsPerLine(TAttribute<int32> NumItemsPerLine)
+{
+	ItemsPanel->SetFixedNumItemsPerLine(MoveTemp(NumItemsPerLine));
+}
+
+int32 STableViewBase::GetFixedNumItemsPerLine() const
+{
+	return ItemsPanel->GetFixedNumItemsPerLine();
+}
+
 void STableViewBase::SetItemAlignment(TAttribute<EListItemAlignment> ItemAlignment)
 {
 	ItemsPanel->SetItemAlignment(ItemAlignment);

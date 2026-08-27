@@ -130,6 +130,12 @@ public:
 	/** Sets the item width */
 	SLATE_API void SetItemWidth(TAttribute<float> Width);
 
+	/** When > 0, tile views wrap lines after exactly this many items instead of after as many items as fit. */
+	SLATE_API void SetFixedNumItemsPerLine(TAttribute<int32> NumItemsPerLine);
+
+	/** @return the fixed items-per-line count; values <= 0 mean the count comes from how many items fit per line */
+	SLATE_API int32 GetFixedNumItemsPerLine() const;
+
 	/** Sets the item alignment */
 	SLATE_API void SetItemAlignment(TAttribute<EListItemAlignment> ItemAlignment);
 

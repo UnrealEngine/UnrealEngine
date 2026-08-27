@@ -33,6 +33,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TileView)
 	UMG_API void SetEntryWidth(float NewWidth);
 
+	/** Enables the items-per-line override and sets how many tiles each line wraps after, clamped to at least 1. Undo with ClearNumItemsPerLineOverride. */
+	UFUNCTION(BlueprintCallable, Category = TileView)
+	UMG_API void SetNumItemsPerLine(int32 InNumItemsPerLine);
+
+	/** Disables the items-per-line override, returning lines to wrapping by how many tiles fit. */
+	UFUNCTION(BlueprintCallable, Category = TileView)
+	UMG_API void ClearNumItemsPerLineOverride();
+
 	/** Gets the height of tile entries */
 	UFUNCTION(BlueprintPure, Category = TileView)
 	float GetEntryHeight() const { return EntryHeight; }
@@ -64,6 +72,8 @@ protected:
 		Args.bReturnFocusToSelection = bReturnFocusToSelection;
 		Args.bEnableProximateEntryNavigation = bEnableProximateEntryNavigation;
 		Args.TileAlignment = TileAlignment;
+		// Clamp here as well as in the setter so serialized or direct C++ writes cannot store a value that silently disables the override.
+		Args.FixedNumItemsPerLine = bOverrideNumItemsPerLine ? FMath::Max(1, NumItemsPerLine) : 0;
 		Args.bWrapDirectionalNavigation = bWrapHorizontalNavigation;
 		Args.Orientation = Orientation;
 		Args.ScrollBarPosition = ScrollBarPosition;
@@ -111,6 +121,13 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, Category = ListEntries)
 	EListItemAlignment TileAlignment;
+
+	UPROPERTY(EditAnywhere, Category = ListEntries, meta = (InlineEditConditionToggle))
+	bool bOverrideNumItemsPerLine = false;
+
+	/** When enabled, lines wrap after exactly this many tiles. Fill and the Evenly (Wide/Size) alignments resize tiles to fill each line; other alignments keep EntryWidth/EntryHeight. */
+	UPROPERTY(EditAnywhere, Category = ListEntries, meta = (EditCondition = "bOverrideNumItemsPerLine", ClampMin = "1", UIMin = "1"))
+	int32 NumItemsPerLine = 3;
 
 	/**
 	 * True to allow left/right navigation to wrap back to the tile on the opposite edge.

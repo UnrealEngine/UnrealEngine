@@ -17,6 +17,7 @@ void SListPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& Attribute
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ItemHeight", ItemHeightAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "NumDesiredItems", NumDesiredItemsAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ItemAlignment", ItemAlignmentAttribute, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "FixedNumItemsPerLine", FixedNumItemsPerLineAttribute, EInvalidateWidgetReason::Layout);
 }
 
 SListPanel::SListPanel()
@@ -25,6 +26,7 @@ SListPanel::SListPanel()
 	, ItemWidthAttribute(*this, 16.0f)
 	, ItemHeightAttribute(*this, 0.0f)
 	, NumDesiredItemsAttribute(*this, 0)
+	, FixedNumItemsPerLineAttribute(*this, 0)
 {
 }
 
@@ -36,6 +38,7 @@ void SListPanel::Construct( const FArguments& InArgs )
 	ItemHeightAttribute.Assign(*this, InArgs._ItemHeight);
 	NumDesiredItemsAttribute.Assign(*this, InArgs._NumDesiredItems);
 	ItemAlignmentAttribute.Assign(*this, InArgs._ItemAlignment);
+	FixedNumItemsPerLineAttribute.Assign(*this, InArgs._FixedNumItemsPerLine);
 	Orientation = InArgs._ListOrientation;
 	Children.AddSlots(MoveTemp(const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots)));
 }
@@ -61,6 +64,7 @@ void SListPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 		{
 			// This is a tile view list - arrange items side by side along the line axis until there is no more room, then create a new line along the scroll axis.
 			const EListItemAlignment ListItemAlignment = ItemAlignmentAttribute.Get();
+			const int32 FixedNumItemsPerLine = FixedNumItemsPerLineAttribute.Get();
 			const float ItemPadding = GetItemPadding(AllottedGeometry, ListItemAlignment);
 			const float HalfItemPadding = ItemPadding * 0.5f;
 
@@ -95,7 +99,11 @@ void SListPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 				ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(Children[ItemIndex].GetWidget(), ChildOffset.ToVector2D(), LocalItemSize.ToVector2D()));
 
 				DimensionsSoFar.LineAxis += LocalItemSize.LineAxis + ItemPadding;
-				if (DimensionsSoFar.LineAxis + LocalItemSize.LineAxis + ItemPadding > AllottedDimensions.LineAxis)
+
+				// With a fixed items-per-line count, wrap by count rather than by measured width so float error or oversized tiles cannot change a line's item count.
+				const bool bLineSizeExceeded = DimensionsSoFar.LineAxis + LocalItemSize.LineAxis + ItemPadding > AllottedDimensions.LineAxis;
+				const bool bIsLineFull = FixedNumItemsPerLine > 0 ? (ItemIndex + 1) % FixedNumItemsPerLine == 0 : bLineSizeExceeded;
+				if (bIsLineFull)
 				{
 					DimensionsSoFar.LineAxis = 0;
 					DimensionsSoFar.ScrollAxis += LocalItemSize.ScrollAxis;
@@ -156,8 +164,13 @@ void SListPanel::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 		ItemDimensions.LineAxis += ItemPadding;
 
 		const int32 NumChildren = NumDesiredItemsAttribute.Get();
+		const int32 FixedNumItemsPerLine = FixedNumItemsPerLineAttribute.Get();
 
-		if (ItemDimensions.LineAxis > 0.0f && NumChildren > 0)
+		if (FixedNumItemsPerLine > 0 && NumChildren > 0)
+		{
+			PreferredNumLines = FMath::CeilToInt(NumChildren / (float)FixedNumItemsPerLine);
+		}
+		else if (ItemDimensions.LineAxis > 0.0f && NumChildren > 0)
 		{
 			const int32 NumItemsPerLine = FMath::Clamp(FMath::CeilToInt(AllottedDimensions.LineAxis / ItemDimensions.LineAxis) - 1, 1, NumChildren);
 			PreferredNumLines = FMath::CeilToInt(NumChildren / (float)NumItemsPerLine);
@@ -185,8 +198,10 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 	if (ShouldArrangeAsTiles())
 	{
 		FTableViewDimensions ItemDimensions = GetDesiredItemDimensions();
+		const int32 FixedNumItemsPerLine = FixedNumItemsPerLineAttribute.Get();
 
-		DesiredListPanelDimensions.LineAxis = ItemDimensions.LineAxis;
+		// With a fixed items-per-line count, ask for a full line so size-to-content parents do not shrink the row.
+		DesiredListPanelDimensions.LineAxis = FixedNumItemsPerLine > 0 ? ItemDimensions.LineAxis * FixedNumItemsPerLine : ItemDimensions.LineAxis;
 		DesiredListPanelDimensions.ScrollAxis = ItemDimensions.ScrollAxis;
 	}
 	else if (Children.Num() > 0)
@@ -270,11 +285,11 @@ float SListPanel::GetItemPadding(const FGeometry& AllottedGeometry, const EListI
 
 		// Only add padding between items if we have more total items that we can fit on a single line.  Otherwise,
 		// the padding around items would continue to change proportionately with the (ample) free space along the line axis
-		const int32 NumItemsPerLine = DesiredDimensions.LineAxis > 0.f ? FMath::FloorToInt(AllottedDimensions.LineAxis / DesiredDimensions.LineAxis) : 0;
-		
+		const int32 NumItemsPerLine = GetNumItemsPerLine(AllottedDimensions.LineAxis, DesiredDimensions.LineAxis);
+
 		if (NumItemsPerLine > 0 && Children.Num() >= NumItemsPerLine)
 		{
-			return (AllottedDimensions.LineAxis - FloatingPointPrecisionOffset - (NumItemsPerLine * DesiredDimensions.LineAxis)) / NumItemsPerLine;
+			return FMath::Max(0.f, (AllottedDimensions.LineAxis - FloatingPointPrecisionOffset - (NumItemsPerLine * DesiredDimensions.LineAxis)) / NumItemsPerLine);
 		}
 	}
 
@@ -293,24 +308,28 @@ FTableViewDimensions SListPanel::GetItemSize(const FGeometry& AllottedGeometry, 
 
 	// Only add padding between items if we have more total items that we can fit on a single line.  Otherwise,
 	// the padding around items would continue to change proportionately with the (ample) free space in our minor axis
-	const int32 NumItemsPerLine = ItemDimensions.LineAxis > 0 ? FMath::FloorToInt(AllottedDimensions.LineAxis / ItemDimensions.LineAxis) : 0;
+	const int32 NumItemsPerLine = GetNumItemsPerLine(AllottedDimensions.LineAxis, ItemDimensions.LineAxis);
 
 	FTableViewDimensions ExtraDimensions(Orientation);
-	if (NumItemsPerLine > 0)
+
+	// The allotted size check stops a fixed items-per-line count from stretching against empty pre-layout geometry, which would yield zero or negative tile sizes.
+	if (NumItemsPerLine > 0 && AllottedDimensions.LineAxis > FloatingPointPrecisionOffset)
 	{
-		if (ListItemAlignment == EListItemAlignment::Fill || 
-			ListItemAlignment == EListItemAlignment::EvenlyWide || 
-			ListItemAlignment == EListItemAlignment::EvenlySize)
+		if (ListItemAlignment == EListItemAlignment::Fill || ListItemAlignment == EListItemAlignment::EvenlyWide || ListItemAlignment == EListItemAlignment::EvenlySize)
 		{
+			// With a fixed items-per-line count the extra can be negative, shrinking tiles so a full line still fits.
 			ExtraDimensions.LineAxis = (AllottedDimensions.LineAxis - FloatingPointPrecisionOffset - NumItemsPerLine * ItemDimensions.LineAxis) / NumItemsPerLine;
-			
+
 			if (ListItemAlignment == EListItemAlignment::EvenlySize)
 			{
-				ExtraDimensions.ScrollAxis = ItemDimensions.ScrollAxis * (ExtraDimensions.LineAxis / (ItemDimensions.LineAxis + ExtraDimensions.LineAxis));
+				// Negative extra means shrinking; scale the scroll axis proportionally since the enlarge ratio goes negative past 50% shrink.
+				ExtraDimensions.ScrollAxis = ExtraDimensions.LineAxis >= 0.f
+					? ItemDimensions.ScrollAxis * (ExtraDimensions.LineAxis / (ItemDimensions.LineAxis + ExtraDimensions.LineAxis))
+					: ItemDimensions.ScrollAxis * (ExtraDimensions.LineAxis / ItemDimensions.LineAxis);
 			}
 		}
 	}
-	
+
 	return ItemDimensions + ExtraDimensions;
 }
 
@@ -325,10 +344,10 @@ float SListPanel::GetLinePadding(const FGeometry& AllottedGeometry, const int32 
 	const FTableViewDimensions AllottedDimensions(Orientation, AllottedGeometry.GetLocalSize());
 	const FTableViewDimensions ItemSize = GetItemSize(AllottedGeometry);
 
-	const int32 MaxNumItemsOnLine = ItemSize.LineAxis > 0 ? FMath::FloorToInt(AllottedDimensions.LineAxis / ItemSize.LineAxis) : 0;
+	const int32 MaxNumItemsOnLine = GetNumItemsPerLine(AllottedDimensions.LineAxis, ItemSize.LineAxis);
 	const int32 NumItemsOnLine = FMath::Min(NumItemsLeft, MaxNumItemsOnLine);
 
-	return AllottedDimensions.LineAxis - FloatingPointPrecisionOffset - (NumItemsOnLine * ItemSize.LineAxis);
+	return FMath::Max(0.f, AllottedDimensions.LineAxis - FloatingPointPrecisionOffset - (NumItemsOnLine * ItemSize.LineAxis));
 }
 
 void SListPanel::SetRefreshPending( bool IsPendingRefresh )
@@ -347,6 +366,17 @@ bool SListPanel::ShouldArrangeAsTiles() const
 	return DesiredItemDimensions.LineAxis > 0 && DesiredItemDimensions.ScrollAxis > 0;
 }
 
+int32 SListPanel::GetNumItemsPerLine(float AllottedLineAxisSize, float ItemLineAxisSize) const
+{
+	const int32 FixedNumItemsPerLine = FixedNumItemsPerLineAttribute.Get();
+	if (FixedNumItemsPerLine > 0)
+	{
+		return FixedNumItemsPerLine;
+	}
+
+	return ItemLineAxisSize > 0.f ? FMath::FloorToInt(AllottedLineAxisSize / ItemLineAxisSize) : 0;
+}
+
 void SListPanel::SetItemHeight(TAttribute<float> Height)
 {
 	ItemHeightAttribute.Assign(*this, MoveTemp(Height));
@@ -355,6 +385,16 @@ void SListPanel::SetItemHeight(TAttribute<float> Height)
 void SListPanel::SetItemWidth(TAttribute<float> Width)
 {
 	ItemWidthAttribute.Assign(*this, MoveTemp(Width));
+}
+
+void SListPanel::SetFixedNumItemsPerLine(TAttribute<int32> NumItemsPerLine)
+{
+	FixedNumItemsPerLineAttribute.Assign(*this, MoveTemp(NumItemsPerLine));
+}
+
+int32 SListPanel::GetFixedNumItemsPerLine() const
+{
+	return FixedNumItemsPerLineAttribute.Get();
 }
 
 void SListPanel::SetItemAlignment(TAttribute<EListItemAlignment> Alignment)

@@ -50,6 +50,7 @@ public:
 		, _ItemHeight(16)
 		, _NumDesiredItems(0)
 		, _ItemAlignment(EListItemAlignment::EvenlyDistributed)
+		, _FixedNumItemsPerLine(0)
 		, _ListOrientation(Orient_Vertical)
 		{
 			_Visibility = EVisibility::SelfHitTestInvisible;
@@ -61,6 +62,7 @@ public:
 		SLATE_ATTRIBUTE( float, ItemHeight )
 		SLATE_ATTRIBUTE( int32, NumDesiredItems )
 		SLATE_ATTRIBUTE( EListItemAlignment, ItemAlignment )
+		SLATE_ATTRIBUTE( int32, FixedNumItemsPerLine )
 		SLATE_ARGUMENT( EOrientation, ListOrientation )
 
 	SLATE_END_ARGS()
@@ -128,10 +130,19 @@ public:
 	/** See ItemAlignment attribute */
 	SLATE_API void SetItemAlignment(TAttribute<EListItemAlignment> Alignment);
 
+	/** See FixedNumItemsPerLine attribute */
+	SLATE_API void SetFixedNumItemsPerLine(TAttribute<int32> NumItemsPerLine);
+
+	/** @return the fixed items-per-line count; values <= 0 mean the count comes from how many items fit per line */
+	SLATE_API int32 GetFixedNumItemsPerLine() const;
+
 protected:
 
 	/** @return true if this panel should arrange items as tiles placed alongside one another in each line */
 	SLATE_API bool ShouldArrangeAsTiles() const;
+
+	/** @return the fixed items-per-line count when > 0; otherwise floor(allotted / item size), or 0 for a non-positive item size */
+	SLATE_API int32 GetNumItemsPerLine(float AllottedLineAxisSize, float ItemLineAxisSize) const;
 
 protected:
 	/** The children being arranged by this panel */
@@ -170,4 +181,7 @@ private:
 
 	/** Total number of items that the tree wants to visualize */
 	TSlateAttribute<int32> NumDesiredItemsAttribute;
+
+	/** When > 0, lines wrap after exactly this many items rather than after as many items as fit. Only relevant for tile views. */
+	TSlateAttribute<int32> FixedNumItemsPerLineAttribute;
 };

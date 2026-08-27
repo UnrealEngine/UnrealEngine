@@ -65,6 +65,25 @@ void UTileView::SetEntryWidth(float NewWidth)
 	}
 }
 
+void UTileView::SetNumItemsPerLine(int32 InNumItemsPerLine)
+{
+	bOverrideNumItemsPerLine = true;
+	NumItemsPerLine = FMath::Max(1, InNumItemsPerLine);
+	if (MyTileView.IsValid())
+	{
+		MyTileView->SetFixedNumItemsPerLine(NumItemsPerLine);
+	}
+}
+
+void UTileView::ClearNumItemsPerLineOverride()
+{
+	bOverrideNumItemsPerLine = false;
+	if (MyTileView.IsValid())
+	{
+		MyTileView->SetFixedNumItemsPerLine(0);
+	}
+}
+
 void UTileView::BP_SetTileAlignment(EListItemAlignment NewAlignment)
 {
 	TileAlignment = NewAlignment;

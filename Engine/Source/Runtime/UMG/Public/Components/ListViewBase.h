@@ -322,6 +322,7 @@ protected:
 		EListItemAlignment TileAlignment = EListItemAlignment::EvenlyDistributed;
 		TAttribute<float> EntryHeight;
 		TAttribute<float> EntryWidth;
+		int32 FixedNumItemsPerLine = 0;
 		bool bWrapDirectionalNavigation = false;
 		const FScrollBarStyle* ScrollBarStyle = &FUMGCoreStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar");
 		EVisibility ScrollbarDisabledVisibility = EVisibility::Collapsed;
@@ -361,6 +362,9 @@ protected:
 			.OnTouchEnd_UObject(Implementer, &UListViewBaseT::HandleTouchEnd)
 			.OnMouseButtonClick_UObject(Implementer, &UListViewBaseT::HandleItemClicked)
 			.OnMouseButtonDoubleClick_UObject(Implementer, &UListViewBaseT::HandleItemDoubleClicked);
+
+		// Set after construction rather than through the SNew chain so STileView subclasses with their own FArguments do not need to declare the attribute.
+		TileView->SetFixedNumItemsPerLine(Args.FixedNumItemsPerLine);
 		TileView->BindToRefreshRow(TSlateDelegates< ItemType >::FOnRefreshRow::CreateUObject(Implementer, &UListViewBaseT::HandleRefreshRow));
 
 		return TileView;
