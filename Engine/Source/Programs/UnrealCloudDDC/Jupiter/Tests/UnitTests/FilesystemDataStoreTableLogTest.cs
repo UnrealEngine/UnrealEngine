@@ -435,9 +435,76 @@ namespace Jupiter.Tests.Unit
 			fs.SetLength(length);
 		}
 
-		private FilesystemDataStoreTableLog CreateLog()
+		/// <summary>
+		/// The replay opens the next segment and starts reading it while the current one is still being consumed. That is
+		/// meant to change only when the reads happen, so the same log has to come back identically either way - and the
+		/// path with it switched off has to keep working, since it is what a rollback would run.
+		/// </summary>
+		[TestMethod]
+		public async Task ReadAheadDoesNotChangeWhatIsReplayedAsync()
 		{
-			DataStoreSettings settings = new DataStoreSettings { RootDir = _rootDir };
+			using (FilesystemDataStoreTableLog writeLog = CreateLog())
+			{
+				DataStorePartitionKey rewritten = MakeKey(0);
+				await WriteSegmentAsync(writeLog, (rewritten, MakePayload(1)), (MakeKey(1), MakePayload(2)));
+				await WriteSegmentAsync(writeLog, (MakeKey(2), MakePayload(3)));
+				// a tombstone and a rewrite, so ordering actually decides the outcome rather than just the contents
+				await WriteSegmentAsync(writeLog, (rewritten, MakePayload(4)), (MakeKey(1), Array.Empty<byte>()));
+			}
+
+			using FilesystemDataStoreTableLog withReadAhead = CreateLog(segmentReadAhead: true);
+			using FilesystemDataStoreTableLog withoutReadAhead = CreateLog(segmentReadAhead: false);
+
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> ahead = await ReadEntriesAsync(withReadAhead);
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> serial = await ReadEntriesAsync(withoutReadAhead);
+
+			Assert.AreNotEqual(0, serial.Count);
+			Assert.AreEqual(serial.Count, ahead.Count, "read ahead changed how many entries the replay produced");
+			for (int i = 0; i < serial.Count; i++)
+			{
+				Assert.AreEqual(serial[i].Segment, ahead[i].Segment, $"entry {i} came from a different segment");
+				Assert.AreEqual(serial[i].Key, ahead[i].Key, $"entry {i} had a different key");
+				CollectionAssert.AreEqual(serial[i].Payload, ahead[i].Payload, $"entry {i} had a different payload");
+			}
+		}
+
+		/// <summary>
+		/// Abandoning a replay when the next segment has already been opened and started reading - the disposal path a
+		/// single segment log never reaches, and one that awaits an in-flight read, so it can deadlock rather than fail.
+		/// </summary>
+		[TestMethod]
+		[Timeout(60000)]
+		public async Task AbandoningAReplayWithASegmentPrefetchedDoesNotHangAsync()
+		{
+			using (FilesystemDataStoreTableLog writeLog = CreateLog())
+			{
+				for (int i = 0; i < 8; i++)
+				{
+					await WriteSegmentAsync(writeLog, (MakeKey(i), MakePayload(i)));
+				}
+			}
+
+			using FilesystemDataStoreTableLog log = CreateLog();
+			int seen = 0;
+			await foreach ((DataStoreSegmentId _, DataStorePartitionKey _, byte[] _) in log.GetEntriesAsync())
+			{
+				if (++seen == 2)
+				{
+					// walk away with several segments still to go, one of which is already open and being read
+					break;
+				}
+			}
+
+			Assert.AreEqual(2, seen);
+
+			using FilesystemDataStoreTableLog reread = CreateLog();
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> all = await ReadEntriesAsync(reread);
+			Assert.AreEqual(8, all.Count, "the log should still be fully readable after an abandoned replay");
+		}
+
+		private FilesystemDataStoreTableLog CreateLog(bool segmentReadAhead = true)
+		{
+			DataStoreSettings settings = new DataStoreSettings { RootDir = _rootDir, SegmentReadAheadEnabled = segmentReadAhead };
 			IOptionsMonitor<DataStoreSettings> settingsMonitor = Mock.Of<IOptionsMonitor<DataStoreSettings>>(m => m.CurrentValue == settings);
 			IOptionsMonitor<GCSettings> gcSettingsMonitor = Mock.Of<IOptionsMonitor<GCSettings>>(m => m.CurrentValue == new GCSettings());
 

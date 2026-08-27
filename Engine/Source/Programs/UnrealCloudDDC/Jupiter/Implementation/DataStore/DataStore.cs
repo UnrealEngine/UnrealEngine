@@ -56,6 +56,12 @@ public class DataStoreSettings
 	/// reader so that batching cannot raise how many entries are held in flight, only how they are grouped.
 	/// </summary>
 	public int SegmentReadEntryBatchSize { get; set; } = DataStoreObjectStreamReader.DefaultEntryBatchSize;
+
+	/// <summary>
+	/// Open the next log segment and start reading it while the current one is still being replayed, so a segment
+	/// boundary does not leave the drive idle. Set to false to replay one segment strictly after another.
+	/// </summary>
+	public bool SegmentReadAheadEnabled { get; set; } = true;
 }
 
 public record DataStoreFile(string Path, long Size, DateTime LastModifiedUtc)

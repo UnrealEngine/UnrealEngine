@@ -158,61 +158,167 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			// note that the start segment itself is replayed again, applying an entry twice is idempotent
 		}
 
-		for (int segmentIndex = startIndex; segmentIndex < orderedSegments.Count; segmentIndex++)
+		bool readAhead = _settings.CurrentValue.SegmentReadAheadEnabled;
+
+		// One segment is opened and its first read started while the previous one is still being replayed. The reader
+		// double buffers within a segment but had nothing in flight across a segment boundary, so every boundary left
+		// the drive idle for a round trip - which a log made of thousands of segments pays thousands of times.
+		//
+		// Depth one and strictly ordered: exactly one extra read is outstanding, only one segment is ever being parsed,
+		// and segments are still replayed in the same order. That is the queue depth the in-segment double buffering
+		// already runs at, not concurrent segment prefetching.
+		PendingSegment? pending = null;
+		try
 		{
-			DataStoreSegmentId segmentId = orderedSegments[segmentIndex];
-
-			// No FileStream buffer: the reader below asks for MaxObjectSize * 2 at a time, so an intermediate buffer
-			// would copy every byte of the segment through a staging array a fraction of that size for nothing. A
-			// size of 1 is how FileStream is told to read straight into the caller's buffer.
-			const int BufferSize = 1;
-			FileStream? fs;
-
-			try
+			for (int segmentIndex = startIndex; segmentIndex < orderedSegments.Count; segmentIndex++)
 			{
-#pragma warning disable CA2000
-				fs = new FileStream(knownGenerations[segmentId], FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
-#pragma warning restore CA2000
-			}
-			catch (IOException)
-			{
-				// if we can not access the file we ignore it as its being written by another instance
-				continue;
-			}
+				DataStoreSegmentId segmentId = orderedSegments[segmentIndex];
+				PendingSegment segment = pending ?? OpenSegment(segmentId, knownGenerations[segmentId], entryBatchSize, cancellationToken);
+				pending = null;
 
-			await using DataStoreObjectStreamReader streamReader = new DataStoreObjectStreamReader(fs, FilesystemDataStoreTableLog.MaxObjectSize * 2, _keyspaceId, _type, _prefix, segmentId, entryBatchSize);
-
-			if (cancellationToken.IsCancellationRequested)
-			{
-				yield break;
-			}
-
-			// Driven manually rather than with await foreach so a segment that cannot be read costs only that segment -
-			// letting the throw escape aborts the whole replay, and since a cold load is all or nothing that leaves the
-			// partition empty but still marked hydrated. A yield return cannot sit inside a try/catch, hence the enumerator.
-			await using IAsyncEnumerator<(DataStorePartitionKey Key, byte[] Payload)> entries = streamReader.GetObjectBuffersAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
-			while (true)
-			{
-				(DataStorePartitionKey Key, byte[] Payload) current;
-				try
+				if (cancellationToken.IsCancellationRequested)
 				{
-					if (!await entries.MoveNextAsync())
+					await segment.DisposeAsync();
+					yield break;
+				}
+
+				// Started before this segment is replayed rather than after, which is the whole point - the next
+				// segment's first read overlaps this segment's parse instead of following it.
+				if (readAhead && segmentIndex + 1 < orderedSegments.Count)
+				{
+					DataStoreSegmentId nextSegmentId = orderedSegments[segmentIndex + 1];
+					pending = OpenSegment(nextSegmentId, knownGenerations[nextSegmentId], entryBatchSize, cancellationToken);
+				}
+
+				await using (segment)
+				{
+					if (segment.Entries == null)
 					{
-						break;
+						// could not be opened at all - it is being written by another instance
+						continue;
 					}
 
-					current = entries.Current;
-				}
-				catch (Exception e) when (e is InvalidStreamException or EndOfStreamException)
-				{
-					// EndOfStreamException is the zero length or truncated header case, which is not an
-					// InvalidStreamException and used to escape and fault the hydration permanently
-					_logger.LogWarning(e, "Skipping unreadable segment {Segment} of table {Type} {Keyspace} {Prefix}. The entries it held are lost from the replay", segmentId, _type, _keyspaceId, _prefix);
-					onSegmentSkipped?.Invoke(segmentId, e);
-					break;
-				}
+					// Driven manually rather than with await foreach so a segment that cannot be read costs only that
+					// segment - letting the throw escape aborts the whole replay, and since a cold load is all or
+					// nothing that leaves the partition empty but still marked hydrated. A yield return cannot sit
+					// inside a try/catch, hence the enumerator.
+					bool firstEntry = true;
+					while (true)
+					{
+						(DataStorePartitionKey Key, byte[] Payload) current;
+						try
+						{
+							// the opening move was started when the segment was opened, so it is awaited rather than issued
+							bool moved = firstEntry ? await segment.FirstMove! : await segment.Entries.MoveNextAsync();
+							firstEntry = false;
+							if (!moved)
+							{
+								break;
+							}
 
-				yield return (segmentId, current.Key, current.Payload);
+							current = segment.Entries.Current;
+						}
+						catch (Exception e) when (e is InvalidStreamException or EndOfStreamException)
+						{
+							// EndOfStreamException is the zero length or truncated header case, which is not an
+							// InvalidStreamException and used to escape and fault the hydration permanently
+							_logger.LogWarning(e, "Skipping unreadable segment {Segment} of table {Type} {Keyspace} {Prefix}. The entries it held are lost from the replay", segmentId, _type, _keyspaceId, _prefix);
+							onSegmentSkipped?.Invoke(segmentId, e);
+							break;
+						}
+
+						yield return (segmentId, current.Key, current.Payload);
+					}
+				}
+			}
+		}
+		finally
+		{
+			// the caller can walk away mid replay, which leaves a segment opened and read for nothing
+			if (pending != null)
+			{
+				await pending.DisposeAsync();
+			}
+		}
+	}
+
+	/// <summary>
+	/// Opens a segment and starts reading it, without waiting for the read. A segment that cannot be opened comes back
+	/// with no enumerator rather than throwing, so the replay skips it exactly as it did before.
+	/// </summary>
+	private PendingSegment OpenSegment(DataStoreSegmentId segmentId, string path, int entryBatchSize, CancellationToken cancellationToken)
+	{
+		// No FileStream buffer: the reader asks for MaxObjectSize * 2 at a time, so an intermediate buffer would copy
+		// every byte of the segment through a staging array a fraction of that size for nothing. A size of 1 is how
+		// FileStream is told to read straight into the caller's buffer.
+		const int BufferSize = 1;
+		FileStream fs;
+
+		try
+		{
+#pragma warning disable CA2000 // ownership passes to the reader, which the PendingSegment disposes
+			fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+#pragma warning restore CA2000
+		}
+		catch (IOException)
+		{
+			// if we can not access the file we ignore it as its being written by another instance
+			return new PendingSegment(null, null, null);
+		}
+
+		DataStoreObjectStreamReader reader = new DataStoreObjectStreamReader(fs, MaxObjectSize * 2, _keyspaceId, _type, _prefix, segmentId, entryBatchSize);
+		IAsyncEnumerator<(DataStorePartitionKey Key, byte[] Payload)> entries = reader.GetObjectBuffersAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+
+		// Enumerating is what starts the parser, and so the read. Held as a Task rather than a ValueTask because it is
+		// awaited later - and, on the abandon path, has to be awaited a second time to observe how it ended.
+		Task<bool> firstMove = entries.MoveNextAsync().AsTask();
+		return new PendingSegment(reader, entries, firstMove);
+	}
+
+	/// <summary>A segment whose reader is open and whose first read is already in flight.</summary>
+	private sealed class PendingSegment : IAsyncDisposable
+	{
+		public PendingSegment(DataStoreObjectStreamReader? reader, IAsyncEnumerator<(DataStorePartitionKey Key, byte[] Payload)>? entries, Task<bool>? firstMove)
+		{
+			Reader = reader;
+			Entries = entries;
+			FirstMove = firstMove;
+		}
+
+		private DataStoreObjectStreamReader? Reader { get; }
+
+		/// <summary>Null when the segment could not be opened, which the replay treats as a segment to skip.</summary>
+		public IAsyncEnumerator<(DataStorePartitionKey Key, byte[] Payload)>? Entries { get; }
+
+		/// <summary>The opening move, already running. Non-null whenever <see cref="Entries"/> is.</summary>
+		public Task<bool>? FirstMove { get; }
+
+		public async ValueTask DisposeAsync()
+		{
+			if (FirstMove != null)
+			{
+				// An enumerator cannot be disposed with a move still running, so the opening move has to land first.
+				// Swallowing here is deliberate: on the path that reaches this without having consumed the segment
+				// nobody is waiting on the outcome, and letting it surface later as an unobserved task exception would
+				// report a fault against whatever happened to be running then.
+				try
+				{
+					await FirstMove;
+				}
+				catch (Exception)
+				{
+					// how a segment we are no longer going to read ended is not interesting
+				}
+			}
+
+			if (Entries != null)
+			{
+				await Entries.DisposeAsync();
+			}
+
+			if (Reader != null)
+			{
+				await Reader.DisposeAsync();
 			}
 		}
 	}
