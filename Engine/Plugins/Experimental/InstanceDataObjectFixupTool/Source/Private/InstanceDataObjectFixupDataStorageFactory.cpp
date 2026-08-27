@@ -30,51 +30,86 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterHierarchies(UE::Editor:
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (FInstanceDataObjectFixupToolModule::IsPlaceholderFixupToolEnabled())
+	const FHierarchyRegistrationParams Params
 	{
-		const FHierarchyRegistrationParams Params
-		{
-			.Name = PlaceholderFixupHierarchyName,
-		};
-		DataStorage.RegisterHierarchy(Params);
-	}
+		.Name = PlaceholderFixupHierarchyName,
+	};
+	DataStorage.RegisterHierarchy(Params);
 }
 
 void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	if (FInstanceDataObjectFixupToolModule::IsLoosePropertyFixupToolEnabled())
 	{
-		SetupQueries_LoosePropertyAlertAction(DataStorage);
+		RegisterLoosePropertyToolQueries(DataStorage);
 	}
 
 	if (FInstanceDataObjectFixupToolModule::IsPlaceholderFixupToolEnabled())
 	{
-		SetupQueries_PlaceholderAlertAction(DataStorage);
-		SetupQueries_ConnectPlaceholderFixupHierarchy(DataStorage);
-		SetupQueries_PlaceholderCount(DataStorage);
-		SetupQueries_PlaceholderAdditionObserver(DataStorage);
-		SetupQueries_PlaceholderRemovalObserver(DataStorage);
+		RegisterPlaceholderToolQueries(DataStorage);
 	}
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterLoosePropertyToolQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	RegisterQueries_LoosePropertyAlertAction(DataStorage);
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::UnregisterLoosePropertyToolQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+
+	DataStorage.UnregisterQuery(LoosePropertyAlertActionQueryHandle);
+	LoosePropertyAlertActionQueryHandle = InvalidQueryHandle;
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterPlaceholderToolQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	RegisterQueries_PlaceholderAlertAction(DataStorage);
+	RegisterQueries_ConnectPlaceholderFixupHierarchy(DataStorage);
+	RegisterQueries_PlaceholderCount(DataStorage);
+	RegisterQueries_PlaceholderAdditionObserver(DataStorage);
+	RegisterQueries_PlaceholderRemovalObserver(DataStorage);
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::UnregisterPlaceholderToolQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+
+	DataStorage.UnregisterQuery(PlaceholderAlertActionQueryHandle);
+	PlaceholderAlertActionQueryHandle = InvalidQueryHandle;
+
+	DataStorage.UnregisterQuery(ConnectPlaceholderHierarchyQueryHandle);
+	ConnectPlaceholderHierarchyQueryHandle = InvalidQueryHandle;
+
+	DataStorage.UnregisterQuery(ReconnectPlaceholderHierarchyQueryHandle);
+	ReconnectPlaceholderHierarchyQueryHandle = InvalidQueryHandle;
+
+	DataStorage.UnregisterQuery(PlaceholderCountQueryHandle);
+	PlaceholderCountQueryHandle = InvalidQueryHandle;
+
+	DataStorage.UnregisterQuery(PlaceholderAdditionObserverQueryHandle);
+	PlaceholderAdditionObserverQueryHandle = InvalidQueryHandle;
+
+	DataStorage.UnregisterQuery(PlaceholderRemovalObserverQueryHandle);
+	PlaceholderRemovalObserverQueryHandle = InvalidQueryHandle;
 }
 
 void UInstanceDataObjectFixupDataStorageFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using FPurposeInfo = UE::Editor::DataStorage::IUiProvider::FPurposeInfo;
 
-	if (FInstanceDataObjectFixupToolModule::IsPlaceholderFixupToolEnabled())
-	{
-		DataStorageUi.RegisterWidgetPurpose(
-			FPurposeInfo("PlaceholderFixup", "Cell", NAME_None,
-				UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
-				LOCTEXT("PlaceholderFixupCellPurpose", "Cell widgets for the placeholder fixup tool"),
-				FPurposeInfo("General", "RowLabel", NAME_None).GeneratePurposeID()));
+	DataStorageUi.RegisterWidgetPurpose(
+		FPurposeInfo("PlaceholderFixup", "Cell", NAME_None,
+			UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
+			LOCTEXT("PlaceholderFixupCellPurpose", "Cell widgets for the placeholder fixup tool"),
+			FPurposeInfo("General", "RowLabel", NAME_None).GeneratePurposeID()));
 
-		DataStorageUi.RegisterWidgetPurpose(
-			FPurposeInfo("PlaceholderFixup", "Header", NAME_None,
-				UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
-				LOCTEXT("PlaceholderFixupHeaderPurpose", "Header widgets for the placeholder fixup tool"),
-				FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID()));
-	}
+	DataStorageUi.RegisterWidgetPurpose(
+		FPurposeInfo("PlaceholderFixup", "Header", NAME_None,
+			UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
+			LOCTEXT("PlaceholderFixupHeaderPurpose", "Header widgets for the placeholder fixup tool"),
+			FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID()));
 }
 
 void UInstanceDataObjectFixupDataStorageFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& /*DataStorage*/,
@@ -83,59 +118,64 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterWidgetConstructors(UE::
 	using namespace UE::Editor::DataStorage::Queries;
 	using FPurposeInfo = UE::Editor::DataStorage::IUiProvider::FPurposeInfo;
 
-	if (FInstanceDataObjectFixupToolModule::IsPlaceholderFixupToolEnabled())
+	const RowHandle PlaceholderFixupCellPurpose = DataStorageUi.FindPurpose(FPurposeInfo("PlaceholderFixup", "Cell", NAME_None).GeneratePurposeID());
+	const RowHandle PlaceholderFixupHeaderPurpose = DataStorageUi.FindPurpose(FPurposeInfo("PlaceholderFixup", "Header", NAME_None).GeneratePurposeID());
+
+	DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupRowLabelWidgetConstructor>(
+		PlaceholderFixupCellPurpose,
+		TColumn<FTypedElementLabelColumn>());
+
+	DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupActionButtonsWidgetConstructor>(
+		PlaceholderFixupCellPurpose,
+		TColumn<FTypedElementUObjectColumn>());
+
+	DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupActionButtonsHeaderWidgetConstructor>(
+		PlaceholderFixupHeaderPurpose,
+		TColumn<FTypedElementUObjectColumn>());
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_LoosePropertyAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (LoosePropertyAlertActionQueryHandle == InvalidQueryHandle)
 	{
-		const RowHandle PlaceholderFixupCellPurpose = DataStorageUi.FindPurpose(FPurposeInfo("PlaceholderFixup", "Cell", NAME_None).GeneratePurposeID());
-		const RowHandle PlaceholderFixupHeaderPurpose = DataStorageUi.FindPurpose(FPurposeInfo("PlaceholderFixup", "Header", NAME_None).GeneratePurposeID());
-
-		DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupRowLabelWidgetConstructor>(
-			PlaceholderFixupCellPurpose,
-			TColumn<FTypedElementLabelColumn>());
-
-		DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupActionButtonsWidgetConstructor>(
-			PlaceholderFixupCellPurpose,
-			TColumn<FTypedElementUObjectColumn>());
-
-		DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupActionButtonsHeaderWidgetConstructor>(
-			PlaceholderFixupHeaderPurpose,
-			TColumn<FTypedElementUObjectColumn>());
+		LoosePropertyAlertActionQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Add fix-up tool to serialization loose property alerts"),
+				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					static FName AlertName("EntityLoosePropertiesAlert");
+					Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForLooseProperties);
+				})
+			.Where()
+				.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementLoosePropertyTag>()
+			.Compile());
 	}
 }
 
-void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_LoosePropertyAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Add fix-up tool to serialization loose property alerts"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
-			[](IQueryContext& Context, RowHandle Row)
-			{
-				static FName AlertName("EntityLoosePropertiesAlert");
-				Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForLooseProperties);
-			})
-		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementLoosePropertyTag>()
-		.Compile());
-}
-
-void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
-{
-	using namespace UE::Editor::DataStorage::Queries;
-
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Add fix-up tool to serialization placeholder alerts"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
-			[](IQueryContext& Context, RowHandle Row)
-			{
-				static FName AlertName("PlaceholderAlert");
-				Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForPlaceholders);
-			})
-		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementPropertyBagPlaceholderTag>()
-		.Compile());
+	if (PlaceholderAlertActionQueryHandle == InvalidQueryHandle)
+	{
+		PlaceholderAlertActionQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Add fix-up tool to serialization placeholder alerts"),
+				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					static FName AlertName("PlaceholderAlert");
+					Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForPlaceholders);
+				})
+			.Where()
+				.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementPropertyBagPlaceholderTag>()
+			.Compile());
+	}
 }
 
 namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
@@ -168,98 +208,116 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 	}
 }
 
-void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_ConnectPlaceholderFixupHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_ConnectPlaceholderFixupHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::InstanceDataObjectFixupTool::Placeholders::Private;
 
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Connect placeholder to class type row"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-				.SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeInfo)
-			{
-				ConnectPlaceholderToClassTypeRow(Context, Row, ClassTypeInfo);
-			})
-		.AccessesHierarchy(PlaceholderFixupHierarchyName)
-		.Where()
-			.All<FTypedElementPropertyBagPlaceholderTag, FTypedElementSyncFromWorldTag>()
-		.Compile());
-
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Reconnect placeholder to class type row on type info refresh"),
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
-				.MakeActivatable(TypeInfo::PostClassSetupActionName)
-				.SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeInfo)
-			{
-				ConnectPlaceholderToClassTypeRow(Context, Row, ClassTypeInfo);
-			})
-		.AccessesHierarchy(PlaceholderFixupHierarchyName)
-		.Where()
-			.All<FTypedElementPropertyBagPlaceholderTag>()
-		.Compile());
-}
-
-void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderCount(UE::Editor::DataStorage::ICoreProvider& DataStorage)
-{
-	using namespace UE::Editor::DataStorage::Queries;
-
-	PlaceholderCountQueryHandle = DataStorage.RegisterQuery(
-		Count()
-		.Where()
-			.All<FTypedElementPropertyBagPlaceholderTag>()
-		.Compile());
-}
-
-void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderAdditionObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
-{
-	using namespace UE::Editor::DataStorage::Queries;
-
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Notify placeholder fix-up tool of placeholder addition"),
-			FObserver::OnAdd<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext&, const RowHandle*)
-			{
-				// GetModulePtr: the observer outlives the module (it belongs to data storage), so it can fire during teardown.
-				if (FInstanceDataObjectFixupToolModule* Module = FModuleManager::GetModulePtr<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool"))
+	if (ConnectPlaceholderHierarchyQueryHandle == InvalidQueryHandle)
+	{
+		ConnectPlaceholderHierarchyQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Connect placeholder to class type row"),
+				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+					.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeInfo)
 				{
-					Module->NotifyPlaceholderAdded();
-				}
-			})
-		.Where()
-			.All<FTypedElementPropertyBagPlaceholderTag>()
-		.Compile());
+					ConnectPlaceholderToClassTypeRow(Context, Row, ClassTypeInfo);
+				})
+			.AccessesHierarchy(PlaceholderFixupHierarchyName)
+			.Where()
+				.All<FTypedElementPropertyBagPlaceholderTag, FTypedElementSyncFromWorldTag>()
+			.Compile());
+	}
+
+	if (ReconnectPlaceholderHierarchyQueryHandle == InvalidQueryHandle)
+	{
+		ReconnectPlaceholderHierarchyQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Reconnect placeholder to class type row on type info refresh"),
+				FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+					.MakeActivatable(TypeInfo::PostClassSetupActionName)
+					.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeInfo)
+				{
+					ConnectPlaceholderToClassTypeRow(Context, Row, ClassTypeInfo);
+				})
+			.AccessesHierarchy(PlaceholderFixupHierarchyName)
+			.Where()
+				.All<FTypedElementPropertyBagPlaceholderTag>()
+			.Compile());
+	}
 }
 
-void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderRemovalObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderCount(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Notify placeholder fix-up tool of placeholder removal"),
-			FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext&, const RowHandle*)
-			{
-				// GetModulePtr: the observer outlives the module (it belongs to data storage), so it can fire during teardown.
-				if (FInstanceDataObjectFixupToolModule* Module = FModuleManager::GetModulePtr<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool"))
+	if (PlaceholderCountQueryHandle == InvalidQueryHandle)
+	{
+		PlaceholderCountQueryHandle = DataStorage.RegisterQuery(
+			Count()
+			.Where()
+				.All<FTypedElementPropertyBagPlaceholderTag>()
+			.Compile());
+	}
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderAdditionObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (PlaceholderAdditionObserverQueryHandle == InvalidQueryHandle)
+	{
+		PlaceholderAdditionObserverQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Notify placeholder fix-up tool of placeholder addition"),
+				FObserver::OnAdd<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext&, const RowHandle*)
 				{
-					Module->NotifyPlaceholderRemoved();
-				}
-			})
-		.Where()
-			.All<FTypedElementPropertyBagPlaceholderTag>()
-		.Compile());
+					// GetModulePtr: the observer outlives the module (it belongs to data storage), so it can fire during teardown.
+					if (FInstanceDataObjectFixupToolModule* Module = FModuleManager::GetModulePtr<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool"))
+					{
+						Module->RequestOpenTabIfAnyPlaceholders();
+					}
+				})
+			.Where()
+				.All<FTypedElementPropertyBagPlaceholderTag>()
+			.Compile());
+	}
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderRemovalObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (PlaceholderRemovalObserverQueryHandle == InvalidQueryHandle)
+	{
+		PlaceholderRemovalObserverQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Notify placeholder fix-up tool of placeholder removal"),
+				FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext&, const RowHandle*)
+				{
+					// GetModulePtr: the observer outlives the module (it belongs to data storage), so it can fire during teardown.
+					if (FInstanceDataObjectFixupToolModule* Module = FModuleManager::GetModulePtr<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool"))
+					{
+						Module->RequestCloseTabIfNoPlaceholders();
+					}
+				})
+			.Where()
+				.All<FTypedElementPropertyBagPlaceholderTag>()
+			.Compile());
+	}
 }
 
 void UInstanceDataObjectFixupDataStorageFactory::ShowFixUpToolForPlaceholders(UE::Editor::DataStorage::RowHandle Row)
 {
-	FInstanceDataObjectFixupToolModule::Get().OpenPlaceholderFixupTool();
+	FInstanceDataObjectFixupToolModule::Get().RequestOpenTabIfAnyPlaceholders();
 }
 
 void UInstanceDataObjectFixupDataStorageFactory::ShowFixUpToolForLooseProperties(UE::Editor::DataStorage::RowHandle Row)

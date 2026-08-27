@@ -25,18 +25,30 @@ public:
 	void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
+	void RegisterLoosePropertyToolQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void UnregisterLoosePropertyToolQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+
+	void RegisterPlaceholderToolQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void UnregisterPlaceholderToolQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+
 	UE::Editor::DataStorage::QueryHandle GetPlaceholderCountQueryHandle() const { return PlaceholderCountQueryHandle; }
 
 private:
-	void SetupQueries_LoosePropertyAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
-	void SetupQueries_PlaceholderAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
-	void SetupQueries_ConnectPlaceholderFixupHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
-	void SetupQueries_PlaceholderCount(UE::Editor::DataStorage::ICoreProvider& DataStorage);
-	void SetupQueries_PlaceholderAdditionObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
-	void SetupQueries_PlaceholderRemovalObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+	void RegisterQueries_LoosePropertyAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterQueries_PlaceholderAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterQueries_ConnectPlaceholderFixupHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterQueries_PlaceholderCount(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterQueries_PlaceholderAdditionObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterQueries_PlaceholderRemovalObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
 	static void ShowFixUpToolForPlaceholders(UE::Editor::DataStorage::RowHandle Row);
 	static void ShowFixUpToolForLooseProperties(UE::Editor::DataStorage::RowHandle Row);
 
+	UE::Editor::DataStorage::QueryHandle LoosePropertyAlertActionQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle PlaceholderAlertActionQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle ConnectPlaceholderHierarchyQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle ReconnectPlaceholderHierarchyQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderCountQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle PlaceholderAdditionObserverQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle PlaceholderRemovalObserverQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 };

@@ -30,30 +30,37 @@ namespace InstanceDataObjectFixupToolModuleLocals
 	FAutoConsoleVariableRef CVarEnableLoosePropertyFixupTool(
 		TEXT("IDO.LoosePropertyFixupTool.Enable"),
 		bEnableLoosePropertyFixupTool,
-		TEXT("Enable the loose property fixup tool, for reassigning or discarding saved data that no longer matches a type's properties."),
-		ECVF_ReadOnly);
+		TEXT("Enable the loose property fixup tool, for reassigning or discarding saved data that no longer matches a type's properties."));
 
 	bool bEnablePlaceholderFixupTool = true;
 
 	FAutoConsoleVariableRef CVarEnablePlaceholderFixupTool(
 		TEXT("IDO.PlaceholderFixupTool.Enable"),
 		bEnablePlaceholderFixupTool,
-		TEXT("Enable the placeholder fixup tool, for recovering data whose type could not be resolved on load."),
-		ECVF_ReadOnly);
+		TEXT("Enable the placeholder fixup tool, for recovering data whose type could not be resolved on load."));
+
+	// Changes to these cvars are observed to recompute the enabled state and update tool registration at runtime.
+	static const TCHAR* const ToolEnableCVarNames[] =
+	{
+		TEXT("IDO.Enable"),
+		TEXT("IDO.Placeholder.Enable"),
+		TEXT("IDO.LoosePropertyFixupTool.Enable"),
+		TEXT("IDO.PlaceholderFixupTool.Enable")
+	};
 }
 
 void FInstanceDataObjectFixupToolModule::StartupModule()
 {
 	FInstanceDataObjectFixupToolStyle::Initialize();
 
-	if (IsLoosePropertyFixupToolEnabled())
-	{
-		RegisterLoosePropertyTabSpawner();
-	}
+	RefreshRegistration();
 
-	if (IsPlaceholderFixupToolEnabled())
+	for (const TCHAR* CVarName : InstanceDataObjectFixupToolModuleLocals::ToolEnableCVarNames)
 	{
-		RegisterPlaceholderTabSpawner();
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName))
+		{
+			CVar->OnChangedDelegate().AddRaw(this, &FInstanceDataObjectFixupToolModule::OnCVarChanged);
+		}
 	}
 
 	{
@@ -76,14 +83,23 @@ void FInstanceDataObjectFixupToolModule::ShutdownModule()
 		using namespace UE::Editor::DataStorage;
 
 		OnEditorDataStorageFeaturesEnabled().RemoveAll(this);
-		
+
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			Storage->OnUpdateCompleted().RemoveAll(this);
 		}
 	}
 
-	UnregisterTabSpawners();
+	for (const TCHAR* CVarName : InstanceDataObjectFixupToolModuleLocals::ToolEnableCVarNames)
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName))
+		{
+			CVar->OnChangedDelegate().RemoveAll(this);
+		}
+	}
+
+	UnregisterLoosePropertyTabSpawner();
+	UnregisterPlaceholderTabSpawner();
 
 	FInstanceDataObjectFixupToolStyle::Shutdown();
 }
@@ -125,11 +141,28 @@ void FInstanceDataObjectFixupToolModule::RegisterPlaceholderTabSpawner()
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Swap"));
 }
 
-void FInstanceDataObjectFixupToolModule::UnregisterTabSpawners() const
+void FInstanceDataObjectFixupToolModule::UnregisterLoosePropertyTabSpawner() const
 {
 	if (FSlateApplication::IsInitialized())
 	{
+		if (const TSharedPtr<SDockTab> LiveTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(InstanceDataObjectFixupToolModuleLocals::LoosePropertyFixupTabName)))
+		{
+			LiveTab->RequestCloseTab();
+		}
+
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(InstanceDataObjectFixupToolModuleLocals::LoosePropertyFixupTabName);
+	}
+}
+
+void FInstanceDataObjectFixupToolModule::UnregisterPlaceholderTabSpawner() const
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		if (const TSharedPtr<SDockTab> LiveTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName)))
+		{
+			LiveTab->RequestCloseTab();
+		}
+
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName);
 	}
 }
@@ -176,32 +209,88 @@ void FInstanceDataObjectFixupToolModule::OpenLoosePropertyFixupTool(const TOptio
 	}
 }
 
-void FInstanceDataObjectFixupToolModule::OpenPlaceholderFixupTool()
+void FInstanceDataObjectFixupToolModule::RequestCloseTabIfNoPlaceholders()
 {
-	if (!IsPlaceholderFixupToolEnabled() || CachedPlaceholderCount == 0)
-	{
-		return;
-	}
-
-	if (const TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName))
-	{
-		DockTab->DrawAttention();
-	}
-}
-
-void FInstanceDataObjectFixupToolModule::NotifyPlaceholderRemoved()
-{
-	// Closes the placeholder fixup tab when the last placeholder is removed. The count is deferred to
-	// OnDataStorageUpdateCompleted because remove-observers fire before rows are deleted (a count taken now would
-	// still include them); deferring also skips transient dips when rows are removed and re-added in one update.
+	// The count is deferred to include all placeholders added or removed during the current update.
 	bCloseTabIfNoPlaceholdersOnNextUpdate = IsPlaceholderFixupToolEnabled();
 }
 
-void FInstanceDataObjectFixupToolModule::NotifyPlaceholderAdded()
+void FInstanceDataObjectFixupToolModule::RequestOpenTabIfAnyPlaceholders()
 {
-	// Opens the placeholder fixup tab when a new placeholder is added.  The count is deferred to
-	// OnDataStorageUpdateCompleted to include all placeholders added or removed during the current update.
+	// The count is deferred to include all placeholders added or removed during the current update.
 	bOpenTabIfAnyPlaceholdersOnNextUpdate = IsPlaceholderFixupToolEnabled();
+}
+
+void FInstanceDataObjectFixupToolModule::OnCVarChanged(IConsoleVariable* /*Variable*/)
+{
+	RefreshRegistration();
+}
+
+void FInstanceDataObjectFixupToolModule::RefreshRegistration()
+{
+	using namespace UE::Editor::DataStorage;
+
+	// If data storage is not yet initialized we only register the tab spawners. When data storage 
+	// initializes the factory will have its RegisterQueries method called and query registration will converge. 
+	ICoreProvider* Storage = AreEditorDataStorageFeaturesEnabled() ? GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName) : nullptr;
+	UInstanceDataObjectFixupDataStorageFactory* Factory = Storage ? Storage->FindFactory<UInstanceDataObjectFixupDataStorageFactory>() : nullptr;
+
+	const bool bLoosePropertyToolEnabled = IsLoosePropertyFixupToolEnabled();
+
+	if (bLoosePropertyToolEnabled != bLoosePropertyToolRegistered)
+	{
+		if (bLoosePropertyToolEnabled)
+		{
+			RegisterLoosePropertyTabSpawner();
+
+			if (Factory)
+			{
+				Factory->RegisterLoosePropertyToolQueries(*Storage);
+			}
+		}
+		else
+		{
+			UnregisterLoosePropertyTabSpawner();
+
+			if (Factory)
+			{
+				Factory->UnregisterLoosePropertyToolQueries(*Storage);
+			}
+		}
+
+		bLoosePropertyToolRegistered = bLoosePropertyToolEnabled;
+	}
+
+	const bool bPlaceholderToolEnabled = IsPlaceholderFixupToolEnabled();
+
+	if (bPlaceholderToolEnabled != bPlaceholderToolRegistered)
+	{
+		if (bPlaceholderToolEnabled)
+		{
+			RegisterPlaceholderTabSpawner();
+
+			if (Factory)
+			{
+				Factory->RegisterPlaceholderToolQueries(*Storage);
+
+				RequestOpenTabIfAnyPlaceholders();
+			}
+		}
+		else
+		{
+			UnregisterPlaceholderTabSpawner();
+
+			if (Factory)
+			{
+				Factory->UnregisterPlaceholderToolQueries(*Storage);
+			}
+
+			bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
+			bCloseTabIfNoPlaceholdersOnNextUpdate = false;
+		}
+
+		bPlaceholderToolRegistered = bPlaceholderToolEnabled;
+	}
 }
 
 void FInstanceDataObjectFixupToolModule::OnDataStorageFeaturesEnabled()

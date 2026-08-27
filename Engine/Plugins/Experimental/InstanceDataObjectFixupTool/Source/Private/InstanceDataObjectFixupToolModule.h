@@ -5,6 +5,8 @@
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
 
+class IConsoleVariable;
+
 class FInstanceDataObjectFixupToolModule : public FDefaultModuleImpl
 {
 public:
@@ -23,24 +25,30 @@ public:
 	/** Opens the loose property fixup tool, focused on ClassPath if the tab is not already open. No-op unless the tool is enabled. */
 	void OpenLoosePropertyFixupTool(const TOptional<FTopLevelAssetPath>& ClassPath);
 
-	/** Opens the placeholder fixup tool. No-op unless the tool is enabled and there is one or more placeholders. */
-	void OpenPlaceholderFixupTool();
-
-	void NotifyPlaceholderAdded();
-	void NotifyPlaceholderRemoved();
+	void RequestOpenTabIfAnyPlaceholders();
+	void RequestCloseTabIfNoPlaceholders();
 
 private:
 	void RegisterLoosePropertyTabSpawner();
 	void RegisterPlaceholderTabSpawner();
-	void UnregisterTabSpawners() const;
+	void UnregisterLoosePropertyTabSpawner() const;
+	void UnregisterPlaceholderTabSpawner() const;
 
 	TSharedRef<SDockTab> CreateLoosePropertyFixupToolTab() const;
 
 	void OnDataStorageFeaturesEnabled();
 	void OnDataStorageUpdateCompleted();
 
+	void OnCVarChanged(IConsoleVariable* Variable);
+
+	/** Registers or unregisters each tool's tab spawner and data storage queries to match its enabled state. */
+	void RefreshRegistration();
+
 	/** Class for the next spawned tab to select. Set by OpenLoosePropertyFixupTool, read by CreateLoosePropertyFixupToolTab. */
 	TOptional<FTopLevelAssetPath> PendingClassPath;
+
+	bool bLoosePropertyToolRegistered = false;
+	bool bPlaceholderToolRegistered = false;
 
 	bool bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
 	bool bCloseTabIfNoPlaceholdersOnNextUpdate = false;
