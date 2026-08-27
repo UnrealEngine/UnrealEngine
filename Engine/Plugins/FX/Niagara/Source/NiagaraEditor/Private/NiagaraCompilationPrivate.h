@@ -351,13 +351,12 @@ enum class ENiagaraCompileRIParamMode : uint8
 	// costly operation, but sadly seems necessary for some content.
 	GameThread = 0,
 
-	// build the parameters from the digested graphs, but wait for the results so that they can be applied back to the scripts
-	// before the compilation is queued.  In the future we need to get RI preparation out of the compilation and instead we are
-	// provided with overridden RI values and don't need to feed back the entire list of RI parameters.
+	// for now we need RI generation to be synchronous to match the behavior of the default
+	// compilation mode.  In the future we need to get RI preparation out of the compilation
+	// and instead we are provided with overridden RI values and don't need to feed back the
+	// entire list of RI parameters.
 	WorkerThread_Synchronous,
 
-	// build the parameters from the digested graphs as part of the compilation task graph, after the derived data cache has been
-	// queried.  The results are baked into the compiled scripts rather than applied back to the parameter stores, so this is only
-	// valid for systems which aren't keeping their rapid iteration parameters.
+	// desirable behavior that currently doesn't work
 	WorkerThread_Asynchronous,
 };

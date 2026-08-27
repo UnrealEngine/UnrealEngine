@@ -3195,8 +3195,6 @@ void UNiagaraSystem::SetCompileForEdit(bool bNewCompileForEdit)
 	{
 		bCompileForEdit = bNewCompileForEdit;
 		RequestCompileStatus = ERequestCompileStatus::RequestPending;
-
-		InvalidateActiveCompiles();
 	}
 }
 

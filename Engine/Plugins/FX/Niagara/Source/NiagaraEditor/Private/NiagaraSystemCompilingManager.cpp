@@ -9,7 +9,6 @@
 #include "NiagaraNodeEmitter.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraShaderType.h"
-#include "ViewModels/NiagaraSystemViewModel.h"
 #include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ShaderCompiler.h"
@@ -31,18 +30,6 @@ static FAutoConsoleVariableRef CVarNiagaraCompilationStalledTaskWarningTime(
 	TEXT("fx.Niagara.Compilation.StalledTaskWarningTime"),
 	GNiagaraCompilationStalledTaskWarningTime,
 	TEXT("The length of time a task is being processed before warnings are generated."),
-	ECVF_Default
-);
-
-static int GNiagaraCompilationRIParamMode = -1;
-static FAutoConsoleVariableRef CVarNiagaraCompilationRIParamMode(
-	TEXT("fx.Niagara.Compilation.RIParamMode"),
-	GNiagaraCompilationRIParamMode,
-	TEXT("How the rapid iteration parameters of a system are prepared for compilation.\n")
-	TEXT(" -1: chosen per system based on whether it is open in an editor (default)\n")
-	TEXT("  0: on the game thread, before the compilation is queued\n")
-	TEXT("  1: from the digested graphs, waited on before the compilation is queued\n")
-	TEXT("  2: from the digested graphs, as part of the compilation task graph"),
 	ECVF_Default
 );
 
@@ -168,25 +155,7 @@ void SyncEmitterEnabledState(UNiagaraSystem* System)
 	}
 }
 
-ENiagaraCompileRIParamMode GetRIParamMode(UNiagaraSystem* System)
-{
-	if (GNiagaraCompilationRIParamMode >= 0)
-	{
-		return static_cast<ENiagaraCompileRIParamMode>(FMath::Min(GNiagaraCompilationRIParamMode, static_cast<int>(ENiagaraCompileRIParamMode::WorkerThread_Asynchronous)));
-	}
-
-	// If we are open for edit then we must run on the game thread to avoid racing with changes that could be made while the compilation is in flight
-	if (FNiagaraSystemViewModel::HasViewModelForObject(System))
-	{
-		return ENiagaraCompileRIParamMode::GameThread;
-	}
-
-	// When the parameters are kept rather than baked into the scripts they have to be applied back to the parameter stores, which
-	// can only be done on the game thread, so we can build them concurrently but not defer them into the compilation task graph.
-	return System->ShouldUseRapidIterationParameters() ? ENiagaraCompileRIParamMode::WorkerThread_Synchronous : ENiagaraCompileRIParamMode::WorkerThread_Asynchronous;
-}
-
-} // namespace NiagaraSystemCompilingManagerImpl
+};
 
 FNiagaraSystemCompilingManager& FNiagaraSystemCompilingManager::Get()
 {
@@ -561,13 +530,6 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 			CompilationTask->AddScript(ScriptToCompile.EmitterIndex, ScriptToCompile.Script, ScriptToCompile.CompileId, ScriptToCompile.bRequiresCompilation, ScriptToCompile.ShaderRequests);
 		}
 
-		// the parameters have to be applied to the scripts on the game thread, and we want them in place at the same point in the
-		// sequence as the game thread mode puts them, so this is done here rather than as part of the task graph in BeginTasks
-		if (CompilationTask->RIParamMode == ENiagaraCompileRIParamMode::WorkerThread_Synchronous)
-		{
-			CompilationTask->BuildAndApplyRapidIterationParameters();
-		}
-
 		NiagaraSystemCompilingManagerImpl::EnsureGlobalsInitialized(*CompilationTask);
 
 		CompilationTask->QueueStartTime = FPlatformTime::Seconds();
@@ -744,7 +706,6 @@ FNiagaraCompilationTaskHandle FNiagaraEditorModule::RequestCompileSystem(UNiagar
 
 	CompileOptions.PreviewFeatureLevel = UNiagaraScript::GetPreviewFeatureLevel();
 	CompileOptions.PreviewShaderPlatform = GShaderPlatformForFeatureLevel[CompileOptions.PreviewFeatureLevel];
-	CompileOptions.RIParamMode = NiagaraSystemCompilingManagerImpl::GetRIParamMode(System);
 
 	ParameterCollectionAssetCache.RefreshCache(!FUObjectThreadContext::Get().IsRoutingPostLoad /*bAllowLoading*/);
 	const TArray<TWeakObjectPtr<UNiagaraParameterCollection>>& Collections = ParameterCollectionAssetCache.Get();

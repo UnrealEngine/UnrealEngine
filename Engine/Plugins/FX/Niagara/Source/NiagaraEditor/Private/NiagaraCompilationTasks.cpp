@@ -601,7 +601,6 @@ FNiagaraSystemCompilationTask::FNiagaraSystemCompilationTask(FNiagaraCompilation
 	, System_GT(InSystem)
 {
 	bGenerateCompileMetaData = GetDefault<UNiagaraSettings>()->bGenerateMetaDataOnCompile;
-	bCompileForEdit = InSystem->GetCompileForEdit();
 
 	CompilationTaskId = FGuid::NewGuid();
 }
@@ -2827,7 +2826,13 @@ UE::Tasks::FTask FNiagaraSystemCompilationTask::BeginTasks()
 	// that we can apply them to the script if something has changed.
 	if (SystemInfo.bUseRapidIterationParams)
 	{
-		if ( RIParamMode == ENiagaraCompileRIParamMode::WorkerThread_Asynchronous )
+		constexpr bool bSyncPrepareRapidIterationParameter = true;
+
+		if (RIParamMode == ENiagaraCompileRIParamMode::WorkerThread_Synchronous)
+		{
+			BuildAndApplyRapidIterationParameters();
+		}
+		else if (RIParamMode == ENiagaraCompileRIParamMode::WorkerThread_Asynchronous)
 		{
 			SystemTaskPrerequisites.Add(BuildRapidIterationParametersAsync());
 		}
