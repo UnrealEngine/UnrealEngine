@@ -281,7 +281,7 @@ public:
 		bool bUnloadFirst);
 	/**
 	 * Called by FActiveMountsLoaderWrapper::UnregisterAssetProvider after waiting on EventRefs from StartShutdown.
-	 * Clears the AssetProvider's data and the data of any MountPoints it owned. 
+	 * Clears the AssetProvider's data and the data of any MountPoints it owned.
 	 */
 	void FinishUnregisterAssetProvider(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		FStringView StateFilePath);
@@ -307,6 +307,11 @@ private:
 	void ParseInitialState(FAssetProvider& AssetProvider, const FAssetRegistryState& State);
 	FMountPointData& FindOrAddMountPointData(UE::PackageName::IMountPoint* MountPoint, EMountState InitialState);
 	FMountPointData* FindMountPointData(UE::PackageName::IMountPoint* MountPoint);
+	/**
+	 * AssetProviders don't have pointers to their MountPoints; look in this->MountPoints for all MountPoints that
+	 * belong to the given AssetProvider.
+	 */
+	TArray<TRefCountPtr<UE::PackageName::IMountPoint>> GatherMountPointsOfAssetProvider(FAssetProvider& AssetProvider);
 	void NotifyMountPointLoadComplete(FActiveMountEvents& EventContext,
 		const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint, bool bCanceled);
 	void NotifyMountPointUnloadComplete(FActiveMountEvents& EventContext,
@@ -321,7 +326,7 @@ private:
 	void AssetProviderLoadTask_GatherMountPoints(FAssetProvider& AssetProvider,
 		TArray<TRefCountPtr<UE::PackageName::IMountPoint>>& OutMountPointsToLoad, bool& bInOutHasMultiSegmentPath);
 	void AssetProviderLoadTask_MarkLoadingComplete(UAssetRegistryImpl& UARI, FAssetProvider& AssetProvider,
-		TArray<TRefCountPtr<UE::PackageName::IMountPoint>>& MountPointsToLoad, bool bLoadAborted,
+		TArray<TRefCountPtr<UE::PackageName::IMountPoint>>& MountPointsToLoad, bool bLoadSuccessful,
 		FActiveMountEvents& EventContext);
 	/** The DoTask function for the UnloadTask for any requested MountPoint unloads. */
 	void RunMountPointUnloadTask(UAssetRegistryImpl& UARI);
