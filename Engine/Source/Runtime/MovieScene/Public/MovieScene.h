@@ -1141,7 +1141,7 @@ public:
 	 */
 	UE_API void SetMarkedFrame(const int32 InMarkIndex, const FMovieSceneMarkedFrame& InMarkedFrame);
 
-	UE_DEPRECATED(6.0, "Please call SetMarkedFrame with a StartFrame and an EndFrame")
+	UE_DEPRECATED(5.9, "Please call SetMarkedFrame with a StartFrame and an EndFrame")
 	UE_API void SetMarkedFrame(int32 InMarkIndex, FFrameNumber InFrameNumber);
 
 	/*

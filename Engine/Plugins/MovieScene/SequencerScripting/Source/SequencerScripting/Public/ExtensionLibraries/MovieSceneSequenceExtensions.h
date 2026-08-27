@@ -639,7 +639,7 @@ public:
 		, FFrameNumber EndFrame
 		, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
-	UE_DEPRECATED(6.0, "SetMarkedFrameInSequence with a single frame number is deprecated. Please use SetMarkedFrameRange that takes a start frame and an end frame.")
+	UE_DEPRECATED(5.9, "SetMarkedFrameInSequence with a single frame number is deprecated. Please use SetMarkedFrameRange that takes a start frame and an end frame.")
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DeprecatedFunction, DeprecationMessage = "SetMarkedFrameInSequence with a single frame number is deprecated. Please use SetMarkedFrameRange that takes a start frame and an end frame."))
 	static UE_API void SetMarkedFrameInSequence(UMovieSceneSequence* Sequence
 		, int32 InMarkIndex

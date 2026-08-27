@@ -600,13 +600,13 @@ public:
 	/** MoveMarkToFrame against an already-fetched marks array, so drag loops run the marks attribute getter once per update */
 	void MoveMarkToFrame(const TArray<FMovieSceneMarkedFrame>& InMarkedFrames, const int32 InMarkIndex, const FFrameNumber InFrameNumber);
 
-	UE_DEPRECATED(6.0, "SetMarkAtFrame is deprecated. Use MoveMarkToFrame instead.")
+	UE_DEPRECATED(5.9, "SetMarkAtFrame is deprecated. Use MoveMarkToFrame instead.")
 	void SetMarkAtFrame(const int32 InMarkIndex, const FFrameNumber InFrameNumber);
 
-	UE_DEPRECATED(6.0, "DeleteSelectedMarks is deprecated and no longer used. Delete marked frames directly on the UMovieScene instead.")
+	UE_DEPRECATED(5.9, "DeleteSelectedMarks is deprecated and no longer used. Delete marked frames directly on the UMovieScene instead.")
 	void DeleteSelectedMarks();
 
-	UE_DEPRECATED(6.0, "DeleteAllMarks is deprecated, no longer used, and deletes only single-frame marks, not mark ranges. Delete marked frames directly on the UMovieScene instead.")
+	UE_DEPRECATED(5.9, "DeleteAllMarks is deprecated, no longer used, and deletes only single-frame marks, not mark ranges. Delete marked frames directly on the UMovieScene instead.")
 	void DeleteAllMarks();
 
 protected:

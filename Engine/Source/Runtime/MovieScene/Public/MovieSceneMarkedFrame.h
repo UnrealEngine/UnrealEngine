@@ -141,7 +141,7 @@ public:
 	 * IsMarkedFrameRange). Use GetStartFrame() / GetEndFrame() for all current code.
 	 * The property is deliberately NOT editor-only. Packages cooked before marked frame ranges store this property, so it
 	 * must exist (and the PostLoad migration must run) in runtime builds or legacy marks collapse to frame 0. */
-	UE_DEPRECATED(6.0, "Direct FrameNumber access no longer drives the mark: use GetStartFrame()/GetEndFrame() to read and SetRange()/SetRangeStartAndEnd() to write.")
+	UE_DEPRECATED(5.9, "Direct FrameNumber access no longer drives the mark: use GetStartFrame()/GetEndFrame() to read and SetRange()/SetRangeStartAndEnd() to write.")
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Range"))
 	FFrameNumber FrameNumber;
 
