@@ -1507,7 +1507,7 @@ void FMoveKeysAndSections::HandleMarkedFrameMovement(TOptional<FFrameNumber> Max
 	const FFrameNumber EffectiveDelta = MaxDeltaX.Get(DesiredDeltaX);
 	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
 	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
-	if (!UE::Sequencer::FSequencerMarkedFrameHelper::CanEditMarkedFrames(FocusedMovieScene, /*bInShowError=*/false))
+	if (!FocusedMovieScene || !UE::Sequencer::FSequencerMarkedFrameHelper::CanEditMarkedFrames(FocusedMovieScene, /*bInShowError=*/false))
 	{
 		// Marks cannot become editable mid-drag, so clearing stops every later update early. OnEndDrag
 		// still sorts and rebuilds when this drag moved marks before the lock.

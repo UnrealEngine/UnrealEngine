@@ -115,9 +115,9 @@ void FSimpleViewRetimeTool::NotifyToolActivated(const FMouseInputData& InMouseIn
 
 			for (const int32 MarkedFrameIndex : Sequencer->GetSelection().MarkedFrames.GetSelected())
 			{
-				if (MarkedFrames.IsValidIndex(MarkedFrameIndex)
-					&& MarkedFrames[MarkedFrameIndex].IsRange()
-					&& (SeedMarkedFrameIndex == INDEX_NONE || MarkedFrameIndex < SeedMarkedFrameIndex))
+				if ((SeedMarkedFrameIndex == INDEX_NONE || MarkedFrameIndex < SeedMarkedFrameIndex)
+					&& MarkedFrames.IsValidIndex(MarkedFrameIndex)
+					&& MarkedFrames[MarkedFrameIndex].IsRange())
 				{
 					SeedMarkedFrameIndex = MarkedFrameIndex;
 				}
