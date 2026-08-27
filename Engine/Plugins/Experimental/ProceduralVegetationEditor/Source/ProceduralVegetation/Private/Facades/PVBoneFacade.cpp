@@ -291,7 +291,7 @@ namespace PV::Facades
 			check(BranchFacade.GetPoints(TrunkIndex).Num() > 0);
 			const int32 RootPointIndex = BranchFacade.GetPoints(TrunkIndex)[0];
 		
-			check(Positions.Num() > 0 && Positions.Num() >= RootPointIndex);
+			check(Positions.IsValidIndex(RootPointIndex));
 			const FVector RootPointPosition = FVector(Positions[RootPointIndex]);
 			const int32 TrunkBoneIndex = CurrentBoneIndex;
 			FBoneNode TrunkBoneNode{ "Root", TrunkBoneIndex, RootBoneIndex, RootPointIndex, TrunkIndex, 1.0, FTransform{RootPointPosition}};

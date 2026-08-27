@@ -53,7 +53,7 @@ namespace PV::Facades
 		TArray<FBoneNode> GetBoneDataFromCollection() const;
 
 		void SetBoneDataToCollection(TArray<FBoneNode>& Bones);
-		
+
 	private:
 		TManagedArrayAccessor<FString> BoneName;
 		TManagedArrayAccessor<int32> BoneParentIndex;
