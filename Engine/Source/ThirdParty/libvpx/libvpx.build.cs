@@ -26,7 +26,7 @@ public class LibVpx : ModuleRules
 
 			// ------------------------------------------------------
 			// -------------- DESKTOP PLATFORMS
-			if (Target.Platform == UnrealTargetPlatform.Win64)
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
 				PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, "Win", PlatformSubdir, Config, $"{libraryName}.lib"));
 			}
@@ -64,7 +64,7 @@ public class LibVpx : ModuleRules
 		{
 			string Config = Target.Configuration == UnrealTargetConfiguration.Debug ? "Debug" : "Release";
 
-			if (Target.Platform == UnrealTargetPlatform.Win64)
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
 				// TODO (william.belcher): Do we really need to ship debug binaries?
 				Config = "Release";
