@@ -301,7 +301,7 @@ TEST_CASE_NAMED(FSlateTextureAtlasContractTest, "System::Slate::TextureAtlas::Co
 		const FAtlasedTextureSlot* FirstSlot = Atlas.AddTexture(2, 2, FirstData);
 		const FAtlasedTextureSlot* SecondSlot = Atlas.AddTexture(2, 2, SecondData);
 
-		CHECKED_IF(FirstSlot != nullptr && SecondSlot != nullptr)
+		CHECKED_IF((FirstSlot != nullptr && SecondSlot != nullptr))
 		{
 			const FIntRect FirstInterior = GetSlotInteriorRect(*FirstSlot);
 			CHECK(ReadPixel(Atlas, FirstInterior.Min.X, FirstInterior.Min.Y) == 10);
@@ -435,7 +435,7 @@ TEST_CASE_NAMED(FSlateTextureAtlasContractTest, "System::Slate::TextureAtlas::Co
 		const FAtlasedTextureSlot* FirstSlot = Atlas.AddTexture(2, 2, WideSourceData);
 		const FAtlasedTextureSlot* SecondSlot = Atlas.AddTexture(2, 2, SecondData);
 
-		CHECKED_IF(FirstSlot != nullptr && SecondSlot != nullptr)
+		CHECKED_IF((FirstSlot != nullptr && SecondSlot != nullptr))
 		{
 			const FIntRect FirstInterior = GetSlotInteriorRect(*FirstSlot);
 
@@ -515,7 +515,7 @@ TEST_CASE_NAMED(FSlateTextureAtlasContractTest, "System::Slate::TextureAtlas::Co
 		const FAtlasedTextureSlot* SecondSlot = Atlas.FindSlotForTexture(16, 16);
 		const FAtlasedTextureSlot* ThirdSlot = Atlas.FindSlotForTexture(32, 32);
 
-		CHECKED_IF(FirstSlot != nullptr && SecondSlot != nullptr && ThirdSlot != nullptr)
+		CHECKED_IF((FirstSlot != nullptr && SecondSlot != nullptr && ThirdSlot != nullptr))
 		{
 			const FAtlasedTextureSlot* Slots[] = { FirstSlot, SecondSlot, ThirdSlot };
 			for (const FAtlasedTextureSlot* Slot : Slots)
