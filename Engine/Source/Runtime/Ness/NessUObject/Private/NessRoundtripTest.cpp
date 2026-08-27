@@ -1382,7 +1382,15 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 			}
 		}
 	}
+	for (TObjectIterator<UEnum> It; It; ++It)
+	{
+		if (It->HasAnyFlags(RF_Transient))
+		{
+			TransientClasses.Add(*It);
+		}
+	}
 	BindUncapturedTypes(TransientClasses);
+	TransientClasses.Empty();
 
 	for (FInstance& Instance : Instances)
 	{
