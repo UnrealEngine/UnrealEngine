@@ -81,6 +81,11 @@ public:
 		return OnMouseButtonUp(OwnerWidget, MyGeometry, MouseEvent);
 	}
 
+	virtual FReply OnTimeSliderMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		return OnMouseButtonDoubleClick(OwnerWidget, MyGeometry, MouseEvent);
+	}
+
 	virtual FReply OnTimeSliderMouseMove(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
 		return OnMouseMove(OwnerWidget, MyGeometry, MouseEvent);

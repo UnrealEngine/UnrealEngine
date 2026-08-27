@@ -9,6 +9,7 @@
 #include "SSequencer.h"
 #include "SequencerSettings.h"
 #include "SequencerCommonHelpers.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/SectionModelStorageExtension.h"
@@ -719,7 +720,19 @@ FMoveKeysAndSections::FMoveKeysAndSections(FSequencer& InSequencer, ESequencerMo
 	}
 
 	// Always move selected marked frames along with keys and/or sections.
-	MarkedFrames = Sequencer.GetViewModel()->GetSelection()->MarkedFrames.GetSelected();
+	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+	const UMovieScene* const FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (FocusedMovieScene)
+	{
+		const TArray<FMovieSceneMarkedFrame>& AllMarkedFrames = FocusedMovieScene->GetMarkedFrames();
+		for (const int32 MarkIndex : Sequencer.GetViewModel()->GetSelection()->MarkedFrames.GetSelected())
+		{
+			if (AllMarkedFrames.IsValidIndex(MarkIndex))
+			{
+				MarkedFrameStartFrames.Add(MarkIndex, AllMarkedFrames[MarkIndex].GetStartFrame());
+			}
+		}
+	}
 }
 
 void FMoveKeysAndSections::AddSnapTime(FFrameNumber SnapTime)
@@ -1076,7 +1089,22 @@ void FMoveKeysAndSections::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D 
 		}
 	}
 
+	// Marks moved during the drag are deliberately left unsorted so indices stay stable.
+	// Restore sort order and remap the selection before the transaction closes.
+	bool bMarksReordered = false;
+	if (bMovedAnyMarkedFrames)
+	{
+		bMarksReordered = Sequencer.SortMarkedFramesAndRemapSelection();
+	}
+
 	EndTransaction();
+
+	// Subscribers that mirror the mark list need a structure refresh after the sorted order changes.
+	// Notify after the transaction closes, matching FSequencer::OnMarkEndDrag.
+	if (bMovedAnyMarkedFrames)
+	{
+		Sequencer.NotifyMarkedFramesSorted(bMarksReordered);
+	}
 }
 
 int32 FMoveKeysAndSections::OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
@@ -1471,31 +1499,48 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 
 void FMoveKeysAndSections::HandleMarkedFrameMovement(TOptional<FFrameNumber> MaxDeltaX, FFrameNumber DesiredDeltaX)
 {
-	if (MarkedFrames.Num() == 0)
+	if (MarkedFrameStartFrames.Num() == 0)
 	{
 		return;
 	}
 
 	const FFrameNumber EffectiveDelta = MaxDeltaX.Get(DesiredDeltaX);
-	UMovieScene* FocusedMovieScene = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene();
-	if (!FocusedMovieScene || FocusedMovieScene->AreMarkedFramesLocked())
+	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (!FocusedMovieScene || !UE::Sequencer::FSequencerMarkedFrameHelper::CanEditMarkedFrames(FocusedMovieScene, /*bInShowError=*/false))
 	{
+		// Marks cannot become editable mid-drag, so clearing stops every later update early. OnEndDrag
+		// still sorts and rebuilds when this drag moved marks before the lock.
+		MarkedFrameStartFrames.Empty();
 		return;
 	}
 
-	FocusedMovieScene->Modify();
-
 	const TArray<FMovieSceneMarkedFrame>& AllMarkedFrames = FocusedMovieScene->GetMarkedFrames();
 
-	for (TSet<int32>::TConstIterator It = MarkedFrames.CreateConstIterator(); It; ++It)
+	// The marks can change while the button is held (M hotkey, Delete key, remote edits). Clearing stops
+	// the mark writes for the rest of the drag, matching the stale guards on the other mark drag paths.
+	for (const TPair<int32, FFrameNumber>& Pair : MarkedFrameStartFrames)
 	{
-		const int32 MarkIndex = *It;
+		if (!AllMarkedFrames.IsValidIndex(Pair.Key) || AllMarkedFrames[Pair.Key].GetStartFrame() != Pair.Value)
+		{
+			MarkedFrameStartFrames.Empty();
+			return;
+		}
+	}
+
+	for (TPair<int32, FFrameNumber>& Pair : MarkedFrameStartFrames)
+	{
+		const int32 MarkIndex = Pair.Key;
 		const FMovieSceneMarkedFrame& MarkedFrame = AllMarkedFrames[MarkIndex];
-		const FFrameNumber NewMarkTime = MarkedFrame.FrameNumber + EffectiveDelta;
-		FocusedMovieScene->SetMarkedFrame(MarkIndex, NewMarkTime);
+		const FFrameNumber NewStartFrame = MarkedFrame.GetStartFrame() + EffectiveDelta;
+		const FFrameNumber NewEndFrame = MarkedFrame.GetEndFrame() + EffectiveDelta;
+
+		// The write fires the marked-frame-changed event for its subscribers
+		Sequencer.SetMarkedFrame(MarkIndex, NewStartFrame, NewEndFrame);
+		Pair.Value = NewStartFrame;
+		bMovedAnyMarkedFrames = true;
 	}
 
 	FocusedMovieScene->MarkAsChanged();
 	FocusedMovieScene->BroadcastChanged();
 }
-

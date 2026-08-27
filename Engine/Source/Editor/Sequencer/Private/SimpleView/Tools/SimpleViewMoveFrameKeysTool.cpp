@@ -344,6 +344,10 @@ void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
 {
 	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
 
+	bool bMarksSorted = false;
+
+	const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer();
+
 	// Because we are throttling and may have missed an update, make sure the key times get updated
 	if (MouseDownOp.IsSet())
 	{
@@ -357,12 +361,12 @@ void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
 
 			RemoveDuplicateKeysForMovedKeys(MouseDownOp->GetChannelCache());
 
-			if (const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer())
+			if (Sequencer.IsValid())
 			{
 				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 			}
 
-			MouseDownOp->SortMarkedFrames(Timeline);
+			bMarksSorted = MouseDownOp->SortMarkedFrames(Timeline);
 		}
 		else
 		{
@@ -379,6 +383,16 @@ void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
 		MouseDownOp->ResetDrag();
 	}
 	MouseDownOp.Reset();
+
+	// The sort can reorder mark indices, so index-keyed mirrors of the mark list need a structural
+	// rebuild. Notify after the transaction closes, matching FSequencer::OnMarkEndDrag.
+	if (bMarksSorted)
+	{
+		if (Sequencer.IsValid())
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+		}
+	}
 
 	RequestClose();
 }

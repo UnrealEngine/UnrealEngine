@@ -206,7 +206,7 @@ void FAvaSequencePlaybackContext::JumpToSelf()
 	// Restore Jumped Last Frame as Jump to Self shouldn't be really considered a Jump
 	TOptional<FFrameTime> PrevJumpedFrame = JumpedFrame;
 
-	FFrameTime TargetFrame = GetMarkedFrame().FrameNumber;
+	FFrameTime TargetFrame = GetMarkedFrame().GetStartFrame();
 
 	// Add a Small Offset to Target Frame when Jumping to Self so as not to evaluate anything that starts directly on that frame
 	TargetFrame += bPlayingForwards

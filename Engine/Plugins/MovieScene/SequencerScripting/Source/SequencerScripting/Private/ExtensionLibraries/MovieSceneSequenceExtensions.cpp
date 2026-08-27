@@ -1123,7 +1123,7 @@ TArray<FMovieSceneMarkedFrame> UMovieSceneSequenceExtensions::GetMarkedFramesFro
 
 			for (FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
 			{
-				MarkedFrame.FrameNumber = FFrameRate::TransformTime(MarkedFrame.FrameNumber, TickResolution, DisplayRate).RoundToFrame();
+				MarkedFrame.TransformFrames(TickResolution, DisplayRate);
 			}
 		}
 
@@ -1131,6 +1131,29 @@ TArray<FMovieSceneMarkedFrame> UMovieSceneSequenceExtensions::GetMarkedFramesFro
 	}
 
 	return TArray<FMovieSceneMarkedFrame>();
+}
+
+// Repair a copy first. A script-constructed struct can carry a range shape the accessors cannot read.
+static FMovieSceneMarkedFrame GetRepairedMarkedFrameCopy(const FMovieSceneMarkedFrame& MarkedFrame)
+{
+	FMovieSceneMarkedFrame RepairedMarkedFrame = MarkedFrame;
+	RepairedMarkedFrame.RepairRange();
+	return RepairedMarkedFrame;
+}
+
+FFrameNumber UMovieSceneSequenceExtensions::GetMarkedFrameStartFrame(const FMovieSceneMarkedFrame& MarkedFrame)
+{
+	return GetRepairedMarkedFrameCopy(MarkedFrame).GetStartFrame();
+}
+
+FFrameNumber UMovieSceneSequenceExtensions::GetMarkedFrameEndFrame(const FMovieSceneMarkedFrame& MarkedFrame)
+{
+	return GetRepairedMarkedFrameCopy(MarkedFrame).GetEndFrame();
+}
+
+bool UMovieSceneSequenceExtensions::IsMarkedFrameRange(const FMovieSceneMarkedFrame& MarkedFrame)
+{
+	return GetRepairedMarkedFrameCopy(MarkedFrame).IsRange();
 }
 
 int32 UMovieSceneSequenceExtensions::AddMarkedFrameToSequence(UMovieSceneSequence* Sequence, const FMovieSceneMarkedFrame& InMarkedFrame, EMovieSceneTimeUnit TimeUnit)
@@ -1147,9 +1170,15 @@ int32 UMovieSceneSequenceExtensions::AddMarkedFrameToSequence(UMovieSceneSequenc
 		MovieScene->Modify();
 
 		FMovieSceneMarkedFrame MarkedFrame(InMarkedFrame);
+
+		// Repair the copy so a script-constructed range shape (inverted or open bounds) cannot be
+		// persisted into the movie scene. This also migrates the default struct legacy scripts fill
+		// through the deprecated FrameNumber property, keeping their marks where they always landed.
+		MarkedFrame.RepairRange();
+
 		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
 		{
-			MarkedFrame.FrameNumber = FFrameRate::TransformTime(MarkedFrame.FrameNumber, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).RoundToFrame();
+			MarkedFrame.TransformFrames(MovieScene->GetDisplayRate(), MovieScene->GetTickResolution());
 		}
 
 		return MovieScene->AddMarkedFrame(MarkedFrame);
@@ -1158,11 +1187,57 @@ int32 UMovieSceneSequenceExtensions::AddMarkedFrameToSequence(UMovieSceneSequenc
 }
 
 
-void UMovieSceneSequenceExtensions::SetMarkedFrameInSequence(UMovieSceneSequence* Sequence, int32 InMarkIndex, FFrameNumber InFrameNumber, EMovieSceneTimeUnit TimeUnit)
+int32 UMovieSceneSequenceExtensions::AddMarkedFrameRangeToSequence(UMovieSceneSequence* Sequence
+	, FFrameNumber StartFrame
+	, FFrameNumber EndFrame
+	, EMovieSceneTimeUnit TimeUnit)
 {
 	if (!Sequence)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetMarkedFrame on a null sequence"), ELogVerbosity::Error);
+		FFrame::KismetExecutionMessage(TEXT("Cannot call AddMarkedFrameRange on a null sequence"), ELogVerbosity::Error);
+		return INDEX_NONE;
+	}
+
+	return AddMarkedFrameToSequence(Sequence, FMovieSceneMarkedFrame(StartFrame, EndFrame), TimeUnit);
+}
+
+void UMovieSceneSequenceExtensions::SetMarkedFrameRange(UMovieSceneSequence* Sequence
+	, int32 MarkIndex
+	, FFrameNumber StartFrame
+	, FFrameNumber EndFrame
+	, EMovieSceneTimeUnit TimeUnit)
+{
+	if (!Sequence)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call SetMarkedFrameRange on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	if (MovieScene)
+	{
+		FMovieSceneMarkedFrame TransformedMarkedFrame(StartFrame, EndFrame);
+		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
+		{
+			TransformedMarkedFrame.TransformFrames(MovieScene->GetDisplayRate(), MovieScene->GetTickResolution());
+		}
+
+		if (MovieScene->GetMarkedFrames().IsValidIndex(MarkIndex))
+		{
+			MovieScene->Modify();
+			MovieScene->SetMarkedFrame(MarkIndex, TransformedMarkedFrame.GetStartFrame(), TransformedMarkedFrame.GetEndFrame());
+		}
+	}
+}
+
+void UMovieSceneSequenceExtensions::SetMarkedFrameInSequence(UMovieSceneSequence* Sequence
+	, int32 InMarkIndex
+	, FFrameNumber InFrameNumber
+	, EMovieSceneTimeUnit TimeUnit)
+{
+	if (!Sequence)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call SetMarkedFrameInSequence on a null sequence"), ELogVerbosity::Error);
 		return;
 	}
 
@@ -1174,7 +1249,17 @@ void UMovieSceneSequenceExtensions::SetMarkedFrameInSequence(UMovieSceneSequence
 			InFrameNumber = FFrameRate::TransformTime(InFrameNumber, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).RoundToFrame();
 		}
 
-		return MovieScene->SetMarkedFrame(InMarkIndex, InFrameNumber);
+		// The old single-frame API meant "move the mark". Delegate to the deprecated core overload,
+		// which translates a mark range rigidly to the new start instead of collapsing it to a
+		// single frame. The translation delta must be computed after the conversion above, in tick space.
+		if (MovieScene->GetMarkedFrames().IsValidIndex(InMarkIndex))
+		{
+			MovieScene->Modify();
+
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			MovieScene->SetMarkedFrame(InMarkIndex, InFrameNumber);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 	}
 }
 
@@ -1188,7 +1273,7 @@ void UMovieSceneSequenceExtensions::DeleteMarkedFrame(UMovieSceneSequence* Seque
 	}
 
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (MovieScene)
+	if (MovieScene && MovieScene->GetMarkedFrames().IsValidIndex(DeleteIndex))
 	{
 		MovieScene->Modify();
 
@@ -1261,6 +1346,27 @@ int32 UMovieSceneSequenceExtensions::FindMarkedFrameByFrameNumberInSequence(UMov
 		}
 
 		return MovieScene->FindMarkedFrameByFrameNumber(InFrameNumber);
+	}
+	return INDEX_NONE;
+}
+
+int32 UMovieSceneSequenceExtensions::FindSingleMarkedFrame(UMovieSceneSequence* Sequence, FFrameNumber InFrameNumber, EMovieSceneTimeUnit TimeUnit)
+{
+	if (!Sequence)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call FindSingleMarkedFrame on a null sequence"), ELogVerbosity::Error);
+		return INDEX_NONE;
+	}
+
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	if (MovieScene)
+	{
+		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
+		{
+			InFrameNumber = FFrameRate::TransformTime(InFrameNumber, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).RoundToFrame();
+		}
+
+		return MovieScene->FindSingleMarkedFrame(InFrameNumber);
 	}
 	return INDEX_NONE;
 }

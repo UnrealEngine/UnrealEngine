@@ -9,6 +9,7 @@ public class Sequencer : ModuleRules
 	{
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"SequencerWidgets",
 				"TimeManagement",
 				}
 			);
@@ -41,7 +42,6 @@ public class Sequencer : ModuleRules
 				"MovieSceneTracks",
 				"MovieSceneCapture",
 				"EditorWidgets",
-				"SequencerWidgets",
 				"BlueprintGraph",
 				"LevelSequence",
 				"GraphEditor",
@@ -77,8 +77,7 @@ public class Sequencer : ModuleRules
 				"PropertyEditor",
 				"SceneOutliner",
 				"CurveEditor",
-				"Analytics",
-				"SequencerWidgets"
+				"Analytics"
 				}
 			);
 

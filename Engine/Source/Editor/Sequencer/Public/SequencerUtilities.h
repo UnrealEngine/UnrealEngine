@@ -91,7 +91,7 @@ struct FCreateBindingParams
 	FGuid ParentBindingGuid;
 };
 
-SEQUENCER_API bool GetPathToObject(UObject* InObject, TArray<UObject*>& OutObjectPath);
+UE_API bool GetPathToObject(UObject* InObject, TArray<UObject*>& OutObjectPath);
 
 } // namespace UE::Sequencer
 
@@ -153,7 +153,7 @@ struct FMovieScenePasteSectionsParams
 	FFrameTime Time;
 
 	/** Append a paste target. Decoration info is recorded in DecorationTargets only when at least one of Container / PreferredDecoration is supplied. */
-	SEQUENCER_API void AddTarget(
+	UE_API void AddTarget(
 		UMovieSceneTrack* Track,
 		int32 RowIndex = INDEX_NONE,
 		UMovieSceneDecorationContainerObject* DecorationContainer = nullptr,
@@ -391,9 +391,15 @@ struct FSequencerUtilities
 
 	static UE_API bool BakeTransform(TSharedRef<ISequencer> Sequencer, const TArray<FMovieSceneBindingProxy>& ObjectBindings, const FBakingAnimationKeySettings& InSettings);
 
+	/** Show a failure notification message */
+	static UE_API void ShowNotificationError(const FText& InText);
+
 	/** Show a read only error if the movie scene is locked */
 	static UE_API void ShowReadOnlyError();
-	
+
+	/** Show an error if sequence marked frames are locked */
+	static UE_API void ShowMarkedFramesLockedError();
+
 	/** Show an error if spawnable is not allowed in a movie scene*/
 	static UE_API void ShowSpawnableNotAllowedError();
 

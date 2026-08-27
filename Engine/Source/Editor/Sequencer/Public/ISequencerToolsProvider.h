@@ -7,6 +7,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 
+#define UE_API SEQUENCER_API
+
 class FRenderTarget;
 class FSceneInterface;
 class FStructOnScope;
@@ -14,12 +16,18 @@ class IDetailCustomization;
 class IPropertyTypeCustomization;
 class ISequencer;
 class SWidget;
+class UAnimSeqExportOption;
+class UAnimSequence;
 class UK2Node;
 class UMovieScene;
 class UMovieSceneSection;
 class UMovieSceneSequence;
 class UObject;
+class USkeletalMeshComponent;
 enum class EThumbnailQuality : uint8;
+struct FAnimExportSequenceParameters;
+struct FBakingAnimationKeySettings;
+struct FGuid;
 struct FMinimalViewInfo;
 struct FMovieSceneObjectBindingID;
 struct FPostProcessSettings;
@@ -34,7 +42,8 @@ struct FKeyEditData
 };
 
 /**
- * Factory functionality that Sequencer uses from MovieSceneTools without linking its exports.
+ * Functionality that Sequencer uses from MovieSceneTools without linking its exports, spanning widget
+ * factories, lookups, and export operations.
  * MovieSceneTools registers its implementation in StartupModule and unregisters (nullptr) in ShutdownModule.
  */
 class ISequencerToolsProvider
@@ -66,12 +75,30 @@ public:
 		EThumbnailQuality Quality,
 		const FPostProcessSettings* OverridePostProcessSettings = nullptr
 		) = 0;
+
+	/**
+	 * Creates a struct-on-scope wrapping FBakingAnimationKeySettings initialized with the given values, for
+	 * editing in a structure details view. Lives here because constructing the struct's UScriptStruct
+	 * requires linking MovieSceneTools.
+	 */
+	virtual TSharedPtr<FStructOnScope> CreateBakingAnimationKeySettingsStruct(const FBakingAnimationKeySettings& InInitialSettings) = 0;
+
+	/** Finds the skeletal mesh component currently bound to the given object binding (FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid) */
+	virtual USkeletalMeshComponent* AcquireSkeletalMeshFromObjectGuid(const FGuid& InObjectBinding, TSharedPtr<ISequencer> InSequencer) = 0;
+
+	/**
+	 * Exports a sequence to the given anim sequence (MovieSceneToolHelpers::ExportToAnimSequence), notifying
+	 * registered IMovieSceneAnimSequenceBakeScope modular features around the export
+	 */
+	virtual bool ExportToAnimSequence(UAnimSequence* InAnimSequence, UAnimSeqExportOption* InExportOptions, const FAnimExportSequenceParameters& InParameters, USkeletalMeshComponent* InSkeletalMeshComponent) = 0;
 };
 
-SEQUENCER_API void SetSequencerToolsProvider(ISequencerToolsProvider* InProvider);
+UE_API void SetSequencerToolsProvider(ISequencerToolsProvider* InProvider);
 
 /**
  * Lazy-loads the MovieSceneTools module on first use so callers work regardless of load order.
  * May still return null (e.g. during engine shutdown); callers must guard.
  */
-SEQUENCER_API ISequencerToolsProvider* GetSequencerToolsProvider();
+UE_API ISequencerToolsProvider* GetSequencerToolsProvider();
+
+#undef UE_API

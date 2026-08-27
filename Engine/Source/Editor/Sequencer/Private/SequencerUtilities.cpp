@@ -5459,18 +5459,30 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 	return true;
 }
 
+void FSequencerUtilities::ShowNotificationError(const FText& InText)
+{
+	FNotificationInfo Info(InText);
+	Info.ExpireDuration = 5.0f;
+
+	if (const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+	{
+		Notification->SetCompletionState(SNotificationItem::CS_Fail);
+	}
+}
+
 void FSequencerUtilities::ShowReadOnlyError()
 {
-	FNotificationInfo Info(LOCTEXT("SequenceReadOnly", "Sequence is read only."));
-	Info.ExpireDuration = 5.0f;
-	FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);
+	ShowNotificationError(LOCTEXT("SequenceReadOnly", "Sequence is read only."));
+}
+
+void FSequencerUtilities::ShowMarkedFramesLockedError()
+{
+	ShowNotificationError(LOCTEXT("SequenceMarkedFramesLocked", "Sequence marks and mark ranges are locked."));
 }
 
 void FSequencerUtilities::ShowSpawnableNotAllowedError()
 {
-	FNotificationInfo Info(LOCTEXT("SequenceSpawnableNotAllowed", "Spawnable object is not allowed for Sequence."));
-	Info.ExpireDuration = 5.0f;
-	FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);	
+	ShowNotificationError(LOCTEXT("SequenceSpawnableNotAllowed", "Spawnable object is not allowed for Sequence."));
 }
 
 void FSequencerUtilities::SaveCurrentMovieSceneAs(TSharedRef<ISequencer> Sequencer)

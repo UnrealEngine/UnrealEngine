@@ -69,7 +69,9 @@ void FAvaSequencePreset::ApplyPreset(UAvaSequence* InSequence) const
 			FMovieSceneMarkedFrame MarkedFrame;
 
 			MarkedFrame.Label = MarkSetting.Label;
-			MarkedFrame.FrameNumber = FFrameRate::TransformTime(FFrameTime(MarkSetting.FrameNumber), DisplayRate, TickResolution).FloorToFrame();
+
+			const FFrameTime FrameTime = FFrameRate::TransformTime(FFrameTime(MarkSetting.FrameNumber), DisplayRate, TickResolution);
+			MarkedFrame.SetRangeStartAndEnd(FrameTime.FloorToFrame());
 
 			MovieScene->AddMarkedFrame(MarkedFrame);
 		}

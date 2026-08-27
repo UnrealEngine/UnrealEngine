@@ -34,7 +34,9 @@ protected:
 	static void AddPlaybackRangeSection(UToolMenu* const InMenu);
 	static void AddSelectionRangeSection(UToolMenu* const InMenu);
 	static void AddParentChainSection(UToolMenu* const InMenu);
-	static void AddMarksSection(UToolMenu* const InMenu);
+	static void AddMarkedFramesSection(UToolMenu* const InMenu);
+	static void AddMarkedFrameRangesSection(UToolMenu* const InMenu);
+	static void AddMarkedFramesAndRangesSection(UToolMenu* const InMenu);
 
 	static void AddEditSection(UToolMenu* const InMenu);
 	static void AddGeneralSection(UToolMenu* const InMenu);

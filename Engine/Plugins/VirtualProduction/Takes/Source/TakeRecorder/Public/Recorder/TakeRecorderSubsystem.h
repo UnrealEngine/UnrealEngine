@@ -424,7 +424,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
 	FTakeRecorderCancelled TakeRecorderCancelled;
 
-	/** Called when a marked frame is added to take recorder */
+	/** Called when a mark is added to take recorder */
 	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
 	FTakeRecorderMarkedFrameAdded TakeRecorderMarkedFrameAdded;
 

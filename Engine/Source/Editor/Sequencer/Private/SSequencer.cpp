@@ -92,6 +92,7 @@
 #include "MovieSceneTrackEditor.h"
 #include "SSequencerSplitterOverlay.h"
 #include "SequencerHotspots.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "SSequencerTimePanel.h"
 #include "MVVM/ViewModels/VirtualTrackArea.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -153,6 +154,7 @@
 #include "Settings/EditorExperimentalSettings.h"
 #include "SimpleView/SimpleViewTimeline.h"
 #include "SimpleView/SimpleViewUtils.h"
+#include "SimpleView/Widgets/SSequencerSimpleView.h"
 #include "SPopoutTabInlineContent.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -284,7 +286,8 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		TimeSliderArgs.GlobalMarkedFrames = InArgs._GlobalMarkedFrames;
 		TimeSliderArgs.OnSetMarkedFrame = InArgs._OnSetMarkedFrame;
 		TimeSliderArgs.OnAddMarkedFrame = InArgs._OnAddMarkedFrame;
-		TimeSliderArgs.OnDeleteAllMarkedFrames = InArgs._OnDeleteAllMarkedFrames;
+		TimeSliderArgs.OnAddMarkedFrameRange = InArgs._OnAddMarkedFrameRange;
+		TimeSliderArgs.OnDeleteMarkedFrames = InArgs._OnDeleteMarkedFrames;
 		TimeSliderArgs.AreMarkedFramesLocked = InArgs._AreMarkedFramesLocked;
 		TimeSliderArgs.OnToggleMarkedFramesLocked = InArgs._OnToggleMarkedFramesLocked;
 	}
@@ -793,6 +796,51 @@ TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 	return OutlinerAndTrackAreaContent.ToSharedRef();
 }
 
+TSharedRef<SWidget> SSequencer::ConstructOutlinerContent(const TSharedRef<FSequencer>& InSequencer)
+{
+	return SNew(SBox)
+		.MinDesiredWidth(MinOutlinerWidth)
+		.WidthOverride(this, &SSequencer::GetOutlinerWidth)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.Expose(OutlinerSearchAndFilterSlot)
+			.AutoHeight()
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
+					.Padding(FAppStyle::GetMargin(TEXT("Sequencer.FilterAreaMargin")))
+					.Clipping(EWidgetClipping::ClipToBounds)
+					[
+						SAssignNew(SearchAndFilterRow, SVerticalBox)
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBox)
+					.HeightOverride_Lambda([this]()
+						{
+							return TimeSliderController.IsValid() ? TimeSliderController->GetMarkedFrameHeaderHeight() : 0.f;
+						})
+				]
+			]
+			+ SVerticalBox::Slot()
+			[
+				ConstructMainTreeView(InSequencer)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				ConstructTransportPanel(InSequencer)
+			]
+		];
+}
+
 TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs)
 {
 	using namespace UE::Sequencer;
@@ -819,33 +867,7 @@ TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments
 				TreeViewWidth = InSlotSize;
 			})
 		[
-			SNew(SBox)
-			.MinDesiredWidth(MinOutlinerWidth)
-			.WidthOverride(this, &SSequencer::GetOutlinerWidth)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.Expose(OutlinerSearchAndFilterSlot)
-				.AutoHeight()
-				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
-					.Padding(FAppStyle::GetMargin(TEXT("Sequencer.FilterAreaMargin")))
-					.Clipping(EWidgetClipping::ClipToBounds)
-					[
-						SAssignNew(SearchAndFilterRow, SVerticalBox)
-					]
-				]
-				+ SVerticalBox::Slot()
-				[
-					ConstructMainTreeView(SequencerRef)
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					ConstructTransportPanel(SequencerRef)
-				]
-			]
+			ConstructOutlinerContent(SequencerRef)
 		]
 		+ SSplitter::Slot()
 		[
@@ -2096,7 +2118,7 @@ void SSequencer::PopulateViewOptionMenu(UToolMenu* InToolMenu)
 			);
 	}
 
-	FToolMenuSection& MarkedFramesSection = InToolMenu->AddSection("MarkedFrames", LOCTEXT("MarkedFramesHeader", "Marked Frames"));
+	FToolMenuSection& MarkedFramesSection = InToolMenu->AddSection("MarkedFrames", LOCTEXT("MarkedFramesHeader", "Marks and Mark Ranges"));
 	{
 		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFrames);
 		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFramesGlobally);
@@ -3157,13 +3179,24 @@ FReply SSequencer::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& Dr
 	return bWasDropHandled ? FReply::Handled() : FReply::Unhandled();
 }
 
-FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) 
+static bool IsControlKey(const FKey& InKey)
+{
+	return InKey == EKeys::LeftControl || InKey == EKeys::RightControl;
+}
+
+FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
 {
 	// A toolkit tab is active, so direct all command processing to it
 	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 	if (!Sequencer.IsValid())
 	{
 		return FReply::Unhandled();
+	}
+
+	const FKey Key = InKeyEvent.GetKey();
+	if (!InKeyEvent.IsRepeat() && IsControlKey(Key))
+	{
+		FSlateApplication::Get().QueryCursor();
 	}
 
 	// Give the independent timeline commands a chance to process before Sequencer
@@ -3177,6 +3210,17 @@ FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKe
 	if (Sequencer->GetCommandBindings()->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SSequencer::OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
+{
+	const FKey Key = InKeyEvent.GetKey();
+	if (IsControlKey(Key))
+	{
+		FSlateApplication::Get().QueryCursor();
 	}
 
 	return FReply::Unhandled();
@@ -3215,6 +3259,20 @@ void SSequencer::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	SCompoundWidget::OnMouseLeave(MouseEvent);
 	PendingFocus.ResetPendingFocus();
+}
+
+FReply SSequencer::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	// In simple view, keyboard input is handled by the simple view widget, so forward focus to it
+	if (SimpleViewTimeline.IsValid() && SimpleViewTimeline->IsInSimpleView())
+	{
+		if (const TSharedPtr<UE::Sequencer::SimpleView::SSequencerSimpleView> SimpleViewWidget = SimpleViewTimeline->GetSimpleViewWidget())
+		{
+			return FReply::Handled().SetUserFocus(SimpleViewWidget.ToSharedRef(), InFocusEvent.GetCause());
+		}
+	}
+
+	return SCompoundWidget::OnFocusReceived(MyGeometry, InFocusEvent);
 }
 
 void SSequencer::AddFromContentBrowser()
@@ -3974,8 +4032,8 @@ EVisibility SSequencer::GetDebugVisualizerVisibility() const
 
 double SSequencer::GetSpinboxDelta() const
 {
-	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
-	return Sequencer->GetDisplayRateDeltaFrameCount();
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	return Sequencer.IsValid() ? UE::Sequencer::FSequencerMarkedFrameHelper::GetDisplayRateDeltaFrameCount(*Sequencer) : 0.0;
 }
 
 bool SSequencer::IsReadOnly() const

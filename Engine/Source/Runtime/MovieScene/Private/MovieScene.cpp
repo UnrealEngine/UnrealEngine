@@ -2,6 +2,7 @@
 
 #include "MovieScene.h"
 
+#include "Algo/IsSorted.h"
 #include "MovieSceneTrack.h"
 #include "MovieSceneFolder.h"
 #include "MovieSceneSection.h"
@@ -128,7 +129,12 @@ void UMovieScene::PostInitProperties()
 
 void UMovieScene::PostLoad()
 {
-	SortMarkedFrames();
+	// This migration is not editor-only. Packages cooked before marked frame ranges store FrameNumber,
+	// not Range, so it must also run when a cooked build loads legacy cooked content.
+	for (FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
+	{
+		MarkedFrame.MigrateLegacyFrameNumber();
+	}
 
 #if WITH_EDITORONLY_DATA
 
@@ -141,15 +147,19 @@ void UMovieScene::PostLoad()
 
 	for (FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
 	{
-		const FLinearColor DefaultDeprecatedColor(0.f, 1.f, 1.f, 0.4f);
-
+		constexpr FLinearColor DefaultDeprecatedColor(0.f, 1.f, 1.f, 0.4f);
 		if (MarkedFrame.Color_DEPRECATED != DefaultDeprecatedColor)
 		{
 			MarkedFrame.bUseCustomColor = true;
 			MarkedFrame.CustomColor = MarkedFrame.Color_DEPRECATED;
 		}
 	}
+
 #endif
+
+	// Sort after the migration of legacy FrameNumber to Range above. Legacy marks have an empty range
+	// (Start == End == 0) and would all tie at frame 0 instead of sorting by time.
+	SortMarkedFrames();
 
 	Super::PostLoad();
 }
@@ -277,6 +287,23 @@ void UMovieScene::PostEditUndo()
 	RemoveNullTracks();
 
 	Super::PostEditUndo();
+}
+
+void UMovieScene::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Generic property paths (raw details panels, Python set_editor_property) can write range data
+	// directly into a mark, bypassing SetRange -- including open bounds, which carry no frame value
+	// and only read through the accessors' fallbacks. RepairRange canonicalizes the bounds and
+	// refreshes the deprecated FrameNumber mirror for older branches.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieScene, MarkedFrames))
+	{
+		for (FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
+		{
+			MarkedFrame.RepairRange();
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif
 
@@ -1917,74 +1944,241 @@ FMovieSceneTimecodeSource UMovieScene::GetEarliestTimecodeSource() const
 
 void UMovieScene::SetMarkedFrame(int32 InMarkIndex, FFrameNumber InFrameNumber)
 {
-	if (InMarkIndex < 0 && InMarkIndex > MarkedFrames.Num()-1)
+	// The old single-frame API meant "move the mark". Translate a mark range rigidly to the new
+	// start rather than collapsing it to a single frame.
+	if (MarkedFrames.IsValidIndex(InMarkIndex))
+	{
+		const FMovieSceneMarkedFrame& MarkedFrame = MarkedFrames[InMarkIndex];
+		const FFrameNumber NewEndFrame = MarkedFrame.GetEndFrame() + (InFrameNumber - MarkedFrame.GetStartFrame());
+		SetMarkedFrame(InMarkIndex, InFrameNumber, NewEndFrame);
+	}
+}
+
+void UMovieScene::SetMarkedFrame(const int32 InMarkIndex, const FFrameNumber InStartFrame, const FFrameNumber InEndFrame)
+{
+	if (!MarkedFrames.IsValidIndex(InMarkIndex))
 	{
 		return;
 	}
 
-	MarkedFrames[InMarkIndex].FrameNumber = InFrameNumber;
+	FMovieSceneMarkedFrame EditedMarkedFrame = MarkedFrames[InMarkIndex];
+	EditedMarkedFrame.SetRange(InStartFrame, InEndFrame);
+	SetMarkedFrame(InMarkIndex, EditedMarkedFrame);
 }
 
-int32 UMovieScene::AddMarkedFrame(const FMovieSceneMarkedFrame &InMarkedFrame)
+void UMovieScene::SetMarkedFrame(const int32 InMarkIndex, const FMovieSceneMarkedFrame& InMarkedFrame)
 {
-	FString NewLabel;
-
-	if (InMarkedFrame.Label.IsEmpty())
+	if (!MarkedFrames.IsValidIndex(InMarkIndex))
 	{
-		FText Characters = LOCTEXT("MarkedFrameCharacters", "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+		return;
+	}
 
-		int32 NumCharacters = 1;
-		bool bFound = false;
-		while (!bFound)
+	const FMovieSceneMarkedFrame PreEditMarkedFrame = MarkedFrames[InMarkIndex];
+
+	// Canonicalize like AddMarkedFrame. A legacy struct lands at its deprecated FrameNumber instead of
+	// frame 0, and a non-canonical reflection-authored range is repaired rather than persisted.
+	FMovieSceneMarkedFrame NewMarkedFrame = InMarkedFrame;
+	NewMarkedFrame.RepairRange();
+	MarkedFrames[InMarkIndex] = NewMarkedFrame;
+
+	// Pass the local copy. A handler that adds or deletes marks reallocates the array, which would
+	// dangle an element reference for the handlers after it.
+	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnMarkedFrameChanged, PreEditMarkedFrame, NewMarkedFrame, InMarkIndex);
+}
+
+FString UMovieScene::GenerateUniqueMarkedFrameLabel() const
+{
+	const FString CharacterString = LOCTEXT("MarkedFrameCharacters", "ABCDEFGHIJKLMNOPQRSTUVWXYZ").ToString();
+	if (CharacterString.IsEmpty())
+	{
+		// A broken localization entry must not crash the label generator
+		return TEXT("A");
+	}
+
+	const int32 MaxRounds = MarkedFrames.Num() + 1;
+
+	for (int32 NumCharacters = 1; NumCharacters <= MaxRounds; ++NumCharacters)
+	{
+		for (int32 CharacterIndex = 0; CharacterIndex < CharacterString.Len(); ++CharacterIndex)
 		{
-			int32 CharacterIndex = 0;
-			for (; CharacterIndex < Characters.ToString().Len() && !bFound; ++CharacterIndex)
-			{
-				NewLabel = FString::ChrN(NumCharacters, Characters.ToString()[CharacterIndex]);
-				bool bExists = false;
-				for (const FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
-				{
-					if (MarkedFrame.Label == NewLabel)
-					{
-						bExists = true;
-						break;
-					}
-				}
+			const FString Label = FString::ChrN(NumCharacters, CharacterString[CharacterIndex]);
 
-				if (!bExists)
+			const bool bExists = MarkedFrames.ContainsByPredicate(
+				[&Label](const FMovieSceneMarkedFrame& MarkedFrame)
 				{
-					bFound = true;
-				}
+					return MarkedFrame.Label == Label;
+				});
+
+			if (!bExists)
+			{
+				return Label;
 			}
-			++NumCharacters;
 		}
 	}
 
-	int32 MarkedIndex = MarkedFrames.Add(InMarkedFrame);
+	// Unreachable given the bound above
+	return FString::ChrN(MaxRounds + 1, CharacterString[0]);
+}
 
-	if (!NewLabel.IsEmpty())
+int32 UMovieScene::AddMarkedFrame(const FMovieSceneMarkedFrame& InMarkedFrame)
+{
+	FMovieSceneMarkedFrame NewMarkedFrame = InMarkedFrame;
+
+	// Canonicalize the copy. A legacy struct carrying only the deprecated FrameNumber lands there
+	// instead of frame 0, and a non-canonical reflection-authored range is repaired rather than stored.
+	NewMarkedFrame.RepairRange();
+
+	if (NewMarkedFrame.Label.IsEmpty())
 	{
-		MarkedFrames[MarkedIndex].Label = NewLabel;
+		NewMarkedFrame.Label = GenerateUniqueMarkedFrameLabel();
 	}
 
-	SortMarkedFrames();
-	return FindMarkedFrameByFrameNumber(InMarkedFrame.FrameNumber);
+	MarkedFrames.Add(NewMarkedFrame);
+
+	const int32 SortedIndex = SortMarkedFramesAndFind(NewMarkedFrame);
+	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnMarkedFrameAdded, NewMarkedFrame, SortedIndex);
+
+	return SortedIndex;
 }
 
 void UMovieScene::DeleteMarkedFrame(int32 DeleteIndex)
 {
+	if (!MarkedFrames.IsValidIndex(DeleteIndex))
+	{
+		return;
+	}
+
+	// Copy the mark before removing it so handlers receive its value after the array entry is gone
+	const FMovieSceneMarkedFrame RemovedMarkedFrame = MarkedFrames[DeleteIndex];
+
 	MarkedFrames.RemoveAt(DeleteIndex);
 	SortMarkedFrames();
+
+	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnMarkedFrameRemoved, RemovedMarkedFrame, DeleteIndex);
 }
 
 void UMovieScene::DeleteMarkedFrames()
 {
-	MarkedFrames.Empty();
+	// Empty the array before triggering so handlers observe the marks already gone, back to front so
+	// each reported index was the mark's index at its removal
+	const TArray<FMovieSceneMarkedFrame> RemovedMarkedFrames = MoveTemp(MarkedFrames);
+	for (int32 Index = RemovedMarkedFrames.Num() - 1; Index >= 0; --Index)
+	{
+		EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnMarkedFrameRemoved, RemovedMarkedFrames[Index], Index);
+	}
 }
+
+namespace UE::MovieScene::Private
+{
+
+static bool CompareMarkedFrames(const FMovieSceneMarkedFrame& InA, const FMovieSceneMarkedFrame& InB)
+{
+	const FFrameNumber StartFrameA = InA.GetStartFrame();
+	const FFrameNumber StartFrameB = InB.GetStartFrame();
+	if (StartFrameA != StartFrameB)
+	{
+		return StartFrameA < StartFrameB;
+	}
+
+	const FFrameNumber EndFrameA = InA.GetEndFrame();
+	const FFrameNumber EndFrameB = InB.GetEndFrame();
+	// Labels deliberately do not participate. Marks with equal ranges keep their existing order under
+	// StableSort, so loading or re-sorting legacy content never reorders same-frame marks, which would
+	// change which one an Avalanche sequence executes first.
+	return EndFrameA < EndFrameB;
+}
+
+} // namespace UE::MovieScene::Private
 
 void UMovieScene::SortMarkedFrames()
 {
-	MarkedFrames.Sort([&](const FMovieSceneMarkedFrame& A, const FMovieSceneMarkedFrame& B) { return A.FrameNumber < B.FrameNumber; });
+	if (AreMarkedFramesSorted())
+	{
+		return;
+	}
+
+	// Preserve equivalent marks' relative order so repeated sorts do not invalidate index-based operations
+	MarkedFrames.StableSort(UE::MovieScene::Private::CompareMarkedFrames);
+
+	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnMarkedFramesSorted);
+}
+
+bool UMovieScene::AreMarkedFramesSorted() const
+{
+	return Algo::IsSorted(MarkedFrames, UE::MovieScene::Private::CompareMarkedFrames);
+}
+
+void UMovieScene::SortMarkedFramesAndRemapIndices(const TArrayView<int32> InOutMarkedFrameIndices)
+{
+	// Replace invalid indices even when the early-out below skips the remap
+	for (int32& MarkedFrameIndex : InOutMarkedFrameIndices)
+	{
+		if (!MarkedFrames.IsValidIndex(MarkedFrameIndex))
+		{
+			MarkedFrameIndex = INDEX_NONE;
+		}
+	}
+
+	if (AreMarkedFramesSorted())
+	{
+		return;
+	}
+
+	struct FIndexedMarkedFrame
+	{
+		FMovieSceneMarkedFrame MarkedFrame;
+		int32 OriginalIndex;
+	};
+
+	TArray<FIndexedMarkedFrame> IndexedMarkedFrames;
+	IndexedMarkedFrames.Reserve(MarkedFrames.Num());
+
+	for (int32 OriginalIndex = 0; OriginalIndex < MarkedFrames.Num(); ++OriginalIndex)
+	{
+		IndexedMarkedFrames.Add({ MarkedFrames[OriginalIndex], OriginalIndex });
+	}
+
+	IndexedMarkedFrames.StableSort(
+		[](const FIndexedMarkedFrame& InA, const FIndexedMarkedFrame& InB)
+		{
+			return UE::MovieScene::Private::CompareMarkedFrames(InA.MarkedFrame, InB.MarkedFrame);
+		});
+
+	TArray<int32> OldToNewIndices;
+	OldToNewIndices.SetNumUninitialized(MarkedFrames.Num());
+
+	for (int32 NewIndex = 0; NewIndex < IndexedMarkedFrames.Num(); ++NewIndex)
+	{
+		const int32 OriginalIndex = IndexedMarkedFrames[NewIndex].OriginalIndex;
+		OldToNewIndices[OriginalIndex] = NewIndex;
+		MarkedFrames[NewIndex] = MoveTemp(IndexedMarkedFrames[NewIndex].MarkedFrame);
+	}
+
+	for (int32& MarkedFrameIndex : InOutMarkedFrameIndices)
+	{
+		MarkedFrameIndex = OldToNewIndices.IsValidIndex(MarkedFrameIndex)
+			? OldToNewIndices[MarkedFrameIndex] : INDEX_NONE;
+	}
+
+	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnMarkedFramesSorted);
+}
+
+int32 UMovieScene::SortMarkedFramesAndFind(const FMovieSceneMarkedFrame& InMarkedFrame)
+{
+	// InMarkedFrame may reference an element in the array being sorted
+	const FMovieSceneMarkedFrame MarkedFrameToFind = InMarkedFrame;
+
+	SortMarkedFrames();
+
+	for (int32 Index = 0; Index < MarkedFrames.Num(); ++Index)
+	{
+		if (MarkedFrames[Index].IsIdenticalTo(MarkedFrameToFind))
+		{
+			return Index;
+		}
+	}
+
+	return INDEX_NONE;
 }
 
 int32 UMovieScene::FindMarkedFrameByLabel(const FString& InLabel) const
@@ -1999,16 +2193,52 @@ int32 UMovieScene::FindMarkedFrameByLabel(const FString& InLabel) const
 	return INDEX_NONE;
 }
 
-int32 UMovieScene::FindMarkedFrameByFrameNumber(FFrameNumber InFrameNumber) const
+int32 UMovieScene::FindMarkedFrameByFrameNumber(const FFrameNumber InFrameNumber) const
 {
-	for (int32 Index = 0; Index < MarkedFrames.Num(); ++Index)
-	{
-		if (MarkedFrames[Index].FrameNumber == InFrameNumber)
+	return MarkedFrames.IndexOfByPredicate(
+		[InFrameNumber](const FMovieSceneMarkedFrame& InMarkedFrame)
 		{
-			return Index;
+			return InMarkedFrame.GetStartFrame() == InFrameNumber;
+		});
+}
+
+int32 UMovieScene::FindSingleMarkedFrame(const FFrameNumber InFrameNumber) const
+{
+	return MarkedFrames.IndexOfByPredicate(
+		[InFrameNumber](const FMovieSceneMarkedFrame& InMarkedFrame)
+		{
+			return !InMarkedFrame.IsRange() && InMarkedFrame.GetStartFrame() == InFrameNumber;
+		});
+}
+
+int32 UMovieScene::FindMarkedFrameRangeContainingFrame(const FFrameNumber InFrameNumber) const
+{
+	return MarkedFrames.IndexOfByPredicate(
+		[InFrameNumber](const FMovieSceneMarkedFrame& InMarkedFrame)
+		{
+			return InMarkedFrame.ContainsFrame(InFrameNumber);
+		});
+}
+
+bool UMovieScene::FindFirstMarkedFrameRange(const TConstArrayView<int32> InMarkedFrameIndices
+	, FMovieSceneMarkedFrame& OutMarkedFrame) const
+{
+	for (const int32 MarkedFrameIndex : InMarkedFrameIndices)
+	{
+		if (!MarkedFrames.IsValidIndex(MarkedFrameIndex))
+		{
+			continue;
+		}
+
+		const FMovieSceneMarkedFrame& MarkedFrame = MarkedFrames[MarkedFrameIndex];
+		if (MarkedFrame.IsRange())
+		{
+			OutMarkedFrame = MarkedFrame;
+			return true;
 		}
 	}
-	return INDEX_NONE;
+
+	return false;
 }
 
 int32 UMovieScene::FindNextMarkedFrame(FFrameNumber InFrameNumber, bool bForwards)
@@ -2018,13 +2248,13 @@ int32 UMovieScene::FindNextMarkedFrame(FFrameNumber InFrameNumber, bool bForward
 		return INDEX_NONE;
 	}
 
-	MarkedFrames.Sort([&](const FMovieSceneMarkedFrame& A, const FMovieSceneMarkedFrame& B) { return A.FrameNumber < B.FrameNumber; });
+	SortMarkedFrames();
 
 	if (bForwards)
 	{
 		for (int32 Index = MarkedFrames.Num() - 2; Index >= 0; --Index)
 		{
-			if (InFrameNumber >= MarkedFrames[Index].FrameNumber)
+			if (InFrameNumber >= MarkedFrames[Index].GetStartFrame())
 			{
 				return Index + 1;
 			}
@@ -2035,7 +2265,7 @@ int32 UMovieScene::FindNextMarkedFrame(FFrameNumber InFrameNumber, bool bForward
 	{
 		for (int32 Index = 1; Index < MarkedFrames.Num(); ++Index)
 		{
-			if (InFrameNumber <= MarkedFrames[Index].FrameNumber)
+			if (InFrameNumber <= MarkedFrames[Index].GetStartFrame())
 			{
 				return Index - 1;
 			}

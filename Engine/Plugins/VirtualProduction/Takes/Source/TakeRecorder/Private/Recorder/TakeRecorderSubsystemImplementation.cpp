@@ -713,17 +713,22 @@ bool UTakeRecorderSubsystemImplementation::MarkFrame()
 		const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 		const FFrameRate TickResolution = MovieScene->GetTickResolution();
 
-		FMovieSceneMarkedFrame MarkedFrame;
+		FFrameNumber MarkFrameNumber;
 
 		const UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence);
 		if (Sources && Sources->GetSettings().bStartAtCurrentTimecode)
 		{
-			MarkedFrame.FrameNumber = FFrameRate::TransformTime(FFrameTime(FApp::GetTimecode().ToFrameNumber(DisplayRate)), DisplayRate, TickResolution).FloorToFrame();
+			const FFrameTime CurrentTimecodeTime = FFrameTime(FApp::GetTimecode().ToFrameNumber(DisplayRate));
+			const FFrameTime TransformedTime = FFrameRate::TransformTime(CurrentTimecodeTime, DisplayRate, TickResolution);
+			MarkFrameNumber = TransformedTime.FloorToFrame();
 		}
 		else
 		{
-			MarkedFrame.FrameNumber = ConvertFrameTime(ElapsedFrame, DisplayRate, TickResolution).CeilToFrame();
+			const FFrameTime ElapsedTime = ConvertFrameTime(ElapsedFrame, DisplayRate, TickResolution);
+			MarkFrameNumber = ElapsedTime.CeilToFrame();
 		}
+
+		const FMovieSceneMarkedFrame MarkedFrame(MarkFrameNumber);
 
 		const int32 MarkedFrameIndex = MovieScene->AddMarkedFrame(MarkedFrame);
 		UTakeRecorderBlueprintLibrary::OnTakeRecorderMarkedFrameAdded(MovieScene->GetMarkedFrames()[MarkedFrameIndex]);

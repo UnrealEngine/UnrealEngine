@@ -63,6 +63,21 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	PlaybackRangeStartColor = FLinearColor(0.1f, 0.5f, 0.1f, 1.0f);
 	PlaybackRangeEndColor = FLinearColor(0.5f, 0.01f, 0.01f, 1.0f);
 	MarkedFrameColor = FLinearColor(0.f, 1.f, 1.f, 0.4f);
+	MarkedFramePresetColors =
+		{
+			FLinearColor(FColor(0, 114, 178)).CopyWithNewOpacity(0.4f),   // blue
+			FLinearColor(FColor(230, 159, 0)).CopyWithNewOpacity(0.4f),   // orange
+			FLinearColor(FColor(0, 158, 115)).CopyWithNewOpacity(0.4f),   // green
+			FLinearColor(FColor(204, 121, 167)).CopyWithNewOpacity(0.4f), // pink
+			FLinearColor(FColor(86, 180, 233)).CopyWithNewOpacity(0.4f),  // sky blue
+			FLinearColor(FColor(213, 94, 0)).CopyWithNewOpacity(0.4f),    // vermilion
+			FLinearColor(FColor(240, 228, 66)).CopyWithNewOpacity(0.4f),  // yellow
+			FLinearColor(FColor(145, 30, 180)).CopyWithNewOpacity(0.4f),  // purple
+			FLinearColor(FColor(70, 240, 240)).CopyWithNewOpacity(0.4f),  // cyan
+			FLinearColor(FColor(240, 50, 230)).CopyWithNewOpacity(0.4f),  // magenta
+			FLinearColor(FColor(210, 245, 60)).CopyWithNewOpacity(0.4f),  // lime
+			FLinearColor(FColor(128, 0, 0)).CopyWithNewOpacity(0.4f),     // maroon
+		};
 	SectionColorAlpha = 1.0f;
 	bDrawHorizontalTrackSeparatorLines = false;
 	bCleanPlaybackMode = true;
@@ -81,6 +96,8 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bShowTickLines = true;
 	bShowSequencerToolbar = true;
 	bShowMarkedFrames = true;
+	MarkedFrameDisplayMode = EMarkedFrameDisplayMode::SequencerDefault;
+	MarkedFrameRangeDefaultDuration = DefaultMarkedFrameRangeDuration;
 	bShowScalingAnchors = true;
 	ViewDensity = "Relaxed";
 	AssetBrowserWidth = 500.f;
@@ -785,6 +802,32 @@ void USequencerSettings::SetShowMarkedFrames(bool bInShowMarkedFrames)
 	}
 }
 
+EMarkedFrameDisplayMode USequencerSettings::GetMarkedFrameDisplayMode() const
+{
+	if (!bShowMarkedFrames)
+	{
+		return EMarkedFrameDisplayMode::Hidden;
+	}
+	// Configs saved while Hidden was stored directly in MarkedFrameDisplayMode fall back to the default display mode
+	return MarkedFrameDisplayMode == EMarkedFrameDisplayMode::Hidden ? EMarkedFrameDisplayMode::SequencerDefault : MarkedFrameDisplayMode;
+}
+
+void USequencerSettings::SetMarkedFrameDisplayMode(const EMarkedFrameDisplayMode InDisplayMode)
+{
+	if (InDisplayMode == EMarkedFrameDisplayMode::Hidden)
+	{
+		SetShowMarkedFrames(false);
+		return;
+	}
+
+	if (!bShowMarkedFrames || MarkedFrameDisplayMode != InDisplayMode)
+	{
+		bShowMarkedFrames = true;
+		MarkedFrameDisplayMode = InDisplayMode;
+		SaveConfig();
+	}
+}
+
 bool USequencerSettings::GetShowScalingAnchors() const
 {
 	return bShowScalingAnchors;
@@ -965,6 +1008,35 @@ void USequencerSettings::SetMarkedFrameColor(const FLinearColor& InMarkedFrameCo
 	if (MarkedFrameColor != InMarkedFrameColor)
 	{
 		MarkedFrameColor = InMarkedFrameColor;
+		SaveConfig();
+	}
+}
+
+TArray<FLinearColor> USequencerSettings::GetMarkedFramePresetColors() const
+{
+	return MarkedFramePresetColors;
+}
+
+void USequencerSettings::SetMarkedFramePresetColors(const TArray<FLinearColor>& InMarkedFramePresetColors)
+{
+	if (MarkedFramePresetColors != InMarkedFramePresetColors)
+	{
+		MarkedFramePresetColors = InMarkedFramePresetColors;
+		SaveConfig();
+	}
+}
+
+int32 USequencerSettings::GetMarkedFrameRangeDefaultDuration() const
+{
+	return MarkedFrameRangeDefaultDuration;
+}
+
+void USequencerSettings::SetMarkedFrameRangeDefaultDuration(const int32 InDuration)
+{
+	const int32 ClampedDuration = FMath::Max(1, InDuration);
+	if (MarkedFrameRangeDefaultDuration != ClampedDuration)
+	{
+		MarkedFrameRangeDefaultDuration = ClampedDuration;
 		SaveConfig();
 	}
 }

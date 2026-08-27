@@ -5,7 +5,7 @@
 
 FAvaMark::FAvaMark(const FMovieSceneMarkedFrame& InMarkedFrame)
 	: Label(InMarkedFrame.Label)
-	, Frames({InMarkedFrame.FrameNumber.Value})
+	, Frames({ InMarkedFrame.GetStartFrame().Value })
 {
 }
 

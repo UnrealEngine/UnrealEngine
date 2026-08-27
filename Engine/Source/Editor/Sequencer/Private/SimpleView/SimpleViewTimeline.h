@@ -41,6 +41,8 @@ public:
 
 	TSharedRef<SWidget> GenerateTimelineWidget();
 
+	TSharedPtr<SSequencerSimpleView> GetSimpleViewWidget() const { return SimpleViewWidget; }
+
 	double GetKeyTranslateDelta() const { return KeyTranslateDelta; }
 	void SetKeyTranslateDelta(const double InDelta) { KeyTranslateDelta = InDelta; }
 

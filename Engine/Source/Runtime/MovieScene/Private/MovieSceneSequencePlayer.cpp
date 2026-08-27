@@ -118,7 +118,7 @@ FFrameTime FMovieSceneSequencePlaybackParams::GetPlaybackPosition(UMovieSceneSeq
 
 			if (MarkedIndex != INDEX_NONE)
 			{
-				PlaybackPosition = ConvertFrameTime(MovieScene->GetMarkedFrames()[MarkedIndex].FrameNumber, MovieScene->GetTickResolution(), MovieScene->GetDisplayRate());
+				PlaybackPosition = ConvertFrameTime(MovieScene->GetMarkedFrames()[MarkedIndex].GetStartFrame(), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate());
 			}
 		}
 	}
@@ -157,7 +157,7 @@ FFrameTime FMovieSceneSequencePlaybackParams::GetPlaybackPosition(UMovieSceneSeq
 		
 		if (MarkedIndex != INDEX_NONE)
 		{
-			PlaybackPosition = ConvertFrameTime(MovieScene->GetMarkedFrames()[MarkedIndex].FrameNumber, TickResolution, DisplayRate);
+			PlaybackPosition = ConvertFrameTime(MovieScene->GetMarkedFrames()[MarkedIndex].GetStartFrame(), TickResolution, DisplayRate);
 		}
 	}
 	else if (PositionType == EMovieScenePositionType::Timecode)

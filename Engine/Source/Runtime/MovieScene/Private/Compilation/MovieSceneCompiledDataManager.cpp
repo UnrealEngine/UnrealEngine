@@ -969,9 +969,10 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 
 			for (const FMovieSceneMarkedFrame& Mark : MovieScene->GetMarkedFrames())
 			{
-				if (Mark.bIsDeterminismFence)
+				// Mark ranges deliberately never fence. Only single-frame marks honor bIsDeterminismFence.
+				if (!Mark.IsRange() && Mark.bIsDeterminismFence)
 				{
-					GatheredData.DeterminismData.Fences.Emplace(Mark.FrameNumber, Mark.bIsInclusiveTime);
+					GatheredData.DeterminismData.Fences.Emplace(Mark.GetStartFrame(), Mark.bIsInclusiveTime);
 				}
 			}
 

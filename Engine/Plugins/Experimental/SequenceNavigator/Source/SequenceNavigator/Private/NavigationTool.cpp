@@ -15,6 +15,7 @@
 #include "ItemProxies/NavigationToolItemProxyRegistry.h"
 #include "Items/NavigationToolBinding.h"
 #include "Items/NavigationToolItemUtils.h"
+#include "Items/NavigationToolMarker.h"
 #include "Items/NavigationToolTreeRoot.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Misc/Optional.h"
@@ -608,7 +609,7 @@ void FNavigationTool::DeleteItems(const TArray<FNavigationToolViewModelWeakPtr>&
 	for (const FNavigationToolViewModelWeakPtr& WeakItem : InWeakItems)
 	{
 		const FNavigationToolViewModelPtr Item = WeakItem.Pin();
-		if (Item.IsValid() || Item->CanDelete())
+		if (Item.IsValid() && Item->CanDelete())
 		{
 			ItemsToRemove.Add(Item);
 		}
@@ -618,6 +619,20 @@ void FNavigationTool::DeleteItems(const TArray<FNavigationToolViewModelWeakPtr>&
 	{
 		return;
 	}
+
+	// Marker items delete by marked frame index, and each delete shifts the indices above it.
+	// Delete markers highest-index-first so earlier deletes cannot re-target later ones.
+	// Non-markers compare as INDEX_NONE so the ordering stays valid in mixed selections.
+	ItemsToRemove.StableSort([](const FNavigationToolViewModelPtr& InA, const FNavigationToolViewModelPtr& InB)
+		{
+			const TSharedPtr<FViewModel> ModelA = InA.AsModel();
+			const TSharedPtr<FViewModel> ModelB = InB.AsModel();
+			const FNavigationToolMarker* const MarkerA = ModelA.IsValid() ? ModelA->CastThis<FNavigationToolMarker>() : nullptr;
+			const FNavigationToolMarker* const MarkerB = ModelB.IsValid() ? ModelB->CastThis<FNavigationToolMarker>() : nullptr;
+			const int32 IndexA = MarkerA ? MarkerA->GetMarkedFrameIndex() : INDEX_NONE;
+			const int32 IndexB = MarkerB ? MarkerB->GetMarkedFrameIndex() : INDEX_NONE;
+			return IndexA > IndexB;
+		});
 
 	const FScopedTransaction DeleteTransaction(LOCTEXT("ItemDeleteAction", "Delete Item(s)"), !GIsTransacting);
 

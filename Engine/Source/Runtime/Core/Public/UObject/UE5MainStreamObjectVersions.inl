@@ -383,5 +383,8 @@ UE5_MAIN_VERSION(SkeletalMeshUnifiedBoneMap, 123)
 // Preserve explicit Filmic post-process overrides after adding Project Default
 UE5_MAIN_VERSION(PostProcessProjectDefaultTonemappingMethod, 124)
 
+// FMovieSceneMarkedFrame stores its position as a start/end range instead of a single FrameNumber
+UE5_MAIN_VERSION(MarkedFrameRangeAdded, 125)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_MAIN_VERSION

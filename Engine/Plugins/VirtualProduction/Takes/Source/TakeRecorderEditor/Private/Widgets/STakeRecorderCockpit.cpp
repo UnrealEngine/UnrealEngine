@@ -378,7 +378,7 @@ void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 					[
 						SNew(SNonThrottledButton)
 						.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-						.ToolTipText(LOCTEXT("AddMarkedFrame", "Click to add a marked frame while recording"))
+						.ToolTipText(LOCTEXT("AddMarkedFrame", "Click to add a mark while recording"))
 						.IsEnabled_Lambda([this]() { return IsRecording() == ECheckBoxState::Checked; })
 						.OnClicked(this, &STakeRecorderCockpit::OnAddMarkedFrame)
 						.ForegroundColor(FSlateColor::UseForeground())

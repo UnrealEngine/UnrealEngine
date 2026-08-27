@@ -9,6 +9,7 @@
 #include "Items/NavigationToolActor.h"
 #include "Items/NavigationToolItemUtils.h"
 #include "Items/NavigationToolMarker.h"
+#include "Items/NavigationToolMarkRange.h"
 #include "Items/NavigationToolSubTrack.h"
 #include "Items/NavigationToolTrack.h"
 #include "LevelSequenceActor.h"
@@ -145,8 +146,9 @@ void FNavigationToolSequence::FindChildren(TArray<FNavigationToolViewModelWeakPt
 	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
 	for (int32 Index = 0; Index < MarkedFrames.Num(); ++Index)
 	{
-		const FNavigationToolViewModelPtr NewItem = Tool.FindOrAdd<FNavigationToolMarker>(ProviderRef
-			, ThisRef, ThisRef, Index);
+		const FNavigationToolViewModelPtr NewItem = MarkedFrames[Index].IsRange()
+			? Tool.FindOrAdd<FNavigationToolMarkRange>(ProviderRef, ThisRef, ThisRef, Index)
+			: Tool.FindOrAdd<FNavigationToolMarker>(ProviderRef, ThisRef, ThisRef, Index);
 		OutWeakChildren.Add(NewItem);
 		if (bInRecursive)
 		{
@@ -455,7 +457,12 @@ void FNavigationToolSequence::SetMarkerVisibility(const bool bInVisible)
 	UMovieSceneSequence* const Sequence = GetSequence();
 	if (Sequence == Sequencer->GetRootMovieSceneSequence())
 	{
-		Sequencer->GetSequencerSettings()->SetShowMarkedFrames(bInVisible);
+		if (USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings())
+		{
+			// Toggle visibility only. Writing a display mode here would overwrite the stored
+			// mode the user last chose, which hiding deliberately preserves.
+			SequencerSettings->SetShowMarkedFrames(bInVisible);
+		}
 	}
 
 	ShowGloballyMarkedFramesForSequence(*Sequencer, Sequence, bInVisible);

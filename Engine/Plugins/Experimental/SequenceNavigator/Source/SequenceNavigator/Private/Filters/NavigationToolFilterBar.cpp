@@ -4,6 +4,7 @@
 #include "Filters/Widgets/SFilterExpressionHelpDialog.h"
 #include "Filters/Filters/NavigationToolFilter_CustomText.h"
 #include "Filters/Filters/NavigationToolFilter_Dirty.h"
+#include "Filters/Filters/NavigationToolFilter_MarkRanges.h"
 #include "Filters/Filters/NavigationToolFilter_Marks.h"
 #include "Filters/Filters/NavigationToolFilter_Playhead.h"
 #include "Filters/Filters/NavigationToolFilter_Unbound.h"
@@ -107,6 +108,7 @@ void FNavigationToolFilterBar::CreateDefaultFilters()
 	// Add misc category filters
 	AddFilterIfSupported(CommonFilters, MakeShared<FNavigationToolFilter_Unbound>(*this, MiscCategory));
 	AddFilterIfSupported(CommonFilters, MakeShared<FNavigationToolFilter_Marks>(*this, MiscCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FNavigationToolFilter_MarkRanges>(*this, MiscCategory));
 	AddFilterIfSupported(CommonFilters, MakeShared<FNavigationToolFilter_Playhead>(*this, MiscCategory));
 	AddFilterIfSupported(CommonFilters, MakeShared<FNavigationToolFilter_Dirty>(*this, MiscCategory));
 

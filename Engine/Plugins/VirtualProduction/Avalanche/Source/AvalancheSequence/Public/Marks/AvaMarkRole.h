@@ -50,7 +50,7 @@ public:
 	}
 
 	FAvaMarkInstance(const TSharedPtr<IAvaSequencePlaybackContext>& InContext)
-		: FAvaMarkInstance(InContext->GetMark(), InContext->GetMarkedFrame().FrameNumber)
+		: FAvaMarkInstance(InContext->GetMark(), InContext->GetMarkedFrame().GetStartFrame())
 	{
 	}
 

@@ -51,7 +51,7 @@ void FToolableTimelineCommands::RegisterCommands()
 		, "Set Selection Range from Tool Range"
 		, "Sets the Sequencer selection range from the active tool range"
 		, EUserInterfaceActionType::Button
-		, FInputChord())
+		, FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::R))
 }
 
 #undef LOCTEXT_NAMESPACE

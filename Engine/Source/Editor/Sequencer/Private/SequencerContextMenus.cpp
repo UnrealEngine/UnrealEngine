@@ -14,6 +14,7 @@
 #include "SequencerSettings.h"
 #include "MVVM/Views/ITrackAreaHotspot.h"
 #include "SequencerHotspots.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "ScopedTransaction.h"
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneKeyStruct.h"
@@ -230,8 +231,6 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 
 			const UToolableTimelineMenuContext* const SimpleViewTimelineContext = Sequencer->IsSimpleView()
 				? InMenu->FindContext<UToolableTimelineMenuContext>() : nullptr;
-			const TWeakPtr<ToolableTimeline::FToolableTimeline> WeakSimpleViewTimeline = SimpleViewTimelineContext
-				? SimpleViewTimelineContext->WeakTimeline : nullptr;
 
 			// Full view only adds the Edit section when a key hotspot is active. Simple view has no
 			// FKeyHotspot, so also add it when the simple-view timeline context is present. These command
@@ -252,32 +251,6 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 					Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
 				}
 			}
-
-			FToolMenuSection& KeysRemovalSection = InMenu->AddSection(TEXT("KeyRemoval")
-				, FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
-
-			KeysRemovalSection.AddSeparator(NAME_None);
-
-			KeysRemovalSection.AddMenuEntry(
-				NAME_None,
-				LOCTEXT("DeleteKeys.Label", "Delete Keys"),
-				LOCTEXT("DeleteKeys.Description", "Deletes the selected keys"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
-				FUIAction(
-					FExecuteAction::CreateLambda([WeakSequencer = TWeakPtr<ISequencer>(Sequencer), WeakSimpleViewTimeline]
-					{
-						if (const TSharedPtr<ToolableTimeline::FToolableTimeline> Timeline = WeakSimpleViewTimeline.Pin())
-						{
-							Timeline->GetCommandList()->TryExecuteAction(FGenericCommands::Get().Delete.ToSharedRef());
-							return;
-						}
-
-						if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
-						{
-							Sequencer->DeleteSelectedKeys();
-						}
-					}))
-			);
 		}));
 
 		KeyContextMenu->AddDynamicSection(TEXT("SequencerKeys"), FNewToolMenuDelegate::CreateStatic([](UToolMenu* InMenu)
@@ -308,10 +281,12 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 				, SequencerCommands.SnapToFrame->GetDescription()
 				, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Snap")));
 
+			const bool bSimpleView = Sequencer->IsSimpleView();
+
 			// @TODO: Simple view will sync selection to curve editor and use its commands to perform the operations
 			// on the selected keys, so we can't use this in Sequencer full view. We would need more abstraction so
 			// Curve Editor and Sequencer can have their own versions.
-			if (Sequencer->IsSimpleView())
+			if (bSimpleView)
 			{
 				if (const TSharedPtr<FCurveEditor> CurveEditor = ToolableTimeline::Utils::GetSequencerCurveEditor(*Sequencer))
 				{
@@ -324,6 +299,39 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 						KeysSection.AddMenuEntryWithCommandList(CurveEditorCommands.SmartSnapKeys, CurveEditorCommandBindings);
 					}
 				}
+			}
+
+			const UToolableTimelineMenuContext* const SimpleViewTimelineContext = bSimpleView
+				? InMenu->FindContext<UToolableTimelineMenuContext>() : nullptr;
+			const TWeakPtr<ToolableTimeline::FToolableTimeline> WeakSimpleViewTimeline = SimpleViewTimelineContext
+				? SimpleViewTimelineContext->WeakTimeline : nullptr;
+
+			KeysSection.AddMenuEntry(
+				NAME_None,
+				LOCTEXT("DeleteKeys.Label", "Delete Keys"),
+				LOCTEXT("DeleteKeys.Description", "Deletes the selected keys"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+				FUIAction(
+					FExecuteAction::CreateLambda([WeakSequencer = TWeakPtr<ISequencer>(Sequencer), WeakSimpleViewTimeline]
+					{
+						if (const TSharedPtr<ToolableTimeline::FToolableTimeline> Timeline = WeakSimpleViewTimeline.Pin())
+						{
+							Timeline->GetCommandList()->TryExecuteAction(FGenericCommands::Get().Delete.ToSharedRef());
+							return;
+						}
+
+						if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
+						{
+							Sequencer->DeleteSelectedKeys();
+						}
+					}))
+			);
+
+			if (!bSimpleView)
+			{
+				FToolMenuSection& MarksSection = InMenu->AddSection(TEXT("SequencerMarks"), LOCTEXT("MarksMenuSection", "Marks and Mark Ranges")
+					, FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
+				MarksSection.AddMenuEntry(SequencerCommands.AddMarkedFrameFromSelection);
 			}
 		}));
 	}
@@ -636,6 +644,12 @@ void FSectionContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FEx
 		}
 	}
 	MenuBuilder.EndSection(); // SequencerSections
+
+	MenuBuilder.BeginSection(TEXT("SequencerMarks"), LOCTEXT("MarksMenuSection", "Marks and Mark Ranges"));
+	{
+		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().AddMarkedFrameFromSelection);
+	}
+	MenuBuilder.EndSection(); // SequencerMarks
 }
 
 bool FSectionContextMenu::SelectionSupportsScaling() const
@@ -2320,7 +2334,7 @@ void FEasingContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExt
 							{
 								return 0;
 							}
-							return Sequencer->GetDisplayRateDeltaFrameCount();
+							return UE::Sequencer::FSequencerMarkedFrameHelper::GetDisplayRateDeltaFrameCount(*Sequencer);
 						})
 					.Value_Lambda([=]
 						{

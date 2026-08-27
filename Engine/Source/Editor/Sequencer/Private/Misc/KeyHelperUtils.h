@@ -13,6 +13,7 @@ enum class EMovieSceneTransformChannel : uint32;
 struct FFrameNumber;
 struct FFrameRate;
 struct FFrameTime;
+struct FMovieSceneSectionGroup;
 struct FSelectedKeysByChannel;
 struct FSequencerSelectedKey;
 
@@ -100,8 +101,20 @@ bool TransformSelectedOrRelativeKeys(ISequencer& InSequencer
 	, const float InScale
 	, const bool bInTransact = true);
 
+/** @return True when any section in the group is locked or read-only, in which case the group must not move */
+bool ContainsImmovableSection(const FMovieSceneSectionGroup& InSectionGroup);
+
+/** Expand a section selection to the full set that moves together, adding grouped partner sections and
+ * dropping sections that cannot move. A group with any immovable member is skipped entirely, including
+ * its selected sections, so the group's alignment is preserved. */
+TSet<UMovieSceneSection*> GetMovableSectionSet(const TSet<UMovieSceneSection*>& InSections);
+
 /**
  * Transforms the selected marked frames by applying a time delta and an optional scaling factor.
+ * When any mark changed, sorts the marked frames, remaps the Sequencer's mark selection, and issues
+ * a structural change notification when the sort reordered the marks (a track-value change
+ * otherwise), so every index the caller holds, including InMarkedFrames, must be treated as stale
+ * after the call.
  *
  * @param InSequencer The sequencer instance used to transform the marked frames.
  * @param InMarkedFrames The selected marked frame indices to transform.

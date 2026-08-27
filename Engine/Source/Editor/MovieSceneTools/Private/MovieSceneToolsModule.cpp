@@ -16,6 +16,7 @@
 #include "K2Node_CustomEvent.h"
 #include "K2Node_FunctionEntry.h"
 #include "KismetCompiler.h"
+#include "UObject/StructOnScope.h"
 
 #include "Tracks/MovieSceneTransformTrack.h"
 
@@ -42,6 +43,7 @@
 #include "TrackEditors/TransformTrackEditor.h"
 #include "TrackEditors/CameraCutTrackEditor.h"
 #include "TrackEditors/CinematicShotTrackEditor.h"
+#include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "TrackEditors/SlomoTrackEditor.h"
 #include "TrackEditors/SubTrackEditor.h"
 #include "TrackEditors/AudioTrackEditor.h"
@@ -73,12 +75,15 @@
 
 #include "Decorations/MovieSceneScalingAnchors.h"
 
+#include "BakingAnimationKeySettings.h"
+#include "Features/IModularFeatures.h"
 #include "MovieSceneBuiltInEasingFunctionCustomization.h"
 #include "MovieSceneAlphaBlendOptionCustomization.h"
 #include "MovieSceneObjectBindingIDCustomization.h"
 #include "MovieSceneDynamicBindingCustomization.h"
 #include "MovieSceneEventCustomization.h"
 #include "MovieSceneTimeWarpVariantCustomization.h"
+#include "MovieSceneToolHelpers.h"
 #include "Conditions/MovieSceneConditionCustomization.h"
 #include "Conditions/MovieSceneDirectorBlueprintConditionCustomization.h"
 #include "Decorations/MovieSceneDecorationContainerCustomization.h"
@@ -92,6 +97,7 @@
 #include "ClipboardTypes.h"
 #include "ISettingsModule.h"
 #include "PropertyEditorModule.h"
+#include "IMovieSceneAnimSequenceBakeScope.h"
 #include "IMovieSceneTools.h"
 #include "IMovieSceneToolsTrackImporter.h"
 #include "MovieSceneToolsProjectSettings.h"
@@ -390,6 +396,43 @@ public:
 		) override
 	{
 		UE::MoveSceneTools::DrawViewportThumbnail(ThumbnailRenderTarget, RenderTargetSize, Scene, ViewInfo, Quality, OverridePostProcessSettings);
+	}
+
+	virtual TSharedPtr<FStructOnScope> CreateBakingAnimationKeySettingsStruct(const FBakingAnimationKeySettings& InInitialSettings) override
+	{
+		return MakeShared<TStructOnScope<FBakingAnimationKeySettings>>(InInitialSettings);
+	}
+
+	virtual USkeletalMeshComponent* AcquireSkeletalMeshFromObjectGuid(const FGuid& InObjectBinding, TSharedPtr<ISequencer> InSequencer) override
+	{
+		return UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(InObjectBinding, InSequencer);
+	}
+
+	virtual bool ExportToAnimSequence(UAnimSequence* InAnimSequence, UAnimSeqExportOption* InExportOptions, const FAnimExportSequenceParameters& InParameters, USkeletalMeshComponent* InSkeletalMeshComponent) override
+	{
+		const TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
+			IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(
+				IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
+
+		for (IMovieSceneAnimSequenceBakeScope* const Scope : BakeScopes)
+		{
+			if (Scope)
+			{
+				Scope->BeginBakeScope();
+			}
+		}
+
+		const bool bExported = MovieSceneToolHelpers::ExportToAnimSequence(InAnimSequence, InExportOptions, InParameters, InSkeletalMeshComponent);
+
+		for (IMovieSceneAnimSequenceBakeScope* const Scope : BakeScopes)
+		{
+			if (Scope)
+			{
+				Scope->EndBakeScope();
+			}
+		}
+
+		return bExported;
 	}
 };
 

@@ -5,6 +5,10 @@
 #include "CoreTypes.h"
 #include "Layout/Geometry.h"
 #include "Input/Events.h"
+#include "Math/Range.h"
+#include "Misc/FrameNumber.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
 #include "SequencerToolMenuContext.generated.h"
 
 class FSequencerTimeSliderController;
@@ -36,10 +40,16 @@ public:
 
 	// The time slider controller associated with this context
 	TWeakPtr<FSequencerTimeSliderController> WeakTimeSliderController;
-	
+
 	FGeometry Geometry;
 
 	FPointerEvent PointerEvent;
 
 	FFrameNumber FrameNumber;
+
+	/** Optionally returns the active tool's frame range for the add-from-tool-range menu entry */
+	TFunction<TOptional<TRange<FFrameNumber>>()> GetToolRange;
+
+	/** True when the mouse position is in the time slider band rather than the track area */
+	bool bFromTimeSlider = true;
 };
