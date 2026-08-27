@@ -6,9 +6,6 @@
 #include "Misc/CoreMiscDefines.h"
 #include "GenericPlatform/GenericWidePlatformString.h"
 
-UE_DEPRECATED(5.7, "FAndroidPlatformString has been deprecated, please use FPlatformString instead.")
-typedef FGenericWidePlatformString FAndroidPlatformString;
-
 typedef FGenericWidePlatformString FPlatformString;
 
 // Format specifiers to be able to print values of these types correctly, for example when using UE_LOGF.

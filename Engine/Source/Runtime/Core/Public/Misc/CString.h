@@ -182,12 +182,7 @@ struct TCString
 	 * @param Src - source string
 	 * @return destination string
 	 */
-	static UE_FORCEINLINE_HINT CharType* Strcpy( CharType* Dest, const CharType* Src );
-
-	// This version was deprecated because Strcpy taking a size field does not match the CRT strcpy, and on some platforms the size field was being ignored.
-	// If the memzeroing causes a performance problem, request a new function StrcpyTruncate.
-	UE_DEPRECATED(5.6, "Use Strncpy instead. Note that Strncpy has a behavior difference from Strcpy: it memzeroes the entire DestCount-sized buffer after the end of string.")
-	static inline CharType* Strcpy(CharType* Dest, SIZE_T DestCount, const CharType* Src);
+	static CharType* Strcpy( CharType* Dest, const CharType* Src );
 
 	/** 
 	 * Copy a string with length checking. Behavior differs from strncpy in that last character is zeroed. 
@@ -197,7 +192,7 @@ struct TCString
 	 * @param MaxLen - max length of the buffer (including null-terminator)
 	 * @return pointer to resulting string buffer
 	 */
-	static inline CharType* Strncpy( CharType* Dest, const CharType* Src, SIZE_T MaxLen );
+	static CharType* Strncpy( CharType* Dest, const CharType* Src, SIZE_T MaxLen );
 
 	/**
 	 * strcpy wrapper
@@ -208,7 +203,7 @@ struct TCString
 	 * @return destination string
 	 */
 	template<SIZE_T DestCount>
-	static UE_FORCEINLINE_HINT CharType* Strcpy( CharType (&Dest)[DestCount], const CharType* Src ) 
+	UE_REWRITE static CharType* Strcpy( CharType (&Dest)[DestCount], const CharType* Src ) 
 	{
 		return Strncpy( Dest, Src, DestCount);
 	}
@@ -221,11 +216,7 @@ struct TCString
 	 * @param Src - source string
 	 * @return destination string
 	 */
-	static UE_FORCEINLINE_HINT CharType* Strcat( CharType* Dest, const CharType* Src );
-
-	// This version was deprecated because Strcat taking a size field does not match the CRT strcat, and on some platforms the size field was being ignored.
-	UE_DEPRECATED(5.6, "Use StrncatTruncateDest instead.")
-	static inline CharType* Strcat(CharType* Dest, SIZE_T DestSize, const CharType* Src);
+	static CharType* Strcat( CharType* Dest, const CharType* Src );
 
 	/**
 	 * strcat wrapper
@@ -236,16 +227,9 @@ struct TCString
 	 * @return destination string
 	 */
 	template<SIZE_T DestCount>
-	static UE_FORCEINLINE_HINT CharType* Strcat( CharType (&Dest)[DestCount], const CharType* Src ) 
+	UE_REWRITE static CharType* Strcat( CharType (&Dest)[DestCount], const CharType* Src ) 
 	{ 
 		return StrncatTruncateDest( Dest, DestCount, Src);
-	}
-
-	// This version was deprecated because it had a different interpretation of the length argument than CRT strncat.
-	UE_DEPRECATED(5.6, "Use StrncatTruncateDest instead.")
-	static inline CharType* Strncat( CharType* Dest, const CharType* Src, int32 DestSize )
-	{
-		return StrncatTruncateDest(Dest, DestSize, Src);
 	}
 
 	/**
@@ -315,7 +299,7 @@ struct TCString
 	 * @param Destcount - size of Dest in characters
 	 * @return destination string
 	 */
-	static UE_FORCEINLINE_HINT CharType* Strupr( CharType* Dest, SIZE_T DestCount );
+	static CharType* Strupr( CharType* Dest, SIZE_T DestCount );
 
 	
 	/**
@@ -326,7 +310,7 @@ struct TCString
 	 * @return destination string
 	 */
 	template<SIZE_T DestCount>
-	static UE_FORCEINLINE_HINT CharType* Strupr( CharType (&Dest)[DestCount] ) 
+	UE_REWRITE static CharType* Strupr( CharType (&Dest)[DestCount] ) 
 	{
 		return Strupr( Dest, DestCount );
 	}
@@ -334,22 +318,22 @@ struct TCString
 	/**
 	 * strcmp wrapper
 	 **/
-	static UE_FORCEINLINE_HINT int32 Strcmp( const CharType* String1, const CharType* String2 );
+	static int32 Strcmp( const CharType* String1, const CharType* String2 );
 
 	/**
 	 * strncmp wrapper
 	 */
-	static UE_FORCEINLINE_HINT int32 Strncmp( const CharType* String1, const CharType* String2, SIZE_T Count);
+	static int32 Strncmp( const CharType* String1, const CharType* String2, SIZE_T Count);
 
 	/**
 	 * stricmp wrapper
 	 */
-	static UE_FORCEINLINE_HINT int32 Stricmp( const CharType* String1, const CharType* String2 );
+	static int32 Stricmp( const CharType* String1, const CharType* String2 );
 	
 	/**
 	 * strnicmp wrapper
 	 */
-	static UE_FORCEINLINE_HINT int32 Strnicmp( const CharType* String1, const CharType* String2, SIZE_T Count );
+	static int32 Strnicmp( const CharType* String1, const CharType* String2, SIZE_T Count );
 
 	/**
 	 * Returns a static string that is filled with a variable number of spaces
@@ -458,61 +442,61 @@ struct TCString
 	 * @param StringSize The maximum number of characters to read from String.
 	 * @return Length The smaller of StringSize and the number of characters in String before a null character.
 	 */
-	static UE_FORCEINLINE_HINT int32 Strnlen( const CharType* String, SIZE_T StringSize );
+	static int32 Strnlen( const CharType* String, SIZE_T StringSize );
 
 	/**
 	 * strstr wrapper
 	 */
-	static UE_FORCEINLINE_HINT const CharType* Strstr( const CharType* String, const CharType* Find );
-	static UE_FORCEINLINE_HINT CharType* Strstr( CharType* String, const CharType* Find );
+	static const CharType* Strstr( const CharType* String, const CharType* Find );
+	static CharType* Strstr( CharType* String, const CharType* Find );
 
 	/**
 	 * strchr wrapper
 	 */
-	static UE_FORCEINLINE_HINT const CharType* Strchr( const CharType* String, CharType c );
-	static UE_FORCEINLINE_HINT CharType* Strchr( CharType* String, CharType c );
+	static const CharType* Strchr( const CharType* String, CharType c );
+	static CharType* Strchr( CharType* String, CharType c );
 
 	/**
 	 * strrchr wrapper
 	 */
-	static UE_FORCEINLINE_HINT const CharType* Strrchr( const CharType* String, CharType c );
-	static UE_FORCEINLINE_HINT CharType* Strrchr( CharType* String, CharType c );
+	static const CharType* Strrchr( const CharType* String, CharType c );
+	static CharType* Strrchr( CharType* String, CharType c );
 
 	/**
 	 * strrstr wrapper
 	 */
-	static UE_FORCEINLINE_HINT const CharType* Strrstr( const CharType* String, const CharType* Find );
-	static inline CharType* Strrstr( CharType* String, const CharType* Find );
+	static const CharType* Strrstr( const CharType* String, const CharType* Find );
+	static CharType* Strrstr( CharType* String, const CharType* Find );
 
 	/**
 	 * strspn wrapper
 	 */
-	static inline int32 Strspn( const CharType* String, const CharType* Mask );
+	static int32 Strspn( const CharType* String, const CharType* Mask );
 
 	/**
 	 * strcspn wrapper
 	 */
-	static inline int32 Strcspn( const CharType* String, const CharType* Mask );
+	static int32 Strcspn( const CharType* String, const CharType* Mask );
 
 	/**
 	 * atoi wrapper
 	 */
-	static UE_FORCEINLINE_HINT int32 Atoi( const CharType* String );
+	static int32 Atoi( const CharType* String );
 
 	/**
 	 * atoi64 wrapper
 	 */
-	static UE_FORCEINLINE_HINT int64 Atoi64( const CharType* String );
+	static int64 Atoi64( const CharType* String );
 	
 	/**
 	 * atof wrapper
 	 */
-	static UE_FORCEINLINE_HINT float Atof( const CharType* String );
+	static float Atof( const CharType* String );
 
 	/**
 	 * atod wrapper
 	 */
-	static UE_FORCEINLINE_HINT double Atod( const CharType* String );
+	static double Atod( const CharType* String );
 
 	/**
 	 * Converts a string into a boolean value
@@ -545,22 +529,22 @@ struct TCString
 	/**
 	 * strtoi wrapper
 	 */
-	static UE_FORCEINLINE_HINT int32 Strtoi( const CharType* Start, CharType** End, int32 Base );
+	static int32 Strtoi( const CharType* Start, CharType** End, int32 Base );
 
 	/**
 	 * strtoi wrapper
 	 */
-	static UE_FORCEINLINE_HINT int64 Strtoi64( const CharType* Start, CharType** End, int32 Base );
+	static int64 Strtoi64( const CharType* Start, CharType** End, int32 Base );
 
 	/**
 	 * strtoui wrapper
 	 */
-	static UE_FORCEINLINE_HINT uint64 Strtoui64( const CharType* Start, CharType** End, int32 Base );
+	static uint64 Strtoui64( const CharType* Start, CharType** End, int32 Base );
 
 	/**
 	 * strtok wrapper
 	 */
-	static UE_FORCEINLINE_HINT CharType* Strtok( CharType* TokenString, const CharType* Delim, CharType** Context );
+	static CharType* Strtok( CharType* TokenString, const CharType* Delim, CharType** Context );
 
 private:
 	static int32 VARARGS SprintfImpl(CharType* Dest, const CharType* Fmt, ...);
@@ -629,7 +613,7 @@ public:
 	 * @param Args - argument list
 	 * @return number of characters written or -1 if truncated
 	 */
-	static UE_FORCEINLINE_HINT int32 GetVarArgs( CharType* Dest, SIZE_T DestSize, const CharType*& Fmt, va_list ArgPtr );
+	static int32 GetVarArgs( CharType* Dest, SIZE_T DestSize, const CharType*& Fmt, va_list ArgPtr );
 };
 
 typedef TCString<TCHAR>    FCString;
@@ -1015,67 +999,51 @@ const typename TCString<T>::CharType* TCString<T>::Strnstr(const CharType* Str, 
 	return nullptr;
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-typename TCString<T>::CharType* TCString<T>::Strcpy(CharType* Dest, const CharType* Src)
+template <typename T>
+UE_REWRITE typename TCString<T>::CharType* TCString<T>::Strcpy(CharType* Dest, const CharType* Src)
 {
 	return FPlatformString::Strcpy(Dest, Src);
 }
 
-template <typename T> inline
-typename TCString<T>::CharType* TCString<T>::Strcpy(CharType* Dest, SIZE_T DestCount, const CharType* Src)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FPlatformString::Strcpy(Dest, DestCount, Src);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-template <typename T> inline
-typename TCString<T>::CharType* TCString<T>::Strncpy( CharType* Dest, const CharType* Src, SIZE_T MaxLen )
+template <typename T>
+UE_REWRITE typename TCString<T>::CharType* TCString<T>::Strncpy( CharType* Dest, const CharType* Src, SIZE_T MaxLen )
 {
 	FPlatformString::Strncpy(Dest, Src, MaxLen);
 	return Dest;
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-typename TCString<T>::CharType* TCString<T>::Strcat(CharType* Dest, const CharType* Src)
+template <typename T>
+UE_REWRITE typename TCString<T>::CharType* TCString<T>::Strcat(CharType* Dest, const CharType* Src)
 {
 	return FPlatformString::Strcat(Dest, Src);
 }
 
-template <typename T> inline
-typename TCString<T>::CharType* TCString<T>::Strcat(CharType* Dest, SIZE_T DestCount, const CharType* Src)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FPlatformString::Strcat(Dest, DestCount, Src);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-template <typename T> UE_FORCEINLINE_HINT
-typename TCString<T>::CharType* TCString<T>::Strupr(CharType* Dest, SIZE_T DestCount)
+template <typename T>
+UE_REWRITE typename TCString<T>::CharType* TCString<T>::Strupr(CharType* Dest, SIZE_T DestCount)
 {
 	return FPlatformString::Strupr(Dest, DestCount);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-int32 TCString<T>::Strcmp( const CharType* String1, const CharType* String2 )
+template <typename T>
+UE_REWRITE int32 TCString<T>::Strcmp( const CharType* String1, const CharType* String2 )
 {
 	return FPlatformString::Strcmp(String1, String2);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-int32 TCString<T>::Strncmp( const CharType* String1, const CharType* String2, SIZE_T Count)
+template <typename T>
+UE_REWRITE int32 TCString<T>::Strncmp( const CharType* String1, const CharType* String2, SIZE_T Count)
 {
 	return FPlatformString::Strncmp(String1, String2, Count);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-int32 TCString<T>::Stricmp( const CharType* String1, const CharType* String2 )
+template <typename T>
+UE_REWRITE int32 TCString<T>::Stricmp( const CharType* String1, const CharType* String2 )
 {
 	return FPlatformString::Stricmp(String1, String2);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-int32 TCString<T>::Strnicmp( const CharType* String1, const CharType* String2, SIZE_T Count )
+template <typename T>
+UE_REWRITE int32 TCString<T>::Strnicmp( const CharType* String1, const CharType* String2, SIZE_T Count )
 {
 	return FPlatformString::Strnicmp(String1, String2, Count);
 }
@@ -1086,7 +1054,7 @@ namespace UE::Core::Private
 }
 
 template <typename T>
-UE_NODEBUG inline int32 TCString<T>::Strlen( const CharType* String ) 
+UE_REWRITE int32 TCString<T>::Strlen( const CharType* String ) 
 {
 	if constexpr (std::is_same_v<T, UTF32CHAR>)
 	{
@@ -1098,56 +1066,56 @@ UE_NODEBUG inline int32 TCString<T>::Strlen( const CharType* String )
 	}
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-int32 TCString<T>::Strnlen( const CharType* String, SIZE_T StringSize ) 
+template <typename T>
+UE_REWRITE int32 TCString<T>::Strnlen( const CharType* String, SIZE_T StringSize ) 
 {
 	return FPlatformString::Strnlen(String, StringSize);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-const typename TCString<T>::CharType* TCString<T>::Strstr( const CharType* String, const CharType* Find )
+template <typename T>
+UE_REWRITE const typename TCString<T>::CharType* TCString<T>::Strstr( const CharType* String, const CharType* Find )
 {
 	return FPlatformString::Strstr(String, Find);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-typename TCString<T>::CharType* TCString<T>::Strstr( CharType* String, const CharType* Find )
+template <typename T>
+UE_REWRITE typename TCString<T>::CharType* TCString<T>::Strstr( CharType* String, const CharType* Find )
 {
 	return (CharType*)FPlatformString::Strstr(String, Find);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-const typename TCString<T>::CharType* TCString<T>::Strchr( const CharType* String, CharType c ) 
+template <typename T>
+UE_REWRITE const typename TCString<T>::CharType* TCString<T>::Strchr( const CharType* String, CharType c ) 
 { 
 	return FPlatformString::Strchr(String, c);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-typename TCString<T>::CharType* TCString<T>::Strchr( CharType* String, CharType c ) 
+template <typename T>
+UE_REWRITE typename TCString<T>::CharType* TCString<T>::Strchr( CharType* String, CharType c ) 
 { 
 	return (CharType*)FPlatformString::Strchr(String, c);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-const typename TCString<T>::CharType* TCString<T>::Strrchr( const CharType* String, CharType c )
+template <typename T>
+UE_REWRITE const typename TCString<T>::CharType* TCString<T>::Strrchr( const CharType* String, CharType c )
 { 
 	return FPlatformString::Strrchr(String, c);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-typename TCString<T>::CharType* TCString<T>::Strrchr( CharType* String, CharType c )
+template <typename T>
+UE_REWRITE typename TCString<T>::CharType* TCString<T>::Strrchr( CharType* String, CharType c )
 { 
 	return (CharType*)FPlatformString::Strrchr(String, c);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-const typename TCString<T>::CharType* TCString<T>::Strrstr( const CharType* String, const CharType* Find )
+template <typename T>
+UE_REWRITE const typename TCString<T>::CharType* TCString<T>::Strrstr( const CharType* String, const CharType* Find )
 {
 	return Strrstr((CharType*)String, Find);
 }
 
-template <typename T> inline
-typename TCString<T>::CharType* TCString<T>::Strrstr( CharType* String, const CharType* Find )
+template <typename T>
+inline typename TCString<T>::CharType* TCString<T>::Strrstr( CharType* String, const CharType* Find )
 {
 	if (String == nullptr || Find == nullptr)
 	{
@@ -1172,8 +1140,8 @@ typename TCString<T>::CharType* TCString<T>::Strrstr( CharType* String, const Ch
 	}
 }
 
-template <typename T> inline
-int32 TCString<T>::Strspn( const CharType* String, const CharType* Mask )
+template <typename T>
+inline int32 TCString<T>::Strspn( const CharType* String, const CharType* Mask )
 {
 	const CharType* StringIt = String;
 	while (*StringIt)
@@ -1195,8 +1163,8 @@ int32 TCString<T>::Strspn( const CharType* String, const CharType* Mask )
 	return UE_PTRDIFF_TO_INT32(StringIt - String);
 }
 
-template <typename T> inline
-int32 TCString<T>::Strcspn( const CharType* String, const CharType* Mask )
+template <typename T>
+inline int32 TCString<T>::Strcspn( const CharType* String, const CharType* Mask )
 {
 	const CharType* StringIt = String;
 	while (*StringIt)
@@ -1215,57 +1183,57 @@ int32 TCString<T>::Strcspn( const CharType* String, const CharType* Mask )
 	return UE_PTRDIFF_TO_INT32(StringIt - String);
 }
 
-template <typename T> UE_FORCEINLINE_HINT 
-int32 TCString<T>::Atoi( const CharType* String ) 
+template <typename T>
+UE_REWRITE int32 TCString<T>::Atoi( const CharType* String ) 
 {
 	return FPlatformString::Atoi(String);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-int64 TCString<T>::Atoi64( const CharType* String )
+template <typename T>
+UE_REWRITE int64 TCString<T>::Atoi64( const CharType* String )
 { 
 	return FPlatformString::Atoi64(String);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-float TCString<T>::Atof( const CharType* String )
+template <typename T>
+UE_REWRITE float TCString<T>::Atof( const CharType* String )
 { 
 	return FPlatformString::Atof(String);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-double TCString<T>::Atod( const CharType* String )
+template <typename T>
+UE_REWRITE double TCString<T>::Atod( const CharType* String )
 { 
 	return FPlatformString::Atod(String);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-int32 TCString<T>::Strtoi( const CharType* Start, CharType** End, int32 Base ) 
+template <typename T>
+UE_REWRITE int32 TCString<T>::Strtoi( const CharType* Start, CharType** End, int32 Base ) 
 { 
 	return FPlatformString::Strtoi(Start, End, Base);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-int64 TCString<T>::Strtoi64( const CharType* Start, CharType** End, int32 Base ) 
+template <typename T>
+UE_REWRITE int64 TCString<T>::Strtoi64( const CharType* Start, CharType** End, int32 Base ) 
 { 
 	return FPlatformString::Strtoi64(Start, End, Base);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-uint64 TCString<T>::Strtoui64( const CharType* Start, CharType** End, int32 Base ) 
+template <typename T>
+UE_REWRITE uint64 TCString<T>::Strtoui64( const CharType* Start, CharType** End, int32 Base ) 
 { 
 	return FPlatformString::Strtoui64(Start, End, Base);
 }
 
 
-template <typename T> UE_FORCEINLINE_HINT
-typename TCString<T>::CharType* TCString<T>::Strtok( CharType* TokenString, const CharType* Delim, CharType** Context )
+template <typename T>
+UE_REWRITE typename TCString<T>::CharType* TCString<T>::Strtok( CharType* TokenString, const CharType* Delim, CharType** Context )
 { 
 	return FPlatformString::Strtok(TokenString, Delim, Context);
 }
 
-template <typename T> UE_FORCEINLINE_HINT
-int32 TCString<T>::GetVarArgs( CharType* Dest, SIZE_T DestSize, const CharType*& Fmt, va_list ArgPtr )
+template <typename T>
+UE_REWRITE int32 TCString<T>::GetVarArgs( CharType* Dest, SIZE_T DestSize, const CharType*& Fmt, va_list ArgPtr )
 {
 	return FPlatformString::GetVarArgs(Dest, DestSize, Fmt, ArgPtr);
 }

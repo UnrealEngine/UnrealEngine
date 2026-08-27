@@ -37,22 +37,8 @@ public:
 	 * Unicode implementation
 	 **/
 	CORE_API static WIDECHAR* Strcpy(WIDECHAR* Dest, const WIDECHAR* Src);
-	// This version was deprecated because Strcpy taking a size field does not match the CRT strcpy, and on some platforms the size field was being ignored.
-	// If the memzeroing causes a performance problem, request a new function StrcpyTruncate.
-	UE_DEPRECATED(5.6, "Use Strncpy instead. Note that Strncpy has a behavior difference from Strcpy: it memzeroes the entire DestCount-sized buffer after the end of string.")
-	static WIDECHAR* Strcpy(WIDECHAR* Dest, SIZE_T DestCount, const WIDECHAR* Src)
-	{
-		return Strcpy(Dest, Src);
-	}
 	CORE_API static WIDECHAR* Strncpy(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T MaxLen);
 	CORE_API static WIDECHAR* Strcat(WIDECHAR* Dest, const WIDECHAR* Src);
-	// This version was deprecated because Strcat taking a size field does not match the CRT strcat, and on some platforms the size field was being ignored.
-	UE_DEPRECATED(5.6, "Use Strncat instead. !!NOTE THAT STRNCAT takes SrcLen rather than DestCount. You must call Strncat(Dest, Src, DestCount - Strlen(Dest) - 1).")
-	static WIDECHAR* Strcat(WIDECHAR* Dest, SIZE_T DestCount, const WIDECHAR* Src)
-	{
-		SIZE_T DestLen = Strlen(Dest);
-		return Strncat(Dest, Src, DestLen + 1 <= DestCount ? DestCount - DestLen - 1 : 0);
-	}
 	/**
 	 * Appends the first SrcLen characters of Src to Dest, plus a terminating null-character.
 	 * If the length of the string in Src is less than SrcLen, only the content up to the terminating
@@ -193,12 +179,12 @@ public:
 	CORE_API static float Atof(const WIDECHAR* String);
 	CORE_API static double Atod(const WIDECHAR* String);
 
-	static UE_FORCEINLINE_HINT int32 Atoi(const WIDECHAR* String)
+	UE_REWRITE static int32 Atoi(const WIDECHAR* String)
 	{
 		return Strtoi( String, NULL, 10 );
 	}
 	
-	static UE_FORCEINLINE_HINT int64 Atoi64(const WIDECHAR* String)
+	UE_REWRITE static int64 Atoi64(const WIDECHAR* String)
 	{
 		return Strtoi64( String, NULL, 10 );
 	}
@@ -216,14 +202,6 @@ public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return strcpy( Dest, Src );
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	// This version was deprecated because Strcpy taking a size field does not match the CRT strcpy, and on some platforms the size field was being ignored.
-	// If the memzeroing causes a performance problem, request a new function StrcpyTruncate.
-	UE_DEPRECATED(5.6, "Use Strncpy instead. Note that Strncpy has a behavior difference from Strcpy: it memzeroes the entire DestCount-sized buffer after the end of string.")
-	static UE_FORCEINLINE_HINT ANSICHAR* Strcpy(ANSICHAR* Dest, SIZE_T DestCount, const ANSICHAR* Src)
-	{
-		return Strcpy(Dest, Src);
 	}
 
 	static inline ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
@@ -251,13 +229,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	// This version was deprecated because Strcat taking a size field does not match the CRT strcat, and on some platforms the size field was being ignored.
-	UE_DEPRECATED(5.6, "Use Strncat instead. !!NOTE THAT STRNCAT takes SrcLen rather than DestCount. You must call Strncat(Dest, Src, DestCount - Strlen(Dest) - 1).")
-	static UE_FORCEINLINE_HINT ANSICHAR* Strcat(ANSICHAR* Dest, SIZE_T DestCount, const ANSICHAR* Src)
-	{
-		return Strcat(Dest, Src);
-	}
-
 	/**
 	 * Appends the first SrcLen characters of Src to Dest, plus a terminating null-character.
 	 * If the length of the string in Src is less than SrcLen, only the content up to the terminating
@@ -271,72 +242,72 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strcmp( const ANSICHAR* String1, const ANSICHAR* String2 )
+	UE_REWRITE static int32 Strcmp( const ANSICHAR* String1, const ANSICHAR* String2 )
 	{
 		return strcmp(String1, String2);
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strncmp( const ANSICHAR* String1, const ANSICHAR* String2, SIZE_T Count )
+	UE_REWRITE static int32 Strncmp( const ANSICHAR* String1, const ANSICHAR* String2, SIZE_T Count )
 	{
 		return strncmp( String1, String2, Count );
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strlen( const ANSICHAR* String )
+	UE_REWRITE static int32 Strlen( const ANSICHAR* String )
 	{
 		return (int32)strlen( String );
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strnlen( const ANSICHAR* String, SIZE_T StringSize )
+	UE_REWRITE static int32 Strnlen( const ANSICHAR* String, SIZE_T StringSize )
 	{
 		return (int32)strnlen( String, StringSize );
 	}
 
-	static UE_FORCEINLINE_HINT const ANSICHAR* Strstr( const ANSICHAR* String, const ANSICHAR* Find)
+	UE_REWRITE static const ANSICHAR* Strstr( const ANSICHAR* String, const ANSICHAR* Find)
 	{
 		return strstr(String, Find);
 	}
 
-	static UE_FORCEINLINE_HINT const ANSICHAR* Strchr( const ANSICHAR* String, ANSICHAR C)
+	UE_REWRITE static const ANSICHAR* Strchr( const ANSICHAR* String, ANSICHAR C)
 	{
 		return strchr(String, C);
 	}
 
-	static UE_FORCEINLINE_HINT const ANSICHAR* Strrchr( const ANSICHAR* String, ANSICHAR C)
+	UE_REWRITE static const ANSICHAR* Strrchr( const ANSICHAR* String, ANSICHAR C)
 	{
 		return strrchr(String, C);
 	}
 
-	static UE_FORCEINLINE_HINT int32 Atoi(const ANSICHAR* String)
+	UE_REWRITE static int32 Atoi(const ANSICHAR* String)
 	{
 		return atoi( String );
 	}
 
-	static UE_FORCEINLINE_HINT int64 Atoi64(const ANSICHAR* String)
+	UE_REWRITE static int64 Atoi64(const ANSICHAR* String)
 	{
 		return strtoll( String, NULL, 10 );
 	}
 
-	static UE_FORCEINLINE_HINT float Atof(const ANSICHAR* String)
+	UE_REWRITE static float Atof(const ANSICHAR* String)
 	{
 		return (float)atof( String );
 	}
 
-	static UE_FORCEINLINE_HINT double Atod(const ANSICHAR* String)
+	UE_REWRITE static double Atod(const ANSICHAR* String)
 	{
 		return atof( String );
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strtoi( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
+	UE_REWRITE static int32 Strtoi( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
 	{
 		return (int32)strtol( Start, End, Base );
 	}
 
-	static UE_FORCEINLINE_HINT int64 Strtoi64( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
+	UE_REWRITE static int64 Strtoi64( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
 	{
 		return strtoll(Start, End, Base);
 	}
 
-	static UE_FORCEINLINE_HINT uint64 Strtoui64( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
+	UE_REWRITE static uint64 Strtoui64( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
 	{
 		return strtoull(Start, End, Base);
 	}
@@ -352,34 +323,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * UTF8CHAR implementation.
 	 */
-	static UE_FORCEINLINE_HINT UTF8CHAR* Strcpy(UTF8CHAR* Dest, const UTF8CHAR* Src)
+	UE_REWRITE static UTF8CHAR* Strcpy(UTF8CHAR* Dest, const UTF8CHAR* Src)
 	{
 		return (UTF8CHAR*)Strcpy((ANSICHAR*)Dest, (const ANSICHAR*)Src);
 	}
 
-	// This version was deprecated because Strcpy taking a size field does not match the CRT strcpy, and on some platforms the size field was being ignored.
-	// If the memzeroing causes a performance problem, request a new function StrcpyTruncate.
-	UE_DEPRECATED(5.6, "Use Strncpy instead. Note that Strncpy has a behavior difference from Strcpy: it memzeroes the entire DestCount-sized buffer after the end of string.")
-	static UE_FORCEINLINE_HINT UTF8CHAR* Strcpy(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
-	{
-		return (UTF8CHAR*)Strcpy((ANSICHAR*)Dest, DestCount, (const ANSICHAR*)Src);
-	}
-
-	static UE_FORCEINLINE_HINT UTF8CHAR* Strncpy(UTF8CHAR* Dest, const UTF8CHAR* Src, SIZE_T MaxLen)
+	UE_REWRITE static UTF8CHAR* Strncpy(UTF8CHAR* Dest, const UTF8CHAR* Src, SIZE_T MaxLen)
 	{
 		return (UTF8CHAR*)Strncpy((ANSICHAR*)Dest, (const ANSICHAR*)Src, MaxLen);
 	}
 
-	static UE_FORCEINLINE_HINT UTF8CHAR* Strcat(UTF8CHAR* Dest, const UTF8CHAR* Src)
+	UE_REWRITE static UTF8CHAR* Strcat(UTF8CHAR* Dest, const UTF8CHAR* Src)
 	{
 		return (UTF8CHAR*)Strcat((ANSICHAR*)Dest, (const ANSICHAR*)Src);
-	}
-
-	// This version was deprecated because Strcat taking a size field does not match the CRT strcat, and on some platforms the size field was being ignored.
-	UE_DEPRECATED(5.6, "Use Strncat instead. !!NOTE THAT STRNCAT takes SrcLen rather than DestCount. You must call Strncat(Dest, Src, DestCount - Strlen(Dest) - 1).")
-	static UE_FORCEINLINE_HINT UTF8CHAR* Strcat(UTF8CHAR* Dest, SIZE_T DestCount, const UTF8CHAR* Src)
-	{
-		return Strcat(Dest, Src);
 	}
 
 	/**
@@ -387,82 +343,82 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * If the length of the string in Src is less than SrcLen, only the content up to the terminating
 	 * null-character is copied.
 	 */
-	static UE_FORCEINLINE_HINT UTF8CHAR* Strncat(UTF8CHAR* Dest, const UTF8CHAR* Src, SIZE_T SrcLen)
+	UE_REWRITE static UTF8CHAR* Strncat(UTF8CHAR* Dest, const UTF8CHAR* Src, SIZE_T SrcLen)
 	{
 		return (UTF8CHAR*)Strncat((ANSICHAR*)Dest, (const ANSICHAR*)Src, SrcLen);
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strcmp(const UTF8CHAR* String1, const UTF8CHAR* String2)
+	UE_REWRITE static int32 Strcmp(const UTF8CHAR* String1, const UTF8CHAR* String2)
 	{
 		return Strcmp((const ANSICHAR*)String1, (const ANSICHAR*)String2);
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strncmp(const UTF8CHAR* String1, const UTF8CHAR* String2, SIZE_T Count)
+	UE_REWRITE static int32 Strncmp(const UTF8CHAR* String1, const UTF8CHAR* String2, SIZE_T Count)
 	{
 		return Strncmp((const ANSICHAR*)String1, (const ANSICHAR*)String2, Count);
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strlen(const UTF8CHAR* String)
+	UE_REWRITE static int32 Strlen(const UTF8CHAR* String)
 	{
 		return Strlen((const ANSICHAR*)String);
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strnlen(const UTF8CHAR* String, SIZE_T StringSize)
+	UE_REWRITE static int32 Strnlen(const UTF8CHAR* String, SIZE_T StringSize)
 	{
 		return Strnlen((const ANSICHAR*)String, StringSize);
 	}
 
-	static UE_FORCEINLINE_HINT const UTF8CHAR* Strstr(const UTF8CHAR* String, const UTF8CHAR* Find)
+	UE_REWRITE static const UTF8CHAR* Strstr(const UTF8CHAR* String, const UTF8CHAR* Find)
 	{
 		return (const UTF8CHAR*)Strstr((const ANSICHAR*)String, (const ANSICHAR*)Find);
 	}
 
-	static UE_FORCEINLINE_HINT const UTF8CHAR* Strchr(const UTF8CHAR* String, UTF8CHAR C)
+	UE_REWRITE static const UTF8CHAR* Strchr(const UTF8CHAR* String, UTF8CHAR C)
 	{
 		return (const UTF8CHAR*)Strchr((const ANSICHAR*)String, (ANSICHAR)C);
 	}
 
-	static UE_FORCEINLINE_HINT const UTF8CHAR* Strrchr(const UTF8CHAR* String, UTF8CHAR C)
+	UE_REWRITE static const UTF8CHAR* Strrchr(const UTF8CHAR* String, UTF8CHAR C)
 	{
 		return (const UTF8CHAR*)Strrchr((const ANSICHAR*)String, (ANSICHAR)C);
 	}
 
-	static UE_FORCEINLINE_HINT int32 Atoi(const UTF8CHAR* String)
+	UE_REWRITE static int32 Atoi(const UTF8CHAR* String)
 	{
 		return Atoi((const ANSICHAR*)String);
 	}
 
-	static UE_FORCEINLINE_HINT int64 Atoi64(const UTF8CHAR* String)
+	UE_REWRITE static int64 Atoi64(const UTF8CHAR* String)
 	{
 		return Atoi64((const ANSICHAR*)String);
 	}
 
-	static UE_FORCEINLINE_HINT float Atof(const UTF8CHAR* String)
+	UE_REWRITE static float Atof(const UTF8CHAR* String)
 	{
 		return Atof((const ANSICHAR*)String);
 	}
 
-	static UE_FORCEINLINE_HINT double Atod(const UTF8CHAR* String)
+	UE_REWRITE static double Atod(const UTF8CHAR* String)
 	{
 		return Atod((const ANSICHAR*)String);
 	}
 
-	static UE_FORCEINLINE_HINT int32 Strtoi(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
+	UE_REWRITE static int32 Strtoi(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
 	{
 		return Strtoi((const ANSICHAR*)Start, (ANSICHAR**)End, Base);
 	}
 
-	static UE_FORCEINLINE_HINT int64 Strtoi64(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
+	UE_REWRITE static int64 Strtoi64(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
 	{
 		return Strtoi64((const ANSICHAR*)Start, (ANSICHAR**)End, Base);
 	}
 
-	static UE_FORCEINLINE_HINT uint64 Strtoui64(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
+	UE_REWRITE static uint64 Strtoui64(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
 	{
 		return Strtoui64((const ANSICHAR*)Start, (ANSICHAR**)End, Base);
 	}
 
-	static UE_FORCEINLINE_HINT UTF8CHAR* Strtok(UTF8CHAR* StrToken, const UTF8CHAR* Delim, UTF8CHAR** Context)
+	UE_REWRITE static UTF8CHAR* Strtok(UTF8CHAR* StrToken, const UTF8CHAR* Delim, UTF8CHAR** Context)
 	{
 		return (UTF8CHAR*)Strtok((ANSICHAR*)StrToken, (const ANSICHAR*)Delim, (ANSICHAR**)Context);
 	}
