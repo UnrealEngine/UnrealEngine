@@ -4,8 +4,9 @@
 // (legacy render impl, Mass per-entity proxies, Mass auto-ISM batching), one row per material scenario,
 // so material correctness on the auto-ISM path can be compared visually in PIE.
 // The scenarios cover multi-slot asset materials, override materials, a mixed-override cluster that must
-// not merge into one batch, and both usage-flag states - the InstancedStaticMeshes flag is what decides
-// whether a mesh may batch at all.
+// not merge into one batch, both usage-flag states - the InstancedStaticMeshes flag is what decides
+// whether a mesh may batch at all - and slots left at the Verse reflection default, which must render the
+// asset's own materials rather than the default grid material.
 // Editor builds only: the scenario materials and the two-slot mesh are authored transiently through the
 // editor material pipeline, and the usage-flag behavior under test only differs in play sessions anyway.
 
@@ -15,12 +16,14 @@
 
 #include "Assets/AssetTypes.h"
 #include "Camera/CameraActor.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInterface.h"
@@ -131,11 +134,12 @@ static verse::material* WrapMaterial(TNotNull<UMaterialInterface*> Material)
 	return Wrapper;
 }
 
+// A null SlotMaterials entry leaves that slot untouched, so the asset's own material renders.
 static verse::entity* SpawnParityEntity(
 	TNotNull<verse::simulation_entity*> RootEntity,
 	const FTransform& Transform,
 	const FString& MeshAssetPath,
-	verse::material* OverrideMaterial)
+	TConstArrayView<verse::material*> SlotMaterials)
 {
 	verse::entity* Entity = RootEntity->CreateEntityNative<verse::entity>();
 	if (!Entity || !Entity->RemoveFromParentNative())
@@ -156,9 +160,12 @@ static verse::entity* SpawnParityEntity(
 		return nullptr;
 	}
 
-	if (OverrideMaterial)
+	for (int32 SlotIndex = 0; SlotIndex < SlotMaterials.Num(); ++SlotIndex)
 	{
-		MeshComponent->SetMaterial(OverrideMaterial, 0);
+		if (SlotMaterials[SlotIndex])
+		{
+			MeshComponent->SetMaterial(SlotMaterials[SlotIndex], SlotIndex);
+		}
 	}
 	return Entity;
 }
@@ -168,6 +175,8 @@ static void DestroyParityGrid(const bool bWorldTearingDown = false)
 	if (UWorld* TimerWorld = GParityGrid.GridWorld.Get())
 	{
 		TimerWorld->GetTimerManager().ClearTimer(GParityGrid.ScreenshotTimerHandle);
+		FlushDebugStrings(TimerWorld);
+		FlushPersistentDebugLines(TimerWorld);
 	}
 
 	if (GParityGrid.WorldCleanupHandle.IsValid())
@@ -271,19 +280,21 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 		DestroyParityGrid();
 	});
 
-	UMaterial* UnflaggedRed = BuildColoredMaterial(TEXT("SceneGraphParityUnflaggedRed"), FLinearColor::Red, false);
-	UMaterial* UnflaggedGreen = BuildColoredMaterial(TEXT("SceneGraphParityUnflaggedGreen"), FLinearColor::Green, false);
-	UMaterial* FlaggedBlue = BuildColoredMaterial(TEXT("SceneGraphParityFlaggedBlue"), FLinearColor::Blue, true);
-	UMaterial* FlaggedYellow = BuildColoredMaterial(TEXT("SceneGraphParityFlaggedYellow"), FLinearColor::Yellow, true);
-	UMaterial* UnflaggedMagenta = BuildColoredMaterial(TEXT("SceneGraphParityUnflaggedMagenta"), FLinearColor(1.0f, 0.0f, 1.0f), false);
-	UMaterial* FlaggedCyan = BuildColoredMaterial(TEXT("SceneGraphParityFlaggedCyan"), FLinearColor(0.0f, 1.0f, 1.0f), true);
-	UMaterial* FlaggedOrange = BuildColoredMaterial(TEXT("SceneGraphParityFlaggedOrange"), FLinearColor(1.0f, 0.5f, 0.0f), true);
+	// Okabe-Ito: separable under the common color vision deficiencies, with no red/green pair and nothing near cyan.
+	// Every entry must also read as clearly not grey, which is what a dropped material looks like here.
+	UMaterial* UnflaggedVermillion = BuildColoredMaterial(TEXT("SceneGraphParityUnflaggedVermillion"), FLinearColor::FromSRGBColor(FColor(0xD5, 0x5E, 0x00)), false);
+	UMaterial* UnflaggedBlue = BuildColoredMaterial(TEXT("SceneGraphParityUnflaggedBlue"), FLinearColor::FromSRGBColor(FColor(0x00, 0x72, 0xB2)), false);
+	UMaterial* UnflaggedGreen = BuildColoredMaterial(TEXT("SceneGraphParityUnflaggedGreen"), FLinearColor::FromSRGBColor(FColor(0x00, 0x9E, 0x73)), false);
+	UMaterial* FlaggedYellow = BuildColoredMaterial(TEXT("SceneGraphParityFlaggedYellow"), FLinearColor::FromSRGBColor(FColor(0xF0, 0xE4, 0x42)), true);
+	UMaterial* FlaggedPurple = BuildColoredMaterial(TEXT("SceneGraphParityFlaggedPurple"), FLinearColor::FromSRGBColor(FColor(0xAA, 0x33, 0x77)), true);
+	UMaterial* FlaggedSkyBlue = BuildColoredMaterial(TEXT("SceneGraphParityFlaggedSkyBlue"), FLinearColor::FromSRGBColor(FColor(0x56, 0xB4, 0xE9)), true);
+	UMaterial* FlaggedOrange = BuildColoredMaterial(TEXT("SceneGraphParityFlaggedOrange"), FLinearColor::FromSRGBColor(FColor(0xE6, 0x9F, 0x00)), true);
 
-	UStaticMesh* UnflaggedTwoSlotMesh = BuildTwoSlotMesh(UnflaggedRed, UnflaggedGreen);
-	UStaticMesh* FlaggedTwoSlotMesh = BuildTwoSlotMesh(FlaggedBlue, FlaggedYellow);
+	UStaticMesh* UnflaggedTwoSlotMesh = BuildTwoSlotMesh(UnflaggedVermillion, UnflaggedBlue);
+	UStaticMesh* FlaggedTwoSlotMesh = BuildTwoSlotMesh(FlaggedYellow, FlaggedPurple);
 
-	const TArray<UObject*> AuthoredAssets = {UnflaggedRed, UnflaggedGreen, FlaggedBlue, FlaggedYellow,
-		UnflaggedMagenta, FlaggedCyan, FlaggedOrange, UnflaggedTwoSlotMesh, FlaggedTwoSlotMesh};
+	const TArray<UObject*> AuthoredAssets = {UnflaggedVermillion, UnflaggedBlue, UnflaggedGreen, FlaggedYellow,
+		FlaggedPurple, FlaggedSkyBlue, FlaggedOrange, UnflaggedTwoSlotMesh, FlaggedTwoSlotMesh};
 	for (UObject* AuthoredAsset : AuthoredAssets)
 	{
 		GParityGrid.AuthoredAssets.Emplace(AuthoredAsset);
@@ -295,31 +306,49 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 	{
 		const TCHAR* Label;
 		FString MeshAssetPath;
-		// Per-entity override material; cycles through the array so one scenario can mix overrides within a cluster.
+		// Per-entity override material on slot 0; cycles through the array so one scenario can mix overrides within a cluster.
 		TArray<verse::material*> OverrideMaterials;
+		// Per-slot materials applied to every entity of the cluster; takes precedence over OverrideMaterials.
+		TArray<verse::material*> SlotMaterials;
 	};
 
 	// The two-slot scenarios exercise the classic instanced proxy (the transient mesh has no Nanite data);
 	// the engine-cube scenarios exercise the Nanite material audit. Both swap in the default material when
 	// the InstancedStaticMeshes usage flag is missing, so each appears in both flag states.
 	TArray<FScenario> Scenarios;
-	Scenarios.Add({TEXT("two-slot asset materials, no ISM flag (red|green)"), UnflaggedTwoSlotMesh->GetPathName(), {}});
-	Scenarios.Add({TEXT("two-slot asset materials, ISM flag (blue|yellow)"), FlaggedTwoSlotMesh->GetPathName(), {}});
-	Scenarios.Add({TEXT("override material, no ISM flag (magenta)"), EngineCubePath, {WrapMaterial(UnflaggedMagenta)}});
-	Scenarios.Add({TEXT("override material, ISM flag (cyan)"), EngineCubePath, {WrapMaterial(FlaggedCyan)}});
-	Scenarios.Add({TEXT("mixed overrides, ISM flag (cyan|orange, must stay two colors)"), EngineCubePath, {WrapMaterial(FlaggedCyan), WrapMaterial(FlaggedOrange)}});
+	Scenarios.Add({TEXT("two-slot asset materials, no ISM flag (vermillion|blue)"), UnflaggedTwoSlotMesh->GetPathName(), {}});
+	Scenarios.Add({TEXT("two-slot asset materials, ISM flag (yellow|purple)"), FlaggedTwoSlotMesh->GetPathName(), {}});
+	Scenarios.Add({TEXT("override material, no ISM flag (green)"), EngineCubePath, {WrapMaterial(UnflaggedGreen)}});
+	Scenarios.Add({TEXT("override material, ISM flag (sky blue)"), EngineCubePath, {WrapMaterial(FlaggedSkyBlue)}});
+	Scenarios.Add({TEXT("mixed overrides, ISM flag (sky blue|orange, must stay two colors)"), EngineCubePath, {WrapMaterial(FlaggedSkyBlue), WrapMaterial(FlaggedOrange)}});
+
+	// Verse mesh reflection defaults a slot field with no authored material to GetDefaultMaterial(MD_Surface).
+	// The grid spawns native mesh_components, which carry no generated Verse fields, so that default is emulated
+	// by assigning it explicitly - the value the impl also treats as unassigned.
+	// The Mass rows must fall through to the asset's own materials; the legacy row is expected to stay grey and is
+	// the one place the all-rows-match rule does not apply, because legacy honors the explicit assignment.
+	// That divergence may be unreachable from real content: reflection only defaults to the grid material when the
+	// asset slot is empty, and then both paths draw the default anyway, so confirm against real content before
+	// reading the grey legacy row as a legacy-side bug.
+	verse::material* ReflectionDefault = WrapMaterial(UMaterial::GetDefaultMaterial(MD_Surface));
+	Scenarios.Add({TEXT("unassigned slot fields, ISM flag (must stay yellow|purple, grey means the defaults were promoted)"),
+		FlaggedTwoSlotMesh->GetPathName(), {}, {ReflectionDefault, ReflectionDefault}});
+	Scenarios.Add({TEXT("partial assignment, ISM flag (slot 0 override, slot 1 unassigned: must be sky blue|purple)"),
+		FlaggedTwoSlotMesh->GetPathName(), {}, {WrapMaterial(FlaggedSkyBlue), ReflectionDefault}});
 
 	struct FRenderMode
 	{
 		const TCHAR* Label;
+		// Drawn in-world, where neighboring rows are only a few dozen pixels apart from the bird's-eye view.
+		const TCHAR* ShortLabel;
 		bool bMassRendering;
 		bool bAutoISM;
 	};
 	const FRenderMode RenderModes[] =
 	{
-		{TEXT("legacy impl"), false, false},
-		{TEXT("Mass per-entity"), true, false},
-		{TEXT("Mass auto-ISM"), true, true},
+		{TEXT("legacy impl"), TEXT("legacy"), false, false},
+		{TEXT("Mass per-entity"), TEXT("per-entity"), true, false},
+		{TEXT("Mass auto-ISM"), TEXT("auto-ISM"), true, true},
 	};
 
 	FVector GridOrigin = FVector::ZeroVector;
@@ -335,6 +364,30 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 	const double ModeRowSpacing = 300.0;
 	const double ScenarioRowSpacing = 3.0 * ModeRowSpacing + 200.0;
 
+	// A cluster runs along Y and successive mode/scenario rows step along X, so each cluster owns one horizontal
+	// line under the top-down camera and an in-world label can sit beside it on that same line.
+	// Labels trail off the right end of their row: debug strings are centered on their projected point and read
+	// rightward, so anchoring past the last cube keeps them clear of the grid however wide a cluster gets.
+	const double ClusterHalfWidth = (EntitiesPerCluster - 1) * ColumnSpacing * 0.5;
+	const double ModeLabelOffset = ClusterHalfWidth + 2.0 * ColumnSpacing;
+	// Clears the widest mode label, which is centered on ModeLabelOffset and reads rightward from there.
+	const double ScenarioLabelOffset = ModeLabelOffset + 5.0 * ColumnSpacing;
+	const double LabelHeight = 150.0;
+
+	// The cubes and the white labels both sit over whatever the map puts underneath; a slab under the whole grid
+	// keeps the contrast constant wherever the grid lands.
+	const double RowSpan = (Scenarios.Num() - 1) * ScenarioRowSpacing + (UE_ARRAY_COUNT(RenderModes) - 1) * ModeRowSpacing;
+	const double BackdropMargin = 300.0;
+	const FVector BackdropCenter = GridOrigin + FVector(
+		RowSpan * 0.5,
+		(ScenarioLabelOffset - ClusterHalfWidth) * 0.5,
+		-70.0);
+	const FVector BackdropExtent(
+		RowSpan * 0.5 + BackdropMargin,
+		(ScenarioLabelOffset + ClusterHalfWidth) * 0.5 + BackdropMargin,
+		5.0);
+	DrawDebugSolidBox(World, BackdropCenter, BackdropExtent, FColor::Black, /*bPersistent*/true, /*LifeTime*/-1.0f);
+
 	// The render impl is selected at component initialization from the CVars, so each sub-row flips them before spawning.
 	int32 SpawnedCount = 0;
 	for (int32 ScenarioIndex = 0; ScenarioIndex < Scenarios.Num(); ++ScenarioIndex)
@@ -346,21 +399,42 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 			MassRendering->SetWithCurrentPriority(RenderMode.bMassRendering);
 			AutoISM->SetWithCurrentPriority(RenderMode.bAutoISM);
 
+			const double RowOffset = ScenarioIndex * ScenarioRowSpacing + ModeIndex * ModeRowSpacing;
+
+			const FVector ModeLabelLocation = GridOrigin + FVector(RowOffset, ModeLabelOffset, LabelHeight);
+			DrawDebugString(World, ModeLabelLocation, RenderMode.ShortLabel, /*TestBaseActor*/nullptr, FColor::White, /*Duration*/-1.0f);
+
 			for (int32 EntityIndex = 0; EntityIndex < EntitiesPerCluster; ++EntityIndex)
 			{
 				const FVector Location = GridOrigin + FVector(
+					RowOffset,
 					(EntitiesPerCluster - 1) * ColumnSpacing * -0.5 + EntityIndex * ColumnSpacing,
-					ScenarioIndex * ScenarioRowSpacing + ModeIndex * ModeRowSpacing,
 					0.0);
-				verse::material* OverrideMaterial = Scenario.OverrideMaterials.Num() ? Scenario.OverrideMaterials[EntityIndex % Scenario.OverrideMaterials.Num()] : nullptr;
-				if (verse::entity* Entity = SpawnParityEntity(RootEntity, FTransform(FRotator::ZeroRotator, Location), Scenario.MeshAssetPath, OverrideMaterial))
+				TArray<verse::material*, TInlineAllocator<2>> SlotMaterials;
+				if (Scenario.SlotMaterials.Num())
+				{
+					SlotMaterials.Append(Scenario.SlotMaterials);
+				}
+				else if (Scenario.OverrideMaterials.Num())
+				{
+					SlotMaterials.Add(Scenario.OverrideMaterials[EntityIndex % Scenario.OverrideMaterials.Num()]);
+				}
+
+				if (verse::entity* Entity = SpawnParityEntity(RootEntity, FTransform(FRotator::ZeroRotator, Location), Scenario.MeshAssetPath, SlotMaterials))
 				{
 					GParityGrid.Entities.Add(Entity);
 					++SpawnedCount;
 				}
 			}
 		}
-		UE_LOGF(LogSceneGraphMaterialParityTest, Display, "Scenario %d: %ls", ScenarioIndex, Scenario.Label);
+		// Only the index in-world; the full label is too wide to read at this scale and is logged below instead.
+		const FVector ScenarioLabelLocation = GridOrigin + FVector(
+			ScenarioIndex * ScenarioRowSpacing + ModeRowSpacing,
+			ScenarioLabelOffset,
+			LabelHeight);
+		DrawDebugString(World, ScenarioLabelLocation, FString::Printf(TEXT("S%d"), ScenarioIndex), /*TestBaseActor*/nullptr, FColor::Yellow, /*Duration*/-1.0f);
+
+		UE_LOGF(LogSceneGraphMaterialParityTest, Display, "Scenario S%d: %ls", ScenarioIndex, Scenario.Label);
 	}
 	MassRendering->SetWithCurrentPriority(GParityGrid.bSavedMassRenderingEnabled);
 	AutoISM->SetWithCurrentPriority(GParityGrid.bSavedMassAutoISMRenderingEnabled);
@@ -375,14 +449,19 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 
 	OutputDevice.Logf(TEXT("Spawned %d entities: %d scenarios, each as three rows (near to far: legacy impl, Mass per-entity, Mass auto-ISM)."), SpawnedCount, Scenarios.Num());
 	OutputDevice.Log(TEXT("Pass: every row of a scenario shows the same colors. Grey on the auto-ISM row means the ISM path dropped the materials."));
+	OutputDevice.Log(TEXT("Unassigned-slot scenarios are the exception to that rule: their Mass rows must show the asset's colors,")
+		TEXT(" while the legacy row is expected to stay grey."));
+	OutputDevice.Log(TEXT("Grey on a Mass row of an unassigned-slot scenario means default slot fields were promoted to overrides,")
+		TEXT(" which is the failure those scenarios watch for."));
 
 	// Delayed so the proxy builds and transient material shader compiles land first;
 	// lets a headless -game run capture the grid without an external command-sequencing harness.
 	if (!ScreenshotPath.IsEmpty())
 	{
 		// Bird's-eye framing: the grid is far larger than the ground-level view frustum can cover.
-		const FVector GridCenter = GridOrigin + FVector(0.0, (Scenarios.Num() - 1) * ScenarioRowSpacing * 0.5 + ModeRowSpacing, 0.0);
-		const double CameraHeight = Scenarios.Num() * ScenarioRowSpacing;
+		const FVector GridCenter = GridOrigin + FVector((Scenarios.Num() - 1) * ScenarioRowSpacing * 0.5 + ModeRowSpacing, 0.0, 0.0);
+		// The rows are the long axis and map to screen vertical, which is the narrower half of the viewport's field of view.
+		const double CameraHeight = RowSpan * 1.25;
 		if (ACameraActor* Camera = World->SpawnActor<ACameraActor>(GridCenter + FVector(0.0, 0.0, CameraHeight), FRotator(-90.0f, 0.0f, 0.0f)))
 		{
 			GParityGrid.ScreenshotCamera = Camera;
@@ -394,15 +473,17 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 
 		World->GetTimerManager().SetTimer(GParityGrid.ScreenshotTimerHandle, FTimerDelegate::CreateLambda([ScreenshotPath]()
 		{
-			FScreenshotRequest::RequestScreenshot(ScreenshotPath, /*bInShowUI*/false, /*bAddFilenameSuffix*/false);
+			// The labels are debug strings drawn through the HUD canvas, so the capture has to include the UI.
+			FScreenshotRequest::RequestScreenshot(ScreenshotPath, /*bInShowUI*/true, /*bAddFilenameSuffix*/false);
 		}), ScreenshotDelaySeconds, /*bLoop*/false);
 	}
 }
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdRunMaterialParityGrid(
 	TEXT("SceneGraph.Mass.Rendering.RunMaterialParityGrid"),
-	TEXT("Spawns clusters of SceneGraph mesh entities per material scenario (multi-slot asset materials, overrides, mixed overrides, with and without the")
-	TEXT(" InstancedStaticMeshes usage flag), each in three render modes (legacy, Mass per-entity, Mass auto-ISM), for visual material-parity comparison. ")
+	TEXT("Spawns clusters of SceneGraph mesh entities per material scenario (multi-slot asset materials, overrides, mixed overrides, slots left at the Verse")
+	TEXT(" reflection default, with and without the InstancedStaticMeshes usage flag), each in three render modes")
+	TEXT(" (legacy, Mass per-entity, Mass auto-ISM), for visual material-parity comparison. ")
 	TEXT("Every row of a scenario must show the same colors. ")
 	TEXT("Args: entities per cluster (default 8), screenshot file path (default none), screenshot delay in seconds (default 8). ")
 	TEXT("Clean up with SceneGraph.Mass.Rendering.DestroyMaterialParityGrid."),
