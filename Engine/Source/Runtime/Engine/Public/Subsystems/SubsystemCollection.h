@@ -146,6 +146,8 @@ private:
 
 	mutable bool bIterating = false; // True if iterating over SubsystemMap
 
+	mutable bool bInShouldCreateSubsystem = false; // True while inside USubsystem::ShouldCreateSubsystem, which is permitted to call GetSubsystem
+
 	bool bDeinitComplete = false; // True if the subsystem collection has finished being Deinitialized
 
 	FDelegateHandle ModulesUnloadedHandle;
@@ -155,6 +157,12 @@ private:
 
 	/** For a class which has already been validated as something we should create, initialize the subsystem and add it to the collection */
 	USubsystem* AddAndInitializeValidatedSubsystem(UClass* SubsystemClass);
+
+	/**
+	 * Ask a subsystem class whether it wants to be created for this collection's outer.
+	 * Implementations are allowed to call GetSubsystem, so this must be used in place of calling the CDO directly.
+	 */
+	bool ShouldCreateSubsystem(UClass* SubsystemClass) const;
 
 	/**
 	 * Private to keep space for making this threadsafe in future as it returns a reference

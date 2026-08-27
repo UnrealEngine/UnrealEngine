@@ -113,7 +113,10 @@ USubsystem* FSubsystemCollectionBase::GetSubsystemInternal(UClass* SubsystemClas
 			FSubsystemCollectionBase* MutableThis = const_cast<FSubsystemCollectionBase*>(this);
 			return MutableThis->AddAndInitializeValidatedSubsystem(Class);
 		}
-		else
+		// A ShouldCreateSubsystem implementation querying the collection is expected rather than a programming error,
+		// so skip the diagnostic in that case. Evaluating it would call back into ShouldCreateSubsystem, and any
+		// implementation that asks for its own class would recurse here until the stack overflows.
+		else if (!bInShouldCreateSubsystem)
 		{
 			// Don't report subsystems that would never have been created for this collection
 			const bool bCouldHaveCreated =
@@ -121,7 +124,7 @@ USubsystem* FSubsystemCollectionBase::GetSubsystemInternal(UClass* SubsystemClas
 				&& !SubsystemClass->HasAllClassFlags(CLASS_Abstract)
 				&& SubsystemClass->GetAuthoritativeClass() == SubsystemClass
 				&& SubsystemClass->IsChildOf(BaseType)
-				&& SubsystemClass->GetDefaultObject<USubsystem>()->ShouldCreateSubsystem(Outer);
+				&& ShouldCreateSubsystem(SubsystemClass);
 
 			ensureMsgf(!bCouldHaveCreated, TEXT("Failed a call to GetSubsystem from within Initialize of another subsystem as the requested type %s was not present in the set of classes we expected to initialize"),
 				*SubsystemClass->GetPathName());
@@ -129,6 +132,12 @@ USubsystem* FSubsystemCollectionBase::GetSubsystemInternal(UClass* SubsystemClas
 	}
 
 	return nullptr;
+}
+
+bool FSubsystemCollectionBase::ShouldCreateSubsystem(UClass* SubsystemClass) const
+{
+	TGuardValue ReentrancyGuard(bInShouldCreateSubsystem, true);
+	return SubsystemClass->GetDefaultObject<USubsystem>()->ShouldCreateSubsystem(Outer);
 }
 
 void FSubsystemCollectionBase::ForEachSubsystem(TFunctionRef<void(USubsystem*)> Operation) const
@@ -434,7 +443,7 @@ void FSubsystemCollectionBase::AddAndInitializeSubsystems(TConstArrayView<UClass
 		{
 			continue;
 		}
-		if (!Class->GetDefaultObject<USubsystem>()->ShouldCreateSubsystem(Outer))
+		if (!ShouldCreateSubsystem(Class))
 		{
 			UE_LOGFMT(LogSubsystemCollection, Verbose, "Not creating subsystem of class {Class} as it returned false from ShouldCreateSubsystem",
 				FTopLevelAssetPath(Class));
@@ -520,8 +529,7 @@ USubsystem* FSubsystemCollectionBase::AddAndInitializeSubsystem(UClass* Subsyste
 
 			UE_SCOPED_ENGINE_ACTIVITY(TEXT("Initializing Subsystem %s"), *SubsystemClass->GetName());
 
-			const USubsystem* CDO = SubsystemClass->GetDefaultObject<USubsystem>();
-			if (CDO->ShouldCreateSubsystem(Outer))
+			if (ShouldCreateSubsystem(SubsystemClass))
 			{
 				return AddAndInitializeValidatedSubsystem(SubsystemClass);
 			}
