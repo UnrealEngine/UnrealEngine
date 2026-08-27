@@ -102,19 +102,36 @@ public:
 
 	struct FReadScope
 	{
+		// Copying scopes is not allowed since it would end the same access twice.
+		FReadScope(const FReadScope&) = delete;
+		FReadScope& operator=(const FReadScope&) = delete;
+		FReadScope& operator=(FReadScope&&) = delete;
+
+		SCENE_DATA_FORCEINLINE FReadScope(FReadScope&& Other)
+		{
+			Swap(Context, Other.Context);
+			Swap(ResourceId, Other.ResourceId);
+		}
+
+		/** Inactive scope: guards no resource, so construction and destruction are both no-ops. Backs empty views. */
+		FReadScope() = default;
+
 		SCENE_DATA_FORCEINLINE explicit FReadScope(FBaseAccessContext& InContext, int32 InResourceId, ESyncMode SyncMode = ESyncMode::SyncAndValidate)
-			: Context(InContext)
+			: Context(&InContext)
 			, ResourceId(InResourceId)
 		{
-			Context.BeginReadAccess(ResourceId, SyncMode);
+			Context->BeginReadAccess(ResourceId, SyncMode);
 		}
 		~FReadScope()
 		{
-			Context.EndReadAccess(ResourceId);
+			if (Context != nullptr)
+			{
+				Context->EndReadAccess(ResourceId);
+			}
 		}
 
-		FBaseAccessContext& Context;
-		int32 ResourceId;
+		FBaseAccessContext* Context = nullptr;
+		int32 ResourceId = INDEX_NONE;
 	};
 
 	struct FWriteScope
@@ -1332,6 +1349,13 @@ private:
 
 /**
  * Read-only array view. Delegates all element lookup to the owning array's own methods.
+ *
+ * A default-constructed view is empty: it references no array and opens no access scope.
+ * This exists for callers whose source array is only conditionally present - typically one living on an optional scene extension.
+ *
+ * An empty view reports IsValid() == false, answers IsValidId()/Contains() with false, and iterates as an empty range.
+ * Indexing one (operator[], GetPreviousValue) or asking for its valid mask is not allowed - guard with IsValid(), 
+ * or with whatever condition decided the array was absent.
  */
 template <typename ArrayType>
 class TDataArrayReadView : public FBaseAccessContext::FReadScope
@@ -1341,38 +1365,62 @@ public:
 	using FId   = typename ArrayType::FDataManager::FId;
 	using FAccessContext   = typename ArrayType::FDataManager::FAccessContext;
 
+	/** Constructs an empty view. */
+	TDataArrayReadView() = default;
+
+	/** Moving leaves the source empty, so only the destination ends the read. Declaring this deletes the copy. */
+	SCENE_DATA_FORCEINLINE TDataArrayReadView(TDataArrayReadView&& Other)
+		: FBaseAccessContext::FReadScope(MoveTemp(Other))
+		, Array(Other.Array)
+		, ProcessingStage(Other.ProcessingStage)
+		, DebugIdCached(Other.DebugIdCached)
+	{
+		Other.Array = nullptr;
+	}
+
 	SCENE_DATA_FORCEINLINE explicit TDataArrayReadView(const ArrayType& InArray, FAccessContext& InAccessContext)
 		: FBaseAccessContext::FReadScope(InAccessContext, InArray.GetResourceId())
-		, Array(InArray)
+		, Array(&InArray)
 		, ProcessingStage(InAccessContext.GetProcessingStage(InArray.DataManager, EAccessContextValidationMode::AllowInvalidRootAccess))
 		, DebugIdCached(SceneData::GetEffectiveDebugId())
 	{
-		Array.BeginRead(DebugIdCached);
+		Array->BeginRead(DebugIdCached);
 	}
 
 	SCENE_DATA_FORCEINLINE ~TDataArrayReadView()
 	{
-		Array.EndRead(DebugIdCached);
+		if (IsValid())
+		{
+			Array->EndRead(DebugIdCached);
+		}
 	}
 
-	SCENE_DATA_FORCEINLINE bool IsValidId(FId Id) const { return Array.IsValidId(Id); }
+	SCENE_DATA_FORCEINLINE bool IsValid() const { return Array != nullptr; }
 
-	SCENE_DATA_FORCEINLINE bool Contains(FId Id) const { return Array.Contains(Id); }
+	SCENE_DATA_FORCEINLINE bool IsValidId(FId Id) const { return IsValid() && Array->IsValidId(Id); }
+
+	SCENE_DATA_FORCEINLINE bool Contains(FId Id) const { return IsValid() && Array->Contains(Id); }
 
 	/**
 	 */
 	SCENE_DATA_FORCEINLINE const FData& operator[](FId Id) const
 	{
-		return Array.GetReadReferenceInternal(Id, ProcessingStage);
+		check(IsValid());
+		return Array->GetReadReferenceInternal(Id, ProcessingStage);
 	}
 
 	SCENE_DATA_FORCEINLINE const FData& GetPreviousValue(FId Id) const
 	{
-		check(Array.IsCopyOnWriteEnabled());
-		return Array.GetPrevReadReferenceInternal(Id, ProcessingStage);
+		check(IsValid());
+		check(Array->IsCopyOnWriteEnabled());
+		return Array->GetPrevReadReferenceInternal(Id, ProcessingStage);
 	}
 
-	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidMask() const { return Array.GetValidMask(); }
+	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidMask() const
+	{
+		check(IsValid());
+		return Array->GetValidMask();
+	}
 
 	struct FIterator
 	{
@@ -1395,13 +1443,13 @@ public:
 		}
 	};
 
-	SCENE_DATA_FORCEINLINE FIterator begin() const { return FIterator(*this, GetValidMask().FindFrom(true, 0)); }
+	SCENE_DATA_FORCEINLINE FIterator begin() const { return FIterator(*this, IsValid() ? GetValidMask().FindFrom(true, 0) : INDEX_NONE); }
 	SCENE_DATA_FORCEINLINE FIterator end()   const { return FIterator(*this, INDEX_NONE); }
 
 private:
-	const ArrayType& Array;
-	EProcessingStage ProcessingStage;
-	uint16 DebugIdCached;
+	const ArrayType* Array = nullptr;
+	EProcessingStage ProcessingStage = EProcessingStage::MAX;
+	uint16 DebugIdCached = 0;
 };
 
 /**
