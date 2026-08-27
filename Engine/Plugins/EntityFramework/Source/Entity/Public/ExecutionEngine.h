@@ -125,7 +125,15 @@ public:
 	FExecutionPhase* GetEndFrame() const
 	{
 		return EndFrame.ExecutionPhase;
-	} 
+	}
+
+	/**
+	 * Phase-or-global resolvers: the named execution window of the given world,
+	 * or the global execution manager when the world, its execution subsystem, or the phase is unavailable.
+	 */
+	static UE_API IExecutionRegistrar& GetPrePhysicsTransformUpdatedOrGlobal(const UWorld* World);
+	static UE_API IExecutionRegistrar& GetTransformComputationOrGlobal(const UWorld* World);
+	static UE_API IExecutionRegistrar& GetEndFrameOrGlobal(const UWorld* World);
 
 protected:
 

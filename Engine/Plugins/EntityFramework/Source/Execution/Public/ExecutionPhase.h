@@ -26,7 +26,7 @@ struct FExecutionPhaseDependencies
 	}
 };
 
-class FExecutionPhase
+class FExecutionPhase : public IExecutionRegistrar
 {
 public:
 
@@ -68,7 +68,7 @@ public:
 	*
 	* @return The connector that can be used to setup dependencies & unregister the update
 	*/
-	[[nodiscard]] UE_API FUpdateConnector RegisterSyncNode(FName Name, bool Signalable, const FUpdateDependencies& Dependencies = FUpdateDependencies());
+	[[nodiscard]] UE_API FUpdateConnector RegisterSyncNode(FName Name, bool Signalable, const FUpdateDependencies& Dependencies = FUpdateDependencies()) override;
 
 
 	/**
@@ -76,13 +76,15 @@ public:
 	 *
 	 * Function nodes are invoked depending on their dependencies and their interval.
 	 *
+	 * @param Name The node name; when none, the node takes a phase-derived name
 	 * @param Function The function to call
 	 * @param Dependencies The set of dependent nodes associated with this node
 	 * @param Interval The interval at which the function will be called.
 	 *
 	 * @return The connector that can be used to setup dependencies & unregister the update
 	 */
-	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(TExecuteFn Function, const FUpdateDependencies& Dependencies = FUpdateDependencies(), float Interval = 0.0f);
+	using IExecutionRegistrar::RegisterFunction;
+	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(FName Name, TExecuteFn Function, const FUpdateDependencies& Dependencies = FUpdateDependencies(), float Interval = 0.0f) override;
 
 
 	/**
@@ -106,16 +108,7 @@ public:
 	 *
 	 * @return The connector that can be used to setup dependencies & unregister the update
 	 */
-	template <typename UserClass>
-	[[nodiscard]] FUpdateConnector RegisterObject(UserClass* Object,
-		typename TMemFunPtrType<false, typename TEnableIf<TIsDerivedFrom<UserClass, UObject>::IsDerived, UserClass>::Type, void(float)>::Type Function,
-		const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1)
-	{
-		return RegisterObjectFunction(Object, (TUObjectExecuteFn)Function, Dependencies, Interval, MaxThreadWidth);
-	}
-
-	/** Non-templated version of above to handle implementation */
-	[[nodiscard]] UE_API FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies = FUpdateDependencies(), float Interval = 0.0f, uint8 MaxThreadWidth = 1);
+	[[nodiscard]] UE_API FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies = FUpdateDependencies(), float Interval = 0.0f, uint8 MaxThreadWidth = 1) override;
 
 	/**
 	 * Unregisters an update, it'll not be called anymore and all dependents are disconnected from it.

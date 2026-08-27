@@ -475,6 +475,56 @@ namespace FExecutionPhaseTest
 					});
 			});
 
+		Describe("Registrar", [this]()
+			{
+				It("RegistersIntoAPhaseThroughTheInterface", [this]()
+					{
+						FExecutionPhaseDependencies Deps;
+						FExecutionPhase* Phase = TrackPhase(FExecutionPhase::Create(FName("RegistrarPhase"), Deps, true));
+
+						IExecutionRegistrar& Registrar = *Phase;
+						FUpdateConnector Connector = Registrar.RegisterObject(Obj, &UExecTestObject::Update, FUpdateDependencies());
+
+						ExecutionManager->Execute();
+						ExecutionManager->Unregister(Connector);
+
+						ENTITY_TEST_TRUE("Expecting the object to run with the phase window", Obj->bHasRun);
+					});
+
+				It("RegistersIntoTheGlobalManagerThroughTheInterface", [this]()
+					{
+						// The global-manager target the phase-or-global resolvers fall back to without a world
+						IExecutionRegistrar& Registrar = *ExecutionManager;
+						FUpdateConnector Connector = Registrar.RegisterObject(Obj, &UExecTestObject::Update, FUpdateDependencies());
+
+						ExecutionManager->Execute();
+						ExecutionManager->Unregister(Connector);
+
+						ENTITY_TEST_TRUE("Expecting the object to run floating in the manager", Obj->bHasRun);
+					});
+
+				It("RegistersNamedFunctionsOnBothPaths", [this]()
+					{
+						FExecutionPhaseDependencies Deps;
+						FExecutionPhase* Phase = TrackPhase(FExecutionPhase::Create(FName("RegistrarPhase"), Deps, true));
+
+						uint32 RunCount = 0;
+						const auto CountRun = [&RunCount](float DT) { ++RunCount; };
+
+						IExecutionRegistrar& PhaseRegistrar = *Phase;
+						FUpdateConnector PhaseConnector = PhaseRegistrar.RegisterFunction(FName("RegistrarPhaseFn"), CountRun);
+
+						IExecutionRegistrar& GlobalRegistrar = *ExecutionManager;
+						FUpdateConnector GlobalConnector = GlobalRegistrar.RegisterFunction(FName("RegistrarGlobalFn"), CountRun);
+
+						ExecutionManager->Execute();
+						ExecutionManager->Unregister(PhaseConnector);
+						ExecutionManager->Unregister(GlobalConnector);
+
+						ENTITY_TEST_EQUAL("Expecting both the phase and global functions to run once", RunCount, 2);
+					});
+			});
+
 		AfterEach([this]()
 			{
 				// Destroy in reverse creation order so dependents go before their dependencies

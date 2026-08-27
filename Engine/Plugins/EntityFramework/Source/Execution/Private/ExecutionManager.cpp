@@ -473,11 +473,6 @@ FUpdateConnector FExecutionManager::RegisterSyncNode(FName Name, bool bSignalabl
 	return Result;
 }
 
-FUpdateConnector FExecutionManager::RegisterFunction(TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval /*= 0.0f*/)
-{
-	return RegisterFunction(FName(), Function, Dependencies, Interval);
-}
-
 FUpdateConnector FExecutionManager::RegisterFunction(FName Name, TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval /*= 0.0f*/)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::RegisterFunction);

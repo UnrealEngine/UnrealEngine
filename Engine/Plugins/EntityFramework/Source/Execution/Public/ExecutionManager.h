@@ -304,7 +304,97 @@ class FIndexPool
 
 #pragma endregion
 
-class FExecutionManager final
+/**
+* The shared registration surface of the execution system,
+* implemented natively by the global FExecutionManager and as a window-anchoring facade over it by FExecutionPhase.
+* The UWorldExecutionSubsystem phase-or-global resolvers return it,
+* so call sites register the same way whether or not a world execution window is reachable.
+*/
+class IExecutionRegistrar
+{
+public:
+	virtual ~IExecutionRegistrar() = default;
+
+	/**
+	 * Creates and adds a sync node in the implementor's registration scope.
+	 *
+	 * Sync nodes have no callbacks, but can be signalable (must be signaled manually) and can be used as dependencies.
+	 *
+	 * @param Name The name of the node for debugging purposes
+	 * @param Signalable Indicates this node (and nodes exclusively gated on this node) must be signaled manually
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 *
+	 * @return The connector that can be used to setup dependencies & unregister the update
+	 */
+	[[nodiscard]] virtual FUpdateConnector RegisterSyncNode(FName Name, bool Signalable, const FUpdateDependencies& Dependencies = FUpdateDependencies()) = 0;
+
+	/**
+	 * Creates and adds a function node in the implementor's registration scope.
+	 *
+	 * Function nodes are invoked depending on their dependencies and their interval.
+	 *
+	 * @param Name The node name for debugging purposes; when none, the implementor derives one
+	 * @param Function The function to call
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 * @param Interval The interval at which the function will be called.
+	 *
+	 * @return The connector that can be used to setup dependencies & unregister the update
+	 */
+	[[nodiscard]] virtual FUpdateConnector RegisterFunction(FName Name, TExecuteFn Function, const FUpdateDependencies& Dependencies = FUpdateDependencies(), float Interval = 0.0f) = 0;
+
+	/**
+	 * RegisterFunction without a caller-supplied node name: the implementor derives one.
+	 *
+	 * @param Function The function to call
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 * @param Interval The interval at which the function will be called.
+	 *
+	 * @return The connector that can be used to setup dependencies & unregister the update
+	 */
+	[[nodiscard]] FUpdateConnector RegisterFunction(TExecuteFn Function, const FUpdateDependencies& Dependencies = FUpdateDependencies(), float Interval = 0.0f)
+	{
+		return RegisterFunction(FName(), MoveTemp(Function), Dependencies, Interval);
+	}
+
+	/**
+	 * Creates and adds an object delegate node in the implementor's registration scope.
+	 *
+	 * Object nodes are invoked depending on their dependencies and their interval,
+	 * but have batching/multithreading behaviors that differentiate them from function nodes;
+	 * see the implementors for the merging semantics.
+	 * Due to the merging behavior, Object updates can't be modified by RunAfter/RunBefore post registration.
+	 *
+	 * @param Object The object on which to invoke the function
+	 * @param Function The delegate to invoke
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 * @param Interval The interval at which the function will be called.
+	 * @param MaxThreadWidth The maximum number of threads who can concurrently invoke this function on a list of objects.
+	 *
+	 * @return The connector that can be used to setup dependencies & unregister the update
+	 */
+	[[nodiscard]] virtual FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies = FUpdateDependencies(), float Interval = 0.0f, uint8 MaxThreadWidth = 1) = 0;
+
+	/**
+	 * Typed version of RegisterObjectFunction: registers a member function on a UObject-derived class.
+	 *
+	 * @param Object The object on which to invoke the function
+	 * @param Function The member function to invoke, of signature void(float DeltaTime)
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 * @param Interval The interval at which the function will be called.
+	 * @param MaxThreadWidth The maximum number of threads who can concurrently invoke this function on a list of objects.
+	 *
+	 * @return The connector that can be used to setup dependencies & unregister the update
+	 */
+	template <typename UserClass>
+	[[nodiscard]] FUpdateConnector RegisterObject(UserClass* Object,
+		typename TMemFunPtrType<false, typename TEnableIf<TIsDerivedFrom<UserClass, UObject>::IsDerived, UserClass>::Type, void(float)>::Type Function,
+		const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1)
+	{
+		return RegisterObjectFunction(Object, (TUObjectExecuteFn)Function, Dependencies, Interval, MaxThreadWidth);
+	}
+};
+
+class FExecutionManager final : public IExecutionRegistrar
 {
 public:
 
@@ -323,7 +413,7 @@ public:
 	 * 
 	 * @return The connector that can be used to setup dependencies & unregister the update
 	 */
-	[[nodiscard]] UE_API FUpdateConnector RegisterSyncNode(FName Name, bool Signalable, const FUpdateDependencies& Dependencies/*, float Interval = 0.0f*/);
+	[[nodiscard]] UE_API FUpdateConnector RegisterSyncNode(FName Name, bool Signalable, const FUpdateDependencies& Dependencies/*, float Interval = 0.0f*/) override;
 
 	//@todo-ec :  implement if we feel having the ability to hook tick functions directly is a useful thing
 	//FUpdateConnector RegisterTickFunction(FTickFunction Tick, const FUpdateDependencies& Dependencies, float Interval = 0.0f);
@@ -333,14 +423,15 @@ public:
 	 *
 	 * Function nodes are invoked depending on their dependencies and their interval. 
 	 *
+	 * @param name The node name for debugging purposes
 	 * @param Function The function to call
 	 * @param Dependencies The set of dependent nodes associated with this node
-	 * @param Interval The interval at which the function will be called. 
+	 * @param Interval The interval at which the function will be called.
 	 *
 	 * @return The connector that can be used to setup dependencies & unregister the update
 	 */
-	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f);
-	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(FName name, TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f);
+	using IExecutionRegistrar::RegisterFunction;
+	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(FName name, TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f) override;
 
 	/**
 	 * Creates and adds an object delegate node in the update manager.
@@ -363,16 +454,7 @@ public:
 	 *
 	 * @return The connector that can be used to setup dependencies & unregister the update
 	 */
-	template <typename UserClass>
-	[[nodiscard]] FUpdateConnector RegisterObject(UserClass* Object,
-		typename TMemFunPtrType<false, typename TEnableIf<TIsDerivedFrom<UserClass, UObject>::IsDerived, UserClass>::Type, void(float)>::Type Function,
-		const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1)
-	{
-		return RegisterObjectFunction(Object, (TUObjectExecuteFn)Function, Dependencies, Interval, MaxThreadWidth);
-	}
-	
-	/** Non-templated version of above to handle implementation */
-	[[nodiscard]] UE_API FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1);
+	[[nodiscard]] UE_API FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1) override;
 
 	/**
 	 * Creates and adds a continuation node.

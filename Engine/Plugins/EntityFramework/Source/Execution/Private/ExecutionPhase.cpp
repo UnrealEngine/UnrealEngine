@@ -114,12 +114,13 @@ FUpdateConnector FExecutionPhase::RegisterSyncNode(FName InName, bool Signalable
 	return FExecutionManager::Get().RegisterSyncNode(InName, Signalable, Dependencies);
 }
 
-FUpdateConnector FExecutionPhase::RegisterFunction(TExecuteFn Function, const FUpdateDependencies& InDependencies, float Interval/* = 0.0f*/)
+FUpdateConnector FExecutionPhase::RegisterFunction(FName InName, TExecuteFn Function, const FUpdateDependencies& InDependencies, float Interval/* = 0.0f*/)
 {
 	FUpdateDependencies Dependencies = InDependencies;
 	InitDependencies(Dependencies);
 
-	return FExecutionManager::Get().RegisterFunction(FName(Name.ToString() + "_Function"), Function, Dependencies, Interval);
+	const FName NodeName = InName.IsNone() ? FName(Name.ToString() + "_Function") : InName;
+	return FExecutionManager::Get().RegisterFunction(NodeName, MoveTemp(Function), Dependencies, Interval);
 }
 
 FUpdateConnector FExecutionPhase::RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& InDependencies /*= FUpdateDependencies()*/, float Interval/* = 0.0f*/, uint8 MaxThreadWidth/* = 1*/)

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExecutionEngine.h"
+#include "Engine/World.h"
 #include "ExecutionPhase.h"
 #include "VerseExecution.h"
 
@@ -184,4 +185,34 @@ void UWorldExecutionSubsystem::AddReferencedObjects(UObject* InThis, FReferenceC
 	check(ExecutionSubsystem);
 
 	Collector.AddReferencedObject(ExecutionSubsystem->TickEvents, ExecutionSubsystem);
+}
+
+IExecutionRegistrar& UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(const UWorld* World)
+{
+	const UWorldExecutionSubsystem* Subsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr;
+	if (FExecutionPhase* Phase = Subsystem ? Subsystem->GetPrePhysicsTransformUpdated() : nullptr)
+	{
+		return *Phase;
+	}
+	return FExecutionManager::Get();
+}
+
+IExecutionRegistrar& UWorldExecutionSubsystem::GetTransformComputationOrGlobal(const UWorld* World)
+{
+	const UWorldExecutionSubsystem* Subsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr;
+	if (FExecutionPhase* Phase = Subsystem ? Subsystem->GetTransformComputation() : nullptr)
+	{
+		return *Phase;
+	}
+	return FExecutionManager::Get();
+}
+
+IExecutionRegistrar& UWorldExecutionSubsystem::GetEndFrameOrGlobal(const UWorld* World)
+{
+	const UWorldExecutionSubsystem* Subsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr;
+	if (FExecutionPhase* Phase = Subsystem ? Subsystem->GetEndFrame() : nullptr)
+	{
+		return *Phase;
+	}
+	return FExecutionManager::Get();
 }
