@@ -78,7 +78,7 @@ public:
 	//~ End IOnlineSubsystem Interface
 
 	virtual bool Tick(float DeltaTime) override;
-	
+
 PACKAGE_SCOPE:
 
 	FOnlineSubsystemGooglePlay() = delete;
@@ -107,7 +107,7 @@ PACKAGE_SCOPE:
 	/** Returns the Google Play-specific version of Events, useful to avoid unnecessary casting and to reach QueryEvents */
 	FOnlineEventsGooglePlayPtr GetEventsGooglePlay() const { return EventsInterface; }
 
-	/** Returns the Google Play Game Stats interface (RecordEvent/RequestUpload). Not a standard OSS interface. */
+	/** Returns the Play Games Game Stats interface (RecordEvent/RequestUpload). Not a standard OSS interface. */
 	FOnlineGameStatsGooglePlayPtr GetGameStatsGooglePlay() const { return GameStatsInterface; }
 
 	/**

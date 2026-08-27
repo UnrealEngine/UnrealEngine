@@ -2,6 +2,7 @@
 
 #include "OnlineGameStatsInterfaceGooglePlay.h"
 #include "OnlineSubsystemGooglePlay.h"
+#include "OnlineSubsystemNames.h"
 
 namespace
 {
@@ -64,4 +65,14 @@ void FOnlineGameStatsGooglePlay::RecordEvent(const FString& EventName, const FOn
 void FOnlineGameStatsGooglePlay::RequestUpload()
 {
 	Subsystem->GetGooglePlayGamesWrapper().RequestGameStatsUpload();
+}
+
+FOnlineGameStatsGooglePlayPtr GetGameStatsGooglePlayInterface(IOnlineSubsystem* Subsystem)
+{
+	if (Subsystem == nullptr || Subsystem->GetSubsystemName() != GOOGLEPLAY_SUBSYSTEM)
+	{
+		return nullptr;
+	}
+
+	return static_cast<FOnlineSubsystemGooglePlay*>(Subsystem)->GetGameStatsGooglePlay();
 }

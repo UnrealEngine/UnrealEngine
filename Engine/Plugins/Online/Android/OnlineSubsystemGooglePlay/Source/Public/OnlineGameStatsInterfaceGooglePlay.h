@@ -43,3 +43,12 @@ private:
 };
 
 typedef TSharedPtr<FOnlineGameStatsGooglePlay, ESPMode::ThreadSafe> FOnlineGameStatsGooglePlayPtr;
+
+class IOnlineSubsystem;
+
+/**
+ * Returns the Play Games Game Stats interface for Subsystem, or null when Subsystem is not the Google Play
+ * subsystem. Lets game code reach Game Stats without including OnlineSubsystemGooglePlay.h, whose include chain is
+ * module-private and does not resolve from other modules.
+ */
+ONLINESUBSYSTEMGOOGLEPLAY_API FOnlineGameStatsGooglePlayPtr GetGameStatsGooglePlayInterface(IOnlineSubsystem* Subsystem);
