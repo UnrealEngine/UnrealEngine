@@ -3352,6 +3352,14 @@ void FLevelEditorViewportClient::UpdateViewForLockedActor(float DeltaTime)
 				SetViewRotation(ElementTransform.Rotator());
 
 				SetNewLookAtLocation();
+
+				if (bAllowCinematicControl)
+				{
+					// Update audio listener for listener-relative (e.g. spatialized) audio when under cinematic control.
+					// Apply even if not bHasAudioFocus: the sequencer will keep focus while it updates the viewport scene,
+					// e.g. via camera cut track, as part of cinematic control.
+					UpdateAudioListener();
+				}
 			}
 		}
 	}
