@@ -808,7 +808,12 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateTooltipWidget() const
 			TSharedPtr<SVerticalBox> Content = SNew(SVerticalBox);
 			for (const auto& Generator : Generators)
 			{
-				if (Generator.ToolTipGenerator.IsBound() && Generator.IconGenerator.IsBound())
+				if (!Generator.ToolTipGenerator.IsBound())
+				{
+					continue;
+				}
+
+				if (Generator.bUseIconInTooltip && ensure(Generator.IconGenerator.IsBound()))
 				{
 					Content->AddSlot()
 						.Padding(FMargin(0, 2.0F))
@@ -829,6 +834,15 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateTooltipWidget() const
 							[
 								Generator.ToolTipGenerator.Execute(ItemAssetData)
 							]
+						];
+				}
+				else
+				{
+					Content->AddSlot()
+						.Padding(FMargin(0, 2.0F))
+						.AutoHeight()
+						[
+							Generator.ToolTipGenerator.Execute(ItemAssetData)
 						];
 				}
 			}

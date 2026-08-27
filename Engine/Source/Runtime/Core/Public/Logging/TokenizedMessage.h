@@ -8,6 +8,7 @@
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
+#include "Misc/EnumRange.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
@@ -26,6 +27,7 @@ namespace EMessageSeverity
 		Info = 4,	// Should be last
 	};
 }
+ENUM_RANGE_BY_FIRST_AND_LAST(EMessageSeverity::Type, EMessageSeverity::Error, EMessageSeverity::Info);
 
 /** Delgate used when clocking a message token */
 DECLARE_DELEGATE_OneParam(FOnMessageTokenActivated, const TSharedRef<class IMessageToken>&);

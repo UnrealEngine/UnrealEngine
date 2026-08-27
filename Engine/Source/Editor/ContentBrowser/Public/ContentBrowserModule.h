@@ -32,9 +32,10 @@ struct FAssetData;
 class FAssetViewExtraStateGenerator
 {
 public:
-	FAssetViewExtraStateGenerator(FOnGenerateAssetViewExtraStateIndicators InIconGenerator, FOnGenerateAssetViewExtraStateIndicators InToolTipGenerator)
+	FAssetViewExtraStateGenerator(FOnGenerateAssetViewExtraStateIndicators InIconGenerator, FOnGenerateAssetViewExtraStateIndicators InToolTipGenerator, bool bInUseIconInTooltip = true)
 		: IconGenerator(MoveTemp(InIconGenerator))
 		, ToolTipGenerator(MoveTemp(InToolTipGenerator))
+		, bUseIconInTooltip(bInUseIconInTooltip)
 		, Handle(FDelegateHandle::GenerateNewHandle)
 	{}
 
@@ -43,6 +44,9 @@ public:
 	
 	/** Delegate called to generate an extra tooltip on an asset view. */
 	FOnGenerateAssetViewExtraStateIndicators ToolTipGenerator;
+
+	/** When true, the IconGenerator widget is automatically added next to the tooltip returned by ToolTipGenerator. */
+	bool bUseIconInTooltip = true;
 
 private:
 	/** The handle to this extra state generator. */
