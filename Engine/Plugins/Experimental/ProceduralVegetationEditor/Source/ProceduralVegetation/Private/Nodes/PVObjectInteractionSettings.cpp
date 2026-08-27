@@ -12,7 +12,7 @@
 
 FPCGDataTypeIdentifier UPVObjectInteractionSettings::GetInputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
+	return PV::Types::SkeletonFamilyInput();
 }
 
 FPCGDataTypeIdentifier UPVObjectInteractionSettings::GetOutputPinTypeIdentifier() const
@@ -37,23 +37,23 @@ bool FPVObjectInteractionElement::ExecuteInternal(FPCGContext* InContext) const
 	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	if (!Inputs.IsEmpty())
 	{
-		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
+		if (const UPVData* InputData = Cast<UPVData>(Inputs[0].Data))
 		{
-			FManagedArrayCollection OutCollection = InputData->GetCollection();
-			UPVData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			// Cloned before the edit because the out object must already exist when the loop debugger latches onto it.
+			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, FManagedArrayCollection(InputData->GetCollection()));
+			FManagedArrayCollection& OutCollection = OutManagedArrayCollectionData->GetCollection();
 
 #if WITH_EDITORONLY_DATA
 			PVE_LOOP_DEBUG_INIT(InputSettings, LoopDebugStepper, OutManagedArrayCollectionData);
 #endif
-			
+
 			for (const auto& Collider : InputSettings->ObjectInteractionSettings.Colliders)
 			{
 				PVE_OUTER_LOOP_DEBUG_CHECK(break);
-				
+
 				FPVObjectInteraction::ObjectInteraction(OutCollection, Collider);
 			}
 
-			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 
 			PVE_LOOP_DEBUG_END();

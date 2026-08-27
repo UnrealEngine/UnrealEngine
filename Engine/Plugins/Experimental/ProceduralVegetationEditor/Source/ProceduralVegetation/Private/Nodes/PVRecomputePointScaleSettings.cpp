@@ -43,7 +43,7 @@ FText UPVRecomputePointScaleSettings::GetNodeTooltipText() const
 
 FPCGDataTypeIdentifier UPVRecomputePointScaleSettings::GetInputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
+	return PV::Types::SkeletonFamilyInput();
 }
 
 FPCGDataTypeIdentifier UPVRecomputePointScaleSettings::GetOutputPinTypeIdentifier() const
@@ -67,16 +67,16 @@ bool FPVRecomputePointScaleElement::ExecuteInternal(FPCGContext* InContext) cons
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		const UPVGrowthData* InputData = Cast<UPVGrowthData>(Input.Data);
+		const UPVData* InputData = Cast<UPVData>(Input.Data);
 		if (!InputData)
 		{
 			PCGLog::InputOutput::LogInvalidInputDataError(InContext);
 			continue;
 		}
 
-		FManagedArrayCollection OutCollection = InputData->GetCollection();
-
-		UPVGrowthData* OutGrowthData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+		// Cloned before the edit so the visualization collection added below reflects the final skeleton.
+		UPVData* OutGrowthData = InputData->CloneWithCollection(InContext, FManagedArrayCollection(InputData->GetCollection()));
+		FManagedArrayCollection& OutCollection = OutGrowthData->GetCollection();
 
 		if (Settings->Mode == EPVRecomputePointScaleMode::UserTrunkRadius
 			|| Settings->Mode == EPVRecomputePointScaleMode::MaxScaleAsTrunkRadius)
@@ -125,7 +125,6 @@ bool FPVRecomputePointScaleElement::ExecuteInternal(FPCGContext* InContext) cons
 		OutGrowthData->AddVisualizationCollection(OutCollection, VisualizationSettings);
 #endif
 
-		OutGrowthData->Initialize(MoveTemp(OutCollection));
 		InContext->OutputData.TaggedData.Emplace(OutGrowthData);
 	}
 

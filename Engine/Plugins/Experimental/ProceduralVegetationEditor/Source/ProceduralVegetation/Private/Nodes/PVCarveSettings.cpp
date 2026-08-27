@@ -67,7 +67,7 @@ FText UPVCarveSettings::GetNodeTooltipText() const
 
 FPCGDataTypeIdentifier UPVCarveSettings::GetInputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
+	return PV::Types::SkeletonFamilyInput();
 }
 
 FPCGDataTypeIdentifier UPVCarveSettings::GetOutputPinTypeIdentifier() const
@@ -91,14 +91,12 @@ bool FPVCarveElement::ExecuteInternal(FPCGContext* InContext) const
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Input.Data))
+		if (const UPVData* InputData = Cast<UPVData>(Input.Data))
 		{
 			FManagedArrayCollection SourceCollection = InputData->GetCollection();
 
 			FManagedArrayCollection OutCollection;
 			SourceCollection.CopyTo(&OutCollection);
-
-			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
 			auto [CarveBasis, Carve] = InputSettings->CarveSettings;
 
@@ -117,7 +115,7 @@ bool FPVCarveElement::ExecuteInternal(FPCGContext* InContext) const
 					*PV::Diagnostic::GetUpstreamNodeChain(InContext->Node));
 			}
 
-			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
+			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
 		else
