@@ -45,7 +45,7 @@ float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 Transla
 	const uint NumSamples = 4;
 	for (uint SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 	{
-		const float2 E = RandSequence.Get2D();
+		const float2 E = RandSequence.Split(SampleIndex, NumSamples).Get2D();
 		const float4 HemisphereSample = CosineSampleHemisphereConcentric(E);
 		const float3 WorldRayDirection = mul(HemisphereSample.xyz, TangentBasis);
 
