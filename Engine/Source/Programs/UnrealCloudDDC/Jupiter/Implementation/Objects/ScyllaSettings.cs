@@ -55,6 +55,12 @@ public class ScyllaSettings : IValidatableObject
 	public int MaxRequestsPerConnection { get; set; } = 4096;
 
 	/// <summary>
+	/// Report the drivers own per node connection pool depth and in-flight request counts.
+	/// Only gauges are collected, so this does not add any work to the request path.
+	/// </summary>
+	public bool EnableDriverMetrics { get; set; } = true;
+
+	/// <summary>
 	/// The time for a replication log event to live in the incremental state before being deleted, assumption is that the snapshot will have processed the event within this time
 	/// </summary>
 	public TimeSpan ReplicationLogTimeToLive { get; set; } = TimeSpan.FromDays(7);

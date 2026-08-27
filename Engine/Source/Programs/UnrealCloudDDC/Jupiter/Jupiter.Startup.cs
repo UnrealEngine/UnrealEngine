@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -15,6 +16,7 @@ using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.SecretsManager;
 using Cassandra;
+using Cassandra.Metrics;
 using Jupiter.Common.Implementation;
 using Jupiter.Controllers;
 using Jupiter.DataStore;
@@ -444,6 +446,22 @@ namespace Jupiter
 							
 							builder.WithConsistencyLevel(level);
 						}));
+
+			if (settings.EnableDriverMetrics)
+			{
+				// The two pool gauges are sampled on export rather than on the request path.
+				// Notably NodeMetric.Timers.CqlMessages is
+				// left off on purpose, as enabling it puts a timer around every message the driver sends.
+				clusterBuilder.WithMetrics(
+					new ScyllaDriverMetricsProvider(provider.GetRequiredService<Meter>()),
+					new DriverMetricsOptions()
+						.SetEnabledNodeMetrics(new[]
+						{
+							NodeMetric.Gauges.OpenConnections,
+							NodeMetric.Gauges.InFlight
+						})
+						.SetEnabledSessionMetrics(Array.Empty<SessionMetric>()));
+			}
 
 			if (settings.ReadTimeout != -1)
 			{
