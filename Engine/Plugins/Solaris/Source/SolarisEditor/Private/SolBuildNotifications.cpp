@@ -410,13 +410,6 @@ void FAssetLinkMessageToken::OpenAsset(const TSharedRef<IMessageToken>& Token, F
 void SolBuildNotifications::LogDiagnosticMessage(const FSolDiagnostic& Diagnostic)
 {
 	using namespace SolBuildNotifications_Impl;
-
-	if (!USolEditorSanitizationSettings::IsPathValid(Diagnostic.Location.FilePath) && USolEditorSanitizationSettings::GetHideInvalidHyperlinks())
-	{
-		UE_LOGF(VerseBuild, Warning, "File path did not pass sanitization check. No build diagnostics will be emitted for it.");
-		return;
-	}
-
 	// Ensure the log listing is properly created with the expected display name
 	GetDiagnosticMessageLog();
 
