@@ -3,6 +3,8 @@
 #if WITH_TESTS
 
 #include "Concepts/EqualityComparable.h"
+#include "Concepts/GetTypeHashable.h"
+#include "Containers/Set.h"
 #include "CoreTypes.h"
 #include "Math/UnrealMath.h"
 #include "Misc/TVariant.h"
@@ -471,7 +473,216 @@ TEST_CASE_NAMED(FTVariantEqualityNestedTest, "System::Core::Misc::TVariant::Equa
 
 }
 
-TEST_CASE_NAMED(FTVariantSwitchPatternMatchingTest, "System::Core::Misc::TVariant::SwitchPatternMatching", "[ApplicationContextMask][EngineFilter]")
+struct FVariantTestNotHashable
+{
+	int Value = 0;
+
+	bool UEOpEquals(const FVariantTestNotHashable& Other) const
+	{
+		return Value == Other.Value;
+	}
+};
+
+// Provides a free GetTypeHash which is found by argument-dependent lookup
+struct FVariantTestHashable
+{
+	int Value = 0;
+
+	bool UEOpEquals(const FVariantTestHashable& Other) const
+	{
+		return Value == Other.Value;
+	}
+
+	friend uint32 GetTypeHash(const FVariantTestHashable& Obj)
+	{
+		return ::GetTypeHash(Obj.Value);
+	}
+};
+
+// Only provides a member GetTypeHash, without the free GetTypeHash needed to dispatch to it
+struct FVariantTestMemberOnlyHashable
+{
+	int Value = 0;
+
+	[[nodiscard]] uint32 GetTypeHash() const
+	{
+		return ::GetTypeHash(Value);
+	}
+};
+
+// CGetTypeHashable is modeled by types reachable by an unqualified call to GetTypeHash
+static_assert( TModels_V<CGetTypeHashable, int>);
+static_assert( TModels_V<CGetTypeHashable, float>);
+static_assert( TModels_V<CGetTypeHashable, FString>);
+static_assert( TModels_V<CGetTypeHashable, FVariantTestHashable>);
+static_assert(!TModels_V<CGetTypeHashable, FVariantTestNotHashable>);
+static_assert(!TModels_V<CGetTypeHashable, FVariantTestMemberOnlyHashable>);
+
+// A TVariant is hashable if and only if every type in its parameter pack is
+static_assert( TModels_V<CGetTypeHashable, TVariant<int>>);
+static_assert( TModels_V<CGetTypeHashable, TVariant<int, float, FString>>);
+static_assert( TModels_V<CGetTypeHashable, TVariant<FVariantTestHashable>>);
+static_assert( TModels_V<CGetTypeHashable, TVariant<int, FVariantTestHashable>>);
+static_assert( TModels_V<CGetTypeHashable, TVariant<TVariant<int, float>, FString>>);
+static_assert(!TModels_V<CGetTypeHashable, TVariant<FVariantTestNotHashable>>);
+static_assert(!TModels_V<CGetTypeHashable, TVariant<int, FVariantTestNotHashable>>);
+static_assert(!TModels_V<CGetTypeHashable, TVariant<FVariantTestNotHashable, int>>);
+static_assert(!TModels_V<CGetTypeHashable, TVariant<FVariantTestMemberOnlyHashable>>);
+static_assert(!TModels_V<CGetTypeHashable, TVariant<TVariant<FVariantTestNotHashable>, int>>);
+static_assert( TModels_V<CGetTypeHashable, FEmptyVariantState>);
+static_assert( TModels_V<CGetTypeHashable, TVariant<FEmptyVariantState, int>>);
+
+TEST_CASE_NAMED(FTVariantGetTypeHashTest, "System::Core::Misc::TVariant::GetTypeHash", "[ApplicationContextMask][EngineFilter]")
+{
+	using FVariant = TVariant<int, float, FString>;
+
+	// The member function and the free function agree
+	{
+		FVariant Var{ TInPlaceType<FString>(), TEXT("Foo") };
+
+		CHECK(Var.GetTypeHash() == GetTypeHash(Var));
+	}
+
+	// Equal values held by distinct variants hash equally
+	{
+		FVariant One{ TInPlaceType<int>(), 20 };
+		FVariant Two{ TInPlaceType<int>(), 20 };
+
+		CHECK(GetTypeHash(One) == GetTypeHash(Two));
+	}
+
+	// Different values of the same type hash differently
+	{
+		FVariant One{ TInPlaceType<int>(), 20 };
+		FVariant Two{ TInPlaceType<int>(), 30 };
+
+		CHECK(GetTypeHash(One) != GetTypeHash(Two));
+	}
+
+	// Hashing dispatches on the stored type, not on the first type in the parameter pack
+	{
+		FVariant Foo{ TInPlaceType<FString>(), TEXT("Foo") };
+		FVariant AlsoFoo{ TInPlaceType<FString>(), TEXT("Foo") };
+		FVariant Bar{ TInPlaceType<FString>(), TEXT("Bar") };
+
+		CHECK(GetTypeHash(Foo) == GetTypeHash(AlsoFoo));
+		CHECK(GetTypeHash(Foo) != GetTypeHash(Bar));
+	}
+
+	// Variants holding different types hash differently, even when the values would hash identically
+	{
+		FVariant Int{ TInPlaceType<int>(), 0 };
+		FVariant Float{ TInPlaceType<float>(), 0.0f };
+
+		CHECK(GetTypeHash(Int) != GetTypeHash(Float));
+	}
+
+	// Copying a variant preserves its hash
+	{
+		FVariant Original{ TInPlaceType<FString>(), TEXT("Foo") };
+		FVariant Copy{ Original };
+
+		CHECK(GetTypeHash(Original) == GetTypeHash(Copy));
+	}
+
+	// Emplacing gives the variant the hash of a variant constructed with the same value
+	{
+		FVariant Var{ TInPlaceType<int>(), 20 };
+		uint32 IntHash = GetTypeHash(Var);
+
+		Var.Emplace<FString>(TEXT("Foo"));
+
+		FVariant Foo{ TInPlaceType<FString>(), TEXT("Foo") };
+
+		CHECK(GetTypeHash(Var) != IntHash);
+		CHECK(GetTypeHash(Var) == GetTypeHash(Foo));
+	}
+
+	// A user type is hashed through its own GetTypeHash
+	{
+		using FUserVariant = TVariant<int, FVariantTestHashable>;
+
+		FUserVariant One{ TInPlaceType<FVariantTestHashable>(), FVariantTestHashable{ 20 } };
+		FUserVariant AlsoOne{ TInPlaceType<FVariantTestHashable>(), FVariantTestHashable{ 20 } };
+		FUserVariant Two{ TInPlaceType<FVariantTestHashable>(), FVariantTestHashable{ 30 } };
+
+		CHECK(GetTypeHash(One) == GetTypeHash(AlsoOne));
+		CHECK(GetTypeHash(One) != GetTypeHash(Two));
+	}
+
+	// Hashing for FEmptyVariantState
+	{
+		using FEmptyableVariant = TVariant<FEmptyVariantState, int>;
+
+		FEmptyableVariant One;
+		FEmptyableVariant Two;
+		FEmptyableVariant Int{ TInPlaceType<int>(), 0 };
+
+		CHECK(GetTypeHash(One) == GetTypeHash(Two));
+		CHECK(GetTypeHash(One) != GetTypeHash(Int));
+	}
+
+}
+
+TEST_CASE_NAMED(FTVariantGetTypeHashConstTest, "System::Core::Misc::TVariant::GetTypeHashConst", "[ApplicationContextMask][EngineFilter]")
+{
+	// Variants can be hashed regardless of their constness
+	using FVariant = TVariant<int, FString>;
+
+	const FVariant ConstOne{ TInPlaceType<int>(), 20 };
+	FVariant Mutable{ TInPlaceType<int>(), 20 };
+	const FVariant ConstOther{ TInPlaceType<int>(), 30 };
+
+	CHECK(ConstOne.GetTypeHash() == GetTypeHash(ConstOne));
+	CHECK(GetTypeHash(ConstOne) == GetTypeHash(Mutable));
+	CHECK(GetTypeHash(ConstOne) != GetTypeHash(ConstOther));
+
+}
+
+TEST_CASE_NAMED(FTVariantGetTypeHashNestedTest, "System::Core::Misc::TVariant::GetTypeHashNested", "[ApplicationContextMask][EngineFilter]")
+{
+	// A TVariant of TVariants hashes the inner variants
+	using FInner = TVariant<int, float>;
+	using FOuter = TVariant<FInner, FString>;
+
+	FOuter Twenty{ TInPlaceType<FInner>(), FInner{ TInPlaceType<int>(), 20 } };
+	FOuter AlsoTwenty{ TInPlaceType<FInner>(), FInner{ TInPlaceType<int>(), 20 } };
+	FOuter Thirty{ TInPlaceType<FInner>(), FInner{ TInPlaceType<int>(), 30 } };
+	FOuter TwentyFloat{ TInPlaceType<FInner>(), FInner{ TInPlaceType<float>(), 20.0f } };
+	FOuter String{ TInPlaceType<FString>(), TEXT("Foo") };
+
+	CHECK(GetTypeHash(Twenty) == GetTypeHash(AlsoTwenty));
+	CHECK(GetTypeHash(Twenty) != GetTypeHash(Thirty));
+	CHECK(GetTypeHash(Twenty) != GetTypeHash(TwentyFloat));
+	CHECK(GetTypeHash(Twenty) != GetTypeHash(String));
+
+}
+
+TEST_CASE_NAMED(FTVariantSetKeyTest, "System::Core::Misc::TVariant::SetKey", "[ApplicationContextMask][EngineFilter]")
+{
+	// A hashable TVariant can be used as a key in a hashed container
+	using FVariant = TVariant<int, float, FString>;
+
+	TSet<FVariant> Set;
+	Set.Add(FVariant{ TInPlaceType<int>(), 20 });
+	Set.Add(FVariant{ TInPlaceType<int>(), 20 });
+	CHECK(Set.Num() == 1);
+
+	// The same value stored as a different alternative is a distinct key
+	Set.Add(FVariant{ TInPlaceType<float>(), 20.0f });
+	CHECK(Set.Num() == 2);
+
+	Set.Add(FVariant{ TInPlaceType<FString>(), TEXT("Foo") });
+	CHECK(Set.Num() == 3);
+
+	CHECK(Set.Contains(FVariant{ TInPlaceType<int>(), 20 }));
+	CHECK(Set.Contains(FVariant{ TInPlaceType<float>(), 20.0f }));
+	CHECK(Set.Contains(FVariant{ TInPlaceType<FString>(), TEXT("Foo") }));
+	CHECK_FALSE(Set.Contains(FVariant{ TInPlaceType<int>(), 30 }));
+
+}
+
+TEST_CASE_NAMED(FTVariantSwitchPatternMatchingTest,"System::Core::Misc::TVariant::SwitchPatternMatching", "[ApplicationContextMask][EngineFilter]")
 {
 	// TVariant supports switch-based 'pattern matching
 	using FVariant = TVariant<int, float, double>;

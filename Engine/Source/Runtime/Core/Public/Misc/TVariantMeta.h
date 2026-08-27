@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "Concepts/Insertable.h"
+#include "Delegates/IntegerSequence.h"
+#include "Misc/AssertionMacros.h"
 #include "Templates/MemoryOps.h"
 #include "Templates/TypeCompatibleBytes.h"
+#include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
-#include "Delegates/IntegerSequence.h"
-#include "Concepts/Insertable.h"
-
-#include "Misc/AssertionMacros.h"
 
 template <typename T, typename... Ts>
 class TVariant;
@@ -266,6 +266,30 @@ namespace Private
 			static constexpr bool(*EqualityOperators[])(const void*, const void*) = { &TEqualityOperatorCaller<Ts>::Equals... };
 			check(TypeIndex < UE_ARRAY_COUNT(EqualityOperators));
 			return EqualityOperators[TypeIndex](Lhs, Rhs);
+		}
+	};
+
+	/** A utility for getting the hash of an object of a given type */
+	template <typename T>
+	struct TGetTypeHashCaller
+	{
+		/** Hash the object of type T at the given address */
+		static uint32 GetTypeHash(const void* Obj)
+		{
+			return GetTypeHashHelper(*static_cast<const T*>(Obj));
+		}
+	};
+
+	/** A utility for getting the hash of an object of a given type based on an index into a template parameter pack. */
+	template <typename... Ts>
+	struct TGetTypeHashLookup
+	{
+		/** Hash the object of the type at the index in the template parameter pack */
+		static uint32 GetTypeHash(SIZE_T TypeIndex, const void* Obj)
+		{
+			static constexpr uint32(*GetTypeHashFunctions[])(const void*) = { &TGetTypeHashCaller<Ts>::GetTypeHash... };
+			check(TypeIndex < UE_ARRAY_COUNT(GetTypeHashFunctions));
+			return GetTypeHashFunctions[TypeIndex](Obj);
 		}
 	};
 

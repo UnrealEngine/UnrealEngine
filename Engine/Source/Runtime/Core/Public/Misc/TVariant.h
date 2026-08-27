@@ -4,6 +4,7 @@
 
 #include "Concepts/DistinctTypes.h"
 #include "Concepts/EqualityComparable.h"
+#include "Concepts/GetTypeHashable.h"
 #include "Misc/UEOps.h"
 #include "Templates/Models.h"
 #include "Templates/Requires.h"
@@ -43,6 +44,11 @@ struct FEmptyVariantState
 		return true;
 	}
 };
+
+[[nodiscard]] UE_REWRITE uint32 GetTypeHash(const FEmptyVariantState&)
+{
+	return 0;
+}
 
 /**
  * A type-safe union based loosely on std::variant. This flavor of variant requires that all the types in the declaring template parameter pack be unique.
@@ -241,6 +247,13 @@ public:
 		return UE::Core::Private::TEqualityOperatorLookup<T, Ts...>::Equals(TypeIndex, &UE::Core::Private::CastToStorage(*this).Storage, &UE::Core::Private::CastToStorage(Other).Storage);
 	}
 
+	/** Returns a hash of the variant. */
+	[[nodiscard]] uint32 GetTypeHash() const
+		requires (TModels_V<CGetTypeHashable, T> && (TModels_V<CGetTypeHashable, Ts> && ...))
+	{
+		return HashCombineFast(TypeIndex, UE::Core::Private::TGetTypeHashLookup<T, Ts...>::GetTypeHash(TypeIndex, &UE::Core::Private::CastToStorage(*this).Storage));
+	}
+
 	/** 
 	 * INTERNAL USE ONLY -- Do not call this constructor, it will put the variant in a bad state.
 	 * Its internal use case is for in-place construction of non-default-constructible types during serialization.
@@ -313,4 +326,11 @@ inline FArchive& operator<<(typename UE::Core::Private::TAlwaysFArchive<TVariant
 		}, Variant);
 	}
 	return Ar;
+}
+
+template <typename... Ts>
+[[nodiscard]] UE_REWRITE uint32 GetTypeHash(const TVariant<Ts...>& Variant)
+	requires (TModels_V<CGetTypeHashable, Ts> && ...)
+{
+	return Variant.GetTypeHash();
 }
