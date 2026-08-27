@@ -351,23 +351,13 @@ class FMemoryBatchLoader
 public:
 	FMemoryBatchLoader(const FCustomBindings& Customs, const FUObjectPacket& Packet, TConstArrayView<FStructId> RuntimeIds)
 	{
-		FByteReader It(Packet);
-
-		auto ExpectMagic = [&It] (uint32 Magic) {
-			It.SkipAlignmentPadding<uint64>();
-			verify(It.Grab<uint32>() == Magic);
-		};
-
 		// Read and mount schemas
-		ExpectMagic(FMagics::Schemas);
-		uint32 SchemasSize = It.Grab<uint32>();
-		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
-		ExpectMagic(FMagics::Values);
-		
-		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
+		check(Packet.GetNameStream().IsEmpty());
+		FSchemaBatchId Batch = MountReadSchemas(ValidateSchemas(Packet.GetSchemas()));
 
 		// Read objects
- 		while (uint64 NumBytes = It.GrabVarIntU())
+		FByteReader It(Packet.GetValueStream());
+		while (uint64 NumBytes = It.GrabVarIntU())
 		{	
 			FByteReader ObjIt(It.GrabSlice(NumBytes));
 			verify(ObjIt.Grab<uint32>() == FMagics::SliceMarker);
@@ -375,20 +365,14 @@ public:
 			check(Id != FStructSchemaId{});
 			Objects.Add({ { Id, Batch }, ObjIt });
 		}
+		check(!Objects.IsEmpty());
 		
-		ExpectMagic(FMagics::ObjectMap);
+		It = FByteReader(Packet.GetObjectMapStream());
 		verify(GrabNumAndArray<uint32>(It).Num() == Objects.Num());
 
-		// Skip the default instances section (not exercised by the in-memory test)
-		ExpectMagic(FMagics::Defaults);
-		verify(It.GrabVarIntU() == 0);
-
-		// Skip the property bag section (not exercised by the in-memory test)
-		ExpectMagic(FMagics::PropBags);
-		verify(It.GrabVarIntU() == 0);
-
-		ExpectMagic(FMagics::End);
-		check(!Objects.IsEmpty());
+		// We are not expecting the packet to carry these streams in the in-memory tests.
+		verify(FByteReader(Packet.GetDefaultInstanceStream()).GrabVarIntU() == 0);
+		verify(FByteReader(Packet.GetPropertyBagStream()).GrabVarIntU() == 0);
 
 		// Finally create load plans
 		Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, RuntimeIds, ESchemaFormat::InMemoryNames);
