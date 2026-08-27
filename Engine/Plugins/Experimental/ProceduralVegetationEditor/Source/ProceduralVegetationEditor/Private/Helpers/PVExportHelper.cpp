@@ -16,7 +16,6 @@
 #include "StaticMeshOperations.h"
 #include "StaticMeshResources.h"
 #include "UDynamicMesh.h"
-#include "Utils/PVAttributes.h"
 
 #include "Animation/Skeleton.h"
 
@@ -53,6 +52,8 @@
 
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+
+#include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
 
 #define LOCTEXT_NAMESPACE "PVExportHelper"
 

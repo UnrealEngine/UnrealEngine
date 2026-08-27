@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Nodes/PVPlantProfileLoaderSettings.h"
+#include "PVPlantProfileLoaderSettings.h"
 #include "PCGContext.h"
 #include "ProceduralVegetationModule.h"
 #include "DataAssets/ProceduralVegetationPlantProfileDataAsset.h"

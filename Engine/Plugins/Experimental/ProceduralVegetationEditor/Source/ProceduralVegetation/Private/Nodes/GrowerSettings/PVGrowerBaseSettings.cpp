@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Nodes/GrowerSettings/PVGrowerBaseSettings.h"
+#include "PVGrowerBaseSettings.h"
 #include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerBaseSettings"

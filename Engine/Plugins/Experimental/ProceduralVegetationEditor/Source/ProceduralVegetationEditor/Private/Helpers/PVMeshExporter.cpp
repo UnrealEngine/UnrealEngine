@@ -6,7 +6,6 @@
 #include "DynamicWindSkeletalData.h"
 #include "Editor.h"
 #include "EngineAnalytics.h"
-#include "Facades/PVAttributesNames.h"
 #include "IAssetTools.h"
 #include "MaterialDomain.h"
 #include "MeshDescriptionToDynamicMesh.h"
@@ -48,6 +47,8 @@
 #include "Params/PVExportParams.h"
 
 #include "PhysicsEngine/PhysicsAsset.h"
+
+#include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
 
 #include "UObject/Package.h"
 

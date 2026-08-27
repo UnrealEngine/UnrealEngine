@@ -1,10 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "DataTypes/PVGrowerParams.h"
+#include <DataTypes/PVGrowerParams.h>
 
 #include "CoreMinimal.h"
 #include "Nodes/PVBaseSettings.h"
+#include "Implementations/PVGrower.h"
 #include "PVGrowerSettings.generated.h"
 
 class UProceduralVegetationGrowerPreset;

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Helpers/PVMeshBuffer.h"
+#include "PVMeshBuffer.h"
 
 #include "MeshDescriptionBuilder.h"
 #include "ProceduralVegetationModule.h"
