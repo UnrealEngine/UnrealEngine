@@ -260,7 +260,7 @@ FUObjectPacket ReadUObjectPacket(FLinkerLoad& Linker, int64 Pos)
 FUObjectPacket::FUObjectPacket(FBufferType&& Rhs)
 : Data(MoveTemp(Rhs))
 {
-	Toc.FUObjectPacketTocBase::Read(Data);
+	Toc.Read(Data);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -298,7 +298,7 @@ FMemoryView FUObjectPacket::GetPropertyBagStream() const
 
 
 ////////////////////////////////////////////////////////////////////////////////
-struct FUObjectPacketTocBase::FTocEntry
+struct FUObjectPacketToc::FTocEntry
 {
 	char	Magic[3];
 	uint8	SpanCount_PadSize;
@@ -390,7 +390,7 @@ void FUObjectPacketBuilder::Finish()
 		SpanCount_PadSize = 1 << 5; // a placeholder should sections need to nest (not impl'd).
 		SpanCount_PadSize |= Mark.PadSize;
 
-		FUObjectPacketTocBase::FTocEntry Entry = {
+		FUObjectPacketToc::FTocEntry Entry = {
 			.SpanCount_PadSize = uint8(SpanCount_PadSize),
 			.Offset = uint32(Offset),
 		};
@@ -414,7 +414,7 @@ void FUObjectPacketBuilder::Finish()
 
 
 ////////////////////////////////////////////////////////////////////////////////
-static bool TestMagic(FUObjectPacketTocBase::FMagic Candidate, const char (&Magic)[3])
+static bool TestMagic(FUObjectPacketToc::FMagic Candidate, const char (&Magic)[3])
 {
 	char Temp[3];
 	std::memcpy(Temp, &Candidate, sizeof(Temp));
@@ -422,7 +422,7 @@ static bool TestMagic(FUObjectPacketTocBase::FMagic Candidate, const char (&Magi
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 FUObjectPacketTocBase::Read(FMemoryView Data)
+int32 FUObjectPacketToc::Read(FMemoryView Data)
 {
 	struct FFooter
 	{
@@ -483,13 +483,13 @@ int32 FUObjectPacketTocBase::Read(FMemoryView Data)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-uint32 FUObjectPacketTocBase::Num() const
+uint32 FUObjectPacketToc::Num() const
 {
 	return FMath::Max(Marks.Num() - 1, 0);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FUObjectPacketTocBase::FMagicLocation FUObjectPacketTocBase::Get(uint32 Index) const
+FUObjectPacketToc::FMagicLocation FUObjectPacketToc::Get(uint32 Index) const
 {
 	check(Index < Num());
 	FMagicLocation Ret = { .Location = GetLocation(Index) };
@@ -498,7 +498,7 @@ FUObjectPacketTocBase::FMagicLocation FUObjectPacketTocBase::Get(uint32 Index) c
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FUObjectPacketTocBase::FLocation FUObjectPacketTocBase::GetLocation(uint32 Index) const
+FUObjectPacketToc::FLocation FUObjectPacketToc::GetLocation(uint32 Index) const
 {
 	check(Index < Num());
 
@@ -513,7 +513,7 @@ FUObjectPacketTocBase::FLocation FUObjectPacketTocBase::GetLocation(uint32 Index
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FUObjectPacketTocBase::FLocation FUObjectPacketTocBase::Find(FMagic Magic) const
+FUObjectPacketToc::FLocation FUObjectPacketToc::Find(FMagic Magic) const
 {
 	for (uint32 i = 0, n = Num(); i < n; ++i)
 	{
@@ -530,7 +530,7 @@ FUObjectPacketTocBase::FLocation FUObjectPacketTocBase::Find(FMagic Magic) const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FMemoryView FUObjectPacketTocBase::Find(FMagic Magic, FMemoryView Data) const
+FMemoryView FUObjectPacketToc::Find(FMagic Magic, FMemoryView Data) const
 {
 	FLocation Location = Find(Magic);
 	if (!Location.IsValid())

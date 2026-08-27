@@ -9,7 +9,7 @@ namespace UE::Ness
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-class FUObjectPacketTocBase
+class FUObjectPacketToc
 {
 public:
 	using FMagic = uint32;

@@ -76,8 +76,6 @@ FUObjectPacket	ReadUObjectPacket(FLinkerLoad&, int64 Pos=-1);
 // valid for as long as this packet is alive.
 class FUObjectPacket
 {
-	using FUObjectPacketToc = FUObjectPacketTocBase;
-
 public:
 	using FBufferType = TArray64<uint8>;
 
