@@ -376,16 +376,35 @@ namespace DisplayClusterBlueprint
 				// Number of Nodes
 				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("NumNodes"), ConfigData->Cluster->Nodes.Num()));
 
-				// Number of Viewports
+				// Number of Nodes and Viewports
+				TSet<FString> UniquelyNamedNodes;
 				TSet<FString> UniquelyNamedViewports;
 
 				for (auto NodesIt = ConfigData->Cluster->Nodes.CreateConstIterator(); NodesIt; ++NodesIt)
 				{
-					for (auto ViewportsIt = ConfigData->Cluster->Nodes.CreateConstIterator(); ViewportsIt; ++ViewportsIt)
+					// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
+					if (NodesIt->Key.IsEmpty() || !NodesIt->Value)
 					{
+						continue;
+					}
+
+					UniquelyNamedNodes.Add(NodesIt->Key);
+
+					// Iterate over viewports inside the node
+					for (auto ViewportsIt = NodesIt->Value->Viewports.CreateConstIterator(); ViewportsIt; ++ViewportsIt)
+					{
+						// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
+						if (ViewportsIt->Key.IsEmpty() || !ViewportsIt->Value)
+						{
+							continue;
+						}
+
 						UniquelyNamedViewports.Add(ViewportsIt->Key);
 					}
 				}
+
+				// Number of uniquely named nodes
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("NumUniquelyNamedNodes"), UniquelyNamedNodes.Num()));
 
 				// Number of uniquely named viewports
 				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("NumUniquelyNamedViewports"), UniquelyNamedViewports.Num()));
@@ -708,7 +727,18 @@ void UDisplayClusterBlueprint::GatherParentComponentsInfo(const USCS_Node* const
 
 void UDisplayClusterBlueprint::CleanupConfigMaps(UDisplayClusterConfigurationData* Data) const
 {
-	check(Data && Data->Cluster);
+	// [UE-386933] The config data or its cluster can be missing in a partially restored transaction, and
+	// this runs on the load path (PostLoad -> UpdateConfigExportProperty -> PrepareConfigForExport).
+	// There is nothing to clean up in that state, so bail rather than asserting.
+	if (!Data || !Data->Cluster)
+	{
+		UE_LOGF(LogDisplayClusterBlueprint, Warning,
+			"Cannot clean up the nDisplay config maps: the %ls could not be resolved. "
+			"Recompile and save the nDisplay config to clear this.",
+			!Data ? TEXT("config data") : TEXT("cluster"));
+
+		return;
+	}
 
 	static const FString InvalidKey = FString();
 
@@ -724,22 +754,49 @@ void UDisplayClusterBlueprint::CleanupConfigMaps(UDisplayClusterConfigurationDat
 
 	// Add per-node and per-viewport maps
 	Data->Cluster->Nodes.Remove(InvalidKey);
-	for (TPair<FString, UDisplayClusterConfigurationClusterNode*> Node : Data->Cluster->Nodes)
+
+	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Data->Cluster->Nodes)
 	{
-		check(Node.Value);
+		// [UE-386933] Undo can restore a key whose node object no longer resolves. Skip those entries
+		// rather than removing them. This runs on the load path (PostLoad -> UpdateConfigExportProperty
+		// -> PrepareConfigForExport), so removing them would mutate the CDO's config data just from
+		// opening the asset, and a later unrelated save would bake the key loss in permanently. The JSON
+		// exporter already omits unresolvable nodes, so ConfigExport is the same either way.
+		if (!IsValid(Node.Value) || Node.Key.IsEmpty())
+		{
+			UE_LOGF(LogDisplayClusterBlueprint, Warning,
+				"Cluster node '%ls' was skipped while preparing the config for export: %ls. "
+				"The key is left in place; recompile and save the nDisplay config to clear this.",
+				*Node.Key,
+				!IsValid(Node.Value) ? TEXT("the node object could not be resolved") : TEXT("the key is empty"));
+
+			continue;
+		}
 
 		// Per-node maps
 		Node.Value->Postprocess.Remove(InvalidKey);
-		for (TPair<FString, FDisplayClusterConfigurationPostprocess> PostOpIt : Node.Value->Postprocess)
+		for (TPair<FString, FDisplayClusterConfigurationPostprocess>& PostOpIt : Node.Value->Postprocess)
 		{
 			MapsToProcess.Add(&PostOpIt.Value.Parameters);
 		}
 
 		// Per-viewport maps
 		Node.Value->Viewports.Remove(InvalidKey);
-		for (TPair<FString, UDisplayClusterConfigurationViewport*> ViewportIt : Node.Value->Viewports)
+
+		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportIt : Node.Value->Viewports)
 		{
-			check(ViewportIt.Value);
+			// [UE-386933] Same for viewports whose object no longer resolves: skip, do not remove.
+			if (!IsValid(ViewportIt.Value) || ViewportIt.Key.IsEmpty())
+			{
+				UE_LOGF(LogDisplayClusterBlueprint, Warning,
+					"Viewport '%ls' on cluster node '%ls' was skipped while preparing the config for export: %ls. "
+					"The key is left in place; recompile and save the nDisplay config to clear this.",
+					*ViewportIt.Key, *Node.Key,
+					!IsValid(ViewportIt.Value) ? TEXT("the viewport object could not be resolved") : TEXT("the key is empty"));
+
+				continue;
+			}
+
 			MapsToProcess.Add(&ViewportIt.Value->ProjectionPolicy.Parameters);
 		}
 	}

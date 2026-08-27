@@ -4,6 +4,7 @@
 
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
+#include "DisplayClusterConfiguratorLog.h"
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterUtils.h"
 #include "Views/TreeViews/IDisplayClusterConfiguratorTreeItem.h"
 #include "Views/TreeViews/IDisplayClusterConfiguratorViewTree.h"
@@ -44,18 +45,36 @@ void FDisplayClusterConfiguratorViewClusterBuilder::AddCluster(FDisplayClusterCo
 
 void FDisplayClusterConfiguratorViewClusterBuilder::AddClusterNodes(FDisplayClusterConfiguratorTreeBuilderOutput& Output, UDisplayClusterConfigurationData* InConfig, UObject* InObjectToEdit)
 {
+	// [UE-386933] The config data or its cluster can be null or pending kill after an undo. There is
+	// nothing to build the tree from in that state, so report it and leave the tree empty.
+	if (!IsValid(InConfig) || !IsValid(InConfig->Cluster))
+	{
+		UE_LOG(DisplayClusterConfiguratorLog, Warning,
+			TEXT("Cannot build the cluster tree: the %s is null or pending kill. "
+				"Recompile and save the nDisplay config to clear this."),
+			!IsValid(InConfig) ? TEXT("config data") : TEXT("cluster"));
+
+		return;
+	}
+
 	TMap<FString, TMap<FString, UDisplayClusterConfigurationClusterNode*>> SortedClusterNodes;
 	UE::DisplayClusterConfiguratorClusterUtils::SortClusterNodesByHost(InConfig->Cluster->Nodes, SortedClusterNodes);
 
 	for (const auto& HostPair : SortedClusterNodes)
 	{
 		UDisplayClusterConfigurationHostDisplayData* DisplayData = UE::DisplayClusterConfiguratorClusterUtils::FindOrCreateHostDisplayData(InConfig->Cluster, HostPair.Key);
+		if (!DisplayData)
+		{
+			continue;
+		}
 
 		const FName HostParentName = "Cluster";
 		const FName HostNodeName = *DisplayData->HostName.ToString();
 		TSharedRef<IDisplayClusterConfiguratorTreeItem> HostDisplayNode = MakeShared<FDisplayClusterConfiguratorTreeItemHost>(HostNodeName, ConfiguratorTreePtr.Pin().ToSharedRef(), ToolkitPtr.Pin().ToSharedRef(), DisplayData);
 		Output.Add(HostDisplayNode, HostParentName, FDisplayClusterConfiguratorTreeItemCluster::GetTypeId());
 
+		// [UE-386933] No node guard needed here: SortClusterNodesByHost() skips values that fail
+		// IsValid(), and its only insertion into SortedClusterNodes is below that guard.
 		for (const auto& Node : HostPair.Value)
 		{
 			const FName ParentName = *HostPair.Key;
@@ -65,6 +84,18 @@ void FDisplayClusterConfiguratorViewClusterBuilder::AddClusterNodes(FDisplayClus
 
 			for (const auto& Viewport : Node.Value->Viewports)
 			{
+				// [UE-386933] Viewport value can be null or pending kill after an undo, and an empty key
+				// is not a usable viewport id. Guard both.
+				if (!IsValid(Viewport.Value) || Viewport.Key.IsEmpty())
+				{
+					UE_LOG(DisplayClusterConfiguratorLog, Warning,
+						TEXT("Viewport '%s' on cluster node '%s' could not be resolved and was left out of "
+							"the cluster tree. Recompile and save the nDisplay config to clear this."),
+						*Viewport.Key, *Node.Key);
+
+					continue;
+				}
+
 				AddClusterNodeViewport(Output, InConfig, Viewport.Key, Node.Key, Viewport.Value);
 			}
 		}
