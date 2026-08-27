@@ -145,6 +145,7 @@ void UAsyncNavWalkingMode::GenerateMove_Implementation(const FMoverSimContext& S
 
 void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	const FMovingComponentSet MovingComps = UMovementUtils::GetMovingComponentSet(Params.SimContext);
 	SCOPED_NAMED_EVENT(AsyncNavWalkingMode_SimulationTick, FColor::Yellow);
 
 	const UMoverComponent* MoverComp = Cast<UMoverComponent>(GetMoverComponent());
@@ -352,13 +353,13 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 		{
 			FHitResult MoveHitResult;
 
-			FMoverCollisionParams CollisionParams(Params.MovingComps.UpdatedComponent.Get());
+			FMoverCollisionParams CollisionParams(MovingComps.UpdatedComponent.Get());
 
 			// Ignore all world geometry while moving on nav mesh
 			CollisionParams.ResponseParams.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Ignore);
 			CollisionParams.ResponseParams.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Ignore);
 
-			if (UAsyncMovementUtils::TestDepenetratingMove(Params.MovingComps, StartLocation, StartLocation + AdjustedDelta, StartRotation, TargetRotation, bSweepWhileNavWalking, CollisionParams, OUT MoveHitResult, IN OUT MoveRecord))
+			if (UAsyncMovementUtils::TestDepenetratingMove(MovingComps, StartLocation, StartLocation + AdjustedDelta, StartRotation, TargetRotation, bSweepWhileNavWalking, CollisionParams, OUT MoveHitResult, IN OUT MoveRecord))
 			{
 				LocationInProgress = StartLocation + (AdjustedDelta * MoveHitResult.Time);
 				RotationInProgress = FQuat::Slerp(StartRotation, TargetRotation, MoveHitResult.Time);
@@ -684,5 +685,6 @@ void UAsyncNavWalkingMode::CaptureOutputState(const FMoverDefaultSyncState& Star
 
 	TickEndData.MovementEndState.bEndedWithNoChanges = OutputSyncState.IsNearlyEqual(StartSyncState);
 }
+
 
 

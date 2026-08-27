@@ -132,6 +132,7 @@ void UNavWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimCon
 
 void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	const FMovingComponentSet MovingComps = UMovementUtils::GetMovingComponentSet(Params.SimContext);
 	const UMoverComponent* MoverComp = Cast<UMoverComponent>(GetMoverComponent());
 	if (!ensureMsgf(MoverComp, TEXT("Nav Walking Mode couldn't find a valid MoverComponent!")))
 	{
@@ -139,8 +140,8 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 	}
 	
 	const FMoverTickStartData& StartState = Params.StartState;
-	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
-	UPrimitiveComponent* UpdatedPrimitive = Params.MovingComps.UpdatedPrimitive.Get();
+	USceneComponent* UpdatedComponent = MovingComps.UpdatedComponent.Get();
+	UPrimitiveComponent* UpdatedPrimitive = MovingComps.UpdatedPrimitive.Get();
 	const FProposedMove& ProposedMove = Params.ProposedMove;
 	const FVector UpDirection = MoverComp->GetUpDirection();
 
@@ -294,7 +295,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 				case EOffNavMeshBehavior::MoveWithoutNavMesh:
 					// allow the full move to occur 
-					UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, OrigMoveDelta, TargetOrientQuat, /*bSweep?*/ false, MoveHitResult, ETeleportType::None, MoveRecord);
+					UMovementUtils::TrySafeMoveUpdatedComponent(MovingComps, OrigMoveDelta, TargetOrientQuat, /*bSweep?*/ false, MoveHitResult, ETeleportType::None, MoveRecord);
 					break;
 
 				case EOffNavMeshBehavior::DoNotMove:
@@ -303,7 +304,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 					break;
 
 				case EOffNavMeshBehavior::RotateOnly:
-					UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, FVector::ZeroVector, TargetOrientQuat, /*bSweep?*/ false, MoveHitResult, ETeleportType::None, MoveRecord);
+					UMovementUtils::TrySafeMoveUpdatedComponent(MovingComps, FVector::ZeroVector, TargetOrientQuat, /*bSweep?*/ false, MoveHitResult, ETeleportType::None, MoveRecord);
 					break;
 			}
 
@@ -338,7 +339,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 		if (!AdjustedDelta.IsNearlyZero() || bIsOrientationChanging)
 		{
 			FHitResult MoveHitResult;
-			UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, AdjustedDelta, TargetOrientQuat, bSweepWhileNavWalking, MoveHitResult, ETeleportType::None, MoveRecord);
+			UMovementUtils::TrySafeMoveUpdatedComponent(MovingComps, AdjustedDelta, TargetOrientQuat, bSweepWhileNavWalking, MoveHitResult, ETeleportType::None, MoveRecord);
 		}
 	}
 	else
@@ -671,6 +672,7 @@ void UNavWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const
 
 	UpdatedComponent->ComponentVelocity = OutputSyncState.GetVelocity_WorldSpace();
 }
+
 
 
 

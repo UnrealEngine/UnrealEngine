@@ -483,11 +483,6 @@ struct FSimulationTickParams
 	UPROPERTY(BlueprintReadOnly, Category = Mover)
 	FMoverSimContext SimContext;
 
-	// Components involved in movement by the simulation
-	// This will be empty when the simulation is ticked asynchronously
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
-	FMovingComponentSet MovingComps;
-
 	// Blackboard (old style, soon to be removed)
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	TObjectPtr<UMoverBlackboard> SimBlackboard;

@@ -21,7 +21,7 @@ void UFollowPathMode::GenerateMove_Implementation(const FMoverSimContext& SimCon
 void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	const FMoverTickStartData& StartState = Params.StartState;
-	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
+	USceneComponent* UpdatedComponent = UMovementUtils::GetMovingComponentSet(Params.SimContext).UpdatedComponent.Get();
 
 	const FMoverDefaultSyncState* StartingMoveState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	const FFollowPathState* StartingPathState		= StartState.SyncState.SyncStateCollection.FindDataByType<FFollowPathState>();
@@ -430,3 +430,4 @@ FMoverDataStructBase* FFollowPathState::Clone() const
 	FFollowPathState* CopyPtr = new FFollowPathState(*this);
 	return CopyPtr;
 }
+

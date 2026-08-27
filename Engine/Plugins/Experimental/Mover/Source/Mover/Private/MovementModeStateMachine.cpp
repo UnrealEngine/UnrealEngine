@@ -423,7 +423,6 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 			{
 				WorkingSimTickParams.SimContext = SimContext;
 				WorkingSimTickParams.StartState = WorkingSubstepStartData;
-				WorkingSimTickParams.MovingComps.SetFrom(MoverComp);
 				WorkingSimTickParams.SimBlackboard = SimBlackboard;
 				WorkingSimTickParams.TimeStep = SubTimeStep;
 				WorkingSimTickParams.ProposedMove = CombinedMove;

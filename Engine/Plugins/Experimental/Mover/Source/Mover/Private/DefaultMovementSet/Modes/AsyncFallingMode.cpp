@@ -152,6 +152,7 @@ void UAsyncFallingMode::GenerateMove_Implementation(const FMoverSimContext& SimC
 
 void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	const FMovingComponentSet MovingComps = UMovementUtils::GetMovingComponentSet(Params.SimContext);
 	if (!CommonLegacySettings.IsValid())
 	{
 		return;
@@ -159,7 +160,7 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 	UMoverComponent* MoverComponent = GetMoverComponent();
 	const FMoverTickStartData& StartState = Params.StartState;
-	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
+	USceneComponent* UpdatedComponent = MovingComps.UpdatedComponent.Get();
 	FProposedMove ProposedMove = Params.ProposedMove;
 
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -206,7 +207,7 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 	const FVector MoveDelta = TargetLocation - StartLocation;
 
-	const bool bWouldMove = UAsyncMovementUtils::TestDepenetratingMove(Params.MovingComps, StartLocation, TargetLocation, StartRotation, TargetRotation, /* bShouldSweep */ true, OUT SweepHit, IN OUT MoveRecord);
+	const bool bWouldMove = UAsyncMovementUtils::TestDepenetratingMove(MovingComps, StartLocation, TargetLocation, StartRotation, TargetRotation, /* bShouldSweep */ true, OUT SweepHit, IN OUT MoveRecord);
 
 	LocationInProgress = StartLocation + ((TargetLocation - StartLocation) * SweepHit.Time);
 	RotationInProgress = FQuat::Slerp(StartRotation, TargetRotation, SweepHit.Time);
@@ -230,11 +231,11 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 		PctTimeApplied += SweepHit.Time * (1.f - PctTimeApplied);
 
 		// Check for hitting a landing surface
-		if (UAirMovementUtils::IsValidLandingSpot(Params.MovingComps, LocationInProgress,
+		if (UAirMovementUtils::IsValidLandingSpot(MovingComps, LocationInProgress,
 				SweepHit, FloorCheckSettings, LandingFloor))
 		{
 			// Adjust height to float slightly above walkable floor
-			LocationInProgress = UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(Params.MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT LandingFloor, IN OUT MoveRecord);
+			LocationInProgress = UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT LandingFloor, IN OUT MoveRecord);
 			CaptureFinalState(StartingSyncState, LocationInProgress, RotationInProgress.Rotator(), LandingFloor, DeltaSeconds, DeltaSeconds * PctTimeApplied, ProposedMove.AngularVelocityDegrees, OutputSyncState, OutputState, IN OUT MoveRecord, Params.SimContext.Simulation, Params.TimeStep);
 			return;
 		}
@@ -248,7 +249,7 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 		// We didn't land on a walkable surface, so let's try to slide along it
 		const float PctOfTimeUsedForSliding = UAirMovementUtils::TestFallingMoveAlongHitSurface(
-			Params.MovingComps, TargetLocation-StartLocation, LocationInProgress, TargetRotation, 
+			MovingComps, TargetLocation-StartLocation, LocationInProgress, TargetRotation, 
 			/*bHandleImpact=*/true, FloorCheckSettings,
 			IN OUT SweepHit, OUT LandingFloor, IN OUT MoveRecord);
 
@@ -263,7 +264,7 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 		if (LandingFloor.IsWalkableFloor())
 		{
 			// Adjust height to float slightly above walkable floor
-			LocationInProgress = UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(Params.MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT LandingFloor, IN OUT MoveRecord);
+			LocationInProgress = UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT LandingFloor, IN OUT MoveRecord);
 		}
 	}
 	else
@@ -384,3 +385,4 @@ void UAsyncFallingMode::CaptureFinalState(const FMoverDefaultSyncState* StartSyn
 												  nullptr); // no movement base
 	}
 }
+

@@ -128,6 +128,7 @@ void UAsyncWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimC
 
 void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	const FMovingComponentSet MovingComps = UMovementUtils::GetMovingComponentSet(Params.SimContext);
 	if (!CommonLegacySettings.IsValid())
 	{
 		return;
@@ -169,7 +170,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 	// If we don't have cached floor information, we need to search for it again
 	if (!SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, CurrentFloor))
 	{
-		UFloorQueryUtils::FindFloor(Params.MovingComps, FloorCheckSettings, StartLocation, CurrentFloor);
+		UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, StartLocation, CurrentFloor);
 	}
 
 	OutputSyncState.MoveDirectionIntent = (ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector);
@@ -203,7 +204,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		// Attempt to move the full amount first
 		bDidAttemptMovement = true;
 
-		const bool bWouldMove = UAsyncMovementUtils::TestDepenetratingMove(Params.MovingComps, StartLocation, TargetLocation, StartRotation, TargetRotation, /* bShouldSweep */ true, OUT MoveHitResult, MoveRecord);
+		const bool bWouldMove = UAsyncMovementUtils::TestDepenetratingMove(MovingComps, StartLocation, TargetLocation, StartRotation, TargetRotation, /* bShouldSweep */ true, OUT MoveHitResult, MoveRecord);
 
 		float LastMoveSeconds = DeltaSeconds;
 
@@ -228,7 +229,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 				const float PercentTimeRemaining = 1.f - PercentTimeAppliedSoFar;
 				CurMoveDelta = UGroundMovementUtils::ComputeDeflectedMoveOntoRamp(CurMoveDelta * PercentTimeRemaining, UpDirection, MoveHitResult, CommonLegacySettings->MaxWalkSlopeCosine, CurrentFloor.bLineTrace);
 
-				UAsyncMovementUtils::TestDepenetratingMove(Params.MovingComps, LocationInProgress, LocationInProgress+CurMoveDelta, RotationInProgress, TargetRotation, /*bShouldSweep=*/ true, OUT MoveHitResult, MoveRecord);
+				UAsyncMovementUtils::TestDepenetratingMove(MovingComps, LocationInProgress, LocationInProgress+CurMoveDelta, RotationInProgress, TargetRotation, /*bShouldSweep=*/ true, OUT MoveHitResult, MoveRecord);
 
 				LastMoveSeconds = PercentTimeRemaining * LastMoveSeconds;
 
@@ -253,7 +254,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 					FOptionalFloorCheckResult StepUpFloorResult;	// passed to sub-operations, so we can use their final floor results if they did a test
 					FVector PostStepUpLocation; // Valid if step-up succeeded
 
-					float StepUpMovePercentage = UGroundMovementUtils::TestMoveToStepOver(Params.MovingComps, DownwardDir, CommonLegacySettings->MaxStepHeight, FloorCheckSettings, OrigMoveDelta * (1.f - PercentTimeAppliedSoFar), RotationInProgress, MoveHitResult, CurrentFloor, false, &StepUpFloorResult, PostStepUpLocation, MoveRecord);
+					float StepUpMovePercentage = UGroundMovementUtils::TestMoveToStepOver(MovingComps, DownwardDir, CommonLegacySettings->MaxStepHeight, FloorCheckSettings, OrigMoveDelta * (1.f - PercentTimeAppliedSoFar), RotationInProgress, MoveHitResult, CurrentFloor, false, &StepUpFloorResult, PostStepUpLocation, MoveRecord);
 					PercentTimeAppliedSoFar = FMath::Clamp(PercentTimeAppliedSoFar + (StepUpMovePercentage * (1.f - PercentTimeAppliedSoFar)), 0.f, 1.f);
 					if (StepUpMovePercentage > 0)
 					{
@@ -267,7 +268,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 						MoverComp->HandleImpact(ImpactParams);
 						float PercentAvailableToSlide = 1.f - PercentTimeAppliedSoFar;
 
-						float SlideAmount = UGroundMovementUtils::TestGroundedMoveAlongHitSurface(Params.MovingComps, OrigMoveDelta, LocationInProgress, TargetRotation, /*bHandleImpact=*/true, CommonLegacySettings->MaxStepHeight, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT MoveHitResult, IN OUT MoveRecord);
+						float SlideAmount = UGroundMovementUtils::TestGroundedMoveAlongHitSurface(MovingComps, OrigMoveDelta, LocationInProgress, TargetRotation, /*bHandleImpact=*/true, CommonLegacySettings->MaxStepHeight, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT MoveHitResult, IN OUT MoveRecord);
 
 						LocationInProgress = LocationInProgress + ((MoveHitResult.TraceEnd - MoveHitResult.TraceStart) * SlideAmount);
 						RotationInProgress = FQuat::Slerp(RotationInProgress, TargetRotation, SlideAmount);
@@ -280,7 +281,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 					MoverComp->HandleImpact(ImpactParams);
 					float PercentAvailableToSlide = 1.f - PercentTimeAppliedSoFar;
 					
-					float SlideAmount = UGroundMovementUtils::TestGroundedMoveAlongHitSurface(Params.MovingComps, OrigMoveDelta, LocationInProgress, TargetRotation, /*bHandleImpact=*/true, CommonLegacySettings->MaxStepHeight, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT MoveHitResult, IN OUT MoveRecord);
+					float SlideAmount = UGroundMovementUtils::TestGroundedMoveAlongHitSurface(MovingComps, OrigMoveDelta, LocationInProgress, TargetRotation, /*bHandleImpact=*/true, CommonLegacySettings->MaxStepHeight, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT MoveHitResult, IN OUT MoveRecord);
 
 					LocationInProgress = LocationInProgress + ((MoveHitResult.TraceEnd - MoveHitResult.TraceStart) * SlideAmount);
 					RotationInProgress = FQuat::Slerp(RotationInProgress, TargetRotation, SlideAmount);
@@ -292,11 +293,11 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		}
 
 		// Search for the floor we've ended up on
-		UFloorQueryUtils::FindFloor(Params.MovingComps, FloorCheckSettings, LocationInProgress, CurrentFloor);
+		UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, LocationInProgress, CurrentFloor);
 
 		if (CurrentFloor.IsWalkableFloor())
 		{
-			LocationInProgress = UGroundMovementUtils::TestMoveToAdjustToFloor(Params.MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT CurrentFloor, MoveRecord);
+			LocationInProgress = UGroundMovementUtils::TestMoveToAdjustToFloor(MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT CurrentFloor, MoveRecord);
 		}
     
 		if (!CurrentFloor.IsWalkableFloor() && !CurrentFloor.HitResult.bStartPenetrating)
@@ -316,7 +317,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		if ((FloorCheckPolicy == EStaticFloorCheckPolicy::Always) || 
 		    (FloorCheckPolicy == EStaticFloorCheckPolicy::OnDynamicBaseOnly && StartingSyncState->GetMovementBase()))
 		{
-			UFloorQueryUtils::FindFloor(Params.MovingComps, FloorCheckSettings, LocationInProgress, CurrentFloor);
+			UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, LocationInProgress, CurrentFloor);
 		
 			FHitResult Hit(CurrentFloor.HitResult);
 			if (Hit.bStartPenetrating)
@@ -329,7 +330,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 				const EMoveComponentFlags IncludeBlockingOverlapsWithoutEvents = (MOVECOMP_NeverIgnoreBlockingOverlaps | MOVECOMP_DisableBlockingOverlapDispatch);
 				EMoveComponentFlags MoveComponentFlags = MOVECOMP_NoFlags;
 				MoveComponentFlags = (MoveComponentFlags | IncludeBlockingOverlapsWithoutEvents);
-				UMovementUtils::TryMoveToResolvePenetration(Params.MovingComps, MoveComponentFlags, RequestedAdjustment, Hit, RotationInProgress, MoveRecord);
+				UMovementUtils::TryMoveToResolvePenetration(MovingComps, MoveComponentFlags, RequestedAdjustment, Hit, RotationInProgress, MoveRecord);
 
 				//TODO: Update Location/RotationInProgress
 			}
@@ -456,3 +457,4 @@ FRelativeBaseInfo UAsyncWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckRes
 
 	return ReturnBaseInfo;
 }
+

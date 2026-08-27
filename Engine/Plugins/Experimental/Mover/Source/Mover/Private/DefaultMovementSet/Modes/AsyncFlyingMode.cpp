@@ -74,9 +74,9 @@ void UAsyncFlyingMode::GenerateMove_Implementation(const FMoverSimContext& SimCo
 
 void UAsyncFlyingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	const FMovingComponentSet MovingComps = UMovementUtils::GetMovingComponentSet(Params.SimContext);
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	const FMoverTickStartData& StartState = Params.StartState;
-	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
 	const FProposedMove& ProposedMove = Params.ProposedMove;
 
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -116,14 +116,14 @@ void UAsyncFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 	FVector LocationInProgress = StartLocation;
 	FQuat   RotationInProgress = StartRotation;
 
-	const bool bWouldMove = UAsyncMovementUtils::TestDepenetratingMove(Params.MovingComps, StartLocation, TargetLocation, StartRotation, TargetRotation, /* bShouldSweep */ true, OUT SweepHit, SweepRecord);
+	const bool bWouldMove = UAsyncMovementUtils::TestDepenetratingMove(MovingComps, StartLocation, TargetLocation, StartRotation, TargetRotation, /* bShouldSweep */ true, OUT SweepHit, SweepRecord);
 
 	LocationInProgress = StartLocation + ((TargetLocation - StartLocation) * SweepHit.Time);
 	RotationInProgress = FQuat::Slerp(StartRotation, TargetRotation, SweepHit.Time);
 
 	if (SweepHit.IsValidBlockingHit())
 	{
-		const float PctOfTimeUsedForSliding = UAsyncMovementUtils::TestSlidingMoveAlongHitSurface(Params.MovingComps, TargetLocation - StartLocation, LocationInProgress, TargetRotation, SweepHit, SweepRecord);
+		const float PctOfTimeUsedForSliding = UAsyncMovementUtils::TestSlidingMoveAlongHitSurface(MovingComps, TargetLocation - StartLocation, LocationInProgress, TargetRotation, SweepHit, SweepRecord);
 
 		if (PctOfTimeUsedForSliding > 0.f)
 		{
@@ -143,11 +143,11 @@ void UAsyncFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 		FloorCheckSettings.bUseFlatBaseForFloorChecks = CommonLegacySettings->bUseFlatBaseForFloorChecks;
 		FloorCheckSettings.PerchRadiusThreshold = CommonLegacySettings->PerchRadiusThreshold;
 
-		UFloorQueryUtils::FindFloor(Params.MovingComps, FloorCheckSettings, LocationInProgress, FloorUnderActor);
+		UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, LocationInProgress, FloorUnderActor);
 
 		if (FloorUnderActor.IsWalkableFloor())
 		{
-			LocationInProgress = UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(Params.MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT FloorUnderActor, MoveRecord);
+			LocationInProgress = UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT FloorUnderActor, MoveRecord);
 		}
 	}
 

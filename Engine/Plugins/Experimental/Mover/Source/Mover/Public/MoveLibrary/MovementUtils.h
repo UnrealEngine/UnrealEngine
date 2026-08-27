@@ -138,6 +138,10 @@ class UMovementUtils : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
+	/** Reconstructs the movement component set for the current simulation owner. Returns an empty set for async/entity simulations without a component owner. */
+	UFUNCTION(BlueprintPure, Category = Mover)
+	static UE_API FMovingComponentSet GetMovingComponentSet(const FMoverSimContext& SimContext);
+
 	// JAH TODO: Ideally, none of these functions should deal with simulation input/state types. Rework them to take only the core types they actually need
 	// JAH TODO: Make sure all 'out' parameters are last in the param list and marked as "Out"
 	// JAH TODO: separate out the public-facing ones from the internally-used ones and make all public-facing ones BlueprintCallable

@@ -13,6 +13,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovementUtils)
 
+FMovingComponentSet UMovementUtils::GetMovingComponentSet(const FMoverSimContext& SimContext)
+{
+	FMovingComponentSet MovingComps;
+	MovingComps.SetFrom(Cast<UMoverComponent>(SimContext.SimulationOwner));
+	return MovingComps;
+}
+
 namespace UE::MoverUtils
 {
 	const double SMALL_MOVE_DISTANCE = 1e-3;

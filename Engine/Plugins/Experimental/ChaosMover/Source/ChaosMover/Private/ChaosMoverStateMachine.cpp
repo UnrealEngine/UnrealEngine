@@ -777,7 +777,6 @@ namespace UE::ChaosMover
 
 					// Execute the combined proposed move
 					{
-						// WorkingSimTickParams.MovingComps is left empty in the async case, so we don't access resources used by the concurrent gameplay thread
 						WorkingSimTickParams.SimContext = SimContext;
 						WorkingSimTickParams.StartState = WorkingSubstepStartData;
 						WorkingSimTickParams.SimBlackboard = SimBlackboard;
