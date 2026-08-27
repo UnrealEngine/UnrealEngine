@@ -97,15 +97,22 @@ protected:
 
 #if UE_INPUT_LATENCY_TRACKING
 	bool bPresentTimingEnabled = false;
-	uint64 RefreshDurationNanoseconds = 0;
-	uint64 LastReportedPresentId = 0;
-	uint64 PresentTimingTimeDomainId = 0;
-	uint64 PresentTimingTimeDomainsCounter = 0;
-	VkTimeDomainKHR PresentTimingTimeDomain = VK_TIME_DOMAIN_MAX_ENUM_KHR;
-	TArray<VkPastPresentationTimingEXT> PresentationTimingsScratch;
-	TArray<VkPresentStageTimeEXT> PresentStageTimesScratch;
+	struct
+	{
+		uint64 RefreshDurationNanoseconds = 0;
+		uint64 LastReportedPresentId = 0;
+		uint64 TimeDomainId = 0;
+		uint64 TimeDomainsCounter = 0;
+		// Simultaneous timestamps used to rebase reported present times: the present stage local domain in
+		// nanoseconds, and the platform clock already converted to FPlatformTime::Cycles64() units.
+		uint64 CalibrationTarget = 0;
+		uint64 CalibrationCPUCycles = 0;
+		uint64 LastCalibrationCycles = 0;
+		TArray<VkPastPresentationTimingEXT> PresentationTimingsScratch;
+		TArray<VkPresentStageTimeEXT> PresentStageTimesScratch;
+	} PresentTimingData;
 	void PollPresentTiming();
-	// Resolves the swapchain time domain matching FVulkanPlatform::GetTimeDomain(); false if none.
+	// Resolves the present stage local time domain and calibrates it against FVulkanPlatform::GetTimeDomain(); false if unavailable.
 	bool UpdatePresentTimingTimeDomain();
 #endif
 

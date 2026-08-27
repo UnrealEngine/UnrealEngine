@@ -57,6 +57,9 @@ public:
 
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR; }
 
+	// FWindowsTime::Cycles64() is QueryPerformanceCounter, so the timestamp is already in cycles.
+	static uint64 CalibratedTimestampToCycles64(uint64 Timestamp) { return Timestamp; }
+
 private:
 	static bool bAttemptedLoad;
 };

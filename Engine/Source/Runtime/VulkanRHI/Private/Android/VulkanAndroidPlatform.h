@@ -271,6 +271,9 @@ public:
 
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR; }
 
+	// FAndroidTime::Cycles64() reports CLOCK_MONOTONIC in microseconds.
+	static uint64 CalibratedTimestampToCycles64(uint64 Timestamp) { return Timestamp / 1000ULL; }
+
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);
 #endif

@@ -674,6 +674,11 @@ public:
 
 	bool SupportsDeviceLocalHostVisible() const;
 
+	const TArray<VkTimeDomainKHR>& GetSupportedTimeDomains() const
+	{
+		return CalibratedTimeDomains;
+	}
+
 private:
 	void MapBufferFormatSupport(FPixelFormatInfo& PixelFormatInfo, EPixelFormat UEFormat, VkFormat VulkanFormat);
 	void MapImageFormatSupport(FPixelFormatInfo& PixelFormatInfo, const TArrayView<const VkFormat>& PrioritizedFormats, EPixelFormatCapabilities RequiredCapabilities);
@@ -730,6 +735,8 @@ private:
 
 	TArray<VkQueueFamilyProperties> QueueFamilyProps;
 	bool bNeedsQueueFamilyOwnershipTransfers = true;
+
+	TArray<VkTimeDomainKHR> CalibratedTimeDomains;
 
 	VkFormatProperties FormatProperties[VK_FORMAT_RANGE_SIZE];
 	// Info for formats that are not in the core Vulkan spec (i.e. extensions)

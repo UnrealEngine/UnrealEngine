@@ -1760,6 +1760,8 @@ public:
 		{
 			if (TimeDomain == VK_TIME_DOMAIN_DEVICE_EXT)
 			{
+				const TArray<VkTimeDomainKHR>& SupportedTimeDomains = Device->GetSupportedTimeDomains();
+				const_cast<TArray<VkTimeDomainKHR>&>(SupportedTimeDomains) = TimeDomains;
 				ExtensionFlags.HasEXTCalibratedTimestamps = 1;
 				break;
 			}
@@ -1789,6 +1791,8 @@ public:
 		{
 			if (TimeDomain == VK_TIME_DOMAIN_DEVICE_KHR)
 			{
+				const TArray<VkTimeDomainKHR>& SupportedTimeDomains = Device->GetSupportedTimeDomains();
+				const_cast<TArray<VkTimeDomainKHR>&>(SupportedTimeDomains) = TimeDomains;
 				ExtensionFlags.HasKHRCalibratedTimestamps = 1;
 				break;
 			}

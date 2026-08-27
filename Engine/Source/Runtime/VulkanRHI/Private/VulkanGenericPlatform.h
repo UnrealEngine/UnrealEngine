@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "HAL/PlatformTime.h"
 #include "PixelFormat.h"
 #include "RHIResources.h"
 #include "Templates/UniquePtr.h"
@@ -176,6 +177,10 @@ public:
 	static VkShaderStageFlags RequiredWaveOpsShaderStageFlags(VkShaderStageFlags VulkanDeviceShaderStageFlags) { return VulkanDeviceShaderStageFlags; }
 
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_DEVICE_KHR; }
+
+	// Converts a timestamp sampled in GetTimeDomain() to FPlatformTime::Cycles64() units. The generic domain is
+	// VK_TIME_DOMAIN_DEVICE_KHR, which has no CPU clock equivalent, so fall back to reading the CPU clock.
+	static uint64 CalibratedTimestampToCycles64(uint64 Timestamp) { return FPlatformTime::Cycles64(); }
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);

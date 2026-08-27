@@ -1713,26 +1713,7 @@ void FVulkanDevice::GetCalibrationTimestamp(FVulkanTiming& InOutTiming)
 		}
 
 		InOutTiming.GPUTimestamp = Timestamps[0];
-		switch (CalibratedTimestampInfo[1].timeDomain)
-		{
-		case VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR:
-			// Divide to match values returned by Cycles64() (to be moved to FVulkanPlatform)
-#if PLATFORM_ANDROID
-			InOutTiming.CPUTimestamp = Timestamps[1] / 1000ULL;  // Android Cycle64 divides by 1000
-#else
-			InOutTiming.CPUTimestamp = Timestamps[1] / 100ULL;  // Linux Cycle64 divides by 100
-#endif
-			break;
-
-		case VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR:
-			InOutTiming.CPUTimestamp = Timestamps[1];
-			break;
-
-		default:
-			InOutTiming.CPUTimestamp = FPlatformTime::Cycles64();
-			break;
-
-		}
+		InOutTiming.CPUTimestamp = bHasHostTimeDomain ? FVulkanPlatform::CalibratedTimestampToCycles64(Timestamps[1]) : FPlatformTime::Cycles64();
 
 		checkf(InOutTiming.CPUTimestamp <= FPlatformTime::Cycles64(), TEXT("New calibration timestamp (%llu) ahead of current time (%llu)."), InOutTiming.CPUTimestamp, FPlatformTime::Cycles64());
 	}

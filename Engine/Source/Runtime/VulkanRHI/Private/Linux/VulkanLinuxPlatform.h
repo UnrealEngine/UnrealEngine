@@ -72,6 +72,9 @@ public:
 
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR; }
 
+	// FUnixTime::Cycles64() reports CLOCK_MONOTONIC in 100ns units.
+	static uint64 CalibratedTimestampToCycles64(uint64 Timestamp) { return Timestamp / 100ULL; }
+
 	static bool SupportsASTCTextureFormats() { return PLATFORM_LINUXARM64; }
 	static bool SupportsETC2TextureFormats() { return PLATFORM_LINUXARM64; }
 
