@@ -268,10 +268,10 @@ FTransform UTransformableControlHandle::GetGlobalTransform() const
 		{
 			if (!ControlRig->IsEvaluating())
 			{
-				const UE::Anim::FAnimationEvaluator& Evaluator = TransformableHandleUtils::EvaluateComponent( SkeletalMeshComponent, GetEvaluationTask() );
+				const TSharedRef<const UE::Anim::FAnimationEvaluator> Evaluator = TransformableHandleUtils::EvaluateComponent( SkeletalMeshComponent, GetEvaluationTask() );
 				if (BoundComponent->GetAttachParent())
 				{
-					return Cache * Evaluator.GetGlobalTransform(NAME_None);
+					return Cache * Evaluator->GetGlobalTransform(NAME_None);
 				}
 			}
 			return Cache * ComponentTransform;

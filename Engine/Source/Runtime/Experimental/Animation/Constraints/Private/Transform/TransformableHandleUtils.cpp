@@ -127,10 +127,10 @@ FTransform EvaluateGlobalTransform(USceneComponent* InSceneComponent, const FNam
 	}
 
 	constexpr bool bValidForTransforms = true;
-	const UE::Anim::FAnimationEvaluator& AnimationEvaluator = EvaluateComponent(InSceneComponent);
-	if (AnimationEvaluator.IsValid(bValidForTransforms))
+	const TSharedRef<const UE::Anim::FAnimationEvaluator> AnimationEvaluator = EvaluateComponent(InSceneComponent);
+	if (AnimationEvaluator->IsValid(bValidForTransforms))
 	{
-		return AnimationEvaluator.GetGlobalTransform(InSocketName);
+		return AnimationEvaluator->GetGlobalTransform(InSocketName);
 	}
 
 	if (!InSceneComponent->GetAttachParent())
@@ -167,10 +167,10 @@ FTransform EvaluateGlobalTransform(USceneComponent* InSceneComponent, const FNam
 		bool bFromEvaluator = false;
 		if (ParentSkeletalMeshComponent && AttachSocket != NAME_None)
 		{
-			const UE::Anim::FAnimationEvaluator& ParentEvaluator = EvaluateComponent(ParentSkeletalMeshComponent);
-			if (ParentEvaluator.IsValid(bValidForTransforms))
+			const TSharedRef<const UE::Anim::FAnimationEvaluator> ParentEvaluator = EvaluateComponent(ParentSkeletalMeshComponent);
+			if (ParentEvaluator->IsValid(bValidForTransforms))
 			{
-				Global = Global * ParentEvaluator.GetRelativeTransform(AttachSocket);
+				Global = Global * ParentEvaluator->GetRelativeTransform(AttachSocket);
 				bFromEvaluator = true;
 			}
 		}
@@ -201,8 +201,8 @@ FTransform GetGlobalTransform(const USceneComponent* InSceneComponent, const FNa
 	
 	constexpr bool bValidForTransforms = true;
 	FAnimationEvaluationCache& EvaluationCache = FAnimationEvaluationCache::Get();
-	const FAnimationEvaluator& Evaluator = EvaluationCache.FindEvaluator(SkeletalMeshComponent);
-	if (SkeletalMeshComponent && !Evaluator.IsValid(bValidForTransforms))
+	const TSharedRef<const FAnimationEvaluator> Evaluator = EvaluationCache.FindEvaluator(SkeletalMeshComponent);
+	if (SkeletalMeshComponent && !Evaluator->IsValid(bValidForTransforms))
 	{
 		return InSceneComponent->GetSocketTransform(InSocketName);
 	}
@@ -220,8 +220,8 @@ FTransform GetGlobalTransform(const USceneComponent* InSceneComponent, const FNa
 			if (SkeletalMeshComponent && AttachSocket != NAME_None)
 			{
 				constexpr bool bValidForTransforms = true;
-				const FAnimationEvaluator& Evaluator = EvaluationCache.FindEvaluator(SkeletalMeshComponent);
-				bUseEvaluators |= Evaluator.IsValid(bValidForTransforms);
+				const TSharedRef<const FAnimationEvaluator> Evaluator = EvaluationCache.FindEvaluator(SkeletalMeshComponent);
+				bUseEvaluators |= Evaluator->IsValid(bValidForTransforms);
 				if (!bUseEvaluators)
 				{
 					return false;
@@ -240,8 +240,8 @@ FTransform GetGlobalTransform(const USceneComponent* InSceneComponent, const FNa
 		return InSceneComponent->GetSocketTransform(InSocketName);
 	}
 
-	FTransform Global = SkeletalMeshComponent && Evaluator.IsValid(bValidForTransforms) ?
-		Evaluator.GetRelativeTransform(InSocketName) :
+	FTransform Global = SkeletalMeshComponent && Evaluator->IsValid(bValidForTransforms) ?
+		Evaluator->GetRelativeTransform(InSocketName) :
 		InSceneComponent->GetSocketTransform(InSocketName, RTS_Component) * InSceneComponent->GetRelativeTransform();
 	
 	const USceneComponent* Parent = InSceneComponent->GetAttachParent();
@@ -253,12 +253,12 @@ FTransform GetGlobalTransform(const USceneComponent* InSceneComponent, const FNa
 		bool bFromEvaluator = false;
 		if (ParentSkeletalMeshComponent && AttachSocket != NAME_None)
 		{
-			const FAnimationEvaluator& ParentEvaluator = EvaluationCache.FindEvaluator(ParentSkeletalMeshComponent);
-			if (!ParentEvaluator.IsValid(bValidForTransforms))
+			const TSharedRef<const FAnimationEvaluator> ParentEvaluator = EvaluationCache.FindEvaluator(ParentSkeletalMeshComponent);
+			if (!ParentEvaluator->IsValid(bValidForTransforms))
 			{
 				return InSceneComponent->GetSocketTransform(InSocketName);
 			}
-			Global = Global * ParentEvaluator.GetRelativeTransform(AttachSocket);
+			Global = Global * ParentEvaluator->GetRelativeTransform(AttachSocket);
 			bFromEvaluator = true;
 		}
 
@@ -275,26 +275,24 @@ FTransform GetGlobalTransform(const USceneComponent* InSceneComponent, const FNa
 	return Global;
 }
 
-const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent)
+TSharedRef<const UE::Anim::FAnimationEvaluator> EvaluateComponent(USceneComponent* InSceneComponent)
 {
 	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
 	{
 		return UE::Anim::FAnimationEvaluationCache::Get().GetEvaluator(SkeletalMeshComponent);
 	}
 
-	static const UE::Anim::FAnimationEvaluator Invalid(nullptr);
-	return Invalid;
+	return UE::Anim::FAnimationEvaluator::GetInvalid();
 }
 
-const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent, const UE::Anim::FAnimationEvaluationTask& InTask)
+TSharedRef<const UE::Anim::FAnimationEvaluator> EvaluateComponent(USceneComponent* InSceneComponent, const UE::Anim::FAnimationEvaluationTask& InTask)
 {
 	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
 	{
 		return UE::Anim::FAnimationEvaluationCache::Get().GetEvaluator(SkeletalMeshComponent, InTask);
 	}
 
-	static const UE::Anim::FAnimationEvaluator Invalid(nullptr);
-	return Invalid;
+	return UE::Anim::FAnimationEvaluator::GetInvalid();
 }
 
 }
