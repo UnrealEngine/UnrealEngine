@@ -302,6 +302,15 @@ struct FUObjectPacketTocBase::FTocEntry
 
 
 ////////////////////////////////////////////////////////////////////////////////
+struct FUObjectPacketBuilder::FMark
+{
+	uint64		Offset : 56;
+	uint64		SpanCount : 5;
+	uint64		PadSize : 3;
+	FMagic		Magic;
+};
+
+////////////////////////////////////////////////////////////////////////////////
 FUObjectPacketBuilder::FSection::~FSection()
 {
 	if (Builder == nullptr)

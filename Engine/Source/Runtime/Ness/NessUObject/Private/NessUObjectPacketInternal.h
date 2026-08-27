@@ -71,13 +71,7 @@ public:
 private:
 	friend FSection;
 
-	struct FMark
-	{
-		uint64		Offset : 56;
-		uint64		SpanCount : 5;
-		uint64		PadSize : 3;
-		FMagic		Magic;
-	};
+	struct FMark;
 
 	FDestType*		Dest;
 	TArray<FMark>	Marks;
