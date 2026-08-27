@@ -12,6 +12,7 @@
 #include "MeshPartitionSeparateWorldBuilder.h"	// MeshPartition::FSeparateWorldBuilder
 #include "MeshPartitionCompilerInterface.h"
 #include "MeshPartitionEditorUtils.h"			// MeshPartition::EditorUtils::FPIEPathFixer
+#include "MeshPartitionClusterRegistry.h"		// MeshPartition::FClusterRegistry
 #include "IPIEAuthorizer.h"
 
 #include "MeshPartitionEditorSubsystem.generated.h"
@@ -111,6 +112,12 @@ public:
 		return Instance->PIEPathFixer;
 	}
 
+	static MeshPartition::FClusterRegistry* GetClusterRegistry()
+	{
+		UMeshPartitionEditorSubsystem* Instance = UMeshPartitionEditorSubsystem::Get();
+		return Instance ? &Instance->ClusterRegistry : nullptr;
+	}
+
 	/**
 	* Fill out a placeholder compiled section by building the mesh for the relevant megamesh modifiers
 	*/
@@ -170,6 +177,7 @@ private:
 	MeshPartition::FModifierDescriptorCache DescriptorCache;
 	MeshPartition::FModifierGraphCache GraphCache;
 	MeshPartition::FMeshBuilder MeshBuilder;
+	MeshPartition::FClusterRegistry ClusterRegistry;
 
 	UPROPERTY()
 	MeshPartition::FSeparateWorldBuilder SeparateWorldBuilder;

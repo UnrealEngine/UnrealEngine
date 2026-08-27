@@ -45,6 +45,8 @@ struct FCustomVersion
 		SectionDescriptors = 11,
 		// Removed MegaMeshGUID from FCompiledSectionBuildInfo: compiled sections are bound to their mesh partition by MegaMeshPath.
 		RemovedMegaMeshGuidFromBuildInfo = 12,
+		// Added ClusterPath to modifier component descriptors.
+		AddedClusterToModifierDesc = 13,
 		// Add more versions as needed
 
 		LatestVersionPlusOne,

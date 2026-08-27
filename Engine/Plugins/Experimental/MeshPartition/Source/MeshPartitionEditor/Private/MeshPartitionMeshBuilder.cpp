@@ -14,6 +14,7 @@
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionChannelCollection.h"
+#include "MeshPartitionCluster.h"
 #include "VEUV/VEUVTypes.h"
 #include "Algo/AnyOf.h"
 #include "Async/ParallelFor.h"
@@ -441,6 +442,17 @@ namespace UE::MeshPartition::BuildHelpers
 					return false;
 				}
 					
+				// A member takes its priority layer / sub-priority from its cluster, so a dirty cluster is a pending change for the member too.
+				if (const AMeshPartitionCluster* Cluster = Modifier->GetLoadedCluster())
+				{
+					if (Cluster->GetPackage() && Cluster->GetPackage()->IsDirty())
+					{
+						UE_LOGF(LogMegaMeshEditor, Verbose, "DDC for MegaMesh Build disabled. Reason: Disabled by modifier (%ls) whose cluster is in a dirty package: %ls", *Modifier->GetPathName(), *GetNameSafe(Cluster->GetPackage()));
+						bShouldAllowDDCForBuildGroup = false;
+						return false;
+					}
+				}
+
 				if (Modifier->IsTemporarilyDisabledInEditor())
 				{
 					UE_LOGF(LogMegaMeshEditor, Verbose, "DDC for MegaMesh Build disabled. Reason: Disabled by temporarily disabled modifier: %ls", *Modifier->GetPathName());

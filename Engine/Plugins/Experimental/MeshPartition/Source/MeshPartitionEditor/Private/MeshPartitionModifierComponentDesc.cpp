@@ -19,7 +19,9 @@ void FWorldPartitionModifierComponentDesc::Init(const UActorComponent* InCompone
 	FWorldPartitionComponentDesc::Init(InComponent);
 
 	const MeshPartition::UModifierComponent* Modifier = CastChecked<MeshPartition::UModifierComponent>(InComponent);
-	MeshPartition::FModifierDesc Desc(*Modifier);
+
+	// Serialize the modifier's own Type / Priority; the cluster's are applied when descriptors are resolved
+	MeshPartition::FModifierDesc Desc = MeshPartition::FModifierDesc::MakeUnresolved(*Modifier);
 
 	// We must store the bounds of the component in local space so that delta serialization based on the default of the component
 	// can properly function. If not, the bounds will always differ from the default and will not correctly respond to changes in
@@ -42,6 +44,7 @@ void FWorldPartitionModifierComponentDesc::Init(const UActorComponent* InCompone
 	Type = Desc.Type;
 	Priority = Desc.Priority;
 	MegaMeshGuid = Desc.MegaMeshGuid;
+	ClusterPath = Desc.ClusterPath;
 	BaseGrowth = Desc.BaseGrowth;
 	Complexity = Desc.Complexity;
 	ComplexityMultiplier = Desc.ComplexityMultiplier;
@@ -93,6 +96,12 @@ void FWorldPartitionModifierComponentDesc::Serialize(FArchive& Ar)
 		{
 			bIsBase = Type == TEXT("Base");
 		}
+	}
+
+	// Descriptors written before clustering leave ClusterPath null, i.e. standalone.
+	if (Ar.CustomVer(MeshPartition::FCustomVersion::GUID) >= MeshPartition::FCustomVersion::AddedClusterToModifierDesc)
+	{
+		Ar << TDeltaSerialize<FSoftObjectPath>(ClusterPath);
 	}
 }
 

@@ -38,6 +38,9 @@ public:
 	/** The world partition actor desc GUID for the parent mega mesh actor */
 	FGuid MegaMeshGuid;
 
+	/** Path to the owning cluster actor, or null when standalone. */
+	FSoftObjectPath ClusterPath;
+
 	/** Localspace bounds of the modifier. Must be serialized as local space bounds for delta serialization to work.*/
 	FBox LocalBounds;
 

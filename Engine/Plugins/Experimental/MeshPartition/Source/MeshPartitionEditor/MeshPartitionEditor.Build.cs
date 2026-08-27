@@ -35,6 +35,7 @@ public class MeshPartitionEditor : ModuleRules
 				"ActionableMessage",
 				"CoreUObject",
 				"DynamicMesh",
+				"EditorFramework",
 				"Engine",
 				"GeometryCore",
 				"GeometryFramework",
