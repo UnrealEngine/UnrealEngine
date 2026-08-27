@@ -705,8 +705,8 @@
       "CsvStats/1.0.0": {
         "runtime": {
           "CsvStats.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       },
@@ -716,8 +716,8 @@
         },
         "runtime": {
           "CsvToSvgLib.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       },
@@ -728,16 +728,16 @@
         },
         "runtime": {
           "EpicGames.Analytics.PerformanceTrends.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       },
       "EpicGames.Analytics.Telemetry/1.0.0": {
         "runtime": {
           "EpicGames.Analytics.Telemetry.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       },
@@ -751,8 +751,8 @@
         },
         "runtime": {
           "EpicGames.Core.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       },
@@ -775,8 +775,8 @@
         },
         "runtime": {
           "EpicGames.Horde.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       },
@@ -787,8 +787,8 @@
         },
         "runtime": {
           "EpicGames.IoHash.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       },
@@ -802,16 +802,16 @@
         },
         "runtime": {
           "EpicGames.OIDC.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       },
       "EpicGames.Oodle/1.0.0": {
         "runtime": {
           "EpicGames.Oodle.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       },
@@ -823,8 +823,8 @@
         },
         "runtime": {
           "EpicGames.Serialization.dll": {
-            "assemblyVersion": "5.8.0.0",
-            "fileVersion": "5.8.0.0"
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
           }
         }
       }

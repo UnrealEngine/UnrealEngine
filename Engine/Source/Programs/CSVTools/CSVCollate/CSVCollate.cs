@@ -14,7 +14,7 @@ namespace CSVTools
 {
     class Version
     {
-        private static string VersionString = "1.35";
+        private static string VersionString = "1.36";
 
         public static string Get() { return VersionString; }
     };
@@ -26,6 +26,8 @@ namespace CSVTools
             "       -csvs <filename or ; separated list>  -csvDir <path>\n" +
 			"       [-searchPattern <pattern, e.g *.csv>] - for use with -csvDir\n" +
 			"       [-avg] -stats will be per frame averaged\n" +
+			"       [-keepEvents] : (average mode) merge events from all CSVs into the output\n" +
+			"       [-noEventSourceSuffix] : with -keepEvents, don't suffix event names with the source CSV id\n" +
 			"       [-recurse] - for use with -csvdir\n" +
 			"       [-filterOutlierStat <stat>] - discard CSVs if this stat has very high values\n" +
 			"       [-filterOutlierThreshold <value>] - threshold for outliers (default:1000)\n" +
@@ -68,6 +70,11 @@ namespace CSVTools
 
 			// Whether or not we want stats to be averaged rather than appended
 			bool bAverage = GetBoolArg("avg");
+
+			// In average mode, Combine() clears events (frames differ per run). -keepEvents instead
+			// merges the events from every source CSV, keeping their original (frame-aligned) frames.
+			bool bKeepEvents = GetBoolArg("keepEvents");
+			bool bEventSourceSuffix = bKeepEvents && !GetBoolArg("noEventSourceSuffix");
 
 			string csvDir = GetArg("csvDir");
 			string csvFilenamesStr = GetArg("csvs", false);
@@ -128,6 +135,7 @@ namespace CSVTools
 			Console.WriteLine("");
 
 			CsvStats combinedCsvStats = new CsvStats();
+			List<CsvEvent> mergedEvents = new List<CsvEvent>();
 
 			string startEventName = GetArg("startEvent", null);
 			string metadataFilterString = GetArg("metadataFilter", null);
@@ -184,6 +192,29 @@ namespace CSVTools
 				if ( skip )
 				{
 					continue;
+				}
+
+				// Collect events before Combine() discards them (average mode). Frames are kept as-is
+				// since averaging aligns runs by frame index.
+				if (bAverage && bKeepEvents)
+				{
+					string eventSource = Path.GetFileName(csvFilename);
+					// Strip .csv / .csv.bin (case-insensitive, from the end), then sanitize so the filename
+					// can't break the CSV events column (comma), event separators (semicolon) or rows (newline).
+					if (eventSource.EndsWith(".csv.bin", StringComparison.OrdinalIgnoreCase))
+					{
+						eventSource = eventSource.Substring(0, eventSource.Length - ".csv.bin".Length);
+					}
+					else if (eventSource.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+					{
+						eventSource = eventSource.Substring(0, eventSource.Length - ".csv".Length);
+					}
+					eventSource = eventSource.Replace(' ', '_').Replace(',', '_').Replace(';', '_').Replace('\n', '_').Replace('\r', '_');
+					foreach (CsvEvent ev in srcCsvStats.Events)
+					{
+						string eventName = bEventSourceSuffix ? ev.Name + " (" + eventSource + ")" : ev.Name;
+						mergedEvents.Add(new CsvEvent(eventName, ev.Frame, ev.Timestamp));
+					}
 				}
 
 				// Add the CSV filename as the first event if we're not averaging
@@ -261,6 +292,14 @@ namespace CSVTools
 					combinedCsvStats.metaData.Values.Add("Averaged", allCsvFilenames.Count.ToString());
 					combinedCsvStats.metaData.Values.Add("SourceFiles", string.Join(";", allCsvFilenames));
 				}
+			}
+
+			if (bAverage && bKeepEvents)
+			{
+				// Combine() cleared events during averaging; write back the merged set. Sort by frame then
+				// timestamp so events on the same frame keep chronological order (keeps region begin/end pairs intact).
+				combinedCsvStats.Events.Clear();
+				combinedCsvStats.Events.AddRange(mergedEvents.OrderBy(e => e.Frame).ThenBy(e => e.Timestamp));
 			}
 
 			combinedCsvStats.ComputeAveragesAndTotal();

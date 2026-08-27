@@ -11103,6 +11103,28 @@
             Gets the Perforce changelist number. Temporary helper method for migration purposes.
             </summary>
         </member>
+        <member name="M:EpicGames.Horde.Commits.CommitId.TryGetOrder">
+             <summary>
+             Gets a numeric ordering value for this commit, or null if the id alone does not carry one.
+             </summary>
+             <remarks>
+             A Perforce commit id is a changelist number, so the value is that changelist. A
+             content-addressed id - a Lore revision signature - has no order without the stream it was
+             resolved against, and returns null here; <see cref="T:EpicGames.Horde.Commits.CommitIdWithOrder"/> overrides this to
+             return its resolved <see cref="P:EpicGames.Horde.Commits.CommitIdWithOrder.Order"/>.
+            
+             Prefer this over <see cref="M:EpicGames.Horde.Commits.CommitId.TryGetPerforceChange"/> wherever the value is used for ordering
+             or for display in a legacy numeric field. Use <see cref="M:EpicGames.Horde.Commits.CommitId.TryGetPerforceChange"/> only where
+             a genuine Perforce changelist is required, such as a Swarm URL or a shelved-change submit.
+             </remarks>
+        </member>
+        <member name="M:EpicGames.Horde.Commits.CommitId.GetOrderOrMinusOne">
+            <summary>
+            Gets the numeric ordering value for this commit, or -1 if the id alone does not carry one.
+            The order-aware counterpart of <see cref="M:EpicGames.Horde.Commits.CommitId.GetPerforceChangeOrMinusOne"/>, for the legacy
+            numeric fields on the REST responses.
+            </summary>
+        </member>
         <member name="M:EpicGames.Horde.Commits.CommitId.Equals(System.Object)">
             <inheritdoc/>
         </member>
@@ -11178,6 +11200,24 @@
             Gets the Perforce change number if the commit name is numeric, otherwise
             falls back to using the Order property.
             </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Commits.CommitIdWithOrder.TryGetOrder">
+             <inheritdoc/>
+             <remarks>
+             Reports <see cref="P:EpicGames.Horde.Commits.CommitIdWithOrder.Order"/> only when this id also names a commit. Both halves of that
+             condition are load-bearing:
+            
+             The order must be non-zero, because a real commit never has order 0 in either VCS -
+             Perforce change 0 is not a valid changelist, and a Lore revision number of 0 means "the
+             branch tip" in a request and never appears in response state. So order 0 means "no order
+             was resolved", and the id may still be a Perforce changelist by name; falling through to
+             the base implementation is what keeps that working.
+            
+             The name must be non-empty, because an empty name is not an identity, and an id in that
+             state carries an order that describes nothing. Trusting it would make the legacy numeric
+             response fields report that order where they have always reported -1 - reachable from a
+             deserialized payload whose name was null but whose order was not.
+             </remarks>
         </member>
         <member name="M:EpicGames.Horde.Commits.CommitIdWithOrder.Equals(System.Object)">
             <inheritdoc/>
