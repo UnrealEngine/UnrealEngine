@@ -1056,7 +1056,7 @@ const TResourceArray<float>& FLandscapeRenderSystem::ComputeSectionsLODForView(c
 	// Find where the CachedSectionLODValues lie (either in the persistent map, if we have a persistent view state or in the transient one) : 
 	TResourceArray<float>* CachedSectionLODValues = nullptr;
 	SectionKeyToLODValueMap* LastShadowInvalidationSectionLODValues = nullptr;
-	TArray<const FPrimitiveSceneInfo*>* PrimitivesToInvalidateForShadows = nullptr;
+	TArray<FPersistentPrimitiveIndex>* PrimitivesToInvalidateForShadows = nullptr;
 	const uint32 ViewStateKey = InView.GetViewKey();
 	if (ViewStateKey != 0)
 	{
@@ -1092,7 +1092,10 @@ const TResourceArray<float>& FLandscapeRenderSystem::ComputeSectionsLODForView(c
 				if (SectionInfo->ShouldInvalidateShadows(InView, FinalLODSectionValue, LastShadowInvalidationLODValue))
 				{
 					LastShadowInvalidationLODValue = FinalLODSectionValue;
-					PrimitivesToInvalidateForShadows->Add(SectionInfo->GetPrimitiveSceneInfo());
+					if (const FPrimitiveSceneInfo* PrimitiveSceneInfo = SectionInfo->GetPrimitiveSceneInfo())
+					{
+						PrimitivesToInvalidateForShadows->Add(PrimitiveSceneInfo->GetPersistentIndex());
+					}
 				}
 			}
 		}
@@ -1104,11 +1107,11 @@ const TResourceArray<float>& FLandscapeRenderSystem::ComputeSectionsLODForView(c
 void FLandscapeRenderSystem::PerformShadowInvalidations(UE::Renderer::Private::IShadowInvalidatingInstances& InShadowInvalidatingInstances)
 {
 	checkf(IsInRenderingThread(), TEXT("Using IShadowInvalidatingInstances is only allowed from the rendering thread!"));
-	if (TArray<const FPrimitiveSceneInfo*>* PrimitivesToInvalidateForShadows = ShadowInvalidationRequests.Find(&InShadowInvalidatingInstances))
+	if (TArray<FPersistentPrimitiveIndex>* PrimitivesToInvalidateForShadows = ShadowInvalidationRequests.Find(&InShadowInvalidatingInstances))
 	{
-		for (const FPrimitiveSceneInfo* Primitive : *PrimitivesToInvalidateForShadows)
+		for (FPersistentPrimitiveIndex PrimitiveIndex : *PrimitivesToInvalidateForShadows)
 		{
-			InShadowInvalidatingInstances.AddPrimitive(Primitive);
+			InShadowInvalidatingInstances.AddPrimitive(PrimitiveIndex);
 		}
 		ShadowInvalidationRequests.Remove(&InShadowInvalidatingInstances);
 	}

@@ -424,10 +424,13 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateVirtualShadowMapId(int32 NextVir
 	VirtualShadowMapId = NextVirtualShadowMapId;
 }
 
-void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementation::AddPrimitive(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementation::AddPrimitive(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
 {
-	FPersistentPrimitiveIndex Id = PrimitiveSceneInfo->GetPersistentIndex();
-	CacheManager.RequestInvalidation(Id);
+	// Protect against invalid IDs. Ideally the caller should validate, but because of API limitations that is not super easy.
+	if (CacheManager.Scene.PrimitiveData.IsValidIndex(PersistentPrimitiveIndex))
+	{
+		CacheManager.RequestInvalidation(PersistentPrimitiveIndex);
+	}
 }
 
 void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementation::AddInstanceRange(FPersistentPrimitiveIndex PersistentPrimitiveIndex, uint32 InstanceSceneDataOffset, uint32 NumInstanceSceneDataEntries)

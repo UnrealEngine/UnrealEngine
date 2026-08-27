@@ -31,10 +31,11 @@ public:
 	virtual ~IShadowInvalidatingInstances() = default;
 
 	/**
-	 * Add primitive for invalidation. Will add all the instances to the queue. 
+	 * Add primitive for invalidation. Will add all the instances to the queue.
+	 * Requests are processed at the next scene update and IDs for removed primitives are silently skipped.
 	 * Should be called from the render thread.
 	 */
-	virtual void AddPrimitive(const FPrimitiveSceneInfo *PrimitiveSceneInfo) = 0;
+	virtual void AddPrimitive(FPersistentPrimitiveIndex PersistentPrimitiveIndex) = 0;
 
 	/**
 	 * Add a range of instances for invalidation. 

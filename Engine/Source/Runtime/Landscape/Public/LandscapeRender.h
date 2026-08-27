@@ -24,6 +24,7 @@ LandscapeRender.h: New terrain rendering
 #include "Engine/MapBuildDataRegistry.h"
 #include "LandscapeComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "PersistentPrimitiveIndex.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
 #include "StaticMeshResources.h"
@@ -496,7 +497,7 @@ struct FLandscapeRenderSystem
 	TMap<uint32, SectionKeyToLODValueMap> PerViewStateLastShadowInvalidationSectionLODValues; // Key = view state key corresponding to the view to render, Value = see above
 
 	// List of shadow invalidations to perform this frame (because IShadowInvalidatingInstances is not parallel-render thread-safe, we have to store them temporarily and issue them on the render thread later on) :
-	TMap<UE::Renderer::Private::IShadowInvalidatingInstances*, TArray<const FPrimitiveSceneInfo*>> ShadowInvalidationRequests;
+	TMap<UE::Renderer::Private::IShadowInvalidatingInstances*, TArray<FPersistentPrimitiveIndex>> ShadowInvalidationRequests;
 
 	/** Forced LOD level which overrides the ForcedLOD level of all the sections under this LandscapeRenderSystem. */
 	int8 ForcedLODOverride;
