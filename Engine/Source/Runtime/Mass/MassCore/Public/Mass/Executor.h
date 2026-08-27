@@ -56,6 +56,8 @@ namespace UE::Mass::Executor
 	 *  Triggers tasks executing Processor (and potentially it's children) and returns the task graph event representing
 	 *  the task (the event will be "completed" once all the processors finish running).
 	 *  @param OnDoneNotification will be called after all the processors are done, just after flushing the command buffer.
+	 *  Required to be bound: it is invoked without a validity test, unlike the optional OnPreCommandFlushNotification.
+	 *  Neither notification runs if Processor dispatches no tasks.
 	 *  @param OnPreCommandFlushNotification will be called after all the processors are done, just before flushing the command buffer.
 	 */
 	UE_API FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification

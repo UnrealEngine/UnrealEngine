@@ -589,7 +589,7 @@ void FPhaseCoordinator::OnPhaseStartInternal(FPhaseState& Phase, const int32 Pha
 
 	if (PendingDynamicProcessors.IsEmpty() == false)
 	{
-		HandlePendingDynamicProcessorOperations();
+		DrainPendingDynamicProcessorOperations();
 	}
 
 	// trace by the phase's registered name - phase indices are not EMassProcessingPhase values once
@@ -864,7 +864,7 @@ void FPhaseCoordinator::RefreshDynamicProcessorSchedulingInternal(TNotNull<UMass
 	}
 }
 
-void FPhaseCoordinator::HandlePendingDynamicProcessorOperations()
+void FPhaseCoordinator::DrainPendingDynamicProcessorOperations()
 {
 	FDynamicProcessorOperation Operation;
 	while (PendingDynamicProcessors.Dequeue(Operation))

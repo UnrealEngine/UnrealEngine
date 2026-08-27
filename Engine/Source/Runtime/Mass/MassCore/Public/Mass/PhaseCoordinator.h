@@ -127,7 +127,13 @@ struct FPhaseProcessorConfigurationHelper
 
 	/**
 	 * @param DynamicProcessors processors to slot into this phase's graph - already filtered to this phase
+	 * @param InOutRemovedDynamicProcessors processors unregistered since the previous graph build. Entries this
+	 *	build consumes (removed from the merged pipeline, or already stale) get dropped from the array; entries
+	 *	not present in this phase's pipeline stay, for another phase's build to consume.
 	 * @param InExecutionFlags provide EProcessorExecutionFlags::None to let underlying code decide
+	 * @param InOutOptionalResult the previous build's solver result: its pruned-processor instances get merged
+	 *	back into the candidate set, then it is reset and repopulated with this build's result. Not optional here,
+	 *	despite the name.
 	 */
 	UE_API void Configure(TArrayView<UMassProcessor* const> DynamicProcessors
 		, TArray<TWeakObjectPtr<UMassProcessor>>& InOutRemovedDynamicProcessors
@@ -241,6 +247,10 @@ public:
 	UE_API void ExecutePhase(FPhaseHandle Phase, float DeltaTime, const FGraphEventRef& InCompletionEvent
 		, ENamedThreads::Type CurrentThread);
 
+	/**
+	 * Both accessors require Phase to be a valid handle: in builds with check macros compiled out, an invalid handle
+	 * returns a shared fallback event that is never broadcast, so delegates bound through it are silently inert.
+	 */
 	UE_API FOnPhaseEvent& GetOnPhaseStart(FPhaseHandle Phase);
 	UE_API FOnPhaseEvent& GetOnPhaseEnd(FPhaseHandle Phase);
 
@@ -355,7 +365,7 @@ protected:
 	UE_API void RegisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor, int32 PhaseIndex);
 	UE_API void UnregisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor, int32 PhaseIndex);
 	UE_API void RefreshDynamicProcessorSchedulingInternal(TNotNull<UMassProcessor*> Processor, int32 PhaseIndex);
-	UE_API void HandlePendingDynamicProcessorOperations();
+	UE_API void DrainPendingDynamicProcessorOperations();
 
 	/** Single choke point for dirtying a phase's graph build state from dynamic-processor bookkeeping indices. */
 	UE_API void MarkPhaseGraphDirty(int32 PhaseIndex);
