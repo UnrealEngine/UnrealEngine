@@ -28,6 +28,10 @@ public:
 protected:
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const override;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
+
+	// Input accepts the skeleton family (Growth / ImportedMesh / ImportedMeshLOD); output type mirrors the input.
+	virtual bool HasDynamicPins() const override { return true; }
+
 	virtual FPCGElementPtr CreateElement() const override;
 };
 
