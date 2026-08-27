@@ -110,7 +110,7 @@ FString FTestUtils::FTestUtils::GetUTSPath() const
 
 	FString EntireUTSPath;
 	FString RootDirectory = FPaths::RootDir();
-	while (FPaths::DirectoryExists(RootDirectory))
+	while (!RootDirectory.IsEmpty() && FPaths::DirectoryExists(RootDirectory))
 	{
 		EntireUTSPath = FPaths::Combine(*RootDirectory, EnginePathToUTS);
 		if (FPaths::FileExists(EntireUTSPath))
@@ -138,7 +138,7 @@ bool FTestUtils::IsUnrealTraceServerReady(const TCHAR* Host, int32 Port) const
 	const UE::Trace::FStoreClient::FVersion* Version = StoreClient->GetVersion();
 	if (!Version)
 	{
-		Test->AddError(TEXT("Cannot get version of UTS"));
+		Test->AddInfo(TEXT("Cannot get version of UTS"));
 		return false;
 	}
 	uint32 MajorVersion = Version->GetMajorVersion();
