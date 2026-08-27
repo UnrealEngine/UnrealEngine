@@ -82,8 +82,16 @@ protected:
 	UE_API void RegisterEndOfFrameUpdate(bool bInEnabled);
 
 public:
+	/** Get whether this layer is solo. */
+	UFUNCTION(BlueprintGetter)
+	UE_API bool GetIsSolo() const { return bIsSolo; }
+
+	/** Set the solo state and clear solo on sibling layers. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetIsSolo(bool bInSolo);
+
 	/** Whether or not the pass is solo. */
-	UPROPERTY()
+	UPROPERTY(BlueprintGetter = GetIsSolo, BlueprintSetter = SetIsSolo, Category = "Composite")
 	bool bIsSolo = false;
 
 #if WITH_EDITORONLY_DATA
@@ -122,4 +130,3 @@ private:
 };
 
 #undef UE_API
-

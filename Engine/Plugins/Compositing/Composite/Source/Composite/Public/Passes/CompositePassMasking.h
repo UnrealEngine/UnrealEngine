@@ -79,6 +79,14 @@ public:
 	UE_API virtual TStatId GetStatId() const override;
 	//~ End FTickableGameObject Interface
 
+	/** Get the mask texture. */
+	UFUNCTION(BlueprintGetter)
+	UE_API UTexture* GetMaskTexture() const { return MaskTexture; }
+
+	/** Set the mask texture and refresh media playback. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetMaskTexture(UTexture* InTexture);
+
 	/** Get the masking mode. */
 	UFUNCTION(BlueprintGetter)
 	UE_API ECompositeMaskingMode GetMaskingMode() const { return MaskingMode; }
@@ -118,7 +126,7 @@ private:
 
 public:
 	/** Masking texture. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture", EditCondition = "MaskingMode == ECompositeMaskingMode::Texture", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskTexture, BlueprintSetter = SetMaskTexture, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture", EditCondition = "MaskingMode == ECompositeMaskingMode::Texture", EditConditionHides))
 	TObjectPtr<UTexture> MaskTexture;
 
 	/** Color channel used as the mask source. */
@@ -249,8 +257,16 @@ public:
 	//~ End UObject Interface
 
 public:
+	/** Get the mask texture. */
+	UFUNCTION(BlueprintGetter)
+	UE_API UTexture* GetMaskTexture() const { return MaskTexture; }
+
+	/** Set the mask texture and refresh media playback. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetMaskTexture(UTexture* InTexture);
+
 	/** Masking texture. The red channel is used as the mask source (Ultimatte mattes are grayscale). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskTexture, BlueprintSetter = SetMaskTexture, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> MaskTexture;
 
 	/** Invert mask alpha. */

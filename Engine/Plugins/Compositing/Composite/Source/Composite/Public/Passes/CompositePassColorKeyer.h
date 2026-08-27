@@ -82,12 +82,36 @@ public:
 #endif
 
 public:
+	/** Get the screen type. */
+	UFUNCTION(BlueprintGetter)
+	UE_API ECompositeColorKeyerScreenType GetScreenType() const { return ScreenType; }
+
+	/** Set the screen type and reset KeyColor to the corresponding primary color. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetScreenType(ECompositeColorKeyerScreenType InValue);
+
+	/** Get the keyer source. */
+	UFUNCTION(BlueprintGetter)
+	UE_API ECompositeKeyerSource GetKeyerSource() const { return KeyerSource; }
+
+	/** Set the keyer source and refresh clean plate media playback. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetKeyerSource(ECompositeKeyerSource InValue);
+
+	/** Get the clean plate texture. */
+	UFUNCTION(BlueprintGetter)
+	UE_API UTexture* GetCleanPlate() const { return CleanPlate; }
+
+	/** Set the clean plate texture and refresh media playback. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetCleanPlate(UTexture* InValue);
+
 	/** Type of screen color (required). The keyer works best against red, green or blue backgrounds. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetScreenType, BlueprintSetter = SetScreenType, Category = "Composite")
 	ECompositeColorKeyerScreenType ScreenType;
 
 	/** Source used by the keyer to derive the screen color: either a static key color or a clean plate texture. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (PropertyGroup = "Keyer Settings"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetKeyerSource, BlueprintSetter = SetKeyerSource, Category = "Composite", meta = (PropertyGroup = "Keyer Settings"))
 	ECompositeKeyerSource KeyerSource;
 	
 	/** Static background key color.*/
@@ -98,7 +122,7 @@ public:
 	 * Clean plate background for calculating color differences per pixel, instead of the static key color.
 	 * Resolution must match the composite actor render resolution.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (PropertyGroup = "Keyer Settings", OnlyUpdateOnInteractionEnd, AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture", EditCondition = "KeyerSource == ECompositeKeyerSource::CleanPlate", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetCleanPlate, BlueprintSetter = SetCleanPlate, Category = "Composite", meta = (PropertyGroup = "Keyer Settings", OnlyUpdateOnInteractionEnd, AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture", EditCondition = "KeyerSource == ECompositeKeyerSource::CleanPlate", EditConditionHides))
 	TObjectPtr<UTexture> CleanPlate;
 
 #if WITH_EDITORONLY_DATA
@@ -261,4 +285,3 @@ namespace UE
 }
 
 #undef UE_API
-

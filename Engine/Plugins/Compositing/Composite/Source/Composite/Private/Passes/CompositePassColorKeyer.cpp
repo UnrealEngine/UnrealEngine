@@ -238,6 +238,39 @@ FCompositeCorePassProxy* UCompositePassColorKeyer::GetProxy(const UE::CompositeC
 	return Proxy;
 }
 
+void UCompositePassColorKeyer::SetScreenType(ECompositeColorKeyerScreenType InValue)
+{
+	ScreenType = InValue;
+	switch (ScreenType)
+	{
+	case ECompositeColorKeyerScreenType::Red:
+		KeyColor = FLinearColor::Red;
+		break;
+	case ECompositeColorKeyerScreenType::Green:
+		KeyColor = FLinearColor::Green;
+		break;
+	case ECompositeColorKeyerScreenType::Blue:
+		KeyColor = FLinearColor::Blue;
+		break;
+
+	default:
+		checkNoEntry();
+		break;
+	}
+}
+
+void UCompositePassColorKeyer::SetKeyerSource(ECompositeKeyerSource InValue)
+{
+	KeyerSource = InValue;
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+}
+
+void UCompositePassColorKeyer::SetCleanPlate(UTexture* InValue)
+{
+	CleanPlate = InValue;
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+}
+
 void UCompositePassColorKeyer::PostLoad()
 {
 	Super::PostLoad();
@@ -321,22 +354,7 @@ void UCompositePassColorKeyer::PostEditChangeProperty(FPropertyChangedEvent& Pro
 
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ScreenType))
 	{
-		switch (ScreenType)
-		{
-		case ECompositeColorKeyerScreenType::Red:
-			KeyColor = FLinearColor::Red;
-			break;
-		case ECompositeColorKeyerScreenType::Green:
-			KeyColor = FLinearColor::Green;
-			break;
-		case ECompositeColorKeyerScreenType::Blue:
-			KeyColor = FLinearColor::Blue;
-			break;
-
-		default:
-			checkNoEntry();
-			break;
-		}
+		SetScreenType(ScreenType);
 	}
 
 	// The clean plate source only plays while the keyer is sourcing from it; refresh on either change.

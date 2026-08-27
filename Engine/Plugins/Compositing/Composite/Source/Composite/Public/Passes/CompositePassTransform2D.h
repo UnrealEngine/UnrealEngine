@@ -91,6 +91,30 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UE_API void FlipVertical();
 
+	/** Get whether manual scaling is uniform. */
+	UFUNCTION(BlueprintGetter)
+	UE_API bool GetEnableUniformManualScale() const { return bEnableUniformManualScale; }
+
+	/** Set whether manual scaling is uniform and refresh the editor proxy from the current average. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetEnableUniformManualScale(bool InValue);
+
+	/** Get the current per-axis average, regardless of whether uniform editing is enabled. */
+	UFUNCTION(BlueprintGetter)
+	UE_API float GetUniformManualScale() const { return (ManualScale.X + ManualScale.Y) * 0.5f; }
+
+	/** Set the uniform manual scale, rescaling both axes proportionally and clamping their magnitudes. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetUniformManualScale(float InValue);
+
+	/** Get the per-axis manual scale. */
+	UFUNCTION(BlueprintGetter)
+	UE_API FVector2f GetManualScale() const { return ManualScale; }
+
+	/** Set the per-axis manual scale, clamping magnitudes while preserving flips. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetManualScale(FVector2f InValue);
+
 	/** Ensures Manual scale mode, capturing the current effective scale into ManualScale so the displayed scale is preserved. No-op if already Manual. */
 	UE_API void EnsureManualScaleMode();
 
@@ -128,7 +152,7 @@ public:
 	FIntPoint UnpadPixels;
 
 	/** When enabled, Manual mode uses a single uniform scale for both axes. Disable to scale X and Y independently. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual", EditConditionHides, DisplayName = "Uniform Scale"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetEnableUniformManualScale, BlueprintSetter = SetEnableUniformManualScale, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual", EditConditionHides, DisplayName = "Uniform Scale"))
 	bool bEnableUniformManualScale;
 
 	/**
@@ -136,11 +160,11 @@ public:
 	 * (the source of truth), so deliberately NOT Interp: keyframing this would drift from ManualScale and be
 	 * silently ignored at render time. Animate ManualScale instead.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && bEnableUniformManualScale", EditConditionHides, DisplayName = "Manual Scale"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetUniformManualScale, BlueprintSetter = SetUniformManualScale, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && bEnableUniformManualScale", EditConditionHides, DisplayName = "Manual Scale"))
 	float UniformManualScale;
 
-	/** Manual scale factor per axis. Values > 1 zoom in, values < 1 zoom out. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && !bEnableUniformManualScale", EditConditionHides))
+	/** Manual scale factor per axis. Values > 1 zoom in, values < 1 zoom out. Magnitudes are clamped by the setter and during UV scale calculation. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetManualScale, BlueprintSetter = SetManualScale, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && !bEnableUniformManualScale", EditConditionHides))
 	FVector2f ManualScale;
 
 	/** Automatically remove overscan by reading the camera's overscan value. */

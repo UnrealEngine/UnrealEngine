@@ -218,6 +218,19 @@ FBoxSphereBounds UCompositeDepthMeshComponent::CalcBounds(const FTransform& Loca
 	return FBoxSphereBounds(FBox::BuildAABB(Origin, FVector::One() * UE_LARGE_HALF_WORLD_MAX));
 }
 
+void UCompositeDepthMeshComponent::SetDepthTexture(UTexture* InValue)
+{
+	DepthTexture = InValue;
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+	UpdateMaterial();
+}
+
+void UCompositeDepthMeshComponent::SetScaleFactor(float InValue)
+{
+	ScaleFactor = InValue;
+	UpdateMaterial();
+}
+
 void UCompositeDepthMeshComponent::UpdateMaterial()
 {
 	UMaterialInterface* MaterialInterface = GetMaterial(0);

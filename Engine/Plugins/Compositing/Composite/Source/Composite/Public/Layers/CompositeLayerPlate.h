@@ -100,9 +100,11 @@ public:
 
 	/** Gets the list of primitives that are specifically included for the composite mesh actor. Differs from GetPrimitivesForActor in that
 	 * this returns an empty list if no primitives are specifically included, whereas GetPrimitivesForActor falls back to all primitives */
+	UFUNCTION(BlueprintPure, Category = "Composite")
 	UE_API TArray<UPrimitiveComponent*> GetIncludedPrimitivesForActor(TSoftObjectPtr<AActor> InActor) const;
 	
 	/** Sets whether a composite mesh actor's primitive should be included as a composite mesh primitive or not */
+	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UE_API void SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive, bool bInIncluded);
 	
 public:
@@ -119,6 +121,14 @@ public:
 	//~ End UObject Interface
 
 public:
+
+	/** Get the source plate texture, before preprocessing. */
+	UFUNCTION(BlueprintGetter)
+	UE_API UTexture* GetTexture() const { return Texture; }
+
+	/** Set the source texture and refresh media playback and projected materials. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetTexture(UTexture* InTexture);
 
 	/** Get composite meshes. */
 	UFUNCTION(BlueprintGetter)
@@ -174,7 +184,7 @@ private:
 
 public:
 	/** Media texture for compositing layer. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses="/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetTexture, BlueprintSetter = SetTexture, Category = "Composite", meta = (AllowedClasses="/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> Texture;
 
 	/**
@@ -240,6 +250,9 @@ public:
 	bool bRemoveOverscan = true;
 
 private:
+	/** Reconcile actor replacements while preserving per-actor primitive selections. Returns whether an actor was already in use. */
+	bool RefreshCompositeMeshActors(TConstArrayView<TSoftObjectPtr<AActor>> PreviousMeshes);
+
 	/** Append specifically-included primitives for InActor to OutPrimitiveComponents. Empty if none are specifically included. */
 	void AppendIncludedPrimitivesForActor(const TSoftObjectPtr<AActor>& InActor, TArray<UPrimitiveComponent*>& OutPrimitiveComponents) const;
 

@@ -249,6 +249,9 @@ public:
 	UE_API bool IsInVPRole() const;
 
 private:
+	/** Apply the same plate-mode defaults after editor or Blueprint layer-stack changes. */
+	void UpdatePlateModes();
+
 	/** Propagate rendering state changes to layers and the composite core subsystem. */
 	void PropagateStateChange(ECompositeStateChangeType ChangeType);
 
@@ -280,4 +283,3 @@ private:
 };
 
 #undef UE_API
-

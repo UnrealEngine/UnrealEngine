@@ -61,20 +61,28 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bIsSolo))
 	{
-		if (const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
+		SetIsSolo(bIsSolo);
+	}
+}
+#endif //WITH_EDITOR
+
+void UCompositeLayerBase::SetIsSolo(bool bInSolo)
+{
+	bIsSolo = bInSolo;
+	if (const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
+	{
+		for (const TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeActor->GetCompositeLayers())
 		{
-			for (const TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeActor->GetCompositeLayers())
+			if (IsValid(CompositeLayer) && CompositeLayer != this)
 			{
-				if (IsValid(CompositeLayer) && CompositeLayer != this)
-				{
-					CompositeLayer->Modify();
-					CompositeLayer->bIsSolo = false;
-				}
+#if WITH_EDITOR
+				CompositeLayer->Modify();
+#endif
+				CompositeLayer->bIsSolo = false;
 			}
 		}
 	}
 }
-#endif //WITH_EDITOR
 
 FCompositeCorePassProxy* UCompositeLayerBase::GetProxy(
 	const UE::CompositeCore::FPassInputDecl& /*InputDecl*/,
@@ -190,4 +198,3 @@ void UCompositeLayerBase::ConditionalOnEndOfFrameUpdate(UWorld* InWorld)
 		}
 	}
 }
-

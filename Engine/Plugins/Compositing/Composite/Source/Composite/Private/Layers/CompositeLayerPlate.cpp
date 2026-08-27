@@ -340,26 +340,57 @@ void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InC
 
 void UCompositeLayerPlate::SetCompositeMeshesInternal(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
-	// First, we untrack current meshes
-	UE::Composite::Private::HandleRemovedCompositeMeshes(CompositeMeshes, InCompositeMeshes, bControlMeshVisibility);
-
+	UnregisterCompositePrimitives(GetPrimitives());
+	const TArray<TSoftObjectPtr<AActor>> PreviousMeshes = MoveTemp(CompositeMeshes);
 	CompositeMeshes = MoveTemp(InCompositeMeshes);
+	RefreshCompositeMeshActors(PreviousMeshes);
+}
 
-	CompositeMeshPrimitives.Empty();
-	for (const TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
+bool UCompositeLayerPlate::RefreshCompositeMeshActors(TConstArrayView<TSoftObjectPtr<AActor>> PreviousMeshes)
+{
+	bool bRejectedActor = false;
+	for (TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
 	{
-		FCompositeMeshPrimitiveReference NewPrimitiveReference;
-		NewPrimitiveReference.CompositeMeshActor = Actor;
-
-		CompositeMeshPrimitives.Add(NewPrimitiveReference);
+		if (!Actor.IsNull() && IsCompositeMeshActorAlreadyInUse(Actor))
+		{
+			Actor.Reset();
+			bRejectedActor = true;
+		}
 	}
 
+	UE::Composite::Private::HandleRemovedCompositeMeshes(PreviousMeshes, CompositeMeshes, bControlMeshVisibility);
+	CompositeMeshPrimitives.RemoveAll([this](const FCompositeMeshPrimitiveReference& Item)
+	{
+		return !CompositeMeshes.Contains(Item.CompositeMeshActor);
+	});
+
+	for (const TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
+	{
+		if (!UE::Composite::Private::FindPrimitiveReferences(CompositeMeshPrimitives, Actor))
+		{
+			FCompositeMeshPrimitiveReference& Reference = CompositeMeshPrimitives.AddDefaulted_GetRef();
+			Reference.CompositeMeshActor = Actor;
+		}
+	}
+
+	// Apply holdout changes immediately, including removals, without waiting for the next tick.
+	TryRegisterCompositePrimitives(GetPrimitives());
 	UpdateCompositeMeshes();
+	return bRejectedActor;
 }
 
 void UCompositeLayerPlate::SetPlateMode(ECompositePlateMode InPlateMode)
 {
 	PlateMode = InPlateMode;
+	UpdateCompositeMeshes();
+}
+
+void UCompositeLayerPlate::SetTexture(UTexture* InTexture)
+{
+	TryCloseMediaProfileSource();
+	Texture = InTexture;
+	TryOpenMediaProfileSource();
+	UpdateCompositeMeshes();
 }
 
 void UCompositeLayerPlate::SetIsHoldoutEnabled(bool bInIsHoldoutEnabled)
@@ -370,6 +401,7 @@ void UCompositeLayerPlate::SetIsHoldoutEnabled(bool bInIsHoldoutEnabled)
 	{
 		UnregisterCompositePrimitives(GetPrimitives());
 	}
+	UpdateCompositeMeshes();
 }
 
 void UCompositeLayerPlate::SetControlMeshVisibility(bool bInControlMeshVisibility)
@@ -383,6 +415,7 @@ void UCompositeLayerPlate::SetControlMeshVisibility(bool bInControlMeshVisibilit
 			UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, true);
 		}
 	}
+	UpdateCompositeMeshes();
 }
 
 UTexture* UCompositeLayerPlate::GetCompositeTexture() const
@@ -454,62 +487,16 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes))
 	{
-		SetIsEnabled(bIsEnabled);
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes))
-	{
-		const bool bChangeWasRemoval = PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove
-			|| PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear;
-
-		if (bChangeWasRemoval)
+		if (RefreshCompositeMeshActors(PreEditCompositeMeshes))
 		{
-			CompositeMeshPrimitives.RemoveAll([this](const FCompositeMeshPrimitiveReference& Item)
-			{
-				return !CompositeMeshes.Contains(Item.CompositeMeshActor);
-			});
-
-			UE::Composite::Private::HandleRemovedCompositeMeshes(PreEditCompositeMeshes, CompositeMeshes, bControlMeshVisibility);
-		}
-		else
-		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd ||
-				PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet ||
-				PropertyChangedEvent.ChangeType == EPropertyChangeType::ResetToDefault)
-			{
-				const int32 AlteredIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
-				if (CompositeMeshes.IsValidIndex(AlteredIndex))
-				{
-					TSoftObjectPtr<AActor>& NewCompositeMesh = CompositeMeshes[AlteredIndex];
-
-					if (IsCompositeMeshActorAlreadyInUse(NewCompositeMesh))
-					{
-						FNotificationInfo NotifyInfo(LOCTEXT("CompositeMeshAlreadyInUse", "The composite mesh is already in use by another layer."));
-						NotifyInfo.ExpireDuration = 4.0f;
-						FSlateNotificationManager::Get().AddNotification(NotifyInfo)->SetCompletionState(SNotificationItem::CS_Fail);
-
-						NewCompositeMesh = nullptr;
-					}
-					else
-					{
-						FCompositeMeshPrimitiveReference* PrimitiveReference = UE::Composite::Private::FindPrimitiveReferences(CompositeMeshPrimitives, NewCompositeMesh);
-						if (!PrimitiveReference)
-						{
-							FCompositeMeshPrimitiveReference NewPrimitiveReference;
-							NewPrimitiveReference.CompositeMeshActor = NewCompositeMesh;
-							
-							CompositeMeshPrimitives.Add(NewPrimitiveReference);
-						}
-					}
-				}
-			}
+			FNotificationInfo NotifyInfo(LOCTEXT("CompositeMeshAlreadyInUse", "The composite mesh is already in use by another layer."));
+			NotifyInfo.ExpireDuration = 4.0f;
+			FSlateNotificationManager::Get().AddNotification(NotifyInfo)->SetCompletionState(SNotificationItem::CS_Fail);
 		}
 
 		SpawnableBindings.SyncOnPropertyChange(CompositeMeshes, GetWorld());
-
-		// Note: While relying on tick would yield the same result, we want to capture the holdout state change in transactions.
-		TryRegisterCompositePrimitives(GetPrimitives());
 
 		PreEditCompositeMeshes.Reset();
 	}
@@ -856,6 +843,11 @@ TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetIncludedPrimitivesForActor
 
 void UCompositeLayerPlate::SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive, bool bInIncluded)
 {
+	if (!IsValid(InPrimitive))
+	{
+		return;
+	}
+
 	AActor* PrimitiveOwner = InPrimitive->GetOwner();
 	if (!CompositeMeshes.Contains(PrimitiveOwner))
 	{

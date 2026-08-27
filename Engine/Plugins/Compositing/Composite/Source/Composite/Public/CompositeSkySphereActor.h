@@ -40,15 +40,23 @@ public:
 	//~ End AActor Interface
 
 	/** Sets the sky sphere texture and immediately updates the material. */
-	UFUNCTION(BlueprintCallable, Category = "Texture")
+	UFUNCTION(BlueprintSetter, Category = "Texture")
 	UE_API void SetTexture(UTexture* InTexture);
 
 	/** Returns the current sky sphere texture. */
-	UFUNCTION(BlueprintPure, Category = "Texture")
+	UFUNCTION(BlueprintGetter, Category = "Texture")
 	UE_API UTexture* GetTexture() const { return Texture; }
 
+	/** Get the texture parameter name. */
+	UFUNCTION(BlueprintGetter)
+	UE_API FName GetTextureParameterName() const { return TextureParameterName; }
+
+	/** Set the texture parameter name and immediately update the material. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetTextureParameterName(FName InValue);
+
 	/** Name of the texture parameter in the sky sphere material to receive Texture. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetTextureParameterName, BlueprintSetter = SetTextureParameterName, Category = "Texture")
 	FName TextureParameterName = TEXT("CompositeTexture");
 
 #if WITH_EDITOR
@@ -70,7 +78,7 @@ private:
 	void TryCloseMediaProfileSource();
 
 	/** Texture to drive the sky sphere material's "CompositeTexture" parameter. */
-	UPROPERTY(EditAnywhere, Category = "Texture",
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetTexture, BlueprintSetter = SetTexture, Category = "Texture",
 		meta = (AllowPrivateAccess = "true", AllowedClasses = "/Script/Engine.Texture2D,/Script/Engine.Texture2DDynamic,/Script/Engine.TextureRenderTarget2D,/Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> Texture;
 

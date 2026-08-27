@@ -17,6 +17,25 @@ namespace UE::Composite::Tests
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeColorKeyerScreenTypeTest,
+	"Composite.UnitTests.ColorKeyer.ScreenTypeSetter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCompositeColorKeyerScreenTypeTest::RunTest(const FString& Parameter)
+{
+	UCompositePassColorKeyer* Keyer = NewObject<UCompositePassColorKeyer>();
+	const ECompositeColorKeyerScreenType ScreenTypes[] = {
+		ECompositeColorKeyerScreenType::Red, ECompositeColorKeyerScreenType::Green, ECompositeColorKeyerScreenType::Blue
+	};
+	const FLinearColor Colors[] = { FLinearColor::Red, FLinearColor::Green, FLinearColor::Blue };
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(ScreenTypes); ++Index)
+	{
+		Keyer->SetScreenType(ScreenTypes[Index]);
+		TestEqual(TEXT("Changing screen type also resets the key color"), Keyer->KeyColor, Colors[Index]);
+	}
+	return true;
+}
+
 // -- Upload/download parameter structs --
 
 BEGIN_SHADER_PARAMETER_STRUCT(FColorKeyerTestUploadParameters, )
