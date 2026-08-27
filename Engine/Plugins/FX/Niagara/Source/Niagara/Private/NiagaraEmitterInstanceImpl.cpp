@@ -875,7 +875,7 @@ FBox FNiagaraEmitterInstanceImpl::InternalCalculateDynamicBounds(int32 ParticleC
 	FBox Ret;
 	Ret.Init();
 
-	const FTransform& Transform = ParentSystemInstance->GetWorldTransform();
+	const FTransform& Transform = ParentSystemInstance->GetTileRelativeTransform();
 	for (const TSharedPtr<FNiagaraBoundsCalculator>& BoundsCalculator : BoundsCalculators)
 	{
 		Ret += BoundsCalculator->CalculateBounds(Transform, *ParticleDataSet, ParticleCount);

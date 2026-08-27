@@ -148,7 +148,7 @@ void FNiagaraStatelessEmitterInstance::Init(int32 InEmitterIndex)
 	// Prepare our parameters
 	RendererBindings = EmitterData->RendererBindings;
 
-	EmitterTransforms.InitializeTransforms(IsLocalSpace(), FTransform3f(ParentSystemInstance->GetWorldTransform()));
+	EmitterTransforms.InitializeTransforms(IsLocalSpace(), FTransform3f(ParentSystemInstance->GetTileRelativeTransform()));
 
 	// Allocate and fill shader parameters
 	if (SimTarget == ENiagaraSimTarget::CPUSim)
@@ -583,7 +583,7 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 	}
 
 	// Update transforms (if needed)
-	const FTransform3f ParentTransform = FTransform3f(ParentSystemInstance->GetWorldTransform());
+	const FTransform3f ParentTransform = FTransform3f(ParentSystemInstance->GetTileRelativeTransform());
 	bNeedsShaderParametersUpdate |= EmitterTransforms.UpdateTransforms(ParentTransform);
 
 	// If CPU simulation execute immediately

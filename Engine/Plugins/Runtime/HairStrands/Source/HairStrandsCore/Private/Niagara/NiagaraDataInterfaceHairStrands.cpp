@@ -881,7 +881,7 @@ void UNiagaraDataInterfaceHairStrands::ExtractDatasAndResources(
 		Out.NumControlPoints = 0;
 		Out.GroupIndex = 0;
 		Out.LODIndex = 0;
-		Out.LocalToWorld = SystemInstance ? SystemInstance->GetWorldTransform() : FTransform::Identity;
+		Out.LocalToWorld = SystemInstance ? SystemInstance->GetWorldSpaceTransform() : FTransform::Identity;
 	}
 }
 

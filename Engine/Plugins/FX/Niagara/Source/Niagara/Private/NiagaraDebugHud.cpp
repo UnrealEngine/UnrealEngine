@@ -2940,7 +2940,7 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 
 				FSceneView* SceneView = Canvas->SceneView;
 
-				const FTransform& SystemTransform = SystemInstance->GetWorldTransform();
+				const FTransform& SystemTransform = SystemInstance->GetTileRelativeTransform();
 				const bool bParticlesLocalSpace = EmitterInstance->IsLocalSpace();
 				//const float ClipRadius = Settings.bUseParticleDisplayRadius ? 1.0f : 0.0f;
 				const float ParticleDisplayCenterRadiusSq = Settings.bUseParticleDisplayCenterRadius ? (Settings.ParticleDisplayCenterRadius * Settings.ParticleDisplayCenterRadius) : 0.0f;

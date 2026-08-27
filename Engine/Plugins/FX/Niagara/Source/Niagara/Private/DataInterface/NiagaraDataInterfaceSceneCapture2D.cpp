@@ -553,7 +553,7 @@ bool UNiagaraDataInterfaceSceneCapture2D::InitPerInstanceData(void* PerInstanceD
 	InstanceData->ChangeId = ChangeId;
 	InstanceData->UserParamBinding.Init(SystemInstance->GetInstanceParameters(), SceneCaptureUserParameter.Parameter);
 
-	const FTransform InstanceTransform = SystemInstance->GetWorldTransform();
+	const FTransform InstanceTransform = SystemInstance->GetWorldSpaceTransform();
 	const FNiagaraLWCConverter LWCConverter = SystemInstance->GetLWCConverter();
 	InstanceData->CaptureLocation	= LWCConverter.ConvertWorldToSimulationVector(InstanceTransform.GetLocation());
 	InstanceData->CaptureRotation	= FQuat4f(InstanceTransform.GetRotation());
@@ -678,7 +678,7 @@ bool UNiagaraDataInterfaceSceneCapture2D::PerInstanceTick(void* PerInstanceData,
 	// Auto update transform if required?
 	if (InstanceData->bNeedsTransformUpdate)
 	{
-		FTransform CaptureTransform = SystemInstance->GetWorldTransform();
+		FTransform CaptureTransform = SystemInstance->GetWorldSpaceTransform();
 
 		switch (AutoMoveOffsetLocationMode)
 		{

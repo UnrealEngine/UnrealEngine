@@ -738,13 +738,15 @@ void FNiagaraSystemInstance::OnPooledReuse(UWorld& NewWorld)
 {
 	World = &NewWorld;
 
-	WorldTransform = FTransform();
+	TileRelativeTransform = FTransform();
 	{
 		FRWScopeLock ScopeLock(FixedBoundsGuard, SLT_Write);
 		FixedBounds_GT.Init();
 	}
 	FixedBounds_CNC.Init();
-	PreviousLocation.Reset();
+	OverrideOwnerWorldTransform.Reset();
+	OverrideOwnerWorldVelocity.Reset();
+	PreviousTileRelativeLocation.Reset();
 
 	for (const FNiagaraEmitterInstanceRef& Emitter : Emitters)
 	{
@@ -827,15 +829,19 @@ void FNiagaraSystemInstance::Reset(EResetMode Mode)
 		}
 	}
 
-	// Update LWC Tile & WorldTransform as it may be used when data interaces create instance data
+	// Update LWC Tile & TileRelativeTransform as it may be used when data interfaces create instance data
 	LWCTile = FVector3f::ZeroVector;
-	if (USceneComponent* AttachComponent = GetAttachComponent())
+	TileRelativeTransform = FTransform();
+	PreviousTileRelativeLocation.Reset();
+
+	TOptional<FTransform> OwnerWorldTransform = GetOwnerWorldTransform();
+	if (OwnerWorldTransform.IsSet())
 	{
-		WorldTransform = AttachComponent->GetComponentToWorld();
+		TileRelativeTransform = OwnerWorldTransform.GetValue();
 		if (GetSystem()->SupportsLargeWorldCoordinates())
 		{
-			LWCTile = FLargeWorldRenderScalar::GetTileFor(AttachComponent->GetComponentLocation());
-			WorldTransform.AddToTranslation(FVector(LWCTile) * -FLargeWorldRenderScalar::GetTileSize());
+			LWCTile = FLargeWorldRenderScalar::GetTileFor(TileRelativeTransform.GetLocation());
+			TileRelativeTransform.AddToTranslation(FVector(LWCTile) * -FLargeWorldRenderScalar::GetTileSize());
 		}
 	}
 
@@ -1341,7 +1347,7 @@ FTransform FNiagaraSystemInstance::GetLWCSimToWorld(bool bLocalSpaceEmitter) con
 	FTransform SimToWorld;
 	if (bLocalSpaceEmitter)
 	{
-		SimToWorld = WorldTransform;
+		SimToWorld = TileRelativeTransform;
 	}
 	SimToWorld.AddToTranslation(FVector(LWCTile) * FLargeWorldRenderScalar::GetTileSize());
 	return SimToWorld;
@@ -1380,10 +1386,10 @@ void FNiagaraSystemInstance::UpdateLWCTile(const FVector3f& InLWCTile, FNiagaraD
 	const FVector LWCTileShift = FVector(TileDifference) * UE_LWC_RENDER_TILE_SIZE;
 	const FVector3f TileShift(LWCTileShift);
 
-	WorldTransform.AddToTranslation(LWCTileShift);
-	if (PreviousLocation.IsSet())
+	TileRelativeTransform.AddToTranslation(LWCTileShift);
+	if (PreviousTileRelativeLocation.IsSet())
 	{
-		PreviousLocation = PreviousLocation.GetValue() + LWCTileShift;
+		PreviousTileRelativeLocation = PreviousTileRelativeLocation.GetValue() + LWCTileShift;
 	}
 
 	for (FNiagaraOwnerParameters& Parameters : OwnerParameters)
@@ -1420,6 +1426,63 @@ FNiagaraWorldManager* FNiagaraSystemInstance::GetWorldManager() const
 {
 	check(World);
 	return FNiagaraWorldManager::Get(World);
+}
+
+FTransform FNiagaraSystemInstance::GetWorldSpaceTransform() const
+{
+	FTransform SimToWorld = TileRelativeTransform;
+	SimToWorld.AddToTranslation(FVector(LWCTile) * FLargeWorldRenderScalar::GetTileSize());
+	return SimToWorld;
+}
+
+FVector FNiagaraSystemInstance::GetWorldSpaceLocation() const
+{
+	return TileRelativeTransform.GetTranslation() + (FVector(LWCTile) * FLargeWorldRenderScalar::GetTileSize());
+}
+
+TOptional<FVector> FNiagaraSystemInstance::GetOwnerWorldLocation() const
+{
+	if (OverrideOwnerWorldTransform.IsSet())
+	{
+		return OverrideOwnerWorldTransform->GetLocation();
+	}
+	else if (USceneComponent* AttachComponent = GetAttachComponent())
+	{
+		return AttachComponent->GetComponentLocation();
+	}
+
+	return TOptional<FVector>();
+}
+
+TOptional<FTransform> FNiagaraSystemInstance::GetOwnerWorldTransform() const
+{
+	if (OverrideOwnerWorldTransform.IsSet())
+	{
+		return OverrideOwnerWorldTransform.GetValue();
+	}
+	else if (USceneComponent* AttachComponent = GetAttachComponent())
+	{
+		return AttachComponent->GetComponentToWorld();
+	}
+
+	return TOptional<FTransform>();
+}
+
+TOptional<FVector> FNiagaraSystemInstance::GetOwnerVelocity() const
+{
+	if (OverrideOwnerWorldVelocity.IsSet())
+	{
+		return OverrideOwnerWorldVelocity.GetValue();
+	}
+	else if (USceneComponent* AttachComponent = GetAttachComponent())
+	{
+		if (AActor* OwnerActor = AttachComponent->GetOwner())
+		{
+			return OwnerActor->GetVelocity();
+		}
+	}
+
+	return TOptional<FVector>();
 }
 
 bool FNiagaraSystemInstance::RequiresGlobalDistanceField() const
@@ -1978,7 +2041,7 @@ float FNiagaraSystemInstance::GetLODDistance()
 	}
 
 	check(World);
-	const FVector EffectLocation = WorldTransform.GetLocation() + (FVector(LWCTile) * FLargeWorldRenderScalar::GetTileSize());
+	const FVector EffectLocation = TileRelativeTransform.GetLocation() + (FVector(LWCTile) * FLargeWorldRenderScalar::GetTileSize());
 	LODDistance = DefaultLODDistance;
 
 	// truncation to float here with precision loss seems ok for LOD distance
@@ -2098,35 +2161,44 @@ void FNiagaraSystemInstance::SetTickBehavior(ENiagaraTickBehavior NewTickBehavio
 
 void FNiagaraSystemInstance::TickInstanceParameters_GameThread(float DeltaSeconds)
 {
-	// If we're associated with a scene component, update our cached transform (otherwise, assume it was previously set externally)
-	if (USceneComponent* AttachComponent = GetAttachComponent())
+	// update our cached transform (otherwise, assume it was previously set externally)
+	TOptional<FTransform> OwnerWorldTransform = GetOwnerWorldTransform();
+	if (OwnerWorldTransform.IsSet())
 	{
-		WorldTransform = AttachComponent->GetComponentToWorld();
-		WorldTransform.AddToTranslation(FVector(LWCTile) * -FLargeWorldRenderScalar::GetTileSize());
+		TileRelativeTransform = OwnerWorldTransform.GetValue();
+		TileRelativeTransform.AddToTranslation(FVector(LWCTile) * -FLargeWorldRenderScalar::GetTileSize());
 
-		const FVector CurrentLocation = WorldTransform.GetLocation();
+		const FVector CurrentLocation = TileRelativeTransform.GetLocation();
 		if (DeltaSeconds > 0.0f)
 		{
 			if (FMath::IsNearlyZero(Age) && !System->IsInitialOwnerVelocityFromActor())
 			{
 				GatheredInstanceParameters.Velocity = FVector::ZeroVector;
 			}
-			else if (PreviousLocation.IsSet())
+			else if (PreviousTileRelativeLocation.IsSet())
 			{
-				GatheredInstanceParameters.Velocity = (CurrentLocation - PreviousLocation.GetValue()) / DeltaSeconds;
+				GatheredInstanceParameters.Velocity = (CurrentLocation - PreviousTileRelativeLocation.GetValue()) / DeltaSeconds;
 			}
-			else if (AActor* OwnerActor = AttachComponent->GetOwner())
+			else
 			{
-				GatheredInstanceParameters.Velocity = OwnerActor->GetVelocity();
+				TOptional<FVector> OwnerVelocity = GetOwnerVelocity();
+				if (OwnerVelocity.IsSet())
+				{
+					GatheredInstanceParameters.Velocity = OwnerVelocity.GetValue();
+				}
+				else
+				{
+					GatheredInstanceParameters.Velocity = FVector::ZeroVector;
+				}
 			}
 		}
-		PreviousLocation = CurrentLocation;
+		PreviousTileRelativeLocation = CurrentLocation;
 	}
 	else
 	{
 		GatheredInstanceParameters.Velocity = FVector::ZeroVector;
 	}
-	GatheredInstanceParameters.ComponentTrans = WorldTransform;
+	GatheredInstanceParameters.ComponentTrans = TileRelativeTransform;
 
 	GatheredInstanceParameters.EmitterCount = Emitters.Num();
 	GatheredInstanceParameters.DeltaSeconds = DeltaSeconds;
@@ -2437,10 +2509,9 @@ void FNiagaraSystemInstance::SimCacheTick_GameThread(UNiagaraSimCache* SimCache,
 		return;
 	}
 
-	TOptional<FTransform> OwnerTransform;
-	if (USceneComponent* AttachComponent = GetAttachComponent())
+	TOptional<FTransform> OwnerTransform = GetOwnerWorldTransform();
+	if (OwnerTransform.IsSet())
 	{
-		OwnerTransform = AttachComponent->GetComponentToWorld();
 		OwnerTransform->AddToTranslation(FVector(LWCTile) * -FLargeWorldRenderScalar::GetTileSize());
 	}
 
@@ -2451,7 +2522,7 @@ void FNiagaraSystemInstance::SimCacheTick_GameThread(UNiagaraSimCache* SimCache,
 		// World space emitters will also move on transform change, which doesn't match uncached but is matches how it would change on next tick
 		// Local space emitter do not need to update since they will automatically move.
 		// Note: We could expose this as an option when using a sim cache if we desire more control
-		if (!SimCache->IsRebaseEnabled() || !OwnerTransform.IsSet() || WorldTransform.Equals(*OwnerTransform))
+		if (!SimCache->IsRebaseEnabled() || !OwnerTransform.IsSet() || TileRelativeTransform.Equals(*OwnerTransform))
 		{
 			return;
 		}
@@ -2462,7 +2533,7 @@ void FNiagaraSystemInstance::SimCacheTick_GameThread(UNiagaraSimCache* SimCache,
 
 	if (OwnerTransform.IsSet())
 	{
-		WorldTransform = OwnerTransform.GetValue();
+		TileRelativeTransform = OwnerTransform.GetValue();
 	}
 
 	// We still need to tick the override parameters as these might pass through to material bindings

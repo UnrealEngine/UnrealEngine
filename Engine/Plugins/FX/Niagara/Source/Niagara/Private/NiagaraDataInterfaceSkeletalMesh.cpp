@@ -2456,7 +2456,7 @@ FTransform FNDISkeletalMesh_InstanceData::CalculateComponentTransform(FNiagaraSy
 	}
 	else
 	{
-		return SystemInstance->GetWorldTransform();
+		return SystemInstance->GetTileRelativeTransform();
 	}
 }
 

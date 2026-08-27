@@ -198,7 +198,8 @@ bool UNiagaraDataInterfaceVelocityGrid::PerInstanceTick(void* PerInstanceData, F
 	bool RequireReset = false;
 	if (InstanceData)
 	{
-		InstanceData->WorldTransform = SystemInstance->GetWorldTransform().ToMatrixWithScale();
+		InstanceData->WorldTransform = SystemInstance->GetTileRelativeTransform().ToMatrixWithScale();
+		InstanceData->WorldInverse = InstanceData->WorldTransform.Inverse();
 
 		if (InstanceData->NeedResize)
 		{

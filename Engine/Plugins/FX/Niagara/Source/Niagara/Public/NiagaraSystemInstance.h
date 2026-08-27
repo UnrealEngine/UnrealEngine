@@ -465,10 +465,38 @@ public:
 	/** True when a data interface constrains the tick group; the result can change as its sources resolve. */
 	bool HasDataInterfaceTickDependencies() const { return bDataInterfacesHaveTickPrereqs || bDataInterfacesHaveTickPostreqs; }
 
-	/** Gets the current world transform of the system */
-	inline const FTransform& GetWorldTransform() const { return WorldTransform; }
-	/** Sets the world transform */
-	inline void SetWorldTransform(const FTransform& InTransform) { WorldTransform = InTransform; }
+	UE_DEPRECATED(6.0, "Renamed to GetTileRelativeTransform().  If you want to include LWC tile into the result use GetWorldSpaceTransform().")
+	inline const FTransform& GetWorldTransform() const { return TileRelativeTransform; }
+
+	UE_DEPRECATED(6.0, "Renamed to SetTileRelativeTransform().")
+	inline void SetWorldTransform(const FTransform& InTransform) { TileRelativeTransform = InTransform; }
+
+	/** Gets the current transform of the system - relative to the LWC tile. */
+	inline const FTransform& GetTileRelativeTransform() const { return TileRelativeTransform; }
+
+	/** Sets the current transform of the system - relative to the LWC tile. */
+	inline void SetTileRelativeTransform(const FTransform& InTransform) { TileRelativeTransform = InTransform; }
+
+	/** Gets the current transform of the system - including LWC tile. */
+	NIAGARA_API FTransform GetWorldSpaceTransform() const;
+
+	/** Gets the current location of the system - including LWC tile. */
+	NIAGARA_API FVector GetWorldSpaceLocation() const;
+
+	/** Gets the owner's world space transform, or the override (if one exists). */
+	NIAGARA_API TOptional<FTransform> GetOwnerWorldTransform() const;
+
+	/** Applies an override for the world transform of the system overriding the value from any AttachComponent */
+	inline void ApplyOverrideOwnerWorldTransform(const FTransform& InTransform) { OverrideOwnerWorldTransform = InTransform; }
+
+	/** Applies an override for the world velocity of the system overriding the value from any AttachComponent */
+	inline void ApplyOverrideOwnerWorldVelocity(const FVector& InVelocity) { OverrideOwnerWorldVelocity = InVelocity; }
+
+	/** Returns the owner's world space location (or the override if one is provided) */
+	NIAGARA_API TOptional<FVector> GetOwnerWorldLocation() const;
+
+	/** Returns the owner's world space velocity (or the override if one is provided) */
+	NIAGARA_API TOptional<FVector> GetOwnerVelocity() const;
 
 	int32 GetSystemInstanceIndex() const 
 	{
@@ -529,8 +557,17 @@ private:
 	TWeakObjectPtr<USceneComponent> WeakAttachComponent;
 	TUniquePtr<INiagaraSceneComponentUtils> SceneComponentUtils;
 
-	FTransform WorldTransform;
-	TOptional<FVector> PreviousLocation;
+	/** The owner's transform, rebased onto LWCTile. See GetTileRelativeTransform. */
+	FTransform TileRelativeTransform;
+
+	/** World space transform supplied by an owner to override the attach component, if any. See ApplyOverrideOwnerWorldTransform. */
+	TOptional<FTransform> OverrideOwnerWorldTransform;
+
+	/** World space velocity supplied by an owner to override the attach component, if any. See ApplyOverrideOwnerWorldVelocity. */
+	TOptional<FVector> OverrideOwnerWorldVelocity;
+
+	/** Previous tick's location, in the same tile relative space as TileRelativeTransform. Shifted by UpdateLWCTile. */
+	TOptional<FVector> PreviousTileRelativeLocation;
 
 	/** The age of the System instance. */
 	float Age;

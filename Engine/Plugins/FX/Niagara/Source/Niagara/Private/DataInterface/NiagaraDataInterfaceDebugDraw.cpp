@@ -466,17 +466,18 @@ struct FNDIDebugDrawInstanceData_GameThread
 			ENiagaraCoordinateSpace SourceSpaceConcrete = GetConcreteSource(bVectorWasSet, SourceSpace);
 			ENiagaraCoordinateSpace DestSpaceConcrete = GetConcreteSource(true, DestSpace);
 
-			// We are always going to world, so if wer'e already world, just do nothing.
 			if (SourceSpaceConcrete == DestSpaceConcrete)
+			{
 				return;
+			}
 
 			if (SourceSpaceConcrete == ENiagaraCoordinateSpace::Local && DestSpaceConcrete == ENiagaraCoordinateSpace::World)
 			{
-				Vector = (FVector3f)SystemInstance->GetWorldTransform().TransformVector((FVector)Vector);	// LWC_TODO: Precision Loss
+				Vector = (FVector3f)SystemInstance->GetTileRelativeTransform().TransformVector((FVector)Vector);	// LWC_TODO: Precision Loss
 			}
 			else if (SourceSpaceConcrete == ENiagaraCoordinateSpace::World && DestSpaceConcrete == ENiagaraCoordinateSpace::Local)
 			{
-				Vector = (FVector3f)SystemInstance->GetWorldTransform().InverseTransformVector((FVector)Vector);	// LWC_TODO: Precision Loss
+				Vector = (FVector3f)SystemInstance->GetTileRelativeTransform().InverseTransformVector((FVector)Vector);	// LWC_TODO: Precision Loss
 			}
 			else
 			{
@@ -489,17 +490,18 @@ struct FNDIDebugDrawInstanceData_GameThread
 			ENiagaraCoordinateSpace SourceSpaceConcrete = GetConcreteSource(bVectorWasSet, SourceSpace);
 			ENiagaraCoordinateSpace DestSpaceConcrete = GetConcreteSource(true, DestSpace);
 
-			// We are always going to world, so if wer'e already world, just do nothing.
 			if (SourceSpaceConcrete == DestSpaceConcrete)
+			{
 				return;
+			}
 
 			if (SourceSpaceConcrete == ENiagaraCoordinateSpace::Local && DestSpaceConcrete == ENiagaraCoordinateSpace::World)
 			{
-				Vector = (FVector3f)SystemInstance->GetWorldTransform().GetScale3D() * Vector;
+				Vector = (FVector3f)SystemInstance->GetTileRelativeTransform().GetScale3D() * Vector;
 			}
 			else if (SourceSpaceConcrete == ENiagaraCoordinateSpace::World && DestSpaceConcrete == ENiagaraCoordinateSpace::Local)
 			{
-				Vector = Vector / (FVector3f)SystemInstance->GetWorldTransform().GetScale3D();
+				Vector = Vector / (FVector3f)SystemInstance->GetTileRelativeTransform().GetScale3D();
 			}
 			else
 			{
@@ -512,17 +514,18 @@ struct FNDIDebugDrawInstanceData_GameThread
 			ENiagaraCoordinateSpace SourceSpaceConcrete = GetConcreteSource(bPointWasSet, SourceSpace);
 			ENiagaraCoordinateSpace DestSpaceConcrete = GetConcreteSource(true, DestSpace);
 
-			// We are always going to world, so if wer'e already world, just do nothing.
 			if (SourceSpaceConcrete == DestSpaceConcrete)
+			{
 				return;
+			}
 
 			if (SourceSpaceConcrete == ENiagaraCoordinateSpace::Local && DestSpaceConcrete == ENiagaraCoordinateSpace::World)
 			{
-				Point = (FVector3f)SystemInstance->GetWorldTransform().TransformPosition((FVector)Point);	// LWC_TODO: Precision Loss
+				Point = (FVector3f)SystemInstance->GetTileRelativeTransform().TransformPosition((FVector)Point);	// LWC_TODO: Precision Loss
 			}
 			else if (SourceSpaceConcrete == ENiagaraCoordinateSpace::World && DestSpaceConcrete == ENiagaraCoordinateSpace::Local)
 			{
-				Point = (FVector3f)SystemInstance->GetWorldTransform().InverseTransformPosition((FVector)Point);	// LWC_TODO: Precision Loss
+				Point = (FVector3f)SystemInstance->GetTileRelativeTransform().InverseTransformPosition((FVector)Point);	// LWC_TODO: Precision Loss
 			}
 			else
 			{
@@ -535,17 +538,18 @@ struct FNDIDebugDrawInstanceData_GameThread
 			ENiagaraCoordinateSpace SourceSpaceConcrete = GetConcreteSource(bRotationWasSet, SourceSpace);
 			ENiagaraCoordinateSpace DestSpaceConcrete = GetConcreteSource(true, DestSpace);
 
-			// We are always going to world, so if wer'e already world, just do nothing.
 			if (SourceSpaceConcrete == DestSpaceConcrete)
+			{
 				return;
+			}
 
 			if (SourceSpaceConcrete == ENiagaraCoordinateSpace::Local && DestSpaceConcrete == ENiagaraCoordinateSpace::World)
 			{
-				Quat = (FQuat4f)SystemInstance->GetWorldTransform().Rotator().Quaternion() * Quat;
+				Quat = (FQuat4f)SystemInstance->GetTileRelativeTransform().Rotator().Quaternion() * Quat;
 			}
 			else if (SourceSpaceConcrete == ENiagaraCoordinateSpace::World && DestSpaceConcrete == ENiagaraCoordinateSpace::Local)
 			{
-				Quat = (FQuat4f)SystemInstance->GetWorldTransform().Rotator().GetInverse().Quaternion() * Quat;
+				Quat = (FQuat4f)SystemInstance->GetTileRelativeTransform().Rotator().GetInverse().Quaternion() * Quat;
 			}
 			else
 			{

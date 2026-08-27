@@ -363,7 +363,7 @@ bool UNiagaraDataInterfaceWater::PerInstanceTick(void* PerInstanceData, FNiagara
 		// Note: we do this here rather than in Init as the system might be auto activate and the user parameter not set until after the spawn
 		if (SourceBodyComponent.IsNull() && InstData->bFindClosestBody)
 		{
-			const FVector QueryLocation = SystemInstance->GetWorldTransform().GetTranslation();
+			const FVector QueryLocation = SystemInstance->GetWorldSpaceLocation();
 			InstData->WaterBodyComponent = NDIWaterPrivate::FindClosestWaterBody(SystemInstance->GetWorld(), QueryLocation);
 		}
 		else
@@ -388,7 +388,7 @@ bool UNiagaraDataInterfaceWater::PerInstanceTick(void* PerInstanceData, FNiagara
 	{
 		if (UWaterBodyComponent* WaterBodyComponent = InstData->WaterBodyComponent.Get())
 		{
-			const FVector QueryLocation = SystemInstance->GetWorldTransform().GetTranslation();
+			const FVector QueryLocation = SystemInstance->GetWorldSpaceLocation();
 			const EWaterBodyQueryFlags QueryFlags = EWaterBodyQueryFlags::ComputeDepth;
 
 			const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult = WaterBodyComponent->TryQueryWaterInfoClosestToWorldLocation(QueryLocation, QueryFlags);

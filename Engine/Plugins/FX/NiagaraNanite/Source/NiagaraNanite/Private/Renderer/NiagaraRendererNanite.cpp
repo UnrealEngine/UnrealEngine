@@ -708,13 +708,13 @@ void FNiagaraRendererNanite::PostSystemTick_GameThread(const UNiagaraRendererPro
 	// GPU instances are expected to be in LWC space, CPU instances are relative to the component
 	if (bUpdateInstancesOnCPU)
 	{
-		UpdateContext.SimulationToComponent			= bUseLocalSpace ? FTransform3f::Identity : FTransform3f(SystemInstance->GetWorldTransform().Inverse());
-		UpdateContext.PreviousSimulationToComponent = bUseLocalSpace ? FTransform3f::Identity : FTransform3f(SystemInstance->GetWorldTransform().Inverse());
+		UpdateContext.SimulationToComponent			= bUseLocalSpace ? FTransform3f::Identity : FTransform3f(SystemInstance->GetTileRelativeTransform().Inverse());
+		UpdateContext.PreviousSimulationToComponent = bUseLocalSpace ? FTransform3f::Identity : FTransform3f(SystemInstance->GetTileRelativeTransform().Inverse());
 	}
 	else
 	{
-		UpdateContext.SimulationToComponent			= bUseLocalSpace ? FTransform3f(SystemInstance->GetWorldTransform()) : FTransform3f::Identity;
-		UpdateContext.PreviousSimulationToComponent	= bUseLocalSpace ? FTransform3f(SystemInstance->GetWorldTransform()) : FTransform3f::Identity;
+		UpdateContext.SimulationToComponent			= bUseLocalSpace ? FTransform3f(SystemInstance->GetTileRelativeTransform()) : FTransform3f::Identity;
+		UpdateContext.PreviousSimulationToComponent	= bUseLocalSpace ? FTransform3f(SystemInstance->GetTileRelativeTransform()) : FTransform3f::Identity;
 	}
 
 	const TOptional<int32> DefaultMeshIndex	= ParameterStore.GetParameterOptionalValue<int32>(RendererProperties->MeshIndexBinding.GetParamMapBindableVariable());

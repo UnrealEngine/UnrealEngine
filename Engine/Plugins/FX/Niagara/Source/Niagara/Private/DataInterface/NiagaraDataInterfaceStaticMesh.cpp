@@ -760,7 +760,7 @@ namespace NDIStaticMeshLocal
 
 		void UpdateTransforms(UObject* Component, FNiagaraSystemInstance* SystemInstance)
 		{
-			SystemInstanceWorldTransform = SystemInstance->GetWorldTransform();
+			SystemInstanceWorldTransform = SystemInstance->GetTileRelativeTransform();
 			LWCTileOffset = FVector(SystemInstance->GetLWCTile()) * -FLargeWorldRenderScalar::GetTileSize();
 
 			FTransform ComponentTransform;
@@ -770,8 +770,8 @@ namespace NDIStaticMeshLocal
 				{
 					ComponentTransform = ISMTransforms[InstanceIndex];
 				}
-				OwnerToMeshVector = FVector3f(ComponentTransform.GetLocation() - SystemInstanceWorldTransform.GetLocation());
 				ComponentTransform.AddToTranslation(LWCTileOffset);
+				OwnerToMeshVector = FVector3f(ComponentTransform.GetLocation() - SystemInstanceWorldTransform.GetLocation());
 			}
 			else
 			{
@@ -803,11 +803,19 @@ namespace NDIStaticMeshLocal
 
 		void UpdateTransformsInstanceIndexChanged()
 		{
-			FTransform ComponentTransform = ISMTransforms.IsValidIndex(InstanceIndex) ? ISMTransforms[InstanceIndex] : SystemInstanceWorldTransform;
-
-			OwnerToMeshVector = FVector3f(ComponentTransform.GetLocation() - SystemInstanceWorldTransform.GetLocation());
-			ComponentTransform.AddToTranslation(LWCTileOffset);
-
+			FTransform ComponentTransform;
+			if (ISMTransforms.IsValidIndex(InstanceIndex))
+			{
+				ComponentTransform = ISMTransforms[InstanceIndex];
+				ComponentTransform.AddToTranslation(LWCTileOffset);
+				OwnerToMeshVector = FVector3f(ComponentTransform.GetLocation() - SystemInstanceWorldTransform.GetLocation());
+			}
+			else
+			{
+				ComponentTransform = SystemInstanceWorldTransform;
+				OwnerToMeshVector = FVector3f::ZeroVector;
+			}
+			
 			Transform = ComponentTransform.ToMatrixWithScale();
 			TransformInverseTransposed = ComponentTransform.Inverse().ToMatrixWithScale().GetTransposed();
 			Rotation = FQuat4f(ComponentTransform.GetRotation());
