@@ -4,6 +4,7 @@
 
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMModel/RigVMControllerActions.h"
+#include "RigVMStringUtils.h"
 #include "RigVMUserWorkflowRegistry.h"
 #include "RigVMHost.h"
 #include "RigVMBlueprintLegacy.h"
@@ -485,7 +486,7 @@ FString URigVMUnitNode::GetStructDefaultValue() const
 		FString PinDefaultValue = Pin->GetDefaultValue();
 		if (Pin->IsStringType())
 		{
-			PinDefaultValue = TEXT("\"") + PinDefaultValue + TEXT("\"");
+			PinDefaultValue = RigVMStringUtils::QuoteDefaultValue(PinDefaultValue);
 		}
 		else if (PinDefaultValue.IsEmpty() || PinDefaultValue == TEXT("()"))
 		{

@@ -57,6 +57,14 @@ namespace RigVMStringUtils
 	// Splits the default value into name-value pairs
 	RIGVM_API TArray<FString> SplitDefaultValue(const FString& InDefaultValue);
 
+	// Wraps a string default value in the quotes expected by ImportText, escaping the content.
+	// FParse::QuotedString stops at a raw quote, newline or carriage return, so a value carrying any
+	// of those has to be escaped or the token cannot be read back.
+	RIGVM_API FString QuoteDefaultValue(const FString& InDefaultValue);
+
+	// Reverses QuoteDefaultValue - removes the delimiting quotes and unescapes the content
+	RIGVM_API FString UnquoteDefaultValue(const FString& InDefaultValue);
+
 	// Sanitizes a name as per ruleset
 	RIGVM_API void SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace, int32 InMaxNameLength);
 }

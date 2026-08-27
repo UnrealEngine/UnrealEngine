@@ -21492,14 +21492,7 @@ void URigVMController::PostProcessDefaultValue(const URigVMPin* Pin, FString& Ou
 	}
 	else if (Pin->IsStringType())
 	{
-		while (OutDefaultValue.StartsWith(TEXT("\"")))
-		{
-			OutDefaultValue = OutDefaultValue.RightChop(1);
-		}
-		while (OutDefaultValue.EndsWith(TEXT("\"")))
-		{
-			OutDefaultValue = OutDefaultValue.LeftChop(1);
-		}
+		OutDefaultValue = RigVMStringUtils::UnquoteDefaultValue(OutDefaultValue);
 		if(OutDefaultValue.IsEmpty() && Pin->GetCPPType() == RigVMTypeUtils::FNameType)
 		{
 			OutDefaultValue = FName(NAME_None).ToString();

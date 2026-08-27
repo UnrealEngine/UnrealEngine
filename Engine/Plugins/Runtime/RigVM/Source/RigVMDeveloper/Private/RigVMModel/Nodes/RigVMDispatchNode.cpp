@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
+#include "RigVMStringUtils.h"
 #include "RigVMUserWorkflowRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatchNode)
@@ -283,7 +284,7 @@ FString URigVMDispatchNode::GetFactoryDefaultValue() const
 		FString PinDefaultValue = Pin->GetDefaultValue();
 		if (Pin->IsStringType())
 		{
-			PinDefaultValue = TEXT("\"") + PinDefaultValue + TEXT("\"");
+			PinDefaultValue = RigVMStringUtils::QuoteDefaultValue(PinDefaultValue);
 		}
 		else if (PinDefaultValue.IsEmpty() || PinDefaultValue == TEXT("()"))
 		{

@@ -1054,7 +1054,7 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 				FString ElementDefaultValue = SubPin->GetDefaultValue(InOverride, bAdaptValueForPinType);
 				if (SubPin->IsStringType())
 				{
-					ElementDefaultValue = TEXT("\"") + ElementDefaultValue + TEXT("\"");
+					ElementDefaultValue = RigVMStringUtils::QuoteDefaultValue(ElementDefaultValue);
 				}
 
 				ElementDefaultValues.Add(ElementDefaultValue);
@@ -1104,7 +1104,7 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 					FString MemberDefaultValue = SubPin->GetDefaultValue(InOverride, bAdaptValueForPinType);
 					if (SubPin->IsStringType() && !MemberDefaultValue.IsEmpty())
 					{
-						MemberDefaultValue = TEXT("\"") + MemberDefaultValue + TEXT("\"");
+						MemberDefaultValue = RigVMStringUtils::QuoteDefaultValue(MemberDefaultValue);
 					}
 					else if (MemberDefaultValue.IsEmpty() || MemberDefaultValue == TEXT("()"))
 					{
