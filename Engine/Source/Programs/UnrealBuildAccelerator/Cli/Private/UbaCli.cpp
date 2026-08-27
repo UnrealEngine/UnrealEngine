@@ -126,12 +126,6 @@ namespace uba
 		logger.Info(TC("   -httpport=<port>        Port the cacheproxy web server listens on (default: 8080)"));
 		logger.Info(TC("   -decompress=<file>      Decompress a compressed file in-place"));
 		logger.Info(TC(""));
-		logger.Info(TC("  CoordinatorOptions (if coordinator set):"));
-		logger.Info(TC("   -uri=<address>          Uri to coordinator"));
-		logger.Info(TC("   -pool=<name>            Name of helper pool inside coordinator"));
-		logger.Info(TC("   -oidc=<name>            Name of oidc"));
-		logger.Info(TC("   -maxcores=<number>      Max number of cores that will be asked for from coordinator"));
-		logger.Info(TC(""));
 		logger.Info(TC("  If <executable> is a .yaml-file UbaCli creates a scheduler to execute commands from the yaml file instead"));
 		logger.Info(TC("  If <executable> is \"speedtest\" then a network speed test will be performed"));
 
@@ -319,7 +313,6 @@ namespace uba
 		StringBuffer<128> cacheHost;
 		TString crypto;
 		TString coordinatorName;
-		TString coordinatorPool;
 		u32 maxWorkerCount = 0;
 		u16 port = DefaultPort;
 		u16 cachePort = DefaultCachePort;
@@ -411,19 +404,6 @@ namespace uba
 					if (value.IsEmpty())
 						return PrintHelp(TC("-coordinator needs a value"));
 					coordinatorName = value.data;
-				}
-				else if (name.Equals(TCV("-pool")))
-				{
-					if (value.IsEmpty())
-						return PrintHelp(TC("-pool needs a value"));
-					coordinatorPool = value.data;
-				}
-				else if (name.Equals(TCV("-maxcores")))
-				{
-					if (value.IsEmpty())
-						return PrintHelp(TC("-maxcores needs a value"));
-					if (!value.Parse(coordinatorMaxCoreCount))
-						return PrintHelp(TC("Invalid value for -maxcores"));
 				}
 				else if (name.Equals(TCV("-workdir")))
 				{
