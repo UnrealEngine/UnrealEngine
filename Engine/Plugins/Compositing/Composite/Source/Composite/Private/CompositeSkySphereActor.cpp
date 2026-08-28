@@ -110,6 +110,12 @@ void ACompositeSkySphereActor::UpdateMaterial()
 	}
 }
 
+void ACompositeSkySphereActor::SetTextureParameterName(FName InValue)
+{
+	TextureParameterName = InValue;
+	UpdateMaterial();
+}
+
 void ACompositeSkySphereActor::SetTexture(UTexture* InTexture)
 {
 	TryCloseMediaProfileSource();

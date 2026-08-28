@@ -264,6 +264,18 @@ void UCompositePassMasking::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UCompositePassMasking::SetMaskTexture(UTexture* InTexture)
+{
+	MaskTexture = InTexture;
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+}
+
+void UCompositePassUltimatteMasking::SetMaskTexture(UTexture* InTexture)
+{
+	MaskTexture = InTexture;
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+}
+
 void UCompositePassMasking::SetMaskingMode(ECompositeMaskingMode InMaskingMode)
 {
 	if (MaskingMode == InMaskingMode)
@@ -289,6 +301,8 @@ void UCompositePassMasking::SetMaskingMode(ECompositeMaskingMode InMaskingMode)
 	{
 		UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
 	}
+
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositePassMasking::GetMaskActors() const
@@ -482,8 +496,7 @@ void UCompositePassMasking::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	}
 
 	// The mask texture source only plays in Texture mode; refresh on either the texture or the mode changing.
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskTexture)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskingMode))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskTexture))
 	{
 		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 	}

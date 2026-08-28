@@ -177,12 +177,10 @@ UCompositePassTransform2D::UCompositePassTransform2D(const FObjectInitializer& O
 {
 }
 
-#if WITH_EDITOR
 namespace
 {
 	// Clamp a manual scale's magnitude to [MinManualScale, MaxManualScale], preserving sign (negative = flip).
-	// Mirrors the gizmo's ClampSignedScale so a details-panel edit can't collapse an axis to 0 (which
-	// CalculateScale's SafeDivide would turn into a blank, hard-to-recover frame).
+	// Shared by setters and scale calculation so direct property writes cannot collapse an axis to 0.
 	float ClampSignedManualScale(float InValue)
 	{
 		const float Sign = (InValue < 0.0f) ? -1.0f : 1.0f;
@@ -191,42 +189,45 @@ namespace
 	}
 }
 
+void UCompositePassTransform2D::SetEnableUniformManualScale(bool InValue)
+{
+	bEnableUniformManualScale = InValue;
+	UniformManualScale = GetUniformManualScale();
+}
+
+void UCompositePassTransform2D::SetUniformManualScale(float InValue)
+{
+	UniformManualScale = ClampSignedManualScale(InValue);
+	// Rescale both axes proportionally, preserving the current non-uniform aspect.
+	const float PreviousAverage = (ManualScale.X + ManualScale.Y) * 0.5f;
+	const float Ratio = FMath::IsNearlyZero(PreviousAverage) ? 1.0f : UniformManualScale / PreviousAverage;
+	SetManualScale(ManualScale * Ratio);
+}
+
+void UCompositePassTransform2D::SetManualScale(FVector2f InValue)
+{
+	ManualScale.X = ClampSignedManualScale(InValue.X);
+	ManualScale.Y = ClampSignedManualScale(InValue.Y);
+	UniformManualScale = GetUniformManualScale();
+	CachedScaleUV.Reset();
+}
+
+#if WITH_EDITOR
 void UCompositePassTransform2D::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-
-	// ManualScale (per-axis) is the source of truth for the actual scale. UniformManualScale is a
-	// proxy the UI exposes when "Uniform Scale" is on: editing it scales BOTH axes proportionally,
-	// preserving any non-uniform aspect, instead of forcing a square scale.
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, bEnableUniformManualScale))
+	// Use the member name so edits to ManualScale.X/Y also reach the shared setter.
+	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bEnableUniformManualScale))
 	{
-		// Toggling on: seed the uniform proxy from the current average so the field shows a sane value.
-		// Toggling off leaves ManualScale exactly as-is (no aspect change).
-		if (bEnableUniformManualScale)
-		{
-			UniformManualScale = (ManualScale.X + ManualScale.Y) * 0.5f;
-		}
+		SetEnableUniformManualScale(bEnableUniformManualScale);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, UniformManualScale))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, UniformManualScale))
 	{
-		// Clamp the edited proxy first: a typed 0 becomes +/-MinManualScale rather than scaling both axes to
-		// 0. Zeroing them blanks the frame AND strands the proxy — the average becomes 0, so the ratio below
-		// can never scale back up. Clamping keeps ManualScale non-zero and always recoverable.
-		UniformManualScale = ClampSignedManualScale(UniformManualScale);
-
-		// Editing the uniform proxy rescales the per-axis aspect proportionally about the previous
-		// average, so a non-uniform scale stays non-uniform. Re-clamp each axis after the rescale.
-		const float PrevAvg = (ManualScale.X + ManualScale.Y) * 0.5f;
-		const float Ratio = FMath::IsNearlyZero(PrevAvg) ? 1.0f : (UniformManualScale / PrevAvg);
-		ManualScale.X = ClampSignedManualScale(ManualScale.X * Ratio);
-		ManualScale.Y = ClampSignedManualScale(ManualScale.Y * Ratio);
+		SetUniformManualScale(UniformManualScale);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ManualScale))
 	{
-		// A typed per-axis 0 would make CalculateScale's SafeDivide collapse that axis; clamp magnitude
-		// (preserving sign for flips) so the scale stays in the same [Min, Max] band the gizmo enforces.
-		ManualScale.X = ClampSignedManualScale(ManualScale.X);
-		ManualScale.Y = ClampSignedManualScale(ManualScale.Y);
+		SetManualScale(ManualScale);
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -350,8 +351,9 @@ FVector2f UCompositePassTransform2D::CalculateScale() const
 	{
 		// ManualScale (per-axis) is the source of truth. bEnableUniformManualScale only governs how edits
 		// are applied (uniformly vs per-axis); it never collapses the stored aspect to a square.
-		ScaleUV.X = FMath::SafeDivide(ScaleUV.X, ManualScale.X);
-		ScaleUV.Y = FMath::SafeDivide(ScaleUV.Y, ManualScale.Y);
+		// Guard direct property writes as well as setter-driven edits, without modifying animated values.
+		ScaleUV.X /= ClampSignedManualScale(ManualScale.X);
+		ScaleUV.Y /= ClampSignedManualScale(ManualScale.Y);
 	}
 	break;
 

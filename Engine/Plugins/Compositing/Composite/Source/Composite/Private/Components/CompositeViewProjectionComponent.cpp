@@ -150,6 +150,36 @@ UCompositeViewProjectionComponent::UCompositeViewProjectionComponent(const FObje
 	bAutoActivate = true;
 }
 
+void UCompositeViewProjectionComponent::SetIsEnabled(bool InValue)
+{
+	bIsEnabled = InValue;
+	ForceUpdate();
+}
+
+void UCompositeViewProjectionComponent::SetMaterialParameterCollection(UMaterialParameterCollection* InValue)
+{
+	MaterialParameterCollection = InValue;
+	ForceUpdate();
+}
+
+void UCompositeViewProjectionComponent::SetViewProjectionMatrixParameter(FName InValue)
+{
+	ViewProjectionMatrixParameter = InValue;
+	ForceUpdate();
+}
+
+void UCompositeViewProjectionComponent::SetClipToWorldMatrixParameter(FName InValue)
+{
+	ClipToWorldMatrixParameter = InValue;
+	ForceUpdate();
+}
+
+void UCompositeViewProjectionComponent::SetScreenToClipMatrixParameter(FName InValue)
+{
+	ScreenToClipMatrixParameter = InValue;
+	ForceUpdate();
+}
+
 void UCompositeViewProjectionComponent::ForceUpdate()
 {
 	LastViewProjectionMatrix = FMatrix::Identity;

@@ -582,25 +582,6 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 		if (!bWasNestedContainerChanged)
 		{
-			const int32 ArrayIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyChangedChainEvent.Property);
-
-			int32 MainRenderIndex = INDEX_NONE;
-			
-			for (int32 Index =0; Index < CompositeLayers.Num(); ++Index)
-			{
-				const TObjectPtr<UCompositeLayerBase>& Layer = CompositeLayers[Index];
-
-				if (!IsValid(Layer) || !Layer->GetIsEnabled())
-				{
-					continue;
-				}
-
-				if (Layer->IsA(UCompositeLayerMainRender::StaticClass()))
-				{
-					MainRenderIndex = Index;
-				}
-			}
-
 			for (UCompositeLayerBase* PreEditCompositeLayer : PreEditCompositeLayers)
 			{
 				// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
@@ -617,15 +598,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 			if (PropertyChangedChainEvent.PropertyChain.Num() <= 1)
 			{
-				for (int32 Index = 0; Index < CompositeLayers.Num(); ++Index)
-				{
-					if (UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(CompositeLayers[Index]))
-					{
-						// For user convenience when dragging layers, we disable the composite mesh pipeline if the plate layer runs after the main render.
-						// TODO: Invert condition if/when traversal is done in the regular indexed order in the new UI.
-						PlateLayer->SetPlateMode(Index > MainRenderIndex ? ECompositePlateMode::CompositeMesh : ECompositePlateMode::Texture);
-					}
-				}
+				UpdatePlateModes();
 			}
 		}
 	}
@@ -842,6 +815,29 @@ void ACompositeActor::SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers)
 	}
 
 	CompositeLayers = MoveTemp(InLayers);
+	UpdatePlateModes();
+}
+
+void ACompositeActor::UpdatePlateModes()
+{
+	int32 MainRenderIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < CompositeLayers.Num(); ++Index)
+	{
+		const UCompositeLayerBase* Layer = CompositeLayers[Index];
+		if (IsValid(Layer) && Layer->GetIsEnabled() && Layer->IsA<UCompositeLayerMainRender>())
+		{
+			MainRenderIndex = Index;
+		}
+	}
+
+	for (int32 Index = 0; Index < CompositeLayers.Num(); ++Index)
+	{
+		if (UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(CompositeLayers[Index]))
+		{
+			// Layers are traversed in reverse order. Plates before the main render use projected meshes.
+			PlateLayer->SetPlateMode(Index > MainRenderIndex ? ECompositePlateMode::CompositeMesh : ECompositePlateMode::Texture);
+		}
+	}
 }
 
 #if WITH_EDITOR

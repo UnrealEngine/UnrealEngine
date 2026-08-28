@@ -55,6 +55,22 @@ public:
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 #endif
 
+	/** Get the depth texture. */
+	UFUNCTION(BlueprintGetter)
+	UE_API UTexture* GetDepthTexture() const { return DepthTexture; }
+
+	/** Set the depth texture, refresh media playback, and update the material. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetDepthTexture(UTexture* InValue);
+
+	/** Get the depth scale factor. */
+	UFUNCTION(BlueprintGetter)
+	UE_API float GetScaleFactor() const { return ScaleFactor; }
+
+	/** Set the depth scale factor and immediately update the material. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetScaleFactor(float InValue);
+
 	/**
 	 * Planar grid mesh cell counts. Lower resolutions trade reconstruction detail for performance.
 	 *
@@ -67,11 +83,11 @@ public:
 	FIntVector2 GridResolution;
 
 	/* Depth texture sent to material. */
-	UPROPERTY(EditAnywhere, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetDepthTexture, BlueprintSetter = SetDepthTexture, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> DepthTexture;
 
 	/* Scale factor sent to material, to convert depth units into Unreal units. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Composite")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetScaleFactor, BlueprintSetter = SetScaleFactor, Category = "Composite")
 	float ScaleFactor = 1.0f;
 
 protected:

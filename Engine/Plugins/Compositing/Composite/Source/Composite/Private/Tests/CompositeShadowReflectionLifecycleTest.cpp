@@ -5,9 +5,11 @@
 #include "CQTest.h"
 #include "Components/ActorTestSpawner.h"
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "CompositeActor.h"
 #include "Engine/StaticMeshActor.h"
 #include "Layers/CompositeLayerShadowReflection.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
@@ -81,6 +83,23 @@ TEST_CLASS_WITH_FLAGS(
 		}
 
 		ASSERT_THAT(AreEqual(2, CountShadowReflectionCatchers(CompositeActor)));
+	}
+
+	TEST_METHOD(EditorEnabledChangesUseTheVirtualSetter)
+	{
+		Layer->SetActors({ HiddenActor });
+		UStaticMeshComponent* Mesh = HiddenActor->GetStaticMeshComponent();
+		FBoolProperty* EnabledProperty = FindFProperty<FBoolProperty>(Layer->GetClass(), TEXT("bIsEnabled"));
+		ASSERT_THAT(IsNotNull(EnabledProperty));
+
+		for (bool bEnabled : { false, true })
+		{
+			Layer->PreEditChange(EnabledProperty);
+			EnabledProperty->SetPropertyValue_InContainer(Layer, bEnabled);
+			FPropertyChangedEvent Event(EnabledProperty, EPropertyChangeType::ValueSet);
+			Layer->PostEditChangeProperty(Event);
+			ASSERT_THAT(AreEqual(bEnabled, bool(Mesh->bHiddenInSceneCapture)));
+		}
 	}
 };
 
