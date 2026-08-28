@@ -138,6 +138,16 @@ void SRigVMGraphNodeComment::Tick(const FGeometry& AllottedGeometry, const doubl
 				}
 			}
 		}
+
+		if (!bUserIsDragging)
+		{
+			const FVector2f NodeSize = CommentNode->GetSize();
+			if (UserSize != NodeSize)
+			{
+				UserSize = NodeSize;
+				Invalidate(EInvalidateWidgetReason::Prepass);
+			}
+		}
 	}
 
 	SGraphNodeComment::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
