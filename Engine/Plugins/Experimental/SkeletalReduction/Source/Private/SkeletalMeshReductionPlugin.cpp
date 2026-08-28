@@ -2251,6 +2251,9 @@ void FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMe
 
 	// Swap out the old model.  
 	bool bPutBackRawMesh = false;
+	// When reducing a LOD inline (BaseLOD == LODIndex), the displaced model is also the reduction
+	// source (SrcModel), so it must outlive the reduction below and is freed at the end of this function.
+	FSkeletalMeshLODModel* ReplacedSourceModel = nullptr;
 	{
 		FSkeletalMeshLODModel* Old = LODModels[LODIndex];
 
@@ -2286,6 +2289,7 @@ void FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMe
 		else if(bReducingSourceModel)
 		{
 			bPutBackRawMesh = true;
+			ReplacedSourceModel = Old;
 		}
 	}
 
@@ -2389,6 +2393,23 @@ void FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMe
 	}
 
 	SkeletalMesh.CalculateRequiredBones(SkeletalMeshResource.LODModels[LODIndex], SkeletalMesh.GetRefSkeleton(), &BonesToRemove);
+
+	if (ReplacedSourceModel != nullptr)
+	{
+		if (Settings.OnDeleteLODModelDelegate.IsBound())
+		{
+			Settings.OnDeleteLODModelDelegate.Execute(ReplacedSourceModel);
+		}
+		else if (IsInGameThread())
+		{
+			delete ReplacedSourceModel;
+		}
+		else
+		{
+			// Deleting a structure containing bulkdata can crash when the bulkdata is detached from the archive, so delete on the game thread.
+			Async(EAsyncExecution::TaskGraphMainThread, [ReplacedSourceModel]() { delete ReplacedSourceModel; });
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
