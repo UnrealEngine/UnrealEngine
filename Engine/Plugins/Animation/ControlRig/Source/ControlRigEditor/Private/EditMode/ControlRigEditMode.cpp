@@ -794,61 +794,95 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 
 		if (!AreEditingControlRigDirectly() == false) //only do this check if not in level editor
 		{
+			UE::Widget::EWidgetMode CurrentWidgetMode = ViewportClient->GetWidgetMode();
+			if (!RequestedWidgetModes.IsEmpty())
+			{
+				if (RequestedWidgetModes.Last() != CurrentWidgetMode)
+				{
+					CurrentWidgetMode = RequestedWidgetModes.Last();
+					ViewportClient->SetWidgetMode(CurrentWidgetMode);
+				}
+				RequestedWidgetModes.Reset();
+			}
+
+			TArray<AControlRigShapeActor*> SelectedShapeActors;
 			for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 			{
 				if (UControlRig* ControlRig = RuntimeRigPtr.Get())
 				{
-					TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
-					UE::Widget::EWidgetMode CurrentWidgetMode = ViewportClient->GetWidgetMode();
-					if(!RequestedWidgetModes.IsEmpty())
+					for (const FRigElementKey& SelectedRigElement : GetSelectedRigElements(ControlRig))
 					{
-						if(RequestedWidgetModes.Last() != CurrentWidgetMode)
-						{
-							CurrentWidgetMode = RequestedWidgetModes.Last();
-							ViewportClient->SetWidgetMode(CurrentWidgetMode);
-						}
-						RequestedWidgetModes.Reset();
-					}
-					for (FRigElementKey SelectedRigElement : SelectedRigElements)
-					{
-						//need to loop through the shape actors and set widget based upon the first one
 						if (AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig, SelectedRigElement.Name))
 						{
-							if (!ModeSupportedByShapeActor(ShapeActor, CurrentWidgetMode))
-							{
-								if (FRigControlElement* ControlElement = ControlRig->FindControl(SelectedRigElement.Name))
-								{
-									const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
-									switch (ControlType)
-									{
-									case ERigControlType::Float:
-									case ERigControlType::Integer:
-									case ERigControlType::Vector2D:
-									case ERigControlType::Position:
-									case ERigControlType::Transform:
-									case ERigControlType::TransformNoScale:
-									case ERigControlType::EulerTransform:
-									{
-										ViewportClient->SetWidgetMode(UE::Widget::WM_Translate);
-										break;
-									}
-									case ERigControlType::Rotator:
-									{
-										ViewportClient->SetWidgetMode(UE::Widget::WM_Rotate);
-										break;
-									}
-									case ERigControlType::Scale:
-									case ERigControlType::ScaleFloat:
-									{
-										ViewportClient->SetWidgetMode(UE::Widget::WM_Scale);
-										break;
-									}
-									}
-									return; //exit if we switchted
-								}
-							}
+							SelectedShapeActors.Add(ShapeActor);
 						}
 					}
+				}
+			}
+
+			// A mixed selection has no mode that every control supports - a Float only takes Translate while a
+			// Rotator only takes Rotate - so switching as soon as one control rejects the current mode leaves the
+			// two fighting over it and the widget flips every tick. Keep the mode while it still drives at least
+			// one selected control, and only fall back when it drives none of them.
+			const bool bAnyControlSupportsMode = SelectedShapeActors.ContainsByPredicate(
+				[this, CurrentWidgetMode](const AControlRigShapeActor* ShapeActor)
+				{
+					return ModeSupportedByShapeActor(ShapeActor, CurrentWidgetMode);
+				});
+
+			if (!SelectedShapeActors.IsEmpty() && !bAnyControlSupportsMode)
+			{
+				//need to loop through the shape actors and set widget based upon the first one
+				UE::Widget::EWidgetMode SupportedWidgetMode = UE::Widget::WM_None;
+				for (const AControlRigShapeActor* ShapeActor : SelectedShapeActors)
+				{
+					UControlRig* ControlRig = ShapeActor->ControlRig.Get();
+					const FRigControlElement* ControlElement = ControlRig ? ControlRig->FindControl(ShapeActor->ControlName) : nullptr;
+					if (ControlElement == nullptr)
+					{
+						continue;
+					}
+
+					const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+					switch (ControlType)
+					{
+					case ERigControlType::Float:
+					case ERigControlType::Integer:
+					case ERigControlType::Vector2D:
+					case ERigControlType::Position:
+					case ERigControlType::Transform:
+					case ERigControlType::TransformNoScale:
+					case ERigControlType::EulerTransform:
+					{
+						SupportedWidgetMode = UE::Widget::WM_Translate;
+						break;
+					}
+					case ERigControlType::Rotator:
+					{
+						SupportedWidgetMode = UE::Widget::WM_Rotate;
+						break;
+					}
+					case ERigControlType::Scale:
+					case ERigControlType::ScaleFloat:
+					{
+						SupportedWidgetMode = UE::Widget::WM_Scale;
+						break;
+					}
+					default:
+					{
+						break;
+					}
+					}
+
+					if (SupportedWidgetMode != UE::Widget::WM_None)
+					{
+						break;
+					}
+				}
+
+				if (SupportedWidgetMode != UE::Widget::WM_None)
+				{
+					ViewportClient->SetWidgetMode(SupportedWidgetMode);
 				}
 			}
 		}
