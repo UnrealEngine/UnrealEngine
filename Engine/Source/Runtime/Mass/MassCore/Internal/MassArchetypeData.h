@@ -427,12 +427,45 @@ public:
 // Information for a single fragment type in an archetype
 struct FMassArchetypeFragmentConfig
 {
+private:
 	const UScriptStruct* FragmentType = nullptr;
 	int32 ArrayOffsetWithinChunk = 0;
 
+	/**
+	 * Cached FragmentType->GetStructureSize(), no extra memory - occupies the tail padding
+	 */
+	int32 StructSize = 0;
+
+public:
 	void* GetFragmentData(uint8* ChunkBase, int32 IndexWithinChunk) const
 	{
-		return ChunkBase + ArrayOffsetWithinChunk + (IndexWithinChunk * FragmentType->GetStructureSize());
+		return ChunkBase + ArrayOffsetWithinChunk + (IndexWithinChunk * StructSize);
+	}
+
+	void SetFragmentType(TNotNull<const UScriptStruct*> InFragmentType)
+	{
+		FragmentType = InFragmentType;
+		StructSize = InFragmentType->GetStructureSize();
+	}
+
+	void SetArrayOffsetWithinChunk(int32 InArrayOffsetWithinChunk)
+	{
+		ArrayOffsetWithinChunk = InArrayOffsetWithinChunk;
+	}
+
+	const UScriptStruct* GetFragmentType() const
+	{
+		return FragmentType;
+	}
+
+	int32 GetArrayOffsetWithinChunk() const
+	{
+		return ArrayOffsetWithinChunk;
+	}
+
+	int32 GetStructSize() const
+	{
+		return StructSize;
 	}
 };
 
@@ -955,7 +988,7 @@ public:
 	{
 		if (UNLIKELY(UE::Mass::Debug::GDetectExternalFragmentAccessMode > 0))
 		{
-			DebugCheckExternalAccess(Intent, FragmentConfigs[FragmentIndex].FragmentType);
+			DebugCheckExternalAccess(Intent, FragmentConfigs[FragmentIndex].GetFragmentType());
 		}
 	}
 #endif // WITH_MASSENTITY_DEBUG

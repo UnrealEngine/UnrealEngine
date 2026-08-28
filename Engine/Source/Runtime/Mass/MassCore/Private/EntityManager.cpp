@@ -476,8 +476,8 @@ FMassArchetypeHandle FMassEntityManager::CreateArchetype(const FMassElementBitSe
 
 		for (const FMassArchetypeFragmentConfig& FragmentConfig : NewArchetype->GetFragmentConfigs())
 		{
-			checkSlow(FragmentConfig.FragmentType)
-			FragmentTypeToArchetypeMap.FindOrAdd(FragmentConfig.FragmentType).Add(ArchetypeDataPtr);
+			checkSlow(FragmentConfig.GetFragmentType())
+			FragmentTypeToArchetypeMap.FindOrAdd(FragmentConfig.GetFragmentType()).Add(ArchetypeDataPtr);
 		}
 
 		OnNewArchetypeEvent.Broadcast(FMassArchetypeHandle(ArchetypeDataPtr));
@@ -540,8 +540,8 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const FM
 
 		for (const FMassArchetypeFragmentConfig& FragmentConfig : NewArchetype->GetFragmentConfigs())
 		{
-			checkSlow(FragmentConfig.FragmentType)
-			FragmentTypeToArchetypeMap.FindOrAdd(FragmentConfig.FragmentType).Add(ArchetypeDataPtr);
+			checkSlow(FragmentConfig.GetFragmentType())
+			FragmentTypeToArchetypeMap.FindOrAdd(FragmentConfig.GetFragmentType()).Add(ArchetypeDataPtr);
 		}
 
 		OnNewArchetypeEvent.Broadcast(FMassArchetypeHandle(ArchetypeDataPtr));
@@ -2883,8 +2883,8 @@ void FMassEntityManager::DebugGetArchetypeStrings(const FMassArchetypeHandle& Ar
 	OutFragmentNames.Reserve(ArchetypeRef.GetFragmentConfigs().Num());
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : ArchetypeRef.GetFragmentConfigs())
 	{
-		checkSlow(FragmentConfig.FragmentType);
-		OutFragmentNames.Add(FragmentConfig.FragmentType->GetFName());
+		checkSlow(FragmentConfig.GetFragmentType());
+		OutFragmentNames.Add(FragmentConfig.GetFragmentType()->GetFName());
 	}
 
 	ArchetypeRef.GetCompositionBitSet().Get<FMassTagBitSet>().DebugGetIndividualNames(OutTagNames);

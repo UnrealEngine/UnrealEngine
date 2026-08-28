@@ -326,7 +326,7 @@ void FMassArchetypeData::ForEachFragmentType(TFunction< void(const UScriptStruct
 {
 	for (const FMassArchetypeFragmentConfig& FragmentData : FragmentConfigs)
 	{
-		Function(FragmentData.FragmentType);
+		Function(FragmentData.GetFragmentType());
 	}
 }
 
@@ -445,10 +445,11 @@ void FMassArchetypeData::ConfigureFragments(const FMassEntityManager& EntityMana
 	{
 		const UScriptStruct* FragmentType = SortedFragmentList[FragmentIndex];
 		check(FragmentType);
-		FragmentConfigs[FragmentIndex].FragmentType = FragmentType;
+		const int32 StructureSize = FragmentType->GetStructureSize();
+		FragmentConfigs[FragmentIndex].SetFragmentType(FragmentType);
 
-		AlignmentPadding += SIZE_T(FragmentType->GetMinAlignment());
-		FragmentSizeTallyBytes += SIZE_T(FragmentType->GetStructureSize());
+		AlignmentPadding += static_cast<SIZE_T>(FragmentType->GetMinAlignment());
+		FragmentSizeTallyBytes += static_cast<SIZE_T>(FragmentConfigs[FragmentIndex].GetStructSize());
 
 		FragmentIndexMap.Add(FragmentType, FragmentIndex);
 	}
@@ -464,9 +465,13 @@ void FMassArchetypeData::ConfigureFragments(const FMassEntityManager& EntityMana
 	int32 CurrentOffset = NumEntitiesPerChunk * sizeof(FMassEntityHandle);
 	for (FMassArchetypeFragmentConfig& FragmentData : FragmentConfigs)
 	{
-		CurrentOffset = Align(CurrentOffset, FragmentData.FragmentType->GetMinAlignment());
-		FragmentData.ArrayOffsetWithinChunk = CurrentOffset;
-		const int32 SizeOfThisFragmentArray = NumEntitiesPerChunk * FragmentData.FragmentType->GetStructureSize();
+		// GetFragmentData multiplies the entity index by StructureSize, so a zero here would quietly alias
+		// every entity onto element 0 rather than failing. Verify before anything can depend on it.
+		checkf(FragmentData.GetStructSize() > 0, TEXT("FMassArchetypeFragmentConfig::StructureSize must be cached before computing chunk offsets."));
+
+		CurrentOffset = Align(CurrentOffset, FragmentData.GetFragmentType()->GetMinAlignment());
+		FragmentData.SetArrayOffsetWithinChunk(CurrentOffset);
+		const int32 SizeOfThisFragmentArray = NumEntitiesPerChunk * FragmentData.GetStructSize();
 		CurrentOffset += SizeOfThisFragmentArray;
 	}
 }
@@ -483,7 +488,7 @@ void FMassArchetypeData::AddEntity(FMassEntityHandle Entity, const FMassArchetyp
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
 	{
 		void* FragmentPtr = FragmentConfig.GetFragmentData(Chunk.GetRawMemory(), IndexWithinChunk);
-		FragmentConfig.FragmentType->InitializeStruct(FragmentPtr);
+		FragmentConfig.GetFragmentType()->InitializeStruct(FragmentPtr);
 	}
 }
 
@@ -732,7 +737,7 @@ void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
 	{
 		// Destroy the fragment data
 		void* DyingFragmentPtr = FragmentConfig.GetFragmentData(Chunk.GetRawMemory(), IndexWithinChunk);
-		FragmentConfig.FragmentType->DestroyStruct(DyingFragmentPtr);
+		FragmentConfig.GetFragmentType()->DestroyStruct(DyingFragmentPtr);
 	}
 
 	if (Chunk.HasSparseElements())
@@ -770,7 +775,7 @@ void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 			void* MovingFragmentPtr = FragmentConfig.GetFragmentData(Chunk.GetRawMemory(), IndexToSwapFrom);
 
 			// Move last entry
-			FMemory::Memcpy(DyingFragmentPtr, MovingFragmentPtr, FragmentConfig.FragmentType->GetStructureSize());
+			FMemory::Memcpy(DyingFragmentPtr, MovingFragmentPtr, FragmentConfig.GetStructSize());
 		}
 
 		if (Chunk.HasSparseElements())
@@ -866,7 +871,7 @@ void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection
 		{
 			// Destroy the fragment data
 			void* DyingFragmentPtr = FragmentConfig.GetFragmentData(Chunk.GetRawMemory(), EntityRange.SubchunkStart);
-			FragmentConfig.FragmentType->DestroyStruct(DyingFragmentPtr, RangeLength);
+			FragmentConfig.GetFragmentType()->DestroyStruct(DyingFragmentPtr, RangeLength);
 		}
 
 		BatchRemoveEntitiesInternal(EntityRange.ChunkIndex, EntityRange.SubchunkStart, RangeLength);
@@ -1829,15 +1834,15 @@ void FMassArchetypeData::DebugPrintArchetype(FOutputDevice& Ar)
 	int32 TotalBytesOfValidData = sizeof(FMassEntityHandle) * NumEntitiesPerChunk;
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
 	{
-		const int32 PaddingBeforeFragment = FragmentConfig.ArrayOffsetWithinChunk - NextExpectedOffset;
+		const int32 PaddingBeforeFragment = FragmentConfig.GetArrayOffsetWithinChunk() - NextExpectedOffset;
 		if (PaddingBeforeFragment > 0)
 		{
 			Ar.Logf(ELogVerbosity::Log, TEXT("\tOffset 0x%04X: <Padding> (%d bytes)"), NextExpectedOffset, PaddingBeforeFragment);
 			TotalPaddingBytes += PaddingBeforeFragment;
 		}
-		TotalBytesOfValidData += FragmentConfig.FragmentType->GetStructureSize() * NumEntitiesPerChunk;
-		Ar.Logf(ELogVerbosity::Log, TEXT("\tOffset 0x%04X: %s[] (%d bytes each)"), FragmentConfig.ArrayOffsetWithinChunk, *FragmentConfig.FragmentType->GetName(), FragmentConfig.FragmentType->GetStructureSize());
-		NextExpectedOffset = FragmentConfig.ArrayOffsetWithinChunk + FragmentConfig.FragmentType->GetStructureSize() * NumEntitiesPerChunk;
+		TotalBytesOfValidData += FragmentConfig.GetStructSize() * NumEntitiesPerChunk;
+		Ar.Logf(ELogVerbosity::Log, TEXT("\tOffset 0x%04X: %s[] (%d bytes each)"), FragmentConfig.GetArrayOffsetWithinChunk(), *FragmentConfig.GetFragmentType()->GetName(), FragmentConfig.GetStructSize());
+		NextExpectedOffset = FragmentConfig.GetArrayOffsetWithinChunk() + FragmentConfig.GetStructSize() * NumEntitiesPerChunk;
 	}
 
 	const SIZE_T UnusablePaddingOffset = TotalBytesPerEntity * NumEntitiesPerChunk;
@@ -1860,13 +1865,13 @@ void FMassArchetypeData::DebugPrintEntity(FMassEntityHandle Entity, FOutputDevic
 
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
 	{
-		const void* Data = GetFragmentDataForEntityChecked(FragmentConfig.FragmentType, Entity);
+		const void* Data = GetFragmentDataForEntityChecked(FragmentConfig.GetFragmentType(), Entity);
 
-		FString FragmentName = FragmentConfig.FragmentType->GetName();
+		FString FragmentName = FragmentConfig.GetFragmentType()->GetName();
 		FragmentName.RemoveFromStart(InPrefix);
 
 		FString ValueStr;
-		FragmentConfig.FragmentType->ExportText(ValueStr, Data, /*Default*/nullptr, /*OwnerObject*/nullptr, EPropertyPortFlags::PPF_IncludeTransient, /*ExportRootScope*/nullptr);
+		FragmentConfig.GetFragmentType()->ExportText(ValueStr, Data, /*Default*/nullptr, /*OwnerObject*/nullptr, EPropertyPortFlags::PPF_IncludeTransient, /*ExportRootScope*/nullptr);
 
 		Ar.Logf(TEXT("%s: %s"), *FragmentName, *ValueStr);
 	}
@@ -2000,7 +2005,7 @@ void FMassArchetypeData::BatchAddEntities(TConstArrayView<FMassEntityHandle> Ent
 		for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
 		{
 			void* FragmentPtr = FragmentConfig.GetFragmentData(Chunks[ResultSubchunk.ChunkIndex].GetRawMemory(), ResultSubchunk.SubchunkStart);
-			FragmentConfig.FragmentType->InitializeStruct(FragmentPtr, ResultSubchunk.Length);
+			FragmentConfig.GetFragmentType()->InitializeStruct(FragmentPtr, ResultSubchunk.Length);
 		}
 
 		NumberMoved += ResultSubchunk.Length;
@@ -2311,21 +2316,21 @@ void FMassArchetypeData::MoveFragmentsToAnotherArchetypeInternal(FMassArchetypeD
 	// If not then initialize the fragment.
 	for (const FMassArchetypeFragmentConfig& TargetFragmentConfig : TargetArchetype.FragmentConfigs)
 	{
-		const int32* OldFragmentIndex = FragmentIndexMap.Find(TargetFragmentConfig.FragmentType);
+		const int32* OldFragmentIndex = FragmentIndexMap.Find(TargetFragmentConfig.GetFragmentType());
 		void* Dst = TargetFragmentConfig.GetFragmentData(Target.RawChunkMemory, Target.IndexWithinChunk);
 
 		// Only copy if the fragment type exists in both archetypes
 		if (OldFragmentIndex)
 		{
 			const void* Src = FragmentConfigs[*OldFragmentIndex].GetFragmentData(Source.RawChunkMemory, Source.IndexWithinChunk);
-			FMemory::Memcpy(Dst, Src, TargetFragmentConfig.FragmentType->GetStructureSize() * ElementsNum);
+			FMemory::Memcpy(Dst, Src, TargetFragmentConfig.GetStructSize() * ElementsNum);
 		}
 		else
 		{
 			// the fragment's unique to the TargetArchetype need to be initialized
 			// @todo we're doing it for tags here as well. A tiny bit of perf lost. Probably not worth adding a check
 			// but something to keep in mind. Will go away once tags are more of an archetype fragment than entity's
-			TargetFragmentConfig.FragmentType->InitializeStruct(Dst, ElementsNum);
+			TargetFragmentConfig.GetFragmentType()->InitializeStruct(Dst, ElementsNum);
 		}
 	}
 
@@ -2333,11 +2338,11 @@ void FMassArchetypeData::MoveFragmentsToAnotherArchetypeInternal(FMassArchetypeD
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
 	{
 		// If the fragment is not in the new archetype, destroy it.
-		const int32* NewFragmentIndex = TargetArchetype.FragmentIndexMap.Find(FragmentConfig.FragmentType);
+		const int32* NewFragmentIndex = TargetArchetype.FragmentIndexMap.Find(FragmentConfig.GetFragmentType());
 		if (NewFragmentIndex == nullptr)
 		{
 			void* DyingFragmentPtr = FragmentConfig.GetFragmentData(Source.RawChunkMemory, Source.IndexWithinChunk);
-			FragmentConfig.FragmentType->DestroyStruct(DyingFragmentPtr, ElementsNum);
+			FragmentConfig.GetFragmentType()->DestroyStruct(DyingFragmentPtr, ElementsNum);
 		}
 	}
 
@@ -2365,7 +2370,7 @@ FORCEINLINE void FMassArchetypeData::MoveFragmentsToNewLocationInternal(FMassArc
 		void* TargetPtr = FragmentConfig.GetFragmentData(Target.RawChunkMemory, Target.IndexWithinChunk);
 		const void* SourcePtr = FragmentConfig.GetFragmentData(Source.RawChunkMemory, Source.IndexWithinChunk);
 
-		FMemory::Memcpy(TargetPtr, SourcePtr, FragmentConfig.FragmentType->GetStructureSize() * NumberToMove);
+		FMemory::Memcpy(TargetPtr, SourcePtr, FragmentConfig.GetStructSize() * NumberToMove);
 	}
 }
 
