@@ -943,6 +943,16 @@ void ModifyBasePassCSPSCompilationEnvironment(const FMeshMaterialShaderPermutati
 	}
 }
 
+void FForwardLightingParameters::ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment)
+{
+	OutEnvironment.SetDefine(TEXT("FORWARD_LIGHT_DATA_STRIDE"), FMath::DivideAndRoundUp<int32>(sizeof(FForwardLightData), sizeof(FVector4f)));
+	extern int32 NumCulledLightsGridStride;
+	OutEnvironment.SetDefine(TEXT("NUM_CULLED_LIGHTS_GRID_STRIDE"), NumCulledLightsGridStride);
+	extern int32 NumCulledGridPrimitiveTypes;
+	OutEnvironment.SetDefine(TEXT("NUM_CULLED_GRID_PRIMITIVE_TYPES"), NumCulledGridPrimitiveTypes);
+}
+
+
 void FDeferredShadingSceneRenderer::RenderBasePass(
 	FDeferredShadingSceneRenderer& Renderer,
 	FRDGBuilder& GraphBuilder,
