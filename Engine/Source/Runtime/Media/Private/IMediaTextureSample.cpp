@@ -25,6 +25,7 @@ namespace MediaTextureSampleFormat
 			case EMediaTextureSampleFormat::DXT5: return TEXT("DXT5");
 			case EMediaTextureSampleFormat::YCoCg_DXT5: return TEXT("YCoCg_DXT5");
 			case EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4: return TEXT("YCoCg_DXT5_Alpha_BC4");
+			case EMediaTextureSampleFormat::BC6H: return TEXT("BC6H");
 			case EMediaTextureSampleFormat::Undefined:
 			default: return TEXT("Undefined");
 		}

@@ -288,6 +288,9 @@ namespace MediaTextureResourceHelpers
 		case EMediaTextureSampleFormat::BC4:
 			return PF_BC4;
 
+		case EMediaTextureSampleFormat::BC6H:
+			return PF_BC6H;
+
 		case EMediaTextureSampleFormat::YCoCg_DXT5:
 			return PF_DXT5;
 
@@ -324,6 +327,9 @@ namespace MediaTextureResourceHelpers
 
 		case EMediaTextureSampleFormat::BC4:
 			return PF_A8;
+
+		case EMediaTextureSampleFormat::BC6H:
+			return PF_FloatRGBA;
 
 		case EMediaTextureSampleFormat::RGBA16:
 			return PF_R16G16B16A16_UNORM;
@@ -1092,6 +1098,7 @@ bool FMediaTextureResource::RequiresConversion(const TSharedPtr<IMediaTextureSam
 	bool bRGBA = b8BitRGBA ||
 				 Format == EMediaTextureSampleFormat::FloatRGB ||
 				 Format == EMediaTextureSampleFormat::FloatRGBA ||
+				 Format == EMediaTextureSampleFormat::BC6H ||
 				 Format == EMediaTextureSampleFormat::ABGR16 ||
 				 Format == EMediaTextureSampleFormat::RGBA16 ||
 				 Format == EMediaTextureSampleFormat::CharBGR10A2;
@@ -1441,6 +1448,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 
 				case EMediaTextureSampleFormat::DXT1:
 				case EMediaTextureSampleFormat::DXT5:
+				case EMediaTextureSampleFormat::BC6H:
 				{
 					// Note: the shader used here will pass-through alpha data
 

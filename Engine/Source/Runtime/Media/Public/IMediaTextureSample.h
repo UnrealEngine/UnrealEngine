@@ -129,6 +129,9 @@ enum class EMediaTextureSampleFormat
 
 	/** External texture with 4 components (VYUX) per texel. */
 	ExternalVYU,
+
+	/** BC6H HDR (linear half-float RGB, no alpha). Maps to PF_BC6H. */
+	BC6H,
 };
 
 namespace MediaTextureSampleFormat
@@ -143,6 +146,7 @@ namespace MediaTextureSampleFormat
 		case EMediaTextureSampleFormat::DXT1:
 		case EMediaTextureSampleFormat::DXT5:
 		case EMediaTextureSampleFormat::BC4:
+		case EMediaTextureSampleFormat::BC6H:
 		case EMediaTextureSampleFormat::YCoCg_DXT5:
 		case EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4:
 		 return true;
