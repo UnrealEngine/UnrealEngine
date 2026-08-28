@@ -10531,15 +10531,19 @@ void URigHierarchy::EnsureCacheValidityImpl()
 
 FName URigHierarchy::GetUniqueName(const FName& InName, TFunction<bool(const FName&)> IsNameAvailablePredicate)
 {
-	static constexpr int32 InitialSuffix = 3; // offset since FName uses 0 as the indicator that there's no number suffix, plus we want to start with index 2. 
-	int32 NameSuffix = InitialSuffix; 
+	static constexpr int32 InitialSuffix = 3; // offset since FName uses 0 as the indicator that there's no number suffix, plus we want to start with index 2.
+
+	const int32 ExistingSuffix = InName.GetNumber();
+	int32 NameSuffix = ExistingSuffix < InitialSuffix ? InitialSuffix : ExistingSuffix + 1;
 	FName Name = InName;
+	bool bIsFirstSuffix = true;
 
 	while (!IsNameAvailablePredicate(Name))
 	{
-		if(NameSuffix == InitialSuffix)
+		if(bIsFirstSuffix)
 		{
 			Name = FName(Name, NameSuffix);
+			bIsFirstSuffix = false;
 		}
 		else
 		{
