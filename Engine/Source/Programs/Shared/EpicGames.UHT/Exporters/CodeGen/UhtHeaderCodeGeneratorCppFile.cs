@@ -538,6 +538,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendEnum(StringBuilder builder, UhtEnum enumObj)
 		{
+			const string ObjectFlags = "RF_Public|RF_Transient|RF_MarkAsNative";
 			string registrationName = $"ZRIE_{enumObj.SourceName}";
 
 			using UhtStaticsEmitter statics = new(builder, enumObj);
@@ -730,13 +731,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (hasEnumValues)
 					{
 						builder.Append("\tUHT_STATICS::Enumerators,\r\n");
-						builder.Append('\t').Append(enumObj.ObjectFlags).Append(",\r\n");
+						builder.Append('\t').Append(ObjectFlags).Append(",\r\n");
 						builder.Append("\tUE_ARRAY_COUNT(UHT_STATICS::Enumerators),\r\n");
 					}
 					else
 					{
 						builder.Append('\t').Append("nullptr,\r\n");
-						builder.Append('\t').Append(enumObj.ObjectFlags).Append(",\r\n");
+						builder.Append('\t').Append(ObjectFlags).Append(",\r\n");
 						builder.Append("\t0,\r\n");
 					}
 					builder.Append('\t').Append(enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None").Append(",\r\n");
@@ -1073,7 +1074,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendArrayCountLine(properties, UhtNames.StaticsPropPointersId, 1, ",\r\n");
 					builder.Append("\tDataSizeOf<").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append(">(),\r\n");
 					builder.Append("\talignof(").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append("),\r\n");
-					builder.Append($"\t{scriptStruct.ObjectFlags},\r\n");
+					builder.Append("\tRF_Public|RF_Transient|RF_MarkAsNative,\r\n");
 					builder.Append($"\tEStructFlags(0x{(uint)(scriptStruct.ScriptStructFlags & ~EStructFlags.ComputedFlags):X8}),\r\n");
 					builder.Append('\t').AppendMetaDataParams(scriptStruct, UhtNames.StaticsTypeId).Append("\r\n");
 					if (scriptStruct.IsVerseField)
@@ -1567,7 +1568,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.AppendArrayPtrLine(properties, UhtNames.StaticsPropPointersId, 0, ", ")
 						.AppendArrayCountLine(properties, UhtNames.StaticsPropPointersId, 0, ", ")
 						.Append(dataSizeOfStatic ?? "0").Append(", ")
-						.Append($"{function.ObjectFlags}, ")
+						.Append("RF_Public|RF_Transient|RF_MarkAsNative, ")
 						.Append($"(EFunctionFlags)0x{(uint)function.FunctionFlags:X8}, ")
 						.Append(isNet ? function.RPCId : 0).Append(", ")
 						.Append(isNet ? function.RPCResponseId : 0).Append(", ")
@@ -3568,23 +3569,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	}
 
 	/// <summary>
-	/// Helper methods for UhtField
-	/// </summary>
-	public static class UhtFieldExtensionMethods
-	{
-#pragma warning disable CA1034 // Nested types should not be visible
-		extension(UhtField fieldObj)
-#pragma warning restore CA1034 // Nested types should not be visible
-		{
-
-			/// <summary>
-			/// Returns the UE object flags used to create the field
-			/// </summary>
-			public string ObjectFlags => fieldObj.IsVerseField ? "RF_Public|RF_MarkAsNative" : "RF_Public|RF_Transient|RF_MarkAsNative";
-		}
-	}
-
-	/// <summary>
 	/// Collection of string builder extensions used to generate the cpp files for individual headers.
 	/// </summary>
 	public static class UhtHeaderCodeGeneratorCppFileStringBuilderExtensions
@@ -3594,34 +3578,35 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// by a comma and newline for use in a larger aggregate initialization expression
 		/// </summary>
 		/// <param name="builder"></param>
-		/// <param name="field"></param>
+		/// <param name="uhtObject"></param>
 		/// <param name="linker"></param>
 		/// <param name="tabs"></param>
 		/// <param name="additionalObjectFlags"></param>
 		/// <returns></returns>
-		public static StringBuilder AppendConstInitObjectParams(this StringBuilder builder, UhtField field, IUhtObjectLinker linker, int tabs, string? additionalObjectFlags = null)
+		public static StringBuilder AppendConstInitObjectParams(this StringBuilder builder, UhtObject uhtObject, IUhtObjectLinker linker, int tabs, string? additionalObjectFlags = null)
 		{
-			if (field == field.Session.UClass)
+			const string ObjectFlags = "RF_Public|RF_Transient|RF_MarkAsNative";
+			if (uhtObject == uhtObject.Session.UClass)
 			{
 				builder.AppendTabs(tabs).AppendLine("UE::CodeGen::ConstInit::EClass::Class, ");
 			}
-			else if (field == field.Session.UObject)
+			else if (uhtObject == uhtObject.Session.UObject)
 			{
 				builder.AppendTabs(tabs).AppendLine("UE::CodeGen::ConstInit::EObject::Object, ");
 			}
 			builder.AppendTabs(tabs).Append("UE::CodeGen::ConstInit::FObjectParams{\r\n");
-			builder.AppendTabs(tabs + 1).Append($".Flags = {field.ObjectFlags}{additionalObjectFlags},\r\n");
+			builder.AppendTabs(tabs + 1).Append($".Flags = {ObjectFlags}{additionalObjectFlags},\r\n");
 			// Can't take a pointer to Class to initialize itself because of TNoDestroy, null class signals to take the address of Class in the constructor 
-			if (field != field.EngineClass)
+			if (uhtObject != uhtObject.EngineClass)
 			{
-				builder.AppendLine($"{(tabs + 1).Tabs}.Class = {linker.ConstInitSingletonRef(field.EngineClass)}, ");
+				builder.AppendLine($"{(tabs + 1).Tabs}.Class = {linker.ConstInitSingletonRef(uhtObject.EngineClass)}, ");
 			}
-			UhtObject? outer = field.Outer as UhtObject;
+			UhtObject? outer = uhtObject.Outer as UhtObject;
 			if (outer is UhtPartial partial)
 			{
 				outer = partial.OwnerClass;
 			}
-			builder.AppendTabs(tabs + 1).Append($".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(field.EngineName).Append("),\r\n");
+			builder.AppendTabs(tabs + 1).Append($".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(uhtObject.EngineName).Append("),\r\n");
 			builder.AppendTabs(tabs + 1).AppendLine($".Outer = {linker.ConstInitSingletonRef(outer)},");
 			builder.AppendTabs(tabs).Append("},\r\n");
 			return builder;
