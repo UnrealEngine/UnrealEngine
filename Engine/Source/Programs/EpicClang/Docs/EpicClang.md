@@ -76,6 +76,9 @@ The per-host binaries produced by the build are:
   hover/inlay support). Not shipped from a PGO-instrumented build.
 - `lld-link` and `ld.lld` — both linker drivers ship on every host.
 - `llvm-cov.exe`, `llvm-profdata.exe` — coverage tools (Windows only).
+- `llvm-dwp.exe` / `llvm-dwp` — the DWARF package tool, which merges the `.dwo`
+  files produced by split DWARF builds into a single `.dwp`. It ships on every
+  host.
 
 All substantive feature code lives out-of-tree; the changes to upstream
 LLVM/Clang are kept to a minimal set of hooks delivered as patches (see

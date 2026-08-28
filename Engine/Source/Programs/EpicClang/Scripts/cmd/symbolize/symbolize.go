@@ -67,6 +67,7 @@ var deployedToBuildBinary = map[string]string{
 	"ld.lld.exe":        "ld.lld.exe",
 	"llvm-cov.exe":      "llvm-cov.exe",
 	"llvm-profdata.exe": "llvm-profdata.exe",
+	"llvm-dwp.exe":      "llvm-dwp.exe",
 }
 
 func main() {

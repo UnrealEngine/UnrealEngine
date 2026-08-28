@@ -2144,6 +2144,7 @@ func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {
 			{dst: path.Join(binDir, "EpicClang++"), src: path.Join(installDir, "bin/clang++")},
 			{dst: path.Join(binDir, "ld.lld"), src: path.Join(installDir, "bin/ld.lld")},
 			{dst: path.Join(binDir, "lld-link"), src: path.Join(installDir, "bin/lld-link")},
+			{dst: path.Join(binDir, "llvm-dwp"), src: path.Join(installDir, "bin/llvm-dwp")},
 		}
 		if !cfg.IsPGOInstrumented {
 			files = append(files, DstSrc{dst: path.Join(binDir, "EpicClangd"), src: path.Join(installDir, "bin/clangd")})
@@ -2155,6 +2156,7 @@ func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {
 			{dst: path.Join(binDir, "lld-link.exe"), src: path.Join(installDir, "bin/lld-link.exe")},
 			{dst: path.Join(binDir, "llvm-cov.exe"), src: path.Join(installDir, "bin/llvm-cov.exe")},
 			{dst: path.Join(binDir, "llvm-profdata.exe"), src: path.Join(installDir, "bin/llvm-profdata.exe")},
+			{dst: path.Join(binDir, "llvm-dwp.exe"), src: path.Join(installDir, "bin/llvm-dwp.exe")},
 		}
 		if !cfg.IsPGOInstrumented {
 			files = append(files, DstSrc{dst: path.Join(binDir, "EpicClangd.exe"), src: path.Join(installDir, "bin/clangd.exe")})
