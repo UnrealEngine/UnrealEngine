@@ -608,19 +608,21 @@ public:
 	 * Adds a mark or mark range at the given start and end frames with default settings (StartFrame == EndFrame
 	 * is a single-frame mark, and EndFrame > StartFrame is a mark range) and returns its index in the sorted
 	 * array of marks and mark ranges.
-	 * A unique label will be generated for the new mark or mark range.
+	 * A unique label will be generated when the given label is empty.
 	 *
 	 * @param StartFrame The start frame for the new mark or mark range
 	 * @param EndFrame The exclusive end frame for the new mark or mark range - the range covers [StartFrame, EndFrame)
 	 *                 (equal to StartFrame for a single-frame mark, and an EndFrame before StartFrame is swapped with it)
 	 * @param TimeUnit The time unit to use for the start and end frames
+	 * @param Label The label for the new mark or mark range, or empty to generate a unique one
 	 * @return The sorted index of the newly added mark or mark range
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Add Mark or Mark Range from Frames"))
 	static UE_API int32 AddMarkedFrameRangeToSequence(UMovieSceneSequence* Sequence
 		, FFrameNumber StartFrame
 		, FFrameNumber EndFrame
-		, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+		, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate
+		, const FString& Label = TEXT(""));
 
 	/*
 	 * Sets the start and end frames for the given mark or mark range index (StartFrame == EndFrame is a single-frame mark,
