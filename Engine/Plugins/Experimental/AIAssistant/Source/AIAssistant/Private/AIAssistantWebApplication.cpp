@@ -3,13 +3,9 @@
 #include "AIAssistantWebApplication.h"
 
 #include "Async/UniqueLock.h"
-#include "Dom/JsonObject.h"
 #include "Internationalization/Culture.h"
 #include "Misc/EngineVersion.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
 
-#include "AIAssistantBackgroundableToolCall.h"
 #include "AIAssistantConfig.h"
 #include "AIAssistantConsole.h"
 #include "AIAssistantAgentEnvironmentTypes.h"
@@ -51,67 +47,6 @@ namespace UE::AIAssistant
 	const FString FWebApplication::WebApplicationNotLoadedMessage =
 		TEXT("WebApplication is not loaded");
 
-	namespace
-	{
-		/**
-		 * Read the tool call blocking window from the dev options JSON.
-		 *
-		 * @return The configured window in seconds, or the default when absent,
-		 *         unparseable, negative or not finite. Zero is honored.
-		 */
-		float ReadToolCallBlockingWindowSeconds(const FString& DevOptionsRawJson)
-		{
-			const float Default = FWebApplication::DefaultToolCallBlockingWindowSeconds;
-			if (DevOptionsRawJson.IsEmpty())
-			{
-				return Default;
-			}
-
-			TSharedPtr<FJsonObject> DevOptions;
-			const TSharedRef<TJsonReader<>> Reader =
-				TJsonReaderFactory<>::Create(DevOptionsRawJson);
-			if (!FJsonSerializer::Deserialize(Reader, DevOptions) || !DevOptions.IsValid())
-			{
-				UE_LOGF(LogAIAssistant, Warning,
-					"Dev options are not valid JSON; using the default tool call blocking "
-					"window of %.1fs",
-					Default);
-				return Default;
-			}
-
-			// Absent is the ordinary case; only a present-but-unusable option warrants a warning.
-			if (!DevOptions->HasField(TEXT("ToolCallBlockingWindowSeconds")))
-			{
-				return Default;
-			}
-
-			double Configured = 0.0;
-			if (!DevOptions->TryGetNumberField(
-				TEXT("ToolCallBlockingWindowSeconds"), Configured))
-			{
-				UE_LOGF(LogAIAssistant, Warning,
-					"Dev option ToolCallBlockingWindowSeconds is not a number; using the "
-					"default %.1fs",
-					Default);
-				return Default;
-			}
-
-			if (Configured < 0.0 || !FMath::IsFinite(Configured))
-			{
-				UE_LOGF(LogAIAssistant, Warning,
-					"Dev option ToolCallBlockingWindowSeconds is not a usable delay (%.2f); "
-					"using the default %.1fs",
-					Configured, Default);
-				return Default;
-			}
-
-			UE_LOGF(LogAIAssistant, Verbose,
-				"Tool call blocking window set to %.2fs by dev options", Configured);
-			return static_cast<float>(Configured);
-		}
-
-	}
-
 	FWebApplication::FWebApplication() :
 		FWebApplication([]() -> TSharedPtr<FWebApi> { return nullptr; })
 	{
@@ -141,8 +76,6 @@ namespace UE::AIAssistant
 			})),
 		CreateWebApi(MoveTemp(WebApiFactory)),
 		DevOptionsRawJson(InDevOptionsRawJson),
-		ToolCallBlockingWindowSeconds(
-			ReadToolCallBlockingWindowSeconds(InDevOptionsRawJson)),
 		HostServices(MoveTemp(InHostServices))
 	{
 	}
@@ -684,113 +617,35 @@ namespace UE::AIAssistant
 			ToolScope = ScopeResult.StealValue();
 		}
 
-		TFuture<TValueOrError<FString, FString>> ToolFuture =
-			ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson);
-
-		return FBackgroundableToolCall::Run(
-			MoveTemp(ToolFuture),
-			ToolCallBlockingWindowSeconds,
-			[WeakThis = SharedThis(this).ToWeakPtr(), Name, ToolCallId, ConversationId]()
-			{
-				TSharedPtr<FWebApplication> This = WeakThis.Pin();
-				if (!This)
-				{
-					return;
-				}
-				This->OnToolCallBackgrounded(Name, *ToolCallId, ConversationId);
-			},
-			[WeakThis = SharedThis(this).ToWeakPtr(), Name, ToolCallId, ConversationId,
+		// Execute the tool and add the response to the conversation when the tool call completes.
+		return ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson).Next(
+			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, Name, ToolCallId,
 			 Scope = MoveTemp(ToolScope)](
-				const TValueOrError<FString, FString>& ToolResult, bool bWasBackgrounded) mutable
+				const TValueOrError<FString, FString>& ToolResult) -> TValueOrError<void, FString>
 			{
-				TSharedPtr<FWebApplication> This = WeakThis.Pin();
-				if (!This)
+				auto This = WeakThis.Pin();
+				if (!This) return MakeError(WebApplicationShutDownMessage);
+
+				if (Scope && !ToolResult.HasError())
 				{
-					return;
+					if (This->HostServices.PrepareSuccessfulToolCompletion)
+					{
+						This->HostServices.PrepareSuccessfulToolCompletion();
+					}
+					Scope->Complete();
 				}
-				This->OnToolCallSettled(
-					MoveTemp(Scope), Name, *ToolCallId, ConversationId, ToolResult,
-					bWasBackgrounded);
-			});
-	}
-
-	void FWebApplication::OnToolCallBackgrounded(
-		const FString& ToolName, const FString& ToolCallId, const FString& ConversationId)
-	{
-		UE_LOGF(LogAIAssistant, Verbose,
-			"Tool call '%ls' exceeded the %.2fs blocking window; backgrounding it",
-			*ToolName, ToolCallBlockingWindowSeconds);
-		// Answered, so it must not be dispatched again if the conversation is re-fetched
-		// before the tool lands.
-		ProcessedToolCallIds.Add(ToolCallId);
-		AddUserMessageToConversation(
-			CreateBackgroundedToolResponseMessage(ToolName, ToolCallId, ConversationId))
-			.Next([ToolName, ToolCallId](
-				const TValueOrError<FConversationId, FString>& Delivery)
-			{
-				if (Delivery.HasError())
+				else if (Scope)
 				{
-					UE_LOGF(LogAIAssistant, Warning,
-						"Tool call '%ls' (id %ls) could not be answered as backgrounded: %ls",
-						*ToolName, *ToolCallId, *Delivery.GetError());
+					Scope->Abort();
 				}
-			});
-	}
 
-	void FWebApplication::OnToolCallSettled(
-		TUniquePtr<IToolCallScope> Scope,
-		const FString& ToolName,
-		const FString& ToolCallId,
-		const FString& ConversationId,
-		const TValueOrError<FString, FString>& ToolResult,
-		bool bWasBackgrounded)
-	{
-		if (Scope)
-		{
-			if (ToolResult.HasError())
-			{
-				Scope->Abort();
-			}
-			else
-			{
-				if (HostServices.PrepareSuccessfulToolCompletion)
-				{
-					HostServices.PrepareSuccessfulToolCompletion();
-				}
-				Scope->Complete();
-			}
-		}
+				This->ProcessedToolCallIds.Add(*ToolCallId);
 
-		ProcessedToolCallIds.Add(ToolCallId);
+				This->AddUserMessageToConversation(
+					CreateToolResponseMessage(Name, *ToolCallId, ToolResult));
 
-		if (!bWasBackgrounded)
-		{
-			AddUserMessageToConversation(
-				CreateToolResponseMessage(ToolName, ToolCallId, ToolResult));
-			return;
-		}
-
-		UE_LOGF(LogAIAssistant, Verbose,
-			"Backgrounded tool call '%ls' (id %ls) finished; delivering its outcome to "
-			"conversation '%ls'",
-			*ToolName, *ToolCallId, *ConversationId);
-		AddUserMessageToConversation(
-			CreateBackgroundedToolOutcomeMessage(
-				ToolName, ToolCallId, ConversationId, ToolResult))
-			.Next([ToolName, ToolCallId](
-				const TValueOrError<FConversationId, FString>& Delivery)
-			{
-				if (Delivery.HasError())
-				{
-					UE_LOGF(LogAIAssistant, Warning,
-						"Backgrounded tool call '%ls' (id %ls) outcome could not be "
-						"delivered: %ls",
-						*ToolName, *ToolCallId, *Delivery.GetError());
-					return;
-				}
-				UE_LOGF(LogAIAssistant, Verbose,
-					"Backgrounded tool call '%ls' (id %ls) outcome delivered",
-					*ToolName, *ToolCallId);
+				if (ToolResult.HasError()) return MakeError(ToolResult.GetError());
+				return MakeValue();
 			});
 	}
 
