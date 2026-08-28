@@ -28,6 +28,7 @@
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVMeshData.h"
 
+#include "Exporter/PVExportEntry.h"
 #include "Exporter/PVExporter.h"
 
 #include "Facades/PVAttributesNames.h"

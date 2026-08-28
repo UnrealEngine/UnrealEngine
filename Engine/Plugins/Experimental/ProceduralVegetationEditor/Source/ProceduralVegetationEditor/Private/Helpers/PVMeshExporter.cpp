@@ -31,7 +31,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
-#include "Exporter/PVExporter.h"
+#include "Exporter/PVExportEntry.h"
 
 #include "Facades/PVBoneFacade.h"
 

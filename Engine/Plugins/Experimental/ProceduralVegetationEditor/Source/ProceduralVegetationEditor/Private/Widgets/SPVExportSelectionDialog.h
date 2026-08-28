@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 
-#include "Exporter/PVExporter.h"
+#include "Exporter/PVExportEntry.h"
 
 #include "Input/Reply.h"
 

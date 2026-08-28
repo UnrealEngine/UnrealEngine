@@ -3,10 +3,8 @@
 
 #include "CoreMinimal.h"
 
-#include "Exporter/PVExporter.h"
+#include "Params/PVExportParams.h"
 
-
-enum class EPVCollisionGeneration : uint8;
 
 struct FManagedArrayCollection;
 
