@@ -8,10 +8,27 @@
 #include "Async/Async.h"
 #include "Templates/Function.h"
 
+// Context passed to an optional custom output validator. OutputData may be empty when the
+// controller writes the result directly to OutputFileName instead of returning virtual file data.
+// Holds references to caller-owned data, so it must not outlive the validator call.
+struct FOutputDataValidationContext
+{
+	FOutputDataValidationContext(TArrayView<const uint8> InOutputData, const FString& InOutputFileName, uint32 InExitCode)
+		: OutputData(InOutputData)
+		, OutputFileName(InOutputFileName)
+		, ExitCode(InExitCode)
+	{
+	}
+
+	TArrayView<const uint8> OutputData;
+	const FString& OutputFileName;
+	uint32 ExitCode;
+};
+
 // Optional custom output data validator. When set on FTaskCommandData, this callback is
 // invoked by HandleUbaJobFinished instead of the default format and size check. Return true
-// if the output data is semantically valid for the producing task type.
-using FOutputDataValidator = TFunction<bool(TArrayView<const uint8> OutputData)>;
+// if the output is semantically valid for the producing task type.
+using FOutputDataValidator = TFunction<bool(const FOutputDataValidationContext& Context)>;
 
 struct FDistributedBuildTaskResult
 {

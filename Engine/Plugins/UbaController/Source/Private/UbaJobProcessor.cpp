@@ -909,7 +909,11 @@ void FUbaJobProcessor::HandleUbaJobFinished(FDistributedBuildTask* CompileTask, 
 	if (CustomValidator)
 	{
 		// Custom per-task output validation (e.g. PSDB SQLite/compressed format check).
-		bValidOutput = CustomValidator(OutputFileData);
+		const FOutputDataValidationContext ValidationContext(
+			OutputFileData,
+			CompileTask->CommandData.OutputFileName,
+			ExitCode);
+		bValidOutput = CustomValidator(ValidationContext);
 	}
 	else
 	{

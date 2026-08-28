@@ -279,13 +279,37 @@ static bool DispatchUbaBatches(
 
 		// Provide a custom output validator so HandleUbaJobFinished can validate PSDB
 		// format instead
-		TaskData.OutputValidator = [](TArrayView<const uint8> Data) -> bool
+		TaskData.OutputValidator = [](const FOutputDataValidationContext& Context) -> bool
 		{
 			// Uncompressed PSDB: SQLite header magic (16 bytes at offset 0).
 			// "SQLite format 3\0"
-			static const uint8 SqliteMagic[16] = {'S','Q','L','i','t','e',' ','f','o','r','m','a','t',' ','3',0};
-			return Data.Num() >= 16 &&
-				FMemory::Memcmp(Data.GetData(), SqliteMagic, 16) == 0;
+			auto IsSqliteOutput = [](TArrayView<const uint8> Data) -> bool
+			{
+				static const uint8 SqliteMagic[16] = {'S','Q','L','i','t','e',' ','f','o','r','m','a','t',' ','3',0};
+				return Data.Num() >= 16 &&
+					FMemory::Memcmp(Data.GetData(), SqliteMagic, 16) == 0;
+			};
+
+			if (!Context.OutputData.IsEmpty())
+			{
+				return IsSqliteOutput(Context.OutputData);
+			}
+
+			if (Context.ExitCode == 0)
+			{
+				TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*Context.OutputFileName));
+				uint8 Header[16];
+				if (FileReader && FileReader->TotalSize() >= UE_ARRAY_COUNT(Header))
+				{
+					FileReader->Serialize(Header, sizeof(Header));
+					if (!FileReader->IsError())
+					{
+						return IsSqliteOutput(MakeArrayView(Header, UE_ARRAY_COUNT(Header)));
+					}
+				}
+			}
+
+			return false;
 		};
 
 		FUbaBatch& Batch = OutBatchesData.Emplace_GetRef();
