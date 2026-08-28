@@ -9,6 +9,7 @@
 #include "MassCharacterTypes.h"
 #include "MassEntityConfigAsset.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Serialization/MemoryImage.h"
 #include "UObject/UObjectThreadContext.h"
 
 namespace UE::MassCharacters::Private
@@ -169,6 +170,27 @@ FSimpleMulticastDelegate& FMassCharacterCVarRegistry::GetPrefixRegisteredEvent()
 	return Event;
 }
 
+TMap<uint64, FName>& FMassCharacterCVarRegistry::GetPrefixesByHash()
+{
+	static TMap<uint64, FName> Storage;
+	return Storage;
+}
+
+uint64 FMassCharacterCVarRegistry::GetPrefixHash(FName Prefix)
+{
+	return FHashedName(Prefix).GetHash();
+}
+
+bool FMassCharacterCVarRegistry::TryResolvePrefixHash(uint64 PrefixHash, FName& OutPrefix)
+{
+	if (const FName* Found = GetPrefixesByHash().Find(PrefixHash))
+	{
+		OutPrefix = *Found;
+		return true;
+	}
+	return false;
+}
+
 FSimpleMulticastDelegate& FMassCharacterCVarRegistry::OnPrefixRegistered()
 {
 	return GetPrefixRegisteredEvent();
@@ -199,6 +221,24 @@ void FMassCharacterCVarRegistry::RegisterPrefix(const FMassCharacterClientConfig
 	// Last-write-wins: traits sharing a prefix may declare different ranges; the most recently
 	// registered bindings entry takes effect for clamping.
 	Registered.Add(Prefix, Bindings);
+
+	// Id clients use to name this prefix. First registration wins the id. On a collision the second
+	// prefix stays fully registered locally, but any client pushing config for it resolves to the
+	// first prefix and tunes the wrong archetype, so renaming one of them is mandatory.
+	const uint64 PrefixHash = GetPrefixHash(Prefix);
+	if (const FName* ExistingForHash = GetPrefixesByHash().Find(PrefixHash))
+	{
+		if (*ExistingForHash != Prefix)
+		{
+			UE_LOGF(LogMassCharacters, Error,
+				"Prefix '%ls' shares wire id 0x%016llX with '%ls'; client config pushed for it will be applied to '%ls'. Rename one of them.",
+				*Prefix.ToString(), PrefixHash, *ExistingForHash->ToString(), *ExistingForHash->ToString());
+		}
+	}
+	else
+	{
+		GetPrefixesByHash().Add(PrefixHash, Prefix);
+	}
 
 	// First registration creates the cvars with InitialValues as defaults; subsequent registrations
 	// Set the new values at SetByConstructor priority, updating the live cvar only when nothing
@@ -243,6 +283,7 @@ void FMassCharacterCVarRegistry::UnregisterAll()
 		}
 	}
 	Registered.Reset();
+	GetPrefixesByHash().Reset();
 	GetPrefixRegisteredEvent().Clear();
 }
 

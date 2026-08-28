@@ -105,6 +105,14 @@ public:
 
 	static TArray<FName> GetRegisteredPrefixes();
 
+	/** Wire id for Prefix, used in place of the FName itself so clients never hand the server a string
+	 *  to intern. Case-insensitive and Number-aware; 0 for NAME_None (the global cvar set). */
+	static uint64 GetPrefixHash(FName Prefix);
+
+	/** Resolves a client-supplied id to a registered prefix. Returns false for anything unregistered,
+	 *  without constructing an FName from the caller's payload. */
+	static bool TryResolvePrefixHash(uint64 PrefixHash, FName& OutPrefix);
+
 	/** Fired the first time a new prefix is registered (not on subsequent re-registrations). */
 	static FSimpleMulticastDelegate& OnPrefixRegistered();
 
@@ -113,4 +121,5 @@ public:
 private:
 	static TMap<FName, FMassCharacterClientConfigBindings>& GetRegisteredBindings();
 	static FSimpleMulticastDelegate& GetPrefixRegisteredEvent();
+	static TMap<uint64, FName>& GetPrefixesByHash();
 };

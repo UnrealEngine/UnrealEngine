@@ -55,8 +55,27 @@ private:
 
 	void UnbindAllCVars();
 
+	/** Queues Prefix for a push next tick, collapsing several cvar changes in the same frame into one
+	 *  RPC. Pushes immediately when there is no world to schedule on. */
+	void MarkPrefixDirty(FName Prefix);
+
+	void FlushPendingPushes();
+
+	/** Server-side. The only budget that gates an update. Charged after resolution, so the counter map
+	 *  only ever holds registered prefixes and a per-prefix seed push can never be starved by traffic
+	 *  on other prefixes. False means the update was dropped. */
+	bool TryConsumePrefixBudget(uint64 PrefixHash);
+
+	void AdvanceRateLimitWindowIfElapsed();
+
+	/** Emits the accumulated drop count for the window being closed and clears it. Also called from
+	 *  EndPlay, since a flood that simply stops never triggers another window advance. */
+	void ReportDroppedUpdates(double WindowSeconds);
+
+	/** PrefixHash is FMassCharacterCVarRegistry::GetPrefixHash, not an FName, so a misbehaving client
+	 *  cannot make the server intern arbitrary strings into the global name table. */
 	UFUNCTION(Server, Reliable)
-	UE_API void Server_SetConfig(FName Prefix, FMassCharacterClientConfig Config);
+	UE_API void Server_SetConfig(uint64 PrefixHash, FMassCharacterClientConfig Config);
 
 	struct FBoundCVar
 	{
@@ -70,6 +89,16 @@ private:
 	TMap<FName, TArray<FBoundCVar>> BoundCVarsByPrefix;
 
 	FDelegateHandle PrefixRegisteredHandle;
+
+	/** Owning-client-only: prefixes awaiting the next-tick coalesced push. */
+	TSet<FName> PendingPushPrefixes;
+	bool bPushFlushScheduled = false;
+
+	// Server-side rate limit state. The component is per PlayerController, so this is per connection.
+	double RateLimitWindowStartSeconds = 0.0;
+	int32 DroppedThisWindow = 0;
+	int32 UnresolvedThisWindow = 0;
+	TMap<uint64, int32> UpdatesThisWindowByPrefix;
 };
 
 #undef UE_API
