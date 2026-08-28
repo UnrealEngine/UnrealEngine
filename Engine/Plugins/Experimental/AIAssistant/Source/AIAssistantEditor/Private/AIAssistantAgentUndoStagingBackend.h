@@ -2,11 +2,17 @@
 
 #pragma once
 
+#include "Containers/Set.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "AIAssistantAgentUndoManager.h"
 #include "AIAssistantStagingBackend.h"
+
+class FObjectPreSaveContext;
+class UPackage;
 
 namespace UE::AIAssistant
 {
@@ -74,6 +80,9 @@ public:
 private:
 	class FScope;
 
+	// Lets specs record a package as agent-created without saving one for real.
+	friend class FAgentUndoStagingBackendTestAccessor;
+
 	/**
 	 * Files touched by the conversation's committed undo entries: the packages
 	 * of the recorded objects, mapped to their files on disk.
@@ -83,11 +92,36 @@ private:
 	/** Emit the merged (inner + own) pending file list for a conversation. */
 	void EmitPendingFileList(const FString& ConversationId);
 
+	/**
+	 * Note a package as one the agent created, so its row reports Added rather
+	 * than Modified.
+	 *
+	 * @param Package Package saved for the first time inside a tool call.
+	 */
+	void RecordPackageCreatedByAgent(UPackage& Package);
+
+	/**
+	 * Whether the package of this name is one the agent created.
+	 *
+	 * @param LongPackageName Package name, as the undo manager reports it.
+	 * @return True when a loaded package of that name was recorded as created.
+	 */
+	bool WasPackageCreatedByAgent(const FString& LongPackageName) const;
+
+	/** Pre-save hook; records first saves that happen inside a capture window. */
+	void HandlePackagePreSave(UPackage* Package, FObjectPreSaveContext Context);
+
 	/** Wrapped file-level backend; may be null. */
 	TSharedPtr<IAgentStagingBackend> InnerBackend;
 
 	/** Sink pending-file-list updates are emitted through; may be null. */
 	FOnUpdatePendingFileList OnUpdatePendingFileList;
+
+	/** Packages the agent created; weak, so a discarded package stops matching. */
+	TSet<TWeakObjectPtr<UPackage>> PackagesCreatedByAgent;
+
+	/** Subscription to UPackage::PreSavePackageWithContextEvent; removed on destruction. */
+	FDelegateHandle PreSavePackageHandle;
 
 	/** Owns capture windows, queues, and lifecycle subscriptions. */
 	TUniquePtr<FAgentUndoManager> UndoManager;

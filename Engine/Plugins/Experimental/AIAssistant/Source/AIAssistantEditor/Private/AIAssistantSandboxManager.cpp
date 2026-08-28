@@ -4,10 +4,11 @@
 
 #include "Async/UniqueLock.h"
 #include "CoreGlobals.h"
-#include "Misc/Paths.h"
+#include "Misc/Optional.h"
 
 #include "AIAssistantLog.h"
 #include "AIAssistantMessages.h"
+#include "AIAssistantPendingFile.h"
 #include "ToolsetRegistry/SandboxLibrary.h"
 
 #include "ISandboxInstance.h"
@@ -248,21 +249,24 @@ namespace UE::AIAssistant
 			FGlobalSandbox::GetChanges();
 		for (const UE::FileSandboxCore::FSandboxedFileChangeInfo& Change : SandboxChanges)
 		{
-			FPendingFileMetadata& FileMetadata = Options.Files.AddDefaulted_GetRef();
-			FileMetadata.FullPath = Change.Path;
-			FileMetadata.DisplayName = FPaths::GetCleanFilename(Change.Path);
+			EPendingFileStatus Status = EPendingFileStatus::Modified;
 			switch (Change.Action)
 			{
 			case UE::FileSandboxCore::ESandboxFileChange::Added:
-				FileMetadata.Status = EPendingFileStatus::Added;
+				Status = EPendingFileStatus::Added;
 				break;
 			case UE::FileSandboxCore::ESandboxFileChange::Removed:
-				FileMetadata.Status = EPendingFileStatus::Removed;
+				Status = EPendingFileStatus::Removed;
 				break;
 			case UE::FileSandboxCore::ESandboxFileChange::Edited:
 			case UE::FileSandboxCore::ESandboxFileChange::None:
-				FileMetadata.Status = EPendingFileStatus::Modified;
+				Status = EPendingFileStatus::Modified;
 				break;
+			}
+			if (TOptional<FPendingFileMetadata> FileMetadata =
+				MakePendingFileForFile(Change.Path, Status))
+			{
+				Options.Files.Add(MoveTemp(*FileMetadata));
 			}
 		}
 

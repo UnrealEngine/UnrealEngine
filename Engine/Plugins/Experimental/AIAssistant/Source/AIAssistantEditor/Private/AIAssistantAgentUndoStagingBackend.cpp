@@ -2,12 +2,16 @@
 
 #include "AIAssistantAgentUndoStagingBackend.h"
 
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
+#include "Containers/Set.h"
+#include "Misc/Optional.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "AIAssistantAgentUndoManager.h"
 #include "AIAssistantConversationTypes.h"
 #include "AIAssistantLog.h"
+#include "AIAssistantPendingFile.h"
 
 namespace UE::AIAssistant
 {
@@ -141,9 +145,15 @@ FAgentUndoStagingBackend::FAgentUndoStagingBackend(
 				EmitPendingFileList(ConversationId);
 			}
 		});
+
+	PreSavePackageHandle = UPackage::PreSavePackageWithContextEvent.AddRaw(
+		this, &FAgentUndoStagingBackend::HandlePackagePreSave);
 }
 
-FAgentUndoStagingBackend::~FAgentUndoStagingBackend() = default;
+FAgentUndoStagingBackend::~FAgentUndoStagingBackend()
+{
+	UPackage::PreSavePackageWithContextEvent.Remove(PreSavePackageHandle);
+}
 
 FAgentUndoManager& FAgentUndoStagingBackend::GetUndoManager()
 {
@@ -202,6 +212,17 @@ TValueOrError<TUniquePtr<IToolCallScope>, FString> FAgentUndoStagingBackend::Beg
 void FAgentUndoStagingBackend::OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options)
 {
 	const FString& ConversationId = Options.ConversationId.Id;
+	const TSet<FString> DecidedPackageNames = UndoManager->GetTouchedPackageNames(ConversationId);
+	for (auto It = PackagesCreatedByAgent.CreateIterator(); It; ++It)
+	{
+		// A package that has since been discarded can never name a row again,
+		// so drop it here rather than letting stale entries accumulate.
+		const UPackage* Package = It->Get();
+		if (!Package || DecidedPackageNames.Contains(Package->GetName()))
+		{
+			It.RemoveCurrent();
+		}
+	}
 	if (Options.bAccepted || InnerBackend)
 	{
 		// Accept keeps the work. On reject with a file-level backend wrapped,
@@ -274,6 +295,7 @@ TArray<FPendingFileMetadata> FAgentUndoStagingBackend::GetPendingFiles(
 void FAgentUndoStagingBackend::Reset()
 {
 	UndoManager->DropAll(TEXT("staging backend reset"));
+	PackagesCreatedByAgent.Reset();
 	if (InnerBackend)
 	{
 		InnerBackend->Reset();
@@ -286,27 +308,44 @@ TArray<FPendingFileMetadata> FAgentUndoStagingBackend::GetOwnPendingFiles(
 	TArray<FPendingFileMetadata> Files;
 	for (const FString& PackageName : UndoManager->GetTouchedPackageNames(ConversationId))
 	{
-		FPendingFileMetadata& File = Files.AddDefaulted_GetRef();
-		FString Filename;
-		if (FPackageName::DoesPackageExist(PackageName, &Filename))
+		TOptional<EPendingFileStatus> KnownStatus;
+		if (WasPackageCreatedByAgent(PackageName))
 		{
-			File.Status = EPendingFileStatus::Modified;
+			KnownStatus = EPendingFileStatus::Added;
 		}
-		else
+		if (TOptional<FPendingFileMetadata> File =
+				MakePendingFileForPackage(PackageName, KnownStatus))
 		{
-			// Not on disk yet: a package the agent created that has not been
-			// saved under its final name.
-			File.Status = EPendingFileStatus::Added;
-			if (!FPackageName::TryConvertLongPackageNameToFilename(
-				PackageName, Filename, FPackageName::GetAssetPackageExtension()))
-			{
-				Filename = PackageName;
-			}
+			Files.Add(MoveTemp(*File));
 		}
-		File.FullPath = FPaths::ConvertRelativePathToFull(Filename);
-		File.DisplayName = FPaths::GetCleanFilename(Filename);
 	}
 	return Files;
+}
+
+void FAgentUndoStagingBackend::RecordPackageCreatedByAgent(UPackage& Package)
+{
+	PackagesCreatedByAgent.Add(&Package);
+}
+
+bool FAgentUndoStagingBackend::WasPackageCreatedByAgent(const FString& LongPackageName) const
+{
+	UPackage* Package = FindPackage(nullptr, *LongPackageName);
+	return Package && PackagesCreatedByAgent.Contains(Package);
+}
+
+void FAgentUndoStagingBackend::HandlePackagePreSave(
+	UPackage* Package, FObjectPreSaveContext Context)
+{
+	// A procedural save carries no user or agent edit, so it should not be
+	// treated as an agent edit.
+	if (!Package
+		|| Context.IsProceduralSave()
+		|| !UndoManager->IsCaptureWindowOpen()
+		|| !Package->HasAnyPackageFlags(PKG_NewlyCreated))
+	{
+		return;
+	}
+	RecordPackageCreatedByAgent(*Package);
 }
 
 void FAgentUndoStagingBackend::EmitPendingFileList(const FString& ConversationId)

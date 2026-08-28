@@ -110,6 +110,22 @@ namespace UE::AIAssistant
 		FOnUpdatePendingFileList OnUpdatePendingFileList;
 	};
 
+	class FAgentUndoStagingBackendTestAccessor
+	{
+	public:
+		static void RecordPackageCreated(
+			FAgentUndoStagingBackend& Backend, UPackage& Package)
+		{
+			Backend.RecordPackageCreatedByAgent(Package);
+		}
+
+		static bool IsPackageMarkedCreated(
+			const FAgentUndoStagingBackend& Backend, const FString& LongPackageName)
+		{
+			return Backend.WasPackageCreatedByAgent(LongPackageName);
+		}
+	};
+
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantAgentUndoStagingBackendSpec,
 		"AIAssistant.Assistant.AgentUndoStagingBackend",
@@ -409,6 +425,50 @@ namespace UE::AIAssistant
 							return File.DisplayName == TEXT("InnerFile.uasset");
 						}));
 				(void)TestTrue(TEXT("OwnPackageListed"), ContainsPackageFile(Update.Files));
+			});
+
+			It(TEXT("reports a package the agent created as added, not modified"), [this]
+			{
+				FAgentUndoStagingBackendTestAccessor::RecordPackageCreated(
+					*Backend, *Package.Get());
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+
+				const TArray<FPendingFileMetadata> Files =
+					Backend->GetPendingFiles(ConversationId);
+
+				const FPendingFileMetadata* Created =
+					Files.FindByPredicate([](const FPendingFileMetadata& File)
+						{
+							return File.DisplayName.Contains(TEXT("AgentUndoBackendSpec"));
+						});
+				if (!TestNotNull(TEXT("PackageListed"), Created))
+				{
+					return;
+				}
+				TestEqual(TEXT("Status"), Created->Status, EPendingFileStatus::Added);
+			});
+
+			It(TEXT("forgets a created package once its conversation is decided"), [this]
+			{
+				FAgentUndoStagingBackendTestAccessor::RecordPackageCreated(
+					*Backend, *Package.Get());
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId = MakeConversationId(ConversationId);
+				Options.bAccepted = true;
+				Backend->OnPendingFileDecision(Options);
+
+				TestFalse(
+					TEXT("StillMarkedCreated"),
+					FAgentUndoStagingBackendTestAccessor::IsPackageMarkedCreated(
+						*Backend, PackageName));
 			});
 
 			It(TEXT("stops listing a package once the byte budget evicts its only entry"), [this]
