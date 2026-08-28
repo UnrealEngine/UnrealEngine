@@ -160,6 +160,14 @@ void APreviewSection::AddMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescri
 	}
 
 	InStaticMesh->OnPostMeshBuild().AddUObject(this, &APreviewSection::OnStaticMeshBuild);
+
+	if (!InStaticMesh->IsCompiling())
+	{
+		// Compilation should be async, so the mesh is normally still compiling here and the delegate above does the
+		//  work. If it already finished (or never needed to run) that notification is in the past, so call through
+		//  now -- otherwise the components stay hidden and there is nothing to render.
+		OnStaticMeshBuild(InStaticMesh);
+	}
 }
 
 void APreviewSection::AddCollisionComponent(UMeshPartitionCollisionComponent* InCollisionComponent)
