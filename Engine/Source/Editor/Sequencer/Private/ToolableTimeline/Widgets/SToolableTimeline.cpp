@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SToolableTimeline.h"
+#include "CurveEditor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ISequencerWidgetsModule.h"
 #include "ITimeSlider.h"
