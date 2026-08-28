@@ -1508,7 +1508,7 @@ struct FSubstrateShadingModels : TInstruction<VK_SubstrateShadingModels, 24>
 	bool bFullySimplifiedInstruction;
 };
 
-struct FSubstrateToon : TInstruction<VK_SubstrateToon, 10> 
+struct FSubstrateToon : TInstruction<VK_SubstrateToon, 11> 
 {
 	FValue* Normal;
 	FValue* ToonProfileId;
