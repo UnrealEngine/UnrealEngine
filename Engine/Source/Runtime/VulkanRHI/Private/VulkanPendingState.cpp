@@ -862,7 +862,7 @@ void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanCommandListContext& C
 			FVulkanDynamicRenderingInfo* DynamicRenderingInfo = Context.CurrentDynamicRenderingInfo;
 			if (!DynamicRenderingInfo && Context.GetParallelRenderPassInfo())
 			{
-				DynamicRenderingInfo = Context.GetParallelRenderPassInfo()->DynamicRenderingInfo;
+				DynamicRenderingInfo = Context.GetParallelRenderPassInfo()->DynamicRenderingInfo.Get();
 			}
 			checkf(DynamicRenderingInfo, TEXT("Missing DynamicRenderingInfo fo input attachments!"));
 			return DynamicRenderingInfo;

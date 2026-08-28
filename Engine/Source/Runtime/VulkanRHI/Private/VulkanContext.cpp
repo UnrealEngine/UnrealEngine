@@ -578,7 +578,7 @@ void FVulkanCommandListContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParall
 		check(InInfo->NumOcclusionQueries == 0);
 		RenderPassInfo = *InInfo;
 
-		CurrentParallelRenderPassInfo->DynamicRenderingInfo = new FVulkanDynamicRenderingInfo();
+		CurrentParallelRenderPassInfo->DynamicRenderingInfo = MakeUnique<FVulkanDynamicRenderingInfo>();
 		FillDynamicRenderingInfo(*InInfo.Get(), *CurrentParallelRenderPassInfo->DynamicRenderingInfo);
 
 		// Set the flags for the parallel contexts to use directly
