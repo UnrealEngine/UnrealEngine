@@ -60,11 +60,28 @@ namespace MediaShaders
 	/** Color transform from YUV Video Range to Rec709 Full Range. */
 	RENDERCORE_API extern const FMatrix YuvToRgbRec709Scaled;
 
+	/**
+	 * 10-bit narrow-range YUV (normalized by 1023) to Rec709. Pair with YUVOffset10bits.
+	 * For 10-bit values stored in 16-bit containers, use MakeNarrowRange10BitYuvToRgb.
+	 */
+	RENDERCORE_API extern const FMatrix YuvToRgbRec709Scaled10bits;
+
 	/** Color transform from YUV to Rec2020 without range scaling. */
 	RENDERCORE_API extern const FMatrix YuvToRgbRec2020Unscaled;
 
 	/** Color transform from YUV Video Range to Rec2020 Full Range. */
 	RENDERCORE_API extern const FMatrix YuvToRgbRec2020Scaled;
+
+	/** 10-bit narrow-range YUV (normalized by 1023) to Rec2020. Pair with YUVOffset10bits. */
+	RENDERCORE_API extern const FMatrix YuvToRgbRec2020Scaled10bits;
+
+	/**
+	 * Creates a 10-bit narrow-range YUV-to-RGB matrix for an arbitrary normalized code step.
+	 *
+	 * @param InUnscaled Full-range YCbCr-to-RGB basis matrix.
+	 * @param CodeStep Normalized width of a 10-bit code (v210: 1/1023; P216: 64/65535).
+	 */
+	RENDERCORE_API FMatrix MakeNarrowRange10BitYuvToRgb(const FMatrix& InUnscaled, double CodeStep);
 
 	/** Color transform from YUV to sRGB (using rounded values from PS4 AvPlayer codec). */
 	RENDERCORE_API extern const FMatrix YuvToSrgbPs4;

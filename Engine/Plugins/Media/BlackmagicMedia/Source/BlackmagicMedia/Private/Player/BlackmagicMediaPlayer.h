@@ -11,7 +11,6 @@
 #include "MediaIOCoreAudioSampleBase.h"
 #include "MediaIOCoreTextureSampleBase.h"
 #include "MediaObjectPool.h"
-#include "MediaShaders.h"
 
 class IMediaEventSink;
 
@@ -25,12 +24,6 @@ namespace BlackmagicMediaPlayerHelpers
 
 class FBlackmagicMediaTextureSample : public FMediaIOCoreTextureSampleBase
 {
-public:
-	virtual const FMatrix& GetYUVToRGBMatrix() const override
-	{
-		return MediaShaders::YuvToRgbRec709Scaled;
-	}
-
 	//~ Begin IMediaPoolable interface
 public:
 	virtual void ShutdownPoolable() override

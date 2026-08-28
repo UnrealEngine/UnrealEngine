@@ -33,7 +33,33 @@ FRivermaxMediaTextureSample::~FRivermaxMediaTextureSample()
 }
 const FMatrix& FRivermaxMediaTextureSample::GetYUVToRGBMatrix() const
 {
-	return MediaShaders::YuvToRgbRec709Scaled;
+	// Rivermax uses CharBGR10A2 for both RGB10 and 10-bit YUV input, so use InputFormat to distinguish them.
+	if (InputFormat == ERivermaxPixelFormat::YUV422_10bit)
+	{
+		if (GetSourceColorSpace().Equals(UE::Color::FColorSpace::GetRec2020()))
+		{
+			return MediaShaders::YuvToRgbRec2020Scaled10bits;
+		}
+
+		return MediaShaders::YuvToRgbRec709Scaled10bits;
+	}
+
+	return FMediaIOCoreTextureSampleBase::GetYUVToRGBMatrix();
+}
+
+FMatrix44f FRivermaxMediaTextureSample::GetSampleToRGBMatrix() const
+{
+	if (InputFormat == ERivermaxPixelFormat::YUV422_10bit)
+	{
+		// Pair the 10-bit matrix with its matching offset.
+		FMatrix Pre = FMatrix::Identity;
+		Pre.M[0][3] = -MediaShaders::YUVOffset10bits.X;
+		Pre.M[1][3] = -MediaShaders::YUVOffset10bits.Y;
+		Pre.M[2][3] = -MediaShaders::YUVOffset10bits.Z;
+		return FMatrix44f(GetYUVToRGBMatrix() * Pre);
+	}
+
+	return FMediaIOCoreTextureSampleBase::GetSampleToRGBMatrix();
 }
 
 IMediaTextureSampleConverter* FRivermaxMediaTextureSample::GetMediaTextureSampleConverter()
@@ -170,4 +196,3 @@ TRefCountPtr<FRDGPooledBuffer> FRivermaxMediaTextureSample::GetGPUBuffer() const
 
 
 }
-

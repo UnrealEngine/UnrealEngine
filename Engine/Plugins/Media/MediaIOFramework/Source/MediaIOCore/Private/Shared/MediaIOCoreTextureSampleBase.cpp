@@ -383,17 +383,15 @@ const FMatrix& FMediaIOCoreTextureSampleBase::GetYUVToRGBMatrix() const
 
 	const FColorSpace& SourceColorSpace = GetSourceColorSpace();
 
-	if (SourceColorSpace.Equals(FColorSpace::GetSRGB()))
+	// Only v210 uses the 10-bit matrix normalized by 1023 in this base transform.
+	const bool bIs10BitYUV = GetFormat() == EMediaTextureSampleFormat::YUVv210;
+
+	if (SourceColorSpace.Equals(FColorSpace::GetRec2020()))
 	{
-		return MediaShaders::YuvToRgbRec709Scaled;
-	}
-	
-	if (SourceColorSpace.Equals(UE::Color::FColorSpace::GetRec2020()))
-	{
-		return MediaShaders::YuvToRgbRec2020Scaled;
+		return bIs10BitYUV ? MediaShaders::YuvToRgbRec2020Scaled10bits : MediaShaders::YuvToRgbRec2020Scaled;
 	}
 
-	return MediaShaders::YuvToRgbRec709Scaled;
+	return bIs10BitYUV ? MediaShaders::YuvToRgbRec709Scaled10bits : MediaShaders::YuvToRgbRec709Scaled;
 }
 
 bool FMediaIOCoreTextureSampleBase::IsOutputSrgb() const

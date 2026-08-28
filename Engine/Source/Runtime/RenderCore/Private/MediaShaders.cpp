@@ -57,6 +57,8 @@ namespace MediaShaders
 	 * YUV to RGB matrices for Rec601, Rec709, and Rec2020. Each are provided with a Scaled and Unscaled version.
 	 *
 	 * The scaling is according to SMPTE EG36, resulting in (255/219.0, 255/224.0, 255/224.0) being multiplied by the Unscaled matrix.
+	 *
+	 * Rec709 and Rec2020 also have 10-bit variants with 10-bit legal-range scaling.
 	 */
 
 	const FMatrix YuvToRgbRec601Unscaled = FMatrix(
@@ -87,6 +89,8 @@ namespace MediaShaders
 		FPlane(0.000000f, 0.000000f, 0.000000f, 0.000000f)
 	);
 
+	const FMatrix YuvToRgbRec709Scaled10bits = MakeNarrowRange10BitYuvToRgb(YuvToRgbRec709Unscaled, 1.0 / 1023.0);
+
 	const FMatrix YuvToRgbRec2020Unscaled = FMatrix(
 		FPlane(1.000000f,  0.000000000000f,  1.474599575977f, 0.000000f),
 		FPlane(1.000000f, -0.164558057720f, -0.571355048803f, 0.000000f),
@@ -100,6 +104,8 @@ namespace MediaShaders
 		FPlane(1.16438356164f,  2.141768413395f,  0.000000000000f, 0.000000f),
 		FPlane(0.000000f, 0.000000f, 0.000000f, 0.000000f)
 	);
+
+	const FMatrix YuvToRgbRec2020Scaled10bits = MakeNarrowRange10BitYuvToRgb(YuvToRgbRec2020Unscaled, 1.0 / 1023.0);
 
 	// YuvToSrgbPs4 is legacy. It is apparently a YuvToRgbRec709Scaled that was rounded to four digits after radix.
 	const FMatrix YuvToSrgbPs4 = FMatrix(
@@ -136,6 +142,26 @@ namespace MediaShaders
 
 	const FVector YUVOffsetFloat = FVector(1.0f / 16.0f, 0.5f, 0.5f);
 	const FVector YUVOffsetNoScaleFloat = FVector(0.0f, 0.5f, 0.5f);
+
+	FMatrix MakeNarrowRange10BitYuvToRgb(const FMatrix& InUnscaled, double CodeStep)
+	{
+		constexpr double LumaSpan = 940.0 - 64.0;
+		constexpr double ChromaSpan = 960.0 - 64.0;
+
+		checkf(CodeStep > 0.0, TEXT("CodeStep must be positive, got %f."), CodeStep);
+
+		const double LumaScale = 1.0 / (LumaSpan * CodeStep);
+		const double ChromaScale = 1.0 / (ChromaSpan * CodeStep);
+		FMatrix Result = InUnscaled;
+		for (int32 Row = 0; Row < 3; ++Row)
+		{
+			Result.M[Row][0] *= LumaScale;
+			Result.M[Row][1] *= ChromaScale;
+			Result.M[Row][2] *= ChromaScale;
+		}
+
+		return Result;
+	}
 
 	/** Setup YUV Offset in matrix */
 	FMatrix CombineColorTransformAndOffset(const FMatrix& InMatrix, const FVector& InYUVOffset)
