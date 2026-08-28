@@ -36,6 +36,18 @@ class UGameplayEffectComponent : public UObject
 public:
 	/** Constructor */
 	UE_API UGameplayEffectComponent();
+	
+	//~ Begin UObject interface                                                                                                                                               
+	UE_API virtual void PostInitProperties() override;
+#if WITH_EDITOR
+	/**
+	 * Allow each Gameplay Effect Component to validate its own data.  Any warnings/errors will immediately show up in the Gameplay Effect when in Editor.
+	 * The default implementation ensures we only have a single type of any given class.  Override this function to change that functionality and use Super::Super::IsDataValid if needed.
+	 */
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual bool IsCapturingAsRootObjectForTransaction() const override;
+#endif 
+	//~ End UObject interface
 
 	/** Returns the GameplayEffect that owns this Component (the Outer) */
 	UE_API UGameplayEffect* GetOwner() const;
@@ -69,14 +81,6 @@ public:
 	 * Let us know that the owning GameplayEffect has been modified, thus apply an asset-related changes to the owning GameplayEffect (e.g. any of its fields)
 	 */
 	virtual void OnGameplayEffectChanged() {}
-
-#if WITH_EDITOR
-	/**
-	 * Allow each Gameplay Effect Component to validate its own data.  Any warnings/errors will immediately show up in the Gameplay Effect when in Editor.
-	 * The default implementation ensures we only have a single type of any given class.  Override this function to change that functionality and use Super::Super::IsDataValid if needed.
-	 */
-	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
-#endif
 
 protected:
 #if WITH_EDITORONLY_DATA

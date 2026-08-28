@@ -52,11 +52,14 @@ EDataValidationResult UBlockAbilityTagsGameplayEffectComponent::IsDataValid(FDat
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	const bool bInstantEffect = (GetOwner()->DurationPolicy == EGameplayEffectDurationType::Instant);
-	if (bInstantEffect && !InheritableBlockedAbilityTagsContainer.CombinedTags.IsEmpty())
+	if (const UGameplayEffect* Owner = GetOwner())
 	{
-		Context.AddError(FText::FormatOrdered(LOCTEXT("GEInstantAndBlockAbilityTags", "GE {0} is set to Instant so {1} will not be able to function as expected."), FText::FromString(GetNameSafe(GetOwner())), FText::FromString(EditorFriendlyName)));
-		Result = EDataValidationResult::Invalid;
+		const bool bInstantEffect = (Owner->DurationPolicy == EGameplayEffectDurationType::Instant);
+		if (bInstantEffect && !InheritableBlockedAbilityTagsContainer.CombinedTags.IsEmpty())
+		{
+			Context.AddError(FText::FormatOrdered(LOCTEXT("GEInstantAndBlockAbilityTags", "GE {0} is set to Instant so {1} will not be able to function as expected."), FText::FromString(GetNameSafe(Owner)), FText::FromString(EditorFriendlyName)));
+			Result = EDataValidationResult::Invalid;
+		}
 	}
 
 	return Result;

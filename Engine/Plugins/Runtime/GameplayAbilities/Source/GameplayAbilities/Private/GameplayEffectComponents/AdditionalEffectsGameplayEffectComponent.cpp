@@ -132,7 +132,14 @@ EDataValidationResult UAdditionalEffectsGameplayEffectComponent::IsDataValid(FDa
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	const bool bOwnerIsInstant = (GetOwner()->DurationPolicy == EGameplayEffectDurationType::Instant);
+	const UGameplayEffect* Owner = GetOwner();
+	if (!Owner)
+	{
+		// Superclass has a failure log for an invalid owner so we don't need to log it again here
+		return Result;
+	}
+	
+	const bool bOwnerIsInstant = (Owner->DurationPolicy == EGameplayEffectDurationType::Instant);
 
 	if (bOwnerIsInstant)
 	{
@@ -143,7 +150,7 @@ EDataValidationResult UAdditionalEffectsGameplayEffectComponent::IsDataValid(FDa
 			Result = EDataValidationResult::Invalid;
 		}
 	}
-	else if (GetOwner()->Period.Value > 0.0f)
+	else if (Owner->Period.Value > 0.0f)
 	{
 		if (OnApplicationGameplayEffects.Num() > 0)
 		{

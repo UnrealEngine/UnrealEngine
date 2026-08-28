@@ -53,11 +53,14 @@ EDataValidationResult UTargetTagsGameplayEffectComponent::IsDataValid(FDataValid
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	const bool bInstantEffect = (GetOwner()->DurationPolicy == EGameplayEffectDurationType::Instant);
-	if (bInstantEffect && !InheritableGrantedTagsContainer.CombinedTags.IsEmpty())
+	if (const UGameplayEffect* Owner = GetOwner())
 	{
-		Context.AddError(FText::FormatOrdered(LOCTEXT("GEInstantAndTargetTags", "GE {0} is set to Instant so TargetTagsGameplayEffectComponent will not be able to apply its tags."), FText::FromString(GetNameSafe(GetOwner()))));
-		Result = EDataValidationResult::Invalid;
+		const bool bInstantEffect = (Owner->DurationPolicy == EGameplayEffectDurationType::Instant);
+		if (bInstantEffect && !InheritableGrantedTagsContainer.CombinedTags.IsEmpty())
+		{
+			Context.AddError(FText::FormatOrdered(LOCTEXT("GEInstantAndTargetTags", "GE {0} is set to Instant so TargetTagsGameplayEffectComponent will not be able to apply its tags."), FText::FromString(GetNameSafe(Owner))));
+			Result = EDataValidationResult::Invalid;
+		}
 	}
 
 	return Result;

@@ -56,9 +56,9 @@ EDataValidationResult URemoveOtherGameplayEffectComponent::IsDataValid(FDataVali
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	if (GetOwner()->DurationPolicy != EGameplayEffectDurationType::Instant)
+	if (const UGameplayEffect* Owner = GetOwner())
 	{
-		if (GetOwner()->Period.Value > 0.0f)
+		if (Owner->DurationPolicy != EGameplayEffectDurationType::Instant && Owner->Period.Value > 0.0f)
 		{
 			Context.AddError(FText::FormatOrdered(LOCTEXT("PeriodicEffectError", "GE is Periodic. Remove {0} and use TagRequirements (Ongoing) instead."), FText::FromString(GetClass()->GetName())));
 			Result = EDataValidationResult::Invalid;

@@ -110,16 +110,19 @@ EDataValidationResult UCancelAbilityTagsGameplayEffectComponent::IsDataValid(FDa
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	const bool bInstantEffect = (GetOwner()->DurationPolicy == EGameplayEffectDurationType::Instant);
-	const bool bHasPeriod = GetOwner()->Period.Value > 0.0f;
-	if (!bInstantEffect && !bHasPeriod && ComponentMode == ECancelAbilityTagsGameplayEffectComponentMode::OnExecution && !InheritableCancelAbilitiesWithTagsContainer.CombinedTags.IsEmpty())
+	if (const UGameplayEffect* Owner = GetOwner())
 	{
-		Context.AddError(FText::FormatOrdered(
-			LOCTEXT("GEInstantAndBlockAbilityTags", "GE {0} has a duration and no period while {1} has mode: OnExecution. {1} will not be able to function as expected, change mode to 'OnApplication'."),
-			FText::FromString(GetNameSafe(GetOwner())),
-			FText::FromString(EditorFriendlyName)));
-		
-		Result = EDataValidationResult::Invalid;
+		const bool bInstantEffect = (Owner->DurationPolicy == EGameplayEffectDurationType::Instant);
+		const bool bHasPeriod = Owner->Period.Value > 0.0f;
+		if (!bInstantEffect && !bHasPeriod && ComponentMode == ECancelAbilityTagsGameplayEffectComponentMode::OnExecution && !InheritableCancelAbilitiesWithTagsContainer.CombinedTags.IsEmpty())
+		{
+			Context.AddError(FText::FormatOrdered(
+				LOCTEXT("GEInstantAndBlockAbilityTags", "GE {0} has a duration and no period while {1} has mode: OnExecution. {1} will not be able to function as expected, change mode to 'OnApplication'."),
+				FText::FromString(GetNameSafe(Owner)),
+				FText::FromString(EditorFriendlyName)));
+
+			Result = EDataValidationResult::Invalid;
+		}
 	}
 
 	return Result;

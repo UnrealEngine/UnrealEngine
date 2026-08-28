@@ -175,9 +175,9 @@ EDataValidationResult UAbilitiesGameplayEffectComponent::IsDataValid(FDataValida
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	if (GetOwner()->DurationPolicy == EGameplayEffectDurationType::Instant)
+	if (const UGameplayEffect* Owner = GetOwner())
 	{
-		if (GrantAbilityConfigs.Num() > 0)
+		if (Owner->DurationPolicy == EGameplayEffectDurationType::Instant && GrantAbilityConfigs.Num() > 0)
 		{
 			Context.AddError(FText::FormatOrdered(LOCTEXT("InstantDoesNotWorkWithGrantAbilities", "GrantAbilityConfigs does not work with Instant Effects: {0}."), FText::FromString(GetClass()->GetName())));
 			Result = EDataValidationResult::Invalid;

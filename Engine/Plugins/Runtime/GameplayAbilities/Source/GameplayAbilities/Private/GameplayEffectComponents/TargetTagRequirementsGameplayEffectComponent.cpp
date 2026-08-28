@@ -168,11 +168,14 @@ EDataValidationResult UTargetTagRequirementsGameplayEffectComponent::IsDataValid
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	const bool bInstantEffect = (GetOwner()->DurationPolicy == EGameplayEffectDurationType::Instant);
-	if (bInstantEffect && !OngoingTagRequirements.IsEmpty())
+	if (const UGameplayEffect* Owner = GetOwner())
 	{
-		Context.AddError(LOCTEXT("GEInstantAndOngoing", "GE is instant but has OngoingTagRequirements."));
-		Result = EDataValidationResult::Invalid;
+		const bool bInstantEffect = (Owner->DurationPolicy == EGameplayEffectDurationType::Instant);
+		if (bInstantEffect && !OngoingTagRequirements.IsEmpty())
+		{
+			Context.AddError(LOCTEXT("GEInstantAndOngoing", "GE is instant but has OngoingTagRequirements."));
+			Result = EDataValidationResult::Invalid;
+		}
 	}
 
 	return Result;

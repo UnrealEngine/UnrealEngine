@@ -77,10 +77,13 @@ EDataValidationResult UImmunityGameplayEffectComponent::IsDataValid(FDataValidat
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	if (GetOwner()->DurationPolicy == EGameplayEffectDurationType::Instant)
+	if (const UGameplayEffect* Owner = GetOwner())
 	{
-		Context.AddError(FText::FormatOrdered(LOCTEXT("IsInstantEffectError", "GE is an Instant Effect and incompatible with {0}"), FText::FromString(GetClass()->GetName())));
-		Result = EDataValidationResult::Invalid;
+		if (Owner->DurationPolicy == EGameplayEffectDurationType::Instant)
+		{
+			Context.AddError(FText::FormatOrdered(LOCTEXT("IsInstantEffectError", "GE is an Instant Effect and incompatible with {0}"), FText::FromString(GetClass()->GetName())));
+			Result = EDataValidationResult::Invalid;
+		}
 	}
 
 	return Result;

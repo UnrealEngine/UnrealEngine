@@ -18,6 +18,27 @@ UGameplayEffectComponent::UGameplayEffectComponent()
 #endif
 }
 
+void UGameplayEffectComponent::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	// Instances of this class constructed in-editor (via the details panel) need to be flagged as transactional
+	// or there may be issues with lost data during transaction operations
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		SetFlags(RF_Transactional);
+	}
+#endif // WITH_EDITOR
+}
+
+#if WITH_EDITOR
+bool UGameplayEffectComponent::IsCapturingAsRootObjectForTransaction() const
+{
+	return true;
+}
+#endif
+
 UGameplayEffect* UGameplayEffectComponent::GetOwner() const
 {
 	return GetTypedOuter<UGameplayEffect>();
@@ -31,6 +52,8 @@ EDataValidationResult UGameplayEffectComponent::IsDataValid(FDataValidationConte
 	TSubclassOf<UGameplayEffectComponent> ThisClass = GetClass();
 	
 	const UGameplayEffect* Owner = GetOwner();
+	ensureMsgf(Owner, TEXT("%s has no valid owning UGameplayEffect."), *GetNameSafe(this));
+	
 	if (Owner)
 	{
 		const UGameplayEffectComponent* FirstComponentOfThisType = Owner->FindComponent(ThisClass);

@@ -926,6 +926,22 @@ void UGameplayEffect::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	IsDataValid(DataValidationContext);
 }
 
+void UGameplayEffect::PostEditUndo()
+{
+	for (const TObjectPtr<UGameplayEffectComponent>& GEComponent : GEComponents)
+	{
+		if (GEComponent && GEComponent->GetOuter() != this)
+		{
+			GEComponent->ConditionalPostLoad();
+			GEComponent->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+		}
+	}
+
+	Super::PostEditUndo();
+	OnGameplayEffectChanged();
+}
+
+
 #endif // #if WITH_EDITOR
 
 EGameplayEffectStackingType UGameplayEffect::GetStackingType() const

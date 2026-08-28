@@ -2221,6 +2221,9 @@ public:
 	/** Allow each Gameplay Effect Component to validate its own data.  Call this version (Super::IsDataValid) _after_ your overridden version to update EditorStatusText. */
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
+	/** Reconcile GEComponent ownership after undo/redo. */
+	UE_API virtual void PostEditUndo() override;
+
 protected:
 	// ----------------------------------------------------------------------
 	//	Upgrade Path
