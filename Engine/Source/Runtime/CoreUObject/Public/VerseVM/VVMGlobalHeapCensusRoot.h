@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "HAL/Platform.h"
 
 namespace Verse
@@ -21,7 +22,7 @@ struct FGlobalHeapCensusRoot
 {
 	COREUOBJECT_API FGlobalHeapCensusRoot();
 
-	virtual void ConductCensus() = 0;
+	AUTORTFM_DISABLE virtual void ConductCensus() = 0;
 };
 
 } // namespace Verse
