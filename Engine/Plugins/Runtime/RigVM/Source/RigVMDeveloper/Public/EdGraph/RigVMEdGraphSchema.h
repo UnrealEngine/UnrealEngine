@@ -399,6 +399,9 @@ public:
 	UE_API virtual bool SupportsPreviewFromHereOnNode(const UEdGraphNode* InNode) const;
 	UE_API virtual bool AllowsFuzzyActionFiltering(const FEdGraphSchemaAction& InCurrentAction) const override;
 	UE_API virtual float GetActionFilteredWeight(const FEdGraphSchemaAction& InCurrentAction, const TArray<FString>& InFilterTerms, const TArray<FString>& InSanitizedFilterTerms, const TArray<UEdGraphPin*>& DraggedFromPins) const override;
+	UE_API virtual bool IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const override;
+	UE_API virtual int32 GetCurrentVisualizationCacheID() const override;
+	UE_API virtual void ForceVisualizationCacheClear() const override;
 
 	/** Returns true if the schema supports the script type */
 	UE_API bool SupportsPinType(const UScriptStruct* ScriptStruct) const;
@@ -442,6 +445,8 @@ private:
 	const UEdGraphPin* LastPinForCompatibleCheck = nullptr;
 	bool bLastPinWasInput;
 	mutable UEdGraphPin* PinBeingDropped = nullptr;
+
+	static UE_API int32 CurrentCacheRefreshID;
 
 #if WITH_EDITOR
 	mutable TArray<UEdGraphNode*> NodesBeingInteracted;
