@@ -3113,9 +3113,7 @@ namespace uba
 		lock.Leave();
 
 		if (!msg.success)
-		{
 			return true;
-		}
 
 		bool registerRealFile = true;
 		u64 fileSize = msg.fileSize;
@@ -3377,7 +3375,12 @@ namespace uba
 				WrittenFile& writtenFile = findIt->second;
 				if (writtenFile.memoryHandle.IsValid())
 				{
-					m_sharedMemory.CloseHandle(m_logger, writtenFile.memoryHandle, writtenFile.name.c_str());
+					// Detours can retain a path-to-mapping association after unlink and
+					// reuse the same generation if the path is opened again. Move the
+					// reference back to process ownership; a later close can transfer it
+					// to a new WrittenFile, otherwise process teardown releases it.
+					auto insres = shared.sharedMemoryHandles.insert(writtenFile.memoryHandle);
+					UBA_ASSERTF(insres.second, TC("Deleted output handle was already process-owned (%s)"), writtenFile.name.c_str());
 					deleteRealFile = false;
 				}
 				shared.writtenFiles.erase(findIt);
@@ -4535,6 +4538,8 @@ namespace uba
 			return false;
 		}
 
+		outputBuffer.Reset();
+		readBuffer.Reset();
 		m_sharedMemory.TrimMemory(memoryHandle, outputSize);
 		file.memoryHandle = memoryHandle;
 		if (createdMemoryHandle)
