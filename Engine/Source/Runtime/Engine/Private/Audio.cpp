@@ -697,26 +697,39 @@ float FSoundSource::GetDebugVolume(const float InVolume)
 		return OutVolume;
 	}
 
-	// Solos/Mutes (dev only).
-	Audio::FAudioDebugger& Debugger = GEngine->GetAudioDeviceManager()->GetDebugger();	
+	Audio::FAudioDebugger& Debugger = GEngine->GetAudioDeviceManager()->GetDebugger();
 	FDebugInfo Info;
-				
-	// SoundWave Solo/Mutes.
-	if (OutVolume != 0.0f)
-	{
-		Debugger.QuerySoloMuteSoundWave(WaveInstance->GetName(), Info.bIsSoloed, Info.bIsMuted, Info.MuteSoloReason);
-		if (Info.bIsMuted)
-		{
-			OutVolume = 0.0f;
-		}
-	}
 
-	// SoundCues mutes/solos (not strictly just cues but any SoundBase)
-	if (OutVolume != 0.0f && WaveInstance->ActiveSound)
-	{						
-		if (USoundBase* ActiveSound= WaveInstance->ActiveSound->GetSound())
+	// Solos/Mutes (dev only). Skip the queries entirely when nothing is soloed/muted anywhere.
+	if (Debugger.IsMuteOrSoloActive())
+	{
+		// SoundWave Solo/Mutes.
+		if (OutVolume != 0.0f)
 		{
-			Debugger.QuerySoloMuteSoundCue(ActiveSound->GetName(), Info.bIsSoloed, Info.bIsMuted, Info.MuteSoloReason);
+			Debugger.QuerySoloMuteSoundWave(WaveInstance->GetFName(), Info.bIsSoloed, Info.bIsMuted, Info.MuteSoloReason);
+			if (Info.bIsMuted)
+			{
+				OutVolume = 0.0f;
+			}
+		}
+
+		// SoundCues mutes/solos (not strictly just cues but any SoundBase)
+		if (OutVolume != 0.0f && WaveInstance->ActiveSound)
+		{
+			if (USoundBase* ActiveSound = WaveInstance->ActiveSound->GetSound())
+			{
+				Debugger.QuerySoloMuteSoundCue(ActiveSound->GetFName(), Info.bIsSoloed, Info.bIsMuted, Info.MuteSoloReason);
+				if (Info.bIsMuted)
+				{
+					OutVolume = 0.0f;
+				}
+			}
+		}
+
+		// SoundClass mutes/solos.
+		if (OutVolume != 0.0f && WaveInstance->SoundClass)
+		{
+			Debugger.QuerySoloMuteSoundClass(WaveInstance->SoundClass->GetFName(), Info.bIsSoloed, Info.bIsMuted, Info.MuteSoloReason);
 			if (Info.bIsMuted)
 			{
 				OutVolume = 0.0f;
@@ -724,19 +737,7 @@ float FSoundSource::GetDebugVolume(const float InVolume)
 		}
 	}
 
-	// SoundClass mutes/solos.
-	if (OutVolume != 0.0f && WaveInstance->SoundClass)
-	{
-		FString SoundClassName;
-		WaveInstance->SoundClass->GetName(SoundClassName);
-		Debugger.QuerySoloMuteSoundClass(SoundClassName, Info.bIsSoloed, Info.bIsMuted, Info.MuteSoloReason);
-		if (Info.bIsMuted)
-		{
-			OutVolume = 0.0f;
-		}
-	}
-
-	// Update State. 
+	// Update State.
 	FScopeLock Lock(&DebugInfo->CS);
 	{
 		DebugInfo->bIsMuted = Info.bIsMuted;
@@ -1430,6 +1431,15 @@ FString FWaveInstance::GetName() const
 		return WaveData->GetName();
 	}
 	return TEXT("Null");
+}
+
+FName FWaveInstance::GetFName() const
+{
+	if (WaveData)
+	{
+		return WaveData->GetFName();
+	}
+	return NAME_None;
 }
 
 

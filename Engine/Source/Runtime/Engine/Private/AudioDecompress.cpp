@@ -981,7 +981,7 @@ bool ICompressedAudioInfo::StreamCompressedInfo(USoundWave* Wave, FSoundQualityI
 	check(StreamingSoundWaveData.IsValid());
 
 #if !UE_BUILD_SHIPPING
-	bWantsFilteredLogging = Audio::MatchesLogFilter(*GetNameSafe(Wave));
+	bWantsFilteredLogging = Audio::MatchesLogFilter(Wave->GetFName());
 #endif //UE_BUILD_SHIPPING
 	
 	return StreamCompressedInfoInternal(StreamingSoundWaveData.ToSharedRef(), QualityInfo);

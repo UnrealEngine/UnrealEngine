@@ -2637,7 +2637,7 @@ void USoundWave::PostLoad()
 			const bool bShouldRetainFirstChunk = bAllowRetaining &&
 				(ActualLoadingBehavior == ESoundWaveLoadingBehavior::RetainOnLoad || bShouldRetainInlinedFirstChunked);
 
-			UE_CLOGF(Audio::MatchesLogFilter(*GetName()), LogAudioTiming, Verbose, "PostLoad: Wave='%ls'\tFormat='%ls'\tLooping=%ls\tChunk1(Retain=%ls,Inlined=%ls),LB=%ls", 
+			UE_CLOGF(Audio::MatchesLogFilter(GetFName()), LogAudioTiming, Verbose, "PostLoad: Wave='%ls'\tFormat='%ls'\tLooping=%ls\tChunk1(Retain=%ls,Inlined=%ls),LB=%ls",
 				*GetFName().ToString(),
 				*GetRuntimeFormat().ToString(),
 				ToCStr(LexToString(bLooping)),
@@ -5022,7 +5022,7 @@ void USoundWave::RetainCompressedAudio(bool bForceSync /*= false*/)
 	else if (bForceSync)
 	{
 		GetWorkingSoundWaveData()->FirstChunk = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(GetWorkingSoundWaveData(), 1, true);
-		UE_CLOGF(Audio::MatchesLogFilter(*GetName()), LogAudioTiming, Verbose, "RetainCompressedAudio (Sync) on SoundWave: Wave='%ls'\tFormat='%ls'\tLooping=%ls\tChunkSize=%u", 
+		UE_CLOGF(Audio::MatchesLogFilter(GetFName()), LogAudioTiming, Verbose, "RetainCompressedAudio (Sync) on SoundWave: Wave='%ls'\tFormat='%ls'\tLooping=%ls\tChunkSize=%u",
 						*GetWorkingSoundWaveData()->GetFName().ToString(),
 						*GetWorkingSoundWaveData()->GetRuntimeFormat().ToString(),
 						ToCStr(LexToString(GetWorkingSoundWaveData()->IsLooping())),

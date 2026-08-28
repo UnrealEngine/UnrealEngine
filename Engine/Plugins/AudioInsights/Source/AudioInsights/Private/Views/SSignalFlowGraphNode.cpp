@@ -1020,7 +1020,7 @@ namespace UE::Audio::Insights
 
 				if (NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource)
 				{
-					Debugger.QuerySoloMuteSoundWave(AssetString, MuteSoloStates.bIsSoloed, MuteSoloStates.bIsMuted, Reason);
+					Debugger.QuerySoloMuteSoundWave(AssetFName, MuteSoloStates.bIsSoloed, MuteSoloStates.bIsMuted, Reason);
 				}
 				else if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix)
 				{

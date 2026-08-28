@@ -457,7 +457,7 @@ namespace UE::Audio::Insights
 				bool bIsMuted = false;
 				bool bIsSoloed = false;
 				FString Reason;
-				InAudioDebugger.QuerySoloMuteSoundWave(SoundEntry.GetDisplayNameStr(), bIsSoloed, bIsMuted, Reason);
+				InAudioDebugger.QuerySoloMuteSoundWave(FName(SoundEntry.GetDisplayNameStr()), bIsSoloed, bIsMuted, Reason);
 
 				switch (InMuteSoloMode)
 				{

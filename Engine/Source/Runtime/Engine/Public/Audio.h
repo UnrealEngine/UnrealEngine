@@ -489,6 +489,9 @@ public:
 	/** Returns the name of the contained USoundWave */
 	ENGINE_API FString GetName() const;
 
+	/** Returns the FName of the contained USoundWave */
+	ENGINE_API FName GetFName() const;
+
 	/** Sets the envelope value of the wave instance. Only set if the wave instance is actually generating real audio with a source voice. Only implemented in the audio mixer. */
 	void SetEnvelopeValue(const float InEnvelopeValue) { EnvelopValue = InEnvelopeValue; }
 

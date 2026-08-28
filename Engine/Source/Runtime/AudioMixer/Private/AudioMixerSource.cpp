@@ -594,7 +594,7 @@ namespace Audio
 			}
 #endif
 
-			UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+			UE_CLOGF(Audio::MatchesLogFilter(WaveInstance->GetFName()), LogAudioTiming, Verbose,
 				"FMixerSource::Init Name=%ls,BufferType=%d,CachedRealtimeFirstBuffer=0x%p",*WaveInstance->GetName(),
 					(int32)MixerBuffer->GetType(),WaveData->CachedRealtimeFirstBuffer);
 
@@ -831,7 +831,7 @@ namespace Audio
 
 		++TickCount;
 		
-		UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+		UE_CLOGF(Audio::MatchesLogFilter(WaveInstance->GetFName()), LogAudioTiming, Verbose,
 			"FMixerSource::Update, Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%ls, TickCount=%d",
 			*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus,
 			WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(MixerSourceBuffer.IsValid())), TickCount);
@@ -1000,7 +1000,7 @@ namespace Audio
 			}
 		}
 		
-		UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+		UE_CLOGF(Audio::MatchesLogFilter(WaveInstance->GetFName()), LogAudioTiming, Verbose,
 			"FMixerSource::PrepareForInitialization, Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%ls",
 			*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus,
 			WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(MixerSourceBuffer.IsValid())));
@@ -1021,7 +1021,7 @@ namespace Audio
 			if (MixerSourceBuffer->IsAsyncTaskInProgress())
 			{
 				const bool bAsyncTaskDone = MixerSourceBuffer->IsAsyncTaskDone();
-				UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+				UE_CLOGF(Audio::MatchesLogFilter(WaveInstance->GetFName()), LogAudioTiming, Verbose,
 					"FMixerSource::IsPreparedToInit (not ready), Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, IsAyncTaskDone=%ls, (IsAsyncTaskInProgress)",
 					*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus, WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(bAsyncTaskDone)));
 				
@@ -1052,7 +1052,7 @@ namespace Audio
 
 							check(MixerSourceBuffer.IsValid());
 
-							UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+							UE_CLOGF(Audio::MatchesLogFilter(WaveInstance->GetFName()), LogAudioTiming, Verbose,
 								"FMixerSource::IsPreparedToInit (not ready), Name=%ls, StartTime=%.2f bProcecural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, (Kicking Off Initial Async Decode)",
 								*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus, WaveInstance->WaveData->CachedRealtimeFirstBuffer);
 
@@ -1068,7 +1068,7 @@ namespace Audio
 
 			return true;
 		}
-		UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+		UE_CLOGF(Audio::MatchesLogFilter(WaveInstance->GetFName()), LogAudioTiming, Verbose,
 			"FMixerSource::IsPreparedToInit (not ready), Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerBuffer=0x%p, IsRealTimeSourceReady=%ls (realtime source not ready, or no mixer buffer)",
 			*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus, WaveInstance->WaveData->CachedRealtimeFirstBuffer,
 				MixerBuffer, ToCStr(LexToString(MixerBuffer->IsRealTimeSourceReady())));
@@ -1103,7 +1103,7 @@ namespace Audio
 
 		AUDIO_MIXER_TRACE_CPUPROFILER_EVENT_SCOPE(AudioMixerSource::Play);
 
-		UE_CLOGF(WaveInstance && Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose, 
+		UE_CLOGF(WaveInstance && Audio::MatchesLogFilter(WaveInstance->GetFName()), LogAudioTiming, Verbose, 
 			"FMixerSource::Play, Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%ls, TickCount=%d, InitState=%ls",
 			*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus,
 			WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(MixerSourceBuffer.IsValid())), TickCount, ToCStr(LexToString(InitializationState)));
@@ -1112,7 +1112,7 @@ namespace Audio
 		// we'll just not actually play the source here. Instead we'll call play when the sound finishes loading.
 		if (MixerSourceVoice && InitializationState == EMixerSourceInitializationState::Initialized)
 		{
-			UE_CLOGF(WaveInstance && Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+			UE_CLOGF(WaveInstance && Audio::MatchesLogFilter(WaveInstance->GetFName()), LogAudioTiming, Verbose,
 				"FMixerSourceVoice::Play, Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%ls, TickCount=%d, InitState=%ls",
 				*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus,
 				WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(MixerSourceBuffer.IsValid())), TickCount, ToCStr(LexToString(InitializationState)));

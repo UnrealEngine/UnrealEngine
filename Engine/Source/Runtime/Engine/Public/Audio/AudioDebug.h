@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include <atomic>
+
 #include "CoreMinimal.h"
 
 #include "AudioDefines.h"		// For ENABLE_AUDIO_DEBUG
@@ -18,20 +20,20 @@ namespace Audio
 		return InString;
 	}
 	
+	// Returns true if InName matches the au.debug.extra_logging_filter substring filter.
+#if UE_BUILD_SHIPPING
+	inline bool MatchesLogFilter(const FName InName) { return false; } // Off for shipping.
+#else
+	ENGINE_API bool MatchesLogFilter(const FName InName);
+#endif // UE_BUILD_SHIPPING
+
+	// Prefer this overload (or the FName one above) over constructing a new FString/FName
+	// just to call this - it's only the "allocate a string from an FName" pattern that's costly.
 #if UE_BUILD_SHIPPING
 	inline bool MatchesLogFilter(const TCHAR* InName) { return false; } // Off for shipping.
 #else
 	ENGINE_API bool MatchesLogFilter(const TCHAR* InName);
 #endif // UE_BUILD_SHIPPING
-	
-	inline bool MatchesLogFilter(const FName& InName)
-	{
-#if UE_BUILD_SHIPPING
-		return false;		// Off for shipping.
-#else 		
-		return MatchesLogFilter(*InName.ToString());
-#endif //		
-	}
 }
 
 #if ENABLE_AUDIO_DEBUG
@@ -131,10 +133,17 @@ namespace Audio
 #endif // WITH_EDITOR
 
 		// Evaluate Mute/Solos
-		ENGINE_API void QuerySoloMuteSoundClass(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
-		ENGINE_API void QuerySoloMuteSoundWave(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
-		ENGINE_API void QuerySoloMuteSoundCue(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+		void QuerySoloMuteSoundClass(const FName Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+		ENGINE_API void QuerySoloMuteSoundWave(const FName Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+		void QuerySoloMuteSoundCue(const FName Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 		ENGINE_API void QuerySoloMuteSubmix(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+
+		UE_DEPRECATED(6.0, "Use the FName overload instead to avoid an FString/FName round trip.")
+		ENGINE_API void QuerySoloMuteSoundClass(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+		UE_DEPRECATED(6.0, "Use the FName overload instead to avoid an FString/FName round trip.")
+		ENGINE_API void QuerySoloMuteSoundWave(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+		UE_DEPRECATED(6.0, "Use the FName overload instead to avoid an FString/FName round trip.")
+		ENGINE_API void QuerySoloMuteSoundCue(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 
 		// Is Mute/Solos. (only audio thread).
 		bool IsSoloSoundClass(FName InName) const { return DebugNames.SoloSoundClass.Contains(InName); }
@@ -187,8 +196,11 @@ namespace Audio
 		ENGINE_API void ExecuteCmdOnAudioThread(TFunction<void()> Cmd);
 
 		ENGINE_API void GetDebugSoloMuteStateX(
-			const FString& Name, const TArray<FName>& Solos, const TArray<FName>& Mutes,
+			const FName Name, const TArray<FName>& Solos, const TArray<FName>& Mutes,
 			bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+
+		/** Recomputes bMuteOrSoloActive from DebugNames. Must be called (on the audio thread) after any mutation of DebugNames' mute/solo arrays. */
+		ENGINE_API void UpdateMuteOrSoloActiveFlag();
 
 		ENGINE_API void ClearStats(FDeviceId DeviceId, FName StatsToClear);
 
@@ -207,6 +219,9 @@ namespace Audio
 
 		/** Instance of the debug names struct. */
 		FDebugNames DebugNames;
+
+		/** Cached "is anything in DebugNames muted or soloed" flag, kept up to date by UpdateMuteOrSoloActiveFlag() so IsMuteOrSoloActive() doesn't need to re-scan all 8 arrays on every call. Written on the audio thread; may be read from any thread. */
+		std::atomic<bool> bMuteOrSoloActive { false };
 
 		/** Explicit = submixes directly soloed/muted by the user. Other submixes may be soloed implicitly. */
 		TSet<FName> ExplicitlySoloedSubmixes;
