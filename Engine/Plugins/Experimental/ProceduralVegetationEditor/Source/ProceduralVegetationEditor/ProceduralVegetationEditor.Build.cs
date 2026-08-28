@@ -38,7 +38,6 @@ public class ProceduralVegetationEditor : ModuleRules
 				"PCG",
 				"PCGEditor",
 				"PackagesDialog",
-				"PlanarCut",
 				"ProceduralVegetation",
 				"Projects",
 				"PropertyEditor",

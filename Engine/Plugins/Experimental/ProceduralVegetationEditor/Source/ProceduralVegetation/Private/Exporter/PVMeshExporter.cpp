@@ -71,7 +71,7 @@ namespace PV::Export
 		TObjectPtr<UPhysicsAsset> PhysicsAsset = nullptr;
 	};
 
-	bool ExportCollectionToStaticMesh(
+	static bool ExportCollectionToStaticMesh(
 		TObjectPtr<UStaticMesh> ExportMesh,
 		const FManagedArrayCollection& Collection,
 		FPVExportOptions ExportOptions,
@@ -79,7 +79,7 @@ namespace PV::Export
 		FExportProgressHandler& ExportProgressHandler
 	)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::Internal::ExportCollectionToStaticMesh);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionToStaticMesh);
 
 		FPVMeshBuffer VegetationMesh;
 		VegetationMesh.DisableBones();
@@ -252,7 +252,7 @@ namespace PV::Export
 	}
 
 
-	bool ExportCollectionToSkeletalMesh(
+	static bool ExportCollectionToSkeletalMesh(
 		TObjectPtr<USkeletalMesh> ExportMesh,
 		const FManagedArrayCollection& Collection,
 		FPVExportOptions ExportOptions,
@@ -260,7 +260,7 @@ namespace PV::Export
 		FExportProgressHandler& ExportProgressHandler
 	)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::Internal::ExportCollectionToSkeletalMesh);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionToSkeletalMesh);
 
 		constexpr float BlendStiffness = 0.2f;
 

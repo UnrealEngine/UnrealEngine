@@ -8,7 +8,6 @@
 #include "IndexTypes.h"
 #include "PCGComponent.h"
 #include "PCGDataVisualization.h"
-#include "PlanarCut.h"
 #include "PVBoneComponent.h"
 #include "SPVEditorViewport.h"
 
@@ -32,6 +31,7 @@
 
 #include "DebugVisualization/PVDebugVisualizer.h"
 
+#include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Editor/UnrealEdTypes.h"
 
@@ -43,6 +43,7 @@
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
 
+#include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 
 #include "Helpers/PVUtilities.h"
