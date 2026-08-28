@@ -8,6 +8,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
+#include "TedsTableViewerUtils.h"
 #include "Widgets/OutlinerIconWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -67,6 +68,7 @@ TSharedPtr<SWidget> FOutlinerRemovedItemTextWidgetConstructor::CreateNonEditable
 	return SNew(STextBlock)
 		.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
 		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+		.HighlightText(TableViewerUtils::GetHighlightTextAttribute(DataStorage, WidgetRow))
 		.Font(FAppStyle::GetFontStyle(TEXT("NormalFontItalic")))
 		.ColorAndOpacity(FSlateColor::UseSubduedForeground());
 }

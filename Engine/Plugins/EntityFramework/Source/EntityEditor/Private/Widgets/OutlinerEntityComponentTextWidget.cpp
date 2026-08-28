@@ -6,6 +6,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "TedsTableViewerUtils.h"
 #include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerEntityComponentTextWidget)
@@ -45,7 +46,8 @@ TSharedPtr<SWidget> FOutlinerEntityComponentTextWidgetConstructor::CreateWidget(
 
 	return SNew(STextBlock)
 		.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label));
+		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+		.HighlightText(TableViewerUtils::GetHighlightTextAttribute(DataStorage, WidgetRow));
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -10,8 +10,10 @@
 
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "ITedsTableViewer.h"
 #include "TedsQueryNode.h"
 #include "TedsRowFilterNode.h"
+#include "TedsTableViewerUtils.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "STedsSearchBox"
@@ -132,6 +134,25 @@ namespace UE::Editor::DataStorage
 		};
 
 		Visit(FVisitor{ .This = this }, SearchNode);
+
+		SetHighlightText();
+	}
+
+	void STedsSearchBox::SetTableViewerOwner(TWeakPtr<ITableViewer> InTableViewerOwner)
+	{
+		TableViewerOwner = MoveTemp(InTableViewerOwner);
+
+		// Covers owners set after the user has already typed something
+		SetHighlightText();
+	}
+
+	void STedsSearchBox::SetHighlightText() const
+	{
+		if (const TSharedPtr<ITableViewer> TableViewer = TableViewerOwner.Pin())
+		{
+			TableViewerUtils::SetHighlightText(GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName),
+				TableViewer->GetWidgetRowHandle(), SearchText);
+		}
 	}
 	
 } // namespace UE::Editor::DataStorage

@@ -10,6 +10,7 @@
 
 namespace UE::Editor::DataStorage
 {
+	class ITableViewer;
 	class STedsSearchBox;
 	namespace QueryStack
 	{
@@ -66,18 +67,23 @@ namespace UE::Editor::DataStorage
 		 * provided. If a row node was provided the original list of rows will be returned.
 		 */
 		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>*, OutSearchNode)
-
-		SLATE_ARGUMENT(bool, FocusSearchBoxWhenOpened)
 			
+		SLATE_ARGUMENT(bool, FocusSearchBoxWhenOpened)
+
 		SLATE_END_ARGS()
-	
+
 		TEDSTABLEVIEWER_API void Construct(const FArguments& InArgs);
-		
+
 		TEDSTABLEVIEWER_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+		/** Set the table viewer this search box searches; its row widgets highlight the search text. */
+		TEDSTABLEVIEWER_API void SetTableViewerOwner(TWeakPtr<ITableViewer> InTableViewerOwner);
 
 	private:
 		void OnTextChanged(const FText& InSearchText);
-		
+
+		void SetHighlightText() const;
+
 		bool bPendingFocusNextFrame = false;
 		
 		TSharedPtr<SSearchBox> SearchBox;
@@ -86,6 +92,9 @@ namespace UE::Editor::DataStorage
 			TSharedPtr<QueryStack::FRowFilterNode>,
 			TSharedRef<QueryStack::FQuerySearchNode>
 		> SearchNode;
+
 		FText SearchText;
+
+		TWeakPtr<ITableViewer> TableViewerOwner;
 	};
 }

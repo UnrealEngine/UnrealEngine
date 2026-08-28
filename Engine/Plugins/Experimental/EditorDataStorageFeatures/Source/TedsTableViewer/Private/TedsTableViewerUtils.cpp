@@ -8,8 +8,10 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementIconOverrideColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Styling/SlateIconFinder.h"
 #include "TedsTableViewerWidgetColumns.h"
@@ -267,6 +269,30 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		}
 	}
 	
+	void SetHighlightText(ICoreProvider* DataStorage, RowHandle TableViewerRow, const FText& InHighlightText)
+	{
+		if (!DataStorage || !DataStorage->IsRowAvailable(TableViewerRow))
+		{
+			return;
+		}
+
+		// AddColumn placement-news over an existing column without destructing it, leaking the old FText data; assign in place instead.
+		if (FHighlightTextColumn* HighlightTextColumn = DataStorage->GetColumn<FHighlightTextColumn>(TableViewerRow))
+		{
+			HighlightTextColumn->HighlightText = InHighlightText;
+		}
+		else
+		{
+			DataStorage->AddColumn<FHighlightTextColumn>(TableViewerRow, { .HighlightText = InHighlightText });
+		}
+	}
+
+	TAttribute<FText> GetHighlightTextAttribute(TNotNull<ICoreProvider*> DataStorage, RowHandle WidgetRow)
+	{
+		FAttributeBinder Binder(GetTableViewerUiRow(DataStorage, WidgetRow), DataStorage);
+		return Binder.BindData(&FHighlightTextColumn::HighlightText);
+	}
+
 	void AssignRowToolTip(const TSharedRef<SWidget>& InSlateOwner, RowHandle InDataRow, RowHandle InParentWidgetRow)
 	{
 		InSlateOwner->SetToolTip(SNew(SRowToolTip).DataRowHandle(InDataRow).ParentWidgetRowHandle(InParentWidgetRow));

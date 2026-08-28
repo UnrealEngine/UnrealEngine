@@ -224,6 +224,11 @@ namespace UE::Editor::DataStorage
 
 		AddDebugRowHandleColumnIfEnabled();
 
+		if (SearchBox)
+		{
+			SearchBox->SetTableViewerOwner(HierarchyViewer);
+		}
+
 		ContentWidget->AddSlot()
 		[
 			HierarchyViewer->AsWidget()

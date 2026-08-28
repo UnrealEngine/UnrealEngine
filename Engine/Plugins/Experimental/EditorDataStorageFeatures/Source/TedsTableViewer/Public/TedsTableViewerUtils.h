@@ -5,6 +5,7 @@
 #include "DataStorage/Handles.h"
 #include "Containers/ArrayView.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
+#include "Misc/NotNull.h"
 #include "TedsTableViewerModel.h"
 #include "UObject/Class.h"
 
@@ -70,6 +71,13 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	TEDSTABLEVIEWER_API void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items,
 		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier,
 		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags = false);
+
+	// Set the text that row widgets in the given table viewer should highlight, e.g. the active search text.
+	TEDSTABLEVIEWER_API void SetHighlightText(ICoreProvider* DataStorage, RowHandle TableViewerRow, const FText& InHighlightText);
+
+	// Returns a TAttribute<FText> bound to FHighlightTextColumn on the table viewer row owning InWidgetRow.
+	// Returns an empty FText attribute if the column is not present (safe no-op outside a table viewer).
+	TEDSTABLEVIEWER_API TAttribute<FText> GetHighlightTextAttribute(TNotNull<ICoreProvider*> DataStorage, RowHandle WidgetRow);
 
 	// Builds an SRowToolTip bound to InDataRow and assigns it to InSlateOwner via SetToolTip.
 	// InParentWidgetRow parents the tooltip's widget row into the table viewer hierarchy so the tooltip can resolve the

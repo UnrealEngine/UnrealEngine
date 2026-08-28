@@ -78,13 +78,16 @@ namespace UE::Editor::DataStorage::Picker
 
 		// Append a search node on the end
 		TSharedPtr<QueryStack::IRowNode> SearchNode;
+		TSharedPtr<STedsSearchBox> SearchBox;
 		TSharedPtr<SBox> SearchBoxContainer = SNew(SBox);
 		if(InArgs._SearchingEnabled)
 		{
-			SearchBoxContainer->SetContent(SNew(STedsSearchBox)
+			SearchBox = SNew(STedsSearchBox)
 				.InSearchableRowNode(FinalNode)
 				.OutSearchNode(&SearchNode)
-				.FocusSearchBoxWhenOpened(InArgs._FocusSearchBoxWhenOpened));
+				.FocusSearchBoxWhenOpened(InArgs._FocusSearchBoxWhenOpened);
+
+			SearchBoxContainer->SetContent(SearchBox.ToSharedRef());
 		}
 
 		if(SearchNode)
@@ -104,6 +107,11 @@ namespace UE::Editor::DataStorage::Picker
 			.ColumnMetaData(InArgs._ColumnMetaData)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
 			.GenerateRowToolTip(InArgs._GenerateRowToolTips);
+
+		if (SearchBox)
+		{
+			SearchBox->SetTableViewerOwner(ReferenceView);
+		}
 
 		ReferenceView->ExpandAll();
 
@@ -261,13 +269,16 @@ namespace UE::Editor::DataStorage::Picker
 		}
 
 		TSharedPtr<QueryStack::IRowNode> SearchNode;
+		TSharedPtr<STedsSearchBox> SearchBox;
 		TSharedPtr<SBox> SearchBoxContainer = SNew(SBox);
 		if (InArgs._SearchingEnabled)
 		{
-			SearchBoxContainer->SetContent(SNew(STedsSearchBox)
+			SearchBox = SNew(STedsSearchBox)
 				.InSearchableRowNode(FinalNode)
 				.OutSearchNode(&SearchNode)
-				.FocusSearchBoxWhenOpened(InArgs._FocusSearchBoxWhenOpened));
+				.FocusSearchBoxWhenOpened(InArgs._FocusSearchBoxWhenOpened);
+
+			SearchBoxContainer->SetContent(SearchBox.ToSharedRef());
 		}
 
 		if (SearchNode)
@@ -282,6 +293,11 @@ namespace UE::Editor::DataStorage::Picker
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
 			.GenerateRowToolTip(InArgs._GenerateRowToolTips)
 			.ColumnMetaData(InArgs._ColumnMetaData);
+
+		if (SearchBox)
+		{
+			SearchBox->SetTableViewerOwner(TypeListView);
+		}
 
 		ChildSlot
 			[

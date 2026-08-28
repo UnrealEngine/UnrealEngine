@@ -242,9 +242,7 @@ namespace UE::Editor::Outliner::Helpers
 
 	TAttribute<FText> GetHighlightTextAttribute(ICoreProvider* DataStorage, RowHandle WidgetRow)
 	{
-		const RowHandle OutlinerRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
-		FAttributeBinder Binder(OutlinerRow, DataStorage);
-		return Binder.BindData(&FHighlightTextColumn::HighlightText);
+		return TableViewerUtils::GetHighlightTextAttribute(DataStorage, WidgetRow);
 	}
 	
 	FName FindOutlinerColumnFromTedsColumns(const DataStorage::ICoreProvider* Storage, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns)
