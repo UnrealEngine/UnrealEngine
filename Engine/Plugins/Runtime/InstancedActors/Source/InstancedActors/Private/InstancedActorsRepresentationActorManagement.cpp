@@ -8,7 +8,9 @@
 #include "Delegates/Delegate.h"
 #include "MassEntitySubsystem.h"
 #include "MassActorSpawnerSubsystem.h"
+#include "MassActorSubsystem.h"
 #include "Mass/CommandBuffer.h"
+#include "Mass/CommandBufferPool.h"
 #include "Mass/Commands.h"
 #include "Mass/EntityView.h"
 #include "MassRepresentationTypes.h"
@@ -154,8 +156,73 @@ void UInstancedActorsRepresentationActorManagement::OnSpawnedActorMoved(USceneCo
 	}
 }
 
+namespace UE::InstancedActors::Utils
+{
+	/**
+	 * Switches Entity over to its high-res spawned actor: forces High LOD, drops the entity's instance from whichever mesh info was rendering it,
+	 * and removes the tags gating FMassStationaryISMSwitcherProcessor and FInstancedActorsVisualizationProcessor
+	 * The three steps form one unit: until the tags are gone the ISM switcher still owns this entity, and it would read the flipped
+	 * Prev/CurrentRepresentation pair as a switch it has yet to perform and remove the instance a second time
+	 * @param RepresentationSubsystem owns the mesh infos the entity's instance is removed from
+	 * @param EntityManager the manager owning the viewed entity; the tag removal is structural, so it has to license direct mutation
+	 * @param EntityView view on the entity being switched over; invalidated by the tag removal, so it must not be reused afterwards
+	 *	Entities lacking the representation fragments are left untouched - a deferred caller's entity can lose them before the flush
+	 */
+	static void SwitchToHighResActorRepresentation(UMassRepresentationSubsystem& RepresentationSubsystem, FMassEntityManager& EntityManager, const FMassEntityView& EntityView)
+	{
+		checkf(EntityManager.RequiresDeferredCommands() == false, TEXT("Direct entity mutation below requires the game thread with no Mass processing in flight"));
+
+		FMassRepresentationFragment* Representation = EntityView.GetFragmentDataPtr<FMassRepresentationFragment>();
+		FMassRepresentationLODFragment* RepresentationLOD = EntityView.GetFragmentDataPtr<FMassRepresentationLODFragment>();
+		if (Representation == nullptr || RepresentationLOD == nullptr)
+		{
+			return;
+		}
+
+		const FMassEntityHandle Entity = EntityView.GetEntity();
+		RepresentationLOD->LOD = EMassLOD::High;
+
+		// @todo Duplicated Code could be solved with a "trait" pattern: collect all relevant classes in one declaration per mesh-type and use that
+		if (Representation->CurrentRepresentation == EMassRepresentationType::StaticMeshInstance)
+		{
+			FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem.GetMutableInstancedStaticMeshInfos();
+
+			const int32 ISMInfoIndex = Representation->StaticMeshDescHandle.ToIndex();
+			if (ensureMsgf(ISMInfosView.IsValidIndex(ISMInfoIndex), TEXT("Invalid handle index %u for ISMInfosView"), ISMInfoIndex))
+			{
+				FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[ISMInfoIndex];
+
+				ISMInfo.RemoveInstance(Entity, Representation->PrevLODSignificance);
+				ISMInfo.RemoveInstance(Entity, RepresentationLOD->LODSignificance);
+			}
+		}
+		else if (Representation->CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance)
+		{
+			FMassInstancedSkinnedMeshInfoArrayView SkinnedMeshInfosView = RepresentationSubsystem.GetMutableInstancedSkinnedMeshInfos();
+
+			const int32 SkinnedMeshInfoIndex = Representation->SkinnedMeshDescHandle.ToIndex();
+			if (ensureMsgf(SkinnedMeshInfosView.IsValidIndex(SkinnedMeshInfoIndex), TEXT("Invalid handle index %u for SkinnedMeshInfosView"), SkinnedMeshInfoIndex))
+			{
+				FMassInstancedSkinnedMeshInfo& SkinnedMeshInfo = SkinnedMeshInfosView[SkinnedMeshInfoIndex];
+
+				SkinnedMeshInfo.RemoveInstance(Entity, Representation->PrevLODSignificance);
+				SkinnedMeshInfo.RemoveInstance(Entity, RepresentationLOD->LODSignificance);
+			}
+		}
+
+		Representation->PrevRepresentation = Representation->CurrentRepresentation;
+		Representation->CurrentRepresentation = EMassRepresentationType::HighResSpawnedActor;
+
+		FMassTagBitSet TagsToRemove = UE::Mass::Utils::ConstructTagBitSet<EMassCommandCheckTime::CompileTimeCheck, FMassStationaryISMSwitcherProcessorTag, FInstancedActorsVisualizationProcessorTag>();
+		EntityManager.RemoveCompositionFromEntity(Entity, FMassArchetypeCompositionDescriptor(MoveTemp(TagsToRemove)));
+	}
+}
+
 AActor* UInstancedActorsRepresentationActorManagement::FindOrInstantlySpawnActor(UMassRepresentationSubsystem& RepresentationSubsystem, FMassEntityManager& EntityManager, FMassEntityView& EntityView)
 {
+	// the actor spawning below is game-thread-only irrespective of Mass state, and the command buffer only accepts pushes from the thread that created it
+	check(IsInGameThread());
+
 	const FTransformFragment& TransformFragment = EntityView.GetFragmentData<FTransformFragment>();
 	FMassRepresentationFragment& Representation = EntityView.GetFragmentData<FMassRepresentationFragment>();
 	
@@ -183,51 +250,44 @@ AActor* UInstancedActorsRepresentationActorManagement::FindOrInstantlySpawnActor
 		}
 	}
 
-	checkf(EntityManager.RequiresDeferredCommands() == false
-		, TEXT("Direct entity mutation below requires the game thread with no Mass processing in flight"));
-
 	if (SpawnedActor)
 	{
-		FMassRepresentationLODFragment& RepresentationLOD = EntityView.GetFragmentData<FMassRepresentationLODFragment>();
-		RepresentationLOD.LOD = EMassLOD::High;
-
-		// ALSO: need to hide the ISM instance
-		// @todo Duplicated Code could be solved with a "trait" pattern - collect all relevant classes in one declaration per mesh-type and use that. 
-		if (Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance)
+		if (EntityManager.RequiresDeferredCommands())
 		{
-			FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem.GetMutableInstancedStaticMeshInfos();
+			const FMassEntityHandle Entity = EntityView.GetEntity();
 
-			const int32 ISMInfoIndex = Representation.StaticMeshDescHandle.ToIndex();
-			if (ensureMsgf(ISMInfosView.IsValidIndex(ISMInfoIndex), TEXT("Invalid handle index %u for ISMInfosView"), ISMInfoIndex))
-			{
-				FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[ISMInfoIndex];
+			// One command rather than one per step, since a half-applied switch is a double-remove of the mesh instance
+			// It goes through a pooled buffer rather than straight onto EntityManager.Defer(), whose unlocked push would race the worker threads merging finished processor tasks into that same buffer
+			// AppendCommands lands it there under the lock those merges take. The command is still unordered against whatever the processor this call arrived from has pending for Entity.
+			UE::Mass::FCommandBufferPool::FScopedCommandBuffer ScopedCommandBuffer(EntityManager.GetCommandBufferPool());
+			ScopedCommandBuffer.GetCommandBuffer()->PushCommand<FMassDeferredChangeCompositionCommand>(
+				[Entity, WeakRepresentationSubsystem = TWeakObjectPtr<UMassRepresentationSubsystem>(&RepresentationSubsystem)](FMassEntityManager& Manager)
+				{
+					UMassRepresentationSubsystem* Subsystem = WeakRepresentationSubsystem.Get();
+					// both the entity and the subsystem can go away between the push and the flush
+					if (Subsystem == nullptr || Manager.IsEntityActive(Entity) == false)
+					{
+						return;
+					}
 
-				ISMInfo.RemoveInstance(EntityView.GetEntity(), Representation.PrevLODSignificance);
-				ISMInfo.RemoveInstance(EntityView.GetEntity(), RepresentationLOD.LODSignificance);
-			}
+					const FMassEntityView DeferredEntityView(Manager, Entity);
+					// the representation processors can release the actor again while this command waits for the flush,
+					// and committing HighResSpawnedActor then would strand the entity in a representation it has no actor for
+					const FMassActorFragment* ActorFragment = DeferredEntityView.GetFragmentDataPtr<FMassActorFragment>();
+					if (ActorFragment == nullptr || ActorFragment->IsValid() == false)
+					{
+						return;
+					}
+
+					UE::InstancedActors::Utils::SwitchToHighResActorRepresentation(*Subsystem, Manager, DeferredEntityView);
+				});
+
+			EntityManager.AppendCommands(ScopedCommandBuffer.GetCommandBuffer());
 		}
-		else if (Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance)
+		else
 		{
-			FMassInstancedSkinnedMeshInfoArrayView SkinnedMeshInfosView = RepresentationSubsystem.GetMutableInstancedSkinnedMeshInfos();
-
-			const int32 SkinnedMeshInfoIndex = Representation.SkinnedMeshDescHandle.ToIndex();
-			if (ensureMsgf(SkinnedMeshInfosView.IsValidIndex(SkinnedMeshInfoIndex), TEXT("Invalid handle index %u for SkinnedMeshInfosView"), SkinnedMeshInfoIndex))
-			{
-				FMassInstancedSkinnedMeshInfo& SkinnedMeshInfo = SkinnedMeshInfosView[SkinnedMeshInfoIndex];
-
-				SkinnedMeshInfo.RemoveInstance(EntityView.GetEntity(), Representation.PrevLODSignificance);
-				SkinnedMeshInfo.RemoveInstance(EntityView.GetEntity(), RepresentationLOD.LODSignificance);
-			}
+			UE::InstancedActors::Utils::SwitchToHighResActorRepresentation(RepresentationSubsystem, EntityManager, EntityView);
 		}
-
-		Representation.PrevRepresentation = Representation.CurrentRepresentation;
-		Representation.CurrentRepresentation = EMassRepresentationType::HighResSpawnedActor;
-
-		// note that we do need to make the change synchronously since due to EntityManager.RequiresDeferredCommands() == false
-		// any command we issue here might get called after LOD and Visualization processing, that could override the
-		// values we've just set
-		FMassTagBitSet TagsToRemove = UE::Mass::Utils::ConstructTagBitSet<EMassCommandCheckTime::CompileTimeCheck, FMassStationaryISMSwitcherProcessorTag, FInstancedActorsVisualizationProcessorTag>();
-		EntityManager.RemoveCompositionFromEntity(EntityView.GetEntity(), FMassArchetypeCompositionDescriptor(MoveTemp(TagsToRemove)));
 	}
 
 	return SpawnedActor;
