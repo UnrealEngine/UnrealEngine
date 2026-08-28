@@ -772,15 +772,6 @@ void FVulkanAndroidPlatform::NotifyFoundDeviceLayersAndExtensions(VkPhysicalDevi
 #endif
 }
 
-bool FVulkanAndroidPlatform::SupportsTimestampRenderQueries()
-{
-	static const auto CVarAndroidSupportsTimestampQueries = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Android.SupportsTimestampQueries"));
-
-	// standalone devices have newer drivers where timestamp render queries work.
-	return CVarAndroidSupportsTimestampQueries != nullptr &&
-		CVarAndroidSupportsTimestampQueries->GetBool();
-}
-
 bool FVulkanAndroidPlatform::SupportsDynamicResolution()
 {
 	// separating render timestamp queries from dynres availability
@@ -796,7 +787,10 @@ bool FVulkanAndroidPlatform::SupportsDynamicResolution()
 #else // USE_ANDROID_VULKAN_SWAPPY
 
 	// defaulted to the previous code
-	return SupportsTimestampRenderQueries();
+	static const auto CVarVulkanSupportsTimestampQueries = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Vulkan.SupportsTimestampQueries"));
+
+	return CVarVulkanSupportsTimestampQueries != nullptr &&
+		CVarVulkanSupportsTimestampQueries->GetBool();
 
 #endif
 }

@@ -107,7 +107,6 @@ public:
 	/** Returns the primary (first-created) Android window, or nullptr if none has been added yet. */
 	TSharedPtr<FAndroidWindow> GetPrimaryWindow() const;
 
-	static TAutoConsoleVariable<bool> CVarAndroidSupportsTimestampQueries;
 	static TAutoConsoleVariable<bool> CVarAndroidSupportsDynamicResolution;
 
 protected:

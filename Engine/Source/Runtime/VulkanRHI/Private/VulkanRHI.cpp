@@ -118,6 +118,14 @@ static FAutoConsoleVariableRef GCVarVulkanAMDCompatibilityMode(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<bool> CVarVulkanSupportsTimestampQueries(
+	TEXT("r.Vulkan.SupportsTimestampQueries"),
+	true,
+	TEXT("State of Vulkan timestamp render query support on the current device. Devices with drivers known to report bad timings should clear this from their device profile.\n")
+	TEXT("  0 = unsupported\n")
+	TEXT("  1 = supported. (default)"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<bool> GCVarVulkanSupportsDedicatedSRVGraphicsNonPixelAccess(
 	TEXT("r.Vulkan.SupportsDedicatedSRVGraphicsNonPixelAccess"),
 	false,
@@ -863,7 +871,7 @@ void FVulkanDynamicRHI::SelectDevice()
 
 	GRHIPersistentThreadGroupCount = 1440; // TODO: Revisit based on vendor/adapter/perf query
 
-	GRHIGlobals.SupportsTimestampRenderQueries = FVulkanPlatform::SupportsTimestampRenderQueries() && (Device->GetLimits().timestampPeriod > 0.0f);
+	GRHIGlobals.SupportsTimestampRenderQueries = CVarVulkanSupportsTimestampQueries.GetValueOnAnyThread() && (Device->GetLimits().timestampPeriod > 0.0f);
 }
 
 void FVulkanDynamicRHI::InitInstance()

@@ -84,8 +84,6 @@ public:
 
 	static void SetupFeatureLevels(TArrayView<EShaderPlatform> ShaderPlatformForFeatureLevel);
 
-	static bool SupportsTimestampRenderQueries() { return true; }
-
 	static bool RequiresMobileRenderer() { return false; }
 
 	static ERHIFeatureLevel::Type GetFeatureLevel(ERHIFeatureLevel::Type RequestedFeatureLevel);

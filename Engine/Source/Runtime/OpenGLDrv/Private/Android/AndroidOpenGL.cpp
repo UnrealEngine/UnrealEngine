@@ -217,10 +217,10 @@ void FPlatformOpenGLDevice::Init()
 	// don't even initialize this if swappy is not enabled
 	if (bIsSwappyEnabled)
 	{
-		IConsoleVariable* CVarAndroidSupportsTimestampQueries = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Android.SupportsTimestampQueries"));
+		IConsoleVariable* CVarOpenGLSupportsTimestampQueries = IConsoleManager::Get().FindConsoleVariable(TEXT("r.OpenGL.SupportsTimestampQueries"));
 		IConsoleVariable* CVarAndroidSupportsDynamicResolution = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Android.SupportsDynamicResolution"));
 
-		bool bSupportsTimestampQueries = CVarAndroidSupportsTimestampQueries != nullptr && CVarAndroidSupportsTimestampQueries->GetBool();
+		bool bSupportsTimestampQueries = CVarOpenGLSupportsTimestampQueries != nullptr && CVarOpenGLSupportsTimestampQueries->GetBool();
 		bool bSupportsDynamicResolution = CVarAndroidSupportsDynamicResolution != nullptr && CVarAndroidSupportsDynamicResolution->GetBool();
 
 		GRHISupportsDynamicResolution = bSupportsDynamicResolution;

@@ -162,8 +162,6 @@ public:
 		}
 	}
 
-	static bool SupportsTimestampRenderQueries();
-
 	static bool SupportsDynamicResolution();
 
 	static bool RequiresMobileRenderer()

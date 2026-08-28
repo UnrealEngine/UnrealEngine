@@ -75,6 +75,14 @@ static TAutoConsoleVariable<int32> CVarGLDepth24Bit(
 	TEXT("0: Use 32-bit float depth buffer \n1: Use 24-bit fixed point depth buffer (default)\n"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<bool> CVarGLSupportsTimestampQueries(
+	TEXT("r.OpenGL.SupportsTimestampQueries"),
+	false,
+	TEXT("State of OpenGL timestamp render query support on the current device. Only devices with drivers known to report usable timings should set this from their device profile.\n")
+	TEXT("  0 = unsupported. (default)\n")
+	TEXT("  1 = supported."),
+	ECVF_RenderThreadSafe);
+
 // If precaching is active we should not need the file cache.
 // however, precaching and filecache are compatible with each other, there maybe some scenarios in which both could be used.
 static TAutoConsoleVariable<bool> CVarEnablePSOFileCacheWhenPrecachingActive(
