@@ -1,0 +1,13 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Native }
+
+# Binds to AVerseTaskHandler in ModularTestVerse module.
+@import_as("/Script/ModularTestVerse.AVerseTaskHandler")
+verse_task_handler_base<native><epic_internal> := class<abstract>:
+
+# Verse-facing E2E task class - subclass and override RunNamedTask; a new scenario is a new Verse case, never new C++.
+verse_task_handler<native><epic_internal> := class<abstract>(verse_task_handler_base):
+    # Runs outside AutoRTFM::Transact (only the caller's task-state bookkeeping is transacted). Defaults to
+    # false: an unmatched TaskName in your own case statement completes as a failure, not a rejected start.
+    RunNamedTask<native_callable><epic_internal>(TaskName:string)<suspends>:logic = false
