@@ -5695,7 +5695,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			bool bForceProjectDirectory = ModuleRules.bCompileAsProjectModuleForSharedMonolithic && bCompileMonolithic;
+			bool bForceProjectDirectory = ModuleRules.bCompileAsProjectModuleForSharedMonolithic && bCompileMonolithic && !ModuleRules.bUsePrecompiled;
 
 			if (bUseSharedBuildEnvironment && !bHasImportantSDKOverride && !bForceProjectDirectory && (ModuleRules.Plugin == null || (ModuleRules.Plugin.Type != PluginType.External || ModuleRules.Plugin.bExplicitPluginTarget)))
 			{
