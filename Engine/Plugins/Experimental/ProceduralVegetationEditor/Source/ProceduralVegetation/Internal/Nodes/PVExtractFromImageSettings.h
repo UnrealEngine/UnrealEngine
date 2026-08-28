@@ -28,7 +28,7 @@ public:
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData, EPVRenderType::Mesh }; }
 	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray{ EPVRenderType::PointData, EPVRenderType::Mesh }; }
 	virtual bool IsCollectionRenderingEnabled() const override { return false; }
-	virtual ELevelViewportType GetPreferredViewportType() const { return ELevelViewportType::LVT_OrthoNegativeYZ; }
+	virtual EPVViewportType GetPreferredViewportType() const override { return EPVViewportType::Front; }
 #endif
 
 protected:
