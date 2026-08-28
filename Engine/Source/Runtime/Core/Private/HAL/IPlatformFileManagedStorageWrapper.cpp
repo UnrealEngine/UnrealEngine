@@ -325,6 +325,10 @@ namespace UE::PersistentStorageManager::CVars
 
 bool FPersistentStorageManager::bReady = false;
 
+uint32 FPersistentStorageManager::Init_WaitCount = 0;
+UE::FConditionVariable FPersistentStorageManager::Init_ConditionVariable;
+UE::FMutex FPersistentStorageManager::Init_Mutex;
+
 FPersistentStorageManager& FPersistentStorageManager::Get()
 {
 	check(IsReady());

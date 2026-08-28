@@ -5,8 +5,11 @@
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "Async/Async.h"
+#include "Experimental/Async/ConditionVariable.h"
 #include "Async/MappedFileHandle.h"
+#include "Async/Mutex.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Async/UniqueLock.h"
 #include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
 #include "Containers/Array.h"
@@ -414,6 +417,10 @@ class FPersistentStorageManager
 {
 	static CORE_API bool bReady;
 
+	static CORE_API uint32 Init_WaitCount;
+	static CORE_API UE::FConditionVariable Init_ConditionVariable;
+	static CORE_API UE::FMutex Init_Mutex;
+
 public:
 	
 	// Prevents static initialization of the singleton until explicitly allowed by LaunchEngineLoop.
@@ -444,6 +451,31 @@ private:
 	void UpdateCSVMetadata() const;
 
 public:
+	static void BeginInitWaitFor()
+	{
+		UE::TUniqueLock Lock(Init_Mutex);
+		++Init_WaitCount;
+	}
+
+	static void EndInitWaitFor()
+	{
+		UE::TUniqueLock Lock(Init_Mutex);
+		--Init_WaitCount;
+		if (Init_WaitCount == 0)
+		{
+			Init_ConditionVariable.NotifyAll();
+		}
+	}
+
+	static void DoInitWaitFor()
+	{
+		UE::TUniqueLock Lock(Init_Mutex);
+		while (Init_WaitCount > 0)
+		{
+			Init_ConditionVariable.Wait(Init_Mutex);
+		}
+	}
+
 	void Initialize()
 	{
 		if (bInitialized)
@@ -456,6 +488,8 @@ public:
 		// Check to add files
 		AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, []()
 		{
+			FPersistentStorageManager::DoInitWaitFor();
+
 			class FInitStorageVisitor : public IPlatformFile::FDirectoryVisitor
 			{
 			public:
@@ -1318,6 +1352,18 @@ public:
 		}
 		else
 		{
+			if (!IsReady())
+			{
+				// Note: Its possible this could race with the initial scan in FPersistentStorageManager::Initialize
+				// because the implementation will likely not call TManagedStoragePlatformFile::DeleteFile.
+				// The race can happen if this is called before Initialize and from a thread other than the game thread.
+				// In that case, we make init wait for BaseClass::DeleteDirectoryRecursively so we don't miss some files being deleted.
+				FPersistentStorageManager::BeginInitWaitFor();
+				const bool bSuccess = BaseClass::DeleteDirectoryRecursively(Directory);
+				FPersistentStorageManager::EndInitWaitFor();
+				return bSuccess;
+			}
+
 			FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
 
 			// Access Categories directly. We will take the registry lock for all affected categories.
