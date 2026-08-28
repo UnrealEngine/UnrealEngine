@@ -52,6 +52,7 @@
 #include "MaterialShared.h"
 #include "MaterialCache/MaterialCacheMaterial.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
+#include "Materials/MaterialExpressionCustom.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCachedData)
 
@@ -841,7 +842,27 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 			SetMatAttributeConditionally(EMaterialProperty::MP_ShadingModel, MakeMatAttributes->ShadingModel.IsConnected());
 			SetMatAttributeConditionally(EMaterialProperty::MP_Displacement, MakeMatAttributes->Displacement.IsConnected());
 		}
+		else if (UMaterialExpressionCustom* CustomExpression = Cast<UMaterialExpressionCustom>(Expression))
+		{
+			// A custom HLSL node with a MaterialAttributes output can write any attribute and its code
+			// cannot be analyzed here, so conservatively treat every property as connected.
+			bool bOutputsMaterialAttributes = (CustomExpression->OutputType == CMOT_MaterialAttributes);
+			for (int32 Idx = 0; !bOutputsMaterialAttributes && Idx < CustomExpression->AdditionalOutputs.Num(); ++Idx)
+			{
+				const FCustomOutput& CustomOutput = CustomExpression->AdditionalOutputs[Idx];
+				bOutputsMaterialAttributes |= (CustomOutput.OutputType == CMOT_MaterialAttributes);
+			}
+
+			if (bOutputsMaterialAttributes)
+			{
+				for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
+				{
+					SetPropertyConnected((EMaterialProperty)PropertyIndex);
+				}
+			}
+		}
 	}
+
 
 	if (bHasMaterialCacheOutput)
 	{

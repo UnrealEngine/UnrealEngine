@@ -11,6 +11,7 @@
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "LandscapeUtilsPrivate.h"
+#include "Materials/MaterialAttributeDefinitionMap.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerWeight)
 
@@ -64,9 +65,29 @@ bool UMaterialExpressionLandscapeLayerWeight::IsResultMaterialAttributes(int32 O
 int32 UMaterialExpressionLandscapeLayerWeight::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Compiler->GetShaderPlatform());
-	const int32 BaseCode = Base.Expression
-		                       ? Base.Compile(Compiler)
-		                       : Compiler->Constant3(static_cast<float>(ConstBase.X), static_cast<float>(ConstBase.Y), static_cast<float>(ConstBase.Z));
+
+	int32 BaseCode = INDEX_NONE;
+	if (Base.Expression)
+	{
+		BaseCode = Base.Compile(Compiler);
+	}
+	else if (IsResultMaterialAttributes(OutputIndex))
+	{
+		const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute());
+		if (Property != MP_MAX)
+		{
+			BaseCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
+		}
+		else
+		{
+			BaseCode = Compiler->Constant(0);
+		}
+	}
+	else
+	{
+		BaseCode = Compiler->Constant3(static_cast<float>(ConstBase.X), static_cast<float>(ConstBase.Y), static_cast<float>(ConstBase.Z));
+	}
+
 	const int32 WeightCode = Compiler->StaticTerrainLayerWeight(ParameterName, Compiler->Constant(PreviewWeight), bTextureArrayEnabled);
 
 	int32 ReturnCode = INDEX_NONE;
