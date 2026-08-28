@@ -4092,22 +4092,42 @@ FRangeBinding FOptionalBindings::Bind(FProperty* Inner, FMemberBinding Key)
 
 void FVerseStringBinding::SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const
 {
-	const void** Ptr = reinterpret_cast<const void**>(const_cast<void*>(Range));
-	TStringBinding<FUtf8String>::SaveLeaves(*Ptr, Out);
+	const FUtf8String* const* Payload = reinterpret_cast<const FUtf8String* const*>(Range);
+	if (*Payload)
+	{
+		TStringBinding<FUtf8String>::SaveLeaves(*Payload, Out);
+	}
+	else
+	{
+		// Default Verse strings does not have an allocated payload
+		FUtf8String Empty;
+		TStringBinding<FUtf8String>::SaveLeaves(&Empty, Out);
+	}
 }
 
 void FVerseStringBinding::LoadLeaves(void* Range, FLeafRangeLoadView Items) const
 {
 	FUtf8String Str;
 	TStringBinding<FUtf8String>::LoadLeaves(&Str, Items);
-	*static_cast<Verse::FNativeString*>(Range) = MoveTemp(Str);
+
+	Verse::FNativeString& Dst = *static_cast<Verse::FNativeString*>(Range);
+	if (Str.IsEmpty())
+	{
+		// Assign default to avoid allocating an empty FUtf8String
+		Dst = Verse::FNativeString();
+	}
+	else
+	{
+		Dst = MoveTemp(Str);
+	}
 }
 
 bool FVerseStringBinding::DiffLeaves(const void* RangeA, const void* RangeB) const
 {
-	const void** A = reinterpret_cast<const void**>(const_cast<void*>(RangeA));
-	const void** B = reinterpret_cast<const void**>(const_cast<void*>(RangeB));
-	return TStringBinding<FUtf8String>::DiffLeaves(*A, *B);
+	FUtf8String Empty;
+	const FUtf8String* A = *reinterpret_cast<const FUtf8String* const*>(RangeA);
+	const FUtf8String* B = *reinterpret_cast<const FUtf8String* const*>(RangeB);
+	return TStringBinding<FUtf8String>::DiffLeaves(A ? A : &Empty, B ? B : &Empty);
 }
 
 FStringBindings::FStringBindings()
