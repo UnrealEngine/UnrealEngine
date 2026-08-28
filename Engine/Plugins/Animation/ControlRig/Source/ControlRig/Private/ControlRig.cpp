@@ -806,10 +806,7 @@ void UControlRig::InitializeFromCDO()
 		bNeedsInstanceInitialization = true;
 	}
 
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::InitializeVMsFromCDO);
-		InitializeVMsFromCDO();
-	}
+	InitializeVMsFromCDO();
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::InitializeFromCDO);
@@ -817,8 +814,7 @@ void UControlRig::InitializeFromCDO()
 	// copy CDO property you need to here
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		const bool bIsFKControlRig = GetClass() == UFKControlRig::StaticClass();
-		if (!IsRigModuleInstance() && !bIsFKControlRig)
+		if (!IsRigModuleInstance())
 		{
 			// similar to FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject,
 			// where CDO is initialized from BP there,
@@ -1031,8 +1027,6 @@ bool UControlRig::Execute(const FName& InEventName)
 	const bool bIsPostForwardSolve = InEventName == FRigUnit_PostBeginExecution::EventName;
 	const bool bIsInteractionEvent = InEventName == FRigUnit_InteractionExecution::EventName;
 
-	const bool bIsFKControlRig = GetClass() == UFKControlRig::StaticClass();
-
 	ensure(!HasAnyFlags(RF_ClassDefaultObject));
 	
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
@@ -1134,11 +1128,7 @@ bool UControlRig::Execute(const FName& InEventName)
 	PublicContext.SetDrawContainer(&DrawContainer);
 
 	// setup the data source registry
-	
-	if (!bIsFKControlRig)
-	{
-		Context.DataSourceRegistry = GetDataSourceRegistry();
-	}
+	Context.DataSourceRegistry = GetDataSourceRegistry();
 
 	// setup the context with further fields
 	Context.InteractionType = InteractionType;
@@ -2188,7 +2178,6 @@ TArray<UControlRig*> UControlRig::FindControlRigs(UObject* Outer, TSubclassOf<UC
 
 void UControlRig::Serialize(FArchive& Ar)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::Serialize);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("UControlRig(%s)"), *GetName()));
 
@@ -2215,7 +2204,6 @@ void UControlRig::Serialize(FArchive& Ar)
 
 void UControlRig::PostLoad()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::PostLoad);
 	LLM_SCOPE_BYTAG(ControlRig);
 	Super::PostLoad();
 
@@ -4025,7 +4013,6 @@ void UControlRig::SetControlCustomization(const FRigElementKey& InControl, const
 
 void UControlRig::PostInitInstanceIfRequired()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::PostInitInstanceIfRequired);
 	if(GetHierarchy() == nullptr || VM == nullptr)
 	{
 		if(HasAnyFlags(RF_ClassDefaultObject))
