@@ -33,6 +33,12 @@ namespace UnrealToolbox
 		public bool IsCached { get; init; }
 
 		/// <summary>
+		/// Optional exact match for an installed ID produced by an older identity scheme.
+		/// A match preserves the installed folder while retaining this live deployment's download context.
+		/// </summary>
+		public Func<ToolDeploymentId, bool>? MatchesLegacyId { get; init; }
+
+		/// <summary>
 		/// Delegate that extracts the deployment content into the given directory.
 		/// For Horde, this wraps <c>IToolDeployment.Content.ExtractAsync</c>.
 		/// For other sources, this could copy files, checkout from git, etc.

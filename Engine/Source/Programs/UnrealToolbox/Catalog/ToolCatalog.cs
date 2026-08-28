@@ -4747,6 +4747,18 @@ namespace UnrealToolbox
 
 					if (newItems.TryGetValue(tool.Id, out Item? item))
 					{
+						// Old installed IDs also name their directories. Preserve them only
+						// when the same live source proves this is the identical artifact.
+						if (latestDeployment is { IsCached: false, MatchesLegacyId: not null }
+							&& item._state.Current is { } installed
+							&& tool.Source != null && Equals(tool.Source, item._state.MarketplaceSource)
+							&& latestDeployment.Id != installed.Id
+							&& String.Equals(latestDeployment.Version, installed.Version, StringComparison.Ordinal)
+							&& latestDeployment.MatchesLegacyId(installed.Id))
+						{
+							latestDeployment = latestDeployment with { Id = installed.Id };
+						}
+
 						bool isUnrealGameSync = tool.Source?.Kind == ToolSourceKind.UnrealGameSync;
 						string? msiProductId = isUnrealGameSync ? null : tool.MsiProductId;
 						if (msiProductId == null && !item._state.IsManifestMsi && item._state.CurrentMsiProductCode != null)
