@@ -208,6 +208,41 @@ int32 GetObjectPathDepth(UObject* InObjToTest)
 	return Depth;
 }
 
+/**
+ * Resolve the object a newly created object should be duplicated from - this can be called if the object
+ * is in an unloaded WorldPartition cell.
+ */
+UObject* ResolveSourceObject(const FSoftObjectPath& InSourceObject)
+{
+	if (UObject* SourceObject = InSourceObject.ResolveObject())
+	{
+		return SourceObject;
+	}
+
+	if (InSourceObject.GetSubPathUtf8String().IsEmpty())
+	{
+		return nullptr;
+	}
+
+	const FString SourcePath = InSourceObject.ToString();
+	const FString SourceOuterPath = FPackageName::ObjectPathToOuterPath(SourcePath);
+	const FString SourceName = FPackageName::ObjectPathToObjectName(SourcePath);
+	if (SourceOuterPath.IsEmpty() || SourceName.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	UObject* SourceOuter = FSoftObjectPath(SourceOuterPath).ResolveObject();
+	if (!SourceOuter)
+	{
+		return nullptr;
+	}
+
+	UObject* SourceObject = nullptr;
+	SourceOuter->ResolveSubobject(*SourceName, SourceObject, /*bLoadIfExists*/true);
+	return SourceObject;
+}
+
 FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNewName, const FName InNewOuterPath, const FName InNewPackageName, const FSoftObjectPath& InSourceObject, const bool bAllowCreate)
 {
 	const bool bIsRename = !InNewName.IsNone();
@@ -355,8 +390,8 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 			UObject* SourceObject = nullptr;
 			if (!InSourceObject.IsNull())
 			{
-				SourceObject = InSourceObject.ResolveObject();
-				UE_CLOGF(!SourceObject, LogConcert, Warning, "Failed to find source object '%ls' for '%ls'. This object will be created from its CDO instead.", *InSourceObject.ToString(), *ObjectNameToCreate.ToString());
+				SourceObject = ResolveSourceObject(InSourceObject);
+				UE_CLOGF(!SourceObject, LogConcert, Warning, "Failed to find source object '%ls' for '%ls'. This object will be created from its CDO instead, so any property this transaction does not carry will fall back to its class default.", *InSourceObject.ToString(), *ObjectNameToCreate.ToString());
 			}
 			if (SourceObject && SourceObject->GetClass() != ObjectClass)
 			{

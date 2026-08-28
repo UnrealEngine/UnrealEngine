@@ -438,6 +438,12 @@ void ProcessTransactionEvent(const FConcertTransactionEventBase& InEvent, const 
 			TransactionObjectRef = ConcertSyncClientUtil::GetObject(ObjectUpdate.ObjectId, ObjectUpdate.ObjectData.NewName, ObjectUpdate.ObjectData.NewOuterPathName, ObjectUpdate.ObjectData.NewExternalPackageName, ObjectUpdate.ObjectData.SourceObject, ObjectUpdate.ObjectData.bAllowCreate);
 			bObjectsDeleted |= (ObjectUpdate.ObjectData.bIsPendingKill || TransactionObjectRef.NeedsGC());
 
+			UE_CLOGF(!TransactionObjectRef.Obj, LogConcert, Warning, "Failed to find%ls object '%ls.%ls' of class '%ls'. This object's changes will not be applied.",
+				ObjectUpdate.ObjectData.bAllowCreate ? TEXT(" or create") : TEXT(""),
+				*ObjectUpdate.ObjectId.ObjectOuterPathName.ToString(),
+				*ObjectUpdate.ObjectId.ObjectName.ToString(),
+				*ObjectUpdate.ObjectId.ObjectClassPathName.ToString());
+
 			if (TransactionObjectRef.Obj)
 			{
 				if (TransactionObjectRef.NewlyCreated())
