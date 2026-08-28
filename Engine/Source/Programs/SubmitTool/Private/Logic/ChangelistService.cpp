@@ -277,7 +277,7 @@ FChangelistData FChangelistData::Parse(
 		{
 			if (*Change == CLID)
 			{
-				Out.Files.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action), Record.FindRef(TEXT("type"))));
+				Out.Files.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action), Record.FindRef(TEXT("type")), Record.FindRef(TEXT("movedFile"))));
 			}
 			Out.AllOpenFiles.Add(*DepotFile, *Change);
 		}
@@ -555,9 +555,65 @@ void FChangelistService::CreateShelvedFiles(TFunction<void(const FSCCommand&)> O
 	));
 }
 
+void FChangelistService::IncludeMoveCounterparts(TArray<FString>& InOutFiles) const
+{
+	if (InOutFiles.IsEmpty())
+	{
+		return;
+	}
+
+	auto NormalizeKey = [](const FString& In)
+	{
+		FString Key = In;
+		FPaths::NormalizeFilename(Key);
+		return Key.ToLower();
+	};
+
+	// Index this CL's files by depot path so a move counterpart resolves to a file actually open in
+	// this changelist. Perforce keeps a move pair in a single CL ('p4 reopen' refuses to split one),
+	// so the partner is expected here; if it isn't, add nothing rather than feed 'p4 shelve' a path
+	// from another changelist.
+	TMap<FString, FSCFileRef> DepotToFile;
+	DepotToFile.Reserve(Changelist.Files.Num());
+	for (const FSCFileRef& File : Changelist.Files)
+	{
+		DepotToFile.Add(NormalizeKey(File->GetDepotPath()), File);
+	}
+
+	TSet<FString> Selected;
+	Selected.Reserve(InOutFiles.Num());
+	for (const FString& File : InOutFiles)
+	{
+		Selected.Add(NormalizeKey(File));
+	}
+
+	// A move (move/add + move/delete) must be shelved as a pair, or 'p4 shelve -f' aborts the whole
+	// command with "needs fromfile". The out-of-date subset only carries the move/add (the move/delete
+	// has no local content to diff), so pull in the counterpart when a move half is present.
+	for (const FSCFileRef& File : Changelist.Files)
+	{
+		if (!File->IsMove() || !Selected.Contains(NormalizeKey(File->GetFilename())))
+		{
+			continue;
+		}
+
+		if (const FSCFileRef* Counterpart = DepotToFile.Find(NormalizeKey(File->GetMovedFile())))
+		{
+			const FString& CounterpartPath = (*Counterpart)->GetDepotPath();
+			if (!Selected.Contains(NormalizeKey(CounterpartPath)))
+			{
+				InOutFiles.Add(CounterpartPath);
+				Selected.Add(NormalizeKey(CounterpartPath));
+				UE_LOGF(LogSubmitToolP4, Log, "Including move counterpart [%ls] to keep the move pair intact during shelf refresh", *CounterpartPath);
+			}
+		}
+	}
+}
+
 void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(const FSCCommand&)> OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateShelvedFiles);
+	IncludeMoveCounterparts(InFiles);
 	InFiles.Insert(TEXT("-f"), 0);
 	InFiles.Insert(TEXT("-c"), 0);
 	InFiles.Insert(CLID, 1);
@@ -765,6 +821,14 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 TMap<FString, FString> FChangelistService::RunWhereCommandSync(TArray<FString>&& InDepotPaths)
 {
 	TMap<FString, FString> DepotFileToLocalFile;
+
+	// An argument-less "p4 where" maps the client root instead of erroring, so an empty
+	// input would come back with a record that doesn't correspond to any changelist file.
+	if (InDepotPaths.IsEmpty())
+	{
+		return DepotFileToLocalFile;
+	}
+
 	FSCCommand WhereCmd = SourceControlService->RunSyncCommand(TEXT("where"), MoveTemp(InDepotPaths));
 	if (WhereCmd.bSuccess)
 	{

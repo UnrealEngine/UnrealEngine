@@ -19,14 +19,16 @@ enum ESCFileState : int64
 class FSCFile final : public TSharedFromThis<class FSCFile, ESPMode::ThreadSafe>
 {
 public:
-	FSCFile(const FString& InFilename, const FString& InDepotPath, ESCFileState InState, const FString& InFileType = FString())
+	FSCFile(const FString& InFilename, const FString& InDepotPath, ESCFileState InState, const FString& InFileType = FString(), const FString& InMovedFile = FString())
 	: Filename(InFilename)
 	, DepotPath(InDepotPath)
 	, FileType(InFileType)
+	, MovedFile(InMovedFile)
 	, State(InState)
 	{
 		FPaths::NormalizeFilename(Filename);
 		FPaths::NormalizeFilename(DepotPath);
+		FPaths::NormalizeFilename(MovedFile);
 	}
 	~FSCFile() {}
 
@@ -34,6 +36,11 @@ public:
 	const FString& GetDepotPath() const { return DepotPath; }
 	const FString& GetFileType() const { return FileType; }
 	ESCFileState GetState() const { return State; }
+
+	// Depot path of the paired half of a move/rename. Empty for non-move files.
+	// Orthogonal to State: a move/add is still Add, a move/delete still Delete.
+	const FString& GetMovedFile() const { return MovedFile; }
+	bool IsMove() const { return !MovedFile.IsEmpty(); }
 	void UpdateState(ESCFileState NewState) { State = NewState; }
 	void UpdateFilename(const FString& NewFilename) { Filename = NewFilename; }
 	void UpdateFileType(const FString& NewFileType) { FileType = NewFileType; }
@@ -61,6 +68,7 @@ private:
 	FString Filename;
 	FString DepotPath;
 	FString FileType;
+	FString MovedFile;
 	ESCFileState State;
 };
 

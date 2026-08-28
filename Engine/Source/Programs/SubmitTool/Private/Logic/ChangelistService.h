@@ -192,6 +192,7 @@ private:
 	void UpdateCachedChangelistData();
 	void PrintFilesAndShelvedFiles() const;
 	void CompleteShelfQuery(bool bQuerySucceeded, TArray<FString>&& InFilesWithChanges);
+	void IncludeMoveCounterparts(TArray<FString>& InOutFiles) const;
 	TArray<FSCFileRef> ParseShelvedFilesFromP4(const FSCCommand& InCmd);
 	TMap<FString, FString> RunWhereCommandSync(TArray<FString>&& InDepotPaths);
 };
