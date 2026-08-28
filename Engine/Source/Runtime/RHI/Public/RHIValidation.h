@@ -546,18 +546,21 @@ public:
 		{
 			RHI_VALIDATION_CHECK(CreateDesc.DataProvider && CreateDesc.DataProvider->Requester, *FString::Printf(TEXT("Texture %s uses ERHITextureInitAction::DataProvider without a bound Requester."), CreateDesc.DebugName));
 
-			// Outlives the create call below, which is the only window the provider is used in.
-			FRHITextureDataProvider ValidatedProvider;
-			ValidatedProvider.Requester = [&CreateDesc](FRHITextureSubresourceIndex Subresource)
-				{
-					return ValidateDataProviderSubresource(CreateDesc, Subresource, CreateDesc.DataProvider->Requester(Subresource));
-				};
-			ValidatedProvider.Discarder = CreateDesc.DataProvider->Discarder;
+			if (CreateDesc.DataProvider && CreateDesc.DataProvider->Requester)
+			{
+				// Outlives the create call below, which is the only window the provider is used in.
+				FRHITextureDataProvider ValidatedProvider;
+				ValidatedProvider.Requester = [&CreateDesc](FRHITextureSubresourceIndex Subresource)
+					{
+						return ValidateDataProviderSubresource(CreateDesc, Subresource, CreateDesc.DataProvider->Requester(Subresource));
+					};
+				ValidatedProvider.Discarder = CreateDesc.DataProvider->Discarder;
 
-			FRHITextureCreateDesc ValidatedDesc(CreateDesc);
-			ValidatedDesc.SetInitActionDataProvider(&ValidatedProvider);
+				FRHITextureCreateDesc ValidatedDesc(CreateDesc);
+				ValidatedDesc.SetInitActionDataProvider(&ValidatedProvider);
 
-			return FRHIValidationTextureInitializer(ValidatedDesc, RHI->RHICreateTextureInitializer(RHICmdList, ValidatedDesc));
+				return FRHIValidationTextureInitializer(ValidatedDesc, RHI->RHICreateTextureInitializer(RHICmdList, ValidatedDesc));
+			}
 		}
 
 		return FRHIValidationTextureInitializer(CreateDesc, RHI->RHICreateTextureInitializer(RHICmdList, CreateDesc));
