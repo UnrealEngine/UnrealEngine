@@ -102,7 +102,7 @@ int32 FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(uint64* OutBacktrac
 				break;
 
 			OutBacktrace[CurrentDepth] = ContextCopy.Rip;
-			*OutDepth = CurrentDepth;
+			*OutDepth = CurrentDepth + 1;
 
 			ULONG64 ImageBase = 0;
 			if (PRUNTIME_FUNCTION RuntimeFunction = RtlLookupFunctionEntry(ContextCopy.Rip, &ImageBase, &UnwindHistoryTable); RuntimeFunction)
