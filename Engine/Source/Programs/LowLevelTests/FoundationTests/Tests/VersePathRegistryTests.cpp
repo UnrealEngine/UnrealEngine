@@ -1,25 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Algo/Compare.h"
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
-#include "Containers/StringView.h"
-#include "Containers/UnrealString.h"
 #include "Misc/Optional.h"
 #include "Misc/VersePath.h"
 #include "Templates/Tuple.h"
 #include "Verse/VersePathRegistry.h"
-#include "VerseVM/VVMVerseAccessSpecifier.h"
 
 #include "TestCommon/Expectations.h"
 #include "TestHarness.h"
 
 using EAccess = EVerseAccessLevel;
 
-// Non-anonymous name so this fixture can be a friend of the VersePathRegistry internals
-// (see the friend declarations in Verse/VersePathRegistry.h) without exposing them to users.
-// TestTrue/TestFalse/TestEqual below resolve to the free helpers in TestCommon/Expectations.h.
 class FVersePathRegistryTestsBase
 {
 public:
@@ -31,6 +26,9 @@ public:
 	void RunBuilderTests();
 	void RunAccessibilityTests();
 	void RunEpicInternalScopeTests();
+	void RunBatchAppendDependencyOrderTests();
+	void RunSharedModuleReferenceCountingTests();
+	void RunPathKindChangeOnReRegistrationTests();
 };
 
 void FVersePathRegistryTestsBase::VerifyAppendEvents(const UE::VersePathRegistry::FVersePathRegistry& Registry, const UE::VersePathRegistry::FRegistryEvents& Events,
@@ -1167,6 +1165,388 @@ void FVersePathRegistryTestsBase::RunEpicInternalScopeTests()
 	}
 }
 
+void FVersePathRegistryTestsBase::RunBatchAppendDependencyOrderTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// Add paths from two builders where one has a pathdesc that refers to a path from the other builder.
+	// Ensure that Append doesn't depend on the builder order
+	const FStrongVersePath ModuleAPath("/ModuleA");
+	const FStrongVersePath ClassAPath("/ModuleA/ClassA");
+	const FStrongVersePath ModuleBPath("/ModuleB");
+	const FStrongVersePath ClassBPath("/ModuleB/ClassB");
+
+	const FName APackageName(TEXT("PackageA"));
+	const FName BPackageName(TEXT("PackageB"));
+	FRegistryBuilder ABuilder(APackageName);
+	TestTrue(TEXT("Expect path registration to succeed"), ABuilder.RegisterPath(
+		{ .Path { ModuleAPath }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public }));
+	TestTrue(TEXT("Expect path registration to succeed"), ABuilder.RegisterPath(
+		{ .Path { ClassAPath }, .Parent { ModuleAPath }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public }));
+
+	FRegistryBuilder BBuilder(BPackageName);
+	TestTrue(TEXT("Expect path registration to succeed"), BBuilder.RegisterPath(
+		{ .Path { ModuleBPath }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public }));
+	TestTrue(TEXT("Expect path registration to succeed"), BBuilder.RegisterPath(
+		{ .Path { ClassBPath }, .Parent { ModuleBPath }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public,
+		  .ClassSuper { ClassAPath } // This is our cross builder reference
+		}));
+
+	auto AppendAndVerify = [&ClassAPath, &ClassBPath](TSet<FRegistryBuilder>& Builders)
+		{
+			FVersePathRegistry Registry;
+			Registry.Append(Builders);
+
+			const FPathHandle ClassAHandle = Registry.FindPath(ClassAPath);
+			TestFalse(TEXT("ClassA should be registered"), ClassAHandle.IsNull());
+
+			FPathData ClassBData;
+			if (TestTrue(TEXT("ClassB should be registered"), Registry.TryGetPathData(ClassBPath, ClassBData)))
+			{
+				TestFalse(TEXT("Cross-package ClassSuper should not be nulled out"), ClassBData.ClassSuper.IsNull());
+				TestEqual(TEXT("Cross-package ClassSuper should resolve to the ClassA"), ClassBData.ClassSuper, ClassAHandle);
+			}
+		};
+
+	// Run the test twice so we can confirm it works for either order for how the cross builder reference is added.
+	// Since we append via TSet, we swap the PackageName so we can change the order of the contents being appended to the registry
+	TSet<FRegistryBuilder> Builders;
+	Builders.Add(ABuilder);
+	Builders.Add(BBuilder);
+	AppendAndVerify(Builders);
+
+	Builders.Reset();
+	ABuilder.SetPackageName(BPackageName);
+	BBuilder.SetPackageName(APackageName);
+
+	Builders.Add(ABuilder);
+	Builders.Add(BBuilder);
+	AppendAndVerify(Builders);
+}
+
+void FVersePathRegistryTestsBase::RunSharedModuleReferenceCountingTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// A module can be defined by more than one package. It must remain registered until the last
+	// referencing package stops referencing it. 
+	const FStrongVersePath SharedModule("/shared");
+	const FStrongVersePath Package1Class("/shared/A");
+	const FStrongVersePath Package2Class("/shared/B");
+	const FStrongVersePath OtherModule("/other");
+	const FStrongVersePath Package2NewClass("/other/C");
+
+	FVersePathRegistry Registry;
+
+	// Package 1 references the shared module.
+	{
+		FRegistryBuilder Package1(TEXT("Package1"));
+		TestTrue(TEXT("Expect path registration to succeed"), Package1.RegisterPath(
+			{ .Path { SharedModule }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public }));
+		TestTrue(TEXT("Expect path registration to succeed"), Package1.RegisterPath(
+			{ .Path { Package1Class }, .Parent { SharedModule }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public }));
+		Registry.Append(Package1);
+	}
+
+	// Package 2 references the same shared module.
+	{
+		FRegistryBuilder Package2(TEXT("Package2"));
+		TestTrue(TEXT("Expect path registration to succeed"), Package2.RegisterPath(
+			{ .Path { SharedModule }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public }));
+		TestTrue(TEXT("Expect path registration to succeed"), Package2.RegisterPath(
+			{ .Path { Package2Class }, .Parent { SharedModule }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public }));
+		Registry.Append(Package2);
+	}
+
+	TestFalse(TEXT("Shared module should be registered"), Registry.FindPath(SharedModule).IsNull());
+	TestFalse(TEXT("Package 1's class should be registered"), Registry.FindPath(Package1Class).IsNull());
+	TestFalse(TEXT("Package 2's class should be registered"), Registry.FindPath(Package2Class).IsNull());
+
+	// Re-register Package 2 so it no longer references the shared module. Removing Package 2's prior registration must
+	// not evict the shared module (Package 1 still references it) nor Package 1's paths beneath it.
+	{
+		FRegistryBuilder Package2(TEXT("Package2"));
+		TestTrue(TEXT("Expect path registration to succeed"), Package2.RegisterPath(
+			{ .Path { OtherModule }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public }));
+		TestTrue(TEXT("Expect path registration to succeed"), Package2.RegisterPath(
+			{ .Path { Package2NewClass }, .Parent { OtherModule }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public }));
+		Registry.Append(Package2);
+	}
+
+	TestFalse(TEXT("Shared module should survive a sibling package's re-registration"), Registry.FindPath(SharedModule).IsNull());
+	TestFalse(TEXT("Package 1's class should survive a sibling package's re-registration"), Registry.FindPath(Package1Class).IsNull());
+	TestTrue(TEXT("Package 2's old class should be removed"), Registry.FindPath(Package2Class).IsNull());
+	TestFalse(TEXT("Package 2's new class should be registered"), Registry.FindPath(Package2NewClass).IsNull());
+}
+
+void FVersePathRegistryTestsBase::RunPathKindChangeOnReRegistrationTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// A package's builder can re-register a path under a different kind (e.g. a class becomes a module across edits). The old
+	// path must be fully replaced by the new one (dropping children if any)
+	{
+		const FStrongVersePath Root("/pkg");
+		const FStrongVersePath C("/pkg/C");
+		const FStrongVersePath CMember("/pkg/C/Member");
+		const FStrongVersePath CChild("/pkg/C/Inner");
+
+		FVersePathRegistry Registry;
+
+		// Register Pkg with C as a class
+		{
+			FRegistryBuilder Builder(TEXT("Pkg"));
+			TestTrue(TEXT("Expect path registration to succeed"), Builder.RegisterPath(
+				{ .Path { Root }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public }));
+			TestTrue(TEXT("Expect path registration to succeed"), Builder.RegisterPath(
+				{ .Path { C }, .Parent { Root }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public }));
+			TestTrue(TEXT("Expect path registration to succeed"), Builder.RegisterPath(
+				{ .Path { CMember }, .Parent { C }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public }));
+			Registry.Append(Builder);
+		}
+
+		FPathData CData;
+		if (TestTrue(TEXT("C should be registered"), Registry.TryGetPathData(C, CData)))
+		{
+			TestEqual(TEXT("C should be a class"), CData.Kind, EPathKind::Class);
+		}
+		FPathData CMemberData;
+		if (TestTrue(TEXT("CMember should be registered"), Registry.TryGetPathData(CMember, CMemberData)))
+		{
+			TestEqual(TEXT("CMember should be Data"), CMemberData.Kind, EPathKind::Data);
+		}
+
+		// Re-registration Pkg but C is now a module with a child underneath it.
+		{
+			FRegistryBuilder Builder(TEXT("Pkg"));
+			TestTrue(TEXT("Expect path registration to succeed"), Builder.RegisterPath(
+				{ .Path { Root }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public }));
+			TestTrue(TEXT("Expect path registration to succeed"), Builder.RegisterPath(
+				{ .Path { C }, .Parent { Root }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public }));
+			TestTrue(TEXT("Expect path registration to succeed"), Builder.RegisterPath(
+				{ .Path { CChild }, .Parent { C }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public }));
+			Registry.Append(Builder);
+		}
+
+		if (TestTrue(TEXT("C should still be registered after the kind change"), Registry.TryGetPathData(C, CData)))
+		{
+			TestEqual(TEXT("C should now be a module"), CData.Kind, EPathKind::Module);
+		}
+		TestFalse(TEXT("CMember should no longer be registered"), Registry.TryGetPathData(CMember, CMemberData));
+
+		FPathData ChildData;
+		if (TestTrue(TEXT("C's child should be registered"), Registry.TryGetPathData(CChild, ChildData)))
+		{
+			TestFalse(TEXT("C's child's parent should resolve to C, not be nulled out"), ChildData.Parent.IsNull());
+		}
+	}
+
+	// Opposite(ish) of the test above, a module (with children) becomes a non-module (function)
+	{
+		const FStrongVersePath Root("/pkg");
+		const FStrongVersePath X("/pkg/X");
+		const FStrongVersePath Y("/pkg/X/Y");
+		const FStrongVersePath YData("/pkg/X/Y/D");
+		const FStrongVersePath Z("/pkg/X/Z");
+
+		FVersePathRegistry Registry;
+
+		// Register Pkg with X as a module with a class Y (which has a data member D)
+		{
+			FRegistryBuilder Builder(TEXT("Pkg"));
+			Builder.RegisterPath({ .Path { Root }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path { X }, .Parent { Root }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path { Y }, .Parent { X }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path { YData }, .Parent { Y }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public });
+			Registry.Append(Builder);
+		}
+		TestFalse(TEXT("X (module) registered"), Registry.FindPath(X).IsNull());
+		TestFalse(TEXT("Y registered"), Registry.FindPath(Y).IsNull());
+
+		// Re-register Pkg with X now as a function with no children
+		{
+			FRegistryBuilder Builder(TEXT("Pkg"));
+			Builder.RegisterPath({ .Path { Root }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path { X }, .Parent { Root }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+			Registry.Append(Builder);
+		}
+
+		FPathData XData;
+		if (TestTrue(TEXT("X still registered after module->function"), Registry.TryGetPathData(X, XData)))
+		{
+			TestEqual(TEXT("X is now a function"), XData.Kind, EPathKind::Function);
+		}
+		TestTrue(TEXT("Old child Y removed (does not apply to a function)"), Registry.FindPath(Y).IsNull());
+		TestTrue(TEXT("Old grandchild D removed"), Registry.FindPath(YData).IsNull());
+
+		// Re-register Pkg with X back as a module again with a different child
+		{
+			FRegistryBuilder Builder(TEXT("Pkg"));
+			Builder.RegisterPath({ .Path { Root }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path { X }, .Parent { Root }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path { Z }, .Parent { X }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+			Registry.Append(Builder);
+		}
+		if (TestTrue(TEXT("X registered after function->module"), Registry.TryGetPathData(X, XData)))
+		{
+			TestEqual(TEXT("X is a module again"), XData.Kind, EPathKind::Module);
+		}
+
+		FPathData ZData;
+		if (TestTrue(TEXT("New child Z registered"), Registry.TryGetPathData(Z, ZData)))
+		{
+			TestFalse(TEXT("Z's parent resolves to X"), ZData.Parent.IsNull());
+		}
+		TestTrue(TEXT("Stale child Y still gone"), Registry.FindPath(Y).IsNull());
+	}
+
+	// Test cross package module definitions, changing the module definition, and validating that our internal module path -> package tracking is correct
+	{
+		const FName PkgAName(TEXT("pkg_a"));
+		const FName PkgBName(TEXT("pkg_b"));
+		const FStrongVersePath PkgA("/pkg_a");
+		const FStrongVersePath PkgA_A("/pkg_a/A");
+		const FStrongVersePath PkgB("/pkg_b");
+		const FStrongVersePath PkgB_B("/pkg_b/B");
+
+		FVersePathRegistry Registry;
+
+		// Register Pkg_A with module /PkgA/A. Register Pkg_B with the same module /PkgA/A definition (only really applies for VNI types)
+		{
+			FRegistryBuilder ABuilder(PkgAName);
+			ABuilder.RegisterPath({ .Path { PkgA }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			ABuilder.RegisterPath({ .Path { PkgA_A }, .Parent { PkgA }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+
+			FRegistryBuilder BBuilder(PkgBName);
+			BBuilder.RegisterPath({ .Path { PkgB }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			BBuilder.RegisterPath({ .Path { PkgB_B }, .Parent { PkgB }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public,
+				.ReadScopeAccessPaths = {PkgA_A} // reference to module
+				});
+			// redefinition of PkgA_A as defined in ABuilder (happens with VNI packages)
+			BBuilder.RegisterPath({ .Path { PkgA }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			BBuilder.RegisterPath({ .Path { PkgA_A }, .Parent { PkgA }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+
+			TSet<FRegistryBuilder> Builders = { ABuilder, BBuilder };
+			Registry.Append(Builders);
+
+			TMap<FWeakVersePath, TSet<FName>> ExpectedModuleToReferencingPackages;
+			ExpectedModuleToReferencingPackages.Add(PkgA, { PkgAName, PkgBName });
+			ExpectedModuleToReferencingPackages.Add(PkgA_A, { PkgAName, PkgBName });
+			ExpectedModuleToReferencingPackages.Add(PkgB, { PkgBName });
+			ExpectedModuleToReferencingPackages.Add(PkgB_B, { PkgBName });
+			const TMap<FWeakVersePath, TSet<FName>>& ActualModuleToReferencingPackages = Registry.GetModuleToReferencingPackages();
+			if (TestEqual(TEXT("Expected module to referencing packages maps to be the same size"), ExpectedModuleToReferencingPackages.Num(), ActualModuleToReferencingPackages.Num()))
+			{
+				for (TPair<FWeakVersePath, TSet<FName>>& ExpectedPair : ExpectedModuleToReferencingPackages)
+				{
+					if (TestTrue(TEXT("Expected to find module"), ActualModuleToReferencingPackages.Contains(ExpectedPair.Key)))
+					{
+						TestTrue(TEXT("Expected to module to have same referencing packages"), Algo::CompareSet(ActualModuleToReferencingPackages[ExpectedPair.Key], ExpectedPair.Value, FNameLexicalLess()) == 0);
+					}
+				}
+			}
+
+			FPathData Data;
+			if (TestTrue(TEXT("PkgA_A registered"), Registry.TryGetPathData(PkgA_A, Data)))
+			{
+				TestEqual(TEXT("PkgA_A is a module"), Data.Kind, EPathKind::Module);
+			}
+			if (TestTrue(TEXT("PkgB_B registered"), Registry.TryGetPathData(PkgB_B, Data)))
+			{
+				TestEqual(TEXT("PkgB_B is a module"), Data.Kind, EPathKind::Module);
+			}
+		}
+
+		// Re-Register Pkg_A with /PkgA/A changed to a class. Register Pkg_B, removing /PkgA
+		{
+			FRegistryBuilder ABuilder(PkgAName);
+			ABuilder.RegisterPath({ .Path { PkgA }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			ABuilder.RegisterPath({ .Path { PkgA_A }, .Parent { PkgA }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+
+			FRegistryBuilder BBuilder(PkgBName);
+			BBuilder.RegisterPath({ .Path { PkgB }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+
+			TSet<FRegistryBuilder> Builders = { ABuilder, BBuilder };
+			UE::VersePathRegistry::FRegistryEvents Events;
+			Registry.Append(Builders, &Events);
+
+			if (TestEqual(TEXT("Expect removed paths count to match"), Events.RemovedPaths.Num(), 1))
+			{
+				TestEqual(TEXT("Expected to remove PkgB_B"), Events.RemovedPaths.FindArbitraryElement()->Value, PkgB_B);
+			}
+
+			TMap<FWeakVersePath, TSet<FName>> ExpectedModuleToReferencingPackages;
+			// Since PkgA_A was changed to class, and we removed the definition from package b we only have two modules, one in each package.
+			ExpectedModuleToReferencingPackages.Add(PkgA, { PkgAName });
+			ExpectedModuleToReferencingPackages.Add(PkgB, { PkgBName });
+			const TMap<FWeakVersePath, TSet<FName>>& ActualModuleToReferencingPackages = Registry.GetModuleToReferencingPackages();
+			if (TestEqual(TEXT("Expected module to referencing packages maps to be the same size"), ExpectedModuleToReferencingPackages.Num(), ActualModuleToReferencingPackages.Num()))
+			{
+				for (TPair<FWeakVersePath, TSet<FName>>& ExpectedPair : ExpectedModuleToReferencingPackages)
+				{
+					if (TestTrue(TEXT("Expected to find module"), ActualModuleToReferencingPackages.Contains(ExpectedPair.Key)))
+					{
+						TestTrue(TEXT("Expected to module to have same referencing packages"), Algo::CompareSet(ActualModuleToReferencingPackages[ExpectedPair.Key], ExpectedPair.Value, FNameLexicalLess()) == 0);
+					}
+				}
+			}
+
+			FPathData Data;
+			if (TestTrue(TEXT("PkgA is still registered"), Registry.TryGetPathData(PkgA, Data)))
+			{
+				TestEqual(TEXT("PkgA is a module"), Data.Kind, EPathKind::Module);
+			}
+			if (TestTrue(TEXT("PkgA_A is still registered"), Registry.TryGetPathData(PkgA_A, Data)))
+			{
+				TestEqual(TEXT("PkgA_A is a class"), Data.Kind, EPathKind::Class);
+			}
+			if (TestTrue(TEXT("PkgB is still registered"), Registry.TryGetPathData(PkgB, Data)))
+			{
+				TestEqual(TEXT("PkgB is a module"), Data.Kind, EPathKind::Module);
+			}
+			TestFalse(TEXT("PkgB_B not registered"), Registry.TryGetPathData(PkgB_B, Data));
+		}
+
+		// Re-Register Pkg_A with /PkgA/A removed. Register Pkg_B, removing /PkgB
+		{
+			FRegistryBuilder ABuilder(PkgAName);
+			ABuilder.RegisterPath({ .Path { PkgA }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+
+			FRegistryBuilder BBuilder(PkgBName);
+			// Empty package B
+
+			TSet<FRegistryBuilder> Builders = { ABuilder, BBuilder };
+			Registry.Append(Builders);
+
+			TMap<FWeakVersePath, TSet<FName>> ExpectedModuleToReferencingPackages;
+			ExpectedModuleToReferencingPackages.Add(PkgA, { PkgAName});
+			const TMap<FWeakVersePath, TSet<FName>>& ActualModuleToReferencingPackages = Registry.GetModuleToReferencingPackages();
+			if (TestEqual(TEXT("Expected module to referencing packages maps to be the same size"), ExpectedModuleToReferencingPackages.Num(), ActualModuleToReferencingPackages.Num()))
+			{
+				for (TPair<FWeakVersePath, TSet<FName>>& ExpectedPair : ExpectedModuleToReferencingPackages)
+				{
+					if (TestTrue(TEXT("Expected to find module"), ActualModuleToReferencingPackages.Contains(ExpectedPair.Key)))
+					{
+						TestTrue(TEXT("Expected to module to have same referencing packages"), Algo::CompareSet(ActualModuleToReferencingPackages[ExpectedPair.Key], ExpectedPair.Value, FNameLexicalLess()) == 0);
+					}
+				}
+			}
+
+			FPathData Data;
+			if (TestTrue(TEXT("PkgA is still registered"), Registry.TryGetPathData(PkgA, Data)))
+			{
+				TestEqual(TEXT("PkgA is a module"), Data.Kind, EPathKind::Module);
+			}
+			TestFalse(TEXT("PkgA_A should be removed"), Registry.TryGetPathData(PkgA_A, Data));
+			TestFalse(TEXT("PkgB should be removed"), Registry.TryGetPathData(PkgB, Data));
+			TestFalse(TEXT("PkgB_B should be removed"), Registry.TryGetPathData(PkgB_B, Data));
+		}
+	}
+}
+
 TEST_CASE("VersePathRegistry::Builder", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
@@ -1179,8 +1559,26 @@ TEST_CASE("VersePathRegistry::Accessibility", "[VersePathRegistry]")
 	Tests.RunAccessibilityTests();
 }
 
-TEST_CASE("VersePathRegistry::EpicInternalScopeTests", "[VersePathRegistry]")
+TEST_CASE("VersePathRegistry::EpicInternalScope", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunEpicInternalScopeTests();
+}
+
+TEST_CASE("VersePathRegistry::BatchAppendDependencyOrder", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunBatchAppendDependencyOrderTests();
+}
+
+TEST_CASE("VersePathRegistry::SharedModuleReferenceCounting", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSharedModuleReferenceCountingTests();
+}
+
+TEST_CASE("VersePathRegistry::PathKindChangeOnReRegistration", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunPathKindChangeOnReRegistrationTests();
 }

@@ -4,6 +4,7 @@
 // Experimental - DO NOT USE
 
 #include "AutoRTFM/Defines.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -133,7 +134,7 @@ struct UE_INTERNAL FRegistryEvents
 };
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVersePathRegistryUpdated, const FRegistryEvents&);
 
-// Todo: determine an appropriate name for this registry / where it lives
+// Todo: determine an appropriate name for this registry
 /**
 * Global registry holding type information for all compiled verse paths.
 * The registry can be used to determine if a path can be read/written/constructed (if appropriate)
@@ -160,7 +161,9 @@ public:
 
 	/** Returns singleton instance to the global registry. */
 	COREUOBJECT_API static FVersePathRegistry& Get();
-	COREUOBJECT_API ~FVersePathRegistry();
+
+	/** Destroys singleton instance releasing all registered path data and invalidates all FPathHandles */
+	COREUOBJECT_API static void Shutdown();
 
 	/**
 	 * Broadcasts the changes to the registry after each call to FVersePathRegistry::Append().
@@ -245,21 +248,34 @@ public:
 	COREUOBJECT_API void Export(FPathHandle FromHandle, FRegistryBuilder& ToBuilder) const;
 
 private:
-	friend class ::FSolarisIde;
 	friend struct ::FVersePathVisitor;
 	friend class FRegistryBuilder;
+	friend class ::FSolarisIde;
 	friend class ::FVersePathRegistryTestsBase;
 	
 	// The registry is meant to be a reflection of what is compiled and should only be populated from certain sources.
 	// Start registry writing methods
 	/////////////////////////////////
-	
-	// Appends the paths from the provided builder into the registry. Paths in the builder that are in the
-	// registry already are overwritten, causing all paths under the overwritten path to be removed. The builder can 
-	// append to existing nodes in the registry by referring to those paths via FPathHandle directly. Overwritten paths are 
-	// marked as UpdatedPaths in the FRegistryEvents if provided. Similarly, any removed paths or newly added paths are recorded 
-	// in the FRegistryEvents as well.
+
+	/**	
+	* Appends the paths from the provided builder into the registry. Paths in the builder that are in the
+	* registry already are overwritten, causing all paths under the overwritten path to be removed. The builder can 
+	* append to existing nodes in the registry by referring to those paths via path directly. Overwritten paths are 
+	* marked as UpdatedPaths in the FRegistryEvents if provided. Similarly, any removed paths or newly added paths are recorded 
+	* in the FRegistryEvents as well.
+	*/
 	COREUOBJECT_API void Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
+
+	/**
+	* Appends a set of package builders as a single batch. The builders are keyed by package name, so a batch 
+    * can never contain two builders for the same package. Prefer this over multiple single builder Append calls 
+    * when registering many package builders at once.
+	* Paths in the builder that are in the registry already are overwritten, causing all paths under the overwritten path to be removed.
+	* The builder can append to existing nodes in the registry by referring to those paths via path directly. Overwritten paths are 
+	* marked as UpdatedPaths in the FRegistryEvents if provided. Similarly, any removed paths or newly added paths are recorded 
+	* in the FRegistryEvents as well.
+	*/
+	COREUOBJECT_API void Append(TSet<FRegistryBuilder>& Builders, FRegistryEvents* OutEvents = nullptr);
 
 	// End registry writing methods
 	/////////////////////////////////
@@ -325,17 +341,42 @@ private:
 	/** Returns the handle for the provided verse path. Thread-safety must be handled by the caller. */
 	[[nodiscard]] FPathHandle FindPathNoLock(const UE::Core::FWeakVersePath VersePath) const;
 
-	/** When adding paths from a builder, any internal references via path string are set to the equivalent handle reference from the registry. */
-	void FixupAddedPathInternalReferencesNoLock(const FRegistryBuilder& Builder, FPathHandle AddedHandle);
+	/**
+	* When adding paths from a batch of builders, any internal references via path string are set to the equivalent handle
+	* reference from the registry. The path descriptor for AddedHandle is looked up in Builders for the builder that defines it.
+	*/
+	void FixupAddedPathInternalReferencesNoLock(TConstArrayView<FRegistryBuilder*> Builders, FPathHandle AddedHandle);
+
+	/** Appends an array of builders to the registry. The caller must not pass two builders with the same package name. */ 
+	void AppendBuilders(TConstArrayView<FRegistryBuilder*> Builders, FRegistryEvents* OutEvents);
 
 	/** After manipulating the registry, call this method to correct internal FPathHandle references that may have become stale. */
 	void FixupInternalReferencesNoLock(const uint32 IndexToFixup, const TMap<FPathHandle, FPathHandle>& UpdatedHandles);
 
-	// Adds the path in the builder at the BuilderRootIndex and all paths in the builder that have a parent chain that leads back to BuilderRootIndex
-	// to the registry. If provided, all new paths are added to the OutEvents.AddedPaths list, and paths that were removed knowing they will later be 
-	// added are added as the pair key in the PathToUpdateHandles map. Returns the index of the newly added root of the subtree (which is not necessarily a registry root)
+	/**
+	* Maps a path being updated to a pair of {old handle, new handle}. The strong path key keeps the path record alive
+	* while its registry entry is transiently removed and re-added during Append.
+	*/
+	using FPathToUpdatedHandlesMap = TMap<UE::Core::FStrongVersePath, TPair<FPathHandle, FPathHandle>>;
+
+	/**
+	* Adds the path in the builder at the BuilderRootIndex and all paths in the builder that have a parent chain that leads back to BuilderRootIndex
+	* to the registry. If provided, all new paths are added to the OutEvents.AddedPaths list, and paths that were removed knowing they will later be 
+	* added are added as the pair key in the PathToUpdateHandles map. Returns the index of the newly added root of the subtree (which is not necessarily a registry root)
+	*/
 	uint32 AddSubtreeNoLock(const FRegistryBuilder& Builder, const FSetElementId BuilderParentId,
-		TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles);
+		FPathToUpdatedHandlesMap& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles);
+
+	/** Removes all paths under the root paths for a previously appended builder and updates RemovedHandlesToPath. */
+	void RemoveBuilderPathsNoLock(FRegistryBuilder& Builder, const FPathToUpdatedHandlesMap& PathToUpdatedHandles,
+		TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
+
+	/**
+	* Adds all of a single builder's paths to the registry without fixing up internal references. 
+	* FixupInternalReferencesNoLock should be called on the added paths to ensure all path handles are properly initialized.
+	*/
+	void AddBuilderPathsNoLock(FRegistryBuilder& Builder, FPathToUpdatedHandlesMap& PathToUpdatedHandles,
+		TArray<FPathHandle>& AddedHandles);
 
 	/**
 	* Removes the path at index Parent and all paths that have a FPathData.Parent chain that leads back to Parent from the registry. 
@@ -343,12 +384,15 @@ private:
 	* we know will be removed and later replaced will be added as the pair key in the PathToUpdateHandles map.
 	* Returns true when the Parent was removed.
 	*/
-	bool RemoveSubtreeNoLock(const uint32 Parent, TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
+	bool RemoveSubtreeNoLock(const uint32 Parent, const FRegistryBuilder& Builder, const FPathToUpdatedHandlesMap& PathToUpdatedHandles, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
 
 	/**
 	* Collects all modules and all roots of non-module sub-trees (e.g. a class but not its data members).
 	*/
 	void CollectPackageRoots(const FRegistryBuilder& Builder, TSet<uint32>& OutPackageRoots);
+
+	/** Returns the module path to referencing package map. Used for internal validation only. */
+	[[nodiscard]] const TMap<UE::Core::FWeakVersePath, TSet<FName>>& GetModuleToReferencingPackages();
 
 	// Consider: we can partition subtrees to avoid contention if necessary
 	mutable FTransactionallySafeRWLock Lock;
@@ -363,9 +407,12 @@ private:
 	TSet<uint32> Roots;
 	TMap<uint32, TSet<uint32>> ParentToChildren;
 
-	// Used for package maintenance, any path here will be in PathToPathDataIndex
-	TMap<UE::Core::FWeakVersePath, int32> ModuleToRefCount;
-	TMap<FString, TSet<uint32>> PackageToRoots;
+	// Modules can be defined by more than one package. 
+	// As such we track per module path the set of registered package names that reference it. so a 
+	// Once the last referencing package is removed, only then do we remove the module path from the registry.
+	// Any path here will be in PathToPathDataIndex, so a weak key is safe.
+	TMap<UE::Core::FWeakVersePath, TSet<FName>> ModuleToReferencingPackages;
+	TMap<FName, TSet<uint32>> PackageToRoots;
 	
 	// These paths may be unique to what's in PathToPathDataIndex so we keep a strong reference
 	TSet<UE::Core::FStrongVersePath> EpicInternalCapableRoots;
@@ -392,11 +439,11 @@ public:
 		UE::Core::FStrongVersePath ClassSuper;
 		UE::Core::FStrongVersePath TypeAliasTarget;
 		TArray<UE::Core::FStrongVersePath> Interfaces;
-		EFlags Flags;
+		EFlags Flags = EFlags::None;
 	};
 
 	FRegistryBuilder() = delete;
-	COREUOBJECT_API explicit FRegistryBuilder(const FStringView InPackageName);
+	COREUOBJECT_API explicit FRegistryBuilder(const FName InPackageName);
 
 	/** Registers a path description with the builder. Overwrites any previously registered description with the same path.*/
 	COREUOBJECT_API bool RegisterPath(const FPathDesc& PathDesc);
@@ -419,10 +466,23 @@ public:
 	void Empty();
 
 	/** Returns the package name of the registry builder, indicating the source package used to generate the builder paths. */
-	[[nodiscard]] const FString& GetPackageName() const;
+	[[nodiscard]] const FName GetPackageName() const;
 
 	/** Sets the package name of the registry builder, indicating the source package used to generate the builder paths. */
-	void SetPackageName(const FString& InPackageName);
+	void SetPackageName(const FName InPackageName);
+
+	/**
+	* Avoid user error by making builders be uniquely identified by their PackageName
+	*/
+	[[nodiscard]] friend uint32 GetTypeHash(const FRegistryBuilder& Builder)
+	{
+		return GetTypeHash(Builder.GetPackageName());
+	}
+
+	[[nodiscard]] friend bool operator==(const FRegistryBuilder& Lhs, const FRegistryBuilder& Rhs)
+	{
+		return Lhs.GetPackageName() == Rhs.GetPackageName();
+	}
 
 	COREUOBJECT_API FArchive& Serialize(FArchive& Ar);
 
@@ -496,7 +556,7 @@ private:
 		}
 	};
 
-	FString PackageName;
+	FName PackageName;
 	TSet<FPathDesc, FPathDescKeyFuncs> PathDescs;
 	TSet<FSetElementId, FSetElementIdFuncs> Roots;
 	TMap<FSetElementId, TSet<FSetElementId, FSetElementIdFuncs>, FDefaultSetAllocator, FSetElementIdMapFuncs> ParentToChildren;
@@ -607,6 +667,11 @@ inline bool FVersePathRegistry::IsValidHandle(FPathHandle Handle) const
 	return IsValidHandleNoLock(Handle);
 }
 
+inline const TMap<UE::Core::FWeakVersePath, TSet<FName>>& FVersePathRegistry::GetModuleToReferencingPackages() 
+{ 
+	return ModuleToReferencingPackages; 
+}
+
 inline bool FRegistryBuilder::Find(const UE::Core::FWeakVersePath VersePath, FPathDesc& OutPathDesc) const
 {
 	if (const FPathDesc* PathDesc = PathDescs.FindByHash(GetTypeHashHelper(VersePath), VersePath))
@@ -647,12 +712,12 @@ inline void FRegistryBuilder::Empty()
 	bRebuildHierarchy = false;
 }
 
-inline const FString& FRegistryBuilder::GetPackageName() const
+inline const FName FRegistryBuilder::GetPackageName() const
 {
 	return PackageName;
 }
 
-inline void FRegistryBuilder::SetPackageName(const FString& InPackageName)
+inline void FRegistryBuilder::SetPackageName(const FName InPackageName)
 {
 	PackageName = InPackageName;
 }

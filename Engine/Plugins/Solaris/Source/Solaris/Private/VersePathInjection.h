@@ -53,6 +53,6 @@ public:
 	bool PopulatePrefabRegistry(UE::VersePathRegistry::FRegistryBuilder& OutPrefabRegistryBuilder);
 
 	// Map of Package names to set of {Verse Class Scope Path, UE5 Imported Class Path} pairs
-	TMap<FString, TSet<TPair<FString, FString>>> PackageNameToClassPathPairs;
-	TArray<UE::VersePathRegistry::FRegistryBuilder> OrderedPackageRegistries;
+	TMap<FName, TSet<TPair<FString, FString>>> PackageNameToClassPathPairs;
+	TSet<UE::VersePathRegistry::FRegistryBuilder> PackageRegistryBuilders;
 };

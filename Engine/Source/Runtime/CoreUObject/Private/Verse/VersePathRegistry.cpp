@@ -162,8 +162,9 @@ const TCHAR* LexToString(EFlags Flags)
 }
 
 FVersePathRegistry& FVersePathRegistry::Get()
-{
-	static FVersePathRegistry Singleton;
+{ 
+	UE_CALL_ONCE(UE::Core::FStrongVersePath, UE::Core::InvalidVersePathHandle);
+	static FVersePathRegistry Singleton; 
 	return Singleton;
 }
 
@@ -171,10 +172,6 @@ FVersePathRegistry::FVersePathRegistry()
 {
 	// Reserve 0 as invalid 
 	AllocateHandleNoLock();
-}
-
-FVersePathRegistry::~FVersePathRegistry()
-{
 }
 
 const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath,
@@ -601,12 +598,24 @@ FPathHandle FVersePathRegistry::FindPath(const UE::Core::FWeakVersePath VersePat
 	return FindPathNoLock(VersePath);
 }
 
-void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(const FRegistryBuilder& Builder, FPathHandle AddedHandle)
+void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(TConstArrayView<FRegistryBuilder*> Builders, FPathHandle AddedHandle)
 {
 	using namespace UE::Core;
 
 	FPathData& PathDataToFixup = PathDatas[AddedHandle.Index];
-	const FRegistryBuilder::FPathDesc& PathDesc = Builder.FindChecked(PathDataToFixup.Path);
+
+	// The handle may have come from any builder in the batch. Resolve references using whichever builder defines it.
+	const FRegistryBuilder::FPathDesc* PathDescPtr = nullptr;
+	for (const FRegistryBuilder* Builder : Builders)
+	{
+		if (Builder->Contains(PathDataToFixup.Path))
+		{
+			PathDescPtr = &Builder->FindChecked(PathDataToFixup.Path);
+			break;
+		}
+	}
+	check(PathDescPtr);
+	const FRegistryBuilder::FPathDesc& PathDesc = *PathDescPtr;
 
 	if (PathDesc.Parent.IsValidHandle())
 	{
@@ -720,34 +729,49 @@ void FVersePathRegistry::FixupInternalReferencesNoLock(const uint32 IndexToFixup
 	}
 }
 
-bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent, 
-	TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
+bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent, const FRegistryBuilder& Builder,
+	const FPathToUpdatedHandlesMap& PathToUpdatedHandles, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
 {
-	bool bRemovePath = true;
+	const FName PackageName = Builder.GetPackageName();
 	FPathData& ParentData = PathDatas[Parent];
 	UE::Core::FWeakVersePath ParentPath = ParentData.Path;
-	const bool bPathIsBeingUpdated = PathToUpdatedHandles.Contains(ParentPath);
 
-	// Don't change the ref-count for modules being updated
+	// This node may already have been removed earlier in this Append. e.g. an ancestor module defined in 
+	// two builders was removed already and now we are seeing it again. Removing it again would 
+	// double-free its handle, so bail if this index is no longer the registered entry for its path.
+	const uint32* CurrentIndex = PathToPathDataIndex.FindByHash(GetTypeHashHelper(ParentPath), ParentPath);
+	if (CurrentIndex == nullptr || *CurrentIndex != Parent)
+	{
+		return false;
+	}
+
+	const bool bPathIsBeingUpdated = PathToUpdatedHandles.ContainsByHash(GetTypeHashHelper(ParentPath), ParentPath);
+
+	// Modules can be defined by more than one package, so a module is only removed once its last
+	// referencing package stops referencing it. If the package being (re)registered still defines this path as a module
+	// it is kept in place (preserving its handle and avoiding churn of its subtree). Otherwise if the package removed
+	// the module, or redefined a pre-existing path as a non-module we remove the module from the referer set.
+	bool bRemovePath = true;
 	if (ParentData.Kind == EPathKind::Module)
 	{
-		if (bPathIsBeingUpdated)
+		const bool bStillDefinedAsModule = Builder.Contains(ParentData.Path) 
+			&& Builder.FindChecked(ParentData.Path).Kind == EPathKind::Module;
+		if (bStillDefinedAsModule)
 		{
 			bRemovePath = false;
 		}
-		else
+		else if (TSet<FName>* ReferencingPackages = ModuleToReferencingPackages.Find(ParentData.Path))
 		{
-			// If we removed the last reference to the module remove it from the registry
-			if (int32* RefCount = ModuleToRefCount.Find(ParentData.Path))
+			ReferencingPackages->Remove(PackageName);
+			if (ReferencingPackages->IsEmpty())
 			{
-				if (--(*RefCount) == 0)
-				{
-					ModuleToRefCount.Remove(ParentData.Path);
-				}
-				else
-				{
-					bRemovePath = false;
-				}
+				// Last referencing package removed; remove the module and recurse into its children below
+				ModuleToReferencingPackages.Remove(ParentData.Path);
+			}
+			else
+			{
+				// Other packages still reference this module
+				bRemovePath = false;
 			}
 		}
 	}
@@ -780,57 +804,45 @@ bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent,
 	RemovedHandlesToPath.Reserve(RemovedHandlesToPath.Num() + ChildrenToRemove.Num());
 	for (const uint32 Child : ChildrenToRemove)
 	{
-		RemoveSubtreeNoLock(Child, PathToUpdatedHandles, RemovedHandlesToPath);
+		RemoveSubtreeNoLock(Child, Builder, PathToUpdatedHandles, RemovedHandlesToPath);
 	}
 
 	return bRemovePath;
 }
 
 uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, const FSetElementId BuilderParentId,
-	TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles)
+	FPathToUpdatedHandlesMap& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles)
 {
 	const FRegistryBuilder::FPathDesc& SrcParentData = Builder.PathDescs.Get(BuilderParentId);
-	TPair<FPathHandle, FPathHandle>* UpdatePair = PathToUpdatedHandles.Find(SrcParentData.Path);
-	const bool bPathIsBeingUpdated = !!UpdatePair;
 
-	// Special handling for modules. Modules are shared across packages, so we need to refcount them so we don't 
+	// Special handling for modules. Modules are shared across packages, so we need to track them so we don't 
 	// remove them and their children unless there are no packages referring to them. Otherwise, removing a module might remove all valid 
 	// paths under it incorrectly. Even if we don't add a new Module path handle here, we still want to add all children the builder
 	// has specified as we are appending nodes for this package even if the module is shared amongst other packages.
-	bool bAddPath = true;
 	if (SrcParentData.Kind == EPathKind::Module)
 	{
-		if (bPathIsBeingUpdated)
-		{
-			bAddPath = false;
-		}
-		else
-		{
-			int32& RefCount = ModuleToRefCount.FindOrAdd(SrcParentData.Path);
-			if (RefCount++ != 0)
-			{
-				bAddPath = false;
-			}
-		}
+		ModuleToReferencingPackages.FindOrAdd(SrcParentData.Path).Add(Builder.GetPackageName());
 	}
 
 	FPathHandle DestParentHandle;
-	if (bPathIsBeingUpdated)
+	bool bAddPath;
+	if (const uint32* ExistingIndex = PathToPathDataIndex.Find(SrcParentData.Path))
 	{
-		check(UpdatePair);
-		if (bAddPath)
-		{
-			DestParentHandle = AllocateHandleNoLock();
-			UpdatePair->Value = DestParentHandle;
-		}
-		else
-		{
-			DestParentHandle = UpdatePair->Key;
-			PathToUpdatedHandles.Remove(SrcParentData.Path);
-		}
+		bAddPath = false;
+		DestParentHandle = { *ExistingIndex, PathDatas[*ExistingIndex].Generation };
+		// The handle is unchanged, so it is not an update
+		PathToUpdatedHandles.Remove(SrcParentData.Path);
+	}
+	else if (TPair<FPathHandle, FPathHandle>* UpdatePair = PathToUpdatedHandles.Find(SrcParentData.Path))
+	{
+		// The path existed before this Append but was removed during the removal phase (e.g. its kind changed).
+		bAddPath = true;
+		DestParentHandle = AllocateHandleNoLock();
+		UpdatePair->Value = DestParentHandle;
 	}
 	else
 	{
+		bAddPath = true;
 		DestParentHandle = AllocateHandleNoLock();
 		AddedHandles.Add(DestParentHandle);
 	}
@@ -941,9 +953,97 @@ void FVersePathRegistry::DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePa
 	EpicInternalCapableRoots.Emplace(MoveTemp(RootPath));
 }
 
+void FVersePathRegistry::RemoveBuilderPathsNoLock(FRegistryBuilder& Builder, const FPathToUpdatedHandlesMap& PathToUpdatedHandles,
+	TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
+{
+	// If we are registering the builder for a package already registered, remove the roots added last time before proceeding.
+	if (!Builder.GetPackageName().IsNone())
+	{
+		if (TSet<uint32>* PackageRoots = PackageToRoots.Find(Builder.GetPackageName()))
+		{
+			for (const uint32 RootIndex : *PackageRoots)
+			{
+				// Found a matching root. Remove the entire sub-tree from the registry
+				const FPathData& Data = PathDatas[RootIndex];
+				const uint32 ParentIndex = Data.Parent.Index;
+				if (RemoveSubtreeNoLock(RootIndex, Builder, PathToUpdatedHandles, RemovedHandlesToPath))
+				{
+					Roots.Remove(RootIndex);
+
+					// Since we aren't guaranteed to have removed the package root's parent
+					// we need to ensure we remove ourselves from the parent to children list
+					if (TSet<uint32>* Children = ParentToChildren.Find(ParentIndex))
+					{
+						Children->Remove(RootIndex);
+					}
+				}
+			}
+		}
+	}
+
+	// We may have removed the package roots from the last time we registered the package above but the builder may have new paths
+	// that overlap something in the registry, so remove all paths under the builder roots we are about to add
+	for (const FSetElementId BuilderRootId : Builder.Roots)
+	{
+		const FRegistryBuilder::FPathDesc& BuilderRoot = Builder.PathDescs.Get(BuilderRootId);
+		if (const uint32* pIndex = PathToPathDataIndex.Find(BuilderRoot.Path))
+		{
+			// Make a copy RemoveSubtreeNoLock will mutate PathToPathDataIndex
+			const uint32 RootIndexToRemove = *pIndex;
+
+			// Found a matching root. Remove the entire sub-tree from the registry
+			if (RemoveSubtreeNoLock(RootIndexToRemove, Builder, PathToUpdatedHandles, RemovedHandlesToPath))
+			{
+				Roots.Remove(RootIndexToRemove);
+			}
+		}
+	}
+}
+
+void FVersePathRegistry::AddBuilderPathsNoLock(FRegistryBuilder& Builder, FPathToUpdatedHandlesMap& PathToUpdatedHandles,
+	TArray<FPathHandle>& AddedHandles)
+{
+	// Add all subtrees under the new roots
+	for (const FSetElementId BuilderRootId : Builder.Roots)
+	{
+		// Add new root
+		const uint32 NewRootIndex = AddSubtreeNoLock(Builder, BuilderRootId, PathToUpdatedHandles, AddedHandles);
+
+		// If a "root" was added in the builder, it might actually be appending to an existing subtree in
+		// the global registry instead so only add it to the Roots list if it has no parent.
+		if (PathDatas[NewRootIndex].Parent.IsNull())
+		{
+			Roots.Add(NewRootIndex);
+		}
+	}
+
+	// Now that all paths are registered collect the roots for the package
+	if (!Builder.GetPackageName().IsNone())
+	{
+		CollectPackageRoots(Builder, PackageToRoots.FindOrAdd(Builder.GetPackageName()));
+	}
+}
+
 void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents)
 {
-	if (!Builder.Num())
+	FRegistryBuilder* BuilderPtr = &Builder;
+	AppendBuilders(MakeArrayView(&BuilderPtr, 1), OutEvents);
+}
+
+void FVersePathRegistry::Append(TSet<FRegistryBuilder>& Builders, FRegistryEvents* OutEvents)
+{
+	TArray<FRegistryBuilder*, TInlineAllocator<16>> BuilderPtrs;
+	BuilderPtrs.Reserve(Builders.Num());
+	for (FRegistryBuilder& Builder : Builders)
+	{
+		BuilderPtrs.Add(&Builder);
+	}
+	AppendBuilders(BuilderPtrs, OutEvents);
+}
+
+void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Builders, FRegistryEvents* OutEvents)
+{
+	if (Builders.IsEmpty())
 	{
 		return;
 	}
@@ -956,116 +1056,65 @@ void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutE
 	TMap<FPathHandle, FPathHandle> UpdatedHandles;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::Append);
-		Builder.BuildHierarchy();
-
 		UE::TWriteScopeLock _(Lock);
-		TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>> PathToUpdatedHandles;
-		AddedHandles.Reserve(Builder.Roots.Num());
+		FPathToUpdatedHandlesMap PathToUpdatedHandles;
 
-		// Determine which paths are being updated (i.e. exist in the builder and the registry)
+		// For each builder, determine which paths are being updated (i.e. exist in the builder and the registry)
 		int32 NumNewPaths = 0;
-		for (const FRegistryBuilder::FPathDesc& PathDesc : Builder.PathDescs)
+		for (FRegistryBuilder* Builder : Builders)
 		{
-			const uint32* Index = PathToPathDataIndex.Find(PathDesc.Path);
-			NumNewPaths += (Index == nullptr);
-			if (Index)
+			Builder->BuildHierarchy();
+			for (const FRegistryBuilder::FPathDesc& PathDesc : Builder->PathDescs)
 			{
-				// Only store key as we don't know the updated handle value yet.
-				// The updated handle value will be assigned during the calls to AddSubtreeNoLock.
-				TPair<FPathHandle, FPathHandle> UpdatePair;
-				UpdatePair.Key = { *Index, PathDatas[*Index].Generation };
-				PathToUpdatedHandles.Add(PathDesc.Path, MoveTemp(UpdatePair));
-			}
-		}
-
-		// If we are registering the builder for a package already registered, remove the roots added last time before proceeding.
-		TSet<uint32> EmptyPackageRoots;
-		TSet<uint32>* PackageRoots = &EmptyPackageRoots;
-		if (!Builder.GetPackageName().IsEmpty())
-		{
-			PackageRoots = &PackageToRoots.FindOrAdd(Builder.GetPackageName());
-			for (const uint32 RootIndex : *PackageRoots)
-			{
-				// Found a matching root. Remove the entire sub-tree from the registry
-				const FPathData& Data = PathDatas[RootIndex];
-				const uint32 ParentIndex = Data.Parent.Index;
-				if (RemoveSubtreeNoLock(RootIndex, PathToUpdatedHandles, RemovedHandlesToPath))
+				const uint32* Index = PathToPathDataIndex.Find(PathDesc.Path);
+				if (Index == nullptr)
 				{
-					Roots.Remove(RootIndex);
-
-					// Since we aren't guaranteed to have removed the package root's parent
-					// we need to ensure we remove ourselves from the parent to childen list
-					if (TSet<uint32>* Children = ParentToChildren.Find(ParentIndex))
-					{
-						Children->Remove(RootIndex);
-					}
+					++NumNewPaths;
+				}
+				else if (!PathToUpdatedHandles.Contains(PathDesc.Path))
+				{
+					// Only store key as we don't know the updated handle value yet.
+					// The updated handle value will be assigned during the calls to AddSubtreeNoLock.
+					TPair<FPathHandle, FPathHandle> UpdatePair;
+					UpdatePair.Key = { *Index, PathDatas[*Index].Generation };
+					PathToUpdatedHandles.Add(PathDesc.Path, MoveTemp(UpdatePair));
 				}
 			}
 		}
 
-		// We may have removed the package roots from the last time we registered the package above but the builder may have new paths
-		// that overlap something in the registry, so remove all paths under the builder roots we are about to add
-		for (const FSetElementId BuilderRootId : Builder.Roots)
+		// For each builder, remove builder root subtrees
+		for (FRegistryBuilder* Builder : Builders)
 		{
-			const FRegistryBuilder::FPathDesc& BuilderRoot = Builder.PathDescs.Get(BuilderRootId);
-			if (const uint32* pIndex = PathToPathDataIndex.Find(BuilderRoot.Path))
-			{
-				// Make a copy RemoveSubtreeNoLock will mutate PathToPathDataIndex
-				const uint32 RootIndexToRemove = *pIndex;
-
-				// If we attempted to remove this root because the package was registered before, 
-				// don't double free which is problematic for modules which are ref-counted
-				if (PackageRoots->Contains(RootIndexToRemove))
-				{
-					continue;
-				}
-
-				// Found a matching root. Remove the entire sub-tree from the registry
-				if (RemoveSubtreeNoLock(RootIndexToRemove, PathToUpdatedHandles, RemovedHandlesToPath))
-				{
-					Roots.Remove(RootIndexToRemove);
-				}
-			}
+			RemoveBuilderPathsNoLock(*Builder, PathToUpdatedHandles, RemovedHandlesToPath);
 		}
 
-		// Add all subtrees under the new roots
+		// For each builder, add builder subtrees
 		PathToPathDataIndex.Reserve(PathToPathDataIndex.Num() + NumNewPaths);
 		PathDatas.Reserve(PathDatas.Num() + NumNewPaths);
-		for (const FSetElementId BuilderRootId : Builder.Roots)
+		for (FRegistryBuilder* Builder : Builders)
 		{
-			// Add new root
-			const uint32 NewRootIndex = AddSubtreeNoLock(Builder, BuilderRootId, PathToUpdatedHandles, AddedHandles);
-
-			// If a "root" was added in the builder, it might actually be appending to an existing subtree in
-			// the global registry instead so only add it to the Roots list if it has no parent.
-			if (PathDatas[NewRootIndex].Parent.IsNull())
+			if (Builder->Num())
 			{
-				Roots.Add(NewRootIndex);
+				AddBuilderPathsNoLock(*Builder, PathToUpdatedHandles, AddedHandles);
 			}
 		}
 
-		if (PackageRoots != &EmptyPackageRoots)
-		{
-			// Now that all paths are registered collect the roots
-			CollectPackageRoots(Builder, *PackageRoots);
-		}
-
+		// Any entries still in PathToUpdatedHandles were removed and re-added under a new handle (e.g. a kind change)
 		UpdatedHandles.Reserve(PathToUpdatedHandles.Num());
-		for (const TPair<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& Pair : PathToUpdatedHandles)
+		for (const TPair<UE::Core::FStrongVersePath, TPair<FPathHandle, FPathHandle>>& Pair : PathToUpdatedHandles)
 		{
 			const TPair<FPathHandle, FPathHandle>& OldToNewHandles = Pair.Value;
 			UpdatedHandles.Add(OldToNewHandles.Key, OldToNewHandles.Value);
 		}
 
-		// First correct all added/updated handles -- they were left partially initialized
+		// Correct all added/updated handles -- they were left partially initialized
 		for (FPathHandle AddedHandle : AddedHandles)
 		{
-			FixupAddedPathInternalReferencesNoLock(Builder, AddedHandle);
+			FixupAddedPathInternalReferencesNoLock(Builders, AddedHandle);
 		}
 		for (const TPair<FPathHandle, FPathHandle>& Pair : UpdatedHandles)
 		{
-			FPathHandle AddedHandle = Pair.Value;
-			FixupAddedPathInternalReferencesNoLock(Builder, AddedHandle);
+			FixupAddedPathInternalReferencesNoLock(Builders, Pair.Value);
 		}
 
 		// Now that we have fixed all added/updated paths we must walk all paths (the added ones can be 
@@ -1401,7 +1450,7 @@ void FVersePathRegistry::Empty()
 	FreeList.Empty();
 	Roots.Empty();
 	ParentToChildren.Empty();
-	ModuleToRefCount.Empty();
+	ModuleToReferencingPackages.Empty();
 	PackageToRoots.Empty();
 	EpicInternalCapableRoots.Empty();
 
@@ -1429,7 +1478,7 @@ void FRegistryEvents::Reset()
 // FRegistryBuilder
 ///////////////////////////////////////////////////////
 
-FRegistryBuilder::FRegistryBuilder(const FStringView InPackageName)
+FRegistryBuilder::FRegistryBuilder(const FName InPackageName)
 	: PackageName(InPackageName)
 {
 }

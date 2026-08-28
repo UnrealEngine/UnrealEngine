@@ -13,7 +13,7 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "ULangUEUtils.h"
 
-static bool GEnableVersePathRegistryPopulation = false;
+static bool GEnableVersePathRegistryPopulation = true;
 static FAutoConsoleVariableRef CVarEnableVersePathRegistryPopulation(
 	TEXT("Verse.EnableVersePathRegistryPopulation"),
 	GEnableVersePathRegistryPopulation,
@@ -35,6 +35,12 @@ static FAutoConsoleVariableRef CVarVersePathRegistryIngestExternalPackages(
 static bool IsDefinitionFromPackage(const uLang::CAstPackage& Package, const uLang::CDefinition& Definition)
 {
 	using namespace uLang;
+
+	// Treat all builtin definitions as from this package
+	if (Definition.IsBuiltIn())
+	{
+		return true;
+	}
 	if (const CModule* Module = Definition.AsNullable<CModule>())
 	{
 		// Check if we have a module part that is from our package. If so treat it as 
@@ -132,14 +138,16 @@ void FVersePathVisitor::VisitElement(uLang::CAstNode& AstNode)
 
 			if (!bIsLocalDefinition)
 			{
-				ProcessFunction(Function);
-
 				// Parametric types are represented as functions so we need to process the underlying type when
 				// dealing with those to ensure we record the path for the type other type
 				if (const uLang::CExprClassDefinition* SemanticClass = Function->GetBodyClassDefinitionIr())
 				{
 					const CClass* Def = static_cast<const CClass*>(SemanticClass->_Class.Definition());
 					ProcessClass(Def);
+				}
+				else
+				{
+					ProcessFunction(Function);
 				}
 			}
 
@@ -486,8 +494,11 @@ UE::Core::FStrongVersePath FVersePathVisitor::GetEnclosingDefinitionPath(const u
 			}
 			case CDefinition::EKind::Function:
 			{
-				const CFunction* Scope = static_cast<const CFunction*>(EnclosingDefinition);
-				return ProcessFunction(Scope);
+				// If our enclosing definition is a function then we are a parametric function
+				// and for verse paths we skip the function outer. 
+				// Use the enclosing definition of the function.
+				check(Definition->GetKind() == CDefinition::EKind::Class);
+				return GetEnclosingDefinitionPath(EnclosingDefinition);
 			}
 			default:
 			{
@@ -543,7 +554,7 @@ void FVersePathVisitor::SetPackage(const uLang::CAstPackage* Package)
 void FVersePathInjection::Empty()
 {
 	PackageNameToClassPathPairs.Empty();
-	OrderedPackageRegistries.Empty();
+	PackageRegistryBuilders.Empty();
 }
 
 bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistryBuilder& OutPrefabRegistryBuilder)
@@ -696,7 +707,9 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 			}
 
 			::TSet<::TPair<FString, FString>> ClassToImportedClassPath;
-			FRegistryBuilder RegistryBuilder(FULangConversionUtils::ULangStrToFString(Package->_Name));
+			const FUtf8StringView VersePackageName = FULangConversionUtils::ULangStrToFUtf8StringView(Package->_Name);
+			FName PackagePath(Verse::Names::GetUPackagePath(VersePackageName));
+			FRegistryBuilder RegistryBuilder(PackagePath);
 
 			FVersePathVisitor Visitor(SemanticProgram, ClassToImportedClassPath, RegistryBuilder);
 			Visitor.SetPackage(Package);
@@ -709,7 +722,7 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 				{
 					PackageNameToClassPathPairs.Add(RegistryBuilder.GetPackageName(), MoveTemp(ClassToImportedClassPath));
 				}
-				OrderedPackageRegistries.Add(MoveTemp(RegistryBuilder));
+				PackageRegistryBuilders.Add(MoveTemp(RegistryBuilder));
 			}
 		}
 	}

@@ -29,6 +29,7 @@
 #include "SolBuildDiagnostic_Internal.h" // for MakeSolDiagnosticFromGlitch()
 #include "VerseExportMetadataInjection.h"
 #include "VersePathInjection.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMPackageName.h"
@@ -1474,17 +1475,22 @@ void FSolarisIde::SetLastBuildFingerprintsForProject(const uLang::TSRef<uLang::C
 void FSolarisIde::UpdateVersePathRegistry()
 {
 	using namespace UE::VersePathRegistry;
+	if (!VersePathInjection)
+	{
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::UpdateVersePathRegistry);
 
 	FRegistryEvents Events;
 	FVersePathRegistry& Registry = FVersePathRegistry::Get();
-	for (FRegistryBuilder& RegistryBuilder : VersePathInjection->OrderedPackageRegistries)
+	for (FRegistryBuilder& RegistryBuilder : VersePathInjection->PackageRegistryBuilders)
 	{
 		// Before appending, add any prefabs that were imported. Since we are past linking, all imported prefabs should be in memory now.
 		VersePathInjection->PopulatePrefabRegistry(RegistryBuilder);
-		Registry.Append(RegistryBuilder, &Events);
 	}
 
+	Registry.Append(VersePathInjection->PackageRegistryBuilders, &Events);
 	VersePathInjection->Empty();
 }
 
