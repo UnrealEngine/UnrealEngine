@@ -438,7 +438,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void ManualToolUpdateCheckResetsExpiredHordeSession()
+		public async Task ManualToolUpdateCheckResetsExpiredHordeSession()
 		{
 			FileReference configFile = new FileReference(Path.Combine(_tempRoot, "GeneralSettings.json"));
 			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(configFile);
@@ -448,7 +448,7 @@ namespace UnrealToolbox.Tests
 			using ServiceProvider services = CreateServices(config, provider);
 			using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null!, services));
 
-			viewModel.CheckForToolUpdates();
+			await viewModel.CheckForToolUpdatesAsync();
 
 			Assert.Equal(1, provider.ResetCount);
 		}

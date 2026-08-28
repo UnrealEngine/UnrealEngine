@@ -1,52 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Windows.Input;
-using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
-
 namespace UnrealToolbox
 {
 	/// <summary>
-	/// View model for a single launch profile within a tool.
+	/// A profile choice in a tool's launch menu.
 	/// </summary>
-	partial class ProfileItemViewModel : ObservableObject
+	class ProfileItemViewModel
 	{
 		readonly IToolProfileCatalogItem _item;
 		readonly ToolLaunchProfile _profile;
 
-		public ProfileItemViewModel(IToolProfileCatalogItem item, ToolLaunchProfile profile, bool isEnabled = true)
+		public ProfileItemViewModel(IToolProfileCatalogItem item, ToolLaunchProfile profile, bool isSelected, bool isEnabled = true)
 		{
 			_item = item;
 			_profile = profile;
+			IsSelected = isSelected;
 			IsEnabled = isEnabled;
-			RunCommand = new RelayCommand(Run);
 		}
 
-		/// <summary>
-		/// The display name of the profile.
-		/// </summary>
+		public ToolLaunchProfileId Id => _profile.Id;
 		public string Name => _profile.Name;
-
-		/// <summary>
-		/// Whether the profile can be launched. False while an install or uninstall operation is in progress.
-		/// Profiles are rebuilt on every item change, so this does not need change notification.
-		/// </summary>
+		public bool IsSelected { get; }
 		public bool IsEnabled { get; }
 
 		/// <summary>
-		/// Command to run this profile.
+		/// Saves this choice without launching it. The catalog rejects stale profile identities.
 		/// </summary>
-		public ICommand RunCommand { get; }
-
-		/// <summary>
-		/// Runs this specific profile.
-		/// </summary>
-		public void Run()
-		{
-			if (IsEnabled)
-			{
-				_item.RunProfile(_profile.Id);
-			}
-		}
+		public void Select() => _item.SelectProfile(_profile.Id);
 	}
 }

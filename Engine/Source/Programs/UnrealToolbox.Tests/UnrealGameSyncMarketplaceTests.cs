@@ -21,6 +21,12 @@ namespace UnrealToolbox.Tests
 			readonly int _listExitCode;
 			readonly string _listOutput;
 
+			public int UpdateExitCode { get; set; }
+			public string UpdateOutput { get; set; } = String.Empty;
+			public bool HangUpdateCheck { get; set; }
+			public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromMilliseconds(25);
+			internal override TimeSpan DiscoveryTimeout => CommandTimeout;
+
 			public FakeUnrealGameSyncInterop(int listExitCode = 0, string? listOutput = null)
 				: base(NullLogger<UnrealGameSyncInterop>.Instance)
 			{
@@ -28,12 +34,20 @@ namespace UnrealToolbox.Tests
 				_listOutput = listOutput ?? String.Empty;
 			}
 
-			internal override Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+			internal override async Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
+				if (arguments == "tools -CheckAvailableUpdates")
+				{
+					if (HangUpdateCheck)
+					{
+						await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+					}
+					return (UpdateExitCode, UpdateOutput);
+				}
 				int exitCode = arguments == "tools -List" ? _listExitCode : 0;
 				string output = arguments == "tools -List" ? _listOutput : String.Empty;
-				return Task.FromResult((exitCode, output));
+				return (exitCode, output);
 			}
 		}
 
@@ -93,6 +107,60 @@ namespace UnrealToolbox.Tests
 				true,
 				Array.Empty<string>());
 			cachedToolsField.SetValue(marketplace, new List<ParsedToolInfo> { cachedTool });
+		}
+
+		[Theory]
+		[InlineData(0, "", false, ToolCatalogRefreshResult.Success)]
+		[InlineData(1, "", false, ToolCatalogRefreshResult.Failed)]
+		[InlineData(0, "Error while polling Horde for available tools: unavailable", false, ToolCatalogRefreshResult.Failed)]
+		[InlineData(0, "Error while polling Perforce for available tools: unavailable", false, ToolCatalogRefreshResult.Failed)]
+		[InlineData(0, "", true, ToolCatalogRefreshResult.Failed)]
+		public async Task ManualRefreshRequiresSuccessfulVersionCheck(int exitCode, string output, bool hang, ToolCatalogRefreshResult expected)
+		{
+			SynchronizationContext? previousContext = SynchronizationContext.Current;
+			SynchronizationContext.SetSynchronizationContext(null);
+			try
+			{
+				FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: "11111111-1111-1111-1111-111111111111\tInstalledTool\tTrue\tInstalled tool")
+				{
+					UpdateExitCode = exitCode,
+					UpdateOutput = output,
+					HangUpdateCheck = hang
+				};
+				await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
+				await using ToolCatalog catalog = CreateCatalog(marketplace);
+				catalog.AutoUpdate = false;
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(expected, await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				// Inventory remains complete even if checking newer versions fails.
+				Assert.True(marketplace.LastRefreshWasAuthoritative);
+				catalog.UpdateMainThread();
+				Assert.Equal("InstalledTool", Assert.Single(((IToolCatalog)catalog).Items).Name);
+
+				interop.UpdateExitCode = 0;
+				interop.UpdateOutput = String.Empty;
+				interop.HangUpdateCheck = false;
+				Assert.Equal(ToolCatalogRefreshResult.Success, await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(previousContext);
+			}
+		}
+
+		[Fact]
+		public async Task UpdateCheckCancellationIsNotReportedAsRefreshFailure()
+		{
+			FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop { HangUpdateCheck = true, CommandTimeout = Timeout.InfiniteTimeSpan };
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+			Task<IReadOnlyList<MarketplaceTool>> refresh = marketplace.GetToolsAsync(cancellationSource.Token);
+			Assert.False(refresh.IsCompleted);
+			cancellationSource.Cancel();
+
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
 		}
 
 		[Fact]

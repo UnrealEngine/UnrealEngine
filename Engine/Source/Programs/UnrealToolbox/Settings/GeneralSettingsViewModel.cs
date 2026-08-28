@@ -9,6 +9,7 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
@@ -22,6 +23,8 @@ namespace UnrealToolbox
 		readonly SettingsContext _context;
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly IToolCatalog? _toolCatalog;
+		readonly ILogger<GeneralSettingsViewModel>? _logger;
+		readonly CancellationTokenSource _disposeCancellationSource = new CancellationTokenSource();
 		readonly JsonConfig<GeneralSettings>? _generalConfig;
 		readonly ManagedToolRootProbe _managedToolRootProbe;
 		readonly Func<string, (bool IsValid, string NormalizedRoot, string? Error)> _validateManagedToolsRoot;
@@ -44,6 +47,18 @@ namespace UnrealToolbox
 		bool _isConnecting;
 
 		[ObservableProperty]
+		bool _isCheckingForToolUpdates;
+
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(HasToolUpdateStatus))]
+		string _toolUpdateStatus = String.Empty;
+
+		[ObservableProperty]
+		bool _hasToolUpdateError;
+
+		public bool HasToolUpdateStatus => !String.IsNullOrEmpty(ToolUpdateStatus);
+
+		[ObservableProperty]
 		[NotifyPropertyChangedFor(nameof(CanResetManagedToolsRoot))]
 		string _managedToolsRoot = String.Empty;
 
@@ -62,6 +77,7 @@ namespace UnrealToolbox
 			&& !ManagedToolStorage.IsSamePath(ManagedToolsRoot, ToolCatalog.GetToolsDir().FullName);
 		internal Task ManagedToolsRootInitializationTask => _managedToolsRootInitializationTask;
 
+		bool _disposed;
 		bool _requestRefresh;
 		BackgroundTask<ConnectionState>? _connectTask;
 
@@ -89,6 +105,7 @@ namespace UnrealToolbox
 //			_hordeClientProvider.OnAccessTokenStateChanged += StartRefresh;
 
 			_toolCatalog = context.ServiceProvider.GetService<IToolCatalog>();
+			_logger = context.ServiceProvider.GetService<ILogger<GeneralSettingsViewModel>>();
 			_autoUpdate = _toolCatalog?.AutoUpdate ?? true;
 
 			_generalConfig = context.ServiceProvider.GetService<JsonConfig<GeneralSettings>>();
@@ -104,6 +121,12 @@ namespace UnrealToolbox
 
 		public async void Dispose()
 		{
+			if (_disposed)
+			{
+				return;
+			}
+			_disposed = true;
+			_disposeCancellationSource.Cancel();
 			_hordeClientProvider.OnStateChanged -= StartRefresh;
 			//			_hordeClientProvider.OnAccessTokenStateChanged -= StartRefresh;
 
@@ -112,6 +135,7 @@ namespace UnrealToolbox
 				await _connectTask.DisposeAsync();
 				_connectTask = null;
 			}
+			_disposeCancellationSource.Dispose();
 		}
 
 		partial void OnSelectedThemeIndexChanged(int value)
@@ -374,10 +398,51 @@ namespace UnrealToolbox
 			return true;
 		}
 
-		public void CheckForToolUpdates()
+		public async Task CheckForToolUpdatesAsync()
 		{
-			_hordeClientProvider.ResetIfSessionExpired();
-			_toolCatalog?.RequestUpdate();
+			if (IsCheckingForToolUpdates || _disposed)
+			{
+				return;
+			}
+
+			CancellationToken cancellationToken = _disposeCancellationSource.Token;
+			IsCheckingForToolUpdates = true;
+			HasToolUpdateError = false;
+			ToolUpdateStatus = "Checking for tool updates...";
+			try
+			{
+				_hordeClientProvider.ResetIfSessionExpired();
+				ToolCatalogRefreshResult result = _toolCatalog == null
+					? ToolCatalogRefreshResult.Unavailable
+					: await _toolCatalog.RequestUpdateAsync(cancellationToken);
+				HasToolUpdateError = result != ToolCatalogRefreshResult.Success;
+				ToolUpdateStatus = result switch
+				{
+					ToolCatalogRefreshResult.Success => "Tool versions refreshed.",
+					ToolCatalogRefreshResult.AuthenticationRequired => "Authentication required. Check the Horde Server connection and marketplace sign-in settings, then try again.",
+					ToolCatalogRefreshResult.Unavailable => "No tool sources are available to check.",
+					_ => "Unable to refresh all tool sources. Check marketplace settings and the log in About, then try again.",
+				};
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				// Closing settings cancels only this page's wait, not the catalog refresh.
+			}
+			catch (OperationCanceledException)
+			{
+				HasToolUpdateError = true;
+				ToolUpdateStatus = "Tool update check was cancelled. Try again.";
+			}
+			catch (Exception ex)
+			{
+				_logger?.LogWarning(ex, "Unable to complete the manual tool update check.");
+				HasToolUpdateError = true;
+				ToolUpdateStatus = "Unable to check for tool updates. View the log in About for details.";
+			}
+			finally
+			{
+				IsCheckingForToolUpdates = false;
+			}
 		}
 
 		void RunConnectionTask(Func<CancellationToken, Task<ConnectionState>> innerTask)

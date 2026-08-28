@@ -42,7 +42,7 @@ namespace UnrealToolbox
 
 		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool InstallerProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null);
 		sealed record class ToolUninstallResult(bool Success, bool MsiProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null, ToolboxTelemetryErrorKind ErrorKind = ToolboxTelemetryErrorKind.Unknown, int? ExitCode = null);
-		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind, ToolSourceInfo? Source, ToolSourceKind? SourceKind, bool IsAuthoritative);
+		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind, ToolSourceInfo? Source, ToolSourceKind? SourceKind, bool IsAuthoritative, ToolCatalogRefreshResult RefreshResult);
 		sealed record class WorkspaceProfileSnapshotResult(
 			IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> Profiles,
 			IReadOnlyDictionary<ToolId, ToolDeploymentId> DeploymentIds,
@@ -83,6 +83,7 @@ namespace UnrealToolbox
 		readonly JsonConfig<GeneralSettings>? _generalSettings;
 		readonly CancellationTokenSource _projectContextRefreshCancellationSource = new CancellationTokenSource();
 		readonly object _lifecycleLockObject = new object();
+		readonly List<TaskCompletionSource<ToolCatalogRefreshResult>> _refreshRequests = new List<TaskCompletionSource<ToolCatalogRefreshResult>>();
 		readonly object _disposeLockObject = new object();
 		readonly TaskCompletionSource<ToolCatalogRefreshSummary> _initialRefreshCompletion = new TaskCompletionSource<ToolCatalogRefreshSummary>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -203,6 +204,34 @@ namespace UnrealToolbox
 		public void RequestUpdate()
 		{
 			_updateEvent.Pulse();
+		}
+
+		/// <inheritdoc/>
+		public async Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			TaskCompletionSource<ToolCatalogRefreshResult> completion = new TaskCompletionSource<ToolCatalogRefreshResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+			lock (_lifecycleLockObject)
+			{
+				if (_stopTask != null)
+				{
+					throw new OperationCanceledException("The tool catalog is stopping.", cancellationToken);
+				}
+				_refreshRequests.Add(completion);
+				_updateEvent.Pulse();
+			}
+
+			try
+			{
+				return await completion.Task.WaitAsync(cancellationToken);
+			}
+			finally
+			{
+				lock (_lifecycleLockObject)
+				{
+					_refreshRequests.Remove(completion);
+				}
+			}
 		}
 
 		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, JsonConfig<GeneralSettings> generalSettings, IProcessRunner processRunner, IProjectContextService? projectContextService = null, IWorkspaceProfileGenerator? profileGenerator = null)
@@ -515,6 +544,11 @@ namespace UnrealToolbox
 					{
 						_projectContextRefreshStopping = true;
 					}
+					foreach (TaskCompletionSource<ToolCatalogRefreshResult> completion in _refreshRequests)
+					{
+						completion.TrySetCanceled(CancellationToken.None);
+					}
+					_refreshRequests.Clear();
 					_stopTask = StopCoreAsync();
 				}
 				stopTask = _stopTask;
@@ -1302,7 +1336,20 @@ namespace UnrealToolbox
 		ToolLaunchProfile? GetDirectRunProfile(Item item)
 		{
 			IReadOnlyList<ToolLaunchProfile> profiles = GetToolProfiles(item);
-			return profiles.Count == 1 ? profiles[0] : null;
+			ToolLaunchProfileSelection? selection = _launchSettingsService.GetSelectedProfile(item.Id);
+			return selection != null ? selection.Resolve(profiles) : profiles.Count == 1 ? profiles[0] : null;
+		}
+
+		void SelectToolProfile(Item item, ToolLaunchProfileId profileId)
+		{
+			ToolLaunchProfile? profile = GetToolProfiles(item).SingleOrDefault(candidate => candidate.Id == profileId);
+			if (profile == null)
+			{
+				throw new InvalidOperationException("This launch profile is no longer available. Choose a current profile.");
+			}
+
+			_launchSettingsService.SetSelectedProfile(item.Id, ToolLaunchProfileSelection.FromProfile(profile));
+			item.NotifyChanged();
 		}
 
 		bool RunToolProfile(Item item, ToolLaunchProfileId profileId)
@@ -3808,7 +3855,13 @@ namespace UnrealToolbox
 		{
 			while (!cancellationToken.IsCancellationRequested)
 			{
-				Task updateTask = _updateEvent.Task;
+				Task updateTask;
+				TaskCompletionSource<ToolCatalogRefreshResult>[] refreshRequests;
+				lock (_lifecycleLockObject)
+				{
+					updateTask = _updateEvent.Task;
+					refreshRequests = _refreshRequests.ToArray();
+				}
 
 				using (CancellationTokenSource cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
 				{
@@ -3826,8 +3879,9 @@ namespace UnrealToolbox
 
 					try
 					{
-						ToolCatalogRefreshSummary refreshSummary = await PollForUpdatesOnceAsync(cancellationSource.Token);
+						(ToolCatalogRefreshSummary refreshSummary, ToolCatalogRefreshResult result) = await PollForUpdatesOnceAsync(cancellationSource.Token);
 						_initialRefreshCompletion.TrySetResult(refreshSummary);
+						CompleteRefreshRequests(updateTask, refreshRequests, result, cancellationToken);
 					}
 					catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 					{
@@ -3843,6 +3897,7 @@ namespace UnrealToolbox
 					{
 						_logger.LogError(ex, "Exception while checking for tool updates: {Message}", ex.Message);
 						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Failed(ToolboxTelemetryErrorKind.Unknown));
+						CompleteRefreshRequests(updateTask, refreshRequests, ToolCatalogRefreshResult.Failed, cancellationToken);
 					}
 					finally
 					{
@@ -3857,7 +3912,23 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task<ToolCatalogRefreshSummary> PollForUpdatesOnceAsync(CancellationToken cancellationToken)
+		void CompleteRefreshRequests(Task updateTask, IReadOnlyList<TaskCompletionSource<ToolCatalogRefreshResult>> requests, ToolCatalogRefreshResult result, CancellationToken cancellationToken)
+		{
+			lock (_lifecycleLockObject)
+			{
+				// A new request may supersede a poll before its cancellation continuation executes.
+				if (updateTask.IsCompleted || cancellationToken.IsCancellationRequested || _stopTask != null)
+				{
+					return;
+				}
+				foreach (TaskCompletionSource<ToolCatalogRefreshResult> completion in requests)
+				{
+					completion.TrySetResult(result);
+				}
+			}
+		}
+
+		async Task<(ToolCatalogRefreshSummary Summary, ToolCatalogRefreshResult Result)> PollForUpdatesOnceAsync(CancellationToken cancellationToken)
 		{
 			List<MarketplaceTool> marketplaceTools = new List<MarketplaceTool>();
 			HashSet<ToolSourceInfo> prunableSources = new HashSet<ToolSourceInfo>();
@@ -3903,7 +3974,12 @@ namespace UnrealToolbox
 			await SaveStateAsync(cancellationToken);
 			ToolCatalogRefreshSummary refreshSummary = ToolCatalogRefreshSummary.Create(_marketplaces.Count, successCount, failureCount, marketplaceTools.Count, firstErrorKind);
 			_initialRefreshCompletion.TrySetResult(refreshSummary);
-			return refreshSummary;
+			ToolCatalogRefreshResult result = pollResults.Any(poll => poll.RefreshResult == ToolCatalogRefreshResult.AuthenticationRequired)
+				? ToolCatalogRefreshResult.AuthenticationRequired
+				: pollResults.Any(poll => poll.RefreshResult != ToolCatalogRefreshResult.Success)
+					? ToolCatalogRefreshResult.Failed
+					: _marketplaces.Any(marketplace => marketplace.IsConfigured) ? ToolCatalogRefreshResult.Success : ToolCatalogRefreshResult.Unavailable;
+			return (refreshSummary, result);
 		}
 
 		Task GetOrStartProjectContextInitialization()
@@ -4373,16 +4449,18 @@ namespace UnrealToolbox
 			if (!marketplace.IsConfigured)
 			{
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), 0, ToolboxTelemetryErrorKind.None, isAuthoritative: true);
-				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), true, ToolboxTelemetryErrorKind.None, source, sourceKind, true);
+				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), true, ToolboxTelemetryErrorKind.None, source, sourceKind, true, ToolCatalogRefreshResult.Success);
 			}
 
 			try
 			{
 				IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(cancellationToken);
 				bool isAuthoritative = IsAuthoritativeResult(marketplace);
+				ToolCatalogRefreshResult refreshResult = marketplace is IToolMarketplaceRefreshState refreshState
+					? refreshState.LastRefreshResult : ToolCatalogRefreshResult.Success;
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), tools.Count, ToolboxTelemetryErrorKind.None, isAuthoritative, tools);
 
-				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None, source, sourceKind, isAuthoritative);
+				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None, source, sourceKind, isAuthoritative, refreshResult);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -4393,7 +4471,9 @@ namespace UnrealToolbox
 				ToolboxTelemetryErrorKind errorKind = ClassifyErrorKind(ex);
 				_logger.LogWarning(ex, "Error polling marketplace: {Message}", ex.Message);
 				RecordCatalogRefresh(marketplace, success: false, GetElapsedMilliseconds(stopwatch), 0, errorKind, isAuthoritative: false);
-				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), false, errorKind, source, sourceKind, false);
+				ToolCatalogRefreshResult refreshResult = errorKind == ToolboxTelemetryErrorKind.Auth
+					? ToolCatalogRefreshResult.AuthenticationRequired : ToolCatalogRefreshResult.Failed;
+				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), false, errorKind, source, sourceKind, false, refreshResult);
 			}
 		}
 

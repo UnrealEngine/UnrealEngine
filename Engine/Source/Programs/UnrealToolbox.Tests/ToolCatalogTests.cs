@@ -7205,7 +7205,16 @@ namespace UnrealToolbox.Tests
 
 		sealed class TrackingToolLaunchSettingsService : IToolLaunchSettingsService
 		{
+			readonly IToolLaunchSettingsService _inner;
+
+			public TrackingToolLaunchSettingsService(IToolLaunchSettingsService? inner = null)
+			{
+				_inner = inner ?? NullToolLaunchSettingsService.Instance;
+			}
+
 			public int GetAdditionalArgumentsCount { get; private set; }
+			public ToolLaunchProfileSelection? GetSelectedProfile(ToolId toolId) => _inner.GetSelectedProfile(toolId);
+			public void SetSelectedProfile(ToolId toolId, ToolLaunchProfileSelection selection) => _inner.SetSelectedProfile(toolId, selection);
 
 			public IReadOnlyList<string> GetAdditionalArguments(ToolId toolId)
 			{
@@ -7497,7 +7506,7 @@ namespace UnrealToolbox.Tests
 				Assert.Equal(1, contextService.RefreshCount);
 
 				MethodInfo pollMethod = typeof(ToolCatalog).GetMethod("PollForUpdatesOnceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-				await (Task<ToolCatalogRefreshSummary>)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await (Task)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
 
 				Assert.Equal(1, contextService.RefreshCount);
 				Assert.Equal(context.Id, Assert.Single(item.GetProfiles()).Id.ProjectContextId);
@@ -7559,7 +7568,7 @@ namespace UnrealToolbox.Tests
 				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				MethodInfo pollMethod = typeof(ToolCatalog).GetMethod("PollForUpdatesOnceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-				await (Task<ToolCatalogRefreshSummary>)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await (Task)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
 
 				Assert.Equal(1, contextService.RefreshCount);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -7902,8 +7911,8 @@ namespace UnrealToolbox.Tests
 				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
 			MethodInfo pollMethod = typeof(ToolCatalog).GetMethod("PollForUpdatesOnceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-			Task<ToolCatalogRefreshSummary> pollTask = (Task<ToolCatalogRefreshSummary>)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
-			ToolCatalogRefreshSummary summary = await pollTask;
+			Task<(ToolCatalogRefreshSummary Summary, ToolCatalogRefreshResult Result)> pollTask = (Task<(ToolCatalogRefreshSummary, ToolCatalogRefreshResult)>)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+			ToolCatalogRefreshSummary summary = (await pollTask).Summary;
 			Assert.Equal(ToolboxTelemetryStartupCatalogState.Success, summary.StartupCatalogState);
 			Assert.Equal(1, summary.ToolCount);
 
@@ -8226,6 +8235,84 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task SavedWorkspaceSelectionNeverFallsBackToAnotherRemainingWorkspace()
+		{
+			ToolId toolId = new ToolId("selected-workspace-tool");
+			ProjectContext firstContext = MakeProjectContext("provider", "workspace-a", "Workspace A");
+			ProjectContext secondContext = MakeProjectContext("provider", "workspace-b", "Workspace B");
+			SequenceProjectContextService contexts = new SequenceProjectContextService(
+				MakeSnapshot(firstContext, secondContext), MakeSnapshot(secondContext), MakeSnapshot(firstContext, secondContext));
+			FileReference settingsFile = FileReference.Combine(_tempRoot, "SelectedProfiles.json");
+			TrackingToolLaunchSettingsService settings = new TrackingToolLaunchSettingsService(new ToolLaunchSettingsService(settingsFile));
+			await using ToolCatalog catalog = CreateCatalogWithContexts(contexts, settings,
+				new ImmediateMarketplace(MakeTool(toolId, "Selected Workspace Tool", current: MakeWorkspaceCurrent())));
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+			IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(Assert.Single(((IToolCatalog)catalog).Items));
+			await WaitForProfilesAsync(catalog, item, 2);
+			ToolLaunchProfile firstProfile = item.GetProfiles().Single(profile => profile.Id.ProjectContextId == firstContext.Id);
+			using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, catalog);
+			item.SelectProfile(firstProfile.Id);
+			Assert.True(item.CanRun);
+			Assert.True(viewModel.ShowRun);
+			Assert.Equal(firstProfile.Id, item.SelectedProfile?.Id);
+			Assert.Equal(0, settings.GetAdditionalArgumentsCount);
+
+			MethodInfo refresh = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			await ((Task)refresh.Invoke(catalog, new object[] { CancellationToken.None })!).WaitAsync(TimeSpan.FromSeconds(30));
+			await WaitForProfilesAsync(catalog, item, 1);
+			Assert.True(item.HasSavedProfileSelection);
+			Assert.Null(item.SelectedProfile);
+			Assert.False(item.CanRun);
+			Assert.False(viewModel.ShowRun);
+			Assert.True(viewModel.ShowPlay);
+			Assert.False(Assert.Single(viewModel.Profiles).IsSelected);
+			item.Run();
+			Assert.Equal(0, settings.GetAdditionalArgumentsCount);
+			Assert.Equal(firstContext.Id, new ToolLaunchSettingsService(settingsFile).GetSelectedProfile(toolId)?.ProjectContextId);
+
+			await ((Task)refresh.Invoke(catalog, new object[] { CancellationToken.None })!).WaitAsync(TimeSpan.FromSeconds(30));
+			await WaitForProfilesAsync(catalog, item, 2);
+			Assert.Equal(firstContext.Id, item.SelectedProfile?.Id.ProjectContextId);
+			Assert.True(viewModel.ShowRun);
+			Assert.Equal(firstProfile.Name, Assert.Single(viewModel.Profiles, profile => profile.IsSelected).Name);
+		}
+
+		[Fact]
+		public async Task SavedToolProfileIsResolvedWithoutLaunchingAndRejectsStaleMenuChoices()
+		{
+			ToolId toolId = new ToolId("selected-command-tool");
+			FileReference settingsFile = FileReference.Combine(_tempRoot, "SelectedProfiles.json");
+			TrackingToolLaunchSettingsService settings = new TrackingToolLaunchSettingsService(new ToolLaunchSettingsService(settingsFile));
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					Children = new List<ToolCommand>
+					{
+						new ToolCommand { Name = "First", FileName = "First.exe" },
+						new ToolCommand { Name = "Second", FileName = "Second.exe" }
+					}
+				}
+			};
+			await using ToolCatalog catalog = CreateCatalogWithContexts(new SequenceProjectContextService(ProjectContextSnapshot.Empty), settings);
+			ApplyAndFlush(catalog, MakeTool(toolId, "Selected Command Tool", current: MakeCurrent(config: config)));
+			IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(Assert.Single(((IToolCatalog)catalog).Items));
+			ToolLaunchProfile secondProfile = item.GetProfiles()[1];
+			item.SelectProfile(secondProfile.Id);
+			Assert.True(item.CanRun);
+			Assert.Equal(secondProfile.Id, item.SelectedProfile?.Id);
+			ToolLaunchProfileSelection saved = Assert.IsType<ToolLaunchProfileSelection>(new ToolLaunchSettingsService(settingsFile).GetSelectedProfile(toolId));
+			Assert.Equal(secondProfile.Id, saved.Resolve(item.GetProfiles())?.Id);
+			Assert.Throws<InvalidOperationException>(() => item.SelectProfile(secondProfile.Id with
+			{
+				DeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000099"))
+			}));
+			Assert.Equal(saved, settings.GetSelectedProfile(toolId));
+			Assert.Equal(0, settings.GetAdditionalArgumentsCount);
+		}
+
+		[Fact]
 		public async Task MultipleWorkspaceProfilesRequireExplicitSelection()
 		{
 			ToolId toolId = new ToolId("workspace-tool");
@@ -8330,7 +8417,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task ContextRefreshNotifiesExpandedProfilesToCollapseWhenOnlyOneRemains()
+		public async Task ContextRefreshUpdatesProfileMenuWhenOnlyOneRemains()
 		{
 			ToolId toolId = new ToolId("workspace-tool");
 			ProjectContext firstContext = MakeProjectContext("provider", "workspace-a", "Sample A");
@@ -8351,8 +8438,8 @@ namespace UnrealToolbox.Tests
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
 				await WaitForProfilesAsync(catalog, item, 2);
 				using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, catalog);
-				viewModel.ToggleProfileExpansion();
-				Assert.True(viewModel.ShowProfiles);
+				Assert.True(viewModel.HasProfiles);
+				Assert.Equal(2, viewModel.Profiles.Count);
 
 				List<string?> changedProperties = new List<string?>();
 				viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
@@ -8370,8 +8457,8 @@ namespace UnrealToolbox.Tests
 				await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.False(viewModel.HasProfiles);
-				Assert.False(viewModel.ShowProfiles);
-				Assert.Contains(nameof(ToolsWindowItemViewModel.ShowProfiles), changedProperties);
+				Assert.Empty(viewModel.Profiles);
+				Assert.Contains(nameof(ToolsWindowItemViewModel.HasProfiles), changedProperties);
 			}
 			finally
 			{

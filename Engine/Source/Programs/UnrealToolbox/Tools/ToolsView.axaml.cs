@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
+using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -148,6 +151,12 @@ namespace UnrealToolbox
 
 			try
 			{
+				item.RefreshProfiles();
+				if (item.ShowPlay && item.HasProfiles && !item.ShowRun && !item.IsStatusBadgeClickable && border.ContextFlyout is MenuFlyout flyout)
+				{
+					flyout.ShowAt(border);
+					return;
+				}
 				if (item.ShowSecondaryBadge)
 				{
 					border.Opacity = 0.4;
@@ -235,36 +244,123 @@ namespace UnrealToolbox
 			}
 		}
 
-		void OnExpandCollapseClick(object? sender, RoutedEventArgs e)
+		void OnToolPlayClick(object? sender, RoutedEventArgs e)
 		{
-			if (sender is Control control && control.DataContext is ToolsWindowItemViewModel item)
+			e.Handled = true;
+			if (sender is not Button button || button.DataContext is not ToolsWindowItemViewModel item)
 			{
-				item.ToggleProfileExpansion();
+				return;
 			}
-		}
 
-		void OnProfileRunClick(object? sender, RoutedEventArgs e)
-		{
-			if (sender is Control control && control.DataContext is ProfileItemViewModel profile)
+			item.RefreshProfiles();
+			if (!item.ShowPlay)
 			{
-				profile.Run();
+				return;
 			}
-		}
-
-		void OnProfileTileTapped(object? sender, TappedEventArgs e)
-		{
-			if (sender is Border border && border.DataContext is ProfileItemViewModel profile)
+			if (item.ShowRun)
 			{
-				// Ignore taps that originated from a child Button (e.g. Run button)
-				for (Control? v = e.Source as Control; v != null && v != border; v = v.Parent as Control)
+				item.Run();
+			}
+			else if (item.HasProfiles && button.Parent is Panel panel)
+			{
+				foreach (Control child in panel.Children)
 				{
-					if (v is Button)
+					if (child is Button overflowButton && overflowButton.Flyout is MenuFlyout flyout)
 					{
-						return;
+						flyout.ShowAt(overflowButton);
+						break;
 					}
 				}
+			}
+		}
 
-				profile.Run();
+		void OnToolMenuOpening(object? sender, EventArgs e)
+		{
+			if (sender is not MenuFlyout flyout || flyout.Target?.DataContext is not ToolsWindowItemViewModel item)
+			{
+				return;
+			}
+
+			item.RefreshProfiles();
+			for (int index = flyout.Items.Count - 1; index >= 0; index--)
+			{
+				if (flyout.Items[index] is Control control && control.Classes.Contains("ProfileMenuEntry"))
+				{
+					flyout.Items.RemoveAt(index);
+				}
+			}
+			if (!item.HasProfiles)
+			{
+				return;
+			}
+
+			int profileIndex = 0;
+			foreach (ProfileItemViewModel profile in item.Profiles)
+			{
+				MenuItem menuItem = new MenuItem
+				{
+					Header = new TextBlock
+					{
+						Text = profile.Name,
+						TextWrapping = TextWrapping.NoWrap
+					},
+					DataContext = profile,
+					ToggleType = MenuItemToggleType.Radio,
+					GroupName = item.Item.Id.ToString(),
+					IsChecked = profile.IsSelected,
+					IsEnabled = profile.IsEnabled
+				};
+				AutomationProperties.SetName(menuItem, profile.Name);
+				menuItem.Classes.Add("ProfileMenuEntry");
+				menuItem.Click += OnProfileSelectClickAsync;
+				flyout.Items.Insert(profileIndex++, menuItem);
+			}
+			if (profileIndex == 0)
+			{
+				MenuItem unavailableItem = new MenuItem
+				{
+					Header = "Selected profile is unavailable",
+					IsEnabled = false
+				};
+				unavailableItem.Classes.Add("ProfileMenuEntry");
+				flyout.Items.Insert(profileIndex++, unavailableItem);
+			}
+			Separator separator = new Separator();
+			separator.Classes.Add("ProfileMenuEntry");
+			flyout.Items.Insert(profileIndex, separator);
+		}
+
+		async void OnProfileSelectClickAsync(object? sender, RoutedEventArgs e)
+		{
+			if (sender is not MenuItem menuItem || menuItem.DataContext is not ProfileItemViewModel profile)
+			{
+				return;
+			}
+
+			try
+			{
+				profile.Select();
+			}
+			catch (Exception ex)
+			{
+				_logger?.LogWarning(ex, "Unable to save the selected launch profile {ProfileId}", profile.Id);
+				if (TopLevel.GetTopLevel(this) is Window owner)
+				{
+					FAContentDialog dialog = new FAContentDialog
+					{
+						Title = "Unable to select profile",
+						Content = "The profile may no longer be available, or your selection could not be saved. Open the tool menu and try again.",
+						CloseButtonText = "Close"
+					};
+					try
+					{
+						await dialog.ShowAsync(owner);
+					}
+					catch (Exception dialogException)
+					{
+						_logger?.LogWarning(dialogException, "Unable to show the profile selection error dialog");
+					}
+				}
 			}
 		}
 

@@ -11,6 +11,9 @@
 
 	<UserControl.Styles>
 		<StyleInclude Source="/Styles.axaml"/>
+		<Style Selector="TextBlock.ToolUpdateStatus.error">
+			<Setter Property="Foreground" Value="{DynamicResource SystemControlCriticalBrush}"/>
+		</Style>
 	</UserControl.Styles>
 
 	<ScrollViewer>
@@ -63,9 +66,13 @@
 					<Grid ColumnDefinitions="*,Auto">
 						<StackPanel Grid.Column="0" Margin="0 10 20 10">
 							<TextBlock Classes="SettingCaption">Check for Tool Updates</TextBlock>
-							<TextBlock Classes="SettingHelp">Fetch the latest available tool versions now. Does not install anything.</TextBlock>
+							<TextBlock Classes="SettingHelp">Refresh available tool versions. Auto-Update controls automatic installation.</TextBlock>
+							<Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasToolUpdateStatus}" Margin="0 6 0 0">
+								<ui:FAProgressRing x:Name="_toolUpdateProgressRing" Grid.Column="0" Width="16" Height="16" Margin="0 2 6 2" IsVisible="{Binding IsCheckingForToolUpdates}" VerticalAlignment="Top"/>
+								<TextBlock x:Name="_toolUpdateStatusText" Grid.Column="1" Classes="ToolUpdateStatus" Classes.error="{Binding HasToolUpdateError}" Text="{Binding ToolUpdateStatus}" IsVisible="{Binding HasToolUpdateStatus}" TextWrapping="Wrap"/>
+							</Grid>
 						</StackPanel>
-						<Button x:Name="_checkForToolUpdatesButton" Grid.Column="1" VerticalAlignment="Center" Command="{Binding CheckForToolUpdates}">Check Now</Button>
+						<Button x:Name="_checkForToolUpdatesButton" Grid.Column="1" VerticalAlignment="Center" IsEnabled="{Binding !IsCheckingForToolUpdates}" Command="{Binding CheckForToolUpdatesAsync}">Check Now</Button>
 					</Grid>
 				</StackPanel>
 			</Border>

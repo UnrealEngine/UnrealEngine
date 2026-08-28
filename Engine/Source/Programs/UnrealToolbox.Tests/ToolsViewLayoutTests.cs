@@ -300,6 +300,59 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[AvaloniaTheory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public void CardMenusUseTheSamePaintedBackgroundAsTheirCards(bool gridView, bool extension, bool contextMenu)
+		{
+			using ToolsWindowItemViewModel toolItem = CreateToolItem("layout-card-menu",
+				current: new CurrentToolDeploymentInfo(
+					new ToolDeploymentId(BinaryId.Parse("000000000000000000000010")), "1.0", new DirectoryReference(Path.GetTempPath()),
+					new ToolConfig { RunCommand = new ToolCommand { FileName = "Tool.exe" } }));
+			using ToolExtensionItemViewModel extensionItem = CreateExtensionItem("layout-extension-menu", "Extension description.");
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = gridView, ShowToolExtensions = extension };
+			using ToolsView toolsView = new ToolsView { DataContext = viewModel };
+			if (extension)
+			{
+				viewModel.FilteredToolExtensions.Add(extensionItem);
+			}
+			else
+			{
+				viewModel.FilteredItems.Add(toolItem);
+			}
+			Window? window = null;
+			MenuFlyout? menu = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				Border card = Assert.Single(gridView && !extension ? GetVisibleToolTiles(toolsView) : GetVisibleToolCards(toolsView));
+				Color cardColor = Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color;
+				Control target = contextMenu
+					? card
+					: Assert.Single(card.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("OverflowButton"));
+				menu = Assert.IsType<MenuFlyout>(contextMenu ? card.ContextFlyout : ((Button)target).Flyout);
+				menu.ShowAt(target);
+				MenuItem menuItem = menu.Items.OfType<MenuItem>().First();
+				TopLevel menuRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(menuItem));
+				menuRoot.UpdateLayout();
+
+				MenuFlyoutPresenter presenter = Assert.Single(menuItem.GetVisualAncestors().OfType<MenuFlyoutPresenter>());
+				Assert.Equal(cardColor, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
+				Border paintedBackground = Assert.Single(presenter.GetVisualChildren().OfType<Border>());
+				Assert.Equal(cardColor, Assert.IsAssignableFrom<ISolidColorBrush>(paintedBackground.Background).Color);
+			}
+			finally
+			{
+				menu?.Hide();
+				window?.Close();
+			}
+		}
+
 		[AvaloniaFact]
 		public void ToolOverflowAndContextMenusDoNotOfferIneffectivePinning()
 		{
@@ -315,7 +368,7 @@ namespace UnrealToolbox.Tests
 				IsGridView = true,
 			};
 			gridView.DataContext = gridViewModel;
-			gridViewModel.FlattenedGridItems.Add(gridItem);
+			gridViewModel.FilteredItems.Add(gridItem);
 
 			Window? listWindow = null;
 			Window? gridWindow = null;
@@ -465,6 +518,54 @@ namespace UnrealToolbox.Tests
 			});
 		}
 
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExtensionUninstallIconUsesBuildTemplateAndButtonForeground(bool gridView)
+		{
+			using ToolsView toolsView = new ToolsView();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel { ShowToolExtensions = true, IsGridView = gridView };
+			using ToolExtensionItemViewModel extension = new ToolExtensionItemViewModel(CreateTemplateExtension(), new UninstallableToolExtensionManager());
+			extension.MatchesInstalledFilter = true;
+			viewModel.FilteredToolExtensions.Add(extension);
+			toolsView.DataContext = viewModel;
+			Window? window = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				Button button = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					candidate => candidate.Classes.Contains("UninstallActionButton") && candidate.IsEffectivelyVisible);
+				Assert.Equal("Uninstall extension", AutomationProperties.GetName(button));
+				Assert.Equal("Uninstall", ToolTip.GetTip(button));
+				Assert.NotNull(button.Command);
+				Assert.Equal(new Size(30, 30), button.Bounds.Size);
+				ContentControl iconHost = Assert.IsType<ContentControl>(button.Content);
+				Assert.Same(toolsView.Resources["UninstallIconTemplate"], iconHost.ContentTemplate);
+				button.Foreground = Brushes.Magenta;
+
+				ContentControl searchIcon = Assert.IsType<ContentControl>(toolsView.FindControl<ContentControl>("_searchIcon"));
+				if (searchIcon.Content is PathIcon)
+				{
+					PathIcon icon = Assert.Single(iconHost.GetVisualDescendants().OfType<PathIcon>());
+					Assert.NotNull(icon.Data);
+					Assert.Equal(new Size(16, 16), icon.Bounds.Size);
+					Assert.Equal(button.Foreground, icon.Foreground);
+				}
+				else
+				{
+					Viewbox icon = Assert.Single(iconHost.GetVisualDescendants().OfType<Viewbox>());
+					Assert.Equal(new Size(16, 16), icon.Bounds.Size);
+					Avalonia.Controls.Shapes.Path path = Assert.Single(icon.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
+					Assert.Equal(button.Foreground, path.Stroke);
+				}
+			}
+			finally
+			{
+				window?.Close();
+			}
+		}
+
 		[AvaloniaFact]
 		public void ToolExtensionActionTemplatesHideUninstallButtonsWhenPrimaryActionIsShown()
 		{
@@ -604,7 +705,7 @@ namespace UnrealToolbox.Tests
 				IsGridView = true,
 			};
 			gridView.DataContext = gridViewModel;
-			gridViewModel.FlattenedGridItems.Add(gridItem);
+			gridViewModel.FilteredItems.Add(gridItem);
 
 			Window? listWindow = null;
 			Window? gridWindow = null;
@@ -645,7 +746,7 @@ namespace UnrealToolbox.Tests
 			using ToolsView toolsView = new ToolsView();
 			ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = true };
 			toolsView.DataContext = viewModel;
-			viewModel.FlattenedGridItems.Add(toolItem);
+			viewModel.FilteredItems.Add(toolItem);
 
 			Window? window = null;
 			try
@@ -682,7 +783,7 @@ namespace UnrealToolbox.Tests
 			using ToolsView toolsView = new ToolsView();
 			ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = true };
 			toolsView.DataContext = viewModel;
-			viewModel.FlattenedGridItems.Add(toolItem);
+			viewModel.FilteredItems.Add(toolItem);
 
 			Window? window = null;
 			try
@@ -721,7 +822,7 @@ namespace UnrealToolbox.Tests
 			using ToolsView toolsView = new ToolsView();
 			ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = true };
 			toolsView.DataContext = viewModel;
-			viewModel.FlattenedGridItems.Add(toolItem);
+			viewModel.FilteredItems.Add(toolItem);
 
 			Window? window = null;
 			try
@@ -786,7 +887,7 @@ namespace UnrealToolbox.Tests
 			using ToolsView toolsView = new ToolsView();
 			ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = true };
 			toolsView.DataContext = viewModel;
-			viewModel.FlattenedGridItems.Add(toolItem);
+			viewModel.FilteredItems.Add(toolItem);
 
 			Window? window = null;
 			try
@@ -930,6 +1031,252 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ProfileMenuSavesOneChoiceAndPlayRunsThatChoice(bool gridView)
+		{
+			string settingsDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", Guid.NewGuid().ToString("N"));
+			FileReference settingsFile = new FileReference(Path.Combine(settingsDirectory, "ToolLaunchSettings.json"));
+			LayoutProfileToolCatalogItem item = CreateInstallableProfileToolItem("layout-profile-selection");
+			item.LaunchSettings = new ToolLaunchSettingsService(settingsFile);
+			item.Current = new CurrentToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000010")), "1.0", new DirectoryReference(Path.GetTempPath()),
+				new ToolConfig { RunCommand = new ToolCommand { FileName = "Tool.exe" } });
+			LayoutToolCatalog catalog = new LayoutToolCatalog { Items = new[] { item } };
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog) { IsGridView = gridView };
+			using ToolsView toolsView = new ToolsView { DataContext = viewModel };
+			Window? window = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				ToolsWindowItemViewModel toolItem = Assert.Single(viewModel.FilteredItems);
+				Assert.False(toolItem.ShowRun);
+				Assert.True(toolItem.ShowPlay);
+				Button play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+				Assert.Equal("Choose a profile", ToolTip.GetTip(play));
+				Tap(window, play);
+				Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+				MenuFlyout menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+				Assert.True(menu.IsOpen);
+				MenuItem[] choices = menu.Items.OfType<MenuItem>().Where(choice => choice.ToggleType == MenuItemToggleType.Radio).ToArray();
+				Assert.Equal(2, choices.Length);
+				Assert.All(choices, choice => Assert.False(choice.IsChecked));
+				Assert.Equal(choices[0].GroupName, choices[1].GroupName);
+				Assert.Same(choices[0], menu.Items[0]);
+				Assert.Same(choices[1], menu.Items[1]);
+				Assert.Equal(0, item.RunCalls);
+				Assert.Equal(0, item.RunProfileCalls);
+
+				TopLevel menuRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(choices[1]));
+				menuRoot.UpdateLayout();
+				Tap(menuRoot, choices[1]);
+				menu.Hide();
+				window.UpdateLayout();
+				Assert.Equal(item.AvailableProfiles[1].Id, item.SelectedProfile?.Id);
+				Assert.Equal(0, item.RunCalls);
+				Assert.Equal(0, item.RunProfileCalls);
+
+				viewModel.IsGridView = !gridView;
+				window.UpdateLayout();
+				overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+				Tap(window, overflow);
+				menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+				choices = menu.Items.OfType<MenuItem>().Where(choice => choice.ToggleType == MenuItemToggleType.Radio).ToArray();
+				Assert.False(choices[0].IsChecked);
+				Assert.True(choices[1].IsChecked);
+				menuRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(choices[0]));
+				menuRoot.UpdateLayout();
+				Tap(menuRoot, choices[0]);
+				menu.Hide();
+				window.UpdateLayout();
+
+				item.LaunchSettings = new ToolLaunchSettingsService(settingsFile);
+				using ToolsWindowViewModel restoredViewModel = new ToolsWindowViewModel(catalog) { IsGridView = gridView };
+				toolsView.DataContext = restoredViewModel;
+				window.UpdateLayout();
+				Assert.Equal(item.AvailableProfiles[0].Id, item.SelectedProfile?.Id);
+				Assert.Equal("Run First profile", Assert.Single(restoredViewModel.FilteredItems).PlayTooltip);
+				play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+				Tap(window, play);
+				Assert.Equal(1, item.RunCalls);
+				Assert.Equal(1, item.RunProfileCalls);
+				Assert.Equal(item.AvailableProfiles[0].Id, item.LastRunProfileId);
+				Assert.Equal(0, item.InstallCalls);
+				Assert.DoesNotContain(toolsView.GetVisualDescendants().OfType<Border>(),
+					border => border.Classes.Contains("ProfilesContainerList") || border.Classes.Contains("ProfileTileGrid"));
+			}
+			finally
+			{
+				window?.Close();
+				if (Directory.Exists(settingsDirectory))
+				{
+					Directory.Delete(settingsDirectory, recursive: true);
+				}
+			}
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public void ProfileMenuFitsFullNamesOnOneLine(bool gridView, bool hasSelection, bool contextMenu)
+		{
+			const string longName = "FortniteGame.uproject - sam.gent_CDW-K1SEBOP9678_Fortnite_Dev-FN-41 - //Fortnite/Dev-FN-41";
+			const string shortName = "SG1_FN-Dev-Main";
+			string settingsDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", Guid.NewGuid().ToString("N"));
+			LayoutProfileToolCatalogItem item = CreateInstallableProfileToolItem("layout-long-profile-menu");
+			item.AvailableProfiles = new[]
+			{
+				item.AvailableProfiles[0] with { Name = longName },
+				item.AvailableProfiles[1] with { Name = shortName }
+			};
+			item.LaunchSettings = new ToolLaunchSettingsService(new FileReference(Path.Combine(settingsDirectory, "ToolLaunchSettings.json")));
+			if (hasSelection)
+			{
+				item.SelectProfile(item.AvailableProfiles[0].Id);
+			}
+			item.Current = new CurrentToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000010")), "1.0", new DirectoryReference(Path.GetTempPath()),
+				new ToolConfig { RunCommand = new ToolCommand { FileName = "Tool.exe" } });
+			LayoutToolCatalog catalog = new LayoutToolCatalog { Items = new[] { item } };
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog) { IsGridView = gridView };
+			using ToolsView toolsView = new ToolsView { DataContext = viewModel };
+			Window? window = null;
+			MenuFlyout? menu = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				// Leave enough display space for the full name and selection gutter.
+				window.Width = 1600;
+				window.UpdateLayout();
+				if (contextMenu)
+				{
+					Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
+					menu = Assert.IsType<MenuFlyout>(tile.ContextFlyout);
+					menu.ShowAt(tile);
+				}
+				else
+				{
+					Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+						button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+					menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+					menu.ShowAt(overflow);
+				}
+				MenuItem[] choices = menu.Items.OfType<MenuItem>().Where(choice => choice.ToggleType == MenuItemToggleType.Radio).ToArray();
+				Assert.Equal(2, choices.Length);
+				TopLevel menuRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(choices[0]));
+				menuRoot.UpdateLayout();
+
+				TextBlock longLabel = Assert.Single(choices[0].GetVisualDescendants().OfType<TextBlock>(), label => label.Text == longName);
+				TextBlock shortLabel = Assert.Single(choices[1].GetVisualDescendants().OfType<TextBlock>(), label => label.Text == shortName);
+				Assert.Single(longLabel.TextLayout.TextLines);
+				Assert.Single(shortLabel.TextLayout.TextLines);
+				Assert.Equal(choices[1].Bounds.Height, choices[0].Bounds.Height);
+				ScrollViewer scrollViewer = Assert.Single(choices[0].GetVisualAncestors().OfType<ScrollViewer>());
+				Assert.True(scrollViewer.Extent.Width <= scrollViewer.Viewport.Width + 0.5,
+					$"Full profile names must fit without horizontal scrolling. Content width={scrollViewer.Extent.Width}, viewport width={scrollViewer.Viewport.Width}.");
+				Assert.Equal(longName, AutomationProperties.GetName(choices[0]));
+				Assert.Equal(hasSelection, choices[0].IsChecked);
+				Assert.False(choices[1].IsChecked);
+				Assert.Equal(0, item.RunCalls);
+				Assert.Equal(0, item.RunProfileCalls);
+			}
+			finally
+			{
+				menu?.Hide();
+				window?.Close();
+				if (Directory.Exists(settingsDirectory))
+				{
+					Directory.Delete(settingsDirectory, recursive: true);
+				}
+			}
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MissingSavedProfileOpensChooserInsteadOfRunningAnotherProfile(bool gridView)
+		{
+			string settingsDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", Guid.NewGuid().ToString("N"));
+			LayoutProfileToolCatalogItem item = CreateInstallableProfileToolItem("layout-missing-profile");
+			item.LaunchSettings = new ToolLaunchSettingsService(new FileReference(Path.Combine(settingsDirectory, "ToolLaunchSettings.json")));
+			item.Current = new CurrentToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000010")), "1.0", new DirectoryReference(Path.GetTempPath()),
+				new ToolConfig { RunCommand = new ToolCommand { FileName = "Tool.exe" } });
+			ToolLaunchProfile selected = item.AvailableProfiles[0];
+			ToolLaunchProfile remaining = item.AvailableProfiles[1] with { Command = new ToolCommand { FileName = "Other.exe" } };
+			item.SelectProfile(selected.Id);
+			item.AvailableProfiles = new[] { remaining };
+			LayoutToolCatalog catalog = new LayoutToolCatalog { Items = new[] { item } };
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog) { IsGridView = gridView };
+			using ToolsView toolsView = new ToolsView { DataContext = viewModel };
+			Window? window = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				Assert.False(Assert.Single(viewModel.FilteredItems).ShowRun);
+				Button play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+				Tap(window, play);
+				Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+				MenuFlyout menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+				Assert.True(menu.IsOpen);
+				MenuItem choice = Assert.Single(menu.Items.OfType<MenuItem>(), menuItem => menuItem.ToggleType == MenuItemToggleType.Radio);
+				Assert.False(choice.IsChecked);
+				Assert.Equal(remaining.Name, Assert.IsType<TextBlock>(choice.Header).Text);
+				Assert.Equal(remaining.Name, AutomationProperties.GetName(choice));
+				Assert.Equal(0, item.RunCalls);
+				menu.Hide();
+
+				item.AvailableProfiles = Array.Empty<ToolLaunchProfile>();
+				item.RaiseChanged();
+				window.UpdateLayout();
+				play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+				Tap(window, play);
+				overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+				menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+				Assert.True(menu.IsOpen);
+				Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), menuItem => menuItem.ToggleType == MenuItemToggleType.Radio);
+				Assert.Contains(menu.Items.OfType<MenuItem>(), menuItem => !menuItem.IsEnabled && menuItem.Header as string == "Selected profile is unavailable");
+				Assert.True(item.HasSavedProfileSelection);
+				Assert.Equal(0, item.RunCalls);
+				Assert.Equal(0, item.RunProfileCalls);
+				menu.Hide();
+
+				item.Current = new CurrentToolDeploymentInfo(
+					new ToolDeploymentId(BinaryId.Parse("000000000000000000000011")), "2.0", new DirectoryReference(Path.GetTempPath()), new ToolConfig());
+				item.RaiseChanged();
+				window.UpdateLayout();
+				Assert.True(Assert.Single(viewModel.FilteredItems).ShowOpenFolder);
+				Assert.False(Assert.Single(viewModel.FilteredItems).ShowPlay);
+				Assert.DoesNotContain(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+				Assert.True(item.HasSavedProfileSelection);
+			}
+			finally
+			{
+				window?.Close();
+				if (Directory.Exists(settingsDirectory))
+				{
+					Directory.Delete(settingsDirectory, recursive: true);
+				}
+			}
+		}
+
 		[AvaloniaFact]
 		public void ToolListAlignsStatusAndVersionRightEdgesWhenRunActionIsShown()
 		{
@@ -957,6 +1304,8 @@ namespace UnrealToolbox.Tests
 				Assert.Equal(2, cards.Count);
 				Assert.False(readyToInstall.ShowRun);
 				Assert.True(installed.ShowRun);
+				Assert.All(cards, card => Assert.DoesNotContain(card.GetVisualDescendants().OfType<Button>(),
+					button => button.IsVisible && AutomationProperties.GetName(button) == "Show profiles"));
 				Button runButton = Assert.Single(cards[1].GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Run tool");
 				Assert.True(runButton.IsVisible);
 
@@ -1219,7 +1568,7 @@ namespace UnrealToolbox.Tests
 			return window;
 		}
 
-		static void Tap(Window window, Control control)
+		static void Tap(TopLevel window, Control control)
 		{
 			Point? offset = control.TranslatePoint(default, window);
 			Assert.True(offset.HasValue, "The tile must be attached to the rendered window before it can be tapped.");
@@ -1314,11 +1663,8 @@ namespace UnrealToolbox.Tests
 			public IReadOnlyList<ToolExtensionInfo> ToolExtensions { get; } = Array.Empty<ToolExtensionInfo>();
 			public bool IsPinned { get; init; }
 			public int PinOrder { get; init; }
-			public event Action? OnItemChanged
-			{
-				add { }
-				remove { }
-			}
+			public event Action? OnItemChanged;
+			public void RaiseChanged() => OnItemChanged?.Invoke();
 
 			public void Cancel() { }
 			public void Install()
@@ -1340,7 +1686,8 @@ namespace UnrealToolbox.Tests
 				return InstallTask ?? (InstallException == null ? Task.CompletedTask : Task.FromException(InstallException));
 			}
 			public void Uninstall() { }
-			public void Run() { }
+			public int RunCalls { get; private set; }
+			public virtual void Run() => RunCalls++;
 			public void OpenDirectory() { }
 		}
 
@@ -1370,18 +1717,51 @@ namespace UnrealToolbox.Tests
 				},
 			};
 
-			public bool CanRun => false;
-			public IReadOnlyList<ToolLaunchProfile> GetProfiles() => s_profiles;
-			public bool RunProfile(ToolLaunchProfileId profileId) => false;
+			public IToolLaunchSettingsService LaunchSettings { get; set; } = NullToolLaunchSettingsService.Instance;
+			public IReadOnlyList<ToolLaunchProfile> AvailableProfiles { get; set; } = s_profiles;
+			public bool HasSavedProfileSelection => LaunchSettings.GetSelectedProfile(Id) != null;
+			public ToolLaunchProfile? SelectedProfile => LaunchSettings.GetSelectedProfile(Id) is ToolLaunchProfileSelection selection
+				? selection.Resolve(AvailableProfiles)
+				: AvailableProfiles.Count == 1 ? AvailableProfiles[0] : null;
+			public bool CanRun => SelectedProfile != null;
+			public IReadOnlyList<ToolLaunchProfile> GetProfiles() => AvailableProfiles;
+			public void SelectProfile(ToolLaunchProfileId profileId)
+			{
+				LaunchSettings.SetSelectedProfile(Id, ToolLaunchProfileSelection.FromProfile(AvailableProfiles.Single(profile => profile.Id == profileId)));
+				RaiseChanged();
+			}
+			public override void Run()
+			{
+				base.Run();
+				if (SelectedProfile is ToolLaunchProfile profile)
+				{
+					RunProfile(profile.Id);
+				}
+			}
+			public int RunProfileCalls { get; private set; }
+			public ToolLaunchProfileId? LastRunProfileId { get; private set; }
+			public bool RunProfile(ToolLaunchProfileId profileId)
+			{
+				RunProfileCalls++;
+				LastRunProfileId = profileId;
+				return true;
+			}
 		}
 
 		sealed class LayoutToolCatalog : IToolCatalog
 		{
 			public bool AutoUpdate { get; set; }
 			public Task InitialRefreshCompletedTask { get; } = Task.CompletedTask;
-			public IReadOnlyList<IToolCatalogItem> Items { get; } = Array.Empty<IToolCatalogItem>();
+			public IReadOnlyList<IToolCatalogItem> Items { get; init; } = Array.Empty<IToolCatalogItem>();
 			public int RequestUpdateCount { get; private set; }
 			public event Action? OnItemsChanged;
+
+			public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				RequestUpdate();
+				return Task.FromResult(ToolCatalogRefreshResult.Success);
+			}
 
 			public void RequestUpdate()
 			{

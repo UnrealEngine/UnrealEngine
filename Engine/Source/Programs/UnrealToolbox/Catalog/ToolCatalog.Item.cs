@@ -195,6 +195,13 @@ namespace UnrealToolbox
 				=> _catalog.GetToolProfiles(this);
 
 			public bool CanRun => _catalog.GetDirectRunProfile(this) != null;
+
+			public bool HasSavedProfileSelection => _catalog._launchSettingsService.GetSelectedProfile(Id) != null;
+
+			public ToolLaunchProfile? SelectedProfile => _catalog.GetDirectRunProfile(this);
+
+			public void SelectProfile(ToolLaunchProfileId profileId)
+				=> _catalog.SelectToolProfile(this, profileId);
 		}
 	}
 }

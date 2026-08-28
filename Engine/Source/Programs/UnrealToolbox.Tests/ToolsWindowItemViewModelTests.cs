@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Threading;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -59,7 +60,10 @@ namespace UnrealToolbox.Tests
 			public bool IsPinned { get; set; }
 			public int PinOrder { get; set; }
 			public IReadOnlyList<ToolLaunchProfile> Profiles { get; set; } = Array.Empty<ToolLaunchProfile>();
-			public bool CanRun => Profiles.Count == 1;
+			public bool HasSavedProfileSelection { get; set; }
+			public ToolLaunchProfile? SelectedProfile => Profiles.Count == 1 ? Profiles[0] : null;
+			public bool CanRun => SelectedProfile != null;
+			public void SelectProfile(ToolLaunchProfileId profileId) => throw new NotSupportedException();
 
 			public int InstallCalls { get; private set; }
 			public ManagedToolInstallRequest? InstallRequest { get; private set; }
@@ -98,6 +102,13 @@ namespace UnrealToolbox.Tests
 			public event Action? OnItemsChanged;
 #pragma warning restore CS0067
 			public event Action? OnWorkspaceProfileLoadingChanged;
+			public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				RequestUpdate();
+				return Task.FromResult(ToolCatalogRefreshResult.Success);
+			}
+
 			public void RequestUpdate() { }
 			public void SetPinned(ToolId id, bool pinned) { }
 			public void RaiseProfileLoadingChanged() => OnWorkspaceProfileLoadingChanged?.Invoke();
@@ -723,22 +734,55 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("2.0.0 \u2192 2.0", viewModel.VersionText);
 		}
 
-		[AvaloniaFact]
-		public void InstalledToolWithoutRunCommandOffersOpenFolder()
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void InstalledToolWithoutRunCommandOffersOpenFolder(bool hasSavedSelection)
 		{
 			FakeCatalogItem item = new FakeCatalogItem
 			{
 				Current = MakeCurrent(new ToolConfig()),
+				HasSavedProfileSelection = hasSavedSelection
 			};
 			ToolsWindowItemViewModel vm = CreateVm(item);
 
 			Assert.False(vm.ShowRun);
+			Assert.False(vm.ShowPlay);
 			Assert.True(vm.ShowOpenFolder);
 			Assert.Contains("No launch command", vm.OpenFolderTooltip, StringComparison.Ordinal);
 
 			vm.OpenFolder();
 
 			Assert.Equal(1, item.OpenDirectoryCalls);
+		}
+
+		[AvaloniaFact]
+		public void RemovingLaunchCommandRestoresFolderWithoutDiscardingSavedSelection()
+		{
+			ToolConfig launchConfig = new ToolConfig { RunCommand = new ToolCommand { FileName = "Tool.exe" } };
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(launchConfig),
+				HasSavedProfileSelection = true
+			};
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.True(viewModel.ShowPlay);
+			Assert.False(viewModel.ShowRun);
+			Assert.False(viewModel.ShowOpenFolder);
+
+			item.Current = MakeCurrent(new ToolConfig());
+			item.RaiseChanged();
+			Assert.False(viewModel.ShowPlay);
+			Assert.False(viewModel.ShowRun);
+			Assert.True(viewModel.ShowOpenFolder);
+			Assert.True(item.HasSavedProfileSelection);
+
+			// Restoring launch support must still offer the unresolved saved-profile chooser.
+			item.Current = MakeCurrent(launchConfig);
+			item.RaiseChanged();
+			Assert.True(viewModel.ShowPlay);
+			Assert.False(viewModel.ShowRun);
+			Assert.False(viewModel.ShowOpenFolder);
 		}
 
 		[AvaloniaTheory]

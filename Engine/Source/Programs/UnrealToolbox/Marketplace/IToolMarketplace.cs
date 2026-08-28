@@ -30,7 +30,7 @@ namespace UnrealToolbox
 	}
 
 	/// <summary>
-	/// Optional marketplace signal used by the catalog to decide whether a successful refresh
+	/// Optional marketplace signals for refresh completion and whether the returned inventory
 	/// can safely prune cached entries missing from the returned list.
 	/// </summary>
 	interface IToolMarketplaceRefreshState
@@ -39,6 +39,12 @@ namespace UnrealToolbox
 		/// Whether the last successful refresh result was a complete source snapshot.
 		/// </summary>
 		bool LastRefreshWasAuthoritative { get; }
+
+		/// <summary>
+		/// Outcome of the last refresh, including version checks, independent of inventory pruning.
+		/// Sources without a separate version check retain their existing snapshot-based result.
+		/// </summary>
+		ToolCatalogRefreshResult LastRefreshResult => LastRefreshWasAuthoritative ? ToolCatalogRefreshResult.Success : ToolCatalogRefreshResult.Failed;
 	}
 
 	/// <summary>

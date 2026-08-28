@@ -80,7 +80,7 @@ namespace UnrealToolbox
 			if (result.ExitCode != 0)
 			{
 				_logger.LogWarning("ugs tools -CheckAvailableUpdates exited with code {ExitCode}.", result.ExitCode);
-				return new List<ParsedToolUpdateInfo>();
+				throw new InvalidOperationException($"ugs tools -CheckAvailableUpdates failed with exit code {result.ExitCode}.");
 			}
 
 			return ParseCheckUpdatesOutput(result.Output);

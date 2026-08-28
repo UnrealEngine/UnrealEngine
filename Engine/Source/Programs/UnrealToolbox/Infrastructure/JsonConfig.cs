@@ -44,6 +44,11 @@ namespace UnrealToolbox
 				byte[]? data = FileTransaction.ReadAllBytes(_file);
 				if (data == null)
 				{
+					// A failed recovery also returns null, but its saved data must not be overwritten.
+					if (FileReference.Exists(new FileReference(_file.FullName + ".incoming")))
+					{
+						throw new IOException("The pending settings transaction could not be recovered.");
+					}
 					_data = Array.Empty<byte>();
 					_loadFailed = false;
 					_loadException = null;

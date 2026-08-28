@@ -310,6 +310,121 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[Theory]
+		[InlineData(HttpStatusCode.Unauthorized, ToolCatalogRefreshResult.AuthenticationRequired)]
+		[InlineData(HttpStatusCode.InternalServerError, ToolCatalogRefreshResult.Success)]
+		public async Task IconAuthenticationFailureIsReportedWithoutDroppingToolInventory(HttpStatusCode iconStatus, ToolCatalogRefreshResult expected)
+		{
+			DirectoryReference root = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(GitHubMarketplaceTests), Guid.NewGuid().ToString("N")));
+			SynchronizationContext? previousContext = SynchronizationContext.Current;
+			SynchronizationContext.SetSynchronizationContext(null);
+			try
+			{
+				GitHubTokenResolver resolver = new GitHubTokenResolver(
+					new GitHubTokenStore(FileReference.Combine(root, "Tokens.dat"), NullLogger<GitHubTokenStore>.Instance), NullLogger<GitHubTokenResolver>.Instance,
+					(hostname, allowInteractive, cancellationToken) => Task.FromResult<string?>("resolved-token"));
+				GitHubToolMarketplace marketplace = new GitHubToolMarketplace(resolver, FileReference.Combine(root, "Marketplace.json"),
+					NullLogger<GitHubToolMarketplace>.Instance, (serverUrl, token) => CreateGitHubApiClient(request =>
+					{
+						string path = request.RequestUri?.AbsolutePath ?? String.Empty;
+						return path switch
+						{
+							"/repos/index-owner/index-repo/contents/tools" => CreateJsonResponse("[{\"name\":\"good-tool.json\",\"path\":\"tools/good-tool.json\",\"type\":\"file\"}]"),
+							"/repos/index-owner/index-repo/contents/tools/good-tool.json" => CreateJsonResponse("{\"name\":\"Good Tool\",\"repo\":\"tool-owner/good-repo\",\"icon\":\"tools/icon.png\"}"),
+							"/repos/index-owner/index-repo/contents/tools/icon.png" => new HttpResponseMessage(iconStatus),
+							"/repos/tool-owner/good-repo/releases/latest" => CreateJsonResponse("{\"tag_name\":\"v1\",\"assets\":[]}"),
+							_ => new HttpResponseMessage(HttpStatusCode.NotFound)
+						};
+					}));
+				GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+				settings.Marketplaces.Add(new GitHubMarketplaceEntry { Name = "Test", ServerUrl = "https://github.example", IndexRepo = "index-owner/index-repo" });
+				marketplace.UpdateSettings(settings);
+				IToolboxTelemetry telemetry = new NullToolboxTelemetry("github-icon-refresh");
+				await using ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry,
+					new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown"), NullToolLaunchSettingsService.Instance, null, null,
+					FileReference.Combine(root, "Tools.json"), DirectoryReference.Combine(root, "Tools"));
+				catalog.AutoUpdate = false;
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+				ToolCatalogRefreshResult result = await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+				catalog.UpdateMainThread();
+				IToolCatalogItem tool = Assert.Single(((IToolCatalog)catalog).Items);
+				Assert.Equal("Good Tool", tool.Name);
+				Assert.Null(tool.MarketplaceIcon);
+				Assert.True(marketplace.LastRefreshWasAuthoritative);
+				// Optional image failures keep the inventory usable, but HTTP 401 still needs sign-in guidance.
+				Assert.Equal(expected, result);
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(previousContext);
+				if (DirectoryReference.Exists(root))
+				{
+					Directory.Delete(root.FullName, recursive: true);
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ManualRefreshReportsGitHubAuthenticationAndRecovers(bool missingToken, bool authenticationFirst)
+		{
+			DirectoryReference root = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(GitHubMarketplaceTests), Guid.NewGuid().ToString("N")));
+			SynchronizationContext? previousContext = SynchronizationContext.Current;
+			SynchronizationContext.SetSynchronizationContext(null);
+			try
+			{
+				bool recovered = false;
+				GitHubTokenResolver resolver = new GitHubTokenResolver(
+					new GitHubTokenStore(FileReference.Combine(root, "Tokens.dat"), NullLogger<GitHubTokenStore>.Instance),
+					NullLogger<GitHubTokenResolver>.Instance,
+					(hostname, allowInteractive, cancellationToken) =>
+					{
+						Assert.False(allowInteractive);
+						return Task.FromResult<string?>(!recovered && missingToken && hostname == "auth.example" ? null : "resolved-token");
+					});
+				GitHubToolMarketplace marketplace = new GitHubToolMarketplace(resolver, FileReference.Combine(root, "Marketplace.json"),
+					NullLogger<GitHubToolMarketplace>.Instance, (serverUrl, token) => CreateGitHubApiClient(request =>
+						recovered ? CreateJsonResponse("[]") : new HttpResponseMessage(serverUrl == "https://auth.example" ? HttpStatusCode.Unauthorized : HttpStatusCode.InternalServerError)));
+				GitHubMarketplaceEntry authEntry = new GitHubMarketplaceEntry { Name = "Authentication", ServerUrl = "https://auth.example", IndexRepo = "auth/index" };
+				GitHubMarketplaceEntry failedEntry = new GitHubMarketplaceEntry { Name = "Unavailable", ServerUrl = "https://failed.example", IndexRepo = "failed/index" };
+				GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+				settings.Marketplaces.Add(authenticationFirst ? authEntry : failedEntry);
+				settings.Marketplaces.Add(authenticationFirst ? failedEntry : authEntry);
+				marketplace.UpdateSettings(settings);
+
+				IToolboxTelemetry telemetry = new NullToolboxTelemetry("github-manual-refresh");
+				await using ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry,
+					new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown"), NullToolLaunchSettingsService.Instance, null, null,
+					FileReference.Combine(root, "Tools.json"), DirectoryReference.Combine(root, "Tools"));
+				catalog.AutoUpdate = false;
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+				// A later generic failure must not hide the sign-in action needed for another entry.
+				Assert.Equal(ToolCatalogRefreshResult.AuthenticationRequired,
+					await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.False(marketplace.LastRefreshWasAuthoritative);
+
+				recovered = true;
+				Assert.Equal(ToolCatalogRefreshResult.Success,
+					await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.True(marketplace.LastRefreshWasAuthoritative);
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(previousContext);
+				if (DirectoryReference.Exists(root))
+				{
+					Directory.Delete(root.FullName, recursive: true);
+				}
+			}
+		}
+
 		[Fact]
 		public async Task MarketplaceRefreshWithUnauthorizedDirectoryListingIsNonAuthoritative()
 		{
@@ -333,6 +448,7 @@ namespace UnrealToolbox.Tests
 
 				Assert.Empty(tools);
 				Assert.False(marketplace.LastRefreshWasAuthoritative);
+				Assert.Equal(ToolCatalogRefreshResult.AuthenticationRequired, marketplace.LastRefreshResult);
 			}
 			finally
 			{
@@ -343,8 +459,10 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		[Fact]
-		public async Task MarketplaceRefreshWithToolProcessingFailureKeepsParsedToolButIsNonAuthoritative()
+		[Theory]
+		[InlineData(HttpStatusCode.InternalServerError, ToolCatalogRefreshResult.Failed)]
+		[InlineData(HttpStatusCode.Unauthorized, ToolCatalogRefreshResult.AuthenticationRequired)]
+		public async Task MarketplaceRefreshWithToolProcessingFailureKeepsParsedToolButIsNonAuthoritative(HttpStatusCode failure, ToolCatalogRefreshResult expected)
 		{
 			GitHubTokenResolver resolver = new GitHubTokenResolver(
 				CreateTokenStore(),
@@ -376,7 +494,7 @@ namespace UnrealToolbox.Tests
 					}
 					if (requestPath == "/repos/tool-owner/broken-repo/releases/latest")
 					{
-						return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+						return new HttpResponseMessage(failure);
 					}
 					return new HttpResponseMessage(HttpStatusCode.NotFound);
 				}));
@@ -391,6 +509,7 @@ namespace UnrealToolbox.Tests
 				MarketplaceTool tool = Assert.Single(tools);
 				Assert.Equal("Good Tool", tool.Name);
 				Assert.False(marketplace.LastRefreshWasAuthoritative);
+				Assert.Equal(expected, marketplace.LastRefreshResult);
 			}
 			finally
 			{

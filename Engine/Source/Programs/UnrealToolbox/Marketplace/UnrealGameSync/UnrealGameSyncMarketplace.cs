@@ -35,6 +35,9 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public bool LastRefreshWasAuthoritative { get; private set; }
 
+		/// <inheritdoc/>
+		public ToolCatalogRefreshResult LastRefreshResult { get; private set; } = ToolCatalogRefreshResult.Failed;
+
 		/// <summary>
 		/// Deploy settings for this marketplace.
 		/// </summary>
@@ -121,6 +124,7 @@ namespace UnrealToolbox
 		public async Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
 		{
 			LastRefreshWasAuthoritative = false;
+			LastRefreshResult = ToolCatalogRefreshResult.Failed;
 
 			if (_config.LoadSettings())
 			{
@@ -154,6 +158,7 @@ namespace UnrealToolbox
 						updatesAvailable.Add(update.ToolGuid);
 					}
 				}
+				LastRefreshResult = LastRefreshWasAuthoritative ? ToolCatalogRefreshResult.Success : ToolCatalogRefreshResult.Failed;
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{

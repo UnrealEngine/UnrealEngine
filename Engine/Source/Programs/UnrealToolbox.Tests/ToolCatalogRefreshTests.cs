@@ -1,0 +1,279 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Authentication;
+using System.Threading;
+using System.Threading.Tasks;
+using EpicGames.Core;
+using EpicGames.Horde;
+using EpicGames.Horde.Tools;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace UnrealToolbox.Tests
+{
+	public class ToolCatalogRefreshTests : IDisposable
+	{
+		readonly SynchronizationContext? _previousContext = SynchronizationContext.Current;
+		readonly DirectoryReference _root = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolCatalogRefreshTests), Guid.NewGuid().ToString("N")));
+
+		public ToolCatalogRefreshTests()
+		{
+			SynchronizationContext.SetSynchronizationContext(null);
+		}
+
+		public void Dispose()
+		{
+			SynchronizationContext.SetSynchronizationContext(_previousContext);
+			if (DirectoryReference.Exists(_root))
+			{
+				Directory.Delete(_root.FullName, recursive: true);
+			}
+		}
+
+		ToolCatalog CreateCatalog(params IToolMarketplace[] marketplaces)
+		{
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("manual-refresh-test");
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry,
+				new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown"),
+				NullToolLaunchSettingsService.Instance, null, null,
+				FileReference.Combine(_root, "Tools.json"), DirectoryReference.Combine(_root, "Tools"));
+		}
+
+		sealed class TestMarketplace : IToolMarketplace, IToolMarketplaceRefreshState
+		{
+			int _pollCount;
+			public bool IsConfigured { get; set; } = true;
+			public bool LastRefreshWasAuthoritative { get; set; } = true;
+			public int PollCount => Volatile.Read(ref _pollCount);
+			public Func<int, CancellationToken, Task<IReadOnlyList<MarketplaceTool>>> Poll { get; set; } = (_, _) => Task.FromResult<IReadOnlyList<MarketplaceTool>>(Array.Empty<MarketplaceTool>());
+			public event Action? OnStateChanged { add { } remove { } }
+
+			public Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
+				=> Poll(Interlocked.Increment(ref _pollCount), cancellationToken);
+		}
+
+		static TaskCompletionSource<IReadOnlyList<MarketplaceTool>> NewPoll()
+			=> new TaskCompletionSource<IReadOnlyList<MarketplaceTool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		[Fact]
+		public async Task ManualRefreshFindsNewVersionWithoutInstallingWhenAutoUpdateIsOff()
+		{
+			ToolId toolId = new ToolId("manual-refresh");
+			ToolDeploymentId oldId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
+			ToolDeploymentId newId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000002"));
+			int extractionCount = 0;
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(oldId, "1.0", null, new ToolConfig());
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(newId, "2.0")
+			{
+				ExtractAsync = (_, _) => { Interlocked.Increment(ref extractionCount); return Task.CompletedTask; },
+			};
+			TestMarketplace marketplace = new TestMarketplace
+			{
+				Poll = (count, _) => Task.FromResult<IReadOnlyList<MarketplaceTool>>(new[]
+				{
+					new MarketplaceTool(toolId, "Manual refresh", "", null, count == 1 ? new MarketplaceToolDeployment(oldId, "1.0") { ExtractAsync = (_, _) => Task.CompletedTask } : latest,
+						new ToolSourceInfo(ToolSourceKind.Horde, "test"), current),
+				}),
+			};
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			catalog.AutoUpdate = false;
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+			ToolCatalogRefreshResult result = await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(ToolCatalogRefreshResult.Success, result);
+			Assert.Equal(2, marketplace.PollCount);
+			Assert.Equal(newId, item.Latest?.Id);
+			Assert.Equal(oldId, item.Current?.Id);
+			Assert.Null(item.Pending);
+			Assert.Equal(0, Volatile.Read(ref extractionCount));
+			Assert.False(catalog.AutoUpdate);
+		}
+
+		[Fact]
+		public async Task ManualRefreshReportsAuthenticationEvenWhenAnotherSourceFailsFirst()
+		{
+			TestMarketplace unavailable = new TestMarketplace
+			{
+				Poll = (_, _) => throw new HttpRequestException("Unavailable", null, HttpStatusCode.ServiceUnavailable),
+			};
+			TestMarketplace unauthenticated = new TestMarketplace
+			{
+				Poll = (_, _) => throw new InvalidCredentialException("No access token available."),
+			};
+			await using ToolCatalog catalog = CreateCatalog(unavailable, unauthenticated);
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+			Assert.Equal(ToolCatalogRefreshResult.AuthenticationRequired,
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+		}
+
+		[Fact]
+		public async Task CachedOrPartialSourceResultsDoNotReportSuccessfulManualRefresh()
+		{
+			TestMarketplace marketplace = new TestMarketplace { LastRefreshWasAuthoritative = false };
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+			Assert.Equal(ToolCatalogRefreshResult.Failed,
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+		}
+
+		[Fact]
+		public async Task NoConfiguredSourcesDoNotReportSuccessfulManualRefresh()
+		{
+			TestMarketplace marketplace = new TestMarketplace { IsConfigured = false };
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+			Assert.Equal(ToolCatalogRefreshResult.Unavailable,
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.Equal(0, marketplace.PollCount);
+		}
+
+		[Fact]
+		public async Task ManualRequestDuringOlderPollWaitsForFreshPollEvenIfOlderSourceIgnoresCancellation()
+		{
+			TaskCompletionSource firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<IReadOnlyList<MarketplaceTool>> first = NewPoll();
+			TaskCompletionSource<IReadOnlyList<MarketplaceTool>> second = NewPoll();
+			TestMarketplace marketplace = new TestMarketplace
+			{
+				Poll = (count, cancellationToken) =>
+				{
+					if (count == 1)
+					{
+						firstStarted.TrySetResult();
+						return first.Task;
+					}
+					secondStarted.TrySetResult();
+					return second.Task.WaitAsync(cancellationToken);
+				},
+			};
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			try
+			{
+				catalog.Start();
+				await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Task<ToolCatalogRefreshResult> check = catalog.RequestUpdateAsync(CancellationToken.None);
+				first.SetResult(Array.Empty<MarketplaceTool>());
+				await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.False(check.IsCompleted);
+				second.SetResult(Array.Empty<MarketplaceTool>());
+				Assert.Equal(ToolCatalogRefreshResult.Success, await check.WaitAsync(TimeSpan.FromSeconds(10)));
+			}
+			finally
+			{
+				first.TrySetResult(Array.Empty<MarketplaceTool>());
+				second.TrySetResult(Array.Empty<MarketplaceTool>());
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SupersededPollCannotCompleteManualCheckEvenWhenItReturnsWithoutCancellation(bool failSupersededSave)
+		{
+			int supersedeNextSave = 0;
+			TaskCompletionSource replacementStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<IReadOnlyList<MarketplaceTool>> replacement = NewPoll();
+			TestMarketplace marketplace = new TestMarketplace
+			{
+				Poll = (count, cancellationToken) =>
+				{
+					if (count < 3)
+					{
+						return Task.FromResult<IReadOnlyList<MarketplaceTool>>(Array.Empty<MarketplaceTool>());
+					}
+					replacementStarted.TrySetResult();
+					return replacement.Task.WaitAsync(cancellationToken);
+				},
+			};
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("superseded-refresh-test");
+			ToolCatalog? catalog = null;
+			catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry,
+				new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown"), NullToolLaunchSettingsService.Instance,
+				null, null, FileReference.Combine(_root, "Tools.json"), DirectoryReference.Combine(_root, "Tools"),
+				stateWriter: (_, _, _) =>
+				{
+					if (Interlocked.Exchange(ref supersedeNextSave, 0) != 0)
+					{
+						catalog!.RequestUpdate();
+						if (failSupersededSave)
+						{
+							throw new IOException("Superseded check could not save.");
+						}
+					}
+					return Task.CompletedTask;
+				});
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+				Interlocked.Exchange(ref supersedeNextSave, 1);
+				Task<ToolCatalogRefreshResult> check = catalog.RequestUpdateAsync(CancellationToken.None);
+				await replacementStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.False(check.IsCompleted);
+				replacement.SetResult(Array.Empty<MarketplaceTool>());
+				Assert.Equal(ToolCatalogRefreshResult.Success, await check.WaitAsync(TimeSpan.FromSeconds(10)));
+			}
+			finally
+			{
+				replacement.TrySetResult(Array.Empty<MarketplaceTool>());
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task CancellingOneManualWaitDoesNotCancelAnotherWaitOrSharedPolling()
+		{
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<IReadOnlyList<MarketplaceTool>> poll = NewPoll();
+			TestMarketplace marketplace = new TestMarketplace
+			{
+				Poll = (_, cancellationToken) =>
+				{
+					started.TrySetResult();
+					return poll.Task.WaitAsync(cancellationToken);
+				},
+			};
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			using CancellationTokenSource callerCancellation = new CancellationTokenSource();
+			Task<ToolCatalogRefreshResult> first = catalog.RequestUpdateAsync(callerCancellation.Token);
+			Task<ToolCatalogRefreshResult> second = catalog.RequestUpdateAsync(CancellationToken.None);
+			catalog.Start();
+			await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			callerCancellation.Cancel();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+			Assert.False(second.IsCompleted);
+			poll.SetResult(Array.Empty<MarketplaceTool>());
+			Assert.Equal(ToolCatalogRefreshResult.Success, await second.WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.Equal(1, marketplace.PollCount);
+		}
+
+		[Fact]
+		public async Task StoppingCatalogCancelsOutstandingChecksIncludingChecksBeforeStart()
+		{
+			await using ToolCatalog catalog = CreateCatalog();
+			Task<ToolCatalogRefreshResult> first = catalog.RequestUpdateAsync(CancellationToken.None);
+			Task<ToolCatalogRefreshResult> second = catalog.RequestUpdateAsync(CancellationToken.None);
+			await catalog.StopAsync(CancellationToken.None);
+
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => catalog.RequestUpdateAsync(CancellationToken.None));
+		}
+	}
+}

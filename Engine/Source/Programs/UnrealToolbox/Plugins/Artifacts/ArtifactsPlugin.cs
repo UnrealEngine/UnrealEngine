@@ -102,16 +102,16 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 					if (options.PatchExistingData)
 					{
-						Workspace workspace = await Workspace.CreateOrOpenAsync(options.OutputDir, _logger, cancellationToken);
+						Workspace workspace = await OpenPatchWorkspaceAsync(options.OutputDir, _logger, linkedCancellationToken);
 
 						progress.Status = "Reconciling current data...";
-						await workspace.ReconcileAsync(cancellationToken);
+						await workspace.ReconcileAsync(linkedCancellationToken);
 
 						DirectoryNode node = await blobRef.ReadBlobAsync(cancellationToken: linkedCancellationToken);
 						progress.SetTotalSize(node.Length);
 
 						progress.Status = "Starting...";
-						await workspace.SyncAsync(WorkspaceLayerId.Default, blobRef, new ExtractOptions { Progress = progress, ProgressUpdateFrequency = TimeSpan.FromSeconds(0.2) }, cancellationToken: cancellationToken);
+						await workspace.SyncAsync(WorkspaceLayerId.Default, blobRef, new ExtractOptions { Progress = progress, ProgressUpdateFrequency = TimeSpan.FromSeconds(0.2) }, cancellationToken: linkedCancellationToken);
 					}
 					else
 					{
@@ -138,6 +138,23 @@ namespace UnrealToolbox.Plugins.Artifacts
 				progress.IsRunning = false;
 				progressWindow.Closed -= closedEventHandler;
 			}
+		}
+
+		internal static async Task<Workspace> OpenPatchWorkspaceAsync(DirectoryReference outputDir, ILogger logger, CancellationToken cancellationToken)
+		{
+			Workspace? workspace = await Workspace.TryOpenAsync(outputDir, logger, cancellationToken);
+			if (workspace != null)
+			{
+				return workspace;
+			}
+
+			// Reconciliation adopts all existing files and can delete those absent from the artifact.
+			if (DirectoryReference.Exists(outputDir) && Directory.EnumerateFileSystemEntries(outputDir.FullName).Any())
+			{
+				throw new InvalidOperationException("Choose an empty folder or an existing patchable artifact folder to avoid deleting unrelated files.");
+			}
+
+			return await Workspace.CreateAsync(outputDir, logger, cancellationToken);
 		}
 
 		[SupportedOSPlatform("windows")]

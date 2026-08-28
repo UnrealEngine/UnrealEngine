@@ -16,10 +16,30 @@
 		<DataTemplate x:Key="ExtensionFallbackIconTemplate">
 			<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 		</DataTemplate>
+		<DataTemplate x:Key="UninstallIconTemplate">
+			<Viewbox Width="16" Height="16">
+				<Canvas Width="24" Height="24">
+					<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+						StrokeThickness="2"
+						StrokeLineCap="Round"
+						StrokeJoin="Round"
+						Fill="Transparent"
+						Data="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1 M6 5h12 M8 5l.8 14.4a1.5 1.5 0 0 0 1.5 1.4h3.4a1.5 1.5 0 0 0 1.5-1.4L16 5 M11 9v8 M13 9v8"/>
+				</Canvas>
+			</Viewbox>
+		</DataTemplate>
 	</UserControl.Resources>
 
 	<UserControl.Styles>
 		<StyleInclude Source="/Styles.axaml"/>
+
+		<Style Selector="MenuFlyoutPresenter">
+			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
+		</Style>
+
+		<Style Selector="MenuFlyoutPresenter.ToolMenu">
+			<Setter Property="MaxWidth" Value="Infinity"/>
+		</Style>
 
 		<Style Selector="Border.ToolCard">
 			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
@@ -48,41 +68,6 @@
 			<Setter Property="IsHitTestVisible" Value="False"/>
 		</Style>
 
-		<!-- Profile tile in grid view - same size as regular tool tiles -->
-		<Style Selector="Border.ProfileTileGrid">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
-			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
-			<Setter Property="BorderThickness" Value="1"/>
-			<Setter Property="CornerRadius" Value="6"/>
-			<Setter Property="Padding" Value="12 10"/>
-			<Setter Property="Width" Value="245"/>
-			<Setter Property="Height" Value="194"/>
-			<Setter Property="Margin" Value="4"/>
-		</Style>
-		<Style Selector="Border.ProfileTileGrid:pointerover">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
-		</Style>
-
-		<!-- List view profile container (vertical) -->
-		<Style Selector="Border.ProfilesContainerList">
-			<Setter Property="Opacity" Value="0"/>
-			<Setter Property="MaxHeight" Value="0"/>
-			<Setter Property="Margin" Value="0"/>
-			<Setter Property="IsHitTestVisible" Value="False"/>
-			<Setter Property="ClipToBounds" Value="True"/>
-			<Setter Property="Transitions">
-				<Transitions>
-					<DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="CubicEaseOut"/>
-					<DoubleTransition Property="MaxHeight" Duration="0:0:0.25" Easing="CubicEaseOut"/>
-				</Transitions>
-			</Setter>
-		</Style>
-		<Style Selector="Border.ProfilesContainerList.Expanded">
-			<Setter Property="Opacity" Value="1"/>
-			<Setter Property="MaxHeight" Value="500"/>
-			<Setter Property="Margin" Value="0 8 0 0"/>
-			<Setter Property="IsHitTestVisible" Value="True"/>
-		</Style>
 		<Style Selector="Border.ToolTile">
 			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
 			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
@@ -179,16 +164,6 @@
 		</Style>
 		<Style Selector="Grid.StatusFilter:pointerover Border#_statusFilterLabelSurface">
 			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
-		</Style>
-
-		<Style Selector="Border.ProfileRow">
-			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
-			<Setter Property="CornerRadius" Value="4"/>
-			<Setter Property="Padding" Value="8 6"/>
-			<Setter Property="Margin" Value="52 2 0 2"/>
-		</Style>
-		<Style Selector="Border.ProfileRow:pointerover">
-			<Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/>
 		</Style>
 
 		<Style Selector="ToggleButton.InstalledFilterButton">
@@ -479,20 +454,6 @@
 										<StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0 0 12 0">
 											<StackPanel Orientation="Horizontal" Spacing="6">
 												<TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-												<Button IsVisible="{Binding HasProfiles}" Click="OnExpandCollapseClick" Padding="4 2" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0" ToolTip.Tip="{Binding ExpandCollapseTooltip}" VerticalAlignment="Center">
-													<StackPanel Orientation="Horizontal" Spacing="4">
-														<TextBlock Text="{Binding ProfileCount, StringFormat='({0} profiles)'}" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"/>
-														<ui:FASymbolIcon Symbol="ChevronDown" FontSize="10" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"
-																			 RenderTransformOrigin="50%,50%"
-																			 RenderTransform="{Binding IsProfilesExpanded, Converter={x:Static local:BoolToRotateConverter.Instance}}">
-															<ui:FASymbolIcon.Transitions>
-																<Transitions>
-																	<TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut"/>
-																</Transitions>
-															</ui:FASymbolIcon.Transitions>
-														</ui:FASymbolIcon>
-													</StackPanel>
-												</Button>
 												<StackPanel IsVisible="{Binding ShowProfileLoading}" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
 													<ui:FAProgressRing Width="12" Height="12" VerticalAlignment="Center" IsVisible="{Binding IsProfileRefreshing}"/>
 													<TextBlock Text="{Binding ProfileLoadingText}" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"/>
@@ -519,8 +480,8 @@
 											<TextBlock Text="{Binding VersionText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" MaxWidth="180" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding VersionTooltip}"/>
 										</StackPanel>
 
-										<!-- Run button (runs first/default profile) -->
-										<Button Grid.Column="3" IsVisible="{Binding ShowRun}" IsEnabled="{Binding ShowSecondaryBadge}" Command="{Binding SecondaryBadgeCommand}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="Run" AutomationProperties.Name="Run tool">
+										<!-- Run the selected profile or open the profile selector -->
+										<Button Grid.Column="3" IsVisible="{Binding ShowPlay}" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="Run tool">
 											<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
 										</Button>
 										<Button Grid.Column="3" IsVisible="{Binding ShowOpenFolder}" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}" AutomationProperties.Name="Open tool folder">
@@ -533,7 +494,7 @@
 										<!-- Overflow menu -->
 									<Button Grid.Column="5" Classes="OverflowButton" VerticalAlignment="Center" Margin="4 0 0 0" Content="&#x22EF;" AutomationProperties.Name="Manage tool">
 											<Button.Flyout>
-												<MenuFlyout>
+												<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
@@ -548,29 +509,6 @@
 									</Grid>
 								</Panel>
 
-								<!-- Expanded profiles list (shown when expand button is clicked) -->
-							<Border Classes="ProfilesContainerList" Classes.Expanded="{Binding ShowProfiles}">
-									<!-- Inner scroll keeps profiles reachable when the list exceeds the animated 500px cap -->
-									<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-										<ItemsControl ItemsSource="{Binding Profiles}">
-											<ItemsControl.ItemTemplate>
-												<DataTemplate x:DataType="local:ProfileItemViewModel">
-													<Border Classes="ProfileRow">
-														<Grid ColumnDefinitions="*,Auto">
-															<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center"/>
-															<Button Grid.Column="1" Click="OnProfileRunClick" IsEnabled="{Binding IsEnabled}" VerticalAlignment="Center" Padding="6 4" CornerRadius="4" ToolTip.Tip="Run this profile">
-																<StackPanel Orientation="Horizontal" Spacing="4">
-																	<ui:FASymbolIcon Symbol="Play" FontSize="12"/>
-																	<TextBlock Text="Run" FontSize="12"/>
-																</StackPanel>
-															</Button>
-														</Grid>
-													</Border>
-												</DataTemplate>
-											</ItemsControl.ItemTemplate>
-										</ItemsControl>
-									</ScrollViewer>
-								</Border>
 							</StackPanel>
 						</Border>
 					</DataTemplate>
@@ -580,18 +518,18 @@
 
 		<!-- Grid view -->
 		<ScrollViewer IsVisible="{Binding IsGridView}">
-			<ItemsControl ItemsSource="{Binding FlattenedGridItems}" ClipToBounds="False" Margin="0 8 0 24">
+			<ItemsControl ItemsSource="{Binding FilteredItems}" ClipToBounds="False" Margin="0 8 0 24">
 				<ItemsControl.ItemsPanel>
 					<ItemsPanelTemplate>
 						<WrapPanel Orientation="Horizontal" ClipToBounds="False"/>
 					</ItemsPanelTemplate>
 				</ItemsControl.ItemsPanel>
-				<ItemsControl.DataTemplates>
+				<ItemsControl.ItemTemplate>
 					<!-- Tool tile template -->
-					<DataTemplate DataType="local:ToolsWindowItemViewModel">
+					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
 						<Border Classes="ToolTile GridCard" ClipToBounds="True" Tapped="OnGridTileTappedAsync" Cursor="Hand">
 							<Border.ContextFlyout>
-								<MenuFlyout>
+								<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 									<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 									<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
 									<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
@@ -612,7 +550,7 @@
 												<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
 											</Panel>
 										</Border>
-										<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0 0 30 0"/>
+										<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
 									</Grid>
 									<StackPanel Grid.Row="2" Margin="0 8 0 2">
 										<TextBlock Text="{Binding Description}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis">
@@ -626,13 +564,16 @@
 										<TextBlock Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
 										<Button Grid.Column="1" Classes="ToolNotice" Content="Notice" FontSize="10" Height="18" MinHeight="0" Padding="4 0" Margin="4 0 0 0" IsVisible="{Binding ShowNotice}" Click="OnToolNoticeClickAsync" ToolTip.Tip="{Binding NoticeTitle}" AutomationProperties.Name="Read tool notice"/>
 									</Grid>
-									<Grid Grid.Row="4" ColumnDefinitions="*,Auto">
+									<Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto">
 										<Button Grid.Column="0" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommandAsync}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Left">
 											<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="10" FontWeight="SemiBold"/>
 										</Button>
-										<Button Grid.Column="1" Classes="OverflowButton" Margin="6 0 0 0" Content="&#x22EF;" AutomationProperties.Name="Manage tool">
+										<Button Grid.Column="1" IsVisible="{Binding ShowPlay}" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="Run tool">
+											<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
+										</Button>
+										<Button Grid.Column="2" Classes="OverflowButton" Margin="6 0 0 0" Content="&#x22EF;" AutomationProperties.Name="Manage tool">
 											<Button.Flyout>
-												<MenuFlyout>
+												<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
@@ -648,45 +589,10 @@
 								</Grid>
 								<!-- Source line (full-height, left edge) -->
 								<Border Classes="SourceAccent" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" Margin="-12 -10 0 -10"/>
-								<!-- Expand/collapse button (top-right) for tools with profiles -->
-								<Button IsVisible="{Binding HasProfiles}" Click="OnExpandCollapseClick"
-										HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 -4 -4 0"
-										Padding="4 2" MinWidth="0" MinHeight="0" Background="{DynamicResource AccentFillColorDefaultBrush}"
-										BorderThickness="0" CornerRadius="8" ToolTip.Tip="{Binding ExpandCollapseTooltip}">
-									<StackPanel Orientation="Horizontal" Spacing="2">
-										<TextBlock Text="{Binding ProfileCount}" Foreground="White" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
-										<ui:FASymbolIcon Symbol="ChevronDown" FontSize="8" Foreground="White" VerticalAlignment="Center"
-														 RenderTransformOrigin="50%,50%"
-														 RenderTransform="{Binding IsProfilesExpanded, Converter={x:Static local:BoolToRotateConverter.Instance}}">
-											<ui:FASymbolIcon.Transitions>
-												<Transitions>
-													<TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut"/>
-												</Transitions>
-											</ui:FASymbolIcon.Transitions>
-										</ui:FASymbolIcon>
-									</StackPanel>
-								</Button>
 							</Panel>
 						</Border>
 					</DataTemplate>
-					<!-- Profile tile template -->
-					<DataTemplate DataType="local:ProfileItemViewModel">
-						<Border Classes="ProfileTileGrid" Tapped="OnProfileTileTapped" Cursor="Hand">
-							<Grid RowDefinitions="*,Auto">
-								<TextBlock Grid.Row="0" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"
-										   MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-								<!-- Run button at bottom -->
-								<Button Grid.Row="1" Classes="StatusBadge" Background="{DynamicResource AccentFillColorDefaultBrush}"
-										Click="OnProfileRunClick" IsEnabled="{Binding IsEnabled}" HorizontalAlignment="Left">
-									<StackPanel Orientation="Horizontal" Spacing="4">
-										<ui:FASymbolIcon Symbol="Play" FontSize="10" Foreground="White"/>
-										<TextBlock Text="Run" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
-									</StackPanel>
-								</Button>
-							</Grid>
-						</Border>
-					</DataTemplate>
-				</ItemsControl.DataTemplates>
+				</ItemsControl.ItemTemplate>
 			</ItemsControl>
 		</ScrollViewer>
 		</Panel>
@@ -768,16 +674,7 @@
 									<TextBlock Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowVersionText}" HorizontalAlignment="Right" TextAlignment="Right" Margin="0 2 0 0"/>
 								</StackPanel>
 								<Button Grid.Column="4" Classes="ActionIconButton UninstallActionButton" IsVisible="{Binding ShowUninstallActionIcon}" Command="{Binding UninstallAsync}" ToolTip.Tip="Uninstall" AutomationProperties.Name="Uninstall extension" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="6 0 0 0">
-										<Viewbox Width="16" Height="16">
-											<Canvas Width="24" Height="24">
-												<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-													StrokeThickness="2"
-													StrokeLineCap="Round"
-													StrokeJoin="Round"
-													Fill="Transparent"
-													Data="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1 M6 5h12 M8 5l.8 14.4a1.5 1.5 0 0 0 1.5 1.4h3.4a1.5 1.5 0 0 0 1.5-1.4L16 5 M11 9v8 M13 9v8"/>
-											</Canvas>
-										</Viewbox>
+										<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource UninstallIconTemplate}"/>
 									</Button>
 								<Button Grid.Column="5" Classes="OverflowButton" ToolTip.Tip="Manage" VerticalAlignment="Center" Margin="8 0 0 0" AutomationProperties.Name="Manage extension">
 									<Panel>
@@ -863,16 +760,7 @@
 										</Button>
 										<ui:FAProgressRing Grid.Column="0" Width="16" Height="16" Margin="7" IsVisible="{Binding ShowActionProgress}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 										<Button Grid.Column="2" Classes="ActionIconButton UninstallActionButton" IsVisible="{Binding ShowUninstallActionIcon}" Command="{Binding UninstallAsync}" ToolTip.Tip="Uninstall" AutomationProperties.Name="Uninstall extension" HorizontalAlignment="Right">
-											<Viewbox Width="16" Height="16">
-												<Canvas Width="24" Height="24">
-													<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-														StrokeThickness="2"
-														StrokeLineCap="Round"
-														StrokeJoin="Round"
-														Fill="Transparent"
-														Data="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1 M6 5h12 M8 5l.8 14.4a1.5 1.5 0 0 0 1.5 1.4h3.4a1.5 1.5 0 0 0 1.5-1.4L16 5 M11 9v8 M13 9v8"/>
-												</Canvas>
-											</Viewbox>
+											<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource UninstallIconTemplate}"/>
 										</Button>
 										<Button Grid.Column="3" Classes="OverflowButton" ToolTip.Tip="Manage" Margin="6 0 0 0" AutomationProperties.Name="Manage extension">
 											<Panel>

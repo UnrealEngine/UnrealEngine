@@ -63,6 +63,13 @@ namespace UnrealToolbox.Tests
 
 			public event Action? OnItemsChanged;
 
+			public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				RequestUpdate();
+				return Task.FromResult(ToolCatalogRefreshResult.Success);
+			}
+
 			public void RequestUpdate()
 			{
 				RequestUpdateCount++;

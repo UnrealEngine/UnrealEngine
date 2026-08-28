@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -71,6 +72,94 @@ namespace UnrealToolbox.Tests
 			button.Command.Execute(null);
 
 			Assert.Equal(1, toolCatalog.RequestUpdateCount);
+			GeneralSettingsViewModel viewModel = Assert.IsType<GeneralSettingsViewModel>(page.DataContext);
+			Assert.Equal("Tool versions refreshed.", viewModel.ToolUpdateStatus);
+			Assert.False(viewModel.HasToolUpdateError);
+			Assert.False(toolCatalog.AutoUpdate);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(ToolCatalogRefreshResult.Success, false, "Tool versions refreshed.")]
+		[InlineData(ToolCatalogRefreshResult.AuthenticationRequired, true, "Authentication required.")]
+		[InlineData(ToolCatalogRefreshResult.Failed, true, "Unable to refresh all tool sources.")]
+		[InlineData(ToolCatalogRefreshResult.Unavailable, true, "No tool sources are available")]
+		public async Task ManualCheckShowsProgressAndOutcomeWithoutEnablingAutoUpdate(ToolCatalogRefreshResult result, bool hasError, string expectedMessage)
+		{
+			TaskCompletionSource<ToolCatalogRefreshResult> completion = new TaskCompletionSource<ToolCatalogRefreshResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+			RecordingToolCatalog toolCatalog = new RecordingToolCatalog { RefreshTask = completion.Task };
+			using ServiceProvider services = new ServiceCollection()
+				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.AddSingleton<IToolCatalog>(toolCatalog)
+				.BuildServiceProvider();
+			using GeneralSettingsPage page = new GeneralSettingsPage(new SettingsContext(null, services));
+			GeneralSettingsViewModel viewModel = Assert.IsType<GeneralSettingsViewModel>(page.DataContext);
+			Button button = Assert.IsType<Button>(page.FindControl<Button>("_checkForToolUpdatesButton"));
+			TextBlock status = Assert.IsType<TextBlock>(page.FindControl<TextBlock>("_toolUpdateStatusText"));
+			FAProgressRing progressRing = Assert.IsType<FAProgressRing>(page.FindControl<FAProgressRing>("_toolUpdateProgressRing"));
+			Assert.False(progressRing.IsVisible);
+
+			Task check = viewModel.CheckForToolUpdatesAsync();
+			Assert.True(viewModel.IsCheckingForToolUpdates);
+			Assert.True(progressRing.IsVisible);
+			Assert.False(button.IsEnabled);
+			Assert.True(status.IsVisible);
+			Assert.Equal("Checking for tool updates...", status.Text);
+			await viewModel.CheckForToolUpdatesAsync();
+			Assert.Equal(1, toolCatalog.RequestUpdateCount);
+
+			completion.SetResult(result);
+			await check.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.False(viewModel.IsCheckingForToolUpdates);
+			Assert.False(progressRing.IsVisible);
+			Assert.True(button.IsEnabled);
+			Assert.Equal(hasError, viewModel.HasToolUpdateError);
+			Assert.Equal(hasError, status.Classes.Contains("error"));
+			Assert.StartsWith(expectedMessage, status.Text);
+			Assert.False(toolCatalog.AutoUpdate);
+		}
+
+		[AvaloniaFact]
+		public async Task ClosingSettingsCancelsOnlyItsManualCheckWait()
+		{
+			TaskCompletionSource<ToolCatalogRefreshResult> completion = new TaskCompletionSource<ToolCatalogRefreshResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+			RecordingToolCatalog toolCatalog = new RecordingToolCatalog { RefreshTask = completion.Task };
+			using ServiceProvider services = new ServiceCollection()
+				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.AddSingleton<IToolCatalog>(toolCatalog)
+				.BuildServiceProvider();
+			using GeneralSettingsPage page = new GeneralSettingsPage(new SettingsContext(null, services));
+			GeneralSettingsViewModel viewModel = Assert.IsType<GeneralSettingsViewModel>(page.DataContext);
+			FAProgressRing progressRing = Assert.IsType<FAProgressRing>(page.FindControl<FAProgressRing>("_toolUpdateProgressRing"));
+
+			Task check = viewModel.CheckForToolUpdatesAsync();
+			Assert.True(progressRing.IsVisible);
+			page.Dispose();
+			await check.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.True(toolCatalog.RefreshCancellationToken.IsCancellationRequested);
+			Assert.False(completion.Task.IsCompleted);
+			Assert.False(viewModel.IsCheckingForToolUpdates);
+			Assert.False(progressRing.IsVisible);
+		}
+
+		[AvaloniaFact]
+		public async Task FailedManualCheckCanBeRetriedAndClearsItsError()
+		{
+			RecordingToolCatalog toolCatalog = new RecordingToolCatalog { RefreshTask = Task.FromException<ToolCatalogRefreshResult>(new InvalidOperationException("Test failure")) };
+			using ServiceProvider services = new ServiceCollection()
+				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.AddSingleton<IToolCatalog>(toolCatalog)
+				.BuildServiceProvider();
+			using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null, services));
+
+			await viewModel.CheckForToolUpdatesAsync();
+			Assert.True(viewModel.HasToolUpdateError);
+			Assert.Contains("View the log in About", viewModel.ToolUpdateStatus);
+			Assert.False(viewModel.IsCheckingForToolUpdates);
+			toolCatalog.RefreshTask = Task.FromResult(ToolCatalogRefreshResult.Success);
+			await viewModel.CheckForToolUpdatesAsync();
+			Assert.False(viewModel.HasToolUpdateError);
+			Assert.Equal("Tool versions refreshed.", viewModel.ToolUpdateStatus);
+			Assert.Equal(2, toolCatalog.RequestUpdateCount);
 		}
 
 		[AvaloniaFact]
@@ -387,6 +476,15 @@ namespace UnrealToolbox.Tests
 		sealed class RecordingToolCatalog : IToolCatalog
 		{
 			public int RequestUpdateCount { get; private set; }
+			public Task<ToolCatalogRefreshResult> RefreshTask { get; set; } = Task.FromResult(ToolCatalogRefreshResult.Success);
+			public CancellationToken RefreshCancellationToken { get; private set; }
+
+			public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+			{
+				RequestUpdate();
+				RefreshCancellationToken = cancellationToken;
+				return RefreshTask.WaitAsync(cancellationToken);
+			}
 
 			public bool AutoUpdate { get; set; }
 

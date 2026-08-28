@@ -383,6 +383,13 @@ namespace UnrealToolbox.Tests
 			public int UpdateRequests { get; private set; }
 			public event Action? OnItemsChanged;
 			public void RaiseChanged() => OnItemsChanged?.Invoke();
+			public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				RequestUpdate();
+				return Task.FromResult(ToolCatalogRefreshResult.Success);
+			}
+
 			public void RequestUpdate() => UpdateRequests++;
 			public void SetPinned(ToolId id, bool pinned) { }
 		}

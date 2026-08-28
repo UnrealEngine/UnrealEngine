@@ -299,6 +299,13 @@ namespace UnrealToolbox.Tests
 
 			public IReadOnlyList<IToolCatalogItem> Items { get; } = Array.Empty<IToolCatalogItem>();
 
+			public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				RequestUpdate();
+				return Task.FromResult(ToolCatalogRefreshResult.Success);
+			}
+
 			public void RequestUpdate()
 			{
 			}

@@ -230,6 +230,12 @@ namespace UnrealToolbox
 		bool _showRun;
 
 		[ObservableProperty]
+		bool _showPlay;
+
+		[ObservableProperty]
+		string _playTooltip = "Run";
+
+		[ObservableProperty]
 		bool _showAdditionalArguments;
 
 		[ObservableProperty]
@@ -322,20 +328,11 @@ namespace UnrealToolbox
 		[ObservableProperty]
 		string _gridTooltip = String.Empty;
 
-		// Profile expansion properties
 		[ObservableProperty]
-		[NotifyPropertyChangedFor(nameof(ShowProfiles))]
 		bool _hasProfiles;
 
 		[ObservableProperty]
-		[NotifyPropertyChangedFor(nameof(ShowProfiles))]
-		bool _isProfilesExpanded;
-
-		[ObservableProperty]
 		int _profileCount;
-
-		[ObservableProperty]
-		string _expandCollapseTooltip = "Expand profiles";
 
 		[ObservableProperty]
 		bool _showProfileLoading;
@@ -347,29 +344,14 @@ namespace UnrealToolbox
 		string _profileLoadingText = "Loading profiles...(0.0s)";
 
 		/// <summary>
-		/// Whether to show the profiles list (when expanded via button click).
-		/// </summary>
-		public bool ShowProfiles => HasProfiles && IsProfilesExpanded;
-
-		/// <summary>
-		/// Raised when profile expansion state changes. Used by the parent view model to rebuild the grid.
-		/// </summary>
-		public event Action? OnProfileExpansionChanged;
-
-		/// <summary>
-		/// The list of profiles for this tool. Only populated when the tool has multiple profiles.
+		/// Current menu choices for tools with multiple profiles or a saved selection.
 		/// </summary>
 		public ObservableCollection<ProfileItemViewModel> Profiles { get; } = new();
 
 		/// <summary>
-		/// Toggles the expansion state of the profiles list.
+		/// Refreshes the current choices and resolved selection before showing or using the launch menu.
 		/// </summary>
-		public void ToggleProfileExpansion()
-		{
-			IsProfilesExpanded = !IsProfilesExpanded;
-			ExpandCollapseTooltip = IsProfilesExpanded ? "Collapse profiles" : "Expand profiles";
-			OnProfileExpansionChanged?.Invoke();
-		}
+		public void RefreshProfiles() => UpdateFromModel();
 
 		void UpdateFromModel()
 		{
@@ -466,6 +448,7 @@ namespace UnrealToolbox
 
 			bool canRun = !isUnrealGameSyncTool && (pending == null || pending.Failed);
 			ShowRun = hasUsableCurrent && canRun && (_profileItem?.CanRun ?? current!.Config.RunCommand != null);
+			ShowPlay = hasUsableCurrent && canRun && current!.Config.RunCommand != null && (ShowRun || HasProfiles);
 			ShowAdditionalArguments = !isUnrealGameSyncTool && hasUsableCurrent && current!.Config.RunCommand != null;
 			bool hasNoRunCommand = current?.Config.RunCommand == null;
 			ShowOpenFolder = !isUnrealGameSyncTool && hasUsableCurrent && (hasNoRunCommand || (!ShowRun && !HasProfiles));
@@ -648,22 +631,21 @@ namespace UnrealToolbox
 
 		void UpdateProfiles()
 		{
-			IReadOnlyList<ToolLaunchProfile> profiles = _item.Source?.Kind == ToolSourceKind.UnrealGameSync
-				? Array.Empty<ToolLaunchProfile>()
-				: _profileItem?.GetProfiles() ?? Array.Empty<ToolLaunchProfile>();
-			bool hasMultipleProfiles = profiles.Count > 1;
-
-			HasProfiles = hasMultipleProfiles;
+			bool supportsProfiles = _item.Source?.Kind != ToolSourceKind.UnrealGameSync && _profileItem != null;
+			IReadOnlyList<ToolLaunchProfile> profiles = supportsProfiles ? _profileItem!.GetProfiles() : Array.Empty<ToolLaunchProfile>();
+			ToolLaunchProfile? selectedProfile = supportsProfiles ? _profileItem!.SelectedProfile : null;
+			HasProfiles = profiles.Count > 1 || (supportsProfiles && _profileItem!.HasSavedProfileSelection);
 			ProfileCount = profiles.Count;
+			PlayTooltip = HasProfiles
+				? selectedProfile != null ? $"Run {selectedProfile.Name}" : "Choose a profile"
+				: "Run";
 
-			// Always rebuild profiles to handle reordering and content changes
 			Profiles.Clear();
-
-			if (hasMultipleProfiles)
+			if (HasProfiles)
 			{
 				foreach (ToolLaunchProfile profile in profiles)
 				{
-					Profiles.Add(new ProfileItemViewModel(_profileItem!, profile, isEnabled: !IsBusy));
+					Profiles.Add(new ProfileItemViewModel(_profileItem!, profile, selectedProfile?.Id == profile.Id, isEnabled: !IsBusy));
 				}
 			}
 		}

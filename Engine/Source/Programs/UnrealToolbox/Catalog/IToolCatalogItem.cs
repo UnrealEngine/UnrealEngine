@@ -151,8 +151,8 @@ namespace UnrealToolbox
 		}
 
 		/// <summary>
-		/// Run this tool when it has one directly runnable launch profile.
-		/// Does nothing when no profile is available or explicit profile selection is required.
+		/// Run this tool using its resolved saved selection, or its sole profile when no selection has been saved.
+		/// Does nothing when the saved profile is unavailable or explicit profile selection is required.
 		/// </summary>
 		void Run();
 
@@ -179,10 +179,25 @@ namespace UnrealToolbox
 	interface IToolProfileCatalogItem : IToolCatalogItem
 	{
 		/// <summary>
-		/// Whether this tool has exactly one available launch profile for direct launch without explicit profile selection.
+		/// Whether a saved profile selection resolves, or this tool has one profile and no saved selection.
 		/// This describes profile availability only and does not indicate whether launching is currently permitted during an install or uninstall operation.
 		/// </summary>
 		bool CanRun { get; }
+
+		/// <summary>
+		/// Whether this tool has a saved selection, including one that is currently unavailable.
+		/// </summary>
+		bool HasSavedProfileSelection { get; }
+
+		/// <summary>
+		/// The currently resolved launch profile. A missing saved selection never falls back to another profile.
+		/// </summary>
+		ToolLaunchProfile? SelectedProfile { get; }
+
+		/// <summary>
+		/// Saves a current profile as this tool's launch selection without launching it.
+		/// </summary>
+		void SelectProfile(ToolLaunchProfileId profileId);
 
 		/// <summary>
 		/// Gets the available launch profiles.

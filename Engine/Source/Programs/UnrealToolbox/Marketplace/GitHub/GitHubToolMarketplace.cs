@@ -26,6 +26,7 @@ namespace UnrealToolbox
 		readonly JsonConfig<GitHubMarketplaceSettings> _config;
 		readonly ILogger _logger;
 		readonly Func<string?, string, GitHubApiClient> _clientFactory;
+		bool _lastRefreshRequiresAuthentication;
 
 		internal const int MaxMarketplaceIconBytes = 512 * 1024;
 
@@ -45,6 +46,11 @@ namespace UnrealToolbox
 
 		/// <inheritdoc/>
 		public bool LastRefreshWasAuthoritative { get; private set; }
+
+		/// <inheritdoc/>
+		public ToolCatalogRefreshResult LastRefreshResult => _lastRefreshRequiresAuthentication
+			? ToolCatalogRefreshResult.AuthenticationRequired
+			: LastRefreshWasAuthoritative ? ToolCatalogRefreshResult.Success : ToolCatalogRefreshResult.Failed;
 
 		/// <summary>
 		/// Current marketplace settings.
@@ -143,6 +149,7 @@ namespace UnrealToolbox
 		public async Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
 		{
 			LastRefreshWasAuthoritative = false;
+			_lastRefreshRequiresAuthentication = false;
 
 			if (_config.LoadSettings())
 			{
@@ -172,6 +179,7 @@ namespace UnrealToolbox
 				catch (Exception ex)
 				{
 					refreshWasAuthoritative = false;
+					_lastRefreshRequiresAuthentication |= ex is GitHubUnauthorizedException;
 					_logger.LogWarning(ex, "Error fetching tools from marketplace '{Name}' ({IndexRepo}): {Message}", entry.Name, entry.IndexRepo, ex.Message);
 				}
 			}
@@ -191,6 +199,7 @@ namespace UnrealToolbox
 			if (String.IsNullOrEmpty(token))
 			{
 				_logger.LogWarning("No authentication token available for marketplace '{Name}'. Configure authentication in Settings.", entry.Name);
+				_lastRefreshRequiresAuthentication = true;
 				return (Array.Empty<MarketplaceTool>(), false);
 			}
 
@@ -221,6 +230,7 @@ namespace UnrealToolbox
 			{
 				_logger.LogWarning("Authentication invalidated for marketplace '{Name}'. Will re-resolve on next poll.", entry.Name);
 				_tokenResolver.Invalidate(entry.ServerUrl);
+				_lastRefreshRequiresAuthentication = true;
 				return (Array.Empty<MarketplaceTool>(), false);
 			}
 
@@ -248,6 +258,7 @@ namespace UnrealToolbox
 				catch (Exception ex)
 				{
 					entryWasAuthoritative = false;
+					_lastRefreshRequiresAuthentication |= ex is GitHubUnauthorizedException;
 					_logger.LogWarning(ex, "Error processing tool entry '{FileName}': {Message}", content.Name, ex.Message);
 				}
 			}
@@ -380,6 +391,7 @@ namespace UnrealToolbox
 			}
 			catch (Exception ex) when (ex is not OutOfMemoryException)
 			{
+				_lastRefreshRequiresAuthentication |= ex is GitHubUnauthorizedException;
 				_logger.LogWarning(ex, "Unable to read GitHub marketplace icon '{IconPath}'.", trimmedIconPath);
 				return null;
 			}

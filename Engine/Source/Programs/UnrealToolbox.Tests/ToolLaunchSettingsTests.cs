@@ -47,10 +47,334 @@ namespace UnrealToolbox.Tests
 		{
 			public IReadOnlyList<string> GetAdditionalArguments(ToolId toolId) => Array.Empty<string>();
 
+			public ToolLaunchProfileSelection? GetSelectedProfile(ToolId toolId) => null;
+
+			public void SetSelectedProfile(ToolId toolId, ToolLaunchProfileSelection selection)
+			{
+				throw new IOException("settings unavailable");
+			}
+
 			public void SetAdditionalArguments(ToolId toolId, IReadOnlyList<string> arguments)
 			{
 				throw new IOException("settings unavailable");
 			}
+		}
+
+		static ToolLaunchProfile CreateToolProfile(int index = 0, string deployment = "000000000000000000000001", ToolCommand? command = null)
+		{
+			return new ToolLaunchProfile
+			{
+				Id = new ToolLaunchProfileId { DeploymentId = ToolDeploymentId.Parse(deployment), ToolDefinedIndex = index },
+				Name = command?.Name ?? $"Profile {index + 1}",
+				Command = command ?? new ToolCommand { FileName = "Launcher.exe" }
+			};
+		}
+
+		static ToolLaunchProfile CreateWorkspaceProfile(string workspace = "first-workspace", string deployment = "000000000000000000000001")
+		{
+			return new ToolLaunchProfile
+			{
+				Id = new ToolLaunchProfileId
+				{
+					DeploymentId = ToolDeploymentId.Parse(deployment),
+					ProjectContextId = new ProjectContextId
+					{
+						WorkspaceId = new SourceWorkspaceId { ProviderId = "perforce", WorkspaceKey = workspace },
+						ProjectPath = "Game/Game.uproject"
+					}
+				},
+				Name = "Game",
+				Command = new ToolCommand { Name = "Game", FileName = "WorkspaceTool.exe", Arguments = new List<string> { workspace } }
+			};
+		}
+
+		[Fact]
+		public void SelectedProfilesRoundTripIndependentlyPerTool()
+		{
+			ToolId firstTool = new ToolId("first-tool");
+			ToolId secondTool = new ToolId("second-tool");
+			ToolLaunchProfileSelection firstSelection = ToolLaunchProfileSelection.FromProfile(CreateToolProfile());
+			ToolLaunchProfileSelection secondSelection = ToolLaunchProfileSelection.FromProfile(CreateWorkspaceProfile());
+			ToolLaunchSettingsService writer = new ToolLaunchSettingsService(_settingsFile);
+
+			writer.SetSelectedProfile(firstTool, firstSelection);
+			writer.SetSelectedProfile(secondTool, secondSelection);
+
+			ToolLaunchSettingsService reader = new ToolLaunchSettingsService(_settingsFile);
+			Assert.Equal(firstSelection, reader.GetSelectedProfile(firstTool));
+			Assert.Equal(secondSelection, reader.GetSelectedProfile(secondTool));
+			Assert.Null(reader.GetSelectedProfile(new ToolId("unselected-tool")));
+		}
+
+		[Fact]
+		public void UpdatingArgumentsAndSelectionPreservesBothSettingsAcrossServiceInstances()
+		{
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(CreateToolProfile());
+			ToolLaunchSettingsService argumentsWriter = new ToolLaunchSettingsService(_settingsFile);
+			ToolLaunchSettingsService selectionWriter = new ToolLaunchSettingsService(_settingsFile);
+
+			argumentsWriter.SetAdditionalArguments(toolId, new[] { "--custom" });
+			selectionWriter.SetSelectedProfile(toolId, selection);
+			Assert.Equal(new[] { "--custom" }, argumentsWriter.GetAdditionalArguments(toolId));
+			argumentsWriter.SetAdditionalArguments(toolId, new[] { "--changed" });
+			Assert.Equal(selection, selectionWriter.GetSelectedProfile(toolId));
+			argumentsWriter.SetAdditionalArguments(toolId, Array.Empty<string>());
+
+			ToolLaunchSettingsService reader = new ToolLaunchSettingsService(_settingsFile);
+			Assert.Empty(reader.GetAdditionalArguments(toolId));
+			Assert.Equal(selection, reader.GetSelectedProfile(toolId));
+		}
+
+		[Fact]
+		public void FailedSelectionWriteKeepsLastPersistedSelectionAndArguments()
+		{
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfileSelection persisted = ToolLaunchProfileSelection.FromProfile(CreateToolProfile());
+			ToolLaunchProfileSelection replacement = ToolLaunchProfileSelection.FromProfile(CreateWorkspaceProfile());
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+			service.SetAdditionalArguments(toolId, new[] { "--persisted" });
+			service.SetSelectedProfile(toolId, persisted);
+			FileReference incomingFile = FileReference.Combine(_tempRoot, "ToolLaunchSettings.json.incoming");
+			Directory.CreateDirectory(incomingFile.FullName);
+			try
+			{
+				Exception exception = Assert.ThrowsAny<Exception>(() => service.SetSelectedProfile(toolId, replacement));
+				Assert.True(exception is IOException or UnauthorizedAccessException);
+				Assert.Equal(persisted, service.GetSelectedProfile(toolId));
+				ToolLaunchSettingsService reader = new ToolLaunchSettingsService(_settingsFile);
+				Assert.Equal(persisted, reader.GetSelectedProfile(toolId));
+				Assert.Equal(new[] { "--persisted" }, reader.GetAdditionalArguments(toolId));
+			}
+			finally
+			{
+				Directory.Delete(incomingFile.FullName, recursive: true);
+			}
+		}
+
+		[Fact]
+		public void MalformedSettingsAreNotOverwrittenBySelectionSave()
+		{
+			const string MalformedJson = """{"selectedProfiles":{"existing-tool":{}}""";
+			WriteSettings(MalformedJson);
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+
+			Assert.Throws<JsonException>(() => service.SetSelectedProfile(new ToolId("new-tool"), ToolLaunchProfileSelection.FromProfile(CreateToolProfile())));
+
+			Assert.Equal(MalformedJson, File.ReadAllText(_settingsFile.FullName));
+		}
+
+		[Theory]
+		[InlineData("null")]
+		[InlineData("{}")]
+		[InlineData("{\"additionalArguments\":null,\"selectedProfiles\":null}")]
+		public void NullAndLegacySettingsHaveNoPreferenceAndAcceptSelection(string json)
+		{
+			WriteSettings(json);
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(CreateToolProfile());
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+
+			Assert.Null(service.GetSelectedProfile(toolId));
+			service.SetSelectedProfile(toolId, selection);
+
+			Assert.Equal(selection, new ToolLaunchSettingsService(_settingsFile).GetSelectedProfile(toolId));
+		}
+
+		[Theory]
+		[InlineData("{\"selectedProfiles\":")]
+		[InlineData("{\"selectedProfiles\":{\"sample-tool\":{\"projectContextId\":{\"workspaceId\":{\"providerId\":\"perforce\",\"workspaceKey\":\"workspace\"},\"projectPath\":null}}}}")]
+		public void UnreadableSelectionDataBlocksImplicitLaunchWithoutOverwritingSettings(string json)
+		{
+			WriteSettings(json);
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+
+			ToolLaunchProfileSelection selection = Assert.IsType<ToolLaunchProfileSelection>(service.GetSelectedProfile(toolId));
+
+			Assert.Null(selection.Resolve(new[] { CreateToolProfile() }));
+			Assert.ThrowsAny<Exception>(() => service.SetSelectedProfile(toolId, ToolLaunchProfileSelection.FromProfile(CreateToolProfile())));
+			Assert.Equal(json, File.ReadAllText(_settingsFile.FullName));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SelectionReadFailureBlocksImplicitLaunchAndRecoversWhenSettingsBecomeReadable(bool loadBeforeFailure)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows mandatory file locking.");
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfileSelection persisted = ToolLaunchProfileSelection.FromProfile(CreateWorkspaceProfile());
+			new ToolLaunchSettingsService(_settingsFile).SetSelectedProfile(toolId, persisted);
+			ToolLaunchSettingsService? service = loadBeforeFailure ? new ToolLaunchSettingsService(_settingsFile) : null;
+			using (FileStream lockedFile = new FileStream(_settingsFile.FullName, FileMode.Open, FileAccess.Read, FileShare.None))
+			{
+				service ??= new ToolLaunchSettingsService(_settingsFile);
+				ToolLaunchProfileSelection selection = Assert.IsType<ToolLaunchProfileSelection>(service.GetSelectedProfile(toolId));
+
+				Assert.Null(selection.Resolve(new[] { CreateToolProfile() }));
+				Assert.IsType<ToolLaunchProfileSelection>(service.GetSelectedProfile(new ToolId("unknown-tool")));
+				Assert.Throws<IOException>(() => service.SetSelectedProfile(toolId, ToolLaunchProfileSelection.FromProfile(CreateToolProfile())));
+			}
+
+			Assert.Equal(persisted, service.GetSelectedProfile(toolId));
+			Assert.Null(service.GetSelectedProfile(new ToolId("unknown-tool")));
+		}
+
+		[Fact]
+		public void ExplicitNullPreferenceBlocksImplicitLaunchAndRemainsDistinctFromMissingPreference()
+		{
+			WriteSettings("""{"selectedProfiles":{"sample-tool":null}}""");
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+
+			ToolLaunchProfileSelection selection = Assert.IsType<ToolLaunchProfileSelection>(service.GetSelectedProfile(toolId));
+
+			Assert.Null(selection.Resolve(new[] { CreateToolProfile() }));
+			Assert.Null(service.GetSelectedProfile(new ToolId("unknown-tool")));
+			service.SetAdditionalArguments(toolId, new[] { "--custom" });
+			using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(_settingsFile.FullName)))
+			{
+				Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("selectedProfiles").GetProperty("sample-tool").ValueKind);
+			}
+			ToolLaunchProfileSelection replacement = ToolLaunchProfileSelection.FromProfile(CreateToolProfile());
+			service.SetSelectedProfile(toolId, replacement);
+			Assert.Equal(replacement, new ToolLaunchSettingsService(_settingsFile).GetSelectedProfile(toolId));
+		}
+
+		[Fact]
+		public void WorkspaceSelectionSurvivesDeploymentChangesWithoutSavingResolvedCommand()
+		{
+			ToolLaunchProfile original = CreateWorkspaceProfile();
+			ToolLaunchProfile updated = CreateWorkspaceProfile(deployment: "000000000000000000000002");
+			updated.Command.WorkingDirectory = "DifferentDirectory";
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(original);
+
+			Assert.Equal(original.Id.ProjectContextId, selection.ProjectContextId);
+			Assert.Null(selection.CommandKey);
+			Assert.Null(selection.DeploymentId);
+			Assert.Null(selection.ToolDefinedIndex);
+			Assert.Same(updated, selection.Resolve(new[] { updated }));
+		}
+
+		[Fact]
+		public void WorkspaceSelectionDistinguishesSameNameContextsAndRejectsMissingOrAmbiguousContexts()
+		{
+			ToolLaunchProfile first = CreateWorkspaceProfile();
+			ToolLaunchProfile second = CreateWorkspaceProfile("second-workspace");
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(second);
+
+			Assert.Equal(first.Name, second.Name);
+			Assert.Same(second, selection.Resolve(new[] { first, second }));
+			Assert.Null(selection.Resolve(new[] { first }));
+			Assert.Null(selection.Resolve(new[] { second, second }));
+		}
+
+		[Fact]
+		public void ExactCommandSelectionSurvivesDeploymentAndOrderChangesIncludingSyntheticNames()
+		{
+			ToolLaunchProfile original = CreateToolProfile();
+			ToolLaunchProfile reordered = CreateToolProfile(index: 1, deployment: "000000000000000000000002");
+			ToolLaunchProfile other = CreateToolProfile(command: new ToolCommand { FileName = "Other.exe" });
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(original);
+
+			Assert.NotEqual(original.Name, reordered.Name);
+			Assert.Same(reordered, selection.Resolve(new[] { other, reordered }));
+			Assert.Null(selection.Resolve(new[] { other }));
+			Assert.Null(selection.Resolve(Array.Empty<ToolLaunchProfile>()));
+		}
+
+		[Theory]
+		[InlineData("name")]
+		[InlineData("fileName")]
+		[InlineData("arguments")]
+		[InlineData("argumentOrder")]
+		[InlineData("workingDirectory")]
+		public void ChangedDeclaredCommandRequiresReselectionEvenWhenIndexIsUnchanged(string changedField)
+		{
+			ToolCommand original = new ToolCommand { Name = "Launch", FileName = "Launcher.exe", Arguments = new List<string> { "first", "second" }, WorkingDirectory = "Config" };
+			ToolCommand changed = new ToolCommand { Name = original.Name, FileName = original.FileName, Arguments = new List<string>(original.Arguments), WorkingDirectory = original.WorkingDirectory };
+			switch (changedField)
+			{
+				case "name":
+					changed.Name = "Renamed";
+					break;
+				case "fileName":
+					changed.FileName = "Other.exe";
+					break;
+				case "arguments":
+					changed.Arguments.Add("third");
+					break;
+				case "argumentOrder":
+					changed.Arguments.Reverse();
+					break;
+				case "workingDirectory":
+					changed.WorkingDirectory = "Other";
+					break;
+			}
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(CreateToolProfile(command: original));
+
+			Assert.Null(selection.Resolve(new[] { CreateToolProfile(command: changed) }));
+			Assert.Null(selection.Resolve(new[] { CreateToolProfile(deployment: "000000000000000000000002", command: changed) }));
+		}
+
+		[Fact]
+		public void DuplicateCommandsUseIndexOnlyWithinSelectedDeployment()
+		{
+			ToolLaunchProfile first = CreateToolProfile();
+			ToolLaunchProfile second = CreateToolProfile(index: 1);
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(second);
+
+			Assert.Same(second, selection.Resolve(new[] { first, second }));
+			Assert.Null(selection.Resolve(new[] { second, second }));
+			Assert.Null(selection.Resolve(new[]
+			{
+				CreateToolProfile(deployment: "000000000000000000000002"),
+				CreateToolProfile(index: 1, deployment: "000000000000000000000002")
+			}));
+		}
+
+		[Fact]
+		public void MalformedAndInconsistentSelectionsNeverResolveToAvailableProfiles()
+		{
+			ToolLaunchProfile tool = CreateToolProfile();
+			ToolLaunchProfile workspace = CreateWorkspaceProfile();
+			ToolLaunchProfileSelection validTool = ToolLaunchProfileSelection.FromProfile(tool);
+			ToolLaunchProfileSelection validWorkspace = ToolLaunchProfileSelection.FromProfile(workspace);
+			ToolLaunchProfileSelection[] invalidSelections =
+			{
+				new ToolLaunchProfileSelection(),
+				validTool with { CommandKey = "invalid" },
+				validTool with { DeploymentId = null },
+				validTool with { DeploymentId = "invalid" },
+				validTool with { ToolDefinedIndex = -1 },
+				validTool with { ToolDefinedIndex = null },
+				validTool with { ProjectContextId = workspace.Id.ProjectContextId },
+				validWorkspace with { DeploymentId = tool.Id.DeploymentId.ToString() },
+				validWorkspace with { ToolDefinedIndex = 0 }
+			};
+			foreach (ToolLaunchProfileSelection selection in invalidSelections)
+			{
+				Assert.Null(selection.Resolve(new[] { tool, workspace }));
+			}
+		}
+
+		[Fact]
+		public void UnresolvedPreferenceIsRetainedUntilItsProfileReturns()
+		{
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfile profile = CreateWorkspaceProfile();
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(profile);
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+			service.SetSelectedProfile(toolId, selection);
+
+			ToolLaunchProfileSelection saved = Assert.IsType<ToolLaunchProfileSelection>(service.GetSelectedProfile(toolId));
+			Assert.Null(saved.Resolve(new[] { CreateWorkspaceProfile("other-workspace") }));
+			service.SetAdditionalArguments(toolId, new[] { "--custom" });
+
+			ToolLaunchProfileSelection reloaded = Assert.IsType<ToolLaunchProfileSelection>(new ToolLaunchSettingsService(_settingsFile).GetSelectedProfile(toolId));
+			Assert.Equal(selection, reloaded);
+			Assert.Same(profile, reloaded.Resolve(new[] { profile }));
 		}
 
 		[Fact]

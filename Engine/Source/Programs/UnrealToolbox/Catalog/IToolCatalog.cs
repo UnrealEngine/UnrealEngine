@@ -5,6 +5,21 @@ using EpicGames.Horde.Tools;
 namespace UnrealToolbox
 {
 	/// <summary>
+	/// Outcome of checking the configured tool sources, independent of tool installation.
+	/// </summary>
+	public enum ToolCatalogRefreshResult
+	{
+		/// <summary>All configured sources returned a complete result.</summary>
+		Success,
+		/// <summary>A source requires authentication.</summary>
+		AuthenticationRequired,
+		/// <summary>At least one source could not be fully refreshed.</summary>
+		Failed,
+		/// <summary>No tool sources are configured.</summary>
+		Unavailable,
+	}
+
+	/// <summary>
 	/// Interface for the tool catalog
 	/// </summary>
 	public interface IToolCatalog
@@ -19,6 +34,11 @@ namespace UnrealToolbox
 		/// Listen on <see cref="OnItemsChanged"/> for when items actually update.
 		/// </summary>
 		void RequestUpdate();
+
+		/// <summary>
+		/// Requests a fresh source check and waits for its result. Cancelling the wait does not cancel shared polling.
+		/// </summary>
+		Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Completes after the first marketplace refresh attempt.

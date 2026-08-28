@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Threading;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -244,6 +245,13 @@ namespace UnrealToolbox.Tests
 #pragma warning disable CS0067
 			public event Action? OnItemsChanged;
 #pragma warning restore CS0067
+
+			public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				RequestUpdate();
+				return Task.FromResult(ToolCatalogRefreshResult.Success);
+			}
 
 			public void RequestUpdate() { }
 			public void SetPinned(ToolId id, bool pinned) { }
