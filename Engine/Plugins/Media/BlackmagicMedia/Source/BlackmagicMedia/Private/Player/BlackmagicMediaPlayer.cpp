@@ -393,7 +393,6 @@ namespace BlackmagicMediaPlayerHelpers
 						}
 
 						auto TextureSample = MediaPlayer->TextureSamplePool->AcquireShared();
-						TextureSample->SetColorConversionSettings(MediaPlayer->OCIOSettings);
 						bool bInitializeResult = false;
 						if (bGPUDirectTexturesAvailable)
 						{
@@ -419,6 +418,8 @@ namespace BlackmagicMediaPlayerHelpers
 
 						if (bInitializeResult)
 						{
+							TextureSample->SetColorConversionSettings(MediaPlayer->OCIOSettings);
+
 							if (bGPUDirectTexturesAvailable && MediaPlayer->CanUseGPUTextureTransfer())
 							{
 								// Mark this sample ready for GPU transfer
