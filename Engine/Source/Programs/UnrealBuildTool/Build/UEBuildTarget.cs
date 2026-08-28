@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Core.Pools;
+using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
@@ -3158,6 +3159,8 @@ namespace UnrealBuildTool
 			LinkEnvironment GlobalLinkEnvironment = context.GlobalLinkEnvironment;
 
 			TargetMakefileBuilder MakefileBuilder = new TargetMakefileBuilder(Makefile, fileHashCache, Logger);
+
+			GatherExtraGeneratedCPPFileTypes(Makefile, GlobalCompileEnvironment);
 
 			if (Rules.bUseSharedPCHs)
 			{
@@ -7612,6 +7615,25 @@ namespace UnrealBuildTool
 				}
 			}
 			return NewPathList;
+		}
+
+		private static void GatherExtraGeneratedCPPFileTypes(TargetMakefile Makefile, CppCompileEnvironment GlobalCompileEnvironment)
+		{
+			if (Makefile.EnabledUhtPlugins == null || Makefile.EnabledUhtPlugins.Length == 0)
+			{
+				return;
+			}
+
+			UhtTables Tables = new();
+			Tables.AddPlugins(Makefile.EnabledUhtPlugins.Select(x => x.FullName));
+
+			foreach (UhtExporter Exporter in Tables.ExporterTable)
+			{
+				if (Exporter.Options.HasAnyFlags(UhtExporterOptions.CompileOutput))
+				{
+					GlobalCompileEnvironment.ExtraGeneratedCPPFileTypes.AddRange(Exporter.CppFilters);
+				}
+			}
 		}
 	}
 }

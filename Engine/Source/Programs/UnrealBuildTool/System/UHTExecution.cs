@@ -646,8 +646,10 @@ namespace UnrealBuildTool
 					Info.GeneratedCPPFilenameBase = Path.Combine(GeneratedCodeDirectoryUHT.FullName, Info.ModuleName) + ".gen";
 					if (!Module.Rules.bUsePrecompiled)
 					{
+						List<FileItem> GeneratedCppFiles = [.. GetGeneratedFileNames(Info).Where(x => x.EndsWith(".gen.cpp", StringComparison.Ordinal)).Select(x => FileItem.GetItemByFileReference(FileReference.Combine(GeneratedCodeDirectoryUHT, x)))];
+
 						Module.GeneratedCppDirectories ??= [];
-						Module.GeneratedCppDirectories.Add(GeneratedCodeDirectoryUHT.FullName);
+						Module.GeneratedCppDirectories.Add(new(Info.GeneratedCodeDirectory, GeneratedCppFiles));
 					}
 
 					UObjectModules.Add(Info);
@@ -1226,27 +1228,33 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Returns the names of the files UnrealHeaderTool will write into a module's generated code directory.
+		/// </summary>
+		/// <param name="mi">Module to return the output file names for</param>
+		static List<string> GetGeneratedFileNames(UHTModuleInfo mi)
+		{
+			List<string> outputFiles = [];
+			outputFiles.Add(mi.ModuleName + ".init.gen.cpp");
+			outputFiles.Add(mi.ModuleName + "Classes.h");
+
+			foreach (FileItem? f in mi.PublicUObjectClassesHeaders.Concat(mi.PublicUObjectHeaders).Concat(mi.InternalUObjectHeaders).Concat(mi.PrivateUObjectHeaders))
+			{
+				string fileName = f.Location.GetFileNameWithoutExtension();
+				outputFiles.Add(fileName + ".generated.h");
+				outputFiles.Add(fileName + ".gen.cpp");
+			}
+
+			return outputFiles;
+		}
+
+		/// <summary>
 		/// Will prepopulate DirectoryInfo cache with files that will be written.
 		/// This can be combined with ExecuteHeaderToolIfNecessary and WaitForExecution.
 		/// </summary>
 		/// <param name="moduleInfos"></param>
 		public static void PrepopulateDirectoryCache(List<UHTModuleInfo> moduleInfos)
 		{
-			Parallel2.ForEach(moduleInfos, mi =>
-			{
-				List<string> outputFiles = [];
-				outputFiles.Add(mi.ModuleName + ".init.gen.cpp");
-				outputFiles.Add(mi.ModuleName + "Classes.h");
-
-				foreach (FileItem? f in mi.PublicUObjectClassesHeaders.Concat(mi.PublicUObjectHeaders).Concat(mi.InternalUObjectHeaders).Concat(mi.PrivateUObjectHeaders))
-				{
-					string fileName = f.Location.GetFileNameWithoutExtension();
-					outputFiles.Add(fileName + ".generated.h");
-					outputFiles.Add(fileName + ".gen.cpp");
-				}
-
-				mi.GeneratedCodeDirectory.PrepopulateCache(outputFiles);
-			});
+			Parallel2.ForEach(moduleInfos, mi => mi.GeneratedCodeDirectory.PrepopulateCache(GetGeneratedFileNames(mi)));
 		}
 
 		static UInt128 CalculateHash(UHTModuleInfo mi)

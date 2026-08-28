@@ -1416,7 +1416,8 @@ namespace UnrealBuildTool
 							// (subsets can cause end-user compilation errors, supersets cause packaging errors).
 							// Because of this, we need to wait for UHT to finish and reset the FileItem cache
 							// before moving on to makefile generation (which also generates receipts).
-							if (contextsForCodeGen.Any(c => c.bPrecompile))
+							// UHT plugin exporter output can only be found by scanning once UHT is done, so it needs the wait too.
+							if (contextsForCodeGen.Any(c => c.bPrecompile || c.Makefile.EnabledUhtPlugins?.Length > 0))
 							{
 								UEBuildTarget.WaitCodeGen(contextsForCodeGen, prefetchAfterReset: true);
 							}

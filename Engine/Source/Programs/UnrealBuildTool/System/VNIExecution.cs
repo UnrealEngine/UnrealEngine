@@ -160,8 +160,11 @@ namespace UnrealBuildTool
 						if (!Module.Rules.bUsePrecompiled)
 						{
 							// Add VNI folder
+							DirectoryItem GeneratedCodeDirectoryVNI = DirectoryItem.GetItemByDirectoryReference(Module.GeneratedCodeDirectoryVNI!);
+							List<FileItem> GeneratedCppFiles = Module.Rules.VerseEnableVNI ? [FileItem.GetItemByFileReference(FileReference.Combine(GeneratedCodeDirectoryVNI.Location, GetGeneratedFileName(Module.Name)))] : [];
+
 							Module.GeneratedCppDirectories ??= [];
-							Module.GeneratedCppDirectories.Add(Module.GeneratedCodeDirectoryVNI!.FullName);
+							Module.GeneratedCppDirectories.Add(new(GeneratedCodeDirectoryVNI, GeneratedCppFiles));
 						}
 					}
 					else
@@ -376,12 +379,18 @@ namespace UnrealBuildTool
 			return FileReference.Combine(BinariesDirectory, PlatformSubDir, ExecutableName);
 		}
 
+		/// <summary>
+		/// Returns the name of the file the VNI tool will write into a module's generated code directory.
+		/// </summary>
+		/// <param name="ModuleName">Module to return the output file name for</param>
+		static string GetGeneratedFileName(string ModuleName) => ModuleName + ".package.gen.cpp";
+
 		public static void PrepopulateDirectoryCache(TargetMakefile Makefile)
 		{
 			Parallel2.ForEach(Makefile.VNIModules, mi =>
 			{
 				DirectoryReference.CreateDirectory(mi.GeneratedCodeDirectory.Location);
-				mi.GeneratedCodeDirectory.PrepopulateCache(mi.EnableVNI ? [mi.ModuleName + ".package.gen.cpp"] : []);
+				mi.GeneratedCodeDirectory.PrepopulateCache(mi.EnableVNI ? [GetGeneratedFileName(mi.ModuleName)] : []);
 			});
 		}
 
