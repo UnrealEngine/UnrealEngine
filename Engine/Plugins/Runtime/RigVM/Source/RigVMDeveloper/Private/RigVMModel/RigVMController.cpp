@@ -13960,6 +13960,11 @@ FName URigVMController::AddExposedPin_Internal(const FName& InPinName, ERigVMPin
 	RefreshFunctionPins(EntryNode);
 	RefreshFunctionPins(ReturnNode);
 
+	if (Pin->IsExecuteContext())
+	{
+		MoveExecutePinToFront(LibraryNode, bSetupUndoRedo);
+	}
+
 	RefreshFunctionReferences(LibraryNode, bSetupUndoRedo, false);
 
 	if (bSetupUndoRedo)
@@ -14584,6 +14589,11 @@ bool URigVMController::ChangeExposedPinType_Internal(const FName& InPinName, con
 	// linked is orphaned with its link preserved; an unlinked one is rebuilt at the new type.
 	RefreshFunctionReferences(LibraryNode, bSetupUndoRedo, /*bLoadIfNecessary=*/false, /*bSetupOrphanPins=*/true);
 
+	if (bIsExecute)
+	{
+		MoveExecutePinToFront(LibraryNode, bSetupUndoRedo);
+	}
+
 	// Change pin types on input variable nodes
 	for (URigVMNode* Node : Graph->GetNodes())
 	{
@@ -14703,6 +14713,22 @@ bool URigVMController::SetExposedPinIndex(const FName& InPinName, int32 InNewInd
 	}
 
 	return true;
+}
+
+void URigVMController::MoveExecutePinToFront(URigVMLibraryNode* InLibraryNode, bool bSetupUndoRedo)
+{
+	if (InLibraryNode == nullptr || InLibraryNode->IsA<URigVMAggregateNode>())
+	{
+		return;
+	}
+
+	const URigVMPin* ExecutePin = InLibraryNode->FindExecutePin();
+	if (ExecutePin == nullptr || ExecutePin->GetPinIndex() == 0)
+	{
+		return;
+	}
+
+	(void)SetExposedPinIndex(ExecutePin->GetFName(), 0, bSetupUndoRedo);
 }
 
 bool URigVMController::MarkExposedPinAsInputVariable(const FName& InPinName, bool bDefinedAsExternalVariable, bool bSetupUndoRedo,
