@@ -3,16 +3,14 @@
 #include "ComponentVisualizers/DecalComponentVisualizer.h"
 
 #include "Components/DecalComponent.h"
-#include "DataStorage/Features.h"
 #include "DecalEntityComponent.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Entity.h"
 #include "Math/Axis.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneManagement.h"
 #include "ToolContextInterfaces.h"
 #include "TransformEntityComponent.h"
+#include "VisualizerRowUtils.h"
 
 namespace UE::InteractiveVisualizers::Entity
 {
@@ -33,19 +31,7 @@ FDecalComponentVisualizer::FDecalComponentVisualizer(UE::Editor::DataStorage::Ro
 
 verse::decal_component* FDecalComponentVisualizer::ResolveDecalComponent() const
 {
-	using namespace UE::Editor::DataStorage;
-
-	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (DataStorage == nullptr || !DataStorage->IsRowAvailable(Row))
-	{
-		return nullptr;
-	}
-
-	if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Row))
-	{
-		return Cast<verse::decal_component>(ObjectColumn->Object.Get());
-	}
-	return nullptr;
+	return UE::InteractiveVisualizers::ResolveObjectFromRow<verse::decal_component>(Row);
 }
 
 FTransform FDecalComponentVisualizer::GetWorldTransform(const verse::decal_component& Decal)
