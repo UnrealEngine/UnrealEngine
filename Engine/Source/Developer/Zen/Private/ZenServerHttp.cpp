@@ -155,7 +155,7 @@ namespace UE::Zen {
 
 		ContentLength = Buffer.GetSize();
 		curl_easy_setopt(Curl, CURLOPT_UPLOAD, 1L);
-		curl_easy_setopt(Curl, CURLOPT_INFILESIZE, ContentLength);
+		curl_easy_setopt(Curl, CURLOPT_INFILESIZE_LARGE, static_cast<curl_off_t>(ContentLength));
 		curl_easy_setopt(Curl, CURLOPT_READDATA, this);
 		curl_easy_setopt(Curl, CURLOPT_READFUNCTION, &FZenHttpRequest::FStatics::StaticReadFn);
 
@@ -241,7 +241,8 @@ namespace UE::Zen {
 		uint64 ContentLength = 0u;
 
 		curl_easy_setopt(Curl, CURLOPT_POST, 1L);
-		curl_easy_setopt(Curl, CURLOPT_POSTFIELDSIZE, Payload.GetSize());
+		// The non-_LARGE option reads a long, which is 32 bits on Windows and truncates bodies over 2 GiB
+		curl_easy_setopt(Curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(Payload.GetSize()));
 		curl_easy_setopt(Curl, CURLOPT_READDATA, this);
 		curl_easy_setopt(Curl, CURLOPT_READFUNCTION, &FZenHttpRequest::FStatics::StaticReadFn);
 
