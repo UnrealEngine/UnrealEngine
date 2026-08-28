@@ -3082,7 +3082,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 
 		TSharedPtr<SWidget> NameWidget;
 		TSharedPtr<SWidget> ValueWidget;
-		Row->GetDefaultWidgets(NameWidget, ValueWidget, /*bAddWidgetDecoration*/true);
+		Row->GetDefaultWidgets(NameWidget, ValueWidget, /*bAddWidgetDecoration*/false);
 
 		Row->CustomWidget(/*bShowChildren*/true)
 			.NameContent()
