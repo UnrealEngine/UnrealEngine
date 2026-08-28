@@ -234,7 +234,7 @@ namespace UE::Slate::Helpers
 	/**
 	 * Whether the current KeyEvent and SelectionMode matches the requirements for the Select All action
 	 */
-	static bool IsSelectAllListEvent(const FKeyEvent& InKeyEvent, ESelectionMode::Type ListSelectionMode)
+	inline bool IsSelectAllListEvent(const FKeyEvent& InKeyEvent, ESelectionMode::Type ListSelectionMode)
 	{
 		return (!InKeyEvent.IsShiftDown() && !InKeyEvent.IsAltDown() && InKeyEvent.IsControlDown() 
 			&& InKeyEvent.GetKey() == EKeys::A) && ListSelectionMode == ESelectionMode::Multi;

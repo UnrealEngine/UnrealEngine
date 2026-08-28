@@ -12,9 +12,9 @@ class FRadianceCacheState;
 namespace LumenRadianceCache
 {
 	// Must match RadianceCacheCommon.ush
-	static constexpr int32 MaxClipmaps = 6;
+	inline constexpr int32 MaxClipmaps = 6;
 
-	static constexpr int32 MinRadianceProbeResolution = 8;
+	inline constexpr int32 MinRadianceProbeResolution = 8;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FRadianceCacheInputs, )
 		SHADER_PARAMETER(float, ReprojectionRadiusScale)

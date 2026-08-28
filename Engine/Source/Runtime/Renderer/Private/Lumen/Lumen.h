@@ -42,19 +42,19 @@ enum class ELumenFinalGatherMethod
 namespace Lumen
 {
 	// Must match usf
-	constexpr uint32 PhysicalPageSize = 128;
-	constexpr uint32 VirtualPageSize = PhysicalPageSize - 1; // 0.5 texel border around page
-	constexpr uint32 MinCardResolution = 8;
-	constexpr uint32 MinResLevel = 3; // 2^3 = MinCardResolution
-	constexpr uint32 MaxResLevel = 11; // 2^11 = 2048 texels
-	constexpr uint32 SubAllocationResLevel = 7; // log2(PHYSICAL_PAGE_SIZE)
-	constexpr uint32 NumResLevels = MaxResLevel - MinResLevel + 1;
-	constexpr uint32 MaxMipSizeInPages = 1u << (MaxResLevel - SubAllocationResLevel);
-	constexpr uint32 CardTileSize = 8;
-	constexpr uint32 CardTileShadowDownsampleFactorDwords = 8;
-	constexpr uint32 NumDistanceBuckets = 16;
+	inline constexpr uint32 PhysicalPageSize = 128;
+	inline constexpr uint32 VirtualPageSize = PhysicalPageSize - 1; // 0.5 texel border around page
+	inline constexpr uint32 MinCardResolution = 8;
+	inline constexpr uint32 MinResLevel = 3; // 2^3 = MinCardResolution
+	inline constexpr uint32 MaxResLevel = 11; // 2^11 = 2048 texels
+	inline constexpr uint32 SubAllocationResLevel = 7; // log2(PHYSICAL_PAGE_SIZE)
+	inline constexpr uint32 NumResLevels = MaxResLevel - MinResLevel + 1;
+	inline constexpr uint32 MaxMipSizeInPages = 1u << (MaxResLevel - SubAllocationResLevel);
+	inline constexpr uint32 CardTileSize = 8;
+	inline constexpr uint32 CardTileShadowDownsampleFactorDwords = 8;
+	inline constexpr uint32 NumDistanceBuckets = 16;
 
-	constexpr float MaxTraceDistance = 0.5f * UE_OLD_WORLD_MAX;
+	inline constexpr float MaxTraceDistance = 0.5f * UE_OLD_WORLD_MAX;
 
 	enum class ETracingPermutation
 	{

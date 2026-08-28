@@ -16,7 +16,7 @@ class FSceneView;
 class FMeshDrawSingleShaderBindings;
 class FPlanarReflectionSceneProxy;
 
-const int32 GPlanarReflectionUniformMaxReflectionViews = 2;
+inline constexpr int32 GPlanarReflectionUniformMaxReflectionViews = 2;
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPlanarReflectionUniformParameters, )
 	SHADER_PARAMETER(FVector4f, ReflectionPlane)

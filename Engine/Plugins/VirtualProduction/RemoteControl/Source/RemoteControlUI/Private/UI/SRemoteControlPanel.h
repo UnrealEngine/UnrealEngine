@@ -429,7 +429,7 @@ private:
 	/** Holds the class picker used to expose all actors of class. */
 	TSharedPtr<SClassViewer> ClassPicker;
 	/** Holds the field's details. */
-	TSharedPtr<class IStructureDetailsView> EntityDetailsView;
+	TSharedPtr<IStructureDetailsView> EntityDetailsView;
 	/** Wrapper widget for entity details view. */
 	TSharedPtr<SBorder> WrappedEntityDetailsView;
 	/** Holds the field's protocol details. */

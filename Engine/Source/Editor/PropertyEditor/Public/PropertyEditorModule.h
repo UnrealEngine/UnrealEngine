@@ -20,6 +20,7 @@ class IPropertyHandle;
 class IPropertyTable;
 class IPropertyTableCellPresenter;
 class ISinglePropertyView;
+class IStructureDetailsView;
 class SDetailsView;
 class SPropertyTreeViewImpl;
 class SSingleProperty;
@@ -373,7 +374,7 @@ public:
  	 * @param DetailsViewArgs		The struct containing all the user definable details view arguments
 	 * @return The new detail view
 	 */
-	virtual TSharedRef<class IDetailsView> CreateDetailView( const struct FDetailsViewArgs& DetailsViewArgs );
+	virtual TSharedRef<IDetailsView> CreateDetailView( const struct FDetailsViewArgs& DetailsViewArgs );
 
 	/**
 	 * Find an existing detail view
@@ -381,7 +382,7 @@ public:
  	 * @param ViewIdentifier	The name of the details view to find
 	 * @return The existing detail view, or null if it wasn't found
 	 */
-	virtual TSharedPtr<class IDetailsView> FindDetailView( const FName ViewIdentifier ) const;
+	virtual TSharedPtr<IDetailsView> FindDetailView( const FName ViewIdentifier ) const;
 
 	/**
 	 *  Convenience method for creating a new floating details window (a details view with its own top level window)
@@ -400,7 +401,7 @@ public:
 	 * @param InitParams		Optional init params for a single property
 	 * @return The new property if valid or null
 	 */
-	virtual TSharedPtr<class ISinglePropertyView> CreateSingleProperty( UObject* InObject, FName InPropertyName, const struct FSinglePropertyParams& InitParams );
+	virtual TSharedPtr<ISinglePropertyView> CreateSingleProperty( UObject* InObject, FName InPropertyName, const struct FSinglePropertyParams& InitParams );
 
 	/**
 	 * Creates a standalone widget for a single struct property
@@ -410,10 +411,10 @@ public:
 	 * @param InitParams		Optional init params for a single property
 	 * @return The new property if valid or null
 	 */
-	virtual TSharedPtr<class ISinglePropertyView> CreateSingleProperty(const TSharedPtr<class IStructureDataProvider>& InStruct, FName InPropertyName, const struct FSinglePropertyParams& InitParams);
+	virtual TSharedPtr<ISinglePropertyView> CreateSingleProperty(const TSharedPtr<class IStructureDataProvider>& InStruct, FName InPropertyName, const struct FSinglePropertyParams& InitParams);
 
-	virtual TSharedRef<class IStructureDetailsView> CreateStructureDetailView(const struct FDetailsViewArgs& DetailsViewArgs, const FStructureDetailsViewArgs& StructureDetailsViewArgs, TSharedPtr<class FStructOnScope> StructData, const FText& CustomName = FText::GetEmpty());
-	virtual TSharedRef<class IStructureDetailsView> CreateStructureProviderDetailView(const FDetailsViewArgs& DetailsViewArgs, const FStructureDetailsViewArgs& StructureDetailsViewArgs, TSharedPtr<IStructureDataProvider> StructProvider, const FText& CustomName = FText::GetEmpty());
+	virtual TSharedRef<IStructureDetailsView> CreateStructureDetailView(const struct FDetailsViewArgs& DetailsViewArgs, const FStructureDetailsViewArgs& StructureDetailsViewArgs, TSharedPtr<class FStructOnScope> StructData, const FText& CustomName = FText::GetEmpty());
+	virtual TSharedRef<IStructureDetailsView> CreateStructureProviderDetailView(const FDetailsViewArgs& DetailsViewArgs, const FStructureDetailsViewArgs& StructureDetailsViewArgs, TSharedPtr<IStructureDataProvider> StructProvider, const FText& CustomName = FText::GetEmpty());
 
 	virtual TSharedRef<class IPropertyRowGenerator> CreatePropertyRowGenerator(const struct FPropertyRowGeneratorArgs& InArgs);
 
@@ -490,14 +491,14 @@ private:
 	 */
 	virtual TSharedRef<SPropertyTreeViewImpl> CreatePropertyView( UObject* InObject, bool bAllowFavorites, bool bIsLockable, bool bHiddenPropertyVisibility, bool bAllowSearch, bool ShowTopLevelNodes, FNotifyHook* InNotifyHook, float InNameColumnWidth, FOnPropertySelectionChanged OnPropertySelectionChanged, FOnPropertyClicked OnPropertyMiddleClicked, FConstructExternalColumnHeaders ConstructExternalColumnHeaders, FConstructExternalColumnCell ConstructExternalColumnCell );
 
-	virtual TSharedRef<class IStructureDetailsView> CreateStructureDetailView(const struct FDetailsViewArgs& DetailsViewArgs, const FStructureDetailsViewArgs& StructureDetailsViewArgs, const FText& CustomName = FText::GetEmpty());
+	virtual TSharedRef<IStructureDetailsView> CreateStructureDetailView(const struct FDetailsViewArgs& DetailsViewArgs, const FStructureDetailsViewArgs& StructureDetailsViewArgs, const FText& CustomName = FText::GetEmpty());
 
 	TSharedPtr<FAssetThumbnailPool> GetThumbnailPool();
 
 	void GetAllSectionsHelper(const UStruct* Struct, TArray<TSharedPtr<FPropertySection>>& OutSections, TSet<const UStruct*>& ProcessedStructs) const;
 	void FindSectionsForCategoryHelper(const UStruct* Struct, FName CategoryName, TArray<TSharedPtr<FPropertySection>>& OutSections, TSet<const UStruct*>& SearchedStructs) const;
 
-	TSharedPtr<class ISinglePropertyView> CreateSinglePropertyImpl(UObject* InObject, const TSharedPtr<IStructureDataProvider>& InStruct, FName InPropertyName, const struct FSinglePropertyParams& InitParams);
+	TSharedPtr<ISinglePropertyView> CreateSinglePropertyImpl(UObject* InObject, const TSharedPtr<IStructureDataProvider>& InStruct, FName InPropertyName, const struct FSinglePropertyParams& InitParams);
 	void CompactSinglePropertyViewArray();
 
 	/** Register Menu extension points */

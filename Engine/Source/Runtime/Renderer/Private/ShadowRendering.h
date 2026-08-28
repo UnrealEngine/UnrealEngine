@@ -107,7 +107,7 @@ namespace Nanite
 namespace ShadowRendering
 {
 	// Use Shadow stencil mask is set to 0x07u instead of 0xFF so that that highest bit can be used for Substrate classification without clearing the stencil bit for pre-shadow/per-object static shadow mask
-	constexpr uint32 ShadowStencilMask = 0x07u;
+	inline constexpr uint32 ShadowStencilMask = 0x07u;
 };
 
 DECLARE_GPU_DRAWCALL_STAT_NAMED_EXTERN(ShadowDepths, TEXT("Shadow Depths"));

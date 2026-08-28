@@ -47,11 +47,11 @@ enum EDistanceFieldPrimitiveType
 };
 
 // Must match equivalent shader defines
-static const int32 GDistanceFieldObjectDataStride = 10;
-static const int32 GDistanceFieldObjectBoundsStride = 3;
+inline constexpr int32 GDistanceFieldObjectDataStride = 10;
+inline constexpr int32 GDistanceFieldObjectBoundsStride = 3;
 
-static const int32 GHeightFieldObjectDataStride = 7;
-static const int32 GHeightFieldObjectBoundsStride = 3;
+inline constexpr int32 GHeightFieldObjectDataStride = 7;
+inline constexpr int32 GHeightFieldObjectBoundsStride = 3;
 
 class FDistanceFieldObjectBuffers
 {
@@ -102,7 +102,7 @@ END_SHADER_PARAMETER_STRUCT()
 
 namespace DistanceField
 {
-	constexpr uint32 MinPrimitiveModifiedBoundsAllocation = 1024;
+	inline constexpr uint32 MinPrimitiveModifiedBoundsAllocation = 1024;
 };
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDistanceFieldCulledObjectBufferParameters, )

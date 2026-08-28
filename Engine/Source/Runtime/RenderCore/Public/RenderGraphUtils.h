@@ -333,7 +333,7 @@ RENDERCORE_API FRDGTextureMSAA CreateTextureMSAA(
 namespace FComputeShaderUtils
 {
 	/** Ideal size of group size 8x8 to occupy at least an entire wave on GCN, two warp on Nvidia. */
-	static constexpr int32 kGolden2DGroupSize = 8;
+	inline constexpr int32 kGolden2DGroupSize = 8;
 
 	/** Compute the number of groups to dispatch. */
 	inline FIntVector GetGroupCount(const int32 ThreadCount, const int32 GroupSize)
@@ -377,7 +377,7 @@ namespace FComputeShaderUtils
 	 * for mobile (GLES 3.1). For PC (with ~64k groups / dimension) this yields ~8M groups (500M threads @ group size 64) before even wrapping into Z.
 	 * NOTE: this value must match WRAPPED_GROUP_STRIDE in ComputeShaderUtils.ush
 	 */
-	static constexpr int32 WrappedGroupStride = 128;
+	inline constexpr int32 WrappedGroupStride = 128;
 
 	/**
 	 * Wrapping number of groups to Y and Z dimension if X group count overflows GRHIMaxDispatchThreadGroupsPerDimension.

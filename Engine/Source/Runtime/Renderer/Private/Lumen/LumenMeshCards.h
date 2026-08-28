@@ -20,7 +20,7 @@ class FMeshCardsBuildData;
 
 namespace Lumen
 {
-	constexpr uint32 NumAxisAlignedDirections = 6;
+	inline constexpr uint32 NumAxisAlignedDirections = 6;
 
 	void UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneViewFamily& ViewFamily, FScene* Scene);
 };

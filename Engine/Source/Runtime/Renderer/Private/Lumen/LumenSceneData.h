@@ -82,7 +82,7 @@ END_SHADER_PARAMETER_STRUCT()
 
 namespace Lumen
 {
-	constexpr uint32 FeedbackBufferElementStride = 2;
+	inline constexpr uint32 FeedbackBufferElementStride = 2;
 
 	uint32 GetFeedbackBufferSize(const FViewFamilyInfo& ViewFamily);
 	uint32 GetCompactedFeedbackBufferSize();

@@ -11,6 +11,7 @@
 #include "InterchangeImportPresetCustomizations.generated.h"
 
 class IDetailLayoutBuilder;
+class IStructureDetailsView;
 class UInterchangeImportPresetAsset;
 class UInterchangePipelineBase;
 struct FAssetData;
@@ -137,7 +138,7 @@ namespace UE::Interchange::PresetAsset
 	private:
 		TSharedPtr<IPropertyHandle> ValueHandle;
 		TSharedPtr<FStructOnScope> StructScope;
-		TSharedPtr<class IStructureDetailsView> StructureDetailsView;
+		TSharedPtr<IStructureDetailsView> StructureDetailsView;
 
 		bool bModified = false;
 	};

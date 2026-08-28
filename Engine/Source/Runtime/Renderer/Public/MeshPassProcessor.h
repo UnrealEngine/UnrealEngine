@@ -1681,7 +1681,7 @@ struct FMeshDrawCommandCullingPayload
 	}
 };
 
-static FMeshDrawCommandCullingPayload CreateCullingPayload(FMeshBatch const& MeshBatch, FMeshBatchElement const& MeshBatchElement)
+inline FMeshDrawCommandCullingPayload CreateCullingPayload(FMeshBatch const& MeshBatch, FMeshBatchElement const& MeshBatchElement)
 {
 	FMeshDrawCommandCullingPayload CullingPayload;
 	CullingPayload.LodIndex = MeshBatch.LODIndex;

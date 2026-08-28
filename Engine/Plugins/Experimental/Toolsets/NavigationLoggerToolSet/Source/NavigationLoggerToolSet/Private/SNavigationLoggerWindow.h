@@ -6,6 +6,8 @@
 #include "Widgets/Views/SHeaderRow.h"
 #include "NavLogTypes.h"
 
+class FStructOnScope;
+class IStructureDetailsView;
 class ITableRow;
 class STableViewBase;
 struct FSlateIcon;
@@ -61,7 +63,7 @@ private:
 	int64 LastSeenSeq = -1;
 	int64 LastNextSeq = -1;   // last recorder GetNextSeq() we processed (change/reset detection)
 	TSharedPtr<SListView<FEntryPtr>> ListView;
-	TSharedPtr<class SHeaderRow> HeaderRow;
+	TSharedPtr<SHeaderRow> HeaderRow;
 	FName SortColumn = FName("Seq");
 	bool bSortAscending = true;
 	double BaseTimeSeconds = 0.0;
@@ -79,6 +81,6 @@ private:
 	FNavLogRecord SelectedRecord;
 	bool bHasSelected = false;
 
-	TSharedPtr<class IStructureDetailsView> DetailsView;
-	TSharedPtr<class FStructOnScope> DetailStruct;
+	TSharedPtr<IStructureDetailsView> DetailsView;
+	TSharedPtr<FStructOnScope> DetailStruct;
 };

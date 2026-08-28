@@ -35,7 +35,7 @@ public:
 	UE_API void OnToolChanged(FCurveEditorToolID NewToolId);
 
 	/** The details view for tool properties */
-	TSharedPtr<class IStructureDetailsView> GetStructureDetailsView() const { return DetailsView; }
+	TSharedPtr<IStructureDetailsView> GetStructureDetailsView() const { return DetailsView; }
 
 private:
 

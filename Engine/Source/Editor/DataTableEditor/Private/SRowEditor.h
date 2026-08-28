@@ -29,9 +29,11 @@
 
 class FProperty;
 class FStructOnScope;
+class IStructureDetailsView;
 class SWidget;
 class UDataTable;
 class UScriptStruct;
+class UUserDefinedStruct;
 struct FPropertyChangedEvent;
 
 DECLARE_DELEGATE_OneParam(FOnRowModified, FName /*Row name*/);
@@ -54,8 +56,8 @@ public:
 	virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged ) override;
 
 	// INotifyOnStructChanged
-	virtual void PreChange(const class UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
-	virtual void PostChange(const class UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
+	virtual void PreChange(const UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
+	virtual void PostChange(const UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
 
 	// INotifyOnDataTableChanged
 	virtual void PreChange(const UDataTable* Changed, FDataTableEditorUtils::EDataTableChangeInfo Info) override;
@@ -68,7 +70,7 @@ protected:
 	TArray<TSharedPtr<FName>> CachedRowNames;
 	TSharedPtr<FStructOnScope> CurrentRow;
 	TSoftObjectPtr<UDataTable> DataTable; // weak obj ptr couldn't handle reimporting
-	TSharedPtr<class IStructureDetailsView> StructureDetailsView;
+	TSharedPtr<IStructureDetailsView> StructureDetailsView;
 	TSharedPtr<FName> SelectedName;
 	TSharedPtr<SComboBox<TSharedPtr<FName>>> RowComboBox;
 

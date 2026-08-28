@@ -13,16 +13,16 @@ namespace HybridIndirectLighting
 {
 
 /** Size of the interleaving tile, 4x4. */
-constexpr int32 kInterleavingTileSize = 4;
+inline constexpr int32 kInterleavingTileSize = 4;
 
 /** Total number of bucked used to interleave. */
-constexpr int32 kInterleavingBucketCount = kInterleavingTileSize * kInterleavingTileSize;
+inline constexpr int32 kInterleavingBucketCount = kInterleavingTileSize * kInterleavingTileSize;
 
 /** Maximum number of rays that can be shot per ray tracing pixel. */
-constexpr int32 kMaxRayPerPixel = 8;
+inline constexpr int32 kMaxRayPerPixel = 8;
 
 /** Maximum resolution of rays ray tracing pixel 8192x8192. */
-constexpr int32 kMaxTracingResolution = 8192;
+inline constexpr int32 kMaxTracingResolution = 8192;
 
 
 /** Shader parameter structure shared across all indirect diffuse technics. */

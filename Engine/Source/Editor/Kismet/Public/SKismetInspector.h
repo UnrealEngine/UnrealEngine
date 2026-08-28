@@ -198,7 +198,7 @@ protected:
 	TSharedPtr<FStructOnScope> StructToDisplay;
 
 	/* Sturct Detail View */
-	TSharedPtr<class IStructureDetailsView> StructureDetailsView;
+	TSharedPtr<IStructureDetailsView> StructureDetailsView;
 
 	/** Update the inspector window to show information on the single struct */
 	UE_API void UpdateFromSingleStruct(const TSharedPtr<FStructOnScope>& InStructToDisplay);

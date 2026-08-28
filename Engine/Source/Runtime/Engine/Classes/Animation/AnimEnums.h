@@ -89,4 +89,4 @@ enum class EAnimationPoseFormatType : uint8
 };
 
 // How many animation pose formats are supported, @see EAnimationPoseFormatType
-static constexpr uint32 NUM_ANIMATION_POSE_FORMAT_TYPES = 2;
+inline constexpr uint32 NUM_ANIMATION_POSE_FORMAT_TYPES = 2;

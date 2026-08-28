@@ -109,6 +109,7 @@ public:
 
 	UE_API virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
 
+	UE_DEPRECATED_OVERRIDE(5.8, "This method is no longer supported.")
 	UE_API virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) override;
 
 	/**
