@@ -143,14 +143,16 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 	const TArray<FString> ArgsAtZero = { TEXT("-SomeSuiteFlag"), FString() };
 	const TArray<FString> ArgsAtOne = { FString(), TEXT("-SomeSuiteFlag") };
 
+	const FGuid ServerFlagGuid = UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs);
+
 	AssertTrue(TEXT("All-empty extra args leave the claim identity unchanged"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), NoClientArgs) == BaseGuid);
-	AssertTrue(TEXT("Extra server args change the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs) != BaseGuid);
+	AssertTrue(TEXT("Extra server args change the claim identity"), ServerFlagGuid != BaseGuid);
 	AssertTrue(TEXT("Extra client args change the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero) != BaseGuid);
 	AssertTrue(TEXT("Moving extra args to another client changes the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero) != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtOne));
 	AssertTrue(TEXT("Extra args at a non-zero client index alone change the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtOne) != BaseGuid);
 	AssertTrue(TEXT("Different extra-arg content produces a different claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-FlagA"), NoClientArgs) != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-FlagB"), NoClientArgs));
-	AssertTrue(TEXT("Server and client extra args with the same content fold differently"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs) != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero));
-	AssertTrue(TEXT("Extra-args folding is deterministic"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs) == UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs));
+	AssertTrue(TEXT("Server and client extra args with the same content fold differently"), ServerFlagGuid != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero));
+	AssertTrue(TEXT("Extra-args folding is deterministic"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs) == ServerFlagGuid);
 
 	const UModularTestSuite* HooksSuite = GetDefault<UMTFAcc_SuiteHooks_Suite>();
 
