@@ -8,6 +8,7 @@
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
+#include "Particles/ParticleModuleRequired.h"
 
 class FCascadeLifetimeConverter : public IFXModuleConverter
 {
@@ -30,9 +31,11 @@ public:
 		UDistribution* LifetimeDistribution = Module->Lifetime.Distribution;
 		if (DistributionAlwaysEqualsFloat(LifetimeDistribution, 0.0f))
 		{
-			// Special case: a lifetime of 0 means infinite lifetime.
+			// A Cascade lifetime of 0 means immortal. Only let Niagara reap them on deactivate when the source emitter
+			// set bKillOnDeactivate; otherwise they must persist, matching Cascade (an immortal emitter never completes).
+			const bool bKillOnDeactivate = Args.RequiredModule != nullptr && Args.RequiredModule->bKillOnDeactivate;
 			ParticleStateScript->SetParameter(TEXT("Kill Particles When Lifetime Has Elapsed"), CreateScriptInputBool(false));
-			ParticleStateScript->SetParameter(TEXT("Let Infinitely Lived Particles Die When Emitter Deactivates"), CreateScriptInputBool(true));
+			ParticleStateScript->SetParameter(TEXT("Let Infinitely Lived Particles Die When Emitter Deactivates"), CreateScriptInputBool(bKillOnDeactivate));
 			return;
 		}
 

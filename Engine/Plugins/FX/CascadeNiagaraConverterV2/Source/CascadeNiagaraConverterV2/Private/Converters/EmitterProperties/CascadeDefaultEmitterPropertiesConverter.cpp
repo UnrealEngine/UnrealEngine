@@ -8,51 +8,7 @@
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/ParticleEmitter.h"
-#include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
-#include "Particles/Lifetime/ParticleModuleLifetime.h"
-#include "Particles/Spawn/ParticleModuleSpawn.h"
-#include "Particles/Spawn/ParticleModuleSpawnBase.h"
-
-namespace
-{
-	using namespace CascadeConv;
-
-	// Cascade lifetime 0 (or no Lifetime module) means particles never die on their own.
-	bool EmitterHasInfiniteLifetimeParticles(UParticleLODLevel* Lod)
-	{
-		for (UParticleModule* Module : Lod->Modules)
-		{
-			UParticleModuleLifetime* Lifetime = Cast<UParticleModuleLifetime>(Module);
-			if (Lifetime != nullptr && Lifetime->bEnabled && !DistributionAlwaysEqualsFloat(Lifetime->Lifetime.Distribution, 0.0f))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
-	// True if the emitter spawns continuously (non-zero rate or a spawn-per-unit style module). Bursts are excluded: under a
-	// single infinite-duration loop a burst still fires once, matching Cascade; only continuous spawning keeps going forever.
-	bool EmitterHasContinuousSpawning(UParticleLODLevel* Lod)
-	{
-		if (UParticleModuleSpawn* Spawn = Lod->SpawnModule)
-		{
-			if (Spawn->bEnabled && !DistributionAlwaysEqualsFloat(Spawn->Rate.Distribution, 0.0f))
-			{
-				return true;
-			}
-		}
-		for (UParticleModule* Module : Lod->Modules)
-		{
-			if (Module != nullptr && Module->bEnabled && Module->IsA<UParticleModuleSpawnBase>())
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-}
 
 class FCascadeDefaultEmitterPropertiesConverter : public IFXEmitterPropertiesConverter
 {
@@ -91,22 +47,12 @@ public:
 
 		EmitterStateScript->SetParameter(TEXT("Life Cycle Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_EmitterLifeCycleMode, TEXT("Self")));
 
-		if (Required->bKillOnCompleted)
-		{
-			EmitterStateScript->SetParameter(TEXT("Inactive Response"), CreateScriptInputEnum(CascadeConvPaths::Enum_InactiveMode, TEXT("Kill (Emitter and Particles Die Immediately)")));
-		}
-		else
-		{
-			EmitterStateScript->SetParameter(TEXT("Inactive Response"), CreateScriptInputEnum(CascadeConvPaths::Enum_InactiveMode, TEXT("Complete (Let Particles Finish then Kill Emitter)")));
-		}
+		// Always "Complete", never "Kill", even when bKillOnCompleted is set: in Cascade completion needs zero active
+		// particles first (bKillOnCompleted only frees the already-empty emitter), so it never truncates live particles.
+		// Kill would cut them off at loop end, and Complete also keeps immortal particles until the system dies.
+		EmitterStateScript->SetParameter(TEXT("Inactive Response"), CreateScriptInputEnum(CascadeConvPaths::Enum_InactiveMode, TEXT("Complete (Let Particles Finish then Kill Emitter)")));
 
 		const int32 NumEmitterLoops = Required->EmitterLoops;
-
-		// A once-looping emitter with infinite-lifetime particles set to kill-and-clear would kill those particles when its
-		// single loop ends; Cascade keeps them until the system dies. Give the single loop an infinite duration so it only ends with the system.
-		UParticleLODLevel* Lod = CascadeEmitter->GetLODLevel(0);
-		const bool bForceInfiniteForImmortalParticles = NumEmitterLoops == 1 && Required->bKillOnCompleted
-			&& Lod != nullptr && EmitterHasInfiniteLifetimeParticles(Lod);
 
 		if (NumEmitterLoops == 0)
 		{
@@ -115,16 +61,6 @@ public:
 		else if (NumEmitterLoops == 1)
 		{
 			EmitterStateScript->SetParameter(TEXT("Loop Behavior"), CreateScriptInputEnum(CascadeConvPaths::Enum_EmitterStateOptions, TEXT("Once")));
-
-			if (bForceInfiniteForImmortalParticles)
-			{
-				EmitterStateScript->SetParameter(TEXT("Loop Duration Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_InfiniteLoopDuration, TEXT("Infinite")));
-
-				if (EmitterHasContinuousSpawning(Lod))
-				{
-					Emitter->Log(TEXT("Once-looping emitter with infinite-lifetime particles (kill-and-clear) was given an infinite loop duration so particles persist until the system dies. It spawns continuously, so it will keep spawning for the system's lifetime rather than Cascade's single loop duration — review the spawn settings."), ENiagaraMessageSeverity::Warning);
-				}
-			}
 		}
 		else
 		{
