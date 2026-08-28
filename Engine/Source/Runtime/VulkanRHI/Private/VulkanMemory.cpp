@@ -6,6 +6,7 @@
 
 #include "VulkanRHIPrivate.h"
 #include "VulkanMemory.h"
+#include "VulkanPoolAllocator.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformStackWalk.h"
@@ -28,6 +29,8 @@ THIRD_PARTY_INCLUDES_END
 // This 'frame number' should only be used for the deletion queue
 uint32 GVulkanRHIDeletionFrameNumber = 0;
 
+extern int32 GVulkanPoolDefragMaxCopySizePerFrame;
+extern int32 GVulkanUsePoolAllocator;
 
 int32 GVulkanNumFramesToWaitForResourceDelete = 0;
 static FAutoConsoleVariableRef CVarVulkanNumFramesToWaitForResourceDelete(
@@ -317,6 +320,16 @@ static FAutoConsoleVariableRef CVarForceCoherentOperations(
 constexpr int32 GForceCoherent = 0;
 #endif
 
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+static int32 GVulkanPoolAllocatorPoolSizeKB = 0;
+static FAutoConsoleVariableRef CVarVulkanPoolAllocatorPoolSizeKB(
+	TEXT("r.Vulkan.PoolAllocator.PoolSizeKB"),
+	GVulkanPoolAllocatorPoolSizeKB,
+	TEXT("Non-shipping only. When > 0, overrides every pool's size (in KB) so a modest working set spans many pools, exercising pool creation and release without allocating hundreds of MB (default: 0, meaning use the configured size)."),
+	ECVF_ReadOnly
+);
+#endif
+
 
 FVulkanTrackInfo::FVulkanTrackInfo()
 	: Data(0)
@@ -400,32 +413,6 @@ namespace VulkanRHI
 	struct FVulkanMemoryBucket
 	{
 		TArray<FVulkanMemoryAllocation> Allocations;
-	};
-
-	struct FResourceHeapStats
-	{
-		uint64 BufferAllocations = 0;
-		uint64 ImageAllocations = 0;
-		uint64 UsedImageMemory = 0;
-		uint64 UsedBufferMemory = 0;
-		uint64 TotalMemory = 0;
-		uint64 Pages = 0;
-		uint64 ImagePages = 0;
-		uint64 BufferPages = 0;
-		VkMemoryPropertyFlags MemoryFlags = (VkMemoryPropertyFlags)0;
-
-		FResourceHeapStats& operator += (const FResourceHeapStats& Other)
-		{
-			BufferAllocations += Other.BufferAllocations;
-			ImageAllocations += Other.ImageAllocations;
-			UsedImageMemory += Other.UsedImageMemory;
-			UsedBufferMemory += Other.UsedBufferMemory;
-			TotalMemory += Other.TotalMemory;
-			Pages += Other.Pages;
-			ImagePages += Other.ImagePages;
-			BufferPages += Other.BufferPages;
-			return *this;
-		}
 	};
 
 	template<typename Callback>
@@ -2255,7 +2242,315 @@ namespace VulkanRHI
 				}
 			}
 		}
+
+		// Needs the heaps above: pool sizing mirrors the page sizes they were built with.
+		InitPoolAllocators();
 	}
+
+	// Vulkan reports image alignment per resource, but FRHIMemoryPool takes a single alignment per pool.
+	// Probing representative images covers the common cases; anything stricter is declined by
+	// FVulkanPoolAllocator::TryAllocate and falls back to the legacy heaps.
+	static uint32 ProbeImagePoolAlignment(FVulkanDevice& InDevice)
+	{
+		uint32 Alignment = 1;
+
+		auto ProbeImage = [&InDevice, &Alignment](VkFormat InFormat, VkImageUsageFlags InUsage)
+		{
+			VkImageCreateInfo ImageCreateInfo;
+			ZeroVulkanStruct(ImageCreateInfo, VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+			ImageCreateInfo.imageType = VK_IMAGE_TYPE_2D;
+			ImageCreateInfo.format = InFormat;
+			ImageCreateInfo.extent.width = 4;
+			ImageCreateInfo.extent.height = 4;
+			ImageCreateInfo.extent.depth = 1;
+			ImageCreateInfo.mipLevels = 1;
+			ImageCreateInfo.arrayLayers = 1;
+			ImageCreateInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+			ImageCreateInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+			ImageCreateInfo.usage = InUsage;
+			ImageCreateInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+			ImageCreateInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+			VkImage Image = VK_NULL_HANDLE;
+			if (VulkanRHI::vkCreateImage(InDevice.GetHandle(), &ImageCreateInfo, VULKAN_CPU_ALLOCATOR, &Image) != VK_SUCCESS)
+			{
+				return;
+			}
+
+			VkMemoryRequirements MemoryRequirements;
+			VulkanRHI::vkGetImageMemoryRequirements(InDevice.GetHandle(), Image, &MemoryRequirements);
+			Alignment = FMath::Max(Alignment, (uint32)MemoryRequirements.alignment);
+
+			VulkanRHI::vkDestroyImage(InDevice.GetHandle(), Image, VULKAN_CPU_ALLOCATOR);
+		};
+
+		ProbeImage(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+		ProbeImage(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+		ProbeImage(VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+
+		return Alignment;
+	}
+
+	// bufferImageGranularity deliberately plays no part: buffers and images never share a pool, because
+	// the config rows keep them apart.
+	static uint32 GetBufferPoolAlignment(FVulkanDevice& InDevice)
+	{
+		const VkPhysicalDeviceLimits& Limits = InDevice.GetLimits();
+
+		VkDeviceSize Alignment = FMath::Max3(Limits.minUniformBufferOffsetAlignment, Limits.minStorageBufferOffsetAlignment, Limits.minTexelBufferOffsetAlignment);
+		Alignment = FMath::Max(Alignment, Limits.nonCoherentAtomSize);
+
+		return FMath::Max((uint32)Alignment, 256u);
+	}
+
+	uint64 FMemoryManager::GetPoolSizeForMemoryType(uint32 InMemoryTypeIndex, bool bInIsImage) const
+	{
+		// The upload and download heaps are built with an explicit page size override; mirroring it keeps
+		// staging memory on the same smaller pages it uses today.
+		const FVulkanResourceHeap* Heap = ResourceTypeHeaps[InMemoryTypeIndex];
+		if (Heap != nullptr && Heap->OverridePageSize != 0)
+		{
+			return Heap->OverridePageSize;
+		}
+
+#if PLATFORM_ANDROID
+		return bInIsImage ? ANDROID_MAX_HEAP_IMAGE_PAGE_SIZE : ANDROID_MAX_HEAP_BUFFER_PAGE_SIZE;
+#else
+		const VkPhysicalDeviceMemoryProperties& MemoryProperties = DeviceMemoryManager->GetMemoryProperties();
+		const uint64 HeapSize = MemoryProperties.memoryHeaps[MemoryProperties.memoryTypes[InMemoryTypeIndex].heapIndex].size;
+		return FMath::Min<uint64>(HeapSize / 8, GPU_ONLY_HEAP_PAGE_SIZE);
+#endif
+	}
+
+	FVulkanPoolConfig FMemoryManager::MakePoolConfig(ERHIPoolResourceTypes InResourceTypes, ERHIResourceAllocationStrategy InStrategy, uint32 InMemoryTypeIndex, VkBufferUsageFlags InBufferUsageFlags, VkMemoryPropertyFlags InMemoryPropertyFlags) const
+	{
+		const bool bIsImage = EnumHasAnyFlags(InResourceTypes, ERHIPoolResourceTypes::RTDSTextures | ERHIPoolResourceTypes::NonRTDSTextures);
+
+		FVulkanPoolConfig Config;
+		Config.ResourceTypes = InResourceTypes;
+		Config.Strategy = InStrategy;
+		Config.MemoryTypeIndex = InMemoryTypeIndex;
+		Config.BufferUsageFlags = InBufferUsageFlags;
+		Config.MemoryPropertyFlags = InMemoryPropertyFlags;
+		Config.PoolAlignment = bIsImage ? ImagePoolAlignment : BufferPoolAlignment;
+
+		// Manual sub-allocation rows are asked for their memory properties directly; placed rows have
+		// already resolved a memory type, so read it off that.
+		Config.bDeviceLocal = (InStrategy == ERHIResourceAllocationStrategy::ManualSubAllocation)
+			? VKHasAllFlags(InMemoryPropertyFlags, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+			: VKHasAllFlags(DeviceMemoryManager->GetMemoryProperties().memoryTypes[InMemoryTypeIndex].propertyFlags, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+		if (InStrategy == ERHIResourceAllocationStrategy::ManualSubAllocation)
+		{
+			// InMemoryTypeIndex is ignored for these rows: the pool's own shared VkBuffer picks the memory
+			// type, so the page size cannot be taken from a heap. Everything routed here is small - uniform
+			// buffers and the multi-buffer path - and one free list now covers what the legacy size-class
+			// bins split across several pages.
+			Config.PoolSize = UniformBufferAllocationSize;
+			Config.MaxAllocationSize = UniformBufferAllocationSize / 4;
+		}
+		else
+		{
+			Config.PoolSize = GetPoolSizeForMemoryType(InMemoryTypeIndex, bIsImage);
+			Config.MaxAllocationSize = (uint32)FMath::Min<uint64>(UE_VK_MEMORY_MAX_SUB_ALLOCATION, Config.PoolSize);
+		}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		if (GVulkanPoolAllocatorPoolSizeKB > 0)
+		{
+			Config.PoolSize = (uint64)GVulkanPoolAllocatorPoolSizeKB * 1024;
+			Config.MaxAllocationSize = (uint32)FMath::Min<uint64>(Config.MaxAllocationSize, Config.PoolSize / 2);
+		}
+#endif
+
+		// FRHIMemoryPool::Validate measures the initial free block rounded up to the pool alignment and
+		// asserts the total still equals PoolSize, which only holds while PoolSize is a multiple of it.
+		Config.PoolSize = AlignDown(Config.PoolSize, (uint64)Config.PoolAlignment);
+		Config.MaxAllocationSize = AlignDown(Config.MaxAllocationSize, Config.PoolAlignment);
+
+		return Config;
+	}
+
+	void FMemoryManager::InitPoolAllocators()
+	{
+		if (!GVulkanUsePoolAllocator)
+		{
+			return;
+		}
+
+		ImagePoolAlignment = ProbeImagePoolAlignment(Device);
+		BufferPoolAlignment = GetBufferPoolAlignment(Device);
+
+		// Placed rows are keyed on the memory type index, which every caller resolves before it asks, so
+		// they can all exist up front. ERHIPoolAllocationStrategy::Immediate means none of them commits
+		// any device memory until something actually allocates from it.
+		FRWScopeLock ScopedLock(PoolAllocatorsLock, SLT_Write);
+
+		for (int32 TypeIndex = 0; TypeIndex < ResourceTypeHeaps.Num(); ++TypeIndex)
+		{
+			if (ResourceTypeHeaps[TypeIndex] == nullptr)
+			{
+				continue;
+			}
+
+			CreatePoolAllocatorNoLock(MakePoolConfig(ERHIPoolResourceTypes::Buffers, ERHIResourceAllocationStrategy::PlacedResource, TypeIndex, 0, 0));
+			CreatePoolAllocatorNoLock(MakePoolConfig(ERHIPoolResourceTypes::RTDSTextures | ERHIPoolResourceTypes::NonRTDSTextures, ERHIResourceAllocationStrategy::PlacedResource, TypeIndex, 0, 0));
+		}
+	}
+
+	FVulkanPoolAllocator* FMemoryManager::CreatePoolAllocatorNoLock(const FVulkanPoolConfig& InConfig)
+	{
+		// FVulkanAllocation only has 16 bits for the allocator index.
+		const uint32 NewAllocatorIndex = (uint32)PoolAllocators.Num();
+		if (NewAllocatorIndex >= (uint32)MAX_uint16)
+		{
+			return nullptr;
+		}
+
+		PoolAllocators.Add(MakeUnique<FVulkanPoolAllocator>(Device, InConfig, NewAllocatorIndex));
+		return PoolAllocators[NewAllocatorIndex].Get();
+	}
+
+	FVulkanPoolAllocator* FMemoryManager::FindOrCreatePoolAllocator(const FVulkanPoolConfig& InConfig)
+	{
+		{
+			FRWScopeLock ScopedLock(PoolAllocatorsLock, SLT_ReadOnly);
+			for (const TUniquePtr<FVulkanPoolAllocator>& PoolAllocator : PoolAllocators)
+			{
+				if (PoolAllocator->SupportsAllocation(InConfig))
+				{
+					return PoolAllocator.Get();
+				}
+			}
+		}
+
+		// Only manual sub-allocation rows reach here. Their routing key is the shared buffer's usage and
+		// property flags, which are not known until a request arrives, so InitPoolAllocators cannot have
+		// built them in advance.
+		if (InConfig.Strategy != ERHIResourceAllocationStrategy::ManualSubAllocation)
+		{
+			return nullptr;
+		}
+
+		FRWScopeLock ScopedLock(PoolAllocatorsLock, SLT_Write);
+
+		// Another thread may have created a match while the read lock was dropped.
+		for (const TUniquePtr<FVulkanPoolAllocator>& PoolAllocator : PoolAllocators)
+		{
+			if (PoolAllocator->SupportsAllocation(InConfig))
+			{
+				return PoolAllocator.Get();
+			}
+		}
+
+		return CreatePoolAllocatorNoLock(InConfig);
+	}
+
+	bool FMemoryManager::TryAllocateFromPool(FVulkanAllocation& OutAllocation, const FVulkanPoolConfig& InConfig, uint32 InSize, uint32 InAlignment, EVulkanAllocationType InType, EVulkanAllocationMetaType InMetaType)
+	{
+		if (!GVulkanUsePoolAllocator)
+		{
+			return false;
+		}
+
+		FVulkanPoolAllocator* PoolAllocator = FindOrCreatePoolAllocator(InConfig);
+		if (PoolAllocator == nullptr || !PoolAllocator->TryAllocate(OutAllocation, InSize, InAlignment, InType, InMetaType))
+		{
+			return false;
+		}
+
+		IncMetaStats(InMetaType, OutAllocation.Size);
+		return true;
+	}
+
+	void FMemoryManager::SetPoolAllocationOwner(const FVulkanAllocation& InAllocation, FRHIPoolResource* InOwner)
+	{
+		// Ignores allocations served by the legacy heaps
+		if (InAllocation.bPoolAllocated && (InOwner != nullptr))
+		{
+			GetPoolAllocator(InAllocation.AllocatorIndex).SetAllocationOwner(InAllocation, InOwner);
+		}
+	}
+
+	void FMemoryManager::InitPoolAllocation(FVulkanAllocation& OutAllocation, const FVulkanAllocation& InExisting, const FRHIPoolAllocationData& InBlock)
+	{
+		check(InExisting.bPoolAllocated);
+
+		FVulkanPoolAllocator& PoolAllocator = GetPoolAllocator(InExisting.AllocatorIndex);
+		const FVulkanMemoryPool& Pool = PoolAllocator.GetPoolForBlock(InBlock);
+
+		OutAllocation.Init(InExisting.GetType(), InExisting.MetaType, (uint64)Pool.GetBufferHandle(),
+			InBlock.GetSize(), InBlock.GetOffset(), InExisting.AllocatorIndex, InExisting.AllocationIndex, Pool.GetBufferId());
+		OutAllocation.bPoolAllocated = 1;
+
+		// Only describes where the resource is moving to; the owning handle stays with the resource, so
+		// this one must never free anything.
+		OutAllocation.Disown();
+	}
+
+	void FMemoryManager::TickPoolDefrag(FRHIContextArray const& Contexts)
+	{
+		if (!GVulkanUsePoolAllocator || (GetVulkanPoolDefragMode() == EVulkanPoolDefragMode::Off))
+		{
+			return;
+		}
+
+		SCOPED_NAMED_EVENT(FMemoryManager_TickPoolDefrag, FColor::Cyan);
+
+		// One budget across every allocator, so a single frame cannot spend it many times over.
+		const uint32 MaxCopySize = GVulkanPoolDefragMaxCopySizePerFrame;
+		uint32 CopySize = 0;
+
+		TArray<FVulkanPoolAllocator*> Snapshot;
+		GetPoolAllocatorsSnapshot(Snapshot);
+
+		for (FVulkanPoolAllocator* PoolAllocator : Snapshot)
+		{
+			PoolAllocator->TickDefrag(Contexts, MaxCopySize, CopySize);
+		}
+	}
+
+	void FMemoryManager::GetPoolAllocatorsSnapshot(TArray<FVulkanPoolAllocator*>& OutPoolAllocators)
+	{
+		FRWScopeLock ScopedLock(PoolAllocatorsLock, SLT_ReadOnly);
+
+		OutPoolAllocators.Reset(PoolAllocators.Num());
+		for (const TUniquePtr<FVulkanPoolAllocator>& PoolAllocator : PoolAllocators)
+		{
+			OutPoolAllocators.Add(PoolAllocator.Get());
+		}
+	}
+
+	FVulkanPoolAllocator& FMemoryManager::GetPoolAllocator(uint32 InAllocatorIndex)
+	{
+		FRWScopeLock ScopedLock(PoolAllocatorsLock, SLT_ReadOnly);
+		return *PoolAllocators[InAllocatorIndex];
+	}
+
+	void FMemoryManager::ReleaseEmptyPools(bool bForceFree)
+	{
+		TArray<FVulkanPoolAllocator*> Snapshot;
+		GetPoolAllocatorsSnapshot(Snapshot);
+
+		for (FVulkanPoolAllocator* PoolAllocator : Snapshot)
+		{
+			PoolAllocator->ReleaseEmptyPools((uint32)FMath::Max(0, GVulkanNumFramesToWaitForResourceDelete), bForceFree);
+		}
+	}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	void FMemoryManager::DumpPoolAllocators(FOutputDevice& Ar)
+	{
+		TArray<FVulkanPoolAllocator*> Snapshot;
+		GetPoolAllocatorsSnapshot(Snapshot);
+
+		Ar.Logf(TEXT("Vulkan pool allocators (%d instance(s)):"), Snapshot.Num());
+		for (FVulkanPoolAllocator* PoolAllocator : Snapshot)
+		{
+			PoolAllocator->DumpPools(Ar);
+		}
+	}
+#endif
 
 	void FMemoryManager::Deinit()
 	{
@@ -2264,6 +2559,12 @@ namespace VulkanRHI
 			check(UBAllocations.PendingFree.Num() == 0);
 		}
 		DestroyResourceAllocations();
+
+		ReleaseEmptyPools(true);
+		{
+			FRWScopeLock ScopedLock(PoolAllocatorsLock, SLT_Write);
+			PoolAllocators.Empty();
+		}
 
 		for (int32 Index = 0; Index < ResourceTypeHeaps.Num(); ++Index)
 		{
@@ -2341,6 +2642,8 @@ namespace VulkanRHI
 
 	void FMemoryManager::ReleaseFreedPages(const FVulkanContextArray& Contexts)
 	{
+		ReleaseEmptyPools(false);
+
 		auto CanDefragHeap = [](FVulkanResourceHeap* Heap)
 		{
 			if (!GVulkanEnableDefrag)
@@ -2544,29 +2847,48 @@ namespace VulkanRHI
 		//by default, all allocations are implicitly deferred, unless manually handled.
 		if(FreeFlags & EVulkanFreeFlag_DontDefer)
 		{
-			switch (Allocation.Type)
+			if (Allocation.bPoolAllocated)
 			{
-			case EVulkanAllocationEmpty:
-				break;
-			case EVulkanAllocationPooledBuffer:
-				FreeVulkanAllocationPooledBuffer(Allocation);
-				break;
-			case EVulkanAllocationBuffer:
-				FreeVulkanAllocationBuffer(Allocation);
-				break;
-			case EVulkanAllocationImage:
-				FreeVulkanAllocationImage(Allocation);
-				break;
-			case EVulkanAllocationImageDedicated:
-				FreeVulkanAllocationImageDedicated(Allocation);
-				break;
+				DecMetaStats(Allocation.MetaType, Allocation.Size);
+				GetPoolAllocator(Allocation.AllocatorIndex).Free(Allocation);
+			}
+			else
+			{
+				switch (Allocation.Type)
+				{
+				case EVulkanAllocationEmpty:
+					break;
+				case EVulkanAllocationPooledBuffer:
+					FreeVulkanAllocationPooledBuffer(Allocation);
+					break;
+				case EVulkanAllocationBuffer:
+					FreeVulkanAllocationBuffer(Allocation);
+					break;
+				case EVulkanAllocationImage:
+					FreeVulkanAllocationImage(Allocation);
+					break;
+				case EVulkanAllocationImageDedicated:
+					FreeVulkanAllocationImageDedicated(Allocation);
+					break;
+				}
 			}
 			FMemory::Memzero(&Allocation, sizeof(Allocation));
 			Allocation.Type = EVulkanAllocationEmpty;
 		}
 		else
 		{
-			GetSubresourceAllocator(Allocation.AllocatorIndex)->SetFreePending(Allocation);
+			// A pooled block is not returned to its pool's free list until the deferred queue frees it,
+			// which is what SetFreePending arranges for the legacy path. It does need to lose its owner
+			// now though: the resource can be destroyed before the queue runs, and defrag must not call
+			// into it after that.
+			if (Allocation.bPoolAllocated)
+			{
+				GetPoolAllocator(Allocation.AllocatorIndex).ClearAllocationOwner(Allocation);
+			}
+			else
+			{
+				GetSubresourceAllocator(Allocation.AllocatorIndex)->SetFreePending(Allocation);
+			}
 			Device.GetDeferredDeletionQueue().EnqueueResourceAllocation(Allocation);
 		}
 		check(!Allocation.HasAllocation());
@@ -2830,6 +3152,15 @@ namespace VulkanRHI
 		}
 #endif
 
+		if (GVulkanUsePoolAllocator)
+		{
+			const FVulkanPoolConfig PoolConfig = MakePoolConfig(ERHIPoolResourceTypes::Buffers, ERHIResourceAllocationStrategy::ManualSubAllocation, 0, BufferUsageFlags, MemoryPropertyFlags);
+			if (TryAllocateFromPool(OutAllocation, PoolConfig, Size, Alignment, EVulkanAllocationPooledBuffer, MetaType))
+			{
+				return true;
+			}
+		}
+
 		FScopeLock ScopeLock(&UsedFreeBufferAllocationsLock);
 
 		for (int32 Index = 0; Index < UsedBufferAllocations[PoolSize].Num(); ++Index)
@@ -3032,6 +3363,16 @@ namespace VulkanRHI
 		check(MemoryReqs.size <= (uint64)MAX_uint32);
 
 		const bool bForceSeparateAllocation = bExternal || VKHasAllFlags(MemoryPropertyFlags, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT);
+
+		if (GVulkanUsePoolAllocator && !bForceSeparateAllocation && GVulkanSingleAllocationPerResource == 0)
+		{
+			const FVulkanPoolConfig PoolConfig = MakePoolConfig(ERHIPoolResourceTypes::RTDSTextures | ERHIPoolResourceTypes::NonRTDSTextures, ERHIResourceAllocationStrategy::PlacedResource, TypeIndex, 0, 0);
+			if (TryAllocateFromPool(OutAllocation, PoolConfig, (uint32)MemoryReqs.size, (uint32)MemoryReqs.alignment, EVulkanAllocationImage, MetaType))
+			{
+				return true;
+			}
+		}
+
 		if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EType::Image, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 		{
 			if(GVulkanMemoryMemoryFallbackToHost)
@@ -3094,6 +3435,15 @@ namespace VulkanRHI
 		}
 
 		check(MemoryReqs.size <= (uint64)MAX_uint32);
+
+		if (GVulkanUsePoolAllocator && !bForceSeparateAllocation && !bExternal && GVulkanSingleAllocationPerResource == 0)
+		{
+			const FVulkanPoolConfig PoolConfig = MakePoolConfig(ERHIPoolResourceTypes::Buffers, ERHIResourceAllocationStrategy::PlacedResource, TypeIndex, 0, 0);
+			if (TryAllocateFromPool(OutAllocation, PoolConfig, (uint32)MemoryReqs.size, (uint32)MemoryReqs.alignment, EVulkanAllocationBuffer, MetaType))
+			{
+				return true;
+			}
+		}
 
 		if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EType::Buffer, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 		{
@@ -3280,6 +3630,41 @@ namespace VulkanRHI
 			else
 			{
 				VULKAN_LOGMEMORY("ResourceHeap %d, NOT USED", TypeIndex);
+			}
+		}
+
+		// Folded into the per-heap totals but kept out of OverallSummary, whose rows are laid out for the
+		// legacy heaps. Use r.Vulkan.PoolAllocator.Dump for the per-pool breakdown.
+		{
+			VULKAN_LOGMEMORY("POOL ALLOCATOR DUMP");
+
+			TArray<FVulkanPoolAllocator*> Snapshot;
+			GetPoolAllocatorsSnapshot(Snapshot);
+
+			for (FVulkanPoolAllocator* PoolAllocator : Snapshot)
+			{
+				const uint32 MemoryTypeIndex = PoolAllocator->GetEffectiveMemoryTypeIndex();
+				if (MemoryTypeIndex >= MemoryProperties.memoryTypeCount)
+				{
+					continue;
+				}
+
+				FResourceHeapStats PoolStats;
+				PoolStats.MemoryFlags = MemoryProperties.memoryTypes[MemoryTypeIndex].propertyFlags;
+				PoolAllocator->GetMemoryDump(PoolStats);
+
+				if (PoolStats.TotalMemory == 0)
+				{
+					continue;
+				}
+
+				VULKAN_LOGMEMORY("PoolAllocator %d, Memory Type Index %d: %llu pages, %6.2fmb total, %6.2fmb used in %llu buffer / %llu image allocations",
+					PoolAllocator->GetAllocatorIndex(), MemoryTypeIndex, PoolStats.Pages,
+					PoolStats.TotalMemory / (1024.f * 1024.f),
+					(PoolStats.UsedBufferMemory + PoolStats.UsedImageMemory) / (1024.f * 1024.f),
+					PoolStats.BufferAllocations, PoolStats.ImageAllocations);
+
+				HeapSummary[MemoryProperties.memoryTypes[MemoryTypeIndex].heapIndex] += PoolStats;
 			}
 		}
 
@@ -3866,7 +4251,7 @@ namespace VulkanRHI
 	}
 
 	FVulkanAllocation::FVulkanAllocation()
-		: bHasOwnership(0), bTransient(false), bTempBlockAllocator(false)
+		: bPoolAllocated(0), bHasOwnership(0), bTransient(false), bTempBlockAllocator(false)
 	{
 		SetType(EVulkanAllocationEmpty);
 	}
@@ -3944,24 +4329,43 @@ namespace VulkanRHI
 	{
 		return Size != 0;
 	}
+	static FVulkanMemoryPool& GetPoolForAllocation(FVulkanDevice* Device, const FVulkanAllocation& Allocation)
+	{
+		check(Allocation.bPoolAllocated);
+		return Device->GetMemoryManager().GetPoolAllocator(Allocation.AllocatorIndex).GetPool(Allocation);
+	}
+
 	void* FVulkanAllocation::GetMappedPointer(FVulkanDevice* Device)
 	{
-		FVulkanSubresourceAllocator* Allocator = GetSubresourceAllocator(Device);
-		uint8* pMappedPointer = (uint8*)Allocator->GetMappedPointer();
+		uint8* pMappedPointer = bPoolAllocated
+			? (uint8*)GetPoolForAllocation(Device, *this).GetMappedPointer()
+			: (uint8*)GetSubresourceAllocator(Device)->GetMappedPointer();
 		check(pMappedPointer);
 		return Offset + pMappedPointer;
 	}
 
 	void FVulkanAllocation::FlushMappedMemory(FVulkanDevice* Device)
 	{
-		FVulkanSubresourceAllocator* Allocator = GetSubresourceAllocator(Device);
-		Allocator->Flush(Offset, Size);
+		if (bPoolAllocated)
+		{
+			GetPoolForAllocation(Device, *this).FlushMappedMemory(Offset, Size);
+		}
+		else
+		{
+			GetSubresourceAllocator(Device)->Flush(Offset, Size);
+		}
 	}
 
 	void FVulkanAllocation::InvalidateMappedMemory(FVulkanDevice* Device)
 	{
-		FVulkanSubresourceAllocator* Allocator = GetSubresourceAllocator(Device);
-		Allocator->Invalidate(Offset, Size);
+		if (bPoolAllocated)
+		{
+			GetPoolForAllocation(Device, *this).InvalidateMappedMemory(Offset, Size);
+		}
+		else
+		{
+			GetSubresourceAllocator(Device)->Invalidate(Offset, Size);
+		}
 	}
 
 	VkBuffer FVulkanAllocation::GetBufferHandle() const
@@ -3970,13 +4374,19 @@ namespace VulkanRHI
 	}
 	uint32 FVulkanAllocation::GetBufferAlignment(FVulkanDevice* Device) const
 	{
-		FVulkanSubresourceAllocator* Allocator = GetSubresourceAllocator(Device);
-		return Allocator->GetAlignment();
+		if (bPoolAllocated)
+		{
+			return GetPoolForAllocation(Device, *this).GetPoolAlignment();
+		}
+		return GetSubresourceAllocator(Device)->GetAlignment();
 	}
 	VkDeviceMemory FVulkanAllocation::GetDeviceMemoryHandle(FVulkanDevice* Device) const
 	{
-		FVulkanSubresourceAllocator* Allocator = GetSubresourceAllocator(Device);
-		return Allocator->GetMemoryAllocation()->GetHandle();
+		if (bPoolAllocated)
+		{
+			return GetPoolForAllocation(Device, *this).GetMemoryAllocation()->GetHandle();
+		}
+		return GetSubresourceAllocator(Device)->GetMemoryAllocation()->GetHandle();
 	}
 
 	void FVulkanAllocation::BindBuffer(FVulkanDevice* Device, VkBuffer Buffer)
@@ -4001,6 +4411,8 @@ namespace VulkanRHI
 	}
 	FVulkanSubresourceAllocator* FVulkanAllocation::GetSubresourceAllocator(FVulkanDevice* Device) const
 	{
+		check(!bPoolAllocated);
+
 		switch(Type)
 		{
 		case EVulkanAllocationEmpty:
@@ -4018,7 +4430,9 @@ namespace VulkanRHI
 	VkMemoryPropertyFlags FVulkanAllocation::GetMemoryPropertyFlags(FVulkanDevice* Device) const
 	{
 		const VkPhysicalDeviceMemoryProperties& MemoryProperties = Device->GetDeviceMemoryManager().GetMemoryProperties();
-		const uint32 MemoryTypeIndex = GetSubresourceAllocator(Device)->GetMemoryTypeIndex();
+		const uint32 MemoryTypeIndex = bPoolAllocated
+			? GetPoolForAllocation(Device, *this).GetMemoryTypeIndex()
+			: GetSubresourceAllocator(Device)->GetMemoryTypeIndex();
 		check(MemoryTypeIndex < MemoryProperties.memoryTypeCount);
 		return MemoryProperties.memoryTypes[MemoryTypeIndex].propertyFlags;
 	}
@@ -4105,21 +4519,31 @@ namespace VulkanRHI
 		return FMath::Min(WholeAllocationSize - RequestedOffset, AlignArbitrary(RequestedSize, NonCoherentAtomSize));
 	}
 
+	void FlushMappedMemoryRange(FVulkanDevice& InDevice, FDeviceMemoryAllocation& InMemoryAllocation, VkDeviceSize InOffset, VkDeviceSize InSize)
+	{
+		if (!InMemoryAllocation.IsCoherent() || GForceCoherent != 0)
+		{
+			const VkDeviceSize NonCoherentAtomSize = InDevice.GetLimits().nonCoherentAtomSize;
+			InMemoryAllocation.FlushMappedMemory(InOffset, AdjustToNonCoherentAtomSize(InOffset, InSize, InMemoryAllocation.GetSize(), NonCoherentAtomSize));
+		}
+	}
+
+	void InvalidateMappedMemoryRange(FVulkanDevice& InDevice, FDeviceMemoryAllocation& InMemoryAllocation, VkDeviceSize InOffset, VkDeviceSize InSize)
+	{
+		if (!InMemoryAllocation.IsCoherent() || GForceCoherent != 0)
+		{
+			const VkDeviceSize NonCoherentAtomSize = InDevice.GetLimits().nonCoherentAtomSize;
+			InMemoryAllocation.InvalidateMappedMemory(InOffset, AdjustToNonCoherentAtomSize(InOffset, InSize, InMemoryAllocation.GetSize(), NonCoherentAtomSize));
+		}
+	}
+
 	void FVulkanSubresourceAllocator::Flush(VkDeviceSize Offset, VkDeviceSize AllocationSize)
 	{
-		if (!MemoryAllocation->IsCoherent() || GForceCoherent != 0)
-		{
-			const VkDeviceSize NonCoherentAtomSize = Owner->GetDevice().GetLimits().nonCoherentAtomSize;
-			MemoryAllocation->FlushMappedMemory(Offset, AdjustToNonCoherentAtomSize(Offset, AllocationSize, MemoryAllocation->GetSize(), NonCoherentAtomSize));
-		}
+		FlushMappedMemoryRange(Owner->GetDevice(), *MemoryAllocation, Offset, AllocationSize);
 	}
 	void FVulkanSubresourceAllocator::Invalidate(VkDeviceSize Offset, VkDeviceSize AllocationSize)
 	{
-		if (!MemoryAllocation->IsCoherent() || GForceCoherent != 0)
-		{
-			const VkDeviceSize NonCoherentAtomSize = Owner->GetDevice().GetLimits().nonCoherentAtomSize;
-			MemoryAllocation->InvalidateMappedMemory(Offset, AdjustToNonCoherentAtomSize(Offset, AllocationSize, MemoryAllocation->GetSize(), NonCoherentAtomSize));
-		}
+		InvalidateMappedMemoryRange(Owner->GetDevice(), *MemoryAllocation, Offset, AllocationSize);
 	}
 
 	TArrayView<uint32> FVulkanSubresourceAllocator::GetMemoryUsed()
@@ -4716,20 +5140,14 @@ void FVulkanDeferredDeletionQueue::ReleaseResources(bool bDeleteImmediately)
 	SCOPE_CYCLE_COUNTER(STAT_VulkanDeletionQueue);
 #endif
 
-	if (bDeleteImmediately)
+	TArray<FEntry> TempEntries;
 	{
 		FScopeLock ScopeLock(&CS);
-		ReleaseResourcesImmediately(Entries);
-		Entries.Reset();
-	}
-	else
-	{
-		TArray<FEntry> TempEntries;
+		if (!Entries.IsEmpty())
 		{
-			FScopeLock ScopeLock(&CS);
-			if (GVulkanNumFramesToWaitForResourceDelete)
+			if (GVulkanNumFramesToWaitForResourceDelete && !bDeleteImmediately)
 			{
-				TempEntries.Reserve(Entries.Num()/2);
+				TempEntries.Reserve(Entries.Num() / 2);
 				for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
 				{
 					FEntry& Entry = Entries[Index];
@@ -4745,8 +5163,15 @@ void FVulkanDeferredDeletionQueue::ReleaseResources(bool bDeleteImmediately)
 				TempEntries = MoveTemp(Entries);
 			}
 		}
+	}
 
-		if (TempEntries.Num())
+	if (TempEntries.Num())
+	{
+		if (bDeleteImmediately)
+		{
+			ReleaseResourcesImmediately(TempEntries);
+		}
+		else
 		{
 			FVulkanDynamicRHI::Get().EnqueueEndOfPipeTask([&Device = Device, Array = MoveTemp(TempEntries)]()
 			{
@@ -4760,7 +5185,6 @@ void FVulkanDeferredDeletionQueue::ReleaseResourcesImmediately(const TArray<FEnt
 {
 	VkDevice DeviceHandle = Device.GetHandle();
 
-	// Traverse list backwards so the swap switches to elements already tested
 	for (const FEntry& Entry : InEntries)
 	{
 		switch (Entry.StructureType)

@@ -8,7 +8,9 @@
 
 #include "Containers/Map.h"
 #include "Misc/ScopeRWLock.h"
+#include "RHIPoolAllocator.h"
 #include "Templates/RefCounting.h"
+#include "Templates/UniquePtr.h"
 #include "VulkanConfiguration.h"
 #include "VulkanThirdParty.h"
 
@@ -27,6 +29,7 @@
 #define VULKAN_MEMORY_HIGHER_PRIORITY 0.75f
 #define VULKAN_MEMORY_HIGHEST_PRIORITY 1.f
 
+class FOutputDevice;
 class FVulkanContextCommon;
 class FVulkanCommandListContext;
 class FVulkanDevice;
@@ -98,6 +101,10 @@ namespace VulkanRHI
 	struct FVulkanAllocationInternal;			// Internal representation mirroring vulkan allocation
 	struct FResourceHeapStats;
 }
+
+class FVulkanMemoryPool;						// A single RHICore backed page, replaces FVulkanSubresourceAllocator
+class FVulkanPoolAllocator;						// The RHICore backed pages for one config, replaces FVulkanResourceHeap
+struct FVulkanPoolConfig;						// Identifies one FVulkanPoolAllocator instance
 
 
 class FVulkanEvictable
@@ -367,6 +374,37 @@ namespace VulkanRHI
 		FCriticalSection DeviceMemLock;
 	};
 
+	struct FResourceHeapStats
+	{
+		uint64 BufferAllocations = 0;
+		uint64 ImageAllocations = 0;
+		uint64 UsedImageMemory = 0;
+		uint64 UsedBufferMemory = 0;
+		uint64 TotalMemory = 0;
+		uint64 Pages = 0;
+		uint64 ImagePages = 0;
+		uint64 BufferPages = 0;
+		VkMemoryPropertyFlags MemoryFlags = (VkMemoryPropertyFlags)0;
+
+		FResourceHeapStats& operator += (const FResourceHeapStats& Other)
+		{
+			BufferAllocations += Other.BufferAllocations;
+			ImageAllocations += Other.ImageAllocations;
+			UsedImageMemory += Other.UsedImageMemory;
+			UsedBufferMemory += Other.UsedBufferMemory;
+			TotalMemory += Other.TotalMemory;
+			Pages += Other.Pages;
+			ImagePages += Other.ImagePages;
+			BufferPages += Other.BufferPages;
+			return *this;
+		}
+	};
+
+	// Flush and invalidate a mapped range, honouring nonCoherentAtomSize and r.Vulkan.ForceCoherent.
+	// No-ops when the backing memory is already coherent.
+	void FlushMappedMemoryRange(FVulkanDevice& InDevice, FDeviceMemoryAllocation& InMemoryAllocation, VkDeviceSize InOffset, VkDeviceSize InSize);
+	void InvalidateMappedMemoryRange(FVulkanDevice& InDevice, FDeviceMemoryAllocation& InMemoryAllocation, VkDeviceSize InOffset, VkDeviceSize InSize);
+
 	struct FRange
 	{
 		uint32 Offset;
@@ -433,12 +471,13 @@ namespace VulkanRHI
 		uint32 AllocationIndex = 0;
 		uint16 AllocatorIndex = 0;
 		EVulkanAllocationMetaType MetaType = EVulkanAllocationMetaUnknown;
-		uint8 Type : 5;
+		uint8 Type : 4;
+		uint8 bPoolAllocated : 1;
 		uint8 bHasOwnership : 1;
 		uint8 bTransient : 1;
 		uint8 bTempBlockAllocator : 1;
 
-		static_assert(EVulkanAllocationSize < 32, "Not enough bits to hold EVulkanAllocationType");
+		static_assert(EVulkanAllocationSize < 16, "Not enough bits to hold EVulkanAllocationType");
 		inline EVulkanAllocationType GetType() const
 		{
 			return (EVulkanAllocationType)Type;
@@ -771,10 +810,56 @@ namespace VulkanRHI
 		void HandleOOM(bool bCanResume = false, VkResult Result = VK_SUCCESS, uint64 AllocationSize = 0, uint32 MemoryTypeIndex = 0);
 		bool UpdateEvictThreshold(bool bLog);
 
+		// Resolves the allocator behind a pooled FVulkanAllocation.
+		FVulkanPoolAllocator& GetPoolAllocator(uint32 InAllocatorIndex);
+
+		// Returns pooled pages that have been empty for GVulkanNumFramesToWaitForResourceDelete frames.
+		void ReleaseEmptyPools(bool bForceFree);
+
+		// Fills OutAllocation with a non-owning handle describing InBlock, for use as the destination of a
+		// relocation. Borrows the type and index bookkeeping from InExisting.
+		void InitPoolAllocation(FVulkanAllocation& OutAllocation, const FVulkanAllocation& InExisting, const FRHIPoolAllocationData& InBlock);
+
+		// Runs one frame of pool defragmentation across every allocator.
+		void TickPoolDefrag(FRHIContextArray const& Contexts);
+
+		// Makes a pooled allocation eligible for relocation. Call only once the resource is fully built:
+		// defrag can move it from another thread the moment this returns. No-op for allocations that came
+		// from the legacy heaps.
+		void SetPoolAllocationOwner(const FVulkanAllocation& InAllocation, FRHIPoolResource* InOwner);
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		void DumpPoolAllocators(FOutputDevice& Ar);
+#endif
+
 	protected:
+
+		bool TryAllocateFromPool(FVulkanAllocation& OutAllocation, const FVulkanPoolConfig& InConfig, uint32 InSize, uint32 InAlignment, EVulkanAllocationType InType, EVulkanAllocationMetaType InMetaType);
+
+		// Copies the allocator pointers so callers can iterate without holding PoolAllocatorsLock.
+		void GetPoolAllocatorsSnapshot(TArray<FVulkanPoolAllocator*>& OutPoolAllocators);
+
+		// PlacedResource instances are created up front, one per memory type; ManualSubAllocation ones
+		// appear on demand because their buffer usage flags are only known per request.
+		void InitPoolAllocators();
+		FVulkanPoolAllocator* FindOrCreatePoolAllocator(const FVulkanPoolConfig& InConfig);
+		FVulkanPoolAllocator* CreatePoolAllocatorNoLock(const FVulkanPoolConfig& InConfig);
+
+		// Fills in the sizing and alignment for a request that has already picked its routing key.
+		FVulkanPoolConfig MakePoolConfig(ERHIPoolResourceTypes InResourceTypes, ERHIResourceAllocationStrategy InStrategy, uint32 InMemoryTypeIndex, VkBufferUsageFlags InBufferUsageFlags, VkMemoryPropertyFlags InMemoryPropertyFlags) const;
+		uint64 GetPoolSizeForMemoryType(uint32 InMemoryTypeIndex, bool bInIsImage) const;
+
 		FVulkanDevice& Device;
 		FDeviceMemoryManager* DeviceMemoryManager;
 		TArray<FVulkanResourceHeap*> ResourceTypeHeaps;
+
+		FRWLock PoolAllocatorsLock;  // protects against resizing of the array (RenderThread<->RHIThread)
+		TArray<TUniquePtr<FVulkanPoolAllocator>> PoolAllocators;
+
+		// One alignment covers every image pool because Vulkan reports image alignment per resource and
+		// FRHIMemoryPool takes a single value; probed once from representative images at Init.
+		uint32 ImagePoolAlignment = 0;
+		uint32 BufferPoolAlignment = 0;
 
 		enum
 		{

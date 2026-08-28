@@ -6,6 +6,7 @@
 
 #include "VulkanRHIPrivate.h"
 #include "VulkanMemory.h"
+#include "VulkanPoolAllocator.h"
 #include "VulkanContext.h"
 #include "VulkanPendingState.h"
 #include "VulkanRenderpass.h"
@@ -56,6 +57,7 @@ static TAutoConsoleVariable<int32> CVarVulkanSparseImageMergeBindings(
 );
 
 extern int32 GVulkanLogDefrag;
+extern int32 GVulkanPoolDefragRenderTargets;
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 inline ELLMTagVulkan GetMemoryTagForTextureFlags(ETextureCreateFlags UEFlags)
@@ -2004,6 +2006,9 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 	}
 
 	InitViews(ImageUsageFlags);
+
+	// Now that everything is set, make the texture elligible for defrag by setting the owner
+	Device->GetMemoryManager().SetPoolAllocationOwner(Allocation, this);
 }
 
 FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, VkImage InImage, const FVulkanRHIExternalImageDeleteCallbackInfo& InExternalImageDeleteCallbackInfo)
@@ -2563,6 +2568,62 @@ void FVulkanTexture::Move(FVulkanDevice& InDevice, const FVulkanContextArray& Co
 	Allocation.Swap(NewAllocation);
 
 	UpdateLinkedViews(Contexts);
+}
+
+bool FVulkanTexture::OnAllocationMoved(const FRHIPoolMoveRequest& InRequest)
+{
+	if (AliasedTexture != nullptr || CpuReadbackBuffer != nullptr)
+	{
+		return false;
+	}
+
+	const ETextureCreateFlags UEFlags = GetDesc().Flags;
+	if (EnumHasAnyFlags(UEFlags, TexCreate_External | TexCreate_CPUReadback))
+	{
+		return false;
+	}
+	if (EnumHasAnyFlags(UEFlags, TexCreate_Memoryless) && Device->GetDeviceMemoryManager().SupportsMemoryless())
+	{
+		return false;
+	}
+
+	const bool bRenderTarget = EnumHasAnyFlags(UEFlags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable | TexCreate_DepthStencilResolveTarget);
+	if (bRenderTarget && !GVulkanPoolDefragRenderTargets)
+	{
+		return false;
+	}
+
+	if (GetDesc().NumSamples > 1)
+	{
+		return false;
+	}
+
+	// Optimal tiling is what makes the mip by mip copy valid.
+	if (Tiling != VK_IMAGE_TILING_OPTIMAL)
+	{
+		return false;
+	}
+
+	FVulkanContextArray Contexts(InRequest.Contexts);
+	FVulkanCommandListContext* Context = Contexts[ERHIPipeline::Graphics];
+	if (Context == nullptr || !Context->GetCommandBuffer().IsOutsideRenderPass())
+	{
+		return false;
+	}
+
+	// Describes the destination range only; the block it names is the same node this texture's
+	// allocation already points at, so the handle stays valid without rekeying.
+	VulkanRHI::FVulkanAllocation DestAllocation;
+	Device->GetMemoryManager().InitPoolAllocation(DestAllocation, Allocation, *InRequest.NewData);
+
+	InternalMoveSurface(*Device, *Context, DestAllocation);
+
+	Allocation.Offset = DestAllocation.Offset;
+	Allocation.VulkanHandle = DestAllocation.VulkanHandle;
+	Allocation.HandleId = DestAllocation.HandleId;
+
+	UpdateLinkedViews(Contexts);
+	return true;
 }
 
 void FVulkanTexture::Evict(FVulkanDevice& InDevice, const FVulkanContextArray& Contexts)

@@ -135,6 +135,7 @@ static TAutoConsoleVariable<bool> GCVarVulkanSupportsDedicatedSRVGraphicsNonPixe
 
 extern int32 GVulkanNumFramesToWaitForResourceDelete;
 extern TAutoConsoleVariable<int32> GVulkanRayTracingCVar;
+extern int32 GVulkanUsePoolAllocator;
 
 // All the graphic shader stages supported by the VkDevice (VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, etc)
 VkPipelineStageFlags GVulkanDeviceGraphicsPipelineStageBits = 0;
@@ -1194,6 +1195,16 @@ void FVulkanDynamicRHI::InitInstance()
 void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
 	// @todo dev-pr - refactor RHIEndFrame_RenderThread to reduce use of the immediate command list, and move cleanup work to RHIEndFrame() below.
+
+	if (GVulkanUsePoolAllocator)
+	{
+		RHICmdList.EnqueueLambdaMultiPipe(ERHIPipeline::Graphics, FRHICommandListBase::EThreadFence::Enabled, TEXT("Vulkan PoolDefrag"),
+			[this](FRHIContextArray const& Contexts)
+			{
+				FVulkanContextArray VulkanContexts(Contexts);
+				VulkanContexts[ERHIPipeline::Graphics]->Device.GetMemoryManager().TickPoolDefrag(Contexts);
+			});
+	}
 
 	RHICmdList.EnqueueLambdaMultiPipe(ERHIPipeline::Graphics, FRHICommandListBase::EThreadFence::Enabled, TEXT("Vulkan EndFrame"),
 		[this](FVulkanContextArray const& Contexts)
