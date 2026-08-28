@@ -3729,10 +3729,7 @@ void SRigHierarchy::HandleResetTransform(bool bSelectionOnly)
 				TArray<FRigElementKey> KeysToReset = GetSelectedElementKeys();
 				if (!bSelectionOnly)
 				{
-					KeysToReset = DebuggedHierarchy->GetAllKeys(true, ERigElementType::Control);
-
-					// Bone Transforms can also be modified, support reset for them as well
-					KeysToReset.Append(DebuggedHierarchy->GetAllKeys(true, ERigElementType::Bone));
+					KeysToReset = DebuggedHierarchy->GetAllKeys(true, ERigElementType::TransformTypes);
 				}
 
 				for (FRigElementKey Key : KeysToReset)
