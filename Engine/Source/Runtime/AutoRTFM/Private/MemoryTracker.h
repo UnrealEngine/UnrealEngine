@@ -446,7 +446,7 @@ private:
 			// The root will always have a black parent, so this check covers both.
 			if (Parent == Root)
 			{
-				Nodes.SetColor(Parent, EColor::Black);
+				AUTORTFM_ASSERT_DEBUG(Nodes.Color(Parent) == EColor::Black);
 				break;
 			}
 			else if (IsBlack(Parent))
