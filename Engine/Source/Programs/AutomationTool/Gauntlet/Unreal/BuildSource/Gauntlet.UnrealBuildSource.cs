@@ -685,6 +685,12 @@ namespace Gauntlet
 			else
 			{
 				Log.Info("Selected build {Build} for test run.", Config.Build.ToString());
+
+				// DLC is add-on content for the client application; server and editor roles never install it.
+				if (Role.RoleType == UnrealTargetRole.Client || Role.RoleType == UnrealTargetRole.Host)
+				{
+					Config.RequestedDLC = DLCRequest.Resolve(Config.Build);
+				}
 			}
 
 			if (Role.Options != null)

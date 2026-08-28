@@ -67,6 +67,14 @@ namespace Gauntlet
 		bool CanSupportRole(UnrealTargetRole Role);
 	}
 
+	/// <summary>
+	/// An interface that represents a build which also contains additional dlc packages. 
+	/// DLC defined as an additional package that can be installed as additive content to an IBuild package.
+	/// </summary>
+	public interface IBuildWithDLC
+	{
+		IReadOnlyList<DLCPackage> AvailableDLC { get; }
+	}
 
 	/// <summary>
 	/// Represents a class that can discover builds

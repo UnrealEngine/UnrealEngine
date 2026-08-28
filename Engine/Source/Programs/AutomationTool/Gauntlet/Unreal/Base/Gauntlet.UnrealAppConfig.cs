@@ -106,6 +106,8 @@ namespace Gauntlet
 
 		public IBuild Build { get; set; }
 
+		public List<DLCPackage> RequestedDLC { get; set; }
+
 		public OverlayExecutable OverlayExecutable{ get; set; }
 
 		// Prevents installing a build on device
@@ -140,6 +142,7 @@ namespace Gauntlet
 			Configuration = UnrealTargetConfiguration.Development;
 			Sandbox = "Gauntlet";
 			FilterLoggingDelegate = null;
+			RequestedDLC = new List<DLCPackage>();
 		}
 	}
 }

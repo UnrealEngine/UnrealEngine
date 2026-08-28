@@ -94,7 +94,7 @@ namespace Gauntlet
 
 			if (ParallelTasks == -1)
 			{
-				//If a value is not passed in as a paramter, set ParallelTasks equal to the number of devices, MAX 4
+				//If a value is not passed in as a parameter, set ParallelTasks equal to the number of devices, MAX 4
 				ParallelTasks = (DeviceList.Count() > 4) ? 4 : DeviceList.Count();
 			}
 
@@ -165,6 +165,11 @@ namespace Gauntlet
 						Log.Info("No build configuration was provided, selecting first available build.");
 						Config.Build = FlaggedBuilds.FirstOrDefault();
 						break;
+				}
+
+				if (Config.Build != null)
+				{
+					Config.RequestedDLC = DLCRequest.Resolve(Config.Build);
 				}
 
 				if (!Device.Connect())

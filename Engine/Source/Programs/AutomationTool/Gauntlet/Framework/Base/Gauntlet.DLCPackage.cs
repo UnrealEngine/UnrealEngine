@@ -1,0 +1,119 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AutomationTool;
+using EpicGames.Core;
+
+namespace Gauntlet
+{   
+	/// <summary>
+	/// Class mapping to a additional DLC build package
+	/// </summary>
+	public class DLCPackage
+	{
+		public string Name { get; }
+
+		public FileReference Location { get; }
+
+		public DLCPackage(string Name, FileReference Location)
+		{
+			this.Name = Name;
+			this.Location = Location;
+		}
+
+		public override string ToString()
+		{
+			return Location == null ? Name : string.Format("{0} ({1})", Name, Location.GetFileName());
+		}
+	}
+
+	/// <summary>
+	/// Class to manage the retreiving DLC package information for an associated IBuild
+	/// </summary>
+	public static class DLCRequest
+	{
+		public const string RequestAllDLC = "all";
+
+		/// <summary>
+		/// Find all the DLC packages from the provided IBuild
+		/// </summary>
+		public static List<DLCPackage> Resolve(IBuild Build)
+		{
+			List<string> RequestedNames = Globals.Params.ParseValues("InstallDLC", true);
+
+			if (!RequestedNames.Any())
+			{
+				return new List<DLCPackage>();
+			}
+
+			if (!(Build is IBuildWithDLC BuildWithDLC))
+			{
+				throw new AutomationException("DLC install was requested ({0}) but {1} builds on {2} do not support DLC discovery.",
+					string.Join(", ", RequestedNames), Build.GetType().Name, Build.Platform);
+			}
+
+			IReadOnlyList<DLCPackage> Available = BuildWithDLC.AvailableDLC;
+			string AvailableNames = Available.Any() ? string.Join(", ", Available.Select(P => P.Name)) : "(none)";
+			List<DLCPackage> Selected = new List<DLCPackage>();
+
+			if (RequestedNames.Any(IsRequestForAll))
+			{
+				if (!Available.Any())
+				{
+					throw new AutomationException("All DLC was requested ('{0}') but no DLC was discovered in {1}.",
+						RequestAllDLC, Build.ToString());
+				}
+
+				List<IGrouping<string, DLCPackage>> Duplicates = Available
+					.GroupBy(P => P.Name, StringComparer.OrdinalIgnoreCase)
+					.Where(Group => Group.Count() > 1)
+					.ToList();
+
+				if (Duplicates.Any())
+				{
+					throw new AutomationException("All DLC was requested but multiple packages in {0} share a name: {1}.",
+						Build.ToString(),
+						string.Join("; ", Duplicates.Select(Group => string.Format("{0} ({1})", Group.Key, string.Join(", ", Group.Select(P => P.Location))))));
+				}
+
+				Selected.AddRange(Available);
+			}
+
+			foreach (string Name in RequestedNames.Where(Name => !IsRequestForAll(Name)))
+			{
+				List<DLCPackage> Matches = Available.Where(P => P.Name.Equals(Name, StringComparison.OrdinalIgnoreCase)).ToList();
+
+				if (!Matches.Any())
+				{
+					throw new AutomationException("Requested DLC '{0}' was not found in {1}. Discovered DLC: {2}.",
+						Name, Build.ToString(), AvailableNames);
+				}
+
+				if (Matches.Count > 1)
+				{
+					throw new AutomationException("Requested DLC '{0}' is ambiguous in {1}. {2} packages share that name: {3}.",
+						Name, Build.ToString(), Matches.Count, string.Join(", ", Matches.Select(P => P.Location)));
+				}
+
+				DLCPackage Match = Matches.First();
+
+				if (!Selected.Contains(Match))
+				{
+					Selected.Add(Match);
+				}
+			}
+
+			return Selected;
+		}
+
+		/// <summary>
+		/// Whether the requested name is the reserved value asking for every DLC found in the build
+		/// </summary>
+		private static bool IsRequestForAll(string Name)
+		{
+			return Name.Equals(RequestAllDLC, StringComparison.OrdinalIgnoreCase);
+		}
+	}
+}
