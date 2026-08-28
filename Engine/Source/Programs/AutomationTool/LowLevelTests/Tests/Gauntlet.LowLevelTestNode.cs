@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using AutomationTool;
 using EpicGames.Core;
@@ -28,6 +28,7 @@ namespace LowLevelTests
 
 		private ILogStreamReader LogReader = null;
 		private string[] CurrentProcessedLines;
+
 
 		public LowLevelTests(LowLevelTestContext InContext)
 		{
@@ -198,6 +199,7 @@ namespace LowLevelTests
 
 				bool? ReportCopied = null;
 				string ReportPath = null;
+				ITestReport SessionReport = null;
 
 				int? ExitCodeOverride = null;
 
@@ -319,19 +321,9 @@ namespace LowLevelTests
 							ExitReason = $"Tests failed according to {ReportType} report";
 						}
 
-						MinimalHordeReportGenerator ReportGenerator = new MinimalHordeReportGenerator(
-							new RoleReportData()
-							{
-								Configuration = Context.RoleContext.Configuration,
-								Platform = Context.RoleContext.Platform,
-								RoleType = "Client",
-								SessionStartTime = SessionStartTime,
-								TargetDevice = TestInstance.Device,
-								InitializationEvents = new System.Collections.Generic.List<UnrealTestEvent>(),
-								ClosureEvents = new System.Collections.Generic.List<UnrealTestEvent>()
-							});
-						ITestReport Report = ReportGenerator.GenerateReport(Context.Options.HordeTestDataKey, this, ReportPath, null);
-						ReportGenerator.SubmitToHorde(Report, Name, string.Empty, Context.Options.HordeTestDataKey);
+						MinimalHordeReportGenerator ReportGenerator = new MinimalHordeReportGenerator(MakeRoleReportData());
+						SessionReport = ReportGenerator.GenerateReport(Context.Options.HordeTestDataKey, this, ReportPath, null);
+						ReportGenerator.SubmitToHorde(SessionReport, Name, string.Empty, Context.Options.HordeTestDataKey);
 					}
 					else
 					{
@@ -362,14 +354,31 @@ namespace LowLevelTests
 				{
 					Log.Info(ExitMessage);
 				}
+
+				TestSessionReportSinks.NotifyAll(SessionReport, this, LowLevelTestResult, ReportPath,
+					Context.Options.HordeTestDataKey, MakeRoleReportData());
 			}
-			finally 
-			{ 
+			finally
+			{
 				foreach (ILowLevelTestsExtension LowLevelTestsExtension in Context.BuildInfo.LowLevelTestsExtensions)
 				{
 					LowLevelTestsExtension.PostRunTests();
 				}
 			}
+		}
+
+		private RoleReportData MakeRoleReportData()
+		{
+			return new RoleReportData()
+			{
+				Configuration = Context.RoleContext.Configuration,
+				Platform = Context.RoleContext.Platform,
+				RoleType = "Client",
+				SessionStartTime = SessionStartTime,
+				TargetDevice = TestInstance?.Device,
+				InitializationEvents = new System.Collections.Generic.List<UnrealTestEvent>(),
+				ClosureEvents = new System.Collections.Generic.List<UnrealTestEvent>()
+			};
 		}
 
 		public override void CleanupTest()
