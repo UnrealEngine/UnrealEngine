@@ -16,6 +16,13 @@ enum class UAmbientLightingVolumeComponentShape : uint8
 	Sphere = 1,
 };
 
+UENUM()
+enum class UAmbientLightingVolumeComponentBlendMode : uint8
+{
+	Multiply = 0,
+	AlphaBlend = 1,
+};
+
 UCLASS(ClassGroup = Rendering, collapsecategories, hidecategories = (Object, Mobility, Activation, "Components|Activation"), editinlinenew, meta = (BlueprintSpawnableComponent, DevelopmentStatus = "Experimental"), MinimalAPI)
 class UAmbientLightingVolumeComponent : public USceneComponent
 {
@@ -31,9 +38,13 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering", meta = (UIMin = 0.1, UIMax = 1000, ClampMin = 0.1, SliderExponent = 2.0))
 	float SoftTransitionDistance = 50.0f;
 
-	/** Whether to appply a tint to the skylighting contribution of this volume. */
+	/** Whether to apply a tint to the skylighting contribution of this volume. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint")
 	bool bUseSkyLightingTint = true;
+
+	/** Whether to accumulate tint using multiply or alpha blend operation. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint"))
+	UAmbientLightingVolumeComponentBlendMode BlendMode = UAmbientLightingVolumeComponentBlendMode::Multiply;
 
 	/** Tint applied to the sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
@@ -42,8 +53,7 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	/**
 	 * The priority can be used as a way to override the sorting by distance.
 	 * When the number of volumes exceeds r.AmbientLightingVolume.TileMaxInstanceCount, volumes will be prioritized first by volume sort priority, then by distance.
-	 * With r.AmbientLightingVolume.TintBlendMode 1, priority additionally decides which single volume tints an overlapped location.
-	 * In that mode volumes sharing a priority are resolved by distance to the view, so give overlapping volumes distinct priorities for a stable result.
+	 * A higher value will have the volume composed above lower priority values.  The range is [-127, 127].
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
 	int32 VolumeSortPriority = 0;
@@ -99,7 +109,6 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	/**
 	 * Sets the sky lighting tint sort priority, clamped to [-127, 127].
 	 * When the number of volumes exceeds r.AmbientLightingVolume.TileMaxInstanceCount, volumes to render will be chosen first by priority, then by distance.
-	 * With r.AmbientLightingVolume.TintBlendMode 1, where multiple volumes overlap, only the highest priority volume will be used to decide the tint.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sky Lighting Tint")
 	ENGINE_API void SetVolumeSortPriority(int32 NewValue);
@@ -116,6 +125,12 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetVolumeShape(UAmbientLightingVolumeComponentShape NewValue);
+
+	/**
+	 * Sets the blend mode of the volume. Out-of-range values are rejected with a warning.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetBlendMode(UAmbientLightingVolumeComponentBlendMode NewValue);
 
 	/**
 	 * Request this runtime capture to refresh on the next available frame.  If bFastRender is true, the capture renders all

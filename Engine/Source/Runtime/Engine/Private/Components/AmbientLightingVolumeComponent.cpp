@@ -220,6 +220,22 @@ void UAmbientLightingVolumeComponent::SetVolumeShape(UAmbientLightingVolumeCompo
 	}
 }
 
+void UAmbientLightingVolumeComponent::SetBlendMode(UAmbientLightingVolumeComponentBlendMode NewValue)
+{
+	// Blueprint can produce an out-of-range blend mode through a byte-to-enum cast. Reject it rather than storing it.
+	if (!FAmbientLightingVolumeRenderData::IsValidVolumeBlendMode(NewValue))
+	{
+		UE_LOGF(LogAmbientLightingVolume, Warning, "SetBlendMode called on '%ls' with an out of range blend mode (%d); ignoring.", *GetPathName(), int32(NewValue));
+		return;
+	}
+
+	if (AreDynamicDataChangesAllowed() && BlendMode != NewValue)
+	{
+		BlendMode = NewValue;
+		SendRenderDataCommand();
+	}
+}
+
 void UAmbientLightingVolumeComponent::RefreshCapture(bool bFastRender, bool bSmoothBlend)
 {
 	if (!bUseRuntimeReflectionCapture)
@@ -304,7 +320,8 @@ void UAmbientLightingVolumeComponent::PostEditChangeProperty(FPropertyChangedEve
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, Tint) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, SoftTransitionDistance) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, VolumeSortPriority) ||
-		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, VolumeShape))
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, VolumeShape) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, BlendMode))
 	{
 		Tint = FAmbientLightingVolumeRenderData::SanitizeTint(Tint);
 		SoftTransitionDistance = FAmbientLightingVolumeRenderData::SanitizeSoftTransitionDistance(SoftTransitionDistance);

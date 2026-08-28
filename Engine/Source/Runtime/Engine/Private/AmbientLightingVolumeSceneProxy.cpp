@@ -37,6 +37,11 @@ bool FAmbientLightingVolumeRenderData::IsValidVolumeShape(UAmbientLightingVolume
 	return In == UAmbientLightingVolumeComponentShape::Box || In == UAmbientLightingVolumeComponentShape::Sphere;
 }
 
+bool FAmbientLightingVolumeRenderData::IsValidVolumeBlendMode(UAmbientLightingVolumeComponentBlendMode In)
+{
+	return In == UAmbientLightingVolumeComponentBlendMode::Multiply || In == UAmbientLightingVolumeComponentBlendMode::AlphaBlend;
+}
+
 FAmbientLightingVolumeRenderData FAmbientLightingVolumeRenderData::FromComponent(const UAmbientLightingVolumeComponent& Component)
 {
 	UAmbientLightingVolumeComponentShape ComponentShape = Component.VolumeShape;
@@ -47,22 +52,32 @@ FAmbientLightingVolumeRenderData FAmbientLightingVolumeRenderData::FromComponent
 		ComponentShape = UAmbientLightingVolumeComponentShape::Box;
 	}
 
+	UAmbientLightingVolumeComponentBlendMode ComponentBlendMode = Component.BlendMode;
+	if (!ensureMsgf(IsValidVolumeBlendMode(ComponentBlendMode),
+		TEXT("Ambient lighting volume '%s' has an out of range VolumeBlendMode (%d); treating it as Multiply."),
+		*Component.GetPathName(), int32(ComponentBlendMode)))
+	{
+		ComponentBlendMode = UAmbientLightingVolumeComponentBlendMode::Multiply;
+	}
+
 	FAmbientLightingVolumeRenderData Data;
-	Data.Tint					= SanitizeTint(Component.Tint);
-	Data.SoftTransitionDistance	= SanitizeSoftTransitionDistance(Component.SoftTransitionDistance);
-	Data.VolumeShape			= static_cast<EAmbientLightingVolumeShape>(ComponentShape);
-	Data.VolumeSortPriority		= PackVolumeSortPriority(Component.VolumeSortPriority);
-	Data.bTintEnabled			= Component.bUseSkyLightingTint;
+	Data.Tint							= SanitizeTint(Component.Tint);
+	Data.SoftTransitionDistance			= SanitizeSoftTransitionDistance(Component.SoftTransitionDistance);
+	Data.VolumeShape					= static_cast<EAmbientLightingVolumeShape>(ComponentShape);
+	Data.VolumeSortPriority				= PackVolumeSortPriority(Component.VolumeSortPriority);
+	Data.bTintEnabled					= Component.bUseSkyLightingTint;
+	Data.BlendMode						= static_cast<EAmbientLightingVolumeBlendMode>(ComponentBlendMode);
 	return Data;
 }
 
 void FAmbientLightingVolumeSceneProxy::ApplyRenderData(const FAmbientLightingVolumeRenderData& InData)
 {
-	VolumeShape				= InData.VolumeShape;
-	Tint					= InData.Tint;
-	SoftTransitionDistance	= InData.SoftTransitionDistance;
-	VolumeSortPriority		= InData.VolumeSortPriority;
-	bTintEnabled			= InData.bTintEnabled;
+	VolumeShape						= InData.VolumeShape;
+	Tint							= InData.Tint;
+	SoftTransitionDistance			= InData.SoftTransitionDistance;
+	VolumeSortPriority				= InData.VolumeSortPriority;
+	bTintEnabled					= InData.bTintEnabled;
+	BlendMode						= (uint8)InData.BlendMode;
 
 	Shape = EReflectionCaptureShape::Num;
 	if (VolumeShape == EAmbientLightingVolumeShape::Box)

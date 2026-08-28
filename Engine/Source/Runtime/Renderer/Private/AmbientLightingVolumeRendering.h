@@ -20,23 +20,11 @@ struct FMinimalSceneTextures;
 	Ambient lighting volume rendering GPU data
 =============================================================================*/
 
-/** How overlapping ambient lighting volumes combine their tint. Must match the ALV_TINT_BLEND_MODE_* defines in AmbientLightingVolumeCommon.ush. */
-enum class EAmbientLightingVolumeTintBlendMode : uint32
-{
-	/** Every overlapping volume contributes; tints multiply together. */
-	Multiply	= 0,
-	/** The highest priority volume covering a location wins, cross-faded over the lower priority result by its soft transition. */
-	Priority	= 1,
-
-	Num
-};
-
 BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeCommonParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, AmbientLightingVolumeInstances)
 	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeTileDataTextureResolution)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeInstanceCount)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeTilePixelSize)
-	SHADER_PARAMETER(uint32, AmbientLightingVolumeTintBlendMode)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, )
@@ -57,7 +45,7 @@ public:
 	uint32 Data1[4]; // XYZ = Y axis, W = TranslatedWorldPosition Y
 	uint32 Data2[4]; // XYZ = Z axis, W = TranslatedWorldPosition Z
 	uint32 Data3[4]; // XYZ = Scales, W = SoftTransitionDistance
-	uint32 Data4[4]; // XYZ=Tint	, W = volume shape
+	uint32 Data4[4]; // XYZ=Tint	, W = bit field for volume shape and blend mode.
 
 	float GetMaximumScale()
 	{
@@ -67,7 +55,7 @@ public:
 			return FU.F;
 		};
 
-		if (Data4[3] == uint32(UAmbientLightingVolumeComponentShape::Sphere))
+		if ((Data4[3] & 0x1) == uint32(UAmbientLightingVolumeComponentShape::Sphere))
 		{
 			// Bounding sphere over the AABB.
 			return FMath::Max3(AsFloat(Data3[0]), AsFloat(Data3[1]), AsFloat(Data3[2]));
@@ -158,7 +146,7 @@ bool ShouldRenderAmbientLightingVolumePriorityLegend(const FScene* Scene, const 
 
 /**
  * Draws the on-screen key for the wireframe debug view: a gradient strip labelled with the range of VolumeSortPriority
- * values present in the scene, the submitted-vs-total volume count, and the active tint blend mode. Does nothing in Test and Shipping configs.
+ * values present in the scene, the submitted-vs-total volume count. Does nothing in Test and Shipping configs.
  */
 void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FViewInfo& View, FScreenPassRenderTarget Output);
 

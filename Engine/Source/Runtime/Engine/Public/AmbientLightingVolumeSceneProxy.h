@@ -8,11 +8,18 @@
 
 class UAmbientLightingVolumeComponent;
 enum class UAmbientLightingVolumeComponentShape : uint8;
+enum class UAmbientLightingVolumeComponentBlendMode : uint8;
 
 enum class EAmbientLightingVolumeShape : uint8
 {
 	Box = 0,
 	Sphere = 1,
+};
+
+enum class EAmbientLightingVolumeBlendMode : uint8
+{
+	Multiply = 0,
+	AlphaBlend = 1,
 };
 
 /**
@@ -23,19 +30,20 @@ enum class EAmbientLightingVolumeShape : uint8
 struct FAmbientLightingVolumeRenderData
 {
 	/** Matches the component's SoftTransitionDistance ClampMin, and the lower bound the shader assumes. */
-	static constexpr float MinSoftTransitionDistance = 0.1f;
+	static constexpr float MinSoftTransitionDistance		= 0.1f;
 
 	/** Inclusive bound on the component's VolumeSortPriority, matching its ClampMin/ClampMax metadata. */
-	static constexpr int32 MaxAbsVolumeSortPriority = 127;
+	static constexpr int32 MaxAbsVolumeSortPriority			= 127;
 
-	FLinearColor				Tint					= FLinearColor::White;
-	float						SoftTransitionDistance	= MinSoftTransitionDistance;
-	EAmbientLightingVolumeShape	VolumeShape				= EAmbientLightingVolumeShape::Box;
+	FLinearColor					Tint					= FLinearColor::White;
+	float							SoftTransitionDistance	= MinSoftTransitionDistance;
+	EAmbientLightingVolumeShape		VolumeShape				= EAmbientLightingVolumeShape::Box;
 
 	/** Already packed into proxy space by PackVolumeSortPriority; not the component's [-127,127] value. */
-	uint8						VolumeSortPriority		= uint8(MaxAbsVolumeSortPriority);
+	uint8							VolumeSortPriority		= uint8(MaxAbsVolumeSortPriority);
 
-	bool						bTintEnabled			= false;
+	bool							bTintEnabled			= false;
+	EAmbientLightingVolumeBlendMode	BlendMode				= EAmbientLightingVolumeBlendMode::Multiply;
 
 	static ENGINE_API FAmbientLightingVolumeRenderData FromComponent(const UAmbientLightingVolumeComponent& Component);
 
@@ -43,6 +51,7 @@ struct FAmbientLightingVolumeRenderData
 	static ENGINE_API float SanitizeSoftTransitionDistance(float In);
 	static ENGINE_API int32 SanitizeVolumeSortPriority(int32 In);
 	static ENGINE_API bool IsValidVolumeShape(UAmbientLightingVolumeComponentShape In);
+	static ENGINE_API bool IsValidVolumeBlendMode(UAmbientLightingVolumeComponentBlendMode In);
 
 	/** Converts a component-space priority to the proxy's packed form.  Sanitizes first, so the int8 narrowing cannot wrap. */
 	static ENGINE_API uint8 PackVolumeSortPriority(int32 In);
@@ -80,6 +89,7 @@ public:
 
 	/** Which of this volume's features are active. A single proxy may service tint, runtime capture, or both. */
 	bool bTintEnabled;
+	uint8 BlendMode;
 	bool bRuntimeCaptureEnabled;
 	bool bRuntimeCaptureContributesDiffuse;
 };
