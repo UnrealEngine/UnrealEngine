@@ -636,7 +636,11 @@ protected:
 
 	UE_API bool CancelUpdateContentInternal(TArrayView<const FName> BundleNames);
 	UE_API bool CancelReleaseContentInternal(TArrayView<const FName> BundleNames);
-	
+
+	// Whether Request is currently executing Step or any step after it.
+	static UE_API bool HasRequestReachedStep(const FContentRequest& Request, EContentRequestState Step);
+	static UE_API bool HasRequestReachedStep(const FContentReleaseRequest& Request, EContentReleaseRequestState Step);
+
 	void OnChunkDownloadMetrics(FInstallBundleChunkDownloadInfo ChunkDownloadInfo);
 
 	// IInstallBundleManager interface

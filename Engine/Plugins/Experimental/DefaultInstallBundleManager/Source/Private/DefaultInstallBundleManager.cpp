@@ -3649,18 +3649,20 @@ TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> FDefaultInstallBu
 			EnumHasAnyFlags(ActiveQueuedRequest->Flags, EInstallBundleRequestFlags::SkipMount) &&
 			!EnumHasAnyFlags(Flags, EInstallBundleRequestFlags::SkipMount))
 		{
-			// Update flags on the active request to mount
-			ActiveQueuedRequest->Flags &= ~EInstallBundleRequestFlags::SkipMount;
-
-#if DO_CHECK
-			// Since a request with SkipMount does no async work after updating, it shouldn't be possible to 
-			// call RequestUpdateContent and find an ActiveQueuedRequest that is past the Updating step.
-			if (ActiveQueuedRequest->Steps.IsValidIndex(ActiveQueuedRequest->iStep))
+			// The active request may already be mounting so cancel the active
+			// request and enqueue a new one instead. Suppressing the canceled request's callback keeps listeners from
+			// seeing two completions for this bundle. Leave SkipMount set on it so any in flight mount stays skipped.
+			if (HasRequestReachedStep(*ActiveQueuedRequest, EContentRequestState::Mounting))
 			{
-				EContentRequestState State = ActiveQueuedRequest->Steps[ActiveQueuedRequest->iStep];
-				check(State < EContentRequestState::Mounting);
+				ActiveQueuedRequest->bFinishWhenCanceled = false;
+				CancelUpdateContentInternal(MakeArrayView(&BundleName, 1));
+				ActiveQueuedRequest = nullptr;
 			}
-#endif // DO_CHECK
+			else
+			{
+				// Update flags on the active request to mount
+				ActiveQueuedRequest->Flags &= ~EInstallBundleRequestFlags::SkipMount;
+			}
 		}
 
 		if (ActiveQueuedRequest == nullptr)
@@ -4075,39 +4077,38 @@ TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> FDefaultIn
 
 		if (ActiveQueuedRequest)
 		{
-			if (!EnumHasAnyFlags(ActiveQueuedRequest->Flags, EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible) &&
-				EnumHasAnyFlags(Flags, EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible))
+			const bool bUpgradeRemoveFiles =
+				!EnumHasAnyFlags(ActiveQueuedRequest->Flags, EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible) &&
+				EnumHasAnyFlags(Flags, EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible);
+
+			const bool bUpgradeUnmountOnly =
+				EnumHasAnyFlags(ActiveQueuedRequest->Flags, EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly) &&
+				!EnumHasAnyFlags(Flags, EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly);
+
+			if (bUpgradeRemoveFiles || bUpgradeUnmountOnly)
 			{
-				ActiveQueuedRequest->Flags |= EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible;
-
-				// TODO: This assumes that a bundle source that doesn't remove files will always immediatly callback on release.
-				// That is probably a bad assumption, we can't control how the bundle source may be written.
-				// It would be safer to instead in enqueue this with a prereq that there is no pending release
-#if DO_CHECK
-				// Since a request without RemoveFilesIfPossible does no async work after unmounting, it shouldn't be possible to 
-				// call RequestReleaseContent and find an ActiveQueuedRequest that is past the unmounting step.
-				if (ActiveQueuedRequest->Steps.IsValidIndex(ActiveQueuedRequest->iStep))
+				// Bundle sources may do async work while releasing, so the active request may already be past the step that
+				// reads these flags, so cancel the active request and enqueue a new one instead.
+				// Suppressing the canceled request's callback keeps listeners from seeing two completions for
+				// this bundle.
+				if (HasRequestReachedStep(*ActiveQueuedRequest, EContentReleaseRequestState::UpdatingBundleSources))
 				{
-					EContentReleaseRequestState State = ActiveQueuedRequest->Steps[ActiveQueuedRequest->iStep];
-					check(State < EContentReleaseRequestState::UpdatingBundleSources);
+					ActiveQueuedRequest->bFinishWhenCanceled = false;
+					CancelReleaseContentInternal(MakeArrayView(&BundleName, 1));
+					ActiveQueuedRequest = nullptr;
 				}
-#endif // DO_CHECK
-			}
-
-			if (EnumHasAnyFlags(ActiveQueuedRequest->Flags, EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly) &&
-				!EnumHasAnyFlags(Flags, EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly))
-			{
-				ActiveQueuedRequest->Flags &= ~EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly;
-
-#if DO_CHECK
-				// Since a request with SkipReleaseUnmountOnly does no async work after unmounting, it shouldn't be possible to 
-				// call RequestReleaseContent and find an ActiveQueuedRequest that is past the unmounting step.
-				if (ActiveQueuedRequest->Steps.IsValidIndex(ActiveQueuedRequest->iStep))
+				else
 				{
-					EContentReleaseRequestState State = ActiveQueuedRequest->Steps[ActiveQueuedRequest->iStep];
-					check(State < EContentReleaseRequestState::UpdatingBundleSources);
+					if (bUpgradeRemoveFiles)
+					{
+						ActiveQueuedRequest->Flags |= EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible;
+					}
+
+					if (bUpgradeUnmountOnly)
+					{
+						ActiveQueuedRequest->Flags &= ~EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly;
+					}
 				}
-#endif // DO_CHECK
 			}
 		}
 
@@ -4348,6 +4349,16 @@ bool FDefaultInstallBundleManager::CancelReleaseContentInternal(TArrayView<const
 	}
 
 	return bCancledRequest;
+}
+
+bool FDefaultInstallBundleManager::HasRequestReachedStep(const FContentRequest& Request, EContentRequestState Step)
+{
+	return Request.Steps.IsValidIndex(Request.iStep) && Request.Steps[Request.iStep] >= Step;
+}
+
+bool FDefaultInstallBundleManager::HasRequestReachedStep(const FContentReleaseRequest& Request, EContentReleaseRequestState Step)
+{
+	return Request.Steps.IsValidIndex(Request.iStep) && Request.Steps[Request.iStep] >= Step;
 }
 
 void FDefaultInstallBundleManager::PauseUpdateContent(TArrayView<const FName> BundleNames)
