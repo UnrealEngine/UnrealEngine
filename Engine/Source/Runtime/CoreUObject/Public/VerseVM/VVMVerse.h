@@ -60,4 +60,13 @@ public:
 
 const FName InternalCodegenAssetRegistryTagName("VerseInternalCodegen");
 
+// PGO optimized the symbol to be cold, and so we've pulled that optimization into all builds.
+#define V_PGO_COLD UE_COLD
+
+// PGO optimized the call to always be inlined, and so we've pulled that optimization into all builds.
+#define V_PGO_CALLSITE_FORCEINLINE CALLSITE_FORCEINLINE
+
+// PGO optimized the condition to be unlikely, and so we've pulled that optimization into all builds.
+#define V_PGO_UNLIKELY(...) UNLIKELY(__VA_ARGS__)
+
 } // namespace Verse

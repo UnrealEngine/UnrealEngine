@@ -119,7 +119,7 @@ inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValu
 	{
 		SetVValue<WriteMode>(Context, Index, Value);
 	}
-	else if (ArrayType != DetermineArrayType(Value))
+	else if (V_PGO_UNLIKELY(ArrayType != DetermineArrayType(Value)))
 	{
 		ConvertDataToVValues<WriteMode>(Context, Capacity());
 		SetVValue<WriteMode>(Context, Index, Value);

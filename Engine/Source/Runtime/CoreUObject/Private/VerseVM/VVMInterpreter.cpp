@@ -390,7 +390,7 @@ AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
 		Context, Procedure.NumPositionalParameters,
 		GetArg,
 		[&](uint32 Param, VValue Value) {
-			Frame.Registers[FRegisterIndex::PARAMETER_START + Param].Set(Context, Value);
+			V_PGO_CALLSITE_FORCEINLINE Frame.Registers[FRegisterIndex::PARAMETER_START + Param].Set(Context, Value);
 		});
 
 	return Frame;
@@ -996,7 +996,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			// Note: once `Move` no longer immediately follows `Reset`, this
 			// `Set` will need to be `SetTrailed`.
-			ResultSlot.Set(Context, Value);
+			V_PGO_CALLSITE_FORCEINLINE ResultSlot.Set(Context, Value);
 			return ECompares::Eq;
 		}
 		return Def(Context, Trail, ResultSlot.Get(Context), Value, SuspensionsToFire);
@@ -2570,7 +2570,7 @@ class AUTORTFM_DISABLE FInterpreter
 					[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
 					[&](uint32 NamedArg) { return GetOperand(NamedArgumentValues[NamedArg]); });
 				auto UpdateExecutionState = [&](FOp* PC, VFrame* Frame) {
-					State = FExecutionState(PC, Frame);
+					V_PGO_CALLSITE_FORCEINLINE State = FExecutionState(PC, Frame);
 					NextPC = PC;
 				};
 				UpdateExecutionState(Procedure->GetOpsBegin(), &NewFrame);
@@ -4696,7 +4696,7 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	FORCENOINLINE void HandleHandshakeSlowpath()
+	V_PGO_COLD FORCENOINLINE void HandleHandshakeSlowpath()
 	{
 		if (Context.IsRuntimeErrorRequested())
 		{
@@ -4970,7 +4970,7 @@ class AUTORTFM_DISABLE FInterpreter
 			HandleHandshakeSlowpath();
 		});
 
-		if (UnblockedSuspensionQueue)
+		if (V_PGO_UNLIKELY(UnblockedSuspensionQueue))
 		{
 			[[clang::musttail]] return DispatchSuspension<bPrintTrace>(bHasOutermostPCBounds);
 		}

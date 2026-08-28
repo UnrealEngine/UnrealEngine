@@ -24,6 +24,7 @@
 #include "VerseVM/VVMMarkStack.h"
 #include "VerseVM/VVMSubspace.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMVerse.h"
 #include "pas_thread_local_cache_node_ue.h"
 #include "verse_heap_config_ue.h"
 #include "verse_heap_ue.h"
@@ -616,7 +617,7 @@ private:
 
 	COREUOBJECT_API void AcquireAccessSlow();
 	COREUOBJECT_API void RelinquishAccessSlow();
-	COREUOBJECT_API void CheckForHandshakeSlow();
+	V_PGO_COLD COREUOBJECT_API void CheckForHandshakeSlow();
 
 	COREUOBJECT_API VCell* RunWeakReadBarrierNonNullSlow(VCell* Cell);
 	COREUOBJECT_API void* RunAuxWeakReadBarrierNonNullSlow(void* Aux);
