@@ -1146,13 +1146,19 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		{
 			ClothShaderData = &ClothVertexFactory->GetClothShaderData();
 			ClothSimulationData = DynamicData->ClothingSimData.Find(Section.CorrespondClothAssetIndex);
-			if (ClothSimulationData && ClothSimulationData->LODIndex > LODIndex)
+			if (ClothSimulationData)
 			{
-				// Can only render deform the simulation with positive LODBias which is
-				// when the sim data LOD is lower than the requested render LODIndex.
-				// Otherwise the cloth deformer mapping would be out of bounds.
-				// This can happen when the physics is paused on a LOD >0 and then switching down the LODs.
-				ClothSimulationData = nullptr;
+				// Deforming the render mesh needs the cloth mapping baked for this sim-to-render LOD bias.
+				// Negative bias never has one; positive bias only when baked for ray tracing. Without it, skin plainly.
+				const int32 ClothLODBias = LODIndex - ClothSimulationData->LODIndex;
+				const bool bHasClothLODBiasMapping = ClothSimulationData->LODIndex != INDEX_NONE &&
+					ClothLODBias >= 0 &&
+					Section.ClothMappingDataLODs.IsValidIndex(ClothLODBias) &&
+					Section.ClothMappingDataLODs[ClothLODBias].Num() > 0;
+				if (!bHasClothLODBiasMapping)
+				{
+					ClothSimulationData = nullptr;
+				}
 			}
 
 			ClothShaderData->bEnabled = ClothSimulationData != nullptr;
