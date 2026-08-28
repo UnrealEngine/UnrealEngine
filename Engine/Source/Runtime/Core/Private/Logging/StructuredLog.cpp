@@ -7,10 +7,13 @@
 #include "Algo/Find.h"
 #include "Algo/NoneOf.h"
 #include "Async/Mutex.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
 #include "Async/TransactionallySafeMutex.h"
 #include "Async/UniqueLock.h"
 #include "AutoRTFM.h"
 #include "Containers/AnsiString.h"
+#include "Containers/CompactSet.h"
 #include "Containers/SparseArray.h"
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
@@ -18,7 +21,9 @@
 #include "HAL/PlatformMallocCrash.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/PlatformTime.h"
+#include "Hash/xxhash.h"
 #include "Internationalization/Text.h"
+#include "Logging/LogSuppressionInterface.h"
 #include "Logging/LogTrace.h"
 #include "Logging/StructuredLogFormat.h"
 #include "Logging/StructuredLogFormatSpec.h"
@@ -39,6 +44,7 @@
 #include "String/Numeric.h"
 #include "String/Split.h"
 #include "Templates/Function.h"
+#include "Templates/UniqueObj.h"
 #include <cstdarg>
 
 CSV_DEFINE_CATEGORY(FMsgLogf, true);
@@ -1355,6 +1361,75 @@ FORCENOINLINE static void DispatchStaticLogToTrace(const StaticLogRecordType& Lo
 	FLogTrace::OutputLogMessage(TraceId, *Message);
 }
 
+struct FDynamicLogTraceEntry
+{
+	FXxHash128 Key;
+	std::atomic<uint64> TraceId = 0;
+	bool UEOpEquals(const FXxHash128& Other) const { return Key == Other; }
+	bool UEOpEquals(const FDynamicLogTraceEntry& Other) const { return Key == Other.Key; }
+	friend uint32 GetTypeHash(const FDynamicLogTraceEntry& Self) { return GetTypeHashHelper(Self.Key); }
+};
+
+FORCENOINLINE static void DispatchDynamicLogToTrace(const FLogRecord& Record)
+{
+	const auto FindOrAddTraceId = [](const FXxHash128& Key) -> std::atomic<uint64>&
+	{
+		static TCompactSet<TUniqueObj<FDynamicLogTraceEntry>> TraceIds;
+		static UE::FSharedMutex Mutex;
+
+		const uint32 KeyHash = GetTypeHash(Key);
+		if (UE::TSharedLock Lock(Mutex); TUniqueObj<FDynamicLogTraceEntry>* EntryPtr = TraceIds.FindByHash(KeyHash, Key))
+		{
+			return (*EntryPtr)->TraceId;
+		}
+		UE::TUniqueLock Lock(Mutex);
+		return TraceIds[TraceIds.EmplaceByHash(KeyHash, Key)]->TraceId;
+	};
+
+	const auto CreateKey = [](const FLogRecord& Record) -> FXxHash128
+	{
+		struct FKeyState
+		{
+			uint64 CategoryTraceId = 0;
+			uint64 Verbosity = 0;
+			int32 FileLen = 0;
+			int32 Line = 0;
+		};
+		static_assert(sizeof(FKeyState) == 24, "Type must contain no padding bytes.");
+
+		const FLogCategoryBase* Category = Record.GetCategory();
+		const ANSICHAR* File = Record.GetFile();
+
+		const FKeyState KeyState
+		{
+			.CategoryTraceId = Category ? Category->GetTraceId() : 0,
+			.Verbosity = uint64(Record.GetVerbosity()),
+			.FileLen = File ? FCStringAnsi::Strlen(File) : 0,
+			.Line = Record.GetLine(),
+		};
+
+		FXxHash128Builder Builder;
+		Builder.Update(&KeyState, sizeof(KeyState));
+		if (File)
+		{
+			Builder.Update(File, KeyState.FileLen * sizeof(*File));
+		}
+		return Builder.Finalize();
+	};
+
+	const FXxHash128 Key = CreateKey(Record);
+	std::atomic<uint64>& TraceId = FindOrAddTraceId(Key);
+	uint64 LocalTraceId = TraceId.load(std::memory_order_relaxed);
+	if (LocalTraceId == 0)
+	{
+		LocalTraceId = FLogTrace::OutputLogMessageSpec(TraceId, Record.GetCategory(), Record.GetVerbosity(),
+			Record.GetFile(), Record.GetLine(), TEXT("%s"));
+	}
+
+	TStringBuilder<1024> Message;
+	Record.FormatMessageTo(Message);
+	FLogTrace::OutputLogMessage(LocalTraceId, *Message);
+}
 #endif // LOGTRACE_ENABLED
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1796,7 +1871,15 @@ namespace UE
 
 void DispatchDynamicLogRecord(const FLogRecord& Record)
 {
+	// Try to find the category if the pointer on the record is null.
 	const FLogCategoryBase* Category = Record.GetCategory();
+	if (!Category && !Record.GetCategoryName().IsNone())
+	{
+		if (FLogSuppressionInterface* Interface = FLogSuppressionInterface::TryGet())
+		{
+			Category = Interface->FindCategory(Record.GetCategoryName());
+		}
+	}
 
 	if (const ELogVerbosity::Type Verbosity = ELogVerbosity::Type(Record.GetVerbosity() & ELogVerbosity::VerbosityMask);
 		Verbosity != ELogVerbosity::Fatal && Category && Category->IsSuppressed(Verbosity))
@@ -1804,7 +1887,28 @@ void DispatchDynamicLogRecord(const FLogRecord& Record)
 		return;
 	}
 
-	Logging::Private::DispatchLogRecord(Record);
+	// When possible and necessary, create a copy of the record with the category and name both populated.
+	TOptional<FLogRecord> RecordCopy;
+	if (Category && Record.GetCategoryName().IsNone())
+	{
+		RecordCopy.Emplace(Record);
+		RecordCopy->SetCategoryName(Category->GetCategoryName());
+	}
+	else if (!Record.GetCategory())
+	{
+		RecordCopy.Emplace(Record);
+		RecordCopy->SetCategory(Category);
+	}
+	const FLogRecord& RecordToDispatch = RecordCopy.Get(Record);
+
+#if LOGTRACE_ENABLED
+	if (Category && UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
+	{
+		Logging::Private::DispatchDynamicLogToTrace(RecordToDispatch);
+	}
+#endif
+
+	Logging::Private::DispatchLogRecord(RecordToDispatch);
 }
 
 void VisitLogContext(TFunctionRef<void (const FCbField&)> Visitor)
