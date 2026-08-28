@@ -10,8 +10,7 @@
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
 
-#include "Helpers/PVExportHelper.h"
-#include "Helpers/PVMeshExporter.h"
+#include "Exporter/PVMeshExporter.h"
 
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/UObjectToken.h"

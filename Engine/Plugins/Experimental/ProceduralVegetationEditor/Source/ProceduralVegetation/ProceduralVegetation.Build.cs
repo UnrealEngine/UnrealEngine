@@ -44,7 +44,13 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildEditor == true)
 			{
-				PrivateIncludePathModuleNames.Add("UnrealEd");
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"AssetTools",
+						"DynamicWindEditor",
+						"UnrealEd"
+					});
 			}
 		}
 	}

@@ -1,17 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Helpers/PVExportHelper.h"
+#if WITH_EDITOR
+
+#include "Exporter/PVExportHelper.h"
 
 #include "DynamicWindImportData.h"
-#include "Editor.h"
-#include "EngineAnalytics.h"
-#include "IAssetTools.h"
 #include "MaterialDomain.h"
 #include "MeshDescriptionToDynamicMesh.h"
-#include "PlanarCut.h"
-#include "ProceduralVegetationEditorModule.h"
-#include "PVAssetHelpers.h"
-#include "Selection.h"
+#include "ProceduralVegetationModule.h"
 #include "StaticMeshOperations.h"
 #include "StaticMeshResources.h"
 #include "UDynamicMesh.h"
@@ -32,15 +28,14 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
+#include "Exporter/PVAssetHelpers.h"
+
 #include "Facades/PVBoneFacade.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
-
-#include "GeometryScript/MeshAssetFunctions.h"
-#include "GeometryScript/MeshBoneWeightFunctions.h"
 
 #include "Helpers/PVUtilities.h"
 
@@ -296,7 +291,7 @@ namespace PV::Export::Internal
 						else
 						{
 							ParentBones.Add(FallbackParentBone);
-							UE_LOGF(LogProceduralVegetationEditor, Error, "No Bone could be assigned to Foliage Instance %d",
+							UE_LOGF(LogProceduralVegetation, Error, "No Bone could be assigned to Foliage Instance %d",
 								FoliageInstanceIndex);
 						}
 					}
@@ -559,7 +554,7 @@ namespace PV::Export::Internal
 	{
 		if (!PhysicsAsset)
 		{
-			UE_LOGF(LogProceduralVegetationEditor, Warning, "No physics asset specified to create physics bodies");
+			UE_LOGF(LogProceduralVegetation, Warning, "No physics asset specified to create physics bodies");
 			return;
 		}
 
@@ -583,13 +578,13 @@ namespace PV::Export::Internal
 
 			if (!MappedBone)
 			{
-				UE_LOGF(LogProceduralVegetationEditor, Log, "MappedBone not found for BodySetup");
+				UE_LOGF(LogProceduralVegetation, Log, "MappedBone not found for BodySetup");
 				continue;
 			}
 
 			if (!InBones.IsValidIndex(MappedBone->ParentBoneIndex))
 			{
-				UE_LOGF(LogProceduralVegetationEditor, Log, "MapedBone not found for BodySetup");
+				UE_LOGF(LogProceduralVegetation, Log, "MapedBone not found for BodySetup");
 				continue;
 			}
 
@@ -788,3 +783,5 @@ namespace PV::Export
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#endif // WITH_EDITOR

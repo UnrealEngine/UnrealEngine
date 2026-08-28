@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVNaniteAssemblyBuilder.h"
+#if WITH_EDITOR
 
-#include "ProceduralVegetationEditorModule.h"
-#include "PVAssetHelpers.h"
+#include "Exporter/PVNaniteAssemblyBuilder.h"
+
+#include "ProceduralVegetationModule.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkinnedAssetCompiler.h"
 #include "SkinWeightsAttributesRef.h"
@@ -14,6 +15,8 @@
 #include "Engine/NaniteAssemblyData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+
+#include "Exporter/PVAssetHelpers.h"
 
 #include "HAL/FileManager.h"
 
@@ -70,13 +73,13 @@ bool FPVNaniteAssemblyBuilder::Build()
 #if WITH_EDITOR
 	if (BuilderOptions.PartInstances.Num() != PartMeshes.Num())
 	{
-		UE_LOGF(LogProceduralVegetationEditor, Error, "BuilderOptions.PartInstances should be equal in length to PartMeshes");
+		UE_LOGF(LogProceduralVegetation, Error, "BuilderOptions.PartInstances should be equal in length to PartMeshes");
 		return false;
 	}
 
 	if (SourceSkeletalMesh && BuilderOptions.PartBoneParents.Num() != PartMeshes.Num())
 	{
-		UE_LOGF(LogProceduralVegetationEditor, Error, "BuilderOptions.PartBoneParents should be equal in length to PartMeshes");
+		UE_LOGF(LogProceduralVegetation, Error, "BuilderOptions.PartBoneParents should be equal in length to PartMeshes");
 		return false;
 	}
 
@@ -240,7 +243,7 @@ TObjectPtr<UObject> FPVNaniteAssemblyBuilder::CachePartMesh(const FSoftObjectPat
 	{
 		if (!bAllowPartPackage)
 		{
-			UE_LOGF(LogProceduralVegetationEditor, Error, "Nanite assembly part %ls cannot be cloned over itself", *InPartPath.ToString());
+			UE_LOGF(LogProceduralVegetation, Error, "Nanite assembly part %ls cannot be cloned over itself", *InPartPath.ToString());
 			return nullptr;
 		}
 
@@ -806,3 +809,5 @@ TArray<TObjectPtr<UMaterialInterface>> FPVNaniteAssemblyBuilder::GetMeshMaterial
 	}
 	return Materials;
 }
+
+#endif // WITH_EDITOR

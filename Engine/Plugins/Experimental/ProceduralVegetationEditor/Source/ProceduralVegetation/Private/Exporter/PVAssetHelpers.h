@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if WITH_EDITOR
+
 #include "CoreMinimal.h"
 
 #include "UObject/ObjectMacros.h"
@@ -39,3 +41,5 @@ namespace PV::Utilities
 	
 	bool IsNaniteSupported();
 }
+
+#endif // WITH_EDITOR

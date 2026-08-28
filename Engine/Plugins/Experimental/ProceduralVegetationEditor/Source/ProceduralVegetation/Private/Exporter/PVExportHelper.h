@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if WITH_EDITOR
+
 #include "CoreMinimal.h"
 
 namespace UE::AnimationCore
@@ -126,3 +128,5 @@ namespace PV::Export
 		float CurrentProgress = 0.0f;
 	};
 }
+
+#endif // WITH_EDITOR

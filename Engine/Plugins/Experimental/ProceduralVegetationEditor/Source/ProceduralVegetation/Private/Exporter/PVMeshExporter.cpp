@@ -1,26 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Helpers/PVMeshExporter.h"
+#if WITH_EDITOR
+
+#include "Exporter/PVMeshExporter.h"
 
 #include "DynamicWindImportData.h"
 #include "DynamicWindSkeletalData.h"
-#include "Editor.h"
 #include "EngineAnalytics.h"
 #include "Facades/PVAttributesNames.h"
-#include "IAssetTools.h"
 #include "MaterialDomain.h"
 #include "MeshDescriptionToDynamicMesh.h"
-#include "PlanarCut.h"
 #include "ProceduralVegetation.h"
-#include "ProceduralVegetationEditorModule.h"
 #include "ProceduralVegetationLink.h"
-#include "PVAssetHelpers.h"
+#include "ProceduralVegetationModule.h"
 #include "Helpers/PVMeshBuffer.h"
-#include "PVExportHelper.h"
-#include "PVNaniteAssemblyBuilder.h"
 #include "PVWindSettings.h"
 #include "RenderUtils.h"
-#include "Selection.h"
 #include "StaticMeshResources.h"
 
 #include "Animation/Skeleton.h"
@@ -31,15 +26,17 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
+#include "Exporter/PVAssetHelpers.h"
 #include "Exporter/PVExportEntry.h"
+#include "Exporter/PVExportHelper.h"
+#include "Exporter/PVNaniteAssemblyBuilder.h"
 
 #include "Facades/PVBoneFacade.h"
 
 #include "Generators/MeshShapeGenerator.h"
 
+#include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
-
-#include "GeometryScript/MeshBoneWeightFunctions.h"
 
 #include "HAL/FileManager.h"
 
@@ -55,6 +52,25 @@
 
 namespace PV::Export
 {
+	struct FPVExportOptions
+	{
+		bool bShouldExportFoliage = true;
+
+		struct
+		{
+			bool bEnable = true;
+			ENaniteShapePreservation ShapePreservation = ENaniteShapePreservation::None;
+			bool bBuildAssemblies = true;
+		} Nanite;
+
+		bool bEnableCollision = true;
+		EPVCollisionGeneration CollisionGeneration = EPVCollisionGeneration::AllGenerations;
+
+		TObjectPtr<const UPVWindSettings> WindSettings = nullptr;
+
+		TObjectPtr<UPhysicsAsset> PhysicsAsset = nullptr;
+	};
+
 	bool ExportCollectionToStaticMesh(
 		TObjectPtr<UStaticMesh> ExportMesh,
 		const FManagedArrayCollection& Collection,
@@ -203,7 +219,7 @@ namespace PV::Export
 				}
 				else
 				{
-					UE_LOGF(LogProceduralVegetationEditor, Warning,
+					UE_LOGF(LogProceduralVegetation, Warning,
 						"Failed to build Nanite Assemblies, because neither Nanite Foliage nor Nanite Assemblies are enabled for the project.");
 				}
 			}
@@ -263,7 +279,7 @@ namespace PV::Export
 		{
 			// Everything below skins to these bones, and foliage instances resolve their parent against
 			// them, so an empty skeleton cannot produce a usable skeletal mesh.
-			UE_LOGF(LogProceduralVegetationEditor, Error, "Failed to export skeletal mesh: no bones could be created from the growth data.");
+			UE_LOGF(LogProceduralVegetation, Error, "Failed to export skeletal mesh: no bones could be created from the growth data.");
 			return false;
 		}
 		for (int32 BoneIndex = 0; BoneIndex < BoneNodes.Num(); BoneIndex++)
@@ -452,7 +468,7 @@ namespace PV::Export
 				}
 				else
 				{
-					UE_LOGF(LogProceduralVegetationEditor, Warning,
+					UE_LOGF(LogProceduralVegetation, Warning,
 						"Failed to build Nanite Assemblies, because neither Nanite Foliage nor Nanite Assemblies are enabled for the project.");
 				}
 			}
@@ -485,7 +501,7 @@ namespace PV::Export
 
 			if (!DynamicWind::ImportSkeletalData(*ExportMesh, ImportData))
 			{
-				UE_LOGF(LogProceduralVegetationEditor, Warning, "Failed to build wind data");
+				UE_LOGF(LogProceduralVegetation, Warning, "Failed to build wind data");
 			}
 
 			if (!ExportProgressHandler.UpdateStageProgress(1.f))
@@ -747,3 +763,5 @@ namespace PV::Export
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#endif // WITH_EDITOR
