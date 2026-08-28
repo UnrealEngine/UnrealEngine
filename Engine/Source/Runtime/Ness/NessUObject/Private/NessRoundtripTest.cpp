@@ -1060,7 +1060,9 @@ class FLinkerSandbox
 public:
 	FLinkerSandbox()
 	: SandboxDir(FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Ness"))))
-	{}
+	{
+		SchemaBindAllTypes();
+	}
 
 	// Roundtrip api
 	FString Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags);
@@ -1287,6 +1289,8 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaPlainBatch);
 
+	SchemaBindAllTypes();
+
 	const TSet<FName> SkipPackageSet(SkipPackages);
 	TArray<FInstance> Instances;
 	if (Objects.Num())
@@ -1346,29 +1350,6 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 		Instance.Init();
 	}
 	FlushAsyncLoading();
-
-	// Bind all transient classes required for the memory roundtrip.
-	// They are excluded by the module binding capture, and they are never required for persistent data.
-	TArray<UField*> TransientClasses;
-	for (TObjectIterator<UClass> It; It; ++It)
-	{
-		if (It->HasAnyFlags(RF_Transient))
-		{
-			if (!It->HasAnyClassFlags(CLASS_NewerVersionExists))
-			{
-				TransientClasses.Add(*It);
-			}
-		}
-	}
-	for (TObjectIterator<UEnum> It; It; ++It)
-	{
-		if (It->HasAnyFlags(RF_Transient))
-		{
-			TransientClasses.Add(*It);
-		}
-	}
-	BindUncapturedTypes(TransientClasses);
-	TransientClasses.Empty();
 
 	for (FInstance& Instance : Instances)
 	{
@@ -2180,6 +2161,8 @@ static void PrintPackage(FLinkerLoad& Linker, EPrint PrintFlags)
 
 int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint PrintFlags)
 {
+	SchemaBindAllTypes();
+
 	const TSet<FName> SkipPackageSet(SkipPackages);
 
 	TArray<UObject*> GatheredObjects;

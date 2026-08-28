@@ -28,7 +28,7 @@ static bool HasAny(uint64 Flags)
 UE_API void		BindStruct(FBindId Id, const UStruct* Struct); // Bind both Schema & Defaults
 UE_API FType 	IndexType(const UField* Field);
 
-void			BindUncapturedTypes(TConstArrayView<UField*> Fields);
+void			SchemaBindAllTypes();
 bool			ShouldBind(const UStruct* Struct);
 const UStruct*	SkipEmptyBases(const UStruct* Struct);
 

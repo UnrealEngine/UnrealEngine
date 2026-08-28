@@ -143,6 +143,7 @@ static void EndHooks(UPTRINT Key)
 
 void HooksSystemInit()
 {
+	SchemaBindAllTypes();
 #if WITH_EDITOR
 	/* FDelegateHandle Handle = */ FCoreUObjectDelegates::OnEndLoadPackage.AddLambda(
 		[] (const FEndLoadPackageContext& Context)

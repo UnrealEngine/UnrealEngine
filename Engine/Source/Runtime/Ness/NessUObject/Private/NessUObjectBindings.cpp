@@ -5182,7 +5182,7 @@ public:
 							FNessBindingCapture(EBatchType BatchType);
 							~FNessBindingCapture();
 
-	void					OnUncapturedTypes(TConstArrayView<UField*> Fields);
+	void					SchemaBindAllTypes();
 
 private:
 	void					OnNewEnums(TConstArrayView<UEnum*> NewEnums);
@@ -5413,35 +5413,37 @@ void FNessBindingCapture::OnNewLoadedTypes(TConstArrayView<UPackage*> LoadedPack
 	GUE.Factories->BindScratch.Empty();
 }
 
-// Types authored in memory are missed by the capture, bind them before saving a packet.
-// Todo: UObject integration with e.g. UStruct::Link and possibly UPropertyBag::GetOrCreateFromDesc.
-void FNessBindingCapture::OnUncapturedTypes(TConstArrayView<UField*> Fields)
+// Some types authored or compiled in memory are missed by the capture, bind everything that remains unbound.
+// Todo: UObject integration with UStruct::Link.
+void FNessBindingCapture::SchemaBindAllTypes()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(OnUncapturedTypes);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SchemaBindAllTypes);
+	UE_LOGFMT(LogNessUObject, Log, "Binding all schema types.");
 
 	TArray<UEnum*> NewEnums;
 	TArray<UStruct*> NewStructs;
 
-	for (UField* Field : Fields)
+	for (TObjectIterator<UEnum> It; It; ++It)
 	{
-		if (UEnum* Enum = Cast<UEnum>(Field))
-		{
-			NewEnums.Add(Enum);
-		}
-		else if (UStruct* Struct = Cast<UStruct>(Field))
-		{
-			NewStructs.Add(Struct);
-		}
+		NewEnums.Add(*It);
 	}
 
-	ForEachObjectOfClass(UPropertyBag::StaticClass(), [&NewStructs] (UObject* Object)
+	for (TObjectIterator<UStruct> It; It; ++It)
 	{
-		NewStructs.Add(CastChecked<UPropertyBag>(Object));
-	}, /* bIncludeDerivedClasses */ false);
-
-	if (NewEnums.IsEmpty() && NewStructs.IsEmpty())
-	{
-		return;
+		UStruct* Struct = *It;
+		if (Struct->HasAnyCastFlags(CASTCLASS_UFunction))
+		{
+			continue;
+		}
+		if (UClass* Class = Cast<UClass>(Struct))
+		{
+			// Skip REINST_/TRASHCLASS_ classes retired by blueprint recompilation
+			if (Class->HasAnyClassFlags(CLASS_NewerVersionExists))
+			{
+				continue;
+			}
+		}
+		NewStructs.Add(Struct);
 	}
 
 	OnNewEnums(NewEnums);
@@ -5689,11 +5691,11 @@ static TUniquePtr<UE::Ness::DbgVis::FIdScope> DebugIdScopePtr = nullptr;
 namespace UE::Ness
 {
 
-void BindUncapturedTypes(TConstArrayView<UField*> Fields)
+void SchemaBindAllTypes()
 {
 	if (BindingScopePtr)
 	{
-		BindingScopePtr->OnUncapturedTypes(Fields);
+		BindingScopePtr->SchemaBindAllTypes();
 	}
 }
 
