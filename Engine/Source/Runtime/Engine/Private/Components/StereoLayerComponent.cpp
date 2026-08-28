@@ -419,11 +419,14 @@ void UStereoLayerShapeQuad::DrawShapeVisualization(const class FSceneView* View,
 		DebugTextureMaterial = DuplicateObject<UMaterial>(GEngine->EmissiveMeshMaterial, GetTransientPackage());
 		DebugTextureMaterial->TwoSided = false;
 		DebugTextureMaterial->PostEditChange();
-		DebugTextureMaterial->SetTextureParameterValueEditorOnly(NAME_LinearColor, StereoLayerComp->GetTexture());
-		
-		TArray<FMaterialParameterInfo> OutParameterInfo;
-		TArray<FGuid> OutParameterIds;
-		DebugTextureMaterial->GetAllTextureParameterInfo(OutParameterInfo, OutParameterIds);
+	}
+
+	const FName TextureParameterName = NAME_LinearColor;
+	UTexture* BoundTexture = nullptr;
+	DebugTextureMaterial->GetTextureParameterValue(TextureParameterName, BoundTexture);
+	if (BoundTexture != StereoLayerComp->GetTexture())
+	{
+		DebugTextureMaterial->SetTextureParameterValueEditorOnly(TextureParameterName, StereoLayerComp->GetTexture());
 	}
 	
 	const FTransform& Transform = StereoLayerComp->GetComponentTransform();
