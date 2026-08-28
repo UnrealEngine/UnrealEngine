@@ -2,7 +2,6 @@
 
 
 #include "StatusBarSubsystem.h"
-#include "Containers/Set.h"
 #include "ToolMenus.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -31,6 +30,8 @@
 #include "SOneTimeIndustryQuery.h"
 #include "Types/SlateAttributeMetaData.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
+#include "Templates/Function.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StatusBarSubsystem)
 
@@ -122,6 +123,37 @@ namespace UE
 			{
 				const TSharedPtr<SDockTab> ParentTab = InStatusBar->GetParentTab();
 				return ParentTab && ParentTab->IsForeground() && ParentTab->GetParentWindow() == InWindow;
+			}
+
+			/**
+			 * Visits every live status bar. Func receives each bar's data and the bar itself, and returns true to stop
+			 * iterating early. Entries whose widget has already been destroyed are skipped.
+			 * @return true if Func stopped the iteration early.
+			 */
+			bool ForEachStatusBar(const TMap<FName, FStatusBarData>& InStatusBars, TFunctionRef<bool(const FStatusBarData&, const TSharedRef<SStatusBar>&)> Func)
+			{
+				// Snapshot first: Func runs editor code that can add or remove status bars mid-visit - dismissing a
+				// drawer restores focus, which foregrounds a tab and builds a bar. Pinning each bar also keeps it
+				// alive for the whole visit.
+				TArray<TPair<FStatusBarData, TSharedRef<SStatusBar>>> BarsToVisit;
+				BarsToVisit.Reserve(InStatusBars.Num());
+				for (const TPair<FName, FStatusBarData>& Pair : InStatusBars)
+				{
+					if (TSharedPtr<SStatusBar> StatusBar = Pair.Value.StatusBarWidget.Pin())
+					{
+						BarsToVisit.Emplace(Pair.Value, StatusBar.ToSharedRef());
+					}
+				}
+
+				for (const TPair<FStatusBarData, TSharedRef<SStatusBar>>& BarToVisit : BarsToVisit)
+				{
+					if (Func(BarToVisit.Key, BarToVisit.Value))
+					{
+						return true;
+					}
+				}
+
+				return false;
 			}
 		}
 	}
@@ -293,13 +325,6 @@ TWeakPtr<SNewUserTipNotification> SNewUserTipNotification::ActiveNotification;
 TWeakPtr<SWindow> SNewUserTipNotification::ParentWindow;
 
 
-TSharedRef<SWidget> UStatusBarSubsystem::CreateDockAreaStatusBar(FName StatusBarName, const TSharedRef<SDockTab>& InMajorTab, UE::Slate::FStatusBarPanelDrawerArgs InPanelDrawer, UE::Slate::StatusBarCreationOptions InStatusBarCreationOptions)
-{
-	TArray<FTabIdAndButtonLabel> SummonableTabs = UE::StatusBarSubsystem::Private::CreatePanelDrawerSummonsData(InMajorTab, RegisteredPanelDrawerSummons);
-	const UE::Editor::Toolbars::ECreateStatusBarOptions CreationOptions = static_cast<UE::Editor::Toolbars::ECreateStatusBarOptions>(InStatusBarCreationOptions);
-	return MakeStatusBarWidget(StatusBarName, InMajorTab, MoveTemp(InPanelDrawer), MoveTemp(SummonableTabs), CreationOptions);
-}
-
 void UStatusBarSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	FSourceControlCommands::Register();
@@ -319,16 +344,19 @@ void UStatusBarSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		MainFrameModule.OnMainFrameCreationFinished().AddUObject(this, &UStatusBarSubsystem::CreateAndShowOneTimeIndustryQueryIfNeeded);
 	}
 
+	// Only an editor with real UI needs this, and only such an editor gets this subsystem at all (it is a
+	// UEditorSubsystem, so a standalone program reusing the docking system never reaches here) - a commandlet
+	// still does, hence the gate.
+	if (!IsRunningCommandlet() && FApp::CanEverRender())
+	{
+		FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.BindWeakLambda(this,
+			[this](FName InStatusBarName, const TSharedRef<SDockTab>& InMajorTab, UE::Slate::StatusBarCreationOptions InCreationOptions)
+			{
+				return MakeStatusBarWidget(InStatusBarName, InMajorTab, static_cast<UE::Editor::Toolbars::ECreateStatusBarOptions>(InCreationOptions));
+			});
+	}
 
 	FSlateNotificationManager::Get().SetProgressNotificationHandler(this);
-}
-
-void UStatusBarSubsystem::ConnectToGlobalTabManager()
-{
-	if (!FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.IsBound())
-	{
-		FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.BindUObject(this, &UStatusBarSubsystem::CreateDockAreaStatusBar);
-	}
 }
 
 void UStatusBarSubsystem::Deinitialize()
@@ -337,7 +365,12 @@ void UStatusBarSubsystem::Deinitialize()
 
 	FSourceControlCommands::Unregister();
 
-	FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.Unbind();
+	// Only drop the binding if it is still ours: the delegate is a public member of FGlobalTabmanager, and
+	// Initialize does not always bind it.
+	if (FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.IsBoundToObject(this))
+	{
+		FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.Unbind();
+	}
 
 	FSlateNotificationManager::Get().SetProgressNotificationHandler(nullptr);
 
@@ -354,7 +387,7 @@ bool UStatusBarSubsystem::ToggleDebugConsole(TSharedRef<SWindow> ParentWindow, b
 
 	const bool bCycleToOutputLogDrawer = OutputLogModule.ShouldCycleToOutputLogDrawer() || bAlwaysToggleDrawer;
 
-	return ForEachStatusBar([this, &ParentWindow, &OutputLogModule, &MainOutputLogTab, bAlwaysToggleDrawer, bCycleToOutputLogDrawer](const FStatusBarData& SBData, const TSharedRef<SStatusBar>& StatusBarPinned) -> bool
+	return UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [this, &ParentWindow, &OutputLogModule, &MainOutputLogTab, bAlwaysToggleDrawer, bCycleToOutputLogDrawer](const FStatusBarData& SBData, const TSharedRef<SStatusBar>& StatusBarPinned) -> bool
 	{
 		if (!UE::StatusBarSubsystem::Private::IsStatusBarForegroundInWindow(StatusBarPinned, ParentWindow))
 		{
@@ -445,7 +478,7 @@ bool UStatusBarSubsystem::TryToggleDrawer(const FName DrawerId)
 		return false;
 	}
 
-	return ForEachStatusBar([&ParentWindow, DrawerId](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned) -> bool
+	return UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [&ParentWindow, DrawerId](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned) -> bool
 	{
 		if (!UE::StatusBarSubsystem::Private::IsStatusBarForegroundInWindow(StatusBarPinned, ParentWindow))
 		{
@@ -468,7 +501,7 @@ bool UStatusBarSubsystem::TryToggleDrawer(const FName DrawerId)
 bool UStatusBarSubsystem::ForceDismissDrawer()
 {
 	bool bWasDismissed = false;
-	ForEachStatusBar([&bWasDismissed](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+	UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [&bWasDismissed](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
 		bWasDismissed |= StatusBarPinned->DismissDrawer(nullptr);
 		return false;
@@ -490,7 +523,7 @@ bool UStatusBarSubsystem::TriggerContentBrowser(EDrawerTriggerMode DrawerTrigger
 
 	SNewUserTipNotification::Dismiss();
 
-	ForEachStatusBar([&ParentWindow, &bWasAlreadyOpened, DrawerTriggerMode](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+	UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [&ParentWindow, &bWasAlreadyOpened, DrawerTriggerMode](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
 		if (StatusBarPinned->IsDrawerOpened(StatusBarDrawerIds::ContentBrowser)
 			&& UE::StatusBarSubsystem::Private::IsStatusBarForegroundInWindow(StatusBarPinned, ParentWindow))
@@ -522,13 +555,7 @@ bool UStatusBarSubsystem::TriggerContentBrowser(EDrawerTriggerMode DrawerTrigger
 	return true;
 }
 
-TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions)
-{
-	// Back-compatible overload: no panel-drawer hooks and no summonable tabs, so the bar has no summon button.
-	return MakeStatusBarWidget(StatusBarName, InParentTab, UE::Slate::FStatusBarPanelDrawerArgs{}, {}, CreateStatusBarOptions);
-}
-
-TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<FTabIdAndButtonLabel>&& InSummonableTabs, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions)
+TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName UniqueStatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions)
 {
 	using namespace UE::Editor::Toolbars;
 
@@ -536,19 +563,17 @@ TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName
 
 	CreateContentBrowserIfNeeded();
 
-	TSharedRef<SStatusBar> StatusBar =
-		SNew(SStatusBar, StatusBarName, InParentTab, MoveTemp(InPanelDrawer), MoveTemp(InSummonableTabs))
-		.CreateSourceControlSection(!EnumHasAnyFlags(CreateStatusBarOptions, ECreateStatusBarOptions::HideSourceControl));
+	TArray<UStatusBarSubsystem::FTabIdAndButtonLabel> PanelDrawerSummons = UE::StatusBarSubsystem::Private::CreatePanelDrawerSummonsData(InParentTab, RegisteredPanelDrawerSummons);
 
-	// Ids of the drawers registered on this bar so far. SWidgetDrawer adds one button per unique drawer id, so this
-	// doubles as the button count used to bound the replayed slot indices below.
-	TSet<FName> RegisteredDrawerIds;
+	TSharedRef<SStatusBar> StatusBar =
+		SNew(SStatusBar, UniqueStatusBarName, InParentTab, MoveTemp(PanelDrawerSummons))
+		.CreateSourceControlSection(!EnumHasAnyFlags(CreateStatusBarOptions, ECreateStatusBarOptions::HideSourceControl));
 
 	if (!EnumHasAnyFlags(CreateStatusBarOptions, UE::Editor::Toolbars::ECreateStatusBarOptions::HideContentBrowser))
 	{
 		FWidgetDrawerConfig ContentBrowserDrawer(StatusBarDrawerIds::ContentBrowser);
 		ContentBrowserDrawer.GetDrawerContentDelegate.BindUObject(this, &UStatusBarSubsystem::OnGetContentBrowser);
-		ContentBrowserDrawer.OnDrawerOpenedDelegate.BindUObject(this, &UStatusBarSubsystem::OnContentBrowserOpened, StatusBar.ToWeakPtr());
+		ContentBrowserDrawer.OnDrawerOpenedDelegate.BindUObject(this, &UStatusBarSubsystem::OnContentBrowserOpened);
 		ContentBrowserDrawer.OnDrawerDismissedDelegate.BindUObject(this, &UStatusBarSubsystem::OnContentBrowserDismissed);
 		ContentBrowserDrawer.ButtonText = LOCTEXT("StatusBar_ContentBrowserButton", "Content Drawer");
 		ContentBrowserDrawer.ToolTipText = FText::Format(LOCTEXT("StatusBar_ContentBrowserDrawerToolTip", "Opens a temporary content browser above this status which will dismiss when it loses focus ({0})"), FindSystemWideCommand(TEXT("OpenContentBrowserDrawer"))->GetInputText());
@@ -560,7 +585,6 @@ TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName
 		}
 
 		StatusBar->RegisterDrawer(MoveTemp(ContentBrowserDrawer));
-		RegisteredDrawerIds.Add(StatusBarDrawerIds::ContentBrowser);
 	}
 
 	FOutputLogModule& OutputLogModule = FModuleManager::Get().LoadModuleChecked<FOutputLogModule>("OutputLog");
@@ -608,7 +632,7 @@ TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName
 		FWidgetDrawerConfig OutputLogDrawer(StatusBarDrawerIds::OutputLog);
 
 		OutputLogDrawer.GetDrawerContentDelegate.BindUObject(this, &UStatusBarSubsystem::OnGetOutputLog);
-		OutputLogDrawer.OnDrawerOpenedDelegate.BindUObject(this, &UStatusBarSubsystem::OnOutputLogOpened, StatusBar.ToWeakPtr());
+		OutputLogDrawer.OnDrawerOpenedDelegate.BindUObject(this, &UStatusBarSubsystem::OnOutputLogOpened);
 		OutputLogDrawer.OnDrawerDismissedDelegate.BindUObject(this, &UStatusBarSubsystem::OnOutputLogDismised);
 		OutputLogDrawer.CustomWidget = OutputLog;
 
@@ -622,18 +646,15 @@ TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName
 		}
 
 		StatusBar->RegisterDrawer(MoveTemp(OutputLogDrawer));
-		RegisteredDrawerIds.Add(StatusBarDrawerIds::OutputLog);
 	}
 
 
 	// Clean up stale status bars
-	for (auto OuterIt = StatusBars.CreateIterator(); OuterIt; ++OuterIt)
+	for (auto It = StatusBars.CreateIterator(); It; ++It)
 	{
-		TArray<FStatusBarData>& Bars = OuterIt.Value();
-		Bars.RemoveAll([](const FStatusBarData& Data) { return !Data.StatusBarWidget.IsValid(); });
-		if (Bars.IsEmpty())
+		if (!It.Value().StatusBarWidget.IsValid())
 		{
-			OuterIt.RemoveCurrent();
+			It.RemoveCurrent();
 		}
 	}
 
@@ -641,31 +662,7 @@ TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName
 	StatusBarData.StatusBarWidget = StatusBar;
 	StatusBarData.ConsoleEditBox = ConsoleEditBox ? ConsoleEditBox : SNullWidget::NullWidget.ToSharedPtr();
 
-	StatusBars.FindOrAdd(StatusBarName).Add(StatusBarData);
-
-	// Replay app-level drawers registered against this StatusBarName, in registration order, so a
-	// bar created after RegisterDrawer (a new dock area, or this bar being rebuilt) shows them too.
-	if (const TArray<FRegisteredDrawer>* PendingDrawers = RegisteredDrawersByName.Find(StatusBarName))
-	{
-		for (const FRegisteredDrawer& Pending : *PendingDrawers)
-		{
-			if (RegisteredDrawerIds.Contains(Pending.Config.UniqueId))
-			{
-				// Already on this bar, so replaying would be a no-op insert that leaves the button count unchanged.
-				continue;
-			}
-
-			// The retained SlotIndex was resolved against a different bar, and this one can have fewer buttons (its
-			// creation options may hide the content browser or output log). An index past the end inserts out of range.
-			const int32 SlotIndex = Pending.SlotIndex == INDEX_NONE
-				? INDEX_NONE
-				: FMath::Clamp(Pending.SlotIndex, 0, RegisteredDrawerIds.Num());
-
-			FWidgetDrawerConfig DrawerCopy = Pending.Config;
-			StatusBar->RegisterDrawer(MoveTemp(DrawerCopy), SlotIndex);
-			RegisteredDrawerIds.Add(Pending.Config.UniqueId);
-		}
-	}
+	StatusBars.Add(UniqueStatusBarName, StatusBarData);
 
 	return StatusBar;
 }
@@ -679,7 +676,7 @@ bool UStatusBarSubsystem::ActiveWindowHasStatusBar() const
 		return false;
 	}
 
-	return ForEachStatusBar([&ParentWindow](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+	return UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [&ParentWindow](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
 		return UE::StatusBarSubsystem::Private::IsStatusBarForegroundInWindow(StatusBarPinned, ParentWindow);
 	});
@@ -698,7 +695,7 @@ bool UStatusBarSubsystem::ActiveWindowBehindNotificationHasStatusBar()
 		return false;
 	}
 
-	return ForEachStatusBar([&ParentWindow](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+	return UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [&ParentWindow](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
 		return UE::StatusBarSubsystem::Private::IsStatusBarForegroundInWindow(StatusBarPinned, ParentWindow);
 	});
@@ -706,85 +703,32 @@ bool UStatusBarSubsystem::ActiveWindowBehindNotificationHasStatusBar()
 
 void UStatusBarSubsystem::RegisterDrawer(FName StatusBarName, FWidgetDrawerConfig&& Drawer, int32 SlotIndex)
 {
-	/**
-	 * A drawer registered against an app - level StatusBarName belongs to the whole app, so apply it to
-	 * every status bar currently under this name. SStatusBar::RegisterDrawer consumes the config by move,
-	 * so each bar gets its own copy to move from
-	 *
-	 * Todo Rework the DrawerConfig argument to use a factory function instead of directly passing a custom widget.
-	 */
-	ForEachStatusBar(StatusBarName, [&Drawer, SlotIndex](const TSharedRef<SStatusBar>& StatusBar)
+	if (TSharedPtr<SStatusBar> StatusBar = GetStatusBar(StatusBarName))
 	{
-		FWidgetDrawerConfig DrawerCopy = Drawer;
-		StatusBar->RegisterDrawer(MoveTemp(DrawerCopy), SlotIndex);
-		return false;
-	});
-
-	/**
-	 * Remember the registration so a sub - area status bar created later receives it via the replay in
-	 * MakeStatusBarWidget, appending so registration order is preserved.
-	 *
-	 * An id that is already registered keeps its first config, matching SWidgetDrawer::RegisterDrawer: that AddUniques
-	 * by drawer id and silently ignores a repeat, so the bars above stay on the config they were built with. Replacing
-	 * the retained copy instead would leave bars created later replaying a different config than the live ones show.
-	 */
-	TArray<FRegisteredDrawer>& Stored = RegisteredDrawersByName.FindOrAdd(StatusBarName);
-	const bool bAlreadyRegistered = Stored.ContainsByPredicate(
-		[&Drawer](const FRegisteredDrawer& Existing) { return Existing.Config.UniqueId == Drawer.UniqueId; });
-	if (!bAlreadyRegistered)
-	{
-		Stored.Add(FRegisteredDrawer{ MoveTemp(Drawer), SlotIndex });
+		StatusBar->RegisterDrawer(MoveTemp(Drawer), SlotIndex);
 	}
 }
 
 void UStatusBarSubsystem::UnregisterDrawer(FName StatusBarName, FName DrawerId)
 {
-	// Drop the stored registration so it is no longer replayed to bars created later (RemoveAll keeps the
-	// order of the remaining drawers), then remove it from every status bar under this name.
-	if (TArray<FRegisteredDrawer>* Stored = RegisteredDrawersByName.Find(StatusBarName))
-	{
-		Stored->RemoveAll([DrawerId](const FRegisteredDrawer& Existing) { return Existing.Config.UniqueId == DrawerId; });
-		if (Stored->IsEmpty())
-		{
-			RegisteredDrawersByName.Remove(StatusBarName);
-		}
-	}
-
-	ForEachStatusBar(StatusBarName, [DrawerId](const TSharedRef<SStatusBar>& StatusBar)
+	if (TSharedPtr<SStatusBar> StatusBar = GetStatusBar(StatusBarName))
 	{
 		StatusBar->UnregisterDrawer(DrawerId);
-		return false;
-	});
-}
-
-void UStatusBarSubsystem::UnregisterStatusBar(FName StatusBarName)
-{
-	// The owning host is going away: drop its retained drawer registrations and its (now-dead) status bar
-	// entries. The name is unique per host instance and never reused, so these would otherwise linger for the
-	// whole session (the RegisteredDrawersByName entry in particular, which the stale-weak sweep never touches).
-	RegisteredDrawersByName.Remove(StatusBarName);
-	StatusBars.Remove(StatusBarName);
+	}
 }
 
 FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText)
 {
-	const TArray<FStatusBarData>* Bars = StatusBars.Find(StatusBarName);
-	if (!Bars || Bars->IsEmpty())
+	if (TSharedPtr<SStatusBar> StatusBar = GetStatusBar(StatusBarName))
 	{
-		return FStatusBarMessageHandle();
+		FStatusBarMessageHandle NewHandle(++MessageHandleCounter);
+
+		StatusBar->PushMessage(NewHandle, InMessage, InHintText);
+
+		return NewHandle;
 	}
 
-	// One handle identifies the message across every bar of the app, so a later Pop/Clear removes it from all.
-	const FStatusBarMessageHandle NewHandle(++MessageHandleCounter);
-	bool bDidShowMessage = false;
-	ForEachStatusBar(StatusBarName, [&NewHandle, &InMessage, &InHintText, &bDidShowMessage](const TSharedRef<SStatusBar>& StatusBar)
-	{
-		StatusBar->PushMessage(NewHandle, InMessage, InHintText);
-		bDidShowMessage = true;
-		return false;
-	});
-
-	return bDidShowMessage ? NewHandle : FStatusBarMessageHandle();
+	return FStatusBarMessageHandle();
 }
 
 FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage)
@@ -795,42 +739,32 @@ FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBa
 FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
 	const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor)
 {
-	const TArray<FStatusBarData>* Bars = StatusBars.Find(StatusBarName);
-	if (!Bars || Bars->IsEmpty())
+	if (TSharedPtr<SStatusBar> StatusBar = GetStatusBar(StatusBarName))
 	{
-		return FStatusBarMessageHandle();
+		FStatusBarMessageHandle NewHandle(++MessageHandleCounter);
+
+		StatusBar->PushMessage(NewHandle, InMessage, InHintText, InIconBrush, InIconColor);
+
+		return NewHandle;
 	}
 
-	const FStatusBarMessageHandle NewHandle(++MessageHandleCounter);
-	bool bDidShowMessage = false;
-	ForEachStatusBar(StatusBarName, [&NewHandle, &InMessage, &InHintText, &InIconBrush, &InIconColor, &bDidShowMessage](const TSharedRef<SStatusBar>& StatusBar)
-	{
-		StatusBar->PushMessage(NewHandle, InMessage, InHintText, InIconBrush, InIconColor);
-		bDidShowMessage = true;
-		return false;
-	});
-
-	// The name can still hold entries whose widgets have all expired, so only hand back a usable handle when a bar
-	// actually took the message - otherwise callers would treat Handle.IsValid() as "it is showing somewhere".
-	return bDidShowMessage ? NewHandle : FStatusBarMessageHandle();
+	return FStatusBarMessageHandle();
 }
 
 void UStatusBarSubsystem::PopStatusBarMessage(FName StatusBarName, FStatusBarMessageHandle InHandle)
 {
-	ForEachStatusBar(StatusBarName, [InHandle](const TSharedRef<SStatusBar>& StatusBar)
+	if (TSharedPtr<SStatusBar> StatusBar = GetStatusBar(StatusBarName))
 	{
 		StatusBar->PopMessage(InHandle);
-		return false;
-	});
+	}
 }
 
 void UStatusBarSubsystem::ClearStatusBarMessages(FName StatusBarName)
 {
-	ForEachStatusBar(StatusBarName, [](const TSharedRef<SStatusBar>& StatusBar)
+	if (TSharedPtr<SStatusBar> StatusBar = GetStatusBar(StatusBarName))
 	{
 		StatusBar->ClearAllMessages();
-		return false;
-	});
+	}
 }
 
 IGlobalStatusBarExtension& UStatusBarSubsystem::RegisterGlobalStatusBarExtension(TUniquePtr<IGlobalStatusBarExtension>&& Extension)
@@ -876,7 +810,7 @@ void UStatusBarSubsystem::StartProgressNotification(FProgressNotificationHandle 
 
 		// Progress goes to one bar only - the one the user is looking at - instead of being broadcast to every bar of an
 		// app the way messages and drawers are.
-		ForEachStatusBar([&ActiveWindow, Handle, &DisplayText, TotalWorkToDo](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+		UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [&ActiveWindow, Handle, &DisplayText, TotalWorkToDo](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 		{
 			if (!UE::StatusBarSubsystem::Private::IsStatusBarForegroundInWindow(StatusBarPinned, ActiveWindow))
 			{
@@ -893,7 +827,7 @@ void UStatusBarSubsystem::UpdateProgressNotification(FProgressNotificationHandle
 {
 	// Only the bar StartProgressNotification picked holds this handle, so each bar reports whether it owned the
 	// notification and the visit stops there.
-	ForEachStatusBar([Handle, TotalWorkDone, UpdatedTotalWorkToDo, &UpdatedDisplayText](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+	UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [Handle, TotalWorkDone, UpdatedTotalWorkToDo, &UpdatedDisplayText](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
 		return StatusBarPinned->UpdateProgressNotification(Handle, TotalWorkDone, UpdatedTotalWorkToDo, UpdatedDisplayText);
 	});
@@ -902,7 +836,7 @@ void UStatusBarSubsystem::UpdateProgressNotification(FProgressNotificationHandle
 void UStatusBarSubsystem::CancelProgressNotification(FProgressNotificationHandle Handle)
 {
 	// As in UpdateProgressNotification: resolves to the single bar that owns the handle.
-	ForEachStatusBar([Handle](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+	UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [Handle](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
 		return StatusBarPinned->CancelProgressNotification(Handle);
 	});
@@ -936,7 +870,7 @@ void UStatusBarSubsystem::CreateContentBrowserIfNeeded()
 			{
 				UE_LOGF(LogStatusBar, Log, "Looking status bar with open content browser drawer...")
 				TSharedPtr<SDockTab> FoundTab;
-				ForEachStatusBar([&FoundTab](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+				UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [&FoundTab](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 				{
 					if (StatusBarPinned->IsDrawerOpened(StatusBarDrawerIds::ContentBrowser))
 					{
@@ -1047,57 +981,9 @@ void UStatusBarSubsystem::SetOneTimeStateWithFallback(const FString StoreId, con
 	}
 }
 
-bool UStatusBarSubsystem::ForEachStatusBar(FName StatusBarName, TFunctionRef<bool(const TSharedRef<SStatusBar>&)> Func) const
+TSharedPtr<SStatusBar> UStatusBarSubsystem::GetStatusBar(FName StatusBarName) const
 {
-	// Snapshot first: Func runs editor code that can add or remove status bars mid-visit - dismissing a drawer restores
-	// focus, which foregrounds a tab and builds a bar. Pinning each bar also keeps it alive for the whole visit.
-	TArray<TSharedRef<SStatusBar>> BarsToVisit;
-	if (const TArray<FStatusBarData>* Bars = StatusBars.Find(StatusBarName))
-	{
-		BarsToVisit.Reserve(Bars->Num());
-		for (const FStatusBarData& Data : *Bars)
-		{
-			if (TSharedPtr<SStatusBar> StatusBar = Data.StatusBarWidget.Pin())
-			{
-				BarsToVisit.Add(StatusBar.ToSharedRef());
-			}
-		}
-	}
-
-	for (const TSharedRef<SStatusBar>& StatusBar : BarsToVisit)
-	{
-		if (Func(StatusBar))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-bool UStatusBarSubsystem::ForEachStatusBar(TFunctionRef<bool(const FStatusBarData&, const TSharedRef<SStatusBar>&)> Func) const
-{
-	// Snapshot before visiting, for the same reason as the per-name overload above.
-	TArray<TPair<FStatusBarData, TSharedRef<SStatusBar>>> BarsToVisit;
-	for (const TPair<FName, TArray<FStatusBarData>>& OuterPair : StatusBars)
-	{
-		for (const FStatusBarData& Data : OuterPair.Value)
-		{
-			if (TSharedPtr<SStatusBar> StatusBar = Data.StatusBarWidget.Pin())
-			{
-				BarsToVisit.Emplace(Data, StatusBar.ToSharedRef());
-			}
-		}
-	}
-
-	for (const TPair<FStatusBarData, TSharedRef<SStatusBar>>& BarToVisit : BarsToVisit)
-	{
-		if (Func(BarToVisit.Key, BarToVisit.Value))
-		{
-			return true;
-		}
-	}
-	return false;
+	return StatusBars.FindRef(StatusBarName).StatusBarWidget.Pin();
 }
 
 TSharedRef<SWidget> UStatusBarSubsystem::OnGetContentBrowser()
@@ -1107,21 +993,19 @@ TSharedRef<SWidget> UStatusBarSubsystem::OnGetContentBrowser()
 	return StatusBarContentBrowser.ToSharedRef();
 }
 
-void UStatusBarSubsystem::OnContentBrowserOpened(FName /*StatusBarWithDrawerName*/, TWeakPtr<SStatusBar> OpenerBar)
+void UStatusBarSubsystem::OnContentBrowserOpened(FName StatusBarWithDrawerName)
 {
 	SNewUserTipNotification::Dismiss();
 
-	if (const TSharedPtr<SStatusBar> Opener = OpenerBar.Pin())
+	// Dismiss any other content browser that is opened when one status bar opens it.  The content browser is a shared resource and shouldn't be in the layout twice
+	UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [StatusBarWithDrawerName](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
-		ForEachStatusBar([&Opener](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+		if (StatusBarWithDrawerName != StatusBarPinned->GetStatusBarName() || StatusBarPinned->IsAnyOtherDrawerOpened(StatusBarDrawerIds::ContentBrowser))
 		{
-			if (StatusBarPinned != Opener || StatusBarPinned->IsAnyOtherDrawerOpened(StatusBarDrawerIds::ContentBrowser))
-			{
-				StatusBarPinned->CloseDrawerImmediately();
-			}
-			return false;
-		});
-	}
+			StatusBarPinned->CloseDrawerImmediately();
+		}
+		return false;
+	});
 
 	IContentBrowserSingleton& ContentBrowserSingleton = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();;
 
@@ -1146,7 +1030,7 @@ void UStatusBarSubsystem::OnContentBrowserDismissed(const TSharedPtr<SWidget>& N
 
 void UStatusBarSubsystem::HandleDeferredOpenContentBrowser(TSharedPtr<SWindow> ParentWindow)
 {
-	ForEachStatusBar([&ParentWindow](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+	UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [&ParentWindow](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
 		if (!UE::StatusBarSubsystem::Private::IsStatusBarForegroundInWindow(StatusBarPinned, ParentWindow))
 		{
@@ -1170,23 +1054,18 @@ TSharedRef<SWidget> UStatusBarSubsystem::OnGetOutputLog()
 	return StatusBarOutputLog.ToSharedRef();
 }
 
-void UStatusBarSubsystem::OnOutputLogOpened(FName /*StatusBarWithDrawerName*/, TWeakPtr<SStatusBar> OpenerBar)
+void UStatusBarSubsystem::OnOutputLogOpened(FName StatusBarWithDrawerName)
 {
-	// The output log drawer is a shared resource and shouldn't be in the layout twice, so close it everywhere
-	// except the bar that just opened it. Bars of one editor share a name, so identify the opener by widget
-	// instance rather than by name.
-	// If the opener has already gone away, skip dismissal rather than risk closing the just-opened drawer.
-	if (const TSharedPtr<SStatusBar> Opener = OpenerBar.Pin())
+	// Dismiss any other output log that is opened when one status bar opens it.  The output log is a shared resource and shouldn't be in the layout twice
+	UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [StatusBarWithDrawerName](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
-		ForEachStatusBar([&Opener](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+		if (StatusBarWithDrawerName != StatusBarPinned->GetStatusBarName() || StatusBarPinned->IsAnyOtherDrawerOpened(StatusBarDrawerIds::OutputLog))
 		{
-			if (StatusBarPinned != Opener || StatusBarPinned->IsAnyOtherDrawerOpened(StatusBarDrawerIds::OutputLog))
-			{
-				StatusBarPinned->CloseDrawerImmediately();
-			}
-			return false;
-		});
-	}
+			StatusBarPinned->CloseDrawerImmediately();
+		}
+		return false;
+	});
+
 	FOutputLogModule& OutputLogModule = FModuleManager::Get().LoadModuleChecked<FOutputLogModule>("OutputLog");
 	OutputLogModule.FocusOutputLogConsoleBox(StatusBarOutputLog.ToSharedRef());
 }
@@ -1204,7 +1083,7 @@ void UStatusBarSubsystem::OnOutputLogDismised(const TSharedPtr<SWidget>& NewlyFo
 
 void UStatusBarSubsystem::OnDebugConsoleDrawerClosed()
 {
-	ForEachStatusBar([this](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
+	UE::StatusBarSubsystem::Private::ForEachStatusBar(StatusBars, [this](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 	{
 		if (!StatusBarPinned->IsDrawerOpened(StatusBarDrawerIds::OutputLog))
 		{

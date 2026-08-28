@@ -35,29 +35,6 @@ namespace UE::Slate
 
 	/** Show every section: what a bar gets when its host declared no options. */
 	inline constexpr StatusBarCreationOptions DefaultStatusBarCreationOptions = 0;
-
-	/** Whether the host window's panel drawer is open right now; polled to drive the chevron direction. */
-	DECLARE_DELEGATE_RetVal(bool, FOnGetIsPanelDrawerOpen);
-	/** Opens the tab in the host window's panel drawer, or collapses the drawer if the tab is already its active tab. */
-	DECLARE_DELEGATE_OneParam(FOnToggleTabInPanelDrawer, FName /*TabId*/);
-	/** Collapse the host window's panel drawer, whichever tab it is currently hosting. */
-	DECLARE_DELEGATE(FOnClosePanelDrawer);
-
-	/**
-	 * Hooks that let a status bar drive and reflect its host window's panel drawer.
-	 */
-	struct UE_EXPERIMENTAL(5.9, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.") FStatusBarPanelDrawerArgs
-	{
-		FOnGetIsPanelDrawerOpen IsPanelDrawerOpen;
-		FOnToggleTabInPanelDrawer ToggleTabInPanelDrawer;
-		FOnClosePanelDrawer ClosePanelDrawer;
-
-		/** True only when every control delegate is bound — i.e. panel-drawer control is fully wired up for this bar. */
-		[[nodiscard]] bool IsValid() const
-		{
-			return IsPanelDrawerOpen.IsBound() && ToggleTabInPanelDrawer.IsBound() && ClosePanelDrawer.IsBound();
-		}
-	};
 }
 
 namespace UE::Editor::HomeScreen
@@ -967,16 +944,9 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				 */
 				TSharedPtr<SWidget> RestorePanelDrawer(const TSharedRef<SWidget>& InContent, const TSharedRef<SWindow>& ParentWindow, const TSharedRef<SWidget>& TopBandWidget = SNullWidget::NullWidget);
 
-				// Status bar management — delegate to the global tab manager (module-internal; see FGlobalTabmanager).
-				FName ResolveStatusBarNameForTab(const TSharedRef<SDockTab>& InMajorTab) const;
-				UE::Slate::StatusBarCreationOptions ResolveStatusBarCreationOptionsForTab(const TSharedRef<SDockTab>& InMajorTab) const;
+				// Status bar management - delegate to the global tab manager (module-internal; see FGlobalTabmanager).
 				void ShowStatusBarForTab(const TSharedRef<SDockingArea>& Area, const TSharedRef<SDockTab>& ControllingTab);
 				void RefreshStatusBarForManager(const TSharedRef<FTabManager>& InManager);
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-				UE::Slate::FStatusBarPanelDrawerArgs MakePanelDrawerControlArgs(const TSharedRef<SDockingArea>& HostArea);
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-				/** Toggle a tab in a specific docking area's panel drawer (module-internal; targets the exact host area rather than resolving one from a window). */
-				TSharedPtr<SDockTab> TryToggleTabInPanelDrawer(const FTabId& TabId, const TSharedRef<SDockingArea>& DockingArea, bool bForceInPanelDrawer = false);
 
 			private:
 				FTabManager& TabManager;
@@ -1657,6 +1627,21 @@ public:
 	 */
 	SLATE_API TSharedPtr<FTabManager> GetSubTabManagerForWindow(const TSharedRef<SWindow>& InWindow) const;
 
+	/**
+	 * Names the status bar the docking system should build for a major or nomad tab, for a host that owns the tab
+	 * directly and has no tab manager of its own to name it on (see FTabManager::SetStatusBarName for hosts that do).
+	 *
+	 * The bar is shown by whichever docking area has this tab foreground, so it appears while the tab is a top-level
+	 * tab of a window and not while the tab is docked inside another editor, which shows that editor's bar instead.
+	 *
+	 * InStatusBarName must be unique per tab. Number it (FName("MyTool", ++Counter)) rather than building a
+	 * unique string: the plain part of the name keys the shared tool menu the bar's buttons are registered in, so a
+	 * name that is unique in its text registers a menu per tab that is never freed.
+	 *
+	 * InStatusBarCreationOptions is opaque here: the docking system stores it and hands it back when it builds the bar.
+	 */
+	SLATE_API void SetStatusBarNameForTab(const TSharedRef<SDockTab>& InTab, FName InStatusBarName, UE::Slate::StatusBarCreationOptions InStatusBarCreationOptions = UE::Slate::DefaultStatusBarCreationOptions);
+
 	/** Draw the user's attention to a child tab manager */
 	SLATE_API void DrawAttentionToTabManager( const TSharedRef<FTabManager>& ChildManager );
 
@@ -1711,11 +1696,9 @@ public:
 	/** Used to override dockable area restoration behavior */
 	FOnOverrideDockableAreaRestore OnOverrideDockableAreaRestore_Handler;
 
-	/** Delegate to create a status bar widget for a top-level docking area if bound. The trailing options are the host's, which the docking side relays but never interprets. */
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	DECLARE_DELEGATE_RetVal_FourParams(TSharedRef<SWidget>, FOnCreateDockAreaStatusBar, FName /*StatusBarName*/, const TSharedRef<SDockTab>& /*MajorTab*/, UE::Slate::FStatusBarPanelDrawerArgs /*PanelDrawerArgs*/, UE::Slate::StatusBarCreationOptions /*StatusBarCreationOptions*/);
+	/** Delegate to create a status bar widget for a docking area the global tab manager owns, if bound. The trailing options are the host's, which the docking side relays but never interprets. */
+	DECLARE_DELEGATE_RetVal_ThreeParams(TSharedRef<SWidget>, FOnCreateDockAreaStatusBar, FName /*StatusBarName*/, const TSharedRef<SDockTab>& /*MajorTab*/, UE::Slate::StatusBarCreationOptions /*StatusBarCreationOptions*/);
 	FOnCreateDockAreaStatusBar OnCreateDockAreaStatusBar;
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/**
 	 * Get all dockable windows managed by this tab manager
@@ -1828,40 +1811,45 @@ private:
 	TArray< FSubTabManager > SubTabManagers;
 
 	/**
-	 * A status bar the global tab manager owns on behalf of a foreground major/nomad tab shown in one of its
-	 * top-level docking areas. Owning it here (keyed by the controlling tab) gives the bar the tab's lifetime,
-	 * so backgrounding then re-foregrounding reuses the same widget (and its messages).
+	 * A status bar the global tab manager owns on behalf of a major/nomad tab whose host named one. Owning it here
+	 * (keyed by the controlling tab) gives the bar the tab's lifetime, so backgrounding then re-foregrounding, or
+	 * moving the tab to another window, reuses the same widget and everything registered on it.
 	 */
 	struct FTabStatusBar
 	{
 		TWeakPtr<SDockTab> Tab;
 		TSharedPtr<SWidget> Widget;
 		FName ResolvedName;
-		/** The docking area this bar was last built for; its panel-drawer hooks anchor on it, so the bar is rebuilt if the tab is later shown in a different area. */
+		/** The docking area this bar was last given to. May no longer be showing it, hence ClearStatusBarContentIfShowing. */
 		TWeakPtr<SDockingArea> HostArea;
 	};
 	TArray<FTabStatusBar> StatusBarsByTab;
 
-	/**
-	 * Drops StatusBarsByTab entries whose controlling tab has been destroyed (weak key expired). Called on
-	 * foreground change (in ShowStatusBarForTab) and on area close (FPrivateApi::OnDockAreaClosing).
-	 */
+	/** What a host that owns a tab directly, rather than through a tab manager, asked for in SetStatusBarNameForTab. */
+	struct FTabStatusBarRegistration
+	{
+		TWeakPtr<SDockTab> Tab;
+		FName StatusBarName;
+		UE::Slate::StatusBarCreationOptions CreationOptions = UE::Slate::DefaultStatusBarCreationOptions;
+	};
+	TArray<FTabStatusBarRegistration> StatusBarNamesByTab;
+
+	const FTabStatusBarRegistration* FindStatusBarRegistrationForTab(const TSharedRef<SDockTab>& InTab) const;
+
+	/** Drops StatusBarsByTab and StatusBarNamesByTab entries whose tab has been destroyed (weak key expired). */
 	void PruneStaleStatusBars();
 
 	FName ResolveStatusBarNameForTab(const TSharedRef<SDockTab>& InMajorTab) const;
-	/** Resolves the creation options the host stashed on the tab's sub-tab-manager. */
+	/** Resolves the creation options the host stashed alongside the name, whichever way it registered one. */
 	UE::Slate::StatusBarCreationOptions ResolveStatusBarCreationOptionsForTab(const TSharedRef<SDockTab>& InMajorTab) const;
-	void ShowStatusBarForTab(const TSharedRef<SDockingArea>& Area, const TSharedRef<SDockTab>& ControllingTab);
-	void RefreshStatusBarForManager(const TSharedRef<FTabManager>& InManager);
-
 	/**
-	 * Builds the panel-drawer control hooks for a status bar hosted by HostArea, bound to that exact area's own
-	 * panel drawer so the correct drawer is always driven (even with multiple areas per window) and the bar
-	 * follows its area across window moves.
+	 * Builds ControllingTab's status bar if it has none yet, and shows it in Area. A null Area only builds it,
+	 * for a host that has named its bar before its tab is docked anywhere.
 	 */
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	UE::Slate::FStatusBarPanelDrawerArgs MakePanelDrawerControlArgs(const TSharedRef<SDockingArea>& HostArea);
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	void ShowStatusBarForTab(const TSharedPtr<SDockingArea>& Area, const TSharedRef<SDockTab>& ControllingTab);
+	/** Builds InTab's status bar and shows it if a docking area currently has InTab foreground. */
+	void RefreshStatusBarForTab(const TSharedRef<SDockTab>& InTab);
+	void RefreshStatusBarForManager(const TSharedRef<FTabManager>& InManager);
 
 	/** The currently active tab; NULL if there is no active tab. */
 	TWeakPtr<SDockTab> ActiveTabPtr;

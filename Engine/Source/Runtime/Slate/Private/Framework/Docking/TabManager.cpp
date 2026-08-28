@@ -951,16 +951,6 @@ TSharedPtr<SWidget> FTabManager::FPrivateApi::RestorePanelDrawer(const TSharedRe
 	return TabManager.RestorePanelDrawer(InContent, ParentWindow, TopBandWidget);
 }
 
-FName FTabManager::FPrivateApi::ResolveStatusBarNameForTab(const TSharedRef<SDockTab>& InMajorTab) const
-{
-	return FGlobalTabmanager::Get()->ResolveStatusBarNameForTab(InMajorTab);
-}
-
-UE::Slate::StatusBarCreationOptions FTabManager::FPrivateApi::ResolveStatusBarCreationOptionsForTab(const TSharedRef<SDockTab>& InMajorTab) const
-{
-	return FGlobalTabmanager::Get()->ResolveStatusBarCreationOptionsForTab(InMajorTab);
-}
-
 void FTabManager::FPrivateApi::ShowStatusBarForTab(const TSharedRef<SDockingArea>& Area, const TSharedRef<SDockTab>& ControllingTab)
 {
 	FGlobalTabmanager::Get()->ShowStatusBarForTab(Area, ControllingTab);
@@ -969,16 +959,6 @@ void FTabManager::FPrivateApi::ShowStatusBarForTab(const TSharedRef<SDockingArea
 void FTabManager::FPrivateApi::RefreshStatusBarForManager(const TSharedRef<FTabManager>& InManager)
 {
 	FGlobalTabmanager::Get()->RefreshStatusBarForManager(InManager);
-}
-
-UE::Slate::FStatusBarPanelDrawerArgs FTabManager::FPrivateApi::MakePanelDrawerControlArgs(const TSharedRef<SDockingArea>& HostArea)
-{
-	return FGlobalTabmanager::Get()->MakePanelDrawerControlArgs(HostArea);
-}
-
-TSharedPtr<SDockTab> FTabManager::FPrivateApi::TryToggleTabInPanelDrawer(const FTabId& TabId, const TSharedRef<SDockingArea>& DockingArea, bool bForceInPanelDrawer)
-{
-	return TabManager.InvokeTabInPanelDrawer(TabId, /*bToggleIfActiveInDrawer*/ true, TSharedPtr<SDockingArea>(DockingArea), bForceInPanelDrawer);
 }
 
 FTabManager::FPrivateApi& FTabManager::GetPrivateApi()
@@ -3649,91 +3629,71 @@ TSharedPtr<FTabManager> FGlobalTabmanager::GetTabManagerForMajorTab(const TShare
 	return nullptr;
 }
 
+const FGlobalTabmanager::FTabStatusBarRegistration* FGlobalTabmanager::FindStatusBarRegistrationForTab(const TSharedRef<SDockTab>& InTab) const
+{
+	return StatusBarNamesByTab.FindByPredicate(
+		[&InTab](const FTabStatusBarRegistration& Existing) { return Existing.Tab.Pin() == InTab; });
+}
+
 FName FGlobalTabmanager::ResolveStatusBarNameForTab(const TSharedRef<SDockTab>& InMajorTab) const
 {
-	// Prefer the tab's own sub-tab-manager (asset editors set their per-instance name on it). Note this
-	// is null until the sub-tab-manager is registered, so callers that run during tab insertion must
-	// refresh once the manager exists (see SetStatusBarName).
+	// Note the sub-tab-manager is null until it is registered, so callers that run during tab insertion must
+	// refresh once it exists (see SetStatusBarName).
+	if (const FTabStatusBarRegistration* Registration = FindStatusBarRegistrationForTab(InMajorTab))
+	{
+		return Registration->StatusBarName;
+	}
+
 	if (TSharedPtr<FTabManager> SubTabManager = GetTabManagerForMajorTab(InMajorTab))
 	{
-		const FName SubManagerName = SubTabManager->GetStatusBarName();
-		if (!SubManagerName.IsNone())
-		{
-			return SubManagerName;
-		}
+		return SubTabManager->GetStatusBarName();
 	}
 
-	// Otherwise fall back to the owning tab manager's name (e.g. a panel docked directly in the main window).
-	if (TSharedPtr<FTabManager> OwnerTabManager = InMajorTab->GetTabManagerPtr())
+	return NAME_None;
+}
+
+void FGlobalTabmanager::SetStatusBarNameForTab(const TSharedRef<SDockTab>& InTab, FName InStatusBarName, UE::Slate::StatusBarCreationOptions InStatusBarCreationOptions)
+{
+	PruneStaleStatusBars();
+
+	if (FTabStatusBarRegistration* Registration = StatusBarNamesByTab.FindByPredicate(
+		[&InTab](const FTabStatusBarRegistration& Existing) { return Existing.Tab.Pin() == InTab; }))
 	{
-		const FName OwnerName = OwnerTabManager->GetStatusBarName();
-		if (!OwnerName.IsNone())
-		{
-			return OwnerName;
-		}
+		Registration->StatusBarName = InStatusBarName;
+		Registration->CreationOptions = InStatusBarCreationOptions;
+	}
+	else
+	{
+		StatusBarNamesByTab.Add(FTabStatusBarRegistration{ InTab, InStatusBarName, InStatusBarCreationOptions });
 	}
 
-	// Last resort: the tab's layout identifier plus its instance number. FTabId::ToString() deliberately omits
-	// InstanceId, but asset editors open their major tab as a document tab, so they share one TabType and differ only
-	// by that number. Carrying it in the FName's number keeps the plain name shared, which GetToolbarName keys off.
-	const FTabId LayoutId = InMajorTab->GetLayoutIdentifier();
-	const FString TabTypeString = LayoutId.ToString();
-	return LayoutId.InstanceId == INDEX_NONE
-		? FName(*TabTypeString)
-		: FName(*TabTypeString, LayoutId.InstanceId + 1);
+	RefreshStatusBarForTab(InTab);
 }
 
 UE::Slate::StatusBarCreationOptions FGlobalTabmanager::ResolveStatusBarCreationOptionsForTab(const TSharedRef<SDockTab>& InMajorTab) const
 {
-	// The host (e.g. an asset editor) stashes its creation options on its sub-tab-manager alongside the status bar name.
+	if (const FTabStatusBarRegistration* Registration = FindStatusBarRegistrationForTab(InMajorTab))
+	{
+		return Registration->CreationOptions;
+	}
+
 	if (TSharedPtr<FTabManager> SubTabManager = GetTabManagerForMajorTab(InMajorTab))
 	{
 		return SubTabManager->GetStatusBarCreationOptions();
 	}
+
 	return UE::Slate::DefaultStatusBarCreationOptions;
 }
 
 void FGlobalTabmanager::PruneStaleStatusBars()
 {
 	StatusBarsByTab.RemoveAll([](const FTabStatusBar& Entry) { return !Entry.Tab.IsValid(); });
+	StatusBarNamesByTab.RemoveAll([](const FTabStatusBarRegistration& Entry) { return !Entry.Tab.IsValid(); });
 }
 
-UE::Slate::FStatusBarPanelDrawerArgs FGlobalTabmanager::MakePanelDrawerControlArgs(const TSharedRef<SDockingArea>& HostArea)
+void FGlobalTabmanager::ShowStatusBarForTab(const TSharedPtr<SDockingArea>& Area, const TSharedRef<SDockTab>& ControllingTab)
 {
-	using namespace UE::Slate;
-
-	// Bind the hooks to the host area's own panel drawer. Anchoring on the area (not a window) drives the
-	// correct drawer even when a window holds more than one docking area, and naturally follows the bar when
-	// its area is moved to another window. The area is held weakly so the bar never keeps it alive.
-	TWeakPtr<SDockingArea> WeakHostArea = HostArea;
-
-	FStatusBarPanelDrawerArgs Args;
-	Args.IsPanelDrawerOpen.BindLambda([WeakHostArea]() -> bool
-	{
-		TSharedPtr<SDockingArea> Area = WeakHostArea.Pin();
-		return Area.IsValid() && Area->IsPanelDrawerOpen();
-	});
-	Args.ToggleTabInPanelDrawer.BindLambda([WeakHostArea](FName TabId)
-	{
-		if (TSharedPtr<SDockingArea> Area = WeakHostArea.Pin())
-		{
-			constexpr bool bForceInPanelDrawer = true;
-			Area->GetTabManager()->GetPrivateApi().TryToggleTabInPanelDrawer(FTabId(TabId), Area.ToSharedRef(), bForceInPanelDrawer);
-		}
-	});
-	Args.ClosePanelDrawer.BindLambda([WeakHostArea]()
-	{
-		if (TSharedPtr<SDockingArea> Area = WeakHostArea.Pin())
-		{
-			Area->ClosePanelDrawer();
-		}
-	});
-	return Args;
-}
-
-void FGlobalTabmanager::ShowStatusBarForTab(const TSharedRef<SDockingArea>& Area, const TSharedRef<SDockTab>& ControllingTab)
-{
-	if (!Area->HasStatusBarSlot() || !OnCreateDockAreaStatusBar.IsBound())
+	if (!OnCreateDockAreaStatusBar.IsBound())
 	{
 		return;
 	}
@@ -3742,7 +3702,15 @@ void FGlobalTabmanager::ShowStatusBarForTab(const TSharedRef<SDockingArea>& Area
 	PruneStaleStatusBars();
 
 	const FName ResolvedName = ResolveStatusBarNameForTab(ControllingTab);
-	const UE::Slate::StatusBarCreationOptions CreationOptions = ResolveStatusBarCreationOptionsForTab(ControllingTab);
+	if (ResolvedName.IsNone())
+	{
+		if (Area.IsValid())
+		{
+			Area->ClearStatusBarContent();
+		}
+		return;
+	}
+
 	auto FindEntryForTab = [this, &ControllingTab]() -> FTabStatusBar*
 	{
 		return StatusBarsByTab.FindByPredicate(
@@ -3751,23 +3719,27 @@ void FGlobalTabmanager::ShowStatusBarForTab(const TSharedRef<SDockingArea>& Area
 
 	FTabStatusBar* Entry = FindEntryForTab();
 
-	// Build a bar when this tab has none yet, when the resolved name changed (e.g. the tab's sub-tab-manager
-	// registered after the first foreground during editor init), or when the tab is now shown in a different
-	// docking area: the panel-drawer hooks anchor on the host area, so they must be rebound to the new one.
-	// (Plain re-foregrounding in the same area keeps the cached widget, preserving its messages.)
-	if (!Entry || Entry->ResolvedName != ResolvedName || Entry->HostArea.Pin().Get() != &Area.Get())
+	// Snapshot what this tab last showed, and where, before anything can reallocate StatusBarsByTab. Holding the
+	// widget also keeps a bar that is about to be replaced alive until this function returns: dropping the last
+	// reference to one runs ~SStatusBar, which closes its drawer and restores focus, and that can foreground a
+	// tab and reenter here while we hold a pointer into the array.
+	TSharedPtr<SWidget> PreviousWidget = Entry ? Entry->Widget : TSharedPtr<SWidget>();
+	TSharedPtr<SDockingArea> PreviousArea = Entry ? Entry->HostArea.Pin() : TSharedPtr<SDockingArea>();
+
+	// Re-foregrounding, and moving the tab to another window, reuse the cached widget, so the bar keeps its
+	// messages and drawers.
+	if (!Entry || Entry->ResolvedName != ResolvedName)
 	{
 		// Execute builds editor-side widgets and can reach back into this function or close a dock area, either of
 		// which reallocates StatusBarsByTab and leaves Entry dangling. Build the widget first, then look the entry
 		// up again before writing to it - and re-check for one, since the reentrant call may have cached it already.
-		TSharedRef<SWidget> NewWidget = OnCreateDockAreaStatusBar.Execute(ResolvedName, ControllingTab, MakePanelDrawerControlArgs(Area), CreationOptions);
+		TSharedRef<SWidget> NewWidget = OnCreateDockAreaStatusBar.Execute(ResolvedName, ControllingTab, ResolveStatusBarCreationOptionsForTab(ControllingTab));
 
 		Entry = FindEntryForTab();
 		if (Entry)
 		{
 			Entry->Widget = NewWidget;
 			Entry->ResolvedName = ResolvedName;
-			Entry->HostArea = Area;
 		}
 		else
 		{
@@ -3775,39 +3747,55 @@ void FGlobalTabmanager::ShowStatusBarForTab(const TSharedRef<SDockingArea>& Area
 		}
 	}
 
+	if (!Area.IsValid())
+	{
+		// No area is showing this tab yet - see RefreshStatusBarForTab. The bar exists now, which is what the
+		// host needs, and whichever area ends up with the tab picks it up from the cache.
+		return;
+	}
+
 	// Copy the widget out before handing it to Slate, so nothing reads through Entry once the tree is being touched.
 	TSharedPtr<SWidget> WidgetToShow = Entry->Widget;
+	Entry->HostArea = Area;
+
+	// A bar lives in one place at a time, so take what this tab last showed out of the area that was showing it.
+	if (PreviousWidget.IsValid() && PreviousArea.IsValid() && PreviousArea != Area)
+	{
+		PreviousArea->ClearStatusBarContentIfShowing(PreviousWidget.ToSharedRef());
+	}
+
 	if (WidgetToShow.IsValid())
 	{
 		Area->SetStatusBarContent(WidgetToShow.ToSharedRef());
 	}
 }
 
+void FGlobalTabmanager::RefreshStatusBarForTab(const TSharedRef<SDockTab>& InTab)
+{
+	// Resolve the area showing this tab, if there is one. Often there is not: a tab's content is built before the
+	// tab is docked, and that content is what names the bar, so the first call arrives with the tab still
+	// undocked. Pass a null area rather than bailing - the bar is created either way, because the host addresses
+	// drawers and messages to it by name from the moment it has named it, well before any area shows it.
+	//
+	// Only resolve an area when this tab is the one currently foreground in it; otherwise we would replace the
+	// area's foreground bar with a backgrounded tab's. A backgrounded tab is shown when next foregrounded.
+	TSharedPtr<SDockingArea> Area;
+	if (InTab->IsForeground())
+	{
+		if (TSharedPtr<SWindow> Window = InTab->GetParentWindow())
+		{
+			Area = GetDockingAreaForWindow(Window.ToSharedRef());
+		}
+	}
+
+	ShowStatusBarForTab(Area, InTab);
+}
+
 void FGlobalTabmanager::RefreshStatusBarForManager(const TSharedRef<FTabManager>& InManager)
 {
-	TSharedPtr<SDockTab> MajorTab = GetMajorTabForTabManager(InManager);
-	if (!MajorTab.IsValid())
+	if (TSharedPtr<SDockTab> MajorTab = GetMajorTabForTabManager(InManager))
 	{
-		return;
-	}
-
-	TSharedPtr<SWindow> Window = MajorTab->GetParentWindow();
-	if (!Window.IsValid())
-	{
-		return;
-	}
-
-	// Only refresh when this tab is the one currently shown in the area; otherwise we'd replace the area's
-	// foreground bar with a backgrounded tab's bar. A backgrounded tab picks up its name when next foregrounded.
-	if (!MajorTab->IsForeground())
-	{
-		return;
-	}
-
-	TSharedPtr<SDockingArea> Area = GetDockingAreaForWindow(Window.ToSharedRef());
-	if (Area.IsValid() && Area->HasStatusBarSlot())
-	{
-		ShowStatusBarForTab(Area.ToSharedRef(), MajorTab.ToSharedRef());
+		RefreshStatusBarForTab(MajorTab.ToSharedRef());
 	}
 }
 
@@ -3816,10 +3804,7 @@ void FTabManager::SetStatusBarName(FName InStatusBarName, UE::Slate::StatusBarCr
 	StatusBarName = InStatusBarName;
 	StatusBarCreationOptions = InStatusBarCreationOptions;
 
-	// The name may be set after this manager's major tab was first foregrounded (asset editors set it during
-	// InitAssetEditor, after the document tab is inserted, so the bar is initially built with a placeholder
-	// name). Re-resolve the status bar shown for that tab so the correct name takes effect immediately rather
-	// than on the next foreground change.
+	// Build the bar now: the host registers drawers and pushes messages against this name as soon as this returns.
 	FGlobalTabmanager::Get()->GetPrivateApi().RefreshStatusBarForManager(SharedThis(this));
 }
 

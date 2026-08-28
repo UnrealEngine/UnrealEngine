@@ -437,6 +437,21 @@ private:
 	/** Used to generate unique Tab IDs */
 	uint32 GlobalTabCount = 0;
 
+	/**
+	 * Names the status bar the docking system builds for a Reference Viewer tab.
+	 *
+	 * The name is numbered rather than made unique in its text so that every Reference Viewer shares one tool menu:
+	 * a status bar keys its menu off the plain part of its name, so a name unique in its text would register a menu
+	 * per tab that is never freed.
+	 */
+	FName MakeReferenceViewerStatusBarName()
+	{
+		static const FName BaseName("ReferenceViewer.StatusBar");
+		return FName(BaseName, ++ReferenceViewerStatusBarCount);
+	}
+
+	uint32 ReferenceViewerStatusBarCount = 0;
+
 	TWeakPtr<SDockTab> AssetAuditTab;
 	TWeakPtr<SDockTab> AssetDiskSizeTab;
 	TWeakPtr<SDockTab> SizeMapTab;
@@ -788,6 +803,8 @@ TSharedRef<SDockTab> FAssetManagerEditorModule::SpawnReferenceViewerTab(const FS
 		.TabRole(NomadTab)
 		.OnTabClosed_Raw(this, &FAssetManagerEditorModule::OnReferenceViewerTabClosed);
 
+	FGlobalTabmanager::Get()->SetStatusBarNameForTab(NewTab, MakeReferenceViewerStatusBarName());
+
 	TSharedRef<SReferenceViewer> ReferenceViewerWidget = SNew(SReferenceViewer);
 	ReferenceViewerUI = ReferenceViewerWidget;
 	NewTab->SetContent(ReferenceViewerWidget);
@@ -936,6 +953,10 @@ void FAssetManagerEditorModule::OpenReferenceViewerTab(const TArray<FAssetIdenti
 			TabID,
 			FTabManager::FLastMajorOrNomadTab(PlacementRefTabName),
 			CurrentAssetTab.ToSharedRef());
+
+		// Only for a tab created here: a tab that already existed was spawned by SpawnReferenceViewerTab, which
+		// named its status bar already, and naming it again would throw away the bar it is already showing.
+		FGlobalTabmanager::Get()->SetStatusBarNameForTab(CurrentAssetTab.ToSharedRef(), MakeReferenceViewerStatusBarName());
 	}
 
 	if (CurrentAssetTab)

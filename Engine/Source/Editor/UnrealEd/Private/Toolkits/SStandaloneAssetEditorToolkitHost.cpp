@@ -38,8 +38,6 @@ void SStandaloneAssetEditorToolkitHost::Construct( const SStandaloneAssetEditorT
 
 	// Asset editors have non-unique names. For example every material editor is just "MaterialEditor" so the base app name plus a unique number to generate uniqueness. This number is not used across sessions and should never be saved.
 	StatusBarName = FName(AppName, ++StatusBarIdGenerator);
-	// The docking system builds this app's status bar itself, so hand its creation options to the tab manager
-	// now (alongside the name) for the docking path to pick up when it creates the bar.
 	InTabManager->SetStatusBarName(StatusBarName, InArgs._StatusBarCreationOptions);
 
 	MyTabManager = InTabManager;
@@ -377,8 +375,7 @@ FReply SStandaloneAssetEditorToolkitHost::OnDismissNotificationBar()
 
 void SStandaloneAssetEditorToolkitHost::RegisterDrawer(FWidgetDrawerConfig&& Drawer, int32 SlotIndex)
 {
-	// Guard the service, consistent with the destructor: this can run late enough that the status bar
-	// service isn't available (and the bar is built by the docking system, so there's nothing else to gate on).
+	// Can run during editor teardown, when the status bar service may already be gone.
 	if (IStatusBarService* StatusBarService = GetStatusBarService())
 	{
 		StatusBarService->RegisterDrawer(StatusBarName, MoveTemp(Drawer), SlotIndex);
@@ -411,13 +408,6 @@ void SStandaloneAssetEditorToolkitHost::UnbindEditorCloseRequestFromHostTab()
 SStandaloneAssetEditorToolkitHost::~SStandaloneAssetEditorToolkitHost()
 {
 	ShutdownToolkitHost();
-
-	// StatusBarName is unique per host instance and never reused, so drop its status bar registrations here
-	// or they leak for the session. Guard the service: it may already be gone during editor shutdown.
-	if (IStatusBarService* StatusBarService = GetStatusBarService())
-	{
-		StatusBarService->UnregisterStatusBar(StatusBarName);
-	}
 
 	CommonActions->RemoveFromRoot();
 }

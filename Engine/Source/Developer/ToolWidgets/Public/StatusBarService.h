@@ -32,14 +32,8 @@ class IStatusBarService
 public:
 	virtual ~IStatusBarService() = default;
 
-	/** Connects the status bar system to the global tab manager so that top-level docking areas get a status bar. */
-	virtual void ConnectToGlobalTabManager() = 0;
-
 	virtual TSharedRef<SWidget> MakeStatusBarWidget(FName UniqueStatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default) = 0;
 	virtual void RegisterDrawer(FName StatusBarName, FWidgetDrawerConfig&& Drawer, int32 SlotIndex = INDEX_NONE) = 0;
-
-	/** Drops all status bar bookkeeping for an app-level StatusBarName. Call this when the owning host is torn down. */
-	virtual void UnregisterStatusBar(FName StatusBarName) = 0;
 
 	virtual bool ToggleDebugConsole(TSharedRef<SWindow> ParentWindow, bool bAlwaysToggleDrawer = false) = 0;
 	virtual bool OpenOutputLogDrawer() = 0;

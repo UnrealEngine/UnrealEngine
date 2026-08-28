@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "UnrealEdGlobals.h"
-#include "StatusBarService.h"
 #include "Stats/Stats.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "EditorModeTools.h"
@@ -346,14 +345,9 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 			{
 				if (FSlateApplication::IsInitialized())
 				{
-					// Real editor UI (UnrealEditor / UEFN) is coming up: let top-level docking areas get a status bar.
-					// Gated here so that a standalone program reusing the docking system doesn't opt in by default.
-					// StatusBar registers the service from its editor subsystem, so the module has to be loaded before the service is queried.
+					// UStatusBarSubsystem lets the docking system build the status bars, and it is only created once
+					// its module is loaded, so load it before the main frame builds the first docking area.
 					FModuleManager::Get().LoadModule(TEXT("StatusBar"));
-					if (IStatusBarService* StatusBarService = GetStatusBarService())
-					{
-						StatusBarService->ConnectToGlobalTabManager();
-					}
 
 					MainFrameModule.CreateDefaultMainFrame(bStartImmersive, bStartPIE);
 				}

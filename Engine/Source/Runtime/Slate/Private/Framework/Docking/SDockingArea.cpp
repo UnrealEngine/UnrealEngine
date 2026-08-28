@@ -356,7 +356,6 @@ void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabMan
 	// Wrap the splitter content in a panel drawer unless this dock area is owned by the global tab manager.
 	// In the global case, SDockingTabStack::SetParentNode creates per-tab-stack panel drawers instead.
 	TSharedRef<SWidget> FinalMainContent = MainAreaContent;
-	TSharedRef<SWidget> StatusBarWidget = SNullWidget::NullWidget;
 	if (InArgs._ParentWindow.IsValid())
 	{
 		SetParentWindow(InArgs._ParentWindow.ToSharedRef());
@@ -374,45 +373,35 @@ void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabMan
 				}
 			}
 
-			if (FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.IsBound())
+			// Only an area owned by the global tab manager hosts a status bar: it is a window's root area, so its
+			// bar spans the window. An area owned by a sub tab manager (an asset editor's own layout, in its
+			// window or in a torn-off subwindow) gets none.
+			// The controlling tab is not known yet, so the container starts empty and collapsed;
+			// RefreshStatusBarFromForegroundTab fills it in when a major tab comes to the front.
+			// IsBound is checked once, at construction: an area built before the subsystem binds never gets a
+			// slot, which is why UnrealEdGlobals loads the StatusBar module before the main frame builds its first.
+			if (bIsGlobalTabManager && FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.IsBound())
 			{
-				// Only top-level docking areas (those that directly own a window) get a status bar.
-				if (TSharedPtr<SDockTab> OwnerTab = TabMgr->GetOwnerTab())
-				{
-					StatusBarWidget = SNew(SBorder)
-						.BorderImage(&FAppStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.MajorTab").ContentAreaBrush)
-						.Padding(0.f, 4.f, 0.f, 0.f)
-						[
-							FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.Execute(FGlobalTabmanager::Get()->GetPrivateApi().ResolveStatusBarNameForTab(OwnerTab.ToSharedRef()), OwnerTab.ToSharedRef(), FGlobalTabmanager::Get()->GetPrivateApi().MakePanelDrawerControlArgs(SharedThis(this)), FGlobalTabmanager::Get()->GetPrivateApi().ResolveStatusBarCreationOptionsForTab(OwnerTab.ToSharedRef()))
-						];
-				}
-				else
-				{
-					// Global tab manager (main editor window): the controlling major/nomad tab is not known yet.
-					// OnTabForegrounded will populate this container when the first major tab comes to front.
-					StatusBarWidget = SAssignNew(StatusBarContainer, SBorder)
+				SAssignNew(StatusBarContainer, SBorder)
 					.BorderImage(&FAppStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.MajorTab").ContentAreaBrush)
-					.Padding(0.f, 4.f, 0.f, 0.f);
-				}
+					.Padding(0.f, 4.f, 0.f, 0.f)
+					.Visibility(EVisibility::Collapsed);
 			}
 		}
 	}
 
-	// Now that the (possibly panel-drawer-wrapped) main content is known, populate the vertical box.
 	RootVerticalBox->AddSlot()
 		.FillHeight(1.0f)
 		[
 			FinalMainContent
 		];
 
-	// Only add the status bar slot when there's an actual status bar — otherwise the slot's top
-	// padding adds an unwanted gap below the dock area content for dock areas that don't own a status bar.
-	if (StatusBarWidget != SNullWidget::NullWidget)
+	if (StatusBarContainer.IsValid())
 	{
 		RootVerticalBox->AddSlot()
 			.AutoHeight()
 			[
-				StatusBarWidget
+				StatusBarContainer.ToSharedRef()
 			];
 	}
 
@@ -1375,16 +1364,12 @@ void SDockingArea::OnChildStackForegroundTabChanged(TSharedPtr<SDockTab> NewTab,
 	FGlobalTabmanager::Get()->GetPrivateApi().ShowStatusBarForTab(SharedThis(this), NewTab.ToSharedRef());
 }
 
-bool SDockingArea::HasStatusBarSlot() const
-{
-	return StatusBarContainer.IsValid();
-}
-
 void SDockingArea::SetStatusBarContent(const TSharedRef<SWidget>& InStatusBar)
 {
 	if (StatusBarContainer.IsValid())
 	{
 		StatusBarContainer->SetContent(InStatusBar);
+		StatusBarContainer->SetVisibility(EVisibility::Visible);
 	}
 }
 
@@ -1393,6 +1378,17 @@ void SDockingArea::ClearStatusBarContent()
 	if (StatusBarContainer.IsValid())
 	{
 		StatusBarContainer->SetContent(SNullWidget::NullWidget);
+		// Collapse rather than leave an empty container: its top padding would otherwise show as a gap under the
+		// area content in a window whose foreground tab has no status bar.
+		StatusBarContainer->SetVisibility(EVisibility::Collapsed);
+	}
+}
+
+void SDockingArea::ClearStatusBarContentIfShowing(const TSharedRef<SWidget>& InStatusBar)
+{
+	if (StatusBarContainer.IsValid() && StatusBarContainer->GetContent() == InStatusBar)
+	{
+		ClearStatusBarContent();
 	}
 }
 

@@ -87,9 +87,6 @@ public:
 	/** Returns true if this docking area directly owns a window, as opposed to being a sub-area nested under a MajorTab */
 	SLATE_API bool IsTopLevelDockingArea() const;
 
-	/** Returns true if this area has a status-bar slot. Only top-level areas (those that own a window) have one. */
-	SLATE_API bool HasStatusBarSlot() const;
-
 	/**
 	 * Sets the widget shown in this area's status-bar slot. Display only: the caller (the tab manager that
 	 * owns the bar) is responsible for the widget's lifetime. No-op if this area has no status-bar slot.
@@ -98,6 +95,12 @@ public:
 
 	/** Empties this area's status-bar slot. The previously shown widget is detached but kept alive by its owner. */
 	SLATE_API void ClearStatusBarContent();
+
+	/**
+	 * Empties this area's status-bar slot only if InStatusBar is what it currently shows, so an area that has
+	 * already moved on to another tab's bar keeps it.
+	 */
+	SLATE_API void ClearStatusBarContentIfShowing(const TSharedRef<SWidget>& InStatusBar);
 
 	/**
 	 * Returns every leaf SDockingTabStack whose top edge meets this area's top edge.
@@ -314,7 +317,7 @@ private:
 	/** True if this area can ever show sidebars (minor tab areas only) */
 	bool bCanHaveSidebar;
 
-	/** Container for the deferred status bar */
+	/** Holds the status bar of whichever major/nomad tab is foreground in this area; empty and collapsed when there is none. */
 	TSharedPtr<SBorder> StatusBarContainer;
 
 	/** Per-child-stack subscriptions for foreground-tab-changed events. Held as (weak stack, handle) pairs and scanned linearly to unsubscribe on teardown or re-parent. */

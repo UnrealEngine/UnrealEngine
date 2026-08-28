@@ -75,7 +75,7 @@ public:
 
 	/** SWidget interface */
 	virtual bool SupportsKeyboardFocus() const { return false; }
-	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& InSummonableTabs);
+	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& PanelDrawerSummons);
 
 	/**
 	 * Pushes a new status bar message
@@ -177,7 +177,7 @@ public:
 	/** Is any drawer other than the one specified by DrawerId opened */
 	bool IsAnyOtherDrawerOpened(const FName DrawerId) const;
 
-	/** App-level name, shared across every bar of one editor instance. (Drawer routing tells bars apart by widget instance, not by this name.) */
+	/** Get unique name of this status bar */
 	FName GetStatusBarName() const;
 
 private:
@@ -205,6 +205,7 @@ private:
 	
 	/** Polled by the summon button's arrow image attribute; flips the chevron based on the drawer's current open state. */
 	const FSlateBrush* GetPanelDrawerArrowBrush() const;
+
 	FReply ToggleTabInPanelDrawer(FName TabId);
 	FReply ClosePanelDrawer();
 
@@ -221,10 +222,6 @@ private:
 	TSharedPtr<SWidgetDrawer> WidgetDrawer;
 	TSharedPtr<SStatusBarProgressArea> ProgressBar;
 
-	/** App-level unique name (e.g. "BlueprintEditorApp"). */
-	FName StatusBarName;
-
-	UE::Slate::FStatusBarPanelDrawerArgs PanelDrawerControls;
 	static TUniquePtr<FSlateRoundedBoxBrush> SummonPanelDrawerRoundedBox;
 
 	/** Whether or not to create the source control section. */
