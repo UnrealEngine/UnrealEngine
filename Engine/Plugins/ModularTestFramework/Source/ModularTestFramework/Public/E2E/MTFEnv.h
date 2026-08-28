@@ -115,6 +115,7 @@ struct FMTFContentDefaults
 
 class FMTFRoleSpec;
 class UModularTestFrameworkProjectSettings;
+class UModularTestSuite;
 
 namespace UE::MTF::E2E
 {
@@ -128,6 +129,12 @@ namespace UE::MTF::E2E
 		const UModularTestFrameworkProjectSettings* ProjectSettings);
 
 	MODULARTESTFRAMEWORK_API FMTFResolvedRoleConfig ResolveMTFRoleConfig(const FMTFRoleSpec& Spec);
+
+	// Extra worker cmdline args freeze at spawn like launch state does; folding them keeps two suites that differ only in extra args from warm re-attaching each other's workers. All-empty args return the guid untouched so the default pre-spawn family is preserved.
+	MODULARTESTFRAMEWORK_API FGuid FoldExtraWorkerArgsIntoConfigGuid(const FGuid& ConfigGuid, const FString& ExtraServerArgs, const TArray<FString>& ExtraClientArgs);
+
+	// The claim identity a suite's MultiProcess backend uses: worker-config guid folded with timeout state, role launch state, and extra worker args. Every prewarm stamp must come from this same computation or the prewarmed worker dies at first claim.
+	MODULARTESTFRAMEWORK_API FGuid ComputeSuiteClaimIdentity(const UModularTestSuite* Suite, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients);
 
 	// Spec-declared role launch state freezes at spawn; folding it into the claim identity makes a suite with different launch modes respawn instead of re-attaching a mismatched warm worker. Identity is unchanged when every role is in the default state.
 	MODULARTESTFRAMEWORK_API FGuid FoldRoleLaunchStateIntoConfigGuid(const FGuid& ConfigGuid, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients);

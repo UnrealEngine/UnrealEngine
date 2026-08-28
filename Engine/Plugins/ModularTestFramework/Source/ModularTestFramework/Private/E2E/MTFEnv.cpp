@@ -1150,4 +1150,27 @@ namespace UE::MTF::E2E
 			UMTFEnv::GetActiveContentDefaults(),
 			GetDefault<UModularTestFrameworkProjectSettings>());
 	}
+
+	FGuid ComputeSuiteClaimIdentity(const UModularTestSuite* Suite, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients)
+	{
+		// A retained worker froze the emitted timeout args at spawn; folding them makes a slot spawned under different args respawn instead of running stale timeouts.
+		FGuid Identity = UE::MTF::FoldTimeoutStateIntoConfigGuid(Suite != nullptr ? Suite->GetWorkerConfigurationGuid() : FGuid());
+
+		Identity = FoldRoleLaunchStateIntoConfigGuid(Identity, ResolvedServer, ResolvedClients);
+
+		FString ExtraServerArgs;
+		TArray<FString> ExtraClientArgs;
+		if (Suite != nullptr)
+		{
+			ExtraServerArgs = Suite->GetExtraServerCmdlineArgs();
+
+			ExtraClientArgs.SetNum(ResolvedClients.Num());
+			for (int32 ClientIndex = 0; ClientIndex < ResolvedClients.Num(); ++ClientIndex)
+			{
+				ExtraClientArgs[ClientIndex] = Suite->GetExtraClientCmdlineArgs(ClientIndex);
+			}
+		}
+
+		return FoldExtraWorkerArgsIntoConfigGuid(Identity, ExtraServerArgs, ExtraClientArgs);
+	}
 }

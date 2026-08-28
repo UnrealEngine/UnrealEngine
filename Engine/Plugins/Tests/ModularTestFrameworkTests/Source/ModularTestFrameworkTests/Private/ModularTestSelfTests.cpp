@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularTestSelfTests.h"
+#include "E2E/MTFAcc_SuiteHooks.h"
 #include "E2E/MTFE2EWarmPool.h"
 #include "E2E/MTFInitReadiness.h"
 #include "HAL/PlatformProcess.h"
@@ -137,6 +138,28 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 
 	AssertTrue(TEXT("A spec-declared worker binary changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, StandaloneAtZero) != DefaultGuid);
 	AssertTrue(TEXT("A spec-declared base dir changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, BaseDirAtZero) != DefaultGuid);
+
+	const TArray<FString> NoClientArgs = { FString(), FString() };
+	const TArray<FString> ArgsAtZero = { TEXT("-SomeSuiteFlag"), FString() };
+	const TArray<FString> ArgsAtOne = { FString(), TEXT("-SomeSuiteFlag") };
+
+	AssertTrue(TEXT("All-empty extra args leave the claim identity unchanged"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), NoClientArgs) == BaseGuid);
+	AssertTrue(TEXT("Extra server args change the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs) != BaseGuid);
+	AssertTrue(TEXT("Extra client args change the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero) != BaseGuid);
+	AssertTrue(TEXT("Moving extra args to another client changes the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero) != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtOne));
+	AssertTrue(TEXT("Extra args at a non-zero client index alone change the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtOne) != BaseGuid);
+	AssertTrue(TEXT("Different extra-arg content produces a different claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-FlagA"), NoClientArgs) != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-FlagB"), NoClientArgs));
+	AssertTrue(TEXT("Server and client extra args with the same content fold differently"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs) != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero));
+	AssertTrue(TEXT("Extra-args folding is deterministic"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs) == UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs));
+
+	const UModularTestSuite* HooksSuite = GetDefault<UMTFAcc_SuiteHooks_Suite>();
+
+	FGuid ExpectedIdentity = UE::MTF::FoldTimeoutStateIntoConfigGuid(HooksSuite->GetWorkerConfigurationGuid());
+	ExpectedIdentity = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(ExpectedIdentity, DefaultServer, DefaultPair);
+	ExpectedIdentity = UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(ExpectedIdentity, HooksSuite->GetExtraServerCmdlineArgs(), { HooksSuite->GetExtraClientCmdlineArgs(0), HooksSuite->GetExtraClientCmdlineArgs(1) });
+
+	AssertTrue(TEXT("The suite claim identity composes the three folds"), UE::MTF::E2E::ComputeSuiteClaimIdentity(HooksSuite, DefaultServer, DefaultPair) == ExpectedIdentity);
+	AssertTrue(TEXT("A null suite folds the claim identity from the null guid"), UE::MTF::E2E::ComputeSuiteClaimIdentity(nullptr, DefaultServer, DefaultPair) == UE::MTF::FoldTimeoutStateIntoConfigGuid(FGuid()));
 }
 
 FString USelfTest_BasicAssertions::GetTags_Implementation() const

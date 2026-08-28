@@ -377,10 +377,7 @@ void FMTFMultiProcessBackend::BeginInit(const FMTFResolvedRoleConfig* InResolved
 
 	const UModularTestSuite* OwningSuite = OwningEnv.IsValid() ? Cast<UModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
 
-	// A retained worker froze the emitted timeout args at spawn; folding them into the claim identity makes a slot spawned under different args refuse re-attach and respawn instead of running stale timeouts.
-	SuiteConfigGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(OwningSuite != nullptr ? OwningSuite->GetWorkerConfigurationGuid() : FGuid());
-
-	SuiteConfigGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(SuiteConfigGuid, *InResolvedServer, InResolvedClients);
+	SuiteConfigGuid = UE::MTF::E2E::ComputeSuiteClaimIdentity(OwningSuite, *InResolvedServer, InResolvedClients);
 
 	// Suite-only consent, no cvar term: the cvar can flip between this suite's init and its detach, so it gates at arm time instead. Recycling suites (declared or forced via -MTF.RecycleEnvBetweenTests) and suites that drive their own client connect need the full boundary.
 	const UE2EModularTestSuite* OwningE2ESuite = Cast<UE2EModularTestSuite>(OwningSuite);

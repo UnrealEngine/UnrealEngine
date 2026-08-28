@@ -589,18 +589,35 @@ namespace UE::MTF::E2E
 
 			if (Slot.Process.IsValid())
 			{
+				const int32 SlotProcessId = GetSlotProcessId(Slot);
+				FProcHandle SlotHandle = Slot.Process->GetProcessHandle();
+
 				Slot.Process->Cancel(true);
 
-				// Cancel is async (flips an atomic); wait for the OS process to actually exit before we let TryClaim spawn a replacement on the same port. Bounded so a stuck Cancel does not hang test setup.
+				// FMonitoredProcess reports canceled even when its terminate call fails, so gate the wait on the OS process itself; a surviving worker keeps its ports and net identity and wedges the replacement. Bounded so a stuck exit does not hang test setup.
 				const double ProcExitDeadlineSec = FPlatformTime::Seconds() + 2.0;
-				while (Slot.Process->Update() && FPlatformTime::Seconds() < ProcExitDeadlineSec)
+				while (SlotHandle.IsValid() && FPlatformProcess::IsProcRunning(SlotHandle) && FPlatformTime::Seconds() < ProcExitDeadlineSec)
 				{
 					FPlatformProcess::Sleep(0.01f);
 				}
 
-				if (Slot.Process->Update())
+				if (SlotHandle.IsValid() && FPlatformProcess::IsProcRunning(SlotHandle))
 				{
-					UE_LOGF(LogMTFE2EProc, Warning, "FMTFE2EWarmPool: slot %ls process still alive after Cancel wait - a replacement spawn may collide on its ports", *Slot.RoleTag.ToString());
+					UE_LOGF(LogMTFE2EProc, Warning, "FMTFE2EWarmPool: slot %ls process %d survived Cancel - force-terminating", *Slot.RoleTag.ToString(), SlotProcessId);
+
+					FPlatformProcess::TerminateProc(SlotHandle, /*KillTree=*/true);
+
+					// Termination is async; give it a moment before declaring the port-collision hazard.
+					const double ForceKillDeadlineSec = FPlatformTime::Seconds() + 0.5;
+					while (FPlatformProcess::IsProcRunning(SlotHandle) && FPlatformTime::Seconds() < ForceKillDeadlineSec)
+					{
+						FPlatformProcess::Sleep(0.01f);
+					}
+
+					if (FPlatformProcess::IsProcRunning(SlotHandle))
+					{
+						UE_LOGF(LogMTFE2EProc, Error, "FMTFE2EWarmPool: slot %ls process %d still alive after force-terminate - a replacement spawn may collide on its ports", *Slot.RoleTag.ToString(), SlotProcessId);
+					}
 				}
 			}
 

@@ -127,6 +127,26 @@ namespace UE::MTF::E2E
 		return FGuid::NewDeterministicGuid(FString::Printf(TEXT("%ls%ls"), *ConfigGuid.ToString(EGuidFormats::DigitsWithHyphens), *RoleLaunchSignature));
 	}
 
+	FGuid FoldExtraWorkerArgsIntoConfigGuid(const FGuid& ConfigGuid, const FString& ExtraServerArgs, const TArray<FString>& ExtraClientArgs)
+	{
+		FString ExtraArgsSignature = ExtraServerArgs.IsEmpty() ? FString() : FString::Printf(TEXT("|sx=%ls"), *ExtraServerArgs);
+
+		for (int32 ClientIndex = 0; ClientIndex < ExtraClientArgs.Num(); ++ClientIndex)
+		{
+			if (!ExtraClientArgs[ClientIndex].IsEmpty())
+			{
+				ExtraArgsSignature += FString::Printf(TEXT("|cx%d=%ls"), ClientIndex, *ExtraClientArgs[ClientIndex]);
+			}
+		}
+
+		if (ExtraArgsSignature.IsEmpty())
+		{
+			return ConfigGuid;
+		}
+
+		return FGuid::NewDeterministicGuid(FString::Printf(TEXT("%ls%ls"), *ConfigGuid.ToString(EGuidFormats::DigitsWithHyphens), *ExtraArgsSignature));
+	}
+
 	void ParseServerMapURL(const FString& MapURL, FString& OutShortMapName, FString& OutGameModePath)
 	{
 		FString TargetMapName = MapURL;
