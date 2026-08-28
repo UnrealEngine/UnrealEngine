@@ -281,8 +281,9 @@ namespace UnrealBuildTool
 					if (GeneratedProjectName == null)
 					{
 						Lazy<ProjectFile>? ExistingProjectFile;
-						if (ProjectFileMap.TryGetValue(GetRiderProjectLocation(ProjectFileNameBase), out ExistingProjectFile) &&
-							ExistingProjectFile.Value.ProjectTargets.Any(x => x.TargetRules!.Type == TargetRulesObject.Type))
+						if (TargetRulesObject.bExplicitTargetForType ||
+							(ProjectFileMap.TryGetValue(GetRiderProjectLocation(ProjectFileNameBase), out ExistingProjectFile) &&
+							ExistingProjectFile.Value.ProjectTargets.Any(x => x.TargetRules!.Type == TargetRulesObject.Type)))
 						{
 							GeneratedProjectName = TargetRulesObject.Name;
 						}
