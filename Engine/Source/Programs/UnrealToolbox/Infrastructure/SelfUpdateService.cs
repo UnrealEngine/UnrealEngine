@@ -386,15 +386,18 @@ namespace UnrealToolbox
 			RecordSelfUpdateStage(telemetry, telemetryEventBuilder, logger, ToolboxTelemetrySelfUpdateStage.Relaunch, true, fromVersion, updateVersion, durationMs: 0, ToolboxTelemetryErrorKind.None);
 		}
 
-		async Task CheckForUpdatesAsync(CancellationToken cancellationToken)
+		Task CheckForUpdatesAsync(CancellationToken cancellationToken)
+			=> CheckForUpdatesAsync(CheckForUpdateAsync, Task.Delay, cancellationToken);
+
+		internal async Task CheckForUpdatesAsync(Func<CancellationToken, Task> checkForUpdateAsync, Func<TimeSpan, CancellationToken, Task> delayAsync, CancellationToken cancellationToken)
 		{
 			for (; ; )
 			{
 				try
 				{
-					await CheckForUpdateAsync(cancellationToken);
+					await checkForUpdateAsync(cancellationToken);
 				}
-				catch (OperationCanceledException)
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 				{
 					throw;
 				}
@@ -402,7 +405,7 @@ namespace UnrealToolbox
 				{
 					_logger.LogError(ex, "Error checking for updates: {Message}", ex.Message);
 				}
-				await Task.Delay(TimeSpan.FromMinutes(10.0), cancellationToken);
+				await delayAsync(TimeSpan.FromMinutes(10.0), cancellationToken);
 			}
 		}
 
@@ -430,7 +433,7 @@ namespace UnrealToolbox
 			{
 				tool = await clientRef.Client.Tools.GetAsync(_toolId, cancellationToken);
 			}
-			catch (OperationCanceledException)
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
 				throw;
 			}
@@ -478,7 +481,7 @@ namespace UnrealToolbox
 					_logger.LogInformation("Extracted {UpdateVersion} to {UpdateDir}", updateVersion, updateDir);
 					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Download, true, fromVersion, deployment.Version, GetElapsedMilliseconds(downloadStartTimestamp), ToolboxTelemetryErrorKind.None);
 				}
-				catch (OperationCanceledException)
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 				{
 					throw;
 				}
@@ -531,7 +534,7 @@ namespace UnrealToolbox
 
 		internal static ToolboxTelemetryErrorKind ClassifySelfUpdateError(Exception ex)
 		{
-			if (ex is TimeoutException)
+			if (ex is TimeoutException || ex is TaskCanceledException)
 			{
 				return ToolboxTelemetryErrorKind.Timeout;
 			}
