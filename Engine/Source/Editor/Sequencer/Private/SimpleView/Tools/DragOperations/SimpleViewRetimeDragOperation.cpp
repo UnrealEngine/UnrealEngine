@@ -5,6 +5,7 @@
 #include "Async/ParallelFor.h"
 #include "SimpleView/SimpleViewTimeline.h"
 #include "ToolableTimeline/MouseInputData.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
 
 namespace UE::Sequencer::SimpleView
 {
@@ -32,7 +33,16 @@ FSimpleViewRetimeDragOperation::FSimpleViewRetimeDragOperation(const FMouseInput
 		return;
 	}
 
-	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InMouseInput.Timeline->GetTimeSliderController();
+	// A companion's role is fixed at drag start, and this reads live section data. Resolved unconditionally so a
+	// mid-drag snap toggle needs no re-resolve, unlike FMultiChannelKeyCache::RecomputeForDrag.
+	ChannelCache.ForEachChannelCache([]
+		(FChannelKeyRangeCache<FSimpleViewRetimeToolChannelKeyCache>& InChannelCache
+			, const TViewModelPtr<FChannelModel>& InChannelModel)
+		{
+			InChannelCache.CacheSnapExemptions();
+
+			return true;
+		});
 
 	ChannelCache.ForEachChannelKey([this, AnchorCount]
 		(FChannelKeyRangeCache<FSimpleViewRetimeToolChannelKeyCache>& InChannelCache
@@ -242,16 +252,10 @@ void FSimpleViewRetimeDragOperation::RecomputeLastDraggedFrameTimesFromDrag(FMul
 				? InDeltaTickTime
 				: FFrameTime::FromDecimal(InDeltaTickTime.AsDecimal() * InfluenceOnKey);
 
-			FFrameTime NewKeyTime = InKeyCache.InitialFrameTime + AppliedDeltaTickTime;
-
-			if (bInSnapToFrame)
-			{
-				const FFrameTime DisplayTime = FFrameRate::TransformTime(NewKeyTime, InTickResolution, InDisplayRate);
-				const FFrameNumber SnappedDisplayFrame = DisplayTime.RoundToFrame();
-				NewKeyTime = FFrameRate::TransformTime(FFrameTime(SnappedDisplayFrame), InDisplayRate, InTickResolution);
-			}
-
-			InKeyCache.LastDraggedFrameTime = NewKeyTime;
+			// Influence scales the delta per key, so a companion whose snapped delta rounds the other way lands past its partner
+			InKeyCache.LastDraggedFrameTime = bInSnapToFrame
+				? ToolableTimeline::Utils::SnapTranslatedKeyTime(InKeyCache, AppliedDeltaTickTime, InTickResolution, InDisplayRate)
+				: InKeyCache.InitialFrameTime + AppliedDeltaTickTime;
 
 			return true;
 		});
@@ -299,16 +303,10 @@ void FSimpleViewRetimeDragOperation::RecomputeLastDraggedFrameTimesFromAnchorTim
 
 			const double NewKeyTimeDecimal = FMath::Lerp(LeftTime.AsDecimal(), RightTime.AsDecimal(), InKeyCache.FractionBetweenAnchors);
 
-			FFrameTime NewKeyTime = FFrameTime::FromDecimal(NewKeyTimeDecimal);
-
-			if (bInSnapToFrame)
-			{
-				const FFrameTime DisplayTime = FFrameRate::TransformTime(NewKeyTime, InTickResolution, InDisplayRate);
-				const FFrameNumber SnappedDisplayFrame = DisplayTime.RoundToFrame();
-				NewKeyTime = FFrameRate::TransformTime(FFrameTime(SnappedDisplayFrame), InDisplayRate, InTickResolution);
-			}
-
-			InKeyCache.LastDraggedFrameTime = NewKeyTime;
+			const FFrameTime LerpedKeyTime = FFrameTime::FromDecimal(NewKeyTimeDecimal);
+			InKeyCache.LastDraggedFrameTime = bInSnapToFrame
+				? ToolableTimeline::Utils::SnapRetimedKeyTime(InKeyCache, LerpedKeyTime, InTickResolution, InDisplayRate)
+				: LerpedKeyTime;
 
 			return true;
 		});

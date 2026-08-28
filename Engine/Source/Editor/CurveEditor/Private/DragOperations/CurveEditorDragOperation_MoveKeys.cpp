@@ -64,7 +64,7 @@ void FCurveEditorDragOperation_MoveKeys::OnBeginDrag(FVector2D InitialPosition, 
 			KeyData.InitialDragTransform = Curve->GetCurveTransform();
 			KeyData.LastDraggedKeyPositions = KeyData.StartKeyPositions;
 
-			// Freeze each key's snap-exempt role for the whole drag (mirrors FMultiChannelKeyCache::CacheSnapExemptions):
+			// Freeze each key's snap-exempt role for the whole drag (mirrors FChannelKeyRangeCache::CacheSnapExemptions):
 			// a companion's role is fixed at drag start, so this avoids re-evaluating ShouldPrevent every tick.
 			KeyData.ShouldSnapInputByKey.SetNumUninitialized(KeyData.Handles.Num());
 			for (int32 KeyIndex = 0; KeyIndex < KeyData.Handles.Num(); ++KeyIndex)

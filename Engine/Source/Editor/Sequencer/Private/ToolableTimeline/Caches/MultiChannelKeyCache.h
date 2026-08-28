@@ -4,30 +4,18 @@
 
 #include "Async/ParallelFor.h"
 #include "ChannelKeyRangeCache.h"
-#include "CurveEditor.h"
 #include "IKeyArea.h"
 #include "ISequencer.h"
-#include "SCurveEditorView.h"
 #include "Math/Range.h"
+#include "MovieSceneSection.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sections/MovieSceneKeyExemptionsSection.h"
 #include "Sequencer.h"
-#include "ToolableTimeline/Caches/ToolableTimelineChannelCache.h"
+#include "SequencerSelectedKey.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "ToolableTimeline/ToolableTimelineUtils.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
-
-class UMovieSceneSection;
-struct FFrameNumber;
-struct FFrameRate;
-struct FKeyHandle;
-struct FMovieSceneChannel;
-
-namespace UE::Sequencer
-{
-	class FChannelModel;
-}
 
 namespace UE::Sequencer::ToolableTimeline
 {
@@ -37,9 +25,6 @@ template <typename TKeyCacheType>
 class FMultiChannelKeyCache : public TSharedFromThis<FMultiChannelKeyCache<TKeyCacheType>>
 {
 public:
-	static_assert(TIsDerivedFrom<TKeyCacheType, FChannelKeyCache>::IsDerived,
-		"TKeyCacheType must derive from FChannelKeyCache");
-
 	explicit FMultiChannelKeyCache() = delete;
 
 	/** Constructor to cache all keys in a specific tick frame range */
@@ -98,7 +83,6 @@ public:
 		ChannelCache.Reset();
 
 		WeakModifiedObjectsThisDrag.Reset();
-		WeakModifiedSectionExtentsThisDrag.Reset();
 
 		bSnapExemptionsCached = false;
 	}
@@ -138,7 +122,7 @@ public:
 		{
 			FChannelKeyRangeCache<TKeyCacheType>& Cache = ChannelCache[ChannelIndex];
 			const TViewModelPtr<FChannelModel> ChannelModel = Cache.WeakChannelModel.Pin();
-			if (!ensure(ChannelModel.IsValid()))
+			if (!ChannelModel.IsValid())
 			{
 				continue;
 			}
@@ -275,74 +259,23 @@ public:
 
 		bool bAnyChanged = false;
 
-		// Writes one prepared channel's key times back to its section. Returns true if anything was written.
-		auto ApplyOneChannel = [this](FPreparedChannelApply& Prepared) -> bool
-		{
-			if (!Prepared.bAnyChanged || !Prepared.KeyArea.IsValid())
-			{
-				return false;
-			}
-
-			UObject* const OwningObject = Prepared.OwningObject.Get();
-			UMovieSceneSection* const Section = Prepared.Section.Get();
-			if (!Section || Section->IsReadOnly())
-			{
-				return false;
-			}
-
-			MarkOwningObjectModifiedOnce(OwningObject);
-
-			if (Prepared.Extents.bInitialized)
-			{
-				const TRange<FFrameNumber> SectionRange = Section->GetRange();
-				const FFrameNumber MinFrame = Prepared.Extents.Min.FloorToFrame();
-				const FFrameNumber MaxFrame = Prepared.Extents.Max.CeilToFrame();
-
-				if (!SectionRange.Contains(MinFrame))
-				{
-					Section->ExpandToFrame(MinFrame);
-				}
-				if (!SectionRange.Contains(MaxFrame))
-				{
-					Section->ExpandToFrame(MaxFrame);
-				}
-			}
-
-			Prepared.AppliedFrames.SetNumUninitialized(Prepared.KeyHandles.Num());
-			Prepared.KeyArea->SetKeyTimes(Prepared.KeyHandles, Prepared.RequestedFrames);
-			Prepared.KeyArea->GetKeyTimes(Prepared.KeyHandles, Prepared.AppliedFrames);
-
-			for (int32 KeyIndex = 0; KeyIndex < Prepared.KeyChanges.Num(); ++KeyIndex)
-			{
-				FPreparedKeyTimeChange& KeyChange = Prepared.KeyChanges[KeyIndex];
-				if (ensure(KeyChange.KeyCache) && ensure(Prepared.AppliedFrames.IsValidIndex(KeyIndex)))
-				{
-					// Record where the write actually landed (not the requested frame) so a clamped write can't skip
-					// later ticks. A pre-relocate boundary-companion frame is harmless: recompute is InitialFrameTime-relative.
-					KeyChange.KeyCache->LastAppliedFrameTime = FFrameTime(Prepared.AppliedFrames[KeyIndex]);
-				}
-			}
-
-			return true;
-		};
-
-		// Commit switch channels FIRST: a switch key's SetKeyTimes synchronously fires the tracker, which reconciles
-		// its companion pair in place only while the destination is empty (companions-first diverts it to the destructive path).
-		TArray<FPreparedChannelApply*> NonSwitchChannelsToApplyLast;
+		// Commit switch channels first. A switch key's SetKeyTimes synchronously fires the boundary tracker, which
+		// reconciles its companion pair in place only while the destination is still empty.
 		for (FPreparedChannelApply& Prepared : PreparedChannels)
 		{
-			if (IsSwitchChannelApply(Prepared))
+			Prepared.bIsSwitchChannel = IsSwitchChannelApply(Prepared);
+			if (Prepared.bIsSwitchChannel)
 			{
-				bAnyChanged |= ApplyOneChannel(Prepared);
-			}
-			else
-			{
-				NonSwitchChannelsToApplyLast.Add(&Prepared);
+				bAnyChanged |= ApplyPreparedChannel(Prepared);
 			}
 		}
-		for (FPreparedChannelApply* const Prepared : NonSwitchChannelsToApplyLast)
+
+		for (FPreparedChannelApply& Prepared : PreparedChannels)
 		{
-			bAnyChanged |= ApplyOneChannel(*Prepared);
+			if (!Prepared.bIsSwitchChannel)
+			{
+				bAnyChanged |= ApplyPreparedChannel(Prepared);
+			}
 		}
 
 		if (bAnyChanged)
@@ -396,6 +329,9 @@ protected:
 
 		FChannelCacheSectionMinMax Extents;
 		bool bAnyChanged = false;
+
+		/** Set on the game thread in ApplyKeyTimes, which commits switch channels before their companions */
+		bool bIsSwitchChannel = false;
 	};
 
 	/**
@@ -415,29 +351,9 @@ protected:
 				, const int32 InKeyIndex
 				, TKeyCacheType& InKeyCache)
 			{
-				FFrameTime NewKeyTime = InKeyCache.InitialFrameTime + InDeltaTickTime;
-
-				if (bInSnapToFrame)
-				{
-					if (InKeyCache.bExemptFromSnap)
-					{
-						// Sub-frame boundary companion: snap the DELTA to the display grid, not the absolute time. Absolute
-						// snapping rounds it onto its on-frame partner and collapses the boundary; a snapped delta keeps it
-						// exactly one tick behind the switch key's snapped position, matching where the tracker relocates it.
-						const FFrameTime DeltaInDisplay = FFrameRate::TransformTime(InDeltaTickTime, InTickResolution, InDisplayRate);
-						const FFrameNumber SnappedDeltaFrames = DeltaInDisplay.RoundToFrame();
-						const FFrameTime SnappedDelta = FFrameRate::TransformTime(FFrameTime(SnappedDeltaFrames), InDisplayRate, InTickResolution);
-						NewKeyTime = InKeyCache.InitialFrameTime + SnappedDelta;
-					}
-					else
-					{
-						const FFrameTime DisplayTime = FFrameRate::TransformTime(NewKeyTime, InTickResolution, InDisplayRate);
-						const FFrameNumber SnappedDisplayFrame = DisplayTime.RoundToFrame();
-						NewKeyTime = FFrameRate::TransformTime(FFrameTime(SnappedDisplayFrame), InDisplayRate, InTickResolution);
-					}
-				}
-
-				InKeyCache.LastDraggedFrameTime = NewKeyTime;
+				InKeyCache.LastDraggedFrameTime = bInSnapToFrame
+					? Utils::SnapTranslatedKeyTime(InKeyCache, InDeltaTickTime, InTickResolution, InDisplayRate)
+					: InKeyCache.InitialFrameTime + InDeltaTickTime;
 
 				return true;
 			});
@@ -545,32 +461,6 @@ protected:
 		}
 	}
 
-	void ExpandModifiedSectionsToAppliedKeyTimes()
-	{
-		for (const TPair<TWeakObjectPtr<UMovieSceneSection>, FChannelCacheSectionMinMax>& Pair : WeakModifiedSectionExtentsThisDrag)
-		{
-			UMovieSceneSection* const Section = Pair.Key.Get();
-			const FChannelCacheSectionMinMax& Extents = Pair.Value;
-			if (!Section || !Extents.bInitialized)
-			{
-				continue;
-			}
-
-			const TRange<FFrameNumber> SectionRange = Section->GetRange();
-			const FFrameNumber MinFrame = Extents.Min.FloorToFrame();
-			const FFrameNumber MaxFrame = Extents.Max.CeilToFrame();
-
-			if (!SectionRange.Contains(MinFrame))
-			{
-				Section->ExpandToFrame(MinFrame);
-			}
-			if (!SectionRange.Contains(MaxFrame))
-			{
-				Section->ExpandToFrame(MaxFrame);
-			}
-		}
-	}
-
 	static bool AreFrameTimesEquivalentForApply(const FFrameTime& InA, const FFrameTime& InB)
 	{
 		return InA.RoundToFrame() == InB.RoundToFrame();
@@ -595,89 +485,92 @@ protected:
 		WeakModifiedObjectsThisDrag.Add(InOwningObject);
 	}
 
-	void MergeSectionExtents(UMovieSceneSection* const InSection
-		, const FChannelCacheSectionMinMax& InExtents)
-	{
-		if (!InSection || !InExtents.bInitialized)
-		{
-			return;
-		}
-
-		FChannelCacheSectionMinMax& ExistingExtents = WeakModifiedSectionExtentsThisDrag.FindOrAdd(InSection);
-		if (!ExistingExtents.bInitialized)
-		{
-			ExistingExtents = InExtents;
-		}
-		else
-		{
-			ExistingExtents.Min = FMath::Min(ExistingExtents.Min, InExtents.Min);
-			ExistingExtents.Max = FMath::Max(ExistingExtents.Max, InExtents.Max);
-		}
-	}
-
-	/** Flag the sub-frame boundary companion keys so the drag recompute leaves their exact offset intact. Runs once
-	 *  per drag on the game thread (reads live section data); a companion's role is fixed for the whole drag. */
-	void CacheSnapExemptions()
-	{
-		for (FChannelKeyRangeCache<TKeyCacheType>& Cache : ChannelCache)
-		{
-			const TViewModelPtr<FChannelModel> ChannelModel = Cache.WeakChannelModel.Pin();
-			if (!ChannelModel.IsValid())
-			{
-				continue;
-			}
-
-			// Only sections that carry exempt keys implement the trait; every other section snaps normally.
-			const UMovieSceneSection* const Section = ChannelModel->GetSection();
-			const IMovieSceneKeyExemptionsSection* const ExemptSection = Cast<IMovieSceneKeyExemptionsSection>(Section);
-			if (!ExemptSection)
-			{
-				continue;
-			}
-
-			const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
-			const FMovieSceneChannel* const Channel = KeyArea.IsValid() ? KeyArea->GetChannel().Get() : nullptr;
-			if (!Channel)
-			{
-				continue;
-			}
-
-			for (TKeyCacheType& KeyCache : Cache.KeyCache)
-			{
-				KeyCache.bExemptFromSnap = ExemptSection->ShouldPrevent(
-					EMovieSceneKeyExemptionOperation::KeySnap, Channel, KeyCache.InitialFrameTime.RoundToFrame());
-			}
-		}
-	}
-
-	/** @return true if the prepared channel is a switch channel (its keys are committed before their companions). */
+	/** @return True if the prepared channel is a switch channel, whose keys commit before their companions */
 	static bool IsSwitchChannelApply(const FPreparedChannelApply& InPrepared)
 	{
-		if (!InPrepared.KeyArea.IsValid())
+		const IMovieSceneKeyExemptionsSection* ExemptSection = nullptr;
+		const FMovieSceneChannel* Channel = nullptr;
+		if (!Utils::GetKeyExemptionContext(InPrepared.Section.Get(), InPrepared.KeyArea, ExemptSection, Channel))
 		{
 			return false;
 		}
 
-		const UMovieSceneSection* const Section = InPrepared.Section.Get();
-		const IMovieSceneKeyExemptionsSection* const ExemptSection = Cast<IMovieSceneKeyExemptionsSection>(Section);
-		if (!ExemptSection)
+		return ExemptSection->IsSwitchChannel(Channel);
+	}
+
+	/** Writes one prepared channel's key times back to its section. @return True if anything was written. */
+	bool ApplyPreparedChannel(FPreparedChannelApply& InPrepared)
+	{
+		if (!InPrepared.bAnyChanged || !InPrepared.KeyArea.IsValid())
 		{
 			return false;
 		}
 
-		const FMovieSceneChannel* const Channel = InPrepared.KeyArea->GetChannel().Get();
-		return Channel && ExemptSection->IsSwitchChannel(Channel);
+		UObject* const OwningObject = InPrepared.OwningObject.Get();
+		UMovieSceneSection* const Section = InPrepared.Section.Get();
+		if (!Section || Section->IsReadOnly())
+		{
+			return false;
+		}
+
+		MarkOwningObjectModifiedOnce(OwningObject);
+
+		if (InPrepared.Extents.bInitialized)
+		{
+			const TRange<FFrameNumber> SectionRange = Section->GetRange();
+			const FFrameNumber MinFrame = InPrepared.Extents.Min.FloorToFrame();
+			const FFrameNumber MaxFrame = InPrepared.Extents.Max.CeilToFrame();
+
+			if (!SectionRange.Contains(MinFrame))
+			{
+				Section->ExpandToFrame(MinFrame);
+			}
+			if (!SectionRange.Contains(MaxFrame))
+			{
+				Section->ExpandToFrame(MaxFrame);
+			}
+		}
+
+		InPrepared.AppliedFrames.SetNumUninitialized(InPrepared.KeyHandles.Num());
+		InPrepared.KeyArea->SetKeyTimes(InPrepared.KeyHandles, InPrepared.RequestedFrames);
+		InPrepared.KeyArea->GetKeyTimes(InPrepared.KeyHandles, InPrepared.AppliedFrames);
+
+		for (int32 KeyIndex = 0; KeyIndex < InPrepared.KeyChanges.Num(); ++KeyIndex)
+		{
+			FPreparedKeyTimeChange& KeyChange = InPrepared.KeyChanges[KeyIndex];
+			if (ensure(KeyChange.KeyCache) && ensure(InPrepared.AppliedFrames.IsValidIndex(KeyIndex)))
+			{
+				// Record where the write actually landed rather than the requested frame, so a clamped write cannot
+				// skip later ticks. A pre-relocate companion frame is harmless because recompute works from
+				// InitialFrameTime.
+				KeyChange.KeyCache->LastAppliedFrameTime = FFrameTime(InPrepared.AppliedFrames[KeyIndex]);
+			}
+		}
+
+		return true;
 	}
 
 	/** Save which sections have been Modified() during this drag so we don't spam transactions */
 	TSet<TWeakObjectPtr<>> WeakModifiedObjectsThisDrag;
-	/** Save the extents of sections that have been modified during this drag */
-	TMap<TWeakObjectPtr<UMovieSceneSection>, FChannelCacheSectionMinMax> WeakModifiedSectionExtentsThisDrag;
-	/** Set once CacheSnapExemptions() has run this drag. The cache is built fresh per drag, so this initializer
-	 *  is the effective reset; Reset() also clears it for any path that reuses a cache instance. */
-	bool bSnapExemptionsCached = false;
 
 private:
+	/** Flags the sub-frame boundary companion keys so the drag recompute leaves their exact offset intact. Runs
+	 * once per drag on the game thread because it reads live section data. */
+	void CacheSnapExemptions()
+	{
+		ForEachChannelCache([]
+			(FChannelKeyRangeCache<TKeyCacheType>& InChannelCache
+				, const TViewModelPtr<FChannelModel>& InChannelModel)
+			{
+				InChannelCache.CacheSnapExemptions();
+
+				return true;
+			});
+	}
+
+	/** Set once CacheSnapExemptions has run this drag. Reset clears it for any path that reuses the cache. */
+	bool bSnapExemptionsCached = false;
+
 	static constexpr int32 ParallelThreshold = 16;
 };
 

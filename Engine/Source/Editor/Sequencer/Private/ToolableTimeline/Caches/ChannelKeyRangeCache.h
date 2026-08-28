@@ -6,6 +6,7 @@
 #include "Math/Range.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ChannelModel.h"
+#include "Sections/MovieSceneKeyExemptionsSection.h"
 #include "Templates/Function.h"
 #include "ToolableTimeline/ToolableTimelineUtils.h"
 
@@ -23,12 +24,13 @@ struct FChannelKeyCache
 
 	FFrameTime LastAppliedFrameTime;
 
-	/** Snap this key by its drag delta, not its absolute time, so a switch boundary's sub-frame companion is not
-	 *  rounded onto its on-frame partner and collapsed. Set once at drag-begin. */
+	/** Preserve this key's sub-frame offset instead of snapping it away, so a switch boundary's companion is not rounded
+	 * onto its on-frame partner and collapsed. SnapTranslatedKeyTime and SnapRetimedKeyTime each do it a different way.
+	 * Resolved once per drag by CacheSnapExemptions. */
 	bool bExemptFromSnap = false;
 };
 
-/**  */
+/** Frame time span the changed keys cover, used to grow the section range */
 struct FChannelCacheSectionMinMax
 {
 	FFrameTime Min;
@@ -40,6 +42,8 @@ struct FChannelCacheSectionMinMax
 template <typename TKeyCacheType>
 struct FChannelKeyRangeCache
 {
+	static_assert(TIsDerivedFrom<TKeyCacheType, FChannelKeyCache>::IsDerived, "TKeyCacheType must derive from FChannelKeyCache");
+
 	explicit FChannelKeyRangeCache() = delete;
 
 	explicit FChannelKeyRangeCache(const TViewModelPtr<FChannelModel>& InChannelModel
@@ -154,6 +158,30 @@ struct FChannelKeyRangeCache
 			{
 				break;
 			}
+		}
+	}
+
+	/** Flags this channel's sub-frame boundary companion keys so the drag recompute leaves their exact offset
+	 * intact. Reads live section data, so the caller must run it on the game thread. */
+	void CacheSnapExemptions()
+	{
+		const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			return;
+		}
+
+		const IMovieSceneKeyExemptionsSection* ExemptSection = nullptr;
+		const FMovieSceneChannel* Channel = nullptr;
+		if (!Utils::GetKeyExemptionContext(ChannelModel->GetSection(), ChannelModel->GetKeyArea(), ExemptSection, Channel))
+		{
+			return;
+		}
+
+		for (TKeyCacheType& CachedKey : KeyCache)
+		{
+			CachedKey.bExemptFromSnap = ExemptSection->ShouldPrevent(
+				EMovieSceneKeyExemptionOperation::KeySnap, Channel, CachedKey.InitialFrameTime.RoundToFrame());
 		}
 	}
 

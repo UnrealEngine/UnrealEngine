@@ -6,12 +6,15 @@
 #include "IKeyArea.h"
 #include "Input/Reply.h"
 #include "ISequencer.h"
+#include "Misc/FrameRate.h"
 #include "MovieSceneSection.h"
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "Sections/MovieSceneKeyExemptionsSection.h"
 #include "SequencerSelectedKey.h"
 #include "SequencerSettings.h"
+#include "ToolableTimeline/Caches/ChannelKeyRangeCache.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 
 #define LOCTEXT_NAMESPACE "ToolableTimelineUtils"
@@ -186,6 +189,65 @@ TRange<FFrameNumber> MakeChannelKeyQueryRange(const TRange<FFrameNumber>& InRang
 	}
 
 	return TRange<FFrameNumber>(LowerBound, UpperBound);
+}
+
+bool GetKeyExemptionContext(const UMovieSceneSection* const InSection
+	, const TSharedPtr<IKeyArea>& InKeyArea
+	, const IMovieSceneKeyExemptionsSection*& OutExemptSection
+	, const FMovieSceneChannel*& OutChannel)
+{
+	OutExemptSection = nullptr;
+	OutChannel = nullptr;
+
+	if (!InKeyArea.IsValid())
+	{
+		return false;
+	}
+
+	// Only sections that carry exempt keys implement the trait. Every other section snaps normally.
+	OutExemptSection = Cast<IMovieSceneKeyExemptionsSection>(InSection);
+	if (!OutExemptSection)
+	{
+		return false;
+	}
+
+	OutChannel = InKeyArea->GetChannel().Get();
+	if (!OutChannel)
+	{
+		OutExemptSection = nullptr;
+		return false;
+	}
+
+	return true;
+}
+
+FFrameTime SnapTranslatedKeyTime(const FChannelKeyCache& InKeyCache
+	, const FFrameTime& InDeltaTickTime
+	, const FFrameRate& InTickResolution
+	, const FFrameRate& InDisplayRate)
+{
+	if (InKeyCache.bExemptFromSnap)
+	{
+		return InKeyCache.InitialFrameTime + FFrameRate::Snap(InDeltaTickTime, InTickResolution, InDisplayRate);
+	}
+
+	return FFrameRate::Snap(InKeyCache.InitialFrameTime + InDeltaTickTime, InTickResolution, InDisplayRate);
+}
+
+FFrameTime SnapRetimedKeyTime(const FChannelKeyCache& InKeyCache
+	, const FFrameTime& InNewFrameTime
+	, const FFrameRate& InTickResolution
+	, const FFrameRate& InDisplayRate)
+{
+	const FFrameTime SnappedTime = FFrameRate::Snap(InNewFrameTime, InTickResolution, InDisplayRate);
+	if (!InKeyCache.bExemptFromSnap)
+	{
+		return SnappedTime;
+	}
+
+	const FFrameTime SnappedInitial = FFrameRate::Snap(InKeyCache.InitialFrameTime, InTickResolution, InDisplayRate);
+
+	return SnappedTime + (InKeyCache.InitialFrameTime - SnappedInitial);
 }
 
 FString TickFrameToString(const ISequencer& InSequencer
