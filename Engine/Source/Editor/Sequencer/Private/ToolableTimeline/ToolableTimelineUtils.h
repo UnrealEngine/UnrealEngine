@@ -6,9 +6,19 @@
 
 class FCurveEditor;
 class FReply;
+class IKeyArea;
+class IMovieSceneKeyExemptionsSection;
 class ISequencer;
 class SWidget;
+class UMovieSceneSection;
+struct FFrameRate;
+struct FMovieSceneChannel;
 struct FSequencerSelectedKey;
+
+namespace UE::Sequencer::ToolableTimeline
+{
+	struct FChannelKeyCache;
+}
 
 namespace UE::Sequencer::ToolableTimeline::Utils
 {
@@ -45,6 +55,61 @@ TRange<FFrameNumber> NormalizeRange(const TRange<FFrameNumber>& InRange);
  *         input is empty or spans no whole frame.
  */
 TRange<FFrameNumber> MakeChannelKeyQueryRange(const TRange<FFrameNumber>& InRange);
+
+/**
+ * Resolves the pair every key exemption query needs, since neither half answers one on its own.
+ *
+ * @param InSection The section that may carry exempt keys.
+ * @param InKeyArea The key area whose channel is queried.
+ * @param OutExemptSection Set to the section's exemption trait, null when the pair could not be resolved.
+ * @param OutChannel Set to the key area's channel, null when the pair could not be resolved.
+ *
+ * @return True when both were resolved, false otherwise.
+ */
+bool GetKeyExemptionContext(const UMovieSceneSection* InSection
+	, const TSharedPtr<IKeyArea>& InKeyArea
+	, const IMovieSceneKeyExemptionsSection*& OutExemptSection
+	, const FMovieSceneChannel*& OutChannel);
+
+/**
+ * Snaps a translated key time to the display grid.
+ *
+ * An exempt key snaps by its drag delta rather than its absolute time. Absolute snapping rounds a switch
+ * boundary's sub-frame companion onto its on-frame partner and collapses the boundary, while a snapped delta
+ * holds the companion exactly its starting offset behind the partner. That only holds while the partner is on
+ * the grid, since an off-grid partner rounds to a frame the companion's delta does not follow.
+ *
+ * @param InKeyCache The key being snapped, which carries its drag-start time and exemption flag.
+ * @param InDeltaTickTime The tick time the key has been dragged by.
+ * @param InTickResolution The tick resolution the times are in.
+ * @param InDisplayRate The display grid to snap to.
+ *
+ * @return The snapped tick time.
+ */
+FFrameTime SnapTranslatedKeyTime(const FChannelKeyCache& InKeyCache
+	, const FFrameTime& InDeltaTickTime
+	, const FFrameRate& InTickResolution
+	, const FFrameRate& InDisplayRate);
+
+/**
+ * Snaps a retimed key time to the display grid.
+ *
+ * Anchor retiming lerps rather than translates, so there is no shared delta to snap. An exempt key instead
+ * snaps its absolute time and re-adds its starting sub-frame offset, which keeps the companion off its partner
+ * but can leave the pair a frame apart where the two round differently. Prefer SnapTranslatedKeyTime wherever
+ * a shared delta exists.
+ *
+ * @param InKeyCache The key being snapped, which carries its drag-start time and exemption flag.
+ * @param InNewFrameTime The retimed tick time to snap.
+ * @param InTickResolution The tick resolution the times are in.
+ * @param InDisplayRate The display grid to snap to.
+ *
+ * @return The snapped tick time.
+ */
+FFrameTime SnapRetimedKeyTime(const FChannelKeyCache& InKeyCache
+	, const FFrameTime& InNewFrameTime
+	, const FFrameRate& InTickResolution
+	, const FFrameRate& InDisplayRate);
 
 /**
  * Converts a sequencer tick frame number to its string representation based on the provided formatting options.
