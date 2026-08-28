@@ -306,6 +306,13 @@ public:
 	{
 		HRESULT hResult;
 
+		// using CoreInputView::GetForCurrentView hangs when using remote desktop
+		if (FPlatformMisc::IsRemoteSession())
+		{
+			UE_LOGF(PLATFORM_GLOBAL_LOG_CATEGORY, Log, "WinVirtualKeyboard will be unavailable: running in a remote session");
+			return nullptr;
+		}
+
 		// get the view
 		// @note: RoGetActivationFactory requires Win8 or higher... should this be preceeded with LoadLibrary(combase.dll) / GetProcAddress() ?
 		ComPtr<ICoreInputViewStatics> ViewStatics;
