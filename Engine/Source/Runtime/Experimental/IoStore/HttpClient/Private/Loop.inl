@@ -20,7 +20,7 @@ class FRecvStats
 {
 public:
 							FRecvStats() = default;
-	void					Update(uint32 NowMs, uint32 RecvSizeKiB, uint32 TtfbMs);
+	void					Update(uint32 NowMs, uint32 RecvSizeKiB, uint32 TtfbMs, uint32 RttMs);
 	void					Flush();
 	void					Sample(uint32 NowMs, FLoopPerf& Out) const;
 
@@ -42,19 +42,22 @@ private:
 
 	void					UpdateRecv(uint32 NowMs, uint32 RecvSizeKiB);
 	void					UpdateTtfb(uint32 TtfbMs);
+	void					UpdateRtt(uint32 TtfbMs);
 	FBucket					Buckets[8] = {};
 	FBucket::FData			Accumulator = {};
 	std::atomic<uint64>		TtfbSamples = 0;
+	std::atomic<uint64>		RttSamples = 0;
 	std::atomic<uint32>		TotalRecvKiB = 0;
 	uint32					LastMs = 0;
 	uint8					Cursor = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-void FRecvStats::Update(uint32 NowMs, uint32 RecvSizeKiB, uint32 TtfbMs)
+void FRecvStats::Update(uint32 NowMs, uint32 RecvSizeKiB, uint32 TtfbMs, uint32 RttMs)
 {
 	UpdateRecv(NowMs, RecvSizeKiB);
 	UpdateTtfb(TtfbMs);
+	UpdateRtt(RttMs);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -122,6 +125,20 @@ void FRecvStats::UpdateTtfb(uint32 TtfbMs)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+void FRecvStats::UpdateRtt(uint32 RttMs)
+{
+	if (RttMs == 0)
+	{
+		return;
+	}
+
+	RttMs = (RttMs <= 0xff) ? RttMs : 0xff;
+	uint64 Current = RttSamples.load(std::memory_order_relaxed);
+	Current = (Current << 8ull) | RttMs;
+	RttSamples.store(Current, std::memory_order_relaxed);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void FRecvStats::Flush()
 {
 	if (Accumulator.RecvKiB == 0)
@@ -186,6 +203,7 @@ void FRecvStats::Sample(uint32 NowMs, FLoopPerf& Out) const
 	}
 
 	Out.RecvKiB = TotalRecvKiB.load(std::memory_order_relaxed);
+	Out.RttSamples = RttSamples.load(std::memory_order_relaxed);
 
 	// Time to first byte
 	Out.TtfbSamples = TtfbSamples.load(std::memory_order_relaxed);
@@ -197,6 +215,24 @@ void FRecvStats::Sample(uint32 NowMs, FLoopPerf& Out) const
 }
 
 
+
+////////////////////////////////////////////////////////////////////////////////
+static uint32 AverageEightSamples(uint64 Samples)
+{
+	uint32 Accumulator = 0;
+	uint32 Prev = 0;
+	for (uint32 i = 0, n = 8; i < n; ++i, Samples >>= 8)
+	{
+		uint32 Value = Samples & 0xff;
+		if (Value == 0)
+		{
+			Value = Prev;
+		}
+		Accumulator += Value;
+		Prev = Value;
+	}
+	return Accumulator >> 3;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FLoopPerf::GetTotalRecvKiB() const
@@ -252,20 +288,13 @@ uint32 FLoopPerf::GetRecvKiBps() const
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FLoopPerf::GetTimeToFirstByteMs() const
 {
-	uint64 Samples = TtfbSamples;
-	uint32 Accumulator = 0;
-	uint32 Prev = 0;
-	for (uint32 i = 0, n = 8; i < n; ++i, Samples >>= 8)
-	{
-		uint32 Value = Samples & 0xff;
-		if (Value == 0)
-		{
-			Value = Prev;
-		}
-		Accumulator += Value;
-		Prev = Value;
-	}
-	return Accumulator >> 3;
+	return AverageEightSamples(TtfbSamples);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FLoopPerf::GetRoundTripTimeMs() const
+{
+	return AverageEightSamples(RttSamples);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -595,6 +624,7 @@ struct FTickState
 	uint32						NowMs;
 	uint32						RecvSizeKiB = 0;
 	uint32						TtfbMs = 0;
+	uint32						RttMs = 0;
 };
 
 
@@ -901,6 +931,11 @@ void FPeerGroup::RecvInternal(FTickState& State)
 		TtfbMs = (TtfbMs <= 0xff) ? TtfbMs : 0xff;
 		State.TtfbMs = (State.TtfbMs << 8) | TtfbMs;
 		LastUseMs = 0;
+
+		if (int32 RttUs = Peer.GetNetStats().RttUs; RttUs > 0)
+		{
+			State.RttMs = (RttUs + 999) / 1000;
+		}
 	}
 
 	// If an okay result is -1, then message recv is done and content is next
@@ -1496,7 +1531,7 @@ uint32 FEventLoop::FImpl::Tick(int32 PollTimeoutMs)
 	}
 
 	// Track some stats
-	RecvStats.Update(TickState.NowMs, TickState.RecvSizeKiB, TickState.TtfbMs);
+	RecvStats.Update(TickState.NowMs, TickState.RecvSizeKiB, TickState.TtfbMs, TickState.RttMs);
 
 	// Remove groups that are idle
 	for (uint32 i = 0, n = Groups.Num(); i < n; ++i)

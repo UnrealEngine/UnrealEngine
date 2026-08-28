@@ -244,12 +244,14 @@ public:
 	UE_API	void	GetRecvKiBps(uint32 (&Out)[RecvBucketCount]) const;
 	UE_API	uint32	GetRecvKiBps() const;
 	UE_API	uint32	GetTimeToFirstByteMs() const;
+	UE_API	uint32	GetRoundTripTimeMs() const;
 	/** Monotonic count of one-second sample buckets on the loop clock. Advances every second even with no traffic. Compare against a prior sample to learn how many buckets elapsed since. */
 	UE_API	uint32	GetRecvSampleMarker() const;
 
 private:
 	friend			class FRecvStats;
 	uint64			TtfbSamples;
+	uint64			RttSamples;
 	uint32			RecvKiB;
 	uint16			RecvKiBps[RecvBucketCount];
 	uint32			RecvSampleMarker;
