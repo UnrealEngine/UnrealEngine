@@ -246,7 +246,7 @@ bool FPCGPolygon2DOperationElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			if (UE::Geometry::PolygonsUnion(Polygons, OutPolys, /*bCopyInputOnFailure=*/false))
 			{
-				AddToOutput(OutPolys, nullptr, Polygons, {});
+				AddToOutput(OutPolys, &Inputs[PolyIndexToInputIndex[0]], Polygons, {});
 			}
 			else if (!Settings->bQuiet)
 			{
@@ -288,7 +288,7 @@ bool FPCGPolygon2DOperationElement::ExecuteInternal(FPCGContext* Context) const
 			}
 
 			OutPolys = MoveTemp(CurrentPolygons);
-			AddToOutput(OutPolys, nullptr, Polygons, {});
+			AddToOutput(OutPolys, &Inputs[PolyIndexToInputIndex[0]], Polygons, {});
 		}
 	}
 	else if (ClipPolygons.IsEmpty())
