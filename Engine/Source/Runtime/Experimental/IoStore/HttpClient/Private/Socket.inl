@@ -13,9 +13,14 @@
 #if PLATFORM_MICROSOFT
 #	if !defined(NO_UE_INCLUDES)
 #	include "Windows/AllowWindowsPlatformTypes.h"
+#		pragma push_macro("NTDDI_VERSION")
+#		undef NTDDI_VERSION
+#		define NTDDI_VERSION NTDDI_WIN10_RS2 // Win10 1703
 #		include <winsock2.h>
 #		include <ws2tcpip.h>
-#		include <mswsock.h>
+#		include <mstcpip.h>
+#		undef NTDDI_VERSION
+#		pragma pop_macro("NTDDI_VERSION")
 #	include "Windows/HideWindowsPlatformTypes.h"
 #	else
 #		include <winsock2.h>
@@ -366,6 +371,8 @@ int32 FWaiter::Wait(TArrayView<FWaiter> Waiters, FPoller& Poller, int32 TimeoutM
 class FSocket
 {
 public:
+	struct FNetStats;
+
 				FSocket() = default;
 				~FSocket()					{ Destroy(); }
 				FSocket(FSocket&& Rhs)		{ Move(MoveTemp(Rhs)); }
@@ -379,6 +386,7 @@ public:
 	void		Disconnect();
 	FOutcome	Send(const char* Data, uint32 Size);
 	FOutcome	Recv(char* Dest, uint32 Size);
+	FNetStats	GetNetStats() const;
 	bool		SetBlocking(bool bBlocking);
 	bool		SetSendBufSize(int32 Size);
 	bool		SetRecvBufSize(int32 Size);
@@ -390,6 +398,14 @@ private:
 
 				FSocket(const FSocket&) = delete;
 	FSocket&	operator = (const FSocket&) = delete;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+struct FSocket::FNetStats
+{
+	int32	RttUs = -1;
+	int32	RttMinUs = -1;
+	int32	RttVarUs = -1;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -533,6 +549,56 @@ FOutcome FSocket::Recv(char* Dest, uint32 Size)
 
 	Result = LastSocketResult();
 	return Return(FOutcome::Error("Recv", Result));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FSocket::FNetStats FSocket::GetNetStats() const
+{
+	FNetStats Ret;
+
+#if defined(IAS_HTTP_HAS_NONBLOCK_IMPL)
+	return Ret;
+#elif PLATFORM_MICROSOFT
+	TCP_INFO_v0 TcpInfo;
+	DWORD Version = 0;
+	DWORD BytesWritten = 0;
+	int32 Result = WSAIoctl(
+		Socket,
+		SIO_TCP_INFO,
+		&Version, sizeof(Version),
+		&TcpInfo, sizeof(TcpInfo),
+		&BytesWritten, nullptr, nullptr
+	);
+	if (Result == SOCKET_ERROR)
+	{
+		return Ret;
+	}
+
+	Ret.RttUs = TcpInfo.RttUs;
+	Ret.RttMinUs = TcpInfo.MinRttUs;
+#elif PLATFORM_APPLE
+    tcp_connection_info TcpInfo;
+	socklen_t TcpInfoSize = sizeof(TcpInfo);
+    if (Socket_GetSockOpt(Socket, IPPROTO_TCP, TCP_CONNECTION_INFO, &(char&)TcpInfo, &TcpInfoSize) < 0) 
+	{
+		return Ret;
+	}
+
+	Ret.RttUs = TcpInfo.tcpi_srtt;
+	Ret.RttVarUs = TcpInfo.tcpi_rttvar;
+#else
+	tcp_info TcpInfo;
+	socklen_t TcpInfoSize = sizeof(TcpInfo);
+	if (Socket_GetSockOpt(Socket, IPPROTO_TCP, TCP_INFO, &(char&)TcpInfo, &TcpInfoSize) < 0)
+	{
+		return Ret;
+	}
+
+	Ret.RttUs = TcpInfo.tcpi_rtt;
+	Ret.RttVarUs = TcpInfo.tcpi_rttvar;
+#endif
+
+	return Ret;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
