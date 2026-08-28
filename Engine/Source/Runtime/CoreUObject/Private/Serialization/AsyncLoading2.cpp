@@ -2790,6 +2790,8 @@ public:
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	void AddScriptCellPackage(Verse::VPackage* Package)
 	{
+		AutoRTFM::UnreachableIfClosed();
+
 		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
 		for (int32 I = 0; I < Package->NumDefinitions(); ++I)
 		{
@@ -12120,6 +12122,8 @@ void FAsyncLoadingThread2::NotifyScriptVersePackage(Verse::VPackage* Package)
 
 void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePackage, UPackage* Package, TArrayView<UObject*> Exports)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	FName PackageName = Package->GetFName();
 	FPackageId PackageId = FPackageId::FromName(PackageName);
 

@@ -220,7 +220,7 @@ FNativeString Invoke(UObject* Object, UFunction* Function, UObject* Arg)
 #endif
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-UObject* GetRefUObject(FAllocationContext Context, FProperty* Property, UObject* Object)
+AUTORTFM_DISABLE UObject* GetRefUObject(FAllocationContext Context, FProperty* Property, UObject* Object)
 {
 	FVRestValueProperty* RestValueProperty = CastFieldChecked<FVRestValueProperty>(Property);
 	// Note, this correct for fields of `message` type, but may not be for
@@ -228,9 +228,8 @@ UObject* GetRefUObject(FAllocationContext Context, FProperty* Property, UObject*
 	return RestValueProperty->GetPropertyValuePtr_InContainer(Object)->Get(Context).StaticCast<VRef>().Get(Context).AsUObject();
 }
 
-VValue Invoke(FRunningContext Context, VValue Callee, UObject* Arg)
+AUTORTFM_DISABLE VValue Invoke(FRunningContext Context, VValue Callee, UObject* Arg)
 {
-	check(!AutoRTFM::IsClosed());
 	FOpResult OpResult{FOpResult::Error};
 	Context.EnterVM([&] {
 		VFunction& Function = Callee.StaticCast<VFunction>();
@@ -241,14 +240,14 @@ VValue Invoke(FRunningContext Context, VValue Callee, UObject* Arg)
 }
 
 template <typename TWriter>
-void WriteString(TWriter& Writer, VValue Value)
+AUTORTFM_DISABLE void WriteString(TWriter& Writer, VValue Value)
 {
 	::TOptional<FUtf8String> String = Value.StaticCast<VArrayBase>().AsOptionalUtf8String();
 	V_DIE_UNLESS(String);
 	Writer.String(**String, String->Len());
 }
 
-FUtf8String ToString(VValue Value)
+AUTORTFM_DISABLE FUtf8String ToString(VValue Value)
 {
 	::TOptional<FUtf8String> String = Value.StaticCast<VArrayBase>().AsOptionalUtf8String();
 	V_DIE_UNLESS(String);

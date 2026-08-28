@@ -13,9 +13,9 @@
 namespace Verse
 {
 // A helper struct that maps strings to VValues
-struct VNameValueMap
+struct AUTORTFM_DISABLE VNameValueMap
 {
-	AUTORTFM_DISABLE VNameValueMap(FAllocationContext Context, uint32 Capacity)
+	VNameValueMap(FAllocationContext Context, uint32 Capacity)
 		: NameAndValues(Context, &VMutableArray::New(Context, 0, Capacity, EArrayType::VValue))
 	{
 	}
@@ -28,7 +28,7 @@ struct VNameValueMap
 		return NameAndValues->Num() / 2;
 	}
 
-	AUTORTFM_DISABLE void Reset(FAllocationContext Context)
+	void Reset(FAllocationContext Context)
 	{
 		NameAndValues->Reset(Context);
 	}
@@ -52,13 +52,13 @@ struct VNameValueMap
 		return GetValue(Index).StaticCast<CellType>();
 	}
 
-	AUTORTFM_DISABLE void AddValue(FAllocationContext Context, VUniqueString& Name, VValue Value)
+	void AddValue(FAllocationContext Context, VUniqueString& Name, VValue Value)
 	{
 		NameAndValues->AddValue(Context, VValue(Name));
 		NameAndValues->AddValue(Context, Value);
 	}
 
-	AUTORTFM_DISABLE TOptional<VValue> RemoveValue(FAccessContext Context, FUtf8StringView Name)
+	TOptional<VValue> RemoveValue(FAccessContext Context, FUtf8StringView Name)
 	{
 		uint32 Index = IndexOf(Name);
 		if (Index == INDEX_NONE)
