@@ -321,6 +321,7 @@ void FLevelExporterUSDOptionsCustomization::CustomizeDetails(IDetailLayoutBuilde
 		[
 			SNew(STextBlock)
 			.Text(FText::FromString(TEXT("Levels To Export")))
+			.ToolTipText(LOCTEXT("LevelsToExport_ToolTip", "Which sublevels to export"))
 			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 		]
 		.ValueContent()

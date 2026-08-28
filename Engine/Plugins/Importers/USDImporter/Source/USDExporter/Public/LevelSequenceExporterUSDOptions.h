@@ -99,6 +99,7 @@ public:
 	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Collision", meta = (DisplayName = "Re-export Identical Assets"))
 	bool bReExportIdenticalAssets = false;
 
+	/** The level to export */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Level Export", meta = (EditCondition = "bExportLevel"))
 	TWeakObjectPtr<UWorld> Level = nullptr;
 
