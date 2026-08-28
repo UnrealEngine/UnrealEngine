@@ -54,7 +54,7 @@ void SPlaceholderFixupTool::Construct(const FArguments& InArgs, const TSharedRef
 					FTypedElementUObjectColumn::StaticStruct()
 				})
 				.PrimaryColumn(FTypedElementLabelColumn::StaticStruct())
-				.ExpandNewRows(true);
+				.ExpandNewRows(false);
 
 			ChildSlot
 			[
