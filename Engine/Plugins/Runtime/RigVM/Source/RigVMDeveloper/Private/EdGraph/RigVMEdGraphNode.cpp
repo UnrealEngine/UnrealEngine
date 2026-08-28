@@ -1944,7 +1944,7 @@ void URigVMEdGraphNode::CopyPinDefaultsToModel(UEdGraphPin* Pin, bool bUndo, boo
 			DefaultValue = FString();
 		}
 
-		if (ModelPin->GetDefaultValue() != DefaultValue)
+		if (!ModelPin->GetDefaultValue().Equals(DefaultValue, ESearchCase::CaseSensitive))
 		{
 			if (URigVMController* Controller = GetController())
 			{

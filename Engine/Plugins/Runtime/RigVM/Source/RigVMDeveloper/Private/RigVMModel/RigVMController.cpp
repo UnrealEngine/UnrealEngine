@@ -10551,8 +10551,8 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
 			InPin->IncrementVersion();
 			bSetPinDefaultValueSucceeded = true;
 		}
-		// no need to send notifications if not changing the value
-		if(InPin->GetDefaultValue() != ClampedDefaultValue)
+		// no need to send notifications if not changing the value.
+		if(!InPin->GetDefaultValue().Equals(ClampedDefaultValue, ESearchCase::CaseSensitive))
 		{
 			if (InPin->IsUObject())
 			{
