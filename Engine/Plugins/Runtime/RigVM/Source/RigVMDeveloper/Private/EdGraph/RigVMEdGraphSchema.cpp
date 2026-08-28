@@ -709,11 +709,28 @@ TSharedRef<FRigVMFunctionDragDropAction> FRigVMFunctionDragDropAction::New(TShar
 	return Action;
 }
 
+int32 URigVMEdGraphSchema::CurrentCacheRefreshID = 0;
+
 URigVMEdGraphSchema::URigVMEdGraphSchema()
 	: UEdGraphSchema()
 	, EditorSettingsClass(URigVMEditorSettings::StaticClass())
 	, bLastPinWasInput(false)
 {
+}
+
+bool URigVMEdGraphSchema::IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const
+{
+	return CurrentCacheRefreshID != InVisualizationCacheID;
+}
+
+int32 URigVMEdGraphSchema::GetCurrentVisualizationCacheID() const
+{
+	return CurrentCacheRefreshID;
+}
+
+void URigVMEdGraphSchema::ForceVisualizationCacheClear() const
+{
+	++CurrentCacheRefreshID;
 }
 
 void URigVMEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const

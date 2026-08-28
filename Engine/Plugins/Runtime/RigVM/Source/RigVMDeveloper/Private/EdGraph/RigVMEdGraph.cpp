@@ -456,6 +456,10 @@ bool URigVMEdGraph::HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifTyp
 					EdNode->bCommentBubbleVisible_InDetailsPanel = ModelNode->GetCommentBubbleVisible();
 					EdNode->bCommentBubblePinned = ModelNode->GetCommentBubbleVisible();
 					EdNode->bColorCommentBubble = ModelNode->GetCommentColorBubble();
+
+					// The comment text is baked into the node's cached tooltip, and assigning it here
+					// bypasses the PostEditChangeProperty that would normally invalidate that cache.
+					GetRigVMEdGraphSchema()->ForceVisualizationCacheClear();
 				}
 			}
 			break;
