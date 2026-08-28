@@ -19,15 +19,16 @@ namespace UE::AIAssistant
 {
 	namespace
 	{
-		// String result returned by web callbacks.
-		struct FWebApiStringResult : public FJsonSerializable
+		// Asset the the editor was requested to open.
+		struct FOnAssetOpenOptions : public FJsonSerializable
 		{
-			FString Value;
+			// Object path of the asset (the FSoftObjectPath string).
+			FString FullPath;
 
-			operator const FString&() const { return Value; }
+			operator const FString&() const { return FullPath; }
 
 			BEGIN_JSON_SERIALIZER
-				JSON_SERIALIZE("value", Value);
+				JSON_SERIALIZE("fullPath", FullPath);
 			END_JSON_SERIALIZER
 		};
 	}
@@ -251,9 +252,9 @@ try {
 	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
 		FWebApi::RegisterOnAssetOpen(FOnAssetOpenCallback OnAssetOpen)
 	{
-		return RegisterEventCallback<FWebApiStringResult>(
+		return RegisterEventCallback<FOnAssetOpenOptions>(
 			TEXT("registerOnAssetOpen"),
-			[OnAssetOpen = MoveTemp(OnAssetOpen)](const FWebApiStringResult& AssetPath) {
+			[OnAssetOpen = MoveTemp(OnAssetOpen)](const FOnAssetOpenOptions& AssetPath) {
 				OnAssetOpen(AssetPath);
 				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 			});

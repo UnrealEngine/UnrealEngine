@@ -631,10 +631,10 @@ void FAIAssistantWebApiTest::Define()
 				return;
 			}
 
-			// The frontend wraps the path in an object so it parses as FWebApiStringResult.
+			// The frontend wraps the path in an object so it parses as FOnAssetOpenOptions.
 			WebApi->InvokeCallback(
 				HandlerId,
-				TEXT(R"js({"value":"/Game/Materials/MyMaterial.MyMaterial"})js"),
+				TEXT(R"js({"fullPath":"/Game/Materials/MyMaterial.MyMaterial"})js"),
 				false);
 			TestEqual(
 				TEXT("RegisterOnAssetOpen_AssetPath"),
@@ -668,7 +668,7 @@ void FAIAssistantWebApiTest::Define()
 			auto& CallbackHandle = Registration.Get<1>();
 
 			WebApi->InvokeCallback(
-				HandlerId, TEXT(R"js({"value":"/Game/A.A"})js"), false);
+				HandlerId, TEXT(R"js({"fullPath":"/Game/A.A"})js"), false);
 
 			WebApi->UnregisterOnAssetOpen(Registration);
 			if (!WebApi->TestExpectAsyncFunctionCall(
@@ -679,7 +679,7 @@ void FAIAssistantWebApiTest::Define()
 			}
 
 			WebApi->InvokeCallback(
-				HandlerId, TEXT(R"js({"value":"/Game/B.B"})js"), false);
+				HandlerId, TEXT(R"js({"fullPath":"/Game/B.B"})js"), false);
 			TestEqual(TEXT("UnregisterOnAssetOpen_CallCount"), CallCount, 1);
 		});
 	});
