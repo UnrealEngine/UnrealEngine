@@ -12,6 +12,7 @@
 #include "AutoRTFM.h"
 #include "Containers/UnrealString.h"
 #include "Containers/StringConv.h"
+#include "Containers/Map.h"
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Logging/LogMacros.h"
@@ -507,6 +508,12 @@ TFunction<bool(const FEnsureHandlerArgs& Args)> GetEnsureHandler()
 	return EnsureHandler;
 }
 
+static TAutoConsoleVariable<int32> CVarEnsureMaxReportsPerCallsite(
+	TEXT("core.EnsureMaxReportsPerCallsite"),
+	8,
+	TEXT("Max crash-dump reports a single ensure callsite (file+line) generates per run. Default 8; set 0 for unlimited. Stops a runaway ensure from hanging the machine by repeatedly spawning CrashReportClient memory captures."),
+	ECVF_Default);
+
 /**
  * Called when an 'ensure' assertion fails; gathers stack data and generates and error report.
  *
@@ -544,6 +551,33 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 		// Just trigger a regular assertion which will crash via GError->Logf()
 		FDebug::LogAssertFailedMessageImpl( Expr, File, Line, ProgramCounter, TEXT("%s"), Msg );
 		return;
+	}
+
+	// Cap crash-dump reports per ensure callsite so a runaway ensure can't hang the box by re-capturing the same site thousands of times.
+	if (const int32 MaxReportsPerSite = CVarEnsureMaxReportsPerCallsite.GetValueOnAnyThread(); MaxReportsPerSite > 0)
+	{
+		static UE::FWordMutex EnsureSiteCountLock;
+		static TCompactMap<uint64, int32> EnsureSiteCounts;
+
+		const uint64 SiteKey = ((uint64)FCrc::StrCrc32(File) << 32) | (uint32)Line;
+
+		bool bHitCap = false;
+		{
+			UE::TUniqueLock Lock(EnsureSiteCountLock);
+			int32& SiteCount = EnsureSiteCounts.FindOrAdd(SiteKey);
+
+			if (SiteCount >= MaxReportsPerSite)
+			{
+				return;
+			}
+
+			bHitCap = (++SiteCount == MaxReportsPerSite);
+		}
+
+		if (bHitCap)
+		{
+			UE_LOGFMT(LogOutputDevice, Log, "Ensure at {File}:{Line} hit report cap {MaxReportsPerSite} (core.EnsureMaxReportsPerCallsite); suppressing further reports from this callsite.", File, Line, MaxReportsPerSite);
+		}
 	}
 
 	// Should we spin here?
