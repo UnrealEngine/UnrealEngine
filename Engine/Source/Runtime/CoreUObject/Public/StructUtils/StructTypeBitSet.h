@@ -303,6 +303,10 @@ struct TConstBitSetContainer : TBitArray<TInlineAllocator<NumInlineWords>>
 	 */
 	friend uint32 GetTypeHash(const TConstBitSetContainer& Instance)
 	{
+		// Fold each word with HashMixStep and avalanche once on the way out, rather than paying a
+		// Murmur finalize per word. The accumulators stay unfinalized inside the loop, which is fine
+		// because they are only ever fed back into HashMixStep - never used as a hash on their own.
+		// An all-zero bitset still hashes to 0, since HashMixFinalize(0) == 0.
 		FConstWordIterator Iterator(Instance);
 		uint32 Hash = 0;
 		uint32 TrailingZeroHash = 0;
@@ -311,16 +315,16 @@ struct TConstBitSetContainer : TBitArray<TInlineAllocator<NumInlineWords>>
 			const uint32 Word = Iterator.GetWord();
 			if (Word)
 			{
-				Hash = HashCombine(TrailingZeroHash ? TrailingZeroHash : Hash, Word);
+				Hash = HashMixStep(TrailingZeroHash ? TrailingZeroHash : Hash, Word);
 				TrailingZeroHash = 0;
 			}
 			else // potentially a trailing 0-word
 			{
-				TrailingZeroHash = HashCombine(TrailingZeroHash ? TrailingZeroHash : Hash, Word);
+				TrailingZeroHash = HashMixStep(TrailingZeroHash ? TrailingZeroHash : Hash, Word);
 			}
 			++Iterator;
 		}
-		return Hash;
+		return HashMixFinalize(Hash);
 	}
 
 	/**
@@ -1835,7 +1839,7 @@ public:
 	{
 		const uint32 StoredTypeHash = PointerHash(GetBaseUStruct());
 		const uint32 BitArrayHash = GetTypeHash(Instance.StructTypesBitArray);
-		return HashCombine(StoredTypeHash, BitArrayHash);
+		return HashCombineFast(StoredTypeHash, BitArrayHash);
 	}
 
 	/**
