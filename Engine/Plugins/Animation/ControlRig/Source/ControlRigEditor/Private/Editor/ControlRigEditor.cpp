@@ -2172,11 +2172,11 @@ void FControlRigBaseEditor::PostTransactionImpl(bool bSuccess, const FTransactio
 
 	// SetPreviewMesh sometimes destroys the editor. Lets make sure we still have a valid editor.
 	TSharedPtr<FControlRigBaseEditor> SharedPointer = SharedRef().ToSharedPtr();
-	USkeletalMesh* PreviewMesh = GetPersonaToolkit()->GetPreviewScene()->GetPreviewMesh();
-	if (PreviewMesh != RigBlueprint->GetPreviewMesh())
+
+	USkeletalMesh* PreviewMesh = RigBlueprint->GetPreviewMesh();
+	if (PreviewMesh != GetPersonaToolkit()->GetPreviewScene()->GetPreviewMesh())
 	{
-		RigBlueprint->SetPreviewMesh(PreviewMesh);
-		GetPersonaToolkit()->SetPreviewMesh(PreviewMesh, true);
+		GetPersonaToolkit()->GetPreviewScene()->SetPreviewMesh(PreviewMesh);
 	}
 
 	if (SharedPointer.IsValid())
@@ -3665,11 +3665,20 @@ void FControlRigBaseEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeleta
 		PreviewMeshRefreshOverlayModel->SetMonitoredMesh(InNewSkeletalMesh);
 	}
 
+	// While undoing / redoing the transaction owns the asset: both the preview mesh and the hierarchy that
+	// was imported from it have already been restored. The preview scene, on the other hand, is transient
+	// and can still be holding the mesh from before the undo, so writing it back into the asset here would
+	// defeat the undo. PostTransactionImpl re-syncs the scene from the asset instead.
+	if (GIsTransacting)
+	{
+		return;
+	}
+
 	if (GetObjectsCurrentlyBeingEdited()->Num() > 0)
 	{
 		if (FControlRigAssetInterfacePtr ControlRigBP = GetControlRigAssetInterface())
 		{
-			const bool bTransact = !GIsTransacting && IsEditorInitialized();
+			const bool bTransact = IsEditorInitialized();
 			const FScopedTransaction Transaction(NSLOCTEXT("ControlRigEditor", "SetPreviewMesh", "Set Preview Mesh"), bTransact);
 			
 			ControlRigBP->SetPreviewMesh(InNewSkeletalMesh);
