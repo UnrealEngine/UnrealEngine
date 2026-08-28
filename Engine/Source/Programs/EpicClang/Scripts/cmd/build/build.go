@@ -1018,6 +1018,24 @@ func (b *Builder) substedCmakeArgs(args []string) []string {
 // configured and on whichever machine it was created.
 const asmSimulateIDMSVC = `-DCMAKE_ASM_SIMULATE_ID=MSVC`
 
+// windowsLinkerFlags are the lld-link options shared by every Windows link the
+// build performs, for both the .exe and the .dll outputs.
+//
+// /Brepro makes lld-link write a hash of the image contents into the COFF
+// header's TimeDateStamp field, and into the matching field of each
+// IMAGE_DEBUG directory entry, in place of the wall-clock time. That is what
+// keeps the images reproducible, and it also gives each of them a distinct
+// stamp.
+//
+// Do not add a /timestamp: option alongside it. lld-link honors whichever of
+// the two comes last on the command line, and an explicit /timestamp: clears
+// the repro flag, which would pin the field to one value across every image a
+// build produces and bring the shadowing back.
+//
+// /PDBALTPATH:%_PDB% embeds only the PDB basename, rather than the absolute
+// build path, in the IMAGE_DEBUG directory's RSDS entry.
+const windowsLinkerFlags = `/Brepro /PDBALTPATH:%_PDB%`
+
 // performs a git fetch of the LLVM source and syncs patches between the source
 // commits and the P4 patch directory.
 // Each patch file corresponds to one commit on top of the LLVM tag.
@@ -1483,17 +1501,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		cxxFlags := sysIncludeFlags + reproducibleFlags + codeViewFlags
 		asmFlags := reproducibleFlags
 
-		// Reproducible PE timestamps (content hash, not wall-clock time) for both
-		// .exe and .dll outputs, and embed only the PDB basename (rather than the
-		// absolute build path) into the IMAGE_DEBUG directory's RSDS entry.
-		// /timestamp:0 forces config->timestamp to 0 in lld-link, which is the
-		// value that ends up in the buffer at hash time. Without it, lld-link uses
-		// wall-clock time as the initial timestamp; if any code path leaks that
-		// value into the buffer before /Brepro hashes, the hash becomes
-		// time-dependent and binaries built at different times produce different
-		// hashes.
-		exeLinkerFlags := `/Brepro /PDBALTPATH:%_PDB% /timestamp:0`
-		sharedLinkerFlags := `/Brepro /PDBALTPATH:%_PDB% /timestamp:0`
+		linkerFlags := windowsLinkerFlags
 
 		cmakeArgs = append(cmakeArgs,
 			`-DCMAKE_C_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
@@ -1521,8 +1529,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			if err != nil {
 				return err
 			}
-			exeLinkerFlags += arm64LibPaths
-			sharedLinkerFlags += arm64LibPaths
+			linkerFlags += arm64LibPaths
 			// Emit arm64 code by setting only the per-language compiler target. We
 			// deliberately do NOT use a CMake toolchain file / CMAKE_SYSTEM_NAME
 			// here: that would put CMake into cross-compile mode and flip
@@ -1541,8 +1548,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		} else {
 			// Native x64 target. Pass the x64 import-library paths explicitly.
 			x64LibPaths := b.x64WindowsLibPaths()
-			exeLinkerFlags += x64LibPaths
-			sharedLinkerFlags += x64LibPaths
+			linkerFlags += x64LibPaths
 			// Pin the per-target runtime directory name. This is the only target
 			// that does not set COMPILER_RT_DEFAULT_TARGET_ONLY, so compiler-rt
 			// would otherwise take COMPILER_RT_DEFAULT_TARGET_TRIPLE from whatever
@@ -1558,8 +1564,8 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		}
 
 		cmakeArgs = append(cmakeArgs,
-			`-DCMAKE_EXE_LINKER_FLAGS=`+exeLinkerFlags,
-			`-DCMAKE_SHARED_LINKER_FLAGS=`+sharedLinkerFlags,
+			`-DCMAKE_EXE_LINKER_FLAGS=`+linkerFlags,
+			`-DCMAKE_SHARED_LINKER_FLAGS=`+linkerFlags,
 		)
 	}
 
@@ -1799,17 +1805,7 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			cxxFlags += " -mllvm -no-pgo-warn-mismatch"
 		}
 
-		// Reproducible PE timestamps for both .exe and .dll outputs (content
-		// hash, not wall-clock time), and embed only the PDB basename (rather
-		// than the absolute build path) into the IMAGE_DEBUG directory's RSDS
-		// entry. /timestamp:0 forces config->timestamp to 0 in lld-link, which
-		// is the value that ends up in the buffer at hash time. Without it,
-		// lld-link uses wall-clock time as the initial timestamp; if any code
-		// path leaks that value into the buffer before /Brepro hashes, the hash
-		// becomes time-dependent and binaries built at different times produce
-		// different hashes.
-		exeLinkerFlags := `/Brepro /PDBALTPATH:%_PDB% /timestamp:0`
-		sharedLinkerFlags := `/Brepro /PDBALTPATH:%_PDB% /timestamp:0`
+		linkerFlags := windowsLinkerFlags
 
 		cmakeArgs = append(cmakeArgs,
 			`-DCMAKE_C_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
@@ -1849,8 +1845,7 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			if err != nil {
 				return err
 			}
-			exeLinkerFlags += arm64LibPaths
-			sharedLinkerFlags += arm64LibPaths
+			linkerFlags += arm64LibPaths
 
 			cmakeArgs = append(cmakeArgs,
 				// The toolchain file sets CMAKE_SYSTEM_NAME/PROCESSOR, the
@@ -1869,8 +1864,7 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		} else {
 			// Native x64 host. Pass the x64 import-library paths explicitly.
 			x64LibPaths := b.x64WindowsLibPaths()
-			exeLinkerFlags += x64LibPaths
-			sharedLinkerFlags += x64LibPaths
+			linkerFlags += x64LibPaths
 			cmakeArgs = append(cmakeArgs,
 				`-DCMAKE_ASM_MASM_FLAGS=-m64`,
 				`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Win64/Release/zlibstatic.lib`,
@@ -1880,8 +1874,8 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		cmakeArgs = append(cmakeArgs,
 			`-DCMAKE_C_FLAGS=`+cFlags,
 			`-DCMAKE_CXX_FLAGS=`+cxxFlags,
-			`-DCMAKE_EXE_LINKER_FLAGS=`+exeLinkerFlags,
-			`-DCMAKE_SHARED_LINKER_FLAGS=`+sharedLinkerFlags,
+			`-DCMAKE_EXE_LINKER_FLAGS=`+linkerFlags,
+			`-DCMAKE_SHARED_LINKER_FLAGS=`+linkerFlags,
 		)
 	}
 

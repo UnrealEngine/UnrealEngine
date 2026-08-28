@@ -284,6 +284,15 @@ The build script performs these steps in order:
    runtimes under `lib/<targetArch>`. The per-host binaries are the ones listed
    in [Overview](#overview).
 
+Every Windows image the build links carries a hash of its own contents in the
+COFF `TimeDateStamp` field, rather than the wall-clock time, which is what
+`lld-link` writes there under `/Brepro`. Microsoft Symbol Server keys an image by
+its file name, that stamp and its `SizeOfImage`, so hashing the contents keeps
+the build reproducible while still giving every distinct image a key of its own.
+It also makes the stamp a canary for reproducibility, because two builds of the
+same sources can disagree on it only if they disagree on the bytes.
+`windowsLinkerFlags` in `build.go` covers the details.
+
 ### Directory Layout
 
 ```
@@ -326,11 +335,13 @@ Engine/Source/Programs/EpicClang/
     llvm/EpicTSAN/                    # Out-of-tree LLVM sources (EpicTSAN)
 
 Engine/Binaries/Win64/EpicClang/<version>/  # Windows deployment
+  Build.version                              #   semantic version and build id
   bin/x64/                                   #   Windows x64 host compiler binaries
   bin/arm64/                                 #   Windows arm64 host compiler binaries
   include/                                   #   shared clang resource headers
   lib/x64/  lib/arm64/                       #   per-target compiler-rt runtimes
 Engine/Binaries/Linux/EpicClang/<version>/  # Linux deployment
+  Build.version                              #   semantic version and build id
   bin/x64/  bin/arm64/                       #   Linux host compiler binaries
   include/                                   #   shared clang resource headers
   lib/x64/  lib/arm64/                       #   per-target compiler-rt runtimes
