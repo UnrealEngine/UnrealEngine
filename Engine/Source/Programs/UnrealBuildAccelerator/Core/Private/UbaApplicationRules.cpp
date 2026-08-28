@@ -723,6 +723,19 @@ namespace uba
 				|| fileName.EndsWith(TCV(".wio"))
 				;
 		}
+
+		virtual bool IsRarelyRead(const StringView& file) const override
+		{
+			return file.EndsWith(TCV(".cc"))
+				|| file.EndsWith(TCV(".cpp"))
+				|| file.EndsWith(TCV(".rsp"))
+				|| (file.EndsWith(TCV(".wio")) && !file.EndsWith(TCV(".h.cpp.wio")));
+		}
+
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
+		{
+			return DependencyCrawlerType_ClangCompiler;
+		}
 	};
 
 	class ApplicationRulesShaderCompileWorker : public ApplicationRules

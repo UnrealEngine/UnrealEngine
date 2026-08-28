@@ -9,6 +9,88 @@ UBA_DEFINE_TEST_GROUP(DependencyCrawler, 90)
 
 namespace uba
 {
+	UBA_TEST(DependencyCrawler, CommandLineRsp)
+	{
+		WorkManagerImpl workManager(4);
+		DependencyCrawler crawler(logger, workManager);
+
+		Vector<TString> testedFiles;
+		Futex testedFilesLock;
+		crawler.Init(
+			[&](const StringView& fileName, u32&)
+				{
+					SCOPED_FUTEX(testedFilesLock, lock);
+					testedFiles.push_back(fileName.ToString());
+					return false;
+				},
+			[](const StringView& path, const DependencyCrawler::FileFunc& fileFunc)
+				{
+					if (path.EndsWith(TCV("work\\")))
+						fileFunc(TCV("runtime"), true);
+				});
+
+		const char mainRsp[] =
+			"@\"D:/work/shared.rsp\"\n"
+			"/FI\"D:/work/Definitions.h\"\n"
+			"/TP /GR- /std:c++23preview\n"
+			"\"D:/work/source.cpp\"\n"
+			"/clang:-MD /clang:-MF\"D:/work/source.d\"\n"
+			"-Xiwyu --write_json_path=\"D:/work/source.wio\"\n";
+		const char sharedRsp[] =
+			"/I \".\"\n"
+			"/imsvc \"D:/work/system-include\"\n";
+		const char sourceFile[] =
+			"#include \"Runtime/Core/Public/Misc/ILifeCycle.h\"\n";
+
+		Vector<TString> accessedFiles;
+		Futex accessedFilesLock;
+		const char emptyFile[] = "";
+		auto CreateFileFunc = [&](TrackWorkScope&, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func, bool&)
+			{
+				{
+					SCOPED_FUTEX(accessedFilesLock, lock);
+					accessedFiles.push_back(fileName.ToString());
+				}
+				if (fileName.EndsWith(TCV("main rsp.rsp")))
+					return func(mainRsp, sizeof(mainRsp) - 1);
+				if (fileName.EndsWith(TCV("shared.rsp")))
+					return func(sharedRsp, sizeof(sharedRsp) - 1);
+				if (fileName.EndsWith(TCV("source.cpp")))
+					return func(sourceFile, sizeof(sourceFile) - 1);
+				return func(emptyFile, 0);
+			};
+
+		CHECK_TRUE(crawler.AddRsp(
+			TC("-before value @\"D:/work/main rsp.rsp\" -after value"),
+			TC("D:/work"),
+			CreateFileFunc,
+			[](StringBufferBase&) { return true; },
+			TC("include-what-you-use.exe"),
+			DependencyCrawlerType_ClangCompiler,
+			0));
+		CHECK_TRUE(workManager.FlushWork());
+
+		auto CountAccessesEndingWith = [&](const StringView& suffix)
+			{
+				u32 count = 0;
+				for (const TString& file : accessedFiles)
+					count += StringView(file).EndsWith(suffix);
+				return count;
+			};
+
+		CHECK_TRUE(CountAccessesEndingWith(TCV("main rsp.rsp")) == 1);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("shared.rsp")) == 1);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("definitions.h")) == 1);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("source.cpp")) == 1);
+		CHECK_TRUE(accessedFiles.size() == 4);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("runtime\\core\\public\\misc\\ilifecycle.h")) == 0);
+		bool testedEngineSourceRoot = false;
+		for (const TString& file : testedFiles)
+			testedEngineSourceRoot |= StringView(file).EndsWith(TCV("work\\runtime\\core\\public\\misc\\ilifecycle.h"));
+		CHECK_TRUE(testedEngineSourceRoot);
+		return true;
+	}
+
 	UBA_TEST_DISABLED(DependencyCrawler, Basic, "hard coded paths in body")
 	{
 #if 0 // Commented out for now because of hard coded paths below
