@@ -1,0 +1,202 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaSoundToolsetTypes.h"
+#include "MetasoundBuilderBase.h"
+#include "MetasoundFrontendLiteral.h"
+#include "MetasoundFrontendQuery.h"
+
+namespace UE::MetaSoundToolset::Library
+{
+	// ---------- Registry lookups ----------
+
+	/**
+	 * The search engine's class listing, highest version of each. The query drops deprecated
+	 * classes, and unloaded assets are excluded, so an asset's class is present only while loaded.
+	 */
+	TArray<Metasound::Frontend::FMetaSoundClassInfo> GetNodeClasses();
+
+	/** Returns the highest registered version of every MetaSound interface. */
+	TArray<FMetasoundFrontendVersion> GetInterfaces();
+
+	TArray<FMetaSoundDataTypeInfo> GetDataTypeInfos();
+
+	// ---------- Introspection ----------
+
+	/**
+	 * Returns every input and output pin on a node, or empty arrays if the node is not on the
+	 * builder — there is no OutResult, so an unknown node is indistinguishable from a pinless one.
+	 *
+	 * Description and access type come from the node's class; a pin the class does not declare
+	 * still reports its name and type.
+	 */
+	FMetaSoundNodeInterface GetNodeInterface(UMetaSoundBuilderBase* Builder,
+		const FMetaSoundNodeHandle& NodeHandle);
+
+	/**
+	 * The class's default interface, at the highest registered version. Unlike GetNodeInterface this
+	 * cannot account for a node configuration, since there is no node. OutResult is Failed when no
+	 * class of that name is registered at all.
+	 */
+	FMetaSoundNodeInterface GetNodeClassInterface(
+		const FMetasoundFrontendClassName& ClassName, EMetaSoundBuilderResult& OutResult);
+
+	/**
+	 * The highest registered version of a class, or a zeroed version when the name is not registered.
+	 * For the callers that have to state a version rather than merely resolve one.
+	 */
+	FMetasoundFrontendVersionNumber GetHighestClassVersion(const FMetasoundFrontendClassName& ClassName);
+
+	/**
+	 * Name, data type and constructor flag per graph input. Default is left unset. An input whose
+	 * node cannot be re-found is skipped, so the result can be shorter than the graph's input list.
+	 */
+	TArray<FMetaSoundGraphMember> GetGraphInputs(UMetaSoundBuilderBase* Builder);
+
+	/** Same for graph outputs, reading the constructor flag off the input pin instead. */
+	TArray<FMetaSoundGraphMember> GetGraphOutputs(UMetaSoundBuilderBase* Builder);
+
+	TArray<FMetasoundFrontendVersion> GetBuilderInterfaces(UMetaSoundBuilderBase* Builder);
+
+	/**
+	 * Every node on PageId — interface-provided, graph I/O, processing and variable alike. Ref left
+	 * empty; naming nodes is the toolset layer's job. Empty when the asset lacks that page.
+	 *
+	 * PageId is deliberately not defaulted: the nil GUID is Default's real id, so a default would
+	 * read Default rather than mean "unspecified".
+	 */
+	TArray<FMetaSoundNode> GetAllNodes(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
+
+	/**
+	 * Every edge on PageId, addressed by node id. Same PageId contract as GetAllNodes.
+	 * Edges whose pin names cannot be resolved against the live document are omitted.
+	 */
+	TArray<FMetaSoundConnection> GetAllEdges(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
+
+	/**
+	 * Resolves a node id against the builder's active page.
+	 * OutResult is Failed when the id names no node on that page.
+	 */
+	FMetaSoundNodeHandle FindNodeById(UMetaSoundBuilderBase* Builder, const FGuid& NodeId,
+		EMetaSoundBuilderResult& OutResult);
+
+	// ---------- Node handle identity ----------
+
+	/** Builds a node handle from a node id. */
+	FMetaSoundNodeHandle MakeNodeHandle(const FGuid& NodeId);
+
+	/** Returns a node handle's id. */
+	FGuid GetNodeHandleId(const FMetaSoundNodeHandle& Handle);
+
+	// ---------- Paged graphs ----------
+
+	/** Pages the asset carries, naming which one the builder targets. */
+	TArray<FMetaSoundPageInfo> GetGraphPages(UMetaSoundBuilderBase* Builder);
+
+	/** The page mutations target. Invalid only when Builder is null. */
+	FGuid GetBuildPageId(UMetaSoundBuilderBase* Builder);
+
+	/** Whether the asset carries this page, as opposed to the project merely declaring it. */
+	bool AssetCarriesPage(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
+
+	/**
+	 * A page's declared name, None when undeclared.
+	 * Not UMetaSoundSettings::GetPageName, which answers "Default" for an id it cannot find.
+	 */
+	FName GetPageName(const FGuid& PageId);
+
+	/** The id a project page name refers to, null when no page carries that name. */
+	const FGuid* FindPageIdByName(FName PageName);
+
+	/** Pages declared in project MetaSound settings, Default first. */
+	TArray<FName> GetProjectPages();
+
+	/**
+	 * Switches the build page: transacted, re-registers so audible instances follow. Succeeds without
+	 * switching when already there. Failed when the asset lacks the page, or no editor.
+	 */
+	void SetBuildPage(UMetaSoundBuilderBase* Builder, const FGuid& PageId,
+		EMetaSoundBuilderResult& OutResult);
+
+	/** Graph inputs with a default on this page; the rest omitted. */
+	TArray<FMetaSoundDefaultInfo> GetGraphInputDefaults(
+		UMetaSoundBuilderBase* Builder, const FGuid& PageId);
+
+	/**
+	 * Adds a paged graph to the builder's asset.
+	 * OutResult is Failed when the id is not a project page, or is already on the asset.
+	 * @param bDuplicateLastGraph Initializes the new page from the most recently added page rather
+	 *                            than starting it empty.
+	 */
+	void AddGraphPage(UMetaSoundBuilderBase* Builder, const FGuid& PageId, bool bDuplicateLastGraph,
+		bool bSetAsBuildGraph, EMetaSoundBuilderResult& OutResult);
+
+	/**
+	 * Removes a paged graph from the builder's asset. Removing the active build page switches the
+	 * builder to an adjacent page. The Default page cannot be removed.
+	 */
+	void RemoveGraphPage(UMetaSoundBuilderBase* Builder, const FGuid& PageId,
+		EMetaSoundBuilderResult& OutResult);
+
+	/**
+	 * Sets a graph-input default on one page without moving the builder's active build page.
+	 * OutResult is Failed when the asset does not carry that page.
+	 */
+	void SetGraphInputDefaultOnPage(UMetaSoundBuilderBase* Builder, FName InputName,
+		const FMetasoundFrontendLiteral& Default, const FGuid& PageId, EMetaSoundBuilderResult& OutResult);
+
+	// ---------- Values ----------
+
+	bool AreLiteralsEqual(const FMetasoundFrontendLiteral& A, const FMetasoundFrontendLiteral& B);
+
+	/**
+	 * Renders a literal in the same encoding the toolset accepts when setting one, so a read value
+	 * can be written straight back. Scalars render bare — "true", "440", "0.5", the string itself,
+	 * an object's asset path — and arrays as JSON. Floats render at the shortest precision that
+	 * reads back identically, rather than the fixed six decimals LexToString gives.
+	 *
+	 * Renders empty for three different things: a literal with no value, an object literal holding
+	 * null, and a value that fails to read as its own type. GetLiteralType separates the first.
+	 */
+	FString GetLiteralValueString(const FMetasoundFrontendLiteral& Literal);
+
+	/** A literal's type, or None when it carries no value. */
+	EMetasoundFrontendLiteralType GetLiteralType(const FMetasoundFrontendLiteral& Literal);
+
+	// ---------- Layout ----------
+
+	/**
+	 * Arranges the active page's nodes left to right by connection depth, discarding any manual
+	 * arrangement. OutNodesPositioned counts the nodes written, which is every node on the page.
+	 * Returns false when the builder is null, or when the build page carries no graph -- the case
+	 * that otherwise arranges nothing and reads as success.
+	 */
+	bool LayoutGraph(UMetaSoundBuilderBase* Builder, int32& OutNodesPositioned);
+
+	/**
+	 * Gives a position to any node that has none. A node added to a document carries no location,
+	 * and the editor builds its graph view from stored locations, so without this an added node
+	 * stays invisible.
+	 *
+	 * Two paths: if some nodes are already positioned, the unpositioned ones stack below them and
+	 * the existing arrangement is untouched; if none are, the whole graph goes through the engine's
+	 * InitNodeLocations instead. False when the builder is null or every node already has a location.
+	 */
+	bool PlaceUnpositionedNodes(UMetaSoundBuilderBase* Builder);
+
+	/** The node's stored editor position on the active page, unset when it has none. */
+	TOptional<FVector2D> GetNodeLocation(UMetaSoundBuilderBase* Builder,
+		const FMetaSoundNodeHandle& Node);
+
+	/**
+	 * Re-registers the owning asset with force-view-synchronization, which is what makes an open
+	 * editor's graph view redraw: it rebuilds only on a registration event, so without this a
+	 * mutation stays invisible until the asset is reopened. False when there is nothing to sync,
+	 * including the common case of no asset editor being open.
+	 */
+	bool RefreshEditorGraph(UMetaSoundBuilderBase* Builder);
+
+	/** Nodes the open editor's graph view has drawn, or -1 when no editor graph exists. */
+	int32 GetEditorGraphNodeCount(UMetaSoundBuilderBase* Builder);
+}

@@ -1,0 +1,1273 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaSoundAuthoringToolset.h"
+
+#include "Editor.h"
+#include "Engine/Engine.h"
+#include "FileHelpers.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "MetaSoundToolsetLibrary.h"
+#include "MetaSoundToolsetSubsystem.h"
+#include "MetaSoundToolsetUtils.h"
+#include "Metasound.h"
+#include "MetasoundBuilderSubsystem.h"
+#include "MetasoundEditorSubsystem.h"
+#include "MetasoundSource.h"
+#include "UObject/Package.h"
+
+namespace UE::MetaSoundToolset::Private
+{
+	static UMetaSoundBuilderSubsystem* BuilderSubsystem()
+	{
+		return GEngine ? GEngine->GetEngineSubsystem<UMetaSoundBuilderSubsystem>() : nullptr;
+	}
+
+	/** Registers a builder under its name, so tools can resolve it by name later. */
+	static void RegisterBuilder(FName BuilderName, UMetaSoundBuilderBase* Builder)
+	{
+		UMetaSoundBuilderSubsystem* Subsystem = BuilderSubsystem();
+		if (!Subsystem || !Builder)
+		{
+			return;
+		}
+
+		if (UMetaSoundSourceBuilder* Source = Cast<UMetaSoundSourceBuilder>(Builder))
+		{
+			Subsystem->RegisterSourceBuilder(BuilderName, Source);
+		}
+		else if (UMetaSoundPatchBuilder* Patch = Cast<UMetaSoundPatchBuilder>(Builder))
+		{
+			Subsystem->RegisterPatchBuilder(BuilderName, Patch);
+		}
+	}
+
+	/** Saves the package owning an asset path. Returns false and explains when it could not. */
+	static bool SaveAssetPackage(const FString& AssetPath, FString& OutError)
+	{
+		UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *AssetPath);
+		if (!Asset)
+		{
+			OutError = FString::Printf(TEXT("Could not resolve '%s' to save it."), *AssetPath);
+			return false;
+		}
+
+		if (UEditorLoadingAndSavingUtils::SavePackages({ Asset->GetPackage() }, /*bOnlyDirty*/ false))
+		{
+			return true;
+		}
+
+		OutError = FString::Printf(
+			TEXT("Failed to save asset '%s'. It may be checked out by another user, read-only, or ")
+			TEXT("otherwise blocked from saving, and is left dirty."),
+			*AssetPath);
+		return false;
+	}
+}
+
+UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreateSourceBuilder(
+	const FString& BuilderName, EMetaSoundOutputAudioFormat OutputFormat, bool bIsOneShot)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderSubsystem* Subsystem = Private::BuilderSubsystem();
+	if (!Subsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound builder subsystem is unavailable."));
+		return FMetaSoundGraph();
+	}
+
+	FMetaSoundBuilderNodeOutputHandle OnPlay;
+	FMetaSoundBuilderNodeInputHandle OnFinished;
+	TArray<FMetaSoundBuilderNodeInputHandle> AudioOuts;
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+
+	const FName Name(*BuilderName);
+	UMetaSoundSourceBuilder* Builder = Subsystem->CreateSourceBuilder(
+		Name, OnPlay, OnFinished, AudioOuts, Result, OutputFormat, bIsOneShot);
+
+	if (Result != EMetaSoundBuilderResult::Succeeded || !Builder)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to create source builder '%s'."), *BuilderName));
+		return FMetaSoundGraph();
+	}
+
+	Subsystem->RegisterSourceBuilder(Name, Builder);
+	return BuildGraphRecord(Builder, Name, Library::GetBuildPageId(Builder));
+}
+
+UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreatePatchBuilder(
+	const FString& BuilderName)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderSubsystem* Subsystem = Private::BuilderSubsystem();
+	if (!Subsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound builder subsystem is unavailable."));
+		return FMetaSoundGraph();
+	}
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	const FName Name(*BuilderName);
+	UMetaSoundPatchBuilder* Builder = Subsystem->CreatePatchBuilder(Name, Result);
+
+	if (Result != EMetaSoundBuilderResult::Succeeded || !Builder)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to create patch builder '%s'."), *BuilderName));
+		return FMetaSoundGraph();
+	}
+
+	Subsystem->RegisterPatchBuilder(Name, Builder);
+	return BuildGraphRecord(Builder, Name, Library::GetBuildPageId(Builder));
+}
+
+UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreateSourcePresetBuilder(
+	const FString& PresetName, const FString& ReferencedSourcePath)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderSubsystem* Subsystem = Private::BuilderSubsystem();
+	if (!Subsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound builder subsystem is unavailable."));
+		return FMetaSoundGraph();
+	}
+
+	UMetaSoundSource* Parent = Cast<UMetaSoundSource>(
+		StaticLoadObject(UMetaSoundSource::StaticClass(), nullptr, *ReferencedSourcePath));
+	if (!Parent)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' is not a MetaSoundSource, or could not be loaded."), *ReferencedSourcePath));
+		return FMetaSoundGraph();
+	}
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	const FName Name(*PresetName);
+	UMetaSoundSourceBuilder* Builder = Subsystem->CreateSourcePresetBuilder(Name, Parent, Result);
+
+	if (Result != EMetaSoundBuilderResult::Succeeded || !Builder)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to create source preset builder '%s' over '%s'."), *PresetName, *ReferencedSourcePath));
+		return FMetaSoundGraph();
+	}
+
+	Subsystem->RegisterSourceBuilder(Name, Builder);
+	return BuildGraphRecord(Builder, Name, Library::GetBuildPageId(Builder));
+}
+
+UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreatePatchPresetBuilder(
+	const FString& PresetName, const FString& ReferencedPatchPath)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderSubsystem* Subsystem = Private::BuilderSubsystem();
+	if (!Subsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound builder subsystem is unavailable."));
+		return FMetaSoundGraph();
+	}
+
+	UMetaSoundPatch* Parent = Cast<UMetaSoundPatch>(
+		StaticLoadObject(UMetaSoundPatch::StaticClass(), nullptr, *ReferencedPatchPath));
+	if (!Parent)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' is not a MetaSoundPatch, or could not be loaded."), *ReferencedPatchPath));
+		return FMetaSoundGraph();
+	}
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	const FName Name(*PresetName);
+	UMetaSoundPatchBuilder* Builder = Subsystem->CreatePatchPresetBuilder(Name, Parent, Result);
+
+	if (Result != EMetaSoundBuilderResult::Succeeded || !Builder)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to create patch preset builder '%s' over '%s'."), *PresetName, *ReferencedPatchPath));
+		return FMetaSoundGraph();
+	}
+
+	Subsystem->RegisterPatchBuilder(Name, Builder);
+	return BuildGraphRecord(Builder, Name, Library::GetBuildPageId(Builder));
+}
+
+UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::AttachBuilderToAsset(
+	const FString& AssetPath, const FString& BuilderName, const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundEditorSubsystem* EditorSubsystem = GEditor
+		? GEditor->GetEditorSubsystem<UMetaSoundEditorSubsystem>() : nullptr;
+	UMetaSoundToolsetSubsystem* ToolsetSubsystem = UMetaSoundToolsetSubsystem::Get();
+	if (!EditorSubsystem || !ToolsetSubsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound editor subsystem is unavailable."));
+		return FMetaSoundGraph();
+	}
+
+	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *AssetPath);
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to load asset '%s'."), *AssetPath));
+		return FMetaSoundGraph();
+	}
+
+	if (!Asset->IsA<UMetaSoundSource>() && !Asset->IsA<UMetaSoundPatch>())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' is not a MetaSound (got %s). Only MetaSoundSource and MetaSoundPatch assets ")
+			TEXT("can be attached as builders."),
+			*AssetPath, *Asset->GetClass()->GetName()));
+		return FMetaSoundGraph();
+	}
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	UMetaSoundBuilderBase* Builder = EditorSubsystem->FindOrBeginBuilding(Asset, Result);
+	if (!Builder)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("FindOrBeginBuilding returned no builder for '%s'."), *AssetPath));
+		return FMetaSoundGraph();
+	}
+
+	if (Page.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("No page named for '%s'. Attaching states which page to edit rather than inheriting one, ")
+			TEXT("because the page a builder arrives on depends on whether the asset is open, was opened ")
+			TEXT("earlier, or has never been opened. Pass \"Default\" unless the asset is paged."),
+			*AssetPath));
+		return FMetaSoundGraph();
+	}
+
+	FGuid PageId;
+	FString PageError;
+	if (!ResolvePageOnAsset(Builder, Page, PageId, PageError))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot attach to '%s': %s"), *AssetPath, *PageError));
+		return FMetaSoundGraph();
+	}
+
+	// Before registering: a registered builder left behind by a failed attach would serve every later
+	// call from an unstated page.
+	EMetaSoundBuilderResult PageResult = EMetaSoundBuilderResult::Failed;
+	Library::SetBuildPage(Builder, PageId, PageResult);
+	if (PageResult != EMetaSoundBuilderResult::Succeeded)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot attach to '%s': failed to target page '%s'."), *AssetPath, *Page));
+		return FMetaSoundGraph();
+	}
+
+	const FName Name(*BuilderName);
+	Private::RegisterBuilder(Name, Builder);
+	ToolsetSubsystem->RegisterAttachment(Name, AssetPath, Asset, Builder);
+	return BuildGraphRecord(Builder, Name, PageId);
+}
+
+FString UMetaSoundAuthoringToolset::DetachBuilderFromAsset(const FString& BuilderName)
+{
+	using namespace UE::MetaSoundToolset;
+
+	const FName Name(*BuilderName);
+
+	if (UMetaSoundToolsetSubsystem* ToolsetSubsystem = UMetaSoundToolsetSubsystem::Get())
+	{
+		ToolsetSubsystem->DropAttachment(Name);
+	}
+	if (UMetaSoundBuilderSubsystem* Subsystem = Private::BuilderSubsystem())
+	{
+		Subsystem->UnregisterBuilder(Name);
+	}
+	return BuilderName;
+}
+
+FString UMetaSoundAuthoringToolset::BuildToAsset(const FString& BuilderName, const FString& AssetName,
+	const FString& PackagePath, const FString& Author)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return FString();
+	}
+
+	UMetaSoundEditorSubsystem* EditorSubsystem = GEditor
+		? GEditor->GetEditorSubsystem<UMetaSoundEditorSubsystem>() : nullptr;
+	if (!EditorSubsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound editor subsystem is unavailable."));
+		return FString();
+	}
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	TScriptInterface<IMetaSoundDocumentInterface> Built = EditorSubsystem->BuildToAsset(
+		Builder, Author, AssetName, PackagePath, Result);
+
+	if (Result != EMetaSoundBuilderResult::Succeeded || !Built.GetObject())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to build asset '%s/%s'."), *PackagePath, *AssetName));
+		return FString();
+	}
+
+	const FString AssetPath = Built.GetObject()->GetPathName();
+
+	// BuildToAsset only guarantees the package in memory. Save so the returned path is on disk.
+	FString Error;
+	if (!Private::SaveAssetPackage(AssetPath, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return FString();
+	}
+	return AssetPath;
+}
+
+FString UMetaSoundAuthoringToolset::CommitBuilderToAsset(const FString& BuilderName)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundToolsetSubsystem* ToolsetSubsystem = UMetaSoundToolsetSubsystem::Get();
+	if (!ToolsetSubsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound toolset subsystem is unavailable."));
+		return FString();
+	}
+
+	const FName Name(*BuilderName);
+	const FMetaSoundAttachment* Attachment = ToolsetSubsystem->FindAttachment(Name);
+	if (!Attachment)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Builder '%s' is not attached to an existing asset -- CommitBuilderToAsset only saves ")
+			TEXT("edits to an asset attached via AttachBuilderToAsset. To save a fresh builder as a NEW ")
+			TEXT("asset, use BuildToAsset."),
+			*BuilderName));
+		return FString();
+	}
+
+	const FString AssetPath = Attachment->AssetPath;
+	const TObjectPtr<UMetaSoundBuilderBase> AttachedBuilder = Attachment->Builder;
+
+	// The attachment is keyed by name, so before writing anything confirm the name still resolves,
+	// and resolves to the same builder attach recorded.
+	UMetaSoundBuilderBase* LiveBuilder = FindBuilderOrRaise(BuilderName);
+	if (!LiveBuilder)
+	{
+		return FString();
+	}
+
+	if (LiveBuilder != AttachedBuilder)
+	{
+		ToolsetSubsystem->DropAttachment(Name);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Builder '%s' was re-registered with a different builder since AttachBuilderToAsset; ")
+			TEXT("the stale attachment to '%s' was cleared. Re-attach if you want to commit edits."),
+			*BuilderName, *AssetPath));
+		return FString();
+	}
+
+	FString Error;
+	if (!Private::SaveAssetPackage(AssetPath, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return FString();
+	}
+	return AssetPath;
+}
+
+// ---------------------------------------------------------------------------
+// Topology
+// ---------------------------------------------------------------------------
+
+namespace UE::MetaSoundToolset::Private
+{
+	static FString SpecLabel(const FMetaSoundNodeSpec& Spec)
+	{
+		FString Label = FString::Printf(TEXT("%s.%s.%s"),
+			*Spec.ClassName.Namespace.ToString(), *Spec.ClassName.Name.ToString(),
+			*Spec.ClassName.Variant.ToString());
+		// Trailing separators when the class has no variant.
+		while (Label.EndsWith(TEXT(".")))
+		{
+			Label.LeftChopInline(1);
+		}
+		return Label;
+	}
+
+	/**
+	 * The version a spec resolves to: the highest registered, since a spec names no version.
+	 *
+	 * Zeroed when the class is not registered, which the caller reports rather than adding.
+	 */
+	static FMetasoundFrontendVersionNumber VersionOf(const FMetaSoundNodeSpec& Spec)
+	{
+		return Library::GetHighestClassVersion(Spec.ClassName);
+	}
+
+	/**
+	 * Names one end of an edge for an error message. A graph member's single pin carries the
+	 * member's own name, so qualifying it would read "Gain.Gain".
+	 */
+	static FString EndpointLabel(const FString& Node, FName PinName)
+	{
+		if (PinName.IsNone())
+		{
+			return FString::Printf(TEXT("%s.?"), *Node);
+		}
+		const FString Pin = PinName.ToString();
+		return Pin == Node ? Node : FString::Printf(TEXT("%s.%s"), *Node, *Pin);
+	}
+
+	/** Shared body for AddGraphInputs / AddGraphOutputs. */
+	static FMetaSoundBatchReport AddMembers(const FString& BuilderName,
+		const TArray<FMetaSoundGraphMember>& Specs, bool bIsInput, const FString& Page)
+	{
+		UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+		if (!Builder)
+		{
+			return FMetaSoundBatchReport();
+		}
+
+		const FString Kind = bIsInput ? TEXT("input") : TEXT("output");
+		if (!CheckNotPreset(Builder, BuilderName, FString::Printf(TEXT("add graph %ss"), *Kind)))
+		{
+			return FMetaSoundBatchReport();
+		}
+		if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
+		{
+			return FMetaSoundBatchReport();
+		}
+
+		const FName Name(*BuilderName);
+
+		// Listed once rather than probed per name: a probe miss logs a failure line at Display, so a
+		// fully successful batch would print a run of failures.
+		TSet<FName> ExistingNames;
+		const TArray<FMetaSoundGraphMember> Existing = bIsInput
+			? Library::GetGraphInputs(Builder)
+			: Library::GetGraphOutputs(Builder);
+		for (const FMetaSoundGraphMember& Info : Existing)
+		{
+			ExistingNames.Add(Info.Name);
+		}
+
+		TArray<TPair<FMetaSoundGraphMember, FMetasoundFrontendLiteral>> Prepared;
+		TArray<FString> Errors;
+		TSet<FName> Seen;
+		for (const FMetaSoundGraphMember& Spec : Specs)
+		{
+			if (ExistingNames.Contains(Spec.Name))
+			{
+				Errors.Add(FString::Printf(
+					TEXT("%s: a graph %s of that name already exists -- wire to it by name."),
+					*Spec.Name.ToString(), *Kind));
+				continue;
+			}
+			if (Seen.Contains(Spec.Name))
+			{
+				Errors.Add(FString::Printf(TEXT("%s: listed twice in this batch."), *Spec.Name.ToString()));
+				continue;
+			}
+			Seen.Add(Spec.Name);
+
+			FMetasoundFrontendLiteral Literal;
+			FString Error;
+			if (!ToLiteral(Spec.Default, Spec.DataType, Literal, Error))
+			{
+				Errors.Add(FString::Printf(TEXT("%s: %s"), *Spec.Name.ToString(), *Error));
+				continue;
+			}
+			Prepared.Emplace(Spec, MoveTemp(Literal));
+		}
+
+		if (!Errors.IsEmpty())
+		{
+			return MakeBatchReport(Builder, Name, 0, MoveTemp(Errors));
+		}
+
+		TArray<FMetaSoundNode> Created;
+		for (const TPair<FMetaSoundGraphMember, FMetasoundFrontendLiteral>& Entry : Prepared)
+		{
+			const FMetaSoundGraphMember& Spec = Entry.Key;
+
+			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+			if (bIsInput)
+			{
+				Builder->AddGraphInputNode(Spec.Name, Spec.DataType, Entry.Value, Result, Spec.bIsConstructor);
+			}
+			else
+			{
+				Builder->AddGraphOutputNode(Spec.Name, Spec.DataType, Entry.Value, Result, Spec.bIsConstructor);
+			}
+			if (Result != EMetaSoundBuilderResult::Succeeded)
+			{
+				Errors.Add(FString::Printf(TEXT("%s: engine refused the graph %s."),
+					*Spec.Name.ToString(), *Kind));
+				break;
+			}
+
+			EMetaSoundBuilderResult FoundResult = EMetaSoundBuilderResult::Failed;
+			const FMetaSoundNodeHandle Handle = bIsInput
+				? Builder->FindGraphInputNode(Spec.Name, FoundResult)
+				: Builder->FindGraphOutputNode(Spec.Name, FoundResult);
+			if (FoundResult != EMetaSoundBuilderResult::Succeeded)
+			{
+				Errors.Add(FString::Printf(TEXT("%s: created but could not be re-found."), *Spec.Name.ToString()));
+				break;
+			}
+
+			// Graph members ref by their own name, not the generated Input/Output class name.
+			FMetaSoundNode Record;
+			Record.Ref = Spec.Name.ToString();
+			Record.NodeId = Library::GetNodeHandleId(Handle);
+			Created.Add(MoveTemp(Record));
+		}
+
+		// Counted before the call: Created.Num() and MoveTemp(Created) are unsequenced as arguments,
+		// so the move can empty the array before the count is read.
+		const int32 Applied = Created.Num();
+		return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors), MoveTemp(Created));
+	}
+
+	/** Shared body for Connect / Disconnect. */
+	static FMetaSoundBatchReport Wire(const FString& BuilderName,
+		const TArray<FMetaSoundConnection>& Connections, bool bConnecting, const FString& Page)
+	{
+		UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+		if (!Builder)
+		{
+			return FMetaSoundBatchReport();
+		}
+
+		const FString Verb = bConnecting ? TEXT("connect") : TEXT("disconnect");
+		if (!CheckNotPreset(Builder, BuilderName, FString::Printf(TEXT("%s nodes"), *Verb)))
+		{
+			return FMetaSoundBatchReport();
+		}
+		if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
+		{
+			return FMetaSoundBatchReport();
+		}
+
+		const FName Name(*BuilderName);
+		const FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
+
+		struct FPreparedEdge
+		{
+			FString Label;
+			FMetaSoundBuilderNodeOutputHandle Out;
+			FMetaSoundBuilderNodeInputHandle In;
+			FGuid FromId;
+			FName OutName;
+			FGuid ToId;
+			FName InName;
+		};
+
+		TArray<FPreparedEdge> Prepared;
+		TArray<FString> Errors;
+		for (const FMetaSoundConnection& Edge : Connections)
+		{
+			const FString Label = FString::Printf(TEXT("%s -> %s"),
+				*EndpointLabel(Edge.FromNode, Edge.FromPin), *EndpointLabel(Edge.ToNode, Edge.ToPin));
+
+			FPreparedEdge Entry;
+			FString Error;
+			if (!Index.Resolve(Edge.FromNode, Entry.FromId, Error)
+				|| !Index.Resolve(Edge.ToNode, Entry.ToId, Error)
+				|| !ResolveOutputPin(Builder, Entry.FromId, Edge.FromPin, Entry.Out, Entry.OutName, Error)
+				|| !ResolveInputPin(Builder, Entry.ToId, Edge.ToPin, Entry.In, Entry.InName, Error))
+			{
+				Errors.Add(FString::Printf(TEXT("%s: %s"), *Label, *Error));
+				continue;
+			}
+
+			Entry.Label = FString::Printf(TEXT("%s -> %s"),
+				*EndpointLabel(Edge.FromNode, Entry.OutName), *EndpointLabel(Edge.ToNode, Entry.InName));
+			Prepared.Add(MoveTemp(Entry));
+		}
+
+		if (!Errors.IsEmpty())
+		{
+			return MakeBatchReport(Builder, Name, 0, MoveTemp(Errors));
+		}
+
+		int32 Applied = 0;
+		for (const FPreparedEdge& Entry : Prepared)
+		{
+			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+			if (bConnecting)
+			{
+				Builder->ConnectNodes(Entry.Out, Entry.In, Result);
+			}
+			else
+			{
+				Builder->DisconnectNodes(Entry.Out, Entry.In, Result);
+			}
+
+			if (Result != EMetaSoundBuilderResult::Succeeded)
+			{
+				// Both data types: a mismatch is the usual cause and is otherwise invisible.
+				const FName FromType = PinTypeOnNode(Builder, Entry.FromId, Entry.OutName, /*bIsOutput*/ true);
+				const FName ToType = PinTypeOnNode(Builder, Entry.ToId, Entry.InName, /*bIsOutput*/ false);
+				Errors.Add(FString::Printf(TEXT("%s: refused. Types were %s -> %s."),
+					*Entry.Label, *FromType.ToString(), *ToType.ToString()));
+				break;
+			}
+			++Applied;
+		}
+
+		return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));
+	}
+}
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddNodes(const FString& BuilderName,
+	const TArray<UE::MetaSoundToolset::FMetaSoundNodeSpec>& Nodes, const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckNotPreset(Builder, BuilderName, TEXT("add nodes")))
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
+	{
+		return FMetaSoundBatchReport();
+	}
+
+	const FName Name(*BuilderName);
+
+	// Every class is checked before any node is added, so a bad triple applies nothing.
+	TArray<FString> Errors;
+	for (const FMetaSoundNodeSpec& Spec : Nodes)
+	{
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		Library::GetNodeClassInterface(Spec.ClassName, Result);
+		if (Result != EMetaSoundBuilderResult::Succeeded)
+		{
+			Errors.Add(FString::Printf(
+				TEXT("%s: no class registered under that name. Call FindNodeClasses to get the exact ")
+				TEXT("triple."),
+				*Private::SpecLabel(Spec)));
+		}
+	}
+	if (!Errors.IsEmpty())
+	{
+		return MakeBatchReport(Builder, Name, 0, MoveTemp(Errors));
+	}
+
+	FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
+	TArray<FMetaSoundNode> Created;
+	for (const FMetaSoundNodeSpec& Spec : Nodes)
+	{
+		const FMetasoundFrontendVersionNumber Version = Private::VersionOf(Spec);
+
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		const FMetaSoundNodeHandle Handle = Builder->AddNodeByClassName(
+			Spec.ClassName, Result, Version.Major);
+		if (Result != EMetaSoundBuilderResult::Succeeded)
+		{
+			Errors.Add(FString::Printf(TEXT("%s: engine refused the node."), *Private::SpecLabel(Spec)));
+			break;
+		}
+
+		FMetaSoundNode Record;
+		Record.NodeId = Library::GetNodeHandleId(Handle);
+		Record.Ref = Index.Register(Record.NodeId, Spec.ClassName);
+		Record.ClassName = Spec.ClassName;
+		Record.Version = Version;
+		Created.Add(MoveTemp(Record));
+	}
+
+	const int32 Applied = Created.Num();
+	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors), MoveTemp(Created));
+}
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddGraphInputs(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundGraphMember>& Inputs,
+	const FString& Page)
+{
+	return UE::MetaSoundToolset::Private::AddMembers(BuilderName, Inputs, /*bIsInput*/ true, Page);
+}
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddGraphOutputs(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundGraphMember>& Outputs,
+	const FString& Page)
+{
+	return UE::MetaSoundToolset::Private::AddMembers(BuilderName, Outputs, /*bIsInput*/ false, Page);
+}
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::RemoveNodes(
+	const FString& BuilderName, const TArray<FString>& Nodes, bool bRemoveUnusedDependencies,
+	const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckNotPreset(Builder, BuilderName, TEXT("remove nodes")))
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
+	{
+		return FMetaSoundBatchReport();
+	}
+
+	const FName Name(*BuilderName);
+	const FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
+
+	TArray<TPair<FString, FGuid>> Resolved;
+	TArray<FString> Errors;
+	for (const FString& Token : Nodes)
+	{
+		FGuid NodeId;
+		FString Error;
+		if (!Index.Resolve(Token, NodeId, Error))
+		{
+			Errors.Add(FString::Printf(TEXT("%s: %s"), *Token, *Error));
+			continue;
+		}
+		Resolved.Emplace(Token, NodeId);
+	}
+	if (!Errors.IsEmpty())
+	{
+		return MakeBatchReport(Builder, Name, 0, MoveTemp(Errors));
+	}
+
+	int32 Applied = 0;
+	for (const TPair<FString, FGuid>& Entry : Resolved)
+	{
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		Builder->RemoveNode(Library::MakeNodeHandle(Entry.Value), Result,
+			bRemoveUnusedDependencies);
+		if (Result != EMetaSoundBuilderResult::Succeeded)
+		{
+			Errors.Add(FString::Printf(TEXT("%s: engine refused the removal."), *Entry.Key));
+			break;
+		}
+		++Applied;
+	}
+
+	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));
+}
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::Connect(const FString& BuilderName,
+	const TArray<UE::MetaSoundToolset::FMetaSoundConnection>& Connections, const FString& Page)
+{
+	return UE::MetaSoundToolset::Private::Wire(BuilderName, Connections, /*bConnecting*/ true, Page);
+}
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::Disconnect(const FString& BuilderName,
+	const TArray<UE::MetaSoundToolset::FMetaSoundConnection>& Connections, const FString& Page)
+{
+	return UE::MetaSoundToolset::Private::Wire(BuilderName, Connections, /*bConnecting*/ false, Page);
+}
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::ClearPins(const FString& BuilderName,
+	const TArray<UE::MetaSoundToolset::FMetaSoundPinRef>& Pins, const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckNotPreset(Builder, BuilderName, TEXT("clear pins")))
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
+	{
+		return FMetaSoundBatchReport();
+	}
+
+	const FName Name(*BuilderName);
+	const FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
+
+	struct FPreparedPin
+	{
+		FString Label;
+		bool bIsOutput = false;
+		FMetaSoundBuilderNodeOutputHandle Out;
+		FMetaSoundBuilderNodeInputHandle In;
+	};
+
+	TArray<FPreparedPin> Resolved;
+	TArray<FString> Errors;
+	for (const FMetaSoundPinRef& Ref : Pins)
+	{
+		const FString PinLabel = Private::EndpointLabel(Ref.Node, Ref.Pin);
+
+		FGuid NodeId;
+		FString Error;
+		if (!Index.Resolve(Ref.Node, NodeId, Error))
+		{
+			Errors.Add(FString::Printf(TEXT("%s: %s"), *PinLabel, *Error));
+			continue;
+		}
+
+		FPreparedPin Entry;
+		Entry.bIsOutput = Ref.Direction == EMetaSoundPinDirection::Output;
+
+		FName PinName;
+		const bool bResolved = Entry.bIsOutput
+			? ResolveOutputPin(Builder, NodeId, Ref.Pin, Entry.Out, PinName, Error)
+			: ResolveInputPin(Builder, NodeId, Ref.Pin, Entry.In, PinName, Error);
+		if (!bResolved)
+		{
+			Errors.Add(FString::Printf(TEXT("%s: %s"), *PinLabel, *Error));
+			continue;
+		}
+
+		Entry.Label = Private::EndpointLabel(Ref.Node, PinName);
+		Resolved.Add(MoveTemp(Entry));
+	}
+	if (!Errors.IsEmpty())
+	{
+		return MakeBatchReport(Builder, Name, 0, MoveTemp(Errors));
+	}
+
+	int32 Applied = 0;
+	for (const FPreparedPin& Entry : Resolved)
+	{
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		if (Entry.bIsOutput)
+		{
+			Builder->DisconnectNodeOutput(Entry.Out, Result);
+		}
+		else
+		{
+			Builder->DisconnectNodeInput(Entry.In, Result);
+		}
+		if (Result != EMetaSoundBuilderResult::Succeeded)
+		{
+			Errors.Add(FString::Printf(TEXT("%s: engine refused the disconnect."), *Entry.Label));
+			break;
+		}
+		++Applied;
+	}
+
+	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));
+}
+
+// ---------------------------------------------------------------------------
+// Values
+// ---------------------------------------------------------------------------
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::SetDefaults(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundDefault>& Defaults)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return FMetaSoundBatchReport();
+	}
+
+	const FName Name(*BuilderName);
+	const FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
+
+	struct FPreparedDefault
+	{
+		FString Label;
+		bool bIsNodePin = false;
+		FMetaSoundBuilderNodeInputHandle PinHandle;
+		FName InputName;
+		FMetasoundFrontendLiteral Literal;
+		FGuid PageId;
+	};
+
+	TArray<FPreparedDefault> Prepared;
+	TArray<FString> Errors;
+	for (const FMetaSoundDefault& Entry : Defaults)
+	{
+		const FString Label = Entry.Node.IsEmpty()
+			? Entry.Pin.ToString()
+			: FString::Printf(TEXT("%s.%s"), *Entry.Node, *Entry.Pin.ToString());
+
+		FPreparedDefault Item;
+		Item.Label = Label;
+		FString Error;
+
+		if (!Entry.Node.IsEmpty())
+		{
+			if (!CheckNotPreset(Builder, BuilderName, TEXT("set a node input default")))
+			{
+				return FMetaSoundBatchReport();
+			}
+
+			FGuid NodeId;
+			FName PinName;
+			if (!Index.Resolve(Entry.Node, NodeId, Error)
+				|| !ResolveInputPin(Builder, NodeId, Entry.Pin, Item.PinHandle, PinName, Error))
+			{
+				Errors.Add(FString::Printf(TEXT("%s: %s"), *Label, *Error));
+				continue;
+			}
+
+			const FName DataType = PinTypeOnNode(Builder, NodeId, PinName, /*bIsOutput*/ false);
+			if (!ToLiteral(Entry.Value, DataType, Item.Literal, Error))
+			{
+				Errors.Add(FString::Printf(TEXT("%s: %s"), *Label, *Error));
+				continue;
+			}
+			Item.bIsNodePin = true;
+		}
+		else
+		{
+			FName DataType;
+			for (const FMetaSoundGraphMember& Input : Library::GetGraphInputs(Builder))
+			{
+				if (Input.Name == Entry.Pin)
+				{
+					DataType = Input.DataType;
+					break;
+				}
+			}
+			if (DataType.IsNone())
+			{
+				Errors.Add(FString::Printf(
+					TEXT("%s: no graph input of that name -- see the graph record's inputs."), *Label));
+				continue;
+			}
+			if (!ResolvePageOnAsset(Builder, Entry.Page, Item.PageId, Error))
+			{
+				Errors.Add(FString::Printf(TEXT("%s: %s"), *Label, *Error));
+				continue;
+			}
+			if (!ToLiteral(Entry.Value, DataType, Item.Literal, Error))
+			{
+				Errors.Add(FString::Printf(TEXT("%s: %s"), *Label, *Error));
+				continue;
+			}
+			Item.InputName = Entry.Pin;
+		}
+
+		Prepared.Add(MoveTemp(Item));
+	}
+
+	if (!Errors.IsEmpty())
+	{
+		return MakeBatchReport(Builder, Name, 0, MoveTemp(Errors));
+	}
+
+	int32 Applied = 0;
+	for (const FPreparedDefault& Item : Prepared)
+	{
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		if (Item.bIsNodePin)
+		{
+			// Node-pin defaults are not page-scoped; the engine has no per-page form.
+			Builder->SetNodeInputDefault(Item.PinHandle, Item.Literal, Result);
+		}
+		else
+		{
+			Library::SetGraphInputDefaultOnPage(Builder, Item.InputName, Item.Literal,
+				Item.PageId, Result);
+		}
+
+		if (Result != EMetaSoundBuilderResult::Succeeded)
+		{
+			Errors.Add(FString::Printf(TEXT("%s: engine refused the default."), *Item.Label));
+			break;
+		}
+		++Applied;
+	}
+
+	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));
+}
+
+// ---------------------------------------------------------------------------
+// Graph variables
+// ---------------------------------------------------------------------------
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddGraphVariables(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundGraphMember>& Variables,
+	const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckNotPreset(Builder, BuilderName, TEXT("add graph variables")))
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
+	{
+		return FMetaSoundBatchReport();
+	}
+
+	const FName Name(*BuilderName);
+
+	TArray<TPair<FMetaSoundGraphMember, FMetasoundFrontendLiteral>> Prepared;
+	TArray<FString> Errors;
+	for (const FMetaSoundGraphMember& Spec : Variables)
+	{
+		FMetasoundFrontendLiteral Literal;
+		FString Error;
+		if (!ToLiteral(Spec.Default, Spec.DataType, Literal, Error))
+		{
+			Errors.Add(FString::Printf(TEXT("%s: %s"), *Spec.Name.ToString(), *Error));
+			continue;
+		}
+		Prepared.Emplace(Spec, MoveTemp(Literal));
+	}
+	if (!Errors.IsEmpty())
+	{
+		return MakeBatchReport(Builder, Name, 0, MoveTemp(Errors));
+	}
+
+	int32 Applied = 0;
+	for (const TPair<FMetaSoundGraphMember, FMetasoundFrontendLiteral>& Entry : Prepared)
+	{
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		Builder->AddGraphVariable(Entry.Key.Name, Entry.Key.DataType, Entry.Value, Result);
+		if (Result != EMetaSoundBuilderResult::Succeeded)
+		{
+			Errors.Add(FString::Printf(
+				TEXT("%s: engine refused the variable. Most likely one of that name already exists -- ")
+				TEXT("skip it and go straight to AddVariableNodes."),
+				*Entry.Key.Name.ToString()));
+			break;
+		}
+		++Applied;
+	}
+
+	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));
+}
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddVariableNodes(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundVariableNodeSpec>& Nodes,
+	const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckNotPreset(Builder, BuilderName, TEXT("add variable nodes")))
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
+	{
+		return FMetaSoundBatchReport();
+	}
+
+	const FName Name(*BuilderName);
+	FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
+
+	TArray<FString> Errors;
+	TArray<FMetaSoundNode> Created;
+	for (const FMetaSoundVariableNodeSpec& Spec : Nodes)
+	{
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		FMetaSoundNodeHandle Handle;
+		FString KindLabel;
+
+		switch (Spec.Kind)
+		{
+			case EMetaSoundVariableNodeKind::Set:
+				Handle = Builder->AddGraphVariableSetNode(Spec.Variable, Result);
+				KindLabel = TEXT("set");
+				break;
+			case EMetaSoundVariableNodeKind::GetDelayed:
+				Handle = Builder->AddGraphVariableGetDelayedNode(Spec.Variable, Result);
+				KindLabel = TEXT("get_delayed");
+				break;
+			case EMetaSoundVariableNodeKind::Get:
+			default:
+				Handle = Builder->AddGraphVariableGetNode(Spec.Variable, Result);
+				KindLabel = TEXT("get");
+				break;
+		}
+
+		if (Result != EMetaSoundBuilderResult::Succeeded)
+		{
+			Errors.Add(FString::Printf(
+				TEXT("%s: engine refused the %s node. The variable must already be declared -- see ")
+				TEXT("AddGraphVariables."),
+				*Spec.Variable.ToString(), *KindLabel));
+			break;
+		}
+
+		FMetaSoundNode Record;
+		Record.NodeId = Library::GetNodeHandleId(Handle);
+		Record.Ref = FString::Printf(TEXT("%s_%s"), *Spec.Variable.ToString(), *KindLabel);
+		Created.Add(MoveTemp(Record));
+
+		FMetasoundFrontendClassName VariableClass;
+		VariableClass.Name = Spec.Variable;
+		Index.Register(Record.NodeId, VariableClass);
+	}
+
+	const int32 Applied = Created.Num();
+	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors), MoveTemp(Created));
+}
+
+// ---------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------
+
+UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::LayoutGraph(
+	const FString& BuilderName, const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return FMetaSoundBatchReport();
+	}
+	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
+	{
+		return FMetaSoundBatchReport();
+	}
+
+	int32 Positioned = 0;
+	if (!Library::LayoutGraph(Builder, Positioned))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to auto-layout graph for builder '%s'."), *BuilderName));
+		return FMetaSoundBatchReport();
+	}
+
+	// MakeBatchReport owns the dirty-and-resync and gates it on Applied, so an empty page does not
+	// dirty the asset over an arrangement nothing moved.
+	return MakeBatchReport(Builder, FName(*BuilderName), Positioned, {});
+}
+
+// ---------------------------------------------------------------------------
+// Pages
+// ---------------------------------------------------------------------------
+
+void UMetaSoundAuthoringToolset::SetBuildPage(const FString& BuilderName, const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return;
+	}
+
+	FGuid PageId;
+	FString Error;
+	if (!ResolvePageOnAsset(Builder, Page, PageId, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), *BuilderName, *Error));
+		return;
+	}
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	Library::SetBuildPage(Builder, PageId, Result);
+	if (Result != EMetaSoundBuilderResult::Succeeded)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to target page '%s' on '%s'."), *Page, *BuilderName));
+	}
+}
+
+void UMetaSoundAuthoringToolset::AddGraphPage(const FString& BuilderName, const FString& Page,
+	bool bDuplicateLastGraph, bool bSetAsBuildPage)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return;
+	}
+	if (!CheckNotPreset(Builder, BuilderName, TEXT("add a graph page")))
+	{
+		return;
+	}
+
+	// Against project settings, not the asset: the one tool whose page is expected to be missing.
+	FGuid PageId;
+	FString Error;
+	if (!ResolveProjectPage(Page, PageId, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), *BuilderName, *Error));
+		return;
+	}
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	Library::AddGraphPage(Builder, PageId, bDuplicateLastGraph, bSetAsBuildPage, Result);
+	if (Result != EMetaSoundBuilderResult::Succeeded)
+	{
+		// bSetAsBuildPage switches after the add, so this can also mean added-but-not-targeted.
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to add page '%s' to builder '%s', or to target it afterwards. The asset most ")
+			TEXT("likely carries it already. Read the record's Pages and BuildPage before retrying."),
+			*Page, *BuilderName));
+		return;
+	}
+
+	if (UMetaSoundToolsetSubsystem* Subsystem = UMetaSoundToolsetSubsystem::Get())
+	{
+		Subsystem->MarkDirty(FName(*BuilderName));
+	}
+}
+
+void UMetaSoundAuthoringToolset::RemoveGraphPage(const FString& BuilderName, const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return;
+	}
+	if (!CheckNotPreset(Builder, BuilderName, TEXT("remove a graph page")))
+	{
+		return;
+	}
+
+	FGuid PageId;
+	FString Error;
+	if (!ResolvePageOnAsset(Builder, Page, PageId, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), *BuilderName, *Error));
+		return;
+	}
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	Library::RemoveGraphPage(Builder, PageId, Result);
+	if (Result != EMetaSoundBuilderResult::Succeeded)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to remove page '%s' from builder '%s'. The Default page cannot be removed."),
+			*Page, *BuilderName));
+		return;
+	}
+
+	if (UMetaSoundToolsetSubsystem* Subsystem = UMetaSoundToolsetSubsystem::Get())
+	{
+		Subsystem->MarkDirty(FName(*BuilderName));
+	}
+}

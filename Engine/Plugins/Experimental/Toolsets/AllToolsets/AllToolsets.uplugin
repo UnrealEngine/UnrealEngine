@@ -76,6 +76,10 @@
 			"Optional": true
 		},
 		{
+			"Name": "MetaSoundToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "MVVMToolset",
 			"Enabled": true
 		},

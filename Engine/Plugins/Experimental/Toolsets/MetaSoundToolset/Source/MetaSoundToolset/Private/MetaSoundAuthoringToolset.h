@@ -1,0 +1,225 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Interfaces/MetasoundOutputFormatInterfaces.h"
+#include "MetaSoundToolsetTypes.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
+
+#include "MetaSoundAuthoringToolset.generated.h"
+
+/**
+ * Create MetaSound builders and edit their graphs.
+ *
+ * Every mutating tool takes a list, so a graph is described in one call rather than one per node
+ * and one per edge.
+ *
+ * Edits land on one page, chosen at attach and moved only by SetBuildPage. A mutator's optional Page
+ * is checked, never applied: a wrong page fails the call rather than editing the wrong graph. Every
+ * result names the page it targeted.
+ */
+UCLASS(BlueprintType, MinimalAPI)
+class UMetaSoundAuthoringToolset : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+	// ---------- Builder lifecycle ----------
+
+	/**
+	 * Creates a Source builder registered under BuilderName. Persists for the session.
+	 *
+	 * The returned record already holds the interface members: an audio output per channel of
+	 * OutputFormat, OnPlay, and -- when bIsOneShot -- OnFinished and the UE.Source.OneShot interface.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundGraph CreateSourceBuilder(const FString& BuilderName,
+		EMetaSoundOutputAudioFormat OutputFormat = EMetaSoundOutputAudioFormat::Mono,
+		bool bIsOneShot = true);
+
+	/**
+	 * Creates a Patch builder registered under BuilderName. Persists for the session.
+	 * No built-in interface; its graph I/O must be declared explicitly.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundGraph CreatePatchBuilder(const FString& BuilderName);
+
+	/**
+	 * Creates a Source preset over an existing MetaSoundSource.
+	 * The returned record's inputs are the whole overridable set; topology tools reject this builder.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundGraph CreateSourcePresetBuilder(const FString& PresetName,
+		const FString& ReferencedSourcePath);
+
+	/** Same contract as CreateSourcePresetBuilder, for MetaSoundPatch parents. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundGraph CreatePatchPresetBuilder(const FString& PresetName,
+		const FString& ReferencedPatchPath);
+
+	/**
+	 * Attaches an editable builder to an existing MetaSound under BuilderName, targeting Page.
+	 *
+	 * The builder is the engine's singleton for that asset, so anything else editing it in this
+	 * editor shares the state. BuilderName is independent of the asset; any unused name works.
+	 *
+	 * Page is stated, not inherited: the page a builder arrives on differs by whether the asset is
+	 * open, was opened earlier, or never has been, and those are indistinguishable from here. Pass
+	 * "Default" unless the asset is paged. Fails without attaching on an unknown page, or one the
+	 * asset does not carry -- AddGraphPage adopts it.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundGraph AttachBuilderToAsset(const FString& AssetPath,
+		const FString& BuilderName, const FString& Page);
+
+	/**
+	 * Unregisters an attached builder and drops its attachment record. Returns BuilderName.
+	 * Uncommitted edits are lost. Safe to call when the builder was already unregistered externally.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static FString DetachBuilderFromAsset(const FString& BuilderName);
+
+	/**
+	 * Writes the builder to a NEW asset on disk. Returns the new asset's object path.
+	 * On an attached builder this forks a duplicate rather than saving it.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static FString BuildToAsset(const FString& BuilderName, const FString& AssetName,
+		const FString& PackagePath, const FString& Author);
+
+	/**
+	 * Saves an attached builder's edits back to its source asset. Returns the asset's path.
+	 * Only valid for an attached builder.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static FString CommitBuilderToAsset(const FString& BuilderName);
+
+	// ---------- Topology ----------
+
+	/**
+	 * Adds nodes by registered class. Returns each new node's ref in the report's Nodes.
+	 *
+	 * @param Page Fails the call unless it names the targeted page. Empty skips the check.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport AddNodes(const FString& BuilderName,
+		const TArray<UE::MetaSoundToolset::FMetaSoundNodeSpec>& Nodes, const FString& Page = TEXT(""));
+
+	/** Declares graph inputs. Each becomes a node whose ref is the input's own name. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport AddGraphInputs(const FString& BuilderName,
+		const TArray<UE::MetaSoundToolset::FMetaSoundGraphMember>& Inputs, const FString& Page = TEXT(""));
+
+	/**
+	 * Declares graph outputs. Each becomes a node whose ref is the output's own name.
+	 * A Source's audio output is already an interface member.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport AddGraphOutputs(const FString& BuilderName,
+		const TArray<UE::MetaSoundToolset::FMetaSoundGraphMember>& Outputs, const FString& Page = TEXT(""));
+
+	/**
+	 * Removes nodes and every edge touching them. Refs are stale afterwards.
+	 * Removing an interface-provided node leaves the interface inconsistent.
+	 *
+	 * @param bRemoveUnusedDependencies Also drop class dependencies the document no longer uses.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport RemoveNodes(const FString& BuilderName,
+		const TArray<FString>& Nodes, bool bRemoveUnusedDependencies = true, const FString& Page = TEXT(""));
+
+	/**
+	 * Wires outputs to inputs. Every edge is resolved before any is made.
+	 *
+	 * Direction is not checked beyond type: same-typed pins wired backwards connect cleanly and
+	 * produce wrong audio.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport Connect(const FString& BuilderName,
+		const TArray<UE::MetaSoundToolset::FMetaSoundConnection>& Connections, const FString& Page = TEXT(""));
+
+	/** Removes specific edges. Takes the same records a read reports. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport Disconnect(const FString& BuilderName,
+		const TArray<UE::MetaSoundToolset::FMetaSoundConnection>& Connections, const FString& Page = TEXT(""));
+
+	/**
+	 * Removes every edge touching the named pins, without knowing what is wired to them.
+	 * An input takes at most one edge; clearing an output severs every consumer it fans out to.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport ClearPins(const FString& BuilderName,
+		const TArray<UE::MetaSoundToolset::FMetaSoundPinRef>& Pins, const FString& Page = TEXT(""));
+
+	// ---------- Values ----------
+
+	/**
+	 * Sets default values on node pins and graph inputs. A node pin on a preset aborts the whole
+	 * call rather than failing that one item.
+	 *
+	 * A value carries no type; each is parsed against the data type of the pin it lands on. Scalars
+	 * go bare -- "true", "440", "0.5", an object path -- and arrays as JSON. An empty value clears
+	 * the default rather than setting one.
+	 *
+	 * A default on a node pin is write-only: nothing reads it back, and array values on a node pin
+	 * do not render in the MetaSound editor. Graph-input defaults are readable.
+	 *
+	 * A graph-input default is page-scoped. Each entry's Page names where it lands, empty meaning the
+	 * targeted page. Unlike the mutators a named page here writes there rather than failing -- the
+	 * write is addressed, not applied in place. Node-pin defaults ignore Page; there is no paged form.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport SetDefaults(const FString& BuilderName,
+		const TArray<UE::MetaSoundToolset::FMetaSoundDefault>& Defaults);
+
+	// ---------- Graph variables ----------
+
+	/** Declares graph variables, which carry state across blocks. Referenced by name thereafter. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport AddGraphVariables(const FString& BuilderName,
+		const TArray<UE::MetaSoundToolset::FMetaSoundGraphMember>& Variables, const FString& Page = TEXT(""));
+
+	/** Adds Set / Get / Delayed-Get nodes for already-declared graph variables. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport AddVariableNodes(const FString& BuilderName,
+		const TArray<UE::MetaSoundToolset::FMetaSoundVariableNodeSpec>& Nodes, const FString& Page = TEXT(""));
+
+	// ---------- Layout ----------
+
+	/**
+	 * Arranges the targeted page left to right by connection depth, discarding manual arrangement.
+	 *
+	 * Applied counts the nodes positioned, which is every node on the page, so zero with bOk set means
+	 * the page held no nodes rather than that layout declined to run.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundBatchReport LayoutGraph(const FString& BuilderName,
+		const FString& Page = TEXT(""));
+
+	// ---------- Pages ----------
+
+	/**
+	 * Moves the builder to another page the asset carries. Every later edit lands there.
+	 * Shared with the MetaSound editor, so an open editor follows. Transacted.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static void SetBuildPage(const FString& BuilderName, const FString& Page);
+
+	/**
+	 * Adds a paged graph. Page must be declared (FindRegisteredPages) and not already carried (the
+	 * record's Pages). Duplicating copies topology but not graph-input defaults.
+	 *
+	 * @param bDuplicateLastGraph Copy the most-recently-added page rather than start empty.
+	 * @param bSetAsBuildPage Target the new page on success.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static void AddGraphPage(const FString& BuilderName, const FString& Page,
+		bool bDuplicateLastGraph = true, bool bSetAsBuildPage = true);
+
+	/**
+	 * Removes a paged graph. Removing the targeted page moves the builder to an adjacent one
+	 * unreported -- read the next result's BuildPage. Default cannot be removed.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static void RemoveGraphPage(const FString& BuilderName, const FString& Page);
+};

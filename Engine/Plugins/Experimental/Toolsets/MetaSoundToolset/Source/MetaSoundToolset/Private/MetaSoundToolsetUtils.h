@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaSoundToolsetTypes.h"
+#include "MetasoundBuilderBase.h"
+
+class UMetaSoundBuilderBase;
+
+namespace UE::MetaSoundToolset
+{
+
+/**
+ * Resolves a ref, a raw node id or a graph member name into the id the engine wants.
+ *
+ * Built once per call, not per item: every resolution needs the node listing. Graph members use
+ * their member name as their ref, e.g. "Audio:Left", not the generated Output class name.
+ */
+class FNodeIndex
+{
+public:
+	/** PageId scopes which nodes are indexed: the same node carries a different id on each page. */
+	FNodeIndex(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
+
+	/** The ref a caller addresses this node by. */
+	FString RefFor(const FMetaSoundNode& Node) const;
+
+	/** Records a node created after this index was built, and returns its ref. */
+	FString Register(const FGuid& NodeId, const FMetasoundFrontendClassName& ClassName);
+
+	/**
+	 * The id for a ref, an id string, or a graph member name.
+	 * Returns false and fills OutError with the known refs when the token names nothing.
+	 */
+	bool Resolve(const FString& Token, FGuid& OutNodeId, FString& OutError) const;
+
+private:
+	UMetaSoundBuilderBase* Builder = nullptr;
+	TMap<FString, FGuid> ByRef;
+	TSet<FGuid> KnownIds;
+	TMap<FGuid, FName> MemberById;
+};
+
+/** Looks up a registered builder, or raises a tool error naming the creators and returns null. */
+UMetaSoundBuilderBase* FindBuilderOrRaise(const FString& BuilderName);
+
+/**
+ * Projects a live builder into the record every read and every creator returns, reading PageId.
+ * The record's BuildPage names the mutation target, whichever page was read.
+ */
+FMetaSoundGraph BuildGraphRecord(UMetaSoundBuilderBase* Builder, FName BuilderName, const FGuid& PageId);
+
+// ---------- Pages ----------
+
+/**
+ * Resolves a page argument to a page the asset carries. Empty means the build page -- a shorthand a
+ * raw FGuid could not offer, the nil GUID being Default's real id. A name matches project settings;
+ * a GUID string is the only way to reach a page the project does not declare.
+ *
+ * False fills OutError with the pages actually on the asset.
+ */
+bool ResolvePageOnAsset(UMetaSoundBuilderBase* Builder, const FString& Page, FGuid& OutPageId,
+	FString& OutError);
+
+/**
+ * Resolves against project settings, for tools adopting a page the asset lacks. Names only: an
+ * unnamed page cannot be cooked or targeted. Empty errors -- no build page to fall back on.
+ */
+bool ResolveProjectPage(const FString& Page, FGuid& OutPageId, FString& OutError);
+
+/**
+ * Raises and returns false when Page is not the mutation target. Empty passes.
+ *
+ * Asserts rather than switches: the builder is the engine's per-asset singleton shared with the
+ * editor, so a per-call switch would outlive the call.
+ */
+bool CheckPageIsBuildPage(UMetaSoundBuilderBase* Builder, const FString& BuilderName, const FString& Page);
+
+/**
+ * Builds a literal from a written value, interpreted against the pin's data type: "1" is an Int on
+ * an Int32 pin and a Float on a Float pin. An empty value yields an empty literal, which clears the
+ * default. Returns false and fills OutError when the value cannot be read as that type.
+ */
+bool ToLiteral(const FString& Value, FName DataType, FMetasoundFrontendLiteral& OutLiteral,
+	FString& OutError);
+
+/**
+ * Finds a pin handle by name, or the node's only pin in that direction when the name is None.
+ * Graph inputs, outputs and interface members carry exactly one pin, so omitting it is unambiguous.
+ */
+bool ResolveInputPin(UMetaSoundBuilderBase* Builder, const FGuid& NodeId, FName PinName,
+	FMetaSoundBuilderNodeInputHandle& OutHandle, FName& OutPinName, FString& OutError);
+bool ResolveOutputPin(UMetaSoundBuilderBase* Builder, const FGuid& NodeId, FName PinName,
+	FMetaSoundBuilderNodeOutputHandle& OutHandle, FName& OutPinName, FString& OutError);
+
+/** A pin's data type, or "unknown". Never fails -- callers are already on a failing path. */
+FName PinTypeOnNode(UMetaSoundBuilderBase* Builder, const FGuid& NodeId, FName PinName, bool bIsOutput);
+
+/** Raises and returns false when the builder is a preset, which has no editable topology. */
+bool CheckNotPreset(UMetaSoundBuilderBase* Builder, const FString& BuilderName, const FString& Operation);
+
+/**
+ * Builds the report a tool hands back, and does the side effects a batch owes: any created nodes get
+ * a position, and if anything applied the attached asset is dirtied and an open editor resynced.
+ * bOk is Errors being empty, so an early-out default-constructs to not-ok with nothing to report.
+ */
+FMetaSoundBatchReport MakeBatchReport(UMetaSoundBuilderBase* Builder, FName BuilderName, int32 Applied,
+	TArray<FString> Errors, TArray<FMetaSoundNode> Nodes = {});
+
+} // namespace UE::MetaSoundToolset

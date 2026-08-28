@@ -1,0 +1,1330 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaSoundToolsetLibrary.h"
+
+#include "Dom/JsonObject.h"
+#include "EdGraph/EdGraph.h"
+#include "Editor.h"
+#include "MetasoundEditorSubsystem.h"
+#include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendQuery.h"
+#include "MetasoundFrontendSearchEngine.h"
+#include "MetasoundLiteral.h"
+#include "MetasoundSettings.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+
+namespace UE::MetaSoundToolset::Private
+{
+	// Shortest form that reads back as the same value. Not LexToString: its fixed six decimals are
+	// noisy ("0.500000") and lossy (anything under 1e-6 renders "0.000000"), and these strings
+	// round-trip through the caller, so a narrowing comes back as a deliberate edit.
+	static FString FormatFloatRoundTrip(float Value)
+	{
+		const FString Shortest = FString::Printf(TEXT("%.6g"), Value);
+		if (FCString::Atof(*Shortest) == Value)
+		{
+			return Shortest;
+		}
+		return FString::Printf(TEXT("%.9g"), Value);
+	}
+
+	static const FMetasoundFrontendClass* FindClassForNode(const FMetasoundFrontendNode& Node,
+		const TArray<FMetasoundFrontendClass>& Dependencies)
+	{
+		for (const FMetasoundFrontendClass& Dep : Dependencies)
+		{
+			if (Dep.ID == Node.ClassID)
+			{
+				return &Dep;
+			}
+		}
+		return nullptr;
+	}
+
+	// Reads a page directly. Switch-and-restore would mutate state the editor shares and post two
+	// transactions per read.
+	static const FMetasoundFrontendGraph* FindPageGraph(const FMetaSoundFrontendDocumentBuilder& DocBuilder,
+		const FGuid& PageId)
+	{
+		const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+		return Document.RootGraph.FindConstGraph(PageId);
+	}
+
+	// Reads from the active build page rather than the literal Default page.
+	// FMetasoundFrontendGraphClass::GetConstDefaultGraph resolves to DefaultPageID unconditionally,
+	// so it returns Default-page topology even after the build page has been switched to Mobile.
+	static const FMetasoundFrontendGraph* FindActivePageGraph(const FMetaSoundFrontendDocumentBuilder& DocBuilder)
+	{
+		return FindPageGraph(DocBuilder, DocBuilder.GetBuildPageID());
+	}
+
+	// Walk backward from output-typed nodes to assign each node a column by connection depth, flip
+	// left-to-right, resolve row collisions, then write the positions back.
+	// Adapted from MaterialEditingLibrary::LayoutMaterialExpressions.
+	static bool LayoutGraphImpl(UMetaSoundBuilderBase* Builder, int32& OutNodesPositioned)
+	{
+		constexpr float ColumnWidth = 400.0f;
+		constexpr float RowHeight = 200.0f;
+
+		// SetNodeLocation writes to the build page, so read from it too.
+		FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+		const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+		const FMetasoundFrontendGraph* GraphPtr = FindActivePageGraph(DocBuilder);
+		if (!GraphPtr)
+		{
+			return false;
+		}
+		const FMetasoundFrontendGraph& Graph = *GraphPtr;
+
+		// Reverse adjacency, keeping the sink pin index so siblings are visited in pin order.
+		// Without it a mixer's In 0 / In 1 / In 2 fan-in comes out shuffled.
+		struct FSourceWithPin
+		{
+			FGuid SourceNodeID;
+			int32 SinkPinIndex = INDEX_NONE;
+		};
+
+		TMap<FGuid, const FMetasoundFrontendNode*> NodeByID;
+		NodeByID.Reserve(Graph.Nodes.Num());
+		for (const FMetasoundFrontendNode& Node : Graph.Nodes)
+		{
+			NodeByID.Add(Node.GetID(), &Node);
+		}
+
+		TMap<FGuid, TArray<FSourceWithPin>> InputsOf;
+		for (const FMetasoundFrontendEdge& Edge : Graph.Edges)
+		{
+			int32 SinkPinIndex = INDEX_NONE;
+			if (const FMetasoundFrontendNode* const* SinkNodePtr = NodeByID.Find(Edge.ToNodeID))
+			{
+				SinkPinIndex = (*SinkNodePtr)->Interface.Inputs.IndexOfByPredicate(
+					[&](const FMetasoundFrontendVertex& V) { return V.VertexID == Edge.ToVertexID; });
+			}
+
+			TArray<FSourceWithPin>& Sources = InputsOf.FindOrAdd(Edge.ToNodeID);
+			if (FSourceWithPin* Existing = Sources.FindByPredicate(
+				[&](const FSourceWithPin& S) { return S.SourceNodeID == Edge.FromNodeID; }))
+			{
+				// Same source feeding this sink via several pins: keep the lowest index.
+				if (SinkPinIndex != INDEX_NONE &&
+					(Existing->SinkPinIndex == INDEX_NONE || SinkPinIndex < Existing->SinkPinIndex))
+				{
+					Existing->SinkPinIndex = SinkPinIndex;
+				}
+			}
+			else
+			{
+				Sources.Add({ Edge.FromNodeID, SinkPinIndex });
+			}
+		}
+
+		// INDEX_NONE sorts last, so the source feeding the topmost pin is visited first.
+		for (TPair<FGuid, TArray<FSourceWithPin>>& Pair : InputsOf)
+		{
+			Pair.Value.Sort([](const FSourceWithPin& A, const FSourceWithPin& B)
+			{
+				const int32 IdxA = A.SinkPinIndex == INDEX_NONE ? INT32_MAX : A.SinkPinIndex;
+				const int32 IdxB = B.SinkPinIndex == INDEX_NONE ? INT32_MAX : B.SinkPinIndex;
+				return IdxA < IdxB;
+			});
+		}
+
+		struct FNodeLayoutInfo
+		{
+			int32 Column = -1; // -1 = unvisited
+			int32 Row = 0;
+		};
+		TMap<FGuid, FNodeLayoutInfo> LayoutMap;
+		TSet<FGuid> InProgress; // cycle guard
+
+		TFunction<void(const FGuid&, int32, int32)> AssignDepth =
+			[&](const FGuid& NodeID, int32 Row, int32 Depth)
+		{
+			if (InProgress.Contains(NodeID))
+			{
+				return;
+			}
+
+			FNodeLayoutInfo& Info = LayoutMap.FindOrAdd(NodeID);
+			Info.Row = FMath::Max(Info.Row, Row);
+
+			if (Info.Column >= Depth && Info.Column >= 0)
+			{
+				return;
+			}
+			Info.Column = FMath::Max(Info.Column, Depth);
+
+			InProgress.Add(NodeID);
+			if (const TArray<FSourceWithPin>* Sources = InputsOf.Find(NodeID))
+			{
+				// Offset by position in the pin-sorted list so siblings stack in pin order.
+				for (int32 i = 0; i < Sources->Num(); ++i)
+				{
+					AssignDepth((*Sources)[i].SourceNodeID, Row + i, Depth + 1);
+				}
+
+				// Re-center on the span of placed sources so an N-to-1 fan-in sits between its
+				// inputs. Downward only: moving above Row risks unrelated outputs seeded there.
+				int32 MinChildRow = INT32_MAX;
+				int32 MaxChildRow = INT32_MIN;
+				for (const FSourceWithPin& Src : *Sources)
+				{
+					if (const FNodeLayoutInfo* ChildInfo = LayoutMap.Find(Src.SourceNodeID))
+					{
+						MinChildRow = FMath::Min(MinChildRow, ChildInfo->Row);
+						MaxChildRow = FMath::Max(MaxChildRow, ChildInfo->Row);
+					}
+				}
+				if (MinChildRow != INT32_MAX)
+				{
+					const int32 CenteredRow = (MinChildRow + MaxChildRow) / 2;
+					// Re-lookup: nested AssignDepth calls may have reallocated LayoutMap.
+					LayoutMap[NodeID].Row = FMath::Max(LayoutMap[NodeID].Row, CenteredRow);
+				}
+			}
+			InProgress.Remove(NodeID);
+		};
+
+		// Seed the walk from Output-typed nodes (column 0 = rightmost after the flip).
+		int32 OutputRow = 0;
+		for (const FMetasoundFrontendNode& Node : Graph.Nodes)
+		{
+			const FMetasoundFrontendClass* NodeClass = FindClassForNode(Node, Document.Dependencies);
+			if (NodeClass && NodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Output)
+			{
+				AssignDepth(Node.GetID(), OutputRow++, 0);
+			}
+		}
+
+		int32 MaxColumn = 0;
+		for (const auto& Pair : LayoutMap)
+		{
+			MaxColumn = FMath::Max(MaxColumn, Pair.Value.Column);
+		}
+
+		// Align typed nodes: Input -> leftmost, Output -> rightmost (column 0). MaxColumn stays
+		// frozen so every alignment decision uses the same value.
+		for (const FMetasoundFrontendNode& Node : Graph.Nodes)
+		{
+			FNodeLayoutInfo& Info = LayoutMap.FindOrAdd(Node.GetID());
+			const FMetasoundFrontendClass* NodeClass = FindClassForNode(Node, Document.Dependencies);
+			if (NodeClass)
+			{
+				const EMetasoundFrontendClassType NodeType = NodeClass->Metadata.GetType();
+				if (NodeType == EMetasoundFrontendClassType::Input)
+				{
+					Info.Column = MaxColumn;
+				}
+				else if (NodeType == EMetasoundFrontendClassType::Output)
+				{
+					Info.Column = 0;
+				}
+			}
+		}
+
+		// Place unvisited nodes near their producers. The backward walk follows incoming edges, so a
+		// node whose outputs never appear in Graph.Edges — variable Set and mutator nodes, which
+		// propagate through the variable system — keeps Column = -1.
+		for (const FMetasoundFrontendNode& Node : Graph.Nodes)
+		{
+			FNodeLayoutInfo& Info = LayoutMap[Node.GetID()];
+			if (Info.Column >= 0)
+			{
+				continue;
+			}
+
+			int32 DeepestProducerColumn = -1;
+			if (const TArray<FSourceWithPin>* Sources = InputsOf.Find(Node.GetID()))
+			{
+				for (const FSourceWithPin& Src : *Sources)
+				{
+					if (const FNodeLayoutInfo* ProducerInfo = LayoutMap.Find(Src.SourceNodeID))
+					{
+						DeepestProducerColumn = FMath::Max(DeepestProducerColumn, ProducerInfo->Column);
+					}
+				}
+			}
+
+			if (DeepestProducerColumn >= 0)
+			{
+				// One column toward the output side of the producer, clamped at 0.
+				Info.Column = FMath::Max(0, DeepestProducerColumn - 1);
+			}
+			else
+			{
+				// No incoming edges either: far-left fallback.
+				Info.Column = MaxColumn + 1;
+			}
+		}
+
+		for (const auto& Pair : LayoutMap)
+		{
+			MaxColumn = FMath::Max(MaxColumn, Pair.Value.Column);
+		}
+
+		// Sort for deterministic collision resolution.
+		TArray<TPair<FGuid, FNodeLayoutInfo*>> SortedEntries;
+		SortedEntries.Reserve(LayoutMap.Num());
+		for (auto& Pair : LayoutMap)
+		{
+			SortedEntries.Emplace(Pair.Key, &Pair.Value);
+		}
+		SortedEntries.Sort([](const TPair<FGuid, FNodeLayoutInfo*>& A, const TPair<FGuid, FNodeLayoutInfo*>& B)
+		{
+			if (A.Value->Column != B.Value->Column)
+			{
+				return A.Value->Column < B.Value->Column;
+			}
+			return A.Value->Row < B.Value->Row;
+		});
+
+		// Grid rows are disjoint but rendered nodes are not: the editor draws one at roughly
+		// HeaderPx + max(inputs, outputs) * PinPx, so a tall node overlaps the sibling below it
+		// unless its span is counted here.
+		constexpr int32 HeaderPx = 40;
+		constexpr int32 PinPx = 30;
+		TMap<FGuid, int32> RowSpanByNode;
+		RowSpanByNode.Reserve(Graph.Nodes.Num());
+		for (const FMetasoundFrontendNode& Node : Graph.Nodes)
+		{
+			const int32 PinCount = FMath::Max(Node.Interface.Inputs.Num(), Node.Interface.Outputs.Num());
+			const int32 NodeHeightPx = HeaderPx + PinCount * PinPx;
+			const int32 Span = FMath::Max(1, FMath::DivideAndRoundUp(NodeHeightPx, static_cast<int32>(RowHeight)));
+			RowSpanByNode.Add(Node.GetID(), Span);
+		}
+
+		// Resolve row collisions per column, each node claiming as many consecutive rows as its span.
+		TMap<int32, TSet<int32>> UsedRows;
+		for (TPair<FGuid, FNodeLayoutInfo*>& Entry : SortedEntries)
+		{
+			FNodeLayoutInfo* Info = Entry.Value;
+			const int32 FlippedCol = MaxColumn - Info->Column;
+			TSet<int32>& ColRows = UsedRows.FindOrAdd(FlippedCol);
+			const int32 Span = FMath::Max(1, RowSpanByNode.FindRef(Entry.Key));
+
+			while (true)
+			{
+				bool bAnyOccupied = false;
+				for (int32 r = 0; r < Span; ++r)
+				{
+					if (ColRows.Contains(Info->Row + r))
+					{
+						bAnyOccupied = true;
+						break;
+					}
+				}
+				if (!bAnyOccupied)
+				{
+					break;
+				}
+				Info->Row++;
+			}
+
+			for (int32 r = 0; r < Span; ++r)
+			{
+				ColRows.Add(Info->Row + r);
+			}
+		}
+
+		// Reuse an existing LocationGuid so the builder updates that entry in place, preserving
+		// editor sync if the asset is already open.
+		for (const FMetasoundFrontendNode& Node : Graph.Nodes)
+		{
+			const FNodeLayoutInfo& Info = LayoutMap[Node.GetID()];
+			const int32 FlippedCol = MaxColumn - Info.Column;
+			const FVector2D Location(FlippedCol * ColumnWidth, Info.Row * RowHeight);
+
+			if (!Node.Style.Display.Locations.IsEmpty())
+			{
+				const FGuid& LocationGuid = Node.Style.Display.Locations.CreateConstIterator()->Key;
+				DocBuilder.SetNodeLocation(Node.GetID(), Location, &LocationGuid);
+			}
+			else
+			{
+				DocBuilder.SetNodeLocation(Node.GetID(), Location);
+			}
+		}
+
+		// Every node on the page took a write, so the loop's extent is the count.
+		OutNodesPositioned = Graph.Nodes.Num();
+		return true;
+	}
+
+	// The accessors, not Metadata.Description: vertex text is private with Transient twins, and
+	// GenerateClassMetadata switches natively defined classes to those twins, so a direct read
+	// yields empty for exactly the engine C++ nodes.
+	static FMetaSoundPin ProjectClassVertex(const FMetasoundFrontendClassVertex& Vertex)
+	{
+		FMetaSoundPin Pin;
+		Pin.Name = Vertex.Name;
+		Pin.TypeName = Vertex.TypeName;
+		Pin.Description = Vertex.Metadata.GetDescription().ToString();
+		Pin.AccessType = Vertex.AccessType;
+		return Pin;
+	}
+
+	static FMetaSoundNodeInterface ProjectClassInterface(const FMetasoundFrontendClassInterface& Interface)
+	{
+		FMetaSoundNodeInterface Result;
+
+		Result.Inputs.Reserve(Interface.Inputs.Num());
+		for (const FMetasoundFrontendClassInput& Input : Interface.Inputs)
+		{
+			Result.Inputs.Add(ProjectClassVertex(Input));
+		}
+
+		Result.Outputs.Reserve(Interface.Outputs.Num());
+		for (const FMetasoundFrontendClassOutput& Output : Interface.Outputs)
+		{
+			Result.Outputs.Add(ProjectClassVertex(Output));
+		}
+
+		return Result;
+	}
+
+	// A node's own interface carries name and type only. Everything else lives on the class, matched
+	// by vertex name. A vertex the class does not declare still reports its name and type.
+	template <typename ClassVertexType>
+	static FMetaSoundPin ProjectNodeVertex(const FMetasoundFrontendVertex& Vertex,
+		const TArray<ClassVertexType>* ClassVertices)
+	{
+		FMetaSoundPin Pin;
+		Pin.Name = Vertex.Name;
+		Pin.TypeName = Vertex.TypeName;
+
+		if (ClassVertices)
+		{
+			const ClassVertexType* ClassVertex = ClassVertices->FindByPredicate(
+				[&Vertex](const ClassVertexType& Candidate)
+				{
+					return Candidate.Name == Vertex.Name;
+				});
+
+			if (ClassVertex)
+			{
+				Pin.Description = ClassVertex->Metadata.GetDescription().ToString();
+				Pin.AccessType = ClassVertex->AccessType;
+			}
+		}
+
+		return Pin;
+	}
+
+	// Highest minor of the requested major. FindClassesWithName documents that it sorts but not in
+	// which direction, so the pick is explicit rather than an index into the result.
+	/**
+	 * The highest version among the candidates, or null when there are none.
+	 *
+	 * No version is asked for anywhere on this surface: the class listing reports only the highest of
+	 * each class, so the newest is the only one a caller can have been told about, and it is the one
+	 * to add. Pinning an older major would mean naming a version nothing can show you.
+	 */
+	static const FMetasoundFrontendClass* FindHighestClass(
+		const TArray<FMetasoundFrontendClass>& Candidates)
+	{
+		const FMetasoundFrontendClass* Best = nullptr;
+		for (const FMetasoundFrontendClass& Candidate : Candidates)
+		{
+			if (!Best || Best->Metadata.GetVersion() < Candidate.Metadata.GetVersion())
+			{
+				Best = &Candidate;
+			}
+		}
+
+		return Best;
+	}
+} // namespace UE::MetaSoundToolset::Private
+
+// ---------------------------------------------------------------------------
+// Registry lookups
+// ---------------------------------------------------------------------------
+
+TArray<Metasound::Frontend::FMetaSoundClassInfo> UE::MetaSoundToolset::Library::GetNodeClasses()
+{
+	using namespace Metasound::Frontend;
+
+	// Passed through as the engine builds it: FMetaSoundClassInfo already carries the search text and
+	// the pin lists in InterfaceInfo, so a second per-class registry lookup would recompute them.
+	return ISearchEngine::Get().FindAllClasses(
+		ISearchEngine::EResultVersion::Highest, /*bIncludeUnloadedAssets*/ false);
+}
+
+TArray<FMetasoundFrontendVersion> UE::MetaSoundToolset::Library::GetInterfaces()
+{
+	using namespace Metasound::Frontend;
+	return ISearchEngine::Get().FindAllInterfaceVersions(/*bInIncludeAllVersions*/ false);
+}
+
+TArray<UE::MetaSoundToolset::FMetaSoundDataTypeInfo> UE::MetaSoundToolset::Library::GetDataTypeInfos()
+{
+	using namespace Metasound::Frontend;
+
+	TArray<FMetaSoundDataTypeInfo> Results;
+
+	const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
+
+	TArray<FName> TypeNames;
+	Registry.GetRegisteredDataTypeNames(TypeNames);
+	Results.Reserve(TypeNames.Num());
+
+	for (const FName& TypeName : TypeNames)
+	{
+		const IDataTypeRegistryEntry* Entry = Registry.FindDataTypeRegistryEntry(TypeName);
+		if (!Entry)
+		{
+			continue;
+		}
+
+		const FDataTypeRegistryInfo& EntryInfo = Entry->GetDataTypeInfo();
+
+		FMetaSoundDataTypeInfo Info;
+		Info.TypeName = EntryInfo.DataTypeName;
+		Info.DisplayName = EntryInfo.DataTypeDisplayText.ToString();
+
+		// GetDesiredLiteralType rather than EntryInfo.PreferredLiteralType directly: the two agree
+		// for every registered type today, but this is the resolution the engine uses itself when
+		// picking a class input's default literal, so it stays correct if a type is ever registered
+		// with no designated preference.
+		Info.LiteralHint = GetMetasoundFrontendLiteralType(Registry.GetDesiredLiteralType(TypeName));
+		Results.Add(MoveTemp(Info));
+	}
+
+	return Results;
+}
+
+// ---------------------------------------------------------------------------
+// Introspection
+// ---------------------------------------------------------------------------
+
+UE::MetaSoundToolset::FMetaSoundNodeInterface UE::MetaSoundToolset::Library::GetNodeInterface(
+	UMetaSoundBuilderBase* Builder, const FMetaSoundNodeHandle& NodeHandle)
+{
+	FMetaSoundNodeInterface Result;
+
+	if (!Builder || !NodeHandle.IsSet())
+	{
+		return Result;
+	}
+
+	const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+	const FMetasoundFrontendNode* Node = DocBuilder.FindNode(NodeHandle.NodeID);
+	if (!Node)
+	{
+		return Result;
+	}
+
+	// GetInterfaceForNode rather than GetDefaultInterface: a node carrying a node configuration
+	// presents a different interface than its class declares by default.
+	const FMetasoundFrontendClass* NodeClass = Private::FindClassForNode(*Node,
+		DocBuilder.GetConstDocumentChecked().Dependencies);
+	const FMetasoundFrontendClassInterface* ClassInterface = NodeClass
+		? &NodeClass->GetInterfaceForNode(*Node)
+		: nullptr;
+
+	Result.Inputs.Reserve(Node->Interface.Inputs.Num());
+	for (const FMetasoundFrontendVertex& Vertex : Node->Interface.Inputs)
+	{
+		Result.Inputs.Add(Private::ProjectNodeVertex(Vertex,
+			ClassInterface ? &ClassInterface->Inputs : nullptr));
+	}
+
+	Result.Outputs.Reserve(Node->Interface.Outputs.Num());
+	for (const FMetasoundFrontendVertex& Vertex : Node->Interface.Outputs)
+	{
+		Result.Outputs.Add(Private::ProjectNodeVertex(Vertex,
+			ClassInterface ? &ClassInterface->Outputs : nullptr));
+	}
+
+	return Result;
+}
+
+UE::MetaSoundToolset::FMetaSoundNodeInterface UE::MetaSoundToolset::Library::GetNodeClassInterface(
+	const FMetasoundFrontendClassName& ClassName, EMetaSoundBuilderResult& OutResult)
+{
+	using namespace Metasound::Frontend;
+
+	OutResult = EMetaSoundBuilderResult::Failed;
+
+	const TArray<FMetasoundFrontendClass> Matches = ISearchEngine::Get().FindClassesWithName(
+		ClassName, /*bInSortByVersion*/ false);
+
+	const FMetasoundFrontendClass* Match = Private::FindHighestClass(Matches);
+	if (!Match)
+	{
+		return FMetaSoundNodeInterface();
+	}
+
+	OutResult = EMetaSoundBuilderResult::Succeeded;
+	return Private::ProjectClassInterface(Match->GetDefaultInterface());
+}
+
+FMetasoundFrontendVersionNumber UE::MetaSoundToolset::Library::GetHighestClassVersion(
+	const FMetasoundFrontendClassName& ClassName)
+{
+	using namespace Metasound::Frontend;
+
+	const TArray<FMetasoundFrontendClass> Matches = ISearchEngine::Get().FindClassesWithName(
+		ClassName, /*bInSortByVersion*/ false);
+
+	const FMetasoundFrontendClass* Match = Private::FindHighestClass(Matches);
+	return Match ? Match->Metadata.GetVersion() : FMetasoundFrontendVersionNumber();
+}
+
+TArray<UE::MetaSoundToolset::FMetaSoundGraphMember> UE::MetaSoundToolset::Library::GetGraphInputs(
+	UMetaSoundBuilderBase* Builder)
+{
+	TArray<FMetaSoundGraphMember> Results;
+	if (!Builder)
+	{
+		return Results;
+	}
+
+	EMetaSoundBuilderResult NamesResult = EMetaSoundBuilderResult::Failed;
+	const TArray<FName> Names = Builder->GetGraphInputNames(NamesResult);
+	if (NamesResult != EMetaSoundBuilderResult::Succeeded)
+	{
+		return Results;
+	}
+
+	Results.Reserve(Names.Num());
+	for (const FName& Name : Names)
+	{
+		FName DataTypeName;
+		FMetaSoundBuilderNodeOutputHandle OutputHandle;
+		EMetaSoundBuilderResult FindResult = EMetaSoundBuilderResult::Failed;
+		Builder->FindGraphInputNode(Name, DataTypeName, OutputHandle, FindResult);
+		if (FindResult != EMetaSoundBuilderResult::Succeeded)
+		{
+			continue;
+		}
+
+		// A graph input node exposes the input to the graph as an output pin, so the constructor flag
+		// is read from that side.
+		FMetaSoundGraphMember Info;
+		Info.Name = Name;
+		Info.DataType = DataTypeName;
+		Info.bIsConstructor = Builder->GetNodeOutputIsConstructorPin(OutputHandle);
+		Results.Add(MoveTemp(Info));
+	}
+	return Results;
+}
+
+TArray<UE::MetaSoundToolset::FMetaSoundGraphMember> UE::MetaSoundToolset::Library::GetGraphOutputs(
+	UMetaSoundBuilderBase* Builder)
+{
+	TArray<FMetaSoundGraphMember> Results;
+	if (!Builder)
+	{
+		return Results;
+	}
+
+	EMetaSoundBuilderResult NamesResult = EMetaSoundBuilderResult::Failed;
+	const TArray<FName> Names = Builder->GetGraphOutputNames(NamesResult);
+	if (NamesResult != EMetaSoundBuilderResult::Succeeded)
+	{
+		return Results;
+	}
+
+	Results.Reserve(Names.Num());
+	for (const FName& Name : Names)
+	{
+		FName DataTypeName;
+		FMetaSoundBuilderNodeInputHandle InputHandle;
+		EMetaSoundBuilderResult FindResult = EMetaSoundBuilderResult::Failed;
+		Builder->FindGraphOutputNode(Name, DataTypeName, InputHandle, FindResult);
+		if (FindResult != EMetaSoundBuilderResult::Succeeded)
+		{
+			continue;
+		}
+
+		// Mirror of GetGraphInputs: a graph output node takes the value on an input pin.
+		FMetaSoundGraphMember Info;
+		Info.Name = Name;
+		Info.DataType = DataTypeName;
+		Info.bIsConstructor = Builder->GetNodeInputIsConstructorPin(InputHandle);
+		Results.Add(MoveTemp(Info));
+	}
+	return Results;
+}
+
+TArray<FMetasoundFrontendVersion> UE::MetaSoundToolset::Library::GetBuilderInterfaces(
+	UMetaSoundBuilderBase* Builder)
+{
+	if (!Builder)
+	{
+		return {};
+	}
+	const FMetasoundFrontendDocument& Doc = Builder->GetConstBuilder().GetConstDocumentChecked();
+	return Doc.Interfaces.Array();
+}
+
+TArray<UE::MetaSoundToolset::FMetaSoundNode> UE::MetaSoundToolset::Library::GetAllNodes(
+	UMetaSoundBuilderBase* Builder, const FGuid& PageId)
+{
+	TArray<FMetaSoundNode> Results;
+	if (!Builder)
+	{
+		return Results;
+	}
+
+	const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+	const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+	const FMetasoundFrontendGraph* GraphPtr = Private::FindPageGraph(DocBuilder, PageId);
+	if (!GraphPtr)
+	{
+		return Results;
+	}
+
+	Results.Reserve(GraphPtr->Nodes.Num());
+	for (const FMetasoundFrontendNode& Node : GraphPtr->Nodes)
+	{
+		FMetaSoundNode Listing;
+		Listing.NodeId = Node.GetID();
+
+		if (const FMetasoundFrontendClass* NodeClass = Private::FindClassForNode(Node, Document.Dependencies))
+		{
+			Listing.ClassName = NodeClass->Metadata.GetClassName();
+			Listing.Version = NodeClass->Metadata.GetVersion();
+		}
+
+		Results.Add(MoveTemp(Listing));
+	}
+
+	return Results;
+}
+
+TArray<UE::MetaSoundToolset::FMetaSoundConnection> UE::MetaSoundToolset::Library::GetAllEdges(
+	UMetaSoundBuilderBase* Builder, const FGuid& PageId)
+{
+	TArray<FMetaSoundConnection> Results;
+	if (!Builder)
+	{
+		return Results;
+	}
+
+	const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+	const FMetasoundFrontendGraph* GraphPtr = Private::FindPageGraph(DocBuilder, PageId);
+	if (!GraphPtr)
+	{
+		return Results;
+	}
+
+	Results.Reserve(GraphPtr->Edges.Num());
+	for (const FMetasoundFrontendEdge& Edge : GraphPtr->Edges)
+	{
+		FMetaSoundConnection Wrapped;
+		Wrapped.FromNode = Edge.FromNodeID.ToString(EGuidFormats::DigitsWithHyphens);
+		Wrapped.ToNode = Edge.ToNodeID.ToString(EGuidFormats::DigitsWithHyphens);
+
+		if (const FMetasoundFrontendNode* FromNode = DocBuilder.FindNode(Edge.FromNodeID))
+		{
+			if (const FMetasoundFrontendVertex* OutputVertex = FromNode->Interface.Outputs.FindByPredicate(
+				[&](const FMetasoundFrontendVertex& V) { return V.VertexID == Edge.FromVertexID; }))
+			{
+				Wrapped.FromPin = OutputVertex->Name;
+			}
+		}
+
+		if (const FMetasoundFrontendNode* ToNode = DocBuilder.FindNode(Edge.ToNodeID))
+		{
+			if (const FMetasoundFrontendVertex* InputVertex = ToNode->Interface.Inputs.FindByPredicate(
+				[&](const FMetasoundFrontendVertex& V) { return V.VertexID == Edge.ToVertexID; }))
+			{
+				Wrapped.ToPin = InputVertex->Name;
+			}
+		}
+
+		// Skip edges that could not be fully resolved. They indicate a stale or corrupt graph and
+		// would otherwise surface as entries with empty pin names.
+		if (Wrapped.FromPin.IsNone() || Wrapped.ToPin.IsNone())
+		{
+			continue;
+		}
+
+		Results.Add(MoveTemp(Wrapped));
+	}
+
+	return Results;
+}
+
+FMetaSoundNodeHandle UE::MetaSoundToolset::Library::FindNodeById(UMetaSoundBuilderBase* Builder,
+	const FGuid& NodeId, EMetaSoundBuilderResult& OutResult)
+{
+	OutResult = EMetaSoundBuilderResult::Failed;
+	if (!Builder)
+	{
+		return FMetaSoundNodeHandle{};
+	}
+
+	if (Builder->GetConstBuilder().FindNode(NodeId) == nullptr)
+	{
+		return FMetaSoundNodeHandle{};
+	}
+
+	OutResult = EMetaSoundBuilderResult::Succeeded;
+	return FMetaSoundNodeHandle{NodeId};
+}
+
+// ---------------------------------------------------------------------------
+// Node handle identity
+// ---------------------------------------------------------------------------
+
+FMetaSoundNodeHandle UE::MetaSoundToolset::Library::MakeNodeHandle(const FGuid& NodeId)
+{
+	return FMetaSoundNodeHandle(NodeId);
+}
+
+FGuid UE::MetaSoundToolset::Library::GetNodeHandleId(const FMetaSoundNodeHandle& Handle)
+{
+	return Handle.NodeID;
+}
+
+// ---------------------------------------------------------------------------
+// Paged graphs
+// ---------------------------------------------------------------------------
+
+TArray<UE::MetaSoundToolset::FMetaSoundPageInfo> UE::MetaSoundToolset::Library::GetGraphPages(
+	UMetaSoundBuilderBase* Builder)
+{
+	TArray<FMetaSoundPageInfo> Results;
+	if (!Builder)
+	{
+		return Results;
+	}
+
+	const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+	const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+	const FGuid CurrentBuildPageID = DocBuilder.GetBuildPageID();
+
+	const TArray<FMetasoundFrontendGraph>& Pages = Document.RootGraph.GetConstGraphPages();
+	Results.Reserve(Pages.Num());
+	for (const FMetasoundFrontendGraph& Page : Pages)
+	{
+		FMetaSoundPageInfo Entry;
+		Entry.Page = GetPageName(Page.PageID);
+		if (Entry.Page.IsNone())
+		{
+			Entry.PageId = Page.PageID.ToString(EGuidFormats::DigitsWithHyphens);
+		}
+		Entry.bIsBuildPage = (Page.PageID == CurrentBuildPageID);
+		Results.Add(MoveTemp(Entry));
+	}
+
+	return Results;
+}
+
+FGuid UE::MetaSoundToolset::Library::GetBuildPageId(UMetaSoundBuilderBase* Builder)
+{
+	return Builder ? Builder->GetConstBuilder().GetBuildPageID() : FGuid();
+}
+
+bool UE::MetaSoundToolset::Library::AssetCarriesPage(UMetaSoundBuilderBase* Builder, const FGuid& PageId)
+{
+	return Builder
+		&& Builder->GetConstBuilder().GetConstDocumentChecked().RootGraph.ContainsGraphPage(PageId);
+}
+
+FName UE::MetaSoundToolset::Library::GetPageName(const FGuid& PageId)
+{
+	// Not UMetaSoundSettings::GetPageName: it answers "Default" for an id it cannot find.
+	const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+	if (Settings)
+	{
+		if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(PageId))
+		{
+			return PageSettings->Name;
+		}
+	}
+	return NAME_None;
+}
+
+const FGuid* UE::MetaSoundToolset::Library::FindPageIdByName(FName PageName)
+{
+	const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+	if (!Settings || PageName.IsNone())
+	{
+		return nullptr;
+	}
+
+	const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(PageName);
+	return PageSettings ? &PageSettings->UniqueId : nullptr;
+}
+
+TArray<FName> UE::MetaSoundToolset::Library::GetProjectPages()
+{
+	TArray<FName> Results;
+	const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+	if (!Settings)
+	{
+		return Results;
+	}
+
+	// IteratePageSettings yields the default page first, then the project's page list in order.
+	Settings->IteratePageSettings([&Results](const FMetaSoundPageSettings& PageSettings)
+	{
+		Results.Add(PageSettings.Name);
+	});
+
+	return Results;
+}
+
+void UE::MetaSoundToolset::Library::SetBuildPage(UMetaSoundBuilderBase* Builder, const FGuid& PageId,
+	EMetaSoundBuilderResult& OutResult)
+{
+	OutResult = EMetaSoundBuilderResult::Failed;
+	if (!Builder)
+	{
+		return;
+	}
+
+	// SetFocusedPageInternal leaves bSuccess false when the page already matches, reporting a no-op
+	// as failure. Answer it here.
+	if (Builder->GetConstBuilder().GetBuildPageID() == PageId)
+	{
+		OutResult = AssetCarriesPage(Builder, PageId)
+			? EMetaSoundBuilderResult::Succeeded
+			: EMetaSoundBuilderResult::Failed;
+		return;
+	}
+
+	UMetaSoundEditorSubsystem* EditorSubsystem = GEditor
+		? GEditor->GetEditorSubsystem<UMetaSoundEditorSubsystem>() : nullptr;
+	if (!EditorSubsystem)
+	{
+		return;
+	}
+
+	// Via the editor subsystem, not DocBuilder.SetBuildPageID: it Modify()s builder, asset and any
+	// open Ed graph inside a transaction, then re-registers. A raw SetBuildPageID does none of that.
+	constexpr bool bOpenEditor = false;
+	constexpr bool bPostTransaction = true;
+	if (EditorSubsystem->SetFocusedPage(*Builder, PageId, bOpenEditor, bPostTransaction))
+	{
+		OutResult = EMetaSoundBuilderResult::Succeeded;
+	}
+}
+
+TArray<UE::MetaSoundToolset::FMetaSoundDefaultInfo> UE::MetaSoundToolset::Library::GetGraphInputDefaults(
+	UMetaSoundBuilderBase* Builder, const FGuid& PageId)
+{
+	TArray<FMetaSoundDefaultInfo> Results;
+	if (!Builder)
+	{
+		return Results;
+	}
+
+	const FMetasoundFrontendDocument& Document = Builder->GetConstBuilder().GetConstDocumentChecked();
+	const TArray<FMetasoundFrontendClassInput>& Inputs = Document.RootGraph.GetDefaultInterface().Inputs;
+	Results.Reserve(Inputs.Num());
+	for (const FMetasoundFrontendClassInput& Input : Inputs)
+	{
+		const FMetasoundFrontendLiteral* Literal = Input.FindConstDefault(PageId);
+		if (!Literal)
+		{
+			continue;
+		}
+
+		FMetaSoundDefaultInfo Entry;
+		Entry.Pin = Input.Name;
+		Entry.Page = GetPageName(PageId);
+		Entry.Value = GetLiteralValueString(*Literal);
+		Entry.ValueType = GetLiteralType(*Literal);
+		Results.Add(MoveTemp(Entry));
+	}
+
+	return Results;
+}
+
+void UE::MetaSoundToolset::Library::AddGraphPage(UMetaSoundBuilderBase* Builder, const FGuid& PageId,
+	bool bDuplicateLastGraph, bool bSetAsBuildGraph, EMetaSoundBuilderResult& OutResult)
+{
+	OutResult = EMetaSoundBuilderResult::Failed;
+	if (!Builder)
+	{
+		return;
+	}
+
+	// An arbitrary GUID would materialize a page the editor and cooker cannot reason about: no
+	// name, no targeting rules.
+	const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+	if (!Settings || !Settings->FindPageSettings(PageId))
+	{
+		return;
+	}
+
+	// FMetasoundFrontendGraphClass::AddGraphPage checkf-crashes when the page already exists.
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	if (DocBuilder.GetConstDocumentChecked().RootGraph.ContainsGraphPage(PageId))
+	{
+		return;
+	}
+
+	// Added untargeted even when the caller wants it targeted: the engine's bSetAsBuildGraph switches
+	// via a raw SetBuildPageID. Switching through SetBuildPage below keeps every page move undoable.
+	constexpr bool bSetAsBuildGraphViaEngine = false;
+	DocBuilder.AddGraphPage(PageId, bDuplicateLastGraph, bSetAsBuildGraphViaEngine);
+
+	if (bSetAsBuildGraph)
+	{
+		SetBuildPage(Builder, PageId, OutResult);
+		return;
+	}
+
+	OutResult = EMetaSoundBuilderResult::Succeeded;
+}
+
+void UE::MetaSoundToolset::Library::RemoveGraphPage(UMetaSoundBuilderBase* Builder, const FGuid& PageId,
+	EMetaSoundBuilderResult& OutResult)
+{
+	OutResult = EMetaSoundBuilderResult::Failed;
+	if (!Builder)
+	{
+		return;
+	}
+
+	// RemoveGraphPage returns true after dropping the Default page but leaves AdjacentPageID
+	// invalid, which then fires an ensureAlways in SetBuildPageID.
+	if (PageId == Metasound::Frontend::DefaultPageID)
+	{
+		return;
+	}
+
+	// Returns false on an unknown page. When the removed page is the active build page, the engine
+	// swaps the build page to an adjacent entry before returning.
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	if (DocBuilder.RemoveGraphPage(PageId))
+	{
+		OutResult = EMetaSoundBuilderResult::Succeeded;
+	}
+}
+
+void UE::MetaSoundToolset::Library::SetGraphInputDefaultOnPage(
+	UMetaSoundBuilderBase* Builder, FName InputName, const FMetasoundFrontendLiteral& Default,
+	const FGuid& PageId, EMetaSoundBuilderResult& OutResult)
+{
+	OutResult = EMetaSoundBuilderResult::Failed;
+	if (!Builder)
+	{
+		return;
+	}
+
+	// Without this check SetGraphInputDefault would allocate a default against a page the asset
+	// does not carry, which is then never read back.
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	if (!DocBuilder.GetConstDocumentChecked().RootGraph.ContainsGraphPage(PageId))
+	{
+		return;
+	}
+
+	if (DocBuilder.SetGraphInputDefault(InputName, Default, &PageId))
+	{
+		OutResult = EMetaSoundBuilderResult::Succeeded;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Values
+// ---------------------------------------------------------------------------
+
+bool UE::MetaSoundToolset::Library::AreLiteralsEqual(const FMetasoundFrontendLiteral& A,
+	const FMetasoundFrontendLiteral& B)
+{
+	return A.IsEqual(B);
+}
+
+FString UE::MetaSoundToolset::Library::GetLiteralValueString(const FMetasoundFrontendLiteral& Literal)
+{
+	using namespace Metasound;
+
+	// Arrays as JSON because a bare rendering cannot express them unambiguously; scalars bare,
+	// matching what a caller writes, so a read value can be written straight back.
+	auto SerializeArray = [](const TArray<TSharedPtr<FJsonValue>>& Items)
+	{
+		FString Json;
+		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+		FJsonSerializer::Serialize(Items, Writer);
+		return Json;
+	};
+
+	switch (static_cast<ELiteralType>(Literal.GetType()))
+	{
+		case ELiteralType::Boolean:
+		{
+			bool Parsed = false;
+			return Literal.TryGet(Parsed) ? (Parsed ? TEXT("true") : TEXT("false")) : FString();
+		}
+		case ELiteralType::Integer:
+		{
+			int32 Parsed = 0;
+			return Literal.TryGet(Parsed) ? LexToString(Parsed) : FString();
+		}
+		case ELiteralType::Float:
+		{
+			float Parsed = 0.0f;
+			return Literal.TryGet(Parsed) ? Private::FormatFloatRoundTrip(Parsed) : FString();
+		}
+		case ELiteralType::String:
+		{
+			FString Parsed;
+			return Literal.TryGet(Parsed) ? Parsed : FString();
+		}
+		case ELiteralType::UObjectProxy:
+		{
+			// An object literal legitimately holds null — an unset WaveAsset pin, for instance — and
+			// that reads as empty, the same string that clears one.
+			UObject* Parsed = nullptr;
+			return (Literal.TryGet(Parsed) && Parsed) ? Parsed->GetPathName() : FString();
+		}
+		case ELiteralType::BooleanArray:
+		{
+			TArray<bool> Parsed;
+			if (!Literal.TryGet(Parsed))
+			{
+				return FString();
+			}
+			TArray<TSharedPtr<FJsonValue>> Items;
+			for (bool Item : Parsed)
+			{
+				Items.Add(MakeShared<FJsonValueBoolean>(Item));
+			}
+			return SerializeArray(Items);
+		}
+		case ELiteralType::IntegerArray:
+		{
+			TArray<int32> Parsed;
+			if (!Literal.TryGet(Parsed))
+			{
+				return FString();
+			}
+			TArray<TSharedPtr<FJsonValue>> Items;
+			for (int32 Item : Parsed)
+			{
+				Items.Add(MakeShared<FJsonValueNumber>(Item));
+			}
+			return SerializeArray(Items);
+		}
+		case ELiteralType::FloatArray:
+		{
+			TArray<float> Parsed;
+			if (!Literal.TryGet(Parsed))
+			{
+				return FString();
+			}
+			// Hand-built rather than routed through FJsonValueNumber, which stores a double: widening
+			// each float first renders 0.1f as 0.10000000149011612.
+			TArray<FString> Items;
+			Items.Reserve(Parsed.Num());
+			for (float Item : Parsed)
+			{
+				Items.Add(Private::FormatFloatRoundTrip(Item));
+			}
+			return FString::Printf(TEXT("[%s]"), *FString::Join(Items, TEXT(", ")));
+		}
+		case ELiteralType::StringArray:
+		{
+			TArray<FString> Parsed;
+			if (!Literal.TryGet(Parsed))
+			{
+				return FString();
+			}
+			TArray<TSharedPtr<FJsonValue>> Items;
+			for (const FString& Item : Parsed)
+			{
+				Items.Add(MakeShared<FJsonValueString>(Item));
+			}
+			return SerializeArray(Items);
+		}
+		case ELiteralType::UObjectProxyArray:
+		{
+			TArray<UObject*> Parsed;
+			if (!Literal.TryGet(Parsed))
+			{
+				return FString();
+			}
+			TArray<TSharedPtr<FJsonValue>> Items;
+			for (UObject* Item : Parsed)
+			{
+				Items.Add(MakeShared<FJsonValueString>(Item ? Item->GetPathName() : FString()));
+			}
+			return SerializeArray(Items);
+		}
+		default:
+			// None, NoneArray and Invalid all mean "carries no value".
+			return FString();
+	}
+}
+
+EMetasoundFrontendLiteralType UE::MetaSoundToolset::Library::GetLiteralType(
+	const FMetasoundFrontendLiteral& Literal)
+{
+	return Literal.GetType();
+}
+
+// ---------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------
+
+bool UE::MetaSoundToolset::Library::LayoutGraph(UMetaSoundBuilderBase* Builder, int32& OutNodesPositioned)
+{
+	OutNodesPositioned = 0;
+	if (!Builder)
+	{
+		return false;
+	}
+
+	return Private::LayoutGraphImpl(Builder, OutNodesPositioned);
+}
+
+bool UE::MetaSoundToolset::Library::PlaceUnpositionedNodes(UMetaSoundBuilderBase* Builder)
+{
+	if (!Builder)
+	{
+		return false;
+	}
+
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	const FMetasoundFrontendGraph* GraphPtr = Private::FindActivePageGraph(DocBuilder);
+	if (!GraphPtr)
+	{
+		return false;
+	}
+
+	// The editor draws a node at roughly HeaderPx + max(inputs, outputs) * PinPx. Stacking by a
+	// fixed pitch instead is what makes the engine's own InitNodeLocations overlap: its slots are
+	// 120 apart and a node with six pins is nearer 220.
+	//
+	// PinPx is 35 rather than the 30 LayoutGraphImpl uses because rows carrying a widget - a Type
+	// dropdown, say - are taller than a plain pin, and 30 measured about 40 short on an 8-pin
+	// oscillator. The gap on top of that was chosen by eye against a real graph: 40 left the nodes
+	// visibly touching. Both are estimates of what Slate renders, which the document cannot know.
+	constexpr double HeaderPx = 40.0;
+	constexpr double PinPx = 35.0;
+	constexpr double GapPx = 100.0;
+
+	auto NodeHeight = [](const FMetasoundFrontendNode& Node)
+	{
+		const int32 PinCount = FMath::Max(Node.Interface.Inputs.Num(), Node.Interface.Outputs.Num());
+		return HeaderPx + PinCount * PinPx;
+	};
+
+	// Keyed by ID rather than pointer: SetNodeLocation below mutates the nodes being iterated.
+	TArray<TPair<FGuid, double>> Unpositioned;
+	bool bAnyPositioned = false;
+	double LeftX = 0.0;
+	double BottomY = 0.0;
+
+	for (const FMetasoundFrontendNode& Node : GraphPtr->Nodes)
+	{
+		if (Node.Style.Display.Locations.IsEmpty())
+		{
+			Unpositioned.Emplace(Node.GetID(), NodeHeight(Node));
+			continue;
+		}
+
+		const FVector2D Location = Node.Style.Display.Locations.CreateConstIterator()->Value;
+		LeftX = bAnyPositioned ? FMath::Min(LeftX, Location.X) : Location.X;
+		BottomY = bAnyPositioned ? FMath::Max(BottomY, Location.Y + NodeHeight(Node))
+								 : Location.Y + NodeHeight(Node);
+		bAnyPositioned = true;
+	}
+
+	if (Unpositioned.IsEmpty())
+	{
+		return false;
+	}
+
+	// Nothing placed yet, so there is no arrangement to preserve and nothing to collide with. The
+	// engine's column layout is the better first arrangement, and it is what the new-asset path
+	// already uses, so a graph built from scratch keeps looking exactly as it does today.
+	if (!bAnyPositioned)
+	{
+		Builder->InitNodeLocations();
+		return true;
+	}
+
+	double NextY = BottomY + GapPx;
+	for (const TPair<FGuid, double>& Entry : Unpositioned)
+	{
+		DocBuilder.SetNodeLocation(Entry.Key, FVector2D(LeftX, NextY));
+		NextY += Entry.Value + GapPx;
+	}
+
+	return true;
+}
+
+TOptional<FVector2D> UE::MetaSoundToolset::Library::GetNodeLocation(UMetaSoundBuilderBase* Builder,
+	const FMetaSoundNodeHandle& Node)
+{
+	if (!Builder)
+	{
+		return {};
+	}
+
+	// Read from the active page, which is where LayoutGraph and InitNodeLocations write.
+	const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+	const FMetasoundFrontendGraph* GraphPtr = Private::FindActivePageGraph(DocBuilder);
+	if (!GraphPtr)
+	{
+		return {};
+	}
+
+	for (const FMetasoundFrontendNode& PageNode : GraphPtr->Nodes)
+	{
+		if (PageNode.GetID() == Node.NodeID)
+		{
+			if (PageNode.Style.Display.Locations.IsEmpty())
+			{
+				return {};
+			}
+
+			// Keyed by a per-view LocationGuid. The editor draws one node per entry and every writer
+			// in this plugin keeps a single entry, so the first is the node's position.
+			return PageNode.Style.Display.Locations.CreateConstIterator()->Value;
+		}
+	}
+
+	return {};
+}
+
+bool UE::MetaSoundToolset::Library::RefreshEditorGraph(UMetaSoundBuilderBase* Builder)
+{
+	if (!Builder || !GEditor)
+	{
+		return false;
+	}
+
+	UObject* OwningAsset = Builder->GetBuilder().GetMetasoundAsset().GetOwningAsset();
+	if (!OwningAsset)
+	{
+		return false;
+	}
+
+	// Null until an asset editor opens and builds one, which is the only case with a view to sync.
+	if (!Builder->GetBuilder().GetMetasoundAsset().GetGraph())
+	{
+		return false;
+	}
+
+	UMetaSoundEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMetaSoundEditorSubsystem>();
+	if (!EditorSubsystem)
+	{
+		return false;
+	}
+
+	constexpr bool bForceViewSynchronization = true;
+	EditorSubsystem->RegisterGraphWithFrontend(*OwningAsset, bForceViewSynchronization);
+	return true;
+}
+
+int32 UE::MetaSoundToolset::Library::GetEditorGraphNodeCount(UMetaSoundBuilderBase* Builder)
+{
+	if (!Builder)
+	{
+		return INDEX_NONE;
+	}
+
+	const UEdGraph* Graph = Builder->GetBuilder().GetMetasoundAsset().GetGraph();
+	return Graph ? Graph->Nodes.Num() : INDEX_NONE;
+}
