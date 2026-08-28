@@ -206,10 +206,11 @@ void USelectModifiersTool::InitializeDefaultTarget()
 	// The target isn't persisted across activations (TransientToolProperty), so this normally runs every time.
 	if (!Properties->TargetMeshPartition)
 	{
-		for (TActorIterator<MeshPartition::AMeshPartition> ActorIt(World); ActorIt; ++ActorIt)
+		TActorIterator<MeshPartition::AMeshPartition> ActorIt(World);
+
+		if (ActorIt)
 		{
 			Properties->TargetMeshPartition = *ActorIt;
-			break;
 		}
 	}
 
