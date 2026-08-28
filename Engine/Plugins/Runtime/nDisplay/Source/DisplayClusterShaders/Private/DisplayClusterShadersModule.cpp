@@ -3,10 +3,12 @@
 #include "DisplayClusterShadersModule.h"
 
 #include "ShaderCore.h"
+#include "ScreenPass.h"
 
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 
+#include "Shaders/DisplayClusterShadersFrameStats.h"
 #include "Shaders/DisplayClusterShadersGenerateMips.h"
 #include "Shaders/DisplayClusterShadersMedia.h"
 #include "Shaders/DisplayClusterShadersOverlay.h"
@@ -85,6 +87,11 @@ void FDisplayClusterShadersModule::AddDrawOverlayPass(FRDGBuilder& GraphBuilder,
 void FDisplayClusterShadersModule::AddTransformTexturePass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_TransformTexture& Parameters) const
 {
 	FDisplayClusterShadersTransformTexture::AddTransformTexturePass(GraphBuilder, Parameters);
+}
+
+FScreenPassTexture FDisplayClusterShadersModule::PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, uint32 EncodedTimecode) const
+{
+	return FDisplayClusterShadersFrameStats::PostProcessPassAfterTonemap_RenderThread(GraphBuilder, View, Inputs, EncodedTimecode);
 }
 
 TSharedRef<IDisplayClusterShadersTextureUtils> FDisplayClusterShadersModule::CreateTextureUtils_RenderThread(FRHICommandListImmediate& RHICmdList) const

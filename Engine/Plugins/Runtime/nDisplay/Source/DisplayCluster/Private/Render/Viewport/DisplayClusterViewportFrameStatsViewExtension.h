@@ -37,6 +37,7 @@ private:
 
 private:
 
-	// Encoded timecode
-	uint32 EncodedTimecode_RenderThread;
+	// Timecode packed as 0xHHMMSSFF, one byte per component (hours, minutes, seconds, frames).
+	// Updated on the render thread from BeginRenderViewFamily().
+	uint32 EncodedTimecode_RenderThread = 0;
 };

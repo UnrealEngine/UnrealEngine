@@ -17,6 +17,10 @@ class IDisplayClusterShadersTextureUtils;
 class FSceneInterface;
 class FRDGBuilder;
 class FRenderTarget;
+class FSceneView;
+
+struct FPostProcessMaterialInputs;
+struct FScreenPassTexture;
 
 struct FDisplayClusterShaderParameters_GenerateMips;
 struct FDisplayClusterShaderParameters_MediaPQ;
@@ -172,8 +176,21 @@ public:
 	virtual void AddTransformTexturePass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_TransformTexture& Parameters) const = 0;
 
 	/**
+	* Composites the frame stats (timecode and frame number) on top of the scene color, right after the tonemapper.
+	* Used by FDisplayClusterViewportFrameStatsViewExtension from its post-processing pass callback.
+	*
+	* @param GraphBuilder    - RDG builder
+	* @param View            - View being post-processed
+	* @param Inputs          - Post-process material inputs, provide the scene color and the optional override output
+	* @param EncodedTimecode - Timecode packed as 0xHHMMSSFF, one byte per component (hours, minutes, seconds, frames)
+	*
+	* @return - the output texture with the frame stats composited on top
+	*/
+	virtual FScreenPassTexture PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, uint32 EncodedTimecode) const = 0;
+
+	/**
 	* Return new instance of the resource utils.
-	* 
+	*
 	* @param RHICmdList   - RHI API
 	*/
 	virtual TSharedRef<IDisplayClusterShadersTextureUtils> CreateTextureUtils_RenderThread(FRHICommandListImmediate& RHICmdList) const = 0;
