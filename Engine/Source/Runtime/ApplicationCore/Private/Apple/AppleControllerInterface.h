@@ -125,6 +125,8 @@ protected:
 	
 	void SignalEvent(EAppleControllerEventType InEventType, GCController* InController);
 
+	void SetUseAbsoluteDpadValues(bool bInUseAbsoluteDpadValues);
+
 	struct FUserController;
 
 private:
@@ -135,6 +137,8 @@ private:
 	void SetCurrentController(GCController* Controller);
 
 	void CaptureControllerState(const GCController* Controller, uint32 ControllerIndex);
+
+	void ApplyMicroGamepadSettings(uint32 ControllerIndex);
 
 	void InitializeHapticsForController(FUserController& UserController);
 	void TearDownHapticsForController(FUserController& UserController);
@@ -203,6 +207,9 @@ protected:
 
 	// should we allow controllers to send input
 	bool bAllowControllers;
+
+	// does the Siri Remote trackpad report absolute dpad positions rather than a sliding window (tvOS only)
+	bool bUseAbsoluteDpadValues;
 
 	static FString HardwareDeviceIdentifier_DefaultGamepad;
 };

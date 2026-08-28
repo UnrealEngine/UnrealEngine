@@ -59,7 +59,6 @@ void FIOSInputInterface::MapKeyboardModifierKeys()
 
 FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
 	: FAppleControllerInterface( InMessageHandler )
-	, bAllowRemoteRotation(false)
 	, bGameSupportsMultipleActiveControllers(false)
     , LastHapticValue(0.0f)
 	, KeyboardController(MakeShared<FAppleKeyboardController>(InMessageHandler, FAppleKeyboardController::EInitFlags::GCKeyboardKeyHandlerDisabled))
@@ -77,7 +76,10 @@ FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMes
     GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bDisableMotionData"), bPauseMotion, GEngineIni);
     
     GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bGameSupportsMultipleActiveControllers"), bGameSupportsMultipleActiveControllers, GEngineIni);
-    GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bAllowRemoteRotation"), bAllowRemoteRotation, GEngineIni);
+    bool bConfigUseAbsoluteDpadValues = false;
+    GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bUseAbsoluteDpadValues"), bConfigUseAbsoluteDpadValues, GEngineIni);
+    SetUseAbsoluteDpadValues(bConfigUseAbsoluteDpadValues);
+
     GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bAllowControllers"), bAllowControllers, GEngineIni);
     GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bControllersBlockDeviceFeedback"), bControllersBlockDeviceFeedback, GEngineIni);
     

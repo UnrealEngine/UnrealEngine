@@ -8,6 +8,7 @@
 #include "Misc/ScopeLock.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/InputDeviceRegistry.h"
+#include "Templates/UnrealTemplate.h"
 
 DEFINE_LOG_CATEGORY(LogAppleController);
 
@@ -101,6 +102,7 @@ TSharedRef< FAppleControllerInterface > FAppleControllerInterface::Create(  cons
 FAppleControllerInterface::FAppleControllerInterface( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
 	: MessageHandler( InMessageHandler )
 	, bAllowControllers(true)
+	, bUseAbsoluteDpadValues(false)
 {
 	if(!IS_PROGRAM)
 	{
@@ -264,6 +266,7 @@ void FAppleControllerInterface::SetControllerType(uint32 ControllerIndex)
 	else if (Controller.microGamepad != nil)
 	{
 		Controllers[ControllerIndex].ControllerType = ControllerType::SiriRemote;
+		ApplyMicroGamepadSettings(ControllerIndex);
 	}
 	else
 	{
@@ -298,6 +301,30 @@ FName FAppleControllerInterface::GetControllerTypeName(const ControllerType InCo
 	}
 
 	return ControllerTypeName;
+}
+
+void FAppleControllerInterface::SetUseAbsoluteDpadValues(bool bInUseAbsoluteDpadValues)
+{
+	bUseAbsoluteDpadValues = bInUseAbsoluteDpadValues;
+
+	for (int32 ControllerIndex = 0; ControllerIndex < UE_ARRAY_COUNT(Controllers); ControllerIndex++)
+	{
+		if (Controllers[ControllerIndex].ControllerType == ControllerType::SiriRemote)
+		{
+			ApplyMicroGamepadSettings(ControllerIndex);
+		}
+	}
+}
+
+void FAppleControllerInterface::ApplyMicroGamepadSettings(uint32 ControllerIndex)
+{
+#if PLATFORM_TVOS
+	GCMicroGamepad* MicroGamepad = Controllers[ControllerIndex].Controller.microGamepad;
+	if (MicroGamepad != nil)
+	{
+		MicroGamepad.reportsAbsoluteDpadValues = bUseAbsoluteDpadValues ? YES : NO;
+	}
+#endif
 }
 
 void FAppleControllerInterface::SetCurrentController(GCController* Controller)
@@ -559,6 +586,9 @@ void FAppleControllerInterface::SendControllerEvents()
 {
 	@autoreleasepool
 	{
+
+	Swap(CurrentButtonIndex, PrevButtonIndex);
+
 	for(int32 i = 0; i < UE_ARRAY_COUNT(Controllers); ++i)
 	{
 		FUserController& Controller = Controllers[i];
@@ -580,10 +610,6 @@ void FAppleControllerInterface::SendControllerEvents()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FInputDeviceScope InputScope(nullptr, GetControllerTypeName(Controller.ControllerType), DeviceId.GetId(), HardwareDeviceIdentifier_DefaultGamepad);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		uint32 ButtonIndex = PrevButtonIndex;	
-		PrevButtonIndex = CurrentButtonIndex;
-		CurrentButtonIndex = ButtonIndex;
 
 		CaptureControllerState(ControllerImpl, i);
 
@@ -817,7 +843,7 @@ void FAppleControllerInterface::HandleAnalogGamepad(const FGamepadKeyNames::Type
 			if ((UEAxis == FGamepadKeyNames::LeftAnalogX) || (UEAxis == FGamepadKeyNames::LeftAnalogY))
 			{
 				float CurrentValue = CurrentState.Find(UEAxis)->AxisValue;
-				float PrevValue = CurrentState.Find(UEAxis)->AxisValue;
+				float PrevValue = PrevState.Find(UEAxis)->AxisValue;
 				if ((CurrentValue != PrevValue) || (CurrentValue < -RepeatDeadzone || CurrentValue > RepeatDeadzone))
 				{
 					AxisValue = CurrentValue;

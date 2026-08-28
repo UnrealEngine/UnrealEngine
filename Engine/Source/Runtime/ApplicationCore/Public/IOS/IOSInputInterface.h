@@ -196,9 +196,6 @@ private:
 
 	void ProcessGestures(uint32 ControllerId, const TArray<GestureInput>& InGestureInputStack);
 	
-	// can the remote be rotated to landscape
-	bool bAllowRemoteRotation;
-
 	// can the game handle multiple gamepads at the same time (siri remote is a gamepad) ?
 	bool bGameSupportsMultipleActiveControllers;
 
