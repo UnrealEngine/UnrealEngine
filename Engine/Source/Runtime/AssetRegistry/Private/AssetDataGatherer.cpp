@@ -6534,14 +6534,22 @@ void FFileReadScheduler::ProcessReadContexts(TArray<TUniquePtr<UE::AssetDataGath
 			};
 
 		if (!bIsPhysicalPlatformFile)
-		{		
-			PackageReader.OpenPackageFile(ReadContext->AssetFileData.LongPackageName, 
-				ReadContext->AssetFileData.LocalAbsPath, &OpenPackageResult);
+		{
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataGatherer::ReadDirectoryAssetFiles_OpenPackageFile);
+				PackageReader.OpenPackageFile(ReadContext->AssetFileData.LongPackageName,
+					ReadContext->AssetFileData.LocalAbsPath, &OpenPackageResult);
+			}
+			TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataGatherer::ReadDirectoryAssetFiles_ProcessPackageFile);
 			ProcessPackageFile(PackageReader, OpenPackageResult, ReadContext);
 		}
 		else if(Loader->OpenFile(*ReadContext->AssetFileData.LocalAbsPath))
 		{
-			PackageReader.OpenPackageFile(Loader, ReadContext->AssetFileData.LongPackageName, &OpenPackageResult);
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataGatherer::ReadDirectoryAssetFiles_OpenPackageFile_PhysicalFile);
+				PackageReader.OpenPackageFile(Loader, ReadContext->AssetFileData.LongPackageName, &OpenPackageResult);
+			}
+			TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataGatherer::ReadDirectoryAssetFiles_ProcessPackageFile_PhysicalFile);
 			ProcessPackageFile(PackageReader, OpenPackageResult, ReadContext);
 			Loader->Close();
 		}
