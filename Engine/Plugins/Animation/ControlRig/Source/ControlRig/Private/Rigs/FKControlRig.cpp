@@ -544,7 +544,6 @@ void UFKControlRig::CreateRigElements(const FReferenceSkeleton& InReferenceSkele
 		Hierarchy->SetMaxNameLength(MaxElementName);
 
 		TGuardValue<bool> DisableNotificationsGuard(Hierarchy->GetSuspendNotificationsFlag(), true);
-		FRigHierarchySkipNameSanitization SkipNameSanitization(Hierarchy);
 		FRigHierarchySkipNameCheck SkipNameCheck(Hierarchy);
 		FRigHierarchySkipDisplayNameCheck SkipDisplayNameCheck(Hierarchy);
 
