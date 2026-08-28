@@ -9,6 +9,7 @@
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Sanitize.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
+#include "Logging/StructuredLog.h"
 
 namespace UE::UAF
 {
@@ -128,6 +129,16 @@ namespace UE::UAF
 					// B is empty, initialize it with the same space as A
 					check(InputRefB.IsMutable());
 					InputRefB.GetMutable().InitWithValueSpace(InputA.GetValueSpace());
+				}
+				// Neither inputs are empty, verify both are in the same space otherwise return an empty pose
+				else if (InputA.GetValueSpace() != InputB.GetValueSpace())
+				{
+					FPoseValueBundleStack EmptyBundle(AnimOpEvaluationContext.GetNamedSet());
+					Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
+					UE_LOGFMT(LogAnimation, Error,
+						"FUAFBlendTwoPerValueAnimOp::EvaluateValues: Inputs do not share the same space. Input A [{0}] - Input B [{1}]. Returning a ref pose instead.",
+						InputA.GetValueSpace().ToString(), InputB.GetValueSpace().ToString());
+					return;
 				}
 			}
 
