@@ -32,4 +32,9 @@ public class NetworkCacheStores : ModuleRules
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
+
+	protected override void PrepareModuleForSelectiveTests()
+	{
+		Target.InnerTestTargetRules.ExclusiveTestModuleNames.Add("DerivedDataCache");
+	}
 }

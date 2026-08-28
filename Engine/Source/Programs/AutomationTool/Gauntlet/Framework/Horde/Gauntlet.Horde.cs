@@ -158,6 +158,15 @@ namespace Gauntlet
 		}
 
 		/// <summary>
+		/// Clear any step message that has been set. This is useful in the case of re-running tests for example.
+		/// </summary>
+		public static void ClearStepMessage()
+		{
+			curStepMessage = curStepSeverity = curStepColor = null;
+			bStepMessageFound = false;
+		}
+
+		/// <summary>
 		/// Labels a test as being invalid, and provides reason why to the summary report, with a concise message to also be shown in step view. This should ONLY
 		/// be used right before an exception is thrown. If it is being used outside of a currently running test (as in, the test is actively ticking), you want to set
 		/// bGenerateSummary to true

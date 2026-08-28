@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using AutomationTool;
 using EpicGames.Core;
@@ -87,6 +87,8 @@ namespace LowLevelTests
 			{
 				throw new AutomationException("Node already has a null LowLevelTestsApp, was IsReadyToStart called?");
 			}
+
+			Gauntlet.Horde.ClearStepMessage();
 
 			ArtifactPath = Path.Join(Context.Options.LogDir, Context.Options.TestApp);
 			Log.Info("LowLevelTestNode.StartTest Creating artifacts path at {0}", ArtifactPath);
@@ -321,9 +323,23 @@ namespace LowLevelTests
 							ExitReason = $"Tests failed according to {ReportType} report";
 						}
 
-						MinimalHordeReportGenerator ReportGenerator = new MinimalHordeReportGenerator(MakeRoleReportData());
-						SessionReport = ReportGenerator.GenerateReport(Context.Options.HordeTestDataKey, this, ReportPath, null);
-						ReportGenerator.SubmitToHorde(SessionReport, Name, string.Empty, Context.Options.HordeTestDataKey);
+						if (LowLevelTestsJsonTestDataParser.IsValid)
+						{
+							MinimalHordeReportGenerator ReportGenerator = new MinimalHordeReportGenerator(MakeRoleReportData());
+							SessionReport = ReportGenerator.GenerateReport(Context.Options.HordeTestDataKey, this, ReportPath, null);
+							ReportGenerator.SubmitToHorde(SessionReport, Name, string.Empty, Context.Options.HordeTestDataKey);
+						}
+						else
+						{
+							if (ExitCode != 0)
+							{
+								Log.Error("Test report is invalid and exit code was non zero, check for any interruptions.");
+							}
+							else
+							{
+								Log.Warning("Tests exit with 0 error code but test report is invalid, check report contents.");
+							}
+						}
 					}
 					else
 					{
