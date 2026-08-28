@@ -52,7 +52,7 @@ namespace UE::AIAssistant
 		AIAssistantTest::Flags)
 
 		FRecordedHandlers Handlers;
-		TOptional<TPromise<TValueOrError<FString, FString>>> ToolPromise;
+		TPromise<TValueOrError<FString, FString>> ToolPromise;
 		bool bToolPromiseSettled = false;
 
 		TFuture<TValueOrError<void, FString>> Run(float BlockingWindowSeconds = WindowSeconds);
@@ -68,7 +68,7 @@ namespace UE::AIAssistant
 		float BlockingWindowSeconds)
 	{
 		return FBackgroundableToolCall::Run(
-			ToolPromise->GetFuture(), BlockingWindowSeconds,
+			ToolPromise.GetFuture(), BlockingWindowSeconds,
 			Handlers.OnWindowExpired(), Handlers.OnToolSettled());
 	}
 
@@ -76,7 +76,7 @@ namespace UE::AIAssistant
 		TValueOrError<FString, FString>&& ToolResult)
 	{
 		bToolPromiseSettled = true;
-		ToolPromise->SetValue(MoveTemp(ToolResult));
+		ToolPromise.SetValue(MoveTemp(ToolResult));
 	}
 
 	void FAIAssistantBackgroundableToolCallSpec::Define()
@@ -84,7 +84,7 @@ namespace UE::AIAssistant
 		BeforeEach([this]
 		{
 			Handlers = FRecordedHandlers();
-			ToolPromise.Emplace();
+			ToolPromise = TPromise<TValueOrError<FString, FString>>();
 			bToolPromiseSettled = false;
 		});
 
@@ -94,7 +94,6 @@ namespace UE::AIAssistant
 			{
 				SettleTool(MakeError(FString(TEXT("cancelled"))));
 			}
-			ToolPromise.Reset();
 		});
 
 		It(TEXT("keeps the call blocking until the configured window elapses"), [this]
