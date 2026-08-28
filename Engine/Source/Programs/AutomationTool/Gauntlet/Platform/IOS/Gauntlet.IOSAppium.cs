@@ -101,6 +101,11 @@ namespace Gauntlet
 			public int WdaPort { get; set; } = 8100;
 
 			/// <summary>
+			/// Delay in ms after WDA/Appium are confirmed ready before launching the app under test.
+			/// </summary>
+			public int WdaSettleDelayMs { get; set; } = 5000;
+
+			/// <summary>
 			/// Builds capabilities for the WebDriver session. On devicectl-managed devices, WDA has already
 			/// been launched by Gauntlet itself (see <see cref="AppiumContainer.Start"/>) and Appium is told
 			/// about it via webDriverAgentUrl so it connects directly instead of trying to build/launch/
@@ -444,6 +449,15 @@ namespace Gauntlet
 				{
 					throw new DeviceException($"Failed to start Appium and create WebDriver after {MaxRetries} attempts: {lastException?.Message}");
 				}
+			}
+
+			// Give WDA's XCTest runner a moment to settle before the caller launches the app under test on
+			// the same device. Launching immediately back-to-back has previously crashed the app on startup
+			// (SIGSEGV) early in engine init - see AppiumConfig.WdaSettleDelayMs.
+			if (TargetDeviceIOS.UseDeviceCtl && AppiumConfig.WdaSettleDelayMs > 0)
+			{
+				Log.Info("Waiting {0}ms for WebDriverAgent to settle before launching {1} on {2}...", AppiumConfig.WdaSettleDelayMs, PackageName, UUID);
+				Thread.Sleep(AppiumConfig.WdaSettleDelayMs);
 			}
 		}
 
