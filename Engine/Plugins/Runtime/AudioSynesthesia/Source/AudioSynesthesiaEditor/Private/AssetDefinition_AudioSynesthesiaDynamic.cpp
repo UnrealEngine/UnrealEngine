@@ -39,7 +39,7 @@ TSoftClassPtr<UObject> UAssetDefinition_AudioSynesthesiaDynamic::GetAssetClass()
 
 void UAssetDefinition_AudioSynesthesiaDynamic::Initialize(TSubclassOf<UAudioAnalyzerAssetBase> InClass)
 {
-	SynesthesiaCDO = TStrongObjectPtr(InClass->GetDefaultObject<UAudioAnalyzerAssetBase>());
+	SynesthesiaCDO = InClass->GetDefaultObject<UAudioAnalyzerAssetBase>();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -92,5 +92,6 @@ public:
 	void Initialize(TSubclassOf<USoundEffectPreset> InClass);
 
 private:
-	TStrongObjectPtr<USoundEffectPreset> EffectPresetCDO;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundEffectPreset> EffectPresetCDO;
 };

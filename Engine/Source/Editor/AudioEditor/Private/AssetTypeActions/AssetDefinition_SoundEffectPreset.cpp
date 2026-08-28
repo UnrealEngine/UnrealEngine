@@ -14,7 +14,7 @@
 
 FText UAssetDefinition_SoundEffectPresetDynamic::GetAssetDisplayName() const
 {
-	if (!EffectPresetCDO.IsValid())
+	if (!IsValid(EffectPresetCDO))
 	{
 		return LOCTEXT("AssetDefinition_SoundEffectPresetDynamic", "Sound Effect Preset Base (Invalid)");
 	}
@@ -34,7 +34,7 @@ FText UAssetDefinition_SoundEffectPresetDynamic::GetAssetDisplayName() const
 
 FLinearColor UAssetDefinition_SoundEffectPresetDynamic::GetAssetColor() const
 {
-	if (!EffectPresetCDO.IsValid())
+	if (!IsValid(EffectPresetCDO))
 	{
 		return FColor::White;
 	}
@@ -44,7 +44,7 @@ FLinearColor UAssetDefinition_SoundEffectPresetDynamic::GetAssetColor() const
 
 TSoftClassPtr<UObject> UAssetDefinition_SoundEffectPresetDynamic::GetAssetClass() const
 {
-	if (!EffectPresetCDO.IsValid())
+	if (!IsValid(EffectPresetCDO))
 	{
 		return USoundEffectPreset::StaticClass();
 	}
@@ -63,7 +63,7 @@ TSoftClassPtr<UObject> UAssetDefinition_SoundEffectPresetDynamic::GetAssetClass(
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_SoundEffectPresetDynamic::GetAssetCategories() const
 {
-	if (!EffectPresetCDO.IsValid() || !EffectPresetCDO->CanFilter())
+	if (!IsValid(EffectPresetCDO) || !EffectPresetCDO->CanFilter())
 	{
 		static const TArray<FAssetCategoryPath> EmptyCategory = TArray<FAssetCategoryPath>();
 		return EmptyCategory;
@@ -137,7 +137,7 @@ EAssetCommandResult UAssetDefinition_SoundEffectPresetDynamic::OpenAssets(const 
 
 void UAssetDefinition_SoundEffectPresetDynamic::Initialize(TSubclassOf<USoundEffectPreset> InClass)
 {
-	EffectPresetCDO = TStrongObjectPtr(InClass->GetDefaultObject<USoundEffectPreset>());
+	EffectPresetCDO = InClass->GetDefaultObject<USoundEffectPreset>();
 }
 
 #undef LOCTEXT_NAMESPACE

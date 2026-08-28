@@ -21,5 +21,6 @@ public:
 	void Initialize(TSubclassOf<UAudioAnalyzerAssetBase> InClass);
 
 private:
-	TStrongObjectPtr<UAudioAnalyzerAssetBase> SynesthesiaCDO;
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioAnalyzerAssetBase> SynesthesiaCDO;
 };
