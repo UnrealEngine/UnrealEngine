@@ -326,20 +326,28 @@ namespace UE::MeshPartition::BuildHelpers
 						return;
 					}
 
-					UE::Geometry::FIndex3i Triangle = InOutMesh.GetTriangle(TriangleID);
+					const UE::Geometry::FIndex3i Triangle = InOutMesh.GetTriangle(TriangleID);
+					const Geometry::FAxisAlignedBox3d TriangleBounds(InTransform.TransformPosition(InOutMesh.GetVertex(Triangle.A)),
+																	 InTransform.TransformPosition(InOutMesh.GetVertex(Triangle.B)),
+																	 InTransform.TransformPosition(InOutMesh.GetVertex(Triangle.C)));
 
-					for (int Index = 0; Index < 3; ++Index)
+					bool bOverlapsAnyBounds = false;
+
+					for (const Geometry::FOrientedBox3d& Bounds : InFilterBounds)
 					{
-						const FVector3d Vertex = InTransform.TransformPosition(InOutMesh.GetVertex(Triangle[Index]));
-						for (const Geometry::FOrientedBox3d& Bounds : InFilterBounds)
+						if (Bounds.Intersects(TriangleBounds))
 						{
-							if ((InFilterMode == MeshPartition::EFilterBoundsMode::Inclusive && !Bounds.Contains(Vertex)) ||
-								(InFilterMode == MeshPartition::EFilterBoundsMode::Exclusive && Bounds.Contains(Vertex)))
-							{
-								OutTrianglesToRemove.Add(TriangleID);
-								return;
-							}
+							bOverlapsAnyBounds = true;
+							break;
 						}
+					}
+
+					const bool bRemoveTriangle = (InFilterMode == MeshPartition::EFilterBoundsMode::Inclusive && !bOverlapsAnyBounds) ||
+												 (InFilterMode == MeshPartition::EFilterBoundsMode::Exclusive && bOverlapsAnyBounds);
+
+					if (bRemoveTriangle)
+					{
+						OutTrianglesToRemove.Add(TriangleID);
 					}
 				});
 			}
@@ -493,7 +501,7 @@ namespace UE::MeshPartition::BuildHelpers
 	{
 		FBlake3 Hasher;
 
-		static FGuid VersionKey(TEXT("545f0a8c-154d-47fd-ad0f-983307ae063a"));
+		static FGuid VersionKey(TEXT("b1d7c0a4-3f52-4a6e-9c18-84e0d5b7f213"));
 		AppendHashPODType(Hasher, VersionKey);
 
 		// Hash the current mesh data type version into the key to ensure swapping mesh types hits different DDC entries.
