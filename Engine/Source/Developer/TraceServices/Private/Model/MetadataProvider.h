@@ -4,6 +4,7 @@
 
 #include "Common/PagedArray.h"
 #include "Common/ProviderLock.h"
+#include "Containers/Map.h"
 #include "TraceServices/Model/MetadataProvider.h"
 
 namespace TraceServices
@@ -161,7 +162,10 @@ private:
 
 	TMap<uint32, FMetadataThread*> Threads;
 
-	TMap<uint32, FMetadataSavedStackInfo> SavedStackMap; // SavedStackId --> (ThreadId, MetadataId)
+	// Use a SparseMap as this can have a lot of entries.
+	TSparseMap<uint32, FMetadataSavedStackInfo> SavedStackMap; // SavedStackId --> (ThreadId, MetadataId)
+
+	uint32 MaxSavedStackId = 0; // highest SavedStackId seen, used to detect restores of never-saved ids
 
 	uint32 MetaScopeErrors = 0; // debug
 	uint32 ClearScopeErrors = 0; // debug
@@ -172,6 +176,7 @@ private:
 	uint64 AllocationEventCount = 0; // debug
 	uint64 AllocationCount = 0; // debug
 	uint64 TotalAllocatedMemory = 0; // debug
+	uint64 EmptySavedStackCount = 0; // debug: saves skipped because the metadata stack was empty
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

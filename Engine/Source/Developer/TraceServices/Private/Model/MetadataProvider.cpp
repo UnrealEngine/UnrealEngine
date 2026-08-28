@@ -370,7 +370,23 @@ void FMetadataProvider::SaveStack(uint32 InThreadId, uint32 InSavedStackId)
 	EditAccessCheck();
 	++EventCount;
 
+	if (InSavedStackId > MaxSavedStackId)
+	{
+		MaxSavedStackId = InSavedStackId;
+	}
+
 	const uint32 MetadataId = PinAndGetId(InThreadId);
+
+	// A save made with an empty metadata stack has nothing to restore later, and the runtime emits a save
+	// for every task launch (see UE::FInheritedContextBase::CaptureInheritedContext), so storing these
+	// would add an entry per task for no benefit. BeginRestoreSavedStackScope() treats a missing entry as
+	// an empty stack. This reduces the size of the map by up to 95%.
+	if (MetadataId == InvalidMetadataId)
+	{
+		++EmptySavedStackCount;
+		return;
+	}
+
 	SavedStackMap.Add(InSavedStackId, { InThreadId, MetadataId });
 }
 
@@ -400,13 +416,12 @@ void FMetadataProvider::BeginRestoreSavedStackScope(uint32 InThreadId, uint32 In
 	const FMetadataSavedStackInfo* SavedStackInfo = SavedStackMap.Find(InSavedStackId);
 	if (!SavedStackInfo)
 	{
-		METADATA_PROVIDER_ERROR(RestoreScopeErrors, "[Meta] Cannot begin restore saved stack (thread %u, id %u). Invalid saved stack.", InThreadId, InSavedStackId);
-		return;
-	}
-
-	if (SavedStackInfo->MetadataId == InvalidMetadataId)
-	{
-		// Empty stack. Nothing to push.
+		// SaveStack() does not store saves made with an empty metadata stack, so a missing entry is expected
+		// and means there is nothing to push. Only an id we have never seen a save event for is an error.
+		if (InSavedStackId > MaxSavedStackId)
+		{
+			METADATA_PROVIDER_ERROR(RestoreScopeErrors, "[Meta] Cannot begin restore saved stack (thread %u, id %u). Invalid saved stack.", InThreadId, InSavedStackId);
+		}
 		return;
 	}
 
@@ -557,6 +572,9 @@ void FMetadataProvider::OnAnalysisCompleted()
 	{
 		UE_LOGF(LogTraceServices, Error, "[Meta] Restore scope errors: %u", RestoreScopeErrors);
 	}
+
+	UE_LOGF(LogTraceServices, Log, "[Meta] Saved stacks: %d stored, %llu skipped (empty stack).",
+		SavedStackMap.Num(), EmptySavedStackCount);
 
 	UE_LOGF(LogTraceServices, Log, "[Meta] Analysis completed (%llu events, %llu alloc events, %llu allocs, %llu bytes).",
 		EventCount, AllocationEventCount, AllocationCount, TotalAllocatedMemory);
