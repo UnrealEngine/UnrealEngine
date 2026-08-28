@@ -2,6 +2,7 @@
 
 #include "PVExporter.h"
 
+#include "EditorSupportDelegates.h"
 #include "IMessageLogListing.h"
 #include "MessageLogModule.h"
 #include "PackagesDialog.h"
@@ -201,7 +202,9 @@ bool FPVExporter::Export()
 	
 	FStaticMeshCompilingManager::Get().FinishAllCompilation();
 	FSkinnedAssetCompilingManager::Get().FinishAllCompilation();
-	
+
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+
 	return !bExportFailed;
 }
 
