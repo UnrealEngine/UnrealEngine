@@ -97,8 +97,12 @@ FPreloader::FPreloader()
 	if (PremadeCanBeEnabled)
 	{
 		// run DelayedInitialize when TaskGraph system is ready
-		OnTaskGraphReady.Emplace(STATS ? EDelayedRegisterRunPhase::StatSystemReady :
-			EDelayedRegisterRunPhase::TaskGraphSystemReady,
+#if STATS
+		constexpr EDelayedRegisterRunPhase DelayedInitializeRunPhase = EDelayedRegisterRunPhase::StatSystemReady;
+#else
+		constexpr EDelayedRegisterRunPhase DelayedInitializeRunPhase = EDelayedRegisterRunPhase::TaskGraphSystemReady;
+#endif
+		OnTaskGraphReady.Emplace(DelayedInitializeRunPhase,
 			[this]()
 			{
 				if (UE::AssetRegistry::Premade::IsEnabled())
