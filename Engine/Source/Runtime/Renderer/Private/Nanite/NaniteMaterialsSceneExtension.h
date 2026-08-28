@@ -131,6 +131,20 @@ private:
 	/** Removes Nanite raster and shading bin information for a primitive from the scene. */
 	void RemoveCachedNaniteMaterialBins(FPrimitiveBinsWriteView& BinsView, FPersistentPrimitiveIndex ScenePrimitiveId, const FPrimitiveSceneInfo* PrimitiveSceneInfo);
 
+#if WITH_EDITOR
+	/**
+	 * Marks primitives whose cached shading bins hold a released material uniform buffer, so the regular bin update
+	 * path re-caches them. A shading pipeline copies the material's uniform buffer as a raw pointer, but the entry is
+	 * only evicted once the last primitive referencing it goes away. Recompiling a material releases that buffer via
+	 * FMaterialRenderProxy::InvalidateUniformExpressionCache without telling us, leaving the entry dangling until an
+	 * unrelated primitive removal happens to clean it up.
+	 *
+	 * Cheap to call every update: it early-outs on FMaterialRenderProxy::GetReleasedUniformBufferSerialNumber() unless
+	 * a buffer has actually been released since the last call. Must be called on the render thread.
+	 */
+	void MarkPrimitivesWithStaleMaterialBins();
+#endif
+
 	enum ETask : uint32
 	{
 		CacheMaterialBinsTask,
@@ -243,6 +257,11 @@ private:
 	// CompletedStaticMeshUpdates transferred into the update's life-cycle by PreSceneUpdate, so PostStaticMeshUpdate can filter on it.
 	FScenePrimitiveData::FDataArrayDirty PrimitivesNeedingBinUpdate;
 	FScenePrimitiveBitArray NaniteRasterBinsRenderCustomDepth;
+
+#if WITH_EDITOR
+	// Value of FMaterialRenderProxy::GetReleasedUniformBufferSerialNumber() that MarkPrimitivesWithStaleMaterialBins last scanned for.
+	uint32 LastReleasedUniformBufferSerialNumber = 0;
+#endif
 };
 
 class FMaterialsSceneExtension::FUpdater : public ISceneExtensionUpdater

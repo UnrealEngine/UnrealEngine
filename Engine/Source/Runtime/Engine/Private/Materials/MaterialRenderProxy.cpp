@@ -561,7 +561,7 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 				*/
 			if (UniformBuffer->GetLayoutPtr() != UniformBufferLayout || *UniformBuffer->GetLayoutPtr() != *UniformBufferLayout)
 			{
-				UniformBuffer = nullptr;
+				ReleaseCachedUniformBuffer(UniformBuffer);
 			}
 #else
 			check(UniformBuffer->GetLayoutPtr() == UniformBufferLayout || *UniformBuffer->GetLayoutPtr() == *UniformBufferLayout);
@@ -729,8 +729,8 @@ void FMaterialRenderProxy::InvalidateUniformExpressionCache(bool bRecreateUnifor
 			// This is required if the FMaterial is being recompiled (the uniform buffer layout will change).
 			// This should only be done if the calling code is using FMaterialUpdateContext to recreate the rendering state of primitives using this material, 
 			// Since cached mesh commands also cache uniform buffer pointers.
-			UniformExpressionCache[i].UniformBuffer = nullptr;
-			UniformExpressionCache[i].UniformBufferVS = nullptr;
+			ReleaseCachedUniformBuffer(UniformExpressionCache[i].UniformBuffer);
+			ReleaseCachedUniformBuffer(UniformExpressionCache[i].UniformBufferVS);
 		}
 	}
 }
@@ -1034,6 +1034,17 @@ static bool IsWaitingForRenderingThreadShaderMap(const FMaterialRenderProxy& Mat
 	return bWaiting;
 }
 
+void FMaterialRenderProxy::ReleaseCachedUniformBuffer(FUniformBufferRHIRef& UniformBuffer)
+{
+	if (IsValidRef(UniformBuffer))
+	{
+		UniformBuffer = nullptr;
+#if WITH_EDITOR
+		++ReleasedUniformBufferSerialNumber;
+#endif
+	}
+}
+
 bool FMaterialRenderProxy::HasDeferredUniformExpressionCacheRequests()
 {
 	UE::TScopeLock Lock(DeferredUniformExpressionCacheRequestsMutex);
@@ -1057,6 +1068,7 @@ bool FMaterialRenderProxy::HasDeferredUniformExpressionCacheRequests()
 #if WITH_EDITOR
 TSet<FMaterialRenderProxy*> FMaterialRenderProxy::MaterialRenderProxyMap;
 FCriticalSection FMaterialRenderProxy::MaterialRenderProxyMapLock;
+std::atomic<uint32> FMaterialRenderProxy::ReleasedUniformBufferSerialNumber { 0u };
 #endif // WITH_EDITOR
 TSet<FMaterialRenderProxy*> FMaterialRenderProxy::DeferredUniformExpressionCacheRequests;
 UE::FMutex FMaterialRenderProxy::DeferredUniformExpressionCacheRequestsMutex;

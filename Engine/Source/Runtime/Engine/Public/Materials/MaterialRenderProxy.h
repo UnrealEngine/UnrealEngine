@@ -10,6 +10,8 @@
 #include "Tasks/Task.h"
 #include "Engine/BlendableInterface.h"
 
+#include <atomic>
+
 enum class EMaterialParameterType : uint8;
 
 class FMaterial;
@@ -267,6 +269,11 @@ public:
 
 	int32 GetExpressionCacheSerialNumber() const { return UniformExpressionCacheSerialNumber; }
 
+#if WITH_EDITOR
+	 // Changes every time any proxy releases a cached uniform buffer. Used to provoke an update of the Nanite shading bins.
+	static uint32 GetReleasedUniformBufferSerialNumber() { return ReleasedUniformBufferSerialNumber; }
+#endif
+
 	const FString& GetMaterialName() const { return MaterialName; }
 
 protected:
@@ -278,6 +285,9 @@ private:
 
 	virtual void StartCacheUniformExpressions() const {}
 	virtual void FinishCacheUniformExpressions() const {}
+
+	// Drops a cached uniform buffer, bumping ReleasedUniformBufferSerialNumber.
+	static ENGINE_API void ReleaseCachedUniformBuffer(FUniformBufferRHIRef& UniformBuffer);
 
 	/** 0 if not set, game thread pointer, do not dereference, only for comparison */
 	const USubsurfaceProfile* SubsurfaceProfileRT;	// Overrides all SubsurfaceProfilesRT when set, used when set from material instance to respect the legacy workflow
@@ -317,6 +327,8 @@ private:
 	 * Lock that guards the access to the render proxy map
 	 */
 	static ENGINE_API FCriticalSection MaterialRenderProxyMapLock;
+
+	static ENGINE_API std::atomic<uint32> ReleasedUniformBufferSerialNumber;
 #endif
 
 	static ENGINE_API TSet<FMaterialRenderProxy*> DeferredUniformExpressionCacheRequests;

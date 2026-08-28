@@ -10,7 +10,9 @@
 #include "NaniteDrawList.h"
 #include "NaniteSceneProxy.h"
 #include "Lumen/LumenSceneCardCapture.h"
+#include "LogRenderer.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
+#include "Materials/MaterialRenderProxy.h"
 #include "Async/ParallelFor.h"
 #include "Misc/App.h"
 
@@ -81,6 +83,14 @@ static TAutoConsoleVariable<bool> CVarNaniteCacheMaterialBinsAsync(
 	true,
 	TEXT("Whether to cache raster and shading bins for Nanite materials in an async task."),
 	ECVF_RenderThreadSafe);
+
+#if WITH_EDITOR
+static TAutoConsoleVariable<bool> CVarNaniteRefreshStaleMaterialUB(
+	TEXT("r.Nanite.MaterialBins.RefreshStaleMaterialUB"),
+	true,
+	TEXT("Whether to re-cache Nanite material bins that reference a material uniform buffer released by a shader recompile."),
+	ECVF_RenderThreadSafe);
+#endif
 
 extern TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationDirectional;
 extern TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationLocal;
@@ -480,6 +490,106 @@ void FMaterialsSceneExtension::RemoveCachedNaniteMaterialBins(FPrimitiveBinsWrit
 	SetNaniteRasterBinsRenderCustomDepth(ScenePrimitiveId, false);
 }
 
+#if WITH_EDITOR
+
+void FMaterialsSceneExtension::MarkPrimitivesWithStaleMaterialBins()
+{
+	check(IsInRenderingThread());
+
+	if (!CVarNaniteRefreshStaleMaterialUB.GetValueOnRenderThread())
+	{
+		return;
+	}
+
+	// Releasing a buffer is the only way a cached pointer can go stale, so in the common case where nothing has been
+	// released since the last update this costs a single compare, and neither the scan nor the task wait below happen.
+	const uint32 ReleasedSerialNumber = FMaterialRenderProxy::GetReleasedUniformBufferSerialNumber();
+	if (ReleasedSerialNumber == LastReleasedUniformBufferSerialNumber)
+	{
+		return;
+	}
+	LastReleasedUniformBufferSerialNumber = ReleasedSerialNumber;
+
+	SCOPED_NAMED_EVENT(FMaterialsSceneExtension_MarkStaleNaniteMaterialBins, FColor::Orange);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_MarkStaleNaniteMaterialBins);
+
+	// Reads the material proxies' uniform expression caches, so it has to follow the update kicked off at the top of
+	// UpdateAllPrimitiveSceneInfos.
+	Scene.GetUpdateUniformExpressionsTask().Wait();
+
+	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
+
+	// Comparing the pointer rather than FMaterialRenderProxy::GetExpressionCacheSerialNumber: the serial is also bumped
+	// by re-caches that update the buffer in place, which leave the cached pointer perfectly valid.
+	TSet<int32> StaleBinIds;
+	for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
+	{
+		const FNaniteShadingPipelineMap& PipelineMap = ShadingPipelines[MeshPassIndex].GetShadingPipelineMap();
+		for (auto Iter = PipelineMap.begin(); Iter != PipelineMap.end(); ++Iter)
+		{
+			const FNaniteShadingPipelines::FShadingId ShadingId = Iter.GetElementId();
+			const FNaniteShadingPipeline* ShadingPipeline = PipelineMap.GetByElementId(ShadingId).Value.ShadingPipeline.Get();
+
+			// Passes other than the base pass never populate MaterialUB, so they have nothing to go stale.
+			if (ShadingPipeline == nullptr || ShadingPipeline->MaterialUB == nullptr || ShadingPipeline->MaterialProxy == nullptr)
+			{
+				continue;
+			}
+
+			if (ShadingPipeline->MaterialUB != ShadingPipeline->MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer)
+			{
+				StaleBinIds.Add(ShadingId.GetIndex());
+			}
+		}
+	}
+
+	if (StaleBinIds.IsEmpty())
+	{
+		return;
+	}
+
+	// Only reached after a material recompile released a buffer out from under us, so the walk over every primitive
+	// holding bins is rare enough to not be worth a reverse mapping.
+	FScenePrimitiveDataRenderer& ScenePrimitiveData = Scene.PrimitiveData;
+	auto Filter = ScenePrimitiveData.MakeFilter().All(PrimitiveBins);
+
+	int32 NumMarked = 0;
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : ScenePrimitiveData.GetIdView(Filter))
+	{
+		if (ScenePrimitiveData.DirtyState.IsDeleted(ScenePrimitiveId))
+		{
+			continue;
+		}
+
+		const FMaterialsPrimitiveBins& Bins = PrimitiveBins[ScenePrimitiveId];
+		for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
+		{
+			bool bMarked = false;
+			for (const FNaniteShadingBin& ShadingBin : Bins.ShadingBins[MeshPassIndex])
+			{
+				if (StaleBinIds.Contains(ShadingBin.BinId))
+				{
+					PrimitivesNeedingBinUpdate.MarkDirty(ScenePrimitiveId);
+					++NumMarked;
+					bMarked = true;
+					break;
+				}
+			}
+
+			if (bMarked)
+			{
+				break;
+			}
+		}
+	}
+
+	UE_LOGF(LogRenderer, Log,
+		"Nanite: re-caching material bins for %d primitive(s) across %d shading bin(s) left holding a released material uniform buffer.",
+		NumMarked, StaleBinIds.Num());
+}
+
+#endif // WITH_EDITOR
+
 void FMaterialsSceneExtension::WaitForCacheMaterialBinsTask() const
 {
 	CSV_SCOPED_SET_WAIT_STAT(CacheNaniteMaterialBins);
@@ -825,6 +935,12 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 		}
 		SceneData->CompletedStaticMeshUpdates.Reset();
 	}
+
+#if WITH_EDITOR
+	// Marking here rather than in PostStaticMeshUpdate puts the primitives in PrimitivesNeedingBinUpdate before that
+	// pass builds its filter, so the rebuild lands this update.
+	SceneData->MarkPrimitivesWithStaleMaterialBins();
+#endif
 
 	// Update whether or not we are enabled based on in Nanite is enabled
 	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene.GetFeatureLevel()));
