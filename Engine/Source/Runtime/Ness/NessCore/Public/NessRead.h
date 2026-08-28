@@ -35,7 +35,9 @@ public:
 
 	[[nodiscard]] inline const uint8* GrabBytes(uint64 NumBytes)
 	{
+#if DO_CHECK
 		check(It + NumBytes <= End);
+#endif
 		const uint8* Out = It;
 		It += NumBytes;
 		return Out;
@@ -64,11 +66,15 @@ public:
 	
 	[[nodiscard]] FORCEINLINE uint64 GrabVarIntU()
 	{
+#if DO_CHECK
 		checkSlow(It < End);
+#endif
 		uint32 NumBytesRead;
 		uint64 Out = ReadVarUInt(It, NumBytesRead);
 		It += NumBytesRead;
+#if DO_CHECK
 		checkSlow(It <= End);
+#endif
 		return Out;
 	}
 
@@ -87,14 +93,23 @@ public:
 	
 	void CheckEmpty() const
 	{
+#if DO_CHECK
 		check(It == End);
+#endif
 	}
-	
+	void CheckNonEmpty() const
+	{
+#if DO_CHECK
+		check(It != End);
+#endif
+	}
 	void CheckSize(int64 ExpectedSize) const
 	{
+#if DO_CHECK
 		check(End - It == ExpectedSize);
+#endif
 	}
-	
+
 	uint64 CheckableSize() const
 	{
 #if DO_CHECK
