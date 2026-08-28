@@ -4998,10 +4998,8 @@ static const UStruct* GetSuperToBind(const UStruct* Struct)
 
 static bool BindStructSchema(FBindId Id, const UStruct* Struct, FReverseDependencies* ReverseDependencies)
 {
-#if DO_CHECK
 	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
 		TEXT("Non-transient struct '%s' has not been linked"), *Struct->GetFullName());
-#endif
 
 	if (GUE.Customs.FindStruct(Id))
 	{
