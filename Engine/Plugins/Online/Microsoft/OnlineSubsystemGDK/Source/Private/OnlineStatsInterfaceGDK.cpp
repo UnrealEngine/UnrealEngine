@@ -313,6 +313,13 @@ FOnlineStatsGDK::FOnlineStatsGDK(FOnlineSubsystemGDK* InSubsystem)
 	InitFromConfig();
 
 	AppInitComplete = FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FOnlineStatsGDK::OnEngineInitComplete);	
+
+#if WITH_EDITOR
+	FOnlineIdentityGDKPtr Identity = GDKSubsystem->GetIdentityGDK();
+	check(Identity.IsValid());
+	IdentityPIEUsersRefreshedHandle = Identity->AddOnPIEUsersRefreshedDelegate_Handle(
+		FOnPIEUsersRefreshedDelegate::CreateRaw(this, &FOnlineStatsGDK::OnEngineInitComplete));
+#endif // WITH_EDITOR
 }
 
 FOnlineStatsGDK::~FOnlineStatsGDK()
@@ -387,6 +394,10 @@ void FOnlineStatsGDK::UnhookEvents()
 {
 	FOnlineIdentityGDKPtr Identity = GDKSubsystem->GetIdentityGDK();
 	check(Identity.IsValid());
+
+#if WITH_EDITOR
+	Identity->ClearOnPIEUsersRefreshedDelegate_Handle(IdentityPIEUsersRefreshedHandle);
+#endif // WITH_EDITOR
 
 	uint8 CurrIdx = 0;
 	for (FDelegateHandle DelegateHandle : UserChanged)

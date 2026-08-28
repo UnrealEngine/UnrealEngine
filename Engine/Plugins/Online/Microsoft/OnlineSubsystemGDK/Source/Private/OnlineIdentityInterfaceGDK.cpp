@@ -518,6 +518,7 @@ void FOnlineIdentityGDK::OnEngineInitComplete()
 void FOnlineIdentityGDK::OnPostPIEStarted(bool bIsSimulating)
 {
 	RefreshGamepadsAndUsers();
+	TriggerOnPIEUsersRefreshedDelegates();
 }
 #endif
 
