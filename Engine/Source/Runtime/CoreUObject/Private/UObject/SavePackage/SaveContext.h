@@ -97,6 +97,7 @@ struct FSoftObjectStatus
 	UClass* ClassOfTarget = nullptr;
 	bool bIncludedInRealm[(uint32) ESaveRealm::RealmCount]{ false };
 	bool bCookInclusionDataIsSet : 1 = false;
+	bool bIncludedInRealmIsSet : 1 = false;
 	bool bRequestCookOfTarget : 1 = false;
 	bool bReportToCookImportChecker : 1 = false;
 	bool bClassDataIsSet : 1 = false;
@@ -1036,8 +1037,18 @@ public:
 		return GetHarvestedRealm().GetNamesReferencedFromPackageHeader();
 	}
 
-	/** Return the SoftObjectPaths harvested for in the given realm, or current realm by default. */
-	TArray<FSoftObjectPath> GetSoftObjectPathList(ESaveRealm SaveRealm = ESaveRealm::None) const;
+	/**
+	 * Called when the linker should serialize SoftObjectPaths as indices into a Table. Construct the output List
+	 * and IndexMap from the given realm's data in SoftObjectStatusCache. Uses current realm if None is provided.
+	 */
+	void GetSoftObjectPathListAndIndexMap(TArray<FSoftObjectPath>& OutList,
+		TMap<FSoftObjectPath, int32>& OutIndexMap, ESaveRealm SaveRealm = ESaveRealm::None) const;
+	/**
+	 * Called when the linker should serialize SoftObjectPaths as inline FSoftObjectPath. Construct the output
+	 * InclusionMap from the given realm's data in SoftObjectStatusCache. Uses current realm if None is provided.
+	 */
+	void GetSoftObjectPathInclusionMap(TMap<FSoftObjectPath, int32>& OutInclusionMap,
+		ESaveRealm SaveRealm = ESaveRealm::None) const;
 
 	const TMap<TObjectPtr<UObject>, TSet<TObjectPtr<UObject>>>& GetObjectDependencies() const
 	{

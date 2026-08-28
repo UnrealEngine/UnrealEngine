@@ -142,10 +142,12 @@ bool FLinkerSave::CloseAndDestroySaver()
 	return true;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FLinkerSave::~FLinkerSave()
 {
 	CloseAndDestroySaver();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FLinkerSave::IsUnsaveable(TObjectPtr<UObject> Object) const
 {
@@ -168,18 +170,30 @@ int32 FLinkerSave::MapName(FNameEntryId Id) const
 	return INDEX_NONE;
 }
 
-int32 FLinkerSave::MapSoftObjectPath(const FSoftObjectPath& SoftObjectPath) const
+int32 FLinkerSave::GetIndexInSoftObjectPathTable(const FSoftObjectPath& SoftObjectPath) const
 {
-	const int32* IndexPtr = SoftObjectPathIndices.Find(SoftObjectPath);
-
-	if (IndexPtr)
+	if (!IsUsingSoftObjectPathTable())
 	{
-		return *IndexPtr;
+		check(false); // Callers must not call this function unless IsUsingSoftObjectPathTable is true.
+		return INDEX_NONE;
 	}
-
-	return INDEX_NONE;
+	return SoftObjectPathMap.FindRef(SoftObjectPath, INDEX_NONE);
 }
 
+void FLinkerSave::SetSoftObjectPathListAndIndexMap(TArray<FSoftObjectPath>&& Table,
+	TMap<FSoftObjectPath, int32>&& IndexMap)
+{
+	SoftObjectPathList = MoveTemp(Table);
+	SoftObjectPathMap = MoveTemp(IndexMap);
+	bUsingSoftObjectPathTable = true;
+}
+
+void FLinkerSave::SetSoftObjectPathInclusionMap(TMap<FSoftObjectPath, int32>&& InclusionMap)
+{
+	SoftObjectPathList.Empty();
+	SoftObjectPathMap = MoveTemp(InclusionMap);
+	bUsingSoftObjectPathTable = false;
+}
 
 FPackageIndex FLinkerSave::MapObject(TObjectPtr<const UObject> Object, bool bValidateExcluded) const
 {
@@ -399,32 +413,63 @@ FArchive& FLinkerSave::operator<<(Verse::VCell*& Cell)
 
 FArchive& FLinkerSave::operator<<(FSoftObjectPath& SoftObjectPath)
 {
-	// Map soft object path to indices if we aren't currently serializing the list itself
-	// and we actually built one, cooking might want to serialize soft object path directly for example
-	if (!bIsWritingHeaderSoftObjectPaths && SoftObjectPathList.Num() > 0)
+	if (bIsWritingHeaderSoftObjectPaths)
 	{
-		int32 Save = MapSoftObjectPath(SoftObjectPath);
-		bool bPathMapped = Save != INDEX_NONE;
-		if (!bPathMapped)
+		// We are currently serializing the list itself, write the FSoftObjectPath's bytes to the archive.
+		return FArchiveUObject::operator<<(SoftObjectPath);
+	}
+
+	if (IsUsingSoftObjectPathTable())
+	{
+		int32 Index = SoftObjectPathMap.FindRef(SoftObjectPath, INDEX_NONE);
+		if (Index == INDEX_NONE)
 		{
-			// Set an error on the archive and record the error on the log output if one is set.
-			SetCriticalError();
-			FString ErrorMessage = FString::Printf(TEXT("SoftObjectPath \"%s\" is not mapped when saving %s (object: %s, property: %s). This can mean that this object serialize function is not deterministic between reference harvesting and serialization."),
-				*SoftObjectPath.ToString(),
-				*GetArchiveName(),
-				*FUObjectThreadContext::Get().GetSerializeContext()->SerializedObject->GetFullName(),
-				*GetFullNameSafe(GetSerializedProperty()));
-			ensureMsgf(false, TEXT("%s"), *ErrorMessage);
-			if (LogOutput)
-			{
-				LogOutput->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
-			}
+			// This SoftObjectPath is not allowed during serialization - it was not encountered during harvesting.
+			// Report an error and then for robustness fall through and serialize the invalid index.
+			ReportUnmappedSoftObjectPath(SoftObjectPath);
 		}
-		return *this << Save;
+		// Note that if harvesting decided that this SoftObjectPath should not be included in the saved package's
+		// bytes, SoftObjectPathMap redirects the index of this SoftObjectPath to the index of a null FSoftObjectPath.
+		return *this << Index;
 	}
 	else
 	{
-		return FArchiveUObject::operator<<(SoftObjectPath);
+		int32 InclusionInteger = SoftObjectPathMap.FindRef(SoftObjectPath, INDEX_NONE);
+		if (InclusionInteger == INDEX_NONE)
+		{
+			// This SoftObjectPath is not allowed during serialization - it was not encountered during harvesting.
+			// Report an error and then for robustness fall through and serialize the invalid SoftObjectPath.
+			ReportUnmappedSoftObjectPath(SoftObjectPath);
+			InclusionInteger = 1;
+		}
+		if (InclusionInteger != 0)
+		{
+			return FArchiveUObject::operator<<(SoftObjectPath);
+		}
+		else
+		{
+			// This is a valid SoftObjectPath for Serialization - we encountered it during harvesting - but
+			// harvesting decided that it should not be included in the saved package's bytes. Replace it with a
+			// null SoftObjectPath.
+			FSoftObjectPath ReplacedWithNull;
+			return FArchiveUObject::operator<<(ReplacedWithNull);
+		}
+	}
+}
+
+void FLinkerSave::ReportUnmappedSoftObjectPath(const FSoftObjectPath& SoftObjectPath)
+{
+	// Set an error on the archive and record the error on the log output if one is set.
+	SetCriticalError();
+	FString ErrorMessage = FString::Printf(TEXT("SoftObjectPath \"%s\" is not mapped when saving %s (object: %s, property: %s). This can mean that this object serialize function is not deterministic between reference harvesting and serialization."),
+		*SoftObjectPath.ToString(),
+		*GetArchiveName(),
+		*GetFullNameSafe(FUObjectThreadContext::Get().GetSerializeContext()->SerializedObject),
+		*GetFullNameSafe(GetSerializedProperty()));
+	ensureMsgf(false, TEXT("%s"), *ErrorMessage);
+	if (LogOutput)
+	{
+		LogOutput->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
 	}
 }
 

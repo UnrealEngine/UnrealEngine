@@ -1128,78 +1128,102 @@ FArchive& FPackageHarvester::operator<<(FSoftObjectPath& Value)
 
 	// We need to harvest NAME_None even if the path isn't valid
 	Value.SerializePath(*this);
-	// Add the soft object path to the realm's list. We need to map even invalid and uncollected soft object paths
-	// so that they can be mapped to an index when serializing the exports
+
+	FSoftObjectStatus* Status = &SaveContext.FindOrAddSoftObjectStatus(Value);
+	// Mark that we have encountered the SoftObjectPath during harvesting, regardless of which realms are active.
+	// If the package serializes a SoftObjectPath harvest serialization then it is valid for that SoftObjectPath to
+	// be serialized during write serialization as well. Whether we choose to write it into the cooked bytes
+	// generated for each realm can vary per realm, and is stored in IncludedInRealm. 
+	Status->bIncludedInRealmIsSet = true;
+	if (!Value.IsValid())
 	{
-		FSoftObjectStatus* Status = &SaveContext.FindOrAddSoftObjectStatus(Value);
+		// Mark the invalid (aka null) soft object path as included in each active realm. This decision does not
+		// affect the bytes written for the realm, because non-included SoftObjectPaths are serialized as a null
+		// SoftObjectPath anyway. But marking them as included is useful for lowering complexity in saves where we
+		// do not allow excluding of any SoftObjectPaths (such as editor saves).
 		ForEachExportHarvestingRealm([this, Status](ESaveRealm HarvestingRealm)
 			{
 				Status->SetIncludedInRealm(HarvestingRealm, true);
 			});
+
+		// There's no need to collect null SoftObjectPaths, and we have already collected its name and marked it
+		// for inclusion, so there is no further work to be done and we can early exit.
+		return *this;
 	}
-	if (Value.IsValid())
-	{
-		FSoftObjectPathThreadContext& ThreadContext = FSoftObjectPathThreadContext::Get();
-		FName ReferencingPackageName, ReferencingPropertyName;
-		ESoftObjectPathCollectType CollectType = ESoftObjectPathCollectType::AlwaysCollect;
-		ESoftObjectPathSerializeType SerializeType = ESoftObjectPathSerializeType::AlwaysSerialize;
 
-		bool bRecordedRuntimeDependency = false;
+	FSoftObjectPathThreadContext& ThreadContext = FSoftObjectPathThreadContext::Get();
+	FName ReferencingPackageName, ReferencingPropertyName;
+	ESoftObjectPathCollectType CollectType = ESoftObjectPathCollectType::AlwaysCollect;
+	ESoftObjectPathSerializeType SerializeType = ESoftObjectPathSerializeType::AlwaysSerialize;
+	ThreadContext.GetSerializationOptions(ReferencingPackageName, ReferencingPropertyName, CollectType,
+		SerializeType, this);
 
-		// Don't track as a soft reference to a package if this is a NeverCollect SoftObjectPath
-		ThreadContext.GetSerializationOptions(ReferencingPackageName, ReferencingPropertyName, CollectType,
-			SerializeType, this);
-		if (UE::SoftObjectPath::IsCollectable(CollectType))
+	bool bRecordedRuntimeDependency = false;
+	bool bCollectable = UE::SoftObjectPath::IsCollectable(CollectType);
+	bool bEditorOnlyCollect = CollectType == ESoftObjectPathCollectType::EditorOnlyCollect;
+
+	ForEachExportHarvestingRealm(
+		[this, &Value, &bRecordedRuntimeDependency, bCollectable, bEditorOnlyCollect](ESaveRealm HarvestingRealm)
 		{
-#if WITH_EDITORONLY_DATA
-			// Don't track as a used-in-game soft reference to a package if this is an EditorOnly SoftObjectPath
-			// CollectType takes into account FSoftObjectPathSerializationScopes and
-			// this->FArchiveState::IsEditorOnlyPropertyOnTheStack
-			FHarvestScope EditorOnlyScope = EnterConditionalEditorOnlyScope(CollectType == ESoftObjectPathCollectType::EditorOnlyCollect);
-#endif
-
-			ForEachExportHarvestingRealm(
-				[this, &Value, &bRecordedRuntimeDependency](ESaveRealm HarvestingRealm)
-				{
 #if WITH_EDITOR
-					if (HarvestingRealm == ESaveRealm::Game && SaveContext.IsCooking())
-					{
-						bool bCurrentRealmRecordedRuntimeDependency = false;
-						HarvestSoftObjectPathForCook(Value, bCurrentRealmRecordedRuntimeDependency);
-						bRecordedRuntimeDependency |= bCurrentRealmRecordedRuntimeDependency;
-					}
-					else
-#endif // WITH_EDITOR
-					{
-						FHarvestedRealm& Realm = SaveContext.GetHarvestedRealm(HarvestingRealm);
-						FName PackageName = Value.GetLongPackageFName();
-						Realm.GetNamesReferencedFromPackageHeader().Add(PackageName.GetDisplayIndex());
-						Realm.GetSoftPackageReferenceList().Add(PackageName);
-						bRecordedRuntimeDependency = true;
-					}
-				});
-		}
-
-		if (!bRecordedRuntimeDependency)
-		{
-			// Save the names of packages not recorded in the regular SoftPackageReferenceList in the UntrackedSoftPackageReferenceList.
-			// When doing cook saves, redirections on untracked soft packages are added to build dependencies. This way 
-			// when the redirection changes, a recook is triggered.
-			ForEachExportHarvestingRealm([this, &Value](ESaveRealm HarvestingRealm)
+			if (HarvestingRealm == ESaveRealm::Game && SaveContext.IsCooking())
 			{
-				SaveContext.GetHarvestedRealm(HarvestingRealm)
-					.GetUntrackedSoftPackageReferenceList().Add(Value.GetLongPackageFName());
-			});
-		}
+				// In the game realm during cooking we might exclude the SoftObjectPath from serialization in
+				// addition to from tracking.
+				bool bCurrentRealmRecordedRuntimeDependency = false;
+				bool bGameRealmCollectable = bCollectable;
+				if (bGameRealmCollectable && bEditorOnlyCollect && !SaveContext.GetTargetPlatform()->AllowsEditorObjects())
+				{
+					bGameRealmCollectable = false;
+				}
+				HarvestSoftObjectPathForCook(Value, bCurrentRealmRecordedRuntimeDependency, bGameRealmCollectable);
+				bRecordedRuntimeDependency |= bCurrentRealmRecordedRuntimeDependency;
+			}
+			else
+#endif // WITH_EDITOR
+			{
+				// Serialization: only the game realm within cooking can null out SoftObjectPaths, so set SoftObjectPath
+				// to included in the realm.
+				FSoftObjectStatus* Status = &SaveContext.FindOrAddSoftObjectStatus(Value);
+				Status->SetIncludedInRealm(HarvestingRealm, true);
+
+				// Tracking: Exclude the SoftObjectPath from tracking based on NeverCollect or EditorOnlyCollect.
+				if (!bCollectable)
+				{
+					return;
+				}
+				if (HarvestingRealm == ESaveRealm::Game && bEditorOnlyCollect)
+				{
+					return;
+				}
+
+				FHarvestedRealm& Realm = SaveContext.GetHarvestedRealm(HarvestingRealm);
+				FName PackageName = Value.GetLongPackageFName();
+				Realm.GetNamesReferencedFromPackageHeader().Add(PackageName.GetDisplayIndex());
+				Realm.GetSoftPackageReferenceList().Add(PackageName);
+				bRecordedRuntimeDependency = true;
+			}
+		});
+
+	if (!bRecordedRuntimeDependency)
+	{
+		// Save the names of packages not recorded in the regular SoftPackageReferenceList in the UntrackedSoftPackageReferenceList.
+		// When doing cook saves, redirections on untracked soft packages are added to build dependencies. This way 
+		// when the redirection changes, a recook is triggered.
+		ForEachExportHarvestingRealm([this, &Value](ESaveRealm HarvestingRealm)
+		{
+			SaveContext.GetHarvestedRealm(HarvestingRealm)
+				.GetUntrackedSoftPackageReferenceList().Add(Value.GetLongPackageFName());
+		});
 	}
 	return *this;
 }
 
 #if WITH_EDITOR
 void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Value,
-	bool& bOutRecordedRuntimeDependency)
+	bool& bOutRecordedRuntimeDependency, bool bCollectable)
 {
-	// We take special steps for harvesting SoftObjectPaths in the GameRealm when cooking.
+	// We take special steps for deciding whether to Serialize SoftObjectPaths in the GameRealm when cooking.
 	// 
 	// Why do we need a special case for GameRealm when cooking?
 	// The GameRealm is the one that is used to track which objects get cooked when cooking; the editor realm is not
@@ -1230,104 +1254,119 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 	// them out.
 
 	using namespace UE::SavePackageUtilities;
+
+	// Calculate bIncludedInRealm based on the properties of the TargetObject, if not already calculated.
+	// This value is independent of the data from the referencing callstack such as bCollectable. 
+	bool bIncludeInRealm = false;
 	FSoftObjectStatus* TargetStatus = &SaveContext.FindOrAddSoftObjectStatus(Value);
 	if (TargetStatus->bCookInclusionDataIsSet)
 	{
-		// No need to evaluate again; there is per-target-object work but no per-reference-to-target-object work
-		// that we need to do for SoftObjectPaths
-		bOutRecordedRuntimeDependency = TargetStatus->IsIncludedInRealm(ESaveRealm::Game);
-		return;
-	}
-
-	if (!TargetStatus->bClassDataIsSet)
-	{
-		if (UObject* TargetObject = Value.ResolveObject(); TargetObject)
-		{
-			// The target object is already loaded, read Class from GetClass rather than package on disk.
-			TargetStatus->ClassOfTarget = TargetObject->GetClass();
-			TargetStatus->bClassDataIsSet = true;
-		}
-		else
-		{
-			// The target object is not loaded. Try to find its class from its package header on disk.
-			UE::SavePackageUtilities::TryFindClassOfSoftPath(SaveContext, Value, TargetStatus);
-			// Note that TargetStatus pointer may have changed, because we may have added other values to
-			// SaveContext's SoftObjectStatus map.
-		}
-	}
-
-	bool bIncludeInRealm = true;
-	if (!TargetStatus->ClassOfTarget)
-	{
-		// If we can't find the class, treat it conservatively as NeedsCook=true
-
-		// We don't currently handle finding the class of SoftObjectPaths from generated packages, and we
-		// do not need to report those for Content is Missing from Cook issues. Silently
-		// treat those conservatively.
-		if (!FPackageName::IsUnderGeneratedPackageSubPath(Value.GetLongPackageName()))
-		{
-			// For other packages, log a warning about them, because we can not robustly detect whether
-			// their missing from cook is a problem. The occurrences of these cases can be indeterministic
-			// depending on whether the object was previously loaded.
-			UE_LOGF(LogSavePackage, Display,
-				"SoftObjectPath possible Content is Missing from Cook Issue: when saving %ls, we can not identify the class of a SoftObjectPath it imports: %ls. "
-				"We can not verify whether it is safe to exclude this SoftObjectPath from the cook. We are including it in the cook.",
-				*SaveContext.GetPackage()->GetName(), *Value.ToString());
-		}
-		bIncludeInRealm = true;
-	}
-	else if (TargetStatus->ClassOfTarget->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData))
-	{
-		// For a SoftObjectPath to a class that requires instance data, even if we have it loaded, we always mark
-		// it conservatively as NeedsCook=true.
-		// We ignore whether we have it loaded to avoid cook indeterminism. 
-		bIncludeInRealm = true;
+		bIncludeInRealm = TargetStatus->IsIncludedInRealm(ESaveRealm::Game);
 	}
 	else
 	{
-		// Call NeedsLoadForTargetPlatform et al on the Class's default object to decide whether
-		// it NeedsCook.
-		bool bNeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(
+		if (!TargetStatus->bClassDataIsSet)
+		{
+			if (UObject* TargetObject = Value.ResolveObject(); TargetObject)
+			{
+				// The target object is already loaded, read Class from GetClass rather than package on disk.
+				TargetStatus->ClassOfTarget = TargetObject->GetClass();
+				TargetStatus->bClassDataIsSet = true;
+			}
+			else
+			{
+				// The target object is not loaded. Try to find its class from its package header on disk.
+				UE::SavePackageUtilities::TryFindClassOfSoftPath(SaveContext, Value, TargetStatus);
+				// Note that TargetStatus pointer may have changed, because we may have added other values to
+				// SaveContext's SoftObjectStatus map.
+			}
+		}
+
+		if (!TargetStatus->ClassOfTarget)
+		{
+			// If we can't find the class, treat it conservatively as NeedsCook=true
+
+			// We don't currently handle finding the class of SoftObjectPaths from generated packages, and we
+			// do not need to report those for Content is Missing from Cook issues. Silently
+			// treat those conservatively.
+			if (!FPackageName::IsUnderGeneratedPackageSubPath(Value.GetLongPackageName()))
+			{
+				// For other packages, log a warning about them, because we can not robustly detect whether
+				// their missing from cook is a problem. The occurrences of these cases can be indeterministic
+				// depending on whether the object was previously loaded.
+				UE_LOGF(LogSavePackage, Verbose,
+					"ReferencesOfUncooked: when saving %ls, we can not identify the class of a SoftObjectPath it imports: %ls. "
+					"We can not verify whether it is safe to exclude this SoftObjectPath from the cook. We are including it in the cook.",
+					*SaveContext.GetPackage()->GetName(), *Value.ToString());
+			}
+			bIncludeInRealm = true;
+		}
+		else if (TargetStatus->ClassOfTarget->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData))
+		{
+			// For a SoftObjectPath to a class that requires instance data to know NeedsCook, even if we have it loaded,
+			// we always mark it conservatively as NeedsCook=true.
+			// We ignore whether we have it loaded to avoid cook indeterminism. 
+			bIncludeInRealm = true;
+		}
+		else
+		{
+			// Call NeedsLoadForTargetPlatform et al on the Class's default object to decide whether
+			// it NeedsCook.
+			bool bNeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(
 				TargetStatus->ClassOfTarget->GetDefaultObject(), SaveContext.GetTargetCapabilities(),
 				SaveContext.GetTargetPlatform());
-		// TODO: Set bIncludeInRealm = bNeedsCook to conditionally remove it from the package
-		bIncludeInRealm = true;
-		(void)bNeedsCook;
+			bIncludeInRealm = bNeedsCook;
+
+			// During initial submit leave the new behavior toggled off so that we can verify the framework does not
+			// unintentionally change behavior.
+			constexpr bool bEnableRemovingReferences = false;
+			if (!bEnableRemovingReferences)
+			{
+				bIncludeInRealm = true;
+			}
+
+			if (!bIncludeInRealm)
+			{
+				UE_LOGF(LogSavePackage, Verbose, "ReferencesOfUncooked: Package %ls is removing its reference to %ls.",
+					*SaveContext.GetPackage()->GetName(), *Value.ToString());
+			}
+		}
+		TargetStatus->bCookInclusionDataIsSet = true;
+
+		// Note that bCollectable=false suppresses reporting but not InclusionInRealm. This is required because a
+		// class might set its reference to bCollectable=false because it does not want to determine whether the
+		// SoftObjectPath is present in the cook, but it will still use the target at runtime if something else has
+		// caused it to be cooked.
+		// If we did want to set bInclusionInRealm=false if bCollectable=false, we would have to do that assignment
+		// at the end of harvesting, since bCollectable can be different between Serialize calls.
+		TargetStatus->SetIncludedInRealm(ESaveRealm::Game, bIncludeInRealm);
+
+		// Make the soft path's target class a Save build dependency so that changing the class's cook
+		// behavior (the predicates ComputeNeedsCook derives its verdict from, or its instance-data requirement)
+		// and bumping the class's schema retriggers a recook of this package, mirroring the hard-reference handling in
+		// FSaveContext::ResolveForSave.
+		if (TargetStatus->ClassOfTarget)
+		{
+			FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
+			TArray<UE::Cook::FCookDependency>& SaveDependencies =
+				ObjectSaveContext.BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
+			SaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(TargetStatus->ClassOfTarget));
+		}
 	}
-	TargetStatus->bCookInclusionDataIsSet = true;
-	TargetStatus->SetIncludedInRealm(ESaveRealm::Game, bIncludeInRealm);
 
-	// TODO: remove bools for bRequestCookOfTarget and bReportToCookImportChecker; we need to report and request every
-	// SoftObjectPath that is referenced from the package.
-	TargetStatus->bRequestCookOfTarget = bIncludeInRealm;
-	TargetStatus->bReportToCookImportChecker = bIncludeInRealm;
+	// Setting bIncludeInRealm=false should have the same effect on collection as if it were an uncollectable reference
+	bCollectable = bCollectable && bIncludeInRealm;
 
-	// We don't support changing bIncludedInRealm yet; it must always be true for SoftObjectPath stored in the package.
-	// We would need to change the reader of bIncludedInRealm in BuildLinker to allow setting it to false, and remove
-	// the forced set to true in operator<<(FSoftObjectPath& Value)
-	check(TargetStatus->IsIncludedInRealm(ESaveRealm::Game));
-
-	// Make the soft path's target class a Save build dependency so that changing the class's cook
-	// behavior (the predicates ComputeNeedsCook derives its verdict from, or its instance-data requirement)
-	// and bumping the class's schema retriggers a recook of this package, mirroring the hard-reference handling in
-	// FSaveContext::ResolveForSave.
-	if (TargetStatus->ClassOfTarget)
-	{
-		FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
-		TArray<UE::Cook::FCookDependency>& SaveDependencies =
-			ObjectSaveContext.BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
-		SaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(TargetStatus->ClassOfTarget));
-	}
-
-	bool bIncludedInRealm = TargetStatus->IsIncludedInRealm(ESaveRealm::Game);
-	if (bIncludedInRealm)
+	TargetStatus->bRequestCookOfTarget |= bCollectable;
+	TargetStatus->bReportToCookImportChecker |= bCollectable;
+	bOutRecordedRuntimeDependency = bCollectable;
+	if (bCollectable)
 	{
 		FHarvestedRealm& Realm = SaveContext.GetHarvestedRealm(ESaveRealm::Game);
 		FName PackageName = Value.GetLongPackageFName();
 		Realm.GetNamesReferencedFromPackageHeader().Add(PackageName.GetDisplayIndex());
 		Realm.GetSoftPackageReferenceList().Add(PackageName);
 	}
-	bOutRecordedRuntimeDependency = bIncludedInRealm;
 }
 #endif // WITH_EDITOR
 

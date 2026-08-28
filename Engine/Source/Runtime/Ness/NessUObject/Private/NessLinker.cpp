@@ -150,8 +150,10 @@ FSoleMemberSpec FLinkerPropertyBatch::Spec(FSoftObjectPath*, FDeclId Id)
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx)
 {
-	// see FLinkerSave::MapSoftObjectPath
-	int32 Idx = LinkerSave->SoftObjectPathIndices.FindRef(In, INDEX_NONE);
+	// We assume IsUsingSoftObjectPathTable and call GetIndexInSoftObjectPathTable without checking for
+	// it, which will assert if not valid. LinkerSaves not configured to use IsUsingSoftObjectPathTable
+	// are not yet supported.
+	int32 Idx = LinkerSave->GetIndexInSoftObjectPathTable(In);
 	if (Idx == INDEX_NONE)
 	{
 		UE_LOGFMT(LogNessUObject, Warning, "SoftObjectPath {Path} is not mapped.", In);

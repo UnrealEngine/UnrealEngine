@@ -1410,19 +1410,23 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 		Linker->Summary.SoftObjectPathsOffset = 0;
 		Linker->Summary.SoftObjectPathsCount = 0;
 
-		// Do not serialize a soft object path list when cooking.
-		// iostore for example does not keep that list as part of its header information
-		if (!SaveContext.IsCooking())
+		// Do not serialize soft objects as a table when cooking.
+		// iostore for example does not keep that SoftObjectPathList as part of its header information.
+		// Also do not use the table in TextFormats, we want to be able to see the paths directly when reading.
+		bool bUsingSoftObjectPathTable = !SaveContext.IsCooking() && !SaveContext.IsTextFormat();
+		TArray<FSoftObjectPath> SoftObjectPathList;
+		TMap<FSoftObjectPath, int32> SoftObjectPathMap;
+		if (bUsingSoftObjectPathTable)
 		{
-			Linker->SoftObjectPathList = SaveContext.GetSoftObjectPathList();
+			SaveContext.GetSoftObjectPathListAndIndexMap(SoftObjectPathList, SoftObjectPathMap);
+			Linker->SetSoftObjectPathListAndIndexMap(MoveTemp(SoftObjectPathList), MoveTemp(SoftObjectPathMap));
 		}
-
-		if (!SaveContext.IsTextFormat())
+		else
 		{
-			for (int32 Index = 0; Index < Linker->SoftObjectPathList.Num(); ++Index)
-			{
-				Linker->SoftObjectPathIndices.Add(Linker->SoftObjectPathList[Index], Index);
-			}
+			// Since we don't need the SoftObjectPathList, avoid creating it to make it clear that changes in it
+			// will not cause spurious patches due to modifications of cooked package bytes.
+			SaveContext.GetSoftObjectPathInclusionMap(SoftObjectPathMap);
+			Linker->SetSoftObjectPathInclusionMap(MoveTemp(SoftObjectPathMap));
 		}
 	}
 

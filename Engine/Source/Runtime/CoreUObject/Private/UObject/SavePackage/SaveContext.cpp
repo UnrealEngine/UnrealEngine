@@ -711,26 +711,103 @@ void FSaveContext::AddExportedClassesToDependencies()
 #endif // WITH_EDITOR
 }
 
-TArray<FSoftObjectPath> FSaveContext::GetSoftObjectPathList(ESaveRealm SaveRealm) const
+void FSaveContext::GetSoftObjectPathListAndIndexMap(TArray<FSoftObjectPath>& OutList,
+	TMap<FSoftObjectPath, int32>& OutIndexMap, ESaveRealm SaveRealm) const
 {
 	using namespace UE::SavePackageUtilities;
+
 	SaveRealm = (SaveRealm == ESaveRealm::None) ? CurrentHarvestingRealm : SaveRealm;
 	if (SaveRealm == ESaveRealm::None)
 	{
-		return TArray<FSoftObjectPath>();
+		OutList.Empty();
+		OutIndexMap.Empty();
+		return;
 	}
 
-	TArray<FSoftObjectPath> Included;
-	Included.Reserve(SoftObjectStatusCache.Num());
+	OutList.Reset(SoftObjectStatusCache.Num());
+	OutIndexMap.Reset();
+	OutIndexMap.Reserve(SoftObjectStatusCache.Num());
+
+	bool bHasNull = false;
 	for (const TPair<FSoftObjectPath, FSoftObjectStatus>& Pair : SoftObjectStatusCache)
 	{
 		const FSoftObjectStatus& Status = Pair.Value;
-		if (Status.IsIncludedInRealm(SaveRealm))
+		if (!Status.bIncludedInRealmIsSet)
 		{
-			Included.Add(Pair.Key);
+			continue;
+		}
+		if (Pair.Key.IsNull() || !Status.IsIncludedInRealm(SaveRealm))
+		{
+			bHasNull = true;
+			break;
 		}
 	}
-	return Included;
+	if (bHasNull)
+	{
+		OutIndexMap.Add(FSoftObjectPath(), OutList.Num());
+		OutList.Add(FSoftObjectPath());
+	}
+
+	for (const TPair<FSoftObjectPath, FSoftObjectStatus>& Pair : SoftObjectStatusCache)
+	{
+		const FSoftObjectStatus& Status = Pair.Value;
+		if (!Status.bIncludedInRealmIsSet)
+		{
+			// This is a SoftObjectPath for which we cached unrelated data, but it was not encountered during
+			// Serialize on the PackageHarvester. Do not include it as a valid FSoftObjectPath for serialization;
+			// LinkerSave should give an error if it is encountered.
+			continue;
+		}
+		int32& ExistingIndex = OutIndexMap.FindOrAdd(Pair.Key, INDEX_NONE);
+		if (ExistingIndex != INDEX_NONE)
+		{
+			continue;
+		}
+		if (Status.IsIncludedInRealm(SaveRealm))
+		{
+			ExistingIndex = OutList.Num();
+			OutList.Add(Pair.Key);
+		}
+		else
+		{
+			check(bHasNull);
+			ExistingIndex = 0; // Index of Null FSoftObjectPath
+		}
+	}
+}
+
+void FSaveContext::GetSoftObjectPathInclusionMap(TMap<FSoftObjectPath, int32>& OutInclusionMap,
+	ESaveRealm SaveRealm) const
+{
+	using namespace UE::SavePackageUtilities;
+
+	SaveRealm = (SaveRealm == ESaveRealm::None) ? CurrentHarvestingRealm : SaveRealm;
+	if (SaveRealm == ESaveRealm::None)
+	{
+		OutInclusionMap.Empty();
+		return;
+	}
+
+	OutInclusionMap.Reset();
+	OutInclusionMap.Reserve(SoftObjectStatusCache.Num());
+
+	for (const TPair<FSoftObjectPath, FSoftObjectStatus>& Pair : SoftObjectStatusCache)
+	{
+		const FSoftObjectStatus& Status = Pair.Value;
+		if (!Status.bIncludedInRealmIsSet)
+		{
+			// This is a SoftObjectPath for which we cached unrelated data, but it was not encountered during
+			// Serialize on the PackageHarvester. Do not include it as a valid FSoftObjectPath for serialization;
+			// LinkerSave should give an error if it is encountered.
+			continue;
+		}
+		int32& ExistingIndex = OutInclusionMap.FindOrAdd(Pair.Key, INDEX_NONE);
+		if (ExistingIndex != INDEX_NONE)
+		{
+			continue;
+		}
+		ExistingIndex = Status.IsIncludedInRealm(SaveRealm) ? 1 : 0;
+	}
 }
 
 const TCHAR* LexToString(ESaveableStatus Status)

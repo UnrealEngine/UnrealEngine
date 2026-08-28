@@ -79,7 +79,7 @@ public:
 	void HarvestSearchableName(TObjectPtr<UObject> TypeObject, FName Name);
 	void HarvestDependency(TObjectPtr<UObject> InObj, bool bIsNative);
 #if WITH_EDITOR
-	void HarvestSoftObjectPathForCook(const FSoftObjectPath& Value, bool& bOutRecordedRuntimeDependency);
+	void HarvestSoftObjectPathForCook(const FSoftObjectPath& Value, bool& bOutRecordedRuntimeDependency, bool bCollectable);
 #endif
 
 	bool CurrentExportHasDependency(TObjectPtr<UObject> InObj, ESaveRealm HarvestingRealm) const;

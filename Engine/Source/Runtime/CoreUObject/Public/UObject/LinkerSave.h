@@ -69,15 +69,18 @@ public:
 	TMap<Verse::VCell*, FPackageIndex> CellIndicesMap;
 
 	/** List of Searchable Names, by object containing them. This gets turned into package indices later */
-	TMap<const UObject *, TArray<FName> > SearchableNamesObjectMap;
+	TMap<const UObject*, TArray<FName> > SearchableNamesObjectMap;
 
 	/* Map from FName to the index of the name in the name array written into the package header. */
 	TMap<FNameEntryId, int32> NameIndices;
 
-	/* Map from FSoftObjectPath to the index of the path in the soft object path array written into the package header. */
+	UE_DEPRECATED(6.0, "Replaced by the now-private SoftObjectPathMap. Use IsUsingSoftObjectPathTable() instead, or contact Epic if you need more functionality.")
 	TMap<FSoftObjectPath, int32> SoftObjectPathIndices;
 
-	/** Flag that indicate if we are currently serializing the package header soft object paths. Used to disable mapping while serializing the header itself. */
+	/**
+	 * Whether we are currently serializing the list of SoftObjectPaths in the package header.
+	 * Used to disable mapping while serializing the SoftObjectPath table itself.
+	 */
 	bool bIsWritingHeaderSoftObjectPaths = false;
 
 	TArray<FFileRegion> FileRegions;
@@ -188,6 +191,12 @@ public:
 		SaveContext = InContext;
 	}
 
+	/** Instruct the Linker to use IsUsingSoftObjectPathTable <- true, and set the Table and IndexMap. */
+	void SetSoftObjectPathListAndIndexMap(TArray<FSoftObjectPath>&& Table, TMap<FSoftObjectPath, int32>&& IndexMap);
+
+	/** Instruct the Linker to use IsUsingSoftObjectPathTable <- false, and set the InclusionMap. */
+	void SetSoftObjectPathInclusionMap(TMap<FSoftObjectPath, int32>&& InclusionMap);
+
 	/**
 	 * Query the temporary SaveContext for the saveable state of an object, if any.
 	 * Returns false if no save context is available
@@ -197,8 +206,23 @@ public:
 	/** Returns the appropriate name index for the source name, or INDEX_NONE if not found in NameIndices */
 	int32 MapName( FNameEntryId Name) const;
 
-	/** Returns the appropriate soft object path index for the source soft object path, or INDEX_NONE if not found. */
-	int32 MapSoftObjectPath(const FSoftObjectPath& SoftObjectPath) const;
+	/**
+	 * Returns the appropriate soft object path index for the source soft object path. Returns INDEX_NONE 
+	 * if the SoftObjectPath is not valid for serialization because it was not encountered during package
+	 * harvesting. Not valid to call unless IsUsingSoftObjectPathTable is true; it will assert and return
+	 * INDEX_NONE in that case.
+	 */
+	COREUOBJECT_API int32 GetIndexInSoftObjectPathTable(const FSoftObjectPath& SoftObjectPath) const;
+
+	/**
+	 * Report whether SavePackage has instructed this LinkerSave to serialize FSoftObjectPath encountered during
+	 * exports' Serialize functions as indices into the SoftObjectPathTable in the package header. If not, they 
+	 * should be serialized as inline FSoftObjectPath bytes.
+	 */
+	bool IsUsingSoftObjectPathTable() const
+	{
+		return bUsingSoftObjectPathTable;
+	}
 
 	/** Returns the appropriate package index for the source object, or default value if not found in ObjectIndicesMap */
 	FPackageIndex MapObject(TObjectPtr<const UObject> Object, bool bValidateExcluded = true) const;
@@ -354,6 +378,8 @@ protected:
 	void AssignSaverInternal(FArchive* InSaver, bool bForceByteSwapping, bool bInSaveUnversioned);
 
 private:
+	void ReportUnmappedSoftObjectPath(const FSoftObjectPath& SoftObjectPath);
+
 	/** temporary save context used to generate this linker. */
 	FSaveContext* SaveContext = nullptr;
 	/** Optional log output to bubble errors back up. */
@@ -376,6 +402,19 @@ private:
 	/** Memory mapped bulk data archive. */
 	TMap<FBulkDataCookedIndex, TUniquePtr<FFileRegionMemoryWriter>> MemoryMappedBulkDataAr;
 
+	/**
+	 * Map from FSoftObjectPath to a value that determines its serialization.
+	 * Every serializable FSoftObjectPath is contained in this map.
+	 * The meaning of the value changes depending upon the value of IsUsingSoftObjectPathTable().
+	 *     IsUsingSoftObjectPathTable()==true -> Value is an index.
+	 *         Value is index into SoftObjectPathList.
+	 *         Excluded SoftObjectPaths have an index that redirects them to a null FSoftObjectPath.
+	 *     IsUsingSoftObjectPathTable()==false -> Value is 0 or 1
+	 *         0 == Exclude from serialization, serialize a null FSoftObjectPath instead.
+	 *         1 == Included, serialize the provided FSoftObjectPath
+	 */
+	TMap<FSoftObjectPath, int32> SoftObjectPathMap;
+
 	/** The name of the file for this package */
 	FString Filename;
 
@@ -390,4 +429,9 @@ private:
 	bool bSaveBulkDataByReference = false;
 	/** Whether saving bulk data to separate files. */
 	bool bSaveBulkDataToSeparateFiles = false;
+	/**
+	 * Whether we are serializing SoftObjectPaths within exports as indices into the SoftObjectPath table in the
+	 * package header. Changes the meaning of the values in SoftObjectPathMap.
+	 */
+	bool bUsingSoftObjectPathTable = false;
 };
