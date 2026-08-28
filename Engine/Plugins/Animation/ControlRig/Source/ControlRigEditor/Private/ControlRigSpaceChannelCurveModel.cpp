@@ -2,6 +2,8 @@
 
 #include "ControlRigSpaceChannelCurveModel.h"
 #include "HAL/PlatformMath.h"
+#include "Channels/MovieSceneChannelEditorData.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "MovieSceneSection.h"
 #include "MovieScene.h"
@@ -25,6 +27,10 @@ FControlRigSpaceChannelCurveModel::FControlRigSpaceChannelCurveModel(TMovieScene
 	
 	FMovieSceneChannelProxy* NewChannelProxy = &OwningSection->GetChannelProxy();
 	ChannelHandle = NewChannelProxy->MakeHandle<FMovieSceneControlRigSpaceChannel>(InChannel.GetChannelIndex());
+	if (const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData())
+	{
+		ChannelName = MetaData->Name;
+	}
 	if (FMovieSceneChannelProxy* ChannelProxy = InChannel.GetChannelProxy())
 	{
 		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FControlRigSpaceChannelCurveModel::FixupCurve);
@@ -59,9 +65,9 @@ UObject* FControlRigSpaceChannelCurveModel::GetOwningObject() const
 
 FControlRigSpaceChannelCurveModel::~FControlRigSpaceChannelCurveModel()
 {
-	if (FMovieSceneChannelProxy* ChannelProxy = ChannelHandle.GetChannelProxy())
+	if (const UMovieSceneSection* Section = WeakSection.Get())
 	{
-		ChannelProxy->OnDestroy.Remove(OnDestroyHandle);
+		Section->GetChannelProxy().OnDestroy.Remove(OnDestroyHandle);
 	}
 }
 
@@ -70,7 +76,7 @@ void FControlRigSpaceChannelCurveModel::FixupCurve()
 	if (UMovieSceneSection* Section = WeakSection.Get())
 	{
 		FMovieSceneChannelProxy* NewChannelProxy = &Section->GetChannelProxy();
-		ChannelHandle = NewChannelProxy->MakeHandle<FMovieSceneControlRigSpaceChannel>(ChannelHandle.GetChannelIndex());
+		ChannelHandle = NewChannelProxy->GetChannelByName<FMovieSceneControlRigSpaceChannel>(ChannelName);
 		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FControlRigSpaceChannelCurveModel::FixupCurve);
 	}
 }

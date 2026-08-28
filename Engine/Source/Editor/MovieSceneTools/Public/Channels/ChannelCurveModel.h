@@ -20,6 +20,7 @@
 #include "MovieSceneSection.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
+#include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -136,6 +137,7 @@ private:
 protected:
 
 	TMovieSceneChannelHandle<ChannelType> ChannelHandle;
+	FName ChannelName;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TWeakObjectPtr<> WeakOwningObject;
 	TWeakPtr<ISequencer> WeakSequencer;

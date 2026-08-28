@@ -233,6 +233,11 @@ TArray<FKeyBarCurveModel::FBarRange> FConstraintChannelEditor::GetBarRanges(
 {
 	TArray<FKeyBarCurveModel::FBarRange> Ranges;
 
+	if (!Channel || !Owner)
+	{
+		return Ranges;
+	}
+
 	TArray<IndexRange> IndexRanges = GetIndexRanges(Channel);
 	if (IndexRanges.IsEmpty())
 	{

@@ -15,6 +15,7 @@
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
+#include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -81,6 +82,7 @@ private:
 
 private:
 	mutable TMovieSceneChannelHandle<FMovieSceneConstraintChannel> ChannelHandle;
+	FName ChannelName;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	FGuid LastSignature;
 	TWeakPtr<ISequencer> WeakSequencer;
