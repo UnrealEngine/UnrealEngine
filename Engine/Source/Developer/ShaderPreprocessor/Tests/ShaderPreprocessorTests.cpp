@@ -297,4 +297,15 @@ TEST_CASE("Shaders::ShaderPreprocessor::MacroArgumentIsEntirelyWhitespace", "[Ed
 	CHECK(strstr(Result.Source, "TWOARG") == nullptr);
 }
 
+TEST_CASE("Shaders::ShaderPreprocessor::IncorrectIdentifier", "[EditorContext][EngineFilter]")
+{
+	FShaderSource Source(ANSITEXTVIEW(
+        "#define NORMAL_DEFINE 1\n"
+        "#defineBAD_DEFINE_WITH_A_VERY_LONG_NAME_OVER_64_CHARACTERS_USED_TO_CAUSE_A_CRASH_SO_TEST_IT 1\n"
+        "int x = NORMAL_DEFINE;\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 1);
+	CHECK(HasDiagnosticContaining(Result, "Unrecognized preprocessor directive '#defineBAD_DEFINE_WITH_A_VERY_LONG_NAME_OVER_64_CHARACTERS_USED_'"));
+}
+
 #endif

@@ -3872,13 +3872,15 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 							};
 							char identifier[64] = { 0 }, *match = 0;
 							int i;
-							for (i = 0; i < sizeof(identifier); ++i)
+							// stop one short of the end of the buffer, so the identifier is always NUL-terminated
+							for (i = 0; i < (int)sizeof(identifier) - 1; ++i)
 							{
 								if (!char_is_pp_identifier(p[i]))
 									break;
 								identifier[i] = p[i];
 							}
-							if (i < sizeof(identifier) && pp_result_mode[PP_RESULT_unrecognized_directive] <= did_you_mean_threshold)
+							// only suggest an alternative if the whole directive name fit in the buffer
+							if (!char_is_pp_identifier(p[i]) && pp_result_mode[PP_RESULT_unrecognized_directive] <= did_you_mean_threshold)
 							{
 								match = find_closest_matching_string(
 									identifier, directives, sizeof(directives) / sizeof(directives[0]),
