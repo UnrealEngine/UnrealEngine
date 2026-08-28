@@ -3645,6 +3645,7 @@ namespace UnrealBuildTool
 					$"/M:{Name}",
 					..TargetToolChain.GetExtraLinkFileAdditionalSymbols(binaryType).Select(symbol=> $"/E:{symbol}"),
 				];
+				bool bWriteRadObj = Rules.WindowsPlatform.bAllowRadObj && UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Windows);
 
 				string extension = output.GetExtension();
 				if (!String.IsNullOrEmpty(extension))
@@ -3672,7 +3673,7 @@ namespace UnrealBuildTool
 					exportsAction.ProducedItems.Add(FileItem.GetItemByFileReference(importLib));
 				}
 				exportsAction.CommandPath = commandPath;
-				exportsAction.CommandArguments = $"@\"{Normalize(exportsRsp.Location)}\"";
+				exportsAction.CommandArguments = $"@\"{Normalize(exportsRsp.Location)}\"{(bWriteRadObj ? " /radobj" : String.Empty)}";
 				exportsAction.CommandDescription = "GenerateExports";
 				exportsAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				exportsAction.StatusDescription = Name;
