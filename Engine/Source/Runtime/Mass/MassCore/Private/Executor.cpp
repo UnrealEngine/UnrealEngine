@@ -127,7 +127,7 @@ struct FMassExecutorDoneTask
 {
 	FMassExecutorDoneTask(FMassExecutionContext&& InExecutionContext, TFunction<void()> InOnDoneNotification, TFunction<void()> InOnPreCommandFlushNotification, const FString& InDebugName, ENamedThreads::Type InDesiredThread
 		, TSharedPtr<FAsyncProcessingWindow> InWindow)
-		: ExecutionContext(InExecutionContext)
+		: ExecutionContext(MoveTemp(InExecutionContext))
 		, OnDoneNotification(InOnDoneNotification)
 		, OnPreCommandFlushNotification(InOnPreCommandFlushNotification)
 		, DebugName(InDebugName)

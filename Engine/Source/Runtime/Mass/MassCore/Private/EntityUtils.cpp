@@ -46,7 +46,7 @@ EProcessorExecutionFlags DetermineProcessorExecutionFlagsForOwner(const UObject*
 void CreateEntityCollections(const FMassEntityManager& EntityManager, const TConstArrayView<FMassEntityHandle> Entities
 	, const FMassArchetypeEntityCollection::EDuplicatesHandling DuplicatesHandling, TArray<FMassArchetypeEntityCollection>& OutEntityCollections)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass_CreateSparseChunks");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass_CreateEntityCollections");
 
 	// find first valid entity
 	int32 EntityIndex = 0;

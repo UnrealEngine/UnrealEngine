@@ -297,7 +297,7 @@ namespace UE::Mass
 
 	FTypeHandle FTypeManager::RegisterType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&& TypeTraits)
 	{
-		testableCheckfReturn(UE::Mass::IsA<FMassSharedFragment>(InType), {}
+		testableCheckfReturn(UE::Mass::IsA<FMassSharedFragment>(InType), return {}
 			, "%ls is not a valid shared fragment type", *InType->GetName());
 
 		FTypeInfo TypeInfo;
