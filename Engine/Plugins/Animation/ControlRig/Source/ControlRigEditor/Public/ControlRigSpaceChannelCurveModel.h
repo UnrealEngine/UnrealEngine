@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "KeyBarCurveModel.h"
@@ -63,6 +64,7 @@ private:
 	void FixupCurve();
 private:
 	TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> ChannelHandle;
+	FName ChannelName;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TWeakPtr<ISequencer> WeakSequencer;
 	FGuid LastSignature;

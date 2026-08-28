@@ -5,6 +5,7 @@
 #include "Algo/BinarySearch.h"
 #include "Channels/ConstraintChannelEditor.h"
 #include "Channels/MovieSceneChannelData.h"
+#include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "ConstraintChannel.h"
 #include "CurveDataAbstraction.h"
@@ -46,6 +47,10 @@ FConstraintChannelCurveModel::FConstraintChannelCurveModel(TMovieSceneChannelHan
 
 	FMovieSceneChannelProxy* NewChannelProxy = &OwningSection->GetChannelProxy();
 	ChannelHandle = NewChannelProxy->MakeHandle<FMovieSceneConstraintChannel>(InChannel.GetChannelIndex());
+	if (const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData())
+	{
+		ChannelName = MetaData->Name;
+	}
 	if (FMovieSceneChannelProxy* ChannelProxy = InChannel.GetChannelProxy())
 	{
 		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FConstraintChannelCurveModel::FixupCurve);
@@ -80,9 +85,9 @@ bool FConstraintChannelCurveModel::HasChangedAndResetTest()
 
 FConstraintChannelCurveModel::~FConstraintChannelCurveModel()
 {
-	if (FMovieSceneChannelProxy* ChannelProxy = ChannelHandle.GetChannelProxy())
+	if (const UMovieSceneSection* Section = WeakSection.Get())
 	{
-		ChannelProxy->OnDestroy.Remove(OnDestroyHandle);
+		Section->GetChannelProxy().OnDestroy.Remove(OnDestroyHandle);
 	}
 }
 
@@ -91,7 +96,7 @@ void FConstraintChannelCurveModel::FixupCurve()
 	if (const UMovieSceneSection* Section = WeakSection.Get())
 	{
 		FMovieSceneChannelProxy* NewChannelProxy = &Section->GetChannelProxy();
-		ChannelHandle = NewChannelProxy->MakeHandle<FMovieSceneConstraintChannel>(ChannelHandle.GetChannelIndex());
+		ChannelHandle = NewChannelProxy->GetChannelByName<FMovieSceneConstraintChannel>(ChannelName);
 		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FConstraintChannelCurveModel::FixupCurve);
 	}
 }

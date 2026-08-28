@@ -4,6 +4,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Channels/MovieSceneChannelData.h"
+#include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Channels/MovieSceneIntegerChannel.h"
@@ -35,7 +36,6 @@
 #include "Templates/UnrealTemplate.h"
 
 class UObject;
-struct FMovieSceneChannelMetaData;
 
 template <class ChannelType, class ChannelValue, class KeyType>
 FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FChannelCurveModel(TMovieSceneChannelHandle<ChannelType> InChannel, UMovieSceneSection* OwningSection, TWeakPtr<ISequencer> InWeakSequencer)
@@ -44,6 +44,11 @@ FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FChannelCurveModel(TMovi
 	WeakSection = OwningSection;
 	WeakSequencer = InWeakSequencer;
 	LastSignature = OwningSection->GetSignature();
+
+	if (const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData())
+	{
+		ChannelName = MetaData->Name;
+	}
 
 	if (FMovieSceneChannelProxy* ChannelProxy = InChannel.GetChannelProxy())
 	{
@@ -63,9 +68,9 @@ FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FChannelCurveModel(TMovi
 template <class ChannelType, class ChannelValue, class KeyType>
 FChannelCurveModel<ChannelType, ChannelValue, KeyType>::~FChannelCurveModel()
 {
-	if (FMovieSceneChannelProxy* ChannelProxy = ChannelHandle.GetChannelProxy())
+	if (const UMovieSceneSection* Section = WeakSection.Get())
 	{
-		ChannelProxy->OnDestroy.Remove(OnDestroyHandle);
+		Section->GetChannelProxy().OnDestroy.Remove(OnDestroyHandle);
 	}
 }
 
@@ -800,7 +805,14 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FixupCurve()
 	if (UMovieSceneSection* Section = WeakSection.Get())
 	{
 		FMovieSceneChannelProxy* NewChannelProxy = &Section->GetChannelProxy();
-		ChannelHandle = NewChannelProxy->CopyHandle(ChannelHandle);
+
+		TMovieSceneChannelHandle<ChannelType> NewChannelHandle = NewChannelProxy->GetChannelByName<ChannelType>(ChannelName);
+		if (!NewChannelHandle.Get() && NewChannelProxy->GetChannel(ChannelHandle.GetChannelTypeName(), ChannelHandle.GetChannelIndex()))
+		{
+			NewChannelHandle = NewChannelProxy->CopyHandle(ChannelHandle);
+		}
+
+		ChannelHandle = NewChannelHandle;
 		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FixupCurve);
 	}
 }
