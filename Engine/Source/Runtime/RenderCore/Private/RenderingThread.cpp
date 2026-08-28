@@ -114,7 +114,8 @@ inline ERenderCommandPipeMode GetValidatedRenderCommandPipeMode(int32 CVarValue)
 		Mode = ERenderCommandPipeMode::RenderThread;
 	}
 
-	if (!FApp::CanEverRender() || IsMobilePlatform(GMaxRHIShaderPlatform))
+	if (!FApp::CanEverRender() ||
+		(IsMobilePlatform(GMaxRHIShaderPlatform) && !IsPCPlatform(GMaxRHIShaderPlatform)))
 	{
 		Mode = ERenderCommandPipeMode::None;
 	}
