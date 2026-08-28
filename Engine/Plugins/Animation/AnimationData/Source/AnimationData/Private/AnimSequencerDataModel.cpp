@@ -137,7 +137,7 @@ void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKContr
 		FScopeLock Lock(&EvaluationLock);
 	
 		UFKControlRig::FRigElementInitializationOptions InitOptions;
-		InitOptions.bImportCurveElements = false;	
+		InitOptions.bImportCurves = false;	
 		if(UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
 		{
 			for (const FScalarParameterNameAndCurve& AnimCurve : Section->GetScalarParameterNamesAndCurves())
