@@ -210,7 +210,7 @@ void UStereoLayerComponent::TickComponent(float DeltaTime, enum ELevelTick TickT
 		}
 		Shape->ApplyShape(LayerDesc);
 		
-#if WITH_EDITOR
+#if !UE_BUILD_SHIPPING
 		LayerDesc.Name = GetOuter()->GetName() + TEXT('_') + GetName();
 #endif
 
