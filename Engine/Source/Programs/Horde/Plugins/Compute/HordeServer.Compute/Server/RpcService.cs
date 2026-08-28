@@ -324,7 +324,11 @@ namespace HordeServer.Server
 							long conflictCount = await _sessionConflictService.RecordConflictAsync(agent.Id);
 							if (conflictCount <= MaxDetailedConflictErrors)
 							{
-								throw new StructuredRpcException(StatusCode.PermissionDenied, "Agent {AgentId} has completed session {SessionId}; now executing session {NewSessionId}. Cannot update state.", request.AgentId, sessionId, agent.SessionId?.ToString() ?? "(None)");
+								if (agent.SessionId is SessionId currentSessionId)
+								{
+									throw new StructuredRpcException(StatusCode.PermissionDenied, "Rejected update from agent {AgentId} for session {SessionId}: current session is {NewSessionId}.", request.AgentId, sessionId, currentSessionId.ToString());
+								}
+								throw new StructuredRpcException(StatusCode.PermissionDenied, "Rejected update from agent {AgentId} for session {SessionId}: no active session; agent must create a new session.", request.AgentId, sessionId);
 							}
 							else
 							{
