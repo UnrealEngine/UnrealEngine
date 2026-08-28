@@ -114,6 +114,42 @@ FName UFKControlRig::GetControlTargetName(const FName& InName, const ERigElement
 	return NAME_None;
 }
 
+FName UFKControlRig::ResolveControlName(const FName& InName) const
+{
+	const URigHierarchy* Hierarchy = GetHierarchy();
+	if (InName.IsNone() || Hierarchy == nullptr)
+	{
+		return InName;
+	}
+
+	if (Hierarchy->Contains(FRigElementKey(InName, ERigElementType::Control)))
+	{
+		return InName;
+	}
+
+	static const ERigElementType TargetTypes[] = { ERigElementType::Bone, ERigElementType::Curve };
+	for (const ERigElementType TargetType : TargetTypes)
+	{
+		const FName ControlName = GetControlName(InName, TargetType);
+		if (Hierarchy->Contains(FRigElementKey(ControlName, ERigElementType::Control)))
+		{
+			return ControlName;
+		}
+	}
+
+	return InName;
+}
+
+void UFKControlRig::SelectControl(const FName& InControlName, bool bSelect, bool bSetupUndo)
+{
+	Super::SelectControl(ResolveControlName(InControlName), bSelect, bSetupUndo);
+}
+
+bool UFKControlRig::IsControlSelected(const FName& InControlName) const
+{
+	return Super::IsControlSelected(ResolveControlName(InControlName));
+}
+
 bool UFKControlRig::Execute_Internal(const FName& InEventName)
 {
 #if WITH_EDITOR

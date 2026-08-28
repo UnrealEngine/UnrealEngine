@@ -52,12 +52,16 @@ public:
 	virtual void RequestInitVMs() override { URigVMHost::RequestInit(); }
 	UE_API virtual bool Execute_Internal(const FName& InEventName) override;
 	UE_API virtual void SetBoneInitialTransformsFromSkeletalMeshComponent(USkeletalMeshComponent* InSkelMeshComp, bool bUseAnimInstance = false) override;
+	UE_API virtual void SelectControl(const FName& InControlName, bool bSelect = true, bool bSetupUndo = false) override;
+	UE_API virtual bool IsControlSelected(const FName& InControlName) const override;
 	// END ControlRig
 
 	// utility function to generate a valid control element name
 	static UE_API FName GetControlName(const FName& InName, const ERigElementType& InType);
 	// utility function to generate a target element name for control
 	static UE_API FName GetControlTargetName(const FName& InName, const ERigElementType& InType);
+	// Maps the name of a bone or curve onto the name of the control element driving it.
+	UE_API FName ResolveControlName(const FName& InName) const;
 
 	UE_API TArray<FName> GetControlNames();
 	UE_API bool GetControlActive(int32 Index) const;
