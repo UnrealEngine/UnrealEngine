@@ -28,7 +28,7 @@ struct FUniqueStringSetKeyFuncs;
 /// We're providing this so that we can avoid constructing `TWriteBarrier`/`TWeakBarrier`s to perform lookups in
 /// the string pool, which are expensive given that they involve a TLS lookup.
 template <typename T>
-struct FUniqueStringSetKeyFuncsBase : BaseKeyFuncs<T, T, false>
+struct AUTORTFM_DISABLE FUniqueStringSetKeyFuncsBase : BaseKeyFuncs<T, T, false>
 {
 	typedef FUtf8StringView KeyInitType;
 	typedef VUniqueString& ElementInitType;
@@ -43,23 +43,23 @@ struct FUniqueStringSetKeyFuncsBase : BaseKeyFuncs<T, T, false>
 };
 
 template <>
-struct FUniqueStringSetKeyFuncs<TWeakBarrier<VUniqueString>> : FUniqueStringSetKeyFuncsBase<TWeakBarrier<VUniqueString>>
+struct AUTORTFM_DISABLE FUniqueStringSetKeyFuncs<TWeakBarrier<VUniqueString>> : FUniqueStringSetKeyFuncsBase<TWeakBarrier<VUniqueString>>
 {
 };
 
 template <>
-struct FUniqueStringSetKeyFuncs<TWriteBarrier<VUniqueString>> : FUniqueStringSetKeyFuncsBase<TWriteBarrier<VUniqueString>>
+struct AUTORTFM_DISABLE FUniqueStringSetKeyFuncs<TWriteBarrier<VUniqueString>> : FUniqueStringSetKeyFuncsBase<TWriteBarrier<VUniqueString>>
 {
 };
 
-class VStringInternPool final : FGlobalHeapCensusRoot
+class AUTORTFM_DISABLE VStringInternPool final : FGlobalHeapCensusRoot
 {
 private:
 	/// Private constructor since there should only ever be one global instance of this.
 	/// There's no virtual destructor since `TLazyInitialized` is never destroyed and this is meant to be a global string pool.
 	VStringInternPool() = default;
 
-	AUTORTFM_DISABLE COREUOBJECT_API VUniqueString& Intern(FAllocationContext Context, FUtf8StringView String);
+	COREUOBJECT_API VUniqueString& Intern(FAllocationContext Context, FUtf8StringView String);
 
 	/// This gives the string intern pool the ability to conduct census on its own to clear references to the strings.
 	COREUOBJECT_API virtual void ConductCensus() override;
@@ -74,7 +74,7 @@ private:
 };
 
 /// A unique string that lives in the global string intern pool.
-struct VUniqueString final : VArray
+struct AUTORTFM_DISABLE VUniqueString final : VArray
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VArray);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -83,33 +83,33 @@ struct VUniqueString final : VArray
 	 * Creates a new unique string if it does not already exist.
 	 * Subsequent calls to this function with the same string will return a reference to the string that already exists in the string intern pool.
 	 */
-	AUTORTFM_DISABLE static VUniqueString& New(FAllocationContext Context, FUtf8StringView String)
+	static VUniqueString& New(FAllocationContext Context, FUtf8StringView String)
 	{
 		return StringPool->Intern(Context, String);
 	}
 
-	bool operator==(const VUniqueString& Other) const
+	AUTORTFM_ENABLE bool operator==(const VUniqueString& Other) const
 	{
 		return this == &Other;
 	}
 
 	// Shadow `VArrayBase::AsStringView`, avoiding type test.
-	FUtf8StringView AsStringView() const
+	AUTORTFM_ENABLE FUtf8StringView AsStringView() const
 	{
 		return FUtf8StringView(GetData<UTF8CHAR>(), Num());
 	}
 
 	static constexpr bool SerializeIdentity = false;
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VUniqueString*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	static void SerializeLayout(FAllocationContext Context, VUniqueString*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	AUTORTFM_DISABLE static VUniqueString& Make(FAllocationContext Context, FUtf8StringView String)
+	static VUniqueString& Make(FAllocationContext Context, FUtf8StringView String)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VUniqueString))) VUniqueString(Context, String);
 	}
 
-	AUTORTFM_DISABLE VUniqueString(FAllocationContext Context, FUtf8StringView String)
+	VUniqueString(FAllocationContext Context, FUtf8StringView String)
 		: VArray(Context, String, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}
@@ -128,7 +128,7 @@ inline uint32 GetTypeHash(const VUniqueString& String)
 
 /// A unique string set. This makes use of a pool so that multiple requests for the same set of unique strings
 /// returns the exact same set object in memory.
-struct VUniqueStringSet : VCell
+struct AUTORTFM_DISABLE VUniqueStringSet : VCell
 {
 	using SetType = TSet<TWriteBarrier<VUniqueString>, FUniqueStringSetKeyFuncs<TWriteBarrier<VUniqueString>>>;
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
@@ -152,8 +152,8 @@ struct VUniqueStringSet : VCell
 	FConstIterator begin() const;
 	FConstIterator end() const;
 
-	AUTORTFM_DISABLE static VUniqueStringSet& New(FAllocationContext Context, const TSet<VUniqueString*> InSet);
-	AUTORTFM_DISABLE static VUniqueStringSet& New(FAllocationContext Context, const std::initializer_list<FUtf8StringView>& InStrings);
+	static VUniqueStringSet& New(FAllocationContext Context, const TSet<VUniqueString*> InSet);
+	static VUniqueStringSet& New(FAllocationContext Context, const std::initializer_list<FUtf8StringView>& InStrings);
 
 	bool operator==(const VUniqueStringSet& Other) const;
 
@@ -166,13 +166,13 @@ struct VUniqueStringSet : VCell
 
 	bool IsValidId(const FSetElementId& Id) const;
 
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
 private:
 	static SetType FormSet(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
-	AUTORTFM_DISABLE VUniqueStringSet(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
+	VUniqueStringSet(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
 
-	AUTORTFM_DISABLE static VUniqueStringSet& Make(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
+	static VUniqueStringSet& Make(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
 	static bool Equals(const TSet<VUniqueString*>& A, const TSet<VUniqueString*>& B);
 
 	/// Global unique string set pool. This has to be wrapped in a `TLazyInitialized` so that the Verse heap is first
@@ -186,10 +186,10 @@ private:
 	friend struct FHashableUniqueStringSetKeyFuncs;
 };
 
-uint32 GetSetVUniqueStringTypeHash(const TSet<VUniqueString*>& Set);
-uint32 GetTypeHash(const VUniqueStringSet& Set);
+AUTORTFM_DISABLE uint32 GetSetVUniqueStringTypeHash(const TSet<VUniqueString*>& Set);
+AUTORTFM_DISABLE uint32 GetTypeHash(const VUniqueStringSet& Set);
 
-struct FHashableUniqueStringSetKey
+struct AUTORTFM_DISABLE FHashableUniqueStringSetKey
 {
 	enum class EType : uint8
 	{
@@ -218,7 +218,7 @@ struct FHashableUniqueStringSetKey
 };
 
 /// Allows for lookup into the unique string set pool without unnecessary construction of barriers.
-struct FHashableUniqueStringSetKeyFuncs : BaseKeyFuncs<TWeakBarrier<VUniqueStringSet>, TWeakBarrier<VUniqueStringSet>, /*bAllowDuplicateKeys*/ false>
+struct AUTORTFM_DISABLE FHashableUniqueStringSetKeyFuncs : BaseKeyFuncs<TWeakBarrier<VUniqueStringSet>, TWeakBarrier<VUniqueStringSet>, /*bAllowDuplicateKeys*/ false>
 {
 	typedef FHashableUniqueStringSetKey KeyInitType;
 	typedef VUniqueStringSet& ElementInitType;
@@ -233,7 +233,7 @@ struct FHashableUniqueStringSetKeyFuncs : BaseKeyFuncs<TWeakBarrier<VUniqueStrin
 };
 
 /// A unique set string pool.
-class VUniqueStringSetInternPool final : FGlobalHeapCensusRoot
+class AUTORTFM_DISABLE VUniqueStringSetInternPool final : FGlobalHeapCensusRoot
 {
 private:
 	/// Private constructor since there should only ever be one global instance of this.
@@ -241,7 +241,7 @@ private:
 	VUniqueStringSetInternPool() = default;
 
 	/// Retrieves an existing string set from the set pool if it exists or creates a new one and returns it.
-	AUTORTFM_DISABLE COREUOBJECT_API VUniqueStringSet& Intern(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
+	COREUOBJECT_API VUniqueStringSet& Intern(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
 
 	/// This gives the pool the ability to conduct census on its own to clear references to the sets.
 	COREUOBJECT_API virtual void ConductCensus() override;
