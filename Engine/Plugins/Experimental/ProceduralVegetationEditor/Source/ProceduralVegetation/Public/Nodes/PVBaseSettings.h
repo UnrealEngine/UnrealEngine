@@ -35,7 +35,7 @@ public:
 	virtual bool IsDebug() const override { return bDebug; }
 	virtual bool IsCollectionRenderingEnabled() const override { return true; }
 	virtual bool IsVisualizationCollectionsRenderingEnabled() const override { return true; }
-	virtual ELevelViewportType GetPreferredViewportType() const { return ELevelViewportType::LVT_None; }
+	virtual EPVViewportType GetPreferredViewportType() const override { return EPVViewportType::None; }
 
 	virtual bool IsInspectionLocked() const override { return bLockInspection; }
 	virtual void SetInspectionLocked(bool bInLocked) override { bLockInspection = bInLocked; }

@@ -41,6 +41,19 @@ enum class EPVRenderType : uint16
 
 ENUM_CLASS_FLAGS(EPVRenderType)
 
+UENUM()
+enum class EPVViewportType : uint8
+{
+	None = 0,
+	Perspective,
+	Top,
+	Bottom,
+	Left,
+	Right,
+	Front,
+	Back
+};
+
 // Provenance of a Mesh Builder vertex/face, written by FPVMeshBuilder and read by the part-filtered/debug-colored
 // render types. Stored as a uint8 vertex attribute because it is editor visualization only, never gameplay data.
 enum class EPVMeshPartType : uint8

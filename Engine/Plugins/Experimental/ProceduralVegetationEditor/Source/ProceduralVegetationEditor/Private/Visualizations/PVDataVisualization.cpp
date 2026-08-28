@@ -33,6 +33,7 @@
 #include "DebugVisualization/PVDebugVisualizer.h"
 
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "Editor/UnrealEdTypes.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -65,6 +66,25 @@
 class UPVBoneComponent;
  
 DEFINE_LOG_CATEGORY(LogProceduralVegetationDataVisualization);
+
+namespace
+{
+	ELevelViewportType ToLevelViewportType(EPVViewportType InViewportType)
+	{
+		switch (InViewportType)
+		{
+		case EPVViewportType::Perspective:	return LVT_Perspective;
+		case EPVViewportType::Top:			return LVT_OrthoTop;
+		case EPVViewportType::Bottom:		return LVT_OrthoBottom;
+		case EPVViewportType::Left:			return LVT_OrthoLeft;
+		case EPVViewportType::Right:		return LVT_OrthoRight;
+		case EPVViewportType::Front:		return LVT_OrthoFront;
+		case EPVViewportType::Back:			return LVT_OrthoBack;
+		case EPVViewportType::None:
+		default:							return LVT_None;
+		}
+	}
+}
  
 FPVDataVisualization::FPVDataVisualization()
 {
@@ -131,7 +151,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 
 		if (const auto ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(InOutParams.EditorViewportClient->GetEditorViewportWidget()))
 		{
-			const ELevelViewportType PreferredViewportType = RenderSettings->GetPreferredViewportType();
+			const ELevelViewportType PreferredViewportType = ToLevelViewportType(RenderSettings->GetPreferredViewportType());
 			InOutParams.PreferredViewportType = PreferredViewportType != ELevelViewportType::LVT_None
 				? TOptional<ELevelViewportType>(PreferredViewportType)
 				: ViewportWidget->OverriddenViewportType;
