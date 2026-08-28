@@ -398,6 +398,7 @@ namespace uba
 
 			u32 directiveRawDataStart = u32(memoryBlock.writtenSize);
 			directiveSection.PointerToRawData = directiveRawDataStart;
+			write("   ", 3); // ASCII signature used by RadLink's COFF directive writer
 
 			// Dedup so a symbol that is both demanded by a dependent and explicitly exported only emits once.
 			UnorderedSet<StringKey> writtenExports;
