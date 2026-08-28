@@ -1570,6 +1570,35 @@ public:
 		return true;
 	}
 
+	// Also checks the non-None side of an Optional (T, None) tuple, since PyUtil::CalculatePropertyDef resolves through both wrappers.
+	static FPyFPropertyDef* FindPropertyDefMetaData(PyObject* InTypeObj)
+	{
+		if (PyObject_IsInstance(InTypeObj, (PyObject*)&PyFPropertyDefType) == 1)
+		{
+			return (FPyFPropertyDef*)InTypeObj;
+		}
+		if (PyObject* PyValueObj = nullptr;
+			PyUtil::IsOptionalPropertyDef(InTypeObj, &PyValueObj))
+		{
+			return FindPropertyDefMetaData(PyValueObj);
+		}
+		return nullptr;
+	}
+
+	// Mirrors CreatePropertyFromDefinition's FPyFPropertyDef handling, but for a function param/return value.
+	FProperty* CreateFunctionArgProperty(PyObject* InTypeObj, FFieldVariant InOuter, const FName InName)
+	{
+		FProperty* Prop = PyUtil::CreateProperty(InTypeObj, 1, InOuter, InName);
+		if (Prop)
+		{
+			if (FPyFPropertyDef* PyPropDef = FindPropertyDefMetaData(InTypeObj))
+			{
+				FPyFPropertyDef::ApplyMetaData(PyPropDef, Prop);
+			}
+		}
+		return Prop;
+	}
+
 	bool CreateFunctionFromDefinition(const FString& InFieldName, FPyUFunctionDef* InPyFuncDef)
 	{
 		UClass* SuperClass = NewClass->GetSuperClass();
@@ -1711,11 +1740,23 @@ public:
 			// Adding properties to a function inserts them into a linked list, so we add the return and output values first so that they appear at the end
 			if (InPyFuncDef->FuncRetType && InPyFuncDef->FuncRetType != Py_None)
 			{
+				// A def can't wrap the whole packed-return tuple: there's no single property to attach
+				// its meta-data to, since each tuple element becomes its own output property below.
+				if (PyObject_IsInstance(InPyFuncDef->FuncRetType, (PyObject*)&PyFPropertyDefType) == 1)
+				{
+					PyObject* RetPropType = ((FPyFPropertyDef*)InPyFuncDef->FuncRetType)->PropType;
+					if (RetPropType && PyTuple_Check(RetPropType) && !PyUtil::IsOptionalPropertyDef(RetPropType))
+					{
+						PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Cannot apply meta-data to a packed return tuple for function '%s'; wrap each element instead, eg) ret=(uproperty(int, meta=...), str)"), *InFieldName));
+						return false;
+					}
+				}
+
 				// If we have a tuple, then we actually want to return a bool but add every type within the tuple as output parameters
 				const bool bIsPackedReturn = PyTuple_Check(InPyFuncDef->FuncRetType) && !PyUtil::IsOptionalPropertyDef(InPyFuncDef->FuncRetType);
 
 				PyObject* RetType = bIsPackedReturn ? (PyObject*)&PyBool_Type : InPyFuncDef->FuncRetType;
-				FProperty* RetProp = PyUtil::CreateProperty(RetType, 1, Func, TEXT("ReturnValue"));
+				FProperty* RetProp = CreateFunctionArgProperty(RetType, Func, TEXT("ReturnValue"));
 				if (!RetProp)
 				{
 					PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Failed to create return property (%s) for function '%s'"), *PyUtil::GetFriendlyTypename(RetType), *InFieldName));
@@ -1731,7 +1772,7 @@ public:
 					for (int32 ArgIndex = NumOutArgs - 1; ArgIndex >= 0; --ArgIndex)
 					{
 						PyObject* ArgTypeObj = PySequence_GetItem(InPyFuncDef->FuncRetType, ArgIndex);
-						FProperty* ArgProp = PyUtil::CreateProperty(ArgTypeObj, 1, Func, *FString::Printf(TEXT("OutValue%d"), ArgIndex));
+						FProperty* ArgProp = CreateFunctionArgProperty(ArgTypeObj, Func, *FString::Printf(TEXT("OutValue%d"), ArgIndex));
 						if (!ArgProp)
 						{
 							PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Failed to create output property (%s) for function '%s' at index %d"), *PyUtil::GetFriendlyTypename(ArgTypeObj), *InFieldName, ArgIndex));
@@ -1748,7 +1789,7 @@ public:
 			for (int32 ArgIndex = FuncArgNames.Num() - 1; ArgIndex >= 0; --ArgIndex)
 			{
 				PyObject* ArgTypeObj = PySequence_GetItem(InPyFuncDef->FuncParamTypes, ArgIndex);
-				FProperty* ArgProp = PyUtil::CreateProperty(ArgTypeObj, 1, Func, *FuncArgNames[ArgIndex]);
+				FProperty* ArgProp = CreateFunctionArgProperty(ArgTypeObj, Func, *FuncArgNames[ArgIndex]);
 				if (!ArgProp)
 				{
 					PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Failed to create property (%s) for function '%s' argument '%s'"), *PyUtil::GetFriendlyTypename(ArgTypeObj), *InFieldName, *FuncArgNames[ArgIndex]));

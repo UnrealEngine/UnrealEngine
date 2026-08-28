@@ -390,6 +390,28 @@ bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
 
 bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 {
+	if (!InPyObj)
+	{
+		return false;
+	}
+
+	// unreal.uproperty(Type, meta=...) carries meta-data alongside its wrapped type, including
+	// when it's the non-None side of an Optional (T, None) tuple below. Resolve through to the
+	// wrapped type here so callers don't have to choose between meta-data and Optional.
+	//
+	// The wrapped type must be concrete, not another def: PropType is null until __init__ runs
+	// (see FPyFPropertyDef::New), and allowing it to reference a def (including itself, via a
+	// second __init__ call from Python) would let a def cycle recurse forever.
+	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyFPropertyDefType) == 1)
+	{
+		PyObject* PropType = ((FPyFPropertyDef*)InPyObj)->PropType;
+		if (!PropType || PyObject_IsInstance(PropType, (PyObject*)&PyFPropertyDefType) == 1)
+		{
+			return false;
+		}
+		return CalculatePropertyDef(PropType, OutPropertyDef);
+	}
+
 	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperArrayType) == 1)
 	{
 		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
