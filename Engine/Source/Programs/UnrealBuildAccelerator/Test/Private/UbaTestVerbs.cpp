@@ -269,6 +269,9 @@ namespace uba
 	VN(StatBeforeAfter,             TC("notexists=sba write=sba,x stat=sba unlink=sba notexists=sba write=sba,y stat=sba unlink=sba notexists=sba"))
 	VN(RapidCreateDelete,           TC("touch=rc unlink=rc touch=rc unlink=rc touch=rc unlink=rc touch=rc unlink=rc notexists=rc"))
 	VN(DeleteRecreate,              TC("write=dr,old unlink=dr write=dr,new read=dr,new size=dr,3"))
+	// Dependency writers can close, unlink, and reopen the same mapped path. Detours
+	// may reuse the first shared-memory generation for the second open.
+	VN(DeleteRecreateMapped,        TC("write=dr.d,old unlink=dr.d write=dr.d,new read=dr.d,new size=dr.d,3"))
 	VN(AppendThenRename,            TC("append=atr,foo rename=atr,atr2 read=atr2,foo append=atr2,bar read=atr2,foobar"))
 	VN(CopyThenAppend,              TC("write=cta,seed copy=cta,cta2 append=cta2,!! read=cta,seed read=cta2,seed!!"))
 	VN(RenameToDifDir,              TC("mkdir=rd1 mkdir=rd2 write=rd1/f,1 rename=rd1/f,rd2/g read=rd2/g,1 notexists=rd1/f"))

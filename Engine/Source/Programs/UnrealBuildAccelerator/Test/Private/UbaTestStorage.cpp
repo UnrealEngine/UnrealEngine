@@ -309,6 +309,7 @@ namespace uba
 
 		SharedMemoryBuffer readBuffer;
 		CHECK_TRUE(allocator.GetMemoryBuffer(readBuffer, sourceHandle, 0, sourceSize));
+		CHECK_TRUE(allocator.GetRefCount(sourceHandle) == 2);
 		CHECK_TRUE(readBuffer.slices.size() > 1);
 		CasKey segmentedKey = CalculateCasKey(readBuffer, true, &workManager, TC("GrowingPch"));
 		CHECK_TRUE(segmentedKey == contiguousKey);
@@ -355,6 +356,20 @@ namespace uba
 		CHECK_TRUE(mappedCopyAccessor.OpenMemoryRead());
 		CHECK_TRUE(mappedCopyAccessor.GetSize() == sourceData.size());
 		CHECK_TRUE(memcmp(mappedCopyAccessor.GetData(), sourceData.data(), sourceData.size()) == 0);
+		readBuffer.Reset();
+		CHECK_TRUE(allocator.GetRefCount(sourceHandle) == 1);
+
+		SharedMemoryHandle pinnedHandle = allocator.CreateHandle(logger, TC("PinnedBuffer"));
+		allocator.ExtendMemory(pinnedHandle, PageSize, TC("PinnedBuffer"), false);
+		u32 pinnedValue = 0x12345678;
+		CHECK_TRUE(allocator.WriteMemory(pinnedHandle, &pinnedValue, sizeof(pinnedValue)));
+		SharedMemoryBuffer pinnedBuffer;
+		CHECK_TRUE(allocator.GetMemoryBuffer(pinnedBuffer, pinnedHandle, 0, sizeof(pinnedValue)));
+		allocator.CloseHandle(logger, pinnedHandle, TC("PinnedBufferOwner"));
+		u32 readPinnedValue = 0;
+		CHECK_TRUE(pinnedBuffer.ReadMemory(&readPinnedValue, 0, sizeof(readPinnedValue)));
+		CHECK_TRUE(readPinnedValue == pinnedValue);
+		pinnedBuffer.Reset();
 		return true;
 	}
 
