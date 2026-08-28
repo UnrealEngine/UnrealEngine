@@ -2,8 +2,10 @@
 
 #pragma once
 
-#include "Delegates/Delegate.h"
+#include "EaseCurveTool.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
+#include "Types/SlateEnums.h"
 
 class FUICommandList;
 class SWidget;
@@ -12,23 +14,31 @@ class UToolMenu;
 namespace UE::EaseCurveTool
 {
 
-DECLARE_DELEGATE_OneParam(FEaseCurveToolOnGraphSizeChanged, const int32 /*InNewSize*/)
-
 class FEaseCurveToolContextMenu : public TSharedFromThis<FEaseCurveToolContextMenu>
 {
 public:
-	FEaseCurveToolContextMenu(const TWeakPtr<FUICommandList>& InCommandListWeak, const FEaseCurveToolOnGraphSizeChanged& InOnGraphSizeChanged);
+	FEaseCurveToolContextMenu(const TWeakPtr<FUICommandList>& InCommandListWeak
+		, const TWeakPtr<FEaseCurveTool>& InWeakTool, const EEaseCurveToolHost InHost);
 
 	TSharedRef<SWidget> GenerateWidget();
 
 protected:
 	void PopulateContextMenuSettings(UToolMenu* const InToolMenu);
 
+	TOptional<int32> GetGraphSize() const;
+	void HandleGraphSizeChanged(const int32 InNewValue);
+	void HandleGraphSizeCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType);
+
+	TOptional<int32> GetGridSize() const;
+	void HandleGridSizeChanged(const int32 InNewValue);
+	void HandleGridSizeCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType);
+
 	TWeakPtr<FUICommandList> CommandListWeak;
 
-	FEaseCurveToolOnGraphSizeChanged OnGraphSizeChanged;
+	TWeakPtr<FEaseCurveTool> WeakTool;
 
-	int32 GraphSize;
+	/** The host the tool this menu belongs to was built for. The tab sizes the tool itself. */
+	EEaseCurveToolHost Host = EEaseCurveToolHost::Sidebar;
 };
 
 } // namespace UE::EaseCurveTool

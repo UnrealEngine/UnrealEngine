@@ -4,7 +4,6 @@
 #include "EaseCurvePreset.h"
 #include "EaseCurveTool.h"
 #include "EaseCurveToolMenuContext.h"
-#include "EngineAnalytics.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "Widgets/SEaseCurveAddNew.h"
@@ -40,7 +39,7 @@ TSharedRef<SWidget> FCurveEditorToolBarMenu::GenerateWidget()
 	if (!ToolMenus->IsMenuRegistered(MenuName))
 	{
 		UToolMenu* const Menu = ToolMenus->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu);
-		Menu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([this](UToolMenu* const InMenu)
+		Menu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([](UToolMenu* const InMenu)
 			{
 				if (UEaseCurveToolMenuContext* const Context = InMenu->FindContext<UEaseCurveToolMenuContext>())
 				{
@@ -51,7 +50,7 @@ TSharedRef<SWidget> FCurveEditorToolBarMenu::GenerateWidget()
 
 	UEaseCurveToolMenuContext* const ContextObject = NewObject<UEaseCurveToolMenuContext>();
 	ContextObject->Init(WeakTool);
-	ContextObject->OnPopulateMenu = UEaseCurveToolMenuContext::FOnPopulateMenu::CreateRaw(this, &FCurveEditorToolBarMenu::PopulateMenu);
+	ContextObject->OnPopulateMenu = UEaseCurveToolMenuContext::FOnPopulateMenu::CreateSP(this, &FCurveEditorToolBarMenu::PopulateMenu);
 
 	FToolMenuContext MenuContext(Tool->GetCommandList(), nullptr, ContextObject);
 	return ToolMenus->GenerateWidget(MenuName, MenuContext);
@@ -92,7 +91,6 @@ void FCurveEditorToolBarMenu::PopulateMenu(UToolMenu* const InMenu)
 		, SNew(SEaseCurvePresetList, ToolInstance.ToSharedRef())
 			.DisplayRate(this, &FCurveEditorToolBarMenu::GetDisplayRate)
 			.OnPresetChanged(this, &FCurveEditorToolBarMenu::HandlePresetChanged)
-			.OnQuickPresetChanged(this, &FCurveEditorToolBarMenu::HandleQuickPresetChanged)
 		, FText::GetEmpty()));
 	PresetListEntry.Visibility = VisibilityAttribute;
 }
@@ -137,11 +135,6 @@ void FCurveEditorToolBarMenu::HandlePresetChanged(const TSharedPtr<FEaseCurvePre
 		, /*bInSetSequencerTangents=*/true);
 
 	ToolInstance->RecordPresetAnalytics(InPreset, TEXT("CurveEditorExtension"));
-}
-
-void FCurveEditorToolBarMenu::HandleQuickPresetChanged(const TSharedPtr<FEaseCurvePreset>& InPreset)
-{
-	
 }
 
 EVisibility FCurveEditorToolBarMenu::GetVisibilityForLibrary() const

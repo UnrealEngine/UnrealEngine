@@ -17,7 +17,7 @@ void FEaseCurveToolModule::StartupModule()
 
 	// Ensure singleton instances are created
 	FEaseCurveStyle::Get();
-	FEaseCurveToolExtender::Get();
+	FEaseCurveToolExtender::Get().Startup();
 
 	RegisterContentBrowserExtender();
 	RegisterCurveEditorExtender();
@@ -25,8 +25,12 @@ void FEaseCurveToolModule::StartupModule()
 
 void FEaseCurveToolModule::ShutdownModule()
 {
+	using namespace UE::EaseCurveTool;
+
 	UnregisterCurveEditorExtender();
 	UnregisterContentBrowserExtender();
+
+	FEaseCurveToolExtender::Get().Shutdown();
 
 	FEaseCurveToolCommands::Unregister();
 }

@@ -3,31 +3,26 @@
 #include "EaseCurveTool.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "CoreGlobals.h"
 #include "CurveEditor.h"
-#include "CurveEditorSelection.h"
 #include "Dialogs/DlgPickAssetPath.h"
 #include "EaseCurveLibrary.h"
 #include "EaseCurvePreset.h"
 #include "EaseCurveToolCommands.h"
+#include "EaseCurveToolExtender.h"
 #include "EaseCurveToolSettings.h"
 #include "EaseCurveToolTab.h"
 #include "EaseCurveToolUtils.h"
 #include "Editor.h"
 #include "EngineAnalytics.h"
 #include "Factories/CurveFactory.h"
-#include "Framework/Commands/GenericCommands.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ISequencer.h"
 #include "ISettingsModule.h"
-#include "Math/UnrealMathUtility.h"
-#include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "ScopedTransaction.h"
-#include "MVVM/Selection/Selection.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SEaseCurveTool.h"
-
-using namespace UE::Sequencer;
 
 #define LOCTEXT_NAMESPACE "EaseCurveTool"
 
@@ -41,11 +36,14 @@ FEaseCurveTool::FEaseCurveTool(const TSharedRef<ISequencer>& InSequencer)
 {
 	EaseCurve = NewObject<UEaseCurve>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
 
-	ToolSettings = GetMutableDefault<UEaseCurveToolSettings>();
+	// Taken here rather than on each save, because the Sequencer is only held weakly from now on and a
+	// save that could not resolve it would have no type to write under.
+	SequencerTypeId = FEaseCurveToolExtender::GetSequencerTypeId(*InSequencer);
 
+	ToolSettings = GetMutableDefault<UEaseCurveToolSettings>();
 	WeakPresetLibrary = ToolSettings->GetPresetLibrary();
 
-	UpdateEaseCurveFromKeySelections();
+	ToolSettings->OnSequencerTypeSettingsChanged().AddRaw(this, &FEaseCurveTool::OnSequencerTypeSettingsChanged);
 
 	InSequencer->GetSelectionChangedObjectGuids().AddRaw(this, &FEaseCurveTool::OnSequencerSelectionChanged);
 	InSequencer->OnMovieSceneDataChanged().AddRaw(this, &FEaseCurveTool::OnMovieSceneDataChanged);
@@ -53,30 +51,13 @@ FEaseCurveTool::FEaseCurveTool(const TSharedRef<ISequencer>& InSequencer)
 	{
 		CurveEditor->Selection.OnSelectionChanged().AddRaw(this, &FEaseCurveTool::OnCurveEditorSelectionChanged);
 	}
-
-	ToolTab->OnVisibilityChanged().AddRaw(this, &FEaseCurveTool::OnTabVisibilityChanged);
-
-	const FEaseCurveToolCommands& ToolCommands = FEaseCurveToolCommands::Get();
-
-	CommandList->MapAction(
-		ToolCommands.ToggleToolTabVisible,
-		FExecuteAction::CreateRaw(this, &FEaseCurveTool::ToggleToolTabVisible),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateRaw(this, &FEaseCurveTool::IsToolTabVisible));
-
-	ToolTab->Init();
-
-	if (GEditor)
-	{
-		GEditor->RegisterForUndo(this);
-	}
 }
 
 FEaseCurveTool::~FEaseCurveTool()
 {
-	if (GEditor)
+	if (ToolSettings)
 	{
-		GEditor->UnregisterForUndo(this);
+		ToolSettings->OnSequencerTypeSettingsChanged().RemoveAll(this);
 	}
 
 	if (const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin())
@@ -90,7 +71,6 @@ FEaseCurveTool::~FEaseCurveTool()
 		}
 	}
 
-	ToolTab->OnVisibilityChanged().RemoveAll(this);
 	ToolTab->Shutdown();
 }
 
@@ -119,6 +99,85 @@ TSharedPtr<ISequencer> FEaseCurveTool::GetSequencer() const
 	return SequencerWeak.Pin();
 }
 
+void FEaseCurveTool::Init(const FName InToolId)
+{
+	ToolId = InToolId;
+
+	const FEaseCurveToolSequencerTypeSettings TypeSettings = LoadToolInstanceSettings();
+
+	// Read after the settings, because averaging the selected key tangents reads whether this tool
+	// flips descending tangents.
+	UpdateEaseCurveFromKeySelections();
+
+	BindCommands();
+
+	ToolTab->Init(TypeSettings.bToolTabVisible);
+}
+
+FEaseCurveToolSequencerTypeSettings FEaseCurveTool::LoadToolInstanceSettings()
+{
+	if (!ToolSettings)
+	{
+		return FEaseCurveToolSequencerTypeSettings();
+	}
+
+	const FEaseCurveToolSequencerTypeSettings TypeSettings = ToolSettings->GetSequencerTypeSettings(SequencerTypeId);
+
+	GraphSize = TypeSettings.GraphSize;
+	GridSize = TypeSettings.GridSize;
+	bGridSnap = TypeSettings.bGridSnap;
+	bAutoZoomToFit = TypeSettings.bAutoZoomToFit;
+	bAutoFlipTangents = TypeSettings.bAutoFlipTangents;
+
+	return TypeSettings;
+}
+
+void FEaseCurveTool::SaveToolInstanceSettings(const bool bInSaveToolTabVisible)
+{
+	// Skipped once the engine is exiting, so a tab closed by teardown rather than by the user is not
+	// saved as one the user hid. Every other setting this writes is dropped along with it, which is why
+	// the view settings save when the user finishes changing one rather than waiting for teardown.
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+
+	// A tool on a Sequencer with no settings object has no type to key a record on, so nothing is saved
+	// rather than a NAME_None record no tool reads back. The extender gives up before building a tool for
+	// such a Sequencer, so nothing is expected to reach this.
+	if (SequencerTypeId.IsNone())
+	{
+		return;
+	}
+
+	if (!ToolSettings)
+	{
+		return;
+	}
+
+	// Started from what the type has saved, so a tool changing only a view setting leaves the tab flag
+	// where the last tab change on this type put it
+	FEaseCurveToolSequencerTypeSettings TypeSettings = ToolSettings->GetSequencerTypeSettings(SequencerTypeId);
+	TypeSettings.GraphSize = GraphSize;
+	TypeSettings.GridSize = GridSize;
+	TypeSettings.bGridSnap = bGridSnap;
+	TypeSettings.bAutoZoomToFit = bAutoZoomToFit;
+	TypeSettings.bAutoFlipTangents = bAutoFlipTangents;
+
+	if (bInSaveToolTabVisible)
+	{
+		TypeSettings.bToolTabVisible = ShouldShowToolTab();
+	}
+
+	ToolSettings->SetSequencerTypeSettings(TypeSettings);
+	ToolSettings->SaveConfig();
+}
+
+bool FEaseCurveTool::ShouldShowToolTab() const
+{
+	return ToolTab->ShouldShowToolTab();
+}
+
 bool FEaseCurveTool::IsToolTabVisible() const
 {
 	return ToolTab->IsToolTabVisible();
@@ -134,8 +193,16 @@ void FEaseCurveTool::ToggleToolTabVisible()
 	ShowHideToolTab(!IsToolTabVisible());
 }
 
-void FEaseCurveTool::OnTabVisibilityChanged(const bool bInVisible)
+void FEaseCurveTool::OnSequencerTypeSettingsChanged(const FName InSequencerTypeId)
 {
+	if (InSequencerTypeId != SequencerTypeId)
+	{
+		return;
+	}
+
+	// Read back rather than told which value changed, because every setting the widgets show is bound
+	// through to these members, so re-reading them is all a widget needs to catch up.
+	LoadToolInstanceSettings();
 }
 
 void FEaseCurveTool::OnCurveEditorSelectionChanged()
@@ -162,25 +229,93 @@ void FEaseCurveTool::OnCurveEditorSelectionChanged()
 	}
 }
 
-TSharedRef<SWidget> FEaseCurveTool::GenerateWidget()
+TSharedRef<SWidget> FEaseCurveTool::GenerateWidget(const EEaseCurveToolHost InHost)
 {
 	UpdateEaseCurveFromKeySelections();
 
-	if (!ToolWidget.IsValid())
-	{
-		BindCommands();
+	// Each host keeps its own widget, so a host is never handed the widget another host is showing. The
+	// widget is kept rather than made again on every call, because the sidebar rebuilds its content and
+	// a new widget would lose the graph view state each time it did.
+	TSharedPtr<SEaseCurveTool>& HostToolWidget = (InHost == EEaseCurveToolHost::Tab) ? TabToolWidget : SidebarToolWidget;
 
-		ToolWidget = SNew(SEaseCurveTool, SharedThis(this))
+	if (!HostToolWidget.IsValid())
+	{
+		HostToolWidget = SNew(SEaseCurveTool, SharedThis(this))
 			.InitialTangents(GetEaseCurveTangents())
+			.Host(InHost)
 			.ToolOperation(this, &FEaseCurveTool::GetToolOperation);
 	}
 
-	return ToolWidget.ToSharedRef();
+	return HostToolWidget.ToSharedRef();
 }
 
-TSharedPtr<SEaseCurveTool> FEaseCurveTool::GetToolWidget() const
+void FEaseCurveTool::ForEachToolWidget(TFunctionRef<void(SEaseCurveTool&)> InFunction)
 {
-	return ToolWidget;
+	if (TabToolWidget.IsValid())
+	{
+		InFunction(*TabToolWidget);
+	}
+
+	if (SidebarToolWidget.IsValid())
+	{
+		InFunction(*SidebarToolWidget);
+	}
+}
+
+int32 FEaseCurveTool::GetGraphSize() const
+{
+	return GraphSize;
+}
+
+void FEaseCurveTool::SetGraphSize(const int32 InNewSize)
+{
+	GraphSize = InNewSize;
+}
+
+int32 FEaseCurveTool::GetGridSize() const
+{
+	return GridSize;
+}
+
+void FEaseCurveTool::SetGridSize(const int32 InNewSize)
+{
+	GridSize = InNewSize;
+}
+
+bool FEaseCurveTool::GetGridSnap() const
+{
+	return bGridSnap;
+}
+
+void FEaseCurveTool::ToggleGridSnap()
+{
+	bGridSnap = !bGridSnap;
+
+	SaveToolInstanceSettings();
+}
+
+bool FEaseCurveTool::GetAutoZoomToFit() const
+{
+	return bAutoZoomToFit;
+}
+
+void FEaseCurveTool::ToggleAutoZoomToFit()
+{
+	bAutoZoomToFit = !bAutoZoomToFit;
+
+	SaveToolInstanceSettings();
+}
+
+bool FEaseCurveTool::GetAutoFlipTangents() const
+{
+	return bAutoFlipTangents;
+}
+
+void FEaseCurveTool::ToggleAutoFlipTangents()
+{
+	bAutoFlipTangents = !bAutoFlipTangents;
+
+	SaveToolInstanceSettings();
 }
 
 UEaseCurveLibrary* FEaseCurveTool::GetPresetLibrary() const
@@ -294,10 +429,10 @@ void FEaseCurveTool::ResetEaseCurveTangents(const EEaseCurveToolOperation InOper
 	SetEaseCurveTangents(ZeroTangents, InOperation, /*bInBroadcastUpdate=*/true, /*bInSetSequencerTangents=*/true, TransactionText);
 
 	// Update ease curve combobox widget and zoom graph editor
-	if (ToolWidget.IsValid())
-	{
-		ToolWidget->SetTangents(ZeroTangents, InOperation, /*bInSetEaseCurve=*/false, /*bInBroadcastUpdate=*/false, /*bInSetSequencerTangents=*/false);
-	}
+	ForEachToolWidget([&ZeroTangents, InOperation](SEaseCurveTool& InToolWidget)
+		{
+			InToolWidget.SetTangents(ZeroTangents, InOperation, /*bInSetEaseCurve=*/false, /*bInBroadcastUpdate=*/false, /*bInSetSequencerTangents=*/false);
+		});
 }
 
 void FEaseCurveTool::FlattenOrStraightenTangents(const EEaseCurveToolOperation InOperation, const bool bInFlattenTangents)
@@ -349,10 +484,10 @@ void FEaseCurveTool::FlattenOrStraightenTangents(const EEaseCurveToolOperation I
 	SetEaseCurveTangents(NewTangents, InOperation, /*bInBroadcastUpdate=*/true, /*bInSetSequencerTangents=*/true, TransactionText);
 
 	// Update ease curve combobox widget and zoom graph editor
-	if (ToolWidget.IsValid())
-	{
-		ToolWidget->SetTangents(NewTangents, InOperation, /*bInSetEaseCurve=*/false, /*bInBroadcastUpdate=*/false, /*bInSetSequencerTangents=*/false);
-	}
+	ForEachToolWidget([&NewTangents, InOperation](SEaseCurveTool& InToolWidget)
+		{
+			InToolWidget.SetTangents(NewTangents, InOperation, /*bInSetEaseCurve=*/false, /*bInBroadcastUpdate=*/false, /*bInSetSequencerTangents=*/false);
+		});
 }
 
 bool FEaseCurveTool::CanApplyQuickEaseToSequencerKeySelections() const
@@ -374,10 +509,10 @@ void FEaseCurveTool::ApplyQuickEaseToSequencerKeySelections(const EEaseCurveTool
 	SetEaseCurveTangents(Tangents, InOperation, /*bInBroadcastUpdate=*/true, /*bInSetSequencerTangents=*/true);
 
 	// Update ease curve combobox widget and zoom graph editor
-	if (ToolWidget.IsValid())
-	{
-		ToolWidget->SetTangents(Tangents, InOperation, /*bInSetEaseCurve=*/false, /*bInBroadcastUpdate=*/false, /*bInSetSequencerTangents=*/false);
-	}
+	ForEachToolWidget([&Tangents, InOperation](SEaseCurveTool& InToolWidget)
+		{
+			InToolWidget.SetTangents(Tangents, InOperation, /*bInSetEaseCurve=*/false, /*bInBroadcastUpdate=*/false, /*bInSetSequencerTangents=*/false);
+		});
 
 	if (FEngineAnalytics::IsAvailable())
 	{
@@ -407,7 +542,7 @@ void FEaseCurveTool::SetSequencerKeySelectionTangents(const FEaseCurveTangents& 
 		return;
 	}
 
-	KeyCache.SetTangents(InTangents, InOperation, GetDisplayRate(), GetTickResolution(), ToolSettings->GetAutoFlipTangents());
+	KeyCache.SetTangents(InTangents, InOperation, GetDisplayRate(), GetTickResolution(), GetAutoFlipTangents());
 }
 
 void FEaseCurveTool::UpdateEaseCurveFromKeySelections()
@@ -427,7 +562,7 @@ void FEaseCurveTool::UpdateEaseCurveFromKeySelections()
 FEaseCurveTangents FEaseCurveTool::GetAverageTangentsFromKeyCache()
 {
 	return KeyCache.AverageTangents(GetDisplayRate()
-		, GetTickResolution(), ToolSettings->GetAutoFlipTangents());
+		, GetTickResolution(), GetAutoFlipTangents());
 }
 
 void FEaseCurveTool::UpdateEaseCurveFromKeyCache()
@@ -438,11 +573,11 @@ void FEaseCurveTool::UpdateEaseCurveFromKeyCache()
 		, /*bInBroadcastUpdate=*/true, /*bInSetSequencerTangents=*/false);
 
 	// Update the preset combo box widget
-	if (ToolWidget.IsValid())
-	{
-		ToolWidget->SetTangents(AverageTangents, EEaseCurveToolOperation::InOut
-			, /*bInSetEaseCurve=*/false, /*bInBroadcastUpdate=*/false, /*bInSetSequencerTangents*/false);
-	}
+	ForEachToolWidget([&AverageTangents](SEaseCurveTool& InToolWidget)
+		{
+			InToolWidget.SetTangents(AverageTangents, EEaseCurveToolOperation::InOut
+				, /*bInSetEaseCurve=*/false, /*bInBroadcastUpdate=*/false, /*bInSetSequencerTangents*/false);
+		});
 }
 
 UCurveBase* FEaseCurveTool::CreateCurveAsset() const
@@ -636,7 +771,7 @@ TStatId FEaseCurveTool::GetStatId() const
 
 void FEaseCurveTool::Tick(float InDeltaTime)
 {
-	using namespace UE::EaseCurveTool;
+	ToolTab->SavePendingToolTabClose();
 
 	if (bRefreshForKeySelectionChange)
 	{
@@ -735,12 +870,12 @@ void FEaseCurveTool::ApplyTangents()
 	SetEaseCurveTangents(GetEaseCurveTangents(), GetToolOperation(), /*bInBroadcastUpdate=*/true, /*bInSetSequencerTangents=*/true);
 }
 
-void FEaseCurveTool::ZoomToFit() const
+void FEaseCurveTool::ZoomToFit()
 {
-	if (ToolWidget.IsValid())
-	{
-		ToolWidget->ZoomToFit();
-	}
+	ForEachToolWidget([](SEaseCurveTool& InToolWidget)
+		{
+			InToolWidget.ZoomToFit();
+		});
 }
 
 TSharedPtr<FUICommandList> FEaseCurveTool::GetCommandList() const
@@ -752,7 +887,10 @@ void FEaseCurveTool::BindCommands()
 {
 	const FEaseCurveToolCommands& EaseCurveToolCommands = FEaseCurveToolCommands::Get();
 
-	CommandList = MakeShared<FUICommandList>();
+	CommandList->MapAction(EaseCurveToolCommands.ToggleToolTabVisible
+		, FExecuteAction::CreateSP(this, &FEaseCurveTool::ToggleToolTabVisible)
+		, FCanExecuteAction()
+		, FIsActionChecked::CreateSP(this, &FEaseCurveTool::IsToolTabVisible));
 
 	CommandList->MapAction(EaseCurveToolCommands.OpenToolSettings
 		, FExecuteAction::CreateSP(this, &FEaseCurveTool::OpenToolSettings));
@@ -767,19 +905,19 @@ void FEaseCurveTool::BindCommands()
 		, FExecuteAction::CreateSP(this, &FEaseCurveTool::ZoomToFit));
 
 	CommandList->MapAction(EaseCurveToolCommands.ToggleGridSnap
-		, FExecuteAction::CreateUObject(ToolSettings, &UEaseCurveToolSettings::ToggleGridSnap)
+		, FExecuteAction::CreateSP(this, &FEaseCurveTool::ToggleGridSnap)
 		, FCanExecuteAction()
-		, FIsActionChecked::CreateUObject(ToolSettings, &UEaseCurveToolSettings::GetGridSnap));
+		, FIsActionChecked::CreateSP(this, &FEaseCurveTool::GetGridSnap));
 
 	CommandList->MapAction(EaseCurveToolCommands.ToggleAutoFlipTangents
-		, FExecuteAction::CreateUObject(ToolSettings, &UEaseCurveToolSettings::ToggleAutoFlipTangents)
+		, FExecuteAction::CreateSP(this, &FEaseCurveTool::ToggleAutoFlipTangents)
 		, FCanExecuteAction()
-		, FIsActionChecked::CreateUObject(ToolSettings, &UEaseCurveToolSettings::GetAutoFlipTangents));
+		, FIsActionChecked::CreateSP(this, &FEaseCurveTool::GetAutoFlipTangents));
 
 	CommandList->MapAction(EaseCurveToolCommands.ToggleAutoZoomToFit
-		, FExecuteAction::CreateUObject(ToolSettings, &UEaseCurveToolSettings::ToggleAutoZoomToFit)
+		, FExecuteAction::CreateSP(this, &FEaseCurveTool::ToggleAutoZoomToFit)
 		, FCanExecuteAction()
-		, FIsActionChecked::CreateUObject(ToolSettings, &UEaseCurveToolSettings::GetAutoZoomToFit));
+		, FIsActionChecked::CreateSP(this, &FEaseCurveTool::GetAutoZoomToFit));
 
 	CommandList->MapAction(EaseCurveToolCommands.SetOperationToEaseOut
 		, FExecuteAction::CreateSP(this, &FEaseCurveTool::SetToolOperation, EEaseCurveToolOperation::Out)
