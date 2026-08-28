@@ -583,6 +583,20 @@ int32 UCompositeLayerPlate::FindLastValidPassIndex(TArrayView<const TObjectPtr<U
 	return LastValidPassIndex;
 }
 
+UE::CompositeCore::FResourceMetadata UCompositeLayerPlate::MakeTextureMetadata() const
+{
+	UE::CompositeCore::FResourceMetadata Metadata = {};
+	Metadata.bDistorted = true;
+	Metadata.DebugName = TEXT("CompositePlateTex");
+
+	if (IsValid(Texture))
+	{
+		Metadata.Filter = (Texture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
+	}
+
+	return Metadata;
+}
+
 UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 	FCompositeTraversalContext& InContext,
 	FSceneRenderingBulkObjectAllocator& InFrameAllocator,
@@ -593,6 +607,7 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 ) const
 {
 	using namespace UE::CompositeCore;
+	check(InContext.bCollectPreprocessingPasses);
 
 	if (InPasses.IsEmpty())
 	{
@@ -631,15 +646,7 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 		{
 			if (PassIndex == LastValidPassIndex)
 			{
-				FResourceMetadata Metadata = {};
-				Metadata.bDistorted = true;
-				Metadata.DebugName = TEXT("CompositePlateTex");
-				if (IsValid(Texture))
-				{
-					Metadata.Filter = (Texture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
-				}
-
-				OutputTextureId = InContext.FindOrCreateExternalTexture(GetRenderTargetFn(), Metadata);
+				OutputTextureId = InContext.FindOrCreateExternalTexture(GetRenderTargetFn(), MakeTextureMetadata());
 
 				PrepassProxy->DeclarePrimaryOutputOverride(OutputTextureId);
 			}
@@ -662,53 +669,62 @@ FCompositeCorePassProxy* UCompositeLayerPlate::GetProxy(const UE::CompositeCore:
 	if (IsValid(Texture))
 	{
 		// Register source texture into the frame work context (so that post-processing passes can refer to it).
-		FResourceMetadata Metadata = {};
-		Metadata.bDistorted = true;
-		Metadata.DebugName = TEXT("CompositePlateTex");
-		Metadata.Filter = (Texture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
-
-		TextureId = InContext.FindOrCreateExternalTexture(Texture, Metadata);
+		TextureId = InContext.FindOrCreateExternalTexture(Texture, MakeTextureMetadata());
 		
 		const ResourceId OriginalTextureId = TextureId;
 		
 		const bool bImplicitOverscanRemoval = bRemoveOverscan && IsValid(OverscanPass) && OverscanPass->GetIsActive();
 
-		TGuardValue<bool> PreprocessingGuard(InContext.bIsPreprocessing, true);
-
-		if (bImplicitOverscanRemoval)
+		const TWeakObjectPtr<const UCompositeLayerBase> LayerKey(this);
+		if (InContext.bCollectPreprocessingPasses)
 		{
-			// Build combined media pass array: overscan (implicit) + user passes.
-			// Passes iterate backwards (highest index first), so overscan at the end executes first.
-			TArray<TObjectPtr<UCompositePassBase>> AllMediaPasses;
-			AllMediaPasses.Reserve(MediaPasses.Num() + 1);
-			AllMediaPasses.Append(MediaPasses);
-			AllMediaPasses.Add(OverscanPass);
+			TGuardValue<bool> PreprocessingGuard(InContext.bIsPreprocessing, true);
 
-			TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, AllMediaPasses, TextureId, OriginalTextureId,
+			if (bImplicitOverscanRemoval)
+			{
+				// Build combined media pass array: overscan (implicit) + user passes.
+				// Passes iterate backwards (highest index first), so overscan at the end executes first.
+				TArray<TObjectPtr<UCompositePassBase>> AllMediaPasses;
+				AllMediaPasses.Reserve(MediaPasses.Num() + 1);
+				AllMediaPasses.Append(MediaPasses);
+				AllMediaPasses.Add(OverscanPass);
+
+				TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, AllMediaPasses, TextureId, OriginalTextureId,
+					[this]() -> TObjectPtr<UTextureRenderTarget2D>
+					{
+						return GetOrCreateRenderTarget(MediaRenderTarget);
+					}
+				);
+			}
+			else
+			{
+				// Add media texture pre-processing passes
+				TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, MediaPasses, TextureId, OriginalTextureId,
+					[this]() -> TObjectPtr<UTextureRenderTarget2D>
+					{
+						return GetOrCreateRenderTarget(MediaRenderTarget);
+					}
+				);
+			}
+
+			// Add scene-only passes. We ignore returned resource since we don't refer to it in post-processing.
+			AddPreprocessingPasses(InContext, InFrameAllocator, ScenePasses, TextureId, OriginalTextureId,
 				[this]() -> TObjectPtr<UTextureRenderTarget2D>
 				{
-					return GetOrCreateRenderTarget(MediaRenderTarget);
+					return GetOrCreateRenderTarget(SceneRenderTarget);
 				}
 			);
+
+			InContext.PreprocessedLayerOutputs.Add(LayerKey, TextureId);
 		}
 		else
 		{
-			// Add media texture pre-processing passes
-			TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, MediaPasses, TextureId, OriginalTextureId,
-				[this]() -> TObjectPtr<UTextureRenderTarget2D>
-				{
-					return GetOrCreateRenderTarget(MediaRenderTarget);
-				}
-			);
-		}
-
-		// Add scene-only passes. We ignore returned resource since we don't refer to it in post-processing.
-		AddPreprocessingPasses(InContext, InFrameAllocator, ScenePasses, TextureId, OriginalTextureId,
-			[this]() -> TObjectPtr<UTextureRenderTarget2D>
+			const ResourceId* PreprocessedTextureId = InContext.PreprocessedLayerOutputs.Find(LayerKey);
+			if (ensureMsgf(PreprocessedTextureId != nullptr, TEXT("Missing pre-processing output from the initial layer registration.")))
 			{
-				return GetOrCreateRenderTarget(SceneRenderTarget);
+				TextureId = *PreprocessedTextureId;
 			}
-		);
+		}
 	}
 
 	const bool bActiveCompositeMeshes = GetValidPrimitivesNum() > 0;

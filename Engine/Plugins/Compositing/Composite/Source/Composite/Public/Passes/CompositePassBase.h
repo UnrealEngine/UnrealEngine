@@ -12,6 +12,8 @@
 
 #define UE_API COMPOSITE_API
 
+class UCompositeLayerBase;
+
 /** Context used while traversing passes and layers to collect frame proxies. */
 struct FCompositeTraversalContext
 {
@@ -27,11 +29,32 @@ struct FCompositeTraversalContext
 	 */
 	bool bNeedsSceneTextures = false;
 
-	/** Flag to indicate that passes are being collected for preprocessing (before the main render). */
+	/** Set while traversing a pre-processing subgraph, whose passes run before the main render. */
 	bool bIsPreprocessing = false;
+
+	/**
+	 * Whether traversal builds pre-processing subgraphs, recorded into PreprocessingPasses below. Cleared by
+	 * ResetForAdditionalLocation since those passes only run once per frame; layers then reuse their cached
+	 * output from PreprocessedLayerOutputs instead.
+	 */
+	bool bCollectPreprocessingPasses = true;
 
 	/** Array of passes applied at the start of rendering. */
 	TSortedMap<UE::CompositeCore::ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
+
+	/** Pre-processing output cached for plate layers with a valid texture during their collecting registration. */
+	TMap<TWeakObjectPtr<const UCompositeLayerBase>, UE::CompositeCore::ResourceId> PreprocessedLayerOutputs;
+
+	/**
+	 * Resets the per-location flags before re-registering layers for an additional post-processing location.
+	 * Accumulated state (pre-processing passes, cached layer outputs, external textures) must survive re-registration.
+	 */
+	void ResetForAdditionalLocation()
+	{
+		bIsFirstPass = true;
+		bNeedsSceneTextures = false;
+		bCollectPreprocessingPasses = false;
+	}
 
 	/**
 	* Find or create an external texture resource.
@@ -128,4 +151,3 @@ protected:
 };
 
 #undef UE_API
-

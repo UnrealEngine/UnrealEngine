@@ -292,7 +292,13 @@ private:
 	/** Convenience function to find the last valid pass. */
 	int32 FindLastValidPassIndex(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
 
-	/** Convenience function to register pre-processing child passes. */
+	/**
+	 * Returns metadata used for the source texture and pre-processing output target. Repeated registration of either
+	 * resource must use identical metadata to resolve to the same resource identifier.
+	 */
+	UE::CompositeCore::FResourceMetadata MakeTextureMetadata() const;
+
+	/** Convenience function to register pre-processing child passes. Only callable while the context collects pre-processing passes. */
 	UE::CompositeCore::ResourceId AddPreprocessingPasses(
 		FCompositeTraversalContext& InContext,
 		FSceneRenderingBulkObjectAllocator& InFrameAllocator,
@@ -360,4 +366,3 @@ private:
 };
 
 #undef UE_API
-
