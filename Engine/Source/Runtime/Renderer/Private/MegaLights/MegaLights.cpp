@@ -2542,9 +2542,12 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 			MegaLightsFrameTemporaries->BlueNoiseUniformBuffer,
 			EMegaLightsInput::FrontLayerTranslucency);
 
-		ViewContextFrontLayerTranslucency.SetupStageTwo(nullptr, LumenFrameTemporaries, ComputePassFlags);
+		// The reference shading loop is only supported on the regular compute path (running it on the async path hang the GPU at high pass count).
+		const ERDGPassFlags ViewComputePassFlags = ViewContextFrontLayerTranslucency.GetReferenceShadingPassCount() > 1 ? ERDGPassFlags::Compute : ComputePassFlags;
 
-		ViewContextFrontLayerTranslucency.GenerateSamples(nullptr, /* ShadingPassIndex */ 0, ComputePassFlags);
+		ViewContextFrontLayerTranslucency.SetupStageTwo(nullptr, LumenFrameTemporaries, ViewComputePassFlags);
+
+		ViewContextFrontLayerTranslucency.GenerateSamples(nullptr, /* ShadingPassIndex */ 0, ViewComputePassFlags);
 
 		View.FrontLayerTranslucency.bDirectLightingEnabled = true;
 		View.FrontLayerTranslucency.bSpecularOnly = CVarMegaLightsFrontLayerTranslucencySpecularOnly.GetValueOnRenderThread();
@@ -2559,7 +2562,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 			nullptr,
 			nullptr /*MegaLightsVolume*/,
 			View.FrontLayerTranslucency.DirectLighting,
-			ComputePassFlags);
+			ViewComputePassFlags);
 	}
 }
 
