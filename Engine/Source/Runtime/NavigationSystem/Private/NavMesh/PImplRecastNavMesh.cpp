@@ -16,6 +16,7 @@
 #include "NavMesh/RecastNavMeshGenerator.h"
 #include "NavMesh/RecastQueryFilter.h"
 #include "NavLinkCustomInterface.h"
+#include "UObject/Package.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include "Misc/LargeWorldCoordinates.h"
@@ -626,11 +627,12 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 				const double expectedQuantFactor =  (NavMeshOwner->NavMeshResolutionParams[Index].CellSize != 0.f) ? (1.f / NavMeshOwner->NavMeshResolutionParams[Index].CellSize) : 0.f;
 				if (!FMath::IsNearlyEqual(Params.resolutionParams[(uint8)Index].bvQuantFactor, expectedQuantFactor))
 				{
-					UE_LOGF(LogNavigation, Warning, "%s Navmesh %ls will be loaded empty because it has been built with different navmesh settings than the current settings. "
+					UE_LOGF(LogNavigation, Warning, "%s Navmesh %ls (%ls) will be loaded empty because it has been built with different navmesh settings than the current settings. "
 						"If possible, this will trigger a navmesh rebuild. "
 						"The mismatch was detected on stored quantization factor %f (expected: %f) for CellSize %f (resolution: %i).",
 						__FUNCTION__,
 						*NavMeshOwner->GetName(),
+						*GetNameSafe(NavMeshOwner->GetPackage()),
 						Params.resolutionParams[(uint8)Index].bvQuantFactor,
 						expectedQuantFactor,
 						NavMeshOwner->NavMeshResolutionParams[Index].CellSize,
@@ -657,11 +659,12 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 		const bool bTileSizeMismatch = ActorsTileSize != Params.tileWidth;
 		if (bTileSizeMismatch)
 		{
-			UE_LOGF(LogNavigation, Warning, "%hs Navmesh %ls will be loaded empty because it has been built with different navmesh settings than the current settings. "
+			UE_LOGF(LogNavigation, Warning, "%hs Navmesh %ls (%ls) will be loaded empty because it has been built with different navmesh settings than the current settings. "
 				"If possible, this will trigger a navmesh rebuild, else you should rebuild it manually."
 				"The mismatch was detected on tile size %f (expected: %f) for CellSize %f, NavmeshOwnerTileSize %f.",
 				__FUNCTION__,
 				*NavMeshOwner->GetName(),
+				*GetNameSafe(NavMeshOwner->GetPackage()),
 				Params.tileWidth,
 				ActorsTileSize,
 				DefaultCellSize,

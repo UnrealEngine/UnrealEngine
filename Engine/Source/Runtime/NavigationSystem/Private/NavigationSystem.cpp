@@ -5288,7 +5288,7 @@ void UNavigationSystemV1::OnMapOpened(const FString& Filename, bool bAsTemplate)
 				}	
 			}
 			
-			UE_LOGF(LogNavigation, Verbose, "%s Destroying %ls because it failed to register.", __FUNCTION__, *NavigationDataPtr->GetFullName());
+			UE_LOGF(LogNavigation, Verbose, "%s Destroying %ls (%ls) because it failed to register.", __FUNCTION__, *NavigationDataPtr->GetFullName(), *GetNameSafe(NavigationDataPtr->GetPackage()));
 			NavigationDataPtr->DestroyActor();
 
 			if (bIsUsingExternalActor && Package)
