@@ -35,6 +35,7 @@ void UDynamicEntryBoxBase::ReleaseSlateResources(bool bReleaseChildren)
 
 void UDynamicEntryBoxBase::ResetInternal(bool bDeleteWidgets)
 {
+	const TArray<UUserWidget*> WidgetsToRemove = EntryWidgetPool.GetActiveWidgets();
 	EntryWidgetPool.ReleaseAll(bDeleteWidgets);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -59,11 +60,33 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		}
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (!IsDesignTime())
+	{
+		for (UUserWidget* WidgetToRemove : WidgetsToRemove)
+		{
+			if (WidgetToRemove)
+			{
+				ContainedWidgetRemovedEvent.Broadcast(*WidgetToRemove);
+			}
+		}
+	}
 }
 
 const TArray<UUserWidget*>& UDynamicEntryBoxBase::GetAllEntries() const
 {
 	return EntryWidgetPool.GetActiveWidgets();
+}
+
+void UDynamicEntryBoxBase::ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const
+{
+	for (UUserWidget* EntryWidget : GetAllEntries())
+	{
+		if (EntryWidget)
+		{
+			InCallable(*EntryWidget);
+		}
+	}
 }
 
 int32 UDynamicEntryBoxBase::GetNumEntries() const
@@ -120,7 +143,13 @@ void UDynamicEntryBoxBase::RemoveEntryInternal(UUserWidget* EntryWidget, bool bR
 				}
 			}
 		}
+		const bool bWasActiveEntry = EntryWidgetPool.GetActiveWidgets().Contains(EntryWidget);
 		EntryWidgetPool.Release(EntryWidget, bReleaseSlate);
+
+		if (bWasActiveEntry && !IsDesignTime())
+		{
+			ContainedWidgetRemovedEvent.Broadcast(*EntryWidget);
+		}
 	}
 }
 
@@ -387,10 +416,18 @@ UUserWidget* UDynamicEntryBoxBase::CreateEntryInternal(TSubclassOf<UUserWidget> 
 	DynamicEntryBoxBaseCreateEntryInternal::RecursiveDetection.Push(InEntryClass);
 
 	UUserWidget* NewEntryWidget = EntryWidgetPool.GetOrCreateInstance(InEntryClass);
-	if (MyPanelWidget.IsValid() && NewEntryWidget != nullptr)
+	if (NewEntryWidget != nullptr)
 	{
-		// If we've already been constructed, immediately add the child to our panel widget
-		AddEntryChild(*NewEntryWidget);
+		if (MyPanelWidget.IsValid())
+		{
+			// If we've already been constructed, immediately add the child to our panel widget
+			AddEntryChild(*NewEntryWidget);
+		}
+
+		if (!IsDesignTime())
+		{
+			ContainedWidgetAddedEvent.Broadcast(*NewEntryWidget);
+		}
 	}
 
 	DynamicEntryBoxBaseCreateEntryInternal::RecursiveDetection.Pop();

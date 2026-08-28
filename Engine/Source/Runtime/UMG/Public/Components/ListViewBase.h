@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/Widget.h"
+#include "Components/WidgetContainer.h"
 #include "Slate/SObjectTableRow.h"
 #include "Blueprint/UserWidgetPool.h"
 #include "Input/DragAndDrop.h"
@@ -598,7 +599,7 @@ UCLASS(Abstract, NotBlueprintable, hidedropdown, meta = (
 	NavigationRelatedProperties = "bSelectItemOnNavigation, bIsGamepadScrollingEnabled, bIsPointerScrollingEnabled, bAllowDragging, bAllowKeepPreselectedItems",
 	NavigationNotes = "The wrapped STableViewBase/SListView is keyboard-focusable (FListViewConstructArgs::bAllowFocus) and consumes directional keys (Up/Down/Left/Right/PageUp/PageDown/Home/End plus gamepad) to move the selection/focus highlight among entries; unconsumed directions escape via the Escape rule. On focus it restores the previously selected entry when bReturnFocusToSelection is set, else focuses the first entry. Common pitfalls: off-screen entries are virtualized/destroyed so you cannot SetUserFocus to an entry not currently scrolled into view (request scroll-into-view first); RegenerateAllEntries recycles entry widgets and can drop focus."
 ), MinimalAPI)
-class UListViewBase : public UWidget
+class UListViewBase : public UWidget, public IWidgetContainer
 {
 	GENERATED_BODY()
 
@@ -702,6 +703,12 @@ public:
 
 	DECLARE_EVENT_OneParam(UListView, FOnEntryWidgetReleased, UUserWidget&);
 	FOnEntryWidgetReleased& OnEntryWidgetReleased() { return OnEntryWidgetReleasedEvent; }
+
+	//~ Begin IWidgetContainer
+	UMG_API virtual void ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const override;
+	FOnContainedWidgetChanged& OnContainedWidgetAdded() override { return ContainedWidgetAddedEvent; }
+	FOnContainedWidgetChanged& OnContainedWidgetRemoved() override { return ContainedWidgetRemovedEvent; }
+	//~ End IWidgetContainer
 
 protected:
 	UMG_API virtual TSharedRef<SWidget> RebuildWidget() override final;
@@ -946,6 +953,8 @@ private:
 	
 	FOnListEntryGenerated OnListEntryGeneratedEvent;
 	FOnEntryWidgetReleased OnEntryWidgetReleasedEvent;
+	FOnContainedWidgetChanged ContainedWidgetAddedEvent;
+	FOnContainedWidgetChanged ContainedWidgetRemovedEvent;
 
 	TSharedPtr<STableViewBase> MyTableViewBase;
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Blueprint/UserWidgetPool.h"
+#include "Components/WidgetContainer.h"
 #include "Slate/SCommonAnimatedSwitcher.h"
 #include "CommonActivatableWidgetContainer.generated.h"
 
@@ -21,7 +22,7 @@ class SSpacer;
  * Intentionally meant to be black boxes that do not expose child/slot modification like a normal panel widget.
  */
 UCLASS(MinimalAPI, Abstract)
-class UCommonActivatableWidgetContainerBase : public UWidget
+class UCommonActivatableWidgetContainerBase : public UWidget, public IWidgetContainer
 {
 	GENERATED_BODY()
 
@@ -86,6 +87,12 @@ public:
 
 	DECLARE_EVENT_OneParam(UCommonActivatableWidgetContainerBase, FOnDisplayedWidgetChanged, UCommonActivatableWidget*);
 	FOnDisplayedWidgetChanged& OnDisplayedWidgetChanged() const { return OnDisplayedWidgetChangedEvent; }
+
+	//~ Begin IWidgetContainer
+	UE_API virtual void ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const override;
+	FOnContainedWidgetChanged& OnContainedWidgetAdded() override { return ContainedWidgetAddedEvent; }
+	FOnContainedWidgetChanged& OnContainedWidgetRemoved() override { return ContainedWidgetRemovedEvent; }
+	//~ End IWidgetContainer
 
 	DECLARE_EVENT_TwoParams(UCommonActivatableWidgetContainerBase, FTransitioningChanged, UCommonActivatableWidgetContainerBase* /*Widget*/, bool /*bIsTransitioning*/);
 	FTransitioningChanged OnTransitioningChanged;
@@ -185,6 +192,9 @@ private:
 	bool bRemoveDisplayedWidgetPostTransition = false;
 
 	mutable FOnDisplayedWidgetChanged OnDisplayedWidgetChangedEvent;
+
+	FOnContainedWidgetChanged ContainedWidgetAddedEvent;
+	FOnContainedWidgetChanged ContainedWidgetRemovedEvent;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -207,10 +217,12 @@ public:
 
 	UE_API UCommonActivatableWidget* GetRootContent() const;
 
+	UE_API virtual void ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const override;
+
 protected:
 	UE_API virtual void SynchronizeProperties() override;
 	UE_API virtual void OnWidgetAddedToList(UCommonActivatableWidget& AddedWidget) override;
-	
+
 private:
 	/** Optional widget to auto-generate as the permanent root element of the stack */
 	UPROPERTY(EditAnywhere, Category = Content)

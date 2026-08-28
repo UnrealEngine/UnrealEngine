@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/ListViewBase.h"
-#include "UMGPrivate.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Engine/Blueprint.h"
 #include "Editor/WidgetCompilerLog.h"
@@ -41,7 +40,21 @@ void UListViewBase::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) con
 
 void UListViewBase::RegenerateAllEntries()
 {
+	const TArray<UUserWidget*> ActiveEntryWidgets = EntryWidgetPool.GetActiveWidgets();
+
 	EntryWidgetPool.ReleaseAll();
+
+	if (!IsDesignTime())
+	{
+		for (UUserWidget* EntryWidget : ActiveEntryWidgets)
+		{
+			if (EntryWidget && !GeneratedEntriesToAnnounce.Contains(EntryWidget))
+			{
+				OnContainedWidgetRemoved().Broadcast(*EntryWidget);
+			}
+		}
+	}
+
 	GeneratedEntriesToAnnounce.Reset();
 
 	if (MyTableViewBase.IsValid())
@@ -184,8 +197,19 @@ UDragDropOperation* UListViewBase::CreateDragDropOperation(UObject* Item)
 }
 
 const TArray<UUserWidget*>& UListViewBase::GetDisplayedEntryWidgets() const
-{ 
-	return EntryWidgetPool.GetActiveWidgets(); 
+{
+	return EntryWidgetPool.GetActiveWidgets();
+}
+
+void UListViewBase::ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const
+{
+	for (UUserWidget* EntryWidget : GetDisplayedEntryWidgets())
+	{
+		if (EntryWidget)
+		{
+			InCallable(*EntryWidget);
+		}
+	}
 }
 
 float UListViewBase::GetScrollOffset() const
@@ -244,8 +268,22 @@ void UListViewBase::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
 
+	const TArray<UUserWidget*> ActiveEntryWidgets = EntryWidgetPool.GetActiveWidgets();
+
 	MyTableViewBase.Reset();
 	EntryWidgetPool.ResetPool();
+
+	if (!IsDesignTime())
+	{
+		for (UUserWidget* EntryWidget : ActiveEntryWidgets)
+		{
+			if (EntryWidget && !GeneratedEntriesToAnnounce.Contains(EntryWidget))
+			{
+				OnContainedWidgetRemoved().Broadcast(*EntryWidget);
+			}
+		}
+	}
+
 	GeneratedEntriesToAnnounce.Reset();
 }
 
@@ -302,14 +340,20 @@ void UListViewBase::HandleRowReleased(const TSharedRef<ITableRow>& Row)
 	UUserWidget* EntryWidget = StaticCastSharedRef<IObjectTableRow>(Row)->GetUserWidget();
 	if (ensure(EntryWidget))
 	{
+		const bool bWasActiveEntry = EntryWidgetPool.GetActiveWidgets().Contains(EntryWidget);
 		EntryWidgetPool.Release(EntryWidget);
 
 		if (!IsDesignTime())
 		{
-			GeneratedEntriesToAnnounce.Remove(EntryWidget);
+			const bool bWasPendingAnnouncement = GeneratedEntriesToAnnounce.Remove(EntryWidget) > 0;
 			OnEntryWidgetReleased().Broadcast(*EntryWidget);
 			NativeOnEntryReleased(EntryWidget);
 			BP_OnEntryReleased.Broadcast(EntryWidget);
+
+			if (bWasActiveEntry && !bWasPendingAnnouncement)
+			{
+				OnContainedWidgetRemoved().Broadcast(*EntryWidget);
+			}
 		}
 	}
 }
@@ -318,7 +362,7 @@ void UListViewBase::FinishGeneratingEntry(UUserWidget& GeneratedEntry)
 {
 	if (!IsDesignTime())
 	{
-		// Announcing the row generation now is just a bit too soon, as we haven't finished generating the row as far as the underlying list is concerned. 
+		// Announcing the row generation now is just a bit too soon, as we haven't finished generating the row as far as the underlying list is concerned.
 		// So we cache the row/item pair here and announce their generation on the next tick
 		GeneratedEntriesToAnnounce.AddUnique(&GeneratedEntry);
 		if (!EntryGenAnnouncementDelegateHandle.IsValid())
@@ -345,6 +389,7 @@ void UListViewBase::HandleAnnounceGeneratedEntries()
 			OnEntryWidgetGenerated().Broadcast(*EntryWidget);
 			NativeOnEntryGenerated(EntryWidget.Get());
 			BP_OnEntryGenerated.Broadcast(EntryWidget.Get());
+			OnContainedWidgetAdded().Broadcast(*EntryWidget);
 		}
 	}
 	GeneratedEntriesToAnnounce.Empty();

@@ -102,9 +102,10 @@ bool UPanelWidget::RemoveChildAt(int32 Index)
 
 	if (PanelSlot)
 	{
-		if (PanelSlot->Content)
+		UWidget* Content = PanelSlot->Content;
+		if (Content)
 		{
-			PanelSlot->Content->Slot = nullptr;
+			Content->Slot = nullptr;
 		}
 
 		OnSlotRemoved(PanelSlot);
@@ -113,6 +114,11 @@ bool UPanelWidget::RemoveChildAt(int32 Index)
 		PanelSlot->ReleaseSlateResources(bReleaseChildren);
 		PanelSlot->Parent = nullptr;
 		PanelSlot->Content = nullptr;
+
+		if (Content)
+		{
+			ContainedWidgetRemovedEvent.Broadcast(*Content);
+		}
 	}
 	else
 	{
@@ -175,6 +181,7 @@ UPanelSlot* UPanelWidget::AddChild(UWidget* Content, UPanelSlot* SlotTemplate)
 	Slots.Add(PanelSlot);
 
 	OnSlotAdded(PanelSlot);
+	ContainedWidgetAddedEvent.Broadcast(*Content);
 
 	InvalidateLayoutAndVolatility();
 
@@ -219,8 +226,19 @@ bool UPanelWidget::ReplaceChildAt(int32 Index, UWidget* Content)
 	}
 
 	UPanelSlot* PanelSlot = Slots[Index];
+	UWidget* PreviousContent = PanelSlot->Content;
 	PanelSlot->Content = Content;
 	Content->Slot = PanelSlot;
+
+	if (PreviousContent != Content)
+	{
+		if (PreviousContent)
+		{
+			ContainedWidgetRemovedEvent.Broadcast(*PreviousContent);
+		}
+
+		ContainedWidgetAddedEvent.Broadcast(*Content);
+	}
 
 	PanelSlot->SynchronizeProperties();
 
@@ -309,6 +327,17 @@ void UPanelWidget::PostLoad()
 const TArray<UPanelSlot*>& UPanelWidget::GetSlots() const
 {
 	return Slots;
+}
+
+void UPanelWidget::ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const
+{
+	for (const UPanelSlot* ChildSlot : Slots)
+	{
+		if (ChildSlot && ChildSlot->Content)
+		{
+			InCallable(*ChildSlot->Content);
+		}
+	}
 }
 
 /////////////////////////////////////////////////////

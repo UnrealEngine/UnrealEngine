@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/Widget.h"
+#include "Components/WidgetContainer.h"
 #include "Blueprint/UserWidgetPool.h"
 #include "RadialBoxSettings.h"
 #include "Widgets/SPanel.h"
@@ -31,7 +32,7 @@ enum class EDynamicBoxType : uint8
 UCLASS(Abstract, MinimalAPI, meta = (
 	NavigationChildFocusPolicy = "The box wraps an inner SPanel chosen by EntryBoxType (horizontal/vertical/wrap/overlay/radial) and never captures or gates focus; navigation between the auto-generated entries resolves spatially against that arrangement."
 ))
-class UDynamicEntryBoxBase : public UWidget
+class UDynamicEntryBoxBase : public UWidget, public IWidgetContainer
 {
 	GENERATED_BODY()
 
@@ -124,6 +125,12 @@ public:
 
 	UMG_API int32 GetMaxElementSize() const;
 
+	//~ Begin IWidgetContainer
+	UMG_API virtual void ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const override;
+	FOnContainedWidgetChanged& OnContainedWidgetAdded() override { return ContainedWidgetAddedEvent; }
+	FOnContainedWidgetChanged& OnContainedWidgetRemoved() override { return ContainedWidgetRemovedEvent; }
+	//~ End IWidgetContainer
+
 protected:
 	UMG_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	UMG_API virtual void SynchronizeProperties() override;
@@ -179,6 +186,9 @@ protected:
 private:
 	UPROPERTY(Transient)
 	FUserWidgetPool EntryWidgetPool;
+
+	FOnContainedWidgetChanged ContainedWidgetAddedEvent;
+	FOnContainedWidgetChanged ContainedWidgetRemovedEvent;
 
 	// Let the details customization manipulate us directly
 	friend class FDynamicEntryBoxBaseDetails;

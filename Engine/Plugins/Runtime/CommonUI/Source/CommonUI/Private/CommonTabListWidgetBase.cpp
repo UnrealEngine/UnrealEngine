@@ -112,7 +112,8 @@ bool UCommonTabListWidgetBase::RegisterTab(FName TabNameID, TSubclassOf<UCommonB
 	HandleTabCreation(TabNameID, NewTabInfo.TabButton);
 	
 	OnTabButtonCreation.Broadcast(TabNameID, NewTabInfo.TabButton);
-	
+	ContainedWidgetAddedEvent.Broadcast(*NewTabInfo.TabButton);
+
 	if (bRequiresRebuild)
 	{
 		if (bDeferRebuildingTabList)
@@ -485,6 +486,17 @@ const TMap<FName, FCommonRegisteredTabInfo>& UCommonTabListWidgetBase::GetRegist
 	return RegisteredTabsByID;
 }
 
+void UCommonTabListWidgetBase::ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const
+{
+	for (const TPair<FName, FCommonRegisteredTabInfo>& TabPair : RegisteredTabsByID)
+	{
+		if (UCommonButtonBase* TabButton = TabPair.Value.TabButton)
+		{
+			InCallable(*TabButton);
+		}
+	}
+}
+
 void UCommonTabListWidgetBase::HandleTabButtonSelected(UCommonButtonBase* SelectedTabButton, int32 ButtonIndex)
 {
 	for (auto& TabPair : RegisteredTabsByID)
@@ -600,4 +612,9 @@ void UCommonTabListWidgetBase::RemoveTab_Internal(const FName TabNameID, const F
 	// Callbacks
 	HandleTabRemoval(TabNameID, TabButton);
 	OnTabButtonRemoval.Broadcast(TabNameID, TabButton);
+
+	if (TabButton)
+	{
+		ContainedWidgetRemovedEvent.Broadcast(*TabButton);
+	}
 }

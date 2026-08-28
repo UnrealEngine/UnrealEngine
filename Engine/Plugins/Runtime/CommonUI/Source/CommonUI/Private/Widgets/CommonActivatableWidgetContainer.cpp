@@ -85,7 +85,11 @@ void UCommonActivatableWidgetContainerBase::RemoveWidget(UCommonActivatableWidge
 		else
 		{
 			GeneratedWidgetsPool.Release(&WidgetToRemove, true);
-			WidgetList.Remove(&WidgetToRemove);
+			const int32 NumRemoved = WidgetList.Remove(&WidgetToRemove);
+			if (NumRemoved > 0)
+			{
+				ContainedWidgetRemovedEvent.Broadcast(WidgetToRemove);
+			}
 		}
 	}
 }
@@ -124,6 +128,8 @@ void UCommonActivatableWidgetContainerBase::ReleaseSlateResources(bool bReleaseC
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
 
+	const TArray<TObjectPtr<UCommonActivatableWidget>> WidgetsToRemove = WidgetList;
+
 	MyOverlay.Reset();
 	MyInputGuard.Reset();
 	MySwitcher.Reset();
@@ -137,6 +143,14 @@ void UCommonActivatableWidgetContainerBase::ReleaseSlateResources(bool bReleaseC
 	else
 	{
 		GeneratedWidgetsPool.ReleaseAll(true);
+	}
+
+	for (UCommonActivatableWidget* Widget : WidgetsToRemove)
+	{
+		if (Widget)
+		{
+			ContainedWidgetRemovedEvent.Broadcast(*Widget);
+		}
 	}
 }
 
@@ -208,6 +222,7 @@ void UCommonActivatableWidgetContainerBase::RegisterInstanceInternal(UCommonActi
 	{
 		WidgetList.Add(&NewWidget);
 		OnWidgetAddedToList(NewWidget);
+		ContainedWidgetAddedEvent.Broadcast(NewWidget);
 	}
 }
 
@@ -237,10 +252,11 @@ void UCommonActivatableWidgetContainerBase::ReleaseWidget(const TSharedRef<SWidg
 {
 	UE_LOGF(LogCommonUI, VeryVerbose, "UCommonActivatableWidgetContainerBase::ReleaseWidget()");
 	
-	if (UCommonActivatableWidget* ActivatableWidget = ActivatableWidgetFromSlate(WidgetToRelease))
+	UCommonActivatableWidget* ActivatableWidget = ActivatableWidgetFromSlate(WidgetToRelease);
+	if (ActivatableWidget)
 	{
 		UE_LOGF(LogCommonUI, VeryVerbose, "UCommonActivatableWidgetContainerBase WidgetToRelease: %ls", *ActivatableWidget->GetName());
-		
+
 		GeneratedWidgetsPool.Release(ActivatableWidget, true);
 		WidgetList.Remove(ActivatableWidget);
 	}
@@ -253,7 +269,7 @@ void UCommonActivatableWidgetContainerBase::ReleaseWidget(const TSharedRef<SWidg
 	if (RemovedIndex != INDEX_NONE)
 	{
 		UE_LOGF(LogCommonUI, VeryVerbose, "UCommonActivatableWidgetContainerBase Widget removed from slot %d", RemovedIndex);
-		
+
 		ReleasedWidgets.Add(WidgetToRelease);
 		if (ReleasedWidgets.Num() == 1)
 		{
@@ -264,6 +280,11 @@ void UCommonActivatableWidgetContainerBase::ReleaseWidget(const TSharedRef<SWidg
 					ReleasedWidgets.Reset();
 					return false;
 				}));
+		}
+
+		if (ActivatableWidget)
+		{
+			ContainedWidgetRemovedEvent.Broadcast(*ActivatableWidget);
 		}
 	}
 }
@@ -329,6 +350,17 @@ float UCommonActivatableWidgetContainerBase::GetTransitionDuration() const
 	return TransitionDuration;
 }
 
+void UCommonActivatableWidgetContainerBase::ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const
+{
+	for (UCommonActivatableWidget* Widget : WidgetList)
+	{
+		if (Widget)
+		{
+			InCallable(*Widget);
+		}
+	}
+}
+
 //////////////////////////////////////////////////////////////////////////
 // UCommonActivatableWidgetStack
 //////////////////////////////////////////////////////////////////////////
@@ -338,13 +370,25 @@ UCommonActivatableWidget* UCommonActivatableWidgetStack::GetRootContent() const
 	return RootContentWidget;
 }
 
+void UCommonActivatableWidgetStack::ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const
+{
+	Super::ForEachContainedWidget(InCallable);
+
+	if (RootContentWidget)
+	{
+		InCallable(*RootContentWidget);
+	}
+}
+
 void UCommonActivatableWidgetStack::SynchronizeProperties()
 {
 	Super::SynchronizeProperties();
-	
+
 #if WITH_EDITOR
 	if (IsDesignTime() && RootContentWidget && RootContentWidget->GetClass() != RootContentWidgetClass)
 	{
+		UCommonActivatableWidget* PreviousRootContentWidget = RootContentWidget;
+
 		// At design time, account for the possibility of the preview class changing
 		if (RootContentWidget->GetCachedWidget())
 		{
@@ -352,8 +396,10 @@ void UCommonActivatableWidgetStack::SynchronizeProperties()
 		}
 
 		RootContentWidget = nullptr;
+
+		OnContainedWidgetRemoved().Broadcast(*PreviousRootContentWidget);
 	}
-#endif
+#endif // WITH_EDITOR
 
 	if (!RootContentWidget && RootContentWidgetClass)
 	{
@@ -361,6 +407,7 @@ void UCommonActivatableWidgetStack::SynchronizeProperties()
 		RootContentWidget = CreateWidget<UCommonActivatableWidget>(this, RootContentWidgetClass);
 		MySwitcher->GetChildSlot(0)->AttachWidget(RootContentWidget->TakeWidget());
 		SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		OnContainedWidgetAdded().Broadcast(*RootContentWidget);
 	}
 }
 

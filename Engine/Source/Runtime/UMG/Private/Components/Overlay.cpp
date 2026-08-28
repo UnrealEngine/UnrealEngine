@@ -64,7 +64,19 @@ bool UOverlay::ReplaceOverlayChildAt(int32 Index, UWidget* Content)
 	}
 
 	UOverlaySlot* OverlaySlot = CastChecked<UOverlaySlot>(Slots[Index]);
+	UWidget* PreviousContent = OverlaySlot->Content;
 	OverlaySlot->ReplaceContent(Content);
+
+	if (PreviousContent != Content)
+	{
+		if (PreviousContent)
+		{
+			OnContainedWidgetRemoved().Broadcast(*PreviousContent);
+		}
+
+		OnContainedWidgetAdded().Broadcast(*Content);
+	}
+
 	return true;
 }
 

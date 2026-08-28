@@ -6,12 +6,13 @@
 #include "UObject/ObjectMacros.h"
 #include "Components/PanelSlot.h"
 #include "Components/Widget.h"
+#include "Components/WidgetContainer.h"
 #include "Blueprint/UserWidget.h"
 #include "PanelWidget.generated.h"
 
 /** The base class for all UMG panel widgets.  Panel widgets layout a collection of child widgets. */
 UCLASS(Abstract, MinimalAPI)
-class UPanelWidget : public UWidget
+class UPanelWidget : public UWidget, public IWidgetContainer
 {
 	GENERATED_UCLASS_BODY()
 
@@ -124,6 +125,12 @@ public:
 	/** The slots in the widget holding the child widgets of this panel. */
 	UMG_API const TArray<UPanelSlot*>& GetSlots() const;
 
+	//~ Begin IWidgetContainer
+	UMG_API virtual void ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const override;
+	FOnContainedWidgetChanged& OnContainedWidgetAdded() override { return ContainedWidgetAddedEvent; }
+	FOnContainedWidgetChanged& OnContainedWidgetRemoved() override { return ContainedWidgetRemovedEvent; }
+	//~ End IWidgetContainer
+
 	/** Returns true if the panel supports more than one child. */
 	bool CanHaveMultipleChildren() const
 	{
@@ -188,4 +195,7 @@ protected:
 protected:
 	/** Can this panel allow for multiple children? */
 	bool bCanHaveMultipleChildren;
+
+	FOnContainedWidgetChanged ContainedWidgetAddedEvent;
+	FOnContainedWidgetChanged ContainedWidgetRemovedEvent;
 };

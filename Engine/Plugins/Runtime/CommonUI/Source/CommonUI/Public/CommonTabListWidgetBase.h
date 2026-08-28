@@ -4,6 +4,7 @@
 
 #include "Blueprint/UserWidgetPool.h"
 #include "CommonUserWidget.h"
+#include "Components/WidgetContainer.h"
 #include "Engine/DataTable.h"
 
 #include "CommonTabListWidgetBase.generated.h"
@@ -48,7 +49,7 @@ public:
 
 /** Base class for a list of selectable tabs that correspondingly activate and display an arbitrary widget in a linked switcher */
 UCLASS(MinimalAPI, Abstract, Blueprintable, ClassGroup = UI, meta = (Category = "Common UI", DisableNativeTick))
-class UCommonTabListWidgetBase : public UCommonUserWidget
+class UCommonTabListWidgetBase : public UCommonUserWidget, public IWidgetContainer
 {
 	GENERATED_UCLASS_BODY()
 
@@ -163,6 +164,12 @@ public:
 	/** Allows one to temporarily disable the selection-required behavior TabButtonGroup, useful during initialization and destruction of a UCommonTabListWidgetBase */
 	UE_API void SetSelectionRequired(bool bSelectionRequired);
 
+	//~ Begin IWidgetContainer
+	UE_API virtual void ForEachContainedWidget(TFunctionRef<void(UWidget&)> InCallable) const override;
+	FOnContainedWidgetChanged& OnContainedWidgetAdded() override { return ContainedWidgetAddedEvent; }
+	FOnContainedWidgetChanged& OnContainedWidgetRemoved() override { return ContainedWidgetRemovedEvent; }
+	//~ End IWidgetContainer
+
 protected:
 	// UUserWidget interface
 	UE_API virtual void NativeOnInitialized() override;
@@ -269,6 +276,9 @@ private:
 
 	FUIActionBindingHandle NextTabActionHandle;
 	FUIActionBindingHandle PrevTabActionHandle;
+
+	FOnContainedWidgetChanged ContainedWidgetAddedEvent;
+	FOnContainedWidgetChanged ContainedWidgetRemovedEvent;
 };
 
 #undef UE_API

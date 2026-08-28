@@ -83,7 +83,19 @@ bool UStackBox::ReplaceStackBoxChildAt(int32 Index, UWidget* Content)
 	}
 
 	UStackBoxSlot* StackBoxSlot = CastChecked<UStackBoxSlot>(Slots[Index]);
+	UWidget* PreviousContent = StackBoxSlot->Content;
 	StackBoxSlot->ReplaceContent(Content);
+
+	if (PreviousContent != Content)
+	{
+		if (PreviousContent)
+		{
+			OnContainedWidgetRemoved().Broadcast(*PreviousContent);
+		}
+
+		OnContainedWidgetAdded().Broadcast(*Content);
+	}
+
 	return true;
 }
 
