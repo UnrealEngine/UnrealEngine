@@ -463,9 +463,6 @@ public:
 
 	FPersistentUniformBuffers UniformBuffers;
 
-	/** Instancing state buckets.  These are stored on the scene as they are precomputed at FPrimitiveSceneInfo::AddToScene time. */
-	FStateBucketMap CachedMeshDrawCommandStateBuckets[EMeshPass::Num];
-	
 #if RHI_RAYTRACING
 	/** Force a refresh of all cached ray tracing data in the scene (when path tracing mode changes or coarse mesh streaming for example). */
 	void RefreshCachedRayTracingData();
@@ -770,9 +767,6 @@ public:
 
 	/** Texture layout that tracks current allocations in the PreshadowCache render target. */
 	FTextureLayout PreshadowCacheLayout;
-
-	/** The static meshes in the scene. */
-	TSparseArray<FStaticMeshBatch*> StaticMeshes;
 
 	/** The exponential fog components in the scene. */
 	TArray<FExponentialHeightFogSceneInfo> ExponentialFogs;
@@ -1282,8 +1276,6 @@ public:
 	inline uint32 GetFrameNumberRenderThread() const { return SceneFrameNumberRenderThread; }
 
 	virtual void IncrementFrameNumber() override;
-
-	void DumpMeshDrawCommandMemoryStats();
 
 	/**
 	 * Maximum used persistent Primitive Index, use to size arrays that store primitive data indexed by FPrimitiveSceneInfo::PersistentIndex.

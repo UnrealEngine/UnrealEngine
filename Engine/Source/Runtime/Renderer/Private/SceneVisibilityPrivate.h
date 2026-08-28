@@ -5,6 +5,7 @@
 #include "SceneVisibility.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "EditorSceneDataExtension.h"
 #include "SceneViewState.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
@@ -662,6 +663,12 @@ private:
 		UE::Tasks::FTask FinalizeRelevance;
 		UE::Tasks::FTask MeshPassSetup;
 
+		// Declared read access for the relevance stage, entered explicitly by the relevance packet tasks.
+		// Kept separate from the cull tasks' context so their writer prerequisites (the static mesh build
+		// and caching tasks) do not gate the culling work. Default (a no-op grant) on serial schedules.
+		SceneData::FTaskAccessHandle RelevanceAccess;
+		UE::Tasks::FTaskEvent RelevanceAccessPrerequisites{ UE_SOURCE_LOCATION };
+
 		bool bDynamicMeshElementsPrerequisitesTriggered = false;
 		bool bWaitingAllowed = false;
 
@@ -735,6 +742,21 @@ using FPassDrawCommandArray = TArray<FVisibleMeshDrawCommand, SceneRenderingAllo
 using FPassDrawCommandBuildRequestArray = TArray<const FStaticMeshBatch*, SceneRenderingAllocator>;
 using FPassDrawCommandBuildFlagsArray = TArray<EMeshDrawCommandCullingPayloadFlags, SceneRenderingAllocator>;
 
+/** The arguments shared by every AddCommandsForMesh call of one relevance mesh iteration, populated once per mesh. */
+struct FAddCommandsForMeshContext
+{
+	const FStaticMeshSceneExtension& StaticMeshExtension;
+	const FStaticMeshSceneExtension::FStaticMeshCommandInfos& CommandInfosEntry;
+	const FStaticMeshBatchRelevance& StaticMeshRelevance;
+	const FStaticMeshBatch& StaticMesh;
+	FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo;
+	EShadingPath ShadingPath;
+	int32 MeshIndex;
+	EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags;
+	bool bCanCache;
+	bool bSkipNaniteMesh;
+};
+
 struct FDrawCommandRelevancePacket
 {
 	FDrawCommandRelevancePacket();
@@ -745,15 +767,7 @@ struct FDrawCommandRelevancePacket
 	int32 NumDynamicBuildRequestElements[EMeshPass::Num];
 	bool bUseCachedMeshDrawCommands;
 
-	void AddCommandsForMesh(
-		FPersistentPrimitiveIndex PrimitiveIndex,
-		const FPrimitiveSceneInfo* InPrimitiveSceneInfo,
-		const FStaticMeshBatchRelevance& RESTRICT StaticMeshRelevance,
-		const FStaticMeshBatch& RESTRICT StaticMesh,
-		EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags,
-		const FScene& Scene,
-		bool bCanCache,
-		EMeshPass::Type PassType);
+	void AddCommandsForMesh(const FAddCommandsForMeshContext& Context, EMeshPass::Type PassType);
 };
 
 class FRelevancePacket : public FSceneRenderingAllocatorObject<FRelevancePacket>

@@ -5,6 +5,7 @@
 #include "AutomaticViewMipBias.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "CoreMinimal.h"
 #include "ComputeWorkerInterface.h"
 #include "HAL/ThreadSafeCounter.h"
@@ -1029,9 +1030,9 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 						if (OctreeElementId.IsValidId())
 						{
 							const uint32 OctreeNodeIndex = OctreeElementId.GetNodeIndex();
-							bIsVisible = (*VisibleNodes)[OctreeNodeIndex * 2];
-							bPartiallyOutside = (*VisibleNodes)[OctreeNodeIndex * 2 + 1];
-						}
+						bIsVisible = (*VisibleNodes)[OctreeNodeIndex * 2];
+						bPartiallyOutside = (*VisibleNodes)[OctreeNodeIndex * 2 + 1];
+					}
 					}
 
 					if (bIsVisible)
@@ -1359,57 +1360,47 @@ FDrawCommandRelevancePacket::FDrawCommandRelevancePacket()
 	}
 }
 
-void FDrawCommandRelevancePacket::AddCommandsForMesh(
-	FPersistentPrimitiveIndex ScenePrimitiveId,
-	const FPrimitiveSceneInfo* InPrimitiveSceneInfo,
-	const FStaticMeshBatchRelevance& RESTRICT StaticMeshRelevance,
-	const FStaticMeshBatch& RESTRICT StaticMesh,
-	EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags,
-	const FScene& Scene,
-	bool bCanCache,
-	EMeshPass::Type PassType)
+void FDrawCommandRelevancePacket::AddCommandsForMesh(const FAddCommandsForMeshContext& Context, EMeshPass::Type PassType)
 {
-	const bool bIsNaniteMesh = Scene.PrimitiveData.PrimitiveFlagsCompact[ScenePrimitiveId].bIsNaniteMesh;
-	if (bIsNaniteMesh && Scene.ShouldSkipAlwaysVisible())
+	if (Context.bSkipNaniteMesh)
 	{
 		return;
 	}
 
-	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene.GetFeatureLevel());
 	const bool bUseCachedMeshCommand = bUseCachedMeshDrawCommands
-		&& !!(FPassProcessorManager::GetPassFlags(ShadingPath, PassType) & EMeshPassFlags::CachedMeshCommands)
-		&& StaticMeshRelevance.bSupportsCachingMeshDrawCommands
-		&& bCanCache;
+		&& !!(FPassProcessorManager::GetPassFlags(Context.ShadingPath, PassType) & EMeshPassFlags::CachedMeshCommands)
+		&& Context.StaticMeshRelevance.bSupportsCachingMeshDrawCommands
+		&& Context.bCanCache;
 
 	if (bUseCachedMeshCommand)
 	{
-		const int32 StaticMeshCommandInfoIndex = StaticMeshRelevance.GetStaticMeshCommandInfoIndex(PassType);
+		const int32 StaticMeshCommandInfoIndex = Context.CommandInfosEntry.GetCommandInfoIndex(Context.MeshIndex, PassType);
 		if (StaticMeshCommandInfoIndex >= 0)
 		{
-			const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = InPrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-			
+			const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = Context.CommandInfosEntry.CommandInfos[StaticMeshCommandInfoIndex];
+
 			// AddUninitialized_GetRef()
 			VisibleCachedDrawCommands[(uint32)PassType].AddUninitialized();
 			FVisibleMeshDrawCommand& NewVisibleMeshDrawCommand = VisibleCachedDrawCommands[(uint32)PassType].Last();
-			const FMeshDrawCommand& MeshDrawCommand = Scene.CachedMeshDrawCommandStateBuckets[PassType].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
+			const FMeshDrawCommand& MeshDrawCommand = Context.StaticMeshExtension.GetStateBuckets(PassType).GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 			NewVisibleMeshDrawCommand.Setup(
 				&MeshDrawCommand,
-				InPrimitiveSceneInfo->GetMDCIdInfo(),
+				Context.PrimitiveIdInfo,
 				CachedMeshDrawCommand.StateBucketId,
 				CachedMeshDrawCommand.MeshFillMode,
 				CachedMeshDrawCommand.MeshCullMode,
 				CachedMeshDrawCommand.Flags,
 				CachedMeshDrawCommand.SortKey,
 				CachedMeshDrawCommand.CullingPayload,
-				CullingPayloadFlags);
+				Context.CullingPayloadFlags);
 		}
 	}
 	else
 	{
-		NumDynamicBuildRequestElements[PassType] += StaticMeshRelevance.NumElements;
-		DynamicBuildRequests[PassType].Add(&StaticMesh);
-		DynamicBuildFlags[PassType].Add(CullingPayloadFlags);
+		NumDynamicBuildRequestElements[PassType] += Context.StaticMeshRelevance.NumElements;
+		DynamicBuildRequests[PassType].Add(&Context.StaticMesh);
+		DynamicBuildFlags[PassType].Add(Context.CullingPayloadFlags);
 	}
 }
 
@@ -1462,6 +1453,7 @@ void FRelevancePacket::LaunchComputeRelevanceTask()
 		ComputeRelevanceTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			SceneData::FTaskAccessScope AccessScope(TaskData.Tasks.RelevanceAccess);
 			FDynamicPrimitiveIndexList DynamicPrimitiveIndexList;
 			ComputeRelevance(DynamicPrimitiveIndexList);
 
@@ -1477,7 +1469,7 @@ void FRelevancePacket::LaunchComputeRelevanceTask()
 				}
 			}
 
-		}, PrerequisitesTask, TaskConfig.Relevance.ComputeRelevanceTaskPriority);
+		}, MakeArrayView<UE::Tasks::FTask>({ PrerequisitesTask, TaskData.Tasks.RelevanceAccessPrerequisites }), TaskConfig.Relevance.ComputeRelevanceTaskPriority);
 	}
 }
 
@@ -1580,14 +1572,14 @@ void FRelevancePacket::Finalize()
 	}
 }
 
-FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery)
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery)
 {
 	const FDesiredLODLevel DesiredLODLevel = PrimitiveSceneProxy->GetDesiredLODLevel_RenderThread(&View);
 	// Always perform this first, since it will also calculate culling results that are needed for rendering (not just LOD selection).
 	TOptional<FLODMask> InstanceLODMask;
 	if (SceneCullingQuery)
 	{
-		InstanceLODMask = SceneCullingQuery->ComputeCulling(ScenePrimitiveId, Bounds, View, ViewForcedLODLevel, DesiredLODLevel, ViewLODScale);
+		InstanceLODMask = SceneCullingQuery->ComputeCulling(StaticMeshesEntry, ScenePrimitiveId, Bounds, View, ViewForcedLODLevel, DesiredLODLevel, ViewLODScale);
 	}
 
 	check(DesiredLODLevel.LOD >= 0);
@@ -1603,7 +1595,8 @@ FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLeve
 	}
 
 	float MeshScreenSizeSquared = 0.0f;
-	return ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, View, Bounds.Origin, Bounds.SphereRadius, PrimitiveSceneInfo->GpuLodInstanceRadius, ViewForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, ViewLODScale);
+	// TODO: Clean up PrimitiveSceneInfo->GpuLodInstanceRadius
+	return ComputeLODForMeshes(StaticMeshesEntry.Relevances, View, Bounds.Origin, Bounds.SphereRadius, PrimitiveSceneInfo->GpuLodInstanceRadius, ViewForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, ViewLODScale);
 }
 
 void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimitiveIndexList)
@@ -1630,7 +1623,6 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bIsAVBOITExtinctionEnabled = AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform());
 
 	int32 NumVisibleStaticMeshElements = 0;
-	FViewInfo& WriteView = const_cast<FViewInfo&>(View);
 	const FSceneViewState* ViewState = (FSceneViewState*)View.State;
 	const bool bMobileMaskedInEarlyPass = (ShadingPath == EShadingPath::Mobile) && Scene.EarlyZPassMode == DDM_MaskedOnly;
 	const bool bMobileBasePassAlwaysUsesCSM = (ShadingPath == EShadingPath::Mobile) && MobileBasePassAlwaysUsesCSM(Scene.GetShaderPlatform());
@@ -1639,6 +1631,8 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bIsTranslucentClippedDepthEnabled = NeedTSRTranslucentClippedDepthPass(View);
 	const bool bHLODActive = Scene.GetExtension<FLODHierarchySceneExtension>().IsActive();
 	const bool bUsingSingleLayerWaterFallback = IsUsingSingleLayerWaterFallback(View.GetShaderPlatform());
+	const bool bSkipAlwaysVisible = Scene.ShouldSkipAlwaysVisible();
+	const bool bAllowOverlayDistanceCull = !View.Family->EngineShowFlags.DistanceCulledPrimitives;
 	const FHLODVisibilityState* const HLODState = bHLODActive && ViewState ? &ViewState->HLODVisibilityState : nullptr;
 	float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
 	MaxDrawDistanceScale *= GetCachedScalabilityCVars().CalculateFieldOfViewDistanceScale(View.DesiredFOV);
@@ -1679,6 +1673,9 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 	const auto ScenePrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
 	const auto PrimitiveSceneProxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
+	const auto ScenePrimitiveFlagsCompact = Scene.PrimitiveData.PrimitiveFlagsCompact.GetReadView();
+	const auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+	const auto StaticMeshReadContext = Scene.GetExtension<FStaticMeshSceneExtension>().GetReadContext();
 
 	for (int32 InputPrimsIndex = 0; InputPrimsIndex < Input.Prims.Num(); ++InputPrimsIndex)
 	{
@@ -1688,18 +1685,21 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		{
 			const FPersistentPrimitiveIndex NextPersistentIndex = Input.Prims[InputPrimsIndex + 1];
 
-			// Prefetch the next primitive / proxy pair for the next loop.
+			// Prefetch the next primitive / proxy pair and its static mesh entries for the next loop.
 			FPlatformMisc::Prefetch(SceneInfos[NextPersistentIndex]);
 			FPlatformMisc::Prefetch(PrimitiveSceneProxies[NextPersistentIndex]);
+			FPlatformMisc::Prefetch(&StaticMeshReadContext.StaticMeshes[NextPersistentIndex]);
+			FPlatformMisc::Prefetch(&StaticMeshReadContext.StaticMeshCommandInfos[NextPersistentIndex]);
 		}
 
 		FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 		FPrimitiveViewRelevance& ViewRelevance = const_cast<FPrimitiveViewRelevance&>(View.PrimitiveViewRelevanceMap[ScenePrimitiveId]);
 
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneProxies[ScenePrimitiveId];
+		const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshReadContext.StaticMeshes[ScenePrimitiveId];
 
 		// Prefetch the scene data and static mesh relevance array now while we call GetViewRelevance to reduce memory waits.
-		FPlatformMisc::Prefetch(PrimitiveSceneInfo->StaticMeshRelevances.GetData());
+		FPlatformMisc::Prefetch(StaticMeshesEntry.Relevances.GetData());
 		FPlatformMisc::Prefetch(PrimitiveSceneInfo->GetSceneData());
 
 		ViewRelevance = PrimitiveSceneProxy->GetViewRelevance(&View);
@@ -1727,7 +1727,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			const FPrimitiveBounds& Bounds = ScenePrimitiveBounds[ScenePrimitiveId];
 			const bool bIsPrimitiveDistanceCullFading = View.PrimitiveFadeUniformBufferMap[ScenePrimitiveId];
 
-			FLODMask LODToRender = ComputePrimitiveMeshLODs(View, ViewData.ForcedLODLevel, ViewData.LODScale, PrimitiveSceneProxy, PrimitiveSceneInfo, ScenePrimitiveId, Bounds.BoxSphereBounds, SceneCullingQuery);
+			FLODMask LODToRender = ComputePrimitiveMeshLODs(View, ViewData.ForcedLODLevel, ViewData.LODScale, StaticMeshesEntry, PrimitiveSceneProxy, PrimitiveSceneInfo, ScenePrimitiveId, Bounds.BoxSphereBounds, SceneCullingQuery);
 			PrimitivesLODMask.AddPrim(FRelevancePacket::FPrimitiveLODMask(ScenePrimitiveId, LODToRender));
 
 			const bool bIsHLODFading = HLODState ? HLODState->IsNodeFading(ScenePrimitiveId) : false;
@@ -1739,13 +1739,17 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			const float LODFactorDistanceSquared = DistanceSquared * FMath::Square(ViewData.LODScale);
 			const bool bDrawDepthOnly = ViewData.bFullEarlyZPass || ((ShadingPath != EShadingPath::Mobile) && (FMath::Square(Bounds.BoxSphereBounds.SphereRadius) > GMinScreenRadiusForDepthPrepass * GMinScreenRadiusForDepthPrepass * LODFactorDistanceSquared));
 
-			const int32 NumStaticMeshes = PrimitiveSceneInfo->StaticMeshRelevances.Num();
+			const FStaticMeshSceneExtension::FStaticMeshCommandInfos& CommandInfosEntry = StaticMeshReadContext.StaticMeshCommandInfos[ScenePrimitiveId];
+			const FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo(ScenePrimitiveId, InstanceDataAllocations[ScenePrimitiveId].InstanceSceneDataOffset);
+			const bool bSkipNaniteMesh = ScenePrimitiveFlagsCompact[ScenePrimitiveId].bIsNaniteMesh && bSkipAlwaysVisible;
+
+			const int32 NumStaticMeshes = StaticMeshesEntry.Relevances.Num();
 			for (int32 MeshIndex = 0; MeshIndex < NumStaticMeshes; MeshIndex++)
 			{
-				const FStaticMeshBatchRelevance& StaticMeshRelevance = PrimitiveSceneInfo->StaticMeshRelevances[MeshIndex];
-				const FStaticMeshBatch& StaticMesh = PrimitiveSceneInfo->StaticMeshes[MeshIndex];
+				const FStaticMeshBatchRelevance& StaticMeshRelevance = StaticMeshesEntry.Relevances[MeshIndex];
+				const FStaticMeshBatch& StaticMesh = StaticMeshesEntry.Meshes[MeshIndex];
 
-				if (StaticMeshRelevance.bOverlayMaterial && !View.Family->EngineShowFlags.DistanceCulledPrimitives)
+				if (StaticMeshRelevance.bOverlayMaterial && bAllowOverlayDistanceCull)
 				{
 					// Overlay mesh can have its own cull distance that is shorter than primitive cull distance
 					float OverlayMaterialMaxDrawDistance = GOverlayMaterialMaxDrawDistanceOverride > 0.0f ? GOverlayMaterialMaxDrawDistanceOverride : StaticMeshRelevance.ScreenSize;
@@ -1812,6 +1816,20 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 					CullingPayloadFlags |= bIsLODRange && !LODToRender.IsMaxLODInRange(StaticMeshRelevance.GetLODIndex()) ? EMeshDrawCommandCullingPayloadFlags::MinScreenSizeCull : (EMeshDrawCommandCullingPayloadFlags)0;
 					CullingPayloadFlags |= bIsLODRange && !LODToRender.IsMinLODInRange(StaticMeshRelevance.GetLODIndex()) ? EMeshDrawCommandCullingPayloadFlags::MaxScreenSizeCull : (EMeshDrawCommandCullingPayloadFlags)0;
 
+					const FAddCommandsForMeshContext MeshContext
+					{
+						StaticMeshReadContext.StaticMeshSceneExtension,
+						CommandInfosEntry,
+						StaticMeshRelevance,
+						StaticMesh,
+						PrimitiveIdInfo,
+						ShadingPath,
+						MeshIndex,
+						CullingPayloadFlags,
+						bCanCache,
+						bSkipNaniteMesh,
+					};
+
 					if (ViewRelevance.bDrawRelevance)
 					{
 						if ((StaticMeshRelevance.bUseForMaterial || StaticMeshRelevance.bUseAsOccluder)
@@ -1830,7 +1848,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 											FOpaqueVelocityMeshProcessor::PrimitiveCanHaveVelocity(View.GetShaderPlatform(), PrimitiveSceneProxy) &&
 											FOpaqueVelocityMeshProcessor::PrimitiveHasVelocityForFrame(View.GetShaderPlatform(), PrimitiveSceneProxy))
 										{
-											DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::Velocity);
+											DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::Velocity);
 											bIsMeshInVelocityPass = true;
 
 											if (PrimitiveSceneProxy->AnyMaterialUsesMotionVectorWorldOffset())
@@ -1843,13 +1861,13 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 											FTranslucentVelocityMeshProcessor::PrimitiveCanHaveVelocity(View.GetShaderPlatform(), PrimitiveSceneProxy) &&
 											FTranslucentVelocityMeshProcessor::PrimitiveHasVelocityForFrame(PrimitiveSceneProxy))
 										{
-											DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucentVelocity);
+											DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucentVelocity);
 											
 											// Only Before DoF Translucency needs this pass
 											const bool bAnyMaterialUsesTemporalResponsiveness = PrimitiveSceneProxy->AnyMaterialUsesTemporalResponsiveness();
 											if (ViewRelevance.bNormalTranslucency && bIsTranslucentClippedDepthEnabled && bAnyMaterialUsesTemporalResponsiveness)
 											{
-												DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucentVelocityClippedDepth);
+												DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucentVelocityClippedDepth);
 											}
 										}
 									}
@@ -1863,11 +1881,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								{
 									if (ViewRelevance.bRenderInSecondStageDepthPass && ShadingPath != EShadingPath::Mobile)
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SecondStageDepthPass);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::SecondStageDepthPass);
 									}
 									else
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::DepthPass);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::DepthPass);
 									}
 								}
 #if RHI_RAYTRACING
@@ -1876,7 +1894,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								{
 									if (MarkMask & EMarkMaskBits::StaticMeshFadeOutDitheredLODMapMask)
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::DitheredLODFadingOutMaskPass);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::DitheredLODFadingOutMaskPass);
 									}
 								}
 #endif
@@ -1890,20 +1908,20 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								{
 									if (StaticMeshRelevance.bUseSingleLayerWaterMaterial && !bUsingSingleLayerWaterFallback)
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SingleLayerWaterPass);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::SingleLayerWaterPass);
 									}
 									// Skydome must not be added to base pass bucket
 									else if (!StaticMeshRelevance.bUseSkyMaterial)
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::BasePass);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::BasePass);
 										if (!bMobileBasePassAlwaysUsesCSM)
 										{
-											DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::MobileBasePassCSM);
+											DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::MobileBasePassCSM);
 										}
 									}
 									else
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SkyPass);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::SkyPass);
 									}
 									// bUseSingleLayerWaterMaterial is added to BasePass on Mobile. No need to add it to SingleLayerWaterPass
 
@@ -1911,17 +1929,17 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								}
 								else // Regular shading path
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::BasePass);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::BasePass);
 									MarkMask |= EMarkMaskBits::StaticMeshVisibilityMapMask;
 
 									if (StaticMeshRelevance.bUseSkyMaterial)
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SkyPass);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::SkyPass);
 									}
 									if (StaticMeshRelevance.bUseSingleLayerWaterMaterial)
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SingleLayerWaterPass);
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SingleLayerWaterDepthPrepass);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::SingleLayerWaterPass);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::SingleLayerWaterDepthPrepass);
 
 										if (PrimitiveSceneProxy->AnyMaterialUsesMotionVectorWorldOffset())
 										{
@@ -1932,22 +1950,22 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 
 								if (StaticMeshRelevance.bUseAnisotropy)
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::AnisotropyPass);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::AnisotropyPass);
 								}
 
 								if (ViewRelevance.bRenderCustomDepth && bIsCompatibleWithCustomDepth)
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::CustomDepth);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::CustomDepth);
 								}
 
 								if (bAddLightmapDensityCommands)
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::LightmapDensity);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::LightmapDensity);
 								}
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 								else if (View.Family->UseDebugViewPS())
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::DebugViewMode);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::DebugViewMode);
 								}
 #endif
 
@@ -1956,11 +1974,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								{
 									if (View.bAllowTranslucentPrimitivesInHitProxy)
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::HitProxy);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::HitProxy);
 									}
 									else
 									{
-										DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::HitProxyOpaqueOnly);
+										DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::HitProxyOpaqueOnly);
 									}
 								}
 #endif
@@ -1979,71 +1997,71 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 							{
 								if ((ViewRelevance.bNormalTranslucency || (View.AutoBeforeDOFTranslucencyBoundary > 0.0f && ViewRelevance.bSeparateTranslucency)))
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyStandard);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyStandard);
 								}
 
 								if ((ViewRelevance.bNormalTranslucency || (View.AutoBeforeDOFTranslucencyBoundary > 0.0f && ViewRelevance.bSeparateTranslucency)) && ViewRelevance.bTranslucencyModulate && View.Family->AllowStandardTranslucencySeparated())
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyStandardModulate);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyStandardModulate);
 								}
 
 								if (ViewRelevance.bSeparateTranslucency)
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyAfterDOF);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyAfterDOF);
 								}
 
 								if (ViewRelevance.bSeparateTranslucency && ViewRelevance.bTranslucencyModulate)
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyAfterDOFModulate);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyAfterDOFModulate);
 								}
 
 								if (ViewRelevance.bPostMotionBlurTranslucency)
 								{
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyAfterMotionBlur);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyAfterMotionBlur);
 								}
 							}
 							else
 							{
 								// Otherwise, everything is rendered in a single bucket. This is not related to whether DOF is currently enabled or not.
 								// When using all translucency, Standard and AfterDOF are sorted together instead of being rendered like 2 buckets.
-								DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyAll);
+								DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyAll);
 							}
 
 							if (bIsTranslucentHoldoutEnabled)
 							{
-								DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyHoldout);
+								DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyHoldout);
 							}
 
 							if ((ViewRelevance.bTranslucentSurfaceLighting && bIsLumenTranslucencyRadianceCacheEnabled) || bIsTLVUsingVoxelMarking)
 							{
-								DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::LumenTranslucencyRadianceCacheMark);
+								DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::LumenTranslucencyRadianceCacheMark);
 							}
 
 							if (ViewRelevance.bTranslucentSurfaceLighting && bIsFrontLayerTranslucencyEnabled)
 							{
-								DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::FrontLayerTranslucencyGBuffer);
+								DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::FrontLayerTranslucencyGBuffer);
 							}
 
 							if (ViewRelevance.bDistortion)
 							{
-								DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::Distortion);
+								DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::Distortion);
 							}
 
 							if (bIsAVBOITExtinctionEnabled)
 							{
-								DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::AVBOITExtinction);
+								DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::AVBOITExtinction);
 							}
 						}
 
 #if WITH_EDITOR
 						if (ViewRelevance.bEditorVisualizeLevelInstanceRelevance)
 						{
-							DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::EditorLevelInstance);
+							DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::EditorLevelInstance);
 						}
 
 						if (ViewRelevance.bEditorStaticSelectionRelevance)
 						{
-							DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::EditorSelection);
+							DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::EditorSelection);
 						}
 #endif
 
@@ -2092,7 +2110,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								if (DecalRendering::IsCompatibleWithRenderTargetMode(StaticMeshRelevance.DecalRenderTargetModeMask, (EDecalRenderTargetMode)DecalRenderTargetMode))
 								{
 									EMeshPass::Type DecalMeshPassType = DecalRendering::GetMeshPassType((EDecalRenderTargetMode)DecalRenderTargetMode);
-									DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, DecalMeshPassType);
+									DrawCommandPacket.AddCommandsForMesh(MeshContext, DecalMeshPassType);
 								}
 							}
 						}
@@ -2241,8 +2259,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		}
 	}
 
+#if STATS
+	FViewInfo& WriteView = const_cast<FViewInfo&>(View);
 	static_assert(sizeof(WriteView.NumVisibleStaticMeshElements) == sizeof(int32), "Atomic is the wrong size");
 	FPlatformAtomics::InterlockedAdd((volatile int32*)&WriteView.NumVisibleStaticMeshElements, NumVisibleStaticMeshElements);
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2254,7 +2275,7 @@ FComputeAndMarkRelevance::FComputeAndMarkRelevance(FVisibilityTaskData& InTaskDa
 	, ViewCommands(TaskData.DynamicMeshElements.ViewCommandsPerView[InViewIndex])
 	, ViewIndex(InViewIndex)
 	, ViewData(View)
-	, NumMeshes(Scene.StaticMeshes.GetMaxIndex())
+	, NumMeshes(Scene.GetExtension<FStaticMeshSceneExtension>().GetMaxStaticMeshIndex())
 	, NumPrimitivesPerPacket(InTaskData.TaskConfig.Relevance.NumPrimitivesPerPacket)
 	, PrerequisitesTask(InPrerequisitesTask)
 	, bLaunchOnAddPrimitive(TaskData.TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
@@ -2342,6 +2363,7 @@ void FComputeAndMarkRelevance::Finalize()
 		ParallelFor(Packets.Num(), [this](int32 Index)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			SceneData::FTaskAccessScope AccessScope(TaskData.Tasks.RelevanceAccess);
 			FDynamicPrimitiveIndexList DynamicPrimitiveIndexList;
 
 			FRelevancePacket* Packet = Packets[Index];
@@ -4059,11 +4081,12 @@ void FVisibilityViewPacket::BeginInitVisibility()
 	RelevancePrereqs.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SceneVisibility_InitMaps);
+		const int32 MaxStaticMeshIndex = Scene.GetExtension<FStaticMeshSceneExtension>().GetMaxStaticMeshIndex();
 		View.DynamicMeshElementRanges.SetNumZeroed(Scene.GetMaxPersistentPrimitiveIndex());
 		View.PrimitivesLODMask.Init(FLODMask(), Scene.GetMaxPersistentPrimitiveIndex());
-		View.StaticMeshVisibilityMap.Init(false, Scene.StaticMeshes.GetMaxIndex());
-		View.StaticMeshFadeOutDitheredLODMap.Init(false, Scene.StaticMeshes.GetMaxIndex());
-		View.StaticMeshFadeInDitheredLODMap.Init(false, Scene.StaticMeshes.GetMaxIndex());
+		View.StaticMeshVisibilityMap.Init(false, MaxStaticMeshIndex);
+		View.StaticMeshFadeOutDitheredLODMap.Init(false, MaxStaticMeshIndex);
+		View.StaticMeshFadeInDitheredLODMap.Init(false, MaxStaticMeshIndex);
 
 	}, TaskConfig.TaskPriority));
 
@@ -4836,7 +4859,11 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 			.Read(Scene.PrimitiveData.SceneInfos)
 			.Read(Scene.PrimitiveData.PrimitiveBounds)
 			.Read(Scene.PrimitiveData.PrimitiveSceneProxies)
-			.Read(Scene.PrimitiveData.OcclusionFlags);
+			.Read(Scene.PrimitiveData.OcclusionFlags)
+			// The hierarchical culling query reads the relevances for the GPU-LOD ranges. The writer
+			// (AddStaticMeshesTask) already precedes the visibility kick through the PostStaticMeshUpdate
+			// callback, so this does not gate cull on the command caching.
+			.Read(Scene.GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes());
 
 		if (TaskConfig.bUseVisibilityOctree)
 		{
@@ -4846,7 +4873,25 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 
 		TArray<UE::Tasks::FTask> InitVisibilityPrerequisites;
 		InitVisibilityPrerequisites.Add(BeginInitVisibilityPrerequisites);
-		const SceneData::FTaskAccessHandle SceneDataAccess = SceneData::DeclareExternalTaskAccess(SceneDataParams, /*bIsRunningAsync*/ true, InitVisibilityPrerequisites, Tasks.FrustumCull, TEXT("VisibilityTasks"));
+		const SceneData::FTaskAccessHandle SceneDataAccess = SceneData::DeclareExternalTaskAccess(SceneDataParams, /*bIsRunningAsync*/ true, InitVisibilityPrerequisites, Tasks.FrustumCull, TEXT("VisibilityCullTasks"));
+
+		// The relevance stage also reads the static mesh arrays and the hierarchical culling info (through
+		// ComputePrimitiveMeshLODs). Declared as a separate context so the cull tasks are not gated on the
+		// static mesh build; the derived writer prerequisites gate only the relevance packet tasks.
+		auto RelevanceParams = Scene.PrimitiveData.MakeParameters()
+			.Read(Scene.PrimitiveData.SceneInfos)
+			.Read(Scene.PrimitiveData.PrimitiveBounds)
+			.Read(Scene.PrimitiveData.PrimitiveSceneProxies)
+			.Read(Scene.PrimitiveData.PrimitiveFlagsCompact)
+			// Draw command emission reads the instance data offsets (GetMDCIdInfo).
+			.Read(Scene.PrimitiveData.InstanceDataAllocations);
+
+		Scene.GetExtension<FStaticMeshSceneExtension>().DeclareReadAccess(RelevanceParams);
+		Scene.GetExtension<FSceneCulling>().DeclareCullingInfoReadAccess(RelevanceParams);
+
+		TArray<UE::Tasks::FTask> AccessPrerequisites;
+		Tasks.RelevanceAccess = SceneData::DeclareExternalTaskAccess(RelevanceParams, /*bIsRunningAsync*/ true, AccessPrerequisites, Tasks.ComputeRelevance, TEXT("VisibilityRelevanceTasks"));
+		Tasks.RelevanceAccessPrerequisites.AddPrerequisites(AccessPrerequisites);
 
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
@@ -4878,6 +4923,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 	}
 
 	// All task events are connected to prerequisites now and can be safely triggered.
+	Tasks.RelevanceAccessPrerequisites.Trigger();
 	Tasks.BeginInitVisibility.Trigger();
 	Tasks.LightVisibility.Trigger();
 	Tasks.FrustumCull.Trigger();

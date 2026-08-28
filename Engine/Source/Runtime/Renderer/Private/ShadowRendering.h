@@ -25,6 +25,7 @@
 #include "Math/Sphere.h"
 #include "MeshDrawCommands.h"
 #include "MeshPassProcessor.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "PSOPrecache.h"
 #include "RHICommandList.h"
 #include "RHIDefinitions.h"
@@ -330,6 +331,18 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileShadowDepthPassUniformParameters, RE
 	SHADER_PARAMETER_ARRAY(FMatrix44f, ShadowViewProjectionMatrices, [6])
 	SHADER_PARAMETER(uint32, ShadowDepthType)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+/**
+ * Common context for computing static mesh culling and mesh batch setup for shadow rendering.
+ */
+struct FShadowRenderingStaticMeshContext
+{
+	FShadowRenderingStaticMeshContext(const FScene& Scene);
+
+	FStaticMeshSceneExtension::FStaticMeshReadContext CacheData;
+	bool bUseCachedMeshDrawCommands;
+	const EShadingPath ShadingPath;
+};
 
 /**
  * Information about a projected shadow.
@@ -743,9 +756,10 @@ public:
 	/**
 	 * Adds a primitive to the shadow's subject list.
 	 */
-	bool AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, TArrayView<FViewInfo> ViewArray, bool bRecordShadowSubjectForMobileShading, bool bInvertViewShadowRelevance = false);
+	bool AddSubjectPrimitive(const FShadowRenderingStaticMeshContext& StaticMeshContext, FPrimitiveSceneInfo* PrimitiveSceneInfo, TArrayView<FViewInfo> ViewArray, bool bRecordShadowSubjectForMobileShading, bool bInvertViewShadowRelevance = false);
 
 	uint64 AddSubjectPrimitive_AnyThread(
+		const struct FShadowRenderingStaticMeshContext& StaticMeshContext,
 		const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact,
 		TArrayView<FViewInfo> ViewArray,
 		ERHIFeatureLevel::Type FeatureLevel,
@@ -755,6 +769,7 @@ public:
 	void PresizeSubjectPrimitiveArrays(struct FAddSubjectPrimitiveStats const& Stats);
 
 	void FinalizeAddSubjectPrimitive(
+		const struct FShadowRenderingStaticMeshContext& StaticMeshContext,
 		FDynamicShadowsTaskData& TaskData,
 		struct FAddSubjectPrimitiveOp const& Op,
 		TArrayView<FViewInfo> ViewArray,
@@ -787,7 +802,7 @@ public:
 
 	void SetupMeshDrawCommandsForShadowDepth(FSceneRenderer& Renderer, FInstanceCullingManager& InstanceCullingManager);
 
-	void SetupMeshDrawCommandsForProjectionStenciling(FSceneRenderer& Renderer, FInstanceCullingManager& InstanceCullingManager);
+	void SetupMeshDrawCommandsForProjectionStenciling(const FShadowRenderingStaticMeshContext& StaticMeshContext, FSceneRenderer& Renderer, FInstanceCullingManager& InstanceCullingManager);
 
 	/** 
 	 * @param View view to check visibility in
@@ -1040,6 +1055,8 @@ private:
 		const FPrimitiveSceneInfo* InPrimitiveSceneInfo,
 		const FStaticMeshBatchRelevance& RESTRICT StaticMeshRelevance,
 		const FStaticMeshBatch& StaticMesh,
+		int32 MeshIndex,
+		const FStaticMeshSceneExtension::FStaticMeshCommandInfos& CommandInfosEntry,
 		EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags,
 		const FScene* Scene,
 		EMeshPass::Type PassType,
@@ -1049,8 +1066,9 @@ private:
 		int32& NumMeshCommandBuildRequestElements);
 
 	void AddCachedMeshDrawCommands_AnyThread(
-		const FScene* Scene,
+		const FShadowRenderingStaticMeshContext& StaticMeshContext,
 		const FStaticMeshBatchRelevance& RESTRICT StaticMeshRelevance,
+		const FStaticMeshSceneExtension::FStaticMeshCommandInfos& CommandInfosEntry,
 		int32 StaticMeshIdx,
 		int32& NumAcceptedStaticMeshes,
 		struct FAddSubjectPrimitiveResult& OutResult,
@@ -1064,7 +1082,7 @@ private:
 	 * Storing it is an optimization for the case where a primitive is not visible in the main view but in several shadow views (e.g., cascades).
 	 * This also creates a potential data race if we ever process multiple shadows infos for the same view and primitive in parallel (e.g., cascades).
 	 */
-	FORCEINLINE_DEBUGGABLE FLODMask CalcAndUpdateLODToRender(FViewInfo& CurrentView, const FBoxSphereBounds& Bounds, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 ForcedLOD) const;
+	FORCEINLINE_DEBUGGABLE FLODMask CalcAndUpdateLODToRender(const FShadowRenderingStaticMeshContext& StaticMeshContext, FViewInfo& CurrentView, const FBoxSphereBounds& Bounds, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 ForcedLOD) const;
 
 	/**
 	 * Check relevance flags and shadow mesh pass filter, returns true if the mesh is to be added.
@@ -1073,9 +1091,10 @@ private:
 	FORCEINLINE bool ShouldDrawStaticMesh(const FStaticMeshBatchRelevance& StaticMeshRelevance, const FLODMask &ShadowLODToRender, bool& bOutDrawingStaticMeshes) const;
 
 	/** Will return if we should draw the static mesh for the shadow, and will perform lazy init of primitive if it wasn't visible */
-	bool ShouldDrawStaticMeshes(FViewInfo& InCurrentView, FPrimitiveSceneInfo* InPrimitiveSceneInfo);
+	bool ShouldDrawStaticMeshes(const FShadowRenderingStaticMeshContext& StaticMeshContext, FViewInfo& InCurrentView, FPrimitiveSceneInfo* InPrimitiveSceneInfo);
 
 	bool ShouldDrawStaticMeshes_AnyThread(
+		const FShadowRenderingStaticMeshContext& StaticMeshContext,
 		FViewInfo& InCurrentView,
 		const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact,
 		bool bMayBeFading,

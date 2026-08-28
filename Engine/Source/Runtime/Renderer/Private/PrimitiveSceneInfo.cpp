@@ -11,13 +11,13 @@
 #include "SceneCore.h"
 #include "VelocityRendering.h"
 #include "ScenePrivate.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "RayTracingGeometry.h"
 #include "Components/ComponentInterfaces.h"
 
 #include "LogRenderer.h"
-#include "HAL/LowLevelMemTracker.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RayTracingInstanceMask.h"
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
@@ -41,7 +41,6 @@
 #include "InstanceDataSceneProxy.h"
 #include "DecalRenderingCommon.h"
 #include "RendererPrivateUtils.h"
-#include "ODSC/ODSCManager.h"
 #include "VirtualTextureEnum.h"
 #include "LightingAttachmentGroupSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
@@ -55,120 +54,12 @@
 
 extern int32 GGPUSceneInstanceClearList;
 
-static int32 GMeshDrawCommandsCacheMultithreaded = 1;
-static FAutoConsoleVariableRef CVarDrawCommandsCacheMultithreaded(
-	TEXT("r.MeshDrawCommands.CacheMultithreaded"),
-	GMeshDrawCommandsCacheMultithreaded,
-	TEXT("Enable multithreading of draw command caching for static meshes. 0=disabled, 1=enabled (default)"),
-	ECVF_RenderThreadSafe);
-
-static int32 GMeshDrawCommandsBatchSize = 12;
-static FAutoConsoleVariableRef CVarDrawCommandsCacheMultithreadedBatchSize(
-	TEXT("r.MeshDrawCommands.BatchSize"),
-	GMeshDrawCommandsBatchSize,
-	TEXT("Batch size of cache mesh draw commands when multithreading of draw command caching is enabled"),
-	ECVF_RenderThreadSafe);
-
 static int32 GRayTracingPrimitiveCacheMultithreaded = 1;
 static FAutoConsoleVariableRef CVarRayTracingPrimitiveCacheMultithreaded(
 	TEXT("r.RayTracing.MeshDrawCommands.CacheMultithreaded"),
 	GRayTracingPrimitiveCacheMultithreaded,
 	TEXT("Enable multithreading of raytracing primitive mesh command caching. 0=disabled, 1=enabled (default)"),
 	ECVF_RenderThreadSafe);
-
-/** An implementation of FStaticPrimitiveDrawInterface that stores the drawn elements for the rendering thread to use. */
-class FBatchingSPDI : public FStaticPrimitiveDrawInterface
-{
-public:
-
-	// Constructor.
-	FBatchingSPDI(FPrimitiveSceneInfo* InPrimitiveSceneInfo):
-		PrimitiveSceneInfo(InPrimitiveSceneInfo)
-	{}
-
-	// FStaticPrimitiveDrawInterface.
-	virtual void SetHitProxy(HHitProxy* HitProxy) final override
-	{
-		CurrentHitProxy = HitProxy;
-
-		if(HitProxy)
-		{
-			// Only use static scene primitive hit proxies in the editor.
-			if(GIsEditor)
-			{
-				// Keep a reference to the hit proxy from the FPrimitiveSceneInfo, to ensure it isn't deleted while the static mesh still
-				// uses its id.
-				PrimitiveSceneInfo->HitProxies.Add(HitProxy);
-			}
-		}
-	}
-
-	virtual void ReserveMemoryForMeshes(int32 MeshNum)
-	{
-		PrimitiveSceneInfo->StaticMeshRelevances.Reserve(PrimitiveSceneInfo->StaticMeshRelevances.Num() + MeshNum);
-		PrimitiveSceneInfo->StaticMeshes.Reserve(PrimitiveSceneInfo->StaticMeshes.Num() + MeshNum);
-	}
-
-	virtual void DrawMesh(const FMeshBatch& Mesh, float ScreenSize) final override
-	{
-		if (Mesh.HasAnyDrawCalls())
-		{
-			checkSlow(IsInParallelRenderingThread());
-
-			FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
-			const ERHIFeatureLevel::Type FeatureLevel = PrimitiveSceneInfo->Scene->GetFeatureLevel();
-
-			if (!Mesh.Validate(PrimitiveSceneProxy, FeatureLevel))
-			{
-				return;
-			}
-
-			FStaticMeshBatch* StaticMesh = new(PrimitiveSceneInfo->StaticMeshes) FStaticMeshBatch(
-				PrimitiveSceneInfo,
-				Mesh,
-				CurrentHitProxy ? CurrentHitProxy->Id : FHitProxyId()
-			);
-
-			StaticMesh->PreparePrimitiveUniformBuffer(PrimitiveSceneProxy, FeatureLevel);
-			// Volumetric self shadow mesh commands need to be generated every frame, as they depend on single frame uniform buffers with self shadow data.
-			const bool bSupportsCachingMeshDrawCommands = SupportsCachingMeshDrawCommands(*StaticMesh, FeatureLevel) && !PrimitiveSceneProxy->CastsVolumetricTranslucentShadow();
-
-			const FMaterial& Material = Mesh.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
-			bool bUseSkyMaterial = Material.IsSky();
-			bool bUseSingleLayerWaterMaterial = Material.GetShadingModels().HasShadingModel(MSM_SingleLayerWater);
-			bool bUseAnisotropy = Material.GetShadingModels().HasAnyShadingModel({MSM_DefaultLit, MSM_ClearCoat}) && Material.MaterialUsesAnisotropy_RenderThread();
-			bool bSupportsNaniteRendering = SupportsNaniteRendering(StaticMesh->VertexFactory, PrimitiveSceneProxy, Mesh.MaterialRenderProxy, FeatureLevel);
-			bool bSupportsGPUScene = StaticMesh->VertexFactory->SupportsGPUScene(FeatureLevel);
-			bool bUseForWaterInfoTextureDepth = Mesh.bUseForWaterInfoTextureDepth;
-			bool bUseForLumenSceneCapture = Mesh.bUseForLumenSurfaceCacheCapture;
-
-			uint8 DecalRenderTargetModeMask = 0;
-			if (Mesh.IsDecal(FeatureLevel))
-			{
-				DecalRenderTargetModeMask = DecalRendering::GetDecalRenderTargetModeMask(Material, FeatureLevel);
-			}
-
-			FStaticMeshBatchRelevance* StaticMeshRelevance = new(PrimitiveSceneInfo->StaticMeshRelevances) FStaticMeshBatchRelevance(
-				*StaticMesh, 
-				ScreenSize, 
-				bSupportsCachingMeshDrawCommands,
-				bUseSkyMaterial,
-				bUseSingleLayerWaterMaterial,
-				bUseAnisotropy,
-				bSupportsNaniteRendering,
-				bSupportsGPUScene,
-				bUseForWaterInfoTextureDepth,
-				bUseForLumenSceneCapture,
-				DecalRenderTargetModeMask,
-				FeatureLevel
-				);
-		}
-	}
-
-private:
-	FPrimitiveSceneInfo* PrimitiveSceneInfo;
-	TRefCountPtr<HHitProxy> CurrentHitProxy;
-};
 
 FPrimitiveSceneInfo::FPrimitiveSceneInfoEvent FPrimitiveSceneInfo::OnGPUSceneInstancesAllocated;
 FPrimitiveSceneInfo::FPrimitiveSceneInfoEvent FPrimitiveSceneInfo::OnGPUSceneInstancesFreed;
@@ -337,10 +228,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(FPrimitiveSceneDesc* InPrimitiveSceneDe
 
 FPrimitiveSceneInfo::~FPrimitiveSceneInfo()
 {
-	for (int32 PassIndex = 0; PassIndex < EMeshPass::Num; PassIndex++)
-	{
-		check(StaticMeshCommandInfos.Num() == 0);
-	}
 }
 
 #if RHI_RAYTRACING
@@ -500,255 +387,6 @@ void FPrimitiveSceneInfo::CacheRayTracingInstance(FRayTracingInstanceData& Insta
 #endif
 
 
-void FPrimitiveSceneInfo::CacheMeshDrawCommands(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos)
-{
-	SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_CacheMeshDrawCommands, FColor::Emerald);
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FPrimitiveSceneInfo_CacheMeshDrawCommands);
-
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_CacheMeshDrawCommands);
-
-	// This reduce stuttering in editor by improving balancing of all the 
-	// shadermap processing. Keep it as it is for runtime as the requirements are different.
-	const int BATCH_SIZE = WITH_EDITOR ? 1 : GMeshDrawCommandsBatchSize;
-	const int NumBatches = (SceneInfos.Num() + BATCH_SIZE - 1) / BATCH_SIZE;
-
-	auto DoWorkLambda = [Scene, SceneInfos, BATCH_SIZE](FCachedPassMeshDrawListContext& DrawListContext, int32 Index)
-	{
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_CacheMeshDrawCommand, FColor::Green);
-
-		struct FMeshInfoAndIndex
-		{
-			int32 InfoIndex;
-			int32 MeshIndex;
-		};
-
-		TArray<FMeshInfoAndIndex, SceneRenderingAllocator> MeshBatches;
-		MeshBatches.Reserve(3 * BATCH_SIZE);
-
-		int LocalNum = FMath::Min((Index * BATCH_SIZE) + BATCH_SIZE, SceneInfos.Num());
-		for (int LocalIndex = (Index * BATCH_SIZE); LocalIndex < LocalNum; LocalIndex++)
-		{
-			FPrimitiveSceneInfo* SceneInfo = SceneInfos[LocalIndex];
-			check(SceneInfo->StaticMeshCommandInfos.Num() == 0);
-			SceneInfo->StaticMeshCommandInfos.AddDefaulted(EMeshPass::Num * SceneInfo->StaticMeshes.Num());
-			FPrimitiveSceneProxy* SceneProxy = SceneInfo->Proxy;
-
-			// Volumetric self shadow mesh commands need to be generated every frame, as they depend on single frame uniform buffers with self shadow data.
-			if (!SceneProxy->CastsVolumetricTranslucentShadow())
-			{
-				for (int32 MeshIndex = 0; MeshIndex < SceneInfo->StaticMeshes.Num(); MeshIndex++)
-				{
-					FStaticMeshBatch& Mesh = SceneInfo->StaticMeshes[MeshIndex];
-					if (SupportsCachingMeshDrawCommands(Mesh))
-					{
-						MeshBatches.Add(FMeshInfoAndIndex{ LocalIndex, MeshIndex });
-					}
-				}
-			}
-		}
-
-		const int32 NumCommonPassesExpected = 4;	// to avoid reserving too much, account only for heuristically likely passes like depth / velocity / base / something
-		DrawListContext.ReserveMemoryForCommands(NumCommonPassesExpected * MeshBatches.Num());
-
-		for (int32 PassIndex = 0; PassIndex < EMeshPass::Num; PassIndex++)
-		{
-			const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene->GetFeatureLevel());
-			EMeshPass::Type PassType = (EMeshPass::Type)PassIndex;
-
-			if ((FPassProcessorManager::GetPassFlags(ShadingPath, PassType) & EMeshPassFlags::CachedMeshCommands) != EMeshPassFlags::None)
-			{
-				FCachedPassMeshDrawListContext::FMeshPassScope MeshPassScope(DrawListContext, PassType);
-
-				FMeshPassProcessor* PassMeshProcessor = FPassProcessorManager::CreateMeshPassProcessor(ShadingPath, PassType, Scene->GetFeatureLevel(), Scene, nullptr, &DrawListContext);
-
-				if (PassMeshProcessor != nullptr)
-				{
-					for (const FMeshInfoAndIndex& MeshAndInfo : MeshBatches)
-					{
-						FPrimitiveSceneInfo* SceneInfo = SceneInfos[MeshAndInfo.InfoIndex];
-						FStaticMeshBatch& Mesh = SceneInfo->StaticMeshes[MeshAndInfo.MeshIndex];
-
-						FStaticMeshBatchRelevance& MeshRelevance = SceneInfo->StaticMeshRelevances[MeshAndInfo.MeshIndex];
-
-						check(!MeshRelevance.CommandInfosMask.Get(PassType));
-
-#if WITH_ODSC
-						FODSCPrimitiveSceneInfoScope ODSCPrimitiveSceneInfoScope(SceneInfo);
-#endif
-
-						uint64 BatchElementMask = ~0ull;
-						// NOTE: AddMeshBatch calls FCachedPassMeshDrawListContext::FinalizeCommand
-						PassMeshProcessor->AddMeshBatch(Mesh, BatchElementMask, SceneInfo->Proxy);
-
-						FCachedMeshDrawCommandInfo CommandInfo = DrawListContext.GetCommandInfoAndReset();
-						if (CommandInfo.StateBucketId != -1)
-						{
-							static_assert(sizeof(MeshRelevance.CommandInfosMask) * 8 >= EMeshPass::Num, "CommandInfosMask is too small to contain all mesh passes.");
-							MeshRelevance.CommandInfosMask.Set(PassType);
-							MeshRelevance.CommandInfosBase++;
-
-							int CommandInfoIndex = MeshAndInfo.MeshIndex * EMeshPass::Num + PassType;
-							FCachedMeshDrawCommandInfo& CurrentCommandInfo = SceneInfo->StaticMeshCommandInfos[CommandInfoIndex];
-							checkf(CurrentCommandInfo.MeshPass == EMeshPass::Num,
-								TEXT("SceneInfo->StaticMeshCommandInfos[%d] is not expected to be initialized yet. MeshPass is %d, but expected EMeshPass::Num (%d)."),
-								CommandInfoIndex, (int32)EMeshPass::Num, CurrentCommandInfo.MeshPass);
-							CurrentCommandInfo = CommandInfo;
-						}
-					}
-
-					delete PassMeshProcessor;
-				}
-			}
-		}
-
-		for (int LocalIndex = (Index * BATCH_SIZE); LocalIndex < LocalNum; LocalIndex++)
-		{
-			FPrimitiveSceneInfo* SceneInfo = SceneInfos[LocalIndex];
-			int PrefixSum = 0;
-			for (int32 MeshIndex = 0; MeshIndex < SceneInfo->StaticMeshes.Num(); MeshIndex++)
-			{
-				FStaticMeshBatchRelevance& MeshRelevance = SceneInfo->StaticMeshRelevances[MeshIndex];
-				if (MeshRelevance.CommandInfosBase > 0)
-				{
-					EMeshPass::Type PassType = EMeshPass::DepthPass;
-					int NewPrefixSum = PrefixSum;
-					for (;;)
-					{
-						PassType = MeshRelevance.CommandInfosMask.SkipEmpty(PassType);
-						if (PassType == EMeshPass::Num)
-						{
-							break;
-						}
-
-						int CommandInfoIndex = MeshIndex * EMeshPass::Num + PassType;
-						checkSlow(CommandInfoIndex >= NewPrefixSum);
-						SceneInfo->StaticMeshCommandInfos[NewPrefixSum] = SceneInfo->StaticMeshCommandInfos[CommandInfoIndex];
-						NewPrefixSum++;
-						PassType = EMeshPass::Type(PassType + 1);
-					}
-
-#if DO_GUARD_SLOW
-					int NumBits = MeshRelevance.CommandInfosMask.GetNum();
-					check(PrefixSum + NumBits == NewPrefixSum);
-					int LastPass = -1;
-					for (int32 TestIndex = PrefixSum; TestIndex < NewPrefixSum; TestIndex++)
-					{
-						int MeshPass = SceneInfo->StaticMeshCommandInfos[TestIndex].MeshPass;
-						check(MeshPass > LastPass);
-						LastPass = MeshPass;
-					}
-#endif
-					MeshRelevance.CommandInfosBase = PrefixSum;
-					PrefixSum = NewPrefixSum;
-				}
-			}
-
-			SceneInfo->StaticMeshCommandInfos.SetNum(PrefixSum, EAllowShrinking::No);
-			SceneInfo->StaticMeshCommandInfos.Shrink();
-		}
-	};
-
-	bool bAnyLooseParameterBuffers = false;
-	if (GMeshDrawCommandsCacheMultithreaded && FApp::ShouldUseThreadingForPerformance())
-	{
-		TArray<FCachedPassMeshDrawListContextDeferred> DrawListContexts;
-		DrawListContexts.Reserve(NumBatches);
-		for(int32 ContextIndex = 0; ContextIndex < NumBatches; ++ContextIndex)
-		{
-			DrawListContexts.Emplace(*Scene);
-		}
-
-		ParallelForTemplate(
-			NumBatches,
-			[&DrawListContexts, &DoWorkLambda, AccessHandle = SceneData::CaptureTaskAccess()](int32 Index)
-			{
-				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-				SceneData::FTaskAccessScope AccessScope(AccessHandle);
-				DoWorkLambda(DrawListContexts[Index], Index);
-			},
-			EParallelForFlags::Unbalanced
-		);
-
-		if (NumBatches > 0)
-		{
-			SCOPED_NAMED_EVENT(DeferredFinalizeMeshDrawCommands, FColor::Emerald);
-
-			for (int32 Index = 0; Index < NumBatches; ++Index)
-			{
-				FCachedPassMeshDrawListContextDeferred& DrawListContext = DrawListContexts[Index];
-				const int32 Start = Index * BATCH_SIZE;
-				const int32 End = FMath::Min((Index * BATCH_SIZE) + BATCH_SIZE, SceneInfos.Num());
-				DrawListContext.DeferredFinalizeMeshDrawCommands(SceneInfos, Start, End);
-				bAnyLooseParameterBuffers |= DrawListContext.HasAnyLooseParameterBuffers();
-			}
-		}
-	}
-	else
-	{
-		FCachedPassMeshDrawListContextImmediate DrawListContext(*Scene);
-		for (int32 Idx = 0; Idx < NumBatches; Idx++)
-		{
-			DoWorkLambda(DrawListContext, Idx);
-		}
-		bAnyLooseParameterBuffers = DrawListContext.HasAnyLooseParameterBuffers();
-	}
-
-#if DO_GUARD_SLOW
-	{
-		static int32 LogCount = 0;
-		if (bAnyLooseParameterBuffers && (LogCount++ % 1000) == 0)
-		{
-			UE_LOGF(LogRenderer, Warning, "One or more Cached Mesh Draw commands use loose parameters. This causes overhead and will break dynamic instancing, potentially reducing performance further. Use Uniform Buffers instead.");
-		}
-	}
-#endif
-
-	if (!FParallelMeshDrawCommandPass::IsOnDemandShaderCreationEnabled())
-	{
-		FGraphicsMinimalPipelineStateId::InitializePersistentIds();
-	}
-}
-
-void FPrimitiveSceneInfo::RemoveCachedMeshDrawCommands()
-{
-	checkSlow(IsInRenderingThread());
-
-	for (int32 CommandIndex = 0; CommandIndex < StaticMeshCommandInfos.Num(); ++CommandIndex)
-	{
-		const FCachedMeshDrawCommandInfo& CachedCommand = StaticMeshCommandInfos[CommandIndex];
-
-		if (CachedCommand.StateBucketId != INDEX_NONE)
-		{
-			EMeshPass::Type PassIndex = CachedCommand.MeshPass;
-			FGraphicsMinimalPipelineStateId CachedPipelineId;
-
-			{
-				auto& ElementKVP = Scene->CachedMeshDrawCommandStateBuckets[PassIndex].GetByElementId(CachedCommand.StateBucketId);
-				CachedPipelineId = ElementKVP.Key.CachedPipelineId;
-
-				FMeshDrawCommandCount& StateBucketCount = ElementKVP.Value;
-				check(StateBucketCount.Num > 0);
-				StateBucketCount.Num--;
-				if (StateBucketCount.Num == 0)
-				{
-					Scene->CachedMeshDrawCommandStateBuckets[PassIndex].RemoveByElementId(CachedCommand.StateBucketId);
-				}
-			}
-
-			FGraphicsMinimalPipelineStateId::RemovePersistentId(CachedPipelineId);
-		}
-	}
-
-	for (int32 MeshIndex = 0; MeshIndex < StaticMeshRelevances.Num(); ++MeshIndex)
-	{
-		FStaticMeshBatchRelevance& MeshRelevance = StaticMeshRelevances[MeshIndex];
-
-		MeshRelevance.CommandInfosMask.Reset();
-	}
-
-	StaticMeshCommandInfos.Empty();
-}
-
 #if RHI_RAYTRACING
 void FScene::RefreshCachedRayTracingData()
 {
@@ -898,9 +536,10 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 				Contexts,
 				SceneInfos.Num(),
 				[Scene](int32 ContextIndex, int32 NumContexts) { return Scene; },
-				[Scene, &SceneInfos](FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>& Context, int32 Index)
+				[Scene, &SceneInfos, AccessHandle = SceneData::CaptureTaskAccess()](FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>& Context, int32 Index)
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					SceneData::FTaskAccessScope AccessScope(AccessHandle);
 
 					FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
 					FPrimitiveSceneProxy* SceneProxy = SceneInfo->Proxy;
@@ -1215,57 +854,6 @@ void FPrimitiveSceneInfo::RemoveCachedRayTracingPrimitives()
 }
 #endif
 
-void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos)
-{
-	LLM_SCOPE(ELLMTag::StaticMesh);
-
-	{
-		ParallelForTemplate(SceneInfos.Num(), [Scene, &SceneInfos](int32 Index)
-		{
-			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-			SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddStaticMeshes_DrawStaticElements, FColor::Magenta);
-			FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
-			// Cache the primitive's static mesh elements.
-			FBatchingSPDI BatchingSPDI(SceneInfo);
-			BatchingSPDI.SetHitProxy(SceneInfo->DefaultDynamicHitProxy);
-			SceneInfo->Proxy->DrawStaticElements(&BatchingSPDI);
-			SceneInfo->StaticMeshes.Shrink();
-			SceneInfo->StaticMeshRelevances.Shrink();
-
-			check(SceneInfo->StaticMeshRelevances.Num() == SceneInfo->StaticMeshes.Num());
-		});
-	}
-
-	{
-		const ERHIFeatureLevel::Type FeatureLevel = Scene->GetFeatureLevel();
-
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddStaticMeshes_UpdateSceneArrays, FColor::Blue);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-
-			// Allocate OIT index buffer where needed
-			const bool bAllocateSortedTriangles = OIT::IsSortedTrianglesEnabled(GMaxRHIShaderPlatform) && SceneInfo->Proxy->SupportsSortedTriangles();
-
-			for (int32 MeshIndex = 0; MeshIndex < SceneInfo->StaticMeshes.Num(); MeshIndex++)
-			{
-				FStaticMeshBatchRelevance& MeshRelevance = SceneInfo->StaticMeshRelevances[MeshIndex];
-				FStaticMeshBatch& Mesh = SceneInfo->StaticMeshes[MeshIndex];
-
-				// Add the static mesh to the scene's static mesh list.
-				FSparseArrayAllocationInfo SceneArrayAllocation = Scene->StaticMeshes.AddUninitialized();
-				Scene->StaticMeshes[SceneArrayAllocation.Index] = &Mesh;
-				Mesh.Id = SceneArrayAllocation.Index;
-				MeshRelevance.Id = SceneArrayAllocation.Index;
-
-				if (bAllocateSortedTriangles && OIT::IsCompatible(Mesh, FeatureLevel))
-				{
-					Scene->OITSceneData.Allocate(RHICmdList, EPrimitiveType(Mesh.Type), Mesh.Elements[0], Mesh.Elements[0].DynamicIndexBuffer);
-				}
-			}
-		}
-	}
-}
-
 static void OnLightmapVirtualTextureDestroyed(const FVirtualTextureProducerHandle& InHandle, void* Baton)
 {
 	FPrimitiveSceneInfo* PrimitiveSceneInfo = static_cast<FPrimitiveSceneInfo*>(Baton);
@@ -1392,7 +980,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 			}
 #endif
 
-			INC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*SceneInfo) + SceneInfo->StaticMeshes.GetAllocatedSize() + SceneInfo->StaticMeshRelevances.GetAllocatedSize() + Proxy->GetMemoryFootprint());
+			INC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*SceneInfo) + Proxy->GetMemoryFootprint());
 		}
 	}
 
@@ -1412,31 +1000,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 #endif // UE_WITH_PSO_PRECACHING
 }
 
-void FPrimitiveSceneInfo::RemoveStaticMeshes()
-{
-	// Deallocate potential OIT dynamic index buffer
-	if (OIT::IsSortedTrianglesEnabled(GMaxRHIShaderPlatform))
-	{
-		for (int32 MeshIndex = 0; MeshIndex < StaticMeshes.Num(); MeshIndex++)
-		{
-			FStaticMeshBatch& Mesh = StaticMeshes[MeshIndex];
-			if (Mesh.Elements.Num() > 0)
-			{
-				Scene->OITSceneData.Deallocate(Mesh.Elements[0]);
-			}
-		}
-	}
-
-	// Remove static meshes from the scene.
-	StaticMeshes.Empty();
-	StaticMeshRelevances.Empty();
-	RemoveCachedMeshDrawCommands();
-#if RHI_RAYTRACING
-	RemoveCachedRayTracingPrimitives();
-#endif
-}
-
-void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
+void FPrimitiveSceneInfo::RemoveFromScene()
 {
 	check(IsInRenderingThread());
 
@@ -1446,32 +1010,7 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 		FLightPrimitiveInteraction::Destroy(LightList);
 	}
 
-	DEC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*this) + StaticMeshes.GetAllocatedSize() + StaticMeshRelevances.GetAllocatedSize() + Proxy->GetMemoryFootprint());
-
-	if (bUpdateStaticDrawLists)
-	{
-		RemoveStaticMeshes();
-	}
-}
-
-void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FPrimitiveSceneInfo_UpdateStaticMeshes);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPrimitiveSceneInfo_UpdateStaticMeshes);
-
-	for (int32 Index = 0; Index < SceneInfos.Num(); Index++)
-	{
-		FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
-		Scene->PrimitiveData.PrimitivesNeedingStaticMeshUpdate.MarkDirty(SceneInfo->GetPersistentIndex());
-
-		SceneInfo->RemoveCachedMeshDrawCommands();
-
-		if (SceneInfo->Proxy && SceneInfo->Proxy->IsNaniteMesh())
-		{
-			// Make sure material table indirections are kept in sync with GPU Scene and cached Nanite MDCs
-			SceneInfo->RequestGPUSceneUpdate(EPrimitiveDirtyState::ChangedOther);
-		}
-	}
+	DEC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*this) + Proxy->GetMemoryFootprint());
 }
 
 #if RHI_RAYTRACING
@@ -1565,7 +1104,7 @@ bool FPrimitiveSceneInfo::RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDi
 
 uint32 FPrimitiveSceneInfo::GetMemoryFootprint()
 {
-	return( sizeof( *this ) + HitProxies.GetAllocatedSize() + StaticMeshes.GetAllocatedSize() + StaticMeshRelevances.GetAllocatedSize() );
+	return sizeof( *this ) + HitProxies.GetAllocatedSize();
 }
 
 int32 FPrimitiveSceneInfo::GetLightmapDataOffset() const
@@ -1580,25 +1119,42 @@ int32 FPrimitiveSceneInfo::GetNumLightmapDataEntries() const
 
 void FPrimitiveSceneInfo::GetStaticMeshesLODRange(int8& OutMinLOD, int8& OutMaxLOD) const
 {
-	OutMinLOD = MAX_int8;
-	OutMaxLOD = 0;
-
-	for (int32 MeshIndex = 0; MeshIndex < StaticMeshRelevances.Num(); ++MeshIndex)
+	if (PersistentIndex.IsValid())
 	{
-		const FStaticMeshBatchRelevance& MeshRelevance = StaticMeshRelevances[MeshIndex];
-		OutMinLOD = FMath::Min(OutMinLOD, MeshRelevance.GetLODIndex());
-		OutMaxLOD = FMath::Max(OutMaxLOD, MeshRelevance.GetLODIndex());
+		const auto StaticMeshesView = Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
+		FStaticMeshSceneExtension::GetStaticMeshesLODRange(StaticMeshesView[PersistentIndex], OutMinLOD, OutMaxLOD);
+	}
+	else
+	{
+		OutMinLOD = MAX_int8;
+		OutMaxLOD = 0;
 	}
 }
 
 const FMeshBatch* FPrimitiveSceneInfo::GetMeshBatch(int8 InLODIndex) const
 {
-	if (StaticMeshes.IsValidIndex(InLODIndex))
+	if (PersistentIndex.IsValid())
 	{
-		return &StaticMeshes[InLODIndex];
+		const auto StaticMeshesView = Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
+		const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshesView[PersistentIndex];
+		if (StaticMeshesEntry.Meshes.IsValidIndex(InLODIndex))
+		{
+			return &StaticMeshesEntry.Meshes[InLODIndex];
+		}
 	}
 
 	return nullptr;
+}
+
+int32 FPrimitiveSceneInfo::GetNumStaticMeshes() const
+{
+	if (!PersistentIndex.IsValid())
+	{
+		return 0;
+	}
+
+	const auto StaticMeshesView = Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
+	return StaticMeshesView[PersistentIndex].Meshes.Num();
 }
 
 int32 FPrimitiveSceneInfo::GetInstanceSceneDataOffset() const 

@@ -54,6 +54,7 @@
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "LightSceneDesc.h"
 #include "ScenePrivate.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "Velocity/VelocitySceneExtension.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "SceneProxies/DeferredDecalProxy.h"
@@ -687,7 +688,7 @@ SIZE_T FScene::GetSizeBytes() const
 	return sizeof(*this) 
 		+ PackedToPersistentIndexMap.GetAllocatedSize()
 		+ Lights.GetAllocatedSize()
-		+ StaticMeshes.GetAllocatedSize()
+		+ GetExtension<FStaticMeshSceneExtension>().GetAllocatedSize()
 		+ ExponentialFogs.GetAllocatedSize()
 		+ WindSources.GetAllocatedSize()
 		+ SpeedTreeVertexFactoryMap.GetAllocatedSize()
@@ -772,111 +773,6 @@ static void UpdateEarlyZPassModeCVarSinkFunction()
 }
 
 static FAutoConsoleVariableSink CVarUpdateEarlyZPassModeSink(FConsoleCommandDelegate::CreateStatic(&UpdateEarlyZPassModeCVarSinkFunction));
-
-void FScene::DumpMeshDrawCommandMemoryStats()
-{
-	SIZE_T TotalCachedMeshDrawCommands = 0;
-	SIZE_T TotalStaticMeshCommandInfos = 0;
-
-	struct FPassStats
-	{
-		SIZE_T CachedMeshDrawCommandBytes = 0;
-		SIZE_T PSOBytes = 0;
-		SIZE_T ShaderBindingInlineBytes = 0;
-		SIZE_T ShaderBindingHeapBytes = 0;
-		SIZE_T VertexStreamsInlineBytes = 0;
-		SIZE_T DebugDataBytes = 0;
-		SIZE_T DrawCommandParameterBytes = 0;
-		uint32 NumCommands = 0;
-	};
-
-	FPassStats AllPassStats[EMeshPass::Num];
-	TArray<bool> StateBucketAccounted[EMeshPass::Num];
-	for (int32 PassIndex = 0; PassIndex < EMeshPass::Num; PassIndex++)
-	{
-		StateBucketAccounted[PassIndex].Empty(CachedMeshDrawCommandStateBuckets[PassIndex].GetMaxIndex());
-		StateBucketAccounted[PassIndex].AddZeroed(CachedMeshDrawCommandStateBuckets[PassIndex].GetMaxIndex());
-	}
-
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveData.SceneInfos.GetReadView())
-	{
-		TotalStaticMeshCommandInfos += PrimitiveSceneInfo->StaticMeshCommandInfos.GetAllocatedSize();
-
-		for (int32 CommandIndex = 0; CommandIndex < PrimitiveSceneInfo->StaticMeshCommandInfos.Num(); ++CommandIndex)
-		{
-			const FCachedMeshDrawCommandInfo& CachedCommand = PrimitiveSceneInfo->StaticMeshCommandInfos[CommandIndex];
-			int PassIndex = CachedCommand.MeshPass;
-			const FMeshDrawCommand* MeshDrawCommandPtr = nullptr;
-
-			if (CachedCommand.StateBucketId != INDEX_NONE)
-			{
-				if (!StateBucketAccounted[PassIndex][CachedCommand.StateBucketId])
-				{
-					StateBucketAccounted[PassIndex][CachedCommand.StateBucketId] = true;
-					MeshDrawCommandPtr = &CachedMeshDrawCommandStateBuckets[PassIndex].GetByElementId(CachedCommand.StateBucketId).Key;
-				}
-			}
-
-			if (MeshDrawCommandPtr)
-			{
-				const FMeshDrawCommand& MeshDrawCommand = *MeshDrawCommandPtr;
-				FPassStats& PassStats = AllPassStats[CachedCommand.MeshPass];
-				SIZE_T CommandBytes = sizeof(MeshDrawCommand) + MeshDrawCommand.GetAllocatedSize();
-				PassStats.CachedMeshDrawCommandBytes += CommandBytes;
-				TotalCachedMeshDrawCommands += MeshDrawCommand.GetAllocatedSize();
-				PassStats.PSOBytes += sizeof(MeshDrawCommand.CachedPipelineId);
-				PassStats.ShaderBindingInlineBytes += sizeof(MeshDrawCommand.ShaderBindings);
-				PassStats.ShaderBindingHeapBytes += MeshDrawCommand.ShaderBindings.GetAllocatedSize();
-				PassStats.VertexStreamsInlineBytes += sizeof(MeshDrawCommand.VertexStreams);
-				PassStats.DebugDataBytes += MeshDrawCommand.GetDebugDataSize();
-				PassStats.DrawCommandParameterBytes += sizeof(MeshDrawCommand.IndexBuffer) + sizeof(MeshDrawCommand.FirstIndex) + sizeof(MeshDrawCommand.NumPrimitives) + sizeof(MeshDrawCommand.NumInstances) + sizeof(MeshDrawCommand.VertexParams); //-V568
-				PassStats.NumCommands++;
-			}
-		}
-	}
-
-	for (int32 PassIndex = 0; PassIndex < EMeshPass::Num; PassIndex++)
-	{
-		TotalCachedMeshDrawCommands += CachedMeshDrawCommandStateBuckets[PassIndex].GetAllocatedSize();
-	}
-
-	for (int32 i = 0; i < EMeshPass::Num; i++)
-	{
-		const FPassStats& PassStats = AllPassStats[i];
-
-		if (PassStats.NumCommands > 0)
-		{
-			UE_LOGF(LogRenderer, Log, "%ls: %.1fKb for %u CachedMeshDrawCommands", GetMeshPassName((EMeshPass::Type)i), PassStats.CachedMeshDrawCommandBytes / 1024.0f, PassStats.NumCommands);
-
-			if (PassStats.CachedMeshDrawCommandBytes > 1024 && i <= EMeshPass::BasePass)
-			{
-				UE_LOGF(LogRenderer, Log, "     avg %.1f bytes PSO", PassStats.PSOBytes / (float)PassStats.NumCommands);
-				UE_LOGF(LogRenderer, Log, "     avg %.1f bytes ShaderBindingInline", PassStats.ShaderBindingInlineBytes / (float)PassStats.NumCommands);
-				UE_LOGF(LogRenderer, Log, "     avg %.1f bytes ShaderBindingHeap", PassStats.ShaderBindingHeapBytes / (float)PassStats.NumCommands);
-				UE_LOGF(LogRenderer, Log, "     avg %.1f bytes VertexStreamsInline", PassStats.VertexStreamsInlineBytes / (float)PassStats.NumCommands);
-				UE_LOGF(LogRenderer, Log, "     avg %.1f bytes DebugData", PassStats.DebugDataBytes / (float)PassStats.NumCommands);
-				UE_LOGF(LogRenderer, Log, "     avg %.1f bytes DrawCommandParameters", PassStats.DrawCommandParameterBytes / (float)PassStats.NumCommands);
-
-				const SIZE_T Other = PassStats.CachedMeshDrawCommandBytes -
-					(PassStats.PSOBytes +
-					PassStats.ShaderBindingInlineBytes +
-					PassStats.ShaderBindingHeapBytes +
-					PassStats.VertexStreamsInlineBytes +
-					PassStats.DebugDataBytes +
-					PassStats.DrawCommandParameterBytes);
-
-				UE_LOGF(LogRenderer, Log, "     avg %.1f bytes Other", Other / (float)PassStats.NumCommands);
-			}
-		}
-	}
-
-	UE_LOGF(LogRenderer, Log, "sizeof(FMeshDrawCommand) %zu", sizeof(FMeshDrawCommand));
-	UE_LOGF(LogRenderer, Log, "Total cached MeshDrawCommands %.3fMb", TotalCachedMeshDrawCommands / 1024.0f / 1024.0f);
-	UE_LOGF(LogRenderer, Log, "Primitive StaticMeshCommandInfos %.1fKb", TotalStaticMeshCommandInfos / 1024.0f);
-	UE_LOGF(LogRenderer, Log, "GPUScene CPU structures %.1fKb", GPUScene.GetAllocatedSize() / 1024.0f);
-	UE_LOGF(LogRenderer, Log, "PSO persistent Id table %.1fKb %d elements", FGraphicsMinimalPipelineStateId::GetPersistentIdTableSize() / 1024.0f, FGraphicsMinimalPipelineStateId::GetPersistentIdNum());
-	UE_LOGF(LogRenderer, Log, "PSO one frame Id %.1fKb", FGraphicsMinimalPipelineStateId::GetLocalPipelineIdTableSize() / 1024.0f);
-}
 
 int32 FScene::GetMaxPersistentPrimitiveIndex() const 
 { 
@@ -5007,7 +4903,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				PrimitiveComponentIdToInfoMap.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
 
 				// Remove the primitive from the scene.
-				PrimitiveSceneInfo->RemoveFromScene(true);
+				PrimitiveSceneInfo->RemoveFromScene();
 
 
 #if RHI_RAYTRACING
@@ -5038,11 +4934,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			RemovedLocalPrimitiveSceneInfos.RemoveAt(StartIndex, RemovedLocalPrimitiveSceneInfos.Num() - StartIndex, EAllowShrinking::No);
 		}
 	}
-
-	const int32 SceneInfosContainerReservedSize = AddedPrimitiveSceneInfos.Num() + UpdatedTransforms.Num() + UpdatedInstances.Num();
-
-	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithStaticDrawListUpdate = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
-	SceneInfosWithStaticDrawListUpdate.Reserve(SceneInfosContainerReservedSize);
 
 #if RHI_RAYTRACING
 	FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>();
@@ -5079,7 +4970,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		if (!PrimitiveData.PendingAddStaticMeshes.IsDirty(PersistentIndex))
 		{
 			PrimitiveData.PendingAddStaticMeshes.MarkDirty(PersistentIndex);
-			SceneInfosWithStaticDrawListUpdate.Push(SceneInfo);
 			return true;
 		}
 		return false;
@@ -5391,7 +5281,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			if (QueueAddToScene(PersistentIndex))
 			{
 				// Remove the primitive from the scene at its old location
-				PrimitiveSceneInfo->RemoveFromScene(bUpdateStaticDrawLists);
+				PrimitiveSceneInfo->RemoveFromScene();
 
 				if (bUpdateStaticDrawLists)
 				{
@@ -5418,7 +5308,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			TransformsRW[PersistentIndex] = LocalToWorld;
 
 			// If the primitive has static mesh elements, it should have returned true from ShouldRecreateProxyOnUpdateTransform!
-			check(!(bUpdateStaticDrawLists && PrimitiveSceneInfo->StaticMeshes.Num()));
+			// A queued rebuild still holds its old meshes here; RemoveStaleDrawState releases them before the build task.
+			check(!(bUpdateStaticDrawLists && GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes()[PersistentIndex].Meshes.Num() > 0) || PrimitiveData.PendingAddStaticMeshes.IsDirty(PersistentIndex));
 		}
 #if RHI_RAYTRACING
 		{
@@ -5454,13 +5345,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			if (QueueAddToScene(PersistentIndex))
 			{
-				PrimitiveSceneInfo->RemoveFromScene(bUpdateStaticDrawLists);
+				PrimitiveSceneInfo->RemoveFromScene();
 			}
 
-			// If it was not queued to add the static meshes, do so now and remove them (this may happen if e.g., a transform update happened in the same frame)
-			if (bUpdateStaticDrawLists && !PrimitiveData.PendingAddStaticMeshes.IsDirty(PersistentIndex))
+			// If it was not queued to add the static meshes, do so now (this may happen if e.g., a transform update happened in the same frame)
+			if (bUpdateStaticDrawLists)
 			{
-				PrimitiveSceneInfo->RemoveStaticMeshes();
 				QueueAddStaticMeshes(PrimitiveSceneInfo);
 			}
 
@@ -5592,25 +5482,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	const bool bAsyncCacheMeshDrawCommands = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CacheMeshDrawCommands) && GRHISupportsMultithreadedShaderCreation;
 
-	// The primitives queued for a static mesh rebuild this update; the ones appended by the update pass below keep
-	// their existing static meshes and only rebuild the cached state derived from them.
-	UE::Tasks::FTask AddStaticMeshesTask = GraphBuilder.AddCommandListSetupTask(
-		[this, AddStaticMeshes = CopyTemp(SceneInfosWithStaticDrawListUpdate)]
-			(FRHICommandListBase& RHICmdList) mutable
-	{
-		SCOPED_NAMED_EVENT(StaticMeshUpdate, FColor::Emerald);
-
-		if (AddStaticMeshes.Num() > 0)
-		{
-			FPrimitiveSceneInfo::AddStaticMeshes(RHICmdList, this, AddStaticMeshes);
-		}
-
-	}, MakeArrayView({ UpdateUniformExpressionsTask, SkeletalMeshSubmitData->GetInlineTask() }), UE::Tasks::ETaskPriority::High, bAsyncCacheMeshDrawCommands);
-
-	if (RuntimeVirtualTextureExtension)
-	{
-		RuntimeVirtualTextureExtension->AddUpdateLodInfoTask(GraphBuilder, AddStaticMeshesTask);
-	}
+	FStaticMeshSceneExtension& StaticMeshExtension = GetExtension<FStaticMeshSceneExtension>();
 
 	{
 		SCOPED_NAMED_EVENT(MarkStaticMeshUpdates, FColor::Emerald);
@@ -5658,7 +5530,17 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
+	// The LPI task may mark PrimitivesNeedingStaticMeshUpdate after this point, but those will accumulate and be processed next frame
+	// This means it can run independently of the read (which reads the current frame state).
 	PrimitiveData.PrimitivesNeedingStaticMeshUpdate.LockDirty(SceneData::EDirtyLockMode::LockAndAccumulate);
+
+	// The dirty masks are final process pending static mesh updates.
+	UE::Tasks::FTask AddStaticMeshesTask = StaticMeshExtension.ProcessPendingUpdates(GraphBuilder, { UpdateUniformExpressionsTask, SkeletalMeshSubmitData->GetInlineTask() }, bAsyncCacheMeshDrawCommands);
+
+	if (RuntimeVirtualTextureExtension)
+	{
+		RuntimeVirtualTextureExtension->AddUpdateLodInfoTask(GraphBuilder, AddStaticMeshesTask);
+	}
 
 	{
 		auto LPITaskParameters = PrimitiveData.MakeParameters()
@@ -5719,27 +5601,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		});
 	}
 
-	{
-		SCOPED_NAMED_EVENT(UpdateStaticMeshes, FColor::Emerald);
-
-		const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
-		auto Filter = PrimitiveData.MakeFilter()
-						.Dirty(PrimitiveData.PrimitivesNeedingStaticMeshUpdate);
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
-		{
-			// Already queued for a rebuild by QueueAddStaticMeshes, which dropped the cached commands at that point.
-			if (PrimitiveData.PendingAddStaticMeshes.IsDirty(ScenePrimitiveId))
-			{
-				continue;
-			}
-
-			FPrimitiveSceneInfo* Primitive = SceneInfos[ScenePrimitiveId];
-
-			Primitive->RemoveCachedMeshDrawCommands();
-			SceneInfosWithStaticDrawListUpdate.Emplace(Primitive);
-		}
-	}
-
 	SceneExtensionsUpdaters.PostStaticMeshUpdate(GraphBuilder);
 
 #if RHI_RAYTRACING
@@ -5748,30 +5609,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		Nanite::GRayTracingManager.PostSceneUpdate(GraphBuilder);
 	}
 #endif
-
-	if (SceneInfosWithStaticDrawListUpdate.Num() > 0)
-	{
-		auto Params = PrimitiveData.MakeParameters()
-			.Read(PrimitiveData.InstanceDataAllocations);
-
-		if (IndirectLightingExtension)
-		{
-			// Cached mesh draw commands embed the indirect lighting cache uniform buffer and select shaders by allocation state.
-			Params.Read(IndirectLightingExtension->GetUniformBuffersArray());
-			Params.Read(IndirectLightingExtension->GetAllocationsArray());
-		}
-
-		CacheMeshDrawCommandsTask = SceneData::AddSetupTask(GraphBuilder, Params,
-		{
-			.Prerequisites = { AddStaticMeshesTask, IsMobilePlatform(GetShaderPlatform()) ? CreateLightPrimitiveInteractionsTask : UE::Tasks::FTask() },
-			.bCondition = bAsyncCacheMeshDrawCommands,
-		},
-			[this, &SceneInfosWithStaticDrawListUpdate]
-		{
-			FPrimitiveSceneInfo::CacheMeshDrawCommands(this, SceneInfosWithStaticDrawListUpdate);
-
-		});
-	}
+	CacheMeshDrawCommandsTask = StaticMeshExtension.LaunchCacheMeshDrawCommandsTask(GraphBuilder, { AddStaticMeshesTask, IsMobilePlatform(GetShaderPlatform()) ? CreateLightPrimitiveInteractionsTask : UE::Tasks::FTask() }, bAsyncCacheMeshDrawCommands);
 
 #if RHI_RAYTRACING
 	if (RayTracingSceneExtension != nullptr && IsRayTracingEnabled(GetShaderPlatform()))
@@ -5818,6 +5656,24 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
 	{
+		// TODO: Convert the skinning updater to iterate the dirty masks directly and retire this conversion.
+		TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithStaticDrawListUpdate = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
+		{
+			const auto SceneInfosView = PrimitiveData.SceneInfos.GetReadView();
+			auto IdView = PrimitiveData.GetIdView(PrimitiveData.MakeFilter()
+				.Dirty(PrimitiveData.PendingAddStaticMeshes)
+				.Dirty(PrimitiveData.PrimitivesNeedingStaticMeshUpdate));
+
+			SceneInfosWithStaticDrawListUpdate.Reserve(IdView.GetUpperBoundCount());
+			for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
+			{
+				if (FPrimitiveSceneInfo* SceneInfo = SceneInfosView[ScenePrimitiveId])
+				{
+					SceneInfosWithStaticDrawListUpdate.Add(SceneInfo);
+				}
+			}
+		}
+
 		SkinningUpdater->PostMeshUpdate(GraphBuilder, SceneInfosWithStaticDrawListUpdate, SkeletalMeshSubmitData);
 	}
 
@@ -6071,7 +5927,7 @@ void UpdateStaticMeshesForMaterials(const TArray<const FMaterial*>& MaterialReso
 		for (auto& SceneInfos : UsedPrimitives)
 		{
 			TArray<FPrimitiveSceneInfo*>& SceneInfoArray = SceneInfos.Value;
-			FPrimitiveSceneInfo::UpdateStaticMeshes(SceneInfos.Key, SceneInfoArray);
+			SceneInfos.Key->GetExtension<FStaticMeshSceneExtension>().UpdateStaticMeshes(SceneInfoArray);
 		}
 	});
 }

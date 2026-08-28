@@ -37,6 +37,7 @@
 #include "TranslucentRendering.h"
 #include "ClearQuad.h"
 #include "ScenePrivate.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "OneColorShader.h"
 #include "LightGrid.h"
 #include "LightFunctionRendering.h"
@@ -745,10 +746,14 @@ void FProjectedShadowInfo::RenderTranslucencyDepths(FRDGBuilder& GraphBuilder, F
 		TranslucencyDepthPassMeshProcessor.AddMeshBatch(*MeshAndRelevance.Mesh, BatchElementMask, MeshAndRelevance.PrimitiveSceneProxy);
 	}
 
+	const FStaticMeshSceneExtension& StaticMeshExtension = SceneRenderer->Scene->GetExtension<FStaticMeshSceneExtension>();
+	const auto StaticMeshes = StaticMeshExtension.GetStaticMeshes().GetReadView();
+
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < SubjectTranslucentPrimitives.Num(); PrimitiveIndex++)
 	{
 		const FPrimitiveSceneInfo* PrimitiveSceneInfo = SubjectTranslucentPrimitives[PrimitiveIndex];
-		FPrimitiveViewRelevance ViewRelevance = ShadowDepthView->PrimitiveViewRelevanceMap[PrimitiveSceneInfo->GetPersistentIndex()];
+		const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+		FPrimitiveViewRelevance ViewRelevance = ShadowDepthView->PrimitiveViewRelevanceMap[ScenePrimitiveId];
 
 		if (!ViewRelevance.bInitializedThisFrame)
 		{
@@ -758,12 +763,14 @@ void FProjectedShadowInfo::RenderTranslucencyDepths(FRDGBuilder& GraphBuilder, F
 
 		if (ViewRelevance.bDrawRelevance && ViewRelevance.bStaticRelevance)
 		{
+			const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshes[ScenePrimitiveId];
+
 			int8 MinLOD, MaxLOD;
-			PrimitiveSceneInfo->GetStaticMeshesLODRange(MinLOD, MaxLOD);
+			FStaticMeshSceneExtension::GetStaticMeshesLODRange(StaticMeshesEntry, MinLOD, MaxLOD);
 			// For any primitive, we only render LOD0 meshes since we do not have FSceneView available to use ComputeLODForMeshes.
-			for (int32 MeshIndex = 0; MeshIndex < PrimitiveSceneInfo->StaticMeshes.Num(); MeshIndex++)
+			for (int32 MeshIndex = 0; MeshIndex < StaticMeshesEntry.Meshes.Num(); MeshIndex++)
 			{
-				const FStaticMeshBatch& StaticMeshBatch = PrimitiveSceneInfo->StaticMeshes[MeshIndex];
+				const FStaticMeshBatch& StaticMeshBatch = StaticMeshesEntry.Meshes[MeshIndex];
 				if (StaticMeshBatch.LODIndex != MinLOD)
 				{
 					continue;

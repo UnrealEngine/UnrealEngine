@@ -326,14 +326,6 @@ FAutoConsoleVariableRef CVarDumpInstancingStats(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
-int32 GDumpMeshDrawCommandMemoryStats = 0;
-FAutoConsoleVariableRef CVarDumpMeshDrawCommandMemoryStats(
-	TEXT("r.MeshDrawCommands.LogMeshDrawCommandMemoryStats"),
-	GDumpMeshDrawCommandMemoryStats,
-	TEXT("Whether to log mesh draw command memory stats on the next frame"),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-	);
-
 static TAutoConsoleVariable<float> CVarDemosaicVposOffset(
 	TEXT("r.DemosaicVposOffset"),
 	0.0f,
@@ -5015,15 +5007,6 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 			}
 		}
 	}
-
-	GraphBuilder.AddPostExecuteCallback([this]
-	{
-		if (GDumpMeshDrawCommandMemoryStats)
-		{
-			GDumpMeshDrawCommandMemoryStats = 0;
-			Scene->DumpMeshDrawCommandMemoryStats();
-		}
-	});
 
 #if RHI_RAYTRACING
 	GraphBuilder.AddPostExecuteCallback([this]

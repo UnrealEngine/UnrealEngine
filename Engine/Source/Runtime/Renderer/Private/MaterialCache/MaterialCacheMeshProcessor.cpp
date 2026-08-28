@@ -14,6 +14,7 @@
 #include "MaterialCache/MaterialCacheStackProvider.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "Materials/Material.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 
 extern bool GMaterialCacheStaticMeshEnableViewportFromVS;
 
@@ -408,12 +409,16 @@ bool IsMaterialCacheMaterialReady(EShaderPlatform InShaderPlatform, const FPrimi
 		else
 		{
 			const FPrimitiveSceneInfo* PrimitiveSceneInfo = Proxy->GetPrimitiveSceneInfo();
-			if (!PrimitiveSceneInfo)
+			if (!PrimitiveSceneInfo || !PrimitiveSceneInfo->IsIndexValid())
 			{
 				return false;
 			}
 
-			for (const FStaticMeshBatch& StaticMesh : PrimitiveSceneInfo->StaticMeshes)
+			// TODO: for efficiency the GetReadView should be hoisted out, in general as data moves to scene extensions and SceneData, it shoud be built around the scene primitive ID rather than the proxy/scene info.
+			const auto StaticMeshesView = PrimitiveSceneInfo->Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
+			const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshesView[PrimitiveSceneInfo->GetPersistentIndex()];
+
+			for (const FStaticMeshBatch& StaticMesh : StaticMeshesEntry.Meshes)
 			{
 				if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, StaticMesh.MaterialRenderProxy, EMaterialCacheShaderProbe::StaticMesh, StaticMesh.VertexFactory->GetType()))
 				{

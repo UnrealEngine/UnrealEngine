@@ -132,15 +132,6 @@ public:
 	 */
 	FPrimitiveComponentId LODParentComponentId;
 
-	/** The primitive's cached mesh draw commands infos for all static meshes. Kept separately from StaticMeshes for cache efficiency inside InitViews. */
-	TArray<class FCachedMeshDrawCommandInfo> StaticMeshCommandInfos;
-
-	/** The primitive's static mesh relevances. Must be in sync with StaticMeshes. Kept separately from StaticMeshes for cache efficiency inside InitViews. */
-	TArray<class FStaticMeshBatchRelevance> StaticMeshRelevances;
-
-	/** The primitive's static meshes. */
-	TArray<class FStaticMeshBatch> StaticMeshes;
-
 	static const uint32 MaxCachedReflectionCaptureProxies = 3;
 	UE_DEPRECATED(5.8, "CachedReflectionCaptureProxies is no longer initialized, and will be removed in a future release.  Use CachedReflectionCaptureProxy.")
 	const FReflectionCaptureProxy* CachedReflectionCaptureProxies[MaxCachedReflectionCaptureProxies];
@@ -179,23 +170,14 @@ public:
 	/** Adds the primitive to the scene. */
 	static void AddToScene(FScene* Scene);
 
-	/** Removes the primitive from the scene. */
-	void RemoveFromScene(bool bUpdateStaticDrawLists);
-
-	/** Updates the primitive's static meshes in the scene. */
-	static void UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos);
+	/** Removes the primitive from the scene. The static mesh draw state is released by FStaticMeshSceneExtension's mark-driven passes. */
+	void RemoveFromScene();
 
 	/** Sets a flag to update the primitive's static meshes before it is next rendered. */
 	void RequestStaticMeshUpdate();
 
 	/** Sets a flag to update the primitive's uniform buffer before it is next rendered. */
 	RENDERER_API bool RequestUniformBufferUpdate();
-
-	/** Adds the primitive's static meshes to the scene. */
-	static void AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos);
-
-	/** Removes the primitive's static meshes from the scene. */
-	void RemoveStaticMeshes();
 
 	/**
 	 * Facade over FDistanceFieldSceneExtension for modules without renderer-private access; empty when not registered.
@@ -241,11 +223,23 @@ public:
 	/** Releases any virtual texture producer-destroyed callbacks registered by UpdateStaticLightingBuffer. */
 	void ReleaseLightmapVirtualTextureCallbacks();
 
-	/** Will output the LOD ranges of the static meshes used with this primitive. */
+	/** 
+	 * Will output the LOD ranges of the static meshes used with this primitive. 
+	 * NOTE: Only for compatibility/legacy uses, do not use for new code, see FStaticMeshSceneExtension.
+	 */
 	RENDERER_API void GetStaticMeshesLODRange(int8& OutMinLOD, int8& OutMaxLOD) const;
 
-	/** Will output the FMeshBatch associated with the specified LODIndex. */
+	/** 
+	 * Will output the FMeshBatch associated with the specified LODIndex. 
+	 * NOTE: Only for compatibility/legacy uses, do not use for new code, see FStaticMeshSceneExtension.
+	 */
 	RENDERER_API const FMeshBatch* GetMeshBatch(int8 InLODIndex) const;
+
+	/** 
+	 * The number of static meshes built for this primitive. 
+	 * NOTE: Only for compatibility/legacy uses, do not use for new code, see FStaticMeshSceneExtension.
+	 */
+	RENDERER_API int32 GetNumStaticMeshes() const;
 
 	RENDERER_API int32 GetInstanceSceneDataOffset() const;
 	RENDERER_API int32 GetNumInstanceSceneDataEntries() const;
@@ -299,6 +293,8 @@ private:
 
 	/** Let FScene have direct access to the Id. */
 	friend class FScene;
+	// Needed to allow FStaticMeshSceneExtension to call RemoveCachedRayTracingPrimitives.
+	friend class FStaticMeshSceneExtension;
 
 	/**
 	 * The index of the primitive in the scene's packed arrays. This value may
@@ -416,12 +412,6 @@ private:
 #endif // RHI_RAYTRACING
 
 private:
-	/** Creates cached mesh draw commands for all meshes. */
-	static void CacheMeshDrawCommands(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos);
-
-	/** Removes cached mesh draw commands for all meshes. */
-	void RemoveCachedMeshDrawCommands();
-
 #if RHI_RAYTRACING
 	/** Creates cached ray tracing representations for all meshes. */
 	static void CacheRayTracingPrimitives(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);

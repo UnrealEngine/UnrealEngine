@@ -6,6 +6,7 @@
 #include "DeferredShadingRenderer.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "MeshPassProcessor.inl"
 #include "PixelShaderUtils.h"
@@ -683,19 +684,29 @@ static void AddWaterInfoTextureDraws(const FScene* Scene, const TArrayView<FWate
 	TArray<uint32, TInlineAllocator<3>> MaxVisibleMeshDrawCommands;
 	MaxVisibleMeshDrawCommands.SetNum(NumDrawLists);
 
+	const FStaticMeshSceneExtension& StaticMeshExtension = Scene->GetExtension<FStaticMeshSceneExtension>();
+	const auto StaticMeshes = StaticMeshExtension.GetStaticMeshes().GetReadView();
+	const auto CommandInfos = StaticMeshExtension.GetStaticMeshCommandInfos().GetReadView();
+	const auto PrimitiveFlagsCompact = Scene->PrimitiveData.PrimitiveFlagsCompact.GetReadView();
+	const auto PrimitiveComponentIds = Scene->PrimitiveData.PrimitiveComponentIds.GetReadView();
+	const auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
+	
 	// Compute upper bounds for mesh draw commands
-	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
 	{
-		if (PrimitiveSceneInfo && !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+		if (PrimitiveFlagsCompact[ScenePrimitiveId].bIsNaniteMesh)
 		{
-			for (int32 DrawListIdx = 0; DrawListIdx < NumDrawLists; ++DrawListIdx)
+			continue;
+		}
+
+		const FPrimitiveComponentId PrimitiveComponentId = PrimitiveComponentIds[ScenePrimitiveId];
+		const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshes[ScenePrimitiveId];
+		for (int32 DrawListIdx = 0; DrawListIdx < NumDrawLists; ++DrawListIdx)
+		{
+			if (PassDrawLists[DrawListIdx].ComponentIDsToDraw->Contains(PrimitiveComponentId))
 			{
-				if (PassDrawLists[DrawListIdx].ComponentIDsToDraw->Contains(PrimitiveSceneInfo->PrimitiveComponentId))
-				{
-					MaxVisibleMeshDrawCommands[DrawListIdx] += PrimitiveSceneInfo->StaticMeshRelevances.Num();
-				}
+				MaxVisibleMeshDrawCommands[DrawListIdx] += StaticMeshesEntry.Relevances.Num();
 			}
-			
 		}
 	}
 	for (int32 DrawListIdx = 0; DrawListIdx < NumDrawLists; ++DrawListIdx)
@@ -704,66 +715,72 @@ static void AddWaterInfoTextureDraws(const FScene* Scene, const TArrayView<FWate
 	}
 
 	// Collect mesh draw commands
-	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
 	{
-		if (PrimitiveSceneInfo && !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+		if (PrimitiveFlagsCompact[ScenePrimitiveId].bIsNaniteMesh)
 		{
-			for (int32 DrawListIdx = 0; DrawListIdx < NumDrawLists; ++DrawListIdx)
+			continue;
+		}
+
+		const FPrimitiveComponentId PrimitiveComponentId = PrimitiveComponentIds[ScenePrimitiveId];
+		const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshes[ScenePrimitiveId];
+		const FStaticMeshSceneExtension::FStaticMeshCommandInfos& CommandInfosEntry = CommandInfos[ScenePrimitiveId];
+
+		for (int32 DrawListIdx = 0; DrawListIdx < NumDrawLists; ++DrawListIdx)
+		{
+			const EWaterInfoTextureMeshPass PassType = static_cast<EWaterInfoTextureMeshPass>(DrawListIdx);
+			FWaterInfoTextureDraws& Draws = PassDrawLists[DrawListIdx];
+			if (Draws.ComponentIDsToDraw->Contains(PrimitiveComponentId))
 			{
-				const EWaterInfoTextureMeshPass PassType = static_cast<EWaterInfoTextureMeshPass>(DrawListIdx);
-				FWaterInfoTextureDraws& Draws = PassDrawLists[DrawListIdx];
-				if (Draws.ComponentIDsToDraw->Contains(PrimitiveSceneInfo->PrimitiveComponentId))
+				const FMeshDrawCommandPrimitiveIdInfo IdInfo(ScenePrimitiveId, InstanceDataAllocations[ScenePrimitiveId].InstanceSceneDataOffset);
+
+				for (int32 MeshIndex = 0; MeshIndex < StaticMeshesEntry.Relevances.Num(); MeshIndex++)
 				{
-					FMeshDrawCommandPrimitiveIdInfo IdInfo(PrimitiveSceneInfo->GetMDCIdInfo());
+					const FStaticMeshBatchRelevance& StaticMeshRelevance = StaticMeshesEntry.Relevances[MeshIndex];
+					const FStaticMeshBatch& StaticMesh = StaticMeshesEntry.Meshes[MeshIndex];
 
-					for (int32 MeshIndex = 0; MeshIndex < PrimitiveSceneInfo->StaticMeshRelevances.Num(); MeshIndex++)
+					const bool bUseInDepthPass = (PassType == EWaterInfoTextureMeshPass::TerrainDepth || PassType == EWaterInfoTextureMeshPass::DilatedWaterBodyDepth) && StaticMeshRelevance.bUseForWaterInfoTextureDepth;
+					const bool bUseInColorPass = (PassType == EWaterInfoTextureMeshPass::WaterBody) && StaticMeshRelevance.bUseForMaterial;
+
+					if ((bUseInDepthPass || bUseInColorPass) && StaticMeshRelevance.GetLODIndex() == 0)
 					{
-						const FStaticMeshBatchRelevance& StaticMeshRelevance = PrimitiveSceneInfo->StaticMeshRelevances[MeshIndex];
-						const FStaticMeshBatch& StaticMesh = PrimitiveSceneInfo->StaticMeshes[MeshIndex];
-
-						const bool bUseInDepthPass = (PassType == EWaterInfoTextureMeshPass::TerrainDepth || PassType == EWaterInfoTextureMeshPass::DilatedWaterBodyDepth) && StaticMeshRelevance.bUseForWaterInfoTextureDepth;
-						const bool bUseInColorPass = (PassType == EWaterInfoTextureMeshPass::WaterBody) && StaticMeshRelevance.bUseForMaterial;
-
-						if ((bUseInDepthPass || bUseInColorPass) && StaticMeshRelevance.GetLODIndex() == 0)
+						const int32 StaticMeshCommandInfoIndex = CommandInfosEntry.GetCommandInfoIndex(MeshIndex, Draws.MeshPass);
+						if (StaticMeshCommandInfoIndex >= 0)
 						{
-							const int32 StaticMeshCommandInfoIndex = StaticMeshRelevance.GetStaticMeshCommandInfoIndex(Draws.MeshPass);
-							if (StaticMeshCommandInfoIndex >= 0)
+							const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = CommandInfosEntry.CommandInfos[StaticMeshCommandInfoIndex];
+							const FMeshDrawCommand& MeshDrawCommand = StaticMeshExtension.GetStateBuckets(Draws.MeshPass).GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
+
+							const uint32* InstanceRunArray = nullptr;
+							uint32 NumInstanceRuns = 0;
+
+							if (MeshDrawCommand.NumInstances > 1 && Draws.PrimitiveInstanceIndex >= 0)
 							{
-								const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = PrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-								const FMeshDrawCommand& MeshDrawCommand = Scene->CachedMeshDrawCommandStateBuckets[Draws.MeshPass].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
+								// Render only a single specified instance, by specifying an inclusive [x;x] range
 
-								const uint32* InstanceRunArray = nullptr;
-								uint32 NumInstanceRuns = 0;
+								ensure(Draws.InstanceRuns.Num() + 2 <= Draws.InstanceRuns.Max());
+								InstanceRunArray = Draws.InstanceRuns.GetData() + Draws.InstanceRuns.Num();
+								NumInstanceRuns = 1;
 
-								if (MeshDrawCommand.NumInstances > 1 && Draws.PrimitiveInstanceIndex >= 0)
-								{
-									// Render only a single specified instance, by specifying an inclusive [x;x] range
-
-									ensure(Draws.InstanceRuns.Num() + 2 <= Draws.InstanceRuns.Max());
-									InstanceRunArray = Draws.InstanceRuns.GetData() + Draws.InstanceRuns.Num();
-									NumInstanceRuns = 1;
-
-									Draws.InstanceRuns.Add(Draws.PrimitiveInstanceIndex);
-									Draws.InstanceRuns.Add(Draws.PrimitiveInstanceIndex);
-								}
-
-								FVisibleMeshDrawCommand NewVisibleMeshDrawCommand;
-
-								NewVisibleMeshDrawCommand.Setup(
-									&MeshDrawCommand,
-									IdInfo,
-									CachedMeshDrawCommand.StateBucketId,
-									CachedMeshDrawCommand.MeshFillMode,
-									CachedMeshDrawCommand.MeshCullMode,
-									CachedMeshDrawCommand.Flags,
-									CachedMeshDrawCommand.SortKey,
-									CachedMeshDrawCommand.CullingPayload,
-									EMeshDrawCommandCullingPayloadFlags::NoScreenSizeCull,
-									InstanceRunArray,
-									NumInstanceRuns);
-
-								Draws.VisibleMeshCommands.Add(NewVisibleMeshDrawCommand);
+								Draws.InstanceRuns.Add(Draws.PrimitiveInstanceIndex);
+								Draws.InstanceRuns.Add(Draws.PrimitiveInstanceIndex);
 							}
+
+							FVisibleMeshDrawCommand NewVisibleMeshDrawCommand;
+
+							NewVisibleMeshDrawCommand.Setup(
+								&MeshDrawCommand,
+								IdInfo,
+								CachedMeshDrawCommand.StateBucketId,
+								CachedMeshDrawCommand.MeshFillMode,
+								CachedMeshDrawCommand.MeshCullMode,
+								CachedMeshDrawCommand.Flags,
+								CachedMeshDrawCommand.SortKey,
+								CachedMeshDrawCommand.CullingPayload,
+								EMeshDrawCommandCullingPayloadFlags::NoScreenSizeCull,
+								InstanceRunArray,
+								NumInstanceRuns);
+
+							Draws.VisibleMeshCommands.Add(NewVisibleMeshDrawCommand);
 						}
 					}
 				}

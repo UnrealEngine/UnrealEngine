@@ -331,7 +331,7 @@ bool FDisplayClusterShadersPreprocess_UVLightCards::RenderPreprocess_UVLightCard
 				FUVLightCardPassProcessor MeshPassProcessor(View, DynamicMeshPassContext);
 				for (FPrimitiveSceneProxy* SceneProxy : InParameters.PrimitivesToRender)
 				{
-					if (const FMeshBatch* MeshBatch = SceneProxy->GetPrimitiveSceneInfo()->GetMeshBatch(SceneProxy->GetPrimitiveSceneInfo()->StaticMeshes.Num() - 1))
+					if (const FMeshBatch* MeshBatch = SceneProxy->GetPrimitiveSceneInfo()->GetMeshBatch(SceneProxy->GetPrimitiveSceneInfo()->GetNumStaticMeshes() - 1))
 					{
 						MeshBatch->MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(View->GetFeatureLevel());
 

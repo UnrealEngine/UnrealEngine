@@ -23,6 +23,7 @@
 #include "ShaderPrint.h"
 #include "InstanceDataSceneProxy.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "NaniteEditor.h"
 #include "NaniteDefinitions.h"
 
@@ -981,6 +982,8 @@ static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, cons
 
 	TMap<const FMaterialRenderProxy*, int32> MaterialCache;
 
+	const auto StaticMeshes = Scene.GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
+
 	auto PrimitiveSceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 	for (const FPersistentPrimitiveIndex ScenePrimitiveId : Scene.PrimitiveData.GetIdView())
 	{
@@ -1025,7 +1028,9 @@ static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, cons
 			}
 			else
 			{
-				for (const FStaticMeshBatch& Mesh : PrimitiveSceneInfo->StaticMeshes)
+				const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshes[ScenePrimitiveId];
+
+				for (const FStaticMeshBatch& Mesh : StaticMeshesEntry.Meshes)
 				{
 					AccumulateMaterialDeficit(Mesh.MaterialRenderProxy);
 				}

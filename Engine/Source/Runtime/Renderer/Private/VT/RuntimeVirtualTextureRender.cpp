@@ -19,6 +19,7 @@
 #include "RenderUtils.h"
 #include "RHIResourceUtils.h"
 #include "ScenePrivate.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "SceneRendering.h"
 #include "ShaderPlatformCachedIniValue.h"
@@ -1670,6 +1671,8 @@ namespace RuntimeVirtualTexture
 			return;
 		}
 
+		const FStaticMeshSceneExtension& StaticMeshExtension = Scene->GetExtension<FStaticMeshSceneExtension>();
+
 		// Uncached mesh processor
 		FRuntimeVirtualTextureMeshProcessor MeshProcessor(Scene, Scene->GetFeatureLevel(), View, DynamicMeshPassContext);
 
@@ -1686,6 +1689,8 @@ namespace RuntimeVirtualTexture
 		const auto PrimitiveBounds = Scene->PrimitiveData.PrimitiveBounds.GetReadView();
 		const auto SceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
 		const auto PrimitiveSceneProxies = Scene->PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		const auto StaticMeshes = StaticMeshExtension.GetStaticMeshes().GetReadView();
+		const auto StaticMeshCommandInfos = StaticMeshExtension.GetStaticMeshCommandInfos().GetReadView();
 
 		for (TIdBasedSetBitIterator<FPersistentPrimitiveIndex, FDefaultBitArrayAllocator> BitIt(*PrimitiveSet); BitIt; ++BitIt)
  		{
@@ -1696,8 +1701,6 @@ namespace RuntimeVirtualTexture
 			{
 				continue;
 			}
-
-			FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 
 			// Cull primitives according to mip level or pixel coverage
 			const FPrimitiveRuntimeVirtualTextureLodInfo LodInfo = SceneExtension->GetLodInfo(ScenePrimitiveId);
@@ -1718,6 +1721,7 @@ namespace RuntimeVirtualTexture
 				}
 			}
 
+			FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 			FMeshDrawCommandPrimitiveIdInfo IdInfo = PrimitiveSceneInfo->GetMDCIdInfo();
 
 			// Calculate Lod for current mip
@@ -1728,21 +1732,24 @@ namespace RuntimeVirtualTexture
 			const int32 LodBias = (int32)LodInfo.LodBias - FPrimitiveRuntimeVirtualTextureLodInfo::LodBiasOffset;
 			const int32 LodIndex = FMath::Clamp<int32>(LodBias - FMath::FloorToInt(FMath::Log2(AreaRatio)), MinLODIdx, MaxLODIdx);
 
+			const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshes[ScenePrimitiveId];
+			const FStaticMeshSceneExtension::FStaticMeshCommandInfos& CommandInfosEntry = StaticMeshCommandInfos[ScenePrimitiveId];
+
 			// Process meshes
-			for (int32 MeshIndex = 0; MeshIndex < PrimitiveSceneInfo->StaticMeshes.Num(); ++MeshIndex)
+			for (int32 MeshIndex = 0; MeshIndex < StaticMeshesEntry.Meshes.Num(); ++MeshIndex)
 			{
-				FStaticMeshBatchRelevance const& StaticMeshRelevance = PrimitiveSceneInfo->StaticMeshRelevances[MeshIndex];
+				FStaticMeshBatchRelevance const& StaticMeshRelevance = StaticMeshesEntry.Relevances[MeshIndex];
 				if (StaticMeshRelevance.bRenderToVirtualTexture && StaticMeshRelevance.GetLODIndex() == LodIndex && StaticMeshRelevance.RuntimeVirtualTextureMaterialType == (uint32)MaterialType)
 				{
 					bool bCachedDraw = false;
 					if (bAllowCachedMeshDrawCommands && StaticMeshRelevance.bSupportsCachingMeshDrawCommands)
 					{
 						// Use cached draw command
-						const int32 StaticMeshCommandInfoIndex = StaticMeshRelevance.GetStaticMeshCommandInfoIndex(EMeshPass::VirtualTexture);
+						const int32 StaticMeshCommandInfoIndex = CommandInfosEntry.GetCommandInfoIndex(MeshIndex, EMeshPass::VirtualTexture);
 						if (StaticMeshCommandInfoIndex >= 0)
 						{
-							FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = PrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-							const FMeshDrawCommand& MeshDrawCommand = Scene->CachedMeshDrawCommandStateBuckets[EMeshPass::VirtualTexture].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
+							const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = CommandInfosEntry.CommandInfos[StaticMeshCommandInfoIndex];
+							const FMeshDrawCommand& MeshDrawCommand = StaticMeshExtension.GetStateBuckets(EMeshPass::VirtualTexture).GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 							FVisibleMeshDrawCommand NewVisibleMeshDrawCommand;
 							NewVisibleMeshDrawCommand.Setup(
@@ -1765,14 +1772,14 @@ namespace RuntimeVirtualTexture
 					{
 						// No cached draw command was available. Process the mesh batch.
 						uint64 BatchElementMask = ~0ull;
-						MeshProcessor.AddMeshBatch(PrimitiveSceneInfo->StaticMeshes[MeshIndex], BatchElementMask, PrimitiveSceneProxies[ScenePrimitiveId]);
+						MeshProcessor.AddMeshBatch(StaticMeshesEntry.Meshes[MeshIndex], BatchElementMask, PrimitiveSceneProxies[ScenePrimitiveId]);
 					}
 				}
 			}
 
 			// It's not entirely accurate to equate the dynamic view relevance here, so, assume dynamic
 			// mesh batches if no static were supplied. For now at least.
-			if (PrimitiveSceneInfo->StaticMeshes.IsEmpty())
+			if ( StaticMeshesEntry.Meshes.IsEmpty())
 			{
 				// Lazy create
 				if (!DynamicCollector)

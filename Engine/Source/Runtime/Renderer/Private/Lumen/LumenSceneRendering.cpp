@@ -26,6 +26,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "StaticMeshBatch.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "LumenReflections.h"
 #include "RayTracedTranslucency.h"
 #include "LumenRadiosity.h"
@@ -2264,6 +2265,9 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 		.Read(Scene->PrimitiveData.Transforms)
 		.Read(Scene->PrimitiveData.PrimitiveBounds)
 		.Write(Scene->GetExtension<FLumenSceneExtension>().PrimitiveGroupIndices);
+
+	// AddCardCaptureDraws reads the static meshes and their cached draw commands.
+	Scene->GetExtension<FStaticMeshSceneExtension>().DeclareReadAccess(Parameters);
 
 	UE::Tasks::FTask CacheNaniteMaterialBinsTask;
 	if (const Nanite::FMaterialsSceneExtension* NaniteMaterialSceneExtension = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())

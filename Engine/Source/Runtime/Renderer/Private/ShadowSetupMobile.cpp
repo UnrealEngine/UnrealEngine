@@ -23,6 +23,7 @@ ShadowSetupMobile.cpp: Shadow setup implementation for mobile specific features.
 #include "RenderCore.h"
 #include "ShadowRendering.h"
 #include "StaticMeshBatch.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 
 static TAutoConsoleVariable<int32> CVarCsmShaderCullingDebugGfx(
 	TEXT("r.Mobile.Shadow.CSMShaderCullingDebugGfx"),
@@ -86,37 +87,45 @@ static void OnCsmShaderCullingMethodChanged()
 
 static FAutoConsoleVariableSink CVarsCsmShaderCullingMethodSink(FConsoleCommandDelegate::CreateStatic(&OnCsmShaderCullingMethodChanged));
 
-static bool CouldStaticMeshEverReceiveCSMFromStationaryLight(ERHIFeatureLevel::Type FeatureLevel, const FPrimitiveSceneInfo* PrimitiveSceneInfo, const FStaticMeshBatch& StaticMesh)
+struct FMobileCSMVisibilityContext
+{
+	ERHIFeatureLevel::Type FeatureLevel;
+	FStaticMeshSceneExtension::FStaticMeshesReadView StaticMeshes;
+};
+
+static bool CouldStaticMeshEverReceiveCSMFromStationaryLight(const FMobileCSMVisibilityContext& Context, const FPrimitiveSceneInfo* PrimitiveSceneInfo, const FStaticMeshBatch& StaticMesh)
 {
 	// test if static shadows are allowed in the first place:
 	static auto* CVarMobileAllowDistanceFieldShadows = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.AllowDistanceFieldShadows"));
 	const bool bMobileAllowDistanceFieldShadows = CVarMobileAllowDistanceFieldShadows->GetValueOnRenderThread() == 1;
 
-	bool bHasCSMApplicableLightInteraction = bMobileAllowDistanceFieldShadows && StaticMesh.LCI && StaticMesh.LCI->GetLightMapInteraction(FeatureLevel).GetType() == LMIT_Texture;
-	bool bHasCSMApplicableShadowInteraction = bHasCSMApplicableLightInteraction && StaticMesh.LCI && StaticMesh.LCI->GetShadowMapInteraction(FeatureLevel).GetType() == SMIT_Texture;
+	bool bHasCSMApplicableLightInteraction = bMobileAllowDistanceFieldShadows && StaticMesh.LCI && StaticMesh.LCI->GetLightMapInteraction(Context.FeatureLevel).GetType() == LMIT_Texture;
+	bool bHasCSMApplicableShadowInteraction = bHasCSMApplicableLightInteraction && StaticMesh.LCI && StaticMesh.LCI->GetShadowMapInteraction(Context.FeatureLevel).GetType() == SMIT_Texture;
 
 	return (bHasCSMApplicableLightInteraction && bHasCSMApplicableShadowInteraction) ||
 		(!bHasCSMApplicableLightInteraction && PrimitiveSceneInfo->Proxy->IsMovable());
 }
 
-static bool EnableStaticMeshCSMVisibilityState(bool bMovableLight, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMobileCSMVisibilityInfo& MobileCSMVisibilityInfo, FViewInfo& View)
+static bool EnableStaticMeshCSMVisibilityState(const FMobileCSMVisibilityContext& Context, bool bMovableLight, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMobileCSMVisibilityInfo& MobileCSMVisibilityInfo, FViewInfo& View)
 {
 	bool bFoundReceiver = false;
-	if (MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[PrimitiveSceneInfo->GetPersistentIndex()])
+	const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+	if (MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[ScenePrimitiveId])
 	{
 		return bFoundReceiver;
 	}
 
-	MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[PrimitiveSceneInfo->GetPersistentIndex()] = true;
+	MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[ScenePrimitiveId] = true;
 	INC_DWORD_STAT_BY(STAT_CSMStaticPrimitiveReceivers, 1);
-	for (int32 MeshIndex = 0; MeshIndex < PrimitiveSceneInfo->StaticMeshes.Num(); MeshIndex++)
+	const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = Context.StaticMeshes[ScenePrimitiveId];
+	for (int32 MeshIndex = 0; MeshIndex < StaticMeshesEntry.Meshes.Num(); MeshIndex++)
 	{
-		const FStaticMeshBatch& StaticMesh = PrimitiveSceneInfo->StaticMeshes[MeshIndex];
+		const FStaticMeshBatch& StaticMesh = StaticMeshesEntry.Meshes[MeshIndex];
 
 		bool bHasCSMApplicableShadowInteraction = View.StaticMeshVisibilityMap[StaticMesh.Id] && StaticMesh.LCI;
 		bHasCSMApplicableShadowInteraction = bHasCSMApplicableShadowInteraction && StaticMesh.LCI->GetShadowMapInteraction(View.GetFeatureLevel()).GetType() == SMIT_Texture;
 
-		if (bMovableLight || CouldStaticMeshEverReceiveCSMFromStationaryLight(View.GetFeatureLevel(), PrimitiveSceneInfo, StaticMesh))
+		if (bMovableLight || CouldStaticMeshEverReceiveCSMFromStationaryLight(Context, PrimitiveSceneInfo, StaticMesh))
 		{
 			const FMaterialRenderProxy* MaterialRenderProxy = StaticMesh.MaterialRenderProxy;
 			const FMaterial& Material = MaterialRenderProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialRenderProxy);
@@ -135,11 +144,12 @@ static bool EnableStaticMeshCSMVisibilityState(bool bMovableLight, const FPrimit
 	return 
 		bFoundReceiver || 
 		// Dynamic primitives do not have static meshes
-		PrimitiveSceneInfo->StaticMeshes.Num() == 0;
+		StaticMeshesEntry.Meshes.Num() == 0;
 }
 
 template<typename TReceiverFunc>
 static bool MobileDetermineStaticMeshesCSMVisibilityStateInner(
+	const FMobileCSMVisibilityContext& Context,
 	FScene* Scene,
 	FViewInfo& View,
 	const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact,
@@ -192,7 +202,7 @@ static bool MobileDetermineStaticMeshesCSMVisibilityStateInner(
 			if (bCanReceiveDynamicShadow)
 			{
 				bool bMovableLightUsingCSM = LightProxy->IsMovable() && LightSceneInfo.ShouldRenderViewIndependentWholeSceneShadows();
-				bFoundCSMReceiver = EnableStaticMeshCSMVisibilityState(bMovableLightUsingCSM, PrimitiveSceneInfo, View.MobileCSMVisibilityInfo, View);
+				bFoundCSMReceiver = EnableStaticMeshCSMVisibilityState(Context, bMovableLightUsingCSM, PrimitiveSceneInfo, View.MobileCSMVisibilityInfo, View);
 			}
 		}
 	}
@@ -200,7 +210,7 @@ static bool MobileDetermineStaticMeshesCSMVisibilityStateInner(
 }
 
 template<typename TReceiverFunc>
-static bool MobileDetermineStaticMeshesCSMVisibilityState(FScene* Scene, FViewInfo& View, FProjectedShadowInfo* WholeSceneShadow, TReceiverFunc IsReceiverFunc)
+static bool MobileDetermineStaticMeshesCSMVisibilityState(const FMobileCSMVisibilityContext& Context, FScene* Scene, FViewInfo& View, FProjectedShadowInfo* WholeSceneShadow, TReceiverFunc IsReceiverFunc)
 {
 	bool bFoundReceiver = false;
 	{
@@ -210,10 +220,10 @@ static bool MobileDetermineStaticMeshesCSMVisibilityState(FScene* Scene, FViewIn
 		{
 			return IsReceiverFunc(FVector(NodeBounds.Center), FVector(NodeBounds.Extent), NodeBounds.Extent.Size3());
 		},
-		[&bFoundReceiver, Scene, &View, WholeSceneShadow, &IsReceiverFunc](FPrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, const FPrimitiveSceneInfoCompact& Primitive)
+		[&Context, &bFoundReceiver, Scene, &View, WholeSceneShadow, &IsReceiverFunc](FPrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, const FPrimitiveSceneInfoCompact& Primitive)
 		{
 			// gather the shadows for this one primitive
-			bFoundReceiver = MobileDetermineStaticMeshesCSMVisibilityStateInner(Scene, View, Primitive, WholeSceneShadow, IsReceiverFunc) || bFoundReceiver;
+			bFoundReceiver = MobileDetermineStaticMeshesCSMVisibilityStateInner(Context, Scene, View, Primitive, WholeSceneShadow, IsReceiverFunc) || bFoundReceiver;
 		});
 	}
 	return bFoundReceiver;
@@ -374,7 +384,7 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 
 // Build a single FProjectedShadowInfo whose bounds encompass the entire CSM receiver range
 // (near + far cascades), used for the "is this primitive a CSM receiver?" test.
-bool BuildSingleCascadeShadowInfo(FViewInfo &View, FVisibleLightInfoArray& VisibleLightInfos, FLightSceneInfo* LightSceneInfo, FProjectedShadowInfo& OUTSingleCascadeInfo)
+static bool BuildSingleCascadeShadowInfo(FViewInfo &View, FVisibleLightInfoArray& VisibleLightInfos, FLightSceneInfo* LightSceneInfo, FProjectedShadowInfo& OUTSingleCascadeInfo)
 {
 	const FLightSceneProxy* Proxy = LightSceneInfo->Proxy;
 	const bool bPrecomputedLightingIsValid = LightSceneInfo->IsPrecomputedLightingValid();
@@ -442,6 +452,12 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 
 	const uint32 CSMCullingMethod = CVarsCsmShaderCullingMethod.GetValueOnRenderThread() & 0xF;
 	const bool bSphereTest = (CVarsCsmShaderCullingMethod.GetValueOnRenderThread() & 0x10) != 0;
+
+	const FMobileCSMVisibilityContext Context
+	{ 
+		Scene->GetFeatureLevel(), 
+		Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView() 
+	};
 
 	bool bMovableLightUsingCSM = LightSceneInfo->Proxy->IsMovable() && LightSceneInfo->ShouldRenderViewIndependentWholeSceneShadows();
 
@@ -537,7 +553,7 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 						const auto SceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
 						for (FSceneRendererPrimitiveBitArray::FIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
 						{
-							EnableStaticMeshCSMVisibilityState(bMovableLightUsingCSM, SceneInfos[BitIt.GetIndex()], MobileCSMVisibilityInfo, View);
+							EnableStaticMeshCSMVisibilityState(Context, bMovableLightUsingCSM, SceneInfos[BitIt.GetIndex()], MobileCSMVisibilityInfo, View);
 						}
 						bStaticCSMReceiversFound = MobileCSMVisibilityInfo.bMobileDynamicCSMInUse = true;						
 						break;
@@ -548,7 +564,7 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 						{
 							return IsShadowReceiver(PrimOrigin, PrimExtent);
 						};
-						bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Scene, View, ProjectedShadowInfo, IsShadowReceiverFrustumOnly);
+						bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Context, Scene, View, ProjectedShadowInfo, IsShadowReceiverFrustumOnly);
 						break;
 					}
 					case 2: // combined casters:
@@ -571,7 +587,7 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 							{
 								return IsShadowReceiver(PrimOrigin, PrimExtent) && IsShadowReceiverCasterVsSphere(PrimOrigin, PrimRadius, CombinedCasterStart, CombinedCasterEnd, CombinedBounds.SphereRadius);
 							};
-							bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Scene, View, ProjectedShadowInfo, IsShadowReceiverCombined);
+							bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Context, Scene, View, ProjectedShadowInfo, IsShadowReceiverCombined);
 						}
 						else
 						{
@@ -581,7 +597,7 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 								return IsShadowReceiver(PrimOrigin, PrimExtent) && IsShadowReceiverCasterVsBox(PrimOrigin, PrimExtent, CombinedCasterStart, CombinedCasterEnd, CombinedBounds.SphereRadius);
 							};
 
-							bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Scene, View, ProjectedShadowInfo, IsShadowReceiverCombinedBox);
+							bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Context, Scene, View, ProjectedShadowInfo, IsShadowReceiverCombinedBox);
 						}
 						break;
 					}
@@ -611,7 +627,7 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 								return IsShadowReceiver(PrimOrigin, PrimExtent) && IsShadowReceiverAllCastersVsSphere(PrimOrigin, PrimRadius);
 							};
 
-							bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Scene, View, ProjectedShadowInfo, IsShadowReceiverSphereAllCasters);
+							bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Context, Scene, View, ProjectedShadowInfo, IsShadowReceiverSphereAllCasters);
 						}
 						else
 						{
@@ -637,7 +653,7 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 							{
 								return IsShadowReceiver(PrimOrigin, PrimExtent) && IsShadowReceiverAllCastersVsBox(PrimOrigin, PrimExtent);
 							};
-							bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Scene, View, ProjectedShadowInfo, IsShadowReceiverBoxAllCasters);
+							bStaticCSMReceiversFound = MobileDetermineStaticMeshesCSMVisibilityState(Context, Scene, View, ProjectedShadowInfo, IsShadowReceiverBoxAllCasters);
 						}
 					}
 					break;

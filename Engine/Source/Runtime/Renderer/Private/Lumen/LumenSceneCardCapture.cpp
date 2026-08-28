@@ -2,6 +2,7 @@
 
 #include "LumenSceneCardCapture.h"
 #include "ScenePrivate.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "SceneUtils.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"
@@ -773,15 +774,20 @@ void LumenScene::AddCardCaptureDraws(
 	const ENaniteMeshPass::Type NaniteMeshPass = ENaniteMeshPass::LumenCardCapture;
 	const FBox WorldSpaceCardBox = CardPageRenderData.CardWorldOBB.GetBox();
 
+	const FStaticMeshSceneExtension& StaticMeshExtension = Scene->GetExtension<FStaticMeshSceneExtension>();
+	const auto StaticMeshes = StaticMeshExtension.GetStaticMeshes().GetReadView();
+	const auto CommandInfos = StaticMeshExtension.GetStaticMeshCommandInfos().GetReadView();
+
 	uint32 MaxVisibleMeshDrawCommands = 0;
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneInfoPrimitives)
 	{
-		if (PrimitiveSceneInfo
-			&& PrimitiveSceneInfo->Proxy->AffectsDynamicIndirectLighting()
+		checkSlow(PrimitiveSceneInfo);
+		const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+		if (PrimitiveSceneInfo->Proxy->AffectsDynamicIndirectLighting()
 			&& WorldSpaceCardBox.Intersect(PrimitiveSceneInfo->Proxy->GetBounds().GetBox())
 			&& !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
 		{
-			MaxVisibleMeshDrawCommands += PrimitiveSceneInfo->StaticMeshRelevances.Num();
+			MaxVisibleMeshDrawCommands += StaticMeshes[ScenePrimitiveId].Relevances.Num();
 		}
 	}
 	CardPageRenderData.InstanceRuns.Reserve(2 * MaxVisibleMeshDrawCommands);
@@ -790,8 +796,8 @@ void LumenScene::AddCardCaptureDraws(
 
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneInfoPrimitives)
 	{
-		if (PrimitiveSceneInfo
-			&& PrimitiveSceneInfo->Proxy->AffectsDynamicIndirectLighting()
+		checkSlow(PrimitiveSceneInfo);
+		if (PrimitiveSceneInfo->Proxy->AffectsDynamicIndirectLighting()
 			&& WorldSpaceCardBox.Intersect(PrimitiveSceneInfo->Proxy->GetBounds().GetBox()))
 		{
 			FPrimitiveComponentId SourceLandscapeComponentId;
@@ -806,6 +812,7 @@ void LumenScene::AddCardCaptureDraws(
 					PrimitiveSceneInfo = *Found;
 				}
 			}
+			const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
 
 			if (PrimitiveSceneInfo->Proxy->IsNaniteMesh())
 			{
@@ -824,7 +831,7 @@ void LumenScene::AddCardCaptureDraws(
 					}
 				}
 
-				const TConstArrayView<FNaniteShadingBin> LumenCardCaptureShadingBins = Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetNaniteShadingBins(PrimitiveSceneInfo->GetPersistentIndex(), ENaniteMeshPass::LumenCardCapture);
+				const TConstArrayView<FNaniteShadingBin> LumenCardCaptureShadingBins = Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetNaniteShadingBins(ScenePrimitiveId, ENaniteMeshPass::LumenCardCapture);
 				if (PrimitiveGroup.IsLandscape())
 				{
 					// Nanite landscape mesh may be merged from multiple landscape components and each component becomes a material section.
@@ -845,6 +852,9 @@ void LumenScene::AddCardCaptureDraws(
 			}
 			else
 			{
+				const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshes[ScenePrimitiveId];
+				const FStaticMeshSceneExtension::FStaticMeshCommandInfos& CommandInfosEntry = CommandInfos[ScenePrimitiveId];
+
 				int32 LODToRender = 0;
 
 				if (PrimitiveGroup.IsLandscape())
@@ -859,9 +869,9 @@ void LumenScene::AddCardCaptureDraws(
 
 					int32 PrevLODToRender = INT_MAX;
 					int32 NextLODToRender = -1;
-					for (int32 MeshIndex = 0; MeshIndex < PrimitiveSceneInfo->StaticMeshRelevances.Num(); ++MeshIndex)
+					for (int32 MeshIndex = 0; MeshIndex < StaticMeshesEntry.Relevances.Num(); ++MeshIndex)
 					{
-						const FStaticMeshBatchRelevance& Mesh = PrimitiveSceneInfo->StaticMeshRelevances[MeshIndex];
+						const FStaticMeshBatchRelevance& Mesh = StaticMeshesEntry.Relevances[MeshIndex];
 						if (Mesh.ScreenSize >= TargetScreenSize)
 						{
 							NextLODToRender = FMath::Max(NextLODToRender, (int32)Mesh.GetLODIndex());
@@ -879,20 +889,20 @@ void LumenScene::AddCardCaptureDraws(
 
 				const FMeshDrawCommandPrimitiveIdInfo IdInfo = PrimitiveSceneInfo->GetMDCIdInfo();
 
-				for (int32 MeshIndex = 0; MeshIndex < PrimitiveSceneInfo->StaticMeshRelevances.Num(); MeshIndex++)
+				for (int32 MeshIndex = 0; MeshIndex < StaticMeshesEntry.Relevances.Num(); MeshIndex++)
 				{
-					const FStaticMeshBatchRelevance& StaticMeshRelevance = PrimitiveSceneInfo->StaticMeshRelevances[MeshIndex];
-					const FStaticMeshBatch& StaticMesh = PrimitiveSceneInfo->StaticMeshes[MeshIndex];
+					const FStaticMeshBatchRelevance& StaticMeshRelevance = StaticMeshesEntry.Relevances[MeshIndex];
+					const FStaticMeshBatch& StaticMesh = StaticMeshesEntry.Meshes[MeshIndex];
 
 					bool bBuildMeshDrawCommands = (PrimitiveGroup.IsLandscape() ? StaticMeshRelevance.bUseForLumenSceneCapture : StaticMeshRelevance.bUseForMaterial) && StaticMeshRelevance.GetLODIndex() == LODToRender;
 
 					if (bBuildMeshDrawCommands)
 					{
-						const int32 StaticMeshCommandInfoIndex = StaticMeshRelevance.GetStaticMeshCommandInfoIndex(MeshPass);
+						const int32 StaticMeshCommandInfoIndex = CommandInfosEntry.GetCommandInfoIndex(MeshIndex, MeshPass);
 						if (StaticMeshCommandInfoIndex >= 0)
 						{
-							const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = PrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-							const FMeshDrawCommand& MeshDrawCommand = Scene->CachedMeshDrawCommandStateBuckets[MeshPass].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
+							const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = CommandInfosEntry.CommandInfos[StaticMeshCommandInfoIndex];
+							const FMeshDrawCommand& MeshDrawCommand = StaticMeshExtension.GetStateBuckets(MeshPass).GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 							const uint32* InstanceRunArray = nullptr;
 							uint32 NumInstanceRuns = 0;

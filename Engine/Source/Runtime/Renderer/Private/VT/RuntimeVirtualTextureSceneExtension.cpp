@@ -6,6 +6,7 @@
 #include "RenderUtils.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "ScenePrivate.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
 
 IMPLEMENT_SCENE_EXTENSION(FRuntimeVirtualTextureSceneExtension);
@@ -166,15 +167,19 @@ static bool GetRuntimeVirtualTextureLODRange(TArray<FStaticMeshBatchRelevance> c
 
 void FRuntimeVirtualTextureSceneExtension::AddUpdateLodInfoTask(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& InAddStaticMeshesTask)
 {
+	const FStaticMeshSceneExtension& StaticMeshExtension = Scene.GetExtension<FStaticMeshSceneExtension>();
+
 	auto Params = Scene.PrimitiveData.MakeParameters()
 		.Read(Scene.PrimitiveData.SceneInfos)
 		.Read(Scene.PrimitiveData.PendingAddStaticMeshes)
+		.Read(StaticMeshExtension.GetStaticMeshes())
 		.Write(Data->LodInfo);
 
-	SceneData::AddSetupTask(GraphBuilder, Params, { .Prerequisites = { InAddStaticMeshesTask } }, [this]
+	SceneData::AddSetupTask(GraphBuilder, Params, { .Prerequisites = { InAddStaticMeshesTask } }, [this, &StaticMeshExtension]
 	{
 		auto LodInfoRW = Data->LodInfo.GetWriteView();
 		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
+		const auto StaticMeshes = StaticMeshExtension.GetStaticMeshes().GetReadView();
 
 		auto Filter = Scene.PrimitiveData.MakeFilter().Dirty(Scene.PrimitiveData.PendingAddStaticMeshes);
 		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
@@ -189,7 +194,7 @@ void FRuntimeVirtualTextureSceneExtension::AddUpdateLodInfoTask(FRDGBuilder& Gra
 			FPrimitiveRuntimeVirtualTextureLodInfo LodInfo;
 
 			int8 MinLod, MaxLod;
-			if (GetRuntimeVirtualTextureLODRange(SceneInfo.StaticMeshRelevances, MinLod, MaxLod))
+			if (GetRuntimeVirtualTextureLODRange(StaticMeshes[PersistentIndex].Relevances, MinLod, MaxLod))
 			{
 				LodInfo.MinLod = FMath::Clamp((int32)MinLod, 0, 15);
 				LodInfo.MaxLod = FMath::Clamp((int32)MaxLod, 0, 15);

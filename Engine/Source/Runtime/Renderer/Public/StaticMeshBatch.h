@@ -15,6 +15,9 @@ class FPrimitiveSceneInfo;
 class FStaticMeshBatch : public FMeshBatch
 {
 public:
+	/** Not permitted since it owns the Id uniquely. */
+	FStaticMeshBatch(const FStaticMeshBatch& ) = delete;
+	void operator=(const FStaticMeshBatch&) = delete;
 
 	/** The render info for the primitive which created this mesh. */
 	FPrimitiveSceneInfo* PrimitiveSceneInfo;
@@ -25,10 +28,6 @@ public:
 	// Constructor/destructor.
 	FStaticMeshBatch(FPrimitiveSceneInfo* InPrimitiveSceneInfo, const FMeshBatch& InMesh, FHitProxyId InHitProxyId);
 	~FStaticMeshBatch();
-
-private:
-	/** Private copy constructor. */
-	FStaticMeshBatch(const FStaticMeshBatch& InStaticMesh);
 };
 
 namespace DecalRendering { enum { DecalRenderTargetMode_NumBits = 6 }; }
@@ -56,9 +55,6 @@ public:
 
 	int8 GetLODIndex() const { return bInvalidLODIndex ? -1 : int8(UnsignedLODIndex); }
 
-	/** Starting offset into continuous array of command infos for this mesh in FPrimitiveSceneInfo::CachedMeshDrawCommandInfos. */
-	FMeshPassMask CommandInfosMask;
-
 	/** The index of the mesh in the scene's static meshes array. */
 	int32 Id;
 
@@ -67,9 +63,6 @@ public:
 
 	/** Number of elements in this mesh. */
 	uint16 NumElements;
-
-	/* Every bit corresponds to one MeshPass. If bit is set, then FPrimitiveSceneInfo::CachedMeshDrawCommandInfos contains this mesh pass. */
-	uint16 CommandInfosBase;
 
 private:
 
@@ -123,7 +116,4 @@ public:
 
 	/** What decal render target modes this mesh batch should be rendered to */
 	uint8 DecalRenderTargetModeMask : DecalRendering::DecalRenderTargetMode_NumBits;
-
-	/** Computes index of cached mesh draw command in FPrimitiveSceneInfo::CachedMeshDrawCommandInfos, for a given mesh pass. */
-	int32 GetStaticMeshCommandInfoIndex(EMeshPass::Type MeshPass) const;
 };

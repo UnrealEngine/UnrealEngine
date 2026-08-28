@@ -2,9 +2,6 @@
 
 #include "StaticMeshBatch.h"
 
-#include "PrimitiveSceneInfo.h"
-#include "ScenePrivate.h"
-
 FStaticMeshBatch::FStaticMeshBatch(FPrimitiveSceneInfo* InPrimitiveSceneInfo, const FMeshBatch& InMesh, FHitProxyId InHitProxyId)
 	: FMeshBatch(InMesh)
 	, PrimitiveSceneInfo(InPrimitiveSceneInfo)
@@ -13,18 +10,11 @@ FStaticMeshBatch::FStaticMeshBatch(FPrimitiveSceneInfo* InPrimitiveSceneInfo, co
 	BatchHitProxyId = InHitProxyId;
 }
 
-/** Private copy constructor. */
-FStaticMeshBatch::FStaticMeshBatch(const FStaticMeshBatch& InStaticMesh)
-	: FMeshBatch(InStaticMesh)
-	, PrimitiveSceneInfo(InStaticMesh.PrimitiveSceneInfo)
-	, Id(InStaticMesh.Id)
-{}
-
 FStaticMeshBatch::~FStaticMeshBatch()
 {
-	FScene* Scene = PrimitiveSceneInfo->Scene;
-	// Remove this static mesh from the scene's list.
-	Scene->StaticMeshes.RemoveAt(Id);
+	// The scene-wide static mesh id is owned by FStaticMeshSceneExtension: registered in
+	// AddStaticMeshes and released in RemoveStaticMeshes before the batch is destroyed.
+	check(Id == INDEX_NONE);
 }
 
 
@@ -44,7 +34,6 @@ FStaticMeshBatchRelevance::FStaticMeshBatchRelevance(
 	: Id(StaticMesh.Id)
 	, ScreenSize(InScreenSize)
 	, NumElements(StaticMesh.Elements.Num())
-	, CommandInfosBase(0)
 	, UnsignedLODIndex(StaticMesh.LODIndex)
 	, bInvalidLODIndex(StaticMesh.LODIndex < 0)
 	, bDitheredLODTransition(StaticMesh.bDitheredLODTransition)
@@ -68,24 +57,4 @@ FStaticMeshBatchRelevance::FStaticMeshBatchRelevance(
 	, DecalRenderTargetModeMask(InDecalRenderTargetModeMask)
 {
 	check(GetLODIndex() == StaticMesh.LODIndex);
-}
-
-int32 FStaticMeshBatchRelevance::GetStaticMeshCommandInfoIndex(EMeshPass::Type MeshPass) const
-{
-	int32 CommandInfoIndex = CommandInfosBase;
-
-	if (!CommandInfosMask.Get(MeshPass))
-	{
-		return -1;
-	}
-
-	for (int32 MeshPassIndex = 0; MeshPassIndex < MeshPass; ++MeshPassIndex)
-	{
-		if (CommandInfosMask.Get((EMeshPass::Type)MeshPassIndex))
-		{
-			++CommandInfoIndex;
-		}
-	}
-
-	return CommandInfoIndex;
 }

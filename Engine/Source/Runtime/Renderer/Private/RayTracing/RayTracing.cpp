@@ -73,6 +73,7 @@
 #include "Shader.h"
 #include "ShaderParameterMacros.h"
 #include "ShowFlags.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "Stats/Stats.h"
 #include "StereoRendering.h"
 #include "Tasks/Pipe.h"
@@ -1346,8 +1347,9 @@ namespace RayTracing
 				Contexts,
 				Scene.PrimitiveRayTracingFlags.Num(),
 				MinBatchSize,
-				[&Scene, &View, &SceneInfos, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency](FGatherRelevantPrimitivesContext& Context, int32 PrimitiveIndex)
+				[&Scene, &View, &SceneInfos, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency, AccessHandle = SceneData::CaptureTaskAccess()](FGatherRelevantPrimitivesContext& Context, int32 PrimitiveIndex)
 			{
+				SceneData::FTaskAccessScope AccessScope(AccessHandle);
 				// Get primitive visibility state from culling
 				if (!View.PrimitiveRayTracingVisibilityMap[Scene.GetPersistentPrimitiveIndex(PrimitiveIndex)])
 				{
@@ -1463,14 +1465,17 @@ namespace RayTracing
 		const auto PrimitiveSceneProxies = TaskData.Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
 		const auto SceneInfos = TaskData.Scene.PrimitiveData.SceneInfos.GetReadView();
 		const auto PrimitiveBounds = TaskData.Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+		const auto StaticMeshes = TaskData.Scene.GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
+
 		ParallelForWithTaskContext(
 			TEXT("GatherRayTracingRelevantStaticPrimitives_Parallel"),
 			Contexts,
 			TaskData.StaticPrimitivesIndices.Num(),
 			/*MinBatchSize*/ 128,
-			[&Scene = TaskData.Scene, &View = TaskData.View, &PrimitiveSceneProxies, &SceneInfos, &PrimitiveBounds, GlobalLODScale, ForcedLODLevel, &StaticPrimitivesIndices = TaskData.StaticPrimitivesIndices,
-			bUsingReferenceBasedResidency, bExcludeDecals](FRelevantStaticPrimitivesContext& Context, int32 ItemIndex)
+			[&Scene = TaskData.Scene, &View = TaskData.View, &PrimitiveSceneProxies, &SceneInfos, &PrimitiveBounds, &StaticMeshes, GlobalLODScale, ForcedLODLevel, &StaticPrimitivesIndices = TaskData.StaticPrimitivesIndices,
+			bUsingReferenceBasedResidency, bExcludeDecals, AccessHandle = SceneData::CaptureTaskAccess()](FRelevantStaticPrimitivesContext& Context, int32 ItemIndex)
 			{
+				SceneData::FTaskAccessScope AccessScope(AccessHandle);
 				const int32 PrimitiveIndex = StaticPrimitivesIndices[ItemIndex];
 				const FPersistentPrimitiveIndex ScenePrimitiveId = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
 				const FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[ScenePrimitiveId];
@@ -1496,7 +1501,7 @@ namespace RayTracing
 
 					float MeshScreenSizeSquared = 0;
 					float LODScale = GlobalLODScale * View.LODDistanceFactor;
-					FLODMask LODToRender = ComputeLODForMeshes(SceneInfo->StaticMeshRelevances, View, Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.SphereRadius, ForcedLODLevel, MeshScreenSizeSquared, CurFirstLODIdx, LODScale, true);
+					FLODMask LODToRender = ComputeLODForMeshes(StaticMeshes[ScenePrimitiveId].Relevances, View, Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.SphereRadius, ForcedLODLevel, MeshScreenSizeSquared, CurFirstLODIdx, LODScale, true);
 
 					LODIndex = LODToRender.GetRayTracedLOD();
 
@@ -2004,15 +2009,34 @@ namespace RayTracing
 
 		UE::Tasks::FTask CacheRayTracingPrimitivesTask = TaskData.Scene.GetCacheRayTracingPrimitivesTask();
 
+		// Declare the scene data the gather tasks read: they enter the handle via FTaskAccessScope, so the
+		// reads are validated and ordered after pending writers by prerequisites. The completion event is
+		// triggered once all gather tasks are created and completes when the last of them finishes.
+		FScene& Scene = TaskData.Scene;
+		auto SceneDataParams = Scene.PrimitiveData.MakeParameters()
+			.Read(Scene.PrimitiveData.SceneInfos)
+			.Read(Scene.PrimitiveData.PrimitiveSceneProxies)
+			.Read(Scene.PrimitiveData.PrimitiveBounds)
+			.Read(Scene.PrimitiveData.InstanceDataAllocations)
+			.Read(Scene.GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes());
+
+		UE::Tasks::FTaskEvent SceneDataReadsCompleteEvent{ UE_SOURCE_LOCATION };
+		TArray<UE::Tasks::FTask> GatherPrerequisites;
+		const SceneData::FTaskAccessHandle SceneDataAccessHandle = SceneData::DeclareExternalTaskAccess(SceneDataParams, /*bIsRunningAsync*/ true, GatherPrerequisites, SceneDataReadsCompleteEvent, TEXT("RayTracingGatherInstances"));
+
+		GatherPrerequisites.Add(CacheRayTracingPrimitivesTask);
+		GatherPrerequisites.Add(FrustumCullTask);
+
 		TArray<UE::Tasks::FTask> GatherRelevantPrimitivesTasks;
 
 		for (FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
 		{
-			ViewTaskData.GatherRelevantPrimitivesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewTaskData, bUsingReferenceBasedResidency]
+			ViewTaskData.GatherRelevantPrimitivesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewTaskData, bUsingReferenceBasedResidency, AccessHandle = SceneDataAccessHandle]
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					SceneData::FTaskAccessScope AccessScope(AccessHandle);
 					GatherRelevantPrimitives(ViewTaskData, bUsingReferenceBasedResidency);
-				}, MakeArrayView({ CacheRayTracingPrimitivesTask, FrustumCullTask }), TaskPriority);
+				}, MakeArrayView(GatherPrerequisites), TaskPriority);
 
 			// Finalize logic can't run in parallel so a pipe is used to serialize work.
 			ViewTaskData.FinalizeGatherRelevantPrimitivesTask = TaskData.FinalizeGatherRelevantPrimitivesPipe.Launch(UE_SOURCE_LOCATION,
@@ -2024,16 +2048,22 @@ namespace RayTracing
 					((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(ViewTaskData.ReferencedGeometryGroups);
 				}, ViewTaskData.GatherRelevantPrimitivesTask);
 
-			ViewTaskData.GatherRelevantStaticPrimitivesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewTaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency]
+			ViewTaskData.GatherRelevantStaticPrimitivesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewTaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency, AccessHandle = SceneDataAccessHandle]
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					SceneData::FTaskAccessScope AccessScope(AccessHandle);
 					GatherRelevantStaticPrimitives(ViewTaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency);
 				}, ViewTaskData.FinalizeGatherRelevantPrimitivesTask, TaskPriority);
+
+			SceneDataReadsCompleteEvent.AddPrerequisites(ViewTaskData.GatherRelevantPrimitivesTask);
+			SceneDataReadsCompleteEvent.AddPrerequisites(ViewTaskData.GatherRelevantStaticPrimitivesTask);
 
 			TaskData.GatherDynamicRayTracingInstancesPrerequisites.AddPrerequisites(ViewTaskData.GatherRelevantPrimitivesTask);
 
 			GatherRelevantPrimitivesTasks.Add(ViewTaskData.GatherRelevantPrimitivesTask);
 		}
+
+		SceneDataReadsCompleteEvent.Trigger();
 
 		// Dynamic instance gathering
 		{

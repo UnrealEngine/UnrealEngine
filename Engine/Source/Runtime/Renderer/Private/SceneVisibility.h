@@ -6,6 +6,7 @@
 #include "SceneManagement.h"
 #include "SceneRendererInterface.h"
 #include "StaticMeshBatch.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "MeshPassProcessor.h"
 #include "Tasks/Task.h"
 
@@ -95,7 +96,6 @@ inline bool IsScreenSizeCulled(const FSceneView& View, const FBoxSphereBounds& B
 	return ComputedScreenRadiusSquared < MinScreenBoundsRadiusSquared;
 }
 
-/**
- * Compute the static mesh LODs for a primitive.
- */
-FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery);
+
+/** Compute the static mesh LODs for a primitive. Defined in SceneVisibility.cpp. */
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery);

@@ -9,6 +9,7 @@
 #include "SceneRendering.h"
 #include "ShaderPrintParameters.h"
 #include "ScenePrivate.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "UnrealEngine.h"
 #include "SceneManagement.h"
 
@@ -352,7 +353,7 @@ FSceneInstanceCullingQuery::FSceneInstanceCullingQuery(FSceneCullingRenderer& In
 {
 }
 
-TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCulling(FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale)
+TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCulling(const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale)
 {
 	const FSceneCulling::FPrimitiveCullingInfo* CullingInfoPtr = GetCullingInfo(ScenePrimitiveId);
 	if (CullingInfoPtr == nullptr)
@@ -391,7 +392,7 @@ TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCullin
 	// range is clamped nonnegative by GetInstanceCullingLODRandomRange(). It can therefore only move an instance
 	// toward a coarser LOD, so only the far end needs random-range widening. The per-instance cull in
 	// BuildInstanceDrawCommands.usf then collapses each instance to its actual two LODs.
-	const bool bDitheredLODTransition = PrimitiveSceneInfo->StaticMeshRelevances.Num() > 0 && PrimitiveSceneInfo->StaticMeshRelevances[0].bDitheredLODTransition;
+	const bool bDitheredLODTransition = StaticMeshesEntry.Relevances.Num() > 0 && StaticMeshesEntry.Relevances[0].bDitheredLODTransition;
 	const FVector LODOrigins[3] =
 	{
 		ViewOriginForLOD,
@@ -495,8 +496,8 @@ TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCullin
 	{
 		const float FineRadiusSq   = ComputeScreenRadiusSquaredForDistSqr(InstanceSphereRadius, GlobalMinDistSq, ProjMatrix);
 		const float CoarseRadiusSq = ComputeScreenRadiusSquaredForDistSqr(InstanceSphereRadius, GlobalMaxDistSq, ProjMatrix);
-		LODLo = ComputeLODForFootprintSq(PrimitiveSceneInfo->StaticMeshRelevances, FineRadiusSq,   (int8)DesiredLODLevel.LOD, LODScale);
-		LODHi = ComputeLODForFootprintSq(PrimitiveSceneInfo->StaticMeshRelevances, CoarseRadiusSq, (int8)DesiredLODLevel.LOD, LODScale);
+		LODLo = ComputeLODForFootprintSq(StaticMeshesEntry.Relevances, FineRadiusSq,   (int8)DesiredLODLevel.LOD, LODScale);
+		LODHi = ComputeLODForFootprintSq(StaticMeshesEntry.Relevances, CoarseRadiusSq, (int8)DesiredLODLevel.LOD, LODScale);
 		if (LODLo > LODHi)
 		{
 			Swap(LODLo, LODHi);
@@ -504,7 +505,7 @@ TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCullin
 	}
 
 	LODLo = FMath::Max(LODLo, (int32)DesiredLODLevel.LOD);
-	LODHi = FMath::Min(LODHi, FMath::Max(0, PrimitiveSceneInfo->StaticMeshRelevances.Num() - 1));
+	LODHi = FMath::Min(LODHi, FMath::Max(0, StaticMeshesEntry.Relevances.Num() - 1));
 	LODHi = FMath::Max(LODHi, LODLo);
 
 	FLODMask Result;

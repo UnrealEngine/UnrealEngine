@@ -1672,7 +1672,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderPrimitives_RenderThread(const 
 				continue;
 			}
 
-			if (const FMeshBatch* MeshBatch = PrimitiveProxy->GetPrimitiveSceneInfo()->GetMeshBatch(PrimitiveProxy->GetPrimitiveSceneInfo()->StaticMeshes.Num() - 1))
+			if (const FMeshBatch* MeshBatch = PrimitiveProxy->GetPrimitiveSceneInfo()->GetMeshBatch(PrimitiveProxy->GetPrimitiveSceneInfo()->GetNumStaticMeshes() - 1))
 			{
 				MeshBatch->MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(View->GetFeatureLevel());
 
@@ -1716,7 +1716,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderHitProxies_RenderThread(const 
 		for (const FSceneProxyElement& PrimitiveProxyElement : PrimitiveSceneProxies)
 		{
 			FPrimitiveSceneProxy* PrimitiveProxy = PrimitiveProxyElement.PrimitiveSceneProxy;
-			if (const FMeshBatch* MeshBatch = PrimitiveProxy->GetPrimitiveSceneInfo()->GetMeshBatch(PrimitiveProxy->GetPrimitiveSceneInfo()->StaticMeshes.Num() - 1))
+			if (const FMeshBatch* MeshBatch = PrimitiveProxy->GetPrimitiveSceneInfo()->GetMeshBatch(PrimitiveProxy->GetPrimitiveSceneInfo()->GetNumStaticMeshes() - 1))
 			{
 				MeshBatch->MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(View->GetFeatureLevel());
 
@@ -1765,7 +1765,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderNormals_RenderThread(const FSc
 		for (const FSceneProxyElement& PrimitiveProxyElement : PrimitiveSceneProxies)
 		{
 			FPrimitiveSceneProxy* PrimitiveProxy = PrimitiveProxyElement.PrimitiveSceneProxy;
-			if (const FMeshBatch* MeshBatch = PrimitiveProxy->GetPrimitiveSceneInfo()->GetMeshBatch(PrimitiveProxy->GetPrimitiveSceneInfo()->StaticMeshes.Num() - 1))
+			if (const FMeshBatch* MeshBatch = PrimitiveProxy->GetPrimitiveSceneInfo()->GetMeshBatch(PrimitiveProxy->GetPrimitiveSceneInfo()->GetNumStaticMeshes() - 1))
 			{
 				MeshBatch->MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(View->GetFeatureLevel());
 
@@ -1815,7 +1815,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderSelection_RenderThread(const F
 		for (const FSceneProxyElement& PrimitiveProxyElement : PrimitiveSceneProxies)
 		{
 			FPrimitiveSceneProxy* PrimitiveProxy = PrimitiveProxyElement.PrimitiveSceneProxy;
-			if (const FMeshBatch* MeshBatch = PrimitiveProxy->GetPrimitiveSceneInfo()->GetMeshBatch(PrimitiveProxy->GetPrimitiveSceneInfo()->StaticMeshes.Num() - 1))
+			if (const FMeshBatch* MeshBatch = PrimitiveProxy->GetPrimitiveSceneInfo()->GetMeshBatch(PrimitiveProxy->GetPrimitiveSceneInfo()->GetNumStaticMeshes() - 1))
 			{
 				MeshBatch->MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(View->GetFeatureLevel());
 

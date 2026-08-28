@@ -211,6 +211,13 @@ static TAutoConsoleVariable<float> CVarShadowMaxSlopeScaleDepthBias(
 
 DECLARE_GPU_DRAWCALL_STAT_NAMED(DistanceFieldShadows, TEXT("DistanceField Shadows"));
 
+FShadowRenderingStaticMeshContext::FShadowRenderingStaticMeshContext(const FScene& Scene)
+	: CacheData(Scene.GetExtension<FStaticMeshSceneExtension>().GetReadContext())
+	, bUseCachedMeshDrawCommands(UseCachedMeshDrawCommands_AnyThread())
+	, ShadingPath(GetFeatureLevelShadingPath(Scene.GetFeatureLevel()))
+{
+}
+
 const FVector4f GDummyWholeSceneDirectionalShadowStencilVertexBufferData[] =
 {
 	// Far Plane

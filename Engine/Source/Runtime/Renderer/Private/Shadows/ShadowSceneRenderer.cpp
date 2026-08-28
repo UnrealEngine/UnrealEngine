@@ -593,6 +593,8 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 		check((ExplicitChunkDrawInstanceIds.Num() % INSTANCE_HIERARCHY_MAX_CHUNK_SIZE) == 0);
 		FPInfo.ProjectedShadowInfo->ExplicitNaniteInstanceChunkStartOffset = ExplicitChunkDrawInstanceIds.Num() / INSTANCE_HIERARCHY_MAX_CHUNK_SIZE;
 
+		const FShadowRenderingStaticMeshContext StaticMeshContext  = FShadowRenderingStaticMeshContext(*SceneRenderer.Scene);
+
 		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ShadowScene.FirstPersonWorldSpacePrimitives)
 		{
 			// This is the visibility results we want for a First Person World Space Representation (FPWSR) primitive owned by Player A:
@@ -609,7 +611,7 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 			{
 				if (!PrimitiveSceneInfo->Proxy->IsNaniteMesh())
 				{
-					FPInfo.ProjectedShadowInfo->AddSubjectPrimitive(PrimitiveSceneInfo, SceneRenderer.Views, false, true);
+					FPInfo.ProjectedShadowInfo->AddSubjectPrimitive(StaticMeshContext, PrimitiveSceneInfo, SceneRenderer.Views, false, true);
 				}
 				else
 				{

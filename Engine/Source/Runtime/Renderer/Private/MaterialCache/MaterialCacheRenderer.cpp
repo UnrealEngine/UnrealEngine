@@ -26,6 +26,7 @@
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 
 static void MaterialCacheInvalidateRenderStates(IConsoleVariable*)
 {
@@ -532,23 +533,30 @@ static FVector4f GetPageUnwrapMinAndInvSize(const FMaterialCachePageEntry& Page)
 	};
 }
 
-void MaterialCacheAllocateHardwareRasterPage(FSceneRendererBase* Renderer, const FGuid& TagGuid, const FMaterialCachePendingEntry& Entry, const FMaterialCachePendingPageEntry& Page, FMaterialCacheStackEntry StackEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMaterialCacheVirtualTextureRenderProxy* CacheProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMaterialCachePrimitiveData* PrimitiveData, FMaterialCacheHardwareLayerRenderData& RenderData, FMaterialCachePageAllocation PageAllocation)
+struct FSceneDataContext
 {
+	FStaticMeshSceneExtension::FStaticMeshesReadView StaticMeshes;
+};
+
+static void MaterialCacheAllocateHardwareRasterPage(FSceneRendererBase* Renderer, const FSceneDataContext& SceneDataContext, const FGuid& TagGuid, const FMaterialCachePendingEntry& Entry, const FMaterialCachePendingPageEntry& Page, FMaterialCacheStackEntry StackEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMaterialCacheVirtualTextureRenderProxy* CacheProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMaterialCachePrimitiveData* PrimitiveData, FMaterialCacheHardwareLayerRenderData& RenderData, FMaterialCachePageAllocation PageAllocation)
+{
+	const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = SceneDataContext.StaticMeshes[PrimitiveSceneInfo->GetPersistentIndex()];
+
 	for (const FMaterialRenderProxy* SectionMaterial : StackEntry.SectionMaterials)
 	{
 		FMaterialCachePrimitiveCachedLayerCommands& LayerCache = GetCachedLayerCommands(PrimitiveData, TagGuid, SectionMaterial);
 
 		if (LayerCache.StaticMeshBatchCommands.IsEmpty())
 		{
-			for (int32 i = 0; i < PrimitiveSceneInfo->StaticMeshes.Num(); i++)
+			for (int32 MeshIndex = 0; MeshIndex < StaticMeshesEntry.Meshes.Num(); MeshIndex++)
 			{
 				FMaterialCacheMeshDrawCommand Command;
-		
+
 				bool bResult = CreateMaterialCacheStaticLayerDrawCommand(
 					*Renderer->Scene,
 					PrimitiveSceneProxy,
 					SectionMaterial,
-					PrimitiveSceneInfo->StaticMeshes[i],
+					StaticMeshesEntry.Meshes[MeshIndex],
 					TagGuid,
 					Command
 				);
@@ -648,7 +656,7 @@ void CreatePageIndirectionBuffer(FRDGBuilder& GraphBuilder, FMaterialCacheGeneri
 	);
 }
 
-static void GetMaterialCacheDefaultMaterials(const FPrimitiveSceneProxy* Proxy, const FPrimitiveSceneInfo* SceneInfo, FMaterialCacheStackEntry& StackEntry)
+static void GetMaterialCacheDefaultMaterials(const FSceneDataContext& SceneDataContext, const FPrimitiveSceneProxy* Proxy, FPersistentPrimitiveIndex ScenePrimitiveId, FMaterialCacheStackEntry& StackEntry)
 {
 	if (Proxy->IsNaniteMesh())
 	{
@@ -663,9 +671,11 @@ static void GetMaterialCacheDefaultMaterials(const FPrimitiveSceneProxy* Proxy, 
 	}
 	else
 	{
-		StackEntry.SectionMaterials.Reserve(SceneInfo->StaticMeshes.Num());
+		const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = SceneDataContext.StaticMeshes[ScenePrimitiveId];
 
-		for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes)
+		StackEntry.SectionMaterials.Reserve(StaticMeshesEntry.Meshes.Num());
+
+		for (const FStaticMeshBatch& Mesh : StaticMeshesEntry.Meshes)
 		{
 			StackEntry.SectionMaterials.Add(Mesh.MaterialRenderProxy);
 		}
@@ -679,6 +689,11 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 	// Each batch is limited by the layers for hardware pages, and nanite views for nanite pages
 	const int32 MaxProducedPages = FMath::Min(GRHIGlobals.MaxTextureArrayLayers, NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS);
 	
+	FSceneDataContext SceneDataContext = 
+	{ 
+		Renderer->Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView()
+	};
+
 	for (int32 EntryIndex = BatchStart; EntryIndex < RenderData.Bucket->PendingEntries.Num(); EntryIndex++)
 	{
 		FMaterialCachePendingEntry& Entry = RenderData.Bucket->PendingEntries[EntryIndex];
@@ -752,7 +767,7 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 				else
 				{
 					FMaterialCacheStackEntry& StackEntry = Stack.Stack.Emplace_GetRef();
-					GetMaterialCacheDefaultMaterials(PrimitiveData->Proxy, PrimitiveSceneInfo, StackEntry);
+					GetMaterialCacheDefaultMaterials(SceneDataContext, PrimitiveData->Proxy, PrimitiveSceneInfo->GetPersistentIndex(), StackEntry);
 				}
 
 				// Do not produce pages for empty stacks
@@ -788,7 +803,7 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 						checkNoEntry();
 						break;
 					case EMaterialCacheRenderPath::HardwareRaster:
-						MaterialCacheAllocateHardwareRasterPage(Renderer, RenderData.Bucket->TagLayout.Guid, Entry, Page, StackEntry, PrimitiveData->Proxy, RenderProxy, PrimitiveSceneInfo, PrimitiveData, Layer.Hardware, RenderPathPageIndex);
+						MaterialCacheAllocateHardwareRasterPage(Renderer, SceneDataContext, RenderData.Bucket->TagLayout.Guid, Entry, Page, StackEntry, PrimitiveData->Proxy, RenderProxy, PrimitiveSceneInfo, PrimitiveData, Layer.Hardware, RenderPathPageIndex);
 						break;
 					case EMaterialCacheRenderPath::NaniteRaster:
 						MaterialCacheAllocateNaniteRasterPage(Renderer, GraphBuilder, RenderData.Bucket->TagLayout.Guid, Entry, Page, StackEntry, PrimitiveData->Proxy, RenderProxy, PrimitiveSceneInfo, PrimitiveData, RenderData.Nanite, Layer.Nanite, RenderPathPageIndex);

@@ -8,6 +8,7 @@
 #include "ScenePrimitiveDataRenderer.h"
 #include "SceneRendering.h"
 #include "SceneVisibilityPrivate.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "UnrealEngine.h"
 
 IMPLEMENT_SCENE_EXTENSION(FLODHierarchySceneExtension);
@@ -152,6 +153,8 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 		}
 
 		const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+		const FStaticMeshSceneExtension& StaticMeshExtension = Scene.GetExtension<FStaticMeshSceneExtension>();
+		const auto StaticMeshesView = StaticMeshExtension.GetStaticMeshes().GetReadView();
 
 		for (auto Iter = SceneNodes.CreateIterator(); Iter; ++Iter)
 		{
@@ -164,15 +167,14 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 			}
 
 			FHLODSceneNodeVisibilityState& NodeVisibility = VisibilityStates.FindOrAdd(SceneInfo->PrimitiveComponentId);
-			const TArray<FStaticMeshBatchRelevance>& NodeMeshRelevances = SceneInfo->StaticMeshRelevances;
+			const FPersistentPrimitiveIndex ScenePrimitiveId = SceneInfo->GetPersistentIndex();
+			const TArray<FStaticMeshBatchRelevance>& NodeMeshRelevances = StaticMeshesView[ScenePrimitiveId].Relevances;
 
 			// Ignore already updated nodes, or those that we can't work with
 			if (NodeVisibility.UpdateCount == UpdateCount || !NodeMeshRelevances.IsValidIndex(0))
 			{
 				continue;
 			}
-
-			const FPersistentPrimitiveIndex ScenePrimitiveId = SceneInfo->GetPersistentIndex();
 
 			if (!PrimitiveBounds.IsValidId(ScenePrimitiveId))
 			{

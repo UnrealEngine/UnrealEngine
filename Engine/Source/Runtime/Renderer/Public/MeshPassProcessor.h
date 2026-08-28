@@ -190,9 +190,15 @@ public:
 		Data |= (uint64(1) << Pass); 
 	}
 
-	bool Get(EMeshPass::Type Pass) const 
-	{ 
-		return !!(Data & (uint64(1) << Pass)); 
+	bool Get(EMeshPass::Type Pass) const
+	{
+		return !!(Data & (uint64(1) << Pass));
+	}
+
+	/** Number of set bits below the given pass; the compacted index of the pass when its own bit is set. */
+	int32 GetNumBefore(EMeshPass::Type Pass) const
+	{
+		return int32(FMath::CountBits64(Data & ((uint64(1) << Pass) - 1)));
 	}
 
 	EMeshPass::Type SkipEmpty(EMeshPass::Type Pass) const 
@@ -1928,7 +1934,7 @@ public:
 
 	FMeshDrawCommandSortKey SortKey;
 
-	// Stores the index into FScene::CachedMeshDrawCommandStateBuckets of the corresponding FMeshDrawCommand, or -1 if not stored there
+	// Stores the index into FStaticMeshSceneExtension's state buckets of the corresponding FMeshDrawCommand, or -1 if not stored there
 	int32 StateBucketId;
 
 	// Used for passing LOD info to the culling
@@ -1963,133 +1969,6 @@ struct FMeshDrawCommandCount
 	}
 
 	std::atomic<uint32> Num;
-};
-
-struct MeshDrawCommandKeyFuncs : TDefaultMapHashableKeyFuncs<FMeshDrawCommand, FMeshDrawCommandCount, false>
-{
-	/**
-	 * @return True if the keys match.
-	 */
-	static inline bool Matches(KeyInitType A, KeyInitType B)
-	{
-		return A.MatchesForDynamicInstancing(B);
-	}
-
-	/** Calculates a hash index for a key. */
-	static inline uint32 GetKeyHash(KeyInitType Key)
-	{
-		return Key.GetDynamicInstancingHash();
-	}
-};
-
-using FDrawCommandIndices = TArray<int32, TInlineAllocator<5>>;
-using FStateBucketMap = Experimental::TRobinHoodHashMap<FMeshDrawCommand, FMeshDrawCommandCount, MeshDrawCommandKeyFuncs>;
-
-class FCachedPassMeshDrawListContext : public FMeshPassDrawListContext
-{
-public:
-	struct FMeshPassScope
-	{
-		FMeshPassScope(const FMeshPassScope&) = delete;
-		FMeshPassScope& operator=(const FMeshPassScope&) = delete;
-
-		inline FMeshPassScope(FCachedPassMeshDrawListContext& InContext, EMeshPass::Type MeshPass)
-			: Context(InContext)
-		{
-			Context.BeginMeshPass(MeshPass);
-		}
-
-		inline ~FMeshPassScope()
-		{
-			Context.EndMeshPass();
-		}
-		
-	private:
-		FCachedPassMeshDrawListContext& Context;
-	};
-
-	FCachedPassMeshDrawListContext(FScene& InScene);
-
-	virtual void ReserveMemoryForCommands(int32 MaxCommandsExpected) {};
-	virtual FMeshDrawCommand& AddCommand(FMeshDrawCommand& Initializer, uint32 NumElements) override final;
-
-	void BeginMeshPass(EMeshPass::Type MeshPass);
-	void EndMeshPass();
-
-	void BeginMesh(int32 SceneInfoIndex, int32 MeshIndex);
-	void EndMesh();
-
-	FCachedMeshDrawCommandInfo GetCommandInfoAndReset();
-	bool HasAnyLooseParameterBuffers() const { return bAnyLooseParameterBuffers; }	
-
-protected:
-	void FinalizeCommandCommon(
-		const FMeshBatch& MeshBatch, 
-		int32 BatchElementIndex,
-		ERasterizerFillMode MeshFillMode,
-		ERasterizerCullMode MeshCullMode,
-		FMeshDrawCommandSortKey SortKey,
-		EFVisibleMeshDrawCommandFlags Flags,
-		const FGraphicsMinimalPipelineStateInitializer& PipelineState,
-		const FMeshProcessorShaders* ShadersForDebugging,
-		FMeshDrawCommand& MeshDrawCommand);
-
-	FScene& Scene;
-	FMeshDrawCommand MeshDrawCommandForStateBucketing;
-	FCachedMeshDrawCommandInfo CommandInfo;
-	EMeshPass::Type CurrMeshPass = EMeshPass::Num;
-	bool bAnyLooseParameterBuffers = false;
-};
-
-class FCachedPassMeshDrawListContextImmediate : public FCachedPassMeshDrawListContext
-{
-public:
-	FCachedPassMeshDrawListContextImmediate(FScene& InScene) : FCachedPassMeshDrawListContext(InScene) {}
-
-	virtual void FinalizeCommand(
-		const FMeshBatch& MeshBatch, 
-		int32 BatchElementIndex,
-		const FMeshDrawCommandPrimitiveIdInfo& IdInfo,
-		ERasterizerFillMode MeshFillMode,
-		ERasterizerCullMode MeshCullMode,
-		FMeshDrawCommandSortKey SortKey,
-		EFVisibleMeshDrawCommandFlags Flags,
-		const FGraphicsMinimalPipelineStateInitializer& PipelineState,
-		const FMeshProcessorShaders* ShadersForDebugging,
-		FMeshDrawCommand& MeshDrawCommand) override final;
-};
-
-class FCachedPassMeshDrawListContextDeferred : public FCachedPassMeshDrawListContext
-{
-public:
-	FCachedPassMeshDrawListContextDeferred(FScene& InScene) : FCachedPassMeshDrawListContext(InScene) {}
-
-	virtual void ReserveMemoryForCommands(int32 MaxCommandsExpected) override final
-	{
-		if (LIKELY(MaxCommandsExpected))
-		{
-			DeferredCommands.Reserve(MaxCommandsExpected);
-			DeferredCommandHashes.Reserve(DeferredCommands.Max());
-		}
-	}
-
-	virtual void FinalizeCommand(
-		const FMeshBatch& MeshBatch, 
-		int32 BatchElementIndex,
-		const FMeshDrawCommandPrimitiveIdInfo& IdInfo,
-		ERasterizerFillMode MeshFillMode,
-		ERasterizerCullMode MeshCullMode,
-		FMeshDrawCommandSortKey SortKey,
-		EFVisibleMeshDrawCommandFlags Flags,
-		const FGraphicsMinimalPipelineStateInitializer& PipelineState,
-		const FMeshProcessorShaders* ShadersForDebugging,
-		FMeshDrawCommand& MeshDrawCommand) override final;
-
-	void DeferredFinalizeMeshDrawCommands(const TArrayView<FPrimitiveSceneInfo*>& SceneInfos, int32 Start, int32 End);
-
-private:
-	TArray<FMeshDrawCommand> DeferredCommands;
-	TArray<Experimental::FHashType> DeferredCommandHashes;
 };
 
 template<typename VertexType, typename PixelType, typename GeometryType = FMeshMaterialShader, typename RayTracingType = FMeshMaterialShader, typename ComputeType = FMeshMaterialShader>

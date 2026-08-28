@@ -5,6 +5,7 @@
 #include "SceneCulling.h"
 #include "GPUWorkGroupLoadBalancer.h"
 #include "SceneManagement.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 
 class FSceneCulling;
 class FSceneInstanceCullResult;
@@ -243,7 +244,7 @@ public:
 	 * Returns a set valid FLODMask with the tight LOD range otherwise.
 	 * Thread safe in the case that no two threads call with the same primitive.
 	 */
-	TOptional<FLODMask> ComputeCulling(FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale);
+	TOptional<FLODMask> ComputeCulling(const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale);
 
 private:
 	FSceneCullingRenderer& SceneCullingRenderer;
