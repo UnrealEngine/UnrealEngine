@@ -12,6 +12,9 @@ namespace UE::Private::CompleteType
 		UE_STATIC_ASSERT_COMPLETE_TYPE(T, "Expected a complete type");
 		return true;
 	}
+
+	template <typename T>
+	concept CCompleteTypeImpl = UE::Private::CompleteType::CheckCompleteType<T>();
 }
 
 namespace UE
@@ -27,5 +30,5 @@ namespace UE
 	 * or do not depend upon a type's definition like UE::CSameAs<A, B>.
 	 */
 	template <typename T>
-	concept CCompleteType = UE::Private::CompleteType::CheckCompleteType<T>();
+	concept CCompleteType = UE::Private::CompleteType::CCompleteTypeImpl<const volatile T>;
 }
