@@ -7451,7 +7451,7 @@ void UMaterialExpressionMaterialAttributeLayers::LogError(FMaterialCompiler* Com
 	Builder.Append(TEXT("LayerValidation:"));
 	va_list Args;
 	va_start(Args, Format);
-	const TCHAR* ErrorMsg = Builder.AppendV(Format, Args).GetData();
+	const TCHAR* ErrorMsg = *Builder.AppendV(Format, Args);
 	va_end(Args);
 
 	if (Compiler)

@@ -3556,7 +3556,7 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInner(EMaterialValueType Type, const 
 
 	va_list Args;
 	va_start(Args, Format);
-	const TCHAR* FormattedCode = Builder.AppendV(Format, Args).GetData();
+	const TCHAR* FormattedCode = *Builder.AppendV(Format, Args);
 	va_end(Args);
 
 	const uint64 Hash = CityHash64((const char*)FormattedCode, Builder.Len() * sizeof(TCHAR));
@@ -3569,7 +3569,7 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInner(EMaterialValueType Type, EDeriv
 
 	va_list Args;
 	va_start(Args, Format);
-	const TCHAR* FormattedCode = Builder.AppendV(Format, Args).GetData();
+	const TCHAR* FormattedCode = *Builder.AppendV(Format, Args);
 	va_end(Args);
 	
 	EMaterialValueType EffectiveType = EMaterialValueType(Type & ~MCT_TextureCollection);
@@ -3584,7 +3584,7 @@ int32 FHLSLMaterialTranslator::AddCodeChunkWithHash(uint64 BaseHash, EMaterialVa
 
 	va_list Args;
 	va_start(Args, Format);
-	const TCHAR* FormattedCode = Builder.AppendV(Format, Args).GetData();
+	const TCHAR* FormattedCode = *Builder.AppendV(Format, Args);
 	va_end(Args);
 
 	uint64 Hash = CityHash64((const char*)FormattedCode, Builder.Len() * sizeof(TCHAR));
@@ -3746,7 +3746,7 @@ int32 FHLSLMaterialTranslator::AddUniformExpression(FAddUniformExpressionScope& 
 
 	va_list Args;
 	va_start(Args, Format);
-	const TCHAR* FormattedCode = Builder.AppendV(Format, Args).GetData();
+	const TCHAR* FormattedCode = *Builder.AppendV(Format, Args);
 	va_end(Args);
 
 	const uint64 Hash = CityHash64((const char*)FormattedCode, Builder.Len() * sizeof(TCHAR));

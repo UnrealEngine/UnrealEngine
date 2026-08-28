@@ -1903,7 +1903,7 @@ static void OODLE_CALLBACK TFO_OodleLog(int verboseLevel, const char* file, int 
 	va_list Args;
 	va_start(Args, InFormat);
 	TUtf8StringBuilder<1024> Message;
-	Message.AppendV((const UTF8CHAR*)InFormat, Args);
+	Message.AppendV(InFormat, Args);
 	va_end(Args);
 
 	UE_LOGF(LogTextureFormatOodle, Display, "Oodle Log: %s", *Message);
