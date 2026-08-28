@@ -1399,14 +1399,17 @@ FORCENOINLINE HHitProxy* FSceneProxy::CreateHitProxies(IPrimitiveComponent* Comp
 			for (int32 SectionIndex = 0; SectionIndex < MaterialSections.Num(); ++SectionIndex)
 			{
 				FMaterialSection& Section = MaterialSections[SectionIndex];
-				HHitProxy* ActorHitProxy = Component->CreateMeshHitProxy(SectionIndex, SectionIndex);
+				HHitProxy* HitProxy = Component->CreateMeshHitProxy(SectionIndex, SectionIndex);
 
-				if (ActorHitProxy)
+				if (!HitProxy)
 				{
-					check(!Section.HitProxy);
-					Section.HitProxy = ActorHitProxy;
-					OutHitProxies.Add(ActorHitProxy);
+					// There's no owning actor for this component to select, just create an ownerless one
+					HitProxy = new HHitProxy(HPP_World);
 				}
+
+				check(!Section.HitProxy);
+				Section.HitProxy = HitProxy;
+				OutHitProxies.Add(HitProxy);
 			}
 			break;
 		}
@@ -2436,9 +2439,6 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
 		MaterialSection.MaterialIndex = MeshSection.MaterialIndex;
 		MaterialSection.bCastShadow = MeshSection.bCastShadow;
-	#if WITH_EDITORONLY_DATA
-		MaterialSection.bSelected = false;
-	#endif
 
 		// If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
 		//
@@ -2462,9 +2462,32 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 		// If Section is hidden, do not cast shadow
 		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, UseMaterialIndex) || MeshSection.bDisabled;
+		
+#if WITH_EDITORONLY_DATA
+		MaterialSection.bSelected = false;
+		if (GIsEditor)
+		{
+			if (InMeshDesc.GetSelectedEditorMaterial() != INDEX_NONE)
+			{
+				MaterialSection.bSelected = (InMeshDesc.GetSelectedEditorMaterial() == UseMaterialIndex);
+			}
+			else if (InMeshDesc.GetSelectedEditorSection() != INDEX_NONE)
+			{
+				MaterialSection.bSelected = (InMeshDesc.GetSelectedEditorSection() == SectionIndex);
+			}
+			if ((InMeshDesc.GetMaterialPreview() != INDEX_NONE) && (InMeshDesc.GetMaterialPreview() != UseMaterialIndex))
+			{
+				MaterialSection.bHidden = true;
+			}
+			if ((InMeshDesc.GetSectionPreview() != INDEX_NONE) && (InMeshDesc.GetSectionPreview() != SectionIndex))
+			{
+				MaterialSection.bHidden = true;
+			}
+		}
+#endif
 
-		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
-		UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(UseMaterialIndex);
+		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material or hidden.
+		UMaterialInterface* ShadingMaterial = !MaterialSection.bHidden ? InMeshDesc.GetMaterial(UseMaterialIndex) : nullptr;
 		//check(ShadingMaterial);
 		/*if (bForceDefaultMaterial || (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material)))
 		{
@@ -2626,8 +2649,8 @@ FPrimitiveViewRelevance	FSkinnedSceneProxy::GetViewRelevance(const FSceneView* V
 			|| EngineShowFlags.Bounds
 			|| IsSelected()
 		#if WITH_EDITORONLY_DATA
-			|| MeshObject->SelectedEditorMaterial != -1
-			|| MeshObject->SelectedEditorSection != -1
+			|| MeshObject->SelectedEditorMaterial != INDEX_NONE
+			|| MeshObject->SelectedEditorSection != INDEX_NONE
 		#endif
 			|| GetGPUSkinCacheVisualizationData().IsActive();
 	#else

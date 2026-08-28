@@ -377,6 +377,15 @@ public:
 		return MaterialSections;
 	}
 
+#if WITH_EDITORONLY_DATA
+	inline bool HasSelectedMaterialSections() const
+	{
+		return MaterialSections.ContainsByPredicate([](const FMaterialSection& Sec) {
+			return Sec.bSelected;
+		});
+	}
+#endif
+
 	inline TArray<FMaterialSection>& GetMaterialSections()
 	{
 		return MaterialSections;

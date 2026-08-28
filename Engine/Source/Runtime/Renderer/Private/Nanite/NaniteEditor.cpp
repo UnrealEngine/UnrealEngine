@@ -13,6 +13,8 @@
 #include "SystemTextures.h"
 #include "InstanceDataSceneProxy.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
+#include "Engine/Engine.h"
+#include "SceneManagement.h"
 
 DEFINE_GPU_STAT(NaniteEditor);
 
@@ -47,6 +49,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNaniteSelectionOutlineParameters, )
 	SHADER_PARAMETER(FVector2f, SceneOutputToInputBias)
 	SHADER_PARAMETER(FVector2f, SceneDepthOutputToInputScale)
 	SHADER_PARAMETER(FVector2f, SceneDepthOutputToInputBias)
+	SHADER_PARAMETER(FLinearColor, SelectionHighlightColor)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, MaterialHitProxyTable)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, EditorSelectedHitProxyIds)
@@ -110,6 +113,10 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FEmitEditorOverlayColorPS, FNaniteGlobalShader);
 
 	using FParameters = FNaniteSelectionOutlineParameters;
+
+	// Emit SelectionHighlightColor instead of the per-primitive overlay color for selected material sections.
+	class FHighlightSectionsDim : SHADER_PERMUTATION_BOOL("HIGHLIGHT_SELECTED_SECTIONS");
+	using FPermutationDomain = TShaderPermutationDomain<FHighlightSectionsDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -485,7 +492,10 @@ static void AddEditorOverlayColorPass(
 	const FRasterResults& NaniteRasterResults,
 	const FEditorSceneExtension::FInstanceDrawList& OverlayDrawList,
 	FRDGTextureRef SceneDepthTexture,
-	const FIntRect& SceneDepthViewRect
+	const FIntRect& SceneDepthViewRect,
+	bool bHighlightSections = false,
+	TConstArrayView<uint32> SelectedHitProxyIds = TConstArrayView<uint32>(),
+	const FLinearColor& SelectionHighlightColor = FLinearColor::Transparent
 )
 {
 	LLM_SCOPE_BYTAG(Nanite);
@@ -509,6 +519,10 @@ static void AddEditorOverlayColorPass(
 	PassParameters->SceneDepthTexture		= SceneDepthTexture;
 	PassParameters->MaterialHitProxyTable	= GraphBuilder.CreateSRV(MaterialsExtension.CreateHitProxyIDBuffer(GraphBuilder));
 
+	PassParameters->EditorSelectedHitProxyIds	= GetEditorSelectedHitProxyIdsSRV(GraphBuilder, SelectedHitProxyIds);
+	PassParameters->NumEditorSelectedHitProxyIds = SelectedHitProxyIds.Num();
+	PassParameters->SelectionHighlightColor	= SelectionHighlightColor;
+
 	const FScreenTransform SceneOutputToInputTransform =
 		FScreenTransform::ChangeRectFromTo(EditorView.ViewRect, SceneView.ViewRect);
 	PassParameters->SceneOutputToInputScale = SceneOutputToInputTransform.Scale;
@@ -521,7 +535,9 @@ static void AddEditorOverlayColorPass(
 	// Color target only, no depth/stencil.
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(OverlayTarget, ERenderTargetLoadAction::ELoad);
 
-	auto PixelShader = SceneView.ShaderMap->GetShader<FEmitEditorOverlayColorPS>();
+	FEmitEditorOverlayColorPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FEmitEditorOverlayColorPS::FHighlightSectionsDim>(bHighlightSections);
+	auto PixelShader = SceneView.ShaderMap->GetShader<FEmitEditorOverlayColorPS>(PermutationVector);
 
 	FPixelShaderUtils::AddFullscreenPass(
 		GraphBuilder,
@@ -606,6 +622,32 @@ void DrawEditorSelection(
 			OverlayDrawList,
 			SceneDepthTexture,
 			SceneDepthViewRect);
+	}
+
+	// Orange selection fill for highlighted mesh sections. Driven by the MeshSectionHighlighted
+	// selection group, masked per-pixel to the selected sections via their hit-proxy IDs. The
+	// fill is written into the overlay target, which the SelectionOutline post-process composites.
+	const FEditorSceneExtension::FSelectionGroup& SectionHighlightGroup =
+		EditorExtension->GetSelectionGroup(FEditorSceneExtension::ESelectionGroup::MeshSectionHighlighted);
+	if (OverlayTarget && !SectionHighlightGroup.DrawList.IsEmpty())
+	{
+		float ViewExposure = SceneView.GetLastEyeAdaptationExposure();
+		FLinearColor SectionFillColor = SectionHighlightGroup.OverlayColor * ViewExposure;
+		SectionFillColor.A = 1.f;
+		AddEditorOverlayColorPass(
+			GraphBuilder,
+			OverlayTarget,
+			Scene,
+			SceneView,
+			EditorView,
+			SceneUniformBuffer,
+			*NaniteRasterResults,
+			SectionHighlightGroup.DrawList,
+			SceneDepthTexture,
+			SceneDepthViewRect,
+			/*bHighlightSections*/ true,
+			SectionHighlightGroup.HitProxyIds,
+			SectionFillColor);
 	}
 }
 
@@ -732,8 +774,9 @@ namespace EditorSceneExtensionImpl
 		const bool bIsSelected = NaniteProxy->IsSelected();
 		const bool bWantsEditorEffects = NaniteProxy->WantsEditorEffects();
 		const bool bEditingLevelInstanceChild = NaniteProxy->IsEditingLevelInstanceChild();
+		const bool bHasHighlightedSections = NaniteProxy->HasSelectedMaterialSections();
 		const bool bHasOverlay = NaniteProxy->GetOverlayColor().A != 0;
-		const bool bWantsOutline = bIsSelected || (bWantsEditorEffects && !bHasOverlay);
+		const bool bWantsOutline = bIsSelected || (bWantsEditorEffects && !bHasOverlay) || bHasHighlightedSections;
 
 		// Early out for proxies that don't contribute to any editor draw list.		
 		if (!bWantsOutline && !bHasOverlay && !bEditingLevelInstanceChild)
@@ -762,9 +805,15 @@ namespace EditorSceneExtensionImpl
 				&& bHasSelectedComponents
 				&& NaniteProxy->IsParentSelected()
 				&& !NaniteProxy->IsIndividuallySelected();
-			const FEditorSceneExtension::ESelectionGroup SelectionGroupId = bParentOnlySelected
-				? FEditorSceneExtension::ESelectionGroup::ParentOnlySelected
-				: FEditorSceneExtension::ESelectionGroup::Selected;
+			FEditorSceneExtension::ESelectionGroup SelectionGroupId = FEditorSceneExtension::ESelectionGroup::Selected;
+			if (bHasHighlightedSections)
+			{
+				SelectionGroupId = FEditorSceneExtension::ESelectionGroup::MeshSectionHighlighted;
+			}
+			else if (bParentOnlySelected)
+			{
+				SelectionGroupId = FEditorSceneExtension::ESelectionGroup::ParentOnlySelected;
+			}
 			FEditorSceneExtension::FSelectionGroup& SelectionGroup = Context.SelectionGroups[uint32(SelectionGroupId)];
 
 			if (NaniteProxy->HasSelectedInstances())
@@ -800,7 +849,21 @@ namespace EditorSceneExtensionImpl
 			}
 			else
 			{
-				if (bIsSelected)
+				if (bHasHighlightedSections)
+				{
+					// Some sections have been selected, so add only their proxies
+					for (const auto& Section : NaniteProxy->GetMaterialSections())
+					{
+						if (Section.bSelected)
+						{
+							check(Section.HitProxy);
+							const uint32 HitProxyID = Section.HitProxy->Id.GetColor().ToPackedABGR();
+							SelectionGroup.HitProxyIds.Add(HitProxyID);
+							SelectionGroup.OverlayColor = GetSelectionColor(GEngine->GetSelectedMaterialColor(), Section.bSelected, NaniteProxy->IsHovered());
+						}
+					}
+				}
+				else if (bIsSelected)
 				{
 					// Primitive is selected but not individual instances, so add the primitive's hit proxy IDs
 					TArrayView<const FHitProxyId> PrimitiveHitProxyIds = NaniteProxy->GetHitProxyIds();
@@ -888,6 +951,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 			{
 				SceneData->SelectionGroups[Index].DrawList.Reset();
 				SceneData->SelectionGroups[Index].HitProxyIds.Reset();
+				SceneData->SelectionGroups[Index].OverlayColor = FLinearColor::Transparent;
 			}
 
 			// First add all relevant new primitives to our relevant primitive list
@@ -958,6 +1022,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 				{
 					SceneData->SelectionGroups[Index].DrawList.Append(MoveTemp(Context.SelectionGroups[Index].DrawList));
 					SceneData->SelectionGroups[Index].HitProxyIds.Append(MoveTemp(Context.SelectionGroups[Index].HitProxyIds));
+					SceneData->SelectionGroups[Index].OverlayColor = Context.SelectionGroups[Index].OverlayColor;
 				}
 			}
 
