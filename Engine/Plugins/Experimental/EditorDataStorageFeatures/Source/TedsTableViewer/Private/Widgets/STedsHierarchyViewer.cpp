@@ -178,7 +178,7 @@ namespace UE::Editor::DataStorage
 		{
 			if (const TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
 			{
-				if (RowNode->GetRevision() != QueryStack::INode::UninitializedRevisionId)
+				if (RowNode->GetRevision() != QueryStack::INode::UninitializedRevisionId && !RowNode->GetRows().IsEmpty())
 				{
 					InitializeAllTableViewerUIRows();
 					bModelInitialized = true;
@@ -604,7 +604,7 @@ namespace UE::Editor::DataStorage
 			TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &SHierarchyViewer::GetTableViewerRowMapping), 
 			TableViewerIdentifier, 
 			GetWidgetRowHandle(),
-			true);
+			bExpandNewRows);
 	}
 
 	TSharedRef<ITableRow> SHierarchyViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const

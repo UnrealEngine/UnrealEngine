@@ -125,7 +125,7 @@ namespace UE::Editor::DataStorage
 		// Used in cases where you need the UI Rows to persist across RowHandle changes
 		SLATE_EVENT(TableViewerUtils::FGetTableViewerRowMapping, GetCustomTableViewerRowMapping)
 
-		// Whether new rows will be expanded or collapsed when coming into view, rows will expand on initialization (if not persisted) then follow this set bool
+		// Whether new rows will be expanded or collapsed when coming into view and initialized
 		SLATE_ARGUMENT(bool, ExpandNewRows)
 
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
@@ -309,7 +309,7 @@ namespace UE::Editor::DataStorage
 		// If the model hasn't been initialized yet, will check during OnModelChanged and let any PostModelInitialization functions run
 		bool bModelInitialized = false;
 
-		// If any newly viewed rows (after initialization) should be expanded by default
+		// If any newly viewed rows should be expanded by default
 		bool bExpandNewRows = true;
 
 		// Drag and Drop Handler
