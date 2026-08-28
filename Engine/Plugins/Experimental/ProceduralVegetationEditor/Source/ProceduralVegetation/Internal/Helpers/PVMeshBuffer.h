@@ -182,8 +182,6 @@ namespace PV::Export
 		}
 	};
 
-	// Exported: the editor module's exporter reaches this header via PrivateIncludePaths, which
-	// resolves the include but not the cross-module link.
 	class PROCEDURALVEGETATION_API FPVMeshBuffer
 	{
 	public:
