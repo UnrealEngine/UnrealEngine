@@ -88,6 +88,14 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool PreserveSourceLayout { get; set; }
+
+		/// <summary>
+		/// For temp-storage/step-output artifacts, skip candidates whose content contains only tag manifests and no
+		/// "block-*" content directory, selecting the first match that actually carries build products. Useful when
+		/// multiple templates publish an artifact with the same name/type/keys but only one contains the outputs.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool RequireContentBlock { get; set; }
 	}
 
 	/// <summary>
@@ -208,7 +216,38 @@ namespace AutomationTool.Tasks
 
 			// Find the new artifact
 			IHordeClient hordeClient = CommandUtils.ServiceProvider.GetRequiredService<IHordeClient>();
-			IArtifact? artifact = await hordeClient.Artifacts.FindAsync(streamId, minCommitId, maxCommitId, name, type, keys, 1).FirstOrDefaultAsync();
+			IArtifact? artifact;
+			if (_parameters.RequireContentBlock)
+			{
+				// Multiple templates can publish an artifact with the same name/type/keys, but only one carries the
+				// actual build products. A step-output artifact that only holds tag manifests has no "block-*"
+				// content directory, so walk the matches (newest first) and pick the first one that does.
+				artifact = null;
+				int candidateCount = 0;
+				await foreach (IArtifact candidate in hordeClient.Artifacts.FindAsync(streamId, minCommitId, maxCommitId, name, type, keys))
+				{
+					candidateCount++;
+
+					DirectoryNode candidateRoot = await candidate.Content.ReadBlobAsync();
+					if (candidateRoot.Directories.Any(x => ArtifactBlockLayout.IsBlockDirectoryName(x.Name)))
+					{
+						artifact = candidate;
+						break;
+					}
+
+					Logger.LogInformation("Skipping artifact {ArtifactId} (commit {Commit}); no 'block-*' content directory found.", candidate.Id, candidate.CommitId);
+				}
+
+				if (artifact == null && candidateCount > 0)
+				{
+					throw new AutomationException($"RequireContentBlock is set, but none of the {candidateCount} artifact(s) matching the given criteria contained a 'block-*' content directory (all were tag-only outputs).");
+				}
+			}
+			else
+			{
+				artifact = await hordeClient.Artifacts.FindAsync(streamId, minCommitId, maxCommitId, name, type, keys, 1).FirstOrDefaultAsync();
+			}
+
 			if (artifact == null)
 			{
 				if (_parameters.ErrorIfNotFound)
