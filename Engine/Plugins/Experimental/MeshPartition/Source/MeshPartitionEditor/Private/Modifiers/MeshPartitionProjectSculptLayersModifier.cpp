@@ -54,6 +54,22 @@ namespace MegaMeshProjectSculptLayersModifierLocals
 		return nullptr;
 	}
 
+	bool HasNonZeroWeight(const FDynamicMesh3& InMesh, const Geometry::FDynamicMeshWeightAttribute& InWeightLayer)
+	{
+		for (const int32 VertexID : InMesh.VertexIndicesItr())
+		{
+			float Weight = 0.0f;
+			InWeightLayer.GetValue(VertexID, &Weight);
+
+			if (Weight != 0.0f)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	FVector3d GetMeshLocalProjectionDirection(const FTransform& ProjectionMeshToWorld, const FTransform& ProjectionTransform)
 	{
 		FVector3d WorldProjectionDirection = -ProjectionTransform.GetUnitAxis(EAxis::Z) * FMathd::SignNonZero(ProjectionTransform.GetScale3D().Z);
@@ -383,6 +399,49 @@ void UProjectMeshLayersModifier::ApplyEditWithMesh(const Geometry::FDynamicMesh3
 	SetSculptLayerMesh(UpdatedMesh, true);
 }
 
+void UProjectMeshLayersModifier::RegisterChannelsPresentInMesh(const Geometry::FDynamicMesh3& InMesh, TConstArrayView<FName> InChannelsToIgnore)
+{
+	using namespace MegaMeshProjectSculptLayersModifierLocals;
+
+	const Geometry::FDynamicMeshAttributeSet* Attributes = InMesh.Attributes();
+
+	if (!Attributes)
+	{
+		return;
+	}
+
+	TArray<FSculptLayerModifierWeightAttributeEntry> NewEntries;
+
+	for (int32 WeightLayerIndex = 0; WeightLayerIndex < Attributes->NumWeightLayers(); ++WeightLayerIndex)
+	{
+		const Geometry::FDynamicMeshWeightAttribute* WeightLayer = Attributes->GetWeightLayer(WeightLayerIndex);
+
+		if (!ensure(WeightLayer))
+		{
+			continue;
+		}
+
+		const FName ChannelName = WeightLayer->GetName();
+		const bool bAlreadyRegistered = AttributeWeightChannels.ContainsByPredicate([&ChannelName](const FSculptLayerModifierWeightAttributeEntry& Entry) { return Entry.ChannelName == ChannelName; });
+
+		if (bAlreadyRegistered || InChannelsToIgnore.Contains(ChannelName) || !HasNonZeroWeight(InMesh, *WeightLayer))
+		{
+			continue;
+		}
+
+		FSculptLayerModifierWeightAttributeEntry& NewEntry = NewEntries.AddDefaulted_GetRef();
+		NewEntry.ChannelName = ChannelName;
+	}
+
+	if (NewEntries.IsEmpty())
+	{
+		return;
+	}
+
+	Modify();
+	AttributeWeightChannels.Append(NewEntries);
+}
+
 void UProjectMeshLayersModifier::SetSculptLayerMesh(const Geometry::FDynamicMesh3& UpdatedMesh, bool bTransact)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::UProjectMeshLayersModifier::ApplyEditWithMesh);
@@ -587,9 +646,17 @@ void UProjectMeshLayersModifier::ClearMesh()
 
 void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 {
+	TArray<float> UnusedProjectionScales;
+	PrepareForEdit(EditMesh, UnusedProjectionScales);
+}
+
+void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh, TArray<float>& OutVertexProjectionScales) const
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::UProjectMeshLayersModifier::PrepareForEdit);
 
 	using namespace MegaMeshProjectSculptLayersModifierLocals;
+
+	OutVertexProjectionScales.Reset();
 
 	if (!(ensure(MeshObject) && ensure(MeshInstance)))
 	{
@@ -599,6 +666,7 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 	int32 StoredNumLayers = GetProjectionMeshNumLayers();
 
 	EditMesh.CompactInPlace();
+	OutVertexProjectionScales.SetNumZeroed(EditMesh.MaxVertexID());
 
 	EditMesh.EnableAttributes();
 	
@@ -644,7 +712,7 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 	// If we have stored layers, transfer them to the edit mesh
 	if (StoredNumLayers > 1)
 	{
-		MeshObject->ProcessMesh([this, &EditMesh, &EditSculptLayers, StoredNumLayers](const Geometry::FDynamicMesh3& Mesh)
+		MeshObject->ProcessMesh([this, &EditMesh, &EditSculptLayers, StoredNumLayers, &OutVertexProjectionScales](const Geometry::FDynamicMesh3& Mesh)
 		{
 			const Geometry::FDynamicMeshSculptLayers* SourceSculptLayers = Mesh.Attributes()->GetSculptLayers();
 			using FWeightChannelSourceDestPair = TPair<const Geometry::FDynamicMeshWeightAttribute*, Geometry::FDynamicMeshWeightAttribute*>;
@@ -711,7 +779,7 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 			{
 				double MeshSpaceSearchDist = MaxClosestPointDistance / FMath::Max(FMathd::ZeroTolerance, FMath::Abs(MeshToWorld.GetMinimumAxisScale()));
 				ParallelFor(EditMesh.MaxVertexID(),
-					[&Mesh, &MeshToWorld, &EditMesh, &CopyAttributes, &CopyBasePosition, MeshSpaceSearchDist, &AABBTree, this](int32 VID) -> void
+					[&Mesh, &MeshToWorld, &EditMesh, &CopyAttributes, &CopyBasePosition, MeshSpaceSearchDist, &AABBTree, &OutVertexProjectionScales, this](int32 VID) -> void
 					{
 						if (!EditMesh.IsVertex(VID))
 						{
@@ -722,9 +790,11 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 							Mesh, MeshToWorld,
 							MeshSpaceSearchDist, bUseBoundaryFalloff, BoundaryFalloffDistanceFactor,
 							AABBTree,
-							[VID, &CopyAttributes, &CopyBasePosition, &EditMesh, this]
+							[VID, &CopyAttributes, &CopyBasePosition, &EditMesh, &OutVertexProjectionScales, this]
 							(double ScaleFactor, int32 MeshHitTID, const FVector3d& MeshHitBaryCoords, const FVector3d& MeshLocalHitPos) -> void
 							{
+								OutVertexProjectionScales[VID] = (float)ScaleFactor;
+
 								CopyAttributes(VID, MeshHitTID, MeshHitBaryCoords * ScaleFactor);
 								if (bSculptAbsolutePositions)
 								{
@@ -741,7 +811,7 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 				FVector LocalProjectionDirection = GetMeshLocalProjectionDirection(MeshToWorld, ProjectionTransform);
 				ParallelFor(EditMesh.MaxVertexID(),
 				            [&Mesh, &MeshToWorld, &EditMesh, &CopyAttributes, &CopyBasePosition, &ProjectionTransform, &ProjectionSpaceBounds, &
-					            LocalProjectionDirection, &AABBTree, this]
+					            LocalProjectionDirection, &AABBTree, &OutVertexProjectionScales, this]
 					(int32 VID) -> void
 					{
 						if (!EditMesh.IsVertex(VID))
@@ -751,9 +821,12 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 						FVector3d WorldMeshPos = MeshToWorld.TransformPosition(EditMesh.GetVertex(VID));
 						ProjectVertexOntoMesh(WorldMeshPos, LocalProjectionDirection,
 							Mesh, MeshToWorld, AABBTree, ProjectionTransform, ProjectionSpaceBounds,
-							[VID, &CopyAttributes, &CopyBasePosition, &EditMesh, this]
+							[VID, &CopyAttributes, &CopyBasePosition, &EditMesh, &OutVertexProjectionScales, this]
 							(int32 MeshHitTID, const FVector3d& MeshHitBaryCoords, const FVector3d& MeshLocalHitPos) -> void
 							{
+								// No falloff on this path, so a hit is applied in full.
+								OutVertexProjectionScales[VID] = 1.f;
+
 								CopyAttributes(VID, MeshHitTID, MeshHitBaryCoords);
 								if (bSculptAbsolutePositions)
 								{
@@ -772,6 +845,39 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh) const
 
 	// Make sure normals on the edit mesh reflect the sculpt mesh layer offsets
 	Geometry::FMeshNormals::QuickRecomputeOverlayNormals(EditMesh);
+}
+
+void UProjectMeshLayersModifier::GetEditWeightChannels(TArray<MeshPartition::FEditWeightChannelInfo>& OutChannels) const
+{
+	for (const FSculptLayerModifierWeightAttributeEntry& Entry : AttributeWeightChannels)
+	{
+		if (Entry.ChannelName.IsNone())
+		{
+			continue;
+		}
+
+		MeshPartition::FEditWeightChannelInfo& ChannelInfo = OutChannels.AddDefaulted_GetRef();
+
+		ChannelInfo.ChannelName = Entry.ChannelName.GetName();
+		ChannelInfo.BlendWeight = Entry.BlendWeight;
+		ChannelInfo.bClampRange = Entry.bClampRange;
+		ChannelInfo.bInternalChannel = Entry.bInternalChannel;
+
+		switch (Entry.Method)
+		{
+		case ESculptLayerSetWeightChannelMethod::Set:
+			ChannelInfo.Method = MeshPartition::EEditWeightChannelMethod::Set;
+			break;
+
+		case ESculptLayerSetWeightChannelMethod::Add:
+			ChannelInfo.Method = MeshPartition::EEditWeightChannelMethod::Add;
+			break;
+
+		default:
+			ChannelInfo.Method = MeshPartition::EEditWeightChannelMethod::Disabled;
+			break;
+		}
+	}
 }
 
 TArray<Geometry::FOrientedBox3d> UProjectMeshLayersModifier::GetBoundsForEdit() const

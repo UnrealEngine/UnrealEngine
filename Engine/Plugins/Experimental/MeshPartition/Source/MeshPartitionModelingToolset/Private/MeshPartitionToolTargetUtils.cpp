@@ -3,9 +3,147 @@
 #include "MeshPartitionToolTargetUtils.h"
 
 #include "Async/ParallelFor.h"
+#include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
+#include "MeshPartitionEditorComponent.h"
+#include "MeshPartitionModelingToolsetModule.h" // LogMegaMeshModelingToolset
+#include "MeshSculptLayersManagerAPI.h" // IMeshSculptLayersManager
+#include "Modifiers/MeshPartitionEditableModifierBase.h"
+#include "Modifiers/MeshPartitionMeshProvider.h"
 
 namespace UE::MeshPartition
 {
+
+namespace MeshPartitionToolTargetUtilsLocals
+{
+	constexpr double PreviewCutoutMarginFraction = 0.02;
+	constexpr double MinPreviewCutoutMargin = 10.0;
+
+	bool bAllowForSingleObject = false;
+	static FAutoConsoleVariableRef CVarAllowForSingleObject(
+		TEXT("MeshPartition.MultiSectionToolTarget.AllowSingleObject"),
+		bAllowForSingleObject,
+		TEXT("Determines whether the multi-object tool targets can be used for a single section / modifier (if not, the single-object tool targets will be preferred)."));
+
+	// A caller that refuses to build a target must not report its objects as usable, or the tool framework thinks
+	//  they were consumed.
+	void DeclineAllObjects(TArray<bool>& OutWouldBeUsed)
+	{
+		for (bool& bWouldBeUsed : OutWouldBeUsed)
+		{
+			bWouldBeUsed = false;
+		}
+	}
+} // namespace MeshPartitionToolTargetUtilsLocals
+
+UMeshProviderModifier* AsUsableBase(UObject* InObject)
+{
+	UMeshProviderModifier* Section = Cast<UMeshProviderModifier>(InObject);
+
+	return (::IsValid(Section) && Section->GetMesh()) ? Section : nullptr;
+}
+
+UEditableModifierBase* AsUsableEditableModifier(UObject* InObject)
+{
+	UEditableModifierBase* EditableModifier = Cast<UEditableModifierBase>(InObject);
+
+	if (!::IsValid(EditableModifier) || !EditableModifier->SupportsToolEditing())
+	{
+		return nullptr;
+	}
+
+	if (!EditableModifier->PreservesBaseLayerForEdit())
+	{
+		return nullptr;
+	}
+
+	// SupportsToolEditing() isn't enough: this path can only compose modifiers whose PrepareForEdit hands back
+	//  a sculpt-layer stack.
+	const IMeshSculptLayersManager* SculptLayersManager = Cast<IMeshSculptLayersManager>(EditableModifier);
+
+	return (SculptLayersManager && SculptLayersManager->HasSculptLayers()) ? EditableModifier : nullptr;
+}
+
+bool AllowMultiTargetForSingleObject()
+{
+	return MeshPartitionToolTargetUtilsLocals::bAllowForSingleObject;
+}
+
+int32 CanBuildMultiTargetForSelection(const TArray<UObject*>& InObjects, EMultiTargetSelectionKind InKind, TArray<bool>& OutWouldBeUsed)
+{
+	using namespace MeshPartitionToolTargetUtilsLocals;
+
+	int32 NumBases = 0;
+	int32 NumEditableModifiers = 0;
+
+	const UMeshPartitionEditorComponent* SharedEditorComponent = nullptr;
+	bool bHasSharedEditorComponent = false;
+	bool bSpansMultipleEditorComponents = false;
+
+	OutWouldBeUsed.Init(false, InObjects.Num());
+
+	for (int32 ObjectIndex = 0; ObjectIndex < InObjects.Num(); ++ObjectIndex)
+	{
+		UMeshProviderModifier* Base = AsUsableBase(InObjects[ObjectIndex]);
+		UEditableModifierBase* EditableModifier = AsUsableEditableModifier(InObjects[ObjectIndex]);
+
+		NumBases += (Base != nullptr);
+		NumEditableModifiers += (EditableModifier != nullptr);
+
+		// Only the caller's own kind is claimed; the other kind is still counted, to detect the mixed case below.
+		OutWouldBeUsed[ObjectIndex] = (InKind == EMultiTargetSelectionKind::BaseSections) ? (Base != nullptr) : (EditableModifier != nullptr);
+
+		const UModifierComponent* UsableModifier = EditableModifier
+												   ? static_cast<const UModifierComponent*>(EditableModifier)
+												   : static_cast<const UModifierComponent*>(Base);
+
+		if (UsableModifier)
+		{
+			const UMeshPartitionEditorComponent* EditorComponent = UsableModifier->GetMeshPartitionEditorComponent();
+
+			if (!bHasSharedEditorComponent)
+			{
+				SharedEditorComponent = EditorComponent;
+				bHasSharedEditorComponent = true;
+			}
+			else
+			{
+				bSpansMultipleEditorComponents |= (EditorComponent != SharedEditorComponent);
+			}
+		}
+	}
+
+	// The two kinds are served by two different tool targets, each of which branches on the whole selection being of
+	//  its own kind. Refuse a mixed selection from BOTH rather than have each silently claim its half, which would
+	//  leave the artist editing part of what they selected.
+	if ((NumBases > 0) && (NumEditableModifiers > 0))
+	{
+		DeclineAllObjects(OutWouldBeUsed);
+
+		UE_LOGF(LogMegaMeshModelingToolset, Verbose,
+				"Mixed selection of %d base section(s) and %d editable modifier(s); the multi-object tool targets handle one kind at a time.",
+				NumBases, NumEditableModifiers);
+
+		return 0;
+	}
+
+	if (bSpansMultipleEditorComponents)
+	{
+		DeclineAllObjects(OutWouldBeUsed);
+
+		UE_LOGF(LogMegaMeshModelingToolset, Verbose,
+				"Selection of %d base section(s) / %d editable modifier(s) spans more than one mesh partition; the multi-object tool targets edit one partition at a time.",
+				NumBases, NumEditableModifiers);
+
+		return 0;
+	}
+
+	// We build a single combined target from all the selected objects.
+	const int32 NumUsableObjects = (InKind == EMultiTargetSelectionKind::BaseSections) ? NumBases : NumEditableModifiers;
+
+	return NumUsableObjects <= 0 ? 0
+		   : NumUsableObjects == 1 ? bAllowForSingleObject
+			 : 1; // when NumUsableObjects > 1
+}
 
 TArray<int32> AssignMeshTrisToClosestBounds(
 	const UE::Geometry::FDynamicMesh3& Mesh,
@@ -44,6 +182,22 @@ TArray<int32> AssignMeshTrisToClosestBounds(
 	});
 
 	return SectionIDs;
+}
+
+TArray<UE::Geometry::FOrientedBox3d> ExpandBoundsForPreviewCutout(TConstArrayView<UE::Geometry::FOrientedBox3d> InBounds)
+{
+	using namespace MeshPartitionToolTargetUtilsLocals;
+
+	TArray<UE::Geometry::FOrientedBox3d> ExpandedBounds;
+	ExpandedBounds.Reserve(InBounds.Num());
+
+	for (const UE::Geometry::FOrientedBox3d& Bounds : InBounds)
+	{
+		UE::Geometry::FOrientedBox3d& ExpandedBox = ExpandedBounds.Add_GetRef(Bounds);
+		ExpandedBox.Extents += FVector3d(MinPreviewCutoutMargin).ComponentMax(ExpandedBox.Extents * PreviewCutoutMarginFraction);
+	}
+
+	return ExpandedBounds;
 }
 
 } // namespace UE::MeshPartition

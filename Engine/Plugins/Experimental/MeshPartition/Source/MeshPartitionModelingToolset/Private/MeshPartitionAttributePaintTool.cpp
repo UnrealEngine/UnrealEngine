@@ -3,10 +3,13 @@
 #include "MeshPartitionAttributePaintTool.h"
 
 #include "InteractiveToolManager.h" // for NewObject parent
+#include "MeshPartitionChannelPreview.h" // IMeshPartitionChannelPreviewProvider
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionMultiModifierToolTarget.h" // UMultiModifierToolTarget::GetEditableModifiers
 #include "ModelingToolTargetUtil.h"
+#include "Modifiers/MeshPartitionEditableModifierBase.h" // UEditableModifierBase
 #include "Modifiers/MeshPartitionProjectSculptLayersModifier.h"
 #include "MeshPartitionModifierToolTarget.h"
 
@@ -112,6 +115,40 @@ namespace MegaMeshAttributePaintToolLocals
 			return nullptr;
 		}
 	};//end FFilteredDynamicMeshVertexAttributeSource
+
+	TArray<MeshPartition::UProjectMeshLayersModifier*> GatherLayerModifiers(UToolTarget* InTarget)
+	{
+		TArray<MeshPartition::UProjectMeshLayersModifier*> LayerModifiers;
+
+		if (const UMultiModifierToolTarget* MultiTarget = Cast<UMultiModifierToolTarget>(InTarget))
+		{
+			for (const TWeakObjectPtr<MeshPartition::UEditableModifierBase>& ModifierWeak : MultiTarget->GetEditableModifiers())
+			{
+				if (MeshPartition::UProjectMeshLayersModifier* LayersModifier = Cast<MeshPartition::UProjectMeshLayersModifier>(ModifierWeak.Get()))
+				{
+					LayerModifiers.Add(LayersModifier);
+				}
+			}
+
+			return LayerModifiers;
+		}
+
+		// Single-modifier target: the modifier is the target's scene component.
+		if (MeshPartition::UProjectMeshLayersModifier* LayersModifier = Cast<MeshPartition::UProjectMeshLayersModifier>(ToolTarget::GetTargetSceneComponent(InTarget)))
+		{
+			LayerModifiers.Add(LayersModifier);
+		}
+
+		return LayerModifiers;
+	}
+
+	/** Whether the target's commit claims a painted channel per modifier, on the ones whose region carries the paint. */
+	bool CommitClaimsPaintedChannels(UToolTarget* InTarget)
+	{
+		// The single-modifier target ignores channels an earlier modifier already built, so a stroke on one of those
+		//  leaves no claim behind unless the tool makes it. The multi target attributes painted data from provenance.
+		return Cast<UMultiModifierToolTarget>(InTarget) != nullptr;
+	}
 }//end namespace MegaMeshAttributePaintToolLocals
 
 
@@ -140,9 +177,11 @@ void UAttributePaintTool::Setup()
 
 
 	// Layer modifiers need special handling, because we need to only allow painting on active layers,
-	//  but keep around any that we might have built up in case a user adds that channel.
-	if (MeshPartition::UProjectMeshLayersModifier* LayersModifier =
-		Cast<MeshPartition::UProjectMeshLayersModifier>(ToolTarget::GetTargetSceneComponent(Target)))
+	//  but keep around any that we might have built up in case a user adds that channel. The edit mesh carries
+	//  the union of every selected modifier's channels, so all of them are handled.
+	TArray<MeshPartition::UProjectMeshLayersModifier*> LayerModifiers = GatherLayerModifiers(Target);
+	
+	if (!LayerModifiers.IsEmpty())
 	{
 		if (ensure(EditedDynamicMesh))
 		{
@@ -150,11 +189,15 @@ void UAttributePaintTool::Setup()
 			FFilteredDynamicMeshVertexAttributeSource* CastAttributeSource = static_cast<FFilteredDynamicMeshVertexAttributeSource*>(AttributeSource.Get());
 			bFilteredAttributeSourceInitialized = true;
 
-			for (const FSculptLayerModifierWeightAttributeEntry& Entry : LayersModifier->GetChannelEntries())
+			for (MeshPartition::UProjectMeshLayersModifier* LayersModifier : LayerModifiers)
 			{
-				CastAttributeSource->AllowedAttributes.Add(Entry.ChannelName);
+				for (const FSculptLayerModifierWeightAttributeEntry& Entry : LayersModifier->GetChannelEntries())
+				{
+					CastAttributeSource->AllowedAttributes.Add(Entry.ChannelName);
+				}
 			}
-			InitializeAttributes();	
+			
+			InitializeAttributes();
 			PendingNewSelectedIndex = AttribProps->Attributes.Num() > 0 ? 0 : -1;
 		}
 	}
@@ -170,21 +213,23 @@ void UAttributePaintTool::Setup()
 	// that the Channel and SelectedAttribute are in sync.
 	if (!AddChannelProperties->WeightChannelName.IsNone())
 	{
-		AddChannel(AddChannelProperties->WeightChannelName.GetName());
+		constexpr bool bUserRequested = false;
+		AddChannel(AddChannelProperties->WeightChannelName.GetName(), bUserRequested);
 	}
 
 	WeightChannelNameWatcher.Initialize(
 		[this]() { return AddChannelProperties->WeightChannelName.GetName(); },
 		[this](FName NewName)
 		{
-			AddChannel(NewName);
+			constexpr bool bUserRequested = true;
+			AddChannel(NewName, bUserRequested);
 		},
 		AddChannelProperties->WeightChannelName.GetName());
 
-	if (UEditableModifierToolTarget* ModifierTarget = Cast<UEditableModifierToolTarget>(Target))
+	if (IMeshPartitionChannelPreviewProvider* ChannelPreviewProvider = Cast<IMeshPartitionChannelPreviewProvider>(Target))
 	{
-		ModifierTarget->UpdateRenderTextureForPreview(*EditedDynamicMesh);
-		ModifierTarget->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
+		ChannelPreviewProvider->UpdateChannelPreviewTexture(*EditedDynamicMesh);
+		ChannelPreviewProvider->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
 	}
 }
 
@@ -202,30 +247,43 @@ void UAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 	{
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("MeshAttributePaintTool", "Paint Channels"));
 		
-		// For layer modifier, actually apply the changes to its active channels
-		MeshPartition::UProjectMeshLayersModifier* LayersModifier = 
-			Cast<MeshPartition::UProjectMeshLayersModifier>(ToolTarget::GetTargetSceneComponent(Target));
-		if (LayersModifier && ensure(bFilteredAttributeSourceInitialized))
+		// Must run before the base-class commit (Super::OnShutdown -> ApplyEditWithMesh): SetSculptLayerMesh strips
+		//  weight layers whose channel isn't a registered entry.
+		if (!UserRequestedChannels.IsEmpty())
 		{
-			TArray<FSculptLayerModifierWeightAttributeEntry> ChannelEntries = LayersModifier->GetChannelEntries();
+			const TArray<MeshPartition::UProjectMeshLayersModifier*> LayerModifiers = GatherLayerModifiers(Target);
+			const bool bSkipPaintedChannels = CommitClaimsPaintedChannels(Target);
 
-			FFilteredDynamicMeshVertexAttributeSource* CastAttributeSource = static_cast<FFilteredDynamicMeshVertexAttributeSource*>(AttributeSource.Get());
-			TSet<FName> ChannelsToAdd = CastAttributeSource->AllowedAttributes;
-			for (const FSculptLayerModifierWeightAttributeEntry& Entry : ChannelEntries)
+			for (MeshPartition::UProjectMeshLayersModifier* LayersModifier : LayerModifiers)
 			{
-				ChannelsToAdd.Remove(Entry.ChannelName);
-			}
-			if (!ChannelsToAdd.IsEmpty())
-			{
-				for (FName Channel : ChannelsToAdd)
+				TArray<FSculptLayerModifierWeightAttributeEntry> ChannelEntries = LayersModifier->GetChannelEntries();
+				bool bAddedEntry = false;
+
+				for (const FName Channel : UserRequestedChannels)
 				{
-					FSculptLayerModifierWeightAttributeEntry Entry;
-					Entry.ChannelName = Channel;
-					ChannelEntries.Add(Entry);
+					if (bSkipPaintedChannels && PaintedChannels.Contains(Channel))
+					{
+						continue;
+					}
+
+					const bool bAlreadyRegistered = ChannelEntries.ContainsByPredicate([&Channel](const FSculptLayerModifierWeightAttributeEntry& Entry) { return Entry.ChannelName == Channel; });
+
+					if (bAlreadyRegistered)
+					{
+						continue;
+					}
+
+					FSculptLayerModifierWeightAttributeEntry& NewEntry = ChannelEntries.AddDefaulted_GetRef();
+					NewEntry.ChannelName = Channel;
+					bAddedEntry = true;
+				}
+
+				if (bAddedEntry)
+				{
+					LayersModifier->Modify();
+					LayersModifier->SetChannelEntries(ChannelEntries);
 				}
 			}
-			LayersModifier->Modify();
-			LayersModifier->SetChannelEntries(ChannelEntries);
 		}
 	}
 
@@ -239,16 +297,29 @@ void UAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 	AddChannelProperties->SaveProperties(this, GetPropertyCacheIdentifier());
 	AddChannelProperties = nullptr;
 	bFilteredAttributeSourceInitialized = false;
+	UserRequestedChannels.Reset();
+	PaintedChannels.Reset();
+}
+
+void UAttributePaintTool::RecordEditedChannel(const int32 InAttributeIndex)
+{
+	if (Attributes.IsValidIndex(InAttributeIndex))
+	{
+		UserRequestedChannels.Add(Attributes[InAttributeIndex].Name);
+		PaintedChannels.Add(Attributes[InAttributeIndex].Name);
+	}
 }
 
 void UAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)
 {
 	Super::ApplyStamp(Stamp);
 
-	if (UEditableModifierToolTarget* ModifierTarget = Cast<UEditableModifierToolTarget>(Target))
+	RecordEditedChannel(CurrentAttributeIndex);
+
+	if (IMeshPartitionChannelPreviewProvider* ChannelPreviewProvider = Cast<IMeshPartitionChannelPreviewProvider>(Target))
 	{
-		ModifierTarget->UpdateRenderTextureForPreview(*EditedDynamicMesh);
-		ModifierTarget->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
+		ChannelPreviewProvider->UpdateChannelPreviewTexture(*EditedDynamicMesh);
+		ChannelPreviewProvider->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
 	}
 }
 
@@ -256,10 +327,12 @@ void UAttributePaintTool::ExternalUpdateValues(int32 AttribIndex, const TArray<i
 {
 	Super::ExternalUpdateValues(AttribIndex, VertexIndices, NewValues);
 
-	if (UEditableModifierToolTarget* ModifierTarget = Cast<UEditableModifierToolTarget>(Target))
+	RecordEditedChannel(AttribIndex);
+
+	if (IMeshPartitionChannelPreviewProvider* ChannelPreviewProvider = Cast<IMeshPartitionChannelPreviewProvider>(Target))
 	{
-		ModifierTarget->UpdateRenderTextureForPreview(*EditedDynamicMesh);
-		ModifierTarget->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
+		ChannelPreviewProvider->UpdateChannelPreviewTexture(*EditedDynamicMesh);
+		ChannelPreviewProvider->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
 	}
 }
 
@@ -268,7 +341,7 @@ FString UAttributePaintTool::GetPropertyCacheIdentifier() const
 	return TEXT("MeshPartition::UAttributePaintTool");
 }
 
-void UAttributePaintTool::AddChannel(FName NewChannel)
+void UAttributePaintTool::AddChannel(FName NewChannel, const bool bInUserRequested)
 {
 	using namespace MegaMeshAttributePaintToolLocals;
 	using namespace Geometry;
@@ -282,6 +355,12 @@ void UAttributePaintTool::AddChannel(FName NewChannel)
 	{
 		// We could support mesh descriptions, but this tool currently just works on dynamic meshes
 		return;
+	}
+
+	if (bInUserRequested)
+	{
+		// Recorded even if the channel already exists below, so OnShutdown still registers it when nothing was painted.
+		UserRequestedChannels.Add(NewChannel);
 	}
 
 	// See if given channel is already paintable. Note that layer modifiers may hold channels that
@@ -300,8 +379,7 @@ void UAttributePaintTool::AddChannel(FName NewChannel)
 
 	// For layer modifiers, see if it already exists on the mesh.
 	bool bNeedToAddChannel = true;
-	if (MeshPartition::UProjectMeshLayersModifier* LayersModifier =
-		Cast<MeshPartition::UProjectMeshLayersModifier>(ToolTarget::GetTargetSceneComponent(Target)))
+	if (!GatherLayerModifiers(Target).IsEmpty())
 	{
 		for (int32 LayerIndex = 0; LayerIndex < AttributeSet->NumWeightLayers(); ++LayerIndex)
 		{

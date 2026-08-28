@@ -195,6 +195,11 @@ protected:
 	/** Re-select the last target(s) and restart the last tool. */
 	void ExecuteRelaunchLastTool();
 
+	/** Enter the "select-then-edit" flow: launch the Select Modifiers tool with InNextToolIdentifier as the tool
+	    to start once the user selects modifiers. Used when an edit tool (e.g. Height Sculpt) is invoked with no
+	    valid target selected. */
+	void BeginSelectThenEditFlow(const FString& InNextToolIdentifier);
+
 	/** Last-tool state for "Relaunch Last Tool" hotkey.
 	    1 UEditableModifierBase (modifier), N UMeshProviderModifiers (base sections),
 	    or 1 UMeshPartitionEditorComponent (whole mesh partition). */
@@ -204,6 +209,13 @@ protected:
 
 private:
 	bool bIsToolActive = false;
+
+	FString PendingEditToolIdentifier;
+
+	TMap<FString, TFunction<bool(UInteractiveToolManager*, EToolSide)>> ToolCanExecuteRules;
+
+	/** True unless InToolIdentifier registered a CanExecute rule that rejects the current selection. */
+	bool DoesToolAcceptCurrentSelection(const FString& InToolIdentifier, const EToolSide InToolSide);
 
 	// Actors that the active tool was launched against, captured at OnToolPostBuild and cleared at OnToolEnded.
 	TSet<TWeakObjectPtr<AActor>> ActiveToolTargetActors;

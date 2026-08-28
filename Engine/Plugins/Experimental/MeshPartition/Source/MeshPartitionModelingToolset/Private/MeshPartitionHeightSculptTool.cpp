@@ -7,7 +7,7 @@
 #include "Sculpting/HeightBrushes.h"
 #include "ToolContextInterfaces.h" // FToolBuilderState
 
-#include "MeshPartitionModifierToolTarget.h"
+#include "MeshPartitionChannelPreview.h" // IMeshPartitionChannelPreviewProvider
 
 #define LOCTEXT_NAMESPACE "UMegaMeshVertexSculptTool"
 
@@ -57,9 +57,9 @@ void UHeightSculptTool::Setup()
 		GizmoProperties->Rotation = TransformToUse.GetRotation();
 	}
 
-	if (const UEditableModifierToolTarget* ModifierTarget = Cast<UEditableModifierToolTarget>(Target))
+	if (const IMeshPartitionChannelPreviewProvider* ChannelPreviewProvider = Cast<IMeshPartitionChannelPreviewProvider>(Target))
 	{
-		ModifierTarget->ConfigurePreviewForRendering(DynamicMeshComponent);
+		ChannelPreviewProvider->ConfigurePreviewForRendering(DynamicMeshComponent);
 	}
 	
 	SculptProperties->bLockBoundaries = true;

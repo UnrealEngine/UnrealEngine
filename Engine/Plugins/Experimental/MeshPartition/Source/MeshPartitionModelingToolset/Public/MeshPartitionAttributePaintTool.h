@@ -55,11 +55,19 @@ private:
 	TObjectPtr<MeshPartition::UAttributePaintToolAddChannelProperties> AddChannelProperties = nullptr;
 
 	// Used by MeshPartition::UAttributePaintToolAddChannelProperties
-	void AddChannel(FName NewChannel);
+	void AddChannel(FName NewChannel, const bool bInUserRequested);
 	TArray<FName> GetChannelOptions();
+
+	void RecordEditedChannel(const int32 InAttributeIndex);
 
 	TValueWatcher<FName> WeightChannelNameWatcher;
 	bool bFilteredAttributeSourceInitialized = false;
+
+	// Channels the user showed intent for this session: added through the dropdown, or painted into.
+	TSet<FName> UserRequestedChannels;
+
+	// The subset of the above that a stroke actually wrote, so has data for the commit to attribute per modifier.
+	TSet<FName> PaintedChannels;
 
 	friend class UAttributePaintToolAddChannelProperties;
 };

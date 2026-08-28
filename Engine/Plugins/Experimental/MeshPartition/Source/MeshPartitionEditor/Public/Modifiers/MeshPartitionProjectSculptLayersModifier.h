@@ -116,7 +116,11 @@ public:
 
 	// MeshPartition::UEditableModifierBase implementation
 	UE_API virtual void ApplyEditWithMesh(const FDynamicMesh3& UpdatedMesh) override;
+	UE_API virtual void RegisterChannelsPresentInMesh(const FDynamicMesh3& InMesh, TConstArrayView<FName> InChannelsToIgnore = {}) override;
 	UE_API virtual void PrepareForEdit(FDynamicMesh3& EditMesh) const override;
+	UE_API virtual void PrepareForEdit(FDynamicMesh3& EditMesh, TArray<float>& OutVertexProjectionScales) const override;
+	virtual bool PreservesBaseLayerForEdit() const override	{ return !bSculptAbsolutePositions;	}
+	UE_API virtual void GetEditWeightChannels(TArray<MeshPartition::FEditWeightChannelInfo>& OutChannels) const override;
 	UE_API virtual TArray<Geometry::FOrientedBox3d> GetBoundsForEdit() const override;
 
 	// IMeshSculptLayersManager implementation

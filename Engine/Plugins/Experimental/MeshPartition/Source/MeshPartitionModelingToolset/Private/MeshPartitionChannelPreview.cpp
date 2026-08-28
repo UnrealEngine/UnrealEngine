@@ -1,0 +1,106 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MeshPartitionChannelPreview.h"
+
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h" // FDynamicMeshUVOverlay
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h" // TRACE_CPUPROFILER_EVENT_SCOPE
+#include "MeshPartitionChannel.h" // FChannelPacking
+#include "MeshPartitionChannelCollection.h" // FChannelTextureRenderer, FSectionChannels
+#include "MeshPartitionDefinition.h" // UMeshPartitionDefinition, ChannelTextureParameterName
+#include "MeshPartitionEditorComponent.h"
+#include "MeshPartitionEditorUtils.h" // EditorUtils::GetOrCreateMaterialInstance
+
+using namespace UE::Geometry;
+
+namespace UE::MeshPartition
+{
+
+namespace MeshPartitionChannelPreviewLocals
+{
+	FMeshPartitionChannelPreview::FUVTopologyKey MakeUVTopologyKey(const FDynamicMesh3&	InPreviewMesh,
+																   const FVector&		InScale,
+																   const float			InTexelSize)
+	{
+		const FDynamicMeshUVOverlay* UVOverlay = InPreviewMesh.HasAttributes() && (InPreviewMesh.Attributes()->NumUVLayers() > 0)
+												 ? InPreviewMesh.Attributes()->GetUVLayer(0)
+												 : nullptr;
+
+		FMeshPartitionChannelPreview::FUVTopologyKey Key;
+
+		Key.Mesh = &InPreviewMesh;
+		Key.bCanTrackTopology = InPreviewMesh.HasTopologyChangeStampEnabled();
+		Key.TopologyChangeStamp = Key.bCanTrackTopology ? InPreviewMesh.GetTopologyChangeStamp() : 0;
+		Key.bHasUVLayer = (UVOverlay != nullptr);
+		Key.VertexCount = InPreviewMesh.VertexCount();
+		Key.TriangleCount = InPreviewMesh.TriangleCount();
+		Key.UVElementCount = UVOverlay ? UVOverlay->ElementCount() : 0;
+		Key.MaxVertexID = InPreviewMesh.MaxVertexID();
+		Key.MaxTriangleID = InPreviewMesh.MaxTriangleID();
+		Key.MaxUVElementID = UVOverlay ? UVOverlay->MaxElementID() : 0;
+		Key.Scale = InScale;
+		Key.TexelSize = InTexelSize;
+
+		return Key;
+	}
+} // namespace MeshPartitionChannelPreviewLocals
+
+void FMeshPartitionChannelPreview::UpdateRenderTexture(const FDynamicMesh3& 			InPreviewMesh,
+													   UMeshPartitionEditorComponent* 	InEditorComponent,
+													   const FTransform& 				InPreviewTransform,
+													   UObject* 						InOuter)
+{
+	if (!InEditorComponent)
+	{
+		return;
+	}
+
+	const UMeshPartitionDefinition* Definition = InEditorComponent->GetMegaMeshDefinition()
+												 ? InEditorComponent->GetMegaMeshDefinition()
+												 : UMeshPartitionDefinition::GetDefaultMegaMeshDefinition();
+
+	const MeshPartition::FChannelMap ChannelMap = Definition->GetChannelMap();
+	const float ChannelTexelSize = Definition->GetChannelTexelSize();
+	constexpr bool bDownloadToAsset = false;
+	const FUVTopologyKey TopologyKey = MeshPartitionChannelPreviewLocals::MakeUVTopologyKey(InPreviewMesh, InPreviewTransform.GetScale3D(), ChannelTexelSize);
+	const bool bReuseCachedTopology = CachedUVTopology.IsSet() && TopologyKey.bCanTrackTopology && (CachedUVTopologyKey == TopologyKey);
+
+	if (!bReuseCachedTopology)
+	{
+		CachedUVTopology = FChannelTextureRenderer::GenerateUVMeshTopology(InPreviewMesh, InPreviewTransform.GetScale3D(), ChannelTexelSize);
+		CachedUVTopologyKey = TopologyKey;
+	}
+
+	if (!TopologyKey.bHasUVLayer || CachedUVTopology->Indices.IsEmpty())
+	{
+		return;
+	}
+
+	Tasks::TTask<MeshPartition::FSectionChannels> RenderSectionChannels = FChannelTextureRenderer::BuildTextureForSectionWithCachedTopology(
+		InPreviewMesh,
+		CachedUVTopology.GetValue(),
+		InOuter,
+		bDownloadToAsset,
+		ChannelMap);
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshPartitionChannelPreview::WaitForChannelTexture);
+		RenderSectionChannels.Wait();
+	}
+
+	MeshPartition::FSectionChannels SectionChannels = MoveTemp(RenderSectionChannels.GetResult());
+	ChannelTable = MoveTemp(SectionChannels.Table);
+	ChannelTexture = SectionChannels.Texture.Get();
+	ChannelTexcoordDesc = SectionChannels.TexcoordMetrics;
+
+	MID = MeshPartition::EditorUtils::GetOrCreateMaterialInstance(MID, InEditorComponent->GetEditorOverrideMaterial(), InOuter, TEXT("ModifierToolTargetMID"), RF_Transient);
+	MID->SetTextureParameterValue(UE::MeshPartition::ChannelTextureParameterName, ChannelTexture);
+}
+
+void FMeshPartitionChannelPreview::ConfigurePreviewForRendering(UPrimitiveComponent* InPrimitiveComponent) const
+{
+	FChannelPacking::SetCustomPrimitiveData(InPrimitiveComponent, ChannelTable, ChannelTexcoordDesc);
+}
+
+} // namespace UE::MeshPartition

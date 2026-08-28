@@ -12,6 +12,7 @@
 #include "MeshPartitionMeshBuilder.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionPreviewSection.h"
+#include "MeshPartitionToolTargetUtils.h" // ExpandBoundsForPreviewCutout
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
 #include "Modifiers/MeshPartitionMeshProvider.h"
 #include "Components/DynamicMeshComponent.h"
@@ -20,6 +21,7 @@
 #include "MeshPartitionMeshData.h"
 #include "Engine/World.h"
 #include "MeshPartitionToolPreviewActor.h"
+#include "ScopedTransaction.h"
 
 #include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
 
@@ -61,17 +63,17 @@ FDynamicMesh3 MeshPartition::UModifierToolTarget::GetDynamicMesh()
 
 int32 UModifierToolTarget::GetNumMaterials() const
 {
-	return MID ? 1 : 0;
+	return ChannelPreview.GetMaterialInstance() ? 1 : 0;
 }
 
 UMaterialInterface* UModifierToolTarget::GetMaterial(int32 InMaterialIndex) const
 {
-	return MID;
+	return ChannelPreview.GetMaterialInstance();
 }
 
 void UModifierToolTarget::GetMaterialSet(FComponentMaterialSet& OutMaterialSet, bool bInPreferAssetMaterials) const
 {
-	if (MID)
+	if (UMaterialInstanceDynamic* MID = ChannelPreview.GetMaterialInstance())
 	{
 		OutMaterialSet.Materials.Add(MID);
 	}
@@ -145,7 +147,8 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 						BuilderSettings.ModifiersToProcess = MoveTemp(Modifiers);
 						BuilderSettings.Transform = EditorComponent->GetOwner()->GetTransform();
 						BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(UE::MeshPartition::FModifierDesc(*TargetModifier), true);
-						BuilderSettings.FilterBounds = GetBounds();
+						// Cut the hole slightly wider than the edit region so a thin gap delimits it.
+						BuilderSettings.FilterBounds = MeshPartition::ExpandBoundsForPreviewCutout(GetBounds());
 						BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Exclusive;
 						// Note: Large max section complexity to get a single contiguous/combined mesh
 						BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
@@ -230,43 +233,20 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 
 void UModifierToolTarget::ConfigurePreviewForRendering(UPrimitiveComponent* PrimitiveComponent) const
 {
-	FChannelPacking::SetCustomPrimitiveData(PrimitiveComponent, ChannelTable, ChannelTexcoordDesc);
+	ChannelPreview.ConfigurePreviewForRendering(PrimitiveComponent);
 }
 
 void UModifierToolTarget::UpdateRenderTextureForPreview(const FDynamicMesh3& InPreviewMesh)
 {
-	if (UMeshPartitionEditorComponent* EditorComponent = Cast<UMeshPartitionEditorComponent>(TargetModifier->GetMeshPartitionEditorComponent()))
+	if (UMeshPartitionEditorComponent* EditorComponent = TargetModifier ? TargetModifier->GetMeshPartitionEditorComponent() : nullptr)
 	{
-		const UMeshPartitionDefinition* Definition = EditorComponent->GetMegaMeshDefinition() ? EditorComponent->GetMegaMeshDefinition() : UMeshPartitionDefinition::GetDefaultMegaMeshDefinition();
-
-		const MeshPartition::FChannelMap ChannelMap = Definition->GetChannelMap();
-		const float ChannelTexelSize = Definition->GetChannelTexelSize();
-
-		constexpr bool bDownloadToAsset = false;
-
-		if (!CachedUVTopology.IsSet())
-		{
-			const FTransformSRT3d ModifierTransform = (FTransformSRT3d)GetWorldTransform();
-			CachedUVTopology = FChannelTextureRenderer::GenerateUVMeshTopology(InPreviewMesh, ModifierTransform.GetScale3D(), ChannelTexelSize);
-		}
-
-		Tasks::TTask<MeshPartition::FSectionChannels> RenderSectionChannels = FChannelTextureRenderer::BuildTextureForSectionWithCachedTopology(
-			InPreviewMesh,
-			CachedUVTopology.GetValue(),
-			this,
-			bDownloadToAsset,
-			ChannelMap);
-
-		RenderSectionChannels.Wait();
-
-		MeshPartition::FSectionChannels SectionChannels = MoveTemp(RenderSectionChannels.GetResult());
-		ChannelTable = MoveTemp(SectionChannels.Table);
-		ChannelTexture = SectionChannels.Texture.Get();
-		ChannelTexcoordDesc = SectionChannels.TexcoordMetrics;
-
-		MID = MeshPartition::EditorUtils::GetOrCreateMaterialInstance(MID, EditorComponent->GetEditorOverrideMaterial(), this, TEXT("ModifierToolTargetMID"), RF_Transient);
-		MID->SetTextureParameterValue(UE::MeshPartition::ChannelTextureParameterName, ChannelTexture);
+		ChannelPreview.UpdateRenderTexture(InPreviewMesh, EditorComponent, GetWorldTransform(), this);
 	}
+}
+
+void UModifierToolTarget::UpdateChannelPreviewTexture(const FDynamicMesh3& InPreviewMesh)
+{
+	UpdateRenderTextureForPreview(InPreviewMesh);
 }
 
 bool UModifierToolTarget::IsValid() const
@@ -370,22 +350,51 @@ FDynamicMesh3 UEditableModifierToolTarget::GetDynamicMesh()
 	{
 		Mesh.EnableAttributes();
 		BuildModifiedMeshUpToTarget(Mesh, false);
+
+		RecordChannelsFromEarlierModifiers(Mesh);
+
 		if (MeshPartition::UEditableModifierBase* EditableModifier = Cast<MeshPartition::UEditableModifierBase>(TargetModifier))
 		{
 			EditableModifier->PrepareForEdit(Mesh);
 		}
 
+		ChannelPreview.InvalidateCachedTopology();
 		UpdateRenderTextureForPreview(Mesh);
 	}
 	return Mesh;
+}
+
+void UEditableModifierToolTarget::RecordChannelsFromEarlierModifiers(const FDynamicMesh3& InBuiltMesh)
+{
+	ChannelsFromEarlierModifiers.Reset();
+
+	const FDynamicMeshAttributeSet* Attributes = InBuiltMesh.Attributes();
+
+	if (!Attributes)
+	{
+		return;
+	}
+
+	for (int32 WeightLayerIndex = 0; WeightLayerIndex < Attributes->NumWeightLayers(); ++WeightLayerIndex)
+	{
+		if (const FDynamicMeshWeightAttribute* WeightLayer = Attributes->GetWeightLayer(WeightLayerIndex))
+		{
+			ChannelsFromEarlierModifiers.Add(WeightLayer->GetName());
+		}
+	}
 }
 
 void UEditableModifierToolTarget::CommitDynamicMesh(const FDynamicMesh3& CommitMesh, const FDynamicMeshCommitInfo& InCommitInfo)
 {
 	if (MeshPartition::UEditableModifierBase* EditableModifier = Cast<MeshPartition::UEditableModifierBase>(TargetModifier))
 	{
-		// Note that it is also the modifier's responsibility to create a transaction (if needed)
-		// (the tool target can't do so because it doesn't know how the modifier stores the mesh)
+		// Registration and commit are one edit. ApplyEditWithMesh opens its own (nested) transaction, but the
+		//  Modify() below happens before that, and a Modify() with no transaction open is a silent no-op.
+		FScopedTransaction Transaction(NSLOCTEXT("MeshPartition", "ModifierToolTarget_CommitEditableModifier", "Edit Mesh Partition Modifier"));
+
+		// Claim the attribute channels the committed mesh has data in; ApplyEditWithMesh discards unregistered ones.
+		EditableModifier->RegisterChannelsPresentInMesh(CommitMesh, ChannelsFromEarlierModifiers);
+
 		EditableModifier->ApplyEditWithMesh(CommitMesh);
 	}
 }

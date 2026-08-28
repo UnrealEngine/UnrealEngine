@@ -10,6 +10,26 @@
 
 namespace UE::MeshPartition
 {
+// How the builder folds one of a modifier's weight channels into the value the modifiers before it produced.
+enum class EEditWeightChannelMethod : uint8
+{
+	// Materialised on the edit mesh and stored, but never applied to the built mesh.
+	Disabled,
+	// Replaces the value already there, lerped by BlendWeight.
+	Set,
+	// Adds onto the value already there, scaled by BlendWeight.
+	Add,
+};
+
+struct FEditWeightChannelInfo
+{
+	FName ChannelName;
+	EEditWeightChannelMethod Method = EEditWeightChannelMethod::Set;
+	float BlendWeight = 1.f;
+	bool bClampRange = false;
+	bool bInternalChannel = false;
+};
+
 /**
 * A base class for modifiers that want to support direct editing via a tool target
 */
@@ -34,8 +54,34 @@ public:
 	{
 	}
 
+	// Register channel entries for the attribute channels InMesh carries data in.
+	// Callers must have a transaction open: this Modify()s the modifier, and a Modify() with none open is a silent no-op.
+	virtual void RegisterChannelsPresentInMesh(const FDynamicMesh3& InMesh, TConstArrayView<FName> InChannelsToIgnore = {})
+	{
+	}
+
 	// Apply any custom, modifier-specific initialization to the extracted mesh before launching tooling to edit it
 	virtual void PrepareForEdit(FDynamicMesh3& EditMesh) const
+	{
+	}
+
+	// PrepareForEdit, additionally reporting how much of what it wrote at each vertex the builder will apply: 1 = all,
+	//  0 = none (the projection missed, or a boundary falloff faded it out). Multiplies a weight channel's BlendWeight.
+	virtual void PrepareForEdit(FDynamicMesh3& InOutEditMesh, TArray<float>& OutVertexProjectionScales) const
+	{
+		OutVertexProjectionScales.Reset();
+		PrepareForEdit(InOutEditMesh);
+	}
+
+	// Whether PrepareForEdit hands the base sculpt layer back as it received it. A modifier that rewrites base
+	//  positions cannot be composed with others: a composed stack keeps one shared base and only stacks offsets.
+	virtual bool PreservesBaseLayerForEdit() const
+	{
+		return true;
+	}
+
+	// The attribute weight channels PrepareForEdit materialises on the edit mesh, and how the builder applies each.
+	virtual void GetEditWeightChannels(TArray<FEditWeightChannelInfo>& OutChannels) const
 	{
 	}
 

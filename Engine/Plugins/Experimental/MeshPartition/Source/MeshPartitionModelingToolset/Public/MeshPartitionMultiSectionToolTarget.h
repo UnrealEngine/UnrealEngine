@@ -7,14 +7,26 @@
 #include "TargetInterfaces/DynamicMeshCommitter.h"
 #include "TargetInterfaces/MaterialProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+#include "MeshPartitionChannelPreview.h"
+#include "OrientedBoxTypes.h"
 
 #include "MeshPartitionMultiSectionToolTarget.generated.h"
 
 #define UE_API MESHPARTITIONMODELINGTOOLSET_API
 
+class UInteractiveToolManager;
+struct FToolBuilderState;
+
 namespace UE::MeshPartition
 {
+class APreviewSection;
 class UMeshProviderModifier;
+
+/** True when the selection contains both base sections and editable modifiers. No tool target spans both kinds. */
+UE_API bool HasMixedSectionAndModifierSelection(const FToolBuilderState& InSceneState);
+
+/** Overload that reads the current selection from InToolManager's context queries API. False if unavailable. */
+UE_API bool HasMixedSectionAndModifierSelection(UInteractiveToolManager* InToolManager);
 
 /**
 * Tool target that combines multiple base sections to allow them to be edited together, and splits
@@ -25,11 +37,14 @@ class UMultiSectionToolTarget : public UToolTarget
 	, public IDynamicMeshProvider
 	, public IDynamicMeshCommitter
 
-	//~ This target isn't backed by a single primitive component, and it doesn't actually provide materials.
-	//~  Unfortunately, numerous tools that we want runnable on this target have these interfaces as requirements,
-	//~  so we provide implementations for them...
+	//~ This target isn't backed by a single primitive component, and has no material of its own either. Unfortunately,
+	//~  numerous tools that we want runnable on this target have these interfaces as requirements, so we provide
+	//~  implementations for them...
 	, public IPrimitiveComponentBackedTarget
 	, public IMaterialProvider
+
+	//~ Also a requirement of some of those tools, but there is no channel preview here: implemented as a no-op.
+	, public IMeshPartitionChannelPreviewProvider
 
 	//~ Note: if we implement IMegaMeshComponentBackedTarget, we may need to adjust tools that currently
 	//~  expect that interface. Namely, the merge tool uses it to get multiple single-section targets,
@@ -37,7 +52,7 @@ class UMultiSectionToolTarget : public UToolTarget
 	//~  the multi-section target.
 {
 	GENERATED_BODY()
-	
+
 public:
 	void Initialize(const TArray<TObjectPtr<MeshPartition::UMeshProviderModifier>> BaseSections);
 
@@ -55,7 +70,7 @@ public:
 	UE_API virtual int32 GetNumMaterials() const override;
 	UE_API virtual UMaterialInterface* GetMaterial(int32 InMaterialIndex) const override;
 	UE_API virtual void GetMaterialSet(FComponentMaterialSet& OutMaterialSet, bool bInPreferAssetMaterials) const override;
-	UE_API virtual bool CommitMaterialSetUpdate(const FComponentMaterialSet& InMaterialSet, bool bInApplyToAsset) override;	
+	UE_API virtual bool CommitMaterialSetUpdate(const FComponentMaterialSet& InMaterialSet, bool bInApplyToAsset) override;
 
 	// IPrimitiveComponentBackedTarget implementation
 	UE_API virtual UPrimitiveComponent* GetOwnerComponent() const override;
@@ -65,16 +80,23 @@ public:
 	UE_API virtual FTransform GetWorldTransform() const override;
 	UE_API virtual bool HitTestComponent(const FRay& WorldRay, FHitResult& OutHit) const override;
 
+	// IMeshPartitionChannelPreviewProvider implementation
+	UE_API virtual void ConfigurePreviewForRendering(UPrimitiveComponent* InPrimitiveComponent) const override;
+	UE_API virtual void UpdateChannelPreviewTexture(const Geometry::FDynamicMesh3& InPreviewMesh) override;
+
 	const TArray<TWeakObjectPtr<MeshPartition::UMeshProviderModifier>>& GetBaseSections() const { return BaseSections; }
 
 private:
 	Geometry::FDynamicMesh3 BuildMergedMesh();
+
 	void SplitMeshesToSections(const Geometry::FDynamicMesh3& InMesh);
 
+private:
 	FTransform TargetTransform = FTransform::Identity;
 
 	UPROPERTY()
 	TArray<TWeakObjectPtr<MeshPartition::UMeshProviderModifier>> BaseSections;
+
 	// 1:1 with BaseSections. Used to figure out which channels a section originally had.
 	TArray<TArray<FName>> PerSectionChannels;
 };

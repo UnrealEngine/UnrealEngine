@@ -151,12 +151,14 @@
 #include "ToolMenus.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Application/SlateApplication.h"
+#include "TimerManager.h"
 #include "Widgets/MeshTerrainModeUtil.h"
 
 // MegaMesh
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionModifierToolTarget.h"
 #include "ModelingToolTargetUtil.h"
+#include "MeshPartitionMultiModifierToolTarget.h"
 #include "MeshPartitionMultiSectionToolTarget.h"
 #include "MeshPartitionSectionToolTarget.h"
 #include "MeshPartitionToolTarget.h"
@@ -167,6 +169,7 @@
 
 #include "MeshPartitionConvertTool.h"
 #include "MeshPartitionCreateMeshTool.h"
+#include "MeshPartitionSelectModifiersTool.h"
 #include "MeshPartitionExpandTool.h"
 #include "MeshPartitionHeightmapImportTool.h"
 #include "MeshPartitionHeightSculptTool.h"
@@ -558,6 +561,10 @@ void UMeshTerrainMode::Enter()
 	// Register builders for tool targets that the mode uses.
 	GetInteractiveToolsContext()->TargetManager->AddTargetFactory(NewObject<UStaticMeshComponentToolTargetFactory>(GetToolManager()));
 	GetInteractiveToolsContext()->TargetManager->AddTargetFactory(NewObject<UVolumeComponentToolTargetFactory>(GetToolManager()));
+	// Both multi-object factories must come before the single-object ones below: they collapse a whole selection into
+	//  one target, and whichever factory runs first consumes the objects. Registered after UEditableModifierToolTarget-
+	//  Factory, a multi-modifier selection would be claimed one modifier at a time and no tool could launch on it.
+	GetInteractiveToolsContext()->TargetManager->AddTargetFactory(NewObject<UE::MeshPartition::UMultiModifierToolTargetFactory>(GetToolManager()));
 	GetInteractiveToolsContext()->TargetManager->AddTargetFactory(NewObject<UE::MeshPartition::UMultiSectionToolTargetFactory>(GetToolManager()));
 	GetInteractiveToolsContext()->TargetManager->AddTargetFactory(NewObject<UE::MeshPartition::USectionToolTargetFactory>(GetToolManager()));
 	GetInteractiveToolsContext()->TargetManager->AddTargetFactory(NewObject<UE::MeshPartition::UMeshPartitionToolTargetFactory>(GetToolManager()));
@@ -794,6 +801,9 @@ void UMeshTerrainMode::Enter()
 	auto DrawSplineToolBuilder = NewObject<UDrawSplineToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginDrawSplineTool, TEXT("BeginDrawSplineTool"), DrawSplineToolBuilder);
 
+	auto SelectModifiersToolBuilder = NewObject<UE::MeshPartition::USelectModifiersToolBuilder>();
+	RegisterTool(ToolManagerCommands.BeginSelectModifiersTool, TEXT("BeginSelectModifiersTool"), SelectModifiersToolBuilder);
+
 	auto TriangulateSplinesToolBuilder = NewObject<UTriangulateSplinesToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginTriangulateSplinesTool, TEXT("BeginTriangulateSplinesTool"), TriangulateSplinesToolBuilder);
 
@@ -814,17 +824,39 @@ void UMeshTerrainMode::Enter()
 
 	// register tools w brushes
 	auto RegisterHeightSculptBrushTool = [this, StylusAPI](const TSharedPtr<FUICommandInfo>& CommandInfo, const FString& ToolIdentifier, int32 BrushID,
-		const TFunction<bool(UInteractiveToolManager*, EToolSide)>& CanExecuteAction = nullptr)
+		const TFunction<bool(UInteractiveToolManager*, EToolSide)>& CanExecuteAction = nullptr,
+		bool bAllowSelectThenEdit = false)
 	{
 		UE::MeshPartition::UHeightSculptToolBuilder* SculptBrushToolBuilder = NewObject<UE::MeshPartition::UHeightSculptToolBuilder>();
 		SculptBrushToolBuilder->DefaultPrimaryBrushID = BrushID;
 		SculptBrushToolBuilder->StylusAPI = StylusAPI;
+
+		// When bAllowSelectThenEdit, the button must stay enabled with nothing selected (so it can enter the
+		//  select-then-edit flow), which means relaxing the default CanExecute (CanActivateTool == has-target).
+		//
+		//  A mixed selection (base sections + editable modifiers) is the one case that must NOT fall through to the
+		//  flow: no tool target spans both kinds.
+		TFunction<bool(UInteractiveToolManager*, EToolSide)> EffectiveCanExecute = CanExecuteAction;
+
+		if (bAllowSelectThenEdit)
+		{
+			EffectiveCanExecute = [InnerCanExecute = CanExecuteAction](UInteractiveToolManager* InToolManager, EToolSide InToolSide)
+			{
+				if (UE::MeshPartition::HasMixedSectionAndModifierSelection(InToolManager))
+				{
+					return false;
+				}
+
+				return InnerCanExecute ? InnerCanExecute(InToolManager, InToolSide) : true;
+			};
+		}
+
 		RegisterCustomTool(
 			CommandInfo,
 			ToolIdentifier,
 			SculptBrushToolBuilder,
 			// ExecuteAction
-			[this, ToolIdentifier, BrushID](UInteractiveToolManager* ToolManager, EToolSide ToolSide)
+			[this, ToolIdentifier, BrushID, bAllowSelectThenEdit](UInteractiveToolManager* ToolManager, EToolSide ToolSide)
 			{
 				if (ToolManager)
 				{
@@ -836,28 +868,35 @@ void UMeshTerrainMode::Enter()
 						LastToolIdentifier = ToolIdentifier;
 						return true;
 					}
+
+					if (bAllowSelectThenEdit && !ToolManager->CanActivateTool(ToolSide, ToolIdentifier)
+						&& !UE::MeshPartition::HasMixedSectionAndModifierSelection(ToolManager))
+					{
+						BeginSelectThenEditFlow(ToolIdentifier);
+						return true;
+					}
 				}
 				return false;
 			},
-			CanExecuteAction,
+			EffectiveCanExecute,
 			nullptr // IsActionChecked
 		);
 	};
 
-	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshMoveBrushTool, TEXT("BeginSculptMeshMoveBrushTool"), (int32)EMeshVertexSculptBrushType::Move);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshMoveBrushTool, TEXT("BeginSculptMeshMoveBrushTool"), (int32)EMeshVertexSculptBrushType::Move, /*CanExecuteAction=*/nullptr, /*bAllowSelectThenEdit=*/true);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshPullKelvinBrushTool, TEXT("BeginSculptMeshPullKelvinBrushTool"), (int32)EMeshVertexSculptBrushType::PullKelvin);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshPullSharpKelvinBrushTool, TEXT("BeginSculptMeshPullSharpKelvinBrushTool"), (int32)EMeshVertexSculptBrushType::PullSharpKelvin);
-	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSmoothBrushTool, TEXT("BeginSculptMeshSmoothBrushTool"), (int32)EMeshVertexSculptBrushType::Smooth);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSmoothBrushTool, TEXT("BeginSculptMeshSmoothBrushTool"), (int32)EMeshVertexSculptBrushType::Smooth, /*CanExecuteAction=*/nullptr, /*bAllowSelectThenEdit=*/true);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSmoothBigBrushTool, TEXT("BeginSculptMeshSmoothBigBrushTool"), (int32)EMeshVertexSculptBrushType::SmoothMultiGrid);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSmoothFillBrushTool, TEXT("BeginSculptMeshSmoothFillBrushTool"), (int32)EMeshVertexSculptBrushType::SmoothFill);
-	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshOffsetBrushTool, TEXT("BeginSculptMeshOffsetBrushTool"), (int32)EMeshVertexSculptBrushType::Offset);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshOffsetBrushTool, TEXT("BeginSculptMeshOffsetBrushTool"), (int32)EMeshVertexSculptBrushType::Offset, /*CanExecuteAction=*/nullptr, /*bAllowSelectThenEdit=*/true);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSculptViewBrushTool, TEXT("BeginSculptMeshSculptViewBrushTool"), (int32)EMeshVertexSculptBrushType::SculptView);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSculptMaxBrushTool, TEXT("BeginSculptMeshSculptMaxBrushTool"), (int32)EMeshVertexSculptBrushType::SculptMax);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshInflateBrushTool, TEXT("BeginSculptMeshInflateBrushTool"), (int32)EMeshVertexSculptBrushType::Inflate);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshScaleKelvinBrushTool, TEXT("BeginSculptMeshScaleKelvinBrushTool"), (int32)EMeshVertexSculptBrushType::ScaleKelvin);
-	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshPinchBrushTool, TEXT("BeginSculptMeshPinchBrushTool"), (int32)EMeshVertexSculptBrushType::Pinch);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshPinchBrushTool, TEXT("BeginSculptMeshPinchBrushTool"), (int32)EMeshVertexSculptBrushType::Pinch, /*CanExecuteAction=*/nullptr, /*bAllowSelectThenEdit=*/true);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshTwistKelvinBrushTool, TEXT("BeginSculptMeshTwistKelvinBrushTool"), (int32)EMeshVertexSculptBrushType::TwistKelvin);
-	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshFlattenBrushTool, TEXT("BeginSculptMeshFlattenBrushTool"), (int32)EMeshVertexSculptBrushType::Flatten);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshFlattenBrushTool, TEXT("BeginSculptMeshFlattenBrushTool"), (int32)EMeshVertexSculptBrushType::Flatten, /*CanExecuteAction=*/nullptr, /*bAllowSelectThenEdit=*/true);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshPlaneBrushTool, TEXT("BeginSculptMeshPlaneBrushTool"), (int32)EMeshVertexSculptBrushType::Plane);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshPlaneViewAlignedBrushTool, TEXT("BeginSculptMeshPlaneViewAlignedBrushTool"), (int32)EMeshVertexSculptBrushType::PlaneViewAligned);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshFixedPlaneBrushTool, TEXT("BeginSculptMeshFixedPlaneBrushTool"), (int32)EMeshVertexSculptBrushType::FixedPlane);
@@ -869,23 +908,26 @@ void UMeshTerrainMode::Enter()
 		{
 			return false;
 		}
-		if (UMeshVertexSculptTool* BrushTool = ExactCast<UMeshVertexSculptTool>(ToolManager->GetActiveTool(ToolSide)))
+		// Switching brush mid-session is always allowed; the single-target rule below is about STARTING erase.
+		if (UMeshVertexSculptTool* BrushTool = Cast<UMeshVertexSculptTool>(ToolManager->GetActiveTool(ToolSide)))
 		{
 			return BrushTool->DoesTargetHaveSculptLayers();
 		}
 
+		// Nothing valid is selected (cold click): stay enabled so the button can enter the select-then-edit flow.
+		//  OnToolEnded re-applies this rule to the committed selection, so the requirement below still governs it.
 		if (!ToolManager->CanActivateTool(ToolSide, TEXT("BeginSculptMeshEraseLayerTool")))
 		{
-			return false;
+			return true;
 		}
 		if (!ToolManager->GetContextQueriesAPI())
 		{
 			return false;
 		}
-		
+
 		FToolBuilderState BuilderState;
 		ToolManager->GetContextQueriesAPI()->GetCurrentSelectionState(BuilderState);
-		
+
 		int32 Count = ToolBuilderUtil::CountComponents(BuilderState, [](UActorComponent* Component)
 		{
 			if (IMeshSculptLayersManager* SculptLayersManager = Cast<IMeshSculptLayersManager>(Component))
@@ -895,12 +937,13 @@ void UMeshTerrainMode::Enter()
 			return false;
 		});
 		return Count == 1;
-	});
-	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightSculptBrushTool, TEXT("BeginHeightSculptBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightSculpt);
-	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightSmoothBrushTool, TEXT("BeginHeightSmoothBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightSmooth);
+	}, /*bAllowSelectThenEdit=*/true);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightSculptBrushTool, TEXT("BeginHeightSculptBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightSculpt,
+		/*CanExecuteAction=*/nullptr, /*bAllowSelectThenEdit=*/true);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightSmoothBrushTool, TEXT("BeginHeightSmoothBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightSmooth, /*CanExecuteAction=*/nullptr, /*bAllowSelectThenEdit=*/true);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightBigSmoothBrushTool, TEXT("BeginHeightBigSmoothBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightBigSmooth);
-	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightFlattenBrushTool, TEXT("BeginHeightFlattenBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightFlatten);
-	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSlopeErodeBrushTool, TEXT("BeginSlopeErodeBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::SlopeErode);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightFlattenBrushTool, TEXT("BeginHeightFlattenBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightFlatten, /*CanExecuteAction=*/nullptr, /*bAllowSelectThenEdit=*/true);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSlopeErodeBrushTool, TEXT("BeginSlopeErodeBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::SlopeErode, /*CanExecuteAction=*/nullptr, /*bAllowSelectThenEdit=*/true);
 
 	RegisterTool(ToolManagerCommands.BeginPolyEditTool, TEXT("BeginPolyEditTool"), NewObject<UEditMeshPolygonsToolBuilder>());
 	UEditMeshPolygonsToolBuilder* TriEditBuilder = NewObject<UEditMeshPolygonsToolBuilder>();
@@ -1057,7 +1100,23 @@ void UMeshTerrainMode::Enter()
 	
 	auto MeshAttributePaintToolBuilder = NewObject<UE::MeshPartition::UAttributePaintToolBuilder>();
 	MeshAttributePaintToolBuilder->StylusAPI = StylusAPI;
-	RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), MeshAttributePaintToolBuilder);
+	RegisterCustomTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), MeshAttributePaintToolBuilder,
+		// ExecuteAction
+		[this](UInteractiveToolManager* InToolManager, EToolSide InToolSide)
+		{
+			if (InToolManager && !InToolManager->CanActivateTool(InToolSide, TEXT("BeginMeshAttributePaintTool"))
+				&& !UE::MeshPartition::HasMixedSectionAndModifierSelection(InToolManager))
+			{
+				BeginSelectThenEditFlow(TEXT("BeginMeshAttributePaintTool"));
+				return true;
+			}
+			return false;
+		},
+		// CanExecuteAction: keep the button clickable with nothing selected so it can enter the select-then-edit flow,
+		//  except on a mixed selection, which no tool target can span (see RegisterHeightSculptBrushTool).
+		[](UInteractiveToolManager* InToolManager, EToolSide) { return !UE::MeshPartition::HasMixedSectionAndModifierSelection(InToolManager); },
+		nullptr // IsActionChecked
+	);
 
 	auto BakeMeshAttributeMapsToolBuilder = NewObject<UBakeMeshAttributeMapsToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginBakeMeshAttributeMapsTool, TEXT("BeginBakeMeshAttributeMapsTool"), BakeMeshAttributeMapsToolBuilder);
@@ -1826,6 +1885,11 @@ void UMeshTerrainMode::Exit()
 	LastToolIdentifier.Empty();
 	LastSubmodeName = NAME_None;
 
+	PendingEditToolIdentifier.Reset();
+
+	// The rules are lambdas bound to this mode's tools context; they are re-registered on the next Enter().
+	ToolCanExecuteRules.Empty();
+
 	// Call base Exit method to ensure proper cleanup
 	UEdMode::Exit();
 }
@@ -2346,6 +2410,18 @@ void UMeshTerrainMode::OnToolPostBuild(
 		ensureMsgf(!GetSelectionManager()->HasSavedSelection(), TEXT("Selection manager should not already have a saved selection before we save-on-clear here in tool setup."));
 		GetSelectionManager()->ClearSelection(/*bSaveSelectionBeforeClear*/ true);
 	}
+
+	// "Select-then-edit" flow: hand the pending edit-tool id to the Select tool that was just built (making it
+	//  one-shot), and consume it either way -- it is only valid for this one build.
+	if (!PendingEditToolIdentifier.IsEmpty())
+	{
+		if (UE::MeshPartition::USelectModifiersTool* const SelectTool = Cast<UE::MeshPartition::USelectModifiersTool>(InBuiltTool))
+		{
+			SelectTool->SetNextToolIdentifier(PendingEditToolIdentifier);
+		}
+
+		PendingEditToolIdentifier.Reset();
+	}
 }
 
 void UMeshTerrainMode::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
@@ -2468,11 +2544,33 @@ void UMeshTerrainMode::OnToolEnded(UInteractiveToolManager* Manager, UInteractiv
 		                                            GetToolName(*Tool));
 	}
 
+	if (const UE::MeshPartition::USelectModifiersTool* const SelectTool = Cast<UE::MeshPartition::USelectModifiersTool>(Tool))
+	{
+		const FString NextToolIdentifier = SelectTool->GetNextToolIdentifier();
+
+		if (!NextToolIdentifier.IsEmpty() && GEditor)
+		{
+			GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, NextToolIdentifier]()
+			{
+				UEditorInteractiveToolsContext* const ToolsContext = GetInteractiveToolsContext();
+
+				if (ToolsContext && ToolsContext->ToolManager
+					&& !ToolsContext->ToolManager->HasAnyActiveTool()
+					&& ToolsContext->ToolManager->CanActivateTool(EToolSide::Left, NextToolIdentifier)
+					&& DoesToolAcceptCurrentSelection(NextToolIdentifier, EToolSide::Left))
+				{
+					ToolsContext->ToolManager->SelectActiveToolType(EToolSide::Left, NextToolIdentifier);
+					ToolsContext->StartTool(NextToolIdentifier);
+				}
+			}));
+		}
+	}
+
 	UContextObjectStore* ContextStore = GetInteractiveToolsContext()->ToolManager->GetContextObjectStore();
 	UToolsContextCursorAPI* ToolsContextCursorAPI = ContextStore->FindContext<UToolsContextCursorAPI>();
 	if (ToolsContextCursorAPI)
 	{
-		ToolsContextCursorAPI->ClearCursorOverride();		
+		ToolsContextCursorAPI->ClearCursorOverride();
 	}
 }
 
@@ -2696,6 +2794,43 @@ void UMeshTerrainMode::ExecuteRelaunchLastTool()
 	}
 }
 
+void UMeshTerrainMode::BeginSelectThenEditFlow(const FString& InNextToolIdentifier)
+{
+	UEditorInteractiveToolsContext* const ToolsContext = GetInteractiveToolsContext();
+
+	if (!ToolsContext || !ToolsContext->ToolManager)
+	{
+		return;
+	}
+
+	const FString SelectToolIdentifier(TEXT("BeginSelectModifiersTool"));
+
+	if (!ToolsContext->ToolManager->CanActivateTool(EToolSide::Left, SelectToolIdentifier))
+	{
+		return;
+	}
+
+	PendingEditToolIdentifier = InNextToolIdentifier;
+
+	ToolsContext->ToolManager->SelectActiveToolType(EToolSide::Left, SelectToolIdentifier);
+	ToolsContext->StartTool(SelectToolIdentifier);
+}
+
+bool UMeshTerrainMode::DoesToolAcceptCurrentSelection(const FString& InToolIdentifier, const EToolSide InToolSide)
+{
+	UEditorInteractiveToolsContext* const ToolsContext = GetInteractiveToolsContext();
+
+	if (!ToolsContext || !ToolsContext->ToolManager)
+	{
+		return false;
+	}
+
+	const TFunction<bool(UInteractiveToolManager*, EToolSide)>* const CanExecuteRule = ToolCanExecuteRules.Find(InToolIdentifier);
+
+	// A tool registered without a rule of its own is governed by CanActivateTool alone, which the caller checks.
+	return !CanExecuteRule || (*CanExecuteRule)(ToolsContext->ToolManager, InToolSide);
+}
+
 void UMeshTerrainMode::OnEscapeKey()
 {
 	if (GetDefault<UMeshTerrainModeCustomizationSettings>()->bEscapeAcceptsToolResult)
@@ -2914,6 +3049,13 @@ void UMeshTerrainMode::RegisterCustomTool(
 	constexpr EToolSide ToolSide = EToolSide::Left;
 	const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
 	UseToolsContext->ToolManager->RegisterToolType(ToolIdentifier, Builder);
+
+	// Remembered so the select-then-edit relaunch can apply the same rule the button applies.
+	if (CanExecuteAction)
+	{
+		ToolCanExecuteRules.Add(ToolIdentifier, CanExecuteAction);
+	}
+
 	CommandList->MapAction(UICommand,
 		FExecuteAction::CreateWeakLambda(UseToolsContext, [this, ToolIdentifier, UseToolsContext, ExecuteAction]
 		{
@@ -2921,7 +3063,7 @@ void UMeshTerrainMode::RegisterCustomTool(
 			{
 				UseToolsContext->StartTool(ToolIdentifier);
 			}
-			else
+			else if (UseToolsContext->ToolManager->HasAnyActiveTool())
 			{
 				// TODO : revisit this
 				((FMeshTerrainModeToolkit*)Toolkit.Get())->RebuildQuickSettingsWidget();

@@ -10,6 +10,7 @@
 #include "MeshTerrainModeStyle.h"
 #include "MeshTerrainMode.h"
 #include "Engine/World.h"
+#include "MeshPartitionSelectModifiersTool.h" // select-then-edit flow: auto-open the details panel
 
 #include "Modules/ModuleManager.h"
 #include "IDetailsView.h"
@@ -1693,6 +1694,14 @@ void FMeshTerrainModeToolkit::OnToolStarted(UInteractiveToolManager* Manager, UI
 	if (GizmoNumericalUIOverlayWidget.IsValid() && bShowNumericalUIOverlayWidget)
 	{
 		GetToolkitHost()->AddViewportOverlayWidget(GizmoNumericalUIOverlayWidget.ToSharedRef());
+	}
+
+	if (const UE::MeshPartition::USelectModifiersTool* SelectModifiersTool = Cast<UE::MeshPartition::USelectModifiersTool>(Tool))
+	{
+		if (!SelectModifiersTool->GetNextToolIdentifier().IsEmpty() && QuickSettingsWidget.IsValid())
+		{
+			QuickSettingsWidget->SetShowingDetailsView(true);
+		}
 	}
 
 	if (DetailsOverlayWidget.IsValid() && !SectionedDetailsView.IsValid())

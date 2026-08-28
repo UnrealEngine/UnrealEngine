@@ -13,6 +13,7 @@
 #include "UObject/Object.h"
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionChannelCollection.h"
+#include "MeshPartitionChannelPreview.h"
 #include "OrientedBoxTypes.h"
 
 #include "MeshPartitionModifierToolTarget.generated.h"
@@ -40,11 +41,12 @@ class FMeshData;
 * the mesh as it exists after the modifier is applied
 */
 UCLASS(Transient, MinimalAPI)
-class UModifierToolTarget : 
+class UModifierToolTarget :
 	public USceneComponentToolTarget,
 	public IDynamicMeshProvider,
 	public IMaterialProvider,
-	public IPhysicsDataSource
+	public IPhysicsDataSource,
+	public IMeshPartitionChannelPreviewProvider
 {
 	GENERATED_BODY()
 	
@@ -70,7 +72,9 @@ public:
 	// USceneComponentToolTarget
 	UE_API virtual void SetOwnerVisibility(bool bInVisible) const override;
 	
-	void ConfigurePreviewForRendering(UPrimitiveComponent* PrimitiveComponent) const;
+	// IMeshPartitionChannelPreviewProvider implementation
+	UE_API virtual void ConfigurePreviewForRendering(UPrimitiveComponent* PrimitiveComponent) const override;
+	UE_API virtual void UpdateChannelPreviewTexture(const Geometry::FDynamicMesh3& InPreviewMesh) override;
 
 	void UpdateRenderTextureForPreview(const Geometry::FDynamicMesh3& PreviewMesh);
 protected:
@@ -84,19 +88,11 @@ protected:
 	UPROPERTY()
 	mutable TArray<TWeakObjectPtr<MeshPartition::APreviewSection>> PreviewSections;
 
-	TArray<uint8> ChannelTable;
-	FVector2f ChannelTexcoordDesc;
-
 	UPROPERTY()
-	TObjectPtr<UTexture> ChannelTexture;
-	UPROPERTY()
-	TObjectPtr<UMaterialInstanceDynamic> MID;
+	FMeshPartitionChannelPreview ChannelPreview;
 
 	template <typename KeyType, typename ValueType>
 	using TWeakObjectPtrKeyMap = TMap<KeyType, ValueType, FDefaultSetAllocator, TWeakObjectPtrMapKeyFuncs<KeyType, ValueType>>;
-
-	/** Cached UV topology for fast texture updates during painting */
-	TOptional<MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology> CachedUVTopology;
 
 	mutable TWeakObjectPtrKeyMap<TWeakObjectPtr<MeshPartition::APreviewSection>, TWeakObjectPtr<AActor>> PreviewActors;
 
@@ -128,6 +124,12 @@ public:
 protected:
 	UE_API virtual TArray<Geometry::FOrientedBox3d> GetBounds() const override;
 	UE_API virtual TArray<MeshPartition::UModifierComponent*> GetModifiersToProcess() const override;
+
+private:
+	UE_API void RecordChannelsFromEarlierModifiers(const Geometry::FDynamicMesh3& InBuiltMesh);
+
+private:
+	TArray<FName> ChannelsFromEarlierModifiers;
 };
 
 // -------------------------------------------------------------------------------------------------------------------------

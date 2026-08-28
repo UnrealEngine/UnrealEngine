@@ -20,7 +20,8 @@ FCreateSubmode::FCreateSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 	{
 		Commands.BeginCreateMegaMeshRectangleTool,
 		Commands.BeginHeightmapImport,
-		Commands.BeginDrawSplineTool
+		Commands.BeginDrawSplineTool,
+		Commands.BeginSelectModifiersTool
 	};
 	if (bShowExperimentalTools)
 	{

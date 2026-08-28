@@ -474,6 +474,9 @@ void FMeshTerrainModeStyle::Initialize()
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightSculptTool.Small",	new IMAGE_PLUGIN_BRUSH("Icons/HeightSculpt_40x", Icon20x20));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginAddModifierTool",				new IMAGE_PLUGIN_BRUSH("Icons/Displace_40x", Icon40x40));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginAddModifierTool.Small",		new IMAGE_PLUGIN_BRUSH("Icons/Displace_40x", Icon20x20));
+		// Reuse the engine's main toolbar Selection mode icon (EditorStyle "LevelEditor.SelectMode").
+		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSelectModifiersTool",			new FSlateVectorImageBrush(StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Starship/MainToolbar/select.svg")), Icon40x40));
+		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSelectModifiersTool.Small",	new FSlateVectorImageBrush(StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Starship/MainToolbar/select.svg")), Icon20x20));
 
 		/** Icons for the Details View Tabs */
 		

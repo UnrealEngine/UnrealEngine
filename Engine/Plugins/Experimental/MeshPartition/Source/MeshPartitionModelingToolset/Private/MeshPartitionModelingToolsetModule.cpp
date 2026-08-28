@@ -15,6 +15,7 @@
 #include "MeshPartitionModelingToolsStyle.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionModifierToolTarget.h"
+#include "MeshPartitionMultiModifierToolTarget.h"
 #include "MeshPartitionMultiSectionToolTarget.h"
 #include "MeshPartitionSectionToolTarget.h"
 #include "MeshPartitionSplitTool.h"
@@ -176,6 +177,7 @@ bool FMegaMeshModelingToolsetModule::GetExtensionExtendedInfo(FModelingModeExten
 
 bool FMegaMeshModelingToolsetModule::GetExtensionToolTargets(TArray<TSubclassOf<UToolTargetFactory>>& OutToolTargetFactories)
 {
+	OutToolTargetFactories.Add(UMultiModifierToolTargetFactory::StaticClass());
 	OutToolTargetFactories.Add(UMultiSectionToolTargetFactory::StaticClass());
 	OutToolTargetFactories.Add(MeshPartition::USectionToolTargetFactory::StaticClass());
 	OutToolTargetFactories.Add(UMeshPartitionToolTargetFactory::StaticClass());

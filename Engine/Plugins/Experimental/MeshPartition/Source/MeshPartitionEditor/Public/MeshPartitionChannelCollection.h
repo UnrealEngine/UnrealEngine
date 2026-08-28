@@ -203,11 +203,11 @@ public:
 		TArray<int32>       Indices;
 		TArray<FVector2f>   UVs;
 		TArray<int32>       UVElementToVertexID;
-		int32               VertexCount;
+		int32               VertexCount = 0;
 
 		FSectionDomainMapping DomainMapping;
-		FUint32Vector2        RasterResolution;
-		FVector2f             TexcoordMetrics;
+		FUint32Vector2        RasterResolution = FUint32Vector2(0, 0);
+		FVector2f             TexcoordMetrics = FVector2f::ZeroVector;
 	};
 private:
 
