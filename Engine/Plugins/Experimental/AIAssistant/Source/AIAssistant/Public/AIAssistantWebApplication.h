@@ -39,6 +39,11 @@ namespace UE::AIAssistant
 	class FWebApplication : public TSharedFromThis<FWebApplication, ESPMode::ThreadSafe>
 	{
 	public:
+		static constexpr float DefaultToolCallBlockingWindowSeconds = 5.0f;
+		// Whether a tool call may be backgrounded when the EnableToolCallBackgrounding dev
+		// option is absent or unusable. Flip to true to make backgrounding the default.
+		static constexpr bool DefaultEnableToolCallBackgrounding = false;
+
 		// Load state of the AI Assistant URL.
 		enum class ELoadState
 		{
@@ -223,6 +228,20 @@ namespace UE::AIAssistant
 		virtual AIASSISTANT_API TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
 			const FToolCallContent& ToolCall, const FString& ConversationId);
 
+		// Answer a tool call that outlasted its blocking window. The tool keeps running.
+		void OnToolCallBackgrounded(
+			const FString& ToolName, const FString& ToolCallId, const FString& ConversationId);
+
+		// Report a finished tool call: its staging attribution, and either the answer or,
+		// when the call was already answered as backgrounded, the outcome as context.
+		void OnToolCallSettled(
+			TUniquePtr<IToolCallScope> Scope,
+			const FString& ToolName,
+			const FString& ToolCallId,
+			const FString& ConversationId,
+			const TValueOrError<FString, FString>& ToolResult,
+			bool bWasBackgrounded);
+
 
 	private:
 		// Handles deferring adding messages until a conversation is ready.
@@ -231,6 +250,12 @@ namespace UE::AIAssistant
 		const TFunction<TSharedPtr<FWebApi>()> CreateWebApi;
 		// Raw JSON string for dev options passed to the agent environment.
 		FString DevOptionsRawJson;
+		// Read from the EnableToolCallBackgrounding dev option at construction. Off by
+		// default: a tool call blocks until it finishes and is never answered early.
+		bool bEnableToolCallBackgrounding = DefaultEnableToolCallBackgrounding;
+		// Read from the ToolCallBlockingWindowSeconds dev option at construction. Unused
+		// while bEnableToolCallBackgrounding is false.
+		float ToolCallBlockingWindowSeconds = DefaultToolCallBlockingWindowSeconds;
 		FWebHostServices HostServices;
 		UE::FMutex InitializationMutex;
 		// Subscription to a cvar that controls the mode of the assistant.
