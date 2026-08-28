@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVAssetHelpers.h"
+#if WITH_EDITOR
+
+#include "Exporter/PVAssetHelpers.h"
 
 #include "Editor.h"
 #include "IAssetTools.h"
@@ -206,3 +208,5 @@ namespace PV::Utilities
 		return DoesPlatformSupportNanite(GMaxRHIShaderPlatform);
 	}
 }
+
+#endif // WITH_EDITOR

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if WITH_EDITOR
+
 #include "CoreMinimal.h"
 #include "NaniteAssemblyDataBuilder.h"
 
@@ -111,3 +113,5 @@ namespace PV::Export
 		TSet<FString> UsedCloneAssetNames;
 	};
 }
+
+#endif // WITH_EDITOR
