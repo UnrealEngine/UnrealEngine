@@ -20,12 +20,23 @@ struct FLLMTagInfoApple
 };
 
 DECLARE_LLM_MEMORY_STAT(TEXT("Objective-C"), STAT_ObjectiveCLLM, STATGROUP_LLMPlatform);
+DECLARE_LLM_MEMORY_STAT(TEXT("MallocZoneUE"), STAT_MallocZoneUnrealLLM, STATGROUP_LLMPlatform);
+DECLARE_LLM_MEMORY_STAT(TEXT("MallocZoneOS"), STAT_MallocZoneOSLLM, STATGROUP_LLMPlatform);
 
 // *** order must match ELLMTagApple enum ***
+// The Metal slots are placeholders, MetalLLM::Initialise registers them itself, they only keep the indexing positional.
 const FLLMTagInfoApple ELLMTagNamesApple[] =
 {
 	// csv name						// stat name								// summary stat name						// enum value
 	{ TEXT("Objective-C"),				GET_STATFNAME(STAT_ObjectiveCLLM),		NAME_None },									// ELLMTagApple::ObjectiveC
+	{ nullptr,							NAME_None,								NAME_None },									// ELLMTagApple::AppleMetalTagsStart
+	{ nullptr,							NAME_None,								NAME_None },									// AppleMetalTagsStart + 1
+	{ nullptr,							NAME_None,								NAME_None },									// AppleMetalTagsStart + 2
+	{ nullptr,							NAME_None,								NAME_None },									// AppleMetalTagsStart + 3
+	{ nullptr,							NAME_None,								NAME_None },									// AppleMetalTagsStart + 4
+	{ nullptr,							NAME_None,								NAME_None },									// ELLMTagApple::AppleMetalTagsEnd
+	{ TEXT("MallocZoneUE"),				GET_STATFNAME(STAT_MallocZoneUnrealLLM),NAME_None },									// ELLMTagApple::MallocZoneUE
+	{ TEXT("MallocZoneOS"),				GET_STATFNAME(STAT_MallocZoneOSLLM),	NAME_None },									// ELLMTagApple::MallocZoneOS
 };
 
 typedef id (*AllocWithZoneIMP)(id Obj, SEL Sel, struct _NSZone* Zone);
@@ -101,6 +112,10 @@ void AppleLLM::Initialise()
 	{
 		int32 Tag = (int32)ELLMTag::PlatformTagStart + Index;
 		const FLLMTagInfoApple& TagInfo = ELLMTagNamesApple[Index];
+		if (TagInfo.Name == nullptr)
+		{
+			continue;
+		}
 
 		FLowLevelMemTracker::Get().RegisterPlatformTag(Tag, TagInfo.Name, TagInfo.StatName, TagInfo.SummaryStatName);
 	}

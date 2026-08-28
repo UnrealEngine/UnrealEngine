@@ -18,6 +18,9 @@ enum class ELLMTagApple : LLM_TAG_TYPE
 	/* Reserved for Metal tags to be utlized in MetalLLM.h */
 	AppleMetalTagsStart,
 	AppleMetalTagsEnd = (LLM_TAG_TYPE)((LLM_TAG_TYPE)AppleMetalTagsStart + LLM_TAG_APPLE_NUM_METAL_TAGS_RESERVED),
+
+	MallocZoneUE,
+	MallocZoneOS,
 	
 	Count
 };

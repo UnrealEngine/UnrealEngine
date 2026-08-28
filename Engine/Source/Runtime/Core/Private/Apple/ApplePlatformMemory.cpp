@@ -8,6 +8,8 @@
 
 #include "Apple/AppleMemoryObject.h"
 
+#include "AppleMallocZoneOverride.h"
+
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
 #elif PLATFORM_IOS
@@ -220,6 +222,10 @@ void FApplePlatformMemory::Init()
 	FGenericPlatformMemory::Init();
     
 	LLM(AppleLLM::Initialise());
+
+#if APPLE_SUPPORT_MALLOC_ZONE_PROXY
+	LLM_IF_ENABLED(AppleMZO::InstallMallocZoneProxy());
+#endif // APPLE_SUPPORT_MALLOC_ZONE_PROXY
 
 #if PLATFORM_MAC
 	// Following Windows' lead on disabling program size. The default implementation
