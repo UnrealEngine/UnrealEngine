@@ -4,6 +4,7 @@
 
 #include "Mass/Commands.h"
 #include "Mass/EntityManager.h"
+#include "Mass/TestableEnsures.h"
 
 #if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
 #	define DEBUG_NAME(Name) , FName(TEXT(Name))
@@ -32,7 +33,13 @@ struct FMassCommandMakeRelation : public FMassBatchedEntityCommand
 
 	void Add(TConstArrayView<FMassEntityHandle> ChildEntities, TConstArrayView<FMassEntityHandle> ParentEntities)
 	{
-		ensure(ChildEntities.Num() != 0 && ParentEntities.Num() != 0);
+		if (!testableEnsureMsgf(ChildEntities.Num() != 0, "Got no children; both sides are required.")
+			|| !testableEnsureMsgf(ParentEntities.Num() != 0
+				, "Got %d children and no parents; both sides are required, and the parent-balancing loop below never terminates with zero parents."
+				, ChildEntities.Num()))
+		{
+			return;
+		}
 
 		Super::Add(ChildEntities);
 
