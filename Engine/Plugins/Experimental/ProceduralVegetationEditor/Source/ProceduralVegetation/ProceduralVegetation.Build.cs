@@ -41,6 +41,11 @@ namespace UnrealBuildTool.Rules
 					"ImageCore"
 				}
 			);
+
+			if (Target.bBuildEditor == true)
+			{
+				PrivateIncludePathModuleNames.Add("UnrealEd");
+			}
 		}
 	}
 }
