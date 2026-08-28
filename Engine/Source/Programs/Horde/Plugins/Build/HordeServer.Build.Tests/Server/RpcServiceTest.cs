@@ -197,7 +197,7 @@ namespace HordeServer.Tests.Server
 
 			// Create a second session (invalidates first)
 			RpcCreateSessionRequest createReq2 = new() { Id = new AgentId("MismatchAgent").ToString(), Capabilities = new RpcAgentCapabilities() };
-			await RpcService.CreateSession(createReq2, _adminContext);
+			RpcCreateSessionResponse createRes2 = await RpcService.CreateSession(createReq2, _adminContext);
 
 			// Try to update using stale session → should throw StructuredRpcException (count ≤ threshold)
 			ServerCallContext sessionContext = ServerCallContextStub.ForAdminWithAgentSessionId(staleSessionId);
@@ -208,7 +208,30 @@ namespace HordeServer.Tests.Server
 			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = createRes1.AgentId, SessionId = staleSessionId });
 			StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => call);
 			Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
-			Assert.IsTrue(ex.Message.Contains("has completed session", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual($"Rejected update from agent {createRes1.AgentId} for session {staleSessionId}: current session is {createRes2.SessionId}.", ex.Status.Detail);
+		}
+
+		[TestMethod]
+		public async Task UpdateSessionWithoutActiveSessionThrowsStructuredRpcExceptionAsync()
+		{
+			RpcCreateSessionRequest createReq = new() { Id = new AgentId("TerminatedSessionAgent").ToString(), Capabilities = new RpcAgentCapabilities() };
+			RpcCreateSessionResponse createRes = await RpcService.CreateSession(createReq, _adminContext);
+
+			IAgent? agent = await AgentService.GetAgentAsync(new AgentId(createRes.AgentId));
+			Assert.IsNotNull(agent);
+			agent = await agent.TryTerminateSessionAsync();
+			Assert.IsNotNull(agent);
+			Assert.IsNull(agent.SessionId);
+
+			ServerCallContext sessionContext = ServerCallContextStub.ForAdminWithAgentSessionId(createRes.SessionId);
+			TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream = new(sessionContext);
+			TestServerStreamWriter<RpcUpdateSessionResponse> responseStream = new(sessionContext);
+			Task call = RpcService.UpdateSession(requestStream, responseStream, sessionContext);
+
+			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = createRes.AgentId, SessionId = createRes.SessionId });
+			StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => call);
+			Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
+			Assert.AreEqual($"Rejected update from agent {createRes.AgentId} for session {createRes.SessionId}: no active session; agent must create a new session.", ex.Status.Detail);
 		}
 
 		[TestMethod]
