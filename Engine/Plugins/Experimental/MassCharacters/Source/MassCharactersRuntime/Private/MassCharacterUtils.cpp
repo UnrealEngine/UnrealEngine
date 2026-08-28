@@ -14,6 +14,7 @@ namespace UE::MassCharacters
 {
 	struct FUnifiedBoneMapConversionData
 	{
+		TObjectPtr<USkeletalMesh> Mesh;
 		FSkeletalMeshRenderData* RenderData = nullptr;
 		TArray<FBoneIndexType> UnifiedMap;
 		TArray<uint16> MeshToUnifiedMap;
@@ -70,6 +71,7 @@ namespace UE::MassCharacters
 			// Create an entry but don't generate the maps yet.
 			// All of the maps will be built together in a separate loop to maximize latency between the last mesh to call BeginReleaseResources above and FlushRenderingCommands below.
 			FUnifiedBoneMapConversionData& MeshData = MeshDatas.Emplace_GetRef();
+			MeshData.Mesh = Mesh;
 			MeshData.RenderData = RenderData;
 			MeshData.NumMeshBones = Mesh->GetRefSkeleton().GetNum();
 		}
@@ -176,5 +178,22 @@ namespace UE::MassCharacters
 		}
 
 		UE_LOGF(LogMassCharacters, Verbose, "Converted %d/%d SkeletalMesh assets to unified bone maps", MeshDatas.Num(), Meshes.Num());
+
+		// All existing components with any of the converted meshes needs to have render state recreated, otherwise
+		// FSkeletalMeshObjectLOD::UnifiedBoneBuffer will be out of sync with FSkeletalMeshRenderData::HasUnifiedBoneMap
+		for (TObjectIterator<USkinnedMeshComponent> It; It; ++It)
+		{
+			TObjectPtr<USkeletalMesh> SkeletalMeshAsset = Cast<USkeletalMesh>(It->GetSkinnedAsset());
+			bool bMatchMesh = MeshDatas.ContainsByPredicate(
+				[SkeletalMeshAsset](const FUnifiedBoneMapConversionData& MeshData)
+				{
+					return MeshData.Mesh == SkeletalMeshAsset;
+				});
+
+			if (bMatchMesh)
+			{
+				It->MarkRenderStateDirty();
+			}
+		}
 	}
 }
