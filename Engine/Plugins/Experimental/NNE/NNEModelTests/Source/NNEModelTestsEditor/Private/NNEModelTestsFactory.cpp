@@ -7,11 +7,14 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AutomatedAssetImportData.h"
 #include "Editor.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "NNEModelData.h"
 #include "NNEModelTests.h"
 #include "NNEModelTestsModule.h"
+#include "ObjectTools.h"
 #include "Subsystems/ImportSubsystem.h"
+#include "UObject/NameTypes.h"
 #include "UObject/UObjectGlobals.h"
 
 DEFINE_LOG_CATEGORY(LogNNEModelTestsFactory);
@@ -81,9 +84,9 @@ UObject* UNNEModelTestsFactory::FactoryCreateFile(UClass* InClass, UObject* InPa
 			else
 			{
 				FString BaseName = FPaths::GetBaseFilename(*Task->Filename);
-				AssetTools.SanitizeName(BaseName);
+				BaseName = ObjectTools::SanitizeObjectName(BaseName);
 
-				const FString PackageName = DestinationPath + BaseName;
+				const FString PackageName = ObjectTools::SanitizeInvalidChars(FPaths::Combine(*DestinationPath, *BaseName), INVALID_LONGPACKAGE_CHARACTERS);
 				const FString ObjectName = PackageName + TEXT(".") + BaseName;
 
 				if (FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(ObjectName); AssetData.IsValid())
