@@ -105,11 +105,14 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 		inja::json JsonVariables = inja::json::array();
 		const TArray<FRigVMGraphVariableDescription> Variables = EditorAsset->GetAssetVariables();
 		const int32 MemoryTypeIndex = (int32)ERigVMMemoryType::External;
+		PromotedVariableArgumentNames.Reset();
+		PromotedVariableArgumentNames.Reserve(Variables.Num());
 		for (int32 VariableIndex = 0; VariableIndex < Variables.Num(); VariableIndex++)
 		{
 			const FRigVMGraphVariableDescription& Variable = Variables[VariableIndex];
 			JsonVariables.push_back(ToJson(Variable));
 			PropertyMap.Add({MemoryTypeIndex, VariableIndex}, VariableIndex);
+			PromotedVariableArgumentNames.Add(GetPromotedVariableArgumentName(Variable.Name));
 		}
 
 		Json["Variables"] = JsonVariables;
@@ -204,11 +207,11 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 
 			for (FRigVMMemoryStorageStruct* MemoryStruct : MemoryStructsFor2DArrays)
 			{
+				// A memory storage with no properties never initializes its bag, so null means empty here.
 				const UPropertyBag* PropertyBag = MemoryStruct->GetPropertyBagStruct();
-				if (!ensureMsgf(PropertyBag, TEXT("FRigVMCodeConverter: Invalid VM - PropertyBag is null. Cannot nativize.")))
+				if (PropertyBag == nullptr)
 				{
-					bHasError = true;
-					return;
+					continue;
 				}
 				const TConstArrayView<FPropertyBagPropertyDesc> Descriptions = PropertyBag->GetPropertyDescs();
 				for (const FPropertyBagPropertyDesc& Description : Descriptions)
@@ -618,7 +621,83 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 		}
 
 		// ------------------------------------------------------------------
-		// Emit callable JSON objects with the six new extraction metadata fields.
+		// Pre-pass 4: Collect the external variables each callable has to take
+		// as arguments. An extracted callable is emitted as a standalone unit
+		// with no Context, so it cannot reach Context.Variables the way
+		// per-asset code does - the variable has to be handed in.
+		// ------------------------------------------------------------------
+		PromotedVariablesPerCallable.Reset();
+		PromotedVariablesPerCallable.SetNum(NumCallables);
+
+		for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
+		{
+			const FRigVMCallableInfo* Callable = ByteCode->GetCallable(CallableIndex);
+			for (int32 InstIdx = Callable->FirstInstruction; InstIdx <= Callable->LastInstruction; InstIdx++)
+			{
+				const FRigVMOperandArray Operands = ByteCode->GetOperandsForOp(Instructions[InstIdx]);
+				for (const FRigVMOperand& Operand : Operands)
+				{
+					if (Operand.GetMemoryType() == ERigVMMemoryType::External)
+					{
+						PromotedVariablesPerCallable[CallableIndex].AddUnique(Operand.GetRegisterIndex());
+					}
+				}
+			}
+		}
+
+		// A caller has to supply whatever its callees need, so the direct uses travel up
+		// the invoke graph. Callable indices are not ordered callees-first, so a single
+		// pass can miss a variable that only reaches a caller via a higher-indexed
+		// callee - iterate until a pass adds nothing.
+		bool bPromotedChanged = true;
+		while (bPromotedChanged)
+		{
+			bPromotedChanged = false;
+			for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
+			{
+				TArray<int32>& PromotedVariables = PromotedVariablesPerCallable[CallableIndex];
+				const int32 NumPromotedBefore = PromotedVariables.Num();
+
+				for (const int32 InnerIndex : InnerCallables[CallableIndex])
+				{
+					// Reading and writing one set would alias; a self-invoke adds nothing anyway.
+					if (InnerIndex == CallableIndex)
+					{
+						continue;
+					}
+
+					for (const int32 VariableIndex : PromotedVariablesPerCallable[InnerIndex])
+					{
+						PromotedVariables.AddUnique(VariableIndex);
+					}
+				}
+
+				if (PromotedVariables.Num() != NumPromotedBefore)
+				{
+					bPromotedChanged = true;
+				}
+			}
+		}
+
+		// A callable that stays inline is emitted where Context.Variables is in scope, so
+		// it promotes nothing. Dropping those sets leaves every remaining entry meaning
+		// exactly "an argument this callable receives", which is what the operand
+		// conversion and the templates both read it as.
+		for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
+		{
+			if (!IsExtracted[CallableIndex])
+			{
+				PromotedVariablesPerCallable[CallableIndex].Reset();
+				continue;
+			}
+
+			// Argument order fixes the generated struct layout, so it must not depend
+			// on the order the fixed point happened to converge in.
+			PromotedVariablesPerCallable[CallableIndex].Sort();
+		}
+
+		// ------------------------------------------------------------------
+		// Emit callable JSON objects with the seven new extraction metadata fields.
 		// ------------------------------------------------------------------
 		const int32 RigVMObjectVersion = static_cast<int32>(FRigVMObjectVersion::LatestVersion);
 
@@ -647,6 +726,34 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 
 			// 6. RigVMObjectVersion (int32) — current schema version at generation time
 			JsonCallable["RigVMObjectVersion"] = RigVMObjectVersion;
+
+			// 7. PromotedVariables (array) - external variables handed in as arguments. Carries
+			// the variable's own fields too, so a callsite emitted inside an inline loop can
+			// reach them without indexing back into Variables.
+			inja::json JsonPromotedVariables = inja::json::array();
+			for (const int32 VariableIndex : PromotedVariablesPerCallable[CallableIndex])
+			{
+				if (!PromotedVariableArgumentNames.IsValidIndex(VariableIndex))
+				{
+					UE_LOGF(LogRigVMDeveloper, Warning,
+						"Callable '%ls' references external variable index %d, which the asset does not declare.",
+						*UniqueShortNames[CallableIndex], VariableIndex);
+					continue;
+				}
+
+				// Copied from the emitted description so an argument can never disagree with
+				// the Variables entry the per-asset code reads for the same variable.
+				const inja::json& JsonVariable = Json["Variables"][VariableIndex];
+
+				inja::json JsonPromotedVariable = inja::json::object();
+				JsonPromotedVariable["VariableIndex"] = VariableIndex;
+				JsonPromotedVariable["Name"] = ToJson(PromotedVariableArgumentNames[VariableIndex]);
+				JsonPromotedVariable["VariableName"] = JsonVariable["Name"];
+				JsonPromotedVariable["OriginalName"] = JsonVariable["OriginalName"];
+				JsonPromotedVariable["NativeType"] = JsonVariable["NativeType"];
+				JsonPromotedVariables.push_back(JsonPromotedVariable);
+			}
+			JsonCallable["PromotedVariables"] = JsonPromotedVariables;
 
 			JsonCallables.push_back(JsonCallable);
 		}
@@ -1360,14 +1467,11 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMMemoryStorageStruct& InMemory
 	inja::json JsonPropertyOrder = inja::json::array();
 	const int32 MemoryTypeIndex = (int32)InMemoryStorageStruct.GetMemoryType();
 
+	// A memory storage with no properties never initializes its bag, so null means empty, not broken.
+	// An empty memory still has to emit its object, or the templates read a null where they expect arrays.
 	const UPropertyBag* PropertyBag = InMemoryStorageStruct.GetPropertyBagStruct();
-	if (!ensureMsgf(PropertyBag, TEXT("FRigVMCodeConverter: Invalid VM - PropertyBag is null. Cannot nativize.")))
-	{
-		bHasError = true;
-		return nullptr;
-	}
-
-	const TConstArrayView<FPropertyBagPropertyDesc> Descriptions = PropertyBag->GetPropertyDescs();
+	const TConstArrayView<FPropertyBagPropertyDesc> Descriptions =
+		PropertyBag ? PropertyBag->GetPropertyDescs() : TConstArrayView<FPropertyBagPropertyDesc>();
 
 	TArray<TTuple<int32,const FProperty*>> PropertiesBySize;
 	PropertiesBySize.Reserve(Descriptions.Num());
@@ -1510,13 +1614,74 @@ inja::json FRigVMCodeConverter::ToJson(ERigVMPinDirection InDirection, const FPr
 	return JsonDescription;
 }
 
+const FString* FRigVMCodeConverter::FindPromotedVariableArgumentName(const FRigVMOperand& InOperand, int32 InInstructionIndex) const
+{
+	if (InOperand.GetMemoryType() != ERigVMMemoryType::External)
+	{
+		return nullptr;
+	}
+
+	if (!CallableIndexPerInstruction.IsValidIndex(InInstructionIndex))
+	{
+		UE_LOGF(LogRigVMDeveloper, Warning,
+			"Promoted variable lookup missed: no instruction context (index %d, valid range 0..%d), register %d.",
+			InInstructionIndex, CallableIndexPerInstruction.Num() - 1, InOperand.GetRegisterIndex());
+		return nullptr;
+	}
+
+	const int32 CallableIndex = CallableIndexPerInstruction[InInstructionIndex];
+	const int32 VariableIndex = InOperand.GetRegisterIndex();
+	if (!PromotedVariablesPerCallable.IsValidIndex(CallableIndex) ||
+		!PromotedVariablesPerCallable[CallableIndex].Contains(VariableIndex))
+	{
+		// Diagnostic. An inline callable promotes nothing and reaches its variables through the
+		// context, so a miss there is routine - hence Verbose. A miss against no callable at all,
+		// or against one that did promote, is what emits SHARED_FN_EXTERNAL_VAR_NOT_PROMOTED___.
+		const bool bCallableIsValid = PromotedVariablesPerCallable.IsValidIndex(CallableIndex);
+		const int32 NumPromoted = bCallableIsValid ? PromotedVariablesPerCallable[CallableIndex].Num() : 0;
+
+		FString PromotedList;
+		if (bCallableIsValid)
+		{
+			for (const int32 PromotedIndex : PromotedVariablesPerCallable[CallableIndex])
+			{
+				PromotedList += FString::Printf(TEXT("%d "), PromotedIndex);
+			}
+		}
+
+		if (!bCallableIsValid || NumPromoted > 0)
+		{
+			UE_LOGF(LogRigVMDeveloper, Warning,
+				"Promoted variable lookup missed: instruction %d, callable %d, register %d, promoted set { %ls}.",
+				InInstructionIndex, CallableIndex, VariableIndex, *PromotedList);
+		}
+		else
+		{
+			UE_LOGF(LogRigVMDeveloper, Verbose,
+				"Promoted variable lookup missed: instruction %d, callable %d, register %d, promoted set { %ls}.",
+				InInstructionIndex, CallableIndex, VariableIndex, *PromotedList);
+		}
+
+		return nullptr;
+	}
+
+	return PromotedVariableArgumentNames.IsValidIndex(VariableIndex) ? &PromotedVariableArgumentNames[VariableIndex] : nullptr;
+}
+
 inja::json FRigVMCodeConverter::ToJson(const FRigVMOperand& InOperand, const ERigVMPinDirection& InDirection, int32 InInstructionIndex)
 {
 	inja::json JsonOperand = inja::json::object();
 	JsonOperand["Type"] = ToJson<ERigVMMemoryType>((int64)InOperand.GetMemoryType());;
 	JsonOperand["NativeType"] = ToJson(SanitizeNativeType(GetNativeTypeForOperand(InOperand, InInstructionIndex)));
 	const int32 MemoryTypeIndex = (int32)InOperand.GetMemoryType();
-	if (const int32* RemappedRegisterIndex = PropertyMap.Find({MemoryTypeIndex, InOperand.GetRegisterIndex()}))
+	// Promotion is tested first because an external variable is also in PropertyMap: reaching it
+	// through there yields the variable itself, which an extracted callable has no Context to read.
+	// Only this branch turns it into the argument the callable is handed.
+	if (const FString* PromotedArgumentName = FindPromotedVariableArgumentName(InOperand, InInstructionIndex))
+	{
+		JsonOperand["CallableArgumentName"] = ToJson(*PromotedArgumentName);
+	}
+	else if (const int32* RemappedRegisterIndex = PropertyMap.Find({MemoryTypeIndex, InOperand.GetRegisterIndex()}))
 	{
 		JsonOperand["Property"] = *RemappedRegisterIndex;
 	}
@@ -1816,6 +1981,12 @@ FString FRigVMCodeConverter::SanitizeName(const FString& InString)
 		Result.LeftChopInline(1);
 	}
 	return Result;
+}
+
+FString FRigVMCodeConverter::GetPromotedVariableArgumentName(const FName& InVariableName)
+{
+	// Prefixed so a promoted variable can never collide with one of the callable's own arguments.
+	return TEXT("Nativized_Variable_") + SanitizeName(InVariableName.ToString());
 }
 
 FString FRigVMCodeConverter::SanitizeNativeType(const FString& InString) const
