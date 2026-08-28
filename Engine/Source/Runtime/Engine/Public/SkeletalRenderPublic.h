@@ -365,6 +365,29 @@ public:
 	 * @param MaterialIdx - index of the material section to check
 	 */
 	bool IsMaterialHidden(int32 InLODIndex,int32 MaterialIdx) const;
+
+	/**
+	 * Determine if a render section is hidden, resolving FSkeletalMeshLODInfo::LODMaterialMap internally.
+	 * Prefer this over IsMaterialHidden() when starting from a section index: USkinnedMeshComponent::ShowMaterialSection
+	 * applies the remap before writing HiddenMaterials, so a reader that skips it tests the wrong slot at a dropped LOD.
+	 *
+	 * @param InLODIndex - LOD entry to get hidden material flags for
+	 * @param SectionIndex - index of the render section to check
+	 */
+	bool IsSectionHidden(int32 InLODIndex, int32 SectionIndex) const;
+
+	/**
+	 * Determine whether a render section should be present in this component's ray tracing geometry.
+	 * Shared by every skinning path so they cannot drift apart on what makes a segment traceable.
+	 *
+	 * @param InLODIndex - LOD entry the section belongs to
+	 * @param SectionIndex - index of the render section to check
+	 * @param Section - the render section itself
+	 */
+	bool IsSectionVisibleInRayTracing(int32 InLODIndex, int32 SectionIndex, const FSkelMeshRenderSection& Section) const
+	{
+		return !IsSectionHidden(InLODIndex, SectionIndex) && Section.IsValid() && Section.bVisibleInRayTracing;
+	}
 	
 	/**
 	 * Initialize the array of LODInfo based on the settings of the current skel mesh component
@@ -417,6 +440,9 @@ public:
 	{
 		/** Hidden Material Section Flags for rendering - That is Material Index, not Section Index  */
 		TArray<bool>	HiddenMaterials;
+
+		/** Material index per render section, with FSkeletalMeshLODInfo::LODMaterialMap already applied. */
+		TArray<int32>	SectionMaterialIndices;
 
 		/** The bounding sphere's screen size ratio threshold for this LOD, duplicated from the corresponding FSkeletalMeshLODInfo entry */
 		FPerPlatformFloat ScreenSize;

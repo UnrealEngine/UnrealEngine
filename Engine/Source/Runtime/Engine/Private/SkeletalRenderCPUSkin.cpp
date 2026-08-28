@@ -98,9 +98,87 @@ void FSkeletalMeshObjectCPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 		{
 			const FSkelMeshComponentLODInfo* CompLODInfo = InMeshDesc.LODInfo.IsValidIndex(LODIndex) ?  &InMeshDesc.LODInfo[LODIndex] : nullptr;
 			SkelLOD.InitResources(CompLODInfo);
+
+#if RHI_RAYTRACING
+			InitRayTracingGeometry(SkelLOD);
+#endif // RHI_RAYTRACING
 		}
 	}
 }
+
+#if RHI_RAYTRACING
+
+void FSkeletalMeshObjectCPUSkin::InitRayTracingGeometry(FSkeletalMeshObjectLOD& SkelLOD)
+{
+	if (!IsRayTracingEnabled() || !SkeletalMeshRenderData->bSupportRayTracing)
+	{
+		return;
+	}
+
+	const int32 LODIndex = SkelLOD.LODIndex;
+	check(SkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex));
+
+	FSkeletalMeshLODRenderData& LODModel = SkeletalMeshRenderData->LODRenderData[LODIndex];
+	FBufferRHIRef VertexBufferRHI = LODModel.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI;
+	FBufferRHIRef IndexBufferRHI = LODModel.MultiSizeIndexContainer.GetIndexBuffer()->IndexBufferRHI;
+	uint32 IndexBufferStride = LODModel.MultiSizeIndexContainer.GetDataTypeSize();
+	uint32 VertexBufferNumVertices = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+	uint32 VertexBufferStride = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetStride();
+
+	TBitArray<> SectionVisibleInRayTracing;
+	SectionVisibleInRayTracing.Reserve(LODModel.RenderSections.Num());
+
+	uint32 TrianglesCount = 0;
+	for (int32 SectionIndex = 0; SectionIndex < LODModel.RenderSections.Num(); SectionIndex++)
+	{
+		const FSkelMeshRenderSection& Section = LODModel.RenderSections[SectionIndex];
+		TrianglesCount += Section.NumTriangles;
+		SectionVisibleInRayTracing.Add(IsSectionVisibleInRayTracing(LODIndex, SectionIndex, Section));
+	}
+
+	FRayTracingGeometry* RayTracingGeometry = &SkelLOD.RayTracingGeometry;
+	TArray<FSkelMeshRenderSection>* RenderSections = &LODModel.RenderSections;
+	ENQUEUE_RENDER_COMMAND(InitSkeletalRenderCPUSkinRayTracingGeometry)(UE::RenderCommandPipe::SkeletalMesh,
+		[RayTracingGeometry, VertexBufferRHI, IndexBufferRHI, IndexBufferStride, VertexBufferNumVertices, VertexBufferStride, TrianglesCount, RenderSections, SectionVisibleInRayTracing = MoveTemp(SectionVisibleInRayTracing), &SourceGeometry = LODModel.SourceRayTracingGeometry](FRHICommandListBase& RHICmdList)
+		{
+			FRayTracingGeometryInitializer Initializer;
+			static const FName DebugName("FSkeletalMeshObjectCPUSkin");
+			static int32 DebugNumber = 0;
+			Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
+			Initializer.IndexBuffer = IndexBufferRHI;
+			Initializer.IndexBufferStride = IndexBufferStride;
+			Initializer.TotalPrimitiveCount = TrianglesCount;
+			Initializer.GeometryType = RTGT_Triangles;
+			Initializer.bFastBuild = true;
+
+			TArray<FRayTracingGeometrySegment> GeometrySections;
+			GeometrySections.Reserve(RenderSections->Num());
+
+			for (int32 SectionIndex = 0; SectionIndex < RenderSections->Num(); SectionIndex++)
+			{
+				const FSkelMeshRenderSection& Section = (*RenderSections)[SectionIndex];
+
+				FRayTracingGeometrySegment Segment;
+				Segment.VertexBuffer = VertexBufferRHI;
+				Segment.VertexBufferStride = VertexBufferStride;
+				Segment.VertexBufferOffset = 0;
+				Segment.VertexBufferElementType = VET_Float3;
+				Segment.MaxVertices = VertexBufferNumVertices;
+				Segment.FirstPrimitive = Section.BaseIndex / 3;
+				Segment.NumPrimitives = Section.NumTriangles;
+				Segment.bEnabled = SectionVisibleInRayTracing[SectionIndex];
+				GeometrySections.Add(Segment);
+			}
+			Initializer.Segments = GeometrySections;
+			Initializer.SourceGeometry = SourceGeometry.GetRHI();
+
+			RayTracingGeometry->SetInitializer(Initializer);
+			RayTracingGeometry->InitResource(RHICmdList);
+		}
+	);
+}
+
+#endif // RHI_RAYTRACING
 
 
 void FSkeletalMeshObjectCPUSkin::ReleaseResources()
@@ -361,65 +439,6 @@ void FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectLOD::InitResources(const FSk
 			VertexFactoryPtr->SetData(RHICmdList, Data);
 			VertexFactoryPtr->InitResource(RHICmdList);
 		});
-
-#if RHI_RAYTRACING
-	if (IsRayTracingEnabled() && SkelMeshRenderData->bSupportRayTracing)
-	{
-		check(SkelMeshRenderData);
-		check(SkelMeshRenderData->LODRenderData.IsValidIndex(LODIndex));
-		FSkeletalMeshLODRenderData& LODModel = SkelMeshRenderData->LODRenderData[LODIndex];
-		FBufferRHIRef VertexBufferRHI = LODModel.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI;
-		FBufferRHIRef IndexBufferRHI = LODModel.MultiSizeIndexContainer.GetIndexBuffer()->IndexBufferRHI;
-		uint32 IndexBufferStride = LODModel.MultiSizeIndexContainer.GetDataTypeSize();
-		uint32 VertexBufferNumVertices = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
-		uint32 VertexBufferStride = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetStride();
-
-		uint32 TrianglesCount = 0;
-		for (int32 SectionIndex = 0; SectionIndex < LODModel.RenderSections.Num(); SectionIndex++)
-		{
-			const FSkelMeshRenderSection& Section = LODModel.RenderSections[SectionIndex];
-			TrianglesCount += Section.NumTriangles;
-		}
-
-		TArray<FSkelMeshRenderSection>* RenderSections = &LODModel.RenderSections;
-		ENQUEUE_RENDER_COMMAND(InitSkeletalRenderCPUSkinRayTracingGeometry)(UE::RenderCommandPipe::SkeletalMesh,
-			[this, VertexBufferRHI, IndexBufferRHI, IndexBufferStride, VertexBufferNumVertices, VertexBufferStride, TrianglesCount, RenderSections, &SourceGeometry = LODModel.SourceRayTracingGeometry](FRHICommandListBase& RHICmdList)
-			{
-				FRayTracingGeometryInitializer Initializer;
-				static const FName DebugName("FSkeletalMeshObjectCPUSkin");
-				static int32 DebugNumber = 0;
-				Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
-				Initializer.IndexBuffer = IndexBufferRHI;
-				Initializer.IndexBufferStride = IndexBufferStride;
-				Initializer.TotalPrimitiveCount = TrianglesCount;
-				Initializer.GeometryType = RTGT_Triangles;
-				Initializer.bFastBuild = true;
-
-				TArray<FRayTracingGeometrySegment> GeometrySections;
-				GeometrySections.Reserve(RenderSections->Num());
-
-				for (const FSkelMeshRenderSection& Section : *RenderSections)
-				{
-					FRayTracingGeometrySegment Segment;
-					Segment.VertexBuffer = VertexBufferRHI;
-					Segment.VertexBufferStride = VertexBufferStride;
-					Segment.VertexBufferOffset = 0;
-					Segment.VertexBufferElementType = VET_Float3;
-					Segment.MaxVertices = VertexBufferNumVertices;
-					Segment.FirstPrimitive = Section.BaseIndex / 3;
-					Segment.NumPrimitives = Section.NumTriangles;
-					Segment.bEnabled = !Section.bDisabled && Section.bVisibleInRayTracing;
-					GeometrySections.Add(Segment);
-				}
-				Initializer.Segments = GeometrySections;
-				Initializer.SourceGeometry = SourceGeometry.GetRHI();
-
-				RayTracingGeometry.SetInitializer(Initializer);
-				RayTracingGeometry.InitResource(RHICmdList);
-			}
-		);
-	}
-#endif // RHI_RAYTRACING
 
 	bResourcesInitialized = true;
 }

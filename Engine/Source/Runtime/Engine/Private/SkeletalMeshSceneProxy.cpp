@@ -1396,33 +1396,8 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		return;
 	}
 
-	const uint32 VertexBufferNumVertices = LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
-	const uint32 VertexBufferStride = LODData.StaticVertexBuffers.PositionVertexBuffer.GetStride();
-
 	if (bAnySegmentUsesWorldPositionOffset && bVFsSupportRayTracingDynamicGeometry)
 	{
-		TArray<FRayTracingGeometrySegment> GeometrySections;
-		GeometrySections.Reserve(LODData.RenderSections.Num());
-
-		for (FSkeletalMeshSectionIter Iter(LODIndex, *MeshObject, LODData, LODSection, bIgnorePreviewFilter); Iter; ++Iter)
-		{
-			const FSkelMeshRenderSection& Section = Iter.GetSection();
-			const FSectionElementInfo& SectionElementInfo = Iter.GetSectionElementInfo();
-
-			FRayTracingGeometrySegment Segment;
-			Segment.VertexBufferStride = VertexBufferStride;
-			Segment.MaxVertices = VertexBufferNumVertices;
-			Segment.FirstPrimitive = Section.BaseIndex / 3;
-			Segment.NumPrimitives = Section.NumTriangles;
-			Segment.bEnabled = !MeshObject->IsMaterialHidden(LODIndex, SectionElementInfo.UseMaterialIndex) && !Section.bDisabled && Section.bVisibleInRayTracing;
-			GeometrySections.Add(Segment);
-		}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// TODO: Shouldn't directly modify FRayTracingGeometry initializer
-		RayTracingGeometry->Initializer.Segments = GeometrySections;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		FRayTracingDynamicGeometryUpdateParams UpdateParams;
 		UpdateParams.MeshBatchesView = CollectorMeshBatches;
 		UpdateParams.bUsingIndirectDraw = false;

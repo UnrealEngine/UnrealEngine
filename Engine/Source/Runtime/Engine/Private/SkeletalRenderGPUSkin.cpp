@@ -1336,8 +1336,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 				Segment.FirstPrimitive = Section.BaseIndex / 3;
 				Segment.NumPrimitives = Section.NumTriangles;
 
-				// TODO: If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
-				Segment.bEnabled = !MeshObject->IsMaterialHidden(LODIndex, Section.MaterialIndex) && Section.IsValid() && Section.bVisibleInRayTracing;
+				Segment.bEnabled = MeshObject->IsSectionVisibleInRayTracing(LODIndex, SectionIndex, Section);
 
 				PatchSegmentVertexBuffer(Segment);
 

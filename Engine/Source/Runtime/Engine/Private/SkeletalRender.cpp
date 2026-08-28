@@ -262,6 +262,25 @@ bool FSkeletalMeshObject::IsMaterialHidden(int32 InLODIndex,int32 MaterialIdx) c
 	check(LODInfo.IsValidIndex(InLODIndex));
 	return LODInfo[InLODIndex].HiddenMaterials.IsValidIndex(MaterialIdx) && LODInfo[InLODIndex].HiddenMaterials[MaterialIdx];
 }
+
+/**
+ * Determine if a render section is hidden
+ *
+ * @param InLODIndex - LOD entry to get hidden material flags for
+ * @param SectionIndex - index of the render section to check
+ */
+bool FSkeletalMeshObject::IsSectionHidden(int32 InLODIndex, int32 SectionIndex) const
+{
+	// LODInfo is sized from USkinnedAsset::GetLODNum() (source models) while callers index by render data LOD, so an
+	// out of range LOD is possible rather than a programming error. Treat anything we cannot resolve as not hidden.
+	if (!LODInfo.IsValidIndex(InLODIndex) || !LODInfo[InLODIndex].SectionMaterialIndices.IsValidIndex(SectionIndex))
+	{
+		return false;
+	}
+
+	return IsMaterialHidden(InLODIndex, LODInfo[InLODIndex].SectionMaterialIndices[SectionIndex]);
+}
+
 /**
  * Initialize the array of LODInfo based on the settings of the current skel mesh component
  */
@@ -282,6 +301,26 @@ void FSkeletalMeshObject::InitLODInfos(const TArrayView<const FSkelMeshComponent
 		{
 			const FSkelMeshComponentLODInfo &Info = InComponentLODInfo[Idx];
 			MeshObjectLODInfo.HiddenMaterials = Info.HiddenMaterials;
+		}
+
+		if (const FSkeletalMeshRenderData* SkinnedAssetRenderData = InSkinnedAsset->GetResourceForRendering())
+		{
+			if (SkinnedAssetRenderData->LODRenderData.IsValidIndex(Idx))
+			{
+				const TArray<FSkelMeshRenderSection>& RenderSections = SkinnedAssetRenderData->LODRenderData[Idx].RenderSections;
+
+				MeshObjectLODInfo.SectionMaterialIndices.Reset(RenderSections.Num());
+				for (int32 SectionIndex = 0; SectionIndex < RenderSections.Num(); ++SectionIndex)
+				{
+					int32 UseMaterialIndex = RenderSections[SectionIndex].MaterialIndex;
+					if (MeshLODInfo.LODMaterialMap.IsValidIndex(SectionIndex) && MeshLODInfo.LODMaterialMap[SectionIndex] != INDEX_NONE)
+					{
+						UseMaterialIndex = FMath::Clamp(MeshLODInfo.LODMaterialMap[SectionIndex], 0, InSkinnedAsset->GetNumMaterials());
+					}
+
+					MeshObjectLODInfo.SectionMaterialIndices.Add(UseMaterialIndex);
+				}
+			}
 		}
 
 #if RHI_ENABLE_RESOURCE_INFO

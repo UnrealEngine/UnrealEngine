@@ -218,6 +218,10 @@ private:
 		void UpdateSkinWeights(const FSkelMeshComponentLODInfo* CompLODInfo);
 	};
 
+#if RHI_RAYTRACING
+	void InitRayTracingGeometry(FSkeletalMeshObjectLOD& SkelLOD);
+#endif // RHI_RAYTRACING
+
 	/** Render data for each LOD */
 	TArray<FSkeletalMeshObjectLOD> LODs;
 
