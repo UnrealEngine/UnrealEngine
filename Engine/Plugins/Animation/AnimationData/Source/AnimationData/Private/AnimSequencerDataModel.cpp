@@ -130,14 +130,14 @@ USkeleton* UAnimationSequencerDataModel::GetSkeleton() const
 	return Skeleton;
 }
 
-void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton, bool bInElementsOnly) const
+void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton) const
 {
 	if (FKControlRig && Skeleton)
 	{
 		FScopeLock Lock(&EvaluationLock);
-
+	
 		UFKControlRig::FRigElementInitializationOptions InitOptions;
-		InitOptions.bImportCurvesFromSkeleton = false;
+		InitOptions.bImportCurves = false;	
 		if(UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
 		{
 			for (const FScalarParameterNameAndCurve& AnimCurve : Section->GetScalarParameterNamesAndCurves())
@@ -150,8 +150,7 @@ void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKContr
 				InitOptions.BoneNames.Add(UFKControlRig::GetControlTargetName(BoneCurve.ParameterName, ERigElementType::Bone));
 			}
 		}
-		InitOptions.bGenerateBoneControls = !bInElementsOnly && InitOptions.BoneNames.Num() > 0;
-		InitOptions.bGenerateCurveControls = !bInElementsOnly;
+		InitOptions.bGenerateBoneControls = InitOptions.BoneNames.Num() > 0;
 
 		FKControlRig->SetInitializationOptions(InitOptions);
 
@@ -172,19 +171,19 @@ void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKContr
 	}	
 }
 
-void UAnimationSequencerDataModel::InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization /*=false*/, bool bInElementsOnly /*=false*/) const
+void UAnimationSequencerDataModel::InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization /*=false*/) const
 {
 	checkf(FKControlRig, TEXT("Invalid FKControlRig provided"));
 	if (Skeleton)
 	{
 		LockEvaluationAndModification();
-
+		
 		FKControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
 		FKControlRig->GetObjectBinding()->BindToObject(Skeleton);
 
 		if (bForceHierarchyInitialization)
 		{
-			InitializeRigHierarchy(FKControlRig, Skeleton, bInElementsOnly);
+			InitializeRigHierarchy(FKControlRig, Skeleton);
 		}
 		
 		UnlockEvaluationAndModification();
