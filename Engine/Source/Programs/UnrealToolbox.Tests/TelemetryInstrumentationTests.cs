@@ -607,10 +607,10 @@ namespace UnrealToolbox.Tests
 
 		sealed class BackendFailureUgsInterop(string backend) : UnrealGameSyncInterop(NullLogger<UnrealGameSyncInterop>.Instance)
 		{
-			internal override Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+			internal override Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				return Task.FromResult((0, $"Error while polling {backend} for available tools: unavailable\nAvailable Tools:\n"));
+				return Task.FromResult((0, $"Error while polling {backend} for available tools: unavailable\nAvailable Tools:\n", String.Empty));
 			}
 		}
 

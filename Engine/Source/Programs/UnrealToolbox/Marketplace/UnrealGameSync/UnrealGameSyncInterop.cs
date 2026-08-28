@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging;
@@ -62,10 +63,10 @@ namespace UnrealToolbox
 		/// </summary>
 		public async Task<List<ParsedToolInfo>> ListToolsAsync(CancellationToken cancellationToken)
 		{
-			(int ExitCode, string Output) result = await RunDiscoveryCommandAsync("tools -List", cancellationToken);
+			(int ExitCode, string Output, string ErrorOutput) result = await RunDiscoveryCommandAsync("tools -List", cancellationToken);
 			if (result.ExitCode != 0)
 			{
-				throw new InvalidOperationException($"ugs tools -List failed with exit code {result.ExitCode}.");
+				throw new InvalidOperationException($"{_ugsExe} tools -List failed with exit code {result.ExitCode}. {GetFailureDiagnostic(result.Output, result.ErrorOutput)}");
 			}
 
 			return ParseToolsListOutput(result.Output);
@@ -76,48 +77,90 @@ namespace UnrealToolbox
 		/// </summary>
 		public async Task<List<ParsedToolUpdateInfo>> CheckAvailableUpdatesAsync(CancellationToken cancellationToken)
 		{
-			(int ExitCode, string Output) result = await RunDiscoveryCommandAsync("tools -CheckAvailableUpdates", cancellationToken);
+			(int ExitCode, string Output, string ErrorOutput) result = await RunDiscoveryCommandAsync("tools -CheckAvailableUpdates", cancellationToken);
 			if (result.ExitCode != 0)
 			{
 				_logger.LogWarning("ugs tools -CheckAvailableUpdates exited with code {ExitCode}.", result.ExitCode);
-				throw new InvalidOperationException($"ugs tools -CheckAvailableUpdates failed with exit code {result.ExitCode}.");
+				throw new InvalidOperationException($"{_ugsExe} tools -CheckAvailableUpdates failed with exit code {result.ExitCode}. {GetFailureDiagnostic(result.Output, result.ErrorOutput)}");
 			}
 
 			return ParseCheckUpdatesOutput(result.Output);
 		}
 
-		async Task<(int ExitCode, string Output)> RunDiscoveryCommandAsync(string arguments, CancellationToken cancellationToken)
+		async Task<(int ExitCode, string Output, string ErrorOutput)> RunDiscoveryCommandAsync(string arguments, CancellationToken cancellationToken)
 		{
 			using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			timeoutSource.CancelAfter(DiscoveryTimeout);
 			try
 			{
-				(int ExitCode, string Output) result = await RunCommandAsync(arguments, timeoutSource.Token);
+				(int ExitCode, string Output, string ErrorOutput) result = await RunCommandAsync(arguments, timeoutSource.Token);
 				// UGS can report backend failures on stdout while still exiting zero.
-				foreach (string line in result.Output.Split('\n'))
+				foreach (string output in new[] { result.Output, result.ErrorOutput })
 				{
-					string message = line.TrimStart();
-					if (message.StartsWith("Error while polling Perforce for available tools:", StringComparison.Ordinal)
-						|| message.StartsWith("Error while polling Horde for available tools:", StringComparison.Ordinal))
+					using StringReader reader = new StringReader(output);
+					while (await reader.ReadLineAsync(timeoutSource.Token) is string line)
 					{
-						throw new InvalidOperationException("UGS tool discovery reported a backend failure.");
+						string message = line.Trim();
+						if (message.StartsWith("Error while polling Perforce for available tools:", StringComparison.Ordinal)
+							|| message.StartsWith("Error while polling Horde for available tools:", StringComparison.Ordinal))
+						{
+							throw new InvalidOperationException($"{_ugsExe} {arguments} reported a backend failure (exit code {result.ExitCode}). {BoundDiagnostic(message)}");
+						}
 					}
 				}
 				return result;
 			}
 			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 			{
-				throw new TimeoutException($"ugs {arguments} did not finish within {DiscoveryTimeout.TotalSeconds} seconds.");
+				throw new TimeoutException($"{_ugsExe} {arguments} did not finish within {DiscoveryTimeout.TotalSeconds} seconds.");
 			}
 		}
 
-		internal virtual async Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+		static string GetFailureDiagnostic(string output, string errorOutput)
+		{
+			// Stdout also contains tool inventory and progress. Only retain recognizable errors there.
+			foreach ((string text, bool errorsOnly) in new[] { (errorOutput, false), (output, true) })
+			{
+				using StringReader reader = new StringReader(text);
+				while (reader.ReadLine() is string line)
+				{
+					string message = line.Trim();
+					if (message.Length > 0 && (!errorsOnly
+						|| message.StartsWith("Error", StringComparison.OrdinalIgnoreCase)
+						|| message.StartsWith("Exception", StringComparison.OrdinalIgnoreCase)
+						|| message.StartsWith("Fatal", StringComparison.OrdinalIgnoreCase)
+						|| message.StartsWith("Unhandled exception", StringComparison.OrdinalIgnoreCase)
+						|| message.StartsWith("Perforce client error", StringComparison.OrdinalIgnoreCase)
+						|| message.StartsWith("Could not", StringComparison.OrdinalIgnoreCase)))
+					{
+						return BoundDiagnostic(message);
+					}
+				}
+			}
+			return "No error diagnostic was reported.";
+		}
+
+		static string BoundDiagnostic(string message)
+		{
+			// Preserve ordinary authentication errors, but omit obvious assignments and quoted values.
+			// This only recognizes common credential forms, not arbitrary secrets in command output.
+			const string CredentialPattern = @"\b(?:authorization|password|p4passwd|p4ticket|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret)\b(?:[""']?\s*[:=]|\s+[""'])|\bbearer\s+\S+";
+			if (Regex.IsMatch(message, CredentialPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+			{
+				return "[Diagnostic omitted because it may contain credentials.]";
+			}
+			const int MaxDiagnosticLength = 1024;
+			return message.Length <= MaxDiagnosticLength ? message : message[..MaxDiagnosticLength] + " [truncated]";
+		}
+
+		internal virtual async Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			ProcessStartInfo startInfo = new ProcessStartInfo(_ugsExe, arguments);
 			startInfo.UseShellExecute = false;
 			startInfo.CreateNoWindow = true;
 			startInfo.RedirectStandardOutput = true;
+			startInfo.RedirectStandardError = true;
 
 			using Process? process = Process.Start(startInfo);
 			if (process == null)
@@ -127,9 +170,11 @@ namespace UnrealToolbox
 
 			try
 			{
-				string output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
+				Task<string> outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+				Task<string> errorOutputTask = process.StandardError.ReadToEndAsync(cancellationToken);
+				await Task.WhenAll(outputTask, errorOutputTask);
 				await process.WaitForExitAsync(cancellationToken);
-				return (process.ExitCode, output);
+				return (process.ExitCode, await outputTask, await errorOutputTask);
 			}
 			catch (OperationCanceledException)
 			{

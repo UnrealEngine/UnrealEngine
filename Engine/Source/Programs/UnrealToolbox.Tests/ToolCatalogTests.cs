@@ -65,8 +65,8 @@ namespace UnrealToolbox.Tests
 			{
 			}
 
-			internal override Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
-				=> Task.FromResult((0, String.Empty));
+			internal override Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+				=> Task.FromResult((0, String.Empty, String.Empty));
 		}
 
 		sealed class CapturingTelemetry(string sessionId) : IToolboxTelemetry

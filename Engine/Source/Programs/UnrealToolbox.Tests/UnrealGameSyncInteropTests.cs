@@ -2,7 +2,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -22,6 +26,266 @@ namespace UnrealToolbox.Tests
 		static readonly Guid s_guid1 = new Guid("11111111-1111-1111-1111-111111111111");
 		static readonly Guid s_guid2 = new Guid("22222222-2222-2222-2222-222222222222");
 		static readonly Guid s_guid3 = new Guid("33333333-3333-3333-3333-333333333333");
+
+		public class DiscoveryCommandTests
+		{
+			sealed class FakeInterop : UnrealGameSyncInterop
+			{
+				public int ExitCode { get; set; }
+				public string Output { get; set; } = String.Empty;
+				public string ErrorOutput { get; set; } = String.Empty;
+				public bool Hang { get; set; }
+				public TimeSpan CommandTimeout { get; set; } = Timeout.InfiniteTimeSpan;
+				public TaskCompletionSource Started { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				internal override TimeSpan DiscoveryTimeout => CommandTimeout;
+
+				public FakeInterop() : base(NullLogger<UnrealGameSyncInterop>.Instance)
+				{
+					UgsExe = "custom-ugs";
+				}
+
+				internal override async Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+				{
+					Started.TrySetResult();
+					if (Hang)
+					{
+						await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+					}
+					return (ExitCode, Output, ErrorOutput);
+				}
+			}
+
+			static Task DiscoverAsync(UnrealGameSyncInterop interop, bool checkUpdates, CancellationToken cancellationToken)
+				=> checkUpdates ? interop.CheckAvailableUpdatesAsync(cancellationToken) : interop.ListToolsAsync(cancellationToken);
+
+			[Theory]
+			[InlineData(false, "Perforce", false)]
+			[InlineData(false, "Horde", false)]
+			[InlineData(true, "Perforce", false)]
+			[InlineData(true, "Horde", false)]
+			[InlineData(false, "Perforce", true)]
+			[InlineData(true, "Horde", true)]
+			public async Task ZeroExitBackendFailureRetainsReasonWithoutInventory(bool checkUpdates, string backend, bool onStderr)
+			{
+				string diagnostic = $"Error while polling {backend} for available tools: connection refused by server";
+				string inventory = $"Available Tools:\n{s_guid1}\tPrivateInventory\tTrue\tInternal description\n";
+				FakeInterop interop = new FakeInterop
+				{
+					Output = onStderr ? inventory : "Retrieving tools information, please wait.\n  " + diagnostic + "\r\n" + inventory,
+					ErrorOutput = onStderr ? diagnostic : String.Empty,
+				};
+
+				InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() => DiscoverAsync(interop, checkUpdates, CancellationToken.None));
+
+				Assert.Contains(diagnostic, exception.Message);
+				Assert.Contains(checkUpdates ? "custom-ugs tools -CheckAvailableUpdates" : "custom-ugs tools -List", exception.Message);
+				Assert.Contains("exit code 0", exception.Message);
+				Assert.DoesNotContain("PrivateInventory", exception.Message);
+				Assert.DoesNotContain("Retrieving", exception.Message);
+			}
+
+			[Theory]
+			[InlineData(false)]
+			[InlineData(true)]
+			public async Task NonzeroExitRetainsStderrReasonAndExitCode(bool checkUpdates)
+			{
+				FakeInterop interop = new FakeInterop
+				{
+					ExitCode = 7,
+					Output = $"Available Tools:\n{s_guid1}\tPrivateInventory\tTrue\tInternal description",
+					ErrorOutput = "\r\n  Unable to connect to server\r\nFull configuration should not be included",
+				};
+
+				InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() => DiscoverAsync(interop, checkUpdates, CancellationToken.None));
+
+				Assert.Contains("Unable to connect to server", exception.Message);
+				Assert.Contains("exit code 7", exception.Message);
+				Assert.Contains(checkUpdates ? "custom-ugs tools -CheckAvailableUpdates" : "custom-ugs tools -List", exception.Message);
+				Assert.DoesNotContain("PrivateInventory", exception.Message);
+				Assert.DoesNotContain("Full configuration", exception.Message);
+			}
+
+			[Theory]
+			[InlineData("generic")]
+			[InlineData("exception")]
+			[InlineData("fatal")]
+			[InlineData("unhandled")]
+			[InlineData("perforce")]
+			[InlineData("settings")]
+			public async Task NonzeroExitFindsStdoutErrorAfterProgressAndInventory(string scenario)
+			{
+				// Keep sample diagnostics out of test names so CI does not classify passing cases as errors.
+				string diagnostic = scenario switch
+				{
+					"generic" => "ERROR: connection refused",
+					"exception" => "Exception: connection refused",
+					"fatal" => "Fatal: connection refused",
+					"unhandled" => "Unhandled exception: connection refused",
+					"perforce" => "Perforce client error: connection refused",
+					"settings" => "Could not retrieve user settings.",
+					_ => throw new ArgumentOutOfRangeException(nameof(scenario)),
+				};
+				FakeInterop interop = new FakeInterop
+				{
+					ExitCode = 3,
+					Output = $"Retrieving tools information, please wait.\n{s_guid1}\tPrivateInventory\tTrue\tInternal description\n{diagnostic}",
+				};
+
+				InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() => interop.ListToolsAsync(CancellationToken.None));
+
+				Assert.Contains(diagnostic, exception.Message);
+				Assert.Contains("exit code 3", exception.Message);
+				Assert.DoesNotContain("PrivateInventory", exception.Message);
+				Assert.DoesNotContain("Retrieving", exception.Message);
+			}
+
+			[Fact]
+			public async Task NonzeroExitDoesNotUseInventoryAsFailureDiagnostic()
+			{
+				FakeInterop interop = new FakeInterop
+				{
+					ExitCode = 2,
+					Output = $"Available Tools:\n{s_guid1}\tPrivateInventory\tTrue\tError: description is not a diagnostic",
+				};
+
+				InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() => interop.ListToolsAsync(CancellationToken.None));
+
+				Assert.Contains("exit code 2", exception.Message);
+				Assert.Contains("No error diagnostic was reported.", exception.Message);
+				Assert.DoesNotContain("PrivateInventory", exception.Message);
+			}
+
+			[Theory]
+			[InlineData(false)]
+			[InlineData(true)]
+			public async Task FailureDiagnosticsAreBounded(bool backendFailure)
+			{
+				string diagnostic = "Error while polling Horde for available tools: " + new string('x', 8192) + "discarded-tail";
+				FakeInterop interop = new FakeInterop
+				{
+					ExitCode = backendFailure ? 0 : 1,
+					Output = backendFailure ? diagnostic : String.Empty,
+					ErrorOutput = backendFailure ? String.Empty : "Error: " + new string('x', 8192) + "discarded-tail",
+				};
+
+				InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() => interop.ListToolsAsync(CancellationToken.None));
+
+				Assert.Contains("[truncated]", exception.Message);
+				Assert.True(exception.Message.Length < 1200);
+				Assert.DoesNotContain("discarded-tail", exception.Message);
+			}
+
+			[Theory]
+			[InlineData("Authorization: Bearer secret-value", true)]
+			[InlineData("password=secret-value", true)]
+			[InlineData("access_token=secret-value", true)]
+			[InlineData("refresh-token=secret-value", true)]
+			[InlineData("Authorization: Bearer secret-value", false)]
+			[InlineData("password=secret-value", false)]
+			[InlineData("access_token=secret-value", false)]
+			[InlineData("refresh-token=secret-value", false)]
+			[InlineData("P4PASSWD=secret-value", true)]
+			[InlineData("P4TICKET=secret-value", false)]
+			[InlineData("password 'secret-value' was rejected", true)]
+			[InlineData("\"password\": \"secret-value\"", false)]
+			[InlineData("Bearer secret-value", false)]
+			public async Task ObviousCredentialLinesAreExplicitlyOmitted(string sensitiveDetail, bool backendFailure)
+			{
+				FakeInterop interop = new FakeInterop
+				{
+					ExitCode = backendFailure ? 0 : 1,
+					Output = backendFailure ? "Error while polling Horde for available tools: " + sensitiveDetail : String.Empty,
+					ErrorOutput = backendFailure ? String.Empty : sensitiveDetail,
+				};
+
+				InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() => interop.ListToolsAsync(CancellationToken.None));
+
+				Assert.Contains("Diagnostic omitted", exception.Message);
+				Assert.DoesNotContain("secret-value", exception.Message);
+			}
+
+			[Theory]
+			[InlineData("Perforce password (P4PASSWD) invalid or unset.", true)]
+			[InlineData("Perforce password (P4PASSWD) invalid or unset.", false)]
+			[InlineData("Authorization failed: login required.", true)]
+			[InlineData("Access token expired.", false)]
+			public async Task OrdinaryAuthenticationErrorsRetainTheirReason(string diagnostic, bool backendFailure)
+			{
+				FakeInterop interop = new FakeInterop
+				{
+					ExitCode = backendFailure ? 0 : 1,
+					Output = backendFailure ? "Error while polling Perforce for available tools: " + diagnostic : String.Empty,
+					ErrorOutput = backendFailure ? String.Empty : diagnostic,
+				};
+
+				InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() => interop.ListToolsAsync(CancellationToken.None));
+
+				Assert.Contains(diagnostic, exception.Message);
+				Assert.DoesNotContain("Diagnostic omitted", exception.Message);
+			}
+
+			[Fact]
+			public async Task SuccessfulDiscoveryParsesOnlyStdoutAndIgnoresOrdinaryStderr()
+			{
+				FakeInterop interop = new FakeInterop
+				{
+					Output = $"{s_guid1}\tRealTool\tTrue\tError while polling Horde for available tools: help text",
+					ErrorOutput = $"Warning: optional diagnostics\n{s_guid2}\tNotATool\tTrue\tNot inventory",
+				};
+
+				Assert.Equal("RealTool", Assert.Single(await interop.ListToolsAsync(CancellationToken.None)).Name);
+
+				interop.Output = $"{s_guid1}\tRealTool\tUpdate available";
+				Assert.Equal("RealTool", Assert.Single(await interop.CheckAvailableUpdatesAsync(CancellationToken.None)).Name);
+			}
+
+			[Theory]
+			[InlineData(false)]
+			[InlineData(true)]
+			public async Task CallerCancellationIsNotReportedAsDiscoveryTimeout(bool checkUpdates)
+			{
+				FakeInterop interop = new FakeInterop { Hang = true };
+				using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+				Task discovery = DiscoverAsync(interop, checkUpdates, cancellationSource.Token);
+				await interop.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				cancellationSource.Cancel();
+
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => discovery.WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+
+			[Theory]
+			[InlineData(false)]
+			[InlineData(true)]
+			public async Task DiscoveryDeadlineIsReportedAsTimeout(bool checkUpdates)
+			{
+				FakeInterop interop = new FakeInterop { Hang = true, CommandTimeout = TimeSpan.FromMilliseconds(25) };
+
+				TimeoutException exception = await Assert.ThrowsAsync<TimeoutException>(() => DiscoverAsync(interop, checkUpdates, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+
+				Assert.Contains(checkUpdates ? "tools -CheckAvailableUpdates" : "tools -List", exception.Message);
+				Assert.Contains("did not finish within", exception.Message);
+			}
+
+			[Fact]
+			public async Task ProcessDrainsStderrBeforeChildCanFinishWritingStdout()
+			{
+				Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses an isolated Windows PowerShell child instead of UGS.");
+				UnrealGameSyncInterop interop = new UnrealGameSyncInterop(NullLogger<UnrealGameSyncInterop>.Instance)
+				{
+					UgsExe = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+				};
+				using CancellationTokenSource timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+				// More stderr than a pipe buffer can hold would deadlock a sequential reader.
+				string arguments = "-NoProfile -NonInteractive -Command \"[Console]::Error.Write(('x' * 262144)); [Console]::Out.Write('stdout-only'); exit 7\"";
+
+				(int exitCode, string output, string errorOutput) = await interop.RunCommandAsync(arguments, timeoutSource.Token);
+
+				Assert.Equal(7, exitCode);
+				Assert.Equal("stdout-only", output);
+				Assert.Equal(new string('x', 262144), errorOutput);
+			}
+		}
 
 		public class ParseToolsListOutputTests
 		{

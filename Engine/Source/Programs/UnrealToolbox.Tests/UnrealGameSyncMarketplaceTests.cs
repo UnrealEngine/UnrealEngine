@@ -34,7 +34,7 @@ namespace UnrealToolbox.Tests
 				_listOutput = listOutput ?? String.Empty;
 			}
 
-			internal override async Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+			internal override async Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 				if (arguments == "tools -CheckAvailableUpdates")
@@ -43,11 +43,11 @@ namespace UnrealToolbox.Tests
 					{
 						await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
 					}
-					return (UpdateExitCode, UpdateOutput);
+					return (UpdateExitCode, UpdateOutput, String.Empty);
 				}
 				int exitCode = arguments == "tools -List" ? _listExitCode : 0;
 				string output = arguments == "tools -List" ? _listOutput : String.Empty;
-				return (exitCode, output);
+				return (exitCode, output, String.Empty);
 			}
 		}
 
@@ -61,13 +61,13 @@ namespace UnrealToolbox.Tests
 
 			internal override TimeSpan DiscoveryTimeout { get; }
 
-			internal override async Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+			internal override async Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 			{
 				if (arguments == "tools -List")
 				{
 					await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
 				}
-				return (0, String.Empty);
+				return (0, String.Empty, String.Empty);
 			}
 		}
 

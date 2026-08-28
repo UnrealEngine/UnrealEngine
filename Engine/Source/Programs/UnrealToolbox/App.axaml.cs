@@ -84,7 +84,7 @@ namespace UnrealToolbox
 			toolsConfig.LoadSettings();
 
 			ServiceCollection serviceCollection = new ServiceCollection();
-			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
+			serviceCollection.AddLogging(builder => builder.AddProvider(new ToolboxLoggerProvider(new DefaultLoggerProvider())));
 			serviceCollection.AddSingleton(deployConfig.Current.SelfUpdate);
 			serviceCollection.AddSingleton<IToolboxTelemetry>(sp => ToolboxTelemetryFactory.Create(deployConfig.Current.Telemetry, sp.GetRequiredService<ILoggerFactory>()));
 			serviceCollection.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, GetAppVersion(), deployConfig.Current.Telemetry.BuildChannel));
