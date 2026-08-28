@@ -1467,38 +1467,39 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMMemoryStorageStruct& InMemory
 	inja::json JsonPropertyOrder = inja::json::array();
 	const int32 MemoryTypeIndex = (int32)InMemoryStorageStruct.GetMemoryType();
 
-	// A memory storage with no properties never initializes its bag, so null means empty, not broken.
-	// An empty memory still has to emit its object, or the templates read a null where they expect arrays.
-	const UPropertyBag* PropertyBag = InMemoryStorageStruct.GetPropertyBagStruct();
-	const TConstArrayView<FPropertyBagPropertyDesc> Descriptions =
-		PropertyBag ? PropertyBag->GetPropertyDescs() : TConstArrayView<FPropertyBagPropertyDesc>();
-
 	TArray<TTuple<int32,const FProperty*>> PropertiesBySize;
-	PropertiesBySize.Reserve(Descriptions.Num());
-	
-	for (int32 DescriptionIndex = 0; DescriptionIndex < Descriptions.Num(); DescriptionIndex++)
-	{
-		const FPropertyBagPropertyDesc& Description = Descriptions[DescriptionIndex];
-		const FProperty* Property = PropertyBag->FindPropertyByName(Description.Name);
-		check(Property);
 
-		// skip forwarded memory handles and execute states
-		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	// A memory storage with no properties never initializes its bag, so null means empty, not broken.
+	// The object still has to be emitted, or the templates read a null where they expect arrays.
+	if (const UPropertyBag* PropertyBag = InMemoryStorageStruct.GetPropertyBagStruct())
+	{
+		const TConstArrayView<FPropertyBagPropertyDesc> Descriptions = PropertyBag->GetPropertyDescs();
+		PropertiesBySize.Reserve(Descriptions.Num());
+
+		for (int32 DescriptionIndex = 0; DescriptionIndex < Descriptions.Num(); DescriptionIndex++)
 		{
-			if (StructProperty->Struct == FRigVMForwardedMemoryHandle::StaticStruct())
+			const FPropertyBagPropertyDesc& Description = Descriptions[DescriptionIndex];
+			const FProperty* Property = PropertyBag->FindPropertyByName(Description.Name);
+			check(Property);
+
+			// skip forwarded memory handles and execute states
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 			{
-				continue;
+				if (StructProperty->Struct == FRigVMForwardedMemoryHandle::StaticStruct())
+				{
+					continue;
+				}
+				if (StructProperty->Struct == FRigVMInstructionSetExecuteState::StaticStruct())
+				{
+					continue;
+				}
 			}
-			if (StructProperty->Struct == FRigVMInstructionSetExecuteState::StaticStruct())
-			{
-				continue;
-			}
+			const FString DefaultValue = InMemoryStorageStruct.GetDataAsStringByNameSafe(Description.Name);
+			JsonProperties.push_back(ToJson(ERigVMPinDirection::Invalid, Property, DefaultValue, MemoryTypeIndex));
+			const int32 NewPropertyIndex = PropertiesBySize.Num();
+			PropertiesBySize.Emplace(NewPropertyIndex, Property);
+			PropertyMap.Add({MemoryTypeIndex, DescriptionIndex}, NewPropertyIndex);
 		}
-		const FString DefaultValue = InMemoryStorageStruct.GetDataAsStringByNameSafe(Description.Name);
-		JsonProperties.push_back(ToJson(ERigVMPinDirection::Invalid, Property, DefaultValue, MemoryTypeIndex));
-		const int32 NewPropertyIndex = PropertiesBySize.Num();
-		PropertiesBySize.Emplace(NewPropertyIndex, Property);
-		PropertyMap.Add({MemoryTypeIndex, DescriptionIndex}, NewPropertyIndex);
 	}
 
 	{
