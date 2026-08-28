@@ -73,7 +73,16 @@ public:
 	bool AffectsVisibilityLayer() const { return IsEnabled() && CanAffectVisibilityLayer(); }
 
 	// Allows the patch to specify textures that need to be ready/compiled before applying the patch
-	virtual void GetRenderDependencies(TSet<UObject*>& OutDependencies) const {}
+	LANDSCAPEPATCH_API virtual void GetRenderDependencies(TSet<UObject*>& OutDependencies) const;
+
+	/**
+	 * Implement this function to declare any render object (textures, materials) dependency this blueprint patch might have (e.g. a render to target BP call used in the patch's render uses a particular material, which samples a particular texture).
+	 * This allows landscape to wait for these objects to be fully streamed-in (textures) / compiled (materials) before updating.
+	 * This is critical that all such dependencies are declared to ensure that landscape update remains fully deterministic.
+	 * @param OutDependencies - list of textures and materials objects this brush will use for rendering
+	 */
+	UFUNCTION(BlueprintImplementableEvent, CallInEditor)
+	LANDSCAPEPATCH_API void GetBlueprintRenderDependencies(TArray<UObject*>& OutDependencies) const;
 
 	// Note: bInAllowDebounce only has an effect when ULandscapePatchSettings::bEnableLandscapePatchDebounce is enabled;
 	// otherwise updates are never debounced regardless of the value passed here.
@@ -189,12 +198,20 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Settings, AdvancedDisplay)
 	ELandscapePatchPriorityInitialization PriorityInitialization = ELandscapePatchPriorityInitialization::AcquireHighest;
 
-	// Value that determines the patch ordering relative to other patches. 
+	/** Value that determines the patch ordering relative to other patches. */
 	UPROPERTY(EditAnywhere, TextExportTransient, Category = Settings)
 	double Priority = ULandscapePatchEditLayer::PATCH_PRIORITY_BASE;
 
 	UPROPERTY(EditAnywhere, Category = Settings)
 	TSoftObjectPtr<ALandscape> Landscape = nullptr;
+
+	/**
+	 * List of render objects (textures, materials) this patch might depend on for rendering (e.g. a render to target BP call used in the patch's render using a particular material, which samples a particular texture). 
+	 * This allows landscape to wait for these objects to be fully streamed-in (textures) / compiled (materials) before updating.
+	 * This is critical that all such dependencies are declared to ensure that landscape update remains fully deterministic. 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	TSet<TObjectPtr<UObject>> AdditionalRenderDependencies;
 
 	/**
 	 * When false, patch does not affect the landscape. Useful for temporarily disabling the patch.

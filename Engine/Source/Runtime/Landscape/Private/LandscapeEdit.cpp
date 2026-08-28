@@ -8385,9 +8385,10 @@ TArray<FName> ALandscape::GetTargetLayerNames(bool bInIncludeVisibilityLayer) co
 const TArray<ULandscapeEditLayerBase*> ALandscape::GetEditLayersBP() const
 {
 #if WITH_EDITOR
-		return GetEditLayers();
+	return GetEditLayers();
 #else // WITH_EDITOR
-		return {};
+	FMessageLog("Blueprint").Error(LOCTEXT("GetEditLayers_Runtime", "GetEditLayers: this cannot be called at runtime"));
+	return {};
 #endif // !WITH_EDITOR
 }
 
@@ -8396,10 +8397,41 @@ const ULandscapeEditLayerBase* ALandscape::GetEditLayerByNameBP(const FName& InL
 #if WITH_EDITOR
 	return ObjectPtrWrap(GetEditLayer(InLayerName));
 #else // WITH_EDITOR
+	FMessageLog("Blueprint").Error(LOCTEXT("GetEditLayerByName_Runtime", "GetEditLayerByName: this cannot be called at runtime"));
 	return nullptr;
 #endif // !WITH_EDITOR
 }
 
+bool ALandscape::PrepareEditLayersResourcesBP(bool bInWaitForStreaming)
+{
+#if WITH_EDITOR
+
+	UWorld* World = GetWorld();
+	if (World == nullptr)
+	{
+		FMessageLog("Blueprint").Error(LOCTEXT("PrepareEditLayersResources_MissingWorld", "PrepareEditLayersResources was called on a landscape %ls that doesn't have a world."));
+		return false;
+	}
+
+	uint64 StartCycle = FPlatformTime::Cycles64();
+
+	bool bResult = PrepareLayersResources(World->GetShaderPlatform(), bInWaitForStreaming);
+
+	if (bInWaitForStreaming)
+	{
+		double SecondsTaken = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycle);
+		UE_LOGF(LogLandscapeBP, Display, "PrepareEditLayersResources : Took %f seconds to wait for landscape edit layer rendering resources.", SecondsTaken);
+	}
+
+	return bResult;
+
+#else // WITH_EDITOR
+
+	FMessageLog("Blueprint").Error(LOCTEXT("PrepareEditLayersResources_Runtime", "PrepareEditLayersResources: this cannot be called at runtime"));
+	return false;
+
+#endif // !WITH_EDITOR
+}
 
 #if WITH_EDITOR
 

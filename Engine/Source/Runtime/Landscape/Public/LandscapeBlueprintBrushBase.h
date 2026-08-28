@@ -98,6 +98,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Landscape")
 	LANDSCAPE_API void RequestLandscapeUpdate(bool bInUserTriggered = false);
 
+	/**
+	 * Implement this function to declare any render object (textures, materials) dependency this blueprint brush might have (e.g. a render to target BP call used in the brush's render uses a particular material, which samples a particular texture).
+	 * This allows landscape to wait for these objects to be fully streamed-in (textures) / compiled (materials) before updating. 
+	 * This is critical that all such dependencies are declared to ensure that landscape update remains fully deterministic.
+	 * @param OutStreamableAssets - list of textures and materials objects this brush will use for rendering
+	 */
 	UFUNCTION(BlueprintImplementableEvent, CallInEditor)
 	LANDSCAPE_API void GetBlueprintRenderDependencies(TArray<UObject*>& OutStreamableAssets);
 

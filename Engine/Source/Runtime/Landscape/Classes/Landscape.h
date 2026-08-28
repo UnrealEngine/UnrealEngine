@@ -385,19 +385,35 @@ public:
 	* @return the list of paint layer names
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Landscape|Editor", meta=(DevelopmentOnly))
-	TArray<FName> GetTargetLayerNames(bool bInIncludeVisibilityLayer = false) const;
+	LANDSCAPE_API TArray<FName> GetTargetLayerNames(bool bInIncludeVisibilityLayer = false) const;
 
 	/**
 	* @return the list of edit layers on this landscape (editor-only : returns nothing at runtime)
 	*/
 	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayers, Category = "Landscape|Editor", meta = (DevelopmentOnly))
-	const TArray<ULandscapeEditLayerBase*> GetEditLayersBP() const;
+	LANDSCAPE_API const TArray<ULandscapeEditLayerBase*> GetEditLayersBP() const;
 
 	/**
 	* @return the edit layer whose name matches the parameter on this landscape (editor-only : returns nothing at runtime)
 	*/
 	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayer, Category = "Landscape|Editor", meta = (DevelopmentOnly))
-	const ULandscapeEditLayerBase* GetEditLayerByNameBP(const FName& InLayerName) const;
+	LANDSCAPE_API const ULandscapeEditLayerBase* GetEditLayerByNameBP(const FName& InLayerName) const;
+
+	/**
+	 * Requests all the render resources (textures, materials) necessary for rendering edit layers to be ready (fully streamed-in textures, fully compiled materials).
+	 * This is essential for determinism and is done automatically when updating landscape. However, this function can be useful for BPs that render things that 
+	 * will participate to edit layers eventually but outside of the landscape update process (e.g. a landscape texture patch that renders a render target in its construction 
+	 * script : if the required render resources are properly declared on that patch, then this function can be used to allow the patch to wait until all those resources 
+	 * are ready before allowing rendering into the render target)
+	 * (editor-only : ineffective at runtime)
+	 * 
+	 * @param bInWaitForStreaming if true, the function will actively wait until all resources are ready (and return true when they are). If false, it will simply return false in such a case.
+	 * Prefer the latter if possible (to avoid a blocking wait until all landscape render resources are ready). 
+	 * 
+	 * @return true if edit layers are ready to be updated, or false if at least one render resource is not ready for being rendered.
+	 */
+	UFUNCTION(BlueprintCallable, DisplayName = PrepareEditLayersResources, Category = "Landscape|Editor", meta = (DevelopmentOnly))
+	LANDSCAPE_API bool PrepareEditLayersResourcesBP(bool bInWaitForStreaming);
 
 	bool IsValidRenderTargetFormatHeightmap(EPixelFormat InRenderTargetFormat, bool& bOutCompressHeight);
 	bool IsValidRenderTargetFormatWeightmap(EPixelFormat InRenderTargetFormat, int32& OutNumChannels);

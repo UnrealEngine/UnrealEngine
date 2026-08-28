@@ -372,8 +372,8 @@ void ULandscapePatchComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTra
 		return;
 	}
 
-	RequestLandscapeUpdate();
-}
+		RequestLandscapeUpdate();
+	}
 
 void ULandscapePatchComponent::PostEditComponentMove(bool bFinished)
 {
@@ -529,6 +529,17 @@ bool ULandscapePatchComponent::IsPatchPreview()
 ADEPRECATED_LandscapePatchManager* ULandscapePatchComponent::GetPatchManager() const
 {
 	return nullptr;
+}
+
+void ULandscapePatchComponent::GetRenderDependencies(TSet<UObject*>& OutDependencies) const
+{
+	// Gather dependencies if implemented by the patch BP directly
+	TArray<UObject*> BPDependencies;
+	GetBlueprintRenderDependencies(BPDependencies);
+	OutDependencies.Append(BPDependencies);
+
+	// Gather dependencies declared "by hand"
+	OutDependencies.Append(ObjectPtrDecay(AdditionalRenderDependencies));
 }
 
 void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdate /* = false */, bool bInAllowDebounce /* = true */)
