@@ -51,7 +51,7 @@ COPY Engine/Source/Programs/Horde/Scripts/test.sh Source/Programs/Horde/Scripts/
 # ephemeral test database is persisted into the build layer.
 ARG code_coverage
 RUN --mount=type=tmpfs,target=/tmp/mongodb,size=4294967296 \
-	bash Source/Programs/Horde/Scripts/test.sh
+	bash Source/Programs/Horde/Scripts/test.sh $msbuild_args
 
 # Remove native libs not used on Linux x86_64
 RUN rm -rf /app/out/runtimes/osx* && \

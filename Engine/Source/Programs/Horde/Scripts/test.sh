@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run tests (run from Dockerfile)
+# Run tests (run from Dockerfile), forwarding MSBuild arguments from the image build.
 
 export UE_DOTNET_VERSION=net10.0
 
@@ -49,7 +49,7 @@ args=("test")
 if [ "$code_coverage" = "true" ]; then
 	args=(dotcover cover-dotnet --output=/tmp/HordeServer.Tests.dcvr --filters="+:EpicGames*;+:Horde*;-:*.Tests" -- test)
 fi
-dotnet "${args[@]}" "$testSolution" -maxCpuCount --blame-hang-timeout 5m --blame-hang-dump-type mini --logger 'console;verbosity=normal' || exit 1
+dotnet "${args[@]}" "$testSolution" "$@" -maxCpuCount --blame-hang-timeout 5m --blame-hang-dump-type mini --logger 'console;verbosity=normal' || exit 1
 
 mkdir /tmp/dotcover-report
 touch /tmp/empty
