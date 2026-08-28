@@ -212,6 +212,7 @@ void URigHierarchy::AddReferencedObjects(UObject* InpThis, FReferenceCollector& 
 
 void URigHierarchy::Save(FArchive& Ar)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Save);
 	UE::TScopeLock Lock(ElementsLock);
 	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("URigHierarchy(%s)"), *GetName()));
 
@@ -436,6 +437,7 @@ void URigHierarchy::Save(FArchive& Ar)
 
 void URigHierarchy::Load(FArchive& Ar)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Load);
 	UE::TScopeLock Lock(ElementsLock);
 	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 
@@ -462,6 +464,7 @@ void URigHierarchy::Load(FArchive& Ar)
 	if (!Ar.IsMigratingRemoteObjects())
 #endif
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Load_FindController);
 		TArray<UObject*> ChildObjects;
 		GetObjectsWithOuter(this, ChildObjects, EGetObjectsFlags::None);
 		ChildObjects = ChildObjects.FilterByPredicate([](UObject* Object)
@@ -476,6 +479,7 @@ void URigHierarchy::Load(FArchive& Ar)
 	}
 	
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Load_Reset);
 		TGuardValue<bool> SuspendNotifGuard(GetSuspendNotificationsFlag(), true);
 		Reset_Impl(true);
 	}
@@ -561,26 +565,29 @@ void URigHierarchy::Load(FArchive& Ar)
 
 	const bool bAllocateStoragePerElement = ArchiveForElements->CustomVer(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigHierarchyIndirectElementStorage;
 
-	for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 	{
-		FRigElementKey Key;
-		*ArchiveForElements << Key;
-
-		FRigBaseElement* Element = HierarchyTopology.AllocateElement(Key.Type, Key.Name);
-		check(Element);
-
-		const int32 NewElementIndex = HierarchyTopology.AddElement(Element, FRigElementKey());
-
-		if(bAllocateStoragePerElement)
+		TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Load_AllocateElements);
+		for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 		{
-			AllocateDefaultElementStorage(Element, false);
-			Element->Load(*ArchiveForElements, this, SerializationSettings);
-		}
-		else
-		{
-			NumTransforms += Element->GetNumTransforms();
-			NumDirtyStates += Element->GetNumTransforms();
-			NumCurves += Element->GetNumCurves();
+			FRigElementKey Key;
+			*ArchiveForElements << Key;
+
+			FRigBaseElement* Element = HierarchyTopology.AllocateElement(Key.Type, Key.Name);
+			check(Element);
+
+			const int32 NewElementIndex = HierarchyTopology.AddElement(Element, FRigElementKey());
+
+			if(bAllocateStoragePerElement)
+			{
+				AllocateDefaultElementStorage(Element, false);
+				Element->Load(*ArchiveForElements, this, SerializationSettings);
+			}
+			else
+			{
+				NumTransforms += Element->GetNumTransforms();
+				NumDirtyStates += Element->GetNumTransforms();
+				NumCurves += Element->GetNumCurves();
+			}
 		}
 	}
 
@@ -609,6 +616,7 @@ void URigHierarchy::Load(FArchive& Ar)
 
 		int32 UsedCurveIndex = 0;
 
+		TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Load_ElementStorageAndData);
 		const FRigHierarchyElementsInfo& CurrentElementsInfo = HierarchyTopology.GetElementsInfo();
 		for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 		{
@@ -663,30 +671,36 @@ void URigHierarchy::Load(FArchive& Ar)
 	}
 
 	SerializationSettings.SerializationPhase = FRigHierarchySerializationSettings::InterElementData;
-	for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 	{
-		FRigBaseElement* Element = Elements[ElementIndex];
-		Element->Load(*ArchiveForElements, this, SerializationSettings);
+		TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Load_InterElementData);
+		for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
+		{
+			FRigBaseElement* Element = Elements[ElementIndex];
+			Element->Load(*ArchiveForElements, this, SerializationSettings);
+		}
 	}
 
-	for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 	{
-		if(FRigTransformElement* TransformElement = Cast<FRigTransformElement>(Elements[ElementIndex]))
+		TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Load_BuildElementsToDirty);
+		for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 		{
-			FRigBaseElementParentArray CurrentParents = GetParents(TransformElement, false);
-			for (FRigBaseElement* CurrentParent : CurrentParents)
+			if(FRigTransformElement* TransformElement = Cast<FRigTransformElement>(Elements[ElementIndex]))
 			{
-				if(FRigTransformElement* TransformParent = Cast<FRigTransformElement>(CurrentParent))
+				FRigBaseElementParentArray CurrentParents = GetParents(TransformElement, false);
+				for (FRigBaseElement* CurrentParent : CurrentParents)
 				{
-					// Catches a self-parent record planted in serialized asset data -- bypasses
-					// AddParent and FRigHierarchyTopology::AddElementToDirty (both guard this).
-					// UE_LOG runs in Test cooks even though ensureMsgf is gated out there.
-					if (TransformParent == TransformElement)
+					if(FRigTransformElement* TransformParent = Cast<FRigTransformElement>(CurrentParent))
 					{
-						UE_LOGF(LogControlRig, Warning, "URigHierarchy::Load: serialized self-parent record on element %ls in hierarchy %ls -- skipping AddUnique to avoid PropagateDirtyFlags recursion.", *TransformElement->GetKey().ToString(), *GetPathName());
-						continue;
+						// Catches a self-parent record planted in serialized asset data -- bypasses
+						// AddParent and FRigHierarchyTopology::AddElementToDirty (both guard this).
+						// UE_LOGF runs in Test cooks even though ensureMsgf is gated out there.
+						if (TransformParent == TransformElement)
+						{
+							UE_LOGF(LogControlRig, Warning, "URigHierarchy::Load: serialized self-parent record on element %ls in hierarchy %ls -- skipping AddUnique to avoid PropagateDirtyFlags recursion.", *TransformElement->GetKey().ToString(), *GetPathName());
+							continue;
+						}
+						TransformParent->ElementsToDirty.AddUnique(TransformElement);
 					}
-					TransformParent->ElementsToDirty.AddUnique(TransformElement);
 				}
 			}
 		}
@@ -882,6 +896,7 @@ void URigHierarchy::Load(FArchive& Ar)
 
 void URigHierarchy::PostLoad()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::PostLoad);
 	UObject::PostLoad();
 
 	LLM_SCOPE_BYTAG(ControlRig);
@@ -940,6 +955,7 @@ void URigHierarchy::Reset(const FRigHierarchyElementsInfo& InElementsInfo)
 
 void URigHierarchy::Reset_Impl(bool bResetElements, bool bRecreateEmptyTopology)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Reset_Impl);
 	RigHierarchyStorage.GetParentWeightVersion().ResetVersion();
 	bEnableDirtyPropagation = true;
 	NonUniqueShortNamesCache.Reset();
@@ -1080,6 +1096,7 @@ void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy)
 
 void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy, bool bFullCopy)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::CopyHierarchy);
 	check(InHierarchy);
 
 	const TGuardValue<bool> MarkCopyingHierarchy(bIsCopyingHierarchy, true);
@@ -2853,7 +2870,10 @@ bool URigHierarchy::IsComponentNameAvailable(const FRigElementKey& InElementKey,
 FRigName URigHierarchy::GetSafeNewName(const FRigName& InPotentialNewName, ERigElementType InType, bool bAllowNameSpace) const
 {
 	FRigName SanitizedName = InPotentialNewName;
-	SanitizeName(SanitizedName, bAllowNameSpace, GetMaxNameLength());
+	if (!bSkipNameSanitization)
+	{
+		SanitizeName(SanitizedName, bAllowNameSpace, GetMaxNameLength());
+	}
 
 	bAllowNameSpaceWhenSanitizingName = bAllowNameSpace;
 	if(ExecuteContext)
@@ -2872,9 +2892,20 @@ FRigName URigHierarchy::GetSafeNewName(const FRigName& InPotentialNewName, ERigE
 		}
 	}
 
-	if (SanitizedName.Len() > GetMaxNameLength() - UE_RIGHIERARCHY_NUMERIC_SUFFIX_LEN)
+	if (!bSkipNameSanitization)
 	{
-		SanitizedName.SetName(SanitizedName.GetName().LeftChop(SanitizedName.Len() - (GetMaxNameLength() - UE_RIGHIERARCHY_NUMERIC_SUFFIX_LEN)));
+		if (SanitizedName.Len() > GetMaxNameLength() - UE_RIGHIERARCHY_NUMERIC_SUFFIX_LEN)
+		{
+			SanitizedName.SetName(SanitizedName.GetName().LeftChop(SanitizedName.Len() - (GetMaxNameLength() - UE_RIGHIERARCHY_NUMERIC_SUFFIX_LEN)));
+		}
+	}
+
+	// See FRigHierarchySkipNameCheck: the caller guarantees uniqueness, so the sibling scan
+	// below would be pure cost.
+	if(bSkipNameUniquenessCheck)
+	{
+		bAllowNameSpaceWhenSanitizingName = false;
+		return SanitizedName;
 	}
 
 	const FName UniqueName = FRigName(GetUniqueName(*SanitizedName.GetName(), [this, InType](const FName& InName) -> bool
@@ -2894,7 +2925,17 @@ FRigName URigHierarchy::GetSafeNewDisplayName(const FRigElementKey& InParentElem
 	}
 
 	FRigName SanitizedName = InPotentialNewDisplayName;
-	SanitizeName(SanitizedName, true, GetMaxNameLength());
+	if (!bSkipNameSanitization)
+	{
+		SanitizeName(SanitizedName, true, GetMaxNameLength());
+	}
+
+	// See FRigHierarchySkipDisplayNameCheck: the caller guarantees uniqueness, so the sibling scan
+	// below would be pure cost.
+	if(bSkipDisplayNameUniquenessCheck)
+	{
+		return SanitizedName;
+	}
 
 	// this can be nullptr - and that's ok.
 	const FRigBaseElement* ParentElement = Find(InParentElement);
@@ -2991,7 +3032,10 @@ FRigName URigHierarchy::GetSafeNewComponentName(const FRigElementKey& InElementK
 	}
 
 	FRigName SanitizedName = InPotentialNewName;
-	SanitizeName(SanitizedName, true, GetMaxNameLength());
+	if (!bSkipNameSanitization)
+	{
+		SanitizeName(SanitizedName, true, GetMaxNameLength());
+	}
 
 	if (SanitizedName.Len() > GetMaxNameLength() - 4)
 	{
@@ -4920,6 +4964,7 @@ void URigHierarchy::IncrementParentWeightVersion()
 
 void URigHierarchy::CopyTopologyFrom(const URigHierarchy* InHierarchy, bool bFullCopy)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::CopyTopologyFrom);
 	LLM_SCOPE_BYTAG(ControlRig_Hierarchy_Topology);
 	check(InHierarchy);
 
@@ -4968,6 +5013,7 @@ void URigHierarchy::CopyTopologyFrom(const URigHierarchy* InHierarchy, bool bFul
 
 void URigHierarchy::CopyStorageFrom(const URigHierarchy* InHierarchy)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::CopyStorageFrom);
 	LLM_SCOPE_BYTAG(ControlRig_Hierarchy_Storage);
 	check(InHierarchy);
 	if (InHierarchy == this)
@@ -7852,7 +7898,10 @@ int32 URigHierarchy::InitializeElement(FRigBaseElement* InElement, const FName &
 	}
 
 	FRigName DesiredName = InName;
-	URigHierarchy::SanitizeName(DesiredName, true, GetMaxNameLength());
+	if (!bSkipNameSanitization)
+	{
+		URigHierarchy::SanitizeName(DesiredName, true, GetMaxNameLength());
+	}
 
 	const FRigHierarchyModulePath ModulePath(InName.ToString());
 	if (ModulePath.IsValid())
@@ -7891,7 +7940,10 @@ int32 URigHierarchy::InitializeElement(FRigBaseElement* InElement, const FName &
 			ensure(Parent != nullptr);
 			const TGuardValue<bool> NotificationGuard(bSuspendNotifications, true);
 			constexpr bool bSuspendParentCycleCheck = true;
-			SetParent(InElement, Parent, bInMaintainGlobalTransform, bSuspendParentCycleCheck);
+			// InElement comes straight from CreateElement, so it cannot have children yet and the
+			// cycle check needs no child lookup to establish that.
+			constexpr bool bChildIsNewlyCreated = true;
+			SetParent(InElement, Parent, bInMaintainGlobalTransform, bSuspendParentCycleCheck, bChildIsNewlyCreated);
 		}
 	}
 
@@ -8008,16 +8060,16 @@ bool URigHierarchy::RemoveElement(FRigBaseElement* InElement)
 	return true;
 }
 
-bool URigHierarchy::SetParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform, bool bInSuspendParentCycleCheck)
+bool URigHierarchy::SetParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform, bool bInSuspendParentCycleCheck, bool bInChildIsNewlyCreated)
 {
 	if (InChild == nullptr || InParent == nullptr)
 	{
 		return false;
 	}
-	return AddParent(InChild, InParent, 1.f, bMaintainGlobalTransform, true, NAME_None, bInSuspendParentCycleCheck);
+	return AddParent(InChild, InParent, 1.f, bMaintainGlobalTransform, true, NAME_None, bInSuspendParentCycleCheck, bInChildIsNewlyCreated);
 }
 
-bool URigHierarchy::AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight, bool bMaintainGlobalTransform, bool bRemoveAllParents, const FName& InDisplayLabel, bool bInSuspendParentCycleCheck)
+bool URigHierarchy::AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight, bool bMaintainGlobalTransform, bool bRemoveAllParents, const FName& InDisplayLabel, bool bInSuspendParentCycleCheck, bool bInChildIsNewlyCreated)
 {
 	if (InChild == nullptr || InParent == nullptr)
 	{
@@ -8086,7 +8138,15 @@ bool URigHierarchy::AddParent(FRigBaseElement* InChild, FRigBaseElement* InParen
 		}
 	}
 
-	if (!(bInSuspendParentCycleCheck && GetChildren(InChild).IsEmpty()))
+	// A childless child cannot be an ancestor of InParent, so there is no cycle to look for.
+	//
+	// bInChildIsNewlyCreated is tested ahead of GetChildren because GetChildren rebuilds the entire
+	// child cache whenever the topology version has moved, which it has after every preceding add.
+	// Establishing that the child is childless therefore used to cost more than the cycle walk it
+	// avoids, and made a bulk import quadratic in its element count. bInSuspendParentCycleCheck
+	// alone cannot stand in for childlessness: bulk imports also reparent pre-existing elements
+	// (bReplaceExistingBones, paste), which can have children and do need the walk.
+	if (!(bInSuspendParentCycleCheck && (bInChildIsNewlyCreated || GetChildren(InChild).IsEmpty())))
 	{
 		FRigHierarchyDependencyChain* DummyDependencyChain = nullptr;
 		constexpr bool bConsiderInactiveParents = true;
