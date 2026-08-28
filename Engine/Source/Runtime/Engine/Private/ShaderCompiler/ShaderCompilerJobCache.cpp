@@ -1567,7 +1567,7 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 						JobLock.WriteLock();
 						Unlink(*Job); // from PendingSubmitJobTaskJobs
 						JobLock.WriteUnlock();
-						ProcessFinishedJob(Job, EShaderCompileJobStatus::Skipped);
+						ProcessFinishedJob(Job, EShaderCompileJobStatus::Completed, EShaderCompileJobCompletionMethod::PreprocessFailure);
 					}
 
 					OnSubmitJobComplete();

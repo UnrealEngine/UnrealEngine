@@ -184,7 +184,7 @@ FShaderDiagnosticInfo::FShaderDiagnosticInfo(const TArray<FShaderCommonCompileJo
 
 	for (const FShaderCommonCompileJobPtr& Job : Jobs)
 	{
-		if (Job->JobStatusPtr->WasCompilationSkipped())
+		if (!Job->JobStatusPtr->ShouldReportDiagnostics())
 		{
 			// don't report errors/warnings for duplicate jobs; these are not serialized from the canonical job
 			// and would just be unnecessary noise anyways (same errors repeated multiple times)

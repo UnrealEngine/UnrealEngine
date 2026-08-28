@@ -80,8 +80,6 @@ enum class EShaderCompileJobStatus : uint8
 	Unset,
 	/* Ready for execution, set after preprocessing and input hash computation is completed */
 	Ready,
-	/* Job execution was skipped due to a preprocessing failure */
-	Skipped,
 	/* Job was cancelled by owning system */
 	Cancelled,
 	/* DDC query for job has been submitted and is waiting on results */
@@ -108,6 +106,8 @@ enum class EShaderCompileJobCompletionMethod
 	DdcHit,
 	/* Job was a duplicate of another and shared its results */
 	Duplicate,
+	/* Job never reached the compile step because preprocessing failed */
+	PreprocessFailure,
 	/* Job was executed by a local shader compilation mechanism (local shader compile thread or local fallback) */
 	LocalExecution,
 	/* Job was executed by a distributed shader compilation mechanism (note that this could still have executed on the local machine, but coordinated by a distributed compiler) */
@@ -141,16 +141,32 @@ public:
 	/* Returns true if the owning job is completed but the compile step was not executed. */
 	bool WasCompilationSkipped() const
 	{
-		EShaderCompileJobStatus LocalStatus = GetStatus();
 		EShaderCompileJobCompletionMethod LocalCompletionMethod = GetCompletionMethod();
-		bool bIsCompleted = IsCompleted();
 
 		return
-			(LocalStatus == EShaderCompileJobStatus::Skipped) ||
-			(bIsCompleted &&
+			IsCompleted() &&
 			(LocalCompletionMethod == EShaderCompileJobCompletionMethod::Duplicate ||
 			LocalCompletionMethod == EShaderCompileJobCompletionMethod::CacheHit ||
-			LocalCompletionMethod == EShaderCompileJobCompletionMethod::DdcHit));
+			LocalCompletionMethod == EShaderCompileJobCompletionMethod::DdcHit ||
+			LocalCompletionMethod == EShaderCompileJobCompletionMethod::PreprocessFailure);
+	}
+
+	/* Returns true if the owning job's diagnostic messages should be reported. Jobs which shared the results of
+	*  another job with the same input hash have none of their own, as diagnostics are not serialized into the cache.
+	*/
+	bool ShouldReportDiagnostics() const
+	{
+		if (!IsCompleted())
+		{
+			return false;
+		}
+
+		EShaderCompileJobCompletionMethod LocalCompletionMethod = GetCompletionMethod();
+
+		return
+			LocalCompletionMethod != EShaderCompileJobCompletionMethod::Duplicate &&
+			LocalCompletionMethod != EShaderCompileJobCompletionMethod::CacheHit &&
+			LocalCompletionMethod != EShaderCompileJobCompletionMethod::DdcHit;
 	}
 
 	void SetStatus(EShaderCompileJobStatus InStatus)

@@ -4621,7 +4621,6 @@ const TCHAR* LexToString(EShaderCompileJobStatus Status)
 	{
 	case EShaderCompileJobStatus::Unset: return TEXT("Unset");
 	case EShaderCompileJobStatus::Ready: return TEXT("Ready");
-	case EShaderCompileJobStatus::Skipped: return TEXT("Skipped");
 	case EShaderCompileJobStatus::Cancelled: return TEXT("Cancelled");
 	case EShaderCompileJobStatus::PendingDDC: return TEXT("PendingDDC");
 	case EShaderCompileJobStatus::Queued: return TEXT("Queued");
@@ -4640,6 +4639,7 @@ const TCHAR* LexToString(EShaderCompileJobCompletionMethod Method)
 	case EShaderCompileJobCompletionMethod::CacheHit: return TEXT("CacheHit");
 	case EShaderCompileJobCompletionMethod::DdcHit: return TEXT("DdcHit");
 	case EShaderCompileJobCompletionMethod::Duplicate: return TEXT("Duplicate");
+	case EShaderCompileJobCompletionMethod::PreprocessFailure: return TEXT("PreprocessFailure");
 	case EShaderCompileJobCompletionMethod::LocalExecution: return TEXT("LocalExecution");
 	case EShaderCompileJobCompletionMethod::DistributedExecution: return TEXT("DistributedExecution");
 	default: return TEXT("(unknown)");
