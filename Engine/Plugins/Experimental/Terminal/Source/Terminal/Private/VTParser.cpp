@@ -2,6 +2,7 @@
 
 #include "VTParser.h"
 
+#include "ITerminalSession.h"
 #include "TerminalBuffer.h"
 #include "TerminalUtilities.h"
 
@@ -70,6 +71,11 @@ void FVTParser::Reset()
 	bApplicationCursorKeys = false;
 	bBracketedPaste = false;
 	bWin32InputMode = false;
+	KittyKeyboardFlags = 0;
+	KittyKeyboardMainStack.Reset();
+	KittyKeyboardMainStack.Add(0);
+	KittyKeyboardAlternateStack.Reset();
+	KittyKeyboardAlternateStack.Add(0);
 	bSynchronizedOutput = false;
 	bSGRMouseEncoding = false;
 	MouseTrackingMode = EMouseTrackingMode::None;
@@ -1359,8 +1365,26 @@ void FVTParser::ExecuteSGR()
 
 void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 {
-	// Only handle '?' prefix for DECSET/DECRST. Other prefixes ('<', '=', '>')
-	// are silently ignored (e.g., Kitty keyboard protocol pushes via CSI > u).
+	if (UE_LOG_ACTIVE(LogTerminal, VeryVerbose))
+	{
+		FString ParameterText;
+		for (int32 Index = 0; Index < CSIParams.Num(); ++Index)
+		{
+			if (!ParameterText.IsEmpty())
+			{
+				ParameterText.AppendChar(TEXT(';'));
+			}
+			ParameterText.Appendf(TEXT("%d"), CSIParams[Index]);
+		}
+		UE_LOGF(LogTerminal, VeryVerbose, "Private CSI: prefix=%c params=[%ls] final=%c.", CSIPrivatePrefix, *ParameterText, static_cast<TCHAR>(FinalByte));
+	}
+	if (FinalByte == 'u')
+	{
+		ExecuteKittyKeyboardProtocol();
+		return;
+	}
+
+	// Only handle '?' prefix for DECSET/DECRST.
 	if (CSIPrivatePrefix != '?')
 	{
 		return;
@@ -1383,11 +1407,18 @@ void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 			case 1003: MouseTrackingMode = EMouseTrackingMode::Any; break;
 			case 1006: bSGRMouseEncoding = true; break;
 			case 1049: // Alternate screen buffer
-				Buffer->ActivateAlternateBuffer();
+				if (!Buffer->IsAlternateBufferActive())
+				{
+					Buffer->ActivateAlternateBuffer();
+					KittyKeyboardFlags = KittyKeyboardAlternateStack.Last();
+				}
 				break;
 			case 2004: bBracketedPaste = true; break;
 			case 2026: bSynchronizedOutput = true; break;
-			case 9001: bWin32InputMode = true; break;
+			case 9001:
+				bWin32InputMode = true;
+				UE_LOGF(LogTerminal, VeryVerbose, "Win32 input mode enabled by CSI ?9001h.");
+				break;
 			}
 			break;
 		case 'l': // DECRST  - reset mode
@@ -1401,14 +1432,81 @@ void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 			case 1003: MouseTrackingMode = EMouseTrackingMode::None; break;
 			case 1006: bSGRMouseEncoding = false; break;
 			case 1049:
-				Buffer->DeactivateAlternateBuffer();
+				if (Buffer->IsAlternateBufferActive())
+				{
+					Buffer->DeactivateAlternateBuffer();
+					KittyKeyboardFlags = KittyKeyboardMainStack.Last();
+				}
 				break;
 			case 2004: bBracketedPaste = false; break;
 			case 2026: bSynchronizedOutput = false; break;
-			case 9001: bWin32InputMode = false; break;
+			case 9001:
+				bWin32InputMode = false;
+				UE_LOGF(LogTerminal, VeryVerbose, "Win32 input mode disabled by CSI ?9001l.");
+				break;
 			}
 			break;
 		}
+	}
+}
+
+void FVTParser::ExecuteKittyKeyboardProtocol()
+{
+	constexpr uint8 SupportedFlags = 0x01;
+	constexpr int32 StackCapacity = 8;
+	const uint8 RequestedFlags = static_cast<uint8>(GetCSIParam(0, 0)) & SupportedFlags;
+	TArray<uint8>& Stack = Buffer && Buffer->IsAlternateBufferActive() ? KittyKeyboardAlternateStack : KittyKeyboardMainStack;
+
+	switch (CSIPrivatePrefix)
+	{
+	case '=':
+		switch (GetCSIParam(1, 1))
+		{
+		case 1: KittyKeyboardFlags = RequestedFlags; break;
+		case 2: KittyKeyboardFlags |= RequestedFlags; break;
+		case 3: KittyKeyboardFlags &= static_cast<uint8>(~RequestedFlags); break;
+		default: break;
+		}
+		Stack.Last() = KittyKeyboardFlags;
+		break;
+
+	case '?':
+	{
+		const FString Response = FString::Printf(TEXT("\x1B[?%uu"), static_cast<uint32>(KittyKeyboardFlags));
+		const FTCHARToUTF8 ResponseUtf8(*Response);
+		ResponseBuffer.Append(reinterpret_cast<const uint8*>(ResponseUtf8.Get()), ResponseUtf8.Length());
+		break;
+	}
+
+	case '>':
+	{
+		if (Stack.Num() >= StackCapacity)
+		{
+			Stack.RemoveAt(0);
+		}
+		Stack.Add(RequestedFlags);
+		KittyKeyboardFlags = RequestedFlags;
+		break;
+	}
+
+	case '<':
+	{
+		const int32 Count = FMath::Max(1, GetCSIParam(0, 1));
+		if (Count >= Stack.Num())
+		{
+			Stack.Reset();
+			Stack.Add(0);
+		}
+		else
+		{
+			Stack.RemoveAt(Stack.Num() - Count, Count);
+		}
+		KittyKeyboardFlags = Stack.Last();
+		break;
+	}
+
+	default:
+		break;
 	}
 }
 

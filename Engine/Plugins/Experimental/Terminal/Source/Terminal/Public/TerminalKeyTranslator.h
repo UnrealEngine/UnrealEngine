@@ -14,8 +14,11 @@ namespace UE::Terminal
 		/** DECCKM: when true, unmodified cursor / Home / End keys use SS3 sequences (ESC O x) instead of CSI (ESC [ x). */
 		bool bApplicationCursorKeys = false;
 
-		/** When true, Shift+Enter uses the ConPTY Win32 input sequence. */
+		/** When true, Shift+Enter and Escape use ConPTY Win32 input sequences. */
 		bool bWin32InputMode = false;
+
+		/** Kitty keyboard protocol progressive enhancement flags. */
+		uint8 KittyKeyboardFlags = 0;
 	};
 
 	/**
@@ -32,7 +35,7 @@ namespace UE::Terminal
 	 * Returns an empty array when the key has no terminal meaning: pure modifier presses (Shift/Ctrl/Alt alone),
 	 * unmapped keys, and printable characters that belong to the OnKeyChar path.
 	 *
-	 * Non-goals: Kitty keyboard protocol, DECKPAM (application keypad), C1 8-bit control sequences.
+	 * Non-goals: DECKPAM (application keypad), C1 8-bit control sequences.
 	 * Add with concrete motivation.
 	 */
 	TERMINAL_API TArray<uint8> TranslateKeyToBytes(const FKeyEvent& KeyEvent, const FKeyTranslationOptions& Options);

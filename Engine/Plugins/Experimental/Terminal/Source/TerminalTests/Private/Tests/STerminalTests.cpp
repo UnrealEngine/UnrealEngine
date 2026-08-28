@@ -1198,6 +1198,43 @@ void FSTerminalSpec::Define()
 			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
 			const TArray<uint8> Expected = { 0x1B, '[', '1', '3', ';', '2', '8', ';', '1', '3', ';', '1', ';', '1', '6', ';', '1', '_' };
 			TestEqual(TEXT("Win32 byte sequence"), FakeSession->WrittenBytes, Expected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->Parser.KittyKeyboardFlags = 0x01;
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			const TArray<uint8> KittyExpected = { 0x1B, '[', '1', '3', ';', '2', 'u' };
+			TestEqual(TEXT("Kitty byte sequence"), FakeSession->WrittenBytes, KittyExpected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->Parser.KittyKeyboardFlags = 0;
+			const TSharedRef<STerminal> KittyTerminal = SNew(STerminal).EnableKittyKeyboardDisambiguation(true);
+			KittyTerminal->Session = FakeSession;
+			KittyTerminal->Parser.Reset();
+			KittyTerminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			TestEqual(TEXT("Kitty override after parser reset"), FakeSession->WrittenBytes, KittyExpected);
+		});
+
+		It("should send Escape through compatible and Win32 input modes", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
+			const TArray<uint8> CompatibleExpected = { 0x1B };
+			TestEqual(TEXT("compatible byte sequence"), FakeSession->WrittenBytes, CompatibleExpected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->Parser.bWin32InputMode = true;
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
+			const TArray<uint8> Expected = { 0x1B, '[', '2', '7', ';', '1', ';', '2', '7', ';', '1', ';', '0', ';', '1', '_' };
+			TestEqual(TEXT("Win32 byte sequence"), FakeSession->WrittenBytes, Expected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->Parser.KittyKeyboardFlags = 0x01;
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
+			const TArray<uint8> KittyExpected = { 0x1B, '[', '2', '7', 'u' };
+			TestEqual(TEXT("Kitty byte sequence"), FakeSession->WrittenBytes, KittyExpected);
 		});
 
 		It("should consume unmapped modified keys without writing to the session", [this]()

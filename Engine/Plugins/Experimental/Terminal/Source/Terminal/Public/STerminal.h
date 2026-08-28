@@ -32,8 +32,10 @@ class STerminal : public SLeafWidget
 public:
 
 	SLATE_BEGIN_ARGS(STerminal)
+		: _EnableKittyKeyboardDisambiguation(false)
 	{}
 		SLATE_ARGUMENT(TSharedPtr<SScrollBar>, ExternalScrollbar)
+		SLATE_ARGUMENT(bool, EnableKittyKeyboardDisambiguation)
 	SLATE_END_ARGS()
 
 	TERMINAL_API void Construct(const FArguments& InArgs);
@@ -201,6 +203,7 @@ private:
 	bool bHasSelection = false;
 	bool bRectangularSelection = false;
 	bool bLocalSelectionOwnsMouse = false;
+	bool bEnableKittyKeyboardDisambiguation = false;
 
 	/** IME (input method) support. Lets the OS IME compose CJK/other text; the committed
 	 *  result is forwarded to the shell as UTF-8. The in-progress (pre-edit) text is shown by

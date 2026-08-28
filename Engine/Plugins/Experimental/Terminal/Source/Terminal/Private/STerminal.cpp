@@ -391,6 +391,7 @@ void STerminal::Construct(const FArguments& InArgs)
 	MeasureCellSize();
 
 	ScrollBar = InArgs._ExternalScrollbar;
+	bEnableKittyKeyboardDisambiguation = InArgs._EnableKittyKeyboardDisambiguation;
 	if (ScrollBar.IsValid())
 	{
 		ScrollBar->SetOnUserScrolled(FOnUserScrolled::CreateSP(this, &STerminal::HandleScrollBarScrolled));
@@ -1163,7 +1164,32 @@ FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 	UE::Terminal::FKeyTranslationOptions TranslationOptions;
 	TranslationOptions.bApplicationCursorKeys = Parser.bApplicationCursorKeys;
 	TranslationOptions.bWin32InputMode = Parser.bWin32InputMode;
+	TranslationOptions.KittyKeyboardFlags = Parser.KittyKeyboardFlags | (bEnableKittyKeyboardDisambiguation ? 0x01 : 0);
 	const TArray<uint8> SequenceData = UE::Terminal::TranslateKeyToBytes(InKeyEvent, TranslationOptions);
+	if ((InKeyEvent.GetKey() == EKeys::Enter || InKeyEvent.GetKey() == EKeys::Escape) && UE_LOG_ACTIVE(LogTerminal, VeryVerbose))
+	{
+		FString SequenceHex;
+		for (const uint8 Byte : SequenceData)
+		{
+			if (!SequenceHex.IsEmpty())
+			{
+				SequenceHex.AppendChar(TEXT(' '));
+			}
+			SequenceHex.Appendf(TEXT("%02X"), Byte);
+		}
+
+		bool bMenusVisible = false;
+		FString FocusedWidgetType = TEXT("<Slate unavailable>");
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication& SlateApplication = FSlateApplication::Get();
+			bMenusVisible = SlateApplication.AnyMenusVisible();
+			const TSharedPtr<SWidget> FocusedWidget = SlateApplication.GetKeyboardFocusedWidget();
+			FocusedWidgetType = FocusedWidget.IsValid() ? FocusedWidget->GetTypeAsString() : TEXT("<none>");
+		}
+
+		UE_LOGF(LogTerminal, VeryVerbose, "Input key: key=%ls shift=%d control=%d alt=%d command=%d win32=%d kitty=%u application_cursor=%d menus=%d focused_widget=%ls bytes=[%ls].", *InKeyEvent.GetKey().ToString(), InKeyEvent.IsShiftDown() ? 1 : 0, InKeyEvent.IsControlDown() ? 1 : 0, InKeyEvent.IsAltDown() ? 1 : 0, InKeyEvent.IsCommandDown() ? 1 : 0, TranslationOptions.bWin32InputMode ? 1 : 0, TranslationOptions.KittyKeyboardFlags, TranslationOptions.bApplicationCursorKeys ? 1 : 0, bMenusVisible ? 1 : 0, *FocusedWidgetType, *SequenceHex);
+	}
 
 	if (SequenceData.Num() > 0)
 	{
@@ -1473,6 +1499,7 @@ FReply STerminal::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent
 {
 	bHasFocus = true;
 	Buffer.Cursor.bBlinkOn = true;
+	UE_LOGF(LogTerminal, VeryVerbose, "Focus received: cause=%d user=%u menus=%d.", static_cast<int32>(InFocusEvent.GetCause()), InFocusEvent.GetUser(), FSlateApplication::IsInitialized() && FSlateApplication::Get().AnyMenusVisible() ? 1 : 0);
 
 	// Activate IME so the user can switch to a Chinese/Japanese/Korean input method and compose.
 	RegisterTextInputMethodContext();
@@ -1485,6 +1512,7 @@ void STerminal::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
 	bHasFocus = false;
 	Buffer.Cursor.bBlinkOn = true;
+	UE_LOGF(LogTerminal, VeryVerbose, "Focus lost: cause=%d user=%u menus=%d.", static_cast<int32>(InFocusEvent.GetCause()), InFocusEvent.GetUser(), FSlateApplication::IsInitialized() && FSlateApplication::Get().AnyMenusVisible() ? 1 : 0);
 
 	// Deactivate IME. Cancel any in-progress composition first so a half-composed string is dropped.
 	// Re-fetch the system from Slate rather than trusting the cached TextInputMethodSystem pointer

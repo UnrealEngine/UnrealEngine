@@ -57,6 +57,7 @@ public:
 	bool bApplicationCursorKeys = false;
 	bool bBracketedPaste = false;
 	bool bWin32InputMode = false;
+	uint8 KittyKeyboardFlags = 0;
 	bool bSynchronizedOutput = false;
 	bool bSGRMouseEncoding = false;
 	EMouseTrackingMode MouseTrackingMode = EMouseTrackingMode::None;
@@ -100,6 +101,9 @@ private:
 
 	/** CSI private parameter prefix character ('<', '=', '>', '?'), or '\0' for none. */
 	TCHAR CSIPrivatePrefix = 0;
+
+	TArray<uint8> KittyKeyboardMainStack;
+	TArray<uint8> KittyKeyboardAlternateStack;
 
 	/** Escape sequence intermediate characters accumulator. */
 	FString EscapeIntermediateChars;
@@ -147,6 +151,9 @@ private:
 
 	/** Execute a DECSET/DECRST private mode sequence. */
 	void ExecutePrivateMode(uint32 FinalByte);
+
+	/** Execute a Kitty keyboard protocol control sequence. */
+	void ExecuteKittyKeyboardProtocol();
 
 	/** Execute a completed escape sequence with intermediates. */
 	void ExecuteEscapeSequence(uint32 FinalByte);
