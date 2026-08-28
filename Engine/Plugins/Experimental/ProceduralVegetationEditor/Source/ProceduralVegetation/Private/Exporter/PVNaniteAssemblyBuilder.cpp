@@ -70,7 +70,6 @@ FPVNaniteAssemblyBuilder::FPVNaniteAssemblyBuilder(
 
 bool FPVNaniteAssemblyBuilder::Build()
 {
-#if WITH_EDITOR
 	if (BuilderOptions.PartInstances.Num() != PartMeshes.Num())
 	{
 		UE_LOGF(LogProceduralVegetation, Error, "BuilderOptions.PartInstances should be equal in length to PartMeshes");
@@ -202,9 +201,6 @@ bool FPVNaniteAssemblyBuilder::Build()
 	}
 
 	return true;
-#else
-	return false;
-#endif
 }
 
 const TArray<TObjectPtr<UPackage>>& FPVNaniteAssemblyBuilder::GetCreatedPackages()
@@ -214,7 +210,6 @@ const TArray<TObjectPtr<UPackage>>& FPVNaniteAssemblyBuilder::GetCreatedPackages
 
 TObjectPtr<UObject> FPVNaniteAssemblyBuilder::CachePartMesh(const FSoftObjectPath& InPartPath, const FString& InClonePath)
 {
-#if WITH_EDITOR
 	const TObjectPtr<UObject> PartObject = InPartPath.TryLoad(nullptr, static_cast<ELoadFlags>(LOAD_NoWarn | LOAD_Quiet));
 	const TObjectPtr<UStaticMesh> PartStaticMesh = Cast<UStaticMesh>(PartObject);
 	const TObjectPtr<USkeletalMesh> PartSkeletalMesh = PartStaticMesh ? nullptr : Cast<USkeletalMesh>(PartObject);
@@ -370,14 +365,10 @@ TObjectPtr<UObject> FPVNaniteAssemblyBuilder::CachePartMesh(const FSoftObjectPat
 	}
 
 	return ClonedMesh;
-#else
-	return nullptr;
-#endif
 }
 
 bool FPVNaniteAssemblyBuilder::SetupSkeleton(const TObjectPtr<USkeletalMesh> InMesh, const FString& InClonePath)
 {
-#if WITH_EDITOR
 	if (!InMesh)
 	{
 		return false;
@@ -404,14 +395,10 @@ bool FPVNaniteAssemblyBuilder::SetupSkeleton(const TObjectPtr<USkeletalMesh> InM
 	}
 	InMesh->SetSkeleton(Skeleton);
 	return true;
-#else
-	return false;
-#endif
 }
 
 bool FPVNaniteAssemblyBuilder::ApplyBuildSettingsAndBuild(const TObjectPtr<UStaticMesh> InMesh)
 {
-#if WITH_EDITOR
 	if (!InMesh || !InMesh->IsSourceModelValid(0))
 	{
 		return false;
@@ -429,14 +416,10 @@ bool FPVNaniteAssemblyBuilder::ApplyBuildSettingsAndBuild(const TObjectPtr<UStat
 
 	InMesh->Build(true);
 	return true;
-#else
-	return false;
-#endif
 }
 
 bool FPVNaniteAssemblyBuilder::ApplyBuildSettingsAndBuild(const TObjectPtr<USkeletalMesh> InMesh)
 {
-#if WITH_EDITOR
 	if (!InMesh || !InMesh->IsSourceModelValid(0))
 	{
 		return false;
@@ -459,9 +442,6 @@ bool FPVNaniteAssemblyBuilder::ApplyBuildSettingsAndBuild(const TObjectPtr<USkel
 
 	InMesh->Build();
 	return true;
-#else
-	return false;
-#endif
 }
 
 FString FPVNaniteAssemblyBuilder::ResolveClonePath() const
@@ -477,7 +457,6 @@ FString FPVNaniteAssemblyBuilder::ResolveClonePath() const
 
 bool FPVNaniteAssemblyBuilder::SaveClonedPackages()
 {
-#if WITH_EDITOR
 	bool bAllSaved = true;
 	for (const TObjectPtr<UPackage>& ClonePackage : CreatedPackages)
 	{
@@ -499,9 +478,6 @@ bool FPVNaniteAssemblyBuilder::SaveClonedPackages()
 		}
 	}
 	return bAllSaved;
-#else
-	return false;
-#endif
 }
 
 void FPVNaniteAssemblyBuilder::DeleteClonedMeshes()
@@ -522,7 +498,6 @@ bool FPVNaniteAssemblyBuilder::ConvertStaticMeshToSkeletalMesh(
 	const int32 LODIndex
 )
 {
-#if WITH_EDITOR
 	if (!OutSkeletalMesh || !InStaticMesh || !InStaticMesh->IsMeshDescriptionValid(LODIndex))
 	{
 		return false;
@@ -586,9 +561,6 @@ bool FPVNaniteAssemblyBuilder::ConvertStaticMeshToSkeletalMesh(
 	}
 
 	return true;
-#else
-	return false;
-#endif
 }
 
 bool FPVNaniteAssemblyBuilder::ConvertSkeletalMeshToStaticMesh(
@@ -597,7 +569,6 @@ bool FPVNaniteAssemblyBuilder::ConvertSkeletalMeshToStaticMesh(
 	const int32 LODIndex
 )
 {
-#if WITH_EDITOR
 	if (!OutStaticMesh || !InSkeletalMesh || !InSkeletalMesh->HasMeshDescription(LODIndex))
 	{
 		return false;
@@ -630,9 +601,6 @@ bool FPVNaniteAssemblyBuilder::ConvertSkeletalMeshToStaticMesh(
 	}
 
 	return true;
-#else
-	return false;
-#endif
 }
 
 bool FPVNaniteAssemblyBuilder::CopyStaticMeshGeometry(
@@ -641,7 +609,6 @@ bool FPVNaniteAssemblyBuilder::CopyStaticMeshGeometry(
 	const int32 LODIndex
 )
 {
-#if WITH_EDITOR
 	if (!OutMesh || !InMesh || !InMesh->IsMeshDescriptionValid(LODIndex))
 	{
 		return false;
@@ -667,9 +634,6 @@ bool FPVNaniteAssemblyBuilder::CopyStaticMeshGeometry(
 
 	OutMesh->GetStaticMaterials() = InMesh->GetStaticMaterials();
 	return true;
-#else
-	return false;
-#endif
 }
 
 bool FPVNaniteAssemblyBuilder::CopySkeletalMeshGeometry(
@@ -678,7 +642,6 @@ bool FPVNaniteAssemblyBuilder::CopySkeletalMeshGeometry(
 	const int32 LODIndex
 )
 {
-#if WITH_EDITOR
 	if (!OutMesh || !InMesh || !InMesh->HasMeshDescription(LODIndex))
 	{
 		return false;
@@ -703,9 +666,6 @@ bool FPVNaniteAssemblyBuilder::CopySkeletalMeshGeometry(
 
 	OutMesh->GetMaterials() = InMesh->GetMaterials();
 	return true;
-#else
-	return false;
-#endif
 }
 
 void FPVNaniteAssemblyBuilder::MakeClonePackageName(
@@ -753,7 +713,6 @@ void FPVNaniteAssemblyBuilder::MakeClonePackageName(
 
 bool FPVNaniteAssemblyBuilder::IsCloneUpToDate(const TObjectPtr<UObject>& InPartObject, const TObjectPtr<UObject>& InCloneObject)
 {
-#if WITH_EDITOR
 	const UPackage* PartPackage = InPartObject->GetPackage();
 	UPackage* ClonePackage = InCloneObject->GetPackage();
 	if (PartPackage->IsDirty())
@@ -785,9 +744,6 @@ bool FPVNaniteAssemblyBuilder::IsCloneUpToDate(const TObjectPtr<UObject>& InPart
 	}
 
 	return CloneStat.ModificationTime >= PartStat.ModificationTime;
-#else
-	return false;
-#endif
 }
 
 TArray<TObjectPtr<UMaterialInterface>> FPVNaniteAssemblyBuilder::GetMeshMaterials(const TObjectPtr<UObject>& InMesh)
