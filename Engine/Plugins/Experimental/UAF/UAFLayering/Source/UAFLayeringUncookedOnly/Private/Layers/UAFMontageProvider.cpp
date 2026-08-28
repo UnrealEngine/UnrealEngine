@@ -9,6 +9,8 @@
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Injection/MontageTrait.h"
 #include "Layers/UAFLayer.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
 #define LOCTEXT_NAMESPACE "UAFMontageProvider"
@@ -16,7 +18,7 @@
 URigVMPin* FUAFMontageProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
 	LayerCreationContext.LastNodeLocation += FVector2D(0.0f, 500.0f);
-	
+
 	// Create trait stack
 	URigVMUnitNode* MontageTraitStackNode = LayerCreationContext.GraphController->AddUnitNode(FRigUnit_AnimNextTraitStack::StaticStruct(), FRigVMStruct::ExecuteName, LayerCreationContext.LastNodeLocation, FString(), false);
 	if (MontageTraitStackNode == nullptr)
@@ -24,39 +26,45 @@ URigVMPin* FUAFMontageProvider::CreateLayerContentTrait(UE::UAF::Layering::FLaye
 		LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create trait stack to host layer content."));
 		return nullptr;
 	}
-	
-	// Create legacy montage trait 
+
+	// Create legacy montage trait
 	FUAFMontageTraitSharedData DataDefaults;
 	DataDefaults.SlotName = SlotName;
 	DataDefaults.bAlwaysUpdateSource = bAlwaysUpdateSource;
 	DataDefaults.bDisableSynchronization = bDisableSynchronization;
-	
+
 	const FName MontageTraitName = LayerCreationContext.GraphController->AddTraitStruct(MontageTraitStackNode, TInstancedStruct<FUAFMontageTraitSharedData>::Make(DataDefaults), INDEX_NONE, false, false);
 	if (MontageTraitName.IsNone())
 	{
 		LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create Montage Trait."));
 		return nullptr;
 	}
-	
-	// return result pin to connect to the rest of the graph 
+
+	// return result pin to connect to the rest of the graph
 	URigVMPin* MontageTraitStackResult = MontageTraitStackNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextTraitStack, Result));
 	if (MontageTraitStackResult == nullptr)
 	{
 		LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to retrieve Result pin from trait stack"));
 		return nullptr;
 	}
-	
+
 	return MontageTraitStackResult;
 }
 
-bool FUAFMontageProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
+bool FUAFMontageProvider::CreateContentAnimNodeDescWithInput(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, const UE::UAF::FUAFAnimNodeDescEx& InputPoseNodeDesc, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
-	LayerCreationContext.CompileSettings.ReportError(
-			"Montage content providers are not supported in an anim node based context. Consider changing the generation mode on the layer stack to Trait Only.");
-	return false;
+	TInstancedStruct<UE::UAF::FUAFMontageSlotNodeDesc> MontageSlotAnimNodeDesc = TInstancedStruct<UE::UAF::FUAFMontageSlotNodeDesc>::Make();
+	MontageSlotAnimNodeDesc->SlotName = SlotName;
+	if (InputPoseNodeDesc.IsValid())
+	{
+		MontageSlotAnimNodeDesc->Input = InputPoseNodeDesc;	
+	}
+
+	OutAnimNodeData = UE::UAF::FUAFAnimNodeDescEx::Make(MontageSlotAnimNodeDesc, {});
+	return true;
 }
 
-TSharedRef<SWidget> FUAFMontageProvider::CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator)
+TSharedRef<SWidget> FUAFMontageProvider::CreateContentBodyWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator)
 {
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()

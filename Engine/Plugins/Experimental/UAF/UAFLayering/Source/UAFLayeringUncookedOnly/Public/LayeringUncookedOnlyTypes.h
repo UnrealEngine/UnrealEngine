@@ -21,6 +21,16 @@ enum class EUAFLayerState : uint8
 	Disabled		UMETA(DisplayName="Disabled", ToolTip = "This layer is disabled during preview and runtime.")
 };
 
+// Where the input anim node comes from for layer content nodes that contain their own input within
+UENUM(BlueprintType)
+enum class EUAFLayerContentInputSource : uint8
+{
+	PreviousLayerOutput	UMETA(DisplayName = "Previous Layer Output", ToolTip = "The output of the layer before this one. On the base layer this is the pose handed to the layer stack from the outside. The pose is copied, so it stays available for this layer's own blend."),
+	CachedPose			UMETA(DisplayName = "Cached Pose", ToolTip = "A pose cached earlier in the same evaluation pass."),
+	Custom				UMETA(DisplayName = "Custom", ToolTip = "A subtree authored on this provider, for example an asset player or a nested layer stack."),
+	None				UMETA(DisplayName = "None", ToolTip = "Provide no input pose and let the content node fall back to whatever it does without one.")
+};
+
 namespace UE::UAF::Layering
 {
 	// The color indicator shown on a layer along with the tooltip explaining it.
