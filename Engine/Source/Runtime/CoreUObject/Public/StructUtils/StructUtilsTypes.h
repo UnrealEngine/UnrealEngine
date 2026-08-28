@@ -113,6 +113,10 @@ struct FScriptStructSortOperator
 	}
 };
 
+/**
+ * Orders wrapper structs by their type, null-typed entries first. A deterministic order over distinct types, so the resulting
+ * layout is a function of the type set alone and not of the order the sort saw the elements in.
+ */
 struct FStructTypeSortOperator
 {
 	template <typename T>
@@ -121,7 +125,13 @@ struct FStructTypeSortOperator
 	{
 		const UScriptStruct* AScriptStruct = A.GetScriptStruct();
 		const UScriptStruct* BScriptStruct = B.GetScriptStruct();
-		if (!AScriptStruct)
+		if (AScriptStruct == BScriptStruct)
+		{
+			// two null-typed entries used to compare less-than one another, which is not a strict ordering and can
+			// walk IntroSort's partition loop past the end of the array
+			return false;
+		}
+		else if (!AScriptStruct)
 		{
 			return true;
 		}
@@ -129,7 +139,18 @@ struct FStructTypeSortOperator
 		{
 			return false;
 		}
-		return FScriptStructSortOperator()(*AScriptStruct, *BScriptStruct);
+		else if (FScriptStructSortOperator()(*AScriptStruct, *BScriptStruct))
+		{
+			return true;
+		}
+		else if (FScriptStructSortOperator()(*BScriptStruct, *AScriptStruct))
+		{
+			return false;
+		}
+		// FScriptStructSortOperator ties on equal size and equal name, which distinct types do hit - a reinstanced
+		// user-defined struct and the version it replaced, for one - and the sort is unstable, so without a tiebreak
+		// two containers holding the same types can end up ordered differently
+		return AScriptStruct < BScriptStruct;
 	}
 };
 
