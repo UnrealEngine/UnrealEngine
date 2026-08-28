@@ -3706,13 +3706,11 @@ static int process_include(parse_state* cs, const char* start, conditional_state
 	{
 		char* once;
 		char path[MAX_FILENAME];
-		const char *start_char = p + 1, *old_p;
+        const char *start_char = p + 1;
 		char end_char = (*p == '<') ? '>' : '"';
 		++p;
 		while (*p != end_char)
 		{
-			if (*p == end_char)
-				break;
 			if (char_is_end_of_line(*p))
 			{
 				char cbuf[2] = {0};
@@ -3726,13 +3724,17 @@ static int process_include(parse_state* cs, const char* start, conditional_state
 		filename = (*resolveinclude_callback)(start_char, p - start_char, cs->filename, c->custom_context);
 		if (filename == NULL)
 		{
-			memcpy(path, start_char, p - start_char);
-			path[p - start_char] = 0;
+			// the name is only used for the diagnostic below, so clamp it to the buffer rather than
+			// trusting the directive line's length
+			size_t name_length = (size_t)(p - start_char);
+			if (name_length > sizeof(path) - 1)
+				name_length = sizeof(path) - 1;
+			memcpy(path, start_char, name_length);
+			path[name_length] = 0;
 			do_error(cs, "File '%s' not found", path);
 			return RETURN_BEHAVIOR_return;
 		}
 
-		old_p = p;
 		p = preprocessor_skip_whitespace_simple(p + 1);
 		if (*p != 0)
 		{
