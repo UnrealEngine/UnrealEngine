@@ -240,6 +240,16 @@ private:
 	/** Converts a string to a valid C++ identifier (replaces invalid chars with '_'). */
 	UE_API static FString SanitizeName(const FString& InString);
 
+	/** The argument name an external variable takes when promoted onto an extracted callable. */
+	UE_API static FString GetPromotedVariableArgumentName(const FName& InVariableName);
+
+	/**
+	 * The argument name an operand resolves to when it reads an external variable promoted onto
+	 * the callable owning InInstructionIndex, or null when the operand still reaches the variable
+	 * through Context.Variables.
+	 */
+	UE_API const FString* FindPromotedVariableArgumentName(const FRigVMOperand& InOperand, int32 InInstructionIndex) const;
+
 	/** Sanitizes a native type name, handling 2D array remapping. */
 	UE_API FString SanitizeNativeType(const FString& InString) const;
 
@@ -326,6 +336,12 @@ private:
 
 	/** Maps (memory type, register index) -> (callable index, argument index, argument name). */
 	TMap<TTuple<int32,int32>, TTuple<int32, int32, FName>> CallableArgumentMap;
+
+	/** Maps callable index -> external variable indices promoted to arguments, ascending. Empty for callables that stay inline. */
+	TArray<TArray<int32>> PromotedVariablesPerCallable;
+
+	/** Maps external variable index -> the argument name it takes when promoted. */
+	TArray<FString> PromotedVariableArgumentNames;
 
 	/** Maps property path hash -> property path index. */
 	TMap<uint32, int32> PropertyPathMap;
