@@ -168,7 +168,13 @@ protected:
 	UE_API UMovieSceneControlRigParameterSection* GetFKControlRigSection() const;
 	UE_API URigHierarchy* GetControlRigHierarchy() const;
 	UE_API USkeleton* GetSkeleton() const;
-	UE_API void InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization=false) const;
+	/**
+	 * @param bInElementsOnly Build only the bone and curve elements, without controls. The model
+	 * uses the hierarchy as an addressing scheme for its MovieScene curves and adds a control per
+	 * track as animation data arrives, so a caller that is about to populate has no use for the
+	 * controls a full build would produce.
+	 */
+	UE_API void InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization=false, bool bInElementsOnly=false) const;
 	UE_API UControlRig* GetControlRig() const;
 	
 	UE_API void IterateTransformControlCurve(const FName& BoneName, TFunction<void(const FTransform&, const FFrameNumber&)> IterationFunction, const TArray<FFrameNumber>* InFrameNumbers = nullptr) const;
@@ -181,7 +187,8 @@ private:
 	template <typename HasherType>
 	void GenerateStateHash(HasherType& Hasher, const FGuidGenerationSettings& InSettings) const;
 
-	UE_API void InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton) const;
+	/** @param bInElementsOnly See InitializeFKControlRig. */
+	UE_API void InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton, bool bInElementsOnly=false) const;
 	
 	/** Dynamic delegate event allows scripting to register to any broadcast-ed notify. */
 	UPROPERTY(BlueprintAssignable, Transient, Category = AnimationDataModel, meta = (ScriptName = "ModifiedEvent", AllowPrivateAccess = "true"))
