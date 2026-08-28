@@ -105,12 +105,12 @@ void* stbds_arrgrowf(void* a, size_t elemsize, size_t addlen, size_t min_cap)
 	if (min_len > min_cap)
 		min_cap = min_len;
 
-	if (min_cap <= stbds_arrcap(a))
+	if (min_cap <= (size_t)(stbds_arrcap(a)))
 		return a;
 
 	// increase needed capacity to guarantee O(1) amortized
-	if (min_cap < 2 * stbds_arrcap(a))
-		min_cap = 2 * stbds_arrcap(a);
+	if (min_cap < 2 * (size_t)(stbds_arrcap(a)))
+		min_cap = 2 * (size_t)(stbds_arrcap(a));
 	else if (min_cap < 4)
 		min_cap = 4;
 
@@ -600,7 +600,7 @@ void stbds_hmfree_func(void* a, size_t elemsize)
 		{
 			size_t i;
 			// skip 0th element, which is default
-			for (i = 1; i < stbds_header(a)->length; ++i)
+			for (i = 1; i < (size_t)(stbds_header(a)->length); ++i)
 				STB_COMMON_FREE(*(char**)((char*)a + elemsize * i));
 		}
 		stbds_strreset(&stbds_hash_table(a)->string);
@@ -855,11 +855,11 @@ void* stbds_hmput_key(void* a, size_t elemsize, void* key, size_t keysize, int m
 		{
 			ptrdiff_t j = (ptrdiff_t)stbds_arrlen(a);
 			// we want to do stbds_arraddn(1), but we can't use the macros since we don't have something of the right type
-			if ((size_t)j + 1 > stbds_arrcap(a))
+			if ((size_t)j + 1 > (size_t)(stbds_arrcap(a)))
 				*(void**)&a = stbds_arrgrowf(a, elemsize, 1, 0);
 			raw_a = STBDS_ARR_TO_HASH(a, elemsize);
 
-			STBDS_ASSERT((size_t)j + 1 <= stbds_arrcap(a));
+			STBDS_ASSERT((size_t)j + 1 <= (size_t)(stbds_arrcap(a)));
 			stbds_header(a)->length = j + 1;
 			bucket = &table->storage[pos >> STBDS_BUCKET_SHIFT];
 			bucket->hash[pos & STBDS_BUCKET_MASK] = hash;

@@ -2306,7 +2306,7 @@ static void preprocess_string(parse_state* cs, int in_macro_expansion, char* in_
 					// the final macro wasn't copied into the output destination yet, so do it now
 					{
 						size_t len = strlen(md->symbol_name);
-						size_t off = arraddnindex(cs->dest, len);
+						size_t off = arraddnindex(cs->dest, (ptrdiff_t)len);
 						memcpy(cs->dest + off, md->symbol_name, len);
 					}
 				}
@@ -3084,7 +3084,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			{
 				size_t len = strlen(cs->filename);
 				// @TODO: backslash escape filename and cache it in stack, ready for string printing... also use when printing the line number?
-				size_t off = arraddnindex(cs->dest, len + 2);
+				size_t off = arraddnindex(cs->dest, (ptrdiff_t)(len + 2));
 				cs->dest[off] = '"';
 				memcpy(cs->dest + off + 1, cs->filename, len);
 				cs->dest[off + 1 + len] = '"';
@@ -3551,7 +3551,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				{
 					// concatenate it into the result string... if it's at the end, we'll catch it again in the processing below
 					size_t len = strlen(ffm->symbol_name);
-					off = arraddnindex(tmp, len);
+					off = arraddnindex(tmp, (ptrdiff_t)len);
 					memcpy(tmp + off, ffm->symbol_name, len);
 				}
 				if (cs->context->stop)
@@ -4046,7 +4046,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 				size_t out_length = strlen(p);
 				size_t s = arraddnindex(cs->dest, 8);
 				memcpy(cs->dest + s, "#pragma ", 8);
-				s = arraddnindex(cs->dest, out_length);
+				s = arraddnindex(cs->dest, (ptrdiff_t)out_length);
 				memcpy(cs->dest + s, p, out_length);
 			}
 
