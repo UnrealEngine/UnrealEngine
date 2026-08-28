@@ -3738,6 +3738,31 @@ void FSequencerTimeSliderController::HandleDragMark_NoDragType(const int32 InMar
 	{
 		SequencerSelection.MarkedFrames.Deselect(InMarkIndex);
 	}
+
+	// Drag starts are excluded so dragging a mark cannot deposit a selection range transaction mid drag
+	if (!bInForDragStart)
+	{
+		SyncSelectionRangeToMarkRange(InMarkIndex);
+	}
+}
+
+void FSequencerTimeSliderController::SyncSelectionRangeToMarkRange(const int32 InMarkIndex)
+{
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid() || !Sequencer->GetSelection().MarkedFrames.IsSelected(InMarkIndex))
+	{
+		return;
+	}
+
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderArgs.MarkedFrames.Get();
+	if (!MarkedFrames.IsValidIndex(InMarkIndex))
+	{
+		return;
+	}
+
+	FSequencerMarkedFrameHelper::SyncSelectionRangeToMarkRange(*Sequencer, MarkedFrames[InMarkIndex]);
 }
 
 void FSequencerTimeSliderController::SelectMarkRangeContents(const int32 InMarkIndex)

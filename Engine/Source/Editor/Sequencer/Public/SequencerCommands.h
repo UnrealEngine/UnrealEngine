@@ -353,6 +353,9 @@ public:
 	/** Step to previous mark */
 	TSharedPtr< FUICommandInfo > StepToPreviousMark;
 
+	/** Toggle setting the selection range to a mark range when that mark range is clicked or stepped to */
+	TSharedPtr< FUICommandInfo > ToggleSyncSelectionRangeToMarkRange;
+
 	/** Prevent editing all marked frames in this sequence */
 	TSharedPtr< FUICommandInfo > ToggleMarksLocked;
 

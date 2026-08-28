@@ -2123,6 +2123,7 @@ void SSequencer::PopulateViewOptionMenu(UToolMenu* InToolMenu)
 		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFrames);
 		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFramesGlobally);
 		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ClearGlobalMarkedFrames);
+		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleSyncSelectionRangeToMarkRange);
 	}
 }
 

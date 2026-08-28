@@ -70,6 +70,7 @@ void FCurveCommandBinder::InitSequencerCommandBindings()
 	CurveEditorSharedBindings->MapAction(Commands.SetViewRangeFromMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetViewRangeFromMarkRange));
 	CurveEditorSharedBindings->MapAction(Commands.SetSelectionRangeFromMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetSelectionRangeFromMarkRange));
 	CurveEditorSharedBindings->MapAction(Commands.SelectAllKeysInMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.SelectAllKeysInMarkRange));
+	CurveEditorSharedBindings->MapAction(Commands.ToggleSyncSelectionRangeToMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.ToggleSyncSelectionRangeToMarkRange));
 
 	MarkedFrameContextMenu::FSequencerMarkedFrameContextMenu::MapMarkedFrameDisplayModeCommands(*CurveEditorSharedBindings
 		, [] { return GetMutableDefault<UCurveEditorSettings>(); });

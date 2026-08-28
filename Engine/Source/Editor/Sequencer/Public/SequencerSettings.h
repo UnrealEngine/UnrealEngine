@@ -474,6 +474,11 @@ public:
 	/** Set the default length, in display-rate frames, for newly created marked frame ranges (clamped to >= 1) */
 	UE_API void SetMarkedFrameRangeDefaultDuration(const int32 InDuration);
 
+	/** @return True if clicking or stepping to a marked frame range sets the selection range to it */
+	UE_API bool GetSyncSelectionRangeToMarkRange() const;
+	/** Set whether clicking or stepping to a marked frame range sets the selection range to it */
+	UE_API void SetSyncSelectionRangeToMarkRange(const bool bInSync);
+
 	/** @return the section color tints */
 	UE_API TArray<FColor> GetSectionColorTints() const;
 	/** Set the section color tints */
@@ -926,6 +931,14 @@ protected:
 	/** Default length, in display-rate frames, for newly created mark ranges */
 	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (ClampMin = "1", UIMin = "1", DisplayName = "Mark Range Default Duration"))
 	int32 MarkedFrameRangeDefaultDuration;
+
+	/**
+	 * Set the selection range to a mark range's bounds when that mark range is clicked, or stepped to by
+	 * the Step to Next / Previous Mark or Mark Range commands. If the sequence has no selection range yet,
+	 * playback switches to Loop Selection Range.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Sync Selection Range to Mark Range"))
+	bool bSyncSelectionRangeToMarkRange;
 
 	/** Section color tints */
 	UPROPERTY(config, EditAnywhere, Category = General)

@@ -296,6 +296,9 @@ protected:
 	virtual void HandleDragMark(const FFrameNumber& InLastDiffFrame);
 	virtual void HandleDragMarkRangeEdge(const int32 InMarkIndex, const FFrameNumber& InFrameNumber, const bool bInDragStart);
 
+	/** Sets the selection range to the mark range when the sync setting is on and the mark is selected */
+	void SyncSelectionRangeToMarkRange(const int32 InMarkIndex);
+
 	/** Select the keys and sections inside a mark range so a Shift body drag moves them with the mark.
 	 * Sections already selected but not fully contained in the range are deselected so they do not move. */
 	void SelectMarkRangeContents(const int32 InMarkIndex);

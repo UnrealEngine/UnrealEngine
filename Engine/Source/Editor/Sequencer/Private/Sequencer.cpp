@@ -12308,6 +12308,12 @@ void FSequencer::BindCommands()
 		FExecuteAction::CreateSP( this, &FSequencer::StepToPreviousMark));
 
 	SequencerCommandBindings->MapAction(
+		Commands.ToggleSyncSelectionRangeToMarkRange,
+		FExecuteAction::CreateLambda([this] { Settings->SetSyncSelectionRangeToMarkRange(!Settings->GetSyncSelectionRangeToMarkRange()); }),
+		FCanExecuteAction::CreateLambda([] { return true; }),
+		FIsActionChecked::CreateLambda([this] { return Settings->GetSyncSelectionRangeToMarkRange(); }));
+
+	SequencerCommandBindings->MapAction(
 		Commands.ToggleMarksLocked,
 		FExecuteAction::CreateSP(this, &FSequencer::ToggleMarkedFramesLocked),
 		FCanExecuteAction::CreateLambda( [this] { return GetFocusedMovieSceneSequence() != nullptr;	} ),
