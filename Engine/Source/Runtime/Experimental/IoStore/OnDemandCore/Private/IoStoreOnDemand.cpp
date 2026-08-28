@@ -469,12 +469,12 @@ static FAutoConsoleCommand PrintCacheUsageCommand(
 
 static FAutoConsoleCommand MountUrlCommand(
 	TEXT("iostore.MountUrl"),
-	TEXT("<URL> <Install|Stream> <MountId>"),
+	TEXT("<URL> [MountId] - MountId defaults to the URL"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(MountUrl));
 
 static FAutoConsoleCommand MountFileCommand(
 	TEXT("iostore.MountFile"),
-	TEXT("<Filename|Wildcard> <Install|Stream> <HostPath> <MountId>"),
+	TEXT("<Filename|Wildcard> <HostPath> [MountId] - MountId defaults to the first matching file path"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(MountFile));
 
 static FAutoConsoleCommand InstallPackageCommand(
