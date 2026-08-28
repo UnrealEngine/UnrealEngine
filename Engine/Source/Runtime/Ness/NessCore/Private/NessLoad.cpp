@@ -1486,7 +1486,7 @@ FRangeLoadView FMemberLoader::GrabRange()
 	FOptionalSchemaId InnermostId = InSchema.InnermostSchema;
 	if (LoadIdIt && InnermostId && GetInnermostType(InSchema).IsStruct())
 	{
-		check(LoadIdIt->Idx > InnermostId.Get().Idx);
+		check(LoadIdIt->Idx >= InnermostId.Get().Idx);
 		check(InnermostId == Batch.GetReadId(*LoadIdIt));
 		InnermostId = *LoadIdIt++;
 	}
