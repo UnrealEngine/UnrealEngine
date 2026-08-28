@@ -54,17 +54,6 @@ static TAutoConsoleVariable<bool> CVarRayTracingInstanceBufferParallelFill(
 	TEXT("Whether to fill the ray tracing instance upload buffer using parallel loops. 0=disabled, 1=enabled (default)"),
 	ECVF_RenderThreadSafe);
 
-struct FRayTracingInstanceGroup
-{
-	uint32 BaseInstanceIndex : 30;
-	uint32 bIncrementUserDataPerInstance : 1;
-	uint32 bReuseInstance : 1;
-};
-
-static_assert(sizeof(FRayTracingInstanceGroup) == sizeof(uint32), "FRayTracingInstanceGroup is expected be same size as uint32.");
-
-static const uint32 GRayTracingInstanceGroupSize = 64;
-
 // Helper structure to assign instances to FRayTracingInstanceGroup depending on whether the primitive is compatible with RLE
 // TODO: Investigate better schemes to maximize RLE usage
 // The current implementation fills incomplete "head" group (before generating RLE groups) and might also generate a "tail" group (neither of which can use RLE since they contain instances from different primitives)
@@ -128,9 +117,25 @@ struct FGroupHelper
 	}
 };
 
-void FRayTracingInstanceBufferBuilder::BuildRayTracingSceneInitializationData()
+void BuildRayTracingInstanceStreamData(
+	TConstArrayView<FRayTracingGeometryInstance> Instances,
+	TBitArray<> InVisibleInstances,
+	FVector PreViewTranslation,
+	bool bUseLightingChannels,
+	bool bForceOpaque,
+	bool bDisableTriangleCull,
+	FRayTracingInstanceStreamData& Data)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(BuildRayTracingInstanceStreamData);
+
 	const bool bRLEAllowed = CVarRayTracingInstanceBufferRLE.GetValueOnRenderThread();
+
+	Data.Instances = Instances;
+	Data.VisibleInstances = MoveTemp(InVisibleInstances);
+	Data.PreViewTranslation = PreViewTranslation;
+	Data.bUseLightingChannels = bUseLightingChannels;
+	Data.bForceOpaque = bForceOpaque;
+	Data.bDisableTriangleCull = bDisableTriangleCull;
 
 	const uint32 NumSceneInstances = Instances.Num();
 	
@@ -148,7 +153,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingSceneInitializationData()
 	FGroupHelper GPUGroupHelper;
 	FGroupHelper CPUGroupHelper;
 
-	for (TConstSetBitIterator BitIt(VisibleInstances); BitIt; ++BitIt)
+	for (TConstSetBitIterator BitIt(Data.VisibleInstances); BitIt; ++BitIt)
 	{
 		const uint32 InstanceIndex = BitIt.GetIndex();
 		const FRayTracingGeometryInstance& InstanceDesc = Instances[InstanceIndex];
@@ -166,7 +171,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingSceneInitializationData()
 		if (!EnumHasAnyFlags(InstanceDesc.Flags, ERayTracingInstanceFlags::NaniteRayTracing))
 		{
 			// we expect visible instances to have a valid ray tracing geometry
-			// (unless it's using Nanite Ray Tracing, in which case the ray tracing geometry is determined in RayTracingBuildInstanceBufferCS)
+			// (unless it's using Nanite Ray Tracing, in which case the ray tracing geometry is determined in NaniteRayTracingBuildInstanceBufferCS)
 			checkf(InstanceDesc.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
 		}
 
@@ -304,23 +309,8 @@ void WriteInstanceDescriptor(
 }
 
 
-// Helper function to fill upload buffers required by BuildRayTracingInstanceBuffer with instance descriptors
-// Transforms of CPU instances are copied to OutTransformData
-void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(
-	FVector PreViewTranslation,
-	TConstArrayView<FRayTracingGeometryInstance> Instances,
-	const TBitArray<>& VisibleInstances,
-	bool bUseLightingChannels,
-	bool bForceOpaque,
-	bool bDisableTriangleCull,
-	TConstArrayView<uint32> InstanceGeometryIndices,
-	TConstArrayView<uint32> BaseUploadBufferOffsets,
-	TConstArrayView<uint32> BaseInstancePrefixSum,
-	TConstArrayView<FInstanceGroupEntryRef> InstanceGroupEntryRefs,
-	uint32 NumGPUInstanceGroups,
-	uint32 NumCPUInstanceGroups,
-	uint32 NumGPUInstanceDescriptors,
-	uint32 NumCPUInstanceDescriptors,
+void FillRayTracingInstanceUploadBuffer(
+	const FRayTracingInstanceStreamData& Data,
 	TArrayView<FRayTracingInstanceGroup> OutInstanceGroupUploadData,
 	TArrayView<FRayTracingInstanceDescriptor> OutInstanceUploadData,
 	TArrayView<FVector4f> OutTransformData)
@@ -328,6 +318,20 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(
 	TRACE_CPUPROFILER_EVENT_SCOPE(FillRayTracingInstanceUploadBuffer);
 
 	const bool bRLEAllowed = CVarRayTracingInstanceBufferRLE.GetValueOnRenderThread();
+
+	TConstArrayView<FRayTracingGeometryInstance> Instances = Data.Instances;
+	const TBitArray<>& VisibleInstances = Data.VisibleInstances;
+	const FVector PreViewTranslation = Data.PreViewTranslation;
+	const bool bUseLightingChannels = Data.bUseLightingChannels;
+	const bool bForceOpaque = Data.bForceOpaque;
+	const bool bDisableTriangleCull = Data.bDisableTriangleCull;
+
+	TConstArrayView<uint32> InstanceGeometryIndices = Data.InstanceGeometryIndices;
+	TConstArrayView<uint32> BaseUploadBufferOffsets = Data.BaseUploadBufferOffsets;
+	TConstArrayView<uint32> BaseInstancePrefixSum = Data.BaseInstancePrefixSum;
+	TConstArrayView<FRayTracingInstanceGroupEntryRef> InstanceGroupEntryRefs = Data.InstanceGroupEntryRefs;
+	const uint32 NumGPUInstanceGroups = Data.NumGPUInstanceGroups;
+	const uint32 NumGPUInstanceDescriptors = Data.NumGPUInstanceDescriptors;
 
 	const int32 NumSceneInstances = VisibleInstances.Num();
 	const int32 MinBatchSize = 128;
@@ -340,9 +344,7 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(
 			OutInstanceUploadData,
 			OutTransformData,
 			NumGPUInstanceGroups,
-			NumCPUInstanceGroups,
 			NumGPUInstanceDescriptors,
-			NumCPUInstanceDescriptors,
 			Instances,
 			&VisibleInstances,
 			bUseLightingChannels,
@@ -390,7 +392,7 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(
 
 			const bool bRLECompatible = bRLEAllowed && (!bGpuSceneInstance || SceneInstance.BaseInstanceSceneDataOffset != -1) && !bUseUniqueUserData;
 
-			const FInstanceGroupEntryRef& GroupEntryRef = InstanceGroupEntryRefs[SceneInstanceIndex];
+			const FRayTracingInstanceGroupEntryRef& GroupEntryRef = InstanceGroupEntryRefs[SceneInstanceIndex];
 
 			uint32 GroupIndex = GroupEntryRef.GroupIndex;
 			uint32 BaseIndexInGroup = GroupEntryRef.BaseIndexInGroup;
@@ -543,6 +545,7 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, NumInstanceDescriptors)
 		SHADER_PARAMETER(uint32, BaseGroupDescriptorIndex)
 		SHADER_PARAMETER(uint32, BaseInstanceDescriptorIndex)
+		SHADER_PARAMETER(uint32, BaseOutputInstanceIndex)
 
 		SHADER_PARAMETER(FVector3f, PreViewTranslationHigh)
 		SHADER_PARAMETER(FVector3f, PreViewTranslationLow)
@@ -556,8 +559,6 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, CullUsingGroups)
 		SHADER_PARAMETER(int32, bUseDistanceToBox)
 
-		SHADER_PARAMETER_SRV(ByteAddressBuffer, NaniteBLASData)
-
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWOutputStats)
 		SHADER_PARAMETER(uint32, OutputStatsOffset)
 	END_SHADER_PARAMETER_STRUCT()
@@ -565,13 +566,12 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 	class FSupportInstanceGroupsDim : SHADER_PERMUTATION_BOOL("SUPPORT_INSTANCE_GROUPS");
 	class FUseGPUSceneDim : SHADER_PERMUTATION_BOOL("USE_GPUSCENE");
 	class FGpuCullingDim : SHADER_PERMUTATION_BOOL("GPU_CULLING");
-	class FNaniteRayTracingDim : SHADER_PERMUTATION_BOOL("NANITE_RAYTRACING");
 	class FOutputStatsDim : SHADER_PERMUTATION_BOOL("OUTPUT_STATS");
 	class FCompactOutputDim : SHADER_PERMUTATION_BOOL("COMPACT_OUTPUT");
 	class FUseWaveOpsDim : SHADER_PERMUTATION_BOOL("USE_WAVE_OPS");
 	class FOutputInstanceExtraDataDim : SHADER_PERMUTATION_BOOL("OUTPUT_INSTANCE_EXTRA_DATA");
 	class FOutputSeparateHitContributionBufferDim : SHADER_PERMUTATION_BOOL("OUTPUT_SEPARATE_HIT_CONTRIBUTION_BUFFER");
-	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FGpuCullingDim, FNaniteRayTracingDim, FOutputStatsDim, FCompactOutputDim, FOutputInstanceExtraDataDim, FOutputSeparateHitContributionBufferDim, FUseWaveOpsDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FGpuCullingDim, FOutputStatsDim, FCompactOutputDim, FOutputInstanceExtraDataDim, FOutputSeparateHitContributionBufferDim, FUseWaveOpsDim>;
 		
 	static constexpr uint32 ThreadGroupSize = GRayTracingInstanceGroupSize;
 
@@ -604,12 +604,6 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 			return false;
 		}
 		
-		if (PermutationVector.Get<FNaniteRayTracingDim>() && (!PermutationVector.Get<FUseGPUSceneDim>() || !DoesPlatformSupportNanite(Parameters.Platform)))
-		{
-			// Nanite RayTracing requires GPUScene to access PrimitiveData.NaniteResourceID
-			return false;
-		}
-
 		if (PermutationVector.Get<FGpuCullingDim>() && !PermutationVector.Get<FUseGPUSceneDim>())
 		{
 			// GPU culling requires GPUScene
@@ -655,7 +649,7 @@ void BuildRayTracingInstanceBuffer(
 	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
 	FRHIShaderResourceView* InstanceTransformSRV,
 	const FRayTracingCullingParameters* CullingParameters,
-	FRHIShaderResourceView* NaniteBLASDataSRV,
+	uint32 BaseOutputInstanceIndex,
 	bool bCompactOutput,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
@@ -673,6 +667,7 @@ void BuildRayTracingInstanceBuffer(
 	PassParams.NumInstanceDescriptors = NumInstanceDescriptors;
 	PassParams.BaseGroupDescriptorIndex = InstanceGroupUploadOffset;
 	PassParams.BaseInstanceDescriptorIndex = InstanceUploadOffset;
+	PassParams.BaseOutputInstanceIndex = BaseOutputInstanceIndex;
 	PassParams.PreViewTranslationHigh = PreViewTranslation.High;
 	PassParams.PreViewTranslationLow = PreViewTranslation.Low;
 
@@ -692,8 +687,6 @@ void BuildRayTracingInstanceBuffer(
 		PassParams.bUseDistanceToBox = CullingParameters->bUseDistanceToBox ? 1 : 0;
 	}
 
-	PassParams.NaniteBLASData = NaniteBLASDataSRV;
-
 	PassParams.RWOutputStats = OutputStatsUAV;
 	PassParams.OutputStatsOffset = OutputStatsOffset;
 
@@ -704,7 +697,6 @@ void BuildRayTracingInstanceBuffer(
 	FRayTracingBuildInstanceBufferCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FSupportInstanceGroupsDim>(InstanceGroupUploadSRV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FUseGPUSceneDim>(bUseGPUScene);
-	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FNaniteRayTracingDim>(bUseGPUScene && NaniteBLASDataSRV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputInstanceExtraDataDim>(InstanceExtraDataUAV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputStatsDim>(OutputStatsUAV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FCompactOutputDim>(bCompactOutput);
@@ -743,7 +735,7 @@ void BuildRayTracingInstanceBuffer(
 	uint32 NumGPUInstanceDescriptors,
 	uint32 NumCPUInstanceDescriptors,
 	const FRayTracingCullingParameters* CullingParameters,
-	FRHIShaderResourceView* NaniteBLASDataSRV,
+	uint32 BaseOutputInstanceIndex,
 	bool bCompactOutput,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
@@ -767,7 +759,7 @@ void BuildRayTracingInstanceBuffer(
 			AccelerationStructureAddressesSRV,
 			nullptr,
 			CullingParameters,
-			NaniteBLASDataSRV,
+			BaseOutputInstanceIndex,
 			bCompactOutput,
 			OutputStatsUAV,
 			OutputStatsOffset,
@@ -792,7 +784,7 @@ void BuildRayTracingInstanceBuffer(
 			AccelerationStructureAddressesSRV,
 			CPUInstanceTransformSRV,
 			nullptr,
-			NaniteBLASDataSRV,
+			BaseOutputInstanceIndex,
 			bCompactOutput,
 			OutputStatsUAV,
 			OutputStatsOffset,
@@ -802,28 +794,25 @@ void BuildRayTracingInstanceBuffer(
 
 void FRayTracingInstanceBufferBuilder::Init(TConstArrayView<FRayTracingGeometryInstance> InInstances, FVector InPreViewTranslation)
 {
-	checkf(Instances.IsEmpty(), TEXT("RayTracingInstanceBufferBuilder was already initialized."));
-
-	Instances = InInstances;
-	PreViewTranslation = InPreViewTranslation;
+	checkf(Data.Instances.IsEmpty(), TEXT("RayTracingInstanceBufferBuilder was already initialized."));
 
 	// Deprecated code path assumes all provided instances are visible.
-	VisibleInstances.SetNum(Instances.Num(), true);
+	TBitArray<> VisibleInstances;
+	VisibleInstances.SetNum(InInstances.Num(), true);
 
-	BuildRayTracingSceneInitializationData();
+	BuildRayTracingInstanceStreamData(InInstances, MoveTemp(VisibleInstances), InPreViewTranslation, false, false, false, Data);
 }
 
 void FRayTracingInstanceBufferBuilder::Init(FRayTracingInstanceBufferBuilderInitializer Initializer)
 {
-	Instances = Initializer.Instances;
-	VisibleInstances = MoveTemp(Initializer.VisibleInstances);
-	PreViewTranslation = Initializer.PreViewTranslation;
-	
-	bUseLightingChannels = Initializer.bUseLightingChannels;
-	bForceOpaque = Initializer.bForceOpaque;
-	bDisableTriangleCull = Initializer.bDisableTriangleCull;
-
-	BuildRayTracingSceneInitializationData();
+	BuildRayTracingInstanceStreamData(
+		Initializer.Instances,
+		MoveTemp(Initializer.VisibleInstances),
+		Initializer.PreViewTranslation,
+		Initializer.bUseLightingChannels,
+		Initializer.bForceOpaque,
+		Initializer.bDisableTriangleCull,
+		Data);
 }
 
 void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList)
@@ -902,21 +891,8 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICo
 	FRayTracingInstanceDescriptor* InstanceUploadData = (FRayTracingInstanceDescriptor*)RHICmdList.LockBuffer(InstanceUploadBuffer, 0, InstanceUploadBytes, RLM_WriteOnly);
 	FVector4f* TransformUploadData = (Data.NumTransformsToUpload > 0) ? (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBytes, RLM_WriteOnly) : nullptr;
 
-	FillRayTracingInstanceUploadBuffer(
-		PreViewTranslation,
-		Instances,
-		VisibleInstances,
-		bUseLightingChannels,
-		bForceOpaque,
-		bDisableTriangleCull,
-		Data.InstanceGeometryIndices,
-		Data.BaseUploadBufferOffsets,
-		Data.BaseInstancePrefixSum,
-		Data.InstanceGroupEntryRefs,
-		Data.NumGPUInstanceGroups,
-		Data.NumCPUInstanceGroups,
-		Data.NumGPUInstanceDescriptors,
-		Data.NumCPUInstanceDescriptors,
+	::FillRayTracingInstanceUploadBuffer(
+		Data,
 		MakeArrayView(InstanceGroupUploadData, NumInstanceGroups),
 		MakeArrayView(InstanceUploadData, NumInstanceDescriptors),
 		MakeArrayView(TransformUploadData, Data.NumTransformsToUpload * 3));
@@ -932,6 +908,8 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICo
 
 void FRayTracingInstanceBufferBuilder::FillAccelerationStructureAddressesBuffer(FRHICommandList& RHICmdList)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FillAccelerationStructureAddressesBuffer);
+
 	const uint32 NumGeometries = FMath::RoundUpToPowerOfTwo(Data.ReferencedGeometries.Num());
 
 	{
@@ -969,7 +947,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 	::BuildRayTracingInstanceBuffer(
 		RHICmdList,
 		GPUSceneParameters,
-		FDFVector3(PreViewTranslation),
+		FDFVector3(Data.PreViewTranslation),
 		InstancesUAV,
 		HitGroupContributionsUAV,
 		InstanceGroupUploadSRV,
@@ -982,7 +960,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 		Data.NumGPUInstanceDescriptors,
 		Data.NumCPUInstanceDescriptors,
 		CullingParameters,
-		NaniteBLASDataSRV,
+		/*BaseOutputInstanceIndex*/ 0,
 		bCompactOutput,
 		OutputStatsUAV,
 		OutputStatsOffset,
@@ -994,7 +972,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FBuildRayTracingInstanceBufferPassParams, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, HitGroupContributionsBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceExtraDataBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutputStats)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, NaniteBLASData)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -1029,7 +1006,6 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(FRDGBuilder
 	PassParams->HitGroupContributionsBuffer = Params.HitGroupContributionsUAV;
 	PassParams->InstanceExtraDataBuffer = Params.InstanceExtraDataUAV;
 	PassParams->OutputStats = Params.OutputStatsUAV;
-	PassParams->NaniteBLASData = Params.NaniteBLASDataSRV;
 
 	if (bUseGPUScene)
 	{
@@ -1041,7 +1017,8 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(FRDGBuilder
 		PassParams,
 		Params.ComputePassFlags,
 		[this, PassParams, bUseGPUScene, MaxNumInstances = Params.MaxNumInstances, CullingParameters = Params.CullingParameters,
-		bCompactOutput = Params.bCompactOutput, OutputStatsOffset = Params.OutputStatsOffset](FRHICommandList& RHICmdList)
+		BaseOutputInstanceIndex = Params.BaseOutputInstanceIndex, bCompactOutput = Params.bCompactOutput,
+		OutputStatsOffset = Params.OutputStatsOffset](FRHICommandList& RHICmdList)
 		{
 			FGPUSceneResourceParametersRHI GPUSceneParametersRHI;
 			if (bUseGPUScene)
@@ -1057,7 +1034,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(FRDGBuilder
 			::BuildRayTracingInstanceBuffer(
 				RHICmdList,
 				bUseGPUScene ? &GPUSceneParametersRHI : nullptr,
-				FDFVector3(PreViewTranslation),
+				FDFVector3(Data.PreViewTranslation),
 				PassParams->InstanceBuffer->GetRHI(),
 				PassParams->HitGroupContributionsBuffer ? PassParams->HitGroupContributionsBuffer->GetRHI() : nullptr,
 				InstanceGroupUploadSRV,
@@ -1070,7 +1047,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(FRDGBuilder
 				Data.NumGPUInstanceDescriptors,
 				Data.NumCPUInstanceDescriptors,
 				CullingParameters,
-				PassParams->NaniteBLASData ? PassParams->NaniteBLASData->GetRHI() : nullptr,
+				BaseOutputInstanceIndex,
 				bCompactOutput,
 				PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
 				OutputStatsOffset,

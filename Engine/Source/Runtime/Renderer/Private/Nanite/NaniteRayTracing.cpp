@@ -11,6 +11,8 @@
 #include "NaniteShared.h"
 
 #include "ShaderPrintParameters.h"
+#include "GPUScene.h"
+#include "Math/DoubleFloat.h"
 
 #include "PrimitiveSceneInfo.h"
 #include "ScenePrivate.h"
@@ -4225,6 +4227,192 @@ namespace Nanite
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Debug"), ComputeShader, PassParameters, GroupCount);
 		}
+	}
+
+	class FNaniteRayTracingBuildInstanceBufferCS : public FNaniteGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingBuildInstanceBufferCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingBuildInstanceBufferCS, FNaniteGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
+
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWPlatformInstanceDescriptors)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWHitGroupContributions)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWInstanceExtraData)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstanceGroupDescriptors)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstanceDescriptors)
+
+			SHADER_PARAMETER(uint32, MaxNumInstances)
+			SHADER_PARAMETER(uint32, NumGroups)
+			SHADER_PARAMETER(uint32, NumInstanceDescriptors)
+			SHADER_PARAMETER(uint32, BaseOutputInstanceIndex)
+
+			SHADER_PARAMETER(FVector3f, PreViewTranslationHigh)
+			SHADER_PARAMETER(FVector3f, PreViewTranslationLow)
+
+			// Instance culling params
+			SHADER_PARAMETER(float, CullingRadius)
+			SHADER_PARAMETER(float, FarFieldCullingRadius)
+			SHADER_PARAMETER(float, AngleThresholdRatioSq)
+			SHADER_PARAMETER(FVector3f, ViewOrigin)
+			SHADER_PARAMETER(uint32, CullingMode)
+			SHADER_PARAMETER(uint32, CullUsingGroups)
+			SHADER_PARAMETER(int32, bUseDistanceToBox)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, NaniteBLASData)
+
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWOutputStats)
+			SHADER_PARAMETER(uint32, OutputStatsOffset)
+		END_SHADER_PARAMETER_STRUCT()
+
+		class FGpuCullingDim : SHADER_PERMUTATION_BOOL("GPU_CULLING");
+		class FOutputStatsDim : SHADER_PERMUTATION_BOOL("OUTPUT_STATS");
+		class FCompactOutputDim : SHADER_PERMUTATION_BOOL("COMPACT_OUTPUT");
+		class FUseWaveOpsDim : SHADER_PERMUTATION_BOOL("USE_WAVE_OPS");
+		class FOutputInstanceExtraDataDim : SHADER_PERMUTATION_BOOL("OUTPUT_INSTANCE_EXTRA_DATA");
+		class FOutputSeparateHitContributionBufferDim : SHADER_PERMUTATION_BOOL("OUTPUT_SEPARATE_HIT_CONTRIBUTION_BUFFER");
+		using FPermutationDomain = TShaderPermutationDomain<FGpuCullingDim, FOutputStatsDim, FCompactOutputDim, FOutputInstanceExtraDataDim, FOutputSeparateHitContributionBufferDim, FUseWaveOpsDim>;
+
+		static constexpr uint32 ThreadGroupSize = GRayTracingInstanceGroupSize;
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+			OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+			OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+
+			// Force DXC to avoid shader reflection issues.
+			OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
+		}
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+		{
+			FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+			if (PermutationVector.Get<FUseWaveOpsDim>() && !RHISupportsWaveOperations(Parameters.Platform))
+			{
+				return false;
+			}
+
+			if (PermutationVector.Get<FOutputSeparateHitContributionBufferDim>() != IsMetalPlatform(Parameters.Platform))
+			{
+				return false;
+			}
+
+			// Only the CLAS ray tracing mode produces Nanite ray tracing instances.
+			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
+			{
+				return false;
+			}
+
+			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
+		}
+
+		static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+		{
+			FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+			if (PermutationVector.Get<FUseWaveOpsDim>() != GRHIGlobals.SupportsWaveOperations)
+			{
+				return EShaderPermutationPrecacheRequest::NotPrecached;
+			}
+
+			if (PermutationVector.Get<FOutputSeparateHitContributionBufferDim>() != GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+			{
+				return EShaderPermutationPrecacheRequest::NotPrecached;
+			}
+
+			return FNaniteGlobalShader::ShouldPrecachePermutation(Parameters);
+		}
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingBuildInstanceBufferCS, "/Engine/Private/Nanite/NaniteRayTracingInstances.usf", "NaniteRayTracingBuildInstanceBufferCS", SF_Compute);
+
+	void FRayTracingManager::AddInstancesToScene(
+		FRDGBuilder& GraphBuilder,
+		const FRayTracingInstanceStreamData& StreamData,
+		const FRayTracingInstanceBufferBuildParams& Params)
+	{
+		check(GetRayTracingMode() == ERayTracingMode::CLAS);
+		check(Params.GPUScene != nullptr);
+
+		// Nanite instances always come from GPUScene, so this stream has no CPU section and no transforms to upload.
+		check(StreamData.NumCPUInstanceDescriptors == 0 && StreamData.NumTransformsToUpload == 0);
+
+		if (StreamData.NumGPUInstanceDescriptors == 0)
+		{
+			return;
+		}
+
+		FRDGUploadData<FRayTracingInstanceGroup> InstanceGroupUploadData(GraphBuilder, StreamData.NumGPUInstanceGroups);
+		FRDGUploadData<FRayTracingInstanceDescriptor> InstanceUploadData(GraphBuilder, StreamData.NumGPUInstanceDescriptors);
+
+		GraphBuilder.AddSetupTask([&StreamData, InstanceGroupUploadData, InstanceUploadData]()
+			{
+				FillRayTracingInstanceUploadBuffer(StreamData, InstanceGroupUploadData, InstanceUploadData, {});
+			});
+
+		FRDGBufferRef InstanceGroupBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.InstanceGroupBuffer"), InstanceGroupUploadData);
+		FRDGBufferRef InstanceBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.InstanceBuffer"), InstanceUploadData);
+
+		const FDFVector3 PreViewTranslation(StreamData.PreViewTranslation);
+
+		FNaniteRayTracingBuildInstanceBufferCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingBuildInstanceBufferCS::FParameters>();
+		PassParameters->GPUSceneParameters = Params.GPUScene->GetShaderParameters(GraphBuilder);
+
+		PassParameters->RWPlatformInstanceDescriptors = Params.InstancesUAV;
+		PassParameters->RWHitGroupContributions = Params.HitGroupContributionsUAV;
+		PassParameters->RWInstanceExtraData = Params.InstanceExtraDataUAV;
+
+		PassParameters->InstanceGroupDescriptors = GraphBuilder.CreateSRV(InstanceGroupBuffer);
+		PassParameters->InstanceDescriptors = GraphBuilder.CreateSRV(InstanceBuffer);
+
+		PassParameters->MaxNumInstances = Params.MaxNumInstances;
+		PassParameters->NumGroups = StreamData.NumGPUInstanceGroups;
+		PassParameters->NumInstanceDescriptors = StreamData.NumGPUInstanceDescriptors;
+		PassParameters->BaseOutputInstanceIndex = Params.BaseOutputInstanceIndex;
+
+		PassParameters->PreViewTranslationHigh = PreViewTranslation.High;
+		PassParameters->PreViewTranslationLow = PreViewTranslation.Low;
+
+		if (Params.CullingParameters)
+		{
+			PassParameters->CullingRadius = Params.CullingParameters->CullingRadius;
+			PassParameters->FarFieldCullingRadius = Params.CullingParameters->FarFieldCullingRadius;
+			PassParameters->AngleThresholdRatioSq = Params.CullingParameters->AngleThresholdRatioSq;
+			PassParameters->ViewOrigin = Params.CullingParameters->TranslatedViewOrigin;
+			PassParameters->CullingMode = uint32(Params.CullingParameters->CullingMode);
+			PassParameters->CullUsingGroups = uint32(Params.CullingParameters->bCullUsingGroupIds);
+			PassParameters->bUseDistanceToBox = Params.CullingParameters->bUseDistanceToBox ? 1 : 0;
+		}
+
+		PassParameters->NaniteBLASData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(BLASDataBuffer));
+
+		PassParameters->RWOutputStats = Params.OutputStatsUAV;
+		PassParameters->OutputStatsOffset = Params.OutputStatsOffset;
+
+		FNaniteRayTracingBuildInstanceBufferCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FNaniteRayTracingBuildInstanceBufferCS::FGpuCullingDim>(Params.CullingParameters != nullptr);
+		PermutationVector.Set<FNaniteRayTracingBuildInstanceBufferCS::FOutputStatsDim>(Params.OutputStatsUAV != nullptr);
+		PermutationVector.Set<FNaniteRayTracingBuildInstanceBufferCS::FCompactOutputDim>(Params.bCompactOutput);
+		PermutationVector.Set<FNaniteRayTracingBuildInstanceBufferCS::FOutputInstanceExtraDataDim>(Params.InstanceExtraDataUAV != nullptr);
+		PermutationVector.Set<FNaniteRayTracingBuildInstanceBufferCS::FUseWaveOpsDim>(GRHIGlobals.SupportsWaveOperations);
+		PermutationVector.Set<FNaniteRayTracingBuildInstanceBufferCS::FOutputSeparateHitContributionBufferDim>(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer);
+
+		auto ComputeShader = GetGlobalShaderMap(GetShaderPlatform())->GetShader<FNaniteRayTracingBuildInstanceBufferCS>(PermutationVector);
+
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(StreamData.NumGPUInstanceGroups);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("NaniteRayTracing::AddInstancesToScene"),
+			Params.ComputePassFlags,
+			ComputeShader,
+			PassParameters,
+			GroupCount);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FNaniteRayTracingPrimitivesParams, )
