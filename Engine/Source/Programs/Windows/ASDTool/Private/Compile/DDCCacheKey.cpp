@@ -121,7 +121,7 @@ static FIoHash ComputePSODescHash(const FSODBEntry& Entry)
 	return FIoHash(Hasher.Finalize());
 }
 
-FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem&   Job)
+FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem&   Job, uint64 AppProfileVersion)
 {
 	FBlake3 Hasher;
 
@@ -140,6 +140,9 @@ FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem&   Job)
 	MixString(Job.AdapterFamily);
 	MixString(Job.CompilerVersion);
 	UpdatePOD(Hasher, Job.ABI);
+	// The resolved profile version is part of the generated shader-data identity. This deliberately
+	// invalidates existing warm entries once when profile-aware keying is introduced.
+	UpdatePOD(Hasher, AppProfileVersion);
 
 	// Hash DLL bytes, not paths -- same path can host different content after a re-sync.
 	if (Job.PluginDLL.IsEmpty())

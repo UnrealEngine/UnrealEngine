@@ -1157,7 +1157,7 @@ bool FSqlSODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 		if (E.bIsGraphics) { ++NumGraphics; }
 		else               { ++NumCompute; }
 	}
-	UE_LOGF(LogASDTool, Display, "  Read %d PSO entries from SODB (SQLite): %d compute, %d graphics -- %ls",
+	UE_LOGF(LogASDTool, Verbose, "  Read %d PSO entries from SODB (SQLite): %d compute, %d graphics -- %ls",
 		OutEntries.Num(), NumCompute, NumGraphics, *FPaths::GetCleanFilename(FilePath));
 	return true;
 }

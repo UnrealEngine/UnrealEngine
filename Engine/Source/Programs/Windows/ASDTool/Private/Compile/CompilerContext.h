@@ -92,4 +92,21 @@ FCompileLoopStats RunCompileLoop(
 	bool                                          bDebug,
 	FString&                                      OutError);
 
+/** Ask the IHV compiler which application profile version it resolves for this job's target and
+ *  application identity. Queries the compiler factory directly -- nothing is compiled and no PSDB
+ *  is touched, so this is safe to call even when every PSO came from the cache.
+ *
+ *  The value must be stamped into the PSDB: at load time the runtime compares the PSDB's stored
+ *  profile version against the one the driver resolves in the game process, and rejects the
+ *  database when the major versions differ.
+ *
+ *  Zero is a legitimate result -- it means the driver ships no profile for this application.
+ *  Returns false only when the compiler could not be queried at all, in which case OutError is
+ *  set and OutProfileVersion is left at zero. */
+bool QueryApplicationProfileVersion(
+	const ASDCore::FASDCompileJobItem&            Job,
+	const ASDCore::FApplicationDesc&              AppDesc,
+	uint64&                                       OutProfileVersion,
+	FString&                                      OutError);
+
 };

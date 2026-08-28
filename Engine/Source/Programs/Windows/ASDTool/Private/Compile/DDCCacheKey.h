@@ -29,12 +29,15 @@ struct FPSDBEntry;
 // Per-PSO covers Key/Version/bIsGraphics + RootSigData + StageDXBC[*] + GraphicsState +
 // InputElements (graphics only).
 //
-// Engine version, app name, and AppDesc are deliberately NOT in the key: PSO blobs depend on
-// the IHV pipeline, not the host engine, and including them would break cross-stream dedup
+// App name, executable filename/version, and engine name/version are deliberately NOT in the
+// key for now. They can remain valid across application and engine versions, and including them
+// would prevent cross-version deduplication. The resolved application profile version IS included
+// because a profile change can change generated shader data. Add more identity fields only when
+// evidence shows they affect the generated blobs.
 //--------------------------------------------------------------------------------------------------
 
 /** Per-job global input hash. Returns FIoHash{} on failure (missing plugin / AgilitySDK DLL). */
-FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem& Job);
+FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem& Job, uint64 AppProfileVersion);
 
 /** Combine the global + per-PSO hashes into a final FCacheKey. */
 UE::DerivedData::FCacheKey ComposePSODecCacheKey(const FIoHash& GlobalInputHash, const FSODBEntry& Entry);

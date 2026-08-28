@@ -104,6 +104,8 @@ static FString MakeUniqueTempDir(const FString& JobOutputPath)
 //   Exe       -> D3D12StateObjectCompiler.exe: CLI11 `compile <sodb> <psdb> --flag value` form.
 //   InProcess -> ASDTool.exe: FParse `compileworker -Flag=value` worker form. ASDTool ignores the
 //                UBA-injected -TimeToLive flag that the CLI11 compiler rejects.
+//
+// DEFERRED: manual quoting needs a shared Windows argv quoting/parser helper.
 // ================================================================================================
 
 static FString BuildCompileArgs(ECompileBackend Backend, const FString& TempSODBPath, const FString& TempPSDBPath, const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc)
@@ -111,18 +113,20 @@ static FString BuildCompileArgs(ECompileBackend Backend, const FString& TempSODB
 	if (Backend == ECompileBackend::InProcess)
 	{
 		return FString::Printf(
-			TEXT("compileworker -SODBPath=\"%s\" -OutputPath=\"%s\" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -Engine=\"%s\""),
+			TEXT("compileworker -SODBPath=\"%s\" -OutputPath=\"%s\" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -AppVersion=%llu -Engine=\"%s\" -EngineVersion=%llu"),
 			*TempSODBPath, *TempPSDBPath, *Job.PluginDLL,
-			*Job.AdapterFamily, Job.ABI,
-			*AppDesc.AppName, *AppDesc.ExeFilename, *AppDesc.EngineName);
+			*Job.AdapterFamily, (unsigned long long)Job.ABI,
+			*AppDesc.AppName, *AppDesc.ExeFilename, (unsigned long long)AppDesc.AppVersion,
+			*AppDesc.EngineName, (unsigned long long)AppDesc.EngineVersion);
 	}
 	else
 	{
 		return FString::Printf(
-			TEXT("compile \"%s\" \"%s\" --plugin \"%s\" --adapter-family \"%s\" --abi %llu --name \"%s\" --exe-filename \"%s\" --engine \"%s\""),
+			TEXT("compile \"%s\" \"%s\" --plugin \"%s\" --adapter-family \"%s\" --abi %llu --name \"%s\" --exe-filename \"%s\" --app-version %llu --engine \"%s\" --engine-version %llu"),
 			*TempSODBPath, *TempPSDBPath, *Job.PluginDLL,
-			*Job.AdapterFamily, Job.ABI,
-			*AppDesc.AppName, *AppDesc.ExeFilename, *AppDesc.EngineName);
+			*Job.AdapterFamily, (unsigned long long)Job.ABI,
+			*AppDesc.AppName, *AppDesc.ExeFilename, (unsigned long long)AppDesc.AppVersion,
+			*AppDesc.EngineName, (unsigned long long)AppDesc.EngineVersion);
 	}
 }
 
@@ -233,6 +237,13 @@ static bool DispatchUbaBatches(
 		{
 			UE_LOGF(LogASDTool, Error, "  [UBA] Batch %d/%d: failed to write temp SODB %ls",
 				i + 1, NumBatches, *TempSODB);
+
+			// Earlier batches may already be running. Settle every future before the caller's
+			// scope guard removes TempDir, otherwise agents can continue using deleted files.
+			for (FUbaBatch& EnqueuedBatch : OutBatchesData)
+			{
+				EnqueuedBatch.UbaFuture.Get();
+			}
 			return false;
 		}
 
@@ -292,7 +303,8 @@ static bool DispatchUbaBatches(
 static TArray<FPSDBEntry> CollectUbaResults(
 	TArray<FUbaBatch>&                  BatchesData,
 	const TArray<TArray<int32>>&        Batches,
-	const ASDCore::FASDCompileJobItem&  Job)
+	const ASDCore::FASDCompileJobItem&  Job,
+	uint64                              ExpectedProfileVersion)
 {
 	const int32 NumBatches = BatchesData.Num();
 	TArray<FPSDBEntry> CombinedResult;
@@ -332,13 +344,20 @@ static TArray<FPSDBEntry> CollectUbaResults(
 		// Read the compiled PSDB shard written by the agent.
 		TArray<FPSDBEntry> BatchEntries;
 		FPSDBMetadata ShardMeta;
-		if (ReadPSDBEntries(B.TempPSDBPath, EPSDBBackend::Sql, ShardMeta, BatchEntries))
+		const bool bReadOk = ReadPSDBEntries(B.TempPSDBPath, EPSDBBackend::Sql, ShardMeta, BatchEntries);
+		const bool bShardProfileOk = bReadOk &&
+			(ShardMeta.AppProfileVersion == ExpectedProfileVersion);
+		if (bShardProfileOk)
 		{
 			CombinedResult.Append(MoveTemp(BatchEntries));
 			++NumSucceeded;
 		}
 		else
 		{
+			if (bReadOk && !bShardProfileOk)
+			{
+				ReportProfileVersionMismatch(ShardMeta.AppProfileVersion, ExpectedProfileVersion, B.TempPSDBPath);
+			}
 			UE_LOGF(LogASDTool, Warning, "  [UBA] Batch %d/%d: failed to read PSDB result %ls",
 				i + 1, NumBatches, *B.TempPSDBPath);
 			++NumFailed;
@@ -367,6 +386,7 @@ TArray<FPSDBEntry> CompileUBA(
 	TConstArrayView<int32> IndicesToCompileView,
 	const ASDCore::FASDCompileJobItem& Job,
 	const ASDCore::FApplicationDesc& Common,
+	uint64 ExpectedProfileVersion,
 	ECompileBackend Backend,
 	int32 BatchSize)
 {
@@ -418,7 +438,7 @@ TArray<FPSDBEntry> CompileUBA(
 	}
 
 	// Phase 2: wait for every task, read back shards, aggregate per-PSO failures.
-	return CollectUbaResults(BatchesData, Batches, Job);
+	return CollectUbaResults(BatchesData, Batches, Job, ExpectedProfileVersion);
 }
 
 

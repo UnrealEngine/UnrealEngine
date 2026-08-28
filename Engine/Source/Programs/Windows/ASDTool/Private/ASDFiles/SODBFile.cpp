@@ -226,10 +226,17 @@ ID3D12StateObjectDatabase* FSODBFactory::CreateDatabase(const FString& OutputPat
 		Desc.JournalMode = D3D12_JOURNAL_MODE_DELETE;
 		Desc.BusyTimeoutMs = 0;
 
-		if (SUCCEEDED(Factory1->CreateStateObjectDatabaseFromFile1(*OutputPath, &Desc, nullptr, IID_PPV_ARGS(&Database))) && Database)
+		const HRESULT HrV2 = Factory1->CreateStateObjectDatabaseFromFile1(*OutputPath, &Desc, nullptr, IID_PPV_ARGS(&Database));
+		if (SUCCEEDED(HrV2) && Database)
 		{
 			return Database;
 		}
+
+		// Only the v1 call below logs, so without this the v2 failure is invisible and the reported
+		// HRESULT describes the fallback instead of the path that was actually attempted first.
+		UE_LOGF(LogASDTool, Warning, "CreateStateObjectDatabaseFromFile1 failed for '%ls': 0x%08X -- falling back to v1",
+			*OutputPath, HrV2);
+
 		Database = nullptr;
 	}
 #endif
@@ -682,7 +689,7 @@ bool FD3D12SODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 		if (SUCCEEDED(EnumerateHr) && !Context.bFailed)
 		{
 			OutEntries.Append(MoveTemp(ApiEntries));
-			UE_LOGF(LogASDTool, Display, "  Read %d PSO entries from SODB via D3D12 API: %ls",
+			UE_LOGF(LogASDTool, Verbose, "  Read %d PSO entries from SODB via D3D12 API: %ls",
 				OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
 			return true;
 		}
@@ -806,7 +813,7 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 				const double StartTime = FPlatformTime::Seconds();
 				if (SODBFile.ReadEntries(OutEntries))
 				{
-					UE_LOGF(LogASDTool, Display, "  Read %d entries via D3D12 API in %.3fs: %ls",
+					UE_LOGF(LogASDTool, Verbose, "  Read %d entries via D3D12 API in %.3fs: %ls",
 						OutEntries.Num(), FPlatformTime::Seconds() - StartTime, *Filename);
 					SODBFile.Close();
 					return true;
@@ -833,7 +840,7 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 		return false;
 	}
 
-	UE_LOGF(LogASDTool, Display, "  Read %d entries via direct SQLite in %.3fs: %ls",
+	UE_LOGF(LogASDTool, Verbose, "  Read %d entries via direct SQLite in %.3fs: %ls",
 		OutEntries.Num(), FPlatformTime::Seconds() - StartTime, *Filename);
 	DirectFile.Close();
 	return true;

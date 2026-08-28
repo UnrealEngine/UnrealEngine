@@ -40,7 +40,8 @@ static TArray<FPSDBEntry> CompileExe(
 	const TArray<FSODBEntry>& SODBEntries,
 	TConstArrayView<int32>                      MissIndices,
 	const ASDCore::FASDCompileJobItem&          Job,
-	const ASDCore::FApplicationDesc&        	AppDesc)
+	const ASDCore::FApplicationDesc&        	AppDesc,
+	uint64                                  	ExpectedProfileVersion)
 {
 	TArray<FPSDBEntry> Compiled;
 
@@ -55,7 +56,14 @@ static TArray<FPSDBEntry> CompileExe(
 	const FString TempSODB = TempDir / TEXT("misses.sodb");
 	const FString TempPSDB = TempDir / TEXT("misses.psdb");
 	IFileManager::Get().MakeDirectory(*TempDir, /*Tree=*/true);
-	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*TempDir, /*RequireExists=*/false, /*Tree=*/true); };
+	bool bPreserveTempDir = false;
+	ON_SCOPE_EXIT
+	{
+		if (!bPreserveTempDir)
+		{
+			IFileManager::Get().DeleteDirectory(*TempDir, /*RequireExists=*/false, /*Tree=*/true);
+		}
+	};
 
 	// Materialize the misses into an SODB the compiler can consume (indexed subset; no copies).
 	if (!WriteSODBEntries(TempSODB, SODBEntries, MissIndices))
@@ -65,10 +73,11 @@ static TArray<FPSDBEntry> CompileExe(
 	}
 
 	const FString Args = FString::Printf(
-		TEXT("compile \"%s\" \"%s\" --plugin \"%s\" --adapter-family \"%s\" --abi %llu --name \"%s\" --exe-filename \"%s\" --engine \"%s\""),
+		TEXT("compile \"%s\" \"%s\" --plugin \"%s\" --adapter-family \"%s\" --abi %llu --name \"%s\" --exe-filename \"%s\" --app-version %llu --engine \"%s\" --engine-version %llu"),
 		*TempSODB, *TempPSDB, *Job.PluginDLL,
-		*Job.AdapterFamily, Job.ABI,
-		*AppDesc.AppName, *AppDesc.ExeFilename, *AppDesc.EngineName);
+		*Job.AdapterFamily, (unsigned long long)Job.ABI,
+		*AppDesc.AppName, *AppDesc.ExeFilename, (unsigned long long)AppDesc.AppVersion,
+		*AppDesc.EngineName, (unsigned long long)AppDesc.EngineVersion);
 
 	FString Output;
 	const int32 ExitCode = RunProcess(CompilerExe, Args, Output, /*bLogOutput=*/true);
@@ -84,6 +93,12 @@ static TArray<FPSDBEntry> CompileExe(
 	if (!ReadPSDBEntries(TempPSDB, EPSDBBackend::Sql, ShardMeta, Compiled))
 	{
 		UE_LOGF(LogASDTool, Error, "  [Compile:Exe] Failed to read compiled shard: %ls", *TempPSDB);
+		Compiled.Reset();
+	}
+	else if (ShardMeta.AppProfileVersion != ExpectedProfileVersion)
+	{
+		ReportProfileVersionMismatch(ShardMeta.AppProfileVersion, ExpectedProfileVersion, TempPSDB);
+		bPreserveTempDir = true;
 		Compiled.Reset();
 	}
 
@@ -196,10 +211,11 @@ static bool SpawnWorkers(
 		auto EscapeArg = [](const FString& Arg) { return Arg.Replace(TEXT("\""), TEXT("\\\"")); };
 		const FString WorkerArgs = FString::Printf(
 			TEXT("compileworker -OutputPath=\"%s\" -SharedSODBName=\"%s\" -SharedSODBSize=%llu")
-			TEXT(" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -Engine=\"%s\""),
+			TEXT(" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -AppVersion=%llu -Engine=\"%s\" -EngineVersion=%llu"),
 			*H.OutputPath, *SharedRegionName, (unsigned long long)SharedRegionSize,
 			*EscapeArg(Job.PluginDLL), *EscapeArg(Job.AdapterFamily), (unsigned long long)Job.ABI,
-			*EscapeArg(AppDesc.AppName), *EscapeArg(AppDesc.ExeFilename), *EscapeArg(AppDesc.EngineName));
+			*EscapeArg(AppDesc.AppName), *EscapeArg(AppDesc.ExeFilename), (unsigned long long)AppDesc.AppVersion,
+			*EscapeArg(AppDesc.EngineName), (unsigned long long)AppDesc.EngineVersion);
 
 		uint32 ChildPid = 0;
 		H.Process = FPlatformProcess::CreateProc(
@@ -407,6 +423,7 @@ static TArray<FPSDBEntry> HarvestShards(
 	const TArray<FWorkerHandler>&      Handlers,
 	const ASDCore::FASDCompileJobItem& Job,
 	const ASDCore::FApplicationDesc&   AppDesc,
+	uint64                             ExpectedProfileVersion,
 	bool&                              bOutPreserveTempDir)
 {
 	const FPSDBMetadata ExpectedMeta = FPSDBMetadata
@@ -416,7 +433,7 @@ static TArray<FPSDBEntry> HarvestShards(
 		/*.EngineName        =*/ AppDesc.EngineName,
 		/*.AppVersion        =*/ AppDesc.AppVersion,
 		/*.EngineVersion     =*/ AppDesc.EngineVersion,
-		/*.AppProfileVersion =*/ 0,
+		/*.AppProfileVersion =*/ ExpectedProfileVersion,
 		/*.Abi               =*/ Job.ABI,
 		/*.CompilerVersion   =*/ 0,
 		/*.Family            =*/ Job.AdapterFamily
@@ -439,8 +456,14 @@ static TArray<FPSDBEntry> HarvestShards(
 			continue;
 		}
 
-		// Metadata mismatch is benign -- workers run with the same job so it should match,
-		// but we don't fail on it.
+		if (ShardMeta.AppProfileVersion != ExpectedProfileVersion)
+		{
+			ReportProfileVersionMismatch(ShardMeta.AppProfileVersion, ExpectedProfileVersion, H.OutputPath);
+			continue;
+		}
+
+		// AppName, Family, and ABI mismatches remain warning-only because the host metadata is
+		// canonical. Profile-version mismatches are fatal and are rejected above.
 		if (ShardMeta.AppName != ExpectedMeta.AppName ||
 			ShardMeta.Family  != ExpectedMeta.Family ||
 			ShardMeta.Abi     != ExpectedMeta.Abi)
@@ -461,7 +484,8 @@ static TArray<FPSDBEntry> CompilePerProcess(
 	const TArray<FSODBEntry>& SODBEntries,
 	TConstArrayView<int32>                      MissIndices,
 	const ASDCore::FASDCompileJobItem&          Job,
-	const ASDCore::FApplicationDesc&       	 	AppDesc)
+	const ASDCore::FApplicationDesc&       	 	AppDesc,
+	uint64                                      ExpectedProfileVersion)
 {
 	using namespace PerProcess;
 
@@ -533,7 +557,7 @@ static TArray<FPSDBEntry> CompilePerProcess(
 	ReportStats(Job.OutputPath, CoordView, Harvest, TotalPSOs, NumWorkers, DispatchSeconds);
 
 	// Read all worker shards back into plugin-type PSDB entries.
-	TArray<FPSDBEntry> Compiled = HarvestShards(Handlers, Job, AppDesc, bPreserveTempDir);
+	TArray<FPSDBEntry> Compiled = HarvestShards(Handlers, Job, AppDesc, ExpectedProfileVersion, bPreserveTempDir);
 
 	UE_LOGF(LogASDTool, Display, "  [Compile:PerProcess] %d PSO(s) compiled across %d shard(s)%ls",
 		Compiled.Num(), Handlers.Num(), bTimedOut ? TEXT(" (partial -- timed out)") : TEXT(""));
@@ -551,15 +575,16 @@ TArray<FPSDBEntry> CompileLocal(
 	TConstArrayView<int32>                      MissIndices,
 	const ASDCore::FASDCompileJobItem&          Job,
 	const ASDCore::FApplicationDesc&       		AppDesc,
+	uint64                                      ExpectedProfileVersion,
 	ECompileBackend                             Backend)
 {
 	switch (Backend)
 	{
 	case ECompileBackend::InProcess:
-		return CompilePerProcess(SODBEntries, MissIndices, Job, AppDesc);
+		return CompilePerProcess(SODBEntries, MissIndices, Job, AppDesc, ExpectedProfileVersion);
 
 	case ECompileBackend::Exe:
-		return CompileExe(SODBEntries, MissIndices, Job, AppDesc);
+		return CompileExe(SODBEntries, MissIndices, Job, AppDesc, ExpectedProfileVersion);
 
 	default:
 		checkNoEntry();

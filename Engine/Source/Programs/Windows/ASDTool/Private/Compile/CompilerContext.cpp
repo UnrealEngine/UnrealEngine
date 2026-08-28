@@ -13,6 +13,58 @@
 namespace ASDTool
 {
 	
+struct FCompilerFactoryHandle
+{
+	HMODULE Module = nullptr;
+	ID3D12CompilerFactory* Factory = nullptr;
+	PFN_D3D12_COMPILER_CREATE_FACTORY CreateFactory = nullptr;
+
+	~FCompilerFactoryHandle()
+	{
+		if (Factory)
+		{
+			Factory->Release();
+		}
+		if (Module)
+		{
+			FreeLibrary(Module);
+		}
+	}
+};
+
+// DEFERRED: PluginDllPath comes from job-list JSON and lacks trusted-root validation;
+// adding an allowlist requires a trust-policy decision.
+static bool LoadCompilerFactory(
+	const FString& CompilerDllPath,
+	const FString& PluginDllPath,
+	FCompilerFactoryHandle& OutHandle,
+	FString& OutError)
+{
+	OutHandle.Module = LoadLibrary(*CompilerDllPath);
+	if (!OutHandle.Module)
+	{
+		OutError = FString::Printf(TEXT("LoadLibrary failed for: %ls"), *CompilerDllPath);
+		return false;
+	}
+
+	OutHandle.CreateFactory = reinterpret_cast<PFN_D3D12_COMPILER_CREATE_FACTORY>(
+		reinterpret_cast<void*>(GetProcAddress(OutHandle.Module, "D3D12CompilerCreateFactory")));
+	if (!OutHandle.CreateFactory)
+	{
+		OutError = FString::Printf(TEXT("D3D12CompilerCreateFactory not exported from: %ls"), *CompilerDllPath);
+		return false;
+	}
+
+	const HRESULT Hr = OutHandle.CreateFactory(*PluginDllPath, IID_PPV_ARGS(&OutHandle.Factory));
+	if (FAILED(Hr) || !OutHandle.Factory)
+	{
+		OutError = FString::Printf(TEXT("D3D12CompilerCreateFactory failed for plugin '%ls': 0x%08X"),
+			*PluginDllPath, Hr);
+		return false;
+	}
+	return true;
+}
+
 // FCompilerContext -- self-contained holder for the in-process IHV compile pipeline
 // (D3D12StateObjectCompiler.dll + factory + session + ID3D12Compiler). RAII; Initialize()
 // is single-shot. Used by the compile kernel (RunCompileLoop), which the worker and debug command drive.
@@ -107,35 +159,46 @@ bool FCompilerContext::CreateFactory(
 	const FString& PluginDllPath,
 	FString& OutError)
 {
-	CompilerModule = LoadLibrary(*CompilerDllPath);
-	if (!CompilerModule)
+	FCompilerFactoryHandle FactoryHandle;
+	if (!LoadCompilerFactory(CompilerDllPath, PluginDllPath, FactoryHandle, OutError))
 	{
-		OutError = FString::Printf(TEXT("LoadLibrary failed for: %ls"), *CompilerDllPath);
 		Shutdown();
 		return false;
 	}
 
-	CreateFactoryFunc = reinterpret_cast<PFN_D3D12_COMPILER_CREATE_FACTORY>(
-		reinterpret_cast<void*>(GetProcAddress(CompilerModule, "D3D12CompilerCreateFactory")));
-	if (!CreateFactoryFunc)
-	{
-		OutError = FString::Printf(TEXT("D3D12CompilerCreateFactory not exported from: %ls"), *CompilerDllPath);
-		Shutdown();
-		return false;
-	}
-
-	{
-		const HRESULT Hr = CreateFactoryFunc(*PluginDllPath, IID_PPV_ARGS(&Factory));
-		if (FAILED(Hr) || !Factory)
-		{
-			OutError = FString::Printf(TEXT("D3D12CompilerCreateFactory failed for plugin '%ls': 0x%08X"),
-				*PluginDllPath, Hr);
-			Shutdown();
-			return false;
-		}
-	}
+	CompilerModule = FactoryHandle.Module;
+	FactoryHandle.Module = nullptr;
+	CreateFactoryFunc = FactoryHandle.CreateFactory;
+	Factory = FactoryHandle.Factory;
+	FactoryHandle.Factory = nullptr;
 
 	return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+// FindAdapterFamilyIndex -- resolve the plugin family name to the factory target index used by
+// both profile-version queries and compiler-cache sessions.
+//--------------------------------------------------------------------------------------------------
+
+static bool FindAdapterFamilyIndex(
+	ID3D12CompilerFactory& Factory,
+	const FString& AdapterFamilyName,
+	UINT& OutAdapterFamilyIndex)
+{
+	for (UINT i = 0; ; ++i)
+	{
+		D3D12_ADAPTER_FAMILY AdapterFamily = {};
+		if (FAILED(Factory.EnumerateAdapterFamilies(i, &AdapterFamily)))
+		{
+			break;
+		}
+		if (FString(AdapterFamily.szAdapterFamily) == AdapterFamilyName)
+		{
+			OutAdapterFamilyIndex = i;
+			return true;
+		}
+	}
+	return false;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -151,20 +214,7 @@ bool FCompilerContext::CreateSession(
 	FString& OutError)
 {
 	UINT AdapterFamilyIndex = UINT_MAX;
-	for (UINT i = 0; ; ++i)
-	{
-		D3D12_ADAPTER_FAMILY AdapterFamily = {};
-		if (FAILED(Factory->EnumerateAdapterFamilies(i, &AdapterFamily)))
-		{
-			break;
-		}
-		if (FString(AdapterFamily.szAdapterFamily) == AdapterFamilyName)
-		{
-			AdapterFamilyIndex = i;
-			break;
-		}
-	}
-	if (AdapterFamilyIndex == UINT_MAX)
+	if (!FindAdapterFamilyIndex(*Factory, AdapterFamilyName, AdapterFamilyIndex))
 	{
 		OutError = FString::Printf(TEXT("Adapter family '%ls' not found in the plugin."),
 			*AdapterFamilyName);
@@ -216,6 +266,59 @@ void FCompilerContext::Shutdown()
 	CreateFactoryFunc = nullptr;
 }
 
+bool QueryApplicationProfileVersion(
+	const ASDCore::FASDCompileJobItem& Job,
+	const ASDCore::FApplicationDesc& AppDesc,
+	uint64& OutProfileVersion,
+	FString& OutError)
+{
+	OutProfileVersion = 0;
+	OutError.Reset();
+
+	const FString CompilerDllPath = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
+	if (CompilerDllPath.IsEmpty())
+	{
+		OutError = TEXT("D3D12StateObjectCompiler.dll not found in AgilitySDK directories.");
+		return false;
+	}
+
+	FCompilerFactoryHandle FactoryHandle;
+	if (!LoadCompilerFactory(CompilerDllPath, Job.PluginDLL, FactoryHandle, OutError))
+	{
+		return false;
+	}
+
+	ID3D12CompilerFactory* Factory = FactoryHandle.Factory;
+
+	D3D12_COMPILER_TARGET Target = {};
+	Target.ABIVersion = Job.ABI;
+	if (!FindAdapterFamilyIndex(*Factory, Job.AdapterFamily, Target.AdapterFamilyIndex))
+	{
+		OutError = FString::Printf(TEXT("Adapter family '%ls' not found in the plugin."), *Job.AdapterFamily);
+		return false;
+	}
+
+	D3D12_APPLICATION_DESC D3D12AppDesc = {};
+	D3D12AppDesc.pExeFilename = *AppDesc.ExeFilename;
+	D3D12AppDesc.pName = *AppDesc.AppName;
+	D3D12AppDesc.Version.Version = AppDesc.AppVersion;
+	D3D12AppDesc.pEngineName = *AppDesc.EngineName;
+	D3D12AppDesc.EngineVersion.Version = AppDesc.EngineVersion;
+
+	D3D12_VERSION_NUMBER ProfileVersion = {};
+	const HRESULT Hr = Factory->GetApplicationProfileVersion(&Target, &D3D12AppDesc, &ProfileVersion);
+	if (FAILED(Hr))
+	{
+		OutError = FString::Printf(TEXT("GetApplicationProfileVersion failed: 0x%08X"), Hr);
+	}
+	else
+	{
+		OutProfileVersion = ProfileVersion.Version;
+	}
+
+	return SUCCEEDED(Hr);
+}
+
 //--------------------------------------------------------------------------------------------------
 // SetupCompilerContext (internal) -- locate the AgilitySDK compiler DLL, fill
 // D3D12_APPLICATION_DESC from AppDesc, and initialize the compiler context.
@@ -238,7 +341,9 @@ static bool SetupCompilerContext(
 	D3D12_APPLICATION_DESC D3D12AppDesc = {};
 	D3D12AppDesc.pExeFilename = *AppDesc.ExeFilename;
 	D3D12AppDesc.pName        = *AppDesc.AppName;
+	D3D12AppDesc.Version.Version = AppDesc.AppVersion;
 	D3D12AppDesc.pEngineName  = *AppDesc.EngineName;
+	D3D12AppDesc.EngineVersion.Version = AppDesc.EngineVersion;
 
 	return Ctx.Initialize(CompilerDllPath, Job.PluginDLL, Job.AdapterFamily, Job.ABI,
 		OutputPSDBPath, D3D12AppDesc, OutError);

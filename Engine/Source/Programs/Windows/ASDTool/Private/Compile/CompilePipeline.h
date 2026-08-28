@@ -62,11 +62,15 @@ int32 RunCompilePSDBPipeline(
 // Acquire (load module + find + initialize) the UBA distributed-build controller
 IDistributedBuildController* AcquireUbaController(FString& OutError);
 
+void ReportProfileVersionMismatch(uint64 ShardVersion, uint64 ExpectedVersion, const FString& ShardPath);
+bool HasProfileVersionMismatch();
+
 TArray<FPSDBEntry> CompileLocal(
 	const TArray<FSODBEntry>&              SODBEntries,
 	TConstArrayView<int32>                 IndicesToCompile,
 	const ASDCore::FASDCompileJobItem&     Job,
 	const ASDCore::FApplicationDesc&       Common,
+	uint64                                 ExpectedProfileVersion,
 	ECompileBackend                        Backend);
 
 TArray<FPSDBEntry> CompileUBA(
@@ -75,6 +79,7 @@ TArray<FPSDBEntry> CompileUBA(
 	TConstArrayView<int32>                 IndicesToCompile,
 	const ASDCore::FASDCompileJobItem&     Job,
 	const ASDCore::FApplicationDesc&       Common,
+	uint64                                 ExpectedProfileVersion,
 	ECompileBackend                        Backend,
 	int32                                  BatchSize);
 

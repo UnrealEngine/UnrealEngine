@@ -230,14 +230,16 @@ static bool WritePSDBEntriesSql(
 				sqlite3_reset(StmtSelKey);
 				sqlite3_bind_blob(StmtSelKey, 1, Pso.ValueKeys[v].GetData(), Pso.ValueKeys[v].Num(), SQLITE_STATIC);
 				int64 KeyId = 0;
-				if (sqlite3_step(StmtSelKey) == SQLITE_ROW)
+				const int32 SelectResult = sqlite3_step(StmtSelKey);
+				if (SelectResult == SQLITE_ROW)
 				{
 					KeyId = sqlite3_column_int64(StmtSelKey, 0);
 				}
 				else
 				{
-					// INSERT OR IGNORE should guarantee the key exists; no row here means a DB error.
-					UE_LOGF(LogASDTool, Error, "WritePSDBEntries: SELECT after INSERT returned no row -- DB may be corrupt");
+					UE_LOGF(LogASDTool, Error,
+						"WritePSDBEntries: SELECT after INSERT failed (rc=%d): %hs",
+						SelectResult, sqlite3_errmsg(DB));
 					bOk = false;
 				}
 				ValueKeyIds.Add(KeyId);
@@ -269,14 +271,16 @@ static bool WritePSDBEntriesSql(
 			sqlite3_reset(StmtSelGK);
 			sqlite3_bind_blob(StmtSelGK, 1, Pso.GroupKey.GetData(), Pso.GroupKey.Num(), SQLITE_STATIC);
 			int64 GroupKeyId = 0;
-			if (sqlite3_step(StmtSelGK) == SQLITE_ROW)
+			const int32 SelectResult = sqlite3_step(StmtSelGK);
+			if (SelectResult == SQLITE_ROW)
 			{
 				GroupKeyId = sqlite3_column_int64(StmtSelGK, 0);
 			}
 			else
 			{
-				// INSERT OR IGNORE should guarantee the groupkey exists; no row here means a DB error.
-				UE_LOGF(LogASDTool, Error, "WritePSDBEntries: SELECT after INSERT on groupkeys returned no row -- DB may be corrupt");
+				UE_LOGF(LogASDTool, Error,
+					"WritePSDBEntries: SELECT after INSERT on groupkeys failed (rc=%d): %hs",
+					SelectResult, sqlite3_errmsg(DB));
 				bOk = false;
 			}
 
@@ -321,18 +325,25 @@ static bool ReadPSDBMetadataRowsSql(sqlite3* DB, FPSDBMetadata& OutMeta)
 
 	bool bGotCompilerRow = false;
 	bool bGotAppRow      = false;
+	bool bReadOk         = true;
 
 	{
 		sqlite3_stmt* Stmt = nullptr;
 		if (SqlPrepare(DB, "SELECT abi, version, family FROM compiler_id WHERE id=0", &Stmt))
 		{
-			if (sqlite3_step(Stmt) == SQLITE_ROW)
+			const int32 StepResult = sqlite3_step(Stmt);
+			if (StepResult == SQLITE_ROW)
 			{
 				bGotCompilerRow = true;
 				OutMeta.Abi             = (uint64)sqlite3_column_int64(Stmt, 0);
 				OutMeta.CompilerVersion = (uint64)sqlite3_column_int64(Stmt, 1);
 				const unsigned char* Fam = sqlite3_column_text(Stmt, 2);
 				if (Fam) { OutMeta.Family = UTF8_TO_TCHAR((const char*)Fam); }
+			}
+			else if (StepResult != SQLITE_DONE)
+			{
+				bReadOk = false;
+				UE_LOGF(LogASDTool, Error, "ReadPSDBMetadata: compiler_id query failed (rc=%d): %hs", StepResult, sqlite3_errmsg(DB));
 			}
 			sqlite3_finalize(Stmt);
 		}
@@ -345,7 +356,8 @@ static bool ReadPSDBMetadataRowsSql(sqlite3* DB, FPSDBMetadata& OutMeta)
 			"FROM app_id WHERE id=0",
 			&Stmt))
 		{
-			if (sqlite3_step(Stmt) == SQLITE_ROW)
+			const int32 StepResult = sqlite3_step(Stmt);
+			if (StepResult == SQLITE_ROW)
 			{
 				bGotAppRow = true;
 				const unsigned char* Exe    = sqlite3_column_text(Stmt, 0);
@@ -358,13 +370,18 @@ static bool ReadPSDBMetadataRowsSql(sqlite3* DB, FPSDBMetadata& OutMeta)
 				OutMeta.EngineVersion     = (uint64)sqlite3_column_int64(Stmt, 4);
 				OutMeta.AppProfileVersion = (uint64)sqlite3_column_int64(Stmt, 5);
 			}
+			else if (StepResult != SQLITE_DONE)
+			{
+				bReadOk = false;
+				UE_LOGF(LogASDTool, Error, "ReadPSDBMetadata: app_id query failed (rc=%d): %hs", StepResult, sqlite3_errmsg(DB));
+			}
 			sqlite3_finalize(Stmt);
 		}
 	}
 
 	// Both rows are required for a complete metadata read. Return the honest result; the
 	// shard-read path treats job metadata as canonical regardless of this.
-	return bGotCompilerRow && bGotAppRow;
+	return bReadOk && bGotCompilerRow && bGotAppRow;
 }
 
 static bool ReadPSDBEntriesSql(
@@ -413,7 +430,8 @@ static bool ReadPSDBEntriesSql(
 	int64 LastGroupKeyId = -1;
 	FPSDBEntry* CurEntry = nullptr;
 
-	while (sqlite3_step(Stmt) == SQLITE_ROW)
+	int32 StepResult = SQLITE_ROW;
+	while ((StepResult = sqlite3_step(Stmt)) == SQLITE_ROW)
 	{
 		const int64 GroupKeyId = sqlite3_column_int64(Stmt, 0);
 		if (GroupKeyId != LastGroupKeyId)
@@ -455,6 +473,13 @@ static bool ReadPSDBEntriesSql(
 	}
 
 	sqlite3_finalize(Stmt);
+	if (StepResult != SQLITE_DONE)
+	{
+		UE_LOGF(LogASDTool, Error,
+			"ReadPSDBEntries(Sql): sqlite3_step failed for %ls (rc=%d)", *Path, StepResult);
+		OutEntries.Reset();
+		return false;
+	}
 
 	const double Elapsed = FPlatformTime::Seconds() - T0;
 	UE_LOGF(LogASDTool, Verbose, "ReadPSDBEntries(Sql): read %d PSO(s) in %.2fs from %ls",

@@ -85,6 +85,8 @@ struct FCompileWorkerArgs
 	FString AppName;
 	FString ExeFilename;
 	FString EngineName;
+	uint64  AppVersion = 0;
+	uint64  EngineVersion = 0;
 	FString PluginDLL;
 	FString AdapterFamily;
 	uint64  ABI = 0;
@@ -105,6 +107,18 @@ static bool ParseCompileWorkerArgs(FCompileWorkerArgs& OutArgs)
 	FParse::Value(CmdLine, TEXT("-Name="),           OutArgs.AppName);
 	FParse::Value(CmdLine, TEXT("-ExeFilename="),    OutArgs.ExeFilename);
 	FParse::Value(CmdLine, TEXT("-Engine="),         OutArgs.EngineName);
+
+	FString AppVersionStr;
+	if (FParse::Value(CmdLine, TEXT("-AppVersion="), AppVersionStr))
+	{
+		OutArgs.AppVersion = FCString::Strtoui64(*AppVersionStr, nullptr, 10);
+	}
+	FString EngineVersionStr;
+	if (FParse::Value(CmdLine, TEXT("-EngineVersion="), EngineVersionStr))
+	{
+		OutArgs.EngineVersion = FCString::Strtoui64(*EngineVersionStr, nullptr, 10);
+	}
+
 	FParse::Value(CmdLine, TEXT("-Plugin="),         OutArgs.PluginDLL);
 	FParse::Value(CmdLine, TEXT("-AdapterFamily="),  OutArgs.AdapterFamily);
 	FParse::Value(CmdLine, TEXT("-SharedSODBName="), OutArgs.SharedSODBName);
@@ -155,7 +169,9 @@ static void MakeJobAndAppDesc(const FCompileWorkerArgs& Args,
 
 	OutAppDesc.AppName     = Args.AppName;
 	OutAppDesc.ExeFilename = Args.ExeFilename;
+	OutAppDesc.AppVersion  = Args.AppVersion;
 	OutAppDesc.EngineName  = Args.EngineName;
+	OutAppDesc.EngineVersion = Args.EngineVersion;
 }
 
 // Write a <OutputPath>.err sentinel so the dispatcher can surface a fatal setup error after the

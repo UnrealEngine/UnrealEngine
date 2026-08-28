@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CompilePipeline.h"   // ASDTool types + CompileLocal/CompileUBA
+#include "Compile/CompilerContext.h"  // QueryApplicationProfileVersion
+
+#include <atomic>
 #include "Commands/ASDToolCommands.h"   // LogASDTool
 
 #include "ASDCompileJobList.h"
@@ -30,6 +33,25 @@
 
 namespace ASDTool
 {
+
+static std::atomic<bool> GProfileVersionMismatch = false;
+
+void ReportProfileVersionMismatch(uint64 ShardVersion, uint64 ExpectedVersion, const FString& ShardPath)
+{
+	UE_LOGF(LogASDTool, Error,
+		"Application profile version mismatch in shard '%ls': shard=%llu, host=%llu. "
+		"The shard was compiled against a different profile and cannot be merged.",
+		*ShardPath, (unsigned long long)ShardVersion, (unsigned long long)ExpectedVersion);
+	GProfileVersionMismatch.store(true, std::memory_order_relaxed);
+}
+
+bool HasProfileVersionMismatch()
+{
+	// All compile tasks have joined before this is queried, so the task graph supplies the
+	// ordering; relaxed atomics are sufficient for this run-level failure latch.
+	return GProfileVersionMismatch.load(std::memory_order_relaxed);
+}
+
 
 using ASDCore::FASDCompileJobList;
 using ASDCore::FASDCompileJobItem;
@@ -275,6 +297,7 @@ static bool PlanCompileJob(
 	const FASDCompileJobItem&   Job,
 	const TArray<FSODBEntry>&   SODBEntries,
 	bool                        bUseDDCCache,
+	uint64                      AppProfileVersion,
 	FCompilePlan&               OutPlan)
 {
 	if (SODBEntries.IsEmpty())
@@ -298,7 +321,7 @@ static bool PlanCompileJob(
 	FIoHash GlobalInputHash;
 	if (OutPlan.bCacheEnabled)
 	{
-		GlobalInputHash = ComputeGlobalInputHash(Job);
+		GlobalInputHash = ComputeGlobalInputHash(Job, AppProfileVersion);
 		if (GlobalInputHash.IsZero())
 		{
 			UE_LOGF(LogASDTool, Warning,
@@ -428,11 +451,8 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 	{
 		if (Response.Status != EStatus::Ok)
 		{
-			// TOCTOU: cache hit confirmed in ExistenceCheck but evicted before Get completed.
-			// The entry was already removed from IndicesToCompile so it is NOT compiled this run
-			// -- it will be absent from the output PSDB until the next invocation (not "next run"
-			// in the same session). Known issue: a proper fix feeds evicted indices back into a
-			// supplementary CompileLocal call in MergeAndWriteJob. Deferred to a follow-up CL.
+			// TOCTOU: a confirmed hit may be evicted before Get completes, leaving the PSDB short.
+			// DEFERRED: recovery needs failed SODB indices and a supplementary compile before merge.
 			UE_LOGF(LogASDTool, Warning, "DDC: Get failed for a confirmed hit (TOCTOU eviction); entry will be absent from this PSDB");
 			return;
 		}
@@ -677,7 +697,8 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> DispatchCompileJob(
 	TSharedRef<const TArray<FSODBEntry>> SODBEntries,
 	TArray<int32> IndicesToCompile,
 	const ASDCore::FASDCompileJobItem& Job,
-	const ASDCore::FApplicationDesc& AppDesc)
+	const ASDCore::FApplicationDesc& AppDesc,
+	uint64 ExpectedProfileVersion)
 {
 	using namespace UE::Tasks;
 	TSharedRef<TArray<FPSDBEntry>, ESPMode::ThreadSafe> Result =
@@ -689,20 +710,20 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> DispatchCompileJob(
 		IDistributedBuildController* Controller = Config.UbaController;
 		// Controller reference is safe: the controller outlives the entire pipeline run.
 		Async(EAsyncExecution::Thread,
-			  [Controller, Result, Done, SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, Backend = Config.CompileBackend, BatchSize = Config.UbaBatchSize]() mutable
+			  [Controller, Result, Done, SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, ExpectedProfileVersion, Backend = Config.CompileBackend, BatchSize = Config.UbaBatchSize]() mutable
 			{
 				ON_SCOPE_EXIT { Done.Trigger(); };
-				*Result = CompileUBA(*Controller, *SODBEntries, IndicesToCompile, Job, AppDesc, Backend, BatchSize);
+				*Result = CompileUBA(*Controller, *SODBEntries, IndicesToCompile, Job, AppDesc, ExpectedProfileVersion, Backend, BatchSize);
 			});
 	}
 	else
 	{
 		ECompileBackend Backend = Config.CompileBackend;
 		Async(EAsyncExecution::Thread,
-			  [Result, Done, SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, Backend]() mutable
+			  [Result, Done, SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, ExpectedProfileVersion, Backend]() mutable
 			{
 				ON_SCOPE_EXIT { Done.Trigger(); };
-				*Result = CompileLocal(*SODBEntries, IndicesToCompile, Job, AppDesc, Backend);
+				*Result = CompileLocal(*SODBEntries, IndicesToCompile, Job, AppDesc, ExpectedProfileVersion, Backend);
 			});
 	}
 
@@ -727,14 +748,33 @@ static bool SubmitJob(
 
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Job.OutputPath), true);
 
+	// Resolve the profile before planning. Query failure must fail the job; a successful zero is valid.
+	uint64  ResolvedProfileVersion = 0;
+	FString ProfileVersionError;
+	if (!QueryApplicationProfileVersion(Job, AppDesc, ResolvedProfileVersion, ProfileVersionError))
+	{
+		UE_LOGF(LogASDTool, Error,
+			"  Application profile version query FAILED for %ls / ABI %llu: %ls -- failing the job "
+			"rather than stamping zero into a PSDB the runtime would reject.",
+			*Job.AdapterFamily, Job.ABI, *ProfileVersionError);
+		S.SODBEntries.Reset();
+		return false;
+	}
+
+	UE_LOGF(LogASDTool, Display,
+		"  Application profile version: %llu for %ls / ABI %llu",
+		(unsigned long long)ResolvedProfileVersion, *Job.AdapterFamily, Job.ABI);
+
 	// Step 1 (sync): compute keys + existence check on the pre-read shared SODB.
-	if (!S.SODBEntries.IsValid() || !PlanCompileJob(Job, *S.SODBEntries, Config.bUseDDCCache, S.Plan))
+	if (!S.SODBEntries.IsValid() || !PlanCompileJob(Job, *S.SODBEntries, Config.bUseDDCCache, ResolvedProfileVersion, S.Plan))
 	{
 		S.SODBEntries.Reset();
 		return false;
 	}
 	S.bPlanOk    = true;
 	S.Metadata   = BuildJobMetadata(AppDesc, Job);
+	S.Metadata.AppProfileVersion = ResolvedProfileVersion;
+
 	S.SubmitTime = FPlatformTime::Seconds();
 
 	// Steps 2a + 2b run concurrently: the DDC fetch and the dispatcher compile.
@@ -742,7 +782,7 @@ static bool SubmitJob(
 
 	S.CompileTask = S.Plan.IndicesToCompile.IsEmpty()
 		? MakeCompletedTask<TArray<FPSDBEntry>>()
-		: DispatchCompileJob(Config, S.SODBEntries.ToSharedRef(), S.Plan.IndicesToCompile, Job, AppDesc);
+		: DispatchCompileJob(Config, S.SODBEntries.ToSharedRef(), S.Plan.IndicesToCompile, Job, AppDesc, S.Metadata.AppProfileVersion);
 
 	// Tiny timestamp tasks record per-stage wall durations the moment each input completes.
 	// They are the merge prerequisites (chained on fetch/compile), so the merge -- and the
@@ -851,6 +891,7 @@ static int32 LogRunSummary(
 
 int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipelineConfig Config)
 {
+	GProfileVersionMismatch.store(false, std::memory_order_relaxed);
 	using namespace UE::DerivedData;
 	using namespace UE::Tasks;
 
@@ -880,9 +921,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 		(MaxInFlight == MAX_int32) ? TEXT("unbounded") : *FString::Printf(TEXT("%d"), MaxInFlight),
 		Config.bSequential ? TEXT(" (sequential)") : TEXT(""));
 
-	// One put owner for all jobs' DDC puts -- dispatched from merge tasks (serialized by the
-	// merge pipe), drained at the very end. Must outlive every merge task; the drain below
-	// guarantees it.
+	// PutOwner outlives all merge tasks and is drained after the pipeline.
 	FRequestOwner PutOwner(EPriority::Normal);
 
 	// Serializes merge+write+put across jobs (see MergeAndWriteJob).
@@ -898,7 +937,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 		States.Add(MakeUnique<FJobState>());
 	}
 
-	// Submit loop. The main thread only plans and submits; everything else runs on the graph.
+	// The main thread plans and submits; work runs on the task graph.
 	TArray<int32> InFlight;   // submitted jobs whose merge has not yet been waited on
 	for (int32 JobIndex = 0; JobIndex < NumJobs; ++JobIndex)
 	{
@@ -911,8 +950,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 			S.SODBId = *SODBId;
 		}
 
-		// Window: bound concurrently-held job memory. Head-of-line: wait the oldest in-flight
-		// merge before planning the next job.
+		// Bound in-flight memory by waiting for the oldest merge.
 		while (InFlight.Num() >= MaxInFlight)
 		{
 			States[InFlight[0]]->MergeTask.Wait();
@@ -950,8 +988,15 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	PutOwner.Wait();
 	const double PutWaitSeconds = FPlatformTime::Seconds() - PutWaitStart;
 
-	// Publication is opt-in. If no manifest path is provided, compilation succeeds without
-	// attempting to write a manifest. If a path is provided, failures below fail the command.
+	if (HasProfileVersionMismatch())
+	{
+		// Merge tasks may have written PSDB files; withhold the manifest and fail the run.
+		UE_LOGF(LogASDTool, Error,
+			"Application profile version mismatch detected during compilation; not publishing the PSDB manifest.");
+		return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+	}
+
+	// Write a manifest only when requested.
 	if (!JobList.Jobs.IsEmpty() && !Config.ManifestPath.IsEmpty())
 	{
 		const FString ManifestPath = Config.ManifestPath;
