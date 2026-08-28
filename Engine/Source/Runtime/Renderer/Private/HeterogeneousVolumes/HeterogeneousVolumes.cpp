@@ -953,6 +953,11 @@ bool ShouldCacheVoxelGrids(const FScene* Scene, FSceneViewState* ViewState)
 }
 
 DECLARE_CYCLE_STAT(TEXT("Heterogeneous Volumes Render"), STATGROUP_HeterogeneousVolumesRender, STATGROUP_HeterogeneousVolumesRT);
+DEFINE_STAT(STATGROUP_HeterogeneousVolumesAmbientOcclusion);
+DEFINE_STAT(STATGROUP_HeterogeneousVolumesLightCache);
+DEFINE_STAT(STATGROUP_HeterogeneousVolumesMaterialBaking);
+DEFINE_STAT(STATGROUP_HeterogeneousVolumesShadows);
+DEFINE_STAT(STATGROUP_HeterogeneousVolumesSingleScattering);
 
 void RenderHeterogeneousVolumeShadows(
 	FRDGBuilder& GraphBuilder,
