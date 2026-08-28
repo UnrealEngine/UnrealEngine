@@ -286,7 +286,10 @@ void FPersistentStorageCategory::UpdateCSVMetadata() const
 		CategoryBudget = OptionalQuota;
 	}
 
-	CSV_METADATA(*FString::Printf(TEXT("ManagedStorage_BudgetMB_%s"), *CategoryName), *FString::Printf(TEXT("%.2f"), BytesToCsvMiB(CategoryBudget)));
+	if (CategoryBudget > -1)
+	{
+		CSV_METADATA(*FString::Printf(TEXT("ManagedStorage_BudgetMB_%s"), *CategoryName), *FString::Printf(TEXT("%.2f"), BytesToCsvMiB(CategoryBudget)));
+	}
 #endif
 }
 
