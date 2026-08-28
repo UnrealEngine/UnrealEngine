@@ -7,7 +7,6 @@
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportNavigationCommands.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "Framework/Application/SlateApplication.h"
 
 namespace UE::Editor::ViewportInteractions::Private
@@ -61,7 +60,7 @@ UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 
 			const FKey& ActiveKey = InputDeviceState.Keyboard.ActiveKey.Button;
 
-			// These commands should only capture when a mouse button is down or if WASD flight is always on (defaults are W/A/S/D/R/F/Q/E)
+			// These commands should only be capture if a mouse button is down (defaults are W/A/S/D/R/F/Q/E)
 			if (CommandMatchesKey(FViewportNavigationCommands::Get().Forward, ActiveKey) ||
 				CommandMatchesKey(FViewportNavigationCommands::Get().Backward, ActiveKey) ||
 				CommandMatchesKey(FViewportNavigationCommands::Get().Right, ActiveKey) ||
@@ -71,35 +70,22 @@ UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 				CommandMatchesKey(FViewportNavigationCommands::Get().LocalUp, ActiveKey) ||
 				CommandMatchesKey(FViewportNavigationCommands::Get().LocalDown, ActiveKey))
 			{
-				const EWASDType FlightControl = GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlType;
-				if (FlightControl == WASD_Never)
-				{
-					return false;
-				}
-			
 				bool bIsGizmoDragging = false;
 				if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 				{
 					bIsGizmoDragging = BehaviorSource->IsGizmoDragging();
 				}
 
-				if (FlightControl == WASD_RMBOnly)
+				bResult = IsAnyMouseButtonDown() && !bIsGizmoDragging;
+				// If a mouse button is down, but mouse hasn't been dragged yet, we need to tell the behavior source that
+				// User is performing mouse look or at least camera movement. This also prevents regular clicks from performing their action on button release
+				// e.g. we don't want a RMB release to summon a context menu after mouse looking
+				if (bResult)
 				{
-					bResult = IsAnyMouseButtonDown() && !bIsGizmoDragging;
-					// If a mouse button is down, but mouse hasn't been dragged yet, we need to tell the behavior source that
-					// User is performing mouse look or at least camera movement. This also prevents regular clicks from performing their action on button release
-					// e.g. we don't want a RMB release to summon a context menu after mouse looking
-					if (bResult)
+					if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 					{
-						if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
-						{
-							BehaviorSource->SetIsMouseLooking(!BehaviorSource->IsGizmoDragging());
-						}
+						BehaviorSource->SetIsMouseLooking(!BehaviorSource->IsGizmoDragging());
 					}
-				}
-				else if (FlightControl == WASD_Always)
-				{
-					bResult = !bIsGizmoDragging;
 				}
 			}
 		}
@@ -132,6 +118,8 @@ void UViewportCameraTranslateInteraction::Tick(float InDeltaTime) const
 
 	constexpr float ImpulseValue = 1.0f;
 
+	const bool bIsMouseLooking = IsMouseLooking();
+	
 	float ForwardBackwardImpulse = 0.0f;
 	float RightLeftImpulse = 0.0f;
 	float WorldUpDownImpulse = 0.0f;
@@ -142,12 +130,12 @@ void UViewportCameraTranslateInteraction::Tick(float InDeltaTime) const
 	if (UKeyInputBehavior* KeyBehavior = KeyInputBehaviorWeak.Get())
 	{
 		// Forward/Backward
-		if ((KeyBehaviorHasCommand(KeyBehavior, FViewportNavigationCommands::Get().Forward))
+		if ((bIsMouseLooking && KeyBehaviorHasCommand(KeyBehavior, FViewportNavigationCommands::Get().Forward))
 			|| KeyBehavior->IsKeyPressed(EKeys::NumPadEight) || KeyBehavior->IsKeyPressed(EKeys::Up))
 		{
 			ForwardBackwardImpulse += ImpulseValue;
 		}
-		if ((KeyBehaviorHasCommand(KeyBehavior, FViewportNavigationCommands::Get().Backward))
+		if ((bIsMouseLooking && KeyBehaviorHasCommand(KeyBehavior, FViewportNavigationCommands::Get().Backward))
 			|| KeyBehavior->IsKeyPressed(EKeys::NumPadTwo) || KeyBehavior->IsKeyPressed(EKeys::Down))
 		{
 			ForwardBackwardImpulse -= ImpulseValue;
