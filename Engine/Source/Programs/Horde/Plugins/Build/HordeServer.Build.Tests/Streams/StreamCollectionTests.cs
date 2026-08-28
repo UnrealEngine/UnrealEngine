@@ -134,6 +134,11 @@ namespace HordeServer.Tests.Streams
 			GetCommitResponse? commit = validResponse.Value as GetCommitResponse;
 			Assert.IsNotNull(commit);
 			Assert.AreEqual(validChangelist.ToString(), commit.Id.Name);
+
+			// A changelist which is not present in the stream is a negative answer, not a server fault.
+			int absentChangelist = 112234;
+			ActionResult<object> absentResponse = await StreamsController.GetChangeDetailsAsync(fixture.StreamId, CommitId.FromPerforceChange(absentChangelist));
+			Assert.IsInstanceOfType(absentResponse.Result, typeof(NotFoundObjectResult));
 		}
 
 		[TestMethod]

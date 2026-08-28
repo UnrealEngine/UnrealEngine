@@ -8,6 +8,7 @@ using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using EpicGames.Perforce;
 using HordeServer.Auditing;
 using HordeServer.Commits;
 using HordeServer.Jobs;
@@ -394,9 +395,16 @@ namespace HordeServer.Streams
 				return BadRequest("Invalid changelist {Change}; expected a positive changelist number.", changeNumber);
 			}
 
-			ICommit? changeDetails = await _commitService.GetCollection(streamConfig).GetAsync(changeNumber, cancellationToken);
-			if (changeDetails == null)
+			// A changelist that exists but maps no files into this stream's view surfaces as an exception rather than a null result.
+			// Only PerforceException is caught, to prevent too wide a capture in the event there is something more systemic.
+			ICommit changeDetails;
+			try
 			{
+				changeDetails = await _commitService.GetCollection(streamConfig).GetAsync(changeNumber, cancellationToken);
+			}
+			catch (PerforceException ex)
+			{
+				_logger.LogWarning(ex, "Failed to retrieve commit {CommitId} for stream {StreamId}", changeNumber, streamConfig.Id);
 				return NotFound("CL {Change} not found in stream {StreamId}", changeNumber, streamId);
 			}
 
