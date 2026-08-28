@@ -9,8 +9,8 @@
 
 // Fixtures for the array element-type restriction tests, driven through IPropertyRowGenerator (which
 // runs the real FBindableValueCustomization on every member). The generator builds the whole object,
-// so each scenario lives on its own UObject to keep one test's expected log errors from leaking into
-// another's.
+// so each scenario lives on its own UObject to keep one test's expected log messages from leaking
+// into another's.
 
 // Members that resolve a valid type: no errors expected.
 UCLASS()
@@ -32,7 +32,7 @@ public:
 	TArray<FBindableObject> UntaggedObjects;
 };
 
-// FBindableStruct members that cannot resolve a type: each logs an error.
+// FBindableStruct members that cannot resolve a type: each stays untyped and is flagged in the UI.
 UCLASS()
 class UUAFBindableUntypedStructTestObject : public UObject
 {
@@ -48,7 +48,7 @@ public:
 	TArray<FBindableStruct> UntaggedStructs;
 };
 
-// Tag naming a type that does not exist: must not crash, element stays unrestricted, error logged.
+// Tag naming a type that does not exist: must not crash, element stays unrestricted, warning logged.
 UCLASS()
 class UUAFBindableBadTagTestObject : public UObject
 {

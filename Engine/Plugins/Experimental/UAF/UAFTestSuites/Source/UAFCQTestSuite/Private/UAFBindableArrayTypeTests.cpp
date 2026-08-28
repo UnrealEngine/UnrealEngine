@@ -25,7 +25,7 @@
 // the TArray property carry the allowed type; FBindableValueCustomization::CustomizeHeader stamps it
 // onto each element. These tests drive the real customization through IPropertyRowGenerator -- the
 // same property node tree the details panel builds -- and assert the stamped result on each element.
-TEST_CLASS(FBindableArrayTypeTests, "UAF.Editor.BindableArrayType")
+TEST_CLASS(FBindableArrayTypeTests, "Animation.UAF.Editor.BindableArrayType")
 {
 	// Recursively finds the first property handle in the detail tree whose property name matches.
 	TSharedPtr<IPropertyHandle> FindHandle(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, const FName Name)
@@ -213,11 +213,11 @@ TEST_CLASS(FBindableArrayTypeTests, "UAF.Editor.BindableArrayType")
 		ASSERT_THAT(IsNull(GetElementObjectClass(Element)));
 	}
 
-	// A single FBindableStruct with no constructor type and no tag is non-functional: error logged.
-	TEST_METHOD(UntypedSingleStruct_LogsError)
+	// A single FBindableStruct with no constructor type and no tag is non-functional: StructClass stays
+	// null and the customization flags the row with a warning lozenge instead of logging.
+	TEST_METHOD(UntypedSingleStruct_LeavesStructClassNull)
 	{
 		UUAFBindableUntypedStructTestObject* Object = MakeFixture<UUAFBindableUntypedStructTestObject>();
-		TestRunner->AddExpectedError(TEXT("has no struct type"), EAutomationExpectedErrorFlags::Contains, 0);
 
 		const TArray<TSharedRef<IDetailTreeNode>>& Roots = RegenerateRows(Object);
 		const FName PropName = GET_MEMBER_NAME_CHECKED(UUAFBindableUntypedStructTestObject, UntypedStruct);
@@ -227,15 +227,11 @@ TEST_CLASS(FBindableArrayTypeTests, "UAF.Editor.BindableArrayType")
 	}
 
 	// An untagged FBindableStruct array element has no type either (FBindableStruct is monomorphic):
-	// it is non-functional and the customization logs an error, the same as a single untyped struct.
-	TEST_METHOD(UntaggedStructArray_LogsError)
+	// it is non-functional and flagged with the warning lozenge, the same as a single untyped struct.
+	TEST_METHOD(UntaggedStructArray_LeavesStructClassNull)
 	{
 		UUAFBindableUntypedStructTestObject* Object = MakeFixture<UUAFBindableUntypedStructTestObject>();
 		const FName ArrayName = GET_MEMBER_NAME_CHECKED(UUAFBindableUntypedStructTestObject, UntaggedStructs);
-
-		// Register before AddArrayElements: the AddItem rebuild runs CustomizeHeader, which logs the
-		// error. AddExpectedError only suppresses messages emitted after it is registered.
-		TestRunner->AddExpectedError(TEXT("has no struct type"), EAutomationExpectedErrorFlags::Contains, 0);
 		ASSERT_THAT(IsTrue(AddArrayElements(Object, ArrayName, 1)));
 
 		const TArray<TSharedRef<IDetailTreeNode>>& Roots = RegenerateRows(Object);
@@ -247,15 +243,16 @@ TEST_CLASS(FBindableArrayTypeTests, "UAF.Editor.BindableArrayType")
 		ASSERT_THAT(IsNull(GetElementStructClass(Element)));
 	}
 
-	// An unresolvable tag must not crash; with no type resolved the element is flagged (error logged).
+	// An unresolvable tag must not crash; the element stays untyped and the lookup logs a warning.
 	TEST_METHOD(UnresolvableTag_LeavesElementUnrestricted)
 	{
 		UUAFBindableBadTagTestObject* Object = MakeFixture<UUAFBindableBadTagTestObject>();
 		const FName ArrayName = GET_MEMBER_NAME_CHECKED(UUAFBindableBadTagTestObject, BadTagStructs);
 
-		// Register before AddArrayElements: the AddItem rebuild runs CustomizeHeader, which logs the
-		// error. Type lookup also logs warnings (not failures); only the error must be expected.
-		TestRunner->AddExpectedError(TEXT("has no struct type"), EAutomationExpectedErrorFlags::Contains, 0);
+		// Register before AddArrayElements: the AddItem rebuild runs CustomizeHeader, which resolves
+		// the tag. AddExpectedMessage only matches messages emitted after it is registered.
+		TestRunner->AddExpectedMessage(TEXT("could not be resolved"), ELogVerbosity::Warning,
+			EAutomationExpectedMessageFlags::Contains, 0, /*IsRegex*/ false);
 		ASSERT_THAT(IsTrue(AddArrayElements(Object, ArrayName, 1)));
 
 		const TArray<TSharedRef<IDetailTreeNode>>& Roots = RegenerateRows(Object);
