@@ -85,7 +85,17 @@ namespace UE::Mass
 		/**
 		 * Creates valid relation instances of type RelationTypeHandle, binding Subjects and Objects
 		 * Note that the input arrays can have their order modified by the function, all the relation pairs that are not valid, are moved to the back of the arrays
-		 * The number of elements in Subjects and Objects must match.
+		 * The number of elements in Subjects and Objects must match, or one of the two must hold a single entity, which is then
+		 * broadcast across every pair. A single-entity array is only ever read at index 0, so the invalid-pair reordering
+		 * described above leaves it untouched.
+		 * Within one batch an entity may only take part in several pairs when the role it accumulates - the opposite one - is
+		 * non-exclusive, and never on the Subject side of a hierarchical relation. Such a batch is rejected whole rather than
+		 * letting each pair destroy the relation created for the one before it, and broadcasting counts as repeating.
+		 * The check is batch-local by design, so sequential calls still reparent. It does not detect a whole pair listed twice
+		 * in one batch: the duplicate check is per-pair against already-committed state, and produces a relation instance per
+		 * occurrence rather than the ensure a second call would give.
+		 * @return one handle per created pair, in pair order. Shorter than the surviving pair count when entity reservation
+		 *         fails part-way, which stops the run and leaves the pairs already wired in place; empty if nothing was created.
 		 */
 		UE_API TArray<FMassEntityHandle> CreateRelationInstances(const FTypeHandle RelationTypeHandle, TArrayView<FMassEntityHandle> Subjects, TArrayView<FMassEntityHandle> Objects);
 

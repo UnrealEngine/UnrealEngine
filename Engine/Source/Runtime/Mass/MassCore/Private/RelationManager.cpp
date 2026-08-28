@@ -47,6 +47,49 @@ namespace UE::Mass
 			}
 		}
 
+		/**
+		 * Tells whether any entity of Operators takes part in more than one of the first NumOfPairs pairs.
+		 * @param Operators the side being tested, either pair-indexed and at least NumOfPairs long, or a single entity broadcast across every pair
+		 * @param NumOfPairs how many pairs the batch is down to, which can be fewer than Operators holds
+		 *        once invalid pairs have compacted to the back
+		 * @return true if at least one entity appears in two or more of those pairs
+		 */
+		bool HasRepeatedOperator(TConstArrayView<FMassEntityHandle> Operators, const int32 NumOfPairs)
+		{
+			if (Operators.Num() == 1)
+			{
+				return NumOfPairs > 1;
+			}
+
+			// the Splice observer runs this once per spliced entity over that entity's children, so the small case must not
+			// allocate; the quadratic scan is cheaper than TSet's allocation well past any batch size we see in practice
+			constexpr int32 LinearScanLimit = 16;
+			if (NumOfPairs <= LinearScanLimit)
+			{
+				for (int32 PairIndex = 1; PairIndex < NumOfPairs; ++PairIndex)
+				{
+					if (Operators.Left(PairIndex).Contains(Operators[PairIndex]))
+					{
+						return true;
+					}
+				}
+				return false;
+			}
+
+			TSet<FMassEntityHandle> SeenOperators;
+			SeenOperators.Reserve(NumOfPairs);
+			for (int32 PairIndex = 0; PairIndex < NumOfPairs; ++PairIndex)
+			{
+				bool bAlreadySeen = false;
+				SeenOperators.Add(Operators[PairIndex], &bAlreadySeen);
+				if (bAlreadySeen)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
 		void AddRoleInstance(const FMassEntityManager& EntityManager, FRelationData& RelationData, const FMassEntityHandle Subject, const FMassEntityHandle Object, const FMassEntityHandle RelationEntityHandle
 			, TArray<FMassEntityHandle>& InOutRelationEntitiesToDestroy)
 		{
@@ -188,18 +231,32 @@ namespace UE::Mass
 		if (!ensureMsgf(Subjects.Num(), TEXT("Relation needs a valid Subjects entity"))
 			|| !ensureMsgf(Objects.Num(), TEXT("Relation needs a valid Objects entity"))
 			// we allow number mismatch if there's a single object or subject, then we create 1-to-many relation
-			|| !testableEnsureMsgf(Objects.Num() == Subjects.Num(), "Relation Objects count need match Subjects"))
+			|| !testableEnsureMsgf(Objects.Num() == Subjects.Num() || Objects.Num() == 1 || Subjects.Num() == 1
+				, "Relation Objects count needs to match Subjects, or one of the two needs to be a single entity to broadcast across the pairs"))
 		{
 			return {};
 		}
 
 		FRelationData& RelationData = GetRelationDataChecked(RelationTypeHandle);
 
-		int32 NumOfRelations = Subjects.Num();
+		int32 NumOfRelations = FMath::Max(Subjects.Num(), Objects.Num());
+		// the broadcast side is only ever read at [0], so the compaction and every narrowing below skip it: re-viewing one
+		// entity at NumOfRelations is out of bounds. The accessors capture by reference because the other side does get narrowed
+		const bool bBroadcastObjects = Objects.Num() < NumOfRelations;
+		const bool bBroadcastSubjects = Subjects.Num() < NumOfRelations;
+		auto ObjectAt = [&Objects, bBroadcastObjects](const int32 PairIndex) 
+		{
+				return Objects[bBroadcastObjects ? 0 : PairIndex]; 
+		};
+		auto SubjectAt = [&Subjects, bBroadcastSubjects](const int32 PairIndex)
+		{
+				return Subjects[bBroadcastSubjects ? 0 : PairIndex]; 
+		};
+
 		for (int32 PairIndex = 0; PairIndex < NumOfRelations; )
 		{
-			const FMassEntityHandle Object = Objects[PairIndex];
-			const FMassEntityHandle Subject = Subjects[PairIndex];
+			const FMassEntityHandle Object = ObjectAt(PairIndex);
+			const FMassEntityHandle Subject = SubjectAt(PairIndex);
 			bool bPairValid = true;
 
 			if (!testableEnsureMsgf(Subject.IsValid(), "Relation needs a valid Subject entity")
@@ -226,8 +283,14 @@ namespace UE::Mass
 			{
 				if (PairIndex + 1 < NumOfRelations)
 				{
-					Swap(Objects[PairIndex], Objects[NumOfRelations - 1]);
-					Swap(Subjects[PairIndex], Subjects[NumOfRelations - 1]);
+					if (bBroadcastObjects == false)
+					{
+						Swap(Objects[PairIndex], Objects[NumOfRelations - 1]);
+					}
+					if (bBroadcastSubjects == false)
+					{
+						Swap(Subjects[PairIndex], Subjects[NumOfRelations - 1]);
+					}
 				}
 				--NumOfRelations;
 			}
@@ -238,10 +301,51 @@ namespace UE::Mass
 			return {};
 		}
 
+		// an entity in several pairs is the operator of each, collecting one role instance per pair in the opposite role's slot.
+		// run after compaction, so a repeat carried only by pairs that turned out invalid is not held against the batch
+		if (NumOfRelations > 1)
+		{
+			// deliberately coarser than the eviction: HandleRole only maintains the RoleMap for roles with
+			// RequiresExternalMapping == Yes, while bExclusive is the declared cardinality regardless
+			const bool bSubjectRoleExclusive = RelationData.Traits.RoleTraits[static_cast<int32>(ERelationRole::Subject)].bExclusive;
+			const bool bObjectRoleExclusive = RelationData.Traits.RoleTraits[static_cast<int32>(ERelationRole::Object)].bExclusive;
+
+			if (bSubjectRoleExclusive
+				&& !testableEnsureMsgf(Relations::Private::HasRepeatedOperator(Objects, NumOfRelations) == false
+					, "The same Object cannot take part in several pairs of one batch while the Subject role is exclusive"
+						": each pair would destroy the relation created for the one before it"))
+			{
+				return {};
+			}
+
+			if (bObjectRoleExclusive || RelationData.Traits.bHierarchical)
+			{
+				const bool bRepeatedSubject = Relations::Private::HasRepeatedOperator(Subjects, NumOfRelations);
+				if (bObjectRoleExclusive
+					&& !testableEnsureMsgf(bRepeatedSubject == false
+						, "The same Subject cannot take part in several pairs of one batch while the Object role is exclusive"
+							": each pair would destroy the relation created for the one before it"))
+				{
+					return {};
+				}
+				// batch-local only: sequential calls regroup the Subject instead of keeping the first depth
+				if (RelationData.Traits.bHierarchical
+					&& !testableEnsureMsgf(bRepeatedSubject == false
+						, "The same Subject cannot take part in several pairs of one hierarchical relation batch"
+							": the grouping keeps the first depth it is given per entity"))
+				{
+					return {};
+				}
+			}
+		}
+
 		// some pairs have been removed, we need to update the views and pretend the invalid pairs were never there
-		if (NumOfRelations != Subjects.Num())
+		if (bBroadcastObjects == false && NumOfRelations != Objects.Num())
 		{
 			Objects = MakeArrayView(&Objects[0], NumOfRelations);
+		}
+		if (bBroadcastSubjects == false && NumOfRelations != Subjects.Num())
+		{
 			Subjects = MakeArrayView(&Subjects[0], NumOfRelations);
 		}
 
@@ -257,14 +361,20 @@ namespace UE::Mass
 
 		for (int32 PairIndex = 0; PairIndex < NumOfRelations; ++PairIndex)
 		{
-			const FMassEntityHandle Object = Objects[FMath::Min(Objects.Num() - 1, PairIndex)];
-			const FMassEntityHandle Subject = Subjects[FMath::Min(Subjects.Num() - 1, PairIndex)];
+			const FMassEntityHandle Object = ObjectAt(PairIndex);
+			const FMassEntityHandle Subject = SubjectAt(PairIndex);
 
 			RelationFragment.Subject = Subject;
 			RelationFragment.Object = Object;
 
-			CreatedRelationEntities.Add(EntityBuilder.CommitAndReprepare());
-			const FMassEntityHandle RelationEntityHandle = CreatedRelationEntities.Last();
+			const FMassEntityHandle RelationEntityHandle = EntityBuilder.CommitAndReprepare();
+			if (!testableEnsureMsgf(RelationEntityHandle.IsValid()
+				, "EntityBuilder failed to create a valid entity handle and is now latched in the Invalid state, "
+					"so no subsequent relation pair can succeed either"))
+			{
+				break;
+			}
+			CreatedRelationEntities.Add(RelationEntityHandle);
 
 			Relations::Private::AddRoleInstance(EntityManager, RelationData, Subject, Object, RelationEntityHandle, RelationEntitiesToDestroy);
 		}
@@ -272,6 +382,25 @@ namespace UE::Mass
 		if (RelationEntitiesToDestroy.Num())
 		{
 			EntityManager.Defer().DestroyEntities(MoveTemp(RelationEntitiesToDestroy));
+		}
+
+		if (CreatedRelationEntities.Num() == 0)
+		{
+			return {};
+		}
+		// commits succeed in pair order, so on an early break we narrow to the pairs that did get a
+		// relation entity, keeping the element-adding and grouping below in sync
+		if (CreatedRelationEntities.Num() != NumOfRelations)
+		{
+			NumOfRelations = CreatedRelationEntities.Num();
+			if (bBroadcastObjects == false)
+			{
+				Objects = MakeArrayView(&Objects[0], NumOfRelations);
+			}
+			if (bBroadcastSubjects == false)
+			{
+				Subjects = MakeArrayView(&Subjects[0], NumOfRelations);
+			}
 		}
 
 		TNotNull<const UScriptStruct*> SubjectElement = RelationData.Traits.RoleTraits[static_cast<int32>(ERelationRole::Subject)].Element
@@ -308,10 +437,10 @@ namespace UE::Mass
 			FHierarchyEntitiesContainer SubSubjects;
 			uint32 MinDepth = static_cast<uint32>(-1);
 
-			for (int32 PairIndex = 0; PairIndex < Subjects.Num(); ++PairIndex)
+			for (int32 PairIndex = 0; PairIndex < NumOfRelations; ++PairIndex)
 			{
-				const FMassEntityHandle Object = Objects[FMath::Min(Objects.Num() - 1, PairIndex)];
-				const FMassEntityHandle Subject = Subjects[FMath::Min(Subjects.Num() - 1, PairIndex)];
+				const FMassEntityHandle Object = ObjectAt(PairIndex);
+				const FMassEntityHandle Subject = SubjectAt(PairIndex);
 
 				FArchetypeGroupHandle ObjectsGroup = EntityManager.GetGroupForEntity(Object, RelationData.Traits.RegisteredGroupType);
 				if (ObjectsGroup.IsValid() == false)

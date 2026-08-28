@@ -100,6 +100,25 @@ struct FMassLLTRelationFixture : FMassLLTEntityFixture
 	}
 };
 
+/** Re-arms the process's ensure sites before installing the handler, so a case can assert its ensure fired. */
+struct FEnsureSiteReArm
+{
+	// ensureMsgf latches per call site for the process. Several cases here reach the same sites and Catch2 does not fix
+	// their order, so without the re-arm only whichever ran first could observe its ensure and the rest would assert
+	// against a count of zero. ResetEnsureState reaches every site in the process, not only this file's, so a case
+	// elsewhere in MassTests that quietly relies on a latch can now see its ensure fire.
+	FEnsureSiteReArm()
+	{
+		ResetEnsureState();
+	}
+};
+
+/** FEnsureScope that re-arms the ensure sites, so a case can assert its count at a site an earlier case already tripped. */
+struct FReArmedEnsureScope : private FEnsureSiteReArm, public FEnsureScope
+{
+	using FEnsureScope::FEnsureScope;
+};
+
 //-----------------------------------------------------------------------------
 // Symmetric cleanup fixture - overrides TweakRelation
 //-----------------------------------------------------------------------------
@@ -499,6 +518,50 @@ TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::Policy::OnSubjectDest
 	}
 }
 
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::Policy::SpliceMultipleChildren", "[Mass][Relation]")
+{
+	const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
+
+	FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationSpliceMany");
+	LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Subject)].DestructionPolicy = ERemovalPolicy::Splice;
+	// see Mass::Relation::Policy::OnSubjectDestroyed: the Object policy must not be Destroy or the leaves die with the middle entity
+	LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Object)].DestructionPolicy = ERemovalPolicy::Splice;
+	const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+	const FMassEntityHandle GrandParentEntity = EntityManager->CreateEntity(OriginalArchetype);
+	const FMassEntityHandle MiddleEntity = EntityManager->CreateEntity(OriginalArchetype);
+	const FMassEntityHandle FirstLeafEntity = EntityManager->CreateEntity(OriginalArchetype);
+	const FMassEntityHandle SecondLeafEntity = EntityManager->CreateEntity(OriginalArchetype);
+
+	RelationshipManagerPtr->CreateRelationInstance(LocalRelationTypeHandle, MiddleEntity, GrandParentEntity);
+	RelationshipManagerPtr->CreateRelationInstance(LocalRelationTypeHandle, FirstLeafEntity, MiddleEntity);
+	RelationshipManagerPtr->CreateRelationInstance(LocalRelationTypeHandle, SecondLeafEntity, MiddleEntity);
+
+	// splicing out an entity with several children reattaches them all to its single object, which is
+	// the one place inside Mass that depends on broadcasting a single Object across many Subjects
+	EntityManager->DestroyEntity(MiddleEntity);
+	EntityManager->FlushCommands();
+
+	INFO("The first leaf survived the splice");
+	CHECK(EntityManager->IsEntityValid(FirstLeafEntity));
+	INFO("The second leaf survived the splice");
+	CHECK(EntityManager->IsEntityValid(SecondLeafEntity));
+
+	TArray<FMassEntityHandle> GrandParentsChildren = RelationshipManagerPtr->GetRelationSubjects(LocalRelationTypeHandle, GrandParentEntity);
+	INFO("Both leaves were reattached to the grandparent");
+	CHECK(GrandParentsChildren.Num() == 2);
+	INFO("The grandparent knows the first leaf");
+	CHECK(GrandParentsChildren.Contains(FirstLeafEntity));
+	INFO("The grandparent knows the second leaf");
+	CHECK(GrandParentsChildren.Contains(SecondLeafEntity));
+
+	TArray<FMassEntityHandle> FirstLeafsParents = RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, FirstLeafEntity);
+	INFO("The first leaf has exactly one parent");
+	REQUIRE(FirstLeafsParents.Num() == 1);
+	INFO("The first leaf's parent is the grandparent");
+	CHECK(FirstLeafsParents[0] == GrandParentEntity);
+}
+
 TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::Policy::DestroyEverything", "[Mass][Relation]")
 {
 	const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
@@ -529,8 +592,7 @@ TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::Hierarchy::TrivialCyc
 	const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
 
 	const FMassEntityHandle Entity = EntityManager->CreateEntity(OriginalArchetype);
-	// ensureMsgf at MassRelationManager.cpp:182 fires only once per process (one-time guard).
-	// InvalidRelations test typically consumes it first. Use FEnsureScope to catch if it does fire.
+	// a catch-all scope rather than a counted one: this case pins the archetype outcome, not which diagnostic reported
 	{
 		FEnsureScope EnsureScope;
 		RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Entity, Entity);
@@ -613,7 +675,7 @@ TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::InvalidRelations", "[
 		return;
 	}
 
-	constexpr int32 NumEntities = 3;
+	constexpr int32 NumEntities = 5;
 	const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
 
 	UScriptStruct* DestroyChildOnParentDestructionRelation = MakeRelationType("DestroyChildOnParentDestruction");
@@ -626,13 +688,15 @@ TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::InvalidRelations", "[
 	RelationshipManagerPtr->CreateRelationInstance(LocalRelationTypeHandle, Entities[0], Entities[1]);
 	EntityManager->FlushCommands();
 
-	// try creating relations with mismatching pairs
+	// broadcasting a single Subject across multiple Objects would give one child two parents, and the Object role is exclusive.
+	// entities 2..4 are untouched by the relation above, so both pairs are valid and the fan-out is what gets rejected
 	{
-		FEnsureScope EnsureScope;
+		FReArmedEnsureScope EnsureScope("The same Subject cannot take part in several pairs of one batch while the Object role is exclusive"
+			": each pair would destroy the relation created for the one before it");
 		TArray<FMassEntityHandle> RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle
-			, TArrayView<FMassEntityHandle>(&Entities[0], 1), TArrayView<FMassEntityHandle>(&Entities[1], 2));
+			, TArrayView<FMassEntityHandle>(&Entities[2], 1), TArrayView<FMassEntityHandle>(&Entities[3], 2));
 		CHECK(EnsureScope.GetCount() > 0);
-		INFO("A: Mismatching relation instances created count");
+		INFO("A: The fan-out onto an exclusive Object role created nothing");
 		CHECK(RelationInstances.Num() == 0);
 	}
 	{
@@ -676,6 +740,306 @@ TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::InvalidRelations", "[
 		INFO("The created relation instance has the expected object");
 		CHECK(RelationFragment->Object == Entities[2]);
 	}
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::BroadcastObject", "[Mass][Relation]")
+{
+	constexpr int32 NumEntities = 4;
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, NumEntities, Entities);
+
+	FMassEntityHandle Parent = Entities[0];
+	TArray<FMassEntityHandle> Children({ Entities[1], Entities[2], Entities[3] });
+
+	TArray<FMassEntityHandle> RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle
+		, Children, TArrayView<FMassEntityHandle>(&Parent, 1));
+	EntityManager->FlushCommands();
+
+	INFO("One relation instance per broadcast pair");
+	CHECK(RelationInstances.Num() == Children.Num());
+
+	TArray<FMassEntityHandle> ParentsChildren = RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Parent);
+	INFO("The parent kept every child, none evicted the one before it");
+	CHECK(ParentsChildren.Num() == Children.Num());
+	for (const FMassEntityHandle Child : Children)
+	{
+		INFO("The parent knows this child");
+		CHECK(ParentsChildren.Contains(Child));
+
+		TArray<FMassEntityHandle> ChildsParents = RelationshipManagerPtr->GetRelationObjects(RelationTypeHandle, Child);
+		INFO("The child has exactly one parent");
+		REQUIRE(ChildsParents.Num() == 1);
+		INFO("The child's parent is the broadcast Object");
+		CHECK(ChildsParents[0] == Parent);
+	}
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::BroadcastObjectSkipsInvalidPairs", "[Mass][Relation]")
+{
+	constexpr int32 NumEntities = 4;
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, NumEntities, Entities);
+
+	// the broadcast view is one element of a longer array, so a compaction that failed to skip the broadcast side
+	// would swap into the trailing sentinels rather than run off the end of a lone handle
+	TArray<FMassEntityHandle> ObjectStorage({ Entities[0], Entities[2], Entities[3] });
+	const FMassEntityHandle Parent = ObjectStorage[0];
+	// the Parent pairs with itself in the middle slot, which a hierarchical relation rejects
+	TArray<FMassEntityHandle> Children({ Entities[1], Parent, Entities[2] });
+
+	TArray<FMassEntityHandle> RelationInstances;
+	{
+		FReArmedEnsureScope EnsureScope("Hierarchical relation requires the subject and object to be different");
+		RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle
+			, Children, TArrayView<FMassEntityHandle>(&ObjectStorage[0], 1));
+		CHECK(EnsureScope.GetCount() > 0);
+	}
+	EntityManager->FlushCommands();
+
+	INFO("Only the valid pairs produced relation instances");
+	CHECK(RelationInstances.Num() == 2);
+	INFO("The broadcast Object itself was not swapped out by the compaction");
+	CHECK(ObjectStorage[0] == Entities[0]);
+	INFO("The compaction did not write past the broadcast view");
+	CHECK(ObjectStorage[1] == Entities[2]);
+	CHECK(ObjectStorage[2] == Entities[3]);
+
+	TArray<FMassEntityHandle> ParentsChildren = RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Parent);
+	INFO("The parent got both surviving children");
+	CHECK(ParentsChildren.Num() == 2);
+	INFO("The parent is not its own child");
+	CHECK(ParentsChildren.Contains(Parent) == false);
+	INFO("The parent knows the first child");
+	CHECK(ParentsChildren.Contains(Entities[1]));
+	INFO("The parent knows the last child");
+	CHECK(ParentsChildren.Contains(Entities[2]));
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::RepeatedSubjectWithExclusiveObjectRole", "[Mass][Relation]")
+{
+	FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationRepeatedSubject");
+	// hierarchical relations reject a repeated Subject for a separate reason; turn it off to isolate exclusivity
+	LocalRelationTraits.bHierarchical = false;
+	const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+	const FMassEntityHandle Child = Entities[0];
+	TArray<FMassEntityHandle> Subjects({ Child, Child });
+	TArray<FMassEntityHandle> Objects({ Entities[1], Entities[2] });
+
+	TArray<FMassEntityHandle> RelationInstances;
+	{
+		FReArmedEnsureScope EnsureScope("The same Subject cannot take part in several pairs of one batch while the Object role is exclusive"
+			": each pair would destroy the relation created for the one before it");
+		RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle, Subjects, Objects);
+		CHECK(EnsureScope.GetCount() > 0);
+	}
+	EntityManager->FlushCommands();
+
+	INFO("The batch was rejected whole rather than leaving the last pair standing");
+	CHECK(RelationInstances.Num() == 0);
+	INFO("The child gained no parent");
+	CHECK(RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Child).Num() == 0);
+	INFO("The first object gained no child");
+	CHECK(RelationshipManagerPtr->GetRelationSubjects(LocalRelationTypeHandle, Entities[1]).Num() == 0);
+	INFO("The second object gained no child");
+	CHECK(RelationshipManagerPtr->GetRelationSubjects(LocalRelationTypeHandle, Entities[2]).Num() == 0);
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::RepeatedObjectWithExclusiveSubjectRole", "[Mass][Relation]")
+{
+	FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationRepeatedObject");
+	// the mirror of the default shape: an Object may hold a single Subject, a Subject may hold many Objects
+	LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Subject)].bExclusive = true;
+	LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Object)].bExclusive = false;
+	LocalRelationTraits.bHierarchical = false;
+	const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+	const FMassEntityHandle Parent = Entities[0];
+	TArray<FMassEntityHandle> Subjects({ Entities[1], Entities[2] });
+	TArray<FMassEntityHandle> Objects({ Parent, Parent });
+
+	TArray<FMassEntityHandle> RelationInstances;
+	{
+		FReArmedEnsureScope EnsureScope("The same Object cannot take part in several pairs of one batch while the Subject role is exclusive"
+			": each pair would destroy the relation created for the one before it");
+		RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle, Subjects, Objects);
+		CHECK(EnsureScope.GetCount() > 0);
+	}
+	EntityManager->FlushCommands();
+
+	INFO("The batch was rejected whole rather than leaving the last pair standing");
+	CHECK(RelationInstances.Num() == 0);
+	INFO("The parent gained no child");
+	CHECK(RelationshipManagerPtr->GetRelationSubjects(LocalRelationTypeHandle, Parent).Num() == 0);
+	INFO("The first subject gained no object");
+	CHECK(RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Entities[1]).Num() == 0);
+	INFO("The second subject gained no object");
+	CHECK(RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Entities[2]).Num() == 0);
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::RepeatedSubjectInHierarchicalRelation", "[Mass][Relation]")
+{
+	FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationRepeatedSubjectHierarchy");
+	// with the Object role non-exclusive nothing would be evicted; the hierarchy grouping is what cannot cope
+	LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Object)].bExclusive = false;
+	const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+	const FMassEntityHandle Child = Entities[0];
+	TArray<FMassEntityHandle> Subjects({ Child, Child });
+	TArray<FMassEntityHandle> Objects({ Entities[1], Entities[2] });
+
+	TArray<FMassEntityHandle> RelationInstances;
+	{
+		FReArmedEnsureScope EnsureScope("The same Subject cannot take part in several pairs of one hierarchical relation batch"
+			": the grouping keeps the first depth it is given per entity");
+		RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle, Subjects, Objects);
+		CHECK(EnsureScope.GetCount() > 0);
+	}
+	EntityManager->FlushCommands();
+
+	INFO("The batch was rejected whole");
+	CHECK(RelationInstances.Num() == 0);
+	INFO("The child gained no parent");
+	CHECK(RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Child).Num() == 0);
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::RepeatedObjectIsAllowedWhenTheAccumulatingRoleIsNotExclusive", "[Mass][Relation]")
+{
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+	const FMassEntityHandle Parent = Entities[0];
+	// the equal-length spelling of the broadcast in Mass::Relation::BroadcastObject: a repeated Object accumulates in the
+	// Subject role's slot, which the fixture's relation leaves non-exclusive, so the batch must not be rejected
+	TArray<FMassEntityHandle> Subjects({ Entities[1], Entities[2] });
+	TArray<FMassEntityHandle> Objects({ Parent, Parent });
+
+	TArray<FMassEntityHandle> RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle, Subjects, Objects);
+	EntityManager->FlushCommands();
+
+	INFO("Both pairs produced a relation instance");
+	CHECK(RelationInstances.Num() == 2);
+
+	TArray<FMassEntityHandle> ParentsChildren = RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Parent);
+	INFO("The parent kept both children");
+	CHECK(ParentsChildren.Num() == 2);
+	INFO("The parent knows the first child");
+	CHECK(ParentsChildren.Contains(Entities[1]));
+	INFO("The parent knows the second child");
+	CHECK(ParentsChildren.Contains(Entities[2]));
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::RepeatCompactedAwayIsNotHeldAgainstTheBatch", "[Mass][Relation]")
+{
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 2, Entities);
+
+	const FMassEntityHandle Child = Entities[0];
+	// the fixture's Object role is exclusive, so this pair of Subjects would be rejected outright - but the pair carrying
+	// the repeat is invalid and compacts away first, leaving a single legal pair behind
+	TArray<FMassEntityHandle> Subjects({ Child, Child });
+	TArray<FMassEntityHandle> Objects({ FMassEntityHandle(), Entities[1] });
+
+	TArray<FMassEntityHandle> RelationInstances;
+	{
+		FReArmedEnsureScope EnsureScope("Relation needs a valid Object entity");
+		RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle, Subjects, Objects);
+		CHECK(EnsureScope.GetCount() > 0);
+	}
+	EntityManager->FlushCommands();
+
+	INFO("The surviving pair produced its relation instance");
+	CHECK(RelationInstances.Num() == 1);
+	INFO("The child got the one valid parent");
+	CHECK(RelationshipManagerPtr->GetRelationObjects(RelationTypeHandle, Child).Num() == 1);
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::RepeatDetectedInABatchTooWideForTheLinearScan", "[Mass][Relation]")
+{
+	// past the point where the repeat search switches from a linear scan to a set; the repeat sits in the last pair so
+	// the scan cannot short-circuit before reaching the widest part of either implementation
+	constexpr int32 NumPairs = 20;
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, NumPairs + 1, Entities);
+
+	TArray<FMassEntityHandle> Subjects;
+	TArray<FMassEntityHandle> Objects;
+	for (int32 PairIndex = 0; PairIndex < NumPairs; ++PairIndex)
+	{
+		Subjects.Add(Entities[PairIndex]);
+		Objects.Add(Entities[NumPairs]);
+	}
+	// the fixture's Subject role is non-exclusive, so a repeated Object alone would be legal; repeating a Subject in the
+	// last pair is what the exclusive Object role rejects
+	Subjects.Last() = Entities[0];
+
+	TArray<FMassEntityHandle> RelationInstances;
+	{
+		FReArmedEnsureScope EnsureScope("The same Subject cannot take part in several pairs of one batch while the Object role is exclusive"
+			": each pair would destroy the relation created for the one before it");
+		RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle, Subjects, Objects);
+		CHECK(EnsureScope.GetCount() > 0);
+	}
+	EntityManager->FlushCommands();
+
+	INFO("The batch was rejected whole");
+	CHECK(RelationInstances.Num() == 0);
+	INFO("The shared object gained no child");
+	CHECK(RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Entities[NumPairs]).Num() == 0);
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::BroadcastSubject", "[Mass][Relation]")
+{
+	FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationBroadcastSubject");
+	// one Subject fanning out across several Objects is only legal where the Object role it accumulates is not exclusive;
+	// hierarchy is off for the same reason - it rejects a shared Subject on depth grounds
+	LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Object)].bExclusive = false;
+	LocalRelationTraits.bHierarchical = false;
+	const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 4, Entities);
+
+	// the broadcast view is one element of a longer array, so a compaction that failed to skip the broadcast side
+	// would swap into the trailing sentinels rather than run off the end of a lone handle
+	TArray<FMassEntityHandle> SubjectStorage({ Entities[0], Entities[2], Entities[3] });
+	const FMassEntityHandle Child = SubjectStorage[0];
+	// the middle Object is invalid, so the mirror of Mass::Relation::BroadcastObjectSkipsInvalidPairs compacts the Objects side
+	TArray<FMassEntityHandle> Objects({ Entities[1], FMassEntityHandle(), Entities[2] });
+
+	TArray<FMassEntityHandle> RelationInstances;
+	{
+		FReArmedEnsureScope EnsureScope("Relation needs a valid Object entity");
+		RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle
+			, TArrayView<FMassEntityHandle>(&SubjectStorage[0], 1), Objects);
+		CHECK(EnsureScope.GetCount() > 0);
+	}
+	EntityManager->FlushCommands();
+
+	INFO("Only the valid pairs produced relation instances");
+	CHECK(RelationInstances.Num() == 2);
+	INFO("The broadcast Subject itself was not swapped out by the compaction");
+	CHECK(SubjectStorage[0] == Entities[0]);
+	INFO("The compaction did not write past the broadcast view");
+	CHECK(SubjectStorage[1] == Entities[2]);
+	CHECK(SubjectStorage[2] == Entities[3]);
+
+	TArray<FMassEntityHandle> ChildsParents = RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Child);
+	INFO("The child collected both valid objects");
+	CHECK(ChildsParents.Num() == 2);
+	INFO("The child knows the first object");
+	CHECK(ChildsParents.Contains(Entities[1]));
+	INFO("The child knows the last object");
+	CHECK(ChildsParents.Contains(Entities[2]));
 }
 
 TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::Type::Registration", "[Mass][Relation]")

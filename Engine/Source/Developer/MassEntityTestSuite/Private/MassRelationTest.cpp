@@ -479,6 +479,49 @@ namespace UE::Mass::Test::Relations
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FSubjectDestroyedPolicy, "System.Mass.Relations.Policy.OnSubjectDestroyed");
 
+	struct FSpliceMultipleChildren : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
+
+			FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationSpliceMany");
+			LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Subject)].DestructionPolicy = ERemovalPolicy::Splice;
+			// see FSubjectDestroyedPolicy: the Object policy must not be Destroy or the leaves die with the middle entity
+			LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Object)].DestructionPolicy = ERemovalPolicy::Splice;
+			const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+			const FMassEntityHandle GrandParentEntity = EntityManager->CreateEntity(OriginalArchetype);
+			const FMassEntityHandle MiddleEntity = EntityManager->CreateEntity(OriginalArchetype);
+			const FMassEntityHandle FirstLeafEntity = EntityManager->CreateEntity(OriginalArchetype);
+			const FMassEntityHandle SecondLeafEntity = EntityManager->CreateEntity(OriginalArchetype);
+
+			RelationshipManagerPtr->CreateRelationInstance(LocalRelationTypeHandle, MiddleEntity, GrandParentEntity);
+			RelationshipManagerPtr->CreateRelationInstance(LocalRelationTypeHandle, FirstLeafEntity, MiddleEntity);
+			RelationshipManagerPtr->CreateRelationInstance(LocalRelationTypeHandle, SecondLeafEntity, MiddleEntity);
+
+			// splicing out an entity with several children reattaches them all to its single object, which is
+			// the one place inside Mass that depends on broadcasting a single Object across many Subjects
+			EntityManager->DestroyEntity(MiddleEntity);
+			EntityManager->FlushCommands();
+
+			AITEST_TRUE("The first leaf survived the splice", EntityManager->IsEntityValid(FirstLeafEntity));
+			AITEST_TRUE("The second leaf survived the splice", EntityManager->IsEntityValid(SecondLeafEntity));
+
+			TArray<FMassEntityHandle> GrandParentsChildren = RelationshipManagerPtr->GetRelationSubjects(LocalRelationTypeHandle, GrandParentEntity);
+			AITEST_EQUAL("Both leaves were reattached to the grandparent", GrandParentsChildren.Num(), 2);
+			AITEST_TRUE("The grandparent knows the first leaf", GrandParentsChildren.Contains(FirstLeafEntity));
+			AITEST_TRUE("The grandparent knows the second leaf", GrandParentsChildren.Contains(SecondLeafEntity));
+
+			TArray<FMassEntityHandle> FirstLeafsParents = RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, FirstLeafEntity);
+			AITEST_EQUAL("The first leaf has exactly one parent", FirstLeafsParents.Num(), 1);
+			AITEST_TRUE("The first leaf's parent is the grandparent", FirstLeafsParents[0] == GrandParentEntity);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSpliceMultipleChildren, "System.Mass.Relations.Policy.SpliceMultipleChildren");
+
 	struct FDestroyEverythingPolicy : FRelationTestBase
 	{
 		virtual bool InstantTest() override
@@ -634,7 +677,7 @@ namespace UE::Mass::Test::Relations
 				return true;
 			}
 
-			constexpr int32 NumEntities = 3;
+			constexpr int32 NumEntities = 5;
 			const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
 
 			UScriptStruct* DestroyChildOnParentDestructionRelation = MakeRelationType("DestroyChildOnParentDestruction");
@@ -647,12 +690,13 @@ namespace UE::Mass::Test::Relations
 			RelationshipManagerPtr->CreateRelationInstance(LocalRelationTypeHandle, Entities[0], Entities[1]);
 			EntityManager->FlushCommands();
 
-			// try creating relations with mismatching pairs
+			// broadcasting a single Subject across multiple Objects would give one child two parents, and the Object role is exclusive.
+			// entities 2..4 are untouched by the relation above, so both pairs are valid and the fan-out is what gets rejected
 			{
-				MASS_SCOPED_ENSURE_TEST("Relation Objects count need match Subjects", 1);
+				MASS_SCOPED_ENSURE_TEST("while the Object role is exclusive", 1);
 				TArray<FMassEntityHandle> RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle
-					, TArrayView<FMassEntityHandle>(&Entities[0], 1), TArrayView<FMassEntityHandle>(&Entities[1], 2));
-				AITEST_EQUAL("A: Mismatching relation instances created count", RelationInstances.Num(), 0);
+					, TArrayView<FMassEntityHandle>(&Entities[2], 1), TArrayView<FMassEntityHandle>(&Entities[3], 2));
+				AITEST_EQUAL("A: The fan-out onto an exclusive Object role created nothing", RelationInstances.Num(), 0);
 			}
 			{
 				TArray<FMassEntityHandle> Subjects;
@@ -691,6 +735,320 @@ namespace UE::Mass::Test::Relations
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FInvalidRelations, "System.Mass.Relations.InvalidRelations");
+
+	struct FBroadcastObject : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			constexpr int32 NumEntities = 4;
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, NumEntities, Entities);
+
+			FMassEntityHandle Parent = Entities[0];
+			TArray<FMassEntityHandle> Children({ Entities[1], Entities[2], Entities[3] });
+
+			TArray<FMassEntityHandle> RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle
+				, Children, TArrayView<FMassEntityHandle>(&Parent, 1));
+			EntityManager->FlushCommands();
+
+			AITEST_EQUAL("One relation instance per broadcast pair", RelationInstances.Num(), Children.Num());
+
+			TArray<FMassEntityHandle> ParentsChildren = RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Parent);
+			AITEST_EQUAL("The parent kept every child, none evicted the one before it", ParentsChildren.Num(), Children.Num());
+			for (const FMassEntityHandle Child : Children)
+			{
+				AITEST_TRUE("The parent knows this child", ParentsChildren.Contains(Child));
+
+				TArray<FMassEntityHandle> ChildsParents = RelationshipManagerPtr->GetRelationObjects(RelationTypeHandle, Child);
+				AITEST_EQUAL("The child has exactly one parent", ChildsParents.Num(), 1);
+				AITEST_TRUE("The child's parent is the broadcast Object", ChildsParents[0] == Parent);
+			}
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FBroadcastObject, "System.Mass.Relations.BroadcastObject");
+
+	struct FBroadcastObjectSkipsInvalidPairs : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			constexpr int32 NumEntities = 4;
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, NumEntities, Entities);
+
+			// the broadcast view is one element of a longer array, so a compaction that failed to skip the broadcast side
+			// would swap into the trailing sentinels rather than run off the end of a lone handle
+			TArray<FMassEntityHandle> ObjectStorage({ Entities[0], Entities[2], Entities[3] });
+			const FMassEntityHandle Parent = ObjectStorage[0];
+			// the Parent pairs with itself in the middle slot, which a hierarchical relation rejects
+			TArray<FMassEntityHandle> Children({ Entities[1], Parent, Entities[2] });
+
+			TArray<FMassEntityHandle> RelationInstances;
+			{
+				MASS_SCOPED_ENSURE_TEST("Hierarchical relation requires the subject and object to be different", 1);
+				RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle
+					, Children, TArrayView<FMassEntityHandle>(&ObjectStorage[0], 1));
+			}
+			EntityManager->FlushCommands();
+
+			AITEST_EQUAL("Only the valid pairs produced relation instances", RelationInstances.Num(), 2);
+			AITEST_TRUE("The broadcast Object itself was not swapped out by the compaction", ObjectStorage[0] == Entities[0]);
+			AITEST_TRUE("The compaction did not write past the broadcast view", ObjectStorage[1] == Entities[2]);
+			AITEST_TRUE("The compaction did not write past the broadcast view", ObjectStorage[2] == Entities[3]);
+
+			TArray<FMassEntityHandle> ParentsChildren = RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Parent);
+			AITEST_EQUAL("The parent got both surviving children", ParentsChildren.Num(), 2);
+			AITEST_TRUE("The parent is not its own child", ParentsChildren.Contains(Parent) == false);
+			AITEST_TRUE("The parent knows the first child", ParentsChildren.Contains(Entities[1]));
+			AITEST_TRUE("The parent knows the last child", ParentsChildren.Contains(Entities[2]));
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FBroadcastObjectSkipsInvalidPairs, "System.Mass.Relations.BroadcastObjectSkipsInvalidPairs");
+
+	struct FRepeatedSubjectWithExclusiveObjectRole : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationRepeatedSubject");
+			// hierarchical relations reject a repeated Subject for a separate reason; turn it off to isolate exclusivity
+			LocalRelationTraits.bHierarchical = false;
+			const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+			const FMassEntityHandle Child = Entities[0];
+			TArray<FMassEntityHandle> Subjects({ Child, Child });
+			TArray<FMassEntityHandle> Objects({ Entities[1], Entities[2] });
+
+			TArray<FMassEntityHandle> RelationInstances;
+			{
+				MASS_SCOPED_ENSURE_TEST("while the Object role is exclusive", 1);
+				RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle, Subjects, Objects);
+			}
+			EntityManager->FlushCommands();
+
+			AITEST_EQUAL("The batch was rejected whole rather than leaving the last pair standing", RelationInstances.Num(), 0);
+			AITEST_EQUAL("The child gained no parent", RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Child).Num(), 0);
+			AITEST_EQUAL("The first object gained no child"
+				, RelationshipManagerPtr->GetRelationSubjects(LocalRelationTypeHandle, Entities[1]).Num(), 0);
+			AITEST_EQUAL("The second object gained no child"
+				, RelationshipManagerPtr->GetRelationSubjects(LocalRelationTypeHandle, Entities[2]).Num(), 0);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FRepeatedSubjectWithExclusiveObjectRole, "System.Mass.Relations.RepeatedSubjectWithExclusiveObjectRole");
+
+	struct FRepeatedObjectWithExclusiveSubjectRole : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationRepeatedObject");
+			// the mirror of the default shape: an Object may hold a single Subject, a Subject may hold many Objects
+			LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Subject)].bExclusive = true;
+			LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Object)].bExclusive = false;
+			LocalRelationTraits.bHierarchical = false;
+			const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+			const FMassEntityHandle Parent = Entities[0];
+			TArray<FMassEntityHandle> Subjects({ Entities[1], Entities[2] });
+			TArray<FMassEntityHandle> Objects({ Parent, Parent });
+
+			TArray<FMassEntityHandle> RelationInstances;
+			{
+				MASS_SCOPED_ENSURE_TEST("while the Subject role is exclusive", 1);
+				RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle, Subjects, Objects);
+			}
+			EntityManager->FlushCommands();
+
+			AITEST_EQUAL("The batch was rejected whole rather than leaving the last pair standing", RelationInstances.Num(), 0);
+			AITEST_EQUAL("The parent gained no child", RelationshipManagerPtr->GetRelationSubjects(LocalRelationTypeHandle, Parent).Num(), 0);
+			AITEST_EQUAL("The first subject gained no object"
+				, RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Entities[1]).Num(), 0);
+			AITEST_EQUAL("The second subject gained no object"
+				, RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Entities[2]).Num(), 0);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FRepeatedObjectWithExclusiveSubjectRole, "System.Mass.Relations.RepeatedObjectWithExclusiveSubjectRole");
+
+	struct FRepeatedSubjectInHierarchicalRelation : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationRepeatedSubjectHierarchy");
+			// with the Object role non-exclusive nothing would be evicted; the hierarchy grouping is what cannot cope
+			LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Object)].bExclusive = false;
+			const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+			const FMassEntityHandle Child = Entities[0];
+			TArray<FMassEntityHandle> Subjects({ Child, Child });
+			TArray<FMassEntityHandle> Objects({ Entities[1], Entities[2] });
+
+			TArray<FMassEntityHandle> RelationInstances;
+			{
+				MASS_SCOPED_ENSURE_TEST("of one hierarchical relation batch", 1);
+				RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle, Subjects, Objects);
+			}
+			EntityManager->FlushCommands();
+
+			AITEST_EQUAL("The batch was rejected whole", RelationInstances.Num(), 0);
+			AITEST_EQUAL("The child gained no parent", RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Child).Num(), 0);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FRepeatedSubjectInHierarchicalRelation, "System.Mass.Relations.RepeatedSubjectInHierarchicalRelation");
+
+	struct FRepeatedObjectIsAllowedWhenTheAccumulatingRoleIsNotExclusive : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+			const FMassEntityHandle Parent = Entities[0];
+			// the equal-length spelling of the broadcast in BroadcastObject: a repeated Object accumulates in the Subject
+			// role's slot, which the fixture's relation leaves non-exclusive, so the batch must not be rejected
+			TArray<FMassEntityHandle> Subjects({ Entities[1], Entities[2] });
+			TArray<FMassEntityHandle> Objects({ Parent, Parent });
+
+			TArray<FMassEntityHandle> RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle, Subjects, Objects);
+			EntityManager->FlushCommands();
+
+			AITEST_EQUAL("Both pairs produced a relation instance", RelationInstances.Num(), 2);
+
+			TArray<FMassEntityHandle> ParentsChildren = RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Parent);
+			AITEST_EQUAL("The parent kept both children", ParentsChildren.Num(), 2);
+			AITEST_TRUE("The parent knows the first child", ParentsChildren.Contains(Entities[1]));
+			AITEST_TRUE("The parent knows the second child", ParentsChildren.Contains(Entities[2]));
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FRepeatedObjectIsAllowedWhenTheAccumulatingRoleIsNotExclusive
+		, "System.Mass.Relations.RepeatedObjectIsAllowedWhenTheAccumulatingRoleIsNotExclusive");
+
+	struct FRepeatCompactedAwayIsNotHeldAgainstTheBatch : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 2, Entities);
+
+			const FMassEntityHandle Child = Entities[0];
+			// the fixture's Object role is exclusive, so this pair of Subjects would be rejected outright - but the pair
+			// carrying the repeat is invalid and compacts away first, leaving a single legal pair behind
+			TArray<FMassEntityHandle> Subjects({ Child, Child });
+			TArray<FMassEntityHandle> Objects({ FMassEntityHandle(), Entities[1] });
+
+			TArray<FMassEntityHandle> RelationInstances;
+			{
+				MASS_SCOPED_ENSURE_TEST("Relation needs a valid Object entity", 1);
+				RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle, Subjects, Objects);
+			}
+			EntityManager->FlushCommands();
+
+			AITEST_EQUAL("The surviving pair produced its relation instance", RelationInstances.Num(), 1);
+			AITEST_EQUAL("The child got the one valid parent", RelationshipManagerPtr->GetRelationObjects(RelationTypeHandle, Child).Num(), 1);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FRepeatCompactedAwayIsNotHeldAgainstTheBatch, "System.Mass.Relations.RepeatCompactedAwayIsNotHeldAgainstTheBatch");
+
+	struct FRepeatDetectedInABatchTooWideForTheLinearScan : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			// past the point where the repeat search switches from a linear scan to a set; the repeat sits in the last
+			// pair so the scan cannot short-circuit before reaching the widest part of either implementation
+			constexpr int32 NumPairs = 20;
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, NumPairs + 1, Entities);
+
+			TArray<FMassEntityHandle> Subjects;
+			TArray<FMassEntityHandle> Objects;
+			for (int32 PairIndex = 0; PairIndex < NumPairs; ++PairIndex)
+			{
+				Subjects.Add(Entities[PairIndex]);
+				Objects.Add(Entities[NumPairs]);
+			}
+			// the fixture's Subject role is non-exclusive, so a repeated Object alone would be legal; repeating a Subject
+			// in the last pair is what the exclusive Object role rejects
+			Subjects.Last() = Entities[0];
+
+			TArray<FMassEntityHandle> RelationInstances;
+			{
+				MASS_SCOPED_ENSURE_TEST("while the Object role is exclusive", 1);
+				RelationInstances = RelationshipManagerPtr->CreateRelationInstances(RelationTypeHandle, Subjects, Objects);
+			}
+			EntityManager->FlushCommands();
+
+			AITEST_EQUAL("The batch was rejected whole", RelationInstances.Num(), 0);
+			AITEST_EQUAL("The shared object gained no child"
+				, RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Entities[NumPairs]).Num(), 0);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FRepeatDetectedInABatchTooWideForTheLinearScan
+		, "System.Mass.Relations.RepeatDetectedInABatchTooWideForTheLinearScan");
+
+	struct FBroadcastSubject : FRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestRelationBroadcastSubject");
+			// one Subject fanning out across several Objects is only legal where the Object role it accumulates is not
+			// exclusive; hierarchy is off for the same reason - it rejects a shared Subject on depth grounds
+			LocalRelationTraits.RoleTraits[static_cast<int32>(ERelationRole::Object)].bExclusive = false;
+			LocalRelationTraits.bHierarchical = false;
+			const FTypeHandle LocalRelationTypeHandle = EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
+
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 4, Entities);
+
+			// the broadcast view is one element of a longer array, so a compaction that failed to skip the broadcast side
+			// would swap into the trailing sentinels rather than run off the end of a lone handle
+			TArray<FMassEntityHandle> SubjectStorage({ Entities[0], Entities[2], Entities[3] });
+			const FMassEntityHandle Child = SubjectStorage[0];
+			// the middle Object is invalid, so the mirror of BroadcastObjectSkipsInvalidPairs compacts the Objects side
+			TArray<FMassEntityHandle> Objects({ Entities[1], FMassEntityHandle(), Entities[2] });
+
+			TArray<FMassEntityHandle> RelationInstances;
+			{
+				MASS_SCOPED_ENSURE_TEST("Relation needs a valid Object entity", 1);
+				RelationInstances = RelationshipManagerPtr->CreateRelationInstances(LocalRelationTypeHandle
+					, TArrayView<FMassEntityHandle>(&SubjectStorage[0], 1), Objects);
+			}
+			EntityManager->FlushCommands();
+
+			AITEST_EQUAL("Only the valid pairs produced relation instances", RelationInstances.Num(), 2);
+			AITEST_TRUE("The broadcast Subject itself was not swapped out by the compaction", SubjectStorage[0] == Entities[0]);
+			AITEST_TRUE("The compaction did not write past the broadcast view", SubjectStorage[1] == Entities[2]);
+			AITEST_TRUE("The compaction did not write past the broadcast view", SubjectStorage[2] == Entities[3]);
+
+			TArray<FMassEntityHandle> ChildsParents = RelationshipManagerPtr->GetRelationObjects(LocalRelationTypeHandle, Child);
+			AITEST_EQUAL("The child collected both valid objects", ChildsParents.Num(), 2);
+			AITEST_TRUE("The child knows the first object", ChildsParents.Contains(Entities[1]));
+			AITEST_TRUE("The child knows the last object", ChildsParents.Contains(Entities[2]));
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FBroadcastSubject, "System.Mass.Relations.BroadcastSubject");
 
 	struct FReRegisteringRelationType : FRelationTestBase
 	{
