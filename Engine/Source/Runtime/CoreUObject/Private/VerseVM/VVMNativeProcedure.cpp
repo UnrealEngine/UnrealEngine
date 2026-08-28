@@ -50,8 +50,6 @@ void VNativeProcedure::SerializeImpl(FAllocationContext Context, FStructuredArch
 
 void VNativeProcedure::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	// Function names are decorated twice: Once with the scope path they are defined in,
 	// and once with the scope path of their base definition (usually these two are the same).
 	//

@@ -38,7 +38,7 @@ struct FInitOrValidateUStruct;
 enum class EAddInterfaceType : uint8;
 
 /// This provides a custom comparison that allows us to do pointer-based compares of each unique string set, rather than hash-based comparisons.
-struct AUTORTFM_DISABLE FEmergentTypesCacheKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, /*bInAllowDuplicateKeys*/ false>
+struct FEmergentTypesCacheKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, /*bInAllowDuplicateKeys*/ false>
 {
 public:
 	static bool Matches(KeyInitType A, KeyInitType B);

@@ -18,7 +18,7 @@ struct VUniqueString;
 
 // A first-class union variant tag, e.g. `some_union.Number` before it is applied to a payload.
 // Calling one builds a VUnionVariant value; it is matched by cell identity, not by ordinal.
-struct AUTORTFM_DISABLE VUnionVariantTag : VHeapValue
+struct VUnionVariantTag : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -32,20 +32,20 @@ struct AUTORTFM_DISABLE VUnionVariantTag : VHeapValue
 		Union.Set(Context, InUnion);
 	}
 
-	static VUnionVariantTag& New(FAllocationContext Context, VUniqueString* InName)
+	AUTORTFM_DISABLE static VUnionVariantTag& New(FAllocationContext Context, VUniqueString* InName)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VUnionVariantTag))) VUnionVariantTag(Context, InName);
 	}
 
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
-	static void SerializeLayout(FAllocationContext Context, VUnionVariantTag*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VUnionVariantTag*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 
-	VUnionVariantTag(FAllocationContext Context, VUniqueString* InName)
+	AUTORTFM_DISABLE VUnionVariantTag(FAllocationContext Context, VUniqueString* InName)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Name(Context, InName)
 	{
