@@ -15,7 +15,10 @@ namespace UnrealToolbox
 {
 	partial class GeneralSettingsViewModel : ObservableObject, IDisposable
 	{
-		record class ConnectionState(string ServerUrl, string ServerStatus)
+		const string AuthenticatedStatus = "Authenticated";
+		const string SignInRequiredStatus = "Sign-in required";
+
+		record class ConnectionState(string ServerUrl, string ServerStatus, bool IsAuthenticationResult = false)
 		{
 			public static ConnectionState NoServerConfigured { get; } = new ConnectionState("No client configured", "Status unavailable");
 		}
@@ -29,6 +32,7 @@ namespace UnrealToolbox
 		readonly ManagedToolRootProbe _managedToolRootProbe;
 		readonly Func<string, (bool IsValid, string NormalizedRoot, string? Error)> _validateManagedToolsRoot;
 		readonly Task _managedToolsRootInitializationTask = Task.CompletedTask;
+		readonly DispatcherTimer _accessTokenStateTimer;
 		int _managedToolsRootValidationGeneration;
 
 		[ObservableProperty]
@@ -80,6 +84,7 @@ namespace UnrealToolbox
 		bool _disposed;
 		bool _requestRefresh;
 		BackgroundTask<ConnectionState>? _connectTask;
+		ConnectionState? _lastAccessTokenState;
 
 		public GeneralSettingsViewModel()
 			: this(SettingsContext.Default)
@@ -94,7 +99,8 @@ namespace UnrealToolbox
 		internal GeneralSettingsViewModel(
 			SettingsContext context,
 			ManagedToolRootProbe managedToolRootProbe,
-			Func<string, (bool IsValid, string NormalizedRoot, string? Error)>? validateManagedToolsRoot = null)
+			Func<string, (bool IsValid, string NormalizedRoot, string? Error)>? validateManagedToolsRoot = null,
+			DispatcherTimer? accessTokenStateTimer = null)
 		{
 			_context = context;
 			_managedToolRootProbe = managedToolRootProbe;
@@ -102,7 +108,7 @@ namespace UnrealToolbox
 
 			_hordeClientProvider = context.ServiceProvider.GetRequiredService<IHordeClientProvider>();
 			_hordeClientProvider.OnStateChanged += StartRefresh;
-//			_hordeClientProvider.OnAccessTokenStateChanged += StartRefresh;
+			_hordeClientProvider.OnAccessTokenStateChanged += OnAccessTokenStateChanged;
 
 			_toolCatalog = context.ServiceProvider.GetService<IToolCatalog>();
 			_logger = context.ServiceProvider.GetService<ILogger<GeneralSettingsViewModel>>();
@@ -116,6 +122,11 @@ namespace UnrealToolbox
 			ServerUrl = HordeOptions.GetDefaultServerUrl()?.ToString() ?? "Unknown";
 			ServerStatus = "Unknown";
 
+			// Token expiry does not always raise an event. Check validity without starting authentication.
+			_accessTokenStateTimer = accessTokenStateTimer ?? new DispatcherTimer { Interval = TimeSpan.FromSeconds(5.0) };
+			_accessTokenStateTimer.Tick += (_, _) => UpdateAccessTokenState();
+			_accessTokenStateTimer.Start();
+
 			StartRefresh();
 		}
 
@@ -126,9 +137,10 @@ namespace UnrealToolbox
 				return;
 			}
 			_disposed = true;
+			_accessTokenStateTimer.Stop();
 			_disposeCancellationSource.Cancel();
 			_hordeClientProvider.OnStateChanged -= StartRefresh;
-			//			_hordeClientProvider.OnAccessTokenStateChanged -= StartRefresh;
+			_hordeClientProvider.OnAccessTokenStateChanged -= OnAccessTokenStateChanged;
 
 			if (_connectTask != null)
 			{
@@ -447,6 +459,11 @@ namespace UnrealToolbox
 
 		void RunConnectionTask(Func<CancellationToken, Task<ConnectionState>> innerTask)
 		{
+			if (_disposed)
+			{
+				return;
+			}
+
 			BackgroundTask<ConnectionState>? prevConnectTask = _connectTask;
 
 			_connectTask = BackgroundTask.StartNew<ConnectionState>(async cancellationToken =>
@@ -473,6 +490,11 @@ namespace UnrealToolbox
 
 		void UpdateConnectionState()
 		{
+			if (_disposed)
+			{
+				return;
+			}
+
 			if (_connectTask != null && (_connectTask.Task?.IsCompleted ?? true))
 			{
 				ConnectionState? connectionState = null;
@@ -490,6 +512,13 @@ namespace UnrealToolbox
 
 				if(connectionState != null)
 				{
+					_lastAccessTokenState = ReadAccessTokenState();
+					// A completed login may belong to an old server or a token that has since expired.
+					if (connectionState.ServerUrl != _lastAccessTokenState.ServerUrl || connectionState.IsAuthenticationResult)
+					{
+						connectionState = _lastAccessTokenState;
+					}
+
 					ServerUrl = connectionState.ServerUrl;
 					ServerStatus = connectionState.ServerStatus;
 				}
@@ -498,6 +527,35 @@ namespace UnrealToolbox
 
 				_ = _connectTask.DisposeAsync().AsTask();
 				_connectTask = null;
+			}
+		}
+
+		ConnectionState ReadAccessTokenState()
+		{
+			using IHordeClientRef? clientRef = _hordeClientProvider.GetClientRef();
+			return clientRef == null
+				? ConnectionState.NoServerConfigured
+				: new ConnectionState(clientRef.Client.ServerUrl.ToString(), clientRef.Client.HasValidAccessToken() ? AuthenticatedStatus : SignInRequiredStatus);
+		}
+
+		void OnAccessTokenStateChanged()
+		{
+			Dispatcher.UIThread.Post(UpdateAccessTokenState);
+		}
+
+		void UpdateAccessTokenState()
+		{
+			if (_disposed || IsConnecting)
+			{
+				return;
+			}
+
+			ConnectionState state = ReadAccessTokenState();
+			if (state != _lastAccessTokenState)
+			{
+				_lastAccessTokenState = state;
+				ServerUrl = state.ServerUrl;
+				ServerStatus = state.ServerStatus;
 			}
 		}
 
@@ -514,6 +572,17 @@ namespace UnrealToolbox
 
 		public void StartRefresh()
 		{
+			if (!Dispatcher.UIThread.CheckAccess())
+			{
+				Dispatcher.UIThread.Post(StartRefresh);
+				return;
+			}
+
+			if (_disposed)
+			{
+				return;
+			}
+
 			if (!_requestRefresh)
 			{
 				_requestRefresh = true;
@@ -526,6 +595,11 @@ namespace UnrealToolbox
 
 		void UpdateRefresh()
 		{
+			if (_disposed)
+			{
+				return;
+			}
+
 			if (_requestRefresh)
 			{
 				_requestRefresh = false;
@@ -549,18 +623,23 @@ namespace UnrealToolbox
 				if (!result)
 				{
 					ToolboxNotificationManager.PostNotification($"Connection Error: {client.ServerUrl.ToString()}", "Login Failed");
-					return new ConnectionState(client.ServerUrl.ToString(), "Login failed");
+					return new ConnectionState(client.ServerUrl.ToString(), "Login failed", IsAuthenticationResult: true);
 				}
 				else if (!client.HasValidAccessToken())
 				{
 					ToolboxNotificationManager.PostNotification($"Connection Error: {client.ServerUrl.ToString()}", "Session expired");
-					return new ConnectionState(client.ServerUrl.ToString(), "Session expired");
+					return new ConnectionState(client.ServerUrl.ToString(), "Session expired", IsAuthenticationResult: true);
 				}
 				else
 				{
+					cancellationToken.ThrowIfCancellationRequested();
 					_toolCatalog?.RequestUpdate();
-					return new ConnectionState(client.ServerUrl.ToString(), "Authenticated");
+					return new ConnectionState(client.ServerUrl.ToString(), AuthenticatedStatus, IsAuthenticationResult: true);
 				}
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
 			}
 			catch (Exception ex)
 			{

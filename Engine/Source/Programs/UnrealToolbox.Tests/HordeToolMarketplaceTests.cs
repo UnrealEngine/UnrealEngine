@@ -121,7 +121,7 @@ namespace UnrealToolbox.Tests
 			readonly Queue<bool> _loginResults;
 			bool _hasValidAccessToken;
 
-			public Uri ServerUrl { get; } = new Uri("https://horde.example.com");
+			public Uri ServerUrl { get; set; } = new Uri("https://horde.example.com");
 			public IArtifactCollection Artifacts => throw new NotImplementedException();
 			public IComputeClient Compute => throw new NotImplementedException();
 			public IProjectCollection Projects => throw new NotImplementedException();
@@ -130,10 +130,17 @@ namespace UnrealToolbox.Tests
 			public FakeToolCollection ToolCollection { get; } = new FakeToolCollection();
 			public List<bool> LoginInteractiveValues { get; } = new List<bool>();
 
-			public event Action? OnAccessTokenStateChanged
+			public event Action? OnAccessTokenStateChanged;
+			public Func<CancellationToken, Task<string?>>? AccessTokenRequest { get; set; }
+			public Func<bool>? AccessTokenValidityCheck { get; set; }
+
+			public void SetAccessTokenValidity(bool isValid, bool notify = true)
 			{
-				add { }
-				remove { }
+				_hasValidAccessToken = isValid;
+				if (notify)
+				{
+					OnAccessTokenStateChanged?.Invoke();
+				}
 			}
 
 			public FakeHordeClient(bool hasValidAccessToken, params bool[] loginResults)
@@ -148,11 +155,18 @@ namespace UnrealToolbox.Tests
 			public Task<string?> GetAccessTokenAsync(bool interactive, CancellationToken cancellationToken = default)
 			{
 				LoginInteractiveValues.Add(interactive);
-				_hasValidAccessToken = _loginResults.Dequeue();
+				if (AccessTokenRequest != null)
+				{
+					return AccessTokenRequest(cancellationToken);
+				}
+				if (_loginResults.Count > 0)
+				{
+					SetAccessTokenValidity(_loginResults.Dequeue());
+				}
 				return Task.FromResult<string?>(_hasValidAccessToken ? "access-token" : null);
 			}
 
-			public bool HasValidAccessToken() => _hasValidAccessToken;
+			public bool HasValidAccessToken() => AccessTokenValidityCheck?.Invoke() ?? _hasValidAccessToken;
 			public Task<TClient> CreateGrpcClientAsync<TClient>(CancellationToken cancellationToken = default) where TClient : ClientBase<TClient> => throw new NotImplementedException();
 			public HordeHttpClient CreateHttpClient() => throw new NotImplementedException();
 			public IStorageNamespace GetStorageNamespace(string relativePath, string? accessToken = null) => throw new NotImplementedException();
@@ -174,17 +188,18 @@ namespace UnrealToolbox.Tests
 
 			public event Action? OnStateChanged;
 
-			public event Action? OnAccessTokenStateChanged
-			{
-				add { }
-				remove { }
-			}
+			public event Action? OnAccessTokenStateChanged;
+			public int TokenStateSubscriberCount => OnAccessTokenStateChanged?.GetInvocationList().Length ?? 0;
+			public int ClientRefCount { get; private set; }
+
+			void ForwardAccessTokenStateChanged() => OnAccessTokenStateChanged?.Invoke();
 
 			public int ResetCount { get; private set; }
 
 			public FakeHordeClientProvider(IHordeClient client, params IHordeClient[] replacementClients)
 			{
 				_client = client;
+				_client.OnAccessTokenStateChanged += ForwardAccessTokenStateChanged;
 				_replacementClients = new Queue<IHordeClient>(replacementClients);
 			}
 
@@ -193,12 +208,18 @@ namespace UnrealToolbox.Tests
 				ResetCount++;
 				if (_replacementClients.Count > 0)
 				{
+					_client.OnAccessTokenStateChanged -= ForwardAccessTokenStateChanged;
 					_client = _replacementClients.Dequeue();
+					_client.OnAccessTokenStateChanged += ForwardAccessTokenStateChanged;
 				}
 				OnStateChanged?.Invoke();
 			}
 
-			public IHordeClientRef GetClientRef() => new FakeHordeClientRef(_client);
+			public IHordeClientRef GetClientRef()
+			{
+				ClientRefCount++;
+				return new FakeHordeClientRef(_client);
+			}
 		}
 
 		static HordeToolMarketplace CreateMarketplace(FakeHordeClient client)
