@@ -481,7 +481,7 @@ void FVerseVmAssembler::GenerateDigestForPackage(const Verse::FVmCodeGeneratorCo
 
 namespace
 {
-struct FExportFinder : public FReferenceCollector
+struct AUTORTFM_DISABLE FExportFinder : public FReferenceCollector
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	, public Verse::FAbstractVisitor
 #endif

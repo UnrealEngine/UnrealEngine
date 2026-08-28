@@ -95,8 +95,8 @@ struct VCell
 	//    concurrent by design. Like, maybe we'll want GC-time hash-consing.
 	// 2) In a parallel GC, we'll probably want to just reuse the fact that each context has a
 	//    MarkStack.
-	COREUOBJECT_API void VisitReferences(FMarkStackVisitor& Visitor);
-	COREUOBJECT_API void VisitReferences(FAbstractVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API void VisitReferences(FMarkStackVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API void VisitReferences(FAbstractVisitor& Visitor);
 	COREUOBJECT_API void ConductCensus();
 	COREUOBJECT_API void RunDestructor();
 
@@ -140,7 +140,7 @@ private:
 	// Visit outgoing references for self. Don't call visit on your super class, or visit references
 	// defined by your super class.
 	template <typename TVisitor>
-	void VisitReferencesImpl(TVisitor&);
+	AUTORTFM_DISABLE void VisitReferencesImpl(TVisitor&);
 
 	COREUOBJECT_API static TNeverDestroyed<TOptional<FStrongCellRegistry>> GlobalStrongCellRegistry;
 

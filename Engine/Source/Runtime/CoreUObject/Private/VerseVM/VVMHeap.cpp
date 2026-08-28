@@ -320,7 +320,7 @@ void FHeap::RunCollectionCycle(FIOContext Context)
 
 void FHeap::RunPreMarking(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8416");
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 	V_DIE_UNLESS(State == EState::Idle);
 
@@ -454,6 +454,8 @@ void FHeap::MarkRoots(FIOContext Context)
 
 void FHeap::Mark(FIOContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	using namespace UE;
 	V_DIE_UNLESS(State == EState::Marking);
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::Inactive);
@@ -528,7 +530,7 @@ void FHeap::CancelTermination()
 
 bool FHeap::AttemptToTerminate(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8416");
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 	using namespace UE;
 	V_DIE_IF(bIsTerminated);
@@ -675,6 +677,8 @@ bool FHeap::AttemptToTerminate(FIOContext Context)
 
 void FHeap::ConductCensus(FIOContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	using namespace UE;
 
 	V_DIE_UNLESS(State == EState::Census);
