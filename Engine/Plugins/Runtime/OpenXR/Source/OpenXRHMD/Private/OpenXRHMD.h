@@ -535,8 +535,16 @@ private:
 		FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
 	
 	bool IsEmulatingStereoLayers();
-	void CopySwapchainTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef SrcTexture, FIntRect SrcRect, const FXRSwapChainPtr& DstSwapChain, FIntRect DstRect,
-								  bool bClearBlack, EXRCopyTextureBlendModifier SrcTextureCopyModifier, FStaticFeatureLevel FeatureLevel, FStaticShaderPlatform ShaderPlatform) const;
+	void CopySwapchainTexture_RenderThread(
+		FRDGBuilder& GraphBuilder,
+		FRDGTextureRef SrcTexture,
+		FIntRect SrcRect,
+		const FXRSwapChainPtr& DstSwapChain,
+		FIntRect DstRect,
+		bool bClearBlack,
+		EXRCopyTextureBlendModifier SrcTextureCopyModifier,
+		FStaticFeatureLevel FeatureLevel,
+		FStaticShaderPlatform ShaderPlatform) const;
 
 	void UpdateLayerSwapchainTexture(FOpenXRLayer& Layer, FRDGBuilder& GraphBuilder);
 	void ConfigureLayerSwapchains(const struct FLayerToUpdateSwapchain& Update, FOpenXRLayer& Layer);

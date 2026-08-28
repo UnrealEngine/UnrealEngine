@@ -22,6 +22,10 @@ struct FOpenXRLayer
 
 		void ConfigureSwapchain(XrSession Session, class FOpenXRRenderBridge* RenderBridge, FTextureRHIRef Texture, bool bStaticSwapchain);
 	};
+	
+#if !UE_BUILD_SHIPPING
+	FString Name;	
+#endif
 
 	IStereoLayers::FLayerDesc	Desc;
 

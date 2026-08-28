@@ -3302,25 +3302,35 @@ struct FLayerToUpdateSwapchain
 	IStereoLayers::FLayerDesc Desc;
 	FTextureResource* TextureResource;
 	FTextureResource* LeftTextureResource;
+	
+#if !UE_BUILD_SHIPPING
+	FString Name;
+#endif
 
 	FLayerToUpdateSwapchain(const IStereoLayers::FLayerDesc& InDesc)
 		: Desc(InDesc)
 		, TextureResource(InDesc.TextureObj.IsValid() ? InDesc.TextureObj->GetResource() : nullptr)
 		, LeftTextureResource(InDesc.LeftTextureObj.IsValid() ? InDesc.LeftTextureObj->GetResource() : nullptr)
-	{
-	}
+#if !UE_BUILD_SHIPPING
+		, Name(InDesc.Name)
+#endif
+	{}
 };
 
 void FOpenXRHMD::SetupFrameLayers_GameThread()
 {
-	if (GetStereoLayersDirty())
+	if (!GetStereoLayersDirty())
 	{
-		VisibleLayerIds.Reset();
-		TArray<FLayerToUpdateSwapchain> SwapchainUpdates;
-		TArray<FDefaultStereoLayers::FStereoLayerToRenderTransfer> LayersToRender;
+		return;
+	}
+	
+	VisibleLayerIds.Reset();
+	TArray<FLayerToUpdateSwapchain> SwapchainUpdates;
+	TArray<FDefaultStereoLayers::FStereoLayerToRenderTransfer> LayersToRender;
 
-		// Go over the dirtied layers to bin them into either native or emulated
-		ForEachLayer([&](uint32 LayerId, FLayerDesc& Desc)
+	// Go over the dirtied layers to bin them into either native or emulated
+	ForEachLayer(
+		[&](uint32 LayerId, FLayerDesc& Desc)
 		{
 			if (!(Desc.Flags & LAYER_FLAG_HIDDEN))
 			{
@@ -3334,9 +3344,6 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 						if (Desc.HasShape<FQuadLayer>())
 						{
 							LayersToRender.Add(Desc);
-#if WITH_EDITOR
-							LayersToRender.Last().Name = Desc.Name;
-#endif
 						}
 						else
 						{
@@ -3372,85 +3379,83 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 			}
 		});
 
-		const bool bUseLegacyFaceLockedLayersSorting = CVarOpenXRSortFaceLockedLayersAboveOtherLayers.GetValueOnAnyThread();
+	const bool bUseLegacyFaceLockedLayersSorting = CVarOpenXRSortFaceLockedLayersAboveOtherLayers.GetValueOnAnyThread();
 
-		// Sort from lowest priority to highest priority. Layers with higher priority will render on top of layers with lower priority.
-		auto LayerCompare =
-			[bUseLegacyFaceLockedLayersSorting]
-			(const auto& DescA, const auto& DescB) -> bool
+	// Sort from lowest priority to highest priority. Layers with higher priority will render on top of layers with lower priority.
+	auto LayerCompare =
+		[bUseLegacyFaceLockedLayersSorting]
+		(const auto& DescA, const auto& DescB) -> bool
+		{
+			if (bUseLegacyFaceLockedLayersSorting && (DescA.PositionType == IStereoLayers::FaceLocked) != (DescB.PositionType ==
+				IStereoLayers::FaceLocked))
 			{
-				if (bUseLegacyFaceLockedLayersSorting && (DescA.PositionType == IStereoLayers::FaceLocked) != (DescB.PositionType ==
-					IStereoLayers::FaceLocked))
-				{
-					return DescB.PositionType == IStereoLayers::FaceLocked;
-				}
-				else if (DescA.Priority != DescB.Priority)
-				{
-					return DescA.Priority < DescB.Priority;
-				}
-				else
-				{
-					return DescA.Id < DescB.Id;
-				}
-			};
+				return DescB.PositionType == IStereoLayers::FaceLocked;
+			}
+			return DescA.Priority != DescB.Priority ? DescA.Priority < DescB.Priority : DescA.Id < DescB.Id;
+		};
 
-		LayersToRender.Sort(LayerCompare);
+	LayersToRender.Sort(LayerCompare);
 
-		VisibleLayerIds.Sort([this, LayerCompare](const uint32& A, const uint32& B)
+	VisibleLayerIds.Sort(
+		[this, LayerCompare](const uint32& A, const uint32& B)
 		{
 			return LayerCompare(*FindLayerDesc(A), *FindLayerDesc(B));
 		});
 
-		SwapchainUpdates.Sort([LayerCompare](const FLayerToUpdateSwapchain& A, const FLayerToUpdateSwapchain& B)
+	SwapchainUpdates.Sort(
+		[LayerCompare](const FLayerToUpdateSwapchain& A, const FLayerToUpdateSwapchain& B)
 		{
 			return LayerCompare(A.Desc, B.Desc);
 		});
 
-		ENQUEUE_RENDER_COMMAND(OpenXRHMD_SetupFrameLayers)(
-			[this,
-				SwapchainUpdates = MoveTemp(SwapchainUpdates),
-				LayersToRender = MoveTemp(LayersToRender),
-				XVisibleLayerIds = VisibleLayerIds]
-			(FRHICommandListImmediate& RHICmdList) mutable
+	ENQUEUE_RENDER_COMMAND(OpenXRHMD_SetupFrameLayers)(
+		[this,
+		SwapchainUpdates = MoveTemp(SwapchainUpdates),
+		LayersToRender = MoveTemp(LayersToRender),
+		XVisibleLayerIds = VisibleLayerIds,
+		bUseLegacyFaceLockedLayersSorting]
+		(FRHICommandListImmediate& RHICmdList) mutable
+		{
+			TArray<FOpenXRLayer> NativeLayersBackup = MoveTemp(NativeLayers);
+			NativeLayers.Reset(SwapchainUpdates.Num());
+
+			for (const FLayerToUpdateSwapchain& Update : SwapchainUpdates)
 			{
-				TArray<FOpenXRLayer> NativeLayersBackup = MoveTemp(NativeLayers);
-				NativeLayers.Reset(SwapchainUpdates.Num());
+				FOpenXRLayer& Layer = NativeLayers.Emplace_GetRef(Update.Desc);
+				
+#if !UE_BUILD_SHIPPING
+				Layer.Name = Update.Name;
+#endif
 
-				for (const FLayerToUpdateSwapchain& Update : SwapchainUpdates)
-				{
-					FOpenXRLayer& Layer = NativeLayers.Emplace_GetRef(Update.Desc);
-					int32 OldLayerIndex = NativeLayersBackup.IndexOfByPredicate(
-						[LayerId = Layer.Desc.Id](const FOpenXRLayer& Layer)
-						{
-							if (Layer.Desc.Id == LayerId)
-							{
-								return true;
-							}
-							return false;
-						});
-					
-					if (OldLayerIndex != INDEX_NONE)
+				int32 OldLayerIndex = NativeLayersBackup.IndexOfByPredicate(
+					[LayerId = Layer.Desc.Id](const FOpenXRLayer& Layer)
 					{
-						Layer.RightEye = MoveTemp(NativeLayersBackup[OldLayerIndex].RightEye);
-						Layer.LeftEye = MoveTemp(NativeLayersBackup[OldLayerIndex].LeftEye);
-						NativeLayersBackup.RemoveAtSwap(OldLayerIndex);
-					}
+						return Layer.Desc.Id == LayerId;
+					});
 
-					ConfigureLayerSwapchains(Update, Layer);
+				if (OldLayerIndex != INDEX_NONE)
+				{
+					Layer.RightEye = MoveTemp(NativeLayersBackup[OldLayerIndex].RightEye);
+					Layer.LeftEye = MoveTemp(NativeLayersBackup[OldLayerIndex].LeftEye);
+					NativeLayersBackup.RemoveAtSwap(OldLayerIndex);
 				}
 
-				BackgroundCompositedEmulatedLayers.Reset();
-				EmulatedFaceLockedLayers.Reset();
-				EmulatedLayers.Reset();
+				ConfigureLayerSwapchains(Update, Layer);
+			}
 
-				if (UE::OpenXR::bRenderEmulatedLayerDepth)
+			BackgroundCompositedEmulatedLayers.Reset();
+			EmulatedFaceLockedLayers.Reset();
+			EmulatedLayers.Reset();
+
+			if (UE::OpenXR::bRenderEmulatedLayerDepth)
+			{
+				EmulatedLayers.Append(MoveTemp(LayersToRender));
+			}
+			else
+			{
+				for (FDefaultStereoLayers::FStereoLayerToRenderTransfer& Layer : LayersToRender)
 				{
-					EmulatedLayers.Append(MoveTemp(LayersToRender));
-					Algo::Sort(EmulatedLayers);
-				}
-				else
-				{
-					for (FDefaultStereoLayers::FStereoLayerToRenderTransfer& Layer : LayersToRender)
+					if (bUseLegacyFaceLockedLayersSorting)
 					{
 						if (Layer.PositionType == ELayerType::FaceLocked)
 						{
@@ -3470,9 +3475,13 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 							BackgroundCompositedEmulatedLayers.Emplace(MoveTemp(Layer));
 						}
 					}
+					else
+					{
+						BackgroundCompositedEmulatedLayers.Emplace(MoveTemp(Layer));
+					}
 				}
-			});
-	} //GetStereoLayersDirty()
+			}
+		});
 }
 
 void FOpenXRHMD::MarkTextureForUpdate(uint32 LayerId)
@@ -3704,22 +3713,33 @@ void FOpenXRHMD::DrawAllEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, c
 			});
 		};
 	
-	TArray<const FDefaultStereoLayers::FStereoLayerToRender*> NonWorldLocked;
-	
-	for (const FDefaultStereoLayers::FStereoLayerToRender& Layer : EmulatedLayers)
+	const bool bUseLegacyFaceLockedLayersSorting = CVarOpenXRSortFaceLockedLayersAboveOtherLayers.GetValueOnAnyThread();
+	if (bUseLegacyFaceLockedLayersSorting)
 	{
-		if (Layer.PositionType != ELayerType::WorldLocked)
+		TArray<const FDefaultStereoLayers::FStereoLayerToRender*> NonWorldLocked;
+	
+		for (const FDefaultStereoLayers::FStereoLayerToRender& Layer : EmulatedLayers)
 		{
-			NonWorldLocked.Add(&Layer);
-			continue;
-		}
+			if (Layer.PositionType != ELayerType::WorldLocked)
+			{
+				NonWorldLocked.Add(&Layer);
+				continue;
+			}
 		
-		RenderLayer(Layer);
-	}
+			RenderLayer(Layer);
+		}
 	
-	for (const FDefaultStereoLayers::FStereoLayerToRender* Layer : NonWorldLocked)
+		for (const FDefaultStereoLayers::FStereoLayerToRender* Layer : NonWorldLocked)
+		{
+			RenderLayer(*Layer);
+		}
+	}
+	else
 	{
-		RenderLayer(*Layer);
+		for (const FDefaultStereoLayers::FStereoLayerToRender& Layer : EmulatedLayers)
+		{
+			RenderLayer(Layer);
+		}
 	}
 }
 

@@ -309,8 +309,10 @@ FDefaultStereoLayers::FStereoLayerToRenderTransfer::FStereoLayerToRenderTransfer
 	, UVRect(Desc.UVRect)
 	, Transform(Desc.Transform)
 	, Texture(Desc.TextureObj.IsValid() ? Desc.TextureObj->GetResource() : nullptr)
-{
-}
+#if !UE_BUILD_SHIPPING
+	, Name(Desc.Name)
+#endif
+{}
 
 FDefaultStereoLayers::FStereoLayerToRender::FStereoLayerToRender(const FStereoLayerToRenderTransfer& Transfer)
 	: Id(Transfer.Id)
@@ -321,7 +323,7 @@ FDefaultStereoLayers::FStereoLayerToRender::FStereoLayerToRender(const FStereoLa
 	, UVRect(Transfer.UVRect)
 	, Transform(Transfer.Transform)
 	, Texture(Transfer.Texture ? Transfer.Texture->GetTextureRHI() : nullptr)
-#if WITH_EDITOR
+#if !UE_BUILD_SHIPPING
 	 , Name(Transfer.Name)
 #endif
 {

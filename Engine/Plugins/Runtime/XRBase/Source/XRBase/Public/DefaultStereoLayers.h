@@ -45,7 +45,7 @@ public:
 		FTransform Transform;
 		FTextureResource* Texture;
 
-#if WITH_EDITOR
+#if !UE_BUILD_SHIPPING
 		FString Name;	
 #endif
 
@@ -65,7 +65,7 @@ public:
 		FTransform Transform;
 		FTextureRHIRef Texture;
 
-#if WITH_EDITOR
+#if !UE_BUILD_SHIPPING
 		FString Name;
 #endif
 

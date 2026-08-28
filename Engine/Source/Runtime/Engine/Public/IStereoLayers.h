@@ -91,13 +91,11 @@ public:
 	{
 		FLayerDesc()
 			: Shape(new FQuadLayer())
-		{
-		}
+		{}
 
 		FLayerDesc(const IStereoLayerShape& InShape)
 			: Shape(InShape.Clone())
-		{
-		}
+		{}
 
 		FLayerDesc(const FLayerDesc&) = default;
 		FLayerDesc(FLayerDesc&&) = default;
@@ -108,7 +106,12 @@ public:
 		bool IsVisible() const { return !(Flags & LAYER_FLAG_HIDDEN) && HasValidTexture(); }
 
 		// Layer IDs must be larger than 0
-		const static uint32	INVALID_LAYER_ID = 0; 
+		const static uint32	INVALID_LAYER_ID = 0;
+		 
+#if !UE_BUILD_SHIPPING
+		FString Name;
+#endif
+		
 		// The layer's ID
 		uint32				Id			= INVALID_LAYER_ID;
 		// View space transform
@@ -117,10 +120,9 @@ public:
 		FVector2D			QuadSize	 = FVector2D(1.0f, 1.0f);
 		// UVs of rendered quad in UE units
 		FBox2D				UVRect		 = FBox2D(FVector2D(0.0f, 0.0f), FVector2D(1.0f, 1.0f));
-
 		// Size of texture that the compositor should allocate. Unnecessary if Texture is provided. The compositor will allocate a cubemap whose faces are of LayerSize if ShapeType is CubemapLayer.
 		FIntPoint			LayerSize = FIntPoint(0, 0);
-		// Render order priority, higher priority render on top of lower priority. Face-Locked layers are rendered on top of other layer types regardless of priority. 
+		// Render order priority, higher priority render on top of lower priority.
 		int32				Priority	 = 0;
 		// Which space the layer is locked within
 		ELayerType			PositionType = ELayerType::FaceLocked;
@@ -134,7 +136,6 @@ public:
 		template <typename T> const T& GetShape() const { check(HasShape<T>()); return *static_cast<const T*>(Shape.Wrapped.Get()); }
 		template <typename T, typename... InArgTypes> void SetShape(InArgTypes&&... Args) { Shape = FShapeWrapper(new T(Forward<InArgTypes>(Args)...)); }
 
-
 		// Texture mapped for right eye (if one texture provided, mono assumed)
 		// Layers known to the IStereoLayers will pin this texture in memory, preventing GC
 		TWeakObjectPtr<class UTexture>		TextureObj	 = nullptr;
@@ -144,10 +145,6 @@ public:
 		// Uses LAYER_FLAG_... -- See: ELayerFlags
 		uint32				Flags		 = 0;
 
-#if WITH_EDITOR
-		FString Name;
-#endif
-		
 	private:
 		FShapeWrapper		Shape;
 	};
