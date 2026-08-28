@@ -138,6 +138,8 @@ void UMassTestProcessor_FloatsInts::ConfigureQueries(const TSharedRef<FMassEntit
 }
 
  int UMassTestStaticCounterProcessor::StaticCounter = 0;
+
+TFunction<void()> UMassTestInitializeHookProcessor::OnInitializeHook;
  UMassTestStaticCounterProcessor::UMassTestStaticCounterProcessor()
  {
 #if WITH_EDITORONLY_DATA

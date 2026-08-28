@@ -584,6 +584,31 @@ public:
 	static UE_API int StaticCounter;
 };
 
+/**
+ * Runs a test-provided hook from InitializeInternal, i.e. from inside a phase graph build (FPhaseProcessorConfigurationHelper::Configure) when
+ * seeded into a phase - the window where processor-initialization code runs under a live reference to the phase's build state.
+ */
+UCLASS(MinimalAPI)
+class UMassTestInitializeHookProcessor : public UMassTestProcessorBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override
+	{
+		if (OnInitializeHook)
+		{
+			OnInitializeHook();
+		}
+		Super::InitializeInternal(Owner, EntityManager);
+	}
+	virtual void Execute(FMassEntityManager&, FMassExecutionContext&) override
+	{
+	}
+
+	static UE_API TFunction<void()> OnInitializeHook;
+};
+
 UCLASS()
 class UMassTestProcessorAutoExecuteQuery : public UMassProcessor
 {

@@ -187,13 +187,12 @@ public:
 	FMassProcessingPhaseManager& operator=(const FMassProcessingPhaseManager& Other) = delete;
 
 	/**
-	 * Direct access to the hosted coordinator, intended for executing and observing phases beyond the level
-	 * tick (ExecutePhase, handle-keyed delegates, dynamic processors), and for binding an entity manager
-	 * directly when Start's side effects are not wanted - that is how tick-less drivers (like the test phase
-	 * managers) arm execution, skipping both Start's tick-function enabling and its debug processor-provider
-	 * registration. The phase set itself remains this manager's prerogative:
-	 * RegisterPhases/Initialize through this accessor desyncs the fixed tick functions and the
-	 * enum-to-handle mapping.
+	 * Direct access to the hosted coordinator, intended for executing and observing phases beyond the level tick
+	 * (ExecutePhase, handle-keyed delegates, dynamic processors),
+	 * and for binding an entity manager directly when Start's side effects are not wanted -
+	 * that is how tick-less drivers (like the test phase managers) arm execution,
+	 * skipping both Start's tick-function enabling and its debug processor-provider registration.
+	 * Also the route to appending custom phases (see FPhaseCoordinator::RegisterPhase).
 	 */
 	UE::Mass::FPhaseCoordinator& GetPhaseCoordinator()
 	{
@@ -299,7 +298,12 @@ public:
 
 	MASSENTITY_API FString GetName() const;
 
-	/** Registers a dynamic processor. This needs to be a fully formed processor and will be slotted in during the next tick. */
+	/**
+	 * Registers a dynamic processor.
+	 * This needs to be a fully formed processor and will be slotted in during the next tick.
+	 * Keyed on the processor's configured ProcessingPhase, so it cannot target a phase appended with FPhaseCoordinator::RegisterPhase -
+	 * register with the coordinator's handle-keyed overload for those.
+	 */
 	MASSENTITY_API void RegisterDynamicProcessor(UMassProcessor& Processor);
 	/** Removes a previously registered dynamic processor of throws an assert if not found. */
 	MASSENTITY_API void UnregisterDynamicProcessor(UMassProcessor& Processor);
@@ -326,6 +330,9 @@ public:
 
 #if WITH_MASSENTITY_DEBUG
 	TConstArrayView<FMassProcessingPhase>  DebugGetProcessingPhases() const;
+	TConstArrayView<TUniquePtr<FPhaseGraphBuildState>> DebugGetGraphBuildStates() const;
+
+	UE_DEPRECATED(5.9, "The build states moved behind TUniquePtr and no contiguous view of them exists - use DebugGetGraphBuildStates. This function returns an empty view.")
 	TConstArrayView<FPhaseGraphBuildState> DebugGetProcessingGraphBuildStates() const;
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -427,10 +434,18 @@ inline TConstArrayView<FMassProcessingPhase>  FMassProcessingPhaseManager::Debug
 	return MakeArrayView(ProcessingPhases, static_cast<uint8>(EMassProcessingPhase::MAX));
 }
 
+inline TConstArrayView<TUniquePtr<FMassProcessingPhaseManager::FPhaseGraphBuildState>>
+	FMassProcessingPhaseManager::DebugGetGraphBuildStates() const
+{
+	return Coordinator.DebugGetGraphBuildStates();
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 inline TConstArrayView<FMassProcessingPhaseManager::FPhaseGraphBuildState> FMassProcessingPhaseManager::DebugGetProcessingGraphBuildStates() const
 {
-	return Coordinator.DebugGetProcessingGraphBuildStates();
+	return {};
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_MASSENTITY_DEBUG
 
 inline bool FMassProcessingPhaseManager::IsPaused() const

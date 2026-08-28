@@ -26,6 +26,23 @@ namespace UE::Mass
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPhaseEvent, const float /*DeltaSeconds*/);
 
+/** Direction of a phase-ordering edge (see FPhaseCoordinator::AddPhaseOrdering). */
+enum class EPhaseOrdering : uint8
+{
+	/**
+	 * The subject executes immediately before the anchor's own graph runs, within the anchor's execution -
+	 * unless running it would re-enter a phase still unwinding its boundary, which moves it to a follow-up
+	 * task after the anchor.
+	 */
+	Before,
+	/**
+	 * The subject executes at the anchor's boundary, after the anchor's graph and command flush, ahead of the
+	 * anchor's completion event - unless running it would re-enter a phase still unwinding its boundary, which
+	 * moves it to a follow-up task past that event.
+	 */
+	After
+};
+
 /**
  * Opaque identifier of a phase registered with an FPhaseCoordinator. Handles are only meaningful for the
  * coordinator that issued them - each carries its issuer's serial, and coordinator entry points reject
@@ -164,21 +181,111 @@ public:
 	FPhaseCoordinator& operator=(FPhaseCoordinator&&) = delete;
 
 	/**
-	 * Registers all given phases (in order - handles are issued sequentially from 0). Registration creates the
-	 * phase slots, which makes handles, FindPhaseByName, and the OnPhaseStart/OnPhaseEnd delegates usable before
-	 * Initialize - consumers commonly subscribe to phase events ahead of full configuration. When called again
-	 * with the same number of phases the existing slots are updated in place, preserving registered delegates;
-	 * changing the number of phases is only supported while no phase carries live state (a created processor
-	 * graph host, bound phase-event delegates, or registered/pending dynamic processors) - handles, delegate
-	 * registrations, and dynamic-processor bookkeeping are index-bound and would silently dangle otherwise.
+	 * Registers all given phases (in order - handles are issued sequentially from 0).
+	 * Registration creates the phase slots, which makes handles, FindPhaseByName, and the OnPhaseStart/OnPhaseEnd delegates usable before Initialize.
+	 * Once any phase carries live state (a created processor graph host, bound phase-event delegates,
+	 * or registered/pending dynamic processors) - in practice any time past Initialize - a same-count call is the only supported follow-up:
+	 * the existing slots are updated in place, preserving registered delegates (and leaving phases appended with RegisterPhase untouched).
+	 * Changing the number of phases then is rejected whole: it asserts,
+	 * and with DO_CHECK off the call returns with the previous registration untouched.
+	 * Game thread only, between phase executions only (ensured).
 	 */
 	UE_API void RegisterPhases(TConstArrayView<FPhaseDescriptor> Phases);
 
 	/**
-	 * Registers the given phases (see RegisterPhases) and creates their processor graph hosts. Calling it
-	 * again overrides the previous configuration, preserving delegates registered with already-known phases;
-	 * a same-shape reconfigure is supported even while running (game thread only) - changing the number of
-	 * phases is not supported once any phase has live state (see RegisterPhases).
+	 * Appends a single phase to an initialized coordinator's phase set and creates its processor graph host.
+	 * Unlike a shape-changing RegisterPhases call this leaves the already-registered phases untouched - previously issued handles, bound delegates,
+	 * and dynamic-processor bookkeeping all stay valid.
+	 * Game thread only;
+	 * callable while a phase executes or a boundary drain runs (phase-event delegates included) -
+	 * the executing phase is unaffected, and the appended phase can be requested from the appending callback
+	 * (ExecutePhaseDeferred directly; an ExecutePhase gets gate-deferred to that phase's boundary).
+	 * The descriptor requires a unique, non-none name, may not carry cycle markers, and may not claim a well-known phase identity.
+	 * Appended phases obey IsPaused, but pending pause toggles latch only at the base set's cycle points when a cycle is declared -
+	 * an appended phase executed between Pause() and the cycle end still runs.
+	 * With no cycle declared, every executed phase latches, appended ones included.
+	 * A later Initialize reconfigures the base phase set only; appended phases and their registrations (handles, delegates, dynamic processors)
+	 * survive it, though their graphs rebuild against the new configuration on their next execution.
+	 * @param Descriptor the phase's registration-time description (see FPhaseDescriptor);
+	 *	seed processors may be empty.
+	 * @return handle of the newly appended phase; an invalid handle if the descriptor got rejected.
+	 */
+	UE_API FPhaseHandle RegisterPhase(const FPhaseDescriptor& Descriptor);
+
+	/**
+	 * Removes a phase appended with RegisterPhase, tombstoning its slot: handles to the phase fail validation from this call on,
+	 * its name becomes available for re-registration, its bound delegates and dynamic processors are dropped,
+	 * and deferred requests naming it - pending or later - discard quietly at execution time with their completion signals resolved.
+	 * Ordering edges splice through the removed phase: phases attached to it take its position in every edge list naming it,
+	 * keeping their execution slot (A->B->C collapses to A->C) - a mixed-direction attachment inherits the removed phase's direction,
+	 * and a dependent already present in a target list keeps its single entry (a formerly double-executing subject drops to once per anchor execution).
+	 * With no list naming the removed phase, its dependents stay registered but stop auto-executing.
+	 * The slot is never reused within the current registration - later appends take fresh indices -
+	 * which is what lets removal invalidate the phase's handles without disturbing anyone else's;
+	 * a shape-changing RegisterPhases reclaims the indices and regenerates the coordinator serial, so old handles still fail.
+	 * Base phases (registered through RegisterPhases) are not removable.
+	 * Game thread only, between phase executions only (ensured).
+	 * Callable after Deinitialize too, unlike RegisterPhase -
+	 * tombstoning needs no live owner.
+	 * @param Phase handle of the appended phase to remove.
+	 * @return true when the phase got removed; false when the handle was invalid or named a base phase,
+	 *	or the call arrived off the game thread or while a phase executed or a boundary drained.
+	 */
+	UE_API bool RemovePhase(FPhaseHandle Phase);
+
+	/**
+	 * Attaches the subject phase to the anchor with a persistent ordering edge:
+	 * every execution of the anchor - driver-driven, deferred, or chained - also executes the subject,
+	 * before the anchor's graph (Before) or at the anchor's boundary after its command flush (After),
+	 * run to completion with the subject's own command flush and the anchor's delta time.
+	 * A Before subject's commands are therefore visible to the anchor, and the anchor's to an After subject -
+	 * except for a member rerouted to a follow-up task (below), which runs after the anchor and out of list order.
+	 * IMPORTANT: an attached subject occupies the game thread for its whole execution, like a drained deferred request -
+	 * with mass.UseProcessingQueue on its graph goes wide on worker threads while the game thread waits (non-pumping);
+	 * with it off the whole phase runs single-threaded on the game thread.
+	 * Edges compose transitively (an attached subject's own edges fire as part of executing it)
+	 * and a subject may attach to several anchors, executing once per anchor execution.
+	 * Attachment does not stop the subject from also being driven directly.
+	 * Edges that would make a phase trigger itself through the ordering graph, directly or transitively, are rejected,
+	 * as are duplicates;
+	 * ad-hoc ExecutePhaseDeferred chains sit outside that guarantee.
+	 * Every false return is a diagnosed programming error (ensure), not a queryable predicate.
+	 * The subject must be an appended phase -
+	 * a base phase is already driven by its tick function, and an edge would execute it twice per frame.
+	 * The anchor may be any phase, base phases included.
+	 * Game thread only;
+	 * callable mid-phase - the anchor's before-set is read at its next execution and its after-set at its next boundary,
+	 * so an edge added during the anchor's own execution can fire at that very boundary.
+	 * A member whose execution would re-run a phase still unwinding its boundary executes from a follow-up game-thread task
+	 * once that boundary unwinds, like a deferred request naming that phase would.
+	 * @param Subject handle of the appended phase to execute alongside the anchor.
+	 * @param Ordering whether the subject runs before the anchor's graph or after the anchor's boundary.
+	 * @param Anchor handle of the phase whose executions trigger the subject.
+	 * @return true when the edge was added; false when a handle was invalid, the subject was a base phase or
+	 *	the anchor itself, the edge already existed, or it would create a cycle.
+	 */
+	UE_API bool AddPhaseOrdering(FPhaseHandle Subject, EPhaseOrdering Ordering, FPhaseHandle Anchor);
+
+	/**
+	 * Removes an edge previously added with AddPhaseOrdering.
+	 * Game thread only;
+	 * callable mid-phase - the removal takes effect from the anchor's next execution.
+	 * @param Subject handle of the attached phase.
+	 * @param Ordering the direction the edge was added with.
+	 * @param Anchor handle of the phase the subject was attached to.
+	 * @return true when the edge was removed; false when a handle was invalid or no such edge existed.
+	 */
+	UE_API bool RemovePhaseOrdering(FPhaseHandle Subject, EPhaseOrdering Ordering, FPhaseHandle Anchor);
+
+	/**
+	 * Registers the given phases (see RegisterPhases) and creates their processor graph hosts.
+	 * Calling it again overrides the previous configuration,
+	 * preserving delegates registered with already-known phases;
+	 * a same-shape reconfigure is supported even while running (game thread only) -
+	 * changing the number of phases is not supported once any phase has live state (see RegisterPhases).
+	 * Only the base phase set is subject to reconfiguration -
+	 * phases appended with RegisterPhase keep their registrations (their processor graph hosts get recreated when a Deinitialize dropped them,
+	 * and their graphs rebuild against the new configuration on their next execution).
 	 */
 	UE_API void Initialize(UObject& InOwner, TConstArrayView<FPhaseDescriptor> Phases, EProcessorExecutionFlags InExecutionFlags);
 
@@ -191,6 +298,7 @@ public:
 	/** @return handle of the phase registered under the given name; invalid handle if not found. O(NumPhases). */
 	UE_API FPhaseHandle FindPhaseByName(FName Name) const;
 
+	/** Number of phase slots, tombstoned (removed) slots included - slot indices are never reused within the current registration. */
 	int32 GetNumPhases() const
 	{
 		return Phases.Num();
@@ -198,7 +306,8 @@ public:
 
 	FPhaseHandle GetPhaseHandle(const int32 PhaseIndex) const
 	{
-		return Phases.IsValidIndex(PhaseIndex) ? FPhaseHandle(PhaseIndex, CoordinatorSerial) : FPhaseHandle();
+		return Phases.IsValidIndex(PhaseIndex) && Phases[PhaseIndex]->bIsTombstoned == false
+			? FPhaseHandle(PhaseIndex, CoordinatorSerial) : FPhaseHandle();
 	}
 
 	/**
@@ -233,19 +342,51 @@ public:
 	UE_API FMassEntityManager& GetEntityManagerRef() const;
 
 	/**
-	 * The execution entry: rebuilds the phase's processor graph when needed, broadcasts OnPhaseStart, runs
-	 * the graph (through the processing queue, the parallel executor, or single-threaded, per configuration),
-	 * and broadcasts OnPhaseEnd once the work completes (asynchronously in the parallel modes, with the
-	 * phase's tail chained into InCompletionEvent via DontCompleteUntil). Does nothing until an entity
-	 * manager is bound (see SetEntityManager). Phases execute one at a time - concurrent ExecutePhase calls
-	 * are not supported (the coordinator's per-phase-start bookkeeping, including draining the pending
-	 * dynamic-processor operations, is single-consumer).
-	 * @param InCompletionEvent required to be valid - the parallel paths chain the phase's async tail into it.
-	 * @param CurrentThread the named thread this call is made on - passed through to task scheduling, so it
-	 *	must be accurate; deliberately not defaulted.
+	 * The execution entry: rebuilds the phase's processor graph when needed, broadcasts OnPhaseStart, runs the graph (through the processing queue,
+	 * the parallel executor, or single-threaded, per configuration),
+	 * and broadcasts OnPhaseEnd once the work completes (asynchronously in the parallel modes,
+	 * with the phase's tail chained into InCompletionEvent via DontCompleteUntil).
+	 * Does nothing until an entity manager is bound (see SetEntityManager).
+	 * Game thread only.
+	 * Phases execute one at a time - a call arriving while a phase is still executing (from this call until its OnPhaseEnd returns,
+	 * which in the parallel modes is long after the starting call returned) gets deferred to that phase's boundary as ExecutePhaseDeferred would,
+	 * after handle validation.
+	 * A deferred call runs at the boundary with the boundary phase's delta time, run to completion rather than dispatched (see ExecutePhaseDeferred).
+	 * Executing a phase also executes the phases attached to it (see AddPhaseOrdering): the before-set ahead of its graph,
+	 * the after-set at its boundary - except members AddPhaseOrdering's reroute moves to a follow-up task.
+	 * @param InCompletionEvent required to be valid and still open for prerequisites: a deferred call chains a signal into it via DontCompleteUntil
+	 *	unconditionally (the parallel paths chain the phase's async tail the same way), even when the phase's graph is empty.
+	 * @param CurrentThread the named thread this call is made on -
+	 *	passed through to task scheduling, so it must be accurate.
 	 */
 	UE_API void ExecutePhase(FPhaseHandle Phase, float DeltaTime, const FGraphEventRef& InCompletionEvent
 		, ENamedThreads::Type CurrentThread);
+
+	/**
+	 * Requests the given phase to execute at the next phase boundary: once the currently executing (or next executed) phase fully completes,
+	 * including its command flush, the request runs on the game thread (asserted) to completion (its own command flush included) before the
+	 * boundary returns.
+	 * A request whose execution would run the boundary phase again - naming it, or naming a phase whose ordering chain reaches it -
+	 * executes from a follow-up game-thread task right after that phase's completion path unwinds (see FollowUpThread).
+	 * Requests made while a drained or followed-up request executes wait for the next driver-reached boundary,
+	 * which bounds chains within a frame: one execution per pending request per boundary.
+	 * IMPORTANT: a drained request occupies the game thread for its whole execution - with mass.UseProcessingQueue on, the phase's graph goes wide
+	 * on worker threads while the game thread waits (non-pumping); with it off, the whole phase runs single-threaded on the game thread.
+	 * Drained executions use the boundary phase's delta time -
+	 * a phase whose processors rely on foreign game-thread tasks getting serviced mid-execution needs to be driven with ExecutePhase instead.
+	 * This is the sanctioned way of chaining phases ("run B after A"): request B while A executes, e.g. from A's OnPhaseEnd.
+	 * Callable from any thread;
+	 * the caller guarantees the coordinator outlives the call.
+	 * The handle is validated when the request executes.
+	 * Requests only execute at phase boundaries: a coordinator that stops executing phases holds pending fire-and-forget requests until execution
+	 * resumes, while unbinding the entity manager and Deinitialize discard them.
+	 * @param Phase handle of the phase to execute;
+	 *	validated when the request executes, and a stale handle discards the request.
+	 * @param FollowUpThread the game-thread queue the request's execution (a same-phase follow-up task in particular) should target.
+	 *	Defaults to the queue the driver runs phases on.
+	 *	Pass a game-thread queue explicitly to override; anything else means the driver's queue.
+	 */
+	UE_API void ExecutePhaseDeferred(FPhaseHandle Phase, ENamedThreads::Type FollowUpThread = ENamedThreads::AnyThread);
 
 	/**
 	 * Both accessors require Phase to be a valid handle: in builds with check macros compiled out, an invalid handle
@@ -321,7 +462,19 @@ public:
 	UE_API const UMassCompositeProcessor* GetPhaseProcessor(FPhaseHandle Phase) const;
 
 #if WITH_MASSENTITY_DEBUG
+	UE_API TConstArrayView<TUniquePtr<FPhaseGraphBuildState>> DebugGetGraphBuildStates() const;
+
+	UE_DEPRECATED(5.9, "The build states moved behind TUniquePtr and no contiguous view of them exists - use DebugGetGraphBuildStates. This function returns an empty view.")
 	UE_API TConstArrayView<FPhaseGraphBuildState> DebugGetProcessingGraphBuildStates() const;
+
+	/**
+	 * Number of deferred requests quietly discarded for naming a removed phase, monotonic for the coordinator's
+	 * lifetime - a deterministic observation point, since the discard is otherwise visible only at Verbose log level.
+	 */
+	int32 DebugGetNumQuietRequestDiscards() const
+	{
+		return DebugNumQuietRequestDiscards;
+	}
 #endif // WITH_MASSENTITY_DEBUG
 
 protected:
@@ -338,6 +491,9 @@ protected:
 		/** Registration-time configuration; SeedProcessors is mutable state (module unloads prune it). */
 		FName Name;
 		TArray<TObjectPtr<UMassProcessor>> SeedProcessors;
+		/** Retained to recreate the processor host after a Deinitialize; GC-collected, and module unloads scrub it. */
+		TSubclassOf<UMassCompositeProcessor> GroupClass;
+		EMassProcessingPhase WellKnownPhase = EMassProcessingPhase::MAX;
 		bool bIsCycleStart = false;
 		bool bIsCycleEnd = false;
 
@@ -354,7 +510,110 @@ protected:
 		bool bAllowParallelMode = true;
 		/** Effective mode for the current execution: bAllowParallelMode combined with the global CVar at phase start. */
 		bool bRunInParallelMode = true;
+
+		/**
+		 * RemovePhase's slot reset: everything the slot roots or broadcasts goes, the name frees, and the slot marks itself dead.
+		 * The slot itself stays (indices are never reused); the ordering edges and the parallel GraphBuildStates entry are the caller's to clear.
+		 */
+		UE_API void Tombstone();
+
+		/** Set by Tombstone; the slot stays (indices are never reused) but fails handle validation and by-name lookup. */
+		bool bIsTombstoned = false;
+
+		/**
+		 * Slot indices of the phases attached to this one with AddPhaseOrdering, per direction, in attachment order.
+		 * Never name a tombstoned slot -
+		 * RemovePhase splices its edges away.
+		 * Executions snapshot these before iterating, so mid-chain edge mutation takes effect from the next execution.
+		 */
+		TArray<int32, TInlineAllocator<4>> BeforePhases;
+		TArray<int32, TInlineAllocator<4>> AfterPhases;
 	};
+
+	struct FDeferredPhaseRequest
+	{
+		FDeferredPhaseRequest() = default;
+		FDeferredPhaseRequest(const FPhaseHandle InPhase, const FGraphEventRef& InCompletionSignal
+				, const ENamedThreads::Type InRequestingThread)
+			: Phase(InPhase), CompletionSignal(InCompletionSignal), RequestingThread(InRequestingThread)
+		{
+		}
+
+		FPhaseHandle Phase;
+
+		/**
+		 * Chained into the completion event of the ExecutePhase call that got deferred, so that caller still waits for the phase's work;
+		 * null for ExecutePhaseDeferred requests.
+		 * Every path that stops carrying the request must resolve it (see ExecuteDeferredRequest and DropDeferredPhaseRequests).
+		 */
+		FGraphEventRef CompletionSignal;
+
+		/**
+		 * The queue the request's execution (a follow-up task in particular) should target,
+		 * so a driver pumping only its own queue can resolve the requests it caused.
+		 * For a gate-deferred ExecutePhase call this is the requesting call's queue; for ExecutePhaseDeferred it is the caller's choice.
+		 * Only guaranteed to be a game-thread queue after the drain resolved it: any non-game-thread value (this default included) means "the queue
+		 * the driver runs phases on", resolved at drain time on the game thread.
+		 */
+		ENamedThreads::Type RequestingThread = ENamedThreads::AnyThread;
+	};
+
+	/**
+	 * ExecutePhase's body.
+	 * With bForceInlineExecution the phase runs to completion within the call: the processing-queue path blocks the calling thread,
+	 * and the queue-less parallel path falls back to the single-threaded one (TriggerParallelTasks has no run-to-completion mode).
+	 * Used by the deferred-request drain, where the phase's whole lifecycle needs to wrap up before the next request proceeds.
+	 */
+	UE_API void ExecutePhaseInternal(FPhaseHandle Phase, float DeltaTime, const FGraphEventRef& InCompletionEvent
+		, ENamedThreads::Type CurrentThread, bool bForceInlineExecution);
+
+	/** Creates the composite processor hosting the given phase's graph, from the phase's registration-time configuration. */
+	UE_API void CreatePhaseProcessorHost(FPhaseState& PhaseState, UObject& InOwner);
+
+	/** RegisterPhase's validation: one diagnosed (ensure) rule per block. False means the append is rejected. */
+	bool ValidateAppendDescriptor(const FPhaseDescriptor& Descriptor) const;
+
+	/**
+	 * Executes the deferred phase requests pending at a phase boundary.
+	 * Requests naming the boundary phase itself cannot run inside that phase's completion path -
+	 * they move to follow-up tasks on their requesting game-thread queue,
+	 * executed under the drain guard once this completion path has unwound (see ExecutePhaseDeferred).
+	 * @note every request leaving the queue here has its completion signal chained to the execution it got handed to and dispatched -
+	 *	a request is never abandoned with an open signal.
+	 */
+	UE_API void DrainDeferredPhaseRequests(float DeltaTime, int32 BoundaryPhaseIndex);
+
+	/**
+	 * Executes a single deferred request to completion (forced-inline) and resolves its completion signal: the signal completes when the execution's
+	 * own completion event does, which covers the execution getting re-deferred by the one-at-a-time gate.
+	 * On a disarmed coordinator, or for a stale handle, the execution no-ops and the signal completes immediately.
+	 */
+	UE_API void ExecuteDeferredRequest(FDeferredPhaseRequest& Request, float DeltaTime);
+
+	/** Discards every pending deferred phase request, dispatching their completion signals so nothing waits on them forever. */
+	UE_API void DropDeferredPhaseRequests();
+
+	/**
+	 * Schedules the request to execute from a game-thread task under the drain guard, once the current completion path unwinds -
+	 * the route for executions that would re-run a phase whose boundary is still on the stack.
+	 * A task outliving the coordinator resolves the request's signal without executing.
+	 */
+	UE_API void DispatchFollowUpRequest(FDeferredPhaseRequest&& Request, float DeltaTime);
+
+	/**
+	 * Executes the given attached phases in order, each run to completion (forced-inline) with its own command flush -
+	 * except a member whose execution would re-run a phase still unwinding its boundary,
+	 * which gets dispatched to a follow-up task instead and so runs after this call, out of list order.
+	 * Takes the slot indices by value on purpose: the sets live in FPhaseState and an executing member may mutate them
+	 * (AddPhaseOrdering is legal mid-phase), so iteration runs over a snapshot.
+	 */
+	UE_API void ExecuteAttachedPhases(TArray<int32, TInlineAllocator<4>> SubjectIndices, float DeltaTime);
+
+	/**
+	 * True when executing the subject phase would run the anchor: identical indices, or a path from subject to anchor through the ordering edges.
+	 * The cycle AddPhaseOrdering rejects, and the nesting the boundary drain routes to a follow-up task instead of executing in place.
+	 */
+	UE_API bool WouldOrderingCycle(int32 SubjectIndex, int32 AnchorIndex) const;
 
 	UE_API void OnPhaseStartInternal(FPhaseState& Phase, int32 PhaseIndex);
 	UE_API void OnPhaseEndInternal(FPhaseState& Phase, int32 PhaseIndex, float DeltaTime);
@@ -375,15 +634,35 @@ protected:
 
 	bool IsValidHandle(const FPhaseHandle Phase) const
 	{
-		return Phases.IsValidIndex(Phase.Index) && Phase.OwnerSerial == CoordinatorSerial;
+		return Phases.IsValidIndex(Phase.Index) && Phase.OwnerSerial == CoordinatorSerial
+			&& Phases[Phase.Index]->bIsTombstoned == false;
+	}
+
+	/** True for a handle that was valid until RemovePhase tombstoned its slot - the quiet-discard case, not a caller bug. */
+	bool IsTombstonedHandle(const FPhaseHandle Phase) const
+	{
+		return Phases.IsValidIndex(Phase.Index) && Phase.OwnerSerial == CoordinatorSerial
+			&& Phases[Phase.Index]->bIsTombstoned;
 	}
 
 protected:
 	/** TUniquePtr elements so FPhaseState addresses stay stable - async completion lambdas capture them. */
 	TArray<TUniquePtr<FPhaseState>> Phases;
 
-	/** Index-aligned with Phases; (re)sized by RegisterPhases together with Phases, so it only ever reallocates on a phase-set shape change. */
-	TArray<FPhaseGraphBuildState> GraphBuildStates;
+	/**
+	 * Index-aligned with Phases;
+	 * (re)sized by RegisterPhases together with Phases and grown by RegisterPhase.
+	 * TUniquePtr elements so FPhaseGraphBuildState addresses stay stable across growth -
+	 * RegisterPhase may append (reallocating this array) while a phase executes,
+	 * with the rebuild's reference to the executing phase's own build state live across the append site.
+	 */
+	TArray<TUniquePtr<FPhaseGraphBuildState>> GraphBuildStates;
+
+	/**
+	 * Number of phases registered through RegisterPhases - the "base" set Initialize (re)configures.
+	 * Phases at indices past it were appended with RegisterPhase and are exempt from base-set reconfiguration.
+	 */
+	int32 NumBasePhases = 0;
 
 	enum class EDynamicProcessorOperationType : uint8
 	{
@@ -416,10 +695,83 @@ protected:
 	TArray<int32> DynamicProcessorPhaseIndices;
 	TArray<TWeakObjectPtr<UMassProcessor>> RemovedDynamicProcessors;
 
+	/**
+	 * Phases requested through ExecutePhaseDeferred, or through an ExecutePhase call that arrived while another phase was executing,
+	 * waiting for the next phase boundary.
+	 * A queue, not a set: requesting the same phase twice before a boundary executes it twice.
+	 * Boundary re-queues aside (see DrainDeferredPhaseRequests), requests execute in submission order.
+	 */
+	TMpscQueue<FDeferredPhaseRequest> DeferredPhaseRequests;
+
 	TSharedPtr<FMassEntityManager> EntityManager;
 
-	/** Index of the currently executing phase; INDEX_NONE outside phase execution. Phases execute one at a time. */
+	/**
+	 * Index of the currently executing phase; INDEX_NONE otherwise.
+	 * A phase counts as executing from OnPhaseStartInternal until its command flush completes in OnPhaseEndInternal -
+	 * ExecutePhase defers rather than running while it is set, which enforces the one-at-a-time contract,
+	 * including against calls made from command lambdas and observers running inside the boundary's flush.
+	 * The deferred-request drain runs after it clears and toggles it per drained execution;
+	 * between those executions bIsDrainingDeferredPhaseRequests marks the boundary as still busy.
+	 * Game-thread writes only: phase start runs there by contract,
+	 * and the only route to the completion path off the game thread is a driver handing ExecutePhase a CurrentThread that is not the game thread,
+	 * which only DO_CHECK builds catch (OnPhaseEndInternal asserts).
+	 */
 	int32 CurrentPhaseIndex = INDEX_NONE;
+
+	/**
+	 * The game-thread queue phases get driven on,
+	 * learned from external ExecutePhase calls that proceed to execute a phase and only when their CurrentThread is one of the game thread's queues -
+	 * deferred calls and the coordinator's own forced-inline executions don't stamp it, so a mid-phase request cannot masquerade as the driver,
+	 * and the filter keeps this a game-thread queue at all times, safe for the drain to hand to a request verbatim.
+	 * Drain-time resolution targets it for any request whose queue is not a game-thread one (see FDeferredPhaseRequest::RequestingThread).
+	 * Same off-game-thread caveat as CurrentPhaseIndex above.
+	 */
+	ENamedThreads::Type DriverQueue = ENamedThreads::GameThread;
+
+	/** Whether the first phase deferral has been reported; the rest log at Verbose (see ExecutePhaseInternal). */
+	bool bHasLoggedPhaseDeferral = false;
+
+	/** Whether executing a phase with no processor graph host has been reported (see ExecutePhaseInternal's bail). */
+	bool bHasLoggedNullHostExecution = false;
+
+	/** Whether the parallel-to-single-threaded downgrade of a forced-inline, queue-less execution has been reported. */
+	bool bHasLoggedInlineDowngrade = false;
+
+	/** Whether the suspicious-phase-count warning has been reported (see RegisterPhase). */
+	bool bHasLoggedPhaseCountWarning = false;
+
+	/** Whether the suspicious-edge-count warning has been reported (see AddPhaseOrdering). */
+	bool bHasLoggedEdgeCountWarning = false;
+
+#if WITH_MASSENTITY_DEBUG
+	/** See DebugGetNumQuietRequestDiscards. */
+	int32 DebugNumQuietRequestDiscards = 0;
+#endif // WITH_MASSENTITY_DEBUG
+
+	/** Guards against recursive drains - requests made while a drained request executes wait for the next boundary. */
+	bool bIsDrainingDeferredPhaseRequests = false;
+
+	/**
+	 * The boundary phase index while DrainDeferredPhaseRequests' synchronous loop runs; INDEX_NONE otherwise.
+	 * ExecuteAttachedPhases re-checks reachability against it at set-read time, since an edge added while the
+	 * boundary unwinds post-dates the drain's own check (see AddPhaseOrdering).
+	 */
+	int32 DrainBoundaryPhaseIndex = INDEX_NONE;
+
+	/**
+	 * True while ExecuteAttachedPhases runs an anchor's chain: the anchor's execution is in flight with
+	 * CurrentPhaseIndex clear, so every busy predicate has to test this too - chain members' boundaries must
+	 * not drain ad-hoc requests (nothing may run between a before-member and its anchor's graph), and the
+	 * mutators must reject as they would mid-phase.
+	 */
+	bool bIsExecutingAttachedPhases = false;
+
+	/**
+	 * Lifetime sentinel captured (weakly) by the follow-up game-thread tasks the drain schedules for same-phase requests.
+	 * Reset on teardown, so a task outliving the coordinator can tell, skip the execution, and still resolve the completion signals it carries.
+	 * Recreated by Initialize.
+	 */
+	TSharedPtr<uint8> ScheduledTaskLifetime;
 
 	TWeakObjectPtr<UObject> Owner;
 
@@ -435,6 +787,9 @@ protected:
 
 	EProcessorExecutionFlags ProcessorExecutionFlags = EProcessorExecutionFlags::None;
 	bool bIsAllowedToExecute = false;
+
+	/** True between Initialize and Deinitialize - the window in which phases have processor hosts to run or append against. */
+	bool bIsInitialized = false;
 
 	bool bBlockMainThreadDuringProcessing = false;
 

@@ -10,6 +10,8 @@
 #include "Mass/ProcessingContext.h"
 #include "MassLogging.h"
 #include "Misc/StringOutputDevice.h"
+#include "Templates/UnrealTemplate.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "HAL/IConsoleManager.h"
 #include "UObject/Package.h"
 
@@ -17,6 +19,7 @@
 
 DECLARE_CYCLE_STAT(TEXT("Mass Phase Execute"), STAT_Mass_PhaseExecute, STATGROUP_Mass);
 DECLARE_CYCLE_STAT(TEXT("Mass Phase Configure Pipeline Creation"), STAT_Mass_PhaseConfigurePipelineCreation, STATGROUP_Mass);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Mass Phase Deferrals"), STAT_Mass_PhaseDeferrals, STATGROUP_Mass);
 
 namespace UE::Mass::Tweakables
 {
@@ -144,6 +147,8 @@ void FPhaseCoordinator::FPhaseGraphBuildState::Reset()
 FPhaseCoordinator::FPhaseState::FPhaseState(const FPhaseDescriptor& InDescriptor)
 	: Name(InDescriptor.Name)
 	, SeedProcessors(InDescriptor.SeedProcessors)
+	, GroupClass(InDescriptor.GroupClass)
+	, WellKnownPhase(InDescriptor.WellKnownPhase)
 	, bIsCycleStart(InDescriptor.bIsCycleStart)
 	, bIsCycleEnd(InDescriptor.bIsCycleEnd)
 	, bAllowParallelMode(InDescriptor.bRunInParallelMode)
@@ -166,14 +171,21 @@ namespace Private
 FPhaseCoordinator::FPhaseCoordinator()
 	: CoordinatorSerial(Private::MakeCoordinatorSerial())
 {
+	// registered for the coordinator's whole lifetime rather than Initialize-to-Deinitialize: the FGCObject registration is lifetime-long too,
+	// and phase state that roots objects from unloadable modules (seed processors, group classes) survives a Deinitialize -
+	// the scrub has to keep pace with the roots
+	ModulesUnloadedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddRaw(this, &FPhaseCoordinator::OnModulePackagesUnloaded);
 }
 
 FPhaseCoordinator::~FPhaseCoordinator()
 {
-	// Mirrors Deinitialize's cleanup: a coordinator destroyed without a Deinitialize call must not leave a raw
-	// `this` registered on the entity manager's new-archetype event or on a global delegate - the next
-	// broadcast of either would call into freed memory.
+	// Mirrors Deinitialize's cleanup: a coordinator destroyed without a Deinitialize call must not leave a raw `this` registered on the entity
+	// manager's new-archetype event or on a global delegate - the next broadcast of either would call into freed memory,
+	// and must not leave a deferred request's completion signal undispatched.
+	// Invalidating the task lifetime first lets already-scheduled follow-up tasks tell the coordinator is gone.
+	ScheduledTaskLifetime.Reset();
 	ClearEntityManager();
+	DropDeferredPhaseRequests();
 
 	if (ModulesUnloadedHandle.IsValid())
 	{
@@ -186,9 +198,14 @@ void FPhaseCoordinator::RegisterPhases(TConstArrayView<FPhaseDescriptor> InPhase
 {
 	// the same-shape branch below updates FPhaseState slots in place (name, seed processors, cycle markers),
 	// state an in-flight phase execution reads - including the phase name the trace region is keyed on
-	ensureMsgf(CurrentPhaseIndex == INDEX_NONE, TEXT("%hs called while phase %d is still executing"), __FUNCTION__, CurrentPhaseIndex);
+	check(IsInGameThread());
+	ensureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+		, TEXT("%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs")
+		, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no");
 
-	if (Phases.Num() != InPhases.Num())
+	// the shape comparison is against the base set only -
+	// phases appended with RegisterPhase live past the base indices and are not subject to base-set reconfiguration
+	if (NumBasePhases != InPhases.Num())
 	{
 		// changing the phase set's shape is only supported while no phase carries live state - registered
 		// delegates, issued handles, and dynamic-processor bookkeeping are index-bound and would silently
@@ -204,37 +221,86 @@ void FPhaseCoordinator::RegisterPhases(TConstArrayView<FPhaseDescriptor> InPhase
 		checkf(bAnyLiveState == false
 			, TEXT("%hs: changing the number of registered phases (%d -> %d) is not supported ")
 			TEXT("once any phase has a processor graph, bound delegates, or dynamic processors")
-			, __FUNCTION__, Phases.Num(), InPhases.Num());
+			, __FUNCTION__, NumBasePhases, InPhases.Num());
+		// with DO_CHECK off this still must not proceed -
+		// resetting the array would drop live phases and silently dangle every issued handle
+		if (bAnyLiveState)
+		{
+			return;
+		}
 
-		// the new phase set invalidates all previously issued handles - their indices could silently land in
-		// the new range, addressing a different phase
+		// the new phase set invalidates all previously issued handles - their indices could silently land in the new range,
+		// addressing a different phase.
+		// Appended phases get dropped along with the base set: live ones (they always carry a processor graph host) are excluded by the check above,
+		// so the only ones reaching this point went through Deinitialize, where dropping them with the rest is correct.
 		CoordinatorSerial = Private::MakeCoordinatorSerial();
+
+		// pending requests carry handles this call is about to invalidate, so they can never execute -
+		// drop them here rather than letting the next drain report each one as a stale-handle failure
+		DropDeferredPhaseRequests();
 
 		Phases.Reset(InPhases.Num());
 		GraphBuildStates.Reset(InPhases.Num());
-		GraphBuildStates.AddDefaulted(InPhases.Num());
 
 		for (const FPhaseDescriptor& Descriptor : InPhases)
 		{
 			Phases.Add(MakeUnique<FPhaseState>(Descriptor));
+			GraphBuildStates.Add(MakeUnique<FPhaseGraphBuildState>());
 		}
+		NumBasePhases = InPhases.Num();
 	}
 	else
 	{
-		// same shape: update the existing slots in place, preserving registered OnPhaseStart/OnPhaseEnd
-		// delegates and pending dynamic-processor operations
+		// same shape: update the existing base slots in place,
+		// preserving registered OnPhaseStart/OnPhaseEnd delegates and pending dynamic-processor operations, and leaving any appended phases untouched
 		for (int32 PhaseIndex = 0; PhaseIndex < InPhases.Num(); ++PhaseIndex)
 		{
 			const FPhaseDescriptor& Descriptor = InPhases[PhaseIndex];
 			FPhaseState& PhaseState = *Phases[PhaseIndex];
 			PhaseState.Name = Descriptor.Name;
 			PhaseState.SeedProcessors = Descriptor.SeedProcessors;
+			PhaseState.GroupClass = Descriptor.GroupClass;
+			PhaseState.WellKnownPhase = Descriptor.WellKnownPhase;
 			PhaseState.bIsCycleStart = Descriptor.bIsCycleStart;
 			PhaseState.bIsCycleEnd = Descriptor.bIsCycleEnd;
 			PhaseState.bAllowParallelMode = Descriptor.bRunInParallelMode;
 			PhaseState.bRunInParallelMode = Descriptor.bRunInParallelMode;
-			GraphBuildStates[PhaseIndex].Reset();
+			GraphBuildStates[PhaseIndex]->Reset();
 		}
+	}
+
+#if DO_ENSURE
+	// diagnostic only - the batch's index-sequential handle promise leaves no room for rejecting individual entries.
+	// Duplicate or none names break by-name lookups and collide on the processor host object names.
+	for (int32 PhaseIndex = 0; PhaseIndex < Phases.Num(); ++PhaseIndex)
+	{
+		// tombstoned slots carry NAME_None by design - they are not registrations anymore
+		if (Phases[PhaseIndex]->bIsTombstoned)
+		{
+			continue;
+		}
+		ensureMsgf(Phases[PhaseIndex]->Name.IsNone() == false, TEXT("%hs: phase %d registered without a name"), __FUNCTION__, PhaseIndex);
+		for (int32 OtherIndex = PhaseIndex + 1; OtherIndex < Phases.Num(); ++OtherIndex)
+		{
+			ensureMsgf(Phases[PhaseIndex]->Name != Phases[OtherIndex]->Name || Phases[PhaseIndex]->Name.IsNone()
+				|| Phases[OtherIndex]->bIsTombstoned
+				, TEXT("%hs: phases %d and %d both registered under the name %s")
+				, __FUNCTION__, PhaseIndex, OtherIndex, *Phases[PhaseIndex]->Name.ToString());
+		}
+	}
+#endif // DO_ENSURE
+
+	// null seed processors are not tolerated downstream (reference collection verify-fails on them).
+	// Only the base slots need the scrub here - appended slots got theirs when RegisterPhase created them.
+	for (int32 PhaseIndex = 0; PhaseIndex < InPhases.Num(); ++PhaseIndex)
+	{
+		const int32 NumNullSeeds = Phases[PhaseIndex]->SeedProcessors.RemoveAllSwap(
+			[](const TObjectPtr<UMassProcessor>& Processor)
+			{
+				return !Processor;
+			});
+		ensureMsgf(NumNullSeeds == 0, TEXT("%hs: ignoring %d null entries among %s's seed processors")
+			, __FUNCTION__, NumNullSeeds, *Phases[PhaseIndex]->Name.ToString());
 	}
 
 	int32 CycleStartCount = 0;
@@ -259,53 +325,404 @@ void FPhaseCoordinator::Initialize(UObject& InOwner, TConstArrayView<FPhaseDescr
 	// changes reconfigure live phase managers this way); RegisterPhases guards the phase-count-changing case.
 	// It is only supported BETWEEN phase executions though - the loop below replaces the phase processors, and
 	// an async tail still executing the old composite would lose its only GC root.
-	ensureMsgf(CurrentPhaseIndex == INDEX_NONE, TEXT("%hs called while phase %d is still executing"), __FUNCTION__, CurrentPhaseIndex);
+	check(IsInGameThread());
+	ensureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+		, TEXT("%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs")
+		, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no");
 
 	Owner = &InOwner;
 	ProcessorExecutionFlags = InExecutionFlags;
 
 	RegisterPhases(InPhases);
 
-	for (int32 PhaseIndex = 0; PhaseIndex < InPhases.Num(); ++PhaseIndex)
+	// a rejected shape change leaves the previously registered set in place (see RegisterPhases' live-state guard),
+	// so the host-creation loop covers the base set that actually stands - NumBasePhases -
+	// rather than the request: a larger rejected request must not run into the appended tail,
+	// and a smaller one must not leave standing base phases hostless
+	for (int32 PhaseIndex = 0; PhaseIndex < NumBasePhases; ++PhaseIndex)
 	{
-		const FPhaseDescriptor& Descriptor = InPhases[PhaseIndex];
-		FPhaseState& PhaseState = *Phases[PhaseIndex];
-
-		UClass* GroupClass = Descriptor.GroupClass.Get();
-		UMassCompositeProcessor* PhaseProcessor = NewObject<UMassCompositeProcessor>(&InOwner
-			, GroupClass ? GroupClass : UMassCompositeProcessor::StaticClass()
-			, *FString::Printf(TEXT("ProcessingPhase_%s"), *PhaseState.Name.ToString()));
-		check(PhaseProcessor);
-		PhaseState.PhaseProcessor = PhaseProcessor;
-
-		UE_MASS_DEBUG_REDIRECT(PhaseProcessor, &InOwner);
-		if (Descriptor.WellKnownPhase != EMassProcessingPhase::MAX)
-		{
-			PhaseProcessor->SetProcessingPhase(Descriptor.WellKnownPhase);
-		}
-		PhaseProcessor->SetGroupName(FName(FString::Printf(TEXT("%s Group"), *PhaseState.Name.ToString())));
-
-#if WITH_MASSENTITY_DEBUG
-		FStringOutputDevice Ar;
-		PhaseProcessor->DebugOutputDescription(Ar);
-		UE_MASS_DEBUG_LOGF(&InOwner, LogMass, Verbose, "Setting new group processor for phase %ls:\n%ls", *PhaseState.Name.ToString(), *Ar);
-#endif // WITH_MASSENTITY_DEBUG
+		CreatePhaseProcessorHost(*Phases[PhaseIndex], InOwner);
 	}
 
-	if (!ModulesUnloadedHandle.IsValid())
+	// phases appended with RegisterPhase are not part of the (re)configured base set -
+	// they keep their live processor graph hosts (fresh ones only when a Deinitialize dropped them),
+	// but their graphs still need a rebuild: the reconfigure may have changed ProcessorExecutionFlags, which bakes into the graphs.
+	// NumBasePhases rather than InPhases.Num() on purpose: the two diverge when RegisterPhases rejected a shape change,
+	// and the appended tail starts at the count that actually stands.
+	for (int32 PhaseIndex = NumBasePhases; PhaseIndex < Phases.Num(); ++PhaseIndex)
 	{
-		ModulesUnloadedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddRaw(this, &FPhaseCoordinator::OnModulePackagesUnloaded);
+		// tombstoned slots stay dead - recreating their host here would resurrect a removed phase
+		if (Phases[PhaseIndex]->bIsTombstoned)
+		{
+			continue;
+		}
+		if (Phases[PhaseIndex]->PhaseProcessor == nullptr)
+		{
+			CreatePhaseProcessorHost(*Phases[PhaseIndex], InOwner);
+		}
+		GraphBuildStates[PhaseIndex]->Reset();
+	}
+
+	bIsInitialized = true;
+	bHasLoggedPhaseDeferral = false;
+	bHasLoggedInlineDowngrade = false;
+	bHasLoggedNullHostExecution = false;
+	bHasLoggedPhaseCountWarning = false;
+	bHasLoggedEdgeCountWarning = false;
+	DriverQueue = ENamedThreads::GameThread;
+	if (ScheduledTaskLifetime.IsValid() == false)
+	{
+		ScheduledTaskLifetime = MakeShared<uint8>();
 	}
 
 	UE_LOGF(LogMass, Log, "FPhaseCoordinator::Initialize complete. bUseProcessingQueue=%ls"
 		, UE::Mass::Tweakables::bUseProcessingQueue ? TEXT("true") : TEXT("false"));
 }
 
+void FPhaseCoordinator::CreatePhaseProcessorHost(FPhaseState& PhaseState, UObject& InOwner)
+{
+	UClass* GroupClass = PhaseState.GroupClass.Get();
+	UMassCompositeProcessor* PhaseProcessor = NewObject<UMassCompositeProcessor>(&InOwner
+		, GroupClass ? GroupClass : UMassCompositeProcessor::StaticClass()
+		, *FString::Printf(TEXT("ProcessingPhase_%s"), *PhaseState.Name.ToString()));
+	check(PhaseProcessor);
+	PhaseState.PhaseProcessor = PhaseProcessor;
+
+	UE_MASS_DEBUG_REDIRECT(PhaseProcessor, &InOwner);
+	// stamped unconditionally: a custom phase's host carries the explicit MAX rather than inheriting UMassProcessor's class default,
+	// so GetProcessingPhase consumers and debug output can tell it is not one of the well-known phases
+	PhaseProcessor->SetProcessingPhase(PhaseState.WellKnownPhase);
+	PhaseProcessor->SetGroupName(FName(FString::Printf(TEXT("%s Group"), *PhaseState.Name.ToString())));
+
+#if WITH_MASSENTITY_DEBUG
+	FStringOutputDevice Ar;
+	PhaseProcessor->DebugOutputDescription(Ar);
+	UE_MASS_DEBUG_LOGF(&InOwner, LogMass, Verbose, "Setting new group processor for phase %ls:\n%ls", *PhaseState.Name.ToString(), *Ar);
+#endif // WITH_MASSENTITY_DEBUG
+}
+
+inline bool FPhaseCoordinator::ValidateAppendDescriptor(const FPhaseDescriptor& Descriptor) const
+{
+	// an ensure rather than a check for the thread contract: with the mid-phase window open, phase-event
+	// delegates are legal append sites, and a driver running the completion path off the game thread must
+	// get a diagnosed rejection while DO_ENSURE is on rather than growing the phase arrays off-thread
+	if (!ensureMsgf(IsInGameThread()
+			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__))
+	{
+		return false;
+	}
+	if (!ensureMsgf(bIsInitialized && Owner.IsValid()
+			, TEXT("%hs requires an initialized coordinator (with a live owner) - Initialize creates the state ")
+			TEXT("the appended phase's host needs, Deinitialize tears it down"), __FUNCTION__))
+	{
+		return false;
+	}
+	if (!ensureMsgf(Descriptor.Name.IsNone() == false
+			, TEXT("%hs requires a valid phase name - by-name lookups, trace regions, and the processor host's object name key on it"), __FUNCTION__))
+	{
+		return false;
+	}
+	if (!ensureMsgf(FindPhaseByName(Descriptor.Name).IsValid() == false
+			, TEXT("%hs: a phase named %s is already registered"), __FUNCTION__, *Descriptor.Name.ToString()))
+	{
+		return false;
+	}
+	if (!ensureMsgf(Descriptor.bIsCycleStart == false && Descriptor.bIsCycleEnd == false
+			, TEXT("%hs: appended phases cannot carry cycle markers - pause cycles belong to the base phase set"), __FUNCTION__))
+	{
+		return false;
+	}
+	if (!ensureMsgf(Descriptor.WellKnownPhase == EMassProcessingPhase::MAX
+			, TEXT("%hs: appended phases cannot claim a well-known phase identity - the canonical phases already carry those"), __FUNCTION__))
+	{
+		return false;
+	}
+	return true;
+}
+
+FPhaseHandle FPhaseCoordinator::RegisterPhase(const FPhaseDescriptor& Descriptor)
+{
+	// callable mid-phase and mid-drain: Phases and GraphBuildStates hold their elements behind stable pointers,
+	// so state captured by the executing phase (async tails, the rebuild's build-state reference) survives the
+	// growth, and the appended slot never enters the executing phase's own iteration or the current boundary's
+	// request snapshot
+	if (ValidateAppendDescriptor(Descriptor) == false)
+	{
+		return FPhaseHandle();
+	}
+
+	const int32 PhaseIndex = Phases.Num();
+	FPhaseState& PhaseState = *Phases.Add_GetRef(MakeUnique<FPhaseState>(Descriptor));
+	GraphBuildStates.Add(MakeUnique<FPhaseGraphBuildState>());
+
+	// appends are meant for a handful of bespoke phases - a set this large points at something appending repeatedly
+	constexpr int32 PhaseCountWarningThreshold = 64;
+	if (Phases.Num() > PhaseCountWarningThreshold && bHasLoggedPhaseCountWarning == false)
+	{
+		bHasLoggedPhaseCountWarning = true;
+		UE_LOGF(LogMass, Warning, "%hs: %d phases registered and counting. Logged once.", __FUNCTION__, Phases.Num());
+	}
+
+	// null seed processors are not tolerated downstream (reference collection verify-fails on them)
+	const int32 NumNullSeeds = PhaseState.SeedProcessors.RemoveAllSwap([](const TObjectPtr<UMassProcessor>& Processor)
+		{
+			return !Processor;
+		});
+	ensureMsgf(NumNullSeeds == 0, TEXT("%hs: ignoring %d null entries among %s's seed processors")
+		, __FUNCTION__, NumNullSeeds, *Descriptor.Name.ToString());
+
+	CreatePhaseProcessorHost(PhaseState, *Owner.Get());
+
+	return FPhaseHandle(PhaseIndex, CoordinatorSerial);
+}
+
+bool FPhaseCoordinator::RemovePhase(const FPhaseHandle Phase)
+{
+	if (!ensureMsgf(IsInGameThread()
+			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__)
+		|| !ensureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+			, TEXT("%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs")
+			, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no")
+		|| !ensureMsgf(IsValidHandle(Phase)
+			, TEXT("%hs called with an invalid phase handle"), __FUNCTION__)
+		|| !ensureMsgf(Phase.GetIndex() >= NumBasePhases
+			, TEXT("%hs: base phases are not removable - only phases appended with RegisterPhase are"), __FUNCTION__))
+	{
+		return false;
+	}
+
+	const int32 PhaseIndex = Phase.GetIndex();
+	FPhaseState& PhaseState = *Phases[PhaseIndex];
+	UE_LOGF(LogMass, Verbose, "%hs: removing phase %ls (slot %d)", __FUNCTION__, *PhaseState.Name.ToString(), PhaseIndex);
+
+	// the phase's dynamic processors go with it - both the applied ones and the ones still queued.
+	// The pending-op filter also keys on processor identity: the caller-supplied phase index of a queued
+	// operation may diverge from the registered one (the apply paths re-derive it), and an op for a
+	// just-stripped processor surviving on a divergent index would fail its checkf at the next phase start.
+	TArray<const UMassProcessor*> StrippedProcessors;
+	for (int32 Index = DynamicProcessors.Num() - 1; Index >= 0; --Index)
+	{
+		if (DynamicProcessorPhaseIndices[Index] == PhaseIndex)
+		{
+			StrippedProcessors.Add(DynamicProcessors[Index]);
+			DynamicProcessors.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+			DynamicProcessorPhaseIndices.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+		}
+	}
+	{
+		TArray<FDynamicProcessorOperation> KeptOperations;
+		FDynamicProcessorOperation Operation;
+		while (PendingDynamicProcessors.Dequeue(Operation))
+		{
+			if (Operation.PhaseIndex != PhaseIndex && StrippedProcessors.Contains(Operation.Processor.Get()) == false)
+			{
+				KeptOperations.Add(MoveTemp(Operation));
+			}
+		}
+		for (FDynamicProcessorOperation& KeptOperation : KeptOperations)
+		{
+			PendingDynamicProcessors.Enqueue(MoveTemp(KeptOperation));
+		}
+	}
+
+	// deferred requests naming this phase - pending or enqueued later - discard quietly at execution time
+	// with their signals resolved (see ExecuteDeferredRequest); discarding them here would re-order the
+	// survivors against concurrent producers
+
+	// splice ordering edges through the removed phase: its dependents (either direction) take its place in
+	// every edge list that names it, so A->B->C collapses to A->C. With no list naming it, dependents stay
+	// registered but stop auto-executing. Contracting an acyclic node cannot create a cycle.
+	{
+		TArray<int32, TInlineAllocator<4>> Dependents = PhaseState.BeforePhases;
+		for (const int32 Dependent : PhaseState.AfterPhases)
+		{
+			Dependents.AddUnique(Dependent);
+		}
+		for (const TUniquePtr<FPhaseState>& OtherState : Phases)
+		{
+			for (TArray<int32, TInlineAllocator<4>>* EdgeList : { &OtherState->BeforePhases, &OtherState->AfterPhases })
+			{
+				const int32 EdgeIndex = EdgeList->IndexOfByKey(PhaseIndex);
+				if (EdgeIndex != INDEX_NONE)
+				{
+					// dependents take the removed phase's position - the list order is the execution order.
+					// A dependent already in the list keeps its single entry (duplicates are never valid edges).
+					EdgeList->RemoveAt(EdgeIndex);
+					int32 InsertAt = EdgeIndex;
+					for (const int32 Dependent : Dependents)
+					{
+						if (EdgeList->Contains(Dependent) == false)
+						{
+							EdgeList->Insert(Dependent, InsertAt++);
+						}
+					}
+				}
+			}
+		}
+		PhaseState.BeforePhases.Reset();
+		PhaseState.AfterPhases.Reset();
+	}
+
+	PhaseState.Tombstone();
+	GraphBuildStates[PhaseIndex]->Reset();
+
+	return true;
+}
+
+void FPhaseCoordinator::FPhaseState::Tombstone()
+{
+	OnPhaseStart.Clear();
+	OnPhaseEnd.Clear();
+	SeedProcessors.Reset();
+	GroupClass = nullptr;
+	PhaseProcessor = nullptr;
+	// the processing queue's cached processors are raw pointers rooted only by the host - clear them with it
+	ProcessingQueue.SetProcessors(TConstArrayView<UMassProcessor*>());
+	Name = NAME_None;
+	bIsTombstoned = true;
+}
+
+bool FPhaseCoordinator::WouldOrderingCycle(const int32 SubjectIndex, const int32 AnchorIndex) const
+{
+	// executing the subject triggers everything in its edge lists, transitively - a path back to the anchor
+	// means the new edge would make the anchor trigger itself.
+	// The early-outs and inline allocators keep the common cases (an edge-less phase, a small graph) off the
+	// heap - the boundary drain runs this once per drained request.
+	if (SubjectIndex == AnchorIndex)
+	{
+		return true;
+	}
+	if (Phases[SubjectIndex]->BeforePhases.IsEmpty() && Phases[SubjectIndex]->AfterPhases.IsEmpty())
+	{
+		return false;
+	}
+	TArray<int32, TInlineAllocator<16>> Pending;
+	TArray<bool, TInlineAllocator<64>> Visited;
+	Visited.SetNumZeroed(Phases.Num());
+	Pending.Add(SubjectIndex);
+	while (Pending.Num() > 0)
+	{
+		const int32 Index = Pending.Pop(EAllowShrinking::No);
+		if (Index == AnchorIndex)
+		{
+			return true;
+		}
+		if (Visited[Index])
+		{
+			continue;
+		}
+		Visited[Index] = true;
+		Pending.Append(Phases[Index]->BeforePhases);
+		Pending.Append(Phases[Index]->AfterPhases);
+	}
+	return false;
+}
+
+bool FPhaseCoordinator::AddPhaseOrdering(const FPhaseHandle Subject, const EPhaseOrdering Ordering, const FPhaseHandle Anchor)
+{
+	if (!ensureMsgf(IsInGameThread()
+			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__)
+		|| !ensureMsgf(IsValidHandle(Subject) && IsValidHandle(Anchor)
+			, TEXT("%hs called with an invalid phase handle"), __FUNCTION__)
+		|| !ensureMsgf(Subject.GetIndex() >= NumBasePhases
+			, TEXT("%hs: base phases cannot be ordering subjects - their tick functions already drive them, an edge would run them twice"), __FUNCTION__)
+		|| !ensureMsgf(Subject != Anchor
+			, TEXT("%hs: a phase cannot be ordered against itself"), __FUNCTION__))
+	{
+		return false;
+	}
+
+	TArray<int32, TInlineAllocator<4>>& EdgeList = Ordering == EPhaseOrdering::Before
+		? Phases[Anchor.GetIndex()]->BeforePhases
+		: Phases[Anchor.GetIndex()]->AfterPhases;
+	if (!ensureMsgf(EdgeList.Contains(Subject.GetIndex()) == false
+			, TEXT("%hs: the edge already exists"), __FUNCTION__)
+		|| !ensureMsgf(WouldOrderingCycle(Subject.GetIndex(), Anchor.GetIndex()) == false
+			, TEXT("%hs: rejected - the edge would make phase %s trigger itself, directly or transitively")
+			, __FUNCTION__, *Phases[Anchor.GetIndex()]->Name.ToString()))
+	{
+		return false;
+	}
+
+	EdgeList.Add(Subject.GetIndex());
+
+	// edges are meant to wire a handful of bespoke phases - a count this large points at something adding per frame
+	constexpr int32 EdgeCountWarningThreshold = 64;
+	if (bHasLoggedEdgeCountWarning == false)
+	{
+		int32 TotalEdges = 0;
+		for (const TUniquePtr<FPhaseState>& PhaseState : Phases)
+		{
+			TotalEdges += PhaseState->BeforePhases.Num() + PhaseState->AfterPhases.Num();
+		}
+		if (TotalEdges > EdgeCountWarningThreshold)
+		{
+			bHasLoggedEdgeCountWarning = true;
+			UE_LOGF(LogMass, Warning, "%hs: %d ordering edges registered and counting. Logged once.", __FUNCTION__, TotalEdges);
+		}
+	}
+	return true;
+}
+
+bool FPhaseCoordinator::RemovePhaseOrdering(const FPhaseHandle Subject, const EPhaseOrdering Ordering, const FPhaseHandle Anchor)
+{
+	if (!ensureMsgf(IsInGameThread()
+			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__)
+		|| !ensureMsgf(IsValidHandle(Subject) && IsValidHandle(Anchor)
+			, TEXT("%hs called with an invalid phase handle"), __FUNCTION__))
+	{
+		return false;
+	}
+
+	TArray<int32, TInlineAllocator<4>>& EdgeList = Ordering == EPhaseOrdering::Before
+		? Phases[Anchor.GetIndex()]->BeforePhases
+		: Phases[Anchor.GetIndex()]->AfterPhases;
+	const int32 EdgeIndex = EdgeList.IndexOfByKey(Subject.GetIndex());
+	if (!ensureMsgf(EdgeIndex != INDEX_NONE, TEXT("%hs: no such edge"), __FUNCTION__))
+	{
+		return false;
+	}
+	// RemoveAt, not RemoveAtSwap - the list order is the execution order
+	EdgeList.RemoveAt(EdgeIndex);
+	return true;
+}
+
+void FPhaseCoordinator::ExecuteAttachedPhases(TArray<int32, TInlineAllocator<4>> SubjectIndices, const float DeltaTime)
+{
+	// the guard keeps chain members' boundaries from draining ad-hoc requests (nothing may run between a
+	// before-member and its anchor's graph) and makes the mutators reject as they would mid-phase
+	TGuardValue<bool> ChainGuard(bIsExecutingAttachedPhases, true);
+	for (const int32 SubjectIndex : SubjectIndices)
+	{
+		// edge lists never name tombstones (RemovePhase splices them away); a hit here means that broke
+		if (!ensureMsgf(Phases.IsValidIndex(SubjectIndex) && Phases[SubjectIndex]->bIsTombstoned == false
+			, TEXT("%hs: skipping an ordering edge naming a removed phase (slot %d)"), __FUNCTION__, SubjectIndex))
+		{
+			continue;
+		}
+		// the drain's reachability routing is a time-of-check test; an edge added while the boundary phase
+		// unwinds (AddPhaseOrdering is legal mid-phase) can re-open the nesting between that check and this
+		// read, so the check repeats here and such a member executes from a follow-up task instead
+		if (DrainBoundaryPhaseIndex != INDEX_NONE && WouldOrderingCycle(SubjectIndex, DrainBoundaryPhaseIndex))
+		{
+			DispatchFollowUpRequest(FDeferredPhaseRequest(FPhaseHandle(SubjectIndex, CoordinatorSerial), nullptr, DriverQueue), DeltaTime);
+			continue;
+		}
+		const FGraphEventRef CompletionEvent = FGraphEvent::CreateGraphEvent();
+		ExecutePhaseInternal(FPhaseHandle(SubjectIndex, CoordinatorSerial), DeltaTime, CompletionEvent
+			, DriverQueue, /*bForceInlineExecution=*/true);
+		CompletionEvent->DispatchSubsequents();
+	}
+}
+
 void FPhaseCoordinator::Deinitialize()
 {
 	// deinitializing mid-phase would clear state in-flight completion lambdas still use - and it is what the
 	// shape-change guard in RegisterPhases relies on to equate "live state" with "potentially in flight"
-	ensureMsgf(CurrentPhaseIndex == INDEX_NONE, TEXT("%hs called while phase %d is still executing"), __FUNCTION__, CurrentPhaseIndex);
+	check(IsInGameThread());
+	ensureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+		, TEXT("%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs")
+		, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no");
 
 	// disarm execution and unbind from the entity manager first - the phase processors are going away, so a
 	// late ExecutePhase call must turn into a no-op rather than reach a null processor
@@ -316,9 +733,9 @@ void FPhaseCoordinator::Deinitialize()
 		PhaseState->PhaseProcessor = nullptr;
 	}
 
-	for (FPhaseGraphBuildState& GraphBuildState : GraphBuildStates)
+	for (const TUniquePtr<FPhaseGraphBuildState>& GraphBuildState : GraphBuildStates)
 	{
-		GraphBuildState.Reset();
+		GraphBuildState->Reset();
 	}
 
 	DynamicProcessors.Reset();
@@ -333,18 +750,23 @@ void FPhaseCoordinator::Deinitialize()
 		// empty on purpose
 	}
 
-	if (ModulesUnloadedHandle.IsValid())
-	{
-		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(ModulesUnloadedHandle);
-		ModulesUnloadedHandle.Reset();
-	}
+	// same treatment for deferred phase requests - the handles they carry are dead once the phases are down.
+	// The task lifetime goes with them, so a follow-up task already scheduled resolves its signals without touching the torn-down phase set;
+	// Initialize creates a fresh lifetime.
+	DropDeferredPhaseRequests();
+	ScheduledTaskLifetime.Reset();
+	bIsInitialized = false;
+
+	// the module-unload delegate deliberately stays registered (see the constructor) - this object still roots seed processors and group classes,
+	// which an unload after this call has to be able to scrub
 }
 
 FPhaseHandle FPhaseCoordinator::FindPhaseByName(const FName Name) const
 {
 	for (int32 PhaseIndex = 0; PhaseIndex < Phases.Num(); ++PhaseIndex)
 	{
-		if (Phases[PhaseIndex]->Name == Name)
+		// tombstoned slots carry NAME_None, but skip them explicitly so a NAME_None query cannot match one either
+		if (Phases[PhaseIndex]->Name == Name && Phases[PhaseIndex]->bIsTombstoned == false)
 		{
 			return FPhaseHandle(PhaseIndex, CoordinatorSerial);
 		}
@@ -354,6 +776,14 @@ FPhaseHandle FPhaseCoordinator::FindPhaseByName(const FName Name) const
 
 void FPhaseCoordinator::SetEntityManager(const TSharedPtr<FMassEntityManager>& InEntityManager)
 {
+	if (EntityManager && EntityManager != InEntityManager)
+	{
+		// pending deferred requests belong to the execution the outgoing entity manager was driving.
+		// Left queued, a disarmed coordinator reaches no boundary to drain them at,
+		// so a signal-carrying request would hold its caller's completion event open forever - discard them, resolving the signals.
+		DropDeferredPhaseRequests();
+	}
+
 	if (EntityManager)
 	{
 		EntityManager->GetOnNewArchetypeEvent().Remove(OnNewArchetypeHandle);
@@ -383,8 +813,9 @@ FMassEntityManager& FPhaseCoordinator::GetEntityManagerRef() const
 namespace Private
 {
 	/**
-	 * Returned to invalid-handle delegate queries when check macros are compiled out. A single process-wide
-	 * sink shared by all coordinators; no coordinator ever broadcasts it.
+	 * Returned to invalid-handle delegate queries when DO_CHECK is off.
+	 * A single process-wide sink shared by all coordinators;
+	 * no coordinator ever broadcasts it.
 	 */
 	FOnPhaseEvent& GetInvalidHandleFallbackEvent()
 	{
@@ -413,13 +844,21 @@ const UMassCompositeProcessor* FPhaseCoordinator::GetPhaseProcessor(const FPhase
 void FPhaseCoordinator::ExecutePhase(const FPhaseHandle Phase, const float DeltaTime, const FGraphEventRef& InCompletionEvent
 	, const ENamedThreads::Type CurrentThread)
 {
+	ExecutePhaseInternal(Phase, DeltaTime, InCompletionEvent, CurrentThread, /*bForceInlineExecution=*/false);
+}
+
+void FPhaseCoordinator::ExecutePhaseInternal(const FPhaseHandle Phase, const float DeltaTime, const FGraphEventRef& InCompletionEvent
+	, const ENamedThreads::Type CurrentThread, const bool bForceInlineExecution)
+{
 	// contract checks sit above the disarmed early-return on purpose - a driver violating them should find out
 	// deterministically, not only once the coordinator gets armed
+	checkf(IsInGameThread()
+		, TEXT("%hs is a game-thread operation - the phase's game-thread-required processors run inline on the calling thread"), __FUNCTION__);
 	checkf(IsValidHandle(Phase), TEXT("%hs called with an invalid phase handle"), __FUNCTION__);
 	checkf(InCompletionEvent.IsValid()
 		, TEXT("%hs requires a valid completion event - the parallel paths chain the phase's async tail into it"), __FUNCTION__);
 
-	// with check macros compiled out the contract violations above still need a defined outcome - bail
+	// with DO_CHECK off the contract violations above still need a defined outcome - bail
 	// rather than index the phase array with an invalid handle
 	if (IsValidHandle(Phase) == false || InCompletionEvent.IsValid() == false)
 	{
@@ -431,20 +870,76 @@ void FPhaseCoordinator::ExecutePhase(const FPhaseHandle Phase, const float Delta
 		return;
 	}
 
+	// the one-at-a-time gate.
+	// A second phase now would put two processing scopes on one entity manager,
+	// and waiting the executing phase out is not an option: the task graph forbids recursive named-thread pumping,
+	// so a wait issued from inside a tick function stalls on a game-thread-pinned completion task.
+	// Defer to the executing phase's boundary instead; the request keeps this call's completion event open through a signal of its own.
+	// An in-progress deferred-request drain counts as a busy boundary too - only the drain's own forced-inline executions may run inside it.
+	if (CurrentPhaseIndex != INDEX_NONE || ((bIsDrainingDeferredPhaseRequests || bIsExecutingAttachedPhases) && bForceInlineExecution == false))
+	{
+		INC_DWORD_STAT(STAT_Mass_PhaseDeferrals);
+
+		const FString ExecutingDescription = CurrentPhaseIndex != INDEX_NONE
+			? Phases[CurrentPhaseIndex]->Name.ToString()
+			: TEXT("the deferred-request drain");
+		if (bHasLoggedPhaseDeferral == false)
+		{
+			// a driver reaching here is executing phases in an order it does not control; the accumulator stat counts the occurrences
+			bHasLoggedPhaseDeferral = true;
+			UE_LOGF(LogMass, Warning, "Phase %ls requested while %ls is still executing - deferring it to the executing phase's boundary. "
+				"Further occurrences log at Verbose; 'Mass Phase Deferrals' (STATGROUP_Mass) counts them."
+				, *Phases[Phase.GetIndex()]->Name.ToString(), *ExecutingDescription);
+		}
+		else
+		{
+			UE_LOGF(LogMass, Verbose, "Phase %ls requested while %ls is still executing - deferring it to the executing phase's boundary."
+				, *Phases[Phase.GetIndex()]->Name.ToString(), *ExecutingDescription);
+		}
+
+		const FGraphEventRef CompletionSignal = FGraphEvent::CreateGraphEvent();
+		InCompletionEvent->DontCompleteUntil(CompletionSignal);
+		// the requesting queue rides along verbatim so a same-phase follow-up task can land where the caller pumps;
+		// a value that is not a game-thread queue resolves to the driver's queue at drain time
+		DeferredPhaseRequests.Enqueue(Phase, CompletionSignal, CurrentThread);
+		return;
+	}
+
+	// remember the queue the driver runs phases on - deferred requests that named no queue resolve to it.
+	// Below the deferral gate: only calls that actually execute a phase teach the coordinator,
+	// so a deferred call made mid-phase from delegate code cannot overwrite the queue the real driver uses,
+	// and forced-inline executions are the coordinator's own, not the driver's.
+	if (bForceInlineExecution == false && ENamedThreads::GetThreadIndex(CurrentThread) == ENamedThreads::GameThread)
+	{
+		DriverQueue = CurrentThread;
+	}
+
 	SCOPE_CYCLE_COUNTER(STAT_Mass_PhaseExecute);
 	SCOPE_CYCLE_COUNTER(STAT_Mass_Total);
 
 	const int32 PhaseIndex = Phase.GetIndex();
 	FPhaseState& PhaseState = *Phases[PhaseIndex];
 
-	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FPhaseCoordinator::ExecutePhase %s"), *PhaseState.Name.ToString()));
-
-	// Phase sets that declare no cycle latch pending pause toggles at the next phase boundary - never
-	// mid-phase, so IsPaused stays consistent for the whole of any given phase execution.
-	if (bAnyCycleMarkers == false)
+	// pending pause toggles latch before the before-set so the inline chain - attached members and the anchor -
+	// runs under one pause state: at a declared cycle's start phase, or at any phase boundary without a cycle.
+	// Chain members skip the latch (bIsExecutingAttachedPhases), or a marker-less set would re-latch at every
+	// member's own execution, splitting the chain across the toggle. A member rerouted to a follow-up task
+	// executes outside the anchor's window and latches like the drained request it mechanically is.
+	if ((PhaseState.bIsCycleStart || bAnyCycleMarkers == false) && bIsExecutingAttachedPhases == false)
 	{
-		ApplyPendingPauseToggle(/*bAtCycleStart=*/true, /*bAtCycleEnd=*/true);
+		ApplyPendingPauseToggle(/*bAtCycleStart=*/true, /*bAtCycleEnd=*/bAnyCycleMarkers == false);
 	}
+
+	// the phase's before-set runs next, each member to completion with its own command flush, so member
+	// commands are visible to this phase - members rerouted to a follow-up task excepted
+	// (see ExecuteAttachedPhases). Runs while nothing executes (the gate is above), so members
+	// execute as ordinary phases - their own edges and boundaries included.
+	if (PhaseState.BeforePhases.Num() > 0)
+	{
+		ExecuteAttachedPhases(PhaseState.BeforePhases, DeltaTime);
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FPhaseCoordinator::ExecutePhase %s"), *PhaseState.Name.ToString()));
 
 	OnPhaseStartInternal(PhaseState, PhaseIndex);
 	{
@@ -452,7 +947,34 @@ void FPhaseCoordinator::ExecutePhase(const FPhaseHandle Phase, const float Delta
 		PhaseState.OnPhaseStart.Broadcast(DeltaTime);
 	}
 
-	check(PhaseState.PhaseProcessor);
+	// a null host is a torn or degraded phase (a module unload under a stale owner is the known producer;
+	// the rebuild in OnPhaseStartInternal guards its own dereference).
+	// Close the already-started phase and bail; logged once,
+	// since with DO_CHECK off this is otherwise a phase that broadcasts its events forever while running nothing.
+	checkf(PhaseState.PhaseProcessor, TEXT("%hs: phase %s has no processor graph host"), __FUNCTION__, *PhaseState.Name.ToString());
+	if (PhaseState.PhaseProcessor == nullptr)
+	{
+		if (bHasLoggedNullHostExecution == false)
+		{
+			bHasLoggedNullHostExecution = true;
+			UE_LOGF(LogMass, Error, "Phase %ls executed with no processor graph host - broadcasting its events and running nothing. "
+				"Further occurrences, on any phase, log at Verbose."
+				, *PhaseState.Name.ToString());
+		}
+		else
+		{
+			UE_LOGF(LogMass, Verbose, "Phase %ls executed with no processor graph host - broadcasting its events and running nothing."
+				, *PhaseState.Name.ToString());
+		}
+		// null on this path today, but the degraded path is the wrong place to rely on that
+		PhaseState.ObserversLockPtr = nullptr;
+		{
+			LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
+			PhaseState.OnPhaseEnd.Broadcast(DeltaTime);
+		}
+		OnPhaseEndInternal(PhaseState, PhaseIndex, DeltaTime);
+		return;
+	}
 
 	FMassEntityManager& EntityManagerRef = GetEntityManagerRef();
 
@@ -472,7 +994,7 @@ void FPhaseCoordinator::ExecutePhase(const FPhaseHandle Phase, const float Delta
 					PhaseState.ObserversLockPtr = nullptr;
 				};
 			const FGraphEventRef CleanupEvent = PhaseState.ProcessingQueue.Execute_GetEventRef(MoveTemp(Context)
-				, CurrentThread, bBlockMainThreadDuringProcessing ? EBlockMainThread::Yes : EBlockMainThread::No
+				, CurrentThread, bBlockMainThreadDuringProcessing || bForceInlineExecution ? EBlockMainThread::Yes : EBlockMainThread::No
 				, OnProcessingDone, OnPreCommandFlush);
 			if (CleanupEvent.IsValid())
 			{
@@ -486,7 +1008,9 @@ void FPhaseCoordinator::ExecutePhase(const FPhaseHandle Phase, const float Delta
 			OnParallelExecutionDone(PhaseState, PhaseIndex, DeltaTime);
 		}
 	}
-	else if (PhaseState.bRunInParallelMode && IsPaused() == false)
+	// forced-inline executions skip this path when the processing queue is off - TriggerParallelTasks has no run-to-completion mode,
+	// so they fall through to the synchronous single-threaded branch instead
+	else if (PhaseState.bRunInParallelMode && bForceInlineExecution == false && IsPaused() == false)
 	{
 		bool bWorkRequested = false;
 		if (PhaseState.PhaseProcessor->IsEmpty() == false)
@@ -522,6 +1046,16 @@ void FPhaseCoordinator::ExecutePhase(const FPhaseHandle Phase, const float Delta
 	{
 		if (IsPaused() == false)
 		{
+			// a forced-inline execution of a parallel-registered phase lands here when the processing queue is off (see ExecutePhaseInternal's header
+			// comment)
+			if (bForceInlineExecution && PhaseState.bRunInParallelMode && bHasLoggedInlineDowngrade == false)
+			{
+				bHasLoggedInlineDowngrade = true;
+				UE_LOGF(LogMass, Log, "Phase %ls is registered for parallel execution but ran single-threaded: run-to-completion "
+					"executions have no parallel mode while mass.UseProcessingQueue is off. Logged once."
+					, *PhaseState.Name.ToString());
+			}
+
 			PhaseState.ObserversLockPtr = EntityManagerRef.GetOrMakeObserversLock().ToSharedPtr();
 			// note that it's important to create the processing context in this scope
 			// so that it wraps up its destruction before we call OnPhaseEnd, which in turn will cause
@@ -577,12 +1111,8 @@ void FPhaseCoordinator::OnPhaseStartInternal(FPhaseState& Phase, const int32 Pha
 	ensure(CurrentPhaseIndex == INDEX_NONE);
 	CurrentPhaseIndex = PhaseIndex;
 
-	// The VERY FIRST thing we do at the cycle-start phase is to change the Pause state if needed.
-	// This way any code that depends on knowing the pause state (if any) gets consistent results.
-	if (Phase.bIsCycleStart)
-	{
-		ApplyPendingPauseToggle(/*bAtCycleStart=*/true, /*bAtCycleEnd=*/false);
-	}
+	// the cycle-start pause latch lives in ExecutePhaseInternal, ahead of the before-set, so the inline chain
+	// runs under one pause state (rerouted members latch on their own - see ExecuteAttachedPhases)
 
 	// switch between parallel and single-thread versions only after a given batch of processing has been wrapped
 	// up; the global CVar can only downgrade a phase registered as parallel, never override a single-threaded one
@@ -602,7 +1132,8 @@ void FPhaseCoordinator::OnPhaseStartInternal(FPhaseState& Phase, const int32 Pha
 
 void FPhaseCoordinator::RebuildPhaseGraphIfNeeded(FPhaseState& Phase, const int32 PhaseIndex)
 {
-	FPhaseGraphBuildState& GraphBuildState = GraphBuildStates[PhaseIndex];
+	// heap-held, so this reference survives a RegisterPhase append made from inside Configure below
+	FPhaseGraphBuildState& GraphBuildState = *GraphBuildStates[PhaseIndex];
 
 	if (Owner.IsValid() == false
 		|| (GraphBuildState.bNewArchetypes == false && GraphBuildState.bProcessorsNeedRebuild == false))
@@ -613,7 +1144,12 @@ void FPhaseCoordinator::RebuildPhaseGraphIfNeeded(FPhaseState& Phase, const int3
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass Rebuild Phase Graph");
 
 	UMassCompositeProcessor* PhaseProcessor = Phase.PhaseProcessor;
-	check(PhaseProcessor);
+	// a phase can lose its host (a module unload under a stale owner nulls it)
+	checkf(PhaseProcessor, TEXT("%hs: phase %s has no processor graph host"), __FUNCTION__, *Phase.Name.ToString());
+	if (PhaseProcessor == nullptr)
+	{
+		return;
+	}
 	// phase callbacks only run while an entity manager is bound, which bounds its lifetime here - and
 	// every rebuild path below dereferences it unconditionally (Configure via ToSharedRef), as does phase
 	// execution itself. Enforcing the invariant up front keeps the CVar paths below behaviorally identical.
@@ -678,20 +1214,186 @@ void FPhaseCoordinator::RebuildPhaseGraphIfNeeded(FPhaseState& Phase, const int3
 
 void FPhaseCoordinator::OnPhaseEndInternal(FPhaseState& Phase, const int32 PhaseIndex, const float DeltaTime)
 {
+	// the parallel paths route this through a completion task scheduled on ExecutePhase's CurrentThread,
+	// so a driver passing anything but the game thread lands here off it - and CurrentPhaseIndex, which gates every subsequent ExecutePhase,
+	// is a plain int32 written here
+	checkf(IsInGameThread()
+		, TEXT("%hs runs on the phase completion path, which has to stay on the game thread - check the thread ExecutePhase was given")
+		, __FUNCTION__);
 	ensure(CurrentPhaseIndex == PhaseIndex);
 	UE_TRACE_MASS_PHASE_END_NAMED(Phase.Name)
+
+	if (GetEntityManagerRef().Defer().HasPendingCommands())
+	{
+		GetEntityManagerRef().FlushCommands();
+	}
+
+	// CurrentPhaseIndex stays set across the flush above on purpose: command lambdas and observer processors run arbitrary game code,
+	// and an ExecutePhase call from any of it has to defer like every other mid-phase call rather than start a nested phase inside the flush
 	CurrentPhaseIndex = INDEX_NONE;
 
-	// The VERY LAST thing we do at the cycle-end phase is change the Pause state if needed.
-	// This way any code that depends on knowing the pause state (if any) gets consistent results.
+	// the phase's after-set runs at every one of its boundaries, drained and chained executions included
+	// (members the reroute moves to follow-up tasks run later) - unlike the ad-hoc request drain below,
+	// the chain is part of executing this phase, not a queue
+	if (Phase.AfterPhases.Num() > 0)
+	{
+		ExecuteAttachedPhases(Phase.AfterPhases, DeltaTime);
+	}
+
+	// the cycle-end pause latch sits past the after-set so the inline chain - anchor and attached members -
+	// ran under one pause state; the ad-hoc drain below and any rerouted members observe the new state,
+	// as drained requests always have
 	if (Phase.bIsCycleEnd)
 	{
 		ApplyPendingPauseToggle(/*bAtCycleStart=*/false, /*bAtCycleEnd=*/true);
 	}
 
-	if (GetEntityManagerRef().Defer().HasPendingCommands())
+	// deferred phase requests run at phase boundaries, once the finished phase's commands are flushed -
+	// so a drained phase observes everything the finished phase deferred.
+	// Guarded against recursion: boundaries reached by the drained executions themselves don't drain (their requests wait for the next boundary).
+	if (bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false && DeferredPhaseRequests.IsEmpty() == false)
 	{
-		GetEntityManagerRef().FlushCommands();
+		DrainDeferredPhaseRequests(DeltaTime, PhaseIndex);
+	}
+}
+
+void FPhaseCoordinator::ExecutePhaseDeferred(const FPhaseHandle Phase, const ENamedThreads::Type FollowUpThread)
+{
+	// deliberately no handle validation here - this is callable from any thread, while the phase set is only safe to inspect on the game thread;
+	// execution validates the handle right before running it,
+	// and a non-game-thread queue value (the AnyThread default in particular) resolves to the driver's queue at drain time,
+	// where reading that state is safe.
+	// No completion signal: nothing waits on such a request.
+	DeferredPhaseRequests.Enqueue(Phase, nullptr, FollowUpThread);
+}
+
+void FPhaseCoordinator::DrainDeferredPhaseRequests(const float DeltaTime, const int32 BoundaryPhaseIndex)
+{
+	check(IsInGameThread());
+	TGuardValue<bool> DrainGuard(bIsDrainingDeferredPhaseRequests, true);
+	// visible to ExecuteAttachedPhases: an edge added while this boundary unwinds can put the boundary phase
+	// back into a set read later in the same drain, and only a check at read time catches that
+	TGuardValue<int32> BoundaryGuard(DrainBoundaryPhaseIndex, BoundaryPhaseIndex);
+
+	// snapshot the queue up front: requests made while the drained requests execute (including a phase re-requesting itself) wait for the next
+	// boundary, bounding the work a single boundary can accrue
+	TArray<FDeferredPhaseRequest, TInlineAllocator<4>> PendingRequests;
+	FDeferredPhaseRequest DequeuedRequest;
+	while (DeferredPhaseRequests.Dequeue(DequeuedRequest))
+	{
+		PendingRequests.Add(MoveTemp(DequeuedRequest));
+	}
+
+	for (FDeferredPhaseRequest& Request : PendingRequests)
+	{
+		// requests that named no queue (or a non-game-thread one) resolve to the driver's queue,
+		// here on the game thread where that state is safe to read
+		if (ENamedThreads::GetThreadIndex(Request.RequestingThread) != ENamedThreads::GameThread)
+		{
+			Request.RequestingThread = DriverQueue;
+		}
+
+		// a request whose execution would run the boundary phase again - naming it directly, or naming a phase
+		// whose ordering chain reaches it - cannot execute here: this drain runs from within the boundary
+		// phase's own completion path, and the phase executing again before that path has fully unwound would
+		// nest its processing queue inside its own run. Such a request executes from a follow-up task on the
+		// requesting game-thread queue instead, once this completion path has unwound.
+		// The follow-up resolves this request's signal (through its execution's own event, so a re-deferred execution keeps it open -
+		// see ExecuteDeferredRequest);
+		// a request chained from within a followed-up execution waits for the next driver-reached boundary like any other (see ExecutePhaseDeferred's
+		// bound),
+		// and a self-chaining fire-and-forget request actually executes even when this phase's boundaries are the only ones the driver ever reaches.
+		// WouldOrderingCycle covers the direct case too: its walk starts at the request's own phase.
+		if (IsValidHandle(Request.Phase) && WouldOrderingCycle(Request.Phase.GetIndex(), BoundaryPhaseIndex))
+		{
+			DispatchFollowUpRequest(MoveTemp(Request), DeltaTime);
+			continue;
+		}
+
+		ExecuteDeferredRequest(Request, DeltaTime);
+	}
+}
+
+void FPhaseCoordinator::DispatchFollowUpRequest(FDeferredPhaseRequest&& Request, const float DeltaTime)
+{
+	// the weak lifetime lets a task that outlives the coordinator (or a Deinitialize) skip the execution while still resolving the signal it
+	// carries - an unresolved signal wedges its waiter forever
+	const ENamedThreads::Type FollowUpThread = Request.RequestingThread;
+	FFunctionGraphTask::CreateAndDispatchWhenReady(
+		[this, WeakLifetime = TWeakPtr<uint8>(ScheduledTaskLifetime), FollowUpRequest = MoveTemp(Request), DeltaTime]() mutable
+		{
+			if (WeakLifetime.IsValid())
+			{
+				// executing under the drain guard keeps this execution's own boundary from draining: requests made during it wait for the
+				// next boundary the driver itself reaches,
+				// which is what bounds same-phase chains to one follow-up execution per driver boundary
+				TGuardValue<bool> FollowUpGuard(bIsDrainingDeferredPhaseRequests, true);
+				ExecuteDeferredRequest(FollowUpRequest, DeltaTime);
+			}
+			else if (FollowUpRequest.CompletionSignal.IsValid())
+			{
+				FollowUpRequest.CompletionSignal->DispatchSubsequents();
+			}
+		}, TStatId(), nullptr, FollowUpThread);
+}
+
+void FPhaseCoordinator::ExecuteDeferredRequest(FDeferredPhaseRequest& Request, const float DeltaTime)
+{
+	check(IsInGameThread());
+
+	// requests can outlive the registration their handle came from (a follow-up task even lives outside the queue the teardown paths drop),
+	// so validate right before executing.
+	// A request naming a phase RemovePhase tombstoned meanwhile is a legal race, not a caller bug -
+	// quiet discard, unlike the ensure below for handles that were never valid.
+	if (IsTombstonedHandle(Request.Phase))
+	{
+		UE_LOGF(LogMass, Verbose, "%hs: discarding a deferred request naming a removed phase (slot %d)", __FUNCTION__, Request.Phase.GetIndex());
+#if WITH_MASSENTITY_DEBUG
+		++DebugNumQuietRequestDiscards;
+#endif // WITH_MASSENTITY_DEBUG
+		if (Request.CompletionSignal.IsValid())
+		{
+			Request.CompletionSignal->DispatchSubsequents();
+		}
+		return;
+	}
+	if (ensureMsgf(IsValidHandle(Request.Phase)
+		, TEXT("%hs: dropping an invalid or stale deferred phase request"), __FUNCTION__) == false)
+	{
+		if (Request.CompletionSignal.IsValid())
+		{
+			Request.CompletionSignal->DispatchSubsequents();
+		}
+		return;
+	}
+
+	// forced-inline execution: the phase's whole lifecycle, including its command flush, wraps up within the call,
+	// so consecutive requests observe each other's results.
+	// A disarmed coordinator makes the call a no-op, which drops the request.
+	const FGraphEventRef CompletionEvent = FGraphEvent::CreateGraphEvent();
+	ExecutePhaseInternal(Request.Phase, DeltaTime, CompletionEvent, Request.RequestingThread, /*bForceInlineExecution=*/true);
+
+	// the signal resolves with the execution's own event rather than unconditionally: if the call above got re-deferred (another phase started
+	// meanwhile), the signal keeps its waiter open until the eventual execution completes - the caller was promised the event covers the phase's work
+	if (Request.CompletionSignal.IsValid())
+	{
+		Request.CompletionSignal->DontCompleteUntil(CompletionEvent);
+		Request.CompletionSignal->DispatchSubsequents();
+	}
+	CompletionEvent->DispatchSubsequents();
+}
+
+void FPhaseCoordinator::DropDeferredPhaseRequests()
+{
+	// dropping without dispatching would leave the completion events of the deferred ExecutePhase calls permanently incomplete,
+	// and a tick group waiting on one of those never finishes
+	FDeferredPhaseRequest DroppedRequest;
+	while (DeferredPhaseRequests.Dequeue(DroppedRequest))
+	{
+		if (DroppedRequest.CompletionSignal.IsValid())
+		{
+			DroppedRequest.CompletionSignal->DispatchSubsequents();
+		}
 	}
 }
 
@@ -736,6 +1438,12 @@ void FPhaseCoordinator::AddReferencedObjects(FReferenceCollector& Collector)
 		{
 			Collector.AddReferencedObject(PhaseState->PhaseProcessor);
 		}
+		// GroupClass outlives the host it configures (host recreation after a Deinitialize reads it), so it needs its own reference -
+		// a Blueprint-generated class has no other root once the host is gone
+		if (PhaseState->GroupClass.GetGCPtr())
+		{
+			Collector.AddReferencedObject(PhaseState->GroupClass.GetGCPtr());
+		}
 		verify(PhaseState->SeedProcessors.RemoveAllSwap(NullProcessorRemover) == 0);
 		Collector.AddStableReferenceArray(&PhaseState->SeedProcessors);
 	}
@@ -753,10 +1461,10 @@ void FPhaseCoordinator::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddStableReferenceArray(&DynamicProcessors);
 
 	// we also need to store our pruned processors
-	for (FPhaseGraphBuildState& GraphBuildState : GraphBuildStates)
+	for (const TUniquePtr<FPhaseGraphBuildState>& GraphBuildState : GraphBuildStates)
 	{
-		verify(GraphBuildState.LastResult.PrunedProcessors.RemoveAllSwap(NullProcessorRemover) == 0);
-		Collector.AddStableReferenceArray(&GraphBuildState.LastResult.PrunedProcessors);
+		verify(GraphBuildState->LastResult.PrunedProcessors.RemoveAllSwap(NullProcessorRemover) == 0);
+		Collector.AddReferencedObjects(GraphBuildState->LastResult.PrunedProcessors);
 	}
 }
 
@@ -781,6 +1489,14 @@ void FPhaseCoordinator::RegisterDynamicProcessorInternal(TNotNull<UMassProcessor
 {
 	// TODO: registration used to be threadable and should be made that way again.
 	check(IsInGameThread());
+
+	// RemovePhase filters the pending queue, so a queued add reaching a tombstone means that filter broke -
+	// applying it would root the processor under a dead index forever
+	if (!ensureMsgf(Phases.IsValidIndex(PhaseIndex) && Phases[PhaseIndex]->bIsTombstoned == false
+		, TEXT("%hs: dropping a dynamic-processor registration targeting a removed phase (slot %d)"), __FUNCTION__, PhaseIndex))
+	{
+		return;
+	}
 
 	if (Processor->IsInitialized() == false)
 	{
@@ -893,7 +1609,7 @@ void FPhaseCoordinator::MarkPhaseGraphDirty(const int32 PhaseIndex)
 	if (ensureMsgf(GraphBuildStates.IsValidIndex(PhaseIndex)
 		, TEXT("%hs called with out-of-range phase index %d (have %d phases)"), __FUNCTION__, PhaseIndex, GraphBuildStates.Num()))
 	{
-		GraphBuildStates[PhaseIndex].bProcessorsNeedRebuild = true;
+		GraphBuildStates[PhaseIndex]->bProcessorsNeedRebuild = true;
 	}
 }
 
@@ -902,7 +1618,10 @@ void FPhaseCoordinator::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Pack
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPhaseCoordinator::OnModulePackagesUnloaded);
 
 	check(IsInGameThread());
+	// separate ensures so a failure names the mid-flight state the unload scrub caught
 	ensure(CurrentPhaseIndex == INDEX_NONE);
+	ensure(bIsDrainingDeferredPhaseRequests == false);
+	ensure(bIsExecutingAttachedPhases == false);
 
 	const auto IsFromUnloadedPackage = [&Packages](const UObject* Object)
 	{
@@ -938,7 +1657,7 @@ void FPhaseCoordinator::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Pack
 		}
 
 		// Remove entries from PrunedProcessors
-		TArray<TObjectPtr<UMassProcessor>>& PrunedProcessors = GraphBuildStates[PhaseIndex].LastResult.PrunedProcessors;
+		TArray<TObjectPtr<UMassProcessor>>& PrunedProcessors = GraphBuildStates[PhaseIndex]->LastResult.PrunedProcessors;
 		for (int32 Index = PrunedProcessors.Num() - 1; Index >= 0; --Index)
 		{
 			const UMassProcessor* Processor = PrunedProcessors[Index];
@@ -965,10 +1684,35 @@ void FPhaseCoordinator::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Pack
 			}
 		}
 
+		// the retained group class can come from the unloaded package too (a UClass' own package, not its metaclass' -
+		// IsFromUnloadedPackage tests the wrong one for classes).
+		// Clear it and replace the live host, itself an instance of the dying class, with one of the fallback class -
+		// the sweep runs between phase executions and ExecutePhase requires a host.
+		if (const UClass* GroupClass = PhaseState.GroupClass.Get(); GroupClass && Packages.Contains(GroupClass->GetPackage()))
+		{
+			UE_LOGF(LogMass, Verbose, "OnModulePackagesUnloaded: clearing group class %ls of phase %ls (%ls)"
+				, *GroupClass->GetName(), *PhaseState.Name.ToString(), *GroupClass->GetPackage()->GetName());
+			PhaseState.GroupClass = nullptr;
+			if (PhaseState.PhaseProcessor)
+			{
+				if (Owner.IsValid())
+				{
+					CreatePhaseProcessorHost(PhaseState, *Owner.Get());
+				}
+				else
+				{
+					// no owner to recreate against, but keeping a host that instantiates the dying class is not an option -
+					// a null host asserts on the next execution (and closes the phase with a defined outcome when DO_CHECK is off)
+					PhaseState.PhaseProcessor = nullptr;
+				}
+			}
+			bShouldRebuildProcessorsForThisPhase = true;
+		}
+
 		// Trigger a rebuild if we needed it
 		if (bShouldRebuildProcessorsForThisPhase)
 		{
-			GraphBuildStates[PhaseIndex].bProcessorsNeedRebuild = true;
+			GraphBuildStates[PhaseIndex]->bProcessorsNeedRebuild = true;
 		}
 	}
 
@@ -1027,17 +1771,24 @@ void FPhaseCoordinator::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Pack
 
 void FPhaseCoordinator::OnNewArchetype(const FMassArchetypeHandle& NewArchetype)
 {
-	for (FPhaseGraphBuildState& GraphBuildState : GraphBuildStates)
+	for (const TUniquePtr<FPhaseGraphBuildState>& GraphBuildState : GraphBuildStates)
 	{
-		GraphBuildState.bNewArchetypes = true;
+		GraphBuildState->bNewArchetypes = true;
 	}
 }
 
 #if WITH_MASSENTITY_DEBUG
-TConstArrayView<FPhaseCoordinator::FPhaseGraphBuildState> FPhaseCoordinator::DebugGetProcessingGraphBuildStates() const
+TConstArrayView<TUniquePtr<FPhaseCoordinator::FPhaseGraphBuildState>> FPhaseCoordinator::DebugGetGraphBuildStates() const
 {
 	return GraphBuildStates;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+TConstArrayView<FPhaseCoordinator::FPhaseGraphBuildState> FPhaseCoordinator::DebugGetProcessingGraphBuildStates() const
+{
+	return {};
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_MASSENTITY_DEBUG
 
 } // namespace UE::Mass

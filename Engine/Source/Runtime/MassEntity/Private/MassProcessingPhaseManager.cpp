@@ -215,10 +215,10 @@ void FMassProcessingPhaseManager::Start(const TSharedRef<FMassEntityManager>& In
 	{
 		if (TSharedPtr<FMassProcessingPhaseManager> SharedThis = WeakThis.Pin())
 		{
-			TConstArrayView<FPhaseGraphBuildState> BuildStates = SharedThis->DebugGetProcessingGraphBuildStates();
-			for (const FPhaseGraphBuildState& State : BuildStates)
+			TConstArrayView<TUniquePtr<FPhaseGraphBuildState>> BuildStates = SharedThis->DebugGetGraphBuildStates();
+			for (const TUniquePtr<FPhaseGraphBuildState>& State : BuildStates)
 			{
-				OutProcessors.Append(ObjectPtrDecay(State.LastResult.PrunedProcessors));
+				OutProcessors.Append(ObjectPtrDecay(State->LastResult.PrunedProcessors));
 			}
 		}
 	});
