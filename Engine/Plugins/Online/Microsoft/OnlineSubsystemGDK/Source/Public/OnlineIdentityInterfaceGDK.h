@@ -29,6 +29,11 @@ namespace OnlineIdentityGDK
 class FUserOnlineAccountGDK;
 enum class ECheckForPackageUpdateResult : uint8;
 
+#if WITH_EDITOR
+DECLARE_MULTICAST_DELEGATE(FOnPIEUsersRefreshed);
+typedef FOnPIEUsersRefreshed::FDelegate FOnPIEUsersRefreshedDelegate;
+#endif // WITH_EDITOR
+
 class FOnlineIdentityGDK
 	: public IOnlineIdentity
 	, public TSharedFromThis<FOnlineIdentityGDK, ESPMode::ThreadSafe>
@@ -82,6 +87,9 @@ public:
 	float GetPrivilegeCheckDelay() { return PendingPrivilegeCheckDelay; };
 	void Tick(const float DeltaTime);
 
+#if WITH_EDITOR
+	DEFINE_ONLINE_DELEGATE(OnPIEUsersRefreshed);
+#endif // WITH_EDITOR
 
 private:
 

@@ -91,6 +91,10 @@ private:
 	FDelegateHandle AppInitComplete;
 	TArray<FDelegateHandle> UserChanged;
 
+#if WITH_EDITOR
+	FDelegateHandle IdentityPIEUsersRefreshedHandle;
+#endif // WITH_EDITOR
+
 PACKAGE_SCOPE:
 
 public:
