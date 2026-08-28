@@ -81,7 +81,7 @@ struct alignas(8) FMassEntityHandle
 
 	friend uint32 GetTypeHash(const FMassEntityHandle Entity)
 	{
-		return HashCombine(Entity.Index, Entity.SerialNumber);
+		return GetTypeHash(Entity.AsNumber());
 	}
 
 	friend FString LexToString(const FMassEntityHandle Entity)
