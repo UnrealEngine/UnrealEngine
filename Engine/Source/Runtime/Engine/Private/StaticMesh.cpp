@@ -969,6 +969,17 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 #if WITH_EDITOR
 			if (Ar.IsSaving())
 			{
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+			FBulkDataMetaDataScope TaggedMetaData(Ar);
+			if (TaggedMetaData.IsActive())
+			{
+				TaggedMetaData.SetCallback([&Index](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
+					{
+						MetaData.Emplace(TEXT("MipIdx"), LexToString(Index));
+					});
+			}
+#endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+
 				const int32 MaxNumOptionalLODs = GetNumOptionalLODsAllowed(Ar.CookingTarget(), OwnerStaticMesh);
 				const int32 OptionalLODIdx = GetPlatformMinLODIdx(Ar.CookingTarget(), OwnerStaticMesh) - Index;
 				const bool bDiscardBulkData = OptionalLODIdx > MaxNumOptionalLODs;
