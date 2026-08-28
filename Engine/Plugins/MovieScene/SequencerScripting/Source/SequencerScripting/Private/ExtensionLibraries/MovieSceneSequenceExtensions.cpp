@@ -1190,7 +1190,8 @@ int32 UMovieSceneSequenceExtensions::AddMarkedFrameToSequence(UMovieSceneSequenc
 int32 UMovieSceneSequenceExtensions::AddMarkedFrameRangeToSequence(UMovieSceneSequence* Sequence
 	, FFrameNumber StartFrame
 	, FFrameNumber EndFrame
-	, EMovieSceneTimeUnit TimeUnit)
+	, EMovieSceneTimeUnit TimeUnit
+	, const FString& Label)
 {
 	if (!Sequence)
 	{
@@ -1198,7 +1199,10 @@ int32 UMovieSceneSequenceExtensions::AddMarkedFrameRangeToSequence(UMovieSceneSe
 		return INDEX_NONE;
 	}
 
-	return AddMarkedFrameToSequence(Sequence, FMovieSceneMarkedFrame(StartFrame, EndFrame), TimeUnit);
+	FMovieSceneMarkedFrame MarkedFrame(StartFrame, EndFrame);
+	MarkedFrame.Label = Label;
+
+	return AddMarkedFrameToSequence(Sequence, MarkedFrame, TimeUnit);
 }
 
 void UMovieSceneSequenceExtensions::SetMarkedFrameRange(UMovieSceneSequence* Sequence
