@@ -76,8 +76,6 @@ SHADER_COMPILER_FLAGS_ENTRY(PrecompileWithDXC)
 SHADER_COMPILER_FLAGS_ENTRY(HLSL2021)
 // Allow warnings to be treated as errors
 SHADER_COMPILER_FLAGS_ENTRY(WarningsAsErrors)
-SHADER_COMPILER_FLAGS_ENTRY_DEPRECATED(BindlessResources, 5.7, "This flag is now internal to the shader compiler.")
-SHADER_COMPILER_FLAGS_ENTRY_DEPRECATED(BindlessSamplers, 5.7, "This flag is now internal to the shader compiler.")
 // Force disable bindless resources and samplers on a shader
 SHADER_COMPILER_FLAGS_ENTRY(ForceBindful)
 // EXPERIMENTAL: Run the shader re-writer that removes any unused functions/resources/types from source code before compilation.

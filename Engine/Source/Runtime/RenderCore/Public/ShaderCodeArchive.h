@@ -264,9 +264,6 @@ public:
 		return ShaderMapAssetAssociations;
 	}
 
-	UE_DEPRECATED(5.8, "No longer referenced. Use GetShaderMapAssetAssociations() instead.")
-	TMap<FSHAHash, FShaderMapAssetPaths> ShaderCodeToAssets;
-
 	struct FShaderTypeHashes
 	{
 		/** Most of the time, this will only contain one element. But some shaders are shared across two or more shader types. */
@@ -411,8 +408,6 @@ public:
 
 #if !USE_MMAPPED_SHADERARCHIVE
 	RENDERCORE_API bool FindOrAddShader(const FShaderHash& Hash, int32& OutIndex);
-	UE_DEPRECATED(5.8, "Call FindOrAddShaderMapNonEditor or FindOrAddShaderMapEditor.")
-	RENDERCORE_API bool FindOrAddShaderMap(const FShaderHash& Hash, int32& OutIndex, const FShaderMapAssetPaths* AssociatedAssets);
 #if WITH_EDITORONLY_DATA
 	RENDERCORE_API bool FindOrAddShaderMapEditor(const FShaderHash& Hash, int32& OutIndex,
 		const FShaderMapAssetPaths* AssociatedAssets, ECookShaderLibrarySource CookSource);
@@ -439,8 +434,6 @@ public:
 	RENDERCORE_API void SaveAssetInfo(FArchive& Ar);
 	RENDERCORE_API bool LoadAssetInfo(const FString& Filename, ECookShaderLibrarySource CookSource = ECookShaderLibrarySource::CurrentCook);
 	RENDERCORE_API bool LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySource CookSource = ECookShaderLibrarySource::CurrentCook);
-	UE_DEPRECATED(5.8, "Use CreateFromFilteredAssets instead")
-	RENDERCORE_API void CreateAsChunkFrom(const FSerializedShaderArchive& Parent, const TSet<FName>& PackagesInChunk, TArray<int32>& OutShaderCodeEntriesNeeded);
 
 	RENDERCORE_API void CreateFromFilteredAssets(const FSerializedShaderArchive& Parent, TArray<int32>& OutShaderCodeEntriesNeeded,
 		FShaderMapAssetAssociations::FAssetFilterFunctionRef ShouldKeepAsset,
@@ -841,10 +834,6 @@ public:
 class FIoStoreShaderCodeArchive : public FRHIShaderLibrary
 {
 public:
-	UE_DEPRECATED(5.8, "GetShaderCodeArchiveChunkId is internal engine functionality and so is no longer publically exposed")
-	RENDERCORE_API static FIoChunkId GetShaderCodeArchiveChunkId(const FString& LibraryName, FName FormatName);
-	UE_DEPRECATED(5.8, "GetShaderCodeChunkId is internal engine functionality and so is no longer publically exposed")
-	RENDERCORE_API static FIoChunkId GetShaderCodeChunkId(const FSHAHash& ShaderHash);
 	/** This function creates the archive header, including splitting shaders into groups. */
 	RENDERCORE_API static void CreateIoStoreShaderCodeArchiveHeader(const FName& Format, const FSerializedShaderArchive& SerializedShaders, FIoStoreShaderCodeArchiveHeader& OutHeader);
 	RENDERCORE_API static void SaveIoStoreShaderCodeArchive(const FIoStoreShaderCodeArchiveHeader& Header, FArchive& OutLibraryAr);

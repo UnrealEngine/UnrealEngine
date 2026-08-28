@@ -168,12 +168,6 @@ private:
 		AssignContent(new FGlobalShaderMapContent(InPlatform, InHashedSourceFilename));
 	}
 
-	UE_DEPRECATED(5.8, "Specifying the shader platform is now required when getting a shader from the FGlobalShaderMapSection.")
-		inline TShaderRef<FShader> GetShader(FShaderType* ShaderType, int32 PermutationId = 0) const
-	{
-		return GetShader(GetShaderPlatform(), ShaderType, PermutationId);
-	}
-
 	TShaderRef<FShader> GetShader(EShaderPlatform ShaderPlatform, FShaderType* ShaderType, int32 PermutationId = 0) const;
 	FShaderPipelineRef GetShaderPipeline(const FShaderPipelineType* PipelineType) const;
 };

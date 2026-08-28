@@ -252,15 +252,6 @@ extern SHADERCOMPILERCOMMON_API void HandleReflectedGlobalConstantBufferMember(
 	FShaderCompilerOutput& CompilerOutput
 );
 
-UE_DEPRECATED(5.8, "HandleReflectedGlobalConstantBufferMember now needs Input and ShaderParameterParser parameters for future features")
-extern SHADERCOMPILERCOMMON_API void HandleReflectedGlobalConstantBufferMember(
-	FStringView MemberName,
-	uint32 ConstantBufferIndex,
-	int32 ReflectionOffset,
-	int32 ReflectionSize,
-	FShaderCompilerOutput& CompilerOutput
-);
-
 extern SHADERCOMPILERCOMMON_API void HandleReflectedUniformBufferConstantBufferMember(
 	const FShaderCompilerInput& Input,
 	EUniformBufferMemberReflectionReason Reason,
@@ -729,7 +720,3 @@ namespace CrossCompiler
 }
 
 #undef UE_API
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "CrossCompilerDefinitions.h"
-#endif

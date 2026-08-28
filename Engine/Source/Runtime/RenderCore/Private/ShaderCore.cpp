@@ -792,23 +792,6 @@ public:
 	}
 };
 
-ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessConfiguration(EShaderPlatform ShaderPlatform)
-{
-	return FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform);
-}
-
-// deprecated
-ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessResourcesConfiguration(FName ShaderFormat)
-{
-	return FShaderPlatformConfig::GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
-}
-
-// deprecated
-ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessSamplersConfiguration(FName ShaderFormat)
-{
-	return FShaderPlatformConfig::GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
-}
-
 static bool CheckCombinedCompilerFlags(const FShaderCompilerInput& Input, ECompilerFlags InFlags)
 {
 	return Input.Environment.CompilerFlags.Contains(InFlags) || (Input.SharedEnvironment.IsValid() && Input.SharedEnvironment->CompilerFlags.Contains(InFlags));

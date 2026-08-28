@@ -576,9 +576,6 @@ public:
 
 	void AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics);
 	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles);
-
-	UE_DEPRECATED(5.8, "Shader compiler warnings are no longer stored with shadermap data, and so cannot be logged via this API; please force a recompile of any shaders you wish to see warnings for.")
-	inline void LogShaderCompilerWarnings() {}
 #endif
 
 	RENDERCORE_API void ToString(FStringBuilderBase& OutString) const;
@@ -2490,15 +2487,6 @@ public:
 	RENDERCORE_API void DumpShaderList(const FShaderMapBase& InShaderMap, FShaderListReport& Out) const;
 #endif // !UE_BUILD_SHIPPING
 
-
-	UE_DEPRECATED(5.8, "Use overload accepting uint64 shadermap hash")
-	inline void GetShaderList(const FShaderMapBase& InShaderMap, const FSHAHash& InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
-	{
-		uint64 TruncatedShaHash;
-		memcpy(&TruncatedShaHash, InMaterialShaderMapHash.Hash, sizeof(uint64));
-		GetShaderList(InShaderMap, TruncatedShaHash, OutShaders);
-	}
-	
 	/** Builds a list of the shaders in a shader map. */
 	RENDERCORE_API void GetShaderList(const FShaderMapBase& InShaderMap, uint64 InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const;
 	/** Builds a list of the shaders in a shader map. Key is FShaderType::TypeName */

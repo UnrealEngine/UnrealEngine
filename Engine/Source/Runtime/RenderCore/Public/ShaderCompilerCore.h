@@ -32,7 +32,7 @@ using FShaderSharedStringPtr = TSharedPtr<FString, ESPMode::ThreadSafe>;
 typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStringPtr;
 
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
-inline const int32 ShaderCompileWorkerInputVersion = 33;
+inline const int32 ShaderCompileWorkerInputVersion = 34;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
 inline const int32 ShaderCompileWorkerOutputVersion = 32;
 // this is for the protocol, not the data.
@@ -47,16 +47,7 @@ extern RENDERCORE_API const FGuid UE_SHADER_CACHE_VERSION;
 
 namespace UE::ShaderCompiler
 {
-	UE_DEPRECATED(5.8, "UE::ShaderCompiler::GetBindlessConfiguration has been replaced by FShaderPlatformConfig::GetBindlessConfiguration")
-	RENDERCORE_API ERHIBindlessConfiguration GetBindlessConfiguration(EShaderPlatform ShaderPlatform);
-
 	RENDERCORE_API bool ShouldCompileWithBindlessEnabled(EShaderPlatform ShaderPlatform, const FShaderCompilerInput& Input);
-
-	UE_DEPRECATED(5.7, "GetBindlessResourcesConfiguration is now GetBindlessConfiguration")
-	RENDERCORE_API ERHIBindlessConfiguration GetBindlessResourcesConfiguration(FName ShaderFormat);
-
-	UE_DEPRECATED(5.7, "GetBindlessSamplersConfiguration is now GetBindlessConfiguration")
-	RENDERCORE_API ERHIBindlessConfiguration GetBindlessSamplersConfiguration(FName ShaderFormat);
 }
 
 /** Returns the path where shader compilation related artifacts should be stored when running on a build machine */
@@ -195,13 +186,12 @@ namespace FOodleDataCompression
 enum class EShaderDebugInfoFlags : uint8
 {
 	Default = 0,
-	DirectCompileCommandLine UE_DEPRECATED(5.7, "DirectCompile has been renamed DebugCompile and DebugCompileArgs.txt is dumped by default") = 1 << 0,
-	InputHash = 1 << 1,
-	Diagnostics = 1 << 2,
-	ShaderCodeBinary = 1 << 3,
-	DetailedSource = 1 << 4,
-	CompileFromDebugUSF = 1 << 5,
-	ShaderCodePlatformHashes = 1 << 6,
+	InputHash = 1 << 0,
+	Diagnostics = 1 << 1,
+	ShaderCodeBinary = 1 << 2,
+	DetailedSource = 1 << 3,
+	CompileFromDebugUSF = 1 << 4,
+	ShaderCodePlatformHashes = 1 << 5,
 };
 ENUM_CLASS_FLAGS(EShaderDebugInfoFlags)
 

@@ -636,26 +636,6 @@ void HandleReflectedGlobalConstantBufferMember(
 	);
 }
 
-void HandleReflectedGlobalConstantBufferMember(
-	FStringView InMemberName,
-	uint32 ConstantBufferIndex,
-	int32 ReflectionOffset,
-	int32 ReflectionSize,
-	FShaderCompilerOutput& Output
-)
-{
-	FStringView MemberName = InMemberName;
-	const EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
-
-	Output.ParameterMap.AddParameterAllocation(
-		MemberName,
-		ConstantBufferIndex,
-		ReflectionOffset,
-		ReflectionSize,
-		ParameterType
-	);
-}
-
 void HandleReflectedUniformBufferConstantBufferMember(
 	const FShaderCompilerInput& Input,
 	EUniformBufferMemberReflectionReason Reason,
@@ -2393,22 +2373,6 @@ namespace UE::ShaderCompilerCommon
 		{
 			FFileHelper::SaveStringToFile(AdditionalOutput.Data, *GetDebugFileName(Input, Options, AdditionalOutput.BaseFileName), FFileHelper::EEncodingOptions::ForceAnsi);
 		}
-	}
-
-	static const TCHAR* Base64EnvBegin = TEXT("/* BASE64_ENV\n");
-	static const int32 Base64EnvBeginLen = FCString::Strlen(Base64EnvBegin);
-	static const TCHAR* Base64EnvEnd = TEXT("\nBASE64_ENV */\n");
-	
-	FString SerializeEnvironmentToBase64(const FShaderCompilerEnvironment& Env)
-	{
-		// deprecated
-		static FString Empty;
-		return Empty;
-	}
-
-	void SerializeEnvironmentFromBase64(FShaderCompilerEnvironment& Env, const FString& DebugShaderSource)
-	{
-		// deprecated
 	}
 
 	FString GetDebugShaderContents(const FShaderCompilerInput& Input, FStringView PreprocessedSource, const FDebugShaderDataOptions& Options, const TCHAR* Suffix)

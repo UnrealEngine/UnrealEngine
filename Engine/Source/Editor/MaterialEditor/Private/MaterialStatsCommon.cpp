@@ -134,13 +134,6 @@ FString FMaterialStatsUtils::ShaderPlatformTypeName(const EShaderPlatform Platfo
 	return FormatName;
 }
 
-FString FMaterialStatsUtils::GetPlatformOfflineCompilerPath(const EShaderPlatform ShaderPlatform)
-{
-	FExtraShaderCompilerSettings SCSettings;
-	GetPlatformOfflineCompilerSettings(ShaderPlatform, SCSettings);
-	return SCSettings.OfflineCompilerPath;
-}
-
 void FMaterialStatsUtils::GetPlatformOfflineCompilerSettings(const EShaderPlatform ShaderPlatform, FExtraShaderCompilerSettings& SCSettings)
 {
 	auto GetSCType = [](EOfflineShaderCompiler SC)

@@ -326,9 +326,6 @@ public:
 	 *  which is shared by all stages. */
 	FName GetShaderFormat() const;
 
-	UE_DEPRECATED(5.7, "Use overload of OnComplete accepting a context object")
-	virtual void OnComplete() = 0;
-
 	// Executed for all jobs (including those read from cache) on completion.
 	virtual void OnComplete(FShaderDebugDataContext& Ctx) = 0;
 
@@ -434,9 +431,6 @@ public:
 		SerializeOutput(Ctx, 0);
 	}
 
-	UE_DEPRECATED(5.7, "OnComplete now accepts a FDebugDataContext object")
-	virtual void OnComplete() override {}
-
 	virtual RENDERCORE_API void OnComplete(FShaderDebugDataContext& Ctx) override;
 	
 	virtual RENDERCORE_API void AppendDebugName(FStringBuilderBase& OutName) const override;
@@ -504,8 +498,6 @@ public:
 
 	virtual RENDERCORE_API void SerializeOutput(FShaderCacheSerializeContext& Ctx) override;
 
-	UE_DEPRECATED(5.7, "OnComplete now accepts a FDebugDataContext object")
-	void OnComplete() override {};
 	virtual RENDERCORE_API void OnComplete(FShaderDebugDataContext& Ctx) override;
 	virtual RENDERCORE_API void AppendDebugName(FStringBuilderBase& OutName) const override;
 	virtual RENDERCORE_API void AppendDiagnostics(FString& OutDiagnostics, int32 InJobIndex, int32 InNumJobs, const TCHAR* Indentation = nullptr) const override final;

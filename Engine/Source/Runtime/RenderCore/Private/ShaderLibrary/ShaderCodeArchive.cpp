@@ -172,21 +172,6 @@ bool FSerializedShaderArchive::FindOrAddShaderMapNonEditorInternal(const FShader
 	return bAdded;
 }
 
-bool FSerializedShaderArchive::FindOrAddShaderMap(const FShaderHash& Hash, int32& OutIndex,
-	const FShaderMapAssetPaths* AssociatedAssets)
-{
-#if WITH_EDITORONLY_DATA
-	FShaderMapAssetPaths Buffer;
-	if (!AssociatedAssets)
-	{
-		AssociatedAssets = &Buffer;
-	}
-	return FindOrAddShaderMapEditor(Hash, OutIndex, AssociatedAssets, ECookShaderLibrarySource::CurrentCook);
-#else
-	return FindOrAddShaderMapNonEditor(Hash, OutIndex);
-#endif
-}
-
 #if WITH_EDITORONLY_DATA
 bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FShaderHash& Hash, int32& OutIndex,
 	const FShaderMapAssetPaths* AssociatedAssets, ECookShaderLibrarySource CookSource)
@@ -1095,15 +1080,6 @@ bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySou
 	return true;
 }
 
-void FSerializedShaderArchive::CreateAsChunkFrom(const FSerializedShaderArchive& Parent, const TSet<FName>& PackagesInChunk, TArray<int32>& OutShaderCodeEntriesNeeded)
-{
-	CreateFromFilteredAssets(Parent, OutShaderCodeEntriesNeeded,
-		[&PackagesInChunk](FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData)
-		{
-			return PackagesInChunk.Contains(AssetName);
-		});
-}
-
 void FSerializedShaderArchive::CreateFromFilteredAssets(const FSerializedShaderArchive& Parent, TArray<int32>& OutShaderCodeEntriesNeeded,
 	FShaderMapAssetAssociations::FAssetFilterFunctionRef ShouldKeepAsset,
 	FShaderMapAssetAssociations::FShaderMapFilterFunction ShouldExcludeShaderMap)
@@ -1884,18 +1860,6 @@ bool FShaderLibraryNameInfo::ParsePakChunkId(const FStringView& PakChunkName, in
 	}
 
 	return true;
-}
-
-// public access deprecated; only use of this function is within this file so internal free function will be used going forward
-FIoChunkId FIoStoreShaderCodeArchive::GetShaderCodeArchiveChunkId(const FString& LibraryName, FName FormatName)
-{
-	return ShaderCodeArchive::GetShaderCodeArchiveChunkId(LibraryName, FormatName);
-}
-
-// public access deprecated; only use of this function is within this file so internal template function will be used going forward
-FIoChunkId FIoStoreShaderCodeArchive::GetShaderCodeChunkId(const FSHAHash& ShaderHash)
-{
-	return ShaderCodeArchive::GetShaderCodeChunkId(ShaderHash.Hash);
 }
 
 struct FShaderIndexToShaderMapIndicesPair
