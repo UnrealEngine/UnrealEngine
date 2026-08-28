@@ -1115,10 +1115,6 @@ struct FPreviousViewInfo
 	// See FInstanceCullingOcclusionQueryRenderer.
 	uint32 InstanceOcclusionQueryMask = 0;
 
-	// Compressed scene textures for bandwidth efficient bilateral kernel rejection.
-	// DeviceZ as float16, and normal in view space.
-	TRefCountPtr<IPooledRenderTarget> CompressedDepthViewNormal;
-
 	// 16bit compressed depth buffer with opaque only.
 	TRefCountPtr<IPooledRenderTarget> CompressedOpaqueDepth;
 

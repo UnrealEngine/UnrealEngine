@@ -61,18 +61,6 @@ public:
 	static constexpr int32 kSphericalHarmonicTextureCount = 2;
 
 
-	/** Mode to run denoiser. */
-	enum class EMode
-	{
-		// Denoising is disabled.
-		Disabled,
-
-		// Using default denoiser of the renderer.
-		DefaultDenoiser,
-
-		// Using a denoiser from a third party.
-		ThirdPartyDenoiser,
-	};
 
 
 	/** All the inputs of the shadow denoiser. */
@@ -305,16 +293,6 @@ public:
 		const FDiffuseIndirectHarmonic& Inputs,
 		const HybridIndirectLighting::FCommonParameters& CommonDiffuseParameters) const = 0;
 
-	/** Entry point to denoise SSGI. */
-	virtual bool SupportsScreenSpaceDiffuseIndirectDenoiser(EShaderPlatform Platform) const = 0;
-	virtual FSSDSignalTextures DenoiseScreenSpaceDiffuseIndirect(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		FPreviousViewInfo* PreviousViewInfos,
-		const FSceneTextureParameters& SceneTextures,
-		const FDiffuseIndirectInputs& Inputs,
-		const FAmbientOcclusionRayTracingConfig Config) const = 0;
-
 	/** Entry point to denoise diffuse indirect probe hierarchy. */
 	static RENDERER_API FSSDSignalTextures DenoiseIndirectProbeHierarchy(
 		FRDGBuilder& GraphBuilder,
@@ -327,9 +305,6 @@ public:
 
 	/** Returns the interface of the default denoiser of the renderer. */
 	static RENDERER_API const IScreenSpaceDenoiser* GetDefaultDenoiser();
-
-	/** Returns the denoising mode. */
-	static RENDERER_API EMode GetDenoiserMode(const TAutoConsoleVariable<int32>& CVar);
 
 	/** Variations of API that more efficiently support multiple split screen views. */
 	static RENDERER_API FDiffuseIndirectOutputs DenoiseSkyLight(

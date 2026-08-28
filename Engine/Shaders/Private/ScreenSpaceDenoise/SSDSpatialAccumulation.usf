@@ -360,35 +360,6 @@
 		#error Unexpected stage.
 	#endif
 
-#elif CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_SSGI
-	// Denoise diffuse and AO, but AO is FSSDSignalSample::MissCount.
-	#define MAX_SIGNAL_BATCH_SIZE 1
-	#define SIGNAL_ARRAY_SIZE 1
-
-	#define COMPILE_SIGNAL_COLOR 1
-
-	#define CONFIG_BILATERAL_PRESET BILATERAL_PRESET_DIFFUSE
-	//#define CONFIG_BILATERAL_PRESET BILATERAL_PRESET_DISABLED
-	
-	// SSGI doesn't have any bilateral distance computed from hitT, so allow to blur spatially by about the size of the kernel.
-	#define CONFIG_BILATERAL_DISTANCE_MULTIPLIER 3.0
-
-	#define CONFIG_INPUT_TEXTURE_COUNT 2
-	#define CONFIG_OUTPUT_TEXTURE_COUNT 2
-
-	#if DIM_STAGE == STAGE_RECONSTRUCTION
-		// Input and output layout.
-		#define CONFIG_SIGNAL_INPUT_LAYOUT  SIGNAL_BUFFER_LAYOUT_SSGI_INPUT
-		//#define CONFIG_SIGNAL_INPUT_TEXTURE_TYPE   SIGNAL_TEXTURE_TYPE_UINT2
-		#define CONFIG_SIGNAL_OUTPUT_LAYOUT SIGNAL_BUFFER_LAYOUT_SSGI_HISTORY_R11G11B10
-
-		#define CONFIG_SAMPLE_SET           SAMPLE_SET_STACKOWIAK_4_SETS
-		//#define CONFIG_SAMPLE_SET           SAMPLE_SET_1X1
-
-	#else
-		#error Unexpected stage.
-	#endif
-
 #elif CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_DIFFUSE_PROBE_HIERARCHY
 	// Denoise diffuse and AO, but AO is FSSDSignalSample::MissCount.
 	#define MAX_SIGNAL_BATCH_SIZE 1
@@ -400,7 +371,7 @@
 	#define CONFIG_BILATERAL_PRESET BILATERAL_PRESET_PROBE_HIERARCHY
 	//#define CONFIG_BILATERAL_PRESET BILATERAL_PRESET_DISABLED
 	
-	// SSGI doesn't have any bilateral distance computed from hitT, so allow to blur spatially by about the size of the kernel.
+	// No bilateral distance computed from hitT, so allow to blur spatially by about the size of the kernel.
 	#define CONFIG_BILATERAL_DISTANCE_MULTIPLIER 3.0
 
 	#define CONFIG_INPUT_TEXTURE_COUNT 2

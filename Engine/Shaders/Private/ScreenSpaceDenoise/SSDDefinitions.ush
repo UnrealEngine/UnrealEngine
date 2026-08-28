@@ -148,11 +148,6 @@
 	#define SIGNAL_BUFFER_LAYOUT_DIFFUSE_INDIRECT_HARMONIC 0xD200
 
 
-	/** Buffer layout given by SSGI. */
-	#define SIGNAL_BUFFER_LAYOUT_SSGI_INPUT 0xD300
-
-	#define SIGNAL_BUFFER_LAYOUT_SSGI_HISTORY_R11G11B10 0xD301
-
 
 	/** Buffer layouts for Lumen diffuse indirect. */
 	#define SIGNAL_BUFFER_LAYOUT_LUMEN_DIFFUSE_INPUT 0xD400
@@ -185,11 +180,8 @@
 	/** Diffuse indirect using spherical harmonic. */
 	#define SIGNAL_PROCESSING_DIFFUSE_SPHERICAL_HARMONIC 5
 
-	/** Diffuse indirect using spherical harmonic. */
-	#define SIGNAL_PROCESSING_SSGI 6
-
-	/** Diffuse indirect using spherical harmonic. */
-	#define SIGNAL_PROCESSING_DIFFUSE_PROBE_HIERARCHY 7
+	/** Diffuse indirect probe hierarchy. */
+	#define SIGNAL_PROCESSING_DIFFUSE_PROBE_HIERARCHY 6
 
 
 

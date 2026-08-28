@@ -1,45 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-//------------------------------------------------------- ENUM VALUES
-
-#include "ScreenSpaceDenoise/SSDDefinitions.ush" 
-
-
 //------------------------------------------------------- CONFIGS
-
-#define DIM_APPLY_DIFFUSE_INDIRECT_SSGI					1
-#define DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER	2
 
 #ifndef SSR_TILED_COMPOSITION
 #define SSR_TILED_COMPOSITION	0
 #endif
 
-#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SSGI
-	#define CONFIG_SIGNAL_PROCESSING SIGNAL_PROCESSING_SSGI
-	#define COMPILE_SIGNAL_COLOR 1
-	#define MAX_SIGNAL_BATCH_SIZE 1
-	#define SIGNAL_ARRAY_SIZE 1
-
-	#define CONFIG_SIGNAL_INPUT_LAYOUT  SIGNAL_BUFFER_LAYOUT_SSGI_HISTORY_R11G11B10
-	#define CONFIG_INPUT_TEXTURE_COUNT 2
-
-#elif DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
-	#define CONFIG_SIGNAL_PROCESSING SIGNAL_PROCESSING_SSGI
-	#define COMPILE_SIGNAL_COLOR_ARRAY 3
-	#define MAX_SIGNAL_BATCH_SIZE 1
-	#define SIGNAL_ARRAY_SIZE 1
-
-	#define CONFIG_SIGNAL_INPUT_LAYOUT  SIGNAL_BUFFER_LAYOUT_SSGI_HISTORY_R11G11B10
+#if DIM_APPLY_DIFFUSE_INDIRECT
+	// Legacy non-array bindings for the SSR-as-Lumen-reflection-input path.
 	#define CONFIG_INPUT_TEXTURE_COUNT 4
+#endif
 
-#else // !DIM_APPLY_DIFFUSE_INDIRECT
-	// NOP
-#endif // !DIM_APPLY_DIFFUSE_INDIRECT
-
-#define COMPILE_MOMENT1_ACCUMULATOR 1
-#define COMPILE_BOX_KERNEL 1
-
-#if SUBSTRATE_ENABLED && (DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SSGI || DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER)
+#if SUBSTRATE_ENABLED && DIM_APPLY_DIFFUSE_INDIRECT
   #if SUBSTRATE_TILETYPE == 0
 	#define SUBSTRATE_FASTPATH 1
   #elif SUBSTRATE_TILETYPE == 1
@@ -59,10 +31,6 @@ RWTexture2D<float3> OutOpaqueRoughRefractionSceneColor;
 RWTexture2D<float3> OutSubSurfaceSceneColor;
 #endif
 
-// Remove a branch of code that is unused where TransformSignal() should always early exit.
-// SPIRV does not recognize that the code should be remove which adds an unnecessary parameter requirement.
-#define FORCE_IDENTICAL_COLOR_SPACE 1
-
 //------------------------------------------------------- INCLUDES
 
 #include "Common.ush"
@@ -80,9 +48,6 @@ RWTexture2D<float3> OutSubSurfaceSceneColor;
 
 #if DIM_APPLY_DIFFUSE_INDIRECT
 
-#include "ScreenSpaceDenoise/SSDSignalFramework.ush"
-#include "ScreenSpaceDenoise/SSDSignalArray.ush"
-#include "ScreenSpaceDenoise/SSDSpatialKernel.ush"
 #include "Lumen/LumenScreenSpaceBentNormal.ush"
 #include "StochasticLighting/StochasticLightingCommon.ush"
 #include "BlueNoise.ush"
@@ -108,7 +73,7 @@ SamplerState AmbientOcclusionSampler;
 
 
 // For Lumen we use explicit binding with texture arrays
-#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
+#if DIM_APPLY_DIFFUSE_INDIRECT
 Texture2DArray DiffuseIndirect_Lumen_0;
 Texture2DArray DiffuseIndirect_Lumen_1;
 Texture2DArray DiffuseIndirect_Lumen_2;
@@ -197,7 +162,7 @@ FShadingOcclusion GetShadingOcclusion(uint2 PixelPos, uint2 LumenBufferCoord, ui
 	
 	uint2 ShortRangeAOCoord = ShortRangeAODownsampleFactor == LUMEN_GI_DOWNSAMPLE_FACTOR ? LumenBufferCoord : PixelPos;
 
-#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
+#if DIM_APPLY_DIFFUSE_INDIRECT
   #if DIM_SCREEN_BENT_NORMAL_MODE == 2
 	const float3 BentNormal = UnpackScreenBentNormal(ShortRangeAOTexture[uint3(ShortRangeAOCoord, InBSDFIndex)]);
 	const float AO = saturate(length(BentNormal));
@@ -303,8 +268,7 @@ FSubstrateDeferredLighting SubstrateIndirectLighting(
 	Substrate_for(uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
 	{
 		// * Lumen integration output indirect lighting per BSDF
-		// * SSGI  integration output a single indirect lighting value for all BSDF
-	#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
+	#if DIM_APPLY_DIFFUSE_INDIRECT
 		const uint4 LumenFetchCoord				= uint4(LumenBufferCoord, ClosureIndex, 0);
 		const float3 InDiffuseLighting			= DiffuseIndirect_Lumen_0.Load(LumenFetchCoord).rgb;
 		const float3 InRoughSpecularLighting	= DiffuseIndirect_Lumen_2.Load(LumenFetchCoord).rgb;
@@ -342,7 +306,7 @@ FSubstrateDeferredLighting SubstrateIndirectLighting(
 		OutBSDF.Diffuse  += BSDFThroughput * SubstrateEnvLight.DiffuseWeight * (InDiffuseLighting * Occlusion.DiffuseOcclusion + ShortRangeGI);
 		OutBSDF.Specular += BSDFThroughput * InGlossyLighting  * SubstrateEnvLight.SpecularWeight; // Note: Occlusion.SpecularOcclusion is only applied on the rough specular part, as in legacy path.
 
-		#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
+		#if DIM_APPLY_DIFFUSE_INDIRECT
 		if (bHasBackfaceDiffuse && bLumenSupportBackfaceDiffuse > 0)
 		{
 			const float3 InBackfaceDiffuseLighting = DiffuseIndirect_Lumen_1.Load(LumenFetchCoord).rgb;
@@ -370,84 +334,6 @@ FSubstrateDeferredLighting SubstrateIndirectLighting(
 }
 #endif // SUBSTRATE_GBUFFER_FORMAT==1
 
-#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SSGI
-
-float3 UpsampleLegacySSGI(uint2 PixelPos, float2 SceneBufferUV, FLumenMaterialData Material)
-{
-	// Sample the output of the denoiser.
-	FSSDKernelConfig KernelConfig = CreateKernelConfig();
-				
-	#if DEBUG_OUTPUT
-	{
-		KernelConfig.DebugPixelPosition = PixelPos;
-		KernelConfig.DebugEventCounter = 0;
-	}
-	#endif
-
-	// Compile time.
-	KernelConfig.bSampleKernelCenter = true;
-	KernelConfig.BufferLayout = CONFIG_SIGNAL_INPUT_LAYOUT;
-	KernelConfig.bUnroll = true;
-
-	#if DIM_UPSCALE_SSGI
-	{
-		KernelConfig.SampleSet = SAMPLE_SET_2X2_BILINEAR;
-		KernelConfig.BilateralDistanceComputation = SIGNAL_WORLD_FREQUENCY_REF_METADATA_ONLY;
-		KernelConfig.WorldBluringDistanceMultiplier = 16.0;
-				
-		KernelConfig.BilateralSettings[0] = BILATERAL_POSITION_BASED(3);
-				
-		// SGPRs
-		KernelConfig.BufferSizeAndInvSize = View.BufferSizeAndInvSize * float4(0.5, 0.5, 2.0, 2.0);
-		KernelConfig.BufferBilinearUVMinMax = View.BufferBilinearUVMinMax;
-	}
-	#else
-	{
-		KernelConfig.SampleSet = SAMPLE_SET_1X1;
-		KernelConfig.bNormalizeSample = true;
-				
-		// SGPRs
-		KernelConfig.BufferSizeAndInvSize = View.BufferSizeAndInvSize;
-		KernelConfig.BufferBilinearUVMinMax = View.BufferBilinearUVMinMax;
-	}
-	#endif
-
-	// VGPRs
-	KernelConfig.BufferUV = SceneBufferUV; 
-	{
-		// SUBSTRATE_TODO: We use the top layer data, but we should resolve lighting for each BSDFs.
-		KernelConfig.CompressedRefSceneMetadata = MaterialToCompressedSceneMetadata(Material.SceneDepth, Material.WorldNormal, Material.Roughness, Material.ShadingID);
-		KernelConfig.RefBufferUV = SceneBufferUV;
-		KernelConfig.RefSceneMetadataLayout = METADATA_BUFFER_LAYOUT_DISABLED;
-	}
-	KernelConfig.HammersleySeed = Rand3DPCG16(int3(PixelPos, View.StateFrameIndexMod8)).xy;
-				
-	FSSDSignalAccumulatorArray UncompressedAccumulators = CreateSignalAccumulatorArray();
-	FSSDCompressedSignalAccumulatorArray CompressedAccumulators = CompressAccumulatorArray(
-		UncompressedAccumulators, CONFIG_ACCUMULATOR_VGPR_COMPRESSION);
-
-	AccumulateKernel(
-		KernelConfig,
-		DiffuseIndirect_Textures_0,
-		DiffuseIndirect_Textures_1,
-		DiffuseIndirect_Textures_2,
-		DiffuseIndirect_Textures_3,
-		/* inout */ UncompressedAccumulators,
-		/* inout */ CompressedAccumulators);
-
-	//PassDebugOutput[PixelPos] = float4(UncompressedAccumulators.Array[0].Moment1.SampleCount, 0, 0, 0);
-
-	FSSDSignalSample Sample;
-	#if DIM_UPSCALE_SSGI
-		Sample = NormalizeToOneSample(UncompressedAccumulators.Array[0].Moment1);
-	#else
-		Sample = UncompressedAccumulators.Array[0].Moment1;
-	#endif
-				
-	return Sample.SceneColor.rgb;
-}
-
-#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -487,7 +373,7 @@ void MainPS(
 
 	// Compute the final ambient occlusion to be applied. Lumen handles material AO internally.
 	float FinalAmbientOcclusion = 1.0f;
-	#if DIM_APPLY_DIFFUSE_INDIRECT != DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
+	#if !DIM_APPLY_DIFFUSE_INDIRECT
 	{
 		float AOMask = IsValid(Material);
 		FinalAmbientOcclusion = lerp(1.0f, Material.MaterialAO * DynamicAmbientOcclusion, AOMask * AmbientOcclusionStaticFraction);
@@ -514,7 +400,7 @@ void MainPS(
 			uint2 LumenBufferCoord = PixelPos;
 			bool bLumenBufferCoordValid = true;
 
-			#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
+			#if DIM_APPLY_DIFFUSE_INDIRECT
 				#if DIM_UPSCALE_LUMEN_GI
 				{
 					FLumenPackedPixelData PackedPixelData = (FLumenPackedPixelData)LumenPackedPixelDataTexture[int3(PixelPos, 0)];
@@ -544,8 +430,6 @@ void MainPS(
 				{
 					SpecularIndirectLighting = DiffuseIndirect_Lumen_3.SampleLevel(GlobalPointClampedSampler, float3(SceneBufferUV, 0), 0).rgba;
 				}
-			#elif DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SSGI
-				DiffuseIndirectLighting = UpsampleLegacySSGI(PixelPos, SceneBufferUV, Material);
 			#endif
 
 			#if SUBSTRATE_GBUFFER_FORMAT==1
@@ -580,7 +464,7 @@ void MainPS(
 			float3 DiffuseColor = bVisualizeDiffuseIndirect ? float3(.18f, .18f, .18f) : GBuffer.DiffuseColor;
 			float3 SpecularColor = GBuffer.SpecularColor;
 
-			#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
+			#if DIM_APPLY_DIFFUSE_INDIRECT
 				RemapClearCoatDiffuseAndSpecularColor(GBuffer, NoV, DiffuseColor, SpecularColor);
 			#endif
 
@@ -604,7 +488,7 @@ void MainPS(
 
 					if (bLumenSupportBackfaceDiffuse > 0)
 					{
-						#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
+						#if DIM_APPLY_DIFFUSE_INDIRECT
 						BackfaceDiffuseIndirectLighting += SubsurfaceColor * DiffuseIndirect_Lumen_1.SampleLevel(GlobalPointClampedSampler, float3(SceneBufferUV, 0), 0).rgb;
 						#else
 						BackfaceDiffuseIndirectLighting += SubsurfaceColor * DiffuseIndirect_Textures_1.SampleLevel(GlobalPointClampedSampler, SceneBufferUV, 0).rgb;
@@ -646,7 +530,7 @@ void MainPS(
 				IndirectLighting.Diffuse = (DiffuseIndirectLighting * DiffuseColor + BackfaceDiffuseIndirectLighting) * Occlusion.DiffuseOcclusion * EnergyPreservationFactor + ShortRangeGI * DiffuseColor;
 				IndirectLighting.Transmission = 0;
 
-				#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
+				#if DIM_APPLY_DIFFUSE_INDIRECT
 					RoughSpecularIndirectLighting *= Occlusion.SpecularOcclusion;
 					IndirectLighting.Specular = CombineRoughSpecular(GBuffer, HasBackfaceDiffuse(Material), NoV, SpecularIndirectLighting, RoughSpecularIndirectLighting, SpecularColor, EnvBRDFValue);
 				#else

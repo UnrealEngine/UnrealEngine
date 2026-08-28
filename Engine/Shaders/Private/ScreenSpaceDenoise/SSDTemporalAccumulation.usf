@@ -195,35 +195,6 @@
 	//#define CONFIG_BILATERAL_PRESET BILATERAL_PRESET_DISABLED
 	//#define CONFIG_HISTORY_BILATERAL_PRESET BILATERAL_PRESET_DISABLED
 
-#elif CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_SSGI
-	#define MAX_SIGNAL_BATCH_SIZE 1
-	#define SIGNAL_ARRAY_SIZE 1
-
-	#define COMPILE_SIGNAL_COLOR 1
-	#define CONFIG_MULTIPLEXED_SIGNALS_PER_SIGNAL_DOMAIN 1
-
-	// Input and output layout.
-	#define CONFIG_SIGNAL_INPUT_LAYOUT   SIGNAL_BUFFER_LAYOUT_SSGI_HISTORY_R11G11B10
-	#define CONFIG_SIGNAL_HISTORY_LAYOUT SIGNAL_BUFFER_LAYOUT_SSGI_HISTORY_R11G11B10
-
-	#define CONFIG_INPUT_TEXTURE_COUNT 2
-	#define CONFIG_HISTORY_TEXTURE_COUNT 2
-
-	// SSGI doesn't have any bilateral distance computed from hitT, so allow to blur spatially by about the size of the kernel.
-	#define CONFIG_BILATERAL_DISTANCE_MULTIPLIER 3.0
-
-	// Stocastically sample history to speed up the reprojection.
-	#define CONFIG_HISTORY_KERNEL SAMPLE_SET_2X2_STOCASTIC
-
-	// Reject using variance to smooth highlights further on history rejections.
-	#define CONFIG_HISTORY_REJECTION HISTORY_REJECTION_VAR_BOUNDARIES
-
-	#define CONFIG_REJECTION_SAMPLE_SET SAMPLE_SET_3X3_PLUS
-
-	// Use position and normal based rejection ideal for diffuse.
-	#define CONFIG_BILATERAL_PRESET BILATERAL_PRESET_DIFFUSE
-	#define CONFIG_HISTORY_BILATERAL_PRESET BILATERAL_PRESET_DIFFUSE
-
 #elif CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_DIFFUSE_PROBE_HIERARCHY
 	#define MAX_SIGNAL_BATCH_SIZE 1
 	#define SIGNAL_ARRAY_SIZE 1
@@ -238,7 +209,7 @@
 	#define CONFIG_INPUT_TEXTURE_COUNT 2
 	#define CONFIG_HISTORY_TEXTURE_COUNT 3
 
-	// SSGI doesn't have any bilateral distance computed from hitT, so allow to blur spatially by about the size of the kernel.
+	// No bilateral distance computed from hitT, so allow to blur spatially by about the size of the kernel.
 	#define CONFIG_BILATERAL_DISTANCE_MULTIPLIER 3.0
 
 	// Stocastically sample history to speed up the reprojection.
@@ -741,7 +712,7 @@ void TemporallyAccumulate(
 				//KernelConfig.BoxKernelRadius = 3;
 				KernelConfig.bUnroll = true;
 			}
-			#elif CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_SSGI || CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_DIFFUSE_PROBE_HIERARCHY
+			#elif CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_DIFFUSE_PROBE_HIERARCHY
 			{
 				KernelConfig.SampleSet = SAMPLE_SET_3X3_PLUS;
 				KernelConfig.bUnroll = true;
@@ -947,15 +918,6 @@ void TemporallyAccumulate(
 					}
 					#elif CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_SHADOW_VISIBILITY_MASK || CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_POLYCHROMATIC_PENUMBRA_HARMONIC || CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_AO || CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_DIFFUSE_INDIRECT_AND_AO
 					{
-						RejectionFactor = abs(ClampedTransformedHistorySample.MissCount - TransformedHistorySample.MissCount);
-					}
-					#elif CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_SSGI
-					{
-						//float4 ColorDiff = abs(ClampedTransformedHistorySample.SceneColor - TransformedHistorySample.SceneColor) / ClampedTransformedHistorySample.SceneColor;
-						//
-						//ColorDiff = -min(-ColorDiff, 0.0);
-						//
-						//RejectionFactor = saturate(max(max(ColorDiff.x, ColorDiff.y), ColorDiff.z));
 						RejectionFactor = abs(ClampedTransformedHistorySample.MissCount - TransformedHistorySample.MissCount);
 					}
 					#else

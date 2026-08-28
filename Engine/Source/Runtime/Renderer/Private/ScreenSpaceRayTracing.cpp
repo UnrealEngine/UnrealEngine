@@ -10,7 +10,6 @@
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
 #include "HZB.h"
-#include "IndirectLightRendering.h"
 #include "Logging/LogMacros.h"
 #include "Math/Color.h"
 #include "Misc/LargeWorldCoordinates.h"
@@ -82,85 +81,12 @@ static TAutoConsoleVariable<int32> CVarSSRCompute(
 	TEXT(" 0 is PS (default), 1 is sync compute, 2 is async compute"),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarSSGILeakFreeReprojection(
-	FCVarDeprecationArgs{ TEXT("5.8") },
-	TEXT("r.SSGI.LeakFreeReprojection"), 1,
-	TEXT("[DEPRECATED] Whether use a more expensive but leak free reprojection of previous frame's scene color.\n"),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarSSGIQuality(
-	TEXT("r.SSGI.Quality"), 4,
-	TEXT("[DEPRECATED] Quality setting to control number of ray shot with SSGI, between 1 and 4 (defaults to 4).\n"),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> CVarSSGIMinimumLuminance(
-	FCVarDeprecationArgs{ TEXT("5.8") },
-	TEXT("r.SSGI.MinimumLuminance"), 0.5f,
-	TEXT("[DEPRECATED] "),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarSSGIRejectUncertainRays(
-	FCVarDeprecationArgs{ TEXT("5.8") },
-	TEXT("r.SSGI.RejectUncertainRays"), 1,
-	TEXT("[DEPRECATED] Rejects the screen space ray if it was uncertain due to going behind screen geometry."),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarSSGITerminateCertainRay(
-	FCVarDeprecationArgs{ TEXT("5.8") },
-	TEXT("r.SSGI.TerminateCertainRay"), 1,
-	TEXT("[DEPRECATED] Optimisations that if the screen space ray is certain and didn't find any geometry, don't fallback on otehr tracing technic."),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> CVarSSGISkyDistance(
-	FCVarDeprecationArgs{ TEXT("5.8") },
-	TEXT("r.SSGI.SkyDistance"), 10000000,
-	TEXT("[DEPRECATED] Distance of the sky in KM."),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
-
 
 DECLARE_GPU_DRAWCALL_STAT_NAMED(ScreenSpaceReflections, TEXT("ScreenSpace Reflections"));
-DECLARE_GPU_STAT_NAMED(ScreenSpaceDiffuseIndirect, TEXT("Screen Space Diffuse Indirect"));
 
-
-static bool IsScreenSpaceDiffuseIndirectSupported(EShaderPlatform ShaderPlatform)
-{
-	if (IsForwardShadingEnabled(ShaderPlatform))
-	{
-		return false;
-	}
-	return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5);
-}
-
-static bool SupportScreenSpaceDiffuseIndirect(const FViewInfo& View)
-{
-	if (View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod != EDynamicGlobalIlluminationMethod::ScreenSpace)
-	{
-		return false;
-	}
-
-	int Quality = CVarSSGIQuality.GetValueOnRenderThread();
-
-	if (Quality <= 0)
-	{
-		return false;
-	}
-
-	if (!IsScreenSpaceDiffuseIndirectSupported(View.GetShaderPlatform()))
-	{
-		return false;
-	}
-
-	return View.ViewState != nullptr;
-}
 
 namespace ScreenSpaceRayTracing
 {
-
-bool ShouldKeepBleedFreeSceneColor(const FViewInfo& View)
-{
-	// TODO(Guillaume): SSR as well.
-	return CVarSSGILeakFreeReprojection.GetValueOnRenderThread() != 0;
-}
 
 bool ShouldRenderScreenSpaceReflections(const FViewInfo& View)
 {
@@ -200,16 +126,6 @@ bool ShouldRenderScreenSpaceReflections(const FViewInfo& View)
 	return true;
 }
 
-bool IsScreenSpaceDiffuseIndirectSupported(const FViewInfo& View)
-{
-	if (!SupportScreenSpaceDiffuseIndirect(View))
-	{
-		return false;
-	}
-
-	return View.PrevViewInfo.ScreenSpaceRayTracingInput.IsValid();
-}
-
 bool IsSSRTemporalPassRequired(const FViewInfo& View)
 {
 	check(ShouldRenderScreenSpaceReflections(View) || ShouldRenderScreenSpaceReflectionsWater(View));
@@ -242,74 +158,6 @@ FRDGTextureUAV* CreateScreenSpaceRayTracingDebugUAV(FRDGBuilder& GraphBuilder, c
 }
 #endif
 
-void SetupCommonScreenSpaceRayParameters(
-	FRDGBuilder& GraphBuilder,
-	const FSceneTextureParameters& SceneTextures,
-	const ScreenSpaceRayTracing::FPrevSceneColorMip& PrevSceneColor,
-	const FViewInfo& View,
-	FCommonScreenSpaceRayParameters* OutParameters)
-{
-	{
-		// float2 SceneBufferUV;
-		// float2 PixelPos = SceneBufferUV * View.BufferSizeAndInvSize.xy - View.ViewRect.Min;
-		// PixelPos *= 0.5 // ReducedSceneColor is half resolution.
-		// float2 ReducedSceneColorUV = PixelPos / ReducedSceneColor->Extent;
-
-		OutParameters->ColorBufferScaleBias = FVector4f(
-			0.5f * SceneTextures.SceneDepthTexture->Desc.Extent.X / float(PrevSceneColor.SceneColor->Desc.Extent.X),
-			0.5f * SceneTextures.SceneDepthTexture->Desc.Extent.Y / float(PrevSceneColor.SceneColor->Desc.Extent.Y),
-			-0.5f * View.ViewRect.Min.X / float(PrevSceneColor.SceneColor->Desc.Extent.X),
-			-0.5f * View.ViewRect.Min.Y / float(PrevSceneColor.SceneColor->Desc.Extent.Y));
-
-		OutParameters->ReducedColorUVMax = FVector2f(
-			(0.5f * View.ViewRect.Width() - 0.5f) / float(PrevSceneColor.SceneColor->Desc.Extent.X),
-			(0.5f * View.ViewRect.Height() - 0.5f) / float(PrevSceneColor.SceneColor->Desc.Extent.Y));
-	}
-
-	OutParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
-	OutParameters->ColorTexture = PrevSceneColor.SceneColor;
-	OutParameters->ColorTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
-	OutParameters->AlphaTexture = PrevSceneColor.SceneAlpha;
-	OutParameters->AlphaTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
-	OutParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-
-	OutParameters->DebugOutput = CreateScreenSpaceRayTracingDebugUAV(GraphBuilder, SceneTextures.SceneDepthTexture->Desc, TEXT("DebugSSRT"));
-
-	OutParameters->bRejectUncertainRays = CVarSSGIRejectUncertainRays.GetValueOnRenderThread() ? 1 : 0;
-	OutParameters->bTerminateCertainRay = CVarSSGITerminateCertainRay.GetValueOnRenderThread() ? 1 : 0;
-} // SetupCommonScreenSpaceRayParameters()
-
-void SetupCommonScreenSpaceRayParameters(
-	FRDGBuilder& GraphBuilder,
-	const HybridIndirectLighting::FCommonParameters& CommonDiffuseParameters,
-	const ScreenSpaceRayTracing::FPrevSceneColorMip& PrevSceneColor,
-	const FViewInfo& View,
-	FCommonScreenSpaceRayParameters* OutParameters)
-{
-	OutParameters->CommonDiffuseParameters = CommonDiffuseParameters;
-
-	if (CommonDiffuseParameters.DownscaleFactor == 2.0f)
-	{
-		OutParameters->PixelPositionToFullResPixel = 2.0f;
-		OutParameters->FullResPixelOffset = FVector2f(0.5f, 0.5f); // TODO.
-	}
-	else if (CommonDiffuseParameters.DownscaleFactor == 1.0f)
-	{
-		OutParameters->PixelPositionToFullResPixel = 1.0f;
-		OutParameters->FullResPixelOffset = FVector2f(0.5f, 0.5f);
-	}
-	else
-	{
-		unimplemented();
-	}
-
-	SetupCommonScreenSpaceRayParameters(
-		GraphBuilder,  CommonDiffuseParameters.SceneTextures,
-		PrevSceneColor, View,
-		/* inout */ OutParameters);
-} // SetupCommonScreenSpaceRayParameters()
 
 static float ComputeRoughnessMaskScale(const FViewInfo& View, ESSRQuality SSRQuality)
 {
@@ -393,51 +241,6 @@ class FSSRQualityDim : SHADER_PERMUTATION_ENUM_CLASS("SSR_QUALITY", ESSRQuality)
 class FSSROutputForDenoiser : SHADER_PERMUTATION_BOOL("SSR_OUTPUT_FOR_DENOISER");
 class FLightingTermDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_LIGHTING_TERM", ELightingTerm);
 
-class FSSRTPrevFrameReductionCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FSSRTPrevFrameReductionCS);
-	SHADER_USE_PARAMETER_STRUCT(FSSRTPrevFrameReductionCS, FGlobalShader);
-
-	class FLowerMips : SHADER_PERMUTATION_BOOL("DIM_LOWER_MIPS");
-	class FLeakFree : SHADER_PERMUTATION_BOOL("DIM_LEAK_FREE");
-
-	using FPermutationDomain = TShaderPermutationDomain<FLowerMips, FLeakFree>;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(FVector4f, PrevBufferBilinearUVMinMax)
-		SHADER_PARAMETER(FVector4f, PrevScreenPositionScaleBias)
-		SHADER_PARAMETER(FVector2f, ReducedSceneColorSize)
-		SHADER_PARAMETER(FVector2f, ReducedSceneColorTexelSize)
-		SHADER_PARAMETER(FVector2f, HigherMipBufferBilinearMax)
-		SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
-		SHADER_PARAMETER(float, MinimumLuminance)
-		SHADER_PARAMETER(float, HigherMipDownScaleFactor)
-		SHADER_PARAMETER(float, SkyDistance)
-		
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, PrevSceneColor)
-		SHADER_PARAMETER_SAMPLER(SamplerState, PrevSceneColorSampler)
-
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevSceneDepth)
-		SHADER_PARAMETER_SAMPLER(SamplerState, PrevSceneDepthSampler)
-
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, HigherMipTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, HigherAlphaMipTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, HigherMipTextureSampler)
-		SHADER_PARAMETER_SAMPLER(SamplerState, HigherAlphaMipTextureSampler)
-
-		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
-
-		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<float4>, ReducedSceneColorOutput, [3])
-		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<float>, ReducedSceneAlphaOutput, [3])
-	END_SHADER_PARAMETER_STRUCT()
-};
 
 class FSSRTDiffuseTileClassificationCS : public FGlobalShader
 {
@@ -627,28 +430,6 @@ class FVisualizeTiledScreenSpaceReflectionsVS : public FGlobalShader
 	}
 };
 
-
-class FScreenSpaceCastStandaloneRayCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FScreenSpaceCastStandaloneRayCS);
-	SHADER_USE_PARAMETER_STRUCT(FScreenSpaceCastStandaloneRayCS, FGlobalShader)
-
-	class FQualityDim : SHADER_PERMUTATION_RANGE_INT("QUALITY", 1, 4);
-	using FPermutationDomain = TShaderPermutationDomain<FQualityDim>;
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FCommonScreenSpaceRayParameters, CommonParameters)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, IndirectDiffuseOutput)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, AmbientOcclusionOutput)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsScreenSpaceDiffuseIndirectSupported(Parameters.Platform);
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FSSRTPrevFrameReductionCS, "/Engine/Private/SSRT/SSRTPrevFrameReduction.usf", "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FSSRTDiffuseTileClassificationCS, "/Engine/Private/SSRT/SSRTTileClassification.usf", "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FScreenSpaceReflectionsPS,        "/Engine/Private/SSRT/SSRTReflections.usf", "ScreenSpaceReflectionsPS", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FScreenSpaceReflectionsCS, "/Engine/Private/SSRT/SSRTReflections.usf", "ScreenSpaceReflectionsCS", SF_Compute);
@@ -656,7 +437,6 @@ IMPLEMENT_GLOBAL_SHADER(FScreenSpaceReflectionsTileVS,    "/Engine/Private/Singl
 IMPLEMENT_GLOBAL_SHADER(FVisualizeTiledScreenSpaceReflectionsPS, "/Engine/Private/SSRT/SSRTReflections.usf", "VisualizeTiledScreenSpaceReflectionsPS", SF_Pixel)
 IMPLEMENT_GLOBAL_SHADER(FVisualizeTiledScreenSpaceReflectionsVS, "/Engine/Private/SingleLayerWaterComposite.usf", "WaterTileVS", SF_Vertex)
 IMPLEMENT_GLOBAL_SHADER(FScreenSpaceReflectionsStencilPS, "/Engine/Private/SSRT/SSRTReflections.usf", "ScreenSpaceReflectionsStencilPS", SF_Pixel);
-IMPLEMENT_GLOBAL_SHADER(FScreenSpaceCastStandaloneRayCS,  "/Engine/Private/SSRT/SSRTDiffuseIndirect.usf", "MainCS", SF_Compute);
 
 void GetSSRShaderOptionsForQuality(ESSRQuality Quality, IScreenSpaceDenoiser::FReflectionsRayTracingConfig* OutRayTracingConfigs)
 {
@@ -679,60 +459,6 @@ void GetSSRShaderOptionsForQuality(ESSRQuality Quality, IScreenSpaceDenoiser::FR
 	else if (Quality == ESSRQuality::Low)
 	{
 		OutRayTracingConfigs->RayCountPerPixel = 1;
-	}
-	else
-	{
-		check(0);
-	}
-}
-
-FIntPoint GetSSRTGroupSizeForSampleCount(int32 RayCountPerPixel)
-{
-	FIntPoint GroupCount(1, 1);
-
-	if (RayCountPerPixel == 4)
-	{
-		GroupCount = FIntPoint(8, 8);
-	}
-	else if (RayCountPerPixel == 8)
-	{
-		GroupCount = FIntPoint(8, 4);
-	}
-	else if (RayCountPerPixel == 16)
-	{
-		GroupCount = FIntPoint(4, 4);
-	}
-	else if (RayCountPerPixel == 32)
-	{
-		GroupCount = FIntPoint(4, 2);
-	}
-	else
-	{
-		check(0);
-	}
-
-	check(GroupCount.X * GroupCount.Y * RayCountPerPixel == 256);
-
-	return GroupCount;
-}
-
-void GetSSRTGIShaderOptionsForQuality(int32 Quality, int32* OutRayCountPerPixel)
-{
-	if (Quality == 1)
-	{
-		*OutRayCountPerPixel = 4;
-	}
-	else if (Quality == 2)
-	{
-		*OutRayCountPerPixel = 8;
-	}
-	else if (Quality == 3)
-	{
-		*OutRayCountPerPixel = 16;
-	}
-	else if (Quality == 4)
-	{
-		*OutRayCountPerPixel = 32;
 	}
 	else
 	{
@@ -776,189 +502,6 @@ void GetSSRQualityForView(const FViewInfo& View, ESSRQuality* OutQuality, IScree
 	GetSSRShaderOptionsForQuality(*OutQuality, OutRayTracingConfigs);
 }
 
-
-FPrevSceneColorMip ReducePrevSceneColorMip(
-	FRDGBuilder& GraphBuilder,
-	const FSceneTextureParameters& SceneTextures,
-	const FViewInfo& View)
-{
-	RDG_EVENT_SCOPE(GraphBuilder, "SSGI SceneColorReduction");
-
-	// Number of mip skipped at the begining of the mip chain.
-	const int32 DownSamplingMip = 1;
-
-	// Number of mip in the mip chain
-	const int32 kNumMips = 5;
-
-	bool bUseLeakFree = View.PrevViewInfo.ScreenSpaceRayTracingInput != nullptr && View.PrevViewInfo.DepthBuffer != nullptr;
-	check(bUseLeakFree == true);
-
-	// Allocate FPrevSceneColorMip.
-	FPrevSceneColorMip PrevSceneColorMip;
-	{
-		FIntPoint RequiredSize = SceneTextures.SceneDepthTexture->Desc.Extent / (1 << DownSamplingMip);
-
-		int32 QuantizeMultiple = 1 << (kNumMips - 1);
-		FIntPoint QuantizedSize = FIntPoint::DivideAndRoundUp(RequiredSize, QuantizeMultiple);
-
-		FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
-			FIntPoint(QuantizeMultiple * QuantizedSize.X, QuantizeMultiple * QuantizedSize.Y),
-			PF_FloatR11G11B10,
-			FClearValueBinding::None,
-			TexCreate_ShaderResource | TexCreate_UAV);
-		Desc.NumMips = kNumMips;
-
-		PrevSceneColorMip.SceneColor = GraphBuilder.CreateTexture(Desc, TEXT("SSRTReducedSceneColor"));
-
-		if (bUseLeakFree)
-		{
-			Desc.Format = PF_R8;
-			PrevSceneColorMip.SceneAlpha = GraphBuilder.CreateTexture(Desc, TEXT("SSRTReducedSceneAlpha"));
-		}
-	}
-
-	FSSRTPrevFrameReductionCS::FParameters DefaultPassParameters;
-	{
-		DefaultPassParameters.SceneTextures = SceneTextures;
-		DefaultPassParameters.View = View.ViewUniformBuffer;
-
-		DefaultPassParameters.ReducedSceneColorSize = FVector2f(
-			PrevSceneColorMip.SceneColor->Desc.Extent.X, PrevSceneColorMip.SceneColor->Desc.Extent.Y);
-		DefaultPassParameters.ReducedSceneColorTexelSize = FVector2f(
-			1.0f / float(PrevSceneColorMip.SceneColor->Desc.Extent.X), 1.0f / float(PrevSceneColorMip.SceneColor->Desc.Extent.Y));
-	}
-
-	{
-		FSSRTPrevFrameReductionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSRTPrevFrameReductionCS::FParameters>();
-		*PassParameters = DefaultPassParameters;
-
-		FIntPoint ViewportOffset;
-		FIntPoint ViewportExtent;
-		FIntPoint BufferSize;
-
-		if (bUseLeakFree)
-		{
-			BufferSize = View.PrevViewInfo.ScreenSpaceRayTracingInput->GetDesc().Extent;
-			ViewportOffset = View.PrevViewInfo.ViewRect.Min;
-			ViewportExtent = View.PrevViewInfo.ViewRect.Size();
-
-			PassParameters->PrevSceneColor = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(
-				GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.ScreenSpaceRayTracingInput)));
-			PassParameters->PrevSceneColorSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
-			PassParameters->PrevSceneDepth = GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.DepthBuffer);
-			PassParameters->PrevSceneDepthSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-		}
-		else
-		{
-			BufferSize = View.PrevViewInfo.TemporalAAHistory.ReferenceBufferSize;
-			ViewportOffset = View.PrevViewInfo.TemporalAAHistory.ViewportRect.Min;
-			ViewportExtent = View.PrevViewInfo.TemporalAAHistory.ViewportRect.Size();
-
-			FRDGTextureRef TemporalAAHistoryTexture = GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.TemporalAAHistory.RT[0]);
-			PassParameters->PrevSceneColorSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-			PassParameters->PrevSceneColor = GraphBuilder.CreateSRV(TemporalAAHistoryTexture->Desc.IsTextureArray()
-				? FRDGTextureSRVDesc::CreateForSlice(TemporalAAHistoryTexture, View.PrevViewInfo.TemporalAAHistory.OutputSliceIndex)
-				: FRDGTextureSRVDesc(TemporalAAHistoryTexture));
-		}
-
-		float InvBufferSizeX = 1.f / float(BufferSize.X);
-		float InvBufferSizeY = 1.f / float(BufferSize.Y);
-
-		PassParameters->PrevBufferBilinearUVMinMax = FVector4f(
-			(ViewportOffset.X + 0.5f) * InvBufferSizeX,
-			(ViewportOffset.Y + 0.5f) * InvBufferSizeY,
-			(ViewportOffset.X + ViewportExtent.X - 0.5f) * InvBufferSizeX,
-			(ViewportOffset.Y + ViewportExtent.Y - 0.5f) * InvBufferSizeY);
-
-		PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
-		PassParameters->MinimumLuminance = CVarSSGIMinimumLuminance.GetValueOnRenderThread();
-		PassParameters->SkyDistance = CVarSSGISkyDistance.GetValueOnRenderThread();
-
-		PassParameters->PrevScreenPositionScaleBias = FVector4f(
-			ViewportExtent.X * 0.5f / BufferSize.X,
-			-ViewportExtent.Y * 0.5f / BufferSize.Y,
-			(ViewportExtent.X * 0.5f + ViewportOffset.X) / BufferSize.X,
-			(ViewportExtent.Y * 0.5f + ViewportOffset.Y) / BufferSize.Y);
-
-		for (int32 MipLevel = 0; MipLevel < (PassParameters->ReducedSceneColorOutput.Num() - DownSamplingMip); MipLevel++)
-		{
-			PassParameters->ReducedSceneColorOutput[DownSamplingMip + MipLevel] = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(PrevSceneColorMip.SceneColor, MipLevel));
-			if (PrevSceneColorMip.SceneAlpha)
-				PassParameters->ReducedSceneAlphaOutput[DownSamplingMip + MipLevel] = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(PrevSceneColorMip.SceneAlpha, MipLevel));
-		}
-
-		FSSRTPrevFrameReductionCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FSSRTPrevFrameReductionCS::FLowerMips>(false);
-		PermutationVector.Set<FSSRTPrevFrameReductionCS::FLeakFree>(bUseLeakFree);
-
-		TShaderMapRef<FSSRTPrevFrameReductionCS> ComputeShader(View.ShaderMap, PermutationVector);
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("PrevFrameReduction(LeakFree=%i) %dx%d",
-				bUseLeakFree ? 1 : 0,
-				View.ViewRect.Width(), View.ViewRect.Height()),
-			ComputeShader,
-			PassParameters,
-			FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), 8));
-	}
-
-	for (int32 i = 0; i < 1; i++)
-	{
-		int32 SrcMip = i * 3 + 2 - DownSamplingMip;
-		int32 StartDestMip = SrcMip + 1;
-		int32 Divisor = 1 << (StartDestMip + DownSamplingMip);
-
-		FSSRTPrevFrameReductionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSRTPrevFrameReductionCS::FParameters>();
-		*PassParameters = DefaultPassParameters;
-
-		PassParameters->HigherMipTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(PrevSceneColorMip.SceneColor, SrcMip));
-		if (bUseLeakFree)
-		{
-			PassParameters->HigherMipTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-			PassParameters->HigherAlphaMipTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(PrevSceneColorMip.SceneAlpha, SrcMip));
-			PassParameters->HigherAlphaMipTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-		}
-		else
-		{
-			PassParameters->HigherMipTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-		}
-
-		PassParameters->HigherMipDownScaleFactor = 1 << (DownSamplingMip + SrcMip);
-
-		PassParameters->HigherMipBufferBilinearMax = FVector2f(
-			(0.5f * View.ViewRect.Width() - 0.5f) / float(PrevSceneColorMip.SceneColor->Desc.Extent.X),
-			(0.5f * View.ViewRect.Height() - 0.5f) / float(PrevSceneColorMip.SceneColor->Desc.Extent.Y));
-
-		PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
-
-		for (int32 MipLevel = 0; MipLevel < PassParameters->ReducedSceneColorOutput.Num(); MipLevel++)
-		{
-			PassParameters->ReducedSceneColorOutput[MipLevel] = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(PrevSceneColorMip.SceneColor, StartDestMip + MipLevel));
-			if (PrevSceneColorMip.SceneAlpha)
-				PassParameters->ReducedSceneAlphaOutput[MipLevel] = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(PrevSceneColorMip.SceneAlpha, StartDestMip + MipLevel));
-		}
-
-		FSSRTPrevFrameReductionCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FSSRTPrevFrameReductionCS::FLowerMips>(true);
-		PermutationVector.Set<FSSRTPrevFrameReductionCS::FLeakFree>(bUseLeakFree);
-
-		TShaderMapRef<FSSRTPrevFrameReductionCS> ComputeShader(View.ShaderMap, PermutationVector);
-		ClearUnusedGraphResources(ComputeShader, PassParameters);
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("PrevFrameReduction(LeakFree=%i) %dx%d",
-				bUseLeakFree ? 1 : 0,
-				View.ViewRect.Width() / Divisor, View.ViewRect.Height() / Divisor),
-			PassParameters,
-			ERDGPassFlags::Compute,
-			[PassParameters, ComputeShader, &View, Divisor](FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *PassParameters, FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), 8 * Divisor));
-		});
-	}
-
-	return PrevSceneColorMip;
-}
 
 FSSRTTileClassificationParameters RenderHorizonTileClassification(
 	FRDGBuilder& GraphBuilder,
@@ -1373,68 +916,5 @@ void RenderScreenSpaceReflections(
 			});
 	}
 } // RenderScreenSpaceReflections()
-
-
-int32 GetSSGIRayCountPerTracingPixel()
-{
-	const int32 Quality = FMath::Clamp(CVarSSGIQuality.GetValueOnRenderThread(), 1, 4);
-
-	int32 RayCountPerPixel;
-	GetSSRTGIShaderOptionsForQuality(Quality, /* out */ &RayCountPerPixel);
-
-	return RayCountPerPixel;
-}
-
-
-IScreenSpaceDenoiser::FDiffuseIndirectInputs CastStandaloneDiffuseIndirectRays(
-	FRDGBuilder& GraphBuilder,
-	const HybridIndirectLighting::FCommonParameters& CommonParameters,
-	const FPrevSceneColorMip& PrevSceneColor,
-	const FViewInfo& View)
-{
-	const int32 Quality = FMath::Clamp(CVarSSGIQuality.GetValueOnRenderThread(), 1, 4);
-
-	int32 RayCountPerPixel;
-	GetSSRTGIShaderOptionsForQuality(Quality, &RayCountPerPixel);
-	check(RayCountPerPixel == CommonParameters.RayCountPerPixel);
-
-	FIntPoint GroupSize = GetSSRTGroupSizeForSampleCount(CommonParameters.RayCountPerPixel);
-
-	// Alloc output for the denoiser.
-	IScreenSpaceDenoiser::FDiffuseIndirectInputs DenoiserInputs;
-	{
-		FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
-			CommonParameters.SceneTextures.SceneDepthTexture->Desc.Extent / CommonParameters.DownscaleFactor,
-			PF_FloatRGBA,
-			FClearValueBinding::Transparent,
-			TexCreate_ShaderResource | TexCreate_UAV);
-
-		DenoiserInputs.Color = GraphBuilder.CreateTexture(Desc, TEXT("SSRTDiffuseIndirect"));
-
-		Desc.Format = PF_R16F;
-		Desc.Flags |= TexCreate_RenderTargetable;
-		DenoiserInputs.AmbientOcclusionMask = GraphBuilder.CreateTexture(Desc, TEXT("SSRTAmbientOcclusion"));
-	}
-
-	FScreenSpaceCastStandaloneRayCS::FParameters* PassParameters =
-		GraphBuilder.AllocParameters<FScreenSpaceCastStandaloneRayCS::FParameters>();
-	ScreenSpaceRayTracing::SetupCommonScreenSpaceRayParameters(GraphBuilder, CommonParameters, PrevSceneColor, View, /* out */ &PassParameters->CommonParameters);
-	PassParameters->IndirectDiffuseOutput = GraphBuilder.CreateUAV(DenoiserInputs.Color);
-	PassParameters->AmbientOcclusionOutput = GraphBuilder.CreateUAV(DenoiserInputs.AmbientOcclusionMask);
-
-	FScreenSpaceCastStandaloneRayCS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FScreenSpaceCastStandaloneRayCS::FQualityDim>(Quality);
-
-	TShaderMapRef<FScreenSpaceCastStandaloneRayCS> ComputeShader(View.ShaderMap, PermutationVector);
-	FComputeShaderUtils::AddPass(
-		GraphBuilder,
-		RDG_EVENT_NAME("SSGI Standalone(Quality=%d RayPerPixel=%d) %dx%d",
-			Quality, CommonParameters.RayCountPerPixel, CommonParameters.TracingViewportSize.X, CommonParameters.TracingViewportSize.Y),
-		ComputeShader,
-		PassParameters,
-		FComputeShaderUtils::GetGroupCount(CommonParameters.TracingViewportSize, GroupSize));
-
-	return DenoiserInputs;
-}
 
 } // namespace ScreenSpaceRayTracing

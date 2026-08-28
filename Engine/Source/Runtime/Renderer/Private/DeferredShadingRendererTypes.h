@@ -5,7 +5,6 @@
 enum class EDiffuseIndirectMethod
 {
 	Disabled,
-	SSGI,
 	Lumen,
 	LumenRef,
 	Plugin,
@@ -15,7 +14,6 @@ enum class EAmbientOcclusionMethod
 {
 	Disabled,
 	SSAO,
-	SSGI, // SSGI can produce AO buffer at same time to correctly comp SSGI within the other indirect light such as skylight and lightmass.
 	RTAO,
 };
 

@@ -29,7 +29,7 @@ int32 GLumenScreenProbeGatherHierarchicalScreenTraces = 1;
 FAutoConsoleVariableRef GVarLumenScreenProbeGatherHierarchicalScreenTraces(
 	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal"),
 	GLumenScreenProbeGatherHierarchicalScreenTraces,
-	TEXT("Whether to use HZB tracing for SSGI instead of fixed step count intersection.  HZB tracing is much more accurate, in particular not missing thin features, but is slower."),
+	TEXT("Whether to use HZB tracing for screen traces instead of fixed step count intersection.  HZB tracing is much more accurate, in particular not missing thin features, but is slower."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 

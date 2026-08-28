@@ -97,8 +97,7 @@ static TAutoConsoleVariable<int32> CVarDynamicGlobalIlluminationMethod(
 	TEXT("r.DynamicGlobalIlluminationMethod"), 0,
 	TEXT("0 - None.  Global Illumination can be baked into Lightmaps but no technique will be used for Dynamic Global Illumination.\n")
 	TEXT("1 - Lumen.  Use Lumen Global Illumination for all lights, emissive materials casting light and SkyLight Occlusion.  Requires 'Generate Mesh Distance Fields' enabled for Software Ray Tracing and 'Support Hardware Ray Tracing' enabled for Hardware Ray Tracing.\n")
-	TEXT("2 - SSGI.  Standalone Screen Space Global Illumination.  Low cost, but limited by screen space information.\n")
-	TEXT("3 - Plugin.  Use a plugin for Global Illumination."),
+	TEXT("2 - Plugin.  Use a plugin for Global Illumination."),
 	ECVF_RenderThreadSafe);
 
 // This is the project default reflection method, NOT the scalability setting (see r.Lumen.Reflections.Allow for scalability)
@@ -119,11 +118,6 @@ static TAutoConsoleVariable<int32> CVarDiffuseIndirectHalfRes(
 static TAutoConsoleVariable<int32> CVarDiffuseIndirectRayPerPixel(
 	TEXT("r.DiffuseIndirect.RayPerPixel"), 6, // TODO(Guillaume): Matches old Lumen hard code sampling pattern.
 	TEXT("TODO(Guillaume)"),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarDiffuseIndirectDenoiser(
-	TEXT("r.DiffuseIndirect.Denoiser"), 1,
-	TEXT("Denoising options (default = 1)"),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarDenoiseSSR(
@@ -177,8 +171,7 @@ class FDiffuseIndirectCompositePS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDiffuseIndirectCompositePS)
 	SHADER_USE_PARAMETER_STRUCT(FDiffuseIndirectCompositePS, FGlobalShader)
 
-	class FApplyDiffuseIndirectDim : SHADER_PERMUTATION_INT("DIM_APPLY_DIFFUSE_INDIRECT", 3);
-	class FUpscaleSSGIDim : SHADER_PERMUTATION_BOOL("DIM_UPSCALE_SSGI");
+	class FApplyDiffuseIndirectDim : SHADER_PERMUTATION_BOOL("DIM_APPLY_DIFFUSE_INDIRECT");
 	class FScreenBentNormalMode : SHADER_PERMUTATION_RANGE_INT("DIM_SCREEN_BENT_NORMAL_MODE", 0, 3);
 	class FUpscaleLumenGIDim : SHADER_PERMUTATION_BOOL("DIM_UPSCALE_LUMEN_GI");
 	class FShortRangeGI : SHADER_PERMUTATION_BOOL("DIM_SHORT_RANGE_GI");
@@ -186,7 +179,7 @@ class FDiffuseIndirectCompositePS : public FGlobalShader
 	class FHairComplexTransmittance : SHADER_PERMUTATION_BOOL("USE_HAIR_COMPLEX_TRANSMITTANCE");
 	class FScreenSpaceReflectionTiledComposition : SHADER_PERMUTATION_BOOL("SSR_TILED_COMPOSITION");
 
-	using FPermutationDomain = TShaderPermutationDomain<FApplyDiffuseIndirectDim, FUpscaleSSGIDim, FScreenBentNormalMode, FUpscaleLumenGIDim, FShortRangeGI, Substrate::FSubstrateTileType, FEnableDualSrcBlending, FScreenSpaceReflectionTiledComposition, FHairComplexTransmittance>;
+	using FPermutationDomain = TShaderPermutationDomain<FApplyDiffuseIndirectDim, FScreenBentNormalMode, FUpscaleLumenGIDim, FShortRangeGI, Substrate::FSubstrateTileType, FEnableDualSrcBlending, FScreenSpaceReflectionTiledComposition, FHairComplexTransmittance>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -197,14 +190,8 @@ class FDiffuseIndirectCompositePS : public FGlobalShader
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
-		// Only upscale SSGI
-		if (PermutationVector.Get<FApplyDiffuseIndirectDim>() != 1 && PermutationVector.Get<FUpscaleSSGIDim>())
-		{
-			return false;
-		}
-
 		// Lumen-only permutations
-		if (PermutationVector.Get<FApplyDiffuseIndirectDim>() != 2 
+		if (!PermutationVector.Get<FApplyDiffuseIndirectDim>()
 			&& (PermutationVector.Get<FScreenBentNormalMode>() != 0 || PermutationVector.Get<FShortRangeGI>() || PermutationVector.Get<FUpscaleLumenGIDim>()))
 		{
 			return false;
@@ -213,7 +200,7 @@ class FDiffuseIndirectCompositePS : public FGlobalShader
 		// Build Substrate tile permutation only for Lumen
 		if (PermutationVector.Get<Substrate::FSubstrateTileType>() != ESubstrateTileType::EComplex)
 		{
-			return Substrate::IsSubstrateEnabled() && PermutationVector.Get<FApplyDiffuseIndirectDim>() == 2;
+			return Substrate::IsSubstrateEnabled() && PermutationVector.Get<FApplyDiffuseIndirectDim>();
 		}
 
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
@@ -583,7 +570,6 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 		EAmbientOcclusionMethod AmbientOcclusionMethod = EAmbientOcclusionMethod::Disabled;
 		EReflectionsMethod ReflectionsMethod = EReflectionsMethod::Disabled;
 		EReflectionsMethod ReflectionsMethodWater = EReflectionsMethod::Disabled;
-		IScreenSpaceDenoiser::EMode DiffuseIndirectDenoiser = IScreenSpaceDenoiser::EMode::Disabled;
 		bool bHasPlanarReflections = false;
 
 		if (ViewFamily.EngineShowFlags.Lighting)
@@ -596,32 +582,14 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 			{
 				DiffuseIndirectMethod = EDiffuseIndirectMethod::Lumen;
 			}
-			else if (ScreenSpaceRayTracing::IsScreenSpaceDiffuseIndirectSupported(View))
-			{
-				DiffuseIndirectMethod = EDiffuseIndirectMethod::SSGI;
-				DiffuseIndirectDenoiser = IScreenSpaceDenoiser::GetDenoiserMode(CVarDiffuseIndirectDenoiser);
-
-				static bool bHasWarnedSSGIDeprecated = false;
-				if (!bHasWarnedSSGIDeprecated)
-				{
-					bHasWarnedSSGIDeprecated = true;
-					UE_LOGF(LogRenderer, Warning, "Screen Space Global Illumination (SSGI) is deprecated (from 5.8) and will be removed in a future release. Please migrate to Lumen Global Illumination.");
-				}
-			}
 			else if (ShouldRenderPluginGlobalIllumination(View))
 			{
 				DiffuseIndirectMethod = EDiffuseIndirectMethod::Plugin;
-				DiffuseIndirectDenoiser = IScreenSpaceDenoiser::GetDenoiserMode(CVarDiffuseIndirectDenoiser);
 			}
 		
 			const bool bLumenWantsSSAO = DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && ShouldRenderAOWithLumenGI();
 
-			if (DiffuseIndirectMethod == EDiffuseIndirectMethod::SSGI)
-			{
-				AmbientOcclusionMethod = EAmbientOcclusionMethod::SSGI;
-				DiffuseIndirectDenoiser = IScreenSpaceDenoiser::GetDenoiserMode(CVarDiffuseIndirectDenoiser);
-			}
-			else if (DiffuseIndirectMethod == EDiffuseIndirectMethod::Disabled
+			if (DiffuseIndirectMethod == EDiffuseIndirectMethod::Disabled
 				|| DiffuseIndirectMethod == EDiffuseIndirectMethod::Plugin
 				|| (DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && bLumenWantsSSAO))
 			{
@@ -663,7 +631,6 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 		}
 
 		ViewPipelineState.Set(&FPerViewPipelineState::DiffuseIndirectMethod, DiffuseIndirectMethod);
-		ViewPipelineState.Set(&FPerViewPipelineState::DiffuseIndirectDenoiser, DiffuseIndirectDenoiser);
 		ViewPipelineState.Set(&FPerViewPipelineState::AmbientOcclusionMethod, AmbientOcclusionMethod);
 		ViewPipelineState.Set(&FPerViewPipelineState::ReflectionsMethod, ReflectionsMethod);
 		ViewPipelineState.Set(&FPerViewPipelineState::ReflectionsMethodWater, ReflectionsMethodWater);
@@ -816,19 +783,11 @@ void FDeferredShadingSceneRenderer::SetupCommonDiffuseIndirectParameters(
 {
 	using namespace HybridIndirectLighting;
 
-	const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
-
 	int32 DownscaleFactor = CVarDiffuseIndirectHalfRes.GetValueOnRenderThread() ? 2 : 1;
 
 	int32 RayCountPerPixel = FMath::Clamp(
 		int32(CVarDiffuseIndirectRayPerPixel.GetValueOnRenderThread()),
 		1, HybridIndirectLighting::kMaxRayPerPixel);
-
-	if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::SSGI)
-	{
-		// Standalone SSGI have the number of ray baked in the shader permutation.
-		RayCountPerPixel = ScreenSpaceRayTracing::GetSSGIRayCountPerTracingPixel();
-	}
 
 	FIntPoint RayStoragePerPixelVector;
 	{
@@ -1048,29 +1007,12 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			continue;
 		}
 
-		int32 DenoiseMode = CVarDiffuseIndirectDenoiser.GetValueOnRenderThread();
-
 		// Setup the common diffuse parameter for this view.
 		FCommonParameters CommonDiffuseParameters;
 		SetupCommonDiffuseIndirectParameters(GraphBuilder, SceneTextureParameters, View, /* out */ CommonDiffuseParameters);
 
-		// Update old ray tracing config for the denoiser.
-		IScreenSpaceDenoiser::FAmbientOcclusionRayTracingConfig RayTracingConfig;
-		{
-			RayTracingConfig.RayCountPerPixel = CommonDiffuseParameters.RayCountPerPixel;
-			RayTracingConfig.ResolutionFraction = 1.0f / float(CommonDiffuseParameters.DownscaleFactor);
-		}
-
-		ScreenSpaceRayTracing::FPrevSceneColorMip PrevSceneColorMip;
-		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::SSGI
-			&& View.PrevViewInfo.ScreenSpaceRayTracingInput.IsValid())
-		{
-			PrevSceneColorMip = ScreenSpaceRayTracing::ReducePrevSceneColorMip(GraphBuilder, SceneTextureParameters, View);
-		}
-
 		FSSDSignalTextures DenoiserOutputs;
 		IScreenSpaceDenoiser::FDiffuseIndirectInputs DenoiserInputs;
-		IScreenSpaceDenoiser::FDiffuseIndirectHarmonic DenoiserSphericalHarmonicInputs;
 		FLumenScreenSpaceBentNormalParameters ScreenBentNormalParameters;
 		FLumenUpsampleParameters LumenUpsampleParameters;
 		LumenUpsampleParameters.DownsampleFactor = 1;
@@ -1087,16 +1029,8 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 				RenderLumenRef(GraphBuilder, View, ViewIndex, SceneTextures, LumenRefFrameTemporaries, ERDGPassFlags::Compute);
 			}
 		}
-		else if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::SSGI)
-		{
-			RDG_EVENT_SCOPE(GraphBuilder, "SSGI %dx%d", CommonDiffuseParameters.TracingViewportSize.X, CommonDiffuseParameters.TracingViewportSize.Y);
-			DenoiserInputs = ScreenSpaceRayTracing::CastStandaloneDiffuseIndirectRays(
-				GraphBuilder, CommonDiffuseParameters, PrevSceneColorMip, View);
-		}
 		else if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
 		{
-			check(ViewPipelineState.DiffuseIndirectDenoiser == IScreenSpaceDenoiser::EMode::Disabled);
-
 			FLumenMeshSDFGridParameters MeshSDFGridParameters;
 			LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters;
 			const ELumenIndirectLightingSteps StepsLeft = AsyncLumenIndirectLightingOutputs.StepsLeft;
@@ -1245,35 +1179,10 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 		{
 			// NOP
 		}
-		else if (ViewPipelineState.DiffuseIndirectDenoiser == IScreenSpaceDenoiser::EMode::Disabled)
+		else
 		{
 			DenoiserOutputs.Textures[0] = DenoiserInputs.Color;
 			DenoiserOutputs.Textures[1] = SystemTextures.White;
-		}
-		else
-		{
-			const IScreenSpaceDenoiser* DefaultDenoiser = IScreenSpaceDenoiser::GetDefaultDenoiser();
-			const IScreenSpaceDenoiser* DenoiserToUse = 
-				ViewPipelineState.DiffuseIndirectDenoiser == IScreenSpaceDenoiser::EMode::DefaultDenoiser
-				? DefaultDenoiser : GScreenSpaceDenoiser;
-
-			RDG_EVENT_SCOPE(GraphBuilder, "%s%s(DiffuseIndirect) %dx%d",
-				DenoiserToUse != DefaultDenoiser ? TEXT("ThirdParty ") : TEXT(""),
-				DenoiserToUse->GetDebugName(),
-				View.ViewRect.Width(), View.ViewRect.Height());
-
-			if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::SSGI)
-			{
-				DenoiserOutputs = DenoiserToUse->DenoiseScreenSpaceDiffuseIndirect(
-					GraphBuilder,
-					View,
-					&View.PrevViewInfo,
-					SceneTextureParameters,
-					DenoiserInputs,
-					RayTracingConfig);
-
-				AmbientOcclusionMask = DenoiserOutputs.Textures[1];
-			}
 		}
 
 		bool bWritableAmbientOcclusionMask = true;
@@ -1289,10 +1198,6 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 				View,
 				SceneTextureParameters,
 				&AmbientOcclusionMask);
-		}
-		else if (ViewPipelineState.AmbientOcclusionMethod == EAmbientOcclusionMethod::SSGI)
-		{
-			check(AmbientOcclusionMask);
 		}
 		else if (ViewPipelineState.AmbientOcclusionMethod == EAmbientOcclusionMethod::SSAO)
 		{
@@ -1321,7 +1226,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			SceneTextures.ScreenSpaceAO = AmbientOcclusionMask;
 		}
 
-		if (HairStrands::HasViewHairStrandsData(View) && (ViewPipelineState.AmbientOcclusionMethod == EAmbientOcclusionMethod::SSGI || ViewPipelineState.AmbientOcclusionMethod == EAmbientOcclusionMethod::SSAO) && bWritableAmbientOcclusionMask)
+		if (HairStrands::HasViewHairStrandsData(View) && ViewPipelineState.AmbientOcclusionMethod == EAmbientOcclusionMethod::SSAO && bWritableAmbientOcclusionMask)
 		{
 			RenderHairStrandsAmbientOcclusion(
 				GraphBuilder,
@@ -1332,7 +1237,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 		// Applies diffuse indirect and ambient occlusion to the scene color.
         // TODO: Why are we disabling Metal SM5 here?
 		const bool bApplyDiffuseIndirect = (DenoiserOutputs.Textures[0] || AmbientOcclusionMask) 
-			&& (!bIsVisualizePass || ViewPipelineState.DiffuseIndirectDenoiser != IScreenSpaceDenoiser::EMode::Disabled || ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
+			&& (!bIsVisualizePass || ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
 			&& !(IsMetalPlatform(ShaderPlatform) && !IsMetalSM5Platform(ShaderPlatform) && !IsMetalSM6Platform(ShaderPlatform))
 			&& ViewPipelineState.DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenRef;
 
@@ -1503,14 +1408,13 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			FDiffuseIndirectCompositePS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<Substrate::FSubstrateTileType>(ESubstrateTileType::EComplex);
 
-			bool bUpscale = false;
 			bool bApplyAOToSceneColor = true;
 
 			if (DenoiserOutputs.Textures[0])
 			{
 				if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
 				{
-					PermutationVector.Set<FDiffuseIndirectCompositePS::FApplyDiffuseIndirectDim>(2);
+					PermutationVector.Set<FDiffuseIndirectCompositePS::FApplyDiffuseIndirectDim>(true);
 					PermutationVector.Set<FDiffuseIndirectCompositePS::FScreenBentNormalMode>(ScreenBentNormalParameters.ShortRangeAOMode);
 					PermutationVector.Set<FDiffuseIndirectCompositePS::FUpscaleLumenGIDim>(LumenUpsampleParameters.DownsampleFactor != 1);
 					PermutationVector.Set<FDiffuseIndirectCompositePS::FShortRangeGI>(ScreenBentNormalParameters.ShortRangeGITexture != nullptr);
@@ -1522,14 +1426,6 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 					DiffuseIndirectSampling = TEXT("ScreenProbeGather");
 					bApplyAOToSceneColor = false;
 				}
-				else
-				{
-					PermutationVector.Set<FDiffuseIndirectCompositePS::FApplyDiffuseIndirectDim>(1);
-					DiffuseIndirectSampling = TEXT("SSGI");
-					bUpscale = DenoiserOutputs.Textures[0]->Desc.Extent != SceneColorTexture->Desc.Extent;
-				}
-
-				PermutationVector.Set<FDiffuseIndirectCompositePS::FUpscaleSSGIDim>(bUpscale);
 			}
 
 			PermutationVector.Set<FDiffuseIndirectCompositePS::FEnableDualSrcBlending>(!bEnableCopyPass);
@@ -1543,7 +1439,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			FRHIBlendState* BlendState;
 			if (!bEnableCopyPass)
 			{
-				if (PermutationVector.Get<FDiffuseIndirectCompositePS::FApplyDiffuseIndirectDim>() > 0)
+				if (PermutationVector.Get<FDiffuseIndirectCompositePS::FApplyDiffuseIndirectDim>())
 				{
 					if (bApplyAOToSceneColor)
 					{
@@ -1585,7 +1481,6 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 				// only use depth bound optimization when diffuse indirect is disable
 				bool bUseDepthBounds = CVarDiffuseIndirectOffUseDepthBoundsAO.GetValueOnRenderThread() &&
-										!PermutationVector.Get<FDiffuseIndirectCompositePS::FUpscaleSSGIDim>() &&
 										AmbientOcclusionMask &&
 										ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Disabled;
 
@@ -1597,9 +1492,8 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME(
-						"DiffuseIndirectComposite(DiffuseIndirect=%s%s%s) %dx%d",
+						"DiffuseIndirectComposite(DiffuseIndirect=%s%s) %dx%d",
 						DiffuseIndirectSampling,
-						PermutationVector.Get<FDiffuseIndirectCompositePS::FUpscaleSSGIDim>() ? TEXT(" UpscaleDiffuseIndirect") : TEXT(""),
 						AmbientOcclusionMask ? TEXT(" ApplyAOToSceneColor") : TEXT(""),
 						View.ViewRect.Width(), View.ViewRect.Height()), 
 					PSParameters,
@@ -1661,9 +1555,8 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME(
-						"DiffuseIndirectComposite(%s%s%s)(%s) %dx%d",
+						"DiffuseIndirectComposite(%s%s)(%s) %dx%d",
 						DiffuseIndirectSampling,
-						PermutationVector.Get<FDiffuseIndirectCompositePS::FUpscaleSSGIDim>() ? TEXT(" UpscaleDiffuseIndirect") : TEXT(""),
 						AmbientOcclusionMask ? TEXT(" ApplyAOToSceneColor") : TEXT(""),
 						ToString(TileType),
 						View.ViewRect.Width(), View.ViewRect.Height()),

@@ -358,25 +358,6 @@ void DecodeMultiplexedSignalsFromFloat4(
 			OutSamples.Array[2].SceneColor.x = OutSamples.Array[2].SampleCount * RawSample[1].b;
 		#endif
 	}
-	else if (SignalBufferLayout == SIGNAL_BUFFER_LAYOUT_SSGI_INPUT)
-	{
-		OutSamples.Array[0].SampleCount = RawSample[0].a;
-		OutSamples.Array[0].MissCount = OutSamples.Array[0].SampleCount * RawSample[1].r;
-		OutSamples.Array[0].SceneColor.rgb = OutSamples.Array[0].SampleCount * RawSample[0].rgb;
-	}
-	else if (SignalBufferLayout == SIGNAL_BUFFER_LAYOUT_SSGI_HISTORY_R11G11B10)
-	{
-		if (bNormalizeSample)
-		{
-			OutSamples.Array[0].SampleCount = RawSample[1].g > 0.0 ? 1.0 : 0.0;
-		}
-		else
-		{
-			OutSamples.Array[0].SampleCount = RawSample[1].g * 64.0;
-		}
-		OutSamples.Array[0].MissCount = OutSamples.Array[0].SampleCount * RawSample[1].r;
-		OutSamples.Array[0].SceneColor.rgb = OutSamples.Array[0].SampleCount * RawSample[0].rgb;
-	}
 	#endif
 	#if COMPILE_SIGNAL_COLOR_ARRAY >= 2
 	else if (SignalBufferLayout == SIGNAL_BUFFER_LAYOUT_DIFFUSE_PROBE_HIERARCHY_INPUT)
@@ -658,15 +639,6 @@ void EncodeMultiplexedSignals(
 			OutRawSample[1].b = Sample[2].SceneColor.x * NormalizationFactor;
 		}
 		#endif
-	}
-	else if (SignalBufferLayout == SIGNAL_BUFFER_LAYOUT_SSGI_HISTORY_R11G11B10)
-	{
-		float NormalizationFactor = SafeRcp(Sample[0].SampleCount);
-
-		OutRawSample[0].rgb = ClampColorForEncoding(Sample[0].SceneColor * NormalizationFactor).rgb;
-		OutRawSample[1].g = saturate(Sample[0].SampleCount * rcp(64.0));
-		OutRawSample[1].r = Sample[0].MissCount * NormalizationFactor;
-		OutBufferCount = 2;
 	}
 	#endif
 	#if COMPILE_SIGNAL_COLOR_ARRAY >= 2

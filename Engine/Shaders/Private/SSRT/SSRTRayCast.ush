@@ -9,13 +9,11 @@
 #define SSRT_TILE_RES_DIVISOR 8
 #define SSRT_DIRECTIONALITY_DIVISION 8
 
-#ifndef IS_SSGI_SHADER
-#define IS_SSGI_SHADER 0
+#ifndef IS_SHORT_RANGE_AO_SHADER
+#define IS_SHORT_RANGE_AO_SHADER 0
 #endif
 
 #include "../Common.ush"	
-
-#define SSGI_TRACE_CONE 0
 
 
 #ifndef DEBUG_SSRT
@@ -158,7 +156,7 @@ FSSRTRay InitScreenSpaceRay(
 	Ray.RayStepScreen *= GetStepScreenFactorToClipAtScreenEdge(RayStartScreen.xy, Ray.RayStepScreen.xy);
 
 	// TODO
-	#if IS_SSGI_SHADER
+	#if IS_SHORT_RANGE_AO_SHADER
 		Ray.CompareTolerance = max(abs(Ray.RayStepScreen.z), (RayStartScreen.z - RayDepthScreen.z) * 2);
 	#else
 		Ray.CompareTolerance = max(abs(Ray.RayStepScreen.z), (RayStartScreen.z - RayDepthScreen.z) * 4);
@@ -285,9 +283,6 @@ void CastScreenSpaceRay(
 
 	RayStepUVz *= Step;
 	float3 RayUVz = RayStartUVz + RayStepUVz * StepOffset;
-	#if IS_SSGI_SHADER && SSGI_TRACE_CONE
-		RayUVz = RayStartUVz;
-	#endif
 	
 	#if DEBUG_SSRT
 	{
@@ -299,18 +294,6 @@ void CastScreenSpaceRay(
 	float4 MultipleSampleDepthDiff;
 	bool4 bMultipleSampleHit; // TODO: Might consumes VGPRS if bug in compiler.
 	
-	#if IS_SSGI_SHADER && SSGI_TRACE_CONE
-		const float ConeAngle = PI / 4;
-		const float d = 1;
-		const float r = d * sin(0.5 * ConeAngle);
-		const float Exp = 1.6; //(d + r) / (d - r);
-		const float ExpLog2 = log2(Exp);
-		const float MaxPower = exp2(log2(Exp) * (NumSteps + 1.0)) - 0.9;
-
-		{
-			//Level = 2;
-		}
-	#endif
 
 	// Compute the maximum of iteration.
 	uint MaxIteration = NumSteps;
@@ -389,30 +372,6 @@ void CastScreenSpaceRay(
 		float4 SamplesMip;
 
 		// Compute the sample coordinates.
-		#if IS_SSGI_SHADER && SSGI_TRACE_CONE
-		{
-			UNROLL_N(SSRT_SAMPLE_BATCH_SIZE)
-			for (uint j = 0; j < SSRT_SAMPLE_BATCH_SIZE; j++)
-			{
-				float S = float(i + j) + StepOffset;
-
-				float NormalizedPower = (exp2(ExpLog2 * S) - 0.9) / MaxPower;
-
-				float Offset = NormalizedPower * NumSteps;
-
-				SamplesUV[j] = RayUVz.xy + Offset * RayStepUVz.xy;
-				SamplesZ[j] = RayUVz.z + Offset * RayStepUVz.z;
-			}
-		
-			SamplesMip.xy = Level;
-			Level += (8.0 / NumSteps) * Roughness;
-			//Level += 2.0 * ExpLog2;
-		
-			SamplesMip.zw = Level;
-			Level += (8.0 / NumSteps) * Roughness;
-			//Level += 2.0 * ExpLog2;
-		}
-		#else
 		{
 			UNROLL_N(SSRT_SAMPLE_BATCH_SIZE)
 			for (uint j = 0; j < SSRT_SAMPLE_BATCH_SIZE; j++)
@@ -427,7 +386,6 @@ void CastScreenSpaceRay(
 			SamplesMip.zw = Level;
 			Level += (8.0 / NumSteps) * Roughness;
 		}
-		#endif
 
 		// Sample the scene depth.
 		float4 SampleDepth;
@@ -472,33 +430,13 @@ void CastScreenSpaceRay(
 		}
 
 		LastDiff = MultipleSampleDepthDiff.w;
-
-		//#if !SSGI_TRACE_CONE
-		//	RayUVz += SSRT_SAMPLE_BATCH_SIZE * RayStepUVz;
-		//#endif
 	} // for( uint i = 0; i < NumSteps; i += 4 )
 	
 	// Compute the output coordinates.
 	BRANCH
 	if (bFoundHit)
     {
-		#if IS_SSGI_SHADER && SSGI_TRACE_CONE
-		{
-			// If hit set to intersect time. If missed set to beyond end of ray
-            float4 HitTime = bMultipleSampleHit ? float4(0, 1, 2, 3) : 4;
-
-			// Take closest hit
-            float Time1 = min(min3(HitTime.x, HitTime.y, HitTime.z), HitTime.w);
-		
-			float S = float(i + Time1) + StepOffset;
-
-			float NormalizedPower = (exp2(log2(Exp) * S) - 0.9) / MaxPower;
-
-			float Offset = NormalizedPower * NumSteps;
-
-            OutHitUVz = RayUVz + RayStepUVz * Offset;
-		}
-		#elif IS_SSGI_SHADER
+		#if IS_SHORT_RANGE_AO_SHADER
 		{
 			// If hit set to intersect time. If missed set to beyond end of ray
             float4 HitTime = select(bMultipleSampleHit, float4(1, 2, 3, 4), 5.0);
@@ -637,7 +575,7 @@ bool RayCast(
 	out float3 OutHitUVz,
 	out float Level)
 {
-	#if IS_SSGI_SHADER
+	#if IS_SHORT_RANGE_AO_SHADER
 		float SlopeCompareToleranceScale = 2.0f;
 	#else
 		float SlopeCompareToleranceScale = 4.0f;

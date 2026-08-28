@@ -459,9 +459,6 @@ namespace EDynamicGlobalIlluminationMethod
 		/** Use Lumen Global Illumination for all lights, emissive materials casting light and SkyLight Occlusion.  Requires 'Generate Mesh Distance Fields' enabled for Software Ray Tracing and 'Support Hardware Ray Tracing' enabled for Hardware Ray Tracing. */
 		Lumen,
 
-		/** Standalone Screen Space Global Illumination.  Low cost, but limited by screen space information. */
-		ScreenSpace UMETA(DisplayName="Screen Space (Deprecated)"),
-
 		/** Use a plugin for Global Illumination */
 		Plugin UMETA(DisplayName="Plugin"),
 	};

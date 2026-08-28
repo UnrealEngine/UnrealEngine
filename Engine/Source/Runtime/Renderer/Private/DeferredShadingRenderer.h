@@ -398,7 +398,6 @@ private:
 	struct FPerViewPipelineState
 	{
 		EDiffuseIndirectMethod DiffuseIndirectMethod;
-		IScreenSpaceDenoiser::EMode DiffuseIndirectDenoiser;
 
 		// Method to use for ambient occlusion.
 		EAmbientOcclusionMethod AmbientOcclusionMethod;

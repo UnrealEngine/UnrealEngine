@@ -9,7 +9,7 @@
 #include "../ShadingModelsSampling.ush"
 #include "../SceneTextureParameters.ush"
 #include "../HZB.ush"
-#define IS_SSGI_SHADER 1
+#define IS_SHORT_RANGE_AO_SHADER 1
 #include "LumenScreenTracing.ush"
 #include "LumenHairTracing.ush"
 #include "LumenScreenProbeCommon.ush"

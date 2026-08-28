@@ -382,12 +382,11 @@ bool FDeferredShadingSceneRenderer::ShouldRenderVelocities() const
 		bool bRayTracing = IsRayTracingEnabled() && View.IsRayTracingAllowedForView();
 		bool bDenoise = bRayTracing;
 
-		bool bSSGI = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::SSGI;
 		bool bLumen = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
 		
 		bool bDistortion = ShouldRenderDistortion();
 
-		bNeedsVelocity |= bVisualizeMotionblur || bMotionBlur || bTemporalAA || bDistanceFieldAO || bSSRTemporal || bDenoise || bSSGI || bLumen || bDistortion;
+		bNeedsVelocity |= bVisualizeMotionblur || bMotionBlur || bTemporalAA || bDistanceFieldAO || bSSRTemporal || bDenoise || bLumen || bDistortion;
 	}
 
 	return bNeedsVelocity;

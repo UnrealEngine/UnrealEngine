@@ -12,7 +12,7 @@
 #include "LumenFloatQuantization.ush"
 #include "LumenVisualizeTraces.ush"
 
-#define IS_SSGI_SHADER 0
+#define IS_SHORT_RANGE_AO_SHADER 0
 #include "../SHCommon.ush"
 #include "LumenScreenTracing.ush"
 #include "LumenHairTracing.ush"

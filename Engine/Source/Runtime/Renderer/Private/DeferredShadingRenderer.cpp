@@ -1413,7 +1413,6 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 
 		// Commit HZB state
 		{
-			const bool bHasSSGI = ViewPipelineState[&FPerViewPipelineState::DiffuseIndirectMethod] == EDiffuseIndirectMethod::SSGI;
 			const bool bUseLumen = ViewPipelineState[&FPerViewPipelineState::DiffuseIndirectMethod] == EDiffuseIndirectMethod::Lumen 
 				|| ViewPipelineState[&FPerViewPipelineState::ReflectionsMethod] == EReflectionsMethod::Lumen;
 
@@ -1430,11 +1429,10 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 				FamilyPipelineState[&FFamilyPipelineState::bNanite] ||
 				ViewPipelineState[&FPerViewPipelineState::AmbientOcclusionMethod] == EAmbientOcclusionMethod::SSAO ||
 				ViewPipelineState[&FPerViewPipelineState::ReflectionsMethod] == EReflectionsMethod::SSR ||
-				bHasSSGI || bUseLumen);
+				bUseLumen);
 
 			ViewPipelineState.Set(&FPerViewPipelineState::bClosestHZB, 
-				bHasSSGI 
-				|| bLumenNeedsClosestHZB 
+				bLumenNeedsClosestHZB 
 				|| bHasFirstPersonSelfShadow 
 				|| MegaLights::IsUsingClosestHZB(ViewFamily)
 				|| LumenRef::IsUsingClosestHZB(ViewFamily));
@@ -4334,8 +4332,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		{
 			const FViewInfo& View = Views[ViewIndex];
 
-			if (((View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::ScreenSpace && ScreenSpaceRayTracing::ShouldKeepBleedFreeSceneColor(View))
-				|| GetViewPipelineState(View).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
+			if ((GetViewPipelineState(View).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
 				|| GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen)
 				&& !View.bStatePrevViewInfoIsReadOnly)
 			{

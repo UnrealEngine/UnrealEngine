@@ -165,14 +165,6 @@ enum class ECompressedMetadataLayout
 	// The signal denoiser use directly depth buffer and gbuffer.
 	Disabled,
 
-	// Compress scene depth and world space normal into same render target.
-	DepthAndNormal,
-
-	// Compress scene depth and view space normal into same render target The advantage of having the normal
-	// in the view space is to use much faster ScreenToView than ScreenToTranslatedWorld. But doesn't
-	// support history bilateral rejection.
-	DepthAndViewNormal,
-
 	// Scene depth and shading model ID are in separate render target.
 	FedDepthAndShadingModelID,
 
@@ -200,9 +192,6 @@ enum class ESignalProcessing
 	// Denoise first bounce diffuse as sperical harmonic
 	DiffuseSphericalHarmonic,
 
-	// Denoise SSGI.
-	ScreenSpaceDiffuseIndirect,
-
 	// Denoise diffuse indirect hierarchy.
 	IndirectProbeHierarchy,
 
@@ -227,7 +216,6 @@ static bool UsesConstantPixelDensityPassLayout(ESignalProcessing SignalProcessin
 		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseSphericalHarmonic ||
-		SignalProcessing == ESignalProcessing::ScreenSpaceDiffuseIndirect ||
 		SignalProcessing == ESignalProcessing::IndirectProbeHierarchy);
 }
 
@@ -288,20 +276,6 @@ static bool SignalUsesFinalConvolution(ESignalProcessing SignalProcessing)
 		SignalProcessing == ESignalProcessing::ShadowVisibilityMask);
 }
 
-/** Returns what meta data compression should be used when denoising a signal. */
-static ECompressedMetadataLayout GetSignalCompressedMetadata(ESignalProcessing SignalProcessing)
-{
-	if (SignalProcessing == ESignalProcessing::ScreenSpaceDiffuseIndirect)
-	{
-		return ECompressedMetadataLayout::DepthAndViewNormal;
-	}
-	else if (SignalProcessing == ESignalProcessing::IndirectProbeHierarchy)
-	{
-		return ECompressedMetadataLayout::FedDepthAndShadingModelID;
-	}
-	return ECompressedMetadataLayout::Disabled;
-}
-
 /** Returns the number of signal that might be batched at the same time. */
 static int32 SignalMaxBatchSize(ESignalProcessing SignalProcessing)
 {
@@ -316,7 +290,6 @@ static int32 SignalMaxBatchSize(ESignalProcessing SignalProcessing)
 		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseSphericalHarmonic ||
-		SignalProcessing == ESignalProcessing::ScreenSpaceDiffuseIndirect ||
 		SignalProcessing == ESignalProcessing::IndirectProbeHierarchy)
 	{
 		return 1;
@@ -342,7 +315,6 @@ static bool SignalSupportMultiSPP(ESignalProcessing SignalProcessing)
 		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseSphericalHarmonic ||
-		SignalProcessing == ESignalProcessing::ScreenSpaceDiffuseIndirect ||
 		SignalProcessing == ESignalProcessing::IndirectProbeHierarchy);
 }
 
@@ -396,12 +368,6 @@ const TCHAR* const kInjestResourceNames[] = {
 	nullptr,
 	nullptr,
 
-	// ScreenSpaceDiffuseIndirect
-	nullptr,
-	nullptr,
-	nullptr,
-	nullptr,
-
 	// IndirectProbeHierarchy
 	nullptr,
 	nullptr,
@@ -445,12 +411,6 @@ const TCHAR* const kReduceResourceNames[] = {
 	TEXT("DiffuseHarmonicReduce1"),
 	TEXT("DiffuseHarmonicReduce2"),
 	TEXT("DiffuseHarmonicReduce3"),
-
-	// ScreenSpaceDiffuseIndirect
-	nullptr,
-	nullptr,
-	nullptr,
-	nullptr,
 
 	// IndirectProbeHierarchy
 	nullptr,
@@ -496,12 +456,6 @@ const TCHAR* const kReconstructionResourceNames[] = {
 	TEXT("DiffuseHarmonicReconstruction2"),
 	TEXT("DiffuseHarmonicReconstruction3"),
 
-	// ScreenSpaceDiffuseIndirect
-	TEXT("SSGI.Denoiser.Reconstruction0"),
-	TEXT("SSGI.Denoiser.Reconstruction1"),
-	nullptr,
-	nullptr,
-
 	// IndirectProbeHierarchy
 	nullptr,
 	nullptr,
@@ -541,12 +495,6 @@ const TCHAR* const kPreConvolutionResourceNames[] = {
 	nullptr,
 
 	// DiffuseSphericalHarmonic
-	nullptr,
-	nullptr,
-	nullptr,
-	nullptr,
-
-	// ScreenSpaceDiffuseIndirect
 	nullptr,
 	nullptr,
 	nullptr,
@@ -596,12 +544,6 @@ const TCHAR* const kRejectionPreConvolutionResourceNames[] = {
 	nullptr,
 	nullptr,
 
-	// ScreenSpaceDiffuseIndirect
-	nullptr,
-	nullptr,
-	nullptr,
-	nullptr,
-
 	// IndirectProbeHierarchy
 	nullptr,
 	nullptr,
@@ -646,12 +588,6 @@ const TCHAR* const kTemporalAccumulationResourceNames[] = {
 	TEXT("DiffuseHarmonicTemporalAccumulation2"),
 	TEXT("DiffuseHarmonicTemporalAccumulation3"),
 
-	// ScreenSpaceDiffuseIndirect
-	TEXT("SSGI.Denoiser.TemporalAccumulation0"),
-	TEXT("SSGI.Denoiser.TemporalAccumulation1"),
-	nullptr,
-	nullptr,
-
 	// IndirectProbeHierarchy
 	TEXT("ProbeHierarchy.TemporalAccumulation0"),
 	TEXT("ProbeHierarchy.TemporalAccumulation1"),
@@ -691,12 +627,6 @@ const TCHAR* const kHistoryConvolutionResourceNames[] = {
 	nullptr,
 
 	// DiffuseSphericalHarmonic
-	nullptr,
-	nullptr,
-	nullptr,
-	nullptr,
-
-	// ScreenSpaceDiffuseIndirect
 	nullptr,
 	nullptr,
 	nullptr,
@@ -746,12 +676,6 @@ const TCHAR* const kDenoiserOutputResourceNames[] = {
 	nullptr,
 	nullptr,
 
-	// ScreenSpaceDiffuseIndirect
-	nullptr,
-	nullptr,
-	nullptr,
-	nullptr,
-
 	// IndirectProbeHierarchy
 	nullptr,
 	nullptr,
@@ -775,11 +699,7 @@ static bool ShouldCompileSignalPipeline(ESignalProcessing SignalProcessing, ESha
 		return false;
 	}
 
-	if (SignalProcessing == ESignalProcessing::ScreenSpaceDiffuseIndirect)
-	{
-		return FDataDrivenShaderPlatformInfo::GetCompileSignalProcessingPipeline(Platform) || FDataDrivenShaderPlatformInfo::GetSupportsSSDIndirect(Platform);
-	}
-	else if (SignalProcessing == ESignalProcessing::Reflections)
+	if (SignalProcessing == ESignalProcessing::Reflections)
 	{
 		return RHISupportsRayTracingShaders(Platform);
 	}
@@ -906,38 +826,6 @@ FSSDSignalUAVs CreateMultiplexedUAVs(FRDGBuilder& GraphBuilder, const FSSDSignal
 	}
 	return UAVs;
 }
-
-class FSSDCompressMetadataCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FSSDCompressMetadataCS);
-	SHADER_USE_PARAMETER_STRUCT(FSSDCompressMetadataCS, FGlobalShader);
-
-	class FMetadataLayoutDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_METADATA_LAYOUT", ECompressedMetadataLayout);
-	using FPermutationDomain = TShaderPermutationDomain<FMetadataLayoutDim>;
-
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FMetadataLayoutDim>() == ECompressedMetadataLayout::Disabled)
-		{
-			return false;
-		}
-
-		// Precomputed by denoiser caller.
-		if (PermutationVector.Get<FMetadataLayoutDim>() == ECompressedMetadataLayout::FedDepthAndShadingModelID)
-		{
-			return false;
-		}
-
-		return ShouldCompileSignalPipeline(ESignalProcessing::ScreenSpaceDiffuseIndirect, Parameters.Platform);
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FSSDCommonParameters, CommonParameters)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<uint>, CompressedMetadataOutput, [kCompressedMetadataTextures])
-	END_SHADER_PARAMETER_STRUCT()
-};
 
 class FSSDInjestCS : public FGlobalShader
 {
@@ -1249,7 +1137,6 @@ class FSSDComposeHarmonicsCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-IMPLEMENT_GLOBAL_SHADER(FSSDCompressMetadataCS, "/Engine/Private/ScreenSpaceDenoise/SSDCompressMetadata.usf", "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FSSDInjestCS, "/Engine/Private/ScreenSpaceDenoise/SSDInjest.usf", "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FSSDSpatialAccumulationCS, "/Engine/Private/ScreenSpaceDenoise/SSDSpatialAccumulation.usf", "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FSSDTemporalAccumulationCS, "/Engine/Private/ScreenSpaceDenoise/SSDTemporalAccumulation.usf", "MainCS", SF_Compute);
@@ -1264,12 +1151,9 @@ struct FViewInfoPooledRenderTargets
 	TRefCountPtr<IPooledRenderTarget> PrevDepthBuffer;
 	TRefCountPtr<IPooledRenderTarget> PrevGBufferA;
 	TRefCountPtr<IPooledRenderTarget> PrevGBufferB;
-	TRefCountPtr<IPooledRenderTarget> PrevCompressedDepthViewNormal;
-
 	TRefCountPtr<IPooledRenderTarget>* NextDepthBuffer;
 	TRefCountPtr<IPooledRenderTarget>* NextGBufferA;
 	TRefCountPtr<IPooledRenderTarget>* NextGBufferB;
-	TRefCountPtr<IPooledRenderTarget>* NextCompressedDepthViewNormal;
 };
 
 void SetupSceneViewInfoPooledRenderTargets(
@@ -1282,12 +1166,9 @@ void SetupSceneViewInfoPooledRenderTargets(
 	OutViewInfoPooledRenderTargets->PrevDepthBuffer = PrevViewInfo.DepthBuffer;
 	OutViewInfoPooledRenderTargets->PrevGBufferA = PrevViewInfo.GBufferA;
 	OutViewInfoPooledRenderTargets->PrevGBufferB = PrevViewInfo.GBufferB;
-	OutViewInfoPooledRenderTargets->PrevCompressedDepthViewNormal = PrevViewInfo.CompressedDepthViewNormal;
-
 	OutViewInfoPooledRenderTargets->NextDepthBuffer = &PrevFrameViewInfo.DepthBuffer;
 	OutViewInfoPooledRenderTargets->NextGBufferA = &PrevFrameViewInfo.GBufferA;
 	OutViewInfoPooledRenderTargets->NextGBufferB = &PrevFrameViewInfo.GBufferB;
-	OutViewInfoPooledRenderTargets->NextCompressedDepthViewNormal = &PrevFrameViewInfo.CompressedDepthViewNormal;
 }
 
 void Denoiser::SetupCommonShaderParameters(
@@ -1521,18 +1402,6 @@ static void DenoiseSignalAtConstantPixelDensity(
 			HistoryTextureCountPerSignal = 2;
 			bHasReconstructionLayoutDifferentFromHistory = false;
 		}
-		else if (Settings.SignalProcessing == ESignalProcessing::ScreenSpaceDiffuseIndirect)
-		{
-			ReconstructionDescs[0].Format = PF_FloatR11G11B10;
-			HistoryDescs[0].Format = PF_FloatR11G11B10;
-			ReconstructionDescs[1].Format = PF_R8G8;
-			ReconstructionTextureCount = 2;
-
-			
-			HistoryDescs[1].Format = PF_R8G8;
-			HistoryTextureCountPerSignal = 2;
-			bHasReconstructionLayoutDifferentFromHistory = false;
-		}
 		else if (Settings.SignalProcessing == ESignalProcessing::IndirectProbeHierarchy)
 		{
 			ReconstructionDescs[0].Format = PF_FloatR11G11B10;
@@ -1565,7 +1434,9 @@ static void DenoiseSignalAtConstantPixelDensity(
 
 	check(HistoryTextureCount <= kMaxBufferProcessingCount);
 
-	ECompressedMetadataLayout CompressedMetadataLayout = GetSignalCompressedMetadata(Settings.SignalProcessing);
+	const ECompressedMetadataLayout CompressedMetadataLayout = Settings.SignalProcessing == ESignalProcessing::IndirectProbeHierarchy
+		? ECompressedMetadataLayout::FedDepthAndShadingModelID
+		: ECompressedMetadataLayout::Disabled;
 
 	// Setup common shader parameters.
 	TArray<FSSDCommonParameters, TInlineAllocator<6>> CommonParametersByView;
@@ -1654,43 +1525,6 @@ static void DenoiseSignalAtConstantPixelDensity(
 
 			CommonParameters.CompressedMetadata[0] = Settings.CompressedDepthTexture;
 			CommonParameters.CompressedMetadata[1] = Settings.CompressedShadingModelTexture;
-		}
-		else if (CompressedMetadataLayout != ECompressedMetadataLayout::Disabled)
-		{
-			if (CompressedMetadataLayout == ECompressedMetadataLayout::DepthAndNormal ||
-				CompressedMetadataLayout == ECompressedMetadataLayout::DepthAndViewNormal)
-			{
-				FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
-					BufferExtent,
-					PF_R32_UINT,
-					FClearValueBinding::Black,
-					TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV);
-
-				CommonParameters.CompressedMetadata[0] = GraphBuilder.CreateTexture(Desc, TEXT("DenoiserMetadata0"));
-				CommonParameters.CompressedMetadata[1] = nullptr;
-
-				CommonParameters.CompressedMetadata[0]->EncloseVisualizeExtent(ViewSettings.Viewport.Max);
-			}
-			else
-			{
-				check(0);
-			}
-
-			FSSDCompressMetadataCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FSSDCompressMetadataCS::FMetadataLayoutDim>(CompressedMetadataLayout);
-
-			FSSDCompressMetadataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSDCompressMetadataCS::FParameters>();
-			PassParameters->CommonParameters = CommonParameters;
-			for (int32 i = 0; i < kCompressedMetadataTextures; i++)
-				PassParameters->CompressedMetadataOutput[i] = CommonParameters.CompressedMetadata[i] ? GraphBuilder.CreateUAV(CommonParameters.CompressedMetadata[i]) : nullptr;
-
-			TShaderMapRef<FSSDCompressMetadataCS> ComputeShader(View.ShaderMap, PermutationVector);
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("SSD CompressMetadata %dx%d", ViewSettings.Viewport.Width(), ViewSettings.Viewport.Height()),
-				ComputeShader,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCount(ViewSettings.Viewport.Size(), FComputeShaderUtils::kGolden2DGroupSize));
 		}
 	}
 
@@ -1969,14 +1803,7 @@ static void DenoiseSignalAtConstantPixelDensity(
 
 			// The first view state's temporal render targets are used for all views in split screen
 			bool bGlobalCameraCut = !Views[0].PrevViewInfo.DepthBuffer.IsValid();
-			if (CompressedMetadataLayout == ECompressedMetadataLayout::DepthAndViewNormal)
-			{
-				PassParameters->PrevCompressedMetadata[0] = ViewInfoPooledRenderTargets.PrevCompressedDepthViewNormal
-					? GraphBuilder.RegisterExternalTexture(ViewInfoPooledRenderTargets.PrevCompressedDepthViewNormal)
-					: GSystemTextures.GetZeroUIntDummy(GraphBuilder);
-				bGlobalCameraCut = !Views[0].PrevViewInfo.CompressedDepthViewNormal.IsValid();
-			}
-			else if (CompressedMetadataLayout == ECompressedMetadataLayout::FedDepthAndShadingModelID)
+			if (CompressedMetadataLayout == ECompressedMetadataLayout::FedDepthAndShadingModelID)
 			{
 				PassParameters->PrevCompressedMetadata[0] = RegisterExternalTextureWithFallback(
 					GraphBuilder, Views[0].PrevViewInfo.CompressedOpaqueDepth, GSystemTextures.BlackDummy);
@@ -2225,14 +2052,7 @@ static void DenoiseSignalAtConstantPixelDensity(
 			{
 				TRefCountPtr<IPooledRenderTarget>* Dest = nullptr;
 
-				if (CompressedMetadataLayout == ECompressedMetadataLayout::DepthAndViewNormal)
-				{
-					if (i == 0)
-					{
-						Dest = ViewInfoPooledRenderTargets.NextCompressedDepthViewNormal;
-					}
-				}
-				else if (CompressedMetadataLayout == ECompressedMetadataLayout::FedDepthAndShadingModelID)
+				if (CompressedMetadataLayout == ECompressedMetadataLayout::FedDepthAndShadingModelID)
 				{
 					if (i == 0)
 					{
@@ -2946,55 +2766,6 @@ public:
 
 		return SignalOutput;
 	}
-
-	bool SupportsScreenSpaceDiffuseIndirectDenoiser(EShaderPlatform Platform) const override
-	{
-		return ShouldCompileSignalPipeline(ESignalProcessing::ScreenSpaceDiffuseIndirect, Platform);
-	}
-
-	FSSDSignalTextures DenoiseScreenSpaceDiffuseIndirect(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		FPreviousViewInfo* PreviousViewInfos,
-		const FSceneTextureParameters& SceneTextures,
-		const FDiffuseIndirectInputs& Inputs,
-		const FAmbientOcclusionRayTracingConfig Config) const override
-	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseScreenSpaceDiffuseIndirect");
-
-		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
-		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
-
-		FSSDSignalTextures InputSignal;
-		InputSignal.Textures[0] = Inputs.Color;
-		InputSignal.Textures[1] = Inputs.AmbientOcclusionMask;
-
-		FSSDConstantPixelDensitySettings Settings;
-		FSSDConstantPixelDensityViewSettings ViewSettings;
-		ViewSettings.FullResViewport = View.ViewRect;
-		Settings.SignalProcessing = ESignalProcessing::ScreenSpaceDiffuseIndirect;
-		Settings.InputResolutionFraction = Config.ResolutionFraction;
-		Settings.DenoisingResolutionFraction = Config.ResolutionFraction;
-		Settings.ReconstructionSamples = 8;
-		Settings.bUseTemporalAccumulation = CVarGITemporalAccumulation.GetValueOnRenderThread() != 0;
-		Settings.MaxInputSPP = Config.RayCountPerPixel;
-		Settings.ViewSettingsArray = TArrayView<FSSDConstantPixelDensityViewSettings>(&ViewSettings, 1);
-
-		TStaticArray<FScreenSpaceDenoiserHistory*, IScreenSpaceDenoiser::kMaxBatchSize> PrevHistories;
-		TStaticArray<FScreenSpaceDenoiserHistory*, IScreenSpaceDenoiser::kMaxBatchSize> NewHistories;
-		PrevHistories[0] = &PreviousViewInfos->DiffuseIndirectHistory;
-		NewHistories[0] = View.ViewState ? &View.ViewState->PrevFrameViewInfo.DiffuseIndirectHistory : nullptr;
-
-		FSSDSignalTextures SignalOutput;
-		DenoiseSignalAtConstantPixelDensity(
-			GraphBuilder, TConstArrayView<FViewInfo>(&View, 1), SceneTextures, ViewInfoPooledRenderTargets,
-			InputSignal, Settings,
-			PrevHistories,
-			NewHistories,
-			&SignalOutput);
-
-		return SignalOutput;
-	}
 }; // class FDefaultScreenSpaceDenoiser
 
 // static
@@ -3045,21 +2816,6 @@ const IScreenSpaceDenoiser* IScreenSpaceDenoiser::GetDefaultDenoiser()
 int GetReflectionsDenoiserMode()
 {
 	return CVarUseReflectionDenoiser.GetValueOnRenderThread();
-}
-
-// static
-IScreenSpaceDenoiser::EMode IScreenSpaceDenoiser::GetDenoiserMode(const TAutoConsoleVariable<int32>& CVar)
-{
-	int32 CVarSettings = CVar.GetValueOnRenderThread();
-	if (CVarSettings == 0)
-	{
-		return EMode::Disabled;
-	}
-	else if (CVarSettings == 1 || GScreenSpaceDenoiser == GetDefaultDenoiser())
-	{
-		return EMode::DefaultDenoiser;
-	}
-	return EMode::ThirdPartyDenoiser;
 }
 
 IScreenSpaceDenoiser::FDiffuseIndirectOutputs IScreenSpaceDenoiser::DenoiseSkyLight(
