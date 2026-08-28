@@ -17,6 +17,13 @@ struct FMassExecutionContext;
 
 namespace UE::Mass
 {
+	/** Whether Execute_GetEventRef waits for worker-thread processors and the command flush before returning. */
+	enum class EBlockMainThread : uint8
+	{
+		No,
+		Yes
+	};
+
 	struct FProcessingQueue
 	{
 	public:
@@ -36,20 +43,36 @@ namespace UE::Mass
 		void MarkProcessorListDirty() { bProcessorListDirty = true; }
 
 		/**
-		 * Immediately execute the processors in the queue.
-		 * Blocks the calling thread until completion.
+		 * Immediately executes the queue's processors, blocking the calling thread until completion.
+		 * The optional notification callbacks fire on the calling thread before this returns.
 		 */
-		UE_API void Execute(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification);
+		UE_API void Execute(FProcessingContext&& ProcessingContext, ENamedThreads::Type CurrentThread
+			, const TFunction<void()>& OnDoneNotification = {}, const TFunction<void()>& OnPreCommandFlushNotification = {});
+
+		UE_DEPRECATED(6.0, "Use the Execute overload taking CurrentThread before the notification callbacks.")
+		void Execute(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification)
+		{
+			Execute(MoveTemp(ProcessingContext), CurrentThread, OnDoneNotification, OnPreCommandFlushNotification);
+		}
 
 		/**
-		 * Immediately execute the processors in the queue. Blocks until the game-thread processors are done either
-		 * way. With bBlockMainThread true it also waits for the ones on worker threads and flushes commands before
-		 * returning.
-		 *
-		 * Returns a graph event the caller can chain on.
+		 * Immediately executes the queue's processors and returns a graph event the caller can chain on.
+		 * Game-thread processors always complete before this returns; EBlockMainThread::Yes additionally waits for
+		 * the worker-thread processors and the command flush, while No leaves those to a deferred cleanup task.
+		 * The optional notification callbacks fire once all processors are done: with Yes on the calling thread
+		 * before this returns, with No on the game thread from the cleanup task. Builds without MASS_DO_PARALLEL
+		 * always fire them on the calling thread.
 		 */
-		UE_API FGraphEventRef Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread
-			, TFunction<void()> OnPreCommandFlushNotification, bool bBlockMainThread);
+		UE_API FGraphEventRef Execute_GetEventRef(FProcessingContext&& ProcessingContext, ENamedThreads::Type CurrentThread, EBlockMainThread BlockMainThread
+			, TFunction<void()> OnDoneNotification = {}, TFunction<void()> OnPreCommandFlushNotification = {});
+
+		UE_DEPRECATED(6.0, "Use the Execute_GetEventRef overload taking CurrentThread and EBlockMainThread before the notification callbacks.")
+		FGraphEventRef Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread
+			, TFunction<void()> OnPreCommandFlushNotification, bool bBlockMainThread)
+		{
+			return Execute_GetEventRef(MoveTemp(ProcessingContext), CurrentThread, bBlockMainThread ? EBlockMainThread::Yes : EBlockMainThread::No
+				, MoveTemp(OnDoneNotification), MoveTemp(OnPreCommandFlushNotification));
+		}
 
 		/**  Resolve dependencies and build the contention matrices for the current processor list */
 		UE_API void InitQueue();

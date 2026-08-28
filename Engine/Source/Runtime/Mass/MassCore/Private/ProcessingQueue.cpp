@@ -99,14 +99,16 @@ namespace UE::Mass
 		InitQueue();
 	}
 
-	void FProcessingQueue::Execute(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification)
+	void FProcessingQueue::Execute(FProcessingContext&& ProcessingContext, ENamedThreads::Type CurrentThread
+		, const TFunction<void()>& OnDoneNotification, const TFunction<void()>& OnPreCommandFlushNotification)
 	{
-		Execute_GetEventRef(MoveTemp(ProcessingContext), OnDoneNotification, CurrentThread, OnPreCommandFlushNotification, /*bBlockMainThread=*/true);
+		Execute_GetEventRef(MoveTemp(ProcessingContext), CurrentThread, EBlockMainThread::Yes, OnDoneNotification, OnPreCommandFlushNotification);
 	}
 
-	FGraphEventRef FProcessingQueue::Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread
-		, TFunction<void()> OnPreCommandFlushNotification, bool bBlockMainThread)
+	FGraphEventRef FProcessingQueue::Execute_GetEventRef(FProcessingContext&& ProcessingContext, ENamedThreads::Type CurrentThread, EBlockMainThread BlockMainThread
+		, TFunction<void()> OnDoneNotification, TFunction<void()> OnPreCommandFlushNotification)
 	{
+		const bool bBlockMainThread = BlockMainThread == EBlockMainThread::Yes;
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass FProcessingQueue::Execute");
 
 		if (bProcessorListDirty)
@@ -304,7 +306,10 @@ namespace UE::Mass
 		ExecutionContext.SetFlushDeferredCommands(true);
 		ExecutionContext.FlushDeferred();
 
-		OnDoneNotification();
+		if (OnDoneNotification)
+		{
+			OnDoneNotification();
+		}
 	}
 
 	void FProcessingQueue::Reserve(int32 RequestorIndex)

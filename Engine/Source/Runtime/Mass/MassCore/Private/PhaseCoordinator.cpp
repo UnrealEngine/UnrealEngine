@@ -472,7 +472,8 @@ void FPhaseCoordinator::ExecutePhase(const FPhaseHandle Phase, const float Delta
 					PhaseState.ObserversLockPtr = nullptr;
 				};
 			const FGraphEventRef CleanupEvent = PhaseState.ProcessingQueue.Execute_GetEventRef(MoveTemp(Context)
-				, OnProcessingDone, CurrentThread, OnPreCommandFlush, bBlockMainThreadDuringProcessing);
+				, CurrentThread, bBlockMainThreadDuringProcessing ? EBlockMainThread::Yes : EBlockMainThread::No
+				, OnProcessingDone, OnPreCommandFlush);
 			if (CleanupEvent.IsValid())
 			{
 				InCompletionEvent->DontCompleteUntil(CleanupEvent);
