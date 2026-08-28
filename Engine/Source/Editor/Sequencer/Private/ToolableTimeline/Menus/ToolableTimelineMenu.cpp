@@ -466,13 +466,21 @@ void FToolableTimelineMenu::AddMarkedFramesAndRangesSection(UToolMenu* const InM
 
 	if (InMenu)
 	{
-		if (const TSharedPtr<FToolableTimeline> Timeline = GetTimelineFromMenu(InMenu))
+		const TSharedPtr<FToolableTimeline> Timeline = GetTimelineFromMenu(InMenu);
+		const TSharedPtr<FSequencer> Sequencer = Timeline.IsValid() ? Timeline->GetSequencer() : nullptr;
+		if (Timeline.IsValid() && Sequencer.IsValid())
 		{
+			const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
+			const TSharedPtr<FUICommandList> SequencerCommandBindings = Sequencer->GetCommandBindings();
+
 			const TWeakPtr<FSequencerTimeSliderController> WeakTimeSliderController = Timeline->GetTimeSliderController();
-			const TWeakPtr<FSequencer> WeakSequencer = Timeline->GetSequencer();
+			const TWeakPtr<FSequencer> WeakSequencer = Sequencer;
 
 			FToolMenuSection& DisplaySection = InMenu->FindOrAddSection(TEXT("Display"));
+
 			FSequencerMarkedFrameContextMenu::AddLockAllMarkedFramesEntry(DisplaySection, WeakSequencer, WeakTimeSliderController);
+
+			DisplaySection.AddMenuEntryWithCommandList(SequencerCommands.ToggleSyncSelectionRangeToMarkRange, SequencerCommandBindings);
 
 			bAddDisplayModeSection = true;
 		}

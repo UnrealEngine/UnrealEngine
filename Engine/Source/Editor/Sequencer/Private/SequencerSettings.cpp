@@ -98,6 +98,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bShowMarkedFrames = true;
 	MarkedFrameDisplayMode = EMarkedFrameDisplayMode::SequencerDefault;
 	MarkedFrameRangeDefaultDuration = DefaultMarkedFrameRangeDuration;
+	bSyncSelectionRangeToMarkRange = false;
 	bShowScalingAnchors = true;
 	ViewDensity = "Relaxed";
 	AssetBrowserWidth = 500.f;
@@ -1037,6 +1038,20 @@ void USequencerSettings::SetMarkedFrameRangeDefaultDuration(const int32 InDurati
 	if (MarkedFrameRangeDefaultDuration != ClampedDuration)
 	{
 		MarkedFrameRangeDefaultDuration = ClampedDuration;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::GetSyncSelectionRangeToMarkRange() const
+{
+	return bSyncSelectionRangeToMarkRange;
+}
+
+void USequencerSettings::SetSyncSelectionRangeToMarkRange(const bool bInSync)
+{
+	if (bSyncSelectionRangeToMarkRange != bInSync)
+	{
+		bSyncSelectionRangeToMarkRange = bInSync;
 		SaveConfig();
 	}
 }

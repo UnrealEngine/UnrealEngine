@@ -85,7 +85,9 @@ public:
 
 	/** Move the focused sequence's playhead to the nearest local or global marked frame in the given
 	 * direction. Marks of the focused sequence are selected, whereas landing on a global mark from a
-	 * subsequence clears the mark selection. Used by the Step to Next / Previous Marked Frame commands. */
+	 * subsequence clears the mark selection. Sets the selection range to the stepped-to mark range when
+	 * the Sync Selection Range to Mark Range setting is enabled. Used by the Step to Next / Previous
+	 * Marked Frame commands. */
 	static void StepToMarkedFrame(FSequencer& InSequencer, const bool bInForwards);
 
 	/**
@@ -148,6 +150,11 @@ public:
 
 	/** Sets the selection range to the mark range's bounds. Does nothing for a single-frame mark. */
 	static void SetSelectionRangeFromMarkRange(FSequencer& InSequencer, const FMovieSceneMarkedFrame& InMarkRange);
+
+	/** Sets the selection range to the mark range's bounds when the Sync Selection Range to Mark Range
+	 * setting is on. Does nothing for a single-frame mark, a read-only sequence, or a selection range that
+	 * already matches. */
+	static void SyncSelectionRangeToMarkRange(FSequencer& InSequencer, const FMovieSceneMarkedFrame& InMarkRange);
 
 	/** Selects all keys inside the mark range's bounds. Does nothing for a single-frame mark. */
 	static void SelectAllKeysInMarkRange(FSequencer& InSequencer, const FMovieSceneMarkedFrame& InMarkRange);

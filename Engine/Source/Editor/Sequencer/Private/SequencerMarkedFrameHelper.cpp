@@ -23,6 +23,7 @@
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "ScopedTransaction.h"
 #include "Sequencer.h"
+#include "SequencerSettings.h"
 #include "SequencerUtilities.h"
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
@@ -325,9 +326,19 @@ void FSequencerMarkedFrameHelper::StepToMarkedFrame(FSequencer& InSequencer, con
 	// so a mark the playhead just stepped away from does not stay selected.
 	FSequencerSelection& Selection = InSequencer.GetSelection();
 	Selection.MarkedFrames.Empty();
-	if (NearestMarkedFrame.MarkedFrameIndex != INDEX_NONE)
+	if (NearestMarkedFrame.MarkedFrameIndex == INDEX_NONE)
 	{
-		Selection.MarkedFrames.Select(NearestMarkedFrame.MarkedFrameIndex);
+		return;
+	}
+
+	Selection.MarkedFrames.Select(NearestMarkedFrame.MarkedFrameIndex);
+
+	// Re-read the marks, since setting the local time above evaluates the sequence and can leave the
+	// captured index stale
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = FocusedMovieScene->GetMarkedFrames();
+	if (MarkedFrames.IsValidIndex(NearestMarkedFrame.MarkedFrameIndex))
+	{
+		SyncSelectionRangeToMarkRange(InSequencer, MarkedFrames[NearestMarkedFrame.MarkedFrameIndex]);
 	}
 }
 
@@ -624,6 +635,27 @@ void FSequencerMarkedFrameHelper::SetSelectionRangeFromMarkRange(FSequencer& InS
 	}
 
 	InSequencer.SetSelectionRange(TRange<FFrameNumber>(InMarkRange.GetStartFrame(), InMarkRange.GetEndFrame()));
+}
+
+void FSequencerMarkedFrameHelper::SyncSelectionRangeToMarkRange(FSequencer& InSequencer, const FMovieSceneMarkedFrame& InMarkRange)
+{
+	const USequencerSettings* const Settings = InSequencer.GetSequencerSettings();
+	if (!Settings
+		|| !Settings->GetSyncSelectionRangeToMarkRange()
+		|| InSequencer.IsReadOnly()
+		|| !InMarkRange.IsRange())
+	{
+		return;
+	}
+
+	// Skip the no-op so a repeated click or a step onto the same range does not deposit an undo transaction
+	const TRange<FFrameNumber> MarkRange(InMarkRange.GetStartFrame(), InMarkRange.GetEndFrame());
+	if (InSequencer.GetSelectionRange() == MarkRange)
+	{
+		return;
+	}
+
+	SetSelectionRangeFromMarkRange(InSequencer, InMarkRange);
 }
 
 void FSequencerMarkedFrameHelper::SelectAllKeysInMarkRange(FSequencer& InSequencer, const FMovieSceneMarkedFrame& InMarkRange)

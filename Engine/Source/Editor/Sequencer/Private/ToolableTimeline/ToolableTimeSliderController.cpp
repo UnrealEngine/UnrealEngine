@@ -618,9 +618,22 @@ FReply FToolableTimeSliderController::HandleMarkClickRelease(const FKey& InEffec
 	// The marks can change while the button is held, so validate the index before using it
 	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderArgs.MarkedFrames.Get();
 	const int32 MarkIndex = ActiveDragTarget->MarkIndex;
-	if (!bMarkSelectedOnMouseDown && MarkedFrames.IsValidIndex(MarkIndex))
+
+	// Close the transaction mouse down opened before the click handling below, so the selection range
+	// sync does not get folded into it
+	EndAnyInProgressTransactionalDrag();
+
+	if (MarkedFrames.IsValidIndex(MarkIndex))
 	{
-		FSequencerTimeSliderController::HandleDragMark_NoDragType(MarkIndex, /*bInForDragStart=*/false);
+		if (bMarkSelectedOnMouseDown)
+		{
+			// Mouse down already made the selection, so only the selection range sync is left to run
+			SyncSelectionRangeToMarkRange(MarkIndex);
+		}
+		else
+		{
+			FSequencerTimeSliderController::HandleDragMark_NoDragType(MarkIndex, /*bInForDragStart=*/false);
+		}
 	}
 
 	// Match the full view: teleport the playhead to the mark's start frame on Shift or when snapping
@@ -636,7 +649,6 @@ FReply FToolableTimeSliderController::HandleMarkClickRelease(const FKey& InEffec
 		CommitScrubPosition(FFrameTime(MarkTime), /*bIsScrubbing=*/false, bEvaluate);
 	}
 
-	EndAnyInProgressTransactionalDrag();
 	ResetInput();
 	return FReply::Handled().ReleaseMouseCapture();
 }
