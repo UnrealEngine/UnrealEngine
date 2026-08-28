@@ -302,3 +302,45 @@ inline void DispatchAppendHash(BuilderType& Builder, const ArgType& Arg)
 {
 	AppendHash(Builder, Arg);
 }
+
+/**
+ * Combines the GetTypeHash() of every argument into one hash, so call sites don't have to spell out
+ * GetTypeHash() around each value. Exactly equivalent to:
+ *
+ *     HashCombineFast(GetTypeHash(A), GetTypeHash(B), GetTypeHash(C))
+ *
+ * which makes the usual GetTypeHash() overload a one-liner:
+ *
+ *     friend uint32 GetTypeHash(const FMyKey& Key)
+ *     {
+ *         return HashCombineFastTypes(Key.Name, Key.Index, Key.bFlag);
+ *     }
+ *
+ * Like the variadic HashCombineFast(), this folds with HashMixStep() and avalanches exactly once, so
+ * it costs a single Murmur pass however many arguments are passed - as opposed to chaining the 2-arg
+ * HashCombineFast(), which finalizes on every step. Arguments are folded left to right, so this is
+ * not commutative. A single argument returns that argument's GetTypeHash() unchanged, mirroring how
+ * HashCombineFast(A) returns A.
+ *
+ * Arguments go through GetTypeHashHelper(), so types that also have a member GetTypeHash() (which
+ * would otherwise hide the free function) still resolve correctly.
+ *
+ * For values that can't be gathered into one argument list - because they come from a loop, or sit
+ * behind #if branches - fold them with HashMixStep() and call HashMixFinalize() once at the end
+ * instead (see GetArrayHash), or use FHashBuilder from Misc/HashBuilder.h.
+ *
+ * WARNING!  Inherits HashCombineFast()'s contract: the result is subject to change and should only be
+ *           used for combined hash values which don't leave the running process. Do not persist it,
+ *           serialize it, send it to another process, or rely on it across engine versions.
+ */
+template <typename FirstType, typename... RestTypes>
+[[nodiscard]] inline uint32 HashCombineFastTypes(const FirstType& First, const RestTypes&... Rest)
+{
+	uint32 Hash = GetTypeHashHelper(First);
+	if constexpr (sizeof...(RestTypes) > 0)
+	{
+		((Hash = HashMixStep(Hash, GetTypeHashHelper(Rest))), ...);
+		Hash = HashMixFinalize(Hash);
+	}
+	return Hash;
+}
