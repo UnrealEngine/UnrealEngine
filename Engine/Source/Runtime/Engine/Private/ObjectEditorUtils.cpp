@@ -82,6 +82,19 @@ namespace FObjectEditorUtils
 		return GetCategoryText(InField).ToString();
 	}
 
+	// Trims whitespace around each segment of a "Parent|Child" category path.
+	static FName NormalizeCategoryFName(const FString& InCategoryString)
+	{
+		TArray<FString> CategoryPathParts;
+		InCategoryString.ParseIntoArray(CategoryPathParts, TEXT("|"), false);
+		for (FString& CategoryPathPart : CategoryPathParts)
+		{
+			CategoryPathPart.TrimStartAndEndInline();
+		}
+
+		return FName(*FString::Join(CategoryPathParts, TEXT("|")));
+	}
+
 	FName GetCategoryFName( const FField* InField )
 	{
 		static const FName CategoryKey("Category");
@@ -96,7 +109,7 @@ namespace FObjectEditorUtils
 
 		if (!CategoryString.IsEmpty())
 		{
-			return FName(*CategoryString);
+			return NormalizeCategoryFName(CategoryString);
 		}
 
 		return NAME_None;
@@ -107,7 +120,7 @@ namespace FObjectEditorUtils
 		static const FName CategoryKey("Category");
 		if (InField && InField->HasMetaData(CategoryKey))
 		{
-			return FName(*InField->GetMetaData(CategoryKey));
+			return NormalizeCategoryFName(InField->GetMetaData(CategoryKey));
 		}
 		return NAME_None;
 	}

@@ -12,6 +12,48 @@
 #include "PropertyHandleImpl.h"
 #include "StructurePropertyNode.h"
 
+namespace DetailLayoutBuilderImpl_Local
+{
+	/**
+	 * Searches the property tree for the category node built for InCategoryName.
+	 *
+	 * Category nodes are built from reflected properties before customizations run, so a category
+	 * a customization authors through IDetailLayoutBuilder::EditCategory() has none.
+	 */
+	bool HasCategoryNode(const TSharedPtr<FPropertyNode>& InNode, const FName InCategoryName)
+	{
+		if (!InNode.IsValid())
+		{
+			return false;
+		}
+
+		for (int32 ChildIndex = 0; ChildIndex < InNode->GetNumChildNodes(); ++ChildIndex)
+		{
+			const TSharedPtr<FPropertyNode> ChildNode = InNode->GetChildNode(ChildIndex);
+			if (!ChildNode.IsValid())
+			{
+				continue;
+			}
+
+			const FCategoryPropertyNode* const CategoryNode = ChildNode->AsCategoryNode();
+			if (CategoryNode && CategoryNode->GetCategoryName() == InCategoryName)
+			{
+				return true;
+			}
+
+			// Categories only ever sit under the root, under another category, or under an object
+			// node standing in as a container for its children.
+			const bool bMayHoldCategories = CategoryNode != nullptr || ChildNode->AsObjectNode() != nullptr;
+			if (bMayHoldCategories && HasCategoryNode(ChildNode, InCategoryName))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
+
 FDetailLayoutBuilderImpl::FDetailLayoutBuilderImpl(TSharedPtr<FComplexPropertyNode>& InRootNode, FClassToPropertyMap& InPropertyMap, const TSharedRef<IPropertyUtilities>& InPropertyUtilities, const TSharedRef<IPropertyGenerationUtilities>& InPropertyGenerationUtilities, const TSharedPtr< IDetailsViewPrivate >& InDetailsView, bool bIsExternal)
 	: RootNode( InRootNode )
 	, PropertyMap( InPropertyMap )
@@ -406,15 +448,16 @@ void FDetailLayoutBuilderImpl::GenerateDetailLayout()
 		FName ParentStructPropertyName = NAME_None;
 		bool bSupportsSubCategory = false;
 
-		if (TSharedPtr<FComplexPropertyNode> RootNodePtr = RootNode.Pin())
+		const TSharedPtr<FComplexPropertyNode> PinnedRootNode = RootNode.Pin();
+		if (PinnedRootNode.IsValid())
 		{
-			if (FStructProperty* const ParentStructProperty = CastField<FStructProperty>(RootNodePtr->GetProperty()))
+			if (FStructProperty* const ParentStructProperty = CastField<FStructProperty>(PinnedRootNode->GetProperty()))
 			{
 				ParentStructPropertyName = ParentStructProperty->GetFName();
 			}
 
 			// Currently only Object Nodes with Show Categories support Sub-categories
-			bSupportsSubCategory = RootNodePtr->AsObjectNode() && RootNodePtr->HasNodeFlags(EPropertyNodeFlags::ShowCategories);
+			bSupportsSubCategory = PinnedRootNode->AsObjectNode() && PinnedRootNode->HasNodeFlags(EPropertyNodeFlags::ShowCategories);
 		}
 
 		SubCategoryMap.Empty();
@@ -446,6 +489,26 @@ void FDetailLayoutBuilderImpl::GenerateDetailLayout()
 				continue;
 			}
 
+			FString ParentCategoryNameStr = CategoryNameStr.Left(Index);
+			ParentCategoryNameStr.TrimStartAndEndInline();
+			const FName ParentCategoryName = *ParentCategoryNameStr;
+
+			// Parking keeps the sub-category off the top level and leaves its own node in the tree to
+			// render it nested. A category a customization authored through EditCategory() has no such
+			// node, so parking it would drop its rows with no warning.
+			if (bSupportsSubCategory && !DetailLayoutBuilderImpl_Local::HasCategoryNode(PinnedRootNode, It.Key()))
+			{
+				// Whole path shows here, not just the leaf, so space the delimiter for legibility.
+				FString DelimiterStr;
+				DelimiterStr.AppendChar(FPropertyNodeConstants::CategoryDelimiterChar);
+
+				FString DisplayPath = CategoryNameStr;
+				DisplayPath.ReplaceInline(*DelimiterStr, *FString::Printf(TEXT(" %s "), *DelimiterStr));
+				DetailCategory->SetDisplayName(It.Key(), FText::AsCultureInvariant(DisplayPath));
+
+				continue;
+			}
+
 			// Note: Sub-categories are added later if supported
 			if (bSupportsSubCategory)
 			{
@@ -454,8 +517,6 @@ void FDetailLayoutBuilderImpl::GenerateDetailLayout()
 			// When Sub category isn't supported, generate properties and move them to parent category
 			else
 			{
-				const FName ParentCategoryName = *CategoryNameStr.Left(Index);
-
 				TSharedPtr<FDetailCategoryImpl>* const ExistingParentDetailCategory = DefaultCategoryMap.Find(ParentCategoryName);
 
 				TSharedPtr<FDetailCategoryImpl>& ParentDetailCategory = ExistingParentDetailCategory
