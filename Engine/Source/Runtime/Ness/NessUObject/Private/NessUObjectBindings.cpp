@@ -4041,10 +4041,14 @@ struct FNonIntrusiveOptionalBinding : FOptionalBindingBase
 		}
 
 		bSet = Ctx.Request.NumTotal() > 0;
-		Ctx.Items.Set(bSet ? Value : nullptr , 1, ItemSize);
 		if (bSet)
 		{
-			InitItem(Value);	
+			InitItem(Value);
+			Ctx.Items.Set(Value, 1, ItemSize);
+		}
+		else
+		{
+			Ctx.Items.Set(nullptr, 0, ItemSize);
 		}
 	}
 };
