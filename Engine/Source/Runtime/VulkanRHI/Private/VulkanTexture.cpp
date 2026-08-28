@@ -1393,6 +1393,41 @@ FVulkanTexture* FVulkanDynamicRHI::CreateTextureInternal(const FRHITextureCreate
 	return CreateResult.Texture;
 }
 
+// Uploads through a host-visible staging allocation that the caller fills, for images that support host transfer.
+static UE::RHICore::FBaseTextureInitializerImplementation CreateTextureInitializerForHostUpload(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc, FVulkanTexture* Texture)
+{
+	const uint64 UploadMemorySize = UE::RHITextureUtils::CalculateTextureSize(CreateDesc);
+	uint8* UploadMemory = reinterpret_cast<uint8*>(FMemory::Malloc(UploadMemorySize));
+
+	return UE::RHICore::FBaseTextureInitializerImplementation(RHICmdList, Texture, UploadMemory, UploadMemorySize,
+		[Texture = TRefCountPtr<FVulkanTexture>(Texture), UploadMemory, UploadMemorySize](FRHICommandListBase& RHICmdList) mutable
+		{
+			Texture->HostUploadInitialData(RHICmdList, UploadMemory, UploadMemorySize);
+			FMemory::Free(UploadMemory);
+			return TRefCountPtr<FRHITexture>(MoveTemp(Texture));
+		},
+		[Texture = TRefCountPtr<FVulkanTexture>(Texture), UploadMemory, UploadMemorySize](FRHITextureInitializer::FSubresourceIndex SubresourceIndex) mutable
+		{
+			const FRHITextureDesc& TextureDesc = Texture->GetDesc();
+
+			uint64 SubresourceStride = 0;
+			uint64 SubresourceSize = 0;
+			const uint64 Offset = UE::VulkanTexture::CalculateSubresourceOffset(TextureDesc, SubresourceIndex, SubresourceStride, SubresourceSize);
+			checkf(Offset + SubresourceSize <= UploadMemorySize,
+				TEXT("Subresource(Face=%d,Array=%d,Mip=%d) access out of bounds: Offset=%lld + SubresourceSize=%lld > UploadMemorySize=%lld"), 
+				SubresourceIndex.FaceIndex, SubresourceIndex.ArrayIndex, SubresourceIndex.MipIndex,
+				Offset, SubresourceSize, UploadMemorySize);
+
+			FRHITextureSubresourceInitializer Result{};
+			Result.Data = UploadMemory + Offset;
+			Result.Stride = SubresourceStride;
+			Result.Size = SubresourceSize;
+
+			return Result;
+		}
+	);
+}
+
 FRHITextureInitializer FVulkanDynamicRHI::RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)
 {
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
@@ -1431,42 +1466,94 @@ FRHITextureInitializer FVulkanDynamicRHI::RHICreateTextureInitializer(FRHIComman
 
 			return UE::RHICore::FDefaultTextureInitializer(RHICmdList, Texture);
 		}
+		else if (CreateDesc.InitAction == ERHITextureInitAction::DataProvider)
+		{
+			check(CreateDesc.DataProvider && CreateDesc.DataProvider->Requester);
+
+			UE::RHICore::FBaseTextureInitializerImplementation Initializer = CreateTextureInitializerForHostUpload(RHICmdList, CreateDesc, Texture);
+
+			UE::RHICore::FillTextureInitializerFromDataProvider(Initializer, Texture->GetDesc(), *CreateDesc.DataProvider);
+			return MoveTemp(Initializer);
+		}
 		else if (CreateDesc.InitAction == ERHITextureInitAction::Initializer)
 		{
-			const uint64 UploadMemorySize = UE::RHITextureUtils::CalculateTextureSize(CreateDesc);
-			uint8* UploadMemory = reinterpret_cast<uint8*>(FMemory::Malloc(UploadMemorySize));
-
-			return UE::RHICore::FBaseTextureInitializerImplementation(RHICmdList, Texture, UploadMemory, UploadMemorySize,
-				[Texture = TRefCountPtr<FVulkanTexture>(Texture), UploadMemory, UploadMemorySize](FRHICommandListBase& RHICmdList) mutable
-				{
-					Texture->HostUploadInitialData(RHICmdList, UploadMemory, UploadMemorySize);
-					FMemory::Free(UploadMemory);
-					return TRefCountPtr<FRHITexture>(MoveTemp(Texture));
-				},
-				[Texture = TRefCountPtr<FVulkanTexture>(Texture), UploadMemory, UploadMemorySize](FRHITextureInitializer::FSubresourceIndex SubresourceIndex) mutable
-				{
-					const FRHITextureDesc& TextureDesc = Texture->GetDesc();
-
-					uint64 SubresourceStride = 0;
-					uint64 SubresourceSize = 0;
-					const uint64 Offset = UE::VulkanTexture::CalculateSubresourceOffset(TextureDesc, SubresourceIndex, SubresourceStride, SubresourceSize);
-					checkf(Offset + SubresourceSize <= UploadMemorySize,
-						TEXT("Subresource(Face=%d,Array=%d,Mip=%d) access out of bounds: Offset=%lld + SubresourceSize=%lld > UploadMemorySize=%lld"), 
-						SubresourceIndex.FaceIndex, SubresourceIndex.ArrayIndex, SubresourceIndex.MipIndex,
-						Offset, SubresourceSize, UploadMemorySize);
-
-					FRHITextureSubresourceInitializer Result{};
-					Result.Data = UploadMemory + Offset;
-					Result.Stride = SubresourceStride;
-					Result.Size = SubresourceSize;
-
-					return Result;
-				}
-			);
+			return CreateTextureInitializerForHostUpload(RHICmdList, CreateDesc, Texture);
 		}
 	}
 	else
 	{
+		if (CreateDesc.InitAction == ERHITextureInitAction::DataProvider)
+		{
+			check(CreateDesc.DataProvider && CreateDesc.DataProvider->Requester);
+			const FRHITextureDataProvider& Provider = *CreateDesc.DataProvider;
+
+			const FRHITextureDesc& Desc = Texture->GetDesc();
+
+			// Per-subresource staging, reusing FVulkanTexture::InternalLockWrite.
+			// Whole-chain sizes are near-unique per texture and defeat FStagingManager::AcquireBuffer's exact-size reuse.
+			const bool bNeedsTransition = RHICmdList.NeedsExtraTransitions();
+
+			// Collected here but uploaded from the finalize callback, so the copies are enqueued at the same point
+			// as every other init action's.
+			struct FSubresourceUpload
+			{
+				VkBufferImageCopy Region;
+				VulkanRHI::FStagingBuffer* StagingBuffer = nullptr;
+			};
+			TArray<FSubresourceUpload> SubresourceUploads;
+
+			UE::RHICore::EnumerateSubresources(Desc, 0,
+				[Texture, Device = Device, &SubresourceUploads, &Provider](FRHITextureSubresourceIndex ProviderIndex, uint32 CombinedArrayIndex)
+				{
+					if (const FRHITextureDataProvider::FSubresourceData Source = Provider.Requester(ProviderIndex); Source.Data)
+					{
+						uint64 ByteCount = 0;
+						uint32 Stride = 0;
+						Texture->GetMipSize(ProviderIndex.MipIndex, ByteCount);
+						Texture->GetMipStride(ProviderIndex.MipIndex, Stride);
+
+						VulkanRHI::FStagingBuffer* StagingBuffer = Device->GetStagingManager().AcquireBuffer(ByteCount);
+						void* StagingMemory = StagingBuffer->GetMappedPointer();
+
+						const FUintVector3 MipExtents = UE::RHITextureUtils::CalculateMipExtents(Texture->GetDesc(), ProviderIndex.MipIndex);
+						UE::RHICore::CopyDataProviderSubresource(Source, StagingMemory, ByteCount, Stride, MipExtents.Y, MipExtents.Z, Texture->GetFormat());
+
+						VkBufferImageCopy Region{};
+						Region.imageSubresource.aspectMask = Texture->GetPartialAspectMask();
+						Region.imageSubresource.mipLevel = ProviderIndex.MipIndex;
+						Region.imageSubresource.baseArrayLayer = CombinedArrayIndex;
+						Region.imageSubresource.layerCount = 1;
+						Region.imageExtent.width = MipExtents.X;
+						Region.imageExtent.height = MipExtents.Y;
+						Region.imageExtent.depth = MipExtents.Z;
+
+						SubresourceUploads.Add({ Region, StagingBuffer });
+					}
+
+					if (Provider.Discarder)
+					{
+						Provider.Discarder(ProviderIndex);
+					}
+				});
+
+			return UE::RHICore::FBaseTextureInitializerImplementation(RHICmdList, Texture,
+				[Texture = TRefCountPtr<FVulkanTexture>(Texture), SubresourceUploads = MoveTemp(SubresourceUploads), bNeedsTransition](FRHICommandListBase& RHICmdList) mutable
+				{
+					RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::DataProviderUpload"),
+						[Texture = Texture.GetReference(), SubresourceUploads = MoveTemp(SubresourceUploads), bNeedsTransition](FRHICommandListBase& ExecutingCmdList)
+						{
+							FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
+							for (const FSubresourceUpload& Upload : SubresourceUploads)
+							{
+								FVulkanTexture::InternalLockWrite(Context, Texture, Upload.Region, Upload.StagingBuffer, bNeedsTransition);
+							}
+						});
+
+					return TRefCountPtr<FRHITexture>(MoveTemp(Texture));
+				}
+			);
+		}
+
 		const uint64 UploadMemorySize = UE::RHITextureUtils::CalculateTextureSize(CreateDesc);
 
 		// Transfer bulk data

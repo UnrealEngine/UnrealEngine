@@ -56,7 +56,7 @@ void FTexture2DArrayResource::CreateTexture(FRHICommandListBase& RHICmdList)
 
 	const FString Name = TextureName.ToString();
 
-	const FRHITextureCreateDesc Desc =
+	FRHITextureCreateDesc CreateDesc =
 		FRHITextureCreateDesc::Create2DArray(*Name, FirstMip.SizeX, FirstMip.SizeY, FirstMip.SizeZ, PixelFormat)
 		.SetNumMips(State.NumRequestedLODs)
 		.SetFlags(CreationFlags)
@@ -64,26 +64,17 @@ void FTexture2DArrayResource::CreateTexture(FRHICommandListBase& RHICmdList)
 		.SetClassName(NAME_FTexture2DArrayResource)
 		.SetOwnerName(GetOwnerName());
 
-	TextureRHI = RHICmdList.CreateTexture(Desc);
+	// GetTextureData runs synchronously inside CreateTexture, so AllMipsData can be emptied below.
+	const FRHITextureDataProvider DataProvider(
+		[this](FRHITextureSubresourceIndex Subresource) { return GetTextureData(Subresource); },
+		[this](FRHITextureSubresourceIndex Subresource) { DiscardTextureData(Subresource); });
 
-	// Copy the mip data in to the texture.
-	for (int32 MipIndex = 0; MipIndex < AllMipsData.Num(); MipIndex++)
-	{		
-		for (uint32 ArrayIndex = 0; ArrayIndex < SizeZ; ++ArrayIndex)
-		{
-			uint32 DestStride = 0;
-			void* DestData = RHICmdList.GetAsImmediate().LockTexture2DArray(TextureRHI, ArrayIndex, MipIndex, RLM_WriteOnly, DestStride, false);
-			if (DestData)
-			{
-				GetData(FirstMip.SizeX, FirstMip.SizeY, ArrayIndex, MipIndex, DestData, DestStride);
-			}
-			else
-			{
-				UE_LOGF(LogTexture, Warning, "Failed to lock texture 2d array mip/slice %d / %d (%ls)", MipIndex, ArrayIndex, *TextureName.ToString());
-			}
-			RHICmdList.GetAsImmediate().UnlockTexture2DArray(TextureRHI, ArrayIndex, MipIndex, false);
-		}
+	if (AllMipsData.Num() > 0)
+	{
+		CreateDesc.SetInitActionDataProvider(&DataProvider);
 	}
+
+	TextureRHI = RHICmdList.CreateTexture(CreateDesc);
 
 	AllMipsData.Empty();
 }
@@ -121,43 +112,43 @@ void FTexture2DArrayResource::InitRHI(FRHICommandListBase& RHICmdList)
 	}
 }
 
-void FTexture2DArrayResource::GetData(int32 BaseRHIMipSizeX, int32 BaseRHIMipSizeY, uint32 ArrayIndex, uint32 MipIndex, void* Dest, uint32 DestPitch) const
+FRHITextureDataProvider::FSubresourceData FTexture2DArrayResource::GetTextureData(FRHITextureSubresourceIndex Subresource) const
 {
-	const uint32 ArrayCount = SizeZ;
-	const FMemoryView MipView = AllMipsData[MipIndex].GetView();
-	const uint64 ArraySliceDataSize = MipView.GetSize() / ArrayCount;
-	const FMemoryView& SliceMipDataView = MipView.Mid(ArrayIndex * ArraySliceDataSize, ArraySliceDataSize);
+	FRHITextureDataProvider::FSubresourceData Result;
 
-	
-	// This check works for normal mips but not packed mips.
-	//check(ArraySliceDataSize == CalcTextureMipMapSize(BaseRHIMipSizeX, BaseRHIMipSizeX, PixelFormat, MipIndex));
-
-	// for platforms that returned 0 pitch from Lock, we need to just use the bulk data directly, never do 
-	// runtime block size checking, conversion, or the like
-	if (DestPitch == 0)
+	if (!AllMipsData.IsValidIndex(Subresource.MipIndex))
 	{
-		FMemory::Memcpy(Dest, SliceMipDataView.GetData(), SliceMipDataView.GetSize());
+		return Result;
 	}
-	else
+
+	const uint32 ArrayCount = SizeZ;
+	const FMemoryView MipView = AllMipsData[Subresource.MipIndex].GetView();
+	const uint64 ArraySliceDataSize = MipView.GetSize() / ArrayCount;
+	const FMemoryView SliceMipDataView = MipView.Mid(Subresource.ArrayIndex * ArraySliceDataSize, ArraySliceDataSize);
+
+	// AllMipsData is indexed relative to the requested LOD range, GetPlatformMip() over the full post-LODBias range.
+	const FTexture2DMipMap& MipMap = *GetPlatformMip(State.RequestedFirstLODIdx() + Subresource.MipIndex);
+
+	const int32 BlockSizeX = GPixelFormats[PixelFormat].BlockSizeX;
+	const int32 BlockBytes = GPixelFormats[PixelFormat].BlockBytes;
+
+	// PVRTC pads to a 2x2 block minimum and a packed tail holds several mips, so neither is plainly row-pitched.
+	// Report no pitch so the RHI copies them verbatim.
+	const bool bPVRTC = (PixelFormat == PF_PVRTC2 || PixelFormat == PF_PVRTC4);
+	const bool bPackedMipTail = (PlatformData->GetNumMipsInTail() > 1) && (Subresource.MipIndex == AllMipsData.Num() - 1);
+	const bool bOpaqueLayout = bPVRTC || bPackedMipTail;
+
+	Result.Data     = SliceMipDataView.GetData();
+	Result.Size     = SliceMipDataView.GetSize();
+	Result.RowPitch = bOpaqueLayout ? 0 : FMath::DivideAndRoundUp<int32>(MipMap.SizeX, BlockSizeX) * BlockBytes;
+	return Result;
+}
+
+void FTexture2DArrayResource::DiscardTextureData(FRHITextureSubresourceIndex Subresource)
+{
+	// Slices of a mip share one buffer, so it can only be reclaimed once the last slice has been served.
+	if (Subresource.ArrayIndex == (int32)SizeZ - 1 && AllMipsData.IsValidIndex(Subresource.MipIndex))
 	{
-		const int32 BlockSizeX = GPixelFormats[PixelFormat].BlockSizeX;
-		const int32 BlockSizeY = GPixelFormats[PixelFormat].BlockSizeY;
-		const int32 BlockBytes = GPixelFormats[PixelFormat].BlockBytes;
-
-		const uint32 MipSizeX = FMath::Max<int32>(BaseRHIMipSizeX >> MipIndex, 1);
-		const uint32 MipSizeY = FMath::Max<int32>(BaseRHIMipSizeY >> MipIndex, 1);
-
-		uint32 NumColumns = FMath::DivideAndRoundUp<int32>(MipSizeX, BlockSizeX);
-		uint32 NumRows = FMath::DivideAndRoundUp<int32>(MipSizeY, BlockSizeY);
-
-		if (PixelFormat == PF_PVRTC2 || PixelFormat == PF_PVRTC4)
-		{
-			// PVRTC has minimum 2 blocks width and height
-			NumColumns = FMath::Max<uint32>(NumColumns, 2);
-			NumRows = FMath::Max<uint32>(NumRows, 2);
-		}
-		const uint32 SrcStride = NumColumns * BlockBytes;
-
-		CopyTextureData2D(SliceMipDataView.GetData(), Dest, MipSizeY, PixelFormat, SrcStride, DestPitch);
+		AllMipsData[Subresource.MipIndex].Reset();
 	}
 }

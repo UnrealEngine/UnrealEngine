@@ -1004,6 +1004,27 @@ void FMetalSurface::SafeRelease(MTLTexturePtr InTexture)
 	}
 }
 
+#if PLATFORM_MAC
+// Non-Apple-Silicon Macs back PF_G8 sRGB with RGBA8 sRGB (see UEToMetalFormat), so GetMipSize reports
+// the wider backing stride. The upload expands from tightly packed source rows, so anything writing
+// source data needs the unsubstituted pitch. Returns false when no substitution applies.
+static bool TryGetUnsubstitutedSourceStride(const FMetalSurface* Surface, uint32 MipIndex, uint32& OutStride)
+{
+	const FRHITextureDesc& Desc = Surface->GetDesc();
+
+	if (Desc.Format != PF_G8
+		|| !EnumHasAnyFlags(Desc.Flags, TexCreate_SRGB)
+		|| Surface->Texture->pixelFormat() != MTL::PixelFormatRGBA8Unorm_sRGB)
+	{
+		return false;
+	}
+
+	check(Desc.Dimension == ETextureDimension::Texture2D || Desc.Dimension == ETextureDimension::Texture3D);
+	OutStride = FMath::Max<uint32>(Desc.Extent.X >> MipIndex, 1);
+	return true;
+}
+#endif
+
 FMetalBufferPtr FMetalSurface::AllocSurface(const FRHILockTextureArgs& Arguments, uint32 MipBytes, uint32 DestStride)
 {
 	check(IsInRenderingThread());
@@ -1019,14 +1040,9 @@ FMetalBufferPtr FMetalSurface::AllocSurface(const FRHILockTextureArgs& Arguments
 	GRHILockTracker.Lock(Arguments, new FMetalBufferPtr(WritableBuffer), false);
 	
 #if PLATFORM_MAC
-	// Expand R8_sRGB into RGBA8_sRGB for non Apple Silicon Mac.
-	if (GetDesc().Format == PF_G8 
-		&& EnumHasAnyFlags(GetDesc().Flags, TexCreate_SRGB) 
-		&& Arguments.LockMode == RLM_WriteOnly
-		&& Texture->pixelFormat() == MTL::PixelFormatRGBA8Unorm_sRGB)
+	if (Arguments.LockMode == RLM_WriteOnly)
 	{
-		check(GetDesc().Dimension == ETextureDimension::Texture2D || GetDesc().Dimension == ETextureDimension::Texture3D);
-		DestStride = FMath::Max<uint32>(GetDesc().Extent.X >> Arguments.MipIndex, 1);
+		TryGetUnsubstitutedSourceStride(this, Arguments.MipIndex, DestStride);
 	}
 #endif
 	
@@ -1623,6 +1639,74 @@ FRHITextureInitializer FMetalDynamicRHI::RHICreateTextureInitializer(FRHICommand
 		CreateDesc.BulkData->Discard();
 
 		return MoveTemp(Initializer);
+	}
+
+	if (CreateDesc.InitAction == ERHITextureInitAction::DataProvider)
+	{
+		check(CreateDesc.DataProvider && CreateDesc.DataProvider->Requester);
+		const FRHITextureDataProvider& Provider = *CreateDesc.DataProvider;
+
+		const FRHITextureDesc& Desc = Texture->GetDesc();
+
+		// Collected here but uploaded from the finalize callback, so the copies follow Initialize() as they do
+		// on every other init action.
+		struct FSubresourceUpload
+		{
+			FMetalBufferPtr SourceBuffer;
+			uint32 MipIndex = 0;
+			uint32 CombinedArrayIndex = 0;
+		};
+		TArray<FSubresourceUpload> SubresourceUploads;
+
+		// Per-subresource pooled buffers, reusing FMetalSurface::UpdateSurfaceAndDestroySourceBuffer.
+		UE::RHICore::EnumerateSubresources(Desc, 0,
+			[Texture, &SubresourceUploads, &Provider](FRHITextureSubresourceIndex ProviderIndex, uint32 CombinedArrayIndex)
+			{
+				if (const FRHITextureDataProvider::FSubresourceData Source = Provider.Requester(ProviderIndex); Source.Data)
+				{
+					// bSingleLayer=false: a volume mip spans every depth slice, and the upload reads Depth * BytesPerImage back out.
+					uint32 Stride = 0;
+					const uint32 MipBytes = Texture->GetMipSize(ProviderIndex.MipIndex, &Stride, false);
+
+#if PLATFORM_MAC
+					TryGetUnsubstitutedSourceStride(Texture, ProviderIndex.MipIndex, Stride);
+#endif
+
+					FMetalBufferPtr SourceBuffer = Texture->Device.CreatePooledBuffer(FMetalPooledBufferArgs(&Texture->Device, MipBytes, BUF_Static, MTL::StorageModeShared));
+					SourceBuffer->SetLabel("DataProvider Upload");
+
+					void* Contents = SourceBuffer->Contents();
+					const FUintVector3 MipExtents = UE::RHITextureUtils::CalculateMipExtents(Texture->GetDesc(), ProviderIndex.MipIndex);
+					UE::RHICore::CopyDataProviderSubresource(Source, Contents, MipBytes, Stride, MipExtents.Y, MipExtents.Z, Texture->GetFormat());
+
+					SubresourceUploads.Add({ SourceBuffer, ProviderIndex.MipIndex, CombinedArrayIndex });
+				}
+
+				if (Provider.Discarder)
+				{
+					Provider.Discarder(ProviderIndex);
+				}
+			});
+
+		// Initialize() publishes the bindless descriptor, which every other InitAction also reaches.
+		return UE::RHICore::FBaseTextureInitializerImplementation(RHICmdList, Texture,
+			[Texture = TRefCountPtr<FMetalSurface>(Texture), SubresourceUploads = MoveTemp(SubresourceUploads)](FRHICommandListBase& RHICmdList) mutable
+			{
+				Texture->Initialize(RHICmdList);
+
+				RHICmdList.EnqueueLambda(
+					[Texture = Texture.GetReference(), SubresourceUploads = MoveTemp(SubresourceUploads)](FRHICommandListBase& ExecutingCmdList)
+					{
+						FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
+						for (const FSubresourceUpload& Upload : SubresourceUploads)
+						{
+							Texture->UpdateSurfaceAndDestroySourceBuffer(&Context, Upload.SourceBuffer, Upload.MipIndex, Upload.CombinedArrayIndex);
+						}
+					});
+
+				return TRefCountPtr<FRHITexture>(MoveTemp(Texture));
+			}
+		);
 	}
 
 	if (CreateDesc.InitAction == ERHITextureInitAction::Initializer)

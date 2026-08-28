@@ -82,6 +82,7 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 		RUN_TEST(FRHITextureTests::Test_RHICopyTexture(RHICmdList));
 		RUN_TEST(FRHITextureTests::Test_UpdateTexture(RHICmdList));
 		RUN_TEST(FRHITextureTests::Test_MultipleLockTexture2D(RHICmdList));
+		RUN_TEST(FRHITextureTests::Test_TextureDataProvider(RHICmdList));
 	}
 
 	// ------------------------------------------------

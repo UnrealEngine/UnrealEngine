@@ -504,10 +504,62 @@ public:
 		}
 	};
 
+	// Checks one provider result against the descriptor it was created from.
+	static FRHITextureDataProvider::FSubresourceData ValidateDataProviderSubresource(const FRHITextureCreateDesc& CreateDesc, FRHITextureSubresourceIndex Subresource, FRHITextureDataProvider::FSubresourceData Result)
+	{
+		if (Result.Data == nullptr)
+		{
+			return Result;
+		}
+
+		RHI_VALIDATION_CHECK(Result.Size > 0, *FString::Printf(TEXT("Data provider for %s returned data with no size for mip %d."), CreateDesc.DebugName, Subresource.MipIndex));
+
+		const FPixelFormatInfo& FormatInfo = GPixelFormats[CreateDesc.Format];
+		const uint32 MipWidth = FMath::Max<uint32>(CreateDesc.Extent.X >> Subresource.MipIndex, 1);
+		const uint32 MipHeight = FMath::Max<uint32>(CreateDesc.Extent.Y >> Subresource.MipIndex, 1);
+		const uint32 MipDepth = FMath::Max<uint32>(CreateDesc.Depth >> Subresource.MipIndex, 1);
+
+		const uint32 TightPitch = FMath::DivideAndRoundUp<uint32>(MipWidth, FormatInfo.BlockSizeX) * FormatInfo.BlockBytes;
+		const uint32 BlockRows = FMath::DivideAndRoundUp<uint32>(MipHeight, FormatInfo.BlockSizeY);
+
+		if (Result.RowPitch != 0)
+		{
+			RHI_VALIDATION_CHECK(Result.RowPitch >= TightPitch, *FString::Printf(TEXT("Data provider for %s returned row pitch %u for mip %d, smaller than the %u a row needs."), CreateDesc.DebugName, Result.RowPitch, Subresource.MipIndex, TightPitch));
+
+			// Offline-processed contents are platform-tiled, so their size does not follow from the linear extents.
+			if (!EnumHasAnyFlags(CreateDesc.Flags, ETextureCreateFlags::OfflineProcessed))
+			{
+				const uint64 RequiredSize = (uint64)Result.RowPitch * BlockRows * MipDepth;
+				RHI_VALIDATION_CHECK(Result.Size >= RequiredSize, *FString::Printf(TEXT("Data provider for %s returned %llu bytes for mip %d, short of the %llu its own pitch implies."), CreateDesc.DebugName, Result.Size, Subresource.MipIndex, RequiredSize));
+			}
+		}
+
+		return Result;
+	}
+
 	[[nodiscard]]
 	virtual FRHITextureInitializer RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) override final
 	{
 		CreateDesc.CheckValidity();
+
+		if (CreateDesc.InitAction == ERHITextureInitAction::DataProvider)
+		{
+			RHI_VALIDATION_CHECK(CreateDesc.DataProvider && CreateDesc.DataProvider->Requester, *FString::Printf(TEXT("Texture %s uses ERHITextureInitAction::DataProvider without a bound Requester."), CreateDesc.DebugName));
+
+			// Outlives the create call below, which is the only window the provider is used in.
+			FRHITextureDataProvider ValidatedProvider;
+			ValidatedProvider.Requester = [&CreateDesc](FRHITextureSubresourceIndex Subresource)
+				{
+					return ValidateDataProviderSubresource(CreateDesc, Subresource, CreateDesc.DataProvider->Requester(Subresource));
+				};
+			ValidatedProvider.Discarder = CreateDesc.DataProvider->Discarder;
+
+			FRHITextureCreateDesc ValidatedDesc(CreateDesc);
+			ValidatedDesc.SetInitActionDataProvider(&ValidatedProvider);
+
+			return FRHIValidationTextureInitializer(ValidatedDesc, RHI->RHICreateTextureInitializer(RHICmdList, ValidatedDesc));
+		}
+
 		return FRHIValidationTextureInitializer(CreateDesc, RHI->RHICreateTextureInitializer(RHICmdList, CreateDesc));
 	}
 

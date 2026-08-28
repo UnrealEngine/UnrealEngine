@@ -1668,6 +1668,206 @@ public:
 		return true;
 	}
 
+	// Deterministic per-pixel value so the provider and the verification agree on expected contents.
+	// SliceIndex is the combined array/face index: Face + Array * FaceCount.
+	static uint32 MakeProviderTestValue(uint32 MipIndex, uint32 SliceIndex, uint32 X, uint32 Y)
+	{
+		return (MipIndex << 28) | ((SliceIndex & 0x3F) << 22) | ((Y & 0x7FF) << 11) | (X & 0x7FF);
+	}
+
+	// Supplies tight-packed procedural mip data through the data provider.
+	// SliceMips is indexed [FaceIndex + ArrayIndex * FaceCount][MipIndex], matching UE::RHICore::GetCombinedArrayIndex.
+	struct FProceduralTextureDataProvider
+	{
+		TArray<TArray<TArray<uint8>>> SliceMips;
+		uint32 BlockBytes = 0;
+		uint32 Width      = 0;
+		uint32 FaceCount  = 1;
+
+		// No Discarder counterpart: SliceMips outlives creation, so there's nothing to reclaim.
+		FRHITextureDataProvider::FSubresourceData operator()(FRHITextureSubresourceIndex Subresource)
+		{
+			FRHITextureDataProvider::FSubresourceData Result;
+			const uint32 SliceIndex = Subresource.FaceIndex + Subresource.ArrayIndex * FaceCount;
+			if (!SliceMips.IsValidIndex(SliceIndex) || !SliceMips[SliceIndex].IsValidIndex(Subresource.MipIndex))
+			{
+				return Result;
+			}
+			const uint32 MipWidth = FMath::Max<uint32>(Width >> Subresource.MipIndex, 1);
+			const TArray<uint8>& Buffer = SliceMips[SliceIndex][Subresource.MipIndex];
+			Result.Data     = Buffer.GetData();
+			Result.Size     = (uint64)Buffer.Num();
+			Result.RowPitch = MipWidth * BlockBytes;
+			return Result;
+		}
+	};
+
+	// Cubes are always single (non-array) and square, so pass NumArraySlices=1 and Height==Width for them.
+	// Verifies per mip/slice rather than via VerifyTextureContents, whose slice count comes from GetSizeXYZ().Z and so cannot reach cube faces.
+	static bool Test_TextureDataProvider_WithParams(FRHICommandListImmediate& RHICmdList, ETextureDimension Dimension, uint32 Width, uint32 Height, uint32 NumMips, uint32 NumArraySlices)
+	{
+		const EPixelFormat Format = PF_R32_UINT;
+		const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+		const uint32 FaceCount = (Dimension == ETextureDimension::TextureCube) ? 6 : 1;
+		const uint32 NumSlices = FaceCount * NumArraySlices;
+		check(NumSlices <= 0x3F); // MakeProviderTestValue packs SliceIndex into 6 bits
+
+		FString TestName = FString::Printf(TEXT("Test_TextureDataProvider (Dim=%d, %dx%d, %d Mip(s), %d Array Slice(s))"), (int32)Dimension, Width, Height, NumMips, NumArraySlices);
+
+		FProceduralTextureDataProvider Provider;
+		Provider.BlockBytes = BlockBytes;
+		Provider.Width      = Width;
+		Provider.FaceCount  = FaceCount;
+		Provider.SliceMips.SetNum(NumSlices);
+		for (uint32 Slice = 0; Slice < NumSlices; ++Slice)
+		{
+			Provider.SliceMips[Slice].SetNum(NumMips);
+			for (uint32 Mip = 0; Mip < NumMips; ++Mip)
+			{
+				const uint32 MipWidth  = FMath::Max<uint32>(Width >> Mip, 1);
+				const uint32 MipHeight = FMath::Max<uint32>(Height >> Mip, 1);
+				TArray<uint8>& Buffer = Provider.SliceMips[Slice][Mip];
+				Buffer.SetNumUninitialized(MipWidth * MipHeight * BlockBytes);
+				uint32* Pixels = reinterpret_cast<uint32*>(Buffer.GetData());
+				for (uint32 Y = 0; Y < MipHeight; ++Y)
+				{
+					for (uint32 X = 0; X < MipWidth; ++X)
+					{
+						Pixels[Y * MipWidth + X] = MakeProviderTestValue(Mip, Slice, X, Y);
+					}
+				}
+			}
+		}
+
+		FRHITextureCreateDesc Desc;
+		switch (Dimension)
+		{
+		case ETextureDimension::Texture2DArray:
+			Desc = FRHITextureCreateDesc::Create2DArray(*TestName, Width, Height, NumArraySlices, Format);
+			break;
+		case ETextureDimension::TextureCube:
+			Desc = FRHITextureCreateDesc::CreateCube(*TestName, Width, Format);
+			break;
+		default:
+			checkf(Dimension == ETextureDimension::Texture2D, TEXT("Test_TextureDataProvider_WithParams only supports Texture2D/Texture2DArray/TextureCube"));
+			Desc = FRHITextureCreateDesc::Create2D(*TestName, Width, Height, Format);
+			break;
+		}
+
+		// Moved in rather than copied, since SliceMips is not used again.
+		const FRHITextureDataProvider DataProvider(MoveTemp(Provider));
+
+		Desc.SetNumMips(NumMips)
+			.SetFlags(ETextureCreateFlags::ShaderResource)
+			.SetInitActionDataProvider(&DataProvider)
+			.DetermineInititialState();
+
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
+		if (!Texture)
+		{
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "%ls failed - CreateTexture returned null", *TestName);
+			return false;
+		}
+
+		bool bResult = true;
+
+		RHICmdList.Transition(FRHITransitionInfo(Texture, Desc.InitialState, ERHIAccess::CopySrc));
+
+		for (uint32 MipIndex = 0; MipIndex < NumMips && bResult; ++MipIndex)
+		{
+			const uint32 MipWidth  = FMath::Max<uint32>(Width >> MipIndex, 1);
+			const uint32 MipHeight = FMath::Max<uint32>(Height >> MipIndex, 1);
+
+			for (uint32 SliceIndex = 0; SliceIndex < NumSlices && bResult; ++SliceIndex)
+			{
+				const FRHITextureCreateDesc StagingDesc =
+					FRHITextureCreateDesc::Create2D(TEXT("Test_TextureDataProvider_Staging"), MipWidth, MipHeight, Format)
+					.SetFlags(ETextureCreateFlags::CPUReadback)
+					.SetInitialState(ERHIAccess::CopyDest);
+
+				FTextureRHIRef StagingTexture = RHICmdList.CreateTexture(StagingDesc);
+				if (!StagingTexture)
+				{
+					UE_LOGF(LogRHIUnitTestCommandlet, Error, "%ls failed - staging CreateTexture returned null (mip %d, slice %d)", *TestName, MipIndex, SliceIndex);
+					return false;
+				}
+
+				FRHICopyTextureInfo CopyInfo = {};
+				CopyInfo.Size = FIntVector(MipWidth, MipHeight, 1);
+				CopyInfo.SourceMipIndex = MipIndex;
+				// Already the combined index, matching the RHI's subresource layout.
+				CopyInfo.SourceSliceIndex = SliceIndex;
+				CopyInfo.NumSlices = 1;
+				CopyInfo.NumMips = 1;
+
+				RHICmdList.CopyTexture(Texture, StagingTexture, CopyInfo);
+				RHICmdList.Transition(FRHITransitionInfo(StagingTexture, ERHIAccess::CopyDest, ERHIAccess::CPURead));
+
+				FGPUFenceRHIRef GPUFence = RHICreateGPUFence(TEXT("Test_TextureDataProvider_Fence"));
+				RHICmdList.WriteGPUFence(GPUFence);
+				RHICmdList.SubmitAndBlockUntilGPUIdle(true);
+
+				int32 StagingWidth = 0, StagingHeight = 0;
+				void* Ptr = nullptr;
+				RHICmdList.MapStagingSurface(StagingTexture, GPUFence, Ptr, StagingWidth, StagingHeight);
+
+				if (!Ptr || (uint32)StagingWidth < MipWidth || (uint32)StagingHeight < MipHeight)
+				{
+					UE_LOGF(LogRHIUnitTestCommandlet, Error, "%ls failed - staging map %dx%d too small for mip %d (%dx%d)", *TestName, StagingWidth, StagingHeight, MipIndex, MipWidth, MipHeight);
+					RHICmdList.UnmapStagingSurface(StagingTexture);
+					RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+					return false;
+				}
+
+				for (uint32 Y = 0; Y < MipHeight && bResult; ++Y)
+				{
+					const uint32* Row = reinterpret_cast<const uint32*>(reinterpret_cast<const uint8*>(Ptr) + Y * StagingWidth * BlockBytes);
+					for (uint32 X = 0; X < MipWidth; ++X)
+					{
+						if (Row[X] != MakeProviderTestValue(MipIndex, SliceIndex, X, Y))
+						{
+							UE_LOGF(LogRHIUnitTestCommandlet, Error, "%ls failed - Mip %d, Slice %d, (%d,%d)", *TestName, MipIndex, SliceIndex, X, Y);
+							bResult = false;
+							break;
+						}
+					}
+				}
+
+				RHICmdList.UnmapStagingSurface(StagingTexture);
+				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+			}
+		}
+
+		if (bResult)
+		{
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", *TestName);
+		}
+
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+		return bResult;
+	}
+
+	static bool Test_TextureDataProvider(FRHICommandListImmediate& RHICmdList)
+	{
+		bool bResult = true;
+
+		// Odd sizes exercise the repitch path on RHIs whose upload pitch is aligned.
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 32, 32, 1, 1));
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 32, 32, 4, 1));
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 16, 32, 4, 1));
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 32, 16, 4, 1));
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 17, 23, 4, 1));
+
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2DArray, 32, 32, 1, 4));
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2DArray, 32, 32, 4, 4));
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2DArray, 17, 23, 4, 3));
+
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::TextureCube, 32, 32, 1, 1));
+		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::TextureCube, 32, 32, 4, 1));
+
+		return bResult;
+	}
+
 
 };
 

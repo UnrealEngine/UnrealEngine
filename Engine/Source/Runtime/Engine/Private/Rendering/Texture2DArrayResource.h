@@ -3,7 +3,7 @@
 #pragma once
 
 /*=============================================================================
-	Texture2DArrayResource.cpp: Implementation of FTexture2DArrayResource used  by streamable UTexture2DArray.
+	Texture2DArrayResource.h: Declaration of FTexture2DArrayResource used by streamable UTexture2DArray.
 =============================================================================*/
 
 #include "CoreMinimal.h"
@@ -42,7 +42,12 @@ protected:
 
 	void CreateTexture(FRHICommandListBase& RHICmdList) final override;
 
-	void GetData(int32 BaseRHIMipSizeX, int32 BaseRHIMipSizeY, uint32 ArrayIndex, uint32 MipIndex, void* Dest, uint32 DestPitch) const;
+	// Supplies a mip/array-slice's source data to the RHI during creation.
+	FRHITextureDataProvider::FSubresourceData GetTextureData(FRHITextureSubresourceIndex Subresource) const;
+
+	// Frees a mip once the RHI has consumed it.
+	// Every array slice reads the same mip buffer, so this only reclaims once the last slice has been served.
+	void DiscardTextureData(FRHITextureSubresourceIndex Subresource);
 
 	/** Another resource being proxied by this one. */
 	const FTexture2DArrayResource* const ProxiedResource = nullptr;

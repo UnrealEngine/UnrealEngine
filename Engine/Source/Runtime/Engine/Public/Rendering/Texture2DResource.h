@@ -3,7 +3,7 @@
 #pragma once
 
 /*=============================================================================
-	Texture2DResource.h: Implementation of FTexture2DResource used by streamable UTexture2D.
+	Texture2DResource.h: Declaration of FTexture2DResource used by streamable UTexture2D.
 =============================================================================*/
 
 #include "CoreMinimal.h"
@@ -39,6 +39,13 @@ public:
 
 	/** Returns the platform mip size for the given mip count. */
 	virtual uint64 GetPlatformMipsSize(uint32 NumMips) const override;
+
+	// Supplies a mip's source data to the RHI during creation.
+	// ResourceMipOffset is the resource mip that the descriptor's mip 0 maps to: the requested first LOD normally, 0 for a partially resident texture.
+	FRHITextureDataProvider::FSubresourceData GetTextureData(FRHITextureSubresourceIndex Subresource, int32 ResourceMipOffset);
+
+	// Frees a mip once the RHI has consumed it, so creation doesn't hold the whole chain live.
+	void DiscardTextureData(FRHITextureSubresourceIndex Subresource, int32 ResourceMipOffset);
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	virtual bool IsProxy() const override { return ProxiedResource != nullptr; }

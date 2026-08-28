@@ -92,8 +92,16 @@ void FTexture2DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 		.SetClassName(NAME_FTexture2DResource)
 		.SetOwnerName(GetOwnerName());
 
+	// Created with just the requested LODs, so the RHI's mip 0 is the requested first LOD.
+	const int32 ResourceMipOffset = State.RequestedFirstLODIdx();
+
+	const FRHITextureDataProvider DataProvider(
+		[this, ResourceMipOffset](FRHITextureSubresourceIndex Subresource) { return GetTextureData(Subresource, ResourceMipOffset); },
+		[this, ResourceMipOffset](FRHITextureSubresourceIndex Subresource) { DiscardTextureData(Subresource, ResourceMipOffset); });
+
+	Desc.SetInitActionDataProvider(&DataProvider);
+
 	TextureRHI = RHICmdList.CreateTexture(Desc);
-	InitRHIMipData.ApplyPostInitState(RHICmdList, State, TextureRHI);
 }
 
 #if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
@@ -104,7 +112,7 @@ void FTexture2DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHI
 
 	check(bUsePartiallyResidentMips);
 
-	const FRHITextureCreateDesc Desc =
+	FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(*Name, SizeX, SizeY, PixelFormat)
 		.SetNumMips(State.MaxNumLODs)
 		.SetFlags(CreationFlags | ETextureCreateFlags::Virtual)
@@ -113,11 +121,57 @@ void FTexture2DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHI
 		.SetClassName(NAME_FTexture2DResource)
 		.SetOwnerName(GetOwnerName());
 
-	TextureRHI = RHICmdList.CreateTexture(Desc);
+	// Created with the whole mip chain, so the RHI's mip indices are already resource mip indices.
+	const FRHITextureDataProvider DataProvider(
+		[this](FRHITextureSubresourceIndex Subresource) { return GetTextureData(Subresource, 0); },
+		[this](FRHITextureSubresourceIndex Subresource) { DiscardTextureData(Subresource, 0); });
 
-	InitRHIMipData.ApplyPostInitState(RHICmdList, State, TextureRHI);
+	Desc.SetInitActionDataProvider(&DataProvider);
+
+	TextureRHI = RHICmdList.CreateTexture(Desc);
 }
 #endif
+
+FRHITextureDataProvider::FSubresourceData FTexture2DResource::GetTextureData(FRHITextureSubresourceIndex Subresource, int32 ResourceMipOffset)
+{
+	const int32 ResourceMipIdx = Subresource.MipIndex + ResourceMipOffset;
+
+	FRHITextureDataProvider::FSubresourceData Result;
+	if (!InitRHIMipData.Data.IsValidIndex(ResourceMipIdx) || InitRHIMipData.Data[ResourceMipIdx] == nullptr)
+	{
+		return Result;
+	}
+
+	const FMipData::FMipSizeInfo& SizeInfo = InitRHIMipData.MipSizeInfo[ResourceMipIdx];
+
+	uint32 RowPitch = 0;
+	const uint32 TightPackedSize = CalculateTightPackedMipSize(SizeInfo.SizeX, SizeInfo.SizeY, PixelFormat, RowPitch);
+
+	// For offline-processed textures the serialized size is the platform-tiled size, not the tight-packed one.
+	const uint64 DataSize = (SizeInfo.DataSize > 0) ? (uint64)SizeInfo.DataSize : (uint64)TightPackedSize;
+
+#if !WITH_EDITORONLY_DATA
+	// Offline-processed mips are platform-tiled, so their serialized size legitimately differs.
+	UE_CLOGF(!EnumHasAnyFlags(CreationFlags, TexCreate_OfflineProcessed) && (uint64)SizeInfo.DataSize != (uint64)TightPackedSize,
+		LogTextureUpload, Warning,
+		"Texture '%ls' mip %d: serialized size %llu doesn't match calculated size %u (%dx%d, format %d)",
+		*TextureName.ToString(), ResourceMipIdx, (uint64)SizeInfo.DataSize, TightPackedSize, SizeInfo.SizeX, SizeInfo.SizeY, (int32)PixelFormat);
+#endif
+
+	Result.Data     = InitRHIMipData.Data[ResourceMipIdx];
+	Result.Size     = DataSize;
+	Result.RowPitch = RowPitch;
+	return Result;
+}
+
+void FTexture2DResource::DiscardTextureData(FRHITextureSubresourceIndex Subresource, int32 ResourceMipOffset)
+{
+	const int32 ResourceMipIdx = Subresource.MipIndex + ResourceMipOffset;
+	if (InitRHIMipData.Data.IsValidIndex(ResourceMipIdx) && InitRHIMipData.Data[ResourceMipIdx])
+	{
+		InitRHIMipData.FreeMip(ResourceMipIdx);
+	}
+}
 
 uint64 FTexture2DResource::GetPlatformMipsSize(uint32 NumMips) const
 {

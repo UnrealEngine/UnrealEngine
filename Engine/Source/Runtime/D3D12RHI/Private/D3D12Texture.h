@@ -289,4 +289,17 @@ namespace UE::D3D12RHI::TextureUtils
 	uint64 CalculateResourceSize(FD3D12Texture* Texture);
 	void CopyBulkData(void* UploadMemory, uint64 UploadMemorySize, FD3D12Texture* Texture, FResourceBulkDataInterface* BulkData);
 	D3D12_PLACED_SUBRESOURCE_FOOTPRINT GetInitializerSubresourceFootprint(FD3D12Texture* Texture, uint32 Subresource, uint32& NumRows);
+
+	// One subresource's upload data, sourced from its own fast-allocator allocation rather than a shared whole-chain buffer.
+	struct FSubresourceUpload
+	{
+		explicit FSubresourceUpload(FD3D12Device* Device) : SourceLocation(Device) {}
+
+		FD3D12ResourceLocation SourceLocation;
+		D3D12_PLACED_SUBRESOURCE_FOOTPRINT Footprint{};
+		uint32 Subresource = 0;
+	};
+
+	// Mirrors FD3D12Texture::UploadInitialData, but sources each subresource from its own upload allocation.
+	void UploadInitialDataFromSubresources(FRHICommandListBase& RHICmdList, FD3D12Texture* Texture, TArray<FSubresourceUpload>&& SubresourceUploads, ED3D12Access InDestinationD3D12Access);
 }

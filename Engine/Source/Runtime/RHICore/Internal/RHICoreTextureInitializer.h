@@ -7,7 +7,9 @@
 #include "RHICore.h"
 #include "RHICommandList.h"
 #include "RHICoreInitializerCommon.h"
+#include "RHICoreTexture.h"
 #include "RHITextureUtils.h"
+#include "RenderUtils.h"
 
 namespace UE::RHICore
 {
@@ -118,6 +120,104 @@ namespace UE::RHICore
 		void* WritableMemory = FMemory::Malloc(WritableMemorySize, 16);
 
 		return FLockTextureInitializer(RHICmdList, Texture, WritableMemory, WritableMemorySize);
+	}
+
+	// Calls Callback(SubresourceIndex, CombinedArrayIndex) for every subresource of Desc from FirstMipIndex onwards.
+	// A partially resident texture only has memory committed from its first resident mip onwards.
+	template <typename CallbackType>
+	void EnumerateSubresources(const FRHITextureDesc& Desc, int32 FirstMipIndex, CallbackType&& Callback)
+	{
+		const int32 FaceCount = Desc.IsTextureCube() ? 6 : 1;
+
+		for (int32 ArrayIndex = 0; ArrayIndex < Desc.ArraySize; ++ArrayIndex)
+		{
+			for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
+			{
+				for (int32 MipIndex = FirstMipIndex; MipIndex < Desc.NumMips; ++MipIndex)
+				{
+					// Field order is (Face, Array, Mip), so always set by name rather than positional brace-init.
+					FRHITextureSubresourceIndex SubresourceIndex;
+					SubresourceIndex.MipIndex   = MipIndex;
+					SubresourceIndex.ArrayIndex = ArrayIndex;
+					SubresourceIndex.FaceIndex  = FaceIndex;
+
+					Callback(SubresourceIndex, GetCombinedArrayIndex(Desc, FaceIndex, ArrayIndex));
+				}
+			}
+		}
+	}
+
+	// Copies a provider's subresource into Dest: flat memcpy when the pitches match, row-by-row repitch otherwise.
+	// DestRows is height in TEXELS, not block rows; the repitch divides by BlockSizeY itself.
+	// DestDepth is the slice count, since a volume mip is one subresource holding every slice.
+	inline void CopyDataProviderSubresource(const FRHITextureDataProvider::FSubresourceData& Source, void* Dest, uint64 DestSize, uint32 DestStride, uint32 DestRows, uint32 DestDepth, EPixelFormat Format)
+	{
+		if (Source.RowPitch == 0 || DestStride == 0 || DestStride == Source.RowPitch)
+		{
+			FMemory::Memcpy(Dest, Source.Data, FMath::Min<uint64>(Source.Size, DestSize));
+			return;
+		}
+
+		// CopyTextureData2D consults neither buffer's size, so bound the row count by what fits in both.
+		const uint32 BlockSizeY = GPixelFormats[Format].BlockSizeY;
+		const uint64 BlockRows = FMath::DivideAndRoundUp<uint64>(DestRows, BlockSizeY);
+
+		const uint64 SrcSlicePitch  = (uint64)Source.RowPitch * BlockRows;
+		const uint64 DestSlicePitch = (uint64)DestStride * BlockRows;
+
+		for (uint32 Slice = 0; Slice < FMath::Max(DestDepth, 1u); ++Slice)
+		{
+			const uint64 SrcOffset  = Slice * SrcSlicePitch;
+			const uint64 DestOffset = Slice * DestSlicePitch;
+			if (SrcOffset >= Source.Size || DestOffset >= DestSize)
+			{
+				break;
+			}
+
+			const uint64 SafeBlockRows = FMath::Min(BlockRows,
+				FMath::Min((Source.Size - SrcOffset) / Source.RowPitch, (DestSize - DestOffset) / DestStride));
+			if (SafeBlockRows == 0)
+			{
+				break;
+			}
+
+			CopyTextureData2D(
+				reinterpret_cast<const uint8*>(Source.Data) + SrcOffset,
+				reinterpret_cast<uint8*>(Dest) + DestOffset,
+				(uint32)(SafeBlockRows * BlockSizeY), Format, Source.RowPitch, DestStride);
+		}
+	}
+
+	// Fills a writable-layout initializer by pulling each subresource from the provider.
+	// Destinations come from the initializer's own GetSubresource(), so this is agnostic to each RHI's buffer layout.
+	static void FillTextureInitializerFromDataProvider(FRHITextureInitializer& Initializer, const FRHITextureDesc& Desc, const FRHITextureDataProvider& Provider, int32 FirstMipIndex = 0)
+	{
+		EnumerateSubresources(Desc, FirstMipIndex,
+			[&Initializer, &Desc, &Provider](FRHITextureSubresourceIndex ProviderIndex, uint32 /*CombinedArrayIndex*/)
+			{
+				FRHITextureInitializer::FSubresourceIndex SubresourceIndex;
+				SubresourceIndex.MipIndex   = ProviderIndex.MipIndex;
+				SubresourceIndex.ArrayIndex = ProviderIndex.ArrayIndex;
+				SubresourceIndex.FaceIndex  = ProviderIndex.FaceIndex;
+
+				const FRHITextureSubresourceInitializer Dest = Initializer.GetSubresource(SubresourceIndex);
+
+				if (const FRHITextureDataProvider::FSubresourceData Source = Provider.Requester(ProviderIndex); Source.Data)
+				{
+					const FUintVector3 MipExtents = UE::RHITextureUtils::CalculateMipExtents(Desc, ProviderIndex.MipIndex);
+					CopyDataProviderSubresource(Source, Dest.Data, Dest.Size, static_cast<uint32>(Dest.Stride), MipExtents.Y, MipExtents.Z, Desc.Format);
+				}
+				else
+				{
+					// The whole buffer is handed to the RHI, so a subresource with no data still has to be initialized.
+					FMemory::Memzero(Dest.Data, Dest.Size);
+				}
+
+				if (Provider.Discarder)
+				{
+					Provider.Discarder(ProviderIndex);
+				}
+			});
 	}
 
 	static FRHITextureInitializer HandleUnknownTextureInitializerInitAction(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)

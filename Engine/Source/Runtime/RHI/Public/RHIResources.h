@@ -1960,9 +1960,58 @@ enum class ERHITextureInitAction
 	// Upload data from a provided FResourceBulkDataInterface. This data will be discarded after it's used.
 	BulkData,
 
+	// The RHI pulls initial contents per-subresource from a provided FRHITextureDataProvider.
+	DataProvider,
+
 	// Caller will use FRHITextureInitializer to set the initial texture contents.
 	Initializer,
 };
+
+// Identifies a single subresource of a texture.
+struct FRHITextureSubresourceIndex
+{
+	int32 FaceIndex = 0;
+	int32 ArrayIndex = 0;
+	int32 MipIndex = 0;
+};
+
+// Supplies texture contents per subresource for ERHITextureInitAction::DataProvider.
+// Requester is invoked synchronously inside RHICreateTextureInitializer and everything it returns is consumed before that call returns.
+// RHIs must not retain FSubresourceData::Data or defer the pull into a command-list lambda.
+// Discarder is optional; when bound, the RHI calls it once it has finished with a subresource so the provider can reclaim it.
+struct FRHITextureDataProvider
+{
+	// One subresource's source data. Null Data means none for this subresource, which the RHI leaves undefined.
+	// RowPitch is the byte distance between block rows; 0 skips the repitch and copies flat.
+	struct FSubresourceData
+	{
+		const void* Data = nullptr;
+		uint64      Size = 0;
+		uint32      RowPitch = 0;
+	};
+
+	using FRequesterSignature = FSubresourceData(FRHITextureSubresourceIndex);
+	using FDiscarderSignature = void(FRHITextureSubresourceIndex);
+
+	FRHITextureDataProvider() = default;
+
+	template <typename RequesterType>
+	explicit FRHITextureDataProvider(RequesterType&& InRequester)
+		: Requester(Forward<RequesterType>(InRequester))
+	{
+	}
+
+	template <typename RequesterType, typename DiscarderType>
+	FRHITextureDataProvider(RequesterType&& InRequester, DiscarderType&& InDiscarder)
+		: Requester(Forward<RequesterType>(InRequester))
+		, Discarder(Forward<DiscarderType>(InDiscarder))
+	{
+	}
+
+	TFunction<FRequesterSignature> Requester;
+	TFunction<FDiscarderSignature> Discarder;
+};
+
 
 struct FRHITextureCreateDesc : public FRHITextureDesc
 {
@@ -2121,11 +2170,18 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 		return *this;
 	}
 
+	// True when the texture's contents are written as part of creation.
+	bool HasInitialData() const
+	{
+		return InitAction == ERHITextureInitAction::BulkData || InitAction == ERHITextureInitAction::DataProvider;
+	}
+
 	FRHITextureCreateDesc& DetermineInititialState()
 	{
 		if (InitialState == ERHIAccess::Unknown)
 		{
-			InitialState = RHIGetDefaultResourceState(Flags, BulkData != nullptr);
+			// Key off the action rather than the payloads, which aren't cleared when the action changes.
+			InitialState = RHIGetDefaultResourceState(Flags, HasInitialData());
 		}
 		return *this;
 	}
@@ -2134,14 +2190,21 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 	{
 		return SetInitAction(ERHITextureInitAction::Default);
 	}
-	FRHITextureCreateDesc& SetInitActionInitializer()
-	{
-		return SetInitAction(ERHITextureInitAction::Initializer);
-	}
 	FRHITextureCreateDesc& SetInitActionBulkData(FResourceBulkDataInterface* InBulkData)
 	{
 		BulkData = InBulkData;
 		return SetInitAction(ERHITextureInitAction::BulkData);
+	}
+	FRHITextureCreateDesc& SetInitActionDataProvider(const FRHITextureDataProvider* InDataProvider)
+	{
+		checkf(InDataProvider && InDataProvider->Requester, TEXT("SetInitActionDataProvider requires a bound Requester."));
+
+		DataProvider = InDataProvider;
+		return SetInitAction(ERHITextureInitAction::DataProvider);
+	}
+	FRHITextureCreateDesc& SetInitActionInitializer()
+	{
+		return SetInitAction(ERHITextureInitAction::Initializer);
 	}
 
 	FName GetTraceClassName() const
@@ -2161,6 +2224,9 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 
 	/* Optional initial data to fill the resource with. */
 	FResourceBulkDataInterface* BulkData = nullptr;
+
+	/* Optional per-subresource data provider, borrowed for the duration of creation. */
+	const FRHITextureDataProvider* DataProvider = nullptr;
 
 #if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 	/** Most detailed mip to make resident, honored for ETextureCreateFlags::Virtual only. */

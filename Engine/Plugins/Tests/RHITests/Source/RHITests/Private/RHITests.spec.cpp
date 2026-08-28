@@ -86,6 +86,12 @@ void FAutomationRHITest::Define()
 			bool bResult = RunOnRenderThreadSynchronous(FRHITextureTests::Test_MultipleLockTexture2D);
 			TestEqual("RHI Multiple Lock Texture2D failed", bResult, 1);
 		});
+
+		It("RHI Texture Data Provider", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHITextureTests::Test_TextureDataProvider);
+			TestEqual("RHI Texture Data Provider failed", bResult, 1);
+		});
 	});
 
 	Describe("Test RHI Copy", [this]

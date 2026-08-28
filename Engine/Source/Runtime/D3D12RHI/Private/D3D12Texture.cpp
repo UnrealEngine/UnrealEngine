@@ -1101,6 +1101,64 @@ FRHITextureInitializer FD3D12DynamicRHI::RHICreateTextureInitializer(FRHICommand
 		return MoveTemp(Initializer);
 	}
 
+	if (CreateDesc.InitAction == ERHITextureInitAction::DataProvider)
+	{
+		check(CreateDesc.DataProvider && CreateDesc.DataProvider->Requester);
+		const FRHITextureDataProvider& Provider = *CreateDesc.DataProvider;
+
+		FD3D12Texture* Texture = CreateResult.Texture;
+		const FRHITextureDesc& Desc = Texture->GetDesc();
+		const FD3D12ResourceDesc& ResourceDesc = Texture->GetResource()->GetDesc();
+
+		// Per-subresource fast-allocator uploads, mirroring FD3D12Texture::Lock.
+		// A whole-chain allocation usually exceeds the fast allocator's page size and falls back to the expensive standalone path.
+		TArray<UE::D3D12RHI::TextureUtils::FSubresourceUpload> SubresourceUploads;
+
+		UE::RHICore::EnumerateSubresources(Desc, 0,
+			[Texture, &ResourceDesc, &SubresourceUploads, &Provider](FRHITextureSubresourceIndex ProviderIndex, uint32 ArrayOffset)
+			{
+				if (const FRHITextureDataProvider::FSubresourceData Source = Provider.Requester(ProviderIndex); Source.Data)
+				{
+					const uint32 Subresource = CalcSubresource(ProviderIndex.MipIndex, ArrayOffset, ResourceDesc.MipLevels);
+
+					uint32 NumRows = 0;
+					const D3D12_PLACED_SUBRESOURCE_FOOTPRINT PlacedFootprint = UE::D3D12RHI::TextureUtils::GetInitializerSubresourceFootprint(Texture, Subresource, NumRows);
+					const uint64 SubresourceSize = (uint64)PlacedFootprint.Footprint.RowPitch * NumRows * PlacedFootprint.Footprint.Depth;
+
+					UE::D3D12RHI::TextureUtils::FSubresourceUpload Upload(Texture->GetParentDevice());
+					Upload.Footprint = PlacedFootprint;
+					// The real offset comes from SourceLocation at copy time.
+					Upload.Footprint.Offset = 0;
+					Upload.Subresource = Subresource;
+
+					void* WritableData = Texture->GetParentDevice()->GetDefaultFastAllocator().Allocate(
+						Align(SubresourceSize, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT), D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &Upload.SourceLocation);
+
+					check(WritableData);
+
+					// Height (texels) rather than NumRows (block rows) -- see CopyDataProviderSubresource.
+					UE::RHICore::CopyDataProviderSubresource(Source, WritableData, SubresourceSize, PlacedFootprint.Footprint.RowPitch, PlacedFootprint.Footprint.Height, PlacedFootprint.Footprint.Depth, Texture->GetFormat());
+
+					SubresourceUploads.Add(MoveTemp(Upload));
+				}
+
+				if (Provider.Discarder)
+				{
+					Provider.Discarder(ProviderIndex);
+				}
+			});
+
+		return UE::RHICore::FBaseTextureInitializerImplementation(RHICmdList, Texture,
+			[Texture = TRefCountPtr<FD3D12Texture>(Texture), SubresourceUploads = MoveTemp(SubresourceUploads), CreateD3D12Access = CreateResult.CreateD3D12Access, DesiredD3D12Access = CreateResult.DesiredD3D12Access](FRHICommandListBase& RHICmdList) mutable
+			{
+				UE::D3D12RHI::TextureUtils::ReconcileInitialState(RHICmdList, Texture, CreateD3D12Access, ED3D12Access::CopyDest, false);
+
+				UE::D3D12RHI::TextureUtils::UploadInitialDataFromSubresources(RHICmdList, Texture, MoveTemp(SubresourceUploads), DesiredD3D12Access);
+				return TRefCountPtr<FRHITexture>(MoveTemp(Texture));
+			}
+		);
+	}
+
 	if (CreateDesc.InitAction == ERHITextureInitAction::Initializer)
 	{
 		return CreateTextureInitializerForWriting(RHICmdList, CreateResult);
@@ -2229,6 +2287,65 @@ void FD3D12Texture::UploadInitialData(
 			}
 
 			Context.UpdateResidency(SourceLocation.GetResource());
+			Context.UpdateResidency(Resource);
+
+			// Update the resource state after the copy has been done (will take care of updating the residency as well)
+			Context.AddBarrier(
+				Resource,
+				ED3D12Access::CopyDest,
+				InDestinationD3D12Access,
+				D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+			Context.ConditionalSplitCommandList();
+
+			// Texture is now written and ready, so unlock the block (locked after creation and can be defragmented if needed)
+			CurrentTexture.ResourceLocation.UnlockPoolData();
+
+			// If the resource is untracked, the destination state must match the default state of the resource.
+			check(Resource->RequiresResourceStateTracking() || (Resource->GetDefaultAccess() == InDestinationD3D12Access));
+		}
+	});
+}
+
+// Mirrors FD3D12Texture::UploadInitialData, but each subresource has its own upload allocation.
+void UE::D3D12RHI::TextureUtils::UploadInitialDataFromSubresources(
+	FRHICommandListBase& RHICmdList,
+	FD3D12Texture* Texture,
+	TArray<FSubresourceUpload>&& SubresourceUploads,
+	ED3D12Access InDestinationD3D12Access)
+{
+	// Each entry owns its FD3D12ResourceLocation, keeping that upload allocation alive until this lambda runs.
+	RHICmdList.EnqueueLambda([Texture, SubresourceUploads = MoveTemp(SubresourceUploads), InDestinationD3D12Access](FRHICommandListBase& ExecutingCmdList)
+	{
+		D3D12_TEXTURE_COPY_LOCATION Src;
+		Src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+
+		// Initialize all the textures in the chain
+		for (FD3D12Texture& CurrentTexture : *Texture)
+		{
+			FD3D12Device* Device = CurrentTexture.GetParentDevice();
+			FD3D12Resource* Resource = CurrentTexture.GetResource();
+			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, Device->GetGPUIndex());
+
+			// resource should be in copy dest already, because it's created like that, so no transition required here
+
+			D3D12_TEXTURE_COPY_LOCATION Dst;
+			Dst.pResource = Resource->GetResource();
+			Dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+
+			for (const UE::D3D12RHI::TextureUtils::FSubresourceUpload& Upload : SubresourceUploads)
+			{
+				// Src in this case is an anonymous resource location, named UploadLocation in the calling code, so use that name here.
+				const static FName UploadLocationName("UploadLocation");
+				Dst.SubresourceIndex = Upload.Subresource;
+				Src.pResource = Upload.SourceLocation.GetResource()->GetResource();
+				Src.PlacedFootprint = Upload.Footprint;
+				// Footprint.Offset was zeroed when stored; the offset within the possibly-shared resource comes from here.
+				Src.PlacedFootprint.Offset = Upload.SourceLocation.GetOffsetFromBaseOfResource();
+				Context.CopyTextureRegionChecked(&Dst, 0, 0, 0, Texture->GetFormat(), &Src, nullptr, Texture->GetFormat(), Texture->GetName(), UploadLocationName);
+
+				Context.UpdateResidency(Upload.SourceLocation.GetResource());
+			}
+
 			Context.UpdateResidency(Resource);
 
 			// Update the resource state after the copy has been done (will take care of updating the residency as well)

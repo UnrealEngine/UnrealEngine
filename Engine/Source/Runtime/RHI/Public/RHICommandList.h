@@ -857,7 +857,7 @@ public:
 		{
 			// Need to copy the incoming descriptor since we need to override the initial state.
 			FRHITextureCreateDesc NewCreateDesc(CreateDesc);
-			NewCreateDesc.SetInitialState(RHIGetDefaultResourceState(CreateDesc.Flags, CreateDesc.BulkData != nullptr));
+			NewCreateDesc.SetInitialState(RHIGetDefaultResourceState(CreateDesc.Flags, CreateDesc.HasInitialData()));
 
 			return GDynamicRHI->RHICreateTextureInitializer(*this, NewCreateDesc);
 		}

@@ -1495,6 +1495,15 @@ FRHITextureInitializer FOpenGLDynamicRHI::RHICreateTextureInitializer(FRHIComman
 		return MoveTemp(Initializer);
 	}
 
+	if (CreateDesc.InitAction == ERHITextureInitAction::DataProvider)
+	{
+		check(CreateDesc.DataProvider && CreateDesc.DataProvider->Requester);
+
+		UE::RHICore::FDefaultLayoutTextureInitializer Initializer = CreateWritableTextureInitializer(RHICmdList, Texture, CreateDesc);
+		UE::RHICore::FillTextureInitializerFromDataProvider(Initializer, Texture->GetDesc(), *CreateDesc.DataProvider);
+		return MoveTemp(Initializer);
+	}
+
 	if (CreateDesc.InitAction == ERHITextureInitAction::Initializer)
 	{
 		return CreateWritableTextureInitializer(RHICmdList, Texture, CreateDesc);

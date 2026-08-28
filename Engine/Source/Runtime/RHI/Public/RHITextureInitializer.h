@@ -73,12 +73,7 @@ struct FRHITextureInitializer
 		return Desc;
 	}
 
-	struct FSubresourceIndex
-	{
-		int32 FaceIndex = 0;
-		int32 ArrayIndex = 0;
-		int32 MipIndex = 0;
-	};
+	using FSubresourceIndex = FRHITextureSubresourceIndex;
 
 	// Get a subresource for any texture type.
 	FRHITextureSubresourceInitializer GetSubresource(FSubresourceIndex SubresourceIndex)
