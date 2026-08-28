@@ -145,7 +145,18 @@ namespace UE::DisplayCluster::RootActor_Editor
 			check(DefaultObjectPtr);
 
 			UObject* DefaultObject = *DefaultObjectPtr;
-			check(DefaultObject);
+
+			// [UE-386933] Default value can be nullptr after an undo. This runs for both the Nodes
+			// and Viewports maps, so the value is a cluster node or a viewport. Without an archetype
+			// there is nothing to instance from, so skip the key.
+			if (!DefaultObject)
+			{
+				UE_LOGF(LogDisplayClusterBlueprint, Warning,
+					"Null default object for key '%ls' in map %ls on %ls; skipping propagation. "
+					"The nDisplay config may need to be recompiled and saved.",
+					**Key, *MapProperty->GetName(), *DefaultsOwner->GetName());
+				continue;
+			}
 
 			if (UObject** InstancedObjectPtr = (UObject**)MapInstanceHelper.FindValueFromHash(Key))
 			{
@@ -239,6 +250,14 @@ namespace UE::DisplayCluster::RootActor_Editor
 		check(InDefaultConfigData);
 		check(InInstanceConfigData);
 
+		// [UE-386933] Either cluster can be missing in a partially restored transaction. Matches the
+		// guard in PropagateMediaSettingsFromDefault_Editor; without it the map propagation below
+		// asserts on a null owner, and the Nodes iteration dereferences null outright.
+		if (!IsValid(InDefaultConfigData->Cluster) || !IsValid(InInstanceConfigData->Cluster))
+		{
+			return;
+		}
+
 		const FMapProperty* ClusterNodesMapProperty = FindFieldChecked<FMapProperty>(UDisplayClusterConfigurationCluster::StaticClass(),
 			GET_MEMBER_NAME_CHECKED(UDisplayClusterConfigurationCluster, Nodes));
 		const FMapProperty* ViewportsMapProperty = FindFieldChecked<FMapProperty>(UDisplayClusterConfigurationClusterNode::StaticClass(),
@@ -248,9 +267,34 @@ namespace UE::DisplayCluster::RootActor_Editor
 
 		for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& ClusterKeyVal : InDefaultConfigData->Cluster->Nodes)
 		{
-			UDisplayClusterConfigurationClusterNode* DestinationValue = InInstanceConfigData->Cluster->Nodes.FindChecked(
-				ClusterKeyVal.Key);
-			PropagateDefaultMapToInstancedMap_Editor(ViewportsMapProperty, ClusterKeyVal.Value, DestinationValue);
+			// [UE-386933] Default node value can be nullptr after an undo, guard.
+			if (!ClusterKeyVal.Value || ClusterKeyVal.Key.IsEmpty())
+			{
+				UE_LOGF(LogDisplayClusterBlueprint, Warning,
+					"Skipping viewport propagation for default cluster node '%ls': %ls. "
+					"The nDisplay config may need to be recompiled and saved.",
+					*ClusterKeyVal.Key,
+					!ClusterKeyVal.Value ? TEXT("the node object could not be resolved") : TEXT("the key is empty"));
+
+				continue;
+			}
+
+			// [UE-386933] The matching instance node may be absent (the propagation above skips
+			// keys with a null default) or nullptr for the same reason, guard.
+			const TObjectPtr<UDisplayClusterConfigurationClusterNode>* DestinationValue =
+				InInstanceConfigData->Cluster->Nodes.Find(ClusterKeyVal.Key);
+			if (!DestinationValue || !*DestinationValue)
+			{
+				UE_LOGF(LogDisplayClusterBlueprint, Warning,
+					"Skipping viewport propagation for instance cluster node '%ls': %ls. "
+					"The nDisplay config may need to be recompiled and saved.",
+					*ClusterKeyVal.Key,
+					!DestinationValue ? TEXT("no matching entry exists") : TEXT("the node object could not be resolved"));
+
+				continue;
+			}
+
+			PropagateDefaultMapToInstancedMap_Editor(ViewportsMapProperty, ClusterKeyVal.Value, *DestinationValue);
 		}
 	}
 

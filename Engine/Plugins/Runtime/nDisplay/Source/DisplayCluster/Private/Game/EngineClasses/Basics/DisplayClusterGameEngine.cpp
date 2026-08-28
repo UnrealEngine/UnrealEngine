@@ -226,20 +226,36 @@ bool UDisplayClusterGameEngine::GetResolvedNodeId(const UDisplayClusterConfigura
 		return false;
 	}
 
-	for (const auto& it : ConfigData->Cluster->Nodes)
+	// [UE-386933] Guard the config and its cluster, not just the map values: the loop below dereferences
+	// Cluster to get at Nodes, so guarding only the values still crashes one dereference earlier.
+	if (!IsValid(ConfigData) || !IsValid(ConfigData->Cluster))
 	{
+		UE_LOGF(LogDisplayClusterCluster, Error,
+			"Cannot resolve the node ID: the nDisplay config %ls could not be resolved.",
+			!IsValid(ConfigData) ? TEXT("data") : TEXT("cluster"));
+
+		return false;
+	}
+
+	for (const auto& ClusterNodeIt : ConfigData->Cluster->Nodes)
+	{
+		if (ClusterNodeIt.Key.IsEmpty() || !IsValid(ClusterNodeIt.Value))
+		{
+			continue;
+		}
+
 		for (const auto& LocalAddress : LocalAddresses)
 		{
 			const FIPv4Endpoint ep(LocalAddress);
 			const FString epaddr = ep.Address.ToString();
 
-			UE_LOGF(LogDisplayClusterCluster, Log, "Comparing addresses: %ls - %ls", *epaddr, *it.Value->Host);
+			UE_LOGF(LogDisplayClusterCluster, Log, "Comparing addresses: %ls - %ls", *epaddr, *ClusterNodeIt.Value->Host);
 
 			//@note: don't add "127.0.0.1" or "localhost" here. There will be a bug. It has been proved already.
-			if (epaddr.Equals(it.Value->Host, ESearchCase::IgnoreCase))
+			if (epaddr.Equals(ClusterNodeIt.Value->Host, ESearchCase::IgnoreCase))
 			{
 				// Found!
-				NodeId = it.Key;
+				NodeId = ClusterNodeIt.Key;
 				return true;
 			}
 		}
@@ -562,7 +578,7 @@ EBrowseReturnVal::Type UDisplayClusterGameEngine::BrowseLoadMap(FWorldContext& W
 
 			if (!WorldContext.PendingNetGame)
 			{
-				// If the inital packet sent in InitNetDriver results in a socket error, HandleDisconnect() and CancelPending() may be called, which will null the PendingNetGame.
+				// If the initial packet sent in InitNetDriver results in a socket error, HandleDisconnect() and CancelPending() may be called, which will null the PendingNetGame.
 				Error = NSLOCTEXT("Engine", "PendingNetGameInitFailure", "Error initializing the network driver.").ToString();
 				BroadcastTravelFailure(WorldContext.World(), ETravelFailure::PendingNetGameCreateFailure, Error);
 				return EBrowseReturnVal::Failure;
