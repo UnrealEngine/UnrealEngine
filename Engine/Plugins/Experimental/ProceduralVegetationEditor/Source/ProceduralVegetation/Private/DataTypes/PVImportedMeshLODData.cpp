@@ -2,10 +2,74 @@
 
 #include "DataTypes/PVImportedMeshLODData.h"
 
+#include "DataTypes/PVMeshData.h"
+#include "Nodes/PVConvertImportedMeshToMeshDataSettings.h"
+#include "Nodes/PVSplitImportedMeshLODSettings.h"
+
 #include "PCGContext.h"
+#include "PCGGraph.h"
+#include "PCGNode.h"
+#include "PCGPin.h"
+#include "Helpers/PCGSubgraphHelpers.h"
 #include "Serialization/ArchiveCrc32.h"
 
+#define LOCTEXT_NAMESPACE "PVImportedMeshLODData"
+
 PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoImportedMeshLOD, UPVImportedMeshLODData);
+
+bool FPVDataTypeInfoImportedMeshLOD::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
+{
+	if (OutputType.IsSameType(FPVDataTypeInfoMesh::AsId()))
+	{
+		// Split exposes every LOD but only LOD 0 is wired onward, so say so up front on the wire tooltip.
+		if (OptionalOutCompatibilityMessage)
+		{
+			*OptionalOutCompatibilityMessage = LOCTEXT("ConversionSplitAndConvert", "Split LODs and convert LOD 0 to Mesh Data");
+		}
+
+		// No OptionalOutConversionSettings on purpose - AddConversionNodesTo builds the chain instead.
+		return true;
+	}
+
+	return FPCGDataTypeInfo::SupportsConversionTo(ThisType, OutputType, OptionalOutConversionSettings, OptionalOutCompatibilityMessage);
+}
+
+TOptional<TArray<UPCGNode*>> FPVDataTypeInfoImportedMeshLOD::AddConversionNodesTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const
+{
+	if (!OutputType.IsSameType(FPVDataTypeInfoMesh::AsId()))
+	{
+		return FPCGDataTypeInfo::AddConversionNodesTo(ThisType, OutputType, InGraph, InUpstreamPin, InDownstreamPin);
+	}
+
+	// SpawnNodeAndConnect only wires a node's FIRST in and out pins, so the chain takes two calls plus a cleanup.
+	UPCGNode* SplitNode = FPCGSubgraphHelpers::SpawnNodeAndConnect(InGraph, InUpstreamPin, InDownstreamPin, UPVSplitImportedMeshLODSettings::StaticClass());
+	if (!SplitNode)
+	{
+		return {};
+	}
+
+	if (SplitNode->GetOutputPins().IsEmpty())
+	{
+		// SpawnNodeAndConnect already wired the incoming edge, so unwind rather than leave a dead end behind.
+		InGraph->RemoveNode(SplitNode);
+		return {};
+	}
+
+	// Split's first output pin is "LOD 0" (see UPVSplitImportedMeshLODSettings::OutputPinProperties).
+	UPCGPin* SplitLODPin = SplitNode->GetOutputPins()[0];
+	UPCGNode* ConvertNode = FPCGSubgraphHelpers::SpawnNodeAndConnect(InGraph, SplitLODPin, InDownstreamPin, UPVConvertImportedMeshToMeshDataSettings::StaticClass());
+	if (!ConvertNode)
+	{
+		// Split alone leaves an ImportedMesh feeding a Mesh pin, so drop it rather than leave a bad graph behind.
+		InGraph->RemoveNode(SplitNode);
+		return {};
+	}
+
+	// Drop the placeholder Split -> downstream edge now Convert sits between them; a no-op on single-connection pins.
+	InGraph->RemoveEdge(SplitNode, SplitLODPin->Properties.Label, InDownstreamPin->Node, InDownstreamPin->Properties.Label);
+
+	return TArray<UPCGNode*>{ SplitNode, ConvertNode };
+}
 
 void UPVImportedMeshLODData::AddLODMesh(FManagedArrayCollection&& InMesh, int32 InSourceLODIndex)
 {
@@ -64,3 +128,5 @@ UPVData* UPVImportedMeshLODData::CloneWithCollection(FPCGContext* Context, FMana
 
 	return NewData;
 }
+
+#undef LOCTEXT_NAMESPACE

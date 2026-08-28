@@ -2,10 +2,28 @@
 
 #include "DataTypes/PVImportedMeshData.h"
 
+#include "DataTypes/PVMeshData.h"
+#include "Nodes/PVConvertImportedMeshToMeshDataSettings.h"
+
 #include "PCGContext.h"
 #include "Serialization/ArchiveCrc32.h"
 
 PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoImportedMesh, UPVImportedMeshData);
+
+bool FPVDataTypeInfoImportedMesh::SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings, FText* OptionalOutCompatibilityMessage) const
+{
+	if (OutputType.IsSameType(FPVDataTypeInfoMesh::AsId()))
+	{
+		if (OptionalOutConversionSettings)
+		{
+			*OptionalOutConversionSettings = UPVConvertImportedMeshToMeshDataSettings::StaticClass();
+		}
+
+		return true;
+	}
+
+	return FPCGDataTypeInfo::SupportsConversionTo(ThisType, OutputType, OptionalOutConversionSettings, OptionalOutCompatibilityMessage);
+}
 
 void UPVImportedMeshData::SetMesh(FManagedArrayCollection&& InMesh)
 {

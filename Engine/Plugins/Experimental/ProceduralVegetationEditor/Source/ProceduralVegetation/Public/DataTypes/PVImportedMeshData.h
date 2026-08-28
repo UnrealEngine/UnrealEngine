@@ -15,6 +15,9 @@ struct FPVDataTypeInfoImportedMesh : public FPCGDataTypeInfo
 
 	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
+	// Mesh is a sibling, not a supertype, so wiring into a Mesh consumer needs this to auto-insert the converter.
+	PROCEDURALVEGETATION_API virtual bool SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings = nullptr, FText* OptionalOutCompatibilityMessage = nullptr) const override;
+
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
 #endif // WITH_EDITOR

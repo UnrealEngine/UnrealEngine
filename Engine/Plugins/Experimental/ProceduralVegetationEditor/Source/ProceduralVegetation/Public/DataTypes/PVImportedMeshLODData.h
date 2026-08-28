@@ -24,6 +24,12 @@ struct FPVDataTypeInfoImportedMeshLOD : public FPCGDataTypeInfo
 
 	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
+	// Leaves OptionalOutConversionSettings unset: reaching Mesh takes two nodes, which one class cannot express.
+	PROCEDURALVEGETATION_API virtual bool SupportsConversionTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, TSubclassOf<UPCGSettings>* OptionalOutConversionSettings = nullptr, FText* OptionalOutCompatibilityMessage = nullptr) const override;
+
+	// Spawns Split Imported Mesh LODs -> Convert Import Mesh To PV Mesh Data; the inherited one-node version cannot.
+	PROCEDURALVEGETATION_API virtual TOptional<TArray<UPCGNode*>> AddConversionNodesTo(const FPCGDataTypeIdentifier& ThisType, const FPCGDataTypeIdentifier& OutputType, UPCGGraph* InGraph, UPCGPin* InUpstreamPin, UPCGPin* InDownstreamPin) const override;
+
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
 #endif // WITH_EDITOR
