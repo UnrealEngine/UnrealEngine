@@ -462,7 +462,8 @@ FVersePrimitiveIds::FVersePrimitiveIds(const FCommonScopeIds& Scopes, TIdIndexer
 , Int64(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Int64") }))
 , Rational(					Names.IndexStruct({ Scopes.CoreUObject, Names.MakeTypename("VerseRational") }))
 , String(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("String") }))
-, Function(					Names.IndexStruct({ Scopes.CoreUObject, Names.MakeTypename("VerseFunction") }))
+// The native FVerseFunction, not the reflected UVerseFunction.
+, Function(					Names.IndexStruct({ NoId,				Names.MakeTypename("VerseFunction") }))
 , ReferencePropertyValue(	Names.IndexStruct({ Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue") }))
 {}
 
