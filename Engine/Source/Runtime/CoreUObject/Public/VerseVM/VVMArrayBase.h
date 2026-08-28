@@ -75,7 +75,7 @@ inline size_t ByteLength(EArrayType ArrayType)
 	}
 }
 
-struct AUTORTFM_DISABLE VBuffer : TAux<void>
+struct VBuffer : TAux<void>
 {
 	// Note: We don't need to align char/char32 arrays this way. However, that will
 	// make accessing the data branch on Type. So it might never be worth doing.
@@ -89,9 +89,8 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 	};
 
 	VBuffer() = default;
-	AUTORTFM_ENABLE VBuffer(const VBuffer&) = default;
 
-	VBuffer(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType Type)
+	AUTORTFM_DISABLE VBuffer(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType Type)
 	{
 		V_DIE_IF(Type == EArrayType::None);
 		V_DIE_UNLESS(Capacity >= NumValues);
@@ -109,12 +108,12 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 		}
 	}
 
-	VBuffer(FAllocationContext Context, uint32 NumValues, EArrayType Type)
+	AUTORTFM_DISABLE VBuffer(FAllocationContext Context, uint32 NumValues, EArrayType Type)
 		: VBuffer(Context, NumValues, NumValues, Type)
 	{
 	}
 
-	AUTORTFM_ENABLE Header* GetHeader() const
+	Header* GetHeader() const
 	{
 		return static_cast<Header*>(Ptr);
 	}
@@ -124,12 +123,12 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 		return Ptr ? static_cast<char*>(Ptr) + sizeof(Header) : nullptr;
 	}
 
-	AUTORTFM_ENABLE const void* GetDataStart() const
+	const void* GetDataStart() const
 	{
-		return Ptr ? static_cast<const char*>(Ptr) + sizeof(Header) : nullptr;
+		return const_cast<VBuffer*>(this)->GetDataStart();
 	}
 
-	AUTORTFM_ENABLE EArrayType GetArrayType() const
+	EArrayType GetArrayType() const
 	{
 		if (Header* Header = GetHeader())
 		{
@@ -139,7 +138,7 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 		return EArrayType::None;
 	}
 
-	AUTORTFM_ENABLE uint32 Num() const
+	uint32 Num() const
 	{
 		if (Header* Header = GetHeader())
 		{
@@ -178,6 +177,7 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 		int32& Element = GetData<int32>()[Index];
 		if (IsTransactional<WriteMode>())
 		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 			AutoRTFM::Assign(Element, Value);
 		}
 		else
@@ -193,6 +193,7 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 		UTF8CHAR& Element = GetData<UTF8CHAR>()[Index];
 		if (IsTransactional<WriteMode>())
 		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 			AutoRTFM::Assign(Element, Value);
 		}
 		else
@@ -208,6 +209,7 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 		UTF32CHAR& Element = GetData<UTF32CHAR>()[Index];
 		if (IsTransactional<WriteMode>())
 		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 			AutoRTFM::Assign(Element, Value);
 		}
 		else
@@ -220,12 +222,12 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 	T* GetData() { return BitCast<T*>(GetDataStart()); }
 
 	template <typename T = void>
-	AUTORTFM_ENABLE const T* GetData() const { return BitCast<T*>(GetDataStart()); }
+	const T* GetData() const { return BitCast<T*>(GetDataStart()); }
 };
 
 static_assert(IsTAux<VBuffer>);
 
-struct AUTORTFM_DISABLE VArrayBase : VHeapValue
+struct VArrayBase : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 
@@ -282,7 +284,7 @@ protected:
 		}
 	}
 
-	VArrayBase(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType ArrayType, VEmergentType* Type)
+	AUTORTFM_DISABLE VArrayBase(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType ArrayType, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 	{
 		SetIsDeeplyMutable();
@@ -305,7 +307,7 @@ protected:
 		}
 	}
 
-	VArrayBase(FAllocationContext Context, std::initializer_list<VValue> InitList, VEmergentType* Type)
+	AUTORTFM_DISABLE VArrayBase(FAllocationContext Context, std::initializer_list<VValue> InitList, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 	{
 		SetIsDeeplyMutable();
@@ -323,7 +325,7 @@ protected:
 	}
 
 	template <typename InitIndexFunc, typename = std::enable_if_t<std::is_same_v<VValue, std::invoke_result_t<InitIndexFunc, uint32>>>>
-	VArrayBase(FAllocationContext Context, uint32 NumValues, InitIndexFunc&& InitFunc, VEmergentType* Type)
+	AUTORTFM_DISABLE VArrayBase(FAllocationContext Context, uint32 NumValues, InitIndexFunc&& InitFunc, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 	{
 		SetIsDeeplyMutable();
@@ -360,7 +362,7 @@ protected:
 		}
 	}
 
-	VArrayBase(FAllocationContext Context, FUtf8StringView String, VEmergentType* Type)
+	AUTORTFM_DISABLE VArrayBase(FAllocationContext Context, FUtf8StringView String, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 		, Buffer(Context, VBuffer(Context, String.Len(), EArrayType::Char8))
 	{
@@ -378,7 +380,7 @@ protected:
 	}
 
 public:
-	AUTORTFM_ENABLE uint32 Num() const { return Buffer.Get().Num(); }
+	uint32 Num() const { return Buffer.Get().Num(); }
 	uint32 Capacity() const { return Buffer.Get().Capacity(); }
 	bool IsInBounds(uint32 Index) const;
 	bool IsInBounds(const VInt& Index, const uint32 Bounds) const;
@@ -386,18 +388,18 @@ public:
 	const VValue GetValue(uint32 Index) const;
 
 	template <EWriteMode WriteMode = EWriteMode::Default>
-	void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
+	AUTORTFM_DISABLE void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
 
 	template <EWriteMode WriteMode = EWriteMode::Default>
-	void ConvertDataToVValues(FAllocationContext Context)
+	AUTORTFM_DISABLE void ConvertDataToVValues(FAllocationContext Context)
 	{
 		ConvertDataToVValues<WriteMode>(Context, Capacity() ? Capacity() : 4);
 	}
 
 	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
-	void SetValue(FAllocationContext, uint32 Index, VValue);
-	void SetValue(FAllocationContext Context, uint32 Index, VValue Value);
-	void SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value);
+	AUTORTFM_DISABLE void SetValue(FAllocationContext, uint32 Index, VValue);
+	AUTORTFM_DISABLE void SetValue(FAllocationContext Context, uint32 Index, VValue Value);
+	AUTORTFM_DISABLE void SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value);
 	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
 	{
@@ -425,9 +427,9 @@ public:
 	template <typename T>
 	T* GetData() { return Buffer.Get().GetData<T>(); }
 	template <typename T>
-	AUTORTFM_ENABLE const T* GetData() const { return const_cast<const VBuffer&&>(Buffer.Get()).GetData<T>(); }
+	const T* GetData() const { return Buffer.Get().GetData<T>(); }
 
-	AUTORTFM_ENABLE EArrayType GetArrayType() const { return Buffer.Get().GetArrayType(); }
+	EArrayType GetArrayType() const { return Buffer.Get().GetArrayType(); }
 
 	size_t ByteLength() const { return Buffer.Get().ByteLength(); }
 
@@ -467,7 +469,7 @@ public:
 		V_DIE("Couldn't convert Array to String!");
 	}
 
-	AUTORTFM_ENABLE TOptional<FUtf8StringView> AsOptionalStringView() const
+	TOptional<FUtf8StringView> AsOptionalStringView() const
 	{
 		if (GetArrayType() == EArrayType::None)
 		{
@@ -480,7 +482,7 @@ public:
 		return {};
 	}
 
-	AUTORTFM_ENABLE FUtf8StringView AsStringView() const
+	FUtf8StringView AsStringView() const
 	{
 		if (TOptional<FUtf8StringView> View = AsOptionalStringView())
 		{
@@ -510,20 +512,20 @@ public:
 		return false;
 	}
 
-	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	AUTORTFM_DISABLE COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
-	uint32 GetTypeHashImpl();
+	AUTORTFM_DISABLE COREUOBJECT_API uint32 GetTypeHashImpl();
 
-	VValue MeltImpl(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
 
 	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
 
-	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 
 	template <typename ArrayType>
-	static void SerializeLayoutImpl(FAllocationContext Context, ArrayType*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayoutImpl(FAllocationContext Context, ArrayType*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	static constexpr bool InstancedCell = true;
 

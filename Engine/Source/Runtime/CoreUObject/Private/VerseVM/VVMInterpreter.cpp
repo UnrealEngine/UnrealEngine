@@ -436,7 +436,7 @@ bool ShouldTrace()
 	return CVarTrace.GetValueOnAnyThread() && GetTraceFuncList().IsEmpty();
 }
 
-AUTORTFM_DISABLE bool ShouldTrace(VProcedure& Procedure)
+bool ShouldTrace(VProcedure& Procedure)
 {
 	const TArray<FString>& FuncList = GetTraceFuncList();
 	if (FuncList.IsEmpty() || FuncList.Contains(Procedure.Name->AsString()))

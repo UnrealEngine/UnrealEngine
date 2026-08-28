@@ -44,13 +44,13 @@ struct VPackage : VCell
 	VUniqueString& GetName() const { return *Name; }
 	VUniqueString& GetRootPath() const { return *RootPath; }
 
-	AUTORTFM_DISABLE uint32 NumDefinitions() const { return Definitions.Num(); }
-	AUTORTFM_DISABLE VUniqueString& GetDefinitionName(uint32 Index) const { return Definitions.GetName(Index); }
-	AUTORTFM_DISABLE VValue GetDefinition(uint32 Index) const { return Definitions.GetValue(Index).Follow(); }
+	uint32 NumDefinitions() const { return Definitions.Num(); }
+	VUniqueString& GetDefinitionName(uint32 Index) const { return Definitions.GetName(Index); }
+	VValue GetDefinition(uint32 Index) const { return Definitions.GetValue(Index).Follow(); }
 	AUTORTFM_DISABLE void AddDefinition(FAllocationContext Context, VUniqueString& Path, VValue Definition) { Definitions.AddValue(Context, Path, Definition); }
-	AUTORTFM_DISABLE VValue LookupDefinition(FUtf8StringView Path) const { return Definitions.Lookup(Path); }
+	VValue LookupDefinition(FUtf8StringView Path) const { return Definitions.Lookup(Path); }
 	template <typename CellType>
-	AUTORTFM_DISABLE CellType* LookupDefinition(FUtf8StringView Path) const { return Definitions.LookupCell<CellType>(Path); }
+	CellType* LookupDefinition(FUtf8StringView Path) const { return Definitions.LookupCell<CellType>(Path); }
 
 	AUTORTFM_DISABLE COREUOBJECT_API void NotifyUsedTupleType(FAllocationContext Context, VTupleType* TupleType);
 	template <typename FunctorType> // FunctorType is (VTupleType*) -> void
@@ -63,10 +63,10 @@ struct VPackage : VCell
 	COREUOBJECT_API UPackage* GetUPackage() const;
 	COREUOBJECT_API UPackage* GetOrCreateUPackage(FAllocationContext Context);
 	COREUOBJECT_API void AddRedirect(FCoreRedirect&& Redirect);
-	AUTORTFM_DISABLE COREUOBJECT_API void ApplyRedirects();
-	AUTORTFM_DISABLE COREUOBJECT_API void ResetRedirects();
+	COREUOBJECT_API void ApplyRedirects();
+	COREUOBJECT_API void ResetRedirects();
 
-	AUTORTFM_DISABLE COREUOBJECT_API void ResetUETypes();
+	COREUOBJECT_API void ResetUETypes();
 
 	AUTORTFM_DISABLE static VPackage& New(FAllocationContext Context, VUniqueString& Name, VUniqueString& RootPath, uint32 Capacity)
 	{
@@ -82,7 +82,7 @@ private:
 	friend struct VIntrinsics;
 
 	AUTORTFM_DISABLE COREUOBJECT_API VPackage(FAllocationContext Context, VUniqueString* InName, VUniqueString* InRootPath, uint32 Capacity);
-	AUTORTFM_DISABLE ~VPackage();
+	~VPackage();
 
 	TWriteBarrier<VUniqueString> Name;
 	TWriteBarrier<VUniqueString> RootPath;

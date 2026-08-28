@@ -45,7 +45,8 @@ TSharedPtr<FJsonValue> VEnumerator::ToJSONImpl(FRunningContext Context, EValueJS
 {
 	FUtf8String String{GetEnumeration()->GetFullName()};
 	String += "::";
-	String.Append(GetName()->AsStringView());
+	VUniqueString* ShortName = GetName();
+	String.Append(ShortName->GetData<UTF8CHAR>(), ShortName->Num());
 	return MakeShared<TJsonValueString<UTF8CHAR>>(::MoveTemp(String));
 }
 
