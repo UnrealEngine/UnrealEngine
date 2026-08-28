@@ -1,13 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EaseCurveEditorExtension.h"
-#include "EaseCurvePreset.h"
 #include "EaseCurveStyle.h"
 #include "EaseCurveTool.h"
-#include "EaseCurveToolCommands.h"
 #include "EaseCurveToolExtender.h"
 #include "EaseCurveToolSettings.h"
-#include "EngineAnalytics.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Menus/CurveEditorToolBarMenu.h"
@@ -123,7 +120,7 @@ TSharedRef<SWidget> FEaseCurveEditorExtension::GetToolbarButtonMenuContent() con
 
 	FMenuBuilder MenuBuilder(true, ToolInstance->GetCommandList());
 
-	const FName ToolId = FEaseCurveToolExtender::GetToolInstanceId(*ToolInstance);
+	const FName ToolId = ToolInstance->GetToolId();
 	const TSharedRef<SWidget> QuickPresetMenuWidget = FEaseCurveToolExtender::MakeQuickPresetMenu(ToolId);
 	MenuBuilder.AddWidget(QuickPresetMenuWidget, FText::GetEmpty());
 
@@ -143,7 +140,7 @@ TSharedPtr<FEaseCurveTool> FEaseCurveEditorExtension::GetToolInstance() const
 {
 	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
 	{
-		return FEaseCurveToolExtender::Get().FindToolInstanceByCurveEditor(CurveEditor.ToSharedRef());
+		return FEaseCurveToolExtender::FindToolInstanceByCurveEditor(CurveEditor.ToSharedRef());
 	}
 	return nullptr;
 }

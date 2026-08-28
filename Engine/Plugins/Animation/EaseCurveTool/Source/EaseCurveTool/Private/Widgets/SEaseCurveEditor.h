@@ -262,7 +262,7 @@ protected:
 	FSelectedTangent HitTestTangentHandles(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const;
 	bool HitTestKey(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent, const FVector2D& InInputPosition) const;
 
-	TSharedPtr<FEaseCurveTool> Tool;
+	TWeakPtr<FEaseCurveTool> WeakTool;
 	TObjectPtr<UEaseCurve> EaseCurve;
 
 	/** Minimum/Maximum input of data range  */

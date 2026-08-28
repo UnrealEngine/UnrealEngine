@@ -1,29 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SEaseCurveEditor.h"
-#include "Curves/SimpleCurve.h"
 #include "EaseCurveStyle.h"
 #include "Editor.h"
-#include "Factories/Factory.h"
 #include "Fonts/FontMeasure.h"
 #include "Fonts/SlateFontInfo.h"
-#include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/Commands/UIAction.h"
-#include "Framework/Commands/UICommandList.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Layout/WidgetPath.h"
 #include "Rendering/DrawElements.h"
-#include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
-#include "Styling/CoreStyle.h"
-#include "Styling/SlateTypes.h"
+#include "Styling/SlateBrush.h"
 #include "Styling/StyleColors.h"
-#include "Textures/SlateIcon.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/IToolTip.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SEaseCurvePreview.h"
@@ -66,7 +56,7 @@ float SEaseCurveEditor::CalcTangent(const FVector2d& InHandleDelta)
 
 void SEaseCurveEditor::Construct(const FArguments& InArgs, const TSharedRef<FEaseCurveTool>& InTool)
 {
-	Tool = InTool;
+	WeakTool = InTool;
 	EaseCurve = InTool->GetToolCurve();
 
 	DataMinInput = InArgs._DataMinInput;
@@ -242,7 +232,8 @@ int32 SEaseCurveEditor::OnPaint(const FPaintArgs& InArgs
 		PaintCenteredText(ErrorMessage.Get().GetValue());
 	}
 
-	if (Tool->HasCachedKeysToEase())
+	const TSharedPtr<FEaseCurveTool> EaseCurveTool = WeakTool.Pin();
+	if (EaseCurveTool.IsValid() && EaseCurveTool->HasCachedKeysToEase())
 	{
 		PaintSelectionText(ScaleInfo, InGeometry, OutDrawElements, ++InLayerId, DrawEffects);
 	}
@@ -483,11 +474,16 @@ void SEaseCurveEditor::CreateLinesForSegment(const ERichCurveInterpMode InInterp
 	case RCIM_Cubic:
 	{
 		// Clamp to screen to avoid massive slowdown when zoomed in
-		const float StartX = FMath::Max(InScaleInfo.InputToLocalX(InStartKeyTimeValue.Key), 0.0f);
-		const float EndX = FMath::Min(InScaleInfo.InputToLocalX(InEndKeyTimeValue.Key), InScaleInfo.WidgetSize.X);
+		const float SegmentStartX = InScaleInfo.InputToLocalX(InStartKeyTimeValue.Key);
+		const float SegmentEndX = InScaleInfo.InputToLocalX(InEndKeyTimeValue.Key);
+		const float StartX = FMath::Max(SegmentStartX, 0.0f);
+		const float EndX = FMath::Min(SegmentEndX, InScaleInfo.WidgetSize.X);
 
 		constexpr float StepSize = 1.0f;
-		const float CurveLengthX = EndX - StartX;
+
+		// Measured across the whole segment rather than the drawn part, so clamping to the screen moves
+		// where the fade is cut off rather than how fast it fades
+		const float CurveLengthX = SegmentEndX - SegmentStartX;
 
 		for (float CurrentX = StartX; CurrentX < EndX; CurrentX += StepSize)
 		{
@@ -497,13 +493,13 @@ void SEaseCurveEditor::CreateLinesForSegment(const ERichCurveInterpMode InInterp
 			{
 			case EEaseCurveToolOperation::Out:
 				{
-					const float Alpha = CurrentX / CurveLengthX;
+					const float Alpha = (CurrentX - SegmentStartX) / CurveLengthX;
 					Color = FLinearColor::LerpUsingHSV(FadedCurveColor, CurveColor,  1.f - Alpha);
 					break;
 				}
 			case EEaseCurveToolOperation::In:
 				{
-					const float Alpha = CurrentX / CurveLengthX;
+					const float Alpha = (CurrentX - SegmentStartX) / CurveLengthX;
 					Color = FLinearColor::LerpUsingHSV(FadedCurveColor, CurveColor, Alpha);
 					break;
 				}
@@ -644,8 +640,14 @@ int32 SEaseCurveEditor::PaintSelectionText(const FTrackScaleInfo& InScaleInfo
 	, int32 InLayerId
 	, const ESlateDrawEffect InDrawEffects) const
 {
+	const TSharedPtr<FEaseCurveTool> EaseCurveTool = WeakTool.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return InLayerId;
+	}
+
 	const FSlateFontInfo FontInfo = FEaseCurveStyle::Get().GetFontStyle(TEXT("Editor.ErrorFont"));
-	const FText SelectionText = Tool->IsCurveEditorSelection()
+	const FText SelectionText = EaseCurveTool->IsCurveEditorSelection()
 		? LOCTEXT("CurveEditorSelection", "Curve Editor Selection")
 		: LOCTEXT("SequencerSelection", "Sequencer Selection");
 
@@ -939,17 +941,17 @@ FReply SEaseCurveEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 
 	FReply Reply = FReply::Unhandled();
 
-	if (ModifierKeys.IsAltDown()) // lock tangent
+	if (ModifierKeys.IsAltDown() && ModifierKeys.IsControlDown()) // mirror tangents and weights
+	{
+		LockTangents = MovingTangents;
+		Reply = FReply::Handled();
+	}
+	else if (ModifierKeys.IsAltDown()) // lock tangent
 	{
 		LockTangents = MovingTangents;
 		Reply = FReply::Handled();
 	}
 	else if (ModifierKeys.IsControlDown()) // lock weight
-	{
-		LockTangents = MovingTangents;
-		Reply = FReply::Handled();
-	}
-	else if (ModifierKeys.IsAltDown() && ModifierKeys.IsControlDown()) // mirror tangents and weights
 	{
 		LockTangents = MovingTangents;
 		Reply = FReply::Handled();

@@ -8,7 +8,6 @@ class SWidget;
 class UToolMenu;
 struct EVisibility;
 struct FEaseCurvePreset;
-struct FEaseCurveTangents;
 struct FFrameRate;
 
 namespace UE::EaseCurveTool
@@ -30,7 +29,6 @@ protected:
 
 	FFrameRate GetDisplayRate() const;
 	void HandlePresetChanged(const TSharedPtr<FEaseCurvePreset>& InPreset);
-	void HandleQuickPresetChanged(const TSharedPtr<FEaseCurvePreset>& InPreset);
 
 	EVisibility GetVisibilityForLibrary() const;
 

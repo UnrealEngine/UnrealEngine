@@ -1,7 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EaseCurveToolContextMenu.h"
+#include "EaseCurveTool.h"
 #include "EaseCurveToolCommands.h"
+#include "EaseCurveToolMenuContext.h"
 #include "EaseCurveToolSettings.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -96,12 +98,10 @@ void ExtractNumericMetadata(FProperty* InProperty
 	OutSupportDynamicSliderMinValue = SupportDynamicSliderMinValueString.Len() > 0 && SupportDynamicSliderMinValueString.ToBool();
 }
 
-FEaseCurveToolContextMenu::FEaseCurveToolContextMenu(const TWeakPtr<FUICommandList>& InCommandListWeak, const FEaseCurveToolOnGraphSizeChanged& InOnGraphSizeChanged)
-	: CommandListWeak(InCommandListWeak), OnGraphSizeChanged(InOnGraphSizeChanged)
+FEaseCurveToolContextMenu::FEaseCurveToolContextMenu(const TWeakPtr<FUICommandList>& InCommandListWeak
+	, const TWeakPtr<FEaseCurveTool>& InWeakTool, const EEaseCurveToolHost InHost)
+	: CommandListWeak(InCommandListWeak), WeakTool(InWeakTool), Host(InHost)
 {
-	const UEaseCurveToolSettings* const EaseCurveToolSettings = GetDefault<UEaseCurveToolSettings>();
-	check(EaseCurveToolSettings);
-	GraphSize = EaseCurveToolSettings->GetGraphSize();
 }
 
 TSharedRef<SWidget> FEaseCurveToolContextMenu::GenerateWidget()
@@ -125,7 +125,20 @@ TSharedRef<SWidget> FEaseCurveToolContextMenu::GenerateWidget()
 		Section.AddSubMenu(TEXT("Settings"),
 			LOCTEXT("SettingsSubMenuLabel", "Settings"),
 			FText::GetEmpty(),
-			FNewToolMenuDelegate::CreateSP(this, &FEaseCurveToolContextMenu::PopulateContextMenuSettings),
+			// Every tool shares this one registration, so the submenu is populated by the tool the
+			// context carries rather than by the tool that happened to register the menu.
+			FNewToolMenuDelegate::CreateLambda([](UToolMenu* const InToolMenu)
+				{
+					if (!InToolMenu)
+					{
+						return;
+					}
+
+					if (UEaseCurveToolMenuContext* const MenuContext = InToolMenu->FindContext<UEaseCurveToolMenuContext>())
+					{
+						MenuContext->OnPopulateMenu.ExecuteIfBound(InToolMenu);
+					}
+				}),
 			false,
 			FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Toolbar.Settings")));
 
@@ -212,7 +225,12 @@ TSharedRef<SWidget> FEaseCurveToolContextMenu::GenerateWidget()
 		Section.AddMenuEntry(EaseCurveToolCommands.Apply);
 	}
 
-	return ToolMenus->GenerateWidget(MenuName, FToolMenuContext(CommandListWeak.Pin()));
+	// Made fresh on every open, so the submenu reaches this tool and not the one before it.
+	UEaseCurveToolMenuContext* const MenuContext = NewObject<UEaseCurveToolMenuContext>();
+	MenuContext->Init(WeakTool);
+	MenuContext->OnPopulateMenu = UEaseCurveToolMenuContext::FOnPopulateMenu::CreateSP(this, &FEaseCurveToolContextMenu::PopulateContextMenuSettings);
+
+	return ToolMenus->GenerateWidget(MenuName, FToolMenuContext(CommandListWeak.Pin(), nullptr, MenuContext));
 }
 
 void FEaseCurveToolContextMenu::PopulateContextMenuSettings(UToolMenu* const InToolMenu)
@@ -234,7 +252,9 @@ void FEaseCurveToolContextMenu::PopulateContextMenuSettings(UToolMenu* const InT
 
 	Section.AddSeparator(NAME_None);
 
-	// Graph Size
+	// Graph Size. Offered only where it sizes the graph. The tab fills the tool to the tab, so the entry
+	// would set a size this host does not use.
+	if (Host != EEaseCurveToolHost::Tab)
 	{
 		FProperty* const GraphSizeProperty = UEaseCurveToolSettings::StaticClass()->FindPropertyByName(TEXT("GraphSize"));
 		check(GraphSizeProperty);
@@ -266,27 +286,11 @@ void FEaseCurveToolContextMenu::PopulateContextMenuSettings(UToolMenu* const InT
 			.CtrlMultiplier(CtrlMultiplier)
 			.SupportDynamicSliderMaxValue(SupportDynamicSliderMaxValue)
 			.SupportDynamicSliderMinValue(SupportDynamicSliderMinValue)
-			.Value_Lambda([this]()
-				{
-					return GraphSize;
-				})
-			.OnValueChanged_Lambda([this](const int32 InNewValue)
-				{
-					GraphSize = InNewValue;
-				
-					OnGraphSizeChanged.ExecuteIfBound(InNewValue);
-				})
-			.OnValueCommitted_Lambda([this](const int32 InNewValue, ETextCommit::Type InCommitType)
-				{
-					GraphSize = InNewValue;
-				
-					OnGraphSizeChanged.ExecuteIfBound(InNewValue);
-
-					UEaseCurveToolSettings* const EaseCurveToolSettings = GetMutableDefault<UEaseCurveToolSettings>();
-					check(EaseCurveToolSettings);
-					EaseCurveToolSettings->SetGraphSize(InNewValue);
-					EaseCurveToolSettings->SaveConfig();
-				});
+			// Bound through the shared pointer, because the submenu holding this widget can outlive this
+			// menu. The handlers reach the tool through its weak pointer, so a dead tool is handled there.
+			.Value(this, &FEaseCurveToolContextMenu::GetGraphSize)
+			.OnValueChanged(this, &FEaseCurveToolContextMenu::HandleGraphSizeChanged)
+			.OnValueCommitted(this, &FEaseCurveToolContextMenu::HandleGraphSizeCommitted);
 
 		Section.AddEntry(FToolMenuEntry::InitWidget(TEXT("ToolSize"), GraphSizeWidget, LOCTEXT("ToolSizeLabel", "Tool Size"), true));
 	}
@@ -310,14 +314,6 @@ void FEaseCurveToolContextMenu::PopulateContextMenuSettings(UToolMenu* const InT
 			, CtrlMultiplier
 			, SupportDynamicSliderMaxValue, SupportDynamicSliderMinValue);
 
-		auto SetEaseCurveToolGridSize = [](const int32 InNewValue)
-			{
-				UEaseCurveToolSettings* const EaseCurveToolSettings = GetMutableDefault<UEaseCurveToolSettings>();
-				check(EaseCurveToolSettings);
-				EaseCurveToolSettings->SetGridSize(InNewValue);
-				EaseCurveToolSettings->SaveConfig();
-			};
-
 		const TSharedRef<SNumericEntryBox<int32>> GridSizeWidget = SNew(SNumericEntryBox<int32>)
 			.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
 			.AllowSpin(true)
@@ -331,15 +327,11 @@ void FEaseCurveToolContextMenu::PopulateContextMenuSettings(UToolMenu* const InT
 			.CtrlMultiplier(CtrlMultiplier)
 			.SupportDynamicSliderMaxValue(SupportDynamicSliderMaxValue)
 			.SupportDynamicSliderMinValue(SupportDynamicSliderMinValue)
-			.Value_Lambda([this]()
-				{
-					return GetDefault<UEaseCurveToolSettings>()->GetGridSize();
-				})
-			.OnValueChanged_Lambda(SetEaseCurveToolGridSize)
-			.OnValueCommitted_Lambda([SetEaseCurveToolGridSize](const int32 InNewValue, ETextCommit::Type InCommitType)
-				{
-					SetEaseCurveToolGridSize(InNewValue);
-				});
+			// Bound through the shared pointer, because the submenu holding this widget can outlive this
+			// menu. The handlers reach the tool through its weak pointer, so a dead tool is handled there.
+			.Value(this, &FEaseCurveToolContextMenu::GetGridSize)
+			.OnValueChanged(this, &FEaseCurveToolContextMenu::HandleGridSizeChanged)
+			.OnValueCommitted(this, &FEaseCurveToolContextMenu::HandleGridSizeCommitted);
 
 		Section.AddEntry(FToolMenuEntry::InitWidget(TEXT("GridSize"), GridSizeWidget, LOCTEXT("GridSizeLabel", "Grid Size"), true));
 	}
@@ -349,6 +341,57 @@ void FEaseCurveToolContextMenu::PopulateContextMenuSettings(UToolMenu* const InT
 	Section.AddMenuEntry(EaseCurveToolCommands.ToggleAutoZoomToFit);
 }
 
+TOptional<int32> FEaseCurveToolContextMenu::GetGraphSize() const
+{
+	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
+	return Tool.IsValid() ? Tool->GetGraphSize() : GetDefault<UEaseCurveToolSettings>()->GetGraphSize();
 }
+
+void FEaseCurveToolContextMenu::HandleGraphSizeChanged(const int32 InNewValue)
+{
+	if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
+	{
+		Tool->SetGraphSize(InNewValue);
+	}
+}
+
+void FEaseCurveToolContextMenu::HandleGraphSizeCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType)
+{
+	HandleGraphSizeChanged(InNewValue);
+
+	// Saved on commit rather than on every change, because dragging the slider reports a value each
+	// tick and each save writes the ini.
+	if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
+	{
+		Tool->SaveToolInstanceSettings();
+	}
+}
+
+TOptional<int32> FEaseCurveToolContextMenu::GetGridSize() const
+{
+	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
+	return Tool.IsValid() ? Tool->GetGridSize() : GetDefault<UEaseCurveToolSettings>()->GetGridSize();
+}
+
+void FEaseCurveToolContextMenu::HandleGridSizeChanged(const int32 InNewValue)
+{
+	if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
+	{
+		Tool->SetGridSize(InNewValue);
+	}
+}
+
+void FEaseCurveToolContextMenu::HandleGridSizeCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType)
+{
+	HandleGridSizeChanged(InNewValue);
+
+	// Saved on commit rather than on every change, matching how the tool size is saved.
+	if (const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin())
+	{
+		Tool->SaveToolInstanceSettings();
+	}
+}
+
+} // namespace UE::EaseCurveTool
 
 #undef LOCTEXT_NAMESPACE
