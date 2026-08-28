@@ -29,6 +29,10 @@
 	#define NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS	2
 #endif
 
+#ifndef NANITE_USE_ASSEMBLY_TRANSFORMS
+	#define NANITE_USE_ASSEMBLY_TRANSFORMS NANITE_ASSEMBLY_DATA
+#endif
+
 #define NANITE_CLUSTER_TYPE_UNKNOWN		0
 #define NANITE_CLUSTER_TYPE_TRIANGLES	1
 #define NANITE_CLUSTER_TYPE_VOXELS		2
@@ -465,7 +469,7 @@ FVisibleCluster GetVisibleCluster( uint ClusterIndex )
 bool IsValidHierarchyAssemblyTransformIndex(uint Index)
 {
 	// NOTE: This should effectively cause all assembly transformation to DCE without having to #ifdef callsites
-#if NANITE_ASSEMBLY_DATA
+#if NANITE_USE_ASSEMBLY_TRANSFORMS
 	return Index < NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
 #else
 	return false;
@@ -475,7 +479,7 @@ bool IsValidHierarchyAssemblyTransformIndex(uint Index)
 bool IsValidAssemblyTransformIndex(uint Index)
 {
 	// NOTE: This should effectively cause all assembly transformation to DCE without having to #ifdef callsites
-#if NANITE_ASSEMBLY_DATA
+#if NANITE_USE_ASSEMBLY_TRANSFORMS
 	return Index < NANITE_MAX_ASSEMBLY_TRANSFORMS;
 #else
 	return false;
@@ -1211,7 +1215,7 @@ void WriteRasterizerArgsSWHW(RWBuffer<uint> RasterizerArgsSWHW, uint ArgsOffset,
 
 float4x4 LoadNaniteHierarchyAssemblyTransform(uint HierarchyBufferOffset, uint TransformIndex)
 {
-#if NANITE_ASSEMBLY_DATA
+#if NANITE_USE_ASSEMBLY_TRANSFORMS
 	const uint BufferAddress = HierarchyBufferOffset * 4u + TransformIndex * (uint)sizeof(float3x4);
 	const float3x4 TransposedTransform = HierarchyBuffer.Load<float3x4>(BufferAddress);
 	return transpose(float4x4(
@@ -1232,7 +1236,7 @@ float4x4 LoadNaniteHierarchyAssemblyTransform(uint HierarchyBufferOffset, uint T
 
 float4x4 LoadNaniteAssemblyTransform(uint TransformIndex)
 {
-#if (NANITE_ASSEMBLY_DATA && !NANITE_USE_RAYTRACING_UNIFORM_BUFFER)
+#if (NANITE_USE_ASSEMBLY_TRANSFORMS && !NANITE_USE_RAYTRACING_UNIFORM_BUFFER)
 	const uint BufferAddress = TransformIndex * (uint)sizeof(float3x4);
 	const float3x4 TransposedTransform = AssemblyTransforms.Load<float3x4>(BufferAddress);
 	return transpose(float4x4(

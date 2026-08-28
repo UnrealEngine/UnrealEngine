@@ -3548,6 +3548,22 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		bOverridePhysMaterial = bool(PhysMaterial);
 	}
 #endif
+
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::NaniteAssemblyMaterialUsage && NaniteAssembliesSupported())
+	{
+		const uint32 Nanite           = 1u << MATUSAGE_Nanite;
+	    const uint32 NaniteAssemblies = 1u << MATUSAGE_NaniteAssemblies;
+
+		// Only enable Nanite Assemblies if Nanite was overriden to enabled
+	    const bool bNaniteOverrideEnabled =
+		    (BasePropertyOverrides.bOverride_UsageFlags & Nanite) != 0 &&
+			(BasePropertyOverrides.UsageFlags           & Nanite) != 0;
+	    if (bNaniteOverrideEnabled)
+		{
+			BasePropertyOverrides.bOverride_UsageFlags |= NaniteAssemblies;
+	        BasePropertyOverrides.UsageFlags           |= NaniteAssemblies;
+		}
+	}
 }
 
 void UMaterialInstance::PostDuplicate(bool bDuplicateForPIE)

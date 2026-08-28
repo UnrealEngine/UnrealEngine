@@ -1003,6 +1003,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 
 		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
 		MaterialSection.bHasCurves = NaniteCurvesSupported() && Resources->NumInputCurves > 0;
+		bool bHasAssemblies = NaniteAssembliesSupported() && Resources->NumAssemblyTransforms > 0;
 
 		UMaterialInterface* ShadingMaterial = nullptr;
 		if (!MaterialSection.bHidden)
@@ -1035,6 +1036,11 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 			}
 
 			if (MaterialSection.bHasCurves && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Curves))
+			{
+				ShadingMaterial = nullptr;
+			}
+
+			if (bHasAssemblies && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_NaniteAssemblies))
 			{
 				ShadingMaterial = nullptr;
 			}
@@ -2459,6 +2465,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
 		MaterialSection.bHasCurves = NaniteCurvesSupported() && Resources->NumInputCurves > 0;
+		bool bHasAssemblies = NaniteAssembliesSupported() && Resources->NumAssemblyTransforms > 0;
 
 		// If Section is hidden, do not cast shadow
 		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, UseMaterialIndex) || MeshSection.bDisabled;
@@ -2503,6 +2510,11 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		}
 
 		if (MaterialSection.bHasCurves && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Curves))
+		{
+			bValidUsage = false;
+		}
+
+		if (bHasAssemblies && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_NaniteAssemblies))
 		{
 			bValidUsage = false;
 		}
@@ -3596,6 +3608,9 @@ void FNaniteVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShad
 			OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
 		}
 	}
+
+	const bool bNeedsAssemblyTransforms = NaniteAssembliesSupported() && (Parameters.MaterialParameters.bIsUsedWithNaniteAssemblies || Parameters.MaterialParameters.bIsDefaultMaterial);
+	OutEnvironment.SetDefine(TEXT("NANITE_USE_ASSEMBLY_TRANSFORMS"), bNeedsAssemblyTransforms ? 1 : 0);
 
 	if (NaniteSkinnedMeshesSupported())
 	{
