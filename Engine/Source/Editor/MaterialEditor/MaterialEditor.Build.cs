@@ -21,6 +21,7 @@ public class MaterialEditor : ModuleRules
 				"MessageLog",
 				"MaterialShaderQualitySettings",
 				"Settings",
+				"WorkspaceMenuStructure"
 			}
 		);
 

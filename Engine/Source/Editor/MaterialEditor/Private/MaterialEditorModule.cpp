@@ -41,6 +41,8 @@
 #include "MaterialEditingLibrary.h"
 #include "MaterialPropertyHelpers.h"
 #include "FindInMaterial.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
 
 const FName MaterialEditorAppIdentifier = FName(TEXT("MaterialEditorApp"));
 const FName MaterialInstanceEditorAppIdentifier = FName(TEXT("MaterialInstanceEditorApp"));
@@ -148,6 +150,7 @@ public:
 		)
 		.SetDisplayName(NSLOCTEXT("MaterialEditorModule", "FindInAllMaterials", "Find in Materials"))
 		.SetTooltipText(NSLOCTEXT("MaterialEditorModule", "FindInAllMaterialsTooltip", "Search for nodes across all Materials and Material Functions in the project"))
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults"));
 
 		UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass(),
