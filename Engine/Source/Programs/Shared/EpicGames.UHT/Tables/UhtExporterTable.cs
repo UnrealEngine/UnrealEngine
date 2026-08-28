@@ -33,9 +33,11 @@ namespace EpicGames.UHT.Tables
 		Default = 1 << 0,
 
 		/// <summary>
-		/// DEPRECATED. This does not work
+		/// Generated CPP files that match any filter in the CppFilters property of this UhtExporter will be included in the compilation process.
+		/// For this option, all custom generated files should be placed into the same folder as the default unreal generated files.
+		/// Make sure the CppFilters property is set up properly and does not conflict with other exporters (including the default).
+		/// Header files should be included as normal in code.
 		/// </summary>
-		[Obsolete("This is not supported anymore. Contact epic if you were using this and really needs it", error: true)]
 		CompileOutput = 1 << 1,
 	}
 
