@@ -1880,6 +1880,11 @@ namespace uba
 			m_nextStorageGcTime = now + MsToTime(10*60*1000);
 			StorageImpl::CasGcStats gcStats;
 			u32 dropped = m_storage.DropUnreferencedCasFiles(m_zeroRefCasCandidates, gcStats);
+			#if UBA_FIND_MEM_LEAK
+			m_memoryLeakZeroRefCandidateCount = m_zeroRefCasCandidates.size();
+			m_memoryLeakZeroRefCandidateNodeBytes = m_zeroRefCasCandidates.GetMemoryLeakNodeBytes();
+			m_memoryLeakZeroRefCandidateBucketBytes = m_zeroRefCasCandidates.GetMemoryLeakBucketBytes();
+			#endif
 			{
 				SCOPED_FUTEX(m_casGcStatsLock, statsLock);
 				m_casGcStats = gcStats;
@@ -3532,6 +3537,41 @@ namespace uba
 		m_lastCasValidationBad = 0;
 	}
 
+	#if UBA_FIND_MEM_LEAK
+	u64 CacheServer::RequestMemoryLeakCollection()
+	{
+		u64 generation = m_server.RequestMemoryLeakCollection();
+		m_logger.Info(TC("Requested mimalloc collection generation %llu on every created network worker"), generation);
+		return generation;
+	}
+
+	void CacheServer::AppendMemoryLeakRuntimeJson(Vector<char>& out)
+	{
+		NetworkServer::MemoryLeakStats stats;
+		m_server.GetMemoryLeakStats(stats);
+		u64 now = GetTime();
+		u64 age = stats.collectStartTime ? now - stats.collectStartTime : 0;
+		bool complete = stats.collectRequestedWorkers == stats.collectCompletedWorkers;
+		AppendJson(out, "{\"workers\":{\"created\":%u,\"active\":%u,\"available\":%u,\"writeBufferBytes\":%llu,\"messageBufferCapacityBytes\":%llu}", stats.workerCount, stats.activeWorkerCount, stats.availableWorkerCount,
+			(unsigned long long)stats.workerWriteBufferBytes, (unsigned long long)stats.workerMessageBufferCapacityBytes);
+		AppendJson(out, ",\"workerCollect\":{\"generation\":%llu,\"requested\":%u,\"completed\":%u,\"inProgress\":%s,\"ageMs\":%llu,\"durationMs\":%llu}",
+			(unsigned long long)stats.collectGeneration, stats.collectRequestedWorkers, stats.collectCompletedWorkers, complete ? "false" : "true", (unsigned long long)TimeToMs(age), (unsigned long long)TimeToMs(stats.collectDuration));
+		auto& handoff = stats.backend;
+		AppendJson(out, ",\"threadedSend\":{\"currentAllocatedBytes\":%llu,\"peakAllocatedBytes\":%llu,\"currentBlocks\":%llu,\"peakBlocks\":%llu",
+			(unsigned long long)handoff.handoffCurrentBytes, (unsigned long long)handoff.handoffPeakBytes, (unsigned long long)handoff.handoffCurrentBlocks, (unsigned long long)handoff.handoffPeakBlocks);
+		AppendJson(out, ",\"totalAllocatedBytes\":%llu,\"totalAllocatedBlocks\":%llu,\"sendThreadFreedBytes\":%llu,\"sendThreadFreedBlocks\":%llu,\"producerFreedBytes\":%llu,\"producerFreedBlocks\":%llu,\"queuedBytes\":%llu,\"peakQueuedBytes\":%llu}",
+			(unsigned long long)handoff.handoffTotalAllocatedBytes, (unsigned long long)handoff.handoffTotalAllocatedBlocks, (unsigned long long)handoff.handoffSendThreadFreedBytes, (unsigned long long)handoff.handoffSendThreadFreedBlocks,
+			(unsigned long long)handoff.handoffProducerFreedBytes, (unsigned long long)handoff.handoffProducerFreedBlocks, (unsigned long long)handoff.handoffQueuedBytes, (unsigned long long)handoff.handoffPeakQueuedBytes);
+		BufferCache::MemoryLeakStats bufferCache;
+		m_storage.m_bufferSlots.GetMemoryLeakStats(bufferCache);
+		AppendJson(out, ",\"storageBufferCache\":{\"bufferSizeBytes\":%u,\"allocatedSlots\":%llu,\"idleSlots\":%llu,\"inUseSlots\":%llu,\"peakInUseSlots\":%llu,\"allocatedBytes\":%llu}",
+			m_storage.m_bufferSlots.m_bufferSize, (unsigned long long)bufferCache.allocatedSlots, (unsigned long long)bufferCache.idleSlots, (unsigned long long)bufferCache.inUseSlots,
+			(unsigned long long)bufferCache.peakInUseSlots, (unsigned long long)bufferCache.allocatedBytes);
+		AppendJson(out, ",\"zeroRefCandidates\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu}}",
+			(unsigned long long)m_memoryLeakZeroRefCandidateCount.load(std::memory_order_relaxed), (unsigned long long)m_memoryLeakZeroRefCandidateNodeBytes.load(std::memory_order_relaxed), (unsigned long long)m_memoryLeakZeroRefCandidateBucketBytes.load(std::memory_order_relaxed));
+	}
+	#endif
+
 	void CacheServer::WriteStatusJson(Vector<char>& out, bool includeStallDiagnostics)
 	{
 		bool isRunningMaintenance = m_isRunningMaintenance;
@@ -3604,6 +3644,11 @@ namespace uba
 		if (GetMemoryMapCounts(mapCount, mapCountMax))
 			AppendJson(out, ",\"memoryMapCount\":%llu,\"memoryMapMax\":%llu", (unsigned long long)mapCount, (unsigned long long)mapCountMax);
 
+		#if UBA_FIND_MEM_LEAK
+		AppendJson(out, ",\"memoryLeak\":");
+		AppendMemoryLeakRuntimeJson(out);
+		#endif
+
 		u64 cpuTotal = 0, cpuIdle = 0, cpuIoWait = ~0ull;
 		if (GetCpuTime(cpuTotal, cpuIdle, &cpuIoWait))
 		{
@@ -3666,6 +3711,223 @@ namespace uba
 
 		AppendJson(out, "}");
 	}
+
+	#if UBA_FIND_MEM_LEAK
+	void CacheServer::WriteMemoryLeakJson(Vector<char>& out)
+	{
+		struct VectorStats
+		{
+			u64 containerCount = 0;
+			u64 nonEmptyCount = 0;
+			u64 logicalBytes = 0;
+			u64 capacityBytes = 0;
+		};
+		struct CacheStats
+		{
+			u64 bucketCount = 0;
+			u64 lookupCount = 0;
+			u64 lookupNodeBytes = 0;
+			u64 lookupBucketBytes = 0;
+			u64 entryCount = 0;
+			u64 entryNodeBytes = 0;
+			VectorStats sharedInputOffsets;
+			VectorStats sharedLogLines;
+			VectorStats sharedInputRanges;
+			VectorStats extraInputOffsets;
+			VectorStats outputOffsets;
+			VectorStats inputRefs;
+			VectorStats logLines;
+			CompactTableMemoryLeakStats pathTables;
+			CompactTableMemoryLeakStats casKeyTables;
+		};
+
+		auto addVector = [](VectorStats& stats, const Vector<u8>& value)
+			{
+				++stats.containerCount;
+				stats.nonEmptyCount += value.empty() ? 0 : 1;
+				stats.logicalBytes += value.size();
+				stats.capacityBytes += value.capacity();
+			};
+		auto addTable = [](CompactTableMemoryLeakStats& total, const CompactTableMemoryLeakStats& value)
+			{
+				total.dataLogicalBytes += value.dataLogicalBytes;
+				total.dataCommittedBytes += value.dataCommittedBytes;
+				total.dataReservedBytes += value.dataReservedBytes;
+				total.lookupCount += value.lookupCount;
+				total.lookupCapacity += value.lookupCapacity;
+				total.lookupAllocatedBytes += value.lookupAllocatedBytes;
+				total.lookupCommittedBytes += value.lookupCommittedBytes;
+				total.lookupReservedBytes += value.lookupReservedBytes;
+				total.secondaryLookupCount += value.secondaryLookupCount;
+				total.secondaryLookupCapacity += value.secondaryLookupCapacity;
+				total.secondaryLookupAllocatedBytes += value.secondaryLookupAllocatedBytes;
+				total.secondaryLookupCommittedBytes += value.secondaryLookupCommittedBytes;
+				total.secondaryLookupReservedBytes += value.secondaryLookupReservedBytes;
+				total.auxiliaryContainerCount += value.auxiliaryContainerCount;
+				total.auxiliaryEntryCount += value.auxiliaryEntryCount;
+				total.auxiliaryAllocatedBytes += value.auxiliaryAllocatedBytes;
+			};
+
+		u64 processMemoryBefore = GetProcessMemoryUsage(m_logger);
+		u64 scanStart = GetTime();
+		CacheStats cache;
+		{
+			SCOPED_FUTEX_READ(m_bucketsLock, bucketsLock);
+			cache.bucketCount = m_buckets.size();
+			for (auto& bucketIt : m_buckets)
+			{
+				Bucket& bucket = bucketIt.second;
+				bucket.activeUseLock.EnterRead(); // prevents table/entry swaps while the diagnostic walks this bucket
+				auto useGuard = MakeGuard([&]() { bucket.activeUseLock.LeaveRead(); });
+				{
+					SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lookupLock);
+					cache.lookupCount += bucket.m_cacheEntryLookup.size();
+					cache.lookupNodeBytes += bucket.m_cacheEntryLookup.GetMemoryLeakNodeBytes();
+					cache.lookupBucketBytes += bucket.m_cacheEntryLookup.GetMemoryLeakBucketBytes();
+					for (auto& lookupIt : bucket.m_cacheEntryLookup)
+					{
+						CacheEntries& entries = lookupIt.second;
+						SCOPED_READ_LOCK(entries.lock, entriesLock);
+						addVector(cache.sharedInputOffsets, entries.sharedInputCasKeyOffsets);
+						addVector(cache.sharedLogLines, entries.sharedLogLines);
+						cache.entryCount += entries.entries.size();
+						cache.entryNodeBytes += entries.entries.GetMemoryLeakNodeBytes();
+						for (const CacheEntry& entry : entries.entries)
+						{
+							addVector(cache.sharedInputRanges, entry.sharedInputCasKeyOffsetRanges);
+							addVector(cache.extraInputOffsets, entry.extraInputCasKeyOffsets);
+							addVector(cache.outputOffsets, entry.outputCasKeyOffsets);
+							addVector(cache.inputRefs, entry.inputCasRefs);
+							addVector(cache.logLines, entry.logLines);
+						}
+					}
+				}
+				CompactTableMemoryLeakStats table;
+				bucket.m_pathTable.GetMemoryLeakStats(table);
+				addTable(cache.pathTables, table);
+				bucket.m_casKeyTable.GetMemoryLeakStats(table);
+				addTable(cache.casKeyTables, table);
+			}
+		}
+
+		u64 casCount = 0, casNodeBytes = 0, casBucketBytes = 0;
+		{
+			SCOPED_READ_LOCK(m_storage.m_casLookupLock, lock);
+			casCount = m_storage.m_casLookup.size();
+			casNodeBytes = m_storage.m_casLookup.GetMemoryLeakNodeBytes();
+			casBucketBytes = m_storage.m_casLookup.GetMemoryLeakBucketBytes();
+		}
+		u64 fileCount = 0, fileNodeBytes = 0, fileBucketBytes = 0;
+		{
+			SCOPED_READ_LOCK(m_storage.m_fileTableLookupLock, lock);
+			fileCount = m_storage.m_fileTableLookup.size();
+			fileNodeBytes = m_storage.m_fileTableLookup.GetMemoryLeakNodeBytes();
+			fileBucketBytes = m_storage.m_fileTableLookup.GetMemoryLeakBucketBytes();
+		}
+		u64 trackedDeleteCount = 0, trackedDeleteNodeBytes = 0, trackedDeleteBucketBytes = 0;
+		{
+			SCOPED_FUTEX(m_storage.m_accessLock, lock);
+			trackedDeleteCount = m_storage.m_trackedDeletes->size();
+			trackedDeleteNodeBytes = m_storage.m_trackedDeletes->GetMemoryLeakNodeBytes();
+			trackedDeleteBucketBytes = m_storage.m_trackedDeletes->GetMemoryLeakBucketBytes();
+		}
+		u64 forceDeletedCount = 0, forceDeletedCapacityBytes = 0;
+		{
+			SCOPED_FUTEX(m_forceDeletedCasLock, lock);
+			forceDeletedCount = m_forceDeletedCas.size();
+			forceDeletedCapacityBytes = m_forceDeletedCas.capacity() * sizeof(CasKey);
+		}
+		BufferCache::MemoryLeakStats bufferCache;
+		m_storage.m_bufferSlots.GetMemoryLeakStats(bufferCache);
+		StorageServer::MemoryLeakStats storageServer;
+		m_storage.GetMemoryLeakStats(storageServer);
+		NetworkServer::MemoryLeakStats network;
+		m_server.GetMemoryLeakStats(network);
+		u64 zeroRefCandidateCount = m_memoryLeakZeroRefCandidateCount.load(std::memory_order_relaxed);
+		u64 zeroRefCandidateNodeBytes = m_memoryLeakZeroRefCandidateNodeBytes.load(std::memory_order_relaxed);
+		u64 zeroRefCandidateBucketBytes = m_memoryLeakZeroRefCandidateBucketBytes.load(std::memory_order_relaxed);
+
+		u64 vectorCapacityBytes = cache.sharedInputOffsets.capacityBytes + cache.sharedLogLines.capacityBytes + cache.sharedInputRanges.capacityBytes + cache.extraInputOffsets.capacityBytes + cache.outputOffsets.capacityBytes + cache.inputRefs.capacityBytes + cache.logLines.capacityBytes;
+		auto tableAllocatedBytes = [](const CompactTableMemoryLeakStats& table)
+			{
+				return table.dataLogicalBytes + table.lookupAllocatedBytes + table.secondaryLookupAllocatedBytes + table.auxiliaryAllocatedBytes;
+			};
+		auto containerAllocatedBytes = [](const StorageServer::MemoryLeakStats::Container& container)
+			{
+				return container.nodeBytes + container.bucketBytes;
+			};
+		u64 knownLiveBytes = cache.lookupNodeBytes + cache.lookupBucketBytes + cache.entryNodeBytes + vectorCapacityBytes + tableAllocatedBytes(cache.pathTables) + tableAllocatedBytes(cache.casKeyTables)
+			+ casNodeBytes + casBucketBytes + fileNodeBytes + fileBucketBytes + trackedDeleteNodeBytes + trackedDeleteBucketBytes + forceDeletedCapacityBytes
+			+ zeroRefCandidateNodeBytes + zeroRefCandidateBucketBytes + bufferCache.allocatedBytes + bufferCache.pointerCapacityBytes + network.workerWriteBufferBytes + network.workerMessageBufferCapacityBytes + network.backend.handoffCurrentBytes
+			+ containerAllocatedBytes(storageServer.waitEntries) + containerAllocatedBytes(storageServer.activeStores) + containerAllocatedBytes(storageServer.activeFetches)
+			+ containerAllocatedBytes(storageServer.activeRefClients) + containerAllocatedBytes(storageServer.proxies) + containerAllocatedBytes(storageServer.connectionInfo)
+			+ storageServer.activeRefListNodeBytes + storageServer.availableIdCapacityBytes + storageServer.proxyFailedClientNodeBytes + storageServer.proxyFailedClientBucketBytes
+			+ storageServer.proxyStringCapacityBytes + storageServer.connectionInfoStringCapacityBytes;
+		u64 scanDuration = GetTime() - scanStart;
+		u64 processMemoryAfter = GetProcessMemoryUsage(m_logger);
+
+		AppendJson(out, "{\"processMemoryBeforeBytes\":%llu,\"processMemoryAfterBytes\":%llu,\"scanDurationMs\":%llu,\"knownLiveAllocatedBytes\":%llu",
+			(unsigned long long)processMemoryBefore, (unsigned long long)processMemoryAfter, (unsigned long long)TimeToMs(scanDuration), (unsigned long long)knownLiveBytes);
+		AppendJson(out, ",\"cache\":{\"bucketCount\":%llu,\"lookup\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu},\"entryList\":{\"count\":%llu,\"nodeBytes\":%llu}",
+			(unsigned long long)cache.bucketCount, (unsigned long long)cache.lookupCount, (unsigned long long)cache.lookupNodeBytes, (unsigned long long)cache.lookupBucketBytes, (unsigned long long)cache.entryCount, (unsigned long long)cache.entryNodeBytes);
+		AppendJson(out, ",\"vectors\":{");
+		auto appendVector = [&](const char* name, const VectorStats& stats, bool first)
+			{
+				AppendJson(out, "%s\"%s\":{\"containers\":%llu,\"nonEmpty\":%llu,\"logicalBytes\":%llu,\"capacityBytes\":%llu}", first ? "" : ",", name,
+					(unsigned long long)stats.containerCount, (unsigned long long)stats.nonEmptyCount, (unsigned long long)stats.logicalBytes, (unsigned long long)stats.capacityBytes);
+			};
+		appendVector("sharedInputOffsets", cache.sharedInputOffsets, true);
+		appendVector("sharedLogLines", cache.sharedLogLines, false);
+		appendVector("sharedInputRanges", cache.sharedInputRanges, false);
+		appendVector("extraInputOffsets", cache.extraInputOffsets, false);
+		appendVector("outputOffsets", cache.outputOffsets, false);
+		appendVector("inputRefs", cache.inputRefs, false);
+		appendVector("logLines", cache.logLines, false);
+		AppendJson(out, "}");
+		auto appendTable = [&](const char* name, const CompactTableMemoryLeakStats& table)
+			{
+				AppendJson(out, ",\"%s\":{\"dataLogicalBytes\":%llu,\"dataCommittedBytes\":%llu,\"dataReservedBytes\":%llu", name, (unsigned long long)table.dataLogicalBytes, (unsigned long long)table.dataCommittedBytes, (unsigned long long)table.dataReservedBytes);
+				AppendJson(out, ",\"lookupCount\":%llu,\"lookupCapacity\":%llu,\"lookupAllocatedBytes\":%llu,\"lookupCommittedBytes\":%llu,\"lookupReservedBytes\":%llu",
+					(unsigned long long)table.lookupCount, (unsigned long long)table.lookupCapacity, (unsigned long long)table.lookupAllocatedBytes, (unsigned long long)table.lookupCommittedBytes, (unsigned long long)table.lookupReservedBytes);
+				AppendJson(out, ",\"secondaryLookupCount\":%llu,\"secondaryLookupCapacity\":%llu,\"secondaryLookupAllocatedBytes\":%llu,\"secondaryLookupCommittedBytes\":%llu,\"secondaryLookupReservedBytes\":%llu",
+					(unsigned long long)table.secondaryLookupCount, (unsigned long long)table.secondaryLookupCapacity, (unsigned long long)table.secondaryLookupAllocatedBytes, (unsigned long long)table.secondaryLookupCommittedBytes, (unsigned long long)table.secondaryLookupReservedBytes);
+				AppendJson(out, ",\"auxiliaryContainers\":%llu,\"auxiliaryEntries\":%llu,\"auxiliaryAllocatedBytes\":%llu}",
+					(unsigned long long)table.auxiliaryContainerCount, (unsigned long long)table.auxiliaryEntryCount, (unsigned long long)table.auxiliaryAllocatedBytes);
+			};
+		appendTable("pathTables", cache.pathTables);
+		appendTable("casKeyTables", cache.casKeyTables);
+		AppendJson(out, "}");
+		AppendJson(out, ",\"storage\":{\"cas\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu},\"files\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu},\"trackedDeletes\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu}",
+			(unsigned long long)casCount, (unsigned long long)casNodeBytes, (unsigned long long)casBucketBytes, (unsigned long long)fileCount, (unsigned long long)fileNodeBytes, (unsigned long long)fileBucketBytes,
+			(unsigned long long)trackedDeleteCount, (unsigned long long)trackedDeleteNodeBytes, (unsigned long long)trackedDeleteBucketBytes);
+		AppendJson(out, ",\"bufferCache\":{\"bufferSizeBytes\":%u,\"allocatedSlots\":%llu,\"idleSlots\":%llu,\"inUseSlots\":%llu,\"peakInUseSlots\":%llu,\"allocatedBytes\":%llu,\"pointerCapacityBytes\":%llu}",
+			m_storage.m_bufferSlots.m_bufferSize, (unsigned long long)bufferCache.allocatedSlots, (unsigned long long)bufferCache.idleSlots, (unsigned long long)bufferCache.inUseSlots,
+			(unsigned long long)bufferCache.peakInUseSlots, (unsigned long long)bufferCache.allocatedBytes, (unsigned long long)bufferCache.pointerCapacityBytes);
+		auto appendStorageContainer = [&](const char* name, const StorageServer::MemoryLeakStats::Container& container, bool first)
+			{
+				AppendJson(out, "%s\"%s\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu}", first ? "" : ",", name,
+					(unsigned long long)container.count, (unsigned long long)container.nodeBytes, (unsigned long long)container.bucketBytes);
+			};
+		AppendJson(out, ",\"server\":{");
+		appendStorageContainer("waitEntries", storageServer.waitEntries, true);
+		appendStorageContainer("activeStores", storageServer.activeStores, false);
+		appendStorageContainer("activeFetches", storageServer.activeFetches, false);
+		appendStorageContainer("activeRefClients", storageServer.activeRefClients, false);
+		appendStorageContainer("proxies", storageServer.proxies, false);
+		appendStorageContainer("connectionInfo", storageServer.connectionInfo, false);
+		AppendJson(out, ",\"activeRefLists\":{\"entries\":%llu,\"nodeBytes\":%llu},\"availableIds\":{\"count\":%llu,\"capacityBytes\":%llu}",
+			(unsigned long long)storageServer.activeRefListEntries, (unsigned long long)storageServer.activeRefListNodeBytes,
+			(unsigned long long)storageServer.availableIdCount, (unsigned long long)storageServer.availableIdCapacityBytes);
+		AppendJson(out, ",\"proxyAux\":{\"failedClients\":%llu,\"failedClientNodeBytes\":%llu,\"failedClientBucketBytes\":%llu,\"stringCapacityBytes\":%llu},\"connectionInfoStringCapacityBytes\":%llu}}",
+			(unsigned long long)storageServer.proxyFailedClientCount, (unsigned long long)storageServer.proxyFailedClientNodeBytes,
+			(unsigned long long)storageServer.proxyFailedClientBucketBytes, (unsigned long long)storageServer.proxyStringCapacityBytes,
+			(unsigned long long)storageServer.connectionInfoStringCapacityBytes);
+		AppendJson(out, ",\"forceDeleted\":{\"count\":%llu,\"capacityBytes\":%llu},\"zeroRefCandidates\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu},\"runtime\":",
+			(unsigned long long)forceDeletedCount, (unsigned long long)forceDeletedCapacityBytes, (unsigned long long)zeroRefCandidateCount, (unsigned long long)zeroRefCandidateNodeBytes, (unsigned long long)zeroRefCandidateBucketBytes);
+		AppendMemoryLeakRuntimeJson(out);
+		AppendJson(out, "}");
+	}
+	#endif
 
 	void CacheServer::WriteClientsJson(Vector<char>& out, u32 maxHistory)
 	{

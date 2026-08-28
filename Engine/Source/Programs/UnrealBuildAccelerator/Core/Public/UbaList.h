@@ -100,6 +100,10 @@ namespace uba
 		bool empty() const { return m_size == 0; }
 		size_type size() const { return m_size; }
 
+		#if UBA_FIND_MEM_LEAK
+		u64 GetMemoryLeakNodeBytes() const { return u64(m_size) * sizeof(Node); }
+		#endif
+
 		T& front()             { return static_cast<Node*>(m_sentinel.next)->value; }
 		const T& front() const { return static_cast<const Node*>(m_sentinel.next)->value; }
 		T& back()              { return static_cast<Node*>(m_sentinel.prev)->value; }

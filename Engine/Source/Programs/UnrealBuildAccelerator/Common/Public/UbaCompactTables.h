@@ -13,6 +13,28 @@ namespace uba
 	struct BinaryWriter;
 	struct StringKey;
 
+	#if UBA_FIND_MEM_LEAK
+	struct CompactTableMemoryLeakStats
+	{
+		u64 dataLogicalBytes = 0;
+		u64 dataCommittedBytes = 0;
+		u64 dataReservedBytes = 0;
+		u64 lookupCount = 0;
+		u64 lookupCapacity = 0;
+		u64 lookupAllocatedBytes = 0;
+		u64 lookupCommittedBytes = 0;
+		u64 lookupReservedBytes = 0;
+		u64 secondaryLookupCount = 0;
+		u64 secondaryLookupCapacity = 0;
+		u64 secondaryLookupAllocatedBytes = 0;
+		u64 secondaryLookupCommittedBytes = 0;
+		u64 secondaryLookupReservedBytes = 0;
+		u64 auxiliaryContainerCount = 0;
+		u64 auxiliaryEntryCount = 0;
+		u64 auxiliaryAllocatedBytes = 0;
+	};
+	#endif
+
 	static constexpr u32 PathTableMaxSize = 128*1024*1024; // Max size for string memory
 	static constexpr u32 CasKeyTableMaxSize = 256*1024*1024;
 
@@ -46,6 +68,10 @@ namespace uba
 
 		u64 GetPathCount() { return m_offsets.Size(); }
 		u64 GetSegmentCount() { return m_segmentOffsets.Size(); }
+
+		#if UBA_FIND_MEM_LEAK
+		void GetMemoryLeakStats(CompactTableMemoryLeakStats& out);
+		#endif
 
 		template<typename Func>
 		bool TraversePaths(const Func& func) const;
@@ -106,6 +132,10 @@ namespace uba
 		void Debug(const CompactPathTable& pathTable);
 
 		u64 GetKeyCount() { return m_offsets.Size(); }
+
+		#if UBA_FIND_MEM_LEAK
+		void GetMemoryLeakStats(CompactTableMemoryLeakStats& out);
+		#endif
 
 	private:
 		u32* InternalAdd(const CasKey& casKey, u64 stringOffset, bool& outAdded);

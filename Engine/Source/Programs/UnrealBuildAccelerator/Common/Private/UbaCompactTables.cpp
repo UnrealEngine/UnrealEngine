@@ -560,6 +560,27 @@ namespace uba
 		return u32(m_pathTableMem.writtenSize);
 	}
 
+	#if UBA_FIND_MEM_LEAK
+	void CompactPathTable::GetMemoryLeakStats(CompactTableMemoryLeakStats& out)
+	{
+		SCOPED_FUTEX_READ(m_lock, lock)
+		out = {};
+		out.dataLogicalBytes = m_pathTableMem.writtenSize;
+		out.dataCommittedBytes = m_pathTableMem.committedSize;
+		out.dataReservedBytes = m_pathTableMem.reserveSize;
+		out.lookupCount = m_offsets.GetMemoryLeakCount();
+		out.lookupCapacity = m_offsets.GetMemoryLeakCapacity();
+		out.lookupAllocatedBytes = m_offsets.GetMemoryLeakAllocatedBytes();
+		out.lookupCommittedBytes = m_offsets.GetMemoryLeakCommittedBytes();
+		out.lookupReservedBytes = m_offsets.GetMemoryLeakReservedBytes();
+		out.secondaryLookupCount = m_segmentOffsets.GetMemoryLeakCount();
+		out.secondaryLookupCapacity = m_segmentOffsets.GetMemoryLeakCapacity();
+		out.secondaryLookupAllocatedBytes = m_segmentOffsets.GetMemoryLeakAllocatedBytes();
+		out.secondaryLookupCommittedBytes = m_segmentOffsets.GetMemoryLeakCommittedBytes();
+		out.secondaryLookupReservedBytes = m_segmentOffsets.GetMemoryLeakReservedBytes();
+	}
+	#endif
+
 	u32 CompactPathTable::GetCommonSize()
 	{
 		return m_commonSize;
@@ -835,6 +856,39 @@ namespace uba
 		SCOPED_FUTEX_READ(m_lock, lock2)
 		return u32(m_casKeyTableMem.writtenSize);
 	}
+
+	#if UBA_FIND_MEM_LEAK
+	void CompactCasKeyTable::GetMemoryLeakStats(CompactTableMemoryLeakStats& out)
+	{
+		SCOPED_FUTEX_READ(m_lock, lock)
+		out = {};
+		out.dataLogicalBytes = m_casKeyTableMem.writtenSize;
+		out.dataCommittedBytes = m_casKeyTableMem.committedSize;
+		out.dataReservedBytes = m_casKeyTableMem.reserveSize;
+		out.lookupCount = m_offsets.GetMemoryLeakCount();
+		out.lookupCapacity = m_offsets.GetMemoryLeakCapacity();
+		out.lookupAllocatedBytes = m_offsets.GetMemoryLeakAllocatedBytes();
+		out.lookupCommittedBytes = m_offsets.GetMemoryLeakCommittedBytes();
+		out.lookupReservedBytes = m_offsets.GetMemoryLeakReservedBytes();
+		if (!m_offsets.IsInitialized())
+			return;
+		for (auto value = m_offsets.ValuesBegin(), end = m_offsets.ValuesEnd(); value != end; ++value)
+		{
+			if (value->count > CasKeyArrayMaxSize)
+			{
+				++out.auxiliaryContainerCount;
+				out.auxiliaryEntryCount += value->stringLookup->size();
+				out.auxiliaryAllocatedBytes += sizeof(*value->stringLookup) + value->stringLookup->GetMemoryLeakNodeBytes() + value->stringLookup->GetMemoryLeakBucketBytes();
+			}
+			else if (value->count > 1)
+			{
+				++out.auxiliaryContainerCount;
+				out.auxiliaryEntryCount += value->count;
+				out.auxiliaryAllocatedBytes += u64(NextPow2(value->count)) * sizeof(StringAndKey);
+			}
+		}
+	}
+	#endif
 
 	void CompactCasKeyTable::ReadMem(BinaryReader& reader, bool populateLookup)
 	{

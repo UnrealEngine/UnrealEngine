@@ -810,6 +810,23 @@ namespace uba
 					cacheServer.WriteStatusJson(response.body, strstr(query, "stalls") != nullptr); // stall sampling active only while its table shows
 					return;
 				}
+				#if UBA_FIND_MEM_LEAK
+				if (strcmp(path, "/api/memory") == 0)
+				{
+					response.SetContentType("application/json");
+					cacheServer.WriteMemoryLeakJson(response.body);
+					return;
+				}
+				if (strcmp(path, "/api/memory/collect") == 0)
+				{
+					u64 generation = cacheServer.RequestMemoryLeakCollection();
+					char body[96];
+					snprintf(body, sizeof(body), "{\"ok\":true,\"generation\":%llu}", (unsigned long long)generation);
+					response.SetContentType("application/json");
+					response.SetBody(body);
+					return;
+				}
+				#endif
 				if (strcmp(path, "/api/clients") == 0)
 				{
 					u32 maxHistory = 10;

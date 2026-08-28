@@ -209,6 +209,14 @@ namespace uba
 			return lookupCount*sizeof(u32) + reserveCount*sizeof(Entry) + reserveCount*sizeof(Value) + 256; // Add some padding for alignment between tables
 		}
 
+		#if UBA_FIND_MEM_LEAK
+		u64 GetMemoryLeakCount() const { return m_nextAvailableEntry ? m_nextAvailableEntry - 1 : 0; }
+		u64 GetMemoryLeakCapacity() const { return m_reserveCount ? m_reserveCount - 1 : 0; }
+		u64 GetMemoryLeakAllocatedBytes() const { return m_memory ? m_memory->writtenSize : 0; }
+		u64 GetMemoryLeakCommittedBytes() const { return m_memory ? m_memory->committedSize : 0; }
+		u64 GetMemoryLeakReservedBytes() const { return m_memory ? m_memory->reserveSize : 0; }
+		#endif
+
 private:
 		void InternalInit(u64 reserveCount, u64 lookupCount, const tchar* hint)
 		{

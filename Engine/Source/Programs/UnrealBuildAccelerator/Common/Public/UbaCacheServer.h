@@ -88,6 +88,10 @@ namespace uba
 		void WriteClientsJson(Vector<char>& out, u32 maxHistory);
 		void WriteBucketsJson(Vector<char>& out, u32 maxCount, const char* sortKey, bool descending, bool problemsOnly); // sorts/filters/truncates server-side; 5000 buckets must not ship 1MB json per poll
 		void WriteMaintenanceJson(Vector<char>& out, u32 maxCount);
+		#if UBA_FIND_MEM_LEAK
+		void WriteMemoryLeakJson(Vector<char>& out); // expensive full container walk; call on demand, never from the dashboard poll
+		u64 RequestMemoryLeakCollection();
+		#endif
 		void DisconnectClient(u32 clientId);
 		void RemoveClientHistory(u32 clientId);
 		void RequestBucketDelete(u64 bucketId); // Queued; performed by next maintenance (which is forced)
@@ -121,6 +125,9 @@ namespace uba
 		void TrimMetadataNoLock();
 		bool DeleteEmptyBuckets();
 		void OnDisconnected(u32 clientId);
+		#if UBA_FIND_MEM_LEAK
+		void AppendMemoryLeakRuntimeJson(Vector<char>& out);
+		#endif
 
 		struct Connection;
 		struct ConnectionBucket;
@@ -230,6 +237,11 @@ namespace uba
 		Atomic<u64> m_forceDeletedCasTotal; // Since boot; shown on web page
 
 		UnorderedSet<CasKey> m_zeroRefCasCandidates; // two-sweep gc of unreferenced cas; only touched by service loop
+		#if UBA_FIND_MEM_LEAK
+		Atomic<u64> m_memoryLeakZeroRefCandidateCount = 0;
+		Atomic<u64> m_memoryLeakZeroRefCandidateNodeBytes = 0;
+		Atomic<u64> m_memoryLeakZeroRefCandidateBucketBytes = 0;
+		#endif
 		Futex m_casGcStatsLock;
 		StorageImpl::CasGcStats m_casGcStats; // latest complete sweep, guarded by m_casGcStatsLock
 		u64 m_nextStorageGcTime = 0;

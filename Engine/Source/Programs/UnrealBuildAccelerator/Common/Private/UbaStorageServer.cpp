@@ -73,6 +73,67 @@ namespace uba
 		return true;
 	}
 
+	#if UBA_FIND_MEM_LEAK
+	void StorageServer::GetMemoryLeakStats(MemoryLeakStats& out)
+	{
+		out = {};
+		auto setContainer = [](MemoryLeakStats::Container& stats, const auto& container)
+			{
+				stats.count = container.size();
+				stats.nodeBytes = container.GetMemoryLeakNodeBytes();
+				stats.bucketBytes = container.GetMemoryLeakBucketBytes();
+			};
+		auto stringCapacityBytes = [](const TString& value)
+			{
+				u64 capacity = value.capacity();
+				return capacity ? (capacity + 1) * sizeof(tchar) : 0;
+			};
+		{
+			SCOPED_FUTEX(m_waitEntriesLock, lock);
+			setContainer(out.waitEntries, m_waitEntries);
+		}
+		{
+			SCOPED_READ_LOCK(m_activeStoresLock, lock);
+			setContainer(out.activeStores, m_activeStores);
+		}
+		{
+			SCOPED_READ_LOCK(m_activeFetchesLock, lock);
+			setContainer(out.activeFetches, m_activeFetches);
+		}
+		{
+			SCOPED_READ_LOCK(m_activeRefCountsLock, lock);
+			setContainer(out.activeRefClients, m_activeRefCounts);
+			for (auto& kv : m_activeRefCounts)
+			{
+				out.activeRefListEntries += kv.second.size();
+				out.activeRefListNodeBytes += kv.second.GetMemoryLeakNodeBytes();
+			}
+		}
+		{
+			SCOPED_FUTEX(m_availableIdsLock, lock);
+			out.availableIdCount = m_availableIds.size();
+			out.availableIdCapacityBytes = m_availableIds.capacity() * sizeof(u16);
+		}
+		{
+			SCOPED_READ_LOCK(m_proxiesLock, lock);
+			setContainer(out.proxies, m_proxies);
+			for (auto& kv : m_proxies)
+			{
+				out.proxyFailedClientCount += kv.second.failedClients.size();
+				out.proxyFailedClientNodeBytes += kv.second.failedClients.GetMemoryLeakNodeBytes();
+				out.proxyFailedClientBucketBytes += kv.second.failedClients.GetMemoryLeakBucketBytes();
+				out.proxyStringCapacityBytes += stringCapacityBytes(kv.second.zone) + stringCapacityBytes(kv.second.host);
+			}
+		}
+		{
+			SCOPED_READ_LOCK(m_connectionInfoLock, lock);
+			setContainer(out.connectionInfo, m_connectionInfo);
+			for (auto& kv : m_connectionInfo)
+				out.connectionInfoStringCapacityBytes += stringCapacityBytes(kv.second.zone) + stringCapacityBytes(kv.second.internalAddress);
+		}
+	}
+	#endif
+
 	void StorageServer::WaitForActiveWork()
 	{
 		while (m_activeUnmap)

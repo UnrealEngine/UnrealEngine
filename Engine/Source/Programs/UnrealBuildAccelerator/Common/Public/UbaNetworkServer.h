@@ -148,6 +148,25 @@ namespace uba
 		u32 GetPeakConnectionCount() { return m_maxActiveConnections; }
 		void ResetTotalStats();
 
+		#if UBA_FIND_MEM_LEAK
+		struct MemoryLeakStats
+		{
+			u32 workerCount = 0;
+			u32 activeWorkerCount = 0;
+			u32 availableWorkerCount = 0;
+			u64 workerWriteBufferBytes = 0;
+			u64 workerMessageBufferCapacityBytes = 0;
+			u64 collectGeneration = 0;
+			u32 collectRequestedWorkers = 0;
+			u32 collectCompletedWorkers = 0;
+			u64 collectStartTime = 0;
+			u64 collectDuration = 0;
+			NetworkBackend::MemoryLeakStats backend;
+		};
+		u64 RequestMemoryLeakCollection();
+		void GetMemoryLeakStats(MemoryLeakStats& out);
+		#endif
+
 		bool DoAdditionalWork();
 
 		bool SendResponse(const MessageInfo& info, const u8* body, u32 bodySize);
@@ -233,6 +252,14 @@ namespace uba
 		u64 m_threadedSendHandoffMaxBytes = 0;
 		u64 m_threadedSendHandoffMaxTotalBytes = 0;
 		bool m_allClientsDisconnected = false;
+
+		#if UBA_FIND_MEM_LEAK
+		Atomic<u64> m_memoryLeakCollectGeneration = 0;
+		Atomic<u32> m_memoryLeakCollectRequestedWorkers = 0;
+		Atomic<u32> m_memoryLeakCollectCompletedWorkers = 0;
+		Atomic<u64> m_memoryLeakCollectStartTime = 0;
+		Atomic<u64> m_memoryLeakCollectDuration = 0;
+		#endif
 
 		Futex m_addConnectionsLock;
 		List<Thread> m_addConnections;

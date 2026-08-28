@@ -44,6 +44,9 @@ namespace uba
 		virtual void WaitSendQueueBelow(void* connection, u64 bytes) override;
 		virtual void SetSendHandoffTotalLimit(u64 bytes) override;
 		virtual u64 GetSendQueueBytes(void* connection, u64& outPeakBytes) override;
+		#if UBA_FIND_MEM_LEAK
+		virtual void GetMemoryLeakStats(MemoryLeakStats& out) override;
+		#endif
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) override;
 		virtual void SetAllowLessThanBodySize(void* connection, bool allow) override;
 		virtual void SetAutoDelete(void* connection) override;
@@ -96,6 +99,11 @@ namespace uba
 		bool SendSocket(Connection& connection, Logger& logger, const void* b, u64 bufferLen, const tchar* hint);
 		bool RecvSocket(Connection& connection, RecvCache& recvCache, void* b, u32& bufferLen, const tchar* hint, bool isFirstCall, bool allowLess);
 
+		#if UBA_FIND_MEM_LEAK
+		void MemoryLeakHandoffAllocated(u64 bytes);
+		void MemoryLeakHandoffFreed(u64 bytes, bool sendThread);
+		#endif
+
 		void ThreadIocp();
 		bool PostIocpRead(Connection& connection, u8* data, u32 dataSize);
 
@@ -115,6 +123,20 @@ namespace uba
 		Atomic<u64> m_totalHandoffBytes = 0; // sum of all connections' handoff queues
 		u64 m_maxTotalHandoffBytes = 0; // 0 = unlimited
 		EventSlim m_totalHandoffDrainEvent;
+
+		#if UBA_FIND_MEM_LEAK
+		Atomic<u64> m_memoryLeakHandoffCurrentBytes = 0; // includes blocks allocated by workers that are still waiting for queue budget
+		Atomic<u64> m_memoryLeakHandoffPeakBytes = 0;
+		Atomic<u64> m_memoryLeakHandoffCurrentBlocks = 0;
+		Atomic<u64> m_memoryLeakHandoffPeakBlocks = 0;
+		Atomic<u64> m_memoryLeakHandoffTotalAllocatedBytes = 0;
+		Atomic<u64> m_memoryLeakHandoffTotalAllocatedBlocks = 0;
+		Atomic<u64> m_memoryLeakHandoffSendThreadFreedBytes = 0;
+		Atomic<u64> m_memoryLeakHandoffSendThreadFreedBlocks = 0;
+		Atomic<u64> m_memoryLeakHandoffProducerFreedBytes = 0;
+		Atomic<u64> m_memoryLeakHandoffProducerFreedBlocks = 0;
+		Atomic<u64> m_memoryLeakHandoffPeakQueuedBytes = 0;
+		#endif
 
 		bool m_disableNagle;
 

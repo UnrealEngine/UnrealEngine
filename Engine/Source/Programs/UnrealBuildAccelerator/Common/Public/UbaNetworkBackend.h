@@ -76,6 +76,25 @@ namespace uba
 
 		virtual u64 GetSendQueueBytes(void* connection, u64& outPeakBytes) { outPeakBytes = 0; return 0; } // returns bytes currently queued in the connection's threaded-send handoff queue; outPeakBytes = highest queued since connect
 
+		#if UBA_FIND_MEM_LEAK
+		struct MemoryLeakStats
+		{
+			u64 handoffCurrentBytes = 0;
+			u64 handoffPeakBytes = 0;
+			u64 handoffCurrentBlocks = 0;
+			u64 handoffPeakBlocks = 0;
+			u64 handoffTotalAllocatedBytes = 0;
+			u64 handoffTotalAllocatedBlocks = 0;
+			u64 handoffSendThreadFreedBytes = 0;
+			u64 handoffSendThreadFreedBlocks = 0;
+			u64 handoffProducerFreedBytes = 0;
+			u64 handoffProducerFreedBlocks = 0;
+			u64 handoffQueuedBytes = 0;
+			u64 handoffPeakQueuedBytes = 0;
+		};
+		virtual void GetMemoryLeakStats(MemoryLeakStats& out) { out = {}; }
+		#endif
+
 		// Disconnect callback. This is called as soon as connection is interrupted from send, recv or shutdown.
 		using DisconnectCallback = void(void* context, const Guid& connectionUid, void* connection);
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) = 0;

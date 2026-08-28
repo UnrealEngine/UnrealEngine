@@ -9,6 +9,10 @@
 #include "UbaPlatform.h"
 #include "UbaTrace.h"
 
+#if UBA_FIND_MEM_LEAK
+#include "UbaMemory.h"
+#endif
+
 namespace uba
 {
 	void NetworkServerCreateInfo::Apply(Config& config, const tchar* tableName)
@@ -117,6 +121,9 @@ namespace uba
 		void Start(NetworkServer& server)
 		{
 			m_context = new WorkerContext(server);
+			#if UBA_FIND_MEM_LEAK
+			m_memoryLeakThreadContext = m_context;
+			#endif
 			m_loop = true;
 			m_thread.Start([&]() { ThreadWorker(server); return 0; }, TC("UbaWrkNetwSrv"));
 		}
@@ -146,6 +153,13 @@ namespace uba
 
 		Atomic<bool> m_loop = false;
 		Atomic<bool> m_inUse = false;
+
+		#if UBA_FIND_MEM_LEAK
+		WorkerContext* m_memoryLeakThreadContext = nullptr; // stable heap context; m_context is temporarily replaced by DoAdditionalWork
+		Atomic<u64> m_memoryLeakBufferCapacity = 0; // recv thread grows WorkerContext::buffer before waking this worker
+		Atomic<u64> m_memoryLeakCollectRequestedGeneration = 0;
+		u64 m_memoryLeakCollectCompletedGeneration = 0; // worker-thread only
+		#endif
 
 		#if UBA_STALL_DIAGNOSTICS
 		Atomic<const tchar*> m_currentWork = nullptr; // static literal describing what the worker is doing right now; sampled by stall diagnostics
@@ -596,6 +610,9 @@ namespace uba
 			wc.connection = &conn;
 			if (wc.buffer.size() < messageSize)
 				wc.buffer.resize(size_t(Min(messageSize + 1024u, SendMaxSize)));
+			#if UBA_FIND_MEM_LEAK
+			worker->m_memoryLeakBufferCapacity = wc.buffer.capacity();
+			#endif
 			outBodyContext = worker;
 			outBodyData = wc.buffer.data();
 			outBodySize = messageSize;
@@ -889,8 +906,37 @@ namespace uba
 	void NetworkServer::Worker::ThreadWorker(NetworkServer& server)
 	{
 		t_worker = this;
-		while (m_context->workAvailable.IsSet(~0u) && m_loop)
+		while (m_loop)
 		{
+			#if UBA_FIND_MEM_LEAK
+			// Do not use workAvailable to wake an idle worker for diagnostics. A diagnostic Set can
+			// coalesce with the real Set performed after a message body arrives, making it impossible
+			// to tell whether Update is safe to run. Polling is temporary diagnostic overhead and keeps
+			// the network-work event's meaning unchanged.
+			bool hasWork = m_context->workAvailable.IsSet(1000);
+			if (!m_loop)
+				break;
+			u64 collectGeneration = m_memoryLeakCollectRequestedGeneration.load(std::memory_order_relaxed);
+			if (collectGeneration != m_memoryLeakCollectCompletedGeneration)
+			{
+				#if UBA_USE_MIMALLOC
+				mi_collect(true); // must run on the owning worker heap to process remote frees and purge its unused pages
+				#endif
+				m_memoryLeakCollectCompletedGeneration = collectGeneration;
+				SCOPED_FUTEX(server.m_availableWorkersLock, collectLock);
+				if (server.m_memoryLeakCollectGeneration.load(std::memory_order_relaxed) == collectGeneration)
+				{
+					u32 completed = server.m_memoryLeakCollectCompletedWorkers.fetch_add(1, std::memory_order_relaxed) + 1;
+					if (completed == server.m_memoryLeakCollectRequestedWorkers.load(std::memory_order_relaxed))
+						server.m_memoryLeakCollectDuration = GetTime() - server.m_memoryLeakCollectStartTime.load(std::memory_order_relaxed);
+				}
+			}
+			if (!hasWork)
+				continue;
+			#else
+			if (!m_context->workAvailable.IsSet(~0u) || !m_loop)
+				break;
+			#endif
 			Update(*m_context);
 			DoAdditionalWorkAndSignalAvailable(m_context->server);
 		}
@@ -1497,6 +1543,90 @@ namespace uba
 		m_sendBytes = 0;
 		m_recvBytes = 0;
 	}
+
+	#if UBA_FIND_MEM_LEAK
+	u64 NetworkServer::RequestMemoryLeakCollection()
+	{
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
+		u64 generation = m_memoryLeakCollectGeneration.load(std::memory_order_relaxed) + 1;
+		u32 workerCount = 0;
+		for (Worker* worker = m_firstActiveWorker; worker; worker = worker->m_nextWorker)
+			++workerCount;
+		for (Worker* worker = m_firstAvailableWorker; worker; worker = worker->m_nextWorker)
+			++workerCount;
+
+		m_memoryLeakCollectRequestedWorkers = workerCount;
+		m_memoryLeakCollectCompletedWorkers = 0;
+		m_memoryLeakCollectStartTime = GetTime();
+		m_memoryLeakCollectDuration = 0;
+		m_memoryLeakCollectGeneration = generation;
+
+		for (Worker* worker = m_firstActiveWorker; worker; worker = worker->m_nextWorker)
+			worker->m_memoryLeakCollectRequestedGeneration = generation;
+		for (Worker* worker = m_firstAvailableWorker; worker; worker = worker->m_nextWorker)
+			worker->m_memoryLeakCollectRequestedGeneration = generation;
+		return generation;
+	}
+
+	void NetworkServer::GetMemoryLeakStats(MemoryLeakStats& out)
+	{
+		out = {};
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
+		out.workerCount = m_createdWorkerCount;
+		auto addWorker = [&](Worker* worker)
+			{
+				out.workerWriteBufferBytes += worker->m_memoryLeakThreadContext->writeMemSize;
+				out.workerMessageBufferCapacityBytes += worker->m_memoryLeakBufferCapacity.load(std::memory_order_relaxed);
+			};
+		for (Worker* worker = m_firstActiveWorker; worker; worker = worker->m_nextWorker)
+		{
+			++out.activeWorkerCount;
+			addWorker(worker);
+		}
+		for (Worker* worker = m_firstAvailableWorker; worker; worker = worker->m_nextWorker)
+		{
+			++out.availableWorkerCount;
+			addWorker(worker);
+		}
+		out.collectGeneration = m_memoryLeakCollectGeneration.load(std::memory_order_relaxed);
+		out.collectRequestedWorkers = m_memoryLeakCollectRequestedWorkers.load(std::memory_order_relaxed);
+		out.collectCompletedWorkers = m_memoryLeakCollectCompletedWorkers.load(std::memory_order_relaxed);
+		out.collectStartTime = m_memoryLeakCollectStartTime.load(std::memory_order_relaxed);
+		out.collectDuration = m_memoryLeakCollectDuration.load(std::memory_order_relaxed);
+		lock.Leave();
+
+		NetworkBackend* backends[64];
+		u32 backendCount = 0;
+		SCOPED_READ_LOCK(m_connectionsLock, connectionsLock);
+		for (Connection& connection : m_connections)
+		{
+			NetworkBackend* backend = &connection.m_backend;
+			bool seen = false;
+			for (u32 i = 0; i != backendCount; ++i)
+				seen |= backends[i] == backend;
+			if (seen || backendCount == sizeof_array(backends))
+				continue;
+			backends[backendCount++] = backend;
+		}
+		for (u32 i = 0; i != backendCount; ++i)
+		{
+			NetworkBackend::MemoryLeakStats stats;
+			backends[i]->GetMemoryLeakStats(stats);
+			out.backend.handoffCurrentBytes += stats.handoffCurrentBytes;
+			out.backend.handoffPeakBytes += stats.handoffPeakBytes;
+			out.backend.handoffCurrentBlocks += stats.handoffCurrentBlocks;
+			out.backend.handoffPeakBlocks += stats.handoffPeakBlocks;
+			out.backend.handoffTotalAllocatedBytes += stats.handoffTotalAllocatedBytes;
+			out.backend.handoffTotalAllocatedBlocks += stats.handoffTotalAllocatedBlocks;
+			out.backend.handoffSendThreadFreedBytes += stats.handoffSendThreadFreedBytes;
+			out.backend.handoffSendThreadFreedBlocks += stats.handoffSendThreadFreedBlocks;
+			out.backend.handoffProducerFreedBytes += stats.handoffProducerFreedBytes;
+			out.backend.handoffProducerFreedBlocks += stats.handoffProducerFreedBlocks;
+			out.backend.handoffQueuedBytes += stats.handoffQueuedBytes;
+			out.backend.handoffPeakQueuedBytes += stats.handoffPeakQueuedBytes;
+		}
+	}
+	#endif
 
 	bool NetworkServer::DoAdditionalWork()
 	{

@@ -67,6 +67,16 @@ namespace uba
 	typedef void* WsaEvent;
 	struct ThreadedSendContext;
 
+	#if UBA_FIND_MEM_LEAK
+	static void UpdateMemoryLeakPeak(Atomic<u64>& peak, u64 value)
+	{
+		u64 current = peak.load(std::memory_order_relaxed);
+		while (current < value && !peak.compare_exchange_weak(current, value, std::memory_order_relaxed))
+		{
+		}
+	}
+	#endif
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	#define UBA_SEND_WAKEUP(conn) ((conn).threadedSendContext ? (conn).threadedSendContext->sendWakeupSocket : InvalidSocket)
@@ -450,6 +460,50 @@ namespace uba
 		outPeakBytes = context ? context->handoffQueuedBytesPeak : 0;
 		return context ? context->handoffQueuedBytes.load() : 0;
 	}
+
+	#if UBA_FIND_MEM_LEAK
+	void NetworkBackendTcp::GetMemoryLeakStats(MemoryLeakStats& out)
+	{
+		out.handoffCurrentBytes = m_memoryLeakHandoffCurrentBytes.load(std::memory_order_relaxed);
+		out.handoffPeakBytes = m_memoryLeakHandoffPeakBytes.load(std::memory_order_relaxed);
+		out.handoffCurrentBlocks = m_memoryLeakHandoffCurrentBlocks.load(std::memory_order_relaxed);
+		out.handoffPeakBlocks = m_memoryLeakHandoffPeakBlocks.load(std::memory_order_relaxed);
+		out.handoffTotalAllocatedBytes = m_memoryLeakHandoffTotalAllocatedBytes.load(std::memory_order_relaxed);
+		out.handoffTotalAllocatedBlocks = m_memoryLeakHandoffTotalAllocatedBlocks.load(std::memory_order_relaxed);
+		out.handoffSendThreadFreedBytes = m_memoryLeakHandoffSendThreadFreedBytes.load(std::memory_order_relaxed);
+		out.handoffSendThreadFreedBlocks = m_memoryLeakHandoffSendThreadFreedBlocks.load(std::memory_order_relaxed);
+		out.handoffProducerFreedBytes = m_memoryLeakHandoffProducerFreedBytes.load(std::memory_order_relaxed);
+		out.handoffProducerFreedBlocks = m_memoryLeakHandoffProducerFreedBlocks.load(std::memory_order_relaxed);
+		out.handoffQueuedBytes = m_totalHandoffBytes.load(std::memory_order_relaxed);
+		out.handoffPeakQueuedBytes = m_memoryLeakHandoffPeakQueuedBytes.load(std::memory_order_relaxed);
+	}
+
+	void NetworkBackendTcp::MemoryLeakHandoffAllocated(u64 bytes)
+	{
+		u64 currentBytes = m_memoryLeakHandoffCurrentBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes;
+		u64 currentBlocks = m_memoryLeakHandoffCurrentBlocks.fetch_add(1, std::memory_order_relaxed) + 1;
+		m_memoryLeakHandoffTotalAllocatedBytes.fetch_add(bytes, std::memory_order_relaxed);
+		m_memoryLeakHandoffTotalAllocatedBlocks.fetch_add(1, std::memory_order_relaxed);
+		UpdateMemoryLeakPeak(m_memoryLeakHandoffPeakBytes, currentBytes);
+		UpdateMemoryLeakPeak(m_memoryLeakHandoffPeakBlocks, currentBlocks);
+	}
+
+	void NetworkBackendTcp::MemoryLeakHandoffFreed(u64 bytes, bool sendThread)
+	{
+		m_memoryLeakHandoffCurrentBytes.fetch_sub(bytes, std::memory_order_relaxed);
+		m_memoryLeakHandoffCurrentBlocks.fetch_sub(1, std::memory_order_relaxed);
+		if (sendThread)
+		{
+			m_memoryLeakHandoffSendThreadFreedBytes.fetch_add(bytes, std::memory_order_relaxed);
+			m_memoryLeakHandoffSendThreadFreedBlocks.fetch_add(1, std::memory_order_relaxed);
+		}
+		else
+		{
+			m_memoryLeakHandoffProducerFreedBytes.fetch_add(bytes, std::memory_order_relaxed);
+			m_memoryLeakHandoffProducerFreedBlocks.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+	#endif
 
 	void NetworkBackendTcp::WaitSendQueueBelow(void* connection, u64 bytes)
 	{
@@ -1144,6 +1198,9 @@ namespace uba
 					context.handoffDrainEvent.Set();
 					m_totalHandoffBytes -= ownedLen;
 					m_totalHandoffDrainEvent.Set();
+					#if UBA_FIND_MEM_LEAK
+					MemoryLeakHandoffFreed(sizeof(SendBlock) + ownedLen, true);
+					#endif
 					block->~SendBlock();
 					delete[] (u8*)block;
 					return;
@@ -1327,6 +1384,9 @@ namespace uba
 			{
 				u8* mem = new u8[sizeof(SendBlock) + bufferLen];
 				auto block = new (mem) SendBlock { mem + sizeof(SendBlock), u32(bufferLen), nullptr, {}, u32(bufferLen) };
+				#if UBA_FIND_MEM_LEAK
+				MemoryLeakHandoffAllocated(sizeof(SendBlock) + bufferLen);
+				#endif
 				memcpy(mem + sizeof(SendBlock), b, bufferLen);
 				while (true)
 				{
@@ -1334,6 +1394,9 @@ namespace uba
 					if (context->firstBlock == (SendBlock*)~0ull)
 					{
 						queueLock.Leave();
+						#if UBA_FIND_MEM_LEAK
+						MemoryLeakHandoffFreed(sizeof(SendBlock) + bufferLen, false);
+						#endif
 						block->~SendBlock();
 						delete[] mem;
 						return false;
@@ -1360,7 +1423,12 @@ namespace uba
 					u64 newQueued = (context->handoffQueuedBytes += bufferLen);
 					if (newQueued > context->handoffQueuedBytesPeak)
 						context->handoffQueuedBytesPeak = newQueued;
+					#if UBA_FIND_MEM_LEAK
+					u64 totalQueued = (m_totalHandoffBytes += bufferLen);
+					UpdateMemoryLeakPeak(m_memoryLeakHandoffPeakQueuedBytes, totalQueued);
+					#else
 					m_totalHandoffBytes += bufferLen;
+					#endif
 					if (context->lastBlock)
 						context->lastBlock->next = block;
 					else

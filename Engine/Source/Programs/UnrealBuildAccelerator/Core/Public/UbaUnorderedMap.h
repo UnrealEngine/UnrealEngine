@@ -164,6 +164,11 @@ namespace uba
 		size_type size() const { return m_size; }
 		bool empty() const { return m_size == 0; }
 
+		#if UBA_FIND_MEM_LEAK
+		u64 GetMemoryLeakNodeBytes() const { return u64(m_size) * sizeof(Node); }
+		u64 GetMemoryLeakBucketBytes() const { return u64(m_bucketCount) * sizeof(Node*); }
+		#endif
+
 		iterator       begin()       { return first_iter<iterator>(); }
 		iterator       end()         { return iterator(this, m_bucketCount, nullptr); }
 		const_iterator begin() const { return first_iter<const_iterator>(); }
@@ -595,6 +600,11 @@ namespace uba
 
 		size_type size() const { return m_size; }
 		bool empty() const { return m_size == 0; }
+
+		#if UBA_FIND_MEM_LEAK
+		u64 GetMemoryLeakNodeBytes() const { return u64(m_size) * sizeof(Node); }
+		u64 GetMemoryLeakBucketBytes() const { return u64(m_bucketCount) * sizeof(Node*); }
+		#endif
 
 		iterator begin()       { return first_iter(); }
 		iterator end()         { return iterator(this, m_bucketCount, nullptr); }

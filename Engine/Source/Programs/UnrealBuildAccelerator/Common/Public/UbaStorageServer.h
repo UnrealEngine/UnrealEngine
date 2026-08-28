@@ -40,6 +40,33 @@ namespace uba
 		bool WaitForCasFile(const CasKey& casKey, const tchar* hint, u32 clientId = 0);
 		void ReleaseStoreRef(const CasKey& casKey, u32 clientId); // Releases the transient ref taken by a client's StoreBegin
 		u64 GetActiveStoreRefCount() const { return m_activeStoreRefCount; }
+		#if UBA_FIND_MEM_LEAK
+		struct MemoryLeakStats
+		{
+			struct Container
+			{
+				u64 count = 0;
+				u64 nodeBytes = 0;
+				u64 bucketBytes = 0;
+			};
+			Container waitEntries;
+			Container activeStores;
+			Container activeFetches;
+			Container activeRefClients;
+			Container proxies;
+			Container connectionInfo;
+			u64 activeRefListEntries = 0;
+			u64 activeRefListNodeBytes = 0;
+			u64 availableIdCount = 0;
+			u64 availableIdCapacityBytes = 0;
+			u64 proxyFailedClientCount = 0;
+			u64 proxyFailedClientNodeBytes = 0;
+			u64 proxyFailedClientBucketBytes = 0;
+			u64 proxyStringCapacityBytes = 0;
+			u64 connectionInfoStringCapacityBytes = 0;
+		};
+		void GetMemoryLeakStats(MemoryLeakStats& out);
+		#endif
 
 		Atomic<u64> m_fetchFailCount; // cas fetch/create requests that failed (missing/mismatching/corrupt cas)
 
