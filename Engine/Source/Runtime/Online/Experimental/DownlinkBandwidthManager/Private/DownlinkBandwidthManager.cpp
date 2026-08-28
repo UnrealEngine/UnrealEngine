@@ -908,6 +908,13 @@ void FDownlinkBandwidthManager::Tick()
 		}
 	}
 
+#if CSV_PROFILER_STATS
+	if (bAvailableBandwidthChanged || !bCSVMetadataSet)
+	{
+		UpdateCsvMetadata();
+	}
+#endif
+
 	// This should be the only place where we look up the specific bandwidth value we want to use
 	{
 		UE::TScopeLock Lock(BandwidthChangedMutex);
@@ -981,6 +988,14 @@ void FDownlinkBandwidthManager::UpdateCsvStats()
 	CSV_CUSTOM_STAT(BandwidthAllocator, MeasurementMinKbps, Snapshot.MeasurementMinKbps, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, MeasurementMaxKbps, Snapshot.MeasurementMaxKbps, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, MeasurementVariancePct, Snapshot.MeasurementVariancePercent, ECsvCustomStatOp::Set);
+}
+
+void FDownlinkBandwidthManager::UpdateCsvMetadata()
+{
+	CSV_METADATA(TEXT("DLBWCapOverrideKbps"), *FString::FromInt(DLBW::GBandwidthOverrideAmountKbps));
+	CSV_METADATA(TEXT("DLBWEnforcementEnabled"), IsEnforcementEnabled() ? TEXT("1") : TEXT("0"));
+	CSV_METADATA(TEXT("DLBWBandwidthProportion"), *FString::Printf(TEXT("%.3f"), DefinedConfig.BandwidthProportionToUse));
+	bCSVMetadataSet = true;
 }
 #endif
 

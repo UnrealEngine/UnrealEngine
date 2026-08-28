@@ -322,6 +322,9 @@ private:
 #if CSV_PROFILER_STATS
 	// Emits allocator state, per-tick deltas, and measurement data to the CSV profiler
 	void UpdateCsvStats();
+
+	// Writes bandwidth configuration to CSV metadata, emitting only the values that changed
+	void UpdateCsvMetadata();
 #endif
 
 	// Source of Bandwidth Assignment
@@ -438,6 +441,8 @@ private:
 	int32 CsvPreviousDecisionCount = 0;
 	int32 CsvPreviousReallocationCount = 0;
 	int32 CsvPreviousAllocatorErrors = 0;
+
+	bool bCSVMetadataSet = false;
 #endif
 
 	// Delegate to be triggered when rollout CVars are set
