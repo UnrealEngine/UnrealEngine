@@ -4,7 +4,6 @@
 
 #include "DynamicWindImportData.h"
 #include "Editor.h"
-#include "EditorSupportDelegates.h"
 #include "EngineAnalytics.h"
 #include "IAssetTools.h"
 #include "MaterialDomain.h"
@@ -636,7 +635,6 @@ namespace PV::Export::Internal
 		PhysicsAsset->SkeletalBodySetups = SkeletalBodySetups;
 		PhysicsAsset->UpdateBodySetupIndexMap();
 		PhysicsAsset->UpdateBoundsBodiesArray();
-		FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 	}
 
 	void BuildWindImportData(
