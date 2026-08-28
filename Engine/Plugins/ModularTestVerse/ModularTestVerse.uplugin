@@ -17,7 +17,7 @@
 	"Modules": [
 		{
 			"Name": "ModularTestVerse",
-			"Type": "DeveloperTool",
+			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		}
 	],
