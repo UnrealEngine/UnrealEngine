@@ -46,6 +46,10 @@ private:
  *         Event.Wait(Token);
  *     }
  *
+ * Note: If multiple threads may be waiting concurrently and can invalidate the wake
+ *       conditions of other threads, then the condition must be checked in a loop,
+ *       to correctly handle the stolen wake-up.
+ *
  * On the notifying thread:
  *
  *     if (++CurrentValue == TargetValue)
@@ -81,8 +85,11 @@ public:
 #if PLATFORM_CPU_X86_FAMILY
 		// Doing a relaxed load here because fetch_or on x86 cannot return the previous value
 		// so when we use the return value of fetch_or, it gets compiled into a compare_exchange.
-		// The worst that can happen here is that we get a stale token value and end up 
-		// not waiting for an iteration. We would then get the proper value on the next iteration.
+		// The effect of this implementation is that the window for a notify to wake this thread
+		// starts earlier, at the point of the load, rather than the fetch_or. The load may be
+		// reordered earlier, which can widen that window further. Regardless, this remains in
+		// line with the expected behavior of the type, where a notify that occurs between the
+		// read of Count and a subsequent wait will abort the wait.
 		Token.Value = Count.load(std::memory_order_relaxed) & ~CounterType(1);
 		Count.fetch_or(1, std::memory_order_acq_rel);
 #else
@@ -174,8 +181,9 @@ public:
 	 *
 	 * Any threads that have called PrepareWait() and not yet waited will be notified immediately
 	 * if they do wait on a token from a call to PrepareWait() that preceded this call.
-         * Note: This version doesn't provide a memory barrier, you are responsible
-         *       for the memory ordering for the value you're synchronizing this eventcount with.
+	 *
+	 * Note: This version doesn't provide a memory barrier, you are responsible for the
+	 *       memory ordering for the value you're synchronizing this event count with.
 	 */
 	inline void NotifyWeak()
 	{
