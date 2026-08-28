@@ -6,10 +6,7 @@
 #include "../DeferredLightingCommon.ush"
 #include "../PathTracing/Utilities/PathTracingRandomSequence.ush" 
 #include "../LightShaderParameters.ush"
-#include "RayTracingDirectionalLight.ush"
-#include "RayTracingRectLight.ush"
-#include "RayTracingSphereLight.ush"
-#include "RayTracingCapsuleLight.ush"
+#include "RayTracingLightSampling.ush"
 #include "RayTracingSkyLightEvaluation.ush"
 #include "RayTracingLightCullingCommon.ush"
 #include "/Engine/Shared/LightDefinitions.h"
@@ -119,91 +116,6 @@ float3 GenerateReflectedRayDirection(
 	}
 
 	return RayDirection;
-}
-
-// Returns xyz: Direction, w: RayLength
-float4 SampleAreaLightDirection(
-	in FDeferredLightData LightData, 
-	in float3 TranslatedWorldPosition,
-	in float3 WorldNormal,
-	in uint LightType, 
-	inout FRandomSequence RandSequence )
-{
-	float3 ShadowRayDirection = 0.0;
-
-	float3 RayOrigin = float3(0,0,0);
-	float RayTMin = 0;
-	float RayTMax = 0;
-	float RayPdf = 0;
-
-	float2 RandSample = RandSequence.Get2D();
-
-	FLightShaderParameters LightParameters;
-	LightParameters.TranslatedWorldPosition = LightData.TranslatedWorldPosition;
-	LightParameters.SpotAngles = LightData.SpotAngles;
-	LightParameters.SourceRadius = LightData.SourceRadius;
-	LightParameters.SourceLength = LightData.SourceLength;
-	LightParameters.Tangent = LightData.Tangent;
-	LightParameters.Direction = LightData.Direction;
-
-	if (LightType == LIGHT_TYPE_DIRECTIONAL)
-	{
-		float ShadowSourceAngleFactor = LightData.RectLightData.BarnCosAngle;
-		LightParameters.SourceRadius *= ShadowSourceAngleFactor;
-		GenerateDirectionalLightOcclusionRay(
-			LightParameters,
-			TranslatedWorldPosition, WorldNormal,
-			RandSample,
-			/* out */ RayOrigin,
-			/* out */ ShadowRayDirection,
-			/* out */ RayTMin,
-			/* out */ RayTMax);
-	}
-	else if (LightType == LIGHT_TYPE_POINT || LightType == LIGHT_TYPE_SPOT)
-	{
-		// NOTE: Spot cone is being checked before calling this function, so we know we are inside the cone
-		if (LightParameters.SourceLength > 0.0)
-		{
-			GenerateCapsuleLightOcclusionRayWithSolidAngleSampling(
-				LightParameters,
-				TranslatedWorldPosition, WorldNormal,
-				RandSample,
-				/* out */ RayOrigin,
-				/* out */ ShadowRayDirection,
-				/* out */ RayTMin,
-				/* out */ RayTMax,
-				/* out */ RayPdf);
-		}
-		else
-		{
-			GenerateSphereLightOcclusionRayWithSolidAngleSampling(
-				LightParameters,
-				TranslatedWorldPosition, WorldNormal,
-				RandSample,
-				/* out */ RayOrigin,
-				/* out */ ShadowRayDirection,
-				/* out */ RayTMin,
-				/* out */ RayTMax,
-				/* out */ RayPdf);
-		}
-	}
-	else if (LightType == LIGHT_TYPE_RECT)
-	{
-		// fill in extra parameters used only for rect lights
-		LightParameters.RectLightBarnLength = LightData.RectLightData.BarnLength;
-		LightParameters.RectLightBarnCosAngle = LightData.RectLightData.BarnCosAngle;
-		GenerateRectLightOcclusionRay(
-			LightParameters,
-			TranslatedWorldPosition, WorldNormal,
-			RandSample,
-			/* out */ RayOrigin,
-			/* out */ ShadowRayDirection,
-			/* out */ RayTMin,
-			/* out */ RayTMax,
-			/* out */ RayPdf);
-	}
-
-	return float4(ShadowRayDirection, RayTMax);
 }
 
 float3 ComputeIndirectLighting(
@@ -344,9 +256,9 @@ float3 ComputeDirectLighting(
 			if (ShadowsType == RAY_TRACING_SHADOWS_TYPE_SOFT)
 			{
 				// TODO: Make a permutation for this case? It adds pressure on the live state when not used
-				float4 Result = SampleAreaLightDirection(LightData, TranslatedWorldPosition, Payload.GetWorldNormal(), LightType, RandSequence);
-				ShadowRayDirection = Result.xyz;
-				ShadowRayLength = Result.w;
+				FShadowRay ShadowRay = SampleAreaLightDirection(LightData, TranslatedWorldPosition, /*LightSampleUV*/ RandSequence.Get2D());
+				ShadowRayDirection = ShadowRay.Direction;
+				ShadowRayLength = ShadowRay.Distance;
 			}
 			else
 			{

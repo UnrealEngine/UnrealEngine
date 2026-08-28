@@ -2,76 +2,7 @@
 
 #pragma once
 
-#include "../RayTracing/RayTracingCapsuleLight.ush"
-#include "../RayTracing/RayTracingSphereLight.ush"
-#include "../RayTracing/RayTracingRectLight.ush"
-#include "../RayTracing/RayTracingDirectionalLight.ush"
-
-bool GenerateShadowRay(
-	FLightShaderParameters LightParameters,
-	bool bSpotLight,
-	bool bRectLight,
-	bool bDirLight,
-	float3 TranslatedWorldPosition,
-	float3 WorldNormal,
-	float2 RandSample,
-	out float3 RayOrigin,
-	out float3 RayDirection,
-	out float RayTMin,
-	out float RayTMax)
-{
-	float RayPdf = 0.0;
-	if (bRectLight)
-	{
-		return GenerateRectLightOcclusionRay(
-			LightParameters,
-			TranslatedWorldPosition, WorldNormal,
-			RandSample,
-			/* out */ RayOrigin,
-			/* out */ RayDirection,
-			/* out */ RayTMin,
-			/* out */ RayTMax,
-			/* out */ RayPdf);
-	}
-	else if (bDirLight)
-	{
-		GenerateDirectionalLightOcclusionRay(
-			LightParameters,
-			TranslatedWorldPosition, WorldNormal,
-			RandSample,
-			/* out */ RayOrigin,
-			/* out */ RayDirection,
-			/* out */ RayTMin,
-			/* out */ RayTMax);
-
-		return true;
-	}
-	else
-	{
-		// point or spot light
-		if (LightParameters.SourceLength > 0.0)
-		{
-			return GenerateCapsuleLightOcclusionRayWithSolidAngleSampling(
-				LightParameters,
-				TranslatedWorldPosition, WorldNormal,
-				RandSample,
-				/* out */ RayOrigin,
-				/* out */ RayDirection,
-				/* out */ RayTMin,
-				/* out */ RayTMax,
-				/* out */ RayPdf);
-		}
-		return GenerateSphereLightOcclusionRayWithSolidAngleSampling(
-			LightParameters,
-			TranslatedWorldPosition, WorldNormal,
-			RandSample,
-			/* out */ RayOrigin,
-			/* out */ RayDirection,
-			/* out */ RayTMin,
-			/* out */ RayTMax,
-			/* out */ RayPdf);
-	}
-}
+#include "../RayTracing/RayTracingLightSampling.ush"
 
 struct FLightSampleTrace
 {
@@ -92,35 +23,11 @@ FLightSampleTrace GetLightSampleTrace(float3 TranslatedWorldPosition, uint Local
 	{
 		const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
 		const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
-		const FLightShaderParameters LightParameters = ConvertToLightShaderParameters(LightData);
 
-		float3 Unused;
-		float Unused2;
+		FShadowRay ShadowRay = SampleAreaLightDirection(LightData, TranslatedWorldPosition, LightSampleUV);
 
-		bool bValid = GenerateShadowRay(
-			LightParameters,
-			LightData.bSpotLight,
-			LightData.bRectLight,
-			!LightData.bRadialLight,
-			TranslatedWorldPosition,
-			float3(0, 0, 0),
-			LightSampleUV,
-			Unused,
-			LightSampleTrace.Direction,
-			Unused2,
-			LightSampleTrace.Distance);
-		if (!bValid)
-		{
-			// MegaLight pipeline is not really set up to handle invalid samples.
-			// Replace what we got with a valid sample so that the rest of the code can
-			// still estimate a valid shadow fraction. Forcing the sample to be always
-			// occluded would add noise in unshadowed regions, and forcing the sample to
-			// count as un-occluded would add light leaks in occluded regions.
-			// This seems like the simplest workaround for now.
-			float3 ToLight = LightParameters.TranslatedWorldPosition - TranslatedWorldPosition;
-			LightSampleTrace.Distance = length(ToLight);
-			LightSampleTrace.Direction = ToLight * rcp(LightSampleTrace.Distance);
-		}
+		LightSampleTrace.Direction = ShadowRay.Direction;
+		LightSampleTrace.Distance = ShadowRay.Distance;
 	}
 
 	return LightSampleTrace;

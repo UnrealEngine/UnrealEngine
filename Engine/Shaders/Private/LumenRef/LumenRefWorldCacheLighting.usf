@@ -162,40 +162,19 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 	{
 		uint LightType = 0;
 		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightSampler.LightIndex, /*bIndirectLighting*/ true, LightType);
-		const FLightShaderParameters LightParameters = ConvertToLightShaderParameters(LightData);
 
 		float2 LightSampleUV = RandSequence.Get2D();
 
-		float3 Unused;
-		float Unused2;
-		float3 LightSampleTraceDirection;
-		float LightSampleTraceDistance;
-
-		bool bValid = GenerateShadowRay(
-			LightParameters,
-			LightData.bSpotLight,
-			LightData.bRectLight,
-			!LightData.bRadialLight,
+		FShadowRay ShadowRay = SampleAreaLightDirection(
+			LightData,
 			TranslatedWorldPosition,
-			float3(0, 0, 0),
-			LightSampleUV,
-			Unused,
-			LightSampleTraceDirection,
-			Unused2,
-			LightSampleTraceDistance);
-
-		if (!bValid)
-		{
-			float3 ToLight = LightParameters.TranslatedWorldPosition - TranslatedWorldPosition;
-			LightSampleTraceDistance = length(ToLight);
-			LightSampleTraceDirection = ToLight * rcp(LightSampleTraceDistance);
-		}
+			LightSampleUV);
 
 		FRayDesc Ray = (FRayDesc)0;
 		Ray.Origin = TranslatedWorldPosition;
-		Ray.Direction = LightSampleTraceDirection;
+		Ray.Direction = ShadowRay.Direction;
 		Ray.TMin = 0.0;
-		Ray.TMax = max(LightSampleTraceDistance - LightEndBias, 0.0);
+		Ray.TMax = max(ShadowRay.Distance - LightEndBias, 0.0);
 
 		ApplyRayBias(Ray, WorldNormal, RayHitRayBias);
 
