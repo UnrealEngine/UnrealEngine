@@ -2975,7 +2975,7 @@ public:
 		, RefSkeleton(InRefSkeleton)
 		, BaseImportData(InBaseImportData)
 		, SkeletalMeshModel(InSkeletalMeshModel)
-		, CompressMorphLODPoints(InMorphLODPoints)
+		, CompressMorphLODPoints(MoveTemp(InMorphLODPoints))
 		, MorphTargetDeltas(InMorphDeltas)
 		, BaseIndexData(InBaseIndexData)
 		, BaseWedgePointIndices(InBaseWedgePointIndices)
