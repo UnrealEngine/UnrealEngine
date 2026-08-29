@@ -40,7 +40,18 @@ namespace UnrealToolbox
 			}
 		}
 
-		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool InstallerProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null);
+		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool InstallerProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null, ToolboxTelemetryFailureStage? FailureStage = null);
+		sealed class ToolOperationContext
+		{
+			public ToolboxTelemetryInstallKind InstallKind { get; set; } = ToolboxTelemetryInstallKind.Unknown;
+			public bool RequiresElevation { get; set; }
+			public int? ExitCode { get; set; }
+			public bool InstallerProcessStarted { get; set; }
+			public ToolOperationResult? PrimaryFailure { get; set; }
+
+			public ToolOperationResult GetFailure(ToolboxTelemetryErrorKind errorKind, ToolboxTelemetryFailureStage failureStage)
+				=> PrimaryFailure ?? new ToolOperationResult(false, errorKind, ExitCode, InstallKind, RequiresElevation, InstallerProcessStarted, FailureStage: failureStage);
+		}
 		sealed record class ToolUninstallResult(bool Success, bool MsiProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null, ToolboxTelemetryErrorKind ErrorKind = ToolboxTelemetryErrorKind.Unknown, int? ExitCode = null);
 		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind, ToolSourceInfo? Source, ToolSourceKind? SourceKind, bool IsAuthoritative, ToolCatalogRefreshResult RefreshResult);
 		sealed record class WorkspaceProfileSnapshotResult(
@@ -2159,6 +2170,7 @@ namespace UnrealToolbox
 			ItemState stateBeforeUpdate = GetItemStateSnapshot(item);
 			bool isUpdate = stateBeforeUpdate.Current != null;
 			Stopwatch stopwatch = Stopwatch.StartNew();
+			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.Preparation;
 			try
 			{
 				ThrowIfToolProcessRunning(stateBeforeUpdate.Current?.Dir);
@@ -2167,6 +2179,7 @@ namespace UnrealToolbox
 				if (stateBeforeUpdate.Current is { } externalCurrent)
 				{
 					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo), LifecycleError = null });
+					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
 					await deployment.ExtractAsync(new DirectoryInfo(AppContext.BaseDirectory), cancellationToken);
 					current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, null, externalCurrent.Config);
 				}
@@ -2186,6 +2199,7 @@ namespace UnrealToolbox
 					ThrowIfToolProcessRunning(toolDir);
 					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo), LifecycleError = null });
 					DirectoryReference.CreateDirectory(toolDir);
+					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
 					await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
 					ToolConfig toolConfig = LoadToolConfig(toolDir, deployment.Version);
 					current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
@@ -2199,7 +2213,7 @@ namespace UnrealToolbox
 				{
 					_logger.LogWarning(ex, "Unable to persist UnrealGameSync deployment state for {ToolId}", item.Id);
 					RestoreAfterCommitFailure(item, stateBeforeUpdate, deploymentInfo);
-					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ToolboxTelemetryErrorKind.Unknown, null, ToolboxTelemetryInstallKind.DownloadOnly, RequiresElevation: false), usesCustomManagedRoot);
+					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ClassifyErrorKind(ex), null, ToolboxTelemetryInstallKind.DownloadOnly, RequiresElevation: false, FailureStage: ToolboxTelemetryFailureStage.StatePersistence), usesCustomManagedRoot);
 					return;
 				}
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, null, ToolboxTelemetryInstallKind.DownloadOnly, RequiresElevation: false), usesCustomManagedRoot);
@@ -2207,31 +2221,33 @@ namespace UnrealToolbox
 			catch (OperationCanceledException)
 			{
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, "Cancelled.", deploymentInfo) });
-				await SaveTerminalStateAsync(item, deploymentInfo, ToolboxTelemetryErrorKind.Cancelled, isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false);
+				await SaveTerminalStateAsync(item, deploymentInfo, ToolboxTelemetryErrorKind.Cancelled, failureStage, isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false);
 			}
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Error updating UnrealGameSync deployment: {Message}", ex.Message);
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, GetDeploymentFailureMessage(item._state.Name, ex), deploymentInfo, ShowLogLink: true) });
-				await SaveTerminalStateAsync(item, deploymentInfo, ClassifyErrorKind(ex), isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false);
+				await SaveTerminalStateAsync(item, deploymentInfo, ClassifyErrorKind(ex), failureStage, isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false);
 			}
 		}
 
-		async Task SaveTerminalStateAsync(Item item, ToolDeploymentInfo deploymentInfo, ToolboxTelemetryErrorKind errorKind, bool isUpdate, Stopwatch stopwatch, bool usesCustomManagedRoot, bool requestCleanup = true)
+		async Task SaveTerminalStateAsync(Item item, ToolDeploymentInfo deploymentInfo, ToolboxTelemetryErrorKind errorKind, ToolboxTelemetryFailureStage failureStage, bool isUpdate, Stopwatch stopwatch, bool usesCustomManagedRoot, bool requestCleanup = true)
 		{
+			ToolboxTelemetryFailureStage terminalStage = ToolboxTelemetryFailureStage.StatePersistence;
 			try
 			{
 				await SaveStateAsync(CancellationToken.None);
 				if (requestCleanup)
 				{
+					terminalStage = ToolboxTelemetryFailureStage.CleanupRequest;
 					_requestCleanup();
 				}
 			}
 			catch (Exception ex)
 			{
-				_logger.LogWarning(ex, "Unable to persist terminal deployment state for {ToolId}", item.Id);
+				_logger.LogWarning(ex, "Unable to complete terminal deployment state at {FailureStage} for {ToolId}", terminalStage, item.Id);
 			}
-			RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, errorKind, null, ToolboxTelemetryInstallKind.Unknown, RequiresElevation: false), usesCustomManagedRoot);
+			RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, errorKind, null, ToolboxTelemetryInstallKind.Unknown, RequiresElevation: false, FailureStage: failureStage), usesCustomManagedRoot);
 		}
 
 		async Task UpdateMarketplaceDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, string? managedToolsRoot, bool usesCustomManagedRoot, CancellationToken cancellationToken)
@@ -2240,6 +2256,8 @@ namespace UnrealToolbox
 			ItemState previousState = GetItemStateSnapshot(item);
 			CurrentToolDeploymentInfo? currentBeforeUpdate = previousState.Current;
 			bool isUpdate = currentBeforeUpdate != null;
+			ToolOperationContext operationContext = new ToolOperationContext();
+			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.Preparation;
 			bool isManifestMsiReplacement = currentBeforeUpdate != null
 				&& currentBeforeUpdate.Id != deploymentInfo.Id
 				&& previousState.IsManifestMsi;
@@ -2279,8 +2297,10 @@ namespace UnrealToolbox
 				DirectoryReference.CreateDirectory(stagingDir);
 				try
 				{
+					failureStage = ToolboxTelemetryFailureStage.PayloadAcquisition;
 					await deployment.ExtractAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
 					cancellationToken.ThrowIfCancellationRequested();
+					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
 					if (DirectoryReference.Exists(toolDir))
 					{
 						DirectoryInfo existingDirectory = toolDir.ToDirectoryInfo();
@@ -2301,17 +2321,23 @@ namespace UnrealToolbox
 					}
 				}
 
-				ToolOperationResult operationResult = await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
+				ToolOperationResult operationResult = await InstallAsync(item, toolDir, deploymentInfo, operationContext, cancellationToken);
+				operationResult = operationResult with { FailureStage = operationResult.Success ? null : ToolboxTelemetryFailureStage.DeploymentApplication };
 				try
 				{
+					failureStage = ToolboxTelemetryFailureStage.StatePersistence;
 					await SaveStateAsync(CancellationToken.None);
+					failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
 					_requestCleanup();
 				}
 				catch (Exception ex)
 				{
-					_logger.LogWarning(ex, "Unable to persist deployment state for {ToolId}", item.Id);
+					_logger.LogWarning(ex, "Unable to complete deployment state at {FailureStage} for {ToolId}", failureStage, item.Id);
 					RestoreAfterCommitFailure(item, previousState, deploymentInfo, operationResult.DurableMsiLifecycleIntent);
-					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ToolboxTelemetryErrorKind.Unknown, operationResult.ExitCode, operationResult.InstallKind, operationResult.RequiresElevation, operationResult.InstallerProcessStarted), usesCustomManagedRoot);
+					ToolOperationResult failureResult = operationResult.Success
+						? operationResult with { Success = false, ErrorKind = ClassifyErrorKind(ex), FailureStage = failureStage }
+						: operationResult;
+					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
 					return;
 				}
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), operationResult, usesCustomManagedRoot);
@@ -2324,38 +2350,44 @@ namespace UnrealToolbox
 			catch (OperationCanceledException)
 			{
 				_logger.LogInformation("Marketplace deployment cancelled");
+				ToolOperationResult failureResult = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, failureStage);
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Cancelled.", deploymentInfo) });
 				try
 				{
+					failureStage = ToolboxTelemetryFailureStage.StatePersistence;
 					await SaveStateAsync(CancellationToken.None);
+					failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
 					_requestCleanup();
 				}
 				catch (Exception ex)
 				{
-					_logger.LogWarning(ex, "Unable to persist cancelled deployment for {ToolId}", item.Id);
+					_logger.LogWarning(ex, "Unable to complete cancelled deployment at {FailureStage} for {ToolId}", failureStage, item.Id);
 					RestoreAfterCommitFailure(item, previousState, deploymentInfo);
 				}
-				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, null, ToolboxTelemetryInstallKind.Unknown, RequiresElevation: false), usesCustomManagedRoot);
+				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
 			}
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Error updating marketplace deployment: {Message}", ex.Message);
+				ToolOperationResult failureResult = operationContext.GetFailure(ClassifyErrorKind(ex), ex is MsiLifecycleIntentWriteException ? ToolboxTelemetryFailureStage.StatePersistence : failureStage);
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, GetDeploymentFailureMessage(item._state.Name, ex), deploymentInfo, ShowLogLink: true) });
 				bool requestCleanup = ex is not MsiLifecycleIntentWriteException;
 				try
 				{
+					failureStage = ToolboxTelemetryFailureStage.StatePersistence;
 					await SaveStateAsync(CancellationToken.None);
 					if (requestCleanup)
 					{
+						failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
 						_requestCleanup();
 					}
 				}
 				catch (Exception saveException)
 				{
-					_logger.LogWarning(saveException, "Unable to persist failed deployment for {ToolId}", item.Id);
+					_logger.LogWarning(saveException, "Unable to complete failed deployment at {FailureStage} for {ToolId}", failureStage, item.Id);
 					RestoreAfterCommitFailure(item, previousState, deploymentInfo);
 				}
-				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ClassifyErrorKind(ex), null, ToolboxTelemetryInstallKind.Unknown, RequiresElevation: false), usesCustomManagedRoot);
+				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
 			}
 			finally
 			{
@@ -2371,23 +2403,27 @@ namespace UnrealToolbox
 			bool isMsi = previousState.IsManifestMsi || (_isWindows() && IsLegacyMsi(previousState));
 			ToolboxTelemetryInstallKind installKind = current == null ? ToolboxTelemetryInstallKind.Unknown : GetInstallKind(item, current.Config, isMsi, isInPlaceUpdate: false, isUninstall: true);
 			bool requiresElevation = previousState.CurrentMsiRequiresElevation || current?.Config.RequiresElevation == true;
+			ToolOperationContext operationContext = new ToolOperationContext { InstallKind = installKind, RequiresElevation = requiresElevation };
+			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
 			ToolOperationResult? operationResult = null;
 			try
 			{
-				ToolUninstallResult uninstallResult = await UninstallWithResultAsync(item, cancellationToken);
+				ToolUninstallResult uninstallResult = await UninstallWithResultAsync(item, operationContext, cancellationToken);
 				if (uninstallResult.Success)
 				{
 					try
 					{
+						failureStage = ToolboxTelemetryFailureStage.StatePersistence;
 						await SaveStateAsync(CancellationToken.None);
+						failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
 						_requestCleanup();
 						operationResult = new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, uninstallResult.ExitCode, installKind, requiresElevation, uninstallResult.MsiProcessStarted);
 					}
 					catch (Exception ex)
 					{
-						_logger.LogWarning(ex, "Unable to persist uninstall for {ToolId}", item.Id);
+						_logger.LogWarning(ex, "Unable to complete uninstall at {FailureStage} for {ToolId}", failureStage, item.Id);
 						RestoreAfterCommitFailure(item, previousState, deploymentInfo, uninstallResult.DurableMsiLifecycleIntent);
-						operationResult = new ToolOperationResult(false, ClassifyErrorKind(ex), uninstallResult.ExitCode, installKind, requiresElevation, uninstallResult.MsiProcessStarted);
+						operationResult = new ToolOperationResult(false, ClassifyErrorKind(ex), uninstallResult.ExitCode, installKind, requiresElevation, uninstallResult.MsiProcessStarted, FailureStage: failureStage);
 					}
 				}
 				else
@@ -2395,20 +2431,20 @@ namespace UnrealToolbox
 					ToolboxTelemetryErrorKind errorKind = uninstallResult.ErrorKind == ToolboxTelemetryErrorKind.Unknown
 						? (isMsi ? ToolboxTelemetryErrorKind.MsiFailed : ToolboxTelemetryErrorKind.ProcessFailed)
 						: uninstallResult.ErrorKind;
-					operationResult = new ToolOperationResult(false, errorKind, uninstallResult.ExitCode, installKind, requiresElevation, uninstallResult.MsiProcessStarted);
+					operationResult = new ToolOperationResult(false, errorKind, uninstallResult.ExitCode, installKind, requiresElevation, uninstallResult.MsiProcessStarted, FailureStage: ToolboxTelemetryFailureStage.DeploymentApplication);
 				}
 			}
 			catch (OperationCanceledException)
 			{
 				_logger.LogInformation("Deployment cancelled");
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Cancelled.", deploymentInfo) });
-				operationResult = new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, null, installKind, requiresElevation);
+				operationResult = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, failureStage);
 			}
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Error updating deployment: {Message}", ex.Message);
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, GetDeploymentFailureMessage(item._state.Name, ex), deploymentInfo, ShowLogLink: true) });
-				operationResult = new ToolOperationResult(false, ClassifyErrorKind(ex), null, installKind, requiresElevation);
+				operationResult = operationContext.GetFailure(ClassifyErrorKind(ex), ex is MsiLifecycleIntentWriteException ? ToolboxTelemetryFailureStage.StatePersistence : failureStage);
 			}
 			finally
 			{
@@ -2439,7 +2475,7 @@ namespace UnrealToolbox
 			});
 		}
 
-		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
+		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			ItemState stateBeforeInstall = GetItemStateSnapshot(item);
 			ToolConfig toolConfig = LoadToolConfig(toolDir, deploymentInfo.Version);
@@ -2458,6 +2494,8 @@ namespace UnrealToolbox
 				&& manifestInstaller == null
 				&& updateCommand != null;
 			ToolboxTelemetryInstallKind installKind = GetInstallKind(item, toolConfig, manifestInstaller != null || isLegacyMsi, isInPlaceUpdate);
+			operationContext.InstallKind = installKind;
+			operationContext.RequiresElevation = toolConfig.RequiresElevation;
 			bool hasCurrentManifestMsi = stateBeforeInstall.Current != null && stateBeforeInstall.IsManifestMsi;
 			if (stateBeforeInstall.Current != null && hasCurrentManifestMsi != (manifestInstaller != null))
 			{
@@ -2467,7 +2505,7 @@ namespace UnrealToolbox
 			}
 			if (manifestInstaller != null)
 			{
-				return await InstallManifestMsiAsync(item, toolDir, deploymentInfo, manifestInstaller, installKind, cancellationToken);
+				return await InstallManifestMsiAsync(item, toolDir, deploymentInfo, manifestInstaller, installKind, operationContext, cancellationToken);
 			}
 
 			int? exitCode = null;
@@ -2503,6 +2541,7 @@ namespace UnrealToolbox
 				cancellationToken.ThrowIfCancellationRequested();
 				exitCode = await RunCommandAsync(item.Id.ToString(), updateCommand, toolDir.FullName,
 					toolConfig.RequiresElevation, toolConfig.Hidden, CancellationToken.None);
+				operationContext.ExitCode = exitCode;
 				installerProcessStarted = true;
 				if (exitCode != 0)
 				{
@@ -2513,7 +2552,7 @@ namespace UnrealToolbox
 			}
 			else
 			{
-				ToolUninstallResult uninstallResult = await UninstallInternalAsync(item, cancellationToken);
+				ToolUninstallResult uninstallResult = await UninstallInternalAsync(item, operationContext, cancellationToken);
 				if (!uninstallResult.Success)
 				{
 					ToolboxTelemetryErrorKind errorKind = uninstallResult.ErrorKind == ToolboxTelemetryErrorKind.Unknown
@@ -2522,6 +2561,7 @@ namespace UnrealToolbox
 					return new ToolOperationResult(false, errorKind, uninstallResult.ExitCode, installKind, toolConfig.RequiresElevation, InstallerProcessStarted: uninstallResult.MsiProcessStarted);
 				}
 				installerProcessStarted |= uninstallResult.MsiProcessStarted;
+				operationContext.ExitCode = null;
 			}
 
 			if (!isInPlaceUpdate && toolConfig.InstallCommand != null)
@@ -2531,6 +2571,7 @@ namespace UnrealToolbox
 
 				exitCode = await RunCommandAsync(item.Id.ToString(), toolConfig.InstallCommand, toolDir.FullName, 
 					toolConfig.RequiresElevation, toolConfig.Hidden, cancellationToken);
+				operationContext.ExitCode = exitCode;
 				if (exitCode != 0)
 				{
 					pending = new PendingToolDeploymentInfo(true, $"Installation failed ({exitCode})", deploymentInfo, ShowLogLink: true);
@@ -2547,7 +2588,7 @@ namespace UnrealToolbox
 				PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
 				PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
 				ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", msiFile.FullName, "/norestart" }, toolConfig.RequiresElevation, toolConfig.Hidden);
-				MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, cancellationToken);
+				MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, operationContext, cancellationToken);
 				exitCode = result.ExitCode;
 				installerProcessStarted |= result.ProcessStarted;
 				if (!result.ProcessStarted)
@@ -2622,7 +2663,7 @@ namespace UnrealToolbox
 			return null;
 		}
 
-		async Task<ToolOperationResult> InstallManifestMsiAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, MsiInstallerDeclaration declaration, ToolboxTelemetryInstallKind installKind, CancellationToken cancellationToken)
+		async Task<ToolOperationResult> InstallManifestMsiAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, MsiInstallerDeclaration declaration, ToolboxTelemetryInstallKind installKind, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			if (!_isWindows())
 			{
@@ -2646,7 +2687,7 @@ namespace UnrealToolbox
 			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
 			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
 			ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", declaration.PackageFile.FullName, "/norestart" }, declaration.Config.RequiresElevation, declaration.Config.Hidden);
-			MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, cancellationToken);
+			MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, operationContext, cancellationToken);
 
 			if (!result.ProcessStarted)
 			{
@@ -2821,6 +2862,11 @@ namespace UnrealToolbox
 				["requiresElevation"] = result.RequiresElevation,
 				["usesCustomManagedRoot"] = usesCustomManagedRoot,
 			};
+
+			if (!result.Success && result.FailureStage.HasValue)
+			{
+				properties["failureStage"] = result.FailureStage.Value;
+			}
 
 			eventName ??= isUpdate ? ToolboxTelemetryEventNames.ToolUpdateCompleted : ToolboxTelemetryEventNames.ToolInstallCompleted;
 			_telemetry.Record(_telemetryEventBuilder.Create(eventName, properties));
@@ -3000,9 +3046,9 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task<ToolUninstallResult> UninstallWithResultAsync(Item item, CancellationToken cancellationToken)
+		async Task<ToolUninstallResult> UninstallWithResultAsync(Item item, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
-			ToolUninstallResult result = await UninstallInternalAsync(item, cancellationToken);
+			ToolUninstallResult result = await UninstallInternalAsync(item, operationContext, cancellationToken);
 			if (!result.Success)
 			{
 				return result;
@@ -3029,7 +3075,7 @@ namespace UnrealToolbox
 			return result with { DurableMsiLifecycleIntent = durableMsiLifecycleIntent };
 		}
 
-		async Task<ToolUninstallResult> UninstallInternalAsync(Item item, CancellationToken cancellationToken)
+		async Task<ToolUninstallResult> UninstallInternalAsync(Item item, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			CurrentToolDeploymentInfo? current = item._state.Current;
 			bool msiProcessStarted = false;
@@ -3039,7 +3085,7 @@ namespace UnrealToolbox
 				ThrowIfToolProcessRunning(current.Dir);
 				if (item._state.IsManifestMsi)
 				{
-					return await UninstallManifestMsiAsync(item, current, cancellationToken);
+					return await UninstallManifestMsiAsync(item, current, operationContext, cancellationToken);
 				}
 				if (current.Config.UninstallCommand != null && (current.Dir != null || item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync))
 				{
@@ -3048,6 +3094,7 @@ namespace UnrealToolbox
 
 					exitCode = await RunCommandAsync(item.Id.ToString(), current.Config.UninstallCommand, current.Dir?.FullName ?? AppContext.BaseDirectory,
 						current.Config.RequiresElevation, current.Config.Hidden, cancellationToken);
+					operationContext.ExitCode = exitCode;
 					if (exitCode != 0)
 					{
 						pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({exitCode}).", current);
@@ -3074,7 +3121,7 @@ namespace UnrealToolbox
 					PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", current);
 					await PersistMsiUninstallIntentAsync(item, current, productCode, null);
 					ProcessStartInfo startInfo = CreateMsiProcessStartInfo(Directory.GetCurrentDirectory(), new[] { "/x", $"{{{productCode}}}", "/norestart" }, current.Config.RequiresElevation, current.Config.Hidden);
-					MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, cancellationToken);
+					MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, operationContext, cancellationToken);
 					msiProcessStarted = result.ProcessStarted;
 					exitCode = result.ExitCode;
 					if (!result.ProcessStarted)
@@ -3115,6 +3162,7 @@ namespace UnrealToolbox
 
 						ClearLegacyMsiState(item);
 						UpdateStateAndNotify(item, state => state with { Pending = pending });
+						operationContext.PrimaryFailure = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, ToolboxTelemetryFailureStage.DeploymentApplication);
 						await SaveStateAsync(CancellationToken.None);
 						return new ToolUninstallResult(false, MsiProcessStarted: msiProcessStarted, ErrorKind: ToolboxTelemetryErrorKind.Cancelled, ExitCode: exitCode);
 					}
@@ -3129,7 +3177,7 @@ namespace UnrealToolbox
 			return new ToolUninstallResult(true, MsiProcessStarted: msiProcessStarted, ErrorKind: ToolboxTelemetryErrorKind.None, ExitCode: exitCode);
 		}
 
-		async Task<ToolUninstallResult> UninstallManifestMsiAsync(Item item, CurrentToolDeploymentInfo current, CancellationToken cancellationToken)
+		async Task<ToolUninstallResult> UninstallManifestMsiAsync(Item item, CurrentToolDeploymentInfo current, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			if (!_isWindows())
 			{
@@ -3170,7 +3218,7 @@ namespace UnrealToolbox
 				productCode = preUninstallResolution.Instance.ProductCode;
 				ProcessStartInfo startInfo = CreateMsiProcessStartInfo(Directory.GetCurrentDirectory(), new[] { "/x", $"{{{productCode}}}", "/norestart" }, item._state.CurrentMsiRequiresElevation, current.Config.Hidden);
 				await PersistMsiUninstallIntentAsync(item, current, productCode, item._state.CurrentMsiUpgradeCode);
-				MsiProcessResult result = await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, cancellationToken);
+				MsiProcessResult result = await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, operationContext, cancellationToken);
 				if (!result.ProcessStarted)
 				{
 					if (result.Cancelled)
@@ -3210,6 +3258,7 @@ namespace UnrealToolbox
 
 					ClearManifestMsiState(item);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					operationContext.PrimaryFailure = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, ToolboxTelemetryFailureStage.DeploymentApplication);
 					await SaveStateAsync(CancellationToken.None);
 					return new ToolUninstallResult(false, MsiProcessStarted: true, ErrorKind: ToolboxTelemetryErrorKind.Cancelled, ExitCode: result.ExitCode);
 				}
@@ -3224,6 +3273,7 @@ namespace UnrealToolbox
 					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({result.ExitCode}).", current);
 					ClearManifestMsiState(item);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					operationContext.PrimaryFailure = operationContext.GetFailure(GetMsiFailureKind(result.ExitCode), ToolboxTelemetryFailureStage.DeploymentApplication);
 					await SaveStateAsync(CancellationToken.None);
 					return new ToolUninstallResult(false, MsiProcessStarted: true, ErrorKind: GetMsiFailureKind(result.ExitCode), ExitCode: result.ExitCode);
 				}
@@ -3307,7 +3357,7 @@ namespace UnrealToolbox
 			return startInfo;
 		}
 
-		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreAsync(Item item, PendingToolDeploymentInfo waiting, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, CancellationToken cancellationToken)
+		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreAsync(Item item, PendingToolDeploymentInfo waiting, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			bool semaphoreHeld = false;
 			try
@@ -3323,15 +3373,17 @@ namespace UnrealToolbox
 				{
 					ThrowIfMsiTerminalExitPoisoned();
 				}
-				catch
+				catch (Exception ex)
 				{
+					operationContext.PrimaryFailure = operationContext.GetFailure(ClassifyErrorKind(ex), ToolboxTelemetryFailureStage.DeploymentApplication);
 					await ClearUnstartedMsiLifecycleIntentAsync(item);
 					throw;
 				}
-				return await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, cancellationToken);
+				return await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, operationContext, cancellationToken);
 			}
 			catch (OperationCanceledException) when (!semaphoreHeld)
 			{
+				operationContext.PrimaryFailure = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, ToolboxTelemetryFailureStage.DeploymentApplication);
 				await ClearUnstartedMsiLifecycleIntentAsync(item);
 				throw;
 			}
@@ -3352,12 +3404,15 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreHeldAsync(Item item, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, CancellationToken cancellationToken)
+		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreHeldAsync(Item item, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			UpdateStateAndNotify(item, state => state with { Pending = running });
 			MsiProcessResult result = await _msiCommandRunner(item.Id.ToString(), startInfo, cancellationToken);
+			operationContext.ExitCode = result.ExitCode;
+			operationContext.InstallerProcessStarted |= result.ProcessStarted;
 			if (!result.ProcessStarted)
 			{
+				operationContext.PrimaryFailure = operationContext.GetFailure(result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : ToolboxTelemetryErrorKind.ProcessFailed, ToolboxTelemetryFailureStage.DeploymentApplication);
 				await ClearUnstartedMsiLifecycleIntentAsync(item);
 			}
 			if (result.ProcessStarted && !result.TerminalExitObserved)
@@ -4654,6 +4709,10 @@ namespace UnrealToolbox
 			if (ex is InvalidDataException or JsonException)
 			{
 				return ToolboxTelemetryErrorKind.InvalidManifest;
+			}
+			if (ex is IOException)
+			{
+				return ToolboxTelemetryErrorKind.Io;
 			}
 			if (ex is System.ComponentModel.Win32Exception win32Exception)
 			{

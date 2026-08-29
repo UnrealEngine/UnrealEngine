@@ -207,6 +207,10 @@ namespace UnrealToolbox.Tests
 					["deploymentId"] = "C:\\Users\\someone\\tool",
 					["rawException"] = "System.Exception: token=secret",
 					["durationMs"] = 123,
+					["success"] = false,
+					["errorKind"] = ToolboxTelemetryErrorKind.Io,
+					["failureStage"] = ToolboxTelemetryFailureStage.StatePersistence,
+					["failureStageDetails"] = "C:\\Users\\someone\\tool",
 				});
 
 			telemetry.Record(telemetryEvent);
@@ -220,6 +224,19 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(123, sentEvent.Properties["durationMs"]);
 			Assert.False(sentEvent.Properties.ContainsKey("deploymentId"));
 			Assert.False(sentEvent.Properties.ContainsKey("rawException"));
+			Assert.Equal("io", sentEvent.Properties["errorKind"]);
+			Assert.Equal("statePersistence", sentEvent.Properties["failureStage"]);
+			Assert.False(sentEvent.Properties.ContainsKey("failureStageDetails"));
+
+			string eventJson = JsonSerializer.Serialize(new ToolboxDataRouterEvent(sentEvent));
+			using JsonDocument document = JsonDocument.Parse(eventJson);
+			Assert.Equal(ToolboxTelemetrySchema.SchemaVersion, document.RootElement.GetProperty("schemaVersion").GetInt32());
+			JsonElement properties = document.RootElement.GetProperty("properties");
+			Assert.Equal("statePersistence", properties.GetProperty("failureStage").GetString());
+			Assert.Equal("io", properties.GetProperty("errorKind").GetString());
+			Assert.False(properties.GetProperty("success").GetBoolean());
+			Assert.DoesNotContain("someone", eventJson, StringComparison.Ordinal);
+			Assert.DoesNotContain("token=secret", eventJson, StringComparison.Ordinal);
 		}
 
 		[Fact]

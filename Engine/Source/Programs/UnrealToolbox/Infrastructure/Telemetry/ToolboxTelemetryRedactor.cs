@@ -182,6 +182,21 @@ namespace UnrealToolbox
 				return false;
 			}
 
+			if (propertyName == "failureStage")
+			{
+				// Keep stages bounded when sinks defensively redact an already serialized event.
+				redactedValue = propertyValue switch
+				{
+					ToolboxTelemetryFailureStage.Preparation or "preparation" => "preparation",
+					ToolboxTelemetryFailureStage.PayloadAcquisition or "payloadAcquisition" => "payloadAcquisition",
+					ToolboxTelemetryFailureStage.DeploymentApplication or "deploymentApplication" => "deploymentApplication",
+					ToolboxTelemetryFailureStage.StatePersistence or "statePersistence" => "statePersistence",
+					ToolboxTelemetryFailureStage.CleanupRequest or "cleanupRequest" => "cleanupRequest",
+					_ => null,
+				};
+				return redactedValue != null;
+			}
+
 			if (propertyValue is Enum enumValue)
 			{
 				if (!s_enumStringProperties.Contains(propertyName))

@@ -102,6 +102,7 @@ namespace UnrealToolbox.Tests
 		[Theory]
 		[InlineData("MsiBusy", "msiBusy")]
 		[InlineData("DependencyBlocked", "dependencyBlocked")]
+		[InlineData("Io", "io")]
 		public void RedactorConvertsEnumsToTelemetryStrings(string errorKind, string expectedErrorKind)
 		{
 			Dictionary<string, object?> properties = new()
@@ -114,6 +115,66 @@ namespace UnrealToolbox.Tests
 
 			Assert.Equal("unrealGameSync", redactedProperties["sourceKind"]);
 			Assert.Equal(expectedErrorKind, redactedProperties["errorKind"]);
+		}
+
+		[Theory]
+		[InlineData("Preparation", "preparation")]
+		[InlineData("PayloadAcquisition", "payloadAcquisition")]
+		[InlineData("DeploymentApplication", "deploymentApplication")]
+		[InlineData("StatePersistence", "statePersistence")]
+		[InlineData("CleanupRequest", "cleanupRequest")]
+		public void RedactorPreservesBoundedFailureStagesAcrossRepeatedRedaction(string stageName, string expectedStage)
+		{
+			IReadOnlyDictionary<string, object?> firstPass = ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?>
+			{
+				["failureStage"] = Enum.Parse<ToolboxTelemetryFailureStage>(stageName),
+			});
+			IReadOnlyDictionary<string, object?> secondPass = ToolboxTelemetryRedactor.RedactProperties(firstPass);
+
+			Assert.Equal(expectedStage, firstPass["failureStage"]);
+			Assert.Equal(expectedStage, secondPass["failureStage"]);
+			Assert.Single(secondPass);
+		}
+
+		[Theory]
+		[InlineData(null)]
+		[InlineData(0)]
+		[InlineData("0")]
+		[InlineData("")]
+		[InlineData("StatePersistence")]
+		[InlineData(" statePersistence ")]
+		[InlineData("unknown")]
+		[InlineData("backgroundDeletion")]
+		[InlineData(@"C:\Users\someone\tool")]
+		[InlineData("https://example.invalid/token=secret")]
+		public void RedactorRejectsUnapprovedFailureStages(object? stage)
+		{
+			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?>
+			{
+				["failureStage"] = stage,
+			});
+
+			Assert.Empty(redactedProperties);
+		}
+
+		[Fact]
+		public void RedactorRejectsFailureStageObjectsAndUnrelatedOrUndefinedEnums()
+		{
+			object[] unsafeStages =
+			{
+				new IOException("state write failed at C:\\Users\\someone\\tool"),
+				ToolboxTelemetryErrorKind.Permission,
+				(ToolboxTelemetryFailureStage)Int32.MaxValue,
+			};
+			foreach (object stage in unsafeStages)
+			{
+				IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?>
+				{
+					["failureStage"] = stage,
+				});
+
+				Assert.Empty(redactedProperties);
+			}
 		}
 
 		[Fact]

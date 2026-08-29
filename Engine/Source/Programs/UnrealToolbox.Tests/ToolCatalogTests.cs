@@ -10302,7 +10302,8 @@ namespace UnrealToolbox.Tests
 				Assert.True(profileCache.ContainsKey(toolId));
 
 				MethodInfo uninstallMethod = typeof(ToolCatalog).GetMethod("UninstallWithResultAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-				Task uninstallTask = Assert.IsAssignableFrom<Task>(uninstallMethod.Invoke(catalog, new object[] { item, CancellationToken.None }));
+				object operationContext = Activator.CreateInstance(uninstallMethod.GetParameters()[1].ParameterType, nonPublic: true)!;
+				Task uninstallTask = Assert.IsAssignableFrom<Task>(uninstallMethod.Invoke(catalog, new object[] { item, operationContext, CancellationToken.None }));
 				await uninstallTask;
 				object uninstallResult = uninstallTask.GetType().GetProperty("Result")!.GetValue(uninstallTask)!;
 				Assert.True((bool)uninstallResult.GetType().GetProperty("Success")!.GetValue(uninstallResult)!);

@@ -50,6 +50,16 @@ namespace UnrealToolbox
 		Timeout,
 		Cancelled,
 		Unknown,
+		Io,
+	}
+
+	enum ToolboxTelemetryFailureStage
+	{
+		Preparation,
+		PayloadAcquisition,
+		DeploymentApplication,
+		StatePersistence,
+		CleanupRequest,
 	}
 
 	enum ToolboxTelemetryInstallKind

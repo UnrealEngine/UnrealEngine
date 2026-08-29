@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -304,6 +305,9 @@ namespace UnrealToolbox.Tests
 		[InlineData("permission", "permission")]
 		[InlineData("manifest", "invalidManifest")]
 		[InlineData("platform", "unsupportedPlatform")]
+		[InlineData("io", "io")]
+		[InlineData("missingFile", "missingFile")]
+		[InlineData("missingDirectory", "missingFile")]
 		public async Task CatalogRefreshClassifiesActionableOperationalFailures(string failureKind, string expectedErrorKind)
 		{
 			Exception failure = failureKind switch
@@ -311,6 +315,9 @@ namespace UnrealToolbox.Tests
 				"permission" => new UnauthorizedAccessException("access denied"),
 				"manifest" => new InvalidDataException("invalid manifest"),
 				"platform" => new PlatformNotSupportedException("unsupported platform"),
+				"io" => new IOException("payload unavailable"),
+				"missingFile" => new FileNotFoundException("payload missing"),
+				"missingDirectory" => new DirectoryNotFoundException("payload directory missing"),
 				_ => throw new ArgumentException("Unknown test failure kind", nameof(failureKind)),
 			};
 			RecordingTelemetry telemetry = new RecordingTelemetry();
@@ -338,6 +345,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(true, telemetryEvent.Properties["success"]);
 			Assert.Equal("none", telemetryEvent.Properties["errorKind"]);
 			Assert.Equal("downloadOnly", telemetryEvent.Properties["installKind"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("failureStage"));
 			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUninstallCompleted);
 		}
 
@@ -358,6 +366,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("processFailed", telemetryEvent.Properties["errorKind"]);
 			Assert.Equal("command", telemetryEvent.Properties["installKind"]);
 			Assert.Equal(7, telemetryEvent.Properties["exitCode"]);
+			Assert.Equal("deploymentApplication", telemetryEvent.Properties["failureStage"]);
 			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUninstallCompleted);
 		}
 
@@ -374,6 +383,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.Equal(false, telemetryEvent.Properties["success"]);
 			Assert.Equal("permission", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal("statePersistence", telemetryEvent.Properties["failureStage"]);
 			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUninstallCompleted);
 		}
 
@@ -418,12 +428,15 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData(false, 1618, "msiBusy")]
-		[InlineData(true, 1602, "cancelled")]
-		public async Task ToolUpdatePreservesFailedUninstallMsiBusyAndCancellationResults(bool cancelled, int exitCode, string expectedErrorKind)
+		[InlineData(false, 1618, "msiBusy", false)]
+		[InlineData(true, 1602, "cancelled", false)]
+		[InlineData(false, 1618, "msiBusy", true)]
+		[InlineData(true, 1602, "cancelled", true)]
+		public async Task ToolUpdatePreservesFailedUninstallMsiBusyAndCancellationResults(bool cancelled, int exitCode, string expectedErrorKind, bool failTerminalSave)
 		{
 			const string ProductCode = "01234567-89AB-CDEF-0123-456789ABCDEF";
 			RecordingTelemetry telemetry = new RecordingTelemetry();
+			int stateWrites = 0;
 			MsiCommandRunner msiRunner = (_, _, _) => Task.FromResult(new MsiProcessResult(
 				ProcessStarted: true,
 				TerminalExitObserved: true,
@@ -436,6 +449,9 @@ namespace UnrealToolbox.Tests
 				return true;
 			};
 			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir,
+				stateWriter: (_, _, _) => Interlocked.Increment(ref stateWrites) > 1 && failTerminalSave
+					? Task.FromException(new UnauthorizedAccessException("terminal state cannot be written"))
+					: Task.CompletedTask,
 				msiCommandRunner: msiRunner,
 				msiProductRegistrationQuery: _ => true,
 				isWindows: () => true,
@@ -465,6 +481,455 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("msi", telemetryEvent.Properties["installKind"]);
 			Assert.Equal(expectedErrorKind, telemetryEvent.Properties["errorKind"]);
 			Assert.Equal(exitCode, telemetryEvent.Properties["exitCode"]);
+			Assert.Equal("deploymentApplication", telemetryEvent.Properties["failureStage"]);
+			Assert.Equal(2, stateWrites);
+			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUpdateCompleted);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SuccessfulManagedOperationOmitsFailureStage(bool isUpdate)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			FixedExitProcessRunner processRunner = new FixedExitProcessRunner(0);
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, processRunner: processRunner);
+			CurrentToolDeploymentInfo? current = isUpdate ? MakeCurrent(new ToolConfig()) : null;
+			if (current?.Dir != null)
+			{
+				DirectoryReference.CreateDirectory(current.Dir);
+			}
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (directory, _) =>
+				{
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), """{"installCommand":{"fileName":"install.exe"}}""");
+					return Task.CompletedTask;
+				},
+			};
+			catalog.SetMarketplaceTools(new[] { MakeTool(new ToolId("operation-success"), "Successful Operation", current, latest) });
+			catalog.UpdateMainThread();
+
+			Assert.Single(((IToolCatalog)catalog).Items).Install();
+			ToolboxTelemetryEvent telemetryEvent = await (isUpdate ? telemetry.UpdateCompleted : telemetry.InstallCompleted).WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			Assert.Equal(true, telemetryEvent.Properties["success"]);
+			Assert.Equal("none", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal("command", telemetryEvent.Properties["installKind"]);
+			Assert.Equal(0, telemetryEvent.Properties["exitCode"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("failureStage"));
+			Assert.Equal(1, processRunner.StartCount);
+			Assert.Single(telemetry.Events, x => x.EventName == telemetryEvent.EventName);
+		}
+
+		[Theory]
+		[InlineData(0, "permission", "statePersistence")]
+		[InlineData(7, "processFailed", "deploymentApplication")]
+		public async Task ToolUpdatePreservesCommandResultWhenStateSaveFails(int exitCode, string expectedErrorKind, string expectedFailureStage)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			FixedExitProcessRunner processRunner = new FixedExitProcessRunner(exitCode);
+			int stateWrites = 0;
+			int cleanupRequests = 0;
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir,
+				requestCleanup: () => Interlocked.Increment(ref cleanupRequests),
+				stateWriter: (_, _, _) =>
+				{
+					Interlocked.Increment(ref stateWrites);
+					return Task.FromException(new UnauthorizedAccessException("state cannot be written"));
+				},
+				processRunner: processRunner);
+			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
+			DirectoryReference.CreateDirectory(current.Dir!);
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (directory, _) =>
+				{
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), """{"installCommand":{"fileName":"install.exe"},"requiresElevation":true}""");
+					return Task.CompletedTask;
+				},
+			};
+			catalog.SetMarketplaceTools(new[] { MakeTool(new ToolId("command-state-failure"), "Command State Failure", current, latest) });
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			ToolboxTelemetryEvent telemetryEvent = await telemetry.UpdateCompleted.WaitAsync(TimeSpan.FromSeconds(30.0));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(expectedErrorKind, telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(expectedFailureStage, telemetryEvent.Properties["failureStage"]);
+			Assert.Equal("command", telemetryEvent.Properties["installKind"]);
+			Assert.Equal(true, telemetryEvent.Properties["requiresElevation"]);
+			Assert.Equal(exitCode, telemetryEvent.Properties["exitCode"]);
+			Assert.Equal(1, processRunner.StartCount);
+			Assert.Equal(1, stateWrites);
+			Assert.Equal(0, cleanupRequests);
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Equal("The deployment state could not be saved.", item.LifecycleError);
+			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUpdateCompleted);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SuccessfulManagedAndUnrealGameSyncUpdatesReportDeniedStateSave(bool isUnrealGameSync)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			int extractionCalls = 0;
+			int cleanupRequests = 0;
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir,
+				requestCleanup: () => Interlocked.Increment(ref cleanupRequests),
+				stateWriter: (_, _, _) => Task.FromException(new UnauthorizedAccessException("state cannot be written")));
+			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
+			DirectoryReference.CreateDirectory(current.Dir!);
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (_, _) =>
+				{
+					Interlocked.Increment(ref extractionCalls);
+					return Task.CompletedTask;
+				},
+			};
+			ToolSourceInfo? source = isUnrealGameSync ? new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync") : null;
+			catalog.SetMarketplaceTools(new[] { MakeTool(new ToolId("update-state-failure"), "Update State Failure", current, latest, source) });
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			ToolboxTelemetryEvent telemetryEvent = await telemetry.UpdateCompleted.WaitAsync(TimeSpan.FromSeconds(30.0));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal("permission", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal("statePersistence", telemetryEvent.Properties["failureStage"]);
+			Assert.Equal("downloadOnly", telemetryEvent.Properties["installKind"]);
+			Assert.Equal(isUnrealGameSync ? "unrealGameSync" : "unknown", telemetryEvent.Properties["sourceKind"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("exitCode"));
+			Assert.Equal(1, extractionCalls);
+			Assert.Equal(0, cleanupRequests);
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Equal("The deployment state could not be saved.", item.LifecycleError);
+			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUpdateCompleted);
+		}
+
+		[Theory]
+		[InlineData(0, "io", "cleanupRequest")]
+		[InlineData(7, "processFailed", "deploymentApplication")]
+		public async Task ToolUpdateCleanupRequestFailureDoesNotReplaceOriginalOutcome(int exitCode, string expectedErrorKind, string expectedFailureStage)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			byte[]? savedState = null;
+			int cleanupRequests = 0;
+			bool stateWrittenBeforeCleanup = false;
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir,
+				requestCleanup: () =>
+				{
+					Interlocked.Increment(ref cleanupRequests);
+					stateWrittenBeforeCleanup = savedState != null;
+					throw new IOException("cleanup request could not be queued");
+				},
+				stateWriter: (_, data, _) =>
+				{
+					savedState = data;
+					return Task.CompletedTask;
+				},
+				processRunner: new FixedExitProcessRunner(exitCode));
+			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
+			DirectoryReference.CreateDirectory(current.Dir!);
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (directory, _) =>
+				{
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), """{"installCommand":{"fileName":"install.exe"}}""");
+					return Task.CompletedTask;
+				},
+			};
+			catalog.SetMarketplaceTools(new[] { MakeTool(new ToolId("cleanup-request-failure"), "Cleanup Request Failure", current, latest) });
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			ToolboxTelemetryEvent telemetryEvent = await telemetry.UpdateCompleted.WaitAsync(TimeSpan.FromSeconds(30.0));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(expectedErrorKind, telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(expectedFailureStage, telemetryEvent.Properties["failureStage"]);
+			Assert.Equal("command", telemetryEvent.Properties["installKind"]);
+			Assert.Equal(exitCode, telemetryEvent.Properties["exitCode"]);
+			Assert.True(stateWrittenBeforeCleanup);
+			Assert.Equal(1, cleanupRequests);
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Equal("The deployment state could not be saved.", item.LifecycleError);
+			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUpdateCompleted);
+		}
+
+		[Theory]
+		[InlineData(false, "io", "io", "payloadAcquisition")]
+		[InlineData(false, "missingFile", "missingFile", "payloadAcquisition")]
+		[InlineData(false, "missingDirectory", "missingFile", "payloadAcquisition")]
+		[InlineData(false, "invalidData", "invalidManifest", "payloadAcquisition")]
+		[InlineData(false, "invalidJson", "invalidManifest", "payloadAcquisition")]
+		[InlineData(false, "unexpected", "unknown", "payloadAcquisition")]
+		[InlineData(false, "unverifiedWrapper", "unknown", "payloadAcquisition")]
+		[InlineData(false, "cancelled", "cancelled", "payloadAcquisition")]
+		[InlineData(false, "taskCancelled", "cancelled", "payloadAcquisition")]
+		[InlineData(false, "timeout", "timeout", "payloadAcquisition")]
+		[InlineData(true, "io", "io", "deploymentApplication")]
+		[InlineData(true, "cancelled", "cancelled", "deploymentApplication")]
+		public async Task DeploymentCallbackFailureSurvivesFailedTerminalSave(bool isUnrealGameSync, string failureKind, string expectedErrorKind, string expectedFailureStage)
+		{
+			Exception failure = failureKind switch
+			{
+				"io" => new IOException("payload unavailable"),
+				"missingFile" => new FileNotFoundException("payload missing"),
+				"missingDirectory" => new DirectoryNotFoundException("payload directory missing"),
+				"invalidData" => new InvalidDataException("invalid payload"),
+				"invalidJson" => new JsonException("invalid manifest"),
+				"unexpected" => new InvalidOperationException("unexpected payload failure"),
+				"unverifiedWrapper" => new InvalidOperationException("unexpected wrapper", new UnauthorizedAccessException("inner cause is not authoritative")),
+				"cancelled" => new OperationCanceledException("operation cancelled"),
+				"taskCancelled" => new TaskCanceledException("operation cancelled"),
+				"timeout" => new TimeoutException("payload timed out"),
+				_ => throw new ArgumentException("Unknown test failure kind", nameof(failureKind)),
+			};
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			int stateWrites = 0;
+			int cleanupRequests = 0;
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir,
+				requestCleanup: () => Interlocked.Increment(ref cleanupRequests),
+				stateWriter: (_, _, _) =>
+				{
+					Interlocked.Increment(ref stateWrites);
+					return Task.FromException(new UnauthorizedAccessException("terminal state cannot be written"));
+				});
+			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig { InstallCommand = new ToolCommand { FileName = "old-installer.exe" } });
+			DirectoryReference.CreateDirectory(current.Dir!);
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (_, _) => Task.FromException(failure),
+			};
+			ToolSourceInfo? source = isUnrealGameSync ? new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync") : null;
+			catalog.SetMarketplaceTools(new[] { MakeTool(new ToolId("callback-failure"), "Callback Failure", current, latest, source) });
+			catalog.UpdateMainThread();
+
+			Assert.Single(((IToolCatalog)catalog).Items).Install();
+			ToolboxTelemetryEvent telemetryEvent = await telemetry.UpdateCompleted.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(expectedErrorKind, telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(expectedFailureStage, telemetryEvent.Properties["failureStage"]);
+			Assert.Equal("unknown", telemetryEvent.Properties["installKind"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("exitCode"));
+			Assert.Equal(1, stateWrites);
+			Assert.Equal(0, cleanupRequests);
+			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUpdateCompleted);
+		}
+
+		[Fact]
+		public async Task RunningToolFailureIsAttributedToPreparationBeforePayloadAcquisition()
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			int extractionCalls = 0;
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, toolProcessIdProbe: _ => 123);
+			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
+			DirectoryReference.CreateDirectory(current.Dir!);
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (_, _) =>
+				{
+					Interlocked.Increment(ref extractionCalls);
+					return Task.CompletedTask;
+				},
+			};
+			catalog.SetMarketplaceTools(new[] { MakeTool(new ToolId("running-tool"), "Running Tool", current, latest) });
+			catalog.UpdateMainThread();
+
+			Assert.Single(((IToolCatalog)catalog).Items).Install();
+			ToolboxTelemetryEvent telemetryEvent = await telemetry.UpdateCompleted.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal("processFailed", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal("preparation", telemetryEvent.Properties["failureStage"]);
+			Assert.Equal("unknown", telemetryEvent.Properties["installKind"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("exitCode"));
+			Assert.Equal(0, extractionCalls);
+			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUpdateCompleted);
+		}
+
+		[Theory]
+		[InlineData(false, false, "io")]
+		[InlineData(false, true, "permission")]
+		[InlineData(true, false, "io")]
+		[InlineData(true, true, "permission")]
+		public async Task MsiIntentWriteFailureRetainsCauseWithoutLaunchingInstaller(bool isManifestMsi, bool permissionDenied, string expectedErrorKind)
+		{
+			const string ProductCode = "01234567-89AB-CDEF-0123-456789ABCDEF";
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			int stateWrites = 0;
+			int runnerCalls = 0;
+			int cleanupRequests = 0;
+			MsiPackageIdentityReader identityReader = (FileReference _, out MsiPackageIdentityInfo? identity) =>
+			{
+				identity = new MsiPackageIdentityInfo(ProductCode, null, "2.0");
+				return true;
+			};
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir,
+				requestCleanup: () => Interlocked.Increment(ref cleanupRequests),
+				stateWriter: (file, data, _) =>
+				{
+					if (Interlocked.Increment(ref stateWrites) == 1)
+					{
+						return Task.FromException(permissionDenied ? new UnauthorizedAccessException("intent write denied") : new IOException("intent write failed"));
+					}
+					FileReference.WriteAllBytes(file, data);
+					return Task.CompletedTask;
+				},
+				msiCommandRunner: (_, _, _) =>
+				{
+					Interlocked.Increment(ref runnerCalls);
+					return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+				},
+				msiProductRegistrationQuery: _ => false,
+				isWindows: () => true,
+				msiPackageIdentityReader: identityReader);
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (directory, _) =>
+				{
+					File.WriteAllBytes(Path.Combine(directory.FullName, "installer.msi"), Array.Empty<byte>());
+					string manifest = isManifestMsi
+						? """{"installer":{"type":"msi","path":"installer.msi","productCode":"01234567-89AB-CDEF-0123-456789ABCDEF"},"runCommand":{"fileName":"Tool.exe"}}"""
+						: "{}";
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), manifest);
+					return Task.CompletedTask;
+				},
+			};
+			catalog.SetMarketplaceTools(new[] { new MarketplaceTool(new ToolId("intent-write-failure"), "Intent Write Failure", "Intent Write Failure", isManifestMsi ? null : ProductCode, latest, null) });
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			ToolboxTelemetryEvent telemetryEvent = await telemetry.InstallCompleted.WaitAsync(TimeSpan.FromSeconds(30.0));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(expectedErrorKind, telemetryEvent.Properties["errorKind"]);
+			Assert.Equal("statePersistence", telemetryEvent.Properties["failureStage"]);
+			Assert.Equal("msi", telemetryEvent.Properties["installKind"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("exitCode"));
+			Assert.Equal(0, runnerCalls);
+			Assert.Equal(0, cleanupRequests);
+			Assert.Equal(2, stateWrites);
+			Assert.Null(item.Current);
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.False(savedItem.TryGetProperty("msiLifecycleIntent", out _));
+			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolInstallCompleted);
+		}
+
+		[Theory]
+		[InlineData(true, true, 1602, "cancelled")]
+		[InlineData(false, true, null, "cancelled")]
+		[InlineData(false, false, null, "processFailed")]
+		public async Task MsiUninstallFailureSurvivesSubsequentStateSaveFailure(bool processStarted, bool cancelled, int? exitCode, string expectedErrorKind)
+		{
+			const string ProductCode = "01234567-89AB-CDEF-0123-456789ABCDEF";
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			bool registered = true;
+			int stateWrites = 0;
+			int runnerCalls = 0;
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir,
+				stateWriter: (_, _, _) => Interlocked.Increment(ref stateWrites) == 1
+					? Task.CompletedTask
+					: Task.FromException(new UnauthorizedAccessException("terminal state cannot be written")),
+				msiCommandRunner: (_, _, _) =>
+				{
+					Interlocked.Increment(ref runnerCalls);
+					registered = !processStarted;
+					return Task.FromResult(new MsiProcessResult(processStarted, processStarted, cancelled, exitCode, null));
+				},
+				msiProductRegistrationQuery: _ => registered,
+				isWindows: () => true);
+			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
+			DirectoryReference.CreateDirectory(current.Dir!);
+			catalog.SetMarketplaceTools(new[] { new MarketplaceTool(new ToolId("cancelled-msi-state-failure"), "Cancelled MSI", "Cancelled MSI", ProductCode, null, null, current) });
+			catalog.UpdateMainThread();
+
+			Assert.Single(((IToolCatalog)catalog).Items).Uninstall();
+			ToolboxTelemetryEvent telemetryEvent = await telemetry.UninstallCompleted.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(expectedErrorKind, telemetryEvent.Properties["errorKind"]);
+			Assert.Equal("deploymentApplication", telemetryEvent.Properties["failureStage"]);
+			Assert.Equal("msi", telemetryEvent.Properties["installKind"]);
+			if (exitCode.HasValue)
+			{
+				Assert.Equal(exitCode.Value, telemetryEvent.Properties["exitCode"]);
+			}
+			else
+			{
+				Assert.False(telemetryEvent.Properties.ContainsKey("exitCode"));
+			}
+			Assert.Equal(1, runnerCalls);
+			Assert.Equal(2, stateWrites);
+			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUninstallCompleted);
+		}
+
+		[Fact]
+		public async Task MsiUpdateIntentFailureDoesNotReuseSuccessfulPrerequisiteUninstallExitCode()
+		{
+			const string ProductCode = "01234567-89AB-CDEF-0123-456789ABCDEF";
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			bool registered = true;
+			int runnerCalls = 0;
+			int stateWrites = 0;
+			int cleanupRequests = 0;
+			MsiPackageIdentityReader identityReader = (FileReference _, out MsiPackageIdentityInfo? identity) =>
+			{
+				identity = new MsiPackageIdentityInfo(ProductCode, null, "2.0");
+				return true;
+			};
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir,
+				requestCleanup: () => Interlocked.Increment(ref cleanupRequests),
+				stateWriter: (_, _, _) => Interlocked.Increment(ref stateWrites) == 2
+					? Task.FromException(new IOException("new install intent cannot be written"))
+					: Task.CompletedTask,
+				msiCommandRunner: (_, _, _) =>
+				{
+					Interlocked.Increment(ref runnerCalls);
+					registered = false;
+					return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+				},
+				msiProductRegistrationQuery: _ => registered,
+				isWindows: () => true,
+				msiPackageIdentityReader: identityReader);
+			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
+			DirectoryReference.CreateDirectory(current.Dir!);
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (directory, _) =>
+				{
+					File.WriteAllBytes(Path.Combine(directory.FullName, "installer.msi"), Array.Empty<byte>());
+					return Task.CompletedTask;
+				},
+			};
+			catalog.SetMarketplaceTools(new[] { new MarketplaceTool(new ToolId("new-msi-intent-failure"), "New MSI Intent Failure", "New MSI Intent Failure", ProductCode, latest, null, current) });
+			catalog.UpdateMainThread();
+
+			Assert.Single(((IToolCatalog)catalog).Items).Install();
+			ToolboxTelemetryEvent telemetryEvent = await telemetry.UpdateCompleted.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal("io", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal("statePersistence", telemetryEvent.Properties["failureStage"]);
+			Assert.Equal("msi", telemetryEvent.Properties["installKind"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("exitCode"));
+			Assert.Equal(1, runnerCalls);
+			Assert.Equal(3, stateWrites);
+			Assert.Equal(0, cleanupRequests);
 			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUpdateCompleted);
 		}
 
@@ -483,15 +948,15 @@ namespace UnrealToolbox.Tests
 			return new ToolboxTelemetryEventBuilder(telemetry.SessionId, "1.2.3", "internal", () => new DateTimeOffset(2026, 5, 28, 1, 2, 3, TimeSpan.Zero));
 		}
 
-		static MarketplaceTool MakeTool(ToolId id, string name, CurrentToolDeploymentInfo? current = null)
+		static MarketplaceTool MakeTool(ToolId id, string name, CurrentToolDeploymentInfo? current = null, MarketplaceToolDeployment? latest = null, ToolSourceInfo? source = null)
 		{
 			return new MarketplaceTool(
 				id,
 				name,
 				$"{name} desc",
 				MsiProductId: null,
-				LatestDeployment: null,
-				Source: null,
+				LatestDeployment: latest,
+				Source: source,
 				CurrentDeployment: current,
 				DependencyIds: null);
 		}
@@ -522,17 +987,23 @@ namespace UnrealToolbox.Tests
 			readonly object _lockObject = new object();
 			readonly TaskCompletionSource<ToolboxTelemetryEvent> _uninstallCompleted = new TaskCompletionSource<ToolboxTelemetryEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
 			readonly TaskCompletionSource<ToolboxTelemetryEvent> _updateCompleted = new TaskCompletionSource<ToolboxTelemetryEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource<ToolboxTelemetryEvent> _installCompleted = new TaskCompletionSource<ToolboxTelemetryEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
 			public string SessionId { get; } = "session-1";
 			public List<ToolboxTelemetryEvent> Events { get; } = new List<ToolboxTelemetryEvent>();
 			public int FlushCount { get; private set; }
 			public Task<ToolboxTelemetryEvent> UninstallCompleted => _uninstallCompleted.Task;
 			public Task<ToolboxTelemetryEvent> UpdateCompleted => _updateCompleted.Task;
+			public Task<ToolboxTelemetryEvent> InstallCompleted => _installCompleted.Task;
 
 			public void Record(ToolboxTelemetryEvent telemetryEvent)
 			{
 				lock (_lockObject)
 				{
 					Events.Add(telemetryEvent);
+					if (telemetryEvent.EventName == ToolboxTelemetryEventNames.ToolInstallCompleted)
+					{
+						_installCompleted.TrySetResult(telemetryEvent);
+					}
 					if (telemetryEvent.EventName == ToolboxTelemetryEventNames.ToolUninstallCompleted)
 					{
 						_uninstallCompleted.TrySetResult(telemetryEvent);
@@ -643,6 +1114,8 @@ namespace UnrealToolbox.Tests
 		{
 			readonly int _exitCode;
 
+			public int StartCount { get; private set; }
+
 			public FixedExitProcessRunner(int exitCode)
 			{
 				_exitCode = exitCode;
@@ -655,6 +1128,7 @@ namespace UnrealToolbox.Tests
 
 			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch)
 			{
+				StartCount++;
 				return new FixedExitProcessHandle(_exitCode);
 			}
 		}
