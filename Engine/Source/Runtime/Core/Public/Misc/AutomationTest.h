@@ -3299,7 +3299,9 @@ private:
 			return false;
 		}
 
-	private:
+	#ifndef UE_HEADER_UNITS
+	private: // Can't be private for header units, revisit
+	#endif
 
 		void Done()
 		{

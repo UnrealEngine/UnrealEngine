@@ -1328,21 +1328,23 @@ struct TShaderParameterStructTypeInfo<StructType[InNumElements]>
 
 /** Begins a uniform buffer struct declaration. */
 #define INTERNAL_SHADER_PARAMETER_STRUCT_BEGIN(StructTypeName,DllStorage,ConstructorSuffix,GetStructMetadataScope,CreateUniformBufferImpl) \
+	class StructTypeName; \
+	struct StructTypeName##TypeInfo \
+	{ \
+		static constexpr int32 NumRows = 1; \
+		static constexpr int32 NumColumns = 1; \
+		static constexpr int32 NumElements = 0; \
+		static constexpr int32 Alignment = SHADER_PARAMETER_STRUCT_ALIGNMENT; \
+		static constexpr bool bIsStoredInConstantBuffer = true; \
+		static constexpr const ANSICHAR* const FileName = UE_LOG_SOURCE_FILE(__builtin_FILE()); \
+		static constexpr int32 FileLine = __builtin_LINE(); \
+		using TAlignedType = StructTypeName; \
+	}; \
 	MS_ALIGN(SHADER_PARAMETER_STRUCT_ALIGNMENT) class StructTypeName \
 	{ \
 	public: \
 		DllStorage StructTypeName () ConstructorSuffix \
-		struct FTypeInfo { \
-			static constexpr int32 NumRows = 1; \
-			static constexpr int32 NumColumns = 1; \
-			static constexpr int32 NumElements = 0; \
-			static constexpr int32 Alignment = SHADER_PARAMETER_STRUCT_ALIGNMENT; \
-			static constexpr bool bIsStoredInConstantBuffer = true; \
-			static constexpr const ANSICHAR* const FileName = UE_LOG_SOURCE_FILE(__builtin_FILE()); \
-			static constexpr int32 FileLine = __builtin_LINE(); \
-			using TAlignedType = StructTypeName; \
-			static const FShaderParametersMetadata* GetStructMetadata() GetStructMetadataScope \
-		}; \
+		struct FTypeInfo : StructTypeName##TypeInfo { static const FShaderParametersMetadata* GetStructMetadata() GetStructMetadataScope }; \
 		static FUniformBufferRHIRef CreateUniformBuffer(const StructTypeName& InContents, EUniformBufferUsage InUsage) \
 		{ \
 			CreateUniformBufferImpl \
