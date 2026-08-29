@@ -44,7 +44,7 @@ namespace UnrealToolbox.Tests
 				},
 				async (interval, cancellationToken) =>
 				{
-					Assert.Equal(TimeSpan.FromMinutes(10), interval);
+					Assert.Equal(TimeSpan.FromMinutes(3), interval);
 					Assert.Equal(shutdown.Token, cancellationToken);
 					delayCount++;
 					if (delayCount == 1)

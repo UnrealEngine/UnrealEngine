@@ -405,7 +405,7 @@ namespace UnrealToolbox
 				{
 					_logger.LogError(ex, "Error checking for updates: {Message}", ex.Message);
 				}
-				await delayAsync(TimeSpan.FromMinutes(10.0), cancellationToken);
+				await delayAsync(TimeSpan.FromMinutes(3.0), cancellationToken);
 			}
 		}
 
