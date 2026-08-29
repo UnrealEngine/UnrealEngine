@@ -18,6 +18,7 @@
 #include "MultiGPU.h"
 
 #include <array>
+#include <tuple>
 
 //
 // Controls whether the infrastructure for the RHI breadcrumbs system is included in the build.

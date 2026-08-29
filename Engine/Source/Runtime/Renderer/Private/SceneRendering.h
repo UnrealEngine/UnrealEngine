@@ -725,8 +725,9 @@ public:
 	void UpdateParameterData(float MaxOcclusionDistance, bool bLumenEnabled, float LumenSceneViewDistance, FVector PreViewTranslation);
 };
 
-const int32 GMaxForwardShadowCascades    = 4;
-const int32 GMaxForwardFarShadowCascades = 4; 
+
+inline constexpr int32 GMaxForwardShadowCascades    = 4;
+inline constexpr int32 GMaxForwardFarShadowCascades = 4; 
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParameters, )
 	SHADER_PARAMETER(uint32, NumLocalLights)
@@ -903,12 +904,12 @@ struct FSortedTrianglesMeshBatch
 
 // DX11 maximum 2d texture array size is D3D11_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION = 2048, and 2048/6 = 341.33.
 UE_DEPRECATED(5.4, "Using GMaxNumReflectionCaptures directly is deprecated. Please use GetMaxNumReflectionCaptures(EShaderPlatform) instead")
-static const int32 GMaxNumReflectionCaptures = 341;
+inline constexpr int32 GMaxNumReflectionCaptures = 341;
 
 // Maximum number of concurrent runtime-reflection-capture smooth blends (cubemap-array slots reserved as blend
 // sources, plus the corresponding shader-side blend table size).  Actual blend slot count is defined in
 // r.ReflectionCapture.Runtime.SmoothBlendSlots, and clamped to this value.
-static constexpr int32 GMaxRuntimeReflectionCaptureSmoothBlendSlots = 4;
+inline constexpr int32 GMaxRuntimeReflectionCaptureSmoothBlendSlots = 4;
 
 /** Per-reflection capture data needed by the shader. */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -927,7 +928,7 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UE_DEPRECATED(5.4, "Using GMobileMaxNumReflectionCaptures directly is deprecated. Please use GetMaxNumReflectionCaptures(EShaderPlatform) instead")
-static const int32 GMobileMaxNumReflectionCaptures = 100;
+inline constexpr int32 GMobileMaxNumReflectionCaptures = 100;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileReflectionCaptureShaderData, )
