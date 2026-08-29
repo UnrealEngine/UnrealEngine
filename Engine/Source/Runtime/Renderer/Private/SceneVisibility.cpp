@@ -56,6 +56,7 @@
 #include "PostProcess/TemporalAA.h"
 #include "RayTracing/RayTracingInstanceCulling.h"
 #include "RayTracing/RayTracing.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 
 #include "SceneViewExtension.h"
@@ -672,16 +673,16 @@ inline bool IsPrimitiveHidden(const FViewInfo& View, FPersistentPrimitiveIndex S
 
 #if RHI_RAYTRACING
 
-inline bool ShouldCullForRayTracing(const FScene& Scene, FViewInfo& View, int32 PrimitiveIndex, FPersistentPrimitiveIndex ScenePrimitiveId)
+inline bool ShouldCullForRayTracing(const FScene& Scene, FViewInfo& View, int32 PrimitiveIndex, FPersistentPrimitiveIndex ScenePrimitiveId, ERayTracingPrimitiveFlags PrimitiveRayTracingFlags)
 {
 	const FRayTracingCullingParameters& RayTracingCullingParameters = View.RayTracingCullingParameters;
 
-	if (RayTracing::CullPrimitiveByFlags(RayTracingCullingParameters, &Scene, PrimitiveIndex))
+	if (RayTracing::CullPrimitiveByFlags(RayTracingCullingParameters, PrimitiveRayTracingFlags))
 	{
 		return true;
 	}
 
-	const bool bIsFarFieldPrimitive = EnumHasAnyFlags(Scene.PrimitiveRayTracingFlags[PrimitiveIndex], ERayTracingPrimitiveFlags::FarField);
+	const bool bIsFarFieldPrimitive = EnumHasAnyFlags(PrimitiveRayTracingFlags, ERayTracingPrimitiveFlags::FarField);
 	const Experimental::FHashElementId GroupId = Scene.PrimitiveRayTracingGroupIds[PrimitiveIndex];
 
 	if (RayTracingCullingParameters.bCullUsingGroupIds && GroupId.IsValid())
@@ -812,6 +813,10 @@ static void UpdateAlwaysVisible(const FScene& Scene, FViewInfo& View, FFrustumCu
 	uint32* RESTRICT  RTWords = View.PrimitiveRayTracingVisibilityMap.GetData();
 
 	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
+
+	const TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags>* PrimitiveRayTracingFlags = bRayTracingEnabled
+		? &Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingFlags
+		: nullptr;
 #endif
 
 	for (int32 ChunkIndex : AlwaysVisibleChunks)
@@ -840,7 +845,7 @@ static void UpdateAlwaysVisible(const FScene& Scene, FViewInfo& View, FFrustumCu
 				if (!IsPrimitiveHidden(View, ScenePrimitiveId, Flags))
 				{
 					const int32 PackedIndex = Scene.GetPrimitiveIndex(ScenePrimitiveId);
-					if (!ShouldCullForRayTracing(Scene, View, PackedIndex, ScenePrimitiveId))
+					if (!ShouldCullForRayTracing(Scene, View, PackedIndex, ScenePrimitiveId, (*PrimitiveRayTracingFlags)[ScenePrimitiveId]))
 					{
 						RayTracingBits |= Mask;
 					}
@@ -913,6 +918,10 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 	uint32* RESTRICT  RTWords = View.PrimitiveRayTracingVisibilityMap.GetData();
 
 	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
+
+	const TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags>* PrimitiveRayTracingFlags = bRayTracingEnabled
+		? &Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingFlags
+		: nullptr;
 #endif
 
 	const float MinScreenBoundsRadiusSquared = ScreenVisibilityGetMinScreenBoundsRadiusSquared(View);
@@ -988,7 +997,7 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 			if (!bPrimitiveIsHidden && bRayTracingEnabled)
 			{
 				const int32 PackedIndex = Scene.GetPrimitiveIndex(ScenePrimitiveId);
-				bIsVisibleInRayTracing = !ShouldCullForRayTracing(Scene, View, PackedIndex, ScenePrimitiveId);
+				bIsVisibleInRayTracing = !ShouldCullForRayTracing(Scene, View, PackedIndex, ScenePrimitiveId, (*PrimitiveRayTracingFlags)[ScenePrimitiveId]);
 			}
 		#endif
 
@@ -1269,10 +1278,6 @@ static void UpdatePrimitiveFading(const FScene& Scene, FViewInfo& View, FSceneVi
 
 	SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveFading);
 
-#if RHI_RAYTRACING
-	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
-#endif 
-
 	// Should we allow fading transitions at all this frame?  For frames where the camera moved
 	// a large distance or where we haven't rendered a view in awhile, it's best to disable
 	// fading so users don't see unexpected object transitions.
@@ -1280,6 +1285,14 @@ static void UpdatePrimitiveFading(const FScene& Scene, FViewInfo& View, FSceneVi
 	{
 		// Do a pass over potentially fading primitives and update their states.
 		const auto PrimitiveComponentIds = Scene.PrimitiveData.PrimitiveComponentIds.GetReadView();
+
+#if RHI_RAYTRACING
+		const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
+
+		const TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags>* PrimitiveRayTracingFlags = bRayTracingEnabled
+			? &Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingFlags
+			: nullptr;
+#endif
 
 		ForEachSetBitInChunks(View.PotentiallyFadingPrimitiveMap, PrimitiveRange.Chunks, [&](const FSceneRendererPrimitiveBitArray::FIterator& BitIt)
 		{
@@ -1298,7 +1311,7 @@ static void UpdatePrimitiveFading(const FScene& Scene, FViewInfo& View, FSceneVi
 				// This should be a very rare occurrence, so the hit is not worrisome.
 				// TODO:  Could this be moved into the actual culling phase?
 
-				if (bRayTracingEnabled && !ShouldCullForRayTracing(Scene, View, Scene.GetPrimitiveIndex(ScenePrimitiveId), ScenePrimitiveId))
+				if (bRayTracingEnabled && !ShouldCullForRayTracing(Scene, View, Scene.GetPrimitiveIndex(ScenePrimitiveId), ScenePrimitiveId, (*PrimitiveRayTracingFlags)[ScenePrimitiveId]))
 				{
 					View.PrimitiveRayTracingVisibilityMap.AccessCorrespondingBit(BitIt) = true;
 				}

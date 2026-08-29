@@ -191,8 +191,6 @@ static FAutoConsoleCommand UpdateCachedRayTracingStateCmd(
 
 static ERayTracingProxyType GActiveRayTracingProxyTypes = ERayTracingProxyType::All;
 
-static_assert(sizeof(FScene::FPrimitiveRayTracingData) == 8, "FScene::FPrimitiveRayTracingData is packed to 8 bytes to be cache efficient during GatherRelevantPrimitives");
-
 static void RefreshRayTracingInstancesSinkFunction()
 {
 	static const auto RayTracingStaticMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.StaticMeshes"));
@@ -332,7 +330,7 @@ namespace RayTracing
 		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
 		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
-		int32 PrimitiveIndex = -1;
+		FPersistentPrimitiveIndex ScenePrimitiveId;
 		int32 SBTAllocationUniqueId = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
@@ -429,6 +427,8 @@ namespace RayTracing
 		FScene& Scene;
 		const FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneInfo*> SceneInfos;
 		const FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
+		const FScenePrimitiveData::TReadViewDirect<FRayTracingSceneExtension::FPrimitiveRayTracingData> PrimitiveRayTracingDatas;
+		const TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags>& PrimitiveRayTracingFlags;
 		TArrayView<FViewInfo*> Views;
 		TConstArrayView<const FSceneOptions*> ViewSceneOptions;
 		FSceneRenderingBulkObjectAllocator& BulkAllocator;
@@ -473,7 +473,7 @@ namespace RayTracing
 		ERayTracingProxyType ActiveRayTracingProxyTypes;
 
 		// Filtered lists of relevant primitives
-		TArray<int32> StaticPrimitivesIndices;
+		TArray<FPersistentPrimitiveIndex> StaticPrimitivesIndices;
 		TArray<int32> DynamicPrimitivesIndices;
 
 		TArray<FRelevantPrimitive> StaticPrimitives;
@@ -786,6 +786,8 @@ namespace RayTracing
 		: Scene(Scene)
 		, SceneInfos(Scene.PrimitiveData.SceneInfos.GetReadView())
 		, PrimitiveSceneProxies(Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView())
+		, PrimitiveRayTracingDatas(Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingDatas.GetReadView())
+		, PrimitiveRayTracingFlags(Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingFlags)
 		, Views(InViews)
 		, ViewSceneOptions(InViewSceneOptions)
 		, BulkAllocator(InBulkAllocator)
@@ -1008,7 +1010,8 @@ namespace RayTracing
 			const FPersistentPrimitiveIndex PersistentPrimitiveIndex = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
 			FPrimitiveSceneInfo* SceneInfo = SceneInfos[PersistentPrimitiveIndex];
 			FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[PersistentPrimitiveIndex];
-			const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
+			const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PersistentPrimitiveIndex];
+			const ERayTracingPrimitiveFlags Flags = PrimitiveRayTracingFlags[PersistentPrimitiveIndex];
 
 			if (DynamicRayTracingPrimitive.InstancesRange.Size<int32>() > 0)
 			{
@@ -1198,7 +1201,6 @@ namespace RayTracing
 					{
 						RayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
 
-						const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
 						const ERayTracingSceneLayer Layer = EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base;
 
 						RayTracingScene.AddTransientInstance(
@@ -1331,9 +1333,12 @@ namespace RayTracing
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(GatherRayTracingRelevantPrimitives);
 
+			const auto PrimitiveRayTracingDatas = Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingDatas.GetReadView();
+			const auto& PrimitiveRayTracingFlags = Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingFlags;
+
 			struct FGatherRelevantPrimitivesContext
 			{
-				TChunkedArray<int32> StaticPrimitives;
+				TChunkedArray<FPersistentPrimitiveIndex> StaticPrimitives;
 				TChunkedArray<int32> DynamicPrimitives;
 
 				RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
@@ -1341,23 +1346,25 @@ namespace RayTracing
 
 			TArray<FGatherRelevantPrimitivesContext> Contexts;
 			const int32 MinBatchSize = 128;
-			const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 			ParallelForWithTaskContext(
 				TEXT("GatherRayTracingRelevantPrimitives_Parallel"),
 				Contexts,
-				Scene.PrimitiveRayTracingFlags.Num(),
+				Scene.GetMaxPersistentPrimitiveIndex(),
 				MinBatchSize,
-				[&Scene, &View, &SceneInfos, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency, AccessHandle = SceneData::CaptureTaskAccess()](FGatherRelevantPrimitivesContext& Context, int32 PrimitiveIndex)
+				[&Scene, &View, &PrimitiveRayTracingDatas, &PrimitiveRayTracingFlags, bGameView, ActiveRayTracingProxyTypes, bUsingReferenceBasedResidency, AccessHandle = SceneData::CaptureTaskAccess()](FGatherRelevantPrimitivesContext& Context, int32 PersistentIndex)
 			{
 				SceneData::FTaskAccessScope AccessScope(AccessHandle);
+
+				const FPersistentPrimitiveIndex ScenePrimitiveId(PersistentIndex);
+
 				// Get primitive visibility state from culling
-				if (!View.PrimitiveRayTracingVisibilityMap[Scene.GetPersistentPrimitiveIndex(PrimitiveIndex)])
+				if (!View.PrimitiveRayTracingVisibilityMap[ScenePrimitiveId])
 				{
 					return;
 				}
 
-				const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
-				const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
+				const ERayTracingPrimitiveFlags Flags = PrimitiveRayTracingFlags[ScenePrimitiveId];
+				const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 
 				check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Exclude));
 
@@ -1402,12 +1409,12 @@ namespace RayTracing
 
 					if (GRayTracingDynamicInstances)
 					{
-						Context.DynamicPrimitives.AddElement(PrimitiveIndex);
+						Context.DynamicPrimitives.AddElement(Scene.GetPrimitiveIndex(ScenePrimitiveId));
 					}
 				}
 				else
 				{
-					Context.StaticPrimitives.AddElement(PrimitiveIndex);
+					Context.StaticPrimitives.AddElement(ScenePrimitiveId);
 				}
 			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
@@ -1421,7 +1428,7 @@ namespace RayTracing
 				for (auto& Context : Contexts)
 				{
 					NumStaticPrimitives += Context.StaticPrimitives.Num();
-					NumDynamicPrimitives += Context.DynamicPrimitives.Num();					
+					NumDynamicPrimitives += Context.DynamicPrimitives.Num();
 				}
 
 				TaskData.StaticPrimitivesIndices.Reserve(NumStaticPrimitives);
@@ -1465,6 +1472,8 @@ namespace RayTracing
 		const auto PrimitiveSceneProxies = TaskData.Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
 		const auto SceneInfos = TaskData.Scene.PrimitiveData.SceneInfos.GetReadView();
 		const auto PrimitiveBounds = TaskData.Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+		const auto PrimitiveRayTracingDatas = TaskData.Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingDatas.GetReadView();
+		const auto& PrimitiveRayTracingFlags = TaskData.Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingFlags;
 		const auto StaticMeshes = TaskData.Scene.GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
 
 		ParallelForWithTaskContext(
@@ -1472,16 +1481,15 @@ namespace RayTracing
 			Contexts,
 			TaskData.StaticPrimitivesIndices.Num(),
 			/*MinBatchSize*/ 128,
-			[&Scene = TaskData.Scene, &View = TaskData.View, &PrimitiveSceneProxies, &SceneInfos, &PrimitiveBounds, &StaticMeshes, GlobalLODScale, ForcedLODLevel, &StaticPrimitivesIndices = TaskData.StaticPrimitivesIndices,
-			bUsingReferenceBasedResidency, bExcludeDecals, AccessHandle = SceneData::CaptureTaskAccess()](FRelevantStaticPrimitivesContext& Context, int32 ItemIndex)
+			[&Scene = TaskData.Scene, &View = TaskData.View, &PrimitiveSceneProxies, &SceneInfos, &PrimitiveBounds, &PrimitiveRayTracingDatas, &PrimitiveRayTracingFlags, &StaticMeshes, GlobalLODScale, ForcedLODLevel,
+			&StaticPrimitivesIndices = TaskData.StaticPrimitivesIndices, bUsingReferenceBasedResidency, bExcludeDecals, AccessHandle = SceneData::CaptureTaskAccess()](FRelevantStaticPrimitivesContext& Context, int32 ItemIndex)
 			{
 				SceneData::FTaskAccessScope AccessScope(AccessHandle);
-				const int32 PrimitiveIndex = StaticPrimitivesIndices[ItemIndex];
-				const FPersistentPrimitiveIndex ScenePrimitiveId = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
+				const FPersistentPrimitiveIndex ScenePrimitiveId = StaticPrimitivesIndices[ItemIndex];
 				const FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[ScenePrimitiveId];
 				const FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveId];
-				const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
-				const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
+				const ERayTracingPrimitiveFlags Flags = PrimitiveRayTracingFlags[ScenePrimitiveId];
+				const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 
 				const bool bUsingNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && SceneProxy->IsNaniteMesh();
 
@@ -1655,7 +1663,7 @@ namespace RayTracing
 						Context.LightingChannelAndMask &= PrimitiveRayTracingData.LightingChannelMask;
 
 						FRelevantPrimitive* RelevantPrimitive = new (Context.StaticPrimitives) FRelevantPrimitive();
-						RelevantPrimitive->PrimitiveIndex = PrimitiveIndex;
+						RelevantPrimitive->ScenePrimitiveId = ScenePrimitiveId;
 						RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry;
 						RelevantPrimitive->SBTAllocationUniqueId = RTInstanceData.SBTAllocationUniqueId;
 						RelevantPrimitive->CachedMeshCommandFlags = RTInstanceData.CachedMeshCommandFlags;
@@ -1770,15 +1778,15 @@ namespace RayTracing
 
 		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 		const auto PrimitiveSceneProxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		const auto& PrimitiveRayTracingFlags = Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingFlags;
 
 		// scan relevant primitives computing hash data to look for duplicate instances
 		for (const FRelevantPrimitive& RelevantPrimitive : RelevantStaticPrimitives)
 		{
-			const int32 PrimitiveIndex = RelevantPrimitive.PrimitiveIndex;
-			const FPersistentPrimitiveIndex ScenePrimitiveId = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
+			const FPersistentPrimitiveIndex ScenePrimitiveId = RelevantPrimitive.ScenePrimitiveId;
 			FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveId];
 			FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[ScenePrimitiveId];
-			ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
+			ERayTracingPrimitiveFlags Flags = PrimitiveRayTracingFlags[ScenePrimitiveId];
 
 			check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances));
 
@@ -2014,6 +2022,7 @@ namespace RayTracing
 		// triggered once all gather tasks are created and completes when the last of them finishes.
 		FScene& Scene = TaskData.Scene;
 		auto SceneDataParams = Scene.PrimitiveData.MakeParameters()
+			.Read(Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingDatas)
 			.Read(Scene.PrimitiveData.SceneInfos)
 			.Read(Scene.PrimitiveData.PrimitiveSceneProxies)
 			.Read(Scene.PrimitiveData.PrimitiveBounds)

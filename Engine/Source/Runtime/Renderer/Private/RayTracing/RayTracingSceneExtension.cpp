@@ -11,6 +11,47 @@
 
 IMPLEMENT_SCENE_EXTENSION(FRayTracingSceneExtension);
 
+static void FillPrimitiveRayTracingData(FRayTracingSceneExtension::FPrimitiveRayTracingData& OutPrimitiveRayTracingData, const FPrimitiveSceneProxy* SceneProxy)
+{
+	OutPrimitiveRayTracingData.bDrawInGame = SceneProxy->IsDrawnInGame();
+	OutPrimitiveRayTracingData.bRayTracingFarField = SceneProxy->IsRayTracingFarField();
+	OutPrimitiveRayTracingData.bRetainWhileHidden = SceneProxy->CastsHiddenShadow() || SceneProxy->AffectsIndirectLightingWhileHidden();
+	OutPrimitiveRayTracingData.bIsVisibleInSceneCaptures = !SceneProxy->IsHiddenInSceneCapture();
+	OutPrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly = SceneProxy->IsVisibleInSceneCaptureOnly();
+	OutPrimitiveRayTracingData.LightingChannelMask = SceneProxy->GetLightingChannelMask();
+	OutPrimitiveRayTracingData.RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
+	OutPrimitiveRayTracingData.ProxyGeometryType = SceneProxy->GetRayTracingProxyType();
+}
+
+static bool IsRelevantToPathTracing(const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData, const FPrimitiveSceneProxy* SceneProxy)
+{
+	return SceneProxy->IsRayTracingRelevant()
+		&& SceneProxy->IsVisibleInRayTracing()
+		&& (PrimitiveRayTracingData.bDrawInGame || PrimitiveRayTracingData.bRetainWhileHidden)
+		&& SceneProxy->ShouldRenderInMainPass();
+}
+
+#if DO_CHECK
+
+void FRayTracingSceneExtension::CheckPrimitiveRayTracingData(FPersistentPrimitiveIndex ScenePrimitiveId) const
+{
+	const FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
+	const FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveData.SceneInfos[ScenePrimitiveId]->Proxy;
+
+	check(PrimitiveRayTracingData.RayTracingGeometryGroupHandle == SceneProxy->GetRayTracingGeometryGroupHandle());
+	check(PrimitiveRayTracingData.bDrawInGame == SceneProxy->IsDrawnInGame());
+	check(PrimitiveRayTracingData.bRayTracingFarField == SceneProxy->IsRayTracingFarField());
+	check(PrimitiveRayTracingData.bRetainWhileHidden == (SceneProxy->CastsHiddenShadow() || SceneProxy->AffectsIndirectLightingWhileHidden()));
+	check(PrimitiveRayTracingData.bIsVisibleInSceneCaptures == !SceneProxy->IsHiddenInSceneCapture());
+	check(PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly == SceneProxy->IsVisibleInSceneCaptureOnly());
+	check(PrimitiveRayTracingData.LightingChannelMask == SceneProxy->GetLightingChannelMask());
+	check(PrimitiveRayTracingData.ProxyGeometryType == SceneProxy->GetRayTracingProxyType());
+
+	check(RelevantToPathTracing[ScenePrimitiveId] == IsRelevantToPathTracing(PrimitiveRayTracingData, SceneProxy));
+}
+
+#endif // DO_CHECK
+
 class FRayTracingSceneExtensionUpdater : public ISceneExtensionUpdater
 {
 	DECLARE_SCENE_EXTENSION_UPDATER(FRayTracingSceneExtensionUpdater, FRayTracingSceneExtension);
@@ -21,39 +62,125 @@ public:
 	{
 	}
 
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingSceneExtensionUpdater::PreSceneUpdate);
+
+		const FScenePrimitiveDataRenderer& PrimitiveData = Extension.Scene.PrimitiveData;
+
+		auto Filter = PrimitiveData.MakeFilter()
+			.All(Extension.RelevantToPathTracing)
+			.OnlyDeleted();
+
+		if (PrimitiveData.GetIdView(Filter).AreAnyValid())
+		{
+			bNeedPathTracedInvalidation = true;
+		}
+	}
+
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingSceneExtensionUpdater::PostSceneUpdate);
 
 		FScenePrimitiveDataRenderer& PrimitiveData = Extension.Scene.PrimitiveData;
-		const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
 
-		auto Filter = PrimitiveData.MakeFilter()
-			.Dirty(PrimitiveData.IsDrawnChanged)
-			.Dirty(PrimitiveData.LightingChannelMask);
+		Extension.PrimitiveRayTracingFlags.SetNum(Extension.Scene.GetMaxPersistentPrimitiveIndex());
 
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
+			const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
+			auto PrimitiveRayTracingDatasRW = Extension.PrimitiveRayTracingDatas.GetWriteView();
 
-			const FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
+			auto Filter = PrimitiveData.MakeFilter()
+				.Dirty(PrimitiveData.IsDrawnChanged)
+				.Dirty(PrimitiveData.LightingChannelMask)
+				.IncludeAdded();
 
-			// PrimitiveRayTracingDatas is keyed by packed index.
-			FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Extension.Scene.PrimitiveRayTracingDatas[PrimitiveSceneInfo->GetIndex()];
-			PrimitiveRayTracingData.bDrawInGame = SceneProxy->IsDrawnInGame();
-			PrimitiveRayTracingData.LightingChannelMask = SceneProxy->GetLightingChannelMask();
+			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+			{
+				const FPrimitiveSceneProxy* SceneProxy = SceneInfos[ScenePrimitiveId]->Proxy;
+
+				FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatasRW[ScenePrimitiveId];
+
+				if (PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
+				{
+					FillPrimitiveRayTracingData(PrimitiveRayTracingData, SceneProxy);
+
+					// Persistent ids are reused, so clear the flags left behind by the previous occupant of this slot.
+					Extension.PrimitiveRayTracingFlags[ScenePrimitiveId] = ERayTracingPrimitiveFlags::None;
+				}
+				else
+				{
+					if (PrimitiveData.IsDrawnChanged.IsDirty(ScenePrimitiveId))
+					{
+						PrimitiveRayTracingData.bDrawInGame = SceneProxy->IsDrawnInGame();
+					}
+
+					if (PrimitiveData.LightingChannelMask.IsDirty(ScenePrimitiveId))
+					{
+						PrimitiveRayTracingData.LightingChannelMask = SceneProxy->GetLightingChannelMask();
+					}
+				}
+
+				const bool bWasRelevantToPathTracing = Extension.RelevantToPathTracing[ScenePrimitiveId];
+				bool bIsRelevantToPathTracing = bWasRelevantToPathTracing;
+
+				if (PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId) || PrimitiveData.IsDrawnChanged.IsDirty(ScenePrimitiveId))
+				{
+					bIsRelevantToPathTracing = IsRelevantToPathTracing(PrimitiveRayTracingData, SceneProxy);
+				}
+
+				if (bIsRelevantToPathTracing != bWasRelevantToPathTracing)
+				{
+					Extension.RelevantToPathTracing.Set(ScenePrimitiveId, bIsRelevantToPathTracing);
+					bNeedPathTracedInvalidation = true;
+				}
+			}
+		}
+
+		{
+			const auto Transforms = PrimitiveData.Transforms.GetReadView();
+
+			auto Filter = PrimitiveData.MakeFilter()
+				.Dirty(PrimitiveData.Transforms)
+				.Dirty(PrimitiveData.InstanceData)
+				.All(Extension.RelevantToPathTracing);
+
+			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+			{
+				if (PrimitiveData.InstanceData.IsDirty(ScenePrimitiveId)
+					|| !Transforms[ScenePrimitiveId].Equals(Transforms.GetPreviousValue(ScenePrimitiveId), SMALL_NUMBER))
+				{
+					bNeedPathTracedInvalidation = true;
+					break;
+				}
+			}
+		}
+
+		if (bNeedPathTracedInvalidation)
+		{
+			Extension.Scene.InvalidatePathTracedOutput();
 		}
 	}
 
 private:
 	FRayTracingSceneExtension& Extension;
+
+	bool bNeedPathTracedInvalidation = false;
 };
 
 FRayTracingSceneExtension::FRayTracingSceneExtension(FScene& InScene)
 	: ISceneExtension(InScene)
 	, CachedRayTracingData(InScene.PrimitiveData)
+	, PrimitiveRayTracingDatas(InScene.PrimitiveData)
+	, RelevantToPathTracing(InScene.PrimitiveData)
 {
 	DynamicGeometryUpdateManager = MakePimpl<FRayTracingDynamicGeometryUpdateManager>();
+}
+
+void FRayTracingSceneExtension::InitExtension(FScene& InScene)
+{
+	// PostSceneUpdate needs the pre-update transform to tell an actual move from a redundant transform update.
+	InScene.PrimitiveData.Transforms.EnableCopyOnWrite();
 }
 
 bool FRayTracingSceneExtension::ShouldCreateExtension(FScene& Scene)

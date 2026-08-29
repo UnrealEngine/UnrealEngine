@@ -340,7 +340,6 @@ public:
 #if RHI_RAYTRACING
 	bool : 0; // force separate storage unit to avoid race conditions with tasks modifying other non-raytracing bits.
 	bool bHasRayTracingRepresentation : 1 = false;
-	bool bIsRelevantToPathTracing : 1;
 	bool bIsCachedRayTracingInstanceValid : 1;
 	bool : 0; // force separate storage unit to avoid race condition modifying bIsCachedRayTracingInstanceValid and bDynamicRayTracingInstanceCachedDataDirty.
 	bool bDynamicRayTracingInstanceCachedDataDirty : 1 = true;

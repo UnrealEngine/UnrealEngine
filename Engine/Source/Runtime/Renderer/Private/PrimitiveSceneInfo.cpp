@@ -405,18 +405,6 @@ void FScene::RefreshCachedRayTracingData()
 	FPrimitiveSceneInfo::CacheRayTracingPrimitives(this, AllPrimitives);
 }
 
-static void CheckPrimitiveRayTracingData(const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData, const FPrimitiveSceneProxy* SceneProxy)
-{
-	check(PrimitiveRayTracingData.RayTracingGeometryGroupHandle == SceneProxy->GetRayTracingGeometryGroupHandle());
-	check(PrimitiveRayTracingData.bDrawInGame == SceneProxy->IsDrawnInGame());
-	check(PrimitiveRayTracingData.bRayTracingFarField == SceneProxy->IsRayTracingFarField());
-	check(PrimitiveRayTracingData.bRetainWhileHidden == (SceneProxy->CastsHiddenShadow() || SceneProxy->AffectsIndirectLightingWhileHidden()));
-	check(PrimitiveRayTracingData.bIsVisibleInSceneCaptures == !SceneProxy->IsHiddenInSceneCapture());
-	check(PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly == SceneProxy->IsVisibleInSceneCaptureOnly());
-	check(PrimitiveRayTracingData.LightingChannelMask == SceneProxy->GetLightingChannelMask());
-	check(PrimitiveRayTracingData.ProxyGeometryType == SceneProxy->GetRayTracingProxyType());
-}
-
 struct FDeferredPrimitiveRayTracingInstanceData
 {
 	TArray<int32, TInlineAllocator<2>> CommandIndices;
@@ -531,12 +519,17 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 		FRayTracingMeshCommandStorage& CachedRayTracingMeshCommands = Scene->CachedRayTracingMeshCommands;
 
 		{
+			FRayTracingSceneExtension& RayTracingSceneExtension = Scene->GetExtension<FRayTracingSceneExtension>();
+			const auto PrimitiveRayTracingDatas = RayTracingSceneExtension.PrimitiveRayTracingDatas.GetReadView();
+
+			TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags>& PrimitiveRayTracingFlags = RayTracingSceneExtension.PrimitiveRayTracingFlags;
+
 			TArray<FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>> Contexts;
 			ParallelForWithTaskContext(
 				Contexts,
 				SceneInfos.Num(),
 				[Scene](int32 ContextIndex, int32 NumContexts) { return Scene; },
-				[Scene, &SceneInfos, AccessHandle = SceneData::CaptureTaskAccess()](FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>& Context, int32 Index)
+				[Scene, &SceneInfos, &PrimitiveRayTracingDatas, &PrimitiveRayTracingFlags, &RayTracingSceneExtension, AccessHandle = SceneData::CaptureTaskAccess()](FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>& Context, int32 Index)
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					SceneData::FTaskAccessScope AccessScope(AccessHandle);
@@ -545,8 +538,9 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 					FPrimitiveSceneProxy* SceneProxy = SceneInfo->Proxy;
 
 					const int32 PrimitiveIndex = SceneInfo->GetIndex();
+					const FPersistentPrimitiveIndex ScenePrimitiveId = SceneInfo->GetPersistentIndex();
 
-					FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene->PrimitiveRayTracingDatas[PrimitiveIndex];
+					const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 
 #if DO_CHECK
 					{
@@ -561,11 +555,11 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 
 						check(Scene->PrimitiveRayTracingGroupIds[PrimitiveIndex] == SceneRayTracingGroupId);
 
-						CheckPrimitiveRayTracingData(PrimitiveRayTracingData, SceneProxy);
+						RayTracingSceneExtension.CheckPrimitiveRayTracingData(ScenePrimitiveId);
 					}
 #endif
 
-					ERayTracingPrimitiveFlags& Flags = Scene->PrimitiveRayTracingFlags[PrimitiveIndex];
+					ERayTracingPrimitiveFlags& Flags = PrimitiveRayTracingFlags[ScenePrimitiveId];
 					Flags = SceneProxy->GetRayTracingPrimitiveFlags();
 
 					// the following flags cause ray tracing mesh command / instance caching to be disabled
