@@ -266,8 +266,9 @@ namespace uba
 
 		auto g = MakeGuard([&]()
 			{
-				entry.sharedInputCasKeyOffsetRanges.resize(rangeWriter.GetPosition());
-				memcpy(entry.sharedInputCasKeyOffsetRanges.data(), rangeWriter.GetData(), rangeWriter.GetPosition());
+				u64 size = rangeWriter.GetPosition();
+				entry.sharedInputCasKeyOffsetRanges.resize_discard(size);
+				memcpy(entry.sharedInputCasKeyOffsetRanges.data(), rangeWriter.GetData(), size);
 			});
 
 		auto writeRange = [&](u64 begin, u64 end) { rangeWriter.Write7BitEncoded(begin); rangeWriter.Write7BitEncoded(end); };
@@ -277,7 +278,7 @@ namespace uba
 			u64 bytes = 0;
 			for (u32 i : sortedInputs)
 				bytes += Get7BitEncodedCount(i);
-			sharedInputCasKeyOffsets.resize(bytes);
+			sharedInputCasKeyOffsets.resize_discard(bytes);
 			BinaryWriter writer(sharedInputCasKeyOffsets.data(), 0, sharedInputCasKeyOffsets.size());
 			for (u32 i : sortedInputs)
 				writer.Write7BitEncoded(i);
@@ -411,8 +412,9 @@ namespace uba
 			}
 		}
 
-		entry.extraInputCasKeyOffsets.resize(extraWriter.GetPosition());
-		memcpy(entry.extraInputCasKeyOffsets.data(), extraWriter.GetData(), extraWriter.GetPosition());
+		u64 size = extraWriter.GetPosition();
+		entry.extraInputCasKeyOffsets.resize_discard(size);
+		memcpy(entry.extraInputCasKeyOffsets.data(), extraWriter.GetData(), size);
 	}
 
 	template<typename Container>
@@ -422,8 +424,9 @@ namespace uba
 
 		auto g = MakeGuard([&]()
 			{
-				entry.sharedInputCasKeyOffsetRanges.resize(rangeWriter.GetPosition());
-				memcpy(entry.sharedInputCasKeyOffsetRanges.data(), rangeWriter.GetData(), rangeWriter.GetPosition());
+				u64 size = rangeWriter.GetPosition();
+				entry.sharedInputCasKeyOffsetRanges.resize_discard(size);
+				memcpy(entry.sharedInputCasKeyOffsetRanges.data(), rangeWriter.GetData(), size);
 			});
 
 		auto writeRange = [&](u64 begin, u64 end) { rangeWriter.Write7BitEncoded(begin); rangeWriter.Write7BitEncoded(end); };
@@ -527,7 +530,7 @@ namespace uba
 
 				std::sort(temp.begin(), temp.end());
 
-				offsets.resize(newOffsetsSize);
+				offsets.resize_discard(newOffsetsSize);
 				BinaryWriter writer(offsets.data(), 0, newOffsetsSize);
 				for (u32 offset : temp)
 					writer.Write7BitEncoded(offset);
@@ -542,7 +545,7 @@ namespace uba
 		auto writePrimaryRange = [&](CacheEntry& entry, u64 newSize)
 			{
 				u64 rangeSize = 1 + Get7BitEncodedCount(newSize);
-				entry.sharedInputCasKeyOffsetRanges.resize(rangeSize);
+				entry.sharedInputCasKeyOffsetRanges.resize_discard(rangeSize);
 				BinaryWriter rangeWriter(entry.sharedInputCasKeyOffsetRanges.data(), 0, rangeSize);
 				rangeWriter.Write7BitEncoded(0);
 				rangeWriter.Write7BitEncoded(newSize);
@@ -590,13 +593,13 @@ namespace uba
 					std::sort(temp.begin(), temp.end());
 
 					// Write new shared
-					sharedInputCasKeyOffsets.resize(newSize);
+					sharedInputCasKeyOffsets.resize_discard(newSize);
 					BinaryWriter writer(sharedInputCasKeyOffsets.data(), 0, newSize);
 					for (auto& offset : temp)
 						writer.Write7BitEncoded(offset);
 
 					// Clear extra and set entire shared to range
-					entry.extraInputCasKeyOffsets.clear();
+					entry.extraInputCasKeyOffsets.resize_discard(0);
 					writePrimaryRange(entry, newSize);
 					isFirst = false;
 				}
@@ -610,8 +613,6 @@ namespace uba
 					// Sort temp now when it likely is out of order
 					std::sort(temp.begin(), temp.end());
 
-					entry.extraInputCasKeyOffsets.clear();
-					entry.sharedInputCasKeyOffsetRanges.clear();
 					BuildInputsT(entry, temp, false, temp3);
 				}
 				++entryIt;
@@ -679,6 +680,7 @@ namespace uba
 
 				if (excludedOffsets.empty() && entry.extraInputCasKeyOffsets.empty())
 				{
+					entry.extraInputCasKeyOffsets.resize_discard(0);
 					writePrimaryRange(entry, sharedInputCasKeyOffsets.size());
 				}
 				else

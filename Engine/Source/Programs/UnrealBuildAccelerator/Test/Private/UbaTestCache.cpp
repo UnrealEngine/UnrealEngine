@@ -256,10 +256,25 @@ namespace uba
 				CHECK_TRUE(AddEntry(rec, true));
 			for (u32 i=0; i!=4; ++i)
 			{
+				entries.sharedInputCasKeyOffsets.reserve(entries.sharedInputCasKeyOffsets.size() + 64);
+				for (auto& entry : entries.entries)
+				{
+					entry.sharedInputCasKeyOffsetRanges.reserve(entry.sharedInputCasKeyOffsetRanges.size() + 64);
+					entry.extraInputCasKeyOffsets.reserve(entry.extraInputCasKeyOffsets.size() + 64);
+					entry.outputCasKeyOffsets.reserve(entry.outputCasKeyOffsets.size() + 64);
+					entry.inputCasRefs.reserve(entry.inputCasRefs.size() + 64);
+				}
 				UpdateEntries(i);
+				CHECK_TRUE(entries.sharedInputCasKeyOffsets.capacity() == entries.sharedInputCasKeyOffsets.size());
 				u32 index = 0;
 				for (auto& entry : entries.entries)
+				{
+					CHECK_TRUE(entry.sharedInputCasKeyOffsetRanges.capacity() == entry.sharedInputCasKeyOffsetRanges.size());
+					CHECK_TRUE(entry.extraInputCasKeyOffsets.capacity() == entry.extraInputCasKeyOffsets.size());
+					CHECK_TRUE(entry.outputCasKeyOffsets.capacity() == entry.outputCasKeyOffsets.size());
+					CHECK_TRUE(entry.inputCasRefs.capacity() == entry.inputCasRefs.size());
 					CHECK_TRUE(CheckEntry(entry, &records[index++], i < 2, true));
+				}
 			}
 		}
 
