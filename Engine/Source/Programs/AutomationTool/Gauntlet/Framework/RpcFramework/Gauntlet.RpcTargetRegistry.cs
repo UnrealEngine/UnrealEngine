@@ -246,15 +246,20 @@ namespace Gauntlet
 		#endregion // RPC Target Configuration Base Values
 
 		/// <summary>
-		/// Roles which have a RpcTarget registered, only one target should register for a single role
-		/// </summary>
-		private readonly ConcurrentDictionary<UnrealTestRole, RpcTarget> RoleTargets = new(); 
-
-		/// <summary>
 		/// All registered RPC Targets stored here, in a thread-safe container.
 		/// </summary>
 		public readonly ConcurrentDictionary<string, RpcTarget> RpcTargets = new();
 
+		/// <summary>
+		/// If true, when the registry is cleaned, targets will have their associated containers cleared
+		/// but the targets themselves will be retained
+		/// </summary>
+		public bool RetainTargets { get; set; } = false;
+
+		/// <summary>
+		/// Roles which have a RpcTarget registered, only one target should register for a single role
+		/// </summary>
+		private readonly ConcurrentDictionary<UnrealTestRole, RpcTarget> RoleTargets = new(); 
 
 		public RpcTargetRegistry()
 		{
@@ -681,14 +686,28 @@ namespace Gauntlet
 				RpcExecutor.Instance.ClearIncomingMessageQueue();
 				RpcExecutor.Instance.ClearMessageDelegates();
 			}
-			RpcTargets.Clear();
-			
-			EditorTarget = null;
-			CurrentEditorRpcTargetIndex = 0;
-			ServerTarget = null;
-			CurrentServerRpcTargetIndex = 0;
-			ClientTarget = null;
-			CurrentClientRpcTargetIndex = 0;
+
+			if (RetainTargets)
+			{
+				foreach (RpcTarget Target in RpcTargets.Values)
+				{
+					Target.AvailableRPCs?.Clear();
+					Target.IncomingMessageQueue?.Clear();
+					Target.HasSentMessage = false;
+				}
+
+				RpcExecutor.Instance.RegisterMessageDelegate(ReceivedRpcListUpdateMessage, "", "", RpcUpdateMessage);
+			}
+			else
+			{
+				RpcTargets.Clear();
+				EditorTarget = null;
+				ServerTarget = null;
+				ClientTarget = null;
+				CurrentEditorRpcTargetIndex = 0;	
+				CurrentServerRpcTargetIndex = 0;
+				CurrentClientRpcTargetIndex = 0;
+			}
 		}
 
 		public void Dispose()
