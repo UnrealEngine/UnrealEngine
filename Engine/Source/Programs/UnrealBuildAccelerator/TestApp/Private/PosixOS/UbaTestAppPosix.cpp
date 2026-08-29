@@ -9,6 +9,7 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #endif
 
 #include <iostream>
+#include "../UbaTestAppVisibility.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -1228,6 +1229,12 @@ int main(int argc, char* argv[])
 			return -6;
 		pclose(file);
 		return 0;
+	}
+	else if (strncmp(argv[1], "-visibilityReuse=", 17) == 0)
+	{
+		using NextProcess = bool(unsigned int, char*, unsigned int);
+		auto requestNext = (NextProcess*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess");
+		return RunVisibilityReuse(argv[1], requestNext, VRunVerb);
 	}
 	else if (strncmp(argv[1], "-file=", 6) == 0)
 	{

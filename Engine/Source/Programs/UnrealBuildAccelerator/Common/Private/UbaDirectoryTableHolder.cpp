@@ -146,6 +146,9 @@ namespace uba
 		StringKeyHasher hasher;
 		GetKeyAndFixedName2(fixedDirPath, hasher, ToView(dirPath), nullptr, nullptr);
 
+		if (IsInInvisibleFolder(fixedDirPath))
+			return true;
+
 		StringKey dirKey = ToStringKey(hasher);
 
 		auto& dirTable = m_directoryTable;
@@ -225,6 +228,8 @@ namespace uba
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedDirPath;
 		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
+		if (IsInInvisibleFolder(fixedDirPath))
+			return true;
 		if (ensureAncestors && !EnsurePath(fixedDirPath))
 			return false;
 		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, 0, 0, DefaultDirAttributes(), true, true))
@@ -420,10 +425,13 @@ namespace uba
 			return false;
 		}
 
+		if (!overlay.handle.IsValid())
+			return m_logger.Error(TC("Overlay buffer is too small (%llu bytes needed)"), totalSize);
+
 		u64 toCommit = newSize - overlay.committed;
 		u8* address = overlay.memory + overlay.committed;
 		if (!FileMapping_Commit2(m_logger, overlay.handle, overlay.committed, address, toCommit, false))
-			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
+			return m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		overlay.committed += u32(toCommit);
 		return true;
 	}
@@ -500,16 +508,30 @@ namespace uba
 		return WriteOverlayEntry(scope, dirKey, filePath, ToView(lastSlash+1), fileInfo, !m_runningRemote, {}, outOffset);
 	}
 
-	bool DirectoryTableHolder::RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath)
+	bool DirectoryTableHolder::RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath, bool isolateParent)
 	{
 		UBA_ASSERT(dirPath.Last() != PathSeparator);
-		if (!WriteOverlayDirInLookup(scope, dirPath.GetPath())) // Create parent dir without any roots
+		if (dirPath.IsEmpty() || (IsWindows && dirPath.count == 2 && dirPath[1] == ':'))
+			return WriteOverlayDirInLookup(scope, dirPath);
+		StringView parentPath = dirPath.GetPath();
+		u32 parentFlags = isolateParent ? (IsInInvisibleFolder(parentPath) ? OverlayParentInvisible : OverlayParentUnknown) : 0;
+		if (!WriteOverlayDirInLookup(scope, parentPath, parentFlags))
 			return false;
-		FileInformation fileInfo;
-		fileInfo.attributes = DefaultDirAttributes();
-		fileInfo.index = ++m_fileIndexCounter;
-		fileInfo.volumeSerialNumber = 1;
-		return WriteOverlayEntry(scope, dirPath, fileInfo); // Add non rooted dir
+		StringKey parentKey = CaseInsensitiveFs ? ToStringKeyLower(parentPath) : ToStringKey(parentPath);
+		auto& parent = scope.overlay.lookup.find(parentKey)->second;
+		StringView name = dirPath.GetFileName();
+		StringKey nameKey = CaseInsensitiveFs ? ToStringKeyLower(name) : ToStringKey(name);
+		auto& offset = parent.files[nameKey];
+		if (!offset)
+		{
+			FileInformation fileInfo;
+			fileInfo.attributes = DefaultDirAttributes();
+			fileInfo.index = ++m_fileIndexCounter;
+			fileInfo.volumeSerialNumber = 1;
+			if (!WriteOverlayEntry(scope, parentKey, parent, name, fileInfo, offset))
+				return false;
+		}
+		return WriteOverlayDirInLookup(scope, dirPath);
 	}
 
 	bool DirectoryTableHolder::PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const GetOverlayFileInformation& getFileInformation)
@@ -624,7 +646,7 @@ namespace uba
 		if (!EnsureOverlayMemory(overlay, written + 8))
 			return false;
 		BinaryWriter memWriter(overlay.memory, overlay.size, overlay.committed);
-		memWriter.Write7BitEncoded(written); // Storage size
+		memWriter.Write7BitEncoded(written | dir.flags); // Storage size and parent visibility
 		dir.offset = u32(memWriter.GetPosition()) + sizeof(StringKey);
 		outFileOffset = u32(memWriter.GetPosition()) + relativePosition;
 
@@ -633,29 +655,33 @@ namespace uba
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayDirInLookup(OverlayEditScope& scope, StringView dirPath)
+	bool DirectoryTableHolder::WriteOverlayDirInLookup(OverlayEditScope& scope, StringView dirPath, u32 flags)
 	{
 		auto& overlay = scope.overlay;
 		UBA_ASSERT(dirPath.Last() != PathSeparator);
 		StringKey dirKey = CaseInsensitiveFs ? ToStringKeyLower(dirPath) : ToStringKey(dirPath);
 		auto insres = overlay.lookup.try_emplace(dirKey);
-		if (!insres.second)
-			return true;
 		auto& dir = insres.first->second;
+		if (dir.offset && (flags || !dir.flags))
+			return true; // Don't downgrade an explicitly visible directory to a parent placeholder.
 		u8 temp[256];
 		BinaryWriter writer(temp, 0, sizeof(temp));
 		writer.WriteStringKey(dirKey);
-		writer.Write7BitEncoded(0); // Previous entry for same directory
-		writer.WriteFileAttributes(DefaultDirAttributes());
-		writer.WriteVolumeSerial(0);
-		writer.WriteFileIndex(++m_fileIndexCounter);
+		writer.Write7BitEncoded(dir.offset); // A promotion keeps the existing children.
+		if (!dir.offset)
+		{
+			writer.WriteFileAttributes(DefaultDirAttributes());
+			writer.WriteVolumeSerial(0);
+			writer.WriteFileIndex(++m_fileIndexCounter);
+		}
 		writer.Write7BitEncoded(0); // File count
 		u64 written = writer.GetPosition();
 		if (!EnsureOverlayMemory(overlay, written + 8))
 			return false;
 		BinaryWriter memWriter(overlay.memory, overlay.size, overlay.committed);
-		memWriter.Write7BitEncoded(writer.GetPosition()); // Storage size
+		memWriter.Write7BitEncoded(written | flags); // Storage size and parent visibility
 		dir.offset = u32(memWriter.GetPosition()) + sizeof(StringKey);
+		dir.flags = flags;
 		memWriter.WriteBytes(writer.GetData(), written);
 		overlay.size = u32(memWriter.GetPosition());
 		return true;
@@ -715,6 +741,9 @@ namespace uba
 		const tchar* lastSlash;
 		StringBuffer<> dirName;
 		if (!GetDirKey(dirKey, dirName, lastSlash, filePath))
+			return true;
+
+		if (IsInInvisibleFolder(filePath))
 			return true;
 
 		// Remote is not updating its own directory table
@@ -792,7 +821,7 @@ namespace uba
 
 		u64 fileIndex = InvalidValue;
 		u32 volumeSerial = 0;
-		bool isDirectory = false;
+		bool isDirectory = IsDirectory(attributes); // Re-derived below when the attributes are refreshed from disk
 
 		if (shouldWriteToDisk)
 		{
@@ -939,6 +968,9 @@ namespace uba
 		if (!GetDirKey(dirKey, dirName, lastSlash, filePath))
 			return false;
 
+		if (IsInInvisibleFolder(filePath))
+			return true;
+
 		UBA_ASSERT(!m_runningRemote);
 		UBA_ASSERT(!IsInTemp(filePath));
 
@@ -1028,6 +1060,15 @@ namespace uba
 
 	void DirectoryTableHolder::WriteDirectoryEntriesRecursive(DirTableOffset& outTableOffset, StringKey dirKey, StringView dirPath, StringKey tableOffsetIsFile)
 	{
+		// Nothing under an invisible folder is recorded, not even the folder itself, so no Directory is created for it
+		// either. An invalid offset is how a caller is told the directory is not in the table; a process which needs to
+		// see one of these folders is given it in its own overlay instead.
+		if (IsInInvisibleFolder(dirPath))
+		{
+			outTableOffset = {};
+			return;
+		}
+
 		auto& dirTable = m_directoryTable;
 
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
@@ -1182,7 +1223,7 @@ namespace uba
 
 		enum : u32 { NewFileFlag = 0x40000000 };
 
-		if (dirKey != m_directoryForcedEmpty)
+		if (dirKey != m_directoryForcedEmpty && !IsInInvisibleFolder(dirPath))
 		{
 			StringBuffer<4> realPath;
 			if constexpr (IsWindows)
@@ -1199,6 +1240,14 @@ namespace uba
 			bool res = TraverseDir(m_logger, dirPath,
 				[&](const DirectoryEntry& e)
 				{
+					// Only directory entries can be invisible roots. Avoid constructing full paths when the feature is unused.
+					if (!m_invisibleFolders.empty() && IsDirectory(e.attributes))
+					{
+						StringBuffer<> child;
+						child.Append(dirPath).EnsureEndsWithSlash().Append(e.name, e.nameLen);
+						if (IsInInvisibleFolder(child))
+							return;
+					}
 					StringBuffer<256> fileNameForHash;
 					fileNameForHash.Append(PathSeparator).Append(e.name, e.nameLen);
 					if (CaseInsensitiveFs)
@@ -1369,6 +1418,24 @@ namespace uba
 
 	bool DirectoryTableHolder::IsInTemp(StringView path)
 	{
+		return false;
+	}
+
+	bool DirectoryTableHolder::IsInInvisibleFolder(StringView path) const
+	{
+		// Paths can be unterminated prefix views. Match the folder itself as well as its descendants,
+		// but never a sibling whose name only starts with the same characters.
+		for (const TString& folder : m_invisibleFolders)
+		{
+			u64 folderLen = folder.size();
+			if (path.count == folderLen - 1)
+			{
+				if (Equals(path.data, folder.c_str(), path.count, CaseInsensitiveFs))
+					return true;
+			}
+			else if (path.count >= folderLen && Equals(path.data, folder.c_str(), folderLen, CaseInsensitiveFs))
+				return true;
+		}
 		return false;
 	}
 
@@ -1638,6 +1705,7 @@ namespace uba
 				DirectoryTable::Directory& d = ins.first->second;
 				d.latestOffset        = kv.second.latestOffset;
 				d.latestOverlayOffset = kv.second.latestOverlayOffset;
+				d.overlayFlags        = kv.second.overlayFlags;
 			}
 			mainStart    = prevTable->m_memorySize;
 			overlayStart = prevTable->m_overlaySize;
@@ -1652,7 +1720,7 @@ namespace uba
 			BinaryReader reader(mem, from, to);
 			while (reader.GetPosition() < to)
 			{
-				u64 storageSize = reader.Read7BitEncoded();
+				u64 storageSize = reader.Read7BitEncoded() & ~u64(OverlayParentFlags);
 				u64 dataStart = reader.GetPosition();
 				reader.ReadStringKey();
 				if (reader.Read7BitEncoded() == InvalidTableOffset)

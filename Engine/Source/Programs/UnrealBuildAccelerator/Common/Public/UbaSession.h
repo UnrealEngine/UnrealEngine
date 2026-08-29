@@ -121,6 +121,7 @@ namespace uba
 		bool PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle);
 
 		bool PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles);
+		bool PopulateOverlayDirs(DirectoryTableOverlay& overlay, StringView overlayDirs);
 
 		void FlushDeadProcesses(bool reapZombies);
 

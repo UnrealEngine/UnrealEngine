@@ -50,6 +50,9 @@ namespace uba
 	enum : u64 { InvalidTableOffset = 0 }; // Important that it is zero to compress enc7 as good as possible
 	enum : u32 { OverlayTableFlag = 0x10000000 };
 	enum : u32 { DirectoryEntryFlag = 0x80000000 };
+	enum : u32 { OverlayParentUnknown = 0x40000000 }; // Unqueried parent; a miss needs a main-table listing.
+	enum : u32 { OverlayParentInvisible = 0x80000000 }; // Other children remain invisible; no disk listing.
+	enum : u32 { OverlayParentFlags = OverlayParentUnknown | OverlayParentInvisible }; // Stored in overlay record sizes for parents that only hold explicit children.
 
 	struct DirTableSize { u32 main = 0; u32 overlay = 0; };
 	inline DirTableSize FromU64(u64 v) { return {u32(v), u32(v >> 32u)}; }
@@ -94,12 +97,14 @@ namespace uba
 		struct Directory
 		{
 			Directory(MemoryBlock& block) : files(block, block) {}
+			bool NeedsMainTable() const { return overlayFlags == OverlayParentUnknown && !latestOffset; }
 			u32 latestOffset = InvalidTableOffset;
 			u32 populatedOffset = InvalidTableOffset;
 			u32 latestOverlayOffset = InvalidTableOffset;
 			u32 populatedOverlayOffset = InvalidTableOffset;
 			EntryLookup files;
 			ReaderWriterLock lock;
+			u32 overlayFlags = 0;
 		};
 
 		using DirLookup = UnorderedMap<StringKey, Directory, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator, BucketAllocator, u32>;
@@ -195,9 +200,11 @@ namespace uba
 		if (!m_overlaySize)
 			return;
 
+		SCOPED_WRITE_LOCK(m_lookupLock, lookupLock);
 		for (auto i=m_lookup.begin(), e=m_lookup.end(); i!=e;)
 		{
 			auto& dir = i->second;
+			SCOPED_WRITE_LOCK(dir.lock, dirLock);
 
 			// Directory has no overlay
 			if (dir.latestOverlayOffset == InvalidTableOffset)
@@ -216,6 +223,7 @@ namespace uba
 
 			dir.latestOverlayOffset = InvalidTableOffset;
 			dir.populatedOverlayOffset = InvalidTableOffset;
+			dir.overlayFlags = 0;
 
 			// Let's force a repopulate 
 			dir.files.clear();
@@ -259,12 +267,16 @@ namespace uba
 				break;
 			UBA_ASSERTF(pos < to, TC("Should never read past size (pos: %llu, size: %u)"), pos, to);
 			u64 storageSize = reader.Read7BitEncoded();
+			u32 overlayFlags = u32(storageSize & OverlayParentFlags);
+			storageSize &= ~u64(OverlayParentFlags);
 			UBA_ASSERTF(pos + storageSize <= to, TC("Dirtable record overruns parse range (pos: %llu, storageSize: %llu, to: %u) - torn write?"), pos, storageSize, to);
 			StringKey dirKey = reader.ReadStringKey();
 			Directory& dir = m_lookup.try_emplace(dirKey, m_memoryBlock).first->second; // Note that this is allowed to overwrite
 			u32& tableOffset = isOverlayFlag ? dir.latestOverlayOffset : dir.latestOffset;
 			UBA_ASSERTF(!IsOverlayOffset(tableOffset) || IsOverlayOffset(isOverlayFlag), TC("Can't add non-overlay directory items after overlay items"));
 			tableOffset = u32(reader.GetPosition()) | isOverlayFlag;
+			if (isOverlayFlag)
+				dir.overlayFlags = overlayFlags;
 			reader.Skip(storageSize - sizeof(dirKey));
 		}
 	}
@@ -413,15 +425,11 @@ namespace uba
 		if (checkIfDir)
 		{
 			auto findIt = m_lookup.find(entryKey);
-			if (findIt != m_lookup.end())
+			DirTableOffset offset;
+			if (findIt != m_lookup.end() && GetLatestOffset(offset, findIt->second))
 			{
 				if (outTableOffset)
-				{
-					if (findIt->second.latestOverlayOffset)
-						outTableOffset->internal = u32(findIt->second.latestOverlayOffset) | DirectoryEntryFlag; // Use significant bit to say that this is a dir
-					else
-						outTableOffset->internal = u32(findIt->second.latestOffset) | DirectoryEntryFlag; // Use significant bit to say that this is a dir
-				}
+					*outTableOffset = offset;
 				return Exists_Yes;
 			}
 			startSkip = 1;
@@ -471,7 +479,7 @@ namespace uba
 				SCOPED_READ_LOCK(parentDir.lock, lock);
 				auto entryIt = parentDir.files.find(entryKey);
 				if (entryIt == parentDir.files.end())
-					return Exists_No;
+					return parentDir.NeedsMainTable() ? Exists_Maybe : Exists_No;
 				if (inAncestor)
 				{
 					BinaryReader reader(GetReader(entryIt->second.internal));
@@ -829,7 +837,7 @@ namespace uba
 
 	bool DirectoryTable::GetLatestOffset(DirTableOffset& out, const Directory& dir)
 	{
-		if (dir.latestOverlayOffset != InvalidTableOffset)
+		if (dir.latestOverlayOffset != InvalidTableOffset && !dir.overlayFlags)
 		{
 			out.internal = dir.latestOverlayOffset | DirectoryEntryFlag | OverlayTableFlag;
 			return true;

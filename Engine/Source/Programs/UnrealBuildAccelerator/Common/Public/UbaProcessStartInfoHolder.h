@@ -54,6 +54,9 @@ namespace uba
 
 			overlayFilesStr = si.overlayFiles;
 			overlayFiles = overlayFilesStr.c_str();
+
+			overlayDirsStr = si.overlayDirs;
+			overlayDirs = overlayDirsStr.c_str();
 		}
 
 		void Write(BinaryWriter& writer, const StringView& applicationOverride)
@@ -125,6 +128,8 @@ namespace uba
 			breadcrumbs = breadcrumbsStr.c_str();
 			overlayFilesStr = o.overlayFiles;
 			overlayFiles = overlayFilesStr.c_str();
+			overlayDirsStr = o.overlayDirs;
+			overlayDirs = overlayDirsStr.c_str();
 
 			weight = o.weight;
 			// Propagate the "already-expanded" flag so callers that copy an
@@ -146,6 +151,7 @@ namespace uba
 		TString logFileStr;
 		TString breadcrumbsStr;
 		TString overlayFilesStr;
+		TString overlayDirsStr;
 		float weight = 1.0f;
 
 		bool InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd);

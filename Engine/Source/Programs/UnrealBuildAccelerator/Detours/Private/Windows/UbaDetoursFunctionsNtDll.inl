@@ -1466,7 +1466,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
 		auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 		DirectoryTable::Directory& dir = insres.first->second;
-		if (insres.second)
+		if (insres.second || dir.NeedsMainTable())
 			if (dirTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
 				Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 		DirTableOffset parentDirTableOffset;
@@ -1587,7 +1587,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
 			auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 			DirectoryTable::Directory& dir = insres.first->second;
-			if (insres.second)
+			if (insres.second || dir.NeedsMainTable())
 			{
 				auto existsResult = dirTable.EntryExistsNoLock(hash.key, fileNameLower);
 				if (existsResult != DirectoryTable::Exists_No)

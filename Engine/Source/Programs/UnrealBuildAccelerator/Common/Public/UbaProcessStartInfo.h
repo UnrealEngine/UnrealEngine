@@ -45,6 +45,7 @@ namespace uba
 		void* userData = nullptr;				// User data provided to exit and predicted memory callbacks
 
 		const tchar* overlayFiles = TC("");   // Semi colon separated string containing paths to overlay files (files that are only visible to this process)
+		const tchar* overlayDirs = TC("");    // Semi colon separated string containing paths to directories that are only visible to this process. Neither their parents nor their contents are added
 
 		const ApplicationRules* rules = nullptr;// Internal use (for now)
 		int uiLanguage = 1033;					// Internal use

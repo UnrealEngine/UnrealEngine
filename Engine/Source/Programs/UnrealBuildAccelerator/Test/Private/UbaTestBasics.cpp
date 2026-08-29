@@ -20,6 +20,10 @@
 #include "UbaTimer.h"
 #include "UbaDirectoryIterator.h"
 
+#if !PLATFORM_WINDOWS
+#include <sys/mman.h>
+#endif
+
 UBA_DEFINE_TEST_GROUP(Basic, 10)
 
 #if 0 // PLATFORM_WINDOWS
@@ -205,6 +209,96 @@ namespace uba
 		CHECK_TRUEF(FixPath2(TC("..@/Foo"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
 		UBA_TEST_CHECK(Contains(buffer, TC("..")), "Should contain ..");
 
+		return true;
+	}
+
+	UBA_TEST(Basic, AbsolutePaths)
+	{
+		CHECK_TRUE(!IsAbsolutePath((const tchar*)nullptr));
+		for (StringView path : { TCV(""), TCV("a"), TCV("relative/file"), TCV("."), TCV(".."), TCV("C:"), TCV("C:relative") })
+		{
+			CHECK_TRUE(!IsAbsolutePath(path));
+			CHECK_TRUE(!IsAbsolutePath(path.data));
+		}
+		if constexpr (IsWindows)
+		{
+			for (StringView path : { TCV("C:/"), TCV("C:\\folder"), TCV("\\\\server\\share"), TCV("\\\\?\\C:\\folder") })
+			{
+				CHECK_TRUE(IsAbsolutePath(path));
+				CHECK_TRUE(IsAbsolutePath(path.data));
+			}
+			CHECK_TRUE(!IsAbsolutePath(TCV("\\")));
+			CHECK_TRUE(!IsAbsolutePath(TCV("\\\\")));
+			CHECK_TRUE(!IsAbsolutePath(TCV("/folder")));
+		}
+		else
+		{
+			CHECK_TRUE(IsAbsolutePath(TCV("/")));
+			CHECK_TRUE(IsAbsolutePath(TCV("/folder/file")));
+			CHECK_TRUE(!IsAbsolutePath(TCV("C:/folder")));
+		}
+		return true;
+	}
+
+	UBA_TEST(Basic, BoundedPaths)
+	{
+		constexpr u32 pageSize = 4096;
+		#if PLATFORM_WINDOWS
+		u8* pages = (u8*)VirtualAlloc(nullptr, 2 * pageSize, MEM_RESERVE, PAGE_NOACCESS);
+		CHECK_TRUE(pages);
+		auto free = MakeGuard([&]() { VirtualFree(pages, 0, MEM_RELEASE); });
+		CHECK_TRUE(VirtualAlloc(pages, pageSize, MEM_COMMIT, PAGE_READWRITE));
+		#else
+		u8* pages = (u8*)mmap(nullptr, 2 * pageSize, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		CHECK_TRUE(pages != MAP_FAILED);
+		auto free = MakeGuard([&]() { munmap(pages, 2 * pageSize); });
+		CHECK_TRUE(mprotect(pages, pageSize, PROT_READ | PROT_WRITE) == 0);
+		#endif
+		auto Bounded = [&](StringView path)
+		{
+			tchar* input = (tchar*)(pages + pageSize) - path.count; // The next character is inaccessible.
+			memcpy(input, path.data, path.count * sizeof(tchar));
+			return StringView(input, path.count);
+		};
+		for (StringView path : { TCV(""), TCV("a"), TCV("C"), TCV("C:"), TCV("C:/"), TCV("C:relative"), TCV("\\"), TCV("\\\\"), TCV("\\\\s"), TCV("/") })
+		{
+			StringView bounded = Bounded(path);
+			CHECK_TRUE(IsAbsolutePath(bounded) == IsAbsolutePath(path.data));
+			CHECK_TRUE(IsUncPath(bounded) == IsUncPath(path.data));
+		}
+		StringView workingDir = IsWindows ? TCV("C:\\base\\") : TCV("/base/");
+		struct PathCase { StringView input; StringView expected; };
+		PathCase cases[] = {
+			{ TCV("file"), IsWindows ? TCV("C:\\base\\file") : TCV("/base/file") },
+			{ TCV("folder/./child/../file"), IsWindows ? TCV("C:\\base\\folder\\file") : TCV("/base/folder/file") },
+			{ IsWindows ? TCV("C:/folder/../file") : TCV("///folder/../file"), IsWindows ? TCV("C:\\file") : TCV("/file") },
+			{ IsWindows ? TCV("\"C:/folder/file\"") : TCV("\"/folder/file\""), IsWindows ? TCV("C:\\folder\\file") : TCV("/folder/file") },
+			{ IsWindows ? TCV("C:/") : TCV("/"), IsWindows ? TCV("C:\\") : TCV("/") },
+			{ IsWindows ? TCV("\\\\server\\share\\file") : TCV("/server/share/file"), IsWindows ? TCV("\\\\server\\share\\file") : TCV("/server/share/file") },
+			{ IsWindows ? TCV("\\??\\C:\\folder\\file") : TCV("/folder/file"), IsWindows ? TCV("C:\\folder\\file") : TCV("/folder/file") },
+		};
+		for (auto& test : cases)
+		{
+			StringBuffer<> out;
+			CHECK_TRUE(FixPath(out, Bounded(test.input), workingDir));
+			CHECK_TRUE(out.Equals(test.expected));
+			CHECK_TRUE(out.count == test.expected.count);
+			CHECK_TRUE(out.data[out.count] == 0);
+			out.Clear().Append(TCV("prefix:"));
+			CHECK_TRUE(FixPath(out, Bounded(test.input), workingDir));
+			StringBuffer<> expected(TCV("prefix:"));
+			expected.Append(test.expected);
+			CHECK_TRUE(out.Equals(expected));
+		}
+		#if !PLATFORM_WINDOWS
+		{
+			StringBuffer<> out;
+			CHECK_TRUE(FixPath(out, Bounded(TCV("~/file")), workingDir));
+			StringBuffer<> expected(ToView(getenv("HOME")));
+			expected.EnsureEndsWithSlash().Append(TCV("file"));
+			CHECK_TRUE(out.Equals(expected));
+		}
+		#endif
 		return true;
 	}
 

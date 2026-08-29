@@ -20,7 +20,7 @@ namespace uba
 		u8* memory = nullptr;
 		u32 committed = 0;
 		u32 size = 0;
-		struct Dir { u32 offset = 0; UnorderedMap<StringKey, u32> files; };
+		struct Dir { u32 offset = 0; u32 flags = 0; UnorderedMap<StringKey, u32> files; };
 		UnorderedMap<StringKey, Dir> lookup;
 		Vector<StringKey> roots;
 	};
@@ -63,7 +63,7 @@ namespace uba
 
 		bool RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr);
 		bool RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, DirTableOffset* outOffset = nullptr);
-		bool RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath); // Will not register parent dirs recursively
+		bool RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath, bool isolateParent = false); // Will not register parent dirs recursively
 
 		using GetOverlayFileInformation = Function<bool(FileInformation& out, StringKey, StringView)>;
 		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const GetOverlayFileInformation& getFileInformation = {});
@@ -72,7 +72,7 @@ namespace uba
 		bool WriteOverlayEntry(OverlayEditScope& scope, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr);
 		bool WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr);
 		bool WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent = {});
-		bool WriteOverlayDirInLookup(OverlayEditScope& scope, StringView tempDir);
+		bool WriteOverlayDirInLookup(OverlayEditScope& scope, StringView dirPath, u32 flags = 0);
 		bool WriteOverlayDirectoryEntriesRecursive(OverlayEditScope& scope, StringKey filePathKey, StringView filePath);
 
 		bool RegisterCreateFileForWrite(StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, bool registerRealFile, bool invalidateStorage);
@@ -85,6 +85,7 @@ namespace uba
 		void EnsureDirectoryTableMemory(u64 neededSize);
 
 		virtual bool IsInTemp(StringView path);
+		bool IsInInvisibleFolder(StringView path) const; // Contents are never read, so the directory is left unpopulated rather than enumerated from disk
 		virtual void FileEntryAdded(StringKey filePathKey, u64 lastWritten, u64 size);
 		virtual bool ShouldWriteToDisk(StringView filePath);
 		virtual void InvalidateCachedFileInfo(const StringKey& filePathKey);
@@ -106,6 +107,7 @@ namespace uba
 		u64 m_directoryTableMemCommitted = 0;
 		DirectoryTable m_directoryTable;
 		StringKey m_directoryForcedEmpty;
+		Vector<TString> m_invisibleFolders;
 		VolumeCache m_volumeCache;
 
 		#if UBA_DEBUG_LOGGER

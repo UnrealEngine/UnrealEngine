@@ -304,10 +304,13 @@ namespace uba
 		else if (!m_shared.overlay.handle.IsValid())
 			m_session.CreateOverlay(m_shared.overlay);
 
-		if (!m_startInfo.overlayFilesStr.empty())
+		if (!m_startInfo.overlayFilesStr.empty() || !m_startInfo.overlayDirsStr.empty())
 		{
 			UBA_ASSERT(!m_parentProcess);
-			if (!m_session.PopulateOverlayFiles(m_shared.overlay, m_startInfo.overlayFilesStr))
+			bool populated = m_startInfo.overlayFilesStr.empty() || m_session.PopulateOverlayFiles(m_shared.overlay, m_startInfo.overlayFilesStr);
+			if (populated && !m_startInfo.overlayDirsStr.empty())
+				populated = m_session.PopulateOverlayDirs(m_shared.overlay, m_startInfo.overlayDirsStr);
+			if (!populated)
 			{
 				m_session.DestroyOverlay(m_shared.overlay);
 				m_exitCode = 44325;
@@ -2009,14 +2012,14 @@ namespace uba
 
 			for (auto& removedDir : m_shared.removedDirectories)
 			{
-				if (ToView(removedDir).StartsWith(m_shared.m_tempPath))
+				if (ToView(removedDir).StartsWith(m_shared.m_tempPath) || m_session.IsInInvisibleFolder(ToView(removedDir)))
 					continue;
 				m_session.RegisterDeleteFile(StringKeyZero, removedDir);
 			}
 
 			for (auto& createdDir : m_shared.createdDirectories)
 			{
-				if (ToView(createdDir).StartsWith(m_shared.m_tempPath))
+				if (ToView(createdDir).StartsWith(m_shared.m_tempPath) || m_session.IsInInvisibleFolder(ToView(createdDir)))
 					continue;
 				if (rules.IsThrowAway(ToView(createdDir), true))
 					continue;
@@ -2033,13 +2036,17 @@ namespace uba
 			{
 				UBA_ASSERT(move.second.name.empty());
 				auto& toFile = move.first;
-				if (!ToView(toFile).StartsWith(m_shared.m_tempPath))
-					m_session.RegisterCreateFileForWrite(StringKeyZero, toFile, 0, 0, DefaultAttributes(), true, true);
+				if (ToView(toFile).StartsWith(m_shared.m_tempPath) || m_session.IsInInvisibleFolder(ToView(toFile)))
+					continue;
+				m_session.RegisterCreateFileForWrite(StringKeyZero, toFile, 0, 0, DefaultAttributes(), true, true);
 			}
 			for (auto& deletedFile : m_shared.deletedFiles)
-				if (!ToView(deletedFile).StartsWith(m_shared.m_tempPath))
-					m_session.RegisterDeleteFile(StringKeyZero, deletedFile);
-
+			{
+				if (ToView(deletedFile).StartsWith(m_shared.m_tempPath) || m_session.IsInInvisibleFolder(ToView(deletedFile)))
+					continue;
+				m_session.RegisterDeleteFile(StringKeyZero, deletedFile);
+			}
+			
 			#if !PLATFORM_WINDOWS
 			for (auto& symlink : m_shared.symlinks)
 				if (!ToView(symlink.first).StartsWith(m_shared.m_tempPath))
@@ -2073,7 +2080,7 @@ namespace uba
 			StringView file(kv.second.name);
 			if (file.StartsWith(m_shared.m_tempPath) && !rules.KeepTempOutputFile(file))
 				continue;
-			if (rules.IsInvisible(file))
+			if (rules.IsInvisible(file) || m_session.IsInInvisibleFolder(file))
 				continue;
 			if (rules.IsThrowAway(file, m_runningRemote))
 				continue;

@@ -23,6 +23,7 @@ namespace uba
 	class LoggerWithWriter;
 	class ProcessHandle;
 	class SessionServer;
+	class Config;
 	struct ProcessStartInfo;
 
 	bool CreateTestFile(Logger& logger, StringView testRootDir, StringView fileName, StringView content, u32 attributes = DefaultAttributes());
@@ -34,7 +35,9 @@ namespace uba
 	using RunProcessFunction = Function<ProcessHandle(ProcessStartInfo&)>;
 	using TestSessionFunction = Function<bool(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)>;
 	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, uintptr_t extraData = 0, bool enableDetour = true);
+	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const Config& config, const TestSessionFunction& testFunc, uintptr_t extraData = 0, bool enableDetour = true);
 	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll = true, bool serverShouldListen = true);
+	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const Config& config, const TestSessionFunction& testFunc, uintptr_t extraData = 0, bool deleteAll = true, bool serverShouldListen = true);
 	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out);
 	const tchar* GetSystemApplication();
 	const tchar* GetSystemArguments();

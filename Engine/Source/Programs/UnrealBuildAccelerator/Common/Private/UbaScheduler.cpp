@@ -2118,14 +2118,21 @@ namespace uba
 			outNextProcess.logFile = logFile;
 			outNextProcess.breadcrumbs = si.breadcrumbs;
 
-			if (*si.overlayFiles)
+			if (*si.overlayFiles || *si.overlayDirs)
 			{
 				outNextProcess.overlayFiles.resize(16*1024);
 				DirectoryTableOverlay overlay;
 				overlay.committed = u32(outNextProcess.overlayFiles.size());
 				overlay.memory = outNextProcess.overlayFiles.data();
-				if (!m_session.PopulateOverlayFiles(overlay, si.overlayFilesStr))
-					m_session.GetLogger().Error(TC("Failed to populate overlay for next process (%s) — overlay files: %s"), si.GetDescription(), si.overlayFilesStr.c_str());
+				if (!m_session.PopulateOverlayFiles(overlay, si.overlayFilesStr) || !m_session.PopulateOverlayDirs(overlay, si.overlayDirsStr))
+				{
+					ProcessHandle failed(new SkippedProcess(si, 44325)); // Same failure code as initial overlay population
+					ExitProcess(*ei, *failed.m_process, 44325, false, forReuse);
+					ei->startInfo = nullptr;
+					ei->processIndex = ~0u;
+					outNextProcess.overlayFiles.clear();
+					continue;
+				}
 				outNextProcess.overlayFiles.resize(overlay.size);
 			}
 

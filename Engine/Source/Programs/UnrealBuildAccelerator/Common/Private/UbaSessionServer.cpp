@@ -1813,7 +1813,7 @@ namespace uba
 		}
 		else
 		{
-			if (!rules.IsInvisible(destination))
+			if (!rules.IsInvisible(destination) && !IsInInvisibleFolder(destination))
 				if (!m_storage.FakeCopy(casKey, destination.data, 0, 0, file.attributes))
 					return m_logger.Error(TC("Failed to fake copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, startInfo.GetDescription());
 
@@ -1828,7 +1828,7 @@ namespace uba
 			m_receivedFiles.try_emplace(file.destinationKey, casKey);
 		}
 
-		if (!rules.IsInvisible(destination))
+		if (!rules.IsInvisible(destination) && !IsInInvisibleFolder(destination))
 		{
 			bool invalidateStorage = false; // No need, already handled in m_storage.CopyOrLink
 			RegisterCreateFileForWrite(StringKeyZero, destination, 0, 0, file.attributes, shouldWriteToDisk, invalidateStorage);
@@ -1962,7 +1962,7 @@ namespace uba
 		reader.ReadString(toName);
 		bool result = uba::CopyFileW(fromName.data, toName.data, false);
 		u32 errorCode = GetLastError();
-		if (result)
+		if (result && !IsInInvisibleFolder(toName))
 			RegisterCreateFileForWrite(toNameKey, toName, 0, 0, 0, true, true);
 		writer.WriteU32(errorCode);
 		return true;
@@ -1995,7 +1995,7 @@ namespace uba
 		StringBuffer<> createdDir;
 		reader.ReadString(createdDir);
 		bool res = uba::CreateDirectoryW(createdDir.data);
-		if (res)
+		if (res && !IsInInvisibleFolder(createdDir))
 		{
 			StringKey createdDirKey = CaseInsensitiveFs ? ToStringKeyLower(createdDir) : ToStringKey(createdDir);
 			StringKey dirKey;
@@ -2038,8 +2038,10 @@ namespace uba
 		{
 			StringKey fromPathKey = CaseInsensitiveFs ? ToStringKeyLower(fromPath) : ToStringKey(fromPath);
 			StringKey toPathKey = CaseInsensitiveFs ? ToStringKeyLower(toPath) : ToStringKey(toPath);
-			RegisterDeleteFile(fromPathKey, fromPath);
-			RegisterCreateFileForWrite(toPathKey, toPath, 0, 0, 0, true, true);
+			if (!IsInInvisibleFolder(fromPath))
+				RegisterDeleteFile(fromPathKey, fromPath);
+			if (!IsInInvisibleFolder(toPath))
+				RegisterCreateFileForWrite(toPathKey, toPath, 0, 0, 0, true, true);
 		}
 		else
 			m_logger.Error(TC("Failed to move file from %s to %s"), fromPath.data, toPath.data);
@@ -2250,18 +2252,23 @@ namespace uba
 				#endif
 			}
 
+			u64 processStart = writer.GetPosition();
 			writer.WriteU32(process->m_processId);
 			startInfo.Write(writer, applicationOverride);
 
-			if (!startInfo.overlayFilesStr.empty())
+			if (!startInfo.overlayFilesStr.empty() || !startInfo.overlayDirsStr.empty())
 			{
 				Vector<u8> data;
 				data.resize(16*1024);
 				DirectoryTableOverlay overlay;
 				overlay.committed = u32(data.size());
 				overlay.memory = data.data();
-				if (!PopulateOverlayFiles(overlay, startInfo.overlayFilesStr))
-					m_logger.Error(TC("Failed to populate overlay for process %u (%s) — overlay files: %s"), process->m_processId, startInfo.application, startInfo.overlayFilesStr.c_str());
+				if (!PopulateOverlayFiles(overlay, startInfo.overlayFilesStr) || !PopulateOverlayDirs(overlay, startInfo.overlayDirsStr) || overlay.size + 64ull > writer.GetCapacityLeft()) // Leave room for the response trailer
+				{
+					writer.Reset(writer.GetData(), processStart, writer.GetPosition() + writer.GetCapacityLeft());
+					returnProcess(); // Let the caller retry locally instead of sending a partial overlay or overflowing the response.
+					break;
+				}
 				writer.Write7BitEncoded(overlay.size);
 				writer.WriteBytes(data.data(), overlay.size);
 			}

@@ -7,6 +7,7 @@
 #include <wchar.h> 
 #include <stdarg.h>
 #include <time.h>
+#include "../UbaTestAppVisibility.h"
 
 int LogError(const wchar_t* format, ...)
 {
@@ -485,6 +486,10 @@ int wmain(int argc, wchar_t* argv[])
 				return LogError(L"Child process could not get attributes of FileWF");
 			if (GetFileAttributes(L"FileW") != INVALID_FILE_ATTRIBUTES)
 				return LogError(L"Child process found FileW which should not exist anymore");
+		}
+		else if (wcsncmp(arg, L"-visibilityReuse=", 17) == 0)
+		{
+			return RunVisibilityReuse(arg, requestNextProcess, VRunVerb);
 		}
 		else if (wcscmp(arg, L"-reuse") == 0)
 		{

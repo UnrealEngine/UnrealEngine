@@ -176,7 +176,7 @@ namespace uba
 				SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
 				auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 				DirectoryTable::Directory& dir = insres.first->second;
-				if (insres.second)
+				if (insres.second || dir.NeedsMainTable())
 					if (dirTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
 						Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 				DirTableOffset dirTableOffset2;
@@ -517,7 +517,7 @@ namespace uba
 			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
 			auto dirInsres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 			DirectoryTable::Directory& dir = dirInsres.first->second;
-			if (dirInsres.second)
+			if (dirInsres.second || dir.NeedsMainTable())
 				if (dirTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
 					Rpc_UpdateDirectory(hash.key, prep.fileName.data, prep.fileName.count, false);
 			dirTable.PopulateDirectory(hash.open, dir);
@@ -884,7 +884,7 @@ namespace uba
 			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
 			auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 			DirectoryTable::Directory& dir = insres.first->second;
-			if (insres.second)
+			if (insres.second || dir.NeedsMainTable())
 				if (dirTable.EntryExistsNoLock(hash.key, fixedPath) != DirectoryTable::Exists_No)
 					Rpc_UpdateDirectory(hash.key, fixedPath.data, fixedPath.count, false);
 			lookLock.Leave();

@@ -1618,17 +1618,16 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 	SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
 	auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 	DirectoryTable::Directory& dir = insres.first->second;
-	if (insres.second)
+	if (insres.second || dir.NeedsMainTable())
 	{
 		CHECK_PATH(StringView(buf, bufChars));
 		if (dirTable.EntryExistsNoLock(hash.key, StringView(buf, bufChars)) != DirectoryTable::Exists_No)
 			Rpc_UpdateDirectory(hash.key, buf, bufChars, false);
 	}
 	bool exists = false;
-	if (dir.latestOffset != InvalidTableOffset || dir.latestOverlayOffset != InvalidTableOffset)
+	DirTableOffset entryOffset;
+	if (dirTable.GetLatestOffset(entryOffset, dir))
 	{
-		DirTableOffset entryOffset;
-		dirTable.GetLatestOffset(entryOffset, dir);
 		DirectoryTable::EntryInformation entryInfo;
 		dirTable.GetEntryInformation(entryInfo, entryOffset);
 		exists = entryInfo.attributes != 0;

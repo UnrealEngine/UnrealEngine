@@ -13,18 +13,19 @@ namespace uba
 	#endif
 
 	inline bool IsUncPath(const tchar* path) { return IsWindows ? (path[0] == '\\' && path[1] == '\\') : false; }
-	inline bool IsUncPath(StringView path) { return IsUncPath(path.data); }
+	inline bool IsUncPath(StringView path) { return path.count >= 2 && IsUncPath(path.data); }
 
 	inline bool FixPath2(const tchar* fileName, u32 fileNameLen, const tchar* workingDir, u64 workingDirCharLen, tchar* buffer, u64 bufferCharCapacity, u32* outBufferCharLen)
 	{
-		buffer[1] = 0;
 		UBA_ASSERT(fileName);
 		UBA_ASSERTF(workingDir == nullptr || !*workingDir || workingDir[workingDirCharLen-1] == PathSeparator, TC("WorkingDir needs to end with path separator"));
-
-#if PLATFORM_WINDOWS
-
 		if (fileNameLen == ~0u)
 			fileNameLen = TStrlen(fileName);
+		if (!fileNameLen || bufferCharCapacity < 2)
+			return false;
+		buffer[1] = 0;
+
+#if PLATFORM_WINDOWS
 
 		const tchar* read = fileName;
 		tchar* write = buffer;
@@ -39,6 +40,8 @@ namespace uba
 		{
 			++read;
 			--fileNameLen;
+			if (!fileNameLen)
+				return false;
 		}
 
 		StringBuffer<1024> fullName;
@@ -79,13 +82,13 @@ namespace uba
 		if (read[0] == '\\')
 		{
 			const tchar* prevRead = read;
-			if (read[1] == '\\')
+			if (fileNameLen >= 2 && read[1] == '\\')
 			{
-				if (read[2] == '?' && read[3] == '\\')
+				if (fileNameLen >= 4 && read[2] == '?' && read[3] == '\\')
 					read += 4;
-				else if (read[2] == '.' && read[3] == '\\')
+				else if (fileNameLen >= 4 && read[2] == '.' && read[3] == '\\')
 				{
-					if (read[5] != ':') // Non volume path.. keep prefix
+					if (fileNameLen < 6 || read[5] != ':') // Non volume path.. keep prefix
 					{
 						UBA_ASSERT(false);
 						*write++ = '\\';
@@ -96,16 +99,18 @@ namespace uba
 					read += 4;
 				}
 			}
-			else if (read[1] == '?' && read[2] == '?' && read[3] == '\\')
+			else if (fileNameLen >= 4 && read[1] == '?' && read[2] == '?' && read[3] == '\\')
 			{
 				read += 4;
-				if (read[0] == 'U' && read[1] == 'N' && read[2] == 'C')
+				if (fileNameLen >= 7 && read[0] == 'U' && read[1] == 'N' && read[2] == 'C')
 				{
 					*write++ = '\\';
 					read += 3;
 				}
 			}
 			fileNameLen -= u32(read - prevRead);
+			if (!fileNameLen)
+				return false;
 		}
 
 		bool isAbsolute = false;
@@ -282,14 +287,20 @@ namespace uba
 		return true;
 #else
 		if (fileName[0] == '\"')
+		{
 			++fileName;
+			--fileNameLen;
+			if (!fileNameLen)
+				return false;
+		}
 
 		StringBuffer<MaxPath> tmp;
 		if (fileName[0] == '~')
 		{
 			const char* homeDir = getenv("HOME");
-			tmp.Append(homeDir).EnsureEndsWithSlash().Append(fileName + 1);
+			tmp.Append(homeDir).EnsureEndsWithSlash().Append(fileName + 1, fileNameLen - 1);
 			fileName = tmp.data;
+			fileNameLen = tmp.count;
 		}
 
 		u64 memPos = 0;
@@ -302,10 +313,13 @@ namespace uba
 		}
 		else
 		{
-			while (fileName[1] == '/')
+			while (fileNameLen > 1 && fileName[1] == '/')
+			{
 				++fileName;
+				--fileNameLen;
+			}
 		}
-		u64 len = strlen(fileName);
+		u64 len = fileNameLen;
 		UBA_ASSERTF(memPos + len + 1 <= bufferCharCapacity, TC("Buffer overflow (Capacity %llu, memPos %llu, len %llu) fixing path %s"), bufferCharCapacity, memPos, len, fileName);
 		memcpy(buffer + memPos, fileName, len);
 		memPos += len;
@@ -400,7 +414,7 @@ namespace uba
 		if (!path)
 			return false;
 		if constexpr (IsWindows)
-			return (path[0] && path[1] == ':') || IsUncPath(path);
+			return (path[0] && path[1] == ':' && (path[2] == '/' || path[2] == '\\')) || (IsUncPath(path) && path[2]);
 		else
 			return path[0] == '/';
 	}
@@ -410,7 +424,7 @@ namespace uba
 		if (!path.count)
 			return false;
 		if constexpr (IsWindows)
-			return (path[0] && path[1] == ':') || IsUncPath(path);
+			return path.count >= 3 && ((path[0] && path[1] == ':' && (path[2] == '/' || path[2] == '\\')) || IsUncPath(path));
 		else
 			return path[0] == '/';
 	}

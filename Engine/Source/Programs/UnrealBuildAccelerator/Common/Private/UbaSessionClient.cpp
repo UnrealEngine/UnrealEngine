@@ -2747,8 +2747,8 @@ namespace uba
 			}
 		}
 
-		UBA_ASSERTF(exists != DirectoryTable::Exists_Maybe, TC("This should not happen. Asking for directory %s"), dirName.data);
-
+		// Unresolved means the directory is not in the table and no listing can settle it, which is the answer for a
+		// directory the session was told to keep out of the table. Treated the same as a definite no.
 		if (exists != DirectoryTable::Exists_Yes)
 			return false;
 

@@ -236,6 +236,7 @@ namespace uba
 		table.GetValueAsString(traceChannelName, TC("TraceChannel"));
 		table.GetValueAsString(traceOutputFile, TC("TraceOutputFile"));
 		table.GetValueAsString(extraInfo, TC("ExtraInfo"));
+		table.GetValueAsString(invisibleFolders, TC("InvisibleFolders"));
 		table.GetValueAsBool(logToFile, TC("LogToFile"));
 		table.GetValueAsBool(useUniqueId, TC("UseUniqueId"));
 		table.GetValueAsBool(allowCustomAllocator, TC("AllowCustomAllocator"));
@@ -487,7 +488,7 @@ namespace uba
 				// Free up unused memory since we're keeping it around
 				m_sharedMemory.TrimMemory(memoryHandle, file.memoryWritten);
 
-				bool isInvisible = rules.IsInvisible(file.name);
+				bool isInvisible = rules.IsInvisible(file.name) || IsInInvisibleFolder(file.name);
 
 				entry.handled = true;
 				entry.memoryHandle = memoryHandle;
@@ -553,7 +554,8 @@ namespace uba
 		if (shouldWriteToDisk)
 		{
 			TraceWrittenFile(process.m_id, file.name, writtenSize);
-			RegisterCreateFileForWrite(StringKeyZero, file.name, writtenSize, file.lastWriteTime, file.attributes, false, true);
+			if (!IsInInvisibleFolder(file.name))
+				RegisterCreateFileForWrite(StringKeyZero, file.name, writtenSize, file.lastWriteTime, file.attributes, false, true);
 		}
 
 		#if UBA_DEBUG_TRACK_WRITES
@@ -1197,6 +1199,38 @@ namespace uba
 		return true;
 	}
 
+	bool Session::PopulateOverlayDirs(DirectoryTableOverlay& overlay, StringView overlayDirs)
+	{
+		OverlayEditScope scope(overlay);
+		const tchar* it = overlayDirs.data;
+		const tchar* end = it + overlayDirs.count;
+		while (it != end)
+		{
+			const tchar* separator = it;
+			while (separator != end && *separator != ';')
+				++separator;
+			StringView entry(it, u32(separator - it));
+			if (!entry.IsEmpty())
+			{
+				StringBuffer<> dir;
+				if (!IsAbsolutePath(entry) || entry.count >= dir.capacity || !FixPath(dir, entry, {}))
+					return m_logger.Error(TC("PopulateOverlayDirs: invalid absolute path %.*s"), entry.count, entry.data);
+				StringView dirView = ToView(dir);
+				if (dirView.count && dirView.Last() == PathSeparator)
+					dirView = dirView.RemoveSuffix(1); // The POSIX root is keyed by the empty path
+				// Only this directory is made visible, not its parents or its contents, which is all an existence check
+				// on it needs. Keeping it in the overlay means it lives and dies with the process rather than growing
+				// the session's directory table.
+				if (!RegisterNonRootedDir(scope, dirView, true))
+					return m_logger.Error(TC("PopulateOverlayDirs: failed to register %.*s"), dirView.count, dirView.data);
+			}
+			if (separator == end)
+				break;
+			it = separator + 1;
+		}
+		return true;
+	}
+
 	RootsHandle Session::RegisterRoots(const void* rootsData, uba::u64 rootsDataSize)
 	{
 		CasKey key = ToCasKey(CasKeyHasher().Update(rootsData, rootsDataSize), false);
@@ -1567,6 +1601,34 @@ namespace uba
 
 		if (info.treatTempDirAsEmpty)
 			SetTreatTempDirAsEmpty();
+
+		if (info.invisibleFolders)
+		{
+			// Matched by prefix against written files, so each folder needs the same normalization those paths get.
+			StringBuffer<> folder;
+			const tchar* it = info.invisibleFolders;
+			while (*it)
+			{
+				const tchar* separator = TStrchr(it, ';');
+				StringView entry(it, u32(separator ? separator - it : TStrlen(it)));
+				if (!entry.IsEmpty())
+				{
+					folder.Clear();
+					if (IsAbsolutePath(entry) && entry.count < folder.capacity && FixPath(folder, entry, {}))
+					{
+						if (CaseInsensitiveFs)
+							folder.MakeLower();
+						folder.EnsureEndsWithSlash();
+						m_invisibleFolders.push_back(folder.ToString());
+					}
+					else
+						m_logger.Warning(TC("Ignoring invalid absolute path in InvisibleFolders: %.*s"), entry.count, entry.data);
+				}
+				if (!separator)
+					break;
+				it = separator + 1;
+			}
+		}
 
 		if (info.traceOutputFile)
 			m_traceOutputFile = info.traceOutputFile;
