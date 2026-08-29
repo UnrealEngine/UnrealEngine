@@ -1835,9 +1835,12 @@ namespace UnrealToolbox
 
 		void UpdateMarketplaceDeployment(Item item, MarketplaceToolDeployment deployment, bool isAutomaticUpdate = false)
 		{
-			if (!TryBeginMsiLifecycleOperation(item))
+			lock (_workerThreadLockObject)
 			{
-				return;
+				if ((!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || !TryBeginMsiLifecycleOperation(item))
+				{
+					return;
+				}
 			}
 			if (deployment.IsCached)
 			{
@@ -1860,6 +1863,10 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
+				if (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item))
+				{
+					return;
+				}
 				if (isAutomaticUpdate
 					&& lastDeploymentTask != null
 					&& !lastDeploymentTask.IsCompleted
@@ -1870,19 +1877,41 @@ namespace UnrealToolbox
 
 				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
 				item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedToolsRoot, usesCustomManagedRoot, ctx), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
+				UpdateStateAndNotify(item, state => state with
+				{
+					Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),
+					LifecycleError = null,
+				});
 			}
+		}
+
+		// Caller holds the worker lock so queued work is visible before another request is admitted.
+		static bool ShouldIgnoreManualDeployment(Item item)
+		{
+			DeploymentTask? task = item._deploymentTask;
+			// A terminal failure is retryable even while its task finishes persisting the result.
+			return task != null && !task.IsCompleted && item._state.Pending?.Failed != true;
 		}
 
 		void QueueMarketplaceDeployment(Item item, ManagedToolInstallRequest? request, TaskCompletionSource? queueCompletion = null)
 		{
 			try
 			{
-				ItemState state = GetItemStateSnapshot(item);
-				if (IsMsiLifecycleBlocked(state))
+				ItemState state;
+				lock (_workerThreadLockObject)
 				{
-					SetMsiLifecycleBlocked(item, state.LifecycleError ?? "MSI lifecycle recovery is required.");
-					queueCompletion?.TrySetResult();
-					return;
+					if (ShouldIgnoreManualDeployment(item))
+					{
+						queueCompletion?.TrySetResult();
+						return;
+					}
+					state = item._state;
+					if (IsMsiLifecycleBlocked(state))
+					{
+						SetMsiLifecycleBlocked(item, state.LifecycleError ?? "MSI lifecycle recovery is required.");
+						queueCompletion?.TrySetResult();
+						return;
+					}
 				}
 				MarketplaceToolDeployment? deployment = state.LatestMarketplace;
 				if (deployment == null)
@@ -1931,22 +1960,26 @@ namespace UnrealToolbox
 				}
 				bool usesCustomManagedRoot = !ManagedToolStorage.IsSamePath(normalizedRoot, _toolsDir.FullName);
 				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
-				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo);
-				ItemState previousState = UpdateStateAndNotify(item, currentState => currentState with
-				{
-					ManagedToolsRoot = normalizedRoot,
-					Pending = pending,
-					LifecycleError = null,
-				});
-
 				lock (_workerThreadLockObject)
 				{
+					if (ShouldIgnoreManualDeployment(item))
+					{
+						queueCompletion?.TrySetResult();
+						return;
+					}
+					ItemState previousState = item._state;
 					DeploymentTask? lastDeploymentTask = item._deploymentTask;
 					item._deploymentTask = new DeploymentTask(
 						deploymentInfo,
 						ctx => PersistManagedRootAndUpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, normalizedRoot, previousState, usesCustomManagedRoot, queueCompletion, ctx),
 						lastDeploymentTask,
 						usesCustomManagedRoot);
+					UpdateStateAndNotify(item, currentState => currentState with
+					{
+						ManagedToolsRoot = normalizedRoot,
+						Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),
+						LifecycleError = null,
+					});
 				}
 			}
 			catch (Exception ex)
@@ -2099,6 +2132,10 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
+				if (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item))
+				{
+					return;
+				}
 				if (isAutomaticUpdate
 					&& lastDeploymentTask != null
 					&& !lastDeploymentTask.IsCompleted
@@ -2109,6 +2146,11 @@ namespace UnrealToolbox
 
 				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
 				item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateUnrealGameSyncDeploymentAsync(item, deployment, deploymentInfo, usesCustomManagedRoot, ctx), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
+				UpdateStateAndNotify(item, state => state with
+				{
+					Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),
+					LifecycleError = null,
+				});
 			}
 		}
 
@@ -2133,7 +2175,12 @@ namespace UnrealToolbox
 					DirectoryReference toolDir = GetToolDir(item.Id, deploymentInfo.Id);
 					if (!ManagedToolStorage.TryValidateDeploymentDirectory(_toolsDir.FullName, item.Id, deploymentInfo.Id, out string? deploymentPathError))
 					{
-						SetLifecycleError(item, deploymentPathError ?? "The UnrealGameSync tool deployment path is unsafe.");
+						string error = deploymentPathError ?? "The UnrealGameSync tool deployment path is unsafe.";
+						UpdateStateAndNotify(item, state => state with
+						{
+							Pending = new PendingToolDeploymentInfo(true, error, deploymentInfo),
+							LifecycleError = error,
+						});
 						return;
 					}
 					ThrowIfToolProcessRunning(toolDir);
@@ -2200,7 +2247,12 @@ namespace UnrealToolbox
 			{
 				if (managedToolsRoot != null && !ManagedToolStorage.TryClaimToolDirectory(managedToolsRoot, item.Id, out string? ownershipError))
 				{
-					SetLifecycleError(item, ownershipError ?? "The managed tool folder cannot be claimed.");
+					string error = ownershipError ?? "The managed tool folder cannot be claimed.";
+					UpdateStateAndNotify(item, state => state with
+					{
+						Pending = new PendingToolDeploymentInfo(true, error, deploymentInfo),
+						LifecycleError = error,
+					});
 					return;
 				}
 
@@ -2210,7 +2262,12 @@ namespace UnrealToolbox
 				string deploymentRoot = managedToolsRoot ?? _toolsDir.FullName;
 				if (!ManagedToolStorage.TryValidateDeploymentDirectory(deploymentRoot, item.Id, deploymentInfo.Id, out string? deploymentPathError))
 				{
-					SetLifecycleError(item, deploymentPathError ?? "The managed tool deployment path is unsafe.");
+					string error = deploymentPathError ?? "The managed tool deployment path is unsafe.";
+					UpdateStateAndNotify(item, state => state with
+					{
+						Pending = new PendingToolDeploymentInfo(true, error, deploymentInfo),
+						LifecycleError = error,
+					});
 					return;
 				}
 				ThrowIfToolProcessRunning(currentBeforeUpdate?.Dir);

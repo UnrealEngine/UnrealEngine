@@ -412,8 +412,8 @@ namespace UnrealToolbox
 
 			ShowAdd = _item.Latest != null && current == null;
 			ShowUpdate = hasUsableCurrent && HasMarketplaceUpdate();
-			CanInstall = _item.IsInstallReady && String.IsNullOrWhiteSpace(lifecycleError);
-			bool waitingForMarketplace = (ShowAdd || ShowUpdate) && !CanInstall && String.IsNullOrWhiteSpace(lifecycleError);
+			CanInstall = _item.IsInstallReady && (pending == null || pending.Failed) && String.IsNullOrWhiteSpace(lifecycleError);
+			bool waitingForMarketplace = (ShowAdd || ShowUpdate) && !_item.IsInstallReady && String.IsNullOrWhiteSpace(lifecycleError);
 			InstallActionTooltip = !String.IsNullOrWhiteSpace(lifecycleError)
 				? lifecycleError
 				: pending?.Failed == true && !String.IsNullOrWhiteSpace(pending.Message)

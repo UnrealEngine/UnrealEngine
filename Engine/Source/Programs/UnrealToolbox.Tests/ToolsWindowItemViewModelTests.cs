@@ -225,6 +225,86 @@ namespace UnrealToolbox.Tests
 			Assert.Null(item.InstallRequest);
 		}
 
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ActiveDeploymentBlocksInstallAndUpdateActions(bool isUpdate)
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			item.Current = isUpdate ? MakeCurrent(new ToolConfig()) : null;
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.True(viewModel.CanInstall);
+			Assert.True(viewModel.IsStatusBadgeClickable);
+
+			foreach (string message in new[] { "Preparing 2.0", "Updating to 2.0", "Running installer..." })
+			{
+				item.Pending = new PendingToolDeploymentInfo(false, message, item.Latest);
+				item.RaiseChanged();
+
+				Assert.True(viewModel.IsBusy);
+				Assert.Equal(message, viewModel.StatusText);
+				Assert.False(viewModel.CanInstall);
+				Assert.False(viewModel.IsStatusBadgeClickable);
+				Assert.False(viewModel.ShowSecondaryBadge);
+				Assert.DoesNotContain("Connecting", viewModel.InstallActionTooltip, StringComparison.Ordinal);
+				Assert.DoesNotContain("Waiting for the tool source", viewModel.GridTooltip, StringComparison.Ordinal);
+
+				viewModel.Update();
+				await viewModel.AddAsync();
+				await viewModel.StatusBadgeCommandAsync();
+
+				Assert.Equal(0, item.InstallCalls);
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task FailedUpdateRestoresRetryAfterBusyState()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			item.Current = MakeCurrent(new ToolConfig());
+			item.Pending = new PendingToolDeploymentInfo(false, "Preparing 2.0", item.Latest);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.False(viewModel.CanInstall);
+
+			item.Pending = new PendingToolDeploymentInfo(true, "Installer failed.", item.Latest);
+			item.RaiseChanged();
+
+			Assert.False(viewModel.IsBusy);
+			Assert.True(viewModel.CanInstall);
+			Assert.True(viewModel.IsStatusBadgeClickable);
+			Assert.Equal("Retry", viewModel.StatusText);
+			Assert.Equal("Installer failed.", viewModel.InstallActionTooltip);
+
+			await viewModel.StatusBadgeCommandAsync();
+
+			Assert.Equal(1, item.InstallCalls);
+		}
+
+		[AvaloniaFact]
+		public void SuccessfulUpdateClearsBusyStateAndRestoresInstalledActions()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			item.Current = MakeCurrent(new ToolConfig());
+			item.Pending = new PendingToolDeploymentInfo(false, "Preparing 2.0", item.Latest);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.False(viewModel.ShowSecondaryBadge);
+
+			item.Current = new CurrentToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")),
+				"2.0",
+				new DirectoryReference(Path.GetTempPath()),
+				new ToolConfig());
+			item.Pending = null;
+			item.RaiseChanged();
+
+			Assert.False(viewModel.IsBusy);
+			Assert.True(viewModel.CanInstall);
+			Assert.False(viewModel.ShowUpdate);
+			Assert.False(viewModel.IsStatusBadgeClickable);
+			Assert.Equal("Installed", viewModel.StatusText);
+			Assert.True(viewModel.ShowSecondaryBadge);
+		}
+
 		[AvaloniaFact]
 		public async Task GitHubManagedArchiveSupportsRootSelection()
 		{

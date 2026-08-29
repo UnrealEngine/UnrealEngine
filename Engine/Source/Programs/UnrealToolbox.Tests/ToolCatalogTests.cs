@@ -953,6 +953,7 @@ namespace UnrealToolbox.Tests
 				await stateWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.False(Assert.IsType<PendingToolDeploymentInfo>(item.Pending).Failed);
+				item.Install();
 				Assert.Same(deploymentTask, GetDeploymentTaskOrNull(catalog, toolId));
 			}
 			finally
@@ -4052,6 +4053,209 @@ namespace UnrealToolbox.Tests
 					await WaitForDeploymentTaskAsync(deploymentTask);
 				}
 			}
+		}
+
+		[Theory]
+		[InlineData(ToolSourceKind.Horde)]
+		[InlineData(ToolSourceKind.UnrealGameSync)]
+		public async Task UpdatePublishesPreparingBeforeProcessChecksComplete(ToolSourceKind sourceKind)
+		{
+			ToolId toolId = new ToolId("update-pending-before-process-check");
+			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
+			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceKind: sourceKind));
+			CreateManagedStagingDirectory(toolId, currentDeploymentId);
+			TaskCompletionSource processCheckEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using ManualResetEventSlim releaseProcessCheck = new ManualResetEventSlim();
+			int extractionCount = 0;
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(version: "2.0", extract: _ => Interlocked.Increment(ref extractionCount));
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+			await using ToolCatalog catalog = new ToolCatalog(
+				Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, builder,
+				NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir,
+				isWindows: () => true,
+				toolProcessIdProbe: _ =>
+				{
+					processCheckEntered.TrySetResult();
+					if (!releaseProcessCheck.Wait(TimeSpan.FromSeconds(30)))
+					{
+						throw new TimeoutException("The test did not release the process check.");
+					}
+					return null;
+				});
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Pending Before Process Check", latest: deployment, source: new ToolSourceInfo(sourceKind, "Test")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			object deploymentTask = GetDeploymentTask(catalog, toolId);
+			try
+			{
+				await processCheckEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				catalog.UpdateMainThread();
+
+				PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+				Assert.False(pending.Failed);
+				Assert.Equal("Preparing 2.0", pending.Message);
+				Assert.Equal(deployment.Id, pending.Deployment?.Id);
+				Assert.Equal(currentDeploymentId, item.Current?.Id);
+				Assert.Equal(0, Volatile.Read(ref extractionCount));
+
+				item.Install();
+				Assert.Same(deploymentTask, GetDeploymentTask(catalog, toolId));
+			}
+			finally
+			{
+				releaseProcessCheck.Set();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			}
+
+			catalog.UpdateMainThread();
+			Assert.Null(item.Pending);
+			Assert.Equal(deployment.Id, item.Current?.Id);
+			Assert.Equal(1, Volatile.Read(ref extractionCount));
+		}
+
+		[Theory]
+		[InlineData(ToolSourceKind.Horde)]
+		[InlineData(ToolSourceKind.UnrealGameSync)]
+		public async Task RepeatedManualUpdateDoesNotCancelOrRepeatActiveExtraction(ToolSourceKind sourceKind)
+		{
+			ToolId toolId = new ToolId("duplicate-manual-update");
+			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000002"));
+			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceKind: sourceKind));
+			CreateManagedStagingDirectory(toolId, currentDeploymentId);
+			TaskCompletionSource<CancellationToken> extractStarted = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int extractionCount = 0;
+			MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(deploymentId, "2.0")
+			{
+				ExtractAsync = async (_, cancellationToken) =>
+				{
+					Interlocked.Increment(ref extractionCount);
+					extractStarted.TrySetResult(cancellationToken);
+					await releaseExtract.Task.WaitAsync(cancellationToken);
+				},
+			};
+			await using ToolCatalog catalog = CreateCatalog();
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Duplicate Manual Update", latest: deployment, source: new ToolSourceInfo(sourceKind, "Test")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			object deploymentTask = GetDeploymentTask(catalog, toolId);
+			try
+			{
+				CancellationToken originalCancellationToken = await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+				item.Install();
+				item.Install();
+
+				Assert.Same(deploymentTask, GetDeploymentTask(catalog, toolId));
+				Assert.False(originalCancellationToken.IsCancellationRequested);
+				Assert.Equal(1, Volatile.Read(ref extractionCount));
+			}
+			finally
+			{
+				releaseExtract.TrySetResult();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			}
+
+			catalog.UpdateMainThread();
+			Assert.Null(item.Pending);
+			Assert.Equal(deploymentId, item.Current?.Id);
+			Assert.Equal(1, Volatile.Read(ref extractionCount));
+		}
+
+		[Theory]
+		[InlineData(ToolSourceKind.Horde, false)]
+		[InlineData(ToolSourceKind.Horde, true)]
+		[InlineData(ToolSourceKind.UnrealGameSync, false)]
+		[InlineData(ToolSourceKind.UnrealGameSync, true)]
+		public async Task FailedOrCancelledUpdateCanRetryBeforeTerminalPersistenceCompletes(ToolSourceKind sourceKind, bool cancelled)
+		{
+			ToolId toolId = new ToolId("retry-terminal-update");
+			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000002"));
+			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceKind: sourceKind));
+			CreateManagedStagingDirectory(toolId, currentDeploymentId);
+			TaskCompletionSource extractStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource terminalWriteEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseTerminalWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int extractionCount = 0;
+			MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(deploymentId, "2.0")
+			{
+				ExtractAsync = async (_, cancellationToken) =>
+				{
+					if (Interlocked.Increment(ref extractionCount) == 1)
+					{
+						extractStarted.TrySetResult();
+						await releaseExtract.Task.WaitAsync(cancellationToken);
+						throw new IOException("The first update extraction failed.");
+					}
+				},
+			};
+			int stateWriteCount = 0;
+			async Task ControlledStateWriter(FileReference file, byte[] data, CancellationToken cancellationToken)
+			{
+				if (Interlocked.Increment(ref stateWriteCount) == 1)
+				{
+					terminalWriteEntered.TrySetResult();
+					await releaseTerminalWrite.Task;
+				}
+				FileReference.WriteAllBytes(file, data);
+			}
+			await using ToolCatalog catalog = CreateCatalogWithStateWriter(ControlledStateWriter);
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Retry Terminal Update", latest: deployment, source: new ToolSourceInfo(sourceKind, "Test")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			object firstTask = GetDeploymentTask(catalog, toolId);
+			try
+			{
+				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				if (cancelled)
+				{
+					item.Cancel();
+				}
+				else
+				{
+					releaseExtract.TrySetResult();
+				}
+				await terminalWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				catalog.UpdateMainThread();
+				Assert.True(item.Pending?.Failed);
+				if (cancelled)
+				{
+					Assert.Equal("Cancelled.", item.Pending?.Message);
+				}
+				Assert.Equal(currentDeploymentId, item.Current?.Id);
+				Assert.False(GetDeploymentTaskIsCompleted(firstTask));
+
+				item.Install();
+
+				object retryTask = GetDeploymentTask(catalog, toolId);
+				Assert.NotSame(firstTask, retryTask);
+				catalog.UpdateMainThread();
+				Assert.False(Assert.IsType<PendingToolDeploymentInfo>(item.Pending).Failed);
+				Assert.Equal(1, Volatile.Read(ref extractionCount));
+				item.Install();
+				Assert.Same(retryTask, GetDeploymentTask(catalog, toolId));
+			}
+			finally
+			{
+				releaseExtract.TrySetResult();
+				releaseTerminalWrite.TrySetResult();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			}
+
+			catalog.UpdateMainThread();
+			Assert.Null(item.Pending);
+			Assert.Equal(deploymentId, item.Current?.Id);
+			Assert.Equal(2, Volatile.Read(ref extractionCount));
 		}
 
 		[Fact]
