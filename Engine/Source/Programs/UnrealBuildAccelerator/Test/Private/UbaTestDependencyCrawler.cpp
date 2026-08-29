@@ -25,10 +25,15 @@ namespace uba
 				},
 			[](const StringView& path, const DependencyCrawler::FileFunc& fileFunc)
 				{
-					if (path.EndsWith(TCV("work\\")))
-						fileFunc(TCV("runtime"), true);
+					StringBuffer<> workSuffix(TCV("work/"));
+					workSuffix.FixPathSeparators();
+					if (path.EndsWith(workSuffix))
+						fileFunc(CaseInsensitiveFs ? TCV("runtime") : TCV("Runtime"), true);
 				});
 
+		#if PLATFORM_WINDOWS
+		const tchar* commandLine = TC("-before value @\"D:/work/main rsp.rsp\" -after value");
+		const tchar* workDir = TC("D:/work");
 		const char mainRsp[] =
 			"@\"D:/work/shared.rsp\"\n"
 			"/FI\"D:/work/Definitions.h\"\n"
@@ -39,6 +44,20 @@ namespace uba
 		const char sharedRsp[] =
 			"/I \".\"\n"
 			"/imsvc \"D:/work/system-include\"\n";
+		#else
+		const tchar* commandLine = TC("-before value @\"/work/main rsp.rsp\" -after value");
+		const tchar* workDir = TC("/work");
+		const char mainRsp[] =
+			"@\"/work/shared.rsp\"\n"
+			"-include \"/work/Definitions.h\"\n"
+			"-x c++ -fno-rtti -std=c++23\n"
+			"\"/work/source.cpp\"\n"
+			"-MD -MF\"/work/source.d\"\n"
+			"-Xiwyu --write_json_path=\"/work/source.wio\"\n";
+		const char sharedRsp[] =
+			"-I \".\"\n"
+			"-isystem \"/work/system-include\"\n";
+		#endif
 		const char sourceFile[] =
 			"#include \"Runtime/Core/Public/Misc/ILifeCycle.h\"\n";
 
@@ -61,8 +80,8 @@ namespace uba
 			};
 
 		CHECK_TRUE(crawler.AddRsp(
-			TC("-before value @\"D:/work/main rsp.rsp\" -after value"),
-			TC("D:/work"),
+			commandLine,
+			workDir,
 			CreateFileFunc,
 			[](StringBufferBase&) { return true; },
 			TC("include-what-you-use.exe"),
@@ -72,21 +91,29 @@ namespace uba
 
 		auto CountAccessesEndingWith = [&](const StringView& suffix)
 			{
+				StringBuffer<> fixedSuffix(suffix);
+				fixedSuffix.FixPathSeparators();
+				if (CaseInsensitiveFs)
+					fixedSuffix.MakeLower();
 				u32 count = 0;
 				for (const TString& file : accessedFiles)
-					count += StringView(file).EndsWith(suffix);
+					count += StringView(file).EndsWith(fixedSuffix, false);
 				return count;
 			};
 
 		CHECK_TRUE(CountAccessesEndingWith(TCV("main rsp.rsp")) == 1);
 		CHECK_TRUE(CountAccessesEndingWith(TCV("shared.rsp")) == 1);
-		CHECK_TRUE(CountAccessesEndingWith(TCV("definitions.h")) == 1);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("Definitions.h")) == 1);
 		CHECK_TRUE(CountAccessesEndingWith(TCV("source.cpp")) == 1);
 		CHECK_TRUE(accessedFiles.size() == 4);
-		CHECK_TRUE(CountAccessesEndingWith(TCV("runtime\\core\\public\\misc\\ilifecycle.h")) == 0);
+		CHECK_TRUE(CountAccessesEndingWith(TCV("Runtime/Core/Public/Misc/ILifeCycle.h")) == 0);
+		StringBuffer<> engineSourceSuffix(TCV("work/Runtime/Core/Public/Misc/ILifeCycle.h"));
+		engineSourceSuffix.FixPathSeparators();
+		if (CaseInsensitiveFs)
+			engineSourceSuffix.MakeLower();
 		bool testedEngineSourceRoot = false;
 		for (const TString& file : testedFiles)
-			testedEngineSourceRoot |= StringView(file).EndsWith(TCV("work\\runtime\\core\\public\\misc\\ilifecycle.h"));
+			testedEngineSourceRoot |= StringView(file).EndsWith(engineSourceSuffix, false);
 		CHECK_TRUE(testedEngineSourceRoot);
 		return true;
 	}
