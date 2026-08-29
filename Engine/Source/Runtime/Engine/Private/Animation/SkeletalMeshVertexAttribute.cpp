@@ -128,6 +128,10 @@ void FSkeletalMeshVertexAttributeRenderData::Serialize(FArchive& Ar)
 	{
 		int32 Count;
 		Ar << Count;
+		for (const TTuple<FName, FSkeletalMeshAttributeVertexBuffer*>& BufferItem: Buffers)
+		{
+			delete BufferItem.Value;
+		}
 		Buffers.Reset();
 		for (int32 Index = 0; Index < Count && !Ar.IsError(); Index++)
 		{
