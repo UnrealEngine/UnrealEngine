@@ -50,9 +50,10 @@ namespace LumenRadianceCache
 		const TInlineArray<FRDGBufferRef>& ProbeTraceTileDataArray,
 		const TInlineArray<FRDGBufferRef>& ProbeTraceDataArray,
 		const TInlineArray<FRDGBufferRef>& ProbeWorldOffsetArray,
-		const TInlineArray<FRDGBufferRef>& HardwareRayTracingRayAllocatorBufferArray,
-		const TInlineArray<FRDGBufferRef>& TraceProbesIndirectArgsArray,
 		ERDGPassFlags ComputePassFlags);
 
 	bool ShouldFilterProbes();
+	bool ShouldForceUniformTraceTileLevel();
+	int32 GetForcedUniformTraceTileLevel();
+	float GetSupersampleDistanceFromCameraSq();
 };

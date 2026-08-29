@@ -50,10 +50,9 @@ static TAutoConsoleVariable<bool> CVarRadianceCacheFilterProbes(
 	ECVF_RenderThreadSafe
 );
 
-int32 GRadianceCacheSortTraceTiles = 0;
-FAutoConsoleVariableRef CVarRadianceCacheSortTraceTiles(
+TAutoConsoleVariable<bool> CVarRadianceCacheSortTraceTiles(
 	TEXT("r.Lumen.RadianceCache.SortTraceTiles"),
-	GRadianceCacheSortTraceTiles,
+	false,
 	TEXT("Whether to sort Trace Tiles by direction before tracing to extract coherency"),
 	ECVF_RenderThreadSafe
 );
@@ -82,10 +81,9 @@ FAutoConsoleVariableRef GVarLumenRadianceCacheOcclusionKernelCosineExponent(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-int32 GLumenRadianceCacheForceUniformTraceTileLevel = -1;
-FAutoConsoleVariableRef CVarLumenRadianceCacheForceUniformTraceTileLevel(
+static TAutoConsoleVariable<int32> CVarLumenRadianceCacheForceUniformTraceTileLevel(
 	TEXT("r.Lumen.RadianceCache.ForceUniformTraceTileLevel"),
-	GLumenRadianceCacheForceUniformTraceTileLevel,
+	-1,
 	TEXT("When set to >= 0, forces a uniform trace tile level for debugging, and overrides trace tile BRDF importance sampling.  Valid range is [0, 2].  0 = half res, 1 = full res, 2 = supersampled"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -900,8 +898,6 @@ class FSetupTraceFromProbesCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWTraceProbesIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSortProbeTraceTilesIndirectArgs)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWRadianceCacheHardwareRayTracingIndirectArgs)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWHardwareRayTracingRayAllocatorBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeTraceTileAllocator)
 		SHADER_PARAMETER(uint32, SortTraceTilesGroupSize)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1445,9 +1441,20 @@ void ClearRadianceProbeIndirectionTexture(
 namespace LumenRadianceCache
 {
 
+bool ShouldForceUniformTraceTileLevel()
+{
+	return CVarLumenRadianceCacheForceUniformTraceTileLevel.GetValueOnRenderThread() >= 0;
+}
+
+int32 GetForcedUniformTraceTileLevel()
+{
+	const int32 ForcedLevel = CVarLumenRadianceCacheForceUniformTraceTileLevel.GetValueOnRenderThread();
+	return ForcedLevel >= 0 ? FMath::Min(ForcedLevel, 2) : 1;
+}
+
 bool ShouldImportanceSampleBRDF(const FUpdateInputs& Inputs)
 {
-	return Inputs.ScreenProbeParameters && Inputs.BRDFProbabilityDensityFunctionSH && GLumenRadianceCacheForceUniformTraceTileLevel < 0;
+	return Inputs.ScreenProbeParameters && Inputs.BRDFProbabilityDensityFunctionSH && !ShouldForceUniformTraceTileLevel();
 }
 
 float GetSupersampleDistanceFromCameraSq()
@@ -2453,7 +2460,7 @@ void UpdateRadianceCaches(
 					PassParameters->ProbeTraceData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceData[RadianceCacheIndex], PF_A32B32G32R32F));
 					PassParameters->SupersampleDistanceFromCameraSq = LumenRadianceCache::GetSupersampleDistanceFromCameraSq();
 					PassParameters->DownsampleDistanceFromCameraSq = GLumenRadianceCacheDownsampleDistanceFromCamera * GLumenRadianceCacheDownsampleDistanceFromCamera;
-					PassParameters->ForcedUniformLevel = GLumenRadianceCacheForceUniformTraceTileLevel >= 0 ? FMath::Clamp<int32>(GLumenRadianceCacheForceUniformTraceTileLevel, 0, 2) : 1;
+					PassParameters->ForcedUniformLevel = GetForcedUniformTraceTileLevel();
 
 					PassParameters->View = View.ViewUniformBuffer;
 					PassParameters->RadianceCacheParameters = RadianceCacheParameters;
@@ -2513,88 +2520,88 @@ void UpdateRadianceCaches(
 			}
 		}
 
+		const bool bHWRT = Lumen::UseHardwareRayTracedRadianceCache(ViewFamily);
+		const bool bSortTraceTiles = CVarRadianceCacheSortTraceTiles.GetValueOnRenderThread();
+
 		TInlineArray<FRDGBufferRef> TraceProbesIndirectArgs(InputArray.Num());
 		TInlineArray<FRDGBufferRef> SortProbeTraceTilesIndirectArgs(InputArray.Num());
-		TInlineArray<FRDGBufferRef> RadianceCacheHardwareRayTracingIndirectArgs(InputArray.Num());
-		TInlineArray<FRDGBufferRef> HardwareRayTracingRayAllocatorBuffer(InputArray.Num());
 
-		for (int32 RadianceCacheIndex = 0; RadianceCacheIndex < InputArray.Num(); RadianceCacheIndex++)
+		if (!bHWRT || bSortTraceTiles)
 		{
-			const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
-			const FRadianceCacheInputs& RadianceCacheInputs = Inputs.RadianceCacheInputs;
-			const FViewInfo& View = Inputs.View;
-			const FRadianceCacheSetup& Setup = SetupOutputArray[RadianceCacheIndex];
-
-			FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
-			FRadianceCacheState& RadianceCacheState = Outputs.RadianceCacheState;
-			FRadianceCacheInterpolationParameters& RadianceCacheParameters = Outputs.RadianceCacheParameters;
-
-			TraceProbesIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(4), TEXT("Lumen.RadianceCache.TraceProbesIndirectArgs"));
-			SortProbeTraceTilesIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(5), TEXT("Lumen.RadianceCache.SortProbeTraceTilesIndirectArgs"));
-			RadianceCacheHardwareRayTracingIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(6), TEXT("Lumen.RadianceCache.RadianceCacheHardwareRayTracingIndirectArgs"));
-			HardwareRayTracingRayAllocatorBuffer[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("Lumen.RadianceCache.HardwareRayTracing.RayAllocatorBuffer"));
-
+			for (int32 RadianceCacheIndex = 0; RadianceCacheIndex < InputArray.Num(); RadianceCacheIndex++)
 			{
-				FSetupTraceFromProbesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSetupTraceFromProbesCS::FParameters>();
-				PassParameters->RWTraceProbesIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(TraceProbesIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
-				PassParameters->RWSortProbeTraceTilesIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(SortProbeTraceTilesIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
-				PassParameters->RWRadianceCacheHardwareRayTracingIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(RadianceCacheHardwareRayTracingIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
-				PassParameters->RWHardwareRayTracingRayAllocatorBuffer = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(HardwareRayTracingRayAllocatorBuffer[RadianceCacheIndex], PF_R32_UINT));
-				PassParameters->ProbeTraceTileAllocator = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceTileAllocator[RadianceCacheIndex], PF_R32_UINT));
-				PassParameters->SortTraceTilesGroupSize = FSortProbeTraceTilesCS::GetGroupSize();
-				auto ComputeShader = View.ShaderMap->GetShader<FSetupTraceFromProbesCS>(0);
+				const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
+				const FRadianceCacheInputs& RadianceCacheInputs = Inputs.RadianceCacheInputs;
+				const FViewInfo& View = Inputs.View;
+				const FRadianceCacheSetup& Setup = SetupOutputArray[RadianceCacheIndex];
 
-				const FIntVector GroupSize = FIntVector(1);
+				FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
+				FRadianceCacheState& RadianceCacheState = Outputs.RadianceCacheState;
+				FRadianceCacheInterpolationParameters& RadianceCacheParameters = Outputs.RadianceCacheParameters;
 
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("SetupTraceFromProbesCS"),
-					ComputePassFlags,
-					ComputeShader,
-					PassParameters,
-					GroupSize);
+				TraceProbesIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(4), TEXT("Lumen.RadianceCache.TraceProbesIndirectArgs"));
+				SortProbeTraceTilesIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(5), TEXT("Lumen.RadianceCache.SortProbeTraceTilesIndirectArgs"));
+
+				{
+					FSetupTraceFromProbesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSetupTraceFromProbesCS::FParameters>();
+					PassParameters->RWTraceProbesIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(TraceProbesIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
+					PassParameters->RWSortProbeTraceTilesIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(SortProbeTraceTilesIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
+					PassParameters->ProbeTraceTileAllocator = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceTileAllocator[RadianceCacheIndex], PF_R32_UINT));
+					PassParameters->SortTraceTilesGroupSize = FSortProbeTraceTilesCS::GetGroupSize();
+					auto ComputeShader = View.ShaderMap->GetShader<FSetupTraceFromProbesCS>(0);
+
+					const FIntVector GroupSize = FIntVector(1);
+
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("SetupTraceFromProbesCS"),
+						ComputePassFlags,
+						ComputeShader,
+						PassParameters,
+						GroupSize);
+				}
 			}
 		}
 
-		for (int32 RadianceCacheIndex = 0; RadianceCacheIndex < InputArray.Num(); RadianceCacheIndex++)
+		if (bSortTraceTiles)
 		{
-			const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
-			const FRadianceCacheInputs& RadianceCacheInputs = Inputs.RadianceCacheInputs;
-			const FViewInfo& View = Inputs.View;
-			const FRadianceCacheSetup& Setup = SetupOutputArray[RadianceCacheIndex];
-
-			FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
-			FRadianceCacheState& RadianceCacheState = Outputs.RadianceCacheState;
-			FRadianceCacheInterpolationParameters& RadianceCacheParameters = Outputs.RadianceCacheParameters;
-
-			if (GRadianceCacheSortTraceTiles)
+			for (int32 RadianceCacheIndex = 0; RadianceCacheIndex < InputArray.Num(); RadianceCacheIndex++)
 			{
-				FRDGBufferRef SortedProbeTraceTileData = GraphBuilder.CreateBuffer(ProbeTraceTileData[RadianceCacheIndex]->Desc, TEXT("Lumen.RadianceCache.SortedProbeTraceTileData"));
+				const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
+				const FRadianceCacheInputs& RadianceCacheInputs = Inputs.RadianceCacheInputs;
+				const FViewInfo& View = Inputs.View;
+				const FRadianceCacheSetup& Setup = SetupOutputArray[RadianceCacheIndex];
 
-				FSortProbeTraceTilesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSortProbeTraceTilesCS::FParameters>();
-				PassParameters->RWProbeTraceTileData = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(SortedProbeTraceTileData, PF_R32G32_UINT));
-				PassParameters->ProbeTraceData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceData[RadianceCacheIndex], PF_A32B32G32R32F));
-				PassParameters->ProbeTraceTileData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceTileData[RadianceCacheIndex], PF_R32G32_UINT));
-				PassParameters->ProbeTraceTileAllocator = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceTileAllocator[RadianceCacheIndex], PF_R32_UINT));
-				PassParameters->SortProbeTraceTilesIndirectArgs = SortProbeTraceTilesIndirectArgs[RadianceCacheIndex];
-				PassParameters->RadianceCacheInputs = RadianceCacheInputs;
+				FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
+				FRadianceCacheState& RadianceCacheState = Outputs.RadianceCacheState;
+				FRadianceCacheInterpolationParameters& RadianceCacheParameters = Outputs.RadianceCacheParameters;
 
-				auto ComputeShader = View.ShaderMap->GetShader<FSortProbeTraceTilesCS>();
+				{
+					FRDGBufferRef SortedProbeTraceTileData = GraphBuilder.CreateBuffer(ProbeTraceTileData[RadianceCacheIndex]->Desc, TEXT("Lumen.RadianceCache.SortedProbeTraceTileData"));
 
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("SortTraceTiles"),
-					ComputePassFlags,
-					ComputeShader,
-					PassParameters,
-					PassParameters->SortProbeTraceTilesIndirectArgs,
-					0);
+					FSortProbeTraceTilesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSortProbeTraceTilesCS::FParameters>();
+					PassParameters->RWProbeTraceTileData = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(SortedProbeTraceTileData, PF_R32G32_UINT));
+					PassParameters->ProbeTraceData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceData[RadianceCacheIndex], PF_A32B32G32R32F));
+					PassParameters->ProbeTraceTileData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceTileData[RadianceCacheIndex], PF_R32G32_UINT));
+					PassParameters->ProbeTraceTileAllocator = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceTileAllocator[RadianceCacheIndex], PF_R32_UINT));
+					PassParameters->SortProbeTraceTilesIndirectArgs = SortProbeTraceTilesIndirectArgs[RadianceCacheIndex];
+					PassParameters->RadianceCacheInputs = RadianceCacheInputs;
 
-				ProbeTraceTileData[RadianceCacheIndex] = SortedProbeTraceTileData;
+					auto ComputeShader = View.ShaderMap->GetShader<FSortProbeTraceTilesCS>();
+
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("SortTraceTiles"),
+						ComputePassFlags,
+						ComputeShader,
+						PassParameters,
+						PassParameters->SortProbeTraceTilesIndirectArgs,
+						0);
+
+					ProbeTraceTileData[RadianceCacheIndex] = SortedProbeTraceTileData;
+				}
 			}
 		}
-
-		const bool bHWRT = Lumen::UseHardwareRayTracedRadianceCache(ViewFamily);
 
 		if (bHWRT)
 		{
@@ -2609,8 +2616,6 @@ void UpdateRadianceCaches(
 				ProbeTraceTileData,
 				ProbeTraceData,
 				ProbeWorldOffset,
-				HardwareRayTracingRayAllocatorBuffer,
-				TraceProbesIndirectArgs,
 				ComputePassFlags);
 		}
 		else

@@ -102,6 +102,9 @@ class FLumenRadianceCacheHardwareRayTracing : public FLumenHardwareRayTracingSha
 	// Parameters
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D, RWRadianceProbeAtlasTexture, [LumenRadianceCache::MaxBatchSize])
+		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D, RWSkyVisibilityProbeAtlasTexture, [LumenRadianceCache::MaxBatchSize])
+		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D, RWDepthProbeAtlasTexture, [LumenRadianceCache::MaxBatchSize])
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWTraceRadianceTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWTraceSkyVisibilityTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWTraceHitTexture)
@@ -212,6 +215,7 @@ class FLumenRadianceCacheHardwareRayTracingIndirectArgsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWHardwareRayTracingIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWResolveIndirectArgs)
 		SHADER_PARAMETER(FIntPoint, OutputThreadGroupSize)
+		SHADER_PARAMETER(int32, bIsTileAllocator)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FResolveIndirectArgs : SHADER_PERMUTATION_BOOL("RESOLVE_INDIRECT_ARGS");
@@ -303,7 +307,8 @@ class FRadianceCacheCompactTracesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV_ARRAY(RWBuffer<uint>, RWCompactedTraceTexelAllocator, [LumenRadianceCache::MaxBatchSize])
 		SHADER_PARAMETER_RDG_BUFFER_UAV_ARRAY(RWBuffer<uint>, RWCompactedTraceTexelData, [LumenRadianceCache::MaxBatchSize])
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FBatchRadianceCacheTracingParameters, BatchTracingParameters)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TraceHitTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_ARRAY(Texture2D<uint>, DepthProbeAtlasTexture, [LumenRadianceCache::MaxBatchSize])
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, TraceHitTexture)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FRadianceCacheBatchSize : SHADER_PERMUTATION_RANGE_INT("RADIANCE_CACHE_BATCH_SIZE", 1, LumenRadianceCache::MaxBatchSize);
@@ -391,78 +396,146 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCacheL
 	}
 }
 
-void DispatchRayGenOrComputeShader(
-	FRDGBuilder& GraphBuilder,
-	const FScene* Scene,
-	const FViewInfo& View,
-	const FSceneTextureParameters& SceneTextures,
-	const FLumenCardTracingParameters& TracingParameters,
-	LumenRadianceCache::FBatchRadianceCacheTracingParameters& BatchTracingParameters,
-	const FLumenRadianceCacheHardwareRayTracing::FPermutationDomain& PermutationVector,
-	EDiffuseIndirectMethod DiffuseIndirectMethod,
-	bool bInlineRayTracing,
-	bool bUseFarField,
-	FRDGBufferRef HardwareRayTracingIndirectArgsBuffer,
-	FRDGTextureRef TraceRadianceTexture,
-	FRDGTextureRef TraceSkyVisibilityTexture,
-	FRDGTextureRef TraceHitTexture,
-	ERDGPassFlags ComputePassFlags)
+namespace LumenRadianceCache
 {
-	FLumenRadianceCacheHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadianceCacheHardwareRayTracing::FParameters>();
-
-	PassParameters->RWTraceRadianceTexture = GraphBuilder.CreateUAV(TraceRadianceTexture);
-	PassParameters->RWTraceSkyVisibilityTexture = TraceSkyVisibilityTexture ? GraphBuilder.CreateUAV(TraceSkyVisibilityTexture) : nullptr;
-	PassParameters->RWTraceHitTexture = GraphBuilder.CreateUAV(TraceHitTexture);
-
-	SetLumenHardwareRayTracingSharedParameters(
-		GraphBuilder,
-		SceneTextures,
-		View,
-		TracingParameters,
-		&PassParameters->SharedParameters);
-
-	PassParameters->HardwareRayTracingIndirectArgs = HardwareRayTracingIndirectArgsBuffer;
-	PassParameters->BatchTracingParameters = BatchTracingParameters;
-	PassParameters->HitLightingForceOpaque = LumenHardwareRayTracing::UseHitLightingForceOpaque();
-	PassParameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
-	PassParameters->HitLightingShadowTranslucencyMode = LumenHardwareRayTracing::GetHitLightingShadowTranslucencyMode();
-	PassParameters->HitLightingDirectLighting = LumenHardwareRayTracing::UseHitLightingDirectLighting() ? 1 : 0;
-	PassParameters->HitLightingSkylight = LumenHardwareRayTracing::UseHitLightingSkylight(DiffuseIndirectMethod) ? 1 : 0;
-	PassParameters->NearFieldMaxTraceDistance = PassParameters->BatchTracingParameters.IndirectTracingParameters.MaxTraceDistance;
-	PassParameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bUseFarField);
-	PassParameters->FarFieldMaxTraceDistance = Lumen::GetFarFieldMaxTraceDistance();
-	PassParameters->PullbackBias = Lumen::GetHardwareRayTracingPullbackBias();
-
-	const LumenRadianceCache::ERayTracingPass RayTracingPass = PermutationVector.Get<FLumenRadianceCacheHardwareRayTracing::FRayTracingPass>();
-	const FString RayTracingPassName = RayTracingPass == LumenRadianceCache::ERayTracingPass::HitLighting ? TEXT("hit-lighting") : (RayTracingPass == LumenRadianceCache::ERayTracingPass::FarField ? TEXT("far-field") : TEXT("default"));
-
-	const bool bUseMinimalPayload = RayTracingPass != LumenRadianceCache::ERayTracingPass::HitLighting;
-	if (bInlineRayTracing && bUseMinimalPayload)
+	struct FHardwareRayTracingIndirectArgs
 	{
-		// Inline always runs as an indirect compute shader
-		FLumenRadianceCacheHardwareRayTracingCS::AddLumenRayTracingDispatchIndirect(
+		FRDGBufferRef TracingIndirectArgs = nullptr;
+		FRDGBufferRef ResolveIndirectArgs = nullptr;
+	};
+
+	struct FHardwareRayTracingWriteResources
+	{
+		FRDGTextureRef RadianceProbeAtlasTextures[MaxBatchSize] = {};
+		FRDGTextureRef SkyVisibilityProbeAtlasTextures[MaxBatchSize] = {};
+		FRDGTextureRef DepthProbeAtlasTextures[MaxBatchSize] = {};
+
+		FRDGTextureRef TraceRadianceTexture = nullptr;
+		FRDGTextureRef TraceSkyVisibilityTexture = nullptr;
+		FRDGTextureRef TraceHitTexture = nullptr;
+	};
+
+	void DispatchRayGenOrComputeShader(
+		FRDGBuilder& GraphBuilder,
+		const FScene* Scene,
+		const FViewInfo& View,
+		const FSceneTextureParameters& SceneTextures,
+		const FLumenCardTracingParameters& TracingParameters,
+		LumenRadianceCache::FBatchRadianceCacheTracingParameters& BatchTracingParameters,
+		const FLumenRadianceCacheHardwareRayTracing::FPermutationDomain& PermutationVector,
+		EDiffuseIndirectMethod DiffuseIndirectMethod,
+		bool bInlineRayTracing,
+		bool bUseFarField,
+		FRDGBufferRef HardwareRayTracingIndirectArgsBuffer,
+		const FHardwareRayTracingWriteResources& WriteResources,
+		ERDGPassFlags ComputePassFlags)
+	{
+		const int32 BatchSize = PermutationVector.Get<FLumenRadianceCacheHardwareRayTracing::FRadianceCacheBatchSize>();
+		FLumenRadianceCacheHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadianceCacheHardwareRayTracing::FParameters>();
+
+		for (int32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
+		{
+			PassParameters->RWRadianceProbeAtlasTexture[IndexInBatch] = GraphBuilder.CreateUAV(WriteResources.RadianceProbeAtlasTextures[IndexInBatch]);
+			PassParameters->RWSkyVisibilityProbeAtlasTexture[IndexInBatch] = WriteResources.SkyVisibilityProbeAtlasTextures[IndexInBatch] ? GraphBuilder.CreateUAV(WriteResources.SkyVisibilityProbeAtlasTextures[IndexInBatch]) : nullptr;
+			PassParameters->RWDepthProbeAtlasTexture[IndexInBatch] = GraphBuilder.CreateUAV(WriteResources.DepthProbeAtlasTextures[IndexInBatch]);
+		}
+		PassParameters->RWTraceRadianceTexture = GraphBuilder.CreateUAV(WriteResources.TraceRadianceTexture);
+		PassParameters->RWTraceSkyVisibilityTexture = WriteResources.TraceSkyVisibilityTexture ? GraphBuilder.CreateUAV(WriteResources.TraceSkyVisibilityTexture) : nullptr;
+		PassParameters->RWTraceHitTexture = GraphBuilder.CreateUAV(WriteResources.TraceHitTexture);
+
+		SetLumenHardwareRayTracingSharedParameters(
 			GraphBuilder,
-			RDG_EVENT_NAME("HardwareRayTracingCS %s", *RayTracingPassName),
+			SceneTextures,
 			View,
-			PermutationVector,
-			PassParameters,
-			PassParameters->HardwareRayTracingIndirectArgs,
-			0, 
-			ComputePassFlags);
+			TracingParameters,
+			&PassParameters->SharedParameters);
+
+		PassParameters->HardwareRayTracingIndirectArgs = HardwareRayTracingIndirectArgsBuffer;
+		PassParameters->BatchTracingParameters = BatchTracingParameters;
+		PassParameters->HitLightingForceOpaque = LumenHardwareRayTracing::UseHitLightingForceOpaque();
+		PassParameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
+		PassParameters->HitLightingShadowTranslucencyMode = LumenHardwareRayTracing::GetHitLightingShadowTranslucencyMode();
+		PassParameters->HitLightingDirectLighting = LumenHardwareRayTracing::UseHitLightingDirectLighting() ? 1 : 0;
+		PassParameters->HitLightingSkylight = LumenHardwareRayTracing::UseHitLightingSkylight(DiffuseIndirectMethod) ? 1 : 0;
+		PassParameters->NearFieldMaxTraceDistance = PassParameters->BatchTracingParameters.IndirectTracingParameters.MaxTraceDistance;
+		PassParameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bUseFarField);
+		PassParameters->FarFieldMaxTraceDistance = Lumen::GetFarFieldMaxTraceDistance();
+		PassParameters->PullbackBias = Lumen::GetHardwareRayTracingPullbackBias();
+
+		const LumenRadianceCache::ERayTracingPass RayTracingPass = PermutationVector.Get<FLumenRadianceCacheHardwareRayTracing::FRayTracingPass>();
+		const FString RayTracingPassName = RayTracingPass == LumenRadianceCache::ERayTracingPass::HitLighting ? TEXT("hit-lighting") : (RayTracingPass == LumenRadianceCache::ERayTracingPass::FarField ? TEXT("far-field") : TEXT("default"));
+
+		const bool bUseMinimalPayload = RayTracingPass != LumenRadianceCache::ERayTracingPass::HitLighting;
+		if (bInlineRayTracing && bUseMinimalPayload)
+		{
+			// Inline always runs as an indirect compute shader
+			FLumenRadianceCacheHardwareRayTracingCS::AddLumenRayTracingDispatchIndirect(
+				GraphBuilder,
+				RDG_EVENT_NAME("HardwareRayTracingCS %s", *RayTracingPassName),
+				View,
+				PermutationVector,
+				PassParameters,
+				PassParameters->HardwareRayTracingIndirectArgs,
+				0,
+				ComputePassFlags);
+		}
+		else
+		{
+			FLumenRadianceCacheHardwareRayTracingRGS::AddLumenRayTracingDispatchIndirect(
+				GraphBuilder,
+				RDG_EVENT_NAME("HardwareRayTracingRGS %s", *RayTracingPassName),
+				View,
+				PermutationVector,
+				PassParameters,
+				PassParameters->HardwareRayTracingIndirectArgs,
+				0,
+				bUseMinimalPayload,
+				ComputePassFlags);
+		}
 	}
-	else
+
+	FHardwareRayTracingIndirectArgs BuildHardwareRayTracingIndirectArgs(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		TConstArrayView<FRDGBufferRef> TileOrRayAllocatorArray,
+		bool bIsTileAllocator,
+		bool bProduceResolveIndirectArgs,
+		bool bInlineRayTracing,
+		ERDGPassFlags ComputePassFlags,
+		const TCHAR* PassNameExtra = TEXT(""))
 	{
-		FLumenRadianceCacheHardwareRayTracingRGS::AddLumenRayTracingDispatchIndirect(
+		const uint32 BatchSize = TileOrRayAllocatorArray.Num();
+		check(BatchSize <= LumenRadianceCache::MaxBatchSize);
+
+		FHardwareRayTracingIndirectArgs Out;
+		Out.TracingIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.RadianceCache.HardwareRayTracing.IndirectArgsBuffer"));
+		Out.ResolveIndirectArgs = bProduceResolveIndirectArgs ? GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.RadianceCache.HardwareRayTracing.ResolveIndirectArgs")) : nullptr;
+
+		FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FParameters>();
+		for (uint32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
+		{
+			PassParameters->CompactedTraceTexelAllocator[IndexInBatch] = GraphBuilder.CreateSRV(TileOrRayAllocatorArray[IndexInBatch], PF_R32_UINT);
+		}
+		PassParameters->RWHardwareRayTracingIndirectArgs = GraphBuilder.CreateUAV(Out.TracingIndirectArgs);
+		PassParameters->RWResolveIndirectArgs = bProduceResolveIndirectArgs ? GraphBuilder.CreateUAV(Out.ResolveIndirectArgs) : nullptr;
+		PassParameters->OutputThreadGroupSize = bInlineRayTracing ? FLumenRadianceCacheHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()) : FLumenRadianceCacheHardwareRayTracingRGS::GetThreadGroupSize();
+		PassParameters->bIsTileAllocator = bIsTileAllocator ? 1 : 0;
+
+		FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FResolveIndirectArgs>(bProduceResolveIndirectArgs);
+		PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FRadianceCacheBatchSize>(BatchSize);
+		TShaderRef<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS> ComputeShader = View.ShaderMap->GetShader<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS>(PermutationVector);
+
+		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("HardwareRayTracingRGS %s", *RayTracingPassName),
-			View,
-			PermutationVector,
+			RDG_EVENT_NAME("HardwareRayTracingIndirectArgs %s%sBatchSize:%d", PassNameExtra, FCString::Strlen(PassNameExtra) > 0 ? TEXT(" ") : TEXT(""), BatchSize),
+			ComputePassFlags,
+			ComputeShader,
 			PassParameters,
-			PassParameters->HardwareRayTracingIndirectArgs,
-			0,
-			bUseMinimalPayload,
-			ComputePassFlags);
-	}	
+			FIntVector(1, 1, 1));
+
+		return Out;
+	}
 }
 
 #endif // RHI_RAYTRACING
@@ -480,8 +553,6 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 	const TInlineArray<FRDGBufferRef>& ProbeTraceTileDataArray,
 	const TInlineArray<FRDGBufferRef>& ProbeTraceDataArray,
 	const TInlineArray<FRDGBufferRef>& ProbeWorldOffsetArray,
-	const TInlineArray<FRDGBufferRef>& HardwareRayTracingRayAllocatorBufferArray,
-	const TInlineArray<FRDGBufferRef>& TraceProbesIndirectArgsArray,
 	ERDGPassFlags ComputePassFlags)
 {
 #if RHI_RAYTRACING
@@ -493,6 +564,7 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 		const FSceneTextureParameters& SceneTextures = GetSceneTextureParameters(GraphBuilder, View);
 		const uint32 BatchSize = FMath::Min(LumenRadianceCache::MaxBatchSize, InputArray.Num() - BaseRadianceCacheIndex);
 		const EDiffuseIndirectMethod DiffuseIndirectMethod = EDiffuseIndirectMethod::Lumen;
+		const bool bAllowSupersampling = GetSupersampleDistanceFromCameraSq() > 0.0f || (ShouldForceUniformTraceTileLevel() && GetForcedUniformTraceTileLevel() == 2);
 
 		// Compute temporary atlas size
 		int32 TempAtlasNumTraceTiles = 0;
@@ -513,23 +585,25 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 
 		LumenRadianceCache::FBatchRadianceCacheTracingParameters BatchTracingParameters;
 		SetupLumenDiffuseTracingParametersForProbe(View, BatchTracingParameters.IndirectTracingParameters, /*DiffuseConeHalfAngle*/ -1.0f);
-		BatchTracingParameters.TempAtlasNumTraceTiles = TempAtlasNumTraceTiles;
+		BatchTracingParameters.TempAtlasNumTraceTiles = bAllowSupersampling ? TempAtlasNumTraceTiles : 0;
 		BatchTracingParameters.TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 
+		FHardwareRayTracingWriteResources WriteResources;
 		bool bUseFarField = false;
-		bool bSkyVisibility0 = InputArray[BaseRadianceCacheIndex + 0].Configuration.bSkyVisibility;
-		bool bSkyVisibility1 = BatchSize > 1 && InputArray[BaseRadianceCacheIndex + 1].Configuration.bSkyVisibility;
+		const bool bSkyVisibility0 = InputArray[BaseRadianceCacheIndex + 0].Configuration.bSkyVisibility;
+		const bool bSkyVisibility1 = BatchSize > 1 && InputArray[BaseRadianceCacheIndex + 1].Configuration.bSkyVisibility;
 
 		for (uint32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
 		{
 			const uint32 RadianceCacheIndex = BaseRadianceCacheIndex + IndexInBatch;
 			const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
 			const FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
+			const FRadianceCacheSetup& Setup = SetupOutputArray[RadianceCacheIndex];
 
-			FRadianceCacheTracingParameters& RadianceCacheParameters = BatchTracingParameters.RadianceCache[RadianceCacheIndex];
+			FRadianceCacheTracingParameters& RadianceCacheParameters = BatchTracingParameters.RadianceCache[IndexInBatch];
 			RadianceCacheParameters.ProbeTraceData = GraphBuilder.CreateSRV(ProbeTraceDataArray[RadianceCacheIndex], PF_A32B32G32R32F);
 			RadianceCacheParameters.ProbeWorldOffset = GraphBuilder.CreateSRV(ProbeWorldOffsetArray[RadianceCacheIndex], Outputs.RadianceCacheState.ProbeWorldOffsetFormat);
-			RadianceCacheParameters.CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(HardwareRayTracingRayAllocatorBufferArray[RadianceCacheIndex], PF_R32_UINT);
+			RadianceCacheParameters.CompactedTraceTexelAllocator = nullptr;
 			RadianceCacheParameters.CompactedTraceTexelData = nullptr;
 			RadianceCacheParameters.ProbeTraceTileAllocator = GraphBuilder.CreateSRV(ProbeTraceTileAllocatorArray[RadianceCacheIndex], PF_R32_UINT);
 			RadianceCacheParameters.ProbeTraceTileData = GraphBuilder.CreateSRV(ProbeTraceTileDataArray[RadianceCacheIndex], PF_R32G32_UINT);
@@ -552,59 +626,53 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 			{
 				RadianceCacheParameters.RadianceProbeSettings[ClipmapIndex] = InterpolationParameters.RadianceProbeSettings[ClipmapIndex];
 			}
+
+			WriteResources.RadianceProbeAtlasTextures[IndexInBatch] = Setup.RadianceProbeAtlasTextureSource;
+			WriteResources.SkyVisibilityProbeAtlasTextures[IndexInBatch] = Setup.SkyVisibilityProbeAtlasTextureSource;
+			WriteResources.DepthProbeAtlasTextures[IndexInBatch] = Setup.DepthProbeAtlasTexture;
+
+			if (!WriteResources.SkyVisibilityProbeAtlasTextures[IndexInBatch] && (bSkyVisibility0 || bSkyVisibility1))
+			{
+				WriteResources.SkyVisibilityProbeAtlasTextures[IndexInBatch] = GraphBuilder.CreateTexture(
+					FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+					TEXT("Lumen.RadianceCache.DummySkyVisibilityProbeAtlasTexture"));
+			}
 		}
 
 		const FIntPoint WrappedTraceTileLayout(
 			LumenRadianceCache::TRACE_TILE_ATLAS_STRITE_IN_TILES,
 			FMath::DivideAndRoundUp(TempAtlasNumTraceTiles, LumenRadianceCache::TRACE_TILE_ATLAS_STRITE_IN_TILES));
 		const FIntPoint TempTraceAtlasResolution = WrappedTraceTileLayout * LumenRadianceCache::TRACE_TILE_SIZE_2D;
+		const FIntPoint ClampedTempTraceAtlasResolution = bAllowSupersampling ? TempTraceAtlasResolution : FIntPoint(1, 1);
 		const EPixelFormat TraceRadianceTextureFormat = Lumen::GetLightingDataFormat();
 
-		FRDGTextureRef TraceRadianceTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(TempTraceAtlasResolution, TraceRadianceTextureFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+		WriteResources.TraceRadianceTexture = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(ClampedTempTraceAtlasResolution, TraceRadianceTextureFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("Lumen.RadianceCache.TraceRadiance"));
 
-		FRDGTextureRef TraceSkyVisibilityTexture = nullptr;
 		if (bSkyVisibility0 || bSkyVisibility1)
 		{
-			TraceSkyVisibilityTexture = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(TempTraceAtlasResolution, TraceRadianceTextureFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			WriteResources.TraceSkyVisibilityTexture = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(ClampedTempTraceAtlasResolution, PF_G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 				TEXT("Lumen.RadianceCache.TraceSkyVisibility"));
 		}
 
-		FRDGTextureRef TraceHitTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(TempTraceAtlasResolution, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+		WriteResources.TraceHitTexture = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(ClampedTempTraceAtlasResolution, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("Lumen.RadianceCache.TraceHit"));
 
 		const bool bUseHitLighting = LumenRadianceCache::UseHitLighting(View, DiffuseIndirectMethod);
 		const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family) && !bUseHitLighting;
 
 		// Setup indirect parameters
-		FRDGBufferRef HardwareRayTracingIndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.RadianceCache.HardwareRayTracing.IndirectArgsBuffer"));
-		FRDGBufferRef ResolveIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.RadianceCache.HardwareRayTracing.ResolveIndirectArgs"));
-		{
-			FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FParameters>();
-			for (uint32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
-			{
-				PassParameters->CompactedTraceTexelAllocator[IndexInBatch] = BatchTracingParameters.RadianceCache[IndexInBatch].CompactedTraceTexelAllocator;
-			}
-			PassParameters->RWHardwareRayTracingIndirectArgs = GraphBuilder.CreateUAV(HardwareRayTracingIndirectArgsBuffer);
-			PassParameters->RWResolveIndirectArgs = GraphBuilder.CreateUAV(ResolveIndirectArgs);
-			PassParameters->OutputThreadGroupSize = bInlineRayTracing && !bUseHitLighting ? FLumenRadianceCacheHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()) : FLumenRadianceCacheHardwareRayTracingRGS::GetThreadGroupSize();
-
-			FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FResolveIndirectArgs>(true);
-			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FRadianceCacheBatchSize>(BatchSize);
-			TShaderRef<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS> ComputeShader = View.ShaderMap->GetShader<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS>(PermutationVector);
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("HardwareRayTracingIndirectArgs BatchSize:%d", BatchSize),
-				ComputePassFlags,
-				ComputeShader,
-				PassParameters,
-				FIntVector(1, 1, 1));
-		}
+		const FHardwareRayTracingIndirectArgs IndirectArgs = BuildHardwareRayTracingIndirectArgs(
+			GraphBuilder,
+			View,
+			MakeConstArrayView(&ProbeTraceTileAllocatorArray[BaseRadianceCacheIndex], BatchSize),
+			true /*bIsTileAllocator*/,
+			true /*bProduceResolveIndirectArgs*/,
+			bInlineRayTracing,
+			ComputePassFlags);
 
 		// Default tracing of near-field
 		{
@@ -627,10 +695,8 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 				DiffuseIndirectMethod,
 				bInlineRayTracing,
 				bUseFarField,
-				HardwareRayTracingIndirectArgsBuffer,
-				TraceRadianceTexture,
-				TraceSkyVisibilityTexture,
-				TraceHitTexture,
+				IndirectArgs.TracingIndirectArgs,
+				WriteResources,
 				ComputePassFlags);
 		}
 
@@ -655,10 +721,11 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 				{
 					PassParameters->RWCompactedTraceTexelAllocator[IndexInBatch] = GraphBuilder.CreateUAV(CompactedTraceTexelAllocatorArray[IndexInBatch], PF_R32_UINT);
 					PassParameters->RWCompactedTraceTexelData[IndexInBatch] = GraphBuilder.CreateUAV(CompactedTraceTexelDataArray[IndexInBatch], PF_R32_UINT);
+					PassParameters->DepthProbeAtlasTexture[IndexInBatch] = WriteResources.DepthProbeAtlasTextures[IndexInBatch];
 				}
-				PassParameters->ResolveIndirectArgs = ResolveIndirectArgs;
+				PassParameters->ResolveIndirectArgs = IndirectArgs.ResolveIndirectArgs;
 				PassParameters->BatchTracingParameters = BatchTracingParameters;
-				PassParameters->TraceHitTexture = TraceHitTexture;
+				PassParameters->TraceHitTexture = WriteResources.TraceHitTexture;
 
 				FRadianceCacheCompactTracesCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FRadianceCacheCompactTracesCS::FRadianceCacheBatchSize>(BatchSize);
@@ -674,34 +741,23 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 					0);
 			}
 
-			// Setup indirect parameters for the Far Field re-trace
+			for (uint32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
 			{
-				FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FParameters>();
-				for (uint32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
-				{
-					FRadianceCacheTracingParameters& RadianceCache = BatchTracingParameters.RadianceCache[IndexInBatch];
-					RadianceCache.CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocatorArray[IndexInBatch], PF_R32_UINT);
-					RadianceCache.CompactedTraceTexelData = GraphBuilder.CreateSRV(CompactedTraceTexelDataArray[IndexInBatch], PF_R32_UINT);
-
-					PassParameters->CompactedTraceTexelAllocator[IndexInBatch] = RadianceCache.CompactedTraceTexelAllocator;
-				}
-				PassParameters->RWHardwareRayTracingIndirectArgs = GraphBuilder.CreateUAV(HardwareRayTracingIndirectArgsBuffer);
-				PassParameters->RWResolveIndirectArgs = nullptr;
-				PassParameters->OutputThreadGroupSize = bInlineRayTracing && !bUseHitLighting ? FLumenRadianceCacheHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()) : FLumenRadianceCacheHardwareRayTracingRGS::GetThreadGroupSize();
-
-				FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FResolveIndirectArgs>(false);
-				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FRadianceCacheBatchSize>(BatchSize);
-				TShaderRef<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS> ComputeShader = View.ShaderMap->GetShader<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS>(PermutationVector);
-
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("HardwareRayTracingIndirectArgs FarField BatchSize:%d", BatchSize),
-					ComputePassFlags,
-					ComputeShader,
-					PassParameters,
-					FIntVector(1, 1, 1));
+				FRadianceCacheTracingParameters& RadianceCache = BatchTracingParameters.RadianceCache[IndexInBatch];
+				RadianceCache.CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocatorArray[IndexInBatch], PF_R32_UINT);
+				RadianceCache.CompactedTraceTexelData = GraphBuilder.CreateSRV(CompactedTraceTexelDataArray[IndexInBatch], PF_R32_UINT);
 			}
+
+			// Setup indirect parameters for the Far Field re-trace
+			const FHardwareRayTracingIndirectArgs FarFieldIndirectArgs = BuildHardwareRayTracingIndirectArgs(
+				GraphBuilder,
+				View,
+				MakeConstArrayView(CompactedTraceTexelAllocatorArray.GetData(), BatchSize),
+				false /*bIsTileAllocator*/,
+				false /*bProduceResolveIndirectArgs*/,
+				bInlineRayTracing,
+				ComputePassFlags,
+				TEXT("FarField"));
 
 			FLumenRadianceCacheHardwareRayTracing::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracing::FRayTracingPass>(ERayTracingPass::FarField);
@@ -721,29 +777,27 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 				DiffuseIndirectMethod,
 				bInlineRayTracing,
 				bUseFarField,
-				HardwareRayTracingIndirectArgsBuffer,
-				TraceRadianceTexture,
-				TraceSkyVisibilityTexture,
-				TraceHitTexture,
+				FarFieldIndirectArgs.TracingIndirectArgs,
+				WriteResources,
 				ComputePassFlags);
 		}
 
 		// Write temporary results to atlas, possibly up-sampling
+		if (bAllowSupersampling)
 		{
 			FSplatRadianceCacheIntoAtlasCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSplatRadianceCacheIntoAtlasCS::FParameters>();
-			PassParameters->ResolveIndirectArgs = ResolveIndirectArgs;
+			PassParameters->ResolveIndirectArgs = IndirectArgs.ResolveIndirectArgs;
 			for (uint32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
 			{
-				const FRadianceCacheSetup& Setup = SetupOutputArray[BaseRadianceCacheIndex + IndexInBatch];
-				PassParameters->RWRadianceProbeAtlasTexture[IndexInBatch] = GraphBuilder.CreateUAV(Setup.RadianceProbeAtlasTextureSource);
-				PassParameters->RWSkyVisibilityProbeAtlasTexture[IndexInBatch] = Setup.SkyVisibilityProbeAtlasTextureSource ? GraphBuilder.CreateUAV(Setup.SkyVisibilityProbeAtlasTextureSource) : nullptr;
-				PassParameters->RWDepthProbeAtlasTexture[IndexInBatch] = GraphBuilder.CreateUAV(Setup.DepthProbeAtlasTexture);
+				PassParameters->RWRadianceProbeAtlasTexture[IndexInBatch] = GraphBuilder.CreateUAV(WriteResources.RadianceProbeAtlasTextures[IndexInBatch]);
+				PassParameters->RWSkyVisibilityProbeAtlasTexture[IndexInBatch] = WriteResources.SkyVisibilityProbeAtlasTextures[IndexInBatch] ? GraphBuilder.CreateUAV(WriteResources.SkyVisibilityProbeAtlasTextures[IndexInBatch]) : nullptr;
+				PassParameters->RWDepthProbeAtlasTexture[IndexInBatch] = GraphBuilder.CreateUAV(WriteResources.DepthProbeAtlasTextures[IndexInBatch]);
 			}
 			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->BatchTracingParameters = BatchTracingParameters;
-			PassParameters->TraceRadianceTexture = TraceRadianceTexture;
-			PassParameters->TraceSkyVisibilityTexture = TraceSkyVisibilityTexture;
-			PassParameters->TraceHitTexture = TraceHitTexture;
+			PassParameters->TraceRadianceTexture = WriteResources.TraceRadianceTexture;
+			PassParameters->TraceSkyVisibilityTexture = WriteResources.TraceSkyVisibilityTexture;
+			PassParameters->TraceHitTexture = WriteResources.TraceHitTexture;
 
 			FSplatRadianceCacheIntoAtlasCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FSplatRadianceCacheIntoAtlasCS::FRadianceCacheBatchSize>(BatchSize);
