@@ -23,6 +23,7 @@ namespace UnrealToolbox
 		readonly ILogger _logger;
 		readonly BackgroundTask _monitorTask;
 
+		int _missingExecutableWarningLogged;
 		List<ParsedToolInfo>? _cachedTools;
 		HashSet<Guid> _enabledToolGuids = new HashSet<Guid>();
 
@@ -81,6 +82,7 @@ namespace UnrealToolbox
 				try
 				{
 					List<ParsedToolInfo> tools = await _interop.ListToolsAsync(cancellationToken);
+					Interlocked.Exchange(ref _missingExecutableWarningLogged, 0);
 					HashSet<Guid> currentEnabled = new HashSet<Guid>();
 					foreach (ParsedToolInfo tool in tools)
 					{
@@ -100,12 +102,24 @@ namespace UnrealToolbox
 				{
 					throw;
 				}
+				catch (FileNotFoundException ex)
+				{
+					LogMissingExecutable(ex);
+				}
 				catch (Exception ex)
 				{
 					_logger.LogDebug(ex, "Error monitoring UGS tool states: {Message}", ex.Message);
 				}
 
 				await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+			}
+		}
+
+		void LogMissingExecutable(FileNotFoundException exception)
+		{
+			if (Interlocked.Exchange(ref _missingExecutableWarningLogged, 1) == 0)
+			{
+				_logger.LogWarning(exception, "UnrealGameSync CLI is unavailable. Install UnrealGameSync or restore its CLI to refresh UGS-managed tools. Cached installed tools are retained.");
 			}
 		}
 
@@ -134,6 +148,7 @@ namespace UnrealToolbox
 			try
 			{
 				List<ParsedToolInfo> tools = await _interop.ListToolsAsync(cancellationToken);
+				Interlocked.Exchange(ref _missingExecutableWarningLogged, 0);
 				_cachedTools = tools;
 				_enabledToolGuids = new HashSet<Guid>(tools.Where(t => t.Enabled).Select(t => t.ToolGuid));
 				LastRefreshWasAuthoritative = true;
@@ -141,6 +156,12 @@ namespace UnrealToolbox
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
 				throw;
+			}
+			catch (FileNotFoundException ex)
+			{
+				LogMissingExecutable(ex);
+				// A missing CLI cannot check updates either. Retain the last inventory without a second failure.
+				return BuildMarketplaceTools(_cachedTools, new HashSet<Guid>(), _interop);
 			}
 			catch (Exception ex)
 			{

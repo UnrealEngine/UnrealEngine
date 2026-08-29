@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using EpicGames.Horde;
@@ -37,17 +38,30 @@ namespace UnrealToolbox
 	{
 		readonly ILogger _logger;
 
-		// we rely on UGS CLI being added to the user path in ugs installation, but allow overriding the executable name or path if needed
-		string _ugsExe = DefaultUgsExe;
+		string? _ugsExe;
 
-		internal static string DefaultUgsExe => OperatingSystem.IsWindows() ? "ugs.exe" : "ugs";
+		internal static string DefaultUgsExe => ResolveDefaultUgsExe(OperatingSystem.IsWindows(), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+		internal static string ResolveDefaultUgsExe(bool isWindows, string localAppData)
+		{
+			if (isWindows && !String.IsNullOrEmpty(localAppData))
+			{
+				// UGS Launcher owns this folder. A running Toolbox may predate its user PATH update.
+				string installedExe = Path.Combine(localAppData, "UnrealGameSync", "Latest", "ugs.exe");
+				if (File.Exists(installedExe))
+				{
+					return installedExe;
+				}
+			}
+			return isWindows ? "ugs.exe" : "ugs";
+		}
 
 		/// <summary>
-		/// Path to the UGS executable. Defaults to the platform's UGS executable on PATH.
+		/// Explicit executable override, or the installed UGS CLI with a platform PATH fallback.
 		/// </summary>
 		public string UgsExe
 		{
-			get => _ugsExe;
+			get => _ugsExe ?? DefaultUgsExe;
 			set => _ugsExe = value;
 		}
 
@@ -66,7 +80,7 @@ namespace UnrealToolbox
 			(int ExitCode, string Output, string ErrorOutput) result = await RunDiscoveryCommandAsync("tools -List", cancellationToken);
 			if (result.ExitCode != 0)
 			{
-				throw new InvalidOperationException($"{_ugsExe} tools -List failed with exit code {result.ExitCode}. {GetFailureDiagnostic(result.Output, result.ErrorOutput)}");
+				throw new InvalidOperationException($"{UgsExe} tools -List failed with exit code {result.ExitCode}. {GetFailureDiagnostic(result.Output, result.ErrorOutput)}");
 			}
 
 			return ParseToolsListOutput(result.Output);
@@ -81,7 +95,7 @@ namespace UnrealToolbox
 			if (result.ExitCode != 0)
 			{
 				_logger.LogWarning("ugs tools -CheckAvailableUpdates exited with code {ExitCode}.", result.ExitCode);
-				throw new InvalidOperationException($"{_ugsExe} tools -CheckAvailableUpdates failed with exit code {result.ExitCode}. {GetFailureDiagnostic(result.Output, result.ErrorOutput)}");
+				throw new InvalidOperationException($"{UgsExe} tools -CheckAvailableUpdates failed with exit code {result.ExitCode}. {GetFailureDiagnostic(result.Output, result.ErrorOutput)}");
 			}
 
 			return ParseCheckUpdatesOutput(result.Output);
@@ -104,7 +118,7 @@ namespace UnrealToolbox
 						if (message.StartsWith("Error while polling Perforce for available tools:", StringComparison.Ordinal)
 							|| message.StartsWith("Error while polling Horde for available tools:", StringComparison.Ordinal))
 						{
-							throw new InvalidOperationException($"{_ugsExe} {arguments} reported a backend failure (exit code {result.ExitCode}). {BoundDiagnostic(message)}");
+							throw new InvalidOperationException($"{UgsExe} {arguments} reported a backend failure (exit code {result.ExitCode}). {BoundDiagnostic(message)}");
 						}
 					}
 				}
@@ -112,7 +126,7 @@ namespace UnrealToolbox
 			}
 			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 			{
-				throw new TimeoutException($"{_ugsExe} {arguments} did not finish within {DiscoveryTimeout.TotalSeconds} seconds.");
+				throw new TimeoutException($"{UgsExe} {arguments} did not finish within {DiscoveryTimeout.TotalSeconds} seconds.");
 			}
 		}
 
@@ -156,17 +170,13 @@ namespace UnrealToolbox
 		internal virtual async Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			ProcessStartInfo startInfo = new ProcessStartInfo(_ugsExe, arguments);
+			ProcessStartInfo startInfo = new ProcessStartInfo(UgsExe, arguments);
 			startInfo.UseShellExecute = false;
 			startInfo.CreateNoWindow = true;
 			startInfo.RedirectStandardOutput = true;
 			startInfo.RedirectStandardError = true;
 
-			using Process? process = Process.Start(startInfo);
-			if (process == null)
-			{
-				throw new InvalidOperationException("Failed to start ugs process.");
-			}
+			using Process process = StartProcess(startInfo);
 
 			try
 			{
@@ -187,23 +197,32 @@ namespace UnrealToolbox
 			}
 		}
 
+		static Process StartProcess(ProcessStartInfo startInfo)
+		{
+			try
+			{
+				return Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start ugs process.");
+			}
+			catch (Win32Exception ex) when (ex.NativeErrorCode is 2 or 3)
+			{
+				throw new FileNotFoundException("UnrealGameSync CLI was not found. Install UnrealGameSync or restore its command-line executable.", startInfo.FileName, ex);
+			}
+		}
+
 		/// <summary>
 		/// Runs <c>ugs tools -Install={toolGuid} -Update</c> to install or update a tool.
 		/// </summary>
 		public async Task InstallToolAsync(Guid toolGuid, CancellationToken cancellationToken)
 		{
-			ProcessStartInfo startInfo = new ProcessStartInfo(_ugsExe, $"tools -Install={toolGuid} -Update");
+			ProcessStartInfo startInfo = new ProcessStartInfo(UgsExe, $"tools -Install={toolGuid} -Update");
 			startInfo.UseShellExecute = false;
 			startInfo.CreateNoWindow = true;
 
-			using Process? process = Process.Start(startInfo);
-			if (process != null)
+			using Process process = StartProcess(startInfo);
+			await process.WaitForExitAsync(cancellationToken);
+			if (process.ExitCode != 0)
 			{
-				await process.WaitForExitAsync(cancellationToken);
-				if (process.ExitCode != 0)
-				{
-					throw new InvalidOperationException($"ugs tools install failed with exit code {process.ExitCode}");
-				}
+				throw new InvalidOperationException($"ugs tools install failed with exit code {process.ExitCode}");
 			}
 		}
 

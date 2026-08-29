@@ -855,6 +855,11 @@ namespace EpicGames.OIDC
 			return await TryGetAccessTokenAsync(cancellationToken) ?? throw new NotLoggedInException();
 		}
 
+		/// <summary>
+		/// Gets the current time used to decide whether a cached access token needs refreshing.
+		/// </summary>
+		protected virtual DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow;
+
 		public async Task<IOidcTokenInfo?> TryGetAccessTokenAsync(CancellationToken cancellationToken)
 		{
 			// Unlocked fast-path check; authoritative read happens inside lock below
@@ -872,7 +877,7 @@ namespace EpicGames.OIDC
 				TokenExpiry = _tokenExpiry
 			};
 
-			if (tokenInfo.IsValid(DateTime.Now.AddMinutes(-2)))
+			if (tokenInfo.IsValid(GetUtcNow().AddMinutes(2)))
 			{
 				return tokenInfo;
 			}
@@ -895,7 +900,7 @@ namespace EpicGames.OIDC
 				AccessToken = _accessToken,
 				TokenExpiry = _tokenExpiry
 			};
-			if (freshCheck.IsValid(DateTime.Now.AddMinutes(-2)))
+			if (freshCheck.IsValid(GetUtcNow().AddMinutes(2)))
 			{
 				_logger?.LogInformation("Access token for '{Name}' became valid while waiting for lock. Skipping refresh.", _name);
 				return freshCheck;

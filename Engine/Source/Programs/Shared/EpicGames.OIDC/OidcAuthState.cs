@@ -167,7 +167,8 @@ public sealed class OidcAuthState(
 		Task<AuthState> authStateTask;
 		lock (_lockObject)
 		{
-			if (_currentAuthResult == null || _authStateResetRequested || (interactive && !_currentAuthInteractive))
+			bool authStateExpired = TryGetCurrentAuthState(out AuthState? currentAuthState) && currentAuthState.TokenInfo != null && !currentAuthState.IsAuthorized();
+			if (_currentAuthResult == null || _authStateResetRequested || authStateExpired || (interactive && !_currentAuthInteractive))
 			{
 				int authTaskId = ++_currentAuthTaskId;
 

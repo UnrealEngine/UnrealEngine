@@ -3446,7 +3446,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.Equal(hasLegacyDirectory ? legacyDirectory : null, current.Dir);
 			ToolCommand uninstallCommand = Assert.IsType<ToolCommand>(current.Config.UninstallCommand);
-			Assert.Equal(OperatingSystem.IsWindows() ? "ugs.exe" : "ugs", uninstallCommand.FileName);
+			Assert.Equal(UnrealGameSyncInterop.DefaultUgsExe, uninstallCommand.FileName);
 			Assert.Contains($"-Uninstall={toolGuid}", uninstallCommand.Arguments!);
 			Assert.Equal(hasLegacyDirectory, DirectoryReference.Exists(_toolsDir));
 		}

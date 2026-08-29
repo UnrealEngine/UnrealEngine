@@ -12,7 +12,7 @@
 	<UserControl.Styles>
 		<StyleInclude Source="/Styles.axaml"/>
 		<Style Selector="TextBlock.ToolUpdateStatus.error">
-			<Setter Property="Foreground" Value="{DynamicResource SystemControlCriticalBrush}"/>
+			<Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
 		</Style>
 	</UserControl.Styles>
 
@@ -88,13 +88,13 @@
 						<Button Command="{Binding BrowseManagedToolsRootAsync}">Browse...</Button>
 						<Button Command="{Binding ResetManagedToolsRoot}" IsEnabled="{Binding CanResetManagedToolsRoot}">Reset</Button>
 					</StackPanel>
-					<TextBlock Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="2" Foreground="{DynamicResource SystemControlCriticalBrush}" IsVisible="{Binding HasManagedToolsRootError}" Text="{Binding ManagedToolsRootError}" TextWrapping="Wrap" Margin="0 8 0 0"/>
+					<TextBlock Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="2" Foreground="{DynamicResource SystemFillColorCriticalBrush}" IsVisible="{Binding HasManagedToolsRootError}" Text="{Binding ManagedToolsRootError}" TextWrapping="Wrap" Margin="0 8 0 0"/>
 					<StackPanel Grid.Column="0" Grid.Row="3" Margin="0 10 20 0">
 						<TextBlock Classes="SettingCaption">Always use global folder</TextBlock>
 						<TextBlock Classes="SettingHelp">Install new managed tools here without showing the folder selection dialog.</TextBlock>
 					</StackPanel>
 					<ToggleSwitch Grid.Column="1" Grid.Row="3" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="" OffContent="" IsChecked="{Binding AlwaysUseGlobalManagedToolsRoot}"/>
-					<TextBlock Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="4" Foreground="{DynamicResource SystemControlCriticalBrush}" IsVisible="{Binding HasManagedToolsPreferenceError}" Text="{Binding ManagedToolsPreferenceError}" TextWrapping="Wrap" Margin="0 8 0 0"/>
+					<TextBlock Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="4" Foreground="{DynamicResource SystemFillColorCriticalBrush}" IsVisible="{Binding HasManagedToolsPreferenceError}" Text="{Binding ManagedToolsPreferenceError}" TextWrapping="Wrap" Margin="0 8 0 0"/>
 				</Grid>
 			</Border>
 

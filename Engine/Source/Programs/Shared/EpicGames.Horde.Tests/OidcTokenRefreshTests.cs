@@ -3,6 +3,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using EpicGames.OIDC;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -17,7 +18,8 @@ sealed class TestableOidcTokenClient(
 	string name,
 	ITokenStore tokenStore,
 	Func<string, TokenRefreshResult> refreshHandler,
-	bool asyncGated = false)
+	bool asyncGated = false,
+	IClock? clock = null)
 	: OidcTokenClient(name, CreateDummyProviderInfo(), TimeSpan.FromMinutes(20), tokenStore), IDisposable
 {
 	private readonly TaskCompletionSource? _enteredRefresh = asyncGated ? new() : null;
@@ -32,6 +34,8 @@ sealed class TestableOidcTokenClient(
 	public void AllowRefreshToComplete() => _proceedWithRefresh?.TrySetResult();
 
 	public void Dispose() => _testLock.Dispose();
+
+	protected override DateTimeOffset GetUtcNow() => clock == null ? base.GetUtcNow() : clock.UtcNow;
 
 	protected override async Task<TokenRefreshResult> DoRefreshAsync(
 		string refreshToken, CancellationToken cancellationToken)
@@ -89,6 +93,95 @@ public sealed class OidcTokenRefreshTests
 		InMemoryTokenStore store = new();
 		store.AddRefreshToken(Provider, initialToken);
 		return (store, new TestableOidcTokenClient(Provider, store, refreshHandler, asyncGated));
+	}
+
+	/// <summary>
+	/// Cached bearer tokens need enough remaining lifetime to survive the outgoing request.
+	/// Expired tokens and tokens inside the renewal window must silently refresh.
+	/// </summary>
+	[TestMethod]
+	[DataRow(-60, true)]
+	[DataRow(0, true)]
+	[DataRow(60, true)]
+	[DataRow(119, true)]
+	[DataRow(120, false)]
+	[DataRow(121, false)]
+	public async Task RefreshToken_CachedTokenLifetime_RefreshesBeforeExpiryAsync(int remainingSeconds, bool shouldRefresh)
+	{
+		StubClock clock = new() { UtcNow = new DateTime(2026, 8, 28, 12, 0, 0, DateTimeKind.Utc) };
+		DateTimeOffset originalExpiry = clock.UtcNow.AddHours(1);
+		using InMemoryTokenStore store = new();
+		store.AddRefreshToken(Provider, "tokenA");
+		using TestableOidcTokenClient client = new(Provider, store, refreshToken =>
+			SuccessResult(refreshToken == "tokenA" ? "access1" : "access2", refreshToken == "tokenA" ? "tokenB" : "tokenC")
+				with { AccessTokenExpiration = clock.UtcNow.AddHours(1) }, clock: clock);
+
+		await client.TryGetAccessTokenAsync(CancellationToken.None);
+		clock.UtcNow = originalExpiry.AddSeconds(-remainingSeconds).UtcDateTime;
+
+		IOidcTokenInfo? result = await client.TryGetAccessTokenAsync(CancellationToken.None);
+
+		Assert.IsNotNull(result);
+		Assert.AreEqual(shouldRefresh ? "access2" : "access1", result.AccessToken);
+		Assert.AreEqual(shouldRefresh ? 2 : 1, client.RefreshCallCount);
+		Assert.IsTrue(store.TryGetRefreshToken(Provider, out string? storedToken));
+		Assert.AreEqual(shouldRefresh ? "tokenC" : "tokenB", storedToken);
+	}
+
+	/// <summary>
+	/// A caller waiting for the refresh lock can reuse a preceding refresh only if
+	/// the resulting token still has enough lifetime when the lock becomes available.
+	/// </summary>
+	[TestMethod]
+	[DataRow(0, 1)]
+	[DataRow(2, 2)]
+	public async Task RefreshToken_WaitingCaller_RechecksCurrentExpiryAsync(int elapsedMinutes, int expectedRefreshCalls)
+	{
+		StubClock clock = new() { UtcNow = new DateTime(2026, 8, 28, 12, 0, 0, DateTimeKind.Utc) };
+		DateTimeOffset firstExpiry = clock.UtcNow.AddMinutes(3);
+		using InMemoryTokenStore store = new();
+		store.AddRefreshToken(Provider, "tokenA");
+		using TestableOidcTokenClient client = new(Provider, store, refreshToken =>
+			refreshToken == "tokenA"
+				? SuccessResult("access1", "tokenB") with { AccessTokenExpiration = firstExpiry }
+				: SuccessResult("access2", "tokenC") with { AccessTokenExpiration = clock.UtcNow.AddHours(1) },
+			asyncGated: true, clock: clock);
+
+		Task<IOidcTokenInfo?> firstRequest = client.TryGetAccessTokenAsync(CancellationToken.None);
+		await client.EnteredRefreshTask.WaitAsync(TimeSpan.FromSeconds(5));
+		Task<IOidcTokenInfo?> waitingRequest = client.TryGetAccessTokenAsync(CancellationToken.None);
+		Assert.IsFalse(waitingRequest.IsCompleted);
+
+		clock.Advance(TimeSpan.FromMinutes(elapsedMinutes));
+		client.AllowRefreshToComplete();
+		IOidcTokenInfo?[] results = await Task.WhenAll(firstRequest, waitingRequest).WaitAsync(TimeSpan.FromSeconds(5));
+
+		Assert.IsNotNull(results[0]);
+		Assert.IsNotNull(results[1]);
+		Assert.AreEqual("access1", results[0]!.AccessToken);
+		Assert.AreEqual(expectedRefreshCalls == 1 ? "access1" : "access2", results[1]!.AccessToken);
+		Assert.AreEqual(expectedRefreshCalls, client.RefreshCallCount);
+		Assert.IsTrue(store.TryGetRefreshToken(Provider, out string? storedToken));
+		Assert.AreEqual(expectedRefreshCalls == 1 ? "tokenB" : "tokenC", storedToken);
+	}
+
+	/// <summary>
+	/// Providers without an expiry retain the existing non-expiring token contract.
+	/// </summary>
+	[TestMethod]
+	public async Task RefreshToken_CachedTokenWithoutExpiry_IsReusedAsync()
+	{
+		using InMemoryTokenStore store = new();
+		store.AddRefreshToken(Provider, "tokenA");
+		using TestableOidcTokenClient client = new(Provider, store,
+			_ => SuccessResult("access1", "tokenB") with { AccessTokenExpiration = DateTimeOffset.MinValue });
+
+		await client.TryGetAccessTokenAsync(CancellationToken.None);
+		IOidcTokenInfo? result = await client.TryGetAccessTokenAsync(CancellationToken.None);
+
+		Assert.IsNotNull(result);
+		Assert.AreEqual("access1", result.AccessToken);
+		Assert.AreEqual(1, client.RefreshCallCount);
 	}
 
 	/// <summary>

@@ -78,6 +78,189 @@ namespace UnrealToolbox.Tests
 				=> Task.FromResult(OidcStatus.NotLoggedIn);
 		}
 
+		sealed class CachedAuthTokenManager : IOidcTokenManager
+		{
+			int _accessTokenRequestCount;
+			int _loginCount;
+
+			public IOidcTokenInfo? TokenInfo { get; set; }
+			public OidcStatus Status { get; set; } = OidcStatus.Connected;
+			public TaskCompletionSource<IOidcTokenInfo?>? PendingAccessToken { get; set; }
+			public TaskCompletionSource RenewalStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			public int AccessTokenRequestCount => Volatile.Read(ref _accessTokenRequestCount);
+			public int LoginCount => Volatile.Read(ref _loginCount);
+
+			public Task<IOidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
+			{
+				Interlocked.Increment(ref _loginCount);
+				return Task.FromResult(TokenInfo ?? throw new NotSupportedException());
+			}
+
+			public Task<IOidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
+				=> throw new NotSupportedException();
+
+			public Task<IOidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
+			{
+				Interlocked.Increment(ref _accessTokenRequestCount);
+				if (PendingAccessToken != null)
+				{
+					RenewalStarted.TrySetResult();
+					return PendingAccessToken.Task.WaitAsync(cancellationToken);
+				}
+				return Task.FromResult(TokenInfo);
+			}
+
+			public Task<OidcStatus> GetStatusForProvider(string providerIdentifier, CancellationToken cancellationToken = default)
+				=> Task.FromResult(Status);
+		}
+
+		[Fact]
+		public async Task ExpiredInteractiveLoginRenewsSilentlyAndRemainsCachedUntilExpiry()
+		{
+			StubClock clock = new() { UtcNow = DateTime.UnixEpoch };
+			CachedAuthTokenManager tokenManager = new()
+			{
+				Status = OidcStatus.NotLoggedIn,
+				TokenInfo = new OidcTokenInfo
+				{
+					AccessToken = "original-access-token",
+					RefreshToken = "refresh-token",
+					TokenExpiry = clock.UtcNow.AddMinutes(15)
+				}
+			};
+			OidcAuthState authState = new(tokenManager, new NullStaticAccessTokenProvider(), clock, new OidcAuthStateConfig("Horde"), NullLogger<OidcAuthState>.Instance);
+
+			try
+			{
+				Assert.Equal("original-access-token", await authState.GetAccessTokenAsync(true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal(1, tokenManager.LoginCount);
+
+				tokenManager.Status = OidcStatus.TokenRefreshRequired;
+				tokenManager.TokenInfo = new OidcTokenInfo
+				{
+					AccessToken = "renewed-access-token",
+					RefreshToken = "refresh-token",
+					TokenExpiry = clock.UtcNow.AddMinutes(30)
+				};
+				clock.Advance(TimeSpan.FromMinutes(15));
+				Assert.True(authState.IsLoggedIn);
+				Assert.Equal("original-access-token", await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal(0, tokenManager.AccessTokenRequestCount);
+
+				clock.Advance(TimeSpan.FromTicks(1));
+				Assert.False(authState.IsLoggedIn);
+				Assert.Null(authState.CurrentAccessToken);
+				Assert.Equal("renewed-access-token", await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.True(authState.IsLoggedIn);
+				Assert.Equal("renewed-access-token", authState.CurrentAccessToken);
+				Assert.Equal("renewed-access-token", await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal(1, tokenManager.AccessTokenRequestCount);
+				Assert.Equal(1, tokenManager.LoginCount);
+			}
+			finally
+			{
+				await authState.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+			}
+		}
+
+		[Fact]
+		public async Task ConcurrentExpiredTokenRequestsShareRenewalAndCancelledWaiterDoesNotCancelIt()
+		{
+			StubClock clock = new() { UtcNow = DateTime.UnixEpoch };
+			CachedAuthTokenManager tokenManager = new()
+			{
+				TokenInfo = new OidcTokenInfo
+				{
+					AccessToken = "original-access-token",
+					RefreshToken = "refresh-token",
+					TokenExpiry = clock.UtcNow.AddMinutes(15)
+				}
+			};
+			OidcAuthState authState = new(tokenManager, new NullStaticAccessTokenProvider(), clock, new OidcAuthStateConfig("Horde"), NullLogger<OidcAuthState>.Instance);
+			using CancellationTokenSource cancelledWaiter = new();
+
+			try
+			{
+				Assert.Equal("original-access-token", await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				clock.Advance(TimeSpan.FromMinutes(16));
+				tokenManager.PendingAccessToken = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+				Task<string?> firstRequest = authState.GetAccessTokenAsync(false, cancelledWaiter.Token);
+				await tokenManager.RenewalStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task<string?> secondRequest = authState.GetAccessTokenAsync(false, CancellationToken.None);
+				Assert.Equal(2, tokenManager.AccessTokenRequestCount);
+
+				cancelledWaiter.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstRequest);
+				Assert.False(secondRequest.IsCompleted);
+
+				tokenManager.PendingAccessToken.TrySetResult(new OidcTokenInfo
+				{
+					AccessToken = "renewed-access-token",
+					RefreshToken = "refresh-token",
+					TokenExpiry = clock.UtcNow.AddMinutes(15)
+				});
+				Assert.Equal("renewed-access-token", await secondRequest.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.True(authState.IsLoggedIn);
+				Assert.Equal(2, tokenManager.AccessTokenRequestCount);
+				Assert.Equal(0, tokenManager.LoginCount);
+			}
+			finally
+			{
+				tokenManager.PendingAccessToken?.TrySetResult(null);
+				await authState.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+			}
+		}
+
+		[Fact]
+		public async Task FailedSilentAuthRemainsCachedUntilExplicitReset()
+		{
+			StubClock clock = new() { UtcNow = DateTime.UnixEpoch };
+			CachedAuthTokenManager tokenManager = new();
+			OidcAuthState authState = new(tokenManager, new NullStaticAccessTokenProvider(), clock, new OidcAuthStateConfig("Horde"), NullLogger<OidcAuthState>.Instance);
+
+			try
+			{
+				Assert.Null(await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				clock.Advance(TimeSpan.FromHours(1));
+				Assert.Null(await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.False(authState.IsLoggedIn);
+				Assert.Equal(1, tokenManager.AccessTokenRequestCount);
+				Assert.Equal(0, tokenManager.LoginCount);
+
+				authState.Reset();
+				Assert.Null(await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal(2, tokenManager.AccessTokenRequestCount);
+			}
+			finally
+			{
+				await authState.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+			}
+		}
+
+		[Fact]
+		public async Task AnonymousAuthorizationRemainsCachedAsClockAdvances()
+		{
+			StubClock clock = new() { UtcNow = DateTime.UnixEpoch };
+			CachedAuthTokenManager tokenManager = new() { TokenInfo = new AnonymousOidcTokenInfo() };
+			OidcAuthState authState = new(tokenManager, new NullStaticAccessTokenProvider(), clock, new OidcAuthStateConfig("Horde"), NullLogger<OidcAuthState>.Instance);
+
+			try
+			{
+				Assert.Null(await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.True(authState.IsLoggedIn);
+				clock.Advance(TimeSpan.FromDays(1));
+				Assert.Null(await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.True(authState.IsLoggedIn);
+				Assert.Equal(1, tokenManager.AccessTokenRequestCount);
+				Assert.Equal(0, tokenManager.LoginCount);
+			}
+			finally
+			{
+				await authState.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+			}
+		}
+
 		[Fact]
 		public async Task ConcurrentInteractiveRequestsShareOneLoginAndCancelledWaiterDoesNotCancelIt()
 		{

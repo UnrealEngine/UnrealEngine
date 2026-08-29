@@ -27,6 +27,68 @@ namespace UnrealToolbox.Tests
 		static readonly Guid s_guid2 = new Guid("22222222-2222-2222-2222-222222222222");
 		static readonly Guid s_guid3 = new Guid("33333333-3333-3333-3333-333333333333");
 
+		public class ExecutableResolutionTests
+		{
+			[Theory]
+			[InlineData(true)]
+			[InlineData(false)]
+			public void InstalledWindowsCliIsDiscoveredWithoutInheritedPathAndAfterInstallation(bool isWindows)
+			{
+				string localAppData = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ExecutableResolutionTests), Guid.NewGuid().ToString("N"));
+				string installDir = Path.Combine(localAppData, "UnrealGameSync", "Latest");
+				Directory.CreateDirectory(installDir);
+				try
+				{
+					// UGS bundles may include an extensionless non-Windows binary. It must not mask ugs.exe.
+					File.WriteAllText(Path.Combine(installDir, "ugs"), "non-Windows executable fixture");
+					Assert.Equal(isWindows ? "ugs.exe" : "ugs", UnrealGameSyncInterop.ResolveDefaultUgsExe(isWindows, localAppData));
+
+					string installedExe = Path.Combine(installDir, "ugs.exe");
+					File.WriteAllText(installedExe, "Windows executable fixture");
+
+					// Resolve on each use so an installation is discovered without restarting Toolbox or changing PATH.
+					Assert.Equal(isWindows ? installedExe : "ugs", UnrealGameSyncInterop.ResolveDefaultUgsExe(isWindows, localAppData));
+				}
+				finally
+				{
+					Directory.Delete(localAppData, recursive: true);
+				}
+			}
+
+			[Theory]
+			[InlineData("custom-ugs")]
+			[InlineData("ugs.exe")]
+			public void ExplicitExecutableChoiceIsNeverReplacedByInstalledCli(string executable)
+			{
+				UnrealGameSyncInterop interop = new UnrealGameSyncInterop(NullLogger<UnrealGameSyncInterop>.Instance) { UgsExe = executable };
+
+				Assert.Equal(executable, interop.UgsExe);
+			}
+
+			[Theory]
+			[InlineData("list")]
+			[InlineData("updates")]
+			[InlineData("install")]
+			public async Task MissingExplicitExecutableFailsClearlyWithoutUsingAnotherInstallation(string operation)
+			{
+				string executable = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", Guid.NewGuid().ToString("N"), "missing-ugs.exe");
+				UnrealGameSyncInterop interop = new UnrealGameSyncInterop(NullLogger<UnrealGameSyncInterop>.Instance) { UgsExe = executable };
+
+				Task command = operation switch
+				{
+					"list" => interop.ListToolsAsync(CancellationToken.None),
+					"updates" => interop.CheckAvailableUpdatesAsync(CancellationToken.None),
+					"install" => interop.InstallToolAsync(s_guid1, CancellationToken.None),
+					_ => throw new ArgumentOutOfRangeException(nameof(operation)),
+				};
+				FileNotFoundException exception = await Assert.ThrowsAsync<FileNotFoundException>(() => command);
+
+				Assert.Equal(executable, exception.FileName);
+				Assert.Contains("Install UnrealGameSync or restore", exception.Message);
+				Assert.IsType<System.ComponentModel.Win32Exception>(exception.InnerException);
+			}
+		}
+
 		public class DiscoveryCommandTests
 		{
 			sealed class FakeInterop : UnrealGameSyncInterop

@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Tools;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -21,6 +24,8 @@ namespace UnrealToolbox.Tests
 			readonly int _listExitCode;
 			readonly string _listOutput;
 
+			public FileNotFoundException? ListFailure { get; set; }
+			public int UpdateCheckCount { get; private set; }
 			public int UpdateExitCode { get; set; }
 			public string UpdateOutput { get; set; } = String.Empty;
 			public bool HangUpdateCheck { get; set; }
@@ -32,6 +37,7 @@ namespace UnrealToolbox.Tests
 			{
 				_listExitCode = listExitCode;
 				_listOutput = listOutput ?? String.Empty;
+				UgsExe = OperatingSystem.IsWindows() ? "ugs.exe" : "ugs";
 			}
 
 			internal override async Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
@@ -39,11 +45,16 @@ namespace UnrealToolbox.Tests
 				cancellationToken.ThrowIfCancellationRequested();
 				if (arguments == "tools -CheckAvailableUpdates")
 				{
+					UpdateCheckCount++;
 					if (HangUpdateCheck)
 					{
 						await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
 					}
 					return (UpdateExitCode, UpdateOutput, String.Empty);
+				}
+				if (arguments == "tools -List" && ListFailure != null)
+				{
+					throw ListFailure;
 				}
 				int exitCode = arguments == "tools -List" ? _listExitCode : 0;
 				string output = arguments == "tools -List" ? _listOutput : String.Empty;
@@ -71,6 +82,24 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		sealed class WarningLogger : ILogger<UnrealGameSyncMarketplace>
+		{
+			public ConcurrentQueue<string> Warnings { get; } = new ConcurrentQueue<string>();
+			public TaskCompletionSource FirstWarning { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+			public bool IsEnabled(LogLevel logLevel) => true;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+			{
+				if (logLevel == LogLevel.Warning)
+				{
+					Warnings.Enqueue(formatter(state, exception));
+					FirstWarning.TrySetResult();
+				}
+			}
+		}
+
 		readonly DirectoryReference _tempRoot = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(UnrealGameSyncMarketplaceTests), Guid.NewGuid().ToString("N")));
 
 		public void Dispose()
@@ -81,12 +110,12 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		UnrealGameSyncMarketplace CreateMarketplace(UnrealGameSyncInterop interop)
+		UnrealGameSyncMarketplace CreateMarketplace(UnrealGameSyncInterop interop, ILogger<UnrealGameSyncMarketplace>? logger = null)
 			=> new UnrealGameSyncMarketplace(
 				new UnrealGameSyncMarketplaceDeploySettings(),
 				interop,
 				FileReference.Combine(_tempRoot, "UnrealGameSyncMarketplace.json"),
-				NullLogger<UnrealGameSyncMarketplace>.Instance);
+				logger ?? NullLogger<UnrealGameSyncMarketplace>.Instance);
 
 		ToolCatalog CreateCatalog(IToolMarketplace marketplace)
 		{
@@ -161,6 +190,95 @@ namespace UnrealToolbox.Tests
 			cancellationSource.Cancel();
 
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
+		}
+
+		[Fact]
+		public async Task MissingCliRetainsInstalledToolsSkipsUpdateCheckAndWarnsOnceUntilRecovery()
+		{
+			FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: "11111111-1111-1111-1111-111111111111\tInstalledTool\tTrue\tInstalled tool")
+			{
+				ListFailure = new FileNotFoundException("UGS CLI missing"),
+			};
+			WarningLogger logger = new WarningLogger();
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop, logger);
+			SeedCachedTool(marketplace);
+			await logger.FirstWarning.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+			for (int attempt = 0; attempt < 2; attempt++)
+			{
+				MarketplaceTool cachedTool = Assert.Single(await marketplace.GetToolsAsync(CancellationToken.None));
+				Assert.Equal(new ToolId("cached-ugs-tool"), cachedTool.Id);
+				Assert.NotNull(cachedTool.CurrentDeployment);
+				Assert.True(marketplace.IsConfigured);
+				Assert.False(marketplace.LastRefreshWasAuthoritative);
+				Assert.Equal(ToolCatalogRefreshResult.Failed, marketplace.LastRefreshResult);
+			}
+			Assert.Equal(0, interop.UpdateCheckCount);
+			Assert.Contains("Cached installed tools are retained", Assert.Single(logger.Warnings));
+
+			// An installed or restored CLI can recover on the next refresh without restarting Toolbox.
+			interop.ListFailure = null;
+			Assert.Equal("InstalledTool", Assert.Single(await marketplace.GetToolsAsync(CancellationToken.None)).Name);
+			Assert.True(marketplace.LastRefreshWasAuthoritative);
+			Assert.Equal(ToolCatalogRefreshResult.Success, marketplace.LastRefreshResult);
+			Assert.Equal(1, interop.UpdateCheckCount);
+
+			interop.ListFailure = new FileNotFoundException("UGS CLI removed again");
+			Assert.Equal("InstalledTool", Assert.Single(await marketplace.GetToolsAsync(CancellationToken.None)).Name);
+			Assert.Equal(ToolCatalogRefreshResult.Failed, marketplace.LastRefreshResult);
+			Assert.Equal(2, logger.Warnings.Count);
+			Assert.Equal(1, interop.UpdateCheckCount);
+		}
+
+		[Fact]
+		public async Task MissingCliPreservesPersistedInstalledCardAcrossRefreshAndRestart()
+		{
+			ToolId toolId = new ToolId("persisted-ugs-tool");
+			DirectoryReference.CreateDirectory(_tempRoot);
+			FileReference.WriteAllText(FileReference.Combine(_tempRoot, "Tools.json"), JsonSerializer.Serialize(new
+			{
+				items = new[]
+				{
+					new
+					{
+						id = toolId.ToString(),
+						name = "Installed UGS Tool",
+						current = new { id = "000000000000000000000001", version = "11111111-1111-1111-1111-111111111111" },
+						sourceKind = ToolSourceKind.UnrealGameSync,
+						sourceDetail = "UnrealGameSync",
+					}
+				}
+			}));
+
+			SynchronizationContext? previousContext = SynchronizationContext.Current;
+			SynchronizationContext.SetSynchronizationContext(null);
+			try
+			{
+				for (int restart = 0; restart < 2; restart++)
+				{
+					// Each new marketplace starts without an in-memory inventory and encounters a real process-start failure.
+					UnrealGameSyncInterop interop = new UnrealGameSyncInterop(NullLogger<UnrealGameSyncInterop>.Instance)
+					{
+						UgsExe = Path.Combine(_tempRoot.FullName, "missing-ugs.exe"),
+					};
+					await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
+					await using ToolCatalog catalog = CreateCatalog(marketplace);
+					catalog.AutoUpdate = false;
+					catalog.Start();
+					await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Equal(ToolCatalogRefreshResult.Failed, await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+					Assert.False(marketplace.LastRefreshWasAuthoritative);
+					catalog.UpdateMainThread();
+					IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+					Assert.Equal(toolId, item.Id);
+					Assert.NotNull(item.Current);
+				}
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(previousContext);
+			}
 		}
 
 		[Fact]
@@ -242,6 +360,18 @@ namespace UnrealToolbox.Tests
 
 			Assert.Equal(expectedName, command.FileName);
 			Assert.Equal(Path.Combine(_tempRoot.FullName, expectedName), ToolCommand.ResolveExecutablePath(_tempRoot.FullName, _tempRoot.FullName, command.FileName));
+		}
+
+		[Fact]
+		public async Task DiscoveredUninstallUsesTheSameExplicitCliAsDiscoveryAndInstallation()
+		{
+			string executable = Path.Combine(_tempRoot.FullName, "custom-ugs.exe");
+			FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: "11111111-1111-1111-1111-111111111111\tInstalledTool\tTrue\tAlready installed") { UgsExe = executable };
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
+
+			MarketplaceTool tool = Assert.Single(await marketplace.GetToolsAsync(CancellationToken.None));
+
+			Assert.Equal(executable, Assert.IsType<ToolCommand>(Assert.IsType<CurrentToolDeploymentInfo>(tool.CurrentDeployment).Config.UninstallCommand).FileName);
 		}
 
 		[Fact]
