@@ -725,6 +725,8 @@ namespace uba
 			{
 				StringBuffer<> tempPath;
 				tempPath.Append(file, dotdot - file);
+				if (tempPath.IsEmpty())
+					tempPath.Append("."); // A leading ".." starts from the working directory.
 				struct stat tempAttr;
 				int tempRes = Shared_stat("stat(dotdot)", tempPath.data, &tempAttr, trueStat);
 				if (tempRes != 0)

@@ -70,6 +70,19 @@ namespace uba
 	// VN(RenameClobber, ...) — platform-specific: Win32 MoveFile fails, Posix rename(2) overwrites silently. Skipped to keep the suite cross-platform.
 	VN(DotPath,                 TC("write=dp.txt,abc read=./dp.txt,abc isfile=./dp.txt unlink=./dp.txt notexists=dp.txt"))
 	VN(DotDotPath,              TC("mkdir=dd touch=dd/x stat=dd/../dd/x isfile=dd/../dd/x"))
+	VN(LeadingDotDotFile,
+		TC("mkdir=dd mkdir=dd/sub write=dd/file,abc"),
+		TC("chdir=dd/sub isfile=../file size=../file,3 read=../file,abc isfile=./../file isfile=../../dd/file"))
+	VN(LeadingDotDotDirectory,
+		TC("mkdir=dd mkdir=dd/sub"),
+		TC("chdir=dd/sub isdir=.. isdir=../ isdir=../sub isdir=../../dd"))
+	VN(LeadingDotDotName,
+		TC("write=..file,abc mkdir=..dir touch=..dir/file"),
+		TC("isfile=..file isdir=..dir isfile=..dir/file"))
+#if !PLATFORM_WINDOWS
+	VN(DotDotMissingPrefix,     TC("touch=file mustfail=stat=missing/../file"))
+	VN(StatEmptyPath,           TC("mustfail=stat="))
+#endif
 	VN(ReadEmpty,               TC("touch=e size=e,0 read=e, isfile=e unlink=e"))
 	VN(Rewrite,                 TC("write=rw,one read=rw,one size=rw,3 write=rw,longer read=rw,longer size=rw,6"))
 	VN(DeepNest,                TC("mkdir=A mkdir=A/B mkdir=A/B/C mkdir=A/B/C/D mkdir=A/B/C/D/E touch=A/B/C/D/E/leaf isfile=A/B/C/D/E/leaf listdir=A/B/C/D/E,1"))
