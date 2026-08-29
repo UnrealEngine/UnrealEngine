@@ -5,6 +5,7 @@
 #if RHI_RAYTRACING
 
 #include "RayTracingInstanceBufferUtil.h"
+#include "RayTracingInstanceBuffer.h"
 #include "RenderCore.h"
 #include "RayTracingDefinitions.h"
 #include "RenderGraphBuilder.h"
@@ -138,6 +139,8 @@ void FRayTracingScene::BuildInitializationData(bool bUseLightingChannels, bool b
 			// NaniteRT instances
 			if (LayerView.VisibleNaniteInstances.Find(true) != INDEX_NONE)
 			{
+				LayerView.NaniteInstanceStreamData = MakePimpl<FRayTracingInstanceStreamData>();
+
 				BuildRayTracingInstanceStreamData(
 					Layer.Instances,
 					LayerView.VisibleNaniteInstances,
@@ -145,7 +148,7 @@ void FRayTracingScene::BuildInitializationData(bool bUseLightingChannels, bool b
 					bUseLightingChannels,
 					bForceOpaque,
 					bDisableTriangleCull,
-					LayerView.NaniteInstanceStreamData);
+					*LayerView.NaniteInstanceStreamData);
 
 				// Nanite RT instances resolve their geometry on the GPU, so they have no ReferencedGeometries entry.
 				// RayTracingFeedback.usf keys off this sentinel to skip them. 
@@ -280,7 +283,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 		{
 			FLayerView& LayerView = Layer.Views[ViewIndex];
 
-			const uint32 NumNaniteInstances = LayerView.NaniteInstanceStreamData.NumTLASInstances;
+			const uint32 NumNaniteInstances = GetNumNaniteInstances(LayerView);
 			checkf(NumNaniteInstances == 0 || bNaniteRayTracingCLAS, TEXT("Nanite instances are only expected when using CLAS mode."));
 
 			const uint32 NumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances() + NumNaniteInstances;
@@ -436,7 +439,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 					Nanite::GRayTracingManager.AddInstancesToScene(
 						GraphBuilder,
-						LayerView.NaniteInstanceStreamData,
+						*LayerView.NaniteInstanceStreamData,
 						BuildParams);
 				}
 			}
@@ -919,7 +922,7 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 
 					FLayerView& LayerView = Layer.Views[ViewIndex];
 
-					const uint32 LayerViewNumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances() + LayerView.NaniteInstanceStreamData.NumTLASInstances;
+					const uint32 LayerViewNumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances() + GetNumNaniteInstances(LayerView);
 
 					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[LayerIndex * ReadbackData.MaxNumViews + ViewIndex], LayerViewNumTLASInstances);
 
@@ -1008,7 +1011,7 @@ uint32 FRayTracingScene::GetNumTLASInstances(ERayTracingSceneLayer InLayer, FVie
 {
 	const FLayerView& LayerView = Layers[uint8(InLayer)].Views[InViewHandle];
 	checkf(bInitializationDataBuilt, TEXT("Must call BuildInitializationData() or Update() before using GetNumTLASInstances()."));
-	return LayerView.InstanceBufferBuilder.GetMaxNumInstances() + LayerView.NaniteInstanceStreamData.NumTLASInstances;
+	return LayerView.InstanceBufferBuilder.GetMaxNumInstances() + GetNumNaniteInstances(LayerView);
 }
 
 FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, const FPrimitiveSceneProxy* Proxy, bool bDynamic, RayTracing::FGeometryHandle InGeometryHandle)
@@ -1197,6 +1200,11 @@ void FRayTracingScene::MarkInstanceVisibleInStream(const FLayer& Layer, FLayerVi
 	VisibleInstances[InstanceIndex] = true;
 }
 
+uint32 FRayTracingScene::GetNumNaniteInstances(const FLayerView& LayerView)
+{
+	return LayerView.NaniteInstanceStreamData ? LayerView.NaniteInstanceStreamData->NumTLASInstances : 0;
+}
+
 void FRayTracingScene::MarkInstanceVisible(uint32 Handle, FViewHandle InViewHandle)
 {
 	MarkInstanceVisible(FInstanceHandle(ERayTracingSceneLayer(Handle >> 24), Handle & 0xFFFFFF), InViewHandle);
@@ -1258,7 +1266,7 @@ void FRayTracingScene::Reset()
 			LayerView.VisibleNaniteInstances.SetNum(bNaniteRayTracingCLAS ? CachedInstanceSectionSize : 0, false);
 
 			LayerView.InstanceBufferBuilder = {};
-			LayerView.NaniteInstanceStreamData = {};
+			LayerView.NaniteInstanceStreamData = nullptr;
 
 			LayerView.RayTracingSceneBufferRDG = nullptr;
 			LayerView.RayTracingSceneBufferSRV = nullptr;
