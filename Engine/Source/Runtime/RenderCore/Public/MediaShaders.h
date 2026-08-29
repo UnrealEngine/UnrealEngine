@@ -83,6 +83,14 @@ namespace MediaShaders
 	 */
 	RENDERCORE_API FMatrix MakeNarrowRange10BitYuvToRgb(const FMatrix& InUnscaled, double CodeStep);
 
+	/**
+	 * Creates a 10-bit full-range YUV-to-RGB matrix for an arbitrary normalized code step.
+	 *
+	 * @param InUnscaled Full-range YCbCr-to-RGB basis matrix.
+	 * @param CodeStep Normalized width of a 10-bit code (v210: 1/1023; P216: 64/65535).
+	 */
+	RENDERCORE_API FMatrix MakeFullRange10BitYuvToRgb(const FMatrix& InUnscaled, double CodeStep);
+
 	/** Color transform from YUV to sRGB (using rounded values from PS4 AvPlayer codec). */
 	RENDERCORE_API extern const FMatrix YuvToSrgbPs4;
 

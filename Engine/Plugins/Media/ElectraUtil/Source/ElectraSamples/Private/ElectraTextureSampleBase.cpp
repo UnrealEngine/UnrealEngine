@@ -21,6 +21,32 @@
 namespace
 {
 
+constexpr double TenBitInSixteenBitCodeStep = 64.0 / 65535.0;
+
+const FMatrix& GetYuvToRgbRec709Scaled10BitsIn16Bits()
+{
+	static const FMatrix Matrix = MediaShaders::MakeNarrowRange10BitYuvToRgb(MediaShaders::YuvToRgbRec709Unscaled, TenBitInSixteenBitCodeStep);
+	return Matrix;
+}
+
+const FMatrix& GetYuvToRgbRec2020Scaled10BitsIn16Bits()
+{
+	static const FMatrix Matrix = MediaShaders::MakeNarrowRange10BitYuvToRgb(MediaShaders::YuvToRgbRec2020Unscaled, TenBitInSixteenBitCodeStep);
+	return Matrix;
+}
+
+const FMatrix& GetYuvToRgbRec709Unscaled10BitsIn16Bits()
+{
+	static const FMatrix Matrix = MediaShaders::MakeFullRange10BitYuvToRgb(MediaShaders::YuvToRgbRec709Unscaled, TenBitInSixteenBitCodeStep);
+	return Matrix;
+}
+
+const FMatrix& GetYuvToRgbRec2020Unscaled10BitsIn16Bits()
+{
+	static const FMatrix Matrix = MediaShaders::MakeFullRange10BitYuvToRgb(MediaShaders::YuvToRgbRec2020Unscaled, TenBitInSixteenBitCodeStep);
+	return Matrix;
+}
+
 static TOptional<FTimecode> CreateTimecodeFromMPEGDefinition(TOptional<FFrameRate>& OutFramerate, const IVideoDecoderTimecode::FMPEGDefinition* InMPEGTimecode)
 {
 	if (InMPEGTimecode->timing_info_present_flag)
@@ -121,7 +147,7 @@ void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InPa
 			}
 			else if (PixelFormat == PF_P010)
 			{
-				NumBits = 16;
+				NumBits = 10;
 			}
 			else
 			{
@@ -132,6 +158,11 @@ void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InPa
 
 	FVector Off = FVector::Zero();
 	const FMatrix* Mtx = nullptr;
+	const FMatrix* UnscaledMtx = nullptr;
+	const FMatrix* Scaled8BitMtx = nullptr;
+	const FMatrix* Scaled10BitMtx = nullptr;
+	const FMatrix* Scaled10BitsIn16BitsMtx = nullptr;
+	const FMatrix* Unscaled10BitsIn16BitsMtx = nullptr;
 
 	// Defaults in case no HDR info is present
 	DisplayMasteringColorSpace.Reset();
@@ -183,20 +214,40 @@ void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InPa
 			// no conversion, data is RGB
 			break;
 		}
-		case UE::Color::EColorSpace::sRGB:
-		{
-			Mtx = bIsFullRange ? &MediaShaders::YuvToRgbRec709Unscaled : &MediaShaders::YuvToRgbRec709Scaled;
-			break;
-		}
 		case UE::Color::EColorSpace::Rec2020:
 		{
-			Mtx = bIsFullRange ? &MediaShaders::YuvToRgbRec2020Unscaled : &MediaShaders::YuvToRgbRec2020Scaled;
+			UnscaledMtx = &MediaShaders::YuvToRgbRec2020Unscaled;
+			Scaled8BitMtx = &MediaShaders::YuvToRgbRec2020Scaled;
+			Scaled10BitMtx = &MediaShaders::YuvToRgbRec2020Scaled10bits;
+			Scaled10BitsIn16BitsMtx = &GetYuvToRgbRec2020Scaled10BitsIn16Bits();
+			Unscaled10BitsIn16BitsMtx = &GetYuvToRgbRec2020Unscaled10BitsIn16Bits();
 			break;
 		}
+		case UE::Color::EColorSpace::sRGB:
 		default:
 		{
-			Mtx = bIsFullRange ? &MediaShaders::YuvToRgbRec709Unscaled : &MediaShaders::YuvToRgbRec709Scaled;
+			UnscaledMtx = &MediaShaders::YuvToRgbRec709Unscaled;
+			Scaled8BitMtx = &MediaShaders::YuvToRgbRec709Scaled;
+			Scaled10BitMtx = &MediaShaders::YuvToRgbRec709Scaled10bits;
+			Scaled10BitsIn16BitsMtx = &GetYuvToRgbRec709Scaled10BitsIn16Bits();
+			Unscaled10BitsIn16BitsMtx = &GetYuvToRgbRec709Unscaled10BitsIn16Bits();
 			break;
+		}
+	}
+	const bool bIs10BitIn16BitPlanes = YUVAPlaneDesc.IsSet() && NumBits == 10;
+	if (UnscaledMtx)
+	{
+		if (bIsFullRange)
+		{
+			Mtx = bIs10BitIn16BitPlanes ? Unscaled10BitsIn16BitsMtx : UnscaledMtx;
+		}
+		else if (NumBits == 10)
+		{
+			Mtx = bIs10BitIn16BitPlanes ? Scaled10BitsIn16BitsMtx : Scaled10BitMtx;
+		}
+		else
+		{
+			Mtx = Scaled8BitMtx;
 		}
 	}
 
@@ -215,7 +266,14 @@ void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InPa
 			}
 			case 10:
 			{
-				Off = bIsFullRange ? MediaShaders::YUVOffsetNoScale10bits : MediaShaders::YUVOffset10bits;
+				if (bIs10BitIn16BitPlanes)
+				{
+					Off = bIsFullRange ? MediaShaders::YUVOffsetNoScale16bits : MediaShaders::YUVOffset16bits;
+				}
+				else
+				{
+					Off = bIsFullRange ? MediaShaders::YUVOffsetNoScale10bits : MediaShaders::YUVOffset10bits;
+				}
 				break;
 			}
 			case 16:
@@ -241,7 +299,7 @@ void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InPa
 	const float DataScale = GetSampleDataScale();
 
 	// Compute scale to make correct towards the max value (P010 will max out at 0xffc0 not 0xffff - so if it is present we need to adjust the scale a bit)
-	const float NormScale = PixelFormat == PF_P010 ? 65535.0f / 65472.0f : 1.0f;
+	const float NormScale = PixelFormat == PF_P010 && FMath::IsNearlyEqual(DataScale, 1.0f) ? 65535.0f / 65472.0f : 1.0f;
 
 	// Matrix to transform sample data to standard YUV values
 	FMatrix PreMtx = FMatrix::Identity;
