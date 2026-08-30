@@ -467,14 +467,21 @@
 										<Button Classes="ToolNotice" IsVisible="{Binding ShowNotice}" Click="OnToolNoticeClickAsync" HorizontalAlignment="Left" Padding="4 1" ToolTip.Tip="{Binding NoticeTitle}" AutomationProperties.Name="Read tool notice">
 											<TextBlock Text="{Binding NoticeTitle}" FontSize="11" TextTrimming="CharacterEllipsis" MaxLines="1"/>
 										</Button>
-										<TextBlock Text="{Binding Status}" FontSize="11" Foreground="{Binding StatusBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowStatusText}" ToolTip.Tip="{Binding Status}"/>
+										<TextBlock Text="{Binding Status}" FontSize="11" Foreground="{Binding StatusBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowStatusText}">
+											<ToolTip.Tip>
+												<TextBlock Text="{Binding Status}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
+											</ToolTip.Tip>
+										</TextBlock>
 											<TextBlock Text="{Binding DependencyText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowDependencies}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DependencyText}"/>
 											<TextBlock Text="{Binding RequiredByText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowRequiredBy}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RequiredByText}"/>
 										</StackPanel>
 
 										<!-- Badges and version -->
 										<StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0 0 8 0">
-											<Button Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowStatusBadge}" Command="{Binding StatusBadgeCommandAsync}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Right" Margin="0 0 0 2">
+											<Button Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowStatusBadge}" Command="{Binding StatusBadgeCommandAsync}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" AutomationProperties.HelpText="{Binding InstallActionTooltip}" HorizontalAlignment="Right" Margin="0 0 0 2">
+												<ToolTip.Tip>
+													<TextBlock Text="{Binding InstallActionTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
+												</ToolTip.Tip>
 												<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="11" FontWeight="SemiBold"/>
 											</Button>
 											<TextBlock Text="{Binding VersionText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" MaxWidth="180" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding VersionTooltip}"/>
@@ -558,14 +565,21 @@
 												<TextBlock Text="{Binding GridTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
 											</ToolTip.Tip>
 										</TextBlock>
-										<TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowStatusText}" ToolTip.Tip="{Binding Status}"/>
+										<TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowStatusText}">
+											<ToolTip.Tip>
+												<TextBlock Text="{Binding Status}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
+											</ToolTip.Tip>
+										</TextBlock>
 									</StackPanel>
 									<Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0 0 0 8">
 										<TextBlock Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
 										<Button Grid.Column="1" Classes="ToolNotice" Content="Notice" FontSize="10" Height="18" MinHeight="0" Padding="4 0" Margin="4 0 0 0" IsVisible="{Binding ShowNotice}" Click="OnToolNoticeClickAsync" ToolTip.Tip="{Binding NoticeTitle}" AutomationProperties.Name="Read tool notice"/>
 									</Grid>
 									<Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto">
-										<Button Grid.Column="0" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommandAsync}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Left">
+										<Button Grid.Column="0" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommandAsync}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" AutomationProperties.HelpText="{Binding InstallActionTooltip}" HorizontalAlignment="Left">
+											<ToolTip.Tip>
+												<TextBlock Text="{Binding InstallActionTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
+											</ToolTip.Tip>
 											<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="10" FontWeight="SemiBold"/>
 										</Button>
 										<Button Grid.Column="1" IsVisible="{Binding ShowPlay}" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="Run tool">

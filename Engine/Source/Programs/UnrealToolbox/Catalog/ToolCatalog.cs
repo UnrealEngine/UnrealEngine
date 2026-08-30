@@ -2258,6 +2258,7 @@ namespace UnrealToolbox
 			bool isUpdate = currentBeforeUpdate != null;
 			ToolOperationContext operationContext = new ToolOperationContext();
 			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.Preparation;
+			DirectoryReference? promotionDirectory = null;
 			bool isManifestMsiReplacement = currentBeforeUpdate != null
 				&& currentBeforeUpdate.Id != deploymentInfo.Id
 				&& previousState.IsManifestMsi;
@@ -2311,7 +2312,29 @@ namespace UnrealToolbox
 						}
 						_requestCleanup();
 					}
-					Directory.Move(stagingDir.FullName, toolDir.FullName);
+					promotionDirectory = toolRootDir;
+					for (int retry = 0; ; retry++)
+					{
+						cancellationToken.ThrowIfCancellationRequested();
+						try
+						{
+							Directory.Move(stagingDir.FullName, toolDir.FullName);
+							break;
+						}
+						catch (Exception ex) when (OperatingSystem.IsWindows()
+							&& ex is IOException or UnauthorizedAccessException
+							&& (ex.HResult & 0xffff) is 5 or 32 or 33
+							&& retry < 4)
+						{
+							if (retry == 0)
+							{
+								UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, "Retrying file access...", deploymentInfo) });
+							}
+							_logger.LogWarning(ex, "Retrying staging promotion for {ToolId} after a Windows file access error (retry {Retry} of 4)", item.Id, retry + 1);
+							await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+						}
+					}
+					promotionDirectory = null;
 				}
 				finally
 				{
@@ -2370,7 +2393,12 @@ namespace UnrealToolbox
 			{
 				_logger.LogError(ex, "Error updating marketplace deployment: {Message}", ex.Message);
 				ToolOperationResult failureResult = operationContext.GetFailure(ClassifyErrorKind(ex), ex is MsiLifecycleIntentWriteException ? ToolboxTelemetryFailureStage.StatePersistence : failureStage);
-				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, GetDeploymentFailureMessage(item._state.Name, ex), deploymentInfo, ShowLogLink: true) });
+				string failureMessage = GetDeploymentFailureMessage(item._state.Name, ex);
+				if (promotionDirectory != null)
+				{
+					failureMessage = $"Couldn't finish preparing {item._state.Name}. {failureMessage}\nTool folder: {promotionDirectory.FullName}";
+				}
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, failureMessage, deploymentInfo, ShowLogLink: true) });
 				bool requestCleanup = ex is not MsiLifecycleIntentWriteException;
 				try
 				{
@@ -4666,13 +4694,32 @@ namespace UnrealToolbox
 		{
 			for (Exception? current = exception; current != null; current = current.InnerException)
 			{
-				if (current is ToolProcessRunningException || (current is IOException && (current.HResult & 0xffff) == 32))
+				if (current is ToolProcessRunningException)
 				{
 					return $"A {toolName} process is still running. Close it and retry.";
 				}
+				if (current is UnauthorizedAccessException || (current is IOException && (current.HResult & 0xffff) == 5))
+				{
+					return $"Access to a tool file or folder was denied. Close {toolName} and apps using its files, then retry. If it persists, ask IT to check folder permissions or security software. Choose Show Log for details.";
+				}
+				if (current is IOException)
+				{
+					switch (current.HResult & 0xffff)
+					{
+						case 32:
+						case 33:
+							return $"Another process is using a required file or folder. Close {toolName} and apps using its files, then retry. If it persists, choose Show Log and ask IT to identify the process.";
+						case 39:
+						case 112:
+							return "The disk is full. Free space on the affected drive, then retry. Choose Show Log to identify the path.";
+						case 2:
+						case 3:
+							return "A required file or folder is missing or unavailable. Check the path in Show Log and make sure its drive or network location is available, then retry. If the file is still missing, share the log with support.";
+					}
+				}
 			}
 
-			return "Error updating. View Log for info.";
+			return "The operation failed. Choose Show Log for details before retrying. If it keeps failing, share the log with support.";
 		}
 
 		internal static ToolboxTelemetryErrorKind ClassifyErrorKind(Exception ex)

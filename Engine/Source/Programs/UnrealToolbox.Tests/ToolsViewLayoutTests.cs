@@ -992,10 +992,12 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		[AvaloniaFact]
-		public void FailedToolCardShowsFailureReason()
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void FailedToolCardShowsFailureReason(bool gridView)
 		{
-			const string failureMessage = "A Build Storage Tool process is still running. Close it and retry.";
+			const string failureMessage = "Access to a tool file or folder was denied. Close Build Storage Tool and apps using its files, then retry. If it persists, ask IT to check folder permissions or security software. Choose Show Log for details.\nTool folder: C:\\Tools\\BuildStorageTool";
 			ToolDeploymentInfo deployment = new ToolDeploymentInfo(
 				new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")),
 				"2.0");
@@ -1009,7 +1011,7 @@ namespace UnrealToolbox.Tests
 			};
 			using ToolsWindowItemViewModel toolItem = new ToolsWindowItemViewModel(item, new LayoutToolCatalog());
 			using ToolsView toolsView = new ToolsView();
-			ToolsWindowViewModel viewModel = new ToolsWindowViewModel();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = gridView };
 			toolsView.DataContext = viewModel;
 			viewModel.FilteredItems.Add(toolItem);
 
@@ -1017,11 +1019,23 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				window = ShowWindow(toolsView);
-				Border card = Assert.Single(GetVisibleToolCards(toolsView));
-				Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), textBlock => textBlock.IsVisible && textBlock.Text == failureMessage);
+				Border card = Assert.Single(gridView ? GetVisibleToolTiles(toolsView) : GetVisibleToolCards(toolsView));
+				TextBlock failureText = Assert.Single(card.GetVisualDescendants().OfType<TextBlock>(), textBlock => textBlock.IsVisible && textBlock.Text == failureMessage);
+				TextBlock failureTip = Assert.IsType<TextBlock>(ToolTip.GetTip(failureText));
+				failureTip.DataContext = toolItem;
+				Assert.Equal(failureMessage, failureTip.Text);
+				Assert.Equal(TextWrapping.Wrap, failureTip.TextWrapping);
+				Assert.Equal(0, failureTip.MaxLines);
+				Assert.Equal(TextTrimming.None, failureTip.TextTrimming);
+				Assert.Equal(600, failureTip.MaxWidth);
 				Button retryButton = card.GetVisualDescendants().OfType<Button>()
 					.Single(button => button.IsVisible && button.Classes.Contains("StatusBadge"));
 				Assert.True(retryButton.IsHitTestVisible);
+				TextBlock retryTip = Assert.IsType<TextBlock>(ToolTip.GetTip(retryButton));
+				retryTip.DataContext = toolItem;
+				Assert.Equal(failureMessage, retryTip.Text);
+				Assert.Equal(TextWrapping.Wrap, retryTip.TextWrapping);
+				Assert.Equal(failureMessage, AutomationProperties.GetHelpText(retryButton));
 				Assert.Contains(retryButton.GetVisualDescendants().OfType<TextBlock>(), textBlock => textBlock.IsVisible && textBlock.Text == "Retry");
 			}
 			finally

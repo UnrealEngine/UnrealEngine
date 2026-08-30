@@ -4117,6 +4117,152 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
+		[InlineData(5, "denied", "permissions")]
+		[InlineData(32, "Another process", "Close LaunchIt")]
+		[InlineData(33, "Another process", "Close LaunchIt")]
+		[InlineData(39, "disk is full", "Free space")]
+		[InlineData(112, "disk is full", "Free space")]
+		[InlineData(2, "missing or unavailable", "Check the path in Show Log")]
+		[InlineData(3, "missing or unavailable", "Check the path in Show Log")]
+		public void DeploymentFileFailureExplainsRecoveryWithoutInventingTheLockOwner(int errorCode, string reason, string recovery)
+		{
+			Exception exception = new InvalidOperationException("private outer diagnostic",
+				new IOException("private inner diagnostic", unchecked((int)(0x80070000u | (uint)errorCode))));
+
+			string message = ToolCatalog.GetDeploymentFailureMessage("LaunchIt", exception);
+
+			Assert.Contains(reason, message, StringComparison.Ordinal);
+			Assert.Contains(recovery, message, StringComparison.Ordinal);
+			Assert.Contains("retry", message, StringComparison.OrdinalIgnoreCase);
+			Assert.Contains("Show Log", message, StringComparison.Ordinal);
+			Assert.DoesNotContain("process is still running", message, StringComparison.Ordinal);
+			Assert.DoesNotContain("private", message, StringComparison.Ordinal);
+		}
+
+		[Fact]
+		public void DeploymentAccessDenialExplainsPermissionsWithoutExposingRawDiagnostics()
+		{
+			string message = ToolCatalog.GetDeploymentFailureMessage("LaunchIt", new UnauthorizedAccessException("private diagnostic"));
+
+			Assert.Contains("permissions", message, StringComparison.Ordinal);
+			Assert.Contains("retry", message, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("private", message, StringComparison.Ordinal);
+		}
+
+		[Fact]
+		public void UnknownDeploymentFailureDirectsUsersToEvidenceBeforeRetrying()
+		{
+			string message = ToolCatalog.GetDeploymentFailureMessage("LaunchIt", new InvalidOperationException("private diagnostic"));
+
+			Assert.Contains("Show Log", message, StringComparison.Ordinal);
+			Assert.Contains("before retrying", message, StringComparison.Ordinal);
+			Assert.DoesNotContain("private", message, StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData("released")]
+		[InlineData("persistent")]
+		[InlineData("cancelled")]
+		public async Task StagingFileLockRecoveryPreservesInstallation(string outcome)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows denies directory promotion while an extracted file is open.");
+			ToolId toolId = new ToolId("staging-file-lock");
+			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
+			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName));
+			DirectoryReference currentDirectory = CreateManagedStagingDirectory(toolId, currentDeploymentId);
+			FileReference currentPayload = FileReference.Combine(currentDirectory, "payload.txt");
+			FileReference.WriteAllText(currentPayload, "previous installation");
+			FileStream? heldPayload = null;
+			int extractionCount = 0;
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(version: "2.0", extract: directory =>
+			{
+				Interlocked.Increment(ref extractionCount);
+				string payload = Path.Combine(directory.FullName, "payload.txt");
+				File.WriteAllText(payload, "updated installation");
+				if (extractionCount == 1)
+				{
+					heldPayload = File.OpenRead(payload);
+				}
+			});
+			CapturingLogger<ToolCatalog> logger = new CapturingLogger<ToolCatalog>();
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), logger, telemetry, builder,
+				NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, toolProcessIdProbe: _ => null);
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Staging Lock", latest: deployment, source: new ToolSourceInfo(ToolSourceKind.Horde, "Test")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			Task completion = WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			try
+			{
+				await Task.WhenAny(logger.WarningLogged.Task, completion).WaitAsync(TimeSpan.FromSeconds(30));
+				Assert.True(logger.WarningLogged.Task.IsCompleted, "A temporary lock must trigger promotion recovery rather than fail the update.");
+				(Exception exception, string message) = await logger.WarningLogged.Task;
+				Assert.Equal(5, exception.HResult & 0xffff);
+				Assert.Contains("Retrying staging promotion", message, StringComparison.Ordinal);
+				catalog.UpdateMainThread();
+				Assert.False(Assert.IsType<PendingToolDeploymentInfo>(item.Pending).Failed);
+				Assert.Equal("Retrying file access...", item.Pending?.Message);
+				Assert.Equal(currentDeploymentId, item.Current?.Id);
+				if (outcome == "cancelled")
+				{
+					item.Cancel();
+				}
+				if (outcome != "persistent")
+				{
+					heldPayload?.Dispose();
+				}
+				await completion;
+			}
+			finally
+			{
+				heldPayload?.Dispose();
+				await completion;
+			}
+
+			catalog.UpdateMainThread();
+			Assert.Equal(1, extractionCount);
+			Assert.Equal("previous installation", FileReference.ReadAllText(currentPayload));
+			if (outcome == "released")
+			{
+				Assert.Null(item.Pending);
+				Assert.Equal(deployment.Id, item.Current?.Id);
+				Assert.Equal("updated installation", FileReference.ReadAllText(FileReference.Combine(Assert.IsType<DirectoryReference>(item.Current?.Dir), "payload.txt")));
+			}
+			else
+			{
+				Assert.True(item.Pending?.Failed);
+				Assert.Equal(currentDeploymentId, item.Current?.Id);
+				Assert.False(DirectoryReference.Exists(ManagedToolStorage.GetDeploymentDirectory(_toolsDir.FullName, toolId, deployment.Id)));
+				if (outcome == "cancelled")
+				{
+					Assert.Equal("Cancelled.", item.Pending?.Message);
+				}
+				else
+				{
+					Assert.Contains("Couldn't finish preparing Staging Lock", item.Pending?.Message, StringComparison.Ordinal);
+					Assert.Contains("permissions", item.Pending?.Message, StringComparison.Ordinal);
+					Assert.Contains(DirectoryReference.Combine(_toolsDir, toolId.ToString()).FullName, item.Pending?.Message, StringComparison.Ordinal);
+					Assert.DoesNotContain("process is still running", item.Pending?.Message, StringComparison.Ordinal);
+					Assert.True(item.Pending?.ShowLogLink);
+				}
+			}
+			using JsonDocument persistedState = JsonDocument.Parse(FileReference.ReadAllText(_configFile));
+			Assert.Equal(item.Current?.Id.ToString(), persistedState.RootElement.GetProperty("items")[0].GetProperty("current").GetProperty("id").GetString());
+			if (outcome == "persistent")
+			{
+				item.Install();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+				catalog.UpdateMainThread();
+				Assert.Null(item.Pending);
+				Assert.Equal(deployment.Id, item.Current?.Id);
+				Assert.Equal(2, extractionCount);
+			}
+		}
+
+		[Theory]
 		[InlineData(ToolSourceKind.Horde)]
 		[InlineData(ToolSourceKind.UnrealGameSync)]
 		public async Task RepeatedManualUpdateDoesNotCancelOrRepeatActiveExtraction(ToolSourceKind sourceKind)
@@ -5874,7 +6020,7 @@ namespace UnrealToolbox.Tests
 
 			PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
 			Assert.True(pending.Failed);
-			Assert.Contains("Error updating", pending.Message, StringComparison.OrdinalIgnoreCase);
+			Assert.Contains("Show Log", pending.Message, StringComparison.Ordinal);
 			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
 			Assert.Equal(previousDeploymentId, current.Id);
 			Assert.Equal(0, Volatile.Read(ref runnerCalls));
