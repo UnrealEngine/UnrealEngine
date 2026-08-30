@@ -49,6 +49,8 @@ THIRD_PARTY_INCLUDES_START
 #include <fbxsdk.h>
 THIRD_PARTY_INCLUDES_END
 
+DEFINE_LOG_CATEGORY_STATIC(LogFbxMaterialExport, Log, All);
+
 namespace UnFbx
 {
 	namespace FbxMaterialExportHelpers
@@ -362,7 +364,13 @@ namespace UnFbx
 				return {};
 			}
 
-			const FSkeletalMeshLODRenderData& RenderData = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];			
+			const FSkeletalMeshRenderData* SkeletalMeshRenderData = SkeletalMesh->GetResourceForRendering();
+			if (SkeletalMeshRenderData == nullptr || !SkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
+			{
+				return {};
+			}
+
+			const FSkeletalMeshLODRenderData& RenderData = SkeletalMeshRenderData->LODRenderData[LODIndex];
 			const TArray<FSkelMeshRenderSection>& Sections = RenderData.RenderSections;
 
 			TArray<int32> SectionIndices;
@@ -671,17 +679,33 @@ namespace UnFbx
 		BakeUsingTexCoord = FMath::Min(LightMapTexCoord, NumTexCoords - 1);
 	}
 
-	FFbxMaterialBakingMeshData::FFbxMaterialBakingMeshData(const USkeletalMesh* InSkeletalMesh, const USkeletalMeshComponent* SkeletalMeshComponent, int32 InLODIndex)
-		: bHasMeshData(true)
-		, SkeletalMesh(InSkeletalMesh)
+	FFbxMaterialBakingMeshData::FFbxMaterialBakingMeshData(const USkeletalMesh* InSkeletalMesh, const USkeletalMeshComponent* SkeletalMeshComponent, int32 InLODIndex, bool bRetrieveMeshDescription)
+		: SkeletalMesh(InSkeletalMesh)
 		, LODIndex(InLODIndex)
 	{
+		if (!bRetrieveMeshDescription)
+		{
+			// GetSectionIndices() resolves from SkeletalMesh and LODIndex alone, which is everything
+			// EFbxMaterialBakeMode::Simple consumes. Leaving bHasMeshData false keeps the material baker
+			// away from Description and BakeUsingTexCoord, so neither needs to be computed here.
+			return;
+		}
+
 		const IMeshMergeUtilities& MeshMergeUtilities = FModuleManager::Get().LoadModuleChecked<IMeshMergeModule>("MeshMergeUtilities").GetUtilities();
 		FStaticMeshAttributes(Description).Register();
 
+		// Retrieving the mesh description CPU-skins the mesh, which requires the source component to own a
+		// live FSkeletalMeshObject. Track whether that actually succeeded rather than assuming it did: an
+		// empty Description handed to the material baker is worse than no description at all.
+		bool bRetrievedMeshDescription = false;
+
 		if (SkeletalMeshComponent != nullptr)
 		{
-			MeshMergeUtilities.RetrieveMeshDescription(SkeletalMeshComponent, LODIndex, Description, true);
+			if (SkeletalMeshComponent->GetMeshObject() != nullptr)
+			{
+				MeshMergeUtilities.RetrieveMeshDescription(SkeletalMeshComponent, LODIndex, Description, true);
+				bRetrievedMeshDescription = true;
+			}
 		}
 		else
 		{
@@ -700,19 +724,48 @@ namespace UnFbx
 				if (AActor* TempActor = World->SpawnActor<AActor>(SpawnParams))
 				{
 					USkeletalMeshComponent* TempComponent = NewObject<USkeletalMeshComponent>(TempActor, TEXT(""), RF_Transient);
-					TempComponent->RegisterComponent();
-					TempComponent->SetSkeletalMesh(const_cast<USkeletalMesh*>(SkeletalMesh));
 
-					MeshMergeUtilities.RetrieveMeshDescription(TempComponent, LODIndex, Description, true);
+					// Assign the asset before registering. Registering with no skinned asset gives the
+					// component no render state, and recovering from that relies on SetSkeletalMesh happening
+					// to rebuild it afterwards.
+					TempComponent->SetSkeletalMesh(const_cast<USkeletalMesh*>(SkeletalMesh));
+					TempComponent->RegisterComponent();
+
+					// The component only receives an FSkeletalMeshObject if the editor world can render and the
+					// component is scene-visible. Neither is guaranteed - a hidden level or a non-rendering
+					// editor is enough to prevent it - and the CPU skinning path asserts without one (UE-387023).
+					if (TempComponent->GetMeshObject() != nullptr)
+					{
+						MeshMergeUtilities.RetrieveMeshDescription(TempComponent, LODIndex, Description, true);
+						bRetrievedMeshDescription = true;
+					}
 
 					World->DestroyActor(TempActor, false, false);
 				}
 			}
 		}
 
+		if (!bRetrievedMeshDescription)
+		{
+			// Leave bHasMeshData false so the material baker falls back to its non-mesh-data path instead of
+			// baking against an empty Description.
+			UE_LOGF(LogFbxMaterialExport, Warning,
+				"Unable to create a render resource for %ls. Material inputs that require vertex data will not be baked.",
+				SkeletalMesh != nullptr ? *SkeletalMesh->GetPathName() : TEXT("<null skeletal mesh>"));
+			return;
+		}
+
+		bHasMeshData = true;
+
 		// TODO: don't assume last UV channel is non-overlapping
-		const int32 NumTexCoords = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].StaticVertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
-		BakeUsingTexCoord = NumTexCoords - 1;
+		if (const FSkeletalMeshRenderData* SkeletalMeshRenderData = SkeletalMesh != nullptr ? SkeletalMesh->GetResourceForRendering() : nullptr)
+		{
+			if (SkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
+			{
+				const int32 NumTexCoords = SkeletalMeshRenderData->LODRenderData[LODIndex].StaticVertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
+				BakeUsingTexCoord = NumTexCoords - 1;
+			}
+		}
 	}
 
 	TArray<int32> FFbxMaterialBakingMeshData::GetSectionIndices(const int32& MaterialIndex) const

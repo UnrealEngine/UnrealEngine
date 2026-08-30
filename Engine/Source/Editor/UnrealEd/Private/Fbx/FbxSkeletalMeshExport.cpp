@@ -346,8 +346,13 @@ FbxNode* FFbxExporter::CreateMesh(const USkeletalMesh* SkelMesh, const TCHAR* Me
 	const TArray<FSkeletalMaterial>& SkelMeshMaterials = SkelMesh->GetMaterials();
 	int32 MaterialCount = SkelMeshMaterials.Num();
 
+	// Materials are only exported for LOD 0 (see the LODIndex check below), and the mesh description is only
+	// consumed when baking material inputs from vertex data. Building it CPU-skins the mesh through a
+	// temporary registered component, which is expensive and can fail outright (UE-387023).
+	const bool bNeedsMeshDescription = (LODIndex == 0) && GetExportOptions()->BakeMaterialInputs == EFbxMaterialBakeMode::UseMeshData;
+
 	//TODO: move the init of MaterialBakingMeshData up a callstack step:
-	FFbxMaterialBakingMeshData MaterialBakingMeshData(SkelMesh, nullptr, 0);
+	FFbxMaterialBakingMeshData MaterialBakingMeshData(SkelMesh, nullptr, 0, bNeedsMeshDescription);
 
 	for(int32 MaterialIndex = 0; MaterialIndex < MaterialCount; ++MaterialIndex)
 	{
