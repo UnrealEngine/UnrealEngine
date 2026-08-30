@@ -1,0 +1,823 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Diagnostics;
+using EpicGames.Core;
+using EpicGames.Horde;
+using EpicGames.Horde.Tools;
+using Microsoft.Extensions.Logging;
+
+#nullable enable
+
+namespace UnrealToolbox
+{
+	partial class ToolCatalog
+	{
+		bool ReconcileMsiLifecycleIntents(JsonState state, ISet<ToolId> recoveredMsiInstallToolIds)
+		{
+			bool changed = false;
+			foreach (JsonItemState? jsonItem in state.Items)
+			{
+				if (jsonItem == null)
+				{
+					continue;
+				}
+				if (jsonItem.SourceKind == ToolSourceKind.UnrealGameSync)
+				{
+					changed |= ClearUnrealGameSyncMsiState(jsonItem);
+					continue;
+				}
+				MsiLifecycleIntent? intent = jsonItem.MsiLifecycleIntent;
+				if (intent == null)
+				{
+					continue;
+				}
+				if (!IsValidMsiLifecycleIntent(intent))
+				{
+					continue;
+				}
+
+				MsiProductResolution resolution = ResolveMsiProductSafely(intent.ExpectedProductCode, intent.DeclaredUpgradeCode, intent.IntendedInstallContext, intent.IntendedUserSid);
+				if (intent.Operation == MsiLifecycleOperation.Uninstall
+					&& resolution.Status == MsiProductResolutionStatus.NotInstalled)
+				{
+					ClearRecoveredMsiUninstallState(jsonItem);
+					changed = true;
+					continue;
+				}
+				if (resolution.Status != MsiProductResolutionStatus.Installed || resolution.Instance == null)
+				{
+					continue;
+				}
+
+				MsiProductInstance instance = resolution.Instance;
+				if ((intent.Operation == MsiLifecycleOperation.Install || intent.Operation == MsiLifecycleOperation.Update)
+					&& String.Equals(instance.ProductCode, intent.ExpectedProductCode, StringComparison.Ordinal))
+				{
+					bool isLegacyMsiLifecycleIntent = IsLegacyMsiLifecycleIntent(jsonItem, intent);
+					SetRecoveredMsiInstallState(jsonItem, intent, instance, !isLegacyMsiLifecycleIntent);
+					if (!isLegacyMsiLifecycleIntent)
+					{
+						jsonItem.CurrentMsiManualInstall = null;
+						jsonItem.CurrentMsiRequiresElevation = null;
+						recoveredMsiInstallToolIds.Add(jsonItem.Id);
+					}
+					changed = true;
+				}
+			}
+			return changed;
+		}
+
+		static bool ClearUnrealGameSyncMsiState(JsonItemState jsonItem)
+		{
+			bool changed = jsonItem.MsiProductId != null
+				|| jsonItem.CurrentMsiProductCode != null
+				|| jsonItem.CurrentMsiIsManifest != null
+				|| jsonItem.CurrentMsiUpgradeCode != null
+				|| jsonItem.CurrentMsiInstallContext != null
+				|| jsonItem.CurrentMsiUserSid != null
+				|| jsonItem.CurrentMsiManualInstall != null
+				|| jsonItem.CurrentMsiRequiresElevation != null
+				|| jsonItem.MsiLifecycleIntent != null;
+			jsonItem.MsiProductId = null;
+			jsonItem.CurrentMsiProductCode = null;
+			jsonItem.CurrentMsiIsManifest = null;
+			jsonItem.CurrentMsiUpgradeCode = null;
+			jsonItem.CurrentMsiInstallContext = null;
+			jsonItem.CurrentMsiUserSid = null;
+			jsonItem.CurrentMsiManualInstall = null;
+			jsonItem.CurrentMsiRequiresElevation = null;
+			jsonItem.MsiLifecycleIntent = null;
+			return changed;
+		}
+
+		static bool IsLegacyMsiLifecycleIntent(JsonItemState jsonItem, MsiLifecycleIntent intent)
+			=> !String.IsNullOrEmpty(jsonItem.MsiProductId)
+				&& !jsonItem.CurrentMsiManualInstall.HasValue
+				&& !jsonItem.CurrentMsiRequiresElevation.HasValue
+				&& String.Equals(jsonItem.MsiProductId, intent.ExpectedProductCode, StringComparison.Ordinal);
+
+		static void SetRecoveredMsiInstallState(JsonItemState jsonItem, MsiLifecycleIntent intent, MsiProductInstance instance, bool isManifestMsi)
+		{
+			jsonItem.Current = new JsonDeploymentState { Id = intent.DeploymentId, Version = intent.MarketplaceVersion };
+			jsonItem.CurrentMsiProductCode = instance.ProductCode;
+			jsonItem.CurrentMsiIsManifest = isManifestMsi;
+			jsonItem.CurrentMsiUpgradeCode = intent.DeclaredUpgradeCode;
+			jsonItem.CurrentMsiInstallContext = instance.Context;
+			jsonItem.CurrentMsiUserSid = instance.UserSid;
+			jsonItem.ManagedToolsRoot = intent.ManagedStagingRoot;
+			jsonItem.MsiLifecycleIntent = null;
+		}
+
+		static void ClearRecoveredMsiUninstallState(JsonItemState jsonItem)
+		{
+			jsonItem.Current = null;
+			jsonItem.CurrentMsiProductCode = null;
+			jsonItem.CurrentMsiIsManifest = null;
+			jsonItem.CurrentMsiUpgradeCode = null;
+			jsonItem.CurrentMsiInstallContext = null;
+			jsonItem.CurrentMsiUserSid = null;
+			jsonItem.CurrentMsiManualInstall = null;
+			jsonItem.CurrentMsiRequiresElevation = null;
+			jsonItem.MsiLifecycleIntent = null;
+		}
+
+		static bool IsValidMsiLifecycleIntent(MsiLifecycleIntent intent)
+		{
+			if (!intent.HasOperation
+				|| !intent.HasDeploymentId
+				|| intent.DeploymentId.Id.Equals(default(BinaryId))
+				|| intent.Operation != MsiLifecycleOperation.Install
+				&& intent.Operation != MsiLifecycleOperation.Update
+				&& intent.Operation != MsiLifecycleOperation.Uninstall)
+			{
+				return false;
+			}
+			if (String.IsNullOrWhiteSpace(intent.ManagedStagingRoot)
+				|| !ManagedToolStorage.TryNormalizeRoot(intent.ManagedStagingRoot, out string _, out string? _)
+				|| String.IsNullOrWhiteSpace(intent.MarketplaceVersion)
+				|| !MsiProductCode.TryNormalize(intent.ExpectedProductCode, out string _)
+				|| ((intent.Operation == MsiLifecycleOperation.Update || intent.Operation == MsiLifecycleOperation.Uninstall) && !MsiProductCode.TryNormalize(intent.PreviousProductCode, out string _))
+				|| (intent.PreviousProductCode != null && !MsiProductCode.TryNormalize(intent.PreviousProductCode, out string _))
+				|| (intent.DeclaredUpgradeCode != null && !MsiProductCode.TryNormalize(intent.DeclaredUpgradeCode, out string _)))
+			{
+				return false;
+			}
+
+			if (!intent.IntendedInstallContext.HasValue)
+			{
+				return intent.IntendedUserSid == null
+					&& (intent.Operation == MsiLifecycleOperation.Install || intent.Operation == MsiLifecycleOperation.Update);
+			}
+
+			return intent.IntendedInstallContext.Value switch
+			{
+				MsiInstallContext.Machine => intent.IntendedUserSid == null,
+				MsiInstallContext.UserManaged or MsiInstallContext.UserUnmanaged => !String.IsNullOrWhiteSpace(intent.IntendedUserSid),
+				_ => false,
+			};
+		}
+
+		static bool IsMsiLifecycleBlocked(ItemState state)
+			=> state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
+				&& (state.MsiLifecycleBlocked
+					|| state.MsiLifecycleIntent != null
+					|| (state.IsManifestMsi && state.CurrentMsiProductCode != null && !state.HasValidManifestMsiPolicy));
+
+		bool TryBeginMsiLifecycleOperation(Item item)
+		{
+			if (!IsMsiLifecycleBlocked(item._state))
+			{
+				return true;
+			}
+
+			SetMsiLifecycleBlocked(item, item._state.LifecycleError ?? "MSI lifecycle recovery is required.");
+			return false;
+		}
+
+		void SetMsiLifecycleBlocked(Item item, string error)
+			=> UpdateStateAndNotify(item, state => state with { LifecycleError = error, ObservedVersion = null, MsiLifecycleBlocked = true });
+
+		static MsiInstallerDeclaration? LoadManifestMsiInstaller(DirectoryReference toolDir)
+		{
+			FileReference rootManifest = FileReference.Combine(toolDir, "Toolbox.json");
+			if (FileReference.Exists(rootManifest))
+			{
+				return MsiInstallerManifest.LoadIfPresent(rootManifest, toolDir);
+			}
+
+			FileReference incomingManifest = FileReference.Combine(toolDir, "Toolbox.json.incoming");
+			MsiInstallerDeclaration? incomingInstaller = MsiInstallerManifest.LoadIfPresent(incomingManifest, toolDir);
+			if (incomingInstaller != null)
+			{
+				throw new InvalidDataException($"MSI installer declaration in incoming manifest '{incomingManifest.FullName}' cannot be activated before the root manifest is present.");
+			}
+
+			return null;
+		}
+
+		async Task<ToolOperationResult> InstallManifestMsiAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, MsiInstallerDeclaration declaration, ToolboxTelemetryInstallKind installKind, ToolOperationContext operationContext, CancellationToken cancellationToken)
+		{
+			if (!_isWindows())
+			{
+				throw new PlatformNotSupportedException("MSI installer declarations require Windows.");
+			}
+
+			if (!_msiPackageIdentityReader(declaration.PackageFile, out MsiPackageIdentityInfo? packageIdentity)
+				|| packageIdentity == null
+				|| !String.Equals(packageIdentity.ProductCode, declaration.ProductCode, StringComparison.Ordinal)
+				|| (declaration.UpgradeCode != null && !String.Equals(packageIdentity.UpgradeCode, declaration.UpgradeCode, StringComparison.Ordinal)))
+			{
+				throw new InvalidDataException($"MSI package '{declaration.PackageFile.FullName}' does not match declared ProductCode '{declaration.ProductCode}'.");
+			}
+			if (declaration.Config.InstalledVersion?.WindowsMsiProductVersion == true
+				&& (!MsiProductVersion.IsValid(packageIdentity.ProductVersion)
+					|| !String.Equals(packageIdentity.ProductVersion, deploymentInfo.Version, StringComparison.Ordinal)))
+			{
+				throw new InvalidDataException($"MSI package '{declaration.PackageFile.FullName}' ProductVersion does not match marketplace version '{deploymentInfo.Version}'.");
+			}
+			await PersistMsiInstallIntentAsync(item, deploymentInfo, declaration.ProductCode, declaration.UpgradeCode);
+			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
+			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
+			ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", declaration.PackageFile.FullName, "/norestart" }, declaration.Config.RequiresElevation, declaration.Config.Hidden);
+			MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, operationContext, cancellationToken);
+
+			if (!result.ProcessStarted)
+			{
+				if (!result.Cancelled)
+				{
+					ReconcileFailedManifestMsiUpdate(item);
+				}
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, result.Cancelled ? "Installation cancelled." : "Installer could not start.", deploymentInfo, ShowLogLink: result.Failure != null);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return new ToolOperationResult(false, result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : ToolboxTelemetryErrorKind.ProcessFailed, result.ExitCode, installKind, declaration.Config.RequiresElevation);
+			}
+			if (!result.TerminalExitObserved || result.Failure != null)
+			{
+				if (result.TerminalExitObserved)
+				{
+					ReconcileFailedManifestMsiUpdate(item);
+				}
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Installer failed before its terminal result could be used.", deploymentInfo, ShowLogLink: true);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, result.ExitCode, installKind, declaration.Config.RequiresElevation, InstallerProcessStarted: result.ProcessStarted);
+			}
+			if (result.Cancelled)
+			{
+				ReconcileFailedManifestMsiUpdate(item);
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Installation cancelled.", deploymentInfo);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, result.ExitCode, installKind, declaration.Config.RequiresElevation, InstallerProcessStarted: result.ProcessStarted);
+			}
+			MsiProductResolution installedProduct = ResolveMsiProductSafely(declaration.ProductCode, declaration.UpgradeCode, null, null);
+			if (result.ExitCode != 0
+				|| installedProduct.Status != MsiProductResolutionStatus.Installed
+				|| installedProduct.Instance == null
+				|| !String.Equals(installedProduct.Instance.ProductCode, declaration.ProductCode, StringComparison.Ordinal))
+			{
+				ReconcileFailedManifestMsiUpdate(item);
+				if (installedProduct.Status == MsiProductResolutionStatus.Ambiguous
+					|| installedProduct.Status == MsiProductResolutionStatus.Advertised
+					|| installedProduct.Status == MsiProductResolutionStatus.QueryFailed)
+				{
+					SetMsiLifecycleBlocked(item, "The MSI registration could not be confirmed.");
+				}
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Installation failed ({result.ExitCode}).", deploymentInfo, ShowLogLink: true);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return new ToolOperationResult(false, GetMsiFailureKind(result.ExitCode), result.ExitCode, installKind, declaration.Config.RequiresElevation, InstallerProcessStarted: result.ProcessStarted);
+			}
+
+			MsiProductInstance installedInstance = installedProduct.Instance;
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, declaration.Config);
+			MsiLifecycleIntent? durableMsiLifecycleIntent = item._state.MsiLifecycleIntent;
+			UpdateStateAndNotify(item, state => state with
+			{
+				Pending = null,
+				Current = current,
+				CurrentMsiProductCode = installedInstance.ProductCode,
+				CurrentMsiUpgradeCode = declaration.UpgradeCode,
+				CurrentMsiInstallContext = installedInstance.Context,
+				CurrentMsiUserSid = installedInstance.UserSid,
+				CurrentMsiManualInstall = declaration.Config.ManualInstall,
+				CurrentMsiRequiresElevation = declaration.Config.RequiresElevation,
+				ObservedVersion = null,
+				MsiLifecycleIntent = null,
+				MsiLifecycleBlocked = false,
+				LifecycleError = state.MsiLifecycleBlocked ? null : state.LifecycleError,
+				IsManifestMsi = true,
+				HasValidManifestMsiPolicy = true,
+			});
+			return new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, result.ExitCode, installKind, declaration.Config.RequiresElevation, InstallerProcessStarted: result.ProcessStarted, DurableMsiLifecycleIntent: durableMsiLifecycleIntent);
+		}
+
+		async Task PersistMsiInstallIntentAsync(Item item, ToolDeploymentInfo deploymentInfo, string expectedProductCode, string? upgradeCode)
+		{
+			ItemState state = GetItemStateSnapshot(item);
+			MsiLifecycleOperation operation = state.Current == null ? MsiLifecycleOperation.Install : MsiLifecycleOperation.Update;
+			string? previousProductCode = operation == MsiLifecycleOperation.Update
+				? state.CurrentMsiProductCode ?? state.MsiProductId
+				: null;
+			MsiInstallContext? intendedInstallContext = operation == MsiLifecycleOperation.Update
+				? state.CurrentMsiInstallContext
+				: null;
+			string? intendedUserSid = operation == MsiLifecycleOperation.Update
+				? state.CurrentMsiUserSid
+				: null;
+			MsiLifecycleIntent intent = new MsiLifecycleIntent(
+				operation,
+				state.ManagedToolsRoot ?? _toolsDir.FullName,
+				deploymentInfo.Id,
+				deploymentInfo.Version,
+				expectedProductCode,
+				previousProductCode,
+				upgradeCode,
+				intendedInstallContext,
+				intendedUserSid);
+			await PersistMsiLifecycleIntentAsync(item, intent);
+		}
+
+		async Task PersistMsiUninstallIntentAsync(Item item, CurrentToolDeploymentInfo current, string expectedProductCode, string? upgradeCode)
+		{
+			ItemState state = GetItemStateSnapshot(item);
+			MsiLifecycleIntent intent = new MsiLifecycleIntent(
+				MsiLifecycleOperation.Uninstall,
+				state.ManagedToolsRoot ?? _toolsDir.FullName,
+				current.Id,
+				current.Version,
+				expectedProductCode,
+				state.CurrentMsiProductCode ?? expectedProductCode,
+				upgradeCode,
+				state.CurrentMsiInstallContext,
+				state.CurrentMsiUserSid);
+			await PersistMsiLifecycleIntentAsync(item, intent);
+		}
+
+		async Task PersistMsiLifecycleIntentAsync(Item item, MsiLifecycleIntent intent)
+		{
+			ItemState stateBeforeIntent = UpdateStateAndNotify(item, state => state with { MsiLifecycleIntent = intent });
+			try
+			{
+				await SaveStateAsync(CancellationToken.None);
+			}
+			catch (Exception ex)
+			{
+				UpdateStateAndNotify(item, state => ReferenceEquals(state.MsiLifecycleIntent, intent)
+					? state with { MsiLifecycleIntent = stateBeforeIntent.MsiLifecycleIntent }
+					: state);
+				throw new MsiLifecycleIntentWriteException(ex);
+			}
+		}
+
+		async Task ClearUnstartedMsiLifecycleIntentAsync(Item item)
+		{
+			MsiLifecycleIntent? intent = GetItemStateSnapshot(item).MsiLifecycleIntent;
+			if (intent == null)
+			{
+				return;
+			}
+
+			UpdateStateAndNotify(item, state => ReferenceEquals(state.MsiLifecycleIntent, intent)
+				? state with { MsiLifecycleIntent = null }
+				: state);
+			try
+			{
+				await SaveStateAsync(CancellationToken.None);
+			}
+			catch (Exception ex)
+			{
+				UpdateStateAndNotify(item, state => state.MsiLifecycleIntent == null
+					? state with { MsiLifecycleIntent = intent }
+					: state);
+				throw new MsiLifecycleIntentWriteException(ex);
+			}
+		}
+
+		void ReconcileFailedManifestMsiUpdate(Item item)
+		{
+			if (item._state.IsManifestMsi && _isWindows())
+			{
+				ResolveAndReconcileManifestMsiRegistration(item);
+			}
+		}
+
+		static ToolboxTelemetryErrorKind GetMsiFailureKind(int? exitCode)
+		{
+			return exitCode == 1618 ? ToolboxTelemetryErrorKind.MsiBusy : ToolboxTelemetryErrorKind.MsiFailed;
+		}
+
+		MsiProductResolution ResolveMsiProduct(string productCode, string? upgradeCode, MsiInstallContext? context, string? userSid)
+		{
+			if (_msiProductRegistrationQuery != null)
+			{
+				if (!_msiProductRegistrationQuery(productCode) || !MsiProductCode.TryNormalize(productCode, out string normalizedProductCode))
+				{
+					return new MsiProductResolution(MsiProductResolutionStatus.NotInstalled, null);
+				}
+				MsiInstallContext resolvedContext = context ?? MsiInstallContext.Machine;
+				return new MsiProductResolution(MsiProductResolutionStatus.Installed, new MsiProductInstance(normalizedProductCode, resolvedContext, resolvedContext == MsiInstallContext.Machine ? null : userSid));
+			}
+			return MsiProductRegistration.Resolve(productCode, upgradeCode, context, userSid);
+		}
+
+		MsiProductResolution ResolveMsiProductSafely(string productCode, string? upgradeCode, MsiInstallContext? context, string? userSid)
+		{
+			try
+			{
+				return _msiProductResolver(productCode, upgradeCode, context, userSid);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to resolve MSI registration for ProductCode {ProductCode}", productCode);
+				return new MsiProductResolution(MsiProductResolutionStatus.QueryFailed, null);
+			}
+		}
+
+		void ReconcileManifestMsiRegistration(Item item)
+		{
+			string? productCode = item._state.CurrentMsiProductCode;
+			if (!_isWindows()
+				|| productCode == null
+				|| Volatile.Read(ref _msiTerminalExitPoisoned) != 0
+				|| (item._deploymentTask != null && !item._deploymentTask.IsCompleted))
+			{
+				return;
+			}
+
+			ResolveAndReconcileManifestMsiRegistration(item);
+		}
+
+		MsiProductResolution ResolveAndReconcileManifestMsiRegistration(Item item)
+		{
+			MsiProductResolution resolution = ResolveManifestMsiRegistration(item);
+			ReconcileManifestMsiResolution(item, resolution, clearWhenNotInstalled: true);
+			return resolution;
+		}
+
+		MsiProductResolution ResolveManifestMsiRegistration(Item item)
+		{
+			string productCode = item._state.CurrentMsiProductCode ?? throw new InvalidOperationException("Manifest MSI registration reconciliation requires a ProductCode.");
+			return ResolveMsiProductSafely(productCode, item._state.CurrentMsiUpgradeCode, item._state.CurrentMsiInstallContext, item._state.CurrentMsiUserSid);
+		}
+
+		void ReconcileManifestMsiResolution(Item item, MsiProductResolution resolution, bool clearWhenNotInstalled)
+		{
+			if (resolution.Status == MsiProductResolutionStatus.NotInstalled)
+			{
+				if (clearWhenNotInstalled)
+				{
+					ClearManifestMsiState(item);
+				}
+			}
+			else if (resolution.Status == MsiProductResolutionStatus.Installed && resolution.Instance != null)
+			{
+				MsiProductInstance instance = resolution.Instance;
+				UpdateStateAndNotify(item, state =>
+				{
+					bool msiLifecycleBlocked = state.MsiLifecycleIntent != null;
+					return state with
+					{
+						CurrentMsiProductCode = instance.ProductCode,
+						CurrentMsiInstallContext = instance.Context,
+						CurrentMsiUserSid = instance.UserSid,
+						MsiLifecycleBlocked = msiLifecycleBlocked,
+						LifecycleError = msiLifecycleBlocked ? state.LifecycleError : (state.MsiLifecycleBlocked ? null : state.LifecycleError),
+					};
+				});
+			}
+			else
+			{
+				SetMsiLifecycleBlocked(item, "The MSI registration could not be confirmed.");
+			}
+		}
+
+		static bool IsLegacyMsi(ItemState state)
+			=> !state.IsManifestMsi && !String.IsNullOrEmpty(state.MsiProductId);
+
+		MsiProductResolution ResolveLegacyMsiRegistration(Item item)
+		{
+			if (!_isWindows())
+			{
+				return new MsiProductResolution(MsiProductResolutionStatus.NotInstalled, null);
+			}
+
+			string productCode = item._state.MsiProductId ?? throw new InvalidOperationException("Legacy MSI registration requires a ProductCode.");
+			return ResolveMsiProductSafely(productCode, null, item._state.CurrentMsiInstallContext, item._state.CurrentMsiUserSid);
+		}
+
+		void ReconcileLegacyMsiResolution(Item item, MsiProductResolution resolution, bool clearWhenNotInstalled)
+		{
+			if (resolution.Status == MsiProductResolutionStatus.NotInstalled)
+			{
+				if (clearWhenNotInstalled)
+				{
+					ClearLegacyMsiState(item);
+				}
+			}
+			else if (resolution.Status == MsiProductResolutionStatus.Installed && resolution.Instance != null)
+			{
+				MsiProductInstance instance = resolution.Instance;
+				UpdateStateAndNotify(item, state =>
+				{
+					bool msiLifecycleBlocked = state.MsiLifecycleIntent != null;
+					return state with
+					{
+						CurrentMsiProductCode = instance.ProductCode,
+						CurrentMsiUpgradeCode = null,
+						CurrentMsiInstallContext = instance.Context,
+						CurrentMsiUserSid = instance.UserSid,
+						CurrentMsiManualInstall = false,
+						CurrentMsiRequiresElevation = false,
+						MsiLifecycleBlocked = msiLifecycleBlocked,
+						LifecycleError = msiLifecycleBlocked ? state.LifecycleError : (state.MsiLifecycleBlocked ? null : state.LifecycleError),
+						IsManifestMsi = false,
+					};
+				});
+			}
+			else
+			{
+				SetMsiLifecycleBlocked(item, "The MSI registration could not be confirmed.");
+			}
+		}
+
+		async Task<ToolUninstallResult> UninstallManifestMsiAsync(Item item, CurrentToolDeploymentInfo current, ToolOperationContext operationContext, CancellationToken cancellationToken)
+		{
+			if (!_isWindows())
+			{
+				throw new PlatformNotSupportedException("MSI installer declarations require Windows.");
+			}
+
+			string productCode = item._state.CurrentMsiProductCode ?? throw new InvalidOperationException("Manifest MSI removal requires a persisted ProductCode.");
+			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to run installer...", current);
+			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", current);
+			if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+			{
+				Task waitForMsi = _msiSemaphore.WaitAsync(cancellationToken);
+				UpdateStateAndNotify(item, state => state with { Pending = waiting });
+				await waitForMsi;
+			}
+
+			try
+			{
+				ThrowIfMsiTerminalExitPoisoned();
+				IReadOnlyList<string> dependentNames = GetCurrentDependentNames(item.Id);
+				if (dependentNames.Count > 0)
+				{
+					_logger.LogWarning("Cannot uninstall '{ToolName}': required by {Dependents}", item.Id, String.Join(", ", dependentNames));
+					UpdateStateAndNotify(item, state => state with { Pending = null });
+					return new ToolUninstallResult(false, ErrorKind: ToolboxTelemetryErrorKind.DependencyBlocked);
+				}
+				MsiProductResolution preUninstallResolution = ResolveManifestMsiRegistration(item);
+				ReconcileManifestMsiResolution(item, preUninstallResolution, clearWhenNotInstalled: false);
+				if (preUninstallResolution.Status == MsiProductResolutionStatus.NotInstalled)
+				{
+					return new ToolUninstallResult(true, ErrorKind: ToolboxTelemetryErrorKind.None);
+				}
+				if (preUninstallResolution.Status != MsiProductResolutionStatus.Installed || preUninstallResolution.Instance == null)
+				{
+					return new ToolUninstallResult(false, ErrorKind: ToolboxTelemetryErrorKind.MsiFailed);
+				}
+
+				productCode = preUninstallResolution.Instance.ProductCode;
+				ProcessStartInfo startInfo = CreateMsiProcessStartInfo(Directory.GetCurrentDirectory(), new[] { "/x", $"{{{productCode}}}", "/norestart" }, item._state.CurrentMsiRequiresElevation, current.Config.Hidden);
+				await PersistMsiUninstallIntentAsync(item, current, productCode, item._state.CurrentMsiUpgradeCode);
+				MsiProcessResult result = await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, operationContext, cancellationToken);
+				if (!result.ProcessStarted)
+				{
+					if (result.Cancelled)
+					{
+						UpdateStateAndNotify(item, state => state with { Pending = null });
+					}
+					else
+					{
+						PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Uninstall failed before the installer started.", current, ShowLogLink: result.Failure != null);
+						UpdateStateAndNotify(item, state => state with { Pending = pending });
+					}
+					return new ToolUninstallResult(false, ErrorKind: result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : ToolboxTelemetryErrorKind.ProcessFailed, ExitCode: result.ExitCode);
+				}
+				if (!result.TerminalExitObserved || result.Failure != null)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Uninstall failed before its terminal result could be used.", current, ShowLogLink: true);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					return new ToolUninstallResult(false, MsiProcessStarted: true, ErrorKind: ToolboxTelemetryErrorKind.ProcessFailed, ExitCode: result.ExitCode);
+				}
+
+				MsiProductResolution postUninstallResolution = ResolveManifestMsiRegistration(item);
+				ReconcileManifestMsiResolution(item, postUninstallResolution, clearWhenNotInstalled: false);
+				if (postUninstallResolution.Status != MsiProductResolutionStatus.NotInstalled
+					&& (postUninstallResolution.Status != MsiProductResolutionStatus.Installed || postUninstallResolution.Instance == null))
+				{
+					return new ToolUninstallResult(false, MsiProcessStarted: true, ErrorKind: ToolboxTelemetryErrorKind.MsiFailed, ExitCode: result.ExitCode);
+				}
+				bool productIsRegistered = postUninstallResolution.Status == MsiProductResolutionStatus.Installed && postUninstallResolution.Instance != null;
+				if (result.Cancelled)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Uninstall cancelled.", current);
+					if (productIsRegistered)
+					{
+						UpdateStateAndNotify(item, state => state with { Pending = pending });
+						return new ToolUninstallResult(false, MsiProcessStarted: true, ErrorKind: ToolboxTelemetryErrorKind.Cancelled, ExitCode: result.ExitCode);
+					}
+
+					ClearManifestMsiState(item);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					operationContext.PrimaryFailure = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, ToolboxTelemetryFailureStage.DeploymentApplication);
+					await SaveStateAsync(CancellationToken.None);
+					return new ToolUninstallResult(false, MsiProcessStarted: true, ErrorKind: ToolboxTelemetryErrorKind.Cancelled, ExitCode: result.ExitCode);
+				}
+				if (productIsRegistered)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({result.ExitCode}).", current);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					return new ToolUninstallResult(false, MsiProcessStarted: true, ErrorKind: GetMsiFailureKind(result.ExitCode), ExitCode: result.ExitCode);
+				}
+				if (result.ExitCode != 0)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({result.ExitCode}).", current);
+					ClearManifestMsiState(item);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					operationContext.PrimaryFailure = operationContext.GetFailure(GetMsiFailureKind(result.ExitCode), ToolboxTelemetryFailureStage.DeploymentApplication);
+					await SaveStateAsync(CancellationToken.None);
+					return new ToolUninstallResult(false, MsiProcessStarted: true, ErrorKind: GetMsiFailureKind(result.ExitCode), ExitCode: result.ExitCode);
+				}
+
+				return new ToolUninstallResult(true, MsiProcessStarted: true, ErrorKind: ToolboxTelemetryErrorKind.None, ExitCode: result.ExitCode);
+			}
+			finally
+			{
+				_msiSemaphore.Release();
+			}
+		}
+
+		void ClearManifestMsiState(Item item)
+		{
+			UpdateStateAndNotify(item, state => state with
+			{
+				Current = null,
+				CurrentMsiProductCode = null,
+				CurrentMsiUpgradeCode = null,
+				CurrentMsiInstallContext = null,
+				CurrentMsiUserSid = null,
+				CurrentMsiManualInstall = false,
+				CurrentMsiRequiresElevation = false,
+				ObservedVersion = null,
+				MsiLifecycleIntent = null,
+				MsiLifecycleBlocked = false,
+				LifecycleError = state.MsiLifecycleBlocked ? null : state.LifecycleError,
+				IsManifestMsi = false,
+			});
+		}
+
+		void ClearLegacyMsiState(Item item)
+		{
+			UpdateStateAndNotify(item, state => state with
+			{
+				Current = null,
+				CurrentMsiProductCode = null,
+				CurrentMsiUpgradeCode = null,
+				CurrentMsiInstallContext = null,
+				CurrentMsiUserSid = null,
+				CurrentMsiManualInstall = false,
+				CurrentMsiRequiresElevation = false,
+				ObservedVersion = null,
+				MsiLifecycleIntent = null,
+				MsiLifecycleBlocked = false,
+				LifecycleError = state.MsiLifecycleBlocked ? null : state.LifecycleError,
+				IsManifestMsi = false,
+			});
+		}
+
+		ProcessStartInfo CreateMsiProcessStartInfo(string workingDirectory, IReadOnlyList<string> arguments, bool elevateProcess, bool hidden)
+		{
+			ProcessStartInfo startInfo = new ProcessStartInfo
+			{
+				FileName = _msiExecutablePath(),
+				WorkingDirectory = workingDirectory,
+				CreateNoWindow = true,
+			};
+			foreach (string argument in arguments)
+			{
+				startInfo.ArgumentList.Add(argument);
+			}
+
+			if (hidden)
+			{
+				startInfo.WindowStyle = ProcessWindowStyle.Hidden;
+			}
+
+			if (elevateProcess)
+			{
+				startInfo.UseShellExecute = true;
+				startInfo.Verb = "runas";
+			}
+			else
+			{
+				startInfo.UseShellExecute = false;
+				startInfo.RedirectStandardOutput = true;
+				startInfo.RedirectStandardError = true;
+			}
+
+			return startInfo;
+		}
+
+		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreAsync(Item item, PendingToolDeploymentInfo waiting, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
+		{
+			bool semaphoreHeld = false;
+			try
+			{
+				if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+				{
+					UpdateStateAndNotify(item, state => state with { Pending = waiting });
+					await _msiSemaphore.WaitAsync(cancellationToken);
+				}
+				semaphoreHeld = true;
+
+				try
+				{
+					ThrowIfMsiTerminalExitPoisoned();
+				}
+				catch (Exception ex)
+				{
+					operationContext.PrimaryFailure = operationContext.GetFailure(ClassifyErrorKind(ex), ToolboxTelemetryFailureStage.DeploymentApplication);
+					await ClearUnstartedMsiLifecycleIntentAsync(item);
+					throw;
+				}
+				return await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, operationContext, cancellationToken);
+			}
+			catch (OperationCanceledException) when (!semaphoreHeld)
+			{
+				operationContext.PrimaryFailure = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, ToolboxTelemetryFailureStage.DeploymentApplication);
+				await ClearUnstartedMsiLifecycleIntentAsync(item);
+				throw;
+			}
+			finally
+			{
+				if (semaphoreHeld)
+				{
+					_msiSemaphore.Release();
+				}
+			}
+		}
+
+		void ThrowIfMsiTerminalExitPoisoned()
+		{
+			if (Volatile.Read(ref _msiTerminalExitPoisoned) != 0)
+			{
+				throw new InvalidOperationException("A previous MSI process started but its terminal exit could not be observed. Restart Toolbox before starting another MSI operation.");
+			}
+		}
+
+		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreHeldAsync(Item item, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
+		{
+			UpdateStateAndNotify(item, state => state with { Pending = running });
+			MsiProcessResult result = await _msiCommandRunner(item.Id.ToString(), startInfo, cancellationToken);
+			operationContext.ExitCode = result.ExitCode;
+			operationContext.InstallerProcessStarted |= result.ProcessStarted;
+			if (!result.ProcessStarted)
+			{
+				operationContext.PrimaryFailure = operationContext.GetFailure(result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : ToolboxTelemetryErrorKind.ProcessFailed, ToolboxTelemetryFailureStage.DeploymentApplication);
+				await ClearUnstartedMsiLifecycleIntentAsync(item);
+			}
+			if (result.ProcessStarted && !result.TerminalExitObserved)
+			{
+				Volatile.Write(ref _msiTerminalExitPoisoned, 1);
+			}
+			return result;
+		}
+
+		async Task<MsiProcessResult> RunMsiCommandAsync(string toolName, ProcessStartInfo startInfo, CancellationToken cancellationToken)
+		{
+			List<string> arguments = startInfo.ArgumentList.ToList();
+			_logger.LogInformation("{ToolName}> Running {FileName} {Arguments}", toolName, CommandLineArguments.Quote(startInfo.FileName), CommandLineArguments.Join(arguments));
+
+			using Process process = new Process();
+			process.StartInfo = startInfo;
+			DataReceivedEventHandler? onDataReceived = null;
+			if (!startInfo.UseShellExecute)
+			{
+				onDataReceived = (sender, args) =>
+				{
+					if (args.Data != null)
+					{
+						_logger.LogInformation("{ToolName}> {Line}", toolName, args.Data);
+					}
+				};
+				process.OutputDataReceived += onDataReceived;
+				process.ErrorDataReceived += onDataReceived;
+			}
+			else
+			{
+				_logger.LogInformation("MSI install runs as an elevated process. To read process output, check the installer's own logging mechanism.");
+			}
+
+			try
+			{
+				bool StartProcess()
+					=> process.Start();
+
+				async Task WaitForExitAsync()
+				{
+					if (!startInfo.UseShellExecute)
+					{
+						process.BeginOutputReadLine();
+						process.BeginErrorReadLine();
+					}
+					await process.WaitForExitAsync(CancellationToken.None);
+				}
+
+				MsiProcessResult result = await MsiInvocation.RunProcessAsync(cancellationToken, StartProcess, WaitForExitAsync, process.WaitForExit, () => process.ExitCode);
+				if (result.ExitCode != null)
+				{
+					_logger.LogInformation("{ToolName}> Exit code {ExitCode}", toolName, result.ExitCode);
+				}
+				return result;
+			}
+			finally
+			{
+				if (onDataReceived != null)
+				{
+					process.OutputDataReceived -= onDataReceived;
+					process.ErrorDataReceived -= onDataReceived;
+				}
+			}
+		}
+	}
+}

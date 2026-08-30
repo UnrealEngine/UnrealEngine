@@ -1,0 +1,793 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Diagnostics;
+using EpicGames.Core;
+using EpicGames.Horde.Tools;
+using Microsoft.Extensions.Logging;
+
+#nullable enable
+
+namespace UnrealToolbox
+{
+	partial class ToolCatalog
+	{
+		void CancelDeployment(Item item, ToolDeploymentInfo? deployment)
+		{
+			if (deployment != null)
+			{
+				lock (_workerThreadLockObject)
+				{
+					if (item._deploymentTask != null && item._deploymentTask.Deployment == deployment)
+					{
+						item._deploymentTask.Cancel();
+					}
+				}
+			}
+		}
+
+		bool TryGetOperationDeployment(Item item, out CurrentToolDeploymentInfo? deployment)
+		{
+			ItemState state;
+			lock (_workerThreadLockObject)
+			{
+				state = item._state;
+			}
+
+			if (state.Pending is { Failed: false })
+			{
+				deployment = null;
+				return false;
+			}
+			if (IsMsiLifecycleBlocked(state))
+			{
+				deployment = null;
+				return false;
+			}
+
+			deployment = state.Current;
+			if (deployment?.Dir == null)
+			{
+				deployment = null;
+				return false;
+			}
+
+			string? error = null;
+			if (state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync)
+			{
+				ManagedToolRootStatus rootStatus = _managedToolRootProbe(_toolsDir.FullName);
+				if (rootStatus.Availability != ManagedToolRootAvailability.Available || rootStatus.NormalizedRoot == null
+					|| !ManagedToolStorage.IsSamePath(GetToolDir(item.Id, deployment.Id).FullName, deployment.Dir.FullName)
+					|| !ManagedToolStorage.TryValidateDeploymentDirectory(_toolsDir.FullName, item.Id, deployment.Id, out error)
+					|| _managedToolPathProbe(deployment.Dir.FullName) != ManagedToolRootAvailability.Available
+					|| ManagedToolStorage.IsReparsePoint(deployment.Dir.FullName))
+				{
+					SetLifecycleError(item, rootStatus.Error ?? error ?? "The UnrealGameSync tool deployment is unavailable.");
+					deployment = null;
+					return false;
+				}
+				ClearLifecycleError(item, state.LifecycleError);
+				return true;
+			}
+
+			bool usesManagedRoot = state.MarketplaceSource != null || state.ManagedToolsRoot != null;
+			if (!usesManagedRoot)
+			{
+				if (_managedToolPathProbe(deployment.Dir.FullName) != ManagedToolRootAvailability.Available || ManagedToolStorage.IsReparsePoint(deployment.Dir.FullName))
+				{
+					SetLifecycleError(item, "The tool deployment is unavailable.");
+					deployment = null;
+					return false;
+				}
+				ClearLifecycleError(item, state.LifecycleError);
+				return true;
+			}
+
+			if (!ManagedToolStorage.TryNormalizeRoot(state.ManagedToolsRoot, out string managedRoot, out error))
+			{
+				SetLifecycleError(item, "No managed tools folder is stored for this tool.");
+				deployment = null;
+				return false;
+			}
+			ManagedToolRootStatus managedRootStatus = _managedToolRootProbe(managedRoot);
+			if (managedRootStatus.Availability != ManagedToolRootAvailability.Available
+				|| managedRootStatus.NormalizedRoot == null
+				|| !ManagedToolStorage.TryValidateOwnedToolDirectory(managedRoot, item.Id, out error)
+				|| !ManagedToolStorage.IsSamePath(ManagedToolStorage.GetDeploymentDirectory(managedRoot, item.Id, deployment.Id).FullName, deployment.Dir.FullName)
+				|| !ManagedToolStorage.TryValidateDeploymentDirectory(managedRoot, item.Id, deployment.Id, out error)
+				|| _managedToolPathProbe(deployment.Dir.FullName) != ManagedToolRootAvailability.Available
+				|| ManagedToolStorage.IsReparsePoint(deployment.Dir.FullName))
+			{
+				SetLifecycleError(item, managedRootStatus.Error ?? error ?? "The managed tool deployment is unavailable.");
+				deployment = null;
+				return false;
+			}
+			ClearLifecycleError(item, state.LifecycleError);
+			return true;
+		}
+
+		void QueueUninstall(Item item)
+		{
+			if (!TryBeginMsiLifecycleOperation(item))
+			{
+				return;
+			}
+			bool usesCustomManagedRoot = false;
+			if (UsesManagedRoot(item))
+			{
+				if (!TryGetPersistedManagedRoot(item, requireWritable: true, out string? managedToolsRoot, out string? error))
+				{
+					SetLifecycleError(item, error ?? "The managed tools folder is unavailable.");
+					return;
+				}
+				usesCustomManagedRoot = !ManagedToolStorage.IsSamePath(managedToolsRoot!, _toolsDir.FullName);
+			}
+
+			lock (_workerThreadLockObject)
+			{
+				IReadOnlyList<string> dependentNames = GetCurrentDependentNames(item.Id);
+				if (dependentNames.Count > 0)
+				{
+					_logger.LogWarning("Cannot uninstall '{ToolName}': required by {Dependents}", item.Id, String.Join(", ", dependentNames));
+					return;
+				}
+
+				DeploymentTask? lastDeploymentTask = item._deploymentTask;
+				if (item._state.Current != null)
+				{
+					ToolDeploymentInfo deploymentInfo = item._state.Current;
+					item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UninstallDeploymentAsync(item, deploymentInfo, usesCustomManagedRoot, ctx), lastDeploymentTask, usesCustomManagedRoot);
+				}
+			}
+		}
+
+		IReadOnlyList<string> GetCurrentDependentNames(ToolId toolId)
+		{
+			lock (_workerThreadLockObject)
+			{
+				return _items.Values
+					.Where(item => item._state.Current != null && item._state.DependencyIds?.Contains(toolId) == true)
+					.Select(item => item._state.Name)
+					.ToArray();
+			}
+		}
+
+		void UpdateMarketplaceDeployment(Item item, MarketplaceToolDeployment deployment, bool isAutomaticUpdate = false)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if ((!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || !TryBeginMsiLifecycleOperation(item))
+				{
+					return;
+				}
+			}
+			if (deployment.IsCached)
+			{
+				_updateEvent.Pulse();
+				return;
+			}
+			if (item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync)
+			{
+				QueueUnrealGameSyncDeployment(item, deployment, isAutomaticUpdate);
+				return;
+			}
+			string? managedToolsRoot = null;
+			if (UsesManagedRoot(item) && !TryGetPersistedManagedRoot(item, requireWritable: true, out managedToolsRoot, out string? error))
+			{
+				SetLifecycleError(item, error ?? "The managed tools folder is unavailable.");
+				return;
+			}
+			bool usesCustomManagedRoot = !ManagedToolStorage.IsSamePath(managedToolsRoot ?? _toolsDir.FullName, _toolsDir.FullName);
+
+			lock (_workerThreadLockObject)
+			{
+				DeploymentTask? lastDeploymentTask = item._deploymentTask;
+				if (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item))
+				{
+					return;
+				}
+				if (isAutomaticUpdate
+					&& lastDeploymentTask != null
+					&& !lastDeploymentTask.IsCompleted
+					&& (!lastDeploymentTask.IsAutomaticUpdate || lastDeploymentTask.Deployment.Id == deployment.Id))
+				{
+					return;
+				}
+
+				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
+				item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedToolsRoot, usesCustomManagedRoot, ctx), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
+				UpdateStateAndNotify(item, state => state with
+				{
+					Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),
+					LifecycleError = null,
+				});
+			}
+		}
+
+		// Caller holds the worker lock so queued work is visible before another request is admitted.
+		static bool ShouldIgnoreManualDeployment(Item item)
+		{
+			DeploymentTask? task = item._deploymentTask;
+			// A terminal failure is retryable even while its task finishes persisting the result.
+			return task != null && !task.IsCompleted && item._state.Pending?.Failed != true;
+		}
+
+		void QueueMarketplaceDeployment(Item item, ManagedToolInstallRequest? request, TaskCompletionSource? queueCompletion = null)
+		{
+			try
+			{
+				ItemState state;
+				lock (_workerThreadLockObject)
+				{
+					if (ShouldIgnoreManualDeployment(item))
+					{
+						queueCompletion?.TrySetResult();
+						return;
+					}
+					state = item._state;
+					if (IsMsiLifecycleBlocked(state))
+					{
+						SetMsiLifecycleBlocked(item, state.LifecycleError ?? "MSI lifecycle recovery is required.");
+						queueCompletion?.TrySetResult();
+						return;
+					}
+				}
+				MarketplaceToolDeployment? deployment = state.LatestMarketplace;
+				if (deployment == null)
+				{
+					queueCompletion?.TrySetResult();
+					return;
+				}
+				if (state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync)
+				{
+					if (request == null)
+					{
+						QueueUnrealGameSyncDeployment(item, deployment, isAutomaticUpdate: false);
+					}
+					else
+					{
+						SetLifecycleError(item, "This tool does not support managed install locations.");
+					}
+					queueCompletion?.TrySetResult();
+					return;
+				}
+				if (item.Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
+				{
+					SetLifecycleError(item, "This tool does not support managed install locations.");
+					queueCompletion?.TrySetResult();
+					return;
+				}
+				if (state.Current != null || (request == null && state.MarketplaceSource == null))
+				{
+					UpdateMarketplaceDeployment(item, deployment);
+					queueCompletion?.TrySetResult();
+					return;
+				}
+				if (deployment.IsCached)
+				{
+					_updateEvent.Pulse();
+					queueCompletion?.TrySetResult();
+					return;
+				}
+
+				string selectedRoot = request?.ManagedToolsRoot ?? state.ManagedToolsRoot ?? GetDefaultManagedToolsRoot();
+				if (!TryValidateNewManagedRoot(selectedRoot, item.Id, out string normalizedRoot, out string? error))
+				{
+					SetLifecycleError(item, error ?? "The managed tools folder is unavailable.");
+					queueCompletion?.TrySetResult();
+					return;
+				}
+				bool usesCustomManagedRoot = !ManagedToolStorage.IsSamePath(normalizedRoot, _toolsDir.FullName);
+				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
+				lock (_workerThreadLockObject)
+				{
+					if (ShouldIgnoreManualDeployment(item))
+					{
+						queueCompletion?.TrySetResult();
+						return;
+					}
+					ItemState previousState = item._state;
+					DeploymentTask? lastDeploymentTask = item._deploymentTask;
+					item._deploymentTask = new DeploymentTask(
+						deploymentInfo,
+						ctx => PersistManagedRootAndUpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, normalizedRoot, previousState, usesCustomManagedRoot, queueCompletion, ctx),
+						lastDeploymentTask,
+						usesCustomManagedRoot);
+					UpdateStateAndNotify(item, currentState => currentState with
+					{
+						ManagedToolsRoot = normalizedRoot,
+						Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),
+						LifecycleError = null,
+					});
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Unable to queue managed install for {ToolId}", item.Id);
+				SetLifecycleError(item, "The managed install could not be queued.");
+				queueCompletion?.TrySetException(ex);
+			}
+		}
+
+		async Task PersistManagedRootAndUpdateMarketplaceDeploymentAsync(
+			Item item,
+			MarketplaceToolDeployment deployment,
+			ToolDeploymentInfo deploymentInfo,
+			string normalizedRoot,
+			ItemState previousState,
+			bool usesCustomManagedRoot,
+			TaskCompletionSource? queueCompletion,
+			CancellationToken cancellationToken)
+		{
+			try
+			{
+				await SaveStateAsync(CancellationToken.None);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to persist managed tools folder for {ToolId}", item.Id);
+				UpdateStateAndNotify(item, currentState => String.Equals(currentState.ManagedToolsRoot, normalizedRoot, StringComparison.Ordinal)
+					&& currentState.Pending?.Deployment == deploymentInfo
+						? currentState with
+						{
+							ManagedToolsRoot = previousState.ManagedToolsRoot,
+							Pending = previousState.Pending,
+							LifecycleError = "The managed tools folder could not be saved.",
+						}
+						: currentState);
+				queueCompletion?.TrySetResult();
+				return;
+			}
+
+			queueCompletion?.TrySetResult();
+			await UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, normalizedRoot, usesCustomManagedRoot, cancellationToken);
+		}
+
+		string GetDefaultManagedToolsRoot()
+		{
+			string? configuredRoot = _generalSettings?.Current.ManagedToolsRoot;
+			return String.IsNullOrWhiteSpace(configuredRoot) ? _toolsDir.FullName : configuredRoot;
+		}
+
+		bool TryValidateNewManagedRoot(string selectedRoot, ToolId toolId, out string normalizedRoot, out string? error)
+		{
+			if (!ManagedToolStorage.TryNormalizeRoot(selectedRoot, out normalizedRoot, out error))
+			{
+				return false;
+			}
+
+			ManagedToolRootStatus status = _managedToolRootProbe(normalizedRoot);
+			if (status.Availability == ManagedToolRootAvailability.Invalid || status.Availability == ManagedToolRootAvailability.Inaccessible)
+			{
+				error = status.Error ?? "The managed tools folder is unavailable.";
+				return false;
+			}
+
+			return ManagedToolStorage.TryValidateSelectedRoot(normalizedRoot, toolId, _managedToolWritableProbe, out normalizedRoot, out error);
+		}
+
+		bool TryGetPersistedManagedRoot(Item item, bool requireWritable, out string? managedToolsRoot, out string? error)
+		{
+			managedToolsRoot = null;
+			ItemState state = item._state;
+			if (!ManagedToolStorage.TryNormalizeRoot(state.ManagedToolsRoot, out string normalizedRoot, out error))
+			{
+				error = "No managed tools folder is stored for this tool.";
+				return false;
+			}
+			if (_managedToolRootProbe(normalizedRoot).Availability != ManagedToolRootAvailability.Available)
+			{
+				error ??= "The managed tools folder is unavailable.";
+				return false;
+			}
+			if (requireWritable && !_managedToolWritableProbe(normalizedRoot, out error))
+			{
+				error ??= "The managed tools folder is not writable.";
+				return false;
+			}
+			if (!ManagedToolStorage.TryValidateOwnedToolDirectory(normalizedRoot, item.Id, out error))
+			{
+				return false;
+			}
+			CurrentToolDeploymentInfo? current = state.Current;
+			if (current?.Dir == null
+				|| !ManagedToolStorage.IsSamePath(ManagedToolStorage.GetDeploymentDirectory(normalizedRoot, item.Id, current.Id).FullName, current.Dir.FullName)
+				|| _managedToolPathProbe(current.Dir.FullName) != ManagedToolRootAvailability.Available
+				|| ManagedToolStorage.IsReparsePoint(current.Dir.FullName))
+			{
+				error = "The managed tool deployment is unavailable.";
+				return false;
+			}
+			managedToolsRoot = normalizedRoot;
+			ClearLifecycleError(item, state.LifecycleError);
+			return true;
+		}
+
+		static bool UsesManagedRoot(Item item)
+			=> item._state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
+				&& (item._state.MarketplaceSource != null || item._state.ManagedToolsRoot != null);
+
+		void SetLifecycleError(Item item, string error)
+			=> UpdateStateAndNotify(item, state => state with { LifecycleError = error });
+
+		void ClearLifecycleError(Item item, string? expectedError)
+		{
+			if (!String.IsNullOrWhiteSpace(expectedError))
+			{
+				UpdateStateAndNotify(item, state => String.Equals(state.LifecycleError, expectedError, StringComparison.Ordinal)
+					? state with { LifecycleError = null }
+					: state);
+			}
+		}
+
+		void QueueUnrealGameSyncDeployment(Item item, MarketplaceToolDeployment deployment, bool isAutomaticUpdate)
+		{
+			if (deployment.IsCached)
+			{
+				_updateEvent.Pulse();
+				return;
+			}
+			bool usesCustomManagedRoot = false;
+			lock (_workerThreadLockObject)
+			{
+				DeploymentTask? lastDeploymentTask = item._deploymentTask;
+				if (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item))
+				{
+					return;
+				}
+				if (isAutomaticUpdate
+					&& lastDeploymentTask != null
+					&& !lastDeploymentTask.IsCompleted
+					&& (!lastDeploymentTask.IsAutomaticUpdate || lastDeploymentTask.Deployment.Id == deployment.Id))
+				{
+					return;
+				}
+
+				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
+				item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateUnrealGameSyncDeploymentAsync(item, deployment, deploymentInfo, usesCustomManagedRoot, ctx), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
+				UpdateStateAndNotify(item, state => state with
+				{
+					Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),
+					LifecycleError = null,
+				});
+			}
+		}
+
+		async Task UpdateUnrealGameSyncDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, bool usesCustomManagedRoot, CancellationToken cancellationToken)
+		{
+			ItemState stateBeforeUpdate = GetItemStateSnapshot(item);
+			bool isUpdate = stateBeforeUpdate.Current != null;
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.Preparation;
+			try
+			{
+				ThrowIfToolProcessRunning(stateBeforeUpdate.Current?.Dir);
+				CurrentToolDeploymentInfo current;
+				// Legacy synthetic folders do not change ownership of an existing UGS installation.
+				if (stateBeforeUpdate.Current is { } externalCurrent)
+				{
+					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo), LifecycleError = null });
+					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
+					await deployment.ExtractAsync(new DirectoryInfo(AppContext.BaseDirectory), cancellationToken);
+					current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, null, externalCurrent.Config);
+				}
+				else
+				{
+					DirectoryReference toolDir = GetToolDir(item.Id, deploymentInfo.Id);
+					if (!ManagedToolStorage.TryValidateDeploymentDirectory(_toolsDir.FullName, item.Id, deploymentInfo.Id, out string? deploymentPathError))
+					{
+						string error = deploymentPathError ?? "The UnrealGameSync tool deployment path is unsafe.";
+						UpdateStateAndNotify(item, state => state with
+						{
+							Pending = new PendingToolDeploymentInfo(true, error, deploymentInfo),
+							LifecycleError = error,
+						});
+						return;
+					}
+					ThrowIfToolProcessRunning(toolDir);
+					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo), LifecycleError = null });
+					DirectoryReference.CreateDirectory(toolDir);
+					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
+					await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
+					ToolConfig toolConfig = LoadToolConfig(toolDir, deployment.Version);
+					current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
+				}
+				UpdateStateAndNotify(item, state => state with { Pending = null, Current = current, ObservedVersion = null, LifecycleError = null });
+				try
+				{
+					await SaveStateAsync(CancellationToken.None);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to persist UnrealGameSync deployment state for {ToolId}", item.Id);
+					RestoreAfterCommitFailure(item, stateBeforeUpdate, deploymentInfo);
+					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ClassifyErrorKind(ex), null, ToolboxTelemetryInstallKind.DownloadOnly, RequiresElevation: false, FailureStage: ToolboxTelemetryFailureStage.StatePersistence), usesCustomManagedRoot);
+					return;
+				}
+				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, null, ToolboxTelemetryInstallKind.DownloadOnly, RequiresElevation: false), usesCustomManagedRoot);
+			}
+			catch (OperationCanceledException)
+			{
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, "Cancelled.", deploymentInfo) });
+				await SaveTerminalStateAsync(item, deploymentInfo, ToolboxTelemetryErrorKind.Cancelled, failureStage, isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Error updating UnrealGameSync deployment: {Message}", ex.Message);
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, GetDeploymentFailureMessage(item._state.Name, ex), deploymentInfo, ShowLogLink: true) });
+				await SaveTerminalStateAsync(item, deploymentInfo, ClassifyErrorKind(ex), failureStage, isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false);
+			}
+		}
+
+		async Task SaveTerminalStateAsync(Item item, ToolDeploymentInfo deploymentInfo, ToolboxTelemetryErrorKind errorKind, ToolboxTelemetryFailureStage failureStage, bool isUpdate, Stopwatch stopwatch, bool usesCustomManagedRoot, bool requestCleanup = true)
+		{
+			ToolboxTelemetryFailureStage terminalStage = ToolboxTelemetryFailureStage.StatePersistence;
+			try
+			{
+				await SaveStateAsync(CancellationToken.None);
+				if (requestCleanup)
+				{
+					terminalStage = ToolboxTelemetryFailureStage.CleanupRequest;
+					_requestCleanup();
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to complete terminal deployment state at {FailureStage} for {ToolId}", terminalStage, item.Id);
+			}
+			RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, errorKind, null, ToolboxTelemetryInstallKind.Unknown, RequiresElevation: false, FailureStage: failureStage), usesCustomManagedRoot);
+		}
+
+		async Task UpdateMarketplaceDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, string? managedToolsRoot, bool usesCustomManagedRoot, CancellationToken cancellationToken)
+		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			ItemState previousState = GetItemStateSnapshot(item);
+			CurrentToolDeploymentInfo? currentBeforeUpdate = previousState.Current;
+			bool isUpdate = currentBeforeUpdate != null;
+			ToolOperationContext operationContext = new ToolOperationContext();
+			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.Preparation;
+			DirectoryReference? promotionDirectory = null;
+			bool isManifestMsiReplacement = currentBeforeUpdate != null
+				&& currentBeforeUpdate.Id != deploymentInfo.Id
+				&& previousState.IsManifestMsi;
+			try
+			{
+				if (managedToolsRoot != null && !ManagedToolStorage.TryClaimToolDirectory(managedToolsRoot, item.Id, out string? ownershipError))
+				{
+					string error = ownershipError ?? "The managed tool folder cannot be claimed.";
+					UpdateStateAndNotify(item, state => state with
+					{
+						Pending = new PendingToolDeploymentInfo(true, error, deploymentInfo),
+						LifecycleError = error,
+					});
+					return;
+				}
+
+				DirectoryReference toolDir = managedToolsRoot == null
+					? GetToolDir(item.Id, deploymentInfo.Id)
+					: ManagedToolStorage.GetDeploymentDirectory(managedToolsRoot, item.Id, deploymentInfo.Id);
+				string deploymentRoot = managedToolsRoot ?? _toolsDir.FullName;
+				if (!ManagedToolStorage.TryValidateDeploymentDirectory(deploymentRoot, item.Id, deploymentInfo.Id, out string? deploymentPathError))
+				{
+					string error = deploymentPathError ?? "The managed tool deployment path is unsafe.";
+					UpdateStateAndNotify(item, state => state with
+					{
+						Pending = new PendingToolDeploymentInfo(true, error, deploymentInfo),
+						LifecycleError = error,
+					});
+					return;
+				}
+				ThrowIfToolProcessRunning(currentBeforeUpdate?.Dir);
+				ThrowIfToolProcessRunning(toolDir);
+
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
+				DirectoryReference toolRootDir = DirectoryReference.Combine(new DirectoryReference(deploymentRoot), item.Id.ToString());
+				DirectoryReference stagingDir = DirectoryReference.Combine(toolRootDir, $".{deploymentInfo.Id}.staging-{Guid.NewGuid():N}");
+				DirectoryReference.CreateDirectory(stagingDir);
+				try
+				{
+					failureStage = ToolboxTelemetryFailureStage.PayloadAcquisition;
+					await deployment.ExtractAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
+					cancellationToken.ThrowIfCancellationRequested();
+					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
+					if (DirectoryReference.Exists(toolDir))
+					{
+						DirectoryInfo existingDirectory = toolDir.ToDirectoryInfo();
+						string deadDirectory = $"{toolDir.FullName}.{Guid.NewGuid():N}.dead";
+						if (!TryRenameDir(existingDirectory, deadDirectory))
+						{
+							throw new IOException($"Unable to retire failed deployment directory '{toolDir.FullName}'.");
+						}
+						_requestCleanup();
+					}
+					promotionDirectory = toolRootDir;
+					for (int retry = 0; ; retry++)
+					{
+						cancellationToken.ThrowIfCancellationRequested();
+						try
+						{
+							Directory.Move(stagingDir.FullName, toolDir.FullName);
+							break;
+						}
+						catch (Exception ex) when (OperatingSystem.IsWindows()
+							&& ex is IOException or UnauthorizedAccessException
+							&& (ex.HResult & 0xffff) is 5 or 32 or 33
+							&& retry < 4)
+						{
+							if (retry == 0)
+							{
+								UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, "Retrying file access...", deploymentInfo) });
+							}
+							_logger.LogWarning(ex, "Retrying staging promotion for {ToolId} after a Windows file access error (retry {Retry} of 4)", item.Id, retry + 1);
+							await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+						}
+					}
+					promotionDirectory = null;
+				}
+				finally
+				{
+					if (DirectoryReference.Exists(stagingDir))
+					{
+						ForceDeleteDir(stagingDir.ToDirectoryInfo());
+					}
+				}
+
+				ToolOperationResult operationResult = await InstallAsync(item, toolDir, deploymentInfo, operationContext, cancellationToken);
+				operationResult = operationResult with { FailureStage = operationResult.Success ? null : ToolboxTelemetryFailureStage.DeploymentApplication };
+				try
+				{
+					failureStage = ToolboxTelemetryFailureStage.StatePersistence;
+					await SaveStateAsync(CancellationToken.None);
+					failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
+					_requestCleanup();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to complete deployment state at {FailureStage} for {ToolId}", failureStage, item.Id);
+					RestoreAfterCommitFailure(item, previousState, deploymentInfo, operationResult.DurableMsiLifecycleIntent);
+					ToolOperationResult failureResult = operationResult.Success
+						? operationResult with { Success = false, ErrorKind = ClassifyErrorKind(ex), FailureStage = failureStage }
+						: operationResult;
+					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
+					return;
+				}
+				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), operationResult, usesCustomManagedRoot);
+
+				if (operationResult.Success && item._state.Current?.Config.RunCommand?.WorkspaceTool == true)
+				{
+					StartProjectContextPreparation(startRefresh: false);
+				}
+			}
+			catch (OperationCanceledException)
+			{
+				_logger.LogInformation("Marketplace deployment cancelled");
+				ToolOperationResult failureResult = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, failureStage);
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Cancelled.", deploymentInfo) });
+				try
+				{
+					failureStage = ToolboxTelemetryFailureStage.StatePersistence;
+					await SaveStateAsync(CancellationToken.None);
+					failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
+					_requestCleanup();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to complete cancelled deployment at {FailureStage} for {ToolId}", failureStage, item.Id);
+					RestoreAfterCommitFailure(item, previousState, deploymentInfo);
+				}
+				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Error updating marketplace deployment: {Message}", ex.Message);
+				ToolOperationResult failureResult = operationContext.GetFailure(ClassifyErrorKind(ex), ex is MsiLifecycleIntentWriteException ? ToolboxTelemetryFailureStage.StatePersistence : failureStage);
+				string failureMessage = GetDeploymentFailureMessage(item._state.Name, ex);
+				if (promotionDirectory != null)
+				{
+					failureMessage = $"Couldn't finish preparing {item._state.Name}. {failureMessage}\nTool folder: {promotionDirectory.FullName}";
+				}
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, failureMessage, deploymentInfo, ShowLogLink: true) });
+				bool requestCleanup = ex is not MsiLifecycleIntentWriteException;
+				try
+				{
+					failureStage = ToolboxTelemetryFailureStage.StatePersistence;
+					await SaveStateAsync(CancellationToken.None);
+					if (requestCleanup)
+					{
+						failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
+						_requestCleanup();
+					}
+				}
+				catch (Exception saveException)
+				{
+					_logger.LogWarning(saveException, "Unable to complete failed deployment at {FailureStage} for {ToolId}", failureStage, item.Id);
+					RestoreAfterCommitFailure(item, previousState, deploymentInfo);
+				}
+				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
+			}
+			finally
+			{
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+			}
+		}
+
+		async Task UninstallDeploymentAsync(Item item, ToolDeploymentInfo deploymentInfo, bool usesCustomManagedRoot, CancellationToken cancellationToken)
+		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			ItemState previousState = GetItemStateSnapshot(item);
+			CurrentToolDeploymentInfo? current = previousState.Current;
+			bool isMsi = previousState.IsManifestMsi || (_isWindows() && IsLegacyMsi(previousState));
+			ToolboxTelemetryInstallKind installKind = current == null ? ToolboxTelemetryInstallKind.Unknown : GetInstallKind(item, current.Config, isMsi, isInPlaceUpdate: false, isUninstall: true);
+			bool requiresElevation = previousState.CurrentMsiRequiresElevation || current?.Config.RequiresElevation == true;
+			ToolOperationContext operationContext = new ToolOperationContext { InstallKind = installKind, RequiresElevation = requiresElevation };
+			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
+			ToolOperationResult? operationResult = null;
+			try
+			{
+				ToolUninstallResult uninstallResult = await UninstallWithResultAsync(item, operationContext, cancellationToken);
+				if (uninstallResult.Success)
+				{
+					try
+					{
+						failureStage = ToolboxTelemetryFailureStage.StatePersistence;
+						await SaveStateAsync(CancellationToken.None);
+						failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
+						_requestCleanup();
+						operationResult = new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, uninstallResult.ExitCode, installKind, requiresElevation, uninstallResult.MsiProcessStarted);
+					}
+					catch (Exception ex)
+					{
+						_logger.LogWarning(ex, "Unable to complete uninstall at {FailureStage} for {ToolId}", failureStage, item.Id);
+						RestoreAfterCommitFailure(item, previousState, deploymentInfo, uninstallResult.DurableMsiLifecycleIntent);
+						operationResult = new ToolOperationResult(false, ClassifyErrorKind(ex), uninstallResult.ExitCode, installKind, requiresElevation, uninstallResult.MsiProcessStarted, FailureStage: failureStage);
+					}
+				}
+				else
+				{
+					ToolboxTelemetryErrorKind errorKind = uninstallResult.ErrorKind == ToolboxTelemetryErrorKind.Unknown
+						? (isMsi ? ToolboxTelemetryErrorKind.MsiFailed : ToolboxTelemetryErrorKind.ProcessFailed)
+						: uninstallResult.ErrorKind;
+					operationResult = new ToolOperationResult(false, errorKind, uninstallResult.ExitCode, installKind, requiresElevation, uninstallResult.MsiProcessStarted, FailureStage: ToolboxTelemetryFailureStage.DeploymentApplication);
+				}
+			}
+			catch (OperationCanceledException)
+			{
+				_logger.LogInformation("Deployment cancelled");
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Cancelled.", deploymentInfo) });
+				operationResult = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, failureStage);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Error updating deployment: {Message}", ex.Message);
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, GetDeploymentFailureMessage(item._state.Name, ex), deploymentInfo, ShowLogLink: true) });
+				operationResult = operationContext.GetFailure(ClassifyErrorKind(ex), ex is MsiLifecycleIntentWriteException ? ToolboxTelemetryFailureStage.StatePersistence : failureStage);
+			}
+			finally
+			{
+				if (operationResult != null)
+				{
+					RecordToolOperation(item, deploymentInfo, isUpdate: false, GetElapsedMilliseconds(stopwatch), operationResult, usesCustomManagedRoot, ToolboxTelemetryEventNames.ToolUninstallCompleted);
+					_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				}
+			}
+		}
+
+		void RestoreAfterCommitFailure(Item item, ItemState previousState, ToolDeploymentInfo deploymentInfo, MsiLifecycleIntent? durableMsiLifecycleIntent = null)
+		{
+			PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(false, "The deployment state could not be saved.", deploymentInfo);
+			UpdateStateAndNotify(item, state =>
+			{
+				if (state.MsiLifecycleIntent != null && !ReferenceEquals(state.MsiLifecycleIntent, durableMsiLifecycleIntent))
+				{
+					return state;
+				}
+				if (!Equals(state.LatestMarketplace, previousState.LatestMarketplace)
+					|| !Equals(state.MarketplaceSource, previousState.MarketplaceSource))
+				{
+					return state with { Pending = pending, LifecycleError = "The deployment state could not be saved." };
+				}
+				MsiLifecycleIntent? msiLifecycleIntent = state.MsiLifecycleIntent ?? durableMsiLifecycleIntent;
+				return previousState with { Pending = pending, LifecycleError = "The deployment state could not be saved.", MsiLifecycleIntent = msiLifecycleIntent };
+			});
+		}
+	}
+}

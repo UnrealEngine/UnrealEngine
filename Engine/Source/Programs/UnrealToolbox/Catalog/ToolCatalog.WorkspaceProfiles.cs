@@ -1,0 +1,839 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Diagnostics;
+using EpicGames.Horde.Tools;
+using Microsoft.Extensions.Logging;
+
+#nullable enable
+
+namespace UnrealToolbox
+{
+	partial class ToolCatalog
+	{
+		void RunTool(Item item)
+		{
+			ToolLaunchProfile? profile = GetDirectRunProfile(item);
+			if (profile != null)
+			{
+				RunToolProfile(item, profile.Id);
+			}
+		}
+
+		ToolLaunchProfile? GetDirectRunProfile(Item item)
+		{
+			IReadOnlyList<ToolLaunchProfile> profiles = GetToolProfiles(item);
+			ToolLaunchProfileSelection? selection = _launchSettingsService.GetSelectedProfile(item.Id);
+			return selection != null ? selection.Resolve(profiles) : profiles.Count == 1 ? profiles[0] : null;
+		}
+
+		void SelectToolProfile(Item item, ToolLaunchProfileId profileId)
+		{
+			ToolLaunchProfile? profile = GetToolProfiles(item).SingleOrDefault(candidate => candidate.Id == profileId);
+			if (profile == null)
+			{
+				throw new InvalidOperationException("This launch profile is no longer available. Choose a current profile.");
+			}
+
+			_launchSettingsService.SetSelectedProfile(item.Id, ToolLaunchProfileSelection.FromProfile(profile));
+			item.NotifyChanged();
+		}
+
+		bool RunToolProfile(Item item, ToolLaunchProfileId profileId)
+		{
+			PendingToolDeploymentInfo? pending = item._mainThreadState.Pending;
+			if (pending != null && !pending.Failed)
+			{
+				_logger.LogInformation("Ignoring launch for {ToolId} while an install or uninstall operation is in progress", item.Id);
+				return false;
+			}
+
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			if (!TryGetOperationDeployment(item, out CurrentToolDeploymentInfo? current) || current is not { Dir: not null, Config.RunCommand: not null })
+			{
+				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.MissingFile);
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				return false;
+			}
+
+			ToolLaunchProfile? profile = GetToolProfiles(item).FirstOrDefault(x => x.Id == profileId);
+			if (profile == null)
+			{
+				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.MissingFile);
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				return false;
+			}
+
+			try
+			{
+				profile.Command.Launch(current.Dir.FullName, _launchSettingsService.GetAdditionalArguments(item.Id));
+				RecordToolLaunch(item, current, success: true, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.None);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to launch tool {ToolId} profile: {Message}", item.Id, ex.Message);
+				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.ProcessFailed);
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				return false;
+			}
+		}
+
+		IReadOnlyList<ToolLaunchProfile> GetToolProfiles(Item item)
+		{
+			if (_mainThreadProfileCache.TryGetValue(item.Id, out IReadOnlyList<ToolLaunchProfile>? cachedProfiles))
+			{
+				return cachedProfiles;
+			}
+
+			CurrentToolDeploymentInfo? current = item._mainThreadState.Current;
+			if (current == null || current.Dir == null || !String.IsNullOrWhiteSpace(item._mainThreadState.LifecycleError) || current.Config.RunCommand == null)
+			{
+				return Array.Empty<ToolLaunchProfile>();
+			}
+
+			IReadOnlyList<ToolLaunchProfile> profiles;
+			if (current.Config.RunCommand.WorkspaceTool)
+			{
+				profiles = _mainThreadWorkspaceProfiles.TryGetValue(item.Id, out IReadOnlyList<ToolLaunchProfile>? workspaceProfiles)
+					&& workspaceProfiles.All(profile => profile.Id.DeploymentId == current.Id)
+					? workspaceProfiles
+					: Array.Empty<ToolLaunchProfile>();
+			}
+			else
+			{
+				profiles = CreateToolDefinedProfiles(current);
+			}
+
+			_mainThreadProfileCache[item.Id] = profiles;
+			return profiles;
+		}
+
+		WorkspaceProfileSnapshotResult CreateWorkspaceProfileSnapshot(ProjectContextSnapshot snapshot, CancellationToken cancellationToken)
+		{
+			Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> profiles = new Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>>();
+			Dictionary<ToolId, ToolDeploymentId> deploymentIds = new Dictionary<ToolId, ToolDeploymentId>();
+			if (_profileGenerator == null || snapshot.Contexts.Count == 0)
+			{
+				return new WorkspaceProfileSnapshotResult(profiles, deploymentIds, RequiresAuthoritativeRefresh: false);
+			}
+
+			bool requiresAuthoritativeRefresh = false;
+			List<ProjectContext> locallyValidContexts = new List<ProjectContext>(snapshot.Contexts.Count);
+			Dictionary<ProjectContextId, ProjectContext> contextsById = new Dictionary<ProjectContextId, ProjectContext>();
+			foreach (ProjectContext context in snapshot.Contexts)
+			{
+				if (context.Availability == ProjectContextAvailability.Available && !File.Exists(context.ProjectFile))
+				{
+					requiresAuthoritativeRefresh = true;
+					continue;
+				}
+				locallyValidContexts.Add(context);
+				contextsById[context.Id] = context;
+			}
+
+			List<(ToolId Id, CurrentToolDeploymentInfo Current)> workspaceTools = new List<(ToolId, CurrentToolDeploymentInfo)>();
+			lock (_workerThreadLockObject)
+			{
+				foreach (Item item in _items.Values)
+				{
+					CurrentToolDeploymentInfo? current = item._state.Current;
+					if (current?.Dir != null && current.Config.RunCommand?.WorkspaceTool == true)
+					{
+						workspaceTools.Add((item.Id, current));
+					}
+				}
+			}
+
+			foreach ((ToolId id, CurrentToolDeploymentInfo current) in workspaceTools)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				deploymentIds[id] = current.Id;
+				List<ProjectContext> applicableContexts = new List<ProjectContext>(locallyValidContexts.Count);
+				foreach (ProjectContext context in locallyValidContexts)
+				{
+					if (!WorkspaceProfileGenerator.HasResolvableContextProperties(current.Config.RunCommand!, context, out bool templateRequiresAuthoritativeRefresh))
+					{
+						requiresAuthoritativeRefresh |= templateRequiresAuthoritativeRefresh;
+						continue;
+					}
+					if (!ReferencedContextPathsExist(current.Config.RunCommand!, context))
+					{
+						requiresAuthoritativeRefresh = true;
+						continue;
+					}
+					applicableContexts.Add(context);
+				}
+
+				List<ToolLaunchProfile> locallyValidProfiles = new List<ToolLaunchProfile>();
+				foreach (ToolLaunchProfile profile in GenerateWorkspaceProfiles(current, applicableContexts))
+				{
+					ProjectContextId? contextId = profile.Id.ProjectContextId;
+					if (contextId == null || !contextsById.ContainsKey(contextId))
+					{
+						continue;
+					}
+
+					if (IsLocallyLaunchableWorkspaceProfile(current, profile.Command, out bool profileRequiresAuthoritativeRefresh))
+					{
+						locallyValidProfiles.Add(profile);
+					}
+					requiresAuthoritativeRefresh |= profileRequiresAuthoritativeRefresh;
+				}
+				profiles[id] = locallyValidProfiles;
+			}
+			return new WorkspaceProfileSnapshotResult(profiles, deploymentIds, requiresAuthoritativeRefresh);
+		}
+
+		static bool IsLocallyLaunchableWorkspaceProfile(CurrentToolDeploymentInfo current, ToolCommand command, out bool requiresAuthoritativeRefresh)
+		{
+			requiresAuthoritativeRefresh = false;
+			if (current.Dir == null)
+			{
+				return false;
+			}
+			ToolCommand template = current.Config.RunCommand!;
+
+			if (String.IsNullOrEmpty(command.FileName))
+			{
+				return false;
+			}
+
+			string effectiveWorkingDirectory;
+			try
+			{
+				effectiveWorkingDirectory = ToolCommand.ResolveWorkingDirectory(current.Dir.FullName, command.WorkingDirectory);
+			}
+			catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is IOException)
+			{
+				return false;
+			}
+
+			if (!Directory.Exists(effectiveWorkingDirectory))
+			{
+				requiresAuthoritativeRefresh = ContainsProjectContextProperty(template.WorkingDirectory);
+				return false;
+			}
+
+			string resolvedExecutable;
+			try
+			{
+				resolvedExecutable = ToolCommand.ResolveExecutablePath(current.Dir.FullName, effectiveWorkingDirectory, command.FileName);
+			}
+			catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is IOException)
+			{
+				return false;
+			}
+			if (Path.IsPathFullyQualified(resolvedExecutable))
+			{
+				return File.Exists(resolvedExecutable);
+			}
+			return !Path.IsPathRooted(resolvedExecutable)
+				&& resolvedExecutable.IndexOf(Path.DirectorySeparatorChar, StringComparison.Ordinal) < 0
+				&& resolvedExecutable.IndexOf(Path.AltDirectorySeparatorChar, StringComparison.Ordinal) < 0;
+		}
+
+		static bool ReferencedContextPathsExist(ToolCommand template, ProjectContext context)
+		{
+			return ReferencedFileExists(template, context, "ProjectFile")
+				&& ReferencedDirectoryExists(template, context, "WorkspaceRoot")
+				&& ReferencedDirectoryExists(template, context, "ProjectDir")
+				&& ReferencedDirectoryExists(template, context, "BranchDir");
+		}
+
+		static bool ReferencedFileExists(ToolCommand template, ProjectContext context, string propertyName)
+		{
+			return !ReferencesProjectContextProperty(template, propertyName)
+				|| (TryGetUniqueContextProperty(context, propertyName, out string? value) && File.Exists(value));
+		}
+
+		static bool ReferencedDirectoryExists(ToolCommand template, ProjectContext context, string propertyName)
+		{
+			return !ReferencesProjectContextProperty(template, propertyName)
+				|| (TryGetUniqueContextProperty(context, propertyName, out string? value) && Directory.Exists(value));
+		}
+
+		static bool TryGetUniqueContextProperty(ProjectContext context, string propertyName, out string? value)
+		{
+			value = null;
+			foreach ((string key, string propertyValue) in context.Properties)
+			{
+				if (!String.Equals(key, propertyName, StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+				if (value != null)
+				{
+					return false;
+				}
+				value = propertyValue;
+			}
+			return value != null;
+		}
+
+		static bool ReferencesProjectContextProperty(ToolCommand template, string propertyName)
+		{
+			string marker = "$(" + propertyName + ")";
+			return (template.Name?.Contains(marker, StringComparison.OrdinalIgnoreCase) ?? false)
+				|| (template.WorkingDirectory?.Contains(marker, StringComparison.OrdinalIgnoreCase) ?? false)
+				|| (template.Arguments?.Any(argument => argument?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true) ?? false);
+		}
+
+		static bool ContainsProjectContextProperty(string? value)
+			=> value?.Contains("$(", StringComparison.Ordinal) == true;
+
+		static bool WorkspaceProfileSnapshotsEqual(
+			IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> left,
+			IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> right)
+		{
+			if (left.Count != right.Count)
+			{
+				return false;
+			}
+
+			foreach ((ToolId toolId, IReadOnlyList<ToolLaunchProfile> leftProfiles) in left)
+			{
+				if (!right.TryGetValue(toolId, out IReadOnlyList<ToolLaunchProfile>? rightProfiles)
+					|| leftProfiles.Count != rightProfiles.Count)
+				{
+					return false;
+				}
+
+				for (int index = 0; index < leftProfiles.Count; index++)
+				{
+					if (!WorkspaceProfilesEqual(leftProfiles[index], rightProfiles[index]))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
+		static bool WorkspaceProfilesEqual(ToolLaunchProfile left, ToolLaunchProfile right)
+		{
+			ProjectContextId? leftContextId = left.Id.ProjectContextId;
+			ProjectContextId? rightContextId = right.Id.ProjectContextId;
+			bool contextIdsEqual = leftContextId == rightContextId;
+			return left.Id.DeploymentId == right.Id.DeploymentId
+				&& left.Id.ToolDefinedIndex == right.Id.ToolDefinedIndex
+				&& contextIdsEqual
+				&& String.Equals(left.Name, right.Name, StringComparison.Ordinal)
+				&& String.Equals(left.Command.Name, right.Command.Name, StringComparison.Ordinal)
+				&& String.Equals(left.Command.FileName, right.Command.FileName, StringComparison.Ordinal)
+				&& String.Equals(left.Command.WorkingDirectory, right.Command.WorkingDirectory, StringComparison.Ordinal)
+				&& ArgumentsEqual(left.Command.Arguments, right.Command.Arguments);
+		}
+
+		static bool ArgumentsEqual(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
+			=> left == null ? right == null : right != null && left.SequenceEqual(right, StringComparer.Ordinal);
+
+		IReadOnlyList<ToolLaunchProfile> GenerateWorkspaceProfiles(CurrentToolDeploymentInfo current, IReadOnlyList<ProjectContext> contexts)
+		{
+			return _profileGenerator!.GenerateProfiles(current.Config.RunCommand!, contexts)
+				.Select(profile => new ToolLaunchProfile
+				{
+					Id = new ToolLaunchProfileId
+					{
+						DeploymentId = current.Id,
+						ProjectContextId = profile.ContextId
+					},
+					Name = profile.Command.Name ?? "Profile",
+					Command = profile.Command
+				})
+				.ToList();
+		}
+
+		static IReadOnlyList<ToolLaunchProfile> CreateToolDefinedProfiles(CurrentToolDeploymentInfo current)
+		{
+			IReadOnlyList<ToolCommand> commands = current.Config.RunCommand!.GetProfiles();
+			List<ToolLaunchProfile> profiles = new List<ToolLaunchProfile>(commands.Count);
+			for (int index = 0; index < commands.Count; index++)
+			{
+				ToolCommand command = commands[index];
+				profiles.Add(new ToolLaunchProfile
+				{
+					Id = new ToolLaunchProfileId
+					{
+						DeploymentId = current.Id,
+						ToolDefinedIndex = index
+					},
+					Name = command.Name ?? $"Profile {index + 1}",
+					Command = command
+				});
+			}
+			return profiles;
+		}
+
+		Task GetOrStartProjectContextInitialization()
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (_projectContextRefreshStopping)
+				{
+					return Task.CompletedTask;
+				}
+
+				if (_projectContextInitializationTask == null)
+				{
+					TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					_projectContextInitializationTask = completion.Task;
+					_ = Task.Run(() => RunProjectContextInitializationAsync(completion));
+				}
+				return _projectContextInitializationTask;
+			}
+		}
+
+		void StartProjectContextPreparation(bool startRefresh)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (_projectContextRefreshStopping || _projectContextRefreshCancellationSource.IsCancellationRequested)
+				{
+					return;
+				}
+				if (_projectContextPreparationTask != null && !_projectContextPreparationTask.IsCompleted)
+				{
+					if (startRefresh)
+					{
+						_projectContextPreparationRefreshRequested = true;
+					}
+					return;
+				}
+
+				_projectContextPreparationRefreshRequested = false;
+				StartProjectContextPreparationLocked(startRefresh);
+			}
+		}
+
+		void StartProjectContextPreparationLocked(bool startRefresh)
+		{
+			Task preparationTask = Task.Run(() => PrepareProjectContextsAsync(startRefresh));
+			_projectContextPreparationTask = preparationTask;
+			_ = preparationTask.ContinueWith(
+				_ => StartPendingProjectContextPreparation(),
+				CancellationToken.None,
+				TaskContinuationOptions.ExecuteSynchronously,
+				TaskScheduler.Default);
+		}
+
+		void StartPendingProjectContextPreparation()
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (!_projectContextPreparationRefreshRequested
+					|| _projectContextRefreshStopping
+					|| _projectContextRefreshCancellationSource.IsCancellationRequested
+					|| (_projectContextPreparationTask != null && !_projectContextPreparationTask.IsCompleted))
+				{
+					return;
+				}
+
+				_projectContextPreparationRefreshRequested = false;
+				StartProjectContextPreparationLocked(startRefresh: true);
+			}
+		}
+
+		async Task PrepareProjectContextsAsync(bool startRefresh)
+		{
+			try
+			{
+				bool refreshRequested = startRefresh;
+				do
+				{
+					await GetOrStartProjectContextInitialization();
+					bool applySnapshot = refreshRequested || !HasWorkspaceProfileSnapshotForInstalledWorkspaceTools();
+					if (applySnapshot)
+					{
+						await InitializeProjectContextsAsync(refreshRequested, _projectContextRefreshCancellationSource.Token);
+					}
+
+					Task? refreshTask;
+					lock (_workerThreadLockObject)
+					{
+						refreshTask = _projectContextRefreshTask;
+					}
+					if (refreshTask != null)
+					{
+						await refreshTask;
+					}
+
+					lock (_workerThreadLockObject)
+					{
+						refreshRequested = _projectContextPreparationRefreshRequested;
+						_projectContextPreparationRefreshRequested = false;
+					}
+				}
+				while (refreshRequested);
+			}
+			catch (OperationCanceledException) when (_projectContextRefreshCancellationSource.IsCancellationRequested)
+			{
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Background project context initialization after workspace tool deployment failed: {Message}", ex.Message);
+			}
+		}
+
+		async Task RunProjectContextInitializationAsync(TaskCompletionSource completion)
+		{
+			try
+			{
+				await InitializeProjectContextsAsync(startRefresh: true, _projectContextRefreshCancellationSource.Token);
+				completion.TrySetResult();
+			}
+			catch (OperationCanceledException) when (_projectContextRefreshCancellationSource.IsCancellationRequested)
+			{
+				completion.TrySetCanceled(_projectContextRefreshCancellationSource.Token);
+			}
+			catch (Exception ex)
+			{
+				completion.TrySetException(ex);
+			}
+		}
+
+		async Task InitializeProjectContextsAsync(bool startRefresh, CancellationToken cancellationToken)
+		{
+			if (_projectContextService == null)
+			{
+				return;
+			}
+
+			try
+			{
+				long generation;
+				ProjectContextSnapshot expectedSnapshot;
+				lock (_workerThreadLockObject)
+				{
+					generation = _projectContextRefreshGeneration;
+					expectedSnapshot = _projectContextSnapshot;
+				}
+
+				ProjectContextSnapshot snapshot = await _projectContextService.GetSnapshotAsync(cancellationToken);
+				bool profileRequiresAuthoritativeRefresh = ApplyProjectContextSnapshot(snapshot, "Loaded", cancellationToken, generation, expectedSnapshot, exposeRefreshStatus: false);
+				if (startRefresh)
+				{
+					StartProjectContextRefresh(cancellationToken);
+				}
+				else if (profileRequiresAuthoritativeRefresh)
+				{
+					StartProjectContextRefreshIfNeeded(cancellationToken);
+				}
+			}
+			catch (OperationCanceledException)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to load project contexts: {Message}", ex.Message);
+			}
+		}
+
+		void StartProjectContextRefreshIfNeeded(CancellationToken cancellationToken)
+		{
+			bool requiresRefresh;
+			lock (_workerThreadLockObject)
+			{
+				requiresRefresh = _projectContextSnapshotRequiresRefresh;
+			}
+			if (requiresRefresh)
+			{
+				StartProjectContextRefresh(cancellationToken);
+			}
+		}
+
+		void StartProjectContextRefresh(CancellationToken cancellationToken)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (_projectContextRefreshStopping
+					|| cancellationToken.IsCancellationRequested
+					|| _projectContextRefreshCancellationSource.IsCancellationRequested
+					|| _projectContextRefreshTask != null)
+				{
+					return;
+				}
+
+				TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				_projectContextRefreshTask = completion.Task;
+				_ = RunProjectContextRefreshAsync(completion);
+			}
+		}
+
+		async Task RunProjectContextRefreshAsync(TaskCompletionSource completion)
+		{
+			try
+			{
+				await RefreshProjectContextsCoreAsync(showProfileLoading: false, cancellationToken: _projectContextRefreshCancellationSource.Token);
+				completion.TrySetResult();
+			}
+			catch (OperationCanceledException) when (_projectContextRefreshCancellationSource.IsCancellationRequested)
+			{
+				completion.TrySetCanceled(_projectContextRefreshCancellationSource.Token);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Background project context refresh failed: {Message}", ex.Message);
+				completion.TrySetException(ex);
+			}
+			finally
+			{
+				lock (_workerThreadLockObject)
+				{
+					if (ReferenceEquals(_projectContextRefreshTask, completion.Task))
+					{
+						_projectContextRefreshTask = null;
+					}
+				}
+			}
+		}
+
+		bool HasInstalledWorkspaceTool()
+		{
+			lock (_workerThreadLockObject)
+			{
+				return _items.Values.Any(item => item._state.Current?.Config.RunCommand?.WorkspaceTool == true);
+			}
+		}
+
+		bool HasWorkspaceProfileSnapshotForInstalledWorkspaceTools()
+		{
+			lock (_workerThreadLockObject)
+			{
+				foreach (Item item in _items.Values)
+				{
+					CurrentToolDeploymentInfo? current = item._state.Current;
+					if (current?.Config.RunCommand?.WorkspaceTool != true)
+					{
+						continue;
+					}
+
+					if (!_workspaceProfileDeploymentIds.TryGetValue(item.Id, out ToolDeploymentId deploymentId)
+						|| deploymentId != current.Id)
+					{
+						return false;
+					}
+				}
+
+				return true;
+			}
+		}
+
+		void ReplayWorkspaceProfilesFromCachedSnapshot(CancellationToken cancellationToken)
+		{
+			long generation;
+			ProjectContextSnapshot cachedSnapshot;
+			lock (_workerThreadLockObject)
+			{
+				generation = _projectContextRefreshGeneration;
+				cachedSnapshot = _projectContextSnapshot;
+			}
+
+			ApplyProjectContextSnapshot(cachedSnapshot, "Replayed", cancellationToken, generation, cachedSnapshot, exposeRefreshStatus: false);
+		}
+
+		internal async Task RefreshProjectContextsAsync(CancellationToken cancellationToken)
+		{
+			await RefreshProjectContextsCoreAsync(showProfileLoading: true, cancellationToken: cancellationToken);
+		}
+
+		public Task RefreshWorkspaceProfilesAsync(CancellationToken cancellationToken)
+			=> RefreshProjectContextsAsync(cancellationToken);
+
+		async Task RefreshProjectContextsCoreAsync(bool showProfileLoading, CancellationToken cancellationToken)
+		{
+			bool trackProfileLoading;
+			lock (_workerThreadLockObject)
+			{
+				trackProfileLoading = showProfileLoading || !_workspaceProfiles.Values.Any(profiles => profiles.Count > 0);
+			}
+			long generation = 0;
+			try
+			{
+				if (trackProfileLoading)
+				{
+					BeginWorkspaceProfileRefresh();
+				}
+
+				lock (_workerThreadLockObject)
+				{
+					generation = ++_projectContextRefreshGeneration;
+				}
+
+				if (_projectContextService == null)
+				{
+					return;
+				}
+
+				ProjectContextSnapshot cachedSnapshot = await _projectContextService.GetSnapshotAsync(cancellationToken);
+				if (!String.Equals(cachedSnapshot.ConfigurationKey, WorkspaceSnapshot.ConfigurationKey, StringComparison.Ordinal))
+				{
+					ApplyProjectContextSnapshot(cachedSnapshot, "Loaded", cancellationToken, generation);
+				}
+				ProjectContextSnapshot snapshot = await _projectContextService.RefreshAsync(cancellationToken);
+				ApplyProjectContextSnapshot(snapshot, "Discovered", cancellationToken, generation, preserveCachedProfilesOnIncomplete: true);
+			}
+			catch (OperationCanceledException)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to refresh project contexts: {Message}", ex.Message);
+				if (generation != 0)
+				{
+					MarkWorkspaceProfilesStale(generation, exposeRefreshStatus: true);
+				}
+			}
+			finally
+			{
+				if (trackProfileLoading)
+				{
+					EndWorkspaceProfileRefresh();
+				}
+			}
+		}
+
+		void MarkWorkspaceProfilesStale(long generation, bool exposeRefreshStatus)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (exposeRefreshStatus && generation == _projectContextRefreshGeneration)
+				{
+					_hasStaleWorkspaceProfiles = true;
+				}
+			}
+		}
+
+		void BeginWorkspaceProfileRefresh()
+		{
+			bool notify;
+			lock (_workerThreadLockObject)
+			{
+				notify = _workspaceProfileRefreshCount == 0;
+				_workspaceProfileRefreshCount++;
+				if (notify)
+				{
+					_workspaceProfileLoadingStartedAt = DateTimeOffset.UtcNow;
+				}
+			}
+
+			if (notify)
+			{
+				NotifyWorkspaceProfileLoadingChanged();
+			}
+		}
+
+		void EndWorkspaceProfileRefresh()
+		{
+			bool notify;
+			lock (_workerThreadLockObject)
+			{
+				if (_workspaceProfileRefreshCount == 0)
+				{
+					return;
+				}
+				_workspaceProfileRefreshCount--;
+				notify = _workspaceProfileRefreshCount == 0;
+				if (notify)
+				{
+					_workspaceProfileLoadingStartedAt = null;
+				}
+			}
+
+			if (notify)
+			{
+				NotifyWorkspaceProfileLoadingChanged();
+			}
+		}
+
+		void NotifyWorkspaceProfileLoadingChanged()
+		{
+			Delegate[] handlers = OnWorkspaceProfileLoadingChanged?.GetInvocationList() ?? Array.Empty<Delegate>();
+			foreach (Delegate handler in handlers)
+			{
+				try
+				{
+					((Action)handler)();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Workspace profile loading notification failed: {Message}", ex.Message);
+				}
+			}
+		}
+
+		bool ApplyProjectContextSnapshot(ProjectContextSnapshot snapshot, string operation, CancellationToken cancellationToken, long? generation = null, ProjectContextSnapshot? expectedSnapshot = null, bool preserveCachedProfilesOnIncomplete = false, bool exposeRefreshStatus = true)
+		{
+			ProjectContextSnapshot cachedSnapshot;
+			bool hasCachedContexts;
+			lock (_workerThreadLockObject)
+			{
+				if (generation.HasValue && generation.Value != _projectContextRefreshGeneration)
+				{
+					return false;
+				}
+				if (expectedSnapshot != null && !ReferenceEquals(_projectContextSnapshot, expectedSnapshot))
+				{
+					return false;
+				}
+				cachedSnapshot = _projectContextSnapshot;
+				hasCachedContexts = cachedSnapshot.Contexts.Count > 0;
+			}
+
+			ProjectContextSnapshot appliedSnapshot = snapshot;
+			if (preserveCachedProfilesOnIncomplete && !snapshot.IsComplete && hasCachedContexts)
+			{
+				appliedSnapshot = MergeIncompleteProjectContextSnapshot(cachedSnapshot, snapshot);
+			}
+			WorkspaceProfileSnapshotResult profileResult = CreateWorkspaceProfileSnapshot(appliedSnapshot, cancellationToken);
+			bool requiresAuthoritativeRefresh = RequiresAuthoritativeProjectContextRefresh(snapshot) || profileResult.RequiresAuthoritativeRefresh;
+			bool notify;
+			lock (_workerThreadLockObject)
+			{
+				if (generation.HasValue && generation.Value != _projectContextRefreshGeneration)
+				{
+					return false;
+				}
+				if (expectedSnapshot != null && !ReferenceEquals(_projectContextSnapshot, expectedSnapshot))
+				{
+					return false;
+				}
+				bool profilesChanged = !WorkspaceProfileSnapshotsEqual(_workspaceProfiles, profileResult.Profiles);
+				bool hasStaleWorkspaceProfiles = exposeRefreshStatus
+					&& !snapshot.IsComplete
+					&& profileResult.Profiles.Values.Any(profiles => profiles.Count > 0);
+				notify = !ReferenceEquals(_projectContextSnapshot, appliedSnapshot)
+					|| profilesChanged
+					|| _hasStaleWorkspaceProfiles != hasStaleWorkspaceProfiles;
+				_projectContextSnapshot = appliedSnapshot;
+				if (profilesChanged)
+				{
+					_workspaceProfiles = profileResult.Profiles;
+				}
+				_workspaceProfileDeploymentIds = profileResult.DeploymentIds;
+				_hasStaleWorkspaceProfiles = hasStaleWorkspaceProfiles;
+				_projectContextSnapshotRequiresRefresh = requiresAuthoritativeRefresh;
+			}
+			_logger.LogInformation("{Operation} {ContextCount} project contexts", operation, appliedSnapshot.Contexts.Count);
+			if (notify)
+			{
+				PostMainThreadUpdate();
+				NotifyWorkspaceProfileLoadingChanged();
+			}
+			return requiresAuthoritativeRefresh;
+		}
+
+		static bool RequiresAuthoritativeProjectContextRefresh(ProjectContextSnapshot snapshot)
+		{
+			return !snapshot.IsComplete
+				|| !snapshot.LastAuthoritativeRefreshTime.HasValue
+				|| !ProjectContextCache.IsFresh(snapshot.LastAuthoritativeRefreshTime.Value);
+		}
+
+		static ProjectContextSnapshot MergeIncompleteProjectContextSnapshot(ProjectContextSnapshot cachedSnapshot, ProjectContextSnapshot refreshedSnapshot)
+		{
+			return ProjectContextSnapshot.MergeIncomplete(cachedSnapshot, refreshedSnapshot);
+		}
+	}
+}
