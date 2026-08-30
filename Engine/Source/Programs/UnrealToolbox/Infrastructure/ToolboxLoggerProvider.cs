@@ -1,35 +1,49 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
 	/// <summary>
-	/// Preserves exception details in the text output of the Epic logger.
+	/// Adds diagnostic context while preserving structured events for the process-owned Epic logger.
 	/// </summary>
 	sealed class ToolboxLoggerProvider : ILoggerProvider
 	{
-		readonly ILoggerProvider _inner;
+		readonly ILogger _inner;
+		readonly LoggerExternalScopeProvider _scopes = new LoggerExternalScopeProvider();
 
-		public ToolboxLoggerProvider(ILoggerProvider inner)
+		public ToolboxLoggerProvider(ILogger inner)
 		{
 			_inner = inner;
 		}
 
-		public ILogger CreateLogger(string categoryName) => new ExceptionLogger(_inner.CreateLogger(categoryName));
+		public ILogger CreateLogger(string categoryName) => new ExceptionLogger(_inner, _scopes, categoryName);
 
-		public void Dispose() => _inner.Dispose();
+		// Program owns the shared logger and its files across application lifetimes.
+		public void Dispose() { }
+
+		internal static string FormatMessage(DateTimeOffset timestamp, LogLevel level, string category, string message, Exception? exception)
+		{
+			string prefix = FormattableString.Invariant($"[{timestamp:O}] [{level}] [{category}] ");
+			string text = exception == null ? message : $"{message}{Environment.NewLine}{exception}";
+			return prefix + text.ReplaceLineEndings("\n").Replace("\n", "\n" + prefix, StringComparison.Ordinal);
+		}
 
 		sealed class ExceptionLogger : ILogger
 		{
 			readonly ILogger _inner;
+			readonly string _category;
+			readonly LoggerExternalScopeProvider _scopes;
 
-			public ExceptionLogger(ILogger inner)
+			public ExceptionLogger(ILogger inner, LoggerExternalScopeProvider scopes, string category)
 			{
 				_inner = inner;
+				_category = category;
+				_scopes = scopes;
 			}
 
-			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _inner.BeginScope(state);
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _scopes.Push(state);
 
 			public bool IsEnabled(LogLevel logLevel) => _inner.IsEnabled(logLevel);
 
@@ -40,11 +54,25 @@ namespace UnrealToolbox
 					return;
 				}
 
-				// The Epic text sink writes only the formatter result. Keep the original
-				// state and exception for structured sinks, and include the stack in text.
-				_inner.Log(logLevel, eventId, state, exception, (value, error) => error == null
-					? formatter(value, error)
-					: $"{formatter(value, error)}{Environment.NewLine}{error}");
+				// Epic scopes are shared across threads. Capture .NET scopes on this event instead.
+				LogEvent source = LogEvent.FromState(logLevel, eventId, state, exception, formatter);
+				// LogEvent JSON omits the UTC kind. Avoid converting its timestamp from local time.
+				DateTimeOffset timestamp = new DateTimeOffset(DateTime.SpecifyKind(source.Time, DateTimeKind.Utc));
+				LogEvent logEvent = new LogEvent(source.Time, source.Frame, source.Level, source.Id, source.LineIndex, source.LineCount,
+					source.Message, source.Format, new[] { new KeyValuePair<string, object?>("Category", _category) }, source.Exception);
+				if (source.Properties != null)
+				{
+					logEvent.AddProperties(source.Properties);
+				}
+				_scopes.ForEachScope((scope, entry) =>
+				{
+					if (scope is IEnumerable<KeyValuePair<string, object?>> properties)
+					{
+						entry.AddProperties(properties);
+					}
+				}, logEvent);
+				_inner.Log(logLevel, eventId, logEvent, exception,
+					(_, error) => FormatMessage(timestamp, logLevel, _category, formatter(state, error), error));
 			}
 		}
 	}

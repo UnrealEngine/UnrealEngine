@@ -84,7 +84,7 @@ namespace UnrealToolbox
 			toolsConfig.LoadSettings();
 
 			ServiceCollection serviceCollection = new ServiceCollection();
-			serviceCollection.AddLogging(builder => builder.AddProvider(new ToolboxLoggerProvider(new DefaultLoggerProvider())));
+			serviceCollection.AddLogging(builder => builder.AddProvider(new ToolboxLoggerProvider(Log.Logger)));
 			serviceCollection.AddSingleton(deployConfig.Current.SelfUpdate);
 			serviceCollection.AddSingleton<IToolboxTelemetry>(sp => ToolboxTelemetryFactory.Create(deployConfig.Current.Telemetry, sp.GetRequiredService<ILoggerFactory>()));
 			serviceCollection.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, GetAppVersion(), deployConfig.Current.Telemetry.BuildChannel));
@@ -182,6 +182,7 @@ namespace UnrealToolbox
 
 			_serviceProvider = serviceCollection.BuildServiceProvider();
 			_logger = _serviceProvider.GetRequiredService<ILogger<App>>();
+			ToolboxStartupDiagnostics.LogStartup(_logger, deployConfig.Current, runtimeFeatures);
 			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
 			_telemetryEventBuilder = _serviceProvider.GetRequiredService<ToolboxTelemetryEventBuilder>();
 			_telemetrySessionState = new ToolboxTelemetrySessionState(Program.DataDir.FullName, _logger);

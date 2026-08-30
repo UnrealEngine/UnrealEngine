@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -34,32 +35,43 @@ namespace UnrealToolbox
 		[STAThread]
 		public static int Main(string[] args)
 		{
-			foreach (string arg in args)
+			string phase = "argument processing";
+			try
 			{
-				const string DataDirArgument = "-DataDir=";
-				if (arg.StartsWith(DataDirArgument, StringComparison.OrdinalIgnoreCase))
+				foreach (string arg in args)
 				{
-					s_dataDirOverride = new DirectoryReference(arg.Substring(DataDirArgument.Length));
+					const string DataDirArgument = "-DataDir=";
+					if (arg.StartsWith(DataDirArgument, StringComparison.OrdinalIgnoreCase))
+					{
+						s_dataDirOverride = new DirectoryReference(arg.Substring(DataDirArgument.Length));
+					}
+				}
+
+				phase = "self-update initialization";
+				if (ShouldCreateSelfUpdateState(args, OperatingSystem.IsWindows()))
+				{
+					Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
+				}
+
+				for (; ; )
+				{
+					phase = "self-update promotion and launch";
+					if (Update != null && Update.TryLaunchLatest())
+					{
+						return 0;
+					}
+
+					int result = RealMain(args, ref phase);
+					if (!ShouldRestartForUpdate(Update?.IsUpdatePending() ?? false, ConsumeUpdateRestartRequest()))
+					{
+						return result;
+					}
 				}
 			}
-
-			if (ShouldCreateSelfUpdateState(args, OperatingSystem.IsWindows()))
+			catch (Exception exception)
 			{
-				Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
-			}
-
-			for (; ; )
-			{
-				if (Update != null && Update.TryLaunchLatest())
-				{
-					return 0;
-				}
-
-				int result = RealMain(args);
-				if (!ShouldRestartForUpdate(Update?.IsUpdatePending() ?? false, ConsumeUpdateRestartRequest()))
-				{
-					return result;
-				}
+				ToolboxStartupDiagnostics.ReportFailure(exception, phase);
+				throw;
 			}
 		}
 
@@ -83,8 +95,9 @@ namespace UnrealToolbox
 			return Interlocked.Exchange(ref s_updateRestartRequested, 0) != 0;
 		}
 
-		static int RealMain(string[] args)
+		static int RealMain(string[] args, ref string phase)
 		{
+			phase = "single-instance command handling";
 			using EventWaitHandle? closeEvent = CreateNamedEvent(CloseEventName);
 			if (args.Any(x => x.Equals("-Close", StringComparison.OrdinalIgnoreCase)))
 			{
@@ -139,26 +152,57 @@ namespace UnrealToolbox
 				return 1;
 			}
 
+			phase = "opening application logs";
 			Log.AddFileWriter("Default", LogFile);
 
+			phase = "application lifetime";
 			AppBuilder builder = BuildAvaloniaApp();
-			try
-			{
-				builder.StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
-				if (builder.Instance is App completedApp)
+			RunApplicationLifetime(
+				() =>
 				{
-					completedApp.MarkDesktopLifetimeCompleted();
-				}
-			}
-			finally
-			{
-				if (builder.Instance is App app)
+					builder.StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+					if (builder.Instance is App completedApp)
+					{
+						completedApp.MarkDesktopLifetimeCompleted();
+					}
+				},
+				() =>
 				{
-					Task.Run(async () => await app.DisposeAsync()).Wait();
-				}
-			}
+					if (builder.Instance is App app)
+					{
+						Task.Run(async () => await app.DisposeAsync()).Wait();
+					}
+				},
+				Log.FlushAsync);
 
 			return 0;
+		}
+
+		internal static void RunApplicationLifetime(Action run, Action dispose, Func<Task> flushAsync)
+		{
+			// The UI loop has exited. Flush without capturing its synchronization context.
+			Action flush = () => Task.Run(flushAsync).GetAwaiter().GetResult();
+			// Always attempt shutdown, preserving failures in the order they occurred.
+			List<Exception> failures = new List<Exception>();
+			foreach (Action action in new[] { run, dispose, flush })
+			{
+				try
+				{
+					action();
+				}
+				catch (Exception exception)
+				{
+					failures.Add(exception);
+				}
+			}
+			if (failures.Count == 1)
+			{
+				ExceptionDispatchInfo.Capture(failures[0]).Throw();
+			}
+			else if (failures.Count > 1)
+			{
+				throw new AggregateException("Application lifetime and shutdown failed.", failures);
+			}
 		}
 
 		// Avalonia configuration, don't remove; also used by visual designer.

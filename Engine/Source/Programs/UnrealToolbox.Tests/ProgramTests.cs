@@ -17,6 +17,89 @@ namespace UnrealToolbox.Tests
 {
 	public class ProgramTests
 	{
+		[Fact]
+		public void ShutdownFlushDoesNotRequireTheUiSynchronizationContext()
+		{
+			TrackingSynchronizationContext context = new TrackingSynchronizationContext();
+			SynchronizationContext? previous = SynchronizationContext.Current;
+			bool flushed = false;
+			try
+			{
+				SynchronizationContext.SetSynchronizationContext(context);
+				Program.RunApplicationLifetime(
+					() => Assert.Same(context, SynchronizationContext.Current),
+					() => Assert.Same(context, SynchronizationContext.Current),
+					async () =>
+					{
+						await Task.Yield();
+						flushed = true;
+					});
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(previous);
+			}
+
+			Assert.True(flushed);
+			Assert.Equal(0, context.PostCount);
+		}
+
+		sealed class TrackingSynchronizationContext : SynchronizationContext
+		{
+			public int PostCount;
+
+			public override void Post(SendOrPostCallback callback, object? state)
+			{
+				Interlocked.Increment(ref PostCount);
+				// Let a regression complete instead of hanging the test process.
+				ThreadPool.QueueUserWorkItem(_ => callback(state));
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, true, true)]
+		public void ShutdownAttemptsEveryStageAndPreservesAllFailures(bool runFails, bool disposeFails, bool flushFails)
+		{
+			bool[] shouldFail = { runFails, disposeFails, flushFails };
+			Exception[] failures = { new InvalidOperationException("Application failed"), new IOException("Disposal failed"), new IOException("Flush failed") };
+			List<int> calls = new List<int>();
+			List<Exception> expected = new List<Exception>();
+			void RunStage(int index)
+			{
+				calls.Add(index);
+				if (shouldFail[index])
+				{
+					expected.Add(failures[index]);
+					throw failures[index];
+				}
+			}
+
+			Exception? actual = Record.Exception(() => Program.RunApplicationLifetime(() => RunStage(0), () => RunStage(1), () =>
+			{
+				RunStage(2);
+				return Task.CompletedTask;
+			}));
+
+			Assert.Equal(new[] { 0, 1, 2 }, calls);
+			if (expected.Count == 0)
+			{
+				Assert.Null(actual);
+			}
+			else if (expected.Count == 1)
+			{
+				Assert.Same(expected[0], actual);
+			}
+			else
+			{
+				Assert.Equal(expected, Assert.IsType<AggregateException>(actual).InnerExceptions);
+			}
+			Assert.All(expected, failure => Assert.Contains(nameof(RunStage), failure.StackTrace, StringComparison.Ordinal));
+		}
+
 		[Theory]
 		[InlineData(true, true, true)]
 		[InlineData(true, false, false)]
