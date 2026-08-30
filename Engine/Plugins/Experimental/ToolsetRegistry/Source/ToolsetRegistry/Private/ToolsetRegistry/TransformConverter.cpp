@@ -3,6 +3,7 @@
 #include "TransformConverter.h"
 
 #include "Dom/JsonValue.h"
+#include "JsonObjectConverter.h"
 #include "Math/Transform.h"
 
 
