@@ -38,15 +38,18 @@
 	"Plugins": [
 		{
 			"Name": "PythonScriptPlugin",
-			"Enabled": true
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
 		},
 		{
 			"Name": "EditorScriptingUtilities",
-			"Enabled": true
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
 		},
 		{
 			"Name": "FileSandbox",
-			"Enabled": true
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
 		}
 	]
 }

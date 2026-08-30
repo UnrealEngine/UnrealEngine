@@ -43,7 +43,7 @@ public:
 		return {};
 	}
 
-#if WITH_EDITOR
+#if WITH_METADATA
 	// Returns an Error if the function cannot be added to the tool and lacks the AIIgnore metadata.
 	// Otherwise, returns a Value of whether or not the function can be added to the tool.
 	// AIRuntimeCallable implies AICallable for this check.

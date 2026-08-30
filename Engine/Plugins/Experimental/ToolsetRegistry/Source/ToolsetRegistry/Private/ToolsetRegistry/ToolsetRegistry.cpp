@@ -65,6 +65,12 @@ namespace UE::ToolsetRegistry
 		return nullptr;
 	}
 
+	TSharedRef<FToolsetRegistry> FToolsetRegistry::Create()
+	{
+		TSharedPtr<FToolsetRegistry> Registry = MakeShareable(new FToolsetRegistry());
+		return Registry.ToSharedRef();
+	}
+
 	TValueOrError<FToolDescriptor, FString> FToolDescriptor::FromString(
 		const FString& ToolsetAndToolName, bool LogErrors)
 	{

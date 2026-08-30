@@ -20,7 +20,7 @@
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
-#if WITH_EDITOR
+#if WITH_METADATA
 using UE::ToolsetRegistry::BakeEntryForToolsetClass;
 #endif
 using UE::ToolsetRegistry::FFunctionLibraryToolset;
@@ -79,7 +79,7 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 	const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
 	FToolsetManifestEntry Entry;
 
-#if WITH_EDITOR
+#if WITH_METADATA
 	// When GIsEditor is false, python toolsets do not work.
 	// There is a current design decision (bug?) that meta data on renamed objects is orphaned when GIsEditor is false
 	// This means python toolsets do not work (meta data is lost). From what I can tell, this is intentional since it's not really a supported path (-game and very specific commandlets)

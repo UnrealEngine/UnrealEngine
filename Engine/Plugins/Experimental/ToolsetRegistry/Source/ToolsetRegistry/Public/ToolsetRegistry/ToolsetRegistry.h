@@ -33,12 +33,10 @@ namespace UE::ToolsetRegistry
 			const FString& ToolsetAndToolName, bool LogErrors = false);
 	};
 
-	// Registry for AI toolsets. Allows registering, unregistering, finding, and executing
-	// tools from toolsets. Singleton-scoped: production code should reach the one instance
-	// directly through FToolsetRegistry::Get()-> UToolsetRegistrySubsystem exposes the same
-	// surface through FToolsetRegistrySingletonHandle for backwards compatibility with
-	// callers that already go via the subsystem. Tests that need isolated state use
-	// FToolsetRegistryTestFactory::CreateForTesting().
+	// Registry for AI toolsets. It registers, unregisters, finds, and executes tools from toolsets.
+	// Production code can use FToolsetRegistry::Get() or Create().
+	// UToolsetRegistrySubsystem exposes the process-wide registry for backward compatibility.
+	// Tests use FToolsetRegistryTestFactory::CreateForTesting().
 	class FToolsetRegistry {
 	public:
 		UE_API ~FToolsetRegistry();
@@ -48,6 +46,8 @@ namespace UE::ToolsetRegistry
 		// that previously checked UToolsetRegistrySubsystem availability should
 		// null-check this pointer instead.
 		UE_API static FToolsetRegistry* Get();
+
+		UE_API static TSharedRef<FToolsetRegistry> Create();
 
 		// Add a pattern to the block-list. Any toolset or tool whose name matches the pattern
 		// will be treated as non-existent. Patterns enclosed in forward slashes

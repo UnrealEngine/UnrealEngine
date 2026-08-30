@@ -3,7 +3,7 @@
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/Module.h"
 
-#if WITH_EDITOR
+#if WITH_METADATA
 TValueOrError<bool, FString>
 UToolsetDefinition::IsFunctionAICallable(const TObjectPtr<const UFunction>& Function)
 {

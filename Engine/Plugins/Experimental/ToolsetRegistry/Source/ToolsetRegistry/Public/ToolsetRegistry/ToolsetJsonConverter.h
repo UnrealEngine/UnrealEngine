@@ -2,15 +2,20 @@
 
 #pragma once
 
-#include "Async/Future.h"
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "JsonObjectConverter.h"
+#include "Misc/NotNull.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 
 #define UE_API TOOLSETREGISTRY_API
 
 class FJsonObject;
 class FJsonValue;
+class FProperty;
+class UObject;
+class UStruct;
+struct FJsonImportDiagnostic;
 
 namespace UE::ToolsetRegistry
 {

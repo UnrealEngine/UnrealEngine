@@ -6,6 +6,10 @@
 
 #if WITH_EDITOR
 #include "Kismet/KismetSystemLibrary.h"
+#elif IS_PROGRAM
+#include "Blueprint/BlueprintExceptionInfo.h"
+#include "UObject/Script.h"
+#include "UObject/Stack.h"
 #else
 #include "UObject/Stack.h"
 #endif
@@ -17,9 +21,14 @@ void UE::ToolsetRegistry::RaiseScriptError(const FString& ErrorMessage)
 	// UKismetSystemLibrary implementation -- same OnScriptException broadcast, no risk of
 	// drift from the Engine copy if it changes.
 	UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+#elif IS_PROGRAM && !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
+	if (FFrame* TopFrame = FFrame::GetThreadLocalTopStackFrame())
+	{
+		const FBlueprintExceptionInfo ExceptionInfo(EBlueprintExceptionType::UserRaisedError, FText::FromString(ErrorMessage));
+		FBlueprintCoreDelegates::ThrowScriptException(TopFrame->Object, *TopFrame, ExceptionInfo);
+	}
 #elif !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
-	// Non-editor path: Engine isn't a link dep, so inline the log fallback. Matches the
-	// non-editor branch of UKismetSystemLibrary::RaiseScriptError.
+	// Non-editor, non-Program path: Engine is not a link dependency, so use the log fallback.
 	if (FFrame* TopFrame = FFrame::GetThreadLocalTopStackFrame())
 	{
 		UE_LOGF(LogToolsetRegistry, Error, "%ls:\n%ls", *ErrorMessage, *TopFrame->GetStackTrace());

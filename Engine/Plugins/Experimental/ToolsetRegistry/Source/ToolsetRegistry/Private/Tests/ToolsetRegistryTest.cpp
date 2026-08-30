@@ -160,6 +160,26 @@ namespace UE::ToolsetRegistry
 		return true;
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FToolsetRegistryIndependentMembershipTest, "AIAssistant.ToolsetRegistry.ToolsetRegistry.IndependentMembership", ToolsetRegistryTest::Flags)
+
+	bool FToolsetRegistryIndependentMembershipTest::RunTest(const FString& UnusedParameters)
+	{
+		TSharedRef<FToolsetRegistry> FirstRegistry = FToolsetRegistry::Create();
+		TSharedRef<FToolsetRegistry> SecondRegistry = FToolsetRegistry::Create();
+		TSharedPtr<FToolset> SharedToolset = MakeShared<FFakeToolset>(TEXT("Shared"));
+		TSharedPtr<FToolset> FirstToolset = MakeShared<FFakeToolset>(TEXT("HostSpecific"));
+		TSharedPtr<FToolset> SecondToolset = MakeShared<FFakeToolset>(TEXT("HostSpecific"));
+		TestTrue(TEXT("First shared registration"), FirstRegistry->RegisterToolset(SharedToolset));
+		TestTrue(TEXT("Second shared registration"), SecondRegistry->RegisterToolset(SharedToolset));
+		TestTrue(TEXT("First host-specific registration"), FirstRegistry->RegisterToolset(FirstToolset));
+		TestTrue(TEXT("Second host-specific registration"), SecondRegistry->RegisterToolset(SecondToolset));
+		TestEqual(TEXT("First shared toolset"), FirstRegistry->Find(TEXT("Shared")), SharedToolset);
+		TestEqual(TEXT("Second shared toolset"), SecondRegistry->Find(TEXT("Shared")), SharedToolset);
+		TestEqual(TEXT("First host-specific toolset"), FirstRegistry->Find(TEXT("HostSpecific")), FirstToolset);
+		TestEqual(TEXT("Second host-specific toolset"), SecondRegistry->Find(TEXT("HostSpecific")), SecondToolset);
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestRegistrationDoubleRegistration,
 		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Registration.DoubleRegistration",
