@@ -731,6 +731,111 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void PlainClicksSelectAcrossViewsWhileControlClickAndButtonsKeepTheirActions()
+		{
+			LayoutToolCatalogItem first = CreateInstallableToolItem("selection-first");
+			LayoutToolCatalogItem second = CreateInstallableToolItem("selection-second");
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new LayoutToolCatalog { Items = new[] { first, second } });
+			using ToolsView toolsView = new ToolsView { DataContext = viewModel };
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				WrapPanel bulkActions = Assert.IsType<WrapPanel>(toolsView.FindControl<WrapPanel>("_bulkActions"));
+				Assert.False(bulkActions.IsVisible);
+				Border firstCard = GetVisibleToolCards(toolsView).Single(card => card.DataContext is ToolsWindowItemViewModel row && row.Item == first);
+				CheckBox listSelection = Assert.Single(firstCard.GetVisualDescendants().OfType<CheckBox>());
+				Assert.Equal(0, listSelection.Opacity);
+				Rect listSelectionBounds = listSelection.Bounds;
+				Border listAvatar = firstCard.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("ListAvatar"));
+				Point listAvatarOffset = Assert.IsType<Point>(listAvatar.TranslatePoint(default, firstCard));
+				Assert.InRange(listAvatarOffset.X, 16, 18);
+				Assert.False(listAvatar.IsVisualAncestorOf(listSelection));
+				Point listSelectionOffset = Assert.IsType<Point>(listSelection.TranslatePoint(default, firstCard));
+				Assert.InRange(listSelectionOffset.X, firstCard.Bounds.Width - 40, firstCard.Bounds.Width);
+				Assert.InRange(listSelectionOffset.Y, 0, 10);
+				TextBlock listName = firstCard.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == first.Name);
+				Point listNameOffset = Assert.IsType<Point>(listName.TranslatePoint(default, firstCard));
+				Tap(window, firstCard);
+				window.UpdateLayout();
+				Assert.Equal(1, listSelection.Opacity);
+				Assert.Equal(listSelectionBounds, listSelection.Bounds);
+				Assert.Equal(listAvatarOffset, listAvatar.TranslatePoint(default, firstCard));
+				Assert.Equal(listNameOffset, listName.TranslatePoint(default, firstCard));
+				Border secondCard = GetVisibleToolCards(toolsView).Single(card => card.DataContext is ToolsWindowItemViewModel row && row.Item == second);
+				Tap(window, secondCard);
+				window.UpdateLayout();
+				Assert.Equal(2, viewModel.SelectedToolCount);
+				Assert.Equal(0, first.InstallCalls);
+				Assert.Equal(0, second.InstallCalls);
+				Assert.True(bulkActions.IsVisible);
+
+				viewModel.IsGridView = true;
+				window.UpdateLayout();
+				Border firstTile = GetVisibleToolTiles(toolsView).Single(tile => tile.DataContext is ToolsWindowItemViewModel row && row.Item == first);
+				CheckBox selection = Assert.Single(firstTile.GetVisualDescendants().OfType<CheckBox>());
+				Assert.True(selection.IsChecked);
+				Assert.Equal(1, selection.Opacity);
+				Rect selectionBounds = selection.Bounds;
+				Border gridAvatar = firstTile.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("GridAvatar"));
+				TextBlock gridName = firstTile.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == first.Name);
+				Point gridNameOffset = Assert.IsType<Point>(gridName.TranslatePoint(default, firstTile));
+				Viewbox selectionOverlay = Assert.IsType<Viewbox>(selection.GetVisualAncestors().First(ancestor => ancestor is Viewbox));
+				Assert.False(gridAvatar.IsVisualAncestorOf(selectionOverlay));
+				Assert.InRange(selectionOverlay.Bounds.Width, 1, 24);
+				Assert.InRange(selectionOverlay.Bounds.Height, 1, 24);
+				Point overlayOffset = Assert.IsType<Point>(selectionOverlay.TranslatePoint(default, firstTile));
+				Assert.InRange(overlayOffset.X, firstTile.Bounds.Width - 40, firstTile.Bounds.Width);
+				Assert.InRange(overlayOffset.Y, 0, 16);
+				Assert.InRange(overlayOffset.X + selectionOverlay.Bounds.Width, 0, firstTile.Bounds.Width);
+				Assert.InRange(overlayOffset.Y + selectionOverlay.Bounds.Height, 0, firstTile.Bounds.Height);
+				foreach (Control child in selection.GetVisualDescendants().OfType<Control>().Where(control => control.IsEffectivelyVisible && control.Bounds.Height > 0))
+				{
+					Point offset = Assert.IsType<Point>(child.TranslatePoint(default, selection));
+					Assert.InRange(offset.Y, -0.5, selection.Bounds.Height);
+					Assert.InRange(offset.Y + child.Bounds.Height, 0, selection.Bounds.Height + 0.5);
+				}
+				Assert.Contains("Selected", firstTile.Classes);
+				Color selectedBorder = Assert.IsAssignableFrom<ISolidColorBrush>(firstTile.BorderBrush).Color;
+				Tap(window, firstTile);
+				Assert.False(selection.IsChecked);
+				window.UpdateLayout();
+				Assert.Equal(0, selection.Opacity);
+				Assert.Equal(selectionBounds, selection.Bounds);
+				Assert.Equal(gridNameOffset, gridName.TranslatePoint(default, firstTile));
+				selection.Focus(NavigationMethod.Tab);
+				Assert.Equal(1, selection.Opacity);
+				toolsView.FocusSearch();
+				Assert.Equal(0, selection.Opacity);
+				Assert.NotEqual(selectedBorder, Assert.IsAssignableFrom<ISolidColorBrush>(firstTile.BorderBrush).Color);
+				Assert.Equal(1, viewModel.SelectedToolCount);
+				Assert.Equal(0, first.InstallCalls);
+
+				Tap(window, selection);
+				Assert.True(selection.IsChecked);
+				Assert.Equal(2, viewModel.SelectedToolCount);
+				Tap(window, firstTile, RawInputModifiers.Control);
+				Assert.Equal(1, first.InstallCalls);
+				Assert.Equal(2, viewModel.SelectedToolCount);
+
+				Button status = firstTile.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("StatusBadge") && button.IsVisible);
+				Tap(window, status);
+				Assert.Equal(2, first.InstallCalls);
+				Assert.Equal(2, viewModel.SelectedToolCount);
+				Button installSelected = bulkActions.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Install selected tools");
+				Assert.Equal("Install (2)", installSelected.Content);
+				Tap(window, installSelected);
+				Assert.Equal(3, first.InstallCalls);
+				Assert.Equal(1, second.InstallCalls);
+				Assert.Equal(0, viewModel.SelectedToolCount);
+			}
+			finally
+			{
+				window?.Close();
+			}
+		}
+
+		[AvaloniaFact]
 		public async Task GridTileInstallIgnoresRepeatedTapWhileAwaitingManagedLocationDialog()
 		{
 			LayoutToolCatalogItem item = CreateInstallableToolItem("layout-managed-install");
@@ -753,8 +858,8 @@ namespace UnrealToolbox.Tests
 			{
 				window = ShowWindow(toolsView);
 				Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
-				Tap(window, tile);
-				Tap(window, tile);
+				Tap(window, tile, RawInputModifiers.Control);
+				Tap(window, tile, RawInputModifiers.Control);
 				Assert.Equal(1, dialogCalls);
 				Assert.Equal(0, item.InstallCalls);
 
@@ -790,7 +895,7 @@ namespace UnrealToolbox.Tests
 			{
 				window = ShowWindow(toolsView);
 				Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
-				Tap(window, tile);
+				Tap(window, tile, RawInputModifiers.Control);
 				await dialogCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
 				Assert.Equal(0, item.InstallCalls);
@@ -831,7 +936,7 @@ namespace UnrealToolbox.Tests
 				Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
 				Assert.False(toolItem.ShowSecondaryBadge);
 				Assert.Equal("Update", toolItem.StatusText);
-				Tap(window, tile);
+				Tap(window, tile, RawInputModifiers.Control);
 				await installCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
 				Assert.False(dialogCalled);
@@ -894,7 +999,7 @@ namespace UnrealToolbox.Tests
 			{
 				window = ShowWindow(toolsView);
 				Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
-				Tap(window, tile);
+				Tap(window, tile, RawInputModifiers.Control);
 
 				Assert.Equal(request, await installCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5)));
 				Assert.False(tile.IsHitTestVisible);
@@ -1582,7 +1687,7 @@ namespace UnrealToolbox.Tests
 			return window;
 		}
 
-		static void Tap(TopLevel window, Control control)
+		static void Tap(TopLevel window, Control control, RawInputModifiers modifiers = RawInputModifiers.None)
 		{
 			Point? offset = control.TranslatePoint(default, window);
 			Assert.True(offset.HasValue, "The tile must be attached to the rendered window before it can be tapped.");
@@ -1590,8 +1695,8 @@ namespace UnrealToolbox.Tests
 			Point position = new Point(
 				offset.GetValueOrDefault().X + control.Bounds.Width / 2,
 				offset.GetValueOrDefault().Y + control.Bounds.Height / 2);
-			window.MouseDown(position, MouseButton.Left);
-			window.MouseUp(position, MouseButton.Left);
+			window.MouseDown(position, MouseButton.Left, modifiers);
+			window.MouseUp(position, MouseButton.Left, modifiers);
 		}
 
 		static double GetVerticalSpacing(Control view)

@@ -42,10 +42,9 @@ namespace UnrealToolbox
 			_logger = logger;
 		}
 
-		public async Task<PerforceDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken)
+		public async Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken cancellationToken)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			PerforceSettings settings = new PerforceSettings(PerforceEnvironment.Default);
 			using IPerforceConnection connection = await PerforceConnection.CreateAsync(settings, _logger);
 			InfoRecord info = await connection.GetInfoAsync(InfoOptions.ShortOutput, cancellationToken);
 			string serverIdentity = GetServerIdentity(info);
@@ -53,6 +52,7 @@ namespace UnrealToolbox
 			List<ClientsRecord> clients = await connection.GetClientsAsync(ClientsOptions.None, currentUser, cancellationToken);
 			List<PerforceWorkspaceCandidate> workspaces = new List<PerforceWorkspaceCandidate>();
 			List<PerforceWorkspaceIssue> issues = new List<PerforceWorkspaceIssue>();
+			int eligibleWorkspaceCount = 0;
 
 			foreach (ClientsRecord client in clients)
 			{
@@ -61,6 +61,7 @@ namespace UnrealToolbox
 					continue;
 				}
 
+				eligibleWorkspaceCount++;
 				try
 				{
 					PerforceSettings clientSettings = new PerforceSettings(settings) { ClientName = client.Name };
@@ -109,6 +110,7 @@ namespace UnrealToolbox
 			{
 				ServerIdentity = serverIdentity,
 				IsCaseSensitive = info.IsCaseSensitive,
+				EligibleWorkspaceCount = eligibleWorkspaceCount,
 				Workspaces = workspaces,
 				Issues = issues
 			};

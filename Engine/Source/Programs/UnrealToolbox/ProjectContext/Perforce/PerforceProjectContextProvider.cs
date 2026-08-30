@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Text.Json;
+using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
@@ -10,18 +12,93 @@ namespace UnrealToolbox
 
 		readonly IPerforceProjectContextSource _source;
 		readonly ILogger<PerforceProjectContextProvider> _logger;
+		readonly JsonConfig<PerforceConnectionSettings>? _connectionConfig;
+		readonly PerforceSettings _defaults;
 
 		public string ProviderId => ProviderName;
+		public string ConfigurationKey => JsonSerializer.Serialize(GetConnections());
 
-		public PerforceProjectContextProvider(IPerforceProjectContextSource source, ILogger<PerforceProjectContextProvider> logger)
+		public PerforceProjectContextProvider(IPerforceProjectContextSource source, ILogger<PerforceProjectContextProvider> logger, JsonConfig<PerforceConnectionSettings>? connectionConfig = null, PerforceSettings? defaults = null)
 		{
 			_source = source;
 			_logger = logger;
+			_connectionConfig = connectionConfig;
+			_defaults = defaults ?? new PerforceSettings(PerforceEnvironment.Default);
 		}
+
+		IReadOnlyList<PerforceConnectionEntry> GetConnections()
+			=> (_connectionConfig?.Current ?? new PerforceConnectionSettings()).GetConnections(_defaults);
 
 		public async Task<ProjectContextDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken)
 		{
-			PerforceDiscoveryResult discovery = await _source.DiscoverAsync(cancellationToken);
+			cancellationToken.ThrowIfCancellationRequested();
+			ProjectContextDiscoveryResult[] results = await Task.WhenAll(GetConnections().Select(connection => DiscoverConnectionAsync(connection, cancellationToken)));
+			return new ProjectContextDiscoveryResult(results.SelectMany(result => result.Contexts).DistinctBy(context => context.Id).ToArray(), results.All(result => result.IsComplete))
+			{
+				Statuses = results.SelectMany(result => result.Statuses).ToArray()
+			};
+		}
+
+		async Task<ProjectContextDiscoveryResult> DiscoverConnectionAsync(PerforceConnectionEntry entry, CancellationToken cancellationToken)
+		{
+			using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeout.CancelAfter(TimeSpan.FromSeconds(30));
+			try
+			{
+				string? validationError = entry.Validate();
+				if (validationError != null)
+				{
+					return ConnectionFailure(entry, validationError);
+				}
+				PerforceSettings settings = new PerforceSettings(_defaults)
+				{
+					ServerAndPort = entry.ServerAndPort,
+					UserName = entry.UserName,
+					ClientName = null,
+					Password = String.Equals(entry.ServerAndPort, _defaults.ServerAndPort, StringComparison.OrdinalIgnoreCase)
+						&& String.Equals(entry.UserName, _defaults.UserName, StringComparison.Ordinal) ? _defaults.Password : null
+				};
+				_logger.LogInformation("Discovering Perforce workspaces on {Server} for {User}", entry.ServerAndPort, entry.UserName);
+				PerforceDiscoveryResult discovery = await _source.DiscoverAsync(settings, timeout.Token);
+				ProjectContextDiscoveryResult result = CreateContexts(discovery, entry);
+				int workspaceCount = Math.Max(discovery.EligibleWorkspaceCount, discovery.Workspaces.Count);
+				int availableCount = result.Contexts.Count(context => context.Availability == ProjectContextAvailability.Available);
+				string message = workspaceCount == 0
+					? "No workspaces found for this user and computer."
+					: result.Contexts.Count == 0
+						? $"{workspaceCount} workspaces found, but no synced Unreal projects were found."
+						: $"{workspaceCount} workspaces, {result.Contexts.Count} projects, {availableCount} available.";
+				if (discovery.Issues.Count > 0)
+				{
+					message += $" {discovery.Issues.Count} workspaces could not be inspected. See the log for details.";
+				}
+				_logger.LogInformation("Perforce discovery on {Server}: {Result}", entry.ServerAndPort, message);
+				return result with { Statuses = new[] { new ProjectContextDiscoveryStatus(entry.DisplayName, message, result.IsComplete) } };
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch (OperationCanceledException)
+			{
+				_logger.LogWarning("Perforce discovery timed out on {Server}", entry.ServerAndPort);
+				return ConnectionFailure(entry, "Discovery timed out. Check the connection and refresh workspaces.");
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Perforce discovery failed on {Server}", entry.ServerAndPort);
+				return ConnectionFailure(entry, "Connection or discovery failed. Check the server, user and Perforce sign-in. See the log for details.");
+			}
+		}
+
+		static ProjectContextDiscoveryResult ConnectionFailure(PerforceConnectionEntry entry, string message)
+			=> new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), false)
+			{
+				Statuses = new[] { new ProjectContextDiscoveryStatus(entry.DisplayName, message, false) }
+			};
+
+		ProjectContextDiscoveryResult CreateContexts(PerforceDiscoveryResult discovery, PerforceConnectionEntry entry)
+		{
 			List<ProjectContext> contexts = new List<ProjectContext>();
 			foreach (PerforceWorkspaceIssue issue in discovery.Issues)
 			{
@@ -62,12 +139,12 @@ namespace UnrealToolbox
 					if (distinct.Count > 1)
 					{
 						string reason = $"Project '{projectGroup.Key}' has multiple depot mappings in client '{candidate.ClientName}'.";
-						contexts.Add(CreateContext(contextId, workspace, candidate, project, ProjectContextAvailability.Ambiguous, reason));
+						contexts.Add(CreateContext(contextId, workspace, candidate, project, ProjectContextAvailability.Ambiguous, reason, entry));
 						_logger.LogWarning("{Message}", reason);
 						continue;
 					}
 
-					contexts.Add(CreateContext(contextId, workspace, candidate, project, project.Availability, project.UnavailableReason));
+					contexts.Add(CreateContext(contextId, workspace, candidate, project, project.Availability, project.UnavailableReason, entry));
 					if (project.Availability == ProjectContextAvailability.Ambiguous)
 					{
 						string reason = project.UnavailableReason ?? $"Project '{projectGroup.Key}' is ambiguous.";
@@ -85,7 +162,8 @@ namespace UnrealToolbox
 			PerforceWorkspaceCandidate workspaceCandidate,
 			PerforceProjectCandidate project,
 			ProjectContextAvailability availability,
-			string? unavailableReason)
+			string? unavailableReason,
+			PerforceConnectionEntry entry)
 		{
 			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 			{
@@ -95,6 +173,8 @@ namespace UnrealToolbox
 				["ProjectDir"] = Path.GetDirectoryName(project.ProjectFile) ?? String.Empty,
 				["SourceControlProvider"] = ProviderName,
 				["P4CLIENT"] = workspaceCandidate.ClientName,
+				["P4PORT"] = entry.ServerAndPort,
+				["P4USER"] = entry.UserName,
 				["Perforce.Client"] = workspaceCandidate.ClientName
 			};
 			if (!String.IsNullOrWhiteSpace(workspaceCandidate.Stream))

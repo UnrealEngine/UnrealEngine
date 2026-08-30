@@ -24,7 +24,7 @@ namespace UnrealToolbox.Tests
 			public string Name { get; init; } = "Test Tool";
 			public string Description { get; init; } = "Test description";
 			public ToolDeploymentInfo? Latest { get; init; }
-			public bool IsInstallReady { get; init; } = true;
+			public bool IsInstallReady { get; set; } = true;
 			public CurrentToolDeploymentInfo? Current { get; set; }
 			public PendingToolDeploymentInfo? Pending { get; init; }
 			public ToolSourceInfo? Source { get; init; }
@@ -38,8 +38,24 @@ namespace UnrealToolbox.Tests
 			public void RaiseChanged() => OnItemChanged?.Invoke();
 
 			public void Cancel() { }
-			public void Install() { }
-			public void Uninstall() { }
+			public int InstallCalls { get; private set; }
+			public int UninstallCalls { get; private set; }
+			public Action? InstallAction { get; init; }
+			public bool SupportsManagedRootSelection { get; init; }
+
+			public void Install()
+			{
+				InstallCalls++;
+				InstallAction?.Invoke();
+			}
+
+			public Task InstallAsync(ManagedToolInstallRequest request)
+			{
+				Install();
+				return Task.CompletedTask;
+			}
+
+			public void Uninstall() => UninstallCalls++;
 			public void Run() { }
 			public void OpenDirectory() { }
 		}
@@ -1488,6 +1504,161 @@ namespace UnrealToolbox.Tests
 			await uninstallCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 			Assert.False(sawActionProgressIconOverlap);
 			Assert.False(row.ShowActionProgress);
+		}
+
+		[AvaloniaFact]
+		public async Task BulkActionsOnlyRequestSelectedEligibleTools()
+		{
+			ToolDeploymentInfo latest = MakeDeployment("000000000000000000000002");
+			CurrentToolDeploymentInfo current = MakeCurrent("000000000000000000000001");
+			FakeCatalogItem available = new FakeCatalogItem { Name = "Available", Latest = latest };
+			FakeCatalogItem unselected = new FakeCatalogItem { Name = "Unselected", Latest = latest };
+			FakeCatalogItem offline = new FakeCatalogItem { Name = "Offline", Latest = latest, IsInstallReady = false };
+			FakeCatalogItem update = new FakeCatalogItem { Name = "Update", Latest = latest, Current = current };
+			FakeCatalogItem installed = new FakeCatalogItem { Name = "Installed", Current = current };
+			FakeCatalogItem dependency = new FakeCatalogItem { Name = "Dependency", Current = current, RequiredByNames = new[] { "Another tool" } };
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(available, unselected, offline, update, installed, dependency));
+			foreach (ToolsWindowItemViewModel row in viewModel.FilteredItems)
+			{
+				row.IsSelected = row.Item != unselected;
+			}
+
+			Assert.Equal(5, viewModel.SelectedToolCount);
+			Assert.Equal(1, viewModel.BulkInstallCount);
+			Assert.Equal(1, viewModel.BulkUpdateCount);
+			Assert.Equal(2, viewModel.BulkRemoveCount);
+			await viewModel.InstallSelectedAsync();
+			Assert.Equal(1, available.InstallCalls);
+			Assert.Equal(0, update.InstallCalls);
+			await viewModel.UpdateSelectedAsync();
+			Assert.Equal(1, update.InstallCalls);
+			await viewModel.RemoveSelectedAsync();
+			Assert.Equal(1, installed.UninstallCalls);
+			Assert.Equal(0, dependency.UninstallCalls);
+			Assert.Equal(0, offline.InstallCalls);
+			Assert.Equal(0, unselected.InstallCalls);
+			Assert.Equal(2, viewModel.SelectedToolCount);
+			Assert.False(viewModel.CanInstallSelected);
+			Assert.False(viewModel.CanUpdateSelected);
+			Assert.False(viewModel.CanRemoveSelected);
+			Assert.Contains("requested", viewModel.BulkActionStatus);
+		}
+
+		[AvaloniaFact]
+		public void SelectionSurvivesViewSortAndRefreshButDoesNotLeaveHiddenTargets()
+		{
+			FakeCatalogItem alpha = new FakeCatalogItem { Name = "Alpha" };
+			FakeCatalogItem beta = new FakeCatalogItem { Name = "Beta" };
+			FakeCatalog catalog = new FakeCatalog(alpha, beta);
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog);
+			ToolsWindowItemViewModel alphaRow = viewModel.FilteredItems.Single(row => row.Item == alpha);
+			ToolsWindowItemViewModel betaRow = viewModel.FilteredItems.Single(row => row.Item == beta);
+			alphaRow.IsSelected = true;
+			betaRow.IsSelected = true;
+
+			viewModel.IsGridView = true;
+			viewModel.SelectedSortIndex = 1;
+			catalog.SetItems(alpha, beta);
+			Assert.Equal(2, viewModel.SelectedToolCount);
+
+			viewModel.SearchText = "Alpha";
+			Assert.True(alphaRow.IsSelected);
+			Assert.False(betaRow.IsSelected);
+			viewModel.SearchText = String.Empty;
+			Assert.Equal(1, viewModel.SelectedToolCount);
+			catalog.SetItems(beta);
+			Assert.False(viewModel.HasSelectedTools);
+			catalog.SetItems(alpha, beta);
+			Assert.False(viewModel.HasSelectedTools);
+
+			viewModel.FilteredItems[0].IsSelected = true;
+			viewModel.ShowToolExtensions = true;
+			Assert.False(viewModel.HasSelectedTools);
+		}
+
+		[AvaloniaFact]
+		public async Task BulkInstallCancellationRetainsSelectionAndRejectsRepeatedRequests()
+		{
+			ToolDeploymentInfo latest = MakeDeployment("000000000000000000000002");
+			FakeCatalogItem first = new FakeCatalogItem { Name = "First", Latest = latest, SupportsManagedRootSelection = true };
+			FakeCatalogItem second = new FakeCatalogItem { Name = "Second", Latest = latest, SupportsManagedRootSelection = true };
+			TaskCompletionSource<ManagedToolInstallRequest?> dialog = new TaskCompletionSource<ManagedToolInstallRequest?>();
+			int dialogCalls = 0;
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(first, second), NullToolExtensionManager.Instance, null,
+				showInstallDialog: _ =>
+				{
+					dialogCalls++;
+					return dialog.Task;
+				});
+			foreach (ToolsWindowItemViewModel row in viewModel.FilteredItems)
+			{
+				row.IsSelected = true;
+			}
+
+			Task batch = viewModel.InstallSelectedAsync();
+			Assert.True(viewModel.IsApplyingBulkAction);
+			Assert.False(viewModel.CanInstallSelected);
+			await viewModel.InstallSelectedAsync();
+			Assert.Equal(1, dialogCalls);
+			dialog.SetResult(null);
+			await batch;
+
+			Assert.False(viewModel.IsApplyingBulkAction);
+			Assert.True(viewModel.CanInstallSelected);
+			Assert.Equal(0, first.InstallCalls);
+			Assert.Equal(0, second.InstallCalls);
+			Assert.Equal(2, viewModel.SelectedToolCount);
+			Assert.Contains("cancelled", viewModel.BulkActionStatus);
+		}
+
+		[AvaloniaFact]
+		public async Task BulkFailureStopsAtTheFailedToolAndRetainsRemainingSelection()
+		{
+			ToolDeploymentInfo latest = MakeDeployment("000000000000000000000002");
+			FakeCatalogItem first = new FakeCatalogItem { Name = "A", Latest = latest };
+			FakeCatalogItem failure = new FakeCatalogItem { Name = "B", Latest = latest, InstallAction = () => throw new InvalidOperationException("Expected failure") };
+			FakeCatalogItem remaining = new FakeCatalogItem { Name = "C", Latest = latest };
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(first, failure, remaining));
+			foreach (ToolsWindowItemViewModel row in viewModel.FilteredItems)
+			{
+				row.IsSelected = true;
+			}
+
+			await viewModel.InstallSelectedAsync();
+
+			Assert.Equal(1, first.InstallCalls);
+			Assert.Equal(1, failure.InstallCalls);
+			Assert.Equal(0, remaining.InstallCalls);
+			Assert.False(viewModel.FilteredItems.Single(row => row.Item == first).IsSelected);
+			Assert.Equal(2, viewModel.SelectedToolCount);
+			Assert.False(viewModel.IsApplyingBulkAction);
+			Assert.Contains("stopped at B", viewModel.BulkActionStatus);
+		}
+
+		[AvaloniaFact]
+		public async Task BulkInstallRechecksEligibilityAfterAwaitingThePreviousTool()
+		{
+			ToolDeploymentInfo latest = MakeDeployment("000000000000000000000002");
+			FakeCatalogItem first = new FakeCatalogItem { Name = "A", Latest = latest, SupportsManagedRootSelection = true };
+			FakeCatalogItem second = new FakeCatalogItem { Name = "B", Latest = latest };
+			TaskCompletionSource<ManagedToolInstallRequest?> dialog = new TaskCompletionSource<ManagedToolInstallRequest?>();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(first, second), NullToolExtensionManager.Instance, null,
+				showInstallDialog: _ => dialog.Task);
+			foreach (ToolsWindowItemViewModel row in viewModel.FilteredItems)
+			{
+				row.IsSelected = true;
+			}
+
+			Task batch = viewModel.InstallSelectedAsync();
+			second.IsInstallReady = false;
+			second.RaiseChanged();
+			dialog.SetResult(new ManagedToolInstallRequest(Path.GetTempPath()));
+			await batch;
+
+			Assert.Equal(1, first.InstallCalls);
+			Assert.Equal(0, second.InstallCalls);
+			Assert.Equal(1, viewModel.SelectedToolCount);
+			Assert.False(viewModel.CanInstallSelected);
 		}
 
 		static ToolDeploymentInfo MakeDeployment(string id)

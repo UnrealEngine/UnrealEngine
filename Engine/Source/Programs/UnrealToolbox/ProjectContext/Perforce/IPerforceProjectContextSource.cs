@@ -1,16 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Perforce;
+
 namespace UnrealToolbox
 {
 	interface IPerforceProjectContextSource
 	{
-		Task<PerforceDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken);
+		Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken cancellationToken);
 	}
 
 	record class PerforceDiscoveryResult
 	{
 		public required string ServerIdentity { get; init; }
 		public required bool IsCaseSensitive { get; init; }
+		public int EligibleWorkspaceCount { get; init; }
 		public required IReadOnlyList<PerforceWorkspaceCandidate> Workspaces { get; init; }
 		public required IReadOnlyList<PerforceWorkspaceIssue> Issues { get; init; }
 	}

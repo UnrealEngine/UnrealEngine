@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Perforce;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -196,7 +197,7 @@ namespace UnrealToolbox.Tests
 				_result = result;
 			}
 
-			public Task<PerforceDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken)
+			public Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken cancellationToken)
 			{
 				return Task.FromResult(_result);
 			}

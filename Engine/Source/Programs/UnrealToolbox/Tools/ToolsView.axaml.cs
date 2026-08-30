@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -55,6 +56,14 @@ namespace UnrealToolbox
 		}
 
 		partial void ConfigureRestrictedIcons();
+
+		void OnWorkspaceSettingsClick(object? sender, RoutedEventArgs e)
+		{
+			if (TopLevel.GetTopLevel(this) is SettingsWindow settingsWindow)
+			{
+				settingsWindow.ShowPage(ToolboxPage.GeneralSettings);
+			}
+		}
 
 		void OnAttachedToVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
 		{
@@ -133,7 +142,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		async void OnGridTileTappedAsync(object? sender, TappedEventArgs e)
+		async void OnToolTappedAsync(object? sender, TappedEventArgs e)
 		{
 			if (sender is not Border border || border.DataContext is not ToolsWindowItemViewModel item)
 			{
@@ -141,13 +150,29 @@ namespace UnrealToolbox
 			}
 
 			// Ignore taps that originated from a child Button (e.g. pin or status badge)
-			for (Control? v = e.Source as Control; v != null && v != border; v = v.Parent as Control)
+			for (Control? v = e.Source as Control; v != null && v != border; v = v.GetVisualParent() as Control)
 			{
 				if (v is Button)
 				{
 					return;
 				}
 			}
+
+			if (DataContext is ToolsWindowViewModel { IsApplyingBulkAction: true })
+			{
+				return;
+			}
+			if (!e.KeyModifiers.HasFlag(KeyModifiers.Control))
+			{
+				item.IsSelected = !item.IsSelected;
+				e.Handled = true;
+				return;
+			}
+			if (!border.Classes.Contains("ToolTile"))
+			{
+				return;
+			}
+			e.Handled = true;
 
 			try
 			{

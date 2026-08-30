@@ -72,6 +72,7 @@ namespace UnrealToolbox
 				snapshot = new ProjectContextSnapshot
 				{
 					Contexts = contexts,
+					ConfigurationKey = config.Current.ConfigurationKey,
 					IsComplete = config.Current.IsComplete ?? true,
 					LastAuthoritativeRefreshTime = (config.Current.IsComplete ?? true) ? savedAt : null
 				};
@@ -97,6 +98,7 @@ namespace UnrealToolbox
 			{
 				Version = CurrentVersion,
 				SavedAt = savedAt,
+				ConfigurationKey = snapshot.ConfigurationKey,
 				IsComplete = snapshot.IsComplete,
 				Contexts = snapshot.Contexts.Select(context => (ProjectContextCacheEntry?)CreateEntry(context)).ToList()
 			};
@@ -245,6 +247,7 @@ namespace UnrealToolbox
 		{
 			public int Version { get; init; }
 			public DateTimeOffset SavedAt { get; init; }
+			public string? ConfigurationKey { get; init; }
 			public bool? IsComplete { get; init; }
 			public List<ProjectContextCacheEntry?>? Contexts { get; init; }
 		}

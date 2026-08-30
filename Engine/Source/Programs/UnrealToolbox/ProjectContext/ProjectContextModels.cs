@@ -75,10 +75,16 @@ namespace UnrealToolbox
 
 		public required IReadOnlyList<ProjectContext> Contexts { get; init; }
 		public bool IsComplete { get; init; } = true;
+		public string? ConfigurationKey { get; init; }
+		public IReadOnlyList<ProjectContextDiscoveryStatus> Statuses { get; init; } = Array.Empty<ProjectContextDiscoveryStatus>();
 		public DateTimeOffset? LastAuthoritativeRefreshTime { get; init; }
 
 		internal static ProjectContextSnapshot MergeIncomplete(ProjectContextSnapshot cachedSnapshot, ProjectContextSnapshot refreshedSnapshot)
 		{
+			if (!String.Equals(cachedSnapshot.ConfigurationKey, refreshedSnapshot.ConfigurationKey, StringComparison.Ordinal))
+			{
+				return refreshedSnapshot;
+			}
 			Dictionary<ProjectContextId, ProjectContext> refreshedContexts = new Dictionary<ProjectContextId, ProjectContext>();
 			foreach (ProjectContext context in refreshedSnapshot.Contexts)
 			{
@@ -108,6 +114,8 @@ namespace UnrealToolbox
 			return new ProjectContextSnapshot
 			{
 				Contexts = mergedContexts,
+				ConfigurationKey = refreshedSnapshot.ConfigurationKey,
+				Statuses = refreshedSnapshot.Statuses,
 				IsComplete = false,
 				LastAuthoritativeRefreshTime = cachedSnapshot.LastAuthoritativeRefreshTime
 			};

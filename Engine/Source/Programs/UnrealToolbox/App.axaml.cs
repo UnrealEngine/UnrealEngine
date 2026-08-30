@@ -113,6 +113,9 @@ namespace UnrealToolbox
 			}
 
 			serviceCollection.AddSingleton<IToolLaunchSettingsService, ToolLaunchSettingsService>();
+			JsonConfig<PerforceConnectionSettings> perforceConnections = new JsonConfig<PerforceConnectionSettings>(FileReference.Combine(Program.DataDir, "PerforceConnections.json"));
+			perforceConnections.LoadSettings();
+			serviceCollection.AddSingleton(perforceConnections);
 			serviceCollection.AddSingleton<IPerforceProjectContextSource, PerforceProjectContextSource>();
 			serviceCollection.AddSingleton<IProjectContextProvider, PerforceProjectContextProvider>();
 			serviceCollection.AddSingleton<IProjectContextService, ProjectContextService>();

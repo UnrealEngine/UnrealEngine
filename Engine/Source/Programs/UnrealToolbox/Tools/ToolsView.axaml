@@ -82,6 +82,17 @@
 			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
 		</Style>
 
+		<Style Selector="Border.ToolCard.Selected, Border.ToolTile.Selected">
+			<Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+		</Style>
+
+		<Style Selector="CheckBox.ToolSelection">
+			<Setter Property="Opacity" Value="0"/>
+		</Style>
+		<Style Selector="CheckBox.ToolSelection:checked, CheckBox.ToolSelection:focus-visible">
+			<Setter Property="Opacity" Value="1"/>
+		</Style>
+
 		<Style Selector="Border.Avatar">
 			<Setter Property="Width" Value="40"/>
 			<Setter Property="Height" Value="40"/>
@@ -417,9 +428,19 @@
 		<StackPanel Grid.Row="0">
 			<TextBlock Text="No matching tools." IsVisible="{Binding ShowNoResults}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 			<TextBlock Text="No matching tool extensions." IsVisible="{Binding ShowNoToolExtensions}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+			<StackPanel IsVisible="{Binding ShowToolList}">
+				<WrapPanel x:Name="_bulkActions" Margin="0 0 0 8" IsVisible="{Binding HasSelectedTools}" IsEnabled="{Binding !IsApplyingBulkAction}">
+					<TextBlock Text="{Binding ToolSelectionText}" VerticalAlignment="Center" Margin="0 0 12 0"/>
+					<Button Content="{Binding BulkInstallCount, StringFormat='Install ({0})'}" Command="{Binding InstallSelectedAsync}" IsEnabled="{Binding CanInstallSelected}" Margin="0 0 8 0" AutomationProperties.Name="Install selected tools"/>
+					<Button Content="{Binding BulkUpdateCount, StringFormat='Update ({0})'}" Command="{Binding UpdateSelectedAsync}" IsEnabled="{Binding CanUpdateSelected}" Margin="0 0 8 0" AutomationProperties.Name="Update selected tools"/>
+					<Button Content="{Binding BulkRemoveCount, StringFormat='Remove ({0})'}" Command="{Binding RemoveSelectedAsync}" IsEnabled="{Binding CanRemoveSelected}" Margin="0 0 8 0" AutomationProperties.Name="Remove selected tools"/>
+					<Button Content="Clear selection" Command="{Binding ClearToolSelection}" AutomationProperties.Name="Clear tool selection"/>
+				</WrapPanel>
+				<TextBlock Text="{Binding BulkActionStatus}" IsVisible="{Binding ShowBulkActionStatus}" TextWrapping="Wrap" Margin="0 4 0 8"/>
+			</StackPanel>
 		</StackPanel>
 
-		<Panel Grid.Row="1" IsVisible="{Binding ShowToolList}">
+		<Panel Grid.Row="1" IsVisible="{Binding ShowToolList}" IsEnabled="{Binding !IsApplyingBulkAction}">
 		<!-- List view -->
 		<ScrollViewer IsVisible="{Binding IsListView}" HorizontalScrollBarVisibility="Disabled" HorizontalAlignment="Stretch">
 			<ItemsControl x:Name="_toolList" ItemsSource="{Binding FilteredItems}" Margin="0 0 16 0" HorizontalAlignment="Stretch">
@@ -430,7 +451,7 @@
 				</ItemsControl.Styles>
 				<ItemsControl.ItemTemplate>
 					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolCard ListCard" ClipToBounds="True" Padding="12 20 12 10" HorizontalAlignment="Stretch">
+						<Border Classes="ToolCard ListCard" Classes.Selected="{Binding IsSelected}" Tapped="OnToolTappedAsync" ClipToBounds="True" Padding="12 20 12 10" HorizontalAlignment="Stretch">
 							<StackPanel>
 								<Panel>
 									<!-- Source line (full-height, left edge) -->
@@ -504,6 +525,7 @@
 												<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
+													<MenuItem Header="Workspace Settings..." Click="OnWorkspaceSettingsClick" IsVisible="{Binding ShowWorkspaceSettings}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
@@ -514,6 +536,9 @@
 											</Button.Flyout>
 										</Button>
 									</Grid>
+									<Viewbox Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 -18 0 0">
+										<CheckBox Classes="ToolSelection" Padding="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" ToolTip.Tip="Select for bulk actions"/>
+									</Viewbox>
 								</Panel>
 
 							</StackPanel>
@@ -534,11 +559,12 @@
 				<ItemsControl.ItemTemplate>
 					<!-- Tool tile template -->
 					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolTile GridCard" ClipToBounds="True" Tapped="OnGridTileTappedAsync" Cursor="Hand">
+						<Border Classes="ToolTile GridCard" Classes.Selected="{Binding IsSelected}" ClipToBounds="True" Tapped="OnToolTappedAsync" AutomationProperties.HelpText="Click to select. Ctrl+Click to run the tool action.">
 							<Border.ContextFlyout>
 								<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 									<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 									<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
+									<MenuItem Header="Workspace Settings..." Click="OnWorkspaceSettingsClick" IsVisible="{Binding ShowWorkspaceSettings}"/>
 									<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 									<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 									<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
@@ -590,6 +616,7 @@
 												<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
+													<MenuItem Header="Workspace Settings..." Click="OnWorkspaceSettingsClick" IsVisible="{Binding ShowWorkspaceSettings}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
@@ -603,6 +630,9 @@
 								</Grid>
 								<!-- Source line (full-height, left edge) -->
 								<Border Classes="SourceAccent" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" Margin="-12 -10 0 -10"/>
+								<Viewbox Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Top">
+									<CheckBox Classes="ToolSelection" Padding="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" ToolTip.Tip="Select for bulk actions"/>
+								</Viewbox>
 							</Panel>
 						</Border>
 					</DataTemplate>

@@ -380,7 +380,7 @@ namespace UnrealToolbox.Tests
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 			cancellation.Cancel();
 
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.DiscoverAsync(cancellation.Token));
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.DiscoverAsync(new PerforceSettings("server:1666", "user"), cancellation.Token));
 		}
 
 		static StringComparer LocalPathComparer => ProjectContextPath.Comparer;

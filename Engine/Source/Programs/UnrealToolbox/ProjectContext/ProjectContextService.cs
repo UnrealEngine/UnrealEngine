@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Text.Json;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -89,12 +90,29 @@ namespace UnrealToolbox
 			{
 				snapshot = _snapshot;
 			}
-			return snapshot;
+			string? configurationKey = GetConfigurationKey();
+			return String.Equals(snapshot.ConfigurationKey, configurationKey, StringComparison.Ordinal)
+				? snapshot
+				: ProjectContextSnapshot.Empty with { ConfigurationKey = configurationKey, IsComplete = false };
 		}
 
-		public Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+		string? GetConfigurationKey()
 		{
-			return GetOrStartRefresh().WaitAsync(cancellationToken);
+			string?[] keys = _providers.Select(provider => provider.ConfigurationKey).ToArray();
+			return keys.All(key => key == null) ? null : JsonSerializer.Serialize(keys);
+		}
+
+		public async Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+		{
+			while (true)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				ProjectContextSnapshot snapshot = await GetOrStartRefresh().WaitAsync(cancellationToken);
+				if (String.Equals(snapshot.ConfigurationKey, GetConfigurationKey(), StringComparison.Ordinal))
+				{
+					return snapshot;
+				}
+			}
 		}
 
 		Task<ProjectContextSnapshot> GetOrStartRefresh()
@@ -121,6 +139,7 @@ namespace UnrealToolbox
 		{
 			ProjectContextSnapshot? snapshot = null;
 			Exception? exception = null;
+			string? configurationKey = GetConfigurationKey();
 			try
 			{
 				await _cacheLoadTask.WaitAsync(_lifetimeCancellationSource.Token);
@@ -128,6 +147,8 @@ namespace UnrealToolbox
 				StringComparer localPathComparer = ProjectContextPath.Comparer;
 				ProjectContextSnapshot discoveredSnapshot = new ProjectContextSnapshot
 				{
+					ConfigurationKey = configurationKey,
+					Statuses = providerResults.SelectMany(result => result.Statuses).ToArray(),
 					Contexts = providerResults.SelectMany(x => x.Contexts)
 						.OrderBy(x => x.Id.WorkspaceId.ProviderId, StringComparer.Ordinal)
 						.ThenBy(x => x.Workspace.DisplayName, StringComparer.OrdinalIgnoreCase)
@@ -145,24 +166,21 @@ namespace UnrealToolbox
 
 				lock (_lockObject)
 				{
-					if (refreshSucceeded)
+					if (!String.Equals(configurationKey, GetConfigurationKey(), StringComparison.Ordinal))
 					{
-						_snapshot = discoveredSnapshot;
-						_hasSnapshot = true;
+						snapshot = discoveredSnapshot;
 					}
 					else
 					{
-						_snapshot = _hasSnapshot
-							? ProjectContextSnapshot.MergeIncomplete(_snapshot, discoveredSnapshot)
-							: discoveredSnapshot;
+						_snapshot = refreshSucceeded || !_hasSnapshot
+							? discoveredSnapshot
+							: ProjectContextSnapshot.MergeIncomplete(_snapshot, discoveredSnapshot);
 						_hasSnapshot = true;
+						snapshot = _snapshot;
 					}
-					snapshot = refreshSucceeded
-						? _snapshot
-						: _snapshot;
 				}
 
-				if (refreshSucceeded && _cache != null)
+				if (refreshSucceeded && _cache != null && String.Equals(configurationKey, GetConfigurationKey(), StringComparison.Ordinal))
 				{
 					try
 					{
@@ -254,7 +272,10 @@ namespace UnrealToolbox
 					provider.ProviderId,
 					failureCategory,
 					message);
-				return new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), false);
+				return new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), false)
+				{
+					Statuses = new[] { new ProjectContextDiscoveryStatus(provider.ProviderId, timedOut ? "Workspace discovery timed out." : "Workspace discovery failed. See the log for details.", false) }
+				};
 			}
 			finally
 			{

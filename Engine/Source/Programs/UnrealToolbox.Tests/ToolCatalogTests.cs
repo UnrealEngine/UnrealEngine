@@ -7673,7 +7673,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task StartupProjectContextRefreshDoesNotExposeLoadingState()
+		public async Task StartupProjectContextRefreshShowsLoadingUntilProfilesAreAvailable()
 		{
 			ToolId toolId = new ToolId("workspace-tool");
 			BlockingProjectContextService contextService = new BlockingProjectContextService();
@@ -7687,7 +7687,7 @@ namespace UnrealToolbox.Tests
 				catalog.Start();
 				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 
-				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
+				Assert.True(profileLoading.IsLoadingWorkspaceProfiles);
 				contextService.Complete();
 			}
 			finally
@@ -9786,7 +9786,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task SilentStartupProjectContextRefreshFailureDoesNotExposeStaleStatus()
+		public async Task StartupDiscoveryFailureKeepsCachedProfilesButMarksThemStale()
 		{
 			ToolId toolId = new ToolId("workspace-tool");
 			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
@@ -9810,7 +9810,7 @@ namespace UnrealToolbox.Tests
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
 				Assert.Equal("Cached Profile", Assert.Single(item.GetProfiles()).Name);
 				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
-				Assert.False(profileLoading.HasStaleWorkspaceProfiles);
+				Assert.True(profileLoading.HasStaleWorkspaceProfiles);
 			}
 			finally
 			{

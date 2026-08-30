@@ -170,6 +170,9 @@ namespace UnrealToolbox
 		}
 
 		[ObservableProperty]
+		bool _isSelected;
+
+		[ObservableProperty]
 		string _name = String.Empty;
 
 		[ObservableProperty]
@@ -336,6 +339,9 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		bool _showProfileLoading;
+
+		[ObservableProperty]
+		bool _showWorkspaceSettings;
 
 		[ObservableProperty]
 		bool _isProfileRefreshing;
@@ -675,6 +681,17 @@ namespace UnrealToolbox
 			bool showStale = isWorkspaceTool
 				&& ProfileCount > 0
 				&& _workspaceProfileLoading?.HasStaleWorkspaceProfiles == true;
+			ShowWorkspaceSettings = isWorkspaceTool && ProfileCount == 0 && _item.Current != null;
+			if (ShowWorkspaceSettings && !isRefreshing)
+			{
+				_profileLoadingTimer?.Stop();
+				ShowProfileLoading = true;
+				IsProfileRefreshing = false;
+				ProfileLoadingText = _workspaceProfileLoading?.WorkspaceSnapshot.IsComplete == false
+					? "Workspace discovery incomplete. Open Workspace Settings from the tool menu."
+					: "No applicable profile. Open Workspace Settings from the tool menu.";
+				return;
+			}
 			if (!isRefreshing && !showStale)
 			{
 				ShowProfileLoading = false;
@@ -957,23 +974,28 @@ namespace UnrealToolbox
 		}
 
 		public async Task AddAsync()
+			=> await TryAddAsync();
+
+		internal async Task<bool> TryAddAsync()
 		{
 			if (!CanInstall)
 			{
-				return;
+				return false;
 			}
 
 			if (!_item.SupportsManagedRootSelection || _showInstallDialog == null)
 			{
 				_item.Install();
-				return;
+				return true;
 			}
 
 			ManagedToolInstallRequest? request = await _showInstallDialog(_item);
 			if (request != null)
 			{
 				await _item.InstallAsync(request);
+				return true;
 			}
+			return false;
 		}
 
 		public void Remove()

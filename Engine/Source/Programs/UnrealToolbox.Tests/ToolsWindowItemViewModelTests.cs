@@ -98,6 +98,8 @@ namespace UnrealToolbox.Tests
 			public bool IsLoadingWorkspaceProfiles { get; set; }
 			public bool HasStaleWorkspaceProfiles { get; set; }
 			public DateTimeOffset? WorkspaceProfileLoadingStartedAt { get; set; }
+			public ProjectContextSnapshot WorkspaceSnapshot { get; set; } = ProjectContextSnapshot.Empty;
+			public Task RefreshWorkspaceProfilesAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 #pragma warning disable CS0067 // Event needed to satisfy IToolCatalog; tests don't fire it.
 			public event Action? OnItemsChanged;
 #pragma warning restore CS0067
@@ -893,7 +895,10 @@ namespace UnrealToolbox.Tests
 			catalog.IsLoadingWorkspaceProfiles = false;
 			catalog.RaiseProfileLoadingChanged();
 
-			Assert.False(vm.ShowProfileLoading);
+			Assert.True(vm.ShowProfileLoading);
+			Assert.False(vm.IsProfileRefreshing);
+			Assert.True(vm.ShowWorkspaceSettings);
+			Assert.Contains("No applicable profile", vm.ProfileLoadingText);
 		}
 
 		[AvaloniaFact]

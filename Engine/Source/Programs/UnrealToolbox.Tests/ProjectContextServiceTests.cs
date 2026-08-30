@@ -19,6 +19,85 @@ namespace UnrealToolbox.Tests
 	public class ProjectContextServiceTests
 	{
 		[Fact]
+		public async Task ChangingConnectionsDropsOldCacheEvenWhenNewConnectionFails()
+		{
+			bool fail = false;
+			FakeProvider provider = new FakeProvider("fake", _ => fail
+				? throw new IOException("Offline")
+				: Task.FromResult(CreateProviderContexts("fake", "old-server"))) { ConfigurationKey = "old" };
+			await using ProjectContextService service = CreateService(provider);
+			Assert.Single((await service.RefreshAsync()).Contexts);
+
+			provider.ConfigurationKey = "new";
+			fail = true;
+
+			Assert.Empty((await service.GetSnapshotAsync()).Contexts);
+			ProjectContextSnapshot snapshot = await service.RefreshAsync();
+			Assert.Empty(snapshot.Contexts);
+			Assert.False(snapshot.IsComplete);
+			Assert.Null(snapshot.LastAuthoritativeRefreshTime);
+		}
+
+		[Fact]
+		public async Task ConnectionChangeDuringDiscoveryCannotPublishOldConnectionResults()
+		{
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int calls = 0;
+			FakeProvider provider = new FakeProvider("fake", async token =>
+			{
+				if (Interlocked.Increment(ref calls) == 1)
+				{
+					started.TrySetResult();
+					await release.Task.WaitAsync(token);
+					return CreateProviderContexts("fake", "old-server");
+				}
+				return CreateProviderContexts("fake", "new-server");
+			}) { ConfigurationKey = "old" };
+			await using ProjectContextService service = CreateService(provider);
+			try
+			{
+				Task<ProjectContextSnapshot> refresh = service.RefreshAsync();
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				provider.ConfigurationKey = "new";
+				release.TrySetResult();
+
+				ProjectContextSnapshot snapshot = await refresh.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal("new-server", Assert.Single(snapshot.Contexts).Workspace.DisplayName);
+				Assert.Equal(2, calls);
+			}
+			finally
+			{
+				release.TrySetResult();
+			}
+		}
+
+		[Fact]
+		public async Task RestartUsesOnlyCacheFromTheSameConnectionConfiguration()
+		{
+			FileReference cacheFile = CreateTemporaryCacheFile();
+			try
+			{
+				FakeProvider provider = new FakeProvider("fake", _ => Task.FromResult(CreateProviderContexts("fake", "saved"))) { ConfigurationKey = "saved-connection" };
+				await using (ProjectContextService first = CreateService(provider, cacheFile))
+				{
+					Assert.Single((await first.RefreshAsync()).Contexts);
+				}
+				await using (ProjectContextService restarted = CreateService(provider, cacheFile))
+				{
+					Assert.Single((await restarted.GetSnapshotAsync()).Contexts);
+				}
+				provider.ConfigurationKey = "different-connection";
+				await using ProjectContextService changed = CreateService(provider, cacheFile);
+				Assert.Empty((await changed.GetSnapshotAsync()).Contexts);
+			}
+			finally
+			{
+				File.Delete(cacheFile.FullName);
+			}
+		}
+
+		[Fact]
 		public async Task GetSnapshotReturnsCurrentSnapshotWithoutStartingDiscovery()
 		{
 			FakeProvider provider = new FakeProvider("fake", _ => Task.FromResult(CreateProviderContexts("fake", "one")));
@@ -1268,6 +1347,7 @@ namespace UnrealToolbox.Tests
 			readonly bool _isComplete;
 
 			public string ProviderId { get; }
+			public string? ConfigurationKey { get; set; }
 			public int DiscoveryCount { get; private set; }
 
 			public FakeProvider(string providerId, Func<CancellationToken, Task<IReadOnlyList<ProjectContext>>> discover, bool isComplete = true)

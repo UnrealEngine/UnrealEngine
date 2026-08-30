@@ -145,6 +145,17 @@ namespace UnrealToolbox
 			}
 		}
 
+		public ProjectContextSnapshot WorkspaceSnapshot
+		{
+			get
+			{
+				lock (_workerThreadLockObject)
+				{
+					return _projectContextSnapshot;
+				}
+			}
+		}
+
 		public bool HasStaleWorkspaceProfiles
 		{
 			get
@@ -4395,9 +4406,16 @@ namespace UnrealToolbox
 			await RefreshProjectContextsCoreAsync(showProfileLoading: true, cancellationToken: cancellationToken);
 		}
 
+		public Task RefreshWorkspaceProfilesAsync(CancellationToken cancellationToken)
+			=> RefreshProjectContextsAsync(cancellationToken);
+
 		async Task RefreshProjectContextsCoreAsync(bool showProfileLoading, CancellationToken cancellationToken)
 		{
-			bool trackProfileLoading = showProfileLoading && HasInstalledWorkspaceTool();
+			bool trackProfileLoading;
+			lock (_workerThreadLockObject)
+			{
+				trackProfileLoading = showProfileLoading || !_workspaceProfiles.Values.Any(profiles => profiles.Count > 0);
+			}
 			long generation = 0;
 			try
 			{
@@ -4416,8 +4434,13 @@ namespace UnrealToolbox
 					return;
 				}
 
+				ProjectContextSnapshot cachedSnapshot = await _projectContextService.GetSnapshotAsync(cancellationToken);
+				if (!String.Equals(cachedSnapshot.ConfigurationKey, WorkspaceSnapshot.ConfigurationKey, StringComparison.Ordinal))
+				{
+					ApplyProjectContextSnapshot(cachedSnapshot, "Loaded", cancellationToken, generation);
+				}
 				ProjectContextSnapshot snapshot = await _projectContextService.RefreshAsync(cancellationToken);
-				ApplyProjectContextSnapshot(snapshot, "Discovered", cancellationToken, generation, preserveCachedProfilesOnIncomplete: true, exposeRefreshStatus: showProfileLoading);
+				ApplyProjectContextSnapshot(snapshot, "Discovered", cancellationToken, generation, preserveCachedProfilesOnIncomplete: true);
 			}
 			catch (OperationCanceledException)
 			{
@@ -4428,7 +4451,7 @@ namespace UnrealToolbox
 				_logger.LogWarning(ex, "Failed to refresh project contexts: {Message}", ex.Message);
 				if (generation != 0)
 				{
-					MarkWorkspaceProfilesStale(generation, showProfileLoading);
+					MarkWorkspaceProfilesStale(generation, exposeRefreshStatus: true);
 				}
 			}
 			finally
@@ -4565,6 +4588,7 @@ namespace UnrealToolbox
 			if (notify)
 			{
 				PostMainThreadUpdate();
+				NotifyWorkspaceProfileLoadingChanged();
 			}
 			return requiresAuthoritativeRefresh;
 		}

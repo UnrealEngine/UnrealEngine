@@ -172,6 +172,145 @@ namespace UnrealToolbox
 		public IReadOnlyList<string> SortOptions { get; } = new[] { "A to Z", "Z to A" };
 		public string SortButtonLabel => $"Sort by: {SortOptions[SelectedSortIndex]}";
 
+		enum BulkToolAction
+		{
+			Install,
+			Update,
+			Remove
+		}
+
+		public int SelectedToolCount => FilteredItems.Count(item => item.IsSelected);
+		public bool HasSelectedTools => SelectedToolCount > 0;
+		public string ToolSelectionText => $"{SelectedToolCount} selected";
+		public int BulkInstallCount => CountBulkAction(BulkToolAction.Install);
+		public int BulkUpdateCount => CountBulkAction(BulkToolAction.Update);
+		public int BulkRemoveCount => CountBulkAction(BulkToolAction.Remove);
+		public bool CanInstallSelected => !IsApplyingBulkAction && BulkInstallCount > 0;
+		public bool CanUpdateSelected => !IsApplyingBulkAction && BulkUpdateCount > 0;
+		public bool CanRemoveSelected => !IsApplyingBulkAction && BulkRemoveCount > 0;
+
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(CanInstallSelected), nameof(CanUpdateSelected), nameof(CanRemoveSelected))]
+		bool _isApplyingBulkAction;
+
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(ShowBulkActionStatus))]
+		string _bulkActionStatus = String.Empty;
+
+		public bool ShowBulkActionStatus => !String.IsNullOrEmpty(BulkActionStatus);
+
+		int CountBulkAction(BulkToolAction action)
+			=> FilteredItems.Count(item => item.IsSelected && CanApplyBulkAction(item, action));
+
+		static bool CanApplyBulkAction(ToolsWindowItemViewModel item, BulkToolAction action)
+			=> !item.IsBusy && action switch
+			{
+				BulkToolAction.Install => item.ShowAdd && item.CanInstall,
+				BulkToolAction.Update => item.ShowUpdate && item.CanInstall,
+				BulkToolAction.Remove => item.ShowRemove && item.CanRemove,
+				_ => false
+			};
+
+		void OnToolRowPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName == nameof(ToolsWindowItemViewModel.IsSelected))
+			{
+				NotifyToolSelectionChanged();
+			}
+		}
+
+		void NotifyToolSelectionChanged()
+		{
+			OnPropertyChanged(nameof(SelectedToolCount));
+			OnPropertyChanged(nameof(HasSelectedTools));
+			OnPropertyChanged(nameof(ToolSelectionText));
+			OnPropertyChanged(nameof(BulkInstallCount));
+			OnPropertyChanged(nameof(BulkUpdateCount));
+			OnPropertyChanged(nameof(BulkRemoveCount));
+			OnPropertyChanged(nameof(CanInstallSelected));
+			OnPropertyChanged(nameof(CanUpdateSelected));
+			OnPropertyChanged(nameof(CanRemoveSelected));
+		}
+
+		public void ClearToolSelection()
+		{
+			foreach (ToolsWindowItemViewModel item in FilteredItems)
+			{
+				item.IsSelected = false;
+			}
+		}
+
+		public Task InstallSelectedAsync() => ApplyBulkActionAsync(BulkToolAction.Install);
+		public Task UpdateSelectedAsync() => ApplyBulkActionAsync(BulkToolAction.Update);
+		public Task RemoveSelectedAsync() => ApplyBulkActionAsync(BulkToolAction.Remove);
+
+		async Task ApplyBulkActionAsync(BulkToolAction action)
+		{
+			if (IsApplyingBulkAction || !ShowToolList || _disposed)
+			{
+				return;
+			}
+
+			ToolsWindowItemViewModel[] selected = FilteredItems
+				.Where(item => item.IsSelected && CanApplyBulkAction(item, action)).ToArray();
+			IsApplyingBulkAction = true;
+			int requested = 0;
+			try
+			{
+				foreach (ToolsWindowItemViewModel item in selected)
+				{
+					if (_disposed)
+					{
+						return;
+					}
+					if (!ShowToolList || !FilteredItems.Contains(item) || !item.IsSelected || !CanApplyBulkAction(item, action))
+					{
+						continue;
+					}
+					BulkActionStatus = $"{action}: {item.Name}";
+					try
+					{
+						switch (action)
+						{
+							case BulkToolAction.Install:
+								if (!await item.TryAddAsync())
+								{
+									BulkActionStatus = $"Install cancelled. {requested} request(s) sent. Remaining tools are still selected.";
+									return;
+								}
+								break;
+							case BulkToolAction.Update:
+								item.Update();
+								break;
+							case BulkToolAction.Remove:
+								item.Remove();
+								break;
+						}
+						requested++;
+						item.IsSelected = false;
+					}
+					catch (OperationCanceledException ex)
+					{
+						_logger?.LogDebug(ex, "Bulk {Action} cancelled for tool {ToolId}", action, item.Item.Id);
+						BulkActionStatus = $"{action} cancelled. {requested} request(s) sent. Remaining tools are still selected.";
+						return;
+					}
+					catch (Exception ex)
+					{
+						_logger?.LogError(ex, "Bulk {Action} failed for tool {ToolId}", action, item.Item.Id);
+						BulkActionStatus = $"{action} stopped at {item.Name}. {requested} request(s) sent. Check the tool status or log. Remaining tools are still selected.";
+						return;
+					}
+				}
+				BulkActionStatus = $"{action} requested for {requested} tool(s). Check each tool for deployment progress.";
+			}
+			finally
+			{
+				IsApplyingBulkAction = false;
+				NotifyToolSelectionChanged();
+			}
+		}
+
 		[ObservableProperty]
 		string _searchText = String.Empty;
 
@@ -569,6 +708,7 @@ namespace UnrealToolbox
 			DisposeToolExtensionRows();
 			foreach (ToolsWindowItemViewModel item in _items.Values)
 			{
+				item.PropertyChanged -= OnToolRowPropertyChanged;
 				item.Dispose();
 			}
 			foreach (IToolCatalogItem item in _subscribedItems)
@@ -616,6 +756,7 @@ namespace UnrealToolbox
 					if (!newItemSet.Contains(item))
 					{
 						_items.Remove(item);
+						itemViewModel.PropertyChanged -= OnToolRowPropertyChanged;
 						itemViewModel.Dispose();
 						if (_subscribedItems.Remove(item))
 						{
@@ -629,6 +770,7 @@ namespace UnrealToolbox
 					if (!_items.ContainsKey(item))
 					{
 						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog, _showInstallDialog, _notices);
+						itemViewModel.PropertyChanged += OnToolRowPropertyChanged;
 						_items.Add(item, itemViewModel);
 					}
 					if (_subscribedItems.Add(item))
@@ -1102,6 +1244,15 @@ namespace UnrealToolbox
 				return StringComparer.OrdinalIgnoreCase.Compare(a.Item.Id.ToString(), b.Item.Id.ToString());
 			});
 
+			HashSet<ToolsWindowItemViewModel> visibleItems = new HashSet<ToolsWindowItemViewModel>(matched);
+			foreach (ToolsWindowItemViewModel itemViewModel in _items.Values)
+			{
+				if (!ShowToolList || !visibleItems.Contains(itemViewModel))
+				{
+					itemViewModel.IsSelected = false;
+				}
+			}
+
 			foreach (ToolsWindowItemViewModel itemViewModel in matched)
 			{
 				FilteredItems.Add(itemViewModel);
@@ -1144,6 +1295,7 @@ namespace UnrealToolbox
 				FilteredToolExtensions.Add(extensionViewModel);
 			}
 
+			NotifyToolSelectionChanged();
 			ToolExtensionCount = toolExtensionCount;
 			ShowResults = ShowToolList && FilteredItems.Count > 0;
 			ShowNoResults = ShowToolList && FilteredItems.Count == 0;

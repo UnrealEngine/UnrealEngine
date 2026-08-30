@@ -61,6 +61,8 @@ namespace UnrealToolbox
 		bool _hasToolUpdateError;
 
 		public bool HasToolUpdateStatus => !String.IsNullOrEmpty(ToolUpdateStatus);
+		public PerforceSettingsViewModel? PerforceSettings { get; }
+		public bool HasPerforceSettings => PerforceSettings != null;
 
 		[ObservableProperty]
 		[NotifyPropertyChangedFor(nameof(CanResetManagedToolsRoot))]
@@ -111,6 +113,11 @@ namespace UnrealToolbox
 			_hordeClientProvider.OnAccessTokenStateChanged += OnAccessTokenStateChanged;
 
 			_toolCatalog = context.ServiceProvider.GetService<IToolCatalog>();
+			JsonConfig<PerforceConnectionSettings>? perforceConfig = context.ServiceProvider.GetService<JsonConfig<PerforceConnectionSettings>>();
+			if (perforceConfig != null && _toolCatalog is IWorkspaceProfileLoading profiles)
+			{
+				PerforceSettings = new PerforceSettingsViewModel(perforceConfig, profiles, context.ServiceProvider.GetRequiredService<ILogger<PerforceSettingsViewModel>>());
+			}
 			_logger = context.ServiceProvider.GetService<ILogger<GeneralSettingsViewModel>>();
 			_autoUpdate = _toolCatalog?.AutoUpdate ?? true;
 
@@ -137,6 +144,7 @@ namespace UnrealToolbox
 				return;
 			}
 			_disposed = true;
+			PerforceSettings?.Dispose();
 			_accessTokenStateTimer.Stop();
 			_disposeCancellationSource.Cancel();
 			_hordeClientProvider.OnStateChanged -= StartRefresh;
