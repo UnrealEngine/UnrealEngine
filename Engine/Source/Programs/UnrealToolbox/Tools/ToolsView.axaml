@@ -16,6 +16,9 @@
 		<DataTemplate x:Key="ExtensionFallbackIconTemplate">
 			<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 		</DataTemplate>
+		<DataTemplate x:Key="InstallIconTemplate">
+			<ui:FASymbolIcon Symbol="Download" FontSize="16" Width="16" Height="16"/>
+		</DataTemplate>
 		<DataTemplate x:Key="UninstallIconTemplate">
 			<Viewbox Width="16" Height="16">
 				<Canvas Width="24" Height="24">
@@ -509,6 +512,9 @@
 										</StackPanel>
 
 										<!-- Run the selected profile or open the profile selector -->
+										<Button Grid.Column="3" Classes="InstallActionButton" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" Command="{Binding AddAsync}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding InstallActionTooltip}" AutomationProperties.Name="Install tool">
+											<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource InstallIconTemplate}"/>
+										</Button>
 										<Button Grid.Column="3" IsVisible="{Binding ShowPlay}" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="Run tool">
 											<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
 										</Button>
@@ -607,6 +613,9 @@
 												<TextBlock Text="{Binding InstallActionTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
 											</ToolTip.Tip>
 											<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="10" FontWeight="SemiBold"/>
+										</Button>
+										<Button Grid.Column="1" Classes="InstallActionButton" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" Command="{Binding AddAsync}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding InstallActionTooltip}" AutomationProperties.Name="Install tool">
+											<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource InstallIconTemplate}"/>
 										</Button>
 										<Button Grid.Column="1" IsVisible="{Binding ShowPlay}" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="Run tool">
 											<ui:FASymbolIcon Symbol="Play" FontSize="16"/>

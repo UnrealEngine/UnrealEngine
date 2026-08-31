@@ -33,6 +33,75 @@ namespace UnrealToolbox.Tests
 {
 	public class ToolsViewLayoutTests
 	{
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void InstallButtonUsesBuildIconAndExistingInstallFlow(bool gridView)
+		{
+			LayoutToolCatalogItem item = CreateInstallableToolItem("install-button");
+			using ToolsWindowItemViewModel toolItem = new ToolsWindowItemViewModel(item, new LayoutToolCatalog());
+			using ToolsView toolsView = new ToolsView();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = gridView };
+			viewModel.FilteredItems.Add(toolItem);
+			toolsView.DataContext = viewModel;
+			Window? window = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				Button button = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					candidate => candidate.Classes.Contains("InstallActionButton") && candidate.IsEffectivelyVisible);
+				Assert.Equal("Install tool", AutomationProperties.GetName(button));
+				Assert.Equal("Install", ToolTip.GetTip(button));
+				Assert.True(button.IsEnabled);
+				ContentControl iconHost = Assert.IsType<ContentControl>(button.Content);
+				Assert.Same(toolsView.Resources["InstallIconTemplate"], iconHost.ContentTemplate);
+				button.Foreground = Brushes.Magenta;
+				ContentControl searchIcon = Assert.IsType<ContentControl>(toolsView.FindControl<ContentControl>("_searchIcon"));
+				if (searchIcon.Content is PathIcon)
+				{
+					PathIcon icon = Assert.Single(iconHost.GetVisualDescendants().OfType<PathIcon>());
+					Assert.NotNull(icon.Data);
+					ResourceDictionary icons = Assert.IsType<ResourceDictionary>(Avalonia.Markup.Xaml.AvaloniaXamlLoader.Load(
+						new Uri("avares://Eds.Avalonia/Icons/EdsIcons.axaml"), null));
+					Geometry expectedIcon = Assert.IsAssignableFrom<Geometry>(icons["EdsIconArrowDownToBracket"]);
+					Assert.Equal(expectedIcon.ToString(), icon.Data.ToString());
+					Assert.Equal(new Size(16, 16), icon.Bounds.Size);
+					Assert.Equal(button.Foreground, icon.Foreground);
+				}
+				else
+				{
+					FASymbolIcon icon = Assert.Single(iconHost.GetVisualDescendants().OfType<FASymbolIcon>());
+					Assert.Equal(FASymbol.Download, icon.Symbol);
+					Assert.Equal(new Size(16, 16), icon.Bounds.Size);
+					Assert.Equal(button.Foreground, icon.Foreground);
+				}
+
+				Tap(window, button);
+				Assert.Equal(1, item.InstallCalls);
+
+				// A cached listing must not permit installation before its source reconnects.
+				item.IsInstallReady = false;
+				item.RaiseChanged();
+				window.UpdateLayout();
+				Assert.True(button.IsEffectivelyVisible);
+				Assert.False(button.IsEnabled);
+				Assert.Equal("Connecting to tool source", ToolTip.GetTip(button));
+				Tap(window, button);
+				Assert.Equal(1, item.InstallCalls);
+
+				item.Current = new CurrentToolDeploymentInfo(
+					item.Latest!.Id, "2.0", new DirectoryReference(Path.GetTempPath()), new ToolConfig());
+				item.RaiseChanged();
+				window.UpdateLayout();
+				Assert.False(button.IsEffectivelyVisible);
+			}
+			finally
+			{
+				window?.Close();
+			}
+		}
+
 		[AvaloniaFact]
 		public void SearchSuggestionsDismissWhenClickingOutsideOrWindowDeactivates()
 		{
