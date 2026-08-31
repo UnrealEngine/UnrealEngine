@@ -73,5 +73,8 @@ FORTNITE_RELEASE_VERSION(MaterialHalfPrecisionFixup, 20)
 // and bindings are only allowed on Input scope - bound variables are promoted to Input on load
 FORTNITE_RELEASE_VERSION(UAFVariableScopeAdded, 21)
 
+// FTriMeshCollisionData no longer serializes its vertex array twice
+FORTNITE_RELEASE_VERSION(TriMeshCollisionDataSingleVertexSerialization, 22)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_RELEASE_VERSION

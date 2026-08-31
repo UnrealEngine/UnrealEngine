@@ -4,6 +4,7 @@
 #include "Interface_CollisionDataProviderCore.h"
 
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
 DEFINE_LOG_CATEGORY(LogPhysicsCore);
 
@@ -16,12 +17,18 @@ void operator<<(class FArchive& Ar, FTriIndices& Indices)
 void operator<<(class FArchive& Ar, FTriMeshCollisionData& TriMeshCollisionData)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
 
 	Ar << TriMeshCollisionData.Vertices;
 	Ar << TriMeshCollisionData.Indices;
 	Ar << TriMeshCollisionData.MaterialIndices;
 	Ar << TriMeshCollisionData.UVs;
-	Ar << TriMeshCollisionData.Vertices;
+
+	if (Ar.CustomVer(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::TriMeshCollisionDataSingleVertexSerialization)
+	{
+		// Older data serialized the vertex array a second time by mistake
+		Ar << TriMeshCollisionData.Vertices;
+	}
 
 	FArchive_Serialize_BitfieldBool(Ar, TriMeshCollisionData.bFlipNormals);
 	FArchive_Serialize_BitfieldBool(Ar, TriMeshCollisionData.bDeformableMesh);
