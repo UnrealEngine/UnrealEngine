@@ -31,7 +31,6 @@
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "TypedElementOutliner/TedsHybridOutlinerHelpers.h"
 #include "TypedElementOutliner/ActorCompatibility/TEDSActorOutlinerMode.h"
-#include "UObject/SoftObjectPath.h"
 #include "EntityNameHelpers.h"
 
 #define LOCTEXT_NAMESPACE "TedsEntityEditorSceneOutlinerWidget"
@@ -383,7 +382,7 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE
 	// Let the base class hook up main Scene outliner behavior first
 	Super::GetExpansionStateBridge(OutlinerParams);
 
-	// FSoftObjectPath survives reinstancing and rename redirection. The mapping key is scoped by OutlinerId so two outliners
+	// The object path survives reinstancing and rename redirection. The mapping key is scoped by OutlinerId so two outliners
 	// showing the same entity keep independent state. Eventually this functionality will be replaced by full on-disk persistence
 	auto FindStableUIRow = [OutlinerId = TabIdentifier](ICoreProvider* Storage, RowHandle Row, bool bCreateIfMissing) -> RowHandle
 	{
@@ -398,10 +397,13 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE
 			return InvalidRowHandle;
 		}
 
-		const FString KeyString = FString::Printf(TEXT("%s.%s"), *OutlinerId.ToString(),
-			*FSoftObjectPath::ConstructFromObject(ObjectColumn->Object.Get()).ToString());
-		const FMapKey Key = FMapKey(KeyString);
-		RowHandle UIRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, Key);
+		// GetPathName produces the same string an FSoftObjectPath would, without the outer chain walk, the wide/UTF8
+		// round trip and the intermediate allocations. The lookup only needs a view, so only the create path allocates.
+		TStringBuilder<288> KeyBuilder;
+		KeyBuilder << OutlinerId << TEXT('.');
+		ObjectColumn->Object.Get()->GetPathName(nullptr, KeyBuilder);
+
+		RowHandle UIRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKeyView(KeyBuilder.ToView()));
 		if (Storage->IsRowAvailable(UIRow))
 		{
 			return UIRow;
@@ -416,7 +418,7 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE
 			}
 
 			UIRow = Storage->AddRow(Table);
-			Storage->MapRow(TableViewerUIRowMappingDomain, Key, UIRow);
+			Storage->MapRow(TableViewerUIRowMappingDomain, FMapKey(FString(KeyBuilder.ToView())), UIRow);
 			
 			const RowHandle OutlinerRow = LookupOutlinerRow(Storage, OutlinerId);
 			if (Storage->IsRowAvailable(OutlinerRow))
