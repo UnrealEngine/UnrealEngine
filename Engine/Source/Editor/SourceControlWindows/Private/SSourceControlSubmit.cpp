@@ -262,6 +262,19 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 		.FillWidth(1.0f)
 	);
 
+	const TArray<FSourceControlProjectInfo>& CustomProjects = ISourceControlModule::Get().GetCustomProjects();
+	if (CustomProjects.Num() > 1)
+	{
+		HeaderRowWidget->AddColumn(
+			SHeaderRow::Column(SourceControlFileViewColumn::Project::Id())
+			.DefaultLabel(SourceControlFileViewColumn::Project::GetDisplayText())
+			.DefaultTooltip(SourceControlFileViewColumn::Project::GetToolTipText())
+			.SortMode(this, &SSourceControlSubmitWidget::GetColumnSortMode, SourceControlFileViewColumn::Project::Id())
+			.OnSort(this, &SSourceControlSubmitWidget::OnColumnSortModeChanged)
+			.FillWidth(3.0f)
+		);
+	}
+
 	TSharedPtr<SVerticalBox> Contents;
 
 	ChildSlot

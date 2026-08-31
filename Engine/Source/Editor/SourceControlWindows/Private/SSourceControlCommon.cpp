@@ -284,6 +284,7 @@ FFileTreeItem::FFileTreeItem(FSourceControlStateRef InFileState, bool bBeautifyP
 	}
 
 	RefreshAssetInformation();
+	RefreshProjectInformation();
 }
 
 int32 FFileTreeItem::GetIconSortingPriority() const
@@ -325,6 +326,28 @@ void FFileTreeItem::RefreshAssetInformation()
 	AssetPath = FText::FromString(AssetPathStr);
 	AssetType = FText::FromString(AssetTypeStr);
 	AssetTypeName = FText::FromString(AssetTypeNameStr);
+}
+
+void FFileTreeItem::RefreshProjectInformation()
+{
+	const TArray<FSourceControlProjectInfo>& CustomProjects = ISourceControlModule::Get().GetCustomProjects();
+	if (CustomProjects.Num() > 0)
+	{
+		const FString& Filename = FileState->GetFilename();
+		for (const FSourceControlProjectInfo& CustomProject : CustomProjects)
+		{
+			if (FPathViews::IsParentPathOf(CustomProject.ProjectDirectory, Filename))
+			{
+				AssetProjectPathStr = CustomProject.ProjectDirectory;
+				AssetProjectPath = FText::FromString(AssetProjectPathStr);
+				// Fabricating a project name here from the directory path until that information
+				// can be obtained from FSourceControlProjectInfo.
+				AssetProjectNameStr = FPaths::GetCleanFilename(AssetProjectPathStr);
+				AssetProjectName = FText::FromString(AssetProjectNameStr);
+				break;
+			}
+		}
+	}
 }
 
 UE::Core::FVersePath FFileTreeItem::GetVersePath() const

@@ -86,6 +86,10 @@ FName SourceControlFileViewColumn::Type::Id() { return TEXT("Type"); }
 FText SourceControlFileViewColumn::Type::GetDisplayText() { return LOCTEXT("Type_Column", "Type"); }
 FText SourceControlFileViewColumn::Type::GetToolTipText() { return LOCTEXT("Type_Column_Tooltip", "Displays the asset type"); }
 
+FName SourceControlFileViewColumn::Project::Id() { return TEXT("Project"); }
+FText SourceControlFileViewColumn::Project::GetDisplayText() { return LOCTEXT("Project_Column", "Project"); }
+FText SourceControlFileViewColumn::Project::GetToolTipText() { return LOCTEXT("Project_Column_Tooltip", "Displays the project"); }
+
 FName SourceControlFileViewColumn::LastModifiedTimestamp::Id() { return TEXT("LastModifiedTimestamp"); }
 FText SourceControlFileViewColumn::LastModifiedTimestamp::GetDisplayText() {return LOCTEXT("LastModifiedTimestamp_Column", "Last Saved"); }
 FText SourceControlFileViewColumn::LastModifiedTimestamp::GetToolTipText() { return LOCTEXT("LastMofiedTimestamp_Column_Tooltip", "Displays the last time the file/asset was saved on user hard drive"); }
@@ -157,6 +161,13 @@ namespace SourceControlFileViewColumn
 			return [](const IFileViewTreeItem& Lhs, const IFileViewTreeItem& Rhs)
 			{
 				return FCString::Stricmp(*Lhs.GetType(), *Rhs.GetType());
+			};
+		}
+		else if (ColumnId == SourceControlFileViewColumn::Project::Id())
+		{
+			return [](const IFileViewTreeItem& Lhs, const IFileViewTreeItem& Rhs)
+			{
+					return FCString::Stricmp(*Lhs.GetProjectName(), *Rhs.GetProjectName());
 			};
 		}
 		else if (ColumnId == SourceControlFileViewColumn::LastModifiedTimestamp::Id())
@@ -599,6 +610,14 @@ TSharedRef<SWidget> SFileTableRow::GenerateWidgetForColumn(const FName& ColumnId
 			.HighlightText(HighlightText);
 		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
+	else if (ColumnId == SourceControlFileViewColumn::Project::Id())
+	{
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
+			.Text(this, &SFileTableRow::GetProjectName)
+			.ToolTipText(this, &SFileTableRow::GetProjectPath)
+			.HighlightText(HighlightText);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
+	}
 	else if (ColumnId == SourceControlFileViewColumn::LastModifiedTimestamp::Id())
 	{
 		TSharedPtr<SWidget> Widget = SNew(STextBlock)
@@ -656,6 +675,16 @@ FText SFileTableRow::GetDisplayPath() const
 FText SFileTableRow::GetDisplayType() const
 {
 	return TreeItem->GetAssetType();
+}
+
+FText SFileTableRow::GetProjectName() const
+{
+	return TreeItem->GetAssetProjectName();
+}
+
+FText SFileTableRow::GetProjectPath() const
+{
+	return TreeItem->GetAssetProjectPath();
 }
 
 FSlateColor SFileTableRow::GetDisplayColor() const

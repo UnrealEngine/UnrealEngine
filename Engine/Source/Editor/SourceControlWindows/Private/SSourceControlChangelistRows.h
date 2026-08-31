@@ -59,6 +59,14 @@ namespace SourceControlFileViewColumn
 		FText GetToolTipText();
 	}
 
+	/** The project column. */
+	namespace Project
+	{
+		FName Id();
+		FText GetDisplayText();
+		FText GetToolTipText();
+	}
+
 	/** The last time the file/asset was modified column. */
 	namespace LastModifiedTimestamp
 	{
@@ -229,6 +237,8 @@ public:
 	FText GetFilename() const;
 	FText GetDisplayPath() const;
 	FText GetDisplayType() const;
+	FText GetProjectName() const;
+	FText GetProjectPath() const;
 	FSlateColor GetDisplayColor() const;
 	FText GetLastModifiedTimestamp() const;
 	FText GetCheckedOutByUser() const;

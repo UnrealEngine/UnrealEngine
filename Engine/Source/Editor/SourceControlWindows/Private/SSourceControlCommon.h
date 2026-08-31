@@ -117,6 +117,12 @@ struct IFileViewTreeItem : public IChangelistTreeItem
 	/** The values displayed in the 'Type Name' column. */
 	virtual const FString& GetTypeName() const { return DefaultStrValue; }
 
+	/** The values displayed in the 'Project' column. */
+	virtual const FString& GetProjectName() const { return DefaultStrValue; }
+
+	/** The values displayed in the 'Project Path' column. */
+	virtual const FString& GetProjectPath() const { return DefaultStrValue; }
+
 	/** The values displayed in the 'User' column. */
 	virtual const FString& GetCheckedOutBy() const { return DefaultStrValue; }
 
@@ -244,6 +250,8 @@ struct FFileTreeItem : public IFileViewTreeItem
 	virtual UE::Core::FVersePath GetVersePath() const override;
 	virtual const FString& GetType() const override { return AssetTypeStr; }
 	virtual const FString& GetTypeName() const override { return AssetTypeNameStr; }
+	virtual const FString& GetProjectName() const override { return AssetProjectNameStr; }
+	virtual const FString& GetProjectPath() const override { return AssetProjectPathStr; }
 	virtual const FString& GetFullPathname() const override { return FileState->GetFilename(); }
 	virtual const FString& GetCheckedOutBy() const override;
 
@@ -251,6 +259,9 @@ struct FFileTreeItem : public IFileViewTreeItem
 
 	/** Updates informations based on AssetData */
 	void RefreshAssetInformation();
+
+	/** Updates information based on FSourceControlProjectInfo */
+	void RefreshProjectInformation();
 
 	/** Returns the asset name of the item. This might update the asset names from the asset registry. */
 	FText GetAssetName();
@@ -266,6 +277,12 @@ struct FFileTreeItem : public IFileViewTreeItem
 
 	/** Returns the asset type name of the item */
 	FText GetAssetTypeName() const { return AssetTypeName; }
+
+	/** Returns the project name of the item */
+	FText GetAssetProjectName() const { return AssetProjectName; }
+
+	/** Returns the project path of the item */
+	FText GetAssetProjectPath() const { return AssetProjectPath; }
 
 	/** Returns the asset type color of the item */
 	FSlateColor GetAssetTypeColor() const { return FSlateColor(AssetTypeColor); }
@@ -287,7 +304,6 @@ struct FFileTreeItem : public IFileViewTreeItem
 
 	/** true if the item can be diffed through the asset diff path */
 	bool CanDiff() const;
-
 
 	/** true if the item is source controlled and can be reverted */
 	bool CanRevert() const { return FileState->IsSourceControlled() && FileState->CanRevert(); }
@@ -322,6 +338,14 @@ private:
 	/** Cached asset type name to display */
 	FText AssetTypeName;
 	FString AssetTypeNameStr;
+
+	/** Cached asset project name to display */
+	FText AssetProjectName;
+	FString AssetProjectNameStr;
+
+	/** Cached asset project path to display */
+	FText AssetProjectPath;
+	FString AssetProjectPathStr;
 
 	/** Cached asset type related color to display */
 	FColor AssetTypeColor;

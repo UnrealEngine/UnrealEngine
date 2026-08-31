@@ -401,7 +401,7 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(Title)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(800, 700))
+		.ClientSize(FVector2D(1000, 700))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
 
