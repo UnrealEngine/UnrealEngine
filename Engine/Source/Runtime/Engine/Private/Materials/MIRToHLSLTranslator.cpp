@@ -3359,6 +3359,7 @@ static const TCHAR* GetShadingModelParameterName(EMaterialShadingModel InModel)
 		case MSM_Eye: return TEXT("MATERIAL_SHADINGMODEL_EYE");
 		case MSM_SingleLayerWater: return TEXT("MATERIAL_SHADINGMODEL_SINGLELAYERWATER");
 		case MSM_ThinTranslucent: return TEXT("MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT");
+		case MSM_Strata: return TEXT("MATERIAL_SHADINGMODEL_SUBSTRATE");
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -3504,7 +3505,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 		{
 			// SUBSTRATE_TODO handle that using EnumHasAnyFlags(SubstrateTranslatorData.SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SSS)
 			EMaterialShadingModel Model = (EMaterialShadingModel)i;
-			if (Model == MSM_Strata || !ShadingModels.HasShadingModel(Model))
+			if (!ShadingModels.HasShadingModel(Model))
 			{
 				continue;
 			}
@@ -3536,6 +3537,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 
 		if (EnumHasAnyFlags(CompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::Toon))
 		{
+			// This uses the MSM_Strata shading model as a global representative shading model. It also tells mobile that there are non DefaultLit material in the scene.
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_TOON"), TEXT("1"));
 		}
 

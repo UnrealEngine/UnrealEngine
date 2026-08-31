@@ -844,10 +844,6 @@ bool FMobileBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT Me
 	if (ShouldDraw(Material))
 	{
 		FMaterialShadingModelField ShadingModels = Material.GetShadingModels();
-		if ((uint16(Material.MaterialGetSubstrateMaterialBsdfFeatures_RenderThread()) & uint16(ESubstrateBsdfFeature::Toon)) > 0)
-		{
-			ShadingModels.AddShadingModel(EMaterialShadingModel::MSM_Strata); // This model is not only a DefaultLit model and will be schedule in the "all shading model" lighting pass.
-		}
 
 #if WITH_EDITOR
 		// Non-Editor builds filter out shading models on a material load

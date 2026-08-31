@@ -699,13 +699,6 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 
 	MaterialRelevance.ShadingModelMask = GetShadingModels().GetShadingModelField();
 
-	if ((uint16(MaterialResource->MaterialGetSubstrateMaterialBsdfFeatures_GameThread()) & uint16(ESubstrateBsdfFeature::Toon)) > 0)
-	{
-		// Add the Substrate shading model to the ShadingModelMask so that we detect on mobile that is it not only DefaultLit material in the scene.
-		// So that the base pass write the correct stencil values for the toon shading model to be schedule during the "all shading models" pass.
-		MaterialRelevance.ShadingModelMask |= FMaterialShadingModelField(EMaterialShadingModel::MSM_Strata).GetShadingModelField();
-	}
-
 	MaterialRelevance.CustomDepthStencilUsageMask = MaterialResource->GetCustomDepthStencilUsageMask_GameThread();
 	MaterialRelevance.bDecal = bDecal;
 
@@ -2662,6 +2655,7 @@ void UMaterialInterface::FilterOutPlatformShadingModels(const EShaderPlatform In
 	uint32 ShadingModelsMask = GetPlatformShadingModelsMask(Platform);
 	if (ShadingModelsMask != 0xFFFFFFFF)
 	{
+		ShadingModelsMask |= (1u << MSM_Strata); // Substrate is implicitly enabled
 		uint16 FilteredShadingModels = (ShadingModels.GetShadingModelField() & ShadingModelsMask);
 		ShadingModels.SetShadingModelField(FilteredShadingModels);
 		if (!ShadingModels.IsValid())
