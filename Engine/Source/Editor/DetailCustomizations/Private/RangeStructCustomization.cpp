@@ -133,18 +133,28 @@ void FRangeStructCustomization<NumericType>::CustomizeHeader(TSharedRef<IPropert
 	// Get initial values for the combo box
 	uint8 LowerBoundType;
 	TSharedPtr<FString> LowerBoundTypeSelectedItem;
-	if (ensure(LowerBoundTypeHandle->GetValue(LowerBoundType) == FPropertyAccess::Success))
+	const FPropertyAccess::Result LowerBoundResult = LowerBoundTypeHandle->GetValue(LowerBoundType);
+	if (LowerBoundResult == FPropertyAccess::Success)
 	{
 		check(LowerBoundType < ComboBoxList.Num());
 		LowerBoundTypeSelectedItem = ComboBoxList[LowerBoundType];
 	}
+	else
+	{
+		ensure(LowerBoundResult != FPropertyAccess::Fail);
+	}
 
 	uint8 UpperBoundType;
 	TSharedPtr<FString> UpperBoundTypeSelectedItem;
-	if (ensure(UpperBoundTypeHandle->GetValue(UpperBoundType) == FPropertyAccess::Success))
+	const FPropertyAccess::Result UpperBoundResult = UpperBoundTypeHandle->GetValue(UpperBoundType);
+	if (UpperBoundResult == FPropertyAccess::Success)
 	{
 		check(UpperBoundType < ComboBoxList.Num());
 		UpperBoundTypeSelectedItem = ComboBoxList[UpperBoundType];
+	}
+	else
+	{
+		ensure(UpperBoundResult != FPropertyAccess::Fail);
 	}
 
 	// Build the widgets
@@ -274,16 +284,26 @@ TOptional<NumericType> FRangeStructCustomization<NumericType>::OnGetValue(TWeakP
 	if (TypeSharedPtr.IsValid())
 	{
 		uint8 Type;
-		if (ensure(TypeSharedPtr->GetValue(Type) == FPropertyAccess::Success))
+		const FPropertyAccess::Result TypeResult = TypeSharedPtr->GetValue(Type);
+		if (TypeResult == FPropertyAccess::Success)
 		{
 			if (Type != ERangeBoundTypes::Open && ValueSharedPtr.IsValid())
 			{
 				NumericType Value;
-				if (ensure(ValueSharedPtr->GetValue(Value) == FPropertyAccess::Success))
+				const FPropertyAccess::Result ValueResult = ValueSharedPtr->GetValue(Value);
+				if (ValueResult == FPropertyAccess::Success)
 				{
 					return TOptional<NumericType>(Value);
 				}
+				else
+				{
+					ensure(ValueResult != FPropertyAccess::Fail);
+				}
 			}
+		}
+		else
+		{
+			ensure(TypeResult != FPropertyAccess::Fail);
 		}
 	}
 
@@ -348,9 +368,14 @@ bool FRangeStructCustomization<NumericType>::OnQueryIfEnabled(TWeakPtr<IProperty
 	if (PropertyHandle.IsValid())
 	{
 		uint8 BoundType;
-		if (ensure(PropertyHandle->GetValue(BoundType) == FPropertyAccess::Success))
+		const FPropertyAccess::Result ValueResult = PropertyHandle->GetValue(BoundType);
+		if (ValueResult == FPropertyAccess::Success)
 		{
 			return (BoundType != ERangeBoundTypes::Open);
+		}
+		else
+		{
+			ensure(ValueResult != FPropertyAccess::Fail);
 		}
 	}
 
@@ -363,10 +388,17 @@ bool FRangeStructCustomization<NumericType>::ShouldAllowSpin() const
 {
 	uint8 LowerBoundType;
 	uint8 UpperBoundType;
-	if (ensure(LowerBoundTypeHandle->GetValue(LowerBoundType) == FPropertyAccess::Success) &&
-		ensure(UpperBoundTypeHandle->GetValue(UpperBoundType) == FPropertyAccess::Success))
+	const FPropertyAccess::Result LowerBoundResult = LowerBoundTypeHandle->GetValue(LowerBoundType);
+	const FPropertyAccess::Result UpperBoundResult = UpperBoundTypeHandle->GetValue(UpperBoundType);
+	if (LowerBoundResult == FPropertyAccess::Success &&
+		UpperBoundResult == FPropertyAccess::Success)
 	{
 		return (LowerBoundType != ERangeBoundTypes::Open && UpperBoundType != ERangeBoundTypes::Open);
+	}
+	else
+	{
+		ensure(LowerBoundResult != FPropertyAccess::Fail);
+		ensure(UpperBoundResult != FPropertyAccess::Fail);
 	}
 
 	return false;
