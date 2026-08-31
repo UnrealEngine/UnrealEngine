@@ -49,7 +49,7 @@ struct FVulkanDynamicRenderingInfo
 struct FVulkanParallelRenderPassInfo
 {
 	VkRenderPass RenderPassHandle = VK_NULL_HANDLE;
-	FVulkanDynamicRenderingInfo* DynamicRenderingInfo = nullptr;
+	TUniquePtr<FVulkanDynamicRenderingInfo> DynamicRenderingInfo;
 	TArray<FVulkanPayload*> SecondaryPayloads;
 	std::atomic<int32> NumParallelContexts = 0;
 };
