@@ -10,6 +10,7 @@
 #include "EdGraphSchema_K2_Actions.h"
 #include "ScopedTransaction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "GraphEditor.h"
 #include "GraphEditorActions.h"
 #include "RigVMHost.h"
 #include "RigVMBlueprintLegacy.h"
@@ -512,11 +513,23 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_NewComment::PerformAction(UEdGraph* Pare
 		return nullptr;
 	}
 
+	FVector2D CommentLocation = FDeprecateSlateVector2D(Location);
+	FVector2D CommentSize(400.f, 100.f);
+	if(const TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(ParentGraph))
+	{
+		FSlateRect Bounds;
+		if(GraphEditor->GetBoundsForSelectedNodes(Bounds, 50.f))
+		{
+			CommentLocation = Bounds.GetTopLeft();
+			CommentSize = Bounds.GetSize();
+		}
+	}
+
 	const FScopedTransaction Transaction(LOCTEXT("GraphEd_CreateComment", "Create Comment"));
 
 	Controller->OpenUndoBracket(TEXT("Create Comment"));
 	URigVMCommentNode* CommentModelNode = Controller->AddCommentNode(
-		TEXT("Comment"), FDeprecateSlateVector2D(Location), FVector2D(400.f, 100.f),
+		TEXT("Comment"), CommentLocation, CommentSize,
 		GetDefault<UGraphEditorSettings>()->DefaultCommentNodeTitleColor, FString(), true, true);
 	if(CommentModelNode && bSelectNewNode)
 	{
