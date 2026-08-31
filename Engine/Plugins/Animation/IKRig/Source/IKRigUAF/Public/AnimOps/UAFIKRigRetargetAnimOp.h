@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BindableValue/UAFBindableTypes.h"
+#include "StructUtils/PropertyBag.h"
 #include "UAF/AnimOps/UAFRetargetMethodDesc.h"
 #include "UAF/Attributes/NamedSetSchema.h"
 #include "UAF/Attributes/TypedSetSchema.h"
@@ -21,6 +23,8 @@ struct FReferenceSkeleton;
 
 namespace UE::UAF
 {
+	class FUAFAnimGraphUpdateContext;
+
 	/**
 	 * FUAFIKRigRetargetAnimOp
 	 *
@@ -41,7 +45,7 @@ namespace UE::UAF
 		UAF_DECLARE_ANIMOP(FUAFIKRigRetargetAnimOp)
 
 		UE_API FUAFIKRigRetargetAnimOp();
-		UE_API FUAFIKRigRetargetAnimOp(const FReferencePose* const* InSourceRefPose, const UIKRetargeter* InRetargeter);
+		UE_API FUAFIKRigRetargetAnimOp(const FReferencePose* const* InSourceRefPose, UIKRetargeter* InRetargeter);
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
@@ -84,7 +88,7 @@ namespace UE::UAF
 		// before evaluation. Evaluation only reads through it.
 		const FReferencePose* const* SourceRefPosePtr = nullptr;
 
-		TStrongObjectPtr<const UIKRetargeter> Retargeter;
+		TStrongObjectPtr<UIKRetargeter> Retargeter;
 
 		FIKRetargetProcessor Processor;
 		FRetargetProfile Profile;
@@ -104,6 +108,12 @@ namespace UE::UAF
 
 		// Curve values handed to the processor each evaluation (override-bound curves)
 		TMap<FName, float> InputCurveValues;
+
+		// Variable values in the retargeter asset's bag layout, seeded by InitRuntimeVariables and
+		// refreshed every PreUpdate by EvaluateVariableBindings (game thread) before evaluation.
+		FInstancedPropertyBag RuntimeVariables;
+
+		friend struct FUAFIKRigRetargetMethodDesc;
 	};
 
 	/**
@@ -111,7 +121,6 @@ namespace UE::UAF
 	 *
 	 * Retargets a pose using an IK Retargeter asset.
 	 *
-	 * TODO: Runtime variables (UIKRetargeter::GetVariables) are not bound yet, ops run unbound.
 	 * TODO: RunRetargeter returns bones only, so IKRig curve-remap settings are not applied;
 	 * curves are copied through by name instead.
 	 * TODO: The value evaluator exposes no delta time, so temporal ops (speed planting, filtered
@@ -122,13 +131,50 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		// The IK Retargeter asset to retarget with. Soft so graphs never force-load it,
-		// CreateOp resolves it on the game thread.
-		UPROPERTY(EditAnywhere, Category = Retarget, meta = (AllowedClasses = "/Script/IKRig.IKRetargeter"))
-		TSoftObjectPtr<UObject> IKRetargeter;
+		// The IK Retargeter asset to retarget with.
 
+		UPROPERTY(EditAnywhere, Category = Retarget)
+		FBindableObject IKRetargeter;
+
+		// One bindable property per variable in the retargeter asset. Values can be edited
+		// directly or bound to graph variables.
+		UPROPERTY(EditAnywhere, Category = Retarget, meta = (FixedLayout))
+		FInstancedPropertyBag VariableBindings;
+
+		UE_API FUAFIKRigRetargetMethodDesc();
+
+		// FUAFRetargetMethodDesc impl
 		UE_API virtual TUniquePtr<FUAFAnimOp> CreateOp(const FReferencePose* const* InSourceRefPose) const override;
+		UE_API virtual void EvaluateVariableBindings(const FUAFAnimGraphUpdateContext& InContext, FUAFAnimOp* InOp) const override;
+
+#if WITH_EDITORONLY_DATA
+		// Rebuilds VariableBindings from the assigned retargeter's variables, preserving existing
+		// bindings and edited values for variables that still exist
+		UE_API void RefreshVariableBindings();
+
+		// StructOps API
+		void PostSerialize(const FArchive& Ar);
+		bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+#endif
+
+	private:
+		// Initializes runtime variable bag from its retargeter and bakes the node's
+		// edited constants over the asset values. Runs at op creation and again whenever a
+		// bound retargeter swaps the asset.
+		void InitRuntimeVariables(FUAFIKRigRetargetAnimOp& InOp) const;
 	};
 }
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<UE::UAF::FUAFIKRigRetargetMethodDesc> : TStructOpsTypeTraitsBase2<UE::UAF::FUAFIKRigRetargetMethodDesc>
+{
+	enum
+	{
+		WithPostSerialize = true,
+		WithImportTextItem = true,
+	};
+};
+#endif
 
 #undef UE_API

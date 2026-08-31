@@ -156,11 +156,13 @@ private:
 	// Same sanctioning rationale as WriteInputVariable.
 	UAF_API EPropertyBagResult SetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const;
 
-	// True if the reference names a variable in its provider asset's compiled Input bag
+	// True if the reference names a variable in the provider asset's own Input bag
+	// or in the one collected from its referenced assets
 	static bool IsInputDomainVariable(const FAnimNextVariableReference& InVariable);
 
-	// Qualifies a name-only reference against the root context's registered Input
-	// providers; qualified references pass through unchanged
+	// References that already resolve pass through unchanged. Name-only and stale
+	// references (e.g. picked before a system asset swap) get requalified by name
+	// against the registered Input providers.
 	FAnimNextVariableReference ResolveNameOnlyInputVariable(const FAnimNextVariableReference& InVariable) const;
 
 	// Total count of all variables

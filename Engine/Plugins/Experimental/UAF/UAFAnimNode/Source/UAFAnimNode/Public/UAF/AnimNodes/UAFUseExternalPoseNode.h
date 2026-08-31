@@ -109,12 +109,15 @@ private:
 	/** The retarget method op created from the desc, nullptr means plain remapping. */
 	TUniquePtr<FUAFAnimOp> RetargetMethodOp;
 
+	/**
+	 * The authored node desc, outlives this instance per the FUAFAnimNodeDesc contract.
+	 * PreUpdate reads the input pose and the retarget method through it.
+	 */
+	const FUAFUseExternalPoseNodeDesc* NodeDesc = nullptr;
+
 	/** Op chain storage when a retarget op is chained. */
 	TArray<FUAFAnimOp*, TInlineAllocator<2>> PostAnimOps;
 	FUAFAnimOpArrayView PostAnimOpsView;
-
-	/** Variable reference to read from. */
-	FAnimNextVariableReference VariableReference;
 };
 
 } // namespace UE::UAF

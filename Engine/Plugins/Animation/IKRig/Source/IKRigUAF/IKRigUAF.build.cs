@@ -24,6 +24,18 @@ namespace UnrealBuildTool.Rules
 					"IKRig"
 				}
 			);
+
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"PropertyEditor",
+						"Slate",
+						"SlateCore"
+					}
+				);
+			}
 		}
 	}
 }

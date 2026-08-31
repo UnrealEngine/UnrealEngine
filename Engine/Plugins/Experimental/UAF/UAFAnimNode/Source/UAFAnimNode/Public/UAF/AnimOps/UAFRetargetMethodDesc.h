@@ -9,6 +9,8 @@
 
 namespace UE::UAF
 {
+	class FUAFAnimGraphUpdateContext;
+
 	template <typename AllocatorType, typename SetAllocator>
 	struct TReferencePose;
 	using FReferencePose = TReferencePose<FDefaultAllocator, FDefaultSetAllocator>;
@@ -38,5 +40,12 @@ namespace UE::UAF
 		{
 			return nullptr;
 		}
+
+		/**
+		 * Resolves the method's variable bindings against the graph's variables and writes them into
+		 * the op's runtime variable storage. Called by the owning node every PreUpdate because variable
+		 * access is only available during the update phase.
+		 */
+		virtual void EvaluateVariableBindings(const FUAFAnimGraphUpdateContext& InContext, FUAFAnimOp* InOp) const {}
 	};
 }

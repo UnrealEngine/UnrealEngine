@@ -4,9 +4,12 @@
 
 #include "Animation/Skeleton.h"
 #include "AnimationRuntime.h"
+#include "CoreGlobals.h"
 #include "Engine/SkeletalMesh.h"
+#include "EngineLogs.h"
 #include "ReferencePose.h"
 #include "Retargeter/IKRetargeter.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
@@ -39,6 +42,102 @@ namespace UE::UAF
 				}
 			}
 		}
+
+		const FName ConstantValueName = FName("ConstantValue");
+
+		const FPropertyBagPropertyDesc* FindVariableDesc(const FInstancedPropertyBag& InBag, FName InVariableName)
+		{
+			const FPropertyBagPropertyDesc* VariableDesc = InBag.FindPropertyDescByName(InVariableName);
+			return VariableDesc != nullptr && VariableDesc->CachedProperty != nullptr ? VariableDesc : nullptr;
+		}
+
+		const FProperty* FindConstantProperty(const UObject* InBindableType)
+		{
+			const UScriptStruct* BindableStruct = Cast<UScriptStruct>(InBindableType);
+			return BindableStruct != nullptr ? BindableStruct->FindPropertyByName(ConstantValueName) : nullptr;
+		}
+
+		void WriteVariableValue(const FProperty* InVariableProperty, void* InVariableValue, const FProperty* InSourceProperty, const void* InSourceValue)
+		{
+			if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InVariableProperty))
+			{
+				if (const FBoolProperty* SourceBoolProperty = CastField<FBoolProperty>(InSourceProperty))
+				{
+					BoolProperty->SetPropertyValue(InVariableValue, SourceBoolProperty->GetPropertyValue(InSourceValue));
+				}
+			}
+			else if (InVariableProperty->SameType(InSourceProperty))
+			{
+				InVariableProperty->CopyCompleteValue(InVariableValue, InSourceValue);
+			}
+			else if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(InVariableProperty))
+			{
+				const FNumericProperty* SourceNumericProperty = CastField<FNumericProperty>(InSourceProperty);
+				if (SourceNumericProperty != nullptr && NumericProperty->IsFloatingPoint() && SourceNumericProperty->IsFloatingPoint())
+				{
+					NumericProperty->SetFloatingPointPropertyValue(InVariableValue, SourceNumericProperty->GetFloatingPointPropertyValue(InSourceValue));
+				}
+				else if (SourceNumericProperty != nullptr && NumericProperty->IsInteger() && SourceNumericProperty->IsInteger())
+				{
+					NumericProperty->SetIntPropertyValue(InVariableValue, SourceNumericProperty->GetSignedIntPropertyValue(InSourceValue));
+				}
+			}
+		}
+
+		using FResolveWriteFun = void (*)(const FBindableValueBase& InBinding, FUAFAssetInstance* InVariablesOwner, const FProperty* InSourceProperty, const FProperty* InVariableProperty, uint8* InVariableValue);
+
+		template<typename BindableType, typename ValueType>
+		void ResolveWriteTyped(const FBindableValueBase& InBinding, FUAFAssetInstance* InVariablesOwner, const FProperty* InSourceProperty, const FProperty* InVariableProperty, uint8* InVariableValue)
+		{
+			const ValueType Value = static_cast<const BindableType&>(InBinding).GetValue(InVariablesOwner);
+			WriteVariableValue(InVariableProperty, InVariableValue, InSourceProperty, &Value);
+		}
+
+		const TMap<UScriptStruct*, FResolveWriteFun>& GetResolveWriteFunctions()
+		{
+			static const TMap<UScriptStruct*, FResolveWriteFun> ResolveWriteFunctions = []()
+			{
+				TMap<UScriptStruct*, FResolveWriteFun> Map;
+				Map.Add(FBindableBool::StaticStruct(), &ResolveWriteTyped<FBindableBool, bool>);
+				Map.Add(FBindableFloat::StaticStruct(), &ResolveWriteTyped<FBindableFloat, float>);
+				Map.Add(FBindableDouble::StaticStruct(), &ResolveWriteTyped<FBindableDouble, double>);
+				Map.Add(FBindableInt32::StaticStruct(), &ResolveWriteTyped<FBindableInt32, int32>);
+				Map.Add(FBindableInt64::StaticStruct(), &ResolveWriteTyped<FBindableInt64, int64>);
+				Map.Add(FBindableByte::StaticStruct(), &ResolveWriteTyped<FBindableByte, uint8>);
+				Map.Add(FBindableName::StaticStruct(), &ResolveWriteTyped<FBindableName, FName>);
+				Map.Add(FBindableVector::StaticStruct(), &ResolveWriteTyped<FBindableVector, FVector>);
+				Map.Add(FBindableQuat::StaticStruct(), &ResolveWriteTyped<FBindableQuat, FQuat>);
+				Map.Add(FBindableTransform::StaticStruct(), &ResolveWriteTyped<FBindableTransform, FTransform>);
+				return Map;
+			}();
+			return ResolveWriteFunctions;
+		}
+
+#if WITH_EDITORONLY_DATA
+		// Maps a retargeter variable to its bindable wrapper type, null when unsupported
+		UScriptStruct* FindBindableType(const FPropertyBagPropertyDesc& InVariableDesc)
+		{
+			switch (InVariableDesc.ValueType)
+			{
+			case EPropertyBagPropertyType::Bool:	return FBindableBool::StaticStruct();
+			case EPropertyBagPropertyType::Float:	return FBindableFloat::StaticStruct();
+			case EPropertyBagPropertyType::Double:	return FBindableDouble::StaticStruct();
+			case EPropertyBagPropertyType::Int32:	return FBindableInt32::StaticStruct();
+			case EPropertyBagPropertyType::Int64:	return FBindableInt64::StaticStruct();
+			case EPropertyBagPropertyType::Byte:	return FBindableByte::StaticStruct();
+			case EPropertyBagPropertyType::Name:	return FBindableName::StaticStruct();
+			case EPropertyBagPropertyType::Struct:
+				if (InVariableDesc.ValueTypeObject == TBaseStructure<FVector>::Get())		return FBindableVector::StaticStruct();
+				if (InVariableDesc.ValueTypeObject == TBaseStructure<FQuat>::Get())			return FBindableQuat::StaticStruct();
+				if (InVariableDesc.ValueTypeObject == TBaseStructure<FTransform>::Get())	return FBindableTransform::StaticStruct();
+				break;
+			default:
+				break;
+			}
+
+			return nullptr;
+		}
+#endif
 	}
 
 	FUAFIKRigRetargetAnimOp::FUAFIKRigRetargetAnimOp()
@@ -46,7 +145,7 @@ namespace UE::UAF
 	{
 	}
 
-	FUAFIKRigRetargetAnimOp::FUAFIKRigRetargetAnimOp(const FReferencePose* const* InSourceRefPose, const UIKRetargeter* InRetargeter)
+	FUAFIKRigRetargetAnimOp::FUAFIKRigRetargetAnimOp(const FReferencePose* const* InSourceRefPose, UIKRetargeter* InRetargeter)
 		: FUAFAnimOp(1, 1)
 		, SourceRefPosePtr(InSourceRefPose)
 		, Retargeter(InRetargeter)
@@ -225,6 +324,13 @@ namespace UE::UAF
 
 		if (SourceRefSkeleton == nullptr || TargetMesh == nullptr || Retargeter == nullptr)
 		{
+			if (Retargeter != nullptr && SourceRefSkeleton == nullptr)
+			{
+				UE_CALL_ONCE([]
+				{
+					UE_LOGF(LogAnimation, Warning, "IK Rig Retarget: no source bind pose available on the input pose, passing through unretargeted. The value-bundle input path does not carry a source skeleton yet.");
+				});
+			}
 			return;
 		}
 
@@ -282,6 +388,7 @@ namespace UE::UAF
 		RunParams.SourceGlobalPose = &SourceGlobalPose;
 		RunParams.Profile = &Profile;
 		RunParams.OverrideSetsToApply = Retargeter->GetOverrideSetsToApply();
+		RunParams.Variables = RuntimeVariables.GetPropertyBagStruct() != nullptr ? &RuntimeVariables : nullptr;
 		RunParams.BoundCurveValues = &InputCurveValues;
 		RunParams.DeltaTime = 0.0f;
 		RunParams.LOD = Evaluator.GetCurrentLOD();
@@ -319,17 +426,214 @@ namespace UE::UAF
 		*InputRef = FPoseValueBundleCoWRef::MakeFrom(MoveTemp(OutputBundle));
 	}
 
+	FUAFIKRigRetargetMethodDesc::FUAFIKRigRetargetMethodDesc()
+	{
+		// Restrict the object picker and the variable picker to IK Retargeter assets
+		IKRetargeter.SetObjectClass(UIKRetargeter::StaticClass());
+	}
+
+	void FUAFIKRigRetargetMethodDesc::EvaluateVariableBindings(const FUAFAnimGraphUpdateContext& InContext, FUAFAnimOp* InOp) const
+	{
+		using namespace IKRigRetargetAnimOp::Private;
+
+		// The node only hands back the op this desc created in CreateOp
+		check(InOp != nullptr && InOp->GetStruct() == FUAFIKRigRetargetAnimOp::StaticStruct());
+		FUAFIKRigRetargetAnimOp* Op = static_cast<FUAFIKRigRetargetAnimOp*>(InOp);
+
+		FUAFAssetInstance* VariablesOwner = InContext.GetVariablesOwner();
+
+		// A variable-bound retargeter asset can change at runtime. The processor reinitializes
+		// itself on the change, the asset pointer and version are part of its identity.
+		if (UIKRetargeter* ResolvedRetargeter = IKRetargeter.GetValue<UIKRetargeter>(VariablesOwner))
+		{
+			if (Op->Retargeter.Get() != ResolvedRetargeter)
+			{
+				Op->Retargeter.Reset(ResolvedRetargeter);
+				InitRuntimeVariables(*Op);
+			}
+		}
+		else if (IKRetargeter.HasBinding())
+		{
+			UE_CALL_ONCE([this]
+			{
+				UE_LOGF(LogAnimation, Warning, "IK Rig Retarget: bound IKRetargeter variable '%ls' did not resolve, the pose passes through unretargeted",
+					*IKRetargeter.GetBinding()->SourceVariable.GetName().ToString());
+			});
+		}
+
+		if (VariableBindings.GetPropertyBagStruct() == nullptr || Op->RuntimeVariables.GetPropertyBagStruct() == nullptr)
+		{
+			return;
+		}
+
+		FStructView VariablesView = Op->RuntimeVariables.GetMutableValue();
+
+		for (const FPropertyBagPropertyDesc& BindingDesc : VariableBindings.GetPropertyBagStruct()->GetPropertyDescs())
+		{
+			const TValueOrError<FBindableValueBase*, EPropertyBagResult> Binding = VariableBindings.GetValueStruct<FBindableValueBase>(BindingDesc);
+			if (!Binding.HasValue() || !Binding.GetValue()->HasBinding())
+			{
+				// Constants are baked into the op's bag in CreateOp, only bound values refresh per frame
+				continue;
+			}
+
+			const FPropertyBagPropertyDesc* VariableDesc = FindVariableDesc(Op->RuntimeVariables, BindingDesc.Name);
+			const FProperty* ConstantProperty = FindConstantProperty(BindingDesc.ValueTypeObject);
+			if (VariableDesc == nullptr || ConstantProperty == nullptr)
+			{
+				continue;
+			}
+
+			if (const FResolveWriteFun* ResolveWrite = GetResolveWriteFunctions().Find(Cast<UScriptStruct>(BindingDesc.ValueTypeObject)))
+			{
+				uint8* VariableValue = VariablesView.GetMemory() + VariableDesc->CachedProperty->GetOffset_ForInternal();
+				(*ResolveWrite)(*Binding.GetValue(), VariablesOwner, ConstantProperty, VariableDesc->CachedProperty, VariableValue);
+			}
+		}
+	}
+
 	TUniquePtr<FUAFAnimOp> FUAFIKRigRetargetMethodDesc::CreateOp(const FReferencePose* const* InSourceRefPose) const
 	{
-		// CreateOp runs on the game thread, resolve the asset here so the op never loads on an
-		// evaluation thread. Returns null — and therefore plain remapping — when the asset is
-		// unset, fails to load, or is not an IK Retargeter.
-		const UIKRetargeter* ResolvedRetargeter = IKRetargeter.IsNull() ? nullptr : Cast<UIKRetargeter>(IKRetargeter.LoadSynchronous());
-		if (ResolvedRetargeter == nullptr)
+		// CreateOp runs on the game thread, so the op never resolves assets on an evaluation
+		// thread. Returns null, and therefore plain remapping, when no retargeter is set.
+		UIKRetargeter* ResolvedRetargeter = IKRetargeter.GetValue<UIKRetargeter>(nullptr);
+		if (ResolvedRetargeter == nullptr && !IKRetargeter.HasBinding())
 		{
 			return nullptr;
 		}
 
-		return MakeUnique<FUAFIKRigRetargetAnimOp>(InSourceRefPose, ResolvedRetargeter);
+		TUniquePtr<FUAFIKRigRetargetAnimOp> Op = MakeUnique<FUAFIKRigRetargetAnimOp>(InSourceRefPose, ResolvedRetargeter);
+		InitRuntimeVariables(*Op);
+		return Op;
 	}
+
+	void FUAFIKRigRetargetMethodDesc::InitRuntimeVariables(FUAFIKRigRetargetAnimOp& InOp) const
+	{
+		using namespace IKRigRetargetAnimOp::Private;
+
+		// No asset yet (bound retargeter that has not resolved), nothing to expose
+		if (!InOp.Retargeter.IsValid())
+		{
+			InOp.RuntimeVariables.Reset();
+			return;
+		}
+
+		// Copy the asset's variables (layout and current values), then bake the constants edited
+		// on the node over them. Bound values refresh per frame in EvaluateVariableBindings.
+		InOp.RuntimeVariables = InOp.Retargeter->GetVariables().Bag;
+		const UPropertyBag* BindingsStruct = VariableBindings.GetPropertyBagStruct();
+		if (BindingsStruct != nullptr && InOp.RuntimeVariables.GetPropertyBagStruct() != nullptr)
+		{
+			FStructView VariablesView = InOp.RuntimeVariables.GetMutableValue();
+
+			for (const FPropertyBagPropertyDesc& BindingDesc : BindingsStruct->GetPropertyDescs())
+			{
+				const FPropertyBagPropertyDesc* VariableDesc = FindVariableDesc(InOp.RuntimeVariables, BindingDesc.Name);
+				const TValueOrError<FBindableValueBase*, EPropertyBagResult> Binding = VariableBindings.GetValueStruct<FBindableValueBase>(BindingDesc);
+				const FProperty* ConstantProperty = FindConstantProperty(BindingDesc.ValueTypeObject);
+				if (VariableDesc == nullptr || !Binding.HasValue() || ConstantProperty == nullptr)
+				{
+					continue;
+				}
+
+				const uint8* ConstantValue = reinterpret_cast<const uint8*>(Binding.GetValue()) + ConstantProperty->GetOffset_ForInternal();
+				uint8* VariableValue = VariablesView.GetMemory() + VariableDesc->CachedProperty->GetOffset_ForInternal();
+				WriteVariableValue(VariableDesc->CachedProperty, VariableValue, ConstantProperty, ConstantValue);
+			}
+		}
+	}
+
+#if WITH_EDITORONLY_DATA
+	void FUAFIKRigRetargetMethodDesc::RefreshVariableBindings()
+	{
+		using namespace IKRigRetargetAnimOp::Private;
+
+		// Creates new UPropertyBag layouts, keep bag creation on the game thread
+		ensureMsgf(IsInGameThread(), TEXT("RefreshVariableBindings must run on the game thread"));
+
+		// The editor refreshes from the constant. A purely variable-bound retargeter has no known
+		// asset at edit time, so its variable bindings stay empty until a constant is set
+		UIKRetargeter* Asset = Cast<UIKRetargeter>(IKRetargeter.GetConstantValue());
+		if (Asset != nullptr && Asset->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+		{
+			// Mid-load the asset's variables are not serialized yet. Keep the saved bindings,
+			// they were rebuilt against this same asset when the node was saved.
+			return;
+		}
+
+		const UPropertyBag* AssetBagStruct = Asset != nullptr ? Asset->GetVariables().Bag.GetPropertyBagStruct() : nullptr;
+		if (AssetBagStruct == nullptr)
+		{
+			VariableBindings.Reset();
+			return;
+		}
+
+		// Remember which variables already exist so their bindings and edited values survive
+		TMap<FName, const UObject*> ExistingVariables;
+		if (const UPropertyBag* OldBindingsStruct = VariableBindings.GetPropertyBagStruct())
+		{
+			for (const FPropertyBagPropertyDesc& OldDesc : OldBindingsStruct->GetPropertyDescs())
+			{
+				ExistingVariables.Add(OldDesc.Name, OldDesc.ValueTypeObject);
+			}
+		}
+
+		TArray<FPropertyBagPropertyDesc> NewProperties;
+		for (const FPropertyBagPropertyDesc& VariableDesc : AssetBagStruct->GetPropertyDescs())
+		{
+			if (UScriptStruct* BindableType = FindBindableType(VariableDesc))
+			{
+				NewProperties.Add(FPropertyBagPropertyDesc(FInstancedPropertyBag::SanitizePropertyName(VariableDesc.Name), EPropertyBagPropertyType::Struct, BindableType));
+			}
+		}
+
+		FInstancedPropertyBag NewBindings;
+		NewBindings.AddProperties(NewProperties);
+		VariableBindings.MigrateToNewBagInstance(NewBindings);
+
+		// Initialize the constants of newly added variables with the asset's current values
+		const FInstancedPropertyBag& AssetBag = Asset->GetVariables().Bag;
+		FStructView BindingsView = VariableBindings.GetMutableValue();
+		for (const FPropertyBagPropertyDesc& BindingDesc : VariableBindings.GetPropertyBagStruct()->GetPropertyDescs())
+		{
+			const UObject* const* ExistingType = ExistingVariables.Find(BindingDesc.Name);
+			if (ExistingType != nullptr && *ExistingType == BindingDesc.ValueTypeObject)
+			{
+				continue;
+			}
+
+			const FPropertyBagPropertyDesc* AssetDesc = FindVariableDesc(AssetBag, BindingDesc.Name);
+			const FProperty* ConstantProperty = FindConstantProperty(BindingDesc.ValueTypeObject);
+			if (AssetDesc == nullptr || ConstantProperty == nullptr)
+			{
+				continue;
+			}
+
+			uint8* BindingValue = BindingsView.GetMemory() + BindingDesc.CachedProperty->GetOffset_ForInternal();
+			uint8* ConstantValue = BindingValue + ConstantProperty->GetOffset_ForInternal();
+			const uint8* AssetValue = AssetBag.GetValue().GetMemory() + AssetDesc->CachedProperty->GetOffset_ForInternal();
+			WriteVariableValue(ConstantProperty, ConstantValue, AssetDesc->CachedProperty, AssetValue);
+		}
+	}
+
+	void FUAFIKRigRetargetMethodDesc::PostSerialize(const FArchive& Ar)
+	{
+		if (Ar.IsLoading())
+		{
+			RefreshVariableBindings();
+		}
+	}
+
+	bool FUAFIKRigRetargetMethodDesc::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+	{
+		// Import through the default path (native overrides disabled to avoid recursing back into
+		// this function), then rebuild the bindings for the imported asset
+		const bool bAllowNativeOverride = false;
+		const TCHAR* Result = StaticStruct()->ImportText(Buffer, this, Parent, PortFlags, ErrorText, StaticStruct()->GetName(), bAllowNativeOverride);
+
+		RefreshVariableBindings();
+
+		return Result != nullptr;
+	}
+#endif
 } // namespace UE::UAF
