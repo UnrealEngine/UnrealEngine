@@ -10,6 +10,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/StyleColors.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SThrobber.h"
@@ -130,24 +131,28 @@ void SBuildArtifactContentsViewer::Construct(const FArguments& InArgs)
 
 	OnStartFileDownload = InArgs._OnStartFileDownload;
 
-	// Initialize tab button styles from the docking tab style
+	// Initialize tab button styles. The stock Docking.Tab brushes are transparent
+	// (or match the panel background), which leaves the tabs looking like plain
+	// text; use filled, outlined tab shapes so the boundaries read as clickable.
 	{
 		const FDockTabStyle& DockTabStyle = FCoreStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.Tab");
+		const FVector4 TabCornerRadius(4.0f, 4.0f, 0.0f, 0.0f);
 
 		InactiveTabButtonStyle = FButtonStyle()
-			.SetNormal(DockTabStyle.NormalBrush)
-			.SetHovered(DockTabStyle.HoveredBrush)
-			.SetPressed(DockTabStyle.ForegroundBrush)
+			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Header, TabCornerRadius, FStyleColors::InputOutline, 1.0f))
+			.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Dropdown, TabCornerRadius, FStyleColors::DropdownOutline, 1.0f))
+			.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Hover, TabCornerRadius, FStyleColors::DropdownOutline, 1.0f))
 			.SetNormalForeground(DockTabStyle.NormalForegroundColor)
 			.SetHoveredForeground(DockTabStyle.HoveredForegroundColor)
 			.SetPressedForeground(DockTabStyle.ActiveForegroundColor)
 			.SetNormalPadding(DockTabStyle.TabPadding)
 			.SetPressedPadding(DockTabStyle.TabPadding);
 
+		const FSlateRoundedBoxBrush ActiveTabBrush(FStyleColors::Dropdown, TabCornerRadius, FStyleColors::Primary, 1.0f);
 		ActiveTabButtonStyle = FButtonStyle()
-			.SetNormal(DockTabStyle.ForegroundBrush)
-			.SetHovered(DockTabStyle.ForegroundBrush)
-			.SetPressed(DockTabStyle.ForegroundBrush)
+			.SetNormal(ActiveTabBrush)
+			.SetHovered(ActiveTabBrush)
+			.SetPressed(ActiveTabBrush)
 			.SetNormalForeground(DockTabStyle.ActiveForegroundColor)
 			.SetHoveredForeground(DockTabStyle.ActiveForegroundColor)
 			.SetPressedForeground(DockTabStyle.ActiveForegroundColor)
@@ -482,7 +487,7 @@ void SBuildArtifactContentsViewer::RebuildTabBar()
 			[
 				SNew(SBox)
 				.HeightOverride(2.f)
-				.Visibility(bIsActive ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed)
+				.Visibility(bIsActive ? EVisibility::SelfHitTestInvisible : EVisibility::Hidden)
 				[
 					SNew(SBorder)
 					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
