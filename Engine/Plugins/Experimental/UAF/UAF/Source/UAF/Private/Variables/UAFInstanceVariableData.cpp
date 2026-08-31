@@ -510,18 +510,18 @@ bool FUAFInstanceVariableData::IsInputDomainVariable(const FAnimNextVariableRefe
 
 	// Check System input variables
 	const UPropertyBag* InputBagStruct = ProviderAsset->GetInputVariableDefaults().GetPropertyBagStruct();
-	if ( InputBagStruct != nullptr && InputBagStruct->FindPropertyDescByName(InVariable.GetName()) != nullptr)
+	if (InputBagStruct != nullptr && InputBagStruct->FindPropertyDescByName(InVariable.GetName()) != nullptr)
 	{
 		return true;
 	}
-	
-	// Otherwise check all referenced asset their input variables
+
+	// Otherwise check the input variables of referenced assets
 	const UPropertyBag* ReferencedInputBagStruct = ProviderAsset->GetReferencedInputVariableDefaults().GetPropertyBagStruct();
 	if (ReferencedInputBagStruct != nullptr && ReferencedInputBagStruct->FindPropertyDescByName(InVariable.GetName()) != nullptr)
 	{
 		return true;
 	}
-	
+
 	return false;
 }
 
@@ -545,10 +545,9 @@ EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVar
 		}
 	}
 
-	// No context reachable (an instance with no owning module root): the compiled default is still the correct value,
-	// as nothing can have written the variable. IsInputDomainVariable admits both the system and referenced input bags,
-	// so search whichever declares the name (referenced/shared variables live in the referenced bag), and return
-	// PropertyNotFound if the compiled default isn't present rather than asserting.
+	// No module root, so nothing can have written the variable and the compiled default
+	// is the correct value. The variable is declared either in the system's own input bag
+	// or in the referenced providers' bag, check both. Found in neither = stale reference.
 	const UUAFRigVMAsset* ProviderAsset = CastChecked<UUAFRigVMAsset>(InVariable.GetObject());
 
 	const FInstancedPropertyBag* InputDefaults = nullptr;
@@ -608,13 +607,27 @@ FAnimNextVariableReference FUAFInstanceVariableData::ResolveNameOnlyInputVariabl
 {
 	using namespace UE::UAF;
 
-	// Some content references variables by bare name. A provider-less reference can
-	// never resolve through the context, so qualify it against the registered providers
-	if (InVariable.GetObject() != nullptr || InVariable.IsNone() || OwningInstance == nullptr)
+	if (InVariable.IsNone() || OwningInstance == nullptr)
 	{
 		return InVariable;
 	}
 
+	// A reference that already resolves is left untouched. Only references that resolve
+	// nowhere get requalified, so a working reference can never be hijacked by a
+	// same-named variable on another provider.
+	if (InVariable.GetObject() != nullptr && IsInputDomainVariable(InVariable))
+	{
+		return InVariable;
+	}
+
+	FResolvedContainerSlot Slot;
+	if (ResolveContainerSlot(InVariable, Slot))
+	{
+		return InVariable;
+	}
+
+	// The rest are bare names (legacy content) and stale references (e.g. picked before
+	// the system asset was swapped); qualify them by name against the registered providers
 	if (FAnimNextModuleInstance* RootInstance = OwningInstance->GetRootInstance())
 	{
 		if (TSharedPtr<FUAFInputVariableContext> InputContext = RootInstance->GetInputVariableContext())

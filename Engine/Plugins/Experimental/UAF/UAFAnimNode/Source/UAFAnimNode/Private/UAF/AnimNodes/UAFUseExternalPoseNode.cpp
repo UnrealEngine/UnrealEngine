@@ -103,7 +103,7 @@ FUAFUseExternalPoseNode::FUAFUseExternalPoseNode(FUAFAnimGraphUpdateContext& Con
 {
 	InitializeAs<FUAFUseExternalPoseNode>(Context);
 
-	VariableReference = InData.InputPose;
+	NodeDesc = &InData;
 
 	ExternalPoseOp.SetDebugOwner(this);
 
@@ -147,7 +147,29 @@ void FUAFUseExternalPoseNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	SourceRefPose = nullptr;
 
 	FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
-	if (!VariablesOwner || VariableReference.IsNone())
+	if (!VariablesOwner)
+	{
+		return;
+	}
+
+	if (const FUAFRetargetMethodDesc* MethodDesc = NodeDesc->RetargetMethod.GetPtr())
+	{
+		// A variable-bound method may not have resolved at construction, retry creation every
+		// update. Still before this frame's PostUpdate, so SetPostAnimOp inside
+		// ApplyRetargetMethodOp is legal
+		if (!RetargetMethodOp.IsValid())
+		{
+			ApplyRetargetMethodOp(MethodDesc->CreateOp(&SourceRefPose));
+		}
+
+		// Resolve the method's variable bindings, variable access is update-phase only
+		if (RetargetMethodOp.IsValid())
+		{
+			MethodDesc->EvaluateVariableBindings(Context, RetargetMethodOp.Get());
+		}
+	}
+
+	if (NodeDesc->InputPose.IsNone())
 	{
 		return;
 	}
@@ -166,25 +188,20 @@ void FUAFUseExternalPoseNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		}
 	}
 
-	// Read the FUAFValueBundle variable and cache whichever representation is available.
-	// This must happen during PreUpdate because variable access is only available
-	// during the update phase, not during the evaluation phase.
-	VariablesOwner->AccessVariable<FUAFValueBundle>(VariableReference, [this](const FUAFValueBundle& InValueBundle)
+	// Cache the input pose here, variable access is update-phase only.
+	FUAFValueBundle InputBundle;
+	if (VariablesOwner->GetVariable<FUAFValueBundle>(NodeDesc->InputPose, InputBundle) == EPropertyBagResult::Success)
 	{
-		if (const IVirtualValueBundle* Impl = InValueBundle.GetImpl())
+		if (const IVirtualValueBundle* Impl = InputBundle.GetImpl())
 		{
-			// Try the direct FValueBundle path first (new attribute runtime)
-			if (const FValueBundleHeap* ValueBundle = Impl->GetValueBundle())
+			// Prefer the direct FValueBundle path (new attribute runtime), fall back to
+			// the LODPose path (old pose system)
+			const FValueBundleHeap* ValueBundle = Impl->GetValueBundle();
+			if (ValueBundle != nullptr && !ValueBundle->IsEmpty())
 			{
-				if (!ValueBundle->IsEmpty())
-				{
-					ExternalPoseOp.CachedBundle = ValueBundle;
-					return;
-				}
+				ExternalPoseOp.CachedBundle = ValueBundle;
 			}
-
-			// Fall back to the LODPose path (old pose system)
-			if (const FAnimNextGraphLODPose* LODPose = Impl->GetLODPose())
+			else if (const FAnimNextGraphLODPose* LODPose = Impl->GetLODPose())
 			{
 				if (LODPose->LODPose.IsValid())
 				{
@@ -192,7 +209,7 @@ void FUAFUseExternalPoseNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 				}
 			}
 		}
-	});
+	}
 
 	// Retargeting (when enabled) works against the source skeleton's bind pose
 	if (ExternalPoseOp.CachedLODPose != nullptr)
@@ -204,7 +221,7 @@ void FUAFUseExternalPoseNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 #if UAF_TRACE_ENABLED
 FString FUAFUseExternalPoseNode::GetDebugName() const
 {
-	return FString::Printf(TEXT("UseExternalPose: %s"), *VariableReference.GetName().ToString());
+	return FString::Printf(TEXT("UseExternalPose: %s"), *NodeDesc->InputPose.GetName().ToString());
 }
 
 UStruct* FUAFUseExternalPoseNode::GetDebugStruct() const
