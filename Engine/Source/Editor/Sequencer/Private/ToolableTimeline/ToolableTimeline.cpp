@@ -696,11 +696,22 @@ void FToolableTimeline::UnbindCommands()
 void FToolableTimeline::RecacheChannelModels()
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	const bool bRestoreSimpleViewSelection = Sequencer.IsValid()
+	// Sequencer can hold the only copy of the key selection, either because the full view was active
+	// while it was made or because its own selection commands write straight to it, so the reconcile
+	// still has to run when nothing is selected locally
+	const bool bReconcileSimpleViewSelection = Sequencer.IsValid()
 		&& Sequencer->IsSimpleView()
-		&& KeySelection.HasAnySelectedKeys();
+		&& (KeySelection.HasAnySelectedKeys() || Sequencer->GetSelection().KeySelection.Num() > 0);
 
-	KeySelection.ClearSelectedAndHoveredKeys(/*bInSync=*/!bRestoreSimpleViewSelection);
+	// The reconcile needs the selection as it stood before the rebuild, since the rebuilt cache is what
+	// decides which of those keys the simple view still renders
+	TSet<FSequencerSelectedKey> PreviousSelectedKeys;
+	if (bReconcileSimpleViewSelection)
+	{
+		PreviousSelectedKeys = KeySelection.GetSelectedKeys();
+	}
+
+	KeySelection.ClearSelectedAndHoveredKeys(/*bInSync=*/!bReconcileSimpleViewSelection);
 
 	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
 	const bool bKeepActiveTool = ActiveTool.IsValid()
@@ -720,9 +731,9 @@ void FToolableTimeline::RecacheChannelModels()
 
 	TimeSliderController->ReinitializeKeyRenderer(WeakChannelModels);
 
-	if (bRestoreSimpleViewSelection)
+	if (bReconcileSimpleViewSelection)
 	{
-		KeySelection.RefreshSelectedKeysFromCurveEditor();
+		KeySelection.ReconcileSelectedKeys(PreviousSelectedKeys);
 	}
 
 	ChannelModelsChangedEvent.Broadcast(WeakChannelModels);

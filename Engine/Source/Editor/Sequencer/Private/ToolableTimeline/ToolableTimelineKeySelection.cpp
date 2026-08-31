@@ -92,6 +92,42 @@ TSet<FSequencerSelectedKey> BuildSelectedKeysFromCurveEditorSelection(const TMap
 	return OutKeys;
 }
 
+TSet<FSequencerSelectedKey> FilterSelectedKeysToCachedChannels(const FToolableTimeline& InTimeline
+	, const TSet<FSequencerSelectedKey>& InSelectedKeys)
+{
+	if (InSelectedKeys.IsEmpty())
+	{
+		return {};
+	}
+
+	const TSet<TWeakViewModelPtr<FChannelModel>>& WeakChannelModels = InTimeline.GetChannelModels();
+
+	TSet<TSharedPtr<FChannelModel>> CachedChannelModels;
+	CachedChannelModels.Reserve(WeakChannelModels.Num());
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : WeakChannelModels)
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (ChannelModel.IsValid())
+		{
+			CachedChannelModels.Add(ChannelModel);
+		}
+	}
+
+	TSet<FSequencerSelectedKey> OutKeys;
+	OutKeys.Reserve(InSelectedKeys.Num());
+
+	for (const FSequencerSelectedKey& SelectedKey : InSelectedKeys)
+	{
+		if (CachedChannelModels.Contains(SelectedKey.WeakChannel.Pin()))
+		{
+			OutKeys.Add(SelectedKey);
+		}
+	}
+
+	return OutKeys;
+}
+
 bool FToolableTimelineKeySelection::AreSelectedKeySetsEqual(const TSet<FSequencerSelectedKey>& InA, const TSet<FSequencerSelectedKey>& InB)
 {
 	return InA.Num() == InB.Num() && InA.Includes(InB);
@@ -171,6 +207,9 @@ void FToolableTimelineKeySelection::HandleSequencerKeySelectionChanged()
 
 	TGuardValue<bool> Guard(bSyncDisabled, true);
 
+	// The channel cache has not rebuilt for this selection yet, so filtering here would drop the keys
+	// the pending recache is about to bring in. Mirror the whole set and let ReconcileSelectedKeys
+	// filter it once the cache is current
 	const TSet<FSequencerSelectedKey> NewSelectedKeys = BuildSelectedKeysFromSequencer();
 
 	if (AreSelectedKeySetsEqual(NewSelectedKeys, SelectedKeys))
@@ -205,15 +244,15 @@ void FToolableTimelineKeySelection::HandleCurveEditorKeySelectionChanged()
 
 	TGuardValue<bool> Guard(bSyncDisabled, true);
 
-	if (!ApplySelectedKeysFromCurveEditor(BuildSelectedKeysFromCurveEditor()))
+	if (!ApplySelectedKeys(BuildSelectedKeysFromCurveEditor()))
 	{
 		return;
 	}
 
-	SyncKeySelectionToSequencer();
+	ClearSequencerKeySelection();
 }
 
-bool FToolableTimelineKeySelection::ApplySelectedKeysFromCurveEditor(const TSet<FSequencerSelectedKey>& InSelectedKeys)
+bool FToolableTimelineKeySelection::ApplySelectedKeys(const TSet<FSequencerSelectedKey>& InSelectedKeys)
 {
 	const bool bSelectedChanged = !AreSelectedKeySetsEqual(SelectedKeys, InSelectedKeys);
 	const bool bHoveredChanged = !HoveredKeys.IsEmpty();
@@ -246,18 +285,7 @@ TSet<FSequencerSelectedKey> FToolableTimelineKeySelection::BuildSelectedKeysFrom
 	const FKeySelection& SequencerKeySelection = Sequencer->GetSelection().KeySelection;
 
 	OutKeys.Reserve(SequencerKeySelection.Num());
-
-	for (const FKeyHandle KeyHandle : SequencerKeySelection)
-	{
-		if (const TViewModelPtr<FChannelModel> KeyModel = SequencerKeySelection.GetModelForKey(KeyHandle))
-		{
-			FSequencerSelectedKey SelectedKey;
-			SelectedKey.WeakChannel = KeyModel;
-			SelectedKey.Section = KeyModel->GetSection();
-			SelectedKey.KeyHandle = KeyHandle;
-			OutKeys.Add(SelectedKey);
-		}
-	}
+	FSequencerSelectedKey::AppendKeySelection(OutKeys, SequencerKeySelection);
 
 	return OutKeys;
 }
@@ -660,18 +688,46 @@ bool FToolableTimelineKeySelection::SelectKeysUnderMouse(const FMouseInputData& 
 	return SelectKeys(KeysUnderMouse, bInAddToSelection);
 }
 
-bool FToolableTimelineKeySelection::RefreshSelectedKeysFromCurveEditor()
+bool FToolableTimelineKeySelection::ReconcileSelectedKeys(const TSet<FSequencerSelectedKey>& InPreviousSelectedKeys)
 {
 	if (!IsSimpleView())
 	{
 		return false;
 	}
 
-	const TSet<FSequencerSelectedKey> CurveEditorSelectedKeys = BuildSelectedKeysFromCurveEditor();
-	return ApplySelectedKeysFromCurveEditor(CurveEditorSelectedKeys);
+	// Sequencer's selection commands write straight to its global FKeySelection, and its change
+	// broadcast forbids mutating that selection from inside a handler, so the mirrored set can only be
+	// filtered down to the rendered keys and Sequencer's copy only emptied here, against a current cache
+	TSet<FSequencerSelectedKey> ReconciledKeys = FilterSelectedKeysToCachedChannels(Timeline, InPreviousSelectedKeys);
+
+	// Sequencer's key selection is not mirrored while the full view is active, so on the way into simple
+	// view it holds the only copy
+	if (ReconciledKeys.IsEmpty())
+	{
+		ReconciledKeys = FilterSelectedKeysToCachedChannels(Timeline, BuildSelectedKeysFromSequencer());
+	}
+
+	// The Curve Editor keeps its own selection across the rebuild, so it is the last source left
+	const bool bReconciledFromCurveEditor = ReconciledKeys.IsEmpty();
+	if (bReconciledFromCurveEditor)
+	{
+		ReconciledKeys = BuildSelectedKeysFromCurveEditor();
+	}
+
+	const bool bChanged = ApplySelectedKeys(ReconciledKeys);
+
+	ClearSequencerKeySelection();
+
+	// The Curve Editor already holds the keys it sourced, so only push back what it has never seen
+	if (!bReconciledFromCurveEditor)
+	{
+		SyncKeySelectionToCurveEditor();
+	}
+
+	return bChanged;
 }
 
-void FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
+void FToolableTimelineKeySelection::ClearSequencerKeySelection()
 {
 	if (!IsSimpleView())
 	{
@@ -686,7 +742,16 @@ void FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
 		return;
 	}
 
-	FKeySelection& KeySelection = Sequencer->GetSelection().KeySelection;
+	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+
+	// FSequencerCoreSelection::BroadcastSelectionChanged ensures against a selection set changing while
+	// its own event is being delivered, so leave Sequencer's copy alone and let the next recache empty it
+	if (SequencerSelection.IsTriggeringSelectionChangedEvents())
+	{
+		return;
+	}
+
+	FKeySelection& KeySelection = SequencerSelection.KeySelection;
 
 	// Simple view maintains its own cache-driven key selection. Exporting that selection into
 	// Sequencer's global FKeySelection causes SequencerSelection to prune outliner selection down
@@ -695,7 +760,7 @@ void FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
 	// empty here and let simple view + Curve Editor remain the authority for local key selection.
 	if (KeySelection.Num() > 0)
 	{
-		const FSelectionEventSuppressor SuppressEvents(&Sequencer->GetSelection());
+		const FSelectionEventSuppressor SuppressEvents(&SequencerSelection);
 		KeySelection.Empty();
 	}
 }
@@ -781,7 +846,7 @@ void FToolableTimelineKeySelection::SyncSelectionToSequencerAndCurveEditor()
 
 	TGuardValue<bool> Guard(bSyncDisabled, true);
 
-	SyncKeySelectionToSequencer();
+	ClearSequencerKeySelection();
 	SyncKeySelectionToCurveEditor();
 }
 
