@@ -1788,7 +1788,7 @@ bool USkeletalMeshModelingToolsEditorMode::InputKey(FEditorViewportClient* Viewp
 
 void USkeletalMeshModelingToolsEditorMode::OnToolContextRender(IToolsContextRenderAPI* ToolsContextRenderAPI)
 {
-	SelectionManager->DebugRender(ToolsContextRenderAPI);
+	SelectionManager->Render(ToolsContextRenderAPI);
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolContextDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* ToolsContextRenderAPI)

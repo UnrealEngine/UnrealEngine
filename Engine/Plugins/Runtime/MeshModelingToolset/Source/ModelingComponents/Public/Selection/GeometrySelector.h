@@ -9,7 +9,9 @@
 #include "FrameTypes.h"
 #include "InputState.h"
 #include "ToolContextInterfaces.h"
+#include "UObject/ScriptInterface.h"
 
+class IGeometrySelectionVisualizer;
 class IToolsContextRenderAPI;
 class IToolsContextTransactionsAPI;
 
@@ -491,7 +493,8 @@ public:
 	 * @param bTransformToWorld if true each geometric element will be transformed to World space, based on GetLocalToWorldTransform()
 	 * @param Flags determines which pieces of the geometry should be rendered
 	 */
-	virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& ElementsInOut, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) = 0;
+	UE_DEPRECATED(5.9, "No longer part of the IGeometrySelector API; the UGeometrySelectionManager does not call this. Selection display is Selector-owned (see CreateVisualizer and the UpdateVisualizer* methods).")
+	virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& ElementsInOut, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) { }
 
 	/**
 	 * Accumulate all geometric elements (currently 3D triangles, line segments, and points) in the provided ElementsInOut
@@ -502,13 +505,43 @@ public:
 	 * @param bUseGroupTopology if true, attempt to use group topology when populating ElementsInOut
 	 * @param Predicate if true for a given element type and element ID, this element will be collected, otherwise this element will be skipped.
 	 */
+	UE_DEPRECATED(5.9, "No longer used; selection display is Selector-owned (see IGeometrySelector::CreateVisualizer and the UpdateVisualizer* methods).")
 	virtual void AccumulateElementsFromPredicate(
 		FGeometrySelectionElements& ElementsInOut,
 		bool bTransformToWorld,
 		bool bIsForPreview,
 		bool bUseGroupTopology,
 		TFunctionRef<bool(UE::Geometry::EGeometryElementType, UE::Geometry::FGeoSelectionID)> Predicate
-	) = 0;
+	) { }
+
+
+	//
+	// Selection Display
+	//
+
+	/**
+	 * Create the visualizer that presents this Selector's selectables and selections
+	 */
+	virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer)
+	{
+		return TScriptInterface<IGeometrySelectionVisualizer>();
+	}
+
+	/**
+	 * Set the selection the visualizer should visualize
+	 */
+	virtual void UpdateVisualizerSelection(
+		IGeometrySelectionVisualizer* Visualizer,
+		const FGeometrySelection& Selection) { }
+
+	/**
+	 * Set visualizer's hover preview
+	 * @param CurrentSelection the committed selection the hover preview is presented relative to
+	 */
+	virtual void UpdateVisualizerHover(
+		IGeometrySelectionVisualizer* Visualizer,
+		const FGeometrySelection& HoverPreview,
+		const FGeometrySelection& CurrentSelection) { }
 	
 	/**
 	 * Create and initialize a IGeometrySelectionTransformer for the provided Selection.
@@ -532,23 +565,9 @@ public:
 	 */
 	FOnGeometryModified& GetOnGeometryModifed() { return OnGeometryModifed; }
 
-	/**
-	 * The OnSelectableElementsChanged delegate will fire if the set of selectable elements have changed.
-	 * The set of selectable elements is a function of the state of the selection target and the set of
-	 * currently selected elements (the selection 'owned' by this selector).
-	 */
-	UE_EXPERIMENTAL(5.7, "Selectable element invalidation notification is experimental while the API is under active development.")
-	FSimpleMulticastDelegate& GetOnSelectableElementsChanged() { return OnSelectableElementsChanged; }
-
 protected:
 	FOnGeometryModified OnGeometryModifed;
 	void NotifyGeometryModified() { OnGeometryModifed.Broadcast(this); }
-
-	UE_EXPERIMENTAL(5.7, "NotifySelectableElementsChanged is experimental while the API is under active development.")
-	void NotifySelectableElementsChanged() const { OnSelectableElementsChanged.Broadcast(); }
-	
-private:
-	FSimpleMulticastDelegate OnSelectableElementsChanged;
 };
 
 

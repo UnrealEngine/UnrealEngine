@@ -132,9 +132,13 @@ public:
 				"Please use the function of the same name which takes EEnumerateSelectionMapping flags instead")
 	UE_API virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, bool bIsForPreview) override;
 
-	/** Prefer AccumulateSelectionElements with Flags parameter. */
+	// still implemented so the UpdateVisualizer* methods below can build their elements through it,
+	// and so Selectors that remap IDs for display keep a single place to do so
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_API virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) override;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
+	UE_DEPRECATED(5.9, "No longer used; selection display is Selector-defined (see IGeometrySelector::CreateVisualizer and the UpdateVisualizer* methods).")
 	UE_API virtual void AccumulateElementsFromPredicate(
 		FGeometrySelectionElements& Elements,
 		bool bTransformToWorld,
@@ -142,6 +146,22 @@ public:
 		bool bUseGroupTopology,
 		TFunctionRef<bool(UE::Geometry::EGeometryElementType, UE::Geometry::FGeoSelectionID)> Predicate
 	) override;
+
+
+	//
+	// Selection Display
+	//
+
+	UE_API virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer) override;
+
+	UE_API virtual void UpdateVisualizerSelection(
+		IGeometrySelectionVisualizer* Visualizer,
+		const FGeometrySelection& Selection) override;
+
+	UE_API virtual void UpdateVisualizerHover(
+		IGeometrySelectionVisualizer* Visualizer,
+		const FGeometrySelection& HoverPreview,
+		const FGeometrySelection& CurrentSelection) override;
 
 	/**
 	 * UpdateAfterGeometryEdit should be called after editing the UDynamicMesh owned by the Selector (TargetMesh). 

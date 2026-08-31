@@ -158,12 +158,12 @@ namespace ToolSetupUtil
 	  *  the material will have translucent blend mode, which can interact poorly with overlapping translucent
 	  *  objects, so use the other overload if you do not need opacity control.
 	 */
-	MODELINGCOMPONENTS_API UMaterialInstanceDynamic* GetCustomTwoSidedDepthOffsetMaterial(UInteractiveToolManager* ToolManager, const FLinearColor& Color, float DepthBias, float Opacity);
+	MODELINGCOMPONENTS_API UMaterialInstanceDynamic* GetCustomTwoSidedDepthOffsetMaterial(UObject* Outer, const FLinearColor& Color, float DepthBias, float Opacity);
 
 	/**
 	 * @return Simple two-sided material with configurable depth bias and color. The material will have opaque blend mode.
 	 */
-	MODELINGCOMPONENTS_API UMaterialInstanceDynamic* GetCustomTwoSidedDepthOffsetMaterial(UInteractiveToolManager* ToolManager, const FLinearColor& Color, float DepthBias);
+	MODELINGCOMPONENTS_API UMaterialInstanceDynamic* GetCustomTwoSidedDepthOffsetMaterial(UObject* Outer, const FLinearColor& Color, float DepthBias);
 
 	/**
 	 * @return Material used when editing AVolume objects using our tools.
