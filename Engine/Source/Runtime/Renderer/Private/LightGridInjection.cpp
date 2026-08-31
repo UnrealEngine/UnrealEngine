@@ -1931,7 +1931,17 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		FLightGrid ParentLightGrid;
 		uint32 ParentLightGridFactor = 1;
 
-		if(CVarLightCullingTwoLevel.GetValueOnRenderThread() && (int32)ForwardLightUniformParameters->NumLocalLights > CVarLightCullingTwoLevelThreshold.GetValueOnRenderThread())
+		bool bUseTwoLevel = CVarLightCullingTwoLevel.GetValueOnRenderThread() && (int32)ForwardLightUniformParameters->NumLocalLights > CVarLightCullingTwoLevelThreshold.GetValueOnRenderThread();
+
+		if (View.bIsSinglePassStereo)
+		{
+			// TODO: Make logic below compatible with stereo
+			// - Parent grid is not taking ViewGridCellOffset into account
+			// - Secondary view coarse pass writes into the primary's fine-grid buffer since it reuses the resources
+			bUseTwoLevel = false;
+		}
+
+		if(bUseTwoLevel)
 		{
 			ParentLightGridFactor = (uint32)FMath::Pow(2.0f, FMath::Clamp(CVarLightCullingTwoLevelExponent.GetValueOnRenderThread(), 1, 4));
 
