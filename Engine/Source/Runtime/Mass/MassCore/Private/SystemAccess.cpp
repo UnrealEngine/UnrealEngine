@@ -102,7 +102,7 @@ bool FSystemAccess::CacheSystem(const uint32 SystemIndex)
 		// a legitimate answer the caller is expected to handle.
 		if (const UScriptStruct* SystemStruct = FMassSystemBitSet::GetTypeAtIndex(SystemIndex))
 		{
-			const UClass* SubsystemClass = EntityManager->GetTypeManager().GetSystemToSubsystemMap().FindRef(SystemStruct);
+			const UClass* SubsystemClass = EntityManager->GetTypeManager().FindSubsystemForSystemStruct(SystemStruct);
 			UE::Mass::ErrorReporting::GetOutputDevice().Logf(TEXT("%s "), SubsystemClass ? *SubsystemClass->GetName() : *SystemStruct->GetName());
 		}
 		return false;

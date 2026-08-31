@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "StructUtils/StructTypeBitSet.h"
 #include "Templates/UnrealTypeTraits.h"
+#include "UObject/ObjectKey.h"
 #include "MassSystem.generated.h"
 
 #define UE_API MASSCORE_API
@@ -16,31 +17,61 @@ class UScriptStruct;
 namespace UE::Mass
 {
 	/**
-	 * A static USubsystem-class -> FMassSystem-wrapper-struct association declared via UE_DEFINE_MASS_SUBSYSTEM_WRAPPER.
-	 * The class/struct are stored as function-pointer accessors (&StaticClass / &StaticStruct) rather than resolved
-	 * pointers, so registration is safe at static-init time - the UObjects are resolved later, at drain time.
+	 * A static USubsystem-class -> FMassSystem-wrapper-struct association declared via UE_DEFINE_MASS_SUBSYSTEM_WRAPPER,
+	 * in its resolved form. The macro registers function-pointer accessors (&StaticClass / &StaticStruct) - the only
+	 * thing safe to capture at static-init time - and those pending registrations are resolved into TObjectKeys the
+	 * moment the defining module's UObjects finish registering (see ResolvePendingStaticSubsystemWrappers), so no raw
+	 * code pointer outlives its module. A key that no longer resolves marks a type whose module was unloaded.
 	 */
 	struct FStaticSubsystemWrapperEntry
 	{
-		UClass* (*GetSubsystemClass)() = nullptr;
-		UScriptStruct* (*GetWrapperStruct)() = nullptr;
+		TObjectKey<const UClass> SubsystemClassKey;
+		TObjectKey<const UScriptStruct> WrapperStructKey;
 		bool bGameThreadOnly = true;
 		bool bThreadSafeWrite = false;
 	};
 
 	/**
 	 * Records a static subsystem-class -> wrapper-struct association. Called automatically by
-	 * UE_DEFINE_MASS_SUBSYSTEM_WRAPPER at static-init. The Mass type manager drains these during
-	 * RegisterBuiltInTypes() (at world init, once UObject packages are loaded) so each subsystem resolves to its
-	 * static FMassSystem wrapper instead of a generic one - no per-subsystem OverrideSubsystemTraits<T>() call
-	 * required. Lives in MassCore (not MassTypeManager) so any module that includes a wrapped subsystem header
-	 * can link it, even ones that depend on MassCore but not MassEntity. Idempotent per subsystem class.
+	 * UE_DEFINE_MASS_SUBSYSTEM_WRAPPER at static-init, which runs under the loader lock before the module's own
+	 * UObjects are registered - so only the function-pointer accessors are captured here, and the UObjects are
+	 * resolved later (see ResolvePendingStaticSubsystemWrappers). The Mass type manager drains the resolved entries
+	 * during RegisterBuiltInTypes() so each subsystem resolves to its static FMassSystem wrapper instead of a generic
+	 * one - no per-subsystem OverrideSubsystemTraits<T>() call required. Lives in MassCore (not MassTypeManager) so
+	 * any module that includes a wrapped subsystem header can link it, even ones that depend on MassCore but not
+	 * MassEntity. Idempotent per subsystem class.
 	 */
 	UE_API void RegisterStaticSubsystemWrapper(UClass* (*GetSubsystemClass)(), UScriptStruct* (*GetWrapperStruct)()
 		, const bool bGameThreadOnly, const bool bThreadSafeWrite);
 
-	/** Returns all statically-registered subsystem wrappers, for the Mass type manager to drain. */
+	/**
+	 * MassCore-internal machinery, public only because the callers span MassCore translation units. Resolves
+	 * every pending wrapper registration's function pointers into TObjectKeys, so no thunk outlives its module's
+	 * code. The ledger calls it on every terminal CompiledInUObjectsRegisteredDelegate broadcast
+	 * (ProcessNewlyLoadedUObjects drains ALL pending compiled-in registrations before broadcasting, so every
+	 * pending entry is resolvable there); the other call sites run from engine callbacks and manager
+	 * initialization, never inside a registration broadcast. Registers the system-type unload participant on
+	 * first effective resolution.
+	 */
+	UE_API void ResolvePendingStaticSubsystemWrappers();
+
+	/**
+	 * Returns all statically-registered subsystem wrappers, for the Mass type manager to drain. Resolves pending
+	 * registrations first (covers modules loaded before the ledger existed to observe their registration), so
+	 * game thread only.
+	 */
 	UE_API TConstArrayView<FStaticSubsystemWrapperEntry> GetStaticSubsystemWrappers();
+
+	/**
+	 * MassCore-internal machinery, public only because the callers span MassCore translation units. Registers
+	 * the module-unload participant that, at the TypeInvalidation stage, quarantines the FMassSystemBitSet index
+	 * of every wrapper struct defined by an unloading package and drops the package's entries from the static
+	 * wrapper registry. Process-wide; a no-op once a registration has succeeded, re-attempted after a rejected
+	 * one. Called on first effective wrapper resolution and by the type manager's drain - the latter matters even
+	 * with no static wrappers anywhere, since a declare-only module still populates FMassSystemBitSet through
+	 * requirement resolution.
+	 */
+	UE_API void EnsureSystemTypeUnloadParticipant();
 } // namespace UE::Mass
 
 /**

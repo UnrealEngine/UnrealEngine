@@ -2,11 +2,16 @@
 
 #include "Mass/TypeManager.h"
 #include "Mass/EntityManager.h"
+#include "Mass/ModuleElementLedger.h"
+#include "ModuleElementLedgerImpl.h"
 #include "MassSystem.h"
 #include "Mass/TestableEnsures.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/EntityRelations.h"
+#include "HAL/CriticalSection.h"
 #include "Misc/MTAccessDetector.h"
+#include "Misc/ScopeLock.h"
+#include "UObject/Package.h"
 
 
 namespace UE::Mass
@@ -64,18 +69,69 @@ namespace UE::Mass
 		}
 
 		/**
+		 * Registers the module-unload participant that, at the TypeInvalidation stage, drops static type
+		 * registrations of unloading packages - covering registrants whose RAII handle lives in a static and so
+		 * never runs its destructor in a merged-modules unload. An entry already dead at sweep time is dropped
+		 * too. Same re-attempt semantics as EnsureSystemTypeUnloadParticipant, registered alongside it from
+		 * RegisterBuiltInTypes.
+		 */
+		void EnsureStaticTypeRegistryUnloadParticipant()
+		{
+			// locked check-then-register: keeps the retry-after-rejection semantics without giving up the
+			// exactly-once guarantee a plain magic static had
+			static FCriticalSection LatchCS;
+			static FModuleUnloadParticipantHandle Handle;
+			UE::TScopeLock ScopeLock(LatchCS);
+			// generation-checked, not just IsValid: a handle stranded by a ledger retire/revive cycle stops passing
+			// the currency check, and the re-registration below is what brings the participant back after a revival
+			if (ModuleElementLedger::IsParticipantRegistrationCurrent(Handle))
+			{
+				return;
+			}
+			// once the OnPreExit retirement has landed there is nothing to re-register with: the attempt would only
+			// revive-and-ensure a husk, on every call
+			if (FModuleElementLedger::IsRetiredAtExit())
+			{
+				return;
+			}
+			Handle.Reset();
+			Handle = ModuleElementLedger::RegisterUnloadParticipant(
+				[](const EModuleUnloadStage Stage, const FModuleUnloadContext& Context)
+				{
+					if (Stage != EModuleUnloadStage::TypeInvalidation)
+					{
+						return;
+					}
+
+					FStaticTypeRegistry& Registry = GetStaticTypeRegistry();
+					UE_MT_SCOPED_WRITE_ACCESS(Registry.MTAccessDetector);
+					int32 NumRemoved = 0;
+					for (TMap<TObjectKey<const UStruct>, FStaticTypeEntry>::TIterator It = Registry.Map.CreateIterator(); It; ++It)
+					{
+						const UStruct* Type = It->Key.ResolveObjectPtr();
+						if (Type == nullptr || Context.IsUnloading(Type->GetPackage()->GetFName()))
+						{
+							It.RemoveCurrent();
+							++NumRemoved;
+						}
+					}
+					if (NumRemoved > 0)
+					{
+						UE_LOGF(LogMass, Log, "%s: removed %d static type registration(s) of unloading packages"
+							, __FUNCTION__, NumRemoved);
+					}
+				}
+				, TEXT("MassStaticTypeRegistry"));
+		}
+
+		/**
 		 * Process-global registry of dynamically created FMassSystem wrapper structs, keyed by subsystem class.
-		 * FMassSystemBitSet's index space is process-wide and its FStructTracker references types weakly, while
-		 * requirement bitsets (and the bit indices they hold) routinely outlive a single FTypeManager - a second
-		 * world's entity manager can be mid-tick when the first one is torn down, and processors resolve their
-		 * subsystem requirements only once, at initialization. A collected wrapper would therefore leave a
-		 * permanently dead bitset index behind. To prevent that, wrappers are shared by all FTypeManager instances
-		 * and stay rooted for the lifetime of the process. The registry grows by one entry per distinct UClass
-		 * instance seen without a static FMassSystem wrapper - including reinstanced classes (e.g. Blueprint
-		 * recompiles), whose previous wrappers are abandoned but stay rooted. That growth is accepted: dynamic
-		 * wrappers are a transitional mechanism, and releasing a wrapper is exactly the dead-index scenario this
-		 * registry exists to prevent. Accessed on the game thread only, same as the type registration code that
-		 * reaches it.
+		 * FMassSystemBitSet's index space is process-wide and requirement bitsets routinely outlive a single
+		 * FTypeManager, so a collected wrapper would leave a permanently dead bitset index behind; wrappers are
+		 * therefore shared by all FTypeManager instances and stay rooted for the process lifetime. The registry
+		 * grows by one entry per distinct UClass seen without a static wrapper, reinstanced classes included -
+		 * accepted growth for a transitional mechanism. Game-thread-only access, like the type registration code
+		 * that reaches it.
 		 */
 		TMap<TObjectKey<const UClass>, UScriptStruct*>& GetDynamicSystemWrappers()
 		{
@@ -119,6 +175,11 @@ namespace UE::Mass
 	{
 	}
 
+	FTypeManager::~FTypeManager()
+	{
+		ModuleElementLedger::UnregisterUnloadParticipant(InstanceUnloadParticipantHandle);
+	}
+
 	const UScriptStruct* FTypeManager::GetOrCreateGenericSystemWrapper(TNotNull<const UClass*> SubsystemClass, FSystemTypeTraits& OutSystemTraits)
 	{
 		// Can create a UObject (NewObject/AddToRoot) and mutate the process-global wrapper registry, so it must run
@@ -135,10 +196,8 @@ namespace UE::Mass
 		}
 
 		// Wrappers are shared by all FTypeManager instances and never released - see GetDynamicSystemWrappers.
-		// The static wrapper path (UE_DECLARE_MASS_SUBSYSTEM_WRAPPER) remains the canonical solution; dynamic
-		// wrappers are a transitional mechanism for subsystems that haven't migrated yet.
-		// Note: deliberately not caching a reference into the map across the object-creation calls below - they
-		// go through engine code that could conceivably re-enter the registry and rehash it.
+		// No reference into the map is cached across the object-creation calls below: they go through engine code
+		// that could re-enter the registry and rehash it.
 		UScriptStruct* Wrapper = UE::Mass::Private::GetDynamicSystemWrappers().FindRef(SubsystemClass);
 		if (Wrapper == nullptr)
 		{
@@ -199,14 +258,36 @@ namespace UE::Mass
 			}
 		}
 
+		// The wrapper drain below is what puts this manager's subsystem types into FMassSystemBitSet, so the
+		// participant that invalidates those indices on module unload has to be in place first. Both registrations
+		// are process-wide no-ops after the first manager through here succeeds.
+		UE::Mass::EnsureSystemTypeUnloadParticipant();
+		UE::Mass::Private::EnsureStaticTypeRegistryUnloadParticipant();
+
+		// this manager's own sweep: prunes the per-manager type state at TypeInvalidation
+		if (ModuleElementLedger::IsParticipantRegistrationCurrent(InstanceUnloadParticipantHandle) == false)
+		{
+			InstanceUnloadParticipantHandle.Reset();
+			InstanceUnloadParticipantHandle = ModuleElementLedger::RegisterUnloadParticipant(
+				[this](const EModuleUnloadStage Stage, const FModuleUnloadContext& Context)
+				{
+					if (Stage == EModuleUnloadStage::TypeInvalidation)
+					{
+						OnModulePackagesUnloaded(Context);
+					}
+				}
+				, TEXT("MassTypeManagerInstance"));
+		}
+
 		// Register static subsystem wrappers (declared via UE_DECLARE_MASS_SUBSYSTEM_WRAPPER) with their
 		// explicit FMassSystem wrapper struct, so the subsystem resolves to the static wrapper rather than
 		// a generic one created on the fly - no per-subsystem OverrideSubsystemTraits<T>() call required.
 		for (const UE::Mass::FStaticSubsystemWrapperEntry& Entry : UE::Mass::GetStaticSubsystemWrappers())
 		{
-			UClass* const SubsystemClass = Entry.GetSubsystemClass ? Entry.GetSubsystemClass() : nullptr;
-			UScriptStruct* const WrapperStruct = Entry.GetWrapperStruct ? Entry.GetWrapperStruct() : nullptr;
-			if (ensureMsgf(SubsystemClass && WrapperStruct, TEXT("Static subsystem wrapper registration has null class or wrapper")))
+			const UClass* const SubsystemClass = Entry.SubsystemClassKey.ResolveObjectPtr();
+			const UScriptStruct* const WrapperStruct = Entry.WrapperStructKey.ResolveObjectPtr();
+			if (ensureMsgf(SubsystemClass && WrapperStruct
+				, TEXT("Static subsystem wrapper registration references a stale type - its module was unloaded without a ledger sweep")))
 			{
 				FSystemTypeTraits Traits;
 				Traits.SubsystemClass = SubsystemClass;
@@ -219,6 +300,127 @@ namespace UE::Mass
 
 		OnRegisterBuiltInTypes.Broadcast(*this);
 		bBuiltInTypesRegistered = true;
+	}
+
+	void FTypeManager::OnModulePackagesUnloaded(const UE::Mass::FModuleUnloadContext& Context)
+	{
+		check(IsInGameThread());
+
+		// Shared by both paths below. A key resolving null marks a type that died outside any sweep. A subsystem
+		// entry also dies with its trait payload: the wrapper struct need not live in the key class's package (a
+		// game module can declare the wrapper for an engine subsystem), and this map is the sole class-to-wrapper
+		// source, so a surviving entry with a dying SystemStruct would hand the dangling struct out through
+		// FindSystemStructForSubsystem.
+		const auto ShouldDropEntry = [&Context](const FTypeHandle& TypeHandle, const FTypeInfo& TypeInfo)
+		{
+			const UStruct* Type = TypeHandle.TypeKey.ResolveObjectPtr();
+			if (Type == nullptr || Context.IsUnloading(Type->GetPackage()->GetFName()))
+			{
+				return true;
+			}
+			if (const FSystemTypeTraits* SystemTraits = TypeInfo.GetAsSystemTraits())
+			{
+				return (SystemTraits->SystemStruct && Context.IsUnloading(SystemTraits->SystemStruct->GetPackage()->GetFName()))
+					|| (SystemTraits->SubsystemClass && Context.IsUnloading(SystemTraits->SubsystemClass->GetPackage()->GetFName()));
+			}
+			// Same cross-package hazard as the system traits, scoped to the relation's identity types - the tag
+			// (the key), the fragment, the role elements. The observer-class members are deliberately not tested:
+			// they are optional, weak, and null-guarded at spawn, so a dead observer class degrades that relation's
+			// lifecycle handling rather than dangling - not worth dropping the whole registration over.
+			if (const FRelationTypeTraits* RelationTraits = TypeInfo.GetAsRelationTraits())
+			{
+				if (Context.IsUnloading(RelationTraits->RelationFragmentType->GetPackage()->GetFName()))
+				{
+					return true;
+				}
+				for (const FRoleTraits& Role : RelationTraits->RoleTraits)
+				{
+					if (Role.Element && Context.IsUnloading(Role.Element->GetPackage()->GetFName()))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+
+		int32 NumRemoved = 0;
+		if (Context.bAffectedSetsComplete)
+		{
+			// Element entries are keyed on the struct itself, so the context's affected set removes them
+			// directly. Subsystem and relation entries can hold payload types from packages other than their
+			// key's, so those come from this manager's own partitions. The targeted path forgoes the conservative
+			// scan's collection of element keys that died outside any sweep; those persist until a conservative
+			// pass happens to run.
+			for (const UScriptStruct* ElementStruct : Context.AffectedElementStructs)
+			{
+				const FTypeHandle ElementHandle{ TObjectKey<const UStruct>(ElementStruct) };
+				if (TypeDataMap.Remove(ElementHandle) > 0)
+				{
+					RelationTypes.Remove(ElementHandle);
+					++NumRemoved;
+				}
+			}
+			for (TSet<FTypeHandle>::TIterator It = SubsystemTypes.CreateIterator(); It; ++It)
+			{
+				const FTypeInfo* TypeInfo = TypeDataMap.Find(*It);
+				if (TypeInfo == nullptr || ShouldDropEntry(*It, *TypeInfo))
+				{
+					TypeDataMap.Remove(*It);
+					It.RemoveCurrent();
+					++NumRemoved;
+				}
+			}
+			for (TSet<FTypeHandle>::TIterator It = RelationTypes.CreateIterator(); It; ++It)
+			{
+				const FTypeInfo* TypeInfo = TypeDataMap.Find(*It);
+				if (TypeInfo == nullptr || ShouldDropEntry(*It, *TypeInfo))
+				{
+					TypeDataMap.Remove(*It);
+					It.RemoveCurrent();
+					++NumRemoved;
+				}
+			}
+		}
+		else
+		{
+			// conservative pass: an unseen package or a lost record entry means the sets are missing exactly the
+			// types this sweep is for, so every entry gets the package-name test
+			for (TMap<FTypeHandle, FTypeInfo>::TIterator It = TypeDataMap.CreateIterator(); It; ++It)
+			{
+				if (ShouldDropEntry(It->Key, It->Value))
+				{
+					SubsystemTypes.Remove(It->Key);
+					RelationTypes.Remove(It->Key);
+					It.RemoveCurrent();
+					++NumRemoved;
+				}
+			}
+		}
+
+		// Wrapper -> class translations with either side dying - one entry per wrapped subsystem, so this scan is
+		// small on both paths. The raw pointers in play (the map's class values, the trait payloads above) are
+		// dereferenceable only because of this function's caller contract: it runs during the unload broadcast,
+		// before the engine-side object removal, and it has run for every unload since this manager's first entry
+		// was added - a broadcast this manager missed leaves stale pointers no later sweep can safely inspect.
+		for (TMap<TObjectKey<const UScriptStruct>, const UClass*>::TIterator It = SystemToSubsystemMap.CreateIterator(); It; ++It)
+		{
+			const UScriptStruct* SystemStruct = It->Key.ResolveObjectPtr();
+			// null values cannot enter through FixUpAndRegisterTraits (check'd) but are removable rather than
+			// dereferenced, since the check compiles out in Shipping and Test
+			if (SystemStruct == nullptr || It->Value == nullptr
+				|| Context.IsUnloading(SystemStruct->GetPackage()->GetFName())
+				|| Context.IsUnloading(It->Value->GetPackage()->GetFName()))
+			{
+				It.RemoveCurrent();
+				++NumRemoved;
+			}
+		}
+
+		if (NumRemoved > 0)
+		{
+			UE_LOGF(LogMass, Log, "%s: dropped %d type registration(s) of unloading packages", __FUNCTION__, NumRemoved);
+		}
 	}
 
 	void FTypeManager::FixUpAndRegisterTraits(FTypeHandle TypeHandle, FTypeInfo& TypeInfo)
@@ -235,9 +437,12 @@ namespace UE::Mass
 			}
 			check(SysTraits.SystemStruct);
 			SystemToSubsystemMap.Add(SysTraits.SystemStruct, SysTraits.SubsystemClass);
-			SubsystemToSystemMap.Add(SysTraits.SubsystemClass, SysTraits.SystemStruct);
 
 			SubsystemTypes.Add(TypeHandle);
+		}
+		else if (TypeInfo.Traits.IsType<FRelationTypeTraits>())
+		{
+			RelationTypes.Add(TypeHandle);
 		}
 	}
 
@@ -254,17 +459,10 @@ namespace UE::Mass
 		}
 		else
 		{
-			// We're registering the same type multiple times. There are multiple cases where this can happen:
-			//
-			// * The most common occurrence of this will be with already registered subsystems' subclasses. The
-			//   subclasses can change the data registered on their behalf by the super class, but most of the time that
-			//   won't be necessary. We assume the new data is more up-to-date and overwrite the existing data.
-			//
-			// * A GameFeaturePlugin is activating for a second time (e.g. activate > deactivate > activate). In this
-			//   case we always allow the duplicate registration and overwrite the existing data.
-			//
-			// In theory we should ensure that the new type info matches the old type info (for the second case only),
-			// but FRelationTypeTraits contains a TFunction and does not support operator==.
+			// Re-registration is expected - a subclass overriding data its super registered, or a
+			// GameFeaturePlugin activating a second time - and the new data wins in both cases. Matching new
+			// against old type info is not an option: FRelationTypeTraits holds a TFunction and does not support
+			// operator==.
 
 			bool bWasSubsystem = ExistingData->Traits.IsType<FSystemTypeTraits>();
 			bool bIsSubsystem = TypeInfo.Traits.IsType<FSystemTypeTraits>();
@@ -272,13 +470,10 @@ namespace UE::Mass
 
 			UE_LOGF(LogMass, Verbose, "Re-registering type: %ls", *InType->GetName());
 
-			// The new traits may resolve to a different FMassSystem wrapper than the previous registration
-			// (e.g. a dynamic wrapper getting replaced by the static one). FixUpAndRegisterTraits above already
-			// overwrote SubsystemToSystemMap[SubsystemClass] with the new wrapper, so new requirement resolutions
-			// will use it. The old wrapper's reverse entry in SystemToSubsystemMap is kept on purpose: requirement
-			// bitsets resolved before this re-registration still hold the old wrapper's FMassSystemBitSet index
-			// (processors resolve their subsystem requirements once, at initialization) and rely on that entry to
-			// translate the index back to the subsystem class. The wrapper struct itself stays alive as well - see
+			// The new traits may resolve to a different FMassSystem wrapper (a dynamic wrapper replaced by the
+			// static one). The old wrapper's SystemToSubsystemMap entry is kept: requirement bitsets resolved
+			// before this re-registration still hold its FMassSystemBitSet index and rely on that entry to
+			// translate it back to the subsystem class. The wrapper struct itself stays alive too - see
 			// UE::Mass::Private::GetDynamicSystemWrappers.
 
 			*ExistingData = MoveTemp(TypeInfo);

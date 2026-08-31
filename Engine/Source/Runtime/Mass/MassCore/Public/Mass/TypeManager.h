@@ -9,6 +9,7 @@
 #include "Templates/SharedPointer.h"
 #include "MassCoreConcepts.h"
 #include "Mass/EntityRelations.h"
+#include "Mass/ModuleUnloadTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "MassSystem.h"
 
@@ -25,6 +26,7 @@ namespace UE::Mass
 {
 	using namespace Relations;
 	struct FRelationData;
+	struct FModuleUnloadContext;
 
 	/** Handle for identifying and managing types in the type manager */
 	struct FTypeHandle
@@ -185,6 +187,7 @@ namespace UE::Mass
 		};
 
 		UE_API explicit FTypeManager(FMassEntityManager& InEntityManager);
+		UE_API ~FTypeManager();
 
 		void RegisterBuiltInTypes();
 
@@ -257,6 +260,10 @@ namespace UE::Mass
 		// Types registered here are copied into every FTypeManager instance
 		// during RegisterBuiltInTypes(). Use for types whose lifetime spans
 		// multiple entity managers (engine subsystems, game instance subsystems).
+		// RegisterBuiltInTypes is one-shot per manager: after a module unload
+		// sweeps a type out of a live manager, a reload's re-registration
+		// reaches only managers created afterwards - live managers are not
+		// re-drained.
 		//---------------------------------------------------------------------
 
 		/**
@@ -293,10 +300,20 @@ namespace UE::Mass
 		 */
 		UE_API const UScriptStruct* GetOrCreateGenericSystemWrapper(TNotNull<const UClass*> SubsystemClass, FSystemTypeTraits& OutSystemTraits);
 
-		const TMap<const UScriptStruct*, const UClass*>& GetSystemToSubsystemMap() const;
+		const TMap<TObjectKey<const UScriptStruct>, const UClass*>& GetSystemToSubsystemMap() const;
 
 		/** Find the FMassSystem wrapper struct for a given USubsystem class. Returns nullptr if not found. */
 		const UScriptStruct* FindSystemStructForSubsystem(const UClass* SubsystemClass) const;
+
+		/** Find the USubsystem class a FMassSystem wrapper struct stands for. Returns nullptr if not found. */
+		const UClass* FindSubsystemForSystemStruct(const UScriptStruct* SystemStruct) const;
+
+		/**
+		 * Drops every registered type defined by an unloading package, along with its wrapper mapping and
+		 * subsystem bookkeeping. This manager's TypeInvalidation-stage sweep body, driven by the ledger
+		 * participant RegisterBuiltInTypes registers; public so tests can drive it directly.
+		 */
+		UE_API void OnModulePackagesUnloaded(const FModuleUnloadContext& Context);
 
 	private:
 		/** Register traits for given type */
@@ -305,16 +322,32 @@ namespace UE::Mass
 
 		FMassEntityManager& OuterEntityManager;
 
+		/** This manager's own unload participant, registered by RegisterBuiltInTypes. */
+		FModuleUnloadParticipantHandle InstanceUnloadParticipantHandle;
+
 		/** Mapping of types to their info */
 		TMap<FTypeHandle, FTypeInfo> TypeDataMap;
 
 		/** Contains all registered subsystem types. Can be used to filter access to TypeDataMap */
 		TSet<FTypeHandle> SubsystemTypes;
 
-		TMap<const UScriptStruct*, const UClass*> SystemToSubsystemMap;
+		/**
+		 * Contains all registered relation types. Like SubsystemTypes, a partition of TypeDataMap kept so the
+		 * unload sweep's targeted path can test relation entries' cross-package payload types without walking
+		 * every entry.
+		 */
+		TSet<FTypeHandle> RelationTypes;
 
-		/** Reverse of SystemToSubsystemMap: UClass* -> UScriptStruct* for O(1) lookup by subsystem class. */
-		TMap<const UClass*, const UScriptStruct*> SubsystemToSystemMap;
+		/**
+		 * FMassSystem wrapper struct -> subsystem class, for translating FMassSystemBitSet indices back to the
+		 * class to fetch. Not derivable from TypeDataMap (which is keyed on the subsystem class), and deliberately
+		 * retains a superseded wrapper's entry - see the re-registration note in RegisterTypeInternal. TObjectKey
+		 * keys so an entry whose module unloaded can never alias a recycled struct address; the class values are
+		 * pruned by OnModulePackagesUnloaded.
+		 * The class -> wrapper direction needs no second map: it is TypeDataMap[FTypeHandle(Class)]'s system traits
+		 * (see FindSystemStructForSubsystem).
+		 */
+		TMap<TObjectKey<const UScriptStruct>, const UClass*> SystemToSubsystemMap;
 
 		bool bBuiltInTypesRegistered = false;
 	};
@@ -326,7 +359,8 @@ namespace UE::Mass
 	{
 		// using this strange contraption since TObjectKey doesn't supply a way to check
 		// whether it's set, while comparison and construction is trivial.
-		// Note: we don't care to what the key's been set, we don't expect types to go away
+		// Note: this distinguishes never-set from set - a handle to a type whose module has since unloaded is
+		// still "valid" here and resolves null via GetClass/GetScriptStruct
 		return TypeKey != TObjectKey<const UStruct>();
 	}
 
@@ -458,18 +492,21 @@ namespace UE::Mass
 		return RegisterStaticType(T::StaticStruct(), FSharedFragmentTypeTraits::Make<T>());
 	}
 
-	inline const TMap<const UScriptStruct*, const UClass*>& FTypeManager::GetSystemToSubsystemMap() const
+	inline const TMap<TObjectKey<const UScriptStruct>, const UClass*>& FTypeManager::GetSystemToSubsystemMap() const
 	{
 		return SystemToSubsystemMap;
 	}
 
 	inline const UScriptStruct* FTypeManager::FindSystemStructForSubsystem(const UClass* SubsystemClass) const
 	{
-		if (const UScriptStruct* const* Found = SubsystemToSystemMap.Find(SubsystemClass))
-		{
-			return *Found;
-		}
-		return nullptr;
+		const FTypeInfo* TypeInfo = TypeDataMap.Find(FTypeHandle(TObjectKey<const UStruct>(SubsystemClass)));
+		const FSystemTypeTraits* SystemTraits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
+		return SystemTraits ? SystemTraits->SystemStruct : nullptr;
+	}
+
+	inline const UClass* FTypeManager::FindSubsystemForSystemStruct(const UScriptStruct* SystemStruct) const
+	{
+		return SystemToSubsystemMap.FindRef(SystemStruct);
 	}
 
 } // namespace UE::Mass
