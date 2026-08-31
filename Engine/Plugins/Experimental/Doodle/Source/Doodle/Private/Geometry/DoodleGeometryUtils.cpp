@@ -115,11 +115,11 @@ void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geom
 		return;
 	}
 
-	Geometry::FConstrainedDelaunay2f Delaunay;
-	Delaunay.FillRule = Geometry::FConstrainedDelaunay2f::EFillRule::NonZero;
+	Geometry::FConstrainedDelaunay2d Delaunay;
+	Delaunay.FillRule = Geometry::FConstrainedDelaunay2d::EFillRule::NonZero;
 	for (const Geometry::FGeneralPolygon2d& Polygon : InPolygons)
 	{
-		Delaunay.Add(Polygon); // Converts down to single precision on the way in
+		Delaunay.Add(Polygon);
 	}
 
 	Delaunay.Triangulate();
@@ -140,7 +140,7 @@ void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geom
 			int32& MappedIndex = VertexRemap[InSourceIndex];
 			if (MappedIndex == INDEX_NONE)
 			{
-				MappedIndex = InBuilder.AddVertex(Delaunay.Vertices[InSourceIndex], InColor);
+				MappedIndex = InBuilder.AddVertex(FVector2f(Delaunay.Vertices[InSourceIndex]), InColor);
 			}
 			return MappedIndex;
 		};
