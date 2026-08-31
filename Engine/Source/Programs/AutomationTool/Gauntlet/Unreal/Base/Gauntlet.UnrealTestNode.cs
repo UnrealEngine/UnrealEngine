@@ -160,6 +160,36 @@ namespace Gauntlet
 		}
 
 		/// <summary>
+		/// Resolves the platform name from the node's role contexts, trying Client then Editor.
+		/// Consolidated from the former <c>FortniteTestNode.GetPlatformName</c> so every node family
+		/// shares the one implementation (e.g. <c>BulldogPieNode</c>, reached through
+		/// <c>ApplyBackendConfiguration</c>'s <see cref="UnrealTestNode{TConfig}"/> parameter); the
+		/// deleted instance method's callers now resolve here. NOTE: the
+		/// <paramref name="bToLower"/> <c>false</c> (the default) returns the platform's native casing. If true, returns the platform name in lower case.
+		/// </summary>
+		public string GetPlatformName(bool bToLower = false)
+		{
+			UnrealTargetRole[] TryRolesToGetPlatform =
+			[
+				UnrealTargetRole.Client,
+				UnrealTargetRole.Editor
+			];
+
+			foreach (var TryRole in TryRolesToGetPlatform)
+			{
+				if (!Context.RoleContext.ContainsKey(TryRole))
+				{
+					continue;
+				}
+				
+				string PlatformName = Context.RoleContext[TryRole].Platform.ToString();
+				return bToLower ? PlatformName.ToLower() : PlatformName;
+			}
+
+			throw new AutomationException("Could not determine PlatformName from list of UnrealTargetRoles");
+		}
+		
+		/// <summary>
 		/// Returns Warnings found during tests. By default only ensures and are considered
 		/// </summary>
 		public override IEnumerable<string> GetWarnings()
