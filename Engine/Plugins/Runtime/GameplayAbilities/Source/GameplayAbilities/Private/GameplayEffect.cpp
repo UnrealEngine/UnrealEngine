@@ -4307,20 +4307,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			AppliedActiveGE = new(GameplayEffects_Internal) FActiveGameplayEffect(NewHandle, Spec, GetWorldTime(), GetServerWorldTime(), InPredictionKey);
 		}
 
-		// Make a copy of the spec with a count of 0 so that the handle overflow logic is accurate.
-		FGameplayEffectSpec SpecCopy = Spec;
-		SpecCopy.SetStackCount(0);
-		// Account for applying multiple stacks in our initial application.
-		if (!HandleActiveGameplayEffectStackOverflow(*AppliedActiveGE, SpecCopy, Spec, InPredictionKey))
+		// Account for applying multiple stacks in our initial application. Only treat this as an overflow
+		// if the initial application actually exceeds the stack limit, mirroring the existing-stack path above.
+		const int32 StackLimit = Spec.Def->StackLimitCount;
+		const bool bWillOverflowStacks = StackLimit > 0 && Spec.GetStackCount() > StackLimit && HasActiveGameplayEffectOverflowBehavior(EActiveGameplayEffectOverflowBehavior::HandleOverflowingStacksAlways);
+		if (bWillOverflowStacks)
 		{
-			UE_VLOG_UELOGF(Owner, LogGameplayEffects, Log, "Application of %ls denied (StackLimit)", *Spec.ToSimpleString());
-			
-			return nullptr;
+			// Make a copy of the spec with a count of 0 so that the handle overflow logic is accurate.
+			FGameplayEffectSpec SpecCopy = Spec;
+			SpecCopy.SetStackCount(0);
+			if (!HandleActiveGameplayEffectStackOverflow(*AppliedActiveGE, SpecCopy, Spec, InPredictionKey))
+			{
+				UE_VLOG_UELOGF(Owner, LogGameplayEffects, Log, "Application of %ls denied (StackLimit)", *Spec.ToSimpleString());
+
+				return nullptr;
+			}
 		}
 		
-		if (Spec.Def->StackLimitCount > 0)
+		if (StackLimit > 0)
 		{
-			NewStackCount = FMath::Min(NewStackCount, Spec.Def->StackLimitCount);
+			NewStackCount = FMath::Min(NewStackCount, StackLimit);
 		}
 		
 		AppliedActiveGE->Spec.SetStackCount(NewStackCount);
