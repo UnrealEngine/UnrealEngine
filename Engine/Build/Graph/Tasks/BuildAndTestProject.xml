@@ -716,7 +716,7 @@
 				<Property Name="PlatformAgentName" Value="$(ProjectName) $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformCompileNodeName" Value="$(PreNodeNameWithPlatform)Compile $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="UploadSymbolsNodeName" Value="" />
-				<Property Name="UploadSymbolsNodeName" Value="$(PreNodeNameWithPlatform)Upload Symbols $(TargetPlatform)$(VariationTitle)" If="'$(SymbolServerPath)' != '' And !$(IsMobilePlatform) And !$(IsTargetPlatformLinux)" />
+				<Property Name="UploadSymbolsNodeName" Value="$(PreNodeNameWithPlatform)Upload Symbols $(TargetPlatform)$(VariationTitle)" If="'$(SymbolServerPath)' != '' And !$(IsMobilePlatform) And !$(IsTargetPlatformLinux) And !$(IsTargetPlatformMac)" />
 				<Property Name="PlatformCookNodeName" Value="$(PreNodeNameWithPlatform)Cook $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformStageNodeName" Value="$(PreNodeNameWithPlatform)Stage $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformPackageNodeName" Value="$(PreNodeNameWithPlatform)Package $(TargetPlatform)$(VariationTitle)" />
