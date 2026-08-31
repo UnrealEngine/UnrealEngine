@@ -66,6 +66,15 @@ namespace UE
 			bMaintainLegacyDelegateExecutionOrder,
 			TEXT("If true, legacy input delegates will not fire after processing each UInputComponent, but instead wait until every UInputComponent has been processed."));
 
+		// An action or key binding that carries a modifier (Shift/Ctrl/Alt/Cmd) used to be gated on the
+		// modifier still being held for *every* event, including IE_Released. If the user let go of the modifier
+		// before the primary key, the modifier-down test failed on the release frame and the IE_Released delegate
+		// was never dispatched, leaving the action stuck "pressed". 
+		static bool bChordReleasesUsePressTimeModifiers = true;
+		static FAutoConsoleVariableRef CVarChordReleasesUsePressTimeModifiers(TEXT("Input.bChordReleasesUsePressTimeModifiers"),
+			bChordReleasesUsePressTimeModifiers,
+			TEXT("If true (default), legacy action/key bindings that require a modifier (Shift/Ctrl/Alt/Cmd) evaluate their IE_Released event against the modifier state captured when the key was pressed."));
+
 		const TCHAR* LexToString(const EInputEvent Event)
 		{
 			switch (Event)
@@ -1061,11 +1070,13 @@ void UPlayerInput::GetChordsForKeyMapping(const FInputActionKeyMapping& KeyMappi
 
 	checkSlow(!EventIndices.Num());
 
+	const bool bUsePressTimeModifiers = UE::Input::bChordReleasesUsePressTimeModifiers && ActionBinding.KeyEvent == IE_Released && KeyState;
+
 	// test modifier conditions and ignore the event if they failed
-	if (	(KeyMapping.bAlt == false || IsAltPressed())
-		&&	(KeyMapping.bCtrl == false || IsCtrlPressed())
-		&&	(KeyMapping.bShift == false || IsShiftPressed())
-		&&	(KeyMapping.bCmd == false || IsCmdPressed())
+	if (	(KeyMapping.bAlt == false || (bUsePressTimeModifiers ? KeyState->bAltPressedAtLastPressEvent : IsAltPressed()))
+		&&	(KeyMapping.bCtrl == false || (bUsePressTimeModifiers ? KeyState->bCtrlPressedAtLastPressEvent : IsCtrlPressed()))
+		&&	(KeyMapping.bShift == false || (bUsePressTimeModifiers ? KeyState->bShiftPressedAtLastPressEvent : IsShiftPressed()))
+		&&	(KeyMapping.bCmd == false || (bUsePressTimeModifiers ? KeyState->bCmdPressedAtLastPressEvent : IsCmdPressed()))
 		&& 	KeyEventOccurred(KeyMapping.Key, ActionBinding.KeyEvent, EventIndices, KeyState))
 	{
 		bool bAddDelegate = true;
@@ -1181,11 +1192,13 @@ void UPlayerInput::GetChordForKey(const FInputKeyBinding& KeyBinding, const bool
 		{
 			checkSlow(!EventIndices.Num());
 
+			const bool bUsePressTimeModifiers = UE::Input::bChordReleasesUsePressTimeModifiers && KeyBinding.KeyEvent == IE_Released && KeyState;
+
 			// test modifier conditions and ignore the event if they failed
-			if (	(KeyBinding.Chord.bAlt == false || IsAltPressed())
-				&&	(KeyBinding.Chord.bCtrl == false || IsCtrlPressed())
-				&&	(KeyBinding.Chord.bShift == false || IsShiftPressed())
-				&&	(KeyBinding.Chord.bCmd == false || IsCmdPressed())
+			if (	(KeyBinding.Chord.bAlt == false || (bUsePressTimeModifiers ? KeyState->bAltPressedAtLastPressEvent : IsAltPressed()))
+				&&	(KeyBinding.Chord.bCtrl == false || (bUsePressTimeModifiers ? KeyState->bCtrlPressedAtLastPressEvent : IsCtrlPressed()))
+				&&	(KeyBinding.Chord.bShift == false || (bUsePressTimeModifiers ? KeyState->bShiftPressedAtLastPressEvent : IsShiftPressed()))
+				&&	(KeyBinding.Chord.bCmd == false || (bUsePressTimeModifiers ? KeyState->bCmdPressedAtLastPressEvent : IsCmdPressed()))
 				&& 	KeyEventOccurred(KeyBinding.Chord.Key, KeyBinding.KeyEvent, EventIndices, KeyState))
 			{
 				bool bAddDelegate = true;
@@ -1331,6 +1344,24 @@ void UPlayerInput::ProcessInputStack(const TArray<UInputComponent*>& InputCompon
 	// Determine potential delegates
 	EvaluateInputDelegates(InputComponentStack, DeltaTime, bGamePaused, KeysWithEvents);
 
+	// Second pass of the press-time modifier snapshot (see EvaluateKeyMapState): keys that were already down
+	// before this update were skipped there so a pending release from the older press could dispatch against
+	// the preserved snapshot above, in EvaluateInputDelegates. Now that it has, bring the snapshot up to date
+	// for those same-batch re-presses so a LATER release of this new press generation is gated on its own
+	// modifier state instead of inheriting the older press's. Must run before FinishProcessingPlayerInput
+	// updates bDownPrevious, which both passes key off of.
+	for (const TPair<FKey, FKeyState*>& KeyWithEvent : KeysWithEvents)
+	{
+		FKeyState* const KeyState = KeyWithEvent.Value;
+		if (KeyState->EventCounts[IE_Pressed].Num() > 0 && KeyState->bDownPrevious)
+		{
+			KeyState->bAltPressedAtLastPressEvent = IsAltPressed();
+			KeyState->bCtrlPressedAtLastPressEvent = IsCtrlPressed();
+			KeyState->bShiftPressedAtLastPressEvent = IsShiftPressed();
+			KeyState->bCmdPressedAtLastPressEvent = IsCmdPressed();
+		}
+	}
+
 	if (PlayerController)
 	{
 		PlayerController->PostProcessInput(DeltaTime, bGamePaused);
@@ -1422,6 +1453,38 @@ void UPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool bGamePa
 		KeyState->SampleCountAccumulator = 0;
 		KeyState->PairSampledAxes = 0;
 	}
+
+	// Capture the modifier state for every key that had a press processed this update. Release events for chorded
+	// action/key bindings are gated on this snapshot instead of the live modifier state so a chord whose press
+	// fired always sees its matching release, even if the modifier was released before the primary key.
+	//
+	// Skip keys that were already down before this update (bDownPrevious): a press here is a same-batch
+	// re-press colliding with a still-pending release from the OLDER press "generation" (e.g. a held Shift+G
+	// released and re-pressed within one update, all before EvaluateInputDelegates runs). Overwriting the
+	// snapshot now would clobber the value the OLDER, still-pending release needs to gate against, dropping it
+	// exactly like the live-modifier bug this snapshot exists to fix. The skipped keys get their snapshot
+	// brought up to date for the new press's own (later) release in the deferred pass below, once
+	// EvaluateInputDelegates has consumed the pending release using the preserved value.
+	if (KeysWithEvents.Num() > 0)
+	{
+		const bool bAltDown = IsAltPressed();
+		const bool bCtrlDown = IsCtrlPressed();
+		const bool bShiftDown = IsShiftPressed();
+		const bool bCmdDown = IsCmdPressed();
+
+		for (const TPair<FKey, FKeyState*>& KeyWithEvent : KeysWithEvents)
+		{
+			FKeyState* const KeyState = KeyWithEvent.Value;
+			if (KeyState->EventCounts[IE_Pressed].Num() > 0 && !KeyState->bDownPrevious)
+			{
+				KeyState->bAltPressedAtLastPressEvent = bAltDown;
+				KeyState->bCtrlPressedAtLastPressEvent = bCtrlDown;
+				KeyState->bShiftPressedAtLastPressEvent = bShiftDown;
+				KeyState->bCmdPressedAtLastPressEvent = bCmdDown;
+			}
+		}
+	}
+
 	EventCount = 0;
 }
 

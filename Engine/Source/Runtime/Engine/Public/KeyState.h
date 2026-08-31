@@ -38,6 +38,18 @@ struct FKeyState
 	/** Flag paired axes that have been sampled this tick. X = LSB, Z = MSB */
 	uint8 PairSampledAxes : 3;
 
+	/**
+	 * Modifier-key state captured when this key's IE_Pressed event was last processed (UE-95356).
+	 * Release events for chorded legacy action/key bindings are gated on this press-time snapshot instead of the
+	 * live modifier state, so a chord whose press was dispatched always receives its matching release even if the
+	 * modifier was released before the primary key.
+	 * @see UPlayerInput::GetChordsForKeyMapping, UPlayerInput::GetChordForKey
+	 */
+	uint8 bAltPressedAtLastPressEvent:1;
+	uint8 bCtrlPressedAtLastPressEvent:1;
+	uint8 bShiftPressedAtLastPressEvent:1;
+	uint8 bCmdPressedAtLastPressEvent:1;
+
 	/** How many samples contributed to RawValueAccumulator. Used for smoothing operations, e.g. mouse */
 	uint8 SampleCountAccumulator;
 
@@ -59,6 +71,10 @@ struct FKeyState
 		, bConsumed(false)
 		, bWasJustFlushed(false)
 		, PairSampledAxes(0)
+		, bAltPressedAtLastPressEvent(false)
+		, bCtrlPressedAtLastPressEvent(false)
+		, bShiftPressedAtLastPressEvent(false)
+		, bCmdPressedAtLastPressEvent(false)
 		, SampleCountAccumulator(0)
 		, RawValueAccumulator(0.f, 0.f, 0.f)
 	{
