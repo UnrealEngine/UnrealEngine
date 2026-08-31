@@ -2823,6 +2823,42 @@ void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
 	const bool bTexelSizeInUVSpace = Property == TMTM_TexelSize;
 	const EPreshader2Opcode PreshaderOpcode = bTexelSizeInUVSpace ? EPreshader2Opcode::TexelSize : EPreshader2Opcode::TextureSize;
 
+	if (TextureValue->IsA(MIR::VK_IndirectVTFromCollection))
+	{
+		Em.Error(TEXT("Texture size is not available for virtual texture collections."));
+		return;
+	}
+
+	if (TextureValue->IsA(MIR::VK_TextureFromCollection))
+	{
+		const TCHAR* TextureSizeCode = nullptr;
+		MIR::EExternSimpleType ResultType = MIR::EExternSimpleType::Float3;
+
+		switch (TextureValue->Type.GetKind())
+		{
+		case MIR::ETypeKind::Texture2D:
+			TextureSizeCode = TEXT("TextureSizeFromCollection_Texture2D($0)");
+			ResultType = MIR::EExternSimpleType::Float2;
+			break;
+
+		case MIR::ETypeKind::Texture2DArray:
+			TextureSizeCode = TEXT("TextureSizeFromCollection_Texture2DArray($0)");
+			break;
+
+		case MIR::ETypeKind::Texture3D:
+			TextureSizeCode = TEXT("TextureSizeFromCollection_Texture3D($0)");
+			break;
+
+		default:
+			Em.Error(TEXT("Texture size is only available for Texture2D, Texture2DArray and VolumeTexture collections."));
+			return;
+		}
+
+		MIR::FValueRef SizeValue = Em.Extern<MIR::FExternSimpleHLSL>({ ResultType, TextureSizeCode }, TextureValue);
+		Em.Output(0, bTexelSizeInUVSpace ? Em.Extern<MIR::FExternSimpleHLSL>({ ResultType, TEXT("(1.0f / $0)") }, SizeValue) : SizeValue);
+		return;
+	}
+
 	UObject* SourceParameterTexture = TextureValue->GetTextureObject();
 	if (!SourceParameterTexture)
 	{

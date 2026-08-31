@@ -7790,6 +7790,38 @@ int32 FHLSLMaterialTranslator::TextureSample(
 int32 FHLSLMaterialTranslator::TextureProperty(int32 TextureIndex, EMaterialExposedTextureProperty Property)
 {
 	const EMaterialValueType TextureType = GetParameterType(TextureIndex);
+
+	if ((TextureType & MCT_TextureCollection) != 0)
+	{
+		// A virtual collection produces an indirect VT entry, not a texture object with dimensions.
+		if ((TextureType & MCT_TextureVirtual) != 0)
+		{
+			return Errorf(TEXT("Texture size is not available for virtual texture collections"));
+		}
+
+		const EMaterialValueType BaseTextureType = static_cast<EMaterialValueType>(TextureType & MCT_Texture);
+		const EMaterialValueType ValueType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(BaseTextureType);
+		const TCHAR* TextureSizeFunction = nullptr;
+
+		switch (BaseTextureType)
+		{
+		case MCT_Texture2D:
+			TextureSizeFunction = TEXT("TextureSizeFromCollection_Texture2D");
+			break;
+		case MCT_Texture2DArray:
+			TextureSizeFunction = TEXT("TextureSizeFromCollection_Texture2DArray");
+			break;
+		case MCT_VolumeTexture:
+			TextureSizeFunction = TEXT("TextureSizeFromCollection_Texture3D");
+			break;
+		default:
+			return Errorf(TEXT("Texture size only available for Texture2D, Texture2DArray and VolumeTexture collections, not %s"), DescribeType(TextureType));
+		}
+
+		const FString TextureSizeCode = FString::Printf(TEXT("%s(%s)"), TextureSizeFunction, *GetParameterCode(TextureIndex));
+		return AddCodeChunk(ValueType, Property == TMTM_TexelSize ? TEXT("(1.0f / %s)") : TEXT("%s"), *TextureSizeCode);
+	}
+
 	if (TextureType != MCT_Texture2D &&
 		TextureType != MCT_TextureVirtual &&
 		TextureType != MCT_VolumeTexture &&

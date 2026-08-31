@@ -183,6 +183,27 @@ TEXTURE_FROM_COLLECTION_T(Texture2DArray)
 TEXTURE_FROM_COLLECTION_T(TextureCubeArray)
 TEXTURE_FROM_COLLECTION_T(Texture3D)
 
+float2 TextureSizeFromCollection_Texture2D(Texture2D Texture)
+{
+	uint2 Size;
+	Texture.GetDimensions(Size.x, Size.y);
+	return float2(Size);
+}
+
+float3 TextureSizeFromCollection_Texture2DArray(Texture2DArray Texture)
+{
+	uint3 Size;
+	Texture.GetDimensions(Size.x, Size.y, Size.z);
+	return float3(Size);
+}
+
+float3 TextureSizeFromCollection_Texture3D(Texture3D Texture)
+{
+	uint3 Size;
+	Texture.GetDimensions(Size.x, Size.y, Size.z);
+	return float3(Size);
+}
+
 typedef Buffer<float2> Buffer_float2;
 BUFFER_FROM_COLLECTION_T(Buffer_float2)
 
