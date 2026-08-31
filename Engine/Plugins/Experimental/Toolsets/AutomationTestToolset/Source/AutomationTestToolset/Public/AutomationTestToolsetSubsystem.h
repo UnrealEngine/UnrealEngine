@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "AutomationTestToolset.h"
 #include "EditorSubsystem.h"
 #include "IAutomationControllerManager.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "AutomationTestToolsetSubsystem.generated.h"
@@ -43,14 +43,14 @@ public:
 	void RequestWorkerDiscovery();
 
 	/** Store a pending async result that will resolve when test discovery completes. */
-	void SetPendingDiscoveryResult(UToolCallAsyncResultString* InResult);
+	void SetPendingDiscoveryResult(UToolCallAsyncResultBool* InResult);
 
 	/** Store a pending async result for the current test run.
-	 * Resolves with results JSON when tests finish. */
-	void SetPendingRunResult(UToolCallAsyncResultString* InResult, const TArray<FString>& InTestNames);
+	 * Resolves with a run summary when tests finish. */
+	void SetPendingRunResult(UToolCallAsyncResultAutomationTestRun* InResult, const TArray<FString>& InTestNames);
 
 	/** Get the pending run result, if any. */
-	UToolCallAsyncResultString* GetPendingRunResult() const;
+	UToolCallAsyncResultAutomationTestRun* GetPendingRunResult() const;
 
 	/** Start polling for test completion. Call after RunTests() has started execution. */
 	void EnableRunResultPolling();
@@ -64,8 +64,8 @@ public:
 	/** Get the test names from the current or most recent run. */
 	const TSet<FString>& GetRunningTestNames() const { return RunningTestNames; }
 
-	/** Build a JSON results string for the given test names from the controller's report tree. */
-	static FString FormatResultsJson(const IAutomationControllerManagerPtr& Controller, const TSet<FString>& TestNames);
+	/** Build a run results summary for the given test names from the controller's report tree. */
+	static FAutomationTestRunResults BuildRunResults(const IAutomationControllerManagerPtr& Controller, const TSet<FString>& TestNames);
 
 	/** Recursively collect leaf (runnable) reports from a report tree. */
 	static void CollectLeafReports(const TArray<TSharedPtr<IAutomationReport>>& Reports, TArray<TSharedPtr<IAutomationReport>>& OutLeaves);
@@ -86,9 +86,9 @@ private:
 
 	IAutomationControllerManagerPtr AutomationController;
 
-	TStrongObjectPtr<UToolCallAsyncResultString> PendingDiscoveryResult;
+	TStrongObjectPtr<UToolCallAsyncResultBool> PendingDiscoveryResult;
 
-	TStrongObjectPtr<UToolCallAsyncResultString> PendingRunResult;
+	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> PendingRunResult;
 
 	TSet<FString> RunningTestNames;
 

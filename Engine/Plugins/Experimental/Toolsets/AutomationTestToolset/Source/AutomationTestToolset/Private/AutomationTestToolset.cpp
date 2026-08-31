@@ -6,15 +6,10 @@
 #include "AutomationControllerSettings.h"
 #include "AutomationState.h"
 #include "AutomationTestToolsetSubsystem.h"
-#include "Dom/JsonObject.h"
-#include "Dom/JsonValue.h"
 #include "Editor.h"
 #include "IAutomationControllerManager.h"
 #include "IAutomationReport.h"
 #include "Misc/FilterCollection.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAutomationTestToolsetTools, Log, All);
 
@@ -35,14 +30,6 @@ static UAutomationTestToolsetSubsystem* GetSubsystem()
 	return Subsystem;
 }
 
-static FString JsonObjectToString(const TSharedRef<FJsonObject>& JsonObject)
-{
-	FString OutputString;
-	TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&OutputString);
-	FJsonSerializer::Serialize(JsonObject, Writer);
-	return OutputString;
-}
-
 // Developer iteration recipe (Python, run via run_python_file or similar):
 //
 //   import importlib, my_pkg.tests.test_foo
@@ -52,12 +39,12 @@ static FString JsonObjectToString(const TSharedRef<FJsonObject>& JsonObject)
 // The existing PythonTestRunner stays put - its FPythonAutomationTest::GetTests
 // re-calls unittest_runner.discover_tests, which walks the reloaded module dict
 // and yields any added or removed test methods.
-UToolCallAsyncResultString* UAutomationTestToolset::DiscoverTests(bool bForceRediscover)
+UToolCallAsyncResultBool* UAutomationTestToolset::DiscoverTests(bool bForceRediscover)
 {
 	UAutomationTestToolsetSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAutomationTestToolsetSubsystem>() : nullptr;
 	if (Subsystem == nullptr)
 	{
-		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		UToolCallAsyncResultBool* ErrorResult = NewObject<UToolCallAsyncResultBool>();
 		ErrorResult->SetError(TEXT("AutomationTestToolsetSubsystem is not available"));
 		return ErrorResult;
 	}
@@ -65,26 +52,28 @@ UToolCallAsyncResultString* UAutomationTestToolset::DiscoverTests(bool bForceRed
 	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
 	if (!bForceRediscover && Controller.IsValid() && Controller->GetFilteredReports().Num() > 0)
 	{
-		UToolCallAsyncResultString* Result = NewObject<UToolCallAsyncResultString>();
-		Result->SetValue(TEXT("{\"status\": \"ready\"}"));
+		UToolCallAsyncResultBool* Result = NewObject<UToolCallAsyncResultBool>();
+		Result->SetValue(true);
 		return Result;
 	}
 
 	// Force-rediscover path: re-trigger the worker handshake so the controller re-polls
 	// FAutomationTestFramework. Each registered test's GetTests() runs again, picking up
 	// any Python modules that were reloaded mid-session.
-	UToolCallAsyncResultString* Result = NewObject<UToolCallAsyncResultString>();
+	UToolCallAsyncResultBool* Result = NewObject<UToolCallAsyncResultBool>();
 	Subsystem->SetPendingDiscoveryResult(Result);
 	Subsystem->RequestWorkerDiscovery();
 	return Result;
 }
 
-FString UAutomationTestToolset::ListTests(const FString& NameFilter, const FString& TagFilter, int32 Limit)
+FAutomationTestListResult UAutomationTestToolset::ListTests(const FString& NameFilter, const FString& TagFilter, int32 Limit)
 {
+	FAutomationTestListResult ListResult;
+
 	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
 	if (Subsystem == nullptr)
 	{
-		return TEXT("{\"tests\": [], \"total\": 0, \"returned\": 0}");
+		return ListResult;
 	}
 
 	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
@@ -92,9 +81,6 @@ FString UAutomationTestToolset::ListTests(const FString& NameFilter, const FStri
 
 	TArray<TSharedPtr<IAutomationReport>> LeafReports;
 	UAutomationTestToolsetSubsystem::CollectLeafReports(TopLevelReports, LeafReports);
-
-	TArray<TSharedPtr<FJsonValue>> TestArray;
-	int32 MatchCount = 0;
 
 	for (const TSharedPtr<IAutomationReport>& Report : LeafReports)
 	{
@@ -114,37 +100,33 @@ FString UAutomationTestToolset::ListTests(const FString& NameFilter, const FStri
 			continue;
 		}
 
-		MatchCount++;
+		ListResult.Total++;
 
-		if (Limit > 0 && TestArray.Num() >= Limit)
+		if (Limit > 0 && ListResult.Tests.Num() >= Limit)
 		{
 			continue;
 		}
 
-		TestArray.Add(MakeShared<FJsonValueString>(FullPath));
+		ListResult.Tests.Add(FullPath);
 	}
 
-	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
-	Root->SetArrayField(TEXT("tests"), TestArray);
-	Root->SetNumberField(TEXT("total"), MatchCount);
-	Root->SetNumberField(TEXT("returned"), TestArray.Num());
-
-	return JsonObjectToString(Root);
+	ListResult.Returned = ListResult.Tests.Num();
+	return ListResult;
 }
 
-UToolCallAsyncResultString* UAutomationTestToolset::RunTests(const TArray<FString>& TestNames)
+UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTests(const TArray<FString>& TestNames)
 {
 	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
 	if (Subsystem == nullptr)
 	{
-		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
 		ErrorResult->SetError(TEXT("AutomationTestToolsetSubsystem is not available"));
 		return ErrorResult;
 	}
 
 	if (TestNames.IsEmpty())
 	{
-		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
 		ErrorResult->SetError(TEXT("No test names provided"));
 		return ErrorResult;
 	}
@@ -154,7 +136,7 @@ UToolCallAsyncResultString* UAutomationTestToolset::RunTests(const TArray<FStrin
 	Controller->StopTests();
 	Controller->SetEnabledTests(TestNames);
 
-	UToolCallAsyncResultString* Result = NewObject<UToolCallAsyncResultString>();
+	UToolCallAsyncResultAutomationTestRun* Result = NewObject<UToolCallAsyncResultAutomationTestRun>();
 	Subsystem->SetPendingRunResult(Result, TestNames);
 
 	Controller->RunTests(true);
@@ -165,19 +147,19 @@ UToolCallAsyncResultString* UAutomationTestToolset::RunTests(const TArray<FStrin
 	return Result;
 }
 
-UToolCallAsyncResultString* UAutomationTestToolset::RunTestsByFilter(const FString& FilterExpression)
+UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(const FString& FilterExpression)
 {
 	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
 	if (Subsystem == nullptr)
 	{
-		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
 		ErrorResult->SetError(TEXT("AutomationTestToolsetSubsystem is not available"));
 		return ErrorResult;
 	}
 
 	if (FilterExpression.IsEmpty())
 	{
-		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
 		ErrorResult->SetError(TEXT("Filter expression is empty"));
 		return ErrorResult;
 	}
@@ -227,7 +209,7 @@ UToolCallAsyncResultString* UAutomationTestToolset::RunTestsByFilter(const FStri
 			}
 			if (!bFoundGroup)
 			{
-				UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+				UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
 				ErrorResult->SetError(FString::Printf(TEXT("No matching automation test group named '%s'"), *GroupName));
 				return ErrorResult;
 			}
@@ -252,7 +234,7 @@ UToolCallAsyncResultString* UAutomationTestToolset::RunTestsByFilter(const FStri
 
 	if (FiltersList.IsEmpty())
 	{
-		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
 		ErrorResult->SetError(TEXT("Filter expression yielded no filters"));
 		return ErrorResult;
 	}
@@ -289,12 +271,12 @@ UToolCallAsyncResultString* UAutomationTestToolset::RunTestsByFilter(const FStri
 		Controller->SetFilter(EmptyFilters);
 		Controller->SetVisibleTestsEnabled(true);
 
-		UToolCallAsyncResultString* ErrorResult = NewObject<UToolCallAsyncResultString>();
+		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
 		ErrorResult->SetError(FString::Printf(TEXT("No automation tests matched filter '%s'"), *FilterExpression));
 		return ErrorResult;
 	}
 
-	UToolCallAsyncResultString* Result = NewObject<UToolCallAsyncResultString>();
+	UToolCallAsyncResultAutomationTestRun* Result = NewObject<UToolCallAsyncResultAutomationTestRun>();
 	Subsystem->SetPendingRunResult(Result, EnabledNames);
 	Subsystem->SetRestoreFilterOnComplete(true);
 
@@ -304,42 +286,42 @@ UToolCallAsyncResultString* UAutomationTestToolset::RunTestsByFilter(const FStri
 	return Result;
 }
 
-FString UAutomationTestToolset::GetTestResults()
+FAutomationTestRunResults UAutomationTestToolset::GetTestResults()
 {
 	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
 	if (Subsystem == nullptr)
 	{
-		return TEXT("{\"tests\": [], \"passed\": 0, \"failed\": 0, \"skipped\": 0, \"total\": 0, \"duration\": 0.0}");
+		return FAutomationTestRunResults();
 	}
 
-	return UAutomationTestToolsetSubsystem::FormatResultsJson(Subsystem->GetAutomationController(), Subsystem->GetRunningTestNames());
+	return UAutomationTestToolsetSubsystem::BuildRunResults(Subsystem->GetAutomationController(), Subsystem->GetRunningTestNames());
 }
 
-FString UAutomationTestToolset::GetTestStatus()
+FAutomationControllerStatus UAutomationTestToolset::GetTestStatus()
 {
+	FAutomationControllerStatus Status;
+
 	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
 	if (Subsystem == nullptr)
 	{
-		return TEXT("{\"state\": \"Disabled\", \"numEnabled\": 0, \"numComplete\": 0, \"numPassed\": 0, \"numFailed\": 0}");
+		Status.State = TEXT("Disabled");
+		return Status;
 	}
 
 	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
 
-	FString StateString = TEXT("Disabled");
+	Status.State = TEXT("Disabled");
 	switch (Controller->GetTestState())
 	{
-	case EAutomationControllerModuleState::Ready:    StateString = TEXT("Ready");    break;
-	case EAutomationControllerModuleState::Running:  StateString = TEXT("Running");  break;
-	case EAutomationControllerModuleState::Disabled: StateString = TEXT("Disabled"); break;
+	case EAutomationControllerModuleState::Ready:    Status.State = TEXT("Ready");    break;
+	case EAutomationControllerModuleState::Running:  Status.State = TEXT("Running");  break;
+	case EAutomationControllerModuleState::Disabled: Status.State = TEXT("Disabled"); break;
 	}
 
 	TArray<TSharedPtr<IAutomationReport>> EnabledReports = Controller->GetEnabledReports();
 	TArray<TSharedPtr<IAutomationReport>> LeafReports;
 	UAutomationTestToolsetSubsystem::CollectLeafReports(EnabledReports, LeafReports);
 
-	int32 NumComplete = 0;
-	int32 NumPassed = 0;
-	int32 NumFailed = 0;
 	for (const TSharedPtr<IAutomationReport>& Report : LeafReports)
 	{
 		if (!Report.IsValid())
@@ -349,28 +331,23 @@ FString UAutomationTestToolset::GetTestStatus()
 		EAutomationState State = Report->GetState(0, 0);
 		if (State == EAutomationState::Success)
 		{
-			NumComplete++;
-			NumPassed++;
+			Status.NumComplete++;
+			Status.NumPassed++;
 		}
 		else if (State == EAutomationState::Fail)
 		{
-			NumComplete++;
-			NumFailed++;
+			Status.NumComplete++;
+			Status.NumFailed++;
 		}
 		else if (State == EAutomationState::Skipped)
 		{
-			NumComplete++;
+			Status.NumComplete++;
 		}
 	}
 
-	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
-	Root->SetStringField(TEXT("state"), StateString);
-	Root->SetNumberField(TEXT("numEnabled"), Controller->GetEnabledTestsNum());
-	Root->SetNumberField(TEXT("numComplete"), NumComplete);
-	Root->SetNumberField(TEXT("numPassed"), NumPassed);
-	Root->SetNumberField(TEXT("numFailed"), NumFailed);
+	Status.NumEnabled = Controller->GetEnabledTestsNum();
 
-	return JsonObjectToString(Root);
+	return Status;
 }
 
 bool UAutomationTestToolset::StopTests()
@@ -383,7 +360,7 @@ bool UAutomationTestToolset::StopTests()
 
 	Subsystem->GetAutomationController()->StopTests();
 
-	UToolCallAsyncResultString* PendingResult = Subsystem->GetPendingRunResult();
+	UToolCallAsyncResultAutomationTestRun* PendingResult = Subsystem->GetPendingRunResult();
 	if (PendingResult != nullptr && !PendingResult->bIsComplete)
 	{
 		PendingResult->SetError(TEXT("Tests stopped by user"));

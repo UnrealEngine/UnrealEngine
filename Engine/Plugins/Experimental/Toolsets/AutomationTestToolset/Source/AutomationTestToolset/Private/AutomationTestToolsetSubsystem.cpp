@@ -2,11 +2,8 @@
 
 #include "AutomationTestToolsetSubsystem.h"
 
-#include "AutomationTestToolset.h"
 #include "AutomationState.h"
 #include "Containers/Ticker.h"
-#include "Dom/JsonObject.h"
-#include "Dom/JsonValue.h"
 #include "Editor.h"
 #include "IAutomationControllerModule.h"
 #include "ISessionInfo.h"
@@ -14,10 +11,7 @@
 #include "ISessionServicesModule.h"
 #include "Misc/App.h"
 #include "Misc/FilterCollection.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
 #include "Subsystems/SubsystemCollection.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 static bool bEnableAutomationTestToolset = true;
@@ -109,26 +103,26 @@ void UAutomationTestToolsetSubsystem::RequestWorkerDiscovery()
 	bWorkersRequested = false;
 }
 
-void UAutomationTestToolsetSubsystem::SetPendingDiscoveryResult(UToolCallAsyncResultString* InResult)
+void UAutomationTestToolsetSubsystem::SetPendingDiscoveryResult(UToolCallAsyncResultBool* InResult)
 {
 	if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
 	{
 		PendingDiscoveryResult->SetError(TEXT("Superseded by new discovery request"));
 	}
-	PendingDiscoveryResult = TStrongObjectPtr<UToolCallAsyncResultString>(InResult);
+	PendingDiscoveryResult = TStrongObjectPtr<UToolCallAsyncResultBool>(InResult);
 }
 
-void UAutomationTestToolsetSubsystem::SetPendingRunResult(UToolCallAsyncResultString* InResult, const TArray<FString>& InTestNames)
+void UAutomationTestToolsetSubsystem::SetPendingRunResult(UToolCallAsyncResultAutomationTestRun* InResult, const TArray<FString>& InTestNames)
 {
 	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
 	{
 		PendingRunResult->SetError(TEXT("Superseded by new test run"));
 	}
-	PendingRunResult = TStrongObjectPtr<UToolCallAsyncResultString>(InResult);
+	PendingRunResult = TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun>(InResult);
 	RunningTestNames = TSet<FString>(InTestNames);
 }
 
-UToolCallAsyncResultString* UAutomationTestToolsetSubsystem::GetPendingRunResult() const
+UToolCallAsyncResultAutomationTestRun* UAutomationTestToolsetSubsystem::GetPendingRunResult() const
 {
 	return PendingRunResult.Get();
 }
@@ -225,7 +219,7 @@ void UAutomationTestToolsetSubsystem::HandleTestsRefreshed()
 
 		if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
 		{
-			PendingDiscoveryResult->SetValue(TEXT("{\"status\": \"ready\"}"));
+			PendingDiscoveryResult->SetValue(true);
 			PendingDiscoveryResult.Reset();
 		}
 	}
@@ -237,7 +231,7 @@ void UAutomationTestToolsetSubsystem::CompleteTestRun()
 
 	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
 	{
-		PendingRunResult->SetValue(FormatResultsJson(AutomationController, RunningTestNames));
+		PendingRunResult->SetValue(BuildRunResults(AutomationController, RunningTestNames));
 	}
 	PendingRunResult.Reset();
 
@@ -272,19 +266,14 @@ void UAutomationTestToolsetSubsystem::CollectLeafReports(const TArray<TSharedPtr
 	}
 }
 
-FString UAutomationTestToolsetSubsystem::FormatResultsJson(const IAutomationControllerManagerPtr& Controller, const TSet<FString>& TestNames)
+FAutomationTestRunResults UAutomationTestToolsetSubsystem::BuildRunResults(const IAutomationControllerManagerPtr& Controller, const TSet<FString>& TestNames)
 {
-	const TArray<TSharedPtr<IAutomationReport>>& AllReports = Controller->GetFilteredReports();
+	FAutomationTestRunResults RunResults;
 
-	int32 Passed = 0;
-	int32 Failed = 0;
-	int32 Skipped = 0;
-	float TotalDuration = 0.0f;
+	const TArray<TSharedPtr<IAutomationReport>>& AllReports = Controller->GetFilteredReports();
 
 	TArray<TSharedPtr<IAutomationReport>> LeafReports;
 	CollectLeafReports(AllReports, LeafReports);
-
-	TArray<TSharedPtr<FJsonValue>> TestArray;
 
 	for (const TSharedPtr<IAutomationReport>& Report : LeafReports)
 	{
@@ -298,48 +287,32 @@ FString UAutomationTestToolsetSubsystem::FormatResultsJson(const IAutomationCont
 
 		switch (State)
 		{
-		case EAutomationState::Success: Passed++;  break;
-		case EAutomationState::Fail:    Failed++;  break;
-		case EAutomationState::Skipped: Skipped++; break;
+		case EAutomationState::Success: RunResults.Passed++;  break;
+		case EAutomationState::Fail:    RunResults.Failed++;  break;
+		case EAutomationState::Skipped: RunResults.Skipped++; break;
 		default: break;
 		}
 
-		TotalDuration += Results.Duration;
+		RunResults.Duration += Results.Duration;
 
-		TSharedRef<FJsonObject> TestObject = MakeShared<FJsonObject>();
-		TestObject->SetStringField(TEXT("name"), Report->GetFullTestPath());
-		TestObject->SetStringField(TEXT("state"), AutomationStateToString(State));
-		TestObject->SetNumberField(TEXT("duration"), Results.Duration);
+		FAutomationTestResultEntry& Entry = RunResults.Tests.AddDefaulted_GetRef();
+		Entry.Name = Report->GetFullTestPath();
+		Entry.State = State;
+		Entry.Duration = Results.Duration;
 
-		TArray<TSharedPtr<FJsonValue>> Errors;
-		TArray<TSharedPtr<FJsonValue>> Warnings;
-		for (const FAutomationExecutionEntry& Entry : Results.GetEntries())
+		for (const FAutomationExecutionEntry& ExecutionEntry : Results.GetEntries())
 		{
-			if (Entry.Event.Type == EAutomationEventType::Error)
+			if (ExecutionEntry.Event.Type == EAutomationEventType::Error)
 			{
-				Errors.Add(MakeShared<FJsonValueString>(Entry.Event.Message));
+				Entry.Errors.Add(ExecutionEntry.Event.Message);
 			}
-			else if (Entry.Event.Type == EAutomationEventType::Warning)
+			else if (ExecutionEntry.Event.Type == EAutomationEventType::Warning)
 			{
-				Warnings.Add(MakeShared<FJsonValueString>(Entry.Event.Message));
+				Entry.Warnings.Add(ExecutionEntry.Event.Message);
 			}
 		}
-		TestObject->SetArrayField(TEXT("errors"), Errors);
-		TestObject->SetArrayField(TEXT("warnings"), Warnings);
-
-		TestArray.Add(MakeShared<FJsonValueObject>(TestObject));
 	}
 
-	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
-	Root->SetArrayField(TEXT("tests"), TestArray);
-	Root->SetNumberField(TEXT("passed"), Passed);
-	Root->SetNumberField(TEXT("failed"), Failed);
-	Root->SetNumberField(TEXT("skipped"), Skipped);
-	Root->SetNumberField(TEXT("total"), TestArray.Num());
-	Root->SetNumberField(TEXT("duration"), TotalDuration);
-
-	FString OutputString;
-	TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&OutputString);
-	FJsonSerializer::Serialize(Root, Writer);
-	return OutputString;
+	RunResults.Total = RunResults.Tests.Num();
+	return RunResults;
 }
