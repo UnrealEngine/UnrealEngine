@@ -765,8 +765,12 @@ namespace HordeServer.VersionControl.Lore
 		/// refers to — and number 0 is the moving branch tip, so this cannot be cached the way a
 		/// signature can. What it does instead is remember the number-to-signature mapping for
 		/// <see cref="LoreConfig.RevisionNumberCacheSeconds"/>, which lets a repeated lookup reuse the
-		/// immutable signature-keyed record rather than issuing another RevisionInfo. Number 0 is
+		/// immutable signature-keyed record rather than issuing another round trip. Number 0 is
 		/// never mapped: it means "tip", and the tip is exactly the thing that moves.
+		///
+		/// A concrete number goes through <see cref="ResolveRevisionNumberAsync"/> and is then read by
+		/// signature; same record, orders of magnitude cheaper. Number 0 still uses RevisionInfo, because
+		/// resolving the tip is already a branch-head read.
 		/// </remarks>
 		internal async ValueTask<LoreRPC.ThinClient.V1.Revision> GetRevisionAsync(
 			IPooledLoreConnection connection,
@@ -780,19 +784,27 @@ namespace HordeServer.VersionControl.Lore
 				return await GetRevisionAsync(connection, repositoryName, mappedSignature!, cancellationToken);
 			}
 
+			if (identifier.Number != 0)
+			{
+				Google.Protobuf.ByteString signature = await ResolveRevisionNumberAsync(
+					connection,
+					repositoryName,
+					identifier.BranchId,
+					identifier.Number,
+					cancellationToken);
+
+				// ResolveRevisionNumberAsync has already primed this number, and its neighbours, through
+				// PrimeRevisionNumbers; the read below caches the immutable record behind the signature.
+				return await GetRevisionAsync(connection, repositoryName, signature, cancellationToken);
+			}
+
 			LoreRPC.ThinClient.V1.Revision revision = await RevisionInfoAsync(
 				connection,
 				new LoreRPC.ThinClient.V1.RevisionInfoRequest { Identifier = identifier },
-				identifier.Number == 0 ? "tip" : identifier.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+				"tip",
 				cancellationToken);
 
 			AddRevisionToCache(repositoryName, revision);
-
-			if (numberCacheKey != null)
-			{
-				AddRevisionNumberToCache(numberCacheKey, revision.Signature);
-			}
-
 			return revision;
 		}
 
@@ -840,6 +852,58 @@ namespace HordeServer.VersionControl.Lore
 					AddRevisionNumberToCache($"revnum:{repositoryName}:{ToHexString(branchId)}:{item.Number}", item.Signature);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Resolves a per-branch revision number to its signature via a RevisionList page anchored at
+		/// that number.
+		/// </summary>
+		/// <remarks>
+		/// RevisionInfo accepts the same (branch, number) but resolves it by walking the branch from the
+		/// tip, one parent at a time - O(tip - N), and past a few hundred thousand revisions it exceeds
+		/// Lore's request handler timeout. RevisionList is indexed by skip pointers and a per-segment
+		/// cache. Measured ~219k below the tip: 88.8s against 6.4s cold, 0.084s warm.
+		///
+		/// The page also carries ~100 neighbours, which <see cref="PrimeRevisionNumbers"/> records, so a
+		/// burst of nearby numbers collapses onto one walk.
+		/// </remarks>
+		internal async ValueTask<Google.Protobuf.ByteString> ResolveRevisionNumberAsync(
+			IPooledLoreConnection connection,
+			string repositoryName,
+			Google.Protobuf.ByteString branchId,
+			ulong revisionNumber,
+			CancellationToken cancellationToken)
+		{
+			LoreRPC.Revision.V1.RevisionListResponse page;
+			try
+			{
+				page = await connection.RevisionClient.RevisionListAsync(
+					new LoreRPC.Revision.V1.RevisionListRequest
+					{
+						Identifier = new LoreRPC.Model.V1.RevisionIdentifier { BranchId = branchId, Number = revisionNumber },
+					},
+					cancellationToken: cancellationToken);
+			}
+			catch (RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.NotFound)
+			{
+				// Same translation RevisionInfoAsync does. Callers catch LoreRevisionNotFoundException to
+				// report caller error; a raw RpcException escaping here reaches the client as a 500.
+				throw new LoreRevisionNotFoundException($"Revision '{revisionNumber}' not found");
+			}
+
+			// Seed the whole page, not just the item asked for: the neighbours are already on the wire.
+			PrimeRevisionNumbers(repositoryName, branchId, page.Items);
+
+			foreach (LoreRPC.Model.V1.RevisionItem item in page.Items)
+			{
+				if (item.Number == revisionNumber && !item.Signature.IsEmpty)
+				{
+					return item.Signature;
+				}
+			}
+
+			// The anchor always appears in its own page, so absence means the number does not exist.
+			throw new LoreRevisionNotFoundException($"Revision '{revisionNumber}' not found");
 		}
 
 		static async Task<LoreRPC.ThinClient.V1.Revision> RevisionInfoAsync(

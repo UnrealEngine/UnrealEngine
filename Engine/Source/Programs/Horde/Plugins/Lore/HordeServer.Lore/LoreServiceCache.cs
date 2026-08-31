@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
@@ -26,12 +27,17 @@ namespace HordeServer.VersionControl.Lore
 	/// A <see cref="LoreService"/> that mirrors commit metadata into Mongo and serves reads from it.
 	/// </summary>
 	/// <remarks>
-	/// Reading a commit from Lore costs a RevisionInfo round trip per commit, and there is no batch
-	/// form of that call in Lore's v1 surface, so a dashboard page or an issue query over a range pays
-	/// one call per commit in the range. <see cref="LoreService"/>'s in-process caches cut the repeat
-	/// cost within a single server, but they are cold after a restart and are not shared between
-	/// servers. This subclass replicates the same records into Mongo so a range read becomes one
-	/// indexed query.
+	/// Reading a commit from Lore costs a RevisionInfo round trip per commit, and v1's ThinClientService
+	/// has no batch form of that call, so a dashboard page or an issue query over a range pays one call
+	/// per commit in the range. <see cref="LoreService"/>'s in-process caches cut the repeat cost within
+	/// a single server, but they are cold after a restart and are not shared between servers. This
+	/// subclass replicates the same records into Mongo so a range read becomes one indexed query.
+	///
+	/// "No batch form" applies to v1's ThinClientService only. Lore can batch two other ways, neither a
+	/// drop-in: legacy BranchRevisionList returns a page of full records but the record type is
+	/// deprecated, and a v1 RevisionList page carries metadata hashes that lore.storage.v1 can fetch in
+	/// bulk, at the cost of parsing Lore's version-gated internal encoding. The clean fix is a v1 RPC
+	/// returning full records per page - a Lore-team request.
 	///
 	/// The cache is keyed by (stream, signature) and ordered by (stream, order). Both are needed:
 	/// identity is the signature, because a Lore revision number is only unique within one branch and
@@ -136,6 +142,19 @@ namespace HordeServer.VersionControl.Lore
 			[BsonElement("haf")]
 			public bool HasAllFiles { get; set; } = true;
 
+			/// <summary>
+			/// Whether <see cref="CommitTags"/> was computed, as opposed to left empty because the
+			/// document was written without paying for a changed-file diff.
+			/// </summary>
+			/// <remarks>
+			/// Defaults true, so documents written before this field existed - all from the replicator,
+			/// which does compute tags - stay authoritative. An empty list cannot carry the distinction
+			/// itself: "not computed" and "matched no filter" look identical, and conflating them drops
+			/// commits from tag-filtered queries.
+			/// </remarks>
+			[BsonElement("tp")]
+			public bool TagsPopulated { get; set; } = true;
+
 			[BsonConstructor]
 			CachedLoreCommitDoc()
 			{
@@ -192,8 +211,26 @@ namespace HordeServer.VersionControl.Lore
 				_streamConfig = streamConfig;
 			}
 
-			public ValueTask<IReadOnlyList<CommitTag>> GetTagsAsync(CancellationToken cancellationToken)
-				=> new ValueTask<IReadOnlyList<CommitTag>>(CommitTags);
+			public async ValueTask<IReadOnlyList<CommitTag>> GetTagsAsync(CancellationToken cancellationToken)
+			{
+				if (TagsPopulated)
+				{
+					return CommitTags;
+				}
+
+				// Same shape as the live Commit.GetTagsAsync, and the same shape GetFilesAsync below
+				// already uses for a truncated file list: recompute rather than report an empty answer.
+				// MatchesFilterAsync re-runs the diff because HasAllFiles is false on these documents.
+				List<CommitTag> commitTags = new List<CommitTag>();
+				foreach (CommitTagConfig commitTagConfig in _streamConfig.GetAllCommitTags())
+				{
+					if (_streamConfig.TryGetCommitTagFilter(commitTagConfig.Name, out FileFilter? filter) && await MatchesFilterAsync(filter, cancellationToken))
+					{
+						commitTags.Add(commitTagConfig.Name);
+					}
+				}
+				return commitTags;
+			}
 
 			public async ValueTask<bool> MatchesFilterAsync(FileFilter filter, CancellationToken cancellationToken)
 			{
@@ -301,6 +338,12 @@ namespace HordeServer.VersionControl.Lore
 		/// <inheritdoc/>
 		public override async ValueTask DisposeAsync()
 		{
+			foreach (SemaphoreSlim gate in _backfillGates.Values)
+			{
+				gate.Dispose();
+			}
+			_backfillGates.Clear();
+
 			await StopReplicatorsAsync();
 			await _updateStreamsTicker.DisposeAsync();
 			await base.DisposeAsync();
@@ -526,6 +569,68 @@ namespace HordeServer.VersionControl.Lore
 				doc.Signature, doc.CommitOrder, doc.StreamId, doc.Files.Count, doc.HasAllFiles);
 		}
 
+		/// <summary>
+		/// One gate per stream, held for the duration of a read-path window extension.
+		/// </summary>
+		/// <remarks>
+		/// In-process only: each server has its own, so the fleet can still extend the same range once
+		/// per process. The fix for that is moving extension onto the replicator's shared ticker, which
+		/// <see cref="IClock.AddSharedTicker"/> runs once across all processes.
+		/// </remarks>
+		readonly ConcurrentDictionary<StreamId, SemaphoreSlim> _backfillGates = new ConcurrentDictionary<StreamId, SemaphoreSlim>();
+
+		/// <summary>
+		/// Gets the backfill gate for a stream, creating it on first use. Bounded by the number of Lore
+		/// streams, so there is nothing to evict.
+		/// </summary>
+		SemaphoreSlim GetBackfillGate(StreamId streamId)
+			=> _backfillGates.GetOrAdd(streamId, _ => new SemaphoreSlim(1, 1));
+
+		/// <summary>
+		/// Writes a commit read live during a range backfill and lowers the window's floor to include it.
+		/// </summary>
+		/// <remarks>
+		/// Unlike the point-lookup store-back this DOES move the window: the replicator seeds at the tip
+		/// and only grows upward, so nothing else ever makes old commits cheap. The document must be
+		/// complete for that to be safe - inside the window a tag-filtered range query matches on stored
+		/// tags and would omit a commit whose tags were never computed.
+		///
+		/// Redis is not notified: that channel wakes subscriptions watching the tip, and this adds
+		/// history below them.
+		/// </remarks>
+		async ValueTask StoreBackfilledCommitAsync(StreamConfig streamConfig, string source, CachedLoreCommitDoc doc, CancellationToken cancellationToken)
+		{
+			try
+			{
+				await _commits.ReplaceOneAsync(
+					x => x.StreamId == doc.StreamId && x.CommitOrder == doc.CommitOrder,
+					doc,
+					new ReplaceOptions { IsUpsert = true },
+					cancellationToken);
+
+				await _mongoService.UpdateSingletonAsync<CacheState>(state => ExtendWindow(state, streamConfig.Id, source, doc.CommitOrder, doc.Signature), cancellationToken);
+			}
+			catch (MongoWriteException ex)
+			{
+				// A concurrent reader backfilled the same commit. Its document says the same thing.
+				_cacheLogger.LogDebug(ex, "Lore commit {Signature} for stream {StreamId} was backfilled concurrently", doc.Signature, doc.StreamId);
+			}
+		}
+
+		/// <summary>
+		/// Whether an exception is how a cancelled <see cref="CancellationToken"/> came back from a live
+		/// read, so a self-imposed deadline can be told apart from a real failure.
+		/// </summary>
+		/// <remarks>
+		/// The gRPC arm is the one that actually fires: Grpc.Net.Client converts a cancelled token into
+		/// an RpcException with StatusCode.Cancelled rather than an OperationCanceledException. The
+		/// plain form covers cancellation seen before the call goes out. Missing either lets a deadline
+		/// escape as an unhandled 500 with an opaque gRPC message.
+		/// </remarks>
+		internal static bool IsCancellation(Exception ex)
+			=> ex is OperationCanceledException
+				|| (ex is Grpc.Core.RpcException rpcException && rpcException.StatusCode == Grpc.Core.StatusCode.Cancelled);
+
 		static bool ExtendWindow(CacheState state, StreamId streamId, string source, int commitOrder, string commitName)
 		{
 			if (!state.Streams.TryGetValue(streamId, out StreamState? streamState) || !String.Equals(streamState.Source, source, StringComparison.Ordinal))
@@ -576,25 +681,185 @@ namespace HordeServer.VersionControl.Lore
 				return null;
 			}
 
+			/// <summary>
+			/// Looks a commit id up in the replicated window, by signature or by per-branch revision
+			/// number. Returns null when the id is not cached, leaving the caller to fall through to
+			/// the live service.
+			/// </summary>
+			/// <remarks>
+			/// A revision number is a valid key here despite not being a global identity: documents are
+			/// stream-scoped, and the unique index on (StreamId, CommitOrder) asserts the pair names one
+			/// commit. Answering from Mongo avoids the live branch walk, which costs O(tip - N).
+			/// </remarks>
+			async ValueTask<CachedLoreCommitDoc?> FindCachedAsync(CommitId commitId, CancellationToken cancellationToken)
+			{
+				LoreCommitIdKind kind = ClassifyCommitId(commitId.Name, out ulong revisionNumber);
+				if (kind != LoreCommitIdKind.Signature && kind != LoreCommitIdKind.RevisionNumber)
+				{
+					// A branch name resolves to a tip, which moves; never answer that from a cache.
+					// An invalid id has no reading at all.
+					return null;
+				}
+
+				// Confirm the documents still describe this stream's current repository and branch:
+				// GetStreamStateAsync returns null on a Source mismatch. Revision 5000 of one repository
+				// is an unrelated commit to revision 5000 of another, and two projects on separate
+				// repositories both have a "main". Signatures need it too - globally unique names the same
+				// content, but the document also asserts an order and a stream membership.
+				//
+				// The window BOUNDS are deliberately not checked; they only tell a RANGE query whether an
+				// absent document means "no such commit" or "not replicated".
+				if (await GetStreamStateAsync(cancellationToken) == null)
+				{
+					return null;
+				}
+
+				if (kind == LoreCommitIdKind.Signature)
+				{
+					return await _owner._commits.Find(x => x.StreamId == StreamConfig.Id && x.Signature == commitId.Name).FirstOrDefaultAsync(cancellationToken);
+				}
+
+				// A number beyond the order field's range was never written, so there is nothing to
+				// find; ToOrder would throw here for no benefit.
+				if (revisionNumber > Int32.MaxValue)
+				{
+					return null;
+				}
+
+				int order = (int)revisionNumber;
+				return await _owner._commits.Find(x => x.StreamId == StreamConfig.Id && x.CommitOrder == order).FirstOrDefaultAsync(cancellationToken);
+			}
+
+			/// <summary>
+			/// Stores a commit that was resolved live, so no later request has to derive it again.
+			/// Best-effort: losing the write costs a repeat resolution, not correctness.
+			/// </summary>
+			/// <remarks>
+			/// A revision number is a POSITION - resolving one costs a walk from the branch tip, indexed but
+			/// still proportional to the distance, where a signature is an O(1) content-addressed read.
+			/// Every commit id recorded before Lore identity became the signature holds a decimal, so
+			/// without this those records re-pay the walk forever.
+			///
+			/// Deliberately does NOT move the window, unlike <see cref="WriteCommitAsync"/> and
+			/// <see cref="StoreBackfilledCommitAsync"/>. The window is a CONTIGUOUS range and this reaches
+			/// an isolated commit far below it; widening it would claim everything between was replicated.
+			///
+			/// Tags and files are left uncomputed - a RevisionDiff each, and the batch route wants
+			/// neither. <see cref="CachedLoreCommitDoc.TagsPopulated"/> and
+			/// <see cref="CachedLoreCommitDoc.HasAllFiles"/> record that so a later reader recomputes.
+			/// </remarks>
+			async ValueTask StoreResolvedCommitAsync(ICommit commit, CancellationToken cancellationToken)
+			{
+				CachedLoreCommitDoc doc = new CachedLoreCommitDoc(commit, (commit as Commit)?.ParentHash, [], [], false)
+				{
+					TagsPopulated = false,
+				};
+
+				try
+				{
+					// Insert, never replace. This only runs after FindCachedAsync found nothing, but a
+					// replicator tick or another request can land a COMPLETE document in between, and an
+					// upsert would downgrade it to this tagless one. Losing the race is correct.
+					await _owner._commits.InsertOneAsync(doc, null, cancellationToken);
+				}
+				catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+				{
+					// Exactly the race above: whoever got there first holds a document at least as good.
+					Logger.LogDebug(ex, "Lore commit {Signature} for stream {StreamId} was stored concurrently", doc.Signature, doc.StreamId);
+				}
+			}
+
+			/// <summary>
+			/// How long a live read of a commit named only by a revision number may run before it is
+			/// abandoned.
+			/// </summary>
+			/// <remarks>
+			/// Resolving a number costs a walk from the branch tip - indexed, via
+			/// <see cref="LoreService.ResolveRevisionNumberAsync"/>, but still proportional to the distance
+			/// below the tip. Far enough down it exceeds Lore's own request handler timeout, and the caller
+			/// waits that out only to get a 500, or on the batch route a silent X-Missing-Commits entry.
+			/// Set above the cost of a read just below the window and well below Lore's timeout.
+			/// </remarks>
+			static readonly TimeSpan s_liveRevisionNumberTimeout = TimeSpan.FromSeconds(30.0);
+
+			/// <summary>
+			/// Whether an exception is how a cancelled <see cref="CancellationToken"/> came back from the
+			/// live read. See <see cref="LoreServiceCache.IsCancellation"/>.
+			/// </summary>
+			static bool IsCancellation(Exception ex)
+				=> LoreServiceCache.IsCancellation(ex);
+
 			/// <inheritdoc/>
 			public override async Task<ICommit> GetAsync(CommitId commitId, CancellationToken cancellationToken = default)
 			{
-				// Only a signature can be looked up in the cache. A bare number is ambiguous until it
-				// is resolved against this stream's branch, and that resolution is exactly what the
-				// live path does - so hand a number straight over rather than guessing.
-				if (IsRevisionHash(commitId.Name))
+				CachedLoreCommitDoc? doc = await FindCachedAsync(commitId, cancellationToken);
+				if (doc != null)
 				{
-					CachedLoreCommitDoc? doc = await _owner._commits.Find(x => x.StreamId == StreamConfig.Id && x.Signature == commitId.Name).FirstOrDefaultAsync(cancellationToken);
-					if (doc != null)
-					{
-						doc.PostLoad(_owner, StreamConfig);
-						return doc;
-					}
+					doc.PostLoad(_owner, StreamConfig);
+					return doc;
 				}
-				return await base.GetAsync(commitId, cancellationToken);
+
+				// A signature that missed the cache is still a direct content-addressed read live, so
+				// only a revision number needs the store-back and the guard below.
+				if (ClassifyCommitId(commitId.Name, out ulong revisionNumber) != LoreCommitIdKind.RevisionNumber || revisionNumber > Int32.MaxValue)
+				{
+					return await base.GetAsync(commitId, cancellationToken);
+				}
+
+				using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				timeoutCts.CancelAfter(s_liveRevisionNumberTimeout);
+				try
+				{
+					ICommit resolved = await base.GetAsync(commitId, timeoutCts.Token);
+
+					// Derived the hard way once; store it so nothing walks for this number again. The
+					// lookup at the top of this method is what finds it next time.
+					await StoreResolvedCommitAsync(resolved, cancellationToken);
+					return resolved;
+				}
+				catch (Exception ex) when (IsCancellation(ex) && timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+				{
+					// Must NOT escape as an OperationCanceledException: the batch route's handler
+					// records a per-commit failure for every exception EXCEPT that one, which it treats
+					// as the client going away and rethrows - so a timeout here would fail the whole
+					// batch instead of the single commit it belongs to.
+					StreamState? streamState = await GetStreamStateAsync(CancellationToken.None);
+
+					// The batch route turns this into one entry in a response header and nothing else, so
+					// without a log there is no server-side trace of it at all.
+					Logger.LogWarning("Timed out resolving revision {Revision} in Lore stream {StreamId} after {Seconds}s; it is outside the replicated commit cache", commitId.Name, StreamConfig.Id, s_liveRevisionNumberTimeout.TotalSeconds);
+
+					string window = (streamState == null)
+						? "no commits have been replicated for this stream"
+						: $"the replicated window covers revisions {streamState.MinCommitOrder} to {streamState.MaxCommitOrder}";
+
+					throw new CommitCollectionException(
+						$"Timed out resolving revision {commitId.Name} in Lore stream '{StreamConfig.Id}' after {s_liveRevisionNumberTimeout.TotalSeconds:0}s. " +
+						$"It is outside the replicated commit cache ({window}), and Lore resolves a revision number by walking the branch back from its tip, " +
+						$"so the cost grows with the distance below the tip. Name the commit by its revision signature to read it directly.",
+						null);
+				}
 			}
 
-			/// <inheritdoc/>
+			/// <summary>
+			/// Serves a commit range from the replicated window, extending it downward on demand and
+			/// falling through to the live service for anything it still cannot cover.
+			/// </summary>
+			/// <remarks>
+			/// Same shape as <c>PerforceServiceCache.CachedCommitSource.FindAsync</c>. Three stages:
+			///
+			/// CLAMP the upper bound to what is replicated rather than disqualifying the window. The
+			/// replicator polls, so the tip usually sits a commit or two above it, and treating that as a
+			/// miss would send the common case live. The cost is that an interactive read can trail the
+			/// branch by up to one poll interval; schedules do not pay it, they use SubscribeAsync.
+			///
+			/// BACKFILL below the window - read live once, cache it, lower the floor - because the
+			/// replicator only grows upward and nothing else makes old commits cheap. Only for
+			/// tag-filtered queries: a document inside the window must carry its tags, and computing them
+			/// costs a diff per commit that a query which never asked about tags should not pay.
+			///
+			/// Then FALL THROUGH live for whatever remains.
+			/// </remarks>
 			public override async IAsyncEnumerable<ICommit> FindAsync(
 				CommitId? minCommitId = null,
 				bool includeMinCommit = true,
@@ -605,35 +870,30 @@ namespace HordeServer.VersionControl.Lore
 				CommitSortOrder sortOrder = CommitSortOrder.Descending,
 				[EnumeratorCancellation] CancellationToken cancellationToken = default)
 			{
-				StreamState? streamState = await GetStreamStateAsync(cancellationToken);
-				if (streamState == null)
+				// A tag the stream does not configure can never appear on any of its commits - only
+				// configured tags are ever attached - so the answer is empty without asking anything. Worth
+				// checking because `tags` is a free-text query parameter: a typo otherwise sends the live
+				// walk through its entire scan cap computing a diff per commit, looking for something that
+				// cannot be there.
+				if (tags != null && tags.Count > 0 && !tags.Any(x => StreamConfig.TryGetCommitTagFilter(x, out _)))
 				{
-					await foreach (ICommit commit in base.FindAsync(minCommitId, includeMinCommit, maxCommitId, includeMaxCommit, maxResults, tags, sortOrder, cancellationToken))
-					{
-						yield return commit;
-					}
+					Logger.LogDebug("Lore commit query on stream {StreamId} names no configured commit tag; returning empty", StreamConfig.Id);
 					yield break;
 				}
 
-				// Resolve the bounds to orders. A bound that cannot be ordered from the id alone is
-				// resolved through the live service once; that is one call, not one per commit.
+				StreamState? streamState = await GetStreamStateAsync(cancellationToken);
+
 				int? minOrder = await TryResolveOrderAsync(minCommitId, cancellationToken);
 				int? maxOrder = await TryResolveOrderAsync(maxCommitId, cancellationToken);
 
-				// Serve from the cache ONLY when the request lies wholly inside the replicated window.
-				//
-				// Both open ends have to disqualify it, and the upper one is the subtle case: an
-				// absent max bound means "up to the branch tip", and the replicated maximum is not
-				// necessarily the tip - the replicator polls, so it trails by up to one poll interval.
-				// Clamping to the replicated maximum instead would silently drop the newest commits
-				// and make this cache answer "no new commits" to a schedule that should have fired.
-				// Falling through costs a live read; clamping would produce a wrong answer.
-				//
-				// The lower end disqualifies for the plain reason that those commits were never
-				// replicated. Serving the covered part here and the rest live would mean merging two
-				// ordered streams, which is not worth it for a range that is by definition unusual.
-				if (minOrder is not int minOrderValue || minOrderValue < streamState.MinCommitOrder ||
-					maxOrder is not int maxOrderValue || maxOrderValue > streamState.MaxCommitOrder)
+				// Everything below reasons in orders, so anything that cannot be expressed that way leaves
+				// now, passing the caller's arguments on VERBATIM. A supplied bound that did not resolve is
+				// the case that matters: reducing it to a null order would silently widen the query to
+				// "unbounded on that side". Ascending leaves because with a limit it means the OLDEST n,
+				// which cannot be assembled from a clamped head plus a backfilled tail - IssueService's
+				// bidirectional suspect query depends on that.
+				bool boundsUsable = (minCommitId == null || minOrder != null) && (maxCommitId == null || maxOrder != null);
+				if (streamState == null || !boundsUsable || sortOrder != CommitSortOrder.Descending)
 				{
 					await foreach (ICommit commit in base.FindAsync(minCommitId, includeMinCommit, maxCommitId, includeMaxCommit, maxResults, tags, sortOrder, cancellationToken))
 					{
@@ -642,36 +902,175 @@ namespace HordeServer.VersionControl.Lore
 					yield break;
 				}
 
-				FilterDefinition<CachedLoreCommitDoc> filter = Builders<CachedLoreCommitDoc>.Filter.Eq(x => x.StreamId, StreamConfig.Id);
-
-				filter &= includeMinCommit
-					? Builders<CachedLoreCommitDoc>.Filter.Gte(x => x.CommitOrder, minOrderValue)
-					: Builders<CachedLoreCommitDoc>.Filter.Gt(x => x.CommitOrder, minOrderValue);
-
-				filter &= includeMaxCommit
-					? Builders<CachedLoreCommitDoc>.Filter.Lte(x => x.CommitOrder, maxOrderValue)
-					: Builders<CachedLoreCommitDoc>.Filter.Lt(x => x.CommitOrder, maxOrderValue);
-
-				if (tags != null && tags.Count > 0)
+				// Fold exclusivity into the orders once, here, so everything below deals only in
+				// inclusive ranges. Same normalisation the Perforce cache opens with.
+				if (minOrder != null && !includeMinCommit)
 				{
-					filter &= (tags.Count == 1)
-						? Builders<CachedLoreCommitDoc>.Filter.AnyEq(x => x.CommitTags, tags[0])
-						: Builders<CachedLoreCommitDoc>.Filter.AnyIn(x => x.CommitTags, tags);
+					minOrder = minOrder.Value + 1;
+				}
+				if (maxOrder != null && !includeMaxCommit)
+				{
+					maxOrder = maxOrder.Value - 1;
 				}
 
-				IFindFluent<CachedLoreCommitDoc, CachedLoreCommitDoc> query = _owner._commits.Find(filter);
-				query = (sortOrder == CommitSortOrder.Ascending)
-					? query.SortBy(x => x.CommitOrder)
-					: query.SortByDescending(x => x.CommitOrder);
-
-				using (IAsyncCursor<CachedLoreCommitDoc> cursor = await query.Limit(maxResults).ToCursorAsync(cancellationToken))
+				if (minOrder != null && maxOrder != null && minOrder.Value > maxOrder.Value)
 				{
-					while (await cursor.MoveNextAsync(cancellationToken))
+					yield break;
+				}
+
+				int remaining = maxResults ?? Int32.MaxValue;
+
+				if (maxOrder == null || maxOrder.Value > streamState.MinCommitOrder)
+				{
+					int cacheMax = Math.Min(maxOrder ?? streamState!.MaxCommitOrder, streamState!.MaxCommitOrder);
+					int cacheMin = Math.Max(minOrder ?? streamState.MinCommitOrder, streamState.MinCommitOrder);
+
+					if (cacheMin <= cacheMax)
 					{
-						foreach (CachedLoreCommitDoc doc in cursor.Current)
+						FilterDefinition<CachedLoreCommitDoc> filter = Builders<CachedLoreCommitDoc>.Filter.Eq(x => x.StreamId, StreamConfig.Id);
+						filter &= Builders<CachedLoreCommitDoc>.Filter.Gte(x => x.CommitOrder, cacheMin);
+						filter &= Builders<CachedLoreCommitDoc>.Filter.Lte(x => x.CommitOrder, cacheMax);
+
+						if (tags != null && tags.Count > 0)
 						{
-							doc.PostLoad(_owner, StreamConfig);
-							yield return doc;
+							filter &= (tags.Count == 1)
+								? Builders<CachedLoreCommitDoc>.Filter.AnyEq(x => x.CommitTags, tags[0])
+								: Builders<CachedLoreCommitDoc>.Filter.AnyIn(x => x.CommitTags, tags);
+						}
+
+						using (IAsyncCursor<CachedLoreCommitDoc> cursor = await _owner._commits.Find(filter).SortByDescending(x => x.CommitOrder).Limit(remaining == Int32.MaxValue ? null : remaining).ToCursorAsync(cancellationToken))
+						{
+							while (await cursor.MoveNextAsync(cancellationToken))
+							{
+								foreach (CachedLoreCommitDoc doc in cursor.Current)
+								{
+									doc.PostLoad(_owner, StreamConfig);
+									yield return doc;
+									remaining--;
+								}
+							}
+						}
+					}
+
+					// The caller's range never reached below the window, so there is nothing to backfill.
+					if (minOrder != null && minOrder.Value >= streamState.MinCommitOrder)
+					{
+						yield break;
+					}
+
+					maxOrder = streamState.MinCommitOrder - 1;
+
+					// Backfill ONLY for a tag-filtered query. A document has to carry its tags, and computing
+					// tags costs a RevisionDiff per commit: ~310ms against ~6ms to read the same commit
+					// without one. A tag query pays that either way, so caching is free value; a query that
+					// never asked would be paying half a minute for a later query that may never come.
+					//
+					// This is where the Perforce shape stops transferring - there, changed files arrive
+					// with the description, so completing a document is free. Lore charges a separate diff.
+					bool backfillWorthwhile = tags != null && tags.Count > 0;
+
+					// One extension at a time per stream, and never wait for it. Concurrent readers over the
+					// same range would otherwise each write the same documents; whoever arrives second
+					// skips the backfill and takes the live path it would have taken anyway. Try-acquire
+					// rather than wait, because waiting would queue readers behind a backfill that runs
+					// for tens of seconds. Bounds duplication within one process only - see the gate field.
+					SemaphoreSlim? backfillGate = null;
+					if (remaining > 0 && maxOrder.Value > 0 && backfillWorthwhile)
+					{
+						backfillGate = _owner.GetBackfillGate(StreamConfig.Id);
+						if (!await backfillGate.WaitAsync(0, cancellationToken))
+						{
+							backfillGate = null;
+						}
+					}
+
+					if (backfillGate != null)
+					{
+						// Read live WITHOUT the tag filter and match afterwards: the document being written
+						// has to carry every tag it qualifies for, not just the ones this caller asked
+						// about, or the next tag query over the same range gets a wrong answer from it.
+						//
+						// Always the widened allowance, since this only runs for a tag-filtered query: the
+						// walk reads more commits than it yields. Computed from maxResults rather than the
+						// already-decremented `remaining`, and saturating, because doubling a value near
+						// Int32.MaxValue wraps negative and a negative limit makes the live walk return
+						// nothing at all.
+						int? backfillLimit = (maxResults == null) ? null : (int)Math.Min(2L * remaining, Int32.MaxValue);
+
+						CommitId backfillMax = new CommitId(maxOrder.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+						CommitId? backfillMin = (minOrder == null) ? null : new CommitId(minOrder.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+						int backfilled = 0;
+						int? lowestBackfilled = null;
+
+						// try/finally, not a statement after the loop: the loop exits by `yield break` as soon
+						// as the page fills, which is the common case, so anything after it would never run.
+						// An iterator forbids catch around a yield but allows finally, which also covers the
+						// caller abandoning the enumeration.
+						try
+						{
+							await foreach (ICommit commit in base.FindAsync(backfillMin, true, backfillMax, true, backfillLimit, null, sortOrder, cancellationToken))
+							{
+								CachedLoreCommitDoc doc = await CachedLoreCommitDoc.FromCommitAsync(commit, cancellationToken);
+								doc.PostLoad(_owner, StreamConfig);
+								await _owner.StoreBackfilledCommitAsync(StreamConfig, GetSourceKey(StreamConfig), doc, cancellationToken);
+								lowestBackfilled = doc.CommitOrder;
+								backfilled++;
+
+								if (tags == null || tags.Count == 0 || tags.Any(x => doc.CommitTags.Contains(x)))
+								{
+									yield return doc;
+									if (--remaining <= 0)
+									{
+										yield break;
+									}
+								}
+							}
+						}
+						finally
+						{
+							backfillGate.Release();
+
+							if (lowestBackfilled != null)
+							{
+								// Information, not Debug: infrequent, it is why the request was slow, and it
+								// records the cache permanently getting deeper. The per-query cache-or-live
+								// line stays at Debug precisely because it is none of those things - it
+								// fires on every commit query and would drown the log.
+								Logger.LogInformation("Extended the Lore commit cache for stream {StreamId} down to revision {Order} by backfilling {Count} commits", StreamConfig.Id, lowestBackfilled.Value, backfilled);
+							}
+						}
+
+						// The backfill can stop on its allowance rather than the range - likely with a tag
+						// filter, which reads more than it yields. The fallthrough must resume strictly BELOW
+						// what it covered, or it re-reads the same range and yields the same commits twice.
+						if (lowestBackfilled != null)
+						{
+							maxOrder = lowestBackfilled.Value - 1;
+							if (maxOrder.Value <= 0 || (minOrder != null && maxOrder.Value < minOrder.Value))
+							{
+								yield break;
+							}
+						}
+					}
+				}
+
+				if (remaining > 0)
+				{
+					Logger.LogDebug("Lore commit query on stream {StreamId} going live for the remainder (min {MinOrder}, max {MaxOrder})", StreamConfig.Id, minOrder, maxOrder);
+
+					CommitId? liveMin = (minOrder == null) ? null : new CommitId(minOrder.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+					CommitId? liveMax = (maxOrder == null) ? maxCommitId : new CommitId(maxOrder.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+					// maxResults, not `remaining == Int32.MaxValue`: the cached read above may have
+					// decremented `remaining` off that sentinel, which would turn "no limit" into a
+					// limit of about two billion. Harmless in practice, wrong in principle.
+					await foreach (ICommit commit in base.FindAsync(liveMin, true, liveMax, true, (maxResults == null) ? null : remaining, tags, sortOrder, cancellationToken))
+					{
+						yield return commit;
+						if (--remaining <= 0)
+						{
+							yield break;
 						}
 					}
 				}
@@ -688,18 +1087,17 @@ namespace HordeServer.VersionControl.Lore
 				{
 					return null;
 				}
+				// A numeric name already carries its own order, so this answers without any lookup -
+				// which is why a numeric bound was never the slow case here.
 				if (commitId.TryGetOrder() is int order && order != 0)
 				{
 					return order;
 				}
 
-				if (IsRevisionHash(commitId.Name))
+				CachedLoreCommitDoc? doc = await FindCachedAsync(commitId, cancellationToken);
+				if (doc != null)
 				{
-					CachedLoreCommitDoc? doc = await _owner._commits.Find(x => x.StreamId == StreamConfig.Id && x.Signature == commitId.Name).FirstOrDefaultAsync(cancellationToken);
-					if (doc != null)
-					{
-						return doc.CommitOrder;
-					}
+					return doc.CommitOrder;
 				}
 
 				try
@@ -721,16 +1119,24 @@ namespace HordeServer.VersionControl.Lore
 					return ordered;
 				}
 
-				if (IsRevisionHash(commitId.Name))
+				// A bare number reaches here from any route that takes a legacy numeric change - the
+				// jobs list's maxChange among them - and the base implementation resolves it by reading
+				// the whole commit, which is the branch walk. Both lookups below answer with one indexed
+				// query, and return the signature as the name rather than echoing the number, so callers
+				// downstream carry the commit's real identity.
+				CachedLoreCommitDoc? doc = await FindCachedAsync(commitId, cancellationToken);
+				if (doc != null)
 				{
-					CachedLoreCommitDoc? doc = await _owner._commits.Find(x => x.StreamId == StreamConfig.Id && x.Signature == commitId.Name).FirstOrDefaultAsync(cancellationToken);
-					if (doc != null)
-					{
-						return new CommitIdWithOrder(doc.Signature, doc.CommitOrder);
-					}
+					return new CommitIdWithOrder(doc.Signature, doc.CommitOrder);
 				}
 
-				return await base.GetOrderedAsync(commitId, cancellationToken);
+				// Through THIS GetAsync, not the base one. The base resolves an order by reading the whole
+				// commit, which for a bare number is the branch walk - and reached that way it would run
+				// without the deadline and without storing what it derived, so a deep number on this route
+				// (the jobs list's maxChange, among others) would stall until Lore's own timeout and then
+				// do it all again on the next request. The override supplies both.
+				ICommit commit = await GetAsync(commitId, cancellationToken);
+				return commit.Id;
 			}
 
 			/// <inheritdoc/>

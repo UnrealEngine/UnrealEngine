@@ -280,5 +280,40 @@ namespace HordeServer.Tests
 		}
 
 		#endregion
+
+		#region Cancellation classification
+
+		[TestMethod]
+		public void GrpcCancelledRpcException_CountsAsCancellation()
+		{
+			// The shape that actually fires. Grpc.Net.Client converts a cancelled CancellationToken into
+			// an RpcException with StatusCode.Cancelled, not an OperationCanceledException, so without
+			// this arm the commit cache's revision-number deadline escapes as an unhandled 500.
+			Grpc.Core.RpcException ex = new Grpc.Core.RpcException(
+				new Grpc.Core.Status(Grpc.Core.StatusCode.Cancelled, "Call canceled by the client."));
+
+			Assert.IsTrue(LoreServiceCache.IsCancellation(ex));
+		}
+
+		[TestMethod]
+		public void OperationCanceledException_CountsAsCancellation()
+		{
+			Assert.IsTrue(LoreServiceCache.IsCancellation(new OperationCanceledException()));
+			Assert.IsTrue(LoreServiceCache.IsCancellation(new TaskCanceledException()));
+		}
+
+		[TestMethod]
+		public void OtherFailures_AreNotCancellation()
+		{
+			// A real Lore failure reported as a deadline would send the reader to the wrong place.
+			foreach (Grpc.Core.StatusCode code in new[] { Grpc.Core.StatusCode.NotFound, Grpc.Core.StatusCode.Internal, Grpc.Core.StatusCode.PermissionDenied, Grpc.Core.StatusCode.DeadlineExceeded })
+			{
+				Assert.IsFalse(LoreServiceCache.IsCancellation(new Grpc.Core.RpcException(new Grpc.Core.Status(code, "nope"))), $"{code} is not cancellation");
+			}
+
+			Assert.IsFalse(LoreServiceCache.IsCancellation(new InvalidOperationException()));
+		}
+
+		#endregion
 	}
 }
