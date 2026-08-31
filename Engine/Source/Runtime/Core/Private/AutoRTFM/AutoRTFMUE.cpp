@@ -344,7 +344,7 @@ void AutoRTFMLogCallstack(autortfm_log_severity Severity, size_t Count, autortfm
 		static constexpr size_t StringSize = 1024;
 		ANSICHAR String[StringSize] {'\0'};
 		FPlatformStackWalk::ProgramCounterToHumanReadableString(CurrentDepth, Stack[CurrentDepth], String, StringSize);
-		AutoRTFMLogf(/* File */ nullptr, /* Line */ 0, /* ProgramCounter */ nullptr, Severity, "%s", String);
+		AutoRTFMLogf(/* File */ "", /* Line */ 0, /* ProgramCounter */ nullptr, Severity, "%s", String);
 	}
 #endif
 }
@@ -358,7 +358,7 @@ void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severi
 		return;
 	}
 
-	AutoRTFMLogV(/* File */ nullptr, /* Line */ 0, ProgramCounter, Severity, Format, Args);
+	AutoRTFMLogV(/* File */ "", /* Line */ 0, ProgramCounter, Severity, Format, Args);
 	constexpr uint32 MaxBacktrace = 512;
 	uint64 Backtrace[MaxBacktrace];
 	uint32 Count = FPlatformStackWalk::CaptureStackBackTrace(Backtrace, MaxBacktrace);
