@@ -9,7 +9,7 @@ struct FPVGraftInfo;
 
 namespace PV::Facades
 {
-	class PROCEDURALVEGETATION_API FMetaInfoFacade
+	class FMetaInfoFacade
 	{
 	public:
 		FMetaInfoFacade(FManagedArrayCollection& InCollection, const int32 InitialSize = 0);

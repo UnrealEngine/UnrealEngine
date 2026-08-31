@@ -27,7 +27,7 @@ struct FPVPresetVariationInfo
 };
 
 UCLASS(BlueprintType, meta=(DisplayName="[DEPRECATED] Procedural Vegetation Preset"))
-class PROCEDURALVEGETATION_API UProceduralVegetationPreset : public UDataAsset
+class UProceduralVegetationPreset : public UDataAsset
 {
 	GENERATED_BODY()
 
