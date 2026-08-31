@@ -15,7 +15,7 @@ namespace Verse
 enum class EValueStringFormat;
 struct FRefAwaiter;
 
-struct FRefAwaiterHeader
+struct AUTORTFM_DISABLE FRefAwaiterHeader
 {
 	FRefAwaiterHeader() = default;
 
@@ -31,7 +31,7 @@ struct FRefAwaiterHeader
 	bool AnyOf(const TSet<FRefAwaiter>&, UnaryFunction) const;
 };
 
-struct FRefAwaiter : FRefAwaiterHeader
+struct AUTORTFM_DISABLE FRefAwaiter : FRefAwaiterHeader
 {
 	inline FRefAwaiter(FAccessContext Context, VTask& Task, const FOp& AwaitPC);
 
@@ -67,12 +67,12 @@ private:
 	}
 };
 
-struct VRefRareData : VCell
+struct AUTORTFM_DISABLE VRefRareData : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> EmergentType;
 
-	AUTORTFM_DISABLE static VRefRareData& New(FAllocationContext Context, VValue Domain)
+	static VRefRareData& New(FAllocationContext Context, VValue Domain)
 	{
 		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VRefRareData))) VRefRareData{Context, Domain};
 	}
@@ -100,7 +100,7 @@ struct VRefRareData : VCell
 	}
 
 private:
-	AUTORTFM_DISABLE explicit VRefRareData(FAllocationContext Context, VValue Domain)
+	explicit VRefRareData(FAllocationContext Context, VValue Domain)
 		: VCell{Context, &EmergentType.Get(Context)}
 		, Domain{Context, Domain}
 	{
@@ -128,12 +128,12 @@ private:
 	FRefAwaiterHeader AwaiterHeader;
 };
 
-struct VRef : VHeapValue
+struct AUTORTFM_DISABLE VRef : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	AUTORTFM_DISABLE static VRef& New(FAllocationContext Context, VValue Domain = {})
+	static VRef& New(FAllocationContext Context, VValue Domain = {})
 	{
 		return *new (Context.AllocateFastCell(sizeof(VRef))) VRef(Context, Domain);
 	}
@@ -150,10 +150,10 @@ struct VRef : VHeapValue
 		return Value.Set(Context, NewValue);
 	}
 
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	AUTORTFM_DISABLE TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VRef*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	static void SerializeLayout(FAllocationContext Context, VRef*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 	static constexpr bool InstancedCell = true;
 
 	VValue GetDomain() const
@@ -163,9 +163,9 @@ struct VRef : VHeapValue
 
 	VTask* GetLiveTask() const;
 
-	AUTORTFM_DISABLE void SetLiveTask(FAllocationContext, VTask*);
+	void SetLiveTask(FAllocationContext, VTask*);
 
-	AUTORTFM_DISABLE void AddAwaitTask(FAllocationContext, VTask&);
+	void AddAwaitTask(FAllocationContext, VTask&);
 
 	template <typename UnaryFunction>
 	void ForEachAwaitTask(UnaryFunction F) const
@@ -182,13 +182,13 @@ struct VRef : VHeapValue
 		return RareData && RareData->AnyAwaitTask(F);
 	}
 
-	AUTORTFM_DISABLE void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
+	void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
 
 private:
 	VRestValue Value;
 	TWriteBarrier<VRefRareData> RareData;
 
-	AUTORTFM_DISABLE explicit VRef(FAllocationContext Context, VValue Domain)
+	explicit VRef(FAllocationContext Context, VValue Domain)
 		: VHeapValue{Context, &GlobalTrivialEmergentType.Get(Context)}
 		// TODO: Figure out what split depth meets here.
 		, Value{0}
@@ -210,10 +210,8 @@ private:
 // Ref's around which should let us align these two approaches. But for now they are separate and there may be holes where the VNativeRef
 // returned by `LoadField` is not handled by a freeze before being passed to another OpCode and will most likely crash.
 template <typename SetType>
-VValue UnwrapTransparentRef(FAllocationContext Context, VValue Value, VTask* Task, SetType Set)
+AUTORTFM_DISABLE VValue UnwrapTransparentRef(FAllocationContext Context, VValue Value, VTask* Task, SetType Set)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	if (VRef* TransparentRef = Value.ExtractTransparentRef())
 	{
 		if (Task && Task->AwaitPC)
@@ -232,17 +230,17 @@ VValue UnwrapTransparentRef(FAllocationContext Context, VValue Value, VTask* Tas
 	return Value;
 }
 
-struct VBatchedRefs : VHeapValue
+struct AUTORTFM_DISABLE VBatchedRefs : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	AUTORTFM_DISABLE static VBatchedRefs& New(FAllocationContext Context)
+	static VBatchedRefs& New(FAllocationContext Context)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VBatchedRefs))) VBatchedRefs(Context);
 	}
 
-	AUTORTFM_DISABLE void Add(FAllocationContext Context, VRef& BatchedRef)
+	void Add(FAllocationContext Context, VRef& BatchedRef)
 	{
 		V_DIE_IF(BatchNestingDepth == 0);
 		BatchedRefs->AddValueTransactionally(Context, BatchedRef);
@@ -286,13 +284,13 @@ struct VBatchedRefs : VHeapValue
 		return false;
 	}
 
-	AUTORTFM_DISABLE void Reset(FAllocationContext Context)
+	void Reset(FAllocationContext Context)
 	{
 		BatchedRefs->ResetTransactionally(Context);
 	}
 
 private:
-	AUTORTFM_DISABLE explicit VBatchedRefs(FAllocationContext Context)
+	explicit VBatchedRefs(FAllocationContext Context)
 		: VHeapValue{Context, &GlobalTrivialEmergentType.Get(Context)}
 		, BatchedRefs{Context, VMutableArray::New(Context)}
 	{

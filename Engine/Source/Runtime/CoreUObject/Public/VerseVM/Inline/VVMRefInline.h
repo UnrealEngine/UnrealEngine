@@ -75,9 +75,7 @@ inline uint32 GetTypeHash(const FRefAwaiter& Arg)
 template <typename UnaryFunction>
 void VRefRareData::ForEachAwaitTask(UnaryFunction F) const
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	AwaiterHeader.ForEach(AwaiterBuffer, [&](const FRefAwaiter& Awaiter) {
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		if (ContainsAwaitTask(*Awaiter.Task, *Awaiter.AwaitPC))
 		{
 			F(*Awaiter.Task);
@@ -88,9 +86,7 @@ void VRefRareData::ForEachAwaitTask(UnaryFunction F) const
 template <typename UnaryFunction>
 bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return AwaiterHeader.AnyOf(AwaiterBuffer, [&](const FRefAwaiter& Awaiter) {
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		return ContainsAwaitTask(*Awaiter.Task, *Awaiter.AwaitPC) && F(*Awaiter.Task);
 	});
 }

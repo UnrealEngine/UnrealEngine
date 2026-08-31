@@ -1347,14 +1347,18 @@ void FPredictsReachabilityCollector::HandleField(FProperty* Prop, void* ValuePtr
 #if WITH_VERSE_VM
 	else if (CastField<FVRestValueProperty>(Prop))
 	{
-		Verse::VRestValue* RestValue = static_cast<Verse::VRestValue*>(ValuePtr);
-		checkf(!RestValue->IsUninitialized(), TEXT("attempt to visit uninitialized FVRestValue %p"), RestValue);
-
-		Verse::VValue ActualValue = RestValue->GetRaw();
-		if (Verse::VRef* AsRef = ActualValue.DynamicCast<Verse::VRef>())
-		{
-			ActualValue = AsRef->Get(Verse::FAllocationContextPromise{});
-		}
+		// TODO: Consider AUTORTFM_DISABLE-ing this function rather than going into the open here.
+		// This function is only called from the closed as a convenience for tests.
+		Verse::VValue ActualValue = AutoRTFM::Open([ValuePtr] {
+			Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+			Verse::VRestValue* RestValue = static_cast<Verse::VRestValue*>(ValuePtr);
+			Verse::VValue ActualValue = RestValue->Get(Context);
+			if (Verse::VRef* AsRef = ActualValue.DynamicCast<Verse::VRef>())
+			{
+				ActualValue = AsRef->Get(Context);
+			}
+			return ActualValue;
+		});
 		if (UObject* Obj = ActualValue.ExtractUObject())
 		{
 			Worklist.Push({Obj, CurrentClients});
