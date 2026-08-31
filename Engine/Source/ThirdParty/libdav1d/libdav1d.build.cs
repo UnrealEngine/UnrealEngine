@@ -11,6 +11,7 @@ public class LibDav1d : ModuleRules
         {
             return Target.IsInPlatformGroup(UnrealPlatformGroup.Windows)
                 || (Target.Platform == UnrealTargetPlatform.Mac)
+                || (Target.Platform == UnrealTargetPlatform.IOS)
                 || (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture != UnrealArch.Arm64);
         }
     }
@@ -20,7 +21,7 @@ public class LibDav1d : ModuleRules
         get
         {
             if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
-                Target.Platform == UnrealTargetPlatform.Mac)
+                Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.IOS)
             {
                 return "v1.5.4";
             }
@@ -48,6 +49,10 @@ public class LibDav1d : ModuleRules
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
 			{
 			    PublicAdditionalLibraries.Add(Path.Combine(LibDav1dLibraryPath, "Mac", "Release", "libdav1d.a"));
+		    }
+			else if (Target.Platform == UnrealTargetPlatform.IOS)
+			{
+			    PublicAdditionalLibraries.Add(Path.Combine(LibDav1dLibraryPath, "IOS", "Release", "libdav1d.a"));
 		    }
             else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		    {
