@@ -49,6 +49,14 @@ DEFINE_LOG_CATEGORY_STATIC(LogModuleManager, Log, All);
 		TEXT("List of comma-separated patterns of merged library names to never unload. The search rule matches any name containing one entry."),
 		ECVF_Default);
 
+	// One key per physical library: unify module-path, dependency-path and other spellings of the same file.
+	static FString NormalizeLibraryPath(FString InPath)
+	{
+		FString Normalized = FPaths::ConvertRelativePathToFull(MoveTemp(InPath));
+		FPaths::RemoveDuplicateSlashes(Normalized);
+		return Normalized;
+	}
+
 #if !UE_BUILD_SHIPPING
 
 	// Log user modules of merged libraries
@@ -555,13 +563,21 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 
 #if UE_MERGED_MODULES
 
-	// Stop any delay unload for that library, and match the handle for the code module to the library path.
-	DelayUnloadLibraries.Remove(LibraryToLoad);
-	if (void** ExistingHandle = LibraryHandles.Find(LibraryToLoad))
-	{
-		UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: already loaded library '%ls'", *LibraryToLoad);
+	// One key per physical library, regardless of the path spelling used by the caller
+	const FString LibraryKey = NormalizeLibraryPath(LibraryToLoad);
 
-		return *ExistingHandle;
+	// Stop any delay unload for that library, and match the handle for the code module to the library path.
+	DelayUnloadLibraries.Remove(LibraryKey);
+	if (void** ExistingHandle = LibraryHandles.Find(LibraryKey))
+	{
+		if (*ExistingHandle != nullptr)
+		{
+			UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: already loaded library '%ls' (cached handle 0x%016llx)", *LibraryKey, (uint64)(UPTRINT)*ExistingHandle);
+			return *ExistingHandle;
+		}
+
+		UE_LOGF(LogModuleManager, Warning, "InternalLoadLibrary: got null handle for '%ls'", *LibraryKey);
+		LibraryHandles.Remove(LibraryKey);
 	}
 
 	// The plugin manager normally handles dependencies, but merged libraries introduce indirect dependencies.
@@ -570,7 +586,7 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 	TArray<FName> Dependencies = GetAllSharedLibrariesForLibrary(LibraryToLoad);
 	for (FName Dependency : Dependencies)
 	{
-		if (LibraryHandles.Find(Dependency.ToString()) == nullptr)
+		if (LibraryHandles.Find(NormalizeLibraryPath(Dependency.ToString())) == nullptr)
 		{
 			UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: loading dependency '%ls'", *Dependency.ToString());
 			InternalLoadLibrary(NAME_None, Dependency.ToString());
@@ -589,8 +605,11 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 
 #if UE_MERGED_MODULES
 
-	// Stop any delay unload for that library, and match the handle for the code module to the library path.
-	LibraryHandles.Add(LibraryToLoad, Handle);
+	// Match the handle for the code module to the library path, never cache a failed load
+	if (Handle != nullptr)
+	{
+		LibraryHandles.Add(LibraryKey, Handle);
+	}
 
 #endif // UE_MERGED_MODULES
 
@@ -621,7 +640,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 	if (ModuleName != NAME_None)
 	{
 		ModuleInfoRef ModuleInfo = Modules[ModuleName];
-		LibraryToUnload = FPaths::ConvertRelativePathToFull(ModuleInfo->Filename);
+		LibraryToUnload = NormalizeLibraryPath(ModuleInfo->Filename);
 		ModuleCount = GetLoadedModulesForLibrary(LibraryToUnload).Num();
 		UE_LOGF(LogModuleManager, Verbose, "InternalFreeLibrary: library '%ls' has %d users", *LibraryToUnload, ModuleCount);
 	}
@@ -688,7 +707,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 			FindModulePaths(*OtherModuleNameAndInfo.Key.ToString(), OtherModulesPathMap);
 			const FString* OtherModuleLibraryNamePtr = OtherModulesPathMap.Find(OtherModuleNameAndInfo.Key);
 
-			if (OtherModuleLibraryNamePtr && *OtherModuleLibraryNamePtr == LibraryToUnload)
+			if (OtherModuleLibraryNamePtr && NormalizeLibraryPath(*OtherModuleLibraryNamePtr) == LibraryToUnload)
 			{
 				UE_LOGF(LogModuleManager, Verbose, "InternalFreeLibrary: cleaning up for module '%ls'",
 					*OtherModuleNameAndInfo.Key.ToString());
@@ -716,7 +735,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 	{
 		for (const TPair<FString, void*>& LibraryNameAndHandle : LibraryHandles)
 		{
-			const FString LibraryName = FPaths::ConvertRelativePathToFull(LibraryNameAndHandle.Key);
+			const FString LibraryName = NormalizeLibraryPath(LibraryNameAndHandle.Key);
 			const TArray<FName> LoadedModules = GetLoadedModulesForLibrary(LibraryName);
 			const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName);
 
@@ -743,7 +762,7 @@ TArray<FName> FModuleManager::GetLoadedModulesForLibrary(const FString& LibraryF
 	for (const TPair<FName, ModuleInfoRef>& ModuleNameAndInfo : Modules)
 	{
 		const ModuleInfoRef& ModuleInfo = ModuleNameAndInfo.Value;
-		if (ModuleInfo->Module.IsValid() && !ModuleInfo->Filename.IsEmpty() && LibraryFilename == FPaths::ConvertRelativePathToFull(ModuleInfo->Filename))
+		if (ModuleInfo->Module.IsValid() && !ModuleInfo->Filename.IsEmpty() && LibraryFilename == NormalizeLibraryPath(ModuleInfo->Filename))
 		{
 			UsingModules.Add(ModuleNameAndInfo.Key);
 		}
@@ -817,7 +836,7 @@ void FModuleManager::LogMergedLibraryUsage()
 {
 	for (const TPair<FString, void*>& LibraryNameAndHandle : LibraryHandles)
 	{
-		const FString LibraryName = FPaths::ConvertRelativePathToFull(LibraryNameAndHandle.Key);
+		const FString LibraryName = NormalizeLibraryPath(LibraryNameAndHandle.Key);
 		const TArray<FName> LoadedModules = GetLoadedModulesForLibrary(LibraryName);
 		const TArray<FName> SharedLibraries = GetAllSharedLibrariesForLibrary(LibraryName);
 		const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName);
@@ -1376,7 +1395,7 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 			// Double-check that we don't have a valid handle for this...
 			if (ModuleInfo.Handle == nullptr)
 			{
-				void** HandlePtr = LibraryHandles.Find(ModuleInfo.Filename);
+				void** HandlePtr = LibraryHandles.Find(NormalizeLibraryPath(ModuleInfo.Filename));
 				if (HandlePtr)
 				{
 					ModuleInfo.Handle = *HandlePtr;
@@ -1557,7 +1576,7 @@ bool FModuleManager::IsModuleSafeToUse(const FName InModuleName) const
 
 #if UE_MERGED_MODULES
 	const FString& ModuleLibrary = ModulePathsCache[InModuleName];
-	if (LibraryHandles.Contains(ModuleLibrary))
+	if (LibraryHandles.Contains(NormalizeLibraryPath(ModuleLibrary)))
 	{
 		// The merged library for this module is currently live
 		return true;
