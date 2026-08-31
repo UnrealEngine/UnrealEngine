@@ -6,6 +6,7 @@
              xmlns:local="using:UnrealToolbox"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
              x:Class="UnrealToolbox.AboutPage"
+             x:DataType="local:SelfUpdateViewModel"
              Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
 
 	<UserControl.Styles>
@@ -43,6 +44,11 @@
 				<TextBlock Grid.Row="3" Grid.Column="1" Name="_telemetrySessionText" VerticalAlignment="Center" Padding="11,5,11,6" />
 				<Button Grid.Row="4" Grid.Column="1" Name="_copyDiagnosticsInfoButton" HorizontalAlignment="Left" Content="Copy diagnostics info" />
 			</Grid>
+			<Button Name="_updateAndRestartButton" Content="Update and Restart"
+				HorizontalAlignment="Left"
+				IsVisible="{Binding IsUpdateAvailable, FallbackValue=False}"
+				IsEnabled="{Binding IsUpdateAvailable, FallbackValue=False}"
+				Command="{Binding UpdateAndRestartCommand}" />
 		</StackPanel>
 	</ScrollViewer>
 

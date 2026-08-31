@@ -35,6 +35,7 @@ namespace UnrealToolbox
 			ConfigureRestrictedIcons();
 
 			_serviceProvider = serviceProvider;
+			_aboutNavItem.DataContext = _serviceProvider?.GetService<SelfUpdateViewModel>();
 			_aboutNavItem.Tag = AboutTag;
 			_navView.SelectionChanged += NavView_SelectionChanged;
 

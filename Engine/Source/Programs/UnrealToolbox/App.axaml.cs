@@ -131,6 +131,7 @@ namespace UnrealToolbox
 			if (runtimeFeatures.SelfUpdateEnabled)
 			{
 				serviceCollection.AddSingleton<SelfUpdateService>();
+				serviceCollection.AddSingleton(new SelfUpdateViewModel(RequestUpdateRestart));
 			}
 			serviceCollection.AddSingleton<ToolboxNotificationManager>();
 			serviceCollection.AddSingleton(new JsonConfig<ToolNoticeSettings>(FileReference.Combine(Program.DataDir, "ToolNotices.json")));
@@ -610,6 +611,7 @@ namespace UnrealToolbox
 
 		void UpdateReadyMainThread()
 		{
+			UpdateMenu();
 			SelfUpdateState? selfUpdate = Program.Update;
 			string? updateDeploymentId = selfUpdate?.UpdateVersion;
 			if (!TryBeginUpdatePrompt(updateDeploymentId, _promptedUpdateVersions, _promptingUpdateVersions))
@@ -617,7 +619,6 @@ namespace UnrealToolbox
 				return;
 			}
 
-			UpdateMenu();
 			string updateVersion = GetAppVersion(selfUpdate!.UpdateDir.FullName, null);
 			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
 			_ = ShowUpdatePromptAsync(updateDeploymentId!, updateVersion, notificationManager);
@@ -711,6 +712,12 @@ namespace UnrealToolbox
 
 		private void UpdateMenu()
 		{
+			SelfUpdateViewModel? selfUpdateViewModel = _serviceProvider.GetService<SelfUpdateViewModel>();
+			if (selfUpdateViewModel != null)
+			{
+				selfUpdateViewModel.IsUpdateAvailable = Program.Update?.IsUpdatePending() == true;
+			}
+
 			NativeMenuItem settingsMenuItem = new NativeMenuItem("Settings...");
 			settingsMenuItem.Click += TrayIcon_Settings;
 

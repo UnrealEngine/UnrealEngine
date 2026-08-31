@@ -21,6 +21,7 @@ namespace UnrealToolbox
 		public AboutPage(SettingsContext context)
 		{
 			InitializeComponent();
+			DataContext = context.ServiceProvider.GetService<SelfUpdateViewModel>();
 			_diagnosticsInfoProvider = context.ServiceProvider.GetService<ToolboxDiagnosticsInfoProvider>();
 			_logger = context.ServiceProvider.GetService<ILogger<AboutPage>>();
 

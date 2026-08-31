@@ -3,6 +3,7 @@
 		xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
 		xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
 		xmlns:ui="using:FluentAvalonia.UI.Controls"
+		xmlns:local="using:UnrealToolbox"
 		mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
 		x:Class="UnrealToolbox.SettingsWindow"
 		Width="824"
@@ -53,10 +54,16 @@
 				</Button>
 			</ui:FANavigationView.PaneHeader>
 			<ui:FANavigationView.FooterMenuItems>
-				<ui:FANavigationViewItem x:Name="_aboutNavItem" Content="About">
+				<ui:FANavigationViewItem x:Name="_aboutNavItem" Content="About" x:DataType="local:SelfUpdateViewModel"
+					ToolTip.Tip="{Binding AboutToolTip, FallbackValue=About}"
+					AutomationProperties.Name="{Binding AboutToolTip, FallbackValue=About}">
 					<ui:FANavigationViewItem.IconSource>
 						<ui:FASymbolIconSource Symbol="ContactInfo"/>
 					</ui:FANavigationViewItem.IconSource>
+					<ui:FANavigationViewItem.InfoBadge>
+						<ui:FAInfoBadge x:Name="_aboutUpdateBadge" Background="{DynamicResource SystemFillColorSuccessBrush}"
+							IsVisible="{Binding IsUpdateAvailable, FallbackValue=False}" />
+					</ui:FANavigationViewItem.InfoBadge>
 				</ui:FANavigationViewItem>
 			</ui:FANavigationView.FooterMenuItems>
 
