@@ -17,11 +17,14 @@
 #include "EntitySerializedDataAccess.h"
 #include "EntityTagFunctions.h"
 #include "EntityTypedElementSupport.h"
+#include "EntityStats.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "Misc/Paths.h"
 #include "ObjectTrace.h"
 #include "PackedEntitiesConfig.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
 #include "SpatialMath/Transform.h" // Needed by Entity.gen.ipp
@@ -1228,6 +1231,13 @@ entity::entity()
 #endif // WITH_EDITOR
 
 	FOverridableManager::Get().Enable(this);
+
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+	UE_AUTORTFM_ONCOMMIT(this)
+	{
+		UE::Entity::CSVStats::OnEntityCreated(this);
+	};
+#endif // (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 }
 
 bool entity::IsRootEntity() const
@@ -1499,6 +1509,13 @@ void entity::BeginDestroy()
 	// however, will be called before any objects in that garbage pass get fully destroyed.
 	UE::EntityTypedElementSupport::DestroyTypedElementHandleForEntity(this);
 #endif // WITH_EDITOR
+
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+	UE_AUTORTFM_ONCOMMIT(this)
+	{
+		UE::Entity::CSVStats::OnEntityDestroyed(this);
+	};
+#endif // (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 
 	// Safety net: free the Mass aggregator state if the entity is destroyed without going through Uninitialize.
 	UE::SceneGraphAPI::Mass::ResetMassState(this);
@@ -2793,6 +2810,7 @@ void entity::RegisterComponentRaw(TNotNull<component*> Component)
 bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddEntitiesInternal);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(SG_AddEntities);
 
 	bool bResult = true;
 	if (Entities.IsEmpty())
@@ -3032,6 +3050,7 @@ bool entity::RemoveEntitiesNative(TArrayView<const TNotNull<entity*>> ChildEntit
 entity::EOperationResult entity::RemoveEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(entity::RemoveEntitiesInternal);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(SG_RemoveEntities);
 
 	EOperationResult Result = EOperationResult::Succeeded;
 	if (Entities.IsEmpty())

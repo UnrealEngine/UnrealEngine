@@ -10,6 +10,7 @@
 #include "EntityReferenceCleanup.h"
 #include "EntityRegistryBase.h"
 #include "EntityReplicationUtil.h"
+#include "EntityStats.h"
 #include "EntityTypedElementSupport.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "ExecutionEngine.h"
@@ -78,6 +79,15 @@ void component::BeginDestroy()
 	UE::EntityTypedElementSupport::DestroyTypedElementHandleForComponent(this);
 
 #endif // WITH_EDITOR
+
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+	UE_AUTORTFM_ONCOMMIT(this)
+	{
+		UE::Entity::CSVStats::OnComponentDestroyed(this);
+	};
+#endif // (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+
+
 	Super::BeginDestroy();
 }
 
@@ -253,6 +263,13 @@ component::component()
 	// This isn't fatal per-se, but it's important to keep consistency and reduce the package export tables.
 	ensureMsgf(!HasAnyFlags(RF_Public) || HasAnyFlags(RF_NeedLoad | RF_WasLoaded | RF_ClassDefaultObject | RF_DefaultSubObject | RF_ArchetypeObject), TEXT("Creating public component \"%s\": components should not be public"), *GetName());
 #endif // WITH_EDITOR
+
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+	UE_AUTORTFM_ONCOMMIT(this)
+	{
+		UE::Entity::CSVStats::OnComponentCreated(this);
+	};
+#endif // (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 
 	FOverridableManager::Get().Enable(this);
 }

@@ -6,6 +6,7 @@
 #include "Entity.h"
 #include "EntityFrameworkAssetTypes.h"
 #include "EntityReplicationUtil.h"
+#include "EntityStats.h"
 
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
@@ -75,6 +76,10 @@ void FEntityModule::StartupModule()
 	FEditorDelegates::OnPreWorldGenerationProcess.AddRaw(this, &FEntityModule::OnPreWorldGenerationProcess);
 	FEditorDelegates::OnPostWorldGenerationProcess.AddRaw(this, &FEntityModule::OnPostWorldGenerationProcess);
 #endif // WITH_EDITOR
+
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+	UE::Entity::CSVStats::RegisterCSVWriter();
+#endif //#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 }
 
 void FEntityModule::ShutdownModule()
@@ -94,6 +99,10 @@ void FEntityModule::ShutdownModule()
 	FEditorDelegates::OnPreWorldGenerationProcess.RemoveAll(this);
 	FEditorDelegates::OnPostWorldGenerationProcess.RemoveAll(this);
 #endif // WITH_EDITOR
+
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+	UE::Entity::CSVStats::UnregisterCSVWriter();
+#endif //#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 }
 
 void FEntityModule::OnReplicationSystemCreated(UReplicationSystem* RepSystem)
