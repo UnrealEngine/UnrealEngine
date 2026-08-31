@@ -161,7 +161,7 @@ static TAutoConsoleVariable<int32> CVarLightCullingWorkloadDistributionMode(
 
 static TAutoConsoleVariable<bool> CVarLightCullingTwoLevel(
 	TEXT("r.LightCulling.TwoLevel"),
-	false,
+	true,
 	TEXT("Whether to build light grid in two passes."),
 	ECVF_RenderThreadSafe
 );
@@ -456,9 +456,13 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWNumCulledLightsGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightDataGrid32Bit)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWCulledLightDataGrid16Bit)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightLinkAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightDataAllocator)
+		SHADER_PARAMETER(uint32, NumCulledLightDataEntries)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightLinkAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightLinks)
+		SHADER_PARAMETER(uint32, NumAvailableLinks)
+
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpacePositionAndRadius)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpaceDirAndPreprocAngle)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpaceRectPlanes)
@@ -471,7 +475,6 @@ public:
 		SHADER_PARAMETER(uint32, NumLocalLights)
 		SHADER_PARAMETER(uint32, NumGridCells)
 		SHADER_PARAMETER(uint32, MaxCulledLightsPerCell)
-		SHADER_PARAMETER(uint32, NumAvailableLinks)
 		SHADER_PARAMETER(uint32, LightGridPixelSizeShift)
 		SHADER_PARAMETER(uint32, StochasticLightingSupportedStartIndex)
 		SHADER_PARAMETER(float, MinSampleWeightEstimate)
@@ -962,15 +965,18 @@ FLightGrid LightGridInjection(
 	PassParameters->RWNumCulledLightsGrid = NumCulledLightsGridUAV;
 	PassParameters->RWCulledLightDataGrid32Bit = CulledLightDataGridUAV;
 	PassParameters->RWCulledLightDataGrid16Bit = CulledLightDataGridUAV;
-	PassParameters->RWCulledLightLinkAllocator = CulledLightLinkAllocatorUAV;
 	PassParameters->RWCulledLightDataAllocator = CulledLightDataAllocatorUAV;
+	PassParameters->NumCulledLightDataEntries = NumCulledLightEntries;
+
+	PassParameters->RWCulledLightLinkAllocator = CulledLightLinkAllocatorUAV;
 	PassParameters->RWCulledLightLinks = CulledLightLinksUAV;
+	PassParameters->NumAvailableLinks = NumCulledLightLinks;
+
 	PassParameters->CulledGridSize = GridSize;
 	PassParameters->LightGridZParams = ZParams;
 	PassParameters->NumReflectionCaptures = NumReflectionCaptures;
 	PassParameters->NumLocalLights = NumLocalLights;
 	PassParameters->MaxCulledLightsPerCell = GMaxCulledLightsPerCell;
-	PassParameters->NumAvailableLinks = NumCulledLightLinks;
 	PassParameters->NumGridCells = GridSize.X * GridSize.Y * GridSize.Z;
 	PassParameters->LightGridPixelSizeShift = LightGridPixelSizeShift;
 	PassParameters->LightGridZSliceScale = ZSliceScale;
