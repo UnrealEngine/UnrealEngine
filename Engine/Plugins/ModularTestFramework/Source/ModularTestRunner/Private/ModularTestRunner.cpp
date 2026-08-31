@@ -24,6 +24,32 @@ TArray<IModularTestDiscoveryProvider*> FModularTestRunner::GetDiscoveryProviders
 		IModularTestDiscoveryProvider::FeatureName);
 }
 
+void FModularTestRunner::NotifyDiscoveryProvidersOfMountedCompanions(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnAllProvidersComplete)
+{
+	TArray<IModularTestDiscoveryProvider*> Providers = GetDiscoveryProviders();
+
+	if (Providers.IsEmpty())
+	{
+		OnAllProvidersComplete();
+		return;
+	}
+
+	TSharedRef<int32> PendingProviderCount = MakeShared<int32>(Providers.Num());
+
+	for (IModularTestDiscoveryProvider* Provider : Providers)
+	{
+		Provider->OnTestCompanionsMounted(MountedTestCompanionNames, [PendingProviderCount, OnAllProvidersComplete]() mutable
+		{
+			checkf(*PendingProviderCount > 0, TEXT("IModularTestDiscoveryProvider called OnComplete more than once for the same OnTestCompanionsMounted invocation"));
+
+			if (--(*PendingProviderCount) == 0)
+			{
+				OnAllProvidersComplete();
+			}
+		});
+	}
+}
+
 void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled)
 {
 	if (Params.bRunAll)
@@ -194,7 +220,6 @@ namespace UE::MTF::Private
 
 using FLoadTestCompanionsFn = TFunction<void(const TArray<FModularTestUnresolvedPluginRef>&, FModularTestResolvedNameCache&, TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)>)>;
 using FRunDeferredDiscoveryFn = TFunction<void(const TMultiMap<FString, FString>&)>;
-using FGetDiscoveryProvidersFn = TFunction<TArray<IModularTestDiscoveryProvider*>()>;
 
 // Context for the sequential per-dep loading loop in ExpandWithDependencies.
 // The TFunction operation members are set by ExpandWithDependencies (a member of FModularTestRunner)
@@ -216,7 +241,6 @@ struct FExpandWithDepsContext
 	// Bound to private FModularTestRunner methods by ExpandWithDependencies.
 	FLoadTestCompanionsFn LoadTestCompanions;
 	FRunDeferredDiscoveryFn RunDeferredDiscovery;
-	FGetDiscoveryProvidersFn GetDiscoveryProviders;
 };
 
 static void ProcessNextDep(TSharedRef<FExpandWithDepsContext> Ctx)
@@ -262,23 +286,28 @@ static void ProcessNextDep(TSharedRef<FExpandWithDepsContext> Ctx)
 
 				const TArray<FString> LoadedCompanionResolvedNames = UE::MTF::GetResolvedPluginNames(LoadedCompanions);
 
-				for (IModularTestDiscoveryProvider* Provider : Ctx->GetDiscoveryProviders())
+				auto ContinueAfterCompanionsMounted = [Ctx, DepName, Config = MoveTemp(Config), LoadedCompanionResolvedNames]() mutable
 				{
-					Provider->OnTestCompanionsMounted(LoadedCompanionResolvedNames);
-				}
+					if (Ctx->IsCancelled && Ctx->IsCancelled())
+					{
+						return;
+					}
 
-				TMultiMap<FString, FString> DepMap;
-				for (const FString& LoadedCompanion : LoadedCompanionResolvedNames)
-				{
-					DepMap.Add(DepName, LoadedCompanion);
-					Ctx->InOutPluginToTestCompanion->Add(DepName, LoadedCompanion);
-				}
+					TMultiMap<FString, FString> DepMap;
+					for (const FString& LoadedCompanion : LoadedCompanionResolvedNames)
+					{
+						DepMap.Add(DepName, LoadedCompanion);
+						Ctx->InOutPluginToTestCompanion->Add(DepName, LoadedCompanion);
+					}
 
-				Ctx->RunDeferredDiscovery(DepMap);
+					Ctx->RunDeferredDiscovery(DepMap);
 
-				Ctx->InOutDepConfigs->Add(DepName, MoveTemp(Config.GetValue()));
+					Ctx->InOutDepConfigs->Add(DepName, MoveTemp(Config.GetValue()));
 
-				ProcessNextDep(Ctx);
+					ProcessNextDep(Ctx);
+				};
+
+				FModularTestRunner::NotifyDiscoveryProvidersOfMountedCompanions(LoadedCompanionResolvedNames, MoveTemp(ContinueAfterCompanionsMounted));
 			});
 
 		// LoadTestCompanions will call back (sync or async) — return here and let it drive.
@@ -386,10 +415,6 @@ void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginName
 	Ctx->RunDeferredDiscovery = [](const TMultiMap<FString, FString>& Map)
 	{
 		FModularTestRunner::RunDeferredDiscovery(Map);
-	};
-	Ctx->GetDiscoveryProviders = []()
-	{
-		return FModularTestRunner::GetDiscoveryProviders();
 	};
 
 	ProcessNextDep(Ctx);

@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "IModularTestDiscoveryProvider.h"
 #include "ModularSpec.h"
 #include "ModularTest.h"
 #include "ModularTestLiveEvents.h"
 #include "ModularTestSuite.h"
 #include "Engine/EngineTypes.h"
+#include "UObject/WeakObjectPtr.h"
 #include "ModularTestSelfTests.generated.h"
 
 UCLASS()
@@ -82,6 +84,53 @@ class USelfTest_Discovery : public UModularTest
 	GENERATED_BODY()
 public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_DiscoveryProviderJoin : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void Setup_Implementation(UModularTestSuite* Suite) override;
+	bool IsSetupComplete_Implementation() override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+	void BeginDestroy() override;
+
+private:
+#if WITH_MODULAR_TEST_RUNNER
+	// Two providers with different completion speeds: a broken join that fires on the
+	// first provider to report in (instead of waiting for all of them) would resolve as
+	// soon as FastProvider completes, before SlowProvider's deferred ticks ever land.
+	class FDeferredJoinProbeProvider : public IModularTestDiscoveryProvider
+	{
+	public:
+		int32 RemainingTicksBeforeComplete = 3;
+		bool bWasInvoked = false;
+
+		// Guards the ticker against firing after the owning test object is gone -
+		// FTSTicker has no concept of UObject lifetime, so a cancelled/superseded run
+		// that skips Teardown would otherwise leave this ticking against freed memory.
+		TWeakObjectPtr<UObject> OwningTestWeak;
+
+		void OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete) override;
+		void DiscoverTests(const FString& TestCompanionName, const FString& PluginUnderTestName) override {}
+	};
+
+	class FImmediateJoinProbeProvider : public IModularTestDiscoveryProvider
+	{
+	public:
+		bool bWasInvoked = false;
+
+		void OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete) override;
+		void DiscoverTests(const FString& TestCompanionName, const FString& PluginUnderTestName) override {}
+	};
+
+	FDeferredJoinProbeProvider SlowProvider;
+	FImmediateJoinProbeProvider FastProvider;
+#endif
+
+	bool bDiscoveryCompleted = false;
+	int32 SetupPollCount = 0;
 };
 
 UCLASS()

@@ -7,13 +7,18 @@
 #include "IModularTestDiscoveryProvider.h"
 #include "Features/IModularFeatures.h"
 #include "Interfaces/IPluginManager.h"
+#include "ISolarisModule.h"
 #include "SolarisLoadCompilerModule.h"
 #include "ModularTestLog.h"
+#include "Containers/Ticker.h"
+#include "E2E/MTFWaitHeartbeat.h"
+#include "HAL/PlatformTime.h"
+#include "MTFTimeoutTypes.h"
 
 class AUTORTFM_DISABLE FVerseTestDiscoveryProvider : public IModularTestDiscoveryProvider
 {
 public:
-	void OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames) override
+	void OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete) override
 	{
 		bool bHasVerseCompanions = false;
 		IPluginManager& PM = IPluginManager::Get();
@@ -29,26 +34,18 @@ public:
 
 		if (!bHasVerseCompanions)
 		{
+			OnComplete();
 			return;
 		}
 
 		if (!ISolarisLoadCompilerModule::IsLoaded())
 		{
 			UE_LOGF(LogModularTest, Error, "[VerseDiscovery] SolarisLoadCompiler not loaded - cannot compile Verse tests");
+			OnComplete();
 			return;
 		}
 
-		UE_LOGF(LogModularTest, Display, "[VerseDiscovery] Compiling Verse content...");
-		TFuture<TSharedRef<FSolBuildResults>> Future = ISolarisLoadCompilerModule::Get().RequestRebuild();
-		TSharedRef<FSolBuildResults> Results = Future.Get();
-
-		if (Results->HasBuildFailures())
-		{
-			UE_LOGF(LogModularTest, Error, "[VerseDiscovery] Verse compilation failed");
-			return;
-		}
-
-		UE_LOGF(LogModularTest, Display, "[VerseDiscovery] Verse compilation succeeded");
+		WaitForDeferredPluginsToDrainThenCompile(MoveTemp(OnComplete));
 	}
 
 	void DiscoverTests(const FString& TestCompanionName, const FString& PluginUnderTestName) override
@@ -58,6 +55,78 @@ public:
 		// them naturally via GetDerivedClassNames in the Asset Registry.
 	}
 
+private:
+	// A synchronous wait here would hold the game thread hostage while Solaris drains its
+	// deferred-plugin queue on that same thread, so the queue could never drain. Re-checking
+	// from a fresh ticker registration each frame lets boot keep progressing between checks.
+	static void WaitForDeferredPluginsToDrainThenCompile(TFunction<void()> OnComplete)
+	{
+		static constexpr double DeferredPluginDrainBaseTimeoutSeconds = 300.0;
+
+		const double DeferredPluginDrainTimeoutSeconds = DeferredPluginDrainBaseTimeoutSeconds * UE::MTF::GetEffectiveTimeoutScale();
+		const double StartTime = FPlatformTime::Seconds();
+
+		UE_LOGF(LogModularTest, Warning, "[VerseDiscovery] DIAGNOSTIC entry: HaveAllModuleLoadingPhasesCompleted=%d IsVerseBuildCurrentlyDeferred=%d",
+			ISolarisModule::Get().HaveAllModuleLoadingPhasesCompleted() ? 1 : 0,
+			ISolarisModule::Get().IsVerseBuildCurrentlyDeferred() ? 1 : 0);
+
+		if (!ISolarisModule::Get().IsVerseBuildCurrentlyDeferred())
+		{
+			CompileAndDiscover(MoveTemp(OnComplete));
+			return;
+		}
+
+		FMTFWaitHeartbeat WaitHeartbeat(TEXT("VerseDeferredPluginDrain"), DeferredPluginDrainTimeoutSeconds, StartTime);
+
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[StartTime, DeferredPluginDrainTimeoutSeconds, WaitHeartbeat, OnComplete = MoveTemp(OnComplete)](float DeltaSeconds) mutable
+			{
+				if (!ISolarisModule::Get().IsVerseBuildCurrentlyDeferred())
+				{
+					CompileAndDiscover(MoveTemp(OnComplete));
+					return false;
+				}
+
+				const double ElapsedSeconds = FPlatformTime::Seconds() - StartTime;
+
+				if (!UE::MTF::AreTimeoutsSuppressed() && ElapsedSeconds > DeferredPluginDrainTimeoutSeconds)
+				{
+					UE_LOGF(LogModularTest, Warning, "[VerseDiscovery] DIAGNOSTIC timeout: HaveAllModuleLoadingPhasesCompleted=%d IsVerseBuildCurrentlyDeferred=%d",
+						ISolarisModule::Get().HaveAllModuleLoadingPhasesCompleted() ? 1 : 0,
+						ISolarisModule::Get().IsVerseBuildCurrentlyDeferred() ? 1 : 0);
+					UE_LOGF(LogModularTest, Error, "[VerseDiscovery] Timed out waiting for mounted test companion plugins to leave Solaris' deferred queue; proceeding with a build anyway, results may be incomplete");
+					CompileAndDiscover(MoveTemp(OnComplete));
+					return false;
+				}
+
+				WaitHeartbeat.Tick(FPlatformTime::Seconds());
+				return true;
+			}), 0.0f);
+	}
+
+	static void CompileAndDiscover(TFunction<void()> OnComplete)
+	{
+		UE_LOGF(LogModularTest, Display, "[VerseDiscovery] Compiling Verse content...");
+		TFuture<TSharedRef<FSolBuildResults>> Future = ISolarisLoadCompilerModule::Get().RequestRebuild();
+		if (!Future.IsValid())
+		{
+			UE_LOGF(LogModularTest, Error, "[VerseDiscovery] RequestRebuild returned no future - a build barrier is likely active");
+			OnComplete();
+			return;
+		}
+
+		TSharedRef<FSolBuildResults> Results = Future.Get();
+
+		if (Results->HasBuildFailures())
+		{
+			UE_LOGF(LogModularTest, Error, "[VerseDiscovery] Verse compilation failed");
+			OnComplete();
+			return;
+		}
+
+		UE_LOGF(LogModularTest, Display, "[VerseDiscovery] Verse compilation succeeded");
+		OnComplete();
+	}
 };
 
 class AUTORTFM_DISABLE FModularTestVerseModule : public IModuleInterface

@@ -342,15 +342,10 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 
 			UE::MTF::SetActiveTestCompanionPlugins(LoadedTestCompanions);
 
+			const TArray<FString> LoadedTestCompanionResolvedNames = UE::MTF::GetResolvedPluginNames(LoadedTestCompanions);
+
 			if (LoadedTestCompanions.Num() > 0)
 			{
-				const TArray<FString> LoadedTestCompanionResolvedNames = UE::MTF::GetResolvedPluginNames(LoadedTestCompanions);
-
-				for (IModularTestDiscoveryProvider* Provider : GetDiscoveryProviders())
-				{
-					Provider->OnTestCompanionsMounted(LoadedTestCompanionResolvedNames);
-				}
-
 				FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
 				for (const FString& CompanionName : LoadedTestCompanionResolvedNames)
 				{
@@ -362,46 +357,62 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 				}
 			}
 
-			for (const TPair<FString, FModularTestConfig>& Pair : InOutTestConfigs)
+			auto ContinueAfterCompanionsMounted = [Ctx, &InOutTestConfigs, &InOutResolvedNameCache, bFindDependencies, OnComplete, IsCancelled, LoadedTestCompanions = MoveTemp(LoadedTestCompanions)]() mutable
 			{
-				for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
+				if (IsCancelled && IsCancelled())
 				{
-					// Note: This is checking LoadedTestCompanions rather than InOutResolvedNameCache, as we expect this plugin to be in the set that was just loaded
-					if (const TSharedRef<IModularTestResolvedPluginHandle>* ResolvedHandle = LoadedTestCompanions.Find(Entry.TestPlugin))
-					{
-						Ctx->AllDiscoveryMap.Add(Pair.Key, (*ResolvedHandle)->GetResolvedName());
+					return;
+				}
 
-						if (const FString ResolvedDependsOnCompanion = InOutResolvedNameCache.ResolvePluginName(Entry.DependsOnCompanion);
-							!ResolvedDependsOnCompanion.IsEmpty())
+				for (const TPair<FString, FModularTestConfig>& Pair : InOutTestConfigs)
+				{
+					for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
+					{
+						// Note: This is checking LoadedTestCompanions rather than InOutResolvedNameCache, as we expect this plugin to be in the set that was just loaded
+						if (const TSharedRef<IModularTestResolvedPluginHandle>* ResolvedHandle = LoadedTestCompanions.Find(Entry.TestPlugin))
 						{
-							// A companion can be claimed by multiple parents under RunAll; keep every "Then"
-							// prerequisite and skip the companion if any of them failed.
-							FModularTestRegistry::Get().GetMutableCompanionDependencies().FindOrAdd((*ResolvedHandle)->GetResolvedName()).Add(ResolvedDependsOnCompanion);
+							Ctx->AllDiscoveryMap.Add(Pair.Key, (*ResolvedHandle)->GetResolvedName());
+
+							if (const FString ResolvedDependsOnCompanion = InOutResolvedNameCache.ResolvePluginName(Entry.DependsOnCompanion);
+								!ResolvedDependsOnCompanion.IsEmpty())
+							{
+								// A companion can be claimed by multiple parents under RunAll; keep every "Then"
+								// prerequisite and skip the companion if any of them failed.
+								FModularTestRegistry::Get().GetMutableCompanionDependencies().FindOrAdd((*ResolvedHandle)->GetResolvedName()).Add(ResolvedDependsOnCompanion);
+							}
 						}
 					}
 				}
-			}
 
-			RunDeferredDiscovery(Ctx->AllDiscoveryMap);
+				RunDeferredDiscovery(Ctx->AllDiscoveryMap);
 
-			Ctx->AllDiscoveryMap.GetKeys(Ctx->PluginNames);
+				Ctx->AllDiscoveryMap.GetKeys(Ctx->PluginNames);
 
-			TMap<FString, TSet<FString>>* DepMapOut = bFindDependencies ? &FModularTestRegistry::Get().GetMutablePluginDependencies() : nullptr;
+				TMap<FString, TSet<FString>>* DepMapOut = bFindDependencies ? &FModularTestRegistry::Get().GetMutablePluginDependencies() : nullptr;
 
-			if (bFindDependencies && Ctx->PluginNames.Num() > 0)
+				if (bFindDependencies && Ctx->PluginNames.Num() > 0)
+				{
+					ExpandWithDependencies(Ctx->PluginNames, Ctx->AllDiscoveryMap, InOutResolvedNameCache, InOutTestConfigs, DepMapOut,
+						[Ctx, OnComplete]() mutable
+						{
+							OnComplete(MoveTemp(Ctx->PluginNames));
+						},
+						IsCancelled);
+				}
+				else
+				{
+					SortByDependencyOrder(Ctx->PluginNames, DepMapOut);
+					OnComplete(MoveTemp(Ctx->PluginNames));
+				}
+			};
+
+			if (LoadedTestCompanionResolvedNames.IsEmpty())
 			{
-				ExpandWithDependencies(Ctx->PluginNames, Ctx->AllDiscoveryMap, InOutResolvedNameCache, InOutTestConfigs, DepMapOut,
-					[Ctx, OnComplete = MoveTemp(OnComplete)]() mutable
-					{
-						OnComplete(MoveTemp(Ctx->PluginNames));
-					},
-					MoveTemp(IsCancelled));
+				ContinueAfterCompanionsMounted();
+				return;
 			}
-			else
-			{
-				SortByDependencyOrder(Ctx->PluginNames, DepMapOut);
-				OnComplete(MoveTemp(Ctx->PluginNames));
-			}
+
+			NotifyDiscoveryProvidersOfMountedCompanions(LoadedTestCompanionResolvedNames, MoveTemp(ContinueAfterCompanionsMounted));
 		});
 }
 

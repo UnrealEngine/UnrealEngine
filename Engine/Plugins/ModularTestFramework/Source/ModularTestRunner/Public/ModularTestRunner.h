@@ -192,6 +192,12 @@ struct FModularTestRunner
 	MODULARTESTRUNNER_API static void DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled = {});
 
 	/**
+	 * Joins every registered IModularTestDiscoveryProvider's OnTestCompanionsMounted before calling
+	 * OnAllProvidersComplete. Exported for the framework self-tests.
+	 */
+	MODULARTESTRUNNER_API static void NotifyDiscoveryProvidersOfMountedCompanions(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnAllProvidersComplete);
+
+	/**
 	 * Discovers, registers with FAutomationTestFramework, and dispatches via GEngine->Exec("Automation RunTests <filter>").
 	 * Returns immediately; callers poll IsDiscovering() || IsRunning() for completion. 
 	 * Unattended/commandlet exit-on-complete is handled by FModularTestExecutor::HandleOnTestsComplete.

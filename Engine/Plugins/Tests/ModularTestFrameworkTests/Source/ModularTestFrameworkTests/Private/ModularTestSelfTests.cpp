@@ -33,6 +33,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
 #include "Engine/World.h"
+#include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -462,6 +463,95 @@ void USelfTest_Discovery::RunTest_Implementation(UModularTestSuite* Suite)
 #else
 	AddError(TEXT("Discovery test requires WITH_MODULAR_TEST_RUNNER"));
 #endif
+}
+
+#if WITH_MODULAR_TEST_RUNNER
+void USelfTest_DiscoveryProviderJoin::FDeferredJoinProbeProvider::OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete)
+{
+	bWasInvoked = true;
+
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		[this, CapturedOwningTestWeak = OwningTestWeak, OnComplete = MoveTemp(OnComplete)](float DeltaSeconds) mutable
+		{
+			if (!CapturedOwningTestWeak.IsValid())
+			{
+				return false;
+			}
+
+			if (--RemainingTicksBeforeComplete > 0)
+			{
+				return true;
+			}
+
+			OnComplete();
+			return false;
+		}), 0.0f);
+}
+
+void USelfTest_DiscoveryProviderJoin::FImmediateJoinProbeProvider::OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete)
+{
+	bWasInvoked = true;
+	OnComplete();
+}
+#endif
+
+void USelfTest_DiscoveryProviderJoin::Setup_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	SlowProvider.OwningTestWeak = this;
+
+	IModularFeatures::Get().RegisterModularFeature(IModularTestDiscoveryProvider::FeatureName, &SlowProvider);
+	IModularFeatures::Get().RegisterModularFeature(IModularTestDiscoveryProvider::FeatureName, &FastProvider);
+
+	// Fake companion name: any real registered provider (e.g. Verse's) sees no matching plugin and no-ops.
+	TWeakObjectPtr<USelfTest_DiscoveryProviderJoin> WeakThis(this);
+
+	FModularTestRunner::NotifyDiscoveryProvidersOfMountedCompanions({ TEXT("SelfTest_DiscoveryProviderJoinProbe") },
+		[WeakThis]()
+		{
+			if (WeakThis.IsValid())
+			{
+				WeakThis->bDiscoveryCompleted = true;
+			}
+		});
+#endif
+}
+
+bool USelfTest_DiscoveryProviderJoin::IsSetupComplete_Implementation()
+{
+#if WITH_MODULAR_TEST_RUNNER
+	++SetupPollCount;
+	return bDiscoveryCompleted;
+#else
+	return true;
+#endif
+}
+
+void USelfTest_DiscoveryProviderJoin::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	TEST_ASSERT_TRUE(TEXT("Slow provider's OnTestCompanionsMounted was invoked"), SlowProvider.bWasInvoked);
+	TEST_ASSERT_TRUE(TEXT("Fast provider's OnTestCompanionsMounted was invoked"), FastProvider.bWasInvoked);
+
+	// FastProvider alone would resolve the join on the very first poll. Reaching completion
+	// only after multiple polls proves the join waited for SlowProvider too, rather than
+	// finalizing as soon as the fastest registered provider reported in.
+	TEST_ASSERT_TRUE(TEXT("Join waited for the slower provider, not just the fastest"), SetupPollCount > 1);
+#else
+	AddError(TEXT("DiscoveryProviderJoin test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_DiscoveryProviderJoin::BeginDestroy()
+{
+#if WITH_MODULAR_TEST_RUNNER
+	// BeginDestroy runs unconditionally as part of normal UObject teardown, unlike
+	// Teardown_Implementation which the framework skips on a cancelled/superseded run.
+	IModularFeatures::Get().UnregisterModularFeature(IModularTestDiscoveryProvider::FeatureName, &SlowProvider);
+	IModularFeatures::Get().UnregisterModularFeature(IModularTestDiscoveryProvider::FeatureName, &FastProvider);
+#endif
+
+	Super::BeginDestroy();
 }
 
 bool USelfTest_PythonDiscovery::ShouldSkip_Implementation(FString& OutReason) const
