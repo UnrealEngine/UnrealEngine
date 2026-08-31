@@ -9,6 +9,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/VersePath.h"
 #include "DataStorage/CommonTypes.h"
+#include "DataStorage/Handles.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "Internationalization/Text.h"
@@ -75,6 +76,13 @@ struct FEpicInternalAssetTag final : public FEditorDataStorageTag
 // Tag to identify assets with public visibility
 USTRUCT(meta = (DisplayName = "Public Asset"))
 struct FPublicAssetTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+// Tag to identify Verse type rows whose class is backed by a content browser asset.
+USTRUCT(meta = (DisplayName = "Verse Asset"))
+struct FVerseAssetTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
