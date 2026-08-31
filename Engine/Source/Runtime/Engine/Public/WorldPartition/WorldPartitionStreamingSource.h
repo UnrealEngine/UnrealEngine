@@ -138,18 +138,18 @@ struct FStreamingSourceShape
 
 	friend uint32 GetTypeHash(const FStreamingSourceShape& InShape)
 	{
-		uint32 Hash = GetTypeHash(InShape.bUseGridLoadingRange);
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.LoadingRangeScale));
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.Radius));
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.bIsSector));
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.SectorAngle));
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.Location.X));
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.Location.Y));
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.Location.Z));
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.Rotation.Pitch));
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.Rotation.Yaw));
-		Hash = HashCombineFast(Hash, GetTypeHash(InShape.Rotation.Roll));
-		return Hash;
+		return HashCombineFastTypes(
+			InShape.bUseGridLoadingRange,
+			InShape.LoadingRangeScale,
+			InShape.Radius,
+			InShape.bIsSector,
+			InShape.SectorAngle,
+			InShape.Location.X,
+			InShape.Location.Y,
+			InShape.Location.Z,
+			InShape.Rotation.Pitch,
+			InShape.Rotation.Yaw,
+			InShape.Rotation.Roll);
 	}
 };
 
