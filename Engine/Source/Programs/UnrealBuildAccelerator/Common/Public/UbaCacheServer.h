@@ -126,7 +126,7 @@ namespace uba
 		bool DeleteEmptyBuckets();
 		void OnDisconnected(u32 clientId);
 		#if UBA_FIND_MEM_LEAK
-		void AppendMemoryLeakRuntimeJson(Vector<char>& out);
+		void AppendMemoryLeakRuntimeJson(Vector<char>& out, bool includeMimallocBins);
 		#endif
 
 		struct Connection;

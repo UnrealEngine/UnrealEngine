@@ -921,6 +921,7 @@ namespace uba
 			{
 				#if UBA_USE_MIMALLOC
 				mi_collect(true); // must run on the owning worker heap to process remote frees and purge its unused pages
+				mi_stats_merge(); // publish this worker's allocator counters for the process-wide diagnostic snapshot
 				#endif
 				m_memoryLeakCollectCompletedGeneration = collectGeneration;
 				SCOPED_FUTEX(server.m_availableWorkersLock, collectLock);

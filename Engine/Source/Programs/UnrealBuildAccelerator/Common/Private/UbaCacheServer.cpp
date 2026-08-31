@@ -14,6 +14,10 @@
 #include "UbaTrace.h"
 #include <algorithm>
 
+#if UBA_FIND_MEM_LEAK
+#include "UbaMimalloc.h"
+#endif
+
 #if defined(__clang__) && PLATFORM_WINDOWS && (defined(_M_X64) || defined(_M_IX86))
 #include <x86intrin.h>
 #endif
@@ -64,6 +68,202 @@ namespace uba
 		for (int i = 0; i != len; ++i)
 			out.push_back(buffer[i]);
 	}
+
+	#if UBA_FIND_MEM_LEAK
+	struct MemoryLeakNamedValue
+	{
+		const char* sourceName;
+		const char* jsonName;
+		u64 value = 0;
+		bool found = false;
+	};
+
+	#if PLATFORM_LINUX
+	static bool ReadMemoryLeakValueFile(const char* path, u64& outValue, bool& outUnlimited)
+	{
+		FILE* file = fopen(path, "r");
+		if (!file)
+			return false;
+		char text[64];
+		bool read = fgets(text, sizeof(text), file) != nullptr;
+		fclose(file);
+		if (!read)
+			return false;
+		if (strncmp(text, "max", 3) == 0)
+		{
+			outValue = 0;
+			outUnlimited = true;
+			return true;
+		}
+		char* end = nullptr;
+		unsigned long long value = strtoull(text, &end, 10);
+		if (end == text)
+			return false;
+		outValue = u64(value);
+		outUnlimited = false;
+		return true;
+	}
+
+	static bool ReadMemoryLeakNamedValues(const char* path, MemoryLeakNamedValue* values, u32 valueCount, u64 multiplier = 1)
+	{
+		FILE* file = fopen(path, "r");
+		if (!file)
+			return false;
+		char line[256];
+		char name[64];
+		unsigned long long value;
+		bool foundAny = false;
+		while (fgets(line, sizeof(line), file))
+		{
+			if (sscanf(line, "%63s %llu", name, &value) != 2)
+				continue;
+			for (u32 i = 0; i != valueCount; ++i)
+			{
+				MemoryLeakNamedValue& candidate = values[i];
+				if (strcmp(name, candidate.sourceName) != 0)
+					continue;
+				candidate.value = u64(value) * multiplier;
+				candidate.found = true;
+				foundAny = true;
+				break;
+			}
+		}
+		fclose(file);
+		return foundAny;
+	}
+	#endif
+
+	static void AppendCgroupMemoryLeakJson(Vector<char>& out)
+	{
+		#if PLATFORM_LINUX
+		u64 currentBytes = 0;
+		u64 maxBytes = 0;
+		bool currentUnlimited = false;
+		bool maxUnlimited = false;
+		bool hasCurrent = ReadMemoryLeakValueFile("/sys/fs/cgroup/memory.current", currentBytes, currentUnlimited);
+		bool hasMax = ReadMemoryLeakValueFile("/sys/fs/cgroup/memory.max", maxBytes, maxUnlimited);
+		if (!hasCurrent)
+		{
+			AppendJson(out, "{\"available\":false}");
+			return;
+		}
+
+		MemoryLeakNamedValue memoryStat[] =
+		{
+			{ "anon", "anonBytes" },
+			{ "file", "fileBytes" },
+			{ "kernel", "kernelBytes" },
+			{ "kernel_stack", "kernelStackBytes" },
+			{ "pagetables", "pageTableBytes" },
+			{ "sock", "socketBytes" },
+			{ "shmem", "sharedMemoryBytes" },
+			{ "file_mapped", "mappedFileBytes" },
+			{ "inactive_file", "inactiveFileBytes" },
+			{ "active_file", "activeFileBytes" },
+			{ "slab", "slabBytes" },
+		};
+		MemoryLeakNamedValue memoryEvents[] =
+		{
+			{ "low", "low" },
+			{ "high", "high" },
+			{ "max", "max" },
+			{ "oom", "oom" },
+			{ "oom_kill", "oomKill" },
+			{ "oom_group_kill", "oomGroupKill" },
+		};
+		MemoryLeakNamedValue hostMemory[] = { { "MemAvailable:", "availableBytes" } };
+		ReadMemoryLeakNamedValues("/sys/fs/cgroup/memory.stat", memoryStat, u32(sizeof(memoryStat) / sizeof(memoryStat[0])));
+		ReadMemoryLeakNamedValues("/sys/fs/cgroup/memory.events", memoryEvents, u32(sizeof(memoryEvents) / sizeof(memoryEvents[0])));
+		ReadMemoryLeakNamedValues("/proc/meminfo", hostMemory, u32(sizeof(hostMemory) / sizeof(hostMemory[0])), 1024);
+
+		AppendJson(out, "{\"available\":true,\"currentBytes\":%llu,\"limitBytes\":%llu,\"unlimited\":%s",
+			(unsigned long long)currentBytes, (unsigned long long)(hasMax ? maxBytes : 0), hasMax && maxUnlimited ? "true" : "false");
+		auto appendValues = [&](const char* name, MemoryLeakNamedValue* values, u32 valueCount)
+			{
+				AppendJson(out, ",\"%s\":{", name);
+				bool first = true;
+				for (u32 i = 0; i != valueCount; ++i)
+				{
+					const MemoryLeakNamedValue& value = values[i];
+					if (!value.found)
+						continue;
+					AppendJson(out, "%s\"%s\":%llu", first ? "" : ",", value.jsonName, (unsigned long long)value.value);
+					first = false;
+				}
+				AppendJson(out, "}");
+			};
+		appendValues("stat", memoryStat, u32(sizeof(memoryStat) / sizeof(memoryStat[0])));
+		appendValues("events", memoryEvents, u32(sizeof(memoryEvents) / sizeof(memoryEvents[0])));
+		appendValues("host", hostMemory, u32(sizeof(hostMemory) / sizeof(hostMemory[0])));
+		AppendJson(out, "}");
+		#else
+		AppendJson(out, "{\"available\":false}");
+		#endif
+	}
+
+	static void AppendMimallocMemoryLeakJson(Vector<char>& out, bool includeBins)
+	{
+		UbaMimallocStats stats;
+		if (!uba_mimalloc_get_stats(&stats))
+		{
+			AppendJson(out, "{\"available\":false}");
+			return;
+		}
+
+		u64 categorizedLiveBytes = stats.normal.current + stats.large.current + stats.huge.current;
+		AppendJson(out, "{\"available\":true,\"statLevel\":%u", stats.statLevel);
+		AppendJson(out, ",\"process\":{\"rssBytes\":%llu,\"peakRssBytes\":%llu,\"commitBytes\":%llu,\"peakCommitBytes\":%llu,\"pageFaults\":%llu}",
+			(unsigned long long)stats.processRssBytes, (unsigned long long)stats.peakProcessRssBytes, (unsigned long long)stats.processCommitBytes,
+			(unsigned long long)stats.peakProcessCommitBytes, (unsigned long long)stats.pageFaults);
+		auto appendByteCount = [&](const char* name, const UbaMimallocStatCount& value)
+			{
+				AppendJson(out, ",\"%s\":{\"currentBytes\":%llu,\"peakBytes\":%llu,\"allocatedBytes\":%llu,\"freedBytes\":%llu}", name,
+					(unsigned long long)value.current, (unsigned long long)value.peak, (unsigned long long)value.allocated, (unsigned long long)value.freed);
+			};
+		appendByteCount("reserved", stats.reserved);
+		appendByteCount("committed", stats.committed);
+		appendByteCount("pageCommitted", stats.pageCommitted);
+		appendByteCount("malloc", stats.mallocBytes);
+		appendByteCount("normal", stats.normal);
+		appendByteCount("large", stats.large);
+		appendByteCount("huge", stats.huge);
+		AppendJson(out, ",\"derived\":{\"liveBlockBytes\":%llu,\"apiAllocationLiveBytes\":%llu,\"committedOutsideLiveBlocksBytes\":%llu}",
+			(unsigned long long)categorizedLiveBytes, (unsigned long long)stats.mallocBytes.current,
+			(unsigned long long)(stats.committed.current > categorizedLiveBytes ? stats.committed.current - categorizedLiveBytes : 0));
+		AppendJson(out, ",\"pages\":{\"current\":%llu,\"peak\":%llu,\"allocated\":%llu,\"freed\":%llu,\"abandonedCurrent\":%llu,\"abandonedPeak\":%llu}",
+			(unsigned long long)stats.pages.current, (unsigned long long)stats.pages.peak, (unsigned long long)stats.pages.allocated,
+			(unsigned long long)stats.pages.freed, (unsigned long long)stats.abandonedPages.current, (unsigned long long)stats.abandonedPages.peak);
+		AppendJson(out, ",\"segments\":{\"current\":%llu,\"peak\":%llu,\"abandonedCurrent\":%llu,\"abandonedPeak\":%llu,\"cachedCurrent\":%llu,\"cachedPeak\":%llu}",
+			(unsigned long long)stats.segments.current, (unsigned long long)stats.segments.peak, (unsigned long long)stats.abandonedSegments.current,
+			(unsigned long long)stats.abandonedSegments.peak, (unsigned long long)stats.segmentCache.current, (unsigned long long)stats.segmentCache.peak);
+		AppendJson(out, ",\"threads\":{\"current\":%llu,\"peak\":%llu,\"started\":%llu,\"finished\":%llu}",
+			(unsigned long long)stats.threads.current, (unsigned long long)stats.threads.peak, (unsigned long long)stats.threads.allocated, (unsigned long long)stats.threads.freed);
+		AppendJson(out, ",\"operations\":{\"purgedCurrentBytes\":%llu,\"purgedTotalBytes\":%llu,\"resetCurrentBytes\":%llu,\"resetTotalBytes\":%llu,\"mmapCalls\":%llu,\"commitCalls\":%llu,\"resetCalls\":%llu,\"purgeCalls\":%llu,\"pagesExtended\":%llu,\"pagesNotRetired\":%llu,\"pageSearches\":%llu,\"pageSearchCount\":%llu}",
+			(unsigned long long)stats.purged.current, (unsigned long long)stats.purged.allocated, (unsigned long long)stats.reset.current,
+			(unsigned long long)stats.reset.allocated, (unsigned long long)stats.mmapCalls.count, (unsigned long long)stats.commitCalls.count,
+			(unsigned long long)stats.resetCalls.count, (unsigned long long)stats.purgeCalls.count, (unsigned long long)stats.pagesExtended.count,
+			(unsigned long long)stats.pageNoRetire.count, (unsigned long long)stats.searches.total, (unsigned long long)stats.searches.count);
+
+		if (includeBins)
+		{
+			AppendJson(out, ",\"sizeBins\":[");
+			bool first = true;
+			for (u32 binIndex = 0; binIndex != stats.binCount; ++binIndex)
+			{
+				const UbaMimallocStatCount& blocks = stats.bins[binIndex];
+				if (blocks.current == 0 && blocks.peak == 0 && blocks.allocated == 0 && blocks.freed == 0)
+					continue;
+				u64 blockSize = stats.binSizeBytes[binIndex];
+				AppendJson(out, "%s{\"index\":%u,\"blockSizeBytes\":%llu,\"currentBlocks\":%llu,\"peakBlocks\":%llu,\"allocatedBlocks\":%llu,\"freedBlocks\":%llu,\"currentBlockBytes\":%llu}",
+					first ? "" : ",", binIndex, (unsigned long long)blockSize, (unsigned long long)blocks.current, (unsigned long long)blocks.peak,
+					(unsigned long long)blocks.allocated, (unsigned long long)blocks.freed, (unsigned long long)(blockSize * blocks.current));
+				first = false;
+			}
+			AppendJson(out, "]");
+		}
+		AppendJson(out, "}");
+	}
+	#endif
 
 	u64 GetProcessMemoryUsage(Logger& logger)
 	{
@@ -3545,7 +3745,7 @@ namespace uba
 		return generation;
 	}
 
-	void CacheServer::AppendMemoryLeakRuntimeJson(Vector<char>& out)
+	void CacheServer::AppendMemoryLeakRuntimeJson(Vector<char>& out, bool includeMimallocBins)
 	{
 		NetworkServer::MemoryLeakStats stats;
 		m_server.GetMemoryLeakStats(stats);
@@ -3567,8 +3767,12 @@ namespace uba
 		AppendJson(out, ",\"storageBufferCache\":{\"bufferSizeBytes\":%u,\"allocatedSlots\":%llu,\"idleSlots\":%llu,\"inUseSlots\":%llu,\"peakInUseSlots\":%llu,\"allocatedBytes\":%llu}",
 			m_storage.m_bufferSlots.m_bufferSize, (unsigned long long)bufferCache.allocatedSlots, (unsigned long long)bufferCache.idleSlots, (unsigned long long)bufferCache.inUseSlots,
 			(unsigned long long)bufferCache.peakInUseSlots, (unsigned long long)bufferCache.allocatedBytes);
-		AppendJson(out, ",\"zeroRefCandidates\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu}}",
+		AppendJson(out, ",\"zeroRefCandidates\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu},\"cgroup\":",
 			(unsigned long long)m_memoryLeakZeroRefCandidateCount.load(std::memory_order_relaxed), (unsigned long long)m_memoryLeakZeroRefCandidateNodeBytes.load(std::memory_order_relaxed), (unsigned long long)m_memoryLeakZeroRefCandidateBucketBytes.load(std::memory_order_relaxed));
+		AppendCgroupMemoryLeakJson(out);
+		AppendJson(out, ",\"mimalloc\":");
+		AppendMimallocMemoryLeakJson(out, includeMimallocBins);
+		AppendJson(out, "}");
 	}
 	#endif
 
@@ -3646,7 +3850,7 @@ namespace uba
 
 		#if UBA_FIND_MEM_LEAK
 		AppendJson(out, ",\"memoryLeak\":");
-		AppendMemoryLeakRuntimeJson(out);
+		AppendMemoryLeakRuntimeJson(out, false);
 		#endif
 
 		u64 cpuTotal = 0, cpuIdle = 0, cpuIoWait = ~0ull;
@@ -3924,7 +4128,7 @@ namespace uba
 			(unsigned long long)storageServer.connectionInfoStringCapacityBytes);
 		AppendJson(out, ",\"forceDeleted\":{\"count\":%llu,\"capacityBytes\":%llu},\"zeroRefCandidates\":{\"count\":%llu,\"nodeBytes\":%llu,\"bucketBytes\":%llu},\"runtime\":",
 			(unsigned long long)forceDeletedCount, (unsigned long long)forceDeletedCapacityBytes, (unsigned long long)zeroRefCandidateCount, (unsigned long long)zeroRefCandidateNodeBytes, (unsigned long long)zeroRefCandidateBucketBytes);
-		AppendMemoryLeakRuntimeJson(out);
+		AppendMemoryLeakRuntimeJson(out, true);
 		AppendJson(out, "}");
 	}
 	#endif

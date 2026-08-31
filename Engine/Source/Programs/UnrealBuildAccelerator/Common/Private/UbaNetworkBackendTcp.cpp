@@ -13,6 +13,10 @@
 #include "UbaStringBuffer.h"
 #include "UbaTimer.h"
 
+#if UBA_FIND_MEM_LEAK && UBA_USE_MIMALLOC
+#include "UbaMimalloc.h"
+#endif
+
 #if PLATFORM_WINDOWS
 #include <iphlpapi.h>
 #include <ipifcons.h>
@@ -75,6 +79,27 @@ namespace uba
 		{
 		}
 	}
+
+	#if UBA_USE_MIMALLOC
+	struct MemoryLeakMimallocStatsMergeScope
+	{
+		~MemoryLeakMimallocStatsMergeScope() { uba_mimalloc_merge_stats(); }
+
+		void Update()
+		{
+			if ((++updateCounter & 255) != 0)
+				return;
+			u64 now = GetTime();
+			if (lastUpdate && TimeToMs(now - lastUpdate) < 1000)
+				return;
+			uba_mimalloc_merge_stats();
+			lastUpdate = now;
+		}
+
+		u64 lastUpdate = 0;
+		u32 updateCounter = 255; // Merge on the first update, then sample time once per 256 messages.
+	};
+	#endif
 	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -856,6 +881,9 @@ namespace uba
 	void NetworkBackendTcp::ThreadRecv(Connection& connection)
 	{
 		ElevateCurrentThreadPriority();
+		#if UBA_FIND_MEM_LEAK && UBA_USE_MIMALLOC
+		MemoryLeakMimallocStatsMergeScope memoryLeakStatsMerge;
+		#endif
 		
 		auto& logger = connection.logger;
 
@@ -868,6 +896,9 @@ namespace uba
 			bool isFirst = true;
 			while (connection.socket != InvalidSocket)
 			{
+				#if UBA_FIND_MEM_LEAK && UBA_USE_MIMALLOC
+				memoryLeakStatsMerge.Update();
+				#endif
 				void* bodyContext = nullptr;
 				u8* bodyData = nullptr;
 				u32 bodySize = 0;
@@ -1177,6 +1208,9 @@ namespace uba
 	void NetworkBackendTcp::ThreadSend(Connection& connection)
 	{
 		auto& logger = connection.logger;
+		#if UBA_FIND_MEM_LEAK && UBA_USE_MIMALLOC
+		MemoryLeakMimallocStatsMergeScope memoryLeakStatsMerge;
+		#endif
 
 		if (!connection.ready.IsSet(60000)) // This should never time out!
 			return;
@@ -1225,6 +1259,9 @@ namespace uba
 
 		while (connection.socket != InvalidSocket)
 		{
+			#if UBA_FIND_MEM_LEAK && UBA_USE_MIMALLOC
+			memoryLeakStatsMerge.Update();
+			#endif
 			SCOPED_FUTEX(context.blockQueueLock, queueLock);
 			SendBlock* newFirst = context.firstBlock;
 			SendBlock* newLast = context.lastBlock;
