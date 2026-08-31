@@ -199,9 +199,7 @@ void FMemoryCacheStore::Put(
 		EStatus Status = EStatus::Error;
 		ON_SCOPE_EXIT
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			OnComplete({Request.Name, Request.Record.GetKey(), ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status});
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			OnComplete({Request.Name, ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status});
 		};
 
 		const FCacheRecord& Record = Request.Record;

@@ -59,13 +59,6 @@ UE_API bool LoadMetaFromCompactBinary(FCbFieldView Field, FCbObject& OutMeta, FL
 
 // Types from DerivedDataCache.h
 
-UE_DEPRECATED(5.8, "Call SaveToCompactBinary(Writer, Request).")
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetRequest& Request);
-UE_DEPRECATED(5.8, "Call SaveToCompactBinary(Writer, Request).")
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetValueRequest& Request);
-UE_DEPRECATED(5.8, "Call SaveToCompactBinary(Writer, Request).")
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetChunkRequest& Request);
-
 UE_API void SaveToCompactBinary(FCbWriter& Writer, const FCachePutRequest& Request, const FCachePutResponse* Response = nullptr, FSaveAttachmentFn SaveAttachment = nullptr);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutRequest, TOptional<FCachePutResponse>* OutResponse = nullptr, FLoadAttachmentFn LoadAttachment = nullptr);
 
@@ -85,8 +78,6 @@ UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetChunkRequest& Out
 
 UE_API FCbWriter& operator<<(FCbWriter& Writer, ECachePolicy Policy);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, ECachePolicy& OutPolicy, ECachePolicy Default);
-UE_DEPRECATED(5.8, "Call the overload with an explicit default of ECachePolicy::Default.")
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, ECachePolicy& OutPolicy);
 
 UE_API FCbWriter& operator<<(FCbWriter& Writer, FCacheBucket Bucket);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheBucket& OutBucket);
@@ -129,13 +120,9 @@ UE_API bool LoadFromCompactBinary(FCbFieldView Field, FOptionalCacheRecord& OutR
 
 UE_API FCbWriter& operator<<(FCbWriter& Writer, EPriority Priority);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, EPriority& OutPriority, EPriority Default);
-UE_DEPRECATED(5.8, "Call the overload with an explicit default of EPriority::Normal.")
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, EPriority& OutPriority);
 
 UE_API FCbWriter& operator<<(FCbWriter& Writer, EStatus Status);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, EStatus& OutStatus, EStatus Default);
-UE_DEPRECATED(5.8, "Call the overload with an explicit default of EStatus::Ok.")
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, EStatus& OutStatus);
 
 // Types from DerivedDataValue.h
 

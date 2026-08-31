@@ -39,13 +39,6 @@ UE_API void LaunchTaskInThreadPool(
 	FQueuedThreadPool* ThreadPool,
 	TUniqueFunction<void ()>&& TaskBody);
 
-// with no MemoryEstimate arg, assumes 0 (none) not -1 (unknown/max)
-UE_DEPRECATED(5.8, "Use LaunchTaskInThreadPool with DebugName and MemoryEstimate = 0.")
-UE_API void LaunchTaskInThreadPool(
-	IRequestOwner& Owner,
-	FQueuedThreadPool* ThreadPool,
-	TUniqueFunction<void ()>&& TaskBody);
-
 } // UE::DerivedData
 
 #undef UE_API

@@ -1640,9 +1640,7 @@ void FFileSystemCacheStore::PutInternal(
 		{
 			Record = FCacheRecord(Request.Record.GetKey());
 		}
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		OnComplete({Request.Name, Record.Get().GetKey(), Record.Get(), Request.UserData, Status});
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+		OnComplete({Request.Name, Record.Get(), Request.UserData, Status});
 	}
 }
 

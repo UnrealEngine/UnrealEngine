@@ -24,26 +24,6 @@
 namespace UE::DerivedData
 {
 
-FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetRequest& Request)
-{
-	SaveToCompactBinary(Writer, Request);
-	return Writer;
-}
-
-FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetValueRequest& Request)
-{
-	SaveToCompactBinary(Writer, Request);
-	return Writer;
-}
-
-FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetChunkRequest& Request)
-{
-	SaveToCompactBinary(Writer, Request);
-	return Writer;
-}
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 void SaveMetaToCompactBinary(FCbWriter& Writer, const FCbObject& Meta, EMetaSaveFormat MetaFormat, FSaveAttachmentFn SaveAttachment)
 {
 	if (Meta)
@@ -353,9 +333,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutR
 		if (OutResponse)
 		{
 			FCacheRecord ResponseRecord = bConflict ? FCacheRecord::CreateByMove(Key, MoveTemp(ConflictMeta), MoveTemp(ConflictValues)) : Record;
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			*OutResponse = {Name, Key, MoveTemp(ResponseRecord), UserData, Status};
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			*OutResponse = {Name, MoveTemp(ResponseRecord), UserData, Status};
 		}
 		OutRequest = {Name, MoveTemp(Record), Policy, UserData};
 	}

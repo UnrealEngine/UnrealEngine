@@ -169,15 +169,10 @@ struct FCachePutRequest
 };
 
 /** Parameters for the completion callback for cache put requests. */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS; // Remove this when the deprecated Key is removed.
 struct FCachePutResponse
 {
 	/** A copy of the name from the request. */
 	FSharedString Name;
-
-	/** A copy of the key from the request. */
-	UE_DEPRECATED(5.8, "Access the key through Record.GetKey().")
-	FCacheKey Key;
 
 	/**
 	 * A copy of the record from the request, or the conflicting record if there is one.
@@ -193,7 +188,6 @@ struct FCachePutResponse
 	/** The status of the request. */
 	EStatus Status = EStatus::Error;
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS; // Remove this when the deprecated Key is removed.
 
 /** Parameters to request to get a cache record. */
 struct FCacheGetRequest

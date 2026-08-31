@@ -1599,9 +1599,7 @@ void FZenCacheStore::FPutOp::ForwardAsGet(const TRequestWithStats<FCachePutReque
 				*WriteToString<96>(Response.Record.GetKey()), *Response.Name);
 
 			RequestWithStats.EndRequest(CacheStore, Response.Status);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			OnComplete({Response.Name, Response.Record.GetKey(), Response.Record, Response.UserData, Response.Status});
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			OnComplete({Response.Name, Response.Record, Response.UserData, Response.Status});
 		});
 	GetOp->IssueRequests();
 }

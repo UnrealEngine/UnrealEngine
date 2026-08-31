@@ -2809,9 +2809,7 @@ void FCloudCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePut
 		GetCacheRecordAsync(Owner, Request.Name, Request.Record.GetKey(), Policy, Request.UserData,
 			[OnComplete = MoveTemp(OnComplete)](FCacheGetResponse&& Response)
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-				OnComplete({Response.Name, Response.Record.GetKey(), Response.Record, Response.UserData, Response.Status});
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+				OnComplete({Response.Name, Response.Record, Response.UserData, Response.Status});
 			});
 	});
 }

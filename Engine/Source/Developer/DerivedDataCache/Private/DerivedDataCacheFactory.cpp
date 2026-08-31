@@ -260,13 +260,6 @@ static TNotNull<ICacheEx*> CreateStaticGraph(FCacheFactory& Factory, FSharedStri
 	// Add the default graph as a candidate unless it has been suppressed.
 	if (!FParse::Param(FCommandLine::Get(), TEXT("DDC-NoDefaultGraph")))
 	{
-		// UE_DEPRECATED(5.8, "Remove the legacy default block after the standard deprecation period.")
-		const TCHAR* const LegacyDefaultGraphName = FApp::IsEngineInstalled() ? TEXT("InstalledDerivedDataBackendGraph") : TEXT("DerivedDataBackendGraph");
-		if (GConfig->DoesSectionExist(LegacyDefaultGraphName, GEngineIni))
-		{
-			CandidateGraphs.Add(LegacyDefaultGraphName);
-		}
-
 		CandidateGraphs.Add(GetDefaultCacheGraphName());
 	}
 

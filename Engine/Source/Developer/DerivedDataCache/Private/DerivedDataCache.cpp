@@ -521,9 +521,7 @@ ICacheEx* CreateCache()
 
 FCachePutResponse FCachePutRequest::MakeResponse(const EStatus Status) const
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	return {Name, Record.GetKey(), ApplySkipPolicy(Record, Policy), UserData, Status};
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+	return {Name, ApplySkipPolicy(Record, Policy), UserData, Status};
 }
 
 FCacheGetResponse FCacheGetRequest::MakeResponse(const EStatus Status) const
@@ -533,9 +531,7 @@ FCacheGetResponse FCacheGetRequest::MakeResponse(const EStatus Status) const
 
 FCachePutValueResponse FCachePutValueRequest::MakeResponse(const EStatus Status) const
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	return {Name, Key, ApplySkipPolicy(Value, Policy), UserData, Status};
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 FCacheGetValueResponse FCacheGetValueRequest::MakeResponse(const EStatus Status) const

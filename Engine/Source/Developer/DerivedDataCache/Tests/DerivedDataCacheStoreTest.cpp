@@ -632,9 +632,6 @@ void TestCacheRecords(ICache& Cache, const ETestCacheRecordsFlags Flags)
 			CHECK(Response.Status == EStatus::Error);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			CHECK(Response.Key == Key);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Record.GetKey() == Key);
 			CHECK_FALSE(Response.Record.GetMeta());
 			CHECK(Response.Record.GetValues().Num() == 5);
@@ -655,9 +652,6 @@ void TestCacheRecords(ICache& Cache, const ETestCacheRecordsFlags Flags)
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			CHECK(Response.Key == Key);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Record.GetKey() == Key);
 			CHECK(Response.Record.GetMeta().Equals(Meta));
 			CHECK(Response.Record.GetValues().Num() == 5);
@@ -678,10 +672,7 @@ void TestCacheRecords(ICache& Cache, const ETestCacheRecordsFlags Flags)
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-				CHECK(Response.Key == Key);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-				CHECK(Response.Record.GetKey() == Key);
+			CHECK(Response.Record.GetKey() == Key);
 			CHECK_FALSE(Response.Record.GetMeta());
 			CHECK(Response.Record.GetValues().Num() == 5);
 			CHECK(HasValueWithData(Response.Record, Value));
@@ -701,9 +692,6 @@ void TestCacheRecords(ICache& Cache, const ETestCacheRecordsFlags Flags)
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			CHECK(Response.Key == Key);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Record.GetKey() == Key);
 			CHECK(Response.Record.GetMeta().Equals(Meta));
 			CHECK(Response.Record.GetValues().Num() == 5);
@@ -724,9 +712,6 @@ void TestCacheRecords(ICache& Cache, const ETestCacheRecordsFlags Flags)
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			CHECK(Response.Key == Key);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Record.GetKey() == Key);
 			CHECK(Response.Record.GetMeta().Equals(Meta));
 			CHECK(Response.Record.GetValues().Num() == 5);
@@ -909,9 +894,6 @@ void TestPartialCacheRecords(ICache& Cache, const ETestPartialCacheRecordsFlags 
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			CHECK(Response.Key == Key);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Record.GetKey() == Key);
 			CHECK(Response.Record.GetMeta().Equals(Meta));
 			CHECK(Response.Record.GetValues().Num() == 5);
@@ -939,9 +921,6 @@ void TestPartialCacheRecords(ICache& Cache, const ETestPartialCacheRecordsFlags 
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			CHECK(Response.Key == Key);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Record.GetKey() == Key);
 			CHECK(Response.Record.GetMeta().Equals(Meta));
 			CHECK(Response.Record.GetValues().Num() == 5);
@@ -970,9 +949,6 @@ void TestPartialCacheRecords(ICache& Cache, const ETestPartialCacheRecordsFlags 
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			CHECK(Response.Key == Key);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Record.GetKey() == Key);
 			CHECK(Response.Record.GetMeta().Equals(Meta));
 			CHECK(HasValueWithData(Response.Record, Value));

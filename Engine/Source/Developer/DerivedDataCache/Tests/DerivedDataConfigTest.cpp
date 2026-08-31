@@ -145,14 +145,6 @@ TEST_CASE("DerivedData::CacheConfig", "[DerivedData]")
 			CHECK(TestFindGraph(TEXT("TestCacheGraph9"), TEXT("(TestStore1)")));
 		}
 
-		{
-			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "Configuring cache graph 'TestLegacyCacheGraph1' in config section [TestLegacyCacheGraph1] of the 'Engine' config is deprecated. Migrate the configuration to the [DerivedDataCacheGraphs] section of the 'Engine' config.");
-			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "The cache graph 'TestLegacyCacheGraph1' contains cache store 'Root' of deprecated type 'KeyLength'.");
-			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "The cache graph 'TestLegacyCacheGraph1' contains cache store 'Verify' of deprecated type 'Verify'.");
-			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "The cache graph 'TestLegacyCacheGraph1' contains cache store 'AsyncPut' of deprecated type 'AsyncPut'.");
-			CHECK(TestFindGraph(TEXT("TestLegacyCacheGraph1"), TEXT("(TestLegacyStore1, TestStore2, TestStore8)")));
-		}
-
 		CHECK(TestFindGraph(TEXT("(TestStore1)"), TEXT("(TestStore1)")));
 		CHECK(TestFindGraph(TEXT(" ( TestStore1 , TestStore2 ) "), TEXT("(TestStore1, TestStore2)")));
 		CHECK(TestFindGraph(TEXT(" ( TestStore1 ( Key1 = CustomValue ) , TestStore2(CustomValue1, Key2=CustomValue2) ) "), TEXT("(TestStore1, TestStore2)")));
@@ -207,16 +199,6 @@ TEST_CASE("DerivedData::CacheConfig", "[DerivedData]")
 			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "The cache store 'TestStore7' is deprecated. Use TestStore1.");
 			CHECK(TestFindStore(TEXT("TestStore7"), nullptr, TEXT("(Key1=Store1Value, Key2=Store1Value, ValueOnly, (X=\"A=1, \\\"B\\\"=2, C=3\"))")));
 		}
-
-		{
-			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "Configuring cache store 'TestLegacyStore1' in config section [TestLegacyCacheGraph1] of the 'Engine' config is deprecated. Migrate the configuration to the [DerivedDataCacheStores] section of the 'Engine' config.");
-			CHECK(TestFindStore(TEXT("TestLegacyStore1"), TEXT("TestLegacyCacheGraph1"), TEXT("(Type=Zen, Key1=LegacyStore1Value, Key2=LegacyStore1Value)")));
-		}
-		{
-			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "Configuring cache store 'TestStore2' in config section [TestLegacyCacheGraph1] of the 'Engine' config is deprecated. Migrate the configuration to the [DerivedDataCacheStores] section of the 'Engine' config.");
-			CHECK(TestFindStore(TEXT("TestStore2"), TEXT("TestLegacyCacheGraph1"), TEXT("(Type=Zen, Key1=LegacyStore2Value)")));
-		}
-		CHECK(TestFindStore(TEXT("TestStore8"), TEXT("TestLegacyCacheGraph1"), TEXT("(Type=Cloud)")));
 
 		CHECK(TestFindStore(TEXT("TestStore1"), TEXT("(TestStore1)"),
 			TEXT("(Key1=Store1Value, Key2=Store1Value, ValueOnly, (X=\"A=1, \\\"B\\\"=2, C=3\"))")));

@@ -836,11 +836,6 @@ public:
 		return true;
 	}
 
-	void AddToAsyncCompletionCounter(int32 Addend) override
-	{
-		Owner.AddToAsyncTaskCounter(Addend);
-	}
-
 	bool AnyAsyncRequestsRemaining() const override
 	{
 		return Owner.AddToAsyncTaskCounter(0) > 0;
@@ -854,12 +849,6 @@ public:
 			Owner.SetShuttingDown();
 		}
 		Owner.WaitForIdle();
-	}
-
-	/** Get whether a Shared Data Cache is in use */
-	virtual bool GetUsingSharedDDC() const override
-	{		
-		return false;
 	}
 
 	virtual const TCHAR* GetGraphName() const override
@@ -1029,14 +1018,6 @@ public:
 		Cache->GatherVerifyStats(OutStats);
 	}
 
-	/** Get event delegate for data cache notifications */
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	virtual FOnDDCNotification& GetDDCNotificationEvent()
-	{
-		return DDCNotificationEvent;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-
 	ICacheEx* GetCache() const
 	{
 		return Cache;
@@ -1072,11 +1053,6 @@ private:
 	FCriticalSection			SynchronizationObject;
 	/** Map of handle to pending task **/
 	TMap<uint32, TUniquePtr<FLegacyFetchOrBuildTask>> PendingTasks;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	/** Cache notification delegate */
-	FOnDDCNotification DDCNotificationEvent;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 };
 
 TNotNull<FDerivedDataCacheInterface*> CreateLegacyCache(TNotNull<ICacheEx*> Cache, FSharedString GraphName)

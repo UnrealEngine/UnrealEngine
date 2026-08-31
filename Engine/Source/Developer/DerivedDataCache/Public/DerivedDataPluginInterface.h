@@ -4,7 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/QueuedThreadPool.h"
+
 /** 
  * Interface for data deriving backends
  * This API will not be called concurrently, except that Build might be called on different instances if IsBuildThreadsafe.
@@ -30,17 +30,12 @@ public:
 	* @return	Version number of the plugin, for licensees.
 	**/
  	virtual FString GetPluginSpecificCacheKeySuffix() const = 0;
+
 	/** 
 	* Indicates that this plugin is threadsafe. Note, the system itself will not call it concurrently if this false, however, then you are responsible for not calling the system itself concurrently.
 	* @return	true if this plugin is threadsafe
 	**/
 	virtual bool IsBuildThreadsafe() const = 0;
-	/** 
-	* If IsBuildThreadsafe() returns true, then this is the thread pool that is used to run the background task.
-	* @return	The threadpool to run the task with
-	**/
-	UE_DEPRECATED(5.5, "GetCustomThreadPool() is no longer supported.")
-	virtual FQueuedThreadPool* GetCustomThreadPool() const { return GThreadPool; }
 
 	/** Indicated that this plugin generates deterministic data. This is used for DDC verification */
 	virtual bool IsDeterministic() const { return false; }

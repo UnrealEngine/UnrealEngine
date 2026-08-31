@@ -357,9 +357,7 @@ void FTestCacheStore::Put(
 				}
 			}
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			OnComplete({Request.Name, Key, ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status});
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			OnComplete({Request.Name, ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status});
 		}
 	});
 }

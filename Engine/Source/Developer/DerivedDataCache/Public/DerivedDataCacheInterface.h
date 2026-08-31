@@ -17,9 +17,9 @@ struct FDerivedDataCacheSummaryStats;
 struct FDerivedDataCacheVerificationStats;
 struct FAnalyticsEventAttribute;
 
-/** 
+/**
  * Interface for the derived data cache
- * This API is fully threadsafe (with the possible exception of the system interface: NotfiyBootComplete, etc).
+ * This API is fully threadsafe.
  */
 class FDerivedDataCacheInterface
 {
@@ -215,12 +215,6 @@ public:
 	// System Interface
 	//--------------------
 
-	UE_DEPRECATED(5.8, "The cache no longer uses this internally.")
-	void NotifyBootComplete() {}
-
-	UE_DEPRECATED(5.8, "The cache tracks its async operations internally. External modifications are no longer supported.")
-	virtual void AddToAsyncCompletionCounter(int32 Addend) = 0;
-
 	/**
 	 * Are there any async DDC requests in progress?
 	 */
@@ -230,12 +224,6 @@ public:
 	 * Wait for all outstanding async DDC operations to complete.
 	 */
 	virtual void WaitForQuiescence(bool bShutdown = false) = 0;
-
-	UE_DEPRECATED(5.8, "Querying cache directories is no longer supported.")
-	void GetDirectories(TArray<FString>& OutResults) {}
-
-	UE_DEPRECATED(5.8, "Querying whether a shared cache is being used is no longer supported.")
-	virtual bool GetUsingSharedDDC() const = 0;
 
 	/**
 	 * Retrieve the name of the graph used when configuring DDC
@@ -275,23 +263,4 @@ public:
 	 * Retrieve stats about the integrity of DDC data vs generated data
 	 */
 	UE_INTERNAL virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const = 0;
-
-	//-----------------------
-	// Notification Interface
-	//-----------------------
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-
-	enum UE_DEPRECATED(5.8, "Notifications from the cache are no longer supported.") EDDCNotification
-	{
-		// DDC performance notification generated when not using a shared cache
-		SharedDDCPerformanceNotification
-	};
-
-	using FOnDDCNotification UE_DEPRECATED(5.8, "Notifications from the cache are no longer supported.") = TMulticastDelegate<void (EDDCNotification)>;
-
-	UE_DEPRECATED(5.8, "Notifications from the cache are no longer supported.")
-	virtual FOnDDCNotification& GetDDCNotificationEvent() = 0;
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 };
