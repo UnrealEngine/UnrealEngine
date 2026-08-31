@@ -46,10 +46,18 @@ bool FMassArchetypeVersionedHandle::IsUpToDate() const
 //-----------------------------------------------------------------------------
 FORCEINLINE FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeEntityCollection::CreateRangeForEntity(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle)
 {
+	if (UNLIKELY(EntityHandle.IsValid() == false))
+	{
+		return FArchetypeEntityRange();
+	}
+
 	if (const FMassArchetypeData* ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandle(InArchetype))
 	{
 		const int32* TrueIndexPtr = ArchetypeData->GetInternalIndexForEntity(EntityHandle.Index);
-		check(TrueIndexPtr);
+		if (UNLIKELY(TrueIndexPtr == nullptr))
+		{
+			return FArchetypeEntityRange();
+		}
 		const int32 TrueIndex = *TrueIndexPtr;
 		checkf(TrueIndex >= 0, TEXT("Negative values are unexpected here"));
 
@@ -71,7 +79,11 @@ FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchet
 	}
 	if (InEntities.Num() == 1)
 	{
-		Ranges.Add(CreateRangeForEntity(InArchetype, InEntities[0]));
+		const FArchetypeEntityRange Range = CreateRangeForEntity(InArchetype, InEntities[0]);
+		if (LIKELY(Range.IsSet()))
+		{
+			Ranges.Add(Range);
+		}
 		return;
 	}
 
@@ -109,59 +121,71 @@ FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchet
 	}
 
 	TrueIndices.SetNum(NumValidEntities, EAllowShrinking::No);
-	TrueIndices.Sort();
+	if (LIKELY(TrueIndices.IsEmpty() == false))
+	{
+		TrueIndices.Sort();
 
 #if DO_GUARD_SLOW
-	if (DuplicatesHandling == NoDuplicates)
-	{
-		// ensure there are no duplicates.
-		int32 PrevIndex = TrueIndices[0];
-		for (int j = 1; j < TrueIndices.Num(); ++j)
+		if (DuplicatesHandling == NoDuplicates)
 		{
-			checkf(TrueIndices[j] != PrevIndex, TEXT("InEntities contains duplicate while DuplicatesHandling is set to NoDuplicates"));
-			if (TrueIndices[j] == PrevIndex)
+			// ensure there are no duplicates.
+			int32 PrevIndex = TrueIndices[0];
+			for (int j = 1; j < TrueIndices.Num(); ++j)
 			{
-				// fix it, for development's sake
-				DuplicatesHandling = FoldDuplicates;
-				break;
+				checkf(TrueIndices[j] != PrevIndex, TEXT("InEntities contains duplicate while DuplicatesHandling is set to NoDuplicates"));
+				if (TrueIndices[j] == PrevIndex)
+				{
+					// fix it, for development's sake
+					DuplicatesHandling = FoldDuplicates;
+					break;
+				}
+				PrevIndex = TrueIndices[j];
 			}
-			PrevIndex = TrueIndices[j];
 		}
-	}
 #endif // DO_GUARD_SLOW
 
-	if (DuplicatesHandling == FoldDuplicates)
-	{
-		int32 PrevIndex = TrueIndices[0];
-		for (int j = 1; j < TrueIndices.Num(); ++j)
+		if (DuplicatesHandling == FoldDuplicates)
 		{
-			if (TrueIndices[j] == PrevIndex)
+			int32 PrevIndex = TrueIndices[0];
+			for (int j = 1; j < TrueIndices.Num(); ++j)
 			{
-				const int32 Num = TrueIndices.Num();
-				int Skip = 0;
-				while ((j + ++Skip) < Num && TrueIndices[j + Skip] == PrevIndex);
-
-				TrueIndices.RemoveAt(j, Skip, EAllowShrinking::No);
-				--j;
-				continue;
+				if (TrueIndices[j] == PrevIndex)
+				{
+					const int32 Num = TrueIndices.Num();
+					int Skip = 0;
+					while ((j + ++Skip) < Num && TrueIndices[j + Skip] == PrevIndex);
+	
+					TrueIndices.RemoveAt(j, Skip, EAllowShrinking::No);
+					--j;
+					continue;
+				}
+				PrevIndex = TrueIndices[j];
 			}
-			PrevIndex = TrueIndices[j];
 		}
-	}
 
-	BuildEntityRanges(MakeStridedView<const int32>(TrueIndices));
+		BuildEntityRanges(MakeStridedView<const int32>(TrueIndices));
+	}
 }
 
 FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle)
-	: Ranges({CreateRangeForEntity(InArchetype, EntityHandle)})
-	, Archetype(InArchetype)
+	: Archetype(InArchetype)
 {
+	const FArchetypeEntityRange Range = CreateRangeForEntity(InArchetype, EntityHandle);
+	if (LIKELY(Range.IsSet()))
+	{
+		Ranges.Add(Range);
+	}
 }
 
 FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(FMassArchetypeHandle&& InArchetype, const FMassEntityHandle EntityHandle)
-	: Ranges({CreateRangeForEntity(InArchetype, EntityHandle)})
-	, Archetype(MoveTemp(InArchetype))
 {
+	// the range is derived from InArchetype before MoveTemp empties it
+	const FArchetypeEntityRange Range = CreateRangeForEntity(InArchetype, EntityHandle);
+	Archetype = FMassArchetypeVersionedHandle(MoveTemp(InArchetype));
+	if (LIKELY(Range.IsSet()))
+	{
+		Ranges.Add(Range);
+	}
 }
 
 void FMassArchetypeEntityCollection::BuildEntityRanges(TStridedView<const int32> TrueIndices)

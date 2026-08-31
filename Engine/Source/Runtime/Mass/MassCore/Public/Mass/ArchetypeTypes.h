@@ -187,7 +187,11 @@ private:
 public:
 	FMassArchetypeEntityCollection() = default;
 	UE_API FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, TConstArrayView<FMassEntityHandle> InEntities, EDuplicatesHandling DuplicatesHandling);
-	/** optimized, special case for a single-entity */
+	/**
+	 * Optimized, special case for a single-entity.
+	 * EntityHandle is dropped, leaving the collection with no ranges, if it is invalid or if its index is not present in InArchetype's entity map.
+	 * A valid handle combined with an invalid InArchetype still produces an index-only range, as it does in the multi-entity constructor.
+	 */
 	UE_API FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle);
 	UE_API FMassArchetypeEntityCollection(FMassArchetypeHandle&& InArchetype, const FMassEntityHandle EntityHandle);
 	UE_API explicit FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetypeHandle, const EInitializationType Initialization = EInitializationType::GatherAll);
@@ -239,6 +243,12 @@ public:
 protected:
 	friend struct FMassArchetypeEntityCollectionWithPayload;
 	UE_API void BuildEntityRanges(TStridedView<const int32> TrueIndices);
+	/**
+	 * Builds a single-entity range locating EntityHandle within InArchetype.
+	 * A null InArchetype yields an index-only range storing EntityHandle's raw index,
+	 * matching how the multi-entity constructor treats archetype-less entities.
+	 * @return the entity's range, or an unset range (IsSet() == false) when EntityHandle is invalid or not stored in a valid InArchetype.
+	 */
 	static UE_API FArchetypeEntityRange CreateRangeForEntity(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle);
 
 private:

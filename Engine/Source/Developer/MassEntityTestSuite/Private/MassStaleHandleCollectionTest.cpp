@@ -1,0 +1,91 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AITestsCommon.h"
+#include "Mass/EntityManager.h"
+#include "Mass/ArchetypeTypes.h"
+#include "MassEntityTestTypes.h"
+
+#define LOCTEXT_NAMESPACE "MassTest"
+
+UE_DISABLE_OPTIMIZATION_SHIP
+
+namespace UE::Mass::Test
+{
+
+struct FSingleEntityCollection_StaleAndForeignHandles : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FMassEntityHandle ValidHandle = EntityManager->CreateEntity(FloatsArchetype);
+		const FMassEntityHandle ForeignHandle = EntityManager->CreateEntity(IntsArchetype);
+		FMassEntityHandle StaleHandle = EntityManager->CreateEntity(FloatsArchetype);
+		EntityManager->DestroyEntity(StaleHandle);
+
+		const FMassArchetypeEntityCollection ValidCollection(FloatsArchetype, ValidHandle);
+		AITEST_EQUAL("A resident entity produces a single range", ValidCollection.GetRanges().Num(), 1);
+		AITEST_EQUAL("The single range covers exactly one entity", ValidCollection.GetRanges()[0].Length, 1);
+
+		const FMassArchetypeEntityCollection StaleCollection(FloatsArchetype, StaleHandle);
+		AITEST_EQUAL("A destroyed entity's handle produces no ranges", StaleCollection.GetRanges().Num(), 0);
+
+		const FMassArchetypeEntityCollection ForeignCollection(FloatsArchetype, ForeignHandle);
+		AITEST_EQUAL("A handle resident in a different archetype produces no ranges", ForeignCollection.GetRanges().Num(), 0);
+
+		const FMassArchetypeEntityCollection InvalidHandleCollection(FloatsArchetype, FMassEntityHandle());
+		AITEST_EQUAL("An invalid handle produces no ranges", InvalidHandleCollection.GetRanges().Num(), 0);
+
+		const FMassEntityHandle SingleElementArray[] = { StaleHandle };
+		const FMassArchetypeEntityCollection SingleElementCollection(FloatsArchetype, SingleElementArray, FMassArchetypeEntityCollection::NoDuplicates);
+		AITEST_EQUAL("The single-element array constructor drops a handle no longer in the archetype", SingleElementCollection.GetRanges().Num(), 0);
+
+		const FMassEntityHandle MultiElementArray[] = { StaleHandle, ForeignHandle };
+		const FMassArchetypeEntityCollection MultiElementCollection(FloatsArchetype, MultiElementArray, FMassArchetypeEntityCollection::NoDuplicates);
+		AITEST_EQUAL("The multi-element path drops an input none of whose handles are in the archetype", MultiElementCollection.GetRanges().Num(), 0);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSingleEntityCollection_StaleAndForeignHandles, "System.Mass.ArchetypeEntityCollection.Create.SingleEntityStaleHandles");
+
+struct FSingleEntityCollection_ArchetypeHandleMove : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FMassEntityHandle ValidHandle = EntityManager->CreateEntity(FloatsArchetype);
+
+		FMassArchetypeHandle ArchetypeToConsume = FloatsArchetype;
+		const FMassArchetypeEntityCollection Collection(MoveTemp(ArchetypeToConsume), ValidHandle);
+		AITEST_EQUAL("The range is derived before the archetype handle is consumed", Collection.GetRanges().Num(), 1);
+		// zero SubchunkStart confirms the range was derived from InArchetype before MoveTemp emptied it
+		AITEST_EQUAL("The range addresses the entity's archetype-internal position, not its handle index", Collection.GetRanges()[0].SubchunkStart, 0);
+		AITEST_EQUAL("The single range covers exactly one entity", Collection.GetRanges()[0].Length, 1);
+		AITEST_TRUE("The consumed archetype handle ends up stored in the collection", Collection.GetArchetype() == FloatsArchetype);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSingleEntityCollection_ArchetypeHandleMove, "System.Mass.ArchetypeEntityCollection.Create.SingleEntityArchetypeHandleMove");
+
+struct FSingleEntityCollection_ReservedEntityWithoutArchetype : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FMassEntityHandle ReservedHandle = EntityManager->ReserveEntity();
+		const FMassArchetypeHandle NoArchetype;
+
+		const FMassArchetypeEntityCollection Collection(NoArchetype, ReservedHandle);
+		AITEST_EQUAL("A valid handle with no archetype still produces a range", Collection.GetRanges().Num(), 1);
+		AITEST_EQUAL("The archetype-less range sits in the first chunk", Collection.GetRanges()[0].ChunkIndex, 0);
+		AITEST_EQUAL("The archetype-less range addresses the entity by its handle index", Collection.GetRanges()[0].SubchunkStart, ReservedHandle.Index);
+		AITEST_EQUAL("The archetype-less range covers exactly one entity", Collection.GetRanges()[0].Length, 1);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSingleEntityCollection_ReservedEntityWithoutArchetype, "System.Mass.ArchetypeEntityCollection.Create.SingleReservedEntityWithoutArchetype");
+
+} // UE::Mass::Test
+
+UE_ENABLE_OPTIMIZATION_SHIP
+
+#undef LOCTEXT_NAMESPACE
