@@ -52,19 +52,8 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 	}
 
 	UObject* ReimportObject = AsyncHelper->TaskData.ReimportObject;
-
-	ULevel* DefaultImportLevel = AsyncHelper->TaskData.ImportLevel;
-	if (!DefaultImportLevel)
-	{
-		if (AsyncHelper->TaskData.ImportType == EImportType::ImportType_Scene)
-		{
-			DefaultImportLevel = GWorld ? GWorld->GetCurrentLevel() : nullptr;
-		}
-		else if (UWorld* TransientWorld = AsyncHelper->GetOrCreateTransientWorld())
-		{
-			DefaultImportLevel = TransientWorld->PersistentLevel;
-		}
-	}
+	ULevel* ImportLevel = AsyncHelper->TaskData.ImportLevel ? AsyncHelper->TaskData.ImportLevel : GWorld->GetCurrentLevel();
+	UWorld* ImportWorld = ImportLevel->GetWorld();
 
 	for (UInterchangeFactoryBaseNode* FactoryNode : FactoryNodes)
 	{
@@ -81,8 +70,8 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 		FString SceneNodeName = FactoryNode->GetAssetName();
 		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(SceneNodeName, ESanitizeNameTypeFlags::ObjectName | ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage);
 
-		ULevel* FactoryImportLevel = DefaultImportLevel;
-		UWorld* FactoryImportWorld = nullptr;
+		ULevel* FactoryImportLevel = ImportLevel;
+		UWorld* FactoryImportWorld = ImportWorld;
 
 		// Check whether the factory node is part of a specific sub-level. If so, set the latter as the target level.
 		FString FactoryNodeLevelUid;
@@ -124,26 +113,6 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 				}
 			}
 		}
-
-		if (!FactoryImportWorld)
-		{
-			FactoryImportWorld = FactoryImportLevel ? FactoryImportLevel->GetWorld() : nullptr;
-		}
-
-		if (!FactoryImportLevel || !FactoryImportWorld)
-		{
-			//A scene import with no level to import into, or a transient world that could not be created. Report it
-			//rather than dropping the node silently.
-			UInterchangeResultError_Generic* Message = Factory->AddMessage<UInterchangeResultError_Generic>();
-			Message->SourceAssetName = AsyncHelper->SourceDatas.IsValidIndex(SourceIndex) ? AsyncHelper->SourceDatas[SourceIndex]->GetFilename() : FString();
-			Message->DestinationAssetName = SceneNodeName;
-			Message->AssetType = FactoryNode->GetObjectClass();
-			Message->Text = NSLOCTEXT("FTaskCreateSceneObjects_GameThread", "NoTargetLevel", "Could not resolve a level to create this scene object in.");
-
-			FactoryNode->SetSkipNodeImport();
-			continue;
-		}
-
 		const FString FactoryNodeWorldPath = FactoryImportWorld->GetOutermost()->GetPathName();
 		const FString FactoryNodeWorldName = FactoryImportWorld->GetName();
 		const FString FactoryNodeSceneNodeName = FactoryImportLevel->GetName() + TEXT(".") + SceneNodeName;
