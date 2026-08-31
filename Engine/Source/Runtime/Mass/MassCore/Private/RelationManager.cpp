@@ -459,6 +459,8 @@ namespace UE::Mass
 
 			if (EntityManager.RequiresDeferredCommands())
 			{
+				// StartingDepth above comes from GetGroupForEntity, which cannot see groupings still pending in a command buffer,
+				// so relating C under B right after B was related under A in this window files C one level too shallow.
 				for (uint32 Depth = MinDepth; Depth < SubSubjects.Num(); ++Depth)
 				{
 					FArchetypeGroupHandle GroupHandle(RelationData.Traits.RegisteredGroupType, Depth);
