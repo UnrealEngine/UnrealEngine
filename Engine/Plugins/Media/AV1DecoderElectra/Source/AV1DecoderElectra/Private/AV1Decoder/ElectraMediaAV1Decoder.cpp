@@ -30,15 +30,16 @@
 
 #if WITH_LIBDAV1D_AV1_DECODER
 
-#ifndef ELECTRA_DECODERS_LIBDAVID_NUM_THREADS
-#define ELECTRA_DECODERS_LIBDAVID_NUM_THREADS 0
-#endif
-#ifndef ELECTRA_DECODERS_LIBDAVID_MAX_FRAME_DELAY
-#define ELECTRA_DECODERS_LIBDAVID_MAX_FRAME_DELAY 0
+#ifndef ELECTRA_DECODERS_LIBDAV1D_NUM_THREADS
+#define ELECTRA_DECODERS_LIBDAV1D_NUM_THREADS 0
 #endif
 
-static int32 CfgDav1d_n_threads = ELECTRA_DECODERS_LIBDAVID_NUM_THREADS;
-static int32 CfgDav1d_max_frame_delay = ELECTRA_DECODERS_LIBDAVID_MAX_FRAME_DELAY;
+#ifndef ELECTRA_DECODERS_LIBDAV1D_MAX_FRAME_DELAY
+#define ELECTRA_DECODERS_LIBDAV1D_MAX_FRAME_DELAY 0
+#endif
+
+static int32 CfgDav1d_n_threads = ELECTRA_DECODERS_LIBDAV1D_NUM_THREADS;
+static int32 CfgDav1d_max_frame_delay = ELECTRA_DECODERS_LIBDAV1D_MAX_FRAME_DELAY;
 
 FAutoConsoleVariableRef CVarElectraDecoderDav1dCfgNThreads(
 	TEXT("ElectraDecoders.libdav1d.n_threads"),
@@ -281,6 +282,22 @@ public:
 		const Electra::FCodecTypeFormat::FVideo& vi = InCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
 		if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('a','v','0','1'))
 		{
+			#if defined(ELECTRA_DECODERS_LIBDAV1D_8BIT_MAX_PIXELS_PER_SEC) && defined(ELECTRA_DECODERS_LIBDAV1D_10BIT_MAX_PIXELS_PER_SEC)
+				auto GetNumPixelsPerSec = [&]() -> uint64
+				{
+					return static_cast<uint64>(static_cast<uint64>(vi.Width) * vi.Height * (vi.FrameRate.IsValid() && vi.FrameRate.AsDecimal() > 0.0f ? (double)vi.FrameRate.AsDecimal() : 30.0));
+				};
+				const uint64 Pixels = GetNumPixelsPerSec();
+				if (vi.BitDepth <= 8 && Pixels && Pixels > ELECTRA_DECODERS_LIBDAV1D_8BIT_MAX_PIXELS_PER_SEC)
+				{
+					return 0;
+				}
+				else if (vi.BitDepth > 8 && Pixels && Pixels > ELECTRA_DECODERS_LIBDAV1D_10BIT_MAX_PIXELS_PER_SEC)
+				{
+					return 0;
+				}
+			#endif
+
 			return vi.BitDepth == 8 || vi.BitDepth == 10 || vi.BitDepth == 12 ? 1 : 0;
 		}
 		return 0;
