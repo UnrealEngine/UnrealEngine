@@ -137,6 +137,16 @@ UPTRINT TcpSocketListen(uint16 Port)
 		return 0;
 	}
 
+	// Allow binding while a previous connection on this port is still in TIME_WAIT. The secure
+	// transport performs the active close, so without this a listen socket cannot be recreated
+	// on a fixed port until TIME_WAIT expires.
+	int ReuseAddr = 1;
+	if (setsockopt(Socket, SOL_SOCKET, SO_REUSEADDR, &ReuseAddr, sizeof(ReuseAddr)) < 0)
+	{
+		close(Socket);
+		return 0;
+	}
+
 	sockaddr_in SockAddr;
 	SockAddr.sin_family = AF_INET;
 	SockAddr.sin_addr.s_addr = 0;
