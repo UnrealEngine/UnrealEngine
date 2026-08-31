@@ -69,4 +69,7 @@ const FName InternalCodegenAssetRegistryTagName("VerseInternalCodegen");
 // PGO optimized the condition to be unlikely, and so we've pulled that optimization into all builds.
 #define V_PGO_UNLIKELY(...) UNLIKELY(__VA_ARGS__)
 
+// PGO optimized the condition to be likely, and so we've pulled that optimization into all builds.
+#define V_PGO_LIKELY(...) LIKELY(__VA_ARGS__)
+
 } // namespace Verse

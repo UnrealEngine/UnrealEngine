@@ -306,7 +306,7 @@ struct AUTORTFM_DISABLE FTrail
 
 	void Exit(FAllocationContext Context)
 	{
-		if (Parent)
+		if (V_PGO_LIKELY(Parent))
 		{
 			Parent->Log.Append(Context, Log);
 			Log.Empty();
