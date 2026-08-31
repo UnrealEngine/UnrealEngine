@@ -111,7 +111,7 @@ public:
 
 	virtual FMeshShapeGenerator& Generate() override
 	{
-		SetBufferSizes(VerticesCount, TriangleCount, VerticesCount, TriangleCount);
+		SetBufferSizes(VerticesCount, TriangleCount, VerticesCount, VerticesCount);
 
 		int32 VertexIndex = 0;
 		int32 FaceIndex = 0;
@@ -120,7 +120,11 @@ public:
 			const FLocalDynamicMeshData& MeshesData = (*MeshesDatas)[MeshIndex];
 			for (const FIntVector4& Triangle : MeshesData.Triangles)
 			{
-				const FIntVector4 OffsetTriangle = Triangle + FIntVector4(VertexIndex);
+				const FIntVector4 OffsetTriangle(
+					Triangle.X + VertexIndex,
+					Triangle.Y + VertexIndex,
+					Triangle.Z + VertexIndex,
+					Triangle.W);
 				const UE::Geometry::FIndex3i Indices = FIntVector(OffsetTriangle);
 				Triangles[FaceIndex] = Indices;
 				TriangleUVs[FaceIndex] = Indices;
@@ -197,6 +201,10 @@ private:
 	                             FLocalDynamicMeshData& OutMeshData);
 
 	static float GetProfileMultiplier(const TArray<float>& InProfilePoints, const float ProfileUV_U);
+
+	static void ComputeEffectiveRadiusAttribute(FManagedArrayCollection& Collection,
+                                                const FManagedArrayCollection& InPlantProfileCollection,
+                                                const FPVMeshBuilderParams& MeshBuilderParams);
 
 	static TMap<int32, TArray<int32>> GetPointsIndicesToFoliageIndicesMap(const FManagedArrayCollection& Collection);
 

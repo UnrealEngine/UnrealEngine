@@ -31,6 +31,8 @@
 #include "Exporter/PVAssetHelpers.h"
 
 #include "Facades/PVBoneFacade.h"
+#include "Facades/PVBranchFacade.h"
+#include "Helpers/PVAttributesHelper.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 
@@ -183,6 +185,11 @@ namespace PV::Export::Internal
 		const FFoliageLengthFromRootAttributeConstView FoliageLengthFromRoot = FFoliageLengthFromRootAttribute::FindAttribute(InCollection);
 
 		const FPointLengthFromRootAttributeConstView PointLengthFromRoot = FPointLengthFromRootAttribute::FindAttribute(InCollection);
+		if (InBones != nullptr && OutInstancesParentBones != nullptr
+			&& (!FoliageBranchID.IsValid() || !FoliageLengthFromRoot.IsValid() || !PointLengthFromRoot.IsValid()))
+		{
+			return false;
+		}
 
 		OutFoliagePaths.Reserve(FoliageNames.Num());
 		OutInstanceTransforms.Reserve(FoliageNames.Num());
@@ -601,7 +608,11 @@ namespace PV::Export::Internal
 				if (ReducedBones.IsValidIndex(Node.ParentBoneIndex))
 				{
 					BasePosition = ReducedBones[Node.ParentBoneIndex].AbsolutePosition;
-					Radius = PointFacade.GetPointScale(Node.ParentBoneIndex);
+					const int32 ParentPointIndex = ReducedBones[Node.ParentBoneIndex].PointIndex;
+					if (ParentPointIndex != INDEX_NONE)
+					{
+						Radius = PointFacade.GetPointScale(ParentPointIndex);
+					}
 				}
 
 				float Length = FVector::Dist(Node.AbsolutePosition, BasePosition);
@@ -639,14 +650,208 @@ namespace PV::Export::Internal
 	)
 	{
 		const FBranchSimulationGroupIndexAttributeConstView SimulationGroupIndices = FBranchSimulationGroupIndexAttribute::GetAttribute(Collection);
+		const PV::FPointEffectiveRadiusAttributeConstView EffectiveRadius = PV::FPointEffectiveRadiusAttribute::FindAttribute(Collection);
+		const PV::FBranchRootEffectiveRadiusAttributeConstView BranchRootEffectiveRadius = PV::FBranchRootEffectiveRadiusAttribute::FindAttribute(Collection);
+		const PV::FPointScaleAttributeConstView PointScale = PV::FPointScaleAttribute::GetAttribute(Collection);
+		const PV::FPointLengthFromRootAttributeConstView LengthFromRoot = PV::FPointLengthFromRootAttribute::GetAttribute(Collection);
+		const PV::Facades::FBranchFacade BranchFacade(Collection);
+		const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
+		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
+		bool bLoggedRadiusFallback = false;
+
+		// A branch's ring 0 shares its point index with the parent ring it fuses to.
+		auto ResolveBranchRootRadiusM = [&BranchRootEffectiveRadius, &PointScale, &BranchPointsAttribute, &BranchParentNumberAttribute]
+			(const int32 BranchIndex) -> float
+		{
+			if (BranchRootEffectiveRadius.IsValidIndex(BranchIndex) && BranchRootEffectiveRadius[BranchIndex] > 0.0f)
+			{
+				return BranchRootEffectiveRadius[BranchIndex] * 0.01f;
+			}
+
+			return PV::AttributesHelper::GetBranchPointScale(
+				PointScale, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0) * 0.01f;
+		};
+
+		// EffectiveRadius is preferred where it carries a usable value, but the attribute can be present and still
+		// hold zero for a given point. Selecting on IsValidIndex alone then exports that zero and discards the
+		// authored PointScale sitting beside it, which is how a fully authored bone ends up with no section at all.
+		// Select on the VALUE, so a zero effective radius falls through to the authored scale.
+		auto ResolveAuthoredRadiusM = [&EffectiveRadius, &PointScale](const int32 PointIndex) -> float
+		{
+			const float EffectiveCm = EffectiveRadius.IsValidIndex(PointIndex) ? EffectiveRadius[PointIndex] : 0.0f;
+			const float ScaleCm = PointScale.IsValidIndex(PointIndex) ? PointScale[PointIndex] : 0.0f;
+			return (EffectiveCm > 0.0f ? EffectiveCm : ScaleCm) * 0.01f;
+		};
+
 		for (const PV::Facades::FBoneNode& Bone : Bones)
 		{
 			if (Bone.BranchIndex == INDEX_NONE)
 			{
 				continue;
 			}
+
 			const int32 SimulationGroupIndex = SimulationGroupIndices[Bone.BranchIndex];
-			OutImportData.Joints.Add({Bone.BoneName, SimulationGroupIndex});
+			const int32 ParentBoneIndex = Bone.ParentBoneIndex;
+
+			FDynamicWindJointImportData Joint;
+			Joint.JointName = Bone.BoneName;
+			Joint.SimulationGroupIndex = SimulationGroupIndex;
+
+			int32 StartPointIndex = INDEX_NONE;
+			int32 EndPointIndex = INDEX_NONE;
+			bool bParentInSameBranch = false;
+
+			if (Bone.PointIndex != INDEX_NONE && LengthFromRoot.IsValidIndex(Bone.PointIndex))
+			{
+				const PV::Facades::FBoneNode* ParentBone = Bones.IsValidIndex(ParentBoneIndex) ? &Bones[ParentBoneIndex] : nullptr;
+
+				bParentInSameBranch = ParentBone != nullptr
+					&& ParentBone->BranchIndex == Bone.BranchIndex
+					&& ParentBone->PointIndex != INDEX_NONE
+					&& LengthFromRoot.IsValidIndex(ParentBone->PointIndex);
+
+				if (bParentInSameBranch)
+				{
+					StartPointIndex = ParentBone->PointIndex;
+					EndPointIndex = Bone.PointIndex;
+				}
+				else
+				{
+					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(Bone.BranchIndex);
+					float NearestDelta = TNumericLimits<float>::Max();
+					for (const int32 CandidatePointIndex : BranchPoints)
+					{
+						if (CandidatePointIndex == Bone.PointIndex || !LengthFromRoot.IsValidIndex(CandidatePointIndex))
+						{
+							continue;
+						}
+
+						const float Delta = LengthFromRoot[CandidatePointIndex] - LengthFromRoot[Bone.PointIndex];
+						if (Delta > 0.0f && Delta < NearestDelta)
+						{
+							NearestDelta = Delta;
+							EndPointIndex = CandidatePointIndex;
+						}
+					}
+
+					if (EndPointIndex != INDEX_NONE)
+					{
+						StartPointIndex = Bone.PointIndex;
+					}
+				}
+			}
+
+			const bool bBranchRoot = StartPointIndex != INDEX_NONE
+				&& !bParentInSameBranch
+				&& Bones.IsValidIndex(ParentBoneIndex);
+
+			// The segment's end radii seed the two-sample profile below when the branch carries no
+			// intermediate rings, so they outlive the block that resolves them.
+			float AuthoredRadiusStartM = 0.0f;
+			float AuthoredRadiusEndM = 0.0f;
+
+			if (StartPointIndex != INDEX_NONE && EndPointIndex != INDEX_NONE)
+			{
+				const float AuthoredSpanM = FMath::Max(LengthFromRoot[EndPointIndex] - LengthFromRoot[StartPointIndex], 0.0f);
+
+				if (bBranchRoot)
+				{
+					const float BindSpanM = FVector::Distance(Bone.AbsolutePosition, Bones[ParentBoneIndex].AbsolutePosition) * 0.01f;
+					Joint.AuthoredSegmentLengthM = (BindSpanM > UE_KINDA_SMALL_NUMBER) ? BindSpanM : AuthoredSpanM;
+				}
+				else
+				{
+					Joint.AuthoredSegmentLengthM = AuthoredSpanM;
+				}
+
+				AuthoredRadiusStartM = bBranchRoot
+					? ResolveBranchRootRadiusM(Bone.BranchIndex)
+					: ResolveAuthoredRadiusM(StartPointIndex);
+				AuthoredRadiusEndM = ResolveAuthoredRadiusM(EndPointIndex);
+			}
+
+			if (Joint.AuthoredSegmentLengthM > 0.0f)
+			{
+				if (bBranchRoot)
+				{
+					Joint.AuthoredSampleDistancesM = { 0.0f, Joint.AuthoredSegmentLengthM };
+					Joint.AuthoredRadiusSamplesM = { AuthoredRadiusStartM, AuthoredRadiusEndM };
+				}
+
+				const float StartDistanceM = bBranchRoot ? 0.0f : LengthFromRoot[StartPointIndex];
+				const float EndDistanceM = StartDistanceM + Joint.AuthoredSegmentLengthM;
+				const TArray<int32>& BranchPoints = BranchFacade.GetPoints(Bone.BranchIndex);
+
+				for (const int32 PointIndex : BranchPoints)
+				{
+					if (bBranchRoot)
+					{
+						break;
+					}
+
+					if (LengthFromRoot.IsValidIndex(PointIndex)
+						&& LengthFromRoot[PointIndex] >= StartDistanceM
+						&& LengthFromRoot[PointIndex] <= EndDistanceM)
+					{
+						Joint.AuthoredSampleDistancesM.Add(LengthFromRoot[PointIndex] - StartDistanceM);
+						Joint.AuthoredRadiusSamplesM.Add(ResolveAuthoredRadiusM(PointIndex));
+					}
+				}
+
+				if (Joint.AuthoredRadiusSamplesM.Num() < 2)
+				{
+					Joint.AuthoredSampleDistancesM = { 0.0f, Joint.AuthoredSegmentLengthM };
+					Joint.AuthoredRadiusSamplesM = { AuthoredRadiusStartM, AuthoredRadiusEndM };
+				}
+			}
+
+			if (Joint.AuthoredSegmentLengthM <= 0.0f
+				&& Bone.PointIndex != INDEX_NONE
+				&& Bones.IsValidIndex(ParentBoneIndex))
+			{
+				const float OwnRadiusM = BranchFacade.IsTrunk(Bone.BranchIndex)
+					? ResolveAuthoredRadiusM(Bone.PointIndex)
+					: ResolveBranchRootRadiusM(Bone.BranchIndex);
+
+				const TArray<int32>& BranchPoints = BranchFacade.GetPoints(Bone.BranchIndex);
+				float NextPointSpanM = TNumericLimits<float>::Max();
+
+				if (LengthFromRoot.IsValidIndex(Bone.PointIndex))
+				{
+					for (const int32 PointIndex : BranchPoints)
+					{
+						if (PointIndex != Bone.PointIndex && LengthFromRoot.IsValidIndex(PointIndex))
+						{
+							const float DeltaM = LengthFromRoot[PointIndex] - LengthFromRoot[Bone.PointIndex];
+							if (DeltaM > 0.0f)
+							{
+								NextPointSpanM = FMath::Min(NextPointSpanM, DeltaM);
+							}
+						}
+					}
+				}
+
+				const float BindSpanM = FVector::Distance(
+					Bone.AbsolutePosition, Bones[ParentBoneIndex].AbsolutePosition) * 0.01f;
+				const float SpanM = (NextPointSpanM < TNumericLimits<float>::Max())
+					? NextPointSpanM
+					: BindSpanM;
+
+				if (OwnRadiusM > 0.0f && SpanM > UE_KINDA_SMALL_NUMBER)
+				{
+					Joint.AuthoredSegmentLengthM = SpanM;
+					Joint.AuthoredSampleDistancesM = { 0.0f, SpanM };
+					Joint.AuthoredRadiusSamplesM = { OwnRadiusM, OwnRadiusM };
+				}
+			}
+
+			if (Joint.AuthoredSegmentLengthM <= 0.0f && !bLoggedRadiusFallback)
+			{
+				UE_LOGF(LogProceduralVegetation, Warning, "PVE DynamicWind export: authored structural radius/segment data unavailable for one or more bones; using fallback.");
+				bLoggedRadiusFallback = true;
+			}
+
+			OutImportData.Joints.Add(MoveTemp(Joint));
 		}
 	}
 }
