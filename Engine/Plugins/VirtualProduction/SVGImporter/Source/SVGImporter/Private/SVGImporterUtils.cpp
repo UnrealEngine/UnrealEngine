@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GeometryScript/MeshBasicEditFunctions.h"
 #include "GeometryScript/MeshMaterialFunctions.h"
+#include "Math/NumericLimits.h"
 #include "ProceduralMeshes/JoinedSVGDynamicMeshComponent.h"
 #include "SVGData.h"
 #include "SVGDefines.h"
@@ -33,6 +34,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "ProceduralMeshes/SVGFillComponent.h"
 #include "ProceduralMeshes/SVGStrokeComponent.h"
+#include "RHIGlobals.h"
 #include "SVGActor.h"
 #include "SVGBakedActor.h"
 #include "ScopedTransaction.h"
@@ -560,6 +562,12 @@ UTexture2D* FSVGImporterUtils::CreateSVGTexture(const FString& InSVGString, UObj
 	// Bytes per pixel (RGBA)
 	constexpr static int32 SVG_BPP = 4;
 	constexpr static int32 SVG_DPI = 96;
+	constexpr static int32 SVG_AbsoluteMaxTextureDim = 16384; // Max power of 2 that would fit in int32. FNullDynamicRHI Max2DTextureDimension is initialized to this as well.
+	static_assert(static_cast<int64>(SVG_AbsoluteMaxTextureDim) * SVG_AbsoluteMaxTextureDim * SVG_BPP <= TNumericLimits<int32>::Max()
+		, "SVG pixel buffer size must fit in int32. Used by TArray and FTextureSource");
+
+	const int32 RHIMaxTextureDim = GIsRHIInitialized ? static_cast<int32>(GetMax2DTextureDimension()) : SVG_AbsoluteMaxTextureDim;
+	const int32 SVG_MaxTextureDim = static_cast<int32>(FMath::RoundDownToPowerOfTwo64(FMath::Clamp(RHIMaxTextureDim, 1, SVG_AbsoluteMaxTextureDim)));
 
 	NSVGimage* Image = nsvgParse(TCHAR_TO_ANSI(*InSVGString), "px", SVG_DPI);
 
@@ -570,9 +578,19 @@ UTexture2D* FSVGImporterUtils::CreateSVGTexture(const FString& InSVGString, UObj
 
 	// Get max dimension, and then round to upper power of 2
 	const float MaxDim = FMath::Max(Image->width, Image->height);
-	const float TextureDim = FMath::RoundUpToPowerOfTwo(MaxDim);
+	if (!FMath::IsFinite(Image->width) || !FMath::IsFinite(Image->height) || MaxDim < 1.0f)
+	{
+		UE_LOGF(LogSVGImporter, Warning, "Could not create SVG texture: the SVG resolves to invalid dimensions (%f x %f)", Image->width, Image->height);
+		nsvgDelete(Image);
+		return nullptr;
+	}
 
-	const float Scale = TextureDim/MaxDim;
+	UE_CLOGF(MaxDim > static_cast<float>(SVG_MaxTextureDim), LogSVGImporter, Warning
+		, "SVG dimensions (%f x %f) exceed the %d px texture limit, rasterization will be done at a reduced resolution", Image->width, Image->height, SVG_MaxTextureDim);
+
+	const uint32 ClampedDim = static_cast<uint32>(FMath::Clamp(MaxDim, 1.0f, static_cast<float>(SVG_MaxTextureDim)));
+	const int32 TextureDim = static_cast<int32>(FMath::RoundUpToPowerOfTwo(ClampedDim));
+	const float Scale = static_cast<float>(TextureDim)/MaxDim;
 	const float XOffset = Scale * FMath::Max(0, (MaxDim - Image->width)/2.0f);
 	const float YOffset = Scale * FMath::Max(0, (MaxDim - Image->height)/2.0f);
 
@@ -583,6 +601,7 @@ UTexture2D* FSVGImporterUtils::CreateSVGTexture(const FString& InSVGString, UObj
 
 	if (!Rasterizer)
 	{
+		nsvgDelete(Image);
 		return nullptr;
 	}
 
