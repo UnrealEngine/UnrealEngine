@@ -1,0 +1,19 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class VerseRuntimeTestsVMTarget : VerseRuntimeTestsTarget
+{
+	public VerseRuntimeTestsVMTarget(TargetInfo Target) : base(Target)
+	{
+		bUseVerseBPVM = false;
+		bUseAutoRTFMCompiler = true;
+
+		// Enable low-level memory tracking for testing purposes.
+		GlobalDefinitions.Add("LLM_ENABLED_IN_CONFIG=1");
+		GlobalDefinitions.Add("LLM_AUTO_ENABLE=1");
+
+		// Force libpas to always log on an assert to better find issues.
+		GlobalDefinitions.Add("PAS_LOG_VERBOSE=1");
+	}
+}
