@@ -1535,6 +1535,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 		static uint32 RateKiBps = 0;
 		static uint32 DownKiB = 0;
 		static uint32 TtfbMs = 0;
+		static uint32 RttMs = 0;
 		if (IOnDemandIoStore* Store = TryGetOnDemandIoStore(); Store != nullptr)
 		{
 			double Time = FPlatformTime::Seconds();
@@ -1551,6 +1552,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 				RateKiBps = Stats.GetRecvKiBps();
 				DownKiB = Stats.GetTotalRecvKiB();
 				TtfbMs = Stats.GetTimeToFirstByteMs();
+				RttMs = Stats.GetRoundTripTimeMs();
 			}
 		}
 
@@ -1570,6 +1572,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 		Builder << TEXT(" Downloaded: ") << FText::AsMemory(uint64(DownKiB) << 10).ToString();
 		Builder << TEXT(" - Rate/limit: ") << RateKiBps << TEXT(" / ") << RateLimit << TEXT(" KiB/s");
 		Builder << TEXT(" - TTFB: ") << TtfbMs << TEXT("ms");
+		Builder << TEXT(" - RTT: ") << RttMs << TEXT("ms");
 
 		const int32 NumConcurrentRequests = GHttpNumConcurrentRequests;
 		const int32 MaxConcurrentRequests = GHttpRequestQueueLength;

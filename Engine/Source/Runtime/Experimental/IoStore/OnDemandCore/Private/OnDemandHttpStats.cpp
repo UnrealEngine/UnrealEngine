@@ -35,6 +35,11 @@ uint32 FOnDemandHttpStats::GetTimeToFirstByteMs() const
 	return Internal.IsValid() ? Internal->GetTimeToFirstByteMs() : 0;
 }
 
+uint32 FOnDemandHttpStats::GetRoundTripTimeMs() const
+{
+	return Internal.IsValid() ? Internal->GetRoundTripTimeMs() : 0;
+}
+
 int32 FOnDemandHttpStats::GetRateLimitKiBPerSecond() const
 {
 	return Internal.IsValid() ? Internal->GetRateLimitKiBPerSecond() : 0;

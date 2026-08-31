@@ -617,6 +617,7 @@ public:
 	UE_API void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const;
 	UE_API uint32 GetTotalRecvKiB() const;
 	UE_API uint32 GetTimeToFirstByteMs() const;
+	UE_API uint32 GetRoundTripTimeMs() const;
 	/** Current HTTP receive rate limit in KiB/s. Returns 0 (or negative) when uncapped. */
 	UE_API int32 GetRateLimitKiBPerSecond() const;
 	/** Monotonic count of one-second sample buckets on the HTTP loop clock. Advances every second even with no traffic. Compare against a prior value to learn how many buckets elapsed since. */
