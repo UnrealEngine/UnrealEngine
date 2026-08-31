@@ -1184,12 +1184,12 @@ void FInstancedStructContainerBinding::MakeItems(FLoadRangeContext& Ctx) const
 		}
 		else
 		{
+			check(LoadedItems.Num());
 			for (FInstancedStruct& Item : LoadedItems)
 			{
 				Item.Reset();
 			}
-
-			Ctx.Items.Set(ScratchItems, FMath::Min(static_cast<uint64>(LoadedItems.Num()), Ctx.Request.NumMore()));
+			Ctx.Items.UpdateNum(FMath::Min(MaxSliceSize, Ctx.Request.NumMore()));
 		}
 	}
 }

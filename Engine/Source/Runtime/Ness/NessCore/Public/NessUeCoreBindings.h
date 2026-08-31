@@ -475,8 +475,8 @@ struct TSetBinding : IItemRangeBinding
 			}
 			else
 			{
-				Ctx.Items.Set(Tmp.GetData(), FMath::Min(static_cast<uint64>(Tmp.Num()), Ctx.Request.NumMore()));
 				check(Ctx.Items.Get<T>().Num());
+				Ctx.Items.UpdateNum(FMath::Min(static_cast<uint64>(Tmp.Num()), Ctx.Request.NumMore()));
 			}
 		}
 	}
