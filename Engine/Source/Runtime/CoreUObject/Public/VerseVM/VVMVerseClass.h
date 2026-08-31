@@ -626,7 +626,7 @@ public:
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Set a table of thunks for native functions callable from Verse. Parameter should be a static array as it will not be copied.
 	COREUOBJECT_API void SetVerseCallableThunks(const FVerseCallableThunk* InThunks, uint32 NumThunks);
-	COREUOBJECT_API void BindVerseCallableFunctions(Verse::VPackage* VersePackage, FUtf8StringView VerseScopePath);
+	AUTORTFM_DISABLE COREUOBJECT_API void BindVerseCallableFunctions(Verse::VPackage* VersePackage, FUtf8StringView VerseScopePath);
 #endif
 
 	const FVniTypeDesc* GetNativeTypeDesc()

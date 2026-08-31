@@ -18,7 +18,7 @@ namespace Verse
 {
 namespace BytecodeAnalysis
 {
-static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
+AUTORTFM_DISABLE static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 {
 	TSet<uint32> Targets;
 
@@ -476,7 +476,7 @@ bool MayYield(FOp& Op)
 	return DispatchOp(Op, FOverloaded{HandleOp, HandleOpCall});
 }
 
-FOp* FindUnwindPC(VProcedure& Procedure, FOp& Op)
+AUTORTFM_DISABLE FOp* FindUnwindPC(VProcedure& Procedure, FOp& Op)
 {
 	// The unwinder looks up edges using the next PC after an instruction has yielded.
 	auto HandleOp = []<typename TOp>(TOp& Op) -> FOp* {
@@ -646,7 +646,7 @@ TArray<FLiveRange> ComputeLiveRanges(VProcedure& Procedure, FLiveness& Liveness)
 	return Result;
 }
 
-struct FRegisterAllocator
+struct AUTORTFM_DISABLE FRegisterAllocator
 {
 	VProcedure& Procedure;
 	const FCFG* CFG;
@@ -963,7 +963,7 @@ static bool Join(FFact& Left, const FFact& Right)
 	return Union(Left.BytecodeOffsets, Right.BytecodeOffsets);
 }
 
-static bool Analyze(VProcedure& Procedure, FCFG&, FOp& Op, FFact& Fact)
+AUTORTFM_DISABLE static bool Analyze(VProcedure& Procedure, FCFG&, FOp& Op, FFact& Fact)
 {
 	auto HandleOp = [&]<typename TOp>(TOp& Op) {
 		if constexpr (!TOp::bYields)
@@ -1089,7 +1089,7 @@ static bool Join(FFact& Left, const FFact& Right)
 	return bChanged;
 }
 
-static void Analyze(VProcedure& Procedure, FCFG& CFG, FOp& Op, FFact& Fact)
+AUTORTFM_DISABLE static void Analyze(VProcedure& Procedure, FCFG& CFG, FOp& Op, FFact& Fact)
 {
 	int32 FailureContextIndex = Fact.GetRegistersIndex(CFG.FindCurrentFailureContext(Procedure.BytecodeOffset(Op)));
 	if (Analyze(Procedure, CFG, Op, Fact.ReachingResumptions))
@@ -1124,7 +1124,7 @@ static void Analyze(VProcedure& Procedure, FCFG& CFG, FOp& Op, FFact& Fact)
 //   read.
 // See `LoopingSuspendInsideTransaction` in await.versetest for an example
 // involving both criteria.
-static bool Transform(VProcedure& Procedure, FCFG& CFG, FOp& Op, const FFact& Fact)
+AUTORTFM_DISABLE static bool Transform(VProcedure& Procedure, FCFG& CFG, FOp& Op, const FFact& Fact)
 {
 	auto HandleOp = [](FOp& Op) {
 		return false;

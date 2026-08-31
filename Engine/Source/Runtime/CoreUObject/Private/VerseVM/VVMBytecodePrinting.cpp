@@ -19,7 +19,7 @@ namespace Verse
 {
 namespace
 {
-struct FJumpTargetHandler
+struct AUTORTFM_DISABLE FJumpTargetHandler
 {
 	VProcedure& Procedure;
 	TMap<const FOp*, FString> JumpTargetToLabelIndexMap;

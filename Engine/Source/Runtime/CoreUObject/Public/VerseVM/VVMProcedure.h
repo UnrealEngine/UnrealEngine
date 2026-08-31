@@ -49,7 +49,7 @@ FRegisterName                  RegisterName[1]
 ...
 FRegisterName                  RegisterName[NumRegisterNames - 1]
 */
-struct VProcedure : VCell
+struct AUTORTFM_DISABLE VProcedure : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -121,7 +121,8 @@ struct VProcedure : VCell
 		return static_cast<uint32>(BitCast<char*>(Data) - BitCast<char*>(GetOpsBegin()));
 	}
 
-	const FLocation* GetLocation(const FOp& Op)
+	// TODO: Move call stack collection from FSolarisRuntime::GetVVMDebugCallstack to remove this AUTORTFM_OPEN.
+	AUTORTFM_OPEN const FLocation* GetLocation(const FOp& Op)
 	{
 		return GetLocation(BytecodeOffset(Op));
 	}
@@ -143,7 +144,7 @@ struct VProcedure : VCell
 		return GetConstantsBegin()[ConstantIndex.Index].Get();
 	}
 
-	AUTORTFM_DISABLE static VProcedure& NewUninitialized(
+	static VProcedure& NewUninitialized(
 		FAllocationContext Context,
 		uint32 NumNamedParameters,
 		uint32 NumConstants,
@@ -170,8 +171,8 @@ struct VProcedure : VCell
 
 	void ConductCensusImpl();
 
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VProcedure*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	static void SerializeLayout(FAllocationContext Context, VProcedure*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
 	TArray<uint8> SanitizeOpCodes();
@@ -221,7 +222,7 @@ private:
 		return CalcLayout(NumNamedParameters, NumConstants, NumOpBytes, NumOperands, NumLabels, NumUnwindEdges, NumOpLocations, NumRegisterNames);
 	}
 
-	AUTORTFM_DISABLE VProcedure(
+	VProcedure(
 		FAllocationContext Context,
 		uint32 InNumNamedParameters,
 		uint32 InNumConstants,

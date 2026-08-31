@@ -140,7 +140,7 @@ private:
 // This data structure caches liveness at basic block boundaries.
 // To get the liveness in at an individual instruction, use FLocalCalc
 // and walk the basic block backwards.
-struct FLiveness
+struct AUTORTFM_DISABLE FLiveness
 {
 	struct FLocalCalc
 	{
@@ -211,11 +211,11 @@ struct FLiveRange
 	uint32 End{0};
 };
 
-COREUOBJECT_API TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure&);
-COREUOBJECT_API TUniquePtr<FLiveness> ComputeBytecodeLiveness(FCFG&, VProcedure&);
-COREUOBJECT_API TArray<FLiveRange> ComputeLiveRanges(VProcedure& Procedure, FLiveness& Liveness);
-void AllocateRegisters(VProcedure&, FCFG&);
-void AnalyzeAndTransformResets(VProcedure&, FCFG&);
+AUTORTFM_DISABLE COREUOBJECT_API TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure&);
+AUTORTFM_DISABLE COREUOBJECT_API TUniquePtr<FLiveness> ComputeBytecodeLiveness(FCFG&, VProcedure&);
+AUTORTFM_DISABLE COREUOBJECT_API TArray<FLiveRange> ComputeLiveRanges(VProcedure& Procedure, FLiveness& Liveness);
+AUTORTFM_DISABLE void AllocateRegisters(VProcedure&, FCFG&);
+AUTORTFM_DISABLE void AnalyzeAndTransformResets(VProcedure&, FCFG&);
 } // namespace BytecodeAnalysis
 
 } // namespace Verse

@@ -22,7 +22,7 @@ struct VUniqueString;
 using FNativeCallResult = FOpResult;
 
 // A function that is implemented in C++
-struct VNativeProcedure : VCell
+struct AUTORTFM_DISABLE VNativeProcedure : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -40,7 +40,7 @@ struct VNativeProcedure : VCell
 
 	TWriteBarrier<VUniqueString> Name;
 
-	AUTORTFM_DISABLE static VNativeProcedure& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName)
+	static VNativeProcedure& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VNativeProcedure))) VNativeProcedure(Context, NumPositionalParameters, Thunk, &InName);
 	}
@@ -48,12 +48,12 @@ struct VNativeProcedure : VCell
 	// Lookup a native function and set it's thunk to a C++ function
 	static COREUOBJECT_API void SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeFuncPtr);
 
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VNativeProcedure*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	static void SerializeLayout(FAllocationContext Context, VNativeProcedure*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	AUTORTFM_DISABLE VNativeProcedure(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName)
+	VNativeProcedure(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, NumPositionalParameters(InNumPositionalParameters)
 		, Thunk(InThunk)

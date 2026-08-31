@@ -66,7 +66,7 @@
 
 #else // !WITH_VERSE_BPVM
 
-#define V_BINDING_FUNC()					static bool _V_STRUCT_BINDING_FUNC_NAME(::Verse::VPackage* VersePackage, FUtf8StringView VerseScopePath, UStruct* UeStruct)
+#define V_BINDING_FUNC()					AUTORTFM_DISABLE static bool _V_STRUCT_BINDING_FUNC_NAME(::Verse::VPackage* VersePackage, FUtf8StringView VerseScopePath, UStruct* UeStruct)
 #define V_BIND_STRUCT(NameString)			::_Verse_Private___::FInteropUtils::BindVScriptStruct<ThisClass>(CastChecked<UVerseStruct>(UeStruct), *Registrar::Registration)
 #define V_BIND_CLASS(NameString)			::_Verse_Private___::FInteropUtils::BindVClass<ThisClass>(CastChecked<UVerseClass>(UeStruct, ECastCheckedType::NullAllowed), *Registrar::Registration)
 #define V_BIND_FUNCTION(Name, Member)		::Verse::VNativeProcedure::SetThunk(VersePackage, VerseScopePath,  Name, &V_EXEC_NAME(Member))
