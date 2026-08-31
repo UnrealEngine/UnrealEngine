@@ -1553,6 +1553,13 @@ void UEditorDataStorage::BatchCreateRelations(
 		OutRelationRows->Reset(MassRelationEntities.Num());
 	}
 
+	// CreateRelationInstances compacts rejected pairs to the tail of MassSubjects/MassObjects, so the returned
+	// entities align with those arrays, not the caller's Subjects/Objects. A broadcast side holds a single
+	// element shared by every pair and is never reordered. The predicates mirror Mass's own broadcast detection.
+	const int32 NumPairs = FMath::Max(MassSubjects.Num(), MassObjects.Num());
+	const bool bBroadcastSubjects = MassSubjects.Num() < NumPairs;
+	const bool bBroadcastObjects = MassObjects.Num() < NumPairs;
+
 	for (int32 Index = 0; Index < MassRelationEntities.Num(); ++Index)
 	{
 		const RowHandle RelationRow = MassRelationEntities[Index].AsNumber();
@@ -1561,12 +1568,11 @@ void UEditorDataStorage::BatchCreateRelations(
 			OutRelationRows->Add(RelationRow);
 		}
 
-		if (bIsHierarchical && RelationRow != InvalidRowHandle)
+		if (bIsHierarchical)
 		{
 			AddColumn(RelationRow, MetadataStruct);
-			// Match Mass's clamping behavior: FMath::Min(Array.Num()-1, PairIndex)
-			const RowHandle SubjectRow = Subjects[FMath::Min(Subjects.Num() - 1, Index)];
-			const RowHandle ObjectRow = Objects[FMath::Min(Objects.Num() - 1, Index)];
+			const RowHandle SubjectRow = MassSubjects[bBroadcastSubjects ? 0 : Index].AsNumber();
+			const RowHandle ObjectRow = MassObjects[bBroadcastObjects ? 0 : Index].AsNumber();
 			Environment->GetHierarchicalRelationManager().InitializeHierarchyMetadata(*this, Type, RelationRow, SubjectRow, ObjectRow);
 		}
 	}

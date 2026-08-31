@@ -598,10 +598,14 @@ public:
 
 	/**
 	 * Creates multiple relations at once (more efficient than individual calls).
-	 * Subjects and Objects arrays must have the same length, or Objects can have length 1
-	 * (in which case all subjects relate to the same object).
+	 * Subjects and Objects arrays must have the same length, or one of the two can have length 1,
+	 * in which case its single row takes part in every pair.
+	 * Unlike CreateRelation, which rejects a pair whose exclusive role slot is already taken, this batch
+	 * path follows Mass's semantics: the existing relation is destroyed and the new pair takes the slot.
 	 *
 	 * @param OutRelationRows Optional output array to receive the created relation row handles.
+	 *        When every pair is valid, entry i is the relation created for pair i. If any pair is
+	 *        rejected the surviving relations come back reordered and the index-to-pair mapping is lost.
 	 */
 	virtual void BatchCreateRelations(
 		RelationTypeHandle Type,

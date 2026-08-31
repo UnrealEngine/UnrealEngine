@@ -5,6 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "DataStorage/Features.h"
+#include "Mass/TestableEnsures.h"
 
 #if WITH_TESTS
 
@@ -2455,6 +2456,66 @@ namespace UE::Editor::DataStorage::Tests
 				TArray<RowHandle> Objects = {O};
 				TedsInterface->BatchCreateRelations(Type, Subjects, Objects, nullptr);
 				TestTrue("Relation created", TedsInterface->HasRelation(Type, S, O));
+			});
+
+			It("BatchCreateRelations initializes hierarchy metadata for the surviving pairs when a pair is rejected", [this]()
+			{
+				// Mass compacts rejected pairs in place, so the returned relation rows line up with the input arrays
+				// as they read back after the call; hierarchy metadata has to be initialized against that order.
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_BatchRejectedPair"), /*bExclusiveObject=*/true, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle A = CreateTestRow();
+				RowHandle B = CreateTestRow();
+				RowHandle C = CreateTestRow();
+
+				TestNotEqual("A->Root pre-created", TedsInterface->CreateRelation(Type, A, Root), InvalidRowHandle);
+
+				TArray<RowHandle> Subjects = {A, B, C};
+				TArray<RowHandle> Objects = {Root, Root, Root};
+				TArray<RowHandle> OutRows;
+				{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+					AddExpectedMessage(TEXT("Relation between the two entities already exists"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+#endif
+					UE::Mass::Test::FInProgressTestScope MassTestScope;
+					TedsInterface->BatchCreateRelations(Type, Subjects, Objects, &OutRows);
+				}
+
+				TestEqual("Two relation rows for the surviving pairs", OutRows.Num(), 2);
+				TestTrue("B->Root exists", TedsInterface->HasRelation(Type, B, Root));
+				TestTrue("C->Root exists", TedsInterface->HasRelation(Type, C, Root));
+				TestTrue("B is descendant of Root", TedsInterface->IsDescendantOf(Type, B, Root));
+				TestTrue("C is descendant of Root", TedsInterface->IsDescendantOf(Type, C, Root));
+			});
+
+			It("BatchCreateRelations broadcast Object keeps hierarchy metadata aligned when a pair is rejected", [this]()
+			{
+				// A single-element Object side is shared by every pair and never reordered, while the Subject side
+				// still compacts around the rejected pair.
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_BatchBroadcastObject"), /*bExclusiveObject=*/true, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle A = CreateTestRow();
+				RowHandle B = CreateTestRow();
+				RowHandle C = CreateTestRow();
+
+				TestNotEqual("A->Root pre-created", TedsInterface->CreateRelation(Type, A, Root), InvalidRowHandle);
+
+				TArray<RowHandle> Subjects = {A, B, C};
+				TArray<RowHandle> Objects = {Root};
+				TArray<RowHandle> OutRows;
+				{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+					AddExpectedMessage(TEXT("Relation between the two entities already exists"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+#endif
+					UE::Mass::Test::FInProgressTestScope MassTestScope;
+					TedsInterface->BatchCreateRelations(Type, Subjects, Objects, &OutRows);
+				}
+
+				TestEqual("Two relation rows for the surviving pairs", OutRows.Num(), 2);
+				TestTrue("B->Root exists", TedsInterface->HasRelation(Type, B, Root));
+				TestTrue("C->Root exists", TedsInterface->HasRelation(Type, C, Root));
+				TestTrue("B is descendant of Root", TedsInterface->IsDescendantOf(Type, B, Root));
+				TestTrue("C is descendant of Root", TedsInterface->IsDescendantOf(Type, C, Root));
 			});
 		});
 

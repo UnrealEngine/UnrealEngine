@@ -94,8 +94,10 @@ namespace UE::Mass
 		 * The check is batch-local by design, so sequential calls still reparent. It does not detect a whole pair listed twice
 		 * in one batch: the duplicate check is per-pair against already-committed state, and produces a relation instance per
 		 * occurrence rather than the ensure a second call would give.
-		 * @return one handle per created pair, in pair order. Shorter than the surviving pair count when entity reservation
-		 *         fails part-way, which stops the run and leaves the pairs already wired in place; empty if nothing was created.
+		 * @return one handle per created pair, in pair order. Pair order reflects the invalid-pair reordering above, so entry i
+		 *         binds Subjects[i] and Objects[i] as the caller's arrays read back after the call, index 0 for a broadcast side.
+		 *         Shorter than the surviving pair count when entity reservation fails part-way, which stops the run and leaves
+		 *         the pairs already wired in place; empty if nothing was created.
 		 */
 		UE_API TArray<FMassEntityHandle> CreateRelationInstances(const FTypeHandle RelationTypeHandle, TArrayView<FMassEntityHandle> Subjects, TArrayView<FMassEntityHandle> Objects);
 
