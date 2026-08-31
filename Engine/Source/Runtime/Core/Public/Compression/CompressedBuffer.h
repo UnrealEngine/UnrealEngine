@@ -8,6 +8,7 @@
 #include "Memory/MemoryFwd.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/EnumClassFlags.h"
+#include "Templates/RefCounting.h"
 #include "Templates/RemoveReference.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -43,6 +44,9 @@ ENUM_CLASS_FLAGS(ECompressedBufferDecompressFlags);
  * of the compression format or the size of the raw data.
  *
  * The buffer may be partially decompressed using FCompressedBufferReader.
+ *
+ * A buffer is immutable, and copies of it share one reference-counted state, which makes this the
+ * size of a pointer and makes copying it as cheap as copying any other reference-counted type.
  *
  * @see FCompressedBufferReader
  */
@@ -106,24 +110,24 @@ public:
 	CORE_API void Save(FArchive& Ar) const;
 
 	/** Reset this to null. */
-	inline void Reset() { CompressedData.Reset(); }
+	inline void Reset() { State.SafeRelease(); }
 
 	/** Returns true if the compressed buffer is not null. */
 	[[nodiscard]] inline explicit operator bool() const { return !IsNull(); }
 
 	/** Returns true if the compressed buffer is null. */
-	[[nodiscard]] inline bool IsNull() const { return CompressedData.IsNull(); }
+	[[nodiscard]] inline bool IsNull() const { return !State; }
 
 	/** Returns true if the composite buffer is owned. */
-	[[nodiscard]] inline bool IsOwned() const { return CompressedData.IsOwned(); }
+	[[nodiscard]] inline bool IsOwned() const { return !State || State->CompressedData.IsOwned(); }
 
 	/** Returns a copy of the compressed buffer that owns its underlying memory. */
-	[[nodiscard]] inline FCompressedBuffer MakeOwned() const & { return FromCompressed(CompressedData.MakeOwned()); }
-	[[nodiscard]] inline FCompressedBuffer MakeOwned() && { return FromCompressed(MoveTemp(CompressedData).MakeOwned()); }
+	[[nodiscard]] inline FCompressedBuffer MakeOwned() const & { return IsOwned() ? *this : FromCompressed(State->CompressedData.MakeOwned()); }
+	[[nodiscard]] inline FCompressedBuffer MakeOwned() && { return IsOwned() ? MoveTemp(*this) : FromCompressed(State->CompressedData.MakeOwned()); }
 
 	/** Returns a composite buffer containing the compressed data. May be null. May not be owned. */
-	[[nodiscard]] inline const FCompositeBuffer& GetCompressed() const & { return CompressedData; }
-	[[nodiscard]] inline FCompositeBuffer GetCompressed() && { return MoveTemp(CompressedData); }
+	[[nodiscard]] inline const FCompositeBuffer& GetCompressed() const & { return State ? State->CompressedData : FCompositeBuffer::Null; }
+	[[nodiscard]] inline FCompositeBuffer GetCompressed() && { return IsNull() ? FCompositeBuffer::Null : State->CompressedData; }
 
 	/** Returns the size of the compressed data. Zero on error or if this is null. */
 	[[nodiscard]] CORE_API uint64 GetCompressedSize() const;
@@ -168,8 +172,17 @@ public:
 	CORE_API static const FCompressedBuffer Null;
 
 private:
-	FCompositeBuffer CompressedData;
+	[[nodiscard]] static FCompressedBuffer FromValidOrNull(FCompositeBuffer&& CompressedData);
+
+	struct FState : public TRefCountingMixin<FState>
+	{
+		const FCompositeBuffer CompressedData;
+	};
+
+	TRefCountPtr<const FState> State;
 };
+
+static_assert(sizeof(FCompressedBuffer) == sizeof(void*), "FCompressedBuffer must be the size of a pointer.");
 
 CORE_API FArchive& operator<<(FArchive& Ar, FCompressedBuffer& Buffer);
 

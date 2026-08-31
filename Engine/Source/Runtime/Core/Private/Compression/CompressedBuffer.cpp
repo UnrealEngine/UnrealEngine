@@ -1000,6 +1000,16 @@ private:
 
 const FCompressedBuffer FCompressedBuffer::Null;
 
+FCompressedBuffer FCompressedBuffer::FromValidOrNull(FCompositeBuffer&& CompressedData)
+{
+	FCompressedBuffer Local;
+	if (CompressedData)
+	{
+		Local.State = new FState{.CompressedData = MoveTemp(CompressedData)};
+	}
+	return Local;
+}
+
 FCompressedBuffer FCompressedBuffer::Compress(const FCompositeBuffer& RawData)
 {
 	return Compress(RawData, ECompressedBufferCompressor::Mermaid, ECompressedBufferCompressionLevel::VeryFast);
@@ -1023,16 +1033,16 @@ FCompressedBuffer FCompressedBuffer::Compress(
 		BlockSize = DefaultBlockSize;
 	}
 
-	FCompressedBuffer Local;
+	FCompositeBuffer CompressedData;
 	if (CompressionLevel != ECompressedBufferCompressionLevel::None)
 	{
-		Local.CompressedData = FOodleEncoder(Compressor, CompressionLevel).Compress(RawData, BlockSize);
+		CompressedData = FOodleEncoder(Compressor, CompressionLevel).Compress(RawData, BlockSize);
 	}
-	if (Local.CompressedData.IsNull())
+	if (CompressedData.IsNull())
 	{
-		Local.CompressedData = FNoneEncoder().Compress(RawData, BlockSize);
+		CompressedData = FNoneEncoder().Compress(RawData, BlockSize);
 	}
-	return Local;
+	return FromValidOrNull(MoveTemp(CompressedData));
 }
 
 FCompressedBuffer FCompressedBuffer::Compress(
@@ -1046,30 +1056,22 @@ FCompressedBuffer FCompressedBuffer::Compress(
 
 FCompressedBuffer FCompressedBuffer::FromCompressed(const FCompositeBuffer& InCompressedData)
 {
-	FCompressedBuffer Local;
-	Local.CompressedData = UE::CompressedBuffer::Private::ValidBufferOrEmpty(InCompressedData);
-	return Local;
+	return FromValidOrNull(UE::CompressedBuffer::Private::ValidBufferOrEmpty(InCompressedData));
 }
 
 FCompressedBuffer FCompressedBuffer::FromCompressed(FCompositeBuffer&& InCompressedData)
 {
-	FCompressedBuffer Local;
-	Local.CompressedData = UE::CompressedBuffer::Private::ValidBufferOrEmpty(MoveTemp(InCompressedData));
-	return Local;
+	return FromValidOrNull(UE::CompressedBuffer::Private::ValidBufferOrEmpty(MoveTemp(InCompressedData)));
 }
 
 FCompressedBuffer FCompressedBuffer::FromCompressed(const FSharedBuffer& InCompressedData)
 {
-	FCompressedBuffer Local;
-	Local.CompressedData = UE::CompressedBuffer::Private::ValidBufferOrEmpty(InCompressedData);
-	return Local;
+	return FromValidOrNull(UE::CompressedBuffer::Private::ValidBufferOrEmpty(InCompressedData));
 }
 
 FCompressedBuffer FCompressedBuffer::FromCompressed(FSharedBuffer&& InCompressedData)
 {
-	FCompressedBuffer Local;
-	Local.CompressedData = UE::CompressedBuffer::Private::ValidBufferOrEmpty(MoveTemp(InCompressedData));
-	return Local;
+	return FromValidOrNull(UE::CompressedBuffer::Private::ValidBufferOrEmpty(MoveTemp(InCompressedData)));
 }
 
 FCompressedBuffer FCompressedBuffer::Load(FArchive& Ar)
@@ -1091,7 +1093,7 @@ FCompressedBuffer FCompressedBuffer::Load(FArchive& Ar)
 		Ar.Serialize(MutableView.GetData(), int64(MutableView.GetSize()));
 		if (!Ar.IsError())
 		{
-			Local.CompressedData = ValidBufferOrEmpty(MutableBuffer.MoveToShared());
+			Local = FromValidOrNull(ValidBufferOrEmpty(MutableBuffer.MoveToShared()));
 		}
 	}
 	if (Local.IsNull())
@@ -1104,8 +1106,8 @@ FCompressedBuffer FCompressedBuffer::Load(FArchive& Ar)
 void FCompressedBuffer::Save(FArchive& Ar) const
 {
 	check(Ar.IsSaving());
-	checkf(!CompressedData.IsNull(), TEXT("Serializing a null compressed buffer is not supported."));
-	for (const FSharedBuffer& Segment : CompressedData.GetSegments())
+	checkf(State, TEXT("Serializing a null compressed buffer is not supported."));
+	for (const FSharedBuffer& Segment : State->CompressedData.GetSegments())
 	{
 		Ar.Serialize(const_cast<void*>(Segment.GetData()), int64(Segment.GetSize()));
 	}
@@ -1113,17 +1115,17 @@ void FCompressedBuffer::Save(FArchive& Ar) const
 
 uint64 FCompressedBuffer::GetCompressedSize() const
 {
-	return CompressedData.GetSize();
+	return State ? State->CompressedData.GetSize() : 0;
 }
 
 uint64 FCompressedBuffer::GetRawSize() const
 {
-	return CompressedData ? UE::CompressedBuffer::Private::FHeader::Read(CompressedData).TotalRawSize : 0;
+	return State ? UE::CompressedBuffer::Private::FHeader::Read(State->CompressedData).TotalRawSize : 0;
 }
 
 FIoHash FCompressedBuffer::GetRawHash() const
 {
-	return CompressedData ? UE::CompressedBuffer::Private::FHeader::Read(CompressedData).RawHash : FIoHash();
+	return State ? UE::CompressedBuffer::Private::FHeader::Read(State->CompressedData).RawHash : FIoHash();
 }
 
 bool FCompressedBuffer::TryGetCompressParameters(
@@ -1132,16 +1134,16 @@ bool FCompressedBuffer::TryGetCompressParameters(
 	uint64& OutBlockSize) const
 {
 	using namespace UE::CompressedBuffer::Private;
-	if (CompressedData)
+	if (State)
 	{
-		return FHeader::Read(CompressedData).TryGetCompressParameters(OutCompressor, OutCompressionLevel, OutBlockSize);
+		return FHeader::Read(State->CompressedData).TryGetCompressParameters(OutCompressor, OutCompressionLevel, OutBlockSize);
 	}
 	return false;
 }
 
 bool FCompressedBuffer::TryDecompressTo(const FMutableMemoryView RawView, ECompressedBufferDecompressFlags Flags) const
 {
-	if (CompressedData && RawView.GetSize() == GetRawSize())
+	if (State && RawView.GetSize() == GetRawSize())
 	{
 		return FCompressedBufferReader(*this).TryDecompressTo(RawView, 0, Flags);
 	}
@@ -1150,7 +1152,7 @@ bool FCompressedBuffer::TryDecompressTo(const FMutableMemoryView RawView, ECompr
 
 FSharedBuffer FCompressedBuffer::Decompress() const
 {
-	if (CompressedData)
+	if (State)
 	{
 		return FCompressedBufferReader(*this).Decompress();
 	}
@@ -1159,7 +1161,7 @@ FSharedBuffer FCompressedBuffer::Decompress() const
 
 FCompositeBuffer FCompressedBuffer::DecompressToComposite() const
 {
-	if (CompressedData)
+	if (State)
 	{
 		return FCompressedBufferReader(*this).DecompressToComposite();
 	}
