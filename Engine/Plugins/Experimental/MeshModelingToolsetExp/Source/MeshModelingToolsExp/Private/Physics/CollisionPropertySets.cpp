@@ -35,9 +35,17 @@ void UE::PhysicsTools::InitializePhysicsToolObjectPropertySet(const FPhysicsData
 	check(PhysicsData);
 	check(PropSet);
 
-	PropSet->ObjectName = FString::Printf(TEXT("%s - %s"),
-		*PhysicsData->SourceComponent->GetOwner()->GetName(),
-		*PhysicsData->SourceComponent->GetName());
+	// The component may not have an owning actor (e.g. preview scene components in asset editors)
+	if (const AActor* OwnerActor = PhysicsData->SourceComponent->GetOwner())
+	{
+		PropSet->ObjectName = FString::Printf(TEXT("%s - %s"),
+			*OwnerActor->GetName(),
+			*PhysicsData->SourceComponent->GetName());
+	}
+	else
+	{
+		PropSet->ObjectName = PhysicsData->SourceComponent->GetName();
+	}
 
 	PropSet->CollisionType = (ECollisionGeometryMode)(int32)PhysicsData->BodySetup->GetCollisionTraceFlag();
 

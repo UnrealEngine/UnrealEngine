@@ -130,7 +130,7 @@ void UExtractCollisionGeometryTool::Setup()
 		FTransform TargetTransform = (FTransform)UE::ToolTarget::GetLocalToWorldTransform(Target);
 		PhysicsInfo->ExternalScale3D = TargetTransform.GetScale3D();
 		TargetTransform.SetScale3D(FVector::OneVector);
-		PreviewElements->CreateInWorld(UE::ToolTarget::GetTargetActor(Target)->GetWorld(), TargetTransform);
+		PreviewElements->CreateInWorld(GetTargetWorld(), TargetTransform);
 
 		UE::PhysicsTools::InitializeCollisionGeometryVisualization(PreviewElements, VizSettings, *PhysicsInfo);
 

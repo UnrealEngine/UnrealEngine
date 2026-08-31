@@ -105,7 +105,7 @@ void UPhysicsInspectorTool::InitializePreviewGeometry(bool bClearExisting)
 			FTransform TargetTransform = (FTransform)UE::ToolTarget::GetLocalToWorldTransform(Targets[ComponentIdx]);
 			PhysicsData.ExternalScale3D = TargetTransform.GetScale3D();
 			TargetTransform.SetScale3D(FVector::OneVector);
-			PreviewGeom->CreateInWorld(UE::ToolTarget::GetTargetActor(Targets[ComponentIdx])->GetWorld(), TargetTransform);
+			PreviewGeom->CreateInWorld(GetTargetWorld(), TargetTransform);
 			PreviewElements.Add(PreviewGeom);
 
 			UE::PhysicsTools::PartiallyInitializeCollisionGeometryVisualization(PreviewGeom, VizSettings, PhysicsData, FirstLineSetIndex);

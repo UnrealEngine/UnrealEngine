@@ -293,7 +293,7 @@ void USetCollisionGeometryTool::Setup()
 	FTransform PreviewTransform = OrigTargetTransform;
 	TargetScale3D = PreviewTransform.GetScale3D();
 	PreviewTransform.SetScale3D(FVector::OneVector);
-	PreviewGeom->CreateInWorld(UE::ToolTarget::GetTargetActor(CollisionTarget)->GetWorld(), PreviewTransform);
+	PreviewGeom->CreateInWorld(GetTargetWorld(), PreviewTransform);
 
 	// initialize initial collision object
 	InitialCollision = MakeShared<FPhysicsDataCollection, ESPMode::ThreadSafe>();
