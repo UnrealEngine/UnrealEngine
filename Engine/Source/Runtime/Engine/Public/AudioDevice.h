@@ -1576,9 +1576,16 @@ private:
 	void NotifyPluginListenersWorldChanged(UWorld* World);
 
 	/**
-	 * Parses the sound classes and propagates multiplicative properties down the tree.
+	 * Restores every sound class to its parsed properties, ready for this update's sound mix adjusters to be
+	 * applied on top, and advances the sound class dynamic parameters.
 	 */
 	void ParseSoundClasses(float InDeltaTime);
+
+	/**
+	 * Recomputes the cached properties of every sound class when the sound class hierarchy or authored
+	 * properties change.
+	 */
+	void RebuildCachedSoundClassProperties();
 
 	/** Stops quiet/low priority sounds due to being evaluated as not fulfilling concurrency requirements
 	 */
@@ -1772,12 +1779,12 @@ public:
 
 private:
 	/**
-	 * Internal helper function used by ParseSoundClasses to traverse the tree.
+	 * Internal helper function used by RebuildCachedSoundClassProperties to traverse the tree.
 	 *
 	 * @param CurrentClass			Subtree to deal with
 	 * @param ParentProperties		Propagated properties of parent node
 	 */
-	void RecurseIntoSoundClasses(USoundClass* CurrentClass, FSoundClassProperties& ParentProperties);
+	void RecursivelyCacheSoundClassProperties(USoundClass* CurrentClass, const Audio::FSoundClassCachedProperties& ParentProperties);
 
 	/**
 	 * Find the current highest priority reverb after a change to the list of active ones.
@@ -2124,8 +2131,11 @@ private:
 	TMap<FWaveInstance*, FSoundSource*>	WaveInstanceSourceMap;
 
 	/** Current properties of all sound classes */
-	TMap<USoundClass*, FSoundClassProperties> SoundClasses;
+	TMap<USoundClass*, Audio::FSoundClassRuntimeState> SoundClasses;
 	TMap<USoundClass*, FSoundClassDynamicProperties> DynamicSoundClassProperties;
+
+	/** Set when a sound class is registered, unregistered or edited, meaning the cached parsed properties need rebuilding. */
+	bool bSoundClassParsedPropertiesDirty = true;
 
 	/** The Base SoundMix that's currently active */
 	USoundMix* BaseSoundMix;

@@ -110,6 +110,14 @@ FAutoConsoleVariableRef CVarNumPrecacheFrames(
 	TEXT("0: Use default value for precache frames, >0: Number of frames to precache."),
 	ECVF_Default);
 
+static int32 CacheParsedSoundClassPropertiesCvar = 1;
+FAutoConsoleVariableRef CVarCacheParsedSoundClassProperties(
+	TEXT("au.CacheParsedSoundClassProperties"),
+	CacheParsedSoundClassPropertiesCvar,
+	TEXT("When enabled, the sound class hierarchy is only walked when a sound class is registered, unregistered or edited, and each update restores just the fields that sound mixes modify. When disabled, every update copies the whole authored FSoundClassProperties into every sound class and rewalks the hierarchy.\n")
+	TEXT("0: Recompute every update, 1: Cache the parsed properties"),
+	ECVF_Default);
+
 static int32 DisableLegacyReverb = 0;
 FAutoConsoleVariableRef CVarDisableLegacyReverb(
 	TEXT("au.DisableLegacyReverb"),
@@ -1149,14 +1157,17 @@ void FAudioDevice::ResetInterpolation()
 	}
 
 	// Reset sound class properties to defaults
-	for (TMap<USoundClass*, FSoundClassProperties>::TIterator It(SoundClasses); It; ++It)
+	for (TPair<USoundClass*, Audio::FSoundClassRuntimeState>& Pair : SoundClasses)
 	{
-		USoundClass* SoundClass = It.Key();
+		USoundClass* SoundClass = Pair.Key;
 		if (SoundClass)
 		{
-			It.Value() = SoundClass->Properties;
+			Pair.Value = Audio::FSoundClassRuntimeState(SoundClass->Properties);
 		}
 	}
+
+	// The parsed properties above are authored values with no hierarchy propagation, so they need rebuilding.
+	bSoundClassParsedPropertiesDirty = true;
 
 	SoundMixModifiers.Reset();
 	PrevPassiveSoundMixModifiers.Reset();
@@ -1357,7 +1368,7 @@ void FAudioDevice::ShowSoundClassHierarchy(FOutputDevice& Ar, USoundClass* InSou
 	}
 	else
 	{
-		for (TMap<USoundClass*, FSoundClassProperties>::TConstIterator It(SoundClasses); It; ++It)
+		for (TMap<USoundClass*, Audio::FSoundClassRuntimeState>::TConstIterator It(SoundClasses); It; ++It)
 		{
 			USoundClass* SoundClass = It.Key();
 			if (SoundClass && SoundClass->ParentClass == nullptr)
@@ -1421,12 +1432,12 @@ bool FAudioDevice::HandleListSoundClassVolumesCommand(const TCHAR* Cmd, FOutputD
 
 	Ar.Logf(TEXT("SoundClass Volumes: (Volume, Pitch)"));
 
-	for (TMap<USoundClass*, FSoundClassProperties>::TIterator It(SoundClasses); It; ++It)
+	for (TMap<USoundClass*, Audio::FSoundClassRuntimeState>::TIterator It(SoundClasses); It; ++It)
 	{
 		USoundClass* SoundClass = It.Key();
 		if (SoundClass)
 		{
-			const FSoundClassProperties& CurClass = It.Value();
+			const FSoundClassProperties& CurClass = It.Value().Properties;
 
 			Ar.Logf(TEXT("Cur (%3.2f, %3.2f) for SoundClass %s"), CurClass.Volume, CurClass.Pitch, *SoundClass->GetName());
 		}
@@ -2423,7 +2434,7 @@ void FAudioDevice::InitSoundClasses()
 	for (TObjectIterator<USoundClass> It; It; ++It)
 	{
 		USoundClass* SoundClass = *It;
-		SoundClasses.Add(SoundClass, SoundClass->Properties);
+		SoundClasses.Add(SoundClass, Audio::FSoundClassRuntimeState(SoundClass->Properties));
 
 		// Set the dynamic properties
 		FSoundClassDynamicProperties DynamicProperty;
@@ -2433,6 +2444,7 @@ void FAudioDevice::InitSoundClasses()
 	}
 
 	// Propagate the properties down the hierarchy
+	bSoundClassParsedPropertiesDirty = true;
 	ParseSoundClasses(0.0f);
 }
 
@@ -2515,19 +2527,21 @@ void FAudioDevice::RemoveSoundMix(USoundMix* SoundMix)
 	}
 }
 
-void FAudioDevice::RecurseIntoSoundClasses(USoundClass* CurrentClass, FSoundClassProperties& ParentProperties)
+void FAudioDevice::RecursivelyCacheSoundClassProperties(USoundClass* CurrentClass, const Audio::FSoundClassCachedProperties& ParentProperties)
 {
 	// Iterate over all child nodes and recurse.
 	for (USoundClass* ChildClass : CurrentClass->ChildClasses)
 	{
 		// Look up class and propagated properties.
-		FSoundClassProperties* Properties = SoundClasses.Find(ChildClass);
+		Audio::FSoundClassRuntimeState* State = SoundClasses.Find(ChildClass);
 
 		// Should never be NULL for a properly set up tree.
 		if (ChildClass)
 		{
-			if (Properties)
+			if (State)
 			{
+				Audio::FSoundClassCachedProperties* Properties = &State->CachedProperties;
+
 				Properties->Volume *= ParentProperties.Volume;
 				Properties->Pitch *= ParentProperties.Pitch;
 				Properties->bIsUISound |= ParentProperties.bIsUISound;
@@ -2537,7 +2551,7 @@ void FAudioDevice::RecurseIntoSoundClasses(USoundClass* CurrentClass, FSoundClas
 				// VoiceCenterChannelVolume, RadioFilterVolume, RadioFilterVolumeThreshold, bApplyEffects, BleedStereo, bReverb, and bCenterChannelOnly do not propagate (sub-classes can be non-zero even if parent class is zero)
 
 				// ... and recurse into child nodes.
-				RecurseIntoSoundClasses(ChildClass, *Properties);
+				RecursivelyCacheSoundClassProperties(ChildClass, *Properties);
 			}
 			else
 			{
@@ -2583,23 +2597,19 @@ void FAudioDevice::UpdateHighestPriorityReverb()
 	}
 }
 
-void FAudioDevice::ParseSoundClasses(float InDeltaTime)
+void FAudioDevice::RebuildCachedSoundClassProperties()
 {
-	TArray<USoundClass*> RootSoundClasses;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAudioDevice_RebuildCachedSoundClassProperties);
 
-	// Reset to known state - preadjusted by set class volume calls
-	for (TMap<USoundClass*, FSoundClassProperties>::TIterator It(SoundClasses); It; ++It)
+	TArray<USoundClass*, TInlineAllocator<32>> RootSoundClasses;
+
+	// Reset to authored values, since the propagation below multiplies into them.
+	for (TPair<USoundClass*, Audio::FSoundClassRuntimeState>& Pair : SoundClasses)
 	{
-		USoundClass* SoundClass = It.Key();
+		USoundClass* SoundClass = Pair.Key;
 		if (SoundClass)
 		{
-			if (FSoundClassDynamicProperties* DynamicProperties = DynamicSoundClassProperties.Find(SoundClass))
-			{
-				DynamicProperties->AttenuationScaleParam.Update(InDeltaTime);
-			}
-
-			// Reset the property values
-			It.Value() = SoundClass->Properties;
+			Pair.Value.CachedProperties = Audio::FSoundClassCachedProperties(SoundClass->Properties);
 			if (SoundClass->ParentClass == NULL)
 			{
 				RootSoundClasses.Add(SoundClass);
@@ -2607,16 +2617,46 @@ void FAudioDevice::ParseSoundClasses(float InDeltaTime)
 		}
 	}
 
-	for (int32 RootIndex = 0; RootIndex < RootSoundClasses.Num(); ++RootIndex)
+	for (USoundClass* RootSoundClass : RootSoundClasses)
 	{
-		USoundClass* RootSoundClass = RootSoundClasses[RootIndex];
-
-		FSoundClassProperties* RootSoundClassProperties = SoundClasses.Find(RootSoundClass);
-		if (RootSoundClass && RootSoundClassProperties)
+		Audio::FSoundClassRuntimeState* RootState = SoundClasses.Find(RootSoundClass);
+		if (RootSoundClass && RootState)
 		{
 			// Follow the tree.
-			RecurseIntoSoundClasses(RootSoundClass, *RootSoundClassProperties);
+			RecursivelyCacheSoundClassProperties(RootSoundClass, RootState->CachedProperties);
 		}
+	}
+}
+
+void FAudioDevice::ParseSoundClasses(float InDeltaTime)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAudioDevice_ParseSoundClasses);
+
+	// Advance the dynamic properties every tick.
+	for (TPair<USoundClass*, FSoundClassDynamicProperties>& Pair : DynamicSoundClassProperties)
+	{
+		Pair.Value.AttenuationScaleParam.Update(InDeltaTime);
+	}
+
+	const bool bCacheParsedProperties = CacheParsedSoundClassPropertiesCvar != 0;
+
+	// If necessary, rewalk the whole hierarchy and compute pre-multiplied values for every class.
+	if (bSoundClassParsedPropertiesDirty || !bCacheParsedProperties)
+	{
+		RebuildCachedSoundClassProperties();
+		bSoundClassParsedPropertiesDirty = false;
+	}
+
+	// Reset pre-multiplied values for each class before sound mix adjusters are applied.
+	for (TPair<USoundClass*, Audio::FSoundClassRuntimeState>& Pair : SoundClasses)
+	{
+		if (!bCacheParsedProperties && Pair.Key)
+		{
+			// Also pick up the fields the update pass never touches, in case something wrote them directly.
+			Pair.Value.Properties = Pair.Key->Properties;
+		}
+
+		Pair.Value.CachedProperties.RestoreTo(Pair.Value.Properties);
 	}
 }
 
@@ -2624,7 +2664,8 @@ void FAudioDevice::RecursiveApplyAdjuster(const FSoundClassAdjuster& InAdjuster,
 {
 	// Find the sound class properties so we can apply the adjuster
 	// and find the sound class so we can recurse through the children
-	FSoundClassProperties* Properties = SoundClasses.Find(InSoundClass);
+	Audio::FSoundClassRuntimeState* State = SoundClasses.Find(InSoundClass);
+	FSoundClassProperties* Properties = State ? &State->Properties : nullptr;
 	if (InSoundClass && Properties)
 	{
 		// Adjust this class
@@ -3159,7 +3200,8 @@ void FAudioDevice::ApplyClassAdjusters(USoundMix* SoundMix, float InterpValue, f
 			else
 			{
 				// Apply the adjuster to only the sound class specified by the adjuster
-				FSoundClassProperties* Properties = SoundClasses.Find(Entry.SoundClassObject);
+				Audio::FSoundClassRuntimeState* State = SoundClasses.Find(Entry.SoundClassObject);
+				FSoundClassProperties* Properties = State ? &State->Properties : nullptr;
 				if (Properties)
 				{
 					// If we are using an override, we've already interpolated all our dynamic parameters
@@ -7266,15 +7308,16 @@ void FAudioDevice::RegisterSoundClass(USoundClass* InSoundClass)
 			return;
 		}
 
-		// If the sound class wasn't already registered get it in to the system.
-		if (!SoundClasses.Contains(InSoundClass))
-		{
-			SoundClasses.Add(InSoundClass, FSoundClassProperties());
+		// The authored properties or the hierarchy changed, so the cached parsed properties have to be rebuilt.
+		bSoundClassParsedPropertiesDirty = true;
 
-			FSoundClassDynamicProperties NewDynamicProperties;
-			NewDynamicProperties.AttenuationScaleParam.Set(InSoundClass->Properties.AttenuationDistanceScale, 0.0f);
-			DynamicSoundClassProperties.Add(InSoundClass, NewDynamicProperties);
-		}
+		// Add or update runtime state for the sound class
+		SoundClasses.Add(InSoundClass, Audio::FSoundClassRuntimeState(InSoundClass->Properties));
+
+		// Add or update dynamic properties
+		FSoundClassDynamicProperties NewDynamicProperties;
+		NewDynamicProperties.AttenuationScaleParam.Set(InSoundClass->Properties.AttenuationDistanceScale, 0.0f);
+		DynamicSoundClassProperties.Add(InSoundClass, NewDynamicProperties);
 	}
 }
 
@@ -7297,6 +7340,9 @@ void FAudioDevice::UnregisterSoundClass(USoundClass* InSoundClass)
 
 		SoundClasses.Remove(InSoundClass);
 		DynamicSoundClassProperties.Remove(InSoundClass);
+
+		// Removing a class part way down the tree changes what propagates to its children.
+		bSoundClassParsedPropertiesDirty = true;
 	}
 }
 
@@ -7350,8 +7396,8 @@ FSoundClassProperties* FAudioDevice::GetSoundClassCurrentProperties(USoundClass*
 	{
 		check(IsInAudioThread());
 
-		FSoundClassProperties* Properties = SoundClasses.Find(InSoundClass);
-		return Properties;
+		Audio::FSoundClassRuntimeState* State = SoundClasses.Find(InSoundClass);
+		return State ? &State->Properties : nullptr;
 	}
 	return nullptr;
 }

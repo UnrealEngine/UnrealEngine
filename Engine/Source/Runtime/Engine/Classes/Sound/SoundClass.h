@@ -149,6 +149,75 @@ struct FSoundClassProperties
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+namespace Audio
+{
+	/**
+	 * The subset of FSoundClassProperties that can differ from authored properties, because they are either overwritten by sound mix adjusters
+	 *  or propagate down the sound class hierarchy.
+	 *
+	 * Keep in sync with FAudioDevice::RecursivelyCacheSoundClassProperties and FAudioDevice::RecursiveApplyAdjuster.
+	 */
+	struct FSoundClassCachedProperties
+	{
+		float Volume = 0;
+		float Pitch = 0;
+		float LowPassFilterFrequency = 0;
+		float VoiceCenterChannelVolume = 0;
+		uint8 bIsUISound : 1 = 0;
+		uint8 bIsMusic : 1 = 0;
+
+		FSoundClassCachedProperties()
+		{
+			// Ensure the same default values as FSoundClassProperties
+			*this = FSoundClassCachedProperties(FSoundClassProperties{});
+		}
+
+		explicit FSoundClassCachedProperties(const FSoundClassProperties& InAuthoredProperties)
+			: Volume(InAuthoredProperties.Volume)
+			, Pitch(InAuthoredProperties.Pitch)
+			, LowPassFilterFrequency(InAuthoredProperties.LowPassFilterFrequency)
+			, VoiceCenterChannelVolume(InAuthoredProperties.VoiceCenterChannelVolume)
+			, bIsUISound(InAuthoredProperties.bIsUISound)
+			, bIsMusic(InAuthoredProperties.bIsMusic)
+		{
+		}
+
+		/** Writes these fields into OutProperties, leaving all its other fields untouched. */
+		void RestoreTo(FSoundClassProperties& OutProperties) const
+		{
+			OutProperties.Volume = Volume;
+			OutProperties.Pitch = Pitch;
+			OutProperties.LowPassFilterFrequency = LowPassFilterFrequency;
+			OutProperties.VoiceCenterChannelVolume = VoiceCenterChannelVolume;
+			OutProperties.bIsUISound = bIsUISound;
+			OutProperties.bIsMusic = bIsMusic;
+		}
+	};
+
+	/** Per-SoundClass state held by the audio device: the live properties plus the cached values they are restored from. */
+	struct FSoundClassRuntimeState
+	{
+		/**
+		 * Properties used by playback, including any sound mix adjusters. Updated every tick.
+		 */
+		FSoundClassProperties Properties;
+
+		/**
+		 * Authored values with the class hierarchy already propagated into them. By default, only rebuilt when a sound class is
+		 * registered, unregistered or edited.
+		 */
+		FSoundClassCachedProperties CachedProperties;
+
+		FSoundClassRuntimeState() = default;
+
+		explicit FSoundClassRuntimeState(const FSoundClassProperties& InAuthoredProperties)
+			: Properties(InAuthoredProperties)
+			, CachedProperties(InAuthoredProperties)
+		{
+		}
+	};
+} // namespace Audio
+
 /** Class for sound class properties which are intended to be dynamically changing without a sound mix. */
 struct FSoundClassDynamicProperties
 {
