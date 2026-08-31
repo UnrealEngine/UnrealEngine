@@ -8,7 +8,9 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildBase
 {
@@ -521,6 +523,67 @@ namespace UnrealBuildBase
 				return OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()
 					? new(Path.Combine(personalFolder, "Documents"))
 					: new(personalFolder);
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Redirects the TMP and TEMP environment variables to a temp directory named after the entry assembly, unique to the location of the running application.
+		/// A "{EntryAssemblyName}_TMP" variable is also set, and is inherited by child processes so that a nested run does not override the directory again.
+		/// </summary>
+		/// <param name="requestedDirectory">Root directory to use in place of the system temp directory. Ignored if it does not exist</param>
+		/// <param name="logger">Logger for diagnostic output</param>
+		/// <returns>The temp directory that was set, or null if a parent process already set it or it could not be created</returns>
+		public static DirectoryReference? OverrideTempDirectory(DirectoryReference? requestedDirectory = null, ILogger? logger = null)
+		{
+			try
+			{
+				Assembly? entryAssembly = Assembly.GetEntryAssembly();
+				if (entryAssembly == null)
+				{
+					return null;
+				}
+
+				FileReference entryAssemblyFile = FileReference.FindCorrectCase(new FileReference(entryAssembly.GetOriginalLocation()));
+				string applicationName = entryAssembly.GetName().Name ?? "UnrealApp";
+				string applicationTempEnv = $"{applicationName}_TMP";
+				// If the temp directory is already overridden from a parent process, do not override again
+				if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(applicationTempEnv)))
+				{
+					return null;
+				}
+
+				string productName = entryAssembly.GetCustomAttribute<AssemblyProductAttribute>()?.Product ?? "UnrealEngine";
+				string productTempEnv = $"{productName}_TMP";
+
+				DirectoryReference rootTempDirectory = DirectoryReference.FromString(Environment.GetEnvironmentVariable(productTempEnv)) ?? DirectoryReference.Combine(new(Path.GetTempPath()), productName);
+				DirectoryReference tempDirectory = DirectoryReference.Combine(rootTempDirectory, applicationName);
+
+				if (requestedDirectory != null)
+				{
+					if (DirectoryReference.Exists(requestedDirectory))
+					{
+						tempDirectory = requestedDirectory.GetDirectoryName() == applicationName ? requestedDirectory : DirectoryReference.Combine(requestedDirectory, applicationName);
+					}
+					else
+					{
+						logger?.LogWarning("Warning: TempDirectory override '{Override}' does not exist, using '{Temp}'", requestedDirectory.FullName, tempDirectory.FullName);
+					}
+				}
+
+				// Hash the entry assembly path so that each application location gets its own subdirectory
+				tempDirectory = DirectoryReference.Combine(tempDirectory, IoHash.Compute(entryAssemblyFile.FullName).ToString().Substring(0, 8));
+				DirectoryReference.CreateDirectory(tempDirectory);
+
+				logger?.LogDebug("Setting temp directory to '{Path}'", tempDirectory);
+				Environment.SetEnvironmentVariable(productTempEnv, rootTempDirectory.FullName);
+				Environment.SetEnvironmentVariable(applicationTempEnv, tempDirectory.FullName);
+				Environment.SetEnvironmentVariable("TMP", tempDirectory.FullName);
+				Environment.SetEnvironmentVariable("TEMP", tempDirectory.FullName);
+				return tempDirectory;
+			}
+			catch (Exception)
+			{
 			}
 			return null;
 		}

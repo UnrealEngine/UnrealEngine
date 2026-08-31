@@ -393,46 +393,13 @@ namespace UnrealBuildTool
 				}
 
 				// Override the temp directory
-				try
+				DirectoryReference? OverrideTempDirectory = Unreal.OverrideTempDirectory(DirectoryReference.FromString(Options.TempDirectory), Logger);
+
+				// Deleting the directory is only safe in single instance mode, and only if requested
+				if (OverrideTempDirectory != null && (ModeOptions & ToolModeOptions.SingleInstance) != 0 && !Options.NoMutex && Options.DeleteTempDirectory)
 				{
-					// If the temp directory is already overridden from a parent process, do not override again
-					if (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("UnrealBuildTool_TMP")))
-					{
-						DirectoryReference OverrideTempDirectory = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealBuildTool"));
-						if (Options.TempDirectory != null)
-						{
-							if (Directory.Exists(Options.TempDirectory))
-							{
-								OverrideTempDirectory = new DirectoryReference(Options.TempDirectory);
-								if (OverrideTempDirectory.GetDirectoryName() != "UnrealBuildTool")
-								{
-									OverrideTempDirectory = DirectoryReference.Combine(OverrideTempDirectory, "UnrealBuildTool");
-								}
-							}
-							else
-							{
-								Logger.LogWarning("Warning: TempDirectory override '{Override}' does not exist, using '{Temp}'", Options.TempDirectory, OverrideTempDirectory.FullName);
-							}
-						}
-
-						OverrideTempDirectory = DirectoryReference.Combine(OverrideTempDirectory, ContentHash.MD5(Encoding.UTF8.GetBytes(Unreal.UnrealBuildToolDllPath.FullName)).ToString().Substring(0, 8));
-						DirectoryReference.CreateDirectory(OverrideTempDirectory);
-
-						Logger.LogDebug("Setting temp directory to '{Path}'", OverrideTempDirectory);
-						Environment.SetEnvironmentVariable("UnrealBuildTool_TMP", OverrideTempDirectory.FullName);
-						Environment.SetEnvironmentVariable("TMP", OverrideTempDirectory.FullName);
-						Environment.SetEnvironmentVariable("TEMP", OverrideTempDirectory.FullName);
-
-						// Deleting the directory is only safe in single instance mode, and only if requested
-						if ((ModeOptions & ToolModeOptions.SingleInstance) != 0 && !Options.NoMutex && Options.DeleteTempDirectory)
-						{
-							Logger.LogDebug("Temp directory '{Path}' will be deleted on exit", OverrideTempDirectory);
-							TempDirectory = OverrideTempDirectory;
-						}
-					}
-				}
-				catch
-				{
+					Logger.LogDebug("Temp directory '{Path}' will be deleted on exit", OverrideTempDirectory);
+					TempDirectory = OverrideTempDirectory;
 				}
 
 				// Acquire a lock for this branch

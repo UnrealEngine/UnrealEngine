@@ -446,6 +446,9 @@ namespace AutomationToolDriver
 				// Set the working directory to the Unreal root directory
 				DirectoryReference.SetCurrentDirectory(Unreal.RootDirectory);
 
+				// Override the temp directory
+				Unreal.OverrideTempDirectory(logger: Logger);
+
 				// Ensure we can resolve any external assemblies as necessary.
 				DirectoryReference AutomationToolLocation = new DirectoryReference(Path.GetDirectoryName(Assembly.GetEntryAssembly().GetOriginalLocation()));
 				AssemblyUtils.InstallRecursiveAssemblyResolver(AutomationToolLocation.FullName);

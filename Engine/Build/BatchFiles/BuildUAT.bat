@@ -25,6 +25,11 @@ rem Forward the arguments when building UBT
 call "%~dp0\BuildUBT.bat" %*
 if errorlevel 1 goto Error_UBTCompileFailed
 
+rem ## Override temp during this build
+set TEMP=%TEMP%\UnrealEngine
+set TMP=%TEMP%
+if not exist "%TEMP%" mkdir "%TEMP%"
+
 rem ## Properties
 set DEPENDS_FILE=..\Intermediate\Build\AutomationTool.dep.csv 
 set BAK_DEPENDS_FILE=..\Intermediate\Build\AutomationTool.dep.bak.csv

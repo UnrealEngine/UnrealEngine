@@ -20,6 +20,11 @@ rem ## Verify that dotnet is present
 call "%~dp0GetDotnetPath.bat"
 if errorlevel 1 goto Error_NoDotnetSDK
 
+rem ## Override temp during this build
+set TEMP=%TEMP%\UnrealEngine
+set TMP=%TEMP%
+if not exist "%TEMP%" mkdir "%TEMP%"
+
 rem ## Properties
 set DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.csv
 set BAK_DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.bak.csv
