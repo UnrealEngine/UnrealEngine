@@ -54,14 +54,6 @@ namespace SkeletalMeshConversionUtils
 		const TArray<FName>& InBoneMap,
 		const int32 InFirstBoneMapIndex);
 
-	/**
-	 * Prepares the render sections found on the InMutableMesh and sets them up accordingly what the InMutableMesh requires
-	 * @param SkeletalMesh - Mesh to update
-	 * @param InMutableMesh - Source Mutable Skeletal Mesh
-	 * @return True if the operation was succesfull, false otherwise.
-	 */
-	UE_API bool SetupRenderSections(USkeletalMesh& SkeletalMesh, const FSkeletalMesh& InMutableMesh);
-
 	/** Initializes the LODResource's VertexBuffers with dummy data to prepare it for streaming.
 	 * @param LODResource - LODRenderData to update
 	 * @param InMutableMesh - Mutable mesh to be used as reference for the section data update on the Skeletal Mesh
@@ -155,6 +147,15 @@ namespace SkeletalMeshConversionUtils
 
 	/** Merge multiple meshes into one new mesh. */
 	UE_API void MergeLODMeshesForConversion(FMesh* Result, TArray<TManagedPtr<const FMesh>>& Meshes, bool bIsInitialGeneration);
+
+	/** */
+	UE_API bool InitSkeletalMeshLODRenderData(
+		USkeletalMesh& SkeletalMesh,
+		const FSkeletalMesh& InMutableMesh,
+		const int32 LODIndex,
+		bool bIsStreaming,
+		bool& bOutMarkRenderStateDirty,
+		TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
 
 	// SkinWeightProfiles
 	UE_API void InitSkinWeightProfiles(

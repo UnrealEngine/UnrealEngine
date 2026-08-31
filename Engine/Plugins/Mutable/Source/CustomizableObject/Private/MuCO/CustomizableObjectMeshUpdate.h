@@ -21,6 +21,7 @@ namespace UE::Mutable::Private
 { 
 	class FParameters;
 	class FLOD;
+	class FSkeletalMesh;
 }
 
 
@@ -30,8 +31,8 @@ struct FMutableMeshUpdateContext
 	/** Mesh update context */
 	TSharedPtr<FMutableMeshContext> MeshContext;
 
-	// Meshes generated per LOD
-	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLOD>> LODs;
+	// SkeletalMeshes generated per LOD
+	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh>> SkeletalMeshes;
 
 	/** SkeletalMesh */
 	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */

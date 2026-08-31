@@ -393,6 +393,7 @@ namespace UE::Mutable::Private
 		//! the image will still contain a minimum number of mips specified at model compile time.
 		UE_API UE::Tasks::TTask<FGetImageResult> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
 
+		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS SkeletalMeshAddress, uint16 ExecutionOptions);
 		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId, uint16 ExecutionOptions);
 
 		UE_API UE::Tasks::TTask<FGetAnimClassResult> GetAnimClass(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FAnimClassId& AnimClassId);

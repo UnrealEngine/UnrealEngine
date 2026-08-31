@@ -1,12 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
-
-#include "MuCO/CustomizableObjectSystemPrivate.h"
-
-#include "MuCO/CustomizableObject.h"
-#include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectMeshUpdate.h"
+
+#include "MuR/SkeletalMesh.h"
+#include "MuR/LOD.h"
 
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkinWeightProfile.h"
@@ -30,32 +28,36 @@ void FMutableMeshContext::ClearPendingRenderStateDirtyLODs()
 }
 
 
-void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const int32 ComponentIndex, const int32 InstanceUpdateFirstLOD, const int32 LODCount)
+void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedPtr<UE::Mutable::Private::FLiveInstance>& InLiveInstance, const TSharedPtr<UE::Mutable::Private::FSystem>& InMutableSystem,
+	const UE::Mutable::Private::FSkeletalMesh& InSkeletalMesh)
 {
 	// Init properties
-	check(InOperationData->LiveInstance.IsValid());
-	MeshContext = MakeShared<FMutableMeshContext>(InOperationData->LiveInstance.ToSharedRef());
-
-	// This must run in the mutable thread.
-	MeshContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
-
-	const TSharedRef<FInstanceUpdateData::FComponent>& Component = InOperationData->InstanceUpdateData.Components[ComponentIndex];
+	check(InLiveInstance.IsValid());
+	MeshContext = MakeShared<FMutableMeshContext>(InLiveInstance.ToSharedRef());
+	MeshContext->System = InMutableSystem;
+	MeshContext->SkeletalMeshAddress = InSkeletalMesh.SkeletalMeshAddress;
 	
-	MeshContext->SkeletalMeshGeometryId = InOperationData->InstanceUpdateData.Components[ComponentIndex]->SkeletalMeshGeometryId;
+	const int32 LODCount = InSkeletalMesh.LODs.Num();
 	MeshContext->SurfaceIDs.SetNum(LODCount);
 
-	const FName ComponentName = InOperationData->ComponentNames[Component->Id];
-
-	for (int32 LODIndex = InOperationData->FirstLODAvailable[ComponentName]; LODIndex < LODCount; ++LODIndex)
+	for (int32 LODIndex = InSkeletalMesh.FirstLODAvailable; LODIndex < LODCount; ++LODIndex)
 	{
-		const TSharedRef<const FInstanceUpdateData::FLOD>& LOD = InOperationData->InstanceUpdateData.LODs[InstanceUpdateFirstLOD + LODIndex];
-
-		MeshContext->SurfaceIDs[LODIndex].SetNum(LOD->SurfaceCount);
-		check(LOD->Mesh && LOD->Mesh->GetSurfaceCount() == LOD->SurfaceCount);
-
-		for (int32 SurfaceIndex = 0; SurfaceIndex < LOD->SurfaceCount; ++SurfaceIndex)
+		if (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLOD> LOD = InSkeletalMesh.LODs[LODIndex])
 		{
-			MeshContext->SurfaceIDs[LODIndex][SurfaceIndex] = LOD->Mesh->GetSurfaceId(SurfaceIndex);
+			// Initial mesh generation has all surfaces within a single mesh, while streaming does have one surface per mesh. Update once the initial generation uses the same approach.
+			check(LOD->Meshes.Num() == 1);
+
+			// LOD with single mesh and surface or merged mesh with multiple surfaces (Legacy).
+			if (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh = LOD->Meshes[0])
+			{
+				const int32 NumSurfaces = Mesh->GetSurfaceCount();
+				MeshContext->SurfaceIDs[LODIndex].SetNum(NumSurfaces);
+
+				for (int32 SurfaceIndex = 0; SurfaceIndex < NumSurfaces; ++SurfaceIndex)
+				{
+					MeshContext->SurfaceIDs[LODIndex][SurfaceIndex] = Mesh->GetSurfaceId(SurfaceIndex);
+				}
+			}
 		}
 	}
 }

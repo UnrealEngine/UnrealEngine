@@ -61,6 +61,8 @@ namespace UE::Mutable::Private
 
 			New->Name = Name;
 			
+			New->SkeletalMeshAddress = SkeletalMeshAddress;
+
 			return New;
 		}
 
@@ -101,6 +103,8 @@ namespace UE::Mutable::Private
 		TArray<bool> bSupportUniformlyDistributedSampling;
 
 		FName Name; // TODO SKMPIN SKO Only
+
+		FOperation::ADDRESS SkeletalMeshAddress = 0; // TODO: Temp SKMPIN SKO Only.
 	};
 }
 

@@ -355,69 +355,6 @@ namespace SkeletalMeshConversionUtils
 		return true;
 	}
 
-	bool SetupRenderSections(USkeletalMesh& NewSkeletalMesh, const FSkeletalMesh& InSkeletalMesh)
-	{
-		const int32 NumLODs = InSkeletalMesh.LODs.Num();
-		const int32 FirstLODResident = InSkeletalMesh.FirstLODResident;
-		const int32 FirstLODAvailable = InSkeletalMesh.FirstLODAvailable;
-
-		FSkeletalMeshRenderData* RenderData = NewSkeletalMesh.GetResourceForRendering();
-		if (!RenderData || RenderData->LODRenderData.Num() != NumLODs)
-		{
-			return false;
-		}
-
-		for (int32 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
-		{
-			FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIndex];
-
-			const TManagedPtr<const FLOD>& LOD = InSkeletalMesh.LODs[LODIndex];
-			if (!LOD)
-			{
-				check(false);
-				return false;
-			}
-
-			int32 SectionIndex = 0;
-			int32 BaseVertex = 0;
-			int32 BaseIndex = 0;
-
-			for (const TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
-			{
-				if (!Mesh || Mesh->GetVertexCount() == 0 || Mesh->GetIndexCount() == 0)
-				{
-					continue;
-				}
-
-				check(Mesh->GetSurfaceCount() == 1);
-
-				const int32 NumVertices = Mesh->GetVertexCount();
-				const int32 NumIndices = Mesh->GetIndexCount();
-				const int32 NumBoneInfluences = Mesh->BoneMap.Num();
-
-				FSkelMeshRenderSection& Section = LODRenderData.RenderSections[SectionIndex];
-				Section.BaseIndex = BaseIndex;
-				Section.NumTriangles = NumIndices / 3;
-				Section.BaseVertexIndex = BaseVertex;
-				Section.MaxBoneInfluences = NumBoneInfluences;
-				Section.NumVertices = NumVertices;
-
-				Section.DuplicatedVerticesBuffer.Init(1, TMap<int, TArray<int32>>());
-
-				Section.BoneMap.Reserve(NumBoneInfluences);
-				for (FBoneIdOrIndex Bone : Mesh->BoneMap)
-				{
-					// This bones map to the skeleton of the Mesh. They have to be remapped after merging the USkeletons
-					Section.BoneMap.Add(Bone.Index);
-				}
-
-				BaseVertex += NumVertices;
-				BaseIndex += NumIndices;
-			}
-		}
-
-		return true;
-	}
 
 	bool IsUseFullPrecisionUVs(const FMesh& Mesh)
 	{
@@ -1353,18 +1290,18 @@ namespace SkeletalMeshConversionUtils
 		TArray<int32> NumIndicesPerMesh;
 
 		TArray<int32> VertexOffsetPerMesh;
+		TArray<int32> IndexOffsetPerMesh;
 
 		int32 NumTexCoords = 0;
 		bool bUseFullPrecisionUVs = false;
 		bool bUseHighPrecisionTangentBasis = false;
 
 		uint16 NumBoneInfluences = 0;
+		TArray<uint8> NumBoneInfluencesPerMesh;
 		bool bUse16BitBoneWeight = false;
 		bool bUse16BitBoneIndex = false;
 
 		bool bHasVertexColors = false;
-
-		// SkinWeightProfiles
 
 		// Skeleton 
 		int32 NumBonesBoneMap = 0;
@@ -1374,6 +1311,9 @@ namespace SkeletalMeshConversionUtils
 		TArray<FSourceMeshBuffers> SourceBuffersByType;
 
 		TArray<FName> MorphNames;
+
+		// Cloth
+		int32 NumMeshToMeshVertexData = 0;
 
 		struct FSourceMorphInfo
 		{
@@ -1394,6 +1334,8 @@ namespace SkeletalMeshConversionUtils
 		Result.NumIndicesPerMesh.SetNum(NumMeshes);
 
 		Result.VertexOffsetPerMesh.SetNum(NumMeshes);
+		Result.IndexOffsetPerMesh.SetNum(NumMeshes);
+		Result.NumBoneInfluencesPerMesh.SetNum(NumMeshes);
 
 		Result.SourceBuffersByType.SetNum(EBaseMeshBufferType::NumTypes);
 
@@ -1421,6 +1363,7 @@ namespace SkeletalMeshConversionUtils
 			Result.VertexOffsetPerMesh[MeshIndex] = Result.NumVertices;
 			Result.NumVertices += Mesh->GetVertexCount();
 
+			Result.IndexOffsetPerMesh[MeshIndex] = Result.NumIndices;
 			Result.NumIndices += Mesh->GetIndexCount();
 			Result.IndexSize = FMath::Max(Result.IndexSize, (int32)Mesh->GetIndexBuffers().Buffers[0].ElementSize);
 
@@ -1468,6 +1411,7 @@ namespace SkeletalMeshConversionUtils
 					{
 						BufferType = EBaseMeshBufferType::Skinning;
 						Result.NumBoneInfluences = FMath::Max(Result.NumBoneInfluences, Channel.ComponentCount);
+						Result.NumBoneInfluencesPerMesh[MeshIndex] = Channel.ComponentCount;
 						Result.bUse16BitBoneIndex = Result.bUse16BitBoneIndex || Channel.Format == EMeshBufferFormat::UInt16;
 						break;
 					}
@@ -1514,6 +1458,12 @@ namespace SkeletalMeshConversionUtils
 				MorphInfo.MeshIndex = MeshIndex;
 				MorphInfo.SurfaceIndex = Result.NumSurfaces - 1;
 				MorphInfo.MorphIndex = MorphIndex;
+			}
+
+			if (Mesh->ClothSections.IsValidIndex(0))
+			{
+				check(Mesh->ClothSections.Num() == 1);
+				Result.NumMeshToMeshVertexData += Mesh->ClothSections[0].Data.Num();
 			}
 
 			const int32 NumSkeletons = Result.SkeletonsToMerge.Num();
@@ -2588,6 +2538,984 @@ namespace SkeletalMeshConversionUtils
 		}
 	}
 
+
+	bool InitSkeletalMeshLODRenderData(USkeletalMesh& OutSkeletalMesh, const FSkeletalMesh& InSkeletalMesh, const int32 LODIndex,
+		bool bIsStreaming, bool& bOutMarkRenderStateDirty, TOptional<TConstArrayView<int32>> RenderToMutableMeshIndexMap)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(InitLODRenderData);
+
+		const int32 NumLODs = InSkeletalMesh.LODs.Num();
+
+		FSkeletalMeshRenderData* RenderData = OutSkeletalMesh.GetResourceForRendering();
+		if (!RenderData || RenderData->LODRenderData.Num() != NumLODs)
+		{
+			return false;
+		}
+
+		const TManagedPtr<const FLOD>& LOD = InSkeletalMesh.LODs[LODIndex];
+		if (!LOD)
+		{
+			check(false);
+			return false;
+		}
+
+
+		FSkeletalMeshConversionInfo SkeletalMeshConversionInfo = GatherCommonBuffersInfo(LOD->Meshes);
+
+
+		FSkeletalMeshLODRenderData& LODResource = RenderData->LODRenderData[LODIndex];
+
+		bool bAllowCPUAccess = false;
+
+		// Keep LODRenderData settings if already initialized (Streaming).
+		if (bIsStreaming)
+		{
+			SkeletalMeshConversionInfo.NumTexCoords = LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
+			SkeletalMeshConversionInfo.bUseFullPrecisionUVs = LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
+			SkeletalMeshConversionInfo.bUseHighPrecisionTangentBasis = LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
+			SkeletalMeshConversionInfo.NumBoneInfluences = LODResource.SkinWeightVertexBuffer.GetMaxBoneInfluences();
+			SkeletalMeshConversionInfo.bUse16BitBoneIndex = LODResource.SkinWeightVertexBuffer.Use16BitBoneIndex();
+			SkeletalMeshConversionInfo.bUse16BitBoneWeight = LODResource.SkinWeightVertexBuffer.Use16BitBoneWeight();
+			SkeletalMeshConversionInfo.bHasVertexColors = OutSkeletalMesh.GetHasVertexColors();
+
+			check(SkeletalMeshConversionInfo.IndexSize <= LODResource.MultiSizeIndexContainer.GetDataTypeSize()); // Formats can only shrink when streaming LODs.
+			SkeletalMeshConversionInfo.IndexSize = LODResource.MultiSizeIndexContainer.GetDataTypeSize();
+
+			bAllowCPUAccess = OutSkeletalMesh.NeedCPUData(LODIndex);
+		}
+		else
+		{
+			if (ensure(InSkeletalMesh.bAllowCPUAccess.IsValidIndex(LODIndex)))
+			{
+				bAllowCPUAccess = InSkeletalMesh.bAllowCPUAccess[LODIndex]; // || FSkeletalMeshLODRenderData::ShouldForceKeepCPUResources();
+			}
+		}
+
+		const uint32 NumVerticesToInit = SkeletalMeshConversionInfo.bIsDescriptor ? 1 : SkeletalMeshConversionInfo.NumVertices;
+
+		// Positions
+		LODResource.StaticVertexBuffers.PositionVertexBuffer.Init(NumVerticesToInit, bAllowCPUAccess);
+		LODResource.StaticVertexBuffers.PositionVertexBuffer.SetMetaData(LODResource.StaticVertexBuffers.PositionVertexBuffer.GetStride(), SkeletalMeshConversionInfo.NumVertices);
+
+		// Tangent and Texture coords
+		LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(SkeletalMeshConversionInfo.bUseFullPrecisionUVs);
+		LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.SetUseHighPrecisionTangentBasis(SkeletalMeshConversionInfo.bUseHighPrecisionTangentBasis);
+		LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.Init(NumVerticesToInit, SkeletalMeshConversionInfo.NumTexCoords, bAllowCPUAccess);
+		LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.SetMetaData(SkeletalMeshConversionInfo.NumTexCoords, SkeletalMeshConversionInfo.NumVertices, SkeletalMeshConversionInfo.bUseFullPrecisionUVs, SkeletalMeshConversionInfo.bUseHighPrecisionTangentBasis);
+
+		// Colors (Optional)
+		if (SkeletalMeshConversionInfo.bHasVertexColors)
+		{
+			LODResource.StaticVertexBuffers.ColorVertexBuffer.Init(NumVerticesToInit, bAllowCPUAccess);
+			LODResource.StaticVertexBuffers.ColorVertexBuffer.SetMetaData(LODResource.StaticVertexBuffers.ColorVertexBuffer.GetStride(), SkeletalMeshConversionInfo.NumVertices);
+
+			OutSkeletalMesh.SetHasVertexColors(true);
+		}
+
+		// Skin Weights
+		{
+			LODResource.SkinWeightVertexBuffer.SetUse16BitBoneIndex(SkeletalMeshConversionInfo.bUse16BitBoneIndex);
+			LODResource.SkinWeightVertexBuffer.SetUse16BitBoneWeight(SkeletalMeshConversionInfo.bUse16BitBoneWeight);
+			LODResource.SkinWeightVertexBuffer.SetNeedsCPUAccess(bAllowCPUAccess);
+
+			FSkinWeightDataVertexBuffer* VertexBuffer = LODResource.SkinWeightVertexBuffer.GetDataVertexBuffer();
+
+			VertexBuffer->SetMaxBoneInfluences(SkeletalMeshConversionInfo.NumBoneInfluences);
+			SkeletalMeshConversionInfo.NumBoneInfluences = VertexBuffer->GetMaxBoneInfluences();
+
+			VertexBuffer->SetMetaData(SkeletalMeshConversionInfo.NumVertices, SkeletalMeshConversionInfo.NumBoneInfluences, SkeletalMeshConversionInfo.bUse16BitBoneIndex, SkeletalMeshConversionInfo.bUse16BitBoneWeight);
+
+			if (VertexBuffer->GetVariableBonesPerVertex())
+			{
+				FSkinWeightLookupVertexBuffer* LookUpVertexBuffer = const_cast<FSkinWeightLookupVertexBuffer*>(LODResource.SkinWeightVertexBuffer.GetLookupVertexBuffer());
+				LookUpVertexBuffer->SetMetaData(SkeletalMeshConversionInfo.NumVertices);
+			}
+		}
+
+		{
+			if (!LODResource.MultiSizeIndexContainer.IsIndexBufferValid())
+			{
+				LODResource.MultiSizeIndexContainer.CreateIndexBuffer(SkeletalMeshConversionInfo.IndexSize);
+			}
+
+			LODResource.MultiSizeIndexContainer.GetIndexBuffer()->SetMetaData(SkeletalMeshConversionInfo.NumIndices);
+
+			if (!SkeletalMeshConversionInfo.bIsDescriptor || bIsStreaming)
+			{
+				// UE-363228: Add a collapsed triangle whenever instead of disabling missing sections
+				const bool bAddCollapsedTriangle = LODResource.RenderSections.Num() != SkeletalMeshConversionInfo.NumSurfaces;
+
+				// Don't assume the buffer is empty, otherwise we may add extra elements using Insert(). 
+				const int32 NumIndices = SkeletalMeshConversionInfo.NumIndices + 3 * (int32)bAddCollapsedTriangle;
+				LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Empty(NumIndices);
+				LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Insert(0, NumIndices);
+
+				if (bAddCollapsedTriangle)
+				{
+					FMemory::Memzero(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(SkeletalMeshConversionInfo.NumIndices), 3 * SkeletalMeshConversionInfo.IndexSize);
+				}
+			}
+
+			for (int32 SectionIndex = 0; SectionIndex < LODResource.RenderSections.Num(); ++SectionIndex)
+			{
+				FSkelMeshRenderSection& Section = LODResource.RenderSections[SectionIndex];
+
+				int32 MeshIndex = SectionIndex;
+				if (RenderToMutableMeshIndexMap)
+				{
+					MeshIndex = (*RenderToMutableMeshIndexMap)[SectionIndex];
+				}
+
+				if (LOD->Meshes.IsValidIndex(MeshIndex) && LOD->Meshes[MeshIndex]
+					&& LOD->Meshes[MeshIndex]->GetVertexCount()
+					&& LOD->Meshes[MeshIndex]->GetIndexCount())
+				{
+					TManagedPtr<const FMesh> Mesh = LOD->Meshes[MeshIndex];
+
+					const int32 NumVertices = Mesh->GetVertexCount();
+					const int32 NumIndices = Mesh->GetIndexCount();
+
+					bOutMarkRenderStateDirty |= Section.NumVertices != NumVertices;
+					Section.NumVertices = NumVertices;
+
+					check(NumIndices % 3 == 0);
+					const int32 NumTriangles = NumIndices / 3;
+
+					bOutMarkRenderStateDirty |= Section.NumTriangles != NumTriangles;
+					Section.NumTriangles = NumTriangles;
+
+					bOutMarkRenderStateDirty |= Section.BaseIndex != SkeletalMeshConversionInfo.IndexOffsetPerMesh[MeshIndex];
+					Section.BaseIndex = SkeletalMeshConversionInfo.IndexOffsetPerMesh[MeshIndex];
+					check((SkeletalMeshConversionInfo.IndexOffsetPerMesh[MeshIndex] + NumIndices) * SkeletalMeshConversionInfo.IndexSize <= LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetResourceDataSize());
+
+					bOutMarkRenderStateDirty |= Section.BaseVertexIndex != SkeletalMeshConversionInfo.VertexOffsetPerMesh[MeshIndex];
+					Section.BaseVertexIndex = SkeletalMeshConversionInfo.VertexOffsetPerMesh[MeshIndex];
+
+					if (!bIsStreaming)
+					{
+						Section.bCastShadow = Mesh->Surfaces[0].bCastShadow;
+						Section.bRecomputeTangent = Mesh->Surfaces[0].bRecomputeTangent;
+						Section.MaxBoneInfluences = SkeletalMeshConversionInfo.NumBoneInfluences; // TODO: Replace with when initial generation goes through this same path. SkeletalMeshConversionInfo.NumBoneInfluencesPerMesh[MeshIndex];
+					}
+				}
+				else
+				{
+					// Section.bDisabled = true; // UE-363228: Disabling sections after the mesh is generated produces visual artifacts.
+
+					// Only report the section as modified if the values actually change. 
+					bOutMarkRenderStateDirty |= Section.NumTriangles != 1
+						|| Section.NumVertices != 0
+						|| Section.BaseIndex != SkeletalMeshConversionInfo.NumIndices
+						|| Section.BaseVertexIndex != 0;
+
+					Section.NumTriangles = 1; // UE-363228: Add collapsed triangle to avoid visual artifacts
+					Section.NumVertices = 0;
+					Section.BaseIndex = SkeletalMeshConversionInfo.NumIndices;
+					Section.BaseVertexIndex = 0;
+				}
+			}
+		}
+
+		if (!SkeletalMeshConversionInfo.bIsDescriptor)
+		{
+			TArray<EBaseMeshBufferType> BufferTypesToConvert;
+			BufferTypesToConvert.Reserve(EBaseMeshBufferType::NumTypes);
+
+			// ParallelFor may execute the first buffer sync. Process Skin Weights since they are slower to convert to avoid over subscription
+			BufferTypesToConvert.Add(EBaseMeshBufferType::Skinning);
+
+			BufferTypesToConvert.Add(EBaseMeshBufferType::Position);
+			BufferTypesToConvert.Add(EBaseMeshBufferType::Tangent);
+			BufferTypesToConvert.Add(EBaseMeshBufferType::TexCoords);
+
+			if (SkeletalMeshConversionInfo.bHasVertexColors)
+			{
+				BufferTypesToConvert.Add(EBaseMeshBufferType::Color);
+			}
+
+			BufferTypesToConvert.Add(EBaseMeshBufferType::Indices);
+
+			// Unlimited bone influences go through a slow path due to missing API. Mutable data -> Raw SkinWeights -> SkinWeightVertexBuffer
+			TArray<FSkinWeightInfo> TempSkinWeights;
+
+			const bool bIsVariableBonesPerVertex = LODResource.SkinWeightVertexBuffer.GetDataVertexBuffer()->GetVariableBonesPerVertex();
+			if (bIsVariableBonesPerVertex)
+			{
+				TempSkinWeights.SetNumZeroed(SkeletalMeshConversionInfo.NumVertices);
+			}
+			else
+			{
+				LODResource.SkinWeightVertexBuffer.GetDataVertexBuffer()->Init(SkeletalMeshConversionInfo.NumVertices * SkeletalMeshConversionInfo.NumBoneInfluences, NumVerticesToInit);
+			}
+
+			ParallelExecutionUtils::InvokeBatchParallelForUnbalanced(BufferTypesToConvert.Num(), [
+				BufferTypes = TConstArrayView<EBaseMeshBufferType>(BufferTypesToConvert),
+				TempSkinWeights = TArrayView<FSkinWeightInfo>(TempSkinWeights),
+				&SkeletalMeshConversionInfo,
+				&LODResource](int32 BufferTypeIndex)
+				{
+					EBaseMeshBufferType BufferType = BufferTypes[BufferTypeIndex];
+
+
+					const TArray<const FMeshBuffer*>& SourceBuffers = SkeletalMeshConversionInfo.SourceBuffersByType[BufferType].Buffers;
+					const int32 NumSourceBuffers = SourceBuffers.Num();
+
+					check(SkeletalMeshConversionInfo.NumVerticesPerMesh.Num() == NumSourceBuffers);
+					check(SkeletalMeshConversionInfo.NumIndicesPerMesh.Num() == NumSourceBuffers);
+
+					const int32 NumVertices = SkeletalMeshConversionInfo.NumVertices;
+					if (BufferType == EBaseMeshBufferType::Indices)
+					{
+						MUTABLE_CPUPROFILER_SCOPE(InitLODRenderData_Indices);
+
+						uint8* DestIndexData = reinterpret_cast<uint8*>(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0));
+						const int32 DestIndexSize = LODResource.MultiSizeIndexContainer.GetDataTypeSize();
+						const EMeshBufferFormat DestIndexFormat = DestIndexSize == 4 ? EMeshBufferFormat::UInt32 : EMeshBufferFormat::UInt16;
+
+
+						uint32 BaseIndex = 0;
+						for (int32 BufferIndex = 0; BufferIndex < NumSourceBuffers; ++BufferIndex)
+						{
+							const FMeshBuffer* SourceBuffer = SourceBuffers[BufferIndex];
+							if (!SourceBuffer)
+							{
+								continue;
+							}
+
+							EMeshBufferFormat SourceFormat = SourceBuffer->Channels[0].Format;
+
+							const int32 NumIndicesSource = SkeletalMeshConversionInfo.NumIndicesPerMesh[BufferIndex];
+							const uint32 BaseVertex = SkeletalMeshConversionInfo.VertexOffsetPerMesh[BufferIndex];
+
+							CopyIndices(
+								DestIndexData + BaseIndex * DestIndexSize, DestIndexFormat,
+								SourceBuffer->Data.GetData(), SourceFormat,
+								BaseVertex,
+								NumIndicesSource);
+
+							BaseIndex += NumIndicesSource;
+						}
+
+						return;
+					}
+
+					for (int32 BufferIndex = 0; BufferIndex < NumSourceBuffers; ++BufferIndex)
+					{
+						const FMeshBuffer* SourceBuffer = SourceBuffers[BufferIndex];
+						const int32 NumVerticesSource = SkeletalMeshConversionInfo.NumVerticesPerMesh[BufferIndex];
+						const int32 BaseVertexIndex = SkeletalMeshConversionInfo.VertexOffsetPerMesh[BufferIndex];
+
+						switch (BufferType)
+						{
+						case EBaseMeshBufferType::Position:
+						{
+							MUTABLE_CPUPROFILER_SCOPE(InitLODRenderData_Position);
+
+							uint8* PositionData = reinterpret_cast<uint8*>(LODResource.StaticVertexBuffers.PositionVertexBuffer.GetVertexData());
+							const int32 PositionStride = LODResource.StaticVertexBuffers.PositionVertexBuffer.GetStride();
+
+							PositionData += BaseVertexIndex * PositionStride;
+
+							if (SourceBuffer)
+							{
+								check((BaseVertexIndex + NumVerticesSource) * (int32)SourceBuffer->ElementSize <= NumVertices * PositionStride);
+								check(SourceBuffer->ElementSize == PositionStride);
+
+								FMemory::Memcpy(PositionData, SourceBuffer->Data.GetData(), NumVerticesSource * PositionStride);
+							}
+							else if (NumVerticesSource > 0) // Mesh without Positions?
+							{
+								FMemory::Memzero(PositionData, NumVerticesSource * PositionStride);
+								check(false);
+							}
+
+							break;
+						}
+						case EBaseMeshBufferType::TexCoords:
+						{
+							MUTABLE_CPUPROFILER_SCOPE(InitLODRenderData_TexCoords);
+
+							uint8* TexCoordData = reinterpret_cast<uint8*>(LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordData());
+							const int32 TexCoordsStride = LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordSize() / NumVertices;
+
+							TexCoordData += BaseVertexIndex * TexCoordsStride;
+
+							if (SourceBuffer)
+							{
+								const int32 NumTexCoords = SkeletalMeshConversionInfo.NumTexCoords;
+								EMeshBufferFormat TexCoordsFormat = SkeletalMeshConversionInfo.bUseFullPrecisionUVs ? EMeshBufferFormat::Float32 : EMeshBufferFormat::Float16;
+
+								const uint8* SourceData = SourceBuffer->Data.GetData();
+								const int32 NumTexCoordsSource = SourceBuffer->Channels.Num();
+								EMeshBufferFormat SourceFormat = SourceBuffer->Channels[0].Format;
+
+								CopyTexCoords(
+									TexCoordData, TexCoordsFormat,
+									SourceData, SourceFormat,
+									NumTexCoords, NumTexCoordsSource,
+									NumVerticesSource);
+							}
+							else if (NumVerticesSource)
+							{
+								FMemory::Memzero(TexCoordData, NumVerticesSource * TexCoordsStride);
+								check(false);
+							}
+
+							break;
+						}
+						case EBaseMeshBufferType::Tangent:
+						{
+							MUTABLE_CPUPROFILER_SCOPE(InitLODRenderData_Tangent);
+
+							uint8* TangentData = reinterpret_cast<uint8*>(LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentData());
+							const int32 TangentStride = LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentSize() / NumVertices;
+
+							TangentData += BaseVertexIndex * TangentStride;
+
+							EMeshBufferFormat TargetTangentFormat = SkeletalMeshConversionInfo.bUseHighPrecisionTangentBasis ? EMeshBufferFormat::None : EMeshBufferFormat::PackedDirS8;
+
+							check(!SkeletalMeshConversionInfo.bUseHighPrecisionTangentBasis); // Conversion to high precision Tangents is not supported
+
+							if (SourceBuffer && SourceBuffer->Channels.Num() == 2)
+							{
+								if (TargetTangentFormat == SourceBuffer->Channels[0].Format)
+								{
+									check((BaseVertexIndex + NumVerticesSource) * (int32)SourceBuffer->ElementSize <= SkeletalMeshConversionInfo.NumVertices * TangentStride);
+									check(SourceBuffer->ElementSize == TangentStride);
+
+									FMemory::Memcpy(TangentData, SourceBuffer->Data.GetData(), NumVerticesSource * TangentStride);
+								}
+								else
+								{
+									unimplemented();
+								}
+							}
+							else if (NumVerticesSource > 0)
+							{
+								check(false)
+							}
+
+							break;
+						}
+						case EBaseMeshBufferType::Color:
+						{
+							MUTABLE_CPUPROFILER_SCOPE(InitLODRenderData_Color);
+
+							uint8* ColorData = reinterpret_cast<uint8*>(LODResource.StaticVertexBuffers.ColorVertexBuffer.GetVertexData());
+							const int32 ColorStride = LODResource.StaticVertexBuffers.ColorVertexBuffer.GetStride();
+
+							ColorData += BaseVertexIndex * ColorStride;
+
+							check(SkeletalMeshConversionInfo.bHasVertexColors);
+
+							if (SourceBuffer && SkeletalMeshConversionInfo.bHasVertexColors)
+							{
+								check((BaseVertexIndex + NumVerticesSource) * (int32)SourceBuffer->ElementSize <= NumVertices * ColorStride);
+								check(SourceBuffer->ElementSize == ColorStride);
+
+								FMemory::Memcpy(ColorData, SourceBuffer->Data.GetData(), NumVerticesSource * ColorStride);
+							}
+							else
+							{
+								FMemory::Memset(ColorData, 255, NumVerticesSource * ColorStride);
+							}
+
+							break;
+						}
+						case EBaseMeshBufferType::Skinning:
+						{
+							MUTABLE_CPUPROFILER_SCOPE(InitLODRenderData_Skinning);
+							FSkinWeightDataVertexBuffer* SkinWeightBuffer = LODResource.SkinWeightVertexBuffer.GetDataVertexBuffer();
+
+							uint8* SkinningData = SkinWeightBuffer->GetWeightData();
+							const uint32 SkinningDataStride = SkinWeightBuffer->GetBoneIndexAndWeightByteSize() * SkinWeightBuffer->GetMaxBoneInfluences();
+
+							SkinningData += BaseVertexIndex * SkinningDataStride;
+
+							if (SourceBuffer && SourceBuffer->Channels.Num() == 2)
+							{
+								const int32 NumBoneInfluencesSource = SourceBuffer->Channels[0].ComponentCount;
+								EMeshBufferFormat BoneIndexFormatSource = SourceBuffer->Channels[0].Format;
+								EMeshBufferFormat BoneWeightFormatSource = SourceBuffer->Channels[1].Format;
+
+								EMeshBufferFormat BoneIndexFormat = SkeletalMeshConversionInfo.bUse16BitBoneIndex ? EMeshBufferFormat::UInt16 : EMeshBufferFormat::UInt8;
+								EMeshBufferFormat BoneWeightFormat = SkeletalMeshConversionInfo.bUse16BitBoneWeight ? EMeshBufferFormat::NUInt16 : EMeshBufferFormat::NUInt8;
+
+								const uint8* SourceData = SourceBuffer->Data.GetData();
+
+								if (TempSkinWeights.IsEmpty())
+								{
+									CopySkinWeights(
+										SkinningData, SkeletalMeshConversionInfo.NumBoneInfluences, BoneIndexFormat, BoneWeightFormat,
+										SourceData, NumBoneInfluencesSource, BoneIndexFormatSource, BoneWeightFormatSource,
+										NumVerticesSource);
+								}
+								else // TODO: Add engine API to optimize initialization when using UnlimitedBoneInfluences.
+								{
+									check(NumBoneInfluencesSource <= MAX_TOTAL_INFLUENCES);
+									check(BaseVertexIndex + NumVerticesSource <= TempSkinWeights.Num());
+
+									const uint32 BoneIndexSizeSource = GetMeshFormatData(BoneIndexFormatSource).SizeInBytes;
+									const uint32 BoneWeightSizeSource = GetMeshFormatData(BoneWeightFormatSource).SizeInBytes;
+
+									TArrayView<FSkinWeightInfo> LocalSkinWeights(&TempSkinWeights[BaseVertexIndex], NumVerticesSource);
+
+									for (int32 VertexIndex = 0; VertexIndex < NumVerticesSource; ++VertexIndex)
+									{
+										FSkinWeightInfo& SkinWeightInfo = LocalSkinWeights[VertexIndex];
+
+										// Bone indices
+										if (BoneIndexSizeSource == sizeof(FBoneIndexType))
+										{
+											FMemory::Memcpy(&SkinWeightInfo.InfluenceBones[0], SourceData, NumBoneInfluencesSource * BoneIndexSizeSource);
+											SourceData += NumBoneInfluencesSource * BoneIndexSizeSource;
+										}
+										else
+										{
+											for (int32 InfluenceIndex = 0; InfluenceIndex < NumBoneInfluencesSource; ++InfluenceIndex)
+											{
+												SkinWeightInfo.InfluenceBones[InfluenceIndex] = static_cast<FBoneIndexType>(*SourceData);
+												SourceData += BoneIndexSizeSource;
+											}
+										}
+
+										// Weights
+										if (BoneWeightSizeSource == sizeof(uint16))
+										{
+											FMemory::Memcpy(&SkinWeightInfo.InfluenceWeights[0], SourceData, NumBoneInfluencesSource * BoneWeightSizeSource);
+											SourceData += NumBoneInfluencesSource * BoneWeightSizeSource;
+										}
+										else
+										{
+											for (int32 InfluenceIndex = 0; InfluenceIndex < NumBoneInfluencesSource; ++InfluenceIndex)
+											{
+												const uint16 SourceWeight = *SourceData;
+												SkinWeightInfo.InfluenceWeights[InfluenceIndex] = static_cast<uint16>((SourceWeight << 8) | SourceWeight);
+												SourceData += BoneWeightSizeSource;
+											}
+										}
+									}
+								}
+							}
+							else if (NumVerticesSource > 0)
+							{
+								FMemory::Memzero(SkinningData, NumVerticesSource * SkinningDataStride);
+								check(false);
+							}
+
+							break;
+						}
+
+						default: check(false);
+						}
+					}
+				});
+
+			// Rebuild Skinning when using unlimited bone influences.
+			if (bIsVariableBonesPerVertex)
+			{
+				// There's a high performance cost when using unlimited bone weights.
+				MUTABLE_CPUPROFILER_SCOPE(IsVariableBonesPerVertex);
+
+				// The assignment operator actually optimizes the DataVertexBuffer
+				LODResource.SkinWeightVertexBuffer = TempSkinWeights;
+			}
+		}
+
+		// Mesh morphs
+		//-------------------
+		{
+			MUTABLE_CPUPROFILER_SCOPE(MergeLODMeshes_Morphs);
+
+			using namespace UE::MorphTargetVertexCodec;
+
+			constexpr EMorphUsageFlags UsageFilter = EMorphUsageFlags::RealTime;
+
+			const int32 NumMorphs = SkeletalMeshConversionInfo.MorphNames.Num();
+
+			FMeshMorph ResultMorph;
+
+			// Compute memory requirements.	
+			ResultMorph.Names.Reserve(NumMorphs);
+			ResultMorph.Names.Append(SkeletalMeshConversionInfo.MorphNames);
+
+			ResultMorph.MinimumValuePerMorph.SetNumUninitialized(NumMorphs);
+			ResultMorph.MaximumValuePerMorph.SetNumUninitialized(NumMorphs);
+			ResultMorph.BatchesPerMorph.SetNumZeroed(NumMorphs);
+			ResultMorph.BatchStartOffsetPerMorph.SetNum(NumMorphs);
+			ResultMorph.SurfacesInUsePerMorph.SetNum(NumMorphs);
+			ResultMorph.UsageFlagsPerMorph.Init(EMorphUsageFlags::None, NumMorphs);
+
+			ResultMorph.NumTotalBatches = 0;
+
+			uint32 MergedDataBufferSizeInDwords = 0;
+			float PositionPrecision = 0.0f;
+			float TangentZPrecision = 0.0f;
+
+			TArray<uint16> MorphIndicesToConvert;
+			MorphIndicesToConvert.Reserve(NumMorphs);
+
+			TArray<uint32> MergedNumVerticesPerMorph;
+			MergedNumVerticesPerMorph.SetNumZeroed(NumMorphs);
+
+#if !WITH_EDITOR
+			TArray<uint32> MergedPackedDeltaDataInDwords;
+			MergedPackedDeltaDataInDwords.SetNumZeroed(NumMorphs);
+			int32 NumCopyUnits = 0;
+#endif
+
+			// Merge Metadata.
+			for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
+			{
+				const TArray<FSkeletalMeshConversionInfo::FSourceMorphInfo>& MorphInfos = SkeletalMeshConversionInfo.MorphNameToMorphData[MorphIndex];
+
+				ResultMorph.SurfacesInUsePerMorph[MorphIndex].Reserve(MorphInfos.Num());
+				ResultMorph.MaximumValuePerMorph[MorphIndex] = FVector4f(FLT_MIN, FLT_MIN, FLT_MIN, FLT_MIN);
+				ResultMorph.MinimumValuePerMorph[MorphIndex] = FVector4f(FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX);
+
+				for (const FSkeletalMeshConversionInfo::FSourceMorphInfo& MorphInfo : MorphInfos)
+				{
+					const FMesh* Mesh = LOD->Meshes[MorphInfo.MeshIndex].Get();
+					if (!Mesh || !Mesh->Morph.UsageFlagsPerMorph.IsValidIndex(MorphInfo.MorphIndex))
+					{
+						check(false);
+						continue;
+					}
+
+					const int32 SourceMorphIndex = MorphInfo.MorphIndex;
+
+					if (EnumHasAnyFlags(Mesh->Morph.UsageFlagsPerMorph[MorphInfo.MorphIndex], UsageFilter))
+					{
+						ResultMorph.SurfacesInUsePerMorph[MorphIndex].Add(MorphInfo.MeshIndex);
+						EnumAddFlags(ResultMorph.UsageFlagsPerMorph[MorphIndex], Mesh->Morph.UsageFlagsPerMorph[SourceMorphIndex]);
+
+						const int32 SourceNumBatches = Mesh->Morph.BatchesPerMorph[SourceMorphIndex];
+						ResultMorph.BatchesPerMorph[MorphIndex] += SourceNumBatches;
+
+						const FVector4f& SourceMaxValue = Mesh->Morph.MaximumValuePerMorph[SourceMorphIndex];
+						const FVector4f& SourceMinValue = Mesh->Morph.MinimumValuePerMorph[SourceMorphIndex];
+
+						ResultMorph.MaximumValuePerMorph[MorphIndex] =
+							SourceMaxValue.ComponentMax(ResultMorph.MaximumValuePerMorph[MorphIndex]);
+
+						ResultMorph.MinimumValuePerMorph[MorphIndex] =
+							SourceMinValue.ComponentMin(ResultMorph.MinimumValuePerMorph[MorphIndex]);
+
+						if (Mesh->MorphDataBuffer.Num())
+						{
+							const uint32 SourceMorphHeadersSize = NumBatchHeaderDwords * SourceNumBatches;
+
+							TConstArrayView<uint32> SourceHeadersDataView(
+								Mesh->MorphDataBuffer.GetData() + Mesh->Morph.BatchStartOffsetPerMorph[SourceMorphIndex] * NumBatchHeaderDwords,
+								SourceMorphHeadersSize);
+
+#if WITH_EDITOR
+							MergedNumVerticesPerMorph[MorphIndex] += CalculateMorphNumVertices(SourceHeadersDataView);
+#else
+							uint32 SourceMorphDataOffsetInDwords = 0;
+							uint32 SourceMorphDataSizeInDwords = 0;
+							OpMeshMergeMorphsInternal::GetMorphDataOffsetAndSize(SourceHeadersDataView, SourceMorphDataOffsetInDwords, SourceMorphDataSizeInDwords);
+
+							MergedPackedDeltaDataInDwords[MorphIndex] += SourceMorphDataSizeInDwords;
+
+							++NumCopyUnits;
+#endif
+						}
+					}
+
+					PositionPrecision = Mesh->Morph.PositionPrecision;
+					TangentZPrecision = Mesh->Morph.TangentZPrecision;
+				}
+
+				if (ResultMorph.BatchesPerMorph[MorphIndex] > 0)
+				{
+					MorphIndicesToConvert.Add(MorphIndex);
+				}
+			}
+
+			ResultMorph.PositionPrecision = PositionPrecision;
+			ResultMorph.TangentZPrecision = TangentZPrecision;
+
+			const int32 NumMorphToConvert = MorphIndicesToConvert.Num();
+
+			TArray<int32> MorphToMorphTarget;
+			MorphToMorphTarget.SetNumUninitialized(NumMorphToConvert);
+
+			TArray<TObjectPtr<UMorphTarget>>& MorphTargets = OutSkeletalMesh.GetMorphTargets();
+
+
+			bool bCreateMorphObjects = false;
+			for (int32 MorphIndex = 0; MorphIndex < NumMorphToConvert; ++MorphIndex)
+			{
+				const FName MorphName = SkeletalMeshConversionInfo.MorphNames[MorphIndicesToConvert[MorphIndex]];
+
+				int32 TargetIndex = INDEX_NONE;
+				for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargets.Num(); ++MorphTargetIndex)
+				{
+					if (MorphTargets[MorphTargetIndex] && MorphTargets[MorphTargetIndex]->GetFName() == MorphName)
+					{
+						TargetIndex = MorphTargetIndex;
+						break;
+					}
+				}
+
+				MorphToMorphTarget[MorphIndex] = TargetIndex;
+				bCreateMorphObjects |= TargetIndex == INDEX_NONE;
+			}
+
+			// Create UMorphTargets
+			if (!bIsStreaming)
+			{
+				if (bCreateMorphObjects)
+				{
+					MorphTargets.Reserve(FMath::Max(NumMorphToConvert, MorphTargets.Num()));
+
+					FGCScopeGuard Guard;
+					for (int32 MorphIndex = 0; MorphIndex < NumMorphToConvert; ++MorphIndex)
+					{
+						if (MorphToMorphTarget[MorphIndex] == INDEX_NONE)
+						{
+							const FName MorphName = SkeletalMeshConversionInfo.MorphNames[MorphIndicesToConvert[MorphIndex]];
+
+							UMorphTarget* NewMorphTarget = NewObject<UMorphTarget>(&OutSkeletalMesh, MorphName);
+							MorphToMorphTarget[MorphIndex] = MorphTargets.Add(NewMorphTarget);
+						}
+					}
+				}
+
+				// Set up morphs 
+				for (TObjectPtr<UMorphTarget>& MorphTarget : MorphTargets)
+				{
+					ensure(MorphTarget);
+
+					if (MorphTarget && !MorphTarget->BaseSkelMesh)
+					{
+						MorphTarget->BaseSkelMesh = &OutSkeletalMesh;
+						MorphTarget->GetMorphLODModels().SetNum(NumLODs);
+#if !WITH_EDITOR
+						// Allocate compressed LODModels storage. This will be filled by the streaming LOD update if CPU Morphs are needed. 
+						MorphTarget->GetCompressedLODModels().SetNum(NumLODs);
+#endif
+					}
+				}
+			}
+			else
+			{
+				check(bCreateMorphObjects == false);
+			}
+
+
+			if (NumMorphToConvert > 0)
+			{
+				const int32 NumMorphTargets = MorphTargets.Num();
+
+#if WITH_EDITOR
+				TArray<FMorphTargetLODModel*> MorphsToInit;
+				MorphsToInit.Init(nullptr, NumMorphTargets);
+#else
+				TArray<FMorphTargetCompressedLODModel*> CompressedMorphsToInit;
+				CompressedMorphsToInit.Init(nullptr, NumMorphTargets);
+
+				TArray<FVector4f> MorphTargetMinimumValues;
+				TArray<FVector4f> MorphTargetMaximumValues;
+
+				MorphTargetMinimumValues.SetNum(NumMorphTargets);
+				MorphTargetMaximumValues.SetNum(NumMorphTargets);
+
+				TArray<FCopyUnit> CopyUnits;
+				CopyUnits.Reserve(NumCopyUnits);
+#endif
+
+				for (int32 MorphIndex = 0; MorphIndex < NumMorphToConvert; ++MorphIndex)
+				{
+					const int32 MorphIndexToConvert = MorphIndicesToConvert[MorphIndex];
+					const int32 MorphTargetIndex = MorphToMorphTarget[MorphIndex];
+
+					if (!MorphTargets.IsValidIndex(MorphTargetIndex) || !MorphTargets[MorphTargetIndex])
+					{
+						check(false);
+						continue;
+					}
+
+					TObjectPtr<UMorphTarget>& MorphTarget = MorphTargets[MorphTargetIndex];
+
+					check(MorphTarget->GetMorphLODModels().IsValidIndex(LODIndex));
+					FMorphTargetLODModel& MorphLODModel = MorphTarget->GetMorphLODModels()[LODIndex];
+
+#if WITH_EDITOR
+					MorphLODModel.NumVertices = MergedNumVerticesPerMorph[MorphIndexToConvert];
+#else
+					MorphLODModel.NumVertices = bIsStreaming ? 1 : MergedNumVerticesPerMorph[MorphIndexToConvert];
+#endif
+
+					MorphLODModel.SectionIndices = ResultMorph.SurfacesInUsePerMorph[MorphIndexToConvert];
+
+					// Remap sections
+					if (RenderToMutableMeshIndexMap)
+					{
+						for (int32& SectionIndex : MorphLODModel.SectionIndices)
+						{
+							SectionIndex = (*RenderToMutableMeshIndexMap).Find(SectionIndex);
+							check(SectionIndex != INDEX_NONE);
+						}
+					}
+
+					if (!SkeletalMeshConversionInfo.bIsDescriptor)
+					{
+#if !WITH_EDITOR
+						check(MorphTarget->GetCompressedLODModels().IsValidIndex(LODIndex));
+						FMorphTargetCompressedLODModel& CompressedMorph = MorphTarget->GetCompressedLODModels()[LODIndex];
+						CompressedMorphsToInit[MorphTargetIndex] = &CompressedMorph;
+
+						MorphTargetMinimumValues[MorphTargetIndex] = ResultMorph.MinimumValuePerMorph[MorphIndexToConvert];
+						MorphTargetMaximumValues[MorphTargetIndex] = ResultMorph.MaximumValuePerMorph[MorphIndexToConvert];
+
+						const uint32 MorphNumBatches = ResultMorph.BatchesPerMorph[MorphIndexToConvert];
+						const uint32 MorphDeltaDataInDWords = MergedPackedDeltaDataInDwords[MorphIndexToConvert];
+
+						CompressedMorph.PackedDeltaHeaders.SetNumUninitialized(MorphNumBatches);
+						CompressedMorph.PackedDeltaData.SetNumUninitialized(MorphDeltaDataInDWords);
+
+						uint32 BatchHeaderOffsetInDwords = NumBatchHeaderDwords * MorphNumBatches;
+						int32 BatchOffset = 0;
+
+						uint32 DeltaDataOffsetInDwords = 0;
+
+						// Copy headers and prepare the CopyUnits.
+						const TArray<FSkeletalMeshConversionInfo::FSourceMorphInfo>& MorphInfos = SkeletalMeshConversionInfo.MorphNameToMorphData[MorphIndexToConvert];
+						for (const FSkeletalMeshConversionInfo::FSourceMorphInfo& MorphInfo : MorphInfos)
+						{
+							const FMesh* Mesh = LOD->Meshes[MorphInfo.MeshIndex].Get();
+
+							if (!Mesh || !EnumHasAnyFlags(Mesh->Morph.UsageFlagsPerMorph[MorphInfo.MorphIndex], UsageFilter) || !Mesh->MorphDataBuffer.Num())
+							{
+								continue;
+							}
+
+							const int32 VertexIndexOffset = SkeletalMeshConversionInfo.VertexOffsetPerMesh[MorphInfo.MeshIndex];
+
+							const int32 SourceMorphIndex = MorphInfo.MorphIndex;
+							const int32 SourceNumBatches = Mesh->Morph.BatchesPerMorph[SourceMorphIndex];
+							const uint32 SourceMorphHeadersSize = NumBatchHeaderDwords * SourceNumBatches;
+
+							// Prepare the data to copy
+							{
+								uint32 SourceMorphDataOffsetInDwords = 0;
+								uint32 SourceMorphDataSizeInDwords = 0;
+
+								TConstArrayView<uint32> SourceHeadersDataView(
+									Mesh->MorphDataBuffer.GetData() + Mesh->Morph.BatchStartOffsetPerMorph[SourceMorphIndex] * NumBatchHeaderDwords,
+									SourceMorphHeadersSize);
+
+								OpMeshMergeMorphsInternal::GetMorphDataOffsetAndSize(SourceHeadersDataView, SourceMorphDataOffsetInDwords, SourceMorphDataSizeInDwords);
+
+								FCopyUnit& CopyUnit = CopyUnits.AddDefaulted_GetRef();
+								CopyUnit.Source = reinterpret_cast<const uint8*>(Mesh->MorphDataBuffer.GetData()) + SourceMorphDataOffsetInDwords * sizeof(uint32);
+								CopyUnit.Dest = reinterpret_cast<uint8*>(CompressedMorph.PackedDeltaData.GetData()) + DeltaDataOffsetInDwords * sizeof(uint32);
+								CopyUnit.DataSize = SourceMorphDataSizeInDwords * sizeof(uint32);
+							}
+
+							// Fix and copy headers
+							int32 SourceBatchOffset = Mesh->Morph.BatchStartOffsetPerMorph[SourceMorphIndex];
+							for (int32 SourceBatchIndex = 0; SourceBatchIndex < SourceNumBatches; ++SourceBatchIndex)
+							{
+								TConstArrayView<uint32> SourceHeadersDataView(
+									Mesh->MorphDataBuffer.GetData() + SourceBatchOffset * NumBatchHeaderDwords,
+									NumBatchHeaderDwords);
+
+								FDeltaBatchHeader& BatchHeader = CompressedMorph.PackedDeltaHeaders[BatchOffset];
+								ReadHeader(BatchHeader, SourceHeadersDataView);
+
+								BatchHeader.DataOffset = DeltaDataOffsetInDwords * sizeof(uint32);
+								BatchHeader.IndexMin += VertexIndexOffset;
+
+								const int32 NumBatchDwords = CalculateBatchDwords(BatchHeader);
+								DeltaDataOffsetInDwords += NumBatchDwords;
+
+								++SourceBatchOffset;
+								++BatchOffset;
+							}
+						}
+
+						check(DeltaDataOffsetInDwords == MorphDeltaDataInDWords);
+#else
+						MorphsToInit[MorphTargetIndex] = &MorphLODModel;
+						MorphLODModel.Vertices.SetNumUninitialized(MorphLODModel.NumVertices);
+
+						TArray<FQuantizedDelta, TInlineAllocator<UE::MorphTargetVertexCodec::BatchSize>> QuantizedDeltas;
+
+						int32 MorphVertexIndex = 0;
+						const TArray<FSkeletalMeshConversionInfo::FSourceMorphInfo>& MorphInfos = SkeletalMeshConversionInfo.MorphNameToMorphData[MorphIndexToConvert];
+						for (const FSkeletalMeshConversionInfo::FSourceMorphInfo& MorphInfo : MorphInfos)
+						{
+							const FMesh* Mesh = LOD->Meshes[MorphInfo.MeshIndex].Get();
+
+							if (!Mesh || !EnumHasAnyFlags(Mesh->Morph.UsageFlagsPerMorph[MorphInfo.MorphIndex], UsageFilter) || !Mesh->MorphDataBuffer.Num())
+							{
+								continue;
+							}
+
+							const int32 SourceMorphIndex = MorphInfo.MorphIndex;
+							const int32 SourceNumBatches = Mesh->Morph.BatchesPerMorph[SourceMorphIndex];
+							const uint32 SourceMorphHeadersSize = NumBatchHeaderDwords * SourceNumBatches;
+
+							TConstArrayView<uint32> MorphDataBufferView = Mesh->MorphDataBuffer;
+
+							int32 SourceBatchOffset = Mesh->Morph.BatchStartOffsetPerMorph[SourceMorphIndex];
+							for (int32 SourceBatchIndex = 0; SourceBatchIndex < SourceNumBatches; ++SourceBatchIndex)
+							{
+								check((SourceBatchOffset + SourceBatchIndex) * NumBatchHeaderDwords + NumBatchHeaderDwords <= (uint32)MorphDataBufferView.Num());
+								TConstArrayView<uint32> SourceHeadersDataView(
+									Mesh->MorphDataBuffer.GetData() + SourceBatchOffset * NumBatchHeaderDwords,
+									NumBatchHeaderDwords);
+
+								FDeltaBatchHeader BatchHeader;
+								ReadHeader(BatchHeader, SourceHeadersDataView);
+
+								if (BatchHeader.NumElements == 0)
+								{
+									continue;
+								}
+
+								QuantizedDeltas.SetNumUninitialized(BatchHeader.NumElements, EAllowShrinking::No);
+
+								const uint32 BatchSizeInDwords = CalculateBatchDwords(BatchHeader);
+
+								check(BatchHeader.DataOffset / sizeof(uint32) + BatchSizeInDwords <= (uint32)MorphDataBufferView.Num());
+								TConstArrayView<uint32> Data(
+									MorphDataBufferView.GetData() + (BatchHeader.DataOffset / sizeof(uint32)),
+									BatchSizeInDwords);
+
+								ReadQuantizedDeltas(QuantizedDeltas, BatchHeader, Data);
+								for (FQuantizedDelta& QuantizedDelta : QuantizedDeltas)
+								{
+									FMorphTargetDelta& Delta = MorphLODModel.Vertices[MorphVertexIndex++];
+									DequantizeDelta(Delta, BatchHeader.bTangents, QuantizedDelta, PositionPrecision, TangentZPrecision);
+								}
+							}
+						}
+						check(MorphVertexIndex == MorphLODModel.NumVertices);
+#endif
+					}
+				}
+
+				if (!SkeletalMeshConversionInfo.bIsDescriptor)
+				{
+#if !WITH_EDITOR
+					constexpr int32 NumBatchCopyUnits = 4;
+					const int32 NumBatches = FMath::DivideAndRoundUp(NumCopyUnits, NumBatchCopyUnits);
+
+					ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
+						[
+							CopyUnits = TConstArrayView<FCopyUnit>(CopyUnits), NumCopyUnits, NumBatchCopyUnits
+						](int32 BatchId)
+						{
+							const int32 CopyUnitIndexBegin = BatchId * NumBatchCopyUnits;
+							const int32 CopyUnitIndexEnd = FMath::Min(CopyUnitIndexBegin + NumBatchCopyUnits, NumCopyUnits);
+
+							for (int32 CopyUnitIndex = CopyUnitIndexBegin; CopyUnitIndex < CopyUnitIndexEnd; ++CopyUnitIndex)
+							{
+								FMemory::Memcpy(CopyUnits[CopyUnitIndex].Dest, CopyUnits[CopyUnitIndex].Source, CopyUnits[CopyUnitIndex].DataSize);
+							}
+						});
+
+							LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, CompressedMorphsToInit, MorphTargetMinimumValues, MorphTargetMaximumValues);
+#else
+					const int32 NumVertices = SkeletalMeshConversionInfo.NumVertices;
+					const float ErrorTolerance = OutSkeletalMesh.GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance;
+
+					const TBitArray UsesBuiltinMorphTargetCompression(true, NumLODs);
+					LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, LODResource.RenderSections, MorphsToInit, NumVertices, ErrorTolerance);
+#endif
+
+					// Strip CPU Data if not required
+					bool bStripCPUMorphTargets = FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(GMaxRHIShaderPlatform);
+					if (bStripCPUMorphTargets)
+					{
+						for (TObjectPtr<UMorphTarget>& MorphTarget : MorphTargets)
+						{
+							if (MorphTarget)
+							{
+#if !WITH_EDITOR
+								check(MorphTarget->GetCompressedLODModels().IsValidIndex(LODIndex));
+								MorphTarget->GetCompressedLODModels()[LODIndex] = {};
+#else
+								check(MorphTarget->GetMorphLODModels().IsValidIndex(LODIndex));
+								MorphTarget->GetMorphLODModels()[LODIndex].Vertices.Empty();
+#endif
+							}
+						}
+
+					}
+				}
+			}
+
+		}
+
+		// Clothing
+		{
+			if (SkeletalMeshConversionInfo.NumMeshToMeshVertexData > 0)
+			{
+				TArray<FMeshToMeshVertData> ClothData;
+				ClothData.Reserve(SkeletalMeshConversionInfo.NumMeshToMeshVertexData);
+
+				const int32 NumRenderSections = LODResource.RenderSections.Num();
+
+				TArray<FClothBufferIndexMapping> Mappings;
+				Mappings.SetNumZeroed(NumRenderSections);
+
+				uint32 VertexOffset = 0;
+				for (int32 SectionIndex = 0; SectionIndex < NumRenderSections; ++SectionIndex)
+				{
+					int32 MeshIndex = SectionIndex;
+					if (RenderToMutableMeshIndexMap)
+					{
+						MeshIndex = (*RenderToMutableMeshIndexMap)[SectionIndex];
+					}
+
+					if (LOD->Meshes.IsValidIndex(MeshIndex) && LOD->Meshes[MeshIndex]
+						&& LOD->Meshes[MeshIndex]->ClothSections.IsValidIndex(0))
+					{
+						const UE::Mutable::Private::FCloth& Cloth = LOD->Meshes[MeshIndex]->ClothSections[0];
+						const uint32 BaseVertexIndex = LODResource.RenderSections[SectionIndex].BaseVertexIndex;
+
+						FClothBufferIndexMapping& Mapping = Mappings[SectionIndex];
+
+						const int32 NumClothVertices = Cloth.Data.Num();
+						if (Cloth.IsValid() && NumClothVertices)
+						{
+							ClothData.Append(Cloth.Data);
+
+							Mapping.BaseVertexIndex = BaseVertexIndex;
+							Mapping.MappingOffset = VertexOffset;
+							Mapping.LODBiasStride = VertexOffset;
+
+							VertexOffset += NumClothVertices;
+
+							// Cloth hack. This data should not be used.
+							FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
+							RenderSection.ClothMappingDataLODs.SetNum(1, EAllowShrinking::No);
+							RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
+							FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], Cloth.Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
+
+						}
+					}
+				}
+
+				LODResource.ClothVertexBuffer.Init(ClothData, Mappings);
+			}
+		}
+
+		// Skin Weight Profiles
+		InitSkinWeightProfiles(OutSkeletalMesh, LODResource, *LOD.Get(), LODIndex, SkeletalMeshConversionInfo.NumBoneInfluences, SkeletalMeshConversionInfo.bUse16BitBoneIndex, SkeletalMeshConversionInfo.bUse16BitBoneWeight, SkeletalMeshConversionInfo.bIsDescriptor);
+
+		UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
+
+		return true;
+	}
+
+
+
 	void GatherMergedSkinWeightProfilesMetadata(TConstArrayView<TManagedPtr<const FMesh>> Meshes,
 		TArray<FSkinWeightProfile>& ProfilesWithMetadata, TArray<TArray<const FSkinWeightProfile*>>& SourceProfilesPerProfile)
 	{
@@ -2748,24 +3676,24 @@ namespace SkeletalMeshConversionUtils
 			// Copy Bone IDs. May add padding if source data has less influences.
 			if (BoneIndexByteSize == SourceBoneIndexByteSize)
 			{
-			if (NumInfluences == SourceProfile->NumBoneInfluences)
-			{
-					FMemory::Memcpy(Result.BoneIDs->GetData() + BoneWeightsIndex * BoneIndicesStride, SourceProfile->BoneIDs.GetData(), SourceProfile->BoneIDs.Num());
-			}
-				else
-			{
-				uint8* BoneIDsData = Result.BoneIDs->GetData() + BoneWeightsIndex * BoneIndicesStride;
-				const uint8* SourceBoneIDsData = SourceProfile->BoneIDs.GetData();
-
-				for (int32 SourceWeightIndex = 0; SourceWeightIndex < SourceNumBoneWeights; ++SourceWeightIndex)
+				if (NumInfluences == SourceProfile->NumBoneInfluences)
 				{
-					FMemory::Memzero(BoneIDsData, BoneIndicesStride);
-					FMemory::Memcpy(BoneIDsData, SourceBoneIDsData, SourceBoneIndicesStride);
-
-					BoneIDsData += BoneIndicesStride;
-					SourceBoneIDsData += SourceBoneIndicesStride;
+					FMemory::Memcpy(Result.BoneIDs->GetData() + BoneWeightsIndex * BoneIndicesStride, SourceProfile->BoneIDs.GetData(), SourceProfile->BoneIDs.Num());
 				}
-			}
+				else
+				{
+					uint8* BoneIDsData = Result.BoneIDs->GetData() + BoneWeightsIndex * BoneIndicesStride;
+					const uint8* SourceBoneIDsData = SourceProfile->BoneIDs.GetData();
+
+					for (int32 SourceWeightIndex = 0; SourceWeightIndex < SourceNumBoneWeights; ++SourceWeightIndex)
+					{
+						FMemory::Memzero(BoneIDsData, BoneIndicesStride);
+						FMemory::Memcpy(BoneIDsData, SourceBoneIDsData, SourceBoneIndicesStride);
+
+						BoneIDsData += BoneIndicesStride;
+						SourceBoneIDsData += SourceBoneIndicesStride;
+					}
+				}
 			}
 			else
 			{
@@ -2791,24 +3719,24 @@ namespace SkeletalMeshConversionUtils
 			// Copy Bone Weights. May add padding if source data has less influences.
 			if (BoneWeightByteSize == SourceBoneWeightByteSize)
 			{
-			if (NumInfluences == SourceProfile->NumBoneInfluences)
-			{
-					FMemory::Memcpy(Result.BoneWeights->GetData() + BoneWeightsIndex * BoneWeightsStride, SourceProfile->BoneWeights.GetData(), SourceProfile->BoneWeights.Num());
-			}
-				else
-			{
-				uint8* DestBoneWeights = Result.BoneWeights->GetData() + BoneWeightsIndex * BoneWeightsStride;
-				const uint8* SourceBoneWeights = SourceProfile->BoneWeights.GetData();
-
-				for (int32 SourceWeightIndex = 0; SourceWeightIndex < SourceNumBoneWeights; ++SourceWeightIndex)
+				if (NumInfluences == SourceProfile->NumBoneInfluences)
 				{
-					FMemory::Memzero(DestBoneWeights, BoneWeightsStride);
-					FMemory::Memcpy(DestBoneWeights, SourceBoneWeights, SourceBoneWeightsStride);
-
-					DestBoneWeights += BoneWeightsStride;
-					SourceBoneWeights += SourceBoneWeightsStride;
+					FMemory::Memcpy(Result.BoneWeights->GetData() + BoneWeightsIndex * BoneWeightsStride, SourceProfile->BoneWeights.GetData(), SourceProfile->BoneWeights.Num());
 				}
-			}
+				else
+				{
+					uint8* DestBoneWeights = Result.BoneWeights->GetData() + BoneWeightsIndex * BoneWeightsStride;
+					const uint8* SourceBoneWeights = SourceProfile->BoneWeights.GetData();
+
+					for (int32 SourceWeightIndex = 0; SourceWeightIndex < SourceNumBoneWeights; ++SourceWeightIndex)
+					{
+						FMemory::Memzero(DestBoneWeights, BoneWeightsStride);
+						FMemory::Memcpy(DestBoneWeights, SourceBoneWeights, SourceBoneWeightsStride);
+
+						DestBoneWeights += BoneWeightsStride;
+						SourceBoneWeights += SourceBoneWeightsStride;
+					}
+				}
 			}
 			else
 			{
@@ -2894,14 +3822,13 @@ namespace SkeletalMeshConversionUtils
 					SkinWeightProfileScratch.BoneIDs = &ResultProfile.BoneIDs;
 					SkinWeightProfileScratch.BoneWeights = &ResultProfile.BoneWeights;
 					SkinWeightProfileScratch.VertexIndexToInfluenceOffset = &ResultProfile.VertexIndexToInfluenceOffset;
-					TConstArrayView<const FSkinWeightProfile*> SourceProfiles(SourceProfilesPerProfile[Index]);
 
 					MergeSkinWeightProfiles(SkinWeightProfileScratch, SourceProfilesPerProfile[Index], NumVerticesPerMesh);
 				});
 		}
 	}
 
-	void InitSkinWeightProfiles(USkeletalMesh& SkeletalMesh, FSkeletalMeshLODRenderData& LODResource, const FLOD& LOD, const int32 LODIndex, const int32 NumBoneInfluences, bool bUse16BitBoneIndex, bool bUse16BitBoneWeight, bool bIsDesciptor)
+	void InitSkinWeightProfiles(USkeletalMesh& SkeletalMesh, FSkeletalMeshLODRenderData& LODResource, const FLOD& LOD, const int32 LODIndex, const int32 NumBoneInfluences, bool bUse16BitBoneIndex, bool bUse16BitBoneWeight, bool bIsDescriptor)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(InitSkinWeightProfiles);
 
@@ -2914,19 +3841,6 @@ namespace SkeletalMeshConversionUtils
 		const int32 NumSkinWeightProfiles = SkinWeightProfiles.Num();
 		if (NumSkinWeightProfiles)
 		{
-			bool bIsDescriptor = false;
-
-			const int32 NumMeshes = LOD.Meshes.Num();
-			for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
-			{
-				const TManagedPtr<const FMesh>& Mesh = LOD.Meshes[MeshIndex];
-				if (Mesh)
-				{
-					bIsDescriptor = Mesh->GetVertexBuffers().IsDescriptor();
-					break;
-				}
-			}
-
 			LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
 
 			for (FSkinWeightProfile& SkinWeightProfile : SkinWeightProfiles)
@@ -2950,6 +3864,8 @@ namespace SkeletalMeshConversionUtils
 			// Copy Data
 			if (!bIsDescriptor)
 			{
+				const int32 NumMeshes = LOD.Meshes.Num();
+
 				TArray<int32> NumVerticesPerMesh;
 				NumVerticesPerMesh.SetNumZeroed(NumMeshes);
 
@@ -2984,7 +3900,6 @@ namespace SkeletalMeshConversionUtils
 						SkinWeightProfileScratch.BoneWeights = &Override.BoneWeights;
 						SkinWeightProfileScratch.VertexIndexToInfluenceOffsetMap = &Override.VertexIndexToInfluenceOffset;
 
-						TConstArrayView<const FSkinWeightProfile*> SourceProfiles(SourceProfilesPerProfile[Index]);
 						MergeSkinWeightProfiles(SkinWeightProfileScratch, SourceProfilesPerProfile[Index], NumVerticesPerMesh);
 					});
 

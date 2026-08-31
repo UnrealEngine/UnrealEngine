@@ -14,12 +14,12 @@
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
-class UCustomizableObjectInstance;
-class UCustomizableObject;
-class UCustomizableInstancePrivate;
-class FUpdateContextPrivate;
 class FCustomizableObjectMeshStreamIn;
-class FUnrealMutableResourceProvider;
+
+namespace UE::Mutable::Private
+{
+	class FSkeletalMesh;
+}
 
 /**
  * Context required to stream in/out mesh LODs of a UCustomizableObjectSkeletalMesh
@@ -32,7 +32,7 @@ struct FMutableMeshContext
 	TSharedPtr<UE::Mutable::Private::FSystem> System;
 	TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance;
 
-	UE::Mutable::Private::FSkeletalMeshGeometryId SkeletalMeshGeometryId;
+	UE::Mutable::Private::FOperation::ADDRESS SkeletalMeshAddress;
 
 	/** IDs per LOD */
 	TArray<TArray<uint32>> SurfaceIDs;
@@ -63,20 +63,18 @@ class UCustomizableObjectSkeletalMesh : public USkeletalMesh
 	GENERATED_BODY()
 
 	friend FCustomizableObjectMeshStreamIn;
-	friend UCustomizableInstancePrivate;
-	
-	UE_API void InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, int32 ComponentIndex, const int32 FirstLOD, const int32 LODCount);
 
+public:
+	UE_API void InitMutableStreamingData(const TSharedPtr<UE::Mutable::Private::FLiveInstance>& InLiveInstance,
+		const TSharedPtr<UE::Mutable::Private::FSystem>& System,
+		const UE::Mutable::Private::FSkeletalMesh& InSkeletalMesh);
+	
+private:
 	//~ Begin UStreamableRenderAsset Interface.
 	UE_API virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) override;
 	//~ End UStreamableRenderAsset Interface.
 
 	TSharedPtr<FMutableMeshContext> MeshContext;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UObject>> ReferencedObjects;
-
-	UE::Mutable::Private::FSkeletalMeshGeometryId SkeletalMeshGeometryId;
 };
 
 #undef UE_API

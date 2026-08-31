@@ -29,15 +29,6 @@ template class TRenderAssetUpdate<FSkelMeshUpdateContext>;
 
 #define UE_MUTABLE_UPDATE_MESH_REGION		TEXT("Task_Mutable_UpdateMesh")
 
-
-static bool bEnableCPUMorphTargetStreaming = true;
-FAutoConsoleVariableRef CVarMutableEnableCPUMorphTargetStreaming(
-	TEXT("mutable.EnableCPUMorphTargetStreaming"),
-	bEnableCPUMorphTargetStreaming,
-	TEXT("Enable CPU morph targets when mesh streaming is enabled.")
-	TEXT("If true, when streaming meshes the CPU morphs targets will be generated when needed.")
-);
-
 FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(
 	const UCustomizableObjectSkeletalMesh* InMesh,
 	EThreadType CreateResourcesThread,
@@ -72,7 +63,7 @@ void FCustomizableObjectMeshStreamIn::OnUpdateMeshFinished()
 	}
 	else // if IsCancelled
 	{
-		UpdateContext->LODs.Empty();
+		UpdateContext->SkeletalMeshes.Empty();
 	}
 }
 
@@ -172,15 +163,15 @@ namespace impl
 			return;
 		}
 
-		const uint16 ExecutionOptions = UE::Mutable::Private::SkeletalMeshObjectOptionsPack(false, true, LODIndex);
-		UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetMeshTask = UpdateContext->MeshContext->System->GetSkeletalMesh({}, UpdateContext->MeshContext->LiveInstance, UpdateContext->MeshContext->SkeletalMeshGeometryId, ExecutionOptions);
+		const uint16 ExecutionOptions = UE::Mutable::Private::SkeletalMeshOptionsPack(false, LODIndex, 0, 0, 0);
+		UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetMeshTask = UpdateContext->MeshContext->System->GetSkeletalMesh({}, UpdateContext->MeshContext->LiveInstance, UpdateContext->MeshContext->SkeletalMeshAddress, ExecutionOptions);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetSkeletalMesh_Post"), [=]() mutable
 			{
 				const UE::Mutable::Private::FGetSkeletalMeshResult& Result = GetMeshTask.GetResult();
 				check(Result.MutableSkeletalMesh);
 				
-				UpdateContext->LODs[LODIndex] = Result.MutableSkeletalMesh->LODs[LODIndex];
+				UpdateContext->SkeletalMeshes[LODIndex] = Result.MutableSkeletalMesh;
 
 				Task_Mutable_UpdateMesh_Loop(UpdateContext, Task, LODIndex + 1);
 			},
@@ -220,7 +211,7 @@ namespace impl
 			LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 		}
 
-		UpdateContext->LODs.SetNum(UpdateContext->CurrentFirstLODIdx + UpdateContext->AssetLODBias);
+		UpdateContext->SkeletalMeshes.SetNum(UpdateContext->CurrentFirstLODIdx + UpdateContext->AssetLODBias);
 
 		Task_Mutable_UpdateMesh_Loop(UpdateContext, Task, UpdateContext->PendingFirstLODIdx + UpdateContext->AssetLODBias);
 	}
@@ -293,7 +284,14 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 	{
 		const int32 LODIndexAbsolute = LODIndex + Context.AssetLODBias;
 
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLOD> LOD = UpdateContext->LODs[LODIndexAbsolute];
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh = UpdateContext->SkeletalMeshes[LODIndexAbsolute];
+		if (!SkeletalMesh || !SkeletalMesh->LODs.IsValidIndex(LODIndexAbsolute))
+		{
+			Abort();
+			return;
+		}
+
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLOD> LOD = SkeletalMesh->LODs[LODIndexAbsolute];
 
 		if (!LOD || LOD->Meshes.IsEmpty())
 		{
@@ -302,50 +300,56 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 			return;
 		}
 
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Meshes[0];
-
-		if (!MutableMesh || MutableMesh->GetVertexCount() == 0 || MutableMesh->GetSurfaceCount() == 0 || MutableMesh->GetVertexBuffers().IsDescriptor())
+		int32 NumValidMeshSections = 0;
+		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& MutableMesh : LOD->Meshes)
 		{
-			check(false);
+			if (MutableMesh && MutableMesh->GetVertexCount() > 0 && MutableMesh->GetIndexCount() > 0 && MutableMesh->GetSurfaceCount() > 0)
+			{
+				check(MutableMesh->GetSurfaceCount() == 1);
+				check(MutableMesh->GetVertexBuffers().IsDescriptor() == false);
+				++NumValidMeshSections;
+			}
+		}
+
+		if (NumValidMeshSections == 0)
+		{
 			Abort();
 			return;
 		}
 
-
-		const bool bNeedsCPUAccess = Mesh->NeedCPUData(LODIndexAbsolute);
-		const bool bGenerateCPUMorphTargetsIfNeeded = bEnableCPUMorphTargetStreaming;
-		
 		FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
 
-		TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap;
+		TOptional<TConstArrayView<int32>> RenderToMutableMeshIndexMap;
 
-		TArray<int32, TInlineAllocator<16>> RenderToMutableSectionIndexMapStorage;
-		if (LODResource.RenderSections.Num() != MutableMesh->Surfaces.Num())
+		TArray<int32, TInlineAllocator<16>> RenderToMutableMeshIndexMapStorage;
+		if (LODResource.RenderSections.Num() != NumValidMeshSections)
 		{
 			const int32 NumRenderSections = LODResource.RenderSections.Num();
-			RenderToMutableSectionIndexMapStorage.Init(INDEX_NONE, NumRenderSections);
+			RenderToMutableMeshIndexMapStorage.Init(INDEX_NONE, NumRenderSections);
 			
 			TArray<uint32>& SurfaceIDs = UpdateContext->MeshContext->SurfaceIDs[LODIndexAbsolute];
-
 			check(SurfaceIDs.Num() == NumRenderSections);
+
 			for (int32 SectionIndex = 0; SectionIndex < NumRenderSections; ++SectionIndex)
 			{
 				const int32 SurfaceID = SurfaceIDs[SectionIndex];
 				
-				RenderToMutableSectionIndexMapStorage[SectionIndex] = MutableMesh->Surfaces.IndexOfByPredicate(
-				[SurfaceID](const UE::Mutable::Private::FMeshSurface& Surface)
+				RenderToMutableMeshIndexMapStorage[SectionIndex] = LOD->Meshes.IndexOfByPredicate(
+				[SurfaceID](const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& MutableMesh)
 				{
-					return Surface.Id == SurfaceID;
+					return MutableMesh && MutableMesh->GetSurfaceCount() == 1 && MutableMesh->GetSurfaceId(0) == SurfaceID;
 				});
 			}
 
-			RenderToMutableSectionIndexMap.Emplace(RenderToMutableSectionIndexMapStorage);
+			RenderToMutableMeshIndexMap.Emplace(RenderToMutableMeshIndexMapStorage);
 		}
 
-		UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), bNeedsCPUAccess, true);
+		// TODO bIsStreaming
+		constexpr bool bIsStreaming = true;
 
 		bool bLODRenderSectionsModified = false;
-		if (!UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get(), bLODRenderSectionsModified, RenderToMutableSectionIndexMap))
+		const bool bInitSuccess = UE::Mutable::Private::SkeletalMeshConversionUtils::InitSkeletalMeshLODRenderData(*(const_cast<USkeletalMesh*>(Context.Mesh)), *SkeletalMesh, LODIndexAbsolute, bIsStreaming, bLODRenderSectionsModified, RenderToMutableMeshIndexMap);
+		if (!bInitSuccess)
 		{
 			Abort();
 			return;
@@ -360,17 +364,10 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 		// Notify even if this request modified nothing: a previous request may have modified these sections and been
 		// cancelled before its notification reached the primitives.
 		bOutMarkRenderStateDirty |= UpdateContext->MeshContext->HasPendingRenderStateDirtyLODs();
-
-		UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableSkinWeightProfilesBuffers(LODResource, *const_cast<UCustomizableObjectSkeletalMesh*>(Mesh), LODIndexAbsolute, MutableMesh.Get());
-		UE::Mutable::Private::SkeletalMeshConversionUtils::MorphTargetVertexInfoBuffers(LODResource, *Mesh, *MutableMesh.Get(), LODIndexAbsolute, bGenerateCPUMorphTargetsIfNeeded, RenderToMutableSectionIndexMap);
-		UE::Mutable::Private::SkeletalMeshConversionUtils::ClothVertexBuffers(LODResource, *MutableMesh.Get(), RenderToMutableSectionIndexMap);
-		
-		UE::Mutable::Private::SkeletalMeshConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
-
 	}
 
 	// Clear MeshUpdate data
-	UpdateContext->LODs.Empty();
+	UpdateContext->SkeletalMeshes.Empty();
 }
 
 

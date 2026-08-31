@@ -7879,6 +7879,9 @@ namespace UE::Mutable::Private
 								NewSkeletalMesh->bEnablePerPolyCollision = Args.bEnablePerPolyCollision;
 								NewSkeletalMesh->DefaultUVChannelDensity = Args.DefaultUVChannelDensity;
 
+								// Temp: Required for LOD stream in requests
+								NewSkeletalMesh->SkeletalMeshAddress = Args.SkeletalMesh;
+
 								{
 									MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
 

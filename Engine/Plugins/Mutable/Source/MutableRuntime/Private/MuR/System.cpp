@@ -539,28 +539,12 @@ namespace UE::Mutable::Private
 	}	
 	
 	
-	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId, const uint16 ExecutionOptions)
+	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS RootAddress, uint16 ExecutionOptions)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
 		
-		if (!SkeletalMeshGeometryId)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
-			[]() -> FGetSkeletalMeshResult
-			{
-				FGetSkeletalMeshResult Output;
-				Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
 
-		FOperation::ADDRESS RootAddress = SkeletalMeshGeometryId.GetKey()->Address;
-		
 		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
 		{
@@ -629,6 +613,30 @@ namespace UE::Mutable::Private
 		UE::Tasks::Prerequisites(RunnerTask),
 		UE::Tasks::ETaskPriority::Inherit,
 		UE::Tasks::EExtendedTaskPriority::Inline);
+	}
+
+	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId, const uint16 ExecutionOptions)
+    {
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMeshFromId);
+
+		if (!SkeletalMeshGeometryId)
+		{
+			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
+			[]() -> FGetSkeletalMeshResult
+			{
+				FGetSkeletalMeshResult Output;
+				Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
+				Output.bWasOperationSuccessful = false;
+				return Output;
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+		FOperation::ADDRESS RootAddress = SkeletalMeshGeometryId.GetKey()->Address;
+		return GetSkeletalMesh(Prerequisite, LiveInstance, RootAddress, ExecutionOptions);
 	}
 
 

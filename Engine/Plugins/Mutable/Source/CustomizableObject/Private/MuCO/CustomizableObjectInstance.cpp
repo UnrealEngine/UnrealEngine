@@ -1702,7 +1702,8 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		if (UCustomizableObjectSkeletalMesh* StreamableMesh = Cast<UCustomizableObjectSkeletalMesh>(SkeletalMesh))
 		{
-			StreamableMesh->InitMutableStreamingData(Context, ComponentIndex, Component->FirstLOD, Component->LODCount);
+			check(Component->SkeletalMesh);
+			StreamableMesh->InitMutableStreamingData(Context->LiveInstance, Context->MutableSystem, *Component->SkeletalMesh);
 		}
 	}
 
