@@ -23,7 +23,7 @@ namespace Verse
 struct FOp;
 struct VFailureContext;
 
-struct VTask : VValueObject
+struct AUTORTFM_DISABLE VTask : VValueObject
 	, TIntrusiveTree<VTask>
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VValueObject);
@@ -89,10 +89,10 @@ struct VTask : VValueObject
 	// TODO(SOL-5927): Remove this field when moving away from content scope-based termination.
 	TWriteBarrier<VTaskGroup> TaskGroup;
 
-	AUTORTFM_DISABLE COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
-	AUTORTFM_DISABLE COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);
+	COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
+	COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);
 
-	AUTORTFM_DISABLE static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame = nullptr)
+	static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame = nullptr)
 	{
 		VEmergentType& TaskEmergentType = *EmergentType;
 		uint64 NumIndexedFields = TaskEmergentType.Shape->NumIndexedFields;
@@ -112,19 +112,19 @@ struct VTask : VValueObject
 	 * This is only safe if we are in the process of unwinding the stack, or the stack is already empty.
 	 * Only a top-level task should be terminated. This is not done transactionally and cannot be rolled back.
 	 */
-	AUTORTFM_DISABLE COREUOBJECT_API void Terminate(FAllocationContext Context);
+	COREUOBJECT_API void Terminate(FAllocationContext Context);
 
 	/** Returns the total number of child tasks beneath this task (including children-of-children). */
 	COREUOBJECT_API int64 GetNumChildrenRecursively() const;
 
-	AUTORTFM_DISABLE COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
-	AUTORTFM_DISABLE COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
+	COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
+	COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
 
-	bool Active() const { return Phase < EPhase::CancelStarted && !Result; }
-	bool Completed() const { return !!Result; }
+	AUTORTFM_ENABLE bool Active() const { return Phase < EPhase::CancelStarted && !Result; }
+	AUTORTFM_ENABLE bool Completed() const { return !!Result; }
 
 	// Cancel this task from the context of CurrentTask. If CurrentTask is null, this is fire-and-forget.
-	AUTORTFM_DISABLE COREUOBJECT_API FOpResult Cancel(FRunningContext Context, VTask* CurrentTask);
+	COREUOBJECT_API FOpResult Cancel(FRunningContext Context, VTask* CurrentTask);
 
 	COREUOBJECT_API static FOpResult ActiveImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FOpResult CompletedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
@@ -135,33 +135,33 @@ struct VTask : VValueObject
 	COREUOBJECT_API static FOpResult UninterruptedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FOpResult InterruptedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 
-	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
-	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 
-	AUTORTFM_DISABLE void SetPhaseTransactionally(EPhase NewPhase)
+	void SetPhaseTransactionally(EPhase NewPhase)
 	{
 		AutoRTFM::Assign(Phase, NewPhase);
 	}
 
-	AUTORTFM_DISABLE void SetResumePCTransactionally(FOp* NewResumePC)
+	void SetResumePCTransactionally(FOp* NewResumePC)
 	{
 		AutoRTFM::Assign(ResumePC, NewResumePC);
 	}
 
-	AUTORTFM_DISABLE void SetYieldPCTransactionally(FOp* NewYieldPC)
+	void SetYieldPCTransactionally(FOp* NewYieldPC)
 	{
 		AutoRTFM::Assign(YieldPC, NewYieldPC);
 	}
 
-	AUTORTFM_DISABLE bool RequestCancel(FRunningContext Context);
-	AUTORTFM_DISABLE bool CancelChildren(FRunningContext Context);
+	bool RequestCancel(FRunningContext Context);
+	bool CancelChildren(FRunningContext Context);
 
-	AUTORTFM_DISABLE void Suspend(FAccessContext Context)
+	void Suspend(FAccessContext Context)
 	{
 		AutoRTFM::Assign(bRunning, false);
 	}
 
-	AUTORTFM_DISABLE void Resume(FAccessContext Context)
+	void Resume(FAccessContext Context)
 	{
 		AutoRTFM::Assign(bRunning, true);
 	}
@@ -200,7 +200,7 @@ struct VTask : VValueObject
 
 	template <typename FunctorType>
 		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
-	AUTORTFM_DISABLE void Defer(FAllocationContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func)
+	void Defer(FAllocationContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func)
 	{
 		VTaskNativeHook& NewDefers = VTaskNativeHook::New(Context, Forward<FunctorType>(Func));
 		NewDefers.Next.SetTransactionally(Context, NativeDefers.Get());
@@ -209,7 +209,7 @@ struct VTask : VValueObject
 
 	template <typename FunctorType>
 		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
-	AUTORTFM_DISABLE void DeferOpen(FAllocationContext Context, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Func)
+	void DeferOpen(FAllocationContext Context, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Func)
 	{
 		VTaskNativeHook& NewDefers = VTaskNativeHook::NewOpen(Context, Forward<FunctorType>(Func));
 		NewDefers.Next.SetTransactionally(Context, NativeDefers.Get());
@@ -230,8 +230,8 @@ struct VTask : VValueObject
 		Await(Context, VTaskNativeHook::New(Context, Func));
 	}
 
-	AUTORTFM_DISABLE COREUOBJECT_API void ExecNativeDefer(FAllocationContext);
-	AUTORTFM_DISABLE COREUOBJECT_API void ExecNativeAwaits(FAllocationContext);
+	COREUOBJECT_API void ExecNativeDefer(FAllocationContext);
+	COREUOBJECT_API void ExecNativeAwaits(FAllocationContext);
 
 	struct FCallerSpec
 	{
@@ -239,13 +239,13 @@ struct VTask : VValueObject
 		VFrame* Frame;
 		VRestValue* ReturnSlot;
 	};
-	AUTORTFM_DISABLE COREUOBJECT_API static FCallerSpec MakeFrameForSpawn(FAllocationContext Context);
+	COREUOBJECT_API static FCallerSpec MakeFrameForSpawn(FAllocationContext Context);
 
-	AUTORTFM_DISABLE COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
+	COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
 
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VTask*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
+	static void SerializeLayout(FAllocationContext Context, VTask*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
 	enum class EEndTaskProcedureRegister : uint32
@@ -254,40 +254,40 @@ private:
 		__MAX
 	};
 
-	AUTORTFM_DISABLE COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame);
+	COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame);
 
-	AUTORTFM_DISABLE COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
+	COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
 
-	AUTORTFM_DISABLE COREUOBJECT_API void TerminateRecursively(FAllocationContext Context);
+	COREUOBJECT_API void TerminateRecursively(FAllocationContext Context);
 };
 
 // A counting semaphore with room for a single waiting task. Used for structured concurrency.
-struct VSemaphore : VCell
+struct AUTORTFM_DISABLE VSemaphore : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	TWriteBarrier<VTask> Await;
 
-	AUTORTFM_DISABLE static VSemaphore& New(FAllocationContext Context)
+	static VSemaphore& New(FAllocationContext Context)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VSemaphore))) VSemaphore(Context);
 	}
 
-	AUTORTFM_DISABLE int32 IncrementCount(int32 Arg)
+	int32 IncrementCount(int32 Arg)
 	{
 		AutoRTFM::Assign(Count, Count + Arg);
 		return Count;
 	}
 
-	AUTORTFM_DISABLE int32 DecrementCount(int32 Arg)
+	int32 DecrementCount(int32 Arg)
 	{
 		AutoRTFM::Assign(Count, Count - Arg);
 		return Count;
 	}
 
 private:
-	AUTORTFM_DISABLE VSemaphore(FAllocationContext Context)
+	VSemaphore(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}

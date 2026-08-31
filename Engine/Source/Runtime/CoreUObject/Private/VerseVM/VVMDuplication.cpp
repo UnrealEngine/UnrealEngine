@@ -83,6 +83,7 @@ void FDuplicationContext::ReadSerializedCells(FAllocationContext Context, FArchi
 	for (int32 Index : SerializedCellOrder)
 	{
 		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+
 		const FSerializedCell& Entry = SerializedCells[Index];
 		VCell* SerializedCell = Entry.Cell;
 		Ar.Seek(Entry.Offset);
@@ -103,6 +104,8 @@ TArray<int32> FDuplicationContext::TopologicalSortCells()
 	TBitArray<> Visited(false, SerializedCells.Num());
 	for (int32 Index = 0; Index < SerializedCells.Num(); ++Index)
 	{
+		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+
 		GatherCellDependencies(Index, Visited, Order);
 	}
 

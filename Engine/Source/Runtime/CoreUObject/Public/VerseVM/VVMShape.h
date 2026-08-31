@@ -41,7 +41,7 @@ enum class EFieldType : int8
 };
 
 /// Maps fully qualified names to offsets/constants.
-struct VShape : VCell
+struct AUTORTFM_DISABLE VShape : VCell
 {
 	struct VEntry
 	{
@@ -75,9 +75,9 @@ struct VShape : VCell
 		static VEntry VerseProperty(FProperty* InProperty = nullptr) { return {InProperty, EFieldType::FVerseProperty}; }
 		static VEntry Constant(FAccessContext Context, VValue InConstant) { return {Context, InConstant}; }
 
-		AUTORTFM_DISABLE bool operator==(const VEntry& Other) const;
+		bool operator==(const VEntry& Other) const;
 
-		bool IsProperty() const { return Type == EFieldType::FProperty || Type == EFieldType::FPropertyVar || Type == EFieldType::FVerseProperty; }
+		AUTORTFM_ENABLE bool IsProperty() const { return Type == EFieldType::FProperty || Type == EFieldType::FPropertyVar || Type == EFieldType::FVerseProperty; }
 		bool IsAccessor() const;
 		bool IsMethod() const;
 
@@ -89,7 +89,7 @@ struct VShape : VCell
 
 	/// We're providing this in order to be able to lookup into the fields map without having to
 	/// construct a write barrier around the unique string representing the field name each time.
-	struct FFieldsMapKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VUniqueString>, VEntry, /*bInAllowDuplicateKeys*/ false>
+	struct AUTORTFM_ENABLE FFieldsMapKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VUniqueString>, VEntry, /*bInAllowDuplicateKeys*/ false>
 	{
 		static bool Matches(KeyInitType A, KeyInitType B);
 		static bool Matches(KeyInitType A, const VUniqueString& B);
@@ -104,9 +104,9 @@ struct VShape : VCell
 
 	/// Create a new shape. Note that indices for offset-based fields will be discarded and the fields given re-ordered
 	/// indices as part of the new shape created.
-	AUTORTFM_DISABLE COREUOBJECT_API static VShape* New(FAllocationContext Context, FieldsMap&& InFields);
+	COREUOBJECT_API static VShape* New(FAllocationContext Context, FieldsMap&& InFields);
 
-	const VEntry* GetField(const VUniqueString& Name) const;
+	AUTORTFM_ENABLE const VEntry* GetField(const VUniqueString& Name) const;
 	const VEntry& GetField(int32 FieldIndex) const;
 	const int32 GetFieldIndex(VUniqueString& Name) const
 	{
@@ -119,13 +119,13 @@ struct VShape : VCell
 
 	uint64 GetNumFields() const;
 
-	AUTORTFM_DISABLE bool operator==(const VShape& Other) const;
+	bool operator==(const VShape& Other) const;
 
-	AUTORTFM_DISABLE VShape& CopyToMeltedShape(FAllocationContext);
+	VShape& CopyToMeltedShape(FAllocationContext);
 
 	FieldsMap::TIterator CreateFieldsIterator() { return Fields.CreateIterator(); }
 
-	AUTORTFM_DISABLE VShape(FAllocationContext Context, FieldsMap&& InFields);
+	VShape(FAllocationContext Context, FieldsMap&& InFields);
 
 	/// Mapping of the field names to their data in the layout.
 	/// This should not be mutated after initialization; if this needs to be modified, you

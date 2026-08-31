@@ -14,7 +14,6 @@ DEFINE_TRIVIAL_VISIT_REFERENCES(VObject);
 
 FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, VValue Self, FLoadFieldCacheCase* OutCacheCase)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	V_DIE_IF(Field == nullptr);
 
 	const VCppClassInfo& CppClassInfo = *EmergentType.CppClassInfo;

@@ -34,17 +34,17 @@ struct VNativeStruct;
   runtime). Non-native objects can also be turned into native objects at any time (we test this as well using
   `--uobject-probability` in our tests.)
  */
-struct VNativeConstructorWrapper : VCell
+struct AUTORTFM_DISABLE VNativeConstructorWrapper : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
-	AUTORTFM_DISABLE COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct);
-	AUTORTFM_DISABLE COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, UObject* NativeObject);
-	AUTORTFM_DISABLE COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, VShape& Shape, UObject* NativeObject);
+	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct);
+	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, UObject* NativeObject);
+	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, VShape& Shape, UObject* NativeObject);
 
-	AUTORTFM_DISABLE bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
-	AUTORTFM_DISABLE bool CreateField(FAllocationContext Context, VUniqueString& FieldName, FCreateFieldCacheCase* OutCacheCase = nullptr);
+	bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
+	bool CreateField(FAllocationContext Context, VUniqueString& FieldName, FCreateFieldCacheCase* OutCacheCase = nullptr);
 
 	bool IsFieldCreated(uint32 FieldIndex)
 	{
@@ -74,8 +74,8 @@ struct VNativeConstructorWrapper : VCell
 private:
 	friend class FInterpreter;
 
-	AUTORTFM_DISABLE VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct, VShape* Shape, int32 NumFields);
-	AUTORTFM_DISABLE VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, UObject* NativeObject, VShape* Shape, int32 NumFields);
+	VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct, VShape* Shape, int32 NumFields);
+	VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, UObject* NativeObject, VShape* Shape, int32 NumFields);
 
 	/// This should either be a `VNativeStruct`/`UObject` wrapped in a `VValue`.
 	TWriteBarrier<VValue> NativeObject;

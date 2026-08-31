@@ -17,7 +17,7 @@ struct VUniqueString;
 /// Base class for Verse objects that may store fields and associated values for those fields on it.
 /// An object points to an emergent type, which in turn points to a "shape".
 /// A "shape" is a dynamic memory layout of fields and their offsets.
-struct VObject : VHeapValue
+struct AUTORTFM_DISABLE VObject : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 
@@ -40,9 +40,9 @@ struct VObject : VHeapValue
 
 	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
 
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
-	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 
 protected:
 	friend class FInterpreter;
@@ -61,7 +61,7 @@ protected:
 	template <EWriteMode WriteMode>
 	static FOpResult SetField(FAllocationContext Context, const VShape::VEntry& Field, void* Data, VValue Value);
 
-	static size_t DataOffset(const VCppClassInfo& CppClassInfo);
+	AUTORTFM_ENABLE static size_t DataOffset(const VCppClassInfo& CppClassInfo);
 	/*
 	 * Mutable variables store their data as a `VRestValue`.
 	 * It's not an array of `VValue`s because you can potentially load a class member before actually defining it. i.e.
@@ -81,7 +81,7 @@ protected:
 	 * caches for retrieving fields on objects. It also helps reduce memory usage because multiple objects can share
 	 * the same hash table that describes their layouts.
 	 */
-	inline void* GetData(const VCppClassInfo& CppClassInfo) const;
+	AUTORTFM_ENABLE inline void* GetData(const VCppClassInfo& CppClassInfo) const;
 	inline VRestValue* GetFieldData(const VCppClassInfo& CppClassInfo) const;
 };
 

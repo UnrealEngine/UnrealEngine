@@ -13,30 +13,30 @@ namespace Verse
 enum class ECompares : uint8;
 
 /// Specialization of VObject that stores only VValues
-struct VValueObject : VObject
+struct AUTORTFM_DISABLE VValueObject : VObject
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VObject);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	/// Allocate a new object with the given shape, populated with placeholders
-	AUTORTFM_DISABLE static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
+	static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
 	bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
-	AUTORTFM_DISABLE bool CreateField(FAllocationContext Context, VUniqueString& Name, FCreateFieldCacheCase* OutCacheCase = nullptr);
+	bool CreateField(FAllocationContext Context, VUniqueString& Name, FCreateFieldCacheCase* OutCacheCase = nullptr);
 
 protected:
 	friend class FInterpreter;
 
-	AUTORTFM_DISABLE static std::byte* AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields);
+	static std::byte* AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields);
 
-	AUTORTFM_DISABLE VValueObject(FAllocationContext Context, VEmergentType& InEmergentType);
+	VValueObject(FAllocationContext Context, VEmergentType& InEmergentType);
 
-	AUTORTFM_DISABLE ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
-	AUTORTFM_DISABLE uint32 GetTypeHashImpl();
-	AUTORTFM_DISABLE VValue MeltImpl(FAllocationContext Context);
-	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	uint32 GetTypeHashImpl();
+	VValue MeltImpl(FAllocationContext Context);
+	FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
+	static void SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	// This is subtle: structs are instanced by both InstanceSubobjects and StaticDuplicateObject,
 	// but classes are ignored by InstanceSubobjects as they do not have an Outer to be filtered by.

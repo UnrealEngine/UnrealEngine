@@ -34,7 +34,7 @@ struct FDuplicationContext
 
 private:
 	TArray<int32> TopologicalSortCells();
-	void GatherCellDependencies(int32 SerializedIndex, TBitArray<>& Visited, TArray<int32>& OutOrder);
+	AUTORTFM_DISABLE void GatherCellDependencies(int32 SerializedIndex, TBitArray<>& Visited, TArray<int32>& OutOrder);
 
 	struct FDuplicatedCell
 	{
