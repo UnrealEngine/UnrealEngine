@@ -32,6 +32,11 @@ public:
 	TSharedPtr<FUICommandInfo> SculptMode;
 	TSharedPtr<FUICommandInfo> PaintMode;
 
+	// Tool switching
+	TSharedPtr<FUICommandInfo> ExitCurrentTool;
+	TSharedPtr<FUICommandInfo> PreviousTool;
+	TSharedPtr<FUICommandInfo> NextTool;
+
 	// Tools
 	TSharedPtr<FUICommandInfo> NoTool;
 	TSharedPtr<FUICommandInfo> NewLandscape;

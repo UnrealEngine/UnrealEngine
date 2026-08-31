@@ -150,6 +150,10 @@ void FLandscapeEditorCommands::RegisterCommands()
 	UI_COMMAND(DragBrushSize, "Change Brush Size", "Hold this key and then drag to increase or decrease brush size.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(DragBrushFalloff, "Change Brush Falloff", "Hold this key and then drag to increase or decrease brush falloff.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(DragBrushStrength, "Change Brush Strength", "Hold this key and then drag to increase or decrease brush strength.", EUserInterfaceActionType::RadioButton, FInputChord());
+
+	UI_COMMAND(ExitCurrentTool, "Exit Current Tool", "Deselects the currently selected landscape tool.", EUserInterfaceActionType::Button, FInputChord(EKeys::Escape));
+	UI_COMMAND(PreviousTool, "Previous Tool", "Activates the previous landscape tool of the current tool mode.", EUserInterfaceActionType::Button, FInputChord(EKeys::Comma));
+	UI_COMMAND(NextTool, "Next Tool", "Activates the next landscape tool of the current tool mode.", EUserInterfaceActionType::Button, FInputChord(EKeys::Period));
 }
 
 #undef LOCTEXT_NAMESPACE
