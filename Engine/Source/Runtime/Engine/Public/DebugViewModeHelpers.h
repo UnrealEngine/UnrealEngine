@@ -38,6 +38,7 @@ enum EDebugViewShaderMode
 	DVSM_ShadowCasters,				// Visualize shadow casters
 	DVSM_FarShadowCasters,			// Visualize far shadow casters
 	DVSM_StreamingDeficit,			// Visualize asset streaming deficit (texture mips or mesh LODs)
+	DVSM_SampledTextures,			// List the material and textures sampled at the pixel under the screen-center reticle
 	DVSM_MAX
 };
 

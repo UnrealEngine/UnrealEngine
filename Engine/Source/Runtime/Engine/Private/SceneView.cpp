@@ -3418,6 +3418,10 @@ EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 	{
 		return DVSM_StreamingDeficit;
 	}
+	else if (EngineShowFlags.SampledTextures)
+	{
+		return DVSM_SampledTextures;
+	}
 	return DVSM_None;
 }
 

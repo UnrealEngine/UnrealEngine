@@ -59,6 +59,8 @@ const TCHAR* DebugViewShaderModeToString(EDebugViewShaderMode InShaderMode)
 		return TEXT("DVSM_FarShadowCasters");
 	case DVSM_StreamingDeficit:
 		return TEXT("DVSM_StreamingDeficit");
+	case DVSM_SampledTextures:
+		return TEXT("DVSM_SampledTextures");
 	default:
 		return TEXT("DVSM_None");
 	}
@@ -121,6 +123,11 @@ bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform
 	case DVSM_FarShadowCasters:
 	case DVSM_StreamingDeficit:
 		return true;
+
+	case DVSM_SampledTextures:
+		// Does not require editor data so works in client. 
+		// The sampled textures UAV write path lives in the desktop base pass only so not available on mobile.
+		return !IsMobilePlatform(Platform);
 
 	case DVSM_ShadowCasters:
 		return DoesPlatformSupportVirtualShadowMaps(Platform);

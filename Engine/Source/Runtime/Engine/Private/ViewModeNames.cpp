@@ -142,6 +142,11 @@ TArray<FText> FillViewModeDisplayNames()
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_RequiredTextureResolution", "Required Texture Resolution"));
 		}
+		// List the material and textures sampled at the pixel under the screen-center reticle
+		else if (ViewModeIndex == VMI_SampledTextures)
+		{
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_SampledTextures", "Sampled Textures"));
+		}
 		// Visualize Skin Cache
 		else if (ViewModeIndex == VMI_VisualizeGPUSkinCache)
 		{
@@ -298,6 +303,7 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	static FName ShaderComplexityWithQuadOverdrawIcon("EditorViewport.ShaderComplexityWithQuadOverdrawMode");
 	static FName TexStreamAccMaterialTextureScaleIcon("EditorViewport.TexStreamAccMaterialTextureScaleMode");
 	static FName RequiredTextureResolutionIcon("EditorViewport.RequiredTextureResolutionMode");
+	static FName SampledTexturesIcon("EditorViewport.SampledTexturesMode");
 	static FName VisualizeGPUSkinCacheIcon("EditorViewport.VisualizeGPUSkinCacheMode");
 	static FName LWCComplexityIcon("EditorViewport.LWCComplexityMode");
 	static FName PathTracingIcon("EditorViewport.PathTracingMode");
@@ -377,6 +383,9 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 		break;
 	case VMI_RequiredTextureResolution:
 		Icon = RequiredTextureResolutionIcon;
+		break;
+	case VMI_SampledTextures:
+		Icon = SampledTexturesIcon;
 		break;
 	case VMI_PathTracing:
 		Icon = PathTracingIcon;

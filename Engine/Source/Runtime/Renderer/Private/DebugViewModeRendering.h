@@ -38,6 +38,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDebugViewModePassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
 	SHADER_PARAMETER_STRUCT(FDebugViewModeUniformParameters, DebugViewMode)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, QuadOverdraw)
+	// DVSM_SampledTextures: 10-uint record [0]=reverse-Z depth bits (asuint), [1]=MaterialId+1 (0=empty), [2..9]=256-bit sampled-register mask
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWSampledTexturesFeedback)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 #if WITH_DEBUG_VIEW_MODES
@@ -48,7 +50,7 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 /** Compute the worst-case texture streaming deficit across all textures in a material (uncached). */
 int32 ComputeTextureStreamingDeficitForMaterial(const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material, bool bUseWantedMips);
 #endif
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture);
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture, FRDGBufferRef SampledTexturesReadbackBuffer = nullptr);
 
 /** Returns the RT index where the QuadOverdrawUAV will be bound. */
 extern int32 GetQuadOverdrawUAVIndex(EShaderPlatform Platform);
@@ -168,6 +170,7 @@ public:
 	LAYOUT_FIELD(FShaderParameter, SkinCacheDebugColorParameter);
 	LAYOUT_FIELD(FShaderParameter, OutputQuadOverdrawParameter);
 	LAYOUT_FIELD(FShaderParameter, VisualizeModeParameter);
+	LAYOUT_FIELD(FShaderParameter, SamplingMaterialIDParameter);
 	LAYOUT_FIELD(FShaderResourceParameter, QuadBufferUAV);
 };
 

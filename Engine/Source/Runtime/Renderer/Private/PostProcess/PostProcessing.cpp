@@ -2575,6 +2575,15 @@ void AddDebugViewPostProcessingPasses(
 			SceneColor = AddLODColorationLegendPass(GraphBuilder, View, PassInputs);
 			break;
 		}
+		case DVSM_SampledTextures:
+			// When DVSM_SampledTextures is the last pass in the sequence it
+			// owns the view family's render target, and dropping it leaves that target unwritten.
+			if (OverrideOutput.IsValid())
+			{
+				AddDrawTexturePass(GraphBuilder, View, SceneColor, OverrideOutput);
+				SceneColor = OverrideOutput;
+			}
+			break;
 		default:
 			ensure(false);
 			break;

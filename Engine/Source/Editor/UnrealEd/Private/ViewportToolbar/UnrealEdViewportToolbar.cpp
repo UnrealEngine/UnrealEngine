@@ -769,6 +769,7 @@ bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 	case VMI_PrimitiveDistanceAccuracy:
 	case VMI_MaterialTextureScaleAccuracy:
 	case VMI_RequiredTextureResolution:
+	case VMI_SampledTextures:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	case VMI_Lit_Wireframe:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -2372,6 +2373,13 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 								IsViewModeSupported, Section, BaseViewportActions.RequiredTextureResolutionMode, VMI_RequiredTextureResolution
 							);
 						}
+
+						if (AllowDebugViewShaderMode(DVSM_SampledTextures, GMaxRHIShaderPlatform, FeatureLevel))
+						{
+							UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
+								IsViewModeSupported, Section, BaseViewportActions.SampledTexturesMode, VMI_SampledTextures
+							);
+						}
 					}
 				}
 
@@ -2391,7 +2399,8 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 						|| InIsViewModeSupported.Execute(VMI_PrimitiveDistanceAccuracy)
 						|| InIsViewModeSupported.Execute(VMI_MeshUVDensityAccuracy)
 						|| InIsViewModeSupported.Execute(VMI_MaterialTextureScaleAccuracy)
-						|| InIsViewModeSupported.Execute(VMI_RequiredTextureResolution);
+						|| InIsViewModeSupported.Execute(VMI_RequiredTextureResolution)
+						|| InIsViewModeSupported.Execute(VMI_SampledTextures);
 				}
 			};
 
@@ -2408,7 +2417,8 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 					BaseViewportActions.TexStreamAccPrimitiveDistanceMode,
 					BaseViewportActions.TexStreamAccMeshUVDensityMode,
 					BaseViewportActions.TexStreamAccMaterialTextureScaleMode,
-					BaseViewportActions.RequiredTextureResolutionMode
+					BaseViewportActions.RequiredTextureResolutionMode,
+					BaseViewportActions.SampledTexturesMode
 				});
 				
 				Section.AddSubMenu(

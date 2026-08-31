@@ -399,6 +399,8 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, MaterialTextureScaleAccuracy, SFG_Hidden, NSLOCTEX
 SHOWFLAG_FIXED_IN_SHIPPING(0, OutputMaterialTextureScales, SFG_Hidden, NSLOCTEXT("UnrealEd", "OutputMaterialTextureScales", "Output Material Texture Scales"))
 /** Compare the required texture resolution to the actual resolution. */
 SHOWFLAG_FIXED_IN_SHIPPING(0, RequiredTextureResolution, SFG_Hidden, NSLOCTEXT("UnrealEd", "RequiredTextureResolution", "Required Texture Resolution"))
+/** List the material and textures sampled at the pixel under the screen-center reticle (debug view). */
+SHOWFLAG_FIXED_IN_SHIPPING(0, SampledTextures, SFG_Hidden, NSLOCTEXT("UnrealEd", "SampledTextures", "Sampled Textures"))
 /** Compare the required mip level to the resident virtual texture mip level. */
 SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeVirtualTexture, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeVirtualTextureSF", "Virtual Texture Visualization"))
 /** If WidgetComponents should be rendered in the scene */

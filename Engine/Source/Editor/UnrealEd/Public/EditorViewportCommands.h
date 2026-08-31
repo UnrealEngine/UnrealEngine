@@ -114,6 +114,9 @@ public:
 	TSharedPtr< FUICommandInfo > TexStreamAccMaterialTextureScaleAll; // Similar as TexStreamAccMaterialTextureScaleMode, but used in the view mode options menu.
 	TSharedPtr< FUICommandInfo > RequiredTextureResolutionMode;
 
+	/** List the material and textures sampled at the pixel under the screen-center reticle */
+	TSharedPtr< FUICommandInfo > SampledTexturesMode;
+
 	/** Changes the viewport to stationary light overlap mode */
 	TSharedPtr< FUICommandInfo > StationaryLightOverlapMode;
 

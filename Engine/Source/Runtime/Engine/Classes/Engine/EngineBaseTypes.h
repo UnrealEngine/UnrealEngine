@@ -1114,6 +1114,9 @@ enum EViewModeIndex : int
 	/** Visualize Far Shadow Casters */
 	VMI_FarShadowCasters = 49 UMETA(DisplayName = "Far Shadow Casters Visualization"),
 
+	/** List the material and textures sampled at the pixel under the screen-center reticle. */
+	VMI_SampledTextures = 50 UMETA(DisplayName = "Sampled Textures"),
+
 	VMI_Max UMETA(Hidden),
 
 	// VMI_Unknown - The value assigned to VMI_Unknown must be the highest possible of any member of EViewModeIndex, or GetViewModeName might seg-fault

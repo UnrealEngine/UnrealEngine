@@ -51,6 +51,7 @@ bool SViewportToolBar::IsViewModeSupported(EViewModeIndex ViewModeIndex) const
 	case VMI_PrimitiveDistanceAccuracy:
 	case VMI_MaterialTextureScaleAccuracy:
 	case VMI_RequiredTextureResolution:
+	case VMI_SampledTextures:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	case VMI_Lit_Wireframe:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
