@@ -122,10 +122,27 @@ struct FNaniteRayTracingASData
 	UINT32_TYPE AllocationIndex;
 };
 
+struct FNaniteRayTracingResourceData
+{
+	UINT32_TYPE NumBLAS;
+};
+
+// Run of consecutive assembly parts of a single ray tracing instance
+// (produced by NaniteRayTracingBuildInstanceBufferCS and expanded into one TLAS instance per part by NaniteRayTracingAppendAssemblyInstancesCS).
+struct FNaniteRayTracingAssemblyInstanceRun
+{
+	UINT32_TYPE SourceGroupIndex;		// Instance group the source descriptor belongs to.
+	UINT32_TYPE SourceGroupThreadIndex;	// Thread index within that group, needed to undo the run length encoding.
+	UINT32_TYPE BaseBLASIndex;			// First assembly part covered by the run.
+	UINT32_TYPE NumBLAS;				// Number of parts covered. The last run of an instance is partial.
+};
+
 #define NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET 12u
+#define NANITE_RAYTRACING_RESOURCE_NUM_BLAS_OFFSET 0u
 
 #ifdef __cplusplus
 static_assert(offsetof(FNaniteRayTracingASData, AllocationIndex) == NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET, "NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET needs to be updated");
+static_assert(offsetof(FNaniteRayTracingResourceData, NumBLAS) == NANITE_RAYTRACING_RESOURCE_NUM_BLAS_OFFSET, "NANITE_RAYTRACING_RESOURCE_NUM_BLAS_OFFSET needs to be updated");
 #endif // __cplusplus
 
 struct FClusterStreamOutRequest
