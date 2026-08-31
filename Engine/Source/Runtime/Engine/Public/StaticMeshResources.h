@@ -43,6 +43,8 @@
 #include "Interface_CollisionDataProviderCore.h"
 #endif
 
+#include <atomic>
+
 class FDistanceFieldVolumeData;
 class UBodySetup;
 class USimpleConstructionScript;
@@ -654,6 +656,13 @@ struct FStaticMeshVertexFactories
 	struct FSplineMeshVertexFactory* SplineVertexFactory;
 
 	struct FSplineMeshVertexFactory* SplineVertexFactoryOverrideColorVertexBuffer;
+
+	/**
+	 * Initialization can happen from multiple threads. Use a mask to keep track:
+	 * 1 = SplineVertexFactory
+	 * 2 = SplineVertexFactoryOverrideColorVertexBuffer
+	*/
+	std::atomic<uint8> SplineVertexFactoryInitializedMask = 0;
 
 	/**
 	* Initializes a vertex factory for rendering this static mesh

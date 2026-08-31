@@ -1731,7 +1731,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 			// If there are valid sections then copy over data to the RayTracingProxy
 			if (bHasValidSections)
 			{
-				RayTracingLODVertexFactories.Add(FStaticMeshVertexFactories(GMaxRHIFeatureLevel));
+				RayTracingLODVertexFactories.Emplace(GMaxRHIFeatureLevel);
 
 				FStaticMeshRayTracingProxyLOD* RayTracingLOD = new FStaticMeshRayTracingProxyLOD;
 				RayTracingLODs.Add(RayTracingLOD);

@@ -1194,14 +1194,21 @@ void FStaticMeshVertexFactories::ReleaseResources()
 	BeginReleaseResource(&VertexFactory);
 	BeginReleaseResource(&VertexFactoryOverrideColorVertexBuffer);
 
-	if (SplineVertexFactory)
+	// Init is also a render command so prevent reordering.
+	ENQUEUE_RENDER_COMMAND(ReleaseSplineMeshVertexFactories)([this](FRHICommandListBase&)
 	{
-		BeginReleaseResource(SplineVertexFactory);		
-	}
-	if (SplineVertexFactoryOverrideColorVertexBuffer)
-	{
-		BeginReleaseResource(SplineVertexFactoryOverrideColorVertexBuffer);		
-	}
+		for (FSplineMeshVertexFactory** Slot : { &SplineVertexFactory, &SplineVertexFactoryOverrideColorVertexBuffer })
+		{
+			if (*Slot)
+			{
+				(*Slot)->ReleaseResource();
+				delete *Slot;
+				*Slot = nullptr;
+			}
+		}
+
+		SplineVertexFactoryInitializedMask = 0;
+	});
 }
 
 FStaticMeshVertexFactories::~FStaticMeshVertexFactories()

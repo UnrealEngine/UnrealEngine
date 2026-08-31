@@ -363,30 +363,29 @@ static void InitSplineVertexFactory_Internal(FStaticMeshVertexFactories& VertexF
 
 	bool bOverrideColorVertexBuffer = !!InOverrideColorVertexBuffer;
 
-	if ((VertexFactories.SplineVertexFactory && !bOverrideColorVertexBuffer) || (VertexFactories.SplineVertexFactoryOverrideColorVertexBuffer && bOverrideColorVertexBuffer))
+	const uint8 SlotBit = bOverrideColorVertexBuffer ? 2 : 1;
+	if (VertexFactories.SplineVertexFactoryInitializedMask & SlotBit)
 	{
 		// we already have it
 		return;
 	}
 
-	FSplineMeshVertexFactory* VertexFactory = new FSplineMeshVertexFactory(FeatureLevel);
-	if (bOverrideColorVertexBuffer)
-	{
-		VertexFactories.SplineVertexFactoryOverrideColorVertexBuffer = VertexFactory;
-	}
-	else
-	{
-		VertexFactories.SplineVertexFactory = VertexFactory;
-	}
-
-	// Initialize the static mesh's vertex factory.
+	// Serialize as a render command to avoid a race on lazy slot initialization.
+	FSplineMeshVertexFactory** const Slot = bOverrideColorVertexBuffer ? &VertexFactories.SplineVertexFactoryOverrideColorVertexBuffer : &VertexFactories.SplineVertexFactory;
 	ENQUEUE_RENDER_COMMAND(InitSplineMeshVertexFactory)(
-		[VertexFactory, &VertexBuffers, bOverrideColorVertexBuffer, LightMapCoordinateIndex](FRHICommandListBase& RHICmdList)
+		[&VertexFactories, &VertexBuffers, FeatureLevel, bOverrideColorVertexBuffer, Slot, SlotBit, LightMapCoordinateIndex](FRHICommandListBase& RHICmdList)
 		{
-			FLocalVertexFactory::FDataType Data;
-			InitSplineMeshVertexFactoryComponents(VertexBuffers, VertexFactory, LightMapCoordinateIndex, bOverrideColorVertexBuffer, Data);
-			VertexFactory->SetData(RHICmdList, Data);
-			VertexFactory->InitResource(RHICmdList);
+			// Filter out multiple initialization requests.
+			if (*Slot == nullptr)
+			{
+				FSplineMeshVertexFactory* const VertexFactory = new FSplineMeshVertexFactory(FeatureLevel);
+				FLocalVertexFactory::FDataType Data;
+				InitSplineMeshVertexFactoryComponents(VertexBuffers, VertexFactory, LightMapCoordinateIndex, bOverrideColorVertexBuffer, Data);
+				VertexFactory->SetData(RHICmdList, Data);
+				VertexFactory->InitResource(RHICmdList);
+				*Slot = VertexFactory;
+				VertexFactories.SplineVertexFactoryInitializedMask.fetch_or(SlotBit);
+			}
 		});
 }
 
