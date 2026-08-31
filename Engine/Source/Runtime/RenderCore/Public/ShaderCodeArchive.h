@@ -621,7 +621,7 @@ protected:
 		}
 	};
 
-	bool WaitForPreload(FShaderPreloadEntry& ShaderPreloadEntry);
+	bool WaitForPreload(int32 ShaderIndex);
 
 	// Library directory
 	FString LibraryDir;
@@ -637,6 +637,9 @@ protected:
 
 	TArray<FShaderPreloadEntry> ShaderPreloads;
 	FRWLock ShaderPreloadLock;
+
+	// Read completion events of the preloads still in flight, keyed by shader index. Guarded by ShaderPreloadLock.
+	TMap<int32, FGraphEventArray> PendingPreloadReads;
 
 	/** debug visualizer - in Shipping compiles out to an empty struct with no-op functions */
 	FShaderUsageVisualizer DebugVisualizer;

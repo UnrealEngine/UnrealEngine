@@ -1476,6 +1476,8 @@ void FShaderCodeArchive::Teardown()
 		FileCacheHandle = nullptr;
 	}
 
+	PendingPreloadReads.Empty();
+
 	for (int32 ShaderIndex = 0; ShaderIndex < SerializedShaders.GetNumShaders(); ++ShaderIndex)
 	{
 		FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
@@ -1501,6 +1503,7 @@ void FShaderCodeArchive::OnShaderPreloadFinished(int32 ShaderIndex, const IMemor
 	PreloadData->EnsureReadNonBlocking();		// Ensure data is ready before taking the lock
 	{
 		FWriteScopeLock Lock(ShaderPreloadLock);
+		PendingPreloadReads.Remove(ShaderIndex);
 		FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
 		if (!PreloadData->CopyTo(ShaderPreloadEntry.Code, 0, ShaderEntry.Size))
 		{
@@ -1560,6 +1563,13 @@ bool FShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutC
 		IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
 		auto Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
 		ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
+
+		// Keep the task prerequisites so a waiter can wait for the reads and then run the task itself.
+		if (!ReadCompletionEvents.IsEmpty())
+		{
+			PendingPreloadReads.Add(ShaderIndex, MoveTemp(ReadCompletionEvents));
+		}
+
 		Task->Unlock();
 
 		INC_DWORD_STAT_BY(STAT_Shaders_ShaderPreloadMemory, ShaderEntry.Size);
@@ -1617,6 +1627,13 @@ bool FShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray
 			IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
 			auto Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
 			ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
+
+			// Keep the task prerequisites so a waiter can wait for the reads and then run the task itself.
+			if (!ReadCompletionEvents.IsEmpty())
+			{
+				PendingPreloadReads.Add(ShaderIndex, MoveTemp(ReadCompletionEvents));
+			}
+
 			Task->Unlock();
 			OutCompletionEvents.Add(ShaderPreloadEntry.PreloadEvent);
 		}
@@ -1635,14 +1652,21 @@ bool FShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray
 	return true;
 }
 
-bool FShaderCodeArchive::WaitForPreload(FShaderPreloadEntry& ShaderPreloadEntry)
+bool FShaderCodeArchive::WaitForPreload(int32 ShaderIndex)
 {
+	FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
+
 	FGraphEventRef Event;
+	FGraphEventArray ReadCompletionEvents;
 	{
 		FReadScopeLock Lock(ShaderPreloadLock);
 		if(ShaderPreloadEntry.NumRefs > 0u)
 		{
 			Event = ShaderPreloadEntry.PreloadEvent;
+			if (const FGraphEventArray* PendingReads = PendingPreloadReads.Find(ShaderIndex))
+			{
+				ReadCompletionEvents = *PendingReads;
+			}
 		}
 		else
 		{
@@ -1653,6 +1677,15 @@ bool FShaderCodeArchive::WaitForPreload(FShaderPreloadEntry& ShaderPreloadEntry)
 	const bool bNeedToWait = Event && !Event->IsComplete();
 	if (bNeedToWait)
 	{
+		// Wait for the reads before the task. Once every prerequisite of the preload task is complete, the wait below
+		// retracts the task and runs it here. Waiting on the task first cannot retract it, so it would need a task
+		// worker, and the caller of this function may be running on one of those workers itself, which can deadlock
+		// when out of workers.
+		const bool bWaitForReads = !ReadCompletionEvents.IsEmpty();
+		if (bWaitForReads)
+		{
+			FTaskGraphInterface::Get().WaitUntilTasksComplete(ReadCompletionEvents);
+		}
 		FTaskGraphInterface::Get().WaitUntilTaskCompletes(Event);
 	}
 	return bNeedToWait;
@@ -1663,7 +1696,7 @@ void FShaderCodeArchive::ReleasePreloadedShader(int32 ShaderIndex)
 	FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
 	if (!ShaderPreloadEntry.bNeverToBePreloaded)
 	{
-		WaitForPreload(ShaderPreloadEntry);
+		WaitForPreload(ShaderIndex);
 
 		FWriteScopeLock Lock(ShaderPreloadLock);
 
@@ -1708,7 +1741,7 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BlockingShaderLoad);
 		double TimeStarted = FPlatformTime::Seconds();
-		const bool bNeededToWait = WaitForPreload(ShaderPreloadEntry);
+		const bool bNeededToWait = WaitForPreload(Index);
 		if (bNeededToWait)
 		{
 			const double WaitDuration = FPlatformTime::Seconds() - TimeStarted;
