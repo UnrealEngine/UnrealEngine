@@ -95,5 +95,10 @@ namespace UE::ToolsetRegistry
 	{
 		UE::ToolsetRegistry::Internal::CallWithinBlueprintScript(MoveTemp(Func));
 	}
+
+	void FToolCallExceptionHandler::StopCapturing()
+	{
+		ScriptExceptionHandle.Reset();
+	}
 }
 

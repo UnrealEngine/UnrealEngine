@@ -56,6 +56,11 @@ namespace UE::ToolsetRegistry
 		///
 		UE_API void CaptureErrorsIn(TFunction<void()>&& Func);
 
+		/// Unsubscribes from FBlueprintCoreDelegates::OnScriptException, freezing GetException() at
+		/// whatever was captured so far. Call once the call's synchronous portion is done, before any
+		/// async phase begins, so exceptions raised by unrelated code later aren't misattributed to it.
+		UE_API void StopCapturing();
+
 	private:
 		// Track script exceptions raised by UKismetSystemLibrary::RaiseScriptError or
 		// FBlueprintCoreDelegates::ThrowScriptException via FBlueprintCoreDelegates::OnScriptException

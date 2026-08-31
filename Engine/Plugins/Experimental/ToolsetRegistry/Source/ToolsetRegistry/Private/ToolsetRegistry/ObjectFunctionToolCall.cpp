@@ -454,6 +454,12 @@ namespace UE::ToolsetRegistry
 			(FrameMemory + LiveFunction->ReturnValueOffset) : nullptr);
 		LiveFunction->Invoke(LiveInstance, StackFrame, ReturnValueAddress);
 
+		// The synchronous invocation is done; any async phase (a returned UToolCallAsyncResult) starts next.
+		if (ExceptionHandler)
+		{
+			ExceptionHandler->StopCapturing();
+		}
+
 		FProperty* ReturnProperty = LiveFunction->GetReturnProperty();
 
 		auto MaybeToolCallAsyncResult =
