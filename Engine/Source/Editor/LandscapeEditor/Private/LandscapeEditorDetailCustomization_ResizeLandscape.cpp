@@ -315,7 +315,7 @@ TSharedRef<SWidget> FLandscapeEditorDetailCustomization_ResizeLandscape::GetSect
 
 void FLandscapeEditorDetailCustomization_ResizeLandscape::OnChangeSectionSize(TSharedRef<IPropertyHandle> PropertyHandle, int32 NewSize)
 {
-	ensure(PropertyHandle->SetValue(NewSize) == FPropertyAccess::Success);
+	PropertyHandle->SetValue(NewSize);
 }
 
 FText FLandscapeEditorDetailCustomization_ResizeLandscape::GetSectionSize(TSharedRef<IPropertyHandle> PropertyHandle)
@@ -385,7 +385,7 @@ TSharedRef<SWidget> FLandscapeEditorDetailCustomization_ResizeLandscape::GetSect
 
 void FLandscapeEditorDetailCustomization_ResizeLandscape::OnChangeSectionsPerComponent(TSharedRef<IPropertyHandle> PropertyHandle, int32 NewSize)
 {
-	ensure(PropertyHandle->SetValue(NewSize) == FPropertyAccess::Success);
+	PropertyHandle->SetValue(NewSize);
 }
 
 FText FLandscapeEditorDetailCustomization_ResizeLandscape::GetSectionsPerComponent(TSharedRef<IPropertyHandle> PropertyHandle)

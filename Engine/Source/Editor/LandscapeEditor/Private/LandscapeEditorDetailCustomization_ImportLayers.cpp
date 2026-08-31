@@ -342,8 +342,10 @@ FReply FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnLayerFilenam
 	{
 		const FString& Filename = OptionalExportImportPath.GetValue();
 
-		ensure(PropertyHandle_LayerFilename->SetValue(Filename) == FPropertyAccess::Success);
-		LandscapeEdMode->UISettings->LastImportPath = FPaths::GetPath(Filename);
+		if (PropertyHandle_LayerFilename->SetValue(Filename) == FPropertyAccess::Success)
+		{
+			LandscapeEdMode->UISettings->LastImportPath = FPaths::GetPath(Filename);
+		}
 	}
 
 	return FReply::Handled();
@@ -415,12 +417,13 @@ FReply FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerC
 		LayerInfo->SetBlendMethod(GetDefault<ULandscapeSettings>()->GetTargetLayerDefaultBlendMethod(), /*bInModify = */false);
 
 		const UObject* LayerInfoAsUObject = LayerInfo; // HACK: If SetValue took a reference to a const ptr (T* const &) or a non-reference (T*) then this cast wouldn't be necessary
-		ensure(PropertyHandle_LayerInfo->SetValue(LayerInfoAsUObject) == FPropertyAccess::Success);
-
-		// Show in the content browser
-		TArray<UObject*> Objects;
-		Objects.Add(LayerInfo);
-		GEditor->SyncBrowserToObjects(Objects);
+		if (PropertyHandle_LayerInfo->SetValue(LayerInfoAsUObject) == FPropertyAccess::Success)
+		{
+			// Show in the content browser
+			TArray<UObject*> Objects;
+			Objects.Add(LayerInfo);
+			GEditor->SyncBrowserToObjects(Objects);
+		}
 	}
 	
 	return FReply::Handled();
@@ -547,7 +550,7 @@ FText FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerS
 
 void FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerSelectedCheckStateChanged(ECheckBoxState CheckState, TSharedRef<IPropertyHandle> PropertyHandle_Selected)
 {
-	ensure(PropertyHandle_Selected->SetValue(CheckState == ECheckBoxState::Checked, EPropertyValueSetFlags::NotTransactable) == FPropertyAccess::Success);
+	PropertyHandle_Selected->SetValue(CheckState == ECheckBoxState::Checked, EPropertyValueSetFlags::NotTransactable);
 }
 
 #undef LOCTEXT_NAMESPACE
