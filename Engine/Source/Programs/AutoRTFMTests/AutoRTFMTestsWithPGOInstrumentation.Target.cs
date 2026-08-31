@@ -11,5 +11,6 @@ public class AutoRTFMTestsWithPGOInstrumentationTarget : AutoRTFMTestsTarget
 	public AutoRTFMTestsWithPGOInstrumentationTarget(TargetInfo Target) : base(Target)
 	{
 		bPGOProfile = true;
+		AdditionalCompilerArguments += " -Xclang -mllvm -Xclang -vp-counters-per-site=2";
 	}
 }
