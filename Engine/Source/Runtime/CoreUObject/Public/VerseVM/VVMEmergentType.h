@@ -74,7 +74,7 @@ struct VEmergentType final : VCell
 		return Hash;
 	}
 
-	COREUOBJECT_API bool IsFieldCreated(uint32 FieldIndex);
+	AUTORTFM_DISABLE COREUOBJECT_API bool IsFieldCreated(uint32 FieldIndex);
 	AUTORTFM_DISABLE COREUOBJECT_API VEmergentType* MarkFieldAsCreated(FAllocationContext Context, uint32 FieldIndex);
 
 	// Emergent types are not serialized; this also prevents them from being recorded.

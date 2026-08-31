@@ -45,7 +45,7 @@ struct AUTORTFM_DISABLE VInt : VValue
 					 : VHeapInt::FromInt64(Context, Int64))
 	{
 	}
-	AUTORTFM_ENABLE VInt(VHeapInt& N)
+	VInt(VHeapInt& N)
 		: VValue(N.IsInt32()
 					 ? VValue::FromInt32(N.AsInt32())
 					 : VValue(N))

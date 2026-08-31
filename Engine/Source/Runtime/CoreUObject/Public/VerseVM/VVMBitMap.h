@@ -11,7 +11,7 @@ namespace Verse
 
 // Static bit-map that uses VInt as its storage (Bits are 0-indexed)
 // Thus, its max size is currently `VHeapInt::MaxLength`
-struct VBitMap
+struct AUTORTFM_DISABLE VBitMap
 {
 	static const uint32 NumDigitBits = 32;
 
@@ -20,8 +20,8 @@ struct VBitMap
 	// one must call init after default construction before using other functionality otherwise one is likely to crash
 	VBitMap() = default;
 
-	AUTORTFM_DISABLE VBitMap(FAllocationContext Context, uint32 InSize, bool bSet = false) { Init(Context, InSize, bSet); }
-	AUTORTFM_DISABLE VBitMap(FAllocationContext Context, const VBitMap& Other)
+	VBitMap(FAllocationContext Context, uint32 InSize, bool bSet = false) { Init(Context, InSize, bSet); }
+	VBitMap(FAllocationContext Context, const VBitMap& Other)
 	{
 		if (VHeapInt* HeapInt = Other.Storage.Get().DynamicCast<VHeapInt>())
 		{
@@ -33,7 +33,7 @@ struct VBitMap
 		}
 	}
 
-	AUTORTFM_DISABLE void Init(FAllocationContext Context, uint32 InSize, bool bSet = false)
+	void Init(FAllocationContext Context, uint32 InSize, bool bSet = false)
 	{
 		if (InSize < NumDigitBits)
 		{
@@ -61,7 +61,7 @@ struct VBitMap
 		}
 	}
 
-	AUTORTFM_DISABLE bool Equals(FAllocationContext Context, const VBitMap& Other) const
+	bool Equals(FAllocationContext Context, const VBitMap& Other) const
 	{
 		if (!Storage || !Other.Storage)
 		{
@@ -123,7 +123,7 @@ struct VBitMap
 		}
 	}
 
-	AUTORTFM_DISABLE bool IsZero()
+	bool IsZero()
 	{
 		return Storage.Get().IsZero();
 	}
