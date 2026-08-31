@@ -179,8 +179,8 @@ void FDynamicSubmesh::RemapToParentMesh(const FMeshData& InNewSourceMesh)
 
 bool FDynamicSubmesh::GetSubmeshInternalBoundaryEdges(TSet<int>& OutSubmeshInternalBoundaryEdges) const
 {
-	// This function can fail if the submesh boundary edges are also boundary edges in the parent mesh,
-	// or if the submesh modified the boundary edges.
+	// This function can fail if the submesh modified the boundary edges.
+	// todo: only detects submesh modifications that add new boundary vertices (e.g. splits), not edge collapses or triangle deletions
 	bool bAllBoundaryEdgesMapped = true;
 
 	for (int SubmeshEdgeID : Mesh.BoundaryEdgeIndicesItr())
@@ -197,10 +197,12 @@ bool FDynamicSubmesh::GetSubmeshInternalBoundaryEdges(TSet<int>& OutSubmeshInter
 		{
 			OutSubmeshInternalBoundaryEdges.Add(SubmeshEdgeID);
 		}
-		else
+		else if (!VertexExistsInBaseMesh(SubmeshEdgeVIDs.A) || !VertexExistsInBaseMesh(SubmeshEdgeVIDs.B))
 		{
+			// boundary edge with a submesh-created vertex, the returned boundary edges may be missing shared edges
 			bAllBoundaryEdgesMapped = false;
 		}
+		// else: boundary edge of the base mesh itself, don't include in the output set
 	}
 
 	return bAllBoundaryEdgesMapped;
