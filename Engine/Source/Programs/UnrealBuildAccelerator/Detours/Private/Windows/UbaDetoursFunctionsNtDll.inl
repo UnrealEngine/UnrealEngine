@@ -1567,7 +1567,17 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				dh->fileObject->fileInfo = tempFileInfo;
 				dh->fileObject->ownsFileInfo = true;
 				dh->fileObject->deleteOnClose = isDeleteOnClose;
-				tempFileInfo->originalName = _wcsdup(fileName.data);
+
+				// Metadata-only handles do not participate in the mapped-file table.
+				// Reuse an existing content handle's original spelling when available so GetFinalPathNameByHandleW returns a stable final path for the same case-insensitive file identity.
+				const tchar* originalName = fileName.data;
+				SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, mappedFileLock);
+				auto mappedFileIt = g_mappedFileTable.m_lookup.find(fileNameKey);
+				if (mappedFileIt != g_mappedFileTable.m_lookup.end() && mappedFileIt->second.originalName)
+					originalName = mappedFileIt->second.originalName;
+				mappedFileLock.Leave();
+
+				tempFileInfo->originalName = _wcsdup(originalName);
 				tempFileInfo->name = L"GETATTRIBUTES";
 				tempFileInfo->refCount = 1;
 				*hFileHandle = makeDetouredHandle(dh);

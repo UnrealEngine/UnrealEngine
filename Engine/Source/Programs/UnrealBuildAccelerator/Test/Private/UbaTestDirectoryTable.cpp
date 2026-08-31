@@ -85,6 +85,39 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(DirectoryTable, FinalPathCasing)
+	{
+		if (!IsWindows || !CaseInsensitiveFs)
+			return true;
+
+		StringBuffer<> directory(testRootDir);
+		directory.Append(TCV("FinalPathCaseDir"));
+		CHECK_TRUE(CreateDirectoryW(directory.data));
+
+		StringBuffer<> file;
+		CHECK_TRUE(CreateTestFile(file, logger, directory, TCV("CaseSensitiveFinalPath.txt"), TCV("contents")));
+
+		const tchar* firstSlash = TStrchr(file.data + 3, PathSeparator);
+		const tchar* secondSlash = TStrchr(firstSlash + 1, PathSeparator);
+		CHECK_TRUE(firstSlash && secondSlash);
+
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		StringBuffer<> rootDirectory;
+		rootDirectory.Append(file.data, u64(firstSlash - file.data));
+		CHECK_TRUE(holder.RefreshDirectory(rootDirectory.data, true));
+
+		StringBuffer<> requestedPath(file);
+		requestedPath.MakeLower();
+		StringBuffer<> finalPath;
+		holder.m_directoryTable.GetFinalPath(finalPath, requestedPath.data);
+
+		StringBuffer<> canonicalPrefix;
+		canonicalPrefix.Append(requestedPath.data, u64(firstSlash - file.data));
+		canonicalPrefix.Append(firstSlash, u64(secondSlash - firstSlash));
+		CHECK_TRUE(finalPath.StartsWith(canonicalPrefix, false));
+		return true;
+	}
+
 	UBA_TEST(DirectoryTable, OverlayMutationOffsets)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);

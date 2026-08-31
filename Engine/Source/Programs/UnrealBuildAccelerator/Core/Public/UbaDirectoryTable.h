@@ -624,7 +624,18 @@ namespace uba
 		StringKeyHasher hasher;
 		hasher.Update(forHash.data, forHash.count);
 
+		StringKey initialDirectoryKey = ToStringKey(hasher);
+		
 		SCOPED_READ_LOCK(m_lookupLock, lock);
+
+		// Start from the tracked initial directory when it is available. Without this, the first component after the initial path prefix is emitted straight from the caller's spelling instead of from the directory entry.
+		auto initialDirectoryIt = m_lookup.find(initialDirectoryKey);
+		if (initialDirectoryIt != m_lookup.end())
+		{
+			directory = &initialDirectoryIt->second;
+			PopulateDirectory(hasher, *directory);
+		}
+
 		while (true)
 		{
 			const tchar* slash = TStrchr(prevSlash + 1, PathSeparator);
