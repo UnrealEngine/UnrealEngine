@@ -1,0 +1,9 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Logging/LogMacros.h"
+
+// Shared log category for the module. Declared here (with #pragma once) so multiple .cpps can log
+// to it ODR-safely under unity builds. The matching DEFINE_LOG_CATEGORY lives in IrisIADBridgeModule.cpp.
+DECLARE_LOG_CATEGORY_EXTERN(LogIrisIADBridge, Log, All);

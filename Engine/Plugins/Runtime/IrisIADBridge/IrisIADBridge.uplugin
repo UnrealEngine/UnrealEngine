@@ -1,0 +1,19 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Iris IAD Bridge",
+	"Description": "Implements the IrisCore async-load extension point to install on-demand content before Iris loads a replicated package. Keeps all IoStore/on-demand knowledge out of IrisCore.",
+	"Category": "Networking",
+	"CreatedBy": "Epic Games, Inc.",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Modules": [
+		{
+			"Name": "IrisIADBridge",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
