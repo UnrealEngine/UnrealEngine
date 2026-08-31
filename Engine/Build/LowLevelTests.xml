@@ -336,6 +336,7 @@
 							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=x86_64"/>
 							<Property Name="Generator" Value="Xcode"/>
 							<Property Name="TargetConfigs" Value="Debug+Release"/>
+							<Property Name="CMakeAdditionalArgs" Value="$(CMakeAdditionalArgs) -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"/>
 						</Do>
 						<Do If="'$(Platform)' == 'Linux'">
 							<Property Name="ExtraCMakeArgs" Value="$(ExtraCMakeArgs) -TargetArchitecture=x86_64-unknown-linux-gnu"/>
