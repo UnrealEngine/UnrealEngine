@@ -14,118 +14,116 @@ class IHttpTaskTimerHandle;
 class FHttpRequestCommon : public FHttpRequestImpl
 {
 public:
-	FHttpRequestCommon();
-
 	// IHttpBase
-	HTTP_API virtual FString GetURLParameter(const FString& ParameterName) const override;
+	virtual FString GetURLParameter(const FString& ParameterName) const override;
 
 	// IHttpRequest
-	HTTP_API virtual void SetHeader(const FString& HeaderName, const FString& HeaderValue) override;
-	HTTP_API virtual FString GetHeader(const FString& HeaderName) const override;
-	HTTP_API virtual EHttpRequestStatus::Type GetStatus() const override;
-	HTTP_API virtual const FString& GetEffectiveURL() const override;
-	HTTP_API virtual EHttpFailureReason GetFailureReason() const override;
-	HTTP_API virtual void SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy InDelegateThreadPolicy) override;
-	HTTP_API virtual EHttpRequestDelegateThreadPolicy GetDelegateThreadPolicy() const override;
-	HTTP_API virtual FString GetOption(const FName Option) const override;
-	HTTP_API virtual void SetOption(const FName Option, const FString & OptionValue) override;
+	virtual void SetHeader(const FString& HeaderName, const FString& HeaderValue) override;
+	virtual FString GetHeader(const FString& HeaderName) const override;
+	virtual EHttpRequestStatus::Type GetStatus() const override;
+	virtual const FString& GetEffectiveURL() const override;
+	virtual EHttpFailureReason GetFailureReason() const override;
+	virtual void SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy InDelegateThreadPolicy) override;
+	virtual EHttpRequestDelegateThreadPolicy GetDelegateThreadPolicy() const override;
+	virtual FString GetOption(const FName Option) const override;
+	virtual void SetOption(const FName Option, const FString & OptionValue) override;
 
-	HTTP_API virtual void SetTimeout(float InTimeoutSecs) override;
-	HTTP_API virtual void ClearTimeout() override;
-	HTTP_API virtual void ResetTimeoutStatus() override;
-	HTTP_API virtual TOptional<float> GetTimeout() const override;
-	HTTP_API float GetTimeoutOrDefault() const;
+	virtual void SetTimeout(float InTimeoutSecs) override;
+	virtual void ClearTimeout() override;
+	virtual void ResetTimeoutStatus() override;
+	virtual TOptional<float> GetTimeout() const override;
+	float GetTimeoutOrDefault() const;
 
-	HTTP_API virtual void SetActivityTimeout(float InTimeoutSecs) override;
+	virtual void SetActivityTimeout(float InTimeoutSecs) override;
 
-	HTTP_API virtual const FHttpResponsePtr GetResponse() const override;
+	virtual const FHttpResponsePtr GetResponse() const override;
 
 	// Can be called on game thread or http thread depend on the delegate thread policy
 	virtual void FinishRequest() = 0;
 
-	HTTP_API virtual void CancelRequest() override;
+	virtual void CancelRequest() override;
 
-	HTTP_API virtual void Shutdown() override;
+	virtual void Shutdown() override;
 
-	HTTP_API virtual void ProcessRequestUntilComplete() override;
+	virtual void ProcessRequestUntilComplete() override;
 
-	HTTP_API virtual bool SetResponseBodyReceiveStream(TSharedRef<FArchive> Stream) override;
+	virtual bool SetResponseBodyReceiveStream(TSharedRef<FArchive> Stream) override;
 
-	HTTP_API virtual float GetElapsedTime() const override;
+	virtual float GetElapsedTime() const override;
 
 	virtual bool IsThreadedRequestComplete() = 0;
 	virtual bool StartThreadedRequest();
 	virtual void TickThreadedRequest(float DeltaSeconds) = 0;
 
-	HTTP_API void StartWaitingInQueue();
-	HTTP_API double GetTimeStartedWaitingInQueue() const;
+	void StartWaitingInQueue();
+	double GetTimeStartedWaitingInQueue() const;
 
-	HTTP_API virtual void SetURL(const FString& InURL) override;
-	HTTP_API virtual const FString& GetURL() const override;
+	virtual void SetURL(const FString& InURL) override;
+	virtual const FString& GetURL() const override;
 
-	HTTP_API virtual void SetPriority(EHttpRequestPriority InPriority) override;
-	HTTP_API virtual EHttpRequestPriority GetPriority() const override;
+	virtual void SetPriority(EHttpRequestPriority InPriority) override;
+	virtual EHttpRequestPriority GetPriority() const override;
 
-	HTTP_API virtual void ClearInCaseOfRetry();
+	virtual void ClearInCaseOfRetry();
 
-	HTTP_API void SetStatus(EHttpRequestStatus::Type InCompletionStatus);
-	HTTP_API void SetFailureReason(EHttpFailureReason InFailureReason);
+	void SetStatus(EHttpRequestStatus::Type InCompletionStatus);
+	void SetFailureReason(EHttpFailureReason InFailureReason);
 
-	HTTP_API void BuildErrorResponse();
+	void BuildErrorResponse();
 
 protected:
 	/**
 	 * Check if this request is valid or allowed, before actually process the request
 	 */
-	HTTP_API bool PreProcess();
-	HTTP_API void PostProcess();
-	HTTP_API void PopulateUserAgentHeader();
+	bool PreProcess();
+	void PostProcess();
+	void PopulateUserAgentHeader();
 	virtual bool SetupRequest() = 0;
-	HTTP_API bool PreCheck() const;
+	bool PreCheck() const;
 
 	/**
 	 * Finish the request when it's not in http manager
 	 */
-	HTTP_API void FinishRequestNotInHttpManager();
+	void FinishRequestNotInHttpManager();
 
-	HTTP_API void HandleRequestSucceed();
-	HTTP_API void HandleRequestFailed();
+	void HandleRequestSucceed();
+	void HandleRequestFailed();
 
-	HTTP_API void StartActivityTimeoutTimer();
-	HTTP_API void StartActivityTimeoutTimerBy(double DelayToTrigger);
-	HTTP_API void ResetActivityTimeoutTimer(FStringView Reason);
-	HTTP_API void OnActivityTimeoutTimerTaskTrigger();
-	HTTP_API void StopActivityTimeoutTimer();
-	HTTP_API void StartTotalTimeoutTimer();
-	HTTP_API void StopTotalTimeoutTimer();
-	HTTP_API void OnTotalTimeoutTimerTaskTrigger();
+	void StartActivityTimeoutTimer();
+	void StartActivityTimeoutTimerBy(double DelayToTrigger);
+	void ResetActivityTimeoutTimer(FStringView Reason);
+	void OnActivityTimeoutTimerTaskTrigger();
+	void StopActivityTimeoutTimer();
+	void StartTotalTimeoutTimer();
+	void StopTotalTimeoutTimer();
+	void OnTotalTimeoutTimerTaskTrigger();
 
 	virtual void AbortRequest() = 0;
 
 	virtual void CleanupRequest() = 0;
 
-	HTTP_API void HandleStatusCodeReceived(int32 StatusCode);
-	HTTP_API void TriggerStatusCodeReceivedDelegate(int32 StatusCode);
+	void HandleStatusCodeReceived(int32 StatusCode);
+	void TriggerStatusCodeReceivedDelegate(int32 StatusCode);
 
-	HTTP_API void SetEffectiveURL(const FString& InEffectiveURL);
+	void SetEffectiveURL(const FString& InEffectiveURL);
 
-	HTTP_API bool PassReceivedDataToStream(void* Ptr, int64 Length);
-	HTTP_API void StopPassingReceivedData();
+	bool PassReceivedDataToStream(void* Ptr, int64 Length);
+	void StopPassingReceivedData();
 
-	HTTP_API float GetActivityTimeoutOrDefault() const;
+	float GetActivityTimeoutOrDefault() const;
 
-	HTTP_API bool SetContentAsStreamedFileDefaultImpl(const FString& Filename);
-	HTTP_API bool OpenRequestPayloadDefaultImpl();
-	HTTP_API void CloseRequestPayloadDefaultImpl();
+	bool SetContentAsStreamedFileDefaultImpl(const FString& Filename);
+	bool OpenRequestPayloadDefaultImpl();
+	void CloseRequestPayloadDefaultImpl();
 
-	HTTP_API void LogFailure() const;
-	HTTP_API void LogRequest() const;
-	HTTP_API void LogResponse(const TSharedPtr<FHttpResponseCommon>& InResponse) const;
-	HTTP_API void LogHeaders(const TMap<FString, FString>& Headers, bool bShouldLogAsWarning, bool bIsResponse) const;
-	HTTP_API void LogContent(bool bShouldLogDetails, const IHttpBase& HttpBase, bool bIsResponse) const;
-	HTTP_API bool TriggerMockResponse();
+	void LogFailure() const;
+	void LogRequest() const;
+	void LogResponse(const TSharedPtr<FHttpResponseCommon>& InResponse) const;
+	void LogHeaders(const TMap<FString, FString>& Headers, bool bShouldLogAsWarning, bool bIsResponse) const;
+	void LogContent(bool bShouldLogDetails, const IHttpBase& HttpBase, bool bIsResponse) const;
+	bool TriggerMockResponse();
 
-	HTTP_API void InitResponse();
+	void InitResponse();
 
 	virtual FHttpResponsePtr CreateResponse() = 0;
 	// The function for each impl to make sure when mocking response code, the internal state is valid for finishing request successfully
@@ -159,11 +157,8 @@ protected:
 	/** TODO: Move this feature into CurlHttp */
 	bool bUsePlatformActivityTimeout = true;
 
-	/** Record when this request started */
-	double RequestStartTimeAbsoluteSeconds;
-
 	/** Record when this request will activity timeout */
-	double ActivityTimeoutAt;
+	double ActivityTimeoutAt = 0.0;
 
 	/** Holder the timer handle, if the request get destroyed before triggering the timeout, use this to remove the timer */
 	TSharedPtr<IHttpTaskTimerHandle> TotalTimeoutHttpTaskTimerHandle;

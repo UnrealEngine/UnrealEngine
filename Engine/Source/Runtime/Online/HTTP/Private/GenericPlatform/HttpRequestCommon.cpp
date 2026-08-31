@@ -18,12 +18,6 @@ TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly(
 	ECVF_SaveForNextBoot
 );
 
-FHttpRequestCommon::FHttpRequestCommon()
-	: RequestStartTimeAbsoluteSeconds(FPlatformTime::Seconds())
-	, ActivityTimeoutAt(0.0)
-{
-}
-
 FString FHttpRequestCommon::GetURLParameter(const FString& ParameterName) const
 {
 	FString ReturnValue;
