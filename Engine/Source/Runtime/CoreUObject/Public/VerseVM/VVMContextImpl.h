@@ -524,8 +524,8 @@ struct FContextImpl
 		return nullptr;
 #endif
 	}
-	void RecordCell(VCell* Cell);
-	VPackage* PackageForCell(VCell* Cell);
+	AUTORTFM_DISABLE void RecordCell(VCell* Cell);
+	AUTORTFM_DISABLE VPackage* PackageForCell(VCell* Cell);
 
 	void PushImport(FTopLevelAssetPath Path)
 	{

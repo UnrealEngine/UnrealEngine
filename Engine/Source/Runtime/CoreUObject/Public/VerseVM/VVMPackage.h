@@ -34,7 +34,7 @@ struct FVersionedDigest
 	TArray<FName> DependencyPackageNames;
 };
 
-struct VPackage : VCell
+struct AUTORTFM_DISABLE VPackage : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -42,47 +42,47 @@ struct VPackage : VCell
 	TOptional<FVersionedDigest> DigestVariants[2]; // One for each variant
 
 	VUniqueString& GetName() const { return *Name; }
-	VUniqueString& GetRootPath() const { return *RootPath; }
+	AUTORTFM_ENABLE VUniqueString& GetRootPath() const { return *RootPath; }
 
-	AUTORTFM_DISABLE uint32 NumDefinitions() const { return Definitions.Num(); }
-	AUTORTFM_DISABLE VUniqueString& GetDefinitionName(uint32 Index) const { return Definitions.GetName(Index); }
-	AUTORTFM_DISABLE VValue GetDefinition(uint32 Index) const { return Definitions.GetValue(Index).Follow(); }
-	AUTORTFM_DISABLE void AddDefinition(FAllocationContext Context, VUniqueString& Path, VValue Definition) { Definitions.AddValue(Context, Path, Definition); }
-	AUTORTFM_DISABLE VValue LookupDefinition(FUtf8StringView Path) const { return Definitions.Lookup(Path); }
+	uint32 NumDefinitions() const { return Definitions.Num(); }
+	VUniqueString& GetDefinitionName(uint32 Index) const { return Definitions.GetName(Index); }
+	VValue GetDefinition(uint32 Index) const { return Definitions.GetValue(Index).Follow(); }
+	void AddDefinition(FAllocationContext Context, VUniqueString& Path, VValue Definition) { Definitions.AddValue(Context, Path, Definition); }
+	VValue LookupDefinition(FUtf8StringView Path) const { return Definitions.Lookup(Path); }
 	template <typename CellType>
-	AUTORTFM_DISABLE CellType* LookupDefinition(FUtf8StringView Path) const { return Definitions.LookupCell<CellType>(Path); }
+	CellType* LookupDefinition(FUtf8StringView Path) const { return Definitions.LookupCell<CellType>(Path); }
 
-	AUTORTFM_DISABLE COREUOBJECT_API void NotifyUsedTupleType(FAllocationContext Context, VTupleType* TupleType);
+	COREUOBJECT_API void NotifyUsedTupleType(FAllocationContext Context, VTupleType* TupleType);
 	template <typename FunctorType> // FunctorType is (VTupleType*) -> void
 	void ForEachUsedTupleType(FunctorType&& Functor);
 
-	AUTORTFM_DISABLE COREUOBJECT_API void NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWithImport);
+	COREUOBJECT_API void NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWithImport);
 	template <typename FunctorType> // FunctorType is (VNamedType*) -> void
 	void ForEachUsedImport(FunctorType&& Functor);
 
 	COREUOBJECT_API UPackage* GetUPackage() const;
 	COREUOBJECT_API UPackage* GetOrCreateUPackage(FAllocationContext Context);
 	COREUOBJECT_API void AddRedirect(FCoreRedirect&& Redirect);
-	AUTORTFM_DISABLE COREUOBJECT_API void ApplyRedirects();
-	AUTORTFM_DISABLE COREUOBJECT_API void ResetRedirects();
+	COREUOBJECT_API void ApplyRedirects();
+	COREUOBJECT_API void ResetRedirects();
 
-	AUTORTFM_DISABLE COREUOBJECT_API void ResetUETypes();
+	COREUOBJECT_API void ResetUETypes();
 
-	AUTORTFM_DISABLE static VPackage& New(FAllocationContext Context, VUniqueString& Name, VUniqueString& RootPath, uint32 Capacity)
+	static VPackage& New(FAllocationContext Context, VUniqueString& Name, VUniqueString& RootPath, uint32 Capacity)
 	{
 		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, &Name, &RootPath, Capacity);
 	}
 
 	COREUOBJECT_API void RecordCells(FAllocationContext Context);
 
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VPackage*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	static void SerializeLayout(FAllocationContext Context, VPackage*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
 	friend struct VIntrinsics;
 
-	AUTORTFM_DISABLE COREUOBJECT_API VPackage(FAllocationContext Context, VUniqueString* InName, VUniqueString* InRootPath, uint32 Capacity);
-	AUTORTFM_DISABLE ~VPackage();
+	COREUOBJECT_API VPackage(FAllocationContext Context, VUniqueString* InName, VUniqueString* InRootPath, uint32 Capacity);
+	~VPackage();
 
 	TWriteBarrier<VUniqueString> Name;
 	TWriteBarrier<VUniqueString> RootPath;

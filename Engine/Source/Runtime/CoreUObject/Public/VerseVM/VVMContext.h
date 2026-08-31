@@ -566,12 +566,12 @@ struct FAccessContext : FContext
 		return GetImpl()->GetCurrentPackage();
 	}
 
-	void RecordCell(VCell* Cell)
+	AUTORTFM_DISABLE void RecordCell(VCell* Cell)
 	{
 		GetImpl()->RecordCell(Cell);
 	}
 
-	VPackage* PackageForCell(VCell* Cell)
+	AUTORTFM_DISABLE VPackage* PackageForCell(VCell* Cell)
 	{
 		return GetImpl()->PackageForCell(Cell);
 	}

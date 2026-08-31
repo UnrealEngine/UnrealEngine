@@ -1046,6 +1046,8 @@ FArchive& FPackageHarvester::operator<<(FObjectPtr& ObjBase)
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 FArchive& FPackageHarvester::operator<<(Verse::VCell*& Cell)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	if (!Cell)
 	{
 		return *this;

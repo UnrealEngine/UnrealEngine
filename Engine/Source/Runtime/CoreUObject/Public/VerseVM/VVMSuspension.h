@@ -18,7 +18,7 @@ struct VFailureContext;
 struct VProcedure;
 struct VTask;
 
-struct VSuspension : VCell
+struct AUTORTFM_DISABLE VSuspension : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 
@@ -63,7 +63,7 @@ struct FBytecodeSuspensionCaptures
 	FBytecodeSuspensionCaptures& operator=(const FBytecodeSuspensionCaptures&) = delete;
 };
 
-struct VBytecodeSuspension : public VSuspension
+struct AUTORTFM_DISABLE VBytecodeSuspension : public VSuspension
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VSuspension);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -122,7 +122,7 @@ private:
 // This is used when you want to run a callback when a placeholder resolves its value.
 // The Args array is there to capture and mark the VValue arguments that the lambda
 // wants to use.
-struct VLambdaSuspension : public VSuspension
+struct AUTORTFM_DISABLE VLambdaSuspension : public VSuspension
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VSuspension);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;

@@ -12,12 +12,12 @@
 namespace Verse
 {
 
-struct VWeakCellMap : VCell
+struct AUTORTFM_DISABLE VWeakCellMap : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	AUTORTFM_DISABLE static VWeakCellMap& New(FAllocationContext Context)
+	static VWeakCellMap& New(FAllocationContext Context)
 	{
 		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VWeakCellMap))) VWeakCellMap(Context);
 	}
@@ -40,10 +40,10 @@ struct VWeakCellMap : VCell
 	}
 
 private:
-	AUTORTFM_DISABLE COREUOBJECT_API VWeakCellMap(FAllocationContext Context);
-	COREUOBJECT_API ~VWeakCellMap();
+	COREUOBJECT_API VWeakCellMap(FAllocationContext Context);
+	~VWeakCellMap();
 
-	COREUOBJECT_API void ConductCensusImpl();
+	void ConductCensusImpl();
 
 	TMap<VCell*, VCell*> Map;
 };

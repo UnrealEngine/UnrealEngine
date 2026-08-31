@@ -25,10 +25,10 @@ struct VNamedType : VType
 	VArray& GetRelativePath() const { return *RelativePath; }
 	VArray& GetBaseName() const { return *BaseName; }
 
-	void AppendQualifiedName(FUtf8StringBuilderBase& Builder) const;
-	void AppendScopeName(FUtf8StringBuilderBase& Builder) const;
+	AUTORTFM_DISABLE void AppendQualifiedName(FUtf8StringBuilderBase& Builder) const;
+	AUTORTFM_ENABLE void AppendScopeName(FUtf8StringBuilderBase& Builder) const;
 	COREUOBJECT_API void AppendMangledName(FUtf8StringBuilderBase& Builder, UTF8CHAR Separator = UTF8CHAR('-')) const;
-	COREUOBJECT_API FUtf8String GetFullName(); // used by ToJSON
+	AUTORTFM_DISABLE COREUOBJECT_API FUtf8String GetFullName(); // used by ToJSON
 
 	bool HasUEType() const { return !!NativeType; }
 	template <typename FieldType>
@@ -38,7 +38,7 @@ struct VNamedType : VType
 	bool IsImportAsPlaceholder() const { return NativeType.Follow().IsPlaceholder(); }
 	bool IsNativeBound() const { return bNativeBound; }
 
-	void AddRedirect(ECoreRedirectFlags Kind);
+	AUTORTFM_DISABLE void AddRedirect(ECoreRedirectFlags Kind);
 
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
