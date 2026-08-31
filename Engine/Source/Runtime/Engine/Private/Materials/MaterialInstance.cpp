@@ -5069,7 +5069,7 @@ void UMaterialInstance::GetReferencedTexturesAndOverrides(TSet<const UTexture*>&
 	const UMaterialInstance* MaterialInstance = this;
 	while (MaterialInstance)
 	{
-		for (const FTextureParameterValue& TextureParam : TextureParameterValues)
+		for (const FTextureParameterValue& TextureParam : MaterialInstance->TextureParameterValues)
 		{
 			if (TextureParam.ParameterValue)
 			{
