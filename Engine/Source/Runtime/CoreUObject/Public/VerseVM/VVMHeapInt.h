@@ -42,53 +42,53 @@ namespace Verse
 {
 enum class EValueStringFormat;
 
-struct AUTORTFM_DISABLE VHeapInt final : VHeapValue
+struct VHeapInt final : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	using Digit = uint32;
 
-	static VHeapInt& New(FAllocationContext Context, uint32 NumWords)
+	AUTORTFM_DISABLE static VHeapInt& New(FAllocationContext Context, uint32 NumWords)
 	{
 		return *CreateWithLength(Context, NumWords);
 	}
 
-	static VHeapInt& New(FAllocationContext Context, bool Sign, TArrayView<Digit> Digits)
+	AUTORTFM_DISABLE static VHeapInt& New(FAllocationContext Context, bool Sign, TArrayView<Digit> Digits)
 	{
 		return *CreateWithDigits(Context, Sign, Digits);
 	}
 
-	FORCENOINLINE static VHeapInt& FromInt64(FAllocationContext Context, int64 Int64)
+	AUTORTFM_DISABLE FORCENOINLINE static VHeapInt& FromInt64(FAllocationContext Context, int64 Int64)
 	{
 		return *CreateFrom(Context, Int64);
 	}
 
-	AUTORTFM_ENABLE COREUOBJECT_API bool IsInt32() const;
-	AUTORTFM_ENABLE COREUOBJECT_API int32 AsInt32() const;
+	COREUOBJECT_API bool IsInt32() const;
+	COREUOBJECT_API int32 AsInt32() const;
 
-	AUTORTFM_ENABLE COREUOBJECT_API bool IsInt64() const;
-	AUTORTFM_ENABLE COREUOBJECT_API int64 AsInt64() const;
+	COREUOBJECT_API bool IsInt64() const;
+	COREUOBJECT_API int64 AsInt64() const;
 
-	AUTORTFM_ENABLE COREUOBJECT_API VFloat ConvertToFloat() const;
+	COREUOBJECT_API VFloat ConvertToFloat() const;
 
 	COREUOBJECT_API static bool Equals(VHeapInt& X, VHeapInt& Y);
 
-	COREUOBJECT_API static VHeapInt* CreateZero(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* CreateZero(FAllocationContext Context);
 
-	COREUOBJECT_API static VHeapInt* Add(FAllocationContext, VHeapInt& X, VHeapInt& Y);
-	COREUOBJECT_API static VHeapInt* Sub(FAllocationContext, VHeapInt& X, VHeapInt& Y);
-	COREUOBJECT_API static VHeapInt* Multiply(FAllocationContext, VHeapInt& X, VHeapInt& Y);
-	COREUOBJECT_API static VHeapInt* Divide(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool* bOutHasNonZeroRemainder = nullptr);
-	COREUOBJECT_API static VHeapInt* Modulo(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* Add(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* Sub(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* Multiply(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* Divide(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool* bOutHasNonZeroRemainder = nullptr);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* Modulo(FAllocationContext, VHeapInt& X, VHeapInt& Y);
 	// Note, modulo result is always positive, even where `Modulo` would produce a negative result.
-	COREUOBJECT_API static TTuple<VHeapInt*, Digit> DivideModulo(FAllocationContext, VHeapInt&, Digit);
-	COREUOBJECT_API static VHeapInt* UnaryMinus(FAllocationContext, VHeapInt& X);
+	AUTORTFM_DISABLE COREUOBJECT_API static TTuple<VHeapInt*, Digit> DivideModulo(FAllocationContext, VHeapInt&, Digit);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* UnaryMinus(FAllocationContext, VHeapInt& X);
 
-	COREUOBJECT_API static VHeapInt* BitAnd(FAllocationContext, VHeapInt& X, VHeapInt& Y);
-	COREUOBJECT_API static VHeapInt* BitOr(FAllocationContext, VHeapInt& X, VHeapInt& Y);
-	COREUOBJECT_API static VHeapInt* BitXor(FAllocationContext, VHeapInt& X, VHeapInt& Y);
-	COREUOBJECT_API static VHeapInt* BitNot(FAllocationContext, VHeapInt& X);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* BitAnd(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* BitOr(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* BitXor(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* BitNot(FAllocationContext, VHeapInt& X);
 
 	enum class ComparisonResult
 	{
@@ -107,19 +107,19 @@ struct AUTORTFM_DISABLE VHeapInt final : VHeapValue
 	}
 
 	// false means positive, true means negative
-	AUTORTFM_ENABLE bool GetSign() const { return static_cast<bool>(Sign); }
-	AUTORTFM_ENABLE Digit GetDigit(const uint32 Index) const;
-	AUTORTFM_ENABLE unsigned int GetLength() const { return Length; }
+	bool GetSign() const { return static_cast<bool>(Sign); }
+	Digit GetDigit(const uint32 Index) const;
+	unsigned int GetLength() const { return Length; }
 
-	COREUOBJECT_API void AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context);
 	COREUOBJECT_API void AppendHexToString(FUtf8StringBuilderBase& Builder);
 
-	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 
 	static constexpr bool SerializeIdentity = false;
-	static void SerializeLayout(FAllocationContext Context, VHeapInt*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VHeapInt*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	enum class InitializationType
 	{
@@ -128,8 +128,8 @@ struct AUTORTFM_DISABLE VHeapInt final : VHeapValue
 	};
 	void Initialize(InitializationType);
 	void SetDigit(const uint32 Index, Digit Value); // Use only when initializing.
-	static VHeapInt* CreateWithLength(FAllocationContext, uint32 length);
-	static VHeapInt* Copy(FAllocationContext, const VHeapInt& X);
+	AUTORTFM_DISABLE static VHeapInt* CreateWithLength(FAllocationContext, uint32 length);
+	AUTORTFM_DISABLE static VHeapInt* Copy(FAllocationContext, const VHeapInt& X);
 	inline Digit* DataStorage()
 	{
 		return Digits;
@@ -146,20 +146,20 @@ struct AUTORTFM_DISABLE VHeapInt final : VHeapValue
 	static_assert(MaxLengthBits % DigitBits == 0);
 
 private:
-	explicit VHeapInt(FAllocationContext Context, uint32 NumWords)
+	AUTORTFM_DISABLE explicit VHeapInt(FAllocationContext Context, uint32 NumWords)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Length(NumWords)
 	{
 	}
 
-	COREUOBJECT_API static VHeapInt* CreateFrom(FAllocationContext, int64 Value);
-	static VHeapInt* CreateWithDigits(FAllocationContext, bool Sign, TArrayView<Digit> Digits);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* CreateFrom(FAllocationContext, int64 Value);
+	AUTORTFM_DISABLE static VHeapInt* CreateWithDigits(FAllocationContext, bool Sign, TArrayView<Digit> Digits);
 
 	void SetSign(bool NewSign) { Sign = NewSign; }
 
-	VHeapInt* RightTrim(FAllocationContext);
+	AUTORTFM_DISABLE VHeapInt* RightTrim(FAllocationContext);
 
-	static VHeapInt* CreateFromImpl(FAllocationContext, uint64 Value, bool sign);
+	AUTORTFM_DISABLE static VHeapInt* CreateFromImpl(FAllocationContext, uint64 Value, bool sign);
 
 	static constexpr unsigned HalfDigitBits = DigitBits / 2;
 	static constexpr Digit HalfDigitMask = (1ull << HalfDigitBits) - 1;
@@ -174,18 +174,18 @@ private:
 	static Digit DigitSub(Digit A, Digit B, Digit& Borrow);
 	static Digit DigitMul(Digit A, Digit B, Digit& High);
 
-	static VHeapInt* AbsoluteAdd(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool ResultSign);
-	static VHeapInt* AbsoluteSub(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool ResultSign);
+	AUTORTFM_DISABLE static VHeapInt* AbsoluteAdd(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool ResultSign);
+	AUTORTFM_DISABLE static VHeapInt* AbsoluteSub(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool ResultSign);
 
 	template <typename DigitOpType>
-	static VHeapInt* BitwiseOp(FAllocationContext, VHeapInt& X, VHeapInt& Y, DigitOpType Op);
+	AUTORTFM_DISABLE static VHeapInt* BitwiseOp(FAllocationContext, VHeapInt& X, VHeapInt& Y, DigitOpType Op);
 
 	Digit AbsoluteInplaceAdd(const VHeapInt& Summand, uint32 StartIndex);
 	Digit AbsoluteInplaceSub(const VHeapInt& Subtrahend, uint32 StartIndex);
 	void InplaceRightShift(uint32 Shift);
 
-	static bool AbsoluteDivWithDigitDivisor(FAllocationContext Context, const VHeapInt& X, Digit Divisor, VHeapInt** Quotient, Digit& Remainder);
-	static void AbsoluteDivWithHeapIntDivisor(FAllocationContext Context, const VHeapInt& Dividend, const VHeapInt& Divisor, VHeapInt** Quotient, VHeapInt** Remainder, bool* bOutHasNonZeroRemainder = nullptr);
+	AUTORTFM_DISABLE static bool AbsoluteDivWithDigitDivisor(FAllocationContext Context, const VHeapInt& X, Digit Divisor, VHeapInt** Quotient, Digit& Remainder);
+	AUTORTFM_DISABLE static void AbsoluteDivWithHeapIntDivisor(FAllocationContext Context, const VHeapInt& Dividend, const VHeapInt& Divisor, VHeapInt** Quotient, VHeapInt** Remainder, bool* bOutHasNonZeroRemainder = nullptr);
 	inline static Digit DigitDiv(Digit high, Digit low, Digit divisor, Digit& remainder);
 
 	enum class LeftShiftMode
@@ -194,12 +194,12 @@ private:
 		AlwaysAddOneDigit
 	};
 
-	static VHeapInt* AbsoluteLeftShiftAlwaysCopy(FAllocationContext Context, const VHeapInt& X, uint32 Shift, LeftShiftMode Mode);
+	AUTORTFM_DISABLE static VHeapInt* AbsoluteLeftShiftAlwaysCopy(FAllocationContext Context, const VHeapInt& X, uint32 Shift, LeftShiftMode Mode);
 	inline static bool ProductGreaterThan(Digit Factor1, Digit Factor2, Digit High, Digit Low);
 
 	static void InternalMultiplyAdd(const VHeapInt& Source, Digit Factor, Digit Summand, uint32 N, VHeapInt* Result);
 
-	AUTORTFM_ENABLE inline const Digit* DataStorage() const
+	inline const Digit* DataStorage() const
 	{
 		return Digits;
 	}
@@ -221,7 +221,7 @@ inline void VHeapInt::SetDigit(uint32 Index, Digit Value)
 	DataStorage()[Index] = Value;
 }
 
-AUTORTFM_DISABLE inline uint32 GetTypeHash(const VHeapInt& HeapInt)
+inline uint32 GetTypeHash(const VHeapInt& HeapInt)
 {
 	uint32 Result = ::GetTypeHash(HeapInt.GetSign());
 
