@@ -14,6 +14,7 @@
 #include "UObject/UObjectMigrationContext.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
+#include "UObject/RemoteObjectSerializationHelpers.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
@@ -26,6 +27,7 @@
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "AutoRTFM.h"
 #include <atomic>
+#include <type_traits>
 
 int32 GRemoteObjectsMigrateFullHierarchy = 1;
 static FAutoConsoleVariableRef CVarRemoteObjectsMigrateFullHierarchy(
@@ -322,7 +324,11 @@ protected:
 	UObject* RootObject = nullptr;
 	FRemoteObjectData& ObjectData;
 	const FUObjectMigrationContext* MigrationContext = nullptr;
-	TArray<uint8> SerializedBytes;
+
+	// Support for 32 and/or 64 bit writers
+	using FSerializedBytesType = std::conditional_t<std::is_same_v<T, FMemoryWriter64>, TArray64<uint8>, TArray<uint8>>;
+	FSerializedBytesType SerializedBytes;
+
 	FString ArchiveName;
 
 #if UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
@@ -421,7 +427,7 @@ public:
 	}
 
 	/** Grants access to the raw serialized bytes */
-	TArray<uint8>& GetSerializedBytes()
+	FSerializedBytesType& GetSerializedBytes()
 	{
 		return SerializedBytes;
 	}
@@ -486,159 +492,61 @@ public:
 #endif // UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
 };
 
-/**
- * Helper class used to generate remote object data look up tables containing unique FNames and FRemoteObjectIds
- * used when serializing objects that are being migrated to another server.
- * Look up tables are used to minimize the size of data being serialized by storing a list of unique FNames/FRemoteObjectIds
- * and replacing them with a look up table index (uint16) when serializing the object properties.
- */
-class FRemoteObjectTableGenerator
+UObject* FRemoteObjectTableGenerator::GetOuterNoResolve(UObject* Object)
 {
-protected:
+	return UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
+}
 
-	/** Temporary map for quick access to the index of an already stored FName */
-	TMap<FName, FNameIndexType> NameMap;
-	/** Temporary map for quick access to the index of an already stored FRemoteObjectId */
-	TMap<FRemoteObjectId, FNameIndexType> RemoteIdMap;
-	/** Temporary map for quick access to the index of an already stored pathname */
-	TMap<UObject*, FNameIndexType> PathNameMap;
-	/** Reference to FRemoteObjectData's tables where the unique FNames, FRemoteObjectIds and pathnames are stored */
-	FRemoteObjectTables& Tables;
-
-public:
-
-	explicit FRemoteObjectTableGenerator(FRemoteObjectTables& InTables)
-		: Tables(InTables)
-	{
-	}
-
-	void Reserve(int32 NumObjects)
-	{
-		constexpr int32 AvgNamesPerObject = 8;
-		constexpr int32 AvgIdsPerObject = 2;
-		constexpr int32 AvgPathNamesPerObject = 3;
-
-		const int32 NumNames = AvgNamesPerObject * NumObjects;
-		const int32 NumRemoteIds = AvgIdsPerObject * NumObjects;
-		const int32 NumPathNames = AvgPathNamesPerObject * NumObjects;
-
-		NameMap.Reserve(NumNames);
-		RemoteIdMap.Reserve(NumRemoteIds);
-		PathNameMap.Reserve(NumPathNames);
-		Tables.Reserve(NumNames, NumRemoteIds, NumPathNames);
-	}
-
-	FNameIndexType AddNameToNameMap(const FName& Name)
-	{
-		if (!Name.IsNone())
-		{
-			FNameIndexType& NameIndex = NameMap.FindOrAdd(Name, FRemoteObjectTables::InvalidIndex);
-			if (NameIndex == FRemoteObjectTables::InvalidIndex)
-			{
-				NameIndex = IntCastChecked<FNameIndexType>(Tables.AddName(Name));
-				checkf(NameIndex != FRemoteObjectTables::InvalidIndex, TEXT("Invalid Name (%s) index or out of allowed range"), *Name.ToString());
-			}
-			return NameIndex;
-		}
-		return FRemoteObjectTables::InvalidIndex;
-	}
-
-	FNameIndexType AddRemoteIdToIdMap(FRemoteObjectId RemoteId)
-	{
-		if (RemoteId.IsValid())
-		{
-			FNameIndexType& IdIndex = RemoteIdMap.FindOrAdd(RemoteId, FRemoteObjectTables::InvalidIndex);
-			if (IdIndex == FRemoteObjectTables::InvalidIndex)
-			{
-				IdIndex = IntCastChecked<FNameIndexType>(Tables.AddRemoteObjectId(RemoteId));
-				checkf(IdIndex != FRemoteObjectTables::InvalidIndex, TEXT("Invalid Remote Id (%s) index or out of allowed range"), *RemoteId.ToString(ERemoteIdToStringVerbosity::Id));
-			}
-			return IdIndex;
-		}
-		return FRemoteObjectTables::InvalidIndex;
-	}
-
-	FNameIndexType AddPathNameToNameMap(UObject* Object)
-	{
-		FNameIndexType& PathNameIndex = PathNameMap.FindOrAdd(Object, FRemoteObjectTables::InvalidIndex);
-		if (PathNameIndex == FRemoteObjectTables::InvalidIndex)
-		{
-			FPackedRemoteObjectPathName NewPathName;
-
-			// Store individual indices of FNames of every object in this object's outer chain
-			for (UObject* OuterChain = Object; OuterChain; OuterChain = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(OuterChain))
-			{
-				NewPathName.RemoteIds.Add(AddRemoteIdToIdMap(FRemoteObjectId(OuterChain)));
-				NewPathName.Names.Add(AddNameToNameMap(OuterChain->GetFName()));
-			}
-
-			PathNameIndex = Tables.AddPathName(MoveTemp(NewPathName));
-			checkf(PathNameIndex != FRemoteObjectTables::InvalidIndex, TEXT("Invalid pathname (%s) index or out of allowed range"), *GetPathNameSafe(Object));
-		}
-		return PathNameIndex;
-	}
-};
-
-/**
- * Context used by FArchiveRemoteObjectWriter that encapsulates the name table generator and referenced objects set.
- * Also used to create serialized object headers as these also utilize the name table generator.
- */
-struct FRemoteObjectWriterContext
+void FRemoteObjectTableGenerator::Reserve(int32 NumObjects)
 {
-	/** The single generator producing the payload's unique name / id / pathname tables */
-	FRemoteObjectTableGenerator TableGenerator;
-	TSet<UObject*>& ReferencedObjectsSet;
+	constexpr int32 AvgNamesPerObject = 8;
+	constexpr int32 AvgIdsPerObject = 2;
+	constexpr int32 AvgPathNamesPerObject = 3;
 
-	explicit FRemoteObjectWriterContext(FRemoteObjectTables& InTables, TSet<UObject*>& ReferencedObjects)
-		: TableGenerator(InTables)
-		, ReferencedObjectsSet(ReferencedObjects)
+	const int32 NumNames = AvgNamesPerObject * NumObjects;
+	const int32 NumRemoteIds = AvgIdsPerObject * NumObjects;
+	const int32 NumPathNames = AvgPathNamesPerObject * NumObjects;
+
+	NameMap.Reserve(NumNames);
+	RemoteIdMap.Reserve(NumRemoteIds);
+	PathNameMap.Reserve(NumPathNames);
+	Tables.Reserve(NumNames, NumRemoteIds, NumPathNames);
+}
+
+static void PopulateObjectHeader(FRemoteObjectWriterContext& Context, UObject* Object, FRemoteObjectHeader& OutHeader)
+{
+	using namespace UE::RemoteObject;
+	using namespace UE::RemoteObject::Private;
+	using namespace UE::CoreUObject::Private;
+
+	FRemoteObjectId RemoteId = FRemoteObjectId(Object);
+	checkf(RemoteId.CanBeMigrated(), TEXT("Attempted to serialize %s. %ss can't be migrated"), 
+		*RemoteId.ToString(ERemoteIdToStringVerbosity::PathName), *RemoteId.GetServerId().ToString());
+
+	OutHeader.Name = Context.TableGenerator.AddNameToNameMap(Object->GetFName());
+	OutHeader.RemoteId = Context.TableGenerator.AddRemoteIdToIdMap(RemoteId);
+	OutHeader.Class = Object->GetClass();
+	UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
+	OutHeader.Outer = Outer;
+	OutHeader.Archetype = Object->GetArchetype();
+	OutHeader.InternalFlags = (int32)(Object->GetInternalFlags() & EInternalObjectFlags::Garbage);
+}
+
+static void CreatePackedObjectHeaders(FRemoteObjectWriterContext& Context, FRemoteObjectData& OutObjectData, const TArray<FRemoteObjectHeader>& InHeaders)
+{
+	checkf(OutObjectData.SerializedObjectHeaders.Num() == 0, TEXT("Packed object headers already created"));
+
+	for (const FRemoteObjectHeader& Header : InHeaders)
 	{
+		FPackedRemoteObjectHeader& PackedHeader = OutObjectData.SerializedObjectHeaders.Emplace_GetRef();
+		PackedHeader.NameIndex = Header.Name;
+		PackedHeader.IdIndex = Header.RemoteId;
+		PackedHeader.OuterIdIndex = Context.TableGenerator.AddRemoteIdToIdMap(Header.Outer.GetRemoteId());
+		PackedHeader.ClassIndex = Context.TableGenerator.AddPathNameToNameMap(Header.Class);
 	}
+}
 
-	/** Records an object that the caller must tag with RemoteReference once the migration commits.*/
-	void AddReferencedObject(UObject* Object)
-	{
-		UE_AUTORTFM_OPEN
-		{
-			ReferencedObjectsSet.Add(Object);
-		};
-	}
-
-	void PopulateObjectHeader(UObject* Object, FRemoteObjectHeader& OutHeader)
-	{
-		using namespace UE::RemoteObject;
-		using namespace UE::RemoteObject::Private;
-		using namespace UE::CoreUObject::Private;
-
-		FRemoteObjectId RemoteId = FRemoteObjectId(Object);
-		checkf(RemoteId.CanBeMigrated(), TEXT("Attempted to serialize %s. %ss can't be migrated"), 
-			*RemoteId.ToString(ERemoteIdToStringVerbosity::PathName), *RemoteId.GetServerId().ToString());
-
-		OutHeader.Name = TableGenerator.AddNameToNameMap(Object->GetFName());
-		OutHeader.RemoteId = TableGenerator.AddRemoteIdToIdMap(RemoteId);
-		OutHeader.Class = Object->GetClass();
-		UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
-		OutHeader.Outer = Outer;
-		OutHeader.Archetype = Object->GetArchetype();
-		OutHeader.InternalFlags = (int32)(Object->GetInternalFlags() & EInternalObjectFlags::Garbage);
-	}
-
-	void CreatePackedObjectHeaders(FRemoteObjectData& OutObjectData, const TArray<FRemoteObjectHeader>& InHeaders)
-	{
-		checkf(OutObjectData.SerializedObjectHeaders.Num() == 0, TEXT("Packed object headers already created"));
-
-		for (const FRemoteObjectHeader& Header : InHeaders)
-		{
-			FPackedRemoteObjectHeader& PackedHeader = OutObjectData.SerializedObjectHeaders.Emplace_GetRef();
-			PackedHeader.NameIndex = Header.Name;
-			PackedHeader.IdIndex = Header.RemoteId;
-			PackedHeader.OuterIdIndex = TableGenerator.AddRemoteIdToIdMap(Header.Outer.GetRemoteId());
-			PackedHeader.ClassIndex = TableGenerator.AddPathNameToNameMap(Header.Class);
-		}
-	}
-};
-
-class FArchiveRemoteObjectWriter : public TArchiveRemoteObjectBase<FMemoryWriter>
+class FArchiveRemoteObjectWriter : public TArchiveRemoteObjectBase<FMemoryWriter64>
 {
 protected:
 
@@ -691,7 +599,7 @@ public:
 		FRemoteObjectWriterContext& InWriterContext,
 		const FUObjectMigrationContext* InMigrationContext,
 		const TCHAR* ArchiveName = nullptr)
-		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))
+		: TArchiveRemoteObjectBase<FMemoryWriter64>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))
 		, WriterContext(InWriterContext)
 	{
 		SetRootObject(InRootObject);
@@ -752,8 +660,12 @@ public:
 	}
 
 	void SerializeRemoteObject(UObject* Object)
-	{		
+	{
+		WriterContext.SerializedObject = Object;
+		WriterContext.SerializedObjectArchetype = GetArchetypeFromLoader(Object);
 		Object->Serialize(*this);
+		WriterContext.SerializedObject = nullptr;
+		WriterContext.SerializedObjectArchetype = nullptr;
 	}
 };
 
@@ -786,7 +698,7 @@ struct TRemoteObjectArchiveScope
 	}
 };
 
-using FRemoteObjectWriterScope = TRemoteObjectArchiveScope<FMemoryWriter>;
+using FRemoteObjectWriterScope = TRemoteObjectArchiveScope<FMemoryWriter64>;
 using FRemoteObjectReaderScope = TRemoteObjectArchiveScope<FMemoryReader>;
 
 FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
@@ -801,53 +713,63 @@ FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 	return Ar;
 }
 
-class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader>
+static void ResolvePathNames(FRemoteObjectData& InObjectData, TArray<TObjectPtr<UObject>>& OutResolvedObjects)
 {
-	TArray<TObjectPtr<UObject>> ResolvedPathNameObjects;
-	const ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None;
+	using namespace UE::RemoteObject::Handle;
 
-	void ResolvePathNames(FRemoteObjectData& InObjectData, TArray<TObjectPtr<UObject>>& OutResolvedObjects)
+	OutResolvedObjects.Reset(InObjectData.Tables.GetNumPathNames());
+	for (const FPackedRemoteObjectPathName& PathName : InObjectData.Tables.GetPathNames())
 	{
-		using namespace UE::RemoteObject::Handle;
+		FString PackageName(PathName.GetPackageName(InObjectData.Tables).ToString());
+		FStringView RelativePath;
+		FStringView PackageRoot = FPackageName::SplitPackageNameRoot(FStringView(PackageName), &RelativePath, FPackageName::EPathFormatFlags::MountPointSlashes);
 
-		OutResolvedObjects.Reset(InObjectData.Tables.GetNumPathNames());
-		for (const FPackedRemoteObjectPathName& PathName : InObjectData.Tables.GetPathNames())
+		if (FPackageName::MountPointExists(PackageRoot))
 		{
-			FString PackageName(PathName.GetPackageName(InObjectData.Tables).ToString());
-			FStringView RelativePath;
-			FStringView PackageRoot = FPackageName::SplitPackageNameRoot(FStringView(PackageName), &RelativePath, FPackageName::EPathFormatFlags::MountPointSlashes);
+			UObject* Object = PathName.Resolve(InObjectData.Tables);
+			OutResolvedObjects.Add(Object);
+		}
+		else
+		{
+			using namespace UE::RemoteObject::Private;
 
-			if (FPackageName::MountPointExists(PackageRoot))
-			{
-				UObject* Object = PathName.Resolve(InObjectData.Tables);
-				OutResolvedObjects.Add(Object);
-			}
-			else
-			{
-				using namespace UE::RemoteObject::Private;
-
-				// The mount point isn't present locally, so this reference points at an object on a foreign cluster.
-				// Note that at the moment the assumption is that a server id from a foreign cluster does NOT overlap
-				// with any of the server ids from the cluster this server belongs to.
-				// The stub for this reference will be created with the object id of the innermost object from the pathname.
-				const FRemoteObjectId ObjectId = PathName.GetSegmentId(0, InObjectData.Tables);
-				// At this point we do not have any means of verifying if the server id of this reference belongs to an external cluster
-				// so at least sanity check if the server id does not overlap with the local server id.
-				checkf(!ObjectId.IsLocal(), TEXT("Received a reference to an object %s whose outermost package mount point is not present on this server but the object id %s is local"),
-					*PathName.ToString(InObjectData.Tables), *ObjectId.ToString(ERemoteIdToStringVerbosity::Id));
-				// Add a stub and mark it as belonging to an external cluster
-				FRemoteObjectStub* Stub = FindOrAddRemoteObjectStub(ObjectId);
-				Stub->bExternalCluster = true;
-				Stub->Name = PathName.GetSegmentName(0, InObjectData.Tables);
+			// The mount point isn't present locally, so this reference points at an object on a foreign cluster.
+			// Note that at the moment the assumption is that a server id from a foreign cluster does NOT overlap
+			// with any of the server ids from the cluster this server belongs to.
+			// The stub for this reference will be created with the object id of the innermost object from the pathname.
+			const FRemoteObjectId ObjectId = PathName.GetSegmentId(0, InObjectData.Tables);
+			// At this point we do not have any means of verifying if the server id of this reference belongs to an external cluster
+			// so at least sanity check if the server id does not overlap with the local server id.
+			checkf(!ObjectId.IsLocal(), TEXT("Received a reference to an object %s whose outermost package mount point is not present on this server but the object id %s is local"),
+				*PathName.ToString(InObjectData.Tables), *ObjectId.ToString(ERemoteIdToStringVerbosity::Id));
+			// Add a stub and mark it as belonging to an external cluster
+			FRemoteObjectStub* Stub = FindOrAddRemoteObjectStub(ObjectId);
+			Stub->bExternalCluster = true;
+			Stub->Name = PathName.GetSegmentName(0, InObjectData.Tables);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-				// Finally construct a TObjectPtr<> pointing to the remote stub
-				FObjectHandle Handle(Stub);
-				OutResolvedObjects.Add(TObjectPtr<UObject>(FObjectPtr(Handle)));
+			// Finally construct a TObjectPtr<> pointing to the remote stub
+			FObjectHandle Handle(Stub);
+			OutResolvedObjects.Add(TObjectPtr<UObject>(FObjectPtr(Handle)));
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
-			}
 		}
 	}
+}
+
+FRemoteObjectReaderContext::FRemoteObjectReaderContext(FRemoteObjectData& InObjectData)
+	: ObjectData(InObjectData)
+{
+	ResolvePathNames(ObjectData, ResolvedPathNameObjects);
+}
+
+void FRemoteObjectReaderContext::MarkObjectAsRemoteReference(const UObject* Object)
+{
+	UE::RemoteObject::Private::MarkAsRemoteReference(Object);
+}
+
+class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader>
+{
+	FRemoteObjectReaderContext& ReaderContext;
 
 	void ReadObjectReference(FObjectPtr& Value)
 	{
@@ -866,7 +788,7 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 			FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max(); // deliberatly setting to the max value to assert if something goes wrong
 			*this << PathNameIndex;
 
-			TObjectPtr<UObject> Obj = ResolvedPathNameObjects[PathNameIndex];
+			TObjectPtr<UObject> Obj = ReaderContext.GetResolvedPathNameObject(PathNameIndex);
 			if (Obj)
 			{
 				if (Obj.GetResidence() != EResidence::Remote)
@@ -907,16 +829,15 @@ public:
 	 * @param bInAssignedOwnership:  We must take ownership of the objects we deserialize. We could already have ownership of those objects.
 	 * @param InDeserializeFlags:  The flags for how we should treat references during deserialization.
 	 */
-	FArchiveRemoteObjectReader(FRemoteObjectData& InObjectData, const FUObjectMigrationContext* InMigrationContext, ERemoteObjectSerializationFlags InDeserializeFlags, const TCHAR* ArchiveName = nullptr)
-		: TArchiveRemoteObjectBase<FMemoryReader>(InObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectReader"))
-		, DeserializeFlags(InDeserializeFlags)
+	FArchiveRemoteObjectReader(FRemoteObjectReaderContext& InReaderContext, const FUObjectMigrationContext* InMigrationContext, ERemoteObjectSerializationFlags InDeserializeFlags, const TCHAR* ArchiveName = nullptr)
+		: TArchiveRemoteObjectBase<FMemoryReader>(InReaderContext.ObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectReader"))
+		, ReaderContext(InReaderContext)
 	{
-		ResolvePathNames(InObjectData, ResolvedPathNameObjects);
 	}
 
 	UObject* GetResolvedPathNameObject(FNameIndexType PathNameIndex) const
 	{
-		return ResolvedPathNameObjects[PathNameIndex];
+		return ReaderContext.ResolvedPathNameObjects[PathNameIndex];
 	}
 
 	virtual FArchive& operator<<(UObject*& Obj) override
@@ -968,7 +889,9 @@ public:
 
 	void SerializeRemoteObject(UObject* Object)
 	{
+		ReaderContext.SerializedObject = Object;
 		Object->Serialize(*this);
+		ReaderContext.SerializedObject = nullptr;
 	}
 };
 
@@ -1222,27 +1145,28 @@ struct FRemoteObjectDataSizeScope
 	* Copies bytes serialized by FArchiveRemoteObjectWriter to FRemoteObjectData container.
 	* If the entire serialized data size is less than 64K, the copy becomes a move operation.
 	*/
-FORCENOINLINE void CopySerializedBytesToObjectData(FRemoteObjectData& OutObjectData, TArray<uint8>& SerializedBytes)
+FORCENOINLINE void CopySerializedBytesToObjectData(FRemoteObjectData& OutObjectData, TArray64<uint8>& SerializedBytes)
 {
 	OutObjectData.Bytes.Empty();
 
 	constexpr int32 MaxChunkSize = int32(TNumericLimits<uint16>::Max()) - 1;
 	if (SerializedBytes.Num() <= MaxChunkSize)
 	{
-		// Common case: the whole buffer fits in a single chunk, transfer ownership instead of copying
+		// Common case: the whole buffer fits in a single chunk, transfer ownership instead of copying. Narrowing the
+		// container hands over the allocation rather than copying it, because both use the same heap allocator
 		FRemoteObjectBytes& Chunk = OutObjectData.Bytes.AddDefaulted_GetRef();
-		Chunk.Bytes = MoveTemp(SerializedBytes);
+		Chunk.Bytes = TArray<uint8>(MoveTemp(SerializedBytes));
 	}
 	else
 	{
 		const uint8* RawBytes = SerializedBytes.GetData();
-		int32 NumBytes = SerializedBytes.Num();
-		int32 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
-		OutObjectData.Bytes.AddDefaulted(NumChunks);
+		int64 NumBytes = SerializedBytes.Num();
+		int64 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
+		OutObjectData.Bytes.AddDefaulted(IntCastChecked<int32>(NumChunks));
 
 		for (FRemoteObjectBytes& Chunk : OutObjectData.Bytes)
 		{
-			int32 ChunkSize = FMath::Min(NumBytes, MaxChunkSize);
+			int32 ChunkSize = int32(FMath::Min<int64>(NumBytes, MaxChunkSize));
 			if (ChunkSize > 0)
 			{
 				Chunk.Bytes.AddUninitialized(ChunkSize);
@@ -1262,7 +1186,7 @@ void SerializeObjectDataInternal(FRemoteObjectData& OutObjectData, TSet<UObject*
 
 	OutObjectData.MigrationId = UE::RemoteObject::Serialization::Private::GetNextMigrationId();
 
-	FRemoteObjectWriterContext WriterContext(OutObjectData.Tables, OutReferencedObjects);
+	FRemoteObjectWriterContext WriterContext(OutObjectData, OutReferencedObjects);
 	WriterContext.TableGenerator.Reserve(ObjectsToSerialize.Num());
 	OutObjectData.SerializedObjectHeaders.Reserve(ObjectsToSerialize.Num());
 
@@ -1282,9 +1206,9 @@ void SerializeObjectDataInternal(FRemoteObjectData& OutObjectData, TSet<UObject*
 	ObjectHeaders.Reserve(ObjectsToSerialize.Num());
 	for (UObject* ObjectToSerialize : ObjectsToSerialize)
 	{
-		WriterContext.PopulateObjectHeader(ObjectToSerialize, ObjectHeaders.Emplace_GetRef());
+		PopulateObjectHeader(WriterContext, ObjectToSerialize, ObjectHeaders.Emplace_GetRef());
 	}
-	WriterContext.CreatePackedObjectHeaders(OutObjectData, ObjectHeaders);
+	CreatePackedObjectHeaders(WriterContext, OutObjectData, ObjectHeaders);
 
 	{
 		FRemoteObjectWriterScope Scope(Ar, TEXT("ObjectHeaders"));
@@ -1616,7 +1540,8 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeRemoteObjectData);
 
-	FArchiveRemoteObjectReader Ar(ObjectData, MigrationContext, DeserializeFlags);
+	FRemoteObjectReaderContext ReaderContext(ObjectData);
+	FArchiveRemoteObjectReader Ar(ReaderContext, MigrationContext, DeserializeFlags);
 	Ar.SetMigratingRemoteObjects(true);
 	return DeserializeObjectDataInternal(Ar, ObjectData, MigrationContext, OutObjectRemoteIds, OutObjects, DeserializeFlags);
 }
