@@ -80,6 +80,11 @@ void FNetRootObjectAdapter::Configure(const FRootObjectSettings& Settings)
 	ExplicitNetFactoryName = Settings.FactoryName;
 }
 
+void FNetRootObjectAdapter::SetDisableMarkAsGarbage(bool bDisable)
+{
+	bDisableMarkAsGarbage = bDisable;
+}
+
 void FNetRootObjectAdapter::SetAttachedLevel(ULevel* InLevel, ELevelValidation LevelValidation)
 {
 	TWeakObjectPtr<ULevel> NewWeakLevel(InLevel);
@@ -527,6 +532,11 @@ void FNetRootObjectAdapter::FillRootObjectReplicationParams(const UE::Net::FRoot
 		//TODO: Custom filter support
 		//      Spatial filter support
 	}
+}
+
+void FNetRootObjectAdapter::FillInstantiateParams(const RootObjectFactory::FInstantiateContext& Context, RootObjectFactory::FInstantiateParams& OutParams) const
+{
+	OutParams.bDisableMarkAsGarbage = bDisableMarkAsGarbage;
 }
 
 } // end namespace UE::Net

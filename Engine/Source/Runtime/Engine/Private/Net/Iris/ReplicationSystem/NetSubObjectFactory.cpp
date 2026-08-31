@@ -310,7 +310,11 @@ void UNetSubObjectFactory::DetachedFromReplication(const FDetachContext& Context
 	}
 
 	DetachedSubObject->PreDestroyFromReplication();
-	DetachedSubObject->MarkAsGarbage();
+
+	if (Context.bMarkAsGarbageAllowed)
+	{
+		DetachedSubObject->MarkAsGarbage();
+	}
 }
 
 TOptional<UNetObjectFactory::FWorldInfoData> UNetSubObjectFactory::GetWorldInfo(const FWorldInfoContext& Context) const

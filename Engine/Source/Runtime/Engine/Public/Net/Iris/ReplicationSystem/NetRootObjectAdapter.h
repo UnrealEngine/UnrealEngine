@@ -16,6 +16,11 @@ namespace UE::Net
 	struct FRootObjectReplicationParamsContext;
 	struct FRootObjectReplicationParams;
 }
+namespace UE::Net::RootObjectFactory
+{
+	struct FInstantiateContext;
+	struct FInstantiateParams;
+}
 
 namespace UE::Net
 {
@@ -46,7 +51,7 @@ struct FRootObjectSettings
  * The memory overheaded of the variables in this class could be optimized away entirely if your class directly interacted with the Iris API in a similar way to what the adapter does.
  * So for a more optimal solution, it is recommended to look at this class for inspiration and instead add the minimum necessary features you need to your own base class.
  * 
- * Important: The class that wants to be replicate autonomously must immplement a INetRootObjectFactoryExtension either in the class itself or as a standalone class able to retrieve this adapter and call FillRootObjectReplicationParams on it. 
+ * Important: The class that wants to be replicate autonomously must implement a INetRootObjectFactoryExtension either in the class itself or as a standalone class able to retrieve this adapter and call FillRootObjectReplicationParams on it. 
   * 
  * The expectation is then for the class to call at runtime in order:
  * 
@@ -118,6 +123,12 @@ public:
 	 */
 	ENGINE_API void RemoveRelevantWith(const UObject* OtherReplicatedObject);
 
+	/**
+	 * Set whether the object and its subobjects are left alone instead of being marked garbage when they are detached from replication on the client.
+	 * Note: this is not replicated from the authority. The client asks the instance it just created, so set it where both sides run, like the class constructor.
+	 */
+	ENGINE_API void SetDisableMarkAsGarbage(bool bDisable);
+
 	/** The netobject factory to use with this rootobject. By default it will use the UNetRootObjectFactory. */
 	ENGINE_API FName GetNetFactoryName() const;
 
@@ -129,6 +140,11 @@ public:
 	 * @see INetRootObjectFactoryExtension
 	 */
 	ENGINE_API void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const;
+
+	/**
+	 * Optional function that can be used to configure instantiation settings for individual objects.
+	 */
+	ENGINE_API void FillInstantiateParams(const UE::Net::RootObjectFactory::FInstantiateContext& Context, UE::Net::RootObjectFactory::FInstantiateParams& OutParams) const;
 
 	// Status / Config getters
 
@@ -195,6 +211,9 @@ private:
 	bool bIsNotRouted:1 = false;
 	/** When true we automatically stop replication when the object does not have any objects to replicate with anymore. */
 	bool bOnlyReplicateWhenLinked:1 = false;
+
+	/** When true, the root object and all its subobjects are not flagged garbage when they are detached on the client. */
+	bool bDisableMarkAsGarbage:1 = false;
 };
 
 } // end namespace UE::Net

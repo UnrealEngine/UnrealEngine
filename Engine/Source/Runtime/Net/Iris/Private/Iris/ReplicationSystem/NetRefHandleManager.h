@@ -111,7 +111,6 @@ public:
 		uint32 bFlush : 1U = 0;
 		uint32 bIsDependentObject : 1U = 0;
 		uint32 bHasDependentObjects : 1U = 0;
-		uint32 bAllowDestroyInstanceFromRemote : 1U = 0;
 		uint32 bNeedsFullCopyAndQuantize : 1U = 0;
 		uint32 bWantsFullPoll : 1U = 0;
 		uint32 bIsAsyncStopping : 1U = 0;
@@ -127,6 +126,9 @@ public:
 
 		/** When set the object will call NetInit on every subobject before it's own NetInit and any other user callbacks (OnReps, RPCs, etc.) */
 		uint32 bAlwaysNetInitSubObjectsBeforeRoot : 1U = 0; 
+
+		/** When true this prevents this object and any of its subobjects from being marked garbage by the factory when they are detached from replication */
+		uint32 bDisableMarkAsGarbage : 1U = 0;
 
 		/** The factory responsible for instantiating this object */
 		FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;

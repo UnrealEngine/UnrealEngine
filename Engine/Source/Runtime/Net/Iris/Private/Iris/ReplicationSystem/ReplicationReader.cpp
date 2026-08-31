@@ -1443,9 +1443,9 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
 
 		// Cache the creation flags given by the factory
-		ObjectData.bAllowDestroyInstanceFromRemote = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote);
 		bShouldCallSubObjectCreatedFromReplication = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication);
 		ObjectData.bAlwaysNetInitSubObjectsBeforeRoot = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::AlwaysNetInitSubObjectsBeforeRoot);
+		ObjectData.bDisableMarkAsGarbage = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::PreventMarkAsGarbage);
 
 		// Subobjects always inherit the NetInit ordering flag from the root object
 		if (bIsSubObject && RootObjectInternalIndex != InvalidInternalNetRefIndex)

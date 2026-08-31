@@ -38,7 +38,7 @@ IRISCORE_API FString LexToString(EEndReplicationFlags EndReplicationFlags);
 enum class EReplicationBridgeCreateNetRefHandleResultFlags : uint32
 {
 	None = 0U,
-	/** Whether the instance may be destroyed due to the remote peer requesting the object to be destroyed. If not then the object itself must not be destroyed. */
+	/** Deprecated entry. Does not do anything */
 	AllowDestroyInstanceFromRemote = 1U << 0U,
 	/** Set this flag if you created a subobject and want the RootObject to be notified of the subobject's creation. */
 	ShouldCallSubObjectCreatedFromReplication = AllowDestroyInstanceFromRemote << 1U,
@@ -46,6 +46,8 @@ enum class EReplicationBridgeCreateNetRefHandleResultFlags : uint32
 	BindStaticObjectInReferenceCache = ShouldCallSubObjectCreatedFromReplication << 1U,
 	/** Only useful on a root object, this flag ensures that newly instantiated subobjects all have their PostInit callbacks triggered before the root object and before any other user callbacks like OnReps and RPCs */
 	AlwaysNetInitSubObjectsBeforeRoot = BindStaticObjectInReferenceCache << 1U,
+	/** When set, this object and all of its subobjects must not be set garbage by their factories when they are detached on clients. */
+	PreventMarkAsGarbage = AlwaysNetInitSubObjectsBeforeRoot << 1U,
 };
 ENUM_CLASS_FLAGS(EReplicationBridgeCreateNetRefHandleResultFlags);
 

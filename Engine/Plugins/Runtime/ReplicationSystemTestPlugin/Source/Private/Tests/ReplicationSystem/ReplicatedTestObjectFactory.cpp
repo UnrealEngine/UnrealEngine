@@ -23,10 +23,12 @@ FString FReplicationTestCreationHeader::ToString() const
 	{
 		return FString::Printf(TEXT("FReplicationTestCreationHeader (ProtocolId:0x%x)\n\t"
 									"StableName=%s"
-									"bForceFailCreationRemoteInstance=%u"),
+									"bForceFailCreationRemoteInstance=%u"
+									"bDisableMarkAsGarbage=%u"),
 									GetProtocolId(),
 									*ArchetypeOrStableName,
-									bForceFailCreateRemoteInstance);
+									bForceFailCreateRemoteInstance,
+									bDisableMarkAsGarbage);
 	}
 	else
 	{
@@ -39,7 +41,8 @@ FString FReplicationTestCreationHeader::ToString() const
 									"NumConnectionFilteredComponentsToSpawn=%u"
 									"NumObjectReferenceComponentsToSpawn=%u"
 									"bForceFailCreationRemoteInstance=%u"
-									"bAlwaysNetInitSubObjectsBeforeRoot=%u"),
+									"bAlwaysNetInitSubObjectsBeforeRoot=%u"
+									"bDisableMarkAsGarbage=%u"),
 									GetProtocolId(),
 									*ArchetypeOrStableName,
 									*DynamicObjectOuterReference.ToString(),
@@ -49,7 +52,8 @@ FString FReplicationTestCreationHeader::ToString() const
 									NumConnectionFilteredComponentsToSpawn,
 									NumObjectReferenceComponentsToSpawn,
 									bForceFailCreateRemoteInstance,
-									bAlwaysNetInitSubObjectsBeforeRoot);
+									bAlwaysNetInitSubObjectsBeforeRoot,
+									bDisableMarkAsGarbage);
 	}
 }
 
@@ -60,6 +64,7 @@ bool FReplicationTestCreationHeader::Serialize(const FCreationHeaderContext& Con
 	WriteString(&Writer, ArchetypeOrStableName);
 	Writer.WriteBool(bForceFailCreateRemoteInstance);
 	Writer.WriteBool(bAlwaysNetInitSubObjectsBeforeRoot);
+	Writer.WriteBool(bDisableMarkAsGarbage);
 	if (!Writer.WriteBool(bIsStable))
 	{
 		WriteFullNetObjectReference(Context.Serialization, DynamicObjectOuterReference);
@@ -80,6 +85,7 @@ bool FReplicationTestCreationHeader::Deserialize(const FCreationHeaderContext& C
 	ReadString(&Reader, this->ArchetypeOrStableName);
 	this->bForceFailCreateRemoteInstance = Reader.ReadBool();
 	this->bAlwaysNetInitSubObjectsBeforeRoot = Reader.ReadBool();
+	this->bDisableMarkAsGarbage = Reader.ReadBool();
 	this->bIsStable = Reader.ReadBool();
 	if (!this->bIsStable)
 	{
@@ -128,6 +134,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UReplicatedTestObjectFactory::Crea
 		if (const UReplicatedTestObject* ReplicatedTestObject = Cast<UReplicatedTestObject>(Object))
 		{
 			Header->bForceFailCreateRemoteInstance = ReplicatedTestObject->bForceFailToInstantiateOnRemote;
+			Header->bDisableMarkAsGarbage = ReplicatedTestObject->bDisableMarkAsGarbage;
 		}
 
 		return HeaderRef;
@@ -146,6 +153,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UReplicatedTestObjectFactory::Crea
 	if (const UReplicatedTestObject* ReplicatedTestObject = Cast<UReplicatedTestObject>(Object))
 	{
 		Header->bForceFailCreateRemoteInstance = ReplicatedTestObject->bForceFailToInstantiateOnRemote;
+		Header->bDisableMarkAsGarbage = ReplicatedTestObject->bDisableMarkAsGarbage;
 	}
 
 	if (const UTestReplicatedObjectWithCallbackOrder* CallbackOrderObject = Cast<UTestReplicatedObjectWithCallbackOrder>(Object))
@@ -206,6 +214,7 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		{
 			BaseTestObject->bIsSubObject = bIsSubObject;
 			BaseTestObject->ClientOwningBridge = Bridge;
+			BaseTestObject->bDisableMarkAsGarbage = Header->bDisableMarkAsGarbage;
 		}
 
 		FInstantiateResult InstantiateResult;
@@ -214,6 +223,10 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		//TBD: allow for now
 		InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 		InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::BindStaticObjectInReferenceCache;
+		if (Header->bDisableMarkAsGarbage)
+		{
+			InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::PreventMarkAsGarbage;
+		}
 		if (bIsSubObject)
 		{
 			InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication;
@@ -235,6 +248,7 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		{
 			BaseTestObject->bIsSubObject = bIsSubObject;
 			BaseTestObject->ClientOwningBridge = Bridge;
+			BaseTestObject->bDisableMarkAsGarbage = Header->bDisableMarkAsGarbage;
 		}
 	
 		if (UTestReplicatedIrisObject* CreatedTestObject = Cast<UTestReplicatedIrisObject>(CreatedObject))
@@ -260,6 +274,11 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		FInstantiateResult InstantiateResult;
 		InstantiateResult.Instance = CreatedObject;
 		InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
+
+		if (Header->bDisableMarkAsGarbage)
+		{
+			InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::PreventMarkAsGarbage;
+		}
 
 		if (bIsSubObject)
 		{
@@ -309,7 +328,11 @@ void UReplicatedTestObjectFactory::DetachedFromReplication(const FDetachContext&
 		}
 
 		Context.DetachedInstance->PreDestroyFromReplication();
-		Context.DetachedInstance->MarkAsGarbage();
+
+		if (Context.bMarkAsGarbageAllowed)
+		{
+			Context.DetachedInstance->MarkAsGarbage();
+		}
 	}
 }
 

@@ -1436,7 +1436,7 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 
 	// The instance may be null even if the object was still replicating. This mostly happens when the local destroy paths call StopReplication early before waiting on the server to do it.
 	UObject* RootObjectInstance = GetObjectFromReferenceHandle(RootObjectHandle);
-	FNetRefHandleManager::FReplicatedObjectData& RootObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(DetachedInternalIndex);
+	const FNetRefHandleManager::FReplicatedObjectData& RootObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(DetachedInternalIndex);
 
 
 	const UNetObjectFactory::FSubObjectDetachContext SubObjectDetachContext
@@ -1464,6 +1464,7 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 			.DetachedInstance = GetObjectFromReferenceHandle(SubObjectHandle),
 			.DetachedObjectHandle = SubObjectHandle,
 			.Reason = DetachReason,
+			.bMarkAsGarbageAllowed = !RootObjectData.bDisableMarkAsGarbage && !SubObjectData.bDisableMarkAsGarbage,
 		};
 
 		if (OnSubObjectDetached.IsBound())
@@ -1495,6 +1496,7 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 		.DetachedInstance = RootObjectInstance,
 		.DetachedObjectHandle = RootObjectHandle,
 		.Reason = DetachReason,
+		.bMarkAsGarbageAllowed = !RootObjectData.bDisableMarkAsGarbage,
 	};
 
 	RootObjectFactory->DetachedFromReplication(DetachContext, {});
@@ -1545,6 +1547,7 @@ void UObjectReplicationBridge::DetachSubObjectFromRemote(FNetRefHandle DetachedS
 		.DetachedInstance = DetachedSubObjectInstance,
 		.DetachedObjectHandle = DetachedSubObjectHandle,
 		.Reason = DetachReason,
+		.bMarkAsGarbageAllowed = !RootObjectData.bDisableMarkAsGarbage && !DetachedSubObjectData.bDisableMarkAsGarbage,
 	};
 
 	const UNetObjectFactory::FSubObjectDetachContext SubObjectDetachContext

@@ -370,6 +370,9 @@ public:
 
 		/** The context that caused the object to be detached for this client. */
 		UE::Net::EDetachReason Reason = UE::Net::EDetachReason::Stopped;
+
+		/** Does this object allow itself to be set garbage now that it is detached. False when the object or its root object opted out. */
+		bool bMarkAsGarbageAllowed = true;
 	};
 
 	/** Contextual information about the RootObject of a detached subobject. */

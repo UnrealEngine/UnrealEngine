@@ -28,6 +28,9 @@ public:
 	/** Carries UTestReplicatedObjectWithCallbackOrder::bAlwaysNetInitSubObjectsBeforeRoot to the client, where the factory turns it into a creation flag. */
 	bool bAlwaysNetInitSubObjectsBeforeRoot = false;
 
+	/** Carries UReplicatedTestObject::bDisableMarkAsGarbage to the client, where the factory turns it into a creation flag. */
+	bool bDisableMarkAsGarbage = false;
+
 	virtual FString ToString() const override;
 
 	bool Serialize(const FCreationHeaderContext& Context) const;

@@ -45,6 +45,24 @@ public:
 
 } // end namespace UE::Net
 
+namespace UE::Net::RootObjectFactory
+{
+
+/** Provides context on the object that has been instantiated */
+struct FInstantiateContext
+{
+	UObject* Object = nullptr;
+};
+
+/** Instantiation settings a class can configure for individual objects */
+struct FInstantiateParams
+{
+	/** Sets EReplicationBridgeCreateNetRefHandleResultFlags::PreventMarkAsGarbage when true */
+	bool bDisableMarkAsGarbage = false;
+};
+
+} // end namespace UE::Net::RootObjectFactory
+
 
 UINTERFACE(MinimalApi, meta=(CannotImplementInterfaceInBlueprint))
 class UNetRootObjectFactoryExtension : public UInterface
@@ -62,7 +80,14 @@ class INetRootObjectFactoryExtension
 	GENERATED_BODY()
 
 public:
+
 	virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const = 0;
+
+	/**
+	 * Function allowing classes to configure some factory instantiation settings for individual objects.
+	 * Called on the client for the instance the factory just produced, so the settings must come from the class defaults rather than from replicated state.
+	 */
+	virtual void FillInstantiateParams(const UE::Net::RootObjectFactory::FInstantiateContext& Context, UE::Net::RootObjectFactory::FInstantiateParams& OutParams) const {}
 };
 
 /**
@@ -145,6 +170,9 @@ private:
 
 	/** Called when FIrisDynamicConfig broadcasts OnIrisDynamicConfigChange */
 	void OnDynamicConfigChange(const TSet<FString>& ModifiedSections);
+
+	/** Return the factory extension interface of this object */
+	const INetRootObjectFactoryExtension* GetFactoryExtension(const UObject* Object);
 
 protected:
 	// Cached class of INetRootObjectFactoryExtension

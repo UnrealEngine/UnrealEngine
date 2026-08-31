@@ -65,6 +65,12 @@ public:
 
 	// Force the object to be treated as stably named
 	bool bForceStablyNamed = false;
+
+	/**
+	 * Set on the server instance to opt this object out of MarkAsGarbage when it is detached on the client.
+	 * Carried to the client by FReplicationTestCreationHeader, where the factory turns it into EReplicationBridgeCreateNetRefHandleResultFlags::PreventMarkAsGarbage.
+	 */
+	bool bDisableMarkAsGarbage = false;
 };
 
 USTRUCT()

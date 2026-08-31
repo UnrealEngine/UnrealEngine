@@ -72,6 +72,30 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 
 	const FNetRootObjectCreationHeader* RootObjectHeader = static_cast<const FNetRootObjectCreationHeader*>(Header);
 
+	auto OnRootObjectInstantiated = [this](FInstantiateResult& OutResult)
+	{
+		check(OutResult.Instance);
+
+		const INetRootObjectFactoryExtension* Extension = GetFactoryExtension(OutResult.Instance);
+		if (!Extension)
+		{
+			return;
+		}
+
+		const UE::Net::RootObjectFactory::FInstantiateContext Context
+		{
+			.Object = OutResult.Instance,
+		};
+
+		UE::Net::RootObjectFactory::FInstantiateParams Params;
+		Extension->FillInstantiateParams(Context, Params);
+
+		if (Params.bDisableMarkAsGarbage)
+		{
+			EnumAddFlags(OutResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::PreventMarkAsGarbage);
+		}
+	};
+
 	// For stable objects, find the object via its pathname and bind it
 	if (RootObjectHeader->bIsStable)
 	{
@@ -79,19 +103,25 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 
 		if (!RootObjectPtr)
 		{
-			FInstantiateResult InstantiateResult;
+			FInstantiateResult ErrorResult;
 			if (UE_LOG_ACTIVE(LogIris, Error))
 			{
 				const FString RootObjectReferenceStr = Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext);
 				UE_LOGF(LogIris, Error, "%s: Failed to resolve stable reference: %ls . Could not find stable object to bind to.", __FUNCTION__, *RootObjectReferenceStr);
-				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Stable object not found. Reference: %s"), *RootObjectReferenceStr);
+				ErrorResult.FailureDiagnosticMessage = FString::Printf(TEXT("Stable object not found. Reference: %s"), *RootObjectReferenceStr);
 			}
-			return InstantiateResult;
+			return ErrorResult;
 		}
 
 		UE_LOGF(LogIris, Verbose, "%s: Found stable object: %ls with Handle: %ls via: %ls", __FUNCTION__, *GetNameSafe(RootObjectPtr), *Context.Handle.ToString(), *Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext));
 
-		return FInstantiateResult{ .Instance = RootObjectPtr };
+		FInstantiateResult Result 
+		{ 
+			.Instance = RootObjectPtr,
+		};
+
+		OnRootObjectInstantiated(Result);
+		return Result;
 	}
 
 	// For preregistered objects, find the object in the list
@@ -102,18 +132,23 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 		UObject* RegisteredObject = Bridge->GetPreRegisteredObject(Context.Handle);
 		if (!RegisteredObject)
 		{
-			FInstantiateResult InstantiateResult;
+			FInstantiateResult ErrorResult;
 			if (UE_LOG_ACTIVE(LogIris, Error))
 			{
 				UE_LOGF(LogIris, Error, "%s Unable to find pre-registered root object: %ls", __FUNCTION__, *Context.Handle.ToString());
-				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Pre-registered object not found. Handle %s"), *Context.Handle.ToString());
+				ErrorResult.FailureDiagnosticMessage = FString::Printf(TEXT("Pre-registered object not found. Handle %s"), *Context.Handle.ToString());
 			}
-			return InstantiateResult;
+			return ErrorResult;
 		}
 
 		UE_LOGF(LogIris, Verbose, "%s: Found pre-registered object: %ls with Handle: %ls", __FUNCTION__, *GetNameSafe(RegisteredObject), *Context.Handle.ToString());
 
-		return FInstantiateResult{ .Instance = RegisteredObject };
+		FInstantiateResult Result
+		{ 
+			.Instance = RegisteredObject,
+		};
+		OnRootObjectInstantiated(Result);
+		return Result;
 	}
 
 	// For dynamic objects, spawn them from the template
@@ -122,14 +157,14 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 	UObject* Template = Bridge->ResolveObjectReference(RootObjectHeader->Reference, Context.ResolveContext);
 	if (!Template)
 	{
-		FInstantiateResult InstantiateResult;
+		FInstantiateResult ErrorResult;
 		if (UE_LOG_ACTIVE(LogIris, Error))
 		{
 			const FString TemplateReferenceStr = Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext);
 			UE_LOGF(LogIris, Error, "%s Unable to instantiate root object, failed to resolve template: %ls", __FUNCTION__, *TemplateReferenceStr);
-			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic object template not found. TemplateReference: %s"), *TemplateReferenceStr);
+			ErrorResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic object template not found. TemplateReference: %s"), *TemplateReferenceStr);
 		}
-		return InstantiateResult;
+		return ErrorResult;
 	}
 
 	UObject* DynamicRootObject = NewObject<UObject>(GetTransientPackageAsObject(), Template->GetClass(), NAME_None, RF_NoFlags, Template);
@@ -139,9 +174,7 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 		.Instance = DynamicRootObject,
 		.Template = Template, // Force the template to be used as the default init state source. It's possible GetArchetype() will be different then the template
 	};
-
-	// Dynamic objects may be destroyed.
-	Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
+	OnRootObjectInstantiated(Result);
 
 	UE_LOGF(LogIris, Verbose, "%s: Spawned %ls from template: %ls with Handle: %ls", __FUNCTION__, *GetNameSafe(DynamicRootObject), *GetNameSafe(Template), *Context.Handle.ToString());
 			
@@ -171,8 +204,10 @@ void UNetRootObjectFactory::DetachedFromReplication(const FDetachContext& Contex
 	{
 		Context.DetachedInstance->PreDestroyFromReplication();
 
-		//TODO: Some objects will want to opt-out of being MarkAsGarbage to support verse semantics
-		Context.DetachedInstance->MarkAsGarbage();
+		if (Context.bMarkAsGarbageAllowed)
+		{
+			Context.DetachedInstance->MarkAsGarbage();
+		}
 	}
 }
 
@@ -185,20 +220,18 @@ TOptional<UNetObjectFactory::FWorldInfoData> UNetRootObjectFactory::GetWorldInfo
 	return NullOpt;
 }
 
-void UNetRootObjectFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams)
+const INetRootObjectFactoryExtension* UNetRootObjectFactory::GetFactoryExtension(const UObject* Object)
 {
-	using namespace UE::Net;
-
-	INetRootObjectFactoryExtension* FactoryExtension = nullptr;
+	const INetRootObjectFactoryExtension* FactoryExtension = nullptr;
 	bool bSearchLoadedExtensionConfigs = true;
 
 	// If the object itself implements INetRootObjectFactoryExtension we get the replication params from there
-	FactoryExtension = static_cast<INetRootObjectFactoryExtension*>(Context.Object->GetInterfaceAddress(FactoryExtensionInterfaceClass));
+	FactoryExtension = static_cast<const INetRootObjectFactoryExtension*>(Object->GetInterfaceAddress(FactoryExtensionInterfaceClass));
 
 	// Check if the class or a superclass has configured an interface. We're looking for the closest parent or exact class match.
 	if (!FactoryExtension)
 	{
-		const UClass* ObjectClass = Context.Object->GetClass();
+		const UClass* ObjectClass = Object->GetClass();
 		UE_ASSUME(ObjectClass != nullptr);
 		const FTopLevelAssetPath ObjectClassPath = ObjectClass->GetClassPathName();
 
@@ -256,14 +289,23 @@ void UNetRootObjectFactory::FillRootObjectReplicationParams(const UE::Net::FRoot
 		}
 	}
 
+	// It should suffice to ensure once. A single replicated instance of this class would ensure and assuming any testing whatsoever was performed the ensure should have triggered then rather than being hit in a live environment for the first time.
+	ensureMsgf(FactoryExtension, TEXT("Class %s doesn't have an INetRootObjectFactoryExtension associated with it."), ToCStr(Object->GetClass()->GetName()));
+
+	return FactoryExtension;
+}
+
+void UNetRootObjectFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams)
+{
+	using namespace UE::Net;
+
+	const INetRootObjectFactoryExtension* FactoryExtension = GetFactoryExtension(Context.Object);
+
 	if (FactoryExtension)
 	{
 		FactoryExtension->FillRootObjectReplicationParams(Context, OutParams);
 		return;
 	}
-
-	// It should suffice to ensure once. A single replicated instance of this class would ensure and assuming any testing whatsoever was performed the ensure should have triggered then rather than being hit in a live environment for the first time.
-	ensureMsgf(false, TEXT("Class %s doesn't have an INetRootObjectFactoryExtension associated with it."), ToCStr(Context.Object->GetClass()->GetName()));
 
 	// Use our factory defaults when they differ from FRootObjectReplicationParams defaults.
 	OutParams.PollFrequency = UE::Net::Private::DefaultRootObjectNetUpdateFrequency;
