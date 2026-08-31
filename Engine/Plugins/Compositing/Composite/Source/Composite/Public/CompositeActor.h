@@ -255,6 +255,9 @@ private:
 	/** Propagate rendering state changes to layers and the composite core subsystem. */
 	void PropagateStateChange(ECompositeStateChangeType ChangeType);
 
+	/** Propagate the current rendering state and synchronize the state observed by Tick. */
+	void PropagateCurrentRenderingState();
+
 	/** Pass-managed scene capture components (populated at runtime by FindOrCreateSceneCapture). */
 	UPROPERTY()
 	TMap<TWeakObjectPtr<const UCompositePassBase>, FSceneCaptureComponentArray> SceneCapturesPerPass;
@@ -270,6 +273,15 @@ private:
 	/** Used to track changes to the VP role. */
 	FGameplayTag PreEditVPRole;
 #endif
+
+	/** Last VP role reconciled with the actor's local active state. */
+	FGameplayTag LastObservedVPRole;
+
+	/** Last effective rendering state used by Tick to detect transitions. */
+	bool bLastObservedRendering = true;
+
+	/** Reapply layer rendering state after registration because Release may have restored mesh visibility. */
+	bool bNeedsRenderingStateReconciliation = false;
 
 	/** Flag used to determine in which cases we should ignore PostRegister / Unregister calls. */
 	bool bIsModifyingAProperty;
