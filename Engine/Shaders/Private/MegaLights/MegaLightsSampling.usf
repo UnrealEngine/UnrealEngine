@@ -93,8 +93,8 @@ StructuredBuffer<uint> DownsampledTileData;
 
 StructuredBuffer<uint> VisibleLightHashHistory;
 StructuredBuffer<uint> HiddenLightHashHistory;
-uint2 HistoryVisibleLightHashViewMinInTiles;
-uint2 HistoryVisibleLightHashViewSizeInTiles;
+int2 HistoryVisibleLightHashViewMinInTiles;
+int2 HistoryVisibleLightHashViewSizeInTiles;
 
 float LightHiddenPDFWeight;
 float LightHiddenPDFWeightForHistoryMiss;
@@ -320,7 +320,7 @@ void GenerateLightSamplesCS(
 				const uint NumLocalLights = GetNumLocalLights();
 
 				bool bHasValidHistory = false;
-				uint2 PrevScreenCoord = ScreenCoord;
+				int2 PrevScreenCoord = ScreenCoord;
 
 				#define REPROJECT_HISTORY_FOR_GUIDING 1
 				#if REPROJECT_HISTORY_FOR_GUIDING
@@ -332,7 +332,7 @@ void GenerateLightSamplesCS(
 					bHasValidHistory = PackedPixelData.AnyHistoryValid();
 
 					float4 Decoded = DecodeHistoryScreenCoord(EncodedHistoryScreenCoord, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);
-					PrevScreenCoord = uint2(Decoded.xy);
+					PrevScreenCoord = int2(Decoded.xy);
 				}
 				#endif
 
