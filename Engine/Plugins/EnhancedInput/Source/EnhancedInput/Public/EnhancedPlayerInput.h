@@ -391,7 +391,13 @@ private:
 	static UE_API bool HasTriggerWith(TFunctionRef<bool(const UInputTrigger*)> TestFn, const TArray<UInputTrigger*>& Triggers);
 
 	UE_API FInputActionValue ApplyModifiers(const TArray<UInputModifier*>& Modifiers, FInputActionValue RawValue, float DeltaTime) const;						// Pre-modified (raw) value
-	UE_API ETriggerEventInternal GetTriggerStateChangeEvent(ETriggerState LastTriggerState, ETriggerState NewTriggerState) const;
+
+	/**
+	 * @param bSameTickFullPulse	True if the action's driving key(s) were actuated and released within this
+	 *								same tick (see ActionsWithSameTickPulseThisTick), so a None -> Triggered
+	 *								transition represents a complete impulse rather than an ongoing hold.
+	 */
+	UE_API ETriggerEventInternal GetTriggerStateChangeEvent(ETriggerState LastTriggerState, ETriggerState NewTriggerState, bool bSameTickFullPulse = false) const;
 	UE_API ETriggerEvent ConvertInternalTriggerEvent(ETriggerEventInternal Event) const;	// Collapse a detailed internal trigger event into a friendly representation
 
 	UE_API void ProcessActionMappingEvent(
@@ -467,6 +473,24 @@ private:
 
 	/** Actions which had actuated events at the last call to ProcessInputStack (held/pressed/released) */
 	TSet<TObjectPtr<const UInputAction>> ActionsWithEventsThisTick;
+
+	/**
+	 * Actions with at least one mapped key that was pressed AND released within a single tick.
+	 * These get a second, same-tick evaluation of their action-level triggers against the true released value,
+	 * so triggers that key off the release edge (Tap, Released) can resolve a full impulse
+	 * without needing a later tick that will never arrive to observe it.
+	 */
+	TSet<TObjectPtr<const UInputAction>> ActionsWithSameTickPulseThisTick;
+
+	/**
+	 * Actions with at least one mapped key whose TRUE (pre-pulse-synthesis) RawKeyValue was non-zero this
+	 * tick, i.e. a mapping that is genuinely actuated right now, independent of any other mapping's
+	 * same-tick pulse. An action can be a member of both this set and ActionsWithSameTickPulseThisTick
+	 * when it is bound to more than one key: if one key pulses (press+release within the tick) while
+	 * another key on the same action is held throughout, the action is a genuine hold, not a release --
+	 * the pulse-correction in PrepareInputDelegatesForEvaluation must not fabricate a release against it.
+	 */
+	TSet<TObjectPtr<const UInputAction>> ActionsGenuinelyActuatedThisTick;
 
 	/** Actions that have been triggered this tick and have a delegate that may be fired */
 	TSet<TObjectPtr<const UInputAction>> TriggeredActionsThisTick;

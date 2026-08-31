@@ -23,6 +23,15 @@ public:
 	float ElapsedTime;
 	float TriggeredTime;
 
+	// Shared order counter, incremented each time any binding target's delegate fires this tick and
+	// reset once per tick by InputIsTicked. Lets tests assert not just THAT multiple events fired within
+	// one tick, but the ORDER they fired in (e.g. Started before Triggered before Completed).
+	static int32 NextCallOrder;
+
+	// The value of NextCallOrder captured when this target's delegate last fired, or INDEX_NONE if it
+	// has not fired since the last InputIsTicked reset.
+	int32 CallOrder = INDEX_NONE;
+
 	// Records delegate triggering result, allowing tests to validate that they fired correctly
 	void MappingListener(const FInputActionInstance& Instance)
 	{
@@ -30,6 +39,7 @@ public:
 		Result = Instance.GetValue();
 		ElapsedTime = Instance.GetElapsedTime();
 		TriggeredTime = Instance.GetTriggeredTime();
+		CallOrder = NextCallOrder++;
 	}
 };
 
@@ -261,6 +271,14 @@ struct FInputTestHelper
 	{
 		return Data.BindingTargets[ActionName].Triggered->Result.Get<T>();
 	}
+
+	// Read the relative firing order of each event type within the current tick (see UInputBindingTarget::CallOrder)
+
+	static int32 GetStartedOrder(UControllablePlayer& Data, FName ActionName) { return Data.BindingTargets[ActionName].Started->CallOrder; }
+	static int32 GetOngoingOrder(UControllablePlayer& Data, FName ActionName) { return Data.BindingTargets[ActionName].Ongoing->CallOrder; }
+	static int32 GetCanceledOrder(UControllablePlayer& Data, FName ActionName) { return Data.BindingTargets[ActionName].Canceled->CallOrder; }
+	static int32 GetCompletedOrder(UControllablePlayer& Data, FName ActionName) { return Data.BindingTargets[ActionName].Completed->CallOrder; }
+	static int32 GetTriggeredOrder(UControllablePlayer& Data, FName ActionName) { return Data.BindingTargets[ActionName].Triggered->CallOrder; }
 
 	static UInputMappingContext* FindContext(UControllablePlayer& Data, FName ContextName);
 	static UInputAction* FindAction(UControllablePlayer& Data, FName ActionName);

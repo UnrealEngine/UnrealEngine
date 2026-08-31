@@ -20,6 +20,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputTestFramework)
 
+int32 UInputBindingTarget::NextCallOrder = 0;
+
 void UMockedEnhancedInputSubsystem::Init(const UControllablePlayer& PlayerData)
 {
 	PlayerInput = PlayerData.PlayerInput;
@@ -331,7 +333,14 @@ void InputIsTicked(UControllablePlayer& PlayerData, float Delta)
 		BindingTarget.Canceled->bTriggered = false;
 		BindingTarget.Completed->bTriggered = false;
 		BindingTarget.Triggered->bTriggered = false;
+
+		BindingTarget.Started->CallOrder = INDEX_NONE;
+		BindingTarget.Ongoing->CallOrder = INDEX_NONE;
+		BindingTarget.Canceled->CallOrder = INDEX_NONE;
+		BindingTarget.Completed->CallOrder = INDEX_NONE;
+		BindingTarget.Triggered->CallOrder = INDEX_NONE;
 	}
+	UInputBindingTarget::NextCallOrder = 0;
 
 	PlayerData.Player->PlayerTick(Delta);
 }

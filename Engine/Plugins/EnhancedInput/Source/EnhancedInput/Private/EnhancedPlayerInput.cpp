@@ -71,7 +71,14 @@ namespace UE::Input
 	static FAutoConsoleVariableRef CVarDetectSubTickTapsForNonAxisInputs(TEXT("EnhancedInput.DetectSubTickTapsForNonAxisInputs"),
 		bDetectSubTickTapsForNonAxisInputs,
 		TEXT("If true, then vast press-release pairs that occur within a tick will trigger for non-axis inputs just as they already do for axis buttons."));
-	
+
+	static bool bFireFullTapEventsWithinSameTick = true;
+	static FAutoConsoleVariableRef CVarFireFullTapEventsWithinSameTick(TEXT("EnhancedInput.FireFullTapEventsWithinSameTick"),
+		bFireFullTapEventsWithinSameTick,
+		TEXT("If true, an action whose key was pressed AND released within the same tick (see DetectSubTickTapsForNonAxisInputs) ")
+		TEXT("re-evaluates its action-level triggers a second time against the true released value in that same tick, so triggers ")
+		TEXT("like Tap that key off the release edge resolve immediately instead of only seeing the synthesized press."));
+
 	static bool bCorrectTouchBoolActionKeys = true;
 	static FAutoConsoleVariableRef CVarCorrectTouchBoolActionKeys(TEXT("EnhancedInput.CorrectTouchBoolActionKeys"),
 		bCorrectTouchBoolActionKeys,
@@ -400,21 +407,23 @@ void UEnhancedPlayerInput::FinalizeMappingOrder()
 // NOTE: Enum order represents firing priority(lowest to highest) and is important as multiple keys bound to the same action may generate differing trigger event states.
 enum class ETriggerEventInternal : uint8
 {
-	None,					// No significant trigger state changes occurred
-	Completed,				// Triggering stopped after one or more triggered ticks										ETriggerState (Triggered -> None)
-	Started,				// Triggering has begun																		ETriggerState (None -> Ongoing)
-	Ongoing,				// Triggering is still being processed														ETriggerState (Ongoing -> Ongoing)
-	Canceled,				// Triggering has been canceled	mid processing												ETriggerState (Ongoing -> None)
-	StartedAndTriggered,	// Triggering occurred in a single tick (fires both started and triggered events)			ETriggerState (None -> Triggered)
-	Triggered,				// Triggering occurred after one or more processing ticks									ETriggerState (Ongoing -> Triggered, Triggered -> Triggered)
+	None,							// No significant trigger state changes occurred
+	Completed,						// Triggering stopped after one or more triggered ticks										ETriggerState (Triggered -> None)
+	Started,						// Triggering has begun																		ETriggerState (None -> Ongoing)
+	Ongoing,						// Triggering is still being processed														ETriggerState (Ongoing -> Ongoing)
+	Canceled,						// Triggering has been canceled	mid processing												ETriggerState (Ongoing -> None)
+	StartedAndTriggered,			// Triggering occurred in a single tick (fires both started and triggered events)			ETriggerState (None -> Triggered)
+	Triggered,						// Triggering occurred after one or more processing ticks									ETriggerState (Ongoing -> Triggered, Triggered -> Triggered)
+	StartedTriggeredAndCompleted,	// A full press-and-release impulse occurred within a single tick.							ETriggerState (None -> Triggered, same tick as the key's release)
+									// (fires started, triggered, and completed events, in that order)
 };
 
-ETriggerEventInternal UEnhancedPlayerInput::GetTriggerStateChangeEvent(ETriggerState LastTriggerState, ETriggerState NewTriggerState) const
+ETriggerEventInternal UEnhancedPlayerInput::GetTriggerStateChangeEvent(ETriggerState LastTriggerState, ETriggerState NewTriggerState, bool bSameTickFullPulse) const
 {
 	// LastTState	NewTState     Event
 
 	// None		 -> Ongoing		= Started
-	// None		 -> Triggered	= Started + Triggered
+	// None		 -> Triggered	= Started + Triggered (Started + Triggered + Completed if the key already released again this same tick)
 	// Ongoing	 -> None		= Canceled
 	// Ongoing	 -> Ongoing		= Ongoing
 	// Ongoing	 -> Triggered	= Triggered
@@ -431,7 +440,11 @@ ETriggerEventInternal UEnhancedPlayerInput::GetTriggerStateChangeEvent(ETriggerS
 		}
 		else if (NewTriggerState == ETriggerState::Triggered)
 		{
-			return ETriggerEventInternal::StartedAndTriggered;
+			// A same-tick full pulse means the key that drove this action already came back up within
+			// this same tick (see ActionsWithSameTickPulseThisTick), so nothing remains actuated going
+			// forward: fire the completion immediately rather than leaving the action dangling in the
+			// Triggered state waiting for a release event that has already happened and will not recur.
+			return bSameTickFullPulse ? ETriggerEventInternal::StartedTriggeredAndCompleted : ETriggerEventInternal::StartedAndTriggered;
 		}
 		break;
 	case ETriggerState::Ongoing:
@@ -481,6 +494,7 @@ ETriggerEvent UEnhancedPlayerInput::ConvertInternalTriggerEvent(ETriggerEventInt
 		return ETriggerEvent::Canceled;
 	case ETriggerEventInternal::StartedAndTriggered:
 	case ETriggerEventInternal::Triggered:
+	case ETriggerEventInternal::StartedTriggeredAndCompleted:
 		return ETriggerEvent::Triggered;
 	case ETriggerEventInternal::Completed:
 		return ETriggerEvent::Completed;
@@ -1328,6 +1342,8 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 
 	// Process Action bindings
 	ActionsWithEventsThisTick.Reset();
+	ActionsWithSameTickPulseThisTick.Reset();
+	ActionsGenuinelyActuatedThisTick.Reset();
 
 	// Calculate the current delta time as a fallback in case the Time Dilation is set to 0.0
 	// This will ensure that Timed Triggers are calculated in real time
@@ -1460,11 +1476,29 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 			KeysPressedThisTick.Find(FKey(CurrentlyInUseAnyKeySubstitute)) :
 			KeysPressedThisTick.Find(Mapping.Key);
 		
+		// Record this mapping's TRUE (pre-synthesis) actuation state, before the same-tick pulse override
+		// below can overwrite RawKeyValue. Used to tell a genuine hold via another mapping on this action
+		// apart from a same-tick pulse on this one (see ActionsGenuinelyActuatedThisTick).
+		if (!RawKeyValue.IsZero())
+		{
+			ActionsGenuinelyActuatedThisTick.Add(Mapping.Action);
+		}
+
 		// For keys that were pressed and released within the same frame, set their RawValue so that
 		// InputTriggers are aware that they have been pressed
 		if(PressedThisTickValue && bKeyIsDown && KeyState->EventCounts[IE_Pressed].Num() && KeyState->EventCounts[IE_Released].Num() && RawKeyValue.IsZero())
 		{
 			RawKeyValue = *PressedThisTickValue;
+
+			// The synthesized "pressed" value above only shows the action-level trigger evaluation the
+			// press half of this tick's pulse; the real release that also happened this tick has no later
+			// tick to be observed in (no further key events will arrive to prompt re-evaluation). Flag the
+			// action so the post-tick pass can additionally evaluate its triggers against the true
+			// released value, letting release-edge triggers like Tap resolve within this same tick.
+			if (UE::Input::bFireFullTapEventsWithinSameTick)
+			{
+				ActionsWithSameTickPulseThisTick.Add(Mapping.Action);
+			}
 		}
 
 		// Perform update
@@ -1531,6 +1565,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		TObjectPtr<const UInputAction> Action = ActionPair.Key;
 		FInputActionInstance& ActionData = ActionPair.Value;
 		ETriggerState TriggerState = ETriggerState::None;
+		bool bSameTickFullPulse = false;
 
 		if (ActionsWithEventsThisTick.Contains(Action))
 		{
@@ -1549,7 +1584,20 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 			// Evaluate action triggers. We must always call EvaluateTriggers to update any internal state, even when paused.
 			TriggerState = ActionData.TriggerStateTracker.EvaluateTriggers(this, ActionData.Triggers, ActionData.Value, NonDilatedDeltaTime);
 			TriggerState = ActionData.TriggerStateTracker.GetMappingTriggerApplied() ? FMath::Min(TriggerState, PrevState) : TriggerState;
-			
+
+			// This action's key(s) were pressed AND released within this same tick. 
+			bSameTickFullPulse = UE::Input::bFireFullTapEventsWithinSameTick
+				&& ActionsWithSameTickPulseThisTick.Contains(Action)
+				&& !ActionsGenuinelyActuatedThisTick.Contains(Action);
+
+			if (bSameTickFullPulse)
+			{
+				const FInputActionValue ReleasedValue = ApplyModifiers(ActionData.Modifiers, FInputActionValue(ActionData.Value.GetValueType(), FVector::ZeroVector), NonDilatedDeltaTime);
+				TriggerState = ActionData.TriggerStateTracker.EvaluateTriggers(this, ActionData.Triggers, ReleasedValue, NonDilatedDeltaTime);
+				// The key ended this tick released, so the reported action value should reflect that too.
+				ActionData.Value = FInputActionValue(ActionData.Value.GetValueType(), FVector::ZeroVector);
+			}
+
 			// However, if the game is paused invalidate trigger unless the action allows it.
 			// TODO: Potential issues with e.g. hold event that's canceled due to pausing, but jumps straight back to its "triggered" state on unpause if the user continues to hold the key.
 			if (bGamePaused && !Action->bTriggerWhenPaused)
@@ -1559,9 +1607,15 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		}
 
 		// Use the new trigger state to determine a trigger event based on changes from the previous trigger state.
-		ActionData.TriggerEventInternal = GetTriggerStateChangeEvent(ActionData.LastTriggerState, TriggerState);
+		// bSameTickFullPulse was resolved above (false if this action never had events this tick, in which
+		// case ActionsWithSameTickPulseThisTick could not contain it either -- see the invariant noted there).
+		ActionData.TriggerEventInternal = GetTriggerStateChangeEvent(ActionData.LastTriggerState, TriggerState, bSameTickFullPulse);
 		ActionData.TriggerEvent = ConvertInternalTriggerEvent(ActionData.TriggerEventInternal);
-		ActionData.LastTriggerState = TriggerState;
+		// A same-tick full pulse resolves completely within this one tick (the key has already come back
+		// up), so leave the tracker at None rather than Triggered -- otherwise, with no further key event
+		// ever arriving to prompt re-evaluation, the next tick would default to None anyway and spuriously
+		// fire a second Completed for a hold that never happened.
+		ActionData.LastTriggerState = (ActionData.TriggerEventInternal == ETriggerEventInternal::StartedTriggeredAndCompleted) ? ETriggerState::None : TriggerState;
 		// Evaluate time per action after establishing the internal trigger state across all mappings
 		ActionData.ElapsedProcessedTime += TriggerState != ETriggerState::None ? NonDilatedDeltaTime : 0.f;
 		ActionData.ElapsedTriggeredTime += (ActionData.TriggerEvent == ETriggerEvent::Triggered) ? NonDilatedDeltaTime : 0.f;
@@ -1593,6 +1647,10 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 	{
 		// Trigger bound event delegates
 		static thread_local TArray<TUniquePtr<FEnhancedInputActionEventBinding>> TriggeredDelegates;
+		// Completed delegates synthesized by a same-tick full pulse (see StartedTriggeredAndCompleted)
+		// must fire after Triggered. Use this array to ensure the order is correct and defer their execution until the end.
+		static thread_local TArray<TUniquePtr<FEnhancedInputActionEventBinding>> DeferredCompletedDelegates;
+		
 		const bool bShouldCheckForLegacyKeyConsumption = IC->ShouldCheckForLegacyKeyConsumption();
 		for (const TUniquePtr<FEnhancedInputActionEventBinding>& Binding : IC->GetActionEventBindings())
 		{
@@ -1648,15 +1706,25 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 				}
 
 				const ETriggerEvent BoundTriggerEvent = Binding->GetTriggerEvent();
+				const bool bIsSameTickFullPulse = ActionData->TriggerEventInternal == ETriggerEventInternal::StartedTriggeredAndCompleted;
 				// Raise appropriate delegate to report on event state
 				if (ActionData->TriggerEvent == BoundTriggerEvent ||
-					(BoundTriggerEvent == ETriggerEvent::Started && ActionData->TriggerEventInternal == ETriggerEventInternal::StartedAndTriggered))	// Triggering in a single tick should also fire the started event.
+					// Triggering in a single tick should also fire the started event...
+					(BoundTriggerEvent == ETriggerEvent::Started && (ActionData->TriggerEventInternal == ETriggerEventInternal::StartedAndTriggered || bIsSameTickFullPulse)) ||
+					// ...and if the key that drove it already released again this same tick, the completed event too.
+					(BoundTriggerEvent == ETriggerEvent::Completed && bIsSameTickFullPulse))
 				{
 					// Record intent to trigger started as well as triggered
 					// EmplaceAt 0 for the "Started" event it is always guaranteed to fire before Triggered
 					if (BoundTriggerEvent == ETriggerEvent::Started)
 					{
 						TriggeredDelegates.EmplaceAt(0, Binding->Clone());
+					}
+					// A synthesized Completed must fire after Triggered, whose natural match may still be
+					// pending later in this same pass (see DeferredCompletedDelegates above).
+					else if (BoundTriggerEvent == ETriggerEvent::Completed && bIsSameTickFullPulse)
+					{
+						DeferredCompletedDelegates.Emplace(Binding->Clone());
 					}
 					else
 					{
@@ -1687,6 +1755,14 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 				}
 			}
 		}
+
+		// Append any same-tick-pulse Completed delegates now that Triggered's natural match (if any) has
+		// already been queued above, guaranteeing Started, Triggered, Completed fire in that order.
+		for (TUniquePtr<FEnhancedInputActionEventBinding>& DeferredDelegate : DeferredCompletedDelegates)
+		{
+			TriggeredDelegates.Emplace(MoveTemp(DeferredDelegate));
+		}
+		DeferredCompletedDelegates.Reset();
 
 		// Action all delegates that triggered this tick, in the order in which they triggered.
 		for (TUniquePtr<FEnhancedInputActionEventBinding>& Delegate : TriggeredDelegates)
@@ -1736,9 +1812,10 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 					// "Triggered", because that is the latest input state that has been evaluated. While this is the 
 					// correct state, it can be annoying to end users trying to bind the same function to multiple
 					// events and then determine which state they are in, because it will skip the "Started" flag.
-					// By "artificially" setting the trigger event on the action data here we will "force" the 
+					// By "artificially" setting the trigger event on the action data here we will "force" the
 					// event to match up to that of the delegate that we are firing.
-					if (ActionData->TriggerEventInternal == ETriggerEventInternal::StartedAndTriggered)
+					if (ActionData->TriggerEventInternal == ETriggerEventInternal::StartedAndTriggered ||
+						ActionData->TriggerEventInternal == ETriggerEventInternal::StartedTriggeredAndCompleted)
 					{
 						const ETriggerEvent OriginalEvent = ActionData->TriggerEvent;
 						ActionData->TriggerEvent = Delegate->GetTriggerEvent();
