@@ -93,7 +93,7 @@ void FMassRuntimePipeline::InitializeFromClassArray(TConstArrayView<TSubclassOf<
 		if (ProcessorClass)
 		{
 			UMassProcessor* CDO = ProcessorClass.GetDefaultObject();
-			if (CDO && CDO->ShouldExecute(WorldExecutionFlags))
+			if (CDO && CDO->ShouldExecute(&InOwner, WorldExecutionFlags))
 			{
 				UMassProcessor* ProcInstance = NewObject<UMassProcessor>(&InOwner, ProcessorClass);
 				Processors.Add(ProcInstance);
@@ -121,7 +121,7 @@ void FMassRuntimePipeline::AppendUniqueRuntimeProcessorCopies(TConstArrayView<co
 
 	for (const UMassProcessor* Proc : InProcessors)
 	{
-		if (Proc && Proc->ShouldExecute(WorldExecutionFlags)
+		if (Proc && Proc->ShouldExecute(&InOwner, WorldExecutionFlags)
 			&& HasProcessorOfExactClass(Proc->GetClass()) == false)
 		{
 			// unfortunately the const cast is required since NewObject doesn't support const Template object
@@ -131,7 +131,7 @@ void FMassRuntimePipeline::AppendUniqueRuntimeProcessorCopies(TConstArrayView<co
 #if WITH_MASSENTITY_DEBUG
 		else if (Proc)
 		{
-			if (Proc->ShouldExecute(WorldExecutionFlags) == false)
+			if (Proc->ShouldExecute(&InOwner, WorldExecutionFlags) == false)
 			{
 				UE_MASS_DEBUG_LOGF(&InOwner, LogMass, Verbose, "Skipping %ls due to ExecutionFlags", *Proc->GetName());
 			}
@@ -162,7 +162,7 @@ void FMassRuntimePipeline::AppendOrOverrideRuntimeProcessorCopies(TConstArrayVie
 
 	for (const UMassProcessor* Proc : InProcessors)
 	{
-		if (Proc && Proc->ShouldExecute(WorldExecutionFlags))
+		if (Proc && Proc->ShouldExecute(&InOwner, WorldExecutionFlags))
 		{
 			// unfortunately the const cast is required since NewObject doesn't support const Template object
 			UMassProcessor* ProcCopy = NewObject<UMassProcessor>(&InOwner, Proc->GetClass(), FName(), RF_NoFlags, const_cast<UMassProcessor*>(Proc));

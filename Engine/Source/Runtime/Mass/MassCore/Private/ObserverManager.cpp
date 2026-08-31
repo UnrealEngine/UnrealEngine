@@ -60,7 +60,7 @@ namespace UE::Mass::ObserverManager
 						{
 							ObserverProcessors.AddUnique(*ExistingProcessor);
 						}
-						else if (ProcessorClass->GetDefaultObject<UMassProcessor>()->ShouldExecute(WorldExecutionFlags))
+						else if (ProcessorClass->GetDefaultObject<UMassProcessor>()->ShouldExecute(&Owner, WorldExecutionFlags))
 						{
 							UMassProcessor* ObserverInstance = NewObject<UMassProcessor>(&Owner, ProcessorClass);
 							ObserverProcessors.Add(ObserverInstance);

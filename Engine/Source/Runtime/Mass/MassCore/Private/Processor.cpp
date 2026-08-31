@@ -503,6 +503,11 @@ bool UMassProcessor::ShouldAllowQueryBasedPruning(const bool bRuntimeMode) const
 	return bRuntimeMode && QueryBasedPruning == EMassQueryBasedPruning::Prune;
 }
 
+EProcessorExecutionFlags UMassProcessor::GetExecutionFlagsInternal(const TNotNull<const UObject*> /*Owner*/) const
+{
+	return static_cast<EProcessorExecutionFlags>(ExecutionFlags);
+}
+
 EMassProcessingPhase UMassProcessor::GetProcessingPhase() const
 {
 	return ProcessingPhase;
@@ -819,7 +824,7 @@ void UMassCompositeProcessor::UpdateProcessorsCollection(TArrayView<FMassProcess
 		if (ensureMsgf(ProcessorInfo.NodeType == FMassProcessorOrderInfo::EDependencyNodeType::Processor, TEXT("Encountered unexpected FMassProcessorOrderInfo::EDependencyNodeType while populating %s"), *GetGroupName().ToString()))
 		{
 			checkSlow(ProcessorInfo.Processor);
-			if (ProcessorInfo.Processor->ShouldExecute(WorldExecutionFlags))
+			if (ProcessorInfo.Processor->ShouldExecute(this, WorldExecutionFlags))
 			{
 				// we want to reuse existing processors to maintain state. It's recommended to keep processors state-less
 				// but we already have processors that do have some state, like signaling processors.

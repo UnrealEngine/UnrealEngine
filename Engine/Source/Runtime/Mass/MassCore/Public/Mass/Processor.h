@@ -88,10 +88,17 @@ public:
 
 	UE_API virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray());
 
+	/** The world modes this processor supports when owned by Owner, see GetExecutionFlagsInternal. */
+	EProcessorExecutionFlags GetExecutionFlags(TNotNull<const UObject*> Owner) const;
+
+	/** Whether this processor should execute according the CurrentExecutionFlags parameters, when owned by Owner. */
+	bool ShouldExecute(TNotNull<const UObject*> Owner, EProcessorExecutionFlags CurrentExecutionFlags) const;
+
+	UE_DEPRECATED(6.0, "Use the overload taking the owner so per-owner narrowing is accounted for; this one returns the declared ExecutionFlags property.")
 	EProcessorExecutionFlags GetExecutionFlags() const;
 
-	/** Whether this processor should execute according the CurrentExecutionFlags parameters */
-	bool ShouldExecute(const EProcessorExecutionFlags CurrentExecutionFlags) const;
+	UE_DEPRECATED(6.0, "Use the overload taking the owner so per-owner narrowing is accounted for; this one tests the declared ExecutionFlags property.")
+	bool ShouldExecute(EProcessorExecutionFlags CurrentExecutionFlags) const;
 	UE_API void CallExecute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
 
 	/**
@@ -232,6 +239,13 @@ protected:
 
 	/** Called to initialize the processor's internal state. Override to perform custom steps. */
 	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
+
+	/**
+	 * The world modes this processor supports, defaulting to the declared ExecutionFlags property.
+	 * Override to narrow that set on a runtime condition. Called at every graph build for Owner,
+	 * the object the processor belongs to and the way to reach its world, so keep it cheap and stable per world.
+	 */
+	UE_API virtual EProcessorExecutionFlags GetExecutionFlagsInternal(TNotNull<const UObject*> Owner) const;
 
 	/**
 	 * Called internally during processor's initialization so that child classes configure their owned queries
@@ -484,6 +498,16 @@ inline bool UMassProcessor::IsInitialized() const
 	return bInitialized;
 }
 
+inline EProcessorExecutionFlags UMassProcessor::GetExecutionFlags(const TNotNull<const UObject*> Owner) const
+{
+	return GetExecutionFlagsInternal(Owner);
+}
+
+inline bool UMassProcessor::ShouldExecute(const TNotNull<const UObject*> Owner, const EProcessorExecutionFlags CurrentExecutionFlags) const
+{
+	return (GetExecutionFlags(Owner) & CurrentExecutionFlags) != EProcessorExecutionFlags::None;
+}
+
 inline EProcessorExecutionFlags UMassProcessor::GetExecutionFlags() const
 {
 	return static_cast<EProcessorExecutionFlags>(ExecutionFlags);
@@ -491,7 +515,7 @@ inline EProcessorExecutionFlags UMassProcessor::GetExecutionFlags() const
 
 inline bool UMassProcessor::ShouldExecute(const EProcessorExecutionFlags CurrentExecutionFlags) const
 {
-	return (GetExecutionFlags() & CurrentExecutionFlags) != EProcessorExecutionFlags::None;
+	return (static_cast<EProcessorExecutionFlags>(ExecutionFlags) & CurrentExecutionFlags) != EProcessorExecutionFlags::None;
 }
 
 inline bool UMassProcessor::ShouldAllowMultipleInstances() const
