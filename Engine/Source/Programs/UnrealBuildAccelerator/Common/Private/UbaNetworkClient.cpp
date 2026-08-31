@@ -5,6 +5,7 @@
 #include "UbaCrypto.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaEnvironment.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkMessage.h"
 #include <stdlib.h>
@@ -279,7 +280,7 @@ namespace uba
 	bool NetworkClient::ConnectedCallback(NetworkBackend& backend, void* backendConnection, const Guid& cryptoIV)
 	{
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
-		if (m_isDisconnecting)
+		if (m_isDisconnecting || m_connectionFailure)
 			return false;
 		m_connections.emplace_back(*this);
 		Connection* connection = &m_connections.back();
@@ -422,6 +423,7 @@ namespace uba
 				PrintAllCallstacks(m_logger);
 			});
 
+		Vector<Connection*> connections;
 		{
 			SCOPED_WRITE_LOCK(m_connectionsLock, connectionsLock);
 			if (m_isDisconnecting)
@@ -438,12 +440,17 @@ namespace uba
 
 			m_isDisconnecting = true;
 			for (auto& c : m_connections)
-				if (c.connected)
-					c.backend->Shutdown(c.backendConnection);
+				connections.push_back(&c);
 		}
 
-		for (auto& c : m_connections)
-			c.disconnectedEvent.IsSet(~0u);
+		// Do not hold m_connectionsLock while calling Shutdown: the backend may invoke
+		// DisconnectCallback synchronously, and it needs to inspect the connection list.
+		for (Connection* c : connections)
+			if (c->connected)
+				c->backend->Shutdown(c->backendConnection);
+
+		for (Connection* c : connections)
+			c->disconnectedEvent.IsSet(~0u);
 
 		if (m_connectionCount != 0)
 		{
@@ -658,11 +665,13 @@ namespace uba
 
 	void NetworkClient::OnDisconnected(Connection& connection, u32 reason)
 	{
+		bool disconnectRemaining = false;
 		if (connection.connected.exchange(0) == 1)
 		{
 			m_logger.Detail(TC("Disconnected from server... (0x%p) (%u: %s)"), connection.backendConnection, reason, ToDisconnectReason(reason));
 
 			connection.backend->Shutdown(connection.backendConnection);
+			const bool connectionFailure = !m_isDisconnecting && !m_connectionFailure.exchange(true);
 
 			if (m_connectionCount.fetch_sub(1) == 1)
 			{
@@ -670,6 +679,13 @@ namespace uba
 				SCOPED_READ_LOCK(m_onDisconnectedFunctionsLock, lock);
 				for (auto& f : m_onDisconnectedFunctions)
 					f();
+			}
+			else if (connectionFailure)
+			{
+				// Connections make up one logical session. Once one is gone, requests on the
+				// others cannot recover safely; close them so their active messages complete
+				// immediately instead of waiting for independent receive timeouts.
+				disconnectRemaining = true;
 			}
 		}
 
@@ -686,6 +702,23 @@ namespace uba
 					continue;
 				m->Done(false);
 			}
+		}
+		lock.Leave();
+
+		if (disconnectRemaining)
+		{
+			Vector<Connection*> connections;
+			{
+				SCOPED_READ_LOCK(m_connectionsLock, connectionsLock);
+				connections.reserve(m_connections.size());
+				for (auto& other : m_connections)
+					if (&other != &connection && other.connected)
+						connections.push_back(&other);
+			}
+			// Do not hold m_connectionsLock while calling Shutdown: its disconnect callback
+			// re-enters OnDisconnected for the peer connection.
+			for (Connection* other : connections)
+				other->backend->Shutdown(other->backendConnection);
 		}
 	}
 
@@ -975,7 +1008,7 @@ namespace uba
 			u32 timeoutMs = 10 * 60 * 1000;
 			if (!gotResponse.IsSet(timeoutMs))
 			{
-				m_logger.Warning(TC("Timed out after %s waiting for message response from server. (%s)"), TimeToText(GetTime() - waitStart, true).str, MessageToString(message.GetServiceId(), message.GetMessageType()).data);
+				m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Timed out after %s waiting for message response from server. (%s)%s"), TimeToText(GetTime() - waitStart, true).str, MessageToString(message.GetServiceId(), message.GetMessageType()).data, IoStallLogSuffix());
 				message.m_error = 4;
 				OnDisconnected(connection, 4);
 			}

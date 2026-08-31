@@ -108,6 +108,7 @@ namespace uba
 		Atomic<u64> m_recvBytes = 0;
 		Atomic<u32> m_recvCount = 0;
 		Atomic<bool> m_isDisconnecting = false;
+		Atomic<bool> m_connectionFailure = false;
 		Timer m_sendTimer;
 
 		Futex m_serverUidLock;

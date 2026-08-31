@@ -6,6 +6,7 @@
 #include "UbaCrypto.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaEnvironment.h"
+#include "UbaIoStallDetector.h"
 #include "UbaPlatform.h"
 #include "UbaTrace.h"
 
@@ -180,7 +181,7 @@ namespace uba
 			StringBuffer<320> who;
 			conn.AppendClientDesc(who);
 			if (timeoutMs)
-				conn.m_server.m_logger.Warning(TC("Connection %u (%s) timed out after %u seconds (%s%s)"), conn.m_id, who.data, timeoutMs/1000, recvHint, hint);
+				conn.m_server.m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Connection %u (%s) timed out after %u seconds (%s%s)%s"), conn.m_id, who.data, timeoutMs/1000, recvHint, hint, IoStallLogSuffix());
 			else
 			{
 				// timeoutMs 0 = the tcp layer gave up retransmitting (kernel ETIMEDOUT); peer dead or path black-holed
@@ -188,7 +189,7 @@ namespace uba
 				TcpSocketInfo ti;
 				if (conn.m_backend.GetTcpSocketInfo(conn.m_backendConnection, ti))
 					detail.Appendf(TC(" (rtt %ums, retrans %llu)"), ti.rttUs/1000, (unsigned long long)ti.totalRetrans);
-				conn.m_server.m_logger.Warning(TC("Connection %u (%s) tcp timed out - peer stopped acking%s (%s%s)"), conn.m_id, who.data, detail.data, recvHint, hint);
+				conn.m_server.m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Connection %u (%s) tcp timed out - peer stopped acking%s (%s%s)%s"), conn.m_id, who.data, detail.data, recvHint, hint, IoStallLogSuffix());
 			}
 			++conn.m_server.m_timeoutCount;
 			conn.SetDisconnectReason(TC("Recv timeout"));
@@ -448,7 +449,7 @@ namespace uba
 			constexpr u32 totalTimeoutSeconds = KeepAliveIdleSeconds + KeepAliveIntervalSeconds*KeepAliveProbeCount;
 			StringBuffer<320> who;
 			conn.AppendClientDesc(who);
-			conn.m_server.m_logger.Warning(TC("Connection %u (%s) timed out after %u seconds (%s%s)"), conn.m_id, who.data, totalTimeoutSeconds, recvHint, hint);
+			conn.m_server.m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Connection %u (%s) timed out after %u seconds (%s%s)%s"), conn.m_id, who.data, totalTimeoutSeconds, recvHint, hint, IoStallLogSuffix());
 			++conn.m_server.m_timeoutCount;
 			conn.SetDisconnectReason(TC("Keepalive timeout"));
 			return false;
