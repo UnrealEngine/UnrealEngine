@@ -116,12 +116,6 @@ public:
 		CachedViewState.DPIScale = ViewportClient->GetDPIScale();
 		CachedViewState.NearClipPlane = ViewportClient->GetNearClipPlane();
 
-		FViewport* const Viewport = ViewportClient->Viewport;
-		if (Viewport != nullptr)
-		{
-			CachedViewState.ViewportSize = Viewport->GetSizeXY();
-		}
-
 		// ViewTransform rotation is only initialized for perspective!
 		if (CachedViewState.bIsOrthographic == false)
 		{
@@ -159,7 +153,7 @@ public:
 				CachedViewState.Orientation = FQuat::Identity;
 			}
 
-			if (Viewport != nullptr)
+			if (const FViewport* const Viewport = ViewportClient->Viewport)
 			{
 				CachedViewState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(Viewport) * static_cast<float>(Viewport->GetSizeXY().X);
 			}
@@ -636,10 +630,6 @@ public:
 		ViewCameraState.AspectRatio = ViewportClient->AspectRatio;
 		ViewCameraState.DPIScale = ViewportClient->GetDPIScale();
 		ViewCameraState.NearClipPlane = ViewportClient->GetNearClipPlane();
-		if (Viewport != nullptr)
-		{
-			ViewCameraState.ViewportSize = Viewport->GetSizeXY();
-		}
 
 		// ViewTransform rotation is only initialized for perspective!
 		if (ViewCameraState.bIsOrthographic == false)
