@@ -484,9 +484,10 @@ public:
 
 		TFuture<FMTFOpReplyResult> Inflight = Dispatch();
 		FString UnmarshalFailure;
+		FString WorkerDeathReason;
 		TArray<FMTFRemoteFailure> LastTickFailures;
 
-		const bool bSatisfied = TickUntil(OpCallSite, [&Inflight, &Dispatch, &UnmarshalFailure, &LastTickFailures]() -> bool
+		const bool bSatisfied = TickUntil(OpCallSite, [&Inflight, &Dispatch, &UnmarshalFailure, &WorkerDeathReason, &LastTickFailures]() -> bool
 		{
 			if (!Inflight.IsReady())
 			{
@@ -499,6 +500,14 @@ public:
 			// Retry-on-error keeps the poll alive across early-startup wire races; outer TickUntil bounds the loop, but a torn-down WireSession will spam Warning at tick rate until the outer deadline.
 			if (!Reply.bSucceeded)
 			{
+				if (Reply.bWorkerConfirmedDead)
+				{
+					// A confirmed-dead worker can never answer; retrying would just spin against a rejected address.
+					WorkerDeathReason = Reply.ErrorText;
+					UE_LOGF(LogModularTest, Error, "TickUntilInline: worker confirmed dead (fail-fast, no retry): %ls", *Reply.ErrorText);
+					return true;
+				}
+
 				UE_LOGF(LogModularTest, Warning, "TickUntilInline: dispatch reported failure: %ls", *Reply.ErrorText);
 				Inflight = Dispatch();
 				return false;
@@ -526,7 +535,7 @@ public:
 
 		ReportRemoteFailures(LastTickFailures, OpCallSite);
 
-		return bSatisfied && UnmarshalFailure.IsEmpty();
+		return bSatisfied && UnmarshalFailure.IsEmpty() && WorkerDeathReason.IsEmpty();
 	}
 
 	// BP/Verse/Python companion to TickUntilInline: polls a named server/client op (returning FMTFBoolResult) until bValue=true or TickUntil times out. Role is UObject* because UMTFServerRole / UMTFClientRole share no UClass base; the cpp casts to the right side.

@@ -292,6 +292,17 @@ TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOp(const FMessageAddress& Wo
 	int32 CorrelationId = 0;
 	{
 		FScopeLock Lock(&PendingLock);
+
+		if (const FString* DeadReason = DeadWorkerAddresses.Find(Worker))
+		{
+			FMTFOpReplyResult Result;
+			Result.bSucceeded = false;
+			Result.bWorkerConfirmedDead = true;
+			Result.ErrorText = *DeadReason;
+			Promise.SetValue(MoveTemp(Result));
+			return Future;
+		}
+
 		if (!Endpoint.IsValid())
 		{
 			FMTFOpReplyResult Result;
@@ -333,6 +344,17 @@ TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOpByHash(const FMessageAddre
 	int32 CorrelationId = 0;
 	{
 		FScopeLock Lock(&PendingLock);
+
+		if (const FString* DeadReason = DeadWorkerAddresses.Find(Worker))
+		{
+			FMTFOpReplyResult Result;
+			Result.bSucceeded = false;
+			Result.bWorkerConfirmedDead = true;
+			Result.ErrorText = *DeadReason;
+			Promise.SetValue(MoveTemp(Result));
+			return Future;
+		}
+
 		if (!Endpoint.IsValid())
 		{
 			FMTFOpReplyResult Result;
@@ -476,7 +498,7 @@ void FMTFWireSession::SendReset(const FMessageAddress& Worker)
 	}
 
 	// Reset clears the worker's op dedup cache; an abandoned pending op left resending past this point would re-execute against the next suite's session.
-	AbandonPendingOpsForWorker(Worker);
+	AbandonPendingOpsForWorker(Worker, TEXT("Pending op abandoned: worker reset"));
 
 	FMTFWorkerReset* Msg = FMessageEndpoint::MakeMessage<FMTFWorkerReset>();
 	Msg->SessionGuid = SessionGuid;
@@ -593,7 +615,12 @@ TArray<FMTFDiscoveredWorker> FMTFWireSession::GetDiscoveredWorkers() const
 	return DiscoveredWorkers;
 }
 
-void FMTFWireSession::AbandonPendingOpsForWorker(const FMessageAddress& Worker)
+void FMTFWireSession::AbandonPendingOpsForWorker(const FMessageAddress& Worker, const FString& Reason)
+{
+	AbandonPendingOpsForWorkerInternal(Worker, Reason, /*bWorkerConfirmedDead=*/false);
+}
+
+void FMTFWireSession::AbandonPendingOpsForWorkerInternal(const FMessageAddress& Worker, const FString& Reason, bool bWorkerConfirmedDead)
 {
 	TArray<TPromise<FMTFOpReplyResult>> AbandonedPromises;
 	{
@@ -603,7 +630,7 @@ void FMTFWireSession::AbandonPendingOpsForWorker(const FMessageAddress& Worker)
 		{
 			if (It->Value.Worker == Worker)
 			{
-				UE_LOGF(LogMTFE2EProc, Log, "WireSession: abandoning pending op correlation=%d at worker reset", It->Key);
+				UE_LOGF(LogMTFE2EProc, Log, "WireSession: abandoning pending op correlation=%d: %ls", It->Key, *Reason);
 				AbandonedPromises.Add(MoveTemp(It->Value.Promise));
 				It.RemoveCurrent();
 			}
@@ -614,9 +641,20 @@ void FMTFWireSession::AbandonPendingOpsForWorker(const FMessageAddress& Worker)
 	{
 		FMTFOpReplyResult Result;
 		Result.bSucceeded = false;
-		Result.ErrorText = TEXT("Pending op abandoned: worker reset");
+		Result.bWorkerConfirmedDead = bWorkerConfirmedDead;
+		Result.ErrorText = Reason;
 		Promise.SetValue(MoveTemp(Result));
 	}
+}
+
+void FMTFWireSession::AbandonPendingOpsForDeadWorker(const FMessageAddress& Worker, const FString& Reason)
+{
+	{
+		FScopeLock Lock(&PendingLock);
+		DeadWorkerAddresses.Add(Worker, Reason);
+	}
+
+	AbandonPendingOpsForWorkerInternal(Worker, Reason, /*bWorkerConfirmedDead=*/true);
 }
 
 void FMTFWireSession::SendDisconnectFromServer(const FMessageAddress& Worker)

@@ -389,6 +389,11 @@ namespace UE::MTF::E2E
 			if (WireSession.IsValid())
 			{
 				WireSession->ClearAdvertisedWorker(Slot.RoleTag);
+
+				if (Slot.bClaimed && Slot.WorkerAddr.IsValid())
+				{
+					WireSession->AbandonPendingOpsForDeadWorker(Slot.WorkerAddr, DeathReason);
+				}
 			}
 			Slots.RemoveAt(SlotIndex);
 			return;

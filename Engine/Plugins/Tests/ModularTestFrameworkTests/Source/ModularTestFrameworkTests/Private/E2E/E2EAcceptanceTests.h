@@ -639,6 +639,40 @@ public:
 	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
 };
 
+// Fake server whose wire dispatch reports a confirmed worker death so TickUntilInline's fail-fast-on-death branch is reachable without a real process kill.
+UCLASS()
+class UMTFAcc_DeadWorkerServerRole : public UMTFServerRole_InProcess
+{
+	GENERATED_BODY()
+
+public:
+	int32 DispatchCount = 0;
+
+	virtual bool IsProxyMode() const override;
+
+protected:
+	virtual TFuture<FMTFOpReplyResult> DispatchOpHashedOverWireAsync(uint64 OpHash, bool bServerSide, TArray<uint8> ArgBytes) override;
+};
+
+UCLASS()
+class UMTFAcc_Suite_DeadWorker : public UE2EModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+};
+
+UCLASS()
+class UMTFAcc_TickUntilInline_WorkerDeathFailsFast : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
 // Recycles its env between the two claim tests: the second claim runs on a reset world, which must have ServerTraveled and re-spawned every client pawn.
 UCLASS()
 class UMTFAcc_Suite_RecycledEnvPawns : public UE2EModularTestSuite

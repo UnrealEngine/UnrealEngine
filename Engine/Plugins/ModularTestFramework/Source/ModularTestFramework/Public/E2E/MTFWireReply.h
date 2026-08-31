@@ -37,6 +37,10 @@ struct FMTFRemoteFailure
 struct FMTFOpReplyResult
 {
 	bool bSucceeded = false;
+
+	// True when ErrorText comes from a worker confirmed dead (exit code classified), not a transient wire race; callers should fail fast rather than retry.
+	bool bWorkerConfirmedDead = false;
+
 	FString ErrorText;
 	TArray<uint8> MarshalledReturn;
 	TArray<FMTFRemoteFailure> Failures;
