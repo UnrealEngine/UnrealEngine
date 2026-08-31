@@ -221,7 +221,7 @@ namespace Metasound
 						AudioInputBufferPtrs.Add(AudioInputs[i]->GetView().GetData());
 					}
 
-					InterleaveChannels(AudioInputBufferPtrs.GetData(), NumInputChannels, AudioInputs[0]->Num(), InterleaveBuffer.GetData());
+					InterleaveChannels(AudioInputBufferPtrs.GetData(), NumInputChannels, AudioInputs[0]->GetView().Num(), InterleaveBuffer.GetData());
 					Writer->Write(MakeArrayView(InterleaveBuffer.GetData(), InterleaveBuffer.Num()));
 				}
 				else if (NumInputChannels == 1)

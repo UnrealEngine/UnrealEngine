@@ -125,13 +125,14 @@ namespace Metasound
 		template <typename PREDICATE>
 		static void Generate(const PREDICATE& ValueTester, const FAudioBuffer& Input, const float& Threshold, float& LastSample, FTriggerWriteRef& Out)
 		{
-			const float* InputBuffer = Input.GetView().GetData();
-			const int32 NumFrames = Input.Num();
+			const TArrayView<const float> InputBuffer = Input.GetView();
+			const int32 NumFrames = InputBuffer.Num();
+			const float* InputBufferPtr = InputBuffer.GetData();
 
 			float Previous = LastSample;
 			for (int32 i = 0; i < NumFrames; ++i)
 			{
-				const float Current = *InputBuffer;
+				const float Current = InputBufferPtr[i];
 
 				// If Previous didn't trigger but current value does... fire!
 				if (!ValueTester(Previous, Threshold) && ValueTester(Current, Threshold))
@@ -140,7 +141,6 @@ namespace Metasound
 				}
 
 				Previous = Current;
-				++InputBuffer;
 			}
 
 			// Remember the last sample for next Audio Block.
@@ -149,13 +149,14 @@ namespace Metasound
 
 		static void GenerateAbs(const FAudioBuffer& Input, const float& Threshold, bool& bTriggered, FTriggerWriteRef& Out)
 		{
-			const float* InputBuffer = Input.GetView().GetData();
-			const int32 NumFrames = Input.Num();
+			const TArrayView<const float> InputBuffer = Input.GetView();
+			const int32 NumFrames = InputBuffer.Num();
+			const float* InputBufferPtr = InputBuffer.GetData();
 			const float ThresholdSqr = Threshold * Threshold;
 
 			for (int32 i = 0; i < NumFrames; ++i)
 			{
-				const float Current = *InputBuffer;
+				const float Current = InputBufferPtr[i];
 				const float CurrentSqr = Current * Current;
 
 				// Just went above the threshold, so send the trigger
@@ -168,8 +169,6 @@ namespace Metasound
 				{
 					bTriggered = false;
 				}
-
-				++InputBuffer;
 			}
 		}
 

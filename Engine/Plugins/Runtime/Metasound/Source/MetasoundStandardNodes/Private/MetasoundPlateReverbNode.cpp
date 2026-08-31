@@ -194,17 +194,22 @@ namespace Metasound
 				WasBypassed = *Inputs.Bypass;
 			}
 
+			const TArrayView<const float> LeftInput = Inputs.AudioLeft->GetView();
+			const TArrayView<const float> RightInput = Inputs.AudioRight->GetView();
+			const TArrayView<float> LeftOutput = Outputs.AudioLeft->GetOrCreateView();
+			const TArrayView<float> RightOutput = Outputs.AudioRight->GetOrCreateView();
+
 			// Pass through audio if bypassed
 			if (*Inputs.Bypass)
 			{
-				FMemory::Memcpy(Outputs.AudioLeft->GetOrCreateView().GetData(), Inputs.AudioLeft->GetView().GetData(), Inputs.AudioLeft->GetView().Num() * sizeof(float));
-				FMemory::Memcpy(Outputs.AudioRight->GetOrCreateView().GetData(), Inputs.AudioRight->GetView().GetData(), Inputs.AudioRight->GetView().Num() * sizeof(float));
+				FMemory::Memcpy(LeftOutput.GetData(), LeftInput.GetData(), LeftInput.Num() * sizeof(float));
+				FMemory::Memcpy(RightOutput.GetData(), RightInput.GetData(), RightInput.Num() * sizeof(float));
 				return;
 			}
 
 			// Sum to mono. This happens in the late reflections code when you pass in interleaved, stereo audio.
 			// Doing it here and scaling below avoids the extra interleave memory and time.
-			Audio::ArraySum(Inputs.AudioLeft->GetView(), Inputs.AudioRight->GetView(), WorkBuffer);
+			Audio::ArraySum(LeftInput, RightInput, WorkBuffer);
 			
 			const float CurrentWetLevel = FMath::Clamp(*Inputs.WetLevel, 0.0f, 1.0f);
 
@@ -227,12 +232,12 @@ namespace Metasound
 			UpdateSettingsIfChanged();
 			
 			// Process
-			Reverb.ProcessAudio(WorkBuffer, 1, Outputs.AudioLeft->GetOrCreateView(), Outputs.AudioRight->GetOrCreateView());
+			Reverb.ProcessAudio(WorkBuffer, 1, LeftOutput, RightOutput);
 
 			// Mix in the dry signal
 			const float DryLevel = FMath::Clamp(*Inputs.DryLevel, 0.0f, 1.0f);
-			Audio::ArrayMixIn(Inputs.AudioLeft->GetView(), Outputs.AudioLeft->GetOrCreateView(), DryLevel);
-			Audio::ArrayMixIn(Inputs.AudioRight->GetView(), Outputs.AudioRight->GetOrCreateView(), DryLevel);
+			Audio::ArrayMixIn(LeftInput, LeftOutput, DryLevel);
+			Audio::ArrayMixIn(RightInput, RightOutput, DryLevel);
 		}
 
 	private:

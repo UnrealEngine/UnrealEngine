@@ -169,32 +169,32 @@ namespace Metasound::DynamicGraph
 		{
 			for (int32 i = 0; i < InSrc.Num(); i++)
 			{
-				const FAudioBuffer& WrappedBuffer = *InSrc[i];
-				FAudioBuffer& OutputBuffer = *InDst[i];
+				const TArrayView<const float> WrappedBuffer = InSrc[i]->GetView();
+				const TArrayView<float> OutputBuffer = InDst[i]->GetOrCreateView();
 
-				FMemory::Memcpy(OutputBuffer.GetOrCreateView().GetData(), WrappedBuffer.GetView().GetData(), WrappedBuffer.GetView().Num() * sizeof(float));
-				Audio::ArrayFade(OutputBuffer.GetOrCreateView(), 0.f, 1.f);
+				FMemory::Memcpy(OutputBuffer.GetData(), WrappedBuffer.GetData(), WrappedBuffer.Num() * sizeof(float));
+				Audio::ArrayFade(OutputBuffer, 0.f, 1.f);
 			}
 		}
 		else if (FadeState == EFadeState::FadingOut)
 		{
 			for (int32 i = 0; i < InSrc.Num(); i++)
 			{
-				const FAudioBuffer& WrappedBuffer = *InSrc[i];
-				FAudioBuffer& OutputBuffer = *InDst[i];
+				const TArrayView<const float> WrappedBuffer = InSrc[i]->GetView();
+				const TArrayView<float> OutputBuffer = InDst[i]->GetOrCreateView();
 
-				FMemory::Memcpy(OutputBuffer.GetOrCreateView().GetData(), WrappedBuffer.GetView().GetData(), WrappedBuffer.GetView().Num() * sizeof(float));
-				Audio::ArrayFade(OutputBuffer.GetOrCreateView(), 1.f, 0.f);
+				FMemory::Memcpy(OutputBuffer.GetData(), WrappedBuffer.GetData(), WrappedBuffer.Num() * sizeof(float));
+				Audio::ArrayFade(OutputBuffer, 1.f, 0.f);
 			}
 		}
 		else if (FadeState == EFadeState::FullVolume)
 		{
 			for (int32 i = 0; i < InSrc.Num(); i++)
 			{
-				const FAudioBuffer& WrappedBuffer = *InSrc[i];
-				FAudioBuffer& OutputBuffer = *InDst[i];
+				const TArrayView<const float> WrappedBuffer = InSrc[i]->GetView();
+				const TArrayView<float> OutputBuffer = InDst[i]->GetOrCreateView();
 
-				FMemory::Memcpy(OutputBuffer.GetOrCreateView().GetData(), WrappedBuffer.GetView().GetData(), WrappedBuffer.GetView().Num() * sizeof(float));
+				FMemory::Memcpy(OutputBuffer.GetData(), WrappedBuffer.GetData(), WrappedBuffer.Num() * sizeof(float));
 			}
 		}
 	}

@@ -59,11 +59,11 @@ namespace Metasound::Test::Nodes::Compressor
 
 		//check results
 		{
-			UTEST_EQUAL ("Output Envelope outputs 0 if bypassed", (*OutputEnvelope)->GetView().GetData()[0], 0.0f);
+			const TArrayView<const float> EnvelopeView = (*OutputEnvelope)->GetView();
+			UTEST_EQUAL ("Output Envelope outputs 0 if bypassed", EnvelopeView[0], 0.0f);
 			bool HadNonZeroEnvelope = false;
-			for (int32 i = 0; i < BlockSize; ++i)
+			for (const float Value : EnvelopeView)
 			{
-				const float Value = (*OutputEnvelope)->GetView().GetData()[i];
 				if (Value != 0.0f)
 				{
 					HadNonZeroEnvelope = true;
@@ -91,9 +91,8 @@ namespace Metasound::Test::Nodes::Compressor
 			const TArrayView<const float> EnvelopeView = (*OutputEnvelope)->GetView();
 			UTEST_TRUE("Output Envelope should have non-zero values if enabled", EnvelopeView[0] != 0.0f);
 			bool HadNonZeroEnvelope = true;
-			for (int32 i = 0; i < BlockSize; ++i)
+			for (const float Value : EnvelopeView)
 			{
-				const float Value = EnvelopeView[i];
 				if (Value == 0.0f)
 				{
 					HadNonZeroEnvelope = false;
@@ -105,17 +104,16 @@ namespace Metasound::Test::Nodes::Compressor
 
 		//compare bypassed and compression-enabled buffers, expect buffers to contain different values after compression
 		{
+			const TArrayView<const float> BypassedView = TestBufferBypassed.GetView();
+			const TArrayView<const float> CompressedView = TestBufferWithCompression.GetView();
 			bool BuffersContainDifferentOutputs = false;
-			for (int32 i = 0; i < BlockSize; ++i)
+			for (int32 i = 0; i < FMath::Min(BypassedView.Num(), CompressedView.Num()); ++i)
 			{
-				const float ByPassedValue = TestBufferBypassed.GetOrCreateView().GetData()[i];
-				const float CompressedValue = TestBufferWithCompression.GetOrCreateView().GetData()[i];
-				if (ByPassedValue != CompressedValue)
+				if (BypassedView[i] != CompressedView[i])
 				{
 					BuffersContainDifferentOutputs = true;
 					break;
 				}
-
 			}
 			
 			UTEST_TRUE("Output audio buffer with compression enabled and bypassed should produce different values", BuffersContainDifferentOutputs);

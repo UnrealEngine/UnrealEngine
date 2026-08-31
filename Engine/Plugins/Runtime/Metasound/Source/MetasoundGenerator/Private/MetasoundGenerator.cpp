@@ -61,9 +61,9 @@ namespace Metasound
 				// Check outputs for non finite values if any sample value logging is enabled.
 				for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
 				{
-					const FAudioBuffer& Buffer = *InAudioBuffers[ChannelIndex];
-					const float* Data = Buffer.GetView().GetData();
-					const int32 Num = Buffer.Num();
+					const TArrayView<const float> ChannelView = InAudioBuffers[ChannelIndex]->GetView();
+					const int32 Num = ChannelView.Num();
+					const float* Data = ChannelView.GetData();
 
 					for (int32 i = 0; i < Num; i++)
 					{
@@ -78,7 +78,7 @@ namespace Metasound
 					if (ConsoleVariables::bEnableMetaSoundGeneratorInvalidSampleValueLogging)
 					{
 						const float Threshold = FMath::Abs(ConsoleVariables::MetasoundGeneratorSampleValueThreshold);
-						const float MaxAbsValue = Audio::ArrayMaxAbsValue(Buffer.GetView());
+						const float MaxAbsValue = Audio::ArrayMaxAbsValue(ChannelView);
 						if (MaxAbsValue > Threshold)
 						{
 							UE_LOGF(LogMetaSound, Warning, "Found sample (absolute value: %f) exceeding threshold (%f) in channel %d of MetaSound %ls", MaxAbsValue, Threshold, ChannelIndex, *InAssetPath.ToString());

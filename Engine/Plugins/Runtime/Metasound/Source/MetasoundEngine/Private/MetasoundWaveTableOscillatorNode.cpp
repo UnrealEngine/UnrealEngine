@@ -173,11 +173,13 @@ namespace Metasound
 
 			if (bPlaying)
 			{
+				const TArrayView<float> OutBufferView = OutBuffer.GetOrCreateView();
+
 				const FTrigger& SyncTrigger = *SyncReadRef;
 				TArrayView<float> SyncBufferView;
 				if (SyncTrigger.IsTriggered())
 				{
-					SyncBuffer.SetNum(OutBuffer.Num());
+					SyncBuffer.SetNum(OutBufferView.Num());
 					FMemory::Memset(SyncBuffer.GetData(), 0, sizeof(float) * SyncBuffer.Num());
 					SyncTrigger.ExecuteBlock(
 						[](int32 StartFrame, int32 EndFrame) {},
@@ -201,7 +203,7 @@ namespace Metasound
 				Sampler.SetFreq(FMath::Clamp(*FreqReadRef, -20000.f, 20000.f) * BlockPeriod);
 
 				const FWaveTable& InputTable = *WaveTableReadRef;
-				Sampler.Process(InputTable.GetView(), { }, PhaseMod, SyncBufferView, OutBuffer.GetOrCreateView());
+				Sampler.Process(InputTable.GetView(), { }, PhaseMod, SyncBufferView, OutBufferView);
 			}
 		}
 

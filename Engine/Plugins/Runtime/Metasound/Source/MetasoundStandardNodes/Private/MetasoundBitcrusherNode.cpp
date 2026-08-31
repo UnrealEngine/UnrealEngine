@@ -140,8 +140,10 @@ namespace Metasound
 
 		void Execute()
 		{
-			const int32 NumFrames = AudioInput->Num();
-			if (NumFrames != AudioOutput->Num())
+			const TArrayView<const float> InputBuffer = AudioInput->GetView();
+			const TArrayView<float> OutputBuffer = AudioOutput->GetOrCreateView();
+			const int32 NumFrames = InputBuffer.Num();
+			if (NumFrames != OutputBuffer.Num())
 			{
 				return;
 			}
@@ -160,7 +162,7 @@ namespace Metasound
 				PrevBitDepth = CurrBitDepth;
 			}
 
-			Bitcrusher.ProcessAudio(AudioInput->GetView().GetData(), NumFrames, AudioOutput->GetOrCreateView().GetData());
+			Bitcrusher.ProcessAudio(InputBuffer.GetData(), NumFrames, OutputBuffer.GetData());
 		}
 
 

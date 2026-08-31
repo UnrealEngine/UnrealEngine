@@ -161,7 +161,7 @@ namespace Metasound
 					if (EndFrame > StartFrame)
 					{
 						float RampFromValue = MostRecentOutputValue;
-						float RampToValue = AudioIn->GetView().GetData()[StartFrame];
+						float RampToValue = AudioIn->GetView()[StartFrame];
 						DiscontinuityAmount = RampFromValue - RampToValue;
 
 						float SmoothTimeSeconds = SmoothTime->GetSeconds();

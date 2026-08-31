@@ -45,8 +45,8 @@ namespace Metasound
 
 		void FVertexAnalyzerEnvelopeFollower::Execute()
 		{
-			const FAudioBuffer& AudioBuffer = GetVertexData<FAudioBuffer>();
-			EnvelopeFollower.ProcessAudio(AudioBuffer.GetView().GetData(), AudioBuffer.GetView().Num());
+			const TArrayView<const float> AudioBuffer = GetVertexData<FAudioBuffer>().GetView();
+			EnvelopeFollower.ProcessAudio(AudioBuffer.GetData(), AudioBuffer.Num());
 
 			check(EnvelopeFollower.GetEnvelopeValues().Num() == 1);
 			*EnvelopeValue = EnvelopeFollower.GetEnvelopeValues().Last();

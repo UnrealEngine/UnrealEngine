@@ -123,7 +123,8 @@ namespace Metasound
 				[this](int32 StartFrame, int32 EndFrame)
 				{
 					// Get a new value to sample and hold
-					HoldValue = AudioInput->GetView().GetData()[StartFrame];
+					const TArrayView<const float> InputBuffer = AudioInput->GetView();
+					HoldValue = InputBuffer.IsValidIndex(StartFrame) ? InputBuffer[StartFrame] : 0.0f;
 					SetToHold(StartFrame, EndFrame);
 				}
 			);
@@ -131,24 +132,24 @@ namespace Metasound
 
 		void Reset(const IOperator::FResetParams& InParams)
 		{
-			HoldValue = AudioInput->GetView().GetData()[0];
-			SetToHold(0, AudioOutput->Num());
+			const TArrayView<const float> InputBuffer = AudioInput->GetView();
+			HoldValue = InputBuffer.IsEmpty() ? 0.0f : InputBuffer[0];
+			SetToHold(0, AudioOutput->GetOrCreateView().Num());
 		}
 
 	private:
 
 		void SetToHold(int32 StartFrame, int32 EndFrame)
 		{
-			check(AudioOutput->Num() >= EndFrame);
-			float* OutputBufferPtr = AudioOutput->GetOrCreateView().GetData();
-			float* CurrOutputPtr = &OutputBufferPtr[StartFrame];
+			const TArrayView<float> OutputBuffer = AudioOutput->GetOrCreateView();
+			check(OutputBuffer.Num() >= EndFrame);
 
-			const int32 NumSamples = EndFrame - StartFrame;
+			float* OutputBufferPtr = OutputBuffer.GetData();
 
 			// non-SIMD version
-			for (int32 i = 0; i < NumSamples; ++i)
+			for (int32 i = StartFrame; i < EndFrame; ++i)
 			{
-				CurrOutputPtr[i] = HoldValue;
+				OutputBufferPtr[i] = HoldValue;
 			}
 		}
 

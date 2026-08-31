@@ -28,6 +28,7 @@
 
 #define UE_METASOUND_READ_ACCESSOR_MESSAGE "Use GetView() for reads."
 #define UE_METASOUND_WRITE_ACCESSOR_MESSAGE "Use GetOrCreateView(), and only when writing."
+#define UE_METASOUND_NUM_MESSAGE "Use GetView().Num() for the resident length, or FOperatorSettings::GetNumFramesPerBlock() for the block size."
 
 namespace Metasound
 {
@@ -38,6 +39,10 @@ namespace Metasound
 	 * Reads go through GetView(), writes through GetOrCreateView(). Take the view fresh each block:
 	 * the backing memory is stable today, but that guarantee is being withdrawn ahead of sparse
 	 * buffers, so anything holding a view or pointer across Execute calls will need revisiting.
+	 *
+	 * The view carries its own length, and that length is the only one worth trusting - an absent
+	 * buffer is an empty view, not a block of zeros. A caller that wants the block size regardless
+	 * of what is resident should ask FOperatorSettings.
 	 */
 	class FAudioBuffer
 	{
@@ -92,7 +97,7 @@ namespace Metasound
 				return Buffer.GetData();
 			}
 
-			/** Stored rather than derived, so it still reports the block size once a buffer can be absent. */
+			UE_METASOUND_DEPRECATED_ACCESSOR(UE_METASOUND_NUM_MESSAGE)
 			inline int32 Num() const
 			{
 				CheckNumUnchanged();
@@ -171,3 +176,4 @@ namespace Metasound
 #undef UE_METASOUND_DEPRECATED_ACCESSOR
 #undef UE_METASOUND_READ_ACCESSOR_MESSAGE
 #undef UE_METASOUND_WRITE_ACCESSOR_MESSAGE
+#undef UE_METASOUND_NUM_MESSAGE

@@ -96,7 +96,6 @@ namespace Metasound
 			, BiPolar(InConstructParams.BiPolar)
 			, AudioBuffer(FAudioBufferWriteRef::CreateNew(InConstructParams.Settings))
 		{
-			check(AudioBuffer->Num() == InConstructParams.Settings.GetNumFramesPerBlock());
 		}
 
 
@@ -625,8 +624,6 @@ namespace Metasound
 			, FM(InFm)
 			, GeneratorType(InGeneratorType)
 		{
-			check(InFm->GetView().GetData());
-			check(InConstructParams.Settings.GetNumFramesPerBlock() == InFm->Num());
 		}
 		void Generate(int32 InStartFrame, int32 InEndFrame, float InClampedFreq, float InClampedGlideEase)
 		{

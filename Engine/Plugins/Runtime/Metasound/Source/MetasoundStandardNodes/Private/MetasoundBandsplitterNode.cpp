@@ -305,11 +305,12 @@ namespace Metasound
 
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
 			{
-				const int32 NumFrames = AudioInputs[ChannelIndex]->Num();
+				const TArrayView<const float> InputBuffer = AudioInputs[ChannelIndex]->GetView();
+				const int32 NumFrames = InputBuffer.Num();
 
 				MultiBandBuffers[ChannelIndex].SetSamples(NumFrames);
 
-				Filters[ChannelIndex].ProcessAudioBuffer(AudioInputs[ChannelIndex]->GetView().GetData(), MultiBandBuffers[ChannelIndex], NumFrames);
+				Filters[ChannelIndex].ProcessAudioBuffer(InputBuffer.GetData(), MultiBandBuffers[ChannelIndex], NumFrames);
 
 				for (int32 BandIndex = 0; BandIndex < NumBands; BandIndex++)
 				{

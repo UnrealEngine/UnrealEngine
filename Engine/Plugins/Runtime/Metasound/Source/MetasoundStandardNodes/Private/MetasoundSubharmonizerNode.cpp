@@ -502,13 +502,14 @@ class FSubharmonizerOperator : public TExecutableOperator<FSubharmonizerOperator
 	{
 		UpdateParams();
 		
-		const int32 Frames = AudioIn->Num();
+		const TArrayView<const float> InputBuffer = AudioIn->GetView();
+		const int32 Frames = InputBuffer.Num();
 
 		// Calculate Envelope
-		EnvelopeFollower.ProcessAudio(AudioIn->GetView().GetData(), Frames, EnvelopeBuffer.GetData());
-		
+		EnvelopeFollower.ProcessAudio(InputBuffer.GetData(), Frames, EnvelopeBuffer.GetData());
+
 		// Process Input Lowpass Filter
-		InputLowPassFilter.ProcessAudio(AudioIn->GetView().GetData(), Frames, ScratchBufferA.GetData());
+		InputLowPassFilter.ProcessAudio(InputBuffer.GetData(), Frames, ScratchBufferA.GetData());
 
 		// Process Subharmonizer
 		Subharmonizer.Process(ScratchBufferA.GetData(), Frames, ScratchBufferB.GetData());

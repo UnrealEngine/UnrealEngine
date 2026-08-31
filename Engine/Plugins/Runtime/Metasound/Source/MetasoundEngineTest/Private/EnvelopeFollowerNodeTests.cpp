@@ -45,22 +45,21 @@ namespace Metasound::Test::Nodes::EnvelopeFollower
 		// Enable, render a few blocks and expect some output
 		const int32 BlockSize = Generator->OperatorSettings.GetNumFramesPerBlock();
 		FAudioBuffer DummyBuffer{ BlockSize };
+		const TArrayView<float> DummyBufferView = DummyBuffer.GetOrCreateView();
 
 		Generator->SetInputValue("Enable", true);
-		
+
 		constexpr int32 NumBlocksToRender = 4;
 		for (int32 i = 0; i < NumBlocksToRender; ++i)
 		{
-			const TArrayView<float> DummyBufferView = DummyBuffer.GetOrCreateView();
 			Generator->OnGenerateAudio(DummyBufferView.GetData(), DummyBufferView.Num());
 		}
 
 		{
 			UTEST_TRUE("Float envelope was non-zero", **FloatEnvelopeOutput > 0.0f);
 			bool HadNonZeroEnvelope = false;
-			for (int32 i = 0; i < BlockSize; ++i)
+			for (const float Value : (*AudioEnvelopeOutput)->GetView())
 			{
-				const float Value = (*AudioEnvelopeOutput)->GetView().GetData()[i];
 				if (Value > 0.0f)
 				{
 					HadNonZeroEnvelope = true;
@@ -72,15 +71,13 @@ namespace Metasound::Test::Nodes::EnvelopeFollower
 
 		// Disable, render a block and expect zero output
 		Generator->SetInputValue("Enable", false);
-		const TArrayView<float> DummyBufferView = DummyBuffer.GetOrCreateView();
 		Generator->OnGenerateAudio(DummyBufferView.GetData(), DummyBufferView.Num());
 
 		{
 			UTEST_EQUAL("Float envelope was zero", **FloatEnvelopeOutput, 0.0f);
 			bool HadNonZeroEnvelope = false;
-			for (int32 i = 0; i < BlockSize; ++i)
+			for (const float Value : (*AudioEnvelopeOutput)->GetView())
 			{
-				const float Value = (*AudioEnvelopeOutput)->GetView().GetData()[i];
 				if (Value > 0.0f)
 				{
 					HadNonZeroEnvelope = true;
@@ -94,16 +91,14 @@ namespace Metasound::Test::Nodes::EnvelopeFollower
 		Generator->SetInputValue("Enable", true);
 		for (int32 i = 0; i < NumBlocksToRender; ++i)
 		{
-			const TArrayView<float> EnabledRenderView = DummyBuffer.GetOrCreateView();
-			Generator->OnGenerateAudio(EnabledRenderView.GetData(), EnabledRenderView.Num());
+			Generator->OnGenerateAudio(DummyBufferView.GetData(), DummyBufferView.Num());
 		}
 
 		{
 			UTEST_TRUE("Float envelope was non-zero", **FloatEnvelopeOutput > 0.0f);
 			bool HadNonZeroEnvelope = false;
-			for (int32 i = 0; i < BlockSize; ++i)
+			for (const float Value : (*AudioEnvelopeOutput)->GetView())
 			{
-				const float Value = (*AudioEnvelopeOutput)->GetView().GetData()[i];
 				if (Value > 0.0f)
 				{
 					HadNonZeroEnvelope = true;

@@ -98,10 +98,9 @@ namespace Metasound
 		template<typename T>
 		FORCEINLINE void Generate(T& InGenerator)
 		{
-			float* WritePtr = Out->GetOrCreateView().GetData();
-			for (int32 i = Out->Num(); i > 0; --i)
+			for (float& Sample : Out->GetOrCreateView())
 			{
-				*WritePtr++ = InGenerator.Generate();
+				Sample = InGenerator.Generate();
 			}
 		}
 	};

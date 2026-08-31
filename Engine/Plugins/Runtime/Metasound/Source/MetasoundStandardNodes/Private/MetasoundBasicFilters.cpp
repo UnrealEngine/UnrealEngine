@@ -126,7 +126,6 @@ namespace Metasound
 		FAudioBufferWriteRef AudioOutput;
 
 		// data
-		const int32 BlockSize;
 		const float SampleRate;
 		const float MaxCutoffFrequency;
 
@@ -146,13 +145,9 @@ namespace Metasound
 			, Frequency(InFrequency)
 			, Resonance(InResonance)
 			, AudioOutput(FAudioBufferWriteRef::CreateNew(InSettings))
-			, BlockSize(InSettings.GetNumFramesPerBlock())
 			, SampleRate(InSettings.GetSampleRate())
 			, MaxCutoffFrequency(0.5f * SampleRate)
 		{
-			// verify our buffer sizes:
-			check(AudioOutput->Num() == BlockSize);
-
 			LadderFilter.Init(SampleRate, 1);
 		}
 	}; // class FLadderFilterOperator
@@ -301,7 +296,6 @@ namespace Metasound
 		FAudioBufferWriteRef BandStopOutput;
 
 		// data
-		const int32 BlockSize;
 		float SampleRate;
 		float MaxCutoffFrequency;
 
@@ -326,16 +320,9 @@ namespace Metasound
 			, HighPassOutput(FAudioBufferWriteRef::CreateNew(InSettings))
 			, BandPassOutput(FAudioBufferWriteRef::CreateNew(InSettings))
 			, BandStopOutput(FAudioBufferWriteRef::CreateNew(InSettings))
-			, BlockSize(InSettings.GetNumFramesPerBlock())
 			, SampleRate(InSettings.GetSampleRate())
 			, MaxCutoffFrequency(0.5f * SampleRate)
 		{
-			// verify our buffer sizes:
-			check(LowPassOutput->Num() == BlockSize);
-			check(HighPassOutput->Num() == BlockSize);
-			check(BandPassOutput->Num() == BlockSize);
-			check(BandPassOutput->Num() == BlockSize);
-
 			StateVariableFilter.Init(SampleRate, 1);
 		}
 	};
@@ -445,9 +432,10 @@ namespace Metasound
 			PreviousBandStopControl = CurrentBandStopControl;
 		}
 
+		const TArrayView<const float> AudioInputView = AudioInput->GetView();
 		StateVariableFilter.ProcessAudio(
-			AudioInput->GetView().GetData()
-			, AudioInput->Num()
+			AudioInputView.GetData()
+			, AudioInputView.Num()
 			, LowPassOutput->GetOrCreateView().GetData()
 			, HighPassOutput->GetOrCreateView().GetData()
 			, BandPassOutput->GetOrCreateView().GetData()
@@ -495,7 +483,6 @@ namespace Metasound
 		FAudioBufferWriteRef AudioOutput;
 
 		// data
-		const int32 BlockSize;
 		float SampleRate;
 
 		// dsp
@@ -512,12 +499,8 @@ namespace Metasound
 			: AudioInput(InAudioInput)
 			, Frequency(InFrequency)
 			, AudioOutput(FAudioBufferWriteRef::CreateNew(InSettings))
-			, BlockSize(InSettings.GetNumFramesPerBlock())
 			, SampleRate(InSettings.GetSampleRate())
 		{
-			// verify our buffer sizes:
-			check(AudioOutput->Num() == BlockSize);
-
 			OnePoleLowPassFilter.Init(SampleRate, 1); // mono
 		}
 	};
@@ -585,8 +568,8 @@ namespace Metasound
 	void FOnePoleLowPassFilterOperator::Execute()
 	{
 		float ClampedFreq = FMath::Clamp(*Frequency, 0.0f, SampleRate);
-		OnePoleLowPassFilter.StartFrequencyInterpolation(ClampedFreq, AudioInput->Num());
 		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		OnePoleLowPassFilter.StartFrequencyInterpolation(ClampedFreq, AudioInputView.Num());
 		OnePoleLowPassFilter.ProcessAudioBuffer(AudioInputView.GetData(), AudioOutput->GetOrCreateView().GetData(), AudioInputView.Num());
 		OnePoleLowPassFilter.StopFrequencyInterpolation();
 	}
@@ -631,7 +614,6 @@ namespace Metasound
 		FAudioBufferWriteRef AudioOutput;
 
 		// data
-		const int32 BlockSize;
 		float SampleRate;
 
 		// dsp
@@ -648,12 +630,8 @@ namespace Metasound
 			: AudioInput(InAudioInput)
 			, Frequency(InFrequency)
 			, AudioOutput(FAudioBufferWriteRef::CreateNew(InSettings))
-			, BlockSize(InSettings.GetNumFramesPerBlock())
 			, SampleRate(InSettings.GetSampleRate())
 		{
-			// verify our buffer sizes:
-			check(AudioOutput->Num() == BlockSize);
-
 			OnePoleHighPassFilter.Init(SampleRate, 1); // mono
 		}
 	};
@@ -721,8 +699,8 @@ namespace Metasound
 	void FOnePoleHighPassFilterOperator::Execute()
 	{
 		float ClampedFreq = FMath::Clamp(*Frequency, 0.0f, SampleRate);
-		OnePoleHighPassFilter.StartFrequencyInterpolation(ClampedFreq, BlockSize);
 		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		OnePoleHighPassFilter.StartFrequencyInterpolation(ClampedFreq, AudioInputView.Num());
 		OnePoleHighPassFilter.ProcessAudioBuffer(AudioInputView.GetData(), AudioOutput->GetOrCreateView().GetData(), AudioInputView.Num());
 		OnePoleHighPassFilter.StopFrequencyInterpolation();
 	}
@@ -780,7 +758,6 @@ namespace Metasound
 		FAudioBufferWriteRef AudioOutput;
 
 		// data
-		const int32 BlockSize;
 		float SampleRate;
 		float MaxCutoffFrequency;
 
@@ -805,7 +782,6 @@ namespace Metasound
 			, FilterGainDb(InFilterGainDb)
 			, FilterType(InFilterType)
 			, AudioOutput(FAudioBufferWriteRef::CreateNew(InSettings))
-			, BlockSize(InSettings.GetNumFramesPerBlock())
 			, SampleRate(InSettings.GetSampleRate())
 			, MaxCutoffFrequency(0.5f * SampleRate)
 			, PreviousFilterType(*FilterType)

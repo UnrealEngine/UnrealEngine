@@ -75,12 +75,13 @@ namespace Metasound
 
 			static float GetDelayLengthSeconds(TDataReadReference<FAudioBuffer>& InDelayParam, int32 InFrameIndex = 0)
 			{
-				if (InFrameIndex < 0 || InFrameIndex >= InDelayParam->Num())
+				const TArrayView<const float> Data = InDelayParam->GetView();
+				if (InFrameIndex < 0 || InFrameIndex >= Data.Num())
 					return 0.0f;
 
-				const float* Data = InDelayParam->GetView().GetData();
-				// the first sample of the audio buffer is the initial delay length
-				return Data[InFrameIndex];
+				// Read through the pointer: the bound was just checked above, and this is called once per frame on
+				// the audio-rate path, so TArrayView::operator[] would repeat that check every sample.
+				return Data.GetData()[InFrameIndex];
 			}
 
 			static TDataReadReference<FAudioBuffer> CreateInRef(const FBuildOperatorParams& InParams)
@@ -260,10 +261,12 @@ namespace Metasound
 		{
 			using namespace DelayNodePrivate;
 
-			const float* InputAudio = AudioInput->GetView().GetData();
+			const TArrayView<const float> InputAudioView = AudioInput->GetView();
 
+			// Views give the length, raw pointers walk the samples: TArrayView::operator[] range checks on
+			// every access, which is not worth paying per sample in a render loop.
+			const float* InputAudio = InputAudioView.GetData();
 			float* OutputAudio = AudioOutput->GetOrCreateView().GetData();
-			int32 NumFrames = AudioInput->Num();
 
 			// Clamp the feedback amount to make sure it's bounded. Clamp to a number slightly less than 1.0
 			float CurrentFeedbackAmount = FMath::Clamp(*Feedback, 0.0f, 1.0f - SMALL_NUMBER);

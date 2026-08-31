@@ -140,14 +140,10 @@ namespace Metasound
 	{
 		float CurrentPanningAmount = FMath::Clamp(*PanningAmount, -1.0f, 1.0f);
 
-		const float* InputBufferPtr = AudioInput->GetView().GetData();
-		int32 InputSampleCount = AudioInput->Num();
-		float* OutputLeftBufferPtr = AudioLeftOutput->GetOrCreateView().GetData();
-		float* OutputRightBufferPtr = AudioRightOutput->GetOrCreateView().GetData();
-
-		TArrayView<const float> InputBufferView(AudioInput->GetView().GetData(), InputSampleCount);
-		TArrayView<float> OutputLeftBufferView(AudioLeftOutput->GetOrCreateView().GetData(), InputSampleCount);
-		TArrayView<float> OutputRightBufferView(AudioRightOutput->GetOrCreateView().GetData(), InputSampleCount);
+		const TArrayView<const float> InputBufferView = AudioInput->GetView();
+		const int32 InputSampleCount = InputBufferView.Num();
+		const TArrayView<float> OutputLeftBufferView = AudioLeftOutput->GetOrCreateView().Left(InputSampleCount);
+		const TArrayView<float> OutputRightBufferView = AudioRightOutput->GetOrCreateView().Left(InputSampleCount);
 
 		if (FMath::IsNearlyEqual(PrevPanningAmount, CurrentPanningAmount))
 		{
@@ -161,9 +157,10 @@ namespace Metasound
 			float CurrentRightPan;
 			ComputePanGains(CurrentPanningAmount, CurrentLeftPan, CurrentRightPan);
 
-			// Copy the input to the output buffers
-			FMemory::Memcpy(OutputLeftBufferPtr, InputBufferPtr, InputSampleCount * sizeof(float));
-			FMemory::Memcpy(OutputRightBufferPtr, InputBufferPtr, InputSampleCount * sizeof(float));
+			// Copy the input to the output buffers. Sized from the output views, which Left() has already
+			// bounded by both, so neither the read nor the write can run past its own buffer.
+			FMemory::Memcpy(OutputLeftBufferView.GetData(), InputBufferView.GetData(), OutputLeftBufferView.Num() * sizeof(float));
+			FMemory::Memcpy(OutputRightBufferView.GetData(), InputBufferView.GetData(), OutputRightBufferView.Num() * sizeof(float));
 
 			// Do a fast fade on the buffers from the prev left/right gains to current left/right gains
 			Audio::ArrayFade(OutputLeftBufferView, PrevLeftPan, CurrentLeftPan);

@@ -215,11 +215,13 @@ namespace Metasound
 
 			if (bPlaying || bIsStopping)
 			{
+				const TArrayView<float> OutBufferView = OutBuffer.GetOrCreateView();
+
 				const FTrigger& SyncTrigger = *SyncReadRef;
 				TArrayView<float> SyncBufferView;
 				if (SyncTrigger.IsTriggered())
 				{
-					SyncBuffer.SetNum(OutBuffer.Num());
+					SyncBuffer.SetNum(OutBufferView.Num());
 					FMemory::Memset(SyncBuffer.GetData(), 0, sizeof(float) * SyncBuffer.Num());
 					SyncTrigger.ExecuteBlock(
 						[](int32 StartFrame, int32 EndFrame) {},
@@ -264,12 +266,11 @@ namespace Metasound
 						const bool bIsLooping = *LoopReadRef;
 						Sampler.SetOneShot(!bIsLooping);
 
-						Sampler.Process(WaveTableData[TableIndex], {}, PhaseMod, SyncBufferView, OutBuffer.GetOrCreateView());
+						Sampler.Process(WaveTableData[TableIndex], {}, PhaseMod, SyncBufferView, OutBufferView);
 
 						if (LastCompleteFrame > 0)
 						{
-							checkf(LastCompleteFrame < OutBuffer.Num(), TEXT("LastCompleteFrame/output buffer size mismatch"));
-							const TArrayView<float> OutBufferView = OutBuffer.GetOrCreateView();
+							checkf(LastCompleteFrame < OutBufferView.Num(), TEXT("LastCompleteFrame/output buffer size mismatch"));
 							FMemory::Memzero(OutBufferView.GetData() + LastCompleteFrame, sizeof(float) * (OutBufferView.Num() - LastCompleteFrame));
 						}
 						else

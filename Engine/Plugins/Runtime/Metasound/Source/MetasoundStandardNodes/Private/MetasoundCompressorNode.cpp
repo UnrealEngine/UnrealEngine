@@ -289,7 +289,8 @@ namespace Metasound
 		{
 			if (*bIsBypassedInput)
 			{
-				FMemory::Memcpy(AudioOutput->GetOrCreateView().GetData(), AudioInput->GetView().GetData(), AudioInput->GetView().Num() * sizeof(float));
+				const TArrayView<const float> InputBuffer = AudioInput->GetView();
+				FMemory::Memcpy(AudioOutput->GetOrCreateView().GetData(), InputBuffer.GetData(), InputBuffer.Num() * sizeof(float));
 				if (!bEnvelopeOutputIsZero)
 				{
 					EnvelopeOutput->Zero();
@@ -376,24 +377,28 @@ namespace Metasound
 				PrevPeakMode = *EnvelopeModeInput;
 			}
 
-			// Apply lookahead delay to dry signal
-			InputDelay.ProcessAudio(AudioInput->GetView(), DelayedInputSignal.GetOrCreateView());
+			const TArrayView<const float> InputBuffer = AudioInput->GetView();
+			const TArrayView<const float> SidechainBuffer = SidechainInput->GetView();
+			const TArrayView<float> OutputBuffer = AudioOutput->GetOrCreateView();
 
-			const float* InSamples = AudioInput->GetView().GetData();
-			float* OutSamples      = AudioOutput->GetOrCreateView().GetData();
-			const float* InKey     = SidechainInput->GetView().GetData();
+			// Apply lookahead delay to dry signal
+			InputDelay.ProcessAudio(InputBuffer, DelayedInputSignal.GetOrCreateView());
+
+			const float* InSamples = InputBuffer.GetData();
+			float* OutSamples      = OutputBuffer.GetData();
+			const float* InKey     = SidechainBuffer.GetData();
 			float* OutEnvelope     = EnvelopeOutput->GetOrCreateView().GetData();
 
-			Compressor.ProcessAudio(&InSamples, AudioInput->Num(), &OutSamples, bUseSidechain ? &InKey : nullptr, &OutEnvelope);
+			Compressor.ProcessAudio(&InSamples, InputBuffer.Num(), &OutSamples, bUseSidechain ? &InKey : nullptr, &OutEnvelope);
 
 			bEnvelopeOutputIsZero = false;
 
 			// Calculate Wet/Dry mix
 			float NewWetDryMix = FMath::Clamp(*WetDryMixInput, 0.0f, 1.0f);
 			// Wet signal
-			Audio::ArrayMultiplyByConstantInPlace(AudioOutput->GetOrCreateView(), NewWetDryMix);
+			Audio::ArrayMultiplyByConstantInPlace(OutputBuffer, NewWetDryMix);
 			// Add Dry signal
-			Audio::ArrayMultiplyAddInPlace(DelayedInputSignal.GetView(), 1.0f - NewWetDryMix, AudioOutput->GetOrCreateView());
+			Audio::ArrayMultiplyAddInPlace(DelayedInputSignal.GetView(), 1.0f - NewWetDryMix, OutputBuffer);
 			
 		}
 

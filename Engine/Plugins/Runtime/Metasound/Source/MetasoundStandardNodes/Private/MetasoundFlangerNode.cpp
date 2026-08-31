@@ -142,9 +142,9 @@ namespace Metasound
 			Flanger.SetModulationDepth(*ModulationDepth);
 			Flanger.SetMixLevel(*MixLevel);
 
-			int32 NumFrames = AudioIn->Num();
+			const TArrayView<const float> AudioInView = AudioIn->GetView();
 
-			Flanger.ProcessAudio(AudioIn->GetView(), NumFrames, AudioOut->GetOrCreateView());
+			Flanger.ProcessAudio(AudioInView, AudioInView.Num(), AudioOut->GetOrCreateView());
 		}
 
 	private:

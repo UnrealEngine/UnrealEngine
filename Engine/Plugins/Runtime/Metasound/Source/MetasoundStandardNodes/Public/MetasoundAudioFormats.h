@@ -229,15 +229,13 @@ namespace Metasound
 			// TStaticChannelAudioFormat constructor with an array of writable buffers. 
 			TStaticChannelAudioFormat(const FAudioBufferWriteRef(&InBuffers)[NumChannels])
 			{
-				int32 NumFrames = 0;
-				if (NumChannels > 0)
-				{
-					NumFrames = InBuffers[0]->Num();
-				}
+				// Real cross-channel check: the caller built these separately. Read through GetView(),
+				// since GetOrCreateView() here would materialise every channel at graph build time.
+				const int32 NumFrames = (NumChannels > 0) ? InBuffers[0]->GetView().Num() : 0;
 
 				for (int32 i = 0; i < NumChannels; i++)
 				{
-					checkf(NumFrames == InBuffers[i]->Num(), TEXT("All buffers must have same number of frames (%d != %d)"), NumFrames, InBuffers[i]->Num());
+					checkf(NumFrames == InBuffers[i]->GetView().Num(), TEXT("All buffers must have same number of frames (%d != %d)"), NumFrames, InBuffers[i]->GetView().Num());
 
 					WritableBufferStorage.Add(InBuffers[i]);
 					ReadableBufferStorage.Add(InBuffers[i]);

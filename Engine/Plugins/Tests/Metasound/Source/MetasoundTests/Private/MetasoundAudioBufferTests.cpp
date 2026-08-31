@@ -11,28 +11,28 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 //////////////////////////////////////////////////////////////////////////
-// FAudioBuffer's two invariants, pinned. Call sites pair a view pointer with the stored Num(), so if a read ever
-// yields fewer samples than Num() claims, hundreds of loops run off the end. Sparse buffers are about to make
-// "never written" a real state, and these are what stop it becoming an empty view.
+// FAudioBuffer's invariants, pinned. The view carries the only length worth trusting, and call sites now take theirs
+// from it. These check that every other way of reading a buffer still agrees with the view, including the deprecated
+// Num() that licensees have for one more release.
 //////////////////////////////////////////////////////////////////////////
 
 namespace MetasoundAudioBufferTestsPrivate
 {
 	using namespace Metasound;
 
-	// Every way of reading a buffer has to report the same length, including the deprecated conversions.
-	void AllReadsAgreeWithNum(FAutomationTestBase& InTest, const FString& InWhat, const FAudioBuffer& InBuffer)
+	// Every way of reading a buffer has to report the same length as its view, including the deprecated ones.
+	void AllReadsAgreeWithView(FAutomationTestBase& InTest, const FString& InWhat, const FAudioBuffer& InBuffer)
 	{
-		const int32 Expected = InBuffer.Num();
+		const int32 Expected = InBuffer.GetView().Num();
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const Audio::FAlignedFloatBuffer& AsContainer = InBuffer;
 		const TArrayView<const float> AsArrayView = InBuffer;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		InTest.TestEqual(InWhat + TEXT(": GetView()"), InBuffer.GetView().Num(), Expected);
+		InTest.TestEqual(InWhat + TEXT(": Num()"), InBuffer.Num(), Expected);
 		InTest.TestEqual(InWhat + TEXT(": FAlignedFloatBuffer conversion"), AsContainer.Num(), Expected);
 		InTest.TestEqual(InWhat + TEXT(": TArrayView conversion"), AsArrayView.Num(), Expected);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	int32 CountNonZero(TArrayView<const float> InView)
@@ -46,8 +46,8 @@ namespace MetasoundAudioBufferTestsPrivate
 	}
 }
 
-// A buffer nobody has written reads as Num() zeros. Under sparse buffers there is no allocation to read from, so this
-// is the case that has to synthesise one rather than return an empty view.
+// A buffer nobody has written still presents a block-length view of silence, so every node that reads before anything
+// writes sees zeros rather than nothing. The block length comes from FOperatorSettings, never from the buffer.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundAudioBufferReadsAsZerosTest, "Audio.Metasound.DataTypes.AudioBuffer.ReadsAsZerosBeforeWrite", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FMetasoundAudioBufferReadsAsZerosTest::RunTest(const FString&)
 {
@@ -59,22 +59,20 @@ bool FMetasoundAudioBufferReadsAsZerosTest::RunTest(const FString&)
 	const int32 NumFrames = Settings.GetNumFramesPerBlock();
 
 	const FAudioBuffer FromSettings(Settings);
-	TestEqual(TEXT("Settings constructor reports the block size"), FromSettings.Num(), NumFrames);
-	TestEqual(TEXT("An unwritten buffer reads Num() samples, not zero of them"), FromSettings.GetView().Num(), NumFrames);
+	TestEqual(TEXT("An unwritten buffer reads a block of samples, not zero of them"), FromSettings.GetView().Num(), NumFrames);
 	TestEqual(TEXT("An unwritten buffer reads as silence"), CountNonZero(FromSettings.GetView()), 0);
 
 	const FAudioBuffer FromCount(NumFrames);
-	TestEqual(TEXT("Explicit count constructor reports that count"), FromCount.Num(), NumFrames);
-	TestEqual(TEXT("Explicit count buffer reads Num() samples"), FromCount.GetView().Num(), NumFrames);
+	TestEqual(TEXT("Explicit count buffer reads that many samples"), FromCount.GetView().Num(), NumFrames);
 	TestEqual(TEXT("Explicit count buffer reads as silence"), CountNonZero(FromCount.GetView()), 0);
 
 	return true;
 }
 
-// Num() is stored rather than derived, so it can now drift from the memory behind it. Nothing else in the suite
-// checks that it doesn't.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundAudioBufferNumMatchesViewTest, "Audio.Metasound.DataTypes.AudioBuffer.NumMatchesViewLength", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FMetasoundAudioBufferNumMatchesViewTest::RunTest(const FString&)
+// Deprecated Num() and the deprecated container conversions have to keep agreeing with the view for the length of the
+// deprecation cycle, or licensee code migrates onto a different answer than it had.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundAudioBufferReadsAgreeOnLengthTest, "Audio.Metasound.DataTypes.AudioBuffer.ReadsAgreeOnLength", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMetasoundAudioBufferReadsAgreeOnLengthTest::RunTest(const FString&)
 {
 	using namespace Metasound;
 	using namespace MetasoundAudioBufferTestsPrivate;
@@ -84,32 +82,32 @@ bool FMetasoundAudioBufferNumMatchesViewTest::RunTest(const FString&)
 	const int32 NumFrames = Settings.GetNumFramesPerBlock();
 
 	const FAudioBuffer Default;
-	TestEqual(TEXT("Default constructed buffer is empty"), Default.Num(), 0);
-	AllReadsAgreeWithNum(*this, TEXT("Default constructed"), Default);
+	TestEqual(TEXT("Default constructed buffer is empty"), Default.GetView().Num(), 0);
+	AllReadsAgreeWithView(*this, TEXT("Default constructed"), Default);
 
 	FAudioBuffer Buffer(Settings);
-	AllReadsAgreeWithNum(*this, TEXT("Freshly constructed"), Buffer);
+	AllReadsAgreeWithView(*this, TEXT("Freshly constructed"), Buffer);
 
-	// Writing must not change the length, and the write view must be as long as Num() claims.
+	// Writing must not change the length, and the write view must be a whole block long.
 	const TArrayView<float> WriteView = Buffer.GetOrCreateView();
-	TestEqual(TEXT("Write view is Num() long"), WriteView.Num(), NumFrames);
+	TestEqual(TEXT("Write view is a block long"), WriteView.Num(), NumFrames);
 	for (int32 Index = 0; Index < WriteView.Num(); ++Index)
 	{
 		WriteView[Index] = static_cast<float>(Index + 1);
 	}
-	AllReadsAgreeWithNum(*this, TEXT("After a full write"), Buffer);
+	AllReadsAgreeWithView(*this, TEXT("After a full write"), Buffer);
 	TestEqual(TEXT("The write is visible through GetView()"), CountNonZero(Buffer.GetView()), NumFrames);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Audio::FAlignedFloatBuffer& AsMutableContainer = Buffer;
 	const TArrayView<float> AsMutableView = Buffer;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	TestEqual(TEXT("Mutable FAlignedFloatBuffer conversion is Num() long"), AsMutableContainer.Num(), NumFrames);
-	TestEqual(TEXT("Mutable TArrayView conversion is Num() long"), AsMutableView.Num(), NumFrames);
+	TestEqual(TEXT("Mutable FAlignedFloatBuffer conversion is a block long"), AsMutableContainer.Num(), NumFrames);
+	TestEqual(TEXT("Mutable TArrayView conversion is a block long"), AsMutableView.Num(), NumFrames);
 
 	// Zero() clears samples, never the length.
 	Buffer.Zero();
-	AllReadsAgreeWithNum(*this, TEXT("After Zero()"), Buffer);
+	AllReadsAgreeWithView(*this, TEXT("After Zero()"), Buffer);
 	TestEqual(TEXT("Zero() clears every sample"), CountNonZero(Buffer.GetView()), 0);
 
 	// FAudioBuffer is a registered data type and stays copyable, and nodes do copy whole buffers, so both copy paths
@@ -118,13 +116,13 @@ bool FMetasoundAudioBufferNumMatchesViewTest::RunTest(const FString&)
 	Source.GetOrCreateView()[0] = 1.f;
 
 	const FAudioBuffer Copied(Source);
-	TestEqual(TEXT("Copy construction preserves Num()"), Copied.Num(), NumFrames);
-	AllReadsAgreeWithNum(*this, TEXT("Copy constructed"), Copied);
+	TestEqual(TEXT("Copy construction preserves the length"), Copied.GetView().Num(), NumFrames);
+	AllReadsAgreeWithView(*this, TEXT("Copy constructed"), Copied);
 
 	FAudioBuffer Assigned(Settings);
 	Assigned = Source;
-	TestEqual(TEXT("Copy assignment preserves Num()"), Assigned.Num(), NumFrames);
-	AllReadsAgreeWithNum(*this, TEXT("Copy assigned"), Assigned);
+	TestEqual(TEXT("Copy assignment preserves the length"), Assigned.GetView().Num(), NumFrames);
+	AllReadsAgreeWithView(*this, TEXT("Copy assigned"), Assigned);
 
 	return true;
 }

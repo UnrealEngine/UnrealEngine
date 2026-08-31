@@ -114,17 +114,16 @@ namespace Metasound
 
 	void FWaveShaperOperator::Execute()
 	{
-		const float* InputAudio = AudioInput->GetView().GetData();
-
-		float* OutputAudio = AudioOutput->GetOrCreateView().GetData();
-		int32 NumFrames = AudioInput->Num();
+		const TArrayView<const float> InputAudio = AudioInput->GetView();
+		const TArrayView<float> OutputAudio = AudioOutput->GetOrCreateView();
+		const int32 NumFrames = InputAudio.Num();
 
 		WaveShaper.SetAmount(*Amount);
 		WaveShaper.SetBias(*Bias);
 		WaveShaper.SetOutputGainLinear(*OutputGain);
 		WaveShaper.SetType(*Type);
 
-		WaveShaper.ProcessAudioBuffer(InputAudio, OutputAudio, NumFrames);
+		WaveShaper.ProcessAudioBuffer(InputAudio.GetData(), OutputAudio.GetData(), NumFrames);
 	}
 
 	void FWaveShaperOperator::Reset(const IOperator::FResetParams& InParams)

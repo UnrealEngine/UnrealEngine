@@ -279,7 +279,7 @@ namespace Metasound
 			ScratchBuffer.SetNumZeroed(ScratchBuffer.Num());
 
 			ZeroOutputs();
-			
+
 			if (*bEnabled && NumFrames > 0)
 			{
 				const FVoiceGeneratorArgs Args = 
@@ -649,8 +649,10 @@ namespace Metasound
 
 		virtual void LimitOutput() override
 		{
-			LimiterLeft.ProcessAudio(AudioLeft->GetOrCreateView().GetData(), AudioLeft->GetOrCreateView().Num(), AudioLeft->GetOrCreateView().GetData());
-			LimiterRight.ProcessAudio(AudioRight->GetOrCreateView().GetData(), AudioRight->GetOrCreateView().Num(), AudioRight->GetOrCreateView().GetData());
+			const TArrayView<float> AudioLeftView = AudioLeft->GetOrCreateView();
+			const TArrayView<float> AudioRightView = AudioRight->GetOrCreateView();
+			LimiterLeft.ProcessAudio(AudioLeftView.GetData(), AudioLeftView.Num(), AudioLeftView.GetData());
+			LimiterRight.ProcessAudio(AudioRightView.GetData(), AudioRightView.Num(), AudioRightView.GetData());
 		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override

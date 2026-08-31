@@ -143,16 +143,17 @@ namespace Metasound
 
 		void Execute()
 		{
-			const int32 NumSamples = AudioInput->Num();
+			const TArrayView<const float> InputBuffer = AudioInput->GetView();
+			const TArrayView<float> OutputBuffer = AudioOutput->GetOrCreateView();
 
-			FMemory::Memcpy(AudioOutput->GetOrCreateView().GetData(), AudioInput->GetView().GetData(), NumSamples * sizeof(float));
+			FMemory::Memcpy(OutputBuffer.GetData(), InputBuffer.GetData(), InputBuffer.Num() * sizeof(float));
 
 			const float FeedbackClamped = FMath::Clamp(*Feedback, 0.0f, 1.0f - KINDA_SMALL_NUMBER);
 
 			for (Audio::FLongDelayAPF* Delay : Delays)
 			{
 				Delay->SetG(FeedbackClamped);
-				Delay->ProcessAudio(AudioOutput->GetOrCreateView());
+				Delay->ProcessAudio(OutputBuffer);
 			}
 		}
 

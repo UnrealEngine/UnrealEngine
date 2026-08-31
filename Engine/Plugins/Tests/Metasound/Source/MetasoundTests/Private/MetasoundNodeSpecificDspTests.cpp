@@ -14,6 +14,7 @@
 #include "MetasoundNodeTestHarness.h"
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundPrimitives.h"
+#include "MetasoundTrigger.h"
 #include "MetasoundVertexData.h"
 #include "Templates/UniquePtr.h"
 
@@ -88,6 +89,71 @@ namespace MetasoundNodeTestsPrivate
 
 			return InTest.TestTrue(*FString::Printf(TEXT("%s: output equals the absolute value of the input"), InLabel),
 				AudioTest::BuffersAreNearlyEqual(ActualOutput, Expected, 0.f));
+		}
+
+		// Distinct per input and per channel, and no two of them sum to a third, so a channel that picks up the wrong
+		// source cannot coincidentally produce the expected total.
+		constexpr float MixerIn0Left = 0.125f;
+		constexpr float MixerIn0Right = 0.25f;
+		constexpr float MixerIn1Left = 0.5f;
+		constexpr float MixerIn1Right = 0.0625f;
+
+		// Binds one audio input vertex to a constant. Constants rather than a waveform because these tests are checking
+		// where samples land, and a wrong constant is unmistakable where a shifted waveform is not.
+		bool BindConstantAudio(Metasound::FInputVertexInterfaceData& InInputData, const Metasound::FOperatorSettings& InSettings, const TCHAR* InVertex, float InValue)
+		{
+			using namespace Metasound;
+
+			TDataWriteReference<FAudioBuffer> Buffer = TDataWriteReference<FAudioBuffer>::CreateNew(InSettings);
+			for (float& Sample : Buffer->GetOrCreateView())
+			{
+				Sample = InValue;
+			}
+
+			InInputData.BindReadVertex(InVertex, Buffer);
+
+			return InInputData.IsVertexBound(InVertex);
+		}
+
+		// Looks up an audio output vertex, failing the test rather than asserting if a node renames it or changes its type.
+		TOptional<Metasound::FAudioBufferReadRef> TryGetAudioOutput(FAutomationTestBase& InTest, const FPreparedOperator& InOp, const TCHAR* InVertex)
+		{
+			using namespace Metasound;
+
+			const FAnyDataReference* OutputRef = InOp.VertexData.GetOutputs().FindDataReference(InVertex);
+			if (!InTest.TestNotNull(*FString::Printf(TEXT("exposes an output vertex '%s'"), InVertex), OutputRef))
+			{
+				return {};
+			}
+
+			if (!InTest.TestTrue(*FString::Printf(TEXT("output '%s' is a float audio buffer"), InVertex), IsDataReferenceOfType<FAudioBuffer>(*OutputRef)))
+			{
+				return {};
+			}
+
+			return OutputRef->GetDataReadReference<FAudioBuffer>();
+		}
+
+		// Checks every sample of a block against one expected value, reporting only the first mismatch so a wrong block
+		// does not bury the rest of the run in log lines.
+		bool AudioOutputIsConstant(FAutomationTestBase& InTest, TArrayView<const float> InView, float InExpected, const TCHAR* InWhat)
+		{
+			if (!InTest.TestTrue(*FString::Printf(TEXT("%s: output block is not empty"), InWhat), InView.Num() > 0))
+			{
+				return false;
+			}
+
+			for (int32 Index = 0; Index < InView.Num(); ++Index)
+			{
+				if (!FMath::IsNearlyEqual(InView[Index], InExpected, UE_KINDA_SMALL_NUMBER))
+				{
+					InTest.AddError(FString::Printf(TEXT("%s: sample %d is %f, expected %f"), InWhat, Index, InView[Index], InExpected));
+
+					return false;
+				}
+			}
+
+			return true;
 		}
 	}
 }
@@ -228,6 +294,210 @@ bool FMetasoundAbsNodePerfTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("Abs node perf (%d blocks/iteration): %s"), BlocksPerIteration, *AudioTest::ToReportString(Verdict)));
 
 	TestTrue(TEXT("Candidate node is not a CPU regression versus the baseline"), Verdict.IsAcceptable());
+
+	return true;
+}
+
+// Audio Mixer (Stereo, 2) with a different constant on each of its four input channels: the sums have to stay on their own
+// side. The operator takes each output view once and then indexes that cache per channel while mixing every later input, so
+// a wrong index would mix one channel's audio into the other. The registry sweep builds and executes this node but never
+// looks at a sample value, so nothing else in the suite would notice.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundAudioMixerStereoRoutingTest, "Audio.Metasound.Nodes.DSPTests.AudioMixerStereoRouting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMetasoundAudioMixerStereoRoutingTest::RunTest(const FString&)
+{
+	using namespace Metasound;
+	using namespace MetasoundNodeTestsPrivate;
+	using namespace MetasoundNodeTestsPrivate::SpecificDspInternal;
+
+	const FOperatorSettings& Settings = GetTestOperatorSettings();
+
+	TUniquePtr<INode> Node = CreateNativeNode(*this, AtVersion(FNodeClassName{ "AudioMixer", "Audio Mixer (Stereo, 2)", FName() }, 1, 0));
+	if (!Node.IsValid())
+	{
+		// CreateNativeNode already logged the failure.
+		return false;
+	}
+
+	FPreparedOperator Op = PrepareOperator(*this, *Node, Settings, EInputFuzzMode::Default,
+		[](FInputVertexInterfaceData& InInputData, const FOperatorSettings& InSettings)
+		{
+			return BindConstantAudio(InInputData, InSettings, TEXT("In 0 L"), MixerIn0Left)
+				&& BindConstantAudio(InInputData, InSettings, TEXT("In 0 R"), MixerIn0Right)
+				&& BindConstantAudio(InInputData, InSettings, TEXT("In 1 L"), MixerIn1Left)
+				&& BindConstantAudio(InInputData, InSettings, TEXT("In 1 R"), MixerIn1Right);
+		});
+
+	if (!Op.IsValid())
+	{
+		// PrepareOperator already logged the failure.
+		return false;
+	}
+
+	// Gains default to 1.0 and the operator latches its previous gains when it is constructed, so the per-input fade is
+	// already flat and the expected sum is exact. Two blocks rather than one so a mistake that only shows once the
+	// operator is past its first block is still caught.
+	RunNode(Op, 2);
+
+	const TOptional<FAudioBufferReadRef> LeftOutput = TryGetAudioOutput(*this, Op, TEXT("Out L"));
+	const TOptional<FAudioBufferReadRef> RightOutput = TryGetAudioOutput(*this, Op, TEXT("Out R"));
+	if (!LeftOutput.IsSet() || !RightOutput.IsSet())
+	{
+		return false;
+	}
+
+	AudioOutputIsConstant(*this, (*LeftOutput)->GetView(), MixerIn0Left + MixerIn1Left, TEXT("Audio Mixer (Stereo, 2) Out L"));
+	AudioOutputIsConstant(*this, (*RightOutput)->GetView(), MixerIn0Right + MixerIn1Right, TEXT("Audio Mixer (Stereo, 2) Out R"));
+
+	return true;
+}
+
+// Sample And Hold triggered part way through a block: the frames before the trigger keep the previously held value and the
+// frames from the trigger onwards all carry the input sample taken at that exact frame. The fill loop indexes the output
+// view from StartFrame, so getting the index base wrong would write the held run at the wrong offset. An untriggered block
+// (all the registry sweep does) only ever fills the whole block, where any index base looks correct.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundSampleAndHoldTriggerFrameTest, "Audio.Metasound.Nodes.DSPTests.SampleAndHoldTriggerFrame", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMetasoundSampleAndHoldTriggerFrameTest::RunTest(const FString&)
+{
+	using namespace Metasound;
+	using namespace MetasoundNodeTestsPrivate;
+	using namespace MetasoundNodeTestsPrivate::SpecificDspInternal;
+
+	const FOperatorSettings& Settings = GetTestOperatorSettings();
+	const int32 NumFrames = Settings.GetNumFramesPerBlock();
+
+	// Deliberately not the midpoint, so a run written at a mirrored or halved offset cannot still line up.
+	const int32 TriggerFrame = NumFrames / 3;
+
+	TUniquePtr<INode> Node = CreateNativeNode(*this, AtVersion(FNodeClassName{ "SampleAndHold", "Sample And Hold", "Audio" }, 1, 0));
+	if (!Node.IsValid())
+	{
+		// CreateNativeNode already logged the failure.
+		return false;
+	}
+
+	// A ramp starting at zero: the held value identifies which frame it was sampled from, and the pre-trigger expectation
+	// is zero whether or not the operator latched a value from frame 0 before the first Execute.
+	Audio::FAlignedFloatBuffer Signal;
+	Signal.SetNumUninitialized(NumFrames);
+	for (int32 Index = 0; Index < NumFrames; ++Index)
+	{
+		Signal[Index] = static_cast<float>(Index) / static_cast<float>(NumFrames);
+	}
+
+	FPreparedOperator Op = PrepareOperator(*this, *Node, Settings, EInputFuzzMode::Default,
+		[&Signal, TriggerFrame](FInputVertexInterfaceData& InInputData, const FOperatorSettings& InSettings)
+		{
+			if (!BindAudioSignal(Signal, InInputData, InSettings, TEXT("In")))
+			{
+				return false;
+			}
+
+			TDataWriteReference<FTrigger> TriggerRef = TDataWriteReference<FTrigger>::CreateNew(InSettings);
+			TriggerRef->TriggerFrame(TriggerFrame);
+			InInputData.BindReadVertex(TEXT("Sample And Hold"), TriggerRef);
+
+			return InInputData.IsVertexBound(TEXT("Sample And Hold"));
+		});
+
+	if (!Op.IsValid())
+	{
+		// PrepareOperator already logged the failure.
+		return false;
+	}
+
+	RunNode(Op, 1);
+
+	const TOptional<FAudioBufferReadRef> Output = TryGetAudioOutput(*this, Op, TEXT("Out"));
+	if (!Output.IsSet())
+	{
+		return false;
+	}
+
+	const TArrayView<const float> OutputView = (*Output)->GetView();
+	if (!TestEqual(TEXT("Sample And Hold output is one block long"), OutputView.Num(), NumFrames))
+	{
+		return false;
+	}
+
+	const float HeldValue = Signal[TriggerFrame];
+	for (int32 Index = 0; Index < OutputView.Num(); ++Index)
+	{
+		const float ExpectedValue = (Index < TriggerFrame) ? 0.f : HeldValue;
+		if (!FMath::IsNearlyEqual(OutputView[Index], ExpectedValue, UE_KINDA_SMALL_NUMBER))
+		{
+			AddError(FString::Printf(TEXT("Sample And Hold triggered at frame %d: sample %d is %f, expected %f"),
+				TriggerFrame, Index, OutputView[Index], ExpectedValue));
+
+			return false;
+		}
+	}
+
+	return true;
+}
+
+// Trigger On Threshold (Audio) on a step input: the output trigger has to land on the exact frame the signal crosses. The
+// per-sample scan used to walk a raw pointer and now indexes the view, and an off-by-one there would move the trigger a
+// frame without changing anything else that is observable.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundTriggerOnThresholdFrameTest, "Audio.Metasound.Nodes.DSPTests.TriggerOnThresholdFrame", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMetasoundTriggerOnThresholdFrameTest::RunTest(const FString&)
+{
+	using namespace Metasound;
+	using namespace MetasoundNodeTestsPrivate;
+	using namespace MetasoundNodeTestsPrivate::SpecificDspInternal;
+
+	const FOperatorSettings& Settings = GetTestOperatorSettings();
+	const int32 NumFrames = Settings.GetNumFramesPerBlock();
+	const int32 CrossFrame = NumFrames / 4;
+
+	TUniquePtr<INode> Node = CreateNativeNode(*this, AtVersion(FNodeClassName{ "UE", "TriggerOnThreshold", "Audio" }, 1, 0));
+	if (!Node.IsValid())
+	{
+		// CreateNativeNode already logged the failure.
+		return false;
+	}
+
+	// A step from silence to full scale, which clears the node's default 0.85 threshold on a rising edge exactly once.
+	Audio::FAlignedFloatBuffer Signal;
+	Signal.SetNumUninitialized(NumFrames);
+	for (int32 Index = 0; Index < NumFrames; ++Index)
+	{
+		Signal[Index] = (Index < CrossFrame) ? 0.f : 1.f;
+	}
+
+	FPreparedOperator Op = PrepareOperator(*this, *Node, Settings, EInputFuzzMode::Default,
+		[&Signal](FInputVertexInterfaceData& InInputData, const FOperatorSettings& InSettings) { return BindAudioSignal(Signal, InInputData, InSettings, TEXT("In")); });
+
+	if (!Op.IsValid())
+	{
+		// PrepareOperator already logged the failure.
+		return false;
+	}
+
+	// Execute directly instead of through RunNode: an FTrigger output is post-executable, and that PostExecute advances
+	// the block past the frames this test is here to read.
+	if (!TestNotNull(TEXT("Trigger On Threshold operator has an execute function"), (void*)Op.Execute))
+	{
+		return false;
+	}
+	Op.Execute(Op.Operator.Get());
+
+	const FAnyDataReference* OutputRef = Op.VertexData.GetOutputs().FindDataReference(TEXT("Out"));
+	if (!TestNotNull(TEXT("Trigger On Threshold exposes an Out vertex"), OutputRef))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("Trigger On Threshold Out is a trigger"), IsDataReferenceOfType<FTrigger>(*OutputRef)))
+	{
+		return false;
+	}
+
+	const TDataReadReference<FTrigger> Output = OutputRef->GetDataReadReference<FTrigger>();
+	if (!TestEqual(TEXT("Trigger On Threshold fires once for a single crossing"), Output->NumTriggeredInBlock(), 1))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Trigger On Threshold fires on the frame the signal crosses"), Output->First(), CrossFrame);
 
 	return true;
 }

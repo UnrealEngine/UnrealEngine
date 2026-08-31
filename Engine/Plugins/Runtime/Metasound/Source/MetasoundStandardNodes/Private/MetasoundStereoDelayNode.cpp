@@ -226,13 +226,17 @@ namespace Metasound
 			RightDelayBuffer.SetEasedDelayMsec(PrevDelayTimeMsec * (1.0f - PrevDelayRatio));
 		}
 
-		const float* LeftInput = LeftAudioInput->GetView().GetData();
-		const float* RightInput = RightAudioInput->GetView().GetData();
+		const TArrayView<const float> LeftInputView = LeftAudioInput->GetView();
+		const TArrayView<const float> RightInputView = RightAudioInput->GetView();
 
+		const int32 NumFrames = LeftInputView.Num();
+
+		// Views give the lengths, raw pointers walk the samples: TArrayView::operator[] range checks on
+		// every access, which is not worth paying per sample in a render loop.
+		const float* LeftInput = LeftInputView.GetData();
+		const float* RightInput = RightInputView.GetData();
 		float* LeftOutput = LeftAudioOutput->GetOrCreateView().GetData();
 		float* RightOutput = RightAudioOutput->GetOrCreateView().GetData();
-
-		int32 NumFrames = LeftAudioInput->Num();
 
 		// Clamp the feedback amount to make sure it's bounded. Clamp to a number slightly less than 1.0
 		float FeedbackAmount = FMath::Clamp(*Feedback, 0.0f, 1.0f - SMALL_NUMBER);

@@ -280,6 +280,9 @@ namespace Metasound
 		const int32 LastAudioFrame = OperatorSettings.GetNumFramesPerBlock() - 1;
 		const int32 NoTrigger = OperatorSettings.GetNumFramesPerBlock() << 1;
 
+		const TArrayView<const float> InputBuffer = AudioInput->GetView();
+		const TArrayView<float> OutputBuffer = AudioOutput->GetOrCreateView();
+
 		GrainDelayProcessor.SetMaxGrains(FMath::Clamp(*GrainMaxCount, 1, 1000));
 		
 		// Update the envelope before rendering the audio block
@@ -336,7 +339,7 @@ namespace Metasound
 			// render audio (while loop handles looping audio)
 			while (CurrAudioFrame != NextAudioFrame)
 			{
-				GrainDelayProcessor.SynthesizeAudio(CurrAudioFrame, NextAudioFrame, AudioInput->GetView().GetData(), AudioOutput->GetOrCreateView().GetData());
+				GrainDelayProcessor.SynthesizeAudio(CurrAudioFrame, NextAudioFrame, InputBuffer.GetData(), OutputBuffer.GetData());
 				
 				CurrAudioFrame = NextAudioFrame;
 			}

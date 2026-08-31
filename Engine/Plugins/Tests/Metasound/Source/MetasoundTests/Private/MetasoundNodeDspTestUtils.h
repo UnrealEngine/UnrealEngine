@@ -242,8 +242,9 @@ namespace MetasoundNodeTestsPrivate
 		using namespace Metasound;
 
 		TDataWriteReference<FAudioBuffer> InputBuffer = TDataWriteReference<FAudioBuffer>::CreateNew(InSettings);
-		checkf(InSignal.Num() <= InputBuffer->Num(), TEXT("Test signal of %d samples does not fit a block of %d samples"), InSignal.Num(), InputBuffer->Num());
-		FMemory::Memcpy(InputBuffer->GetOrCreateView().GetData(), InSignal.GetData(), InSignal.Num() * sizeof(float));
+		const TArrayView<float> InputView = InputBuffer->GetOrCreateView();
+		checkf(InSignal.Num() <= InputView.Num(), TEXT("Test signal of %d samples does not fit a block of %d samples"), InSignal.Num(), InputView.Num());
+		FMemory::Memcpy(InputView.GetData(), InSignal.GetData(), InSignal.Num() * sizeof(float));
 		InInputData.BindReadVertex(InInputVertex, InputBuffer);
 
 		if (!InInputData.IsVertexBound(InInputVertex))

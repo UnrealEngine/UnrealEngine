@@ -115,11 +115,18 @@ namespace Metasound
 		{
 			static void GetClamped(const FAudioBuffer& InValue, const FAudioBuffer& InMin, const FAudioBuffer& InMax, FAudioBuffer& OutClamped)
 			{
+				const TArrayView<const float> InBuffer = InValue.GetView();
+				const TArrayView<const float> MinBuffer = InMin.GetView();
+				const TArrayView<const float> MaxBuffer = InMax.GetView();
+				const int32 NumSamples = InBuffer.Num();
+
+				// Views give the lengths, raw pointers walk the samples: TArrayView::operator[] range checks on
+				// every access, which is not worth paying per sample in a render loop.
 				float* OutClampedBufferPtr = OutClamped.GetOrCreateView().GetData();
-				const float* InBufferPtr = InValue.GetView().GetData();
-				const float* MinBufferPtr = InMin.GetView().GetData();
-				const float* MaxBufferPtr = InMax.GetView().GetData();
-				int32 NumSamples = InValue.Num();
+				const float* InBufferPtr = InBuffer.GetData();
+				const float* MinBufferPtr = MinBuffer.GetData();
+				const float* MaxBufferPtr = MaxBuffer.GetData();
+
 				for (int32 i = 0; i < NumSamples; ++i)
 				{
 					OutClampedBufferPtr[i] = FMath::Clamp(InBufferPtr[i], MinBufferPtr[i], MaxBufferPtr[i]);

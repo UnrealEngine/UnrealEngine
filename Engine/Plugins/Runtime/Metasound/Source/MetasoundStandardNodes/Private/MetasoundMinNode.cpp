@@ -103,10 +103,15 @@ namespace Metasound
 		{
 			static void GetMin(const FAudioBuffer& InA, const FAudioBuffer& InB, FAudioBuffer& OutMax)
 			{
+				const TArrayView<const float> ABuffer = InA.GetView();
+				const TArrayView<const float> BBuffer = InB.GetView();
+				const int32 NumSamples = ABuffer.Num();
+
 				float* OutMaxBufferPtr = OutMax.GetOrCreateView().GetData();
-				const float* APtr = InA.GetView().GetData();
-				const float* BPtr = InB.GetView().GetData();
-				for (int32 i = 0; i < InA.Num(); ++i)
+				const float* APtr = ABuffer.GetData();
+				const float* BPtr = BBuffer.GetData();
+
+				for (int32 i = 0; i < NumSamples; ++i)
 				{
 					OutMaxBufferPtr[i] = FMath::Min(APtr[i], BPtr[i]);
 				}

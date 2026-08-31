@@ -252,20 +252,20 @@ namespace Metasound
 
 		void Execute()
 		{
-			const float* InputAudio = AudioInput->GetView().GetData();
-
-			float* OutputAudio = AudioOutput->GetOrCreateView().GetData();
-			int32 NumFrames = AudioInput->Num();
+			const TArrayView<const float> InputAudio = AudioInput->GetView();
+			const TArrayView<float> OutputAudio = AudioOutput->GetOrCreateView();
 
 			UpdateFilterSettings();
 
+			const int32 NumFrames = InputAudio.Num();
+
 			if (bUseSidechain)
 			{
-				Filter.ProcessAudio(InputAudio, OutputAudio, SidechainInput->GetView().GetData(), NumFrames);
+				Filter.ProcessAudio(InputAudio.GetData(), OutputAudio.GetData(), SidechainInput->GetView().GetData(), NumFrames);
 			}
 			else
 			{
-				Filter.ProcessAudio(InputAudio, OutputAudio, NumFrames);
+				Filter.ProcessAudio(InputAudio.GetData(), OutputAudio.GetData(), NumFrames);
 			}
 		}
 

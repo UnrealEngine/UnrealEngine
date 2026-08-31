@@ -287,11 +287,9 @@ namespace Metasound::Frontend
 		{
 			FAudioBuffer Buffer{ InSettings.GetNumFramesPerBlock() };
 
-			float* Data = Buffer.GetOrCreateView().GetData();
-			const int32 NumSamples = Buffer.Num();
-			for (int32 Index = 0; Index < NumSamples; ++Index)
+			for (float& Sample : Buffer.GetOrCreateView())
 			{
-				Data[Index] = FMath::FRandRange(-PeakAmplitude, PeakAmplitude);
+				Sample = FMath::FRandRange(-PeakAmplitude, PeakAmplitude);
 			}
 
 			return Buffer;
@@ -321,14 +319,14 @@ namespace Metasound::Frontend
 	// Per sample buffer comparison. Kept local so MetasoundFrontend does not depend on AudioTestHelper.
 	inline bool BuffersEquivalent(const FAudioBuffer& InA, const FAudioBuffer& InB, float InTolerance)
 	{
-		if (InA.Num() != InB.Num())
+		const TArrayView<const float> DataA = InA.GetView();
+		const TArrayView<const float> DataB = InB.GetView();
+		if (DataA.Num() != DataB.Num())
 		{
 			return false;
 		}
 
-		const float* DataA = InA.GetView().GetData();
-		const float* DataB = InB.GetView().GetData();
-		for (int32 Index = 0; Index < InA.Num(); ++Index)
+		for (int32 Index = 0; Index < DataA.Num(); ++Index)
 		{
 			if (!FloatingPointEquivalent(DataA[Index], DataB[Index], InTolerance))
 			{
