@@ -674,6 +674,21 @@ public:
 	 */
 	COREUOBJECT_API void* GetInterfaceAddress( UClass* InterfaceClass );
 
+
+	/**
+	 * Returns a pointer to this object safely converted to a pointer of the specified interface class.
+	 *
+	 * @param	InterfaceClass	the interface class to use for the returned type
+	 *
+	 * @return	a pointer that can be assigned to a variable of the interface type specified, or NULL if this object's
+	 *			class doesn't implement the interface indicated.  Will be the same value as 'this' if the interface class
+	 *			isn't native.
+	 */
+	const void* GetInterfaceAddress(UClass* InterfaceClass) const
+	{
+		return const_cast<UObjectBaseUtility*>(this)->GetInterfaceAddress(InterfaceClass);
+	}
+
 	/** 
 	 *	Returns a pointer to the I* native interface object that this object implements.
 	 *	Returns NULL if this object does not implement InterfaceClass, or does not do so natively.
