@@ -542,7 +542,7 @@ namespace LowLevelTests.Coverage.Commands
 
 			List<CoverageMerger.BuildInput> ModuleBuilds = new List<CoverageMerger.BuildInput> { new CoverageMerger.BuildInput(ModuleExecutable, ModuleArchiveDir) };
 			bool Succeeded = CoverageMerger.MergeAndGenerateReport(ModuleBuilds, ModuleArchiveDir, "lcov", MethodOnly,
-				IsBuildMachine: CommandUtils.IsBuildMachine, ToolTimeoutMinutes, out _);
+				IsBuildMachine: CommandUtils.IsBuildMachine, ToolTimeoutMinutes, out _, Module);
 			if (!Succeeded)
 			{
 				Logger.LogWarning("Could not generate a per-module lcov for '{Module}'; excluding it from the module coverage index.", Module);

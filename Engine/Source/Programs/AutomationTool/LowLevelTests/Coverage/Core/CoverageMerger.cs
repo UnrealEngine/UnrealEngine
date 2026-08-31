@@ -72,12 +72,8 @@ namespace LowLevelTests.Coverage.Core
 			return MergeAndGenerateReport(Builds, CoverageDir, InCoverageReportType, MethodOnly, IsBuildMachine, TimeoutProcessRunner.DefaultToolTimeoutMinutes, out MergedProfDataPath);
 		}
 
-		/// <summary>
-		/// Each llvm-* tool call (llvm-profdata, llvm-cov, plus llvm-pdbutil/llvm-readobj/llvm-symbolizer for
-		/// MethodOnly) is bounded by ToolTimeoutMinutes and never writes to console - see
-		/// <see cref="TimeoutProcessRunner"/>.
-		/// </summary>
-		public static bool MergeAndGenerateReport(IEnumerable<BuildInput> Builds, string CoverageDir, string InCoverageReportType, bool MethodOnly, bool IsBuildMachine, int ToolTimeoutMinutes, out string MergedProfDataPath)
+		/// <summary>Each llvm-* tool call is bounded by ToolTimeoutMinutes; only failed calls keep their log (see <see cref="TimeoutProcessRunner"/>). Module tags failure logs/messages for per-module callers.</summary>
+		public static bool MergeAndGenerateReport(IEnumerable<BuildInput> Builds, string CoverageDir, string InCoverageReportType, bool MethodOnly, bool IsBuildMachine, int ToolTimeoutMinutes, out string MergedProfDataPath, string Module = null)
 		{
 			MergedProfDataPath = null;
 			string CoverageReportType = NormalizeReportType(InCoverageReportType);
@@ -123,7 +119,7 @@ namespace LowLevelTests.Coverage.Core
 				Log.Info("Found {0} .profraw file(s) across {1} build(s)", ProfRawFiles.Count, BuildsArray.Length);
 
 				string MergedProfData = Path.Combine(CoverageDir, "merged.profdata");
-				if (!MergeProfRawFiles(LLVMProfDataPath, ProfRawFiles.ToArray(), MergedProfData, ToolTimeoutMinutes, ToolLogDir))
+				if (!MergeProfRawFiles(LLVMProfDataPath, ProfRawFiles.ToArray(), MergedProfData, ToolTimeoutMinutes, ToolLogDir, Module))
 				{
 					Log.Warning("Failed to merge .profraw files");
 					return false;
@@ -157,7 +153,7 @@ namespace LowLevelTests.Coverage.Core
 					}
 
 					string MethodOnlyLcovPath = Path.Combine(CoverageDir, "coverage.lcov");
-					if (GenerateMethodOnlyLcovReport(TestExecutables, MergedProfData, MethodOnlyLcovPath, ToolTimeoutMinutes, ToolLogDir))
+					if (GenerateMethodOnlyLcovReport(TestExecutables, MergedProfData, MethodOnlyLcovPath, ToolTimeoutMinutes, ToolLogDir, Module))
 					{
 						lcovGenerated = true;
 						Log.Info("Method-only lcov coverage report generated at: {0}", MethodOnlyLcovPath);
@@ -177,7 +173,7 @@ namespace LowLevelTests.Coverage.Core
 					if (CoverageReportType == "html" || CoverageReportType == "both")
 					{
 						string HtmlReportDir = Path.Combine(CoverageDir, "html");
-						if (GenerateHTMLCoverageReport(LLVMCovPath, TestExecutables, MergedProfData, HtmlReportDir, ToolTimeoutMinutes, ToolLogDir))
+						if (GenerateHTMLCoverageReport(LLVMCovPath, TestExecutables, MergedProfData, HtmlReportDir, ToolTimeoutMinutes, ToolLogDir, Module))
 						{
 							htmlGenerated = true;
 
@@ -195,7 +191,7 @@ namespace LowLevelTests.Coverage.Core
 					if (CoverageReportType == "lcov" || CoverageReportType == "both")
 					{
 						string LcovReportPath = Path.Combine(CoverageDir, "coverage.lcov");
-						if (GenerateLcovCoverageReport(LLVMCovPath, TestExecutables, MergedProfData, LcovReportPath, ToolTimeoutMinutes, ToolLogDir))
+						if (GenerateLcovCoverageReport(LLVMCovPath, TestExecutables, MergedProfData, LcovReportPath, ToolTimeoutMinutes, ToolLogDir, Module))
 						{
 							lcovGenerated = true;
 							Log.Info("lcov coverage report generated at: {0}", LcovReportPath);
@@ -471,7 +467,25 @@ namespace LowLevelTests.Coverage.Core
 			return ToolPath;
 		}
 
-		private static bool MergeProfRawFiles(string LLVMProfDataPath, string[] ProfRawFiles, string OutputProfData, int TimeoutMinutes, string ToolLogDir)
+		/// <summary>Deletes a tool's log file once it's known to have succeeded - only failures need it kept for diagnosis.</summary>
+		private static void CleanupSucceededLog(string LogFilePath, bool Succeeded)
+		{
+			if (!Succeeded)
+			{
+				return;
+			}
+
+			try
+			{
+				File.Delete(LogFilePath);
+			}
+			catch (Exception Ex)
+			{
+				Log.Verbose("Could not delete succeeded tool log {0}: {1}", LogFilePath, Ex.ToString());
+			}
+		}
+
+		private static bool MergeProfRawFiles(string LLVMProfDataPath, string[] ProfRawFiles, string OutputProfData, int TimeoutMinutes, string ToolLogDir, string Module = null)
 		{
 			try
 			{
@@ -485,9 +499,13 @@ namespace LowLevelTests.Coverage.Core
 
 				ArgsBuilder.AppendFormat("-o \"{0}\"", OutputProfData);
 
-				string LogFilePath = Path.Combine(ToolLogDir, $"llvm-profdata-merge-{Guid.NewGuid():N}.txt");
+				string ModuleSuffix = Module != null ? $"-{Module}" : "";
+				string OperationName = Module != null ? $"llvm-profdata merge (module '{Module}')" : "llvm-profdata merge";
+
+				string LogFilePath = Path.Combine(ToolLogDir, $"llvm-profdata-merge{ModuleSuffix}-{Guid.NewGuid():N}.txt");
 				TimeoutProcessRunner.RunResult Result = TimeoutProcessRunner.Run(
-					LLVMProfDataPath, ArgsBuilder.ToString(), LogFilePath, TimeoutMinutes, "llvm-profdata merge", CommandUtils.Logger);
+					LLVMProfDataPath, ArgsBuilder.ToString(), LogFilePath, TimeoutMinutes, OperationName, CommandUtils.Logger);
+				CleanupSucceededLog(LogFilePath, Result.Succeeded);
 
 				if (!Result.Succeeded)
 				{
@@ -516,7 +534,7 @@ namespace LowLevelTests.Coverage.Core
 			return ArgsBuilder.ToString();
 		}
 
-		private static bool GenerateHTMLCoverageReport(string LLVMCovPath, string[] TestExecutables, string ProfData, string OutputDir, int TimeoutMinutes, string ToolLogDir)
+		private static bool GenerateHTMLCoverageReport(string LLVMCovPath, string[] TestExecutables, string ProfData, string OutputDir, int TimeoutMinutes, string ToolLogDir, string Module = null)
 		{
 			try
 			{
@@ -528,9 +546,13 @@ namespace LowLevelTests.Coverage.Core
 				string Args = string.Format("show {0} -instr-profile=\"{1}\" -format=html -output-dir=\"{2}\" -show-line-counts-or-regions -show-instantiation-summary",
 					BuildObjectArgs(TestExecutables), ProfData, OutputDir);
 
-				string LogFilePath = Path.Combine(ToolLogDir, $"llvm-cov-show-{Guid.NewGuid():N}.txt");
+				string ModuleSuffix = Module != null ? $"-{Module}" : "";
+				string OperationName = Module != null ? $"llvm-cov show (module '{Module}')" : "llvm-cov show";
+
+				string LogFilePath = Path.Combine(ToolLogDir, $"llvm-cov-show{ModuleSuffix}-{Guid.NewGuid():N}.txt");
 				TimeoutProcessRunner.RunResult Result = TimeoutProcessRunner.Run(
-					LLVMCovPath, Args, LogFilePath, TimeoutMinutes, "llvm-cov show", CommandUtils.Logger);
+					LLVMCovPath, Args, LogFilePath, TimeoutMinutes, OperationName, CommandUtils.Logger);
+				CleanupSucceededLog(LogFilePath, Result.Succeeded);
 
 				if (!Result.Succeeded)
 				{
@@ -548,17 +570,21 @@ namespace LowLevelTests.Coverage.Core
 			}
 		}
 
-		private static bool GenerateLcovCoverageReport(string LLVMCovPath, string[] TestExecutables, string ProfData, string OutputPath, int TimeoutMinutes, string ToolLogDir)
+		private static bool GenerateLcovCoverageReport(string LLVMCovPath, string[] TestExecutables, string ProfData, string OutputPath, int TimeoutMinutes, string ToolLogDir, string Module = null)
 		{
 			try
 			{
 				string Args = string.Format("export {0} -instr-profile=\"{1}\" -format=lcov",
 					BuildObjectArgs(TestExecutables), ProfData);
 
+				string ModuleSuffix = Module != null ? $"-{Module}" : "";
+				string OperationName = Module != null ? $"llvm-cov export (module '{Module}')" : "llvm-cov export";
+
 				// llvm-cov export's stdout IS the lcov report - stream straight to OutputPath; stderr to its own log file.
-				string ErrLogPath = Path.Combine(ToolLogDir, $"llvm-cov-export-{Guid.NewGuid():N}.txt");
+				string ErrLogPath = Path.Combine(ToolLogDir, $"llvm-cov-export{ModuleSuffix}-{Guid.NewGuid():N}.txt");
 				TimeoutProcessRunner.RunResult Result = TimeoutProcessRunner.RunStreamOutputToFile(
-					LLVMCovPath, Args, OutputPath, ErrLogPath, TimeoutMinutes, "llvm-cov export", CommandUtils.Logger);
+					LLVMCovPath, Args, OutputPath, ErrLogPath, TimeoutMinutes, OperationName, CommandUtils.Logger);
+				CleanupSucceededLog(ErrLogPath, Result.Succeeded);
 
 				if (!Result.Succeeded)
 				{
@@ -580,7 +606,7 @@ namespace LowLevelTests.Coverage.Core
 		/// Generates a function-only lcov report (SF:/FN:/FNDA:/FNF:/FNH:, no DA:/BRDA:/LF:/LH:) from a profile
 		/// captured without -fcoverage-mapping, correlating counters to source file/line via each PDB instead of llvm-cov.
 		/// </summary>
-		private static bool GenerateMethodOnlyLcovReport(string[] TestExecutables, string ProfData, string OutputPath, int TimeoutMinutes, string ToolLogDir)
+		private static bool GenerateMethodOnlyLcovReport(string[] TestExecutables, string ProfData, string OutputPath, int TimeoutMinutes, string ToolLogDir, string Module = null)
 		{
 			try
 			{
@@ -595,7 +621,7 @@ namespace LowLevelTests.Coverage.Core
 					return false;
 				}
 
-				Dictionary<string, long> FunctionHits = ReadFunctionHitCounts(LLVMProfDataPath, ProfData, TimeoutMinutes, ToolLogDir);
+				Dictionary<string, long> FunctionHits = ReadFunctionHitCounts(LLVMProfDataPath, ProfData, TimeoutMinutes, ToolLogDir, Module);
 				if (FunctionHits.Count == 0)
 				{
 					Log.Warning("No per-function counters found in profile data.");
@@ -615,9 +641,9 @@ namespace LowLevelTests.Coverage.Core
 				{
 					foreach (string ExecutablePath in TestExecutables)
 					{
-						// ExecutablePath's containing directory name is the module (see
-						// GenerateFullCoverage.TryBuildAndRunModuleCoverage); used only for logging below.
-						string Module = Path.GetFileName(Path.GetDirectoryName(ExecutablePath));
+						// Directory name is this executable's module; distinct from the outer Module param since
+						// -MethodOnly can process more than one TestExecutable per call.
+						string ExecutableModule = Path.GetFileName(Path.GetDirectoryName(ExecutablePath));
 
 						string PdbPath = Path.ChangeExtension(ExecutablePath, ".pdb");
 						if (!File.Exists(PdbPath))
@@ -626,14 +652,14 @@ namespace LowLevelTests.Coverage.Core
 							continue;
 						}
 
-						Dictionary<int, ulong> SegmentRvas = ReadSegmentRvas(LLVMReadObjPath, ExecutablePath, TimeoutMinutes, ToolLogDir, Module);
+						Dictionary<int, ulong> SegmentRvas = ReadSegmentRvas(LLVMReadObjPath, ExecutablePath, TimeoutMinutes, ToolLogDir, ExecutableModule);
 						if (SegmentRvas.Count == 0)
 						{
 							Log.Warning("Could not read section headers for {0}; its functions will be missing from the report.", ExecutablePath);
 							continue;
 						}
 
-						Dictionary<string, ulong> FunctionAddresses = ReadPublicFunctionAddresses(LLVMPdbUtilPath, PdbPath, SegmentRvas, TimeoutMinutes, ToolLogDir, Module);
+						Dictionary<string, ulong> FunctionAddresses = ReadPublicFunctionAddresses(LLVMPdbUtilPath, PdbPath, SegmentRvas, TimeoutMinutes, ToolLogDir, ExecutableModule);
 
 						List<string> NamesToResolve = new List<string>();
 						List<ulong> RvasToResolve = new List<ulong>();
@@ -651,13 +677,13 @@ namespace LowLevelTests.Coverage.Core
 							continue;
 						}
 
-						string StagedPdbPath = StagePdbForSymbolizer(ExecutablePath, PdbPath, LLVMReadObjPath, TimeoutMinutes, ToolLogDir, Module);
+						string StagedPdbPath = StagePdbForSymbolizer(ExecutablePath, PdbPath, LLVMReadObjPath, TimeoutMinutes, ToolLogDir, ExecutableModule);
 						if (StagedPdbPath != null)
 						{
 							StagedPdbPaths.Add(StagedPdbPath);
 						}
 
-						List<(string File, int Line)> Resolved = SymbolizeAddresses(LLVMSymbolizerPath, ExecutablePath, RvasToResolve, TimeoutMinutes, ToolLogDir, Module);
+						List<(string File, int Line)> Resolved = SymbolizeAddresses(LLVMSymbolizerPath, ExecutablePath, RvasToResolve, TimeoutMinutes, ToolLogDir, ExecutableModule);
 						for (int Index = 0; Index < NamesToResolve.Count; ++Index)
 						{
 							if (Index >= Resolved.Count)
@@ -723,14 +749,18 @@ namespace LowLevelTests.Coverage.Core
 		}
 
 		/// <summary>Parses "llvm-profdata show --all-functions --counts" into mangled name -> entry-block hit count.</summary>
-		private static Dictionary<string, long> ReadFunctionHitCounts(string LLVMProfDataPath, string ProfData, int TimeoutMinutes, string ToolLogDir)
+		private static Dictionary<string, long> ReadFunctionHitCounts(string LLVMProfDataPath, string ProfData, int TimeoutMinutes, string ToolLogDir, string Module = null)
 		{
 			Dictionary<string, long> Result = new Dictionary<string, long>(StringComparer.Ordinal);
 
+			string ModuleSuffix = Module != null ? $"-{Module}" : "";
+			string OperationName = Module != null ? $"llvm-profdata show (module '{Module}')" : "llvm-profdata show";
+
 			string Args = string.Format("show --all-functions --counts \"{0}\"", ProfData);
-			string LogFilePath = Path.Combine(ToolLogDir, $"llvm-profdata-show-{Guid.NewGuid():N}.txt");
+			string LogFilePath = Path.Combine(ToolLogDir, $"llvm-profdata-show{ModuleSuffix}-{Guid.NewGuid():N}.txt");
 			TimeoutProcessRunner.CaptureResult ProcessResult = TimeoutProcessRunner.RunCaptureOutput(
-				LLVMProfDataPath, Args, LogFilePath, TimeoutMinutes, "llvm-profdata show", CommandUtils.Logger);
+				LLVMProfDataPath, Args, LogFilePath, TimeoutMinutes, OperationName, CommandUtils.Logger);
+			CleanupSucceededLog(LogFilePath, ProcessResult.Succeeded);
 			if (!ProcessResult.Succeeded)
 			{
 				Log.Warning("llvm-profdata show failed (exit code {0}{1}). See log: {2}", ProcessResult.ExitCode, ProcessResult.TimedOut ? ", timed out" : "", LogFilePath);
@@ -798,6 +828,7 @@ namespace LowLevelTests.Coverage.Core
 			string LogFilePath = Path.Combine(ToolLogDir, $"llvm-readobj-debugdir{ModuleSuffix}-{Guid.NewGuid():N}.txt");
 			TimeoutProcessRunner.CaptureResult ProcessResult = TimeoutProcessRunner.RunCaptureOutput(
 				LLVMReadObjPath, Args, LogFilePath, TimeoutMinutes, OperationName, CommandUtils.Logger);
+			CleanupSucceededLog(LogFilePath, ProcessResult.Succeeded);
 			if (!ProcessResult.Succeeded)
 			{
 				Log.Warning("llvm-readobj --coff-debug-directory failed (exit code {0}{1}). See log: {2}", ProcessResult.ExitCode, ProcessResult.TimedOut ? ", timed out" : "", LogFilePath);
@@ -833,6 +864,7 @@ namespace LowLevelTests.Coverage.Core
 			string LogFilePath = Path.Combine(ToolLogDir, $"llvm-readobj-sections{ModuleSuffix}-{Guid.NewGuid():N}.txt");
 			TimeoutProcessRunner.CaptureResult ProcessResult = TimeoutProcessRunner.RunCaptureOutput(
 				LLVMReadObjPath, Args, LogFilePath, TimeoutMinutes, OperationName, CommandUtils.Logger);
+			CleanupSucceededLog(LogFilePath, ProcessResult.Succeeded);
 			if (!ProcessResult.Succeeded)
 			{
 				Log.Warning("llvm-readobj --section-headers failed (exit code {0}{1}). See log: {2}", ProcessResult.ExitCode, ProcessResult.TimedOut ? ", timed out" : "", LogFilePath);
@@ -881,6 +913,7 @@ namespace LowLevelTests.Coverage.Core
 			string LogFilePath = Path.Combine(ToolLogDir, $"llvm-pdbutil-dump{ModuleSuffix}-{Guid.NewGuid():N}.txt");
 			TimeoutProcessRunner.CaptureResult ProcessResult = TimeoutProcessRunner.RunCaptureOutput(
 				LLVMPdbUtilPath, Args, LogFilePath, TimeoutMinutes, OperationName, CommandUtils.Logger);
+			CleanupSucceededLog(LogFilePath, ProcessResult.Succeeded);
 			if (!ProcessResult.Succeeded)
 			{
 				Log.Warning("llvm-pdbutil dump failed (exit code {0}{1}). See log: {2}", ProcessResult.ExitCode, ProcessResult.TimedOut ? ", timed out" : "", LogFilePath);
@@ -957,6 +990,7 @@ namespace LowLevelTests.Coverage.Core
 			string LogFilePath = Path.Combine(ToolLogDir, $"llvm-symbolizer{ModuleSuffix}-{Guid.NewGuid():N}.txt");
 			TimeoutProcessRunner.CaptureResult ProcessResult = TimeoutProcessRunner.RunCaptureOutput(
 				LLVMSymbolizerPath, Args, LogFilePath, TimeoutMinutes, OperationName, CommandUtils.Logger, StdinBuilder.ToString());
+			CleanupSucceededLog(LogFilePath, ProcessResult.Succeeded);
 
 			if (!ProcessResult.Succeeded)
 			{
