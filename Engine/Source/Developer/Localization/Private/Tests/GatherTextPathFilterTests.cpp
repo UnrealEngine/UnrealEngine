@@ -48,7 +48,7 @@ namespace UE::Localization::Tests
 	}
 }
 
-TEST_CASE_NAMED(FGatherTextPathFilterValidateTest, "System::Editor::Localization::GatherTextPathFilter::Validate", "[Editor][Localization][GatherTextPathFilter]")
+TEST_CASE_NAMED(FGatherTextPathFilterValidateTest, "System::Editor::Localization::GatherTextPathFilter::Validate", "[EditorContext][Localization][GatherTextPathFilter]")
 {
 	using namespace UE::Localization::Tests;
 
@@ -83,7 +83,7 @@ TEST_CASE_NAMED(FGatherTextPathFilterValidateTest, "System::Editor::Localization
 	}
 }
 
-TEST_CASE_NAMED(FGatherTextPathFilterLegacyConfigImportTest, "System::Editor::Localization::GatherTextPathFilter::LegacyConfigImport", "[Editor][Localization][GatherTextPathFilter]")
+TEST_CASE_NAMED(FGatherTextPathFilterLegacyConfigImportTest, "System::Editor::Localization::GatherTextPathFilter::LegacyConfigImport", "[EditorContext][Localization][GatherTextPathFilter]")
 {
 	using namespace UE::Localization::Tests;
 
@@ -109,7 +109,7 @@ TEST_CASE_NAMED(FGatherTextPathFilterLegacyConfigImportTest, "System::Editor::Lo
 	CHECK(Settings.GatherFromMetaData.PathFilters.IsEmpty());
 }
 
-TEST_CASE_NAMED(FGatherTextPathFilterRoundTripTest, "System::Editor::Localization::GatherTextPathFilter::RoundTrip", "[Editor][Localization][GatherTextPathFilter]")
+TEST_CASE_NAMED(FGatherTextPathFilterRoundTripTest, "System::Editor::Localization::GatherTextPathFilter::RoundTrip", "[EditorContext][Localization][GatherTextPathFilter]")
 {
 	using namespace UE::Localization::Tests;
 
