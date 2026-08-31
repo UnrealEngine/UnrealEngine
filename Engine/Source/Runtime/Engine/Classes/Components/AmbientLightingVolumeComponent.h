@@ -46,11 +46,11 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint"))
 	UAmbientLightingVolumeComponentBlendMode BlendMode = UAmbientLightingVolumeComponentBlendMode::Multiply;
 
-	/** Tint applied to the diffuse sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
+	/** Tint applied to the diffuse sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. Tinting is disabled when DiffuseFromCapture=true. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Diffuse Tint", EditConditionHides, ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
 	FLinearColor Tint = FLinearColor::Gray;
 
-	/** Only applied when Lumen is disabled. Tint applied to the specular sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
+	/** Only applied when Lumen is disabled. Tint applied to the specular sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. Tinting is disabled when DiffuseFromCapture=true. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Specular Tint", EditConditionHides, ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
 	FLinearColor SpecularTint = FLinearColor::White;
 

@@ -1120,6 +1120,7 @@ void Main(
 	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), SvPosition.w, EyeIndex);
 
 #if MATERIALBLENDING_MASKED || MATERIALBLENDING_SOLID || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING || TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME || MATERIAL_SHADINGMODEL_SINGLELAYERWATER
+	const half3 SpecularTint = half3(1.0, 1.0, 1.0);
 	// Reflection IBL
 	AccumulateReflection(GBuffer
 		, SvPosition
@@ -1128,6 +1129,7 @@ void Main(
 		, MaterialParameters.ReflectionVector
 		, IndirectIrradiance
 		, GridIndex
+		, SpecularTint
 		, DirectLighting);
 #endif
 
