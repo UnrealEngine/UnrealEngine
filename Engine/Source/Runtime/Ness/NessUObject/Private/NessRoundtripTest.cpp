@@ -1541,6 +1541,11 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 		UE_LOGFMT(LogNessUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using Ness{DiffText}", NumNessDiffs, Instances.Num(), Plain.Packet.GetSize() / 1024, NessDiffPaths.ToString());
 		for (const FInstance* Instance : GNessDiff.Instances)
 		{
+			if (Instance->Orig->IsA<UClass>())
+			{
+				// Stringify may crash on cloned classes which are missing their CDOs
+				continue;
+			}
 			StringifyUObjectToJsonFile(Instance->Orig);
 			StringifyUObjectToJsonFile(Instance->Ness);
 		}
