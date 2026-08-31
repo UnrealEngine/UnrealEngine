@@ -3185,29 +3185,55 @@ namespace Gauntlet
 
 		public Process ProcessObject
 		{
-			get { return LocalProcess; }
+			get { lock (ProcSyncObject) { return LocalProcess; } }
 		}
 
 		public void DisposeProcess()
 		{
-			if (LocalProcess != null)
+			lock (ProcSyncObject)
 			{
-				LocalProcess.Dispose();
-				LocalProcess = null;
+				if (LocalProcess != null)
+				{
+					LocalProcess.Dispose();
+					LocalProcess = null;
+				}
 			}
 		}
 
 		~LongProcessResult()
 		{
-			DisposeProcess();
-			Logger?.CloseStream();
+			// Finalizer: best-effort only; skip cleanup if the lock isn't immediately available.
+			if (System.Threading.Monitor.TryEnter(ProcSyncObject, 0))
+			{
+				try
+				{
+					if (LocalProcess != null)
+					{
+						LocalProcess.Dispose();
+						LocalProcess = null;
+					}
+				}
+				finally
+				{
+					System.Threading.Monitor.Exit(ProcSyncObject);
+				}
+			}
 		}
 
 		public string GetProcessName()
 		{
-			if (LocalProcess != null)
+			lock (ProcSyncObject)
 			{
-				return LocalProcess.ProcessName;
+				if (LocalProcess != null && !LocalProcess.HasExited)
+				{
+					try
+					{
+						return LocalProcess.ProcessName;
+					}
+					catch (InvalidOperationException)
+					{
+					}
+				}
 			}
 
 			return AppName;
@@ -3215,49 +3241,71 @@ namespace Gauntlet
 
 		public void StopProcess(bool KillDescendants = true)
 		{
-			if (LocalProcess != null && !HasExited)
+			if (HasExited)
 			{
-				Process ProcToKill = null;
-				lock (ProcSyncObject)
+				return;
+			}
+			// Snapshot-and-null under lock transfers exclusive ownership; safe to use it outside the lock.
+			Process ProcToKill = null;
+			lock (ProcSyncObject)
+			{
+				ProcToKill = LocalProcess;
+				LocalProcess = null;
+			}
+			if (ProcToKill == null)
+			{
+				return;
+			}
+			string ProcessName = "unknown";
+			try
+			{
+				ProcessName = ProcToKill.ProcessName;
+			}
+			catch (InvalidOperationException)
+			{
+			}
+			try
+			{
+				ProcToKill.Kill(KillDescendants);
+				ProcToKill.WaitForExit(60000);
+				if (!ProcToKill.HasExited)
 				{
-					ProcToKill = LocalProcess;
-					LocalProcess = null;
+					Log.Verbose("Process {ProcessName} failed to exit.", ProcessName);
 				}
-				string ProcessName = ProcToKill.ProcessName;
-				try
+				else
 				{
-					ProcToKill.Kill(KillDescendants);
-					ProcToKill.WaitForExit(60000);
-					if (!ProcToKill.HasExited)
-					{
-						Log.Verbose("Process {ProcessName} failed to exit.", ProcessName);
-					}
-					else
-					{
-						ExitCode = ProcToKill.ExitCode;
-						Log.Verbose("Process {ProcessName} successfully exited.", ProcessName);
-						OnProcessExited();
-					}
-					ProcToKill.Close();
+					ExitCode = ProcToKill.ExitCode;
+					Log.Verbose("Process {ProcessName} successfully exited.", ProcessName);
+					OnProcessExited();
 				}
-				catch (Exception Ex)
-				{
-					Log.Warning("Exception while trying to kill process {ProcessName}:\n{Exception}", ProcessName, LogUtils.FormatException(Ex));
-				}
+				ProcToKill.Close();
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning("Exception while trying to kill process {ProcessName}:\n{Exception}", ProcessName, LogUtils.FormatException(Ex));
 			}
 		}
 
 		private void Kill(bool KillDescendants = true)
 		{
-			if (LocalProcess != null && !HasExited)
+			try
 			{
+				if (HasExited)
+				{
+					return;
+				}
+				// Snapshot-and-null under lock transfers exclusive ownership; safe to use it outside the lock.
 				Process ProcToKill = null;
 				lock (ProcSyncObject)
 				{
 					ProcToKill = LocalProcess;
 					LocalProcess = null;
 				}
-				ProcToKill.Kill(KillDescendants);
+				ProcToKill?.Kill(KillDescendants);
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning("Exception while trying to kill process:\n{Exception}", LogUtils.FormatException(Ex));
 			}
 		}
 
@@ -3282,18 +3330,54 @@ namespace Gauntlet
 
 		public void WaitForExit()
 		{
-			if ((LocalProcess != null) && !LocalProcess.HasExited)
+			// Don't null LocalProcess yet: StopProcess()/Kill() treat HasExited==true (i.e. null) as a no-op.
+			Process Proc = null;
+			lock (ProcSyncObject)
 			{
-				Process Proc = null;
-				lock (ProcSyncObject)
+				Proc = LocalProcess;
+			}
+
+			string ProcessName = "unknown";
+			if (Proc != null)
+			{
+				try
 				{
-					Proc = LocalProcess;
+					ProcessName = Proc.ProcessName;
 				}
-				Proc.WaitForExit();
-				ExitCode = Proc.ExitCode;
-				lock (ProcSyncObject)
+				catch (InvalidOperationException)
 				{
-					LocalProcess = null;
+				}
+			}
+
+			if (Proc != null)
+			{
+				try
+				{
+					// Exit-wait only; WaitForExit() also stream-drains, which is bounded separately below.
+					Proc.WaitForExit(Timeout.Infinite);
+
+					try
+					{
+						using CancellationTokenSource DrainCts = new CancellationTokenSource(5000);
+						Proc.WaitForExitAsync(DrainCts.Token).GetAwaiter().GetResult();
+					}
+					catch (OperationCanceledException)
+					{
+						Log.Warning("Process {ProcessName} output did not finish draining in time.", ProcessName);
+					}
+
+					lock (ProcSyncObject)
+					{
+						// Skip if StopProcess()/Kill() already claimed and nulled LocalProcess while waiting.
+						if (LocalProcess == Proc)
+						{
+							ExitCode = Proc.ExitCode;
+							LocalProcess = null;
+						}
+					}
+				}
+				catch (InvalidOperationException)
+				{
 				}
 			}
 
@@ -3301,7 +3385,7 @@ namespace Gauntlet
 			int WaitTimeout = 10000;
 			if (!(StdOutCloseHandle.WaitOne(WaitTimeout) && StdErrCloseHandle.WaitOne(WaitTimeout)))
 			{
-				Log.Info("Outputs did not close in time after process {ProcessName} exited.", LocalProcess.ProcessName);
+				Log.Info("Outputs did not close in time after process {ProcessName} exited.", ProcessName);
 			}
 			lock (OutputSyncObject)
 			{

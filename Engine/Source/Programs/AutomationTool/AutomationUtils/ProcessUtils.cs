@@ -451,10 +451,13 @@ namespace AutomationTool
 		/// </summary>
 		public void DisposeProcess()
 		{
-			if(Proc != null)
+			lock (ProcSyncObject)
 			{
-				Proc.Dispose();
-				Proc = null;
+				if (Proc != null)
+				{
+					Proc.Dispose();
+					Proc = null;
+				}
 			}
 		}
 
@@ -589,7 +592,7 @@ namespace AutomationTool
 
 		public Process ProcessObject
 		{
-			get { return Proc; }
+			get { lock (ProcSyncObject) { return Proc; } }
 		}
 
 		/// <summary>
@@ -631,16 +634,32 @@ namespace AutomationTool
 
 		public void WaitForExit()
 		{
-			bool bProcTerminated = false;
-			// Make sure the process object is valid.
+			// Snapshot Proc; try/catch below guards against concurrent StopProcess()/DisposeProcess().
+			Process LocalProc;
 			lock (ProcSyncObject)
 			{
-				bProcTerminated = (Proc == null) || Proc.HasExited;
+				LocalProc = Proc;
+			}
+
+			bool bProcTerminated;
+			try
+			{
+				bProcTerminated = (LocalProc == null) || LocalProc.HasExited;
+			}
+			catch (InvalidOperationException)
+			{
+				bProcTerminated = true;
 			}
 
 			if (bProcTerminated)
 			{
-				Proc?.WaitForExit();
+				try
+				{
+					LocalProc?.WaitForExit();
+				}
+				catch (InvalidOperationException)
+				{
+				}
 			}
 
 			// Keep checking if we got all output messages until the process terminates.
@@ -666,14 +685,24 @@ namespace AutomationTool
 					bStdErrSignalReceived = ErrorWaitHandle.WaitOne(WaitTimeout);
 				}
 				// Check if the process terminated
-				lock (ProcSyncObject)
+				try
 				{
-					bProcTerminated = (Proc == null) || Proc.HasExited;
+					bProcTerminated = (LocalProc == null) || LocalProc.HasExited;
+				}
+				catch (InvalidOperationException)
+				{
+					bProcTerminated = true;
 				}
 
 				if (bProcTerminated)
 				{
-					Proc?.WaitForExit(30000);
+					try
+					{
+						LocalProc?.WaitForExit(30000);
+					}
+					catch (InvalidOperationException)
+					{
+					}
 				}
 
 				if (!bProcTerminated)
@@ -699,23 +728,43 @@ namespace AutomationTool
 				waitTimeBeforeExit = 300000;
 			}
 
-			bool exited = true;
+			bool exited = (LocalProc == null); // nothing to wait on counts as already exited
+			bool bWaitInterrupted = false;
 
-			if (Proc != null)
+			if (LocalProc != null)
 			{
-				// wait until the process terminates or we hit our timeout
-				exited = Proc.WaitForExit(waitTimeBeforeExit);
+				try
+				{
+					// wait until the process terminates or we hit our timeout
+					exited = LocalProc.WaitForExit(waitTimeBeforeExit);
+				}
+				catch (InvalidOperationException)
+				{
+					// LocalProc may be closed/disposed concurrently; treat wait outcome as unknown, not exited.
+					bWaitInterrupted = true;
+				}
 			}
 
 			lock (ProcSyncObject)
 			{
-				// if we exited return the exit code
-				if (exited)
+				// Only claim the exit code if StopProcess/DisposeProcess hasn't already taken ownership.
+				if (exited && !bWaitInterrupted)
 				{
-					if (Proc != null)
+					if (LocalProc != null && Proc == LocalProc)
 					{
-						ExitCode = Proc.ExitCode;
+						try
+						{
+							ExitCode = LocalProc.ExitCode;
+						}
+						catch (InvalidOperationException)
+						{
+						}
 					}
+				}
+				else if (bWaitInterrupted)
+				{
+					// Whoever closed/disposed us concurrently owns reporting the outcome; nothing to do here.
+					Logger.LogInformation("Wait for process {AppName} was interrupted by a concurrent StopProcess()/DisposeProcess().", AppName);
 				}
 				else
 				{
@@ -724,11 +773,14 @@ namespace AutomationTool
 
 					try
 					{
-						Proc?.Kill();
+						LocalProc?.Kill();
+					}
+					catch (InvalidOperationException)
+					{
 					}
 					catch
-					{ 
-					
+					{
+
 					}
 				}
 			}
@@ -871,40 +923,49 @@ namespace AutomationTool
 
 		public void StopProcess(bool KillDescendants = true)
 		{
-			if (Proc != null)
+			// Capture the name before Proc is nulled under the lock below.
+			var ProcToKillName = GetProcessName();
+			Process ProcToKill = null;
+			lock (ProcSyncObject)
 			{
-				Process ProcToKill = null;
-				// At this point any call to Proc memebers will result in an exception
-				// so null the object.
-				var ProcToKillName = GetProcessName();
-				lock (ProcSyncObject)
+				ProcToKill = Proc;
+				Proc = null;
+			}
+			if (ProcToKill == null)
+			{
+				return;
+			}
+			// Now actually kill the process and all its descendants if requested
+			try
+			{
+				ProcToKill.Kill(KillDescendants);
+				ProcToKill.WaitForExit(60000);
+				if (!ProcToKill.HasExited)
 				{
-					ProcToKill = Proc;
-					Proc = null;
+					Logger.LogDebug("Process {ProcToKillName} failed to exit.", ProcToKillName);
 				}
-				// Now actually kill the process and all its descendants if requested
-				try
+				else
 				{
-					ProcToKill.Kill(KillDescendants);
-					ProcToKill.WaitForExit(60000);
-					if (!ProcToKill.HasExited)
+					// Bound the stream drain; a grandchild holding stdio handles open must not hang this.
+					try
 					{
-						Logger.LogDebug("Process {ProcToKillName} failed to exit.", ProcToKillName);
+						using CancellationTokenSource DrainCts = new CancellationTokenSource(5000);
+						ProcToKill.WaitForExitAsync(DrainCts.Token).GetAwaiter().GetResult();
 					}
-					else
+					catch (OperationCanceledException)
 					{
-						ProcToKill.WaitForExit();
-						ExitCode = ProcToKill.ExitCode;
-						Logger.LogDebug("Process {ProcToKillName} successfully exited.", ProcToKillName);
-						OnProcessExited();
+						Logger.LogDebug("Process {ProcToKillName} output did not finish draining in time.", ProcToKillName);
 					}
-					ProcToKill.Close();					
+					ExitCode = ProcToKill.ExitCode;
+					Logger.LogDebug("Process {ProcToKillName} successfully exited.", ProcToKillName);
+					OnProcessExited();
 				}
-				catch (Exception Ex)
-				{
-					Logger.LogWarning("Exception while trying to kill process {ProcToKillName}:", ProcToKillName);
-					Logger.LogWarning("{Text}", LogUtils.FormatException(Ex));
-				}
+				ProcToKill.Close();
+			}
+			catch (Exception Ex)
+			{
+				Logger.LogWarning("Exception while trying to kill process {ProcToKillName}:", ProcToKillName);
+				Logger.LogWarning("{Text}", LogUtils.FormatException(Ex));
 			}
 		}
 	}
