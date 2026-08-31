@@ -17,10 +17,10 @@
 // By default (if not specified) malloc/realloc/free/strdup will be used.
 #if !defined(STB_COMMON_MALLOC) && !defined(STB_COMMON_REALLOC) && !defined(STB_COMMON_FREE) && !defined(STB_COMMON_STRDUP)
 #include <stdlib.h>
-#define STB_COMMON_MALLOC(s) malloc(s)
-#define STB_COMMON_REALLOC(p, s) realloc(p, s)
-#define STB_COMMON_FREE(p) free(p)
-#define STB_COMMON_STRDUP(s) strdup(s)
+#define STB_COMMON_MALLOC(s)        malloc(s)
+#define STB_COMMON_REALLOC(p, s)    realloc(p, s)
+#define STB_COMMON_FREE(p)          free(p)
+#define STB_COMMON_STRDUP(s)        ((s) != NULL ? strdup(s) : NULL)
 #elif defined(STB_COMMON_MALLOC) && defined(STB_COMMON_REALLOC) && defined(STB_COMMON_FREE) && defined(STB_COMMON_STRDUP)
 // all are defined
 #else
