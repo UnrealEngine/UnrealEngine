@@ -319,10 +319,7 @@ struct FZenCacheStore::TRequestWithStats
 			Stats.EndTime = FMonotonicTimePoint::Now();
 			Stats.Status = Status;
 		}
-		if (Outer.StoreStats)
-		{
-			Outer.StoreStats->AddRequest(Stats);
-		}
+		Outer.StoreStats->AddRequest(Stats);
 		Outer.PerformanceEvaluationTracker.AddLatency(Stats.Latency);
 	}
 };
@@ -1856,10 +1853,7 @@ FZenCacheStore::~FZenCacheStore()
 	}
 	PerformanceEvaluationRequestOwner.Cancel();
 
-	if (StoreStats)
-	{
-		StoreOwner.DestroyStats(StoreIndex, StoreStats);
-	}
+	StoreOwner.DestroyStats(StoreIndex, StoreStats);
 }
 
 bool FZenCacheStore::ReadyWait(const FZenCacheStoreParams& Params)
@@ -1891,7 +1885,7 @@ bool FZenCacheStore::ReadyWait(const FZenCacheStoreParams& Params)
 		ReadinessClientParams.TotalTimeoutMs = ReadyWaitMsRemaining;
 		ReadinessClientParams.bBypassProxy = Params.bBypassProxy;
 		THttpUniquePtr<IHttpClient> ReadinessClient = ConnectionPool->CreateClient(ReadinessClientParams);
-		THttpUniquePtr<IHttpRequest> ReadinessRequest = ReadinessClient->TryCreateRequest({});
+		THttpUniquePtr<IHttpRequest> ReadinessRequest = ReadinessClient->TryCreateRequest({.bIgnoreMaxRequests = true});
 		SetRequestUri(*ReadinessRequest, ANSITEXTVIEW("/health/ready"));
 		ReadinessRequest->SetMethod(EHttpMethod::Get);
 		ReadinessRequest->AddAcceptType(EHttpMediaType::Text);
@@ -2162,10 +2156,7 @@ void FZenCacheStore::ActivatePerformanceEvaluationThread()
 						}
 
 						const double LatencySec = HttpResponse->GetStats().GetLatency();
-						if (StoreStats)
-						{
-							StoreStats->AddLatency(StartTime, FMonotonicTimePoint::Now(), FMonotonicTimeSpan::FromSeconds(LatencySec));
-						}
+						StoreStats->AddLatency(StartTime, FMonotonicTimePoint::Now(), FMonotonicTimeSpan::FromSeconds(LatencySec));
 						if (!bTryEvaluatePerformance || (LatencySec * 1000 <= DeactivateAtMs))
 						{
 							if (PerformanceEvaluationThread.IsSet())
@@ -2193,11 +2184,6 @@ void FZenCacheStore::ActivatePerformanceEvaluationThread()
 
 void FZenCacheStore::ConditionalUpdateStorageSize()
 {
-	if (!StoreStats)
-	{
-		return;
-	}
-		
 	// Look for an opportunity to measure and evaluate if storage size is acceptable.
 	int64 LocalStorageSizeUpdateTicks = LastStorageSizeUpdateTicks.load(std::memory_order_relaxed);
 	FTimespan TimespanSinceLastStorageSizeUpdate = FDateTime::UtcNow() - FDateTime(LocalStorageSizeUpdateTicks);
@@ -2287,16 +2273,13 @@ void FZenCacheStore::ConditionalEvaluatePerformance()
 
 void FZenCacheStore::UpdateStatus()
 {
-	if (StoreStats)
+	if (bDeactivatedForPerformance.load(std::memory_order_relaxed))
 	{
-		if (bDeactivatedForPerformance.load(std::memory_order_relaxed))
-		{
-			StoreStats->SetStatus(ECacheStoreStatusCode::Warning, NSLOCTEXT("DerivedDataCache", "DeactivatedForPerformanceOrReadiness", "Deactivated for performance or readiness"));
-		}
-		else
-		{
-			StoreStats->SetStatus(ECacheStoreStatusCode::None, {});
-		}
+		StoreStats->SetStatus(ECacheStoreStatusCode::Warning, NSLOCTEXT("DerivedDataCache", "DeactivatedForPerformanceOrReadiness", "Deactivated for performance or readiness"));
+	}
+	else
+	{
+		StoreStats->SetStatus(ECacheStoreStatusCode::None, {});
 	}
 }
 

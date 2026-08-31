@@ -729,7 +729,7 @@ class FCloudCacheStore::FHealthCheckOp final
 {
 public:
 	FHealthCheckOp(FCloudCacheStore& CacheStore, IHttpClient& Client, const ICacheStoreOwner& StoreOwner)
-		: Operation(Client.TryCreateRequest({}), StoreOwner)
+		: Operation(Client.TryCreateRequest({.bIgnoreMaxRequests = true}), StoreOwner)
 		, Owner(EPriority::High)
 		, NodeName(*CacheStore.NodeName)
 	{
@@ -1071,9 +1071,11 @@ void FCloudCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCache
 			{
 				LocalOperation.SetUri(WriteToAnsiString<256>(Self->CacheStore.EffectiveDomain, ANSITEXTVIEW("/api/v1/compressed-blobs/"), Self->CacheStore.Namespace, '/', Blob.GetRawHash()));
 			}
-			else 
+			else
 			{
-				LocalOperation.SetUri(WriteToAnsiString<256>(Self->CacheStore.EffectiveDomain, ANSITEXTVIEW("/api/v1/refs/"), Self->CacheStore.Namespace, '/', Self->Key.Bucket, '/', Self->Key.Hash, ANSITEXTVIEW("/blobs/"), Blob.GetRawHash()));
+				TAnsiStringBuilder<64> Bucket;
+				Algo::Transform(Self->Key.Bucket.ToString(), AppendChars(Bucket), FCharAnsi::ToLower);
+				LocalOperation.SetUri(WriteToAnsiString<256>(Self->CacheStore.EffectiveDomain, ANSITEXTVIEW("/api/v1/refs/"), Self->CacheStore.Namespace, '/', Bucket, '/', Self->Key.Hash, ANSITEXTVIEW("/blobs/"), Blob.GetRawHash()));
 			}
 			LocalOperation.SetUnixSocketPath(StringCast<ANSICHAR>(*Self->CacheStore.UnixSocketPath));
 			LocalOperation.SetMethod(EHttpMethod::Put);
@@ -1531,9 +1533,11 @@ void FCloudCacheStore::FGetRecordOp::BeginGetValue(
 	{
 		LocalOperation.SetUri(WriteToAnsiString<256>(CacheStore.EffectiveDomain, ANSITEXTVIEW("/api/v1/compressed-blobs/"), CacheStore.Namespace, '/', Value.GetRawHash()));
 	}
-	else 
+	else
 	{
-		LocalOperation.SetUri(WriteToAnsiString<256>(CacheStore.EffectiveDomain, ANSITEXTVIEW("/api/v1/refs/"), CacheStore.Namespace, '/', Key.Bucket, '/', Key.Hash, ANSITEXTVIEW("/blobs/"), Value.GetRawHash()));
+		TAnsiStringBuilder<64> Bucket;
+		Algo::Transform(Key.Bucket.ToString(), AppendChars(Bucket), FCharAnsi::ToLower);
+		LocalOperation.SetUri(WriteToAnsiString<256>(CacheStore.EffectiveDomain, ANSITEXTVIEW("/api/v1/refs/"), CacheStore.Namespace, '/', Bucket, '/', Key.Hash, ANSITEXTVIEW("/blobs/"), Value.GetRawHash()));
 	}
 	LocalOperation.SetUnixSocketPath(StringCast<ANSICHAR>(*CacheStore.UnixSocketPath));
 	LocalOperation.SetMethod(EHttpMethod::Get);
@@ -2524,9 +2528,7 @@ bool FCloudCacheStore::AcquireAccessToken(IHttpClient* Client)
 			Client = LocalClient.Get();
 		}
 
-		FHttpRequestParams RequestParams;
-		RequestParams.bIgnoreMaxRequests = true;
-		FHttpOperation Operation(Client->TryCreateRequest(RequestParams), StoreOwner);
+		FHttpOperation Operation(Client->TryCreateRequest({.bIgnoreMaxRequests = true}), StoreOwner);
 		Operation.SetUri(StringCast<ANSICHAR>(*OAuthProvider));
 
 		if (OAuthProvider.StartsWith(TEXT("http://localhost")))

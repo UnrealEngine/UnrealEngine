@@ -1101,7 +1101,7 @@ void TestCacheDeterminism(ICache& Cache, const ETestCacheDeterminismFlags Flags)
 	// A new guid is the most reliable random value that the engine can generate at this time.
 	// Add [1, 1024] bytes to create an OtherValue that tends to differ between tests.
 	const int32 OtherValueExtraSize = 1 + (FGuid::NewGuid().D & 1023);
-	const FValue OtherValue(MakeSequentialIntegerBuffer(8 * 1024 * 1024 + 1024));
+	const FValue OtherValue(MakeSequentialIntegerBuffer(8 * 1024 * 1024 + OtherValueExtraSize));
 
 	const FValueId ValueId = FValueId::FromName(ANSITEXTVIEW("Value"));
 	const FValueId AttachmentId = FValueId::FromName(ANSITEXTVIEW("Attachment"));
