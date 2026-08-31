@@ -26,7 +26,7 @@ namespace UE::Cook { class ICookSandbox; }
 // the use of CookArtifactReader here, it's not possible for us to distinguish between
 // them, so we perform some deduplication here to avoid conflicts. If the use of this bool
 // causes issues, the followup work needed to allow us to distinguish them is tracked in UE-387262.
-namespace UE::ZenFileSystemManifest { constexpr bool bUseCookArtifactReader = true; }
+namespace UE::ZenFileSystemManifest { constexpr bool bUseCookArtifactReader = false; }
 
 struct FZenFileSystemManifestEntry
 {
