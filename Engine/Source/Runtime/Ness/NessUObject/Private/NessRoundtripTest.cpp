@@ -1065,7 +1065,7 @@ public:
 	}
 
 	// Roundtrip api
-	FString Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags);
+	FString Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ESandboxMode SandboxMode, EPrint PrintFlags);
 	int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
 	// Hooks api
@@ -1076,17 +1076,15 @@ public:
 private:
 	friend  FScopedLoadHooks;
 
-	static constexpr uint32 LoadFlags = (LOAD_Async | LOAD_NoVerify | LOAD_SkipLoadImportedPackages);
 	static constexpr uint32 BaseNumber = 8848;
 	static constexpr uint32 NessNumber = 8849;
 
-	UPackage* LoadPackage(FName PackageName);
+	TArray<UPackage*> LoadPackages(const TCHAR* Kind);
 	void ClearLoadedNessPackages();
 
 	FLoadingHooks* EnsureBegin(UObject* Object);
 
 	FString SandboxDir;
-	ERoundtrip RoundtripFlags = ERoundtrip::TPS;
 	EPrint PrintFlags = EPrint::None;
 	uint32 NumExcludedPackages = 0;
 	TArray<FName> SavedPackageNames;
@@ -1128,20 +1126,38 @@ void FLinkerSandbox::ClearLoadedNessPackages()
 	LoadingNessPackages.Empty();
 }
 
-UPackage* FLinkerSandbox::LoadPackage(FName PackageName)
+TArray<UPackage*> FLinkerSandbox::LoadPackages(const TCHAR* Kind)
 {
-	UPackage* Package = FindObjectFast<UPackage>(/*Outer*/nullptr, PackageName);
-	if (Package)
+	UE_LOGFMT(LogNessUObject, Display, "Loading {Num} {Kind} packages...", SavedPackageNames.Num(), Kind);
+	const double Start = FPlatformTime::Seconds();
+
+	TArray<UPackage*> Packages;
+	Packages.Reserve(SavedPackageNames.Num());
+	for (FName PackageName : SavedPackageNames)
 	{
-		UE_LOGFMT(LogNessUObject, Log, " {Package} already loaded via an import", PackageName);
+		UPackage* Package = FindObjectFast<UPackage>(/*Outer*/nullptr, PackageName);
+		if (Package)
+		{
+			UE_LOGFMT(LogNessUObject, Log, " {Kind} {Package} already loaded via an import", Kind, PackageName);
+		}
+		else
+		{
+			UE_LOGFMT(LogNessUObject, Log, " Loading {Kind} {Package}", Kind, PackageName);
+			Package = NewObject<UPackage>(/*Outer*/nullptr, PackageName);
+			LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(PackageName));
+		}
+		Packages.Add(Package);
+
+		if (Packages.Num() % 100 == 0)
+		{
+			FlushAsyncLoading();
+		}
 	}
-	else
-	{
-		UE_LOGFMT(LogNessUObject, Log, " Loading {Package}", PackageName);
-		Package = NewObject<UPackage>(/*Outer*/nullptr, PackageName);
-		::LoadPackage(Package, FPackagePath::FromPackageNameUnchecked(PackageName), LoadFlags);
-	}
-	return Package;
+	FlushAsyncLoading();
+
+	UE_LOGF(LogNessUObject, Display, "Loaded %d %ls packages in %.2f s",
+		Packages.Num(), Kind, FPlatformTime::Seconds() - Start);
+	return Packages;
 }
 
 FLoadingHooks* FLinkerSandbox::EnsureBegin(UObject* Object)
@@ -1673,7 +1689,7 @@ struct FScopedLoadHooks : public FScopeEmptyBase
 class FLinkerSandbox
 {
 public:
-	FString Save(TConstArrayView<UObject*>, TConstArrayView<FName>, ERoundtrip, EPrint) { return {}; }
+	FString Save(TConstArrayView<UObject*>, TConstArrayView<FName>, ESandboxMode, EPrint) { return {}; }
 	int32 LoadAndDiff(const FLinkerDiffSettings&, FDropPackagesFunc) { return 0; }
 };
 #endif // NESS_WITH_ENGINE_HOOKS
@@ -1774,15 +1790,17 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 }
 
 #if NESS_WITH_ENGINE_HOOKS
-FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip InRoundtripFlags, EPrint InPrintFlags)
+FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ESandboxMode SandboxMode, EPrint InPrintFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_Save);
-	RoundtripFlags = InRoundtripFlags;
 	PrintFlags = InPrintFlags;
 
 	const TSet<FName> SkipPackageSet(SkipPackages);
 
-	IFileManager::Get().DeleteDirectory(*SandboxDir, /*RequireExists*/ false, /*Tree*/ true);
+	if (SandboxMode == ESandboxMode::Wipe)
+	{
+		IFileManager::Get().DeleteDirectory(*SandboxDir, /*RequireExists*/ false, /*Tree*/ true);
+	}
 
 	{
 		TArray<UObject*> AllPackages;
@@ -1832,6 +1850,7 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<
 	UE_LOGFMT(LogNessUObject, Display, "Saving {NumPackagesToSave}/{TotalNum} packages...",
 		NumPackagesToSave, NumPackagesToSave + NumExcludedPackages);
 
+	uint32 NumSkippedSaves = 0;
 	{
 		FScopedSaveHooks SaveScope(this);
 
@@ -1842,14 +1861,12 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<
 			FSavePackageArgs SaveArgs;
 			SaveArgs.TopLevelFlags = RF_Standalone;
 			SaveArgs.SaveFlags = SAVE_Async;
-			// Always use either one of TPS (default) or UPS for saving the base package
-			if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::UPS))
-			{
-				SaveArgs.SaveFlags |= SAVE_Unversioned_Properties;
-			}
 
 			const FString Filename = GetRoundtripPackageFilename(Package);
-			if (SavePackage(Package, Filename, SaveArgs))
+			const bool bSkipSave = (SandboxMode == ESandboxMode::Bypass)
+				|| (SandboxMode == ESandboxMode::Reuse && IFileManager::Get().FileExists(*Filename));
+			NumSkippedSaves += bSkipSave;
+			if (bSkipSave || SavePackage(Package, Filename, SaveArgs))
 			{
 				SavedPackageNames.Add(Package->GetFName());
 			}
@@ -1867,6 +1884,10 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<
 		{
 			UnpinPackage(Package);
 		}
+	}
+	if (SandboxMode == ESandboxMode::Reuse && NumSkippedSaves)
+	{
+		UE_LOGFMT(LogNessUObject, Display, "Reused {NumReused} packages already saved in {Dir}", NumSkippedSaves, SandboxDir);
 	}
 	check(SavedPackages.Num() == SavedPackageNames.Num());
 	return SandboxDir;
@@ -1903,16 +1924,8 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadNessPackages);
-		UE_LOGFMT(LogNessUObject, Display, "Loading {Num} ness packages...", NumPackages);
 		FScopedLoadHooks LoadScope(this);
-		double Start = FPlatformTime::Seconds();
-		NessPackages.Reserve(NumPackages);
-		for (int32 I = 0; I < NumPackages; ++I)
-		{
-			NessPackages.Add(LoadPackage(SavedPackageNames[I]));
-		}
-		UE_LOGF(LogNessUObject, Display, "Loaded %d ness packages in %.2f s",
-			NumPackages, FPlatformTime::Seconds() - Start);
+		NessPackages = LoadPackages(TEXT("ness"));
 
 		for (FName PackageName : SavedPackageNames)
 		{
@@ -1928,15 +1941,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadBasePackages);
-		UE_LOGFMT(LogNessUObject, Display, "Loading {Num} base packages...", NumPackages);
-		double Start = FPlatformTime::Seconds();
-		BasePackages.Reserve(NumPackages);
-		for (int32 I = 0; I < NumPackages; ++I)
-		{
-			BasePackages.Add(LoadPackage(SavedPackageNames[I]));
-		}
-		UE_LOGF(LogNessUObject, Display, "Loaded %d base packages in %.2f s",
-			NumPackages, FPlatformTime::Seconds() - Start);
+		BasePackages = LoadPackages(TEXT("base"));
 	}
 
 	{
@@ -2075,9 +2080,9 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 FLinkerRoundtrip::FLinkerRoundtrip() : Impl(MakeUnique<FLinkerSandbox>()) {}
 FLinkerRoundtrip::~FLinkerRoundtrip() = default;
-FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags)
+FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ESandboxMode SandboxMode, EPrint PrintFlags)
 {
-	return Impl->Save(Objects, SkipPackages, RoundtripFlags, PrintFlags);
+	return Impl->Save(Objects, SkipPackages, SandboxMode, PrintFlags);
 }
 int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc)
 {

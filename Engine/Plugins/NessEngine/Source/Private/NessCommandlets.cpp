@@ -15,6 +15,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -276,6 +277,33 @@ static TArray<FName> ParseSkipAssets(FStringView Params)
 	return SkipPackages;
 }
 
+static UE::Ness::ESandboxMode ParseSandboxMode(FStringView Params)
+{
+	using namespace UE::Ness;
+
+	const int32 Index = Params.Find(TEXT("-sb="));
+	if (Index == INDEX_NONE)
+	{
+		return ESandboxMode::Wipe;
+	}
+
+	const TCHAR* It = Params.GetData() + Index + 4;
+	const FStringView Value(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
+	if (Value.Equals(TEXTVIEW("resave"), ESearchCase::IgnoreCase))
+	{
+		return ESandboxMode::Resave;
+	}
+	if (Value.Equals(TEXTVIEW("reuse"), ESearchCase::IgnoreCase))
+	{
+		return ESandboxMode::Reuse;
+	}
+	if (Value.Equals(TEXTVIEW("bypass"), ESearchCase::IgnoreCase))
+	{
+		return ESandboxMode::Bypass;
+	}
+	return ESandboxMode::Wipe;
+}
+
 static UE::Ness::EPrint ParsePrintFlags(FStringView Params)
 {
 	using namespace UE::Ness;
@@ -503,7 +531,7 @@ int32 UNessLinkerRoundtripCommandlet::Main(const FString& Params)
 
 	TArray<UObject*> Objects = LoadObjects(Params);
 	TArray<FName> SkipPackages = ParseSkipAssets(Params);
-	ERoundtrip RoundtripFlags = (Params.Find("-ups") != INDEX_NONE) ? ERoundtrip::UPS : ERoundtrip::TPS;
+	ESandboxMode SandboxMode = ParseSandboxMode(Params);
 	EPrint PrintFlags = ParsePrintFlags(Params);
 
 	InitWorlds();
@@ -511,9 +539,19 @@ int32 UNessLinkerRoundtripCommandlet::Main(const FString& Params)
 	UE_LOGFMT(LogNessEngine, Display, "Starting linker roundtrip test...");
 
 	FLinkerRoundtrip Roundtrip;
-	FScopedSandboxFile Sandbox(Roundtrip.Save(Objects, SkipPackages, RoundtripFlags, PrintFlags));
+	FString SandboxDir = Roundtrip.Save(Objects, SkipPackages, SandboxMode, PrintFlags);
+
+	TOptional<FScopedSandboxFile> Sandbox;
+	if (SandboxMode != ESandboxMode::Bypass)
+	{
+		Sandbox.Emplace(SandboxDir);
+	}
+	else
+	{
+		UE_LOGFMT(LogNessEngine, Display, "Bypassing the sandbox, diffing loads of the original package files");
+	}
 	int32 Result = Roundtrip.LoadAndDiff(GetLinkerDiffSettings(), DropPackages);
-	
+
 	TRACE_CPUPROFILER_EVENT_FLUSH();
 	FPlatformMisc::RequestExit(true, TEXT("NessLinkerRoundtrip"));
 	UE_LOGFMT(LogNessEngine, Display, "Done!");

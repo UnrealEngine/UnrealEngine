@@ -39,6 +39,14 @@ enum class EPrint : uint8
 };
 ENUM_CLASS_FLAGS(EPrint);
 
+enum class ESandboxMode : uint8
+{
+	Wipe,	// Clear the sandbox and save every package afresh
+	Resave,	// Keep the sandbox but save every package again, overwriting what a previous run left
+	Reuse,	// Keep whatever a previous run left on disk and only save the packages missing from it
+	Bypass,	// Save nothing and skip mounting the sandbox, diffing loads of the original package files
+};
+
 using FDiffStructFunction = TFunction<bool(const void*, const void*, const FStructProperty*, struct FDiffObjectContext&)>;
 
 struct FLinkerDiffSettings
@@ -72,7 +80,11 @@ class FLinkerRoundtrip
 public:
 	UE_API FLinkerRoundtrip();
 	UE_API ~FLinkerRoundtrip();
-	UE_API FString Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags);
+	UE_API FString Save(
+		TConstArrayView<UObject*> Objects,
+		TConstArrayView<FName> SkipPackages,
+		ESandboxMode SandboxMode,
+		EPrint PrintFlags);
 	UE_API int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
 private:
