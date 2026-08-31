@@ -1764,7 +1764,8 @@ private:
 		{
 			checkSlow(CurrentIndex < NumWords);
 
-			if (CurrentMask == ~0u)
+			// Most words use the full mask.
+			if (LIKELY(CurrentMask == ~0u))
 			{
 				return Data[CurrentIndex];
 			}
@@ -1781,7 +1782,8 @@ private:
 		void operator++()
 		{
 			++this->CurrentIndex;
-			if (this->CurrentIndex == NumWords-1)
+			// Only the final word needs the final mask.
+			if (UNLIKELY(this->CurrentIndex == NumWords-1))
 			{
 				CurrentMask = FinalMask;
 			}
@@ -2068,7 +2070,8 @@ private:
 		{
 			++this->WordIndex;
 			BaseBitIndex += NumBitsPerDWORD;
-			if (this->WordIndex > LastWordIndex)
+			// Most scans find a set bit before exhausting the array.
+			if (UNLIKELY(this->WordIndex > LastWordIndex))
 			{
 				// We've advanced past the end of the array.
 				CurrentBitIndex = ArrayNum;
