@@ -11,13 +11,34 @@ AISMPoolActor::AISMPoolActor(const FObjectInitializer& ObjectInitializer)
 {
 	ISMPoolComp = CreateDefaultSubobject<UISMPoolComponent>(TEXT("ISMPoolComp"));
 	RootComponent = ISMPoolComp;
-
-#if UE_ENABLE_DEBUG_DRAWING
-	ISMPoolDebugDrawComp = CreateDefaultSubobject<UISMPoolDebugDrawComponent>(TEXT("ISMPoolDebug"));
-	ISMPoolDebugDrawComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ISMPoolDebugDrawComp->SetCanEverAffectNavigation(false);
-	ISMPoolDebugDrawComp->CanCharacterStepUpOn = ECanBeCharacterBase::ECB_No;
-	ISMPoolDebugDrawComp->SetGenerateOverlapEvents(false);
-	ISMPoolDebugDrawComp->SetupAttachment(ISMPoolComp);
-#endif
 }
+
+void AISMPoolActor::BeginPlay()
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	// Left unnamed so that assets still holding the old serialized ISMPoolDebug component cannot be replaced in place.
+	UISMPoolDebugDrawComponent* DebugDrawComp = NewObject<UISMPoolDebugDrawComponent>(this, NAME_None, RF_Transient);
+	DebugDrawComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	DebugDrawComp->SetCanEverAffectNavigation(false);
+	DebugDrawComp->CanCharacterStepUpOn = ECanBeCharacterBase::ECB_No;
+	DebugDrawComp->SetGenerateOverlapEvents(false);
+	DebugDrawComp->SetupAttachment(ISMPoolComp);
+	DebugDrawComp->RegisterComponent();
+#endif
+
+	Super::BeginPlay();
+}
+
+#if WITH_EDITOR
+void AISMPoolActor::PostLoad()
+{
+	Super::PostLoad();
+
+	// Destroy any debug draw component serialized before it became a transient component created in BeginPlay.
+	// The package keeps the export until the asset is resaved, at which point nothing references it and it is dropped.
+	if (UISMPoolDebugDrawComponent* SerializedDebugDrawComp = GetComponentByClass<UISMPoolDebugDrawComponent>())
+	{
+		SerializedDebugDrawComp->DestroyComponent();
+	}
+}
+#endif
