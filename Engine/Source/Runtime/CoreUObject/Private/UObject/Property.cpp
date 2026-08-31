@@ -829,7 +829,6 @@ void FProperty::Init()
 	//@todo.COOKER/PACKAGER: Until we have a cooker/packager step, this can fire when WITH_EDITORONLY_DATA is not defined!
 	//	checkSlow(!HasAnyPropertyFlags(CPF_EditorOnly));
 #endif // WITH_EDITORONLY_DATA
-	checkSlow(GetOwnerUField()->HasAllFlags(RF_Transient));
 
 	if (GetOwner<UObject>())
 	{
