@@ -16,7 +16,8 @@ class CSemanticProgram;
 class CSemanticAnalyzerImpl;
 struct SBuildContext;
 
-constexpr int32_t MaxNumPersistentVarsDefault = 4;
+// Negative means unlimited. Zero still means none allowed.
+constexpr int32_t MaxNumPersistentVarsDefault = -1;
 
 constexpr int32_t MaxNumConcreteEntitlementSubclassesDefault = 100;
 
