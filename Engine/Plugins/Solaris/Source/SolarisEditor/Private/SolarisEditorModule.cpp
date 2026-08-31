@@ -587,10 +587,11 @@ public:
 	// Current Instance of VPL Ide
 	TWeakPtr<IVersaTilesIde> VersaTilesIde;
 
-	// Current Instance of VerseExplorer v2.0 (when sol.UseVerseExplorer2 is true)
-	TWeakPtr<SVerseExplorer> VerseExplorerV2;
+	// Live instances of VerseExplorer v2.0 (when sol.UseVerseExplorer2 is true). Several may be open at
+	// once - the standalone explorer tab plus any explorer embedded by another tool.
+	TArray<TWeakPtr<SVerseExplorer>> VerseExplorers;
 
-	/** Push current project name, workspace folders, and content dirs to the VerseExplorer v2.0 widget */
+	/** Push current project name, workspace folders, and content dirs to every live VerseExplorer v2.0 widget */
 	void UpdateVerseExplorerV2();
 
 	SolBuildNotifications::FRebuildDelegate RebuildDelegate;
@@ -1926,13 +1927,28 @@ void FSolarisEditor::ResetBuildScriptsIcon()
 
 void FSolarisEditor::UpdateVerseExplorerV2()
 {
-	if (TSharedPtr<SVerseExplorer> Explorer = VerseExplorerV2.Pin())
+	if (VerseExplorers.IsEmpty())
 	{
-		TArray<FString> ContentDirStrings;
-		for (const uLang::CUTF8String& Dir : ProjectContentDirs)
+		return;
+	}
+
+	TArray<FString> ContentDirStrings;
+	ContentDirStrings.Reserve(ProjectContentDirs.Num());
+	for (const uLang::CUTF8String& Dir : ProjectContentDirs)
+	{
+		ContentDirStrings.Add(FULangConversionUtils::ULangStrToFString(Dir));
+	}
+
+	// Iterate backwards so expired explorers can be dropped in the same pass
+	for (int32 ExplorerIndex = VerseExplorers.Num() - 1; ExplorerIndex >= 0; --ExplorerIndex)
+	{
+		TSharedPtr<SVerseExplorer> Explorer = VerseExplorers[ExplorerIndex].Pin();
+		if (!Explorer.IsValid())
 		{
-			ContentDirStrings.Add(FULangConversionUtils::ULangStrToFString(Dir));
+			VerseExplorers.RemoveAtSwap(ExplorerIndex);
+			continue;
 		}
+
 		Explorer->SetProjectName(CurrentProjectName);
 		Explorer->SetWorkspaceFolders(CachedWorkspaceFolders, ContentDirStrings);
 	}
@@ -1992,6 +2008,7 @@ private:
 	virtual bool OpenCurrentVSCodeWorkspace() const override;
 	virtual TSharedRef<SDockTab> OpenVisualVerseTab(const TSharedPtr<SWindow> OwnerWindow, bool &bSuccess, uLang::EVersaTilesIdeLayout InDisplayType) override;
 	virtual TSharedPtr<IVersaTilesIde> GetVisualVerseIDE() override;
+	virtual TSharedRef<SVerseExplorer> CreateVerseExplorer() override;
 	virtual FString GetVSCodeExecutablePath(bool* bOutIsUserInstall = nullptr) const override;
 	virtual FString GetVPLExecutablePath() const override;
 
@@ -2749,6 +2766,65 @@ bool FSolarisEditorModule::OpenVSCodeWithArguments(const TArray<FString> InArgum
 	return false;
 }
 
+TSharedRef<SVerseExplorer> FSolarisEditorModule::CreateVerseExplorer()
+{
+	FSolarisEditor* SolarisEditorRef = SolarisEditor.Get();
+
+	TSharedRef<SVerseExplorer> Explorer = SNew(SVerseExplorer)
+		.OnFileAction_Lambda([SolarisEditorRef](const FString& FilePath)
+		{
+			if (SolarisEditorRef)
+			{
+				SolarisEditorRef->BuildScriptsOnAssetRegistryVerseFileAction(FilePath, EVerseFileAction::Added);
+			}
+		})
+		.OnRebuildRequested_Lambda([SolarisEditorRef]()
+		{
+			if (SolarisEditorRef)
+			{
+				SolarisEditorRef->BuildScripts(ISolarisEditorModule::EBuildScriptsInstigator::User);
+			}
+		})
+		.OnNewTemplateRequested_Lambda([SolarisEditorRef](const FString& Directory, FString& OutFilePath)
+		{
+			if (SolarisEditorRef)
+			{
+				FString FileName;
+				FString FileContents;
+				SolarisEditorRef->PromptWithVerseTemplates(FileName, FileContents);
+				if (!FileName.IsEmpty())
+				{
+					OutFilePath = Directory / FileName + TEXT(".verse");
+					if (FPaths::FileExists(OutFilePath))
+					{
+						FMessageDialog::Open(EAppMsgType::Ok,
+							FText::Format(LOCTEXT("FileExistsErrorBody", "Could not write to {0}"), FText::FromString(OutFilePath)),
+							LOCTEXT("FileExistsErrorHeader", "File already exists!"));
+						OutFilePath.Empty();
+						return;
+					}
+					FFileHelper::SaveStringToFile(FileContents, *OutFilePath);
+				}
+			}
+		})
+		.OnInvalidateCachedPackages_Lambda([SolarisEditorRef]()
+		{
+			if (SolarisEditorRef)
+			{
+				SolarisEditorRef->InvalidateCachedAllVersePackages();
+			}
+		})
+		.OnFileActivated(FOnVerseFileActivated::CreateRaw(this, &FSolarisEditorModule::OnOpenWithVSCodeRequested));
+
+	SolarisEditor->VerseExplorers.Add(Explorer);
+
+	// Seeds the new explorer with the current project name and workspace folders. Explorers that were
+	// already up to date no-op inside SetWorkspaceFolders, so their trees and expansion state survive.
+	SolarisEditor->UpdateVerseExplorerV2();
+
+	return Explorer;
+}
+
 TSharedRef<SDockTab> FSolarisEditorModule::OpenVisualVerseTab(const TSharedPtr<SWindow> OwnerWindow, bool &bSuccess, uLang::EVersaTilesIdeLayout InDisplayType)
 {
 	const bool bOnlyOpenExplorer = InDisplayType == uLang::EVersaTilesIdeLayout::VerseExplorerOnly;
@@ -2758,59 +2834,7 @@ TSharedRef<SDockTab> FSolarisEditorModule::OpenVisualVerseTab(const TSharedPtr<S
 	// VerseExplorer v2.0 path
 	if (bUseVerseExplorer2 && bOnlyOpenExplorer)
 	{
-		FSolarisEditor* SolarisEditorRef = SolarisEditor.Get();
-
-		TSharedRef<SVerseExplorer> Explorer = SNew(SVerseExplorer)
-			.OnFileAction_Lambda([SolarisEditorRef](const FString& FilePath)
-			{
-				if (SolarisEditorRef)
-				{
-					SolarisEditorRef->BuildScriptsOnAssetRegistryVerseFileAction(FilePath, EVerseFileAction::Added);
-				}
-			})
-			.OnRebuildRequested_Lambda([SolarisEditorRef]()
-			{
-				if (SolarisEditorRef)
-				{
-					SolarisEditorRef->BuildScripts(ISolarisEditorModule::EBuildScriptsInstigator::User);
-				}
-			})
-			.OnNewTemplateRequested_Lambda([SolarisEditorRef](const FString& Directory, FString& OutFilePath)
-			{
-				if (SolarisEditorRef)
-				{
-					FString FileName;
-					FString FileContents;
-					SolarisEditorRef->PromptWithVerseTemplates(FileName, FileContents);
-					if (!FileName.IsEmpty())
-					{
-						OutFilePath = Directory / FileName + TEXT(".verse");
-						if (FPaths::FileExists(OutFilePath))
-						{
-							FMessageDialog::Open(EAppMsgType::Ok,
-								FText::Format(LOCTEXT("FileExistsErrorBody", "Could not write to {0}"), FText::FromString(OutFilePath)),
-								LOCTEXT("FileExistsErrorHeader", "File already exists!"));
-							OutFilePath.Empty();
-							return;
-						}
-						FFileHelper::SaveStringToFile(FileContents, *OutFilePath);
-					}
-				}
-			})
-			.OnInvalidateCachedPackages_Lambda([SolarisEditorRef]()
-			{
-				if (SolarisEditorRef)
-				{
-					SolarisEditorRef->InvalidateCachedAllVersePackages();
-				}
-			})
-			.OnOpenWithVSCode(FOnOpenWithVSCode::CreateRaw(this, &FSolarisEditorModule::OnOpenWithVSCodeRequested));
-
-		SolarisEditor->VerseExplorerV2 = Explorer;
-		DockTab->SetContent(Explorer);
-
-		// Set initial project name and workspace folders
-		SolarisEditor->UpdateVerseExplorerV2();
+		DockTab->SetContent(CreateVerseExplorer());
 
 		bSuccess = true;
 		return DockTab;

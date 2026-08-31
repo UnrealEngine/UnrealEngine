@@ -16,7 +16,7 @@ DECLARE_DELEGATE_OneParam(FOnVerseExplorerFileAction, const FString& /*FilePath*
 DECLARE_DELEGATE(FOnVerseRebuildRequested);
 DECLARE_DELEGATE_TwoParams(FOnNewVerseTemplateRequested, const FString& /*Directory*/, FString& /*OutFilePath*/);
 DECLARE_DELEGATE(FOnInvalidateCachedPackages);
-DECLARE_DELEGATE_ThreeParams(FOnOpenWithVSCode, const FString& /*FilePath*/, int32 /*Line*/, int32 /*Column*/);
+DECLARE_DELEGATE_ThreeParams(FOnVerseFileActivated, const FString& /*FilePath*/, int32 /*Line*/, int32 /*Column*/);
 
 /** Describes a workspace folder (content dir, asset dir, or digest package) */
 struct FVerseWorkspaceFolder
@@ -64,8 +64,8 @@ public:
 		/** Called to invalidate cached verse packages */
 		SLATE_EVENT(FOnInvalidateCachedPackages, OnInvalidateCachedPackages)
 
-		/** Called when user double-clicks a file or selects "Open in VS Code" */
-		SLATE_EVENT(FOnOpenWithVSCode, OnOpenWithVSCode)
+		/** Called when the user double-clicks a file. Double-click does nothing while unbound. */
+		SLATE_EVENT(FOnVerseFileActivated, OnFileActivated)
 	SLATE_END_ARGS()
 
 	SOLARISEDITOR_API void Construct(const FArguments& InArgs);
@@ -90,6 +90,12 @@ public:
 
 	/** Returns the disk paths of all currently selected items */
 	SOLARISEDITOR_API TArray<FString> GetSelectedItemPaths() const;
+
+	/**
+	 * Replaces what double-clicking a file does. Explorers built by ISolarisEditorModule::CreateVerseExplorer
+	 * arrive bound to open the file in VS Code; call this to route activation somewhere else instead.
+	 */
+	SOLARISEDITOR_API void SetOnFileActivated(FOnVerseFileActivated InOnFileActivated);
 
 private:
 	// -- Tree building --
@@ -297,7 +303,7 @@ private:
 	FOnVerseRebuildRequested OnRebuildRequested;
 	FOnNewVerseTemplateRequested OnNewTemplateRequested;
 	FOnInvalidateCachedPackages OnInvalidateCachedPackages;
-	FOnOpenWithVSCode OnOpenWithVSCode;
+	FOnVerseFileActivated OnFileActivated;
 
 	/** Map from item path to inline editable text block for rename support */
 	TMap<FName, TSharedPtr<SInlineEditableTextBlock>> InlineEditableTextBlocks;

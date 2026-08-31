@@ -71,7 +71,7 @@ void SVerseExplorer::Construct(const FArguments& InArgs)
 	OnRebuildRequested = InArgs._OnRebuildRequested;
 	OnNewTemplateRequested = InArgs._OnNewTemplateRequested;
 	OnInvalidateCachedPackages = InArgs._OnInvalidateCachedPackages;
-	OnOpenWithVSCode = InArgs._OnOpenWithVSCode;
+	OnFileActivated = InArgs._OnFileActivated;
 
 	bHideEmptyDirs = USolEditorUserSettings::GetHideEmptyDirsInVerseExplorer();
 
@@ -253,6 +253,11 @@ TArray<FString> SVerseExplorer::GetSelectedItemPaths() const
 		}
 	}
 	return Paths;
+}
+
+void SVerseExplorer::SetOnFileActivated(FOnVerseFileActivated InOnFileActivated)
+{
+	OnFileActivated = MoveTemp(InOnFileActivated);
 }
 
 // ============================================================================
@@ -828,8 +833,7 @@ void SVerseExplorer::OnItemDoubleClicked(TSharedPtr<FVerseExplorerItem> Item)
 
 	if (Item->IsFile())
 	{
-		// Open file in VS Code
-		OnOpenWithVSCode.ExecuteIfBound(Item->DiskPath, 0, 0);
+		OnFileActivated.ExecuteIfBound(Item->DiskPath, 0, 0);
 	}
 	else if (Item->IsDirectory())
 	{

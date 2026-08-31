@@ -10,6 +10,7 @@
 #include "Async/Future.h"
 
 class IPlugin;
+class SVerseExplorer;
 class UVerseClass;
 
 class ISolarisEditorModule : public IModuleInterface
@@ -110,6 +111,14 @@ public:
 	 * @return 	A shared pointer to the Visual Verse top-level IDE window if it is valid, or a `nullptr` otherwise.
 	 */
 	virtual TSharedPtr<IVersaTilesIde> GetVisualVerseIDE() = 0;
+
+	/**
+	 * Creates a Verse Explorer widget for the current Verse project and registers it to receive
+	 * project and workspace folder updates for as long as the caller keeps it alive.
+	 *
+	 * @return 	A new Verse Explorer widget.
+	 */
+	virtual TSharedRef<SVerseExplorer> CreateVerseExplorer() = 0;
 
 	/**
 	 * Get a path to Visual Studio Code's `code` executable if an existing installation of VS Code is present on the current machine.
