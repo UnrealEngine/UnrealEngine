@@ -42,13 +42,18 @@ namespace UE
 	{
 		namespace Private
 		{
-			/** Set visibility on a primitive component, guarded to avoid unnecessary Modify() calls. */
+			/** Set visibility on a primitive component and ensure its render state reflects transacted values. */
 			static void SetCompositeMeshVisibility(UPrimitiveComponent& InPrimitive, bool bNewVisibility)
 			{
 				if (InPrimitive.GetVisibleFlag() != bNewVisibility)
 				{
 					InPrimitive.Modify();
 					InPrimitive.SetVisibility(bNewVisibility);
+				}
+				else
+				{
+					// Multi-user may deserialize bVisible directly without invoking SetVisibility and its render-state update.
+					InPrimitive.MarkRenderStateDirty();
 				}
 			}
 
@@ -83,7 +88,7 @@ namespace UE
 			}
 
 			/** Convenience function to remove all composite asset user data from tracked mesh actors. */
-			static void RemoveCompositeAllAssetUserData(TConstArrayView<TSoftObjectPtr<AActor>> InMeshes)
+			static void RemoveCompositeAllAssetUserData(TConstArrayView<TSoftObjectPtr<AActor>> InMeshes, const TSet<UPrimitiveComponent*>* ExcludedPrimitives = nullptr)
 			{
 				for (const TSoftObjectPtr<AActor>& Mesh : InMeshes)
 				{
@@ -96,7 +101,7 @@ namespace UE
 					{
 						if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
 						{
-							if (IsValid(PrimitiveComponent))
+							if (IsValid(PrimitiveComponent) && (!ExcludedPrimitives || !ExcludedPrimitives->Contains(PrimitiveComponent)))
 							{
 								PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
 							}
@@ -207,13 +212,21 @@ UCompositeLayerPlate::~UCompositeLayerPlate() = default;
 void UCompositeLayerPlate::SetIsEnabled(bool bInEnabled)
 {
 	Super::SetIsEnabled(bInEnabled);
+	bLastObservedEnabled = bInEnabled;
 
 	PropagateStateChange(bInEnabled ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate, GetWorld());
 }
 
 void UCompositeLayerPlate::Tick(float DeltaTime)
 {
-	if (!IsRendering())
+	if (bLastObservedEnabled != GetIsEnabled())
+	{
+		bLastObservedEnabled = GetIsEnabled();
+		PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate, GetWorld());
+	}
+
+	const bool bIsRendering = IsRendering();
+	if (!bIsRendering)
 	{
 		return;
 	}
@@ -287,6 +300,7 @@ TStatId UCompositeLayerPlate::GetStatId() const
 void UCompositeLayerPlate::PostLoad()
 {
 	Super::PostLoad();
+	bLastObservedEnabled = GetIsEnabled();
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
@@ -1012,7 +1026,9 @@ bool UCompositeLayerPlate::IsRendering() const
 	{
 		const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 
-		return IsValid(CompositeActor) && CompositeActor->IsRendering();
+		return IsValid(CompositeActor)
+			&& CompositeActor->GetCompositeLayers().Contains(this)
+			&& CompositeActor->IsRendering();
 	}
 
 	return false;
@@ -1129,25 +1145,27 @@ void UCompositeLayerPlate::TryRegisterCompositePrimitives(const TArray<UPrimitiv
 		return;
 	}
 
-	if (bIsHoldoutEnabled)
+	for (UPrimitiveComponent* Primitive : InPrimitives)
 	{
-		for (UPrimitiveComponent* Primitive : InPrimitives)
+		if (Primitive && Primitive->bHoldout != bIsHoldoutEnabled)
 		{
-			if (Primitive && !Primitive->bHoldout)
-			{
-				Primitive->Modify();
-				Primitive->SetHoldout(true);
-			}
+			Primitive->Modify();
+			Primitive->SetHoldout(bIsHoldoutEnabled);
 		}
 	}
 
-	if (PlateMode == ECompositePlateMode::CompositeMesh)
+	UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(SourceWorld ? SourceWorld : GetWorld());
+	if (Subsystem)
 	{
-		UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(SourceWorld ? SourceWorld : GetWorld());
-		if (Subsystem)
+		if (PlateMode == ECompositePlateMode::CompositeMesh)
 		{
 			// Primitives to be marked as holdout and rendered in the built-in composite custom render pass.
 			Subsystem->RegisterPrimitives(InPrimitives, ECompositeCoreHoldoutManagement::None);
+		}
+		else
+		{
+			// An active plate taking over a mesh must remove a previous composite-mesh registration.
+			Subsystem->UnregisterPrimitives(InPrimitives, ECompositeCoreHoldoutManagement::None);
 		}
 	}
 }
@@ -1174,6 +1192,8 @@ void UCompositeLayerPlate::UnregisterCompositePrimitives(const TArray<UPrimitive
 
 void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 {
+	const bool bIsActivePlate = IsRendering();
+
 	for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
 	{
 		if (!MeshActor.IsLoaded())
@@ -1185,11 +1205,17 @@ void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 		for (UPrimitiveComponent* PrimitiveComponent : Primitives)
 		{
 			// Track meshes so that we can update their material upon changes
-			if (!PrimitiveComponent->HasAssetUserDataOfClass(UCompositeAssetUserData::StaticClass()))
+			UCompositeAssetUserData* AssetUserData = PrimitiveComponent->GetAssetUserData<UCompositeAssetUserData>();
+			if (!AssetUserData)
 			{
-				UCompositeAssetUserData* AssetUserData = NewObject<UCompositeAssetUserData>(PrimitiveComponent);
-				AssetUserData->OnPostEditChangeOwner.BindUObject(this, &UCompositeLayerPlate::UpdatePrimitiveComponent);
+				AssetUserData = NewObject<UCompositeAssetUserData>(PrimitiveComponent);
 				PrimitiveComponent->AddAssetUserData(AssetUserData);
+			}
+
+			// Shared primitives retain their user data while an inactive plate releases them. Only the active owner may rebind it.
+			if (bIsActivePlate)
+			{
+				AssetUserData->OnPostEditChangeOwner.BindUObject(this, &UCompositeLayerPlate::UpdatePrimitiveComponent);
 			}
 
 			if (!bRegisterOnly)
@@ -1247,7 +1273,7 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 	UpdateTranslucencyOverride();
 }
 
-void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld) const
+void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld)
 {
 	if (ChangeType == ECompositeStateChangeType::Activate && IsRendering())
 	{
@@ -1276,11 +1302,22 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 	{
 		if (!CompositeMeshes.IsEmpty())
 		{
-			UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes);
-
 			const TArray<UPrimitiveComponent*> Primitives = GetPrimitives();
 
-			UnregisterCompositePrimitives(Primitives, SourceWorld);
+			const TSet<UPrimitiveComponent*> PrimitivesUsedByOtherActors = GetPrimitivesUsedByOtherActors();
+			UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes, &PrimitivesUsedByOtherActors);
+			TArray<UPrimitiveComponent*> PrimitivesToUnregister;
+			PrimitivesToUnregister.Reserve(Primitives.Num());
+
+			for (UPrimitiveComponent* Primitive : Primitives)
+			{
+				if (!PrimitivesUsedByOtherActors.Contains(Primitive))
+				{
+					PrimitivesToUnregister.Add(Primitive);
+				}
+			}
+
+			UnregisterCompositePrimitives(PrimitivesToUnregister, SourceWorld);
 
 			if (bControlMeshVisibility)
 			{
@@ -1293,12 +1330,10 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 				}
 				else
 				{
-					TSet<UPrimitiveComponent*> UsedPrimitives = GetPrimitivesUsedByOtherActors();
-
 					for (UPrimitiveComponent* Primitive : Primitives)
 					{
 						// Only make a primitive invisible if it's not already used by another composite actor
-						if (!UsedPrimitives.Contains(Primitive))
+						if (!PrimitivesUsedByOtherActors.Contains(Primitive))
 						{
 							UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, false);
 						}

@@ -383,6 +383,9 @@ void ACompositeActor::PostLoad()
 		// Note that if multiple actors have the same role, this could shift which actor is active on load.
 		SetIsActive(IsInVPRole());
 	}
+
+	LastObservedVPRole = VPRole;
+	bLastObservedRendering = IsRendering();
 }
 
 void ACompositeActor::PreRegisterAllComponents()
@@ -408,9 +411,9 @@ void ACompositeActor::PostRegisterAllComponents()
 	}
 #endif
 
-	if (IsRendering())
+	if (bNeedsRenderingStateReconciliation || IsRendering())
 	{
-		PropagateStateChange(ECompositeStateChangeType::Activate);
+		PropagateCurrentRenderingState();
 	}
 }
 
@@ -427,6 +430,7 @@ void ACompositeActor::UnregisterAllComponents(bool bForReregister)
 
 	// State removal is done without any conditions to prevent stale state
 	PropagateStateChange(ECompositeStateChangeType::Release);
+	bNeedsRenderingStateReconciliation = true;
 }
 
 void ACompositeActor::PostUnregisterAllComponents()
@@ -445,7 +449,24 @@ void ACompositeActor::Tick(float DeltaTime)
 
 	SCOPE_CYCLE_COUNTER(STAT_Composite_Actor_Tick);
 
-	if (!IsRendering())
+	if (HasActorRegisteredAllComponents())
+	{
+		// Multi-user can deserialize the role without invoking SetVPRole. Recompute the local,
+		// non-transactional active state when that happens.
+		if (LastObservedVPRole != VPRole)
+		{
+			SetVPRole(VPRole);
+		}
+
+		if (bNeedsRenderingStateReconciliation || bLastObservedRendering != IsRendering())
+		{
+			PropagateCurrentRenderingState();
+		}
+	}
+
+	const bool bIsRendering = IsRendering();
+
+	if (!bIsRendering)
 	{
 		return;
 	}
@@ -674,7 +695,7 @@ void ACompositeActor::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 {
 	Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
 
-	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
+	PropagateCurrentRenderingState();
 }
 
 bool ACompositeActor::ShouldTickIfViewportsOnly() const
@@ -703,13 +724,13 @@ void ACompositeActor::SetIsActive(bool bInActive)
 				if (Actor && Actor != this)
 				{
 					Actor->bIsActive = false;
-					Actor->PropagateStateChange(ECompositeStateChangeType::Deactivate);
+					Actor->PropagateCurrentRenderingState();
 				}
 			}
 		}
 	}
 
-	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
+	PropagateCurrentRenderingState();
 
 	// Update the view projection matrix sent to the material parameter collection when changing which actor is active.
 	if (bIsActive && IsValid(ViewProjectionComponent))
@@ -727,7 +748,7 @@ void ACompositeActor::SetIsEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 
-	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
+	PropagateCurrentRenderingState();
 }
 
 UCameraComponent* ACompositeActor::GetCameraComponent() const
@@ -870,6 +891,7 @@ FGameplayTag ACompositeActor::GetVPRole() const
 void ACompositeActor::SetVPRole(FGameplayTag Value)
 {
 	VPRole = Value;
+	LastObservedVPRole = VPRole;
 
 	SetIsActive(IsInVPRole());
 }
@@ -1031,6 +1053,17 @@ bool ACompositeActor::IsInVPRole() const
 	return !VPRole.IsValid() || (VPRolesSubsystem && VPRolesSubsystem->HasActiveRole(VPRole));
 }
 
+void ACompositeActor::PropagateCurrentRenderingState()
+{
+	bLastObservedRendering = IsRendering();
+	if (HasActorRegisteredAllComponents())
+	{
+		bNeedsRenderingStateReconciliation = false;
+	}
+
+	PropagateStateChange(bLastObservedRendering ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
+}
+
 void ACompositeActor::PropagateStateChange(ECompositeStateChangeType ChangeType)
 {
 	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
@@ -1046,8 +1079,23 @@ void ACompositeActor::PropagateStateChange(ECompositeStateChangeType ChangeType)
 	{
 		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
-			Subsystem->ResetRenderWork();
-			Subsystem->ResetBuiltInRenderPassOptions();
+			// A late inactive reconciliation must not discard render work submitted by the active actor this frame.
+			bool bAnotherActorIsRendering = false;
+			for (const TWeakObjectPtr<ACompositeActor>& WeakActor : Subsystem->GetActors())
+			{
+				const ACompositeActor* Actor = WeakActor.Get();
+				if (Actor && Actor != this && Actor->IsRendering())
+				{
+					bAnotherActorIsRendering = true;
+					break;
+				}
+			}
+
+			if (!bAnotherActorIsRendering)
+			{
+				Subsystem->ResetRenderWork();
+				Subsystem->ResetBuiltInRenderPassOptions();
+			}
 		}
 	}
 }

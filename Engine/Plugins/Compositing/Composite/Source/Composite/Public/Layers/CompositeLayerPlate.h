@@ -275,7 +275,7 @@ private:
 	void UpdatePrimitiveComponent(UPrimitiveComponent& InPrimitiveComponent) const;
 
 	/** Propagate rendering state change to composite meshes. */
-	void PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld) const;
+	void PropagateStateChange(ECompositeStateChangeType ChangeType, const UWorld* SourceWorld);
 
 	/** Convenience function verify if the composite mesh actor is already in use by another layer. */
 	bool IsCompositeMeshActorAlreadyInUse(TSoftObjectPtr<AActor> InCompositeMeshActor) const;
@@ -300,6 +300,9 @@ private:
 	
 	/** Returns true if the plate layer is actively rendering. */
 	bool IsRendering() const;
+
+	/** Last enabled state observed through the setter or tick. Remote transactions deserialize the property directly. */
+	bool bLastObservedEnabled = true;
 	
 private:
 	/** Convenience function to find the last valid pass. */
