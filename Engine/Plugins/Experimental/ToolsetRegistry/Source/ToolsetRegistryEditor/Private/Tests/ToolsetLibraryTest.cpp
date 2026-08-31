@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "CoreMinimal.h"
 #include "Dom/JsonValue.h"
 #include "Editor.h"
@@ -17,6 +18,8 @@
 
 #include "Animation/AnimNode_Root.h"
 #include "Engine/Blueprint.h"
+#include "Engine/DataAsset.h"
+#include "Factories/DataAssetFactory.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Tests/EnumConverterTest.h"
@@ -2296,13 +2299,13 @@ void FToolsetLibrarySpec::Define()
 		});
 	});
 
-	Describe(TEXT("GetValidAssetCreationRoots"), [this]()
+	Describe(TEXT("GetAssetContentRoots"), [this]()
 	{
 		It(TEXT("includes the project's designated root."), [this]()
 		{
 			const FString ExpectedRoot =
 				FString::Printf(TEXT("/%s/"), *UEditorAssetLibrary::GetProjectRootAssetDirectory());
-			TArray<FString> Roots = UToolsetLibrary::GetValidAssetCreationRoots();
+			TArray<FString> Roots = UToolsetLibrary::GetAssetContentRoots();
 			TestTrue(FString::Printf(TEXT("contains %s"), *ExpectedRoot), Roots.Contains(ExpectedRoot));
 		});
 	});
@@ -2347,7 +2350,7 @@ void FToolsetLibrarySpec::Define()
 			[this]()
 		{
 			// Unlike "/ThisMountDoesNotExist/Foo" above, "/Engine/" is a real mount the engine
-			// resolves to a filesystem path - GetValidAssetCreationRoots deliberately excludes core
+			// resolves to a filesystem path - GetAssetContentRoots deliberately excludes core
 			// Engine content (unlike Engine plugin content, which it does allow) since creating
 			// gameplay assets directly under /Engine/ isn't a normal toolset workflow, so this
 			// proves rejection isn't just "unknown mount" detection.
@@ -2445,6 +2448,168 @@ void FToolsetLibrarySpec::Define()
 			});
 			TestFalse(TEXT("rejected"), bAccepted);
 			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+		});
+	});
+
+	Describe(TEXT("IsPathVisible"), [this]()
+	{
+		It(TEXT("returns true for a path with no visibility restrictions."), [this]()
+		{
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			TestTrue(TEXT("visible"),
+				UToolsetLibrary::IsPathVisible(FString::Printf(TEXT("/%s/SomeFolder"), *Root)));
+		});
+
+		It(TEXT("falls back to the folder-visibility permission list when no asset exists at the path."),
+			[this]()
+		{
+			// No asset lives at this path, so IsPathVisible can't consult the class-level check
+			// IAssetTools::IsAssetVisible applies to a real FAssetData - proving it falls back to
+			// the same folder-level check ValidateAssetPath's writable counterpart uses.
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString FolderPath = FString::Printf(TEXT("/%s/VisibilityFilterTest"), *Root);
+			TestTrue(TEXT("visible before the deny-list entry exists"),
+				UToolsetLibrary::IsPathVisible(FolderPath));
+
+			TSharedRef<FPathPermissionList>& FolderPermissions = IAssetTools::Get().GetFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryIsPathVisibleFolderTest");
+			FolderPermissions->AddDenyListItem(TestOwner, FolderPath);
+			ON_SCOPE_EXIT
+			{
+				FolderPermissions->UnregisterOwner(TestOwner);
+			};
+
+			TestFalse(TEXT("hidden"), UToolsetLibrary::IsPathVisible(FolderPath));
+		});
+
+		It(TEXT("resolves a full object path to its package for the asset-level visibility check."),
+			[this]()
+		{
+			// GetAssetsByPackageName only matches an exact package name, so a full object path
+			// ("Package.Object") must be reduced to its package before the lookup. Denying the
+			// asset's own PackagePath (read back from the registry, not hand-built) proves
+			// IsPathVisible actually found it via the object path.
+			UBlueprint* TestBlueprint = CreateTransientTestBlueprint(TEXT("ToolsetLibraryIsPathVisibleObjectPathTest"));
+			const FString ObjectPath = TestBlueprint->GetPathName();
+
+			FAssetRegistryModule& AssetRegistryModule =
+				FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+			FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+			if (!TestTrue(TEXT("asset registered"), AssetData.IsValid()))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("visible before the deny-list entry exists"), UToolsetLibrary::IsPathVisible(ObjectPath));
+
+			TSharedRef<FPathPermissionList>& FolderPermissions = IAssetTools::Get().GetFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryIsPathVisibleObjectPathTest");
+			FolderPermissions->AddDenyListItem(TestOwner, AssetData.PackagePath.ToString());
+			ON_SCOPE_EXIT
+			{
+				FolderPermissions->UnregisterOwner(TestOwner);
+			};
+
+			TestFalse(TEXT("hidden once its resolved package's folder is denied, even passed as an object path"),
+				UToolsetLibrary::IsPathVisible(ObjectPath));
+		});
+	});
+
+	Describe(TEXT("IsPathWritable"), [this]()
+	{
+		It(TEXT("returns true for a path with no writable-folder restrictions."), [this]()
+		{
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			TestTrue(TEXT("writable"),
+				UToolsetLibrary::IsPathWritable(FString::Printf(TEXT("/%s/SomeFolder"), *Root)));
+		});
+
+		It(TEXT("returns false, without raising, when the writable-folder permission list denies the path."),
+			[this]()
+		{
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString FolderPath = FString::Printf(TEXT("/%s/IsPathWritableFilterTest"), *Root);
+			TestTrue(TEXT("writable before the deny-list entry exists"),
+				UToolsetLibrary::IsPathWritable(FolderPath));
+
+			TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryIsPathWritableTest");
+			WritableFolders->AddDenyListItem(TestOwner, FolderPath);
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(TestOwner);
+			};
+
+			TestFalse(TEXT("not writable"), UToolsetLibrary::IsPathWritable(FolderPath));
+		});
+	});
+
+	Describe(TEXT("CanAssetReferenceAsset"), [this]()
+	{
+		It(TEXT("returns false when either asset does not exist."), [this]()
+		{
+			UBlueprint* TestBlueprint = CreateTransientTestBlueprint(TEXT("ToolsetLibraryCanReferenceMissingTest"));
+			const FString ExistingPath = TestBlueprint->GetPathName();
+			const FString MissingPath = TEXT("/Game/ToolsetLibraryCanReferenceMissingTest.DoesNotExist");
+
+			TestFalse(TEXT("rejected: referencing asset missing"),
+				UToolsetLibrary::CanAssetReferenceAsset(MissingPath, ExistingPath));
+			TestFalse(TEXT("rejected: referenced asset missing"),
+				UToolsetLibrary::CanAssetReferenceAsset(ExistingPath, MissingPath));
+		});
+
+		It(TEXT("allows the reference when both assets exist and no filter is registered."), [this]()
+		{
+			// This project may already have its own reference filter registered (e.g. a
+			// domain-restriction plugin), so temporarily clear it to test CanAssetReferenceAsset's
+			// own "no filter bound" passthrough in isolation, rather than that plugin's policy.
+			UEditorEngine::FOnMakeAssetReferenceFilter& FilterDelegate = GEditor->OnMakeAssetReferenceFilter();
+			const UEditorEngine::FOnMakeAssetReferenceFilter SavedDelegate = FilterDelegate;
+			FilterDelegate.Unbind();
+			ON_SCOPE_EXIT
+			{
+				FilterDelegate = SavedDelegate;
+			};
+
+			// Distinct packages, unlike CreateTransientTestBlueprint's shared transient package,
+			// so each GetAssetsByPackageName lookup resolves to exactly one, known asset.
+			UDataAssetFactory* Factory = NewObject<UDataAssetFactory>();
+			UObject* ReferencingAsset = IAssetTools::Get().CreateAsset(
+				TEXT("ToolsetLibraryCanReferenceFromTest"), TEXT("/Game"), UDataAsset::StaticClass(), Factory);
+			UObject* ReferencedAsset = IAssetTools::Get().CreateAsset(
+				TEXT("ToolsetLibraryCanReferenceToTest"), TEXT("/Game"), UDataAsset::StaticClass(), Factory);
+			ON_SCOPE_EXIT
+			{
+				UEditorAssetLibrary::DeleteLoadedAsset(ReferencingAsset);
+				UEditorAssetLibrary::DeleteLoadedAsset(ReferencedAsset);
+			};
+
+			TestTrue(TEXT("allowed"),
+				UToolsetLibrary::CanAssetReferenceAsset(
+					ReferencingAsset->GetPathName(), ReferencedAsset->GetPathName()));
+		});
+	});
+
+	Describe(TEXT("GetAssetContentRoots visibility filter"), [this]()
+	{
+		It(TEXT("excludes a root hidden by the folder-visibility permission list only when requested."),
+			[this]()
+		{
+			const FString Root = FString::Printf(TEXT("/%s/"), *UEditorAssetLibrary::GetProjectRootAssetDirectory());
+			TestTrue(TEXT("included by default"), UToolsetLibrary::GetAssetContentRoots().Contains(Root));
+
+			TSharedRef<FPathPermissionList>& FolderPermissions = IAssetTools::Get().GetFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryGetAssetContentRootsVisibilityTest");
+			FolderPermissions->AddDenyListItem(TestOwner, Root);
+			ON_SCOPE_EXIT
+			{
+				FolderPermissions->UnregisterOwner(TestOwner);
+			};
+
+			TestTrue(TEXT("still included without the visibility requirement"),
+				UToolsetLibrary::GetAssetContentRoots().Contains(Root));
+			TestFalse(TEXT("excluded when visibility is required"),
+				UToolsetLibrary::GetAssetContentRoots(/*bRequireVisible=*/true).Contains(Root));
 		});
 	});
 }

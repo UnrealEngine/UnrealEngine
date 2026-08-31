@@ -9,6 +9,7 @@
 #include "EditorAssetLibrary.h"
 #include "IAssetTools.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "UObject/UObjectIterator.h"
@@ -25,6 +26,8 @@
 
 #include "Editor.h"
 #include "Editor/Transactor.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/AssetReferenceFilter.h"
 
 #include "JsonObjectConverter.h"
 
@@ -562,15 +565,19 @@ TArray<FString> UToolsetLibrary::GetPluginContentPaths(bool bIncludeEngine)
 	return Paths;
 }
 
-TArray<FString> UToolsetLibrary::GetValidAssetCreationRoots()
+TArray<FString> UToolsetLibrary::GetAssetContentRoots(bool bRequireVisible)
 {
 	TArray<FString> Roots;
 	Roots.Add(FString::Printf(TEXT("/%s/"), *UEditorAssetLibrary::GetProjectRootAssetDirectory()));
 	Roots.Append(GetPluginContentPaths(/*bIncludeEngine=*/true));
+	if (bRequireVisible)
+	{
+		Roots.RemoveAll([](const FString& Root) { return !IsPathVisible(Root); });
+	}
 	return Roots;
 }
 
-bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath)
+bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath, bool bRequireWritable)
 {
 	// Collapse ".." segments before any root/prefix check, so a path like "/Game/../Engine/Foo"
 	// is judged by where it actually resolves rather than by its unnormalized text.
@@ -582,7 +589,7 @@ bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath)
 		return false;
 	}
 
-	// Test fixtures mount their own sandbox paths, which GetValidAssetCreationRoots doesn't know about.
+	// Test fixtures mount their own sandbox paths, which GetAssetContentRoots doesn't know about.
 	FString ResolvedDir;
 	if (FPackageName::TryConvertLongPackageNameToFilename(NormalizedPath, ResolvedDir) &&
 		FPaths::ConvertRelativePathToFull(ResolvedDir).StartsWith(
@@ -591,7 +598,7 @@ bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath)
 		return true;
 	}
 
-	const TArray<FString> ValidRoots = GetValidAssetCreationRoots();
+	const TArray<FString> ValidRoots = GetAssetContentRoots();
 	bool bUnderValidRoot = false;
 	for (FString Root : ValidRoots)
 	{
@@ -635,7 +642,7 @@ bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath)
 	// A UEFN/Valkyrie project narrows writability further than "under some project plugin's
 	// root" (e.g. to only the plugins owned by the currently open project(s)); this is a no-op
 	// when nothing has populated the list, which is the case for a plain .uproject.
-	if (!IAssetTools::Get().AllPassWritableFolderFilter({ NormalizedPath }))
+	if (bRequireWritable && !IAssetTools::Get().AllPassWritableFolderFilter({ NormalizedPath }))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("FolderPath \"%s\" is not writable in this project."), *NormalizedPath));
@@ -643,4 +650,50 @@ bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath)
 	}
 
 	return true;
+}
+
+bool UToolsetLibrary::IsPathVisible(const FString& Path)
+{
+	FAssetRegistryModule& AssetRegistryModule =
+		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	// Path may be a bare package path ("/Game/Foo") or a full object path ("/Game/Foo.Foo");
+	// GetAssetsByPackageName only matches the former.
+	const FString PackageName = FPackageName::ObjectPathToPackageName(Path);
+	TArray<FAssetData> AssetDataList;
+	AssetRegistry.GetAssetsByPackageName(FName(*PackageName), AssetDataList);
+	if (AssetDataList.Num() > 0)
+	{
+		return IAssetTools::Get().IsAssetVisible(AssetDataList[0]);
+	}
+	return IAssetTools::Get().GetFolderPermissionList()->PassesStartsWithFilter(PackageName);
+}
+
+bool UToolsetLibrary::IsPathWritable(const FString& Path)
+{
+	return IAssetTools::Get().AllPassWritableFolderFilter({ Path });
+}
+
+bool UToolsetLibrary::CanAssetReferenceAsset(const FString& ReferencingAssetPath, const FString& ReferencedAssetPath)
+{
+	FAssetRegistryModule& AssetRegistryModule =
+		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	TArray<FAssetData> ReferencingAssetDataList;
+	AssetRegistry.GetAssetsByPackageName(
+		FName(*FPackageName::ObjectPathToPackageName(ReferencingAssetPath)), ReferencingAssetDataList);
+	TArray<FAssetData> ReferencedAssetDataList;
+	AssetRegistry.GetAssetsByPackageName(
+		FName(*FPackageName::ObjectPathToPackageName(ReferencedAssetPath)), ReferencedAssetDataList);
+	if (ReferencingAssetDataList.Num() == 0 || ReferencedAssetDataList.Num() == 0 || !GEditor)
+	{
+		return false;
+	}
+
+	FAssetReferenceFilterContext Context;
+	Context.AddReferencingAsset(ReferencingAssetDataList[0]);
+	TSharedPtr<IAssetReferenceFilter> Filter = GEditor->MakeAssetReferenceFilter(Context);
+	return !Filter.IsValid() || Filter->PassesFilter(ReferencedAssetDataList[0]);
 }

@@ -182,27 +182,54 @@ public:
 	static UE_API TArray<FString> GetPluginContentPaths(bool bIncludeEngine = false);
 
 	/*
-	 * Returns the content-browser roots at which a toolset may create a new asset in the current
-	 * project: the project's own designated root plus the content mount of every enabled plugin
-	 * that has content, including engine plugins.
+	 * Returns the known asset roots in the current project: the project's own designated
+	 * root plus the content mount of every enabled plugin that has content, including engine plugins.
 	 *
-	 * @return The valid asset-creation root paths, e.g. ["/Game/", "/MyPlugin/"].
+	 * @param bRequireVisible Exclude roots that fail the folder-visibility permission list.
+	 * @return The asset content root paths, e.g. ["/Game/", "/MyPlugin/"].
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static UE_API TArray<FString> GetValidAssetCreationRoots();
+	static UE_API TArray<FString> GetAssetContentRoots(bool bRequireVisible = false);
 
 	/*
-	 * Returns whether FolderPath is a legitimate place to create a new asset in the current project:
-	 * under one of GetValidAssetCreationRoots() AND passing IAssetTools::AllPassWritableFolderFilter,
-	 * the same writable-folder check the Content Browser itself enforces (e.g. a UEFN/Valkyrie project
-	 * narrows this to plugins owned by the currently open project(s)). If not, raises a script error
-	 * listing the valid roots.
+	 * Returns whether FolderPath is a legitimate content location in the current project. If not,
+	 * raises a script error listing the valid roots.
 	 *
-	 * @param FolderPath The content-browser folder path to validate (e.g. "/Game/Foo").
+	 * @param FolderPath The asset folder path to validate (e.g. "/Game/Foo").
+	 * @param bRequireWritable Also require FolderPath to pass the writable-folder filter.
 	 * @return True if FolderPath is valid; false if it was rejected (and a script error raised).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static UE_API bool ValidateAssetPath(const FString& FolderPath);
+	static UE_API bool ValidateAssetPath(const FString& FolderPath, bool bRequireWritable = true);
+
+	/*
+	 * Returns whether Path passes the asset- and folder-visibility permission lists.
+	 * Independent of the writable-folder check.
+	 *
+	 * @param Path The virtual folder or asset path to check (e.g. "/Game/Foo").
+	 * @return True if Path is visible.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool IsPathVisible(const FString& Path);
+
+	/*
+	 * Like ValidateAssetPath, but silent: no root check and no script error on failure.
+	 *
+	 * @param Path The virtual folder or asset path to check (e.g. "/Game/Foo").
+	 * @return True if Path passes the writable-folder filter.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool IsPathWritable(const FString& Path);
+
+	/*
+	 * Returns whether ReferencingAssetPath is allowed to reference ReferencedAssetPath.
+	 *
+	 * @param ReferencingAssetPath The asset that would hold the reference.
+	 * @param ReferencedAssetPath The asset that would be referenced.
+	 * @return True if the reference is allowed; false if it is not, or either asset doesn't exist.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool CanAssetReferenceAsset(const FString& ReferencingAssetPath, const FString& ReferencedAssetPath);
 };
 
 #undef UE_API
