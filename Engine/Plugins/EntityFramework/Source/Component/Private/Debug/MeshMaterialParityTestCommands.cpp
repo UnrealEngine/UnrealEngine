@@ -5,8 +5,9 @@
 // so material correctness on the auto-ISM path can be compared visually in PIE.
 // The scenarios cover multi-slot asset materials, override materials, a mixed-override cluster that must
 // not merge into one batch, both usage-flag states - the InstancedStaticMeshes flag is what decides
-// whether a mesh may batch at all - and slots left at the Verse reflection default, which must render the
-// asset's own materials rather than the default grid material.
+// whether a mesh may batch at all - slots left at the Verse reflection default, which must render the
+// asset's own materials rather than the default grid material, and mirrored copies of a one-sided mesh,
+// which the auto-ISM path must not back-face cull.
 // Editor builds only: the scenario materials and the two-slot mesh are authored transiently through the
 // editor material pipeline, and the usage-flag behavior under test only differs in play sessions anyway.
 
@@ -310,6 +311,8 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 		TArray<verse::material*> OverrideMaterials;
 		// Per-slot materials applied to every entity of the cluster; takes precedence over OverrideMaterials.
 		TArray<verse::material*> SlotMaterials;
+		// Odd columns spawn mirrored (negative-determinant transform); cull mode must then follow the instance rather than the group.
+		bool bMirrorOddEntities = false;
 	};
 
 	// The two-slot scenarios exercise the classic instanced proxy (the transient mesh has no Nanite data);
@@ -335,6 +338,13 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 		FlaggedTwoSlotMesh->GetPathName(), {}, {ReflectionDefault, ReflectionDefault}});
 	Scenarios.Add({TEXT("partial assignment, ISM flag (slot 0 override, slot 1 unassigned: must be sky blue|purple)"),
 		FlaggedTwoSlotMesh->GetPathName(), {}, {WrapMaterial(FlaggedSkyBlue), ReflectionDefault}});
+
+	// Cull mode is per draw: a legacy primitive reverses it from its own mirrored transform, while an auto-ISM group draws
+	// with an identity transform and the mirror lives in the instance, so mirrored one-sided planes vanish from above
+	// unless they batch into a reverse-culled group.
+	const FString EnginePlanePath(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	Scenarios.Add({TEXT("mirrored copies of a one-sided plane, ISM flag (odd columns mirrored: every plane must show on every row)"),
+		EnginePlanePath, {WrapMaterial(FlaggedSkyBlue)}, {}, /*bMirrorOddEntities*/true});
 
 	struct FRenderMode
 	{
@@ -372,7 +382,9 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 	const double ModeLabelOffset = ClusterHalfWidth + 2.0 * ColumnSpacing;
 	// Clears the widest mode label, which is centered on ModeLabelOffset and reads rightward from there.
 	const double ScenarioLabelOffset = ModeLabelOffset + 5.0 * ColumnSpacing;
-	const double LabelHeight = 150.0;
+	// Coplanar with the cubes (Z=0): the top-down perspective camera maps height to screen position off the nadir,
+	// so only a coplanar label holds its row's screen height across every row.
+	const double LabelHeight = 0.0;
 
 	// The cubes and the white labels both sit over whatever the map puts underneath; a slab under the whole grid
 	// keeps the contrast constant wherever the grid lands.
@@ -420,7 +432,9 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 					SlotMaterials.Add(Scenario.OverrideMaterials[EntityIndex % Scenario.OverrideMaterials.Num()]);
 				}
 
-				if (verse::entity* Entity = SpawnParityEntity(RootEntity, FTransform(FRotator::ZeroRotator, Location), Scenario.MeshAssetPath, SlotMaterials))
+				const bool bOddEntity = (EntityIndex % 2) == 1;
+				const FVector Scale = Scenario.bMirrorOddEntities && bOddEntity ? FVector(-1.0, 1.0, 1.0) : FVector::OneVector;
+				if (verse::entity* Entity = SpawnParityEntity(RootEntity, FTransform(FRotator::ZeroRotator, Location, Scale), Scenario.MeshAssetPath, SlotMaterials))
 				{
 					GParityGrid.Entities.Add(Entity);
 					++SpawnedCount;
@@ -453,6 +467,7 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 		TEXT(" while the legacy row is expected to stay grey."));
 	OutputDevice.Log(TEXT("Grey on a Mass row of an unassigned-slot scenario means default slot fields were promoted to overrides,")
 		TEXT(" which is the failure those scenarios watch for."));
+	OutputDevice.Log(TEXT("The mirrored-plane scenario must show every plane on every row: a missing odd plane on the auto-ISM row means the mirror was back-face culled."));
 
 	// Delayed so the proxy builds and transient material shader compiles land first;
 	// lets a headless -game run capture the grid without an external command-sequencing harness.
@@ -481,7 +496,7 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdRunMaterialParityGrid(
 	TEXT("SceneGraph.Mass.Rendering.RunMaterialParityGrid"),
-	TEXT("Spawns clusters of SceneGraph mesh entities per material scenario (multi-slot asset materials, overrides, mixed overrides, slots left at the Verse")
+	TEXT("Spawns clusters of SceneGraph mesh entities per scenario (multi-slot asset materials, overrides, mixed overrides, slots left at the Verse")
 	TEXT(" reflection default, with and without the InstancedStaticMeshes usage flag), each in three render modes")
 	TEXT(" (legacy, Mass per-entity, Mass auto-ISM), for visual material-parity comparison. ")
 	TEXT("Every row of a scenario must show the same colors. ")
