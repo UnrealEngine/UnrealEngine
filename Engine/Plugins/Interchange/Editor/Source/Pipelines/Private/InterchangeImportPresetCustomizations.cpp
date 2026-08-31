@@ -29,6 +29,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "UObject/SoftObjectPath.h"
@@ -112,6 +113,7 @@ namespace UE::Interchange::PresetAsset
 				[
 					SNew(STextBlock)
 					.IsEnabled(true)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
 					.Text(LOCTEXT("ImportPresetCustomization_TranslatorClassText", "Translation Class"))
 				]
 			]
@@ -162,6 +164,7 @@ namespace UE::Interchange::PresetAsset
 				.HAlign(HAlign_Left)
 				[
 					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
 					.Text(LOCTEXT("ImportPresetCustomization_TranslatorSettingsText", "Translation Settings"))
 				]
 			]
@@ -284,6 +287,7 @@ namespace UE::Interchange::PresetAsset
 			[
 				SNew(STextBlock)
 				.IsEnabled(false)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
 				.Text(FText::FromString(TEXT("Translator Pipelines")))
 			]
 		]
@@ -363,7 +367,7 @@ namespace UE::Interchange::PresetAsset
 				[
 					SNew(STextBlock)
 					.IsEnabled(PipelineObject != nullptr)
-					.Font(FAppStyle::GetFontStyle(PipelineObject || PipelineDisplayName.IsEmpty() ? "NormalFont" : "NormalFontItalic"))
+					.Font(PipelineObject || PipelineDisplayName.IsEmpty() ? IDetailLayoutBuilder::GetDetailFont() : IDetailLayoutBuilder::GetDetailFontItalic())
 					.ColorAndOpacity(ClassPath.IsValid() ? FSlateColor::UseForeground() : FLinearColor::Red)
 					.Text(ClassPath.IsValid()  ? FText::FromString(PipelineDisplayName.IsEmpty() ? TEXT("Not Set") : PipelineDisplayName) : UndefinedClassText)
 				]
@@ -384,6 +388,7 @@ namespace UE::Interchange::PresetAsset
 					[
 						SNew(STextBlock)
 						.IsEnabled(false)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
 						.Text(ClassPath.IsValid() ? MissingClassText : UndefinedContentText)
 					]
 				];
@@ -752,6 +757,19 @@ namespace UE::Interchange::PresetAsset
 			return;
 		}
 
+		// After a Reset to default, the struct's members are defaulted,
+		// we need to recover the inner type and avoid making the entry unresolvable
+		// Because otherwise a reset would diff against the empty CDO map and remove the key entirely
+		auto MakeResetToDefault = [](const FInstancedStruct& Current)
+		{
+			FInstancedStruct ResetValue;
+			if (const UScriptStruct* InnerType = Current.GetScriptStruct())
+			{
+				ResetValue.InitializeAs(InnerType);
+			}
+			return ResetValue;
+		};
+
 		uint32 NumElements = 0;
 		MapHandle->GetNumElements(NumElements);
 
@@ -774,10 +792,8 @@ namespace UE::Interchange::PresetAsset
 			IDetailPropertyRow& Row = ChildrenBuilder.AddProperty(ValueHandle);
 			Row.ShowPropertyButtons(false);
 
-			// Reset-to-default resets the struct's members to the type's defaults while keeping the entry.
-			// Without this, reset would diff against the (empty) CDO map and remove the key entirely.
 			Row.OverrideResetToDefault(FResetToDefaultOverride::Create(
-				FIsResetToDefaultVisible::CreateLambda([](TSharedPtr<IPropertyHandle> Handle) -> bool
+				FIsResetToDefaultVisible::CreateLambda([MakeResetToDefault](TSharedPtr<IPropertyHandle> Handle) -> bool
 				{
 					if (!Handle.IsValid())
 					{
@@ -788,24 +804,30 @@ namespace UE::Interchange::PresetAsset
 					Handle->AccessRawData(RawData);
 					for (const void* Data : RawData)
 					{
-						if (const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(Data))
+						if (!Data)
 						{
-							if (const UScriptStruct* ScriptStruct = InstancedStruct->GetScriptStruct())
-							{
-								// Show the arrow when the value differs from a freshly-constructed default of the same type.
-								FInstancedStruct DefaultStruct;
-								DefaultStruct.InitializeAs(ScriptStruct);
-								if (!ScriptStruct->CompareScriptStruct(InstancedStruct->GetMemory(), DefaultStruct.GetMemory(), PPF_None))
-								{
-									return true;
-								}
-							}
+							continue;
+						}
+
+						// Compare against the same default value typed a reset would produce, so an
+						// unmodified (but typed) entry is not reported as different.
+						const FInstancedStruct& Value = *static_cast<const FInstancedStruct*>(Data);
+						const UScriptStruct* InnerType = Value.GetScriptStruct();
+						if (!InnerType)
+						{
+							continue;
+						}
+
+						const FInstancedStruct DefaultStruct = MakeResetToDefault(Value);
+						if (!InnerType->CompareScriptStruct(Value.GetMemory(), DefaultStruct.GetMemory(), PPF_None))
+						{
+							return true;
 						}
 					}
 
 					return false;
 				}),
-				FResetToDefaultHandler::CreateLambda([](TSharedPtr<IPropertyHandle> Handle)
+				FResetToDefaultHandler::CreateLambda([MakeResetToDefault](TSharedPtr<IPropertyHandle> Handle)
 				{
 					if (!Handle.IsValid())
 					{
@@ -818,14 +840,11 @@ namespace UE::Interchange::PresetAsset
 					Handle->AccessRawData(RawData);
 					for (void* Data : RawData)
 					{
-						FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(Data);
-						if (InstancedStruct)
+						if (Data)
 						{
-							if (const UScriptStruct* ScriptStruct = InstancedStruct->GetScriptStruct())
-							{
-								// Re-initialize to a default instance of the same type: resets members, keeps the key/type.
-								InstancedStruct->InitializeAs(ScriptStruct);
-							}
+							// Reset members while keeping the key AND the inner struct's concrete type.
+							FInstancedStruct& Value = *static_cast<FInstancedStruct*>(Data);
+							Value = MakeResetToDefault(Value);
 						}
 					}
 
@@ -833,10 +852,10 @@ namespace UE::Interchange::PresetAsset
 					Handle->NotifyFinishedChangingProperties();
 				})));
 
-			FDetailWidgetRow& WidgetRow = Row.CustomWidget(/*bShowChildren*/false);
+			FDetailWidgetRow& WidgetRow = Row.CustomWidget();
 
-			TSharedRef<SWidget> EditButton = PropertyCustomizationHelpers::MakeEditButton(
-				FSimpleDelegate::CreateSP(this, &FBuildSettingsDetailMapBuilder::EditButton_OnClick, ValueHandle, KeyDisplayText));
+			TSharedRef<SWidget> EditButton = 
+				PropertyCustomizationHelpers::MakeEditButton(FSimpleDelegate::CreateSP(this, &FBuildSettingsDetailMapBuilder::EditButton_OnClick, ValueHandle, KeyDisplayText));
 
 			WidgetRow
 			.NameContent()
@@ -886,9 +905,8 @@ namespace UE::Interchange::PresetAsset
 	{
 		ValueHandle = InArgs._ValueHandle;
 
-		// Copy the FInstancedStruct's *inner* concrete struct into a scope. Editing the inner struct
-		// (rather than the FInstancedStruct property) is what removes the type-picker dropdown, and a
-		// structure details view shows the members with no category header.
+		// Copy the FInstancedStruct map value's inner struct into a scope so the structure details
+		// view shows its members with no category header.
 		if (ValueHandle.IsValid())
 		{
 			TArray<const void*> RawData;
@@ -898,11 +916,11 @@ namespace UE::Interchange::PresetAsset
 			// so exactly one raw entry is expected.
 			if (ensure(RawData.Num() == 1) && RawData[0])
 			{
-				const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(RawData[0]);
-				if (const UScriptStruct* ScriptStruct = InstancedStruct->GetScriptStruct())
+				const FInstancedStruct& Value = *static_cast<const FInstancedStruct*>(RawData[0]);
+				if (const UScriptStruct* InnerType = Value.GetScriptStruct())
 				{
-					StructScope = MakeShared<FStructOnScope>(ScriptStruct);
-					ScriptStruct->CopyScriptStruct(StructScope->GetStructMemory(), InstancedStruct->GetMemory());
+					StructScope = MakeShared<FStructOnScope>(InnerType);
+					InnerType->CopyScriptStruct(StructScope->GetStructMemory(), Value.GetMemory());
 				}
 			}
 		}
@@ -967,9 +985,8 @@ namespace UE::Interchange::PresetAsset
 							{
 								if (ValueHandle.IsValid() && StructScope.IsValid() && StructScope->IsValid())
 								{
-									// Write the edited inner struct back through the handle so the property
-									// system handles the transaction and marks the asset dirty. The type is
-									// unchanged (we copied from it), so re-initialize each instance with it.
+									// Write the edited struct back through the handle so the property
+									// system handles the transaction and marks the asset dirty.
 									const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(StructScope->GetStruct());
 
 									ValueHandle->NotifyPreChange();
@@ -980,7 +997,12 @@ namespace UE::Interchange::PresetAsset
 									// Exactly one entry expected (single map element of a single preset asset).
 									if (ensure(RawData.Num() == 1) && RawData[0] && ScriptStruct)
 									{
-										static_cast<FInstancedStruct*>(RawData[0])->InitializeAs(ScriptStruct, StructScope->GetStructMemory());
+										FInstancedStruct& Value = *static_cast<FInstancedStruct*>(RawData[0]);
+										// Only write back when the inner type still matches the one the dialog opened with.
+										if (Value.GetScriptStruct() == ScriptStruct)
+										{
+											ScriptStruct->CopyScriptStruct(Value.GetMutableMemory(), StructScope->GetStructMemory());
+										}
 									}
 
 									ValueHandle->NotifyPostChange(EPropertyChangeType::ValueSet);

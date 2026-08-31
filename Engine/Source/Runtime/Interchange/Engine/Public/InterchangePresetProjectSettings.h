@@ -133,16 +133,16 @@ public:
 	UE_API bool ResolvePipelinesFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, TArray<UInterchangePipelineBase*>& OutPresetPipelines) const;
 
 	/**
-	 * Resolve the Mesh Build Settings stored in the used group preset profile that matches the given translator and import type.
-	 * On success, fills OutBuildSettings and returns true. */
+	 * Resolve the Static Mesh Build Settings stored in the used group preset profile that matches the given translator and import type.
+	 * return true if Build Settings and Nanite Settings could be resolved false otherwise*/
 	UFUNCTION(BlueprintCallable, Category = "Import Preset Per Group")
-	UE_API bool ResolveStaticMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FMeshBuildSettings& OutBuildSettings) const;
+	UE_API bool ResolveStaticMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FMeshBuildSettings& OutBuildSettings, FMeshNaniteSettings& OutNaniteSettings) const;
 
 	/**
 	 * Resolve the Skeletal Mesh Build Settings stored in the used group preset profile that matches the given translator and import type.
-	 * On success, fills OutBuildSettings and returns true. */
+	 * return true if Build Settings and Nanite Settings could be resolved false otherwise*/
 	UFUNCTION(BlueprintCallable, Category = "Import Preset Per Group")
-	UE_API bool ResolveSkeletalMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FSkeletalMeshBuildSettings& OutBuildSettings) const;
+	UE_API bool ResolveSkeletalMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FSkeletalMeshBuildSettings& OutBuildSettings, FMeshNaniteSettings& OutNaniteSettings) const;
 
 	// Temporary method to validate the new project settings against the legacy import dialog
 	UE_API bool IteratePipelineStackFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, TFunction<void(FName, const TArray<UObject*>&)> IterationFunc) const;

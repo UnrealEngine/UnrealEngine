@@ -185,8 +185,12 @@ void UInterchangeMeshUtilities::ApplyStaticMeshBuildSettings(UStaticMesh& Static
 	}
 
 	const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+
 	FMeshBuildSettings PresetBuildSettings;
-	if (!PresetProjectSettings || !PresetProjectSettings->ResolveStaticMeshBuildSettingsFromTranslator(Params.Translator, Params.bImportScene, PresetBuildSettings))
+	FMeshNaniteSettings NaniteSettings;
+	const bool bResolvedSettings = PresetProjectSettings->ResolveStaticMeshBuildSettingsFromTranslator(Params.Translator, Params.bImportScene, PresetBuildSettings, NaniteSettings);
+
+	if (!bResolvedSettings)
 	{
 		return;
 	}
@@ -201,6 +205,8 @@ void UInterchangeMeshUtilities::ApplyStaticMeshBuildSettings(UStaticMesh& Static
 			SrcModel.BuildSettings.DstLightmapIndex = PreservedDstLightmapIndex;
 		}
 	}
+
+	StaticMesh.SetNaniteSettings(NaniteSettings);
 #endif
 }
 
@@ -212,21 +218,27 @@ void UInterchangeMeshUtilities::ApplySkeletalMeshBuildSettings(USkeletalMesh& Sk
 	}
 
 	const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+
 	FSkeletalMeshBuildSettings PresetBuildSettings;
-	if (!PresetProjectSettings || !PresetProjectSettings->ResolveSkeletalMeshBuildSettingsFromTranslator(Params.Translator, Params.bImportScene, PresetBuildSettings))
+	FMeshNaniteSettings NaniteSettings;
+	const bool bResolvedSettings = PresetProjectSettings->ResolveSkeletalMeshBuildSettingsFromTranslator(Params.Translator, Params.bImportScene, PresetBuildSettings, NaniteSettings);
+
+	if (!bResolvedSettings)
 	{
 		return;
 	}
 
 	for (int32 LodIndex = 0; LodIndex < SkeletalMesh.GetLODNum(); ++LodIndex)
 	{
-		if(FSkeletalMeshLODInfo* SkeletalMeshLODInfo = SkeletalMesh.GetLODInfo(LodIndex))
+		if (FSkeletalMeshLODInfo* SkeletalMeshLODInfo = SkeletalMesh.GetLODInfo(LodIndex))
 		{
 			SkeletalMeshLODInfo->BuildSettings = PresetBuildSettings;
 		}
 	}
 
-	return;
+#if WITH_EDITORONLY_DATA
+	SkeletalMesh.SetNaniteSettings(NaniteSettings);
+#endif // WITH_EDITORONLY_DATA
 }
 
 TFuture<bool> UInterchangeMeshUtilities::InternalImportCustomLod(TSharedPtr<TPromise<bool>> Promise, UObject* MeshObject, const int32 LodIndex, const UInterchangeSourceData* SourceData, bool bAsync)

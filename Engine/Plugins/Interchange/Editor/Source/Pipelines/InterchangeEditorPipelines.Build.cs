@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"AssetDefinition",
+					"AssetRegistry",
 					"AssetTools",
 					"BlueprintGraph",
 					"ContentBrowser",

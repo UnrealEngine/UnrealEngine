@@ -87,7 +87,7 @@ namespace UE::Interchange::PresetAsset
 	/**
 	 * Custom node builder for the BuildSettings TMap<FSoftClassPath, FInstancedStruct>.
 	 * Each entry shows its class-path key plus an Edit button that opens a window to edit the
-	 * FInstancedStruct value, instead of expanding the struct inline.
+	 * FInstancedStruct's inner struct, instead of expanding the struct inline.
 	 */
 	class FBuildSettingsDetailMapBuilder : public IDetailCustomNodeBuilder, public TSharedFromThis<FBuildSettingsDetailMapBuilder>
 	{

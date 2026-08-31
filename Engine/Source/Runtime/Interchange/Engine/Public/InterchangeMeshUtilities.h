@@ -97,15 +97,15 @@ public:
 	}
 
 	/**
-	 * Apply the Build Settings for a StaticMesh using the Preset from the InterchangePresetProjectSettings based on the Translator set in Params
-	 * @Param StaticMesh - The target mesh to apply the BuildSettings to
+	 * Apply the Build and Nanite Settings for a StaticMesh using the Preset from the InterchangePresetProjectSettings based on the Translator set in Params
+	 * @Param StaticMesh - The target mesh to apply the Build and Nanite Settings to
 	 * @Param Params - The settings containing the Translator and the type of import (scene or asset) to retrieve the Preset
 	 */
 	static UE_API void ApplyStaticMeshBuildSettings(UStaticMesh& StaticMesh, const UInterchangeFactoryBase::FImportAssetObjectParams& Params);
 
 	/**
-	 * Apply the Build Settings for a SkeletalMesh using the Preset from the InterchangePresetProjectSettings based on the Translator set in Params
-	 * @Param SkeletalMesh - The target mesh to apply the BuildSettings to
+	 * Apply the Build and Nanite Settings for a SkeletalMesh using the Preset from the InterchangePresetProjectSettings based on the Translator set in Params
+	 * @Param SkeletalMesh - The target mesh to apply the Build and Nanite Settings to
 	 * @Param Params - The settings containing the Translator and the type of import (scene or asset) to retrieve the Preset
 	 */
 	static UE_API void ApplySkeletalMeshBuildSettings(USkeletalMesh& SkeletalMesh, const UInterchangeFactoryBase::FImportAssetObjectParams& Params);

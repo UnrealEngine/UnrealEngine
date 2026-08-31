@@ -5,6 +5,7 @@
 #include "InterchangeTranslatorBase.h"
 
 #include "Containers/Array.h"
+#include "Engine/EngineTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
@@ -57,6 +58,30 @@ enum class EImportPresetType : uint8
 	BothTypes	= AssetImport | LevelImport,
 };
 ENUM_CLASS_FLAGS(EImportPresetType)
+
+USTRUCT(BlueprintType)
+struct FInterchangeStaticMeshBuildSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BuildSettings, meta = (ShowOnlyInnerProperties))
+	FMeshBuildSettings BuildSettings;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NaniteSettings, meta = (ShowOnlyInnerProperties))
+	FMeshNaniteSettings NaniteSettings;
+};
+
+USTRUCT(BlueprintType)
+struct FInterchangeSkeletalMeshBuildSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BuildSettings, meta = (ShowOnlyInnerProperties))
+	FSkeletalMeshBuildSettings BuildSettings;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NaniteSettings, meta = (ShowOnlyInnerProperties))
+	FMeshNaniteSettings NaniteSettings;
+};
 
 UCLASS(BlueprintType, Blueprintable, editinlinenew, MinimalAPI)
 class UInterchangeImportPresetAsset : public UObject
@@ -289,6 +314,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "ImportPresetAsset", NoClear, meta = (EditCondition = "false"))
 	EInterchangeTranslatorAssetType TranslatorAssetType = EInterchangeTranslatorAssetType::None;
 
+protected:
+
+	/** In case of new BuildSettings need to be added to a preset asset, this function should be overridden in derived classes */
+	UE_API virtual void InitializeBuildSettings();
+
 private:
 	/**
 	 * Serializes TranslatorSettings to a JSON string under the "TranslatorSettingsProps" key.
@@ -318,13 +348,17 @@ private:
 
 	void ProcessCaches();
 
+	/**
+	 * Converts legacy BuildSettings entries that stored a raw FMeshBuildSettings/FSkeletalMeshBuildSettings
+	 * directly in the FInstancedStruct into the current FInterchangeStaticMeshBuildSettings/FInterchangeSkeletalMeshBuildSettings
+	 */
+	void ConvertLegacyBuildSettings();
+
 	bool CheckPipelineCacheValidity() const
 	{
 		const int32 PipelineCount = ImportPipelineClassPaths.Num();
 		return CachedPipelines.Num() == PipelineCount && ImportPipelines.Num() == PipelineCount;
 	}
-
-	void InitializeBuildSettings();
 
 private:
 	friend class UInterchangePresetProjectSettings;

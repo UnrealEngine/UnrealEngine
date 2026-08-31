@@ -8,11 +8,10 @@
 #include "InterchangeTranslatorBase.h"
 
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetDataTagMap.h"
-#include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangePresetProjectSettings)
 
@@ -288,29 +287,33 @@ bool UInterchangePresetProjectSettings::ResolveBuildSettingsFromTranslatorIntern
 	return false;
 }
 
-bool UInterchangePresetProjectSettings::ResolveStaticMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FMeshBuildSettings& OutBuildSettings) const
+bool UInterchangePresetProjectSettings::ResolveStaticMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FMeshBuildSettings& OutBuildSettings, FMeshNaniteSettings& OutNaniteSettings) const
 {
-	if (FInstancedStruct InstancedStruct; ResolveBuildSettingsFromTranslatorInternal(Translator, UStaticMesh::StaticClass(), bImportScene, InstancedStruct))
+	if (FInstancedStruct Settings; ResolveBuildSettingsFromTranslatorInternal(Translator, UStaticMesh::StaticClass(), bImportScene, Settings))
 	{
-		if (FMeshBuildSettings* BuildSettingsPtr = InstancedStruct.GetMutablePtr<FMeshBuildSettings>())
+		if (const FInterchangeStaticMeshBuildSettings* MeshSettings = Settings.GetPtr<FInterchangeStaticMeshBuildSettings>())
 		{
-			OutBuildSettings = *BuildSettingsPtr;
+			OutBuildSettings = MeshSettings->BuildSettings;
+			OutNaniteSettings = MeshSettings->NaniteSettings;
 			return true;
 		}
 	}
+
 	return false;
 }
 
-bool UInterchangePresetProjectSettings::ResolveSkeletalMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FSkeletalMeshBuildSettings& OutBuildSettings) const
-{
-	if (FInstancedStruct InstancedStruct; ResolveBuildSettingsFromTranslatorInternal(Translator, USkeletalMesh::StaticClass(), bImportScene, InstancedStruct))
+bool UInterchangePresetProjectSettings::ResolveSkeletalMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FSkeletalMeshBuildSettings& OutBuildSettings, FMeshNaniteSettings& OutNaniteSettings) const
+{	
+	if (FInstancedStruct Settings; ResolveBuildSettingsFromTranslatorInternal(Translator, USkeletalMesh::StaticClass(), bImportScene, Settings))
 	{
-		if (FSkeletalMeshBuildSettings* BuildSettingsPtr = InstancedStruct.GetMutablePtr<FSkeletalMeshBuildSettings>())
+		if (const FInterchangeSkeletalMeshBuildSettings* MeshSettings = Settings.GetPtr<FInterchangeSkeletalMeshBuildSettings>())
 		{
-			OutBuildSettings = *BuildSettingsPtr;
+			OutBuildSettings = MeshSettings->BuildSettings;
+			OutNaniteSettings = MeshSettings->NaniteSettings;
 			return true;
 		}
 	}
+
 	return false;
 }
 
@@ -376,7 +379,7 @@ bool UInterchangePresetProjectSettings::IteratePipelineStackFromTranslator(const
 		IterationFunc(Entry.Key, PresetPipelineObjects);
 	}
 
-	return false;
+	return true;
 }
 
 void UInterchangePresetProjectSettings::PostLoadConfig()

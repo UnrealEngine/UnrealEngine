@@ -155,7 +155,7 @@ bool UInterchangeImportPresetAsset::DeepCopy(const UInterchangeImportPresetAsset
 
 	for (const TPair<FSoftClassPath, FInstancedStruct>& Entry : SourcePreset->BuildSettings)
 	{
-		BuildSettings.FindOrAdd(Entry.Key, Entry.Value);
+		BuildSettings.Add(Entry.Key, Entry.Value);
 	}
 
 	return true;
@@ -511,6 +511,8 @@ void UInterchangeImportPresetAsset::PostLoad()
 		return;
 	}
 
+	ConvertLegacyBuildSettings();
+
 	InitializeBuildSettings();
 
 	bWasLoaded = true;
@@ -597,10 +599,39 @@ void UInterchangeImportPresetAsset::InitializeBuildSettings()
 		}
 	}
 
-	if (EnumHasAnyFlags(TranslatorAssetType, EInterchangeTranslatorAssetType::Meshes))
+	if (EnumHasAnyFlags(TranslatorAssetType, EInterchangeTranslatorAssetType::Meshes) && !bWasLoaded)
 	{
-		BuildSettings.FindOrAdd(UStaticMesh::StaticClass(), FInstancedStruct::Make(FMeshBuildSettings{}));
-		BuildSettings.FindOrAdd(USkeletalMesh::StaticClass(), FInstancedStruct::Make(FSkeletalMeshBuildSettings{}));
+		BuildSettings.FindOrAdd(UStaticMesh::StaticClass(), FInstancedStruct::Make(FInterchangeStaticMeshBuildSettings{}));
+		BuildSettings.FindOrAdd(USkeletalMesh::StaticClass(), FInstancedStruct::Make(FInterchangeSkeletalMeshBuildSettings{}));
+	}
+}
+
+void UInterchangeImportPresetAsset::ConvertLegacyBuildSettings()
+{
+	for (TPair<FSoftClassPath, FInstancedStruct>& Entry : BuildSettings)
+	{
+		FInstancedStruct& Value = Entry.Value;
+		const UScriptStruct* InnerType = Value.GetScriptStruct();
+		if (!InnerType)
+		{
+			continue;
+		}
+
+		// Older presets stored the raw engine build-settings struct directly in the FInstancedStruct.
+		// Wrap it into the new type so its data lives under the wrapper's BuildSettings member while
+		// NaniteSettings keeps its default value. The type checks make this a no-op for new-format entries.
+		if (InnerType == FMeshBuildSettings::StaticStruct())
+		{
+			FInterchangeStaticMeshBuildSettings Wrapper;
+			Wrapper.BuildSettings = Value.Get<FMeshBuildSettings>();
+			Value.InitializeAs<FInterchangeStaticMeshBuildSettings>(Wrapper);
+		}
+		else if (InnerType == FSkeletalMeshBuildSettings::StaticStruct())
+		{
+			FInterchangeSkeletalMeshBuildSettings Wrapper;
+			Wrapper.BuildSettings = Value.Get<FSkeletalMeshBuildSettings>();
+			Value.InitializeAs<FInterchangeSkeletalMeshBuildSettings>(Wrapper);
+		}
 	}
 }
 

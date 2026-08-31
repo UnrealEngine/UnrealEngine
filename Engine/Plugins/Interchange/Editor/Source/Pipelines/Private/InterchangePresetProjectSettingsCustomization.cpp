@@ -2,6 +2,8 @@
 
 #include "InterchangePresetProjectSettingsCustomization.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -9,6 +11,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InterchangeImportPresetAsset.h"
 #include "InterchangeProjectSettings.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
@@ -25,6 +28,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
 namespace
@@ -98,6 +102,86 @@ namespace
 		FScopedTransaction Transaction;
 		TSharedPtr<IPropertyHandle> Handle;
 	};
+
+	bool IsPresetAssetUnavailable(const FSoftObjectPath& PresetAssetPath)
+	{
+		if (PresetAssetPath.IsNull())
+		{
+			return false;
+		}
+
+		const IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		if (!AssetRegistry)
+		{
+			return false;
+		}
+
+		return !AssetRegistry->IsLoadingAssets() ?
+			!AssetRegistry->GetAssetByObjectPath(PresetAssetPath).IsValid() :
+			false;
+	}
+
+	/** Returns the list of plugins that needs to be enabled if a preset is not available*/
+	FText ResolvePresetAssetOwningPlugin(const FSoftObjectPath& PresetAssetPath)
+	{
+		if (!PresetAssetPath.IsValid())
+		{
+			return FText::FromString(TEXT("The referenced preset asset is not available."));
+		}
+
+		IPluginManager& PluginManager = IPluginManager::Get();
+		const FString PackageName = PresetAssetPath.GetLongPackageName();
+		FString RootPath, PackagePath, LeafName;
+		FPackageName::SplitPackageName(PackageName, &RootPath, &PackagePath, &LeafName);
+		TSharedPtr<IPlugin> OwningPlugin = PluginManager.FindPluginFromPath(RootPath);
+		if (!OwningPlugin)
+		{
+			return FText::FromString(FString::Printf(TEXT("'%s' is not available.\nThe plugin that provides it is likely disabled."), *PackageName));
+		}
+
+		if (!OwningPlugin->IsHidden())
+		{
+			return FText::FromString(FString::Printf(TEXT("'%s' is not available.\nEnable the '%s' plugin to use it."), *PackageName, *OwningPlugin->GetFriendlyName()));
+		}
+
+		TArray<FString> Dependents;
+		TArray<TSharedRef<IPlugin>> DiscoveredPlugins = PluginManager.GetDiscoveredPlugins();
+		for (TSharedRef<IPlugin> DiscoveredPlugin : DiscoveredPlugins)
+		{
+			if (DiscoveredPlugin->IsHidden())
+			{
+				continue;
+			}
+
+			for (const FPluginReferenceDescriptor& Reference : DiscoveredPlugin->GetDescriptor().Plugins)
+			{
+				if (Reference.bEnabled && Reference.Name == OwningPlugin->GetName())
+				{
+					Dependents.AddUnique(DiscoveredPlugin->GetFriendlyName());
+					break;
+				}
+			}
+		}
+
+		if (Dependents.IsEmpty())
+		{
+			return FText::FromString(FString::Printf(
+					TEXT("'%s' is not available.\nIt is provided by the hidden '%s' plugin, which must be enabled by a plugin that depends on it."),
+					*PackageName, *OwningPlugin->GetFriendlyName()));
+		}
+		else if (Dependents.Num() == 1)
+		{
+			return FText::FromString(FString::Printf(
+				TEXT("'%s' is not available.\nEnable the '%s' plugin to use it."),
+				*PackageName, *Dependents[0]));
+		}
+		else
+		{
+			return FText::FromString(FString::Printf(
+				TEXT("'%s' is not available.\nEnable one of these plugins to use it: %s."),
+				*PackageName, *FString::Join(Dependents, TEXT(", "))));
+		}
+	}
 }
 
 FInterchangePresetSettingsCustomization::~FInterchangePresetSettingsCustomization()
@@ -893,6 +977,12 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 					.Padding(FieldPadding)
 					[
 						SNew(SHorizontalBox)
+							.Visibility_Lambda(
+								[this, Item]()
+								{
+									const FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index);
+									return (Asset && IsPresetAssetUnavailable(Asset->GetPresetAsset())) ? EVisibility::Collapsed : EVisibility::Visible;
+								})
 
 							// Name column
 							+ SHorizontalBox::Slot()
@@ -927,7 +1017,7 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 										{
 											if (const UInterchangeImportPresetAsset* PresetAsset = ResolvePresetAssetObject(Item->Index))
 											{
-												return FText::FromString(PresetAsset->GetPathName());
+												return FText::FromString(PresetAsset->GetTranslatorClassPath().GetAssetName());
 											}
 
 											return FText::GetEmpty();
@@ -941,6 +1031,13 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 					.Padding(FieldPadding)
 					[
 						SNew(SHorizontalBox)
+							// Collapse this row when the preset asset is unavailable (see Field row 1).
+							.Visibility_Lambda(
+								[this, Item]()
+								{
+									const FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index);
+									return (Asset && IsPresetAssetUnavailable(Asset->GetPresetAsset())) ? EVisibility::Collapsed : EVisibility::Visible;
+								})
 
 							// Name column
 							+ SHorizontalBox::Slot()
@@ -1016,7 +1113,20 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 							.VAlign(VAlign_Center)
 							.Padding(8.f, 0.f, 0.f, 0.f)
 							[
-								SNew(SObjectPropertyEntryBox)
+								// Switch between the normal asset picker and a "Not available" message when the
+								// referenced preset asset cannot be resolved (e.g. its providing plugin is disabled).
+								SNew(SWidgetSwitcher)
+								.WidgetIndex_Lambda(
+									[this, Item]()
+									{
+										const FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index);
+										return (Asset && IsPresetAssetUnavailable(Asset->GetPresetAsset())) ? 1 : 0;
+									})
+
+								// Index 0: the reference is set to an available asset, or is unset - normal picker.
+								+ SWidgetSwitcher::Slot()
+								[
+									SNew(SObjectPropertyEntryBox)
 									.AllowedClass(UInterchangeImportPresetAsset::StaticClass())
 									.AllowClear(true)
 									.DisplayUseSelected(true)
@@ -1083,6 +1193,23 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 												});
 											}
 										})
+								]
+
+								// Index 1: the reference is set but the asset is unavailable (plugin disabled) -
+								// show a message instead of the picker, which would otherwise just say "None".
+								+ SWidgetSwitcher::Slot()
+								[
+									SNew(STextBlock)
+									.Text(FText::FromString(TEXT("Not available")))
+									.ToolTipText_Lambda(
+										[this, Item]()
+										{
+											const FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index);
+											return ResolvePresetAssetOwningPlugin(Asset ? Asset->GetPresetAsset().GetAssetPathString() : FSoftObjectPath{});
+										})
+									.Font(IDetailLayoutBuilder::GetDetailFont())
+									.ColorAndOpacity(FStyleColors::Warning)
+								]
 							]
 					]
 
@@ -1092,6 +1219,12 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 					.Padding(FieldPadding)
 					[
 						SNew(SHorizontalBox)
+							.Visibility_Lambda(
+								[this, Item]()
+								{
+									const FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index);
+									return (Asset && IsPresetAssetUnavailable(Asset->GetPresetAsset())) ? EVisibility::Collapsed : EVisibility::Visible;
+								})
 
 							// Name column
 							+ SHorizontalBox::Slot()
