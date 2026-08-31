@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityPrefabToolkit.h"
 
@@ -3109,6 +3109,8 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 
 		if (bSelectionDirty && !bAnyComponentSelected)
 		{
+			// No components are selected, so clear any component-type-compatibility warning that no longer applies
+			bComponentSelectionValid = true;
 			SubobjectEditor->SelectDefaultSubobject();
 		}
 
