@@ -25,8 +25,6 @@ using FIoBlockHash = uint32;
  
 enum class EIoContainerFlags : uint8;
 
-namespace UE::IoStore { struct FOnDemandToc; }
-
 namespace UE::IoStore::Serialization
 {
 

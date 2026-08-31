@@ -8,7 +8,6 @@
 #include "IO/IoContainerHeader.h"
 #include "IO/IoContainerMeta.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IO/OnDemandToc.h"
 #include "IO/PackageId.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "Misc/FileHelper.h"
@@ -145,7 +144,7 @@ TArray<UE::IoStore::Serialization::V2::FOnDemandTocReader> LoadContainerTocs(con
 		FStringView Extension = FPathViews::GetExtension(FilePath, bIncludeDot);
 		if (Extension != FOnDemandFileExt::Toc)
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Incorrect file extension '%ls', excepted %ls", *FilePath, FOnDemandFileExt::Toc);
+			UE_LOGF(LogIoStoreOnDemand, Error, "Incorrect file extension '%ls', expected %ls", *FilePath, FOnDemandFileExt::Toc);
 			continue;
 		}
 

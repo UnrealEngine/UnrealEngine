@@ -500,7 +500,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 			[this](EMountOperation Operation, const TCHAR* ContainerPath, int32 Order) -> void
 			{
 				IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
-				const FString OnDemandTocPath = FPathViews::ChangeExtension(ContainerPath, *FOnDemandToc::FileExt);
+				const FString OnDemandTocPath = FPathViews::ChangeExtension(ContainerPath, Serialization::FOnDemandFileExt::Toc);
 
 				if (Ipf.FileExists(*OnDemandTocPath) == false)
 				{
@@ -548,7 +548,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 				for (const FMountedPakInfo& Info : PakInfo)
 				{
 					check(Info.PakFile != nullptr);
-					const FString FilePath = FPathViews::ChangeExtension(Info.PakFile->PakGetPakFilename(), *FOnDemandToc::FileExt);
+					const FString FilePath = FPathViews::ChangeExtension(Info.PakFile->PakGetPakFilename(), Serialization::FOnDemandFileExt::Toc);
 					if (Ipf.FileExists(*FilePath))
 					{
 						Config.StartupMountArgs.Add(FOnDemandMountArgs

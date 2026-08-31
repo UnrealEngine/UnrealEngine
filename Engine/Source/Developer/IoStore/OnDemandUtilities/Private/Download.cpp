@@ -2,9 +2,13 @@
 
 #include "Command.h"
 
+#include "Algo/BinarySearch.h"
+#include "Containers/LruCache.h"
 #include "HAL/FileManager.h"
 #include "IO/IoStore.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
+#include "Memory/SharedBuffer.h"
 #include "Misc/Paths.h"
 #include "S3/S3Client.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -18,17 +22,17 @@ namespace UE::IoStore::Tool
 ////////////////////////////////////////////////////////////////////////////////
 struct FDownloadParams
 {
-	FString Directory;
 	FString ServiceUrl;
 	FString Bucket;
+	FString BucketPrefix;
 	FString Region; 
 	FString AccessKey;
 	FString SecretKey;
 	FString SessionToken;
 	FString CredentialsFile;
 	FString CredentialsFileKeyName;
-	int32 MaxConcurrentDownloads = 16;
-	
+	int32 MaxCacheCount = 128;
+
 	static TIoStatusOr<FDownloadParams> Parse(const TCHAR* CommandLine);
 	FIoStatus Validate() const;
 };
@@ -58,8 +62,11 @@ FIoStatus FDownloadParams::Validate() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FString& TocPath)
+FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const TArray<FString>& ContainerPaths)
 {
+	using namespace UE::IoStore::Serialization;
+	using namespace UE::IoStore::Serialization::V2;
+
 	struct FContainerStats
 	{
 		uint64 TocEntryCount = 0;
@@ -70,6 +77,11 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 		FName CompressionMethod;
 	};
 	TMap<FString, FContainerStats> ContainerSummary;
+
+	if (ContainerPaths.IsEmpty())
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("No on-demand containers found"));
+	}
 
 	const double StartTime = FPlatformTime::Seconds();
 
@@ -98,163 +110,176 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 
 	FS3Client Client(Config, Credentials);
 
-	UE_LOGF(LogIas, Display, "Fetching TOC '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, *TocPath);
-	FS3GetObjectResponse TocResponse = Client.GetObject(FS3GetObjectRequest
+	for (const FString& ContainerPath : ContainerPaths)
 	{
-		DownloadParams.Bucket,
-		TocPath
-	});
-
-	if (TocResponse.IsOk() == false)
-	{
-		return FIoStatus(EIoErrorCode::ReadError, TEXT("Failed to fetch TOC"));
-	}
-
-	FOnDemandToc OnDemandToc;
-	FMemoryReaderView Ar(TocResponse.GetBody().GetView());
-	Ar << OnDemandToc;
-
-	if (Ar.IsError())
-	{
-		return FIoStatus(EIoErrorCode::ReadError, TEXT("Failed to load on demand TOC"));
-	}
-
-	FStringView BucketPrefix;
-	{
-		FStringView TocPathView = TocPath;
-		int32 Index = INDEX_NONE;
-		if (TocPathView.FindLastChar(TEXT('/'), Index))
+		TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(ContainerPath);
+		if (MaybeReader.IsOk() == false)
 		{
-			BucketPrefix = TocPathView.Left(Index);
-		}
-	}
-
-	for (const FOnDemandTocContainerEntry& ContainerEntry : OnDemandToc.Containers)
-	{
-		TStringBuilder<256> FileTocKey;
-		if (BucketPrefix.IsEmpty() == false)
-		{
-			FileTocKey << BucketPrefix << TEXT("/");
-		}
-		FileTocKey << ContainerEntry.UTocHash << TEXT(".utoc");
-
-		UE_LOGF(LogIas, Display, "Fetching '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, FileTocKey.ToString());
-		FS3GetObjectResponse Response = Client.GetObject(FS3GetObjectRequest
-		{
-			DownloadParams.Bucket,
-			FString(FileTocKey).ToLower()
-		});
-
-		if (Response.IsOk() == false)
-		{
-			return FIoStatus(EIoErrorCode::ReadError, TEXT("Failed to load container .utoc file"));
+			return MaybeReader.Status();
 		}
 
-		const FString UTocPath = FString::Printf(TEXT("%s/%s.utoc"), *DownloadParams.Directory, *ContainerEntry.ContainerName);
-		const FString UCasPath = FPaths::ChangeExtension(UTocPath, TEXT(".ucas")); 
-		FContainerStats& ContainerStats = ContainerSummary.FindOrAdd(ContainerEntry.ContainerName);
-		ContainerStats.TocRawSize = Response.GetBody().GetSize();
+		FString ContainerDirectory	= FPaths::GetPath(ContainerPath);
+		FOnDemandTocReader Reader	= MaybeReader.ConsumeValueOrDie();
 
-		if (TUniquePtr<FArchive> TocFile(IFileManager::Get().CreateFileWriter(*UTocPath)); TocFile.IsValid())
+		for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
 		{
-			UE_LOGF(LogIas, Display, "Writing '%ls'", *UTocPath);
-			TocFile->Serialize((void*)Response.GetBody().GetData(), Response.GetBody().GetSize());
-		}
-		else
-		{
-			return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to write container .utoc file"));
-		}
+			FOnDemandTocStorage Storage;
+			TIoStatusOr<FOnDemandContainerTocView> MaybeView = Reader.ReadContainer(
+				ContainerEntry, Storage, EOnDemandTocReaderOptions::None);
 
-		FIoStoreTocResource FileToc;
-		if (FIoStatus Status = FIoStoreTocResource::Read(*UTocPath, EIoStoreTocReadOptions::ReadAll, FileToc); Status.IsOk() == false)
-		{
-			return Status;
-		}
-
-		const int32 TocEntryCount = int32(FileToc.Header.TocEntryCount);
-		const uint64 CompressionBlockSize = FileToc.Header.CompressionBlockSize;
-		ContainerStats.TocEntryCount = TocEntryCount;
-		ContainerStats.ContainerFlags = FileToc.Header.ContainerFlags; 
-
-		TMap<FIoChunkId, FIoHash> ChunkHashes;
-		for (const FOnDemandTocEntry& Entry : ContainerEntry.Entries)
-		{
-			ChunkHashes.Add(Entry.ChunkId, Entry.Hash);
-			ContainerStats.RawSize += Entry.RawSize;
-		}
-
-		TArray<int32> SortedIndices;
-		for (int32 Idx = 0; Idx < TocEntryCount; ++Idx)
-		{
-			SortedIndices.Add(Idx);
-		}
-
-		Algo::Sort(SortedIndices, [&FileToc](int32 Lhs, int32 Rhs)
-		{
-			return FileToc.ChunkOffsetLengths[Lhs].GetOffset() < FileToc.ChunkOffsetLengths[Rhs].GetOffset();
-		});
-
-		FString ChunksRelativePath = BucketPrefix.IsEmpty()
-			? TEXT("chunks")
-			: FString::Printf(TEXT("%s/chunks"), *FString(BucketPrefix));
-
-		TUniquePtr<FArchive> CasFile(IFileManager::Get().CreateFileWriter(*UCasPath));
-		TArray<uint8> PaddingBuffer;
-
-		for (int32 Idx = 0; Idx < TocEntryCount; ++Idx)
-		{
-			const int32 SortedIdx = SortedIndices[Idx];
-			const FIoChunkId& ChunkId = FileToc.ChunkIds[SortedIdx];
-			const FIoOffsetAndLength& OffsetLength = FileToc.ChunkOffsetLengths[SortedIdx];
-			const FIoHash ChunkHash = ChunkHashes.FindChecked(ChunkId);
-			const FString HashString = LexToString(ChunkHash);
-			const int32 FirstBlockIndex = int32(OffsetLength.GetOffset() / CompressionBlockSize);
-			const int32 LastBlockIndex = int32((Align(OffsetLength.GetOffset() + OffsetLength.GetLength(), CompressionBlockSize) - 1) / CompressionBlockSize);
-			const FIoStoreTocCompressedBlockEntry& FirstBlock = FileToc.CompressionBlocks[FirstBlockIndex];
-			const FName CompressionMethod = FileToc.CompressionMethods[FirstBlock.GetCompressionMethodIndex()];
-
-			if (CompressionMethod.IsNone() == false && ContainerStats.CompressionMethod.IsNone())
+			if (MaybeView.IsOk() == false)
 			{
-				ContainerStats.CompressionMethod = CompressionMethod;
+				return MaybeView.Status();
 			}
 
-			TStringBuilder<256> ChunkKey;
-			ChunkKey << ChunksRelativePath
-				<< TEXT("/") << HashString.Left(2)
-				<< TEXT("/") << HashString
-				<< TEXT(".iochunk");
+			FOnDemandContainerTocView ContainerToc = MaybeView.ConsumeValueOrDie();
 
-			UE_LOGF(LogIas, Display, "Fetching '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, ChunkKey.ToString());
-			FS3GetObjectResponse ChunkResponse = Client.GetObject(FS3GetObjectRequest
+			TStringBuilder<256> FileTocKey;
+			if (DownloadParams.BucketPrefix.IsEmpty() == false)
+			{
+				FileTocKey << DownloadParams.BucketPrefix << TEXT("/");
+			}
+			FileTocKey << ContainerEntry.UTocHash << TEXT(".utoc");
+
+			UE_LOGF(LogIas, Display, "Fetching '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, FileTocKey.ToString());
+			FS3GetObjectResponse Response = Client.GetObject(FS3GetObjectRequest
 			{
 				DownloadParams.Bucket,
-				FString(ChunkKey).ToLower()
+				FString(FileTocKey).ToLower()
 			});
 
-			if (ChunkResponse.IsOk() == false)
+			if (Response.IsOk() == false)
 			{
-				return FIoStatus(EIoErrorCode::ReadError, TEXT("Failed to fetch chunk"));
+				return FIoStatus(EIoErrorCode::ReadError, TEXT("Failed to load container .utoc file"));
 			}
 
-			const uint64 Padding = FirstBlock.GetOffset() - CasFile->Tell();
-			if (Padding > PaddingBuffer.Num())
+			FString ContainerName			= FString(ContainerToc.Header.ContainerName());
+			const FString UTocPath			= FString::Printf(TEXT("%s/%s.utoc"), *ContainerDirectory, *ContainerName);
+			const FString UCasPath			= FPaths::ChangeExtension(UTocPath, TEXT(".ucas")); 
+			FContainerStats& ContainerStats = ContainerSummary.FindOrAdd(ContainerName);
+			ContainerStats.TocRawSize		= Response.GetBody().GetSize();
+
+			if (TUniquePtr<FArchive> TocFile(IFileManager::Get().CreateFileWriter(*UTocPath)); TocFile.IsValid())
 			{
-				PaddingBuffer.SetNumZeroed(int32(Padding));
+				UE_LOGF(LogIas, Display, "Writing '%ls'", *UTocPath);
+				TocFile->Serialize((void*)Response.GetBody().GetData(), Response.GetBody().GetSize());
+			}
+			else
+			{
+				return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to write container .utoc file"));
 			}
 
-			if (Padding > 0)
+			FIoStoreTocResource FileToc;
+			if (FIoStatus Status = FIoStoreTocResource::Read(*UTocPath, EIoStoreTocReadOptions::ReadAll, FileToc); Status.IsOk() == false)
 			{
-				CasFile->Serialize(PaddingBuffer.GetData(), Padding);
+				return Status;
 			}
 
-			UE_LOGF(LogIas, Display, "Serializing chunk %d/%d '%ls' -> '%ls' (%llu B)",
-				Idx + 1, TocEntryCount, *HashString, *LexToString(ChunkId), ChunkResponse.GetBody().GetSize());
+			const int32 TocEntryCount			= int32(FileToc.Header.TocEntryCount);
+			const uint64 CompressionBlockSize	= FileToc.Header.CompressionBlockSize;
+			ContainerStats.TocEntryCount		= TocEntryCount;
+			ContainerStats.ContainerFlags		= FileToc.Header.ContainerFlags;
 
-			check(CasFile->Tell() == FirstBlock.GetOffset());
-			CasFile->Serialize((void*)ChunkResponse.GetBody().GetData(), ChunkResponse.GetBody().GetSize());
+			TArray<int32> SortedIndices;
+			for (int32 Idx = 0; Idx < TocEntryCount; ++Idx)
+			{
+				SortedIndices.Add(Idx);
+			}
+
+			Algo::Sort(SortedIndices, [&FileToc](int32 Lhs, int32 Rhs)
+			{
+				return FileToc.ChunkOffsetLengths[Lhs].GetOffset() < FileToc.ChunkOffsetLengths[Rhs].GetOffset();
+			});
+
+			FString ChunksRelativePath = DownloadParams.BucketPrefix.IsEmpty()
+				? TEXT("chunks")
+				: FString::Printf(TEXT("%s/chunks"), *FString(DownloadParams.BucketPrefix));
+			ChunksRelativePath.ToLowerInline();
+
+			TUniquePtr<FArchive> CasFile(IFileManager::Get().CreateFileWriter(*UCasPath));
+			if (CasFile.IsValid() == false)
+			{
+				return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to write container .ucas file"));
+			}
+			TArray<uint8> PaddingBuffer;
+			TLruCache<FIoHash, FSharedBuffer> PartitionCache(FMath::Clamp(DownloadParams.MaxCacheCount, 16, 512));
+
+			for (int32 Idx = 0; Idx < TocEntryCount; ++Idx)
+			{
+				const int32 SortedIdx								= SortedIndices[Idx];
+				const FIoChunkId& ChunkId							= FileToc.ChunkIds[SortedIdx];
+				const FIoOffsetAndLength& OffsetLength				= FileToc.ChunkOffsetLengths[SortedIdx];
+				const int32 FirstBlockIndex							= int32(OffsetLength.GetOffset() / CompressionBlockSize);
+				const int32 LastBlockIndex							= int32((Align(OffsetLength.GetOffset() + OffsetLength.GetLength(), CompressionBlockSize) - 1) / CompressionBlockSize);
+				const FIoStoreTocCompressedBlockEntry& FirstBlock	= FileToc.CompressionBlocks[FirstBlockIndex];
+				const FName CompressionMethod						= FileToc.CompressionMethods[FirstBlock.GetCompressionMethodIndex()];
+
+				if (CompressionMethod.IsNone() == false && ContainerStats.CompressionMethod.IsNone())
+				{
+					ContainerStats.CompressionMethod = CompressionMethod;
+				}
+
+				const int32 EntryIndex = Algo::LowerBound(ContainerToc.ChunkIds, ChunkId);
+				if (EntryIndex >= ContainerToc.ChunkIds.Num() || ContainerToc.ChunkIds[EntryIndex] != ChunkId)
+				{
+					return FIoStatus(EIoErrorCode::UnknownChunkID, TEXT("Chunk id not found in on-demand container TOC"));
+				}
+
+				const FOnDemandChunkEntry& ChunkEntry			= ContainerToc.ChunkEntries[EntryIndex];
+				const FOnDemandPartitionEntry& PartitionEntry	= ContainerToc.PartitionEntries[ChunkEntry.PartitionIndex];
+				ContainerStats.RawSize							+= ChunkEntry.RawSize;
+
+				FSharedBuffer PartitionChunk;
+				if (FSharedBuffer* Cached = PartitionCache.FindAndTouch(PartitionEntry.Hash))
+				{
+					PartitionChunk = *Cached;
+				}
+				else
+				{
+					const FString HashString = LexToString(PartitionEntry.Hash);
+					TStringBuilder<256> ChunkKey;
+					ChunkKey << ChunksRelativePath
+						<< TEXT("/") << HashString.Left(2)
+						<< TEXT("/") << HashString
+						<< UE::IoStore::Serialization::FOnDemandFileExt::Partition;
+
+					UE_LOGF(LogIas, Display, "Fetching '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, ChunkKey.ToString());
+					FS3GetObjectResponse ChunkResponse = Client.GetObject(FS3GetObjectRequest
+					{
+						DownloadParams.Bucket,
+						FString(ChunkKey).ToLower()
+					});
+
+					if (ChunkResponse.IsOk() == false)
+					{
+						return FIoStatus(EIoErrorCode::ReadError, TEXT("Failed to fetch chunk"));
+					}
+
+					PartitionChunk = ChunkResponse.GetBody();
+					PartitionCache.Add(PartitionEntry.Hash, PartitionChunk);
+				}
+
+				const uint64 Padding = FirstBlock.GetOffset() - CasFile->Tell();
+				if (Padding > PaddingBuffer.Num())
+				{
+					PaddingBuffer.SetNumZeroed(int32(Padding));
+				}
+
+				if (Padding > 0)
+				{
+					CasFile->Serialize(PaddingBuffer.GetData(), Padding);
+				}
+
+				FMemoryView Chunk = PartitionChunk.GetView().Mid(ChunkEntry.PartitionOffset, ChunkEntry.GetDiskSize());
+				UE_LOGF(LogIas, Display, "Serializing chunk %d/%d ChunkId='%ls' (%llu B)",
+					Idx + 1, TocEntryCount, *LexToString(ChunkId), Chunk.GetSize());
+
+				check(CasFile->Tell() == FirstBlock.GetOffset());
+				CasFile->Serialize((void*)Chunk.GetData(), Chunk.GetSize());
+			}
+
+			ContainerStats.CompressedSize = CasFile->Tell();
 		}
-
-		ContainerStats.CompressedSize = CasFile->Tell();
 	}
 
 	{
@@ -264,7 +289,6 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 		UE_LOGF(LogIas, Display, "---------------------------------------- Download Summary --------------------------------------");
 		UE_LOGF(LogIas, Display, "%-40ls: %ls", TEXT("Service URL"), *DownloadParams.ServiceUrl);
 		UE_LOGF(LogIas, Display, "%-40ls: %ls", TEXT("Bucket"), *DownloadParams.Bucket);
-		UE_LOGF(LogIas, Display, "%-40ls: %ls", TEXT("TOC"), *TocPath);
 		UE_LOGF(LogIas, Display, "%-40ls: %.2lf second(s)", TEXT("Duration"), Duration);
 		UE_LOGF(LogIas, Display, "");
 
@@ -331,17 +355,16 @@ static FDownloadParams BuildDownloadParams(const FContext& Context)
 {
 	FDownloadParams Ret;
 
-	Ret.Directory				= Context.Get<FStringView>(TEXT("-Directory"),				Ret.Directory);
 	Ret.ServiceUrl				= Context.Get<FStringView>(TEXT("-ServiceUrl"),				Ret.ServiceUrl);
 	Ret.Bucket					= Context.Get<FStringView>(TEXT("-Bucket"),					Ret.Bucket);
+	Ret.BucketPrefix			= Context.Get<FStringView>(TEXT("-BucketPrefix"),			Ret.BucketPrefix);
 	Ret.Region					= Context.Get<FStringView>(TEXT("-Region"),					Ret.Region);
 	Ret.AccessKey				= Context.Get<FStringView>(TEXT("-AccessKey"),				Ret.AccessKey);
 	Ret.SecretKey				= Context.Get<FStringView>(TEXT("-SecretKey"),				Ret.SecretKey);
 	Ret.SessionToken			= Context.Get<FStringView>(TEXT("-SessionToken"),			Ret.SessionToken);
 	Ret.CredentialsFile			= Context.Get<FStringView>(TEXT("-CredentialsFile"),		Ret.CredentialsFile);
 	Ret.CredentialsFileKeyName	= Context.Get<FStringView>(TEXT("-CredentialsFileKeyName"),	Ret.CredentialsFileKeyName);
-
-	Ret.MaxConcurrentDownloads	= Context.Get(TEXT("-MaxConcurrentDownloads"),	Ret.MaxConcurrentDownloads);
+	Ret.MaxCacheCount			= Context.Get<int32>(TEXT("-MaxCacheCount"),				Ret.MaxCacheCount);
 
 	if (FIoStatus Validation = Ret.Validate(); !Validation.IsOk())
 	{
@@ -353,13 +376,54 @@ static FDownloadParams BuildDownloadParams(const FContext& Context)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static TArray<FString> GlobOnDemandTocs(const FContext& Context)
+{
+	FString GlobPattern = FString(Context.Get<FStringView>(TEXT("ContainerGlob")));
+
+	TArray<FString> Ret;
+
+	if (IFileManager::Get().FileExists(*GlobPattern))
+	{
+		Ret.Add(GlobPattern);
+	}
+	else if (IFileManager::Get().DirectoryExists(*GlobPattern))
+	{
+		FString Directory = GlobPattern;
+		FPaths::NormalizeDirectoryName(Directory);
+		const FString Pattern = Directory / FString::Printf(TEXT("*%s"), UE::IoStore::Serialization::FOnDemandFileExt::Toc);
+
+		TArray<FString> FoundContainerFiles;
+		IFileManager::Get().FindFiles(FoundContainerFiles, *Pattern, true, false);
+
+		for (const FString& Filename : FoundContainerFiles)
+		{
+			Ret.Emplace(Directory / Filename);
+		}
+	}
+	else
+	{
+		FString Directory = FPaths::GetPath(*GlobPattern);
+		FPaths::NormalizeDirectoryName(Directory);
+
+		TArray<FString> FoundContainerFiles;
+		IFileManager::Get().FindFiles(FoundContainerFiles, *GlobPattern, true, false);
+
+		for (const FString& Filename : FoundContainerFiles)
+		{
+			Ret.Emplace(Directory / Filename);
+		}
+	}
+
+	return Ret;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static int32 DownloadCommandEntry(const Tool::FContext& Context)
 {
-	FStringView TocPath = Context.Get<FStringView>(TEXT("TocPath"));
+	TArray<FString> Containers	= GlobOnDemandTocs(Context);
+	FDownloadParams Params		= BuildDownloadParams(Context);
+	FIoStatus Status			= DownloadContainerFiles(Params, Containers);
 
-	FDownloadParams Params = BuildDownloadParams(Context);
-
-	FIoStatus Status = DownloadContainerFiles(Params, FString(TocPath));
 	if (!Status.IsOk())
 	{
 		FString Reason = Status.ToString();
@@ -377,10 +441,10 @@ static FCommand DownloadCommand(
 	TEXT("Download"),
 	TEXT("Fetches the cloud-stored contents of a given on-demand TOC"),
 	{
-		TArgument<FStringView>(TEXT("TocPath"),				TEXT("Bucket-relative path of the TOC to download")),
-		TArgument<FStringView>(TEXT("-Directory"),			TEXT("Output directory")),
-		TArgument<int32>(TEXT("-MaxConcurrentDownloads"),	TEXT("Number of downloads that happen all at once")),
-		S3Arguments,
+		TArgument<FStringView>(TEXT("ContainerGlob"),		TEXT("Path globbed to discover input containers")),
+		TArgument<FStringView>(TEXT("-BucketPrefix"),		TEXT("Path to prefix to bucket objects")),
+		TArgument<int32>(TEXT("-MaxCacheCount"),			TEXT("Max number of partitions to keep in the cache (clamped to [16, 512])")),
+		S3Arguments
 	}
 );
 
