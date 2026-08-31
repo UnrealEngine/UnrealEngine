@@ -5060,31 +5060,40 @@ namespace VulkanRHI
 FVulkanDeferredDeletionQueue::FVulkanDeferredDeletionQueue(FVulkanDevice& InDevice)
 	: Device(InDevice)
 {
+	// Enough buckets for the frame just recorded plus the GVulkanNumFramesToWaitForResourceDelete older
+	// frames that must be held back, and one more that ReleaseResources empties and records into next.
+	const int32 NumFramesToWait = FMath::Max(0, GVulkanNumFramesToWaitForResourceDelete);
+	EntriesPerFrame.SetNum(NumFramesToWait ? (NumFramesToWait + 2) : 1);
 }
 
 FVulkanDeferredDeletionQueue::~FVulkanDeferredDeletionQueue()
 {
-	checkf(Entries.Num() == 0, TEXT("There are %d entries remaining in the Deferred Deletion Queue!"), Entries.Num());
+	for (const TArray<FEntry>& FrameEntries : EntriesPerFrame)
+	{
+		checkf(FrameEntries.IsEmpty(), TEXT("There are %d entries remaining in the Deferred Deletion Queue!"), FrameEntries.Num());
+	}
 }
 
 void FVulkanDeferredDeletionQueue::EnqueueGenericResource(EType Type, uint64 Handle)
 {
 	FEntry Entry;
 	Entry.StructureType = Type;
-	Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
 	Entry.Handle = Handle;
 	{
 		FScopeLock ScopeLock(&CS);
 
 #if VULKAN_TRACK_DOUBLE_DELETION
-		FEntry* ExistingEntry = Entries.FindByPredicate([&](const FEntry& InEntry)
+		for (const TArray<FEntry>& FrameEntries : EntriesPerFrame)
 		{
-			return (InEntry.Handle == Entry.Handle) && (InEntry.StructureType == Entry.StructureType);
-		});
-		checkf(ExistingEntry == nullptr, TEXT("Attempt to double-delete resource, FDeferredDeletionQueue2::EType: %d, Handle: %llu"), (int32)Type, Handle);
+			const FEntry* ExistingEntry = FrameEntries.FindByPredicate([&Entry](const FEntry& InEntry)
+			{
+				return (InEntry.Handle == Entry.Handle) && (InEntry.StructureType == Entry.StructureType);
+			});
+			checkf(ExistingEntry == nullptr, TEXT("Attempt to double-delete resource, FDeferredDeletionQueue2::EType: %d, Handle: %llu"), (int32)Type, Handle);
+		}
 #endif
 
-		Entries.Add(Entry);
+		EntriesPerFrame[CurrentFrameIndex].Add(Entry);
 	}
 }
 
@@ -5092,11 +5101,10 @@ void FVulkanDeferredDeletionQueue::EnqueueFunc(TUniqueFunction<void(FVulkanDevic
 {
 	FEntry Entry;
 	Entry.StructureType = EType::Func;
-	Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
 	Entry.Func = new TUniqueFunction<void(FVulkanDevice&)>(MoveTemp(Func));
 	{
 		FScopeLock ScopeLock(&CS);
-		Entries.Add(Entry);
+		EntriesPerFrame[CurrentFrameIndex].Add(Entry);
 	}
 }
 
@@ -5106,11 +5114,10 @@ void FVulkanDeferredDeletionQueue::EnqueueDeviceAllocation(VulkanRHI::FDeviceMem
 
 	FEntry Entry;
 	Entry.StructureType = EType::DeviceMemoryAllocation;
-	Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
 	Entry.DeviceMemoryAllocation = DeviceMemoryAllocation;
 	{
 		FScopeLock ScopeLock(&CS);
-		Entries.Add(Entry);
+		EntriesPerFrame[CurrentFrameIndex].Add(Entry);
 	}
 }
 
@@ -5124,11 +5131,10 @@ void FVulkanDeferredDeletionQueue::EnqueueResourceAllocation(VulkanRHI::FVulkanA
 
 	FEntry Entry;
 	Entry.StructureType = EType::ResourceAllocation;
-	Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
 	Entry.Allocation = Allocation;
 	{
 		FScopeLock ScopeLock(&CS);
-		Entries.Add(Entry);
+		EntriesPerFrame[CurrentFrameIndex].Add(Entry);
 	}
 	check(!Allocation.HasAllocation());
 }
@@ -5143,25 +5149,25 @@ void FVulkanDeferredDeletionQueue::ReleaseResources(bool bDeleteImmediately)
 	TArray<FEntry> TempEntries;
 	{
 		FScopeLock ScopeLock(&CS);
-		if (!Entries.IsEmpty())
+
+		if (bDeleteImmediately)
 		{
-			if (GVulkanNumFramesToWaitForResourceDelete && !bDeleteImmediately)
+			for (TArray<FEntry>& FrameEntries : EntriesPerFrame)
 			{
-				TempEntries.Reserve(Entries.Num() / 2);
-				for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
-				{
-					FEntry& Entry = Entries[Index];
-					if (GVulkanRHIDeletionFrameNumber > Entry.FrameNumber + GVulkanNumFramesToWaitForResourceDelete)
-					{
-						TempEntries.Add(Entry);
-						Entries.RemoveAtSwap(Index, EAllowShrinking::No);
-					}
-				}
+				TempEntries.Append(MoveTemp(FrameEntries));
 			}
-			else
-			{
-				TempEntries = MoveTemp(Entries);
-			}
+		}
+		else if (EntriesPerFrame.Num() == 1)
+		{
+			TempEntries = MoveTemp(EntriesPerFrame[0]);
+			EntriesPerFrame[0].Reserve(TempEntries.Num());  // start next iteration at a reasonable size
+		}
+		else if (LastReleaseFrameNumber != GVulkanRHIDeletionFrameNumber)
+		{
+			LastReleaseFrameNumber = GVulkanRHIDeletionFrameNumber;
+			CurrentFrameIndex = (CurrentFrameIndex + 1) % EntriesPerFrame.Num();
+			TempEntries = MoveTemp(EntriesPerFrame[CurrentFrameIndex]);
+			EntriesPerFrame[CurrentFrameIndex].Reserve(TempEntries.Num());  // start next iteration at a reasonable size
 		}
 	}
 

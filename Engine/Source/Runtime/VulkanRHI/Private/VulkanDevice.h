@@ -287,7 +287,6 @@ private:
 	struct FEntry
 	{
 		EType StructureType;
-		uint32 FrameNumber;
 		uint64 Handle = 0;
 		VulkanRHI::FVulkanAllocation Allocation;
 		VulkanRHI::FDeviceMemoryAllocation* DeviceMemoryAllocation = nullptr;
@@ -298,7 +297,11 @@ private:
 
 	FVulkanDevice& Device;
 	FCriticalSection CS;
-	TArray<FEntry> Entries;
+
+	// Pending deletions bucketed by the frame they were enqueued on
+	TArray<TArray<FEntry>> EntriesPerFrame;
+	int32 CurrentFrameIndex = 0;
+	uint32 LastReleaseFrameNumber = 0;
 };
 
 

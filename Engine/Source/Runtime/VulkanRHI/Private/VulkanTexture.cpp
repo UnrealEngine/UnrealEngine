@@ -2455,6 +2455,11 @@ FVulkanTexture::~FVulkanTexture()
 	const bool bIsLocalOwner = (ImageOwnerType == EImageOwnerType::LocalOwner);
 	const bool bHasExternalOwner = (ImageOwnerType == EImageOwnerType::ExternalOwner);
 
+	if (bIsLocalOwner || bHasExternalOwner)
+	{
+		Device->GetRenderPassManager().NotifyDeletedImage(Image, GetDesc().Flags);
+	}
+
 	if (PartialView != DefaultView)
 	{
 		delete PartialView;
@@ -2481,8 +2486,6 @@ FVulkanTexture::~FVulkanTexture()
 
 	if (bIsLocalOwner || bHasExternalOwner)
 	{
-		Device->GetRenderPassManager().NotifyDeletedImage(Image, GetDesc().Flags);
-
 		if (bIsLocalOwner)
 		{
 			// If we don't own the allocation, it's transient memory not included in stats
