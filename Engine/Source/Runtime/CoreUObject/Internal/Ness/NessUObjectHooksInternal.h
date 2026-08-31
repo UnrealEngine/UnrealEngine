@@ -2,7 +2,14 @@
 
 #pragma once
 
-#if 0
+// Opt in per target by adding UE_WITH_NESS=1 to GlobalDefinitions or uncomment following line for testing
+// #define UE_WITH_NESS 1
+
+#ifndef UE_WITH_NESS
+#	define UE_WITH_NESS 0
+#endif
+
+#if UE_WITH_NESS
 
 #include "CoreMinimal.h"
 
@@ -37,8 +44,6 @@ extern COREUOBJECT_API bool (*GSerializeOverride)(const FSerializeOverrideContex
 			.Type=FSerializeOverrideContext::EType::What, \
 			__VA_ARGS__}) \
 		); else
-
-#define USE_SERIALIZE_HOOKS
 
 #else
 

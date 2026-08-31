@@ -2,7 +2,7 @@
 
 #include "NessUObjectHooks.h"
 
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
@@ -365,4 +365,4 @@ void SetSerializationHooks(bool bLoad, bool bSave)
 
 } // namespace UE::Ness
 
-#endif // NESS_WITH_ENGINE_HOOKS
+#endif // UE_WITH_NESS

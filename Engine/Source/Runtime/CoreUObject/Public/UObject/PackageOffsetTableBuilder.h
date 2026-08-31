@@ -2,17 +2,13 @@
 
 #pragma once
 
-#include "Serialization/SerializationHooksInternal.h"
+#include "Ness/NessUObjectHooksInternal.h"
 #include "UObject/PackageOffsetTable.h"
 
-#if defined(USE_SERIALIZE_HOOKS)
+#if UE_WITH_NESS
 #	define WITH_OFFSET_TABLE (WITH_EDITOR || IS_PROGRAM)
 #else
 #	define WITH_OFFSET_TABLE 0
-#endif
-
-#if !defined(WITH_OFFSET_TABLE)
-#	define WITH_OFFSET_TABLE (WITH_EDITOR || IS_PROGRAM)
 #endif
 
 #if WITH_OFFSET_TABLE

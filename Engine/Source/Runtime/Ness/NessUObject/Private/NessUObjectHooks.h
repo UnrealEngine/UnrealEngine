@@ -2,20 +2,9 @@
 
 #pragma once
 
-#if __has_include("Serialization/SerializationHooksInternal.h")
-#	include "Serialization/SerializationHooksInternal.h"
-#	if defined(USE_SERIALIZE_HOOKS)
-#		define NESS_WITH_ENGINE_HOOKS 1
-#	else
-#		define NESS_WITH_ENGINE_HOOKS 0
-#	endif
-#endif
+#include "Ness/NessUObjectHooksInternal.h"
 
-#if !defined(NESS_WITH_ENGINE_HOOKS)
-#	define NESS_WITH_ENGINE_HOOKS 0
-#endif
-
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 
 #include "NessLinker.h"
 #include "NessUObjectLoadSave.h"
@@ -71,4 +60,4 @@ struct FLoadingHooks::FState
 
 } // namespace UE::Ness
 
-#endif // NESS_WITH_ENGINE_HOOKS
+#endif // UE_WITH_NESS

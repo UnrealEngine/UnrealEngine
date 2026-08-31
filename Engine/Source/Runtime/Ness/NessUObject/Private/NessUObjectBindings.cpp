@@ -5790,7 +5790,7 @@ void FNessUObjectModule::StartupModule()
 
 	PatchUeLoadSaveSettings();
 
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 	SetSerializationHooks(IsHookingEditor(), IsRunningResaveCommandlet());
 #endif
 }

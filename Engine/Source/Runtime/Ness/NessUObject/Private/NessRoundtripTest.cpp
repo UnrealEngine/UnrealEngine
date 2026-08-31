@@ -413,11 +413,11 @@ private:
 
 
 
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 
 bool ShouldUseHooks(FArchive&);
 
-#endif // NESS_WITH_ENGINE_HOOKS
+#endif // UE_WITH_NESS
 
 
 
@@ -915,7 +915,7 @@ static FDiffDebug GNessDiff, GTpsDiff, GUpsDiff;
 
 ////////////////////////////////////////////////////////////////////////////////
 
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 
 static UPackage* PinPackage(UPackage* Package)
 {
@@ -1604,7 +1604,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 
 ////////////////////////////////////////////////////////////////////////////////
 
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 
 struct FScopedSaveHooks
 {
@@ -1697,7 +1697,7 @@ public:
 	FString Save(TConstArrayView<UObject*>, TConstArrayView<FName>, ESandboxMode, EPrint) { return {}; }
 	int32 LoadAndDiff(const FLinkerDiffSettings&, FDropPackagesFunc) { return 0; }
 };
-#endif // NESS_WITH_ENGINE_HOOKS
+#endif // UE_WITH_NESS
 
 // Transforms /Game/Package_01 which is represented as "/Game/Package" and number 1 into being
 // represented as "/Game/Package_01" and number 0, so that number 0 can be replace by a new number.
@@ -1794,7 +1794,7 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 	DropPackagesFunc(MoveTemp(Packages), NewNumber);
 }
 
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ESandboxMode SandboxMode, EPrint InPrintFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_Save);
@@ -2079,7 +2079,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 	return RoundtripResult;
 }
-#endif // NESS_WITH_ENGINE_HOOKS
+#endif // UE_WITH_NESS
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -2096,7 +2096,7 @@ int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDr
 
 ////////////////////////////////////////////////////////////////////////////////
 
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 FLinkerSandbox& GetTestPackageSandbox()
 {
 	static FLinkerSandbox GTestPackageSandbox;
@@ -2107,7 +2107,7 @@ FLinkerSandbox& GetTestPackageSandbox()
 bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
 {
 	bool bDidSave = false;
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 	FScopedSaveHooks SaveScope(&GetTestPackageSandbox());
 	bDidSave = SavePackage(Package, Filename, SaveArgs);
 #endif
@@ -2116,7 +2116,7 @@ bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePack
 
 UPackage* LoadTestPackage(UPackage* Package, const FString& Filename, ELoadFlags LoadFlags)
 {
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 	FScopedLoadHooks LoadScope(&GetTestPackageSandbox());
 	Package = LoadPackage(Package, FPackagePath::FromLocalPath(Filename), LoadFlags);
 #endif
@@ -2220,7 +2220,7 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 
 	UE_LOGFMT(LogNessUObject, Display, "Saving {Num} packages...", Packages.Num());
 
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 	static decltype(GSerializeOverride) PrevOverride = GSerializeOverride;
 	{
 		static EPrint SavePrintFlags;
@@ -2248,7 +2248,7 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 		GSerializeOverride = SaveThunk;
 	}
 	ON_SCOPE_EXIT { GSerializeOverride = PrevOverride; };
-#endif // NESS_WITH_ENGINE_HOOKS
+#endif // UE_WITH_NESS
 
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Standalone;
@@ -2265,12 +2265,12 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 
 		++NumSaved;
 
-#if NESS_WITH_ENGINE_HOOKS
+#if UE_WITH_NESS
 		if (EnumHasAnyFlags(PrintFlags, EPrint::Stringify))
 		{
 			StringifyUObjectToJsonFile(Package);
 		}
-#endif // NESS_WITH_ENGINE_HOOKS
+#endif // UE_WITH_NESS
 	}
 
 	UPackage::WaitForAsyncFileWrites();

@@ -19,6 +19,7 @@
 #include "Misc/App.h"
 #include "Misc/ITransactionObjectAnnotation.h"
 #include "Misc/DataValidation.h"
+#include "Ness/NessUObjectHooksInternal.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
@@ -27,7 +28,6 @@
 #include "UObject/UObjectArchetypeHelper.h"
 #include "UObject/Object.h"
 #include "Serialization/ArchiveUObject.h"
-#include "Serialization/SerializationHooksInternal.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectPartials.h"
@@ -151,7 +151,7 @@ namespace
 	Globals.
 -----------------------------------------------------------------------------*/
 
-#if defined(USE_SERIALIZE_HOOKS)
+#if UE_WITH_NESS
 COREUOBJECT_API bool (*GSerializeOverride)(const FSerializeOverrideContext&) = nullptr;
 #endif
 
