@@ -105,6 +105,15 @@ namespace UE::MassEngine::Mesh
 		checkf(RenderISMFragment.InstancedStaticMeshSceneProxyDesc.IsValid(), TEXT("Expecting a valid scene proxy desc"));
 		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->InitializeFromStaticMeshComponent(ISMComponent);
 
+		// InitializeFromStaticMeshComponent above does not copy the ISM-only settings,
+		// so copy them here as InitializeFromInstancedStaticMeshComponent would.
+		// That initializer cannot be called directly: it also adopts the component's instance-data proxy, which stays Mass-owned.
+		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->InstanceMinDrawDistance = ISMComponent->InstanceMinDrawDistance;
+		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->InstanceStartCullDistance = ISMComponent->InstanceStartCullDistance;
+		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->InstanceEndCullDistance = ISMComponent->InstanceEndCullDistance;
+		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->InstanceLODDistanceScale = ISMComponent->InstanceLODDistanceScale;
+		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->bUseGpuLodSelection = ISMComponent->bUseGpuLodSelection;
+
 		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->bCollisionEnabled = !!RenderISMFragment.InstancedStaticMeshSceneProxyDesc->bCollisionEnabled && !ISMComponent->bDisableCollision;
 		RenderISMFragment.AdditionalRandomSeeds = ISMComponent->AdditionalRandomSeeds;
 		// Every copied instance is live; see the header for what an empty source component costs the caller.
