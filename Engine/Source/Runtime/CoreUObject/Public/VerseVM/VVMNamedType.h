@@ -17,7 +17,7 @@ struct VArray;
 struct VPackage;
 
 // Abstract base class for VClass and VEnumeration
-struct VNamedType : VType
+struct AUTORTFM_DISABLE VNamedType : VType
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 
@@ -25,29 +25,29 @@ struct VNamedType : VType
 	VArray& GetRelativePath() const { return *RelativePath; }
 	VArray& GetBaseName() const { return *BaseName; }
 
-	AUTORTFM_DISABLE void AppendQualifiedName(FUtf8StringBuilderBase& Builder) const;
+	void AppendQualifiedName(FUtf8StringBuilderBase& Builder) const;
 	AUTORTFM_ENABLE void AppendScopeName(FUtf8StringBuilderBase& Builder) const;
 	COREUOBJECT_API void AppendMangledName(FUtf8StringBuilderBase& Builder, UTF8CHAR Separator = UTF8CHAR('-')) const;
-	AUTORTFM_DISABLE COREUOBJECT_API FUtf8String GetFullName(); // used by ToJSON
+	COREUOBJECT_API FUtf8String GetFullName(); // used by ToJSON
 
 	bool HasUEType() const { return !!NativeType; }
 	template <typename FieldType>
-	FieldType* GetUEType() const { return Cast<FieldType>(NativeType.Follow().ExtractUObject()); }
+	AUTORTFM_ENABLE FieldType* GetUEType() const { return Cast<FieldType>(NativeType.Follow().ExtractUObject()); }
 	template <typename FieldType>
-	FieldType* GetUETypeChecked() const { return CastChecked<FieldType>(NativeType.Follow().AsUObject()); }
+	AUTORTFM_ENABLE FieldType* GetUETypeChecked() const { return CastChecked<FieldType>(NativeType.Follow().AsUObject()); }
 	bool IsImportAsPlaceholder() const { return NativeType.Follow().IsPlaceholder(); }
 	bool IsNativeBound() const { return bNativeBound; }
 
-	AUTORTFM_DISABLE void AddRedirect(ECoreRedirectFlags Kind);
+	void AddRedirect(ECoreRedirectFlags Kind);
 
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 protected:
-	AUTORTFM_DISABLE COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, VValue InImportType, bool bInNativeBound);
+	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, VValue InImportType, bool bInNativeBound);
 
-	AUTORTFM_DISABLE COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType);
+	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType);
 
 	// The Verse path identifying this type, split into package, path, and name.
 

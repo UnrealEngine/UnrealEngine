@@ -20,7 +20,7 @@ template <typename T>
 struct TGlobalHeapPtr;
 
 // Represents Verse types, which may be independent of object shape, and independent of C++ type.
-struct VType : VHeapValue
+struct AUTORTFM_DISABLE VType : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 
@@ -28,74 +28,74 @@ protected:
 	COREUOBJECT_API explicit VType(FAllocationContext Context, VEmergentType* Type);
 };
 
-struct VTrivialType : VType
+struct AUTORTFM_DISABLE VTrivialType : VType
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 
 	COREUOBJECT_API static TGlobalHeapPtr<VTrivialType> Singleton;
 
-	AUTORTFM_DISABLE static void Initialize(FAllocationContext Context);
+	static void Initialize(FAllocationContext Context);
 
 private:
 	VTrivialType(FAllocationContext Context);
 };
 
-#define DECLARE_PRIMITIVE_TYPE_BODY(Name)                                                                                                                                                                             \
-	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);                                                                                                                                                            \
-	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;                                                                                                              \
-                                                                                                                                                                                                                      \
-	COREUOBJECT_API static TGlobalHeapPtr<V##Name##Type> Singleton;                                                                                                                                                   \
-                                                                                                                                                                                                                      \
-	static constexpr bool SerializeIdentity = false;                                                                                                                                                                  \
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                                               \
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                                              \
-                                                                                                                                                                                                                      \
-	AUTORTFM_DISABLE static void Initialize(FAllocationContext Context);                                                                                                                                              \
-                                                                                                                                                                                                                      \
-	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs); \
-	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);                                                                                    \
-                                                                                                                                                                                                                      \
-private:                                                                                                                                                                                                              \
-	AUTORTFM_DISABLE V##Name##Type(FAllocationContext Context)
+#define DECLARE_PRIMITIVE_TYPE_BODY(Name)                                                                                                                                            \
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);                                                                                                                           \
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;                                                                             \
+                                                                                                                                                                                     \
+	COREUOBJECT_API static TGlobalHeapPtr<V##Name##Type> Singleton;                                                                                                                  \
+                                                                                                                                                                                     \
+	static constexpr bool SerializeIdentity = false;                                                                                                                                 \
+	static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                               \
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                              \
+                                                                                                                                                                                     \
+	static void Initialize(FAllocationContext Context);                                                                                                                              \
+                                                                                                                                                                                     \
+	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs); \
+	VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);                                                                                    \
+                                                                                                                                                                                     \
+private:                                                                                                                                                                             \
+	V##Name##Type(FAllocationContext Context)
 
-#define DECLARE_PRIMITIVE_TYPE(Name)       \
-	struct V##Name##Type : VType           \
-	{                                      \
-		DECLARE_PRIMITIVE_TYPE_BODY(Name); \
+#define DECLARE_PRIMITIVE_TYPE(Name)              \
+	struct AUTORTFM_DISABLE V##Name##Type : VType \
+	{                                             \
+		DECLARE_PRIMITIVE_TYPE_BODY(Name);        \
 	}
 
-#define DECLARE_STRUCTURAL_TYPE(Name, Fields)                                                                                                                                                                             \
-	struct V##Name##Type : VType                                                                                                                                                                                          \
-	{                                                                                                                                                                                                                     \
-		DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);                                                                                                                                                            \
-		COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;                                                                                                              \
-                                                                                                                                                                                                                          \
-		TWriteBarrier<VValue> Fields(DECLARE_STRUCTURAL_TYPE_FIELD);                                                                                                                                                      \
-                                                                                                                                                                                                                          \
-		AUTORTFM_DISABLE static V##Name##Type& New(FAllocationContext Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                                                                                     \
-		{                                                                                                                                                                                                                 \
-			return *new (Context.AllocateFastCell(sizeof(V##Name##Type))) V##Name##Type(Context, Fields(NAME_STRUCTURAL_TYPE_PARAM));                                                                                     \
-		}                                                                                                                                                                                                                 \
-                                                                                                                                                                                                                          \
-		static constexpr bool SerializeIdentity = false;                                                                                                                                                                  \
-		AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                                               \
-		AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                                              \
-                                                                                                                                                                                                                          \
-		AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs); \
-		AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);                                                                                    \
-                                                                                                                                                                                                                          \
-	protected:                                                                                                                                                                                                            \
-		V##Name##Type(FAllocationContext& Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM), VEmergentType* EmergentType)                                                                                                    \
-			: VType(Context, EmergentType)                                                                                                                                                                                \
-			, Fields(INIT_STRUCTURAL_TYPE_FIELD)                                                                                                                                                                          \
-		{                                                                                                                                                                                                                 \
-		}                                                                                                                                                                                                                 \
-                                                                                                                                                                                                                          \
-	private:                                                                                                                                                                                                              \
-		AUTORTFM_DISABLE V##Name##Type(FAllocationContext& Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                                                                                                \
-			: V##Name##Type(Context, Fields(NAME_STRUCTURAL_TYPE_PARAM), &GlobalTrivialEmergentType.Get(Context))                                                                                                         \
-		{                                                                                                                                                                                                                 \
-		}                                                                                                                                                                                                                 \
+#define DECLARE_STRUCTURAL_TYPE(Name, Fields)                                                                                                                                            \
+	struct AUTORTFM_DISABLE V##Name##Type : VType                                                                                                                                        \
+	{                                                                                                                                                                                    \
+		DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);                                                                                                                           \
+		COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;                                                                             \
+                                                                                                                                                                                         \
+		TWriteBarrier<VValue> Fields(DECLARE_STRUCTURAL_TYPE_FIELD);                                                                                                                     \
+                                                                                                                                                                                         \
+		static V##Name##Type& New(FAllocationContext Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                                                                     \
+		{                                                                                                                                                                                \
+			return *new (Context.AllocateFastCell(sizeof(V##Name##Type))) V##Name##Type(Context, Fields(NAME_STRUCTURAL_TYPE_PARAM));                                                    \
+		}                                                                                                                                                                                \
+                                                                                                                                                                                         \
+		static constexpr bool SerializeIdentity = false;                                                                                                                                 \
+		static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                               \
+		void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                              \
+                                                                                                                                                                                         \
+		TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs); \
+		VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);                                                                                    \
+                                                                                                                                                                                         \
+	protected:                                                                                                                                                                           \
+		V##Name##Type(FAllocationContext& Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM), VEmergentType* EmergentType)                                                                   \
+			: VType(Context, EmergentType)                                                                                                                                               \
+			, Fields(INIT_STRUCTURAL_TYPE_FIELD)                                                                                                                                         \
+		{                                                                                                                                                                                \
+		}                                                                                                                                                                                \
+                                                                                                                                                                                         \
+	private:                                                                                                                                                                             \
+		V##Name##Type(FAllocationContext& Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                                                                                \
+			: V##Name##Type(Context, Fields(NAME_STRUCTURAL_TYPE_PARAM), &GlobalTrivialEmergentType.Get(Context))                                                                        \
+		{                                                                                                                                                                                \
+		}                                                                                                                                                                                \
 	};
 
 #define DECLARE_STRUCTURAL_TYPE_FIELD(Name) Name
@@ -103,7 +103,7 @@ private:                                                                        
 #define NAME_STRUCTURAL_TYPE_PARAM(Name) In##Name
 #define INIT_STRUCTURAL_TYPE_FIELD(Name) Name(Context, In##Name)
 
-struct VAnyType : VType
+struct AUTORTFM_DISABLE VAnyType : VType
 {
 	DECLARE_PRIMITIVE_TYPE_BODY(Any);
 
@@ -163,25 +163,25 @@ DECLARE_PRIMITIVE_TYPE(Persistable);
 #undef NAME_STRUCTURAL_TYPE_PARAM
 #undef INIT_STRUCTURAL_TYPE_FIELD
 
-struct VMapType : VWeakMapType
+struct AUTORTFM_DISABLE VMapType : VWeakMapType
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VWeakMapType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	AUTORTFM_DISABLE static VMapType& New(FAllocationContext Context, VValue KeyType, VValue ValueType)
+	static VMapType& New(FAllocationContext Context, VValue KeyType, VValue ValueType)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VMapType))) VMapType(Context, KeyType, ValueType);
 	}
 
 	static constexpr bool SerializeIdentity = false;
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VMapType*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	static void SerializeLayout(FAllocationContext Context, VMapType*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
-	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
-	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 private:
-	AUTORTFM_DISABLE VMapType(FAllocationContext& Context, VValue KeyType, VValue ValueType)
+	VMapType(FAllocationContext& Context, VValue KeyType, VValue ValueType)
 		: VWeakMapType(Context, KeyType, ValueType, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}

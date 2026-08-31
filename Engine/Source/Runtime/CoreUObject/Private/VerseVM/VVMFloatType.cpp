@@ -16,12 +16,12 @@ DEFINE_DERIVED_VCPPCLASSINFO(VFloatType);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VFloatType);
 TGlobalTrivialEmergentTypePtr<&VFloatType::StaticCppClassInfo> VFloatType::GlobalTrivialEmergentType;
 
-static bool HasUnconstrainedMin(const VFloatType& Type)
+AUTORTFM_DISABLE static bool HasUnconstrainedMin(const VFloatType& Type)
 {
 	return Type.GetMin() == -VFloat::Infinity();
 }
 
-static bool Subsumes(const VFloatType& Type, VFloat Value)
+AUTORTFM_DISABLE static bool Subsumes(const VFloatType& Type, VFloat Value)
 {
 	if (Value.IsNaN())
 	{

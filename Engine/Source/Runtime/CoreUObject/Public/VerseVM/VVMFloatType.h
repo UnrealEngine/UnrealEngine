@@ -12,12 +12,12 @@ namespace Verse
 {
 
 // An float type with constraints.
-struct VFloatType : VType
+struct AUTORTFM_DISABLE VFloatType : VType
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	AUTORTFM_DISABLE static VFloatType& New(FAllocationContext Context, VFloat InMin, VFloat InMax)
+	static VFloatType& New(FAllocationContext Context, VFloat InMin, VFloat InMax)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VFloatType))) VFloatType(Context, InMin, InMax);
 	}
@@ -43,16 +43,16 @@ struct VFloatType : VType
 
 	bool SubsumesImpl(FAllocationContext Context, VValue);
 
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
-	COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 	static constexpr bool SerializeIdentity = false;
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VFloatType*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor);
+	static void SerializeLayout(FAllocationContext Context, VFloatType*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor);
 
 private:
-	AUTORTFM_DISABLE explicit VFloatType(FAllocationContext& Context, VFloat InMin, VFloat InMax)
+	explicit VFloatType(FAllocationContext& Context, VFloat InMin, VFloat InMax)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Min(InMin)
 		, Max(InMax)

@@ -17,7 +17,7 @@ namespace Verse
 struct VProgram;
 struct VPropertyType;
 
-struct VTupleType : VType
+struct AUTORTFM_DISABLE VTupleType : VType
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -25,20 +25,20 @@ struct VTupleType : VType
 	VUniqueString& GetMangledName() const { return *MangledName.Get(); }
 	TArrayView<TWriteBarrier<VValue>> GetElements() { return {Elements, NumElements}; }
 
-	AUTORTFM_DISABLE UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced);
+	UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced);
 	COREUOBJECT_API void AddUStruct(FAllocationContext, UPackage* Package, UVerseStruct* Struct);
 
-	AUTORTFM_DISABLE COREUOBJECT_API static VTupleType& New(FAllocationContext Context, VProgram& Program, VUniqueString& InMangledName, int32 InNumElements, bool& bOutNew);
+	COREUOBJECT_API static VTupleType& New(FAllocationContext Context, VProgram& Program, VUniqueString& InMangledName, int32 InNumElements, bool& bOutNew);
 
 	static constexpr bool SerializeIdentity = false;
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VTupleType*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	static void SerializeLayout(FAllocationContext Context, VTupleType*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
-	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
-	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+	VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 private:
-	AUTORTFM_DISABLE VTupleType(FAllocationContext Context, VUniqueString& InMangledName, int32 InNumElements)
+	VTupleType(FAllocationContext Context, VUniqueString& InMangledName, int32 InNumElements)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, MangledName(Context, InMangledName)
 		, NumElements(InNumElements)
@@ -49,7 +49,7 @@ private:
 		}
 	}
 
-	AUTORTFM_DISABLE COREUOBJECT_API UVerseStruct* CreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced);
+	COREUOBJECT_API UVerseStruct* CreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced);
 
 	TWriteBarrier<VUniqueString> MangledName;
 

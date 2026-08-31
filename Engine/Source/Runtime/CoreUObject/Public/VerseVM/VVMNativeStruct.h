@@ -14,43 +14,43 @@ template <typename CppStructType>
 VClass& StaticVClass();
 
 /// A variant of Verse object that boxes a native (C++ defined) struct
-struct VNativeStruct : VObject
+struct AUTORTFM_DISABLE VNativeStruct : VObject
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VObject);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	template <class CppStructType>
 	CppStructType& GetStruct();
-	void* GetStruct();
+	AUTORTFM_ENABLE void* GetStruct();
 
-	static UScriptStruct* GetUScriptStruct(VEmergentType& EmergentType);
+	AUTORTFM_ENABLE static UScriptStruct* GetUScriptStruct(VEmergentType& EmergentType);
 
 	/// Allocate a new VNativeStruct and move an existing struct into it
 	template <class CppStructType>
-	AUTORTFM_DISABLE static VNativeStruct& New(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
+	static VNativeStruct& New(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
 
 	/// Allocate a new blank VNativeStruct
-	AUTORTFM_DISABLE static VNativeStruct& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
+	static VNativeStruct& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
-	AUTORTFM_DISABLE VNativeStruct& Duplicate(FAllocationContext Context);
+	VNativeStruct& Duplicate(FAllocationContext Context);
 
 protected:
 	friend class FInterpreter;
 
-	AUTORTFM_DISABLE static std::byte* AllocateCell(FAllocationContext Context, size_t Size, bool bHasDestructor);
+	static std::byte* AllocateCell(FAllocationContext Context, size_t Size, bool bHasDestructor);
 
 	template <class CppStructType>
-	AUTORTFM_DISABLE VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
-	AUTORTFM_DISABLE VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType);
-	AUTORTFM_DISABLE VNativeStruct(FAllocationContext Context);
+	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
+	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType);
+	VNativeStruct(FAllocationContext Context);
 	~VNativeStruct();
 
 	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();
-	AUTORTFM_DISABLE VValue MeltImpl(FAllocationContext Context);
-	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext, VNativeStruct*&, FStructuredArchiveVisitor&);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+	VValue MeltImpl(FAllocationContext Context);
+	FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
+	static void SerializeLayout(FAllocationContext, VNativeStruct*&, FStructuredArchiveVisitor&);
+	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
 	static constexpr bool InstancedCell = true;
 };
 
