@@ -58,7 +58,7 @@ int32 FGaussianSplatBuilder::GetSHDimension() const
 int64 FGaussianSplatBuilder::GetMaxSplatCount(int32 SHDimension)
 {
 	const uint64 MaxBufferBytes = FGaussianSplatRenderResource::GetByteAddressBufferMaxInBytes();
-	return int64(MaxBufferBytes / FGaussianSplatRenderResource::GetGpuDataStrideForFloatBuffer(SHDimension));
+	return int64(MaxBufferBytes / FGaussianSplatRenderResource::GetSplatStrideForFloatFormat(SHDimension));
 }
 
 void FGaussianSplatBuilder::CalculateBounds()

@@ -822,7 +822,7 @@ UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* In
 	const int64 MaxSplatCount = FGaussianSplatBuilder::GetMaxSplatCount(SplatBuilder.GetSHDimension());
 	if (SplatBuilder.GetNumSplats() > MaxSplatCount)
 	{
-		const uint64 BufferBytes = uint64(SplatBuilder.GetNumSplats()) * FGaussianSplatRenderResource::GetGpuDataStrideForFloatBuffer(SplatBuilder.GetSHDimension());
+		const uint64 BufferBytes = uint64(SplatBuilder.GetNumSplats()) * FGaussianSplatRenderResource::GetSplatStrideForFloatFormat(SplatBuilder.GetSHDimension());
 		const uint64 MaxBufferBytes = FGaussianSplatRenderResource::GetByteAddressBufferMaxInBytes();
 		Warn->Logf(ELogVerbosity::Error,
 			TEXT("Import failure. Asset %s (splats=%s at SH=%d) requires %s (%s maximum allowed). ")

@@ -60,7 +60,7 @@ FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Comp
 	}
 
 	// Extract compression values
-	const FSharedStruct& CpuData = Resource->GetCpuData();
+	const FSharedStruct& CpuData = Resource->GetRuntimeData();
 	const FGaussianSplatFormatQuantized* QuantizedFormat = CpuData.GetPtr<FGaussianSplatFormatQuantized>();
 	Proxy->BufferFormat = QuantizedFormat != nullptr ? 1u : 0u;
 	if (QuantizedFormat)
@@ -298,8 +298,8 @@ void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponen
 				Resource
 			](FRHICommandList& RHICmdList) mutable
 			{
-				RenderProxy->GpuBuffer = Resource->GetGpuBuffer();
-				RenderProxy->GpuDataStride = Resource->GetGpuDataStride();
+				RenderProxy->GpuBuffer = Resource->GetSplatBuffer();
+				RenderProxy->GpuDataStride = Resource->GetSplatStride();
 
 				TSharedPtr<FGaussianSplatViewExtension> This = StaticCastWeakPtr<FGaussianSplatViewExtension>(WeakThis).Pin();
 				if (This.IsValid())
