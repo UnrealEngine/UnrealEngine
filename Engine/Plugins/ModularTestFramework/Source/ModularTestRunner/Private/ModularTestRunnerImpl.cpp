@@ -909,6 +909,7 @@ FModularTestUnmountPlan FModularTestRunner::ComputeUnmountPlan(const TArray<FMod
 		}
 		else
 		{
+			Result.Outcome = EModularTestUnmountOutcome::NotRegistered;
 			Result.Reason = TEXT("Not currently registered");
 		}
 	}

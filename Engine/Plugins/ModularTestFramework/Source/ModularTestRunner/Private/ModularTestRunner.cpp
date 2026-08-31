@@ -52,7 +52,7 @@ void FModularTestRunner::NotifyDiscoveryProvidersOfMountedCompanions(const TArra
 
 void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled)
 {
-	if (Params.bRunAll)
+	if (Params.PluginNames.IsEmpty() && Params.bRunAll)
 	{
 		TMap<FString, FModularTestConfig> Result = FModularTestConfigRegistry::Get().AllByParent();
 		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] RunAll - %d plugin(s) with TestConfig.", Result.Num());
