@@ -67,6 +67,8 @@ private:
 
 	bool HasKeySelection() const;
 
+	void TransformKeys(const FFrameNumber InDeltaTime, const float InScale);
+
 	void TranslateKeyLeft();
 	void TranslateKeyRight();
 

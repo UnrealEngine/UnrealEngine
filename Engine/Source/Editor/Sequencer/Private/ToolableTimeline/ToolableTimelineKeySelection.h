@@ -61,7 +61,8 @@ public:
 	bool SelectKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInAddToSelection = false);
 	bool SelectKeysUnderMouse(const FMouseInputData& InMouseInput, const bool bInAddToSelection = false);
 
-	bool RefreshSelectedKeysFromCurveEditor();
+	/** Filters a pre-recache selection down to the rebuilt channel cache and re-establishes the Sequencer and Curve Editor sync */
+	bool ReconcileSelectedKeys(const TSet<FSequencerSelectedKey>& InPreviousSelectedKeys);
 
 	void SyncSelectionToSequencerAndCurveEditor();
 
@@ -110,7 +111,7 @@ private:
 	void HandleSequencerKeySelectionChanged();
 	void HandleCurveEditorKeySelectionChanged();
 
-	bool ApplySelectedKeysFromCurveEditor(const TSet<FSequencerSelectedKey>& InSelectedKeys);
+	bool ApplySelectedKeys(const TSet<FSequencerSelectedKey>& InSelectedKeys);
 
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromSequencer() const;
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromCurveEditor() const;
@@ -119,7 +120,7 @@ private:
 
 	bool IsSelectionPreviewEqual(const TMap<FSequencerSelectedKey, ESelectionPreviewState>& InPreview) const;
 
-	void SyncKeySelectionToSequencer();
+	void ClearSequencerKeySelection();
 	void SyncKeySelectionToCurveEditor();
 
 	bool IsSimpleView() const;

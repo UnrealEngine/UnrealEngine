@@ -337,7 +337,7 @@ bool FSimpleViewTimeline::HasKeySelection() const
 	return GetKeySelection().HasAnySelectedKeys();
 }
 
-void FSimpleViewTimeline::TranslateKeyLeft()
+void FSimpleViewTimeline::TransformKeys(const FFrameNumber InDeltaTime, const float InScale)
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
 	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
@@ -345,61 +345,45 @@ void FSimpleViewTimeline::TranslateKeyLeft()
 		return;
 	}
 
+	KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
+		, GetChannelModels(), KeySelection.GetSelectedKeys(), InDeltaTime, InScale);
+}
+
+void FSimpleViewTimeline::TranslateKeyLeft()
+{
 	const FFrameNumber DeltaTime = FFrameTime::FromDecimal(KeyTranslateDelta).GetFrame();
 	if (DeltaTime == 0)
 	{
 		return;
 	}
 
-	KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
-		, GetChannelModels(), KeySelection.GetSelectedKeys(), -DeltaTime, 1.f);
+	TransformKeys(-DeltaTime, 1.f);
 }
 
 void FSimpleViewTimeline::TranslateKeyRight()
 {
-	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
-	{
-		return;
-	}
-
 	const FFrameNumber DeltaTime = FFrameTime::FromDecimal(KeyTranslateDelta).GetFrame();
 	if (DeltaTime == 0)
 	{
 		return;
 	}
 
-	KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
-		, GetChannelModels(), KeySelection.GetSelectedKeys(), DeltaTime, 1.f);
+	TransformKeys(DeltaTime, 1.f);
 }
 
 void FSimpleViewTimeline::ScaleKeyDivide()
 {
-	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
-	{
-		return;
-	}
-
 	if (KeyScaleFactor != 0.f && KeyScaleFactor != 1.f)
 	{
-		KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
-			, GetChannelModels(), KeySelection.GetSelectedKeys(), 0, 1.f / KeyScaleFactor);
+		TransformKeys(0, 1.f / KeyScaleFactor);
 	}
 }
 
 void FSimpleViewTimeline::ScaleKeyMultiply()
 {
-	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
-	{
-		return;
-	}
-
 	if (KeyScaleFactor != 0.f && KeyScaleFactor != 1.f)
 	{
-		KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
-			, GetChannelModels(), KeySelection.GetSelectedKeys(), 0, KeyScaleFactor);
+		TransformKeys(0, KeyScaleFactor);
 	}
 }
 
