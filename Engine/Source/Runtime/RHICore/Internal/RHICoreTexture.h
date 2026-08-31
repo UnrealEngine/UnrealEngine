@@ -26,4 +26,12 @@ namespace UE::RHICore
 	{
 		return GetCombinedArrayIndex(Desc, Arguments.FaceIndex, Arguments.ArrayIndex);
 	}
+
+	inline uint32 GetSubresourceCount(const FRHITextureDesc& Desc, int32 FirstMipIndex = 0)
+	{
+		const uint32 FaceCount = Desc.IsTextureCube() ? 6 : 1;
+		const uint32 MipCount = (FirstMipIndex < Desc.NumMips) ? (Desc.NumMips - FirstMipIndex) : 0;
+
+		return Desc.ArraySize * FaceCount * MipCount;
+	}
 }

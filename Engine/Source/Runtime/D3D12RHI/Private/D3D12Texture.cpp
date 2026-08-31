@@ -1112,7 +1112,9 @@ FRHITextureInitializer FD3D12DynamicRHI::RHICreateTextureInitializer(FRHICommand
 
 		// Per-subresource fast-allocator uploads, mirroring FD3D12Texture::Lock.
 		// A whole-chain allocation usually exceeds the fast allocator's page size and falls back to the expensive standalone path.
+		// Reserved for every subresource up front because the entries must never be relocated.
 		TArray<UE::D3D12RHI::TextureUtils::FSubresourceUpload> SubresourceUploads;
+		SubresourceUploads.Reserve(UE::RHICore::GetSubresourceCount(Desc));
 
 		UE::RHICore::EnumerateSubresources(Desc, 0,
 			[Texture, &ResourceDesc, &SubresourceUploads, &Provider](FRHITextureSubresourceIndex ProviderIndex, uint32 ArrayOffset)
@@ -1125,7 +1127,7 @@ FRHITextureInitializer FD3D12DynamicRHI::RHICreateTextureInitializer(FRHICommand
 					const D3D12_PLACED_SUBRESOURCE_FOOTPRINT PlacedFootprint = UE::D3D12RHI::TextureUtils::GetInitializerSubresourceFootprint(Texture, Subresource, NumRows);
 					const uint64 SubresourceSize = (uint64)PlacedFootprint.Footprint.RowPitch * NumRows * PlacedFootprint.Footprint.Depth;
 
-					UE::D3D12RHI::TextureUtils::FSubresourceUpload Upload(Texture->GetParentDevice());
+					UE::D3D12RHI::TextureUtils::FSubresourceUpload& Upload = SubresourceUploads.Emplace_GetRef(Texture->GetParentDevice());
 					Upload.Footprint = PlacedFootprint;
 					// The real offset comes from SourceLocation at copy time.
 					Upload.Footprint.Offset = 0;
@@ -1138,8 +1140,6 @@ FRHITextureInitializer FD3D12DynamicRHI::RHICreateTextureInitializer(FRHICommand
 
 					// Height (texels) rather than NumRows (block rows) -- see CopyDataProviderSubresource.
 					UE::RHICore::CopyDataProviderSubresource(Source, WritableData, SubresourceSize, PlacedFootprint.Footprint.RowPitch, PlacedFootprint.Footprint.Height, PlacedFootprint.Footprint.Depth, Texture->GetFormat());
-
-					SubresourceUploads.Add(MoveTemp(Upload));
 				}
 
 				if (Provider.Discarder)
