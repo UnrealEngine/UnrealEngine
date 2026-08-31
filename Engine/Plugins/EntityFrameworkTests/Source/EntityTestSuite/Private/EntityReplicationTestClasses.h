@@ -35,7 +35,7 @@
 #include "EntityTestSuite.test_reentrant_follower.gen.h"
 #include "EntityTestSuite.test_reentrant_creator.gen.h"
 #include "EntityTestSuite.test_reentrant_entity.gen.h"
-#include "EntityTestSuite.test_asset_follower_anim.gen.h"
+#include "EntityTestSuite.test_component_asset_anim.gen.h"
 
 namespace verse
 {
@@ -539,9 +539,9 @@ public:
 //------------------------------------------------------------------------
 // Dynamic replicated component whose verse class defaults reference a plugin asset, so the
 // client's replication_component preload path engages when it is discovered.
-class test_asset_follower_anim : public component
+class test_component_asset_anim : public component
 {
-	TEST_ASSET_FOLLOWER_ANIM_DEF();
+	TEST_COMPONENT_ASSET_ANIM_DEF();
 
 public:
 

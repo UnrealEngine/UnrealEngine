@@ -42,7 +42,7 @@
 #include "EntityTestSuite.test_reentrant_follower.gen.ipp"
 #include "EntityTestSuite.test_reentrant_creator.gen.ipp"
 #include "EntityTestSuite.test_reentrant_entity.gen.ipp"
-#include "EntityTestSuite.test_asset_follower_anim.gen.ipp"
+#include "EntityTestSuite.test_component_asset_anim.gen.ipp"
 
 
 namespace verse
@@ -837,9 +837,9 @@ TEST_REENTRANT_ENTITY_IMPL()
 
 //------------------------------------------------------------------------
 
-TEST_ASSET_FOLLOWER_ANIM_IMPL()
+TEST_COMPONENT_ASSET_ANIM_IMPL()
 
-void test_asset_follower_anim::OnRep_Payload()
+void test_component_asset_anim::OnRep_Payload()
 {
 }
 

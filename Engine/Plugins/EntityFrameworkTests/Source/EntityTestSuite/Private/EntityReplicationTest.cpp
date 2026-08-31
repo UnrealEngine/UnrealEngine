@@ -5989,32 +5989,32 @@ void FEntityReplication_DetachDuringPreload::Define()
 		ENTITY_TEST_NOT_NULL(TEXT("Client entity should exist"), ClientEntity);
 
 		verse::FScopedAsyncPreloadStall ForceAsyncPreloadStallScope;
-		verse::FAsyncPreloadStallSimulator::AddStalledComponentClass(ClientEntity, verse::test_asset_follower_anim::StaticClass());
+		verse::FAsyncPreloadStallSimulator::AddStalledComponentClass(ClientEntity, verse::test_component_asset_anim::StaticClass());
 
-		verse::test_asset_follower_anim* ServerPreloadingComponent = ServerEntity->CreateComponentNative<verse::test_asset_follower_anim>();
+		verse::test_component_asset_anim* ServerPreloadingComponent = ServerEntity->CreateComponentNative<verse::test_component_asset_anim>();
 		ENTITY_TEST_NOT_NULL(TEXT("Server preloading component should exist"), ServerPreloadingComponent);
 
 		TestWorld->TickAll();
 
-		verse::test_asset_follower_anim* ClientPreloadingComponent = TestWorld->FindReplicatedObjectOnClient<verse::test_asset_follower_anim>(ServerPreloadingComponent, ClientId);
+		verse::test_component_asset_anim* ClientPreloadingComponent = TestWorld->FindReplicatedObjectOnClient<verse::test_component_asset_anim>(ServerPreloadingComponent, ClientId);
 		ENTITY_TEST_NOT_NULL(TEXT("Client preloading component should be instantiated on the client"), ClientPreloadingComponent);
 		ENTITY_TEST_FALSE(TEXT("Client preloading component is not attached while preloading"), ClientPreloadingComponent->IsInEntity());
 
 		// Detaching the component mid-preload is the point of this test, so the completion callback finding nothing left to add is expected.
 		AddExpectedMessagePlain(TEXT("PreloadComponentsAssets had invalid components"), EAutomationExpectedMessageFlags::Contains, -1);
 
-		ENTITY_TEST_TRUE(TEXT("Server preloading component should be removed"), ServerEntity->RemoveComponentOfType<verse::test_asset_follower_anim>());
+		ENTITY_TEST_TRUE(TEXT("Server preloading component should be removed"), ServerEntity->RemoveComponentOfType<verse::test_component_asset_anim>());
 
 		// Two ticks with no replication assertion: the destroy replicates on the first, the client detach settles on the second, and the server-object helpers ensure on objects that stopped replicating.
 		TestWorld->TickAll(2);
 
 		// Finish the real async load first so the released completion fires no later than the next tick.
 		FlushAsyncLoading();
-		verse::FAsyncPreloadStallSimulator::ReleaseStalledComponentClass(ClientEntity, verse::test_asset_follower_anim::StaticClass());
+		verse::FAsyncPreloadStallSimulator::ReleaseStalledComponentClass(ClientEntity, verse::test_component_asset_anim::StaticClass());
 
 		TestWorld->TickAll();
 
-		ENTITY_TEST_NULL(TEXT("Detached component must not be added to the entity by the released preload"), ClientEntity->GetComponentByType<verse::test_asset_follower_anim>());
+		ENTITY_TEST_NULL(TEXT("Detached component must not be added to the entity by the released preload"), ClientEntity->GetComponentByType<verse::test_component_asset_anim>());
 		ENTITY_TEST_FALSE(TEXT("Detached component must not report being in an entity"), ClientPreloadingComponent->IsInEntity());
 	});
 
@@ -6033,14 +6033,14 @@ void FEntityReplication_DetachDuringPreload::Define()
 		ENTITY_TEST_NOT_NULL(TEXT("Client entity should exist"), ClientEntity);
 
 		verse::FScopedAsyncPreloadStall ForceAsyncPreloadStallScope;
-		verse::FAsyncPreloadStallSimulator::AddStalledComponentClass(ClientEntity, verse::test_asset_follower_anim::StaticClass());
+		verse::FAsyncPreloadStallSimulator::AddStalledComponentClass(ClientEntity, verse::test_component_asset_anim::StaticClass());
 
-		verse::test_asset_follower_anim* ServerPreloadingComponent = ServerEntity->CreateComponentNative<verse::test_asset_follower_anim>();
+		verse::test_component_asset_anim* ServerPreloadingComponent = ServerEntity->CreateComponentNative<verse::test_component_asset_anim>();
 		ENTITY_TEST_NOT_NULL(TEXT("Server preloading component should exist"), ServerPreloadingComponent);
 
 		TestWorld->TickAll();
 
-		verse::test_asset_follower_anim* ClientPreloadingComponent = TestWorld->FindReplicatedObjectOnClient<verse::test_asset_follower_anim>(ServerPreloadingComponent, ClientId);
+		verse::test_component_asset_anim* ClientPreloadingComponent = TestWorld->FindReplicatedObjectOnClient<verse::test_component_asset_anim>(ServerPreloadingComponent, ClientId);
 		ENTITY_TEST_NOT_NULL(TEXT("Client preloading component should be instantiated on the client"), ClientPreloadingComponent);
 		ENTITY_TEST_FALSE(TEXT("Client preloading component is not attached while preloading"), ClientPreloadingComponent->IsInEntity());
 
@@ -6053,12 +6053,12 @@ void FEntityReplication_DetachDuringPreload::Define()
 		// Unblock the preload task
 		{
 			FlushAsyncLoading();
-			verse::FAsyncPreloadStallSimulator::ReleaseStalledComponentClass(ClientEntity, verse::test_asset_follower_anim::StaticClass());
+			verse::FAsyncPreloadStallSimulator::ReleaseStalledComponentClass(ClientEntity, verse::test_component_asset_anim::StaticClass());
 
 			TestWorld->TickAll();
 		}
 
-		ENTITY_TEST_NULL(TEXT("The preloading component should not be attached to the not-relevant entity"), ClientEntity->GetComponentByType<verse::test_asset_follower_anim>());
+		ENTITY_TEST_NULL(TEXT("The preloading component should not be attached to the not-relevant entity"), ClientEntity->GetComponentByType<verse::test_component_asset_anim>());
 		ENTITY_TEST_FALSE(TEXT("The preloading component should not be added to an entity"), ClientPreloadingComponent->IsInEntity());
 	});
 }

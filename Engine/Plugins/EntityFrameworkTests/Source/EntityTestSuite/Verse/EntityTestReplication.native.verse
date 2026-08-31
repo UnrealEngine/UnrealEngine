@@ -200,7 +200,7 @@ test_reentrant_follower<native><epic_internal> := class<final_super>(component):
 # Component whose class defaults reference a plugin asset, so the client
 # defers its attach through the preload path (replication_component::PreloadComponentsAssets).
 @hide_in_editor
-test_asset_follower_anim<native><epic_internal> := class<final_super>(component):
+test_component_asset_anim<native><epic_internal> := class<final_super>(component):
 
 	PreloadedAsset:asset = MakeAsset(asset, "/EntityFrameworkTests/AnimationTest/TestAnimation.TestAnimation")
 

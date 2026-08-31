@@ -421,30 +421,30 @@ void FEntityReplication_ComponentDependencies::Define()
 				// Hold the follower class's preload completion so it cannot resolve inside the next tick,
 				// regardless of whether its asset is already resident.
 				verse::FScopedAsyncPreloadStall ForceAsyncPreloadStallScope;
-				verse::FAsyncPreloadStallSimulator::AddStalledComponentClass(ClientEntity, verse::test_asset_follower_anim::StaticClass());
+				verse::FAsyncPreloadStallSimulator::AddStalledComponentClass(ClientEntity, verse::test_component_asset_anim::StaticClass());
 
-				verse::test_asset_follower_anim* ServerFollower = ServerEntity->CreateComponentNative<verse::test_asset_follower_anim>();
+				verse::test_component_asset_anim* ServerFollower = ServerEntity->CreateComponentNative<verse::test_component_asset_anim>();
 				ENTITY_TEST_NOT_NULL(TEXT("Server follower should exist"), ServerFollower);
 				ServerFollower->Payload.Set(0x7001, ServerFollower);
 
 				TestWorld->TickAll();
 
-				verse::test_asset_follower_anim* ReplicatedFollower = TestWorld->FindReplicatedObjectOnClient<verse::test_asset_follower_anim>(ServerFollower, ClientId);
+				verse::test_component_asset_anim* ReplicatedFollower = TestWorld->FindReplicatedObjectOnClient<verse::test_component_asset_anim>(ServerFollower, ClientId);
 				ENTITY_TEST_NOT_NULL(TEXT("Replicated follower should be instantiated on the client"), ReplicatedFollower);
 
 				ENTITY_TEST_FALSE(TEXT("Replicated follower is not attached while preloading"), ReplicatedFollower->IsInEntity());
-				ENTITY_TEST_NULL(TEXT("Client entity has no follower while preloading"), ClientEntity->GetComponentByType<verse::test_asset_follower_anim>());
+				ENTITY_TEST_NULL(TEXT("Client entity has no follower while preloading"), ClientEntity->GetComponentByType<verse::test_component_asset_anim>());
 
 				// The "future tick" user call that collides with the delayed replicated instance.
-				verse::test_asset_follower_anim* UserCreatedFollower = ClientEntity->GetOrCreateComponentByType<verse::test_asset_follower_anim>();
+				verse::test_component_asset_anim* UserCreatedFollower = ClientEntity->GetOrCreateComponentByType<verse::test_component_asset_anim>();
 				ENTITY_TEST_NOT_NULL(TEXT("User GetOrCreate should return a follower"), UserCreatedFollower);
 
 				// Finish the real async load first so the released completion fires no later than the next tick.
 				FlushAsyncLoading();
-				verse::FAsyncPreloadStallSimulator::ReleaseStalledComponentClass(ClientEntity, verse::test_asset_follower_anim::StaticClass());
+				verse::FAsyncPreloadStallSimulator::ReleaseStalledComponentClass(ClientEntity, verse::test_component_asset_anim::StaticClass());
 				TestWorld->TickAll();
 
-				verse::test_asset_follower_anim* ClientEntityFollower = ClientEntity->GetComponentByType<verse::test_asset_follower_anim>();
+				verse::test_component_asset_anim* ClientEntityFollower = ClientEntity->GetComponentByType<verse::test_component_asset_anim>();
 				ENTITY_TEST_NOT_NULL(TEXT("Client entity should have a follower"), ClientEntityFollower);
 
 				bool bIsInEntity = ClientEntityFollower->IsInEntity();
