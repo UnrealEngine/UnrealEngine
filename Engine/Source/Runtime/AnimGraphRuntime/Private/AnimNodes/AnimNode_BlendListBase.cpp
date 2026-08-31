@@ -113,8 +113,64 @@ void FAnimNode_BlendListBase::Update_AnyThread(const FAnimationUpdateContext& Co
 	const int32 NumPoses = BlendPose.Num();
 	const TArray<float>& CurrentBlendTimes = GetBlendTimes();
 	checkSlow(PerBlendData.Num() == NumPoses);
+
+	if (NumPoses > 0 && !IsLODEnabled(Context.AnimInstanceProxy))
+	{
+		// Beyond LODThreshold, skip the N-way blend/transition entirely: snap all weight onto the
+		// active child and only update that child, freezing the rest rather than ticking them.
+		const int32 ChildIndex = GetActiveChildIndex();
+		SetCurrentBlendProfile(GetBlendProfile());
+
+		// A child that activates beyond the threshold still has to honour ResetChildOnActivate: syncing
+		// LastActiveChildIndex below means the transition path never sees the change once LOD re-enables.
+		if (ChildIndex != LastActiveChildIndex
+			&& GetChildUpdateMode() == EBlendListChildUpdateMode::ResetChildOnActivate
+			&& PerBlendData[ChildIndex].Weight <= ZERO_ANIMWEIGHT_THRESH)
+		{
+			FAnimationInitializeContext ReinitializeContext(Context.AnimInstanceProxy, Context.SharedContext);
+			BlendPose[ChildIndex].Initialize(ReinitializeContext);
+		}
+
+		for (int32 i = 0; i < PerBlendData.Num(); ++i)
+		{
+			const float SnappedWeight = (i == ChildIndex) ? 1.0f : 0.0f;
+
+			// Collapse the blend onto the snapped weight instead of only forcing its alpha: SetAlpha derives
+			// the blended value from the range the last transition left behind, so leaving that range stale
+			// resolves back to the pre-threshold weights once the component returns within range.
+			FAlphaBlend& Blend = PerBlendData[i].Blend;
+			Blend.SetBlendTime(0.0f);
+			Blend.SetValueRange(SnappedWeight, SnappedWeight);
+			Blend.SetAlpha(1.0f);
+
+			PerBlendData[i].Weight = SnappedWeight;
+			PerBlendData[i].StartAlpha = SnappedWeight;
+		}
+		LastActiveChildIndex = ChildIndex;
+
+		BlendPose[ChildIndex].Update(Context);
+
+		if (CurrentBlendProfile)
+		{
+			for (int32 i = 0; i < BlendPose.Num(); ++i)
+			{
+				FBlendSampleData& PoseSampleData = PerBoneSampleData[i];
+				const FBlendData& BlendData = PerBlendData[i];
+				PoseSampleData.TotalWeight = BlendData.Weight;
+				const bool bInverse = (CurrentBlendProfile->Mode == EBlendProfileMode::WeightFactor) ? (ChildIndex != i) : false;
+				CurrentBlendProfile->UpdateBoneWeights(PoseSampleData, BlendData.Blend, BlendData.StartAlpha, BlendData.Weight, bInverse);
+			}
+			FBlendSampleData::NormalizeDataWeight(PerBoneSampleData);
+		}
+
+		TRACE_ANIM_NODE_VALUE(Context, TEXT("Active Index"), ChildIndex);
+		TRACE_ANIM_NODE_VALUE(Context, TEXT("Active Weight"), PerBlendData[ChildIndex].Weight);
+		TRACE_ANIM_NODE_VALUE(Context, TEXT("Active Blend Time"), CurrentBlendTimes[ChildIndex]);
+		return;
+	}
+
 	bool bRequestedInertializationOnActiveChildIndexChange = false;
-	
+
 	if (NumPoses > 0)
 	{
 		// Handle a change in the active child index; adjusting the target weights

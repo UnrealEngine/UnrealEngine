@@ -48,13 +48,19 @@ void FAnimNode_BlendBoneByChannel::Update_AnyThread(const FAnimationUpdateContex
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FAnimNode_BlendBoneByChannel_Update);
 	GetEvaluateGraphExposedInputs().Execute(Context);
 
-	InternalBlendAlpha = AlphaScaleBias.ApplyTo(Alpha);
-	bBIsRelevant = FAnimWeight::IsRelevant(InternalBlendAlpha) && (ValidBoneEntries.Num() > 0);
-
 	A.Update(Context);
-	if (bBIsRelevant)
+
+	InternalBlendAlpha = 0.0f;
+	bBIsRelevant = false;
+	if (IsLODEnabled(Context.AnimInstanceProxy))
 	{
-		B.Update(Context.FractionalWeight(InternalBlendAlpha));
+		InternalBlendAlpha = AlphaScaleBias.ApplyTo(Alpha);
+		bBIsRelevant = FAnimWeight::IsRelevant(InternalBlendAlpha) && (ValidBoneEntries.Num() > 0);
+
+		if (bBIsRelevant)
+		{
+			B.Update(Context.FractionalWeight(InternalBlendAlpha));
+		}
 	}
 
 	TRACE_ANIM_NODE_VALUE(Context, TEXT("Alpha"), InternalBlendAlpha);

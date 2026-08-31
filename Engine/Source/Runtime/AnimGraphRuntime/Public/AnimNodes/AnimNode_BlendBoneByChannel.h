@@ -82,11 +82,21 @@ private:
 	bool bBIsRelevant;
 
 public:
+	/*
+	 * Max LOD that this node is allowed to run
+	 * For example if you have LODThreshold to be 2, it will run until LOD 2 (based on 0 index)
+	 * when the component LOD becomes 3, it will stop update/evaluate
+	 * currently transition would be issue and that has to be re-visited
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "LOD Threshold"))
+	int32 LODThreshold;
+
 	FAnimNode_BlendBoneByChannel()
 		: Alpha(0.0f)
 		, InternalBlendAlpha(0.0f)
 		, TransformsSpace(EBoneControlSpace::BCS_BoneSpace)
 		, bBIsRelevant(false)
+		, LODThreshold(INDEX_NONE)
 	{
 	}
 
@@ -96,6 +106,7 @@ public:
 	ANIMGRAPHRUNTIME_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
 	ANIMGRAPHRUNTIME_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
 	ANIMGRAPHRUNTIME_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	virtual int32 GetLODThreshold() const override { return LODThreshold; }
 	// End of FAnimNode_Base interface
 };
 

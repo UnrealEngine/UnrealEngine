@@ -31,11 +31,20 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Blend", BlueprintReadWrite, meta = (PinHiddenByDefault))
 	bool bIgnorePoseAssetSourceAnimationCurves = false;
 
+	/*
+	 * Max LOD that this node is allowed to run
+	 * For example if you have LODThreshold to be 2, it will run until LOD 2 (based on 0 index)
+	 * when the component LOD becomes 3, it will stop update/evaluate
+	 * currently transition would be issue and that has to be re-visited
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "LOD Threshold"))
+	int32 LODThreshold;
+
 private:
 	// Cached curves to extract
 	UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FNamedIndexElement> BulkCurves;
 
-public:	
+public:
 	ANIMGRAPHRUNTIME_API FAnimNode_PoseBlendNode();
 
 	// FAnimNode_Base interface
@@ -44,6 +53,7 @@ public:
 	ANIMGRAPHRUNTIME_API virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
 	ANIMGRAPHRUNTIME_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
 	ANIMGRAPHRUNTIME_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	virtual int32 GetLODThreshold() const override { return LODThreshold; }
 	// End of FAnimNode_Base interface
 
 	// FAnimNode_PoseHandler interface 

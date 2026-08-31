@@ -12,6 +12,7 @@
 
 FAnimNode_PoseBlendNode::FAnimNode_PoseBlendNode()
 	: CustomCurve(nullptr)
+	, LODThreshold(INDEX_NONE)
 {
 	BlendOption = UE::Anim::DefaultBlendOption;
 }
@@ -48,7 +49,7 @@ void FAnimNode_PoseBlendNode::Evaluate_AnyThread(FPoseContext& Output)
 	bool bValidPose = false;
 
 	const UPoseAsset* CachedPoseAsset = CurrentPoseAsset.Get();
-	if (CachedPoseAsset && PoseExtractContext.PoseCurves.Num() > 0 && CachedPoseAsset->GetSkeleton() != nullptr)
+	if (IsLODEnabled(Output.AnimInstanceProxy) && CachedPoseAsset && PoseExtractContext.PoseCurves.Num() > 0 && CachedPoseAsset->GetSkeleton() != nullptr)
 	{
 		FPoseContext CurrentPose(Output);
 
