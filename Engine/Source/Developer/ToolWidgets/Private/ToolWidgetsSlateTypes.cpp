@@ -66,6 +66,11 @@ void FActionButtonStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) co
 	ButtonStyle.GetResources(OutBrushes);
 	ComboButtonStyle.GetResources(OutBrushes);
 	TextBlockStyle.GetResources(OutBrushes);
+
+	if (IconButtonStyle.IsSet())
+	{
+		IconButtonStyle.GetValue().GetResources(OutBrushes);
+	}
 }
 
 const FActionButtonStyle& FActionButtonStyle::GetDefault()

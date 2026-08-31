@@ -85,6 +85,7 @@ void FToolBarStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 	LabelStyle.GetResources(OutBrushes);
 	EditableTextStyle.GetResources(OutBrushes);
 	ToggleButton.GetResources(OutBrushes);
+	ComboButtonStyle.GetResources(OutBrushes);
 	SettingsComboButton.GetResources(OutBrushes);
 	SettingsToggleButton.GetResources(OutBrushes);
 	SettingsButtonStyle.GetResources(OutBrushes);

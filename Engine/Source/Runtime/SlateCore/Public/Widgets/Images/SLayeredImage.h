@@ -56,6 +56,9 @@ public:
 	/** Determines whether a Layer exists at the given index */
 	SLATECORE_API bool IsValidIndex(int32 Index) const;
 
+	/** Returns the brush for a given layer (index 0 is the base image), or null if out of range */
+	SLATECORE_API const FSlateBrush* GetLayerBrush(int32 Index) const;
+
 	/** Sets the brush for a given layer, if it exists */
 	SLATECORE_API void SetLayerBrush(int32 Index, TAttribute<const FSlateBrush*> Brush);
 
