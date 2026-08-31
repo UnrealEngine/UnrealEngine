@@ -23,7 +23,7 @@ namespace UE::TraceBasedDebuggers
 	{
 		if (MaxBytes == 0)
 		{
-			UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Only values greater than 0 are supported"), __func__);
+			UE_LOGF_REF(LogCategory, Error, "[%s] Only values greater than 0 are supported", __func__);
 			return;
 		}
 
@@ -42,7 +42,7 @@ namespace UE::TraceBasedDebuggers
 	{
 		if (MaxBytes == 0)
 		{
-			UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Only values greater than 0 are supported"), __func__);
+			UE_LOGF_REF(LogCategory, Error, "[%s] Only values greater than 0 are supported", __func__);
 			return;
 		}
 
@@ -202,7 +202,7 @@ namespace UE::TraceBasedDebuggers
 		}
 		CurrentPendingBunch.Reset();
 
-		UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Closing relay writer | WriteCalls [%d] | TotalBytesWritten [%lld] | BunchesCompleted [%d] | PendingQueueBytes [%lld] | FlushedIncompleteBunch [%d bytes]"),
+		UE_LOGF_REF(LogCategory, Log, "[%s] Closing relay writer | WriteCalls [%d] | TotalBytesWritten [%lld] | BunchesCompleted [%d] | PendingQueueBytes [%lld] | FlushedIncompleteBunch [%d bytes]",
 			__func__, TotalWriteCalls, TotalBytesWritten, TotalBunchesCompleted, static_cast<int64>(QueuedBytesNum), CurrentBunchBytes);
 
 		bClosed = true;

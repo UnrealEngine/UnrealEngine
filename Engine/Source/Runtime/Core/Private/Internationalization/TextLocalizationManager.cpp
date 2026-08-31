@@ -803,14 +803,14 @@ void FTextLocalizationManager::DumpLiveTable(const FString* NamespaceFilter, con
 #if !NO_LOGGING
 	const FLogCategoryBase& Category = CategoryOverride ? *CategoryOverride : LogLocalization;
 
-	UE_LOG_REF(Category, Display, TEXT("----------------------------------------------------------------------"));
+	UE_LOGF_REF(Category, Display, "----------------------------------------------------------------------");
 
 	DumpLiveTableImpl(NamespaceFilter, KeyFilter, DisplayStringFilter, [&Category](const FTextId& Id, const FTextConstDisplayStringRef& DisplayString)
 	{
-		UE_LOG_REF(Category, Display, TEXT("LiveTableEntry: Namespace: '%s', Key: '%s', DisplayString: '%s'"), *Id.GetNamespace().ToString(), *Id.GetKey().ToString(), *TextLocalizationManager::ConditionDisplayStringForLog(*DisplayString));
+		UE_LOGF_REF(Category, Display, "LiveTableEntry: Namespace: '%ls', Key: '%ls', DisplayString: '%ls'", *Id.GetNamespace().ToString(), *Id.GetKey().ToString(), *TextLocalizationManager::ConditionDisplayStringForLog(*DisplayString));
 	});
 
-	UE_LOG_REF(Category, Display, TEXT("----------------------------------------------------------------------"));
+	UE_LOGF_REF(Category, Display, "----------------------------------------------------------------------");
 #endif // !NO_LOGGING
 }
 

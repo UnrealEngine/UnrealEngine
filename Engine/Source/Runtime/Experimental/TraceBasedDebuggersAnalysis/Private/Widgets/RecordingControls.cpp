@@ -475,13 +475,13 @@ void FRecordingControls::CancelInFlightConnectionAttempt(const TSharedPtr<FSessi
 		}
 		else
 		{
-			UE_LOG_REF(LogCategory, Verbose, TEXT("[%hs] Attempted to cancel a connection of a Session that is no linger valid | Session ID [%s]."), __func__, *SessionID.ToString());
+			UE_LOGF_REF(LogCategory, Verbose, "[%s] Attempted to cancel a connection of a Session that is no linger valid | Session ID [%ls].", __func__, *SessionID.ToString());
 		}
 
 		return;
 	}
 
-	UE_LOG_REF(LogCategory, Verbose, TEXT("[%hs] Session ID [%s] not found."), __func__, *SessionID.ToString());
+	UE_LOGF_REF(LogCategory, Verbose, "[%s] Session ID [%ls] not found.", __func__, *SessionID.ToString());
 }
 
 void FRecordingControls::HandleRemoteSessionsUpdated()
@@ -508,7 +508,7 @@ void FRecordingControls::HandleRemoteSessionsUpdated()
 						return true;
 					}
 
-					UE_LOG_REF(LogCategory, Verbose, TEXT("[%hs] Selecting first valid session [%s: %s]."), __func__, *InSessionInfoRef->SessionName, LexToString(InSessionInfoRef->BuildTargetType));
+					UE_LOGF_REF(LogCategory, Verbose, "[%s] Selecting first valid session [%ls: %ls].", __func__, *InSessionInfoRef->SessionName, LexToString(InSessionInfoRef->BuildTargetType));
 					SelectTargetSession(InSessionInfoRef->InstanceId);
 					bValidSessionSelected = true;
 
@@ -552,19 +552,19 @@ void FRecordingControls::FAsyncConnectionAttemptTask::ScheduleRetry()
 {
 	if (!CanExecute())
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is in an invalid state | Current State Value [%u]"), __func__, EnumToUnderlyingType(State));
+		UE_LOGF_REF(LogCategory, Error, "[%s] This connection attempt is in an invalid state | Current State Value [%u]", __func__, EnumToUnderlyingType(State));
 		return;
 	}
 
 	if (RetryDelegateHandle.IsValid())
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Attempted to schedule a retry when there is one already scheduled"), __func__);
+		UE_LOGF_REF(LogCategory, Warning, "[%s] Attempted to schedule a retry when there is one already scheduled", __func__);
 		return;
 	}
 
 	if (RemainingRetries <= 0)
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Failed to connect to live session | attempts exhausted..."), __func__);
+		UE_LOGF_REF(LogCategory, Warning, "[%s] Failed to connect to live session | attempts exhausted...", __func__);
 		HandleFailure();
 		return;
 	}
@@ -582,20 +582,20 @@ void FRecordingControls::FAsyncConnectionAttemptTask::Start(const int32 InMaxRet
 {
 	if (State != EState::NotStarted)
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is already started or in an invalid state | Current State Value [%u]"), __func__, EnumToUnderlyingType(State));
+		UE_LOGF_REF(LogCategory, Error, "[%s] This connection attempt is already started or in an invalid state | Current State Value [%u]", __func__, EnumToUnderlyingType(State));
 		return;
 	}
 
 	const TSharedPtr<FRecordingControls> OwnerPtr = Owner.Pin();
 	if (!OwnerPtr)
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is does not have a valid owner | Cannot start attempt... "), __func__);
+		UE_LOGF_REF(LogCategory, Error, "[%s] This connection attempt is does not have a valid owner | Cannot start attempt... ", __func__);
 		return;
 	}
 
 	if (const TSharedPtr<FAsyncConnectionAttemptTask>* ExistingRequestInFlight = OwnerPtr->InFlightAsyncConnectionRequests.Find(SessionID))
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] There is a connection attempt in fight for this session. attempting to cancel it | Session ID [%s]"), __func__, *SessionID.ToString());
+		UE_LOGF_REF(LogCategory, Warning, "[%s] There is a connection attempt in fight for this session. attempting to cancel it | Session ID [%ls]", __func__, *SessionID.ToString());
 		(*ExistingRequestInFlight)->Cancel();
 	}
 
@@ -633,13 +633,13 @@ void FRecordingControls::FAsyncConnectionAttemptTask::Execute()
 
 	if (!CanExecute())
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is in an invalid state | Current State Value [%u]"), __func__, EnumToUnderlyingType(State));
+		UE_LOGF_REF(LogCategory, Error, "[%s] This connection attempt is in an invalid state | Current State Value [%u]", __func__, EnumToUnderlyingType(State));
 		return;
 	}
 
 	if (!RecordingStartAttemptCallback)
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Failed to connect to session | Invalid callback provided..."), __func__);
+		UE_LOGF_REF(LogCategory, Error, "[%s] Failed to connect to session | Invalid callback provided...", __func__);
 		HandleFailure();
 		return;
 	}
@@ -654,7 +654,7 @@ void FRecordingControls::FAsyncConnectionAttemptTask::Execute()
 	// Therefore, if it is not ready, try again a few times.
 	if (!RecordingStartAttemptCallback())
 	{
-		UE_LOG_REF(LogCategory, Verbose, TEXT("[%hs] Failed to connect to live session | Attempting again in [%f]..."), __func__, IntervalBetweenAttemptsSeconds);
+		UE_LOGF_REF(LogCategory, Verbose, "[%s] Failed to connect to live session | Attempting again in [%f]...", __func__, IntervalBetweenAttemptsSeconds);
 		ScheduleRetry();
 	}
 	else
@@ -675,7 +675,7 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 	const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin();
 	if (!RemoteSessionManager)
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Session Manager is not available"), __func__);
+		UE_LOGF_REF(LogCategory, Error, "[%s] Session Manager is not available", __func__);
 		return false;
 	}
 
@@ -726,7 +726,7 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 			// so targets have something to connect to (Usually targets connect to a running trace server)
 			if (!ConnectToLiveSession_DirectInternal(SessionInfoRef->InstanceId))
 			{
-				UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Failed to connect to live session using direct trace mode"), __func__);
+				UE_LOGF_REF(LogCategory, Error, "[%s] Failed to connect to live session using direct trace mode", __func__);
 				RecordingAttemptFailedCallback();
 				return false;
 			}
@@ -757,7 +757,7 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 			// so targets have something to connect to (Usually targets connect to a running trace server)
 			if (!ConnectToLiveSession_RelayInternal(SessionInfoRef->InstanceId))
 			{
-				UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Failed to connect to live session using relay trace mode"), __func__);
+				UE_LOGF_REF(LogCategory, Error, "[%s] Failed to connect to live session using relay trace mode", __func__);
 				RecordingAttemptFailedCallback();
 				return false;
 			}
@@ -819,7 +819,7 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 			return true;
 		}
 
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Unsupported transport mode, no recording command issued"), __func__);
+		UE_LOGF_REF(LogCategory, Error, "[%s] Unsupported transport mode, no recording command issued", __func__);
 		RecordingAttemptFailedCallback();
 		return false;
 	}

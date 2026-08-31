@@ -471,10 +471,10 @@ bool FTraceAuxiliaryImpl::EnableChannel(ChannelType ChannelIdentifier, const FTr
 	{
 		if (!Channel->IsEnabled())
 		{
-			UE_LOG_REF(
+			UE_LOGF_REF(
 				LogCategory,
 				Error,
-				TEXT("Channel '%s' is read only. It is not allowed to manually enable this channel."),
+				"Channel '%ls' is read only. It is not allowed to manually enable this channel.",
 				ChannelName.ToString()
 			);
 		}
@@ -491,10 +491,10 @@ bool FTraceAuxiliaryImpl::EnableChannel(ChannelType ChannelIdentifier, const FTr
 		}
 		else
 		{
-			UE_LOG_REF(
+			UE_LOGF_REF(
 				LogCategory,
 				Warning,
-				TEXT("Cannot enable channel '%s': %s"),
+				"Cannot enable channel '%ls': %ls",
 				ChannelName.ToString(),
 				DenyReason
 			);
@@ -535,10 +535,10 @@ bool FTraceAuxiliaryImpl::DisableChannel(ChannelType ChannelIdentifier, const FT
 	// It is not possible to change read only channels once trace is initialized.
 	if (bReadOnlyChannelsFrozen && Channel->IsReadOnly())
 	{
-		UE_LOG_REF(
+		UE_LOGF_REF(
 			LogCategory,
 			Error,
-			TEXT("Channel '%s' is read only. It is not allowed to manually disable this channel."),
+			"Channel '%ls' is read only. It is not allowed to manually disable this channel.",
 			ChannelName.ToString()
 		);
 		return Channel->IsEnabled();
@@ -554,10 +554,10 @@ bool FTraceAuxiliaryImpl::DisableChannel(ChannelType ChannelIdentifier, const FT
 		}
 		else
 		{
-			UE_LOG_REF(
+			UE_LOGF_REF(
 				LogCategory,
 				Warning,
-				TEXT("Cannot disable channel '%s': %s"),
+				"Cannot disable channel '%ls': %ls",
 				ChannelName.ToString(), DenyReason
 			);
 		}
@@ -584,13 +584,13 @@ bool FTraceAuxiliaryImpl::Connect(FTraceAuxiliary::EConnectionType Type, const T
 {
 	if (bHasPanicked)
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("Trace has panicked, cannot start new trace."));
+		UE_LOGF_REF(LogCategory, Warning, "Trace has panicked, cannot start new trace.");
 		return false;
 	}
 	// Connect to trace server or write to a file, but only if we're not already tracing.
 	if (UE::Trace::IsTracing())
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("Already tracing!"));
+		UE_LOGF_REF(LogCategory, Warning, "Already tracing!");
 		return true;
 	}
 
@@ -601,11 +601,11 @@ bool FTraceAuxiliaryImpl::Connect(FTraceAuxiliary::EConnectionType Type, const T
 		bConnected = SendToHost(Parameter, LogCategory, SendFlags);
 		if (bConnected)
 		{
-			UE_LOG_REF(LogCategory, Display, TEXT("Trace started (connected to trace server %s)."), *GetDest());
+			UE_LOGF_REF(LogCategory, Display, "Trace started (connected to trace server %ls).", *GetDest());
 		}
 		else
 		{
-			UE_LOG_REF(LogCategory, Error, TEXT("Trace failed to connect (trace host: %s)!"), Parameter ? Parameter : TEXT(""));
+			UE_LOGF_REF(LogCategory, Error, "Trace failed to connect (trace host: %ls)!", Parameter ? Parameter : TEXT(""));
 		}
 	}
 	else if (Type == FTraceAuxiliary::EConnectionType::File)
@@ -614,20 +614,20 @@ bool FTraceAuxiliaryImpl::Connect(FTraceAuxiliary::EConnectionType Type, const T
 		bConnected = WriteToFile(Parameter, LogCategory, SendFlags);
 		if (bConnected)
 		{
-			UE_LOG_REF(LogCategory, Display, TEXT("Trace started (writing to file \"%s\")."), *GetDest());
+			UE_LOGF_REF(LogCategory, Display, "Trace started (writing to file \"%ls\").", *GetDest());
 		}
 		else
 		{
-			UE_LOG_REF(LogCategory, Error, TEXT("Trace failed to connect (file: \"%s\")!"), Parameter ? Parameter : TEXT(""));
+			UE_LOGF_REF(LogCategory, Error, "Trace failed to connect (file: \"%ls\")!", Parameter ? Parameter : TEXT(""));
 		}
 	}
 	else if (Type == FTraceAuxiliary::EConnectionType::None)
 	{
-		UE_LOG_REF(LogCategory, Log, TEXT("No trace connection. Tracing to in-memory cache."));
+		UE_LOGF_REF(LogCategory, Log, "No trace connection. Tracing to in-memory cache.");
 	}
 	else
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("Unknown trace connection type (%u)!"), uint32(Type));
+		UE_LOGF_REF(LogCategory, Error, "Unknown trace connection type (%u)!", uint32(Type));
 	}
 
 	if (bConnected)
@@ -852,7 +852,7 @@ bool FTraceAuxiliaryImpl::Stop(const FTraceAuxiliary::FLogCategoryAlias& LogCate
 {
 	if (bHasPanicked)
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("Trace has panicked, cannot stop trace."));
+		UE_LOGF_REF(LogCategory, Warning, "Trace has panicked, cannot stop trace.");
 		return false;
 	}
 	if (IsParentProcessAndPreFork())
@@ -1000,7 +1000,7 @@ bool FTraceAuxiliaryImpl::SendToHost(const TCHAR* InHost, const FTraceAuxiliary:
 	FString Host(HostView);
 	if (!UE::Trace::SendTo(*Host, Port, SendFlags))
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("Unable to trace to host '%s'"), InHost);
+		UE_LOGF_REF(LogCategory, Warning, "Unable to trace to host '%ls'", InHost);
 		return false;
 	}
 
@@ -1082,14 +1082,14 @@ bool FTraceAuxiliaryImpl::FinalizeFilePath(const TCHAR* InPath, FString& OutPath
 	{
 		if (!FileManager.MakeDirectory(*WriteDir, true))
 		{
-			UE_LOG_REF(LogCategory, Warning, TEXT("Failed to create directory '%s'"), *WriteDir);
+			UE_LOGF_REF(LogCategory, Warning, "Failed to create directory '%ls'", *WriteDir);
 			return false;
 		}
 	}
 
 	if (!bTruncateFile && FileManager.FileExists(*NativePath))
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("Trace file '%s' already exists"), *NativePath);
+		UE_LOGF_REF(LogCategory, Warning, "Trace file '%ls' already exists", *NativePath);
 		return false;
 	}
 
@@ -1255,11 +1255,11 @@ bool FTraceAuxiliaryImpl::WriteToFile(const TCHAR* Path, const FTraceAuxiliary::
 	{
 		if (FPathViews::Equals(NativePath, FStringView(Path)))
 		{
-			UE_LOG_REF(LogCategory, Warning, TEXT("Unable to trace to file '%s'"), *NativePath);
+			UE_LOGF_REF(LogCategory, Warning, "Unable to trace to file '%ls'", *NativePath);
 		}
 		else
 		{
-			UE_LOG_REF(LogCategory, Warning, TEXT("Unable to trace to file '%s' (transformed from '%s')"), *NativePath, Path ? Path : TEXT("null"));
+			UE_LOGF_REF(LogCategory, Warning, "Unable to trace to file '%ls' (transformed from '%ls')", *NativePath, Path ? Path : TEXT("null"));
 		}
 		return false;
 	}
@@ -1283,7 +1283,7 @@ bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAux
 		return false;
 	}
 
-	UE_LOG_REF(LogCategory, Log, TEXT("Writing trace snapshot to '%s'..."), *NativePath);
+	UE_LOGF_REF(LogCategory, Log, "Writing trace snapshot to '%ls'...", *NativePath);
 
 	const bool bResult = UE::Trace::WriteSnapshotTo(*NativePath, MaxTailSize);
 
@@ -1291,11 +1291,11 @@ bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAux
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_OnSnapshotSaved);
 		FTraceAuxiliary::OnSnapshotSaved.Broadcast(FTraceAuxiliary::EConnectionType::File, NativePath);
-		UE_LOG_REF(LogCategory, Display, TEXT("Trace snapshot generated in %.3f seconds to \"%s\"."), FPlatformTime::Seconds() - StartTime, *NativePath);
+		UE_LOGF_REF(LogCategory, Display, "Trace snapshot generated in %.3f seconds to \"%ls\".", FPlatformTime::Seconds() - StartTime, *NativePath);
 	}
 	else
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("Failed to trace snapshot to \"%s\"."), *NativePath);
+		UE_LOGF_REF(LogCategory, Error, "Failed to trace snapshot to \"%ls\".", *NativePath);
 	}
 
 	return bResult;
@@ -1312,7 +1312,7 @@ bool FTraceAuxiliaryImpl::SendSnapshot(const TCHAR* InHost, uint32 InPort, const
 		InHost = TEXT("localhost");
 	}
 
-	UE_LOG_REF(LogCategory, Log, TEXT("Sending trace snapshot to '%s'..."), InHost);
+	UE_LOGF_REF(LogCategory, Log, "Sending trace snapshot to '%ls'...", InHost);
 
 	const bool bResult = UE::Trace::SendSnapshotTo(InHost, InPort, MaxTailSize);
 
@@ -1320,11 +1320,11 @@ bool FTraceAuxiliaryImpl::SendSnapshot(const TCHAR* InHost, uint32 InPort, const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_OnSnapshotSaved);
 		FTraceAuxiliary::OnSnapshotSaved.Broadcast(FTraceAuxiliary::EConnectionType::Network, InHost);
-		UE_LOG_REF(LogCategory, Display, TEXT("Trace snapshot generated in %.3f seconds to \"%s\"."), FPlatformTime::Seconds() - StartTime, InHost);
+		UE_LOGF_REF(LogCategory, Display, "Trace snapshot generated in %.3f seconds to \"%ls\".", FPlatformTime::Seconds() - StartTime, InHost);
 	}
 	else
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("Failed to trace snapshot to \"%s\"."), InHost);
+		UE_LOGF_REF(LogCategory, Error, "Failed to trace snapshot to \"%ls\".", InHost);
 	}
 
 	return bResult;
@@ -2074,14 +2074,14 @@ static bool TraceAuxiliaryStartShared(const TCHAR* Channels, const FTraceAuxilia
 
 	if (GTraceAuxiliary.IsConnected())
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("Unable to start trace, already tracing to %s"), *GTraceAuxiliary.GetDest());
+		UE_LOGF_REF(LogCategory, Error, "Unable to start trace, already tracing to %ls", *GTraceAuxiliary.GetDest());
 		return false;
 	}
 
 	if (Channels)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_EnableChannels);
-		UE_LOG_REF(LogCategory, Display, TEXT("Requested channels: '%s'"), Channels);
+		UE_LOGF_REF(LogCategory, Display, "Requested channels: '%ls'", Channels);
 		GTraceAuxiliary.ResetCommandlineChannels();
 		GTraceAuxiliary.AddCommandlineChannels(Channels);
 		GTraceAuxiliary.EnableCommandlineChannels();

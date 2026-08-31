@@ -59,7 +59,7 @@ void FStateTreeCompilerLog::DumpToLog(const UStateTree* Asset, const FLogCategor
 {
 	if (Messages.Num() > 0 && Asset)
 	{
-		UE_LOG_REF(Category, Log, TEXT("Compile asset '%s' "), *Asset->GetPathName());
+		UE_LOGF_REF(Category, Log, "Compile asset '%ls' ", *Asset->GetPathName());
 	}
 
 	for (const FStateTreeCompilerLogMessage& StateTreeMessage : Messages)
@@ -81,15 +81,15 @@ void FStateTreeCompilerLog::DumpToLog(const UStateTree* Asset, const FLogCategor
 		switch (StateTreeMessage.Severity)
 		{
 		case EMessageSeverity::Error:
-			UE_LOG_REF(Category, Error, TEXT("%s"), *Message);
+			UE_LOGF_REF(Category, Error, "%ls", *Message);
 			break;
 		case EMessageSeverity::PerformanceWarning:
 		case EMessageSeverity::Warning:
-			UE_LOG_REF(Category, Warning, TEXT("%s"), *Message);
+			UE_LOGF_REF(Category, Warning, "%ls", *Message);
 			break;
 		case EMessageSeverity::Info:
 		default:
-			UE_LOG_REF(Category, Log, TEXT("%s"), *Message);
+			UE_LOGF_REF(Category, Log, "%ls", *Message);
 			break;
 		};
 	}

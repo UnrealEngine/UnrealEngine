@@ -40,12 +40,12 @@ void FSymbolHelper::GetPathsFromEnvVars(const FLogCategoryAlias& LogCategory, TA
 		};
 
 	const FString InsightsSymbolPath = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_INSIGHTS_SYMBOL_PATH"));
-	UE_LOG_REF(LogCategory, Log, TEXT("UE_INSIGHTS_SYMBOL_PATH: %s"), InsightsSymbolPath.IsEmpty() ? TEXT("not set") : *InsightsSymbolPath);
+	UE_LOGF_REF(LogCategory, Log, "UE_INSIGHTS_SYMBOL_PATH: %ls", InsightsSymbolPath.IsEmpty() ? TEXT("not set") : *InsightsSymbolPath);
 	SplitEnvPaths(InsightsSymbolPath, OutSearchPaths);
 
 #if PLATFORM_WINDOWS
 	const FString NTSymbolPath = FPlatformMisc::GetEnvironmentVariable(TEXT("_NT_SYMBOL_PATH"));
-	UE_LOG_REF(LogCategory, Log, TEXT("_NT_SYMBOL_PATH: %s"), NTSymbolPath.IsEmpty() ? TEXT("not set") : *NTSymbolPath);
+	UE_LOGF_REF(LogCategory, Log, "_NT_SYMBOL_PATH: %ls", NTSymbolPath.IsEmpty() ? TEXT("not set") : *NTSymbolPath);
 	SplitEnvPaths(NTSymbolPath, OutSearchPaths);
 #endif
 }
@@ -65,13 +65,13 @@ void FSymbolHelper::GetPathsFromSettings(const FLogCategoryAlias& LogCategory, T
 #if !NO_LOGGING
 	if (SymbolSearchPaths.IsEmpty())
 	{
-		UE_LOG_REF(LogCategory, Log, TEXT("SymbolSearchPaths not set in the UnrealInsightsSettings.ini file."));
+		UE_LOGF_REF(LogCategory, Log, "SymbolSearchPaths not set in the UnrealInsightsSettings.ini file.");
 	}
 	else
 	{
 		for (const FString& Path : SymbolSearchPaths)
 		{
-			UE_LOG_REF(LogCategory, Log, TEXT("+SymbolSearchPaths=%s"), *Path);
+			UE_LOGF_REF(LogCategory, Log, "+SymbolSearchPaths=%ls", *Path);
 		}
 	}
 #endif

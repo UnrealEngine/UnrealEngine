@@ -160,7 +160,7 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 
 	if (!ensureAlwaysMsgf(!IsRecording(), TEXT("Received a recording start command while a recording is already active")))
 	{
-		UE_LOG_REF(LogCategory, Log, TEXT("[%hs] There is an active recording. Attempting to stop it..."), __func__)
+		UE_LOGF_REF(LogCategory, Log, "[%s] There is an active recording. Attempting to stop it...", __func__)
 		StopRecording();
 	}
 
@@ -175,12 +175,12 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	// This is aggressive but until Trace supports multi-sessions, just take over.
 	if (FTraceAuxiliary::IsConnected())
 	{
-		UE_LOG_REF(LogCategory, Log, TEXT("[%hs] There is an active trace session. attempting to disconnect..."), __func__);
+		UE_LOGF_REF(LogCategory, Log, "[%s] There is an active trace session. attempting to disconnect...", __func__);
 
 		//TODO: We should make the wait async like we do whe we attempt to connect to a live session
 		if (FTraceAuxiliary::Stop() && WaitForTraceSessionDisconnect())
 		{
-			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Successful disconnect attempt!."), __func__);
+			UE_LOGF_REF(LogCategory, Log, "[%s] Successful disconnect attempt!.", __func__);
 		}
 		else
 		{
@@ -208,13 +208,13 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 				GenerateRecordingFileName(FileTarget);
 			}
 
-			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Generated trace file name [%s]"), __func__, *FileTarget);
+			UE_LOGF_REF(LogCategory, Log, "[%s] Generated trace file name [%ls]", __func__, *FileTarget);
 
 			bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *FileTarget, nullptr, &TracingOptions, LogCategory);
 		}
 		else
 		{
-			UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Unsupported Transport mode [%s]"), __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode))
+			UE_LOGF_REF(LogCategory, Error, "[%s] Unsupported Transport mode [%ls]", __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode))
 		}
 	}
 	else if (InRecordingStartCommand.RecordingMode == ERecordingMode::Live)
@@ -229,13 +229,13 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 		{
 			if (!ensureMsgf(ExternalRelayExecutorDelegate.IsBound(), TEXT("Cannot start a trace in relay mode without a Relay Executor")))
 			{
-				UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Cannot start a trace in relay mode without a Relay Executor"), __func__);
+				UE_LOGF_REF(LogCategory, Error, "[%s] Cannot start a trace in relay mode without a Relay Executor", __func__);
 				break;
 			}
 
 			if (RelayWriter && !RelayWriter->IsClosed())
 			{
-				UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Attempting to relay trace, but there is a relay writer still open"), __func__);
+				UE_LOGF_REF(LogCategory, Warning, "[%s] Attempting to relay trace, but there is a relay writer still open", __func__);
 				RelayWriter->Close();
 			}
 
@@ -258,7 +258,7 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 		}
 		case ETraceTransportMode::Invalid:
 		case ETraceTransportMode::FileSystem:
-			UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Unsupported Transport mode [%s]"), __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode));
+			UE_LOGF_REF(LogCategory, Error, "[%s] Unsupported Transport mode [%ls]", __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode));
 			break;
 		}
 	}
@@ -287,7 +287,7 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	}
 	else
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Failed to start recording | Reason: [%s]"), __func__, *FailureReason.ToString());
+		UE_LOGF_REF(LogCategory, Error, "[%s] Failed to start recording | Reason: [%ls]", __func__, *FailureReason.ToString());
 
 #if WITH_EDITOR
 		FMessageDialog::Open(EAppMsgType::Ok, FText::FormatOrdered(LOCTEXT("StartRecordingFailedMessage", "Failed to start recording. \n\n{0}"), FailureReason));
@@ -333,7 +333,7 @@ void FRuntimeModule::StopRecording()
 
 	if (!IsRecording())
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Attempted to stop recording when there is no recording active."), __func__);
+		UE_LOGF_REF(LogCategory, Warning, "[%s] Attempted to stop recording when there is no recording active.", __func__);
 		return;
 	}
 
@@ -483,12 +483,12 @@ void FRuntimeModule::HandleRelayOverflow()
 {
 	if (ExternalRelayOverflowHandlerDelegate.IsBound())
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Relay writer has overflowed. Executing external overflow handler... "), __func__);
+		UE_LOGF_REF(LogCategory, Error, "[%s] Relay writer has overflowed. Executing external overflow handler... ", __func__);
 		ExternalRelayOverflowHandlerDelegate.Execute();
 		return;
 	}
 
-	UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Relay writer has overflowed. Stopping Recording... "), __func__);
+	UE_LOGF_REF(LogCategory, Error, "[%s] Relay writer has overflowed. Stopping Recording... ", __func__);
 	StopRecording();
 }
 
@@ -532,7 +532,7 @@ bool FRuntimeModule::RecordingTimerTick(float DeltaTime)
 
 void FRuntimeModule::HandleTraceConnectionEstablished()
 {
-	UE_LOG_REF(LogCategory, Log, TEXT("Trace connection established."));
+	UE_LOGF_REF(LogCategory, Log, "Trace connection established.");
 
 	if (OnConnectionDelegateHandle.IsValid())
 	{
@@ -566,7 +566,7 @@ void FRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType Tra
 	{
 		if (!ensure(bRequestedStop))
 		{
-			UE_LOG_REF(LogCategory, Warning, TEXT("Trace Recording has been stopped unexpectedly"));
+			UE_LOGF_REF(LogCategory, Warning, "Trace Recording has been stopped unexpectedly");
 
 #if WITH_EDITOR
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("UnexpectedStopMessage", "Trace recording has been stopped unexpectedly. Debugger cannot continue with the recording session... "));
@@ -621,7 +621,7 @@ bool FRuntimeModule::WaitForTraceChannelsEnabled(float MaxWaitTimeSeconds)
 		return true;
 	}
 
-	UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Waiting for trace channels to be enabled..."), __func__);
+	UE_LOGF_REF(LogCategory, Log, "[%s] Waiting for trace channels to be enabled...", __func__);
 
 	// Counting whole intervals keeps the slow task's completed work exactly at its total, which FSlowTask's overflow ensure requires
 	constexpr float WaitIntervalSeconds = 0.1f;
@@ -639,7 +639,7 @@ bool FRuntimeModule::WaitForTraceChannelsEnabled(float MaxWaitTimeSeconds)
 	{
 		if (TraceChannelsEnabledEvent->Wait(WaitIntervalMs))
 		{
-			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Trace channels enabled after %.1f seconds"), __func__, static_cast<float>(IntervalIndex) * WaitIntervalSeconds);
+			UE_LOGF_REF(LogCategory, Log, "[%s] Trace channels enabled after %.1f seconds", __func__, static_cast<float>(IntervalIndex) * WaitIntervalSeconds);
 			return true;
 		}
 
@@ -647,7 +647,7 @@ bool FRuntimeModule::WaitForTraceChannelsEnabled(float MaxWaitTimeSeconds)
 		WaitForChannelsSlowTask.EnterProgressFrame(WorkPerWaitInterval);
 		if (WaitForChannelsSlowTask.ShouldCancel())
 		{
-			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Cancelled waiting for trace channels to be enabled per user request after %.1f seconds"), __func__, static_cast<float>(IntervalIndex + 1) * WaitIntervalSeconds);
+			UE_LOGF_REF(LogCategory, Log, "[%s] Cancelled waiting for trace channels to be enabled per user request after %.1f seconds", __func__, static_cast<float>(IntervalIndex + 1) * WaitIntervalSeconds);
 			return false;
 		}
 #endif
@@ -659,7 +659,7 @@ bool FRuntimeModule::WaitForTraceChannelsEnabled(float MaxWaitTimeSeconds)
 	const bool bResult = TraceChannelsEnabledEvent->Wait(0);
 	if (!bResult)
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Timed out waiting for trace channels to be enabled after %.1f seconds"), __func__, MaxWaitTimeSeconds);
+		UE_LOGF_REF(LogCategory, Warning, "[%s] Timed out waiting for trace channels to be enabled after %.1f seconds", __func__, MaxWaitTimeSeconds);
 	}
 
 	return bResult;
@@ -668,7 +668,7 @@ bool FRuntimeModule::WaitForTraceChannelsEnabled(float MaxWaitTimeSeconds)
 void FRuntimeModule::SaveAndDisabledCurrentEnabledTraceChannels()
 {
 	// Until we support allowing other channels, indicate in the logs that we are disabling everything else
-	UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Disabling additional trace channels..."), __func__);
+	UE_LOGF_REF(LogCategory, Log, "[%s] Disabling additional trace channels...", __func__);
 
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 	OriginalTraceChannelsState.Reset();
@@ -690,7 +690,7 @@ void FRuntimeModule::SaveAndDisabledCurrentEnabledTraceChannels()
 void FRuntimeModule::RestoreTraceChannelsToPreRecordingState()
 {
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
-	UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Restoring trace channels state..."), __func__);
+	UE_LOGF_REF(LogCategory, Log, "[%s] Restoring trace channels state...", __func__);
 
 	for (const TPair<FString, bool>& ChannelWithState : OriginalTraceChannelsState)
 	{

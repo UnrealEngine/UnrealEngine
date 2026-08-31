@@ -64,7 +64,7 @@ void FEngineEditorBridge::SetDataRelayTransportInstance(const TSharedPtr<IDataRe
 {
 	if (!ensure(!RelayTraceDataTransportInstance))
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("An external relay instance was already set. This cannot be changed afterwards. Ignoring set request..."));
+		UE_LOGF_REF(LogCategory, Error, "An external relay instance was already set. This cannot be changed afterwards. Ignoring set request...");
 		return;
 	}
 

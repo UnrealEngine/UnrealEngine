@@ -205,7 +205,7 @@ namespace AsyncCompilationHelpers
 					// Avoid spamming task progress while waiting
 					if (!LoggedSlowTask[IncompleteJobIndex])
 					{
-						UE_LOG_REF(LogCategory, Display, TEXT("%s"), *Progress.ToString());
+						UE_LOGF_REF(LogCategory, Display, "%ls", *Progress.ToString());
 						LoggedSlowTask[IncompleteJobIndex] = true;
 					}
 

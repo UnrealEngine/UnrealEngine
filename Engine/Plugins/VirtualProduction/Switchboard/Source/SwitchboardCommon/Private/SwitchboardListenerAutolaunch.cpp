@@ -26,7 +26,7 @@ namespace UE::SwitchboardListener::Autolaunch
 		const LSTATUS OpenResult = RegOpenKeyEx(HKEY_CURRENT_USER, *WindowsRunRegKeyPath, 0, KEY_ALL_ACCESS, &HkcuRunKey);
 		if (OpenResult != ERROR_SUCCESS)
 		{
-			UE_LOG_REF(InLogCategory, Log, TEXT("Error opening registry key %s (%08X)"), *WindowsRunRegKeyPath, OpenResult);
+			UE_LOGF_REF(InLogCategory, Log, "Error opening registry key %ls (%08X)", *WindowsRunRegKeyPath, OpenResult);
 			return nullptr;
 		}
 		return HkcuRunKey;
@@ -55,7 +55,7 @@ namespace UE::SwitchboardListener::Autolaunch
 		}
 		else if (SizeResult != ERROR_SUCCESS)
 		{
-			UE_LOG_REF(InLogCategory, Log, TEXT("Error reading registry value %s:\"%s\" (%08X)"), *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, SizeResult);
+			UE_LOGF_REF(InLogCategory, Log, "Error reading registry value %ls:\"%ls\" (%08X)", *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, SizeResult);
 			return FString();
 		}
 
@@ -67,12 +67,12 @@ namespace UE::SwitchboardListener::Autolaunch
 		const LSTATUS QueryResult = RegQueryValueEx(HkcuRunKey, *ListenerAutolaunchRegValueName, nullptr, &ValueType, reinterpret_cast<LPBYTE>(CharArray.GetData()), &ValueSizeBytes);
 		if (QueryResult != ERROR_SUCCESS)
 		{
-			UE_LOG_REF(InLogCategory, Log, TEXT("Error reading registry value %s:\"%s\" (%08X)"), *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, QueryResult);
+			UE_LOGF_REF(InLogCategory, Log, "Error reading registry value %ls:\"%ls\" (%08X)", *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, QueryResult);
 			return FString();
 		}
 		else if (ValueType != REG_SZ)
 		{
-			UE_LOG_REF(InLogCategory, Log, TEXT("Registry value %s:\"%s\" has wrong type (%u)"), *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, ValueType);
+			UE_LOGF_REF(InLogCategory, Log, "Registry value %ls:\"%ls\" has wrong type (%u)", *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, ValueType);
 			return FString();
 		}
 
@@ -116,7 +116,7 @@ namespace UE::SwitchboardListener::Autolaunch
 		const LSTATUS SetResult = RegSetValueEx(HkcuRunKey, *ListenerAutolaunchRegValueName, 0, REG_SZ, reinterpret_cast<const BYTE*>(CharArray.GetData()), CharArray.Num() * sizeof(TCHAR));
 		if (SetResult != ERROR_SUCCESS)
 		{
-			UE_LOG_REF(InLogCategory, Error, TEXT("Error setting registry value %s:\"%s\" (%08X)"), *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, SetResult);
+			UE_LOGF_REF(InLogCategory, Error, "Error setting registry value %ls:\"%ls\" (%08X)", *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, SetResult);
 			return false;
 		}
 
@@ -140,7 +140,7 @@ namespace UE::SwitchboardListener::Autolaunch
 		const LSTATUS DeleteResult = RegDeleteValue(HkcuRunKey, *ListenerAutolaunchRegValueName);
 		if (DeleteResult != ERROR_SUCCESS)
 		{
-			UE_LOG_REF(InLogCategory, Error, TEXT("Error deleting registry value %s:\"%s\" (%08X)"), *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, DeleteResult);
+			UE_LOGF_REF(InLogCategory, Error, "Error deleting registry value %ls:\"%ls\" (%08X)", *WindowsRunRegKeyPath, *ListenerAutolaunchRegValueName, DeleteResult);
 			return false;
 		}
 

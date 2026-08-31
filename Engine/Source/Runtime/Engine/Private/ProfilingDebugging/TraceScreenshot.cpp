@@ -75,7 +75,7 @@ void FTraceScreenshot::RequestScreenshot(FString Name, bool bShowUI, const FLogC
 {
 	if (!SHOULD_TRACE_SCREENSHOT())
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("Could not trace screenshot because the screenshot trace channel is off. Turn it on using \"Trace.Enable Screenshot\"."));
+		UE_LOGF_REF(LogCategory, Error, "Could not trace screenshot because the screenshot trace channel is off. Turn it on using \"Trace.Enable Screenshot\".");
 		return;
 	}
 
