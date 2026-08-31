@@ -2425,7 +2425,11 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	// Only set this post fork if used.
 	bInitialized = true;
 
+#if !UE_TRACE_ENABLED
+	UE_LOGF(LogTrace, Log, "Initializing minimal trace...");
+#else
 	UE_LOGF(LogTrace, Log, "Initializing trace...");
+#endif
 
 	// Trace out information about this session. This is done before initialization,
 	// so that it is always sent (all channels are enabled prior to initialization).
