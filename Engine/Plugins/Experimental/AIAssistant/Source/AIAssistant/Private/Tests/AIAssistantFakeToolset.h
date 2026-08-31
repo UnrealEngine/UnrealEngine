@@ -45,6 +45,7 @@ public:
 public:
 	// Tool results by tool name.
 	TMap<FString, TArray<TValueOrError<FString, FString>>> ToolResultsByName;
+	TMap<FString, int32> ToolExecutionCountsByName;
 
 	// The token handed to the most recent ExecuteToolInternal call, so a test can assert what the
 	// dispatch path passed down.

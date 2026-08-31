@@ -732,8 +732,15 @@ namespace UE::AIAssistant
 			ToolScope = ScopeResult.StealValue();
 		}
 
-		TFuture<TValueOrError<FString, FString>> ToolFuture =
-			ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson);
+		TFuture<TValueOrError<FString, FString>> ToolFuture;
+		if (HostServices.ExecuteTool)
+		{
+			ToolFuture = HostServices.ExecuteTool(Name, ToolCall.ArgumentsRawJson);
+		}
+		else
+		{
+			ToolFuture = ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson);
+		}
 
 		return FBackgroundableToolCall::Run(
 			MoveTemp(ToolFuture),

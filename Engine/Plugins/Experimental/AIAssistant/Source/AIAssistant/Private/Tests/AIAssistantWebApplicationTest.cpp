@@ -1634,6 +1634,51 @@ namespace UE::AIAssistant
 		return true;
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAIAssistantWebApplicationProcessToolCallContentHostExecutionTakesPrecedence, "AIAssistant.Assistant.WebApplication.ProcessToolCallContent.HostExecutionTakesPrecedence", AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationProcessToolCallContentHostExecutionTakesPrecedence::RunTest(const FString& UnusedParameters)
+	{
+		const FString ToolName = TEXT("Sandwich.SpreadPeanutButter");
+		const FString ArgumentsRawJson = TEXT(R"json({"type": "crunchy"})json");
+		auto Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
+
+		int32 HostExecutionCount = 0;
+		FString HostToolName;
+		FString HostArgumentsRawJson;
+		FWebHostServices HostServices;
+		HostServices.ExecuteTool = [&HostExecutionCount, &HostToolName, &HostArgumentsRawJson](const FString& Name, const FString& JsonInput)
+		{
+			++HostExecutionCount;
+			HostToolName = Name;
+			HostArgumentsRawJson = JsonInput;
+			return MakeFulfilledPromise<TValueOrError<FString, FString>>(MakeValue(FFakeToolset::SUCCESSFUL_RESULT)).GetFuture();
+		};
+
+		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		if (!WebApplicationWithTracker.EnsureInitialized())
+		{
+			return false;
+		}
+		auto SandwichToolset = MakeShared<FFakeToolset>(TEXT("Sandwich"));
+		auto RegistryToolCallPromise = SandwichToolset->AddFakeToolCall(TEXT("SpreadPeanutButter"));
+		Registry->RegisterToolset(SandwichToolset);
+		WebApplication->bCallBaseAddUserMessageToConversation = false;
+
+		FToolCallContent ToolCallContent = MakeToolCallContent(ToolName, ArgumentsRawJson, MakeTuple(1, 1));
+		TFuture<TValueOrError<void, FString>> Result = WebApplication->ProcessToolCallContent(ToolCallContent, TEXT("test_conversation"));
+
+		TestEqual(TEXT("Host executor should be called once"), HostExecutionCount, 1);
+		TestEqual(TEXT("Host executor should receive the tool name"), HostToolName, ToolName);
+		TestEqual(TEXT("Host executor should receive the tool arguments"), HostArgumentsRawJson, ArgumentsRawJson);
+		TestTrue(TEXT("Host execution should complete without the registry promise"), Result.IsReady());
+		TestEqual(TEXT("Registry tool should not execute"), SandwichToolset->ToolExecutionCountsByName.FindRef(TEXT("SpreadPeanutButter")), 0);
+		RegistryToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationProcessToolCallContentErroneousCall,
 		"AIAssistant.Assistant.WebApplication.ProcessToolCallContent.ErroneousCall",

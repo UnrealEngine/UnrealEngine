@@ -22,6 +22,7 @@ namespace UE::AIAssistant
 		const FString& ToolName, const FString& JsonInput,
 		UE::ToolsetRegistry::FToolCancellationToken CancellationToken)
 	{
+		++ToolExecutionCountsByName.FindOrAdd(ToolName);
 		LastCancellationToken = MoveTemp(CancellationToken);
 		TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise;
 		if (!ToolPromises.RemoveAndCopyValue(ToolName, Promise) || !Promise)

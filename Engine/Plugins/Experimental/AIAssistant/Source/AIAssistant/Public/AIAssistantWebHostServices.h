@@ -4,9 +4,11 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Async/Future.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
 
 #include "AIAssistantAssetTypes.h"
 #include "AIAssistantStagingBackend.h"
@@ -28,6 +30,7 @@ namespace UE::AIAssistant
 		TFunction<void()> PrepareSuccessfulToolCompletion;
 		TFunction<TOptional<TArray<FAssistantAssetRef>>(const FDragDropEvent&)> GetDroppedAssets;
 		TFunction<void(const FString&)> RevealAsset;
+		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&)> ExecuteTool;
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
 	};
 }
