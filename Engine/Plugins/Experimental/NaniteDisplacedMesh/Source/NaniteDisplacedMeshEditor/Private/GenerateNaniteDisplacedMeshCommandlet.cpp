@@ -19,6 +19,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "NaniteDisplacedMeshEditorModule.h"
 #include "NaniteDisplacedMeshLog.h"
 #include "PackageSourceControlHelper.h"
@@ -171,6 +172,65 @@ namespace UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh
 			}
 		}
 		return false;
+	}
+
+	// Returns whether the PackageName lives under one of PackageRoots.
+	// @note	Walks the path to find the package root. The cost is that depth rather than the number of roots.
+	//			There is one root for each external package folder per processed level.
+	static bool IsPackageUnderAnyRoot(const FName PackageName, const TSet<FString>& PackageRoots)
+	{
+		if (PackageRoots.IsEmpty() || PackageName.IsNone())
+		{
+			return false;
+		}
+
+		FString BasePath = PackageName.ToString();
+		int32 SlashIndex = INDEX_NONE;
+		while (BasePath.FindLastChar(TEXT('/'), SlashIndex) && SlashIndex > 0)
+		{
+			BasePath.LeftInline(SlashIndex, EAllowShrinking::No);
+			if (PackageRoots.Contains(BasePath))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	// Appends the roots of the external packages owned by the level being processed.
+	// GetExternalObjectsPaths also returns the external actor paths, including the ones contributed by registered providers.
+	// Content bundle and external data layer roots are therefore covered without special casing them.
+	// @note	The content bundle provider enumerates in-memory GameFeatureData assets as well as on-disk ones.
+	//			Roots still depend on which game feature plugins are loaded.
+	static void AddOwnedExternalPackageRoots(const FName LevelPackageName, TSet<FString>& OutOwnedExternalPackageRoots)
+	{
+		for (FString& ExternalPath : ULevel::GetExternalObjectsPaths(LevelPackageName.ToString()))
+		{
+			while (ExternalPath.EndsWith(TEXT("/")))
+			{
+				ExternalPath.LeftChopInline(1, EAllowShrinking::No);
+			}
+
+			if (ExternalPath.IsEmpty())
+			{
+				continue;
+			}
+
+			// The registered providers contribute external actor roots only.
+			// Add the external object path as well, so external objects can also be gathered.
+			FString ExternalObjectsPath = ExternalPath.Replace(FPackagePath::GetExternalActorsFolderName(), FPackagePath::GetExternalObjectsFolderName());
+
+			OutOwnedExternalPackageRoots.Add(MoveTemp(ExternalPath));
+			OutOwnedExternalPackageRoots.Add(MoveTemp(ExternalObjectsPath));
+		}
+	}
+
+	static TArray<FString> GetSortedArray(const TSet<FString>& PackageNames)
+	{
+		TArray<FString> SortedNames = PackageNames.Array();
+		SortedNames.Sort();
+		return SortedNames;
 	}
 
 	bool ShouldLoadLevel(const FAssetData& LevelAssetData, const TSet<FTopLevelAssetPath>& ImportToLookFor)
@@ -381,7 +441,7 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 		}
 	}
 
-	// Add dependencies of the levels to list of item that also need to be processed even if they are not in the original request list.
+	// Add dependencies of the levels to the list of items that need to be processed even if they are not in the original request list.
 	TArray<FAssetData> LevelAssetsAddedByDependencies;
 	{
 		TSet<FName> StopSearchAt;
@@ -419,11 +479,10 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 			}
 		}
 
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Initial dependency pass found %d package(s) to process", DependenciesToProcess.Num());
 
-		/**
-		 * Temporary solution to handle the fact that the dependencies created by the content bundles are not present in the asset registry.
-		 * This assume that the level instance is created in via an actor that live in a content bundle won't also have a content bundle.
-		 */
+		// Make a second pass for dependencies of packages being processed or external packages owned by a level being processed.
+		// Content bundles and external data layers create level instance dependencies that the asset registry does not record.
 		{
 			AssetRegistry.WaitForCompletion();
 			FARFilter WorldFilter;
@@ -432,7 +491,6 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 			TArray<FAssetData> AllLevels;
 			AssetRegistry.GetAssets(WorldFilter, AllLevels);
 			
-			TSet<FName> AlreadyScannedReferences;
 			TSet<FName> LevelsName;
 			LevelsName.Reserve(AllLevels.Num());
 			for (const FAssetData& LevelAsset : AllLevels)
@@ -440,70 +498,111 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 				LevelsName.Add(LevelAsset.PackageName);
 			}
 
-			FString ExternalActorFolder(TEXT("/__ExternalActors__/"));
-			FString ExternalObjectFolder(TEXT("/__ExternalObjects__/"));
-			UE::AssetRegistry::FDependencyQuery WorkAroundQueryFlags;
-			/**
-			 * For all levels search their references for 1 level and then search their dependencies for 1 level.
-			 * Example: Level referenced by an possible the level instance actor that live in a content bundle.
-			 */
+			// Build the candidate list first. Some steps may be skipped when nothing needs to be evaluated.
+			// Gathering the external package roots below queries every GameFeatureData asset once per level.
+			TArray<FName> CandidateLevels;
+			CandidateLevels.Reserve(AllLevels.Num());
 			for (const FAssetData& LevelAsset : AllLevels)
 			{
-				if (StopSearchAt.Contains(LevelAsset.PackageName))
+				// StopSearchAt is the visited set, so it also holds dependencies that ShouldSkipPackage rejected.
+				using UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::ShouldSkipPackage;
+				if (!StopSearchAt.Contains(LevelAsset.PackageName) && !ShouldSkipPackage(LevelAsset.PackageName, EditorOnlyPluginMounts, NeverCookPackagePathPrefixes))
 				{
-					continue;
+					CandidateLevels.Add(LevelAsset.PackageName);
 				}
-				if (UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::ShouldSkipPackage(LevelAsset.PackageName, EditorOnlyPluginMounts, NeverCookPackagePathPrefixes))
-				{
-					continue;
-				}
+			}
+			CandidateLevels.Sort([](const FName A, const FName B) { return A.Compare(B) < 0; });
+			const int32 CandidateCount = CandidateLevels.Num();
 
+			// Gather the root package paths for owned external packages ...
+			TSet<FString> OwnedExternalPackageRoots;
+
+			// Packages that will actually be processed.
+			TSet<FName> ProcessedPackages;
+			ProcessedPackages.Reserve(LevelAssets.Num() + DependenciesToProcess.Num());
+			for (const FAssetData& LevelAsset : LevelAssets)
+			{
+				ProcessedPackages.Add(LevelAsset.PackageName);
+			}
+			ProcessedPackages.Append(DependenciesToProcess);
+
+			// Build the list of roots from levels being processed. Content that does not cook should not pull other levels into the run.
+			if (!CandidateLevels.IsEmpty())
+			{
+				for (const FName& PackageName : ProcessedPackages)
+				{
+					if (LevelsName.Contains(PackageName))
+					{
+						using UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::AddOwnedExternalPackageRoots;
+						AddOwnedExternalPackageRoots(PackageName, OwnedExternalPackageRoots);
+					}
+				}
+			}
+
+			{
+				int32 PassCount = 0;
+				int32 TotalAdditionalLevels = 0;
+				TArray<FName> AddedLevels;
 				TArray<FName> LevelReferencers;
-				AssetRegistry.GetReferencers(LevelAsset.PackageName, LevelReferencers, UE::AssetRegistry::EDependencyCategory::Package, WorkAroundQueryFlags);
-				for (const FName& LevelReference : LevelReferencers)
+				TSet<FName> UnreferencedLevels;
+
+				bool bAddedAnyThisPass = true;
+				while (bAddedAnyThisPass)
 				{
-					if (StopSearchAt.Contains(LevelReference))
-					{
-						DependenciesToProcess.Add(LevelAsset.PackageName);
-						StopSearchAt.Add(LevelAsset.PackageName);
-						break;
-					}
+					++PassCount;
+					AddedLevels.Reset();
+					UnreferencedLevels.Reset();
 
-					if (AlreadyScannedReferences.Contains(LevelReference))
+					for (const FName& CandidateLevel : CandidateLevels)
 					{
-						continue;
-					}
-
-
-					bool bHasAddedLevelToDependenciesToProcess = false;
-					// Limit the references search to the external actors and objects
-					FString LevelReferenceAsString = LevelReference.ToString();
-					if (LevelReferenceAsString.Contains(ExternalActorFolder) || LevelReferenceAsString.Contains(ExternalObjectFolder))
-					{
-						TArray<FName> Dependencies;
-						AssetRegistry.GetDependencies(LevelReference, Dependencies, UE::AssetRegistry::EDependencyCategory::Package, WorkAroundQueryFlags);
-						for (const FName& Dependency : Dependencies)
+						// This query must NOT filter by Game or Build like the initial dependencies pass.
+						// PackageDependencyData clears the Game property on the edge from an external actor to its own world.
+						LevelReferencers.Reset();
+						AssetRegistry.GetReferencers(CandidateLevel, LevelReferencers, UE::AssetRegistry::EDependencyCategory::Package);
+						if (LevelReferencers.IsEmpty())
 						{
-							// Check if the asset is refered in the original dependencies chain and that it is a level.
-							if (StopSearchAt.Contains(Dependency) && LevelsName.Contains(Dependency))
+							UnreferencedLevels.Add(CandidateLevel);
+							continue;
+						}
+
+						for (const FName& LevelReference : LevelReferencers)
+						{
+							// Add the candidate when the referencer is being processed, or is an external package owned by a level being processed.
+							// The asset registry does handle such cases, and may not find these dependencies .
+							using UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::IsPackageUnderAnyRoot;
+							if (ProcessedPackages.Contains(LevelReference) || IsPackageUnderAnyRoot(LevelReference, OwnedExternalPackageRoots))
 							{
-								bHasAddedLevelToDependenciesToProcess = true;
-								DependenciesToProcess.Add(LevelAsset.PackageName);
+								AddedLevels.Add(CandidateLevel);
 								break;
 							}
 						}
+					}
 
-						if (bHasAddedLevelToDependenciesToProcess)
+					bAddedAnyThisPass = !AddedLevels.IsEmpty();
+					if (bAddedAnyThisPass)
+					{
+						for (const FName& AddedLevel : AddedLevels)
 						{
-							StopSearchAt.Add(LevelReference);
-							break;
+							DependenciesToProcess.Add(AddedLevel);
+							ProcessedPackages.Add(AddedLevel);
+
+							using UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::AddOwnedExternalPackageRoots;
+							AddOwnedExternalPackageRoots(AddedLevel, OwnedExternalPackageRoots);
 						}
-						else
+						TotalAdditionalLevels += AddedLevels.Num();
+
+						// Drop levels added this pass along with the ones nothing references.
+						// A candidate with no referencers can never be added by a later pass.
+						const TSet<FName> AddedThisPass(AddedLevels);
+						CandidateLevels.RemoveAll([&AddedThisPass, &UnreferencedLevels](const FName& CandidateLevel)
 						{
-							AlreadyScannedReferences.Add(LevelReference);
-						}
+							return AddedThisPass.Contains(CandidateLevel) || UnreferencedLevels.Contains(CandidateLevel);
+						});
 					}
 				}
+
+				UE_LOGF(LogNaniteDisplacedMesh, Display, "External package scan added %d of %d candidate level(s) in %d pass(es), from %d owned external package root(s)",
+															TotalAdditionalLevels, CandidateCount, PassCount, OwnedExternalPackageRoots.Num());
 			}
 		}
 
@@ -512,6 +611,14 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 		DependenciesFilter.bIncludeOnlyOnDiskAssets = true;
 		DependenciesFilter.PackageNames = DependenciesToProcess.Array();
 		AssetRegistry.GetAssets(DependenciesFilter, LevelAssetsAddedByDependencies);
+	}
+
+	// Process the levels in a stable order so two runs can be diffed directly.
+	// Asset registry enumeration order is not guaranteed consistent between processes.
+	{
+		constexpr auto ByPackageName = [](const FAssetData& A, const FAssetData& B) { return A.PackageName.Compare(B.PackageName) < 0; };
+		LevelAssets.Sort(ByPackageName);
+		LevelAssetsAddedByDependencies.Sort(ByPackageName);
 	}
 
 	// Prepare the actor filters for the level that use world partition or one file per actor
@@ -573,7 +680,11 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 
 	if (LinkedPackageFolders.Num() > 0)
 	{
-		UE_LOGF(LogNaniteDisplacedMesh, Display, "Find existing meshes (with prefix %ls) in %d folder(s):\n\t%ls", LinkedDisplacedMeshAssetNamePrefix, LinkedPackageFolders.Num(), *FString::Join(LinkedPackageFolders, TEXT("\n\t")));
+		// Report every list in a stable order so two runs can be diffed, the deletion list above all.
+		using UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::GetSortedArray;
+
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Find existing meshes (with prefix %ls) in %d folder(s):\n\t%ls",
+				LinkedDisplacedMeshAssetNamePrefix, LinkedPackageFolders.Num(), *FString::Join(GetSortedArray(LinkedPackageFolders), TEXT("\n\t")));
 
 		const TSet<FString> ExistingPackageNames  = GetPackagesInFolders(LinkedPackageFolders, LinkedDisplacedMeshAssetNamePrefix);
 		const TSet<FString> UnusedPackageNames = ExistingPackageNames.Difference(LinkedPackageNames);
@@ -582,7 +693,7 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 
 		if (ExistingPackageNames.Num() > 0)
 		{
-			UE_LOGF(LogNaniteDisplacedMesh, Display, "Found %d existing mesh(es):\n\t%ls", ExistingPackageNames.Num(), *FString::Join(ExistingPackageNames, TEXT("\n\t")));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Found %d existing mesh(es):\n\t%ls", ExistingPackageNames.Num(), *FString::Join(GetSortedArray(ExistingPackageNames), TEXT("\n\t")));
 		}
 		else
 		{
@@ -592,19 +703,19 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 		UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
 
 
-		TArray<FString> AddedPackageNamesAsArray = AddedPackageNames.Array();
+		TArray<FString> AddedPackageNamesAsArray = GetSortedArray(AddedPackageNames);
 		if (AddedPackageNames.Num() > 0)
 		{
 			// Might be redundant, but not sure if we can rely on the auto check out on save
 			SourceControlHelper.AddToSourceControl(AddedPackageNamesAsArray);
-			UE_LOGF(LogNaniteDisplacedMesh, Display, "Found %d added mesh(es):\n\t%ls", AddedPackageNames.Num(), *FString::Join(AddedPackageNames, TEXT("\n\t")));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Found %d added mesh(es):\n\t%ls", AddedPackageNames.Num(), *FString::Join(AddedPackageNamesAsArray, TEXT("\n\t")));
 		}
 		else
 		{
 			UE_LOGF(LogNaniteDisplacedMesh, Display, "No added meshes found");
 		}
 
-		TArray<FString> OtherAddedPackagesAsArray = AddedOtherPackages.Array();
+		TArray<FString> OtherAddedPackagesAsArray = GetSortedArray(AddedOtherPackages);
 		if (OtherAddedPackagesAsArray.Num())
 		{
 			// Might be redundant, but not sure if we can rely on the auto check out on save
@@ -614,9 +725,10 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 
 		UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
 
+		const TArray<FString> SortedUnusedPackageNames = GetSortedArray(UnusedPackageNames);
 		if (UnusedPackageNames.Num() > 0)
 		{
-			UE_LOGF(LogNaniteDisplacedMesh, Display, "Found %d unused mesh(es):\n\t%ls", UnusedPackageNames.Num(), *FString::Join(UnusedPackageNames, TEXT("\n\t")));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Found %d unused mesh(es):\n\t%ls", UnusedPackageNames.Num(), *FString::Join(SortedUnusedPackageNames, TEXT("\n\t")));
 		}
 		else
 		{
@@ -628,7 +740,7 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 		TArray<FString> DeletedFilenames;	
 		if (bDeleteUnused)
 		{
-			const TArray<FString> PackagesToDelete = UnusedPackageNames.Array();
+			const TArray<FString>& PackagesToDelete = SortedUnusedPackageNames;
 			DeletedFilenames.Append(SourceControlHelpers::PackageFilenames(PackagesToDelete));
 
 			if (PackagesToDelete.Num() > 0)
@@ -758,16 +870,24 @@ void UGenerateNaniteDisplacedMeshCommandlet::LoadLevel(const FAssetData& AssetDa
 	{
 		if (PersistentLevel->bUseExternalActors)
 		{
-			const FString ExternalActorsPath = ULevel::GetExternalActorsPath(AssetData.PackageName.ToString());
-			
 			IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
 
 			// No need to scan the folder since those are already scanned when we scanned the level dependencies
 
 			FARFilter ActorsPathFilter;
-			ActorsPathFilter.PackagePaths.Add(FName(*ExternalActorsPath));
 			ActorsPathFilter.bRecursivePaths = true;
 			ActorsPathFilter.bIncludeOnlyOnDiskAssets = true;
+
+			// Content bundles and external data layers host their actors outside the base folder of the level.
+			// Take every path the registered providers contribute rather than the base one alone.
+			// A displaced material reached only by an external actor is otherwise never linked.
+			const TArray<FString> ExternalActorsPaths = ULevel::GetExternalActorsPaths(AssetData.PackageName.ToString());
+			ActorsPathFilter.PackagePaths.Reserve(ExternalActorsPaths.Num());
+			for (const FString& ExternalActorsPath : ExternalActorsPaths)
+			{
+				ActorsPathFilter.PackagePaths.Add(FName(*ExternalActorsPath));
+			}
+
 			FARCompiledFilter CompiledActorsPathFilter;
 			AssetRegistry.CompileFilter(ActorsPathFilter, CompiledActorsPathFilter);
 
