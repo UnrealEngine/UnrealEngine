@@ -2,6 +2,7 @@
 
 #include "MovieRenderPipelineToolsetModule.h"
 
+#include "CoreGlobals.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "MovieRenderPipelineToolset.h"
@@ -14,7 +15,10 @@ void FMovieRenderPipelineToolsetModule::StartupModule()
 	FCoreDelegates::OnPreExit.AddRaw(
 		this, &FMovieRenderPipelineToolsetModule::OnPreExit);
 
-	RegisterToolset();
+	if (IsEngineStartupModuleLoadingComplete())
+	{
+		RegisterToolset();
+	}
 }
 
 void FMovieRenderPipelineToolsetModule::ShutdownModule()
