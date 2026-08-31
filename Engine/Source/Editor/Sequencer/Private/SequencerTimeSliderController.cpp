@@ -1075,14 +1075,14 @@ int32 FSequencerTimeSliderController::DrawSelectionRange(const FGeometry& InGeom
 	const FScrubRangeToScreen& InRangeToScreen,
 	const FPaintPlaybackRangeArgs& InRangeArgs) const
 {
-	const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / GetTickResolution();
-	if (SelectionRange.IsEmpty())
+	const TRange<FFrameNumber> SelectionTickRange = TimeSliderArgs.SelectionRange.Get();
+	if (SelectionTickRange.IsEmpty())
 	{
 		return LayerId;
 	}
 
-	const float SelectionRangeL = InRangeToScreen.InputToLocalX(SelectionRange.GetLowerBoundValue());
-	const float SelectionRangeR = InRangeToScreen.InputToLocalX(SelectionRange.GetUpperBoundValue()) - 1.f;
+	const float SelectionRangeL = GetRangeStartPixel(UE::MovieScene::DiscreteInclusiveLower(SelectionTickRange), InRangeToScreen);
+	const float SelectionRangeR = GetRangeEndPixel(UE::MovieScene::DiscreteExclusiveUpper(SelectionTickRange), InRangeToScreen) - 1.f;
 
 	const FLinearColor DrawColor = FAppStyle::GetSlateColor(TEXT("SelectionColor")).GetColor(FWidgetStyle());
 	const float SelectionWidth = FMath::Max(0.f, SelectionRangeR - SelectionRangeL);
@@ -1132,6 +1132,84 @@ int32 FSequencerTimeSliderController::DrawSelectionRange(const FGeometry& InGeom
 	return LayerId + 1;
 }
 
+bool FSequencerTimeSliderController::AreRangesDisplayFrameAligned() const
+{
+	return false;
+}
+
+FFrameTime FSequencerTimeSliderController::GetRangeStartTickTime(const FFrameNumber InRangeStartTick) const
+{
+	if (!AreRangesDisplayFrameAligned())
+	{
+		return FFrameTime(InRangeStartTick);
+	}
+
+	const FFrameRate TickResolution = GetTickResolution();
+	const FFrameRate DisplayRate = GetDisplayRate();
+
+	// The range covers the whole frame it starts in, so present it from that frame's start
+	const FFrameTime RangeStartDisplayTime = FFrameRate::TransformTime(FFrameTime(InRangeStartTick), TickResolution, DisplayRate);
+
+	return FFrameRate::TransformTime(FFrameTime(RangeStartDisplayTime.FloorToFrame()), DisplayRate, TickResolution);
+}
+
+float FSequencerTimeSliderController::GetRangeStartPixel(const FFrameNumber InRangeStartTick, const FScrubRangeToScreen& InRangeToScreen) const
+{
+	const FFrameRate TickResolution = GetTickResolution();
+	return InRangeToScreen.InputToLocalX(GetRangeStartTickTime(InRangeStartTick) / TickResolution);
+}
+
+FFrameTime FSequencerTimeSliderController::GetRangeEndTickTime(const FFrameNumber InRangeEndTick) const
+{
+	if (!AreRangesDisplayFrameAligned())
+	{
+		return FFrameTime(InRangeEndTick);
+	}
+
+	const FFrameRate TickResolution = GetTickResolution();
+	const FFrameRate DisplayRate = GetDisplayRate();
+
+	// The exclusive upper bound is the first excluded tick, so step back into the last included frame before rounding up
+	const FFrameTime LastIncludedDisplayTime = FFrameRate::TransformTime(FFrameTime(InRangeEndTick - 1), TickResolution, DisplayRate);
+
+	return FFrameRate::TransformTime(FFrameTime(LastIncludedDisplayTime.FloorToFrame() + 1), DisplayRate, TickResolution);
+}
+
+float FSequencerTimeSliderController::GetRangeEndPixel(const FFrameNumber InRangeEndTick, const FScrubRangeToScreen& InRangeToScreen) const
+{
+	const FFrameRate TickResolution = GetTickResolution();
+	return InRangeToScreen.InputToLocalX(GetRangeEndTickTime(InRangeEndTick) / TickResolution);
+}
+
+bool FSequencerTimeSliderController::GetPlaybackRangePixels(const FScrubRangeToScreen& InRangeToScreen, float& OutRangeL, float& OutRangeR) const
+{
+	if (!TimeSliderArgs.PlaybackRange.IsSet())
+	{
+		return false;
+	}
+
+	const TRange<FFrameNumber> PlaybackRange = TimeSliderArgs.PlaybackRange.Get();
+
+	OutRangeL = GetRangeStartPixel(UE::MovieScene::DiscreteInclusiveLower(PlaybackRange), InRangeToScreen);
+	OutRangeR = GetRangeEndPixel(UE::MovieScene::DiscreteExclusiveUpper(PlaybackRange), InRangeToScreen) - 1.f;
+
+	return true;
+}
+
+bool FSequencerTimeSliderController::GetSubSequenceRangePixels(const FScrubRangeToScreen& InRangeToScreen, float& OutRangeL, float& OutRangeR) const
+{
+	const TOptional<TRange<FFrameNumber>> RangeValue = TimeSliderArgs.SubSequenceRange.Get();
+	if (!RangeValue.IsSet() || RangeValue->IsEmpty())
+	{
+		return false;
+	}
+
+	OutRangeL = GetRangeStartPixel(UE::MovieScene::DiscreteInclusiveLower(*RangeValue), InRangeToScreen) - 1;
+	OutRangeR = GetRangeEndPixel(UE::MovieScene::DiscreteExclusiveUpper(*RangeValue), InRangeToScreen) + 1;
+
+	return true;
+}
+
 int32 FSequencerTimeSliderController::DrawPlaybackRange(const FGeometry& InGeometry,
 	const FSlateRect& InCullingRect,
 	FSlateWindowElementList& OutDrawElements,
@@ -1163,16 +1241,13 @@ int32 FSequencerTimeSliderController::DrawPlaybackRangeMarkers(const FGeometry& 
 		return LayerId;
 	}
 
-	if (!TimeSliderArgs.PlaybackRange.IsSet())
+	float PlaybackRangeL = 0.f;
+	float PlaybackRangeR = 0.f;
+
+	if (!GetPlaybackRangePixels(InRangeToScreen, PlaybackRangeL, PlaybackRangeR))
 	{
 		return LayerId;
 	}
-
-	const TRange<FFrameNumber> PlaybackRange = TimeSliderArgs.PlaybackRange.Get();
-	const FFrameRate TickResolution = GetTickResolution();
-
-	float PlaybackRangeL = InRangeToScreen.InputToLocalX(PlaybackRange.GetLowerBoundValue() / TickResolution);
-	float PlaybackRangeR = InRangeToScreen.InputToLocalX(PlaybackRange.GetUpperBoundValue() / TickResolution) - 1.f;
 
 	const float BrushWidth = FMath::Max(1.f, InRangeArgs.BrushWidth);
 	const float EndBrushX = FMath::Max(PlaybackRangeL, PlaybackRangeR - BrushWidth);
@@ -1223,28 +1298,19 @@ int32 FSequencerTimeSliderController::DrawPlaybackRangeExcludedRegions(const FGe
 	const FScrubRangeToScreen& InRangeToScreen,
 	const FPaintPlaybackRangeArgs& InRangeArgs) const
 {
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer.IsValid())
+	if (!WeakSequencer.IsValid())
 	{
 		return LayerId;
 	}
 
-	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!SequencerSettings)
+	float PlaybackRangeL = 0.f;
+	float PlaybackRangeR = 0.f;
+
+	if (!GetPlaybackRangePixels(InRangeToScreen, PlaybackRangeL, PlaybackRangeR))
 	{
 		return LayerId;
 	}
 
-	if (!TimeSliderArgs.PlaybackRange.IsSet())
-	{
-		return LayerId;
-	}
-
-	const TRange<FFrameNumber> PlaybackRange = TimeSliderArgs.PlaybackRange.Get();
-	const FFrameRate TickResolution = GetTickResolution();
-
-	const float PlaybackRangeL = InRangeToScreen.InputToLocalX(PlaybackRange.GetLowerBoundValue() / TickResolution);
-	const float PlaybackRangeR = InRangeToScreen.InputToLocalX(PlaybackRange.GetUpperBoundValue() / TickResolution) - 1.f;
 	const uint8 OpacityBlend = TimeSliderArgs.SubSequenceRange.Get().IsSet() ? 128 : 255;
 
 	// Black tint for excluded regions
@@ -1294,20 +1360,13 @@ int32 FSequencerTimeSliderController::DrawSubSequenceRangeMarkers(const FGeometr
 		return LayerId;
 	}
 
-	TOptional<TRange<FFrameNumber>> RangeValue;
-	RangeValue = TimeSliderArgs.SubSequenceRange.Get(RangeValue);
+	float SubSequenceRangeL = 0.f;
+	float SubSequenceRangeR = 0.f;
 
-	if (!RangeValue.IsSet() || RangeValue->IsEmpty())
+	if (!GetSubSequenceRangePixels(RangeToScreen, SubSequenceRangeL, SubSequenceRangeR))
 	{
 		return LayerId;
 	}
-
-	const FFrameRate   Resolution = GetTickResolution();
-	const FFrameNumber LowerFrame = RangeValue.GetValue().GetLowerBoundValue();
-	const FFrameNumber UpperFrame = RangeValue.GetValue().GetUpperBoundValue();
-
-	const float SubSequenceRangeL = RangeToScreen.InputToLocalX(LowerFrame / Resolution) - 1;
-	const float SubSequenceRangeR = RangeToScreen.InputToLocalX(UpperFrame / Resolution) + 1;
 
 	static const FSlateBrush* LineBrushL(FAppStyle::GetBrush(TEXT("Sequencer.Timeline.PlayRange_L")));
 	static const FSlateBrush* LineBrushR(FAppStyle::GetBrush(TEXT("Sequencer.Timeline.PlayRange_R")));
@@ -1346,20 +1405,13 @@ int32 FSequencerTimeSliderController::DrawSubSequenceRangeExcludedRegions(const 
 		return LayerId;
 	}
 
-	TOptional<TRange<FFrameNumber>> RangeValue;
-	RangeValue = TimeSliderArgs.SubSequenceRange.Get(RangeValue);
+	float SubSequenceRangeL = 0.f;
+	float SubSequenceRangeR = 0.f;
 
-	if (!RangeValue.IsSet() || RangeValue->IsEmpty())
+	if (!GetSubSequenceRangePixels(RangeToScreen, SubSequenceRangeL, SubSequenceRangeR))
 	{
 		return LayerId;
 	}
-
-	const FFrameRate   Resolution = GetTickResolution();
-	const FFrameNumber LowerFrame = RangeValue.GetValue().GetLowerBoundValue();
-	const FFrameNumber UpperFrame = RangeValue.GetValue().GetUpperBoundValue();
-
-	const float SubSequenceRangeL = RangeToScreen.InputToLocalX(LowerFrame / Resolution) - 1;
-	const float SubSequenceRangeR = RangeToScreen.InputToLocalX(UpperFrame / Resolution) + 1;
 
 	// Black tint for excluded regions
 	FSlateDrawElement::MakeBox(
@@ -1391,20 +1443,13 @@ int32 FSequencerTimeSliderController::DrawSubSequenceRangeHashMarks(const FGeome
 		return LayerId;
 	}
 
-	TOptional<TRange<FFrameNumber>> RangeValue;
-	RangeValue = TimeSliderArgs.SubSequenceRange.Get(RangeValue);
+	float SubSequenceRangeL = 0.f;
+	float SubSequenceRangeR = 0.f;
 
-	if (!RangeValue.IsSet() || RangeValue->IsEmpty())
+	if (!GetSubSequenceRangePixels(RangeToScreen, SubSequenceRangeL, SubSequenceRangeR))
 	{
 		return LayerId;
 	}
-
-	const FFrameRate   Resolution = GetTickResolution();
-	const FFrameNumber LowerFrame = RangeValue.GetValue().GetLowerBoundValue();
-	const FFrameNumber UpperFrame = RangeValue.GetValue().GetUpperBoundValue();
-
-	const float SubSequenceRangeL = RangeToScreen.InputToLocalX(LowerFrame / Resolution) - 1;
-	const float SubSequenceRangeR = RangeToScreen.InputToLocalX(UpperFrame / Resolution) + 1;
 
 	const FLinearColor PlaybackRangeStartColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeStartColor();
 	const FLinearColor PlaybackRangeEndColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeEndColor();
@@ -3199,7 +3244,8 @@ void FSequencerTimeSliderController::PanByDelta( float InDelta )
 bool FSequencerTimeSliderController::HitTestRangeStart(const FScrubRangeToScreen& RangeToScreen, const TRange<double>& Range, float HitPixel) const
 {
 	static float BrushSizeInStateUnits = 6.f, DragToleranceSlateUnits = 2.f, MouseTolerance = 2.f;
-	const float  RangeStartPixel = RangeToScreen.InputToLocalX(Range.GetLowerBoundValue());
+	const FFrameNumber RangeStartTick = GetTickResolution().AsFrameTime(Range.GetLowerBoundValue()).RoundToFrame();
+	const float  RangeStartPixel = GetRangeStartPixel(RangeStartTick, RangeToScreen);
 
 	// Hit test against the brush region to the right of the playback start position, +/- DragToleranceSlateUnits
 	return HitPixel >= RangeStartPixel - MouseTolerance - DragToleranceSlateUnits &&
@@ -3209,7 +3255,8 @@ bool FSequencerTimeSliderController::HitTestRangeStart(const FScrubRangeToScreen
 bool FSequencerTimeSliderController::HitTestRangeEnd(const FScrubRangeToScreen& RangeToScreen, const TRange<double>& Range, float HitPixel) const
 {
 	static float BrushSizeInStateUnits = 6.f, DragToleranceSlateUnits = 2.f, MouseTolerance = 2.f;
-	const float  RangeEndPixel = RangeToScreen.InputToLocalX(Range.GetUpperBoundValue());
+	const FFrameNumber RangeEndTick = GetTickResolution().AsFrameTime(Range.GetUpperBoundValue()).RoundToFrame();
+	const float  RangeEndPixel = GetRangeEndPixel(RangeEndTick, RangeToScreen);
 
 	// Hit test against the brush region to the left of the playback end position, +/- DragToleranceSlateUnits
 	return HitPixel >= RangeEndPixel - MouseTolerance - BrushSizeInStateUnits - DragToleranceSlateUnits &&

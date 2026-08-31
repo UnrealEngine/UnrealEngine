@@ -378,6 +378,69 @@ protected:
 		const FScrubRangeToScreen& InRangeToScreen,
 		const FPaintPlaybackRangeArgs& InRangeArgs) const;
 
+	/** @return True if ranges are presented aligned to the display frame boundaries that enclose them */
+	virtual bool AreRangesDisplayFrameAligned() const;
+
+	/**
+	 * Maps the start of a range to the inclusive lower bound it is presented at.
+	 *
+	 * @param InRangeStartTick The inclusive lower bound of the range, in tick resolution.
+	 *
+	 * @return The presented inclusive lower bound, in tick resolution.
+	 */
+	FFrameTime GetRangeStartTickTime(const FFrameNumber InRangeStartTick) const;
+
+	/**
+	 * Maps the start of a range to the pixel that its start marker occupies.
+	 *
+	 * @param InRangeStartTick The inclusive lower bound of the range, in tick resolution.
+	 * @param InRangeToScreen The mapping used to convert times into local pixels.
+	 *
+	 * @return The local X pixel, before any brush inset is applied.
+	 */
+	float GetRangeStartPixel(const FFrameNumber InRangeStartTick, const FScrubRangeToScreen& InRangeToScreen) const;
+
+	/**
+	 * Maps the end of a range to the exclusive upper bound it is presented at.
+	 *
+	 * @param InRangeEndTick The exclusive upper bound of the range, in tick resolution.
+	 *
+	 * @return The presented exclusive upper bound, in tick resolution.
+	 */
+	FFrameTime GetRangeEndTickTime(const FFrameNumber InRangeEndTick) const;
+
+	/**
+	 * Maps the end of a range to the pixel that its end marker occupies.
+	 *
+	 * @param InRangeEndTick The exclusive upper bound of the range, in tick resolution.
+	 * @param InRangeToScreen The mapping used to convert times into local pixels.
+	 *
+	 * @return The local X pixel, before any brush inset is applied.
+	 */
+	float GetRangeEndPixel(const FFrameNumber InRangeEndTick, const FScrubRangeToScreen& InRangeToScreen) const;
+
+	/**
+	 * Maps the playback range to the pixels its start and end markers occupy.
+	 *
+	 * @param InRangeToScreen The mapping used to convert times into local pixels.
+	 * @param OutRangeL The local X pixel of the start marker.
+	 * @param OutRangeR The local X pixel of the end marker.
+	 *
+	 * @return False if there is no playback range to draw.
+	 */
+	bool GetPlaybackRangePixels(const FScrubRangeToScreen& InRangeToScreen, float& OutRangeL, float& OutRangeR) const;
+
+	/**
+	 * Maps the sub-sequence range to the pixels its start and end markers occupy.
+	 *
+	 * @param InRangeToScreen The mapping used to convert times into local pixels.
+	 * @param OutRangeL The local X pixel of the start marker.
+	 * @param OutRangeR The local X pixel of the end marker.
+	 *
+	 * @return False if there is no sub-sequence range to draw.
+	 */
+	bool GetSubSequenceRangePixels(const FScrubRangeToScreen& InRangeToScreen, float& OutRangeL, float& OutRangeR) const;
+
 	/**
 	 * Draw the playback range.
 	 *
