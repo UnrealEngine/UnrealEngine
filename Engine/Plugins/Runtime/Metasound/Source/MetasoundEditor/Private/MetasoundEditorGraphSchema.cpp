@@ -3,7 +3,6 @@
 
 #include "AssetDefinitionRegistry.h"
 #include "Algo/AnyOf.h"
-#include "AudioParameter.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
@@ -3549,14 +3548,8 @@ void UMetasoundEditorGraphSchema::GetVariableActions(FGraphActionMenuBuilder& Ac
 	const UMetasoundEditorSettings* Settings = GetDefault<UMetasoundEditorSettings>();
 	for (const FMetasoundFrontendVariable& Variable : Variables)
 	{
-		FText VariableDisplayName = Variable.DisplayName;
-		if (VariableDisplayName.IsEmptyOrWhitespace())
-		{
-			FName Namespace;
-			FName ParameterName;
-			Audio::FParameterPath::SplitName(Variable.Name, Namespace, ParameterName);
-			VariableDisplayName = FText::FromName(ParameterName);
-		}
+		constexpr bool bIncludeNamespace = true;
+		const FText VariableDisplayName = FGraphBuilder::GetDisplayName(Variable, bIncludeNamespace);
 		const FGuid VariableID = Variable.ID;
 
 		const int32 VariableRecentIndex = Settings->FindRecentlyUsedMetaSoundsGraphAction(VariableID.ToString());

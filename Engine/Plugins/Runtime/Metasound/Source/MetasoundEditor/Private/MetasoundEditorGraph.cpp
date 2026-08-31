@@ -1772,29 +1772,15 @@ TArray<UMetasoundEditorGraphMemberNode*> UMetasoundEditorGraphVariable::GetNodes
 
 FText UMetasoundEditorGraphVariable::GetDisplayName() const
 {
-	constexpr bool bIncludeNamespace = true;
-
 	const FMetasoundFrontendVariable* Variable = GetFrontendVariable();
-	if (!Variable)
+	if (Variable == nullptr)
 	{
 		return FText::GetEmpty();
 	}
 
-	FText DisplayName = Variable->DisplayName;
-	if (DisplayName.IsEmptyOrWhitespace())
-	{
-		FName Namespace;
-		FName ParameterName;
-		Audio::FParameterPath::SplitName(Variable->Name, Namespace, ParameterName);
+	constexpr bool bIncludeNamespace = true;
 
-		DisplayName = FText::FromName(ParameterName);
-		if (bIncludeNamespace && !Namespace.IsNone())
-		{
-			return FText::Format(LOCTEXT("VariableDisplayNameWithNamespaceFormat", "{0} ({1})"), DisplayName, FText::FromName(Namespace));
-		}
-	}
-
-	return DisplayName;
+	return Metasound::Editor::FGraphBuilder::GetDisplayName(*Variable, bIncludeNamespace);
 }
 
 void UMetasoundEditorGraphVariable::SetDisplayName(const FText& InNewName, bool bPostTransaction)

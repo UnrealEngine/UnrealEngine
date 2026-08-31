@@ -104,6 +104,10 @@ namespace Metasound
 			// only DisplayName, then the VariableName is used. 
 			static FText GetDisplayName(const Frontend::IVariableController& InFrontendVariable, bool bInIncludeNamespace = false);
 
+			// Returns a display name for a variable. If the variable has an empty or whitespace
+			// only DisplayName, then the VariableName is used.
+			static FText GetDisplayName(const FMetasoundFrontendVariable& InVariable, bool bInIncludeNamespace);
+
 			// Display-string helper for a node, keyed by NodeID by class type: input/output nodes
 			// use the owning graph member's metadata; all others use the node's class metadata.
 			static FText GetNodeDisplayName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InNodeID, bool bInIncludeNamespace);

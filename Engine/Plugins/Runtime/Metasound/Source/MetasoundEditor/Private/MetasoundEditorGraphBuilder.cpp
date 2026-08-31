@@ -113,6 +113,25 @@ namespace Metasound
 				return Interface.Outputs.FindByPredicate(MatchesName);
 			}
 
+			FText GetVariableDisplayName(const FText& InDisplayName, FName InName, bool bInIncludeNamespace)
+			{
+				FText DisplayName = InDisplayName;
+				if (DisplayName.IsEmptyOrWhitespace())
+				{
+					FName Namespace;
+					FName ParameterName;
+					Audio::FParameterPath::SplitName(InName, Namespace, ParameterName);
+
+					DisplayName = FText::FromName(ParameterName);
+					if (bInIncludeNamespace && !Namespace.IsNone())
+					{
+						return FText::Format(LOCTEXT("VariableDisplayNameWithNamespaceFormat", "{0} ({1})"), DisplayName, FText::FromName(Namespace));
+					}
+				}
+
+				return DisplayName;
+			}
+
 			void RecurseClearDocumentModified(FMetasoundAssetBase& InAssetBase)
 			{
 				using namespace Metasound::Frontend;
@@ -350,21 +369,16 @@ namespace Metasound
 
 		FText FGraphBuilder::GetDisplayName(const Frontend::IVariableController& InFrontendVariable, bool bInIncludeNamespace)
 		{
-			FText DisplayName = InFrontendVariable.GetDisplayName();
-			if (DisplayName.IsEmptyOrWhitespace())
-			{
-				FName Namespace;
-				FName ParameterName;
-				Audio::FParameterPath::SplitName(InFrontendVariable.GetName(), Namespace, ParameterName);
+			using namespace GraphBuilderPrivate;
 
-				DisplayName = FText::FromName(ParameterName);
-				if (bInIncludeNamespace && !Namespace.IsNone())
-				{
-					return FText::Format(LOCTEXT("ClassMetadataDisplayNameWithNamespaceFormat", "{0} ({1})"), DisplayName, FText::FromName(Namespace));
-				}
-			}
+			return GetVariableDisplayName(InFrontendVariable.GetDisplayName(), InFrontendVariable.GetName(), bInIncludeNamespace);
+		}
 
-			return DisplayName;
+		FText FGraphBuilder::GetDisplayName(const FMetasoundFrontendVariable& InVariable, bool bInIncludeNamespace)
+		{
+			using namespace GraphBuilderPrivate;
+
+			return GetVariableDisplayName(InVariable.DisplayName, InVariable.Name, bInIncludeNamespace);
 		}
 
 		FText FGraphBuilder::GetNodeDisplayName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InNodeID, bool bInIncludeNamespace)
