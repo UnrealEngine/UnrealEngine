@@ -26,7 +26,7 @@ class TActorDescList
 	{
 		static inline uint32 GetKeyHash(const FGuid& Key)
 		{
-			return HashCombineFast(HashCombineFast(Key.A, Key.B), HashCombineFast(Key.C, Key.D));
+			return HashCombineFast(Key.A, Key.B, Key.C, Key.D);
 		}
 	};
 
