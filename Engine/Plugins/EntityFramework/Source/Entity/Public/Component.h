@@ -185,6 +185,21 @@ public:
 	/** Returns true if the component is added to an entity. This can be true even if the component isn't initialized yet. */
 	ENTITY_API bool IsInEntity() const;
 
+	/**
+	 * The UFunction name that component.OnReceive is exposed under, for use with FindFunctionByName,
+	 * or NAME_None if it could not be resolved. Resolved once and cached.
+	 */
+	ENTITY_API static FName GetOnReceiveFunctionName();
+
+	/**
+	 * Checks if the OnReceive for the provided ComponentClass is runnable. True for native implementations
+	 * (they execute no Verse bytecode), Epic-scope Verse, and <predicts> overrides. Will also return true
+	 * if no valid OnReceive function is found on the provided class. Game thread only. */
+	ENTITY_API static bool IsOnReceiveClientRunnable(TNotNull<UClass*> ComponentClass);
+
+	/** Whether this context requires IsOnReceiveClientRunnable to be consulted at all. */
+	ENTITY_API static bool ShouldSkipUserOnReceive();
+
 	/** Can this component support any form of replication? */
 	ENTITY_API virtual bool IsSupportedForNetworking() const override;
 
@@ -227,6 +242,12 @@ public:
 	// Hide this component in editor
 	virtual void SetHiddenInEditor(bool bHidden) { }
 	virtual void SetRenderAsSelected(bool bSelected) { }
+
+	/** Subscribes the IsOnReceiveClientRunnable cache to class reinstantiation. Editor only. */
+	static void RegisterClassHandlers();
+	static void UnregisterClassHandlers();
+
+	static FDelegateHandle ObjectsReInstantiatedHandle;
 #endif
 
 private:

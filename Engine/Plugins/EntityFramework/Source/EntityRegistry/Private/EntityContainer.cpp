@@ -116,22 +116,11 @@ void UEntityContainer::RegisterComponentForEntity(TNotNull<verse::component*> Co
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(RegisterComponentForEntity_OnReceiveCache);
 
-			// Set to true when we can't detect OnReceive for some reason.
-			static bool bForceAllOverrides = false;
+			const FName OnReceiveUEName = verse::component::GetOnReceiveFunctionName();
 
-			// Get and cache the UE name of the OnReceive function.
-			static const FName OnReceiveUEName = [&]() -> FName
-			{
-				const UVerseClass* ComponentBaseClass = Cast<UVerseClass>(verse::component::StaticClass());
-				const FName* FoundName = ComponentBaseClass ? ComponentBaseClass->DisplayNameToUENameFunctionMap.Find(TEXT("OnReceive")) : nullptr;
-				if (!ensureMsgf(FoundName, TEXT("UEntityContainer::RegisterComponentForEntity cannot properly detect the presence of OnReceive in a UVerseClass.")))
-				{
-					bForceAllOverrides = true;
-				}
-				return FoundName ? *FoundName : FName();
-			}();
-
-			bool bOverridesOnReceive = bForceAllOverrides;
+			// If OnReceive can't be resolved we can't tell which components override it, so assume they
+			// all do rather than silently stop delivering scene events.
+			bool bOverridesOnReceive = OnReceiveUEName.IsNone();
 
 			if (!bOverridesOnReceive)
 			{

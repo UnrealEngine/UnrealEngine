@@ -121,7 +121,8 @@ bool UEntityRegistryBase::SendUp_Impl(TNonNullPtr<verse::entity> Entity, TInterf
 			for (TNonNullPtr<verse::component>& CurrentComponent : ComponentCache)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SendUp_ComponentCheck);
-				if (CurrentComponent->IsInScene() && Invoke(CheckComponent, CurrentComponent))
+				if (CurrentComponent->IsInScene() && Invoke(CheckComponent, CurrentComponent)
+					&& verse::component::IsOnReceiveClientRunnable(CurrentComponent->GetClass()))
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(SendUp_ComponentOnReceive);
 					AutoRTFM::Transact([&]
@@ -156,6 +157,8 @@ bool UEntityRegistryBase::SendDown_Impl(TNonNullPtr<verse::entity> Entity, TInte
 	const verse::entity* EntityOwner = ASimulationEntity::GetEntityOwner(Entity);
 	const UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), EntityOwner);
 	const verse::FExecutionContext& ActiveContext = verse::FExecutionContext::GetActiveContext();
+
+	const bool bSkipUserOnReceive = verse::component::ShouldSkipUserOnReceive();
 
 	TArray<TNonNullPtr<verse::entity>> EntityChildrenCache;
 	TArray<TNonNullPtr<verse::component>> ComponentCache;
@@ -194,7 +197,8 @@ bool UEntityRegistryBase::SendDown_Impl(TNonNullPtr<verse::entity> Entity, TInte
 				for (TNonNullPtr<verse::component>& CurrentComponent : ComponentCache)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(SendDown_ComponentCheck);
-					if (CurrentComponent->IsInScene() && Invoke(CheckComponent, CurrentComponent))
+					if (CurrentComponent->IsInScene() && Invoke(CheckComponent, CurrentComponent)
+						&& verse::component::IsOnReceiveClientRunnable(CurrentComponent->GetClass()))
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(SendDown_ComponentOnReceive);
 						AutoRTFM::Transact([&]

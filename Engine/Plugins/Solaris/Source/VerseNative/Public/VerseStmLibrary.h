@@ -9,6 +9,12 @@
 
 class UFunction;
 
+namespace UE::Verse
+{
+	/** Whether creator-authored (non-Epic) Verse code is forbidden from running in this process context. */
+	UE_API bool IsUserVerseCodeDisallowed();
+}
+
 // Thise type is used as a stand-in for unknown element types in the below CustomThunk signatures.
 // The signatures of these generic CustomThunk functions aren't used in the compiled code, and are
 // only written here for the benefit of the reader.

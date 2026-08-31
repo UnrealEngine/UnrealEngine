@@ -72,6 +72,7 @@ void FEntityModule::StartupModule()
 
 #if WITH_EDITOR
 	verse::entity::RegisterClassHandlers();
+	verse::component::RegisterClassHandlers();
 
 	FEditorDelegates::OnPreWorldGenerationProcess.AddRaw(this, &FEntityModule::OnPreWorldGenerationProcess);
 	FEditorDelegates::OnPostWorldGenerationProcess.AddRaw(this, &FEntityModule::OnPostWorldGenerationProcess);
@@ -95,6 +96,7 @@ void FEntityModule::ShutdownModule()
 
 #if WITH_EDITOR
 	verse::entity::UnregisterClassHandlers();
+	verse::component::UnregisterClassHandlers();
 
 	FEditorDelegates::OnPreWorldGenerationProcess.RemoveAll(this);
 	FEditorDelegates::OnPostWorldGenerationProcess.RemoveAll(this);

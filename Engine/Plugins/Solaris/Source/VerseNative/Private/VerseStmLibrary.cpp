@@ -21,6 +21,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerseStmLibrary)
 
+namespace UE::Verse
+{
+	bool IsUserVerseCodeDisallowed()
+	{
+		return GIsClient && !GIsEditor && !WITH_VERSE_COMPILER;
+	}
+}
+
 namespace
 {
 	enum class EKind : char 
@@ -472,7 +480,7 @@ DEFINE_FUNCTION(UVerseStmLibrary::execStmEnabled)
 	{
 		// Sanity check that we aren't running non-Epic Verse code on clients.
 		// This should also be prevented at a higher-level, but this serves as an extra level of redundancy.
-		UE_CLOGF(GIsClient && !GIsEditor && !WITH_VERSE_COMPILER, LogVerseInterop, Fatal, "SOL-4610: Unexpected Verse invocation.");
+		UE_CLOGF(UE::Verse::IsUserVerseCodeDisallowed(), LogVerseInterop, Fatal, "SOL-4610: Unexpected Verse invocation.");
 	}
 
 #if UE_AUTORTFM
