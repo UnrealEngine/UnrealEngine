@@ -139,7 +139,7 @@ void SampleLocalLight(
 
 		SampleLight(
 			TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, 
-			VisibleLightHash, bHasValidHistory, LocalLightIndex, LocalLightData.Internal.LightSceneId, LightData, VolumetricScatteringIntensity, LocalLightData.Internal.PrevLocalLightIndex,
+			VisibleLightHash, bHasValidHistory, LocalLightIndex, LocalLightData.Internal.DebugLightSceneId, LightData, VolumetricScatteringIntensity, LocalLightData.Internal.PrevLocalLightIndex,
 			LightSampler,
 			DebugContext);
 	}
@@ -175,7 +175,7 @@ void SampleDirectionalLight(
 
 	SampleLight(
 		TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, 
-		VisibleLightHash, bHasValidHistory, LightIndex, ForwardLightData.LightSceneId, LightData, VolumetricScatteringIntensity, ForwardLightData.PrevLocalLightIndex,
+		VisibleLightHash, bHasValidHistory, LightIndex, ForwardLightData.DebugLightSceneId, LightData, VolumetricScatteringIntensity, ForwardLightData.PrevLocalLightIndex,
 		LightSampler,
 		DebugContext);
 }
@@ -454,7 +454,7 @@ void VolumeGenerateLightSamplesCS(
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
-						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
+						Print(DebugContext, ForwardLightData.DebugLightSceneId, Select(ForwardLightData.DebugLightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
 						Print(DebugContext, LightSample.Weight, FontValue);
 						Print(DebugContext, bWasHiddenInLastFrame ? 1u : 0u, FontValue, 8);
 						Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue, 8);

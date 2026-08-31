@@ -25,7 +25,6 @@ FLightSampleTrace GetLightSampleTrace(float3 TranslatedWorldPosition, uint Local
 		const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 		FShadowRay ShadowRay = SampleAreaLightDirection(LightData, TranslatedWorldPosition, LightSampleUV);
-
 		LightSampleTrace.Direction = ShadowRay.Direction;
 		LightSampleTrace.Distance = ShadowRay.Distance;
 	}

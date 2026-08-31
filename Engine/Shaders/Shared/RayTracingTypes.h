@@ -27,33 +27,6 @@ struct FRayTracingInstanceDescriptor
 	uint SceneInstanceIndex;
 };
 
-struct FRTLightingData
-{
-	uint   Type;
-	float  IESAtlasIndex;
-	uint   LightFunctionAtlasLightIndex;
-	float  RectLightAtlasMaxLevel;
-	float3 TranslatedLightPosition;
-	float  InvRadius;
-	float3 Direction;
-	float  FalloffExponent;
-	float3 LightColor;
-	uint   DiffuseSpecularScale;
-	float3 Tangent;
-	float  SourceRadius;
-	float2 SpotAngles;
-	float  SourceLength;
-	float  SoftSourceRadius;
-	uint   DistanceFadeMAD;
-	float  IndirectLightScale;
-	float  RectLightBarnCosAngle;
-	float  RectLightBarnLength;
-	float2 RectLightAtlasUVOffset;
-	float2 RectLightAtlasUVScale;
-};
-HLSL_STATIC_ASSERT(sizeof(FRTLightingData) == 128, "Ray tracing light structure should be kept as small as possible");
-
-// #dxr_todo: Unify this with FRTLightingData ?
 struct FPathTracingLight
 {
 	float3  TranslatedWorldPosition;
@@ -103,7 +76,6 @@ HLSL_STATIC_ASSERT(sizeof(FRayTracingDecal) == 96, "Ray tracing decal structure 
 } // namespace UE::HLSL
 
 using FRayTracingInstanceDescriptor = UE::HLSL::FRayTracingInstanceDescriptor;
-using FRTLightingData = UE::HLSL::FRTLightingData;
 using FPathTracingLight = UE::HLSL::FPathTracingLight;
 using FPathTracingPackedPathState = UE::HLSL::FPathTracingPackedPathState;
 using FRayTracingDecal = UE::HLSL::FRayTracingDecal;

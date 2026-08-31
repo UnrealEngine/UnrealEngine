@@ -297,7 +297,7 @@ void VolumeShadeLightSamplesCS(
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
-						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+						Print(DebugContext, ForwardLightData.DebugLightSceneId, Select(ForwardLightData.DebugLightSceneId == DebugLightId, FontSelected, FontValue));
 						Print(DebugContext, SampleWeight, FontValue);
 					}
 					#endif
