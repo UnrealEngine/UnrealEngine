@@ -118,6 +118,9 @@ public:
 
 	TRange<FFrameNumber> GetScrubWholeFrameRange() const;
 
+	/** @return The range that keys count as inside, with the range end presented as it is drawn */
+	TRange<FFrameNumber> GetValidKeyRange() const;
+
 	FFrameTime ComputeMouseFrameTime(const FMouseInputData& InMouseInput, const bool bInCheckSnapping) const;
 
 	void ReinitializeKeyRenderer(const TSet<TWeakViewModelPtr<FChannelModel>>& InWeakViewModels);
@@ -144,6 +147,8 @@ protected:
 		, const bool bInFromTimeSlider) override;
 
 	virtual TSharedPtr<SWidget> OpenContextMenu(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+
+	virtual bool AreRangesDisplayFrameAligned() const override;
 
 	virtual bool ReservesSingleMarkRow() const override;
 

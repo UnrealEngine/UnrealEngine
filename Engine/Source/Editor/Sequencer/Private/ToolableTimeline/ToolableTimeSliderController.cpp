@@ -12,6 +12,7 @@
 #include "Misc/InputState.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "MovieScene.h"
+#include "MovieSceneTimeHelpers.h"
 #include "MVVM/Extensions/IClockExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/SharedViewModelData.h"
@@ -1234,6 +1235,12 @@ TSharedPtr<SWidget> FToolableTimeSliderController::OpenContextMenu(const FGeomet
 	return FToolableTimelineMenu::GenerateWidget(MouseInput);
 }
 
+bool FToolableTimeSliderController::AreRangesDisplayFrameAligned() const
+{
+	// This timeline draws whole display frames, so a range is presented as covering every frame it touches
+	return true;
+}
+
 TSharedPtr<FToolableTimelineBaseTool> FToolableTimeSliderController::GetActiveTool() const
 {
 	return ActiveTool;
@@ -1561,6 +1568,41 @@ TRange<FFrameNumber> FToolableTimeSliderController::GetScrubWholeFrameRange() co
 	const FFrameNumber DisplayFrame = ScrubTimeDisplay.FloorToFrame();
 
 	return Utils::MakeTickRangeFromDisplayFrame(DisplayFrame, DisplayRate, TickResolution);
+}
+
+TRange<FFrameNumber> FToolableTimeSliderController::GetValidKeyRange() const
+{
+	const TRange<FFrameNumber> UnboundedKeyRange = FToolableTimelineKeyViewCacheState::GetUnboundedKeyRange();
+
+	const TSharedPtr<FSequencer> Sequencer = Timeline.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return UnboundedKeyRange;
+	}
+
+	const UMovieSceneSequence* const FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!FocusedSequence)
+	{
+		return UnboundedKeyRange;
+	}
+
+	const UMovieScene* const FocusedMovieScene = FocusedSequence->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return UnboundedKeyRange;
+	}
+
+	const TRange<FFrameNumber> KeyRange = Sequencer->GetSubSequenceRange().Get(FocusedMovieScene->GetPlaybackRange());
+	if (KeyRange.IsEmpty())
+	{
+		return KeyRange;
+	}
+
+	// Both bounds round up to the first whole tick that lands in the presented frame span
+	const FFrameNumber RangeStart = GetRangeStartTickTime(MovieScene::DiscreteInclusiveLower(KeyRange)).CeilToFrame();
+	const FFrameNumber RangeEnd = GetRangeEndTickTime(MovieScene::DiscreteExclusiveUpper(KeyRange)).CeilToFrame();
+
+	return TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Inclusive(RangeStart), TRangeBound<FFrameNumber>::Exclusive(RangeEnd));
 }
 
 FFrameTime FToolableTimeSliderController::SnapFrameTimeToDisplayFrame(const FFrameTime& InTickTime) const

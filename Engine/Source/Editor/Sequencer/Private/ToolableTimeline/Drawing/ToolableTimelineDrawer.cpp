@@ -573,7 +573,7 @@ int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 		RelativeTimeToPixel->PixelToFrame(BottomRight.X)
 	);
 
-	FToolableTimelineKeyViewCacheState NewCachedState(VisibleRange, *Sequencer.Get());
+	FToolableTimelineKeyViewCacheState NewCachedState(VisibleRange, *Sequencer.Get(), *TimeSliderController);
 	NewCachedState.NonLinearTransform = RelativeTimeToPixel->NonLinearTransform;
 
 	FKeyBatchParameters Params(*RelativeTimeToPixel);
