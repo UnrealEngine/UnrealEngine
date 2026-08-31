@@ -36,6 +36,7 @@ struct FAmbientLightingVolumeRenderData
 	static constexpr int32 MaxAbsVolumeSortPriority			= 127;
 
 	FLinearColor					Tint					= FLinearColor::White;
+	FLinearColor					SpecularTint			= FLinearColor::White;
 	float							SoftTransitionDistance	= MinSoftTransitionDistance;
 	EAmbientLightingVolumeShape		VolumeShape				= EAmbientLightingVolumeShape::Box;
 
@@ -83,6 +84,7 @@ public:
 
 	EAmbientLightingVolumeShape VolumeShape;
 	FLinearColor Tint;
+	FLinearColor SpecularTint;
 	float SoftTransitionDistance;
 
 	uint8 VolumeSortPriority;

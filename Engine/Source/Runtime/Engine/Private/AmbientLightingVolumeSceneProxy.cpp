@@ -62,6 +62,7 @@ FAmbientLightingVolumeRenderData FAmbientLightingVolumeRenderData::FromComponent
 
 	FAmbientLightingVolumeRenderData Data;
 	Data.Tint							= SanitizeTint(Component.Tint);
+	Data.SpecularTint					= SanitizeTint(Component.SpecularTint);
 	Data.SoftTransitionDistance			= SanitizeSoftTransitionDistance(Component.SoftTransitionDistance);
 	Data.VolumeShape					= static_cast<EAmbientLightingVolumeShape>(ComponentShape);
 	Data.VolumeSortPriority				= PackVolumeSortPriority(Component.VolumeSortPriority);
@@ -74,6 +75,7 @@ void FAmbientLightingVolumeSceneProxy::ApplyRenderData(const FAmbientLightingVol
 {
 	VolumeShape						= InData.VolumeShape;
 	Tint							= InData.Tint;
+	SpecularTint					= InData.SpecularTint;
 	SoftTransitionDistance			= InData.SoftTransitionDistance;
 	VolumeSortPriority				= InData.VolumeSortPriority;
 	bTintEnabled					= InData.bTintEnabled;

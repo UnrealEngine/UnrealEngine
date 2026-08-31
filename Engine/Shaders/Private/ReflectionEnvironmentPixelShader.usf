@@ -503,12 +503,11 @@ void ReflectionEnvironmentSkyLighting(
 		const bool bEnableSpecular = ReflectionStruct.SkyLightParameters.y > 0.0f || NumCulledReflectionCaptures > 0 || bPixelMayHaveSSR;
 
 	#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
-		const float3 AmbientLightingVolumesTint = SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition).Tint;
+		const FALVSample ALVSample = SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition);
 
-		// Commented out for first version of ALV.
-		//#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
-		//SSRReflection.rgb *= AmbientLightingVolumesTint; // Affects SSR.
-		//#endif
+		#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
+		SSRReflection.rgb *= ALVSample.SpecularTint; // Affects SSR.
+		#endif
 	#endif
 
 	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
@@ -625,12 +624,11 @@ void ReflectionEnvironmentSkyLighting(
 			}
 
 		#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
-			DiffuseLighting *= AmbientLightingVolumesTint; // 0 when Lumen diffuse GI is used
+			DiffuseLighting *= ALVSample.DiffuseTint; // 0 when Lumen diffuse GI is used
 
-			// Commented out for first version of ALV.
-			//#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
-			//SpecularLighting *= AmbientLightingVolumesTint; // Affects sky reflections.
-			//#endif
+			#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
+			SpecularLighting *= ALVSample.SpecularTint; // Affects sky reflections.
+			#endif
 		#endif
 
 			FLightAccumulator Out = (FLightAccumulator)0;

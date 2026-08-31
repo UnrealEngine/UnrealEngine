@@ -46,6 +46,7 @@ public:
 	uint32 Data2[4]; // XYZ = Z axis, W = TranslatedWorldPosition Z
 	uint32 Data3[4]; // XYZ = Scales, W = SoftTransitionDistance
 	uint32 Data4[4]; // XYZ=Tint	, W = bit field for volume shape and blend mode.
+	uint32 Data5[4]; // XYZ=SpecularTint, W = unused.
 
 	float GetMaximumScale()
 	{

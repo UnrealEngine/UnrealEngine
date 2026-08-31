@@ -862,7 +862,9 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	{
 		FAmbientLightingVolumeSceneProxy* Proxy = Scene->AmbientLightingVolumes[VolumeIndex];
 
-		const bool bIsIdentity = (Proxy->BlendMode == uint8(EAmbientLightingVolumeBlendMode::Multiply)) && Proxy->Tint.R == 1.0f && Proxy->Tint.G == 1.0f && Proxy->Tint.B == 1.0f;
+		const bool bIsIdentity = (Proxy->BlendMode == uint8(EAmbientLightingVolumeBlendMode::Multiply))
+			&& Proxy->Tint.R == 1.0f && Proxy->Tint.G == 1.0f && Proxy->Tint.B == 1.0f
+			&& Proxy->SpecularTint.R == 1.0f && Proxy->SpecularTint.G == 1.0f && Proxy->SpecularTint.B == 1.0f;
 
 		if (!Proxy->bTintEnabled || bIsIdentity)
 		{
@@ -910,6 +912,12 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		ensure(uint32(Proxy->VolumeShape) == 0 || uint32(Proxy->VolumeShape) == 1); // Only two shapes supported for now, but we can pack more bits in there if we need to.
 		ensure(uint32(Proxy->BlendMode) == 0 || uint32(Proxy->BlendMode) == 1);		// Only two shapes supported for now, but we can pack more bits in there if we need to.
 		It->Data4[3] = uint32(Proxy->VolumeShape) | ((Proxy->BlendMode == uint8(EAmbientLightingVolumeBlendMode::AlphaBlend) ? 2u : 0u)); // 30bits remaining for future use, if this is changed, please check GetMaximumScale().
+
+		// Data5.xyz = SpecularTint RGB, Data5.w = unused
+		It->Data5[0] = AsUint32(Proxy->SpecularTint.R);
+		It->Data5[1] = AsUint32(Proxy->SpecularTint.G);
+		It->Data5[2] = AsUint32(Proxy->SpecularTint.B);
+		It->Data5[3] = 0;
 
 		// Cache the world-space center so we can compute the per-view distance for sorting below.
 		UnsortedCenterPos[FinalCount] = Proxy->VolumeTransform.GetTranslation();

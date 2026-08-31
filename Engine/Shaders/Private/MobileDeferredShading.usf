@@ -191,7 +191,7 @@ void ReflectionEnvironmentSkyLighting(
 #endif
 
 #if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS
-		const float3 AmbientLightingVolumesTint = SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition).Tint;
+		const float3 AmbientLightingVolumesTint = SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition).DiffuseTint;
 		SkyLighting *= AmbientLightingVolumesTint;
 #endif
 		SkyLighting *= DiffuseAlpha;

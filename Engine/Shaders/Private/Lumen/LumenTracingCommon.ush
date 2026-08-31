@@ -34,7 +34,7 @@ float3 ApplyAmbientLightingVolumeTintToSky(float3 SkyRadiance, float3 TraceTrans
 {
 #if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
 	// Sample the ALV tint at the trace ORIGIN (the point being lit), matching the non-Lumen path which tints ambient at the shaded location.
-	SkyRadiance *= SampleAmbientLightingVolumesBruteForce(TraceTranslatedWorldOrigin).Tint;
+	SkyRadiance *= SampleAmbientLightingVolumesBruteForce(TraceTranslatedWorldOrigin).DiffuseTint;
 #endif
 	return SkyRadiance;
 }

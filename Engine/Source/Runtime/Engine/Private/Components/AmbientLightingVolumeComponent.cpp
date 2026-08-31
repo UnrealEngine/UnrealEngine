@@ -173,6 +173,17 @@ void UAmbientLightingVolumeComponent::SetTint(FLinearColor NewValue)
 	}
 }
 
+void UAmbientLightingVolumeComponent::SetSpecularTint(FLinearColor NewValue)
+{
+	NewValue = FAmbientLightingVolumeRenderData::SanitizeTint(NewValue);
+
+	if (AreDynamicDataChangesAllowed() && SpecularTint != NewValue)
+	{
+		SpecularTint = NewValue;
+		SendRenderDataCommand();
+	}
+}
+
 void UAmbientLightingVolumeComponent::SetUseSkyLightingTint(bool bNewValue)
 {
 	if (AreDynamicDataChangesAllowed() && bUseSkyLightingTint != bNewValue)
@@ -318,12 +329,14 @@ void UAmbientLightingVolumeComponent::PostEditChangeProperty(FPropertyChangedEve
 		SendRenderTransformCommand();
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, Tint) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, SpecularTint) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, SoftTransitionDistance) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, VolumeSortPriority) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, VolumeShape) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, BlendMode))
 	{
 		Tint = FAmbientLightingVolumeRenderData::SanitizeTint(Tint);
+		SpecularTint = FAmbientLightingVolumeRenderData::SanitizeTint(SpecularTint);
 		SoftTransitionDistance = FAmbientLightingVolumeRenderData::SanitizeSoftTransitionDistance(SoftTransitionDistance);
 		VolumeSortPriority = FAmbientLightingVolumeRenderData::SanitizeVolumeSortPriority(VolumeSortPriority);
 
