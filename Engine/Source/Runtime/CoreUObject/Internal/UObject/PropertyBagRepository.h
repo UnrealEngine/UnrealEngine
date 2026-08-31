@@ -10,6 +10,8 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectHash.h"
 
+#include <atomic>
+
 class UObject;
 class FMemoryArchive;
 struct FPropertyChangedChainEvent;
@@ -56,6 +58,14 @@ private:
 	friend struct FScopedInstanceDataObjectLoad;
 	friend class FPropertyBagRepositoryLock;
 	mutable FTransactionallySafeCriticalSection CriticalSection;
+
+	/**
+	 * True while AssociatedData is non-empty. Lets the reference collection hook skip the lock entirely in the
+	 * common case where nothing has an InstanceDataObject; that hook runs once per object per reference pass,
+	 * so taking the lock there serializes every collector worker. Written under CriticalSection, or under the
+	 * exclusive window where FPropertyBagRepositoryLock skips locking during garbage collection.
+	 */
+	std::atomic<bool> bHasAssociatedData = false;
 
 	// Lifetimes/ownership:
 	// Managed within UObjectBase and synced with object lifetime. The repo tracks pointers to bags, not the bags themselves.
@@ -196,6 +206,9 @@ private:
 	void Unlock() const { CriticalSection.Unlock(); }
 
 	// Internal functions requiring the repository to be locked before being called
+
+	// Refresh bHasAssociatedData after AssociatedData has been added to or removed from.
+	void UpdateHasAssociatedDataUnsafe() { bHasAssociatedData.store(!AssociatedData.IsEmpty(), std::memory_order_relaxed); }
 
 	// Delete owner reference and disassociate all data. Returns success.
 	bool RemoveAssociationUnsafe(const UObject* Owner);

@@ -220,7 +220,7 @@ void FPropertyBagRepository::ReassociateObjects(const TMap<UObject*, UObject*>& 
 			if (FPropertyBagAssociationData* NewBagData = AssociatedData.Find(Pair.Value))
 			{
 				// copy data from owner to IDO. This can be needed if for example a type mismatch was detected but the serialization code still
-				// inferred some info. Like for example if an array type mismatch occured and the new array was auto-grown in the owner to match the
+				// inferred some info. Like for example if an array type mismatch occurred and the new array was auto-grown in the owner to match the
 				// old one. This array growth needs to be copied over to the IDO to maintain it
 				CopyTaggedProperties(Pair.Value, NewBagData->InstanceDataObject);
 
@@ -241,6 +241,8 @@ void FPropertyBagRepository::ReassociateObjects(const TMap<UObject*, UObject*>& 
 			}
 		}
 	}
+
+	UpdateHasAssociatedDataUnsafe();
 }
 
 static FProperty* FindPropertyByNameAndType(const UStruct* Struct, const FProperty* SourceProperty)
@@ -768,6 +770,7 @@ bool FPropertyBagRepository::RemoveAssociationUnsafe(const UObject* Owner)
 	{
 		InstanceDataObjectToOwner.Remove(OldData.InstanceDataObject);
 		OldData.Destroy();
+		UpdateHasAssociatedDataUnsafe();
 		return true;
 	}
 	return false;
@@ -815,6 +818,16 @@ void FPropertyBagRepository::FindNestedInstanceDataObject(const UObject* Owner, 
 
 void FPropertyBagRepository::AddReferencedInstanceDataObject(const UObject* Object, FReferenceCollector& Collector)
 {
+	// Called once per object per reference collection pass, from every collector worker, so the lock below
+	// serializes all of them. A stale true is harmless, it just falls through to the locked path. A stale false
+	// can only come from an Add completing concurrently, which was never guaranteed to be observed even with the
+	// lock held. During reachability analysis mutators are excluded, and anything created mid-pass is born with
+	// the current reachable flag (FUObjectArray::AllocateUObjectIndex), so a missed edge survives that pass.
+	if (!bHasAssociatedData.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+
 	TObjectPtr<UObject> InstanceDataObject;
 	{
 		FPropertyBagRepositoryLock LockRepo(this);
@@ -948,6 +961,7 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 
 	FPropertyBagAssociationData& BagData = AssociatedData.Add(Owner);
 	BagData.InstanceDataObject = InstanceDataObject;
+	UpdateHasAssociatedDataUnsafe();
 
 	// Load the IDO.
 	if (StartOffset != EndOffset)
@@ -994,6 +1008,7 @@ void FPropertyBagRepository::PurgeAllAssociations()
 	// PurgeInstanceDataObjectTypeCaches() drops the type-side memoization.
 	AssociatedData.Empty();
 	InstanceDataObjectToOwner.Empty();
+	UpdateHasAssociatedDataUnsafe();
 }
 
 bool FPropertyBagRepository::IsPropertyBagPlaceholderType(const UStruct* Type)
