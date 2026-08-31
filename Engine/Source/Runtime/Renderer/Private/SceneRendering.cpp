@@ -91,6 +91,7 @@
 #include "Logging/LogMacros.h"
 #include "LogRenderer.h"
 #include "Lumen/Lumen.h"
+#include "LumenRef/LumenRef.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
@@ -4515,6 +4516,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		const bool bAmbientLightingVolumeInSceneButProjectDisabled = Scene->HasAnyAmbientLightingVolume() && !ProjectSupportsAmbientLightingVolumes(ShaderPlatform);
 		
 		const bool bLumenHasWarnings = Lumen::WriteWarnings(Scene, ViewFamily.EngineShowFlags, Views, /*FScreenMessageWriter*/ nullptr);
+		const bool bLumenRefHasWarnings = LumenRef::WriteWarnings(ViewFamily, /*FScreenMessageWriter*/ nullptr);
 
 		bool bNaniteEnabledButDisabledInProject = false;
 		bool bLocalExposureEnabledOnAnyView = false;
@@ -4606,7 +4608,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		const bool bAnyWarning = bShowPrecomputedVisibilityWarning || bShowDemotedLocalMemoryWarning || bShowGlobalClipPlaneWarning || bShowSkylightWarning || bShowPointLightWarning
 			|| bShowDFAODisabledWarning || bShowShadowedLightOverflowWarning || bShowMobileDynamicCSMWarning || bShowMobileLowQualityLightmapWarning
 			|| bMobileMissingSkyMaterial || bSingleLayerWaterWarning || bLightFunctionAtlasOutOfSlotWarning || bShowDFDisabledWarning || bShowNoSkyAtmosphereComponentWarning || bFxDebugDraw
-			|| bLumenHasWarnings || bNaniteEnabledButNoAtomics || bNaniteEnabledButDisabledInProject || bNaniteDisabledButNoFallbackMeshes
+			|| bLumenHasWarnings || bLumenRefHasWarnings || bNaniteEnabledButNoAtomics || bNaniteEnabledButDisabledInProject || bNaniteDisabledButNoFallbackMeshes
 			|| bRealTimeSkyCaptureButNothingToCapture || bShowWaitingSkylight || bExpenssiveSkyLightRealTimeCaptureWithCloud
 			|| bShowLocalExposureDisabledWarning || bHasDelegateWarnings || bContactShadowIntensityCvarUsed || bLocalFogVolumeInSceneButProjectDisabled || bAmbientLightingVolumeInSceneButProjectDisabled
 			;
@@ -4667,7 +4669,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						bShowMobileLowQualityLightmapWarning, bShowMobileDynamicCSMWarning, bMobileMissingSkyMaterial, 
 						bSingleLayerWaterWarning, bLightFunctionAtlasOutOfSlotWarning, bShowNoSkyAtmosphereComponentWarning, bFxDebugDraw, FXInterface,
 						bShowLocalExposureDisabledWarning, bNaniteEnabledButNoAtomics, bNaniteEnabledButDisabledInProject, bNaniteDisabledButNoFallbackMeshes, bRealTimeSkyCaptureButNothingToCapture, bShowWaitingSkylight,
-						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bAmbientLightingVolumeInSceneButProjectDisabled, bLumenHasWarnings, bMegaLightsHasWarning, bEyeAdaptationHasWarning,
+						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bAmbientLightingVolumeInSceneButProjectDisabled, bLumenHasWarnings, bLumenRefHasWarnings, bMegaLightsHasWarning, bEyeAdaptationHasWarning,
 						bStereoView, bPrimaryStereoView, bIsInstancedStereo, bIsMobileMultiViewEnabled, bContactShadowIntensityCvarUsed, bExpenssiveSkyLightRealTimeCaptureWithCloud]
 						(FCanvas& Canvas)
 					{
@@ -4789,6 +4791,11 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						if (bLumenHasWarnings)
 						{
 							Lumen::WriteWarnings(Scene, ViewFamily.EngineShowFlags, Views, &Writer);
+						}
+
+						if (bLumenRefHasWarnings)
+						{
+							LumenRef::WriteWarnings(ViewFamily, &Writer);
 						}
 
 						if (bMegaLightsHasWarning)
