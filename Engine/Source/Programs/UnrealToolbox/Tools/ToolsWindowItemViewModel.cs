@@ -224,6 +224,9 @@ namespace UnrealToolbox
 		bool _showRemove;
 
 		[ObservableProperty]
+		bool _showForgetInstallation;
+
+		[ObservableProperty]
 		bool _canRemove = true;
 
 		[ObservableProperty]
@@ -434,6 +437,7 @@ namespace UnrealToolbox
 			ShowStatusLink = _item.Pending != null && _item.Pending.ShowLogLink;
 			ShowStatusText = (pending?.Failed == true || !String.IsNullOrWhiteSpace(lifecycleError)) && !String.IsNullOrWhiteSpace(Status);
 			ShowRemove = current != null && String.IsNullOrWhiteSpace(lifecycleError);
+			ShowForgetInstallation = _item.CanForgetInstallation;
 			IReadOnlyList<string> requiredBy = _item.RequiredByNames;
 			CanRemove = requiredBy.Count == 0;
 			RemoveTooltip = requiredBy.Count > 0
@@ -1005,6 +1009,9 @@ namespace UnrealToolbox
 				_item.Uninstall();
 			}
 		}
+
+		public Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
+			=> _item.ForgetInstallationAsync(expectedDeployment);
 
 		public void Update()
 		{

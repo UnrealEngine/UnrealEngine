@@ -102,6 +102,70 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[AvaloniaTheory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task MissingInstallationMenuRequiresConfirmationAndRestoresInstall(bool gridView, bool confirm)
+		{
+			LayoutToolCatalogItem item = CreateInstallableToolItem("missing-installation");
+			item.Current = new CurrentToolDeploymentInfo(item.Latest!.Id, "1.0", null, new ToolConfig());
+			CurrentToolDeploymentInfo expected = item.Current;
+			item.LifecycleError = "The managed tools folder is missing.";
+			item.CanForgetInstallation = true;
+			using ToolsWindowItemViewModel toolItem = new ToolsWindowItemViewModel(item, new LayoutToolCatalog());
+			using ToolsView toolsView = new ToolsView();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = gridView };
+			viewModel.FilteredItems.Add(toolItem);
+			toolsView.DataContext = viewModel;
+			Window? window = null;
+			MenuFlyout? menu = null;
+			FAContentDialog? dialog = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.Classes.Contains("OverflowButton") && button.IsEffectivelyVisible);
+				menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+				menu.ShowAt(overflow);
+				MenuItem forget = Assert.Single(menu.Items.OfType<MenuItem>(), entry => entry.Header as string == "Forget installation...");
+				Assert.True(forget.IsVisible);
+				Assert.False(toolItem.ShowRemove);
+				menu.Hide();
+				forget.DataContext = toolItem;
+				forget.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+				await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+				dialog = Assert.Single(window.GetVisualDescendants().OfType<FAContentDialog>());
+				Assert.Contains("does not run an uninstaller", Assert.IsType<string>(dialog.Content));
+				Assert.Equal(0, item.ForgetCalls);
+				TaskCompletionSource closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				dialog.Closed += (_, _) => closed.TrySetResult();
+				dialog.Hide(confirm ? FAContentDialogResult.Primary : FAContentDialogResult.None);
+				await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+				if (confirm)
+				{
+					await item.ForgetCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Same(expected, item.ForgottenDeployment);
+					Assert.True(toolItem.ShowAdd);
+					Assert.True(toolItem.CanInstall);
+					Assert.False(toolItem.ShowForgetInstallation);
+				}
+				else
+				{
+					Assert.Equal(0, item.ForgetCalls);
+					Assert.Same(expected, item.Current);
+				}
+			}
+			finally
+			{
+				dialog?.Hide();
+				menu?.Hide();
+				window?.Close();
+			}
+		}
+
 		[AvaloniaFact]
 		public void SearchSuggestionsDismissWhenClickingOutsideOrWindowDeactivates()
 		{
@@ -1839,6 +1903,23 @@ namespace UnrealToolbox.Tests
 			public CurrentToolDeploymentInfo? Current { get; set; }
 			public bool SupportsManagedRootSelection { get; set; }
 			public string? ManagedToolsRoot { get; set; }
+			public string? LifecycleError { get; set; }
+			public bool CanForgetInstallation { get; set; }
+			public int ForgetCalls { get; private set; }
+			public CurrentToolDeploymentInfo? ForgottenDeployment { get; private set; }
+			public TaskCompletionSource ForgetCompletion { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			public Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
+			{
+				ForgetCalls++;
+				ForgottenDeployment = expectedDeployment;
+				Current = null;
+				LifecycleError = null;
+				CanForgetInstallation = false;
+				RaiseChanged();
+				ForgetCompletion.TrySetResult();
+				return Task.CompletedTask;
+			}
+
 			public ManagedToolInstallRequest? InstallRequest { get; private set; }
 			public TaskCompletionSource<ManagedToolInstallRequest?>? InstallCompletion { get; set; }
 			public Task? InstallTask { get; set; }

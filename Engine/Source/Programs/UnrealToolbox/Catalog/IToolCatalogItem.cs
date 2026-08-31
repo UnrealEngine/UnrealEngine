@@ -55,6 +55,13 @@ namespace UnrealToolbox
 		/// </summary>
 		string? LifecycleError => null;
 
+		/// <summary>Whether a missing deployment can be forgotten without uninstalling an application.</summary>
+		bool CanForgetInstallation => false;
+
+		/// <summary>Forgets the confirmed deployment record. Rejects changed or unsafe installation state.</summary>
+		Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
+			=> Task.FromException(new NotSupportedException("This installation cannot be forgotten."));
+
 		/// <summary>
 		/// Version reported by the installed tool through an opt-in version probe, if available.
 		/// This does not change Toolbox's recorded deployment.

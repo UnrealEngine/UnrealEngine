@@ -355,6 +355,50 @@ namespace UnrealToolbox
 			flyout.Items.Insert(profileIndex, separator);
 		}
 
+		async void OnForgetInstallationClickAsync(object? sender, RoutedEventArgs e)
+		{
+			if (sender is not MenuItem { DataContext: ToolsWindowItemViewModel item }
+				|| item.Item.Current is not CurrentToolDeploymentInfo expectedDeployment
+				|| !item.ShowForgetInstallation
+				|| TopLevel.GetTopLevel(this) is not Window owner)
+			{
+				return;
+			}
+
+			try
+			{
+				FAContentDialog dialog = new FAContentDialog
+				{
+					Title = $"Forget {item.Name} installation?",
+					Content = $"The recorded installation folder is missing: {item.Item.ManagedToolsRoot}. This clears Toolbox's installation record so you can install again in a new location. It does not run an uninstaller. If the tool installed an application elsewhere, remove that application separately.",
+					PrimaryButtonText = "Forget installation",
+					CloseButtonText = "Cancel",
+				};
+				if (await dialog.ShowAsync(owner) == FAContentDialogResult.Primary)
+				{
+					await item.ForgetInstallationAsync(expectedDeployment);
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger?.LogWarning(ex, "Unable to forget installation for {ToolId}", item.Item.Id);
+				FAContentDialog errorDialog = new FAContentDialog
+				{
+					Title = "Unable to forget installation",
+					Content = "The installation changed or the record could not be saved. Refresh the tool list and try again.",
+					CloseButtonText = "Close",
+				};
+				try
+				{
+					await errorDialog.ShowAsync(owner);
+				}
+				catch (Exception dialogException)
+				{
+					_logger?.LogWarning(dialogException, "Unable to show the installation recovery error dialog");
+				}
+			}
+		}
+
 		async void OnProfileSelectClickAsync(object? sender, RoutedEventArgs e)
 		{
 			if (sender is not MenuItem menuItem || menuItem.DataContext is not ProfileItemViewModel profile)

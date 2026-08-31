@@ -40,6 +40,7 @@ namespace UnrealToolbox
 				&& !Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase);
 			string? IToolCatalogItem.ManagedToolsRoot => _mainThreadState.ManagedToolsRoot;
 			string? IToolCatalogItem.LifecycleError => _mainThreadState.LifecycleError;
+			bool IToolCatalogItem.CanForgetInstallation => _mainThreadRequiredByNames.Count == 0 && _catalog.CanForgetInstallation(Id, _mainThreadState);
 			string? IToolCatalogItem.ObservedVersion => _mainThreadState.ObservedVersion;
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
@@ -175,6 +176,9 @@ namespace UnrealToolbox
 				_catalog.QueueMarketplaceDeployment(this, request, queueCompletion);
 				return queueCompletion.Task;
 			}
+
+			public Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
+				=> _catalog.ForgetInstallationAsync(this, expectedDeployment);
 
 			public void Uninstall()
 				=> _catalog.QueueUninstall(this);

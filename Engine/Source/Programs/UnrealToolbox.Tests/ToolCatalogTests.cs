@@ -2923,6 +2923,180 @@ namespace UnrealToolbox.Tests
 			Assert.Empty(item.ToolExtensions);
 		}
 
+		[Theory]
+		[InlineData(ToolSourceKind.Horde)]
+		[InlineData(ToolSourceKind.GitHub)]
+		[InlineData(ToolSourceKind.External)]
+		public async Task ForgetInstallationPersistsRecoveryAndAllowsNewInstallLocation(ToolSourceKind sourceKind)
+		{
+			ToolId toolId = new ToolId("missing-installation");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000107"));
+			string missingRoot = Path.Combine(_tempRoot.FullName, "MissingRoot");
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: missingRoot, SourceKind: sourceKind, IsPinned: true));
+			int cleanupRequests = 0;
+			await using (ToolCatalog catalog = CreateCatalog(() => cleanupRequests++))
+			{
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				Assert.True(item.CanForgetInstallation);
+				await item.ForgetInstallationAsync(Assert.IsType<CurrentToolDeploymentInfo>(item.Current));
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+				Assert.Null(item.Current);
+				Assert.Null(item.ManagedToolsRoot);
+				Assert.Null(item.LifecycleError);
+				Assert.Null(item.Pending);
+				Assert.True(item.IsPinned);
+				Assert.Equal(0, cleanupRequests);
+				Assert.False(Directory.Exists(missingRoot));
+			}
+
+			await using ToolCatalog reloaded = CreateCatalog(() => { });
+			IToolCatalogItem recovered = Assert.Single(((IToolCatalog)reloaded).Items);
+			Assert.Null(recovered.Current);
+			Assert.Null(recovered.ManagedToolsRoot);
+			ToolSourceInfo source = new ToolSourceInfo(sourceKind, "Test marketplace");
+			ApplyAndFlush(reloaded, MakeTool(toolId, "Recovered tool", latest: MakeMarketplaceDeployment(), source: source));
+			string newRoot = Path.Combine(_tempRoot.FullName, "NewRoot");
+			await recovered.InstallAsync(new ManagedToolInstallRequest(newRoot));
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(reloaded, toolId));
+			Assert.NotNull(recovered.Current);
+			Assert.Equal(newRoot, recovered.ManagedToolsRoot);
+		}
+
+		[Fact]
+		public async Task ForgetInstallationRechecksMissingDeploymentAfterConfirmation()
+		{
+			ToolId toolId = new ToolId("restored-installation");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000107"));
+			string root = Path.Combine(_tempRoot.FullName, "RestoredRoot");
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: root));
+			await using ToolCatalog catalog = CreateCatalog();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			CurrentToolDeploymentInfo expected = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.True(item.CanForgetInstallation);
+			DirectoryReference deploymentDirectory = ManagedToolStorage.GetDeploymentDirectory(root, toolId, deploymentId);
+			DirectoryReference.CreateDirectory(deploymentDirectory);
+			File.WriteAllText(Path.Combine(deploymentDirectory.FullName, "keep.txt"), "Keep the restored installation");
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => item.ForgetInstallationAsync(expected));
+			Assert.Same(expected, item.Current);
+			Assert.True(File.Exists(Path.Combine(deploymentDirectory.FullName, "keep.txt")));
+
+			// The root still exists but the deployment was removed while Toolbox was running.
+			Directory.Delete(deploymentDirectory.FullName, recursive: true);
+			Assert.True(item.CanForgetInstallation);
+			await item.ForgetInstallationAsync(expected);
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			Assert.Null(item.Current);
+			Assert.True(Directory.Exists(root));
+		}
+
+		[Theory]
+		[InlineData((int)ManagedToolRootAvailability.Inaccessible)]
+		[InlineData((int)ManagedToolRootAvailability.Invalid)]
+		public async Task ForgetInstallationPreservesUnreachableStorage(int availability)
+		{
+			ToolId toolId = new ToolId("unreachable-installation");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000107"));
+			string root = Path.Combine(_tempRoot.FullName, "UnreachableRoot");
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: root));
+			await using ToolCatalog catalog = CreateCatalogWithManagedToolProbes(
+				path => new ManagedToolRootStatus(path, (ManagedToolRootAvailability)availability, "Storage is unavailable."),
+				_ => throw new InvalidOperationException("Do not inspect an unreachable deployment."));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			CurrentToolDeploymentInfo expected = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.False(item.CanForgetInstallation);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => item.ForgetInstallationAsync(expected));
+			Assert.Same(expected, item.Current);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ForgetInstallationPreservesMsiRegistrationEvidence(bool manifestMsi)
+		{
+			ToolId toolId = new ToolId("missing-msi-installation");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000107"));
+			WriteState(new PersistedToolState(toolId, deploymentId,
+				ManagedToolsRoot: Path.Combine(_tempRoot.FullName, "MissingMsiRoot"),
+				MsiProductId: manifestMsi ? null : LegacyMsiProductCode,
+				CurrentMsiProductCode: manifestMsi ? ManifestProductCode : null,
+				CurrentMsiManualInstall: manifestMsi ? false : null,
+				CurrentMsiRequiresElevation: manifestMsi ? false : null));
+			await using ToolCatalog catalog = CreateCatalog();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			CurrentToolDeploymentInfo expected = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.False(item.CanForgetInstallation);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => item.ForgetInstallationAsync(expected));
+			Assert.Same(expected, item.Current);
+		}
+
+		[Fact]
+		public async Task ForgetInstallationRejectsStaleConfirmationAndActiveWork()
+		{
+			ToolId toolId = new ToolId("busy-missing-installation");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000107"));
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: Path.Combine(_tempRoot.FullName, "MissingRoot")));
+			await using ToolCatalog catalog = CreateCatalog();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			CurrentToolDeploymentInfo expected = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => item.ForgetInstallationAsync(expected with { }));
+			SetWorkerPendingWithoutUpdatingMainThread(catalog, toolId, new PendingToolDeploymentInfo(false, "Updating", expected));
+			await Assert.ThrowsAsync<InvalidOperationException>(() => item.ForgetInstallationAsync(expected));
+			Assert.Same(expected, item.Current);
+		}
+
+		[Fact]
+		public async Task ForgetInstallationPreservesRecordsRequiredByInstalledTools()
+		{
+			ToolId toolId = new ToolId("required-missing-installation");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000107"));
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: Path.Combine(_tempRoot.FullName, "MissingRoot")));
+			await using ToolCatalog catalog = CreateCatalog();
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			CurrentToolDeploymentInfo dependent = new CurrentToolDeploymentInfo(deploymentId, "1.0", _tempRoot, new ToolConfig());
+			ApplyAndFlush(catalog,
+				MakeTool(toolId, "Required tool", source: source),
+				MakeTool(new ToolId("dependent"), "Dependent tool", current: dependent, deps: new[] { toolId }, source: source));
+			IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(candidate => candidate.Id == toolId);
+			CurrentToolDeploymentInfo expected = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.False(item.CanForgetInstallation);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => item.ForgetInstallationAsync(expected));
+			Assert.Same(expected, item.Current);
+		}
+		[Fact]
+		public async Task ForgetInstallationWriteFailureRetainsRecordAndAllowsRetry()
+		{
+			ToolId toolId = new ToolId("forget-write-failure");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000107"));
+			string root = Path.Combine(_tempRoot.FullName, "MissingRoot");
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: root));
+			int writes = 0;
+			await using ToolCatalog catalog = CreateCatalogWithStateWriter((file, data, _) =>
+			{
+				if (++writes == 1)
+				{
+					throw new IOException("Cannot save recovery.");
+				}
+				FileReference.WriteAllBytes(file, data);
+				return Task.CompletedTask;
+			});
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			CurrentToolDeploymentInfo expected = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			await Assert.ThrowsAsync<IOException>(() => item.ForgetInstallationAsync(expected));
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			Assert.Same(expected, item.Current);
+			Assert.Equal(root, item.ManagedToolsRoot);
+			Assert.NotNull(item.LifecycleError);
+			Assert.True(item.CanForgetInstallation);
+			using (JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile)))
+			{
+				Assert.Equal(deploymentId.ToString(), document.RootElement.GetProperty("items")[0].GetProperty("current").GetProperty("id").GetString());
+			}
+			await item.ForgetInstallationAsync(expected);
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			Assert.Null(item.Current);
+		}
+
 		[Fact]
 		public async Task InvalidPersistedRootPreservesCurrentAndExposesLifecycleError()
 		{
