@@ -231,6 +231,7 @@ namespace Metasound
 				};
 
 			
+			const TArrayView<const float> InputBuffer = InputAudio->GetView();
 			const int32 NumChannels = OutputPannedAudio->NumChannels();
 			for (int32 i = 0; i < NumChannels; ++i)
 			{
@@ -243,7 +244,7 @@ namespace Metasound
 						});
 
 				const float TargetGain = ActiveSpeaker ? ActiveSpeaker->Gain : 0.f;
-				ApplyGain(LastUpdateGainsPerChannel[i], TargetGain, InputAudio->GetView(), OutputPannedAudio->GetChannel(i));
+				ApplyGain(LastUpdateGainsPerChannel[i], TargetGain, InputBuffer, OutputPannedAudio->GetChannel(i));
 			}
 		}
 	

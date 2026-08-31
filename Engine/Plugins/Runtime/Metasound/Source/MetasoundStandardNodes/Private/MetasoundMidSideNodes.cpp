@@ -152,21 +152,24 @@ namespace Metasound
 
 			/* Generate Mid-Side Output */
 
+			const TArrayView<float> MidOutput = AudioOutputMid->GetOrCreateView();
+			const TArrayView<float> SideOutput = AudioOutputSide->GetOrCreateView();
+
 			// Encode the signal to to MS
-			Audio::EncodeMidSide(AudioInputLeft->GetView(), AudioInputRight->GetView(), AudioOutputMid->GetOrCreateView(), AudioOutputSide->GetOrCreateView());
-			
+			Audio::EncodeMidSide(AudioInputLeft->GetView(), AudioInputRight->GetView(), MidOutput, SideOutput);
+
 			// We should now be in MS mode, now we can apply our gain scalars
 
 			// SideScale never changes quickly without MidScale also changing quickly
 			if (FMath::IsNearlyEqual(PrevMidScale, MidScale))
 			{
-				Audio::ArrayMultiplyByConstantInPlace(AudioOutputMid->GetOrCreateView(), MidScale);
-				Audio::ArrayMultiplyByConstantInPlace(AudioOutputSide->GetOrCreateView(), SideScale);
+				Audio::ArrayMultiplyByConstantInPlace(MidOutput, MidScale);
+				Audio::ArrayMultiplyByConstantInPlace(SideOutput, SideScale);
 			}
 			else
 			{
-				Audio::ArrayFade(AudioOutputMid->GetOrCreateView(), PrevMidScale, MidScale);
-				Audio::ArrayFade(AudioOutputSide->GetOrCreateView(), PrevSideScale, SideScale);
+				Audio::ArrayFade(MidOutput, PrevMidScale, MidScale);
+				Audio::ArrayFade(SideOutput, PrevSideScale, SideScale);
 				
 				PrevMidScale = MidScale;
 				PrevSideScale = SideScale;
@@ -182,10 +185,13 @@ namespace Metasound
 			PrevMidScale = MidScale;
 			PrevSideScale = SideScale;
 
+			const TArrayView<float> MidOutput = AudioOutputMid->GetOrCreateView();
+			const TArrayView<float> SideOutput = AudioOutputSide->GetOrCreateView();
+
 			// Encode the signal to to MS
-			Audio::EncodeMidSide(AudioInputLeft->GetView(), AudioInputRight->GetView(), AudioOutputMid->GetOrCreateView(), AudioOutputSide->GetOrCreateView());
-			Audio::ArrayMultiplyByConstantInPlace(AudioOutputMid->GetOrCreateView(), MidScale);
-			Audio::ArrayMultiplyByConstantInPlace(AudioOutputSide->GetOrCreateView(), SideScale);
+			Audio::EncodeMidSide(AudioInputLeft->GetView(), AudioInputRight->GetView(), MidOutput, SideOutput);
+			Audio::ArrayMultiplyByConstantInPlace(MidOutput, MidScale);
+			Audio::ArrayMultiplyByConstantInPlace(SideOutput, SideScale);
 		}
 
 	private:

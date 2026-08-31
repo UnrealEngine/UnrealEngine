@@ -219,10 +219,15 @@ namespace Metasound
 			float NextGain = *Gains[0];
 			float PrevGain = PrevGains[0];
 
-			// initialize the output buffers w/ the first set of input buffers 
+			// Taken once and reused by the mix-in loop below, which would otherwise re-take every output
+			// view once per input.
+			TArray<TArrayView<float>, TInlineAllocator<NumChannels>> OutputViews;
+
+			// initialize the output buffers w/ the first set of input buffers
 			for (uint32 Idx = 0; Idx < NumChannels; ++Idx)
 			{
 				TArrayView<float> OutputView = Outputs[Idx]->GetOrCreateView();
+				OutputViews.Add(OutputView);
 				if (const FAudioBufferReadRef *InputPtr = Inputs[Idx].GetPtrOrNull())
 				{
 					TArrayView<const float> InputView = (*InputPtr)->GetView();
@@ -249,7 +254,7 @@ namespace Metasound
 					int32 InputBufferIndex = InputIndex * NumChannels + ChanIndex;
 					if (const FAudioBufferReadRef* InputPtr = Inputs[InputBufferIndex].GetPtrOrNull())
 					{
-						Audio::ArrayMixIn((*InputPtr)->GetView(), Outputs[ChanIndex]->GetOrCreateView(), PrevGain, NextGain);
+						Audio::ArrayMixIn((*InputPtr)->GetView(), OutputViews[ChanIndex], PrevGain, NextGain);
 					}
 				}
 
