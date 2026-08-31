@@ -6,12 +6,13 @@
 #include "CONodeSkeletalMeshMake_V2.h"
 #include "CustomizableObjectNodeComponent.h"
 #include "CustomizableObjectNodeStaticString.h"
+#include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetCommon.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/SkeletalMeshLODSettingsAccess.h"
-#include "Templates/Function.h"
 
 #include "ScopedTransaction.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
@@ -31,6 +32,23 @@ UCONodeSkeletalMeshObjectMake::UCONodeSkeletalMeshObjectMake()
 	const FString CVarName = TEXT("r.SkeletalMesh.MinLodQualityLevel");
 	const FString ScalabilitySectionName = TEXT("ViewDistanceQuality");
 	LODSettings_DEPRECATED.MinQualityLevelLOD.SetQualityLevelCVarForCooking(*CVarName, *ScalabilitySectionName);
+
+	LODInfo.SetNum(NumLODs);
+}
+
+
+void UCONodeSkeletalMeshObjectMake::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (const FProperty* PropertyThatChanged = PropertyChangedEvent.Property)
+	{
+		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeSkeletalMeshObjectMake, NumLODs))
+		{
+			// LODInfo is EditFixedSize, so NumLODs is the only thing that can resize it.
+			LODInfo.SetNum(NumLODs);
+		}
+	}
 }
 
 
@@ -135,80 +153,36 @@ void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableO
 
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MoveSkeletalMeshSettingsToSkeletalMeshObjectMakeNode)
 	{
-		TSet<const UEdGraphPin*> VisitedPins;
-
-		/** Find the Reference Skeletal Mesh of the Skeletal Mesh Component node the given passthrough Skeletal Mesh
-		  * output pin ends up feeding. Any node in between (switch, variation, conditional, ...) simply forwards the
-		  * Skeletal Mesh, so the search continues through all of its output pins of the same category.
-		  *
-		  * Macro instances are not traversed, so component nodes outside the macro graph are not found. */
-		TFunction<USkeletalMesh*(const UEdGraphPin&)> FindComponentReferenceSkeletalMesh = [&](const UEdGraphPin& Pin) -> USkeletalMesh*
+		if (const UCONodeComponentSkeletalMesh* ComponentNode = GraphTraversal::BackwardsCompatible::FindLinkedComponentSkeletalMesh(*this))
 		{
-			for (const UEdGraphPin* LinkedPin : FollowOutputPinArray(Pin))
+			if (const USkeletalMesh* ReferenceSkeletalMesh = ComponentNode->ReferenceSkeletalMesh)
 			{
-				bool bAlreadyVisited = false;
-				VisitedPins.Add(LinkedPin, &bAlreadyVisited);
-				if (bAlreadyVisited)
-				{
-					continue;
-				}
+				PhysicsAsset = ReferenceSkeletalMesh->GetPhysicsAsset();
+				ShadowPhysicsAsset = ReferenceSkeletalMesh->GetShadowPhysicsAsset();
+				bEnablePerPolyCollision = ReferenceSkeletalMesh->GetEnablePerPolyCollision();
 
-				const UEdGraphNode* LinkedNode = LinkedPin->GetOwningNode();
-				check(LinkedNode);
-
-				if (const UCONodeComponentSkeletalMesh* ComponentNode = Cast<UCONodeComponentSkeletalMesh>(LinkedNode))
+				DefaultUVChannelDensity = 0.f;
+				for (const FSkeletalMaterial& Material : ReferenceSkeletalMesh->GetMaterials())
 				{
-					if (ComponentNode->ReferenceSkeletalMesh)
+					if (Material.UVChannelData.bInitialized)
 					{
-						return ComponentNode->ReferenceSkeletalMesh;
-					}
-
-					continue;
-				}
-
-				for (const UEdGraphPin* NodePin : LinkedNode->Pins)
-				{
-					if (NodePin->Direction == EGPD_Output &&
-						NodePin->PinType.PinCategory == LinkedPin->PinType.PinCategory)
-					{
-						if (USkeletalMesh* ReferenceSkeletalMesh = FindComponentReferenceSkeletalMesh(*NodePin))
+						for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
 						{
-							return ReferenceSkeletalMesh;
+							DefaultUVChannelDensity = FMath::Max(DefaultUVChannelDensity, Material.UVChannelData.LocalUVDensities[UVIndex]);
 						}
 					}
 				}
 			}
-
-			return nullptr;
-		};
-
-		const UEdGraphPin* OutputPin = PassthroughSkeletalMeshPin.Get();
-		check(OutputPin);
-
-		if (const USkeletalMesh* ReferenceSkeletalMesh = FindComponentReferenceSkeletalMesh(*OutputPin))
+		}
+		else
 		{
-			PhysicsAsset = ReferenceSkeletalMesh->GetPhysicsAsset();
-			ShadowPhysicsAsset = ReferenceSkeletalMesh->GetShadowPhysicsAsset();
-			bEnablePerPolyCollision = ReferenceSkeletalMesh->GetEnablePerPolyCollision();
-
-			DefaultUVChannelDensity = 0.f;
-			for (const FSkeletalMaterial& Material : ReferenceSkeletalMesh->GetMaterials())
-			{
-				if (Material.UVChannelData.bInitialized)
-				{
-					for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
-					{
-						DefaultUVChannelDensity = FMath::Max(DefaultUVChannelDensity, Material.UVChannelData.LocalUVDensities[UVIndex]);
-					}
-				}
-			}
+			UE_LOGF(LogMutable, Warning, "Backwards compatible code could not fixup the Skeletal Mesh settings of node %ls in object %ls. No Skeletal Mesh Component node is connected to it.", *GetName(), *GetOutermost()->GetName());
 		}
 	}
 
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshObjectMakeLODSettingsAsset)
 	{
-		// Nodes inside a macro graph have no owning Customizable Object to parent the new asset to. Those cannot reach
-		// a component node either, so there would be nothing to seed the settings with.
+		// Nodes inside a macro graph have no owning Customizable Object to parent the new asset to.
 		if (UCustomizableObject* CustomizableObject = GraphTraversal::GetObject(*this))
 		{
 			if (UCustomizableObject* RootCustomizableObject = GraphTraversal::GetRootObject(CustomizableObject))
@@ -217,58 +191,16 @@ void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableO
 				{
 					LODSettings_V2 = NewObject<USkeletalMeshLODSettings>(RootCustomizableObject);
 
-					// Everything FMutableLODSettings never held (LOD groups, reduction settings, optional LOD counts and the
-					// no-ref streaming bias) used to be taken from the reference mesh at compile time, so seed it from there.
-					const UEdGraphPin* OutputPin = PassthroughSkeletalMeshPin.Get();
-					check(OutputPin);
-
-					TSet<const UEdGraphNode*> VisitedNodes;
-
-					// This node is normally wired straight into the component node, but switches, conditionals and macro
-					// instances can sit in between, so every downstream pin of the same category is followed. On fan-out the
-					// first component node found wins: the reference mesh only seeds settings this node never authored, so an
-					// ambiguous graph is not worth failing over.
-					TFunction<const UCONodeComponentSkeletalMesh* (const UEdGraphPin&)> FindDownstreamComponentNode;
-					FindDownstreamComponentNode = [&FindDownstreamComponentNode, &VisitedNodes](const UEdGraphPin& Pin) -> const UCONodeComponentSkeletalMesh*
-					{
-						for (const UEdGraphPin* LinkedPin : FollowOutputPinArray(Pin))
-						{
-							const UEdGraphNode* LinkedNode = LinkedPin->GetOwningNode();
-							if (!LinkedNode || VisitedNodes.Contains(LinkedNode))
-							{
-								continue;
-							}
-
-							VisitedNodes.Add(LinkedNode);
-
-							if (const UCONodeComponentSkeletalMesh* ComponentNode = Cast<UCONodeComponentSkeletalMesh>(LinkedNode))
-							{
-								return ComponentNode;
-							}
-
-							for (const UEdGraphPin* LinkedNodeOutputPin : LinkedNode->Pins)
-							{
-								if (LinkedNodeOutputPin->Direction != EGPD_Output || LinkedNodeOutputPin->PinType.PinCategory != Pin.PinType.PinCategory)
-								{
-									continue;
-								}
-
-								if (const UCONodeComponentSkeletalMesh* ComponentNode = FindDownstreamComponentNode(*LinkedNodeOutputPin))
-								{
-									return ComponentNode;
-								}
-							}
-						}
-
-						return nullptr;
-					};
-
-					if (const UCONodeComponentSkeletalMesh* ComponentNode = FindDownstreamComponentNode(*OutputPin))
+					if (const UCONodeComponentSkeletalMesh* ComponentNode = GraphTraversal::BackwardsCompatible::FindLinkedComponentSkeletalMesh(*this))
 					{
 						if (USkeletalMesh* ReferenceSkeletalMesh = ComponentNode->ReferenceSkeletalMesh)
 						{
 							LODSettings_V2->SetLODSettingsFromMesh(ReferenceSkeletalMesh);
 						}
+					}
+					else
+					{
+						UE_LOGF(LogMutable, Warning, "Backwards compatible code could not seed the LODSettings of node %ls in object %ls from a reference mesh. No Skeletal Mesh Component node is connected to it.", *GetName(), *GetOutermost()->GetName());
 					}
 
 					// What this node authored takes precedence over the reference mesh.
@@ -291,6 +223,32 @@ void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableO
 		else
 		{
 			UE_LOGF(LogMutable, Warning, "Backwards compatible code could not create LODSettings for node %ls in object %ls. Node does not belong to a Customizable Object.", *GetName(), *GetOutermost()->GetName());
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MoveSkeletonToSkeletalMeshDependencies)
+	{
+		LODInfo.SetNum(NumLODs);
+
+		if (const UCONodeComponentSkeletalMesh* ComponentNode = GraphTraversal::BackwardsCompatible::FindLinkedComponentSkeletalMesh(*this))
+		{
+			if (const USkeletalMesh* ReferenceSkeletalMesh = ComponentNode->ReferenceSkeletalMesh)
+			{
+				Skeleton = ReferenceSkeletalMesh->GetSkeleton();
+
+				for (int32 LODIndex = 0; LODIndex < LODInfo.Num(); ++LODIndex)
+				{
+					if (const FSkeletalMeshLODInfo* ReferenceLODInfo = ReferenceSkeletalMesh->GetLODInfo(LODIndex))
+					{
+						LODInfo[LODIndex].bAllowCPUAccess = ReferenceLODInfo->bAllowCPUAccess;
+						LODInfo[LODIndex].bSupportUniformlyDistributedSampling = ReferenceLODInfo->bSupportUniformlyDistributedSampling;
+					}
+				}
+			}
+		}
+		else
+		{
+			UE_LOGF(LogMutable, Warning, "Backwards compatible code could not fixup the Skeleton and LOD info of node %ls in object %ls. No Skeletal Mesh Component node is connected to it.", *GetName(), *GetOutermost()->GetName());
 		}
 	}
 }

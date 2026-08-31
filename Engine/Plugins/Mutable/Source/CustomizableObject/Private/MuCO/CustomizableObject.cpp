@@ -850,38 +850,22 @@ void UCustomizableObjectPrivate::AddUncompiledCOWarning(const FString& Additiona
 
 USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const FName& ComponentName) const
 {
-	// Try to get the data from the CO graph.
-#if WITH_EDITORONLY_DATA
-	if (!GetPrivate()->IsCookedForEditor())
-	{
-		if (!IsCompiled() || GetPrivate()->IsLocked())
-		{
-			if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
-			{
-				return Module->GetReferenceSkeletalMesh(*this, ComponentName);
-			}
-		}
-	}
-#endif
+	return GetSkeletalMeshComponentReferenceSkeletalMesh(ComponentName);
 
-	if (const UModelResources* ModelResources = Private->GetModelResources())
-	{
-		// TODO Due to the adding support of multiple components with the same name this is no longer correct. A single name may point to multiple FComponentId.
-		UE::Mutable::Private::FComponentId ComponentId = ModelResources->ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
-		if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ComponentId))
-		{
-			// Can be nullptr if RefSkeletalMeshes are not loaded yet or if the component has not reference skeletal mesh.
-			return ModelResources->ReferenceSkeletalMeshesData[ComponentId].SkeletalMesh;
-		}
-	}
-	
-	return nullptr;
 }
 
 
 USkeletalMesh* UCustomizableObject::GetSkeletalMeshComponentReferenceSkeletalMesh(const FName& ComponentName) const
 {
-	return GetComponentMeshReferenceSkeletalMesh(ComponentName);
+	if (const UModelResources* ModelResources = Private->GetModelResources())
+	{
+		if (const TObjectPtr<USkeletalMesh>* Result = ModelResources->ReferenceSkeletalMeshes.Find(ComponentName))
+		{
+			return *Result;
+		}
+	}
+	
+	return nullptr;
 }
 
 
@@ -3280,7 +3264,7 @@ void UCustomizableObjectPrivate::LogMemory()
 			FMutableMemoryCounterArchive Arch;
 			if (ModelResources)
 			{
-				Arch << ModelResources->ReferenceSkeletalMeshesData;
+				Arch << ModelResources->ReferenceSkeletalMeshes;
 				Arch << ModelResources->PassthroughObjects;
 				Arch << ModelResources->AnimBPs;
 				Arch << ModelResources->ParameterUIDataMap;
@@ -3342,17 +3326,6 @@ bool FMutableModelImageProperties::operator!=(const FMutableModelImageProperties
 }
 
 
-bool FMutableRefSocket::operator==(const FMutableRefSocket& Other) const
-{
-	return SocketName == Other.SocketName &&
-		BoneName == Other.BoneName &&
-		RelativeLocation == Other.RelativeLocation &&
-		RelativeRotation == Other.RelativeRotation &&
-		RelativeScale == Other.RelativeScale &&
-		bForceAlwaysAnimated == Other.bForceAlwaysAnimated;
-}
-
-
 FIntegerParameterUIData::FIntegerParameterUIData(const FMutableParamUIMetadata& InParamUIMetadata)
 {
 	ParamUIMetadata = InParamUIMetadata;
@@ -3370,34 +3343,6 @@ uint32 GetTypeHash(const FTextureCache::FId& Key)
 {
 	return HashCombine(GetTypeHash(Key.Resource), Key.bNeverStreamMips, Key.bIsBake);
 }
-
-
-#if WITH_EDITORONLY_DATA
-
-
-FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data)
-{
-	Ar << Data.SocketName;
-	Ar << Data.BoneName;
-	Ar << Data.RelativeLocation;
-	Ar << Data.RelativeRotation;
-	Ar << Data.RelativeScale;
-	Ar << Data.bForceAlwaysAnimated;
-
-	return Ar;
-}
-
-
-FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data)
-{
-	Ar << Data.Sockets;
-	Ar << Data.Bounds;
-	Ar << Data.SkeletalMesh;
-	Ar << Data.Skeleton;
-
-	return Ar;
-}
-#endif 
 
 
 #undef LOCTEXT_NAMESPACE

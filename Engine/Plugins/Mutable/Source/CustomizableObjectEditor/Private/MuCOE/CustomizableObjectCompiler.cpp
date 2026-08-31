@@ -788,9 +788,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> MutableRoot = GenerateMutableSource(RootNodeObject->OutputPin(), GenerationContext);
 	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] GenerateMutableSource end.", FPlatformTime::Seconds());
 
-	// Generate ReferenceSkeletalMeshes data;
-	PopulateReferenceSkeletalMeshesData(GenerationContext);
-
 	// Display warnings for unnamed node objects
 	FText Message = LOCTEXT("Unnamed Node Object", "Unnamed Node Object");
 	for (const UCustomizableObjectNode* It : GenerationContext.NoNameNodeObjectArray)
@@ -967,7 +964,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources->CodeVersion = GetECustomizableObjectVersionEnumHash();
 
-		ModelResources->ReferenceSkeletalMeshesData = MoveTemp(GenerationContext.ReferenceSkeletalMeshesData);
+		ModelResources->ReferenceSkeletalMeshes = MoveTemp(GenerationContext.ReferenceSkeletalMeshes);
 		
 		for (const TPair<TSoftObjectPtr<UTexture2D>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.RuntimeReferencedTextureMap)
 		{

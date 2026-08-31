@@ -70,7 +70,6 @@ class UPhysicsAsset;
 class UTexture2D;
 struct FMutableGraphGenerationContext;
 struct FMutableParameterData;
-struct FMutableRefSkeletalMeshData;
 struct FMorphTargetVertexData;
 enum class EPinMode;
 enum class ETableCompilationFilterOperationType : uint8;
@@ -256,8 +255,6 @@ uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key);
 
 struct FSourceSkeletalMeshObjectOptions
 {
-	USkeletalMesh* ReferenceSkeletalMesh = nullptr;
-	
 	bool bNeedsCast = false;
 	
 	bool operator==(const FSourceSkeletalMeshObjectOptions& Other) const = default;
@@ -466,18 +463,6 @@ struct FGroupNodeIdsTempData
 };
 
 
-/** Struct used to store info specific to each component during compilation */
-struct FSkeletalMeshComponentInfo
-{
-	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
-	
-	// Each component must have a reference SkeletalMesh with a valid Skeleton
-	TStrongObjectPtr<USkeletalMesh> RefSkeletalMesh;
-	
-	UCONodeComponentSkeletalMesh* Node = nullptr;
-};
-
-
 /** Graph cycle key.
  *
  * Pin is not enough since we can call multiple recursive functions with the same pin.
@@ -561,13 +546,9 @@ struct FMutableCompilationContext
 	/** Stores the physics assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
 	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;
 
-	/** Only Mesh Components (no passthrough). */
-	TArray<FSkeletalMeshComponentInfo> ComponentInfos;
-
 	UE::Mutable::Private::FPassthroughObjectFactory PassthroughObjectFactory;
 
 private:
-
 	/** Non-owned reference to the compiler object */
 	TWeakPtr<FCustomizableObjectCompiler> WeakCompiler;
 
@@ -581,12 +562,6 @@ public:
 	/** Message logging */
 	void Log(const FText& Message, const TArray<const UObject*>& UObject, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
 	void Log(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
-
-	/** Component access (for Mesh components only). */
-	FSkeletalMeshComponentInfo* GetComponentInfo(const UCONodeComponentSkeletalMesh* NodeComponentMesh);
-
-	FSkeletalMeshComponentInfo* GetComponentInfo(UE::Mutable::Private::FComponentId ComponentName);
-
 };
 
 
@@ -831,8 +806,9 @@ struct FMutableGraphGenerationContext
 	
 	/** Only compiled components. All component types. Index is the ComponentId. */
 	TArray<FName> ComponentNames;
+	TArray<const UCONodeComponentSkeletalMesh*> ComponentIds;
 	
-	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
+	TMap<FName, TObjectPtr<USkeletalMesh>> ReferenceSkeletalMeshes;
 	
 	TMap<FGeneratedImagePropertiesKey, FGeneratedImageProperties> ImageProperties;
 	TArray<const UCustomizableObjectNode*> NoNameNodeObjectArray;
@@ -992,10 +968,6 @@ namespace GenerateMutableSourcePrivate
 
 //
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSource(const class UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
-
-/** Populate an array with all the information related to the reference skeletal meshes we might need in-game to generate instances */
-void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& GenerationContext);
-
 
 void CheckNode(const UEdGraphPin& Pin, const FMutableGraphGenerationContext& GenerationContext);
 

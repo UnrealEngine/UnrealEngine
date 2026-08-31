@@ -121,8 +121,6 @@ public:
 
 	/** Return the number of pending compilation requests. Ongoing requests included. */
 	virtual int32 GetNumCompileRequests() = 0;
-
-	virtual USkeletalMesh* GetReferenceSkeletalMesh(const UCustomizableObject& Object, const FName& Component) const = 0;
 	
 	/** Perform a fast compilation pass to get all participating objects. */
 	virtual TMap<FName, FGuid> GetParticipatingObjects(const UCustomizableObject* Object, const FCompilationOptions* Options = nullptr) const = 0;

@@ -7,6 +7,7 @@
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/MeshBufferUtils.h"
+#include "MuR/MeshPrivate.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/OpMeshMerge.h"
 #include "MuR/Platform.h"

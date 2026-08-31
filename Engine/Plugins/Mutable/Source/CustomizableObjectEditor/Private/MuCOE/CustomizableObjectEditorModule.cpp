@@ -914,37 +914,6 @@ void FCustomizableObjectEditorModule::EvictSkeletalMeshThumbnailScene(USkeletalM
 }
 
 
-USkeletalMesh* FCustomizableObjectEditorModule::GetReferenceSkeletalMesh(const UCustomizableObject& Object, const FName& ComponentName) const
-{
-	if (Object.GetPrivate()->IsCookedForEditor())
-	{
-		return {};
-	}
-
-	TSet<UCustomizableObject*> Objects;
-	GetAllObjectsInGraph(const_cast<UCustomizableObject*>(&Object), Objects);
-	
-	for (const UCustomizableObject* CurrentObject : Objects)
-	{
-		TObjectPtr<UEdGraph> Source = CurrentObject->GetPrivate()->GetSource();
-		check(Source)
-		
-		for (TObjectPtr<UEdGraphNode> Node : CurrentObject->GetPrivate()->GetSource()->Nodes)
-		{
-			if (const UCONodeComponentSkeletalMesh* NodeComponentMesh = Cast<UCONodeComponentSkeletalMesh>(Node))
-			{
-				if (NodeComponentMesh->GetComponentName() == ComponentName)
-				{
-					return NodeComponentMesh->ReferenceSkeletalMesh;
-				}
-			}
-		}	
-	}
-
-	return {};
-}
-
-
 TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(const UCustomizableObject* Object, const FCompilationOptions* InOptions) const
 {
 	MUTABLE_EDITOR_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::GetParticipatingObjects);

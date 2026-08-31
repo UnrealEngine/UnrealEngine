@@ -51,11 +51,11 @@ void FCustomizableObjectNodeModifierClipMorphDetails::CustomizeDetails(IDetailLa
 		return;
 	}
 
-	// Handle changes in the string provided to the "Component Name" property
-	const TSharedPtr<IPropertyHandle> ReferenceSkeletonIndexPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierClipMorph, ReferenceSkeletonComponent));
-	const FSimpleDelegate OnReferenceSkeletonComponentChangedDelegate = 
-			FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeModifierClipMorphDetails::OnReferenceSkeletonComponentChanged);
-	ReferenceSkeletonIndexPropertyHandle->SetOnPropertyValueChanged(OnReferenceSkeletonComponentChangedDelegate);
+	// Handle changes in the asset provided to the "Reference Skeletal Mesh" property
+	const TSharedPtr<IPropertyHandle> ReferenceSkeletalMeshPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierClipMorph, ReferenceSkeletalMesh));
+	const FSimpleDelegate OnReferenceSkeletalMeshChangedDelegate =
+			FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeModifierClipMorphDetails::OnReferenceSkeletalMeshChanged);
+	ReferenceSkeletalMeshPropertyHandle->SetOnPropertyValueChanged(OnReferenceSkeletalMeshChangedDelegate);
 	
 	// Handle cases where the name of the bone get changed but not due to our custom UI (for example on reset)
 	const TSharedRef<IPropertyHandle> BoneProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierClipMorph, BoneName));
@@ -99,7 +99,7 @@ void FCustomizableObjectNodeModifierClipMorphDetails::CacheSkeletalMesh()
 		return;
 	}
 	
-	SkeletalMesh = Node->GetReferenceSkeletalMesh();
+	SkeletalMesh = TStrongObjectPtr(Node->ReferenceSkeletalMesh.Get());
 }
 
 
@@ -156,7 +156,7 @@ void FCustomizableObjectNodeModifierClipMorphDetails::OnBoneComboBoxSelectionCha
 }
 
 
-void FCustomizableObjectNodeModifierClipMorphDetails::OnReferenceSkeletonComponentChanged()
+void FCustomizableObjectNodeModifierClipMorphDetails::OnReferenceSkeletalMeshChanged()
 {
 	CacheSkeletalMesh();
 	CacheSkeletalMeshBoneNames();

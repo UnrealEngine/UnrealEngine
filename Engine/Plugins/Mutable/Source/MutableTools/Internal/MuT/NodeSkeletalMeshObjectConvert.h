@@ -8,7 +8,6 @@
 #include "MuR/Ptr.h"
 #include "MuT/NodeAnimClass.h"
 #include "MuT/NodeSkeletalMesh.h"
-#include "MuT/LODInfo.h"
 #include "UObject/PerPlatformProperties.h"
 #include "PerQualityLevelProperties.h"
 
@@ -30,6 +29,10 @@ namespace UE::Mutable::Private
 		bool bEnablePerPolyCollision = false;
 		float DefaultUVChannelDensity = 0.f;
 
+		/** Per LOD settings. Both are NumLODs entries long. */
+		TArray<bool> bAllowCPUAccess;
+		TArray<bool> bSupportUniformlyDistributedSampling;
+
 		FName Name;
 		int32 NumLODs = 0;
 		int32 FirstLODAvailable = 0;
@@ -39,8 +42,7 @@ namespace UE::Mutable::Private
 		FPerQualityLevelInt MinQualityLevelLODs;
 
 		PASSTHROUGH_ID LODSettingsId = PASSTHROUGH_ID_INVALID;
-
-		TArray<FLODInfo> LODInfos;
+		PASSTHROUGH_ID SkeletonId = PASSTHROUGH_ID_INVALID;
 
 		// Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }

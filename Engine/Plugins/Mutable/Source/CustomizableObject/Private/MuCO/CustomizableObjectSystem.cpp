@@ -1279,7 +1279,7 @@ void UCustomizableObjectSystemPrivate::DiscardInstance(UCustomizableObjectInstan
 			Object->bEnableUseRefSkeletalMeshAsPlaceholder)
 		{
 			const FName& ComponentName = InstanceUsage->GetComponentName();
-			SkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName);
+			SkeletalMesh = Object->GetSkeletalMeshComponentReferenceSkeletalMesh(ComponentName);
 		}
 
 		Parent->SetSkeletalMesh(SkeletalMesh);
@@ -3195,7 +3195,7 @@ void UCustomizableObjectSystemPrivate::TickPendingSetReferenceSkeletalMesh()
 			}
 
 			const FName& ComponentName = InstanceUsage->GetComponentName();
-			if (USkeletalMesh* ReferenceSkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName))
+			if (USkeletalMesh* ReferenceSkeletalMesh = Object->GetSkeletalMeshComponentReferenceSkeletalMesh(ComponentName))
 			{
 				Parent->EmptyOverrideMaterials();
 				Parent->SetSkeletalMesh(ReferenceSkeletalMesh);

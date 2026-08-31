@@ -7,9 +7,12 @@
 #include "PassthroughObject.h"
 #include "Operations.h"
 
+#include "Math/BoxSphereBounds.h"
+
 class UPhysicsAsset;
 class USkeletalMesh;
 class USkeletalMeshLODSettings;
+class USkeleton;
 
 
 namespace UE::Mutable::Private
@@ -44,29 +47,34 @@ namespace UE::Mutable::Private
 			
 			New->FirstLODAvailable = FirstLODAvailable;
 			New->FirstLODResident = FirstLODResident;
-		
+
+			New->Bounds = Bounds;
+
 			New->MinLODs = MinLODs;
 			New->MinQualityLevelLODs = MinQualityLevelLODs;
 		
-			New->ScreenSize = ScreenSize;
-			New->LODHysteresis = LODHysteresis;
-			New->bSupportUniformlyDistributedSampling = bSupportUniformlyDistributedSampling;
 			New->bAllowCPUAccess = bAllowCPUAccess;
+			New->bSupportUniformlyDistributedSampling = bSupportUniformlyDistributedSampling;
 
 			New->LODSettings = LODSettings;
+			New->Skeleton = Skeleton;
 
 			New->Name = Name;
 			
 			return New;
 		}
 
-    	TPassthroughObjectPtr<USkeletalMesh> PassthroughObject;
-
 		TManagedPtr<const FAnimClass> PostProcessAnimClass;
-
+		
+    	TPassthroughObjectPtr<USkeletalMesh> PassthroughObject;
+		
 		TPassthroughObjectPtr<UPhysicsAsset> PhysicsAsset;
 
 		TPassthroughObjectPtr<UPhysicsAsset> ShadowPhysicsAsset;
+
+		TPassthroughObjectPtr<USkeletalMeshLODSettings> LODSettings;
+		
+		TPassthroughObjectPtr<USkeleton> Skeleton;
 
 		bool bEnablePerPolyCollision = false;
 
@@ -80,17 +88,17 @@ namespace UE::Mutable::Private
 		
 		uint8 FirstLODAvailable = MAX_uint8; // TODO SKMPIN SKO Only
 		uint8 FirstLODResident = MAX_uint8; // TODO SKMPIN SKO Only
-		
+
+		/** Bounds measured on the highest detail resident LOD at conversion time. Left zeroed when no resident LOD
+		  * carried vertex data. */
+		FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
+
 		FPerPlatformInt MinLODs;
 		FPerQualityLevelInt MinQualityLevelLODs;
 		
-		TArray<float> ScreenSize;
-		TArray<float> LODHysteresis;
-		TArray<bool> bSupportUniformlyDistributedSampling;
+		/** Per LOD settings authored on the Skeletal Mesh Object Make node. Both are NumLODs entries long. */
 		TArray<bool> bAllowCPUAccess;
-
-		/** LOD settings asset authored on the Skeletal Mesh Object Make node. Optional. */
-		TPassthroughObjectPtr<USkeletalMeshLODSettings> LODSettings;
+		TArray<bool> bSupportUniformlyDistributedSampling;
 
 		FName Name; // TODO SKMPIN SKO Only
 	};

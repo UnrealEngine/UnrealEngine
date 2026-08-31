@@ -5,10 +5,13 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/LoadUtils.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/CustomizableObjectPin.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExposePin.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
+#include "MuCOE/Nodes/CONodeComponentSkeletalMesh.h"
 #include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
@@ -22,6 +25,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
@@ -836,6 +840,193 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 	
 	return nullptr;
 }
+
+
+namespace GraphTraversal::BackwardsCompatible
+{
+	UCONodeComponentSkeletalMesh* FindComponentSkeletalMesh(const UEdGraph& Graph, const FName& ComponentName, TSet<const UEdGraph*>& VisitedGraphs, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
+	{
+		bool bAlreadyVisited = false;
+		VisitedGraphs.Add(&Graph, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			return nullptr;
+		}
+
+		TArray<const UCustomizableObjectNodeMacroInstance*> LocalMacroContext;
+		if (!MacroContext)
+		{
+			MacroContext = &LocalMacroContext;
+		}
+
+		for (UEdGraphNode* Node : Graph.Nodes)
+		{
+			UCONodeComponentSkeletalMesh* ComponentNode = Cast<UCONodeComponentSkeletalMesh>(Node);
+			
+			if (ComponentNode &&
+				ComponentNode->GetComponentName(MacroContext) == ComponentName)
+			{
+				return ComponentNode;
+			}
+		}
+		
+		for (const UEdGraphNode* Node : Graph.Nodes)
+		{
+			if (const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = Cast<UCustomizableObjectNodeMacroInstance>(Node))
+			{
+				const UCustomizableObjectMacro* Macro = MacroInstanceNode->ParentMacro;
+				const UCustomizableObjectMacroLibrary* MacroLibrary = MacroInstanceNode->ParentMacroLibrary;
+
+				if (!Macro || !Macro->Graph ||
+					Macro->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad) ||
+					(MacroLibrary && MacroLibrary->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad)))
+				{
+					continue;
+				}
+
+				MacroContext->Push(MacroInstanceNode);
+				UCONodeComponentSkeletalMesh* ComponentNode = FindComponentSkeletalMesh(*Macro->Graph, ComponentName, VisitedGraphs, MacroContext);
+				MacroContext->Pop();
+
+				if (ComponentNode)
+				{
+					return ComponentNode;
+				}
+			}
+
+			else if (const UCustomizableObjectNodeObject* ObjectNode = Cast<UCustomizableObjectNodeObject>(Node))
+			{
+				const UCustomizableObject* ParentObject = ObjectNode->ParentObject;
+				
+				if (!ParentObject || ParentObject->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+				{
+					continue;
+				}
+
+				const UCustomizableObjectNodeObject* ParentRootNode = GetRootNode(ParentObject);
+				if (!ParentRootNode || !ParentRootNode->GetGraph())
+				{
+					continue;
+				}
+
+				// No Macro context is carried over: the parent is a different Customizable Object reached by property,
+				// not a Macro this chain entered and has to leave by the same instance.
+				if (UCONodeComponentSkeletalMesh* ComponentNode = FindComponentSkeletalMesh(*ParentRootNode->GetGraph(), ComponentName, VisitedGraphs))
+				{
+					return ComponentNode;
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
+
+	UCONodeComponentSkeletalMesh* FindLinkedComponentSkeletalMesh(const UCustomizableObjectNode& Node)
+	{
+		using FMacroContext = TArray<const UCustomizableObjectNodeMacroInstance*>;
+		using FPinToVisit = TPair<const UEdGraphPin*, FMacroContext>;
+
+		TSet<FPinToVisit> VisitedPins;
+		TArray<FPinToVisit> PinsToVisit;
+
+		auto AddOutputPins = [&PinsToVisit](const UEdGraphNode& FromNode, const FMacroContext& MacroContext)
+		{
+			for (const UEdGraphPin* Pin : FromNode.Pins)
+			{
+				if (Pin && Pin->Direction == EGPD_Output)
+				{
+					PinsToVisit.Emplace(Pin, MacroContext);
+				}
+			}
+		};
+
+		AddOutputPins(Node, FMacroContext());
+
+		while (!PinsToVisit.IsEmpty())
+		{
+			const FPinToVisit Current = PinsToVisit.Pop();
+			const UEdGraphPin* Pin = Current.Key;
+			const FMacroContext& MacroContext = Current.Value;
+
+			for (const UEdGraphPin* LinkedPin : FollowOutputPinArray(*Pin))
+			{
+				bool bAlreadyVisited = false;
+				VisitedPins.Add(FPinToVisit(LinkedPin, MacroContext), &bAlreadyVisited);
+				if (bAlreadyVisited)
+				{
+					continue;
+				}
+
+				UEdGraphNode* LinkedNode = LinkedPin->GetOwningNode();
+
+				if (UCONodeComponentSkeletalMesh* ComponentNode = Cast<UCONodeComponentSkeletalMesh>(LinkedNode))
+				{
+					return ComponentNode;
+				}
+
+				if (const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = Cast<UCustomizableObjectNodeMacroInstance>(LinkedNode))
+				{
+					const UCustomizableObjectMacro* Macro = MacroInstanceNode->ParentMacro;
+					const UCustomizableObjectMacroLibrary* MacroLibrary = MacroInstanceNode->ParentMacroLibrary;
+
+					if (Macro && !Macro->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad) &&
+						!(MacroLibrary && MacroLibrary->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad)))
+					{
+						if (const UEdGraphPin* TunnelPin = MacroInstanceNode->GetMacroTunnelPin(ECOMacroIOType::COMVT_Input, LinkedPin->PinName))
+						{
+							FMacroContext InnerContext = MacroContext;
+							InnerContext.Push(MacroInstanceNode);
+
+							PinsToVisit.Emplace(TunnelPin, MoveTemp(InnerContext));
+						}
+					}
+
+					continue;
+				}
+
+				const UCustomizableObjectNodeTunnel* TunnelNode = Cast<UCustomizableObjectNodeTunnel>(LinkedNode);
+				if (TunnelNode && !TunnelNode->bIsInputNode)
+				{
+					if (!MacroContext.IsEmpty())
+					{
+						FMacroContext OuterContext = MacroContext;
+						const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = OuterContext.Pop();
+
+						if (const UEdGraphPin* InstancePin = MacroInstanceNode->FindPin(LinkedPin->PinName, EGPD_Output))
+						{
+							PinsToVisit.Emplace(InstancePin, MoveTemp(OuterContext));
+						}
+					}
+					else if (TunnelNode->ParentMacro)
+					{
+						for (TObjectIterator<UCustomizableObjectNodeMacroInstance> It; It; ++It)
+						{
+							const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = *It;
+							if (!MacroInstanceNode ||
+								MacroInstanceNode->ParentMacro != TunnelNode->ParentMacro)
+							{
+								continue;
+							}
+
+							if (const UEdGraphPin* InstancePin = MacroInstanceNode->FindPin(LinkedPin->PinName, EGPD_Output))
+							{
+								PinsToVisit.Emplace(InstancePin, FMacroContext());
+							}
+						}
+					}
+
+					continue;
+				}
+
+				AddOutputPins(*LinkedNode, MacroContext);
+			}
+		}
+
+		return nullptr;
+	}
+}
+
 
 
 void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetRegistry& AssetRegistry, TSet<UCustomizableObject*>& Visited, TMultiMap<FGuid, UCustomizableObjectNodeObject*>& Mapping, bool bAsync, bool& bPendingLoad)

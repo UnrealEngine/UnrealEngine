@@ -293,65 +293,6 @@ struct FMutableModelImageProperties
 };
 
 
-USTRUCT()
-struct FMutableRefSocket
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FName SocketName;
-	UPROPERTY()
-	FName BoneName;
-
-	UPROPERTY()
-	FVector RelativeLocation = FVector::ZeroVector;
-	UPROPERTY()
-	FRotator RelativeRotation = FRotator::ZeroRotator;
-	UPROPERTY()
-	FVector RelativeScale = FVector::ZeroVector;
-
-	UPROPERTY()
-	bool bForceAlwaysAnimated = false;
-
-	CUSTOMIZABLEOBJECT_API bool operator ==(const FMutableRefSocket& Other) const;
-
-#if WITH_EDITORONLY_DATA
-	CUSTOMIZABLEOBJECT_API friend FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data);
-#endif
-};
-
-
-USTRUCT()
-struct FMutableRefSkeletalMeshData
-{
-	GENERATED_BODY()
-
-	// Reference Skeletal Mesh
-	UPROPERTY()
-	TObjectPtr<USkeletalMesh> SkeletalMesh;
-
-	// Path to load the ReferenceSkeletalMesh
-	UPROPERTY()
-	TSoftObjectPtr<USkeletalMesh> SoftSkeletalMesh;
-
-	// Sockets
-	UPROPERTY()
-	TArray<FMutableRefSocket> Sockets;
-
-	// Bounding Box
-	UPROPERTY()
-	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
-
-	// Skeleton
-	UPROPERTY()
-	TObjectPtr<USkeleton> Skeleton;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data);
-#endif
-};
-
-
 // TODO: Optimize this struct
 USTRUCT()
 struct FMutableStreamableBlock
@@ -805,13 +746,8 @@ class UModelResources : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Key is FComponentId.
-	 * All the SkeletalMeshes generated for this CustomizableObject instances will use the Reference Skeletal Mesh
-	 * properties for everything that Mutable doesn't create or modify. This struct stores the information used from
-	 * the Reference Skeletal Meshes to avoid having them loaded at all times. This includes data like LOD distances,
-	 * LOD render data settings, Mesh sockets, Bounding volumes, etc. */
 	UPROPERTY()
-	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;	
+	TMap<FName, TObjectPtr<USkeletalMesh>> ReferenceSkeletalMeshes;	
 	
 	UPROPERTY()
 	TMap<uint32, TSoftObjectPtr<UObject>> PassthroughObjects;
@@ -942,11 +878,7 @@ struct FMutableMeshComponentData
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	FName Name;
 
-	/** All the SkeletalMeshes generated for this CustomizableObject instances will use the Reference Skeletal Mesh
-	* properties for everything that Mutable doesn't create or modify. This includes data like LOD distances, Physics
-	* properties, Bounding Volumes, Skeleton, etc.
-	*
-	* While a CustomizableObject instance is being created for the first time, and in some situation with lots of
+	/** While a CustomizableObject instance is being created for the first time, and in some situation with lots of
 	* objects this may require some seconds, the Reference Skeletal Mesh is used for the actor. This works as a better
 	* solution than the alternative of not showing anything, although this can be disabled with the function
 	* "SetReplaceDiscardedWithReferenceMeshEnabled" (See the c++ section). */
@@ -1342,6 +1274,10 @@ enum class ECustomizableObjectVersions : int32
 	MoveSkeletalMeshLODSettingsCore,
 
 	AddedPrimitiveCulling,
+
+	RemoveSkeletalMeshDependencies,
+
+	MeshWideSamplingFlags,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

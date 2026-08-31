@@ -3,7 +3,6 @@
 #include "MuT/ASTOpSkeletalMeshObjectConvert.h"
 
 #include "CodeOptimiser.h"
-#include "MuT/LODInfo.h"
 #include "MuR/Model.h"
 
 
@@ -47,7 +46,9 @@ namespace UE::Mutable::Private
 				MinLODs == Other->MinLODs &&
 				MinQualityLevelLODs == Other->MinQualityLevelLODs &&
 				LODSettingsId == Other->LODSettingsId &&
-				LODInfos == Other->LODInfos;
+				SkeletonId == Other->SkeletonId &&
+				bSupportUniformlyDistributedSampling == Other->bSupportUniformlyDistributedSampling &&
+				bAllowCPUAccess == Other->bAllowCPUAccess;
 		}
 		return false;
 	}
@@ -70,7 +71,9 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(MinLODs));
 		Result = HashCombineFast(Result, GetTypeHash(MinQualityLevelLODs));
 		Result = HashCombineFast(Result, GetTypeHash(LODSettingsId));
-		Result = HashCombineFast(Result, GetTypeHash(LODInfos));
+		Result = HashCombineFast(Result, GetTypeHash(SkeletonId));
+		Result = HashCombineFast(Result, GetTypeHash(bSupportUniformlyDistributedSampling));
+		Result = HashCombineFast(Result, GetTypeHash(bAllowCPUAccess));
 		
 		return Result;
 	}
@@ -93,7 +96,9 @@ namespace UE::Mutable::Private
 		New->MinLODs = MinLODs;
 		New->MinQualityLevelLODs = MinQualityLevelLODs;
 		New->LODSettingsId = LODSettingsId;
-		New->LODInfos = LODInfos;
+		New->SkeletonId = SkeletonId;
+		New->bSupportUniformlyDistributedSampling = bSupportUniformlyDistributedSampling;
+		New->bAllowCPUAccess = bAllowCPUAccess;
 		
 		return New;
 	}
@@ -129,6 +134,7 @@ namespace UE::Mutable::Private
 		Args.PhysicsAssetId = PhysicsAssetId;
 		Args.ShadowPhysicsAssetId = ShadowPhysicsAssetId;
 		Args.LODSettingsId = LODSettingsId;
+		Args.SkeletonId = SkeletonId;
 		Args.bEnablePerPolyCollision = bEnablePerPolyCollision;
 		Args.DefaultUVChannelDensity = DefaultUVChannelDensity;
 		Args.Name = Program.AddConstant(Name);
@@ -172,33 +178,9 @@ namespace UE::Mutable::Private
 			Args.MinQualityLevelLODsValues = Program.AddConstant(Values);
 		}
 		
-		{
-			TArray<float> ScreenSize;
-			ScreenSize.Reserve(LODInfos.Num());
+		Args.bAllowCPUAccess = Program.AddConstant(bAllowCPUAccess);
+		Args.bSupportUniformlyDistributedSampling = Program.AddConstant(bSupportUniformlyDistributedSampling);
 
-			TArray<float> LODHysteresis;
-			ScreenSize.Reserve(LODHysteresis.Num());
-
-			TArray<bool> bSupportUniformlyDistributedSampling;
-			ScreenSize.Reserve(bSupportUniformlyDistributedSampling.Num());
-
-			TArray<bool> bAllowCPUAccess;
-			ScreenSize.Reserve(bAllowCPUAccess.Num());
-			
-			for (int32 Index = 0; Index < LODInfos.Num(); ++Index)
-			{
-				ScreenSize.Add(LODInfos[Index].ScreenSize);
-				LODHysteresis.Add(LODInfos[Index].LODHysteresis);
-				bSupportUniformlyDistributedSampling.Add(LODInfos[Index].bSupportUniformlyDistributedSampling);
-				bAllowCPUAccess.Add(LODInfos[Index].bAllowCPUAccess);
-			}
-			
-			Args.ScreenSize = Program.AddConstant(ScreenSize);
-			Args.LODHysteresis = Program.AddConstant(LODHysteresis);
-			Args.bSupportUniformlyDistributedSampling = Program.AddConstant(bSupportUniformlyDistributedSampling);
-			Args.bAllowCPUAccess = Program.AddConstant(bAllowCPUAccess);
-		}
-		
 		++Program.NumOps;
 		LinkedAddress = MakeProgramAddress(GetOpType(), (FOperation::ADDRESS)Program.ByteCode.Num());
 		

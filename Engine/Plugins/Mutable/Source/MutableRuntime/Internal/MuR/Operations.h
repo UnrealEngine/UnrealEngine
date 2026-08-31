@@ -1674,8 +1674,9 @@ namespace UE::Mutable::Private
     		PASSTHROUGH_ID PhysicsAssetId;
     		PASSTHROUGH_ID ShadowPhysicsAssetId;
     		PASSTHROUGH_ID LODSettingsId;
-    		float DefaultUVChannelDensity = 0.f;
+    		PASSTHROUGH_ID SkeletonId;
     		bool bEnablePerPolyCollision = false;
+    		float DefaultUVChannelDensity = 0.f;
     		CONSTANT_NAME Name;
     		int32 NumLODs = 0;
     		int32 FirstLODAvailable = 0;
@@ -1686,10 +1687,8 @@ namespace UE::Mutable::Private
     		int32 MinQualityLevelLODsDefault = 0;
     		CONSTANT_LIST_INT32 MinQualityLevelLODsKeys;
     		CONSTANT_LIST_INT32 MinQualityLevelLODsValues;
-    		CONSTANT_LIST_FLOAT ScreenSize;
-			CONSTANT_LIST_FLOAT LODHysteresis;
-			CONSTANT_LIST_BOOL bSupportUniformlyDistributedSampling;
 			CONSTANT_LIST_BOOL bAllowCPUAccess;
+			CONSTANT_LIST_BOOL bSupportUniformlyDistributedSampling;
     	};
 
     	struct FSkeletalMeshConvertArgs

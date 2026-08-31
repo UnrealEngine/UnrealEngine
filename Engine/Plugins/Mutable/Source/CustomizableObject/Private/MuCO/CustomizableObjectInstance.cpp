@@ -1598,12 +1598,6 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			continue;
 		}
 
-		if (!ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(Component->Id))
-		{
-			Context->UpdateResult = EUpdateResult::Error;
-			return false;
-		}
-
 		// Create and initialize the SkeletalMesh for this component
 		MUTABLE_CPUPROFILER_SCOPE(ConstructMesh);
 
@@ -1641,10 +1635,8 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			SkeletalMeshes.Add(ComponentName, SkeletalMesh);
 		}
 		
-		const FMutableRefSkeletalMeshData& RefSkeletalMeshData = ModelResources.ReferenceSkeletalMeshesData[Component->Id];
-
-		// Set up the default information any mesh from this component will have (LODArrayInfos, RenderData, Mesh settings, etc). 
-		InitSkeletalMeshData(Context, SkeletalMesh, RefSkeletalMeshData, *CustomizableObject, Component);
+		// Set up the default information any mesh from this component will have (LODArrayInfos, RenderData, Mesh settings, etc).
+		InitSkeletalMeshData(Context, SkeletalMesh, Component);
 		
 		// Construct a new skeleton, fix up ActiveBones and Bonemap arrays and recompute the RefInvMatrices
 		const bool bBuildSkeletonDataSuccess = BuildSkeletonData(Context, *SkeletalMesh, ComponentIndex);
@@ -1672,8 +1664,8 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 #endif
 		}
 
-		// Add sockets from the SkeletalMesh of reference and from the MutableMesh
-		BuildMeshSockets(SkeletalMesh, ModelResources, RefSkeletalMeshData, ComponentMesh);
+		// Add sockets from the MutableMesh
+		BuildMeshSockets(SkeletalMesh, ComponentMesh);
 		
 		for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
 		{
@@ -2276,20 +2268,14 @@ void UCustomizableInstancePrivate::ForceSetReferenceSkeletalMesh() const
 			continue;
 		}
 		
-		const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
-		const UE::Mutable::Private::FComponentId ComponentId = ModelResources->ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
-		if (!ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ComponentId))
-		{
-			continue;
-		}
-		
 		Parent->EmptyOverrideMaterials();
 
 		// TODO Due to the adding support of multiple components with the same name this is no longer correct. A single name may point to multiple FComponentId.
-		TSoftObjectPtr<USkeletalMesh> SoftObjectPtr = ModelResources->ReferenceSkeletalMeshesData[ComponentId].SoftSkeletalMesh;
-		USkeletalMesh* SkeletalMesh = UE::Mutable::Private::LoadObject(SoftObjectPtr);
-		
-		Parent->SetSkeletalMesh(SkeletalMesh);
+		const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
+		const TObjectPtr<USkeletalMesh>* SkeletalMesh = ModelResources->ReferenceSkeletalMeshes.Find(ComponentName);
+
+		// Cleared when the component has no Reference Skeletal Mesh, so that no stale generated mesh is left behind.
+		Parent->SetSkeletalMesh(SkeletalMesh ? *SkeletalMesh : nullptr);
 	}
 }
 
@@ -2698,7 +2684,7 @@ FAutoConsoleVariableRef CVarMutableEnableRayTracingFix(
 	TEXT("If 2, Enable fix for all generated meshes. Meshes will have ray tracing disabled.")
 	);
 
-void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, const TSharedPtr<FInstanceUpdateData::FComponent>& Component)
+void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const TSharedPtr<FInstanceUpdateData::FComponent>& Component)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::InitSkeletalMesh);
 
@@ -2711,7 +2697,7 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 
 	SkeletalMesh->NeverStream = Context->FirstLODAvailable[ComponentName] == Context->FirstResidentLOD[ComponentName];
 
-	SkeletalMesh->SetImportedBounds(RefSkeletalMeshData.Bounds);
+	SkeletalMesh->SetImportedBounds(Component->SkeletalMesh->Bounds);
 
 	// Post Process Anim Blueprint, set by the Post Process Anim Blueprint pin of the Skeletal Mesh Object Make node.
 	UClass* PostProcessAnimBP = Component->SkeletalMesh->PostProcessAnimClass ?
@@ -2834,10 +2820,18 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 			}
 
 			FSkeletalMeshLODInfo& LODInfo = *NewLODInfo;
-			LODInfo.ScreenSize = Component->SkeletalMesh->ScreenSize[LODIndex];
-			LODInfo.LODHysteresis = Component->SkeletalMesh->LODHysteresis[LODIndex];
-			LODInfo.bSupportUniformlyDistributedSampling = Component->SkeletalMesh->bSupportUniformlyDistributedSampling[LODIndex];
-			LODInfo.bAllowCPUAccess = Component->SkeletalMesh->bAllowCPUAccess[LODIndex];
+			LODInfo.ScreenSize = 0.3f / (LODIndex + 1);
+			LODInfo.LODHysteresis = 0.02f;
+
+			if (Component->SkeletalMesh->bAllowCPUAccess.IsValidIndex(LODIndex))
+			{
+				LODInfo.bAllowCPUAccess = Component->SkeletalMesh->bAllowCPUAccess[LODIndex];
+			}
+
+			if (Component->SkeletalMesh->bSupportUniformlyDistributedSampling.IsValidIndex(LODIndex))
+			{
+				LODInfo.bSupportUniformlyDistributedSampling = Component->SkeletalMesh->bSupportUniformlyDistributedSampling[LODIndex];
+			}
 
 			if (bEnableRayTracingFix)
 			{
@@ -2923,9 +2917,11 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 
 	TArray<TObjectPtr<USkeleton>> SkeletonsToMerge;
 
-	// Add Reference Skeleton to the list of SkeletonsToMerge. TODO: Make this optional
-	const FMutableRefSkeletalMeshData& RefSkeletalMeshData = CustomizableObject->GetPrivate()->GetModelResourcesChecked().ReferenceSkeletalMeshesData[Component->Id];
-	SkeletonsToMerge.Add(RefSkeletalMeshData.Skeleton);
+	// Base skeleton, set by the Skeleton property of the Skeletal Mesh Object Make node. Optional.
+	if (USkeleton* BaseSkeleton = Component->SkeletalMesh->Skeleton.Get())
+	{
+		SkeletonsToMerge.Add(BaseSkeleton);
+	}
 
 	for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 	{
@@ -2941,7 +2937,7 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 			}
 		}
 	}
-
+	
 	bool bCreatedNewSkeleton = false;
 	const TObjectPtr<USkeleton> Skeleton = MergeSkeletons(SkeletonsToMerge, *CustomizableObject, bCreatedNewSkeleton);
 	if (!Skeleton)
@@ -3053,7 +3049,7 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 }
 
 
-void BuildMeshSockets(USkeletalMesh* SkeletalMesh, const UModelResources& ModelResources, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& MutableMesh)
+void BuildMeshSockets(USkeletalMesh* SkeletalMesh, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& MutableMesh)
 {
 	// Build mesh sockets.
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildMeshSockets);
@@ -3062,11 +3058,7 @@ void BuildMeshSockets(USkeletalMesh* SkeletalMesh, const UModelResources& ModelR
 	check(MutableMesh);
 
 	TArray<TObjectPtr<USkeletalMeshSocket>>& Sockets = SkeletalMesh->GetMeshOnlySocketList();
-	TArray<FName> SocketNames;
-
-	const int32 NumSockets = FMath::Max(RefSkeletalMeshData.Sockets.Num(), MutableMesh->Sockets.Num());
-	Sockets.Reserve(NumSockets);
-	SocketNames.Reserve(NumSockets);
+	Sockets.Reserve(MutableMesh->Sockets.Num());
 
 	// Add Mutable mesh sockets.
 	for (const UE::Mutable::Private::FMeshSocket& MutableSocket : MutableMesh->Sockets)
@@ -3082,31 +3074,8 @@ void BuildMeshSockets(USkeletalMesh* SkeletalMesh, const UModelResources& ModelR
 		Socket->bForceAlwaysAnimated = MutableSocket.bForceAlwaysAnimated;
 
 		Sockets.Add(Socket);
-		SocketNames.Add(MutableSocket.SocketName);
 	}
 
-	// Add sockets used by the SkeletalMesh of reference.
-	for (const FMutableRefSocket& RefSocket : RefSkeletalMeshData.Sockets)
-	{
-		if (SocketNames.Find(RefSocket.SocketName) != INDEX_NONE)
-		{
-			continue;
-		}
-
-		USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh, RefSocket.SocketName);
-		Socket->SocketName = RefSocket.SocketName;
-		Socket->BoneName = RefSocket.BoneName;
-
-		Socket->RelativeLocation = RefSocket.RelativeLocation;
-		Socket->RelativeRotation = RefSocket.RelativeRotation;
-		Socket->RelativeScale = RefSocket.RelativeScale;
-
-		Socket->bForceAlwaysAnimated = RefSocket.bForceAlwaysAnimated;
-
-		Sockets.Add(Socket);
-		SocketNames.Add(RefSocket.SocketName);
-	}
-	
 #if !WITH_EDITOR
 	SkeletalMesh->RebuildSocketMap();
 #endif // !WITH_EDITOR

@@ -55,10 +55,6 @@ public:
 	* the graph. */
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
 	TObjectPtr<UTexture2D> ReferenceTexture = nullptr;
-
-	// TODO Remove. Only used because poses are the diff from a Reference Skeleton. Once the pose is absolute remove this.
-	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
-	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh = nullptr;
 	
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
 	int32 ProjectionTextureSize = 512;

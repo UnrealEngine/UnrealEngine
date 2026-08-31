@@ -5,6 +5,8 @@
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
+#include "Math/Box.h"
+#include "Math/BoxSphereBounds.h"
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
@@ -7866,32 +7868,70 @@ namespace UE::Mutable::Private
 									}
 								}
 								
-								NewSkeletalMesh->ScreenSize = Program.ConstantFloatLists[Args.ScreenSize];
-								NewSkeletalMesh->LODHysteresis = Program.ConstantFloatLists[Args.LODHysteresis];
-								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
 								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
+								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
 								NewSkeletalMesh->Name = Program.ConstantNames[Args.Name];
 								NewSkeletalMesh->PostProcessAnimClass = LoadAnimClass(FCacheAddress(Args.PostProcessAnimClass, Item));
 								NewSkeletalMesh->PhysicsAsset = FindPassthrough<UPhysicsAsset>(Args.PhysicsAssetId);
 								NewSkeletalMesh->ShadowPhysicsAsset = FindPassthrough<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
 								NewSkeletalMesh->LODSettings = FindPassthrough<USkeletalMeshLODSettings>(Args.LODSettingsId);
+								NewSkeletalMesh->Skeleton = FindPassthrough<USkeleton>(Args.SkeletonId);
 								NewSkeletalMesh->bEnablePerPolyCollision = Args.bEnablePerPolyCollision;
 								NewSkeletalMesh->DefaultUVChannelDensity = Args.DefaultUVChannelDensity;
 
-								MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
-
-								for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
 								{
-									if (!NewSkeletalMesh->LODs[LocalLODIndex] || NewSkeletalMesh->LODs[LocalLODIndex]->Meshes.Num() <= 1)
+									MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
+
+									for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
 									{
-										continue;
+										if (!NewSkeletalMesh->LODs[LocalLODIndex] || NewSkeletalMesh->LODs[LocalLODIndex]->Meshes.Num() <= 1)
+										{
+											continue;
+										}
+
+										TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
+
+										MergeLODMeshes(*LOD.Get());
+
+										NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
 									}
+								}
 
-									TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
+								{
+									MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_ComputeBounds);
 
-									MergeLODMeshes(*LOD.Get());
+									// Measured on the highest detail resident LOD. Non resident LODs are streamed in later on, so
+									// their meshes carry no vertex data to measure.
+									for (int32 LocalLODIndex = FirstLODResident; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
+									{
+										const TManagedPtr<const FLOD>& LOD = NewSkeletalMesh->LODs[LocalLODIndex];
+										if (!LOD || LOD->Meshes.IsEmpty() || !LOD->Meshes[0])
+										{
+											continue;
+										}
 
-									NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
+										const FMesh& Mesh = *LOD->Meshes[0];
+										const int32 NumVertices = Mesh.GetVertexCount();
+
+										UntypedMeshBufferIteratorConst PositionIter(Mesh.GetVertexBuffers(), EMeshBufferSemantic::Position);
+										if (NumVertices == 0 || !PositionIter.ptr())
+										{
+											continue;
+										}
+
+										// Init instead of ForceInit, so that the origin is not part of the bounds. Measured the
+										// same way the Skeletal Mesh importer does.
+										FBox BoundingBox;
+										BoundingBox.Init();
+
+										for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex, ++PositionIter)
+										{
+											BoundingBox += FVector(PositionIter.GetAsVec3f());
+										}
+
+										NewSkeletalMesh->Bounds = FBoxSphereBounds(BoundingBox);
+										break;
+									}
 								}
 
 								StoreSkeletalMesh(Item, NewSkeletalMesh); // TODO SKMPIN This should be StoreSkeletalMeshObject and store a TPassthroughObject<USkeletalMesh>(new USkeletalMesh)

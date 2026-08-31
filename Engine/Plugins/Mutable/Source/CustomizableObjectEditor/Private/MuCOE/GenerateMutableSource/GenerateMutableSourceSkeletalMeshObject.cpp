@@ -14,7 +14,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
-#include "MuT/LODInfo.h"
 #include "MuR/MutableTrace.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectCast.h"
@@ -23,6 +22,7 @@
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeSkeletalMeshObjectConditional.h"
 #include "GenerateMutableSourceMacro.h"
+#include "Animation/Skeleton.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -30,21 +30,8 @@
 
 namespace UE::Mutable::Private
 {
-	Ptr<NodeSkeletalMeshObjectConvert> GenerateMutableSourceSkeletalMeshObjectConvert(const UCONodeSkeletalMeshObjectMake& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
+	Ptr<NodeSkeletalMeshObjectConvert> GenerateMutableSourceSkeletalMeshObjectConvert(const UCONodeSkeletalMeshObjectMake& Node, FMutableGraphGenerationContext& GenerationContext)
 	{
-		if (!Options.ReferenceSkeletalMesh)
-		{
-			GenerationContext.Log(LOCTEXT("NoReferenceMeshObjectTab", "Missing reference Skeletal Mesh. Check the component node connected to this node."), &Node, EMessageSeverity::Error);
-			return nullptr;
-		}
-	
-		if (!Options.ReferenceSkeletalMesh->GetSkeleton())
-		{
-			const FText Msg = FText::Format(LOCTEXT("NoReferenceSkeleton", "Missing skeleton in the reference mesh [{0}]. Check the component node connected to this node."), FText::FromString(GenerationContext.CustomizableObjectWithCycle->GetPathName()));
-			GenerationContext.Log(Msg, &Node, EMessageSeverity::Error);
-			return nullptr;
-		}
-	
 		const FString PlatformName = GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName();
 
 		Ptr<NodeSkeletalMeshObjectConvert> Result = new NodeSkeletalMeshObjectConvert;
@@ -126,26 +113,6 @@ namespace UE::Mutable::Private
 		Result->FirstLODResident = FirstLODResident;
 		Result->FirstLODAvailable = FirstLODAvailable;
 
-		Result->LODInfos.SetNum(NumLODs);
-		for (int32 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
-		{
-			FLODInfo& LODInfo = Result->LODInfos[LODIndex];
-
-			if (const FSkeletalMeshLODInfo* ReferenceLODInfo = Options.ReferenceSkeletalMesh->GetLODInfo(LODIndex))
-			{
-				// Copy LOD info data from the reference skeletal mesh
-				LODInfo.ScreenSize = ReferenceLODInfo->ScreenSize.GetValueForPlatform(*PlatformName);
-				LODInfo.LODHysteresis = ReferenceLODInfo->LODHysteresis;
-				LODInfo.bSupportUniformlyDistributedSampling = ReferenceLODInfo->bSupportUniformlyDistributedSampling;
-				LODInfo.bAllowCPUAccess = ReferenceLODInfo->bAllowCPUAccess;
-			}
-			else
-			{
-				LODInfo.ScreenSize = 0.3f / (LODIndex + 1);
-				LODInfo.LODHysteresis = 0.02f;				
-			}
-		}
-		
 		if (UEdGraphPin* ConnectedPin = FollowInputPin(*Node.SkeletalMeshPin.Get()))
 		{
 			FSourceSkeletalMeshOptions SkeletalMeshOptions;
@@ -158,6 +125,13 @@ namespace UE::Mutable::Private
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.PostProcessAnimBPPin.Get()))
 		{
 			Result->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPin, GenerationContext);
+		}
+
+
+		if (USkeleton* Skeleton = LoadObject(Node.Skeleton))
+		{
+			constexpr bool bDuplicateSkeleton = false;
+			Result->SkeletonId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*Skeleton, bDuplicateSkeleton);
 		}
 
 		constexpr bool bDuplicatePhysicsAsset = false;
@@ -174,6 +148,18 @@ namespace UE::Mutable::Private
 
 		Result->bEnablePerPolyCollision = Node.bEnablePerPolyCollision;
 		Result->DefaultUVChannelDensity = Node.DefaultUVChannelDensity;
+
+		Result->bAllowCPUAccess.SetNum(NumLODs);
+		Result->bSupportUniformlyDistributedSampling.SetNum(NumLODs);
+
+		for (uint8 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			if (Node.LODInfo.IsValidIndex(LODIndex))
+			{
+				Result->bAllowCPUAccess[LODIndex] = Node.LODInfo[LODIndex].bAllowCPUAccess;
+				Result->bSupportUniformlyDistributedSampling[LODIndex] = Node.LODInfo[LODIndex].bSupportUniformlyDistributedSampling;
+			}
+		}
 
 		return Result;
 	}
@@ -369,10 +355,7 @@ namespace UE::Mutable::Private
 
 		if (UCONodeSkeletalMeshObjectMake* CONodeSkeletalMeshMake = Cast<UCONodeSkeletalMeshObjectMake>(Node))
 		{
-			FSourceSkeletalMeshObjectOptions Options = InOptions;
-			Options.bNeedsCast = false;
-			
-			Result = GenerateMutableSourceSkeletalMeshObjectConvert(*CONodeSkeletalMeshMake, GenerationContext, Options);
+			Result = GenerateMutableSourceSkeletalMeshObjectConvert(*CONodeSkeletalMeshMake, GenerationContext);
 		}
 		else if (UCustomizableObjectNodeSkeletalMeshParameter* CONodeSkeletalMeshParameter = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 		{

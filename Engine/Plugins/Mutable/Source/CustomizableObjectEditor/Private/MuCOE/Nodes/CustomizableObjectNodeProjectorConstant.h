@@ -13,6 +13,7 @@ namespace ENodeTitleType { enum Type : int; }
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
+class USkeletalMesh;
 struct FPropertyChangedEvent;
 
 
@@ -37,8 +38,12 @@ public:
 	UPROPERTY()
 	uint32 ReferenceSkeletonIndex_DEPRECATED = 0;
 
+	UPROPERTY()
+	FName ReferenceSkeletonComponent_DEPRECATED;
+
+	/** Skeleton the projector is snapped to. */
 	UPROPERTY(EditAnywhere, Category = ProjectorSnapToBone)
-	FName ReferenceSkeletonComponent;
+	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
 
 	UPROPERTY(EditAnywhere, Category = ProjectorSnapToBone)
 	FName ProjectorBone;

@@ -46,12 +46,8 @@ struct FMutableSkeletalMeshLODElement
 {
 	FText LODIndex;
 	FText MeshCount;
-	FText ScreenSize;
-	FText LODHysteresis;
-
-	/** Per LOD boolean flags. Unset (no value) means the data was not available for this LOD (shown as "N/A"). */
-	TOptional<bool> bSupportUniformlyDistributedSampling;
-	TOptional<bool> bAllowCPUAccess;
+	FText AllowCPUAccess;
+	FText SupportUniformlyDistributedSampling;
 
 	/** The meshes contained inside this LOD. Displayed as a secondary list inside the LOD row. */
 	TSharedPtr<TArray<TSharedPtr<FMutableSkeletalMeshMeshElement>>> Meshes;
@@ -116,6 +112,7 @@ private:
 	FText GetFirstLODResident() const;
 	FText GetMinLOD() const;
 	FText GetMinQualityLevelLOD() const;
+	FText GetDefaultUVChannelDensity() const;
 
 	/** Fills the LODs array with the per LOD configuration found on the mutable skeletal mesh */
 	void FillLODsDataArray();

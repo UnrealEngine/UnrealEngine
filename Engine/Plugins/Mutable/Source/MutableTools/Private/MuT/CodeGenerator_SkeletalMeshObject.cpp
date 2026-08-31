@@ -148,6 +148,8 @@ namespace UE::Mutable::Private
     	Op->PhysicsAssetId = Node->PhysicsAssetId;
     	Op->ShadowPhysicsAssetId = Node->ShadowPhysicsAssetId;
     	Op->bEnablePerPolyCollision = Node->bEnablePerPolyCollision;
+    	Op->bSupportUniformlyDistributedSampling = Node->bSupportUniformlyDistributedSampling;
+    	Op->bAllowCPUAccess = Node->bAllowCPUAccess;
     	Op->DefaultUVChannelDensity = Node->DefaultUVChannelDensity;
 
     	Op->Name = Node->Name;
@@ -159,9 +161,8 @@ namespace UE::Mutable::Private
     	Op->MinQualityLevelLODs = Node->MinQualityLevelLODs;
 
     	Op->LODSettingsId = Node->LODSettingsId;
+    	Op->SkeletonId = Node->SkeletonId;
 
-    	Op->LODInfos = Node->LODInfos;
-    	
     	Result.SkeletalMeshOp = Op;
     }
 

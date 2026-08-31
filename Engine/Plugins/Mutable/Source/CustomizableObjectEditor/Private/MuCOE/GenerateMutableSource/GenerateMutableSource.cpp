@@ -5,7 +5,6 @@
 #include "GenerateMutableSourceComponent.h"
 #include "GenerateMutableSourceModifier.h"
 #include "Animation/AnimInstance.h"
-#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/TextureLODSettings.h"
 #include "TextureCompressorModule.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -156,24 +155,6 @@ FMutableCompilationContext::FMutableCompilationContext(const UCustomizableObject
 	, Options(InOptions)
 	, WeakCompiler(InCompiler)
 {
-}
-
-
-FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(const UCONodeComponentSkeletalMesh* NodeComponentMesh)
-{
-	return ComponentInfos.FindByPredicate([&](const FSkeletalMeshComponentInfo& ComponentInfo)
-	{
-		return ComponentInfo.Node == NodeComponentMesh;
-	});
-}
-
-
-FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(UE::Mutable::Private::FComponentId ComponentId)
-{
-	return ComponentInfos.FindByPredicate([&](const FSkeletalMeshComponentInfo& ComponentInfo)
-	{
-		return ComponentInfo.ComponentId == ComponentId;
-	});
 }
 
 
@@ -372,7 +353,6 @@ uint32 GetTypeHash(const FSourceSkeletalMeshObjectOptions& Key)
 {
 	uint32 Hash = 0;
 
-	Hash = HashCombine(Hash, GetTypeHash(Key.ReferenceSkeletalMesh));
 	Hash = HashCombine(Hash, GetTypeHash(Key.bNeedsCast));
 	
 	return Hash;
@@ -1278,66 +1258,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 	}
 
 	return Result;
-}
-
-
-void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& GenerationContext)
-{
-	const FString PlatformName = GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName();
-	
-	const uint32 ComponentCount = GenerationContext.CompilationContext->ComponentInfos.Num();
-
-	GenerationContext.ReferenceSkeletalMeshesData.AddDefaulted(ComponentCount);
-	for (uint32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)
-	{
-		const FSkeletalMeshComponentInfo& ComponentInfo = GenerationContext.CompilationContext->ComponentInfos[ComponentIndex];
-		
-		USkeletalMesh* RefSkeletalMesh = ComponentInfo.RefSkeletalMesh.Get();
-		if (!RefSkeletalMesh)
-		{
-			continue;
-		}
-
-		FMutableRefSkeletalMeshData& Data = GenerationContext.ReferenceSkeletalMeshesData[ComponentIndex];
-
-		// Set the RefSkeletalMesh
-		if (!GenerationContext.CompilationContext->Options.TargetPlatform->IsClientOnly()
-			|| GenerationContext.CompilationContext->RootObject->bEnableUseRefSkeletalMeshAsPlaceholder)
-		{
-			Data.SkeletalMesh = RefSkeletalMesh;
-		}
-
-		Data.SoftSkeletalMesh = RefSkeletalMesh;
-
-		// Gather SkeletalMesh Sockets;
-		const TArray<USkeletalMeshSocket*>& RefSkeletonSockets = RefSkeletalMesh->GetMeshOnlySocketList();
-		const uint32 SocketCount = RefSkeletonSockets.Num();
-
-		Data.Sockets.AddDefaulted(SocketCount);
-		for(uint32 SocketIndex = 0 ; SocketIndex < SocketCount; ++SocketIndex)
-		{
-			const USkeletalMeshSocket* RefSocket = RefSkeletonSockets[SocketIndex];
-			check(RefSocket);
-
-			FMutableRefSocket& Socket = Data.Sockets[SocketIndex];
-			Socket.SocketName = RefSocket->SocketName;
-			Socket.BoneName = RefSocket->BoneName;
-			Socket.RelativeLocation = RefSocket->RelativeLocation;
-			Socket.RelativeRotation = RefSocket->RelativeRotation;
-			Socket.RelativeScale = RefSocket->RelativeScale;
-			Socket.bForceAlwaysAnimated = RefSocket->bForceAlwaysAnimated;
-		}
-
-		// TODO: Generate Bounds?
-		// Gather Bounds
-		Data.Bounds = RefSkeletalMesh->GetBounds();
-
-		// Skeleton
-		if(USkeleton* Skeleton = RefSkeletalMesh->GetSkeleton())
-		{
-			Data.Skeleton = Skeleton;
-		}
-	}
 }
 
 

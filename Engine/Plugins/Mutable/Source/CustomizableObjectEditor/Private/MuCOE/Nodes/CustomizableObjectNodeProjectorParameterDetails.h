@@ -40,13 +40,13 @@ private:
 
 	class USkeletalMesh* SkeletalMesh = nullptr;
 
-	/** Cache the Skeletal Mesh of the component being pointed at and the Projector Parameter name of the node whose descriptor this class edits */
+	/** Cache the Reference Skeletal Mesh and the Projector Bone name of the node whose descriptor this class edits */
 	void CaptureContextData();
 
 	/** Cache the names of the bones present in the cached Skeletal Mesh */
 	void CacheSkeletalMeshBoneNames();
 	
 	void OnBoneComboBoxSelectionChanged(TSharedPtr<FString> InSelection, ESelectInfo::Type InSelectInfo, TSharedRef<IPropertyHandle> InBoneProperty);
-	void OnReferenceSkeletonComponentChanged();
+	void OnReferenceSkeletalMeshChanged();
 	EVisibility ShouldBoneDropdownBeVisible() const;
 };

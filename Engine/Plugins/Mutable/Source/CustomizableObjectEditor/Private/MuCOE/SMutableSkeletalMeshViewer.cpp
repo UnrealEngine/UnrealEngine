@@ -33,10 +33,8 @@ namespace MutableSkeletalMeshLODsListColumns
 {
 	static const FName LODIndexColumnID("LOD");
 	static const FName MeshCountColumnID("Mesh Count");
-	static const FName ScreenSizeColumnID("Screen Size");
-	static const FName LODHysteresisColumnID("LOD Hysteresis");
-	static const FName SamplingColumnID("Uniform Sampling");
 	static const FName CPUAccessColumnID("CPU Access");
+	static const FName SamplingColumnID("Uniform Sampling");
 	static const FName MeshesColumnID("Meshes");
 }
 
@@ -85,37 +83,9 @@ public:
 			}
 		}
 		
-		const TOptional<bool>* BoolValue = nullptr;
-		if (InColumnName == MutableSkeletalMeshLODsListColumns::SamplingColumnID)
-		{
-			BoolValue = &RowItem->bSupportUniformlyDistributedSampling;
-		}
-		else if (InColumnName == MutableSkeletalMeshLODsListColumns::CPUAccessColumnID)
-		{
-			BoolValue = &RowItem->bAllowCPUAccess;
-		}
-
 		FText CellText = FText::GetEmpty();
-		FSlateColor CellColor = FSlateColor::UseForeground();
-		
-		if (BoolValue)
-		{
-			if (!BoolValue->IsSet())
-			{
-				CellText = FText(INVTEXT("N/A"));
-			}
-			else if (BoolValue->GetValue())
-			{
-				CellText = FText(INVTEXT("TRUE"));
-				CellColor = FStyleColors::AccentGreen;
-			}
-			else
-			{
-				CellText = FText(INVTEXT("FALSE"));
-				CellColor = FStyleColors::AccentRed;
-			}
-		}
-		else if (InColumnName == MutableSkeletalMeshLODsListColumns::LODIndexColumnID)
+
+		if (InColumnName == MutableSkeletalMeshLODsListColumns::LODIndexColumnID)
 		{
 			CellText = RowItem->LODIndex;
 		}
@@ -123,13 +93,13 @@ public:
 		{
 			CellText = RowItem->MeshCount;
 		}
-		else if (InColumnName == MutableSkeletalMeshLODsListColumns::ScreenSizeColumnID)
+		else if (InColumnName == MutableSkeletalMeshLODsListColumns::CPUAccessColumnID)
 		{
-			CellText = RowItem->ScreenSize;
+			CellText = RowItem->AllowCPUAccess;
 		}
-		else if (InColumnName == MutableSkeletalMeshLODsListColumns::LODHysteresisColumnID)
+		else if (InColumnName == MutableSkeletalMeshLODsListColumns::SamplingColumnID)
 		{
-			CellText = RowItem->LODHysteresis;
+			CellText = RowItem->SupportUniformlyDistributedSampling;
 		}
 		else
 		{
@@ -143,7 +113,6 @@ public:
 			[
 				SNew(STextBlock)
 				.Text(CellText)
-				.ColorAndOpacity(CellColor)
 			];
 	}
 
@@ -386,6 +355,7 @@ TSharedRef<SWidget> SMutableSkeletalMeshViewer::GenerateDataTableSlates()
 	const FText FirstLODResidentTitle = LOCTEXT("SkM_FirstLODResidentTitle", "First LOD resident : ");
 	const FText MinLODTitle = LOCTEXT("SkM_MinLODTitle", "Min LOD : ");
 	const FText MinQualityLevelLODTitle = LOCTEXT("SkM_MinQualityLevelLODTitle", "Min quality level LOD : ");
+	const FText UVDensityTitle = LOCTEXT("SkM_UVDensityTitle", "Default UV channel density : ");
 
 	const FText LODsTitle = LOCTEXT("SkM_LODsTitle", "LODs");
 	const FText MaterialSlotsTitle = LOCTEXT("SkM_MaterialSlotsTitle", "Material Slots");
@@ -451,6 +421,11 @@ TSharedRef<SWidget> SMutableSkeletalMeshViewer::GenerateDataTableSlates()
 				+ SVerticalBox::Slot().Padding(0, SimpleSpacing).AutoHeight()
 				[
 					MakeDataRow(MaterialSlotCountTitle, &SMutableSkeletalMeshViewer::GetMaterialSlotCount)
+				]
+
+				+ SVerticalBox::Slot().Padding(0, SimpleSpacing).AutoHeight()
+				[
+					MakeDataRow(UVDensityTitle, &SMutableSkeletalMeshViewer::GetDefaultUVChannelDensity)
 				]
 			]
 
@@ -530,25 +505,17 @@ TSharedRef<SWidget> SMutableSkeletalMeshViewer::GenerateLODsListView()
 				.DefaultLabel(LOCTEXT("LODMeshCountLabel", "Mesh Count"))
 				.FillWidth(0.1f)
 
-			+ SHeaderRow::Column(MutableSkeletalMeshLODsListColumns::ScreenSizeColumnID)
-				.DefaultLabel(LOCTEXT("LODScreenSizeLabel", "Screen Size"))
-				.FillWidth(0.12f)
-
-			+ SHeaderRow::Column(MutableSkeletalMeshLODsListColumns::LODHysteresisColumnID)
-				.DefaultLabel(LOCTEXT("LODHysteresisLabel", "LOD Hysteresis"))
-				.FillWidth(0.12f)
-
-			+ SHeaderRow::Column(MutableSkeletalMeshLODsListColumns::SamplingColumnID)
-				.DefaultLabel(LOCTEXT("LODSamplingLabel", "Uniform Sampling"))
-				.FillWidth(0.12f)
-
 			+ SHeaderRow::Column(MutableSkeletalMeshLODsListColumns::CPUAccessColumnID)
 				.DefaultLabel(LOCTEXT("LODCPUAccessLabel", "CPU Access"))
 				.FillWidth(0.1f)
 
+			+ SHeaderRow::Column(MutableSkeletalMeshLODsListColumns::SamplingColumnID)
+				.DefaultLabel(LOCTEXT("LODSamplingLabel", "Uniform Sampling"))
+				.FillWidth(0.13f)
+
 			+ SHeaderRow::Column(MutableSkeletalMeshLODsListColumns::MeshesColumnID)
 				.DefaultLabel(LOCTEXT("LODMeshesLabel", "Meshes"))
-				.FillWidth(0.38f)
+				.FillWidth(0.61f)
 		);
 }
 
@@ -679,6 +646,14 @@ void SMutableSkeletalMeshViewer::FillLODsDataArray()
 		const int32 MeshCount = LOD ? LOD->Meshes.Num() : 0;
 		NewLOD->MeshCount = FText::AsNumber(MeshCount);
 
+		NewLOD->AllowCPUAccess = MutableSkeletalMesh->bAllowCPUAccess.IsValidIndex(LODIndex)
+			? (MutableSkeletalMesh->bAllowCPUAccess[LODIndex] ? FText(INVTEXT("TRUE")) : FText(INVTEXT("FALSE")))
+			: FText(INVTEXT("N/A"));
+
+		NewLOD->SupportUniformlyDistributedSampling = MutableSkeletalMesh->bSupportUniformlyDistributedSampling.IsValidIndex(LODIndex)
+			? (MutableSkeletalMesh->bSupportUniformlyDistributedSampling[LODIndex] ? FText(INVTEXT("TRUE")) : FText(INVTEXT("FALSE")))
+			: FText(INVTEXT("N/A"));
+
 		// Build the meshes contained inside this LOD, shown as a secondary list on the LOD row
 		NewLOD->Meshes = MakeShareable(new TArray<TSharedPtr<FMutableSkeletalMeshMeshElement>>());
 		for (int32 MeshIndex = 0; MeshIndex < MeshCount; ++MeshIndex)
@@ -692,24 +667,6 @@ void SMutableSkeletalMeshViewer::FillLODsDataArray()
 			NewMesh->Mesh = Mesh;
 
 			NewLOD->Meshes->Add(NewMesh);
-		}
-
-		NewLOD->ScreenSize = MutableSkeletalMesh->ScreenSize.IsValidIndex(LODIndex)
-			? FText::AsNumber(MutableSkeletalMesh->ScreenSize[LODIndex])
-			: FText(INVTEXT("N/A"));
-
-		NewLOD->LODHysteresis = MutableSkeletalMesh->LODHysteresis.IsValidIndex(LODIndex)
-			? FText::AsNumber(MutableSkeletalMesh->LODHysteresis[LODIndex])
-			: FText(INVTEXT("N/A"));
-
-		if (MutableSkeletalMesh->bSupportUniformlyDistributedSampling.IsValidIndex(LODIndex))
-		{
-			NewLOD->bSupportUniformlyDistributedSampling = MutableSkeletalMesh->bSupportUniformlyDistributedSampling[LODIndex];
-		}
-
-		if (MutableSkeletalMesh->bAllowCPUAccess.IsValidIndex(LODIndex))
-		{
-			NewLOD->bAllowCPUAccess = MutableSkeletalMesh->bAllowCPUAccess[LODIndex];
 		}
 
 		LODs.Add(NewLOD);
@@ -806,6 +763,12 @@ FText SMutableSkeletalMeshViewer::GetMinLOD() const
 FText SMutableSkeletalMeshViewer::GetMinQualityLevelLOD() const
 {
 	return FText::AsNumber(MutableSkeletalMesh ? MutableSkeletalMesh->MinQualityLevelLODs.Default : 0);
+}
+
+
+FText SMutableSkeletalMeshViewer::GetDefaultUVChannelDensity() const
+{
+	return FText::AsNumber(MutableSkeletalMesh ? MutableSkeletalMesh->DefaultUVChannelDensity : 0.f);
 }
 
 

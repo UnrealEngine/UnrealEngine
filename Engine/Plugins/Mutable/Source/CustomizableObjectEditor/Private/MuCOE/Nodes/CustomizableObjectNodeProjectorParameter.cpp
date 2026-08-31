@@ -2,9 +2,13 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorParameter.h"
 
+#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeComponentSkeletalMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeProjectorParameter)
 
@@ -42,7 +46,7 @@ void UCustomizableObjectNodeProjectorParameter::BackwardsCompatibleFixup(int32 C
 	}
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SnapToBoneComponentIndexToName)
 	{
-		ReferenceSkeletonComponent = FName(FString::FromInt(ReferenceSkeletonIndex_DEPRECATED));
+		ReferenceSkeletonComponent_DEPRECATED = FName(FString::FromInt(ReferenceSkeletonIndex_DEPRECATED));
 	}
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName2)
 	{
@@ -50,6 +54,26 @@ void UCustomizableObjectNodeProjectorParameter::BackwardsCompatibleFixup(int32 C
 		{
 			Pin->PinName = TEXT("Projector");
 			Pin->PinFriendlyName = LOCTEXT("Projector_Pin_Category", "Projector");
+		}
+	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MoveSkeletonToSkeletalMeshDependencies)
+	{
+		// Group Projector nodes declared their own ReferenceSkeletalMesh, which they use to retarget their option
+		// poses, and now inherit this one instead. Seeding it from the deprecated snap to bone component would
+		// overwrite the mesh those poses were authored against.
+		if (!IsA<UCustomizableObjectNodeGroupProjectorParameter>() &&
+			!ReferenceSkeletonComponent_DEPRECATED.IsNone())
+		{
+			TSet<const UEdGraph*> VisitedGraphs;
+			if (const UCONodeComponentSkeletalMesh* ComponentNode = GraphTraversal::BackwardsCompatible::FindComponentSkeletalMesh(*GetGraph(), ReferenceSkeletonComponent_DEPRECATED, VisitedGraphs))
+			{
+				ReferenceSkeletalMesh = ComponentNode->ReferenceSkeletalMesh;
+				ReferenceSkeletonComponent_DEPRECATED = NAME_None;
+			}
+			else
+			{
+				UE_LOGF(LogMutable, Warning, "Backwards compatible code could not fixup the Reference Skeletal Mesh of node %ls in object %ls. No Skeletal Mesh Component node named %ls could be reached.", *GetName(), *GetOutermost()->GetName(), *ReferenceSkeletonComponent_DEPRECATED.ToString());
+			}
 		}
 	}
 }

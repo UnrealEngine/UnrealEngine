@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 
@@ -12,6 +13,7 @@ class UEdGraph;
 class UEdGraphPin;
 class UCustomizableObjectNode;
 class UCustomizableObjectNodeMacroInstance;
+class UCONodeComponentSkeletalMesh;
 
 
 /** Follow the given pin returning its connected pin.
@@ -126,6 +128,13 @@ namespace GraphTraversal
 
     /** Return ture if the given Customizable Object is Root Object (not a Child Object). */
     bool IsRootObject(const UCustomizableObject& Object); 
+}
+
+namespace GraphTraversal::BackwardsCompatible
+{
+	UCONodeComponentSkeletalMesh* FindComponentSkeletalMesh(const UEdGraph& Graph, const FName& ComponentName, TSet<const UEdGraph*>& VisitedGraphs, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr);
+	
+	UCONodeComponentSkeletalMesh* FindLinkedComponentSkeletalMesh(const UCustomizableObjectNode& Node);
 }
 
 /** For each given pin, call PinConnectionListChanged and NodeConnectionListChanged in the correct order.

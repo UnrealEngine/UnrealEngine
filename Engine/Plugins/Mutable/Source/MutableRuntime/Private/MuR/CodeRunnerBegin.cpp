@@ -1090,6 +1090,7 @@ namespace UE::Mutable::Private
 					PassthroughObjectLoader->Add<UPhysicsAsset>(Args.PhysicsAssetId);
 					PassthroughObjectLoader->Add<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
 					PassthroughObjectLoader->Add<USkeletalMeshLODSettings>(Args.LODSettingsId);
+					PassthroughObjectLoader->Add<USkeleton>(Args.SkeletonId);
 
 					StoreNone(Item);
 					break;

@@ -708,9 +708,9 @@ namespace UE::Mutable::Private
 		{
 			bCacheNode = false;
 			
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierMeshClipMorphPlane(*TypedNodeClip, GenerationContext))
 				{
@@ -723,9 +723,9 @@ namespace UE::Mutable::Private
 
 		else if (const UCustomizableObjectNodeModifierClipDeform* TypedNodeClipDeform = Cast<UCustomizableObjectNodeModifierClipDeform>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierClipDeform(*TypedNodeClipDeform, GenerationContext))
 				{
@@ -742,9 +742,9 @@ namespace UE::Mutable::Private
 			// needs to be different for each object. If it were added to the Generated cache, all the objects would get the same.
 			bCacheNode = false;
 
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierClipWithMesh(*TypedNodeClipMesh, GenerationContext))
 				{
@@ -761,9 +761,9 @@ namespace UE::Mutable::Private
 			// needs to be different for each object. If it were added to the Generated cache, all the objects would get the same.
 			bCacheNode = false;
 			
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierModifierClipWithUVMask(*TypedNodeClipUVMask, GenerationContext))
 				{
@@ -776,9 +776,9 @@ namespace UE::Mutable::Private
 
 		else if (UCONodeModifierExtendSkeletalMeshSection* TypedNodeExt = Cast<UCONodeModifierExtendSkeletalMeshSection>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierExtendSkeletalMeshSection(*TypedNodeExt, GenerationContext))
 				{
@@ -791,9 +791,9 @@ namespace UE::Mutable::Private
 
 		else if (const UCustomizableObjectNodeModifierRemoveMesh* TypedNodeRem = Cast<UCustomizableObjectNodeModifierRemoveMesh>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierRemoveMesh(*TypedNodeRem, GenerationContext))
 				{
@@ -806,9 +806,9 @@ namespace UE::Mutable::Private
 
 		else if (const UCustomizableObjectNodeModifierRemoveMeshBlocks* TypedNodeRemBlocks = Cast<UCustomizableObjectNodeModifierRemoveMeshBlocks>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierRemoveMeshBlocks(*TypedNodeRemBlocks, GenerationContext))
 				{
@@ -821,9 +821,9 @@ namespace UE::Mutable::Private
 
 		else if (UCONodeModifierEditSkeletalMeshSection* TypedNodeEdit = Cast<UCONodeModifierEditSkeletalMeshSection>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierEditSkeletalMeshSection(*TypedNodeEdit, GenerationContext))
 				{
@@ -836,9 +836,9 @@ namespace UE::Mutable::Private
 
 		else if (const UCustomizableObjectNodeModifierMorphMeshSection* TypedNodeMorph = Cast<UCustomizableObjectNodeModifierMorphMeshSection>(Node))
 		{
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierMorphMeshSection(*TypedNodeMorph, GenerationContext))
 				{
@@ -855,9 +855,9 @@ namespace UE::Mutable::Private
 			// needs to be different for each object. If it were added to the Generated cache, all the objects would get the same.
 			bCacheNode = false;
 
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierTransformInMesh(*TypedNodeTransformMesh, GenerationContext))
 				{
@@ -872,9 +872,9 @@ namespace UE::Mutable::Private
 		{
 			bCacheNode = false;
 
-			for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+			for (FComponentId ComponentId = 0; ComponentId < GenerationContext.ComponentIds.Num(); ++ComponentId)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
+				GenerationContext.CurrentSkeletalMeshComponent = ComponentId;
 				
 				if (Ptr<NodeModifier> NodeModifier = GenerateMutableSourceModifierMeshTransformWithBone(*TypedNodeTransformWithBone, GenerationContext))
 				{
