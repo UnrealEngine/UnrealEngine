@@ -75,6 +75,7 @@ uint64 FLogTrace::OutputLogMessageSpec(std::atomic<uint64>& LogPoint, const FLog
 			// Another thread may trace a message using this log point before the message spec is traced.
 			// Analysis resolves the preceding messages when it processes the message spec.
 			LocalLogPoint = NewLogPoint;
+			File = File ? File : "";
 			uint16 FileNameLen = uint16(strlen(File));
 			uint16 FormatStringLen = uint16(FCString::Strlen(Format));
 			uint32 DataSize = (FileNameLen * sizeof(ANSICHAR)) + (FormatStringLen * sizeof(TCHAR));
