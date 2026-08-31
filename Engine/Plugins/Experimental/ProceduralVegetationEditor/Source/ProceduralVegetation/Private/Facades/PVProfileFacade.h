@@ -10,7 +10,7 @@ namespace PV::Facades
 	/**
 	 * FTrunkProfileFacade is used to access and manipulate Trunk profile data for a ProceduralVegetation's FManagedArrayCollection
 	 */
-	class PROCEDURALVEGETATION_API FPlantProfileFacade
+	class FPlantProfileFacade
 	{
 	public:
 		FPlantProfileFacade(FManagedArrayCollection& InCollection);

@@ -3,12 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PVFoliageInfo.h"
+#include "DataTypes/PVFoliageInfo.h"
 
 #include "PVGraftInfo.generated.h"
 
 USTRUCT()
-struct PROCEDURALVEGETATION_API FPVGraftInfo
+struct FPVGraftInfo
 {
 	GENERATED_BODY()
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PVData.h"
+#include "DataTypes/PVData.h"
 #include "PVFoliageData.generated.h"
 
 USTRUCT()
@@ -10,7 +10,7 @@ struct FPVDataTypeInfoFoliage : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+	PCG_DECLARE_TYPE_INFO();
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.

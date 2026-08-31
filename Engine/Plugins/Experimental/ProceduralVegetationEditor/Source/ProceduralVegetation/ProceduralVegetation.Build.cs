@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Rules
 		{
 			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-			// Every module listed here is included from a Public header, so consumers of this module resolve them transitively.
+			// Every module listed here is included from a Public or Internal header, so consumers of this module resolve them transitively.
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{

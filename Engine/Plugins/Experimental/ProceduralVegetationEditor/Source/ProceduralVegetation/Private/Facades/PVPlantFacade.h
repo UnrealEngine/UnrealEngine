@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IShrinkableFacade.h"
+#include "Facades/IShrinkableFacade.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
 
 namespace PV::Facades
@@ -13,7 +13,7 @@ namespace PV::Facades
 	 * A ProceduralVegetation asset can consist of multiple plants. Each entry in the group references that plant's associated branch
 	 * numbers and indices.
 	 */
-	class PROCEDURALVEGETATION_API FPlantFacade
+	class FPlantFacade
 	{
 	public:
 		FPlantFacade(FManagedArrayCollection& InCollection);
