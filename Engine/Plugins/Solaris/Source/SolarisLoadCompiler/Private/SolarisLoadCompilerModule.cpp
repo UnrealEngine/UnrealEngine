@@ -19,6 +19,8 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Internationalization/Text.h"
 
 #include "rapidjson/writer.h"
 
@@ -59,6 +61,8 @@
 #include "VVMBuildDiagnostic.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSolLoadCompiler, Log, All);
+
+#define LOCTEXT_NAMESPACE "SolarisLoadCompilerModule"
 
 /* FSolarisLoadCompilerModule
  *****************************************************************************/
@@ -1409,6 +1413,12 @@ void FSolarisLoadCompilerModule::OnVersePluginDismounted(const IPlugin& InPlugin
 
 TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RunRecompileIncremental()
 {
+	FScopedSlowTask Progress(1.f, LOCTEXT("VerseIncrementalCompile", "Incrementally compiling Verse..."));
+	// Ceremony to force an update in case we're on the splash screen:
+	Progress.Visibility = ESlowTaskVisibility::Important;
+	Progress.EnterProgressFrame();
+	Progress.ForceRefresh();
+
 	// A new Verse plugin has been loaded, incrementally recompile Verse
 	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build, ESolBuildRequestSync::Sync);
 	TSharedRef<FSolBuildResults> BuildResults = Factory.Get();
@@ -1713,3 +1723,4 @@ private:
 
 IMPLEMENT_MODULE(FSolarisLoadCompilerModule, SolarisLoadCompiler);
 
+#undef LOCTEXT_NAMESPACE
