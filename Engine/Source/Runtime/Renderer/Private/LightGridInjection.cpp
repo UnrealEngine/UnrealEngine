@@ -71,6 +71,11 @@ static FAutoConsoleVariableRef CVarLightBufferMode(
 	ECVF_RenderThreadSafe
 );
 
+bool IsLightBufferUsingStableIndices()
+{
+	return GLightBufferMode == (int32)ELightBufferMode::VisibleLightsStableIndices;
+}
+
 int32 GLightGridPixelSize = 64;
 FAutoConsoleVariableRef CVarLightGridPixelSize(
 	TEXT("r.Forward.LightGridPixelSize"),
