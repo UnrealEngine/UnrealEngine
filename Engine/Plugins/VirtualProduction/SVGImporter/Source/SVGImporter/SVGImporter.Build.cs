@@ -27,6 +27,7 @@ public class SVGImporter : ModuleRules
 				"GeometryFramework",
 				"GeometryScriptingCore",
 				"Projects",
+				"RHI",
 				"Slate",
 				"SlateCore",
 			});
