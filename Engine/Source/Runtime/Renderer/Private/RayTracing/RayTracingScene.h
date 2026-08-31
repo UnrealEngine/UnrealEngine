@@ -339,10 +339,16 @@ private:
 	uint32 FeedbackReadbackWriteIndex = 0;
 	uint32 FeedbackReadbackNumPending = 0;
 
+	struct FStatsReadbackView
+	{
+		uint32 ViewKey = 0;
+		int32 ViewIndex = INDEX_NONE;
+	};
+
 	struct FStatsReadbackData
 	{
 		FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
-		TArray<uint32> ViewKeys;
+		TArray<FStatsReadbackView> RecordedViews;
 		uint32 MaxNumViews = 0;
 	};
 
