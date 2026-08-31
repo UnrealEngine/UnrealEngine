@@ -1417,6 +1417,8 @@ namespace UnrealBuildTool
 
 		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
 		{
+			base.ModifyBuildProducts(Target, Binary, Libraries, BundleResources, BuildProducts);
+
 			// only the .so needs to be in the manifest; we always have to build the apk since its contents depend on the project
 
 			/*
