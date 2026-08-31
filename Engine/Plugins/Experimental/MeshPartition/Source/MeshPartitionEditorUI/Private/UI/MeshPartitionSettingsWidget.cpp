@@ -68,6 +68,7 @@
 #include "Styling/ToolBarStyle.h"
 
 #include "Selection.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "MeshPartitionModifierReorderDropHandler.h"
 #include "Columns/SlateDelegateColumns.h"
@@ -248,6 +249,14 @@ void SMegaMeshSettingsWidget::Construct(const FArguments& InArgs)
 						FCanExecuteAction::CreateRaw(this, &SMegaMeshSettingsWidget::CanOpenDefinitionInContentBrowser)
 					));
 
+				Menu.AddMenuEntry(LOCTEXT("SMegaMeshSettingsWidget_OpenDefinitionAsset", "Open Definition Asset"),
+					FText::GetEmpty(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+					FUIAction(
+						FExecuteAction::CreateRaw(this, &SMegaMeshSettingsWidget::OpenDefinitionAssetEditor),
+						FCanExecuteAction::CreateRaw(this, &SMegaMeshSettingsWidget::CanOpenDefinitionInContentBrowser)
+					));
+
 				return Menu.MakeWidget();
 			}),
 		TAttribute<FText>(),
@@ -412,6 +421,8 @@ void SMegaMeshSettingsWidget::Construct(const FArguments& InArgs)
 		]
 
 	];
+
+	UpdateDetailsViewFromOutliner();
 }
 
 void SMegaMeshSettingsWidget::OnFilterSettingsModified(UObject*, FProperty*)
@@ -464,11 +475,19 @@ void SMegaMeshSettingsWidget::Tick(const FGeometry& AllottedGeometry, const doub
 	{
 		if (ActiveMegaMesh->MegaMesh.IsValid())
 		{
-			ActiveMegaMesh->Definition = ActiveMegaMesh->MegaMesh.Pin()->GetMeshPartitionDefinition();
+			UMeshPartitionDefinition* const CurrentDefinition = ActiveMegaMesh->MegaMesh.Pin()->GetMeshPartitionDefinition();
+			if (ActiveMegaMesh->Definition != CurrentDefinition)
+			{
+				ActiveMegaMesh->Definition = CurrentDefinition;
+
+				// The details panel may be showing the swapped-out definition
+				UpdateDetailsViewFromOutliner();
+			}
 		}
 		else
 		{
 			ActiveMegaMesh = nullptr;
+			UpdateDetailsViewFromOutliner();
 		}
 	}
 	
@@ -755,12 +774,14 @@ void SMegaMeshSettingsWidget::OnComboBoxSelectionChanged(TSharedPtr<FMegaMeshEnt
 				ActiveMegaMesh->Definition = ActiveMegaMesh->MegaMesh.Pin()->GetMeshPartitionDefinition();
 			}
 
+			UpdateDetailsViewFromOutliner();
 			return;
 		}
 	}
 
 	DefinitionPath->SetText(LOCTEXT("MegaMeshSettingsWidget_NoMegaMesh", "No Mesh Partition Selected"));
 	ActiveMegaMesh.Reset();
+	UpdateDetailsViewFromOutliner();
 }
 
 TSharedRef<SWidget> SMegaMeshSettingsWidget::GenerateMegaMeshEntry(TSharedPtr<FMegaMeshEntry> InItem)
@@ -949,7 +970,13 @@ void SMegaMeshSettingsWidget::UpdateDetailsViewFromOutliner()
 
 	}
 
-	DetailsView->SetObject(nullptr);
+	// With no modifier selected, show the active definition asset so it can be edited in place
+	UMeshPartitionDefinition* ActiveDefinition = nullptr;
+	if (ActiveMegaMesh.IsValid())
+	{
+		ActiveDefinition = ActiveMegaMesh->Definition.Get();
+	}
+	DetailsView->SetObject(ActiveDefinition);
 }
 
 void SMegaMeshSettingsWidget::UpdateLevelSelectionFromOutliner()
@@ -1017,9 +1044,61 @@ void SMegaMeshSettingsWidget::UpdateLevelSelectionFromOutliner()
 }
 
 
+void SMegaMeshSettingsWidget::UpdateActiveMeshPartitionFromLevelSelection(USelection& InSelection)
+{
+	TArray<AActor*> SelectedActors;
+	InSelection.GetSelectedObjects<AActor>(SelectedActors);
+
+	// Resolve sub-actors of a partition (modifier actors, preview sections, cluster groups) by walking up the attachment chain
+	AMeshPartition* SelectedPartition = nullptr;
+	for (AActor* SelectedActor : SelectedActors)
+	{
+		for (AActor* Ancestor = SelectedActor; Ancestor != nullptr; Ancestor = Ancestor->GetAttachParentActor())
+		{
+			if (AMeshPartition* const AncestorPartition = Cast<AMeshPartition>(Ancestor))
+			{
+				SelectedPartition = AncestorPartition;
+				break;
+			}
+		}
+		if (SelectedPartition != nullptr)
+		{
+			break;
+		}
+	}
+
+	if (SelectedPartition == nullptr)
+	{
+		return;
+	}
+
+	if (ActiveMegaMesh.IsValid() && ActiveMegaMesh->MegaMesh.Get() == SelectedPartition)
+	{
+		return;
+	}
+
+	// MegaMeshList is only rebuilt when the combo box opens, so a newly added partition may not have an entry yet
+	RebuildMegaMeshSelectionList();
+
+	const TSharedPtr<FMegaMeshEntry>* FoundEntry = MegaMeshList.FindByPredicate([SelectedPartition](const TSharedPtr<FMegaMeshEntry>& Entry)
+		{
+			return Entry.IsValid() && Entry->MegaMesh.Get() == SelectedPartition;
+		});
+	if (FoundEntry && MegaMeshSelector.IsValid())
+	{
+		MegaMeshSelector->SetSelectedItem(*FoundEntry);
+	}
+}
+
 void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 {
 	using namespace UE::Editor::DataStorage;
+
+	if (USelection* const SelectionForActivePartition = Cast<USelection>(InObject))
+	{
+		UpdateActiveMeshPartitionFromLevelSelection(*SelectionForActivePartition);
+	}
+
 	ICoreProvider* DataStorage = GetDataStorage();
 
 	if (Outliner.IsValid())
@@ -1164,7 +1243,15 @@ void SMegaMeshSettingsWidget::OpenDefinitionInContentBrowser()
 
 bool SMegaMeshSettingsWidget::CanOpenDefinitionInContentBrowser() const
 {
-	return ActiveMegaMesh.IsValid() && ActiveMegaMesh->Definition.IsValid();	
+	return ActiveMegaMesh.IsValid() && ActiveMegaMesh->Definition.IsValid();
+}
+
+void SMegaMeshSettingsWidget::OpenDefinitionAssetEditor()
+{
+	if (ActiveMegaMesh.IsValid() && ActiveMegaMesh->Definition.IsValid())
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ActiveMegaMesh->Definition.Get());
+	}
 }
 
 FReply SMegaMeshSettingsWidget::OnMegaMeshSelectClicked()

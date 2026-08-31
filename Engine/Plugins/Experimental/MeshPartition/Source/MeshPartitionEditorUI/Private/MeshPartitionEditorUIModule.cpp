@@ -165,6 +165,16 @@ void FMegaMeshEditorUIModule::RegisterPropertyEditorCategories()
 		Section->AddCategory("WeightAttribute");
 		Section->AddCategory("WeightChannels");
 	}
+
+	// MeshPartitionDefinition Sections
+	// Registered so the definition asset's properties are visible in details views that filter on the "MeshPartition" section (e.g. the Mesh Partition Outliner details panel)
+	{
+		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("MeshPartitionDefinition", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
+		Section->AddCategory("Material");
+		Section->AddCategory("Modifiers");
+		Section->AddCategory("Build");
+		Section->AddCategory("Preview");
+	}
 }
 
 void FMegaMeshEditorUIModule::RegisterTabSpawners(const TSharedPtr<FWorkspaceItem>& WorkspaceGroup)

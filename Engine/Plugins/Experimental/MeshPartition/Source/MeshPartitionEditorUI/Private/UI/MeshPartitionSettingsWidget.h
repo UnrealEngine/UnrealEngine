@@ -14,6 +14,7 @@
 #define UE_API MESHPARTITIONEDITORUI_API
 
 class ISceneOutliner;
+class USelection;
 struct FSceneOutlinerInitializationOptions;
 
 namespace UE::Editor::DataStorage
@@ -125,6 +126,8 @@ private:
 	UE_API FText GetActiveDefinitionLabel() const;
 	UE_API void OpenDefinitionInContentBrowser();
 	UE_API bool CanOpenDefinitionInContentBrowser() const;
+	UE_API void OpenDefinitionAssetEditor();
+	UE_API void UpdateActiveMeshPartitionFromLevelSelection(USelection& InSelection);
 	UE_API FReply OnMegaMeshSelectClicked();
 	UE_API bool IsActiveMegaMesh() const;
 	UE_API void RebuildMegaMeshSelectionList();
