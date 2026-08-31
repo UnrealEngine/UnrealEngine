@@ -35,8 +35,6 @@ std::atomic<int32> FGraphicsMinimalPipelineStateId::CurrentLocalPipelineIdTableS
 #endif //MESH_DRAW_COMMAND_DEBUG_DATA
 
 bool FGraphicsMinimalPipelineStateId::NeedsShaderInitialisation = true;
-bool FGraphicsMinimalPipelineStateId::bIsIdTableFrozen = false;
-std::atomic<int32> FGraphicsMinimalPipelineStateId::ReffedItemCount(0);
 
 const FMeshDrawCommandSortKey FMeshDrawCommandSortKey::Default = { {0} };
 
@@ -467,7 +465,6 @@ FGraphicsMinimalPipelineStateId FGraphicsMinimalPipelineStateId::GetPersistentId
 			{
 				NeedsShaderInitialisation = true;
 			}
-			ReffedItemCount++;
 		}
 
 #if MESH_DRAW_COMMAND_DEBUG_DATA
@@ -515,46 +512,7 @@ void FGraphicsMinimalPipelineStateId::RemovePersistentId(FGraphicsMinimalPipelin
 		--RefCountedStateInitializer.RefNum;
 		if (RefCountedStateInitializer.RefNum == 0)
 		{
-			ReffedItemCount--;
-			if (bIsIdTableFrozen == false)
-			{
-				PersistentIdTable.RemoveByElementId(Id.SetElementIndex);
-			}
-		}
-	}
-}
-
-void FGraphicsMinimalPipelineStateId::FreezeIdTable(bool bFreeze)
-{
-	if (bFreeze != bIsIdTableFrozen)
-	{
-		FRWScopeLock WriteLock(PersistentIdTableLock, SLT_Write);
-		bIsIdTableFrozen = bFreeze;
-
-		// When set back to false, do a pass through the table and clean up any zero ref items.  Zero ref items usually don't happen
-		// in practice given the context of how this function is used during calls to FStaticMeshSceneExtension::UpdateStaticMeshes where
-		// multiple scene renderers are running (i.e. nDisplay multi-view).  That function removes and re-creates draw commands for a
-		// set of render proxies, which we expect to produce the same set of pipeline cache IDs, given that no game logic can run
-		// to change any state in the render proxies between renders of the same scene.  We could assert, but cleaning up the zero
-		// reference items isn't an unreasonable option either (in case someone tries to use this function for other purposes)...
-		if (bFreeze == false)
-		{
-			// We can detect whether we need to scan the table for zero ref items, by checking whether the number of items with
-			// non-zero ref count equals the number of items in the table.
-			if (PersistentIdTable.Num() != ReffedItemCount)
-			{
-				// There's a bug in our reference counting if the reffed item count is more than the items actually in the table
-				check(PersistentIdTable.Num() > ReffedItemCount);
-
-				// Remove zero reffed items
-				for (auto PersistentIdIterator = PersistentIdTable.begin(); PersistentIdIterator != PersistentIdTable.end(); ++PersistentIdIterator)
-				{
-					if (PersistentIdTable.GetByElementId(PersistentIdIterator.GetElementId()).Value.RefNum == 0)
-					{
-						PersistentIdTable.RemoveByElementId(PersistentIdIterator.GetElementId());
-					}
-				}
-			}
+			PersistentIdTable.RemoveByElementId(Id.SetElementIndex);
 		}
 	}
 }

@@ -706,14 +706,6 @@ public:
 		return PersistentIdTable.Num();
 	}
 
-	/**
-	  * When ID table is frozen, items with a zero ref count aren't actually released, so if the same item gets used again,
-	  * its ID doesn't change.  Useful when re-creating draw commands in the middle of the frame, where you want to prevent
-	  * existing pipeline state IDs from changing, which may be referenced by in flight tasks.  Unfreezing the table will
-	  * clean up anything with a zero ref count.
-	  */
-	static void FreezeIdTable(bool bEnable);
-
 private:
 	union
 	{
@@ -754,9 +746,6 @@ private:
 	using PersistentTableType = Experimental::TRobinHoodHashMap<FGraphicsMinimalPipelineStateInitializer, FRefCountedGraphicsMinimalPipelineState>;
 	static PersistentTableType PersistentIdTable;
 	static bool NeedsShaderInitialisation;
-
-	static bool bIsIdTableFrozen;
-	static std::atomic<int32> ReffedItemCount;	// Number of items with a non-zero reference count
 
 #if MESH_DRAW_COMMAND_DEBUG_DATA
 	int32 DebugSalt;
