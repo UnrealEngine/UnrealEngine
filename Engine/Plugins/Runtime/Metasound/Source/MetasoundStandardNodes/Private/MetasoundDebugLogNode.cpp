@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
+#include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundParamHelper.h"
@@ -89,6 +90,8 @@ namespace Metasound
 
 			static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 			{
+// Print Log nodes only write to the log in Debug and Development configurations.
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 				using namespace PrintLogVertexNames;
 
 				const FInputVertexInterfaceData& InputData = InParams.InputData;
@@ -99,6 +102,18 @@ namespace Metasound
 				TDataReadReference<PrintLogType> ValueToLog = InputData.GetOrCreateDefaultDataReadReference<PrintLogType>(METASOUND_GET_PARAM_NAME(InputValueToLog), InParams.OperatorSettings);
 
 				return MakeUnique<TPrintLogOperator<PrintLogType>>(InParams, Trigger, Label, ValueToLog);
+#else
+				// The empty bind overrides mark the operator as holding no vertex state, which keeps the base IOperator implementations from logging a missing-override warning.
+				class FPrintLogNoOpOperator : public FNoOpOperator
+				{
+					public:
+						virtual void BindInputs (FInputVertexInterfaceData&) override  {}
+						virtual void BindOutputs(FOutputVertexInterfaceData&) override {}
+				};
+
+				// The operator has no outputs and no execute function, so the builder drops it from the execution stack entirely.
+				return MakeUnique<FPrintLogNoOpOperator>();
+#endif // UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 			}
 
 
