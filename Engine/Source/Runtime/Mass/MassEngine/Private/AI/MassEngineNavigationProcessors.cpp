@@ -2,6 +2,7 @@
 
 #include "AI/MassEngineNavigationProcessors.h"
 
+#include "AI/MassEngineNavigationUtils.h"
 #include "Engine/StaticMesh.h"
 #include "Mass/EntityFragments.h"
 #include "MassEngineTypes.h"
@@ -232,6 +233,11 @@ UMassNavigationElementProcessor::UMassNavigationElementProcessor(const FObjectIn
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
 }
 
+EProcessorExecutionFlags UMassNavigationElementProcessor::GetExecutionFlagsInternal(const TNotNull<const UObject*> Owner) const
+{
+	return UE::Mass::Navigation::PruneClientExecutionFlagIfNeeded(Owner, Super::GetExecutionFlagsInternal(Owner));
+}
+
 void UMassNavigationElementProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	NewRelevantEntityQuery.AddConstSharedRequirement<FMassPhysicsCollisionSettingsFragment>();
@@ -247,16 +253,24 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 	const UObject* EntityManagerOwner = ExecutionContext.GetEntityManagerChecked().GetOwner();
 	check(EntityManagerOwner);
 
+	UWorld* World = EntityManagerOwner->GetWorld();
+
+	// The ExecutionFlags gate is decided at graph build, so re-check the precondition the registrations below depend on.
+	// Entities are left untagged, so they are retried once a navigation system exists.
+	if (World == nullptr || World->GetNavigationSystem() == nullptr)
+	{
+		return;
+	}
+
 	// @todo: hardcoded for now but should use some default settings and eventually add dedicated component to override settings
 	FMassNavigationRelevantParameters Parameters;
 	Parameters.bFillCollisionUnderneathForNavData = false;
 	const FConstSharedStruct ParametersSharedFragment = EntityManager.GetOrCreateConstSharedFragment(Parameters);
 
-	const UWorld* World = EntityManagerOwner->GetWorld();
-	const double NowSeconds = World ? World->GetTimeSeconds() : 0.;
+	const double NowSeconds = World->GetTimeSeconds();
 
 	NewRelevantEntityQuery.ForEachEntityChunk(ExecutionContext,
-		[EntityManagerOwner, ParametersSharedFragment, NowSeconds](FMassExecutionContext& Context)
+		[EntityManagerOwner, World, ParametersSharedFragment, NowSeconds](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
@@ -280,7 +294,7 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 				const FTransform& EntityTransform = TransformFragments[EntityIt].GetTransform();
 				FNavigationElement Element(*EntityManagerOwner, EntityHandle.AsNumber());
 				ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], ParametersSharedFragment.Get<const FMassNavigationRelevantParameters>());
-				const FNavigationElementHandle NavigationElementHandle = FNavigationSystem::AddNavigationElement(EntityManagerOwner->GetWorld(), MoveTemp(Element));
+				const FNavigationElementHandle NavigationElementHandle = FNavigationSystem::AddNavigationElement(World, MoveTemp(Element));
 
 				FMassNavigationRelevantFragment NavigationRelevantFragment(NavigationElementHandle);
 
@@ -304,6 +318,11 @@ UMassDirtyNavigationRelevantUpdateProcessor::UMassDirtyNavigationRelevantUpdateP
 {
 	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+}
+
+EProcessorExecutionFlags UMassDirtyNavigationRelevantUpdateProcessor::GetExecutionFlagsInternal(const TNotNull<const UObject*> Owner) const
+{
+	return UE::Mass::Navigation::PruneClientExecutionFlagIfNeeded(Owner, Super::GetExecutionFlagsInternal(Owner));
 }
 
 void UMassDirtyNavigationRelevantUpdateProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
@@ -346,12 +365,20 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 	const UObject* EntityManagerOwner = ExecutionContext.GetEntityManagerChecked().GetOwner();
 	check(EntityManagerOwner);
 
+	UWorld* World = GetWorld();
+
+	// The ExecutionFlags gate is decided at graph build, so re-check the precondition the element updates below depend on.
+	if (World == nullptr || World->GetNavigationSystem() == nullptr)
+	{
+		return;
+	}
+
 	// When the throttle is disabled, fall back to the exact pre-throttle behavior: re-dirty navigation on every
 	// transform or mesh change. Kept as a standalone path so the diff shows plainly what runs when the throttle is off.
 	if (!bThrottleNavigationDirtyUpdates)
 	{
 		EntityQuery.ForEachEntityChunk(ExecutionContext,
-			[EntityManagerOwner, World = GetWorld()](FMassExecutionContext& Context)
+			[EntityManagerOwner, World](FMassExecutionContext& Context)
 			{
 				const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 				const TArrayView<FMassNavigationRelevantFragment> NavigationRelevantFragments = Context.GetMutableFragmentView<FMassNavigationRelevantFragment>();
@@ -388,12 +415,11 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 		return;
 	}
 
-	UWorld* World = GetWorld();
-	UMassSignalSubsystem* SignalSubsystem = World ? World->GetSubsystem<UMassSignalSubsystem>() : nullptr;
+	UMassSignalSubsystem* SignalSubsystem = World->GetSubsystem<UMassSignalSubsystem>();
 
-	// SignalEntities only runs because the signal subsystem delivered a signal to this world, so both are normally
-	// valid; bail out rather than run the speed/settle math against a null world if that ever does not hold.
-	if (!World || !SignalSubsystem)
+	// SignalEntities only runs because the signal subsystem delivered a signal to this world, so it is normally
+	// valid; bail out rather than run the speed/settle math without it if that ever does not hold.
+	if (!SignalSubsystem)
 	{
 		return;
 	}
@@ -546,6 +572,9 @@ UMassNavigationRelevantMassDeinitializer::UMassNavigationRelevantMassDeinitializ
 	: EntityQuery(*this)
 	, NonRelevantEntityQuery(*this)
 {
+	// Not narrowed on clients like the producers: the queries only match elements the producers added, so this is inert
+	// where they are pruned, and observers are gated once at registration while the producers are re-gated on every
+	// graph rebuild, so gating it could leave registered elements with no cleanup.
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
 	ObservedTypes.Append({
 		FMassStaticMeshFragment::StaticStruct(),

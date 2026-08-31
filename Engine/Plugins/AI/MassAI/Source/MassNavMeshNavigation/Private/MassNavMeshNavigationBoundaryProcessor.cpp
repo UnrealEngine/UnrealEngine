@@ -2,6 +2,7 @@
 
 #include "MassNavMeshNavigationBoundaryProcessor.h"
 
+#include "AI/MassEngineNavigationUtils.h"
 #include "MassNavMeshNavigationTypes.h"
 #include "MassCommonTypes.h"
 #include "MassLODFragments.h"
@@ -20,6 +21,11 @@ UMassNavMeshNavigationBoundaryProcessor::UMassNavMeshNavigationBoundaryProcessor
 
 	bAutoRegisterWithProcessingPhases = true;
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Avoidance);
+}
+
+EProcessorExecutionFlags UMassNavMeshNavigationBoundaryProcessor::GetExecutionFlagsInternal(const TNotNull<const UObject*> Owner) const
+{
+	return UE::Mass::Navigation::PruneClientExecutionFlagIfNeeded(Owner, Super::GetExecutionFlagsInternal(Owner));
 }
 
 void UMassNavMeshNavigationBoundaryProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)

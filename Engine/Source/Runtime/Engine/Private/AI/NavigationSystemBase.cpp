@@ -302,6 +302,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return bWantsComponentChangeNotifies;
 	}
 
+	bool ShouldAllowClientSideNavigation(const UWorld* World)
+	{
+		TSubclassOf<UNavigationSystemBase> NavSysClass;
+
+		// Same resolution as AddNavigationSystemToWorld: the world settings' config decides the class, and an empty class there means no navigation system.
+		const AWorldSettings* WorldSettings = World ? World->GetWorldSettings(/*bCheckStreamingPersistent*/false, /*bChecked*/false) : nullptr;
+		const UNavigationSystemConfig* NavSysConfig = WorldSettings ? WorldSettings->GetNavigationSystemConfig() : nullptr;
+		if (NavSysConfig)
+		{
+			NavSysClass = NavSysConfig->NavigationSystemClass.ResolveClass();
+		}
+		else if (GEngine)
+		{
+			// Not cached: GEngine->NavigationSystemClass is only resolved from config during engine init.
+			NavSysClass = GEngine->NavigationSystemClass;
+		}
+
+		const UNavigationSystemBase* NavSysCDO = NavSysClass ? NavSysClass->GetDefaultObject<UNavigationSystemBase>() : nullptr;
+
+		return NavSysCDO && NavSysCDO->ShouldAllowClientSideNavigation();
+	}
+
 	//INavigationDataInterface* GetNavDataForProps(const FNavAgentProperties& AgentProperties) { return Delegates.GetNavDataForProps.Execute(AgentProperties); }
 	INavigationDataInterface* GetNavDataForActor(const AActor& Actor) { return Delegates.GetNavDataForActor.Execute(Actor); }
 	TSubclassOf<AActor> GetDefaultNavDataClass() { return Delegates.GetDefaultNavDataClass.Execute(); }

@@ -101,7 +101,7 @@ TSharedPtr<const FNavigationElement> UNavigationObjectRepository::RegisterNavRel
 bool UNavigationObjectRepository::ShouldCreateSubsystem(UObject* Outer) const
 {
 	return (Super::ShouldCreateSubsystem(Outer))
-		&& GetDefault<UNavigationSystemV1>()->ShouldCreateNavigationSystemInstance(Cast<UWorld>(Outer));
+		&& UNavigationSystemV1::GetProjectSettingsNavigationSystemCDO()->ShouldCreateNavigationSystemInstance(Cast<UWorld>(Outer));
 }
 
 TSharedPtr<const FNavigationElement> UNavigationObjectRepository::RegisterNavRelevantObjectInternal(

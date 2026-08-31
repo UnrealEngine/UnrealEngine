@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Mass/ObserverProcessor.h"
+#include "Mass/ProcessingTypes.h"
 #include "MassSignalProcessorBase.h"
 #include "AI/MassEngineNavigationFragments.h"
 
@@ -24,6 +25,7 @@ public:
 	UMassNavigationElementProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
+	virtual EProcessorExecutionFlags GetExecutionFlagsInternal(TNotNull<const UObject*> Owner) const override;
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
@@ -49,6 +51,7 @@ public:
 	UMassDirtyNavigationRelevantUpdateProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
+	virtual EProcessorExecutionFlags GetExecutionFlagsInternal(TNotNull<const UObject*> Owner) const override;
 	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) override;

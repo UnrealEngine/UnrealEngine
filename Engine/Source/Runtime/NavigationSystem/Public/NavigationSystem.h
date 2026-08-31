@@ -805,8 +805,14 @@ public:
 
 	bool ShouldGenerateNavigationEverywhere() const { return bWholeWorldNavigable; }
 
-	bool ShouldAllowClientSideNavigation() const { return bAllowClientSideNavigation; }
-	virtual bool ShouldLoadNavigationOnClient(ANavigationData* NavData = nullptr) const { return bAllowClientSideNavigation; }
+	virtual bool ShouldAllowClientSideNavigation() const override
+	{
+		return bAllowClientSideNavigation;
+	}
+	virtual bool ShouldLoadNavigationOnClient(ANavigationData* NavData = nullptr) const
+	{
+		return ShouldAllowClientSideNavigation();
+	}
 	virtual bool ShouldDiscardSubLevelNavData(ANavigationData* NavData = nullptr) const { return bShouldDiscardSubLevelNavData; }
 
 	NAVIGATIONSYSTEM_API FBox GetWorldBounds() const;

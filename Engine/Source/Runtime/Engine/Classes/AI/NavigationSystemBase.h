@@ -181,6 +181,15 @@ namespace FNavigationSystem
 
 	ENGINE_API bool WantsComponentChangeNotifies();
 
+	/**
+	 * Answers from the CDO of the navigation system class World would instantiate:
+	 * the one named by its world settings' UNavigationSystemConfig when it has one, GEngine->NavigationSystemClass otherwise.
+	 * A null World gives the project-wide answer from GEngine->NavigationSystemClass, and returns false before GEngine exists.
+	 * Says nothing about whether the world actually has a navigation system instance.
+	 * @see UNavigationSystemBase::ShouldCreateNavigationSystemInstance
+	 */
+	ENGINE_API bool ShouldAllowClientSideNavigation(const UWorld* World);
+
 	ENGINE_API INavigationDataInterface* GetNavDataForActor(const AActor& Actor);
 	ENGINE_API TSubclassOf<AActor> GetDefaultNavDataClass();
 
@@ -291,6 +300,17 @@ public:
 	 * @return whether the navigation system should be created for the specified world or not
 	 */
 	virtual bool ShouldCreateNavigationSystemInstance(const UWorld* World) const PURE_VIRTUAL(UNavigationSystemBase::ShouldCreateNavigationSystemInstance, return true;);
+
+	/**
+	 * Whether navigation is usable on clients at all, independently of any particular world.
+	 * Answerable ahead of world creation, for callers deciding whether client-side work feeding navigation is worth doing.
+	 * A navigation system that does not opt in is treated as server-only.
+	 * @see FNavigationSystem::ShouldAllowClientSideNavigation
+	 */
+	virtual bool ShouldAllowClientSideNavigation() const
+	{
+		return false;
+	}
 
 	static ENGINE_API FNavigationSystem::FOnNavigationInitSignature& OnNavigationInitStartStaticDelegate();
 	static ENGINE_API FNavigationSystem::FOnNavigationInitSignature& OnNavigationInitDoneStaticDelegate();

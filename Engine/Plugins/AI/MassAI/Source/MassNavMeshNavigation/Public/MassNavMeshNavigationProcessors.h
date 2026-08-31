@@ -20,6 +20,7 @@ class UMassNavMeshPathFollowProcessor : public UMassProcessor
 protected:
 	UE_API UMassNavMeshPathFollowProcessor();
 
+	UE_API virtual EProcessorExecutionFlags GetExecutionFlagsInternal(TNotNull<const UObject*> Owner) const override;
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& ) override;
 	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;

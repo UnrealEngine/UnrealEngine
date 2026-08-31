@@ -18,6 +18,7 @@ public:
 	UE_API UMassNavMeshNavigationBoundaryProcessor();
 
 protected:
+	UE_API virtual EProcessorExecutionFlags GetExecutionFlagsInternal(TNotNull<const UObject*> Owner) const override;
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 

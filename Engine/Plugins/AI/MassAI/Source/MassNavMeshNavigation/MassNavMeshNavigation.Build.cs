@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 namespace UnrealBuildTool.Rules
 {
@@ -12,6 +12,7 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"AIModule",
 					"MassCore",
+					"MassEngine",
 					"MassEntity",
 					"Core",
 					"CoreUObject",

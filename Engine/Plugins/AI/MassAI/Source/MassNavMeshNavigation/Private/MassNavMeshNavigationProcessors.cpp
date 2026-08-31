@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassNavMeshNavigationProcessors.h"
+#include "AI/MassEngineNavigationUtils.h"
 #include "MassCommonFragments.h"
 #include "Avoidance/MassAvoidanceFragments.h"
 #include "MassCommonTypes.h"
@@ -22,6 +23,11 @@ UMassNavMeshPathFollowProcessor::UMassNavMeshPathFollowProcessor()
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Tasks;
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Avoidance);
+}
+
+EProcessorExecutionFlags UMassNavMeshPathFollowProcessor::GetExecutionFlagsInternal(const TNotNull<const UObject*> Owner) const
+{
+	return UE::Mass::Navigation::PruneClientExecutionFlagIfNeeded(Owner, Super::GetExecutionFlagsInternal(Owner));
 }
 
 void UMassNavMeshPathFollowProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
