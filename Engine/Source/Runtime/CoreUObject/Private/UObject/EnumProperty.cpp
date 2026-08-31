@@ -55,6 +55,9 @@ namespace UE::CoreUObject::Private
 			return nullptr;
 		}
 
+		// Make sure enum is properly populated
+		Enum->ConditionalPreload();
+
 		bool    bIsEnumOfFlags = Enum->HasAnyEnumFlags(EEnumFlags::Flags);
 		int64   EnumValue      = 0;
 		FString Temp;
