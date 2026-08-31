@@ -30,6 +30,9 @@ namespace AutomationScripts.Oplog
 		private readonly string _projectId;
 		private readonly string _oplogId;
 		private readonly Dictionary<string, OplogEntry> _keyToOplogEntry = new Dictionary<string, OplogEntry>();
+		// Prefix-style entries (IsStartsWithKey()): each parses every op whose key starts with Prefix. Consulted
+		// only when an op key has no exact match in _keyToOplogEntry, exact-key path stays preferred.
+		private readonly List<(string Prefix, string TypeName)> _startsWithOplogEntries = new List<(string, string)>();
 
 		public static HttpClient? HttpClient { get; private set; }
 
@@ -53,15 +56,38 @@ namespace AutomationScripts.Oplog
 						OplogEntry? newOplogPackageMetadata = OplogEntry.CreateClass(className);
 						if (newOplogPackageMetadata != null)
 						{
-							string newKey = newOplogPackageMetadata.GetKey();
-							if (_keyToOplogEntry.ContainsKey(newKey))
+							if (newOplogPackageMetadata is PackageOplogEntry)
 							{
-								OplogEntry existingOplogPackageMeta = _keyToOplogEntry[newKey];
-								throw new BuildException($"Existing OplogEndCookMetadata looking for the same key '{existingOplogPackageMeta.GetType().Name}'");
+								// PackageOplogEntry has a custom loading with no set key. The key is the packageName for the individual package.
+								continue;
 							}
-							_keyToOplogEntry.Add(newKey, newOplogPackageMetadata);
+							string prefix = newOplogPackageMetadata.StartsWithKey();
+							if (!string.IsNullOrEmpty(prefix))
+							{
+								_startsWithOplogEntries.Add((prefix, className));
+							}
+							else
+							{
+								string newKey = newOplogPackageMetadata.GetKey();
+								if (string.IsNullOrEmpty(newKey))
+								{
+									throw new BuildException($"OplogEntry '{className}' must override GetKey() or StartsWithKey().");
+								}
+								if (_keyToOplogEntry.ContainsKey(newKey))
+								{
+									OplogEntry existingOplogPackageMeta = _keyToOplogEntry[newKey];
+									throw new BuildException($"Existing OplogEndCookMetadata looking for the same key '{existingOplogPackageMeta.GetType().Name}'");
+								}
+								_keyToOplogEntry.Add(newKey, newOplogPackageMetadata);
+							}
 						}
 					}
+
+					// Two StartsWith prefixes where one is a prefix of the other are ambiguous: an op key
+					// starting with the longer prefix also starts with the shorter, so ParseEntries' first-match
+					// loop would resolve it by registration order. Reject at load time rather than mis-parse.
+					// (Exact-vs-prefix overlap is fine — the exact-key path is always preferred at match time.)
+					ValidateStartsWithKeysUnambiguous(_startsWithOplogEntries);
 				}
 				PackageOplogEntry._keyToPackageOplogMeta.Clear();
 				if (gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "OplogPackageMetadata", out List<string>? OplogPackageMetadatas))
@@ -110,6 +136,25 @@ namespace AutomationScripts.Oplog
 		}
 
 		// ---- Private helpers ----
+
+		// Rejects StartsWith prefixes where one is a prefix of (or equal to) another. ParseEntries matches
+		// prefix-style entries with a first-match-wins loop, so an overlapping pair makes the winner depend on
+		// registration order — an op key starting with the longer prefix also starts with the shorter one.
+		private static void ValidateStartsWithKeysUnambiguous(List<(string Prefix, string TypeName)> startsWithOplogEntries)
+		{
+			for (int i = 0; i < startsWithOplogEntries.Count; i++)
+			{
+				for (int j = i + 1; j < startsWithOplogEntries.Count; j++)
+				{
+					(string prefixA, string typeNameA) = startsWithOplogEntries[i];
+					(string prefixB, string typeNameB) = startsWithOplogEntries[j];
+					if (prefixA.StartsWith(prefixB, StringComparison.Ordinal) || prefixB.StartsWith(prefixA, StringComparison.Ordinal))
+					{
+						throw new BuildException($"Ambiguous StartsWithKey oplog entries: '{typeNameA}' (prefix '{prefixA}') overlaps '{typeNameB}' (prefix '{prefixB}'); one prefix is a prefix of the other, so an op key could match both.");
+					}
+				}
+			}
+		}
 
 		public string GetBaseOplogURL()
 		{
@@ -240,9 +285,28 @@ namespace AutomationScripts.Oplog
 						Log.Logger.LogWarning($"Failed to parse PackageOplogEntry {entryKey}");
 					}
 				}
-				if (_keyToOplogEntry.ContainsKey(entryKey))
+				// Prefer the exact-key match; fall back to a prefix (StartsWith) match so one entry type can
+				// consume many ops that share a key prefix (e.g. one "SelectorFile.GFP.<PluginName>" op per GFP).
+				string? entryTypeName = null;
+				if (_keyToOplogEntry.TryGetValue(entryKey, out OplogEntry? exactTemplate))
 				{
-					OplogEntry? newEntry = OplogEntry.CreateClass(_keyToOplogEntry[entryKey].GetType().Name);
+					entryTypeName = exactTemplate.GetType().Name;
+				}
+				else
+				{
+					foreach ((string prefix, string typeName) in _startsWithOplogEntries)
+					{
+						if (entryKey.StartsWith(prefix, StringComparison.Ordinal))
+						{
+							entryTypeName = typeName;
+							break;
+						}
+					}
+				}
+
+				if (entryTypeName != null)
+				{
+					OplogEntry? newEntry = OplogEntry.CreateClass(entryTypeName);
 					if (newEntry == null)
 					{
 						Log.Logger.LogWarning($"Failed to create op for ({entryKey})");
@@ -254,7 +318,7 @@ namespace AutomationScripts.Oplog
 					}
 					else
 					{
-						Log.Logger.LogWarning($"Failed to parse op {entryKey} of type {_keyToOplogEntry[entryKey].GetType().Name}");
+						Log.Logger.LogWarning($"Failed to parse op {entryKey} of type {entryTypeName}");
 					}
 				}
 				else

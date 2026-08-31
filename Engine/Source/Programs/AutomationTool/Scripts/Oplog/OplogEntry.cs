@@ -27,8 +27,15 @@ namespace AutomationScripts.Oplog
 	/// </summary>
 	public abstract class OplogEntry
 	{
-		// returns the key this OplogEntry or metada on a package entry this subclass should be attempting to parse.
-		public abstract string GetKey();
+		// The exact op key this OplogEntry (or per-package metadata) parses. A subclass must override EITHER
+		// this OR StartsWithKey() (returning non-empty) to be a valid reader.
+		public virtual string GetKey() => string.Empty;
+
+		// A non-empty return marks this as a prefix-style entry: instead of an exact GetKey() match, the reader
+		// parses every op whose key starts with the returned string.
+		// Allows users to have multiple ops that all map to the same type of OplogEntry within one oplog.
+		// This works because each complete key is unique.
+		public virtual string StartsWithKey() => string.Empty;
 
 		// the CbField read from the oplog. This allows subclass to process the data for their custom interpretation.
 		public abstract bool ParseData(CbField entryField, string BaseOplogURL);
