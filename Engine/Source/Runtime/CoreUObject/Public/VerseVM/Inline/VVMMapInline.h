@@ -40,8 +40,6 @@ inline VMapBase::VMapBase(FAllocationContext Context, uint32 InitialCapacity, VE
 	, NumElements(0)
 	, Capacity(0)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	SetIsDeeplyMutable();
 	Reserve(Context, InitialCapacity);
 }
@@ -52,8 +50,6 @@ inline VMapBase::VMapBase(FAllocationContext Context, uint32 MaxNumEntries, cons
 	, NumElements(0)
 	, Capacity(0)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	SetIsDeeplyMutable();
 	Reserve(Context, MaxNumEntries * 2);
 

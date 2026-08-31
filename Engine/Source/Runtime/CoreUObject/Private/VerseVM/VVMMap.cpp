@@ -437,6 +437,8 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 
 void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VValue Value)
 {
+	check(Key.IsUObject());
+	UObject* KeyObject = Key.AsUObject();
 	const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
 		if (UpdatedPairs.IsEmpty())
 		{
@@ -453,7 +455,7 @@ void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VVa
 				UpdatedPairs.Empty();
 			});
 		}
-		UpdatedPairs.Add(Key, Value);
+		UpdatedPairs.Add(KeyObject, Value);
 	});
 	check(AutoRTFM::ETransactionStatus::Executing == Status);
 }
