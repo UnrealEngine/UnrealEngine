@@ -304,6 +304,9 @@ struct FMassRenderISMInstanceFragment : public FMassFragment
 	int32 HitProxyIndex = -1;
 #endif // WITH_EDITORONLY_DATA
 
+	// True when this instance's mesh splits mirrored instances into a reverse-culled sibling group, so a runtime
+	// determinant sign flip changes group membership. False when the mesh never back-face culls and one group holds both signs.
+	bool bMirrorSplit = false;
 };
 
 /**

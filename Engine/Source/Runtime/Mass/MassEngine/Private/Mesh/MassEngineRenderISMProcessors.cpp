@@ -2,6 +2,7 @@
 
 #include "Mesh/MassEngineRenderISMProcessors.h"
 
+#include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Mass/EntityFragments.h"
 #include "MassEngineTypes.h"
@@ -58,6 +59,45 @@ namespace UE::MassEngine::Mesh
 		}
 		--ISMDescFragment.NumLiveInstances;
 		return ISMDescFragment.NumLiveInstances == 0;
+	}
+
+	// Cull mode is per draw, not per instance (GPU scene only flips normals for a negative determinant), so mirrored
+	// instances batch into their own group with reversed culling; both batching passes must agree on this test.
+	static bool IsMirrored(const FTransformFragment& TransformFragment)
+	{
+		return TransformFragment.GetTransform().GetDeterminant() < 0.0;
+	}
+
+	// The mirrored group only earns its extra proxy when a section actually back-face culls, so a mesh whose every
+	// resolved section material is two-sided keeps its mirrored instances in the main group. A null slot resolves to
+	// the (one-sided) default material. Resolution mirrors DoMeshMaterialsSupportISMRendering (override slot when set,
+	// asset slot otherwise); both batching passes derive it from the same shared fragments, so they agree without a ledger.
+	static bool MeshBackFaceCulls(const FMassStaticMeshFragment& StaticMeshFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment)
+	{
+		const UStaticMesh* StaticMesh = StaticMeshFragment.Mesh.Get();
+		if (!StaticMesh)
+		{
+			return true;
+		}
+
+		const TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials =
+			OverrideMaterialsFragment ? OverrideMaterialsFragment->OverrideMaterials : TConstArrayView<TObjectPtr<UMaterialInterface>>();
+		const TArray<FStaticMaterial>& StaticMaterials = StaticMesh->GetStaticMaterials();
+		if (StaticMaterials.Num() == 0)
+		{
+			return true;
+		}
+
+		for (int32 SlotIndex = 0; SlotIndex < StaticMaterials.Num(); ++SlotIndex)
+		{
+			const UMaterialInterface* Material = OverrideMaterials.IsValidIndex(SlotIndex) && OverrideMaterials[SlotIndex]
+				? OverrideMaterials[SlotIndex].Get() : StaticMaterials[SlotIndex].MaterialInterface.Get();
+			if (!Material || !Material->IsTwoSided())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// Tombstones the entity's slot and severs the entity-to-slot link; every removal site must go through here so the steps stay in lockstep.
@@ -137,6 +177,8 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 		uint32 SourceSharedFragmentHash = 0;
 		const FMassStaticMeshFragment& StaticMeshFragment;
 		const FMassVisualizationMeshFragment& MeshFragment;
+		// True for the reversed-culling sibling group that batches negative-determinant (mirrored) instances.
+		bool bMirrored = false;
 		uint32 InstanceCount = 0;
 		uint32 CurrentInstance = 0;
 	};
@@ -161,6 +203,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 		const FMassOverrideMaterialsFragment* OverrideMaterialsFragment,
 		const FMassEditorVisualizationMeshFragment* EditorMeshFragment,
 		const FMassISMGroupingFragment* ISMGrouping,
+		bool bMirrored,
 		bool bCreateIfNotFound,
 		FMassEntityHandle* ISMEntityHandle = nullptr) -> FISMEntityInfo*
 	{
@@ -188,6 +231,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 		{
 			SourceSharedFragmentsHash << ISMGrouping->GroupId;
 		}
+		SourceSharedFragmentsHash << bMirrored;
 
 		// Find if the ISM entity already exist, if not add it
 		FISMEntityInfo* ISMEntity;
@@ -200,6 +244,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 			}
 			Index = Batch->EntitiesInfo.Num();
 			ISMEntity = &Batch->EntitiesInfo.Emplace_GetRef(SourceSharedFragmentsHash.GetHash(), StaticMeshFragment, MeshFragment);
+			ISMEntity->bMirrored = bMirrored;
 		}
 		else
 		{
@@ -241,11 +286,29 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 				return;
 			}
 
-			// Find the batch matching the shared fragment
+			// Find the batch matching the shared fragment. Mirrored instances (negative transform determinant) go to a
+			// sibling group that reverses culling; the sign is per entity, so a chunk can feed both.
 			const FMassISMGroupingFragment* ISMGrouping = Context.GetConstSharedFragmentPtr<FMassISMGroupingFragment>();
-			FISMEntityInfo* ISMEntityInfo = RetrieveISMEntityInfo(StaticMeshFragment, MeshFragment, OverrideMaterialsFragment, EditorMeshFragment, ISMGrouping, /*bCreateIfNotFound*/true);
-			checkf(ISMEntityInfo, TEXT("Expecting the ISM to be created"));
-			ISMEntityInfo->InstanceCount += Context.GetNumEntities();
+			const bool bSplitMirrored = UE::MassEngine::Mesh::MeshBackFaceCulls(StaticMeshFragment, OverrideMaterialsFragment);
+			uint32 NumMirrored = 0;
+			if (bSplitMirrored)
+			{
+				for (const FTransformFragment& TransformFragment : Context.GetFragmentView<FTransformFragment>())
+				{
+					NumMirrored += UE::MassEngine::Mesh::IsMirrored(TransformFragment) ? 1 : 0;
+				}
+			}
+			const uint32 InstanceCounts[2] = {Context.GetNumEntities() - NumMirrored, NumMirrored};
+			for (int32 SignIndex = 0; SignIndex < 2; ++SignIndex)
+			{
+				if (InstanceCounts[SignIndex] > 0)
+				{
+					FISMEntityInfo* ISMEntityInfo = RetrieveISMEntityInfo(StaticMeshFragment, MeshFragment, OverrideMaterialsFragment, EditorMeshFragment, ISMGrouping,
+						/*bMirrored*/SignIndex == 1, /*bCreateIfNotFound*/true);
+					checkf(ISMEntityInfo, TEXT("Expecting the ISM to be created"));
+					ISMEntityInfo->InstanceCount += InstanceCounts[SignIndex];
+				}
+			}
 		});
 
 	//////////////////////////////////////////////////////////////////////////////
@@ -309,18 +372,32 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 				return;
 			}
 
-			FMassEntityHandle ISMEntityHandle;
 			const FMassISMGroupingFragment* ISMGrouping = Context.GetConstSharedFragmentPtr<FMassISMGroupingFragment>();
-			FISMEntityInfo* ISMEntityInfo = RetrieveISMEntityInfo(StaticMeshFragment, MeshFragment, OverrideMaterialsFragment, EditorMeshFragment, ISMGrouping, /*bCreateIfNotFound*/false, &ISMEntityHandle);
-			checkf(ISMEntityInfo, TEXT("Expecting the ISM to be created"));
-			FMassEntityView ISMEntityView(EntityManager, ISMEntityHandle);
+			// Must match the first pass, which created no mirrored group for a mesh that never back-face culls.
+			const bool bSplitMirrored = UE::MassEngine::Mesh::MeshBackFaceCulls(StaticMeshFragment, OverrideMaterialsFragment);
 
-			FMassRenderISMLinkFragment LinkedISMEntityFragmentValues;
-			LinkedISMEntityFragmentValues.LinkedEntityHandle = ISMEntityHandle;
-			const FConstSharedStruct LinkedISMEntityFragment = EntityManager.GetOrCreateConstSharedFragment(LinkedISMEntityFragmentValues);
+			// Resolved lazily per determinant sign: most chunks are all one sign, a mirrored prefab copy makes some mixed.
+			FMassEntityHandle ISMEntityHandles[2];
+			FISMEntityInfo* ISMEntityInfos[2] = {nullptr, nullptr};
+			FConstSharedStruct LinkedISMEntityFragments[2];
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
+				const int32 SignIndex = bSplitMirrored && UE::MassEngine::Mesh::IsMirrored(TransformFragments[*EntityIt]) ? 1 : 0;
+				if (!ISMEntityInfos[SignIndex])
+				{
+					ISMEntityInfos[SignIndex] = RetrieveISMEntityInfo(StaticMeshFragment, MeshFragment, OverrideMaterialsFragment, EditorMeshFragment, ISMGrouping,
+						/*bMirrored*/SignIndex == 1, /*bCreateIfNotFound*/false, &ISMEntityHandles[SignIndex]);
+					checkf(ISMEntityInfos[SignIndex], TEXT("Expecting the ISM to be created"));
+
+					FMassRenderISMLinkFragment LinkedISMEntityFragmentValues;
+					LinkedISMEntityFragmentValues.LinkedEntityHandle = ISMEntityHandles[SignIndex];
+					LinkedISMEntityFragments[SignIndex] = EntityManager.GetOrCreateConstSharedFragment(LinkedISMEntityFragmentValues);
+				}
+				FISMEntityInfo* ISMEntityInfo = ISMEntityInfos[SignIndex];
+				const FConstSharedStruct& LinkedISMEntityFragment = LinkedISMEntityFragments[SignIndex];
+				FMassEntityView ISMEntityView(EntityManager, ISMEntityHandles[SignIndex]);
+
 				FMassRenderISMFragment& ISMDescFragment = ISMEntityView.GetFragmentData<FMassRenderISMFragment>();
 				if (ISMDescFragment.PerInstanceSMData.Num() == 0)
 				{
@@ -332,6 +409,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 #endif // WITH_EDITOR
 				}
 				FMassRenderISMInstanceFragment ISMInfoFragment;
+				ISMInfoFragment.bMirrorSplit = bSplitMirrored;
 				ISMInfoFragment.InstanceIndex = ISMDescFragment.PerInstanceSMData.Add(TransformFragments[*EntityIt].GetTransform().ToMatrixWithScale());
 				ISMDescFragment.NumLiveInstances++;
 #if WITH_EDITOR
@@ -365,6 +443,9 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 
 			checkf(ISMDescFragment.InstancedStaticMeshSceneProxyDesc, TEXT("Expecting a valid proxy desc"));
 			UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment(ISMInfo.StaticMeshFragment, ISMInfo.MeshFragment, TransformFragment, *ISMDescFragment.InstancedStaticMeshSceneProxyDesc);
+			// The group transform is identity, so the per-primitive determinant flip a mirrored static mesh component gets
+			// for free never happens here; the mirrored group reverses the draw's cull mode instead.
+			ISMDescFragment.InstancedStaticMeshSceneProxyDesc->bReverseCulling = ISMInfo.bMirrored;
 #if WITH_EDITOR
 			if (Batch.EditorMeshFragment)
 			{
@@ -480,7 +561,14 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 				EntitySignals.GetSignalsForEntity(Context.GetEntity(*EntityIt), SignalsForEntity);
 
 				const bool bTransformChanged = SignalsForEntity.Contains(UE::Mass::Signals::TransformChanged);
-				if (SignalsForEntity.Num() == 1 && bTransformChanged)
+				// Only a mirror-split mesh keeps a separate reverse-culled group, so only there does a determinant sign flip change
+				// group membership; the in-place fast path cannot move the instance, so a mismatch takes the slow path's re-key.
+				// A non-split mesh holds both signs in one group, so its instances never re-key on a sign flip.
+				const bool bMirrorStillMatchesGroup = !ISMInfo.bMirrorSplit
+					|| (ISMDescFragment->InstancedStaticMeshSceneProxyDesc
+						&& static_cast<bool>(ISMDescFragment->InstancedStaticMeshSceneProxyDesc->bReverseCulling)
+							== UE::MassEngine::Mesh::IsMirrored(TransformFragments[*EntityIt]));
+				if (SignalsForEntity.Num() == 1 && bTransformChanged && bMirrorStillMatchesGroup)
 				{
 					// Fast path: just update the CPU-side slot.
 					// The group is queued for one UpdateInstances after the signal pass (instances can span chunks), pushing the change to the GPU without tearing the SceneProxy down.
@@ -489,7 +577,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 				}
 				else
 				{
-					// Slow path: the signal set is not a pure TransformChanged, so a full rebuild is required - the in-place update only refreshes transforms.
+					// Slow path: a non-transform change, or a transform whose determinant sign no longer matches the group, needs a re-key rather than an in-place refresh.
 					// Never RemoveAt here: shifting the array invalidates every other instance's cached InstanceIndex and flickers entities that did not change.
 					const bool bGroupHasNoLiveInstances = UE::MassEngine::Mesh::TombstoneInstance(*ISMDescFragment, ISMInfo);
 					bGroupInstanceDataChanged = true;
