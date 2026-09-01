@@ -8,6 +8,7 @@
 #include "BlueprintEditorLibrary.h"
 #include "Bindings/MVVMBindingHelper.h"
 #include "Bindings/MVVMConversionFunctionHelper.h"
+#include "Blueprint/BlueprintSupport.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Editor/EditorEngine.h"
@@ -235,32 +236,67 @@ void UMVVMToolset::AddViewModelProperty(UBlueprint* ViewModel, const FString& Pr
 
 TArray<UClass*> UMVVMToolset::ListViewModels(const FString& SearchPath)
 {
-	// Get native ViewModels
-	TArray<UClass*> Results;
-	GetDerivedClasses(UMVVMViewModelBase::StaticClass(), Results, /*bRecursive=*/true);
+	// Callers may include a trailing slash (e.g. "/Game/UI/"), but package paths on the asset registry
+	// and on UClass packages never do, so normalize it away before comparing.
+	FString NormalizedSearchPath = SearchPath;
+	NormalizedSearchPath.RemoveFromEnd(TEXT("/"));
 
-	// Get Blueprint ViewModels
+	auto MatchesSearchPath = [&NormalizedSearchPath](const UClass* Class) -> bool
+	{
+		if (Class == nullptr)
+		{
+			return false;
+		}
+		if (NormalizedSearchPath.IsEmpty())
+		{
+			return true;
+		}
+		const FString PackagePath = FPackageName::GetLongPackagePath(Class->GetPackage()->GetName());
+		return PackagePath == NormalizedSearchPath || PackagePath.StartsWith(NormalizedSearchPath + TEXT("/"));
+	};
+
+	// GetDerivedClasses walks the in-memory class hierarchy and has no filter option, so
+	// we need to filter its results by the search path ourselves
+	TArray<UClass*> Results;
+	{
+		TArray<UClass*> LoadedClasses;
+		GetDerivedClasses(UMVVMViewModelBase::StaticClass(), LoadedClasses, true);
+		for (UClass* Class : LoadedClasses)
+		{
+			if (MatchesSearchPath(Class))
+			{
+				Results.Add(Class);
+			}
+		}
+	}
 
 	FARFilter Filter;
 	Filter.ClassPaths.Add(UMVVMViewModelBase::StaticClass()->GetClassPathName());
 	Filter.bRecursiveClasses = true;
-
-	if (!SearchPath.IsEmpty())
+	if (!NormalizedSearchPath.IsEmpty())
 	{
-		Filter.PackagePaths.Add(FName(*SearchPath));
+		Filter.PackagePaths.Add(FName(*NormalizedSearchPath));
+		Filter.bRecursivePaths = true;
 	}
 
 	TArray<FAssetData> AssetList;
 	UAssetRegistryHelpers::GetBlueprintAssets(Filter, AssetList);
 	for (const FAssetData& AssetData : AssetList)
 	{
-		Results.Add(AssetData.GetClass());
+		// We resolve each asset's generated class (the actual ViewModel class) rather than the UBlueprint wrapper that
+		// FAssetData::GetClass() would return.
+		FString GeneratedClassPath;
+		if (AssetData.GetTagValue(FBlueprintTags::GeneratedClassPath, GeneratedClassPath))
+		{
+			const FString ClassObjectPath = FPackageName::ExportTextPathToObjectPath(GeneratedClassPath);
+			if (UClass* GeneratedClass = LoadClass<UMVVMViewModelBase>(nullptr, *ClassObjectPath))
+			{
+				Results.AddUnique(GeneratedClass);
+			}
+		}
 	}
 
-	// Only surface viewmodels the creator is permitted to use, matching the class gate on
-	// AddViewModelToWidget so the agent isn't steered toward classes it can't add.
 	Results.RemoveAll([](const UClass* Class) { return !UToolsetLibrary::IsClassAllowed(Class); });
-
 	return Results;
 }
 

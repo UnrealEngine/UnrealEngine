@@ -129,6 +129,12 @@ void FMVVMTest_WorkingPath::Define()
 		TArray<UClass*> ViewModels = UMVVMToolset::ListViewModels(MVVMToolSetTest::TestMountPoint);
 		TestTrue(TEXT("At least one ViewModel found"), ViewModels.Num() > 0);
 	});
+	
+	It("ListViewModels honors search path argument", [this]()
+	{
+		TArray<UClass*> ViewModels = UMVVMToolset::ListViewModels(TEXT("/Nonexistent/Path"));
+		TestTrue(TEXT("No ViewModel found"), ViewModels.Num() == 0);
+	});
 
 	It("ListViewModels with empty search path returns all ViewModels", [this]()
 	{
