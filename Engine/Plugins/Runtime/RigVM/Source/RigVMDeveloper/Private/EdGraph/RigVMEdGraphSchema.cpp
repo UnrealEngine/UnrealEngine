@@ -357,38 +357,21 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 	bool bSuccess = false;
 	if(bLocalVariable)
 	{
-		bSuccess = Controller->PromotePinToLocalVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true);
+		bSuccess = Controller->PromotePinToLocalVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true, VariableName);
 	}
 	else
 	{
-		bSuccess = Controller->PromotePinToVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true);
+		bSuccess = Controller->PromotePinToVariable(ModelPin->GetPinPath(),	true, FDeprecateSlateVector2D(Location), true, true, VariableName);
 	}
 
 	if(bSuccess)
 	{
-		const TArray<URigVMPin*> SourcePins = ModelPin->GetLinkedSourcePins();
-
-		const FName NewVariableName = [SourcePins, ModelPin]() -> FName
-			{
-				TArray<URigVMPin*> LinkedPins = SourcePins;
-				LinkedPins.Append(ModelPin->GetLinkedTargetPins());
-
-				for (const URigVMPin* LinkedPin : LinkedPins)
-				{
-					if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(LinkedPin->GetNode()))
-					{
-						return VariableNode->GetVariableName();
-					}
-				}
-
-				return NAME_None;
-			}();
-
-		if (!NewVariableName.IsNone())
+		if (!VariableName.IsNone())
 		{
-			OnPinPromotedToVariable.Broadcast(Blueprint.GetObject(), NewVariableName, bLocalVariable);
+			OnPinPromotedToVariable.Broadcast(Blueprint.GetObject(), VariableName, bLocalVariable);
 		}
 
+		const TArray<URigVMPin*> SourcePins = ModelPin->GetLinkedSourcePins();
 		if (!SourcePins.IsEmpty())
 		{
 			return RigGraph->FindNodeForModelNodeName(SourcePins[0]->GetNode()->GetFName());
