@@ -376,6 +376,19 @@ struct FMassArchetypeSharedFragmentValues
 	 */
 	UE_API bool HasSameValues(const FMassArchetypeSharedFragmentValues& Other) const;
 
+	/**
+	 * Exact instance-level comparison: the same struct types backed by the same struct instances.
+	 * This is the identity IsEquivalent only approximates with a hash.
+	 * Distinct instances holding equal data are not the same instance, even though HasSameValues reports them equal.
+	 * Like HasSameValues, this ignores "nulls", i.e. empty FConstSharedStruct and FSharedStruct instances, which
+	 * CalculateHash does fold in - so two sets this reports equal can still hash differently.
+	 * Both sets have to be sorted: the comparison walks them in lockstep. Unsorted input ensures and returns false.
+	 * Note: the function doesn't use HashCache for short-circuiting. It's caller's call whether testing the hash first would be beneficial.
+	 * @param Other the value set to compare against
+	 * @return whether Other stores the exact same shared struct instances as `this`, ConstSharedFragments and SharedFragments compared independently
+	 */
+	UE_API bool HasSameInstances(const FMassArchetypeSharedFragmentValues& Other) const;
+
 	inline bool ContainsType(const UScriptStruct* FragmentType) const
 	{
 		return (UE::Mass::IsA<FMassSharedFragment>(FragmentType) || UE::Mass::IsA<FMassConstSharedFragment>(FragmentType))

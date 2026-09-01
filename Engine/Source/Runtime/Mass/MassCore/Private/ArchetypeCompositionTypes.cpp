@@ -190,17 +190,67 @@ namespace UE::Mass::Private
 
 		return true;
 	}
+
+	/** @return index of the first valid entry; FStructTypeSortOperator sorts invalid ones to the front. */
+	template<typename TSharedStruct>
+	int32 FindFirstValid(const TArray<TSharedStruct>& View)
+	{
+		int32 Index = 0;
+		while (Index < View.Num() && View[Index].GetScriptStruct() == nullptr)
+		{
+			++Index;
+		}
+		return Index;
+	}
+
+	/**
+	 * Assumes both views are sorted with FStructTypeSortOperator and contain no duplicate struct types, so the valid
+	 * entries can be walked in lockstep. Comparing the backing memory covers the struct type as well: both accessors
+	 * resolve through the same shared memory pointer.
+	 * FStructTypeSortOperator orders distinct types deterministically, so the layout is a function of the type set
+	 * alone: two sets holding the same types lay their valid entries out identically, whatever order they were added in.
+	 */
+	template<typename TSharedStruct>
+	bool ArraysHaveSameInstances(const TArray<TSharedStruct>& ViewA, const TArray<TSharedStruct>& ViewB)
+	{
+		int32 IndexA = FindFirstValid(ViewA);
+		int32 IndexB = FindFirstValid(ViewB);
+
+		if (ViewA.Num() - IndexA != ViewB.Num() - IndexB)
+		{
+			return false;
+		}
+
+		for (; IndexA < ViewA.Num(); ++IndexA, ++IndexB)
+		{
+			if (ViewA[IndexA].GetMemory() != ViewB[IndexB].GetMemory())
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
 } // namespace UE::Mass::Private
 
 bool FMassArchetypeSharedFragmentValues::HasSameValues(const FMassArchetypeSharedFragmentValues& Other) const
 {
-	if (StoredElementsBitSet.IsEquivalent(Other.StoredElementsBitSet) == false)
+	return StoredElementsBitSet.IsEquivalent(Other.StoredElementsBitSet)
+		&& UE::Mass::Private::ArraysHaveSameContents(SharedFragments, Other.GetSharedFragments())
+		&& UE::Mass::Private::ArraysHaveSameContents(ConstSharedFragments, Other.GetConstSharedFragments());
+}
+
+bool FMassArchetypeSharedFragmentValues::HasSameInstances(const FMassArchetypeSharedFragmentValues& Other) const
+{
+	if (!testableEnsureMsgf(bSorted && Other.bSorted
+		, "Expecting both value sets to be sorted, the comparison below walks them in lockstep"))
 	{
 		return false;
 	}
 
-	return UE::Mass::Private::ArraysHaveSameContents(SharedFragments, Other.GetSharedFragments())
-		&& UE::Mass::Private::ArraysHaveSameContents(ConstSharedFragments, Other.GetConstSharedFragments());
+	return StoredElementsBitSet.IsEquivalent(Other.StoredElementsBitSet)
+		&& UE::Mass::Private::ArraysHaveSameInstances(SharedFragments, Other.GetSharedFragments())
+		&& UE::Mass::Private::ArraysHaveSameInstances(ConstSharedFragments, Other.GetConstSharedFragments());
 }
 
 int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragmentValues& Other)
