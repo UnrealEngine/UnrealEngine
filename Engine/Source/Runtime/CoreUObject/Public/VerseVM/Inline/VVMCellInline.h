@@ -75,7 +75,7 @@ CastType* VCell::DynamicCast() const
 	return IsA<CastType>() ? static_cast<CastType*>(this) : nullptr;
 }
 
-inline uint32 GetTypeHash(VCell& Cell)
+AUTORTFM_DISABLE inline uint32 GetTypeHash(VCell& Cell)
 {
 	return Cell.GetEmergentType()->CppClassInfo->GetTypeHash(&Cell);
 }

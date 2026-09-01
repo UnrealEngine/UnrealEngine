@@ -9819,6 +9819,8 @@ void FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 
 void FAsyncPackage2::EventDrivenCreateCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
 	const FCellExportMapEntry& Export = Header.CellExportMap[CellExportIndex];
 	FExportCell& ExportCell = Header.CellExportsView[CellExportIndex];

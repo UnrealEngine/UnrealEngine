@@ -28,7 +28,7 @@ struct AUTORTFM_DISABLE VAccessor : VCell
 	}
 
 	static void SerializeLayout(FAllocationContext Context, VAccessor*& This, FStructuredArchiveVisitor& Visitor);
-	COREUOBJECT_API void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	// `NumParams` -1 and -2 for getters and setters respectively to align them to trailing array positions
 	TWriteBarrier<VUniqueString>& FindGetter(uint32 NumParams)

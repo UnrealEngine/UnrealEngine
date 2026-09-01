@@ -370,8 +370,8 @@ private:
 	static void EndCollection(FIOContext Context);
 
 	static void LiveBytesTriggerCallback();
-	static void CensusCallback(void* Object, void* Arg);
-	static void DestructorCallback(void* Object, void* Arg);
+	AUTORTFM_DISABLE static void CensusCallback(void* Object, void* Arg);
+	AUTORTFM_DISABLE static void DestructorCallback(void* Object, void* Arg);
 
 	static void CheckCycleTriggerInvariants();
 	static FCollectionCycleRequest RequestCollectionCycle(uint64 DesiredRequestCompleteDelta);

@@ -56,7 +56,7 @@ FGuid guid::ToFGuid() const
 }
 
 namespace {
-struct FTestSerializationBatch
+struct AUTORTFM_DISABLE_IF(WITH_VERSE_VM) FTestSerializationBatch
 {
     // TODO: Objects and cells use overlapping index ranges for simplicity. To test cross-VM
     // deserialization, they should be separated like they are in the real package format.
@@ -154,7 +154,6 @@ struct FTestSerializationBatch
             FStructuredArchiveStream Stream = Record.EnterStream(TEXT("Cells"));
             for (Verse::VCell* Cell : CellExportMap)
             {
-                AutoRTFM::UnreachableIfClosed();
                 Verse::FStructuredArchiveVisitor Visitor(Context, Stream.EnterElement().EnterRecord());
                 Cell->Serialize(Context, Visitor);
             }

@@ -17,7 +17,7 @@ namespace Verse
 struct FOp;
 struct VProcedure;
 
-struct VFrame : VCell
+struct AUTORTFM_DISABLE VFrame : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -32,30 +32,30 @@ struct VFrame : VCell
 
 	COREUOBJECT_API static TGlobalHeapPtr<VFrame> GlobalEmptyFrame;
 
-	AUTORTFM_DISABLE COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* PC) const;
+	COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* PC) const;
 
 	template <typename ReturnSlotType>
-	AUTORTFM_DISABLE static VFrame& New(FAllocationContext Context, FOp* CallerPC, VFrame* CallerFrame, ReturnSlotType ReturnSlot, VProcedure& Procedure)
+	static VFrame& New(FAllocationContext Context, FOp* CallerPC, VFrame* CallerFrame, ReturnSlotType ReturnSlot, VProcedure& Procedure)
 	{
 		uint32 NumRegisters = Procedure.NumRegisters;
 		return *new (Context.AllocateFastCell(offsetof(VFrame, Registers) + sizeof(VRestValue) * NumRegisters)) VFrame(Context, CallerPC, CallerFrame, ReturnSlot, Procedure);
 	}
 
-	AUTORTFM_DISABLE VFrame& CloneWithoutCallerInfo(FAllocationContext Context)
+	VFrame& CloneWithoutCallerInfo(FAllocationContext Context)
 	{
 		return VFrame::New(Context, *this);
 	}
 
-	AUTORTFM_DISABLE static void InitializeGlobals(FAllocationContext Context);
+	static void InitializeGlobals(FAllocationContext Context);
 
 private:
-	AUTORTFM_DISABLE static VFrame& New(FAllocationContext Context, VFrame& Other)
+	static VFrame& New(FAllocationContext Context, VFrame& Other)
 	{
 		return *new (Context.AllocateFastCell(offsetof(VFrame, Registers) + sizeof(VRestValue) * Other.NumRegisters)) VFrame(Context, Other);
 	}
 
 	template <typename ReturnSlotType>
-	AUTORTFM_DISABLE VFrame(FAllocationContext Context, FOp* CallerPC, VFrame* CallerFrame, ReturnSlotType ReturnSlot, VProcedure& Procedure)
+	VFrame(FAllocationContext Context, FOp* CallerPC, VFrame* CallerFrame, ReturnSlotType ReturnSlot, VProcedure& Procedure)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, CallerPC(CallerPC)
 		, CallerFrame(Context, CallerFrame)
@@ -72,7 +72,7 @@ private:
 
 	// We don't copy the CallerFrame/CallerPC because during lenient execution
 	// this won't return to the caller.
-	AUTORTFM_DISABLE VFrame(FAllocationContext Context, VFrame& Other)
+	VFrame(FAllocationContext Context, VFrame& Other)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, ReturnSlot(Context, Other.ReturnSlot.Get(Context))
 		, Procedure(Context, Other.Procedure.Get())

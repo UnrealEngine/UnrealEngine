@@ -67,7 +67,7 @@ inline bool operator==(const FRefAwaiter& Left, const FRefAwaiter& Right)
 inline uint32 GetTypeHash(const FRefAwaiter& Arg)
 {
 	uint32 Result = 0;
-	Result = HashCombineFast(Result, GetTypeHash(Arg.Task));
+	Result = HashCombineFast(Result, PointerHash(Arg.Task.Get()));
 	Result = HashCombineFast(Result, PointerHash(Arg.AwaitPC));
 	return Result;
 }

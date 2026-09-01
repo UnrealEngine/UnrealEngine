@@ -13,7 +13,7 @@ namespace Verse
 
 struct VFailureContext;
 
-struct VFastFailureContext : VCell
+struct AUTORTFM_DISABLE VFastFailureContext : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -50,7 +50,7 @@ struct VFastFailureContext : VCell
 	// This is the effect token we unify with after running the then/else.
 	VRestValue DoneEffectToken{0};
 
-	AUTORTFM_DISABLE VFastFailureContext(FAllocationContext Context)
+	VFastFailureContext(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}
@@ -60,7 +60,7 @@ struct VFastFailureContext : VCell
 		return !!DonePC;
 	}
 
-	AUTORTFM_DISABLE static VFastFailureContext& New(FAllocationContext Context)
+	static VFastFailureContext& New(FAllocationContext Context)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VFastFailureContext))) VFastFailureContext(Context);
 	}

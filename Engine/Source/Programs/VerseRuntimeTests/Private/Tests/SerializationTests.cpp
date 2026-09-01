@@ -786,7 +786,7 @@ void TestUObjectSerialization(FRunningContext Context, const TCreateValueFunc& C
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
 // Helper cell similar to VFailureContext that allows for complicated circular references
-struct VCycleTest : VCell
+struct AUTORTFM_DISABLE VCycleTest : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -797,12 +797,12 @@ struct VCycleTest : VCell
 	TWriteBarrier<VCycleTest> Parent;
 	TWriteBarrier<VValue> Index;
 
-	AUTORTFM_DISABLE static VCycleTest& New(FAllocationContext Context, int InIndex)
+	static VCycleTest& New(FAllocationContext Context, int InIndex)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VCycleTest))) VCycleTest(Context, InIndex);
 	}
 
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VCycleTest*& This, FStructuredArchiveVisitor& Visitor)
+	static void SerializeLayout(FAllocationContext Context, VCycleTest*& This, FStructuredArchiveVisitor& Visitor)
 	{
 		if (Visitor.IsLoading())
 		{
@@ -810,13 +810,13 @@ struct VCycleTest : VCell
 		}
 	}
 
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 	{
 		VisitReferencesImpl(Visitor);
 	}
 
 private:
-	AUTORTFM_DISABLE VCycleTest(FAllocationContext Context, int InIndex)
+	VCycleTest(FAllocationContext Context, int InIndex)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Index(Context, VInt(InIndex))
 	{

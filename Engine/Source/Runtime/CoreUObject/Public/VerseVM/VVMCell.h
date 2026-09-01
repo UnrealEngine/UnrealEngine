@@ -50,7 +50,7 @@ struct VCellMutexParams
 ///
 /// Outside of the Verse VM and CoreUObject, most code should not need to interact with VCells directly.
 /// Instead, there are higher level APIs for interacting with Verse values from C++.
-struct VCell
+struct AUTORTFM_DISABLE VCell
 {
 	// If set in GCData, means that this object has an object in the libpas verse_heap client_data for the verse_heap_page_header
 	// corresponding to this object. This just means that during marking, we want to process that data structure.
@@ -84,10 +84,10 @@ struct VCell
 	VCell(const VCell&) = delete;
 	VCell& operator=(const VCell&) = delete;
 
-	AUTORTFM_DISABLE COREUOBJECT_API VCell(FAllocationContext Context, const VEmergentType* EmergentType);
+	COREUOBJECT_API VCell(FAllocationContext Context, const VEmergentType* EmergentType);
 
-	VEmergentType* GetEmergentType() const;
-	const VCppClassInfo* GetCppClassInfo() const;
+	AUTORTFM_ENABLE VEmergentType* GetEmergentType() const;
+	AUTORTFM_ENABLE const VCppClassInfo* GetCppClassInfo() const;
 
 	// FIXME: In the future maybe these will take a FRunningContext or FAccessContext rather than
 	// the MarkStack or nothing. That's because:
@@ -95,26 +95,26 @@ struct VCell
 	//    concurrent by design. Like, maybe we'll want GC-time hash-consing.
 	// 2) In a parallel GC, we'll probably want to just reuse the fact that each context has a
 	//    MarkStack.
-	AUTORTFM_DISABLE COREUOBJECT_API void VisitReferences(FMarkStackVisitor& Visitor);
-	AUTORTFM_DISABLE COREUOBJECT_API void VisitReferences(FAbstractVisitor& Visitor);
+	COREUOBJECT_API void VisitReferences(FMarkStackVisitor& Visitor);
+	COREUOBJECT_API void VisitReferences(FAbstractVisitor& Visitor);
 	COREUOBJECT_API void ConductCensus();
 	COREUOBJECT_API void RunDestructor();
 
 	void AddRef(FAccessContext Context); // Temporarily prevent this cell from being GC'ed
 	void ReleaseRef();
 
-	AUTORTFM_DISABLE COREUOBJECT_API ECompares Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
-	AUTORTFM_DISABLE COREUOBJECT_API VValue Melt(FAllocationContext Context);
-	AUTORTFM_DISABLE COREUOBJECT_API FOpResult Freeze(FAllocationContext Context, VTask* Task);
-	AUTORTFM_DISABLE COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
-	AUTORTFM_DISABLE COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
-	AUTORTFM_DISABLE COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
-	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
-	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
-	AUTORTFM_DISABLE COREUOBJECT_API static void SerializeLayout(FAllocationContext Context, const VCppClassInfo* CppClassInfo, VCell*& This, FArchive& Ar);
-	AUTORTFM_DISABLE COREUOBJECT_API void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE COREUOBJECT_API void Serialize(FAllocationContext Context, FArchive& Ar);
+	COREUOBJECT_API ECompares Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	COREUOBJECT_API VValue Melt(FAllocationContext Context);
+	COREUOBJECT_API FOpResult Freeze(FAllocationContext Context, VTask* Task);
+	COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
+	COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
+	COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
+	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
+	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+	COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+	COREUOBJECT_API static void SerializeLayout(FAllocationContext Context, const VCppClassInfo* CppClassInfo, VCell*& This, FArchive& Ar);
+	COREUOBJECT_API void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	COREUOBJECT_API void Serialize(FAllocationContext Context, FArchive& Ar);
 
 	bool IsDeeplyMutable() const { return Misc2 & DeeplyMutableTag; }
 	bool SetIsDeeplyMutable() { return Misc2 |= DeeplyMutableTag; }
@@ -140,7 +140,7 @@ private:
 	// Visit outgoing references for self. Don't call visit on your super class, or visit references
 	// defined by your super class.
 	template <typename TVisitor>
-	AUTORTFM_DISABLE void VisitReferencesImpl(TVisitor&);
+	COREUOBJECT_API void VisitReferencesImpl(TVisitor&);
 
 	COREUOBJECT_API static TNeverDestroyed<TOptional<FStrongCellRegistry>> GlobalStrongCellRegistry;
 
@@ -188,7 +188,7 @@ protected:
 	COREUOBJECT_API void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
 
 	// Override this to customize how your cell is displayed, in the debugger and elsewhere.
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
 	// Override this to customize how your cell is printed for JSON formats [Analytics, Persistence, Persona]
 	// Note: This runs in the closed! So any allocations / most Ref accesses will require an AutoRTFM::Open
@@ -210,7 +210,7 @@ protected:
 	static constexpr bool SerializeIdentity = true;
 
 	template <typename CellType>
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext, CellType*&, FStructuredArchiveVisitor&)
+	static void SerializeLayout(FAllocationContext, CellType*&, FStructuredArchiveVisitor&)
 	{
 		V_DIE("VCell subtype without `SerializeLayout` override called!");
 	}
@@ -255,21 +255,21 @@ public:
 	~VCell() = default;
 
 	template <typename CastType>
-	bool IsA() const;
+	AUTORTFM_ENABLE bool IsA() const;
 
 	template <typename CastType>
 	const CastType& StaticCast() const;
 
 	template <typename CastType>
-	CastType& StaticCast();
+	AUTORTFM_ENABLE CastType& StaticCast();
 
 	template <typename CastType>
-	CastType* DynamicCast();
+	AUTORTFM_ENABLE CastType* DynamicCast();
 
 	template <typename CastType>
 	CastType* DynamicCast() const;
 
-	COREUOBJECT_API FString DebugName() const;
+	AUTORTFM_ENABLE COREUOBJECT_API FString DebugName() const;
 
 	// Inform the GC that this cell is now a key in the following weak map and it keeps the given value alive.
 	// For sound concurrent GC handling of weak maps, both the map and the key must know about the mapping.
@@ -293,7 +293,7 @@ using FCellUniqueLock = UE::TIntrusiveUniqueLock<Private::VCellMutexParams>;
 /// `VHeapValue` represents Verse-facing values, while `VCell` represents VM-internal structures.
 // To be or not to be ...
 // Keep it here for now.
-struct VHeapValue : VCell
+struct AUTORTFM_DISABLE VHeapValue : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 

@@ -152,7 +152,7 @@ ObjectType* VValue::DynamicCast() const
 	return IsCell() ? AsCell().DynamicCast<ObjectType>() : nullptr;
 }
 
-inline uint32 GetTypeHash(VValue Value)
+AUTORTFM_DISABLE inline uint32 GetTypeHash(VValue Value)
 {
 	V_DIE_IF(Value.IsPlaceholder() || Value.IsUninitialized());
 	if (Value.IsFloat())

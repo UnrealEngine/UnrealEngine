@@ -103,7 +103,7 @@ IMPLEMENT_INTRINSIC_CLASS(UObjectTestsClass, NO_API, UObject, COREUOBJECT_API, T
 		UE::GC::DeclareIntrinsicMembers(Class, {UE_GC_MEMBER(UObjectTestsClass, RestValue), UE_GC_MEMBER(UObjectTestsClass, Value), UE_GC_MEMBER(UObjectTestsClass, ValueArray), UE_GC_MEMBER(UObjectTestsClass, ObjectPtr)});
 	});
 
-struct VVerseUObjectTestsCell : Verse::VCell
+struct AUTORTFM_DISABLE VVerseUObjectTestsCell : Verse::VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(, Verse::VCell);
 	static Verse::TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -111,7 +111,7 @@ struct VVerseUObjectTestsCell : Verse::VCell
 	Verse::TWriteBarrier<Verse::VValue> Thing;
 	Verse::TWriteBarrier<Verse::TAux<int32>> AuxThing;
 
-	AUTORTFM_DISABLE static VVerseUObjectTestsCell& New(Verse::FAllocationContext Context, UObject* Thing)
+	static VVerseUObjectTestsCell& New(Verse::FAllocationContext Context, UObject* Thing)
 	{
 		check(Thing);
 		return *new (Context.Allocate(Verse::FHeap::DestructorSpace, sizeof(VVerseUObjectTestsCell))) VVerseUObjectTestsCell(Context, Thing);
@@ -127,7 +127,7 @@ struct VVerseUObjectTestsCell : Verse::VCell
 	}
 
 private:
-	AUTORTFM_DISABLE VVerseUObjectTestsCell(Verse::FAllocationContext Context, UObject* Thing)
+	VVerseUObjectTestsCell(Verse::FAllocationContext Context, UObject* Thing)
 		: Verse::VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Thing(Context, Verse::VValue(Thing))
 		, AuxThing(Context, new(Context.AllocateAuxCell(sizeof(int32))) int32(42))

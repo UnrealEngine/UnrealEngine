@@ -194,14 +194,14 @@ struct FVerseVMTestFixedGlobals : Verse::FGlobalHeapRoot
 
 Verse::TLazyInitialized<FVerseVMTestFixedGlobals> GVerseVMTestFixedGlobals;
 
-struct VVerseVMTestCellWithDestructor : Verse::VCell
+struct AUTORTFM_DISABLE VVerseVMTestCellWithDestructor : Verse::VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(NO_API, Verse::VCell);
 
 	static UE::FMutex DestructedCellSetMutex;
 	static TSet<VVerseVMTestCellWithDestructor*> DestructedCellSet;
 
-	AUTORTFM_DISABLE static VVerseVMTestCellWithDestructor& New(Verse::FAllocationContext Context)
+	static VVerseVMTestCellWithDestructor& New(Verse::FAllocationContext Context)
 	{
 		return *new (Context.Allocate(Verse::FHeap::DestructorSpace, sizeof(VVerseVMTestCellWithDestructor))) VVerseVMTestCellWithDestructor(Context);
 	}
@@ -213,7 +213,7 @@ struct VVerseVMTestCellWithDestructor : Verse::VCell
 	}
 
 private:
-	AUTORTFM_DISABLE VVerseVMTestCellWithDestructor(Verse::FAllocationContext Context)
+	VVerseVMTestCellWithDestructor(Verse::FAllocationContext Context)
 		: Verse::VCell(Context, Verse::VEmergentTypeCreator::GetOrCreate(Context, Verse::VTrivialType::Singleton.Get(), &StaticCppClassInfo))
 	{
 	}
@@ -231,14 +231,14 @@ DEFINE_TRIVIAL_VISIT_REFERENCES(VVerseVMTestCellWithDestructor);
 UE::FMutex VVerseVMTestCellWithDestructor::DestructedCellSetMutex;
 TSet<VVerseVMTestCellWithDestructor*> VVerseVMTestCellWithDestructor::DestructedCellSet;
 
-struct VVerseVMTestCellWithCensus : Verse::VCell
+struct AUTORTFM_DISABLE VVerseVMTestCellWithCensus : Verse::VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(NO_API, Verse::VCell);
 
 	static UE::FMutex CensusedCellSetMutex;
 	static TSet<VVerseVMTestCellWithCensus*> CensusedCellSet;
 
-	AUTORTFM_DISABLE static VVerseVMTestCellWithCensus& New(Verse::FAllocationContext Context)
+	static VVerseVMTestCellWithCensus& New(Verse::FAllocationContext Context)
 	{
 		return *new (Context.Allocate(Verse::FHeap::CensusSpace, sizeof(VVerseVMTestCellWithCensus))) VVerseVMTestCellWithCensus(Context);
 	}
@@ -256,7 +256,7 @@ struct VVerseVMTestCellWithCensus : Verse::VCell
 	}
 
 private:
-	AUTORTFM_DISABLE VVerseVMTestCellWithCensus(Verse::FAllocationContext Context)
+	VVerseVMTestCellWithCensus(Verse::FAllocationContext Context)
 		: Verse::VCell(Context, Verse::VEmergentTypeCreator::GetOrCreate(Context, Verse::VTrivialType::Singleton.Get(), &StaticCppClassInfo))
 	{
 	}
@@ -270,11 +270,11 @@ TSet<VVerseVMTestCellWithCensus*> VVerseVMTestCellWithCensus::CensusedCellSet;
 // If it wasn't for the fact that census is such a general concept, we'd probably have a class like this in the VM
 // itself. It's just that anywhere we'd want to have a pointer to something like this, we'd really want to make the
 // class that has the pointer into a census object.
-struct VVerseVMTestWeakHandle : Verse::VCell
+struct AUTORTFM_DISABLE VVerseVMTestWeakHandle : Verse::VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(NO_API, Verse::VCell);
 
-	AUTORTFM_DISABLE static VVerseVMTestWeakHandle& New(Verse::FAllocationContext Context, Verse::VValue Value)
+	static VVerseVMTestWeakHandle& New(Verse::FAllocationContext Context, Verse::VValue Value)
 	{
 		return *new (Context.Allocate(Verse::FHeap::CensusSpace, sizeof(VVerseVMTestWeakHandle))) VVerseVMTestWeakHandle(Context, Value);
 	}
@@ -287,7 +287,7 @@ struct VVerseVMTestWeakHandle : Verse::VCell
 	Verse::TWeakBarrier<Verse::VValue> Value;
 
 private:
-	AUTORTFM_DISABLE VVerseVMTestWeakHandle(Verse::FAllocationContext Context, Verse::VValue Value)
+	VVerseVMTestWeakHandle(Verse::FAllocationContext Context, Verse::VValue Value)
 		: Verse::VCell(Context, Verse::VEmergentTypeCreator::GetOrCreate(Context, Verse::VTrivialType::Singleton.Get(), &StaticCppClassInfo))
 		, Value(Value)
 	{
@@ -297,7 +297,7 @@ private:
 DEFINE_DERIVED_VCPPCLASSINFO(VVerseVMTestWeakHandle);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VVerseVMTestWeakHandle);
 
-struct VVerseVMTestCellWithDestructorAndCensus : Verse::VCell
+struct AUTORTFM_DISABLE VVerseVMTestCellWithDestructorAndCensus : Verse::VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(NO_API, Verse::VCell);
 
@@ -305,7 +305,7 @@ struct VVerseVMTestCellWithDestructorAndCensus : Verse::VCell
 	static TSet<VVerseVMTestCellWithDestructorAndCensus*> DestructedCellSet;
 	static TSet<VVerseVMTestCellWithDestructorAndCensus*> CensusedCellSet;
 
-	AUTORTFM_DISABLE static VVerseVMTestCellWithDestructorAndCensus& New(Verse::FAllocationContext Context)
+	static VVerseVMTestCellWithDestructorAndCensus& New(Verse::FAllocationContext Context)
 	{
 		return *new (Context.Allocate(Verse::FHeap::DestructorAndCensusSpace, sizeof(VVerseVMTestCellWithDestructorAndCensus))) VVerseVMTestCellWithDestructorAndCensus(Context);
 	}
@@ -324,7 +324,7 @@ struct VVerseVMTestCellWithDestructorAndCensus : Verse::VCell
 	}
 
 private:
-	AUTORTFM_DISABLE VVerseVMTestCellWithDestructorAndCensus(Verse::FAllocationContext Context)
+	VVerseVMTestCellWithDestructorAndCensus(Verse::FAllocationContext Context)
 		: Verse::VCell(Context, Verse::VEmergentTypeCreator::GetOrCreate(Context, Verse::VTrivialType::Singleton.Get(), &StaticCppClassInfo))
 	{
 	}
@@ -343,7 +343,7 @@ UE::FMutex VVerseVMTestCellWithDestructorAndCensus::DestructedAndCensusedCellSet
 TSet<VVerseVMTestCellWithDestructorAndCensus*> VVerseVMTestCellWithDestructorAndCensus::DestructedCellSet;
 TSet<VVerseVMTestCellWithDestructorAndCensus*> VVerseVMTestCellWithDestructorAndCensus::CensusedCellSet;
 
-void ResetVerseVMTestGlobalsAtEndOfGCTest()
+AUTORTFM_DISABLE void ResetVerseVMTestGlobalsAtEndOfGCTest()
 {
 	Verse::FRunningContext::Create([](Verse::FRunningContext Context) {
 		// NOTE: This doubles as a test of weak references being cleared. Oh well.
@@ -456,21 +456,21 @@ struct WTVBox : WTObject
 	Verse::TWriteBarrier<Verse::VValue> Value;
 };
 
-struct VVerseVMTestWBox : Verse::VCell
+struct AUTORTFM_DISABLE VVerseVMTestWBox : Verse::VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(NO_API, Verse::VCell);
 	static Verse::TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	WTObject* Thing;
 
-	AUTORTFM_DISABLE static VVerseVMTestWBox& New(Verse::FAllocationContext Context, WTObject* Thing)
+	static VVerseVMTestWBox& New(Verse::FAllocationContext Context, WTObject* Thing)
 	{
 		check(Thing);
 		return *new (Context.AllocateFastCell(sizeof(VVerseVMTestWBox))) VVerseVMTestWBox(Context, Thing);
 	}
 
 private:
-	AUTORTFM_DISABLE VVerseVMTestWBox(Verse::FAllocationContext Context, WTObject* Thing)
+	VVerseVMTestWBox(Verse::FAllocationContext Context, WTObject* Thing)
 		: Verse::VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Thing(Thing)
 	{

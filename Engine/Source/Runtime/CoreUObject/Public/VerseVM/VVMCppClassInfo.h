@@ -44,38 +44,41 @@ struct VValue;
 #define VCPPCLASSINFO_PORTABLE_MSC_SUPER Super
 #endif
 
-#define DECLARE_BASE_VCPPCLASSINFO(API)                                                                     \
-protected:                                                                                                  \
-	AUTORTFM_DISABLE auto CheckSuperClass()                                                                 \
-	{                                                                                                       \
-		return this;                                                                                        \
-	}                                                                                                       \
-                                                                                                            \
-	AUTORTFM_DISABLE API void VisitInheritedAndNonInheritedReferences(::Verse::FAbstractVisitor& Visitor);  \
-	AUTORTFM_DISABLE API void VisitInheritedAndNonInheritedReferences(::Verse::FMarkStackVisitor& Visitor); \
-                                                                                                            \
-public:                                                                                                     \
+#define DECLARE_BASE_VCPPCLASSINFO(API)                                                    \
+protected:                                                                                 \
+	auto CheckSuperClass()                                                                 \
+	{                                                                                      \
+		return this;                                                                       \
+	}                                                                                      \
+                                                                                           \
+	API void VisitInheritedAndNonInheritedReferences(::Verse::FAbstractVisitor& Visitor);  \
+	API void VisitInheritedAndNonInheritedReferences(::Verse::FMarkStackVisitor& Visitor); \
+                                                                                           \
+public:                                                                                    \
 	API static ::Verse::VCppClassInfo StaticCppClassInfo;
 
-#define DECLARE_DERIVED_VCPPCLASSINFO(API, SuperClass)                                                      \
-private:                                                                                                    \
-	template <typename TVisitor>                                                                            \
-	AUTORTFM_DISABLE void VisitReferencesImpl(TVisitor&); /* to be implemented by the user. */              \
-                                                                                                            \
-protected:                                                                                                  \
-	AUTORTFM_DISABLE auto CheckSuperClass()                                                                 \
-	{                                                                                                       \
-		auto SuperThis = VCPPCLASSINFO_PORTABLE_MSC_SUPER::CheckSuperClass();                               \
-		static_assert(std::is_same_v<decltype(SuperThis), SuperClass*>,                                     \
-			"Declared super-class " #SuperClass " does not match actual super-class.");                     \
-		return this;                                                                                        \
-	}                                                                                                       \
-                                                                                                            \
-	AUTORTFM_DISABLE API void VisitInheritedAndNonInheritedReferences(::Verse::FAbstractVisitor& Visitor);  \
-	AUTORTFM_DISABLE API void VisitInheritedAndNonInheritedReferences(::Verse::FMarkStackVisitor& Visitor); \
-                                                                                                            \
-public:                                                                                                     \
-	using Super = SuperClass;                                                                               \
+#define DECLARE_DERIVED_VCPPCLASSINFO(API, SuperClass)                                     \
+private:                                                                                   \
+	template <typename TVisitor>                                                           \
+	void VisitReferencesImpl(TVisitor&); /* to be implemented by the user. */              \
+                                                                                           \
+protected:                                                                                 \
+	/* This function inherits the AUTORTFM_DISABLE-edness of the containing class. */      \
+	/* If that class is not AUTORTFM_DISABLE-ed, the compiler will reject this call to */  \
+	/* Super::CheckSuperClass(), enforcing that all VCells are AUTORTFM_DISABLE-ed. */     \
+	auto CheckSuperClass()                                                                 \
+	{                                                                                      \
+		auto SuperThis = VCPPCLASSINFO_PORTABLE_MSC_SUPER::CheckSuperClass();              \
+		static_assert(std::is_same_v<decltype(SuperThis), SuperClass*>,                    \
+			"Declared super-class " #SuperClass " does not match actual super-class.");    \
+		return this;                                                                       \
+	}                                                                                      \
+                                                                                           \
+	API void VisitInheritedAndNonInheritedReferences(::Verse::FAbstractVisitor& Visitor);  \
+	API void VisitInheritedAndNonInheritedReferences(::Verse::FMarkStackVisitor& Visitor); \
+                                                                                           \
+public:                                                                                    \
+	using Super = SuperClass;                                                              \
 	API static ::Verse::VCppClassInfo StaticCppClassInfo;
 
 #define DEFINE_BASE_OR_DERIVED_VCPPCLASSINFO(CellType, SuperClassInfoPtr)                                                                                                                                                                                                               \
@@ -172,7 +175,7 @@ public:                                                                         
 	}
 
 // C++ information; this is where the "vtable" goes.
-struct VCppClassInfo
+struct AUTORTFM_DISABLE VCppClassInfo
 {
 	const TCHAR* Name;
 	VCppClassInfo* SuperClass;
@@ -195,7 +198,7 @@ struct VCppClassInfo
 	bool SerializeIdentity;
 	bool InstancedCell;
 
-	bool IsA(const VCppClassInfo* Other) const
+	AUTORTFM_ENABLE bool IsA(const VCppClassInfo* Other) const
 	{
 		for (const VCppClassInfo* Current = this; Current; Current = Current->SuperClass)
 		{
@@ -217,10 +220,10 @@ struct VCppClassInfo
 		VisitReferencesImpl(This, Visitor);
 	}
 
-	COREUOBJECT_API FString DebugName() const;
+	AUTORTFM_ENABLE COREUOBJECT_API FString DebugName() const;
 };
 
-struct VCppClassInfoRegister
+struct AUTORTFM_DISABLE VCppClassInfoRegister
 {
 	VCppClassInfo* CppClassInfo;
 	VCppClassInfoRegister* Next;
@@ -229,7 +232,7 @@ struct VCppClassInfoRegister
 	COREUOBJECT_API ~VCppClassInfoRegister();
 };
 
-struct VCppClassInfoRegistry
+struct AUTORTFM_DISABLE VCppClassInfoRegistry
 {
 	COREUOBJECT_API static VCppClassInfo* GetCppClassInfo(FStringView Name);
 };

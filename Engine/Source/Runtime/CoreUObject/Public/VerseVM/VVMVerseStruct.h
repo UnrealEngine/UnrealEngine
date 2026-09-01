@@ -130,7 +130,7 @@ public:
 	UE::GC::FSchemaOwner ReferenceSchema;
 
 	COREUOBJECT_API void ResetUHTNative();
-	void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
+	AUTORTFM_DISABLE void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
 
 	static COREUOBJECT_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	COREUOBJECT_API void AssembleReferenceTokenStream(bool bForce = false);

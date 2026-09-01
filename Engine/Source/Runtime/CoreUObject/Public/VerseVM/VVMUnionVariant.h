@@ -15,7 +15,7 @@ namespace Verse
 {
 enum class EValueStringFormat;
 
-struct VUnionVariant : VHeapValue
+struct AUTORTFM_DISABLE VUnionVariant : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -23,20 +23,20 @@ struct VUnionVariant : VHeapValue
 	VUnionVariantTag* GetTag() const { return Tag.Get(); }
 	VValue GetPayload() const { return Payload.Get().Follow(); }
 
-	AUTORTFM_DISABLE static VUnionVariant& New(FAllocationContext Context, VUnionVariantTag* InTag, VValue InPayload)
+	static VUnionVariant& New(FAllocationContext Context, VUnionVariantTag* InTag, VValue InPayload)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VUnionVariant))) VUnionVariant(Context, InTag, InPayload);
 	}
 
-	AUTORTFM_DISABLE COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	COREUOBJECT_API uint32 GetTypeHashImpl();
-	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VUnionVariant*& This, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	static void SerializeLayout(FAllocationContext Context, VUnionVariant*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	AUTORTFM_DISABLE VUnionVariant(FAllocationContext Context, VUnionVariantTag* InTag, VValue InPayload)
+	VUnionVariant(FAllocationContext Context, VUnionVariantTag* InTag, VValue InPayload)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Tag(Context, InTag)
 		, Payload(Context, InPayload)

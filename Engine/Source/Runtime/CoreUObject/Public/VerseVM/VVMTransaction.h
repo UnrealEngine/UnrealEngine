@@ -22,7 +22,7 @@
 namespace Verse
 {
 template <typename T>
-struct FWriteLog
+struct AUTORTFM_DISABLE FWriteLog
 {
 	FWriteLog(const FWriteLog&) = delete;
 
@@ -210,7 +210,7 @@ private:
 	uint32 LogCapacity = InitialCapacity;
 };
 
-struct FTrailLogEntry
+struct AUTORTFM_DISABLE FTrailLogEntry
 {
 	enum class EType : uint8
 	{

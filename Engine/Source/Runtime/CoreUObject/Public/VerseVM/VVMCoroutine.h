@@ -274,7 +274,8 @@ public:
 	{
 		if (_Task)
 		{
-			_Task->AddRef(Verse::FAccessContextPromise{});
+			AutoRTFM::Open([this] { _Task->AddRef(Verse::FAccessContextPromise{}); });
+			AutoRTFM::OnAbort([Task = _Task.Get()] { Task->ReleaseRef(); });
 		}
 	}
 
@@ -282,7 +283,7 @@ public:
 	{
 		if (_Task)
 		{
-			_Task->ReleaseRef();
+			AutoRTFM::OnCommit([Task = _Task.Get()] { Task->ReleaseRef(); });
 		}
 	}
 

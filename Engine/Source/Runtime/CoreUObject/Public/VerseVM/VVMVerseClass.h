@@ -352,7 +352,7 @@ public:
 	// The VShape representing this class's layout. This is a placeholder before linking.
 	Verse::VRestValue Shape{0};
 
-	void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
+	AUTORTFM_DISABLE void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
 
 	AUTORTFM_DISABLE static Verse::VClass* GetVerseClass(Verse::FAllocationContext Context, UClass* Class);
 

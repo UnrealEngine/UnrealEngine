@@ -11,7 +11,7 @@ namespace Verse
 
 struct FTrail;
 
-struct VPlaceholder : public VCell
+struct AUTORTFM_DISABLE VPlaceholder : public VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -25,15 +25,15 @@ struct VPlaceholder : public VCell
 
 	TWriteBarrier<VValue> Value;
 
-	AUTORTFM_DISABLE static VPlaceholder& New(FAllocationContext Context, uint16 SplitDepth)
+	static VPlaceholder& New(FAllocationContext Context, uint16 SplitDepth)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VPlaceholder))) VPlaceholder(Context, SplitDepth);
 	}
 
 	uint16 SplitDepth() const { return Misc2And3; }
-	bool HasSuspension() const { return Mode() == EMode::HasSuspension; }
-	bool HasValue() const { return Mode() == EMode::HasValue; }
-	bool HasParent() const { return Mode() == EMode::HasParent; }
+	AUTORTFM_ENABLE bool HasSuspension() const { return Mode() == EMode::HasSuspension; }
+	AUTORTFM_ENABLE bool HasValue() const { return Mode() == EMode::HasValue; }
+	AUTORTFM_ENABLE bool HasParent() const { return Mode() == EMode::HasParent; }
 
 	VSuspension* GetSuspension() const
 	{
@@ -48,19 +48,19 @@ struct VPlaceholder : public VCell
 		}
 	}
 
-	VValue GetValue() const
+	AUTORTFM_ENABLE VValue GetValue() const
 	{
 		checkSlow(HasValue());
 		return Value.Get();
 	}
 
-	VPlaceholder* GetParent() const
+	AUTORTFM_ENABLE VPlaceholder* GetParent() const
 	{
 		checkSlow(HasParent());
 		return &Value.Get().AsPlaceholder();
 	}
 
-	AUTORTFM_DISABLE void Unify(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
+	void Unify(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
 	{
 		checkSlow(HasSuspension() && Other.HasSuspension());
 		if (this == &Other)
@@ -93,7 +93,7 @@ struct VPlaceholder : public VCell
 		return Result;
 	}
 
-	AUTORTFM_DISABLE VSuspension* SetValueTrailed(FAllocationContext Context, FTrail& Trail, VValue InValue)
+	VSuspension* SetValueTrailed(FAllocationContext Context, FTrail& Trail, VValue InValue)
 	{
 		checkSlow(!InValue.IsPlaceholder());
 		VSuspension* Result = GetSuspension();
@@ -102,7 +102,7 @@ struct VPlaceholder : public VCell
 		return Result;
 	}
 
-	COREUOBJECT_API VValue Follow();
+	AUTORTFM_ENABLE COREUOBJECT_API VValue Follow();
 
 	// TODO: For perf, think through if FIFO or LIFO will be faster.
 	void EnqueueSuspension(FAccessContext Context, VSuspension& Suspension)
@@ -122,17 +122,17 @@ private:
 		Value.Set(Context, VValue::Placeholder(Other));
 	}
 
-	AUTORTFM_DISABLE void SetParentTrailed(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
+	void SetParentTrailed(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
 	{
 		SetModeTrailed(Context, Trail, EMode::HasParent);
 		Value.SetTrailed(Context, Trail, VValue::Placeholder(Other));
 	}
 
-	EMode& Mode() const { return *BitCast<EMode*>(&Misc3); }
+	AUTORTFM_ENABLE EMode& Mode() const { return *BitCast<EMode*>(&Misc3); }
 
-	AUTORTFM_DISABLE void SetModeTrailed(FAllocationContext Context, FTrail& Trail, EMode InMode);
+	void SetModeTrailed(FAllocationContext Context, FTrail& Trail, EMode InMode);
 
-	AUTORTFM_DISABLE VPlaceholder(FAllocationContext Context, uint16 InputSplitDepth)
+	VPlaceholder(FAllocationContext Context, uint16 InputSplitDepth)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
 		checkSlow(SplitDepth() == InputSplitDepth);

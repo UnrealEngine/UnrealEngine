@@ -15,7 +15,7 @@
 namespace Verse
 {
 
-struct VTaskGroup : VCell
+struct AUTORTFM_DISABLE VTaskGroup : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -34,19 +34,19 @@ struct VTaskGroup : VCell
 	AUTORTFM_OPEN COREUOBJECT_API int64 GetNumActive() const;
 
 	/** If the passed-in VTask is top-level, adds it to the task group and returns true; returns false otherwise. */
-	AUTORTFM_DISABLE COREUOBJECT_API bool AddTask(FAllocationContext, VTask& Task);
+	COREUOBJECT_API bool AddTask(FAllocationContext, VTask& Task);
 
 	/** Removes a VTask from the group. Does not terminate or otherwise affect the task itself. Returns true if the VTask was contained in the group. */
-	AUTORTFM_DISABLE COREUOBJECT_API bool RemoveTask(FAllocationContext, VTask& Task);
+	COREUOBJECT_API bool RemoveTask(FAllocationContext, VTask& Task);
 
 	/** If the passed-in VTask is top-level, adds it to the task group (transactionally) and returns true; returns false otherwise. */
-	/*AUTORTFM_DISABLE*/ COREUOBJECT_API bool AddTaskTransactionally(FAllocationContext, VTask& Task);
+	COREUOBJECT_API bool AddTaskTransactionally(FAllocationContext, VTask& Task);
 
 	/** Removes a VTask from the group. Supports rollback. Does not terminate or otherwise affect the task itself. Returns true if the VTask was contained in the group. */
-	/*AUTORTFM_DISABLE*/ COREUOBJECT_API bool RemoveTaskTransactionally(FAllocationContext, VTask& Task);
+	COREUOBJECT_API bool RemoveTaskTransactionally(FAllocationContext, VTask& Task);
 
 	/** Terminates every VTask in the group. This is not safe to do when VTasks are running; only terminate at the top level, or during unwinding. */
-	AUTORTFM_DISABLE COREUOBJECT_API void TerminateAll(FAllocationContext Context);
+	COREUOBJECT_API void TerminateAll(FAllocationContext Context);
 
 private:
 	AUTORTFM_OPEN VTaskGroup(FAllocationContext Context)
@@ -54,9 +54,9 @@ private:
 	{
 	}
 
-	AUTORTFM_DISABLE VTask* GetAnyTask();
+	VTask* GetAnyTask();
 
-	AUTORTFM_DISABLE void ConductCensusImpl();
+	void ConductCensusImpl();
 
 	TWeakBarrierSet<VTask> ActiveTasks;
 };

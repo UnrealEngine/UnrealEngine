@@ -40,7 +40,7 @@ static void Wait(UE::FConditionVariable& ConditionVariable, UE::FMutex& Mutex)
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-struct VSocketDebugger final : VCell
+struct AUTORTFM_DISABLE VSocketDebugger final : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(, VCell);
 	static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;

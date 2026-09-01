@@ -4,7 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "Async/TransactionallySafeMutex.h"
+#include "Async/Mutex.h"
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "VVMCell.h"
@@ -19,7 +19,7 @@ struct FStrongCellRegistry : FGlobalHeapRoot
 	COREUOBJECT_API ~FStrongCellRegistry();
 
 	// Adds a VCell reference to the set and returns reference count for the VCell after adding
-	uint32 Add(FAccessContext Context, VCell* Cell)
+	AUTORTFM_DISABLE uint32 Add(FAccessContext Context, VCell* Cell)
 	{
 		V_DIE_UNLESS(Cell);
 
@@ -36,7 +36,7 @@ struct FStrongCellRegistry : FGlobalHeapRoot
 	}
 
 	// Removes a VCell reference from the set and returns reference count for the VCell after removing
-	uint32 Remove(VCell* Cell)
+	AUTORTFM_DISABLE uint32 Remove(VCell* Cell)
 	{
 		// We are the mutator thread so we can read the map without locking
 		FSetElementId ExistingId = Registry.FindId(Cell);
@@ -58,10 +58,10 @@ private:
 	template <class VisitorType>
 	void VisitImpl(VisitorType& Visitor);
 
-	COREUOBJECT_API void AddInternal(FAccessContext Context, VCell* Cell);
-	COREUOBJECT_API void RemoveInternal(FSetElementId Id);
+	AUTORTFM_DISABLE COREUOBJECT_API void AddInternal(FAccessContext Context, VCell* Cell);
+	AUTORTFM_DISABLE COREUOBJECT_API void RemoveInternal(FSetElementId Id);
 
-	UE::FTransactionallySafeMutex Mutex;
+	UE::FMutex Mutex;
 	TMap<VCell*, uint32> Registry;
 };
 

@@ -257,7 +257,7 @@ struct VValue
 
 	uint64 GetEncodedBits() const { return EncodedBits; }
 
-	void EnqueueSuspension(FAccessContext Context, VSuspension& Suspension);
+	AUTORTFM_DISABLE void EnqueueSuspension(FAccessContext Context, VSuspension& Suspension);
 
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
