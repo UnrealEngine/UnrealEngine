@@ -924,13 +924,14 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 
 	{
 		FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
+		auto BinUpdateRW = SceneData->PrimitivesNeedingBinUpdate.GetWriteView();
 		for (FPersistentPrimitiveIndex ScenePrimitiveId : SceneData->CompletedStaticMeshUpdates)
 		{
 			// Skip ids that were freed since the mark was made, and primitives being deleted this update
 			// An ID reallocated in an *earlier* update costs the new occupant one redundant rebuild.
 			if (ScenePrimitiveData.IsValidIndex(ScenePrimitiveId) && !ScenePrimitiveData.DirtyState.IsDeleted(ScenePrimitiveId))
 			{
-				SceneData->PrimitivesNeedingBinUpdate.MarkDirty(ScenePrimitiveId);
+				BinUpdateRW.MarkDirty(ScenePrimitiveId);
 			}
 		}
 		SceneData->CompletedStaticMeshUpdates.Reset();

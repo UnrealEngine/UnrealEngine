@@ -426,10 +426,25 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateVirtualShadowMapId(int32 NextVir
 
 void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementation::AddPrimitive(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
 {
-	// Protect against invalid IDs. Ideally the caller should validate, but because of API limitations that is not super easy.
-	if (CacheManager.Scene.PrimitiveData.IsValidIndex(PersistentPrimitiveIndex))
+	AddPrimitives(MakeArrayView(&PersistentPrimitiveIndex, 1));
+}
+
+void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementation::AddPrimitives(TConstArrayView<FPersistentPrimitiveIndex> PersistentPrimitiveIndices)
+{
+	if (PersistentPrimitiveIndices.IsEmpty())
 	{
-		CacheManager.RequestInvalidation(PersistentPrimitiveIndex);
+		return;
+	}
+	// These requests arrive during the render phase; the write view synchronizes once for the whole batch
+	// (against e.g. the previous update's EndUpdate dirty-state reset).
+	auto InvalidationsRW = CacheManager.ExplicitInvalidateRequest.GetWriteView();
+	for (FPersistentPrimitiveIndex PersistentPrimitiveIndex : PersistentPrimitiveIndices)
+	{
+		// Protect against invalid IDs. Ideally the caller should validate, but because of API limitations that is not super easy.
+		if (CacheManager.Scene.PrimitiveData.IsValidIndex(PersistentPrimitiveIndex))
+		{
+			InvalidationsRW.MarkDirty(PersistentPrimitiveIndex);
+		}
 	}
 }
 

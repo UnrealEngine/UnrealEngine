@@ -1827,7 +1827,10 @@ void FGPUScene::AddPrimitiveToUpdate(FPersistentPrimitiveIndex PersistentPrimiti
 
 	if (PersistentPrimitiveIndex.IsValid())
 	{
-		Scene.PrimitiveData.GPUSceneDirty.MarkDirty(PersistentPrimitiveIndex);
+		// Note: public entry point called from arbitrary points in the frame. Thus we must sync for each access, which is somewhat inefficient since it will always
+		// perform a lookup and sync (though not terribly because we track the sync-state).
+		auto GPUSceneDirtyRW = Scene.PrimitiveData.GPUSceneDirty.GetWriteView();
+		GPUSceneDirtyRW.MarkDirty(PersistentPrimitiveIndex);
 	}
 }
 
@@ -2378,6 +2381,7 @@ void FGPUScene::AllocateGPUSceneInstances()
 
 	auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetWriteView();
 	auto InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
+	auto GPUSceneDirtyRW = Scene.PrimitiveData.GPUSceneDirty.GetWriteView();
 
 	for (FPersistentPrimitiveIndex Id : Scene.PrimitiveData.GetIdView(Filter))
 	{
@@ -2407,7 +2411,7 @@ void FGPUScene::AllocateGPUSceneInstances()
 			}
 
 		// Mark for upload
-		Scene.PrimitiveData.GPUSceneDirty.MarkDirty(Id);
+		GPUSceneDirtyRW.MarkDirty(Id);
 
 		check(InstanceDataAllocation.bInstanceDataIsGPUOnly == Scene.GetPrimitiveSceneInfo(Id)->Proxy->IsInstanceDataGPUOnly());
 	}

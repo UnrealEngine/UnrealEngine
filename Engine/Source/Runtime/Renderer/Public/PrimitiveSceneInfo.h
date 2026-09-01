@@ -173,7 +173,10 @@ public:
 	/** Removes the primitive from the scene. The static mesh draw state is released by FStaticMeshSceneExtension's mark-driven passes. */
 	void RemoveFromScene();
 
-	/** Sets a flag to update the primitive's static meshes before it is next rendered. */
+	/** 
+	 * Request update of static meshes during the next scene update. 
+	 * Note: Not for internal use. Prefer batched access of Scene.PrimitiveData.PrimitivesNeedingStaticMeshUpdate through a write view.
+	 */
 	void RequestStaticMeshUpdate();
 
 	/** Sets a flag to update the primitive's uniform buffer before it is next rendered. */
@@ -185,15 +188,11 @@ public:
 	 */
 	RENDERER_API TConstArrayView<int32> GetDistanceFieldInstanceIndices() const;
 
-	/** Adds a request to update GPU scene representation. */
+	/** 
+	 * Adds a request to update GPU scene representation. 
+	 * Note: Not for internal use. Prefer batched access of Scene.PrimitiveData.GPUSceneDirty through a write view.
+	 */
 	RENDERER_API bool RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDirtyState = EPrimitiveDirtyState::ChangedAll);
-
-	/** Marks the primitive UB as needing updated and requests a GPU scene update */
-	void MarkGPUStateDirty(EPrimitiveDirtyState PrimitiveDirtyState = EPrimitiveDirtyState::ChangedAll)
-	{
-		RequestUniformBufferUpdate();
-		RequestGPUSceneUpdate(PrimitiveDirtyState);
-	}
 
 	/** Size this class uses in bytes */
 	uint32 GetMemoryFootprint();

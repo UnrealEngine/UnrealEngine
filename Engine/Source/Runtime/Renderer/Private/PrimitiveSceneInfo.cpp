@@ -855,7 +855,7 @@ static void OnLightmapVirtualTextureDestroyed(const FVirtualTextureProducerHandl
 	// Update the main uniform buffer
 	PrimitiveSceneInfo->UpdateStaticLightingBuffer();
 
-	// Also need to update lightmap data inside GPUScene, if that's enabled
+	// Also need to update lightmap data inside GPUScene
 	PrimitiveSceneInfo->Scene->GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedStaticLighting);
 }
 
@@ -1050,10 +1050,12 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
 
 void FPrimitiveSceneInfo::RequestStaticMeshUpdate()
 {
-	// Set a flag which causes InitViews to update the static meshes the next time the primitive is visible.
-	if (IsIndexValid()) // PackedIndex
+	if (PersistentIndex.IsValid())
 	{
-		Scene->PrimitiveData.PrimitivesNeedingStaticMeshUpdate.MarkDirty(GetPersistentIndex());
+		// Note: public entry point called from arbitrary points in the frame. Thus we must sync for each access, which is somewhat inefficient since it will always
+		// perform a lookup and sync (though not terribly because we track the sync-state).
+		auto NeedsUpdateRW = Scene->PrimitiveData.PrimitivesNeedingStaticMeshUpdate.GetWriteView();
+		NeedsUpdateRW.MarkDirty(PersistentIndex);
 	}
 }
 

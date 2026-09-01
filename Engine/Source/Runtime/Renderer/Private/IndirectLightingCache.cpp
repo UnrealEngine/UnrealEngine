@@ -544,9 +544,17 @@ void FIndirectLightingCache::FinalizeUpdateInternal_RenderThread(FRHICommandList
 			UpdateTransitionsOverTime(TransitionsOverTimeToUpdate, Renderer.ViewFamily.Time.GetDeltaWorldTimeSeconds());
 		}
 
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitivesToUpdateStaticMeshes.Num(); ++PrimitiveIndex)
+		if (!PrimitivesToUpdateStaticMeshes.IsEmpty())
 		{
-			PrimitivesToUpdateStaticMeshes[PrimitiveIndex]->RequestStaticMeshUpdate();
+			// Mid-render marks: the write view synchronizes once for the whole batch.
+			auto NeedsUpdateRW = Scene->PrimitiveData.PrimitivesNeedingStaticMeshUpdate.GetWriteView();
+			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitivesToUpdateStaticMeshes)
+			{
+				if (PrimitiveSceneInfo->IsIndexValid())
+				{
+					NeedsUpdateRW.MarkDirty(PrimitiveSceneInfo->GetPersistentIndex());
+				}
+			}
 		}
 	}	
 

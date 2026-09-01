@@ -124,16 +124,19 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 	FScene& Scene = Extension->Scene;
 
 	// Primitives added this update are picked up by ProcessPendingOperations via the added-ids filter.
+	// The write views must close before ProcessPendingOperations, which reads both pending arrays.
 	{
 		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 		const auto Registrations = Extension->Registrations.GetReadView();
+		auto PendingUpdateRW = Extension->PendingUpdatePrimitives.GetWriteView();
+		auto PendingRemoveRW = Extension->PendingRemovePrimitives.GetWriteView();
 
 		for (const auto& Item : ChangeSet.PrimitiveUpdates.GetRangeView<FUpdateDistanceFieldSceneData>())
 		{
 			const FPersistentPrimitiveIndex PersistentIndex = Item.SceneInfo->GetPersistentIndex();
 			if (Registrations.Contains(PersistentIndex) && !Registrations[PersistentIndex].InstanceIndices.IsEmpty())
 			{
-				Extension->PendingUpdatePrimitives.MarkDirty(PersistentIndex);
+				PendingUpdateRW.MarkDirty(PersistentIndex);
 			}
 		}
 
@@ -156,11 +159,11 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 
 			if (bWanted && !bRegistered)
 			{
-				Extension->PendingUpdatePrimitives.MarkDirty(PersistentIndex);
+				PendingUpdateRW.MarkDirty(PersistentIndex);
 			}
 			else if (!bWanted && bRegistered)
 			{
-				Extension->PendingRemovePrimitives.MarkDirty(PersistentIndex);
+				PendingRemoveRW.MarkDirty(PersistentIndex);
 			}
 		}
 
@@ -198,11 +201,11 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 
 			if (bRegistered)
 			{
-				Extension->PendingRemovePrimitives.MarkDirty(PersistentIndex);
+				PendingRemoveRW.MarkDirty(PersistentIndex);
 			}
 			if (bWanted)
 			{
-				Extension->PendingUpdatePrimitives.MarkDirty(PersistentIndex);
+				PendingUpdateRW.MarkDirty(PersistentIndex);
 			}
 		}
 	}

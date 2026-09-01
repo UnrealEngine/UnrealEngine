@@ -651,6 +651,8 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 
 			if (bPlatformNeedsStaticMeshUpdate)
 			{
+				auto NeedsUpdateRW = Scene.PrimitiveData.PrimitivesNeedingStaticMeshUpdate.GetWriteView();
+
 				// Mark all primitives as needing an update, that are affected by a capture that was updated.
 				for (FPrimitiveSceneInfo* Primitive : Scene.PrimitiveData.SceneInfos.GetReadView())
 				{
@@ -678,7 +680,7 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 
 					if (bNeedsUpdate)
 					{
-						Primitive->RequestStaticMeshUpdate();
+						NeedsUpdateRW.MarkDirty(PersistentIndex);
 					}
 				}
 			}
@@ -698,10 +700,7 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 			{
 				// Mark all primitives as needing an update
 				// Note: Only visible primitives will actually update their reflection proxy
-				for (FPrimitiveSceneInfo* Primitive : Scene.PrimitiveData.SceneInfos.GetReadView())
-				{
-					Primitive->RequestStaticMeshUpdate();
-				}
+				Scene.PrimitiveData.PrimitivesNeedingStaticMeshUpdate.MarkAllDirty();
 			}
 			ReflectionSceneData.bSkylightHasChanged = false;
 		}

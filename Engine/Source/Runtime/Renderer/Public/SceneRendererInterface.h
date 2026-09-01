@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "PersistentPrimitiveIndex.h"
 #include "ShaderParameterStructDeclaration.h"
 #include "RenderGraphFwd.h"
 
@@ -36,6 +38,11 @@ public:
 	 * Should be called from the render thread.
 	 */
 	virtual void AddPrimitive(FPersistentPrimitiveIndex PersistentPrimitiveIndex) = 0;
+
+	/**
+	 * Bulk form of AddPrimitive.
+	 */
+	virtual void AddPrimitives(TConstArrayView<FPersistentPrimitiveIndex> PersistentPrimitiveIndices) = 0;
 
 	/**
 	 * Add a range of instances for invalidation. 

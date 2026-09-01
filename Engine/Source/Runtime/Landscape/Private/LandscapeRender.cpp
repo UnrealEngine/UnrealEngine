@@ -1109,10 +1109,7 @@ void FLandscapeRenderSystem::PerformShadowInvalidations(UE::Renderer::Private::I
 	checkf(IsInRenderingThread(), TEXT("Using IShadowInvalidatingInstances is only allowed from the rendering thread!"));
 	if (TArray<FPersistentPrimitiveIndex>* PrimitivesToInvalidateForShadows = ShadowInvalidationRequests.Find(&InShadowInvalidatingInstances))
 	{
-		for (FPersistentPrimitiveIndex PrimitiveIndex : *PrimitivesToInvalidateForShadows)
-		{
-			InShadowInvalidatingInstances.AddPrimitive(PrimitiveIndex);
-		}
+		InShadowInvalidatingInstances.AddPrimitives(*PrimitivesToInvalidateForShadows);
 		ShadowInvalidationRequests.Remove(&InShadowInvalidatingInstances);
 	}
 }

@@ -62,6 +62,7 @@ void FLevelCommandSceneExtension::ProcessLevelCommands(EOp OpToProcess)
 	auto PrimitiveFlagsCompactRW = Scene.PrimitiveData.PrimitiveFlagsCompact.GetWriteView();
 	auto OcclusionFlagsRW = Scene.PrimitiveData.OcclusionFlags.GetWriteView();
 	auto PrimitiveSceneProxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
+	auto GPUSceneDirtyRW = Scene.PrimitiveData.GPUSceneDirty.GetWriteView();
 
 	for (const FLevelCommand& Command : LevelCommands)
 	{
@@ -96,7 +97,7 @@ void FLevelCommandSceneExtension::ProcessLevelCommands(EOp OpToProcess)
 						}
 						FlushCachedShadowMaps(PrimitiveSceneInfo);
 
-						Scene.GPUScene.AddPrimitiveToUpdate(Id);
+						GPUSceneDirtyRW.MarkDirty(Id);
 					}
 				}
 			}

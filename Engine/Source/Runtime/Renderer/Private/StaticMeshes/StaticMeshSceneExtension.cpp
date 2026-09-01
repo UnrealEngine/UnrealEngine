@@ -928,13 +928,14 @@ void FStaticMeshSceneExtension::UpdateStaticMeshes(TArrayView<FPrimitiveSceneInf
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FStaticMeshSceneExtension_UpdateStaticMeshes);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshSceneExtension_UpdateStaticMeshes);
 
+	auto NeedsUpdateRW = Scene.PrimitiveData.PrimitivesNeedingStaticMeshUpdate.GetWriteView();
 	for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
 	{
 		FPersistentPrimitiveIndex ScenePrimitiveId  = SceneInfo->GetPersistentIndex();
 		if (ScenePrimitiveId.IsValid())
 		{
 			// The next scene update's re-cache pass releases and rebuilds the stale draw state.
-			Scene.PrimitiveData.PrimitivesNeedingStaticMeshUpdate.MarkDirty(ScenePrimitiveId);
+			NeedsUpdateRW.MarkDirty(ScenePrimitiveId);
 		}
 	}
 }

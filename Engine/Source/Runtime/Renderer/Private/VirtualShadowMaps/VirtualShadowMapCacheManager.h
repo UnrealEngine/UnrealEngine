@@ -386,6 +386,7 @@ private:
 	public:
 		FShadowInvalidatingInstancesImplementation(FVirtualShadowMapArrayCacheManager &InCacheManager) : CacheManager(InCacheManager) {}
 		virtual void AddPrimitive(FPersistentPrimitiveIndex PersistentPrimitiveIndex) override;
+		virtual void AddPrimitives(TConstArrayView<FPersistentPrimitiveIndex> PersistentPrimitiveIndices) override;
 		virtual void AddInstanceRange(FPersistentPrimitiveIndex PersistentPrimitiveIndex, uint32 InstanceSceneDataOffset, uint32 NumInstanceSceneDataEntries) override;
 
 		FVirtualShadowMapArrayCacheManager &CacheManager;

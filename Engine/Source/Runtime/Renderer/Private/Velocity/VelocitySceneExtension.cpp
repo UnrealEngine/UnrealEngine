@@ -30,6 +30,8 @@ void FVelocitySceneExtension::StartFrame()
 
 	const bool bTrimOld = InternalFrameIndex % 100 == 0;
 
+	auto GPUSceneDirtyRW = Scene.PrimitiveData.GPUSceneDirty.GetWriteView();
+
 	for (TMap<FPrimitiveComponentId, FComponentVelocityData>::TIterator It(ComponentData); It; ++It)
 	{
 		FComponentVelocityData& VelocityData = It.Value();
@@ -39,14 +41,18 @@ void FVelocitySceneExtension::StartFrame()
 		if ((InternalFrameIndex - VelocityData.LastFrameUpdated == 1) && VelocityData.PrimitiveSceneInfo)
 		{
 			// Force an update of the primitive data on the frame after the primitive moved, since it contains PreviousLocalToWorld
-			VelocityData.PrimitiveSceneInfo->MarkGPUStateDirty(EPrimitiveDirtyState::ChangedTransform);
+			if (VelocityData.PrimitiveSceneInfo->IsIndexValid())
+			{
+				Scene.PrimitivesNeedingUniformBufferUpdate[VelocityData.PrimitiveSceneInfo->GetIndex()] = true;
+				GPUSceneDirtyRW.MarkDirty(VelocityData.PrimitiveSceneInfo->GetPersistentIndex());
+			}
 		}
 
 		if (bTrimOld && (InternalFrameIndex - VelocityData.LastFrameUsed) > 10)
 		{
-			if (VelocityData.PrimitiveSceneInfo)
+			if (VelocityData.PrimitiveSceneInfo && VelocityData.PrimitiveSceneInfo->IsIndexValid())
 			{
-				Scene.GPUScene.AddPrimitiveToUpdate(VelocityData.PrimitiveSceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedOther);
+				GPUSceneDirtyRW.MarkDirty(VelocityData.PrimitiveSceneInfo->GetPersistentIndex());
 			}
 
 			It.RemoveCurrent();

@@ -301,21 +301,25 @@ public:
 
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override
 	{
-		auto& PrimitiveData = Extension.Scene.PrimitiveData;
-		auto PrimitiveSceneProxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
-		for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
+		// Scoped so the write view closes before AddPendingFlushTask, which declares a read on FlushRequests.
 		{
-			FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[Id];
-			if (Proxy->WritesVirtualTexture())
+			auto& PrimitiveData = Extension.Scene.PrimitiveData;
+			auto PrimitiveSceneProxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+			auto FlushRequestsRW = Data.FlushRequests.GetWriteView();
+			for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 			{
-				Data.FlushRequests.MarkDirty(Id);
-
-				for (int32 RuntimeVirtualTextureId : Proxy->GetRuntimeVirtualTextureIds())
+				FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[Id];
+				if (Proxy->WritesVirtualTexture())
 				{
-					FScenePrimitiveBitArray& Entry = Data.RuntimeVirtualTextureMap.FindOrAdd(RuntimeVirtualTextureId);
-					Entry.PadToId(Id);
-					ensure(Entry[Id] == false);
-					Entry[Id] = true;
+					FlushRequestsRW.MarkDirty(Id);
+
+					for (int32 RuntimeVirtualTextureId : Proxy->GetRuntimeVirtualTextureIds())
+					{
+						FScenePrimitiveBitArray& Entry = Data.RuntimeVirtualTextureMap.FindOrAdd(RuntimeVirtualTextureId);
+						Entry.PadToId(Id);
+						ensure(Entry[Id] == false);
+						Entry[Id] = true;
+					}
 				}
 			}
 		}

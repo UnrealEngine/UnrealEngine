@@ -1214,15 +1214,29 @@ public:
 	,	DataManager(InDataManager) {}
 
 
+	/**
+	 * Marking dirty is a write on this array's resource and follows the same rules as the per-element data
+	 * accessors (Set/GetWriteReference): not synchronized, but validated (when checks are enabled) - in a task
+	 * it must be covered by a declared Write, and on the root context it is render-thread only and must not
+	 * race outstanding tasks (in particular the EndUpdate task that retires the dirty state). To synchronize,
+	 * take a write view (preferred, one scope per marking loop) or perform an explicit Wait.
+	 */
 	void MarkDirty(typename FDataManager::FId Id)
 	{
-		DataManager.MarkDirty(GetRegistrationId(), Id);
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		FBaseAccessContext::FWriteScope Scope(DataManager.ResolveAccessContext(), GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
+#endif
+		MarkDirtyInternal(Id);
 	}
 
-	/** Marks every allocated ID dirty, for the cases where a global input invalidates all elements at once. */
+	/** 
+	 * Marks every allocated ID dirty, for the cases where a global input invalidates all elements at once 
+	 * Being a bulk-operation it automatically syncs if performed on the render thread.
+	 */
 	void MarkAllDirty()
 	{
-		DataManager.MarkAllDirty(GetRegistrationId());
+		FBaseAccessContext::FWriteScope Scope(DataManager.ResolveAccessContext(), GetResourceId());
+		MarkAllDirtyInternal();
 	}
 
 	bool IsDirty(FDataManager::FId Id) const
@@ -1268,6 +1282,18 @@ public:
 
 	FDataManager& DataManager;
 	bool bEnableCopyOnWrite = false;
+
+protected:
+	/** Raw mark for callers already inside an access scope (write views, scoped per-element accessors). */
+	void MarkDirtyInternal(typename FDataManager::FId Id)
+	{
+		DataManager.MarkDirty(GetRegistrationId(), Id);
+	}
+
+	void MarkAllDirtyInternal()
+	{
+		DataManager.MarkAllDirty(GetRegistrationId());
+	}
 };
 
 enum class EMapping
@@ -1313,6 +1339,14 @@ public:
 	 * For Sparse arrays this also default-constructs the element if absent (get-or-add semantics).
 	 */
 	SCENE_DATA_FORCEINLINE FData& operator[](FId Id) { return Array.GetWriteReferenceInternal(Id, ProcessingStage); }
+
+	/**
+	 * Marks an element dirty without writing it.
+	 */
+	SCENE_DATA_FORCEINLINE void MarkDirty(FId Id)
+	{
+		Array.MarkDirtyInternal(Id);
+	}
 
 	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidMask() const { return Array.GetValidMask(); }
 
@@ -1975,10 +2009,16 @@ protected:
 		}
 
 		Live.MarkConstructedIfNeeded(Index);        // no-op for dense; lazy default-construct + valid-flag for sparse
-		MarkDirty(Id);
+		MarkDirtyInternal(Id);
 		return Elem;
 	}
 
+	/** Raw mark for callers already inside an access scope; keeps the constructed-element contract of MarkDirty. */
+	SCENE_DATA_FORCEINLINE void MarkDirtyInternal(FId Id)
+	{
+		checkf(Contains(Id), TEXT("Marking %s dirty at an Id that holds no constructed element."), this->GetDataTypeName());
+		TBaseDataArray<ManagerType>::MarkDirtyInternal(Id);
+	}
 
 	/** */
 	SCENE_DATA_FORCEINLINE void CopyOnWrite(int32 Index, DataType&& Elem)
@@ -2054,6 +2094,7 @@ template <typename ManagerType>
 struct TDataArray<void, EMapping::DirtyFlag, ManagerType> : public TBaseDataArray<ManagerType>
 {
 	static constexpr EMapping SceneDataMapping = EMapping::DirtyFlag;
+	using FId = typename ManagerType::FId;
 	using TBaseDataArray<ManagerType>::MarkDirty;
 	using TBaseDataArray<ManagerType>::MarkAllDirty;
 
@@ -2061,6 +2102,37 @@ struct TDataArray<void, EMapping::DirtyFlag, ManagerType> : public TBaseDataArra
 	explicit TDataArray(ManagerType& InDataManager, const TCHAR* InDataTypeName = TEXT("DirtyFlag"))
 		: TBaseDataArray<ManagerType>(InDataManager, InDataTypeName)
 	{}
+
+	/**
+	 * Write view for bulk marking: one write scope (and one root synchronization) for a whole marking loop,
+	 * instead of a scope per MarkDirty call. Same access rules as data write views.
+	 */
+	class FWriteView : public FBaseAccessContext::FWriteScope
+	{
+	public:
+		SCENE_DATA_FORCEINLINE explicit FWriteView(TDataArray& InArray, typename ManagerType::FAccessContext& InAccessContext)
+			: FBaseAccessContext::FWriteScope(InAccessContext, InArray.GetResourceId())
+			, Array(InArray)
+		{
+		}
+
+		/** */
+		SCENE_DATA_FORCEINLINE void MarkDirty(FId Id)
+		{
+			Array.MarkDirtyInternal(Id);
+		}
+		SCENE_DATA_FORCEINLINE void MarkAllDirty() { Array.MarkAllDirtyInternal(); }
+		SCENE_DATA_FORCEINLINE bool IsValidId(FId Id) const { return Array.IsValidId(Id); }
+		SCENE_DATA_FORCEINLINE bool IsDirty(FId Id) const { return Array.IsDirty(Id); }
+
+	private:
+		TDataArray& Array;
+	};
+
+	FWriteView GetWriteView()
+	{
+		return FWriteView(*this, this->DataManager.ResolveAccessContext());
+	}
 
 protected:
 	virtual void UpdateAllocations(int32 /*Num*/, const FChunkBitMask& /*DeletedMask*/, const FChunkBitMask& /*AddedMask*/) override { }
@@ -2141,7 +2213,7 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 				Bits.ClearBit(Index);
 				bSummaryHasFalsePositives = true;
 			}
-			MarkDirty(Id);
+			TBaseDataArray<ManagerType>::MarkDirtyInternal(Id);
 		}
 	}
 

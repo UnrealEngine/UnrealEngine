@@ -1519,6 +1519,7 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 {
 	check(IsInRenderingThread());
 
+	auto IsDrawnChangedRW = PrimitiveData.IsDrawnChanged.GetWriteView();
 	for (FPrimitiveSceneProxy* PrimitiveSceneProxy : InPrimitiveSceneProxies)
 	{
 		if ((PrimitiveSceneProxy->IsDrawnInGame() != PrimitiveSceneProxy->IsDrawnInEditor()) || (PrimitiveSceneProxy->IsDrawnInGame() != bInIsDrawn))
@@ -1531,7 +1532,7 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 
 			if (bPrimitiveIndexValid)
 			{
-				PrimitiveData.IsDrawnChanged.MarkDirty(PrimitiveSceneInfo->GetPersistentIndex());
+				IsDrawnChangedRW.MarkDirty(PrimitiveSceneInfo->GetPersistentIndex());
 			}
 		}
 	}
@@ -5163,6 +5164,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			CheckPrimitiveArrays();
 
+			auto PendingAddToSceneRW = PrimitiveData.PendingAddToScene.GetWriteView();
 			for (int32 AddIndex = StartIndex; AddIndex < AddedLocalPrimitiveSceneInfos.Num(); AddIndex++)
 			{
 				FPrimitiveSceneInfo* PrimitiveSceneInfo = AddedLocalPrimitiveSceneInfos[AddIndex];
@@ -5189,7 +5191,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				}
 #endif
 
-				PrimitiveData.PendingAddToScene.MarkDirty(PersistentIndex);
+				PendingAddToSceneRW.MarkDirty(PersistentIndex);
 				QueueAddStaticMeshes(PrimitiveSceneInfo);
 			}
 			AddedLocalPrimitiveSceneInfos.RemoveAt(StartIndex, AddedLocalPrimitiveSceneInfos.Num() - StartIndex, EAllowShrinking::No);
@@ -5278,6 +5280,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveInstanceRenderThreadTime);
 
 		auto InstanceDataAllocations = PrimitiveData.InstanceDataAllocations.GetReadView();
+		auto GPUSceneDirtyRW = PrimitiveData.GPUSceneDirty.GetWriteView();
+		auto InstanceDataRW = PrimitiveData.InstanceData.GetWriteView();
 		for (const auto& Item : UpdatedInstances)
 		{
 			FPrimitiveSceneProxy* PrimitiveSceneProxy = Item.SceneInfo->Proxy;
@@ -5318,12 +5322,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitiveSceneProxy->UpdateInstances_RenderThread(GraphBuilder.RHICmdList, UpdateInstance.WorldBounds, UpdateInstance.LocalBounds);
 
 			// Note, we are marking Dirty explicitly because the data itself is being updated through async tasks (the pointer stays the same).
-			PrimitiveData.InstanceData.MarkDirty(PersistentIndex);
+			InstanceDataRW.MarkDirty(PersistentIndex);
 
 			// TODO: determine if this is needed (perhaps GPU-Scene can track other signals).
 			if (!bInstanceDataAllocationChanged)
 			{
-				PrimitiveData.GPUSceneDirty.MarkDirty(PersistentIndex);
+				GPUSceneDirtyRW.MarkDirty(PersistentIndex);
 			}
 		}
 
@@ -5335,12 +5339,15 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	// Mark the InstanceData dirty if there is a FUpdateInstanceFromComputeCommand queued.
-	for (const auto& Command : SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceFromComputeCommand>())
 	{
-		FPersistentPrimitiveIndex ScenePrimitiveId = Command.SceneInfo->GetPersistentIndex();
-		// The compute update will produce GPU-side instance data changes, so we mark InstanceData dirty.
-		// The actual commands are executed during GPU-Scene update.
-		PrimitiveData.InstanceData.MarkDirty(ScenePrimitiveId);
+		auto InstanceDataRW = PrimitiveData.InstanceData.GetWriteView();
+		for (const auto& Command : SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceFromComputeCommand>())
+		{
+			FPersistentPrimitiveIndex ScenePrimitiveId = Command.SceneInfo->GetPersistentIndex();
+			// The compute update will produce GPU-side instance data changes, so we mark InstanceData dirty.
+			// The actual commands are executed during GPU-Scene update.
+			InstanceDataRW.MarkDirty(ScenePrimitiveId);
+		}
 	}
 
 	// Only QueueAddStaticMeshes writes this, lock to avoid unexpected writes later.
@@ -5414,15 +5421,16 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	{
 		auto UpdatedInstanceCullDistance =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceCullDistanceData>();
+		auto GPUSceneDirtyRW = PrimitiveData.GPUSceneDirty.GetWriteView();
 		for (const auto& CullDistance : UpdatedInstanceCullDistance)
 		{
 			FPrimitiveSceneProxy* SceneProxy = CullDistance.SceneInfo->Proxy;
 			float StartCullDistance = CullDistance.Payload.Value.X;
 			float EndCullDistance = CullDistance.Payload.Value.Y;
-		
+
 			SceneProxy->SetInstanceCullDistance_RenderThread(StartCullDistance, EndCullDistance);
 
-			PrimitiveData.GPUSceneDirty.MarkDirty(CullDistance.SceneInfo->GetPersistentIndex());
+			GPUSceneDirtyRW.MarkDirty(CullDistance.SceneInfo->GetPersistentIndex());
 			PrimitivesNeedingUniformBufferUpdate[CullDistance.SceneInfo->PackedIndex] = true;
 		}
 	}
@@ -5637,13 +5645,18 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		SCOPED_NAMED_EVENT(UpdateUniformBuffers, FColor::Emerald);
 		TArray<FPrimitiveSceneProxy*, SceneRenderingAllocator> ProxiesToUpdate;
 
-		for (TConstSetBitIterator<> BitIt(PrimitivesNeedingUniformBufferUpdate); BitIt; ++BitIt)
 		{
-			const int32 Index = BitIt.GetIndex();
-			FPrimitiveSceneInfo* Primitive = PrimitiveData.SceneInfos[PackedToPersistentIndexMap[Index]];
-			PrimitivesNeedingUniformBufferUpdate[Index] = false;
-			ProxiesToUpdate.Emplace(Primitive->Proxy);
-			GPUScene.AddPrimitiveToUpdate(Primitive->GetPersistentIndex(), EPrimitiveDirtyState::ChangedAll);
+			const auto SceneInfosView = PrimitiveData.SceneInfos.GetReadView();
+			auto GPUSceneDirtyRW = PrimitiveData.GPUSceneDirty.GetWriteView();
+
+			for (TConstSetBitIterator<> BitIt(PrimitivesNeedingUniformBufferUpdate); BitIt; ++BitIt)
+			{
+				const int32 Index = BitIt.GetIndex();
+				FPrimitiveSceneInfo* Primitive = SceneInfosView[PackedToPersistentIndexMap[Index]];
+				PrimitivesNeedingUniformBufferUpdate[Index] = false;
+				ProxiesToUpdate.Emplace(Primitive->Proxy);
+				GPUSceneDirtyRW.MarkDirty(Primitive->GetPersistentIndex());
+			}
 		}
 
 		GraphBuilder.AddCommandListSetupTask([this, ProxiesToUpdate = MoveTemp(ProxiesToUpdate)](FRHICommandList& RHICmdList)
