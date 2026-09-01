@@ -171,5 +171,21 @@ public:
 	 * @return `false` if the package is unknown, in which case nothing is stored.
 	 */
 	virtual bool SetPackageBuildDiagnostics(const FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics) = 0;
+
+	/**
+	 * Gets the statistics the package contributed at its last compile from source, replayed by a build
+	 * that compiles nothing and so never runs semantic analysis.
+	 *
+	 * @return `true` if the package is in the cache, `false` otherwise.
+	 */
+	virtual bool GetPackageBuildStatistics(const FName VersePackageName, uLang::SBuildStatistics& OutStatistics) = 0;
+
+	/**
+	 * Records what a package contributed. Pass a default-constructed value to clear, which is how deleted
+	 * definitions stop replaying their old counts.
+	 *
+	 * @return `false` if the package is unknown, in which case nothing is stored.
+	 */
+	virtual bool SetPackageBuildStatistics(const FName VersePackageName, const uLang::SBuildStatistics& Statistics) = 0;
 #endif // WITH_VERSE_COMPILER
 };

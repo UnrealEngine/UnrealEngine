@@ -4,6 +4,7 @@
 #pragma once
 
 #include "uLang/Common/Algo/Cases.h"
+#include "uLang/Common/Containers/Map.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
 #include "uLang/Common/Misc/Event.h"
 #include "uLang/Diagnostics/Glitch.h"
@@ -260,6 +261,12 @@ public:
         return _Statistics;
     }
 
+    /// What one package contributed, or null if it contributed nothing. Cached and replayed on a build that skips it.
+    const SBuildStatistics* FindStatisticsForPackage(const CUTF8String& PackageName) const
+    {
+        return _StatisticsByPackage.Find(PackageName);
+    }
+
     void Reset()
     {
         _Glitches.Empty();
@@ -302,6 +309,11 @@ public:
             _OnGlitchEvent.Broadcast(NewGlitch);
         }
         _Glitches.Append(Move(Other._Glitches));
+
+        if (_bStatisticsSuppressed)
+        {
+            return;
+        }
 
         for (uint32_t I = Other._Statistics.NumPersistentWeakMaps; I != 0; --I)
         {
@@ -365,70 +377,146 @@ public:
                 _Statistics.DeprecatedTypeMarkers.Emplace(Marker);
             }
         }
+
+        for (const auto& Pair : Other._StatisticsByPackage)
+        {
+            const SBuildStatistics& Source = Pair._Value;
+            SBuildStatistics& Destination = _StatisticsByPackage[Pair._Key];
+            Destination.NumPersistentWeakMaps += Source.NumPersistentWeakMaps;
+            Destination.NumPersistentExternalWriteWeakMaps += Source.NumPersistentExternalWriteWeakMaps;
+            Destination.NumFunctions += Source.NumFunctions;
+            Destination.NumClasses += Source.NumClasses;
+            Destination.NumTopLevelDefinitions += Source.NumTopLevelDefinitions;
+            Destination.UsesOfExperimentalDefinitions.Append(Source.UsesOfExperimentalDefinitions);
+            Destination.UsesOfDeprecatedDefinitions.Append(Source.UsesOfDeprecatedDefinitions);
+            Destination.UsesOfDiscontinuedDefinitions.Append(Source.UsesOfDiscontinuedDefinitions);
+        }
     }
 
-    void AppendPersistentWeakMap()
+    class CStatisticsSuppressor
     {
+    public:
+        CStatisticsSuppressor(const CStatisticsSuppressor&) = delete;
+        CStatisticsSuppressor& operator=(const CStatisticsSuppressor&) = delete;
+
+        explicit CStatisticsSuppressor(CDiagnostics& InDiagnostics)
+            : _Diagnostics(InDiagnostics)
+            , _bWasSuppressed(InDiagnostics._bStatisticsSuppressed)
+        {
+            _Diagnostics._bStatisticsSuppressed = true;
+        }
+        ~CStatisticsSuppressor() { _Diagnostics._bStatisticsSuppressed = _bWasSuppressed; }
+
+    private:
+        CDiagnostics& _Diagnostics;
+        bool _bWasSuppressed;
+    };
+
+    void AppendPersistentWeakMap(const CUTF8String& PackageName)
+    {
+        if (_bStatisticsSuppressed) { return; }
         ++_Statistics.NumPersistentWeakMaps;
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            ++PackageStatistics->NumPersistentWeakMaps;
+        }
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::PersistentWeakMapDefinition, 1});
     }
 
-    void AppendPersistentExternalWriteWeakMap()
+    void AppendPersistentExternalWriteWeakMap(const CUTF8String& PackageName)
     {
+        if (_bStatisticsSuppressed) { return; }
         ++_Statistics.NumPersistentExternalWriteWeakMaps;
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            ++PackageStatistics->NumPersistentExternalWriteWeakMaps;
+        }
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::PersistentExternalWriteWeakMapDefinition, 1});
     }
 
     void AppendEntitlementSubclasses(uint32_t Count)
     {
+        if (_bStatisticsSuppressed) { return; }
         _Statistics.NumEntitlementSubclasses += Count;
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::EntitlementSubclassDefinition, Count});
     }
 
-    void AppendFunctionDefinition(const uint32_t Count)
+    void AppendFunctionDefinition(const uint32_t Count, const CUTF8String& PackageName)
     {
+        if (_bStatisticsSuppressed) { return; }
         _Statistics.NumFunctions += Count;
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::FunctionDefinition, 1});
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            PackageStatistics->NumFunctions += Count;
+        }
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::FunctionDefinition, Count});
     }
 
-    void AppendClassDefinition(const uint32_t Count)
+    void AppendClassDefinition(const uint32_t Count, const CUTF8String& PackageName)
     {
+        if (_bStatisticsSuppressed) { return; }
         _Statistics.NumClasses += Count;
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::ClassDefinition, 1});
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            PackageStatistics->NumClasses += Count;
+        }
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::ClassDefinition, Count});
     }
 
-    void AppendTopLevelDefinition(const uint32_t Count)
+    void AppendTopLevelDefinition(const uint32_t Count, const CUTF8String& PackageName)
     {
+        if (_bStatisticsSuppressed) { return; }
         _Statistics.NumTopLevelDefinitions += Count;
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::TopLevelDefinition, 1});
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            PackageStatistics->NumTopLevelDefinitions += Count;
+        }
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::TopLevelDefinition, Count});
     }
 
-    void AppendUseOfExperimentalDefinition(CUTF8String UseOfExperimentalDefinition)
+    void AppendUseOfExperimentalDefinition(CUTF8String UseOfExperimentalDefinition, const CUTF8String& PackageName)
     {
+        if (_bStatisticsSuppressed) { return; }
         _Statistics.UsesOfExperimentalDefinitions.Emplace(UseOfExperimentalDefinition);
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            PackageStatistics->UsesOfExperimentalDefinitions.Emplace(UseOfExperimentalDefinition);
+        }
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfExperimentalDefinition, Move(UseOfExperimentalDefinition)});
     }
 
-    void AppendUseOfDeprecatedDefinition(CUTF8String UseOfDeprecatedDefinition)
+    void AppendUseOfDeprecatedDefinition(CUTF8String UseOfDeprecatedDefinition, const CUTF8String& PackageName)
     {
+        if (_bStatisticsSuppressed) { return; }
         _Statistics.UsesOfDeprecatedDefinitions.Emplace(UseOfDeprecatedDefinition);
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            PackageStatistics->UsesOfDeprecatedDefinitions.Emplace(UseOfDeprecatedDefinition);
+        }
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfDeprecatedDefinition, Move(UseOfDeprecatedDefinition)});
     }
 
-    void AppendUseOfDiscontinuedDefinition(CUTF8String UseOfDiscontinuedDefinition)
+    void AppendUseOfDiscontinuedDefinition(CUTF8String UseOfDiscontinuedDefinition, const CUTF8String& PackageName)
     {
+        if (_bStatisticsSuppressed) { return; }
         _Statistics.UsesOfDiscontinuedDefinitions.Emplace(UseOfDiscontinuedDefinition);
+        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
+        {
+            PackageStatistics->UsesOfDiscontinuedDefinitions.Emplace(UseOfDiscontinuedDefinition);
+        }
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfDiscontinuedDefinition, Move(UseOfDiscontinuedDefinition)});
     }
 
     void AppendMissingEntitlement(CUTF8String MissingEntitlement)
     {
+        if (_bStatisticsSuppressed) { return; }
         _Statistics.MissingEntitlements.Emplace(MissingEntitlement);
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingEntitlement, Move(MissingEntitlement)});
     }
 
     void AppendExportedMetadata(CUTF8String Category, CUTF8String Key, CUTF8String Value, CUTF8String SourceFilePath)
     {
+        if (_bStatisticsSuppressed) { return; }
         SExportedMetadata Entry{Move(Category), Move(Key), Move(Value), Move(SourceFilePath)};
         if (!_Statistics.ExportedMetadata.ContainsByPredicate([&Entry](const SExportedMetadata& Existing) { return Existing == Entry; }))
         {
@@ -439,6 +527,7 @@ public:
 
     void AppendDeprecatedTypeMarker(SDeprecatedTypeMarker Marker)
     {
+        if (_bStatisticsSuppressed) { return; }
         if (!_Statistics.DeprecatedTypeMarkers.ContainsByPredicate([&Marker](const SDeprecatedTypeMarker& Existing) { return Existing == Marker; }))
         {
             _OnBuildStatisticEvent.Broadcast({EBuildEvent::DeprecatedTypeMarker, Marker.ToEventString()});
@@ -463,10 +552,25 @@ public:
     COnBuildStatisticEvent::Registrar& OnBuildStatisticEvent() { return _OnBuildStatisticEvent; }
 
 protected:
+    SBuildStatistics* FindOrAddStatisticsForPackage(const CUTF8String& PackageName)
+    {
+        if (PackageName.IsEmpty())
+        {
+            return nullptr;
+        }
+        return &_StatisticsByPackage[PackageName];
+    }
+
     // All the issues encountered across all the phases (Parser and SemanticAnalyzer)
     TSRefArray<SGlitch> _Glitches;
- 
+
     SBuildStatistics _Statistics;
+
+    // _Statistics split by producing package, keyed by CAstPackage::_Name. Only attributed fields are populated.
+    TMap<CUTF8String, SBuildStatistics> _StatisticsByPackage;
+
+    // Set by CStatisticsSuppressor while a throwaway analysis pass runs.
+    bool _bStatisticsSuppressed = false;
 
     COnGlitchEvent _OnGlitchEvent;
     COnBuildStatisticEvent _OnBuildStatisticEvent;

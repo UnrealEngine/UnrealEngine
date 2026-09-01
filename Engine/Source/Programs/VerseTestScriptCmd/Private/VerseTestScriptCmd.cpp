@@ -3152,6 +3152,60 @@ const char* IncrementalOutcomeName(ISolarisModule::EPackageIncrementalOutcome Ou
     return "<unknown>";
 }
 
+struct FIncrementalStatistics
+{
+    uint32 NumPersistentWeakMaps = 0;
+    uint32 NumFunctions = 0;
+    uint32 NumClasses = 0;
+    uint32 NumTopLevelDefinitions = 0;
+    uint32 NumUsesOfExperimentalDefinitions = 0;
+    uint32 NumUsesOfDeprecatedDefinitions = 0;
+    uint32 NumUsesOfDiscontinuedDefinitions = 0;
+
+    static const ::TArray<::TPair<const char*, uint32 FIncrementalStatistics::*>>& Fields()
+    {
+        static const ::TArray<::TPair<const char*, uint32 FIncrementalStatistics::*>> Names{
+            {"persistent_weak_maps", &FIncrementalStatistics::NumPersistentWeakMaps},
+            {"functions", &FIncrementalStatistics::NumFunctions},
+            {"classes", &FIncrementalStatistics::NumClasses},
+            {"top_level_definitions", &FIncrementalStatistics::NumTopLevelDefinitions},
+            {"experimental_uses", &FIncrementalStatistics::NumUsesOfExperimentalDefinitions},
+            {"deprecated_uses", &FIncrementalStatistics::NumUsesOfDeprecatedDefinitions},
+            {"discontinued_uses", &FIncrementalStatistics::NumUsesOfDiscontinuedDefinitions}};
+        return Names;
+    }
+
+    void Accumulate(const uLang::SBuildEventInfo& EventInfo)
+    {
+        switch (EventInfo.Type)
+        {
+        case uLang::EBuildEvent::PersistentWeakMapDefinition:
+            NumPersistentWeakMaps += EventInfo.Int32;
+            break;
+        case uLang::EBuildEvent::FunctionDefinition:
+            NumFunctions += EventInfo.Int32;
+            break;
+        case uLang::EBuildEvent::ClassDefinition:
+            NumClasses += EventInfo.Int32;
+            break;
+        case uLang::EBuildEvent::TopLevelDefinition:
+            NumTopLevelDefinitions += EventInfo.Int32;
+            break;
+        case uLang::EBuildEvent::UseOfExperimentalDefinition:
+            ++NumUsesOfExperimentalDefinitions;
+            break;
+        case uLang::EBuildEvent::UseOfDeprecatedDefinition:
+            ++NumUsesOfDeprecatedDefinitions;
+            break;
+        case uLang::EBuildEvent::UseOfDiscontinuedDefinition:
+            ++NumUsesOfDiscontinuedDefinitions;
+            break;
+        default:
+            break;
+        }
+    }
+};
+
 // Persistent state for one incremental_compilation scope. build_packages() advances it via
 // AdvanceIncrementalPhase(); the expected_* checks read it
 struct FIncrementalScope
@@ -3170,6 +3224,9 @@ struct FIncrementalScope
     // and replayed on behalf of skipped packages alike. Compared as sets: some build modes (notably
     // auto-qualification) compile a package's source more than once, so a count means nothing here.
     ::TArray<uint16> LastDiagnosticCodes;
+
+    // Statistics reported by the last build_packages()
+    FIncrementalStatistics LastStatistics;
     int32 BuildCount = 0;
 
     explicit FIncrementalScope(TSharedRef<ISolarisIde> InIde) : Ide(MoveTemp(InIde)) {}
@@ -3230,8 +3287,9 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
     // Record what this phase reports, so a test can assert that a skipped package still surfaces its warnings.
     // Only warnings and errors are recorded; informational diagnostics are noise for that assertion.
     ::TArray<uint16> PhaseDiagnosticCodes;
-    const TSharedRef<ISolarisIdeDiagnostics> PhaseDiagnostics =
-        MakeIdeDiagnostics([&PhaseDiagnosticCodes, BuildNumber](const FSolDiagnostic& D) {
+    FIncrementalStatistics PhaseStatistics;
+    const TSharedRef<ISolarisIdeDiagnostics> PhaseDiagnostics = MakeIdeDiagnostics(
+        [&PhaseDiagnosticCodes, BuildNumber](const FSolDiagnostic& D) {
             if (D.Info.Severity <= ::ELogVerbosity::Warning)
             {
                 PhaseDiagnosticCodes.Add(D.Info.ReferenceCode);
@@ -3246,13 +3304,18 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
                       TCHAR_TO_UTF8(*D.Location.FilePath),
                       D.Location.RowSpan.X,
                       TCHAR_TO_UTF8(*D.Info.Message));
-        });
+        },
+        [&PhaseStatistics](const uLang::SBuildEventInfo& EventInfo) { PhaseStatistics.Accumulate(EventInfo); });
 
-    // Mirrors the editor: passing the sink re-emits what the packages this build skips cached when they were
-    // last compiled, so a phase reports the same diagnostics whether or not it recompiled anything.
+    // Mirrors the editor: the sink re-emits what skipped packages cached, so a phase reports the same
+    // diagnostics and statistics whether or not it recompiled anything.
     ISolarisModule::FIncrementalizeOutcome IterOutcome;
-    SolarisModule.IncrementalizeProjectSource(
-        SourceProject, BuildParams, ISolarisModule::EBuildMode::Incremental, &IterOutcome, &PhaseDiagnostics.Get());
+    const int NumPackagesToCompile = SolarisModule.IncrementalizeProjectSource(SourceProject,
+                                                                               BuildParams,
+                                                                               ISolarisModule::EBuildMode::Incremental,
+                                                                               &IterOutcome,
+                                                                               &PhaseDiagnostics.Get(),
+                                                                               /*bReplayCachedStatistics =*/true);
 
     for (const ::TPair<FName, ISolarisModule::EPackageIncrementalOutcome>& Pair : IterOutcome.PackageOutcomes)
     {
@@ -3269,7 +3332,7 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
         }
     }
 
-    if (!Scope.Ide->BuildAll(Settings, PhaseDiagnostics))
+    if (NumPackagesToCompile > 0 && !Scope.Ide->BuildAll(Settings, PhaseDiagnostics))
     {
         ++GState.NumErrors;
         BuildContext._Diagnostics->AppendGlitch(
@@ -3279,7 +3342,17 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
         return false;
     }
 
+    for (const ::TPair<const char*, uint32 FIncrementalStatistics::*>& Field : FIncrementalStatistics::Fields())
+    {
+        AlwaysLog(uLang::ELogVerbosity::Display,
+                  "build %d statistic %s=%u",
+                  BuildNumber,
+                  Field.Key,
+                  PhaseStatistics.*(Field.Value));
+    }
+
     Scope.LastDiagnosticCodes = MoveTemp(PhaseDiagnosticCodes);
+    Scope.LastStatistics = PhaseStatistics;
     Scope.LastOutcomes = MoveTemp(IncrementalizeOutcomes);
     Scope.LastProject = MoveTemp(ProjectContainer);
     ++Scope.BuildCount;
@@ -3409,6 +3482,99 @@ void CheckExpectedDiagnostics(const FIncrementalScope& Scope,
                                              FormatCodes(ExpectedSet).AsCString(),
                                              FormatCodes(ActualSet).AsCString())),
             SGlitchLocus(&ErrorLocus));
+    }
+}
+
+// Confirms the last build's statistics against `"<name>=<count>"` entries. Only the named fields are asserted.
+void CheckExpectedStatistics(const FIncrementalScope& Scope,
+                             const ::TArray<FName>& ExpectedEntries,
+                             const uLang::SBuildContext& BuildContext,
+                             const Verse::Vst::Node& ErrorLocus)
+{
+    const char* const FieldName = "expected_statistics";
+
+    auto ReportUsage = [&](const CUTF8String& Detail) {
+        ++GState.NumErrors;
+        CUTF8StringBuilder KnownFields;
+        for (const ::TPair<const char*, uint32 FIncrementalStatistics::*>& Field : FIncrementalStatistics::Fields())
+        {
+            KnownFields.AppendFormat(KnownFields.IsEmpty() ? "%s" : ", %s", Field.Key);
+        }
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`%s` %s Entries are \"<name>=<count>\", where <name> is one of: %s.",
+                                             FieldName,
+                                             Detail.AsCString(),
+                                             KnownFields.AsCString())),
+            SGlitchLocus(&ErrorLocus));
+    };
+
+    CUTF8StringBuilder MismatchBuilder;
+    for (const FName& ExpectedEntry : ExpectedEntries)
+    {
+        const FString EntryString = ExpectedEntry.ToString();
+        FString FieldPart;
+        FString CountPart;
+        if (!EntryString.Split(TEXT("="), &FieldPart, &CountPart))
+        {
+            ReportUsage(uLang::CUTF8String("entry \"%s\" is missing its `=`.",
+                                           FULangConversionUtils::FStringToULangStr(EntryString).AsCString()));
+            return;
+        }
+
+        FieldPart.TrimStartAndEndInline();
+        CountPart.TrimStartAndEndInline();
+
+        uint32 FIncrementalStatistics::*Field = nullptr;
+        for (const ::TPair<const char*, uint32 FIncrementalStatistics::*>& Candidate : FIncrementalStatistics::Fields())
+        {
+            if (FieldPart == UTF8_TO_TCHAR(Candidate.Key))
+            {
+                Field = Candidate.Value;
+                break;
+            }
+        }
+        if (!Field)
+        {
+            ReportUsage(uLang::CUTF8String("does not know the statistic \"%s\".",
+                                           FULangConversionUtils::FStringToULangStr(FieldPart).AsCString()));
+            return;
+        }
+
+        // Digits only: `IsNumeric` accepts signs and decimal points, which would silently become another count.
+        const bool bIsDigits = !CountPart.IsEmpty() && CountPart.FindLastCharByPredicate([](TCHAR Char) {
+            return !FChar::IsDigit(Char);
+        }) == INDEX_NONE;
+        const int64 ExpectedCount = bIsDigits ? FCString::Atoi64(*CountPart) : -1;
+        if (!bIsDigits || ExpectedCount > MAX_uint32)
+        {
+            ReportUsage(uLang::CUTF8String("expects a count in 0..%llu, got \"%s\".",
+                                           static_cast<unsigned long long>(MAX_uint32),
+                                           FULangConversionUtils::FStringToULangStr(CountPart).AsCString()));
+            return;
+        }
+
+        // Variant-independent on purpose: a mismatch in the --qualify-identifiers variant alone means its
+        // pre-qualify pass has started recording statistics again.
+        const uint32 ActualCount = Scope.LastStatistics.*Field;
+        if (ActualCount != static_cast<uint32>(ExpectedCount))
+        {
+            MismatchBuilder.AppendFormat("\n  %s: expected %llu, actual %u",
+                                         FULangConversionUtils::FStringToULangStr(FieldPart).AsCString(),
+                                         static_cast<unsigned long long>(ExpectedCount),
+                                         ActualCount);
+        }
+    }
+
+    if (!MismatchBuilder.IsEmpty())
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                                                              uLang::CUTF8String("`%s` mismatch after build %d:%s",
+                                                                                 FieldName,
+                                                                                 Scope.BuildCount,
+                                                                                 MismatchBuilder.AsCString())),
+                                                SGlitchLocus(&ErrorLocus));
     }
 }
 
@@ -4879,6 +5045,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 //       expected_rebuild_set := array{ "P0" }             # assert the just-built rebuild set
                 //       expected_used_assets(array{"P0"}): array{ ... }   # assert P0's used-asset set
                 //       expected_diagnostics := array{ "2009" }           # assert the phase's diagnostic codes
+                //       expected_statistics := array{ "classes=1" }       # assert the phase's build statistics
                 //
                 //       vpackage(P0, /A, ?Scope:=InternalUser): snippet: ... # redeclare = overlay/edit
                 //       build_packages{}
@@ -4895,7 +5062,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     "barrier, "
                     "`expected_rebuild_set := array{\"P0\", ...}`, "
                     "`expected_used_assets(array{\"P0\", ...}): array{\"/path\", ...}`, or "
-                    "`expected_diagnostics := array{\"2009\", ...}`. Each `expected_*` asserts "
+                    "`expected_diagnostics := array{\"2009\", ...}`, or "
+                    "`expected_statistics := array{\"classes=1\", ...}`. Each `expected_*` asserts "
                     "against the most recent `build_packages{}`.";
                 TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
                 ++GState.NumIncrementalCompilationCommands;
@@ -4920,7 +5088,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         Build,
                         ExpectRebuildSet,
                         ExpectUsedAssets,
-                        ExpectDiagnostics
+                        ExpectDiagnostics,
+                        ExpectStatistics
                     };
                     EKind Kind;
                     ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>
@@ -4928,7 +5097,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     FBuildPackagesOptions BuildOptions; // Build
                     ::TArray<FName> TargetPackages;     // ExpectUsedAssets: package(s) to inspect
                     // ExpectRebuildSet: package names; ExpectUsedAssets: asset paths;
-                    // ExpectDiagnostics: diagnostic reference codes
+                    // ExpectDiagnostics: diagnostic reference codes; ExpectStatistics: "<name>=<count>"
                     ::TArray<FName> ExpectedNames;
                     const Verse::Vst::Node* ErrorLocus = nullptr;
                 };
@@ -5051,6 +5220,40 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         continue;
                     }
 
+                    if (ValidateDefinition(*Child, "expected_statistics"))
+                    {
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`expected_statistics` must follow a `build_packages{}`.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::Macro> RhsMacro =
+                            Child->As<Verse::Vst::Definition>().GetOperandRight().As<Verse::Vst::Macro>();
+                        if (!RhsMacro || RhsMacro->GetChildCount() < 1)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        FIncrementalStep Step;
+                        Step.Kind = FIncrementalStep::EKind::ExpectStatistics;
+                        Step.ErrorLocus = &*Child;
+                        if (!ParseStringLiteralArray(*RhsMacro->GetChildren()[0],
+                                                     "expected_statistics",
+                                                     BuildContext,
+                                                     *Child,
+                                                     Step.ExpectedNames))
+                        {
+                            bParseError = true;
+                            break;
+                        }
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
                     if (IsMacroIdentifier(*Child, "expected_used_assets"))
                     {
                         if (!bSawBuild)
@@ -5145,6 +5348,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         break;
                     case FIncrementalStep::EKind::ExpectDiagnostics:
                         CheckExpectedDiagnostics(Scope, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::ExpectStatistics:
+                        CheckExpectedStatistics(Scope, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
                         break;
                     }
                     if (bAbortScope)

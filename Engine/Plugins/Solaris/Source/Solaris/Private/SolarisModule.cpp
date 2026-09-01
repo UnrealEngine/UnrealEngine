@@ -675,7 +675,43 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::GetProjectSource(
 #endif // WITH_VERSE_COMPILER
 
 #if WITH_VERSE_COMPILER
-int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, const EBuildMode BuildMode, FIncrementalizeOutcome* OutOutcome, ISolarisIdeDiagnostics* CachedDiagnosticsSink) const
+namespace BuildStatisticsReplay
+{
+
+AUTORTFM_DISABLE static void EmitCount(ISolarisIdeDiagnostics& Sink, uLang::EBuildEvent Event, uint32_t Count)
+{
+	if (Count > 0)
+	{
+		Sink.OnBuildStatistic({Event, Count});
+	}
+}
+
+/// Re-emits cached statistics as the events a live compile would have broadcast. One event carries the whole
+/// count, since consumers accumulate the payload rather than count events.
+AUTORTFM_DISABLE static void Emit(ISolarisIdeDiagnostics& Sink, const uLang::SBuildStatistics& Statistics)
+{
+	EmitCount(Sink, uLang::EBuildEvent::PersistentWeakMapDefinition, Statistics.NumPersistentWeakMaps);
+	EmitCount(Sink, uLang::EBuildEvent::PersistentExternalWriteWeakMapDefinition, Statistics.NumPersistentExternalWriteWeakMaps);
+	EmitCount(Sink, uLang::EBuildEvent::FunctionDefinition, Statistics.NumFunctions);
+	EmitCount(Sink, uLang::EBuildEvent::ClassDefinition, Statistics.NumClasses);
+	EmitCount(Sink, uLang::EBuildEvent::TopLevelDefinition, Statistics.NumTopLevelDefinitions);
+
+	for (const uLang::CUTF8String& Name : Statistics.UsesOfExperimentalDefinitions)
+	{
+		Sink.OnBuildStatistic({uLang::EBuildEvent::UseOfExperimentalDefinition, Name});
+	}
+	for (const uLang::CUTF8String& Name : Statistics.UsesOfDeprecatedDefinitions)
+	{
+		Sink.OnBuildStatistic({uLang::EBuildEvent::UseOfDeprecatedDefinition, Name});
+	}
+	for (const uLang::CUTF8String& Name : Statistics.UsesOfDiscontinuedDefinitions)
+	{
+		Sink.OnBuildStatistic({uLang::EBuildEvent::UseOfDiscontinuedDefinition, Name});
+	}
+}
+} // namespace BuildStatisticsReplay
+
+int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, const EBuildMode BuildMode, FIncrementalizeOutcome* OutOutcome, ISolarisIdeDiagnostics* CachedDiagnosticsSink, const bool bReplayCachedStatistics) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::IncrementalizeProjectSource);
 
@@ -691,6 +727,7 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 	uLang::TSRef<uLang::CSourceProject> Project = ResolvedProject->GetProject();
 	const bool bProjectRequiresInternalAPI = SourceProject->RequiresInternalAPI();
 	int NumPackagesToCompile = 0;
+	TArray<FName> SkippedPackageNames;
 #if WITH_VERSE_VM
 	const int32 UseFingerprintsValue = false;
 #else
@@ -776,12 +813,28 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 					{
 						CachedDiagnosticsSink->OnBuildDiagnostic(Diagnostic);
 					}
+
+					// Statistics are handled after the loop, once it is known whether this build compiles anything.
+					SkippedPackageNames.Add(PackageName);
 				}
 			}
 		}
 		else
 		{
 			RecordOutcome(PackageName, EPackageIncrementalOutcome::Ignored);
+		}
+	}
+
+	// Only when the build compiles nothing; otherwise External packages already count via their digests.
+	if (bReplayCachedStatistics && NumPackagesToCompile == 0 && CachedDiagnosticsSink)
+	{
+		for (const FName SkippedPackageName : SkippedPackageNames)
+		{
+			uLang::SBuildStatistics CachedStatistics;
+			if (SolRuntime->GetPackageBuildStatistics(SkippedPackageName, CachedStatistics))
+			{
+				BuildStatisticsReplay::Emit(*CachedDiagnosticsSink, CachedStatistics);
+			}
 		}
 	}
 

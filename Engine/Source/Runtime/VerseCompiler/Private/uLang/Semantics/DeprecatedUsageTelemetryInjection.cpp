@@ -30,11 +30,11 @@ void CDeprecatedUsageTelemetryInjection::RecordIfRelevant(
 	CUTF8String QualifiedName = MakeQualifiedNameForUsageTelemetry(Definition);
 	if (Status == EDeprecatedUsageStatus::Discontinued)
 	{
-		Diagnostics.AppendUseOfDiscontinuedDefinition(Move(QualifiedName));
+		Diagnostics.AppendUseOfDiscontinuedDefinition(Move(QualifiedName), Package._Name);
 	}
 	else
 	{
-		Diagnostics.AppendUseOfDeprecatedDefinition(Move(QualifiedName));
+		Diagnostics.AppendUseOfDeprecatedDefinition(Move(QualifiedName), Package._Name);
 	}
 }
 

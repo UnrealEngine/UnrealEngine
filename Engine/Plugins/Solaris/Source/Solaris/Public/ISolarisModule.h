@@ -225,8 +225,11 @@ public:
 	 * compiled as it is marked external, so skipping a package does not silently drop its warnings. Pass it
 	 * only on the call that precedes the build: a later call marks the packages that build compiled, and
 	 * they have already reported for themselves.
+	 * When bReplayCachedStatistics is set and this build compiles nothing, the same sink also receives the
+	 * statistics each skipped package cached. Opt-in because the cook composes the @experimental publish
+	 * signal from these, so widening them is the caller's decision.
 	 */
-	AUTORTFM_DISABLE virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode = EBuildMode::Incremental, FIncrementalizeOutcome* OutOutcome = nullptr, ISolarisIdeDiagnostics* CachedDiagnosticsSink = nullptr) const = 0;
+	AUTORTFM_DISABLE virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode = EBuildMode::Incremental, FIncrementalizeOutcome* OutOutcome = nullptr, ISolarisIdeDiagnostics* CachedDiagnosticsSink = nullptr, bool bReplayCachedStatistics = false) const = 0;
 
 	/**
 	* Clears all in-memory incremental compilation state (e.g. compiled package registry).

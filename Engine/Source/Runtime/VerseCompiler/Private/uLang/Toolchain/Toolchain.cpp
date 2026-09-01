@@ -404,7 +404,12 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
             PreQualifySemanticProgram->PopulateCoreAPI();
             SProgramContext PreQualifyProgramContext(PreQualifySemanticProgram);
 
-            BuildResults._CompilerResult |= CompileVst(VstProject, BuildContext, PreQualifyProgramContext);
+            {
+                // Resolving identifiers analyses the same source the real pass below analyses again, so this
+                // pass's statistics are duplicates. Diagnostics stay shared, as before.
+                CDiagnostics::CStatisticsSuppressor SuppressStatistics(*BuildContext._Diagnostics);
+                BuildResults._CompilerResult |= CompileVst(VstProject, BuildContext, PreQualifyProgramContext);
+            }
             const_cast<SBuildContext&>(BuildContext)._Params._bSemanticAnalysisOnly = OriginalValue;
 
             if (!BuildResults.HasFailure())

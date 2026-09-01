@@ -1161,8 +1161,11 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		._bGenerateAutoRTFMBytecode = BuildSettings.bGenerateAutoRTFMBytecode};
 	// Passing the diagnostics sink re-emits what each package cached as it is marked external, so packages
 	// this build skips still report their warnings. Also covers the build that compiles nothing at all.
+	// Editor only: it has already compiled everything by publish time, so the publish build recompiles nothing.
+	// The cook starts from an empty registry, and its statistics compose the @experimental publish signal.
+	const bool bReplayCachedStatistics = GIsEditor && !IsRunningCommandlet();
 	const int NumPackagesToCompile = SolarisModule.IncrementalizeProjectSource(
-		*MaybeSourceProject, BuildParams, Params.BuildMode, /*OutOutcome =*/nullptr, &IdeDiagnostics.Get());
+		*MaybeSourceProject, BuildParams, Params.BuildMode, /*OutOutcome =*/nullptr, &IdeDiagnostics.Get(), bReplayCachedStatistics);
 
 	if (NumPackagesToCompile > 0)
 	{

@@ -546,6 +546,18 @@ bool FSolarisRuntime::SetPackageBuildDiagnostics(const FName VersePackageName, c
 	return CompiledPackageRegistry->SetPackageBuildDiagnostics(VersePackageName, Diagnostics);
 }
 
+bool FSolarisRuntime::GetPackageBuildStatistics(const FName VersePackageName, uLang::SBuildStatistics& OutStatistics)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetPackageBuildStatistics(VersePackageName, OutStatistics);
+}
+
+bool FSolarisRuntime::SetPackageBuildStatistics(const FName VersePackageName, const uLang::SBuildStatistics& Statistics)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackageBuildStatistics(VersePackageName, Statistics);
+}
+
 #endif // WITH_VERSE_COMPILER
 
 const uLang::CUTF8String* FSolarisRuntime::GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports)

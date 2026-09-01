@@ -1428,6 +1428,7 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			UpdateExportedMetadata();
 			// In step with the fingerprints above: a package is only ever skipped on a build that cached it.
 			UpdateCachedBuildDiagnostics(*Diagnostics);
+			UpdateCachedBuildStatistics(*Diagnostics);
 		}
 
 // Temporarily disabled until we have decided on an ABI for Verse
@@ -1727,6 +1728,27 @@ void FSolarisIde::UpdateCachedBuildDiagnostics(const uLang::CDiagnostics& Diagno
 	for (const TPair<FName, TArray<FSolDiagnostic>>& Pair : PackageDiagnostics)
 	{
 		(*TargetRuntime)->SetPackageBuildDiagnostics(Pair.Key, Pair.Value);
+	}
+}
+
+void FSolarisIde::UpdateCachedBuildStatistics(const uLang::CDiagnostics& Diagnostics)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::UpdateCachedBuildStatistics);
+
+	for (const uLang::CSourceProject::SPackage& Package : BuildManager->GetSourceProject()->_Packages)
+	{
+		// Only what this build compiled; a skipped package keeps its cached slice.
+		if (Package._Package->GetSettings()._Role != uLang::EPackageRole::Source)
+		{
+			continue;
+		}
+
+		// Stored even when empty, so counts from deleted definitions stop being replayed.
+		const uLang::CUTF8String& PackageName = Package._Package->GetName();
+		const uLang::SBuildStatistics* PackageStatistics = Diagnostics.FindStatisticsForPackage(PackageName);
+		(*TargetRuntime)->SetPackageBuildStatistics(
+			FULangConversionUtils::ULangStrToFName(PackageName),
+			PackageStatistics ? *PackageStatistics : uLang::SBuildStatistics{});
 	}
 }
 

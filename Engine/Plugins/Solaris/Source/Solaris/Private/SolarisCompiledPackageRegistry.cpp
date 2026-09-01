@@ -826,6 +826,32 @@ bool FCompiledPackageRegistry::SetPackageBuildDiagnostics(const FName VersePacka
 
 	return true;
 }
+
+bool FCompiledPackageRegistry::GetPackageBuildStatistics(const FName VersePackageName, uLang::SBuildStatistics& OutStatistics) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutStatistics = CompiledPackage->BuildStatistics;
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetPackageBuildStatistics(const FName VersePackageName, const uLang::SBuildStatistics& Statistics)
+{
+	// Does not create the package: one with no entry here is always recompiled.
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		return false;
+	}
+	CompiledPackage->BuildStatistics = Statistics;
+
+	return true;
+}
 #endif // WITH_VERSE_COMPILER
 
 void FCompiledPackageRegistry::AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencyPackages, const TSet<FSoftObjectPath>& InClassImports)

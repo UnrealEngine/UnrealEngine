@@ -109,6 +109,12 @@ struct FCompiledPackageRegistry : FGCObject
 	// Pass an empty array to clear a package's cached diagnostics.
 	// Returns `false` if the package is unknown, in which case nothing is stored.
 	bool SetPackageBuildDiagnostics(FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics);
+
+	// Statistics from the package's last compile from source. Returns `false` if the package is unknown.
+	bool GetPackageBuildStatistics(FName VersePackageName, uLang::SBuildStatistics& OutStatistics) const;
+
+	// Pass a default-constructed value to clear. Returns `false` if the package is unknown.
+	bool SetPackageBuildStatistics(FName VersePackageName, const uLang::SBuildStatistics& Statistics);
 #endif // WITH_VERSE_COMPILER
 
 	// Records the redirects produced by the first build to include an external cooked package.
@@ -205,6 +211,10 @@ private:
 		/// Diagnostics emitted the last time this package was compiled from source, replayed while
 		/// incremental builds skip it.
 		TArray<FSolDiagnostic> BuildDiagnostics;
+
+		/// Statistics this package contributed at its last compile from source, replayed by a build that
+		/// compiles nothing.
+		uLang::SBuildStatistics BuildStatistics;
 #endif // WITH_VERSE_COMPILER
 	};
 

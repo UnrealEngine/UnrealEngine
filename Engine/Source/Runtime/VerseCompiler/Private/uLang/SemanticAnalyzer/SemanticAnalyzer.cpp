@@ -4025,7 +4025,7 @@ public:
         {
             if (const CAstPackage* Package = AstSnippet._SemanticSnippet->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser)
             {
-                _Diagnostics->AppendTopLevelDefinition(AstSnippet.Members().Num());
+                _Diagnostics->AppendTopLevelDefinition(AstSnippet.Members().Num(), Package->_Name);
             }
         }
     }
@@ -6165,7 +6165,7 @@ private:
         // from user code either.
         if (CAstPackage* Package = Class->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !Class->IsAuthoredByEpic())
         {
-            _Diagnostics->AppendClassDefinition(1);
+            _Diagnostics->AppendClassDefinition(1, Package->_Name);
         }
     }
     
@@ -9438,7 +9438,7 @@ private:
         // from user code either.
         if (CAstPackage* Package = Function->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !Function->IsAuthoredByEpic())
         {
-            _Diagnostics->AppendFunctionDefinition(1);
+            _Diagnostics->AppendFunctionDefinition(1, Package->_Name);
         }
 
         return Move(FunctionDefinitionAst);
@@ -12283,7 +12283,8 @@ private:
                         _Diagnostics->AppendUseOfExperimentalDefinition(CUTF8String(
                             "%s/%s",
                             Definition._EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
-                            Definition.AsNameCString()));
+                            Definition.AsNameCString()),
+                            _Context._Package->_Name);
                     }
                 }
             }
@@ -19691,10 +19692,10 @@ private:
                     }
                 });
                 DataDefinition->MarkPersistenceCompatConstraint();
-                _Diagnostics->AppendPersistentWeakMap();
+                _Diagnostics->AppendPersistentWeakMap(Package->_Name);
                 if (IsExternallyWritable(DataDefinition->GetPersistenceExternalAccess()))
                 {
-                    _Diagnostics->AppendPersistentExternalWriteWeakMap();
+                    _Diagnostics->AppendPersistentExternalWriteWeakMap(Package->_Name);
                 }
             }
         }

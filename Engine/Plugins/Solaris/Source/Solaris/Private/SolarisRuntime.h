@@ -115,6 +115,8 @@ public:
 #if WITH_VERSE_COMPILER
 	virtual bool GetPackageBuildDiagnostics(const FName VersePackageName, TArray<FSolDiagnostic>& OutDiagnostics) override;
 	virtual bool SetPackageBuildDiagnostics(const FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics) override;
+	virtual bool GetPackageBuildStatistics(const FName VersePackageName, uLang::SBuildStatistics& OutStatistics) override;
+	virtual bool SetPackageBuildStatistics(const FName VersePackageName, const uLang::SBuildStatistics& Statistics) override;
 #endif // WITH_VERSE_COMPILER
 
 	//~ End ISolarisRuntime interface
