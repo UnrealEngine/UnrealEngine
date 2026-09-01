@@ -17,6 +17,34 @@
 #define LOCTEXT_NAMESPACE "RelativePelvicMotionOp"
 
 class UPhysicsAsset;
+class UAnimSequence;
+class USceneComponent;
+class USkeletalMeshComponent;
+
+
+#if WITH_EDITORONLY_DATA
+USTRUCT()
+struct FDebugPelvicAttachMesh
+{
+	GENERATED_BODY()
+	
+	// The bone on target skeleton to attach to
+	UPROPERTY(EditAnywhere, Category="Debug", meta=(ReinitializeOnEdit, NotOverrideable))
+	FBoneReference TargetBone;
+	
+	// The skeletal mesh to attach
+	UPROPERTY(EditAnywhere, Category="Debug", meta=(ReinitializeOnEdit, NotOverrideable))
+	TObjectPtr<USkeletalMesh> SkeletalMesh;
+
+	// Attachment translation offset
+	UPROPERTY(EditAnywhere, Category="Debug", meta=(ReinitializeOnEdit, NotOverrideable))
+	FVector OffsetTranslation = FVector::ZeroVector;
+
+	// Attachment rotation offset
+	UPROPERTY(EditAnywhere, Category="Debug", meta=(ReinitializeOnEdit, NotOverrideable))
+	FQuat OffsetRotation = FQuat::Identity;
+};
+#endif
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvis Motion Settings"))
 struct FIKRetargetRelativePelvicMotionOpSettings
@@ -65,6 +93,14 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
 	FVector GroundOffset = FVector::ZeroVector;
 
+	// Which point in pelvis body local space to use as the match anchor.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	FVector InitialAnchor = FVector::ZeroVector;
+
+	// Blend between original pelvis position and anchored position
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "1"))
+	double InitialAnchorWeight = 0.;
+	
 	// Number of repeat iteration for Ops to converge
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "1"))
 	int32 MaxIterationNumber = 1;
@@ -113,6 +149,22 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	// Regularization additive constant for stabilizing prop bone position; higher keeps prop bones nearer their original position
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver", meta=(ClampMin = "0.000001"))
 	double PropBoneRegularization = 0.001;
+	
+	// Add Pelvis damping as a parameter for optimization
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Damping",  meta=(ReinitializeOnEdit))
+    bool bSolveWithPelvisDamping = false;
+    
+    // Pelvis Damping change ratio which allow to change per frame
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Damping", meta=(ClampMin = "0.0001", ClampMax = "10"))
+    double PelvisDampingLearningRate = 1.0;
+    
+    // Pelvis damping change range is [+-]PelvisDampingRange*(1+PelvisVelocity)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Damping", meta=(ClampMin = "0", ClampMax = "10"))
+	double PelvisDampingRange = 0.25;
+
+	// Show init anchor point
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDebugDrawInitAnchor = false;
 
 	// Draw source and target body pair relationships for current animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
@@ -137,6 +189,12 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	// Show body-local transform setup (like baked verts)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawBodyTransforms = false;
+	
+#if WITH_EDITORONLY_DATA
+	// Debug-only prop meshes to test runtime pin-attach
+	UPROPERTY(EditAnywhere, Category = "Debug", meta=(ReinitializeOnEdit,NotOverrideable))
+	TArray<FDebugPelvicAttachMesh> DebugPelvicAttachMeshes;
+#endif
 
 	// Run op and display debug info but DON'T move the pelvis
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
@@ -210,6 +268,9 @@ private:
 	
 	// Apply final solved delta to pelvis and all children
 	void UpdatePelvisTarget(TArray<FTransform>& OutTargetPose, const FIKRetargetProcessor& Processor, const FPoseOverlay& PoseOverlay, int32 TargetPelvisIdx);
+
+	// Setup pin bounds/volume data from attached components (currently runtime-only)
+	void UpdateCheckPinBounds();
 	
 	// Setup runtime data for pelvic pairs
 	void SetupNodeFrameData(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
@@ -254,9 +315,19 @@ private:
 		const TArray<FDebugConstraintSpace>& PairSpaces);
 	void ResetDebugInfo();
 
+	// Mark debug component list as needing init (done in HookupDebugAttachComponents: runs in game thread/AnimGraphPreUpdate)
+	void SetupDebugAttachComponents();
+	// Attach each DebugAttachComponents entry to pin AttachComponents if there's a match
+	void HookupDebugAttachComponents(USkeletalMeshComponent& TargetMeshComponent);
+
 	// Used to hold all debug draw info for convenience
 	struct FDebugRelativePelvicDrawInfo
 	{
+		// Init Anchor Point
+		FVector SourceAnchor;
+		FVector TargetAnchor;
+		FVector TargetPelvisBeforeInit;
+		
 		// Source/target vert pair info
 		TArray<FDebugConstraintVerts> SourcePairVerts;
 		TArray<FDebugConstraintVerts> TargetPairVerts;
@@ -275,13 +346,33 @@ private:
 	FDebugRelativePelvicDrawInfo DebugDrawInfo;
 
 	static UE_API FCriticalSection DebugDataMutex;
+	
+	struct FStrongDebugCompHandle
+	{
+		FStrongDebugCompHandle() = default;
+		FStrongDebugCompHandle(FStrongDebugCompHandle&&) = default;
+		FStrongDebugCompHandle& operator=(FStrongDebugCompHandle&&) = default;
+		
+		// Only valid "copy" of a null instance (def construct tarrays)
+		FStrongDebugCompHandle(const FStrongDebugCompHandle&);
+		FStrongDebugCompHandle& operator=(const FStrongDebugCompHandle& Other);
+		
+		~FStrongDebugCompHandle();
+		
+		TStrongObjectPtr<USkeletalMeshComponent> MeshCompPtr;
+	};
+		
+	// Transient debug preview components
+	TArray<FStrongDebugCompHandle> DebugAttachComponents;
+	// Set on initialize and cleared after first animgraphpreupdate
+	bool bDebugAttachNeedsHookup = false;
 #endif
 
 private:
 	// Op runtime data strucutres
 	
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAsset = nullptr;
-	
+	FName SourcePelvisBone = NAME_None;
 	FName TargetPelvisBone = NAME_None;
 	
 	// TODO: Get rid of all or nearly all cache vars (compute per-frame)
@@ -310,6 +401,9 @@ private:
 	
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;
+
+	// Runtime pin components/associated structures
+	TArray<int32> SettingsPinIndex;
 	
 	// Global (i.e. "Floor" node index, past end of skeletons but positive)
 	int32 GlobalIndicatorIndex = INDEX_NONE;
@@ -329,6 +423,9 @@ private:
 	
 	// TODO: Delete when notify path is replaced by direct anim attribute loading.
 	FRelativeIKCacheNotifyData CacheNotifyData;
+
+	// Prop Damping usage
+	bool bPelvisDampingInitialized=false;
 };
 
 /* The blueprint/python API for editing a Relative Pelvic Motion Op */

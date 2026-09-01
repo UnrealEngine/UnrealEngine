@@ -8,7 +8,11 @@
 #include "RelativeBodyVolumeHelpers.h"
 #include "RelativeConstraintSolver.h"
 #include "RelativePinHelpers.h"
+#include "IKRigDebugRendering.h"
+#include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RelativePelvicMotionOp)
 
@@ -65,7 +69,7 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 		return false;
 	}
 	
-	FName SourcePelvisBone = InProcessor.GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::ProcessorOps);
+	SourcePelvisBone = InProcessor.GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::ProcessorOps);
 	TargetPelvisBone = InProcessor.GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::ProcessorOps);
 	if (SourcePelvisBone == NAME_None
 		|| TargetPelvisBone == NAME_None
@@ -78,7 +82,8 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	
 	// TODO: Could auto-add pelvic bone, but then we have to have a separate interface for the settings?
 	// Verify that the pelvic bone is in our list of tracking volumes
-	if (!Settings.TrackingVolumes.FindByPredicate([SourcePelvisBone](const FRelativeNodeSettingEntry& Entry){return Entry.SourceBone.BoneName == SourcePelvisBone;}))
+	const FName SourcePelvisBoneName = SourcePelvisBone;
+	if (!Settings.TrackingVolumes.FindByPredicate([SourcePelvisBoneName](const FRelativeNodeSettingEntry& Entry){return Entry.SourceBone.BoneName == SourcePelvisBoneName;}))
 	{
 		InLog.LogWarning(FText::Format(LOCTEXT("MissingPelvicEntry", "{0}: No entry for pelvis bone in Tracking Volumes: {1}"), FText::FromName(GetName()), FText::FromName(SourcePelvisBone)));
 		return false;
@@ -92,12 +97,17 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	InitializeRuntimeGraph(InProcessor);
 	InitializeRuntimeVolumes(InProcessor);
 	
+#if WITH_EDITOR
+	SetupDebugAttachComponents();
+#endif
+	
 	// TODO: Remove old cache data
 	ResetNotifyCache();
 	
 	// TODO: Possibly put this in general reset function
 	// Force delta-data reset on reinit
 	NodeDeltaData.Reset();
+    bPelvisDampingInitialized = false;
 	
 	bIsInitialized = true;
 	return bIsInitialized;
@@ -118,12 +128,17 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		return;
 	}
 	
+	const FRetargetSkeleton& SourceSkeleton = InProcessor.GetSkeleton(ERetargetSourceOrTarget::Source);
+    int32 SourcePelvisIdx = SourceSkeleton.FindBoneIndexByName(SourcePelvisBone);
 	const FRetargetSkeleton& TargetSkeleton = InProcessor.GetSkeleton(ERetargetSourceOrTarget::Target);
 	int32 TargetPelvisIdx = TargetSkeleton.FindBoneIndexByName(TargetPelvisBone);
-	if (TargetPelvisIdx == INDEX_NONE)
+	if (SourcePelvisIdx == INDEX_NONE || TargetPelvisIdx == INDEX_NONE)
 	{
 		return;
 	}
+	// Apply delta to all children (recursive)
+	TArray<int32> TargetPelvisChildIndices;
+	TargetSkeleton.GetChildrenIndicesRecursive(TargetPelvisIdx, TargetPelvisChildIndices);
 	
 	// Initialize pose overlay per-frame
 	TargetPoseOverlay.Reset(OutTargetGlobalPose);
@@ -149,6 +164,17 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	
 	// Initialize per-frame node data
 	SetupNodeFrameData(GraphData, InProcessor, InSourceGlobalPose, TargetPoseOverlay);
+	int32 PelvisNodeIdx = NodeFrameData.IndexOfByPredicate([TargetPelvisIdx](const FNodeTargetFrameData& Node){return Node.TargetSkelIndex == TargetPelvisIdx;});
+	if (PelvisNodeIdx != INDEX_NONE)
+	{
+		NodeFrameData[PelvisNodeIdx].bAccumulateDelta = Settings.bSolveWithPelvisDamping;
+		NodeFrameData[PelvisNodeIdx].bIsDamped = Settings.bSolveWithPelvisDamping;
+	}
+	else
+	{
+		return;
+	}
+	
 	// Initialize (if reset) cross-frame node delta data
 	SetupNodeDeltaData(GraphData, InSourceGlobalPose);
 	
@@ -163,11 +189,52 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	{
 		return;
 	}
+	
+	const double SourceScale = InProcessor.GetSourceScaleFactor();
+	{
+		// Initial guess Pelivis position based on Anchor Point
+		FRelativeBodyTransform SourcePelvisBodyTfm;
+		FRelativeBodyTransform TargetPelvisBodyTfm;
+		const FNodeTargetFrameData PelvisNodeData = NodeFrameData[PelvisNodeIdx];
+		ComputeBodyTransform(SourcePelvisBodyTfm, PelvisNodeData.SourceOffsetTfm, InSourceGlobalPose[SourcePelvisIdx], FQuat::Identity, SourceScale);
+		ComputeBodyTransform(TargetPelvisBodyTfm, PelvisNodeData.TargetOffsetTfm, TargetPoseOverlay[TargetPelvisIdx], PelvisNodeData.TargetDeltaRot);
+
+		const FVector SourceAnchorPos = ApplyBodyTransform(SourcePelvisBodyTfm, Settings.InitialAnchor);
+		const FVector TargetAnchorPos = ApplyBodyTransform(TargetPelvisBodyTfm, Settings.InitialAnchor);
+		const FVector AnchorDelta = Settings.InitialAnchorWeight * (SourceAnchorPos-TargetAnchorPos);
+		TargetPoseOverlay.OverlayTransform(TargetPelvisIdx).AddToTranslation(AnchorDelta);
+		// Apply delta to all children (recursive)
+		for (int32 ChildIdx : TargetPelvisChildIndices)
+		{
+			TargetPoseOverlay.OverlayTransform(ChildIdx).AddToTranslation(AnchorDelta);
+		}
+	}
 
 	// Setup pinned prop bones in target using pin bone settings
 	PreupdateTargetPins(TargetPoseOverlay, InProcessor, InSourceGlobalPose);
+	if (NodeFrameData[PelvisNodeIdx].bAccumulateDelta)
+	{
+		const FVector AccumDelta = NodeDeltaData[PelvisNodeIdx].AccumDeltaPos;
+		TargetPoseOverlay.OverlayTransform(TargetPelvisIdx).AddToTranslation(AccumDelta);
+		// Apply delta to all children (recursive)
+		for (int32 ChildIdx : TargetPelvisChildIndices)
+		{
+			TargetPoseOverlay.OverlayTransform(ChildIdx).AddToTranslation(AccumDelta);
+		}
+	}
 	
-	const double SourceScale = InProcessor.GetSourceScaleFactor();
+	// Setup context for constraint computations/solver
+	FRelativeConstraintsContext SolverContext = {
+		InSourceGlobalPose,
+		TargetPoseOverlay,
+		GraphData,
+		FrameData,
+		NodeTargetContainer,
+		NodeFrameData,
+		EdgeFrameData,
+		NodeDeltaData
+	};
+    		
 	// Update bone goals to relative IK positions
 	TArray<FRelativeConstraintSolveResult> SolveDeltas;
 #if WITH_EDITOR
@@ -185,18 +252,6 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		FQuat FloorOrient;
 		FVector FloorOffset;
 		GetFloorData(FloorOrient, FloorOffset);
-		
-		// Setup context for constraint computations/solver
-		FRelativeConstraintsContext SolverContext = {
-			InSourceGlobalPose,
-			TargetPoseOverlay,
-			GraphData,
-			FrameData,
-			NodeTargetContainer,
-			NodeFrameData,
-			EdgeFrameData,
-			NodeDeltaData
-		};
 		
 		// Setup compute constraint params
 		FRelativeConstraintComputeParams ComputeParams = {
@@ -241,10 +296,16 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 			Settings.ContributionSumWeight,
 			Settings.MultiBoneRegularization,
 			Settings.PropBoneRegularization,
+			0.0,
+			0.0,
+			0.0,
+			Settings.PelvisDampingLearningRate,
+			Settings.PelvisDampingRange,
 		};
 		
 		// Apply prop damping if enabled and have already done initial solve (otherwise do normal solve)
-		SolveConstraints(SolveDeltas, FrameBoneConstraints, SolverContext, Velocity, SolverParams, false, false);
+		const bool bApplyDamping = Settings.bSolveWithPelvisDamping && bPelvisDampingInitialized;
+		SolveConstraints(SolveDeltas, FrameBoneConstraints, SolverContext, Velocity, SolverParams, false, bApplyDamping);
 		
 #if WITH_EDITOR
 		// Have to get pair spaces before overlay is updated
@@ -254,25 +315,38 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 			GraphData,
 			NodeFrameData,
 			TargetPoseOverlay);
-
 #endif //WITH_EDITOR
+		
 		// Update pose overlay from (solved) deltas
 		const FVector PelvisBaseLoc = TargetPoseOverlay[TargetPelvisIdx].GetLocation();
 		ApplyConstraintDeltas(SolverContext, SolveDeltas, {PelvisBaseLoc});
-		
-		// Update ik goals from pose overlay data (pure copy)
-		if (!Settings.bDryRun || !Settings.bDebugDraw)
+		const FVector PelvisUpdateLoc = TargetPoseOverlay[TargetPelvisIdx].GetLocation();
+		const FVector ApplyDelta = PelvisUpdateLoc - PelvisBaseLoc;
+		// Apply delta to all children (recursive)
+		TArray<int32> ChildIndices;
+		TargetSkeleton.GetChildrenIndicesRecursive(TargetPelvisIdx, ChildIndices);
+		for (int32 ChildIdx : ChildIndices)
 		{
-			// Add pelvic bone delta to bone/children
-			UpdatePelvisTarget(OutTargetGlobalPose, InProcessor, TargetPoseOverlay, TargetPelvisIdx);
-			
-			// Update delta accumulators for next frame
-			UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, false);
+			TargetPoseOverlay.OverlayTransform(ChildIdx).AddToTranslation(ApplyDelta);
 		}
+		
+		// Update delta accumulators for next frame
+		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, Settings.bSolveWithPelvisDamping);
 	}
+
 #if WITH_EDITOR
 	UpdateDebugInfo(GraphData, SourceScale, InProcessor, InSourceGlobalPose, TargetPoseOverlay, SolveDeltas, ConstraintSpaces);
 #endif
+
+	// Update ik goals from pose overlay data (pure copy)
+	if (!Settings.bDryRun || !Settings.bDebugDraw)
+	{
+		// Add pelvic bone delta to bone/children
+		UpdatePelvisTarget(OutTargetGlobalPose, InProcessor, TargetPoseOverlay, TargetPelvisIdx);
+
+		// Mark damping initialized after first solve/apply
+		bPelvisDampingInitialized = true;
+	}
 }
 
 void FIKRetargetRelativePelvicMotionOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent)
@@ -287,6 +361,14 @@ void FIKRetargetRelativePelvicMotionOp::AnimGraphPreUpdateMainThread(USkeletalMe
 	UpdateFloorData(CompTfm);
 	
 	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
+	
+#if WITH_EDITOR
+	// Feed editor-only debug-attach preview components into their matching pin
+	HookupDebugAttachComponents(TargetMeshComponent);
+#endif
+	
+	// TODO: Gate on baked data (or other things)?
+	UpdateCheckPinBounds();
 	
 	// CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
 }
@@ -339,12 +421,13 @@ void FIKRetargetRelativePelvicMotionOp::InitializePinData(const FIKRetargetProce
 	// get retarget pose of source and target
 	const TArray<FTransform>& SourceRetargetRefPose = SourceSkeleton.RetargetPoses.GetGlobalRetargetPose();
 	const TArray<FTransform>& TargetRetargeRefPose = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
-	
+
+	SettingsPinIndex.Init(INDEX_NONE, Settings.CheckPropBones.Num());
 	CheckPinData.Reset(Settings.CheckPropBones.Num());
-	for (const FPinBoneSettings& PinBoneInfo : Settings.CheckPropBones)
-	// for (int32 SettingId = 0; SettingId < Settings.CheckPropBones.Num(); ++SettingId)
+	// for (const FPinBoneSettings& PinBoneInfo : Settings.CheckPropBones)
+	for (int32 SettingId = 0; SettingId < Settings.CheckPropBones.Num(); ++SettingId)
 	{
-		// const FPinBoneSettings& PinBoneInfo = Settings.CheckPropBones[SettingId];
+		const FPinBoneSettings& PinBoneInfo = Settings.CheckPropBones[SettingId];
 		FName SourceBoneName = PinBoneInfo.SourceBone.BoneName;
 		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
 		if (SourceBoneName == NAME_None || TargetBoneName == NAME_None)
@@ -386,7 +469,8 @@ void FIKRetargetRelativePelvicMotionOp::InitializePinData(const FIKRetargetProce
 		PinData.SourceLocalRefTfm = PropBoneParentRefPoseGlobal.GetRelativeTransform(PropBoneRefPoseGlobal);
 		PinData.TargetLocalRefTfm = TargetBoneParentRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
 		PinData.RefRotDelta = TargetBoneRefPoseGlobal.GetRotation() * PropBoneRefPoseGlobal.GetRotation().Inverse();
-		
+
+		SettingsPinIndex[SettingId] = CheckPinData.Num();
 		CheckPinData.Add(PinData);
 	}
 }
@@ -397,11 +481,12 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 	// TODO: We do need delta reset functionality based on some runtime thresholds or something
 	RuntimeGraphData.UID = 0;
 	
+	const int32 GuessNumPins = CheckPinData.Num();
 	const int32 NumTracking = Settings.TrackingVolumes.Num();
 	
 	// Clear nodes, edges, etc.
-	const int32 GuessNodeNum = NumTracking + 1;
-	const int32 GuessEdgeNum = NumTracking;
+	const int32 GuessNodeNum = NumTracking + (GuessNumPins + 1);
+	const int32 GuessEdgeNum = NumTracking * (GuessNumPins + 1);
 	
 	// Convenience accessors for nodes/edges/edgenodes subarrays
 	TArray<FRelativeBodyNodeData>& RelNodes = RuntimeGraphData.Nodes;
@@ -441,6 +526,34 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 		RelEdgeNodes.Add({static_cast<int8>(NodeIdxA), true});
 		RelEdgeNodes.Add({static_cast<int8>(FloorNodeIdx), false});
 		RelEdges.Add({ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector});
+	}
+
+	// Add all pin nodes (as effectors)
+	for (int32 PinIdx=0; PinIdx < Settings.CheckPropBones.Num(); ++PinIdx)
+	{
+		// Skip unmapped pins
+		const FPinBoneSettings& PinBone = Settings.CheckPropBones[PinIdx];
+		if (SettingsPinIndex[PinIdx] == INDEX_NONE)
+		{
+			continue;
+		}
+    	
+		const FName SourceBoneName = PinBone.SourceBone.BoneName;
+		const int32 PinNodeIdx = RelNodes.Num();
+		RelNodes.Add({
+			SourceBoneName,
+			FTransform::Identity,
+			true,
+			true,
+			false
+		});
+
+		for (int32 TrackingIdx = 0; TrackingIdx < NumTracking; ++TrackingIdx)
+		{
+			RelEdgeNodes.Add({static_cast<int8>(TrackingIdx), true});
+			RelEdgeNodes.Add({static_cast<int8>(PinNodeIdx), false});
+			RelEdges.Add({ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector});
+		}
 	}
 }
 
@@ -516,6 +629,44 @@ void FIKRetargetRelativePelvicMotionOp::UpdatePelvisTarget(TArray<FTransform>& O
 	}
 }
 
+void FIKRetargetRelativePelvicMotionOp::UpdateCheckPinBounds()
+{
+	for (int32 SettingsIdx = 0; SettingsIdx < SettingsPinIndex.Num(); ++SettingsIdx)
+	{
+		const int32 PinIdx = SettingsPinIndex[SettingsIdx];
+		if (PinIdx == INDEX_NONE || !Settings.CheckPropBones.IsValidIndex(SettingsIdx))
+		{
+			continue;
+		}
+		
+		CheckPinData[PinIdx].bAttached = false;
+		CheckPinData[PinIdx].VolumeRotation = FQuat::Identity;
+		CheckPinData[PinIdx].VolumeOffset = FVector::ZeroVector;
+		CheckPinData[PinIdx].VolumeExtents = FVector::OneVector;
+		CheckPinData[PinIdx].PropPhysicsAsset = nullptr;
+		
+		USceneComponent* Component = Settings.CheckPropBones[SettingsIdx].AttachedComponent;
+		if (!IsValid(Component))
+		{
+			continue;
+		}
+		
+		const FBoxSphereBounds Bounds = Component->GetLocalBounds();
+		const FTransform BoundsTfm = FTransform(Bounds.Origin) * Component->GetRelativeTransform();
+		
+		CheckPinData[PinIdx].bAttached = true;
+		CheckPinData[PinIdx].VolumeRotation = BoundsTfm.GetRotation();
+		CheckPinData[PinIdx].VolumeOffset = BoundsTfm.GetTranslation();
+		CheckPinData[PinIdx].VolumeExtents = Bounds.BoxExtent;
+		
+		if (const USkeletalMeshComponent* SkelMesh = Cast<USkeletalMeshComponent>(Component))
+		{
+			CheckPinData[PinIdx].PropPhysicsAsset = SkelMesh->GetPhysicsAsset();
+		}
+		// TODO: Static-mesh specific code
+	}
+}
+
 void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 	const FRelativeBodyGraphData& GraphData, 
 	const FIKRetargetProcessor& Processor,
@@ -558,6 +709,9 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 			NodeFrameData[NodeIdx].SourceSkelIndex = SourceBoneIdx;
 			NodeFrameData[NodeIdx].TargetSkelIndex = TargetBoneIdx;
 			
+			// Make per-frame node->pin mapping (INDEX_NONE if not pin)
+			const int32 PinIdx = CheckPinData.IndexOfByPredicate([SourceBoneIdx](const FRelativePinBoneData& Pin){return (Pin.SourceBoneIndex == SourceBoneIdx);});
+			
 			// TODO: This is a lot of code, potentially make some helpers for some of these
 			// Set up bone delta if valid poses
 			if (SourceInitPose != nullptr)
@@ -588,11 +742,29 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 			else
 			{
 				NodeFrameData[NodeIdx].Weight = 0.0;
+				double Weight = 0.0;
 				// TODO: Potentially just make different setup for runtime graph nodes
 				const FRelativeNodeSettingEntry* EntryPtr = GetRuntimeSettingEntry(NodeIdx);
-				if (!ensure(EntryPtr != nullptr))
+				
+				// TODO: Potentially hook this up separately or more generally if we use hybrid graph
+				if (PinIdx != INDEX_NONE)
+				{
+					const FRelativePinBoneData& PinData = CheckPinData[PinIdx];
+					RuntimeVolumes[NodeIdx].bValid = PinData.bAttached;
+					const FRelativeBodyVolumeShape UnitSphere{ERelativeBodyVolumeShapeType::Sphere, FVector::ZeroVector, FQuat::Identity, FVector::OneVector};
+					const FRelativeBodyVolumeShape PinVol{ERelativeBodyVolumeShapeType::Box, PinData.VolumeOffset, PinData.VolumeRotation, PinData.VolumeExtents};
+					RuntimeVolumes[NodeIdx].SourceVolume = (PinData.bAttached) ? PinVol : UnitSphere;
+					RuntimeVolumes[NodeIdx].TargetVolume = (PinData.bAttached) ? PinVol : UnitSphere;
+
+					Weight = 1.0;
+				}
+				else if (!ensure(EntryPtr != nullptr))
 				{
 					continue;
+				}
+				else
+				{
+					Weight = EntryPtr->Weight;
 				}
 				
 				if (!RuntimeVolumes.IsValidIndex(NodeIdx) || !RuntimeVolumes[NodeIdx].bValid)
@@ -605,7 +777,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 				NodeFrameData[NodeIdx].TargetOffsetTfm = FRelativeBodyVolumeHelpers::GetVolumePackedTransform(RuntimeVolumes[NodeIdx].TargetVolume);
 				
 				// Also set pull weight over if we're looking at runtime data
-				NodeFrameData[NodeIdx].Weight = EntryPtr->Weight; 
+				NodeFrameData[NodeIdx].Weight = Weight; 
 			}
 		}
 		else
@@ -653,6 +825,8 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeDeltaData(const FRelativeBodyGr
 			NodeDeltaData[NodeIdx].AccumDeltaPos = FVector::ZeroVector;
 			NodeDeltaData[NodeIdx].AccumDeltaScale = 0.0;
 		}
+		
+		bPelvisDampingInitialized = false;
 	}
 }
 
@@ -943,6 +1117,15 @@ void FIKRetargetRelativePelvicMotionOp::DebugDraw(
 	}
 
 	FScopeLock ScopeLock(&DebugDataMutex);
+	if (Settings.bDebugDrawInitAnchor)
+	{
+		// Draw Source body pairs
+		IKRigDebugRendering::DrawWireCube(InPDI, FTransform(DebugDrawInfo.SourceAnchor)* InSourceTransform, FLinearColor::Yellow, 2.f, 2.f);
+		IKRigDebugRendering::DrawWireCube(InPDI, FTransform(DebugDrawInfo.TargetAnchor)* InComponentTransform, FLinearColor::Yellow, static_cast<float>(InComponentScale)*2.f, static_cast<float>(InComponentScale)*2.f);
+		IKRigDebugRendering::DrawWireCube(InPDI, FTransform(DebugDrawInfo.TargetPelvisBeforeInit)* InComponentTransform, FLinearColor::White, static_cast<float>(InComponentScale)*2.f, static_cast<float>(InComponentScale)*2.f);
+		DrawDashedLine(InPDI, DebugDrawInfo.TargetPelvisBeforeInit, DebugDrawInfo.TargetAnchor, FLinearColor::White, 2.f, SDPG_Foreground);
+	}
+	
 	if (Settings.bDebugDrawBodyPairs)
 	{
 		// Draw Source body pairs
@@ -1003,6 +1186,24 @@ void FIKRetargetRelativePelvicMotionOp::UpdateDebugInfo(
 	
 	const FTransform SourceFloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, SourceScale);
 	const FTransform TargetFloorTfm = BuildFloorTransform(FloorOrient, FloorOffset);
+	const int32 SourcePelvisIdx = SourceSkel.FindBoneIndexByName(SourcePelvisBone);
+	const int32 TargetPelvisIdx = TargetSkel.FindBoneIndexByName(TargetPelvisBone);
+	if (SourcePelvisIdx != INDEX_NONE && TargetPelvisIdx != INDEX_NONE)
+	{
+		int32 PelvisNodeIdx = NodeFrameData.IndexOfByPredicate([TargetPelvisIdx](const FNodeTargetFrameData& Node){return Node.TargetSkelIndex == TargetPelvisIdx;});
+	
+		// Initial guess Pelivis position based on Anchor Point
+		FRelativeBodyTransform SourcePelvisBodyTfm;
+		FRelativeBodyTransform TargetPelvisBodyTfm;
+		const FNodeTargetFrameData PelvisNodeData = NodeFrameData[PelvisNodeIdx];
+		ComputeBodyTransform(SourcePelvisBodyTfm, PelvisNodeData.SourceOffsetTfm, SourcePose[SourcePelvisIdx], FQuat::Identity, SourceScale);
+		ComputeBodyTransform(TargetPelvisBodyTfm, PelvisNodeData.TargetOffsetTfm, OutPoseOverlay[TargetPelvisIdx], PelvisNodeData.TargetDeltaRot);
+		
+		// Debug Info for Anchor Point
+		DebugDrawInfo.SourceAnchor = ApplyBodyTransform(SourcePelvisBodyTfm, Settings.InitialAnchor);
+		DebugDrawInfo.TargetAnchor = ApplyBodyTransform(TargetPelvisBodyTfm, Settings.InitialAnchor);
+		DebugDrawInfo.TargetPelvisBeforeInit = OutPoseOverlay.GetBasePose()[TargetPelvisIdx].GetLocation();
+	}
 
 	// Make solve contribution info (deltas) relative to final goal location
 	BuildSolverGoalDebugInfo(
@@ -1094,6 +1295,9 @@ void FIKRetargetRelativePelvicMotionOp::UpdateDebugInfo(
 void FIKRetargetRelativePelvicMotionOp::ResetDebugInfo()
 {
 	FScopeLock ScopeLock(&DebugDataMutex);
+	DebugDrawInfo.SourceAnchor = FVector::ZeroVector;
+	DebugDrawInfo.TargetAnchor = FVector::ZeroVector;
+	DebugDrawInfo.TargetPelvisBeforeInit = FVector::ZeroVector;
 
 	DebugDrawInfo.SourcePairVerts.Reset();
 	DebugDrawInfo.TargetPairVerts.Reset();
@@ -1103,6 +1307,112 @@ void FIKRetargetRelativePelvicMotionOp::ResetDebugInfo()
 
 	DebugDrawInfo.PairRetargetInfo.Reset();
 	DebugDrawInfo.TargetGoals.Reset();
+}
+
+// NOTE: Only move-semantics are actually valid but we impl these so full op copy-from-template works
+FIKRetargetRelativePelvicMotionOp::FStrongDebugCompHandle::FStrongDebugCompHandle(const FStrongDebugCompHandle&)
+{}
+
+FIKRetargetRelativePelvicMotionOp::FStrongDebugCompHandle& FIKRetargetRelativePelvicMotionOp::FStrongDebugCompHandle::operator=(const FStrongDebugCompHandle& Other)
+{
+	// This should never be called w/ non-null ref
+	if (this != &Other)
+	{
+		MeshCompPtr.Reset();
+	}
+	return *this;
+}
+
+FIKRetargetRelativePelvicMotionOp::FStrongDebugCompHandle::~FStrongDebugCompHandle()
+{
+	// Just let the object clean itself up (and maybe leak an attach) if any of these
+	if (!MeshCompPtr.IsValid() || IsEngineExitRequested() || !IsInGameThread())
+	{
+		return;
+	}
+	
+	USkeletalMeshComponent* MeshComp = MeshCompPtr.Get();
+	if (IsValid(MeshComp))
+	{
+		MeshComp->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+		MeshComp->UnregisterComponent();
+	}
+}
+
+void FIKRetargetRelativePelvicMotionOp::SetupDebugAttachComponents()
+{
+	// Re-attach on the next HookupDebugAttachComponents call, since a reinit may have replaced/rebuilt some of these components
+	bDebugAttachNeedsHookup = true;
+	DebugAttachComponents.Reset();
+	for (FPinBoneSettings& PinBone : Settings.CheckPropBones)
+	{
+		PinBone.AttachedComponent = nullptr;
+	}
+}
+
+void FIKRetargetRelativePelvicMotionOp::HookupDebugAttachComponents(USkeletalMeshComponent& TargetMeshComponent)
+{
+	// Initialize/attach debug components after init/reinit
+	if (bDebugAttachNeedsHookup)
+	{
+		DebugAttachComponents.SetNum(Settings.DebugPelvicAttachMeshes.Num());
+		for (int32 DebugIdx = 0; DebugIdx < Settings.DebugPelvicAttachMeshes.Num(); ++DebugIdx)
+		{
+			USkeletalMesh* DebugMesh = Settings.DebugPelvicAttachMeshes[DebugIdx].SkeletalMesh;
+			if (!DebugMesh)
+			{
+				continue;
+			}
+			
+			DebugAttachComponents[DebugIdx].MeshCompPtr.Reset(NewObject<USkeletalMeshComponent>(GetTransientPackage()));
+			DebugAttachComponents[DebugIdx].MeshCompPtr->SetSkeletalMesh(DebugMesh);
+		}
+		
+		for (int32 DebugIdx = 0; DebugIdx < DebugAttachComponents.Num(); ++DebugIdx)
+		{
+			USkeletalMeshComponent* DebugComponent = DebugAttachComponents[DebugIdx].MeshCompPtr.Get();
+			if (!IsValid(DebugComponent))
+			{
+				continue;
+			}
+
+			const FDebugPelvicAttachMesh& DebugSettings = Settings.DebugPelvicAttachMeshes[DebugIdx];
+			bool bAttached = DebugComponent->AttachToComponent(&TargetMeshComponent, FAttachmentTransformRules::SnapToTargetIncludingScale, DebugSettings.TargetBone.BoneName);
+			if (!bAttached)
+			{
+				continue;
+			}
+			
+			DebugComponent->RegisterComponentWithWorld(TargetMeshComponent.GetWorld());
+			DebugComponent->SetRelativeLocationAndRotation(DebugSettings.OffsetTranslation, DebugSettings.OffsetRotation);
+		}
+
+		bDebugAttachNeedsHookup = false;
+	}
+
+	// Make sure debug components (valid or null) are hooked in to test AttachedComp code in retarget editor
+	for (int32 DebugIdx = 0; DebugIdx < DebugAttachComponents.Num(); ++DebugIdx)
+	{
+		USkeletalMeshComponent* DebugComponent = DebugAttachComponents[DebugIdx].MeshCompPtr.Get();
+		if (!Settings.DebugPelvicAttachMeshes.IsValidIndex(DebugIdx))
+		{
+			continue;
+		}
+		
+		const FName TargetPinBone = Settings.DebugPelvicAttachMeshes[DebugIdx].TargetBone.BoneName;
+		if (TargetPinBone == NAME_None)
+		{
+			continue;
+		}
+		
+		const int32 PinSettingsIdx = Settings.CheckPropBones.IndexOfByPredicate([this,TargetPinBone](const FPinBoneSettings& Pin){return (ApplyBodyMap(Pin.SourceBone.BoneName) == TargetPinBone);});
+		if (PinSettingsIdx == INDEX_NONE)
+		{
+			continue;
+		}
+
+		Settings.CheckPropBones[PinSettingsIdx].AttachedComponent = DebugComponent;
+	}
 }
 
 FCriticalSection FIKRetargetRelativePelvicMotionOp::DebugDataMutex;
