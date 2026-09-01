@@ -318,6 +318,11 @@ namespace UnrealToolbox
 			writer.WriteNumber("minLength", 1);
 			writer.WriteString("description", "Absolute or environment-expanded path to a Windows executable, or a bare executable name, whose file version represents the installed tool version.");
 			writer.WriteEndObject();
+			writer.WriteStartObject("windowsProductVersionPath");
+			writer.WriteString("type", "string");
+			writer.WriteNumber("minLength", 1);
+			writer.WriteString("description", "Absolute or environment-expanded path to a Windows executable, or a bare executable name, whose product version represents the installed tool version. Ignores the +build metadata suffix and preserves prerelease labels.");
+			writer.WriteEndObject();
 			writer.WriteStartObject("windowsMsiProductVersion");
 			writer.WriteString("type", "boolean");
 			writer.WriteString("description", "Whether the Windows Installer ProductVersion represents the installed tool version.");
@@ -342,7 +347,7 @@ namespace UnrealToolbox
 			writer.WriteStartArray("required");
 			writer.WriteStringValue("windowsFileVersionPath");
 			writer.WriteEndArray();
-			WriteInstalledVersionAuthorityExclusions(writer, "windowsMsiProductVersion", "windowsArpDisplayVersion");
+			WriteInstalledVersionAuthorityExclusions(writer, "windowsMsiProductVersion", "windowsArpDisplayVersion", "windowsProductVersionPath");
 			writer.WriteEndObject();
 			writer.WriteStartObject();
 			writer.WriteStartArray("required");
@@ -353,32 +358,36 @@ namespace UnrealToolbox
 			writer.WriteBoolean("const", true);
 			writer.WriteEndObject();
 			writer.WriteEndObject();
-			WriteInstalledVersionAuthorityExclusions(writer, "windowsFileVersionPath", "windowsArpDisplayVersion");
+			WriteInstalledVersionAuthorityExclusions(writer, "windowsFileVersionPath", "windowsArpDisplayVersion", "windowsProductVersionPath");
 			writer.WriteEndObject();
 			writer.WriteStartObject();
 			writer.WriteStartArray("required");
 			writer.WriteStringValue("windowsArpDisplayVersion");
 			writer.WriteEndArray();
-			WriteInstalledVersionAuthorityExclusions(writer, "windowsFileVersionPath", "windowsMsiProductVersion");
+			WriteInstalledVersionAuthorityExclusions(writer, "windowsFileVersionPath", "windowsMsiProductVersion", "windowsProductVersionPath");
+			writer.WriteEndObject();
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("windowsProductVersionPath");
+			writer.WriteEndArray();
+			WriteInstalledVersionAuthorityExclusions(writer, "windowsFileVersionPath", "windowsMsiProductVersion", "windowsArpDisplayVersion");
 			writer.WriteEndObject();
 			writer.WriteEndArray();
 			writer.WriteEndObject();
 		}
 
-		static void WriteInstalledVersionAuthorityExclusions(Utf8JsonWriter writer, string first, string second)
+		static void WriteInstalledVersionAuthorityExclusions(Utf8JsonWriter writer, params string[] authorities)
 		{
 			writer.WriteStartObject("not");
 			writer.WriteStartArray("anyOf");
-			writer.WriteStartObject();
-			writer.WriteStartArray("required");
-			writer.WriteStringValue(first);
-			writer.WriteEndArray();
-			writer.WriteEndObject();
-			writer.WriteStartObject();
-			writer.WriteStartArray("required");
-			writer.WriteStringValue(second);
-			writer.WriteEndArray();
-			writer.WriteEndObject();
+			foreach (string authority in authorities)
+			{
+				writer.WriteStartObject();
+				writer.WriteStartArray("required");
+				writer.WriteStringValue(authority);
+				writer.WriteEndArray();
+				writer.WriteEndObject();
+			}
 			writer.WriteEndArray();
 			writer.WriteEndObject();
 		}

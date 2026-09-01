@@ -27,6 +27,45 @@ namespace UnrealToolbox.Tests
 			Assert.False(installedVersion.GetProperty("additionalProperties").GetBoolean());
 			Assert.Contains(installedVersion.GetProperty("oneOf")[0].GetProperty("required").EnumerateArray(), item => item.GetString() == "windowsFileVersionPath");
 			Assert.Equal("string", installedVersion.GetProperty("properties").GetProperty("windowsFileVersionPath").GetProperty("type").GetString());
+			Assert.Equal("string", installedVersion.GetProperty("properties").GetProperty("windowsProductVersionPath").GetProperty("type").GetString());
+		}
+
+		[Theory]
+		[InlineData("Tool.exe", true)]
+		[InlineData(@"C:\Program Files\Tool\Tool.exe", true)]
+		[InlineData(@"%LOCALAPPDATA%\Tool\Tool.exe", true)]
+		[InlineData(@"..\Tool.exe", false)]
+		[InlineData(@"Tools\Tool.exe", false)]
+		[InlineData("", false)]
+		[InlineData(" Tool.exe ", false)]
+		public void ProductVersionManifestRoundTripsAndUsesExistingPathRules(string path, bool valid)
+		{
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig { WindowsProductVersionPath = path },
+			};
+			byte[] json = JsonSerializer.SerializeToUtf8Bytes(config, ToolManifestJson.SerializerOptions);
+			ToolConfig restored = Assert.IsType<ToolConfig>(JsonSerializer.Deserialize<ToolConfig>(json, ToolManifestJson.DeserializerOptions));
+
+			Assert.Equal(path, restored.InstalledVersion?.WindowsProductVersionPath);
+			Assert.Equal(valid, ToolManifestValidator.Validate(restored, packageDir: null).IsValid);
+		}
+
+		[Fact]
+		public void ProductAndFileVersionCannotBothControlInstalledVersion()
+		{
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig
+				{
+					WindowsFileVersionPath = "Tool.exe",
+					WindowsProductVersionPath = "Tool.exe",
+				},
+			};
+
+			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir: null);
+			Assert.False(result.IsValid);
+			Assert.Contains(result.Issues, issue => issue.Path == "installedVersion");
 		}
 
 		[Fact]
@@ -381,7 +420,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void SchemaEncodesTheSameThreeWayInstalledVersionUnion()
+		public void SchemaEncodesTheSameFourWayInstalledVersionUnion()
 		{
 			using MemoryStream stream = new MemoryStream();
 			ToolManifestSchema.Write(stream);
@@ -390,7 +429,7 @@ namespace UnrealToolbox.Tests
 			using JsonDocument document = JsonDocument.Parse(stream);
 			JsonElement installedVersion = document.RootElement.GetProperty("$defs").GetProperty("installedVersion");
 			Assert.False(installedVersion.GetProperty("additionalProperties").GetBoolean());
-			Assert.Equal(3, installedVersion.GetProperty("oneOf").GetArrayLength());
+			Assert.Equal(4, installedVersion.GetProperty("oneOf").GetArrayLength());
 		}
 
 		[Fact]
@@ -402,7 +441,7 @@ namespace UnrealToolbox.Tests
 
 			using JsonDocument document = JsonDocument.Parse(stream);
 			JsonElement alternatives = document.RootElement.GetProperty("$defs").GetProperty("installedVersion").GetProperty("oneOf");
-			string[] authorities = { "windowsFileVersionPath", "windowsMsiProductVersion", "windowsArpDisplayVersion" };
+			string[] authorities = { "windowsFileVersionPath", "windowsMsiProductVersion", "windowsArpDisplayVersion", "windowsProductVersionPath" };
 			for (int index = 0; index < authorities.Length; index++)
 			{
 				JsonElement alternative = alternatives[index];
@@ -410,7 +449,7 @@ namespace UnrealToolbox.Tests
 				Assert.Contains(alternative.GetProperty("required").EnumerateArray(), item => item.GetString() == authority);
 
 				JsonElement exclusions = alternative.GetProperty("not").GetProperty("anyOf");
-				Assert.Equal(2, exclusions.GetArrayLength());
+				Assert.Equal(authorities.Length - 1, exclusions.GetArrayLength());
 				for (int otherIndex = 0; otherIndex < authorities.Length; otherIndex++)
 				{
 					if (otherIndex == index)

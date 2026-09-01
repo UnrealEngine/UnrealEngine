@@ -119,6 +119,13 @@ namespace UnrealToolbox
 		public string? WindowsFileVersionPath { get; set; }
 
 		/// <summary>
+		/// Absolute or environment-expanded path, or bare executable name, whose Windows product version represents the installed tool version.
+		/// The +build metadata suffix is ignored. Prerelease labels are preserved.
+		/// Bare names use the same resolution as WindowsFileVersionPath.
+		/// </summary>
+		public string? WindowsProductVersionPath { get; set; }
+
+		/// <summary>
 		/// Whether the Windows Installer ProductVersion represents the installed tool version.
 		/// </summary>
 		public bool? WindowsMsiProductVersion { get; set; }

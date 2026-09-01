@@ -7517,6 +7517,39 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task ProductVersionObservationRecognisesAnAppUpdateDuringRefresh()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Reads Windows product-version metadata.");
+			Assembly assembly = typeof(ToolCatalogTests).Assembly;
+			string releaseVersion = Assert.IsType<AssemblyInformationalVersionAttribute>(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()).InformationalVersion.Split('+')[0];
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig { WindowsProductVersionPath = assembly.Location },
+			};
+			CurrentToolDeploymentInfo current = MakeCurrent("previous-release", config);
+			ToolId toolId = new ToolId("self-updated-tool");
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+			await using ToolCatalog catalog = new ToolCatalog(
+				Array.Empty<IToolMarketplace>(),
+				NullLogger<ToolCatalog>.Instance,
+				telemetry,
+				builder,
+				NullToolLaunchSettingsService.Instance,
+				null,
+				null,
+				_configFile,
+				_toolsDir);
+
+			ApplyAndFlush(catalog, MakeTool(toolId, "Self-updated tool", current: current, latest: MakeMarketplaceDeployment("000000000000000000000002", releaseVersion)));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(releaseVersion, item.ObservedVersion);
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Null(GetDeploymentTaskOrNull(catalog, toolId));
+		}
+
+		[Fact]
 		public async Task ExactObservedVersionSuppressesAutomaticUpdateAndMismatchDoesNot()
 		{
 			const string ExpectedVersion = "1.2.3-exact";

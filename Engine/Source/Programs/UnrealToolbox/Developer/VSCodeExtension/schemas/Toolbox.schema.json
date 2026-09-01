@@ -275,6 +275,11 @@
           "minLength": 1,
           "description": "Absolute or environment-expanded path to a Windows executable, or a bare executable name, whose file version represents the installed tool version."
         },
+        "windowsProductVersionPath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute or environment-expanded path to a Windows executable, or a bare executable name, whose product version represents the installed tool version. Ignores the \u002Bbuild metadata suffix and preserves prerelease labels."
+        },
         "windowsMsiProductVersion": {
           "type": "boolean",
           "description": "Whether the Windows Installer ProductVersion represents the installed tool version."
@@ -327,6 +332,11 @@
                 "required": [
                   "windowsArpDisplayVersion"
                 ]
+              },
+              {
+                "required": [
+                  "windowsProductVersionPath"
+                ]
               }
             ]
           }
@@ -351,6 +361,11 @@
                 "required": [
                   "windowsArpDisplayVersion"
                 ]
+              },
+              {
+                "required": [
+                  "windowsProductVersionPath"
+                ]
               }
             ]
           }
@@ -369,6 +384,35 @@
               {
                 "required": [
                   "windowsMsiProductVersion"
+                ]
+              },
+              {
+                "required": [
+                  "windowsProductVersionPath"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "windowsProductVersionPath"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "windowsFileVersionPath"
+                ]
+              },
+              {
+                "required": [
+                  "windowsMsiProductVersion"
+                ]
+              },
+              {
+                "required": [
+                  "windowsArpDisplayVersion"
                 ]
               }
             ]

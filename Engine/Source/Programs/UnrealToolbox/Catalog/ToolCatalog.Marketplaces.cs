@@ -531,6 +531,7 @@ namespace UnrealToolbox
 			}
 			return installedVersion switch
 			{
+				{ WindowsProductVersionPath: not null } => WindowsInstalledVersion.ReadPeProductVersion(current.Dir, installedVersion.WindowsProductVersionPath, LogObservationFailure),
 				{ WindowsFileVersionPath: not null } => _peFileVersionReader == null
 					? WindowsInstalledVersion.ReadPeFileVersion(current.Dir, installedVersion.WindowsFileVersionPath, LogObservationFailure)
 					: WindowsInstalledVersion.ReadPeFileVersion(true, current.Dir, installedVersion.WindowsFileVersionPath, _peFileVersionReader, LogObservationFailure),

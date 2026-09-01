@@ -33,6 +33,7 @@ namespace UnrealToolbox
 
 			int authorityCount = 0;
 			authorityCount += installedVersion.WindowsFileVersionPath != null ? 1 : 0;
+			authorityCount += installedVersion.WindowsProductVersionPath != null ? 1 : 0;
 			authorityCount += installedVersion.WindowsMsiProductVersion.HasValue ? 1 : 0;
 			authorityCount += installedVersion.WindowsArpDisplayVersion != null ? 1 : 0;
 			if (authorityCount != 1)
@@ -43,7 +44,13 @@ namespace UnrealToolbox
 
 			if (installedVersion.WindowsFileVersionPath != null)
 			{
-				ValidateWindowsFileVersionPath(installedVersion.WindowsFileVersionPath, result);
+				ValidateWindowsVersionPath(installedVersion.WindowsFileVersionPath, "installedVersion.windowsFileVersionPath", result);
+				return;
+			}
+
+			if (installedVersion.WindowsProductVersionPath != null)
+			{
+				ValidateWindowsVersionPath(installedVersion.WindowsProductVersionPath, "installedVersion.windowsProductVersionPath", result);
 				return;
 			}
 
@@ -56,23 +63,23 @@ namespace UnrealToolbox
 			ValidateWindowsArpDisplayVersion(installedVersion.WindowsArpDisplayVersion!, result);
 		}
 
-		static void ValidateWindowsFileVersionPath(string windowsFileVersionPath, ToolManifestValidationResult result)
+		static void ValidateWindowsVersionPath(string windowsVersionPath, string propertyPath, ToolManifestValidationResult result)
 		{
-			ValidateRequired(windowsFileVersionPath, "installedVersion.windowsFileVersionPath", result);
-			if (String.IsNullOrWhiteSpace(windowsFileVersionPath)
-				|| !String.Equals(windowsFileVersionPath, windowsFileVersionPath.Trim(), StringComparison.Ordinal))
+			ValidateRequired(windowsVersionPath, propertyPath, result);
+			if (String.IsNullOrWhiteSpace(windowsVersionPath)
+				|| !String.Equals(windowsVersionPath, windowsVersionPath.Trim(), StringComparison.Ordinal))
 			{
 				return;
 			}
 
-			string validationPath = Regex.Replace(windowsFileVersionPath, "%[^%]+%", match => match.Index == 0 ? @"C:\Environment" : "Environment", RegexOptions.CultureInvariant);
+			string validationPath = Regex.Replace(windowsVersionPath, "%[^%]+%", match => match.Index == 0 ? @"C:\Environment" : "Environment", RegexOptions.CultureInvariant);
 			if (IsFullyQualifiedWindowsPath(validationPath)
 				|| (!validationPath.Contains('\\') && !validationPath.Contains('/') && validationPath.IndexOf(':') < 0))
 			{
 				return;
 			}
 
-			result.AddError("installedVersion.windowsFileVersionPath", "Path must be an absolute Windows path, an environment-expanded path, or a bare executable name.");
+			result.AddError(propertyPath, "Path must be an absolute Windows path, an environment-expanded path, or a bare executable name.");
 		}
 
 		static void ValidateWindowsMsiProductVersion(ToolInstallerConfig? installer, bool authority, string? marketplaceVersion, ToolManifestValidationResult result)

@@ -33,6 +33,23 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[Theory]
+		[InlineData("1.2.1+commit", "1.2.1")]
+		[InlineData("1.3.0-dev.138+commit", "1.3.0-dev.138")]
+		[InlineData("1.3.0-dev.138", "1.3.0-dev.138")]
+		[InlineData("1.2.1.0", "1.2.1.0")]
+		[InlineData(null, null)]
+		[InlineData(" ", null)]
+		[InlineData("+commit", null)]
+		public void ProductVersionObservationPreservesReleaseIdentity(string? productVersion, string? expected)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows executable resolution rules.");
+			string executable = Path.Combine(_tempRoot.FullName, "Tool.exe");
+			File.WriteAllText(executable, String.Empty);
+
+			Assert.Equal(expected, WindowsInstalledVersion.ReadPeProductVersion(true, _tempRoot, "Tool.exe", _ => productVersion));
+		}
+
 		[Fact]
 		public void PeObservationReturnsExactFileVersionFromAbsoluteEnvironmentAndBareForms()
 		{

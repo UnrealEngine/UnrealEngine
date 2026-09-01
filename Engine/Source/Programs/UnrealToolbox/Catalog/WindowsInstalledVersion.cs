@@ -36,6 +36,22 @@ namespace UnrealToolbox
 		internal static string? ReadPeFileVersion(DirectoryReference? deploymentDirectory, string? configuredPath, Action<Exception>? failureLogger = null)
 			=> ReadPeFileVersion(OperatingSystem.IsWindows(), deploymentDirectory, configuredPath, executable => FileVersionInfo.GetVersionInfo(executable).FileVersion, failureLogger);
 
+		internal static string? ReadPeProductVersion(DirectoryReference? deploymentDirectory, string? configuredPath, Action<Exception>? failureLogger = null)
+			=> ReadPeProductVersion(OperatingSystem.IsWindows(), deploymentDirectory, configuredPath, executable => FileVersionInfo.GetVersionInfo(executable).ProductVersion, failureLogger);
+
+		internal static string? ReadPeProductVersion(bool isWindows, DirectoryReference? deploymentDirectory, string? configuredPath, PeFileVersionReader productVersionReader, Action<Exception>? failureLogger = null)
+		{
+			string? version = ReadPeFileVersion(isWindows, deploymentDirectory, configuredPath, productVersionReader, failureLogger);
+			if (version == null)
+			{
+				return null;
+			}
+
+			int buildMetadataIndex = version.IndexOf('+', StringComparison.Ordinal);
+			string releaseVersion = buildMetadataIndex < 0 ? version : version[..buildMetadataIndex];
+			return String.IsNullOrWhiteSpace(releaseVersion) ? null : releaseVersion;
+		}
+
 		internal static string? ReadPeFileVersion(bool isWindows, DirectoryReference? deploymentDirectory, string? configuredPath, PeFileVersionReader peFileVersionReader, Action<Exception>? failureLogger = null)
 		{
 			if (!isWindows || String.IsNullOrWhiteSpace(configuredPath))
