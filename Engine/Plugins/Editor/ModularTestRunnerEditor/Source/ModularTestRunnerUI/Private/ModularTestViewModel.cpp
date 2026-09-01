@@ -264,6 +264,12 @@ void FModularTestViewModel::Initialize()
 	}
 
 	ModularTestViewModel::Private::LoadAdvancedRunOptionsFromConfig(bTestDependencies, bSuspendTimeouts, TimeoutScaleOverride, RecycleEnvOverride);
+
+	// A freshly constructed instance (eg the panel reopened) has no mount history of its own; without this, Refresh's empty-MountedRefs fast path would list every already-mounted companion as Unmounted.
+	for (const FModularTestRegisteredParentRecord& Record : FModularTestRunner::GetRegisteredParentRecords())
+	{
+		MountedRefs.AddUnique(Record.Ref);
+	}
 }
 
 void FModularTestViewModel::OnBeforeAllTests()

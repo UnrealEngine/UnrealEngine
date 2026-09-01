@@ -2569,6 +2569,20 @@ void UModularTestRunnerUILiveSpec::Define()
 			TEST_REQUIRE_TRUE(TEXT("The companion's own parent lists as a registry-parent root"), CompanionParentRoot != nullptr);
 			TEST_ASSERT_TRUE(TEXT("The empty-MountedRefs fast path never mounts the companion parent"), CompanionParentRoot->GetMountState() == EPluginMountState::Unmounted);
 		});
+
+		It(TEXT("InitializeSeedsMountedRefsFromRegisteredParents"), [this]()
+		{
+			// This test's own companion is already registered with automation, so a freshly Initialize()'d ViewModel must find it Mounted rather than treating MountedRefs as empty.
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			ViewModel->Initialize();
+			ViewModel->Refresh();
+
+			const TArray<TSharedPtr<FTestItemBase>>& RootItems = ViewModel->GetRootItems();
+
+			const FPluginItem* CompanionParentRoot = FindPluginRoot(RootItems, TEXT("ModularTestRunnerEditor"));
+			TEST_REQUIRE_TRUE(TEXT("The companion's own parent lists as a registry-parent root"), CompanionParentRoot != nullptr);
+			TEST_ASSERT_TRUE(TEXT("Initialize seeds MountedRefs from the live registration snapshot, so a reopened panel finds an already-mounted companion Mounted"), CompanionParentRoot->GetMountState() == EPluginMountState::Mounted);
+		});
 	});
 
 	Describe(TEXT("HubRunnerTab"), [this]()
