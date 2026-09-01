@@ -315,8 +315,8 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 		? Overrides->FlutterFrequencyScale
 		: 1.0f);
 
-	// Trunks use the hard bend limit by default; branches retain the soft penalty-spring behavior.
-	Out.bUseHardBendClamp = bIsTrunk;
+	// Trunks use the soft clamp because it looks more natural. Branches use the hard clamp because the soft clamp bleeds energy.
+	Out.bUseHardBendClamp = !bIsTrunk;
 
 	Out.WindResponseScale = Group ? Group->WindResponseScale : 1.0f;
 	Out.AmplitudeCompensationScale = (Overrides && Overrides->bOverrideAmplitudeCompensationScale)
