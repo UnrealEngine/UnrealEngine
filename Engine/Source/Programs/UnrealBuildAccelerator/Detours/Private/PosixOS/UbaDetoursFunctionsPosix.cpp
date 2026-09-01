@@ -1929,7 +1929,7 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 	auto& dirTable = *g_directoryTable;
 
 	SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
-	auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+	auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
 	DirectoryTable::Directory& dir = insres.first->second;
 	if (insres.second || dir.NeedsMainTable())
 		if (dirTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)

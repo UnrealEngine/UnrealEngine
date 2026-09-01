@@ -304,9 +304,9 @@ namespace uba
 		StringView parentName = parentPath.GetFileName();
 
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupWriteLock);
-		auto grandRes = dirTable.m_lookup.try_emplace(grandParentKey, dirTable.m_memoryBlock);
+		auto grandRes = dirTable.EmplaceDirectoryNoLock(grandParentKey);
 		DirectoryTable::Directory& grandParentDir = grandRes.first->second;
-		auto parentRes = dirTable.m_lookup.try_emplace(parentKey, dirTable.m_memoryBlock);
+		auto parentRes = dirTable.EmplaceDirectoryNoLock(parentKey);
 		DirectoryTable::Directory& parentDir = parentRes.first->second;
 		lookupWriteLock.Leave();
 
@@ -1072,7 +1072,7 @@ namespace uba
 		auto& dirTable = m_directoryTable;
 
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
-		auto res = dirTable.m_lookup.try_emplace(dirKey, dirTable.m_memoryBlock);
+		auto res = dirTable.EmplaceDirectoryNoLock(dirKey);
 		DirectoryTable::Directory& dir = res.first->second;
 		lookupLock.Leave();
 
@@ -1690,10 +1690,11 @@ namespace uba
 		mb->writtenSize    = 0;
 
 		DirectoryTable* table = new (base) DirectoryTable(*mb);
+		table->m_allocateFromArena = true; // Nodes go straight into the mapping. Cleared once the snapshot is complete
 
 		// Heap-backed during build because MemoryBlock::Free is a no-op for mapping-backed memory;
 		// compact_buckets() at the end snaps the final exact-size array into the arena.
-		table->m_lookup.set_bucket_alloc(DirectoryTable::BucketAllocator{});
+		table->m_lookup.set_bucket_alloc(DirectoryTable::LookupAllocator{});
 
 		u32 mainStart = 0;
 		u32 overlayStart = 0;
@@ -1701,7 +1702,7 @@ namespace uba
 		{
 			for (auto& kv : prevTable->m_lookup)
 			{
-				auto ins = table->m_lookup.try_emplace(kv.first, *mb);
+				auto ins = table->EmplaceDirectoryNoLock(kv.first);
 				DirectoryTable::Directory& d = ins.first->second;
 				d.latestOffset        = kv.second.latestOffset;
 				d.latestOverlayOffset = kv.second.latestOverlayOffset;
@@ -1880,7 +1881,7 @@ namespace uba
 				if (dir.populatedOffset == dir.latestOffset && dir.populatedOverlayOffset == dir.latestOverlayOffset)
 					return;
 
-				dir.files.set_bucket_alloc(DirectoryTable::BucketAllocator{});
+				dir.files.set_bucket_alloc(DirectoryTable::LookupAllocator{});
 
 				u64 itemUpperBound = ChainItemCount(dir.latestOffset, 0) + ChainItemCount(dir.latestOverlayOffset, OverlayTableFlag);
 				if (itemUpperBound > 0)
@@ -1891,7 +1892,7 @@ namespace uba
 				WalkChain(dir.latestOverlayOffset, OverlayTableFlag, dir.files);
 				WalkChain(dir.latestOffset,        0,                dir.files);
 
-				dir.files.compact_buckets(DirectoryTable::BucketAllocator{*mb});
+				dir.files.compact_buckets(DirectoryTable::LookupAllocator{*table});
 
 				u32 subdirsStart = u32(subdirOffsets.size());
 				for (auto& kv : dir.files)
@@ -1951,8 +1952,11 @@ namespace uba
 		#endif
 
 		// +256 headroom: consumer-side dirs added at runtime should fit without a rehash that
-		// would leak the old bucket array into the mapped arena.
-		table->m_lookup.compact_buckets(DirectoryTable::BucketAllocator{*mb}, u32(table->m_lookup.size() + 256));
+		// would orphan the arena bucket array and move the whole table to a heap one.
+		table->m_lookup.compact_buckets(DirectoryTable::LookupAllocator{*table}, u32(table->m_lookup.size() + 256));
+
+		// Snapshot is complete. Everything the consumer adds from here on is heap allocated
+		table->m_allocateFromArena = false;
 
 		out.handle       = handle;
 		out.mappedMemory = base;

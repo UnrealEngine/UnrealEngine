@@ -362,6 +362,82 @@ namespace uba
 		});
 	}
 
+	UBA_TEST(DirectoryVisibility, OverlayResetReleasesLookupMemory)
+	{
+		return RunVisibilitySession(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction&, uintptr_t)
+		{
+			// A reused process tears down and rebuilds its overlay once per job. The lookup it inherits from the snapshot lives
+			// in a fixed-size arena that never reclaims memory, so nothing added after the snapshot may land there or a
+			// long-lived process eventually runs out.
+			auto dir = VisibilityPath(ToView(wd), TCV("mixed"));
+			auto shadowed = VisibilityPath(dir, TCV("shadowed.txt"));
+			auto sibling = VisibilityPath(dir, TCV("sibling.txt"));
+			auto added = VisibilityPath(dir, TCV("added.txt"));
+			auto onlyOverlay = VisibilityPath(ToView(wd), TCV("hidden/only-overlay/out.txt"));
+			CHECK_TRUE(VisibilityCreateFile(logger, dir, TCV("shadowed.txt"), TCV("disk")));
+			CHECK_TRUE(VisibilityCreateFile(logger, dir, TCV("sibling.txt"), TCV("disk")));
+			session.WriteDirectoryEntries(VisibilityKey(dir), dir);
+			CHECK_TRUE(session.CreateVirtualFile(shadowed.data, "virtual", 7, true, false));
+			CHECK_TRUE(session.CreateVirtualFile(added.data, "virtual", 7, true, false));
+			CHECK_TRUE(session.CreateVirtualFile(onlyOverlay.data, "virtual", 7, true, false));
+
+			DirTableSnapshot snapshot;
+			CHECK_TRUE(CreateDirectoryTableSnapshot(snapshot, 16 * 1024 * 1024, nullptr, 0, session.GetDirectoryTableMemory(), session.GetDirectoryTableSize(nullptr).main, nullptr, 0, TC("OverlayResetSnapshot"), logger));
+			auto freeSnapshot = MakeGuard([&]()
+			{
+				FileMapping_Unmap(logger, snapshot.mappedMemory, snapshot.mappedSize, TC("OverlayResetSnapshot"), false);
+				FileMapping_Close(logger, snapshot.handle, TC("OverlayResetSnapshot"));
+			});
+			auto& reader = *(DirectoryTable*)snapshot.mappedMemory;
+			u64 arenaSize = reader.m_memoryBlock.writtenSize;
+
+			auto sizeOf = [&](const StringBufferBase& path, u64& outSize)
+			{
+				DirTableOffset offset;
+				if (reader.EntryExists(path, false, &offset) != DirectoryTable::Exists_Yes)
+					return false;
+				DirectoryTable::EntryInformation info;
+				reader.GetEntryInformation(info, offset);
+				outSize = info.size;
+				return true;
+			};
+			u64 diskSize = 0;
+			CHECK_TRUE(sizeOf(shadowed, diskSize));
+
+			DirectoryTableOverlay overlay;
+			session.CreateOverlay(overlay);
+			auto guard = MakeGuard([&]() { session.DestroyOverlay(overlay); });
+
+			for (u32 cycle = 0; cycle != 8; ++cycle)
+			{
+				{
+					OverlayEditScope scope(overlay);
+					session.ResetOverlay(overlay, nullptr, 0);
+				}
+				StringBuffer<> files;
+				files.Append(shadowed).Append(';').Append(added).Append(';').Append(onlyOverlay);
+				CHECK_TRUE(session.PopulateOverlayFiles(overlay, files));
+				reader.InitOverlay(overlay.memory, overlay.size);
+
+				u64 size = 0;
+				CHECK_TRUE(sizeOf(shadowed, size) && size == 7);
+				CHECK_TRUE(sizeOf(added, size) && size == 7);
+				CHECK_TRUE(sizeOf(onlyOverlay, size) && size == 7);
+				CHECK_TRUE(sizeOf(sibling, size) && size == diskSize);
+
+				reader.DeinitOverlay();
+
+				CHECK_TRUE(sizeOf(shadowed, size) && size == diskSize);
+				CHECK_TRUE(reader.EntryExists(added) == DirectoryTable::Exists_No);
+				CHECK_TRUE(reader.EntryExists(onlyOverlay) != DirectoryTable::Exists_Yes);
+				CHECK_TRUE(sizeOf(sibling, size) && size == diskSize);
+
+				CHECK_TRUE(reader.m_memoryBlock.writtenSize == arenaSize);
+			}
+			return true;
+		});
+	}
+
 	UBA_TEST(DirectoryVisibility, FixedOverlayCapacity)
 	{
 		return RunVisibilitySession(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction&, uintptr_t)

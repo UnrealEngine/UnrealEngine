@@ -1616,7 +1616,7 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 	auto& dirTable = *g_directoryTable;
 
 	SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
-	auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+	auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
 	DirectoryTable::Directory& dir = insres.first->second;
 	if (insres.second || dir.NeedsMainTable())
 	{

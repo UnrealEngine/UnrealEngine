@@ -1464,7 +1464,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		DirHash hash(dirName);
 
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
-		auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+		auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
 		DirectoryTable::Directory& dir = insres.first->second;
 		if (insres.second || dir.NeedsMainTable())
 			if (dirTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
@@ -1595,7 +1595,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			DirHash hash(fileNameLower);
 			UBA_ASSERT(!isDeleteOnClose);
 			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
-			auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+			auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
 			DirectoryTable::Directory& dir = insres.first->second;
 			if (insres.second || dir.NeedsMainTable())
 			{
