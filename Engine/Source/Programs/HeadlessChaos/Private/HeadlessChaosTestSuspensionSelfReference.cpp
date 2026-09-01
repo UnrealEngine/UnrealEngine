@@ -30,6 +30,8 @@
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/SuspensionConstraintProxy.h"
+#include <atomic>
+#include "Tests/WarnFilterScope.h"
 
 namespace ChaosTest
 {
@@ -37,6 +39,38 @@ namespace ChaosTest
 
 	namespace
 	{
+		/** Given a log name, verbosity and message, suppress and count each matching log containing the search string within the scope of this type */
+		struct FCountedWarnFilterScope
+		{
+			FCountedWarnFilterScope(FName InLogName, ELogVerbosity::Type InVerbosity, const TCHAR* InSearchString)
+				: WarnFilter([this, InLogName, InVerbosity, InSearchString](const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
+				{
+					if (Verbosity != InVerbosity || Category != InLogName || FCString::Strstr(Message, InSearchString) == nullptr)
+					{
+						return false;
+					}
+
+					HitCount++;
+					return true;
+				})
+			{
+			}
+
+			FCountedWarnFilterScope(const FCountedWarnFilterScope&) = delete;
+			FCountedWarnFilterScope& operator=(const FCountedWarnFilterScope&) = delete;
+			FCountedWarnFilterScope(FCountedWarnFilterScope&&) = delete;
+			FCountedWarnFilterScope& operator=(FCountedWarnFilterScope&&) = delete;
+
+			// Keep the atomic above the warn filter - it's required to be ready during the construction of the warn filter above.
+			std::atomic<int32> HitCount{ 0 };
+			FWarnFilterScope WarnFilter;
+		};
+
+		[[nodiscard]] static FCountedWarnFilterScope FilterWarnings(const FName InLogName, ELogVerbosity::Type InVerbosity, const TCHAR* InSearchString)
+		{
+			return FCountedWarnFilterScope(InLogName, InVerbosity, InSearchString);
+		}
+
 		/** Fixed step used throughout - large enough that the suspension spring does real work. */
 		constexpr FReal SuspensionClusterUnionDt = 0.05;
 
@@ -281,9 +315,15 @@ namespace ChaosTest
 			for (int32 ParticleIndex = 0; ParticleIndex < NumParticles; ++ParticleIndex)
 			{
 				SuspensionConstraints.AddConstraint(DynamicParticles[ParticleIndex], FVec3(0), SuspensionSettings);
-				SuspensionConstraints.SetGroundParticle(ConstraintIndex, DynamicParticles[ParticleIndex]);
 
 				// Rejected, so the constraint is left with no ground at all rather than itself.
+				{
+					FCountedWarnFilterScope WarningCapture = FilterWarnings("LogChaos", ELogVerbosity::Warning, TEXT("Rejected suspension ground particle"));
+
+					SuspensionConstraints.SetGroundParticle(ConstraintIndex, DynamicParticles[ParticleIndex]);
+					EXPECT_EQ(WarningCapture.HitCount.load(), 1);
+				}
+
 				EXPECT_EQ(SuspensionConstraints.GetConstrainedParticles(ConstraintIndex)[1], nullptr);
 				++ConstraintIndex;
 			}
@@ -382,7 +422,10 @@ namespace ChaosTest
 		FSingleParticlePhysicsProxy* MergedPropProxy = Vehicle.MergedPropProxy;
 		Solver->EnqueueCommandImmediate([Solver, Suspension, MergedPropProxy]()
 			{
+				FCountedWarnFilterScope WarningCapture = FilterWarnings("LogChaos", ELogVerbosity::Warning, TEXT("Rejected suspension ground particle"));
+
 				Solver->SetSuspensionTarget(Suspension, FVec3(0, 0, 50), FVec3(0, 0, 1), /*Enabled=*/true, MergedPropProxy);
+				EXPECT_EQ(WarningCapture.HitCount.load(), 1);
 			});
 		FlushSolver(Solver);
 
@@ -471,7 +514,12 @@ namespace ChaosTest
 				FGeometryParticleHandle* VehicleParticle = Handle->GetVehicleParticle();
 				EXPECT_NE(VehicleParticle, nullptr);
 
-				Solver->GetSuspensionConstraints().SetGroundParticle(Handle->GetConstraintIndex(), VehicleParticle);
+				{
+					FCountedWarnFilterScope WarningCapture = FilterWarnings("LogChaos", ELogVerbosity::Warning, TEXT("Rejected suspension ground particle"));
+					Solver->GetSuspensionConstraints().SetGroundParticle(Handle->GetConstraintIndex(), VehicleParticle);
+
+					EXPECT_EQ(WarningCapture.HitCount.load(), 1);
+				}
 			});
 		FlushSolver(Solver);
 
