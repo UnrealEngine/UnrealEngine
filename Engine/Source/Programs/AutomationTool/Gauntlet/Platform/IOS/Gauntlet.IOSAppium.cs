@@ -202,11 +202,6 @@ namespace Gauntlet
 		/// </summary>
 		private AppiumLocalService Server = null;
 
-		/// <summary>
-		/// Handle to the manually-launched WebDriverAgent runner process on the device (see <see cref="Start"/>).
-		/// </summary>
-		private ILongProcessResult WdaProcess = null;
-
 		private Thread MonitorThread = null;
 
 		private AutoResetEvent MonitorTrigger = null;
@@ -335,15 +330,19 @@ namespace Gauntlet
 				try
 				{
 					string WdaRunnerBundleId = $"{AppiumConfig.WdaBundleId}.xctrunner";
-					string WdaEnvironmentVariables = $"{{\"USE_PORT\":\"{AppiumConfig.WdaPort}\",\"WDA_PRODUCT_BUNDLE_IDENTIFIER\":\"{WdaRunnerBundleId}\"}}";
-					string WdaLaunchCommand = $"device process launch --terminate-existing --console --environment-variables {WdaEnvironmentVariables} --device {UUID} {WdaRunnerBundleId}";
+
+					if (AppiumConfig.WdaPort != 8100)
+					{
+						Log.Warning("AppiumConfig.WdaPort is {0} (non-default) but USE_PORT can't be passed to the WDA runner launch on {1}; WDA will listen on its built-in default port 8100 instead.", AppiumConfig.WdaPort, UUID);
+					}
+					string WdaLaunchCommand = $"device process launch --terminate-existing --device {UUID} {WdaRunnerBundleId}";
 
 					Log.Info("Launching WebDriverAgent runner ({0}) on device {1}, listening on port {2}...", WdaRunnerBundleId, UUID, AppiumConfig.WdaPort);
-					WdaProcess = TargetDeviceIOS.ExecuteDevicectlCommandNoWait(WdaLaunchCommand, AdditionalOptions: ERunOptions.SpewIsVerbose);
+					IProcessResult LaunchResult = TargetDeviceIOS.ExecuteDevicectlCommand(WdaLaunchCommand, null, 60);
 
-					if (WdaProcess.HasExited)
+					if (LaunchResult.ExitCode != 0)
 					{
-						throw new AutomationException("Failed to launch WebDriverAgent runner on {0}: {1}", UUID, WdaProcess.Output);
+						throw new AutomationException("Failed to launch WebDriverAgent runner on {0}: {1}", UUID, LaunchResult.Output);
 					}
 				}
 				catch (Exception Ex)
@@ -489,23 +488,10 @@ namespace Gauntlet
 			// Note: MonitorThread cleanup is handled by StopMonitorLoop() which should be called
 			// with an output directory parameter to save screenshots. See SaveArtifacts() in TargetDeviceIOS.
 
-			if (WdaProcess != null)
-			{
-				// Launched with --console, so killing the local xcrun devicectl process tears down the
-				// remote WDA runner too (same mechanism TargetDeviceIOS uses to stop the game app).
-				if (!WdaProcess.HasExited)
-				{
-					try
-					{
-						WdaProcess.ProcessObject?.Kill(true);
-					}
-					catch (Exception Ex)
-					{
-						Log.Verbose("Failed to kill WebDriverAgent runner process: {0}", Ex.Message);
-					}
-				}
-				WdaProcess = null;
-			}
+			// The WDA runner launched in Start() is not explicitly terminated here: it's launched without
+			// --console (see Start()), so there's no local process handle to kill. It's cleaned up by
+			// --terminate-existing on the next launch, and by the device reboot that happens between
+			// reservations regardless.
 		}
 
 		/// <summary>
