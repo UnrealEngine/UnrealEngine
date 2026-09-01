@@ -40,6 +40,7 @@ import (
 	"strings"
 
 	"epicgames.com/epicclang/Scripts/utils/fs"
+	"epicgames.com/epicclang/Scripts/utils/platform"
 	"epicgames.com/epicclang/Scripts/utils/term"
 	"epicgames.com/epicclang/Scripts/utils/uepaths"
 )
@@ -59,15 +60,26 @@ var moduleArchRe = regexp.MustCompile(`(?i)/EpicClang/(\d+)/bin/([^/]+)/`)
 // deployedToBuildBinary maps a deployed compiler binary name to the name of the
 // binary in the intermediate clang build tree whose PDB describes it. The
 // deployed EpicClang-cl.exe is a byte-identical copy of clang.exe, which is the
-// binary the clang.pdb belongs to, so it symbolizes against clang.exe.
+// binary the clang.pdb belongs to, so it symbolizes against clang.exe. The same
+// holds for the LLVM tool aliases: llvm-strip.exe is a copy of llvm-objcopy.exe
+// and llvm-readelf.exe a copy of llvm-readobj.exe, and only the originals have
+// a PDB of their own.
 var deployedToBuildBinary = map[string]string{
-	"EpicClang-cl.exe":  "clang.exe",
-	"EpicClangd.exe":    "clangd.exe",
-	"lld-link.exe":      "lld-link.exe",
-	"ld.lld.exe":        "ld.lld.exe",
-	"llvm-cov.exe":      "llvm-cov.exe",
-	"llvm-profdata.exe": "llvm-profdata.exe",
-	"llvm-dwp.exe":      "llvm-dwp.exe",
+	"EpicClang-cl.exe":    "clang.exe",
+	"EpicClangd.exe":      "clangd.exe",
+	"ld.lld.exe":          "ld.lld.exe",
+	"lld-link.exe":        "lld-link.exe",
+	"llvm-ar.exe":         "llvm-ar.exe",
+	"llvm-cov.exe":        "llvm-cov.exe",
+	"llvm-dwp.exe":        "llvm-dwp.exe",
+	"llvm-objcopy.exe":    "llvm-objcopy.exe",
+	"llvm-objdump.exe":    "llvm-objdump.exe",
+	"llvm-pdbutil.exe":    "llvm-pdbutil.exe",
+	"llvm-profdata.exe":   "llvm-profdata.exe",
+	"llvm-readelf.exe":    "llvm-readobj.exe",
+	"llvm-readobj.exe":    "llvm-readobj.exe",
+	"llvm-strip.exe":      "llvm-objcopy.exe",
+	"llvm-symbolizer.exe": "llvm-symbolizer.exe",
 }
 
 func main() {
@@ -478,10 +490,12 @@ func imageBase(objPath string) (uint64, error) {
 	}
 }
 
-// findSymbolizer locates a native llvm-symbolizer.exe. It prefers the one built
-// alongside the toolchain (which matches the PDB format exactly), then falls
-// back to PATH. The symbolizer always runs on the Windows x64 host regardless
-// of which flavor is being symbolized.
+// findSymbolizer locates a native llvm-symbolizer.exe of the same LLVM version
+// as the crash. It prefers the deployed toolchain, which any synced workspace
+// has, and falls back to the intermediate build and install trees so that a
+// locally built toolchain that has not been deployed still works. PATH is the
+// last resort. The symbolizer always runs on the Windows x64 host regardless of
+// which flavor is being symbolized.
 func findSymbolizer(root string, version int, buildType, override string) (string, error) {
 	if override != "" {
 		if !fs.IsFile(override) {
@@ -490,6 +504,7 @@ func findSymbolizer(root string, version int, buildType, override string) (strin
 		return override, nil
 	}
 	candidates := []string{
+		path.Join(uepaths.DeployBinDir(root, platform.Windows, version, platform.X64), "llvm-symbolizer.exe"),
 		path.Join(uepaths.BuildDir(root, version, "clang", buildType, "windows-x64"), "bin", "llvm-symbolizer.exe"),
 		path.Join(uepaths.InstallDir(root, version, "clang", buildType, "windows-x64"), "bin", "llvm-symbolizer.exe"),
 	}
@@ -501,7 +516,7 @@ func findSymbolizer(root string, version int, buildType, override string) (strin
 	if p, err := exec.LookPath("llvm-symbolizer"); err == nil {
 		return p, nil
 	}
-	return "", fmt.Errorf("could not find llvm-symbolizer.exe (looked in the intermediate build tree and on PATH; override with --symbolizer)")
+	return "", fmt.Errorf("could not find llvm-symbolizer.exe (looked in the deployed toolchain, the intermediate build tree and on PATH; override with --symbolizer)")
 }
 
 // symbolize runs llvm-symbolizer once for a batch of virtual addresses against

@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"epicgames.com/epicclang/Scripts/utils/platform"
 )
 
 // SubstDrive is the virtual drive letter that the build script maps onto the
@@ -96,6 +98,29 @@ func BuildDir(root string, version int, target, buildType, flavor string) string
 // .../clang-release/install/windows-x64.
 func InstallDir(root string, version int, target, buildType, flavor string) string {
 	return path.Join(TargetTree(root, version, target, buildType), "install", flavor)
+}
+
+// DeployRoot returns the directory the built toolchain is deployed to for a
+// host operating system, e.g. <root>/Engine/Binaries/Win64/EpicClang. Each LLVM
+// version occupies a numbered subdirectory beneath it. An unhandled operating
+// system is a programming error rather than a condition to recover from, so it
+// panics.
+func DeployRoot(root string, hostOS platform.OS) string {
+	switch hostOS {
+	case platform.Windows:
+		return path.Join(root, "Engine/Binaries/Win64/EpicClang")
+	case platform.Linux:
+		return path.Join(root, "Engine/Binaries/Linux/EpicClang")
+	default:
+		panic(fmt.Sprintf("no deploy root for host operating system %q", hostOS))
+	}
+}
+
+// DeployBinDir returns the deployed compiler binaries directory for a host
+// operating system, LLVM version and host architecture, e.g.
+// <root>/Engine/Binaries/Win64/EpicClang/20/bin/x64.
+func DeployBinDir(root string, hostOS platform.OS, version int, arch platform.Arch) string {
+	return path.Join(DeployRoot(root, hostOS), fmt.Sprintf("%d", version), "bin", string(arch))
 }
 
 // isFile reports whether a file exists at path. Kept local so uepaths has no

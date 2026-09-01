@@ -67,6 +67,7 @@ import (
 	"time"
 
 	"epicgames.com/epicclang/Scripts/utils/fs"
+	"epicgames.com/epicclang/Scripts/utils/platform"
 	"epicgames.com/epicclang/Scripts/utils/term"
 	"epicgames.com/epicclang/Scripts/utils/uepaths"
 )
@@ -111,15 +112,6 @@ const (
 	tripleLinuxArm64 = "aarch64-unknown-linux-gnueabi"
 )
 
-// Operating-system and architecture directory-name tokens. os values select the
-// deploy root; arch values are the deployed directory names under bin/ and lib/.
-const (
-	osWindows = "windows"
-	osLinux   = "linux"
-	archX64   = "x64"
-	archArm64 = "arm64"
-)
-
 var (
 	// Paths for the build directory.
 	// Variables "${Blah}" will be expanded to other paths in the same structure.
@@ -151,8 +143,8 @@ var (
 		NinjaBin:               "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/ninja-build",
 		UbaBin:                 "${ProjectRoot}/Engine/Binaries/Win64/UnrealBuildAccelerator/x64",
 		PythonBin:              "${ProjectRoot}/Engine/Binaries/ThirdParty/Python3/Win64",
-		LinuxDeployDir:         "${ProjectRoot}/Engine/Binaries/Linux/EpicClang",
-		WindowsDeployDir:       "${ProjectRoot}/Engine/Binaries/Win64/EpicClang",
+		// LinuxDeployDir and WindowsDeployDir are filled in from uepaths once the
+		// project root is known; see run.
 	}
 
 	allLLVMVersions = []LLVMVersion{
@@ -171,10 +163,30 @@ var (
 	// x64 bootstrap regardless of which host toolchains are produced. Each
 	// runtime deploys under its host OS root's lib/<arch>.
 	compilerRTTargets = []compilerRTTarget{
-		{tripleWinX64, osWindows, archX64},
-		{tripleWinArm64, osWindows, archArm64},
-		{tripleLinuxX64, osLinux, archX64},
-		{tripleLinuxArm64, osLinux, archArm64},
+		{tripleWinX64, platform.Windows, platform.X64},
+		{tripleWinArm64, platform.Windows, platform.Arm64},
+		{tripleLinuxX64, platform.Linux, platform.X64},
+		{tripleLinuxArm64, platform.Linux, platform.Arm64},
+	}
+
+	// The LLVM utility programs that deploy, under their upstream names, into
+	// every host's bin directory. The compiler driver and the language server are
+	// absent from this list because they deploy under Epic-specific names, so
+	// copyHostBinaries handles those two separately.
+	llvmToolsToDeploy = []string{
+		"ld.lld",
+		"lld-link",
+		"llvm-ar",
+		"llvm-cov",
+		"llvm-dwp",
+		"llvm-objcopy",
+		"llvm-objdump",
+		"llvm-pdbutil",
+		"llvm-profdata",
+		"llvm-readelf",
+		"llvm-readobj",
+		"llvm-strip",
+		"llvm-symbolizer",
 	}
 
 	// The set of host toolchains to build and deploy. A host is the platform
@@ -185,49 +197,47 @@ var (
 	hostsToBuild = []HostType{windowsX64, windowsArm64, linuxX64, linuxArm64}
 )
 
-// HostType identifies the platform that a built compiler toolchain runs on. os is
-// "windows" or "linux"; arch is "x64" or "arm64". The arch value is used
-// verbatim as the deployed host-architecture directory name (e.g. .../20/bin/arm64),
-// kept lowercase to match its sibling directories (include, lib, windows, linux)
-// and the paths UnrealBuildTool looks under. Keep os/arch and the isLinux
-// comparison consistently lowercase; isLinux compares case-insensitively so a
-// stray case change cannot silently route the Linux host through the Windows
-// build path.
+// HostType identifies the platform that a built compiler toolchain runs on. The
+// arch value is used verbatim as the deployed host-architecture directory name
+// (e.g. .../20/bin/arm64), which is why the platform tokens are lowercase: they
+// match their sibling directories (include, lib, windows, linux) and the paths
+// UnrealBuildTool looks under.
 type HostType struct {
-	os   string
-	arch string
+	os   platform.OS
+	arch platform.Arch
 }
 
 var (
-	windowsX64   = HostType{os: osWindows, arch: archX64}
-	windowsArm64 = HostType{os: osWindows, arch: archArm64}
-	linuxX64     = HostType{os: osLinux, arch: archX64}
-	linuxArm64   = HostType{os: osLinux, arch: archArm64}
+	windowsX64   = HostType{os: platform.Windows, arch: platform.X64}
+	windowsArm64 = HostType{os: platform.Windows, arch: platform.Arm64}
+	linuxX64     = HostType{os: platform.Linux, arch: platform.X64}
+	linuxArm64   = HostType{os: platform.Linux, arch: platform.Arm64}
 )
 
 // String returns the "<os>-<arch>" form used as the intermediate flavor and in
 // log messages, e.g. "windows-arm64".
-func (h HostType) String() string { return h.os + "-" + h.arch }
-
-// isLinux reports whether the host operating system is Linux.
-func (h HostType) isLinux() bool { return strings.EqualFold(h.os, osLinux) }
+func (h HostType) String() string { return string(h.os) + "-" + string(h.arch) }
 
 // deployRoot returns the P4 binaries root for the host operating system.
 func (h HostType) deployRoot(paths RootPaths) string {
-	if h.isLinux() {
+	switch h.os {
+	case platform.Windows:
+		return paths.WindowsDeployDir
+	case platform.Linux:
 		return paths.LinuxDeployDir
+	default:
+		panic(fmt.Sprintf("no deploy root for host operating system %q", h.os))
 	}
-	return paths.WindowsDeployDir
 }
 
 // compilerRTTarget describes one compiler-rt runtime build. triple is the target
-// triple (also the build/install flavor and EPIC_CLANG_ARCH); os (osWindows or
-// osLinux) selects the deploy root and arch (archX64 or archArm64) the lib/<arch>
-// directory it deploys into.
+// triple (also the build/install flavor and EPIC_CLANG_ARCH); os is the target
+// operating system, which selects the deploy root, and arch (platform.X64 or
+// platform.Arm64) the lib/<arch> directory it deploys into.
 type compilerRTTarget struct {
 	triple string
-	os     string
-	arch   string
+	os     platform.OS
+	arch   platform.Arch
 }
 
 var errErrorAlreadyPrinted = fmt.Errorf("an error occurred (see previous messages)")
@@ -396,6 +406,11 @@ flags:
 	if err := expandAllFields(&rootPaths); err != nil {
 		return fmt.Errorf("failed to expand root paths: %v", err)
 	}
+
+	// The deploy roots come from uepaths so that this script and the tools that
+	// read the deployed toolchain back share one definition of the layout.
+	rootPaths.WindowsDeployDir = uepaths.DeployRoot(projectRoot, platform.Windows)
+	rootPaths.LinuxDeployDir = uepaths.DeployRoot(projectRoot, platform.Linux)
 
 	// Create any root directories that may be missing.
 	for _, path := range []string{
@@ -612,7 +627,7 @@ func (b *Builder) build(llvmVersion LLVMVersion) error {
 				}
 				// Windows hosts consume the PGO profile; it is host-architecture
 				// independent, so the arm64 host reuses the x64-generated data.
-				if !host.isLinux() && llvmVersion.profdata != "" {
+				if host.os == platform.Windows && llvmVersion.profdata != "" {
 					cfg.PGOTarget = path.Join(b.paths.ProfDataDir, llvmVersion.profdata)
 				}
 				if err := b.buildClang(cfg); err != nil {
@@ -894,7 +909,7 @@ func (b *Builder) deployVersionDir(host HostType, llvmVersion LLVMVersion) strin
 // binaries, e.g. Engine/Binaries/Win64/EpicClang/20/bin/arm64. The category
 // (bin) comes before the architecture, matching the lib/<arch> runtime layout.
 func (b *Builder) hostBinDir(host HostType, llvmVersion LLVMVersion) string {
-	return path.Join(b.deployVersionDir(host, llvmVersion), "bin", host.arch)
+	return path.Join(b.deployVersionDir(host, llvmVersion), "bin", string(host.arch))
 }
 
 // deployIncludeDir returns the shared clang resource-header directory for a host
@@ -908,9 +923,9 @@ func (b *Builder) deployIncludeDir(host HostType, llvmVersion LLVMVersion) strin
 // architecture beneath a host OS root, e.g.
 // Engine/Binaries/Win64/EpicClang/20/lib/x64. The target OS is implied by the
 // root (Win64 -> Windows targets, Linux -> Linux targets), so only the target
-// architecture ("x64" or "arm64") distinguishes the runtimes here.
-func (b *Builder) deployTargetLibDir(host HostType, llvmVersion LLVMVersion, targetArch string) string {
-	return path.Join(b.deployVersionDir(host, llvmVersion), "lib", targetArch)
+// architecture distinguishes the runtimes here.
+func (b *Builder) deployTargetLibDir(host HostType, llvmVersion LLVMVersion, targetArch platform.Arch) string {
+	return path.Join(b.deployVersionDir(host, llvmVersion), "lib", string(targetArch))
 }
 
 // returns the test output directory path for the given LLVM version.
@@ -1446,7 +1461,8 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		`-DPython3_EXECUTABLE=` + b.tools.python,
 	}
 
-	if target.os == osLinux {
+	switch target.os {
+	case platform.Linux:
 		cmakeArgs = append(cmakeArgs,
 			`-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON`,
 			`-DCAREFULLY_REDIST_DIR=${CarefullyRedistLinux}`,
@@ -1456,7 +1472,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			`-DZLIB_LIBRARY=${ZLib}/lib/Unix/`+target.triple+`/libz.a`,
 			`-DZLIB_INCLUDE_DIR=${ZLib}/include`,
 		)
-	} else {
+	case platform.Windows:
 		// Reproducible builds: strip absolute paths from compiled objects and
 		// debug info. compiler-rt's standalone cmake does not include
 		// HandleLLVMOptions.cmake, so the EPIC_CLANG_PROJECT_ROOT /
@@ -1521,7 +1537,8 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			`-DCMAKE_ASM_FLAGS=`+asmFlags,
 		)
 
-		if target.triple == tripleWinArm64 {
+		switch target.arch {
+		case platform.Arm64:
 			// Build the arm64 Windows runtimes from the x64 bootstrap. The arm64
 			// import libraries are only required here, so validate them at point of
 			// use rather than gating every build on their presence.
@@ -1545,7 +1562,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 				`-DCMAKE_ASM_COMPILER_TARGET=`+tripleWinArm64,
 				`-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON`,
 			)
-		} else {
+		case platform.X64:
 			// Native x64 target. Pass the x64 import-library paths explicitly.
 			x64LibPaths := b.x64WindowsLibPaths()
 			linkerFlags += x64LibPaths
@@ -1561,12 +1578,16 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 				`-DCMAKE_ASM_MASM_FLAGS=-m64`,
 				`-DCOMPILER_RT_DEFAULT_TARGET_TRIPLE=`+tripleWinX64,
 			)
+		default:
+			panic(fmt.Sprintf("no Windows compiler-rt configuration for architecture %q", target.arch))
 		}
 
 		cmakeArgs = append(cmakeArgs,
 			`-DCMAKE_EXE_LINKER_FLAGS=`+linkerFlags,
 			`-DCMAKE_SHARED_LINKER_FLAGS=`+linkerFlags,
 		)
+	default:
+		panic(fmt.Sprintf("no compiler-rt configuration for target operating system %q", target.os))
 	}
 
 	// Apply string expansions to all the arguments, then route every
@@ -1662,14 +1683,17 @@ func (b *Builder) arm64WindowsLibPaths(what string) (string, error) {
 		b.paths.VSLibArm64, b.paths.WindowsKitLibUcrtArm64, b.paths.WindowsKitLibUmArm64), nil
 }
 
-// linuxHostTriple maps a host architecture (archX64 or archArm64) to the Linux
-// target triple used both as the compiler target and as the sysroot / zlib
-// subdirectory name.
-func linuxHostTriple(arch string) string {
-	if arch == archArm64 {
+// linuxHostTriple maps a host architecture to the Linux target triple used both
+// as the compiler target and as the sysroot / zlib subdirectory name.
+func linuxHostTriple(arch platform.Arch) string {
+	switch arch {
+	case platform.X64:
+		return tripleLinuxX64
+	case platform.Arm64:
 		return tripleLinuxArm64
+	default:
+		panic(fmt.Sprintf("no Linux triple for architecture %q", arch))
 	}
-	return tripleLinuxX64
 }
 
 // builds clang for the given clang configuration
@@ -1742,7 +1766,8 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 	// tools (tblgen, etc.) from the natively-built Windows x64 clang build.
 	nativeToolDir := b.buildDir(cfg.Version, clang, windowsX64.String()) + "/bin"
 
-	if cfg.Host.isLinux() {
+	switch cfg.Host.os {
+	case platform.Linux:
 		arch := linuxHostTriple(cfg.Host.arch)
 		cmakeArgs = append(cmakeArgs,
 			`-DCAREFULLY_REDIST_DIR=${CarefullyRedistLinux}`,
@@ -1762,8 +1787,8 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			`-DZLIB_INCLUDE_DIR:PATH=${ZLib}/include`,
 			`-DHAVE_ZLIB=1`,
 		)
-	} else {
-		// Windows host. The compiler binaries are built with the x64 bootstrap
+	case platform.Windows:
+		// The compiler binaries are built with the x64 bootstrap
 		// clang-cl for both the native x64 host and the cross-built arm64 host;
 		// the differences are the target triple (set by the arm64 toolchain
 		// file), the import-library search paths, and the zlib flavor.
@@ -1836,7 +1861,8 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			`-DLLVM_DISABLE_ASSEMBLY_FILES=1`,
 		)
 
-		if cfg.Host == windowsArm64 {
+		switch cfg.Host.arch {
+		case platform.Arm64:
 			// Cross-build an arm64 Windows compiler from the x64 bootstrap. The
 			// arm64 import libraries live under the Carefully-Redist SDK and are
 			// only required for this host, so validate them here rather than
@@ -1861,7 +1887,7 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 				`-DLLVM_INCLUDE_TESTS=OFF`,
 				`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Win64/arm64/Release/zlibstatic.lib`,
 			)
-		} else {
+		case platform.X64:
 			// Native x64 host. Pass the x64 import-library paths explicitly.
 			x64LibPaths := b.x64WindowsLibPaths()
 			linkerFlags += x64LibPaths
@@ -1869,6 +1895,8 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 				`-DCMAKE_ASM_MASM_FLAGS=-m64`,
 				`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Win64/Release/zlibstatic.lib`,
 			)
+		default:
+			panic(fmt.Sprintf("no Windows host configuration for architecture %q", cfg.Host.arch))
 		}
 
 		cmakeArgs = append(cmakeArgs,
@@ -1877,6 +1905,8 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			`-DCMAKE_EXE_LINKER_FLAGS=`+linkerFlags,
 			`-DCMAKE_SHARED_LINKER_FLAGS=`+linkerFlags,
 		)
+	default:
+		panic(fmt.Sprintf("no clang configuration for host operating system %q", cfg.Host.os))
 	}
 
 	if cfg.IsPGOInstrumented {
@@ -2132,29 +2162,29 @@ func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {
 		dst, src string
 	}
 
-	var files []DstSrc
-	if cfg.Host.isLinux() {
-		files = []DstSrc{
-			{dst: path.Join(binDir, "EpicClang++"), src: path.Join(installDir, "bin/clang++")},
-			{dst: path.Join(binDir, "ld.lld"), src: path.Join(installDir, "bin/ld.lld")},
-			{dst: path.Join(binDir, "lld-link"), src: path.Join(installDir, "bin/lld-link")},
-			{dst: path.Join(binDir, "llvm-dwp"), src: path.Join(installDir, "bin/llvm-dwp")},
-		}
-		if !cfg.IsPGOInstrumented {
-			files = append(files, DstSrc{dst: path.Join(binDir, "EpicClangd"), src: path.Join(installDir, "bin/clangd")})
-		}
-	} else {
-		files = []DstSrc{
-			{dst: path.Join(binDir, "EpicClang-cl.exe"), src: path.Join(installDir, "bin/clang-cl.exe")},
-			{dst: path.Join(binDir, "ld.lld.exe"), src: path.Join(installDir, "bin/ld.lld.exe")},
-			{dst: path.Join(binDir, "lld-link.exe"), src: path.Join(installDir, "bin/lld-link.exe")},
-			{dst: path.Join(binDir, "llvm-cov.exe"), src: path.Join(installDir, "bin/llvm-cov.exe")},
-			{dst: path.Join(binDir, "llvm-profdata.exe"), src: path.Join(installDir, "bin/llvm-profdata.exe")},
-			{dst: path.Join(binDir, "llvm-dwp.exe"), src: path.Join(installDir, "bin/llvm-dwp.exe")},
-		}
-		if !cfg.IsPGOInstrumented {
-			files = append(files, DstSrc{dst: path.Join(binDir, "EpicClangd.exe"), src: path.Join(installDir, "bin/clangd.exe")})
-		}
+	// Each host operating system determines the executable suffix, which is the
+	// same in the install tree and the deploy directory, and which compiler driver
+	// is shipped. The driver deploys under an Epic-specific name.
+	var exeSuffix, driver, epicDriver string
+	switch cfg.Host.os {
+	case platform.Windows:
+		exeSuffix, driver, epicDriver = ".exe", "clang-cl", "EpicClang-cl"
+	case platform.Linux:
+		exeSuffix, driver, epicDriver = "", "clang++", "EpicClang++"
+	default:
+		panic(fmt.Sprintf("no deployable binaries for host operating system %q", cfg.Host.os))
+	}
+	installed := func(name string) string { return path.Join(installDir, "bin", name+exeSuffix) }
+	deployed := func(name string) string { return path.Join(binDir, name+exeSuffix) }
+
+	files := []DstSrc{{dst: deployed(epicDriver), src: installed(driver)}}
+	// A PGO-instrumented build omits clang-tools-extra, so it has no language
+	// server to deploy.
+	if !cfg.IsPGOInstrumented {
+		files = append(files, DstSrc{dst: deployed("EpicClangd"), src: installed("clangd")})
+	}
+	for _, tool := range llvmToolsToDeploy {
+		files = append(files, DstSrc{dst: deployed(tool), src: installed(tool)})
 	}
 
 	for _, copy := range files {
@@ -2201,7 +2231,7 @@ func (b *Builder) copySharedResources(cfg ClangBuildConfig) error {
 	// lib/<os>/<triple> with un-suffixed file names; we flatten each into the
 	// arch-named deploy directory under the matching host OS root.
 	for _, target := range compilerRTTargets {
-		if cfg.Host.isLinux() != (target.os == osLinux) {
+		if target.os != cfg.Host.os {
 			continue
 		}
 		rtInstall := b.realInstallDir(cfg.Version, compilerRT, target.triple)
@@ -2232,7 +2262,7 @@ func (b *Builder) deploy() error {
 			continue
 		}
 		for _, host := range hostsToBuild {
-			if host.isLinux() {
+			if host.os != platform.Windows {
 				continue
 			}
 			clangd := path.Join(b.hostBinDir(host, llvmVersion), "EpicClangd.exe")
