@@ -161,6 +161,15 @@ int32 UDynamicWindSkeletalData::GetBoneSimulationGroupIndex(const int32 BoneInde
 		}
 	}
 
+	// The skeleton root is rarely authored into a group, yet the trunk-base geometry usually skins to it, so
+	// leaving it ungrouped discards the thickest section in the asset and drops it from group reporting. Adopt
+	// it into the first group instead. This grants it that group's parameters only; with no parent it owns no
+	// joint, so it still cannot be actuated -- the effect is that its geometry and reporting stop being lost.
+	if (BoneIndex == 0 && SimulationGroups.Num() > 0)
+	{
+		return 0;
+	}
+
 	return INDEX_NONE;
 }
 
@@ -199,13 +208,16 @@ float UDynamicWindSkeletalData::GetBoneInfluence(const int32 BoneIndex) const
 
 bool UDynamicWindSkeletalData::IsTrunkBone(const int32 BoneIndex) const
 {
-	if (!ExtraBonesData.Contains(BoneIndex))
-	{
-		return false;
-	}
-	
+	// The skeleton root can be adopted into group 0 even when it has no per-bone authoring record.
+	// Group membership, not presence in ExtraBonesData, is the authoritative trunk classification.
 	const int32 SimulationGroupIndex = GetBoneSimulationGroupIndex(BoneIndex);
 	return SimulationGroups.IsValidIndex(SimulationGroupIndex) ? SimulationGroups[SimulationGroupIndex].bIsTrunkGroup : false;
+}
+
+int32 UDynamicWindSkeletalData::GetBoneChainOriginBoneIndex(const int32 BoneIndex) const
+{
+	const FDynamicWindExtraBoneData* ExtraBoneData = ExtraBonesData.Find(BoneIndex);
+	return ExtraBoneData != nullptr ? ExtraBoneData->BoneChainOriginBoneIndex : INDEX_NONE;
 }
 
 float UDynamicWindSkeletalData::GetBoneChainLength(const int32 BoneIndex) const
@@ -226,6 +238,12 @@ float UDynamicWindSkeletalData::GetBoneChainLength(const int32 BoneIndex) const
 
 float UDynamicWindSkeletalData::GetBoneChainRatio(const int32 BoneIndex) const
 {
+	// Group-adopted root bones have no authored chain record; treat the root as the chain base.
+	if (BoneIndex == 0 && GetBoneSimulationGroupIndex(BoneIndex) == 0)
+	{
+		return 0.0f;
+	}
+
 	const FDynamicWindExtraBoneData* ExtraBoneData = ExtraBonesData.Find(BoneIndex);
 	if (ExtraBoneData == nullptr)
 	{
@@ -268,8 +286,8 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	const float TipFalloffPower  = (Overrides && Overrides->bOverrideTipFalloffPower)  ? Overrides->TipFalloffPower  : DefaultTipFalloffPower;
 
 	// Scales taper on the same curve as the values they scale, so a group can bias one end of the chain.
-	const float BaseFrequencyScale    = (Overrides && Overrides->bOverrideBaseFrequencyScale)    ? Overrides->BaseFrequencyScale    : 1.0f;
-	const float TipFrequencyScale     = (Overrides && Overrides->bOverrideTipFrequencyScale)     ? Overrides->TipFrequencyScale     : 1.0f;
+	const float BaseFrequencyScale = (Overrides && Overrides->bOverrideBaseFrequencyScale) ? Overrides->BaseFrequencyScale : 1.0f;
+	const float TipFrequencyScale = (Overrides && Overrides->bOverrideTipFrequencyScale) ? Overrides->TipFrequencyScale : 1.0f;
 	const float BaseSettlingTimeScale = (Overrides && Overrides->bOverrideBaseSettlingTimeScale) ? Overrides->BaseSettlingTimeScale : 1.0f;
 	const float TipSettlingTimeScale  = (Overrides && Overrides->bOverrideTipSettlingTimeScale)  ? Overrides->TipSettlingTimeScale  : 1.0f;
 	const float BaseMaxBend      = (Overrides && Overrides->bOverrideBaseMaxBendAngle) ? FMath::DegreesToRadians(Overrides->BaseMaxBendAngle) : DefaultBaseMaxBend;
@@ -278,8 +296,8 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	const float ClampedRatio = FMath::Clamp(TaperRatio, 0.0f, 1.0f);
 	const float CurveT = FMath::Pow(ClampedRatio, 1.0f / FMath::Max(TipFalloffPower, 0.0001f));
 
-	Out.Frequency    = FMath::Lerp(DefaultBaseFrequency,    DefaultTipFrequency,    CurveT)
-					 * FMath::Lerp(BaseFrequencyScale,     TipFrequencyScale,     CurveT);
+	Out.Frequency = FMath::Lerp(DefaultBaseFrequency, DefaultTipFrequency, CurveT)
+		* FMath::Lerp(BaseFrequencyScale, TipFrequencyScale, CurveT);
 	Out.SettlingTime = FMath::Lerp(DefaultBaseSettlingTime, DefaultTipSettlingTime, CurveT)
 					 * FMath::Lerp(BaseSettlingTimeScale,  TipSettlingTimeScale,  CurveT);
 	Out.MaxBend      = FMath::Lerp(BaseMaxBend,             TipMaxBend,             CurveT);
@@ -299,6 +317,9 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	Out.bUseHardBendClamp = bIsTrunk;
 
 	Out.WindResponseScale = Group ? Group->WindResponseScale : 1.0f;
+	Out.AmplitudeCompensationScale = (Overrides && Overrides->bOverrideAmplitudeCompensationScale)
+		? Overrides->AmplitudeCompensationScale
+		: 1.0f;
 
 	return Out;
 }
@@ -566,7 +587,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	FMemoryHasherBlake3 Writer;
 
 	// Bump this GUID whenever the analyzer's logic or the FDynamicWindMeshBoneData layout changes.
-	FGuid AnalyzerVersion(0x26C8EF9D, 0x7159034C, 0xF8D4B2B6, 0x4CAE1573);
+	FGuid AnalyzerVersion(0xF2A8642F, 0x7D30B9E5, 0x41C6E28A, 0x95B703DF);
 	Writer << AnalyzerVersion;
 
 	FString AssetHash = const_cast<USkeletalMesh*>(OuterMesh)->BuildDerivedDataKey(TargetPlatform);
@@ -633,10 +654,10 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 		return FIoHash();
 	}
 
-	// Mesh is ready.  A preview-bake pending flag from a prior deferral
-	// is now moot -- we'll create a task below (or return early if the
-	// data is already cached).
-	bPreviewBakePending = false;
+	if (!bForCook)
+	{
+		bPreviewBakePending = false;
+	}
 
 	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
 	if (KeyHash.IsZero())
@@ -760,9 +781,25 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 		bMeshBoneDataAssemblyIncomplete = bAssemblyGatherFailed;
 	}
 
+	// Snapshot the trunk classification on the game thread. The compiler worker must not dereference the
+	// live UObject while building baked modal inputs.
+	TUniquePtr<UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot> SkeletonSnapshot =
+		MakeUnique<UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot>();
+	const FReferenceSkeleton& ReferenceSkeleton = OuterMesh->GetRefSkeleton();
+	const int32 NumBones = ReferenceSkeleton.GetNum();
+	SkeletonSnapshot->TrunkFlags.SetNumZeroed(NumBones);
+	SkeletonSnapshot->AuthoredBoneStructure = AuthoredBoneStructure;
+	SkeletonSnapshot->bIncludeAssemblyGeometry = ResolveIncludeAssemblyGeometry();
+	SkeletonSnapshot->Density = Density;
+	SkeletonSnapshot->LeafArealDensity = LeafArealDensity;
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		SkeletonSnapshot->TrunkFlags[BoneIndex] = IsTrunkBone(BoneIndex) ? 1u : 0u;
+	}
+
 	CacheTasksByKeyHash.Emplace(
 		KeyHash,
-		MakePimpl<FDynamicWindMeshBoneDataAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform, bForCook, MoveTemp(AssemblySnapshot), bAssemblyGatherFailed));
+		MakePimpl<FDynamicWindMeshBoneDataAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform, bForCook, MoveTemp(AssemblySnapshot), MoveTemp(SkeletonSnapshot), bAssemblyGatherFailed));
 
 	FDynamicWindMeshBoneDataCompilingManager::Get().AddSkeletalData(this);
 
@@ -842,6 +879,10 @@ bool UDynamicWindSkeletalData::TryFinishOrRetry()
 		if (Task.WasAbortedWhileCompiling())
 		{
 			Retries.Add({ Task.GetTargetPlatform(), Task.IsForCook() });
+			if (Task.GetKeyHash() == MeshBoneDataKeyHash)
+			{
+				bPreviewBakePending = true;
+			}
 			DropTargetEntry(Task.GetKeyHash());
 		}
 		else if (!Task.IsForCook() && Task.HasBaseMeshOnlyResult()

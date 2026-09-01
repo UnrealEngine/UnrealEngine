@@ -7,6 +7,7 @@
 #if WITH_EDITOR
 
 #include "MeshDescription.h"
+#include "DynamicWindSkeletalData.h"
 
 class USkeletalMesh;
 struct FDynamicWindMeshBoneData;
@@ -16,20 +17,24 @@ namespace UE::DynamicWind
 	/**
 	 * Settings for analyzing a skeletal mesh.
 	 *
-	 * Density and LeafArealDensity are authored per asset on UDynamicWindSkeletalData and mixed into
-	 * the bake's derived data key, so editing either re-bakes; the bake path supplies those two fields
-	 * and bIncludeAssemblyGeometry, leaving the rest at the defaults below.
+	 * Density, LeafArealDensity, assembly inclusion, and optional PVE-authored segment geometry are supplied
+	 * by UDynamicWindSkeletalData during the bake. The remaining settings use the defaults below.
 	 */
 	struct FMeshAnalyzerSettings
 	{
 		/** Bulk density used to derive mass from cluster volume (kg/m^3). Generic hardwood ~700. */
-		float Density = 700.0f;
+		float Density = UE::DynamicWind::DefaultWoodDensityKgPerM3;
+
+		/** Optional PVE-authored segment geometry, indexed by bone. Zero length means unavailable. */
+		TArray<float> AuthoredSegmentLengthM;
+		TArray<TArray<float>> AuthoredRadiusSamplesM;
+		TArray<TArray<float>> AuthoredSampleDistancesM;
 
 		/** Vertex must have at least this skin weight on its dominant bone to count toward that bone's cluster. */
 		float MinDominantWeight = 0.0f;
 
 		/** Leaf mass per unit surface area (kg/m^2). Leaf mass = this x leaf area. */
-		float LeafArealDensity = 0.6f;
+		float LeafArealDensity = UE::DynamicWind::DefaultLeafArealDensityKgPerM2;
 
 		/**
 		 * Corrects for triangulated foliage counting both faces of a leaf card. A card modelled as two
@@ -99,6 +104,9 @@ namespace UE::DynamicWind
 	{
 		/** Copy of the part mesh's LOD0 Mesh Description (owned; the source UObject may be GC'd afterward). */
 		FMeshDescription MeshDescription;
+
+		/** Material two-sided state captured on the game thread, keyed by mesh material slot name. */
+		TMap<FName, uint8> SlotTwoSidedFlags;
 	};
 
 	/**

@@ -15,7 +15,19 @@ class UDynamicWindSkeletalData;
 class FQueuedThreadPool;
 enum class EQueuedWorkPriority : uint8;
 
-namespace UE::DynamicWind { struct FMeshAssemblySnapshot; }
+namespace UE::DynamicWind
+{
+	struct FMeshAssemblySnapshot;
+
+	struct FDynamicWindBakeSkeletonSnapshot
+	{
+		TArray<uint8> TrunkFlags;
+		TArray<FDynamicWindAuthoredBoneStructure> AuthoredBoneStructure;
+		bool bIncludeAssemblyGeometry = false;
+		float Density = UE::DynamicWind::DefaultWoodDensityKgPerM3;
+		float LeafArealDensity = UE::DynamicWind::DefaultLeafArealDensityKgPerM2;
+	};
+}
 
 class FDynamicWindMeshBoneDataCompilingManager : public IAssetCompilingManager
 {
@@ -68,6 +80,7 @@ public:
 		const class ITargetPlatform* InTargetPlatform,
 		bool bForCook,
 		TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> InAssemblySnapshot,
+		TUniquePtr<UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot> InSkeletonSnapshot,
 		bool bInAssemblyGatherFailed);
 
 	~FDynamicWindMeshBoneDataAsyncCacheTask();

@@ -175,6 +175,10 @@ namespace DynamicWindMassViewer
 		const bool bSubtree = FieldSet == EDynamicWindMassViewerField::Subtree;
 		switch (Field)
 		{
+		case EDynamicWindHeatField::ModalFrequency:
+			return Resolved.ModalFrequencyHz;
+		case EDynamicWindHeatField::Fallback:
+			return Resolved.ModalStatus == EDynamicWindModalStatus::Valid ? 0.0f : 1.0f;
 		case EDynamicWindHeatField::SettlingTime:
 			return Resolved.SimulatedSettlingTimeSeconds;
 		case EDynamicWindHeatField::BounceCount:
@@ -482,6 +486,9 @@ void FDynamicWindMassDebugEditMode::RenderHeatMap(
 		SkeletonHeight = FMath::Max(SkeletonHeight, float(CachedRefPoseComponentSpace[BoneIndex].GetLocation().Z));
 	}
 
+	TArray<FDynamicWindModalInputs> ModalInputs;
+	DynamicWindBuildModalInputs(SkeletalData, ModalInputs);
+
 	// Absolute scale, so one resolve per bone is enough; nothing depends on the other bones' values.
 	const float RangeMax = FMath::Max(State.GetHeatRangeMax(State.HeatField), UE_SMALL_NUMBER);
 
@@ -509,8 +516,15 @@ void FDynamicWindMassDebugEditMode::RenderHeatMap(
 		const FDynamicWindBonePhysicsParameters ParamsAtBase = SkeletalData.ResolveBonePhysicsParameters(BoneIndex, 0.0f);
 		const FDynamicWindBonePhysicsParameters ParamsAtTip  = SkeletalData.ResolveBonePhysicsParameters(BoneIndex, 1.0f);
 
+		FDynamicWindDampingInputs DampingInputs;
+		DampingInputs.SubtreeDragArea = BoneData.SubtreeDragArea;
+		DampingInputs.SubtreeLeafFraction = BoneData.SubtreeLeafFraction;
+		DampingInputs.SubtreeMass = BoneData.SubtreeMass;
+		const FDynamicWindModalInputs ModalInput = ModalInputs.IsValidIndex(BoneIndex)
+			? ModalInputs[BoneIndex] : FDynamicWindModalInputs{};
 		const FDynamicWindResolvedBonePhysics Resolved = DynamicWindResolveBonePhysics(
-			Params, ParamsAtBase, ParamsAtTip, BoneData.LongestPathArcLength, bIsTrunkBone);
+			Params, ParamsAtBase, ParamsAtTip, BoneData.LongestPathArcLength, bIsTrunkBone,
+			ModalInput, DampingInputs);
 
 		const FVector BoneWorld   = FTransform(PreviewComponent.GetBoneMatrix(BoneIndex)).GetLocation();
 		const FVector ParentWorld = FTransform(PreviewComponent.GetBoneMatrix(ParentBoneIndex)).GetLocation();

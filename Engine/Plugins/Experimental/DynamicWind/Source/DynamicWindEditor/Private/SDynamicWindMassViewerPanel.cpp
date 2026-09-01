@@ -15,6 +15,7 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/IConsoleManager.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
@@ -50,6 +51,10 @@ namespace DynamicWindMassViewer
 	{
 		switch (Field)
 		{
+		case EDynamicWindHeatField::ModalFrequency:
+			return LOCTEXT("HeatModalFrequency", "Heat: Modal Frequency (Hz)");
+		case EDynamicWindHeatField::Fallback:
+			return LOCTEXT("HeatFallback", "Heat: Legacy Fallback Bones");
 		case EDynamicWindHeatField::SettlingTime:
 			return LOCTEXT("HeatSettling", "Heat: Settling Time");
 		case EDynamicWindHeatField::BounceCount:
@@ -198,6 +203,8 @@ void SDynamicWindMassViewerPanel::Construct(const FArguments& InArgs)
 	CurveModeOptions.Add(MakeShared<EDynamicWindCurveMode>(EDynamicWindCurveMode::BounceCount));
 
 	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::Frequency));
+	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::ModalFrequency));
+	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::Fallback));
 	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::SettlingTime));
 	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::BounceCount));
 	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::Mass));
@@ -260,6 +267,9 @@ void SDynamicWindMassViewerPanel::Construct(const FArguments& InArgs)
 			.AutoHeight()
 			.Padding(2.0f)
 			[
+				SNew(SBox)
+				.Visibility_Lambda([this]() { return bShowCurveGraph ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
 				SAssignNew(CurveModeCombo, SComboBox<TSharedPtr<EDynamicWindCurveMode>>)
 				.OptionsSource(&CurveModeOptions)
 				.InitiallySelectedItem(CurveModeOptions[0])
@@ -271,13 +281,18 @@ void SDynamicWindMassViewerPanel::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock).Text(this, &SDynamicWindMassViewerPanel::GetCurveModeComboText)
 				]
+				]
 			]
 
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.Padding(2.0f)
 			[
-				SAssignNew(CurveGraph, SDynamicWindPhysicsCurveGraph)
+				SNew(SBox)
+				.Visibility_Lambda([this]() { return bShowCurveGraph ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					SAssignNew(CurveGraph, SDynamicWindPhysicsCurveGraph)
+				]
 			]
 
 			+ SVerticalBox::Slot()
@@ -625,22 +640,30 @@ void SDynamicWindMassViewerPanel::RebuildCurveGraph(
 	// asset would inherit when nothing is selected.
 	const bool bHasBone = BoneIndex != INDEX_NONE;
 
+	TArray<FDynamicWindModalInputs> ModalInputs;
+	DynamicWindBuildModalInputs(*SkeletalData, ModalInputs);
+	const IConsoleVariable* ModalFrequencyCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("DynamicWind.Modal.UsePhysicalFrequency"));
+	const bool bModalEnabled = ModalFrequencyCVar == nullptr || ModalFrequencyCVar->GetInt() != 0;
+	const bool bSelectedBoneUsesModalData = ModalInputs.IsValidIndex(BoneIndex) && ModalInputs[BoneIndex].bUsesModalData;
+	bShowCurveGraph = bHasBone && !(bModalEnabled && bSelectedBoneUsesModalData);
+	if (!bShowCurveGraph)
+	{
+		CurveGraph->SetCurves({}, -1.0f, FText::GetEmpty());
+		return;
+	}
+
 	// Endpoint parameters do not depend on chain length, so they resolve once for the whole sweep.
 	const FDynamicWindBonePhysicsParameters ParamsAtBase = SkeletalData->ResolveBonePhysicsParameters(BoneIndex, 0.0f);
 	const FDynamicWindBonePhysicsParameters ParamsAtTip  = SkeletalData->ResolveBonePhysicsParameters(BoneIndex, 1.0f);
 
 	SDynamicWindPhysicsCurveGraph::FCurve BaseCurve;
 	BaseCurve.Color = BaseCurveColor;
-	BaseCurve.Label = bHasBone
-		? LOCTEXT("CurveLabelBase", "chain base")
-		: LOCTEXT("CurveLabelBaseDefault", "chain base (defaults)");
+	BaseCurve.Label = LOCTEXT("CurveLabelBase", "chain base");
 	BaseCurve.Points.Reserve(SweepSamples);
 
 	SDynamicWindPhysicsCurveGraph::FCurve TipCurve;
 	TipCurve.Color = TipCurveColor;
-	TipCurve.Label = bHasBone
-		? LOCTEXT("CurveLabelTip", "chain tip")
-		: LOCTEXT("CurveLabelTipDefault", "chain tip (defaults)");
+	TipCurve.Label = LOCTEXT("CurveLabelTip", "chain tip");
 	TipCurve.Points.Reserve(SweepSamples);
 
 	for (int32 Sample = 0; Sample < SweepSamples; ++Sample)
@@ -736,19 +759,10 @@ void SDynamicWindMassViewerPanel::RebuildValues()
 	const FName BoneName = (SelectedBoneIndex < RefSkeleton.GetNum()) ? RefSkeleton.GetBoneName(SelectedBoneIndex) : NAME_None;
 	AddValueRow(LOCTEXT("BoneLabel", "Bone"), FText::FromName(BoneName));
 
-	int32 SimulationGroupIndex = INDEX_NONE;
-	for (const FDynamicWindSimulationGroupBoneLookup& Lookup : SkeletalData->SimulationGroupBones)
-	{
-		if (Lookup.BoneIndices.Contains(SelectedBoneIndex))
-		{
-			SimulationGroupIndex = Lookup.SimulationGroupIndex;
-			break;
-		}
-	}
-	bool bIsTrunkGroup = false;
+	const int32 SimulationGroupIndex = SkeletalData->GetBoneSimulationGroupIndex(SelectedBoneIndex);
+	const bool bIsTrunkGroup = SkeletalData->IsTrunkBone(SelectedBoneIndex);
 	if (SkeletalData->SimulationGroups.IsValidIndex(SimulationGroupIndex))
 	{
-		bIsTrunkGroup = SkeletalData->SimulationGroups[SimulationGroupIndex].bIsTrunkGroup;
 		AddValueRow(LOCTEXT("GroupLabel", "Sim Group"),
 			FText::FromString(FString::Printf(TEXT("%d%s"), SimulationGroupIndex, bIsTrunkGroup ? TEXT(" (Trunk)") : TEXT(""))));
 	}
@@ -764,19 +778,80 @@ void SDynamicWindMassViewerPanel::RebuildValues()
 		const FDynamicWindBonePhysicsParameters ParamsAtTip =
 			SkeletalData->ResolveBonePhysicsParameters(SelectedBoneIndex, 1.0f);
 
+		TArray<FDynamicWindModalInputs> ModalInputsForPanel;
+		DynamicWindBuildModalInputs(*SkeletalData, ModalInputsForPanel);
+		const FDynamicWindModalInputs SelectedModalRamp = ModalInputsForPanel.IsValidIndex(SelectedBoneIndex)
+			? ModalInputsForPanel[SelectedBoneIndex] : FDynamicWindModalInputs{};
+		const IConsoleVariable* ModalFrequencyCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("DynamicWind.Modal.UsePhysicalFrequency"));
+		const bool bUsePhysicalModalFrequency = ModalFrequencyCVar == nullptr || ModalFrequencyCVar->GetInt() != 0;
+		const bool bModalModeActive = SelectedModalRamp.bUsesModalData && bUsePhysicalModalFrequency;
+
 		const FDynamicWindResolvedBonePhysics ResolvedBase = DynamicWindResolveBonePhysics(
 			ParamsAtBase, ParamsAtBase, ParamsAtTip, BoneData.LongestPathArcLength, bIsTrunkGroup);
 		const FDynamicWindResolvedBonePhysics ResolvedTip = DynamicWindResolveBonePhysics(
 			ParamsAtTip, ParamsAtBase, ParamsAtTip, BoneData.LongestPathArcLength, bIsTrunkGroup);
 
-		AddValueRow(LOCTEXT("FrequencyResolved", "Frequency (base -> tip)"),
-			FText::FromString(FString::Printf(TEXT("%.2f -> %.2f Hz"),
-				ResolvedBase.FrequencyHz, ResolvedTip.FrequencyHz)));
-		AddValueRow(LOCTEXT("SettlingResolved", "Settling (base -> tip)"),
-			FText::FromString(FString::Printf(TEXT("%.2f -> %.2f s"),
-				ResolvedBase.SimulatedSettlingTimeSeconds, ResolvedTip.SimulatedSettlingTimeSeconds)));
-		AddValueRow(LOCTEXT("CurvatureGainResolved", "Amplitude Gain"),
-			FText::FromString(FString::Printf(TEXT("%.2fx"), ResolvedBase.CurvatureGain)));
+		if (!bModalModeActive)
+		{
+			AddValueRow(LOCTEXT("FrequencyResolved", "Frequency (base -> tip)"),
+				FText::FromString(FString::Printf(TEXT("%.2f -> %.2f Hz"),
+					ResolvedBase.FrequencyHz, ResolvedTip.FrequencyHz)));
+			AddValueRow(LOCTEXT("SettlingResolved", "Settling (base -> tip)"),
+				FText::FromString(FString::Printf(TEXT("%.2f -> %.2f s"),
+					ResolvedBase.SimulatedSettlingTimeSeconds, ResolvedTip.SimulatedSettlingTimeSeconds)));
+			AddValueRow(LOCTEXT("CurvatureGainResolved", "Amplitude Gain"),
+				FText::FromString(FString::Printf(TEXT("%.2fx"), ResolvedBase.CurvatureGain)));
+
+		}
+
+		// The base/tip bracket above is a synthetic ratio sweep -- it has no chain anchor of its own, so it
+		// cannot reflect physical modal frequency or physical damping; those depend on the selected bone's baked radius, inertia, and real chain.
+		// This resolves the selected bone against its own actual position and chain, so the modal frequency,
+		// the radius the modal estimate actually used, and the physical modal frequency would produce are all visible
+		// regardless of whether physical modal frequency is currently enabled.
+		const int32 NumSkeletonBones = RefSkeleton.GetNum();
+		float SkeletonHeightForRamp = 0.0f;
+		for (int32 Index = 0; Index < NumSkeletonBones; ++Index)
+		{
+			SkeletonHeightForRamp = FMath::Max(
+				SkeletonHeightForRamp,
+				float(RefSkeleton.GetBoneAbsoluteTransform(Index).GetLocation().Z));
+		}
+		FDynamicWindDampingInputs SelectedDampingInputs;
+		SelectedDampingInputs.SubtreeDragArea = BoneData.SubtreeDragArea;
+		SelectedDampingInputs.SubtreeLeafFraction = BoneData.SubtreeLeafFraction;
+		SelectedDampingInputs.SubtreeMass = BoneData.SubtreeMass;
+
+		const float SelectedBindPoseHeight = (SelectedBoneIndex < RefSkeleton.GetNum())
+			? float(RefSkeleton.GetBoneAbsoluteTransform(SelectedBoneIndex).GetLocation().Z)
+			: 0.0f;
+		const float SelectedTaperRatio = bIsTrunkGroup
+			? ((SkeletonHeightForRamp > 0.0f)
+				? FMath::Clamp(SelectedBindPoseHeight / SkeletonHeightForRamp, 0.0f, 1.0f)
+				: 0.0f)
+			: SkeletalData->GetBoneChainRatio(SelectedBoneIndex);
+		const FDynamicWindBonePhysicsParameters ParamsAtSelected =
+			SkeletalData->ResolveBonePhysicsParameters(SelectedBoneIndex, SelectedTaperRatio);
+
+		const FDynamicWindResolvedBonePhysics ResolvedSelected = DynamicWindResolveBonePhysics(
+			ParamsAtSelected, ParamsAtBase, ParamsAtTip, BoneData.LongestPathArcLength, bIsTrunkGroup,
+			SelectedModalRamp, SelectedDampingInputs);
+
+		if (bModalModeActive)
+		{
+			AddValueRow(LOCTEXT("FrequencyActual", "Modal Frequency"),
+				FText::FromString(FString::Printf(TEXT("%.3f Hz"), ResolvedSelected.ModalFrequencyHz)));
+			AddValueRow(LOCTEXT("DampingActual", "Modal Damping Ratio"),
+				FText::FromString(FString::Printf(TEXT("%.3f"), ResolvedSelected.DampingRatio)));
+			AddValueRow(LOCTEXT("EffectiveRadiusActual", "Modal Effective Radius"),
+				FText::FromString(FString::Printf(TEXT("%.2f mm"), ResolvedSelected.EffectiveRadiusM * 1000.0f)));
+			AddValueRow(LOCTEXT("ModalAmplitudeGain", "Modal Amplitude Gain"),
+				FText::FromString(FString::Printf(TEXT("%.2fx"), ResolvedSelected.CurvatureGain)));
+		}
+
+		const FDynamicWindBonePhysicsParameters SelectedParams = ParamsAtSelected;
+		AddValueRow(LOCTEXT("AmplitudeCompensationScale", "Amplitude Compensation Scale"),
+			FText::FromString(FString::Printf(TEXT("%.2fx"), SelectedParams.AmplitudeCompensationScale)));
 	}
 
 	RebuildCurveGraph(SkeletalData, SelectedBoneIndex, bIsTrunkGroup, BoneData.LongestPathArcLength);

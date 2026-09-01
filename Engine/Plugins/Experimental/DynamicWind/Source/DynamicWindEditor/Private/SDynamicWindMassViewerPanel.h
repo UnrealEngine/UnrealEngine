@@ -75,6 +75,7 @@ private:
 
 	TArray<TSharedPtr<EDynamicWindCurveMode>> CurveModeOptions;
 	TSharedPtr<SComboBox<TSharedPtr<EDynamicWindCurveMode>>> CurveModeCombo;
+	bool bShowCurveGraph = false;
 
 	TArray<TSharedPtr<EDynamicWindHeatField>> HeatFieldOptions;
 	TSharedPtr<SComboBox<TSharedPtr<EDynamicWindHeatField>>> HeatFieldCombo;

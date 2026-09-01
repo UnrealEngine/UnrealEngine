@@ -58,6 +58,30 @@ namespace
 			};
 		}
 
+		const TCHAR* BoneJsonModalStatusToString(const EDynamicWindModalStatus Status)
+		{
+			switch (Status)
+			{
+			case EDynamicWindModalStatus::Valid:
+				return TEXT("valid");
+			case EDynamicWindModalStatus::SkeletonRoot:
+				return TEXT("skeleton_root");
+			case EDynamicWindModalStatus::NoAuthoredData:
+				return TEXT("no_authored_data");
+			case EDynamicWindModalStatus::NoAuthoredSection:
+				return TEXT("no_authored_section");
+			case EDynamicWindModalStatus::RadiusOutOfRange:
+				return TEXT("radius_out_of_range");
+			case EDynamicWindModalStatus::NoJointInertia:
+				return TEXT("no_joint_inertia");
+			case EDynamicWindModalStatus::FrequencyOutOfRange:
+				return TEXT("frequency_out_of_range");
+			case EDynamicWindModalStatus::Unavailable:
+			default:
+				return TEXT("unavailable");
+			}
+		}
+
 		struct FBoneRecord
 		{
 			int32 BoneIndex = INDEX_NONE;
@@ -74,7 +98,17 @@ namespace
 			float InverseEquilibriumRigidity = 0.0f;
 			float Damping = 0.0f;
 			float FrequencyHz = 0.0f;
+			float ModalFrequencyHz = 0.0f;
+			float RequestedSettlingTime = 0.0f;
+			float SimulatedSettlingTime = 0.0f;
+			float CurvatureGain = 1.0f;
+			float EffectiveRadiusM = 0.0f;
+			float ModalLengthM = 0.0f;
+			float ModalJointInertiaKgM2 = 0.0f;
 			float DampingRatio = 0.0f;
+			EDynamicWindModalStatus ModalStatus = EDynamicWindModalStatus::Unavailable;
+			bool bAuthoredChain = false;
+			int32 ModalChainOrigin = INDEX_NONE;
 			float MaxBendRad = 0.0f;
 			float AuthoredMaxBend = 0.0f;
 			float SheddingCoefficient = 0.0f;
@@ -85,28 +119,37 @@ namespace
 
 		TSharedRef<FJsonObject> BuildBoneObject(const FBoneRecord& R)
 		{
-			TSharedRef<FJsonObject> BoneObj = MakeShared<FJsonObject>();
-			BoneObj->SetNumberField(TEXT("index"), R.BoneIndex);
-			BoneObj->SetStringField(TEXT("name"), R.BoneName.ToString());
-			BoneObj->SetNumberField(TEXT("parent"), R.ParentIndex);
-			BoneObj->SetBoolField  (TEXT("is_trunk"), R.bIsTrunkBone);
-			BoneObj->SetArrayField (TEXT("bind_pos_cm"), Vec3Array(R.BindPosePosition));
-
 			const TArray<TSharedPtr<FJsonValue>> Rot = {
 				MakeShared<FJsonValueNumber>(R.BindPoseRotation.X),
 				MakeShared<FJsonValueNumber>(R.BindPoseRotation.Y),
 				MakeShared<FJsonValueNumber>(R.BindPoseRotation.Z),
 				MakeShared<FJsonValueNumber>(R.BindPoseRotation.W) };
-			BoneObj->SetArrayField(TEXT("bind_rot_quat"), Rot);
 
+			TSharedRef<FJsonObject> BoneObj = MakeShared<FJsonObject>();
+			BoneObj->SetNumberField(TEXT("index"),                    R.BoneIndex);
+			BoneObj->SetStringField(TEXT("name"),                     R.BoneName.ToString());
+			BoneObj->SetNumberField(TEXT("parent"),                   R.ParentIndex);
+			BoneObj->SetBoolField  (TEXT("is_trunk"),                 R.bIsTrunkBone);
+			BoneObj->SetArrayField (TEXT("bind_pos_cm"),              Vec3Array(R.BindPosePosition));
+			BoneObj->SetArrayField(TEXT("bind_rot_quat"),             Rot);
 			BoneObj->SetNumberField(TEXT("mass_kg"),                  R.MassKg);
 			BoneObj->SetNumberField(TEXT("inertia_kgm2"),             R.InertiaKgM2);
 			BoneObj->SetNumberField(TEXT("drag_area_m2"),             R.DragArea);
 			BoneObj->SetNumberField(TEXT("drag_coeff"),               R.DragCoeff);
-			BoneObj->SetNumberField(TEXT("rotational_stiffness"), R.RotationalStiffness);
+			BoneObj->SetNumberField(TEXT("rotational_stiffness"),     R.RotationalStiffness);
 			BoneObj->SetNumberField(TEXT("inverse_equilibrium_rigidity"), R.InverseEquilibriumRigidity);
 			BoneObj->SetNumberField(TEXT("damping"),                  R.Damping);
 			BoneObj->SetNumberField(TEXT("frequency_hz"),             R.FrequencyHz);
+			BoneObj->SetNumberField(TEXT("modal_frequency_hz"),       R.ModalFrequencyHz);
+			BoneObj->SetNumberField(TEXT("effective_radius_m"),       R.EffectiveRadiusM);
+			BoneObj->SetNumberField(TEXT("modal_length_m"),           R.ModalLengthM);
+			BoneObj->SetNumberField(TEXT("modal_joint_inertia_kgm2"), R.ModalJointInertiaKgM2);
+			BoneObj->SetStringField(TEXT("modal_status"),             BoneJsonModalStatusToString(R.ModalStatus));
+			BoneObj->SetBoolField(TEXT("modal_authored_chain"),       R.bAuthoredChain);
+			BoneObj->SetNumberField(TEXT("modal_chain_origin"),       R.ModalChainOrigin);
+			BoneObj->SetNumberField(TEXT("requested_settling_s"),     R.RequestedSettlingTime);
+			BoneObj->SetNumberField(TEXT("simulated_settling_s"),     R.SimulatedSettlingTime);
+			BoneObj->SetNumberField(TEXT("curvature_gain"),           R.CurvatureGain);
 			BoneObj->SetNumberField(TEXT("damping_ratio"),            R.DampingRatio);
 			BoneObj->SetNumberField(TEXT("max_bend_rad"),             R.MaxBendRad);
 			BoneObj->SetNumberField(TEXT("authored_max_bend"),        R.AuthoredMaxBend);
@@ -118,10 +161,24 @@ namespace
 				const FDynamicWindMeshBoneData& M = *R.MeshBone;
 				BoneObj->SetNumberField(TEXT("longest_path_arc_length_m"), M.LongestPathArcLength);
 				BoneObj->SetNumberField(TEXT("cross_section_radius_m"),    M.CrossSectionRadius);
+				BoneObj->SetNumberField(TEXT("assembly_wood_volume_m3"),   M.AssemblyWoodVolumeM3);
+				BoneObj->SetArrayField(TEXT("assembly_wood_centroid_cm"),  Vec3Array(M.AssemblyWoodCentroidOffset));
+				BoneObj->SetNumberField(TEXT("authored_radius_start_m"),   M.AuthoredRadiusStartM);
+				BoneObj->SetNumberField(TEXT("authored_radius_end_m"),     M.AuthoredRadiusEndM);
+				BoneObj->SetNumberField(TEXT("authored_segment_length_m"), M.AuthoredSegmentLengthM);
+				BoneObj->SetNumberField(TEXT("authored_section_radius_m"), M.AuthoredSectionRadiusM);
+				BoneObj->SetNumberField(TEXT("authored_profile_span_m"),   M.AuthoredProfileSpanM);
+				BoneObj->SetNumberField(TEXT("authored_sample_count"),     M.AuthoredSampleCount);
+				BoneObj->SetBoolField(TEXT("used_authored_radius"),        M.bUsedAuthoredRadius != 0);
+				BoneObj->SetNumberField(TEXT("structural_radius_m"),       M.EffectiveStructuralRadiusM);
+				BoneObj->SetNumberField(TEXT("structural_joint_inertia_kgm2"), M.StructuralJointInertiaKgM2);
+				BoneObj->SetNumberField(TEXT("modal_participation_inertia_kgm2"), M.ModalParticipationInertiaKgM2);
+				BoneObj->SetNumberField(TEXT("frequency_inertia_kgm2"), M.StructuralJointInertiaKgM2);
 	
 				TSharedRef<FJsonObject> SubtreeObj = MakeShared<FJsonObject>();
 				SubtreeObj->SetNumberField(TEXT("mass_kg"),                M.SubtreeMass);
 				SubtreeObj->SetNumberField(TEXT("drag_area_m2"),           M.SubtreeDragArea);
+				SubtreeObj->SetNumberField(TEXT("leaf_fraction"),         M.SubtreeLeafFraction);
 				SubtreeObj->SetNumberField(TEXT("inertia_about_com_kgm2"), M.SubtreeInertiaAboutCOM);
 				SubtreeObj->SetArrayField (TEXT("com_offset_cm"),          Vec3Array(M.SubtreeCenterOfMassOffset));
 				SubtreeObj->SetArrayField (TEXT("cop_offset_cm"),          Vec3Array(M.SubtreeCenterOfPressureOffset));
@@ -393,6 +450,111 @@ TAutoConsoleVariable<float> CVarDynamicWindBranchLengthReference(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<int32> CVarDynamicWindModalUsePhysicalFrequency(
+	TEXT("DynamicWind.Modal.UsePhysicalFrequency"),
+	1,
+	TEXT("Frequency model: 0 = authored frequency/length ramp, 1 = physically based modal frequency when valid. " )
+	TEXT("Assets without authored structural data remain entirely on the authored ramp."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalCompressSourceMin(
+	TEXT("DynamicWind.Modal.CompressSourceMin"),
+	0.5f,
+	TEXT("Lower edge (Hz) of the raw geometry-derived frequency range that physical modal frequency compresses from. " )
+	TEXT("Set the source range equal to the target range for an uncompressed passthrough."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalCompressSourceMax(
+	TEXT("DynamicWind.Modal.CompressSourceMax"),
+	128.0f,
+	TEXT("Upper edge (Hz) of the raw geometry-derived frequency range that physical modal frequency compresses from. " )
+	TEXT("Bones past this edge are not saturated, they keep extrapolating, so an edge set below the frequencies the " )
+	TEXT("content actually produces lets that tail overshoot the target band entirely."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalCompressTargetMin(
+	TEXT("DynamicWind.Modal.CompressTargetMin"),
+	0.8f,
+	TEXT("Lower edge (Hz) of the band physical modal frequency compresses the source range onto. Together with " )
+	TEXT("Modal.CompressTargetMax this is the whole visible frequency spread: too narrow a band and a tall tree " )
+	TEXT("and a small shrub resolve to visually identical motion regardless of how different their geometry is."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalCompressTargetMax(
+	TEXT("DynamicWind.Modal.CompressTargetMax"),
+	10.0f,
+	TEXT("Upper edge (Hz) of the band physical modal frequency compresses the source range onto. Equal target edges " )
+	TEXT("collapse every bone onto one frequency."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalCompressGamma(
+	TEXT("DynamicWind.Modal.CompressGamma"),
+	0.7f,
+	TEXT("Shapes where in the target band the source range concentrates, anchored at Modal.CompressSourceMin so " )
+	TEXT("that edge always maps to Modal.CompressTargetMin regardless of this value. 1.0 is a plain log-linear remap. " )
+	TEXT("Below 1 spreads slow, heavily-loaded bones further apart and bunches fast ones together; above 1 does the " )
+	TEXT("reverse. Foliage without individually simulated leaf flutter often wants faster branch motion than the " )
+	TEXT("beam model alone provides, which an asymmetric curve here can compensate for deliberately, not just noise " )
+	TEXT("suppression. Unlike the range edges, values outside the source range are not saturated -- they continue " )
+	TEXT("to extrapolate monotonically past the target edges."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalFrequencyMin(
+	TEXT("DynamicWind.Modal.FrequencyMin"),
+	0.05f,
+	TEXT("Absolute lower frequency bound (Hz) for physical modal frequency. Kept below the authored length-ramp floor " )
+	TEXT("so physically slow, crown-loaded branches are not lifted to the authored minimum."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalFrequencyMax(
+	TEXT("DynamicWind.Modal.FrequencyMax"),
+	30.0f,
+	TEXT("Absolute upper frequency bound (Hz) for physical modal frequency. Keep below roughly half the simulation rate " )
+	TEXT("to avoid temporal aliasing."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalFrequencyCalibration(
+	TEXT("DynamicWind.Modal.FrequencyCalibration"),
+	1.0f,
+	TEXT("Calibration multiplier applied to physical modal frequency."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalWoodLossFactor(
+	TEXT("DynamicWind.Modal.Damping.WoodLossFactor"),
+	0.04f,
+	TEXT("Material loss factor of green wood used by physical damping. The damping ratio it contributes is half " )
+	TEXT("this, so 0.04 gives a material damping ratio of 0.02. Measured green wood spans roughly 0.02 to 0.10."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindModalFoliageDampingRatio(
+	TEXT("DynamicWind.Modal.Damping.FoliageDampingRatio"),
+	0.10f,
+	TEXT("Damping ratio physical damping attributes to leaf and branch contact at full foliage density. This term " )
+	TEXT("is empirical -- canopy rubbing is not analytically derivable -- and it dominates the material term."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
 TAutoConsoleVariable<float> CVarDynamicWindLengthAmplitudeCompensation(
 	TEXT("DynamicWind.LengthAmplitudeCompensation"),
 	0.5f,
@@ -505,7 +667,7 @@ TAutoConsoleVariable<float> CVarDynamicWindDemoteGracePeriod(
 
 TAutoConsoleVariable<float> CVarDynamicWindDemoteFadeDuration(
 	TEXT("DynamicWind.DemoteFadeDuration"),
-	0.4f,
+	1.0f,
 	TEXT("How many seconds a per-instance slot spends blending toward the cardinal slice ")
 	TEXT("before being fully demoted. Higher values reduce pop-at-demote at the cost of ")
 	TEXT("keeping the per-instance slot alive for longer, increasing pool pressure. ")
@@ -1538,84 +1700,211 @@ void FDynamicWindTransformProvider::RegisterProxy(
 	}
 }
 
-// Floor the integrator applies to the damping ratio. Shared so the effective settle can be derived from it.
 static constexpr float DynamicWindMinDampingRatio = 0.005f;
 
-FDynamicWindResolvedBonePhysics DynamicWindResolveBonePhysics(
+static float DynamicWindSettlingTimeForDampingRatio(const float FrequencyHz, const float DampingRatio)
+{
+	const float Omega = 2.0f * UE_PI * FrequencyHz;
+	return (DampingRatio > 1.0e-4f && Omega > 1.0e-4f) ? 3.0f / (Omega * DampingRatio) : 0.0f;
+}
+
+static float DynamicWindDampingRatioForSettlingTime(const float FrequencyHz, const float SettlingTimeSeconds)
+{
+	const float Omega = 2.0f * UE_PI * FrequencyHz;
+	return (SettlingTimeSeconds > 1.0e-4f && Omega > 1.0e-4f) ? 3.0f / (Omega * SettlingTimeSeconds) : 0.0f;
+}
+
+static float DynamicWindClampRampMultiplier(
+	const float Multiplier,
+	const float MinFreqHz,
+	const float MaxFreqHz,
+	const float EndpointFrequencyA,
+	const float EndpointFrequencyB)
+{
+	const float FreqLo = FMath::Max(FMath::Min(EndpointFrequencyA, EndpointFrequencyB), 1.0e-4f);
+	const float FreqHi = FMath::Max(FMath::Max(EndpointFrequencyA, EndpointFrequencyB), 1.0e-4f);
+
+	const float MinMultiplier = FMath::Min(MinFreqHz, FreqLo) / FreqLo;
+	const float MaxMultiplier = FMath::Max(MaxFreqHz, FreqHi) / FreqHi;
+
+	return (MinMultiplier <= MaxMultiplier)
+		? FMath::Clamp(Multiplier, MinMultiplier, MaxMultiplier)
+		: Multiplier;
+}
+
+void DynamicWindBuildModalInputs(
+	const UDynamicWindSkeletalData& Data,
+	TArray<FDynamicWindModalInputs>& OutInputs)
+{
+	const int32 NumBones = Data.MeshBoneData.Num();
+	OutInputs.SetNumZeroed(NumBones);
+	if (NumBones == 0)
+	{
+		return;
+	}
+
+	bool bAssetHasAuthoredRadius = false;
+	for (const FDynamicWindMeshBoneData& Bone : Data.MeshBoneData)
+	{
+		if (Bone.bUsedAuthoredRadius != 0 && Bone.CrossSectionRadius > 0.0f)
+		{
+			bAssetHasAuthoredRadius = true;
+			break;
+		}
+	}
+
+	if (!bAssetHasAuthoredRadius)
+	{
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			OutInputs[BoneIndex].Status = (BoneIndex == 0)
+				? EDynamicWindModalStatus::SkeletonRoot
+				: EDynamicWindModalStatus::NoAuthoredData;
+		}
+
+		return;
+	}
+
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		const FDynamicWindMeshBoneData& Bone = Data.MeshBoneData[BoneIndex];
+		FDynamicWindModalInputs& Out = OutInputs[BoneIndex];
+		Out.BoneModalFrequencyHz = Bone.ModalFrequencyHz;
+		Out.EffectiveRadiusM = Bone.EffectiveStructuralRadiusM > 0.0f ? Bone.EffectiveStructuralRadiusM : Bone.CrossSectionRadius;
+		Out.JointInertiaKgM2 = Bone.StructuralJointInertiaKgM2;
+		Out.bAuthoredChain = Bone.bUsedAuthoredRadius != 0;
+		Out.ChainOriginBoneIndex = Data.GetBoneChainOriginBoneIndex(BoneIndex);
+		Out.Status = BoneIndex == 0
+			? EDynamicWindModalStatus::SkeletonRoot
+			: static_cast<EDynamicWindModalStatus>(Bone.ModalStatus);
+		Out.bUsesModalData = Out.Status == EDynamicWindModalStatus::Valid;
+	}
+}
+
+static float DynamicWindLengthRampMultiplier(
 	const FDynamicWindBonePhysicsParameters& Params,
 	const FDynamicWindBonePhysicsParameters& ParamsAtBase,
 	const FDynamicWindBonePhysicsParameters& ParamsAtTip,
 	const float LongestPathArcLength,
 	const bool  bIsTrunkBone)
 {
+	const float ReferenceLength = bIsTrunkBone
+		? CVarDynamicWindTrunkLengthReference.GetValueOnAnyThread()
+		: CVarDynamicWindBranchLengthReference.GetValueOnAnyThread();
+
+	float LengthVariation = Params.LengthFrequencyVariation;
+
+	if (bIsTrunkBone)
+	{
+		const float KneeStart = CVarDynamicWindTrunkLengthFrequencyKneeStart.GetValueOnAnyThread();
+		const float KneeEnd   = CVarDynamicWindTrunkLengthFrequencyKneeEnd.GetValueOnAnyThread();
+		if (KneeEnd > KneeStart)
+		{
+			const float Alpha = FMath::Clamp(
+				(LongestPathArcLength - KneeStart) / (KneeEnd - KneeStart), 0.0f, 1.0f);
+			const float SmoothAlpha = Alpha * Alpha * (3.0f - 2.0f * Alpha);
+
+			LengthVariation = FMath::Lerp(
+				CVarDynamicWindTrunkLengthFrequencyKneeVariation.GetValueOnAnyThread(),
+				LengthVariation,
+				SmoothAlpha);
+		}
+	}
+
+	const float Multiplier = FMath::Pow(
+		FMath::Max(ReferenceLength, 0.01f) / FMath::Max(LongestPathArcLength, 0.01f),
+		LengthVariation);
+
+	const float MinFreqHz = bIsTrunkBone
+		? CVarDynamicWindTrunkLengthFrequencyMin.GetValueOnAnyThread()
+		: CVarDynamicWindBranchLengthFrequencyMin.GetValueOnAnyThread();
+	const float MaxFreqHz = bIsTrunkBone
+		? CVarDynamicWindTrunkLengthFrequencyMax.GetValueOnAnyThread()
+		: CVarDynamicWindBranchLengthFrequencyMax.GetValueOnAnyThread();
+
+	return DynamicWindClampRampMultiplier(
+		Multiplier, MinFreqHz, MaxFreqHz, ParamsAtBase.Frequency, ParamsAtTip.Frequency);
+}
+
+static float DynamicWindCompressModalFrequency(const float PhysicalFrequencyHz)
+{
+	const float SourceMinHz = FMath::Max(CVarDynamicWindModalCompressSourceMin.GetValueOnAnyThread(), 1.0e-4f);
+	const float SourceMaxHz = FMath::Max(CVarDynamicWindModalCompressSourceMax.GetValueOnAnyThread(), SourceMinHz * 1.0001f);
+	const float TargetMinHz = FMath::Max(CVarDynamicWindModalCompressTargetMin.GetValueOnAnyThread(), 1.0e-4f);
+	const float TargetMaxHz = FMath::Max(CVarDynamicWindModalCompressTargetMax.GetValueOnAnyThread(), 1.0e-4f);
+	const float Gamma       = FMath::Max(CVarDynamicWindModalCompressGamma.GetValueOnAnyThread(), 1.0e-3f);
+
+	const float LogSourceRange = FMath::Max(FMath::Loge(SourceMaxHz / SourceMinHz), 1.0e-4f);
+	const float LogTargetRange = FMath::Loge(TargetMaxHz / TargetMinHz);
+
+	const float NormalizedLogPosition = FMath::Loge(PhysicalFrequencyHz / SourceMinHz) / LogSourceRange;
+	const float ShapedLogPosition     = FMath::Sign(NormalizedLogPosition)
+		* FMath::Pow(FMath::Abs(NormalizedLogPosition), Gamma);
+
+	return TargetMinHz * FMath::Exp(ShapedLogPosition * LogTargetRange);
+}
+
+FDynamicWindResolvedBonePhysics DynamicWindResolveBonePhysics(
+	const FDynamicWindBonePhysicsParameters& Params,
+	const FDynamicWindBonePhysicsParameters& ParamsAtBase,
+	const FDynamicWindBonePhysicsParameters& ParamsAtTip,
+	const float LongestPathArcLength,
+	const bool  bIsTrunkBone,
+	const FDynamicWindModalInputs& ModalRamp,
+	const FDynamicWindDampingInputs& DampingInputs)
+{
+	const bool bUsePhysicalModalFrequency = CVarDynamicWindModalUsePhysicalFrequency.GetValueOnAnyThread() != 0;
+	const float ModalFrequencyHz = ModalRamp.BoneModalFrequencyHz;
+
+	const bool bUseModalFrequency = bUsePhysicalModalFrequency
+		&& ModalRamp.Status == EDynamicWindModalStatus::Valid;
+	const bool bUseModalDamping   = bUseModalFrequency
+		&& DampingInputs.SubtreeMass > 0.0f
+		&& DampingInputs.SubtreeDragArea > 0.0f;
+
 	float TargetFreqHz  = Params.Frequency;
 	float SettlingScale = 1.0f;
 	float CurvatureGain = 1.0f;
-	if (Params.LengthFrequencyVariation > 0.0f)
+
+	const float AmplitudeReferenceHz = FMath::Max(Params.Frequency, 1.0e-4f);
+	float FrequencyMultiplier = 1.0f;
+
+	if (bUseModalFrequency)
 	{
-		const float ReferenceLength = bIsTrunkBone
-			? CVarDynamicWindTrunkLengthReference.GetValueOnAnyThread()
-			: CVarDynamicWindBranchLengthReference.GetValueOnAnyThread();
-		const float MinFreqHz = bIsTrunkBone
-			? CVarDynamicWindTrunkLengthFrequencyMin.GetValueOnAnyThread()
-			: CVarDynamicWindBranchLengthFrequencyMin.GetValueOnAnyThread();
-		const float MaxFreqHz = bIsTrunkBone
-			? CVarDynamicWindTrunkLengthFrequencyMax.GetValueOnAnyThread()
-			: CVarDynamicWindBranchLengthFrequencyMax.GetValueOnAnyThread();
+		const float Calibration = FMath::Max(CVarDynamicWindModalFrequencyCalibration.GetValueOnAnyThread(), 0.0f);
+		const float PhysicalFrequencyHz = FMath::Max(ModalFrequencyHz * Calibration, 1.0e-4f);
+		const float RemappedFrequencyHz = bIsTrunkBone
+			? PhysicalFrequencyHz
+			: DynamicWindCompressModalFrequency(PhysicalFrequencyHz);
 
-		float LengthVariation = Params.LengthFrequencyVariation;
+		const float AbsoluteMinFrequencyHz = FMath::Max(CVarDynamicWindModalFrequencyMin.GetValueOnAnyThread(), 1.0e-4f);
+		const float AbsoluteMaxFrequencyHz = FMath::Max(
+			CVarDynamicWindModalFrequencyMax.GetValueOnAnyThread(), AbsoluteMinFrequencyHz);
+		TargetFreqHz = FMath::Clamp(RemappedFrequencyHz, AbsoluteMinFrequencyHz, AbsoluteMaxFrequencyHz);
 
-		// Trunks blend from the knee exponent up to the group's own across the knee band, so the gradient is
-		// soft through the heights most assets occupy and only steepens once a trunk is genuinely tall.
-		if (bIsTrunkBone)
-		{
-			const float KneeStart = CVarDynamicWindTrunkLengthFrequencyKneeStart.GetValueOnAnyThread();
-			const float KneeEnd   = CVarDynamicWindTrunkLengthFrequencyKneeEnd.GetValueOnAnyThread();
-			if (KneeEnd > KneeStart)
-			{
-				const float Alpha = FMath::Clamp(
-					(LongestPathArcLength - KneeStart) / (KneeEnd - KneeStart), 0.0f, 1.0f);
-				const float SmoothAlpha = Alpha * Alpha * (3.0f - 2.0f * Alpha);
-
-				LengthVariation = FMath::Lerp(
-					CVarDynamicWindTrunkLengthFrequencyKneeVariation.GetValueOnAnyThread(),
-					LengthVariation,
-					SmoothAlpha);
-			}
-		}
-
-		float Multiplier = FMath::Pow(
-			FMath::Max(ReferenceLength, 0.01f) / FMath::Max(LongestPathArcLength, 0.01f),
-			LengthVariation);
-
-		// Clamping the multiplier rather than each bone keeps the resolved base-to-tip ratio; the window
-		// widens past a resolved value so the bound restrains only the gradient.
-		const float FreqLo = FMath::Max(FMath::Min(ParamsAtBase.Frequency, ParamsAtTip.Frequency), 1.0e-4f);
-		const float FreqHi = FMath::Max(FMath::Max(ParamsAtBase.Frequency, ParamsAtTip.Frequency), 1.0e-4f);
-
-		const float MinMultiplier = FMath::Min(MinFreqHz, FreqLo) / FreqLo;
-		const float MaxMultiplier = FMath::Max(MaxFreqHz, FreqHi) / FreqHi;
-		if (MinMultiplier <= MaxMultiplier)
-		{
-			Multiplier = FMath::Clamp(Multiplier, MinMultiplier, MaxMultiplier);
-		}
-
-		TargetFreqHz *= Multiplier;
-
-		// Shortening the settle by the factor the frequency rose holds f*SettlingTime, and so the
-		// damping ratio, fixed along the ramp.
-		{
-			const float RampExponent = FMath::Clamp(
-				CVarDynamicWindSettlingTimeRampExponent.GetValueOnAnyThread(), 0.0f, 2.0f);
-			SettlingScale = 1.0f / FMath::Max(FMath::Pow(Multiplier, RampExponent), 1.0e-4f);
-		}
-
-		// Frequency and damping stay physical; only the equilibrium is scaled, so this moves amplitude
-		// alone. Full compensation cancels the M^2 stiffening exactly.
-		const float Compensation = FMath::Clamp(
-			CVarDynamicWindLengthAmplitudeCompensation.GetValueOnAnyThread(), 0.0f, 1.0f);
-		CurvatureGain = FMath::Pow(Multiplier, 2.0f * Compensation);
+		FrequencyMultiplier = DynamicWindClampRampMultiplier(
+			RemappedFrequencyHz / AmplitudeReferenceHz,
+			AbsoluteMinFrequencyHz,
+			AbsoluteMaxFrequencyHz,
+			ParamsAtBase.Frequency,
+			ParamsAtTip.Frequency);
 	}
+	else
+	{
+		FrequencyMultiplier = DynamicWindLengthRampMultiplier(
+			Params, ParamsAtBase, ParamsAtTip, LongestPathArcLength, bIsTrunkBone);
+		TargetFreqHz = FMath::Max(Params.Frequency * FrequencyMultiplier, 1.0e-4f);
+	}
+
+	// Shortening the settle by the factor the frequency rose holds frequency * settling time, and so the
+	// damping ratio, fixed along the ramp.
+	const float RampExponent = FMath::Clamp( CVarDynamicWindSettlingTimeRampExponent.GetValueOnAnyThread(), 0.0f, 2.0f);
+	SettlingScale = 1.0f / FMath::Max(FMath::Pow(FrequencyMultiplier, RampExponent), 1.0e-4f);
+
+	// Frequency and damping stay physical; only the equilibrium is scaled, so this moves amplitude alone.
+	// Full compensation cancels the multiplier-squared stiffening exactly.
+	const float Compensation = FMath::Clamp( CVarDynamicWindLengthAmplitudeCompensation.GetValueOnAnyThread(), 0.0f, 1.0f);
+	CurvatureGain = FMath::Pow(FrequencyMultiplier, 2.0f * Compensation) * FMath::Max(Params.AmplitudeCompensationScale, 0.0f);
 
 	// Bound the scale by the endpoints, so the whole ramp shifts together and the resolved base-to-tip
 	// ratio survives. Clamping each bone's seconds would pin an over-long ramp flat against the ceiling.
@@ -1625,10 +1914,8 @@ FDynamicWindResolvedBonePhysics DynamicWindResolveBonePhysics(
 			? CVarDynamicWindTrunkMaxSettlingTime.GetValueOnAnyThread()
 			: CVarDynamicWindBranchMaxSettlingTime.GetValueOnAnyThread(), MinSettlingTime);
 
-		const float SettleLo = FMath::Max(
-			FMath::Min(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
-		const float SettleHi = FMath::Max(
-			FMath::Max(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
+		const float SettleLo = FMath::Max(FMath::Min(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
+		const float SettleHi = FMath::Max(FMath::Max(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
 
 		// Plain ratios. Taking the wider of bound and endpoint resolved a ceiling below the settle to a scale
 		// of 1, so the bound could only ever widen the window and never bite.
@@ -1641,18 +1928,48 @@ FDynamicWindResolvedBonePhysics DynamicWindResolveBonePhysics(
 	}
 
 	FDynamicWindResolvedBonePhysics Out;
+	Out.ModalStatus                   = ModalRamp.Status;
+	Out.ModalFrequencyHz              = ModalFrequencyHz;
+	Out.EffectiveRadiusM              = ModalRamp.EffectiveRadiusM;
 	Out.FrequencyHz                   = TargetFreqHz;
 	Out.RequestedSettlingTimeSeconds  = Params.SettlingTime * SettlingScale;
-	Out.CurvatureGain                 = CurvatureGain;
 
-	// zeta = 3 / (Omega * T), and the integrator saturates it to [MinDampingRatio, 1]. Inverting those bounds
-	// gives the settle the motion can actually reach, which is what a request outside the band collapses to.
-	const float Omega = 2.0f * UE_PI * TargetFreqHz;
-	if (Omega > 1.0e-4f)
+	if (bUseModalDamping && TargetFreqHz > 1.0e-4f)
 	{
-		const float CriticalSettle = 3.0f / Omega;
-		Out.SimulatedSettlingTimeSeconds = FMath::Clamp(
-			Out.RequestedSettlingTimeSeconds, CriticalSettle, CriticalSettle / DynamicWindMinDampingRatio);
+		const float MaterialZeta = 0.5f * FMath::Max(CVarDynamicWindModalWoodLossFactor.GetValueOnAnyThread(), 0.0f);
+		const float FoliageFraction = FMath::Clamp(DampingInputs.SubtreeLeafFraction, 0.0f, 1.0f);
+		const float FoliageZeta = FMath::Max(CVarDynamicWindModalFoliageDampingRatio.GetValueOnAnyThread(), 0.0f);
+		const float ContactZeta = FoliageZeta * FoliageFraction;
+		const float PhysicalZeta = FMath::Clamp(MaterialZeta + ContactZeta, DynamicWindMinDampingRatio, 1.0f);
+
+		const float MaxPhysicalSettlingTime = FMath::Max(
+			bIsTrunkBone
+				? CVarDynamicWindTrunkMaxSettlingTime.GetValueOnAnyThread()
+				: CVarDynamicWindBranchMaxSettlingTime.GetValueOnAnyThread(),
+			0.1f);
+
+		Out.RequestedSettlingTimeSeconds = FMath::Clamp(DynamicWindSettlingTimeForDampingRatio(TargetFreqHz, PhysicalZeta), 0.1f, MaxPhysicalSettlingTime);
+
+		// Re-derive the ratio from the capped settle so the two never disagree.
+		Out.DampingRatio = FMath::Clamp(
+			DynamicWindDampingRatioForSettlingTime(TargetFreqHz, Out.RequestedSettlingTimeSeconds),
+			DynamicWindMinDampingRatio, 1.0f);
+	}
+	else
+	{
+		// Authored path: RequestedSettlingTimeSeconds was already set above from the authored settle and the
+		// ramp scale, and is deliberately left untouched here.
+		Out.DampingRatio = DynamicWindDampingRatioForSettlingTime(TargetFreqHz, Out.RequestedSettlingTimeSeconds);
+	}
+
+	Out.CurvatureGain = CurvatureGain;
+
+	// The integrator saturates the damping ratio to [MinDampingRatio, 1]. Inverting those bounds gives the
+	// settle the motion can actually reach, which is what a request outside the band collapses to.
+	const float CriticalSettle = DynamicWindSettlingTimeForDampingRatio(TargetFreqHz, 1.0f);
+	if (CriticalSettle > 0.0f)
+	{
+		Out.SimulatedSettlingTimeSeconds = FMath::Clamp(Out.RequestedSettlingTimeSeconds, CriticalSettle, CriticalSettle / DynamicWindMinDampingRatio);
 	}
 	else
 	{
@@ -1687,6 +2004,12 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 	SkeletonEntry.PendingBoneData.SetNumUninitialized(NumBonesInSkeleton);
 	TArrayView<FDynamicWindBoneData> BoneData = SkeletonEntry.PendingBoneData;
+
+	TArray<FDynamicWindModalInputs> ModalInputs;
+	if (Data->MeshBoneData.Num() == int32(NumBonesInSkeleton))
+	{
+		DynamicWindBuildModalInputs(*Data, ModalInputs);
+	}
 
 	SkeletonEntry.PendingDirectionalBoneData.SetNumZeroed(NumBonesInSkeleton);
 	TArrayView<FDynamicWindBoneDirectionalData> DirectionalBoneData = SkeletonEntry.PendingDirectionalBoneData;
@@ -1752,8 +2075,15 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		const FDynamicWindBonePhysicsParameters ParamsAtTip =
 			Data->ResolveBonePhysicsParameters(int32(BoneIndex), 1.0f);
 
+		FDynamicWindDampingInputs DampingInputs;
+		DampingInputs.SubtreeDragArea = MeshBone.SubtreeDragArea;
+		DampingInputs.SubtreeLeafFraction = MeshBone.SubtreeLeafFraction;
+		DampingInputs.SubtreeMass = MeshBone.SubtreeMass;
+
 		const FDynamicWindResolvedBonePhysics Resolved = DynamicWindResolveBonePhysics(
-			Params, ParamsAtBase, ParamsAtTip, MeshBone.LongestPathArcLength, bIsTrunkBone);
+			Params, ParamsAtBase, ParamsAtTip, MeshBone.LongestPathArcLength, bIsTrunkBone,
+			ModalInputs.IsValidIndex(int32(BoneIndex)) ? ModalInputs[BoneIndex] : FDynamicWindModalInputs{},
+			DampingInputs);
 
 		const float TargetFreqHz  = Resolved.FrequencyHz;
 		const float SettlingTime  = Resolved.RequestedSettlingTimeSeconds;
@@ -1908,6 +2238,21 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 			Record.Damping                = Damping;
 			Record.FrequencyHz            = (Record.InertiaKgM2 > 0.0f)
 				? (FMath::Sqrt(RotationalStiffness / Record.InertiaKgM2) / (2.0f * UE_PI)) : 0.0f;
+			Record.ModalFrequencyHz       = Resolved.ModalFrequencyHz;
+			Record.RequestedSettlingTime  = Resolved.RequestedSettlingTimeSeconds;
+			Record.SimulatedSettlingTime  = Resolved.SimulatedSettlingTimeSeconds;
+			Record.CurvatureGain          = Resolved.CurvatureGain;
+			Record.EffectiveRadiusM       = Resolved.EffectiveRadiusM;
+			Record.ModalStatus            = ModalInputs.IsValidIndex(BoneIndex)
+				? ModalInputs[BoneIndex].Status : EDynamicWindModalStatus::Unavailable;
+			Record.bAuthoredChain         = ModalInputs.IsValidIndex(BoneIndex)
+				&& ModalInputs[BoneIndex].bAuthoredChain;
+			Record.ModalLengthM           = ModalInputs.IsValidIndex(BoneIndex)
+				? FMath::Max(MeshBone.LongestPathArcLength, MeshBone.LengthInMeters) : 0.0f;
+			Record.ModalJointInertiaKgM2  = ModalInputs.IsValidIndex(BoneIndex)
+				? ModalInputs[BoneIndex].JointInertiaKgM2 : 0.0f;
+			Record.ModalChainOrigin       = ModalInputs.IsValidIndex(BoneIndex)
+				? ModalInputs[BoneIndex].ChainOriginBoneIndex : INDEX_NONE;
 			Record.DampingRatio           = (Record.InertiaKgM2 > 0.0f && RotationalStiffness > 0.0f)
 				? (Damping / (2.0f * FMath::Sqrt(FMath::Max(RotationalStiffness * Record.InertiaKgM2, 1.0e-8f))))
 				: 0.0f;

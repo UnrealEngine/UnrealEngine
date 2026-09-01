@@ -431,6 +431,7 @@ struct FDynamicWindMeshBoneDataAsyncCacheTask::FImpl
 	FImpl(const FIoHash& InKeyHash, TArray<FDynamicWindMeshBoneData>* InTargetData,
 	      UDynamicWindSkeletalData& InSkeletalData, const ITargetPlatform* InTargetPlatform,
 	      bool bForCook, TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> InAssemblySnapshot,
+	      TUniquePtr<UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot> InSkeletonSnapshot,
 	      bool bInAssemblyGatherFailed)
 		: TargetData(InTargetData)
 		, WeakSkeletalData(&InSkeletalData)
@@ -438,6 +439,7 @@ struct FDynamicWindMeshBoneDataAsyncCacheTask::FImpl
 		, Owner(UE::DerivedData::EPriority::High)
 		, KeyHash(InKeyHash)
 		, AssemblySnapshot(MoveTemp(InAssemblySnapshot))
+		, SkeletonSnapshot(MoveTemp(InSkeletonSnapshot))
 		, bForCook(bForCook)
 		, bAssemblyGatherFailed(bInAssemblyGatherFailed)
 	{
@@ -451,6 +453,7 @@ struct FDynamicWindMeshBoneDataAsyncCacheTask::FImpl
 	TRefCountPtr<IExecutionResource> ExecutionResource;
 	FIoHash KeyHash;
 	TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> AssemblySnapshot;
+	TUniquePtr<UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot> SkeletonSnapshot;
 	std::atomic<bool> bAbortedWhileCompiling { false };
 	bool bForCook = false;
 	bool bAssemblyGatherFailed = false;
@@ -489,8 +492,9 @@ FDynamicWindMeshBoneDataAsyncCacheTask::FDynamicWindMeshBoneDataAsyncCacheTask(
 	const ITargetPlatform* InTargetPlatform,
 	bool bForCook,
 	TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> InAssemblySnapshot,
+	TUniquePtr<UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot> InSkeletonSnapshot,
 	bool bInAssemblyGatherFailed)
-	: Impl(MakeUnique<FImpl>(InKeyHash, InTargetData, InSkeletalData, InTargetPlatform, bForCook, MoveTemp(InAssemblySnapshot), bInAssemblyGatherFailed))
+	: Impl(MakeUnique<FImpl>(InKeyHash, InTargetData, InSkeletalData, InTargetPlatform, bForCook, MoveTemp(InAssemblySnapshot), MoveTemp(InSkeletonSnapshot), bInAssemblyGatherFailed))
 {
 	BeginCache(InKeyHash);
 }
@@ -638,6 +642,135 @@ void FDynamicWindMeshBoneDataAsyncCacheTask::EndCache(UE::DerivedData::FCacheGet
 	}
 }
 
+static void DynamicWindBuildBakedModalInputs(
+	TArray<FDynamicWindMeshBoneData>& BoneData,
+	const UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot& Snapshot)
+{
+	const int32 NumBones = BoneData.Num();
+
+	// A trunk bone whose own path length collapsed to the analyzer's floor is a helper/stub with no
+	// descendants rather than a short beam: 3EI/L then reports a stiffness thousands of times the rest of the
+	// trunk's, which is where multi-kHz outliers come from. The trunk is one physical beam, so its bones share
+	// its length. This also feeds the serialized LongestPathArcLength that max-bend and the authored ramp read,
+	// so it applies to both frequency modes and must run before anything consumes the value.
+	float TrunkLongestPath = 0.0f;
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		if (Snapshot.TrunkFlags.IsValidIndex(BoneIndex) && Snapshot.TrunkFlags[BoneIndex] != 0)
+		{
+			TrunkLongestPath = FMath::Max(TrunkLongestPath, BoneData[BoneIndex].LongestPathArcLength);
+		}
+	}
+
+	if (TrunkLongestPath > 0.0f)
+	{
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			if (Snapshot.TrunkFlags.IsValidIndex(BoneIndex) && Snapshot.TrunkFlags[BoneIndex] != 0)
+			{
+				BoneData[BoneIndex].LongestPathArcLength = TrunkLongestPath;
+			}
+		}
+	}
+
+	// PVE authored structure is required for physical modal data. No authored radius means the entire asset
+	// remains on the authored length ramp; a missing or invalid bone falls back individually.
+	bool bAssetHasAuthoredRadius = false;
+	for (int32 BoneIndex = 1; BoneIndex < NumBones; ++BoneIndex)
+	{
+		if (BoneData[BoneIndex].bUsedAuthoredRadius != 0 && BoneData[BoneIndex].CrossSectionRadius > 0.0f)
+		{
+			bAssetHasAuthoredRadius = true;
+			break;
+		}
+	}
+	if (!bAssetHasAuthoredRadius)
+	{
+		return;
+	}
+
+	// Sanity bounds only -- NOT a display band. A bone with valid authored geometry must keep its physical
+	// result: a 2 cm twig genuinely resonating near 1 kHz is correct physics, and zeroing it would throw a
+	// fully authored bone back onto the length ramp for being stiff. Shaping into the displayable range is
+	// the runtime's job, where the modal window clamps the ratio and preserves base-to-tip spread. The
+	// ceiling here only rejects results no real section reaches, which indicate broken input rather than a
+	// stiff section.
+	constexpr float MinValidModalHz = 0.02f;
+	constexpr float MaxValidModalHz = 20000.0f;
+	constexpr float GreenWoodYoungsModulusPa = 9.0e9f;
+
+	for (int32 BoneIndex = 1; BoneIndex < NumBones; ++BoneIndex)
+	{
+		FDynamicWindMeshBoneData& Bone = BoneData[BoneIndex];
+		Bone.ModalStatus = static_cast<uint8>(EDynamicWindModalStatus::Unavailable);
+		// No wider-than-long test here. That guard existed to catch volume-integration blowups when the radius
+		// was integrated from triangles, where a section wider than its own bone meant self-intersecting
+		// geometry rather than a real taper. An authored ring carries no such failure mode: a short, thick
+		// trunk-base or root segment is genuinely wider than it is long, and rejecting it drops exactly the
+		// bone that carries the most structure. Only physically impossible values are refused.
+		const float RadiusM = (Bone.bUsedAuthoredRadius != 0) ? Bone.CrossSectionRadius : 0.0f;
+		constexpr float MaxPlausibleSectionRadiusM = 5.0f;
+		const bool bValidRadius = FMath::IsFinite(RadiusM)
+			&& RadiusM >= 0.0005f
+			&& RadiusM <= MaxPlausibleSectionRadiusM;
+		if (!bValidRadius)
+		{
+			Bone.ModalStatus = static_cast<uint8>(
+				Bone.bUsedAuthoredRadius != 0
+					? EDynamicWindModalStatus::RadiusOutOfRange
+					: EDynamicWindModalStatus::NoAuthoredSection);
+		}
+
+		// PVE radius is authoritative. Classified solid assembly wood is added as an equivalent local section;
+		// leaf-card area and mass are never inverted into structural radius. There is no radius fit or inheritance.
+		const float AssemblyRadiusSqM = Bone.AssemblyWoodVolumeM3
+			/ FMath::Max(UE_PI * Bone.LengthInMeters, 1.0e-6f);
+		const float EffectiveRadiusM = bValidRadius
+			? FMath::Sqrt(RadiusM * RadiusM + FMath::Max(AssemblyRadiusSqM, 0.0f))
+			: 0.0f;
+		Bone.EffectiveStructuralRadiusM = EffectiveRadiusM;
+
+		// Joint inertia is per-bone outboard inertia. Bone 0 is inboard of bone 1 and is intentionally not
+		// injected into this value or averaged across the chain.
+		const float JointDistanceSquaredM = Bone.SubtreeCenterOfMassOffset.SizeSquared() * 1.0e-4f;
+		const float JointInertiaKgM2 = Bone.SubtreeInertiaAboutCOM + Bone.SubtreeMass * JointDistanceSquaredM;
+		Bone.StructuralJointInertiaKgM2 = FMath::Max(
+			FMath::IsFinite(JointInertiaKgM2) ? JointInertiaKgM2 : 0.0f, 0.0f);
+
+		// Keep participation inertia for diagnostics/solver data, but do not use it for frequency: terminal
+		// participation inertia collapses to the local rod floor and produces artificial high-frequency twigs.
+		Bone.ModalParticipationInertiaKgM2 = FMath::Max(
+			FMath::Max(Bone.Mass, 0.0f) * FMath::Square(FMath::Max(Bone.LengthInMeters, 1.0e-3f)) / 3.0f,
+			1.0e-12f);
+
+		const float FrequencyLengthM = FMath::Max(Bone.LongestPathArcLength, Bone.LengthInMeters);
+		const float SecondMomentOfArea = 0.25f * UE_PI * FMath::Pow(EffectiveRadiusM, 4.0f);
+		const float Stiffness = (EffectiveRadiusM > 0.0f && FrequencyLengthM > 0.0f)
+			? 3.0f * GreenWoodYoungsModulusPa * SecondMomentOfArea / FrequencyLengthM
+			: 0.0f;
+		const float RawFrequencyHz = (Stiffness > 0.0f && Bone.StructuralJointInertiaKgM2 > 0.0f)
+			? FMath::Sqrt(Stiffness / Bone.StructuralJointInertiaKgM2) / (2.0f * UE_PI)
+			: 0.0f;
+		Bone.ModalFrequencyHz = (bValidRadius
+			&& FMath::IsFinite(RawFrequencyHz)
+			&& RawFrequencyHz >= MinValidModalHz
+			&& RawFrequencyHz <= MaxValidModalHz)
+			? RawFrequencyHz
+			: 0.0f;
+		if (Bone.ModalFrequencyHz > 0.0f)
+		{
+			Bone.ModalStatus = static_cast<uint8>(EDynamicWindModalStatus::Valid);
+		}
+		else if (bValidRadius && Bone.StructuralJointInertiaKgM2 <= 0.0f)
+		{
+			Bone.ModalStatus = static_cast<uint8>(EDynamicWindModalStatus::NoJointInertia);
+		}
+		else if (bValidRadius)
+		{
+			Bone.ModalStatus = static_cast<uint8>(EDynamicWindModalStatus::FrequencyOutOfRange);
+		}
+	}
+}
 bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key)
 {
 	if (!Impl->TargetData)
@@ -681,10 +814,24 @@ bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& 
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataAsyncCacheTask::BuildData);
 
+	check(Impl->SkeletonSnapshot);
+	const UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot& SkeletonSnapshot = *Impl->SkeletonSnapshot;
+
 	UE::DynamicWind::FMeshAnalyzerSettings Settings;
-	Settings.bIncludeAssemblyGeometry = SkeletalData->ResolveIncludeAssemblyGeometry();
-	Settings.Density = SkeletalData->Density;
-	Settings.LeafArealDensity = SkeletalData->LeafArealDensity;
+	Settings.bIncludeAssemblyGeometry = SkeletonSnapshot.bIncludeAssemblyGeometry;
+	Settings.Density = SkeletonSnapshot.Density;
+	Settings.LeafArealDensity = SkeletonSnapshot.LeafArealDensity;
+	const int32 NumBones = SkeletonSnapshot.AuthoredBoneStructure.Num();
+	Settings.AuthoredSegmentLengthM.SetNumZeroed(NumBones);
+	Settings.AuthoredRadiusSamplesM.SetNum(NumBones);
+	Settings.AuthoredSampleDistancesM.SetNum(NumBones);
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		const FDynamicWindAuthoredBoneStructure& Authored = SkeletonSnapshot.AuthoredBoneStructure[BoneIndex];
+		Settings.AuthoredSegmentLengthM[BoneIndex] = Authored.SegmentLengthM;
+		Settings.AuthoredRadiusSamplesM[BoneIndex] = Authored.RadiusSamplesM;
+		Settings.AuthoredSampleDistancesM[BoneIndex] = Authored.SampleDistancesM;
+	}
 	FString Error;
 	if (!UE::DynamicWind::AnalyzeSkeletalMesh(OuterMesh, Settings, *Impl->TargetData, Impl->AssemblySnapshot.Get(), &Error))
 	{
@@ -692,6 +839,11 @@ bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& 
 		       "Failed to analyze %ls: %ls", *OuterMesh->GetName(), *Error);
 		Impl->TargetData->Reset();
 		return false;
+	}
+
+	if (Impl->SkeletonSnapshot)
+	{
+		DynamicWindBuildBakedModalInputs(*Impl->TargetData, *Impl->SkeletonSnapshot);
 	}
 
 	return true;
