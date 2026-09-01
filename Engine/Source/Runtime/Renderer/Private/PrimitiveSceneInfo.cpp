@@ -1061,9 +1061,12 @@ void FPrimitiveSceneInfo::RequestStaticMeshUpdate()
 
 bool FPrimitiveSceneInfo::RequestUniformBufferUpdate()
 {
-	if (IsIndexValid()) // PackedIndex
+	if (PersistentIndex.IsValid())
 	{
-		Scene->PrimitivesNeedingUniformBufferUpdate[PackedIndex] = true;
+		// Note: public entry point called from arbitrary points in the frame. Thus we must sync for each access, which is somewhat inefficient since it will always
+		// perform a lookup and sync (though not terribly because we track the sync-state).
+		auto UniformBufferDirtyRW = Scene->PrimitiveData.PrimitivesNeedingUniformBufferUpdate.GetWriteView();
+		UniformBufferDirtyRW.MarkDirty(PersistentIndex);
 		return true;
 	}
 	return false;

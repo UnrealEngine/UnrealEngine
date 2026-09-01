@@ -13,6 +13,7 @@ FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer(SceneData::FDependencyM
 	, IsDrawnChanged(*this, TEXT("IsDrawnChanged"))
 	, LightingChannelMask(*this, TEXT("LightingChannelMask"))
 	, PrimitivesNeedingStaticMeshUpdate(*this, TEXT("PrimitivesNeedingStaticMeshUpdate"))
+	, PrimitivesNeedingUniformBufferUpdate(*this, TEXT("PrimitivesNeedingUniformBufferUpdate"))
 	, SceneInfos(*this)
 	, PrimitiveSceneProxies(*this)
 	, Transforms(*this)

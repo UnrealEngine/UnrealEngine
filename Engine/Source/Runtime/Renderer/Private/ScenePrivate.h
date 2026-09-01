@@ -520,9 +520,6 @@ public:
 	Experimental::TRobinHoodHashMap<int32, FRayTracingCullingGroup> PrimitiveRayTracingGroups;
 #endif
 
-	// Indexed by packed primitive index
-	TBitArray<> PrimitivesNeedingUniformBufferUpdate;
-
 	TArray<int32> PersistentToPackedIndexMap;
 	TArray<FPersistentPrimitiveIndex> PackedToPersistentIndexMap;
 

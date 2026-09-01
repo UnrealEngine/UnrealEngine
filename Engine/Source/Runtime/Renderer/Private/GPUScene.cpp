@@ -936,6 +936,8 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	const bool bFullUpdate = CVarGPUSceneUploadEveryFrame.GetValueOnRenderThread() != 0 || bUpdateAllPrimitives;
 	bUpdateAllPrimitives = false;
 
+	Scene.PrimitiveData.GPUSceneDirty.LockDirty(SceneData::EDirtyLockMode::LockAndAccumulate);
+
 	// Figure out what changed.
 	auto Filter = Scene.PrimitiveData.MakeFilter();
 	if (bFullUpdate)
@@ -959,6 +961,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		// Constrain the filter
 		Filter
 			.Dirty(Scene.PrimitiveData.GPUSceneDirty)
+			.Dirty(Scene.PrimitiveData.Transforms)
 			.IncludeAdded();
 	}
 

@@ -179,7 +179,10 @@ public:
 	 */
 	void RequestStaticMeshUpdate();
 
-	/** Sets a flag to update the primitive's uniform buffer before it is next rendered. */
+	/** 
+	 * Adds a request to update the primitive's uniform buffer at next scene update. 
+	 * Note: Not for internal use. Prefer batched access of Scene.PrimitiveData.PrimitivesNeedingUniformBufferUpdate through a write view.
+	 */
 	RENDERER_API bool RequestUniformBufferUpdate();
 
 	/**

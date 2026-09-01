@@ -609,11 +609,7 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 	{
 		if (IsForwardShadingEnabled(Scene.GetShaderPlatform()))
 		{
-			const int32 NumPrimitives = Scene.GetNumPrimitives();
-			for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; ++PrimitiveIndex)
-			{
-				Scene.PrimitivesNeedingUniformBufferUpdate[PrimitiveIndex] = true;
-			}
+			Scene.PrimitiveData.PrimitivesNeedingUniformBufferUpdate.MarkAllDirty();
 
 			Scene.GPUScene.bUpdateAllPrimitives = true;
 		}

@@ -31,6 +31,7 @@ void FVelocitySceneExtension::StartFrame()
 	const bool bTrimOld = InternalFrameIndex % 100 == 0;
 
 	auto GPUSceneDirtyRW = Scene.PrimitiveData.GPUSceneDirty.GetWriteView();
+	auto UniformBufferDirtyRW = Scene.PrimitiveData.PrimitivesNeedingUniformBufferUpdate.GetWriteView();
 
 	for (TMap<FPrimitiveComponentId, FComponentVelocityData>::TIterator It(ComponentData); It; ++It)
 	{
@@ -43,7 +44,7 @@ void FVelocitySceneExtension::StartFrame()
 			// Force an update of the primitive data on the frame after the primitive moved, since it contains PreviousLocalToWorld
 			if (VelocityData.PrimitiveSceneInfo->IsIndexValid())
 			{
-				Scene.PrimitivesNeedingUniformBufferUpdate[VelocityData.PrimitiveSceneInfo->GetIndex()] = true;
+				UniformBufferDirtyRW.MarkDirty(VelocityData.PrimitiveSceneInfo->GetPersistentIndex());
 				GPUSceneDirtyRW.MarkDirty(VelocityData.PrimitiveSceneInfo->GetPersistentIndex());
 			}
 		}

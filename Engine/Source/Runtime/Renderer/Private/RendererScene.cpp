@@ -707,8 +707,6 @@ void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 #if RHI_RAYTRACING
 	check(PackedToPersistentIndexMap.Num() == PrimitiveRayTracingGroupIds.Num());
 #endif
-	check(PackedToPersistentIndexMap.Num() == PrimitivesNeedingUniformBufferUpdate.Num());
-
 #if UE_BUILD_DEBUG
 	MaxTypeOffsetIndex = MaxTypeOffsetIndex == INDEX_NONE ? TypeOffsetTable.Num() : MaxTypeOffsetIndex;
 	for (int32 i = 0; i < MaxTypeOffsetIndex; i++)
@@ -791,16 +789,6 @@ static void TArraySwapElements(TScenePrimitiveArray<T>& Array, int i1, int i2)
 	T tmp = Array[i1];
 	Array[i1] = Array[i2];
 	Array[i2] = tmp;
-}
-
-static void TBitArraySwapElements(TBitArray<>& Array, int32 i1, int32 i2)
-{
-	FBitReference BitRef1 = Array[i1];
-	FBitReference BitRef2 = Array[i2];
-	bool Bit1 = BitRef1;
-	bool Bit2 = BitRef2;
-	BitRef1 = Bit2;
-	BitRef2 = Bit1;
 }
 
 void FScene::AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform)
@@ -4845,7 +4833,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
 						#endif
-							TBitArraySwapElements(PrimitivesNeedingUniformBufferUpdate, DestIndex, SourceIndex);
 
 							SourceIndex = DestIndex;
 						}
@@ -4884,7 +4871,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			#if RHI_RAYTRACING
 			PrimitiveRayTracingGroupIds.RemoveAt(SourceIndex, RemoveCount);
 			#endif
-			PrimitivesNeedingUniformBufferUpdate.RemoveAt(SourceIndex, RemoveCount);
 
 			CheckPrimitiveArrays();
 
@@ -5032,7 +5018,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		#if RHI_RAYTRACING
 			PrimitiveRayTracingGroupIds.Reserve(PrimitiveRayTracingGroupIds.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		#endif
-			PrimitivesNeedingUniformBufferUpdate.Reserve(PrimitivesNeedingUniformBufferUpdate.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		}
 
 		while (AddedLocalPrimitiveSceneInfos.Num())
@@ -5066,7 +5051,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				#if RHI_RAYTRACING
 					PrimitiveRayTracingGroupIds.Add(Experimental::FHashElementId());
 				#endif
-					PrimitivesNeedingUniformBufferUpdate.Add(true);
 
 					const int32 SourceIndex = PackedToPersistentIndexMap.Num();
 					PrimitiveSceneInfo->PackedIndex = SourceIndex;
@@ -5156,7 +5140,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
 						#endif
-							TBitArraySwapElements(PrimitivesNeedingUniformBufferUpdate, DestIndex, SourceIndex);
 						}
 					}
 				}
@@ -5422,16 +5405,18 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		auto UpdatedInstanceCullDistance =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceCullDistanceData>();
 		auto GPUSceneDirtyRW = PrimitiveData.GPUSceneDirty.GetWriteView();
+		auto UniformBufferDirtyRW = PrimitiveData.PrimitivesNeedingUniformBufferUpdate.GetWriteView();
 		for (const auto& CullDistance : UpdatedInstanceCullDistance)
 		{
+			FPersistentPrimitiveIndex ScenePrimitiveId = CullDistance.SceneInfo->GetPersistentIndex();
 			FPrimitiveSceneProxy* SceneProxy = CullDistance.SceneInfo->Proxy;
 			float StartCullDistance = CullDistance.Payload.Value.X;
 			float EndCullDistance = CullDistance.Payload.Value.Y;
 
 			SceneProxy->SetInstanceCullDistance_RenderThread(StartCullDistance, EndCullDistance);
 
-			GPUSceneDirtyRW.MarkDirty(CullDistance.SceneInfo->GetPersistentIndex());
-			PrimitivesNeedingUniformBufferUpdate[CullDistance.SceneInfo->PackedIndex] = true;
+			GPUSceneDirtyRW.MarkDirty(ScenePrimitiveId);
+			UniformBufferDirtyRW.MarkDirty(ScenePrimitiveId);
 		}
 	}
 
@@ -5605,12 +5590,18 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 #endif // RHI_RAYTRACING
 
-	for (const auto& Item : SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateCustomPrimitiveData>())
 	{
-		FPrimitiveSceneProxy* PrimitiveSceneProxy = Item.SceneInfo->Proxy;
-		FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
-		PrimitiveSceneProxy->CustomPrimitiveData = Item.Payload.Value;
-		PrimitivesNeedingUniformBufferUpdate[Item.SceneInfo->PackedIndex] = true;
+		auto UniformBufferDirtyRW = PrimitiveData.PrimitivesNeedingUniformBufferUpdate.GetWriteView();
+		auto GPUSceneDirtyRW = PrimitiveData.GPUSceneDirty.GetWriteView();
+		for (const auto& Item : SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateCustomPrimitiveData>())
+		{
+			FPersistentPrimitiveIndex ScenePrimitiveId = Item.SceneInfo->GetPersistentIndex();
+			FPrimitiveSceneProxy* PrimitiveSceneProxy = Item.SceneInfo->Proxy;
+			FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
+			PrimitiveSceneProxy->CustomPrimitiveData = Item.Payload.Value;
+			UniformBufferDirtyRW.MarkDirty(ScenePrimitiveId);
+			GPUSceneDirtyRW.MarkDirty(ScenePrimitiveId);
+		}
 	}
 
 	if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
@@ -5641,35 +5632,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		Parameters.Callbacks.PostStaticMeshUpdate(AddStaticMeshesTask);
 	}
 
-	{
-		SCOPED_NAMED_EVENT(UpdateUniformBuffers, FColor::Emerald);
-		TArray<FPrimitiveSceneProxy*, SceneRenderingAllocator> ProxiesToUpdate;
-
-		{
-			const auto SceneInfosView = PrimitiveData.SceneInfos.GetReadView();
-			auto GPUSceneDirtyRW = PrimitiveData.GPUSceneDirty.GetWriteView();
-
-			for (TConstSetBitIterator<> BitIt(PrimitivesNeedingUniformBufferUpdate); BitIt; ++BitIt)
-			{
-				const int32 Index = BitIt.GetIndex();
-				FPrimitiveSceneInfo* Primitive = SceneInfosView[PackedToPersistentIndexMap[Index]];
-				PrimitivesNeedingUniformBufferUpdate[Index] = false;
-				ProxiesToUpdate.Emplace(Primitive->Proxy);
-				GPUSceneDirtyRW.MarkDirty(Primitive->GetPersistentIndex());
-			}
-		}
-
-		GraphBuilder.AddCommandListSetupTask([this, ProxiesToUpdate = MoveTemp(ProxiesToUpdate)](FRHICommandList& RHICmdList)
-		{
-			SCOPED_NAMED_EVENT(AsyncUpdateUniformBuffers, FColor::Emerald);
-			FRHICommandListScopedFence ScopedFence(RHICmdList);
-
-			for (FPrimitiveSceneProxy* Proxy : ProxiesToUpdate)
-			{
-				Proxy->UpdateUniformBuffer(RHICmdList);
-			}
-		});
-	}
+	// Captured before GPUScene.Update consumes and resets the flag; gates the uniform-buffer validation below.
+	const bool bGPUSceneUpdatedAllPrimitives = GPUScene.bUpdateAllPrimitives;
 
 	{
 		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, UpdateGPUScene);
@@ -5680,6 +5644,52 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		GPUScene.Update(GraphBuilder, ExternalAccessQueue, SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceFromComputeCommand>(), Parameters.GPUSceneUpdateTaskPrerequisites, SceneExtensionsUpdaters);
 
 		ExternalAccessQueue.Submit(GraphBuilder);
+	}
+
+	{
+		SCOPED_NAMED_EVENT(UpdateUniformBuffers, FColor::Emerald);
+
+		PrimitiveData.PrimitivesNeedingUniformBufferUpdate.LockDirty(SceneData::EDirtyLockMode::LockAndAccumulate);
+
+#if DO_CHECK
+		if (!bGPUSceneUpdatedAllPrimitives)
+		{
+			// Historically coupled, (PrimitivesNeedingUniformBufferUpdate fed GPU scene update) make sure nothing is accidentally setting one but don't reach the other.
+			auto Filter = PrimitiveData.MakeFilter()
+				.Dirty(PrimitiveData.PrimitivesNeedingUniformBufferUpdate);
+
+			for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(Filter))
+			{
+				checkf(PrimitiveData.GPUSceneDirty.IsDirty(Id) || PrimitiveData.Transforms.IsDirty(Id) || PrimitiveData.DirtyState.IsAdded(Id),
+					TEXT("Primitive marked for uniform buffer update without a matching GPU-Scene update."));
+			}
+		}
+#endif // DO_CHECK
+
+		// Runs after GPUScene.Update so the lightmap allocations read by BuildUniformShaderParameters are final
+		// (added primitives get their allocation there), and so the declared read does not stall the allocator.
+		auto Params = PrimitiveData.MakeParameters()
+			.Read(PrimitiveData.PrimitivesNeedingUniformBufferUpdate)
+			.Read(PrimitiveData.PrimitiveSceneProxies)
+			.Read(PrimitiveData.InstanceDataAllocations)
+			.Read(GPUScene.LightmapDataAllocations);
+
+		SceneData::AddCommandListSetupTask(GraphBuilder, Params, [this](FRHICommandList& RHICmdList)
+		{
+			SCOPED_NAMED_EVENT(AsyncUpdateUniformBuffers, FColor::Emerald);
+			FRHICommandListScopedFence ScopedFence(RHICmdList);
+
+			const auto PrimitiveSceneProxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+
+			auto Filter = PrimitiveData.MakeFilter()
+				.Dirty(PrimitiveData.PrimitivesNeedingUniformBufferUpdate)
+				.IncludeAdded();
+
+			for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(Filter))
+			{
+				PrimitiveSceneProxies[Id]->UpdateUniformBuffer(RHICmdList);
+			}
+		});
 	}
 
 	SceneExtensionsUpdaters.PostGPUSceneUpdate(GraphBuilder);
