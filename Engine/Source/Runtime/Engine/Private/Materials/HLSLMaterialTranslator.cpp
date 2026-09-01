@@ -11924,11 +11924,6 @@ int32 FHLSLMaterialTranslator::DDY( int32 A )
 
 int32 FHLSLMaterialTranslator::AntialiasedTextureMask(int32 Tex, int32 UV, float Threshold, uint8 Channel)
 {
-	if (ErrorUnlessFeatureLevelSupported(ERHIFeatureLevel::SM5) == INDEX_NONE)
-	{
-		return INDEX_NONE;
-	}
-
 	if (Tex == INDEX_NONE || UV == INDEX_NONE)
 	{
 		return INDEX_NONE;
