@@ -140,9 +140,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 		,	DebugDrawColor(InMeshDesc.GetDebugDrawColor())
 #endif
-#if WITH_EDITORONLY_DATA
 		,	StreamingDistanceMultiplier(FMath::Max(0.0f, InMeshDesc.StreamingDistanceMultiplier))
-#endif
 {
 	check(MeshObject);
 	check(RenderData);
@@ -399,7 +397,9 @@ FSkeletalMeshSceneProxy::~FSkeletalMeshSceneProxy()
 
 void FSkeletalMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
 {
-	constexpr float ComponentScaling = 1.0f;
+	// Parity with the component gather (see USkinnedMeshComponent::GetStreamingRenderAssetInfo):
+	// scales the material texture entries only, not the mesh entry below.
+	const float ComponentScaling = StreamingDistanceMultiplier;
 	const EMaterialQualityLevel::Type QualityLevel = GetCurrentMaterialQualityLevelChecked();
 	for (const FLODSectionElements& LOD : LODSections)
 	{
@@ -435,17 +435,24 @@ void FSkeletalMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBound
 		const int32 LODNum = SkinnedAsset->GetLODNum();
 		if (LODNum > 0)
 		{
-		    ensureMsgf(ForceStreamedLOD < LODNum, TEXT("ForceStreamedLOD (%d) >= LODNum (%d) on %s; clamping to LODNum-1 to keep TexelFactor strictly negative."), ForceStreamedLOD, LODNum, *SkinnedAsset->GetName());
-		    const float TexelFactor = ForceStreamedLOD >= 0
-			    ? static_cast<float>(FMath::Min(ForceStreamedLOD, LODNum - 1) - LODNum)
-			    : InPrimitiveBounds.SphereRadius * 2.0f;
-		    const bool bAllowInvalidTexelFactorWhenUnregistered = false;
-		    const bool bAffectedByComponentScale = false;
-		    OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo(SkinnedAsset, InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity, bAllowInvalidTexelFactorWhenUnregistered, bAffectedByComponentScale));
+			// Single relaxed load: SetForceStreamedLOD can race this gather; one snapshot keeps
+			// the ensure and the encoding consistent with each other.
+			const int32 LocalForceStreamedLOD = ForceStreamedLOD.load(std::memory_order_relaxed);
+			ensureMsgf(LocalForceStreamedLOD < LODNum, TEXT("ForceStreamedLOD (%d) >= LODNum (%d) on %s; clamping to LODNum-1 to keep TexelFactor strictly negative."), LocalForceStreamedLOD, LODNum, *SkinnedAsset->GetName());
+			const float TexelFactor = LocalForceStreamedLOD >= 0
+				? static_cast<float>(FMath::Min(LocalForceStreamedLOD, LODNum - 1) - LODNum)
+				: InPrimitiveBounds.SphereRadius * 2.0f;
+			const bool bAllowInvalidTexelFactorWhenUnregistered = false;
+			const bool bAffectedByComponentScale = false;
+			OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo(SkinnedAsset, InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity, bAllowInvalidTexelFactorWhenUnregistered, bAffectedByComponentScale));
 		}
 	}
 }
 
+void FSkeletalMeshSceneProxy::SetForceStreamedLOD(int32 InForceStreamedLOD)
+{
+	ForceStreamedLOD.store(InForceStreamedLOD, std::memory_order_relaxed);
+}
 
 // FPrimitiveSceneProxy interface.
 

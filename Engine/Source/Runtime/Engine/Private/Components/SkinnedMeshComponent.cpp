@@ -11,6 +11,7 @@
 #include "RenderingThread.h"
 #include "GameFramework/PlayerController.h"
 #include "ContentStreaming.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 #include "Materials/MaterialInterface.h"
 #include "UnrealEngine.h"
 #include "SceneInterface.h"
@@ -2126,7 +2127,9 @@ bool USkinnedMeshComponent::GetMaterialStreamingData(int32 MaterialIndex, FPrimi
 
 void USkinnedMeshComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
-	GetStreamingTextureInfoInner(LevelContext, nullptr, StreamingDistanceMultiplier, OutStreamingRenderAssets);
+	// Clamp like the skeletal proxy snapshot (see FSkeletalMeshSceneProxy ctor): legacy content can
+	// hold negative multipliers, and negative TEXTURE texel factors are reserved encodings.
+	GetStreamingTextureInfoInner(LevelContext, nullptr, FMath::Max(0.0f, StreamingDistanceMultiplier), OutStreamingRenderAssets);
 
 	if (GetSkinnedAsset() && GetSkinnedAsset()->IsStreamable())
 	{
@@ -4709,6 +4712,15 @@ void USkinnedMeshComponent::SetForceStreamedLOD(int32 LODIndex)
 	if (OldValue != ForceStreamedLodModel)
 	{
 		IStreamingManager::Get().NotifyPrimitiveUpdated(this);
+
+		// Under SSAM the encoding is only captured at gather time and NotifyPrimitiveUpdated above
+		// no-ops, so store the new value on the proxy, then re-gather in place (far cheaper than
+		// MarkRenderStateDirty). Nanite-skinned proxies neither cache nor encode the value; skip.
+		if (FSimpleStreamableAssetManager::IsEnabled() && SceneProxy && !SceneProxy->IsNaniteMesh())
+		{
+			SceneProxy->SetForceStreamedLOD(GetForceStreamedLOD());
+			FSimpleStreamableAssetManager::RefreshStreamableAssets(this);
+		}
 	}
 }
 

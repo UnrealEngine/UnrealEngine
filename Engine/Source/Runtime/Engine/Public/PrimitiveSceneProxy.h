@@ -489,6 +489,10 @@ public:
 	bool IsSupportingStreamableRenderAssetsGathering() const { return bImplementsStreamableAssetGathering; }
 	virtual bool CanApplyStreamableRenderAssetScaleFactor() const { return false; }
 	bool IsForceMipStreaming() const { return bForceMipStreaming; }
+
+	/** Thread-safe setter for the forced streamed LOD (0-based, INDEX_NONE = disabled); overriders
+	 *  mirror the value for their own gathers (see FSkeletalMeshSceneProxy's relaxed atomic). */
+	virtual void SetForceStreamedLOD(int32 InForceStreamedLOD) {}
 	
 	/** 
 	 * Gathers the primitive's dynamic mesh elements.  This will only be called if GetViewRelevance declares dynamic relevance.

@@ -24,6 +24,7 @@ TRACE_DECLARE_INT_COUNTER(RegisteredAssets, TEXT("StreamableAssets/SimpleStreama
 
 TRACE_DECLARE_INT_COUNTER(AddedObjects, TEXT("StreamableAssets/SimpleStreamableAssetManager/AddedObjects"));
 TRACE_DECLARE_INT_COUNTER(RemovedObjects, TEXT("StreamableAssets/SimpleStreamableAssetManager/RemovedObjects"));
+TRACE_DECLARE_INT_COUNTER(RefreshedObjects, TEXT("StreamableAssets/SimpleStreamableAssetManager/RefreshedObjects"));
 TRACE_DECLARE_INT_COUNTER(UpdatedObjects, TEXT("StreamableAssets/SimpleStreamableAssetManager/UpdateObjects"));
 
 // Bumps every time AssignPrimitiveHandle finds a live prior handle and recovers it (a missed
@@ -91,6 +92,7 @@ void FSimpleStreamableAssetManager::Init()
 
 void FSimpleStreamableAssetManager::Shutdown()
 {
+	check(IsInGameThread());
 	check(Instance != nullptr);
 
 	if (PostGCDelegateHandle.IsValid())
@@ -99,8 +101,14 @@ void FSimpleStreamableAssetManager::Shutdown()
 		PostGCDelegateHandle.Reset();
 	}
 
-	delete Instance;
+	// Null first so late producers drop their records (see the Push helpers), flush so in-flight
+	// render commands finish against the live object, then delete. At engine exit the render
+	// thread is already stopped and the flush is a cheap no-op; it matters for live-RT callers
+	// (for example tests).
+	FSimpleStreamableAssetManager* ToDelete = Instance;
 	Instance = nullptr;
+	FlushRenderingCommands();
+	delete ToDelete;
 }
 
 FSSAMAssetHandle FSimpleStreamableAssetManager::AllocateAssetHandle()
@@ -118,6 +126,11 @@ void FSimpleStreamableAssetManager::SetAssetRegistrationIndex(FSSAMAssetHandle H
 {
 	check(IsEnabled());
 	AssetHandleTable.SetIndex(Handle, NewIndex);
+}
+
+bool FSimpleStreamableAssetManager::IsAssetHandleLive(FSSAMAssetHandle Handle)
+{
+	return AssetHandleTable.IsValid(Handle);
 }
 
 int32 FSimpleStreamableAssetManager::ReleaseAssetHandle(FSSAMAssetHandle Handle)
@@ -230,7 +243,7 @@ void FSimpleStreamableAssetManager::UnregisterAsset(UStreamableRenderAsset* InAs
 		return;
 	}
 
-	check(IsInGameThread()); // asset teardown is GT-only
+	check(IsInGameThread());
 
 	if (Instance == nullptr)
 	{
@@ -393,13 +406,27 @@ FSimpleStreamableAssetManager::FRegister::FRegister(const FPrimitiveSceneProxy* 
 	}
 }
 
+// Mirrors CheckAndSanitizePrimitiveBounds (RendererScene.cpp) for component-driven records:
+// NaN bounds must not reach the ObjectBounds4 SIMD arrays.
+static FBoxSphereBounds GetSanitizedComponentBounds(const UPrimitiveComponent* InPrimitive)
+{
+	FBoxSphereBounds Bounds = InPrimitive->GetBounds();
+	if (!ensureMsgf(!Bounds.ContainsNaN(), TEXT("NaNs found on Bounds for Component %s: Origin: %s, BoxExtent: %s, SphereRadius: %f"),
+		*InPrimitive->GetFullName(), *Bounds.Origin.ToString(), *Bounds.BoxExtent.ToString(), Bounds.SphereRadius))
+	{
+		Bounds = FBoxSphereBounds(ForceInit);
+	}
+	return Bounds;
+}
+
 FSimpleStreamableAssetManager::FRegister::FRegister(const UPrimitiveComponent* InPrimitive, const TArray<FStreamingRenderAssetPrimitiveInfo>& Assets)
 	: FUpdate(
 		InPrimitive,
-		InPrimitive->GetBounds(),
+		GetSanitizedComponentBounds(InPrimitive),
 		InPrimitive->GetStreamingScale(),
 		InPrimitive->GetMinDrawDistance(),
-		InPrimitive->CachedMaxDrawDistance,
+		// 0 = "never distance-culled"; map to FLT_MAX like the FPrimitiveSceneProxy ctor does
+		InPrimitive->CachedMaxDrawDistance > 0 ? InPrimitive->CachedMaxDrawDistance : FLT_MAX,
 		InPrimitive->GetLastRenderTimeOnScreen(),
 		InPrimitive->bForceMipStreaming)
 {
@@ -435,8 +462,19 @@ void FSimpleStreamableAssetManager::Register(IPrimitiveComponent* ComponentInter
 	{
 		return;
 	}
-
 	check(SceneProxy);
+	// Worker-thread producers (FastGeo async render state creation) can race engine exit;
+	// drop the registration rather than dereferencing the null manager.
+	FSimpleStreamableAssetManager* LocalInstance = Instance;
+	if (!LocalInstance)
+	{
+		// No handle is assigned, so nothing can recover this primitive until proxy recreation.
+		UE_CALL_ONCE([&]
+		{
+			UE_LOGF(LogSimpleStreamableAssetManager, Warning, "Register with no SSAM instance (pre-Init or post-Shutdown): primitive '%ls' will not be tracked. Further warnings suppressed.", *SceneProxy->GetOwnerName().ToString());
+		});
+		return;
+	}
 	UPrimitiveComponent* PrimitiveComponent = ComponentInterface ? ComponentInterface->GetUObject<UPrimitiveComponent>() : nullptr;
 	// When writing to a UPrimitiveComponent's field, require GT or parallel-GT.
 	// FScene::BatchAddPrimitivesInternal can be called from either context.
@@ -462,7 +500,7 @@ void FSimpleStreamableAssetManager::Register(IPrimitiveComponent* ComponentInter
 		return;
 	}
 
-	const FSSAMPrimitiveHandle NewPrimitiveHandle = Instance->AllocatePrimitiveHandle();
+	const FSSAMPrimitiveHandle NewPrimitiveHandle = LocalInstance->AllocatePrimitiveHandle();
 	AssignPrimitiveHandle(SceneProxy, PrimitiveComponent, NewPrimitiveHandle);
 
 	if (bGatheringSupported)
@@ -482,7 +520,7 @@ void FSimpleStreamableAssetManager::Register(IPrimitiveComponent* ComponentInter
 		// Defer GetStreamingRenderAssetInfo to GT via the fallback queue. Reachable only with a
 		// UPrimitiveComponent + no gathering impl on the proxy; filters above rule out everything else.
 		check(PrimitiveComponent);
-		Instance->FallbackComponentRegistration.Push(FFallbackEntry{TWeakObjectPtr<UPrimitiveComponent>{PrimitiveComponent}, NewPrimitiveHandle });
+		LocalInstance->FallbackComponentRegistration.Push(FFallbackEntry{TWeakObjectPtr<UPrimitiveComponent>{PrimitiveComponent}, NewPrimitiveHandle });
 	}
 }
 
@@ -582,28 +620,46 @@ FSSAMPrimitiveHandle FSimpleStreamableAssetManager::ClearPrimitiveHandle(FPrimit
 	return OldProxyHandle;
 }
 
+// Producers can outlive Shutdown, which nulls Instance before its flush; snapshot and drop the
+// record when null (the local avoids re-reading the static between check and dereference).
 void FSimpleStreamableAssetManager::PushRegisterRecord(FRegister&& Record)
 {
-	check(Instance != nullptr);
-	Instance->RegisterRecords.Push(MoveTemp(Record));
+	if (FSimpleStreamableAssetManager* LocalInstance = Instance)
+	{
+		LocalInstance->RegisterRecords.Push(MoveTemp(Record));
+	}
+}
+
+void FSimpleStreamableAssetManager::PushRefreshRecord(FRegister&& Record)
+{
+	if (FSimpleStreamableAssetManager* LocalInstance = Instance)
+	{
+		LocalInstance->RefreshRecords.Push(MoveTemp(Record));
+	}
 }
 
 void FSimpleStreamableAssetManager::PushUnregisterRecord(FUnregister&& Record)
 {
-	check(Instance != nullptr);
-	Instance->UnregisterRecords.Push(MoveTemp(Record));
+	if (FSimpleStreamableAssetManager* LocalInstance = Instance)
+	{
+		LocalInstance->UnregisterRecords.Push(MoveTemp(Record));
+	}
 }
 
 void FSimpleStreamableAssetManager::PushUpdateRecord(FUpdate&& Record)
 {
-	check(Instance != nullptr);
-	Instance->UpdateRecords.Push(MoveTemp(Record));
+	if (FSimpleStreamableAssetManager* LocalInstance = Instance)
+	{
+		LocalInstance->UpdateRecords.Push(MoveTemp(Record));
+	}
 }
 
 void FSimpleStreamableAssetManager::PushUpdateLastRenderTimeRecord(FUpdateLastRenderTime&& Record)
 {
-	check(Instance != nullptr);
-	Instance->UpdateLastRenderTimeRecords.Push(MoveTemp(Record));
+	if (FSimpleStreamableAssetManager* LocalInstance = Instance)
+	{
+		LocalInstance->UpdateLastRenderTimeRecords.Push(MoveTemp(Record));
+	}
 }
 
 void FSimpleStreamableAssetManager::UpdateStreamingState(const FPrimitiveSceneProxy* Proxy, const FMatrix& LocalToWorld, const FBoxSphereBounds& WorldBounds)
@@ -621,6 +677,44 @@ void FSimpleStreamableAssetManager::UpdateStreamingState(const FPrimitiveScenePr
 		Proxy->GetPrimitiveSceneInfo()->GetSceneData()->GetLastRenderTimeOnScreen(),
 		Proxy->IsForceMipStreaming()
 	});
+}
+
+void FSimpleStreamableAssetManager::RefreshStreamableAssets(UPrimitiveComponent* Component)
+{
+	if (!IsEnabled())
+	{
+		return;
+	}
+	if (!Instance)
+	{
+		return;
+	}
+	check(Component);
+	// Component state (materials, UV densities, ForceStreamedLOD) is only safe to walk on the
+	// game thread / parallel game thread -- where GC is also pinned, so no FGCScopeGuard is needed.
+	check(IsInGameThread() || IsInParallelGameThread());
+	// Not registered (never was, or already unregistered) -> nothing to refresh.
+	if (!Component->GetSSAMPrimitiveHandle().IsValid())
+	{
+		return;
+	}
+
+	// Re-gather with the same gather that registered the primitive, so a refresh cannot change the
+	// asset-set shape (e.g. IsMaterialUsed residency filtering) or the slot's scalar sources.
+	// Sanitized bounds: registration got them sanitized by the scene, the refresh bypasses it.
+	const FPrimitiveSceneProxy* Proxy = Component->GetSceneProxy();
+	if (Proxy && Proxy->IsSupportingStreamableRenderAssetsGathering())
+	{
+		PushRefreshRecord(FRegister(Proxy, Component->GetRenderMatrix(), GetSanitizedComponentBounds(Component)));
+		return;
+	}
+
+	FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked());
+	LevelContext.SetForceNoUseBuiltData(true);
+	TArray<FStreamingRenderAssetPrimitiveInfo> Assets = LevelContext.GetStreamingRenderAssetInfoWithNULLRemoval(Component->GetPrimitiveComponentInterface());
+	// An empty gather is still pushed: a valid in-place clear for a registered object, dropped
+	// at drain otherwise (see the promotion pass in UpdateTask_Async).
+	PushRefreshRecord(FRegister(Component, Assets));
 }
 
 void FSimpleStreamableAssetManager::UpdateLastRenderTime(const FPrimitiveSceneProxy* Proxy, float CurrentWorldTime)
@@ -685,6 +779,7 @@ uint32 FSimpleStreamableAssetManager::GetAllocatedSize_Impl() const
 	AllocatedSize += Pending_UpdateRecords.GetAllocatedSize();
 	AllocatedSize += Pending_UpdateLastRenderTimeRecords.GetAllocatedSize();
 	AllocatedSize += Pending_RegisterRecords.GetAllocatedSize();
+	AllocatedSize += Pending_RefreshRecords.GetAllocatedSize();
 	AllocatedSize += Pending_UnregisterRecords.GetAllocatedSize();
 	AllocatedSize += Pending_RemovedAssetRecords.GetAllocatedSize();
 
@@ -692,6 +787,7 @@ uint32 FSimpleStreamableAssetManager::GetAllocatedSize_Impl() const
 	AllocatedSize += FallbackComponentRegistration.GetAllocatedSize();
 	AllocatedSize += RemovedAssetsRecords.GetAllocatedSize();
 	AllocatedSize += RegisterRecords.GetAllocatedSize();
+	AllocatedSize += RefreshRecords.GetAllocatedSize();
 	AllocatedSize += UnregisterRecords.GetAllocatedSize();
 	AllocatedSize += UpdateRecords.GetAllocatedSize();
 	AllocatedSize += UpdateLastRenderTimeRecords.GetAllocatedSize();
@@ -712,21 +808,29 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 	check(Pending_UpdateRecords.IsEmpty());
 	check(Pending_UpdateLastRenderTimeRecords.IsEmpty());
 	check(Pending_RegisterRecords.IsEmpty());
+	check(Pending_RefreshRecords.IsEmpty());
 	check(Pending_UnregisterRecords.IsEmpty());
 	check(Pending_RemovedAssetRecords.IsEmpty());
-	
+
 	{
 		// Here, the order of extraction of the records is important.
 		// This consumer is non-blocking; producers may push from other threads.
+		// Refresh MUST be extracted before Register: a producer pushes Register then can Refresh,
+		// so draining RefreshRecords first ensures a refresh record's register isn't queued behind it
 		SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_MoveData, FColor::Silver);
 		UpdateRecords.ExtractAll(Pending_UpdateRecords);
 		UpdateLastRenderTimeRecords.ExtractAll(Pending_UpdateLastRenderTimeRecords);
+		RefreshRecords.ExtractAll(Pending_RefreshRecords);
 		RegisterRecords.ExtractAll(Pending_RegisterRecords);
 		UnregisterRecords.ExtractAll(Pending_UnregisterRecords);
 		RemovedAssetsRecords.ExtractAll(Pending_RemovedAssetRecords);
 	}
 	
-	/** Assign a indice to each proxy **/
+	// Refresh records promoted to registrations this drain (collected in the assign block below).
+	// Function scope so the trace-counter block can fold them into AddedObjects.
+	TArray<int32, TInlineAllocator<4>> RefreshRecordsToPromote;
+
+	/** Assign an index to each proxy **/
 	{
 		SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_AssignObjectIndex, FColor::Silver);
 		
@@ -745,22 +849,26 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 			}
 		}
 
-		const int32 NeedToReserve = RegisteredObjectCount + Pending_RegisterRecords.Num() - MaxObjects;
-		if (NeedToReserve > 0)
+		auto ReserveObjectSlots = [&](int32 NumSlotsNeeded)
 		{
-			SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_Resize, FColor::Silver);
-			ObjectUsedIndices.Add(false, NeedToReserve);
-			ObjectRegistrationIndexToAssetProperty.AddZeroed(NeedToReserve);
-			MaxObjects += NeedToReserve;
-
-			// We store 4 Object bounds in one entry
-			const int32 MaxObject4BoundsNeeded = MaxObjects / 4 + int32(MaxObjects % 4 != 0);
-			const int32 Object4BoundsNeedToReserve = MaxObject4BoundsNeeded - ObjectBounds4.Num();
-			if (Object4BoundsNeedToReserve > 0)
+			if (NumSlotsNeeded > 0)
 			{
-				ObjectBounds4.AddDefaulted(Object4BoundsNeedToReserve);
+				SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_Resize, FColor::Silver);
+				ObjectUsedIndices.Add(false, NumSlotsNeeded);
+				ObjectRegistrationIndexToAssetProperty.AddZeroed(NumSlotsNeeded);
+				MaxObjects += NumSlotsNeeded;
+
+				// We store 4 Object bounds in one entry
+				const int32 MaxObject4BoundsNeeded = MaxObjects / 4 + int32(MaxObjects % 4 != 0);
+				const int32 Object4BoundsNeedToReserve = MaxObject4BoundsNeeded - ObjectBounds4.Num();
+				if (Object4BoundsNeedToReserve > 0)
+				{
+					ObjectBounds4.AddDefaulted(Object4BoundsNeedToReserve);
+				}
 			}
-		}
+		};
+
+		ReserveObjectSlots(RegisteredObjectCount + Pending_RegisterRecords.Num() - MaxObjects);
 
 		for (const FRegister& Record : Pending_RegisterRecords)
 		{
@@ -770,6 +878,46 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 			FreeObjectIndexHint = ObjectIndex + 1;
 			++RegisteredObjectCount;
 			SetPrimitiveRegistrationIndex(Record.PrimitiveHandle, ObjectIndex);
+		}
+
+		// Promote refreshes whose registration was trimmed for an empty gather but now carry assets
+		for (int32 RecordIndex = 0; RecordIndex < Pending_RefreshRecords.Num(); ++RecordIndex)
+		{
+			const FRegister& Record = Pending_RefreshRecords[RecordIndex];
+			if (Record.RegisteredAssets.Num() > 0 &&
+				IsPrimitiveHandleLive(Record.PrimitiveHandle) &&
+				GetPrimitiveRegistrationIndex(Record.PrimitiveHandle) == INDEX_NONE)
+			{
+				// Don't promote the same handle twice
+				bool bAlreadyCollected = false;
+				for (int32 PromoteIndex : RefreshRecordsToPromote)
+				{
+					if (Pending_RefreshRecords[PromoteIndex].PrimitiveHandle == Record.PrimitiveHandle)
+					{
+						bAlreadyCollected = true;
+						break;
+					}
+				}
+				if (!bAlreadyCollected)
+				{
+					RefreshRecordsToPromote.Add(RecordIndex);
+				}
+			}
+		}
+
+		if (RefreshRecordsToPromote.Num() > 0)
+		{
+			ReserveObjectSlots(RegisteredObjectCount + RefreshRecordsToPromote.Num() - MaxObjects);
+
+			for (int32 RecordIndex : RefreshRecordsToPromote)
+			{
+				const FRegister& Record = Pending_RefreshRecords[RecordIndex];
+				const int32 ObjectIndex = ObjectUsedIndices.FindAndSetFirstZeroBit(FreeObjectIndexHint);
+				check(ObjectIndex != INDEX_NONE);
+				FreeObjectIndexHint = ObjectIndex + 1;
+				++RegisteredObjectCount;
+				SetPrimitiveRegistrationIndex(Record.PrimitiveHandle, ObjectIndex);
+			}
 		}
 	}
 	
@@ -789,6 +937,15 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 			for (FRegister& Record : Pending_RegisterRecords)
 			{
 				RegisterRecord(Record);
+			}
+		}
+
+		{
+			// After Register (a same-batch refresh applies on top of its registration) and before Update
+			SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_Refresh, FColor::Silver);
+			for (FRegister& Record : Pending_RefreshRecords)
+			{
+				RefreshRecord(Record);
 			}
 		}
 
@@ -842,8 +999,13 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 	const int32 Removed = Pending_UnregisterRecords.Num();
 	TRACE_COUNTER_SET(RemovedObjects, Removed);
 
-	const int32 Added = Pending_RegisterRecords.Num();
+	// Promoted refreshes consume object slots exactly like registers; fold them in so
+	// Added/Removed deltas keep cross-checking RegisteredObjects.
+	const int32 Added = Pending_RegisterRecords.Num() + RefreshRecordsToPromote.Num();
 	TRACE_COUNTER_SET(AddedObjects, Added);
+
+	const int32 Refreshed = Pending_RefreshRecords.Num();
+	TRACE_COUNTER_SET(RefreshedObjects, Refreshed);
 
 	const int32 Updates = Pending_UpdateRecords.Num();
 	TRACE_COUNTER_SET(UpdatedObjects, Updates);
@@ -852,6 +1014,7 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 	Pending_UpdateRecords.Reset();
 	Pending_UpdateLastRenderTimeRecords.Reset();
 	Pending_RegisterRecords.Reset();
+	Pending_RefreshRecords.Reset();
 	Pending_UnregisterRecords.Reset();
 	Pending_RemovedAssetRecords.Reset();
 }
@@ -866,6 +1029,27 @@ void FSimpleStreamableAssetManager::RegisterRecord(FRegister& Record)
 		return;
 	}
 
+	ApplyRecordAssets(Record, ObjectIndex);
+}
+
+void FSimpleStreamableAssetManager::RefreshRecord(FRegister& Record)
+{
+	const int32 ObjectIndex = GetPrimitiveRegistrationIndex(Record.PrimitiveHandle);
+
+	// Stale (unregistered / superseded in flight) or an empty refresh for a never-registered
+	// slot -- non-empty ones were promoted in UpdateTask_Async. Dropping is always correct.
+	if (ObjectIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	// In-place replace under the same handle / object slot.
+	ClearObjectAssetBindings(ObjectIndex);
+	ApplyRecordAssets(Record, ObjectIndex);
+}
+
+void FSimpleStreamableAssetManager::ApplyRecordAssets(FRegister& Record, int32 ObjectIndex)
+{
 	TArray<FRegisteredAsset>& RegisteredAssets = Record.RegisteredAssets;
 	int32 AssetCount = RegisteredAssets.Num();
 
@@ -1011,6 +1195,32 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FReg
 		{
 			continue;
 		}
+
+		// With SortAssetsOnRegistration=0 the sort-merge in ApplyRecordAssets is skipped, so the
+		// record can carry duplicate same-asset entries. We need to merge here instead.
+		if (!GSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration)
+		{
+			if (const FAssetRecord* ExistingRecord = ObjectAssets.Find(FAssetRecord{ RegisteredAsset.AssetHandle }))
+			{
+				// Defensive: assigned when ExistingRecord's element was added earlier in this loop
+				const int32 ExistingAssetIndex = GetAssetRegistrationIndex(RegisteredAsset.AssetHandle);
+				if (ExistingAssetIndex == INDEX_NONE)
+				{
+					continue;
+				}
+				FAssetBoundElement& Element = AssetIndexToBounds4Index[ExistingAssetIndex].Get(ExistingRecord->AssetElementIndex);
+				const float NewTexelFactor = RegisteredAsset.AssetPrimitiveInfo.TexelFactor;
+				// Flags follow the larger texel factor, matching the sort-merge's keep-the-winner rule
+				if (NewTexelFactor > Element.TexelFactor)
+				{
+					Element.bAffectedByComponentScale = RegisteredAsset.AssetPrimitiveInfo.bAffectedByComponentScale;
+				}
+				Element.TexelFactor = (Element.TexelFactor < 0.f && NewTexelFactor < 0.f)
+					? FMath::Min(Element.TexelFactor, NewTexelFactor)
+					: FMath::Max(Element.TexelFactor, NewTexelFactor);
+				continue;
+			}
+		}
 		
 		const int32 AssetIndex = [&]
 		{
@@ -1018,6 +1228,13 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FReg
 			if (CurrentIndex != INDEX_NONE)
 			{
 				return CurrentIndex;
+			}
+
+			// Stale/invalid handle (asset destroyed or replaced in flight): SetAssetRegistrationIndex
+			// below would silently no-op, leaking the freshly minted index.
+			if (!IsAssetHandleLive(RegisteredAsset.AssetHandle))
+			{
+				return static_cast<int32>(INDEX_NONE);
 			}
 
 			if (UsedAssetIndices == AssetUsedIndices.Num())
@@ -1034,7 +1251,10 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FReg
 			return NewAssetIndex;
 		}();
 
-		check(AssetIndex != INDEX_NONE);
+		if (AssetIndex == INDEX_NONE)
+		{
+			continue;
+		}
 
 		if (AssetIndex >= AssetIndexToBounds4Index.Num())
 		{
@@ -1068,11 +1288,21 @@ void FSimpleStreamableAssetManager::RemoveRenderAssetElements(int32 ObjectRegist
 {
 	check(ObjectRegistrationIndex != INDEX_NONE)
 	--RegisteredObjectCount;
-	ObjectUsedIndices[ObjectRegistrationIndex] = false;			
+	ObjectUsedIndices[ObjectRegistrationIndex] = false;
 	FreeObjectIndexHint = FMath::Min(FreeObjectIndexHint, ObjectRegistrationIndex);
-	
+
+	ClearObjectAssetBindings(ObjectRegistrationIndex);
+#if DO_CHECK
+	// We store 4 Objects in one Bounds entry, there is no real need for clearing the entry
+	// we will clean it only for ease of debugging if checks enabled
+	ObjectBounds4[ObjectRegistrationIndex / 4].Clear(ObjectRegistrationIndex % 4);
+#endif
+}
+
+void FSimpleStreamableAssetManager::ClearObjectAssetBindings(int32 ObjectRegistrationIndex)
+{
 	TArray<FAssetRecord>& ObjectAssets = ObjectRegistrationIndexToAssetProperty[ObjectRegistrationIndex];
-	
+
 	for (const FAssetRecord& Asset : ObjectAssets)
 	{
 		// Resolve the asset's current registration index via the handle. Returns INDEX_NONE
@@ -1111,11 +1341,6 @@ void FSimpleStreamableAssetManager::RemoveRenderAssetElements(int32 ObjectRegist
 		}
 	}
 	ObjectAssets.Reset();
-#if DO_CHECK
-	// We store 4 Objects in one Bounds entry, there is no real need for clearing the entry
-	// we will clean it only for ease of debugging if checks enabled 
-	ObjectBounds4[ObjectRegistrationIndex / 4].Clear(ObjectRegistrationIndex % 4);
-#endif
 }
 
 void FSimpleStreamableAssetManager::GetRenderAssetScreenSize_Impl(

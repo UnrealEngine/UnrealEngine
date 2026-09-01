@@ -26,6 +26,18 @@ void USSAMTestStreamableAsset::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void USSAMTestSkeletalMeshAsset::BeginDestroy()
+{
+	if (FSimpleStreamableAssetManager::IsAssetRegistered(GetSSAMAssetHandle()))
+	{
+		FSimpleStreamableAssetManager::UnregisterAsset(this);
+	}
+	// Prevent UnlinkStreaming from calling into the real FRenderAssetStreamingManager
+	// (our test assets were never registered there via LinkStreaming).
+	StreamingIndex = INDEX_NONE;
+	Super::BeginDestroy();
+}
+
 // ---------------------------------------------------------------------------
 // USSAMTestComponent
 // ---------------------------------------------------------------------------
@@ -215,6 +227,15 @@ USSAMTestStreamableAsset* FSSAMTestEnvironment::CreateTestAsset()
 	return Asset;
 }
 
+USSAMTestSkeletalMeshAsset* FSSAMTestEnvironment::CreateTestSkeletalMeshAsset()
+{
+	USSAMTestSkeletalMeshAsset* Asset = NewObject<USSAMTestSkeletalMeshAsset>();
+	Asset->SetStreamingIndexForTest(0);
+	Asset->AddToRoot();
+	CreatedSkeletalMeshAssets.Add(Asset);
+	return Asset;
+}
+
 USSAMTestComponent* FSSAMTestEnvironment::SpawnTestComponent(const TArray<FSSAMTestAssetEntry>& Assets, const FBoxSphereBounds& Bounds, const FVector& Location)
 {
 	UWorld* World = GetWorld();
@@ -273,6 +294,16 @@ void FSSAMTestEnvironment::CleanupAssets()
 		}
 	}
 	CreatedAssets.Empty();
+
+	for (USSAMTestSkeletalMeshAsset* Asset : CreatedSkeletalMeshAssets)
+	{
+		if (Asset)
+		{
+			Asset->SetStreamingIndexForTest(INDEX_NONE);
+			Asset->RemoveFromRoot();
+		}
+	}
+	CreatedSkeletalMeshAssets.Empty();
 }
 
 void FSSAMTestEnvironment::ReleaseAssetsForGC(TArrayView<USSAMTestStreamableAsset*> Assets)
@@ -319,6 +350,11 @@ FSSAMTestEnvironment::FScreenSizeResult FSSAMTestEnvironment::QueryScreenSize(FS
 #else
 
 void USSAMTestStreamableAsset::BeginDestroy()
+{
+	Super::BeginDestroy();
+}
+
+void USSAMTestSkeletalMeshAsset::BeginDestroy()
 {
 	Super::BeginDestroy();
 }

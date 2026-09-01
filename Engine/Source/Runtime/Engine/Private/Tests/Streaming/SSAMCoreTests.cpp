@@ -63,6 +63,15 @@
 // │ 7      │ Concurrency.TripleProducerConcurrency               │ BG Process + parallel GT desc-register + GT unregister │ Both (desc + proxy)      │
 // │ 7      │ Concurrency.GarbageCollectionDuringProcess          │ BG Process() + GT CollectGarbage (real GC path)        │ Primary (proxy)          │
 // │ 7      │ Concurrency.ConcurrentOperationsStress              │ 5 iterations of parallel add/remove (stress test)      │ FPrimitiveSceneDesc (GT) │
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 8      │ Refresh.RacingUnregisterIsDropped                   │ Refresh + unregister in one drain -> refresh dropped   │ Fallback (component)     │
+// │ 8      │ Refresh.UpdatesGatheredAssets                       │ Component re-gather -> streamer sees updated texel     │ Fallback (component)     │
+// │ 8      │ Refresh.PromotesTrimmedEmptyRegistration            │ Empty-gather registration + refresh -> slot promoted   │ Fallback (component)     │
+// │ 8      │ Refresh.SameBatchAsRegister                         │ Register + refresh in ONE drain -> refresh applies     │ Fallback (component)     │
+// │ 8      │ Refresh.ChangesAssetSet                             │ Asset set add / drop / clear-to-empty / restore        │ Fallback (component)     │
+// │ 8      │ Refresh.ForcedStreamedLOD                           │ Negative texel forced LOD -> MaxNumForcedLODs toggles  │ Fallback (component)     │
+// │ 8      │ Refresh.PrimaryPathUpdatesGatheredAssets            │ Primary refresh re-gathers via the PROXY -> 2x texel   │ Primary (proxy)          │
+// │ 8      │ Refresh.PreservesRegistrationState                  │ No-change refresh -> identical MaxSize / VisibleOnly   │ Primary (proxy)          │
 // └────────┴─────────────────────────────────────────────────────┴────────────────────────────────────────────────────────┴──────────────────────────┘
 //
 // Threading model:
@@ -2759,6 +2768,398 @@ namespace SSAMTests
 				}
 			}
 		}
+
+		return true;
+	}
+
+	// ===================================================================
+	// GROUP 8: Refresh
+	//
+	// Tests FSimpleStreamableAssetManager::RefreshStreamableAssets: a
+	// game-thread, component-driven in-place re-gather of a registered
+	// primitive's asset set under the same primitive handle / object slot.
+	// Nothing else re-gathers streaming data after registration, so these
+	// are the only tests covering post-register mutation of gathered data.
+	// ===================================================================
+
+	// -----------------------------------------------------------------------
+	// A refresh racing an unregister in the same drain must be dropped: the
+	// Unregister pass runs before the Refresh pass and releases the handle,
+	// so the refresh resolves to INDEX_NONE. Nothing may be re-registered.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMRefreshRacingUnregisterIsDropped, SSAM_TEST_NAME ".Refresh.RacingUnregisterIsDropped", TestFlags)
+
+	bool FSSAMRefreshRacingUnregisterIsDropped::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* Asset = Env.CreateTestAsset();
+		USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent({ { Asset, 512.f } });
+		Env.ProcessFallbackRegistrations();
+		Env.ProcessSSAM();
+
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(Asset->GetSSAMAssetHandle()));
+
+		// Push the refresh (carrying live asset data) while the primitive is still
+		// registered, then unregister before the drain.
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Comp->UnregisterComponent();
+		Env.ProcessSSAM();
+
+		TArray<FBox> Boxes;
+		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
+		TestEqual(TEXT("Refresh after unregister did not resurrect the registration"), Boxes.Num(), 0);
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Refresh re-gathers through the component on the game thread -- the path
+	// driven by USkinnedMeshComponent::SetForceStreamedLOD. Uses a fallback-path
+	// primitive (whose component-side gather is live in the test types). Mutate
+	// the component's gather data, refresh, and verify the streamer observes
+	// the new value. MaxSize scales linearly with TexelFactor, so doubling the
+	// factor must double the queried size.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMRefreshUpdatesGatheredAssets, SSAM_TEST_NAME ".Refresh.UpdatesGatheredAssets", TestFlags)
+
+	bool FSSAMRefreshUpdatesGatheredAssets::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* Asset = Env.CreateTestAsset();
+		const float InitialTexelFactor = 512.f;
+		USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent({ { Asset, InitialTexelFactor } });
+		Env.ProcessFallbackRegistrations();
+		Env.ProcessSSAM();
+
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered before refresh"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
+
+		const FVector ViewOrigin(1000.f, 0.f, 0.f);
+		Env.UpdateBoundSizes(ViewOrigin);
+		const float BaselineMaxSize = Env.QueryScreenSize(AssetHandle).MaxSize;
+		TestTrue(TEXT("Baseline MaxSize is positive"), BaselineMaxSize > 0.f);
+
+		// The refresh re-gathers through USSAMTestComponent::GetStreamingRenderAssetInfo,
+		// which reads TestAssets at call time.
+		Comp->TestAssets[0].TexelFactor = InitialTexelFactor * 2.f;
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+
+		TestTrue(TEXT("Asset still registered after refresh"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
+
+		Env.UpdateBoundSizes(ViewOrigin);
+		const float RefreshedMaxSize = Env.QueryScreenSize(AssetHandle).MaxSize;
+		TestTrue(FString::Printf(TEXT("Refreshed MaxSize (%.2f) is double the baseline (%.2f) within 1%%"), RefreshedMaxSize, BaselineMaxSize),
+			FMath::IsNearlyEqual(RefreshedMaxSize, BaselineMaxSize * 2.f, BaselineMaxSize * 2.f * 0.01f));
+
+		// The object's reference bound must survive the refresh (same object slot, no gap).
+		TArray<FBox> Boxes;
+		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
+		TestEqual(TEXT("Asset still has exactly 1 reference bound after refresh"), Boxes.Num(), 1);
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// A registration whose gather was empty never consumes an object slot
+	// (the record is skipped upstream on the fallback path, or trimmed at
+	// drain on the primary path), while the primitive handle stays live on
+	// the component/proxy. A later non-empty refresh must complete the
+	// registration (the promotion pass in UpdateTask_Async), not be dropped --
+	// otherwise the primitive could never start streaming until its proxy is
+	// recreated.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMRefreshPromotesTrimmedEmptyRegistration, SSAM_TEST_NAME ".Refresh.PromotesTrimmedEmptyRegistration", TestFlags)
+
+	bool FSSAMRefreshPromotesTrimmedEmptyRegistration::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* Asset = Env.CreateTestAsset();
+
+		// Register with an empty gather: no object slot is assigned, and the handle
+		// stays stamped on the component/proxy.
+		USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent({});
+		Env.ProcessFallbackRegistrations();
+		Env.ProcessSSAM();
+
+		TestTrue(TEXT("Component received a primitive handle"), Comp->GetSSAMPrimitiveHandle().IsValid());
+		TestFalse(TEXT("Asset not registered after empty-gather registration"), FSimpleStreamableAssetManager::IsAssetRegistered(Asset->GetSSAMAssetHandle()));
+
+		// The component's asset set becomes non-empty (e.g. a forced streamed LOD newly
+		// producing an entry); the refresh must register it.
+		Comp->AddTestAsset(Asset, 512.f);
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered by the promoted refresh"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
+
+		TArray<FBox> Boxes;
+		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
+		TestEqual(TEXT("Promoted refresh established exactly 1 reference bound"), Boxes.Num(), 1);
+
+		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
+		TestTrue(TEXT("Promoted registration produces a positive screen size"), Env.QueryScreenSize(AssetHandle).MaxSize > 0.f);
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// A register and a refresh for the same primitive drained in ONE batch:
+	// guards the extraction-order contract (Refresh extracted before Register,
+	// so a refresh's register can never be queued behind it) and the
+	// processing-order contract (Refresh pass after Register pass, so the
+	// refresh applies on top of the registration). If either is broken, the
+	// refresh is dropped and the final value is the stale registration one.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMRefreshSameBatchAsRegister, SSAM_TEST_NAME ".Refresh.SameBatchAsRegister", TestFlags)
+
+	bool FSSAMRefreshSameBatchAsRegister::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* Asset = Env.CreateTestAsset();
+		const float InitialTexelFactor = 512.f;
+		USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent({ { Asset, InitialTexelFactor } });
+
+		// Queue the register record (the fallback drain pushes it; nothing is processed yet),
+		// then a refresh with doubled data, then drain BOTH in a single batch.
+		Env.ProcessFallbackRegistrations();
+		Comp->TestAssets[0].TexelFactor = InitialTexelFactor * 2.f;
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered after same-batch register+refresh"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
+
+		TArray<FBox> Boxes;
+		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
+		TestEqual(TEXT("Exactly 1 reference bound (no duplicate slot from the same-batch pair)"), Boxes.Num(), 1);
+
+		const FVector ViewOrigin(1000.f, 0.f, 0.f);
+		Env.UpdateBoundSizes(ViewOrigin);
+		const float SameBatchMaxSize = Env.QueryScreenSize(AssetHandle).MaxSize;
+
+		// Reference value: refresh the same primitive back to the initial factor in its own
+		// batch; the same-batch result must be exactly double this.
+		Comp->TestAssets[0].TexelFactor = InitialTexelFactor;
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(ViewOrigin);
+		const float BaselineMaxSize = Env.QueryScreenSize(AssetHandle).MaxSize;
+
+		TestTrue(TEXT("Baseline MaxSize is positive"), BaselineMaxSize > 0.f);
+		TestTrue(FString::Printf(TEXT("Same-batch refresh applied on top of its registration (%.2f vs baseline %.2f)"), SameBatchMaxSize, BaselineMaxSize),
+			FMath::IsNearlyEqual(SameBatchMaxSize, BaselineMaxSize * 2.f, BaselineMaxSize * 2.f * 0.01f));
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Refresh replacing the asset SET, not just values: add an asset, drop an
+	// asset, clear to empty (a valid in-place clear that keeps the object
+	// slot), then restore -- exercising ClearObjectAssetBindings +
+	// ApplyRecordAssets on differing sets, the seam where element bookkeeping
+	// bugs live.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMRefreshChangesAssetSet, SSAM_TEST_NAME ".Refresh.ChangesAssetSet", TestFlags)
+
+	bool FSSAMRefreshChangesAssetSet::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* AssetA = Env.CreateTestAsset();
+		USSAMTestStreamableAsset* AssetB = Env.CreateTestAsset();
+
+		USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent({ { AssetA, 512.f } });
+		Env.ProcessFallbackRegistrations();
+		Env.ProcessSSAM();
+
+		auto NumBounds = [](USSAMTestStreamableAsset* Asset)
+		{
+			TArray<FBox> Boxes;
+			FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
+			return Boxes.Num();
+		};
+
+		TestEqual(TEXT("Registered: A bound"), NumBounds(AssetA), 1);
+		TestEqual(TEXT("Registered: B not bound"), NumBounds(AssetB), 0);
+
+		// Grow the set: {A} -> {A, B}.
+		Comp->AddTestAsset(AssetB, 256.f);
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+		TestEqual(TEXT("After add: A still bound"), NumBounds(AssetA), 1);
+		TestEqual(TEXT("After add: B bound"), NumBounds(AssetB), 1);
+
+		// Shrink the set: {A, B} -> {B}.
+		Comp->TestAssets.RemoveAt(0);
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+		TestEqual(TEXT("After drop: A unbound"), NumBounds(AssetA), 0);
+		TestEqual(TEXT("After drop: B still bound"), NumBounds(AssetB), 1);
+
+		// Clear to empty: valid in-place clear, the object stays registered.
+		Comp->TestAssets.Empty();
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+		TestEqual(TEXT("After clear: B unbound"), NumBounds(AssetB), 0);
+
+		// Restore: the slot survived the empty refresh, so the binding comes back.
+		Comp->AddTestAsset(AssetA, 512.f);
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+		TestEqual(TEXT("After restore: A bound again"), NumBounds(AssetA), 1);
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// The forced-streamed-LOD observable, end to end through SSAM: a skeletal
+	// mesh entry encodes ForceStreamedLOD as a negative TexelFactor
+	// (ForceStreamedLOD - LODNum) and the streamer must observe it as
+	// MaxNumForcedLODs. Toggle it on and off via refresh -- the SSAM half of
+	// USkinnedMeshComponent::SetForceStreamedLOD.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMRefreshForcedStreamedLOD, SSAM_TEST_NAME ".Refresh.ForcedStreamedLOD", TestFlags)
+
+	bool FSSAMRefreshForcedStreamedLOD::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestSkeletalMeshAsset* Mesh = Env.CreateTestSkeletalMeshAsset();
+
+		// Unforced: positive texel factor = component sphere diameter; mesh entries are not
+		// affected by component scale.
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent({ { Mesh, static_cast<float>(Bounds.SphereRadius) * 2.f, false } }, Bounds);
+		Env.ProcessFallbackRegistrations();
+		Env.ProcessSSAM();
+
+		const FSSAMAssetHandle MeshHandle = Mesh->GetSSAMAssetHandle();
+		TestTrue(TEXT("Mesh registered"), FSimpleStreamableAssetManager::IsAssetRegistered(MeshHandle));
+
+		const FVector ViewOrigin(1000.f, 0.f, 0.f);
+		Env.UpdateBoundSizes(ViewOrigin);
+		{
+			const FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(MeshHandle, EStreamableRenderAssetType::SkeletalMesh);
+			TestEqual(TEXT("Unforced: no forced LODs"), Result.MaxNumForcedLODs, 0);
+			TestTrue(TEXT("Unforced: distance-based MaxSize is positive"), Result.MaxSize > 0.f);
+		}
+
+		// Force streamed LOD 2 of 5 LODs: encoded as 2 - 5 = -3, observed as 3 forced LODs
+		// (counted from the worst). This is the entry USkinnedMeshComponent::SetForceStreamedLOD's
+		// refresh re-gathers for a skeletal mesh.
+		Comp->TestAssets[0].TexelFactor = -3.f;
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(ViewOrigin);
+		{
+			const FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(MeshHandle, EStreamableRenderAssetType::SkeletalMesh);
+			TestEqual(TEXT("Forced: streamer observes 3 forced LODs"), Result.MaxNumForcedLODs, 3);
+		}
+
+		// Clear the force: back to distance-based streaming.
+		Comp->TestAssets[0].TexelFactor = static_cast<float>(Bounds.SphereRadius) * 2.f;
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(ViewOrigin);
+		{
+			const FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(MeshHandle, EStreamableRenderAssetType::SkeletalMesh);
+			TestEqual(TEXT("Cleared: no forced LODs"), Result.MaxNumForcedLODs, 0);
+			TestTrue(TEXT("Cleared: distance-based MaxSize is positive"), Result.MaxSize > 0.f);
+		}
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Primary-path refresh: for a proxy that supports gathering, the refresh
+	// re-gathers through the PROXY -- the same gather that registered it --
+	// so the asset-set shape and slot scalars cannot diverge from registration.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMRefreshPrimaryPathUpdatesGatheredAssets, SSAM_TEST_NAME ".Refresh.PrimaryPathUpdatesGatheredAssets", TestFlags)
+
+	bool FSSAMRefreshPrimaryPathUpdatesGatheredAssets::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* Asset = Env.CreateTestAsset();
+		const float InitialTexelFactor = 512.f;
+		USSAMTestComponent* Comp = Env.SpawnTestComponent({ { Asset, InitialTexelFactor } });
+		Env.ProcessSSAM();
+
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered before refresh"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
+
+		const FVector ViewOrigin(1000.f, 0.f, 0.f);
+		Env.UpdateBoundSizes(ViewOrigin);
+		const float BaselineMaxSize = Env.QueryScreenSize(AssetHandle).MaxSize;
+		TestTrue(TEXT("Baseline MaxSize is positive"), BaselineMaxSize > 0.f);
+
+		// The primary-path refresh re-gathers through FSSAMTestSceneProxy::GetStreamableRenderAssetInfo,
+		// which returns the proxy's captured assets -- mutate those, not the component's TestAssets.
+		static_cast<FSSAMTestSceneProxy*>(Comp->GetSceneProxy())->SetCapturedTexelFactorForTest(0, InitialTexelFactor * 2.f);
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+
+		Env.UpdateBoundSizes(ViewOrigin);
+		const float RefreshedMaxSize = Env.QueryScreenSize(AssetHandle).MaxSize;
+		TestTrue(FString::Printf(TEXT("Refreshed MaxSize (%.2f) is double the baseline (%.2f) within 1%%"), RefreshedMaxSize, BaselineMaxSize),
+			FMath::IsNearlyEqual(RefreshedMaxSize, BaselineMaxSize * 2.f, BaselineMaxSize * 2.f * 0.01f));
+
+		TArray<FBox> Boxes;
+		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
+		TestEqual(TEXT("Asset still has exactly 1 reference bound after refresh"), Boxes.Num(), 1);
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// A refresh with unchanged source data must be a perfect no-op on the
+	// slot: same asset set, same scalars (scale factor, draw distances,
+	// bounds). Guards against the refresh sourcing its record differently
+	// than registration did (asset-set shape or scalar divergence).
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMRefreshPreservesRegistrationState, SSAM_TEST_NAME ".Refresh.PreservesRegistrationState", TestFlags)
+
+	bool FSSAMRefreshPreservesRegistrationState::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* Asset = Env.CreateTestAsset();
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		USSAMTestComponent* Comp = Env.SpawnTestComponent({ { Asset, 512.f } }, Bounds);
+		Comp->bSupportScaleFactor = true;
+		Comp->SetWorldScale3D(FVector(2.f));
+		Comp->MarkRenderStateDirty();
+		Comp->RecreateRenderState_Concurrent();
+		Env.ProcessSSAM();
+
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
+
+		const FVector ViewOrigin(1000.f, 0.f, 0.f);
+		Env.UpdateBoundSizes(ViewOrigin);
+		const FSSAMTestEnvironment::FScreenSizeResult Before = Env.QueryScreenSize(AssetHandle);
+		TestTrue(TEXT("Baseline MaxSize is positive"), Before.MaxSize > 0.f);
+		TestTrue(TEXT("Baseline MaxSizeVisibleOnly is positive"), Before.MaxSizeVisibleOnly > 0.f);
+
+		// Nothing changed at the source; the refresh must replace the slot with identical state.
+		FSimpleStreamableAssetManager::RefreshStreamableAssets(Comp);
+		Env.ProcessSSAM();
+
+		Env.UpdateBoundSizes(ViewOrigin);
+		const FSSAMTestEnvironment::FScreenSizeResult After = Env.QueryScreenSize(AssetHandle);
+		TestEqual(TEXT("MaxSize unchanged by a no-op refresh"), After.MaxSize, Before.MaxSize);
+		TestEqual(TEXT("MaxSizeVisibleOnly unchanged by a no-op refresh"), After.MaxSizeVisibleOnly, Before.MaxSizeVisibleOnly);
+
+		TArray<FBox> Boxes;
+		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
+		TestEqual(TEXT("Asset still has exactly 1 reference bound"), Boxes.Num(), 1);
 
 		return true;
 	}

@@ -7,6 +7,8 @@
 #include "SkinningSceneExtensionProxy.h"
 #include "MeshComponentDebugRenderingDefines.h"
 
+#include <atomic>
+
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 #include "Engine/EngineTypes.h"      // ECollisionTraceFlag
 #include "Engine/CollisionProfile.h" // FCollisionResponseContainer
@@ -81,6 +83,8 @@ public:
 	virtual bool CanApplyStreamableRenderAssetScaleFactor() const override { return true; }
 
 	ENGINE_API virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const override;
+
+	ENGINE_API virtual void SetForceStreamedLOD(int32 InForceStreamedLOD) override;
 
 	/** Return the bounds for the pre-skinned primitive in local space */
 	virtual void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const override { OutBounds = PreSkinnedLocalBounds; }
@@ -172,7 +176,8 @@ protected:
 	TUniquePtr<FSkinningSceneExtensionProxy> SceneExtensionProxy;
 	FSkeletalMeshRenderData* RenderData;
 	int32 MinLODLevel;
-	int32 ForceStreamedLOD;
+	// Written by SetForceStreamedLOD (any thread) while proxy gathers read it from GT / parallel-GT / worker threads
+	std::atomic<int32> ForceStreamedLOD;
 	uint8 NumLODs = 1u;
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
@@ -287,10 +292,9 @@ protected:
 	TOptional<FLinearColor> DebugDrawColor;
 #endif
 
-#if WITH_EDITORONLY_DATA
-	/** The component streaming distance multiplier */
-	float StreamingDistanceMultiplier;
-#endif
+	/** The component streaming distance multiplier. Scales GetStreamableRenderAssetInfo's texture
+	 *  texel factors and feeds the editor streaming-accuracy viewmodes. */
+	float StreamingDistanceMultiplier = 1.0f;
 
 	ENGINE_API void GetDynamicElementsSection(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap,
 									const FSkeletalMeshLODRenderData& LODData, const int32 LODIndex, const int32 SectionIndex, bool bSectionSelected,

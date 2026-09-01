@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/StreamableRenderAsset.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/TextureStreamingTypes.h"
 #include "Components/PrimitiveComponent.h"
 
@@ -92,6 +93,39 @@ public:
 		CachedSRRState.NumResidentLODs = NumMips;
 		CachedSRRState.NumRequestedLODs = NumMips;
 		CachedSRRState.AssetLODBias = 0;
+	}
+};
+
+// ---------------------------------------------------------------------------
+// USSAMTestSkeletalMeshAsset
+//
+// Minimal USkeletalMesh subclass for tests that need NEGATIVE texel factors
+// (the forced-streamed-LOD encoding): the gather paths ensure() that negative
+// factors only come from static/skeletal meshes or terrain heightmaps.
+// Same fake-streaming tricks as USSAMTestStreamableAsset above.
+// ---------------------------------------------------------------------------
+UCLASS(Transient)
+class USSAMTestSkeletalMeshAsset : public USkeletalMesh
+{
+	GENERATED_BODY()
+
+public:
+	void SetStreamingIndexForTest(int32 InIndex)
+	{
+		StreamingIndex = InIndex;
+	}
+
+	virtual void BeginDestroy() override;
+
+	// There is no real render data; never let the base implementations touch it.
+	virtual bool StreamOut(int32 NewMipCount) override
+	{
+		return false;
+	}
+
+	virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) override
+	{
+		return false;
 	}
 };
 
@@ -196,6 +230,12 @@ public:
 
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 
+	// Mutate a captured gather entry so a primary-path refresh re-gather observes changed data.
+	void SetCapturedTexelFactorForTest(int32 EntryIndex, float NewTexelFactor)
+	{
+		CapturedAssets[EntryIndex].TexelFactor = NewTexelFactor;
+	}
+
 private:
 	TArray<FStreamingRenderAssetPrimitiveInfo> CapturedAssets;
 	bool bSupportScaleFactor = false;
@@ -253,6 +293,10 @@ public:
 	// Convenience: create a test asset that SSAM will treat as streamable
 	USSAMTestStreamableAsset* CreateTestAsset();
 
+	// Convenience: create a skeletal-mesh test asset. Use for entries with negative texel
+	// factors (forced streamed LOD), which the gather paths only accept from mesh assets.
+	USSAMTestSkeletalMeshAsset* CreateTestSkeletalMeshAsset();
+
 	// Convenience: spawn actor, attach a configured test component, register it.
 	// Component registration triggers the full engine flow:
 	// RegisterComponent -> CreateSceneProxy -> AddPrimitive -> BatchAddPrimitivesInternal -> Register
@@ -292,6 +336,7 @@ public:
 private:
 	FTestWorldWrapper WorldWrapper;
 	TArray<USSAMTestStreamableAsset*> CreatedAssets;
+	TArray<USSAMTestSkeletalMeshAsset*> CreatedSkeletalMeshAssets;
 	bool bDidInit;
 	bool bWasEnabled;
 };

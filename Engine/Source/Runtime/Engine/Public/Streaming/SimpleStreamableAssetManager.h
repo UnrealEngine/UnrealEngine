@@ -299,6 +299,12 @@ private:
 			Elements[Index] = MoveTemp(InElement);
 			return Index;
 		}
+
+		T& Get(int32 Index)
+		{
+			check(UsedElements.IsValidIndex(Index) && UsedElements[Index]);
+			return Elements[Index];
+		}
 		
 		void Reset(int32 Index)
 		{
@@ -342,7 +348,8 @@ private:
 			const int32 Max = UsedElements.FindLast(true);
 			return TConstArrayView<T>{ Elements.GetData(), Max + 1};
 		}
-		private:
+
+	private:
 		int32 FreeElementIndexHint = 0;
 		int32 UsedElementsCount = 0;
 		TBitArray<> UsedElements;
@@ -400,6 +407,7 @@ private:
 
 	TLocklessGrowingStorage<FRemovedAssetRecord> RemovedAssetsRecords;
 	TLocklessGrowingStorage<FRegister> RegisterRecords;
+	TLocklessGrowingStorage<FRegister> RefreshRecords;
 	TLocklessGrowingStorage<FUnregister> UnregisterRecords;
 	TLocklessGrowingStorage<FUpdate> UpdateRecords;
 	TLocklessGrowingStorage<FUpdateLastRenderTime> UpdateLastRenderTimeRecords;
@@ -407,6 +415,7 @@ private:
 	TArray<FUpdate> Pending_UpdateRecords;
 	TArray<FUpdateLastRenderTime> Pending_UpdateLastRenderTimeRecords;
 	TArray<FRegister> Pending_RegisterRecords;
+	TArray<FRegister> Pending_RefreshRecords;
 	TArray<FUnregister> Pending_UnregisterRecords;
 	TArray<FRemovedAssetRecord> Pending_RemovedAssetRecords;
 
@@ -420,13 +429,16 @@ private:
 	TArray<FBounds4> ObjectBounds4;
 
 	void RegisterRecord(FRegister& Record);
+	void RefreshRecord(FRegister& Record);
 	void UpdateRecord(FUpdate& Record);
 	void UpdateRecord(FUpdateLastRenderTime& Record);
 	void UnregisterRecord(FUnregister& Record);
+	void ApplyRecordAssets(FRegister& Record, int32 ObjectIndex);
 
-	// Low-level record-queue primitives. Direct callers bypass the fallback-queueing logic in
-	// Register() and the handle-clearing logic in Unregister() -- internal SSAM use only.
+	// Low-level record-queue primitives. Direct callers bypass the guards and side effects of the
+	// public entry points (Register / Unregister / RefreshStreamableAssets) -- internal SSAM use only.
 	static void PushRegisterRecord(FRegister&& Record);
+	static void PushRefreshRecord(FRegister&& Record);
 	static void PushUnregisterRecord(FUnregister&& Record);
 	static void PushUpdateRecord(FUpdate&& Record);
 	static void PushUpdateLastRenderTimeRecord(FUpdateLastRenderTime&& Record);
@@ -446,6 +458,7 @@ private:
 	TArray<FSSAMAssetHandle> AssetIndexToHandle;
 	void AddRenderAssetElements(const TArrayView<FRegisteredAsset>& RegisteredAssets, int32 ObjectRegistrationIndex, bool bForceMipStreaming);
 	void RemoveRenderAssetElements(int32 ObjectRegistrationIndex);
+	void ClearObjectAssetBindings(int32 ObjectRegistrationIndex);
 
 	// Used to update last render time
 	void TrySetLastRenderTime(int32 BoundsIndex, float LastRenderTime);
@@ -504,6 +517,7 @@ public:
 	 *  directly; other modules should use the handle-taking operations above. */
 	static int32 GetAssetRegistrationIndex(FSSAMAssetHandle Handle);
 	static void  SetAssetRegistrationIndex(FSSAMAssetHandle Handle, int32 NewIndex);
+	static bool  IsAssetHandleLive(FSSAMAssetHandle Handle);
 
 	/** Primary registration entry point. Safe to call from GT, ParallelGT, and from true worker
 	 *  threads (FastGeo). True-worker callers must guarantee that every UStreamableRenderAsset
@@ -516,13 +530,15 @@ public:
 	 *  factor (derived from LocalToWorld), MinDrawDistance, MaxDrawDistance, on-screen
 	 *  LastRenderTime, and ForceMipStreaming. Callers only supply transform + bounds; everything
 	 *  else is pulled from the proxy. No-op if SSAM is disabled or the proxy isn't registered.
-     *
-     *  Does NOT re-walk GetStreamableRenderAssetInfo -- the registered asset set is fixed at
-     *  Register time. If the proxy's asset set has changed (different materials, swapped meshes,
-     *  etc.), the caller must Unregister and Register again; UpdateStreamingState alone will
-     *  leave SSAM tracking the original asset set. The normal proxy-recreation path
-     *  (RecreateRenderState_Concurrent) handles this implicitly via Unregister + Register. */
+	 *
+	 *  Does NOT re-walk GetStreamableRenderAssetInfo -- the asset set is fixed at Register time;
+	 *  use RefreshStreamableAssets when gathered data changes while the primitive stays alive. */
 	ENGINE_API static void UpdateStreamingState(const FPrimitiveSceneProxy* Proxy, const FMatrix& LocalToWorld, const FBoxSphereBounds& WorldBounds);
+
+	/** Re-gather a registered primitive's streamable assets in place, replacing the asset set under
+	 *  the same handle / object slot (the streamer never observes an unregister edge). Uses the same
+	 *  gather that registered the primitive: proxy when supported, component for fallback primitives. */
+	ENGINE_API static void RefreshStreamableAssets(UPrimitiveComponent* Component);
 
 	/** Last-rendered-time update. No-op if SSAM is disabled, visibility tracking is off, or the
 	 *  proxy isn't registered. */
