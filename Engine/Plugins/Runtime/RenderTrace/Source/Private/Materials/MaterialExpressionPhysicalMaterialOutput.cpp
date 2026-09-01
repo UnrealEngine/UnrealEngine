@@ -92,7 +92,7 @@ FName UMaterialExpressionPhysicalMaterialOutput::GetInputName(int32 InputIndex) 
 int32 UMaterialExpressionPhysicalMaterialOutput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	// In PhysicalMaterialSampler.usf
-	if (OutputIndex > 16)
+	if (OutputIndex >= 16)
 	{
 		return CompilerError(Compiler, TEXT("PhysicalMaterialSampler.usf only supports 16 inputs."));
 	}
