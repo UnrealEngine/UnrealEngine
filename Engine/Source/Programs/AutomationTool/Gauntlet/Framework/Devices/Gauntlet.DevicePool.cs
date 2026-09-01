@@ -1,19 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using AutomationTool;
+using EpicGames.Core;
+using Gauntlet.Utils;
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
-using AutomationTool;
-using AutomationTool.DeviceReservation;
-using UnrealBuildTool;
-using System.Text.RegularExpressions;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using EpicGames.Core;
-using System.Data;
-using Gauntlet.Utils;
-using System.Reflection;
+using System.Text.RegularExpressions;
+using UnrealBuildTool;
 using static AutomationTool.DeviceReservation.Reservation;
 
 namespace Gauntlet
@@ -1099,7 +1098,17 @@ namespace Gauntlet
 
 				if (NewDevice == null)
 				{
-					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to create device {DeviceName}. Device could not be connected.", Def.Name);
+					// Ideally this would never happen as the factory/device ctor should throw a more informed exception.
+					// This is just generic guard in case the implementation returns null
+					string Warning = $"Factory instance {Factory.GetType().Name} failed to construct a device instance for '{Def.Name}'";
+					if (Service != null)
+					{
+						Service.ReportDeviceError(Def.Name, Warning);
+					}
+					else
+					{
+						Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, Warning);
+					}
 					return null;
 				}
 

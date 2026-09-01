@@ -723,6 +723,13 @@ namespace Gauntlet
 		public int DeviceReservationRetryTime { get; set; }
 
 		/// <summary>
+		/// If true, a reservation attempt will require a wait period
+		/// This is primarily used to distinguish between service errors which should allow a period of waiting before retrying
+		/// and problem devices that should attempt immediate reservation
+		/// </summary>
+		private bool ReservationAttemptRequiresWait;
+
+		/// <summary>
 		/// The log line the cook-on-the-fly server prints when it is ready to accept client connections
 		/// </summary>
 		public const string CookServerReadyString = "Unreal Network File Server is ready";
@@ -858,6 +865,7 @@ namespace Gauntlet
 				}
 			}
 
+			ReservationAttemptRequiresWait = false;
 			try
 			{
 				Log.Info("Trying to reserve device. Timeout is set to {Timeout} seconds across {DeviceReservationAttempts} attempts.", DeviceReservationRetryTime * DeviceReservationAttempts, DeviceReservationAttempts);
@@ -869,10 +877,11 @@ namespace Gauntlet
 				{
 					throw;
 				}
-					// Reservation failed, usually for lack of devices
-					// Return false to let attempt loop to kick in
-					Log.Info(ex.Message);
-					return false;
+
+				// Service errors should wait before attempting future reservations
+				ReservationAttemptRequiresWait = true;
+				Log.Info(ex.Message);
+				return false;
 			}
 		}
 
@@ -891,8 +900,24 @@ namespace Gauntlet
 					return true;
 				}
 
-				Log.Info($"Reservation attempt, waiting for {DeviceReservationRetryTime}. Remaining attempts {RemainingAttempts}");
-					Thread.Sleep(1000 * DeviceReservationRetryTime);
+				TimeSpan WaitPeriod = ReservationAttemptRequiresWait 
+					? TimeSpan.FromSeconds(DeviceReservationRetryTime)
+					: TimeSpan.FromSeconds(5);
+
+				if (ReservationAttemptRequiresWait)
+				{
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Reservation failed due to service issue. Remaining attempts: {Attempts}", RemainingAttempts);
+				}
+				else
+				{
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Reservation failed due to device issue. Remaining attempts: {Attempts}", RemainingAttempts);
+				}
+
+				if (RemainingAttempts > 1)
+				{
+					Log.Info("Attempting another device reservation in {DeviceRetrySeconds} seconds", WaitPeriod.TotalSeconds);
+					Thread.Sleep(WaitPeriod);
+				}
 			}
 
 			Log.Error("Failed to reserve devices after {Attempts} attempts", Attempts);
