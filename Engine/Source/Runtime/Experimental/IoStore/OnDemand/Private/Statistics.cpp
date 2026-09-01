@@ -1958,15 +1958,19 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 		};
 
 		uint32 TtfbMs = 0;
+		uint32 RttMs = 0;
 		if (IOnDemandIoStore* Store = TryGetOnDemandIoStore(); Store != nullptr)
 		{
 			FOnDemandHttpStats Stats;
 			Store->GetHttpStats(Stats);
 
 			TtfbMs = Stats.GetTimeToFirstByteMs();
+			RttMs = Stats.GetRoundTripTimeMs();
 		}
 
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IaxTtfbMs"), TtfbMs);
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IaxRttMs"), RttMs);
+
 		ReportHttpStats(TEXT("Ias"), EHttpRequestType::Streaming);
 		ReportHttpStats(TEXT("Iad"), EHttpRequestType::Installed);
 	}
