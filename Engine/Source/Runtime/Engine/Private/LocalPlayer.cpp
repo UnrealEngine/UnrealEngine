@@ -1913,6 +1913,15 @@ void ULocalPlayer::CleanupViewState(FStringView MidParentRootPath /*= {}*/)
 	}
 }
 
+void ULocalPlayer::ReleaseViewStates()
+{
+	for (FSceneViewStateReference& State : ViewStates)
+	{
+		// Destroy() defers the delete to the render thread, and CalcSceneView re-allocates on demand.
+		State.Destroy();
+	}
+}
+
 void ULocalPlayer::SetConnectionIdentifier(const int32 Id)
 {
 	ConnectionIdentifier = Id;

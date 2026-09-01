@@ -651,6 +651,13 @@ public:
 	 */
 	ENGINE_API virtual void CleanupViewState(FStringView MidParentRootPath = {});
 
+	/**
+	 * Destroy the scene view states, releasing the temporal history render targets they hold (TSR, Lumen, HZB, ...).
+	 * Only call for a player that is not being rendered: the states are re-allocated lazily by CalcSceneView, at the
+	 * cost of resetting temporal accumulation.
+	 */
+	ENGINE_API void ReleaseViewStates();
+
 	/** Locked view state needs access to GetViewPoint. */
 	friend class FLockedViewState;
 };
