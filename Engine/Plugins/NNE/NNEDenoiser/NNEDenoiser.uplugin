@@ -22,7 +22,7 @@
 		{
 			"Name": "NNEDenoiser",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "PostEngineInit",
 			"TargetDenyList": [ "Server" ]
 		},
 		{

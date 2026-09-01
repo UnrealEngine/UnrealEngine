@@ -347,13 +347,6 @@ FViewExtension::FViewExtension(const FAutoRegister& AutoRegister) : FSceneViewEx
 
 FViewExtension::~FViewExtension()
 {
-#if WITH_EDITOR
-	if(UObjectInitialized())
-	{
-		GetMutableDefault<UNNEDenoiserSettings>()->OnSettingChanged().RemoveAll(this);
-	}
-#endif
-
 	UnregisterDenoiser(TEXT("NNEDenoiser"));
 }
 

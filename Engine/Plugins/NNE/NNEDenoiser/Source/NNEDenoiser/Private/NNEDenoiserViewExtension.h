@@ -31,11 +31,11 @@ class FViewExtension final : public FSceneViewExtensionBase
 		// Cached settings and CVar values
 		bool bIsActive = false;
 		int32 TimeoutCounter = 0;
-		EDenoiserRuntimeType RuntimeType;
+		EDenoiserRuntimeType RuntimeType{};
 		FString RuntimeName;
 		FString AssetName;
 		FString TemporalAssetName;
-		uint32 MaximumTileSizeOverride;
+		uint32 MaximumTileSizeOverride = 0;
 	};
 
 } // namespace UE::NNEDenoiser::Private
