@@ -5,6 +5,7 @@
 #include "GaussianSplat.h"
 #include "GaussianSplatBuilder.h"
 #include "GaussianSplatCommon.h"
+#include "GaussianSplatMortonOrder.h"
 #include "GaussianSplatRenderResource.h"
 
 #include "Async/ParallelFor.h"
@@ -835,6 +836,7 @@ UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* In
 
 	if (SplatBuilder.IsValid())
 	{
+		GaussianSplat::SortMortonOrder(SplatBuilder);
 		SplatData->SetData(SplatBuilder);
 		return SplatData;
 	}

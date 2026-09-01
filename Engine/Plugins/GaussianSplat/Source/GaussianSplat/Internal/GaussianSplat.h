@@ -36,6 +36,7 @@ public:
 	virtual void PostInitProperties() override;
 	virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITORONLY_DATA
+	virtual void PostLoad() override;
 	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
@@ -122,6 +123,8 @@ private:
 
 	// Always FGaussianSplatFormatFloat and uses custom serialization for performance
 	FSharedStruct EditorDataStruct;
+
+	bool bUpgradedOnLoad = false;
 #endif
 	FSharedStruct RuntimeDataStruct;
 	mutable TSharedPtr<FGaussianSplatRenderResource> Resource;

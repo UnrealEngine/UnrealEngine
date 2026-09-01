@@ -3,6 +3,8 @@
 #include "GaussianSplat.h"
 #include "GaussianSplatCommon.h"
 #include "GaussianSplatBuilder.h"
+#include "GaussianSplatCustomVersion.h"
+#include "GaussianSplatMortonOrder.h"
 #include "GaussianSplatRenderResource.h"
 
 #include "EditorFramework/AssetImportData.h"
@@ -62,12 +64,21 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
+	Ar.UsingCustomVersion(FGaussianSplatCustomVersion::GUID);
+
 	// Serialize for targets that include editor data
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsFilterEditorOnly() == false)
 	{
 		FGaussianSplatFormatFloat& EditorData = GetEditorData();
 		EditorData.Serialize(Ar, NumSplats, GetSHDimension());
+
+		// Upgrade in-memory representation to MortonOrder version
+		if (Ar.IsLoading() && Ar.IsPersistent() && Ar.CustomVer(FGaussianSplatCustomVersion::GUID) < FGaussianSplatCustomVersion::MortonOrder)
+		{
+			GaussianSplat::SortMortonOrder(EditorData.BaseData, EditorData.SHData, GetSHDimension());
+			bUpgradedOnLoad = true;
+		}
 
 		CacheDerivedData();
 	}
@@ -91,6 +102,19 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 }
 
 #if WITH_EDITORONLY_DATA
+void UGaussianSplat::PostLoad()
+{
+	Super::PostLoad();
+
+	if (bUpgradedOnLoad)
+	{
+		bUpgradedOnLoad = false;
+		MarkPackageDirty();
+
+		UE_LOGF(LogTemp, Warning, "Gaussian splat asset '%ls' was built with an older version. Resave to upgrade the asset.", *GetPathName());
+	}
+}
+
 void UGaussianSplat::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 {
 	Super::AppendToClassSchema(Context);
