@@ -758,9 +758,9 @@ constexpr void Assert()
  * Uses decltype(CaptureArgTypes(...)) to extract types without ever evaluating the arguments.
  */
 #define UE_PRIVATE_LOGFMT_SAN_VALIDATE(Format, FormatType, ...) \
-	::UE::Logging::Private::FmtSan::Assert<::UE::Logging::Private::FmtSan::TValidateLogFmt< \
+	(::UE::Logging::Private::FmtSan::Assert<::UE::Logging::Private::FmtSan::TValidateLogFmt< \
 		::UE::TStringLiteral{Format}, FormatType, \
-		decltype(::UE::Logging::Private::FmtSan::CaptureArgTypes(__VA_ARGS__))>::Validate()>()
+		decltype(::UE::Logging::Private::FmtSan::CaptureArgTypes(__VA_ARGS__))>::Validate()>())
 
 #else // !UE_VALIDATE_FORMAT_STRINGS
 
