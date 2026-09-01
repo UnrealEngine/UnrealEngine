@@ -665,7 +665,11 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 	{
 		for (FVulkanQueryPool* QueryPool : QueryPoolArray)
 		{
-			check(QueryPool->CurrentQueryCount);
+			if (QueryPool->CurrentQueryCount == 0)
+			{
+				Device->ReleaseQueryPool(QueryPool);
+				continue;
+			}
 
 			// We need one for the result and one for availablility
 			if (TempResults.Num() < (int32)QueryPool->GetMaxQueries())
@@ -719,85 +723,85 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 
 			for (uint32 QueryIndex = 0; QueryIndex < QueryPool->CurrentQueryCount; ++QueryIndex)
 			{
-					uint64* ResultPtr = QueryPool->QueryResults[QueryIndex];
+				uint64* ResultPtr = QueryPool->QueryResults[QueryIndex];
 				if (!ResultPtr)
-					{
+				{
 					continue;
 				}
 
-					uint64 QueryResult = 0;
-					for (uint32 ViewIndex = 0; ViewIndex < QueryPool->QueryStride; ++ViewIndex)
+				uint64 QueryResult = 0;
+				for (uint32 ViewIndex = 0; ViewIndex < QueryPool->QueryStride; ++ViewIndex)
+				{
+					uint32 ResultIndex = QueryIndex * QueryPool->QueryStride + ViewIndex;
+					if (TempResults[ResultIndex].Availability)
 					{
-						uint32 ResultIndex = QueryIndex * QueryPool->QueryStride + ViewIndex;
-						if (TempResults[ResultIndex].Availability)
+						if (bUseMaxValue)
 						{
-							if (bUseMaxValue)
-							{
-								QueryResult = FMath::Max(QueryResult, TempResults[ResultIndex].Result);
-							}
-							else
-							{
-								QueryResult += TempResults[ResultIndex].Result;
-							}
+							QueryResult = FMath::Max(QueryResult, TempResults[ResultIndex].Result);
 						}
 						else
 						{
-							UE_LOGF(LogVulkanRHI, Warning, "Could not read back query: [PoolType=%d, Index=%d, View=%d]", (int32)QueryPool->GetPoolType(), QueryIndex, ViewIndex);
+							QueryResult += TempResults[ResultIndex].Result;
 						}
 					}
+					else
+					{
+						UE_LOGF(LogVulkanRHI, Warning, "Could not read back query: [PoolType=%d, Index=%d, View=%d]", (int32)QueryPool->GetPoolType(), QueryIndex, ViewIndex);
+					}
+				}
 
-						if (QueryPool->GetPoolType() == EVulkanQueryPoolType::Timestamp)
+				if (QueryPool->GetPoolType() == EVulkanQueryPoolType::Timestamp)
+				{
+					// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
+					checkSlow(Payload->Queue.Timing);
+					const FVulkanTiming* CurrentTiming = Payload->Queue.Timing;
+
+					uint64 CPUCalibrationTimestamp = CurrentTiming->CPUTimestamp;
+					uint64 GPUCalibrationTimestamp = CurrentTiming->GPUTimestamp;
+
+					// NOTE: Adreno GPU calibration values aren't valid, create a fallback
+					if (bBypassTiming || (QueryResult < GPUCalibrationTimestamp) || (GPUCalibrationTimestamp == 0))
+					{
+						if (!bBypassTiming)
 						{
-							// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
-							checkSlow(Payload->Queue.Timing);
-							const FVulkanTiming* CurrentTiming = Payload->Queue.Timing;
-
-							uint64 CPUCalibrationTimestamp = CurrentTiming->CPUTimestamp;
-							uint64 GPUCalibrationTimestamp = CurrentTiming->GPUTimestamp;
-
-							// NOTE: Adreno GPU calibration values aren't valid, create a fallback
-						if (bBypassTiming || (QueryResult < GPUCalibrationTimestamp) || (GPUCalibrationTimestamp == 0))
+							static bool bWarnOnce = false;
+							if (!bWarnOnce)
 							{
-								if (!bBypassTiming)
-								{
-									static bool bWarnOnce = false;
-									if (!bWarnOnce)
-									{
-										bWarnOnce = true;
-										UE_LOGF(LogVulkanRHI, Warning,
-											"GPU timestamp can't be moved to CPU timeline.  "
-											"Calibration data is invalid (Curr=%lld  Cal=%lld)!  "
-											"CPU and GPU profiling data will not line up!",
-										QueryResult, GPUCalibrationTimestamp);
-									}
+								bWarnOnce = true;
+								UE_LOGF(LogVulkanRHI, Warning,
+									"GPU timestamp can't be moved to CPU timeline.  "
+									"Calibration data is invalid (Curr=%lld  Cal=%lld)!  "
+									"CPU and GPU profiling data will not line up!",
+								QueryResult, GPUCalibrationTimestamp);
+							}
 
-									const uint64 CurrentTimestamp = FPlatformTime::Cycles64();
+							const uint64 CurrentTimestamp = FPlatformTime::Cycles64();
 
 							ReferenceCPUTimestamp = ((CPUCalibrationTimestamp != 0) && (CPUCalibrationTimestamp < CurrentTimestamp))
 								? CPUCalibrationTimestamp
 								: CurrentTimestamp;
 									
-								ReferenceGPUTimestamp = QueryResult;
-									bBypassTiming = true;
-								}
-
-								CPUCalibrationTimestamp = ReferenceCPUTimestamp;
-								GPUCalibrationTimestamp = ReferenceGPUTimestamp;
-
-								// :todo: Clamp results within the imperfect calibration timestamps (to prevent negative values below)
-							QueryResult = FMath::Max(QueryResult, GPUCalibrationTimestamp);
-							}
-
-						const uint64 GPUDelta = QueryResult - GPUCalibrationTimestamp;
-							const uint64 CPUDelta = (GPUDelta * CurrentTiming->CPUFrequency) / CurrentTiming->GPUFrequency;
-
-							(*ResultPtr) = CPUCalibrationTimestamp + CPUDelta;
+							ReferenceGPUTimestamp = QueryResult;
+							bBypassTiming = true;
 						}
-						else
-						{
-						(*ResultPtr) = QueryResult;
-						}
+
+						CPUCalibrationTimestamp = ReferenceCPUTimestamp;
+						GPUCalibrationTimestamp = ReferenceGPUTimestamp;
+
+						// :todo: Clamp results within the imperfect calibration timestamps (to prevent negative values below)
+						QueryResult = FMath::Max(QueryResult, GPUCalibrationTimestamp);
 					}
+
+					const uint64 GPUDelta = QueryResult - GPUCalibrationTimestamp;
+					const uint64 CPUDelta = (GPUDelta * CurrentTiming->CPUFrequency) / CurrentTiming->GPUFrequency;
+
+					(*ResultPtr) = CPUCalibrationTimestamp + CPUDelta;
+				}
+				else
+				{
+					(*ResultPtr) = QueryResult;
+				}
+			}
 
 			QueryPool->QueryRefs.Empty(QueryPool->GetMaxQueries());
 			Device->ReleaseQueryPool(QueryPool);
