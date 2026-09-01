@@ -64,6 +64,7 @@
 #include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
+#include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
@@ -186,7 +187,7 @@ static const char* MutableNodeNames[] =
 	"ColorSwitch",
 	"ColorConditional",
 	"ColorVariation",
-	"ColorToSRGB",
+	"ColorLinearToSRGB",
 	"ColorExternal",
 
 	"Scalar",
@@ -240,10 +241,11 @@ static const char* MutableNodeNames[] =
 	"SkeletalMeshTransformWithBone",
 	"SkeletalMeshClipWithSkeletalMesh",
 	"SkeletalMeshClipWithPrimitive",
+	"SkeletalMeshClampLODs",
 
 	"SkeletalMeshObject",
-	"SkeletalMeshObjectConvert",
 	"SkeletalMeshObjectCast",
+	"SkeletalMeshObjectConvert",
 	"SkeletalMeshObjectParameter",
 	"SkeletalMeshObjectReference",
 	"SkeletalMeshObjectSwitch",
@@ -707,6 +709,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(NodeSkeletalMeshObjectConvert->SkeletalMesh.get(), FString::Printf(TEXT("SKELETAL MESH ")));
 	}
 	
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshClampLODs::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeSkeletalMeshClampLODs* NodeSkeletalMeshClampLODs = StaticCast<UE::Mutable::Private::NodeSkeletalMeshClampLODs*>(ParentNode);
+		AddChildFunc(NodeSkeletalMeshClampLODs->Source.get(), TEXT("SOURCE"));
+	}
+
 	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshTransform::GetStaticType())
 	{
 		const UE::Mutable::Private::NodeSkeletalMeshTransform* NodeSkeletalMeshTransform = StaticCast<UE::Mutable::Private::NodeSkeletalMeshTransform*>(ParentNode);

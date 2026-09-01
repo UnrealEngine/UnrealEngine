@@ -46,6 +46,7 @@
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
 #include "MuT/NodePrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
+#include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConditional.h"
 #include "MuT/NodeSkeletalMeshObjectConditional.h"
@@ -272,6 +273,10 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshClipWithPrimitive::GetStaticType())
 		{
 			Generate_SkeletalMeshClipWithPrimitive(static_cast<const NodeSkeletalMeshClipWithPrimitive*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshClampLODs::GetStaticType())
+		{
+			Generate_SkeletalMeshClampLODs(static_cast<const NodeSkeletalMeshClampLODs*>(Root));
 		}
 		else if (Root->GetType()->IsA(NodePrimitive::GetStaticType()))
 		{
@@ -941,6 +946,24 @@ namespace UE::Mutable::Private
 	}
 
 	
+	void FirstPassGenerator::Generate_SkeletalMeshClampLODs(const NodeSkeletalMeshClampLODs* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Source.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
+	}
+
+
+	//---------------------------------------------------------------------------------------------
 	void FirstPassGenerator::Generate_SkeletalMeshTransform(const NodeSkeletalMeshTransform* InNode)
 	{
 		AddSkeletalMeshDataForNode(InNode);

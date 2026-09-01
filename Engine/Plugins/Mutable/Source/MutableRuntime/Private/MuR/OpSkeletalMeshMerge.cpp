@@ -26,6 +26,44 @@
 
 namespace UE::Mutable::Private
 {
+	/**
+	 * Points the surfaces of a mesh coming from the added SkeletalMesh at the material slots the merge
+	 * moved them to. Surface ids are material slot ids, so a surface left with its original id would
+	 * resolve to the base mesh material slot that owns that id.
+	 * Returns the source mesh untouched when none of its surfaces was remapped, to avoid cloning it.
+	 */
+	static TManagedPtr<const FMesh> RemapAddedMeshSurfaceIds(TManagedPtr<const FMesh>& Mesh, const TMap<uint32, uint32>& AddedMeshIdMap)
+	{
+		bool bChangeSurfaceId = false;
+		for (const FMeshSurface& Surface : Mesh->Surfaces)
+		{
+			if (AddedMeshIdMap.Contains(Surface.Id))
+			{
+				bChangeSurfaceId = true;
+				break;
+			}
+		}
+
+		if (!bChangeSurfaceId)
+		{
+			return Mesh;
+		}
+
+		TManagedPtr<FMesh> ClonedMesh = CloneOrTakeOver<FMesh>(MoveTemp(Mesh));
+
+		// Every surface has to be remapped, not just the first one: a mesh may hold several of them.
+		for (FMeshSurface& Surface : ClonedMesh->Surfaces)
+		{
+			if (const uint32* NewId = AddedMeshIdMap.Find(Surface.Id))
+			{
+				Surface.Id = *NewId;
+			}
+		}
+
+		return ClonedMesh;
+	}
+
+
 	void SkeletalMeshMerge(FSkeletalMesh& Result, FSkeletalMesh& AddedMesh)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(SkeletalMeshMerge);
@@ -82,43 +120,33 @@ namespace UE::Mutable::Private
 					{
 						if (Mesh && Mesh->GetVertexCount())
 						{
-							bool bChangeSurfaceId = false;
-							for (int32 SurfaceIndex = 0; SurfaceIndex < Mesh->Surfaces.Num(); ++SurfaceIndex)
-							{
-								if (AddedMeshIdMap.Contains(Mesh->Surfaces[SurfaceIndex].Id))
-								{
-									bChangeSurfaceId = true;
-									break;
-								}
-							}
-						
-							if (bChangeSurfaceId)
-							{
-								TManagedPtr<FMesh> ClonedMesh = CloneOrTakeOver<FMesh>(MoveTemp(Mesh));
-
-								for (int32 SurfaceIndex = 0; SurfaceIndex < ClonedMesh->Surfaces.Num(); ++SurfaceIndex)
-								{
-									if (uint32* NewId = AddedMeshIdMap.Find(ClonedMesh->Surfaces[SurfaceIndex].Id))
-									{
-										ClonedMesh->Surfaces[SurfaceIndex].Id = *NewId;
-										break;
-									}
-								}
-								
-								MutableLOD->Meshes.Add(ClonedMesh);
-							}
-							else
-							{
-								MutableLOD->Meshes.Add(Mesh);
-							}
+							MutableLOD->Meshes.Add(RemapAddedMeshSurfaceIds(Mesh, AddedMeshIdMap));
 						}
 					}
 
 					Result.LODs[LODIndex] = MutableLOD;
 				}
+				else if (AddedMeshIdMap.IsEmpty())
+				{
+					// The base mesh has no LOD here and no material slot was moved, so the added LOD can be
+					// taken as it is.
+					Result.LODs[LODIndex] = AddedMesh.LODs[LODIndex];
+				}
 				else
 				{
-					Result.LODs[LODIndex] = AddedMesh.LODs[LODIndex];
+					// The base mesh has no LOD here, but the surfaces of the added one still have to be
+					// remapped or they would resolve to the base mesh material slots.
+					TManagedPtr<FLOD> AddedLOD = CloneOrTakeOver<FLOD>(MoveTemp(AddedMesh.LODs[LODIndex]));
+
+					for (TManagedPtr<const FMesh>& Mesh : AddedLOD->Meshes)
+					{
+						if (Mesh)
+						{
+							Mesh = RemapAddedMeshSurfaceIds(Mesh, AddedMeshIdMap);
+						}
+					}
+
+					Result.LODs[LODIndex] = AddedLOD;
 				}
 			}
 		}

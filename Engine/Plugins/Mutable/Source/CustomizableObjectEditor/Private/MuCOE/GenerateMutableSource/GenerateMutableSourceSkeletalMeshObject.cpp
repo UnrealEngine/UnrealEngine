@@ -15,6 +15,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/Operations.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
@@ -36,8 +37,16 @@ namespace UE::Mutable::Private
 
 		Ptr<NodeSkeletalMeshObjectConvert> Result = new NodeSkeletalMeshObjectConvert;
 
-		const uint8 NumLODs = Node.NumLODs;
-		
+		// Clamping LODs to MUTABLE_MAX_LOD_COUNT
+		const uint8 NumLODs = static_cast<uint8>(FMath::Min<int32>(Node.NumLODs, MUTABLE_MAX_LOD_COUNT));
+
+		if (Node.NumLODs > NumLODs)
+		{
+			const FText Message = FText::Format(LOCTEXT("SkeletalMeshObjectMake_TooManyLODs", "The Skeletal Mesh Object Make node asks for {0} LODs, but Mutable can only generate {1}. The extra LODs will be discarded."),
+				FText::AsNumber(Node.NumLODs), FText::AsNumber(NumLODs));
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+		}
+
 		uint8 FirstLODResident = 0;
 
 		FPerPlatformInt MinLODs;

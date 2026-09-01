@@ -12,6 +12,7 @@
 #include "GenerateMutableSourceTransform.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshClampLODs.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshModify.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMorph.h"
@@ -32,7 +33,9 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshMake_V2.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/Operations.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
+#include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
@@ -598,6 +601,36 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshClampLODs(const UCONodeSkeletalMeshClampLODs& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshClampLODs> Result = new NodeSkeletalMeshClampLODs();
+
+		const UEdGraphPin* SkeletalMeshPin = Node.SkeletalMeshPin.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPin))
+		{
+			Result->Source = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("SkeletalMeshClampLODs_MissingSkeletalMeshConnection", "Missing Skeletal Mesh Connection. Clamp LODs nodes require a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			return Result;
+		}
+
+		Result->MinLODIndex = static_cast<uint8>(FMath::Clamp(Node.MinLOD, 0, MUTABLE_MAX_LOD_INDEX));
+		Result->MaxLODIndex = static_cast<uint8>(FMath::Clamp(Node.MaxLOD, 0, MUTABLE_MAX_LOD_INDEX));
+
+		if (Result->MinLODIndex > Result->MaxLODIndex)
+		{
+			const FText Message = LOCTEXT("SkeletalMeshClampLODs_EmptyRange", "Min LOD is greater than Max LOD. The Clamp LODs node would discard all the LODs of the input Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+		}
+
+		return Result;
+	}
+
+
 	Ptr<NodeSkeletalMesh> GenerateMutableSkeletalMeshConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext, FSourceSkeletalMeshOptions Options)
 	{
 		// Create a new compiled node that has:
@@ -708,6 +741,10 @@ namespace UE::Mutable::Private
 		else if (UCONodeClipSkeletalMeshWithPrimitive* SkeletalMeshClipWithPrimitiveNode = Cast<UCONodeClipSkeletalMeshWithPrimitive>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshClipWithPrimitive(*SkeletalMeshClipWithPrimitiveNode, GenerationContext, Options);
+		}
+		else if (UCONodeSkeletalMeshClampLODs* SkeletalMeshClampLODsNode = Cast<UCONodeSkeletalMeshClampLODs>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshClampLODs(*SkeletalMeshClampLODsNode, GenerationContext, Options);
 		}
 		else if (UCONodeSkeletalMeshTransformWithBone* SkeletalMeshTransformWithBone = Cast<UCONodeSkeletalMeshTransformWithBone>(Node))
 		{

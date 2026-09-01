@@ -1279,6 +1279,8 @@ enum class ECustomizableObjectVersions : int32
 
 	MeshWideSamplingFlags,
 
+	SK_CLAMPLODS,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

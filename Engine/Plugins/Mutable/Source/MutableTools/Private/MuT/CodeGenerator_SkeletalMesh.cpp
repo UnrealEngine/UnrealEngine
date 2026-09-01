@@ -5,6 +5,7 @@
 #include "MuT/ASTOpConditional.h"
 #include "ASTOpBoolEqualIntConst.h"
 #include "ASTOpConstantBool.h"
+#include "MuT/ASTOpSkeletalMeshClampLODs.h"
 #include "MuT/ASTOpSkeletalMeshNew.h"
 #include "MuT/ASTOpSkeletalMeshMaterialModify.h"
 #include "MuT/ASTOpSkeletalMeshMorph.h"
@@ -16,6 +17,7 @@
 #include "MuT/ASTOpSkeletalMeshTransform.h"
 #include "MuT/ASTOpSkeletalMeshTransformWithBone.h"
 #include "MuT/NodeSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
@@ -100,7 +102,11 @@ namespace UE::Mutable::Private
 		case Node::EType::SkeletalMeshClipWithPrimitive:
 			GenerateSkeletalMesh_ClipWithPrimitive(Result, Options, static_cast<const NodeSkeletalMeshClipWithPrimitive*>(Node.get()));
 			break;
-			
+
+		case Node::EType::SkeletalMeshClampLODs:
+			GenerateSkeletalMesh_ClampLODs(Result, Options, static_cast<const NodeSkeletalMeshClampLODs*>(Node.get()));
+			break;
+
 		case Node::EType::SkeletalMeshReshape:
 			GenerateSkeletalMesh_Reshape(Result, Options, static_cast<const NodeSkeletalMeshReshape*>(Node.get()));
 			break;
@@ -377,6 +383,27 @@ namespace UE::Mutable::Private
     	TransformOp->Matrix = Node->Transform;
 
     	OutResult.SkeletalMeshOp = TransformOp;
+	}
+
+
+	void CodeGenerator::GenerateSkeletalMesh_ClampLODs(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshClampLODs* Node)
+	{
+    	if (!Node->Source)
+    	{
+    		// This argument is required
+    		ErrorLog->Add("Skeletal Mesh clamp LODs source node is not set.", ELMT_ERROR, Node->GetMessageContext());
+    		return;
+    	}
+
+    	FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+    	GenerateSkeletalMesh(SkeletalMeshGenerationResult, Options, Node->Source);
+
+    	Ptr<ASTOpSkeletalMeshClampLODs> ClampLODsOp = new ASTOpSkeletalMeshClampLODs();
+    	ClampLODsOp->Source = SkeletalMeshGenerationResult.SkeletalMeshOp;
+    	ClampLODsOp->MinLODIndex = Node->MinLODIndex;
+    	ClampLODsOp->MaxLODIndex = Node->MaxLODIndex;
+
+    	OutResult.SkeletalMeshOp = ClampLODsOp;
 	}
 
 

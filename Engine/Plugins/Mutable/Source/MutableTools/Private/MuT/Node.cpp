@@ -158,6 +158,7 @@
 #include "MuT/NodeAnimClassSwitch.h"
 #include "MuT/NodeAnimClassConditional.h"
 #include "MuT/NodeAnimClassVariation.h"
+#include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
@@ -229,6 +230,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeSkeletalMeshTransformWithBone::StaticType = FNodeType(Node::EType::SkeletalMeshTransformWithBone, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshClipWithSkeletalMesh::StaticType = FNodeType(Node::EType::SkeletalMeshClipWithSkeletalMesh, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshClipWithPrimitive::StaticType = FNodeType(Node::EType::SkeletalMeshClipWithPrimitive, NodeSkeletalMesh::GetStaticType());
+	FNodeType NodeSkeletalMeshClampLODs::StaticType = FNodeType(Node::EType::SkeletalMeshClampLODs, NodeSkeletalMesh::GetStaticType());
 
 	FNodeType NodeSkeletalMeshObject::StaticType = FNodeType(Node::EType::SkeletalMeshObject, Node::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectConvert::StaticType = FNodeType(Node::EType::SkeletalMeshObjectConvert, NodeSkeletalMeshObject::GetStaticType());

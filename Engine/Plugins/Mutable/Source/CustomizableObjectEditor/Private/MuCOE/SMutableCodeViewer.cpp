@@ -29,6 +29,7 @@
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/TypeInfo.h"
+#include "MuR/Operations.h"
 #include "MuR/System.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -3162,7 +3163,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		}
 		else
 		{
-			ExecutionOptions = UE::Mutable::Private::SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, 15);
+			ExecutionOptions = UE::Mutable::Private::SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, MUTABLE_MAX_LOD_COUNT);
 		}
 			
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> MutableMesh = System->BuildSkeletalMesh(TempLiveInstance, SelectedOperationAddress, ExecutionOptions);

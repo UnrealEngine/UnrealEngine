@@ -13,6 +13,7 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/SkeletalMeshLODSettingsAccess.h"
+#include "MuR/Operations.h"
 
 #include "ScopedTransaction.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
@@ -25,6 +26,9 @@ namespace
 {
 	const FName PostProcessAnimBPPinName(TEXT("Post Process Anim Blueprint"));
 }
+
+
+static_assert(MUTABLE_MAX_LOD_COUNT == 15, "Update the ClampMax metadata of UCONodeSkeletalMeshObjectMake::NumLODs, which cannot use the macro.");
 
 
 UCONodeSkeletalMeshObjectMake::UCONodeSkeletalMeshObjectMake()

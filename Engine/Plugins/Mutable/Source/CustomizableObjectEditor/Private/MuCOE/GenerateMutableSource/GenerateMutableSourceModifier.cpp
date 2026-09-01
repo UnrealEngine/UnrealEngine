@@ -34,6 +34,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuR/Mesh.h"
+#include "MuR/Operations.h"
 #include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeSurfaceModifierMeshClipDeform.h"
@@ -284,7 +285,7 @@ namespace UE::Mutable::Private
 		SurfNode->RequiredTags = Node.GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.MaxNumLODs;
+		const int32 LODCount = MUTABLE_MAX_LOD_COUNT;
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex= Node.FirstLOD; LODIndex<LODCount; ++LODIndex)
@@ -390,7 +391,7 @@ namespace UE::Mutable::Private
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.RemoveMeshPin()))
 		{
 			// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-			int32 LODCount = GenerationContext.MaxNumLODs;
+			const int32 LODCount = MUTABLE_MAX_LOD_COUNT;
 			SurfNode->LODs.SetNum(LODCount);
 
 			SurfNode->FaceCullStrategy = Node.FaceCullStrategy;
@@ -453,7 +454,7 @@ namespace UE::Mutable::Private
 		SurfNode->RequiredTags = Node.GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.MaxNumLODs;
+		const int32 LODCount = MUTABLE_MAX_LOD_COUNT;
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)

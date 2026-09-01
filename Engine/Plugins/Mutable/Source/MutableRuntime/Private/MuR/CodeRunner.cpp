@@ -8731,7 +8731,71 @@ namespace UE::Mutable::Private
 			}
 			break;
 		}
-		
+
+		case EOpType::SK_CLAMPLODS:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_CLAMPLODS)
+
+			FOperation::FSkeletalMeshClampLODsArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClampLODsArgs>(Item.At);
+
+			bool bInitialGeneration;
+			uint8 LODIndex;
+			uint8 FirstLODResident;
+			uint8 FirstLODAvailable;
+			uint8 NumLODs;
+			SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, LODIndex, FirstLODResident, FirstLODAvailable, NumLODs);
+
+			bool bIsValidRange = false;
+
+			if (bInitialGeneration)
+			{
+				// Do not clamp FirstLODAvailable or FirstResidentLOD to NumLODs. Store empty mesh if the values are outside the requested range.
+				FirstLODAvailable = FMath::Max(FirstLODAvailable, Args.MinLODIndex);
+				FirstLODResident = FMath::Max(FirstLODResident, FirstLODAvailable);
+				NumLODs = static_cast<uint8>(FMath::Min<int32>(NumLODs, Args.MaxLODIndex + 1));
+
+				bIsValidRange = FirstLODAvailable < NumLODs;
+			}
+			else
+			{
+				// Only one LOD is requested, so the clamp can just discard it. The rest of the unpacked
+				// range values are not meaningful here and have to be forwarded untouched.
+				bIsValidRange = LODIndex >= Args.MinLODIndex && LODIndex <= Args.MaxLODIndex;
+			}
+
+			// The clamp is applied by narrowing the LOD range requested to the source operation, so the LODs
+			// left out of the range are never generated.
+			const uint16 SourceOptions = SkeletalMeshOptionsPack(bInitialGeneration, LODIndex, FirstLODResident, FirstLODAvailable, NumLODs);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Source && bIsValidRange)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp::FromOpAndOptions(Args.Source, Item, SourceOptions));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.Source, Item, SourceOptions));
+
+				StoreSkeletalMesh(Item, Source);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
 		case EOpType::PE_CONSTANT:
 		{	
 			FOperation::PrimitiveExprConstantArgs Args = Program.GetOpArgs<FOperation::PrimitiveExprConstantArgs>(Item.At);

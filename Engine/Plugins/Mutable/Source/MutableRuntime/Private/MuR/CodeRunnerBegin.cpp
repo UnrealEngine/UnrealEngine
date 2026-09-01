@@ -1067,10 +1067,21 @@ namespace UE::Mutable::Private
 			case EOpType::SK_TRANSFORMWITHBONE:
 				{
 					check(!Item.bEvaluate);
-					
+
 					FOperation::FSkeletalMeshTransformWithBoneArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshTransformWithBoneArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.SourceSkeletalMesh, Item));
 					//PushOp(FScheduledOpInline(Args.Matrix, Item));
+
+					StoreNone(Item);
+					break;
+				}
+
+			case EOpType::SK_CLAMPLODS:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FSkeletalMeshClampLODsArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClampLODsArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Source, Item));
 
 					StoreNone(Item);
 					break;

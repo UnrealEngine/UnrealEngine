@@ -37,9 +37,9 @@ namespace UE::Mutable::Private
     {
     	if (bInitialGeneration)
     	{
-    		check(FirstLODResident < 16); // Not enough bits
-    		check(FirstLODAvailable < 16); // Not enough bits
-    		check(NumLODs < 16); // Not enough bits
+    		check(FirstLODResident <= MUTABLE_MAX_LOD_INDEX); // Not enough bits
+    		check(FirstLODAvailable <= MUTABLE_MAX_LOD_INDEX); // Not enough bits
+    		check(NumLODs <= MUTABLE_MAX_LOD_COUNT); // Not enough bits
     		
     		return 0b0001000000000000 | 
     			(0b0000000000001111 & static_cast<uint16>(FirstLODResident)) << 0 | 
@@ -48,13 +48,13 @@ namespace UE::Mutable::Private
     	}
     	else
     	{
-    		check(LODIndex < 16); // Not enough bits
+    		check(LODIndex <= MUTABLE_MAX_LOD_INDEX); // Not enough bits
     		
     		return 0b0001000000001111 & LODIndex;
     	}
     }
 
-	
+
     void SkeletalMeshObjectOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, bool& bStreamMeshLODs, uint8& LODIndex)
     {
     	bInitialGeneration = (ExecutionOptions & 0b0010000000000000) != 0;
@@ -952,6 +952,14 @@ namespace UE::Mutable::Private
         	FOperation::FSkeletalMeshTransformWithBoneArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshTransformWithBoneArgs>(at);
         	f(Args.SourceSkeletalMesh);
         	f(Args.Matrix);
+
+        	break;
+        }
+
+        case EOpType::SK_CLAMPLODS:
+        {
+        	FOperation::FSkeletalMeshClampLODsArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshClampLODsArgs>(at);
+        	f(Args.Source);
 
         	break;
         }

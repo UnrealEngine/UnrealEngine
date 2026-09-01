@@ -830,8 +830,6 @@ struct FMutableGraphGenerationContext
 	/** If this is set, we are generating materials for a "passthrough" component, with a fixed mesh. */
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> ComponentMeshOverride;
 
-	const uint8 MaxNumLODs = 16; // Ceiling. Core will discard unnecessary ones. 
-	
 	bool bPartialCompilation = false;
 
 	// Stores external graph root nodes to be added to the specified group nodes

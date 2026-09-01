@@ -60,7 +60,7 @@ public:
 	
 	FString GetSkeletalMeshName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 	
-	UPROPERTY(EditAnywhere, Category=SkeletalMesh, meta = (ClampMin=1))
+	UPROPERTY(EditAnywhere, Category=SkeletalMesh, meta = (ClampMin=1, ClampMax=15))
 	uint16 NumLODs = 1;
 
 	UPROPERTY()

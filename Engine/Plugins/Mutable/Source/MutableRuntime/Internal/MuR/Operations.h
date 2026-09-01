@@ -16,6 +16,14 @@
 #define MUTABLE_OP_MAX_INTERPOLATE_COUNT	6
 #define MUTABLE_OP_MAX_SWIZZLE_CHANNELS		4
 
+/** Highest number of LODs that Mutable can handle. LOD counts are packed in 4 bits in the SkeletalMesh
+  * execution options, so they cannot go above this value. See SkeletalMeshOptionsPack. */
+#define MUTABLE_MAX_LOD_COUNT				15
+
+/** Highest LOD index that Mutable can handle. Derived from the LOD count above, since the LOD ranges
+  * are half open: a LOD index is only reachable while it is below the count. */
+#define MUTABLE_MAX_LOD_INDEX				(MUTABLE_MAX_LOD_COUNT - 1)
+
 
 namespace UE::Mutable::Private
 {
@@ -446,6 +454,9 @@ namespace UE::Mutable::Private
 
 		/** Makes a mesh representation of an primitive. */
 		SK_MAKEFROMPRIMITIVE,
+
+		/** Restrict the range of LODs generated for a Skeletal Mesh. */
+		SK_CLAMPLODS,
 
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
@@ -1667,6 +1678,17 @@ namespace UE::Mutable::Private
     		float ThresholdFactor;
     	};
 
+    	struct FSkeletalMeshClampLODsArgs
+    	{
+    		ADDRESS Source;
+
+    		/** First LOD index of the resulting range. It is included in it. */
+    		uint8 MinLODIndex;
+
+    		/** Last LOD index of the resulting range. It is included in it. */
+    		uint8 MaxLODIndex;
+    	};
+
     	struct FSkeletalMeshObjectConvertArgs
     	{
     		ADDRESS SkeletalMesh;
@@ -1816,7 +1838,7 @@ namespace UE::Mutable::Private
 	void SkeletalMeshOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, uint8& LODIndex, uint8& FirstLODResident, uint8& FirstLODAvailable, uint8& NumLODs);
     	
 	MUTABLERUNTIME_API uint16 SkeletalMeshOptionsPack(bool bInitialGeneration, uint8 LODIndex, uint8 FirstLODResident, uint8 FirstLODAvailable, uint8 NumLODs);
-    
+
 	void SkeletalMeshObjectOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, bool& bStreamMeshLODs, uint8& LODIndex);
     	
 	MUTABLERUNTIME_API uint16 SkeletalMeshObjectOptionsPack(bool bInitialGeneration, bool bStreamMeshLODs, uint8 LODIndex);
