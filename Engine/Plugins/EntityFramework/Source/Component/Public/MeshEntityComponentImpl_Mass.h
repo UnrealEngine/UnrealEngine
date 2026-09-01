@@ -52,7 +52,8 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 #endif // WITH_EDITOR
 
 private:
-	void SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const;
+	/** Returns whether the visualization or override-materials fragment differed from the live value; true while the entity is not live. */
+	bool SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const;
 
 	/** Graphics bounds of the static mesh asset transformed into the given space; a zero bound at the transform location when the asset is not a static mesh. */
 	FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const;

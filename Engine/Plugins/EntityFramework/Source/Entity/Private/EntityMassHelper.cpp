@@ -756,9 +756,15 @@ static bool MatchesLiveConstSharedFragment(const FMassEntityManager& EntityManag
 		&& Desired.GetScriptStruct()->CompareScriptStruct(CurrentFragment.GetMemory(), Desired.GetMemory(), PPF_None);
 }
 
-bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment)
+bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment, bool* bOutChanged)
 {
 	checkf(DesiredSharedFragment.IsValid(), TEXT("%hs expects a valid fragment"), __FUNCTION__);
+
+	// Nothing changes on the failure returns; the applying paths below overwrite this.
+	if (bOutChanged)
+	{
+		*bOutChanged = false;
+	}
 
 	FEntityMassState* StatePtr = GetOrCreateState(Entity);
 	if (StatePtr == nullptr)
@@ -773,6 +779,10 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
 			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+			if (bOutChanged)
+			{
+				*bOutChanged = true;
+			}
 			if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
 			{
 				// Deferred while Mass is processing: the swap runs at the next command flush; the value is interned at execution time.
@@ -805,6 +815,10 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 					, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
 					, *GetPathNameSafe(Entity)
 					, *LexToString(State.EntityHandle));
+				if (bOutChanged)
+				{
+					*bOutChanged = false;
+				}
 				return true;
 			}
 
@@ -817,6 +831,10 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 				, *GetPathNameSafe(Entity)
 				, *LexToString(State.EntityHandle));
 
+			if (bOutChanged)
+			{
+				*bOutChanged = bResult;
+			}
 			return bResult;
 		}
 	}
@@ -838,6 +856,10 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 		else
 		{
 			State.ConstFragmentsToShare.Add(MoveTemp(DesiredSharedFragment));
+		}
+		if (bOutChanged)
+		{
+			*bOutChanged = true;
 		}
 		return true;
 	}

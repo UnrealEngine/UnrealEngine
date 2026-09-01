@@ -92,8 +92,10 @@ namespace UE::SceneGraphAPI::Mass
 	 * Same-value tolerant: an identical swap is absorbed (skipped live, no-op at flush when deferred), so callers need not compare first.
 	 * While Mass is processing the mutation is deferred and the call returns true without waiting for it:
 	 * the swap cannot fail at flush time, since the deferred command interns the value right before swapping.
+	 * bOutChanged, when given, reports whether the value differed from the live one: false on a failed call or an absorbed
+	 * same-value swap, true on the deferred and pending paths, which cannot compare against a settled value.
 	 */
-	UE_API bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment);
+	UE_API bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment, bool* bOutChanged = nullptr);
 
 	/**
 	 * Removes the const shared fragment of the given type from the Mass entity if already created,

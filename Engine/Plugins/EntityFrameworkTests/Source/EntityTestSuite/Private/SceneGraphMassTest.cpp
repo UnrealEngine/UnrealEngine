@@ -48,7 +48,8 @@
 // The BatchCreation scenarios cover the grouped builds collected by FScopedEntityCreationBatch, with RollbackRestoresPerEntityBuilds covering the SceneGraph.Mass.BatchEntityCreation rollback.
 // The CustomPrimitiveData scenarios cover the bridge from the mesh_component store to FMassCustomPrimitiveDataFragment on a live entity, and the ISM opt-out a non-empty store drives.
 // The ISMBatching scenarios cover the material usage-flag opt-out the auto-ISM batching processor applies, its rollback CVar,
-// and the re-key of a batched instance when a visual property change swaps the shared fragments its group was keyed on.
+// and the re-key of a batched instance whose visual properties or determinant sign no longer match the group it was batched into.
+// The Visibility scenario covers a visibility flip after entity creation: an invisible mesh leaves ISM batching and a visible one re-enters it.
 namespace SceneGraphMassTests
 {
 
@@ -2140,10 +2141,11 @@ bool FSceneGraphMassCustomPrimitiveDataKillSwitchTest::RunTest(const FString& Pa
 //-----------------------------------------------------------------------------
 
 /** Transient material with the ISM usage flag set or cleared, wrapped for a mesh_component slot write; the material stays reachable as the wrapper's outer. */
-static verse::material* CreateWrappedSlotMaterial(const bool bUsableWithInstancedStaticMeshes)
+static verse::material* CreateWrappedSlotMaterial(const bool bUsableWithInstancedStaticMeshes, const bool bTwoSided = false)
 {
 	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
 	Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, bUsableWithInstancedStaticMeshes);
+	Material->TwoSided = bTwoSided;
 
 	verse::material* Wrapper = NewObject<verse::material>(Material, NAME_None, RF_Transient);
 	Wrapper->SetAssetPath(Material->GetPathName());
@@ -2332,6 +2334,171 @@ bool FSceneGraphMassISMVisualChangeRekeyTest::RunTest(const FString& Parameters)
 	RunRenderStateProcessor(Fixture, BatchingProcessor);
 	UTEST_NOT_NULL(TEXT("The mesh re-batches into a group keyed on the new values"),
 		UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A determinant sign flip at runtime moves the instance between the normal and reverse-culled sibling groups. It raises
+// only TransformChanged, so the dirty-instance processor's in-place fast path must detect the mismatch and re-key instead.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassISMDeterminantFlipRekeyTest, TEST_NAME_ROOT ".ISMBatching.DeterminantFlipRekeysBatchedInstance", WorldTestFlags)
+bool FSceneGraphMassISMDeterminantFlipRekeyTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableUsageFlagRequirement{TEXT("mass.rendering.ISMRequireMaterialUsageFlags"), true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	MeshComponent->SetMaterial(CreateWrappedSlotMaterial(true), 0);
+
+	UClass* DirtyProcessorClass = FindObject<UClass>(nullptr, DirtyInstanceProcessorClassPath);
+	UTEST_NOT_NULL(TEXT("The dirty-instance processor class is found"), DirtyProcessorClass);
+	UMassProcessor* DirtyProcessor = NewObject<UMassProcessor>(Fixture.WorldWrapper.GetTestWorld(), DirtyProcessorClass, NAME_None, RF_Transient);
+	DirtyProcessor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
+
+	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	if (!BatchingProcessor)
+	{
+		return false;
+	}
+	// Created with a positive-determinant transform, so it batches into the non-mirrored group.
+	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	UTEST_NOT_NULL(TEXT("The unmirrored mesh batches into an ISM group"), UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+
+	// Flip the instance transform to a negative determinant and raise only TransformChanged, exactly the pure-transform fast-path input.
+	const FTransform MirroredTransform(FQuat::Identity, FVector::ZeroVector, FVector(-1.0, 1.0, 1.0));
+	UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentData<FTransformFragment>().SetTransform(MirroredTransform);
+	UE::SceneGraphAPI::Mass::Signal(Child, UE::Mass::Signals::TransformChanged);
+
+	RunRenderStateProcessor(Fixture, DirtyProcessor);
+	const FMassEntityView RekeyedView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The mesh child's Mass entity is still valid"), RekeyedView.IsValid());
+	UTEST_NULL(TEXT("The sign flip unlinks the instance from its unmirrored group"), RekeyedView.GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+	UTEST_TRUE(TEXT("The unlinked mesh keeps its ISM candidacy"), RekeyedView.HasTag<FMassRenderISMCandidateTag>());
+
+	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	UTEST_NOT_NULL(TEXT("The mirrored mesh re-batches into the reverse-culled sibling group"),
+		UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A two-sided mesh never back-face culls, so it does not split by mirror and one group holds both signs. A determinant
+// sign flip on such an instance must NOT re-key: a needless tear-down of the whole group proxy every frame it moves.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassISMTwoSidedFlipKeepsFastPathTest, TEST_NAME_ROOT ".ISMBatching.TwoSidedSignFlipKeepsInstanceInPlace", WorldTestFlags)
+bool FSceneGraphMassISMTwoSidedFlipKeepsFastPathTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableUsageFlagRequirement{TEXT("mass.rendering.ISMRequireMaterialUsageFlags"), true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	MeshComponent->SetMaterial(CreateWrappedSlotMaterial(/*bUsableWithInstancedStaticMeshes*/true, /*bTwoSided*/true), 0);
+
+	UClass* DirtyProcessorClass = FindObject<UClass>(nullptr, DirtyInstanceProcessorClassPath);
+	UTEST_NOT_NULL(TEXT("The dirty-instance processor class is found"), DirtyProcessorClass);
+	UMassProcessor* DirtyProcessor = NewObject<UMassProcessor>(Fixture.WorldWrapper.GetTestWorld(), DirtyProcessorClass, NAME_None, RF_Transient);
+	DirtyProcessor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
+
+	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	if (!BatchingProcessor)
+	{
+		return false;
+	}
+	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	const FMassRenderISMInstanceFragment* BatchedInstance = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
+	UTEST_NOT_NULL(TEXT("The two-sided mesh batches into an ISM group"), BatchedInstance);
+	const int32 InstanceIndexBeforeFlip = BatchedInstance->InstanceIndex;
+
+	// Flip to a negative determinant and raise only TransformChanged, as a moving mirrored instance does every frame.
+	const FTransform MirroredTransform(FQuat::Identity, FVector::ZeroVector, FVector(-1.0, 1.0, 1.0));
+	UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentData<FTransformFragment>().SetTransform(MirroredTransform);
+	UE::SceneGraphAPI::Mass::Signal(Child, UE::Mass::Signals::TransformChanged);
+
+	RunRenderStateProcessor(Fixture, DirtyProcessor);
+	const FMassRenderISMInstanceFragment* AfterFlip = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
+	UTEST_NOT_NULL(TEXT("The two-sided instance stays in its group across a sign flip"), AfterFlip);
+	UTEST_EQUAL(TEXT("The two-sided instance keeps its slot rather than re-keying"), AfterFlip->InstanceIndex, InstanceIndexBeforeFlip);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// Entity creation gates the visualization on IsVisible, but the value can flip afterwards (Verse property writes land after
+// the creation snapshot on uncooked loads): a mesh turning invisible must leave ISM batching, one turning visible must re-enter it.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassVisibilityFlipTest, TEST_NAME_ROOT ".Visibility.FlipAfterCreationReconcilesBatching", WorldTestFlags)
+bool FSceneGraphMassVisibilityFlipTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	UTEST_TRUE(TEXT("The visible mesh is an ISM candidate on creation"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassRenderISMCandidateTag>());
+
+	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	if (!BatchingProcessor)
+	{
+		return false;
+	}
+	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	UTEST_NOT_NULL(TEXT("The visible mesh batches into an ISM group"), UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+
+	MeshComponent->SetIsVisible(Eaccessor{}, false);
+
+	// The observer's unlink is deferred; at runtime it flushes with the current processing phase, so the mesh re-batches a frame later.
+	Fixture.EntityManager->FlushCommands();
+	const FMassEntityView HiddenView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The mesh child's Mass entity is still valid"), HiddenView.IsValid());
+	UTEST_FALSE(TEXT("The invisible mesh drops its ISM candidacy"), HiddenView.HasTag<FMassRenderISMCandidateTag>());
+	UTEST_NULL(TEXT("The invisible mesh is unlinked from its ISM group"), HiddenView.GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+
+	MeshComponent->SetIsVisible(Eaccessor{}, true);
+	UTEST_TRUE(TEXT("The mesh turning visible regains its ISM candidacy"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassRenderISMCandidateTag>());
+
+	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	const FMassRenderISMInstanceFragment* RebatchedInstance = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
+	UTEST_NOT_NULL(TEXT("The mesh turning visible batches again"), RebatchedInstance);
+	UTEST_NOT_EQUAL(TEXT("The re-batched mesh owns a live ISM instance"), RebatchedInstance->InstanceIndex, static_cast<int32>(INDEX_NONE));
 	return true;
 }
 

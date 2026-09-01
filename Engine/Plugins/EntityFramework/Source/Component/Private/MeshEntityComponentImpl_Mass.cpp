@@ -33,6 +33,22 @@ namespace UE::SceneGraphConfig
 	);
 } // UE::SceneGraphConfig
 
+namespace UE::SceneGraphMass
+{
+	// Custom primitive data is delivered per primitive, which an ISM group cannot represent per entity,
+	// so a mesh that uses it opts out of ISM batching.
+	// The kill switch gates the opt-out too: with support disabled nothing can be delivered, so the mesh keeps ISM batching.
+	static bool IsEligibleForISMBatching(const verse::mesh_component& Component)
+	{
+		if (!UE::SceneGraphConfig::bMassAutoISMRenderingEnabled || !Cast<UStaticMesh>(Component.GetUEAsset()) || !Component.IsVisible())
+		{
+			return false;
+		}
+		const bool bUsesCustomPrimitiveData = UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled && !Component.GetCustomPrimitiveData().Data.IsEmpty();
+		return !bUsesCustomPrimitiveData;
+	}
+} // UE::SceneGraphMass
+
 void FMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Entity)
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
@@ -67,20 +83,14 @@ void FMeshEntityComponentImpl_Mass::AddToWorld()
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
 
-	// Custom primitive data is delivered per primitive, which an ISM group cannot represent per entity,
-	// so a mesh that uses it opts out of ISM batching (UE-392781 tracks per-instance delivery).
-	// The usage signal is a non-empty component store; CPD-driving siblings reserve their slots during entity initialization,
+	// The custom primitive data usage signal is a non-empty component store;
+	// CPD-driving siblings reserve their slots during entity initialization,
 	// so the decision runs here, after every sibling initialized, and still inside the deferred Mass creation window.
-	// The kill switch gates the opt-out too: with support disabled nothing can be delivered, so the mesh keeps ISM batching.
-	if (Cast<UStaticMesh>(Component->GetUEAsset()) && Component->IsVisible())
+	if (UE::SceneGraphMass::IsEligibleForISMBatching(*Component))
 	{
-		const bool bUsesCustomPrimitiveData = UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled && !Component->GetCustomPrimitiveData().Data.IsEmpty();
-		if (UE::SceneGraphConfig::bMassAutoISMRenderingEnabled && !bUsesCustomPrimitiveData)
+		if (verse::entity* Entity = Component->GetEntity())
 		{
-			if (verse::entity* Entity = Component->GetEntity())
-			{
-				UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
-			}
+			UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
 		}
 	}
 }
@@ -140,7 +150,12 @@ void FMeshEntityComponentImpl_Mass::SetParameterFromProperty(const FProperty* In
 				MeshComponent->SetMaterial(Material, SlotIndex);
 			}
 		}
+		return;
 	}
+
+	// Every other property that reaches here is a visualization flag (Visible, HiddenInGame, CastShadow, ...) that Verse writes
+	// straight into its native backing var, bypassing the native setters; OnVisualPropertyChanged re-reads them all and absorbs same-value writes.
+	OnVisualPropertyChanged();
 }
 
 void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
@@ -148,8 +163,37 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	verse::mesh_component* Component = GetMeshComponentChecked();
 	verse::entity* Entity = Component->GetEntity();
 
-	SetupVisualizationMeshFragment(Entity, Component);
-	UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshVisualPropertyChanged);
+	bool bChanged = false;
+	if (Component->IsVisible())
+	{
+		bChanged = SetupVisualizationMeshFragment(Entity, Component);
+	}
+
+	// Until AddToWorld the candidacy decision is its own (CPD-driving siblings are still reserving their slots);
+	// afterwards a visibility flip reconciles it: a mesh turning invisible leaves ISM batching (the ISM destroy observer
+	// tombstones its live instance on the tag removal) and one turning visible re-enters under the AddToWorld eligibility.
+	if (IsAddedToWorld())
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+		const bool bWasCandidate = View.IsValid() && View.HasTag<FMassRenderISMCandidateTag>();
+		const bool bShouldBeCandidate = UE::SceneGraphMass::IsEligibleForISMBatching(*Component);
+		if (bShouldBeCandidate)
+		{
+			UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
+		}
+		else
+		{
+			UE::SceneGraphAPI::Mass::RemoveTag<FMassRenderISMCandidateTag>(Entity);
+		}
+		bChanged |= !View.IsValid() || bWasCandidate != bShouldBeCandidate;
+	}
+
+	// The signal sends a batched instance down the dirty processor's slow path (proxy teardown and re-key),
+	// so a same-value write must not raise it.
+	if (bChanged)
+	{
+		UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshVisualPropertyChanged);
+	}
 }
 
 bool FMeshEntityComponentImpl_Mass::IsAddedToWorld()
@@ -311,7 +355,7 @@ bool FMeshEntityComponentImpl_Mass::NullOutUnassignedDefaultMaterials(TArray<TOb
 	return bAnyExplicitOverride;
 }
 
-void FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const
+bool FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const
 {
 	// Mesh parameters
 	FMassVisualizationMeshFragment MeshFragment;
@@ -342,16 +386,21 @@ void FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<vers
 
 	// Swap replaces the value in a single archetype/chunk change on a live entity,
 	// covers the pre-creation pending composition through the same call, and absorbs same-value calls internally.
-	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MeshFragment));
+	bool bMeshFragmentChanged = true;
+	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MeshFragment), &bMeshFragmentChanged);
 
+	bool bOverridesChanged = true;
 	if (bHasExplicitOverrides)
 	{
-		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(OverrideMaterialsFragment));
+		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(OverrideMaterialsFragment), &bOverridesChanged);
 	}
 	else
 	{
-		// Unconditional: deciding from the live value is wrong inside a deferred window (a queued add is not visible yet),
-		// and the removal is a cheap no-op when the fragment is absent.
+		// RemoveConstFragmentToShare cannot report a removal, so the change is read off the live entity beforehand.
+		// That read is authoritative outside a deferred window; inside one the mesh fragment swap above already reported changed.
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+		bOverridesChanged = !View.IsValid() || View.GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>() != nullptr;
 		UE::SceneGraphAPI::Mass::RemoveConstFragmentToShare<FMassOverrideMaterialsFragment>(Entity);
 	}
+	return bMeshFragmentChanged || bOverridesChanged;
 }
