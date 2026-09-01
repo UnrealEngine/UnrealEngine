@@ -574,7 +574,7 @@ static int error_explicit_v(parse_state* ps, int code, int line_number, char* te
 		return 1;
 
 	char* message = (char*)STB_COMMON_MALLOC(size);
-	len = _vsnprintf(message, len, text, va);
+	len = _vsnprintf(message, size, text, va);
 	
 	message[size - 1] = 0;
 
