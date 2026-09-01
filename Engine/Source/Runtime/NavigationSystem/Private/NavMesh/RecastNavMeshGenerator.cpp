@@ -442,13 +442,17 @@ void ExportChaosTriMesh(const Chaos::FTriangleMeshImplicitObject* const TriMesh,
 	{
 		int32 NumTris = Triangles.Num();
 		const Chaos::FTriangleMeshImplicitObject::ParticlesType& Vertices = TriMesh->Particles();
-	
-		VertexBuffer.Reserve(VertexBuffer.Num() + NumTris * 9);
-		IndexBuffer.Reserve(IndexBuffer.Num() + NumTris * 3);
+
+		const int32 FirstVert = VertexBuffer.AddUninitialized(NumTris * 9);
+		const int32 FirstIndex = IndexBuffer.AddUninitialized(NumTris * 3);
+		FVector::FReal* VertexCursor = VertexBuffer.GetData() + FirstVert;
+		int32* IndexCursor = IndexBuffer.GetData() + FirstIndex;
 
 		const bool bFlipCullMode = (LocalToWorld.GetDeterminant() < 0.f);
 
 		const int32 IndexOrder[3] = { bFlipCullMode ? 0 : 2, 1, bFlipCullMode ? 2 : 0 };
+
+		const FMatrix TransformMatrix = LocalToWorld.ToMatrixWithScale();
 
 	#if SHOW_NAV_EXPORT_PREVIEW
 		UWorld* DebugWorld = FindEditorWorld();
@@ -458,17 +462,19 @@ void ExportChaosTriMesh(const Chaos::FTriangleMeshImplicitObject* const TriMesh,
 		{
 			for (int32 i = 0; i < 3; i++)
 			{
-				const FVector UnrealCoords = LocalToWorld.TransformPosition((FVector)Vertices.GetX(Triangles[TriIdx][i]));
+				const FVector UnrealCoords = TransformMatrix.TransformPosition((FVector)Vertices.GetX(Triangles[TriIdx][i]));
 				UnrealBounds += UnrealCoords;
 
-				VertexBuffer.Add(UnrealCoords.X);
-				VertexBuffer.Add(UnrealCoords.Y);
-				VertexBuffer.Add(UnrealCoords.Z);
+				VertexCursor[0] = UnrealCoords.X;
+				VertexCursor[1] = UnrealCoords.Y;
+				VertexCursor[2] = UnrealCoords.Z;
+				VertexCursor += 3;
 			}
 
-			IndexBuffer.Add(VertOffset + IndexOrder[0]);
-			IndexBuffer.Add(VertOffset + IndexOrder[1]);
-			IndexBuffer.Add(VertOffset + IndexOrder[2]);
+			IndexCursor[0] = VertOffset + IndexOrder[0];
+			IndexCursor[1] = VertOffset + IndexOrder[1];
+			IndexCursor[2] = VertOffset + IndexOrder[2];
+			IndexCursor += 3;
 
 	#if SHOW_NAV_EXPORT_PREVIEW
 			if (DebugWorld)
@@ -515,11 +521,6 @@ void ExportChaosConvexMesh(const FKConvexElem* const Convex, const FTransform& L
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_ExportChaosConvexMesh);
 
-	int32 VertOffset = VertexBuffer.Num() / 3;
-
-	VertexBuffer.Reserve(VertexBuffer.Num() + Convex->VertexData.Num() * 3);
-	IndexBuffer.Reserve(IndexBuffer.Num() + Convex->IndexData.Num());
-
 #if SHOW_NAV_EXPORT_PREVIEW
 	UWorld* DebugWorld = FindEditorWorld();
 #endif // SHOW_NAV_EXPORT_PREVIEW
@@ -539,23 +540,37 @@ void ExportChaosConvexMesh(const FKConvexElem* const Convex, const FTransform& L
 		}
 	}
 
+	const int32 VertOffset = VertexBuffer.Num() / 3;
+	const int32 NumConvexVerts = Convex->VertexData.Num();
+	const int32 NumConvexIndices = Convex->IndexData.Num();
+
+	const int32 FirstVert = VertexBuffer.AddUninitialized(NumConvexVerts * 3);
+	FVector::FReal* VertexCursor = VertexBuffer.GetData() + FirstVert;
+
+	const FMatrix TransformMatrix = LocalToWorld.ToMatrixWithScale();
+
 	for (const FVector& Vertex : Convex->VertexData)
 	{
-		const FVector UnrealCoord = LocalToWorld.TransformPosition(Vertex);
+		const FVector UnrealCoord = TransformMatrix.TransformPosition(Vertex);
 		UnrealBounds += UnrealCoord;
 
-		VertexBuffer.Add(UnrealCoord.X);
-		VertexBuffer.Add(UnrealCoord.Y);
-		VertexBuffer.Add(UnrealCoord.Z);
+		VertexCursor[0] = UnrealCoord.X;
+		VertexCursor[1] = UnrealCoord.Y;
+		VertexCursor[2] = UnrealCoord.Z;
+		VertexCursor += 3;
 	}
 
-	if (Convex->IndexData.Num() % 3 == 0)
+	if (NumConvexIndices % 3 == 0)
 	{
-		for (int32 i = 0; i < Convex->IndexData.Num(); i += 3)
+		const int32 FirstIndex = IndexBuffer.AddUninitialized(NumConvexIndices);
+		int32* IndexCursor = IndexBuffer.GetData() + FirstIndex;
+
+		for (int32 i = 0; i < NumConvexIndices; i += 3)
 		{
-			IndexBuffer.Add(VertOffset + Convex->IndexData[i]);
-			IndexBuffer.Add(VertOffset + Convex->IndexData[i + 2]);
-			IndexBuffer.Add(VertOffset + Convex->IndexData[i + 1]);
+			IndexCursor[0] = VertOffset + Convex->IndexData[i];
+			IndexCursor[1] = VertOffset + Convex->IndexData[i + 2];
+			IndexCursor[2] = VertOffset + Convex->IndexData[i + 1];
+			IndexCursor += 3;
 		}
 	}
 
@@ -591,14 +606,25 @@ void ExportChaosHeightField(const Chaos::FHeightField* const HeightField, const 
 
 	const int32 NumRows = HeightField->GetNumRows();
 	const int32 NumCols = HeightField->GetNumCols();
+
+	// NumQuads below goes negative if exactly one dimension is 0.
+	if (NumRows <= 0 || NumCols <= 0)
+	{
+		UE_LOGF(LogNavigation, Verbose, "Degenerate height field (NumRows=%d, NumCols=%d).", NumRows, NumCols);
+		return;
+	}
+
 	const int32 VertexCount = NumRows * NumCols;
 
 	const int32 VertOffset = VertexBuffer.Num() / 3;
 	const int32 NumQuads = (NumRows - 1) * (NumCols - 1);
 
-	VertexBuffer.Reserve(VertexBuffer.Num() + VertexCount * 3);
-	IndexBuffer.Reserve(IndexBuffer.Num() + NumQuads * 6);
+	const int32 FirstVert = VertexBuffer.AddUninitialized(VertexCount * 3);
+	const int32 FirstIndex = IndexBuffer.AddUninitialized(NumQuads * 6);
+	FVector::FReal* VertexCursor = VertexBuffer.GetData() + FirstVert;
+	int32* IndexCursor = IndexBuffer.GetData() + FirstIndex;
 
+	const FMatrix TransformMatrix = LocalToWorld.ToMatrixWithScale();
 	const bool bMirrored = (LocalToWorld.GetDeterminant() < 0.f);
 
 	for(int32 Y = 0; Y < NumRows; Y++)
@@ -607,21 +633,26 @@ void ExportChaosHeightField(const Chaos::FHeightField* const HeightField, const 
 		{
 			const int32 SampleIdx = Y * NumCols + X;  // #PHYSTODO bMirrored support
 
-			const FVector UnrealCoords = LocalToWorld.TransformPosition(FVector(X, Y, HeightField->GetHeight(SampleIdx)));
+			const FVector UnrealCoords = TransformMatrix.TransformPosition(FVector(X, Y, HeightField->GetHeight(SampleIdx)));
 			UnrealBounds += UnrealCoords;
 
-			VertexBuffer.Add(UnrealCoords.X);
-			VertexBuffer.Add(UnrealCoords.Y);
-			VertexBuffer.Add(UnrealCoords.Z);
+			VertexCursor[0] = UnrealCoords.X;
+			VertexCursor[1] = UnrealCoords.Y;
+			VertexCursor[2] = UnrealCoords.Z;
+			VertexCursor += 3;
 		}
 	}
 
+	// Quads are allocated for the no-holes upper bound; holes leave their 6 index slots unwritten and
+	// get compacted out at the tail below in one RemoveAt, instead of counting non-hole quads up front.
+	int32 NumHoles = 0;
 	for(int32 Y = 0; Y < NumRows - 1; Y++)
 	{
 		for(int32 X = 0; X < NumCols - 1; X++)
 		{
 			if(HeightField->IsHole(X, Y))
 			{
+				++NumHoles;
 				continue;
 			}
 
@@ -636,14 +667,20 @@ void ExportChaosHeightField(const Chaos::FHeightField* const HeightField, const 
 				Swap(I1, I2);
 			}
 
-			IndexBuffer.Add(VertOffset + I0);
-			IndexBuffer.Add(VertOffset + I3);
-			IndexBuffer.Add(VertOffset + I1);
+			IndexCursor[0] = VertOffset + I0;
+			IndexCursor[1] = VertOffset + I3;
+			IndexCursor[2] = VertOffset + I1;
 
-			IndexBuffer.Add(VertOffset + I0);
-			IndexBuffer.Add(VertOffset + I2);
-			IndexBuffer.Add(VertOffset + I3);
+			IndexCursor[3] = VertOffset + I0;
+			IndexCursor[4] = VertOffset + I2;
+			IndexCursor[5] = VertOffset + I3;
+			IndexCursor += 6;
 		}
+	}
+
+	if (NumHoles > 0)
+	{
+		IndexBuffer.RemoveAt(IndexBuffer.Num() - NumHoles * 6, NumHoles * 6, EAllowShrinking::No);
 	}
 }
 
@@ -673,11 +710,18 @@ void ExportChaosHeightFieldSlice(const FNavHeightfieldSamples& PrefetchedHeightf
 	const int32 VertOffset = VertexBuffer.Num() / 3;
 	const int32 NumVerts = SizeX * SizeY;
 	const int32 NumQuads = (SizeX - 1) * (SizeY - 1);
+	// Declared outside the scope below so the cursors survive it; assigned inside so the stat only times allocation.
+	FVector::FReal* VertexCursor;
+	int32* IndexCursor;
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RecastGeometryExport_AllocatingMemory);
-		VertexBuffer.Reserve(VertexBuffer.Num() + NumVerts * 3);
-		IndexBuffer.Reserve(IndexBuffer.Num() + NumQuads * 3 * 2);
+		const int32 FirstVert = VertexBuffer.AddUninitialized(NumVerts * 3);
+		const int32 FirstIndex = IndexBuffer.AddUninitialized(NumQuads * 6);
+		VertexCursor = VertexBuffer.GetData() + FirstVert;
+		IndexCursor = IndexBuffer.GetData() + FirstIndex;
 	}
+
+	const FMatrix TransformMatrix = LocalToWorld.ToMatrixWithScale();
 
 	for (int32 IdxY = 0; IdxY < SizeY; IdxY++)
 	{
@@ -687,14 +731,16 @@ void ExportChaosHeightFieldSlice(const FNavHeightfieldSamples& PrefetchedHeightf
 			const int32 CoordY = IdxY + MinY;
 			const int32 SampleIdx = CoordY * NumCols + CoordX; // #PHYSTODO bMirrored support
 
-
-			const FVector UnrealCoords = LocalToWorld.TransformPosition(FVector(CoordX, CoordY, PrefetchedHeightfieldSamples.Heights[SampleIdx]));
-			VertexBuffer.Add(UnrealCoords.X);
-			VertexBuffer.Add(UnrealCoords.Y);
-			VertexBuffer.Add(UnrealCoords.Z);
+			const FVector UnrealCoords = TransformMatrix.TransformPosition(FVector(CoordX, CoordY, PrefetchedHeightfieldSamples.Heights[SampleIdx]));
+			VertexCursor[0] = UnrealCoords.X;
+			VertexCursor[1] = UnrealCoords.Y;
+			VertexCursor[2] = UnrealCoords.Z;
+			VertexCursor += 3;
 		}
 	}
 
+	// Same hole-compaction trick as ExportChaosHeightField.
+	int32 NumHoles = 0;
 	for (int32 IdxY = 0; IdxY < SizeY - 1; IdxY++)
 	{
 		for (int32 IdxX = 0; IdxX < SizeX - 1; IdxX++)
@@ -706,6 +752,7 @@ void ExportChaosHeightFieldSlice(const FNavHeightfieldSamples& PrefetchedHeightf
 			const bool bIsHole = PrefetchedHeightfieldSamples.Holes[SampleIdx];
 			if (bIsHole)
 			{
+				++NumHoles;
 				continue;
 			}
 
@@ -718,14 +765,20 @@ void ExportChaosHeightFieldSlice(const FNavHeightfieldSamples& PrefetchedHeightf
 				Swap(I1, I2);
 			}
 
-			IndexBuffer.Add(VertOffset + I0);
-			IndexBuffer.Add(VertOffset + I3);
-			IndexBuffer.Add(VertOffset + I1);
+			IndexCursor[0] = VertOffset + I0;
+			IndexCursor[1] = VertOffset + I3;
+			IndexCursor[2] = VertOffset + I1;
 
-			IndexBuffer.Add(VertOffset + I0);
-			IndexBuffer.Add(VertOffset + I2);
-			IndexBuffer.Add(VertOffset + I3);
+			IndexCursor[3] = VertOffset + I0;
+			IndexCursor[4] = VertOffset + I2;
+			IndexCursor[5] = VertOffset + I3;
+			IndexCursor += 6;
 		}
+	}
+
+	if (NumHoles > 0)
+	{
+		IndexBuffer.RemoveAt(IndexBuffer.Num() - NumHoles * 6, NumHoles * 6, EAllowShrinking::No);
 	}
 }
 
@@ -743,12 +796,22 @@ void ExportCustomMesh(const FVector* InVertices, int32 NumVerts, const int32* In
 		return;
 	}
 
-	int32 VertOffset = VertexBuffer.Num() / 3;
-	VertexBuffer.Reserve(VertexBuffer.Num() + NumVerts*3);
-	IndexBuffer.Reserve(IndexBuffer.Num() + NumIndices);
+	if (NumIndices % 3 != 0)
+	{
+		UE_LOGF(LogNavigation, Verbose, "Invalid indices in custom mesh.");
+		return;
+	}
+
+	const int32 VertOffset = VertexBuffer.Num() / 3;
+	const int32 FirstVert = VertexBuffer.AddUninitialized(NumVerts * 3);
+	const int32 FirstIndex = IndexBuffer.AddUninitialized(NumIndices);
+	FVector::FReal* VertexCursor = VertexBuffer.GetData() + FirstVert;
+	int32* IndexCursor = IndexBuffer.GetData() + FirstIndex;
 
 	const bool bFlipCullMode = (LocalToWorld.GetDeterminant() < 0.f);
 	const int32 IndexOrder[3] = { bFlipCullMode ? 2 : 0, 1, bFlipCullMode ? 0 : 2 };
+
+	const FMatrix TransformMatrix = LocalToWorld.ToMatrixWithScale();
 
 #if SHOW_NAV_EXPORT_PREVIEW
 	UWorld* DebugWorld = FindEditorWorld();
@@ -757,20 +820,22 @@ void ExportCustomMesh(const FVector* InVertices, int32 NumVerts, const int32* In
 	// Add vertices
 	for (int32 i = 0; i < NumVerts; ++i)
 	{
-		const FVector UnrealCoords = LocalToWorld.TransformPosition(InVertices[i]);
+		const FVector UnrealCoords = TransformMatrix.TransformPosition(InVertices[i]);
 		UnrealBounds += UnrealCoords;
 
-		VertexBuffer.Add(UnrealCoords.X);
-		VertexBuffer.Add(UnrealCoords.Y);
-		VertexBuffer.Add(UnrealCoords.Z);
+		VertexCursor[0] = UnrealCoords.X;
+		VertexCursor[1] = UnrealCoords.Y;
+		VertexCursor[2] = UnrealCoords.Z;
+		VertexCursor += 3;
 	}
 
 	// Add indices
 	for (int32 i = 0; i < NumIndices; i += 3)
 	{
-		IndexBuffer.Add(InIndices[i + IndexOrder[0]] + VertOffset);
-		IndexBuffer.Add(InIndices[i + IndexOrder[1]] + VertOffset);
-		IndexBuffer.Add(InIndices[i + IndexOrder[2]] + VertOffset);
+		IndexCursor[0] = InIndices[i + IndexOrder[0]] + VertOffset;
+		IndexCursor[1] = InIndices[i + IndexOrder[1]] + VertOffset;
+		IndexCursor[2] = InIndices[i + IndexOrder[2]] + VertOffset;
+		IndexCursor += 3;
 
 #if SHOW_NAV_EXPORT_PREVIEW
 		if (DebugWorld)
