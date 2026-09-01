@@ -1410,6 +1410,34 @@ bool FileMapping_UnmapPlaceholder(void* memory, u64 capacity, u64 mappedSize, u6
 	return true;
 }
 
+#if !PLATFORM_WINDOWS
+static void FmReportAttachError(const char* operation, FileMappingHandle handle, const char* hint, u64 size, u64 offset, int error)
+{
+#if !UBA_STUB_BUILD
+	char message[512];
+	int length = snprintf(message, sizeof(message), "UbaFileMapping[%u]: %s failed (handle=0x%llx creatorPid=%u id=%u fd=%d size=%llu offset=%llu errno=%d) for %s\n",
+		u32(getpid()), operation, handle.ToU64(), u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal), handle.shmFd, size, offset, error, hint);
+	// snprintf returns the required length, not the number of bytes stored. A long file hint must
+	// not make the error path read past this buffer and print unrelated stack memory.
+	if (length > 0)
+	{
+		size_t writtenLength = size_t(length) < sizeof(message) ? size_t(length) : sizeof(message) - 1;
+		message[writtenLength - 1] = '\n';
+		ssize_t ignored = write(2, message, writtenLength); (void)ignored;
+	}
+#endif
+	SetLastError(error);
+}
+
+static bool FmValidateHostMapping(FileMappingHandle handle, const char* hint, u64 size, u64 offset)
+{
+	if (IsMemfdHandle(handle) && u32(handle.internal) && u32((handle.internal & ~FileMappingMemfdFlag) >> 32))
+		return true;
+	FmReportAttachError("invalid host mapping handle (possible corrupt RPC data)", handle, hint, size, offset, EINVAL);
+	return false;
+}
+#endif
+
 FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const char* hint)
 {
 #if PLATFORM_WINDOWS
@@ -1421,17 +1449,13 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 	}
 	return FileMappingHandle(u64(realHandle));
 #else
-	UBA_ASSERT(IsMemfdHandle(handle));
+	if (!FmValidateHostMapping(handle, hint, 0, 0))
+		return {};
 	long r = FmFetchFdViaSocket(handle.internal);
 	if (r < 0)
 	{
-		SetLastError((int)-r);
 		// Loud also in release — a silent {} surfaces as a null deref far from the failure.
-	#if !UBA_STUB_BUILD
-		char err[256];
-		int errLen = snprintf(err, sizeof(err), "UbaFileMapping: mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)\n", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
-		ssize_t ignored = write(2, err, (size_t)errLen); (void)ignored;
-	#endif
+		FmReportAttachError("mapping fd fetch", handle, hint, 0, 0, (int)-r);
 		UBA_ASSERTF(false, "mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
 		return {};
 	}
@@ -1456,19 +1480,29 @@ static u8* FmMapFromFd(int shmFd, u64 size, u64 offset, MemoryMapType mapType, v
 	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
 		prot |= PROT_WRITE;
 	int mmapFlags = (mapType == MemoryMapType_CopyOnWrite) ? MAP_PRIVATE : MAP_SHARED;
-	if (targetAddress)
-		mmapFlags |= MAP_FIXED;
+	// Unlike MapPlaceholder, this address is not a reservation owned by the caller. A directory
+	// snapshot must land at the host's address, but that range may already be occupied in this
+	// process. MAP_FIXED would silently destroy those mappings (including heap or RPC memory).
+	// Darwin has no MAP_FIXED_NOREPLACE: use a hint and reject a different result below.
 #endif
 	void* mem = FmMmap(targetAddress, size, prot, mmapFlags, shmFd, offset);
 	if (mem != (void*)-1L)
 	{
 		if (closeFd)
 			FmClose(shmFd);
+		// Also handles Linux kernels that ignore MAP_FIXED_NOREPLACE and treat the address as a hint.
+		if (targetAddress && mem != targetAddress)
+		{
+			FmMunmap(mem, size);
+			SetLastError(EEXIST);
+			return nullptr;
+		}
 		return (u8*)mem;
 	}
 	[[maybe_unused]] int mmapErr = (int)GetLastError(); // capture before FmClose overwrites
 	if (closeFd)
 		FmClose(shmFd);
+	SetLastError(mmapErr);
 	if (targetAddress)
 		return nullptr;
 	UBA_ASSERTF(false, "mmap failed for %s (errno=%d size=%llu offset=%llu prot=0x%x flags=0x%x targetAddress=%p shmFd=%d)", hint, mmapErr, (u64)size, (u64)offset, prot, mmapFlags, targetAddress, shmFd);
@@ -1503,20 +1537,16 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	::CloseHandle(AsHANDLE(handle));
 	return mem;
 #else
-	UBA_ASSERT(IsMemfdHandle(handle));
+	if (!FmValidateHostMapping(handle, hint, size, offset))
+		return nullptr;
 	int shmFd = handle.shmFd;
 	if (shmFd == -1)
 	{
 		long r = FmFetchFdViaSocket(handle.internal);
 		if (r < 0)
 		{
-			SetLastError((int)-r);
 			// Loud also in release — a silent nullptr surfaces as a null deref far from the failure.
-		#if !UBA_STUB_BUILD
-			char err[256];
-			int errLen = snprintf(err, sizeof(err), "UbaFileMapping: mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)\n", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
-			ssize_t ignored = write(2, err, (size_t)errLen); (void)ignored;
-		#endif
+			FmReportAttachError("mapping fd fetch", handle, hint, size, offset, (int)-r);
 			UBA_ASSERTF(false, "mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
 			return nullptr;
 		}

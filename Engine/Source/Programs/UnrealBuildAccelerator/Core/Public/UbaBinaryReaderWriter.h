@@ -556,28 +556,33 @@ namespace uba
 	{
 		const u8* pos = m_pos;
 		u64 result = 0;
-		u64 byteIndex = 0;
-		bool hasMoreBytes;
-		do
+		for (u32 shift = 0; shift < 64; shift += 7)
 		{
-			if (m_pos >= m_end)
+			if (pos >= m_end)
 				return false;
 			u8 value = *pos++;
-			hasMoreBytes = value & 0x80;
-			result |= u64(value & 0x7f) << (byteIndex * 7);
-			++byteIndex;
-		} while (hasMoreBytes);
-		outValue = result;
-		m_pos = pos;
-		return true;
+			if (shift == 63 && value > 1) // Only one bit fits in the tenth byte; no continuation is possible.
+				return false;
+			result |= u64(value & 0x7f) << shift;
+			if (!(value & 0x80))
+			{
+				outValue = result;
+				m_pos = pos;
+				return true;
+			}
+		}
+		return false;
 	}
 
 	bool BinaryReader::TryReadString(StringBufferBase& out)
 	{
-		#if PLATFORM_WINDOWS
 		u64 charLen;
 		if (!TryRead7BitEncoded(charLen))
 			return false;
+		// Each character needs at least one input byte and the output needs room for its terminator.
+		if (out.count >= out.capacity || charLen >= out.capacity - out.count || charLen > GetLeft())
+			return false;
+		#if PLATFORM_WINDOWS
 		tchar* it = out.data + out.count;
 		u64 left = charLen;
 		while (left--)
@@ -611,12 +616,6 @@ namespace uba
 		*it = 0;
 		out.count = u32(it - out.data);
 		#else
-		u64 charLen;
-		if (!TryRead7BitEncoded(charLen))
-			return false;
-		u32 strCapacity = out.capacity - out.count;
-		if (charLen >= strCapacity)
-			return false;
 		ReadBytes(out.data + out.count, charLen);
 		out.count += charLen;
 		out.data[out.count] = 0;

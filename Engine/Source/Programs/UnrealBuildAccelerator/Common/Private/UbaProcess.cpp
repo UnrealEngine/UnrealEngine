@@ -1074,13 +1074,17 @@ namespace uba
 	bool ProcessImpl::HandleMessage(BinaryReader& reader, BinaryWriter& writer)
 	{
 		MessageType messageType = (MessageType)reader.ReadByte();
+		MessageType previousMessageType = m_lastMessageType;
+		m_lastMessageType = messageType;
 		switch (messageType)
 		{
 			#define UBA_PROCESS_MESSAGE(type) case MessageType_##type: return Handle##type(reader, writer);
 			UBA_PROCESS_MESSAGES
 			#undef UBA_PROCESS_MESSAGE
 		}
-		return CancelWithError(m_session.m_logger.Error(TC("Unknown message type %u when communicating with detoured process %s (%u). (Message index %u after %s)"), messageType, m_startInfo.GetDescription(), m_id, m_messageCount, TimeToText(GetTime() - m_startTime).str));
+		return CancelWithError(m_session.m_logger.Error(TC("Unknown message type %u from process %u (pid %u, %s). Previous message: %u, first failed message: %u, message index: %u, runtime: %s, comm handle: 0x%llx, offset: %llu. Possible communication memory corruption"),
+			messageType, m_id, m_nativeProcessId, m_startInfo.GetDescription(), previousMessageType, m_firstMessageError,
+			m_messageCount, TimeToText(GetTime() - m_startTime).str, m_comMemory.handle.ToU64(), m_comMemory.offset));
 	}
 
 	void ProcessImpl::CallSession(MessageType type, bool success)
@@ -3202,21 +3206,43 @@ namespace uba
 		if (m_parentProcess != nullptr) // We can't wait for grandchildren.. if we got here the parent reported the child as exited
 			return 0;
 
-		// Process should have been waited on here because of IsActive
+		// An Exit RPC stops message processing, but does not prove the OS process has exited.
+		// Poll detoured processes so a stuck exit (e.g. a crash handler or destructor) is diagnosable.
+		// Do not time out or release the communication slot while the process can still access it.
 		int status = 0;
 		rusage ru = {};
+		u64 waitStartTime = GetTime();
+		u64 lastWaitLogTime = waitStartTime;
+		u32 waitSleepMs = 1;
 		while (m_nativeProcessId)
 		{
-			int res = wait4((pid_t)m_nativeProcessId, &status, 0, &ru);
+			int res = wait4((pid_t)m_nativeProcessId, &status, m_detourEnabled ? WNOHANG : 0, &ru);
 			if (res == -1)
 			{
+				if (errno == EINTR)
+					continue;
 				if (errno == ECHILD) // Already reaped by drainer; trust the earlier-captured m_nativeProcessExitCode.
 				{
 					m_nativeProcessId = 0;
 					break;
 				}
-				logger.Error(TC("waitpid failed on %u (%s)"), m_nativeProcessId, strerror(errno));
+				logger.Error(TC("wait4 failed for process %u (pid %u, %s): %s"), m_id, m_nativeProcessId, m_startInfo.GetDescription(), strerror(errno));
 				return UBA_EXIT_CODE(15);
+			}
+			if (res == 0)
+			{
+				u64 now = GetTime();
+				if (TimeToMs(now - lastWaitLogTime) >= 120 * 1000)
+				{
+					lastWaitLogTime = now;
+					logger.Warning(TC("Still waiting for process %u (pid %u, %s) to exit after %s. Exit RPC received: %u, reported exit code: %u, last message: %u, first failed message: %u, message count: %u, comm handle: 0x%llx, offset: %llu. Capture this child's callstack; its communication slot is still retained"),
+						m_id, m_nativeProcessId, m_startInfo.GetDescription(), TimeToText(now - waitStartTime).str,
+						u32(m_gotExitMessage), m_nativeProcessExitCode, m_lastMessageType, m_firstMessageError, m_messageCount,
+						m_comMemory.handle.ToU64(), m_comMemory.offset);
+				}
+				Sleep(waitSleepMs);
+				waitSleepMs = Min(waitSleepMs * 2, 20u); // Limit exit-detection latency after slow cleanup.
+				continue;
 			}
 			if (WIFEXITED(status))
 			{

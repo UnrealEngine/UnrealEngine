@@ -38,6 +38,7 @@
 #include <sys/statvfs.h>
 #else
 #include <crt_externs.h>
+#include <sys/ucontext.h>
 extern char** environ;
 #endif
 
@@ -4043,6 +4044,62 @@ namespace uba
 
 	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount)
 	{
+		if (context && allowTerminate)
+		{
+			// A fatal signal can interrupt an allocator, an assert, or an RPC. Even if we can
+			// acquire the RPC lock, the host may already be waiting for this process to exit
+			// and will never answer another message. Do not unwind, allocate, lock, or run
+			// detour cleanup here. The kernel releases our resources when we really exit.
+			char message[512];
+			char* pos = message;
+			auto append = [&](const char* str)
+			{
+				while (*str && pos != message + sizeof(message) - 1)
+					*pos++ = *str++;
+			};
+			auto appendNumber = [&](u64 value, u32 base)
+			{
+				char digits[32];
+				u32 count = 0;
+				do { digits[count++] = "0123456789abcdef"[value % base]; value /= base; } while (value);
+				while (count && pos != message + sizeof(message) - 1)
+					*pos++ = digits[--count];
+			};
+			auto* uc = (ucontext_t*)context;
+			#if PLATFORM_LINUX
+				#if PLATFORM_CPU_ARM_FAMILY
+					u64 pc = uc->uc_mcontext.pc;
+					u64 sp = uc->uc_mcontext.sp;
+				#else
+					u64 pc = uc->uc_mcontext.gregs[REG_RIP];
+					u64 sp = uc->uc_mcontext.gregs[REG_RSP];
+				#endif
+			#else
+				#if PLATFORM_CPU_ARM_FAMILY
+					u64 pc = uc->uc_mcontext->__ss.__pc;
+					u64 sp = uc->uc_mcontext->__ss.__sp;
+				#else
+					u64 pc = uc->uc_mcontext->__ss.__rip;
+					u64 sp = uc->uc_mcontext->__ss.__rsp;
+				#endif
+			#endif
+			pid_t pid = Real_getpid();
+			append("[UBA-FATAL-SIGNAL] pid="); appendNumber(u32(pid), 10);
+			append(" process="); appendNumber(g_processId, 10);
+			append(" pc=0x"); appendNumber(pc, 16);
+			append(" sp=0x"); appendNumber(sp, 16);
+			append(" comm=0x"); appendNumber(u64(g_messageMappingMem), 16);
+			append("; exiting without RPC: "); append(text);
+			*pos++ = '\n';
+			// Preserve the fork-child crash path's stdout convention: farm death tests can
+			// treat expected child diagnostics on stderr as a failure. Before Init sets g_pid,
+			// keep using stderr rather than mistaking an early crash for a forked child.
+			int fd = g_pid && pid != g_pid ? STDOUT_FILENO : STDERR_FILENO;
+			int error = 0;
+			Real_write(error, fd, message, pos - message);
+			Real_exit_group(int(terminateCode));
+		}
+
 		SuppressDetourScope s;
 		static CriticalSection cs;
 		ScopedCriticalSection scs(cs);
@@ -4061,7 +4118,7 @@ namespace uba
 		if (!isReentry)
 			WriteAssertInfo(sb.Clear(), text, file, line, expr, context);
 
-		// Forked-not-exec'd child shares comm channel with parent — RPC here corrupts parent's stream and marks it exited host-side. Stderr only.
+		// Forked-not-exec'd child shares comm channel with parent — RPC here corrupts parent's stream and marks it exited host-side.
 		bool isForkedChild = (getpid() != g_pid);
 
 		if (isForkedChild && !isReentry)

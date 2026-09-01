@@ -27,11 +27,18 @@ namespace uba
 		u32 startPosition = m_memPosition;
 		if (tableSize <= startPosition)
 			return;
+		// Validate the received update once, without adding work to the per-entry decoding loop.
+		if (tableSize > FileMappingTableMaxSize || !m_mem)
+		{
+			FatalError(1344, TC("Invalid mapped file table range: process=%u base=%p start=%u size=%u capacity=%u. Possible corrupt table or RPC response"),
+				g_processId, m_mem, startPosition, tableSize, FileMappingTableMaxSize);
+			return;
+		}
 
-		BinaryReader reader(m_mem, startPosition);
+		BinaryReader reader(m_mem, startPosition, tableSize);
 		while (reader.GetPosition() != tableSize)
 		{
-			UBA_ASSERTF(reader.GetPosition() < tableSize, TC("Table mismatch. Size is %u and read position is %llu. Started at %u"), tableSize, reader.GetPosition(), startPosition);
+			UBA_ASSERTF(reader.GetPosition() < tableSize, TC("Table mismatch: process=%u base=%p size=%u position=%llu start=%u"), g_processId, m_mem, tableSize, reader.GetPosition(), startPosition);
 			StringKey g = reader.ReadStringKey();
 			StringBuffer<1024> mappedFileName;
 			reader.ReadString(mappedFileName);

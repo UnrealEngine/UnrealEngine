@@ -60,6 +60,53 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Basic, BoundedBinaryReads)
+	{
+		// The old TryRead7BitEncoded checked m_pos instead of its advancing local pointer.
+		// A truncated continuation could read outside the declared input and report success.
+		u8 truncated[] = {0x80, 0x01};
+		BinaryReader shortReader(truncated, 0, 1);
+		u64 value = 123;
+		CHECK_TRUE(!shortReader.TryRead7BitEncoded(value));
+		CHECK_TRUE(value == 123 && shortReader.GetPosition() == 0);
+		BinaryReader emptyReader(truncated, 0, 0);
+		CHECK_TRUE(!emptyReader.TryRead7BitEncoded(value));
+
+		u8 overflow[11];
+		memset(overflow, 0x80, sizeof(overflow));
+		overflow[10] = 0;
+		BinaryReader overlongReader(overflow, 0, sizeof(overflow));
+		CHECK_TRUE(!overlongReader.TryRead7BitEncoded(value));
+		overflow[9] = 2; // A terminating tenth byte must not contain bits above bit 63.
+		BinaryReader overflowReader(overflow, 0, 10);
+		CHECK_TRUE(!overflowReader.TryRead7BitEncoded(value));
+
+		u64 values[] = {0, 127, 128, ~u64(0)};
+		for (u64 expected : values)
+		{
+			StackBinaryWriter<16> writer;
+			writer.Write7BitEncoded(expected);
+			BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+			CHECK_TRUE(reader.TryRead7BitEncoded(value) && value == expected && reader.GetLeft() == 0);
+		}
+
+		StackBinaryWriter<64> writer;
+		writer.WriteString(TC("abc"));
+		StringBuffer<8> text;
+		BinaryReader truncatedString(writer.GetData(), 0, writer.GetPosition() - 1);
+		CHECK_TRUE(!truncatedString.TryReadString(text));
+		StringBuffer<3> tooSmall;
+		BinaryReader oversizedString(writer.GetData(), 0, writer.GetPosition());
+		CHECK_TRUE(!oversizedString.TryReadString(tooSmall));
+		text.Append(TC("12345")); // Room for three characters but not their terminator.
+		BinaryReader oversizedAppend(writer.GetData(), 0, writer.GetPosition());
+		CHECK_TRUE(!oversizedAppend.TryReadString(text));
+		text.Clear().Append(TC("x"));
+		BinaryReader validString(writer.GetData(), 0, writer.GetPosition());
+		CHECK_TRUE(validString.TryReadString(text) && text.Equals(TC("xabc")));
+		return true;
+	}
+
 	UBA_TEST(Basic, Time)
 	{
 #if 0

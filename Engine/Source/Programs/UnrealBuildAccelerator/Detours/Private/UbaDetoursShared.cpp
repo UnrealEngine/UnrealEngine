@@ -9,6 +9,10 @@
 
 #include <atomic>
 
+#if !PLATFORM_WINDOWS && !UBA_STUB_BUILD
+#include "PosixOS/UbaDetoursRealPosix.h"
+#endif
+
 #if PLATFORM_MAC
 #include <locale.h>
 #include <pthread.h>
@@ -1178,12 +1182,20 @@ namespace uba
 		va_start(arg, format);
 		sb.Append(format, arg);
 		va_end(arg);
+		#if PLATFORM_WINDOWS
 		Rpc_WriteLog(sb.data, sb.count, true, true);
-
-		#if PLATFORM_WINDOWS // Maybe all platforms should call exit()?
 		ExitProcess(code);
 		#else
-		exit(code);
+		// Fatal errors include failed RPC decoding and mapping attachment. Neither logging via
+		// that channel nor running Deinit (which sends more RPCs) is safe on those paths.
+		char prefix[96];
+		int prefixLen = snprintf(prefix, sizeof(prefix), "[UBA-FATAL] pid=%u code=%u; exiting without RPC: ", u32(Real_getpid()), code);
+		int error = 0;
+		if (prefixLen > 0)
+			Real_write(error, STDERR_FILENO, prefix, Min(u64(prefixLen), u64(sizeof(prefix) - 1)));
+		Real_write(error, STDERR_FILENO, sb.data, sb.count);
+		Real_write(error, STDERR_FILENO, "\n", 1);
+		Real_exit_group(int(code));
 		#endif
 	}
 
