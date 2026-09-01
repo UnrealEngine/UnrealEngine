@@ -67,7 +67,7 @@ public:
 
 	/** True if users should have to double click to change central view state. */
 	UPROPERTY(EditAnywhere, Category = "Input")
-	bool bDoubleClickToChangeViewState = false;
+	bool bDoubleClickToChangeViewState = true;
 
 	/** 
 	 * Max number of parents we allow users to show. At the moment we do not encourage changing this as showing too many parents 
