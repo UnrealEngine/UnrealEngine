@@ -1301,7 +1301,7 @@ void FVulkanTexture::UploadInitialData(FRHICommandListBase& RHICmdList, VulkanRH
 		});
 }
 
-void FVulkanTexture::HostUploadInitialData(FRHICommandListBase& RHICmdList, const uint8* BulkData, uint32 BulkDataSize)
+void FVulkanTexture::HostUploadInitialData(FRHICommandListBase& RHICmdList, const void* BulkData, uint64 BulkDataSize)
 {
 	check(Device->GetOptionalExtensions().HasEXTHostImageCopy);
 	check(BulkData);
@@ -1340,7 +1340,7 @@ void FVulkanTexture::HostUploadInitialData(FRHICommandListBase& RHICmdList, cons
 
 			const FUintVector3 MipExtents = UE::RHITextureUtils::CalculateMipExtents(Desc, MipIndex);
 
-			Region.pHostPointer = BulkData + MipOffset;
+			Region.pHostPointer = reinterpret_cast<const uint8*>(BulkData) + MipOffset;
 
 			Region.imageExtent.width = MipExtents.X;
 			Region.imageExtent.height = MipExtents.Y;
@@ -1461,7 +1461,7 @@ FRHITextureInitializer FVulkanDynamicRHI::RHICreateTextureInitializer(FRHIComman
 		if (CreateDesc.InitAction == ERHITextureInitAction::BulkData)
 		{
 			checkf(CreateDesc.BulkData, TEXT("InitAction was BulkData, but none was specified!"));
-			Texture->HostUploadInitialData(RHICmdList, reinterpret_cast<const uint8*>(CreateDesc.BulkData->GetResourceBulkData()), CreateDesc.BulkData->GetResourceBulkDataSize());
+			Texture->HostUploadInitialData(RHICmdList, CreateDesc.BulkData->GetResourceBulkData(), CreateDesc.BulkData->GetResourceBulkDataSize());
 
 			// Discard the bulk data's contents.
 			CreateDesc.BulkData->Discard();
