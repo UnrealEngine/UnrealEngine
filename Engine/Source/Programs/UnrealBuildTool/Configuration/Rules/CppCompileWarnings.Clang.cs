@@ -347,7 +347,7 @@ namespace UnrealBuildTool
 		/// <remarks>This hides the "warning : comparison of unsigned expression &lt; 0 is always false" type warnings due to constant comparisons, which are possible with template arguments/</remarks>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine]
-		[WarningsClangToolChain(["-Wno-tautological-compare"], ["-Wtautological-compare", "Wno-error=tautological-compare"], ["-Wtautological-compare"])]
+		[WarningsClangToolChain(["-Wno-tautological-compare"], ["-Wtautological-compare", "-Wno-error=tautological-compare"], ["-Wtautological-compare"])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel TautologicalCompareWarningLevel
 		{
@@ -403,6 +403,23 @@ namespace UnrealBuildTool
 			set => _unusedWarningLevel = value;
 		}
 		private WarningLevel _unusedWarningLevel;
+
+		/// <summary>
+		/// Indicates what warning/error level to treat unused function templates.
+		/// Clang -
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-template
+		/// </summary>
+		/// <remarks>Unreal Engine relies on this heavily, so it should probably stay off.</remarks>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
+		[WarningsClangToolChain(["-Wno-unused-template"], ["-Wunused-template", "-Wno-error=unused-template"], ["-Wunused-template"])]
+		[BasicWarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel UnusedTemplateWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.UnusedTemplateWarningLevel, _unusedTemplateWarningLevel);
+			set => _unusedTemplateWarningLevel = value;
+		}
+		private WarningLevel _unusedTemplateWarningLevel;
 
 		/// <summary>
 		/// Indicates what warning/error level to treat undefined templates for variables.
