@@ -71,7 +71,8 @@
 	<Option Name="UnrealInsightsBuildConfiguration" DefaultValue="Shipping" Restrict="Development|Debug|Shipping" Description="In which configuration to build Unreal Insights, if included. Shipping, Debug, or Development." />
 	<Option Name="IncludeUnrealInsightsInToolCompile" DefaultValue="false" Description="Include Unreal Insights into Compile Tools prerequisites" />
 	<Option Name="IncludeEpicWebHelperInToolCompile" DefaultValue="false" Description="Include EpicWebHelper into Compile Tools prerequisites" />
-	<Option Name="WithASD" DefaultValue="false" Restrict="true|false" Description="Generate the Advanced Shader Delivery State Object Database (SODB) and compile PSDBs after the Win64 cook. SODB is published as a cloud artifact; PSDBs are compiled inline via UBA distributed compilation." />
+	<Option Name="WithASD" DefaultValue="false" Restrict="true|false" Description="Generate and publish Advanced Shader Delivery PSDBs through the restricted S3 delivery path." />
+	<Option Name="PublishASDPSDBs" DefaultValue="$(IsBuildMachine)" Restrict="true|false" Description="Upload compiled PSDBs to S3. Off locally because publishing needs credentials only build agents can read." />
 	<Option Name="WithDeviceReservation" DefaultValue="$(Horde)" Description="Whether to re-use devices and installed builds for a sequence of tests, where supported"/>
 	<Option Name="DoGPUReshape" DefaultValue="false" Restrict="true|false" Description="Whether to run GPU instrumentation test with GPU Reshape." />
 	<Option Name="PreflightPublishOverride" DefaultValue="false" Restrict="true|false" Description="Set to True to override Preflight Publishing when verifying gated behaviors." />
@@ -232,6 +233,7 @@
 
 	<!-- Default common properties -->
 	<Include Script="Inc/CommonProperties.xml" />
+	<Include Script="Inc/ASDProperties.xml" />
 
 	<!-- Common settings but can be overidden -->
 	<Option Name="UseNetworkShare" DefaultValue="$(IsBuildMachine)" Restrict="true|false" Description="This option is deprecated. Please use PublishToNetworkOutputDirectory  instead"/>
@@ -731,9 +733,10 @@
 				<Property Name="HordeArtifactPlatformRetrieve" Value="$(PreNodeNameWithPlatform)Retrieve Build Artifact $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="CloudArtifactPlatformPackagedNodeName" Value="$(PlatformPublishPackagedNodeName) (Cloud)" />
 				<Property Name="CloudArtifactPlatformRetrieve" Value="$(PreNodeNameWithPlatform)Retrieve Build Artifact $(TargetPlatform)$(VariationTitle)" />
-				<Property Name="PlatformGeneratePSDBsNodeName" Value="$(PreNodeNameWithPlatform)Generate PSDBs $(TargetPlatform)$(VariationTitle)" />
+				<Property Name="PlatformGenerateSODBNodeName" Value="$(PreNodeNameWithPlatform)Generate SODB $(TargetPlatform)$(VariationTitle)" />
+				<Property Name="PlatformASDCompileNodeName" Value="$(PreNodeNameWithPlatform)Compile ASD PSDBs $(TargetPlatform)$(VariationTitle)" />
+				<Property Name="PlatformASDPublishNodeName" Value="$(PreNodeNameWithPlatform)Publish ASD PSDBs $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="CloudPlatformStagedArtifactRequires" Value="$(PlatformStageNodeName)" />
-				<Property Name="CloudPlatformStagedArtifactRequires" Value="$(CloudPlatformStagedArtifactRequires);$(PlatformGeneratePSDBsNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
 				<Property Name="RequirePlatformStaged" Value="$(PlatformStageNodeName)" />
 				<Property Name="RequirePlatformStaged" Value="$(PlatformStageNodeName) Server" If="$(DedicatedServer)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformStagedArtifactNodeName)" If="!$(SkipPublish) And $(PublishHordeArtifacts)"/>
@@ -741,7 +744,7 @@
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(CloudPlatformStagedArtifactNodeName)" If="!$(SkipPublish) And $(PublishCloudArtifacts)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformPublishStagedNodeName)" If="!$(SkipPublish) And $(PublishBuilds)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformPublishStagedNodeName) Server" If="!$(SkipPublish) And $(PublishBuilds) And $(DedicatedServer)"/>
-				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformGeneratePSDBsNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
+				
 				<Property Name="RequirePlatformPackaged" Value="$(PlatformPackageNodeName)"/>
 				<Property Name="RequirePlatformPackaged" Value="$(PlatformPackageNodeName) Server" If="$(DedicatedServer)"/>
 				<Property Name="RequirePlatformPackaged" Value="$(RequirePlatformPackaged);$(HordeArtifactPlatformPackagedNodeName)" If="!$(SkipPublish) And $(PublishHordeArtifacts)"/>
@@ -848,6 +851,19 @@
 
 				<Property Name="PlatformEditorNodeName" Value="" If="$(SkipEditorBuild)" />
 				<Property Name="PlatformSnapshotPublishNodeName" Value="$(PreNodeName)Snapshot Publish $(TargetPlatform)$(VariationTitle)" />
+				<!-- ASD is Win64 only, so it is off for every other target platform in this build. -->
+				<Property Name="WithPlatformASD" Value="($(WithASD) And '$(TargetPlatform)' == 'Win64')"/>
+				<!-- ASD paths are shared by the package and compile agents. -->
+				<Property Name="ASDShaderCodeDir" Value="$(RootDir)/$(ProjectPath)/Saved/Cooked/Windows/$(ProjectName)/Metadata/ShaderLibrarySource" />
+				<Property Name="ASDSODBDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/SODB" />
+				<Property Name="ASDExeFilename" Value="$(ProjectName)-Win64-Test.exe" />
+				<Property Name="ASDPSDBDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/PSDB" />
+				<StringOp Input="$(BuildVersion)" Method="Replace" Arguments="+;-" Output="ASDUploadVersion"/>
+				<Property Name="ASDUploadPath" Value="asd/$(ProjectName)/$(ASDUploadVersion)" />
+				<!-- Only write the runtime URL when this build actually publishes the PSDBs. -->
+				<Property Name="ASDPSDBManifestUrl" Value=""/>
+				<Property Name="ASDPSDBManifestUrl" Value="$(ASDPSDBBaseUrl)/$(ProjectName)/$(ASDUploadVersion)/manifest.json" If="$(WithPlatformASD) And '$(ASDPSDBBaseUrl)' != '' And $(PublishASDPSDBs)" />
+
 				<!-- Separate agent for cooking / staging, so the cook can happen in parallel with the client compile -->
 				<Agent Name="Package $(PlatformAgentName)" Type="$(PackageAgentType)">
 
@@ -876,26 +892,25 @@
 						</Do>
 					</Node>
 					
-					<!-- Advanced Shader Delivery (ASD): generate State Object Database (SODB) from cooked shader bytecode. The Node is Win64-only (body shells out to Win64 ASDTool.exe and reads Win64-cooked shader source); properties stay outside the Do gate so the Cloud SODB publish Node below can reference $(ASDSODBDir). -->
-					<Property Name="ASDShaderCodeDir" Value="$(RootDir)/$(ProjectPath)/Saved/Cooked/Windows/$(ProjectName)/Metadata/ShaderLibrarySource" />
-					<Property Name="ASDSODBDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/SODB" />
-					<Property Name="ASDExeFilename" Value="$(ProjectName)-Win64-Test.exe" />
-					<Property Name="ASDPSDBDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/PSDB" />
-
-					<Do If="'$(TargetPlatform)' == 'Win64'">
-						<Node Name="$(PlatformGeneratePSDBsNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName)" >
+					<!-- Generate the ASD SODB from cooked shader bytecode; SkipCook requires existing cooked shader source. -->
+					<Do If="$(WithPlatformASD)">
+						<Node Name="$(PlatformGenerateSODBNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName)" Produces="#ASDSODBFiles">
 							<Delete Files="$(ASDSODBDir)/..." />
 							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="generatesodb -ShaderCodeDir=&quot;$(ASDShaderCodeDir)&quot; -OutputDir=&quot;$(ASDSODBDir)&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename) -DirectWrite -AllCompute -Clean -NoCompress" />
-							<!-- PSDB compile: setup compile jobs from the generated SODB, then compile all PSDBs. -->
-							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="setupcompilejobs -SODBPath=&quot;$(ASDSODBDir)&quot; -OutputDir=&quot;$(ASDPSDBDir)&quot; -PluginDir=&quot;$(RootDir)/Engine/Restricted/NotForLicensees/Binaries/ThirdParty/Windows/D3D12CompilerPlugins&quot; -CompileProfileFile=&quot;$(RootDir)/$(ProjectPath)/Build/Windows/ASDCompileProfiles.json&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename)" />
-							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="compilepsdbs -JobListFile=&quot;$(ASDPSDBDir)/compile_jobs.json&quot; -UBA -DDCCache" />
-							<!-- Tag PSDB output so the staged artifact can include them as an additional build part. -->
-							<Tag Files="$(ASDPSDBDir)/..." With="#PSDBCompiledFiles"/>
+
+							<Tag Files="$(ASDSODBDir)/..." With="#ASDSODBFiles" />
 						</Node>
 					</Do>
 
 					<!-- Stage -->
-					<Node Name="$(PlatformStageNodeName)" Requires="$(PlatformCompileNodeName);#$(PlatformCookNodeName) Complete">
+					<Property Name="PlatformStageRequires" Value="$(PlatformCompileNodeName);#$(PlatformCookNodeName) Complete"/>
+					<!-- Stage after SODB generation because staging rebuilds the target directory. -->
+					<Property Name="PlatformStageRequires" Value="$(PlatformStageRequires);$(PlatformGenerateSODBNodeName)" If="$(WithPlatformASD)"/>
+					<Node Name="$(PlatformStageNodeName)" Requires="$(PlatformStageRequires)">
+						<!-- Written to Intermediate; staging registers it as Config/ASD.ini. -->
+						<Delete Files="$(RootDir)/$(ProjectPath)/Intermediate/ASD/ASD.ini" />
+						<WriteTextFile File="$(RootDir)/$(ProjectPath)/Intermediate/ASD/ASD.ini" Text="[ASD]&#10;PSDBManifestUrl=&quot;$(ASDPSDBManifestUrl)&quot;&#10;" If="'$(ASDPSDBManifestUrl)' != ''" />
+
 						<Switch>
 							<Case If="$(IsMobilePlatform)">
 								<ForEach Name="PackageConfiguration" Values="$(PackageConfigurations)" Separator="+">
@@ -999,15 +1014,7 @@
 						<Node Name="$(CloudPlatformStagedArtifactNodeName)" Requires="$(CloudPlatformStagedArtifactRequires)">
 							<Property Name="TargetDirectory" Value="$(ProjectOutputDirectory)/$(StagedPlatformFolder)"/>
 							<Expand Name="WriteArtifactMetadataFile" Type="staged-build" Platform="$(StagedPlatformFolder)$(VariationTitle)" Configuration="$(PackageConfigurations)" ArtifactDir="$(TargetDirectory)" />
-							<Property Name="ASDAdditionalBuildParts" Value=""/>
-							<Property Name="ASDAdditionalBuildParts" Value="PSDBCollection=#PSDBStagedFiles" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
-							<!-- Copy compiled PSDBs into the staged dir and tag for AdditionalBuildParts.
-							     They are excluded from the main staged-file glob via Except below.
-							     The ASDAdditionalBuildParts property is empty when ASD is off so the
-							     tag lookup never runs for a non-existent #PSDBStagedFiles. -->
-							<Copy Files="..." Exclude="*.json;*.fail" From="$(ASDPSDBDir)" To="$(TargetDirectory)/PSDB" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
-							<Tag Files="$(TargetDirectory)/..." Except="$(TargetDirectory)/PSDB/..." With="#$(PlatformStageNodeName) Files"/>
-							<Tag Files="$(TargetDirectory)/PSDB/..." With="#PSDBStagedFiles" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
+							<Tag Files="$(TargetDirectory)/..." With="#$(PlatformStageNodeName) Files"/>
 
 							<CreateCloudArtifact 
 								Name="$(ProjectName)-$(TargetPlatform)$(VariationTitle)-Staged" 
@@ -1018,7 +1025,6 @@
 								Project="$(TargetProject)" 
 								Platform="$(StagedPlatformFolder)" 
 								Files="#$(PlatformStageNodeName) Files"
-								AdditionalBuildParts="$(ASDAdditionalBuildParts)"
 							/>
 							<Delete Files="$(TargetDirectory)/artifactmetadata.json"/>
 						</Node>
@@ -1145,6 +1151,31 @@
 					</Node>
 					
 				</Agent>
+
+				<!-- ASD compile and publish run on their own agent, fed by the #ASDSODBFiles tag. -->
+				<Error Message="ASD publication requires ASDPSDBBaseUrl, ASDS3Bucket, ASDS3Region, and AWS credentials settings" If="$(WithPlatformASD) And $(PublishASDPSDBs) And ('$(ASDPSDBBaseUrl)' == '' Or '$(ASDS3Bucket)' == '' Or '$(ASDS3Region)' == '' Or ('$(ASDS3CredentialsFile)' == '' And '$(ASDS3CredentialsProfile)' == ''))" />
+				<Property Name="PlatformASDCompileRequires" Value="" />
+				<Property Name="PlatformASDCompileRequires" Value="$(PlatformToolsNodeName);#ASDSODBFiles" If="$(WithPlatformASD)" />
+				<Property Name="ASDBuildMachineArg" Value="" />
+				<Property Name="ASDBuildMachineArg" Value=" -buildmachine" If="$(IsBuildMachine)" />
+				<Agent Name="ASD $(PlatformAgentName)" Type="$(CompileAgentType)">
+					<!-- Reuse ASDTool from the tools node; recompiling it breaks that node's manifest. -->
+					<Node Name="$(PlatformASDCompileNodeName)" Requires="$(PlatformASDCompileRequires)">
+						<Delete Files="$(ASDPSDBDir)/..." />
+						<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="setupcompilejobs -SODBPath=&quot;$(ASDSODBDir)&quot; -OutputDir=&quot;$(ASDPSDBDir)&quot; -PluginDir=&quot;$(RootDir)/Engine/Restricted/NotForLicensees/Binaries/ThirdParty/Windows/D3D12CompilerPlugins&quot; -CompileProfileFile=&quot;$(RootDir)/$(ProjectPath)/Build/Windows/ASDCompileProfiles.json&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename)" />
+						<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="compilepsdbs -JobListFile=&quot;$(ASDPSDBDir)/compile_jobs.json&quot; -ManifestPath=&quot;$(ASDPSDBDir)/manifest.json&quot; -SourceBuild=&quot;$(BuildVersion)&quot; -UBA -DDCCache$(ASDBuildMachineArg)" />
+						<!-- Gate on IsBuildMachine: -buildmachine is what makes ASDTool write these traces. -->
+						<Do If="$(IsBuildMachine)">
+							<Tag Files="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs/UbaController/..." With="#$(PlatformASDCompileNodeName) UBA Trace Files" />
+							<CreateArtifact Name="$(ProjectName)-ASD-UBA-Traces" Type="step-saved" BaseDir="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs/UbaController" Metadata="dashboard-category=ASD UBA Traces" Files="#$(PlatformASDCompileNodeName) UBA Trace Files" />
+						</Do>
+					</Node>
+
+					<Node Name="$(PlatformASDPublishNodeName)" Requires="$(PlatformASDCompileNodeName)">
+						<!-- BuildVersion stays raw in manifest.json; only the URL key is sanitized. -->
+						<Aws Arguments="s3 cp &quot;$(ASDPSDBDir)&quot; s3://$(ASDS3Bucket)/$(ASDUploadPath) --recursive --exclude &quot;*&quot; --include &quot;manifest.json&quot; --include &quot;*.psdb&quot; --region $(ASDS3Region) --only-show-errors" Environment="AWS_SHARED_CREDENTIALS_FILE=$(ASDS3CredentialsFile);AWS_PROFILE=$(ASDS3CredentialsProfile)" LogOutput="true" />
+					</Node>
+				</Agent>
 				
 				<!-- Test Time! -->
 				<Property Name="AllPlatformInstallNodes" Value="" />
@@ -1198,6 +1229,8 @@
 									<Property Name="TestPrerequisites" Value="$(RequirePlatformPackaged)" If="$(UsePackaged)"/>
 									<Property Name="TestPrerequisites" Value="$(PlatformToolsNodeName)" If="'$(GeneratedBuildVersion)' != ''"/>
 									<Property Name="TestPrerequisites" Value="$(PlatformToolsNodeName);$(PlatformEditorNodeName)" If="'$(GeneratedBuildVersion)' != '' and $(TestsRequireEditor)"/>
+									<Property Name="TestPrerequisites" Value="$(TestPrerequisites);$(PlatformASDCompileNodeName)" If="$(WithPlatformASD)"/>
+									<Property Name="TestPrerequisites" Value="$(TestPrerequisites);$(PlatformASDPublishNodeName)" If="$(WithPlatformASD) And $(PublishASDPSDBs)"/>
 
 									<Do If="$(PublishHordeArtifacts) and !$(RetrieveUsingCloudArtifacts)">
 										<Property Name="HordeArtifactPlatformRetrieveWithConfig" Value="$(HordeArtifactPlatformRetrieve) $(TestConfiguration)$(TestConfigTitle) (Horde)"/>
@@ -1341,6 +1374,8 @@
 				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformHashNodeName)"  If="$(PublishHashedStagingData)" />	
 				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(AllPlatformBootTestNodes);$(AllPlatformTestNodes)" />
 				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformCheckBuildSizeNodeName)" If="'$(BuildSizeLimit)' != ''" />
+				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformASDCompileNodeName)" If="$(WithPlatformASD)" />
+				<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformASDPublishNodeName)" If="$(WithPlatformASD) And $(PublishASDPSDBs)" />
 
 				<Property Name="GeneratedTargetNodes" Value="$(GeneratedTargetNodes);$(PlatformTasks)"/>
 				<Property Name="GeneratedTargetTestNodes" Value="$(GeneratedTargetTestNodes);$(AllPlatformBootTestNodes);$(AllPlatformTestNodes)"/>

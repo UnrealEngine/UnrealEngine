@@ -2307,6 +2307,16 @@ namespace AutomationScripts
 						}
 					}
 
+					// Stage the generated ASD manifest when present; direct registration bypasses Config allowlist checks.
+					FileReference ASDFile = FileReference.Combine(SC.ProjectRoot, "Intermediate", "ASD", "ASD.ini");
+					if (FileReference.Exists(ASDFile))
+					{
+						SC.StageFile(
+							StagedFileType.UFS,
+							ASDFile,
+							StagedFileReference.Combine(SC.RelativeProjectRootForStage, "Config", ASDFile.GetFileName()));
+					}
+
 					// now make the fast-load ini/plugin file if requested
 					// if -skippak is on, this indicates that the data is already ready to go, we are staging non-data files to re-use
 					// data from a previous run, but still want to stage executables, etc. SkipPak indicates we _would_ have made a 
