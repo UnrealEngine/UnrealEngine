@@ -6,6 +6,7 @@
 #include "PostProcess/PostProcessTonemap.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "VolumeRendering.h"
+#include "GlobalRenderResources.h"
 #include "HDRHelper.h"
 #include "TextureResource.h"
 #include "ACESUtils.h"
@@ -207,11 +208,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FACESTonemapShaderParameters, )
 	SHADER_PARAMETER(float, ACESSceneColorMultiplier)
 	SHADER_PARAMETER(float, ACESGamutCompression)
 	SHADER_PARAMETER(uint32, bScaleWhite)
-	SHADER_PARAMETER(uint32, bScaleWhiteSDR)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
 	SHADER_PARAMETER_SRV(Texture2D<float4>, ACESGamutTable)
-	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTableSDR)
-	SHADER_PARAMETER_SRV(Texture2D<float4>, ACESGamutTableSDR)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
@@ -273,6 +271,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FInnerLUTParameters, )
 	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb1)
 	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb2)
 	SHADER_PARAMETER(float, TotalSceneColorMultiplier)
+	SHADER_PARAMETER(float, FilmicHDRPaperWhiteRatio)
 	SHADER_PARAMETER(uint32, TonemappingMethod)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FTonemapperOutputDeviceParameters, OutputDevice)
 END_SHADER_PARAMETER_STRUCT()
@@ -600,6 +599,7 @@ struct FCachedInnerLUTSettings
 		bool& bHasChanged)
 	{
 		const FSceneViewFamily& ViewFamily = *(View.Family);
+		const ETonemappingMethod TonemappingMethod = GetTonemappingMethod(View.FinalPostProcessSettings);
 
 		Parameters.WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
 
@@ -631,31 +631,33 @@ struct FCachedInnerLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESSceneColorMultiplier, TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESGamutCompression, TonemapperParams.ACESGamutCompression, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.bScaleWhite, !DoesGamutWhitePointMatch(TonemapperOutputDeviceParameters.OutputGamut, LimitingColorSpace), bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.bScaleWhiteSDR, !DoesGamutWhitePointMatch(TonemapperOutputDeviceParameters.OutputGamut, UE::Color::FColorSpace::GetWorking()), bHasChanged);
-		// Once allocated the per-view table cache lives as long as the view state, with its GPU state released in ReleaseRHI.
-		UE::Color::ACES::FTransformContexts* TransformContexts =
-			View.ViewState ? View.ViewState->GetACESTransformContexts() : nullptr;
-		UE::Color::ACES::GetTransformResources(
-			GraphBuilder,
-			TonemapperOutputDeviceParameters.OutputMaxLuminance,
-			LimitingColorSpace,
-			TransformContexts,
-			Parameters.ACESTonemapParameters.ACESReachTable,
-			Parameters.ACESTonemapParameters.ACESGamutTable
-		);
-		UE::Color::ACES::GetTransformResourcesSDR(
-			GraphBuilder,
-			TonemapperOutputDeviceParameters.OutputMaxLuminance,
-			TransformContexts,
-			Parameters.ACESTonemapParameters.ACESReachTableSDR,
-			Parameters.ACESTonemapParameters.ACESGamutTableSDR
-		);
+		if (TonemappingMethod == ETonemappingMethod::StandardACES)
+		{
+			// Once allocated the per-view table cache lives as long as the view state, with its GPU state released in ReleaseRHI.
+			UE::Color::ACES::FTransformContexts* TransformContexts =
+				View.ViewState ? View.ViewState->GetACESTransformContexts() : nullptr;
+			UE::Color::ACES::GetTransformResources(
+				GraphBuilder,
+				TonemapperOutputDeviceParameters.OutputMaxLuminance,
+				LimitingColorSpace,
+				TransformContexts,
+				Parameters.ACESTonemapParameters.ACESReachTable,
+				Parameters.ACESTonemapParameters.ACESGamutTable
+			);
+		}
+		else
+		{
+			// Filmic HDR uses only the scalar tone scale; bind placeholders for the unused ACES branch.
+			Parameters.ACESTonemapParameters.ACESReachTable = GBlackTextureWithSRV->ShaderResourceViewRHI;
+			Parameters.ACESTonemapParameters.ACESGamutTable = GBlackTextureWithSRV->ShaderResourceViewRHI;
+		}
 
 		const float HDRPaperWhiteRatio = ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / UE_HDR_REFERENCE_WHITE_NITS;
 		UPDATE_CACHE_SETTINGS(Parameters.TotalSceneColorMultiplier, HDRPaperWhiteRatio * TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.FilmicHDRPaperWhiteRatio, HDRPaperWhiteRatio, bHasChanged);
 
 		// See FCachedLUTSettings::UpdateCachedValues: the tone curve always comes from the view.
-		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, static_cast<uint32>(GetTonemappingMethod(View.FinalPostProcessSettings)), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, static_cast<uint32>(TonemappingMethod), bHasChanged);
 	}
 };
 

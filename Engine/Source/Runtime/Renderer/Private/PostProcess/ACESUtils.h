@@ -10,7 +10,7 @@ class FRDGBuilder;
 
 namespace UE::Color::ACES
 {
-	/** Per-view cache of the ACES 2.0 transform table resources (forward and SDR-inverse pair). */
+	/** Per-view cache of the ACES 2.0 transform table resources. */
 	struct FTransformContexts;
 
 	/**
@@ -36,9 +36,8 @@ namespace UE::Color::ACES
 	* @param LimitingColorSpace		Color space of the target display.
 	* @param Contexts				Per-view table cache; when null the ACES 2.0 path falls back to a shared,
 	*								process-lifetime context, which rebuilds whenever consecutive callers
-	*								disagree on peak luminance or limiting color space. The forward and SDR
-	*								entry points use separate tables, in a cache and in the shared fallback
-	*								alike. A rebuild feeds every pass already recorded against the same tables
+	*								disagree on peak luminance or limiting color space.
+	*								A rebuild feeds every pass already recorded against the same tables
 	*								(per-view or shared), so callers reaching the same tables in one render
 	*								graph must agree on the parameters or use distinct caches.
 	* @param OutReachMTable			Reach M value table resource output.
@@ -48,34 +47,6 @@ namespace UE::Color::ACES
 		FRDGBuilder& GraphBuilder,
 		float InPeakLuminance,
 		const UE::Color::FColorSpace& LimitingColorSpace,
-		FTransformContexts* Contexts,
-		FRHIShaderResourceView*& OutReachMTable,
-		FRHIShaderResourceView*& OutGamutCuspTable
-	);
-
-	/*
-	* Get the ACES 2.0 transform table resources for the SDR inverse transform. When ACES 1.3 is active
-	* (r.HDR.Aces.Version <= 1) the parameters are ignored and the outputs are placeholder black tables. The output
-	* views are valid for the current call only (an RHI release invalidates them): re-fetch them on every use.
-	*
-	* @param GraphBuilder			Frame render dependency graph.
-	* @param InPeakLuminance		Peak luminance value in nits (cd/m^2), upper-clamped to UE_HDR_REFERENCE_WHITE_NITS:
-	*								the SDR image is interpreted against a display no brighter than reference white,
-	*								while displays without headroom above it keep their actual peak.
-	* @param Contexts				Per-view table cache; when null the ACES 2.0 path falls back to a shared,
-	*								process-lifetime context, which rebuilds whenever consecutive callers
-	*								disagree on the clamped peak luminance, or when the working color space
-	*								(the SDR tables' limiting color space) changes. The forward and SDR entry
-	*								points use separate tables, in a cache and in the shared fallback alike.
-	*								A rebuild feeds every pass already recorded against the same tables
-	*								(per-view or shared), so callers reaching the same tables in one render
-	*								graph must agree on the parameters or use distinct caches.
-	* @param OutReachMTable			Reach M value table resource output.
-	* @param OutGamutCuspTable		Packed gamut cusp and upper hull gamma table resource output.
-	*/
-	void GetTransformResourcesSDR(
-		FRDGBuilder& GraphBuilder,
-		float InPeakLuminance,
 		FTransformContexts* Contexts,
 		FRHIShaderResourceView*& OutReachMTable,
 		FRHIShaderResourceView*& OutGamutCuspTable

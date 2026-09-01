@@ -25,7 +25,7 @@ namespace UE::Renderer::Private::ACES2Test
 // Matches the test shader's [numthreads(THREADGROUP_SIZE,1,1)].
 static constexpr int32 ThreadGroupSize = 64;
 
-// SDR sRGB configuration, matching the default CombineLUTs path (see GetTransformResourcesSDR).
+// SDR sRGB configuration for the forward/inverse round-trip fixture.
 static constexpr float  SDRPeakLuminance = 100.0f;   // nits
 static constexpr uint32 OutputGamut_sRGB_D65 = 0;    // TONEMAPPER_GAMUT_sRGB_D65
 

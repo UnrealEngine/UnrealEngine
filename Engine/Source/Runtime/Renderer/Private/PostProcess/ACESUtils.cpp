@@ -1000,24 +1000,18 @@ struct FTransformContexts
 	UE_NONCOPYABLE(FTransformContexts)
 
 	AcesContext Context;
-	AcesContext ContextSDR;
 
 	FTransformContexts()
 	{
 		Context.ReachMTable = new FReachMTable;
 		Context.GamutCuspTable = new FGamutCuspTable;
-		ContextSDR.ReachMTable = new FReachMTable;
-		ContextSDR.GamutCuspTable = new FGamutCuspTable;
 	}
 
 	~FTransformContexts()
 	{
-		for (AcesContext* TableContext : { &Context, &ContextSDR })
+		for (FTextureLookupBase* Table : { Context.ReachMTable, Context.GamutCuspTable })
 		{
-			for (FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable })
-			{
-				delete Table;
-			}
+			delete Table;
 		}
 	}
 
@@ -1026,12 +1020,9 @@ struct FTransformContexts
 	// is safe inside the engine-wide release walk.
 	void ReleaseRHI()
 	{
-		for (AcesContext* TableContext : { &Context, &ContextSDR })
+		for (FTextureLookupBase* Table : { Context.ReachMTable, Context.GamutCuspTable })
 		{
-			for (FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable })
-			{
-				Table->ReleaseRHI();
-			}
+			Table->ReleaseRHI();
 		}
 	}
 };
@@ -1044,19 +1035,16 @@ void ReleaseTransformContextsRHI(FTransformContexts& Contexts)
 uint64 GetTransformContextsGPUSizeBytes(const FTransformContexts& Contexts, bool bLogSizes)
 {
 	uint64 TotalSize = 0;
-	for (const AcesContext* TableContext : { &Contexts.Context, &Contexts.ContextSDR })
+	for (const FTextureLookupBase* Table : { Contexts.Context.ReachMTable, Contexts.Context.GamutCuspTable })
 	{
-		for (const FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable })
+		if (Table->TextureRHI.IsValid())
 		{
-			if (Table->TextureRHI.IsValid())
+			const uint64 Size = RHIComputeMemorySize(Table->TextureRHI);
+			if (bLogSizes && Size)
 			{
-				const uint64 Size = RHIComputeMemorySize(Table->TextureRHI);
-				if (bLogSizes && Size)
-				{
-					UE_LOGF(LogRenderer, Log, "LogSizes\tACESTransformTable\t0x%p\t%ls\t%llu", Table, *Table->TextureRHI->GetName().ToString(), Size);
-				}
-				TotalSize += Size;
+				UE_LOGF(LogRenderer, Log, "LogSizes\tACESTransformTable\t0x%p\t%ls\t%llu", Table, *Table->TextureRHI->GetName().ToString(), Size);
 			}
+			TotalSize += Size;
 		}
 	}
 
@@ -1133,24 +1121,6 @@ void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, con
 		}
 	}
 	GetTransformResourcesInternal(GraphBuilder, InPeakLuminance, LimitingColorSpace, Context, OutReachMTable, OutGamutCuspTable);
-}
-
-void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, float InPeakLuminance, FTransformContexts* Contexts, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable)
-{
-	static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
-	AcesContext* Context = nullptr;
-	if (CVarAcesVersion->GetValueOnRenderThread() > 1)
-	{
-		Context = Contexts ? &Contexts->ContextSDR : nullptr;
-		if (Context == nullptr)
-		{
-			// Constructed only if the ACES 2.0 path is ever taken without a per-view cache; the 1.3 path needs no tables.
-			static AcesContext SharedContext = MakeSharedAcesContext();
-			Context = &SharedContext;
-		}
-	}
-	// The inverse transform samples these tables at the peak it inverts: keep the clamp in sync with PostProcessCombineLUTsInner.usf.
-	GetTransformResourcesInternal(GraphBuilder, FMath::Min(UE_HDR_REFERENCE_WHITE_NITS, InPeakLuminance), UE::Color::FColorSpace::GetWorking(), Context, OutReachMTable, OutGamutCuspTable);
 }
 
 }  // namespace UE::Color::ACES

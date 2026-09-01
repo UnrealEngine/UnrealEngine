@@ -3,6 +3,7 @@
 #include "Common.ush"
 #include "PostProcessCommon.ush"
 #include "TonemapCommon.ush"
+#include "ACES/ACESTonescale.ush"
 
 // ---------------------------------------------------
 
@@ -34,10 +35,7 @@ float ACESGamutCompression;
 // ACES 2.0
 Texture2D<float> ACESReachTable;
 Texture2D<float4> ACESGamutTable;
-Texture2D<float> ACESReachTableSDR;
-Texture2D<float4> ACESGamutTableSDR;
 uint bScaleWhite;
-uint bScaleWhiteSDR;
 
 uint OutputDevice;
 uint OutputGamut;
@@ -45,6 +43,7 @@ float OutputMaxLuminance;
 uint bOutputDeviceIsHDR;
 
 float TotalSceneColorMultiplier;
+float FilmicHDRPaperWhiteRatio;
 
 uint GetOutputDevice()
 {
@@ -81,51 +80,74 @@ float3 ComputeOutputACES(
 #endif
 }
 
-float3 ComputeInvOutputACES(float3 ODTColor, float PeakLuminance, float3x3 LimitingRgbToXYZ, float3x3 LimitingXYZToRgb)
+float ComputeFilmicHDRLuminance(float FilmLevel, float SDRPeakLuminance)
 {
-#if USE_ACES_2
-	float3 GradedColorMultiplied = ACESInvOutputTransform(
-		ODTColor,
-		(float3x3)WorkingColorSpace.FromAP0,
-		PeakLuminance,
-		ACESReachTableSDR,
-		ACESGamutTableSDR,
-		bScaleWhiteSDR,
-		LimitingRgbToXYZ,
-		LimitingXYZToRgb,
-		GetColorSpace(OutputGamut));
-	return GradedColorMultiplied / ACESSceneColorMultiplier;
-#else
-	// Magenta makes it obvious this isn't implemented.
-	return float3(1., 0., 1.);
-#endif
+	// tonescale_inv divides by its flare response, which is zero at black.
+	if (FilmLevel <= 0.)
+	{
+		return 0.;
+	}
+
+	TSParams SDRParams = init_TSParams(SDRPeakLuminance);
+	TSParams HDRParams = init_TSParams(OutputMaxLuminance);
+	// The inverse takes luminance normalized to 100 nits; the forward returns nits.
+	float SceneLevel = tonescale_inv(min(FilmLevel, SDRPeakLuminance) / SDRParams.n_r, SDRParams);
+	// The ACES scene multiplier cancels between inverse and forward; only paper white remains.
+	SceneLevel *= FilmicHDRPaperWhiteRatio;
+	// Match the scene-linear AP1 clamp in aces_to_JMh for a neutral input.
+	float SceneLimit = 8. * (128. + 768. * (log(OutputMaxLuminance / 100.) / log(10000. / 100.)));
+	SceneLevel = clamp(SceneLevel, 0., SceneLimit);
+	return min(tonescale_fwd(SceneLevel, HDRParams), OutputMaxLuminance);
 }
 
 float4 MethodLUTsCommon(float3 LUTEncodedColor)
 {
 	const float3x3 AP1_2_Output = OutputGamutMappingMatrix(OutputGamut);
 
-	float3 GradedColor;
+	float3 OutputGamutColor;
 	BRANCH
 	if (TonemappingMethod == TONEMAPPING_METHOD_ACES)
 	{
 		// Extended-log index; must match the encode in PostProcessCombineLUTs.usf.
 		float3 GradedColorAP1 = ExtendedLogToLin(LUTEncodedColor) - ExtendedLogToLin(0);
-		GradedColor = mul( (float3x3)WorkingColorSpace.FromAP1, GradedColorAP1 );
+		float3 GradedColor = mul( (float3x3)WorkingColorSpace.FromAP1, GradedColorAP1 );
+		OutputGamutColor = ComputeOutputACES(GradedColor, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output);
 	}
 	else // TonemappingMethod == TONEMAPPING_METHOD_Filmic
 	{
 		// "Automatic HDR" using ACES to remap filmic.
-		// Rescale to HDR Reference White to match brightness expectations and limit chromaticity skew.
-		// The inverse transform tables are built at this peak: keep the clamp in sync with GetTransformResourcesSDR in ACESUtils.cpp.
-		float PeakLuminance = min(UE_HDR_REFERENCE_WHITE_NITS, OutputMaxLuminance);
-		// Undo the gamma shaper encode from PostProcessCombineLUTs.usf.
-		float3 FilmNits = pow(LUTEncodedColor, FilmicHDRLUTGamma) * PeakLuminance;
-		float3 OutputGamutNits = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmNits ) );
-		GradedColor = ComputeInvOutputACES(OutputGamutNits, PeakLuminance, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
-	}
 
-	float3 OutputGamutColor = ComputeOutputACES(GradedColor, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output);
+		// Rescale to HDR Reference White to match brightness expectations and limit chromaticity skew.
+		const float PeakLuminance = min(UE_HDR_REFERENCE_WHITE_NITS, OutputMaxLuminance);
+
+		// Undo the gamma shaper encode from PostProcessCombineLUTs.usf.
+		const float3 FilmNits = pow(LUTEncodedColor, FilmicHDRLUTGamma) * PeakLuminance;
+
+		// Using ACES as ITM causes some colors to saturate too much since the values weren't derived from ACES.
+		// Take a maxRGB approach where the RGB channels are multiplied by a common scalar to avoid chromaticity skew.
+		// max3 by itself can cause colors to become very white, and luminance by itself can make the image dull, so lerp between.
+		// Lerp value of 2/3 from PumboAutoHDR (MaxG3D) produces reasonable results.
+		const float FilmLevel = lerp(
+			max3(FilmNits.r, FilmNits.g, FilmNits.b), // maxRGB
+			mul((float3x3)WorkingColorSpace.ToXYZ, FilmNits).y, // luminance
+			2. / 3.);
+		const float3 FilmChromaticity = (FilmLevel > 0.) ? (FilmNits / FilmLevel) : 1.;
+
+		// The remap is achromatic, so only the tone scales apply; the full transforms reduce to them there.
+		const float NeutralLevel = ComputeFilmicHDRLuminance(FilmLevel, PeakLuminance);
+		const float3 HuePreserved = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmChromaticity ) ) * NeutralLevel;
+
+		// An individual channel can exceed the display peak.
+		// Rescale the pixel instead of clipping per channel, which would skew hue.
+		// Compute the peak in the limiting space to match display capability.
+		const float3 LimitingRgb = mul( GetLimitingXYZToRgb(), mul( GetColorSpace(OutputGamut).RGBtoXYZ, HuePreserved ) );
+		const float PeakChannel = max3(LimitingRgb.r, LimitingRgb.g, LimitingRgb.b);
+		OutputGamutColor = HuePreserved;
+		if (OutputMaxLuminance < PeakChannel)
+		{
+			OutputGamutColor *= OutputMaxLuminance / PeakChannel;
+		}
+	}
 
 	BRANCH
 	if (bOutputDeviceIsHDR)
