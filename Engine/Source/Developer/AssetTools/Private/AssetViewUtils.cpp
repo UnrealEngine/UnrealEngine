@@ -1154,7 +1154,7 @@ TSharedPtr<IPlugin> AssetViewUtils::GetPluginForFolder(const FStringView InPath)
 
 	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
 	{
-		if (Plugin->IsEnabled() && Plugin->CanContainContent())
+		if (Plugin->IsEnabled() && (Plugin->CanContainContent() || Plugin->CanContainVerse()))
 		{
 			return Plugin;
 		}

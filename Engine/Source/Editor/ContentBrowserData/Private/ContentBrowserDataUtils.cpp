@@ -147,7 +147,7 @@ bool ContentBrowserDataUtils::PathPassesAttributeFilter(const FStringView InPath
 					{
 						if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(RootName))
 						{
-							if (Plugin->IsEnabled() && Plugin->CanContainContent())
+							if (Plugin->IsEnabled() && (Plugin->CanContainContent() || Plugin->CanContainVerse()))
 							{
 								if (!bIncludePlugins)
 								{
