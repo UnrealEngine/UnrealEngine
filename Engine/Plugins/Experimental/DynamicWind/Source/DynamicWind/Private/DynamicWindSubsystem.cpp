@@ -14,6 +14,9 @@
 
 namespace
 {
+	constexpr float DefaultForceTurbulence = 1.0f;
+	constexpr float MaxForceTurbulence = 100.0f;
+
 	TAutoConsoleVariable<bool> CVarDynamicWindEnable(
 		TEXT("DynamicWind.Enable"),
 		true,
@@ -293,11 +296,40 @@ void UDynamicWindSubsystem::PushForcesToProvider()
 	for (TSparseArray<FForceSlot>::TConstIterator It(Forces); It; ++It)
 	{
 		const FDynamicWindForceParameters& Src = It->Data;
+		if (Src.Strength <= 0.0f || (Src.Type == EDynamicWindForceType::Shockwave && Src.StartTime < 0.0f))
+		{
+			continue;
+		}
+
 		FDynamicWindForce& Dst = Snapshot.AddDefaulted_GetRef();
 		Dst.Origin       = FVector3f(Src.Origin);
 		Dst.Strength     = Src.Strength;
 		Dst.Radius       = Src.Radius;
-		Dst.FalloffPower = Src.FalloffPower;
+		Dst.StartTime    = Src.StartTime;
+		Dst.ExpansionSpeed = Src.ExpansionSpeed;
+		Dst.ShellWidth = Src.ExpansionSpeed * FMath::Max(Src.ShellDuration, 0.0f);
+		Dst.HalfHeight = (Src.Type == EDynamicWindForceType::Shockwave || Src.Basis == EDynamicWindForceBasis::Cone)
+			? 0.0f
+			: FMath::Max(Src.HalfHeight, 0.0f);
+		SetForceFalloffAndLobe(Dst, FMath::Clamp(Src.FalloffPower, 0.0f, 4.0f), FMath::Clamp(Src.SuctionStrength, 0.0f, 4.0f));
+		const float TurbulenceScale = FMath::IsFinite(Src.TurbulenceScale)
+			? FMath::Clamp(Src.TurbulenceScale, 0.0f, MaxForceTurbulence)
+			: DefaultForceTurbulence;
+		const float TurbulenceRate = FMath::IsFinite(Src.TurbulenceRate)
+			? FMath::Clamp(Src.TurbulenceRate, 0.0f, MaxForceTurbulence)
+			: DefaultForceTurbulence;
+		SetForceTurbulence(Dst, TurbulenceScale, TurbulenceRate);
+		Dst.LobeDirection = FVector3f(Src.LobeDirection.GetSafeNormal());
+
+		SetForceBasis(Dst, uint32(Src.Basis));
+
+		Dst.LobeAmount = (Src.Basis == EDynamicWindForceBasis::Radial)
+			? FMath::Clamp(Src.LobeAmount, 0.0f, 1.0f)
+			: FMath::Max(Src.SwirlCoreRadius, 1.0f);
+		if (Src.Basis == EDynamicWindForceBasis::Cone)
+		{
+			Dst.LobeAmount = FMath::DegreesToRadians(FMath::Clamp(Src.ConeAngleDegrees, 1.0f, 89.0f));
+		}
 	}
 
 	ENQUEUE_RENDER_COMMAND(DynamicWindUpdateForces)(

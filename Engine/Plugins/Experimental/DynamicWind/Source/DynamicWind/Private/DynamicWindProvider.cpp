@@ -1872,7 +1872,8 @@ FDynamicWindResolvedBonePhysics DynamicWindResolveBonePhysics(
 	if (bUseModalFrequency)
 	{
 		const float Calibration = FMath::Max(CVarDynamicWindModalFrequencyCalibration.GetValueOnAnyThread(), 0.0f);
-		const float PhysicalFrequencyHz = FMath::Max(ModalFrequencyHz * Calibration, 1.0e-4f);
+		const float ModalFrequencyScale = FMath::Max(Params.ModalFrequencyScale, 0.0f);
+		const float PhysicalFrequencyHz = FMath::Max(ModalFrequencyHz * Calibration * ModalFrequencyScale, 1.0e-4f);
 		const float RemappedFrequencyHz = bIsTrunkBone
 			? PhysicalFrequencyHz
 			: DynamicWindCompressModalFrequency(PhysicalFrequencyHz);
@@ -2672,10 +2673,11 @@ class FDynamicWindChunkCullCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceHierarchyParameters, InstanceHierarchyParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullSpheres)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumes)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumeEnds)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, ChunkWorkQueue)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, ChunkIndirectArgs)
-		SHADER_PARAMETER(uint32, NumCullSpheres)
+		SHADER_PARAMETER(uint32, NumCullVolumes)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ExternalPackedOccupancy)
 		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalLevelInfo, [DynamicWindMaxExternalLevelInfo])
 		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
@@ -2710,12 +2712,13 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, AssetIndexByPrimitive)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullSpheres)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumes)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumeEnds)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ChunkWorkQueueSRV)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindVisibleInstance>, OutVisibleInstances)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DispatchCounters)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER(uint32, NumCullSpheres)
+		SHADER_PARAMETER(uint32, NumCullVolumes)
 		SHADER_PARAMETER(uint32, AssetIndexByPrimitiveSize)
 		SHADER_PARAMETER(uint32, MaxVisibleInstances)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ExternalPackedOccupancy)
@@ -2798,7 +2801,8 @@ class FDynamicWindReconcileCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindTrackSlot>, TrackSlots)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindHashEntry>, HashTable)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, SlotBitmap)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullSpheres)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumes)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumeEnds)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindForce>, Forces)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindPushCapsule>, PushCapsules)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindForce>, PerSlotForces)
@@ -2808,7 +2812,7 @@ class FDynamicWindReconcileCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, CurrentFrame)
 		SHADER_PARAMETER(uint32, MaxVisibleInstances)
 		SHADER_PARAMETER(uint32, NumForces)
-		SHADER_PARAMETER(uint32, NumCullSpheres)
+		SHADER_PARAMETER(uint32, NumCullVolumes)
 		SHADER_PARAMETER(uint32, MaxPerSlotForces)
 		SHADER_PARAMETER(uint32, MaxPerSlotCapsules)
 		SHADER_PARAMETER(uint32, AssetIndexByPrimitiveSize)
@@ -3172,25 +3176,45 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	// STAGE 6 — CPU data prep
 	// ============================================================
 
-	// Cull spheres: force volumes appended first, then push-capsule bounding spheres.
 	// Reconcile relies on this ordering (Forces in [0..NumForces), capsules after).
-	const uint32 NumCullSpheres = uint32(Forces.Num() + PushCapsules.Num());
+	const uint32 NumCullVolumes = uint32(Forces.Num() + PushCapsules.Num());
 
-	TArrayView<FVector4f> CullSpheres = GraphBuilder.AllocPODArrayView<FVector4f>(FMath::Max(NumCullSpheres, 1u));
+	TArrayView<FVector4f> CullVolumes = GraphBuilder.AllocPODArrayView<FVector4f>(FMath::Max(NumCullVolumes, 1u));
+	TArrayView<FVector4f> CullVolumeEnds = GraphBuilder.AllocPODArrayView<FVector4f>(FMath::Max(NumCullVolumes, 1u));
 	{
-		CullSpheres[0] = FVector4f::Zero();
+		CullVolumes[0] = FVector4f::Zero();
+		CullVolumeEnds[0] = FVector4f(0.0f, 0.0f, 0.0f, -1.0f);
 
 		uint32 WriteIdx = 0;
 		for (const FDynamicWindForce& Force : Forces)
 		{
-			CullSpheres[WriteIdx++] = FVector4f(Force.Origin.X, Force.Origin.Y, Force.Origin.Z, Force.Radius);
+			const uint32 ForceBasis = Force.PackedFlags & DYNAMIC_WIND_FORCE_BASIS_MASK;
+			const float LobeAmount = (ForceBasis == DYNAMIC_WIND_FORCE_BASIS_RADIAL)
+				? FMath::Clamp(Force.LobeAmount, 0.0f, 1.0f)
+				: 0.0f;
+			float CullRadius = Force.Radius * FMath::Sqrt(1.0f + LobeAmount * LobeAmount);
+			float ConeCosHalfAngle = -1.0f;
+			FVector3f CullStart = Force.Origin
+				+ Force.LobeDirection * (Force.Radius * LobeAmount);
+			FVector3f CullEnd = CullStart
+				+ Force.LobeDirection * Force.HalfHeight;
+
+			if (ForceBasis == DYNAMIC_WIND_FORCE_BASIS_CONE)
+			{
+				const float HalfAngleRadians = FMath::Clamp(Force.LobeAmount, 0.0f, UE_HALF_PI);
+				CullRadius = Force.Radius;
+				CullStart  = Force.Origin;
+				CullEnd    = Force.Origin + Force.LobeDirection * Force.Radius;
+				ConeCosHalfAngle = FMath::Cos(HalfAngleRadians);
+			}
+			CullVolumes[WriteIdx] = FVector4f(CullStart.X, CullStart.Y, CullStart.Z, CullRadius);
+			CullVolumeEnds[WriteIdx++] = FVector4f(CullEnd.X, CullEnd.Y, CullEnd.Z, ConeCosHalfAngle);
 		}
 
 		for (const FDynamicWindPushCapsule& Capsule : PushCapsules)
 		{
-			const FVector3f Mid(0.5f * (Capsule.A.X + Capsule.B.X), 0.5f * (Capsule.A.Y + Capsule.B.Y), 0.5f * (Capsule.A.Z + Capsule.B.Z));
-			const float HalfLength = 0.5f * FVector3f::Distance(Capsule.A, Capsule.B);
-			CullSpheres[WriteIdx++] = FVector4f(Mid.X, Mid.Y, Mid.Z, HalfLength + Capsule.Radius);
+			CullVolumes[WriteIdx] = FVector4f(Capsule.A.X, Capsule.A.Y, Capsule.A.Z, Capsule.Radius);
+			CullVolumeEnds[WriteIdx++] = FVector4f(Capsule.B.X, Capsule.B.Y, Capsule.B.Z, -1.0f);
 		}
 	}
 
@@ -3333,7 +3357,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	const uint32 NumGroups = uint32(DispatchGroups.Num());
 	const bool bExternalVolumeCull = bHasExternalOccupancy && ExternalVolumes.Num() > 0;
-	const bool bRunCullAndReconcile = (NumPrimitives > 0 && (NumCullSpheres > 0 || bExternalVolumeCull));
+	const bool bRunCullAndReconcile = (NumPrimitives > 0 && (NumCullVolumes > 0 || bExternalVolumeCull));
 	const bool bRunCardinalPipeline = (NumGroups > 0);
 	const uint32 bCardinalCull = (bRunCardinalPipeline && Context.BatchAnimSlotUsageSRV) ? 1u : 0u;
 
@@ -3600,9 +3624,13 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			? SceneRenderer->GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>()
 			: nullptr;
 		
-		FRDGBufferRef CullSpheresRDG = CreateStructuredBuffer(GraphBuilder,
-			TEXT("DynamicWind.CullSpheres"),
-			MakeConstArrayView(CullSpheres),
+		FRDGBufferRef CullVolumesRDG = CreateStructuredBuffer(GraphBuilder,
+			TEXT("DynamicWind.CullVolumes"),
+			MakeConstArrayView(CullVolumes),
+			ERDGInitialDataFlags::NoCopy);
+		FRDGBufferRef CullVolumeEndsRDG = CreateStructuredBuffer(GraphBuilder,
+			TEXT("DynamicWind.CullVolumeEnds"),
+			MakeConstArrayView(CullVolumeEnds),
 			ERDGInitialDataFlags::NoCopy);
 
 		if (SceneCullingRenderer && SceneCullingRenderer->IsEnabled())
@@ -3624,10 +3652,11 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				FDynamicWindChunkCullCS::FParameters* ChunkPassParameters = GraphBuilder.AllocParameters<FDynamicWindChunkCullCS::FParameters>();
 				ChunkPassParameters->InstanceHierarchyParameters = InstanceHierarchyParameters;
 				ChunkPassParameters->GPUScene          = Scene.GPUScene.GetShaderParameters(GraphBuilder);
-				ChunkPassParameters->CullSpheres       = GraphBuilder.CreateSRV(CullSpheresRDG);
+				ChunkPassParameters->CullVolumes       = GraphBuilder.CreateSRV(CullVolumesRDG);
+				ChunkPassParameters->CullVolumeEnds   = GraphBuilder.CreateSRV(CullVolumeEndsRDG);
 				ChunkPassParameters->ChunkWorkQueue    = GraphBuilder.CreateUAV(ChunkWorkQueueRDG);
 				ChunkPassParameters->ChunkIndirectArgs = GraphBuilder.CreateUAV(ChunkIndirectArgsRDG, PF_R32_UINT);
-				ChunkPassParameters->NumCullSpheres    = NumCullSpheres;
+				ChunkPassParameters->NumCullVolumes    = NumCullVolumes;
 				ChunkPassParameters->ExternalPackedOccupancy = GraphBuilder.CreateSRV(ExternalOccupancyRDG);
 				SetDynamicWindExternalOccupancyParameters(
 					*ChunkPassParameters,
@@ -3651,12 +3680,13 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			InstancePassParameters->Scene                     = SceneRenderer->GetSceneUniforms().GetBuffer(GraphBuilder);
 			InstancePassParameters->AssetIndexByPrimitive     = GraphBuilder.CreateSRV(AssetIndexByPrimitiveRDG);
 			InstancePassParameters->AssetIndexByPrimitiveSize = AssetIndexByPrimitiveSize;
-			InstancePassParameters->CullSpheres               = GraphBuilder.CreateSRV(CullSpheresRDG);
+			InstancePassParameters->CullVolumes               = GraphBuilder.CreateSRV(CullVolumesRDG);
+			InstancePassParameters->CullVolumeEnds           = GraphBuilder.CreateSRV(CullVolumeEndsRDG);
 			InstancePassParameters->ChunkWorkQueueSRV         = GraphBuilder.CreateSRV(ChunkWorkQueueRDG);
 			InstancePassParameters->OutVisibleInstances       = GraphBuilder.CreateUAV(VisibleInstancesRDG);
 			InstancePassParameters->DispatchCounters          = DispatchCountersUAV;
 			InstancePassParameters->IndirectArgs              = ChunkIndirectArgsRDG;
-			InstancePassParameters->NumCullSpheres            = NumCullSpheres;
+			InstancePassParameters->NumCullVolumes            = NumCullVolumes;
 			InstancePassParameters->MaxVisibleInstances       = MaxVisibleInstances;
 			InstancePassParameters->ExternalPackedOccupancy = GraphBuilder.CreateSRV(ExternalOccupancyRDG);
 			SetDynamicWindExternalOccupancyParameters(
@@ -3693,13 +3723,14 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		ReconcilePassParameters->SlotBitmap           = GraphBuilder.CreateUAV(SlotBitmapRDG);
 		ReconcilePassParameters->CurrentFrame         = uint32(CurrentFrame);
 		ReconcilePassParameters->MaxVisibleInstances  = MaxVisibleInstances;
-		ReconcilePassParameters->CullSpheres          = GraphBuilder.CreateSRV(CullSpheresRDG);
+		ReconcilePassParameters->CullVolumes          = GraphBuilder.CreateSRV(CullVolumesRDG);
+		ReconcilePassParameters->CullVolumeEnds      = GraphBuilder.CreateSRV(CullVolumeEndsRDG);
 		ReconcilePassParameters->Forces               = GraphBuilder.CreateSRV(ForceBufferRDG);
 		ReconcilePassParameters->PushCapsules         = GraphBuilder.CreateSRV(PushCapsuleBufferRDG);
 		ReconcilePassParameters->PerSlotForces        = GraphBuilder.CreateUAV(PerSlotForcesRDG);
 		ReconcilePassParameters->PerSlotPushCapsules  = GraphBuilder.CreateUAV(PerSlotPushCapsulesRDG);
 		ReconcilePassParameters->NumForces            = uint32(Forces.Num());
-		ReconcilePassParameters->NumCullSpheres       = NumCullSpheres;
+		ReconcilePassParameters->NumCullVolumes       = NumCullVolumes;
 		ReconcilePassParameters->MaxPerSlotForces     = MaxPerSlotForcesTotal;
 		ReconcilePassParameters->MaxPerSlotCapsules   = MaxPerSlotCapsulesTotal;
 

@@ -288,6 +288,7 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	// Scales taper on the same curve as the values they scale, so a group can bias one end of the chain.
 	const float BaseFrequencyScale = (Overrides && Overrides->bOverrideBaseFrequencyScale) ? Overrides->BaseFrequencyScale : 1.0f;
 	const float TipFrequencyScale = (Overrides && Overrides->bOverrideTipFrequencyScale) ? Overrides->TipFrequencyScale : 1.0f;
+	const float ModalFrequencyScale = (Overrides && Overrides->bOverrideModalFrequencyScale) ? Overrides->ModalFrequencyScale : 1.0f;
 	const float BaseSettlingTimeScale = (Overrides && Overrides->bOverrideBaseSettlingTimeScale) ? Overrides->BaseSettlingTimeScale : 1.0f;
 	const float TipSettlingTimeScale  = (Overrides && Overrides->bOverrideTipSettlingTimeScale)  ? Overrides->TipSettlingTimeScale  : 1.0f;
 	const float BaseMaxBend      = (Overrides && Overrides->bOverrideBaseMaxBendAngle) ? FMath::DegreesToRadians(Overrides->BaseMaxBendAngle) : DefaultBaseMaxBend;
@@ -298,6 +299,7 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 
 	Out.Frequency = FMath::Lerp(DefaultBaseFrequency, DefaultTipFrequency, CurveT)
 		* FMath::Lerp(BaseFrequencyScale, TipFrequencyScale, CurveT);
+	Out.ModalFrequencyScale = ModalFrequencyScale;
 	Out.SettlingTime = FMath::Lerp(DefaultBaseSettlingTime, DefaultTipSettlingTime, CurveT)
 					 * FMath::Lerp(BaseSettlingTimeScale,  TipSettlingTimeScale,  CurveT);
 	Out.MaxBend      = FMath::Lerp(BaseMaxBend,             TipMaxBend,             CurveT);

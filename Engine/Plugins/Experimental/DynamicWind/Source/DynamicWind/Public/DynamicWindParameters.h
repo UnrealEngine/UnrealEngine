@@ -118,30 +118,92 @@ struct FDynamicWindSimulationVolumeHandle
 	}
 };
 
+UENUM(BlueprintType)
+enum class EDynamicWindForceType : uint8
+{
+	Steady UMETA(DisplayName = "Steady"),
+	Shockwave UMETA(DisplayName = "Shockwave")
+};
+
+UENUM(BlueprintType)
+enum class EDynamicWindForceBasis : uint8
+{
+	Radial UMETA(DisplayName = "Radial"),
+	Directional UMETA(DisplayName = "Directional"),
+	Swirl UMETA(DisplayName = "Swirl"),
+	Cone UMETA(DisplayName = "Cone")
+};
+
 USTRUCT(BlueprintType)
 struct FDynamicWindForceParameters
 {
 	GENERATED_BODY()
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce")
+	EDynamicWindForceType Type = EDynamicWindForceType::Steady;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce")
+	EDynamicWindForceBasis Basis = EDynamicWindForceBasis::Radial;
+
 	/** World-space origin of the force in centimeters. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Force")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce")
 	FVector Origin = FVector::ZeroVector;
 
 	/** Pressure at the force origin in pascals (Pa). Multiplied by per-bone DragArea (m^2)
 	 *  during evaluation to produce force in N. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Force", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "0.0"))
 	float Strength = 1.0f;
 
 	/** Spherical radius of the force volume in centimeters. Bones farther than Radius from
 	 *  Origin receive no force. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Force", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "0.0"))
 	float Radius = 500.0f;
 
-	/** Exponent applied to the radial falloff. 1.0 = linear from full at center to zero at
-	 *  Radius; 2.0 = quadratic (default, smooth interior with sharp edge); higher concentrates
-	 *  effect near the center. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Force", meta = (ClampMin = "0.0"))
+	/** Exponent applied to the radial falloff. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "0.0"))
 	float FalloffPower = 2.0f;
+
+	/** World time at which the expanding shockwave begins. Negative means a steady force. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce")
+	float StartTime = -1.0f;
+
+	/** Shockwave expansion speed in centimeters per second. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "0.0"))
+	float ExpansionSpeed = 0.0f;
+
+	/** Per-component shell duration in seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "0.0", EditCondition = "Type == EDynamicWindForceType::Shockwave", EditConditionHides))
+	float ShellDuration = 0.12f;
+
+	/** Multiplier for the negative Friedlander pressure lobe. 1 = physical amplitude. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "0.0", ClampMax = "4.0", EditCondition = "Type == EDynamicWindForceType::Shockwave", EditConditionHides))
+	float SuctionStrength = 1.0f;
+
+	/** Unit direction of the force axis in world space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce")
+	FVector LobeDirection = FVector::ForwardVector;
+
+	/** 0 = spherical wave, 1 = strongest directional warp. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "Basis == EDynamicWindForceBasis::Radial", EditConditionHides))
+	float LobeAmount = 0.0f;
+
+	/** Extends the volume forward along the force axis. Zero produces a sphere. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "0.0", EditCondition = "Type != EDynamicWindForceType::Shockwave && Basis != EDynamicWindForceBasis::Cone", EditConditionHides))
+	float HalfHeight = 0.0f;
+
+	/** Swirl core radius in centimeters. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "1.0", EditCondition = "Basis == EDynamicWindForceBasis::Swirl", EditConditionHides))
+	float SwirlCoreRadius = 100.0f;
+
+	/** Cone half-angle in degrees. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = (ClampMin = "1.0", ClampMax = "89.0", EditCondition = "Basis == EDynamicWindForceBasis::Cone", EditConditionHides))
+	float ConeAngleDegrees = 30.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = ())
+	float TurbulenceScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce", meta = ())
+	float TurbulenceRate = 1.0f;
 };
 
 USTRUCT(BlueprintType)

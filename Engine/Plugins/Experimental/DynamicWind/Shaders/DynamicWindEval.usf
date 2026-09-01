@@ -106,12 +106,12 @@ uint   TrackHeaderBaseIndex;
 
 // 0 = fully coherent; higher = shorter spatial coherence length. Units: cycles per meter.
 #define DYNAMIC_WIND_TURBULENCE_SPATIAL_WAVENUMBER 1.0f
-#define DYNAMIC_WIND_TURB_LOW_RATE       0.04f
-#define DYNAMIC_WIND_TURB_MID_RATE       0.1f
-#define DYNAMIC_WIND_TURB_HIGH_RATE      0.3f
+#define DYNAMIC_WIND_TURB_LOW_RATE       0.08f
+#define DYNAMIC_WIND_TURB_MID_RATE       0.2f
+#define DYNAMIC_WIND_TURB_HIGH_RATE      0.6f
 #define DYNAMIC_WIND_TURB_MID_AMP        0.7f
 #define DYNAMIC_WIND_TURB_HIGH_AMP       0.4f
-#define DYNAMIC_WIND_TURB_AMP_OVERALL    0.4f
+#define DYNAMIC_WIND_TURB_AMP_OVERALL    0.23f
 
 // GustEnvelope: slow weather pulse multiplier on wind speed.
 // Envelope = lerp(FLOOR, CEILING, 0.5 + 0.5 * WindWave(Time * RATE)), so the
@@ -127,14 +127,14 @@ uint   TrackHeaderBaseIndex;
 //   _CEILING  = wind multiplier at peak gust.
 #define DYNAMIC_WIND_ENV_RATE            0.02f
 #define DYNAMIC_WIND_ENV_FLOOR           0.5f
-#define DYNAMIC_WIND_ENV_CEILING         1.6f
+#define DYNAMIC_WIND_ENV_CEILING         1.5f
 
 // ReynoldsTurb: per-bone additive XY jitter from the noise texture.
 //   _SPATIAL_SCALE = 1/world-cm; larger = bones meters apart sample differently
 //   _TIME_RATE     = texture drift rate (along wind direction)
 //   _AMP           = ±this × BaseWindSpeed of XY jitter per axis
 #define DYNAMIC_WIND_REYNOLDS_SPATIAL_SCALE  0.001f
-#define DYNAMIC_WIND_REYNOLDS_TIME_RATE      0.05f
+#define DYNAMIC_WIND_REYNOLDS_TIME_RATE      0.25f
 #define DYNAMIC_WIND_REYNOLDS_AMP            0.2f
 
 // Mode-H flutter attenuation for trunk bones at LOW wind.
@@ -205,6 +205,14 @@ float WindFlow(const float RandomValue, const float Distance = 0.0f, const float
 float WindWave(float T)
 {
 	return cos(PI * T) * cos(3.0f * PI * T) * cos(5.0f * PI * T) * cos(7.0f * PI * T);
+}
+
+float WindTurbulenceWave(float T)
+{
+	return (cos(PI * T)
+		+ 0.5f  * cos(3.0f * PI * T)
+		+ 0.25f * cos(5.0f * PI * T)
+		+ 0.125f * cos(7.0f * PI * T)) * (1.0f / 1.875f);
 }
 
 float RampStrength(float X)
@@ -615,7 +623,9 @@ FWindTorque ComputeWindFieldTorque(
 	float3 WindVelInput,
 	float3 BoneVel,
 	float  PhaseSeed,
-	float  SpatialClumpPhase)
+	float  SpatialClumpPhase,
+	float  TurbulenceScale,
+	float  TurbulenceRate)
 {
 	const float DragArea         = BoneData.DragArea;
 	const float DragCoeff        = GetBoneDragCoeff(BoneData);
@@ -637,17 +647,20 @@ FWindTorque ComputeWindFieldTorque(
 
 	const float BoneSeed = distance(BoneData.BindPosePosition, float3(0.0f, 0.0f, 0.0f)) * 0.01f * DYNAMIC_WIND_TURBULENCE_SPATIAL_WAVENUMBER;
 	const float Seed     = PhaseSeed + BoneSeed;
-	const float Octave1  = WindWave(Time * DYNAMIC_WIND_TURB_LOW_RATE  + Seed * 0.5f);
-	const float Octave2  = WindWave(Time * DYNAMIC_WIND_TURB_MID_RATE  + Seed * 1.3f) * DYNAMIC_WIND_TURB_MID_AMP;
-	const float Octave3  = WindWave(Time * DYNAMIC_WIND_TURB_HIGH_RATE + Seed * 2.7f) * DYNAMIC_WIND_TURB_HIGH_AMP;
+	const float TurbTime = Time * TurbulenceRate;
+	const float Octave1  = WindTurbulenceWave(TurbTime * DYNAMIC_WIND_TURB_LOW_RATE  + Seed * 0.5f);
+	const float Octave2  = WindTurbulenceWave(TurbTime * DYNAMIC_WIND_TURB_MID_RATE  + Seed * 1.3f) * DYNAMIC_WIND_TURB_MID_AMP  * TurbulenceScale;
+	const float Octave3  = WindTurbulenceWave(TurbTime * DYNAMIC_WIND_TURB_HIGH_RATE + Seed * 2.7f) * DYNAMIC_WIND_TURB_HIGH_AMP * TurbulenceScale;
 	const float SpeedTurbulence = (Octave1 + Octave2 + Octave3) * DYNAMIC_WIND_TURB_AMP_OVERALL;
-	const float EnvT01      = 0.5f + 0.5f * WindWave(Time * DYNAMIC_WIND_ENV_RATE + PhaseSeed * 0.13f);
+	const float EnvT01      = 0.5f + 0.5f * WindTurbulenceWave(Time * DYNAMIC_WIND_ENV_RATE + PhaseSeed * 0.13f);
 	const float GustEnvelope = lerp(DYNAMIC_WIND_ENV_FLOOR, DYNAMIC_WIND_ENV_CEILING, EnvT01);
 	const float2 ClumpTexOffset = float2(SpatialClumpPhase, frac(SpatialClumpPhase * 7.0f));
-	const float2 TexCoord = BoneData.BindPosePosition.xy * DYNAMIC_WIND_REYNOLDS_SPATIAL_SCALE + BaseWindDir.xy * (Time * DYNAMIC_WIND_REYNOLDS_TIME_RATE + PhaseSeed * 0.05f) + ClumpTexOffset;
+	const float2 TexCoord = BoneData.BindPosePosition.xy * DYNAMIC_WIND_REYNOLDS_SPATIAL_SCALE + BaseWindDir.xy * (TurbTime * DYNAMIC_WIND_REYNOLDS_TIME_RATE + PhaseSeed * 0.05f) + ClumpTexOffset;
 	const float TurbR = WindTexture.SampleLevel(WindSampler, TexCoord, 0).r * 2.0f - 1.0f;
 	const float TurbG = WindTexture.SampleLevel(WindSampler, TexCoord + 0.13f, 0).g * 2.0f - 1.0f;
-	const float3 ReynoldsTurb = float3(TurbR, TurbG, 0) * (BaseWindSpeed * DYNAMIC_WIND_REYNOLDS_AMP * GustEnvelope);
+	const float3 RawTurb = float3(TurbR, TurbG, 0.0f);
+	const float3 CrossTurb = RawTurb - BaseWindDir * dot(RawTurb, BaseWindDir);
+	const float3 ReynoldsTurb = CrossTurb * (BaseWindSpeed * DYNAMIC_WIND_REYNOLDS_AMP * TurbulenceScale * GustEnvelope);
 
 	const float3 BaseWind = BaseWindDir * (BaseWindSpeed * (1.0f + SpeedTurbulence) * GustEnvelope);
 	const float3 WindVel  = BaseWind + ReynoldsTurb;
@@ -747,7 +760,7 @@ void AddExternalVolumeTorque(
 		BoneData, Aero, BoneForwardCurrent,
 		BoneGlobalPos, ParentGlobalPos,
 		BoneGlobalRot, SkeletonBoneIndex,
-		VolumeVelocity, BoneVel, 0.0f, SpatialClumpPhase);
+		VolumeVelocity, BoneVel, 0.0f, SpatialClumpPhase, 1.0f, 1.0f);
 
 	DragTorque         += T.Drag;
 	ShedAmpAccum       += T.ShedAmp;
@@ -771,6 +784,7 @@ FWindTorque AccumulateExternalTorque(
 	uint   PushCapsuleCount,
 	uint   SkeletonBoneIndex,
 	uint   DirectionalityIndex,
+	float  TurbulencePhaseSeed,
 	float  SpatialClumpPhase,
 	bool   bIsCardinalTrack,
 	float4 InstanceToWorld0,
@@ -834,12 +848,12 @@ FWindTorque AccumulateExternalTorque(
 			-SinY * WindDirection.x + CosY * WindDirection.y,
 			WindDirection.z);
 		const float3 GlobalWindVel = GlobalWindDir_Local * WindSpeed;
-		const float GlobalSeed = float(DirectionalityIndex) * 7.391f;
+		const float GlobalSeed = TurbulencePhaseSeed;
 		const FWindTorque T = ComputeWindFieldTorque(
 			BoneData, Aero, BoneForwardCurrent,
 			BoneGlobalPos, ParentGlobalPos,
 			BoneGlobalRot, SkeletonBoneIndex,
-			GlobalWindVel, BoneVel, GlobalSeed, SpatialClumpPhase);
+			GlobalWindVel, BoneVel, GlobalSeed, SpatialClumpPhase, 1.0f, 1.0f);
 
 		DragTorque    += T.Drag;
 		ShedAmpAccum  += T.ShedAmp;
@@ -854,37 +868,132 @@ FWindTorque AccumulateExternalTorque(
 		const float3 RotatedCoP = QuatRotateVector(BoneGlobalRot, GetBoneCenterOfPressureOffset(BoneData));
 		const float3 ForcePoint = BoneGlobalPos + RotatedCoP;
 
-		const float3 Delta = ForcePoint - Force.Origin;
-		const float Dist = length(Delta);
-		if (Dist <= 0.0f || Dist >= Force.Radius)
+		const uint ForceBasis = GetForceBasis(Force);
+		const bool bDirectional = ForceBasis == DYNAMIC_WIND_FORCE_BASIS_DIRECTIONAL;
+		const float3 Delta = bDirectional ? float3(0.0f, 0.0f, 0.0f) : ForcePoint - Force.Origin;
+		const float AxialDistance = bDirectional ? 0.0f : clamp(dot(Delta, Force.LobeDirection), 0.0f, Force.HalfHeight);
+		const float3 CapsuleDelta = Delta - Force.LobeDirection * AxialDistance;
+		const float DistSq = dot(CapsuleDelta, CapsuleDelta);
+		const float MaxExtent = Force.Radius * ((ForceBasis == DYNAMIC_WIND_FORCE_BASIS_RADIAL)
+			? (1.0f + Force.LobeAmount)
+			: 1.0f);
+		if (!bDirectional && (DistSq <= 1e-8f || DistSq >= MaxExtent * MaxExtent))
 		{
 			continue;
 		}
 
-		// Treat each force as a localized wind field. Effective wind speed at the bone is
-		// derived from the force's pressure (Pa = 0.5 * rho * v^2) attenuated by radial
-		// falloff. Direction is radially outward from the force origin so the field pushes
-		// foliage away from the impulse. Same turbulence/shedding/envelope physics as global wind.
-		const float NormDist = Dist / Force.Radius;
-		const float Falloff = pow(saturate(1.0f - NormDist), Force.FalloffPower);
-		const float3 PushDir = Delta / Dist;
+		const float Dist = bDirectional ? 0.0f : sqrt(DistSq);
+		const float3 RadialDir = bDirectional ? Force.LobeDirection : CapsuleDelta / Dist;
+		float  DirectionalExtent = Force.Radius;
+		float  LobeScale         = 1.0f;
+		float  LobeWeight        = 1.0f;
+		float  BasisWeight       = 1.0f;
+		float3 PushDir           = RadialDir;
+
+		BRANCH
+		if (ForceBasis == DYNAMIC_WIND_FORCE_BASIS_RADIAL && Force.LobeAmount > 0.0f)
+		{
+			const float LobeCosine = dot(RadialDir, Force.LobeDirection);
+			LobeScale         = 1.0f + Force.LobeAmount * LobeCosine;
+			DirectionalExtent = Force.Radius * max(LobeScale, 1e-3f);
+			LobeWeight        = lerp(1.0f, saturate(0.5f + 0.5f * LobeCosine), Force.LobeAmount);
+
+			const float DirectionalPushBias = 0.35f;
+			PushDir = normalize(lerp(RadialDir, Force.LobeDirection, Force.LobeAmount * DirectionalPushBias));
+		}
+
+		if (ForceBasis == DYNAMIC_WIND_FORCE_BASIS_DIRECTIONAL)
+		{
+			PushDir = Force.LobeDirection;
+		}
+		else if (ForceBasis == DYNAMIC_WIND_FORCE_BASIS_SWIRL)
+		{
+			const float3 Perpendicular = CapsuleDelta - Force.LobeDirection * dot(CapsuleDelta, Force.LobeDirection);
+			const float PerpendicularSq = dot(Perpendicular, Perpendicular);
+			if (PerpendicularSq <= 1e-6f)
+			{
+				continue;
+			}
+
+			const float PerpendicularRadius = sqrt(PerpendicularSq);
+			const float CoreRadius = max(Force.LobeAmount, 1.0f);
+			BasisWeight = (PerpendicularRadius < CoreRadius)
+				? (PerpendicularRadius / CoreRadius)
+				: (CoreRadius / PerpendicularRadius);
+			PushDir = normalize(cross(Force.LobeDirection, Perpendicular));
+		}
+		else if (ForceBasis == DYNAMIC_WIND_FORCE_BASIS_CONE)
+		{
+			const float ConeCosine = dot(RadialDir, Force.LobeDirection);
+			const float CosOuter = cos(Force.LobeAmount);
+			const float CosInner = cos(Force.LobeAmount * 0.75f);
+			BasisWeight = smoothstep(CosOuter, CosInner, ConeCosine);
+			PushDir = Force.LobeDirection;
+		}
+
+		if ((!bDirectional && Dist >= DirectionalExtent) || BasisWeight <= 0.0f)
+		{
+			continue;
+		}
+
+		float ShellWeight = 1.0f;
+
+		BRANCH
+		if (Force.StartTime >= 0.0f && Force.ExpansionSpeed > 0.0f)
+		{
+			const float ElapsedTime = Time - Force.StartTime;
+
+			float ProfilePosition;
+			if (bDirectional)
+			{
+				const float ShellDuration = Force.ShellWidth / Force.ExpansionSpeed;
+				ProfilePosition = saturate(ElapsedTime / max(ShellDuration, 1e-4f));
+			}
+			else
+			{
+				const float ShellRadius = max(Force.ExpansionSpeed * LobeScale * ElapsedTime, 0.0f);
+				const float ShellFrontDistance = ShellRadius - Dist;
+				if (ShellFrontDistance < 0.0f)
+				{
+					continue;
+				}
+				ProfilePosition = saturate(ShellFrontDistance / max(Force.ShellWidth, 1.0f));
+			}
+
+			const float ProfileTail = 1.0f - ProfilePosition;
+			const float Friedlander = (1.0f - 4.0f * ProfilePosition) * ProfileTail * ProfileTail * ProfileTail;
+			ShellWeight = Friedlander * ((Friedlander < 0.0f) ? GetForceSuctionStrength(Force) : 1.0f);
+
+			if (ElapsedTime < 0.0f || abs(ShellWeight) <= 1e-5f)
+			{
+				continue;
+			}
+		}
+
+		const float NormDist = bDirectional ? 0.0f : Dist / DirectionalExtent;
+		const float FalloffPower = GetForceFalloffPower(Force);
+		const float Falloff = (bDirectional || FalloffPower <= 0.0f)
+			? 1.0f
+			: pow(saturate(1.0f - NormDist), FalloffPower);
 
 		// Apply Falloff to pressure (Pa), then convert to wind speed. Force.Strength is
 		// authored as peak dynamic pressure at the origin; this preserves the linear pressure
 		// falloff the FalloffPower curve implies. Applying Falloff after the sqrt would give
 		// effective force ~Falloff², making FalloffPower=1 act like a quadratic curve.
 		const float AirDensity = 1.225f;
-		const float PressureAtBone = Force.Strength * Falloff;
-		const float WindSpeedFromForce = sqrt(max(2.0f * PressureAtBone / AirDensity, 0.0f));
-		const float3 ForceWindVel = PushDir * WindSpeedFromForce;
+		const float SignedPressure = Force.Strength * Falloff * LobeWeight * BasisWeight * ShellWeight;
+		const float WindSpeedFromForce = sqrt(max(2.0f * abs(SignedPressure) / AirDensity, 0.0f));
+		const float3 ForceWindVel = PushDir * (WindSpeedFromForce * ((SignedPressure < 0.0f) ? -1.0f : 1.0f));
 
-		const float ForceSeed = 0;
+		const float ForceTurbulenceScale = GetForceTurbulenceScale(Force);
+		const float ForceTurbulenceRate  = GetForceTurbulenceRate(Force);
+		const float ForceSeed = TurbulencePhaseSeed;
 
 		const FWindTorque T = ComputeWindFieldTorque(
 			BoneData, Aero, BoneForwardCurrent,
 			BoneGlobalPos, ParentGlobalPos,
 			BoneGlobalRot, SkeletonBoneIndex,
-			ForceWindVel, BoneVel, ForceSeed, SpatialClumpPhase);
+			ForceWindVel, BoneVel, ForceSeed, SpatialClumpPhase, ForceTurbulenceScale, ForceTurbulenceRate);
 
 		DragTorque    += T.Drag;
 		ShedAmpAccum  += T.ShedAmp;
@@ -1074,6 +1183,7 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		const FQuat BoneGlobalRot = bUseBindPoseLevers ? QuatIdentity() : UnpackUnitQuat(PrevWorld.PackedPrevGlobalRot);
 
 		const float SpatialClumpPhase = ComputeSpatialClumpPhase(BoneData.BindPosePosition);
+
 #if DYNAMIC_WIND_DIRECTIONAL_TORSION
 		const FDynamicWindBoneDirectionalData DirectionalData = DirectionalBoneDataBuffer.Load<FDynamicWindBoneDirectionalData>(GetDirectionalBoneDataAddress(SkeletonData.BoneDataOffset, BoneIndex));
 		const FDynamicWindBoneAero Aero = DecodeBoneAero(DirectionalData);
@@ -1089,7 +1199,9 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 			BoneVelocity,
 			GetIntegrateForceOffset(Header), GetIntegrateForceCount(Header),
 			GetIntegratePushCapsuleOffset(Header), GetIntegratePushCapsuleCount(Header),
-			BoneIndex, Header.DirectionalityIndex, SpatialClumpPhase,
+			BoneIndex, Header.DirectionalityIndex,
+			frac(float(SkeletonDataIndex) * 12.9898f + float(Header.DirectionalityIndex) * 78.233f),
+			SpatialClumpPhase,
 			bIsCardinal,
 			Header.InstanceToWorld0, Header.InstanceToWorld1, Header.InstanceToWorld2);
 

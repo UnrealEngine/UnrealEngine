@@ -54,7 +54,7 @@ float3 EvaluateForceField(float3 WorldPosition)
 		if (Distance > 1e-3f && Distance < Force.Radius)
 		{
 			const float Normalized = saturate(1.0f - Distance / max(Force.Radius, 1e-3f));
-			const float PressureAtNode = Force.Strength * pow(Normalized, max(Force.FalloffPower, 0.0f));
+			const float PressureAtNode = Force.Strength * pow(Normalized, max(GetForceFalloffPower(Force), 0.0f));
 			const float SpeedFromForce = sqrt(max(2.0f * PressureAtNode / AirDensity, 0.0f));
 			Accumulated += (Delta / Distance) * SpeedFromForce;
 		}

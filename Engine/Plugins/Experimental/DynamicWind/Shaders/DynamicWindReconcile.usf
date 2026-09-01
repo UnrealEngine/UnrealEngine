@@ -16,7 +16,8 @@ StructuredBuffer<FDynamicWindVisibleInstance>	VisibleInstances;
 StructuredBuffer<uint>							AssetIndexByPrimitive;
 StructuredBuffer<FDynamicWindAssetInfo>			AssetInfos;
 StructuredBuffer<uint>							BoneBlockOffsetMap;
-StructuredBuffer<float4>						CullSpheres;
+StructuredBuffer<float4>						CullVolumes;
+StructuredBuffer<float4>						CullVolumeEnds;
 RWStructuredBuffer<FDynamicWindTrackSlot>		TrackSlots;
 RWStructuredBuffer<FDynamicWindHashEntry>		HashTable;
 RWStructuredBuffer<uint>						SlotBitmap;
@@ -30,7 +31,7 @@ RWBuffer<uint>									PerAssetDemand;
 uint CurrentFrame;
 uint MaxVisibleInstances;
 uint NumForces;
-uint NumCullSpheres;
+uint NumCullVolumes;
 uint MaxPerSlotForces;
 uint MaxPerSlotCapsules;
 uint AssetIndexByPrimitiveSize;
@@ -144,7 +145,7 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 			uint Matches[DYNAMIC_WIND_MAX_RANGE_COUNT + 1];
 			for (uint F = 0u; F < NumForces && ForceCount <= DYNAMIC_WIND_MAX_RANGE_COUNT; ++F)
 			{
-				if (DynamicWindInstanceOverlapsSphere(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, CullSpheres[F]))
+				if (DynamicWindInstanceOverlapsCapsule(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, CullVolumes[F], CullVolumeEnds[F]))
 				{
 					if (ForceCount < DYNAMIC_WIND_MAX_RANGE_COUNT)
 					{
@@ -175,6 +176,18 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 						const FDFVector3 OriginDF = DFPromote(SrcForce.Origin);
 						SrcForce.Origin = DFFastMultiplyAffineDemote(OriginDF, InstanceData.WorldToLocal);
 						SrcForce.Radius = SrcForce.Radius * InvUniformScale;
+						SrcForce.ExpansionSpeed = SrcForce.ExpansionSpeed * InvUniformScale;
+						SrcForce.ShellWidth = SrcForce.ShellWidth * InvUniformScale;
+						SrcForce.HalfHeight = SrcForce.HalfHeight * InvUniformScale;
+						if (GetForceBasis(SrcForce) == DYNAMIC_WIND_FORCE_BASIS_SWIRL)
+						{
+							SrcForce.LobeAmount = SrcForce.LobeAmount * InvUniformScale;
+						}
+						const float3 LocalLobeDirection = DFMultiplyVector(SrcForce.LobeDirection, InstanceData.WorldToLocal);
+						const float  LobeLenSq = dot(LocalLobeDirection, LocalLobeDirection);
+						SrcForce.LobeDirection = (LobeLenSq > 1e-6f)
+							? LocalLobeDirection * rsqrt(LobeLenSq)
+							: float3(1.0f, 0.0f, 0.0f);
 
 						PerSlotForces[ForceOffset + i] = SrcForce;
 					}
@@ -182,14 +195,14 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 		}
 
-		// Per-slot capsule range: same pattern as forces; capsules occupy CullSpheres[NumForces..NumCullSpheres).
+		// Per-slot capsule range: same pattern as forces; capsules occupy CullVolumes[NumForces..NumCullVolumes).
 		uint CapsuleCount  = 0u;
 		uint CapsuleOffset = 0u;
 		{
 			uint Matches[DYNAMIC_WIND_MAX_RANGE_COUNT + 1];
-			for (uint C = NumForces; C < NumCullSpheres && CapsuleCount <= DYNAMIC_WIND_MAX_RANGE_COUNT; ++C)
+			for (uint C = NumForces; C < NumCullVolumes && CapsuleCount <= DYNAMIC_WIND_MAX_RANGE_COUNT; ++C)
 			{
-				if (DynamicWindInstanceOverlapsSphere(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, CullSpheres[C]))
+				if (DynamicWindInstanceOverlapsCapsule(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, CullVolumes[C], CullVolumeEnds[C]))
 				{
 					if (CapsuleCount < DYNAMIC_WIND_MAX_RANGE_COUNT)
 					{

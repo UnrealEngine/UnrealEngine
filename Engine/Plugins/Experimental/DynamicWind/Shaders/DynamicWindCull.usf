@@ -15,7 +15,8 @@
 #include "/Plugin/DynamicWind/DynamicWindOccupancyCommon.ush"
 
 StructuredBuffer<uint>                              AssetIndexByPrimitive;  // uint16 AssetIndex (or 0xFFFF) packed 2 per uint32
-StructuredBuffer<float4>                            CullSpheres;
+StructuredBuffer<float4>                            CullVolumes;
+StructuredBuffer<float4>                            CullVolumeEnds;
 RWStructuredBuffer<FDynamicWindVisibleInstance>     OutVisibleInstances;
 RWBuffer<uint>                                      DispatchCounters;  // see DYNAMIC_WIND_COUNTER_* slots
 RWStructuredBuffer<uint>                            ChunkWorkQueue;
@@ -32,7 +33,7 @@ uint4    ExternalVolumeRefineInfo[DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES]; // x = per
 uint     ExternalVolumeMaxBlocksToWalk;  // per-level block budget; exceeding it keeps the test conservative
 #endif
 
-uint NumCullSpheres;
+uint NumCullVolumes;
 uint AssetIndexByPrimitiveSize;    // entries in AssetIndexByPrimitive (uint16 slots); bounds-check before reading
 uint MaxVisibleInstances;
 
@@ -86,14 +87,31 @@ void ChunkCullMain(uint ChunkId : SV_DispatchThreadID)
 	}
 #endif
 
-	for (uint SphereIndex = 0; SphereIndex < NumCullSpheres; ++SphereIndex)
+	for (uint VolumeIndex = 0; VolumeIndex < NumCullVolumes; ++VolumeIndex)
 	{
-		const float4 Sphere = CullSpheres[SphereIndex];
-		if (distance(ChunkCenterWS, Sphere.xyz) <= ChunkRadius + Sphere.w)
+		const float4 Volume = CullVolumes[VolumeIndex];
+		const float4 End = CullVolumeEnds[VolumeIndex];
+		const bool bCone = End.w >= 0.0f;
+		if ((bCone
+				? dot(ChunkCenterWS - Volume.xyz, ChunkCenterWS - Volume.xyz)
+				: DynamicWindPointSegmentDistSq(ChunkCenterWS, Volume.xyz, End.xyz)) > (ChunkRadius + Volume.w) * (ChunkRadius + Volume.w))
 		{
-			bOverlapsAny = true;
-			break;
+			continue;
 		}
+
+		if (bCone)
+		{
+			const float3 ConeAxis = End.xyz - Volume.xyz;
+			const float ConeLengthSq = dot(ConeAxis, ConeAxis);
+			if (ConeLengthSq > 1e-8f
+				&& DynamicWindConeRejects(ChunkCenterWS, ChunkRadius, Volume.xyz, ConeAxis * rsqrt(ConeLengthSq), sqrt(ConeLengthSq), End.w))
+			{
+				continue;
+			}
+		}
+
+		bOverlapsAny = true;
+		break;
 	}
 
 	if (!bOverlapsAny)
@@ -203,10 +221,11 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 	}
 #endif
 
-	for (uint SphereIndex = 0; SphereIndex < NumCullSpheres; ++SphereIndex)
+	for (uint VolumeIndex = 0; VolumeIndex < NumCullVolumes; ++VolumeIndex)
 	{
-		const float4 Sphere = CullSpheres[SphereIndex];
-		if (DynamicWindInstanceOverlapsSphere(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, Sphere))
+		const float4 Volume = CullVolumes[VolumeIndex];
+		const float4 End = CullVolumeEnds[VolumeIndex];
+		if (DynamicWindInstanceOverlapsCapsule(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, Volume, End))
 		{
 			bHit = true;
 			break;

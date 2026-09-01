@@ -41,6 +41,12 @@
 #define DYNAMIC_WIND_MAX_RANGE_OFFSET 0xFFFu
 #define DYNAMIC_WIND_MAX_RANGE_COUNT  0xFu
 
+#define DYNAMIC_WIND_FORCE_BASIS_RADIAL      0u
+#define DYNAMIC_WIND_FORCE_BASIS_DIRECTIONAL 1u
+#define DYNAMIC_WIND_FORCE_BASIS_SWIRL       2u
+#define DYNAMIC_WIND_FORCE_BASIS_CONE        3u
+#define DYNAMIC_WIND_FORCE_BASIS_MASK        0x3u
+
 // Upper bound on per-asset MaxActiveInstances. HashCapacity = RoundUpToPowerOfTwo(N * 2)
 // is packed into the high 16 bits of FDynamicWindAssetInfo::PackedMaxActiveAndHashCap;
 // 16384 is the largest N whose HashCapacity (32768) still fits in 16 bits.
@@ -119,9 +125,15 @@ struct FDynamicWindForce
 	float3 Origin;
 	float  Strength;
 	float  Radius;
-	float  FalloffPower;
-	float  _Pad0;
-	float  _Pad1;
+	float  ShellWidth;
+	float  StartTime;
+	float  ExpansionSpeed;
+	float3 LobeDirection;
+	float  LobeAmount;
+	float  HalfHeight;
+	uint   PackedFlags;
+	uint   PackedFalloffAndLobe;
+	uint   PackedTurbulence;
 };
 
 struct FDynamicWindPushCapsule
@@ -360,6 +372,11 @@ inline void SetIntegrateFadeAlpha(FDynamicWindIntegrateTrackHeader& H, float V) 
 inline void SetBoneParentIndex(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~0xFFFFu) | (V & 0xFFFFu); }
 inline void SetBoneIsTrunkBone(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(1u << 16)) | ((V & 1u) << 16); }
 inline void SetBoneSimulationGroupIndex(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(0x7Fu << 17)) | ((V & 0x7Fu) << 17); }
+inline void SetForceBasis(FDynamicWindForce& F, uint32 V) { F.PackedFlags = (F.PackedFlags & ~DYNAMIC_WIND_FORCE_BASIS_MASK) | (V & DYNAMIC_WIND_FORCE_BASIS_MASK); }
+inline void SetForceFalloffAndLobe(FDynamicWindForce& F, float FalloffPower, float SuctionStrength) { F.PackedFalloffAndLobe = FFloat16(FalloffPower).Encoded | (uint32(FFloat16(SuctionStrength).Encoded) << 16); }
+inline void SetForceTurbulence(FDynamicWindForce& F, float TurbulenceScale, float TurbulenceRate) { F.PackedTurbulence = FFloat16(TurbulenceScale).Encoded | (uint32(FFloat16(TurbulenceRate).Encoded) << 16); }
+
+
 inline void SetBoneUseHardBendClamp    (FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(1u    << 24)) | ((V & 1u)    << 24); }
 
 inline void SetBoneSimulationGroupIndex(FDynamicWindBoneData& B, int32 SignedIndex)
@@ -457,6 +474,12 @@ void SetLeafIsNewlyActivatedInPlace(inout FDynamicWindLeafTrackHeader H,      ui
 void SetLeafWritePreviousInPlace   (inout FDynamicWindLeafTrackHeader H,      uint V) { H.PackedFlags = (H.PackedFlags & ~(1u << 2)) | ((V & 1u) << 2); }
 void SetIntegrateIsCardinalInPlace       (inout FDynamicWindIntegrateTrackHeader H, uint V) { H.PackedFlags = (H.PackedFlags & ~1u)        | (V & 1u); }
 void SetIntegrateIsNewlyActivatedInPlace (inout FDynamicWindIntegrateTrackHeader H, uint V) { H.PackedFlags = (H.PackedFlags & ~(1u << 1)) | ((V & 1u) << 1); }
+
+uint GetForceBasis(FDynamicWindForce F) { return F.PackedFlags & DYNAMIC_WIND_FORCE_BASIS_MASK; }
+float GetForceFalloffPower(FDynamicWindForce F) { return f16tof32(F.PackedFalloffAndLobe & 0xFFFFu); }
+float GetForceSuctionStrength(FDynamicWindForce F) { return f16tof32(F.PackedFalloffAndLobe >> 16); }
+float GetForceTurbulenceScale(FDynamicWindForce F) { return f16tof32(F.PackedTurbulence & 0xFFFFu); }
+float GetForceTurbulenceRate(FDynamicWindForce F) { return f16tof32(F.PackedTurbulence >> 16); }
 
 uint GetBoneParentIndex(FDynamicWindBoneData B) { return B.PackedParentAndFlags & 0xFFFFu; }
 uint GetBoneIsTrunkBone(FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 16) & 1u; }

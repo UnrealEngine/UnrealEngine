@@ -366,6 +366,13 @@ struct FDynamicWindSimulationGroupData
 	float TipFrequencyScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideModalFrequencyScale = false;
+
+	/** Scales the baked modal frequency before branch compression and modal clamping. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideModalFrequencyScale", ClampMin="0.1", ClampMax="10.0"))
+	float ModalFrequencyScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideFlutterFrequencyScale = false;
 
 	/** Scales the vortex-shedding flutter frequency for this group, as a multiple of each bone's natural frequency. */
@@ -443,6 +450,7 @@ struct FDynamicWindSimulationGroupData
 struct FDynamicWindBonePhysicsParameters
 {
 	float Frequency = 2.0f;
+	float ModalFrequencyScale = 1.0f;
 	float SettlingTime = 1.0f;
 	float MaxBend = 0.4f;
 	float LengthFrequencyVariation = 0.0f;
