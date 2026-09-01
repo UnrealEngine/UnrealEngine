@@ -284,6 +284,28 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	void SetDeprecationMessageOnFunction(FText Message);
+	/**
+	 * Sets the category the graph's function is grouped under in the My Blueprint panel.
+	 * An empty category resets the function to the default category.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	void SetFunctionCategory(FText Category);
+	/**
+	 * Sets the description shown as the tooltip for the graph's function and its call nodes
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	void SetFunctionTooltip(FText Tooltip);
+	/**
+	 * Sets the additional search terms that match the graph's function in the node palette
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	void SetFunctionKeywords(FText Keywords);
+	/**
+	 * Sets the title the graph's function displays when drawn as a compact node.
+	 * An empty title makes call nodes draw in the regular, non-compact style.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	void SetFunctionCompactNodeTitle(FText CompactNodeTitle);
 
 	/** Returns whether the graph's function has the FUNC_BlueprintPure flag */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
@@ -328,6 +350,22 @@ public:
 	/** Returns whether the graph's function has private access */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	bool IsFunctionPrivate() const;
+
+	/** Returns the category the graph's function is grouped under in the My Blueprint panel */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	FText GetFunctionCategory() const;
+
+	/** Returns the description shown as the tooltip for the graph's function */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	FText GetFunctionTooltip() const;
+
+	/** Returns the additional search terms that match the graph's function in the node palette */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	FText GetFunctionKeywords() const;
+
+	/** Returns the title the graph's function displays when drawn as a compact node, empty if it draws normally */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	FText GetFunctionCompactNodeTitle() const;
 
 	/**
 	 * Creates a UK2Node_CallFunction in the current graph invoking the function specified by FunctionPath

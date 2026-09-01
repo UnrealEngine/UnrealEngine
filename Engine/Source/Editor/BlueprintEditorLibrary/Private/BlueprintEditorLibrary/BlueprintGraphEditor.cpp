@@ -781,6 +781,100 @@ void UBlueprintGraphEditor::SetDeprecationMessageOnFunction(FText Message)
 	}
 }
 
+void UBlueprintGraphEditor::SetFunctionCategory(FText Category)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	FBlueprintEditorUtils::SetBlueprintFunctionOrMacroCategory(Graph, FText::TrimPrecedingAndTrailing(Category));
+}
+
+void UBlueprintGraphEditor::SetFunctionTooltip(FText Tooltip)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		EntryNode->Modify();
+		EntryNode->MetaData.ToolTip = Tooltip;
+		if (UFunction* Function = GetSkeletonFunction())
+		{
+			Function->Modify();
+			if (Tooltip.IsEmpty())
+			{
+				Function->RemoveMetaData(FBlueprintMetadata::MD_Tooltip);
+			}
+			else
+			{
+				Function->SetMetaData(FBlueprintMetadata::MD_Tooltip, *Tooltip.ToString());
+			}
+		}
+	}
+}
+
+void UBlueprintGraphEditor::SetFunctionKeywords(FText Keywords)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		const FText TrimmedKeywords = FText::TrimPrecedingAndTrailing(Keywords);
+		EntryNode->Modify();
+		EntryNode->MetaData.Keywords = TrimmedKeywords;
+		if (UFunction* Function = GetSkeletonFunction())
+		{
+			Function->Modify();
+			if (TrimmedKeywords.IsEmpty())
+			{
+				Function->RemoveMetaData(FBlueprintMetadata::MD_FunctionKeywords);
+			}
+			else
+			{
+				Function->SetMetaData(FBlueprintMetadata::MD_FunctionKeywords, *TrimmedKeywords.ToString());
+			}
+		}
+	}
+}
+
+void UBlueprintGraphEditor::SetFunctionCompactNodeTitle(FText CompactNodeTitle)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		const FText TrimmedTitle = FText::TrimPrecedingAndTrailing(CompactNodeTitle);
+		EntryNode->Modify();
+		EntryNode->MetaData.CompactNodeTitle = TrimmedTitle;
+		if (UFunction* Function = GetSkeletonFunction())
+		{
+			Function->Modify();
+			if (TrimmedTitle.IsEmpty())
+			{
+				// An empty MD_CompactNodeTitle still draws call nodes compact, so the key has to go.
+				Function->RemoveMetaData(FBlueprintMetadata::MD_CompactNodeTitle);
+			}
+			else
+			{
+				Function->SetMetaData(FBlueprintMetadata::MD_CompactNodeTitle, *TrimmedTitle.ToString());
+			}
+		}
+	}
+}
+
 bool UBlueprintGraphEditor::IsPureFunction() const
 {
 	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
@@ -844,6 +938,37 @@ bool UBlueprintGraphEditor::IsFunctionProtected() const
 bool UBlueprintGraphEditor::IsFunctionPublic() const
 {
 	return !IsFunctionPrivate() && !IsFunctionProtected();
+}
+
+FText UBlueprintGraphEditor::GetFunctionCategory() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (!EntryNode)
+	{
+		return FText::GetEmpty();
+	}
+
+	// Report the implicit default as no category, so callers can distinguish an explicit override.
+	const FText& Category = EntryNode->MetaData.Category;
+	return Category.EqualTo(UEdGraphSchema_K2::VR_DefaultCategory) ? FText::GetEmpty() : Category;
+}
+
+FText UBlueprintGraphEditor::GetFunctionTooltip() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.ToolTip : FText::GetEmpty();
+}
+
+FText UBlueprintGraphEditor::GetFunctionKeywords() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.Keywords : FText::GetEmpty();
+}
+
+FText UBlueprintGraphEditor::GetFunctionCompactNodeTitle() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.CompactNodeTitle : FText::GetEmpty();
 }
 
 
