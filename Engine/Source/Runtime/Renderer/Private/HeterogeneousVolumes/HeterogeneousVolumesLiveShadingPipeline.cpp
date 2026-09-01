@@ -287,6 +287,8 @@ public:
 		ShadowDepthCubeTexture2Binding.Bind(ParameterMap, TEXT("ShadowDepthCubeTexture2"));
 		ShadowDepthCubeTextureSamplerBinding.Bind(ParameterMap, TEXT("ShadowDepthCubeTextureSampler"));
 		LightingCacheTextureBinding.Bind(ParameterMap, TEXT("LightingCacheTexture"));
+		AmbientOcclusionTextureBinding.Bind(ParameterMap, TEXT("AmbientOcclusionTexture"));
+		ExistenceMaskTextureBinding.Bind(ParameterMap, TEXT("ExistenceMaskTexture"));
 	}
 
 	template<typename TPassParameters>	
@@ -328,6 +330,17 @@ public:
 			TStaticSamplerState<SF_Point>::GetRHI(),
 			PassParameters->LightingCache.LightingCacheTexture->GetRHI()
 		);
+		ShaderBindings.Add(
+			AmbientOcclusionTextureBinding,
+			PassParameters->AmbientOcclusionTexture->GetRHI()
+		);
+		if constexpr (requires { PassParameters->ExistenceMaskTexture; })
+		{
+			ShaderBindings.Add(
+				ExistenceMaskTextureBinding,
+				PassParameters->ExistenceMaskTexture->GetRHI()
+			);
+		}
 	}
 
 	LAYOUT_FIELD(FShaderResourceParameter, SceneDepthTextureBinding);
@@ -339,6 +352,8 @@ public:
 	LAYOUT_FIELD(FShaderResourceParameter, ShadowDepthCubeTexture2Binding);
 	LAYOUT_FIELD(FShaderResourceParameter, ShadowDepthCubeTextureSamplerBinding);
 	LAYOUT_FIELD(FShaderResourceParameter, LightingCacheTextureBinding);
+	LAYOUT_FIELD(FShaderResourceParameter, AmbientOcclusionTextureBinding);
+	LAYOUT_FIELD(FShaderResourceParameter, ExistenceMaskTextureBinding);
 };
 IMPLEMENT_TYPE_LAYOUT(FRenderLightingCacheLooseBindings);
 
@@ -708,7 +723,7 @@ typedef FRenderSingleScatteringWithLiveShadingCS<HeterogeneousVolumes::DirectDis
 IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, FRenderSingleScatteringWithLiveShadingDirectCS, TEXT("/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesLiveShadingPipeline.usf"), TEXT("RenderSingleScatteringWithLiveShadingCS"), SF_Compute);
 //IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, FRenderSingleScatteringWithLiveShadingIndirectCS, TEXT("/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesLiveShadingPipeline.usf"), TEXT("RenderSingleScatteringWithLiveShadingIndirectCS"), SF_Compute);
 
-template<bool bWithLumen, HeterogeneousVolumes::EDispatchMode DispatchMode, typename ComputeShaderType>
+template<HeterogeneousVolumes::EDispatchMode DispatchMode, typename ComputeShaderType>
 void AddComputePass(
 	FRDGBuilder& GraphBuilder,
 	TShaderRef<ComputeShaderType>& ComputeShader,
@@ -747,12 +762,16 @@ void AddComputePass(
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FVirtualShadowMapUniformParameters>(), PassParameters->VirtualShadowMapSamplingParameters.VirtualShadowMap.GetUniformBuffer()->GetRHIRef());
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FAdaptiveVolumetricShadowMaps>(), PassParameters->AVSM.GetUniformBuffer()->GetRHIRef());
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FAdaptiveVolumetricShadowMapUniformBufferParameters>(), PassParameters->AVSM.GetUniformBuffer()->GetRHIRef());
-				if constexpr (bWithLumen)
+				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FLumenTranslucencyLightingUniforms>(), PassParameters->LumenGIVolumeStruct.GetUniformBuffer()->GetRHIRef());
+				if constexpr (requires { PassParameters->FogStruct; })
 				{
 					SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FFogUniformParameters>(), PassParameters->FogStruct.GetUniformBuffer()->GetRHIRef());
-					SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FLumenTranslucencyLightingUniforms>(), PassParameters->LumenGIVolumeStruct.GetUniformBuffer()->GetRHIRef());
+				}
+				if constexpr (requires { PassParameters->BlueNoise; })
+				{
 					SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FBlueNoise>(), PassParameters->BlueNoise.GetUniformBuffer());
 				}
+
 				ComputeShader->ShaderLooseBindings.SetParameters(SingleShaderBindings, PassParameters);
 				ShaderBindings.Finalize(&PassShaders);
 			}
@@ -1036,7 +1055,7 @@ static void RenderLightingCacheWithLiveShading(
 		if (!ComputeShader.IsNull())
 		{
 			FRDGBufferRef IndirectArgsBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, 4);
-			AddComputePass<false, HeterogeneousVolumes::EDispatchMode::DirectDispatch>(
+			AddComputePass<HeterogeneousVolumes::EDispatchMode::DirectDispatch>(
 				GraphBuilder,
 				ComputeShader,
 				PassParameters,
@@ -1481,7 +1500,7 @@ void RenderSingleScatteringWithLiveShading(
 	TShaderRef<FRenderSingleScatteringWithLiveShadingDispatchTypeCS> ComputeShader = Material.GetShader<FRenderSingleScatteringWithLiveShadingDispatchTypeCS>(&FLocalVertexFactory::StaticType, PermutationVector, false);
 	if (!ComputeShader.IsNull())
 	{
-		AddComputePass<true, DispatchMode>(GraphBuilder, ComputeShader, PassParameters, Scene, MaterialRenderProxy, Material, PassName, GroupCount, PassParameters->IndirectArgs, 0);
+		AddComputePass<DispatchMode>(GraphBuilder, ComputeShader, PassParameters, Scene, MaterialRenderProxy, Material, PassName, GroupCount, PassParameters->IndirectArgs, 0);
 	}
 }
 
