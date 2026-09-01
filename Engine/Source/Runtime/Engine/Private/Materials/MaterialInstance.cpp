@@ -2633,7 +2633,8 @@ void UMaterialInstance::UpdateOverridableBaseProperties()
 		}
 		else
 		{
-			ensure(ShadingModels.CountShadingModels() == 1);
+			// When Substrate is enabled, there can be more than one shading model, e.g. Toon tagging Strat and other BSDFs.
+			ensure(ShadingModels.CountShadingModels() == 1 || (Substrate::IsSubstrateEnabled() && ShadingModels.HasShadingModel(MSM_Strata)));
 			BasePropertyOverrides.ShadingModel = ShadingModels.GetFirstShadingModel(); 
 		}
 	}
