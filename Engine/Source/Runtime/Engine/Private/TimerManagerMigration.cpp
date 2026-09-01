@@ -8,6 +8,17 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTimerManagerMigration, Display, All);
 
+/**
+ * Return whether a timer of this status holds a time remaining in ExpireTime rather than an absolute expiry time.
+ *
+ * A timer that is not running is not measured against FTimerManager::InternalTime. Timers travel as a time remaining
+ * because the clocks either side of a migration are unrelated, so these statuses need no conversion in either direction.
+ */
+static bool IsExpireTimeRelative(const ETimerStatus Status)
+{
+	return Status == ETimerStatus::Paused || Status == ETimerStatus::Pending;
+}
+
 FAutoConsoleCommandWithWorld CVarTimerManagerMigrationStats(TEXT("TimerManagerMigration.Stats"), TEXT(""), FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 {
 	if (World)
@@ -101,10 +112,16 @@ bool FTimerManagerMigration::BorrowedPauseTimer(const FTimerHandle LocalHandle)
 	FTimerData* TimerData = TimerManager->FindTimer(LocalHandle);
 	if (ensure(TimerData))
 	{
-		if (TimerData->Status == ETimerStatus::Active)
+		// Mirror PauseTimer: it pauses pending timers as well as active ones, and only converts an absolute
+		// ExpireTime, a pending timer already holding the time remaining that Paused expects.
+		if (TimerData->Status == ETimerStatus::Active || TimerData->Status == ETimerStatus::Pending)
 		{
+			if (!IsExpireTimeRelative(TimerData->Status))
+			{
+				TimerData->ExpireTime -= TimerManager->InternalTime;
+			}
+
 			TimerData->Status = ETimerStatus::Paused;
-			TimerData->ExpireTime -= TimerManager->InternalTime;
 		}
 	}
 
@@ -125,10 +142,18 @@ bool FTimerManagerMigration::BorrowedUnPauseTimer(const FTimerHandle LocalHandle
 	FTimerData* TimerData = TimerManager->FindTimer(LocalHandle);
 	if (ensure(TimerData))
 	{
+		// Mirror UnPauseTimer: it resumes into Pending rather than Active before the manager's first tick of the
+		// frame, and Pending keeps the time remaining that Paused was already holding.
 		if (TimerData->Status == ETimerStatus::Paused)
 		{
-			TimerData->Status = ETimerStatus::Active;
-			TimerData->ExpireTime += TimerManager->InternalTime;
+			const ETimerStatus ResumedStatus = TimerManager->HasBeenTickedThisFrame() ? ETimerStatus::Active : ETimerStatus::Pending;
+
+			if (!IsExpireTimeRelative(ResumedStatus))
+			{
+				TimerData->ExpireTime += TimerManager->InternalTime;
+			}
+
+			TimerData->Status = ResumedStatus;
 		}
 	}
 
@@ -146,8 +171,19 @@ bool FTimerManagerMigration::BorrowedClearTimer(const FTimerHandle LocalHandle)
 		return false;
 	}
 
-	// Don't call DeregisterBorrowedTimer() here because we still need to the internal state in order to 
+	// Don't call DeregisterBorrowedTimer() here because we still need the internal state in order to
 	// serialize and migrate changes back to the owning server!
+	//
+	// Leave the timer in place, in the state InternalClearTimer leaves an owned active one in, so that a cleared
+	// borrowed timer reads through FindTimer the same as a cleared owned one. Nothing reaps it on this server -
+	// a borrowed timer is in none of the manager's containers - and TimerSerialize turns the status into an
+	// invalidated handle so the owning server performs the clear. Use InternalFindTimer so that clearing an
+	// already-cleared borrowed timer stays a no-op instead of tripping the ensure.
+	FTimerData* TimerData = TimerManager->InternalFindTimer(LocalHandle);
+	if (ensure(TimerData))
+	{
+		TimerData->Status = ETimerStatus::ActivePendingRemoval;
+	}
 
 	return true;
 }
@@ -212,10 +248,12 @@ void FTimerManagerMigration::TimerSerialize(FArchive& Ar, UObject* MigrationOwne
 
 		FTimerHandle LocalHandleToUse = bShouldSerializeHandle ? LocalHandle : FTimerHandle();
 
-		// Check that the local handle hasn't been cleared. Calls to ClearTimer() normally invalidate the source timer handle so LocalHandle
-		// would be invalid, but calls to ClearAllTimers() won't invalidate the source timer handle so this additional check is required.
+		// Check that the local handle still refers to a timer. Calls to ClearTimer() normally invalidate the source timer handle
+		// so LocalHandle would be invalid, but calls to ClearAllTimers() won't invalidate it, and neither does a timer expiring
+		// or being cleared while active. FTimerHandle::IsValid only reports whether the handle was ever set, so the lookup is
+		// what establishes that the timer is still there, and only a handle that resolves may go out as a live one.
 		FTimerHandle ValidatedLocalHandle = LocalHandleToUse;
-		if (BorrowedObjectsToClear.Contains(LocalHandle))
+		if (BorrowedObjectsToClear.Contains(LocalHandle) || TimerManager->FindTimer(ValidatedLocalHandle) == nullptr)
 		{
 			ValidatedLocalHandle.Invalidate();
 		}
@@ -234,11 +272,11 @@ void FTimerManagerMigration::TimerSerialize(FArchive& Ar, UObject* MigrationOwne
 			}
 		}
 
-		// If a timer is not valid then it is either uninitialized and never been used or was invalidated. In both cases 
+		// If a timer is not valid then it is either uninitialized and never been used or was invalidated. In both cases
 		// the timer data doesn't need to be serialized because it's not needed by the receiving end.
-		if (ValidatedLocalHandle.IsValid())
+		if (const FTimerData* TimerDataPtr = TimerManager->FindTimer(ValidatedLocalHandle))
 		{
-			FTimerData& TimerData = TimerManager->GetTimer(ValidatedLocalHandle);
+			const FTimerData& TimerData = *TimerDataPtr;
 
 			// Since each server might have a different value for TimerManager->InternalTime we can't just serialize out the
 			// exact value of TimerData.ExpireTime. Instead, we subtract InternalTime where neccessary and just send the time
@@ -247,13 +285,10 @@ void FTimerManagerMigration::TimerSerialize(FArchive& Ar, UObject* MigrationOwne
 			// REMEMBER: The server that owns the timer also owns it's time remaining and will ignore any time remaining values
 			// from returned loaned timers. This means that if a paused timer is loaned out, has X seconds remaining, and is
 			// unpaused on a remote server, it will still have X seconds remaining when returning an unpaused.
-			if (TimerData.Status == ETimerStatus::Paused)
+			SerializedRemoteTimer.TimeRemaining = TimerData.ExpireTime;
+			if (!IsExpireTimeRelative(TimerData.Status))
 			{
-				SerializedRemoteTimer.TimeRemaining = TimerData.ExpireTime;
-			}
-			else
-			{
-				SerializedRemoteTimer.TimeRemaining = TimerData.ExpireTime - TimerManager->InternalTime;
+				SerializedRemoteTimer.TimeRemaining -= TimerManager->InternalTime;
 			}
 
 			SerializedRemoteTimer.TimerData.Status = static_cast<uint8>(TimerData.Status);
@@ -405,9 +440,11 @@ void FTimerManagerMigration::ProcessRemoteTimerHandle_Send_ReturnBorrowed(const 
 
 	AutoRTFM::OnCommit([this, LocalHandle]()
 	{
-		if (ensureMsgf(TimerManager->FindTimer(LocalHandle), TEXT("Cannot find timer handle %ls"), *LocalHandle.ToString()))
+		// A timer cleared earlier in this transaction is ActivePendingRemoval and needs removal.
+		FTimerData* TimerData = TimerManager->InternalFindTimer(LocalHandle);
+		if (ensureMsgf(TimerData, TEXT("Cannot find timer handle %ls"), *LocalHandle.ToString()))
 		{
-			TimerManager->ActiveTimerHeap.Remove(LocalHandle);
+			UnregisterDepartingTimer(LocalHandle, *TimerData);
 			TimerManager->RemoveTimer(LocalHandle);
 		}
 	});
@@ -425,9 +462,11 @@ void FTimerManagerMigration::ProcessRemoteTimerHandle_Send_ReassignOwnership(con
 
 	AutoRTFM::OnCommit([this, LocalHandle]()
 	{
-		if (ensureMsgf(TimerManager->FindTimer(LocalHandle), TEXT("Cannot find timer handle %ls"), *LocalHandle.ToString()))
+		// A timer cleared earlier in this transaction is ActivePendingRemoval and needs removal.
+		FTimerData* TimerData = TimerManager->InternalFindTimer(LocalHandle);
+		if (ensureMsgf(TimerData, TEXT("Cannot find timer handle %ls"), *LocalHandle.ToString()))
 		{
-			TimerManager->ActiveTimerHeap.Remove(LocalHandle);
+			UnregisterDepartingTimer(LocalHandle, *TimerData);
 			TimerManager->RemoveTimer(LocalHandle);
 		}
 	});
@@ -447,9 +486,11 @@ void FTimerManagerMigration::ProcessRemoteTimerHandle_Send_ReassignBorrowed(cons
 
 	AutoRTFM::OnCommit([this, LocalHandle]()
 	{
-		if (ensureMsgf(TimerManager->FindTimer(LocalHandle), TEXT("Cannot find timer handle %ls"), *LocalHandle.ToString()))
+		// A timer cleared earlier in this transaction is ActivePendingRemoval and needs removal.
+		FTimerData* TimerData = TimerManager->InternalFindTimer(LocalHandle);
+		if (ensureMsgf(TimerData, TEXT("Cannot find timer handle %ls"), *LocalHandle.ToString()))
 		{
-			TimerManager->ActiveTimerHeap.Remove(LocalHandle);
+			UnregisterDepartingTimer(LocalHandle, *TimerData);
 			TimerManager->RemoveTimer(LocalHandle);
 		}
 	});
@@ -502,6 +543,14 @@ FTimerHandle FTimerManagerMigration::ProcessRemoteTimerHandle_Recv_ReturnedLoan(
 {
 	ETimerStatus CastRemoteStatus = static_cast<ETimerStatus>(SerializedRemoteTimer.TimerData.Status);
 
+	// Neither handle valid means the sending server had no timer to describe, so there is nothing to reconcile. The
+	// status must not be consulted in that case: TimerSerialize leaves the snapshot zeroed, which reads back as
+	// Pending rather than as an absence.
+	if (!SerializedRemoteTimer.OwnerHandle.IsValid() && !SerializedRemoteTimer.RemoteHandle.IsValid())
+	{
+		return FTimerHandle();
+	}
+
 	// Check for ClearTimer() being called on a loaned valid timer.
 	if (SerializedRemoteTimer.OwnerHandle.IsValid() && !SerializedRemoteTimer.RemoteHandle.IsValid())
 	{
@@ -522,15 +571,24 @@ FTimerHandle FTimerManagerMigration::ProcessRemoteTimerHandle_Recv_ReturnedLoan(
 		AutoRTFM::OnCommit([this, UpdatedLocalHandle, SerializedRemoteTimer, Delegate]()
 		{
 			FTimerData* TimerData = SetupTimerData(UpdatedLocalHandle, SerializedRemoteTimer);
-			if (ensure(TimerData))
+			if (!ensureMsgf(TimerData, TEXT("Recv_ReturnedLoan: reserved timer %ls no longer resolves at commit time."), *UpdatedLocalHandle.ToString()))
 			{
-				TimerData->bRequiresDelegate = true;
-				TimerData->TimerDelegate = Delegate;
+				return;
 			}
 
-			TimerManager->ActiveTimerHeap.HeapPush(UpdatedLocalHandle, FTimerHeapOrder(TimerManager->Timers));
-		
-			UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_ReturnedLoan: Registering new timer %ls with %d status and %f time remaining for remote timer %ls", 
+			TimerData->bRequiresDelegate = true;
+			TimerData->TimerDelegate = Delegate;
+
+			// Mirror AddTimer: a timer with no ObjectToTimers entry is invisible to ClearAllTimersForObject.
+			if (const void* TimerIndicesByObjectKey = TimerData->TimerDelegate.GetBoundObject())
+			{
+				TimerData->TimerIndicesByObjectKey = TimerIndicesByObjectKey;
+				TimerManager->AddObjectToTimers(UpdatedLocalHandle, TimerIndicesByObjectKey);
+			}
+
+			RegisterReceivedTimer(UpdatedLocalHandle, *TimerData);
+
+			UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_ReturnedLoan: Registering new timer %ls with %d status and %f time remaining for remote timer %ls",
 				*UpdatedLocalHandle.ToString(), 
 				SerializedRemoteTimer.TimerData.Status,
 				SerializedRemoteTimer.TimeRemaining,
@@ -550,16 +608,16 @@ FTimerHandle FTimerManagerMigration::ProcessRemoteTimerHandle_Recv_ReturnedLoan(
 			return FTimerHandle();
 		}
 
-		if (TimerData->Status == ETimerStatus::Active)
+		// Hand each status to PauseTimer as it stands. It already handles all three, and its executing branch is the
+		// only thing that clears CurrentlyExecutingTimer for a timer Tick is part way through.
+		//
+		// ActivePendingRemoval is excluded on purpose: PauseTimer would add it to the paused set without taking it
+		// off the active heap, leaving it in both. It is a cleared timer that Tick is about to reap anyway.
+		if (TimerData->Status == ETimerStatus::Active
+			|| TimerData->Status == ETimerStatus::Executing
+			|| TimerData->Status == ETimerStatus::Pending)
 		{
 			UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_ReturnedLoan: Pausing timer %ls", *SerializedRemoteTimer.OwnerHandle.ToString());
-			TimerManager->PauseTimer(SerializedRemoteTimer.OwnerHandle);
-		}
-		else if (TimerData->Status == ETimerStatus::Executing)
-		{
-			UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_ReturnedLoan: Pausing timer %ls", *SerializedRemoteTimer.OwnerHandle.ToString());
-			TimerData->Status = ETimerStatus::Active;
-			TimerManager->ActiveTimerHeap.HeapPush(SerializedRemoteTimer.OwnerHandle, FTimerHeapOrder(TimerManager->Timers));
 			TimerManager->PauseTimer(SerializedRemoteTimer.OwnerHandle);
 		}
 		else
@@ -572,8 +630,8 @@ FTimerHandle FTimerManagerMigration::ProcessRemoteTimerHandle_Recv_ReturnedLoan(
 		return SerializedRemoteTimer.OwnerHandle;
 	}
 
-	// Check for UnPauseTimer() being called on the loaned timer.
-	else if (CastRemoteStatus == ETimerStatus::Active)
+	// Check for UnPauseTimer() being called on the loaned timer. Mimic UnPauseTimer for Pending Timers.
+	else if (CastRemoteStatus == ETimerStatus::Active || CastRemoteStatus == ETimerStatus::Pending)
 	{
 		FTimerData* TimerData = TimerManager->FindTimer(SerializedRemoteTimer.OwnerHandle);
 		if (!ensure(TimerData))
@@ -583,11 +641,15 @@ FTimerHandle FTimerManagerMigration::ProcessRemoteTimerHandle_Recv_ReturnedLoan(
 
 		if (TimerData->Status == ETimerStatus::Paused)
 		{
+			// Resume through UnPauseTimer rather than by copying the status that arrived, because whether the
+			// timer belongs in the active heap or the pending set is a question about this server's own tick.
 			UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_ReturnedLoan: Resuming timer %ls", *SerializedRemoteTimer.OwnerHandle.ToString());
 			TimerManager->UnPauseTimer(SerializedRemoteTimer.OwnerHandle);
 		}
-
-		UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_ReturnedLoan: No state change to active timer %ls", *SerializedRemoteTimer.OwnerHandle.ToString());
+		else
+		{
+			UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_ReturnedLoan: No state change to running timer %ls", *SerializedRemoteTimer.OwnerHandle.ToString());
+		}
 
 		return SerializedRemoteTimer.OwnerHandle;
 	}
@@ -620,26 +682,28 @@ FTimerHandle FTimerManagerMigration::ProcessRemoteTimerHandle_Recv_AssignedOwner
 	AutoRTFM::OnCommit([this, UpdatedLocalHandle, SerializedRemoteTimer, Delegate]()
 	{
 		FTimerData* TimerData = SetupTimerData(UpdatedLocalHandle, SerializedRemoteTimer);
-		if (ensure(TimerData))
+		if (!ensureMsgf(TimerData, TEXT("Recv_AssignedOwnership: reserved timer %ls no longer resolves at commit time."), *UpdatedLocalHandle.ToString()))
 		{
-			TimerData->bRequiresDelegate = true;
-			TimerData->TimerDelegate = Delegate;
+			return;
 		}
 
-		TimerManager->ActiveTimerHeap.HeapPush(UpdatedLocalHandle, FTimerHeapOrder(TimerManager->Timers));
+		TimerData->bRequiresDelegate = true;
+		TimerData->TimerDelegate = Delegate;
 
-		UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_AssignedOwnership: Registering owned timer %ls with %d status and %f time remaining for remote timer %ls", 
-				*UpdatedLocalHandle.ToString(), 
+		// Mirror AddTimer: a timer with no ObjectToTimers entry is invisible to ClearAllTimersForObject.
+		if (const void* TimerIndicesByObjectKey = TimerData->TimerDelegate.GetBoundObject())
+		{
+			TimerData->TimerIndicesByObjectKey = TimerIndicesByObjectKey;
+			TimerManager->AddObjectToTimers(UpdatedLocalHandle, TimerIndicesByObjectKey);
+		}
+
+		RegisterReceivedTimer(UpdatedLocalHandle, *TimerData);
+
+		UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_AssignedOwnership: Registering owned timer %ls with %d status and %f time remaining for remote timer %ls",
+				*UpdatedLocalHandle.ToString(),
 				SerializedRemoteTimer.TimerData.Status,
 				SerializedRemoteTimer.TimeRemaining,
 				*SerializedRemoteTimer.RemoteHandle.ToString());
-
-		if (static_cast<ETimerStatus>(SerializedRemoteTimer.TimerData.Status) == ETimerStatus::Paused)
-		{
-			UE_LOGF(LogTimerManagerMigration, Log, "ProcessRemoteTimerHandle_Recv_AssignedOwnership: Paused new registered owned timer %ls.", *UpdatedLocalHandle.ToString());
-			TimerData->Status = ETimerStatus::Active;
-			TimerManager->PauseTimer(UpdatedLocalHandle);
-		}
 	});
 #endif
 
@@ -726,16 +790,88 @@ FTimerData* FTimerManagerMigration::SetupTimerData(const FTimerHandle Handle, co
 		TimerData->bLoop = RemoteTimer.TimerData.bLoop;
 		TimerData->bMaxOncePerFrame = RemoteTimer.TimerData.bMaxOncePerFrame;
 		
-		if (TimerData->Status == ETimerStatus::Paused)
+		// Executing describes a Tick in progress on the sending server. Nothing is executing here, and an Executing
+		// status with no matching CurrentlyExecutingTimer is a state the timer manager asserts on.
+		if (TimerData->Status == ETimerStatus::Executing)
 		{
-			TimerData->ExpireTime = RemoteTimer.TimeRemaining;
+			TimerData->Status = ETimerStatus::Active;
 		}
-		else
+
+		TimerData->ExpireTime = RemoteTimer.TimeRemaining;
+		if (!IsExpireTimeRelative(TimerData->Status))
 		{
-			TimerData->ExpireTime = TimerManager->InternalTime + RemoteTimer.TimeRemaining;
+			TimerData->ExpireTime += TimerManager->InternalTime;
 		}
 	}
 	return TimerData;
+}
+
+void FTimerManagerMigration::RegisterReceivedTimer(const FTimerHandle LocalHandle, FTimerData& TimerData)
+{
+	switch (TimerData.Status)
+	{
+		case ETimerStatus::Paused:
+			TimerManager->PausedTimerSet.Add(LocalHandle);
+			break;
+
+		case ETimerStatus::Pending:
+			TimerManager->PendingTimerSet.Add(LocalHandle);
+			break;
+
+		case ETimerStatus::Active:
+		case ETimerStatus::ActivePendingRemoval:
+			// ActivePendingRemoval belongs on the heap like an active timer: it is a timer cleared before it
+			// migrated, and the push is what leaves the clear here for Tick to act on.
+			TimerManager->ActiveTimerHeap.HeapPush(LocalHandle, FTimerHeapOrder(TimerManager->Timers));
+			break;
+
+		default:
+			// Executing is normalized away by SetupTimerData, and ReservedForTransaction is a slot reservation that
+			// should never reach the wire.
+			ensureMsgf(false, TEXT("Received timer %ls with a status that cannot be registered (%d)"),
+					*LocalHandle.ToString(),
+					static_cast<uint8>(TimerData.Status));
+			break;
+	}
+}
+
+void FTimerManagerMigration::UnregisterDepartingTimer(const FTimerHandle LocalHandle, const FTimerData& TimerData)
+{
+	switch (TimerData.Status)
+	{
+		case ETimerStatus::Active:
+		case ETimerStatus::ActivePendingRemoval:
+		{
+			// Remove through the heap API. TArray::Remove preserves array order, not heap order.
+			const int32 HeapIndex = TimerManager->ActiveTimerHeap.Find(LocalHandle);
+			if (HeapIndex != INDEX_NONE)
+			{
+				TimerManager->ActiveTimerHeap.HeapRemoveAt(HeapIndex, FTimerHeapOrder(TimerManager->Timers), EAllowShrinking::No);
+			}
+			break;
+		}
+
+		case ETimerStatus::Paused:
+			TimerManager->PausedTimerSet.Remove(LocalHandle);
+			break;
+
+		case ETimerStatus::Pending:
+			TimerManager->PendingTimerSet.Remove(LocalHandle);
+			break;
+
+		case ETimerStatus::Executing:
+			// Tick is part way through this timer and still holds its handle, so leaving it set would point the next
+			// lookup at whatever reuses the slot. Only this timer's own execution may be cancelled: a borrowed timer
+			// can carry an Executing status while a different timer is the one actually running.
+			if (TimerManager->CurrentlyExecutingTimer == LocalHandle)
+			{
+				TimerManager->CurrentlyExecutingTimer.Invalidate();
+			}
+			break;
+
+		default:
+			break;
+	}
 }
 
 FTimerHandle FTimerManagerMigration::CreateTempValidHandle(FTimerHandle LocalTimerHandle)

@@ -526,6 +526,11 @@ protected:
 	}
 	ENGINE_API FTimerData* FindTimer( FTimerHandle const& InHandle );
 
+	/**
+	 * Find a timer regardless of its current Status (e.g. includes those ActivePendingRemoval). Callers should prefer FindTimer unless manipulating internals.
+	 */
+	ENGINE_API FTimerData* InternalFindTimer( FTimerHandle const& InHandle );
+
 private:
 
 	ENGINE_API void InternalSetTimer( FTimerHandle& InOutHandle, FTimerUnifiedDelegate&& InDelegate, float InRate, bool bInLoop, float InFirstDelay );

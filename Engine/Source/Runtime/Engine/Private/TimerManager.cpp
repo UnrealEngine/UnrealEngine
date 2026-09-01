@@ -566,7 +566,7 @@ FTimerData& FTimerManager::GetTimer(FTimerHandle const& InHandle)
 	return Timer;
 }
 
-FTimerData* FTimerManager::FindTimer(FTimerHandle const& InHandle)
+FTimerData* FTimerManager::InternalFindTimer(FTimerHandle const& InHandle)
 {
 	// not currently threadsafe
 	check(IsInGameThread());
@@ -584,12 +584,26 @@ FTimerData* FTimerManager::FindTimer(FTimerHandle const& InHandle)
 
 	FTimerData& Timer = Timers[Index];
 
-	if (Timer.Handle != InHandle || Timer.Status == ETimerStatus::ActivePendingRemoval)
+	if (Timer.Handle != InHandle)
 	{
 		return nullptr;
 	}
 
 	return &Timer;
+}
+
+FTimerData* FTimerManager::FindTimer(FTimerHandle const& InHandle)
+{
+	FTimerData* Timer = InternalFindTimer(InHandle);
+
+	// A timer cleared while it was active stays in Timers as ActivePendingRemoval until Tick reaps it.
+	// We are treating it as already removed by the public facing API (hiding that implementation detail).
+	if (Timer && Timer->Status != ETimerStatus::ActivePendingRemoval)
+	{
+		return Timer;
+	}
+
+	return nullptr;
 }
 
 /** Finds a handle to a dynamic timer bound to a particular pointer and function name. */

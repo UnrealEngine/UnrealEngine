@@ -144,6 +144,21 @@ private:
 	bool GetBorrowedTimerOwnerHandle(FTimerHandle LocalHandle, FTimerHandle& OutOwnerHandle);
 
 	struct FTimerData* SetupTimerData(const FTimerHandle Handle, const FSerializedRemoteTimer& RemoteTimer);
+
+	/**
+	 * Put a received timer into the container its status belongs in, and take a departing one back out again.
+	 *
+	 * FTimerData::Status and the timer manager's active heap, paused set and pending set have to agree, because Tick
+	 * trusts the status without revalidating it. SetupTimerData only writes the status, and RemoveTimer only frees the
+	 * Timers slot, so a received timer is not usable until RegisterReceivedTimer has run, and a departing one leaves
+	 * its handle behind in a container that outlives it unless UnregisterDepartingTimer runs first.
+	 *
+	 * Borrowed timers are deliberately absent from all three containers. They still pass through
+	 * UnregisterDepartingTimer, where every branch is a no-op for a handle that was never registered.
+	 */
+	void RegisterReceivedTimer(const FTimerHandle LocalHandle, struct FTimerData& TimerData);
+	void UnregisterDepartingTimer(const FTimerHandle LocalHandle, const struct FTimerData& TimerData);
+
 	FTimerHandle CreateTempValidHandle(FTimerHandle LocalTimerHandle);
 
 	friend FTimerManagerMigrationStats;
