@@ -13,7 +13,6 @@
 #include "Math/Vector.h"
 #include "Math/Sphere.h"
 #include "Math/Box.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 
 /**
  * Structure for a combined axis aligned bounding box and bounding sphere with the same origin. (28 bytes).
@@ -137,25 +136,6 @@ public:
 public:
 
 	bool Serialize(FArchive &Ar);
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive &Ar)
-	{
-		if constexpr (std::is_same_v<T, float>)
-		{
-			// Falls back to UseSerializeItem to convert per property.
-			return false;
-		}
-		else if constexpr (std::is_same_v<T, double>)
-		{
-			// Falls back to UseSerializeItem to convert per property.
-			return false;
-		}
-		else
-		{
-			static_assert(sizeof(T) == 0, "Unimplemented");
-			return false;
-		}
-	}
-
 	/**
 	 * Constructs a bounding volume containing both this and B.
 	 *

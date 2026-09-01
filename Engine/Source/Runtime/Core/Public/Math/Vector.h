@@ -13,7 +13,6 @@
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Parse.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Misc/NetworkVersion.h"
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
@@ -26,6 +25,7 @@
 #include "Math/Axis.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Serialization/StructuredArchiveFwd.h"
+#include "Serialization/StructuredArchiveNameHelpers.h"
 #include "UObject/ObjectVersion.h"
 #include <type_traits>
 
@@ -1184,19 +1184,6 @@ public:
 		return true;
 	}
 
-	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-	bool SerializeFromMismatchedTag(FName StructTag, SlotType Slot)
-	{
-		if constexpr (std::is_same_v<T, float>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Slot, Vector, Vector3f, Vector3d);
-		}
-		else
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Slot, Vector, Vector3d, Vector3f);
-		}
-	}
-	
     /** 
      * Network serialization function.
      * FVectors NetSerialize without quantization (ie exact values are serialized). se the FVectors_NetQuantize etc (NetSerialization.h) instead.

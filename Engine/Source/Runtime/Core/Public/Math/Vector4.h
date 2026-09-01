@@ -11,12 +11,13 @@
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Parse.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Logging/LogMacros.h"
 #include "Math/Vector2D.h"
 #include "Math/Vector.h"
+#include "Serialization/Archive.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/Requires.h"
+#include "UObject/ObjectVersion.h"
 
 #include <type_traits>
 
@@ -556,10 +557,6 @@ public:
 	UE_FORCEINLINE_HINT void DiagnosticCheckNaN() { }
 #endif
 
-private:
-	bool SerializeFromVector3(FName StructTag, FArchive&Ar);
-public:
-
 	template <UE::CSameAs<FArchive> ArchiveType>
 	bool Serialize(ArchiveType& Ar)
 	{
@@ -572,24 +569,6 @@ public:
 	{
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
-
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-	{
-		if(SerializeFromVector3(StructTag, Ar))
-		{
-			return true;
-		}
-
-		if constexpr (std::is_same_v<T, float>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector4, Vector4f, Vector4d);
-		}
-		else
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector4, Vector4d, Vector4f);
-		}
-	}
-	
 	// Conversion from other type: double->float
 	template<typename FArg UE_REQUIRES(std::is_same_v<FArg, double> && std::is_same_v<T, float>)>
 	explicit TVector4(const TVector4<FArg>& From) : TVector4<T>((T)From.X, (T)From.Y, (T)From.Z, (T)From.W) {}
@@ -977,32 +956,6 @@ template<typename T>
 UE_FORCEINLINE_HINT TVector4<T> TVector4<T>::operator/(const TVector4<T>& V) const
 {
 	return TVector4(X / V.X, Y / V.Y, Z / V.Z, W / V.W);
-}
-
-
-template <typename T>
-bool TVector4<T>::SerializeFromVector3(FName StructTag, FArchive& Ar)
-{
-	// Upgrade Vector3 - only set X/Y/Z.  The W should already have been set to the property specific default and we don't want to trash it by forcing 0 or 1.
-	if(StructTag == NAME_Vector3f)
-	{
-		FVector3f AsVec;
-		Ar << AsVec;
-		X = (T)AsVec.X;
-		Y = (T)AsVec.Y;
-		Z = (T)AsVec.Z;		
-		return true;
-	}
-	else if(StructTag == NAME_Vector || StructTag == NAME_Vector3d)
-	{
-		FVector3d AsVec;	// Note: Vector relies on FVector3d serializer to handle float/double based on archive version.
-		Ar << AsVec;
-		X = (T)AsVec.X;
-		Y = (T)AsVec.Y;
-		Z = (T)AsVec.Z;		
-		return true;
-	}
-	return false;
 }
 
 

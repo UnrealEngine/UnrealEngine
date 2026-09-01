@@ -14,7 +14,6 @@
 #include "Math/TransformNonVectorized.h"
 #include "Math/TransformVectorized.h"
 #include "Misc/LargeWorldCoordinates.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "Templates/IsUECoreType.h"

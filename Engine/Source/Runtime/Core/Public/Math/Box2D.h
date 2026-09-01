@@ -14,7 +14,6 @@
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/LargeWorldCoordinates.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Templates/IsUECoreType.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/NameTypes.h"
@@ -464,24 +463,6 @@ public:
 	{
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
-
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-	{
-		if constexpr (std::is_same_v<T, float>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Box2D, Box2f, Box2d);
-		}
-		else if constexpr (std::is_same_v<T, double>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Box2D, Box2d, Box2f);
-		}
-		else
-		{
-			static_assert(sizeof(T) == 0, "Unimplemented");
-			return false;
-		}
-	}
-
 	// Conversion from other type. 
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
 	explicit TBox2(const TBox2<FArg>& From)

@@ -12,8 +12,8 @@
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
 #include "Templates/TypeHash.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Serialization/StructuredArchiveFwd.h"
+#include "Serialization/StructuredArchiveNameHelpers.h"
 
 namespace UE::Math
 {
@@ -517,31 +517,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_REWRITE bool Serialize(ArchiveType& Ar)
 	{
 		return Serialize(static_cast<FArchive&>(Ar));
-	}
-
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-	{
-		if constexpr (std::is_same_v<IntType, int32>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntPoint, Int32Point, Int64Point);
-		}
-		else if constexpr (std::is_same_v<IntType, int64>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntPoint, Int64Point, Int32Point);
-		}
-		else if constexpr (std::is_same_v<IntType, uint32>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintPoint, Uint32Point, Uint64Point);
-		}
-		else if constexpr (std::is_same_v<IntType, uint64>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintPoint, Uint64Point, Uint32Point);
-		}
-		else
-		{
-			static_assert(sizeof(IntType) == 0, "Unimplemented");
-			return false;
-		}
 	}
 };
 

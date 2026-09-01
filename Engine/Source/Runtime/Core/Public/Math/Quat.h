@@ -15,7 +15,6 @@
 #include "Math/VectorRegister.h"
 #include "Math/Rotator.h"
 #include "Math/Matrix.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "UObject/ObjectVersion.h"
 
 class Error;
@@ -722,19 +721,6 @@ public:
 	{
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
-
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-	{
-		if constexpr (std::is_same_v<T, float>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Quat, Quat4f, Quat4d);
-		}
-		else
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Quat, Quat4d, Quat4f);
-		}
-	}
-
 	// Conversion to other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
 	explicit TQuat(const TQuat<FArg>& From)

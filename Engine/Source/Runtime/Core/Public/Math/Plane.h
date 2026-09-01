@@ -11,7 +11,6 @@
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "Math/Vector4.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "UObject/ObjectVersion.h"
 
 #ifdef _MSC_VER
@@ -317,24 +316,6 @@ public:
 	{
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
-
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-	{
-		if constexpr (std::is_same_v<T, float>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Plane, Plane4f, Plane4d);
-		}
-		else if constexpr (std::is_same_v<T, double>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Plane, Plane4d, Plane4f);
-		}
-		else
-		{
-			static_assert(sizeof(T) == 0, "Unimplemented");
-			return false;
-		}
-	}
-
 	/**
 	 * Serializes the vector compressed for e.g. network transmission.
 	 * @param Ar Archive to serialize to/ from.

@@ -12,8 +12,8 @@
 #include "Containers/UnrealString.h"
 #include "Math/Vector.h"
 #include "Math/Sphere.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Serialization/StructuredArchiveFwd.h"
+#include "Serialization/StructuredArchiveNameHelpers.h"
 
 #ifndef ENABLE_UNINITIALIZED_BOX_DIAGNOSTIC
 #define ENABLE_UNINITIALIZED_BOX_DIAGNOSTIC 0
@@ -711,23 +711,6 @@ public:
 	{
 		Slot << *this;
 		return true;
-	}
-
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-	{
-		if constexpr (std::is_same_v<T, float>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Box, Box3f, Box3d);
-		}
-		else if constexpr (std::is_same_v<T, double>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Box, Box3d, Box3f);
-		}
-		else
-		{
-			static_assert(sizeof(T) == 0, "Unimplemented");
-			return false;
-		}
 	}
 };
 

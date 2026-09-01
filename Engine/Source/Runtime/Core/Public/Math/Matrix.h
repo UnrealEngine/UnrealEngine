@@ -15,7 +15,6 @@
 #include "Math/Plane.h"
 #include "Math/Rotator.h"
 #include "Math/Axis.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "UObject/ObjectVersion.h"
 #include <type_traits>
 
@@ -415,19 +414,6 @@ public:
 	{
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
-	
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-	{
-		if constexpr (std::is_same_v<T, float>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Matrix, Matrix44f, Matrix44d);
-		}
-		else
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Matrix, Matrix44d, Matrix44f);
-		}
-	}
-
 	// Conversion to other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
 	explicit TMatrix(const TMatrix<FArg>& From)

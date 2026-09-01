@@ -12,9 +12,10 @@
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Parse.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Misc/EngineNetworkCustomVersion.h"
+#include "Serialization/Archive.h"
 #include "Serialization/StructuredArchiveFwd.h"
+#include "UObject/ObjectVersion.h"
 #include "Math/IntPoint.h"
 #include "Logging/LogMacros.h"
 
@@ -666,19 +667,6 @@ public:
 		Slot << *this;
 		return true;
 	}
-
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-	{
-		if constexpr (std::is_same_v<T, float>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector2D, Vector2f, Vector2d);
-		}
-		else
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector2D, Vector2d, Vector2f);
-		}
-	}
-
 #if ENABLE_NAN_DIAGNOSTIC
 	inline void DiagnosticCheckNaN()
 	{

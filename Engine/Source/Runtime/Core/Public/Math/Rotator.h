@@ -10,7 +10,6 @@
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Parse.h"
-#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Logging/LogMacros.h"
 #include "Math/Vector.h"
 #include "Math/VectorRegister.h"
@@ -489,19 +488,6 @@ public:
 	{
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
-
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-	{
-		if constexpr (std::is_same_v<T, float>)
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Rotator, Rotator3f, Rotator3d);
-		}
-		else
-		{
-			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Rotator, Rotator3d, Rotator3f);
-		}
-	}
-
 	// Conversion from other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
 	explicit TRotator(const TRotator<FArg>& From)

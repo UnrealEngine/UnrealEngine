@@ -32,6 +32,7 @@
 #include "Misc/CString.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Guid.h"
+#include "Misc/LargeWorldCoordinatesSerializerAdapters.h"
 #include "Misc/NotNull.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeRWLock.h"
@@ -1476,7 +1477,7 @@ namespace UE::CoreUObject::Private
 			{
 				StructName = Tag.GetType().GetParameterName(0);
 			}
-			return ((CppStruct*)Data)->SerializeFromMismatchedTag(StructName, Ar);
+			return LWCSerializeFromMismatchedTag(*(CppStruct*)Data, StructName, Ar);
 		}
 		else
 		{
@@ -1496,7 +1497,7 @@ namespace UE::CoreUObject::Private
 			{
 				StructName = Tag.GetType().GetParameterName(0);
 			}
-			return ((CppStruct*)Data)->SerializeFromMismatchedTag(StructName, Slot);
+			return LWCSerializeFromMismatchedTag(*(CppStruct*)Data, StructName, Slot);
 		}
 		else
 		{
