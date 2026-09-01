@@ -107,6 +107,7 @@ namespace uba
 	bool TraceReader::ReadFile(TraceView& out, const tchar* fileName, bool replay)
 	{
 		Reset(out);
+		Unmap();
 
 		FileHandle readHandle;
 		if (!OpenFileSequentialRead(m_logger, fileName, readHandle))
@@ -128,6 +129,7 @@ namespace uba
 
 		m_memoryPos = m_memoryBegin;
 		m_memoryEnd = m_memoryBegin + fileSize;
+		m_memoryCapacity = fileSize;
 
 		BinaryReader reader(m_memoryBegin, 0, fileSize);
 
@@ -169,7 +171,7 @@ namespace uba
 
 		while (reader.GetPosition() < fileSize)
 			if (!ReadTrace(out, reader, ~u64(0)))
-				return false;
+				return out.endMarkerSeen; // The Summary event stops parsing successfully.
 		out.finished = true;
 		return true;
 	}
@@ -183,7 +185,7 @@ namespace uba
 			u64 pos = traceReader.GetPosition();
 			if (!ReadTrace(out, traceReader, maxTime))
 			{
-				res = false;
+				res = out.endMarkerSeen;
 				break;
 			}
 			if (pos == traceReader.GetPosition())
@@ -199,6 +201,7 @@ namespace uba
 	bool TraceReader::StartReadClient(TraceView& out, NetworkClient& client)
 	{
 		Reset(out);
+		Unmap();
 
 		u32 traceMemSize = 128 * 1024 * 1024;
 		m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE, traceMemSize, 0, TC("NetworkClient"));
@@ -207,6 +210,7 @@ namespace uba
 		m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize);
 		m_memoryPos = m_memoryBegin;
 		m_memoryEnd = m_memoryBegin;
+		m_memoryCapacity = traceMemSize;
 
 		out.finished = false;
 		out.sessions.emplace_back();
@@ -288,6 +292,7 @@ namespace uba
 
 		if (*namedTrace && m_namedTrace != namedTrace)
 		{
+			Unmap();
 #if PLATFORM_WINDOWS
 			u64 traceCapacity = 0;
 			m_memoryHandle.internal = u64(::OpenFileMappingW(PAGE_READWRITE, false, namedTrace));
@@ -308,6 +313,7 @@ namespace uba
 				return false;
 			}
 			m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_READ, 0, traceCapacity);
+			m_memoryCapacity = traceCapacity;
 			if (!m_memoryBegin)
 			{
 				if (!silentFail)
@@ -323,7 +329,45 @@ namespace uba
 		out.finished = false;
 		out.sessions.emplace_back();
 		bool changed;
-		return UpdateReadNamed(out, replay ? 0ull : ~u64(0), changed);
+		UpdateReadNamed(out, replay ? 0ull : ~u64(0), changed);
+		return m_memoryBegin != nullptr; // An already completed trace is still a valid attachment.
+	}
+
+	TraceReader::RetainedData::~RetainedData()
+	{
+		if (begin) FileMapping_Unmap(logger, begin, capacity, TC("PinnedTrace"));
+		if (handle.IsValid()) FileMapping_Close(logger, handle, TC("PinnedTrace"));
+	}
+
+	std::shared_ptr<TraceReader::RetainedData> TraceReader::RetainData(bool live)
+	{
+		if (!m_memoryBegin || !m_memoryHandle.IsValid()) return {};
+		if (!m_retainedData)
+		{
+			m_retainedData = std::make_shared<RetainedData>(m_logger);
+			m_retainedData->handle = m_memoryHandle;
+			m_retainedData->begin = m_memoryBegin;
+			m_retainedData->capacity = m_memoryCapacity;
+			m_retainedData->size = u64(m_memoryEnd - m_memoryBegin);
+			m_retainedData->live = live;
+		}
+		return m_retainedData;
+	}
+
+	bool TraceReader::StartReadRetained(TraceView& out, std::shared_ptr<RetainedData> data, bool replay)
+	{
+		if (!data || !data->begin) return false;
+		Reset(out); Unmap();
+		m_retainedData = std::move(data);
+		m_memoryHandle = m_retainedData->handle;
+		m_memoryBegin = m_memoryPos = m_retainedData->begin;
+		m_memoryCapacity = m_retainedData->capacity;
+		m_memoryEnd = m_memoryBegin + (m_retainedData->live ? *(u32*)m_memoryBegin : m_retainedData->size);
+		out.finished = false;
+		out.sessions.emplace_back();
+		bool running = ReadMemory(out, m_retainedData->live, replay ? 0 : ~u64(0));
+		if (!replay && (!m_retainedData->live || !running)) out.finished = true;
+		return out.version >= TraceReadCompatibilityVersion && out.version <= TraceVersion;
 	}
 
 	bool TraceReader::UpdateReadNamed(TraceView& out, u64 maxTime, bool& outChanged)
@@ -345,7 +389,8 @@ namespace uba
 			keepRunning = false;
 		}
 
-		if (keepRunning || m_namedTrace.empty())
+		if (!keepRunning) out.finished = true;
+		if (keepRunning || m_namedTrace.empty() || m_retainedData)
 			return true;
 
 		// Move memory to local mapping in case we want to replay
@@ -355,6 +400,11 @@ namespace uba
 		if (memoryHandle.IsValid())
 			if ((memoryBegin = FileMapping_Map(m_logger, memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize)) != nullptr)
 				memcpy(memoryBegin, m_memoryBegin, traceMemSize);
+		if (!memoryBegin)
+		{
+			if (memoryHandle.IsValid()) FileMapping_Close(m_logger, memoryHandle, TC("UpdateReadNamed"));
+			return false; // Keep the existing mapping available for inspection/replay.
+		}
 
 		u64 pos = m_memoryPos - m_memoryBegin;
 		u64 end = m_memoryEnd - m_memoryBegin;
@@ -363,6 +413,7 @@ namespace uba
 		m_memoryPos = memoryBegin + pos;
 		m_memoryEnd = memoryBegin + end;
 		m_memoryBegin = memoryBegin;
+		m_memoryCapacity = traceMemSize;
 		out.finished = true;
 
 		return keepRunning;
@@ -1639,16 +1690,19 @@ namespace uba
 		if (m_hostProcess)
 			CloseHandle(m_hostProcess);
 #else
-		u64 unmapSize = 128 * 1024 * 1024;
+		u64 unmapSize = m_memoryCapacity;
 #endif
 		m_hostProcess = 0;
 
-		if (m_memoryBegin)
+		if (m_memoryBegin && !m_retainedData)
 			FileMapping_Unmap(m_logger, m_memoryBegin, unmapSize, TC("TraceReader"));
 		m_memoryBegin = nullptr;
-		if (m_memoryHandle.IsValid())
+		if (m_memoryHandle.IsValid() && !m_retainedData)
 			FileMapping_Close(m_logger, m_memoryHandle, TC("TraceReader"));
 		m_memoryHandle = {};
+		m_memoryPos = m_memoryEnd = nullptr;
+		m_memoryCapacity = 0;
+		m_retainedData.reset();
 		m_namedTrace.clear();
 	}
 

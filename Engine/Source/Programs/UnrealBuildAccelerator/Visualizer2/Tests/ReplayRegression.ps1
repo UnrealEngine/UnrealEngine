@@ -9,6 +9,14 @@ $ErrorActionPreference = 'Stop'
 $engine = (Resolve-Path "$PSScriptRoot/../../../../..").Path
 $source = Join-Path $engine 'Source'
 $intermediate = Join-Path $engine 'Intermediate/Build/Win64/x64/UbaVisualizer2/Development'
+# -DisableUnity uses the NU intermediate directory in UBT. Prefer its response
+# files when newer, so tests exercise the binary just built, not stale unity objects.
+$nonUnity = Join-Path $engine 'Intermediate/Build/Win64/x64/UbaVisualizer2NU/Development'
+if ((Test-Path "$nonUnity/UbaVisualizer2.exe.rsp") -and
+    (!(Test-Path "$intermediate/UbaVisualizer2.exe.rsp") -or
+     (Get-Item "$nonUnity/UbaVisualizer2.exe.rsp").LastWriteTime -gt (Get-Item "$intermediate/UbaVisualizer2.exe.rsp").LastWriteTime)) {
+    $intermediate = $nonUnity
+}
 $testName = [IO.Path]::GetFileNameWithoutExtension($TestSource)
 $resultDir = Join-Path $engine "Source/Programs/UnrealBuildAccelerator/Saved/Visualizer2/$testName"
 [void](New-Item -ItemType Directory -Force -Path $resultDir)

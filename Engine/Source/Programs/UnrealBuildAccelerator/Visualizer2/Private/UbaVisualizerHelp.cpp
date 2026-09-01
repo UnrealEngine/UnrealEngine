@@ -34,38 +34,40 @@ namespace uba
 		tip(TCV("Drag empty canvas"), TCV("Pan the view. Middle-button dragging also pans."));
 		tip(TCV("Ctrl + scroll on titles"), TCV("Resize title, summary and timeline text. Process text has its own size."));
 		tip(TCV("Ctrl + scroll on graphs"), TCV("Change graph height without changing process lanes. Graphs and processes share the same time axis."));
-		tip(TCV("Ctrl + scroll on processes"), TCV("Change process lane height. Labels appear when there is enough room; Show text in process bars can hide them."));
-		tip(TCV("Shift + scroll"), TCV("Zoom time horizontally around the pointer. Manual time zoom turns off automatic horizontal fitting; restore it in Options."));
+		tip(TCV("Ctrl + scroll on processes"), TCV("Change process lane height. Labels appear when there is enough room; View > Process labels can hide them in Overview."));
+		tip(TCV("Shift + scroll"), TCV("Zoom time horizontally around the pointer. Manual time zoom turns off automatic horizontal fitting; restore it in View > Timeline and guides."));
 		if (mac)
 		{
 			tip(TCV("Cmd + scroll"), TCV("Also zooms time horizontally."));
 			tip(TCV("Pinch on trackpad"), TCV("Resize the section under the pointer, like Ctrl + scroll."));
 		}
 		section(TCV("Views, layers and helpers"));
-		tip(TCV("Layers / Ctrl+L"), TCV("Show or hide graphs, process bars, status, worker threads and other overview layers. Graph-height presets are here too."));
-		tip(TCV("Ctrl+Tab"), TCV("Switch between Overview and Active Work. Options also has the view switch; Overview returns from Active Work."));
+		tip(TCV("View / Ctrl+L"), TCV("Switch views, toggle common layers, choose graph heights and manage helpers directly. Only less-used controls live under Advanced display. Ctrl + scroll on a graph also changes its height."));
+		tip(TCV("Ctrl+Tab"), TCV("Switch between Overview and Active Work. View offers both modes explicitly; choose Overview to return from Active Work."));
 		tip(TCV("Active Work"), TCV("Only unfinished processes are shown. Rows expand as work finishes and text fades in. Ctrl + scroll adjusts their maximum height."));
 		tip(TCV("Click a session title"), TCV("Expand or collapse that session. Info shows details; the adjacent link opens the helper's client page when available."));
-		tip(TCV("Expand / collapse all"), TCV("Use Layers to affect all helpers, not the main session. Options can collapse disconnected helpers or start new helpers collapsed."));
+		tip(TCV("Expand / collapse all"), TCV("Expand all helpers and Collapse all helpers are directly in View and the helper context menu. They do not affect the main session. Automatic/new-helper collapse options are alongside them."));
 		section(TCV("Inspect, select and copy"));
+		tip(TCV("Trace tabs"), TCV("New builds are selected automatically, except during explicit replay. Click a tab to revisit a build. +N opens the full trace list when space is tight; its number counts hidden tabs. A single trace only shows its pin."));
+		tip(TCV("Pin a trace"), TCV("Use the pin beside the header controls, or the pin inside a tab. Pinned traces stay available after their build exits. Unpin to release them. Pins last until this visualizer closes; Save trace writes a permanent file."));
 		tip(TCV("Hover"), TCV("Inspect a process, graph sample, Info button or error count. Click the same target to pin its details."));
 		tip(TCV("Pinned details"), TCV("The accent outline and Pinned label confirm it is locked. Scrolling stays inside the card, including Ctrl + scroll."));
 		tip(TCV("Drag text / Shift-click"), TCV("Select text or extend the selection. Right-click for copy commands."));
 		tip(mac ? TCV("Cmd+C / Cmd+A") : TCV("Ctrl+C / Ctrl+A"), TCV("Copy selected text / select all details. Copy all details in the menu includes offscreen rows."));
 		tip(TCV("File paths in errors"), TCV("Hover to underline a path; click to open it, or right-click to copy its path. Missing local files can still be copied."));
-		tip(TCV("First error"), TCV("Errors can open automatically on the first failure. Toggle Automatically show first error in Options."));
+		tip(TCV("First error"), TCV("Errors can open automatically on the first failure. Toggle Pop up the first error directly in the three-dot menu."));
 		section(TCV("Find and replay"));
 		tip(TCV("Type in Overview"), TCV("Filter process descriptions and breadcrumbs, or work entries. Backspace edits the filter; Esc clears it. Close pinned details first."));
 		tip(TCV("Click the bottom timeline"), TCV("Seek within a recorded or locally readable trace. Network streams cannot seek."));
-		tip(TCV("Space"), TCV("Pause or resume playback. For a completed trace, use Replay in Options to start again."));
-		tip(mac ? TCV("+ / -") : TCV("Keypad + / -"), TCV("Increase or decrease replay speed. Options also offers Replay and Jump to end."));
-		tip(TCV("Help / F1"), TCV("Open this card again. Theme, text, auto-fit and other preferences are in Options."));
+		tip(TCV("Space"), TCV("Pause or resume playback. For a completed trace, use the three-dot menu > Replay from start."));
+		tip(mac ? TCV("+ / -") : TCV("Keypad + / -"), TCV("Increase or decrease replay speed. The three-dot menu has replay and jump-to-end actions directly."));
+		tip(TCV("? / F1"), TCV("Open this card again. The three-dot menu has playback, appearance and preference controls directly. Right-click shows a short menu for the hovered item."));
 		section(TCV("Command line"));
 		if (mac)
 		{
 			tip(TCV("UbaVisualizer2 \"trace.uba\""), TCV("Open a recording; pass the file path as the first argument. Quote paths containing spaces."));
 			tip(TCV("No arguments"), TCV("Listen for live sessions on the Default channel."));
-			report.Add(TooltipReport::Note, TCV("The macOS launcher currently accepts a positional trace path, not the Windows switches. Use Options for replay; settings are in ~/.epic/UbaVisualizer2Config.toml."));
+			report.Add(TooltipReport::Note, TCV("The macOS launcher currently accepts a positional trace path, not the Windows switches. Use Replay from start in the three-dot menu; settings are in ~/.epic/UbaVisualizer2Config.toml."));
 		}
 		else
 		{

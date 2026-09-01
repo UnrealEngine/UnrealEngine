@@ -303,7 +303,7 @@ namespace uba
 		u32 total = m_traceView.progressProcessesTotal, done = m_traceView.progressProcessesDone, errors = m_traceView.progressErrorCount;
 		if (total) value.Appendf(TC("%u / %u"), done, total);
 		else value.Append(m_trace.m_activeProcesses.empty() ? TCV("Waiting for work") : TCV("Work in progress"));
-		int x = 10, right = GetSummaryButtonRect(Button_Layers).left - 10;
+		int x = 10, right = GetTraceControlsRect().left - 10;
 		int width = int(context.GetTextSize(value).cx) + 12;
 		RECT badge{x, 4, Min(x + width, right), primary - 6};
 		context.FillRect(badge, errors ? m_summaryErrorBrush : m_summaryHealthyBrush);

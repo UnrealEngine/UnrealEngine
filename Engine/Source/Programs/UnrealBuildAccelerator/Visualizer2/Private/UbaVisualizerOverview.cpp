@@ -29,11 +29,11 @@ namespace uba
 
 	RECT Visualizer::GetSummaryButtonRect(u32 button) const
 	{
-		int width = Max(64, m_defaultFont.height * 5);
-		int helpWidth = Max(44, m_defaultFont.height * 4);
-		int right = m_clientWidth - 8;
+		int width = Max(24, m_defaultFont.height + 12);
+		int helpWidth = Max(22, m_defaultFont.height + 10);
+		int right = m_clientWidth - 2;
 		if (button != Button_Help) right -= helpWidth + 4;
-		if (button == Button_Layers) right -= width + 4;
+		if (button == Button_Layers) { right -= width + 4; width = m_viewButtonWidth; }
 		if (button == Button_Help) width = helpWidth;
 		return {Max(0, right - width), 4, Max(0, right), m_summaryFont.height + 9};
 	}
@@ -47,9 +47,15 @@ namespace uba
 			bool selected = m_buttonSelected == button || (button == Button_Help && m_helpVisible);
 			if (selected) context.FillRect(r, m_traceButtonSelectedBrush);
 			context.SetTextColor(selected ? m_textColor : m_mutedColor);
-			StringView label = button == Button_Help ? TCV("Help") : button == Button_Options ? TCV("Options") : IsActiveWorkView() ? TCV("Overview") : TCV("Layers");
-			context.Text(r.left + 7, r.top + 4, label, &r);
+			if (button == Button_Options)
+			{
+				context.SetPen(selected ? m_textPen : m_checkboxPen);
+				int x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
+				for (int dx : {-5, 0, 5}) context.Line(x + dx, y, x + dx + 1, y);
+			}
+			else context.TextInBar(button == Button_Help ? (r.left + r.right) / 2 - m_defaultFont.height / 4 : r.left + 6, r, button == Button_Help ? TCV("?") : TCV("View"), &r);
 		}
+		PaintTraceTabs(context);
 	}
 
 	u32 Visualizer::GetSummaryAlertState()
@@ -124,9 +130,6 @@ namespace uba
 					height += m_defaultFont.height + 2;
 				}
 		}
-		SCOPED_FUTEX(m_activeTracesLock, lock);
-		if (m_activeTraces.size() > 1)
-			height += m_defaultFont.height + 8;
 		return height + 5;
 	}
 
@@ -202,7 +205,7 @@ namespace uba
 		int primaryHeight = GetSummaryPrimaryHeight();
 		int lineHeight = m_summaryFont.height + 14;
 		bool narrow = primaryHeight > lineHeight;
-		int controlsLeft = GetSummaryButtonRect(Button_Layers).left - 8;
+		int controlsLeft = GetTraceControlsRect().left - 8;
 		context.SetFont(m_summaryFont);
 		context.FillRect({0, 0, m_clientWidth, GetSummaryHeight()}, m_backgroundBrush);
 		context.FillRect({0, 0, m_clientWidth, primaryHeight}, m_headerBrush);
@@ -302,29 +305,6 @@ namespace uba
 			if (lastRow != ~0u)
 				y += m_defaultFont.height + 2;
 		}
-		m_traceButtons.clear();
-		Vector<TString> traces;
-		{
-			SCOPED_FUTEX(m_activeTracesLock, lock);
-			traces = m_activeTraces;
-		}
-		if (traces.size() > 1)
-		{
-			int x = 8;
-			for (auto& trace : traces)
-			{
-				int width = Min(int(context.GetTextSize(trace).cx) + 12, 180);
-				RECT r{x, y, Min(x + width, m_clientWidth - 5), y + m_defaultFont.height + 6};
-				if (r.right <= r.left)
-					break;
-				context.FillRect(r, m_namedTrace.Equals(trace.c_str()) ? m_traceButtonSelectedBrush : m_headerBrush);
-				context.SetTextColor(m_textColor);
-				context.Text(x + 4, y + 2, trace, &r);
-				m_traceButtons.push_back({r, trace});
-				x += width + 4;
-			}
-		}
-		context.SetPen(m_separatorPen);
 		context.SetPen(m_separatorPen);
 		context.Line(0, GetSummaryHeight() - 1, m_clientWidth, GetSummaryHeight() - 1);
 		context.SetTextColor(m_textColor);

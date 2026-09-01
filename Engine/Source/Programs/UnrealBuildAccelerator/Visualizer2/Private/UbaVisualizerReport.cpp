@@ -278,7 +278,7 @@ namespace uba
 		report = {}; m_graphReportStats = m_stats;
 		StringBuffer<> value;
 		report.Add(TooltipReport::Title, TCV("Resource usage"));
-		report.Add(TooltipReport::Note, TCV("Ctrl+wheel: graph height \u00B7 Layers: height presets"));
+		report.Add(TooltipReport::Note, TCV("Ctrl+wheel: graph height \u00B7 View: height presets"));
 		auto pair = [&](StringView label, StringView text, COLORREF marker = ~0u) { report.Add(TooltipReport::Pair, label, text, {}, {}, marker); };
 		if (m_stats.sessionIndex < m_traceView.sessions.size()) pair(TCV("Helper"), m_traceView.sessions[m_stats.sessionIndex].name);
 		pair(TCV("Sample time"), ToView(TimeToText(m_stats.sampleTime, true).str));

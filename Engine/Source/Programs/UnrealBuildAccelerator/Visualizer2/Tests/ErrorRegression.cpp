@@ -37,6 +37,11 @@ struct ErrorView : Visualizer
 int wmain(int argc, wchar_t** argv)
 {
 	SourceLocation source; u32 offset = 0;
+	u32 pathBegin = 0, pathLength = 0;
+	for (auto text : {TC("file=d:/devel/fn/engine/source/runtime/core/public/misc/textfilter.h"), TC("compile-primary=d:/devel/fn/engine/intermediate/build/win64/x64/blankprogramiwyu/development/core/h/58/textfilter.h.cpp"), TC("whyinclude: recursive oracle report: D:/devel/temp/wi-5550/run/jobs/364/minimality.json"), TC("report: /tmp/whyinclude/minimality.json"), TC("report=\"D:/My Project/report.json\"")})
+		Check(FindDiagnosticPath(ToView(text), 0, pathBegin, pathLength) && IsSourceFilePath(StringView(text + pathBegin, pathLength)), "embedded audit/report paths and quoted spaces are recognized");
+	for (auto text : {TC("report: https://example.com/report.json"), TC("report: file:///tmp/report.json"), TC("report: //host/share/report.json"), TC("report: \\\\host\\report.json"), TC("file=D:/payload.exe"), TC("file=D:/foo.cpp:stream"), TC("file=D:/payload.cmd")})
+		Check(!FindDiagnosticPath(ToView(text), 0, pathBegin, pathLength), "embedded links retain safe path restrictions and do not salvage URI/UNC suffixes");
 	for (auto text : {TC("C:\\My Project\\Foo.cpp(42,7): error C2065: undefined name"), TC("C:\\My Project\\Foo.cpp:42:7: error: undefined name"), TC("\"C:\\My Project\\Foo.cpp\"(42,7): error C2065: undefined name")})
 	{
 		Check(ParseDiagnosticSource(ToView(text), source, offset), "MSVC/Clang/quoted source diagnostic");
@@ -44,6 +49,23 @@ int wmain(int argc, wchar_t** argv)
 	}
 	Check(ParseDiagnosticSource(TCV("/src/Engine/Private/Foo.cpp:12: error: bad type"), source, offset) && source.line == 12 && !source.column, "POSIX source location");
 	Check(ParseDiagnosticSource(TCV("../../Engine/Foo.h(9): note: declared here"), source, offset), "relative note location remains clickable for host resolution");
+	struct IncludeCase { const tchar* text; const tchar* path; u32 line, column; };
+	for (auto example : {
+		IncludeCase{TC("In file included from D:/devel/fn/Engine/Source/Runtime/Core/Private/ProfilingDebugging/MemoryTrace.cpp:25:"), TC("D:/devel/fn/Engine/Source/Runtime/Core/Private/ProfilingDebugging/MemoryTrace.cpp"), 25, 0},
+		IncludeCase{TC("In file included from /src/Engine/Core.h:12,"), TC("/src/Engine/Core.h"), 12, 0},
+		IncludeCase{TC("                 from Runtime/TraceLog/Public\\Trace/Detail/Important/ImportantLogScope.inl:248:49:"), TC("Runtime/TraceLog/Public\\Trace/Detail/Important/ImportantLogScope.inl"), 248, 49},
+		IncludeCase{TC("\tfrom \"C:\\My Project\\Foo.cpp\":42:7,"), TC("C:\\My Project\\Foo.cpp"), 42, 7},
+		IncludeCase{TC("In file included from ../Engine/Foo.h:9"), TC("../Engine/Foo.h"), 9, 0},
+		IncludeCase{TC("from /src/Foo.h:9:2"), TC("/src/Foo.h"), 9, 2}})
+	{
+		bool includedFrom = false;
+		Check(ParseDiagnosticSource(ToView(example.text), source, offset, &includedFrom) && includedFrom, "include-stack prefixes and continuation lines are recognized");
+		Check(source.path == example.path && source.line == example.line && source.column == example.column && offset == ToView(example.text).count, "include-stack target excludes prose and keeps exact line/column");
+	}
+	bool includedFrom = true;
+	Check(ParseDiagnosticSource(TCV("Foo.cpp:25: error: invalid"), source, offset, &includedFrom) && !includedFrom, "ordinary diagnostic resets include-context flag");
+	for (auto text : {TC("In file included from https://host/Foo.h:9:"), TC("In file included from C:/payload.exe:9:"), TC("from \\\\host\\share\\Foo.h:9:"), TC("from C:/Foo.cpp:stream:9:"), TC("In file included from Foo.h:0:"), TC("from Foo.h:4294967296:"), TC("from Foo.h:9:0:"), TC("In file included from "), TC("")})
+		Check(!ParseDiagnosticSource(ToView(text), source, offset, &includedFrom) && !includedFrom, "include links preserve path safety and reject invalid locations");
 	for (auto text : {TC("https://host/a.cpp:1: error"), TC("C:\\payload.exe(1): error"), TC("C:\\a.cpp:stream(1): error"), TC("\\\\server\\share\\a.cpp(1): error"), TC("C:\\a.cpp(4294967296): error"), TC("C:\\a.cmd(1): error"), TC("file:///C:/a.cpp:1: error")})
 		Check(!ParseDiagnosticSource(ToView(text), source, offset), "unsafe or malformed targets remain plain diagnostic text");
 	Vector<SessionInfoField> fields;
@@ -135,6 +157,22 @@ int wmain(int argc, wchar_t** argv)
 	Check(report.copyText.find(TC("1. Module.Foo.cpp")) == TString::npos, "clipboard report is also unnumbered");
 	auto& firstLocation = trace.failedProcesses[0];
 	auto& firstFailure = trace.sessions[firstLocation.sessionIndex].processors[firstLocation.processorIndex].processes[firstLocation.processIndex];
+	{
+		auto previousLogs = firstFailure.logLines;
+		firstFailure.logLines.clear();
+		firstFailure.logLines.push_back({TC("whyinclude: cumulative include removal audit: file=d:/devel/fn/engine/source/runtime/core/public/misc/textfilter.h compile-primary=d:/devel/fn/engine/intermediate/build/win64/x64/blankprogramiwyu/development/core/h/58/textfilter.h.cpp\nwhyinclude: targeted audit cannot bind projected directive at offset 574 to selected provider in d:/devel/fn/engine/source/runtime/core/public/misc/textfilter.h\nwhyinclude: recursive oracle report: D:/devel/temp/wi-5550/run/jobs/364/minimality.json\nwhyinclude: minimality audit incomplete: time-limit; no absent dependency certified"), LogEntryType_Info});
+		TooltipReport audit; v.BuildErrorTooltip(audit);
+		u32 auditLinks = 0; bool headerPath = false, primaryPath = false, reportPath = false;
+		for (auto& row : audit.rows) if (row.kind == TooltipReport::SourceLink && row.source.path.find(TC("devel/")) != TString::npos)
+		{
+			++auditLinks;
+			headerPath |= row.source.path == TC("d:/devel/fn/engine/source/runtime/core/public/misc/textfilter.h");
+			primaryPath |= row.source.path == TC("d:/devel/fn/engine/intermediate/build/win64/x64/blankprogramiwyu/development/core/h/58/textfilter.h.cpp");
+			reportPath |= row.source.path == TC("D:/devel/temp/wi-5550/run/jobs/364/minimality.json");
+		}
+		Check(auditLinks == 4 && headerPath && primaryPath && reportPath, "exact whyinclude audit produces four clickable occurrences with clean targets");
+		firstFailure.logLines = std::move(previousLogs);
+	}
 	u32 originalCode = firstFailure.exitCode;
 	struct ExitExample { u32 code; const tchar* expected; };
 	for (auto example : {ExitExample{1, TC("exit 1")}, ExitExample{0x7fffffffu, TC("exit 2147483647")}, ExitExample{0x80000000u, TC("exit -2147483648")}, ExitExample{0xc0000005u, TC("exit -1073741819")}, ExitExample{0xffffffffu, TC("exit -1")}})
@@ -230,6 +268,21 @@ int wmain(int argc, wchar_t** argv)
 	v.BeginTooltipSelection(linkPoint);
 	POINT dragEnd{linkPoint.x + 70, linkPoint.y}; v.UpdateTooltipInteraction(dragEnd); v.EndTooltipSelection(dragEnd);
 	Check(v.opened == beforeOpen + 1 && !v.GetTooltipCopyText().empty(), "dragging a hyperlink selects it without opening it");
+	const auto includeLine = TCV("In file included from D:/devel/fn/Engine/Source/Runtime/Core/Private/ProfilingDebugging/MemoryTrace.cpp:25:");
+	failed.logLines[0].text = TC("In file included from D:/devel/fn/Engine/Source/Runtime/Core/Private/ProfilingDebugging/MemoryTrace.cpp:25:\nRuntime/TraceLog/Public\\Trace/Detail/Important/ImportantLogScope.inl:248:49: error: unknown type name 'AnsiString'; did you mean 'FAnsiString'?\n 248 | struct FImportantLogScope::FFieldSet<FieldMeta, AnsiString>\n     |                                                 ^~~~~~~~~~\n     |                                                 FAnsiString\nRuntime/Core/Public\\Containers/ContainersFwd.h:24:7: note: 'FAnsiString' declared here\n  24 | class FAnsiString;\n     |       ^");
+	TooltipReport includeReport; v.BuildErrorTooltip(includeReport);
+	Check(includeReport.rows[3].kind == TooltipReport::SourceLink && ToView(includeReport.rows[3].label).Equals(includeLine), "include-stack link retains the original context line");
+	Check(includeReport.rows[3].source.path == TC("D:/devel/fn/Engine/Source/Runtime/Core/Private/ProfilingDebugging/MemoryTrace.cpp") && includeReport.rows[3].source.line == 25, "include-stack link opens the actual filename at line 25");
+	v.m_tooltipScroll = 0; v.PaintTooltipReport(context, includeReport);
+	Check(includeReport.copyText.find(includeLine.data) != TString::npos && includeReport.copyText.find(TC("FFieldSet<FieldMeta, AnsiString>")) != TString::npos, "copy preserves include context and source excerpts");
+	Check(!v.m_tooltipSourceLinks.empty() && v.m_tooltipSourceLinks[0].source == &includeReport.rows[3].source, "wrapped include line exposes clickable regions");
+	linkPoint = {v.m_tooltipSourceLinks[0].rect.left + 5, v.m_tooltipSourceLinks[0].rect.top + 2};
+	v.UpdateTooltipInteraction(linkPoint);
+	Check(v.m_tooltipHoveredSource == &includeReport.rows[3].source, "include-stack link supports hover underlining and copy-path context");
+	beforeOpen = v.opened; v.BeginTooltipSelection(linkPoint); v.EndTooltipSelection(linkPoint);
+	Check(v.opened == beforeOpen + 1 && v.target.path == includeReport.rows[3].source.path && v.target.line == 25 && !v.target.column, "click dispatch strips include prose and passes the exact file and line");
+	v.SelectAllTooltipText();
+	Check(v.GetTooltipCopyText() == includeReport.copyText, "include-stack links remain selectable and copyable");
 	trace.failedProcesses.clear();
 	v.m_tooltipSelectionStart = v.m_tooltipSelectionEnd = 0; v.PaintErrorTooltip(context);
 	Check(v.m_errorReport.rows.size() == 2 && v.m_errorReport.rows[1].label.find(TC("no matching")) != TString::npos, "count-only traces do not fabricate errors");

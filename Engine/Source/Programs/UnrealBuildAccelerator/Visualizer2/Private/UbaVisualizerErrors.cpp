@@ -55,6 +55,23 @@ namespace uba
 			// Also recognize a standalone path without a compiler line/column suffix.
 			StringView path = line;
 			if (path.count > 1 && path.data[0] == '"' && path.data[path.count - 1] == '"') path = StringView(path.data + 1, path.count - 2);
+			if (!IsSourceFilePath(path))
+			{
+				u32 position = 0, begin = 0, length = 0;
+				while (FindDiagnosticPath(line, position, begin, length))
+				{
+					if (begin > position) report.Add(TooltipReport::Text, StringView(line.data + position, begin - position));
+					StringView target(line.data + begin, length);
+					report.Add(TooltipReport::SourceLink, target);
+					report.rows.back().source.path.assign(target.data, target.count);
+					position = begin + length;
+				}
+				if (position)
+				{
+					if (position < line.count) report.Add(TooltipReport::Text, StringView(line.data + position, line.count - position));
+					return;
+				}
+			}
 			report.Add(IsSourceFilePath(path) ? TooltipReport::SourceLink : TooltipReport::Text, line);
 			if (report.rows.back().kind == TooltipReport::SourceLink) report.rows.back().source.path.assign(path.data, path.count);
 		};
@@ -77,12 +94,14 @@ namespace uba
 					size_t end = begin;
 					while (end < entry.text.size() && entry.text[end] != '\n' && entry.text[end] != '\r') ++end;
 					StringView line(entry.text.data() + begin, u32(end - begin));
-					SourceLocation source; u32 message = 0;
-					if (ParseDiagnosticSource(line, source, message))
+					SourceLocation source; u32 message = 0; bool includedFrom = false;
+					if (ParseDiagnosticSource(line, source, message, &includedFrom))
 					{
 						text.Clear().Append(source.path).Appendf(TC(":%u"), source.line);
 						if (source.column) text.Appendf(TC(":%u"), source.column);
-						report.Add(TooltipReport::SourceLink, text);
+						// Preserve include-stack context and punctuation in the displayed
+						// (and copied) line; only the parsed filename goes to the opener.
+						report.Add(TooltipReport::SourceLink, includedFrom ? StringView(line.data, message) : StringView(text));
 						report.rows.back().source = std::move(source);
 						if (message < line.count) addDiagnostic(StringView(line.data + message, line.count - message));
 					}

@@ -14,6 +14,7 @@ namespace uba
 	class Visualizer
 	{
 	public:
+		struct HitTestResult;
 		Visualizer(VisualizerConfig& config, Logger& logger, VisualizerBackend& backend);
 		void InitBrushes();
 
@@ -49,6 +50,24 @@ namespace uba
 		u32 GetSummaryAlertState();
 		RECT GetSummaryButtonRect(u32 button) const;
 		void PaintSummaryButtons(VisualizerBackend::PaintContext& context);
+		struct TraceTab
+		{
+			TString key, name, label;
+			bool file = false, live = false, finished = false;
+			u32 errors = 0;
+			std::shared_ptr<TraceReader::RetainedData> retained;
+		};
+		TraceTab* FindTraceTab(StringView key);
+		void RegisterCurrentTrace();
+		bool RefreshTraceTabs(bool autoSwitch = true);
+		bool ActivateTraceTab(StringView key);
+		bool ToggleTracePin(StringView key);
+		bool HandleTraceControl();
+		RECT GetTraceControlsRect() const;
+		RECT GetTracePinRect() const;
+		void PaintTracePin(VisualizerBackend::PaintContext& context, RECT rect, bool pinned, bool hovered);
+		void PaintTraceTabs(VisualizerBackend::PaintContext& context);
+		bool HitTestTraceControls(HitTestResult& result, POINT point);
 		void ShowHelp();
 		void PaintHelpTooltip(VisualizerBackend::PaintContext& context);
 		void BuildHelpTooltip(TooltipReport& report, bool mac);
@@ -61,7 +80,6 @@ namespace uba
 
 		using Font = VisualizerBackend::Font;
 		using PaintContext = VisualizerBackend::PaintContext;
-		struct HitTestResult;
 		void PaintActiveWorkView(PaintContext& context);
 		StringView GetPanelWatermarkText() const;
 		void PaintPanelWatermark(PaintContext& context, const RECT& canvas);
@@ -154,6 +172,8 @@ namespace uba
 		static constexpr u32 Button_Options = VisualizerFlag_Count;
 		static constexpr u32 Button_Layers = VisualizerFlag_Count + 1;
 		static constexpr u32 Button_Help = VisualizerFlag_Count + 2;
+		static constexpr u32 Button_TracePin = VisualizerFlag_Count + 3;
+		static constexpr u32 Button_TraceMore = VisualizerFlag_Count + 4;
 		enum SummaryAlert { Alert_Throttling = 1, Alert_Killing = 2, Alert_RecentKill = 4 };
 
 		struct Stats
@@ -194,6 +214,7 @@ namespace uba
 			Stats stats;
 			u32 buttonSelected = ~0u;
 			u32 traceButtonSelected = ~0u;
+			bool tracePinSelected = false;
 			float timelineSelected = 0;
 			u32 fetchedFilesSelected = ~0u;
 			bool workSelected = false;
@@ -239,7 +260,15 @@ namespace uba
 		Futex m_activeTracesLock;
 		Vector<TString> m_activeTraces; // Live traces on the listen channel, newest first
 
-		struct TraceButton { RECT rect; TString trace; };
+		struct TraceButton { RECT rect; u32 tabIndex; RECT pinRect = {}; };
+		Vector<TraceTab> m_traceTabs; // UI thread only; listener only updates m_activeTraces.
+		TString m_currentTraceKey;
+		TString m_pendingAutoTraceKey;
+		Vector<TString> m_traceMenuKeys; // Snapshot for an open native trace chooser.
+		std::shared_ptr<TraceReader::RetainedData> m_pendingTraceData;
+		u32 m_firstTraceTab = 0, m_visibleTraceTabs = 0;
+		RECT m_traceMoreRect = {};
+		bool m_tracePinSelected = false;
 		struct StatusLink { RECT rect; TString link; };
 		Vector<StatusLink> m_statusLinks;
 		Vector<TraceButton> m_traceButtons; // Rebuilt each paint; hwnd thread only
@@ -274,6 +303,8 @@ namespace uba
 		BrushHandle m_summaryWarningBrush = nullptr;
 		BrushHandle m_summaryErrorBrush = nullptr;
 		PenHandle m_cursorPen = nullptr;
+		PenHandle m_tracePinIdlePen = nullptr;
+		BrushHandle m_tracePinBrush = nullptr;
 		COLORREF m_mutedColor = {};
 
 		COLORREF m_textColor = {};
@@ -307,6 +338,8 @@ namespace uba
 		int m_processFontOffsetY = 0;
 
 		Font m_defaultFont;
+		int m_viewButtonWidth = 36;
+		bool m_menuOpen = false;
 		Font m_summaryFont;
 		Font m_processFont;
 		Font m_laneFont;

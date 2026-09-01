@@ -320,6 +320,8 @@ namespace uba
 		}
 
 		m_cursorPen = m_backend.CreatePen(m_config.DarkMode ? RGB(145, 194, 216) : RGB(40, 112, 149));
+		m_tracePinBrush = m_backend.CreateSolidBrush(m_config.DarkMode ? RGB(145, 194, 216) : RGB(40, 112, 149));
+		m_tracePinIdlePen = m_backend.CreatePen(m_config.DarkMode ? RGB(77, 96, 112) : RGB(140, 157, 172));
 		m_textPen = m_backend.CreatePen(m_textColor);
 		m_sendPen = m_backend.CreatePen(m_sendColor);
 		m_recvPen = m_backend.CreatePen(m_recvColor);
@@ -367,8 +369,14 @@ namespace uba
 	{
 		if (m_client || (m_fileName.IsEmpty() && !m_usingNamed)) return false;
 		m_holdTraceForReplay = true;
+		auto* tab = FindTraceTab(m_currentTraceKey);
+		auto retained = tab ? tab->retained : nullptr;
 		Reset();
-		if (!m_fileName.IsEmpty())
+		if (retained)
+		{
+			if (!m_trace.StartReadRetained(m_traceView, retained, true)) return false;
+		}
+		else if (!m_fileName.IsEmpty())
 		{
 			if (!m_trace.ReadFile(m_traceView, m_fileName.data, true)) return false;
 		}
@@ -452,6 +460,7 @@ namespace uba
 
 	void Visualizer::HitTest(HitTestResult& outResult, PaintContext& context, const POINT& pos)
 	{
+		if (HitTestTraceControls(outResult, pos)) return;
 		if (IsCompactView() || IsActiveWorkView() || m_traceView.sessions.empty())
 			for (u32 button : {Button_Layers, Button_Options, Button_Help})
 			{
@@ -497,12 +506,6 @@ namespace uba
 			for (auto& link : m_statusLinks)
 				if (pos.x >= link.rect.left && pos.x < link.rect.right && pos.y >= link.rect.top && pos.y < link.rect.bottom)
 					outResult.hyperLink = link.link;
-			for (u32 i = 0; i < m_traceButtons.size(); ++i)
-			{
-				auto& r = m_traceButtons[i].rect;
-				if (pos.x >= r.left && pos.x < r.right && pos.y >= r.top && pos.y < r.bottom)
-					outResult.traceButtonSelected = i;
-			}
 			return;
 		}
 
@@ -523,16 +526,6 @@ namespace uba
 				}
 				left -= boxStride;
 				right -= boxStride;
-			}
-		}
-
-		for (u32 i = 0, n = u32(m_traceButtons.size()); i != n; ++i)
-		{
-			const RECT& r = m_traceButtons[i].rect;
-			if (pos.x >= r.left && pos.x <= r.right && pos.y >= r.top && pos.y <= r.bottom)
-			{
-				outResult.traceButtonSelected = i;
-				return;
 			}
 		}
 
@@ -1875,7 +1868,7 @@ namespace uba
 			context.Line(left, IsCompactView() ? GetSummaryHeight() : 2, left, timelineTop);
 			context.SetPen(m_textPen);
 
-			if (timelineSelected >= 0)
+			if (timelineSelected >= 0 && !m_menuOpen)
 			{
 				StringBuffer<> b;
 				u32 milliseconds = u32(timelineSelected * 1000.0f);
@@ -1968,41 +1961,7 @@ namespace uba
 				drawText(TCV("MEM"), m_memColor);
 			}
 
-			// One button per live trace on the listen channel, left of the stats legend.
-			// The trace currently shown gets the brighter box; clicking a button switches.
-			m_traceButtons.clear();
-			if (m_listenChannel.count)
-			{
-				Vector<TString> traces;
-				{
-					SCOPED_FUTEX(m_activeTracesLock, lock);
-					traces = m_activeTraces;
-				}
-				bool onlyCurrent = traces.size() == 1 && m_namedTrace.Equals(traces[0].c_str());
-				if (!traces.empty() && !onlyCurrent)
-				{
-					context.SetFont(m_defaultFont);
-					context.SetTextColor(m_textColor);
-					int buttonHeight = m_defaultFont.height + 4;
-					left -= 10;
-					for (auto& trace : traces)
-					{
-						StringView name(trace.c_str(), u32(trace.size()));
-						int textWidth = Min(int(context.GetTextSize(name).cx), 200);
-						left -= textWidth + 14;
-						RECT r{ left, 2, left + textWidth + 8, 2 + buttonHeight };
-						bool isCurrent = m_namedTrace.Equals(trace.c_str());
-						context.FillRect(r, isCurrent ? m_traceButtonSelectedBrush : m_traceButtonBrush);
-						context.SetPen(m_traceButtonSelected == u32(m_traceButtons.size()) ? m_textPen : m_checkboxPen);
-						context.Rectangle(r.left, r.top, r.right, r.bottom);
-						RECT clip = r;
-						clip.left += 4;
-						clip.right -= 4;
-						context.Text(clip.left, r.top + 2, name, &clip);
-						m_traceButtons.push_back({ r, trace });
-					}
-				}
-			}
+			PaintTraceTabs(context);
 
 			context.SetTextColor(m_textColor);
 		}
@@ -2011,6 +1970,9 @@ namespace uba
 			PaintSummary(context);
 		}
 
+		// Keep pinned cards while editing/copying, but remove transient hover cards
+		// before the native menu is drawn. The selection remains available to actions.
+		if (m_menuOpen && !m_selectionPinned) return;
 		if (m_helpVisible)
 			PaintHelpTooltip(context);
 		else if (m_errorsSelected)
@@ -2039,12 +2001,21 @@ namespace uba
 			logger.Info(TC("%s %s"), TC("Show"), tooltip[m_buttonSelected]);
 			logger.DrawAtCursor();
 		}
-		else if (m_traceButtonSelected != ~0u && m_traceButtonSelected < m_traceButtons.size())
+		else if (m_buttonSelected == Button_TracePin || (m_tracePinSelected && m_traceButtonSelected < m_traceButtons.size()))
 		{
-			context.SetFont(m_popupFont);
-			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush, &m_tooltipScroll, m_selectionPinned, m_selectionPinned ? &m_tooltipAnchor : nullptr);
-			logger.Info(TC("%s"), m_traceButtons[m_traceButtonSelected].trace.c_str());
-			logger.DrawAtCursor();
+			auto* tab = FindTraceTab(m_buttonSelected == Button_TracePin ? m_currentTraceKey : m_traceTabs[m_traceButtons[m_traceButtonSelected].tabIndex].key);
+			if (tab)
+			{
+				context.SetFont(m_tooltipFont);
+				context.SetTextColor(m_textColor);
+				StringView text = tab->retained ? TCV("Unpin trace") : TCV("Pin trace to keep it after the build ends");
+				RECT anchor = m_buttonSelected == Button_TracePin ? GetTracePinRect() : m_traceButtons[m_traceButtonSelected].pinRect;
+				int width = Min(int(context.GetTextSize(text).cx) + 16, Max(1, m_clientWidth - 12));
+				int left = Max(6, Min(int(anchor.left), m_clientWidth - width - 6));
+				RECT r{left, anchor.bottom + 6, left + width, anchor.bottom + m_tooltipFont.height + 18};
+				context.FillRect(r, m_tooltipBackgroundBrush);
+				context.TextInBar(left + 8, r, text, &r);
+			}
 		}
 		else if (m_fetchedFilesSelected != ~0u)
 		{
@@ -2740,6 +2711,15 @@ namespace uba
 
 	bool Visualizer::NewTrace(u32 replay, bool paused)
 	{
+		auto retained = m_pendingTraceData;
+		if (!retained)
+		{
+			TString key = !m_fileName.IsEmpty() ? TC("file:") : TC("named:");
+			key += !m_fileName.IsEmpty() ? m_fileName.data : m_newTraceName.data;
+			if (auto* tab = FindTraceTab(key)) retained = tab->retained;
+			if (!retained && key == m_currentTraceKey && !m_client)
+				retained = m_trace.RetainData(m_fileName.IsEmpty() && !m_traceView.finished);
+		}
 		m_firstErrorObserved = false;
 		m_sessionDisplay.clear();
 		m_selectionPinned = false;
@@ -2770,7 +2750,13 @@ namespace uba
 				UpdateScrollbars(true);
 			});
 
-		if (m_client)
+		if (retained)
+		{
+			if (!m_trace.StartReadRetained(m_traceView, retained, replay != 0)) return false;
+			if (m_fileName.IsEmpty()) m_namedTrace.Clear().Append(m_newTraceName);
+			PostNewTitle(GetTitlePrefix(title).Append(m_fileName.IsEmpty() ? StringView(m_namedTrace) : StringView(m_fileName)));
+		}
+		else if (m_client)
 		{
 			if (!m_trace.StartReadClient(m_traceView, *m_client))
 			{
@@ -2782,7 +2768,7 @@ namespace uba
 		}
 		else if (!m_fileName.IsEmpty())
 		{
-			m_trace.ReadFile(m_traceView, m_fileName.data, m_replay != 0);
+			if (!m_trace.ReadFile(m_traceView, m_fileName.data, m_replay != 0)) return false;
 			m_traceView.finished = m_replay == 0;
 			PostNewTitle(GetTitlePrefix(title).Appendf(TC("%s (v%u) - %s"), m_fileName.data, m_traceView.version, GetWorldTime((u64)0).data));
 		}
@@ -2791,11 +2777,11 @@ namespace uba
 			if (!m_trace.StartReadNamed(m_traceView, m_newTraceName.data, true, m_replay != 0))
 				return false;
 			m_namedTrace.Clear().Append(m_newTraceName);
-			m_traceView.finished = false;
 			PostNewTitle(GetTitlePrefix(title).Appendf(TC("%s (Listening for new sessions on channel '%s')"), m_namedTrace.data, m_listenChannel.data));
 		}
 
 		if (m_replay) SetReplayPosition(0);
+		RegisterCurrentTrace();
 		AutoShowFirstError();
 		return true;
 	}
@@ -2832,6 +2818,11 @@ namespace uba
 		}
 
 		SyncSessionDisplay();
+		if (auto* tab = FindTraceTab(m_currentTraceKey))
+		{
+			if (tab->finished != m_traceView.finished || tab->errors != m_traceView.progressErrorCount) changed = true;
+			tab->finished = m_traceView.finished; tab->errors = m_traceView.progressErrorCount;
+		}
 		// Reuse the existing update cadence to expire transient alerts, even with
 		// auto-scroll disabled and no newly recorded trace events.
 		u32 alertState = IsCompactView() || IsActiveWorkView() ? GetSummaryAlertState() : 0;
@@ -2930,6 +2921,7 @@ namespace uba
 			m_activeProcessGraphSelected = false;
 			m_buttonSelected = ~0u;
 			m_traceButtonSelected = ~0u;
+			m_tracePinSelected = false;
 			m_timelineSelected = 0;
 			m_fetchedFilesSelected = ~0u;
 			m_workSelected = false;
@@ -2960,6 +2952,8 @@ namespace uba
 	void Visualizer::UpdateDefaultFont()
 	{
 		UpdateFont(m_defaultFont, m_config.fontSize, true);
+		// Measure on font changes, never during paint or hit testing.
+		m_viewButtonWidth = Max(30, m_backend.GetFontTextWidth(m_defaultFont, TCV("View")) + 12);
 		UpdateFont(m_summaryFont, Max(18, int(m_config.fontSize) + 3), false);
 		m_laneGutterDigits = 0;
 		UpdateFont(m_panelFont, m_config.fontSize, false, true);
@@ -3055,7 +3049,7 @@ namespace uba
 
 	bool Visualizer::UpdateSelection(POINT pos)
 	{
-		if (m_selectionPinned)
+		if (m_selectionPinned || m_menuOpen)
 			return false;
 		HitTestResult res;
 		{
@@ -3069,7 +3063,7 @@ namespace uba
 			res.sessionSelectedIndex == m_sessionSelectedIndex && res.sessionCollapseSelected == m_sessionCollapseSelected &&
 			res.sessionInfoSelected == m_sessionInfoSelected &&
 			res.statsSelected == m_statsSelected && res.stats == m_stats &&
-			res.buttonSelected == m_buttonSelected && res.traceButtonSelected == m_traceButtonSelected &&
+			res.buttonSelected == m_buttonSelected && res.traceButtonSelected == m_traceButtonSelected && res.tracePinSelected == m_tracePinSelected &&
 			res.timelineSelected == m_timelineSelected &&
 			res.activeProcessGraphSelected == m_activeProcessGraphSelected && 
 			res.activeProcessCount == m_activeProcessCount && 
@@ -3094,6 +3088,7 @@ namespace uba
 		m_activeProcessCount = res.activeProcessCount;
 		m_buttonSelected = res.buttonSelected;
 		m_traceButtonSelected = res.traceButtonSelected;
+		m_tracePinSelected = res.tracePinSelected;
 		m_timelineSelected = res.timelineSelected;
 		m_fetchedFilesSelected = res.fetchedFilesSelected;
 		m_workSelected = res.workSelected;

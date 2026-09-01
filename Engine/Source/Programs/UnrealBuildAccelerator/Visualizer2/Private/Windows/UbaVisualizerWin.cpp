@@ -4,6 +4,7 @@
 #include "UbaConfig.h"
 #include "UbaVisualizerBackendD2D.h"
 #include "UbaVisualizerHost.h"
+#include "UbaVisualizerMenu.h"
 
 #include <algorithm>
 #include <uxtheme.h>
@@ -18,6 +19,8 @@
 #pragma comment (lib, "Imm32.lib")
 #define WM_NEWTRACE WM_USER+1
 #define WM_SETTITLE WM_USER+2
+#define WM_TRACESCHANGED WM_USER+3
+#define WM_SHOWMENU WM_USER+4
 
 namespace uba
 {
@@ -45,58 +48,24 @@ namespace uba
 	extern bool g_isInAssertMessageBox;
 #endif
 
-	enum
-	{
-		Popup_LayerFirst = 1000,
-		Popup_LayerLast = Popup_LayerFirst + Visualizer::VisualizerFlag_Count - 1,
-		Popup_ExpandAll,
-		Popup_CollapseAll,
-		Popup_ToggleSession,
-		Popup_MinimalPanel,
-		Popup_PinDetails,
-		Popup_AnimatePanel,
-		Popup_GraphCompact,
-		Popup_GraphMedium,
-		Popup_GraphLarge,
-		Popup_GraphTall,
-		Popup_Help,
-		Popup_CopySessionInfo = 3,
-		Popup_CopyProcessInfo,
-		Popup_CopyProcessLog,
-		Popup_CopyProcessBreadcrumbs,
-		Popup_CopyWorkInfo,
-		Popup_Replay,
-		Popup_Pause,
-		Popup_Play,
-		Popup_JumpToEnd,
-
-#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) Popup_##name,
-		UBA_VISUALIZER_FLAGS2
-#undef UBA_VISUALIZER_FLAG
-
-		Popup_IncreaseFontSize,
-		Popup_DecreaseFontSize,
-
-		Popup_SaveAs,
-		Popup_SaveSettings,
-		Popup_OpenSettings,
-		Popup_Quit,
-	};
-
-	static HMENU CreateLayersMenu(const VisualizerConfig& config)
+	static HMENU CreateNativeMenu(const Vector<VisualizerMenuItem>& items)
 	{
 		HMENU menu = CreatePopupMenu();
-		u32 index = 0;
-#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) AppendMenuW(menu, MF_STRING | (config.show##name ? MF_CHECKED : 0), Popup_LayerFirst + index++, TC(desc));
-		UBA_VISUALIZER_FLAGS1
-#undef UBA_VISUALIZER_FLAG
-		AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-		AppendMenuW(menu, MF_STRING, Popup_ExpandAll, L"Expand all helpers");
-		AppendMenuW(menu, MF_STRING, Popup_CollapseAll, L"Collapse all helpers");
-		AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-		const wchar_t* heights[] = {L"Graphs: Compact (24 px)", L"Graphs: Medium (48 px)", L"Graphs: Large (80 px)", L"Graphs: Tall (128 px)"};
-		for (u32 i = 0; i != 4; ++i)
-			AppendMenuW(menu, MF_STRING | (config.graphHeight == Visualizer::GraphHeightPresets[i] ? MF_CHECKED : 0), Popup_GraphCompact + i, heights[i]);
+		for (auto& item : items)
+		{
+			if (item.text.empty()) { AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); continue; }
+			UINT flags = MF_STRING | (item.checked ? MF_CHECKED : 0) | (item.enabled ? 0 : MF_GRAYED);
+			if (!item.children.empty()) AppendMenuW(menu, flags | MF_POPUP, UINT_PTR(CreateNativeMenu(item.children)), item.text.c_str());
+			else
+			{
+				AppendMenuW(menu, flags, item.command, item.text.c_str());
+				if (item.radio)
+				{
+					MENUITEMINFOW info{sizeof(info)}; info.fMask = MIIM_FTYPE; info.fType = MFT_RADIOCHECK;
+					SetMenuItemInfoW(menu, item.command, FALSE, &info);
+				}
+			}
+		}
 		return menu;
 	}
 
@@ -143,31 +112,8 @@ namespace uba
 
 	void VisualizerWin::ShowLayersMenu()
 	{
-		HMENU menu = CreateLayersMenu(m_config);
-		RECT r = GetSummaryButtonRect(Button_Layers);
-		POINT point{r.left, r.bottom};
-		ClientToScreen(m_hwnd, &point);
-		m_showPopup = true;
-		u32 command = u32(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, m_hwnd, nullptr));
-		DestroyMenu(menu);
-		m_showPopup = false;
-		if (command == Popup_ExpandAll) SetAllSessionsCollapsed(false);
-		if (command == Popup_CollapseAll) SetAllSessionsCollapsed(true);
-		if (command >= Popup_GraphCompact && command <= Popup_GraphTall)
-		{
-			SetGraphHeight(int(GraphHeightPresets[command - Popup_GraphCompact]));
-			m_settingsDirty = true;
-		}
-		if (command >= Popup_LayerFirst && command <= Popup_LayerLast)
-		{
-			bool* flags = &m_config.showProgress;
-			flags[command - Popup_LayerFirst] = !flags[command - Popup_LayerFirst];
-			m_settingsDirty = true;
-			RecalculateLayout();
-			if (m_config.AutoSaveSettings) SaveSettings();
-		}
-		UnselectAndRedraw();
-		Redraw(false);
+		auto r = GetSummaryButtonRect(Button_Layers);
+		SendMessage(m_hwnd, WM_SHOWMENU, 1, MAKELPARAM(r.left, r.bottom));
 	}
 
 	VisualizerBackend& CreateBackend(VisualizerConfig& config, VisualizerWin& v)
@@ -260,40 +206,9 @@ namespace uba
 			{
 				SCOPED_FUTEX(m_activeTracesLock, lock);
 				m_activeTraces = std::move(traces);
-
-				bool currentAlive = false;
-				for (auto& trace : m_activeTraces)
-					if (m_newTraceName.Equals(trace.c_str()))
-					{
-						currentAlive = true;
-						break;
-					}
-
-				// Stay on the current trace while its session is alive. When it finishes
-				// (removes itself from the channel) attach to the newest active one; if
-				// none is active the finished view stays up for post-mortem.
-				if (!currentAlive && !m_holdTraceForReplay)
-				{
-					m_newTraceName.Clear();
-
-					StringBuffer<128> filter;
-					if (!m_config.ShowAllTraces)
-					{
-						OwnerInfo ownerInfo = GetOwnerInfo();
-						if (ownerInfo.pid)
-							filter.Appendf(L"_%s%u", ownerInfo.id, ownerInfo.pid);
-					}
-
-					for (auto& trace : m_activeTraces)
-						if (StringView(trace.c_str(), u32(trace.size())).EndsWith(filter.data))
-						{
-							m_newTraceName.Append(trace.c_str());
-							m_usingNamed = true;
-							PostNewTrace(0, false);
-							break;
-						}
-				}
 			}
+			// Selection, pin lifetime and layout belong to the window thread.
+			PostMessage(m_hwnd, WM_TRACESCHANGED, 0, 0);
 
 			m_listenTimeout.IsSet(1000);
 		}
@@ -1079,6 +994,15 @@ namespace uba
 			m_settingsDirty |= HandleScroll(point, 0, float(GET_WHEEL_DELTA_WPARAM(wParam)), control, shift);
 			return 0;
 		}
+		case WM_TRACESCHANGED:
+		{
+			if (RefreshTraceTabs())
+			{
+				RecalculateLayout(); Redraw(false);
+				if (!m_traceView.finished) SetTimer(m_hwnd, 0, 200, NULL);
+			}
+			return 0;
+		}
 		case WM_MOUSEHWHEEL:
 		{
 			if (m_dragToScrollCounter > 0) break;
@@ -1180,6 +1104,11 @@ namespace uba
 				UnselectAndRedraw();
 				break;
 			}
+			if (HandleTraceControl())
+			{
+				if (!m_traceView.finished) SetTimer(m_hwnd, 0, 200, NULL);
+				return 0;
+			}
 			if (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected)
 			{
 				GetCursorPos(&m_tooltipAnchor);
@@ -1189,7 +1118,9 @@ namespace uba
 				break;
 			}
 			if (m_buttonSelected == Button_Help) { SetFocus(hWnd); ShowHelp(); return 0; }
-			if (m_buttonSelected == Button_Options && m_traceView.sessions.empty()) { SendMessage(hWnd, WM_RBUTTONUP, 0, lParam); return 0; }
+			if (m_buttonSelected == Button_Layers) { ShowLayersMenu(); return 0; }
+			if (m_buttonSelected == Button_TraceMore) { auto r = m_traceMoreRect; SendMessage(hWnd, WM_SHOWMENU, 3, MAKELPARAM(r.left, r.bottom)); return 0; }
+			if (m_buttonSelected == Button_Options) { auto r = GetSummaryButtonRect(Button_Options); SendMessage(hWnd, WM_SHOWMENU, 2, MAKELPARAM(r.left, r.bottom)); return 0; }
 			if (!m_parentHwnd && m_traceView.sessions.empty())
 			{
 				int centerHrz = m_clientWidth/2;
@@ -1218,17 +1149,6 @@ namespace uba
 				break;
 			}
 
-			if (m_buttonSelected == Button_Layers)
-			{
-				if (IsActiveWorkView()) { SetActiveWorkView(false); m_settingsDirty = true; }
-				else ShowLayersMenu();
-				break;
-			}
-			if (m_buttonSelected == Button_Options)
-			{
-				SendMessage(hWnd, WM_RBUTTONUP, 0, lParam);
-				break;
-			}
 			if (m_sessionCollapseSelected && m_sessionSelectedIndex != ~0u)
 			{
 				ToggleSession(m_sessionSelectedIndex);
@@ -1246,19 +1166,6 @@ namespace uba
 				m_backend.DeleteContext(context);
 				UpdateScrollbars(true);
 				Redraw(false);
-			}
-			else if (m_traceButtonSelected != ~0u && m_traceButtonSelected < m_traceButtons.size())
-			{
-				auto& trace = m_traceButtons[m_traceButtonSelected].trace;
-				if (!m_namedTrace.Equals(trace.c_str()))
-				{
-					{
-						SCOPED_FUTEX(m_activeTracesLock, lock);
-						m_newTraceName.Clear().Append(trace.c_str());
-						m_usingNamed = true;
-					}
-					PostNewTrace(0, false);
-				}
 			}
 			else if (m_timelineSelected != 0)
 			{
@@ -1350,12 +1257,13 @@ namespace uba
 			m_tooltipSelecting = false; m_tooltipPressedSource = {};
 			break;
 
+		case WM_SHOWMENU:
 		case WM_RBUTTONUP:
 		{
 			POINT point;
 			point.x = LOWORD(lParam);
 			point.y = HIWORD(lParam);
-			if (m_selectionPinned && PtInRect(&m_tooltipBounds, point) && m_tooltipTextReport)
+			if (Msg == WM_RBUTTONUP && m_selectionPinned && PtInRect(&m_tooltipBounds, point) && m_tooltipTextReport)
 			{
 				Redraw(true);
 				SourceLocation source;
@@ -1384,77 +1292,20 @@ namespace uba
 				break;
 			}
 
-			HMENU hMenu = CreatePopupMenu();
-			HMENU layers = CreateLayersMenu(m_config);
-			AppendMenuW(hMenu, MF_POPUP | (IsActiveWorkView() ? MF_GRAYED : 0), (UINT_PTR)layers, L"Overview layers");
-			AppendMenuW(hMenu, MF_STRING, Popup_ExpandAll, L"Expand all helpers");
-			AppendMenuW(hMenu, MF_STRING, Popup_CollapseAll, L"Collapse all helpers");
-			if (m_sessionSelectedIndex != ~0u)
-				AppendMenuW(hMenu, MF_STRING, Popup_ToggleSession, IsSessionCollapsed(m_sessionSelectedIndex) ? L"Expand session" : L"Collapse session");
-			AppendMenuW(hMenu, MF_STRING | (IsActiveWorkView() ? MF_CHECKED : 0), Popup_MinimalPanel, L"Active Work view (Ctrl+Tab)");
-			AppendMenuW(hMenu, MF_STRING | (m_config.AnimateActiveWork ? MF_CHECKED : 0), Popup_AnimatePanel, L"Animate Active Work transitions");
-			if (m_errorsSelected || m_processSelected || m_sessionSelectedIndex != ~0u || m_workSelected || m_statsSelected || m_activeProcessGraphSelected)
-				AppendMenuW(hMenu, MF_STRING, Popup_PinDetails, L"Pin details (wheel scrolls; Esc closes)");
-			AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+			auto kind = Msg != WM_SHOWMENU ? VisualizerMenuKind::Context : wParam == 1 ? VisualizerMenuKind::View : wParam == 3 ? VisualizerMenuKind::Traces : VisualizerMenuKind::Options;
+			HMENU hMenu = CreateNativeMenu(BuildVisualizerMenu(*this, kind));
 			ClientToScreen(hWnd, &point);
-
-#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) \
-				AppendMenuW(hMenu, MF_STRING | (m_config.name ? MF_CHECKED : 0), Popup_##name, TC(desc));
-			UBA_VISUALIZER_FLAGS2
-#undef UBA_VISUALIZER_FLAG
-
-				AppendMenuW(hMenu, MF_STRING, Popup_IncreaseFontSize, L"&Increase Font Size");
-			AppendMenuW(hMenu, MF_STRING, Popup_DecreaseFontSize, L"&Decrease Font Size");
-
-			AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-
-			if (m_sessionSelectedIndex != ~0u)
-			{
-				AppendMenuW(hMenu, MF_STRING, Popup_CopySessionInfo, L"&Copy Session Info");
-				AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-			}
-			else if (m_processSelected)
-			{
-				const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
-
-				AppendMenuW(hMenu, MF_STRING, Popup_CopyProcessInfo, L"&Copy Process Info");
-				if (!process.logLines.empty())
-					AppendMenuW(hMenu, MF_STRING, Popup_CopyProcessLog, L"Copy Process &Log");
-				if (!process.breadcrumbs.empty())
-					AppendMenuW(hMenu, MF_STRING, Popup_CopyProcessBreadcrumbs, L"Copy Process &Breadcrumbs");
-				AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-			}
-			else if (m_workSelected)
-			{
-				AppendMenuW(hMenu, MF_STRING, Popup_CopyWorkInfo, L"&Copy Work Info");
-			}
-
-			if (!m_traceView.sessions.empty())
-			{
-				if (!m_client)
-				{
-					if (!m_replay || m_traceView.finished)
-						AppendMenuW(hMenu, MF_STRING, Popup_Replay, L"&Replay Trace");
-					if (m_replay)
-					{
-						if (!m_traceView.finished)
-							AppendMenuW(hMenu, MF_STRING, m_paused ? Popup_Play : Popup_Pause, m_paused ? L"&Play" : L"&Pause");
-						AppendMenuW(hMenu, MF_STRING, Popup_JumpToEnd, m_fileName.IsEmpty() ? L"&Return To Live" : L"&Jump To End");
-					}
-				}
-
-				if (m_fileName.IsEmpty())
-					AppendMenuW(hMenu, MF_STRING, Popup_SaveAs, L"&Save Trace");
-
-				AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-			}
-
-			AppendMenuW(hMenu, MF_STRING, Popup_SaveSettings, L"Save Position/Settings");
-			AppendMenuW(hMenu, MF_STRING, Popup_OpenSettings, L"Open Settings file");
-			AppendMenuW(hMenu, MF_STRING, Popup_Help, L"Help (F1)");
-			AppendMenuW(hMenu, MF_STRING, Popup_Quit, L"&Quit");
 			m_showPopup = true;
+			m_menuOpen = true;
+			Redraw(true);
 			u32 command = u32(TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hWnd, NULL));
+			m_menuOpen = false;
+			if (command >= Popup_TraceFirst && command - Popup_TraceFirst < m_traceMenuKeys.size())
+			{
+				TString key = m_traceMenuKeys[command - Popup_TraceFirst];
+				m_pendingAutoTraceKey.clear();
+				if (ActivateTraceTab(key) && !m_traceView.finished) SetTimer(hWnd, 0, 200, NULL);
+			}
 			if (command == Popup_Help) { DestroyMenu(hMenu); m_showPopup = false; ShowHelp(); return 0; }
 			if (command >= Popup_GraphCompact && command <= Popup_GraphTall)
 			{
@@ -1471,6 +1322,7 @@ namespace uba
 			}
 			switch (command)
 			{
+			case Popup_PinTrace: ToggleTracePin(m_currentTraceKey); break;
 			case Popup_PinDetails:
 				GetCursorPos(&m_tooltipAnchor);
 				ScreenToClient(m_hwnd, &m_tooltipAnchor);
@@ -1494,8 +1346,9 @@ namespace uba
 				m_config.AutoShowFirstError = !m_config.AutoShowFirstError;
 				m_settingsDirty = true;
 				break;
+			case Popup_Overview:
 			case Popup_MinimalPanel:
-				SetActiveWorkView(!IsActiveWorkView());
+				SetActiveWorkView(command == Popup_MinimalPanel);
 				m_settingsDirty = true;
 				break;
 			case Popup_AnimatePanel:
@@ -1675,7 +1528,7 @@ namespace uba
 			}
 			if (wParam == 'L' && (GetKeyState(VK_CONTROL) & 0x8000))
 			{
-				if (!IsActiveWorkView()) ShowLayersMenu();
+				ShowLayersMenu();
 				break;
 			}
 			if (wParam == VK_SPACE)

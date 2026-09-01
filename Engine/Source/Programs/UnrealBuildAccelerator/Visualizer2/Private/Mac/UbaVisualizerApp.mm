@@ -4,10 +4,11 @@
 
 #include "UbaFile.h"
 #include "UbaVisualizer.h"
+#include "UbaVisualizerMenu.h"
 
 namespace uba { class VisualizerMac; }
 
-@interface VisualizerCanvasView : NSView
+@interface VisualizerCanvasView : NSView <NSMenuDelegate>
 {
     NSTrackingArea* _tracking;
 	NSTimer* _tickTimer;
@@ -24,44 +25,26 @@ namespace uba { class VisualizerMac; }
 
 enum
 {
-	Popup_CopySessionInfo = 3,
-	Popup_CopyProcessInfo,
-	Popup_CopyProcessLog,
-	Popup_CopyProcessBreadcrumbs,
-	Popup_CopyWorkInfo,
-	Popup_Replay,
-	Popup_Pause,
-	Popup_Play,
-	Popup_JumpToEnd,
-
-	#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) Popup_##name,
-	UBA_VISUALIZER_FLAGS2
-	#undef UBA_VISUALIZER_FLAG
-
-	Popup_IncreaseFontSize,
-	Popup_DecreaseFontSize,
-
-	Popup_SaveAs,
-	Popup_SaveSettings,
-	Popup_OpenSettings,
-	Popup_Quit,
-	Popup_LayerFirst = 1000,
-	Popup_LayerLast = Popup_LayerFirst + uba::Visualizer::VisualizerFlag_Count - 1,
-	Popup_ActiveWorkView,
-	Popup_ExpandAll,
-	Popup_CollapseAll,
-	Popup_GraphCompact,
-	Popup_GraphMedium,
-	Popup_GraphLarge,
-	Popup_GraphTall,
-	Popup_TooltipOpen = 2000,
-	Popup_TooltipCopyPath,
-	Popup_TooltipCopySelection,
-	Popup_TooltipCopyAll,
-	Popup_TooltipSelectAll,
-	Popup_Help,
-	Popup_AnimatePanel,
+	Popup_TooltipOpen = 2000, Popup_TooltipCopyPath, Popup_TooltipCopySelection,
+	Popup_TooltipCopyAll, Popup_TooltipSelectAll,
 };
+
+static NSMenu* CreateNativeMenu(const uba::Vector<uba::VisualizerMenuItem>& items, id target)
+{
+	NSMenu* menu = [[NSMenu alloc] initWithTitle:@""];
+	menu.autoenablesItems = NO;
+	menu.delegate = target;
+	for (auto& entry : items)
+	{
+		if (entry.text.empty()) { [menu addItem:[NSMenuItem separatorItem]]; continue; }
+		NSString* title = [NSString stringWithUTF8String:entry.text.c_str()];
+		NSMenuItem* item = [menu addItemWithTitle:title action:(entry.children.empty() ? @selector(onMenuItem:) : nullptr) keyEquivalent:@""];
+		item.target = target; item.tag = entry.command; item.enabled = entry.enabled;
+		item.state = entry.checked ? NSControlStateValueOn : NSControlStateValueOff;
+		if (!entry.children.empty()) [menu setSubmenu:CreateNativeMenu(entry.children, target) forItem:item];
+	}
+	return menu;
+}
 
 namespace uba
 {
@@ -539,6 +522,12 @@ namespace uba
 		{
 			CFRelease((CTFontRef)font);
 		}
+		virtual int GetFontTextWidth(const Font& font, StringView text) override
+		{
+			PaintContextMac context(*this, nullptr, {0, 0});
+			context.SetFont(font);
+			return int(context.GetTextSize(text).cx);
+		}
 
 		CGColorSpaceRef colorSpaceRef;
 		List<CGColorRef> colors;
@@ -644,6 +633,13 @@ namespace uba
 
 		void MenuClicked(int id)
 		{
+			if (id >= Popup_TraceFirst && u32(id - Popup_TraceFirst) < m_traceMenuKeys.size())
+			{
+				TString key = m_traceMenuKeys[id - Popup_TraceFirst];
+				m_pendingAutoTraceKey.clear();
+				if (ActivateTraceTab(key)) { [m_view startTimer]; Redraw(false); }
+				return;
+			}
 			if (id >= Popup_TooltipOpen && id <= Popup_TooltipSelectAll)
 			{
 				if (id == Popup_TooltipOpen) m_tooltipActionStatus = OpenSourceFile(m_tooltipMenuSource) ? TC("") : TC("Could not open here. Right-click the link to copy its path.");
@@ -671,8 +667,14 @@ namespace uba
 			{
 			case Popup_ExpandAll: SetAllSessionsCollapsed(false); break;
 			case Popup_CollapseAll: SetAllSessionsCollapsed(true); break;
-			case Popup_ActiveWorkView:
-				SetActiveWorkView(!IsActiveWorkView());
+			case Popup_PinTrace: ToggleTracePin(m_currentTraceKey); break;
+			case Popup_PinDetails:
+				m_tooltipAnchor = ((VisualizerBackendMac&)m_backend).m_mousePos;
+				m_selectionPinned = true; Redraw(false); return;
+			case Popup_ToggleSession: ToggleSession(m_sessionSelectedIndex); break;
+			case Popup_Overview:
+			case Popup_MinimalPanel:
+				SetActiveWorkView(id == Popup_MinimalPanel);
 				break;
 			case Popup_Help: ShowHelp(); return;
 			case Popup_AnimatePanel:
@@ -759,6 +761,22 @@ namespace uba
 				Redraw(true);
 				break;
 			}
+			case Popup_IncreaseFontSize:
+			case Popup_DecreaseFontSize:
+				m_config.fontSize = u32(Max(10, int(m_config.fontSize) + (id == Popup_IncreaseFontSize ? 1 : -1)));
+				UpdateDefaultFont(); UpdateProcessFont(); RecalculateLayout(); Redraw(false); break;
+			case Popup_SaveAs:
+			{
+				NSSavePanel* panel = [NSSavePanel savePanel]; panel.nameFieldStringValue = @"Trace.uba";
+				if ([panel runModal] == NSModalResponseOK) m_trace.SaveAs(panel.URL.fileSystemRepresentation);
+				break;
+			}
+			case Popup_SaveSettings: SaveSettings(); break;
+			case Popup_OpenSettings:
+				SaveSettings();
+				[[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:m_config.filename.c_str()]]];
+				break;
+			case Popup_Quit: [NSApp terminate:nil]; break;
 			case Popup_AutoSaveSettings:
 				m_config.AutoSaveSettings = !m_config.AutoSaveSettings;
 				break;
@@ -819,7 +837,7 @@ namespace uba
 				else if (x >= m_tooltipBounds.left && x < m_tooltipBounds.right && y >= m_tooltipBounds.top && y < m_tooltipBounds.bottom) [[NSCursor IBeamCursor] set];
 				else [[NSCursor arrowCursor] set];
 			}
-			else if (m_buttonSelected != ~0u || m_sessionCollapseSelected || m_sessionInfoSelected || m_errorsSelected || !m_hyperLinkSelected.empty()) [[NSCursor pointingHandCursor] set];
+			else if (m_buttonSelected != ~0u || m_traceButtonSelected != ~0u || m_sessionCollapseSelected || m_sessionInfoSelected || m_errorsSelected || !m_hyperLinkSelected.empty()) [[NSCursor pointingHandCursor] set];
 			else [[NSCursor arrowCursor] set];
 		}
 
@@ -834,6 +852,7 @@ namespace uba
 				m_selectionPinned = false; m_tooltipScroll = 0; UnselectAndRedraw(); return;
 			}
 			UpdateSelection();
+			if (HandleTraceControl()) { if (!m_traceView.finished) [m_view startTimer]; return; }
 			if (m_buttonSelected == Button_Help) { ShowHelp(); return; }
 			if (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected)
 			{
@@ -871,11 +890,6 @@ namespace uba
 					RecalculateLayout(); UpdateAutoscroll(); [m_view startTimer]; Redraw(false);
 				}
 			}
-			else if (m_traceButtonSelected < m_traceButtons.size())
-			{
-				TString trace = m_traceButtons[m_traceButtonSelected].trace;
-				PostNewTrace(trace);
-			}
 			else if (m_buttonSelected == ~0u) { m_panning = true; m_panPoint = {int(x), int(y)}; }
 		}
 
@@ -910,51 +924,21 @@ namespace uba
 					return false;
 				}
 
-				// Decide (off the main thread) whether we need to switch trace. The channel can
-				// report the same live trace across many polls, so we must NOT tear down the
-				// current view just because a poll returned no change - only switch when the
-				// trace we are showing is no longer live on the channel.
-				TString nextTrace;
-				bool needSwitch = false;
 				{
 					SCOPED_FUTEX(m_activeTracesLock, lock);
 					m_activeTraces = std::move(traces);
-
-					bool currentAlive = false;
-					for (auto& trace : m_activeTraces)
-						if (m_newTraceName.Equals(trace.c_str()))
-						{
-							currentAlive = true;
-							break;
-						}
-
-					// Stay on the current trace while its session is alive. When it finishes
-					// (removes itself from the channel) attach to the newest active one; if
-					// none is active the finished view stays up for post-mortem.
-					if (!currentAlive && !m_holdTraceForReplay)
-					{
-						m_newTraceName.Clear(); // Forget the dead trace so the same name reappearing later counts as new
-
-						StringBuffer<128> filter;
-						if (!m_config.ShowAllTraces)
-						{
-							OwnerInfo ownerInfo = GetOwnerInfo();
-							if (ownerInfo.pid)
-								filter.Appendf(TC("_%s%u"), ownerInfo.id, ownerInfo.pid);
-						}
-
-						for (auto& trace : m_activeTraces)
-							if (StringView(trace.c_str(), u32(trace.size())).EndsWith(filter.data))
-							{
-								nextTrace = trace;
-								needSwitch = true;
-								break;
-							}
-					}
 				}
-
-				if (needSwitch && !m_holdTraceForReplay)
-					dispatch_sync(dispatch_get_main_queue(), ^{ if (!m_holdTraceForReplay) PostNewTrace(nextTrace); });
+				// Never wait on the main queue: opening a file joins this listener
+				// from that queue. Coalesce notifications while it is busy.
+				if (!m_traceRefreshPending.exchange(true))
+					dispatch_async(dispatch_get_main_queue(), ^{
+						m_traceRefreshPending = false;
+						if (!m_listenDone && RefreshTraceTabs())
+						{
+							RecalculateLayout(); Redraw(false);
+							if (!m_traceView.finished) [m_view startTimer];
+						}
+					});
 
 				Sleep(500);
 			}
@@ -978,6 +962,7 @@ namespace uba
 		VisualizerCanvasView* m_view;
 		Event m_listenTimeout;
 		Atomic<bool> m_listenDone;
+		Atomic<bool> m_traceRefreshPending = false;
 		Thread m_listenThread;
 		bool m_settingsDirty = false;
 		bool m_panning = false;
@@ -1119,12 +1104,9 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 	}
 	if ((control || command) && [key isEqualToString:@"l"])
 	{
-		if (!_visualizer->IsActiveWorkView())
-		{
-			NSMenu* menu = [self menuForEvent:event];
-			auto r = _visualizer->GetSummaryButtonRect(Visualizer::Button_Layers);
-			[menu.itemArray.firstObject.submenu popUpMenuPositioningItem:nil atLocation:NSMakePoint(r.left, r.bottom) inView:self];
-		}
+		NSMenu* menu = CreateNativeMenu(BuildVisualizerMenu(*_visualizer, VisualizerMenuKind::View), self);
+		auto r = _visualizer->GetSummaryButtonRect(Visualizer::Button_Layers);
+		[menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(r.left, r.bottom) inView:self];
 		return;
 	}
 	if (command || control) { [super keyDown:event]; return; }
@@ -1207,21 +1189,10 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 		_visualizer->MouseDown(p.x, p.y, (event.modifierFlags & NSEventModifierFlagShift) != 0); return;
 	}
 	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_Help) { _visualizer->ShowHelp(); return; }
-	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_Layers)
+	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_Layers || _visualizer->m_buttonSelected == uba::Visualizer::Button_Options || _visualizer->m_buttonSelected == uba::Visualizer::Button_TraceMore)
 	{
-		if (_visualizer->IsActiveWorkView())
-		{
-			_visualizer->SetActiveWorkView(false);
-			_visualizer->SaveSettings();
-			return;
-		}
-		NSMenu* menu = [self menuForEvent:event];
-		[NSMenu popUpContextMenu:menu.itemArray.firstObject.submenu withEvent:event forView:self];
-		return;
-	}
-	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_Options)
-	{
-		[NSMenu popUpContextMenu:[self menuForEvent:event] withEvent:event forView:self];
+		auto kind = _visualizer->m_buttonSelected == uba::Visualizer::Button_Layers ? uba::VisualizerMenuKind::View : _visualizer->m_buttonSelected == uba::Visualizer::Button_TraceMore ? uba::VisualizerMenuKind::Traces : uba::VisualizerMenuKind::Options;
+		[NSMenu popUpContextMenu:CreateNativeMenu(uba::BuildVisualizerMenu(*_visualizer, kind), self) withEvent:event forView:self];
 		return;
 	}
 	_visualizer->MouseDown(p.x, p.y);
@@ -1278,96 +1249,19 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 		menu.autoenablesItems = NO;
 		return menu;
 	}
-	NSMenu* layers = [[NSMenu alloc] initWithTitle:@"Overview layers"];
-	NSMenuItem* layersItem = [menu addItemWithTitle:@"Overview layers" action:nil keyEquivalent:@""];
-	layersItem.enabled = !_visualizer->IsActiveWorkView();
-	[menu setSubmenu:layers forItem:layersItem];
-	int layerIndex = 0;
-	#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) \
-		{ NSMenuItem* item = [layers addItemWithTitle:@desc action:@selector(onMenuItem:) keyEquivalent:@""]; \
-			item.target = self; \
-			item.tag = Popup_LayerFirst + layerIndex++; \
-			item.state = _visualizer->m_config.show##name ? NSControlStateValueOn : NSControlStateValueOff; \
-		}
-	UBA_VISUALIZER_FLAGS1
-	#undef UBA_VISUALIZER_FLAG
-	layers.autoenablesItems = NO;
-	[layers addItem:[NSMenuItem separatorItem]];
-	NSMenuItem* expand = [layers addItemWithTitle:@"Expand all helpers" action:@selector(onMenuItem:) keyEquivalent:@""];
-	expand.target = self; expand.tag = Popup_ExpandAll;
-	NSMenuItem* collapse = [layers addItemWithTitle:@"Collapse all helpers" action:@selector(onMenuItem:) keyEquivalent:@""];
-	collapse.target = self; collapse.tag = Popup_CollapseAll;
-	[layers addItem:[NSMenuItem separatorItem]];
-	NSArray<NSString*>* heights = @[@"Graphs: Compact (24 px)", @"Graphs: Medium (48 px)", @"Graphs: Large (80 px)", @"Graphs: Tall (128 px)"];
-	for (int i = 0; i != 4; ++i)
-	{
-		NSMenuItem* item = [layers addItemWithTitle:heights[i] action:@selector(onMenuItem:) keyEquivalent:@""];
-		item.target = self; item.tag = Popup_GraphCompact + i;
-		item.state = _visualizer->m_config.graphHeight == uba::Visualizer::GraphHeightPresets[i] ? NSControlStateValueOn : NSControlStateValueOff;
-	}
-	[menu addItem:[NSMenuItem separatorItem]];
-	NSMenuItem* activeView = [menu addItemWithTitle:@"Active Work view" action:@selector(onMenuItem:) keyEquivalent:@""];
-	activeView.target = self;
-	activeView.tag = Popup_ActiveWorkView;
-	activeView.state = _visualizer->IsActiveWorkView() ? NSControlStateValueOn : NSControlStateValueOff;
-	NSMenuItem* animate = [menu addItemWithTitle:@"Animate Active Work transitions" action:@selector(onMenuItem:) keyEquivalent:@""];
-	animate.target = self; animate.tag = Popup_AnimatePanel;
-	animate.state = _visualizer->m_config.AnimateActiveWork ? NSControlStateValueOn : NSControlStateValueOff;
+	return CreateNativeMenu(BuildVisualizerMenu(*_visualizer, VisualizerMenuKind::Context), self);
+}
 
-	if (_visualizer->m_sessionSelectedIndex != ~0u)
-	{
-		NSMenuItem* item = [menu addItemWithTitle:@"Copy Session Info" action:@selector(onMenuItem:) keyEquivalent:@""];
-		item.tag = Popup_CopySessionInfo;
-		[menu addItem:[NSMenuItem separatorItem]];
-	}
-	else if (_visualizer->m_processSelected)
-	{
-		const TraceView::Process& process = _visualizer->m_traceView.GetProcess(_visualizer->m_processSelectedLocation);
+- (void)menuWillOpen:(NSMenu*)menu {
+	if (menu.supermenu) return;
+	_visualizer->m_menuOpen = true;
+	[self setNeedsDisplay:YES]; [self displayIfNeeded];
+}
 
-		NSMenuItem* item = [menu addItemWithTitle:@"Copy Process Info" action:@selector(onMenuItem:) keyEquivalent:@""];
-		item.tag = Popup_CopyProcessInfo;
-		if (!process.logLines.empty())
-		{
-			NSMenuItem* logItem = [menu addItemWithTitle:@"Copy Process Log" action:@selector(onMenuItem:) keyEquivalent:@""];
-			logItem.tag = Popup_CopyProcessLog;
-		}
-		if (!process.breadcrumbs.empty())
-		{
-			NSMenuItem* breadcrumbsItem = [menu addItemWithTitle:@"Copy Process Breadcrumbs" action:@selector(onMenuItem:) keyEquivalent:@""];
-			breadcrumbsItem.tag = Popup_CopyProcessBreadcrumbs;
-		}
-		[menu addItem:[NSMenuItem separatorItem]];
-	}
-	else if (_visualizer->m_workSelected)
-	{
-		NSMenuItem* item = [menu addItemWithTitle:@"Copy Work Info" action:@selector(onMenuItem:) keyEquivalent:@""];
-		item.tag = Popup_CopyWorkInfo;
-		[menu addItem:[NSMenuItem separatorItem]];
-	}
-
-	#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) \
-		{ NSMenuItem* item = [menu addItemWithTitle:@desc action:@selector(onMenuItem:) keyEquivalent:@""]; \
-			item.target = self; \
-			item.tag = Popup_##name; \
-			item.state = _visualizer->m_config.name ? NSControlStateValueOn : NSControlStateValueOff; \
-		}
-				UBA_VISUALIZER_FLAGS2
-	#undef UBA_VISUALIZER_FLAG
-
-	[menu addItem:[NSMenuItem separatorItem]];
-	auto addAction = [&](NSString* title, int tag) {
-		NSMenuItem* item = [menu addItemWithTitle:title action:@selector(onMenuItem:) keyEquivalent:@""];
-		item.target = self; item.tag = tag;
-	};
-	if (!_visualizer->m_traceView.sessions.empty() && !_visualizer->m_client)
-	{
-		addAction(@"Replay Trace", Popup_Replay);
-		if (!_visualizer->m_traceView.finished) addAction(_visualizer->m_paused ? @"Play (Space)" : @"Pause (Space)", _visualizer->m_paused ? Popup_Play : Popup_Pause);
-		addAction(_visualizer->m_fileName.IsEmpty() ? @"Return to Live" : @"Jump to End", Popup_JumpToEnd);
-	}
-	addAction(@"Help (F1)", Popup_Help);
-	menu.autoenablesItems = NO;
-	return menu;
+- (void)menuDidClose:(NSMenu*)menu {
+	if (menu.supermenu) return;
+	_visualizer->m_menuOpen = false;
+	[self setNeedsDisplay:YES];
 }
 
 - (void)onMenuItem:(NSMenuItem*)sender {

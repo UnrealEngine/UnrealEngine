@@ -24,6 +24,7 @@ struct PanelContext : VisualizerBackend::PaintContext
 	void Text(int, int, StringView text, const RECT*) override { textDraws.emplace_back(text.data, text.count); }
 	void TextInBar(int, const RECT& bar, StringView text, const RECT* = nullptr) override
 	{
+		if (text.Equals(TCV("View")) || text.Equals(TCV("?"))) return; // Header, not process labels.
 		TString value(text.data, text.count);
 		if (value.find(TC("KILLING")) == 0 || value.find(TC("RECENT KILL")) == 0 || value.find(TC("THROTTLING")) == 0) { alerts.push_back({value, bar}); return; }
 		if (text.Equals(TC("In Progress")) || text.Equals(TC("Success")) || text.Equals(TC("Error")) || text.Equals(TC("Paused")) || text.Equals(TC("Incomplete")) || text.Equals(TC("Cancelled"))) { ++watermarkDraws; return; }

@@ -5,9 +5,12 @@ param(
     [Parameter(Mandatory=$true)][string]$Output,
     [int]$Frames = 120,
     [switch]$Replay,
+    [switch]$Listen,
     [switch]$GDI,
     [switch]$PauseAfterLoad,
     [switch]$CheckLayers,
+    [switch]$CheckOptions,
+    [switch]$CheckTraceChooser,
     [switch]$ObservePanel,
     [switch]$Embedded,
     [switch]$MeasureTooltip,
@@ -84,12 +87,35 @@ public static class VisualizerWindow {
     public static bool VerifyLayers(IntPtr popup) {
         var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
         if (!GetMenuBarInfo(popup, -4, 0, ref info) || GetMenuItemCount(info.Menu) != 22) return false;
-        for (int i = 0; i < 14; ++i)
-            if (GetMenuItemID(info.Menu, i) != 1000 + i || GetSubMenu(info.Menu, i) != IntPtr.Zero) return false;
-        if (GetMenuItemID(info.Menu, 15) != 1014 || GetMenuItemID(info.Menu, 16) != 1015) return false;
+        if (GetMenuItemID(info.Menu, 0) != 1025 || GetMenuItemID(info.Menu, 1) != 1017) return false;
+        uint[] common = {12, 1010, 13, 1005, 1006, 1007};
+        for (int i = 0; i < common.Length; ++i)
+            if (GetMenuItemID(info.Menu, 3 + i) != common[i]) return false;
         for (int i = 0; i < 4; ++i)
-            if (GetMenuItemID(info.Menu, 18 + i) != 1020 + i || GetSubMenu(info.Menu, 18 + i) != IntPtr.Zero) return false;
+            if (GetMenuItemID(info.Menu, 10 + i) != 1020 + i) return false;
+        for (int i = 0; i < 21; ++i) if (GetSubMenu(info.Menu, i) != IntPtr.Zero) return false;
+        if (GetSubMenu(info.Menu, 21) == IntPtr.Zero || GetMenuItemID(info.Menu, 15) != 1014 || GetMenuItemID(info.Menu, 16) != 1015) return false;
         return true;
+    }
+    public static bool VerifyOptions(IntPtr popup) {
+        var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
+        if (!GetMenuBarInfo(popup, -4, 0, ref info) || GetMenuItemCount(info.Menu) != 20) return false;
+        for (int i = 0; i < 20; ++i) if (GetSubMenu(info.Menu, i) != IntPtr.Zero) return false;
+        if (GetMenuItemID(info.Menu, 0) != 8 || GetMenuItemID(info.Menu, 4) != 1026 || GetMenuItemID(info.Menu, 5) != 27) return false;
+        return true;
+    }
+    public static bool VerifyTraceChooser(IntPtr popup) {
+        var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
+        if (!GetMenuBarInfo(popup, -4, 0, ref info) || GetMenuItemCount(info.Menu) < 3) return false;
+        for (int i = 0; i < GetMenuItemCount(info.Menu); ++i)
+            if (GetMenuItemID(info.Menu, i) != 3000 + i) return false;
+        return true;
+    }
+    public static bool VerifyActiveWorkMenu(IntPtr popup) {
+        var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
+        return GetMenuBarInfo(popup, -4, 0, ref info) && GetMenuItemCount(info.Menu) == 5 &&
+            GetMenuItemID(info.Menu, 0) == 1025 && GetMenuItemID(info.Menu, 1) == 1017 &&
+            GetMenuItemID(info.Menu, 3) == 1019;
     }
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int command);
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
@@ -107,6 +133,7 @@ public static class VisualizerWindow {
 }
 '@
 $arguments = @('-nocopy', "-file=`"$Trace`"", "-config=`"$Config`"")
+if ($Listen) { $arguments = @('-nocopy', "-listen=`"$Trace`"", "-config=`"$Config`"") }
 $testHost = [IntPtr]::Zero
 if ($Embedded) {
     $testHost = [VisualizerWindow]::CreateTestHost()
@@ -163,21 +190,25 @@ try {
         $panelCpu = [Math]::Round(($app.TotalProcessorTime.TotalMilliseconds - $panelStartCpu) / $panelWatch.Elapsed.TotalSeconds, 3)
     }
     $layersVerified = $false
-    if ($CheckLayers) {
+    if ($CheckLayers -or $CheckTraceChooser -or $CheckOptions) {
         $clientRect = New-Object VisualizerWindow+Rect
         [void][VisualizerWindow]::GetClientRect($handle, [ref]$clientRect)
-        # Default 13-pixel UI font: click the quiet Layers target, not Options.
-		$click = [IntPtr](($clientRect.Right - 170) -bor (12 -shl 16))
-        [void][VisualizerWindow]::PostMessage($handle, 0x0201, [IntPtr]::Zero, $click)
+        # Open through the same native menu message used by the header buttons.
+		$click = [IntPtr](($clientRect.Right - 80) -bor (28 -shl 16))
+        $kind = if ($CheckTraceChooser) { 3 } elseif ($CheckOptions) { 2 } else { 1 }
+        [void][VisualizerWindow]::PostMessage($handle, 0x0404, [IntPtr]$kind, $click)
         try {
             $menuDeadline = [DateTime]::UtcNow.AddSeconds(3)
             do {
                 Start-Sleep -Milliseconds 50
                 $popup = [VisualizerWindow]::FindPopup($app.Id)
             } while ($popup -eq 0 -and [DateTime]::UtcNow -lt $menuDeadline)
-            $layersVerified = $popup -ne 0 -and [VisualizerWindow]::VerifyLayers($popup)
-            if (!$layersVerified) { throw 'Layers did not open a flat menu with all 14 controls' }
+            $layersVerified = $popup -ne 0 -and $(if ($CheckTraceChooser) { [VisualizerWindow]::VerifyTraceChooser($popup) } elseif ($CheckOptions) { [VisualizerWindow]::VerifyOptions($popup) } else { [VisualizerWindow]::VerifyLayers($popup) })
+            if (!$layersVerified) { throw 'Flat View / options / trace chooser menu validation failed' }
+            # A popup can be discoverable before Windows finishes its initial paint/animation.
+            Start-Sleep -Milliseconds 200
             CaptureWindow ([IO.Path]::ChangeExtension($Output, '.layers-menu.png')) $popup
+            CaptureWindow ([IO.Path]::ChangeExtension($Output, '.menu-background.png'))
         }
         finally {
             [void][VisualizerWindow]::SendMessage($handle, 0x001F, [IntPtr]::Zero, [IntPtr]::Zero)
@@ -209,7 +240,7 @@ try {
 			if ($CheckHelp) {
 				$helpClient = New-Object VisualizerWindow+Rect
 				[void][VisualizerWindow]::GetClientRect($handle, [ref]$helpClient)
-				ClickAt ($helpClient.Right - 25) 12
+				ClickAt ($helpClient.Right - 12) 12
 				CaptureWindow ([IO.Path]::ChangeExtension($Output, '.help.png'))
 				[void][VisualizerWindow]::SendMessage($handle, 0x020A, [IntPtr]((-1200 -shl 16) -bor 8), [IntPtr]::Zero)
 				CaptureWindow ([IO.Path]::ChangeExtension($Output, '.help-scrolled.png'))
@@ -342,13 +373,23 @@ try {
     $app.Refresh()
     $idleCpu = $app.TotalProcessorTime.TotalMilliseconds - $cpu
     if ($ObservePanel) {
-        # Switching back must produce the saved overview, not a set of disabled layers.
+        # Active Work has its own small native menu, with an explicit Overview choice.
+        # The mode transition and saved layer state are covered by PanelRegression.
         $panelRect = New-Object VisualizerWindow+Rect
         [void][VisualizerWindow]::GetClientRect($handle, [ref]$panelRect)
-        $panelClick = [IntPtr](($panelRect.Right - 170) -bor (12 -shl 16))
-        [void][VisualizerWindow]::SendMessage($handle, 0x0201, [IntPtr]::Zero, $panelClick)
-        [void][VisualizerWindow]::SendMessage($handle, 0x0202, [IntPtr]::Zero, $panelClick)
-        CaptureWindow ([IO.Path]::ChangeExtension($Output, '.overview.png'))
+        $panelClick = [IntPtr](($panelRect.Right - 80) -bor (28 -shl 16))
+        [void][VisualizerWindow]::PostMessage($handle, 0x0404, [IntPtr]1, $panelClick)
+        $menuDeadline = [DateTime]::UtcNow.AddSeconds(3)
+        do {
+            Start-Sleep -Milliseconds 50
+            $popup = [VisualizerWindow]::FindPopup($app.Id)
+        } while ($popup -eq 0 -and [DateTime]::UtcNow -lt $menuDeadline)
+        if ($popup -eq 0) { throw 'Active Work View menu did not open' }
+        try {
+            if (![VisualizerWindow]::VerifyActiveWorkMenu($popup)) { throw 'Active Work menu contains irrelevant layers or is missing view choices' }
+            CaptureWindow ([IO.Path]::ChangeExtension($Output, '.view-menu.png')) $popup
+        }
+        finally { [void][VisualizerWindow]::SendMessage($handle, 0x001F, [IntPtr]::Zero, [IntPtr]::Zero) }
     }
     [pscustomobject]@{
         Executable = $Exe; Frames = $Frames

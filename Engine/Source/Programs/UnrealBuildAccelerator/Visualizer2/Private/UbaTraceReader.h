@@ -7,6 +7,7 @@
 #include "UbaStats.h"
 #include "UbaTrace.h"
 #include "UbaSessionSummary.h"
+#include <memory>
 
 #if !PLATFORM_WINDOWS
 typedef void* HBITMAP;
@@ -259,6 +260,21 @@ namespace uba
 		bool StartReadNamed(TraceView& out, const tchar* namedTrace, bool silentFail = false, bool replay = false);
 		bool UpdateReadNamed(TraceView& out, u64 maxTime, bool& outChanged);
 
+		// Pins share the raw mapping, not parsed/GPU state. A live writer can keep
+		// appending while another trace is selected, with no background parsing.
+		struct RetainedData
+		{
+			RetainedData(Logger& logger) : logger(logger) {}
+			~RetainedData();
+			Logger& logger;
+			FileMappingHandle handle;
+			u8* begin = nullptr;
+			u64 capacity = 0, size = 0;
+			bool live = false;
+		};
+		std::shared_ptr<RetainedData> RetainData(bool live);
+		bool StartReadRetained(TraceView& out, std::shared_ptr<RetainedData> data, bool replay);
+
 		bool ReadMemory(TraceView& out, bool trackHost, u64 maxTime);
 		bool ReadTrace(TraceView& out, BinaryReader& reader, u64 maxTime);
 		void StopAllActive(TraceView& out, u64 stopTime);
@@ -290,6 +306,8 @@ namespace uba
 		u8* m_memoryBegin = nullptr;
 		u8* m_memoryPos = nullptr;
 		u8* m_memoryEnd = nullptr;
+		u64 m_memoryCapacity = 0;
+		std::shared_ptr<RetainedData> m_retainedData;
 		Futex m_memoryFutex;
 
 		#if PLATFORM_WINDOWS
