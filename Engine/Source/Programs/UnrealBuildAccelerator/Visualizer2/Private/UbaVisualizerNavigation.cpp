@@ -10,7 +10,7 @@ namespace uba
 		float x = m_scrollPosX, y = m_scrollPosY;
 		m_scrollPosX = Max(Min(0.0f, float(m_clientWidth - m_contentWidth)), Min(0.0f, x + dx));
 		m_scrollPosY = Max(Min(0.0f, float(m_clientHeight - m_contentHeight)), Min(0.0f, y + dy));
-		if (dx) m_autoScroll = !m_traceView.finished && m_scrollPosX <= float(m_clientWidth - m_contentWidth);
+		if (dx != 0.0f) m_autoScroll = !m_traceView.finished && m_scrollPosX <= float(m_clientWidth - m_contentWidth);
 		if (x != m_scrollPosX || y != m_scrollPosY) { UpdateScrollbars(true); UpdateSelection(); Redraw(false); }
 	}
 
@@ -62,7 +62,7 @@ namespace uba
 		}
 		m_zoomScrollTarget = ~0u; m_zoomScrollRemainder = 0;
 		float delta = dy != 0 ? dy : dx;
-		if (!delta) return false;
+		if (delta == 0.0f) return false;
 		float oldScale = m_config.horizontalScaleValue;
 		if (IsActiveWorkView()) oldScale = float(GetPanelTimeTransform(GetPlayTime()).pixelsPerSecond / (50.0 * m_zoomValue));
 		float scale = Max(0.001f, Min(1000.0f, oldScale * float(std::exp(Max(-4.0f, Min(4.0f, delta * 0.0006f))))));

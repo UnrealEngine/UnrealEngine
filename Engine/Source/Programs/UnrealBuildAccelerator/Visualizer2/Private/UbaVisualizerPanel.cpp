@@ -227,7 +227,7 @@ namespace uba
 		std::sort(m_panelOrder.begin(), m_panelOrder.end(), [](PanelRow* a, PanelRow* b) { return a->start != b->start ? a->start < b->start : a->id < b->id; });
 		const int top = GetPanelHeaderHeight();
 		float available = float(Max(0, m_clientHeight - top - GetTimelineHeight() - 4));
-		float count = float(Max(size_t(1), m_trace.m_activeProcesses.size()));
+		float count = Max(1.0f, float(m_trace.m_activeProcesses.size()));
 		float gap = Min(1.0f, available / count * 0.15f);
 		float step = Min(float(m_config.maxActiveProcessHeight) + gap, available / count);
 		float y = float(top);
@@ -246,7 +246,7 @@ namespace uba
 			}
 			else if (row->targetY != targetY || row->targetHeight != targetHeight || row->targetOpacity != targetOpacity)
 			{
-				if (!row->height && !row->opacity) row->y = targetY;
+				if (row->height == 0.0f && row->opacity == 0.0f) row->y = targetY;
 				row->fromY = row->y; row->fromHeight = row->height; row->fromOpacity = row->opacity;
 				row->transitionStart = now;
 			}
