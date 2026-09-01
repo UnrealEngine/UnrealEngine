@@ -15,6 +15,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/Engine.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "DataStorage/Debug/Log.h"
 
 #include "ContentBrowserDataUtils.h"
@@ -516,8 +517,25 @@ void FTedsAssetData::OnAssetsRemoved(TConstArrayView<FAssetData> InAssetsRemoved
 		{
 			RowsToRemove.Add(AssetRow);
 		}
-		AddedAssets.Remove(Asset);
-		UpdatedAssets.Remove(Asset);
+	}
+
+	if (!AddedAssets.IsEmpty() || !UpdatedAssets.IsEmpty())
+	{
+		// Using TSet to optimize vs calling Remove on each item in TArray
+		TSet<FTopLevelAssetPath> RemovedAssetPaths;
+		RemovedAssetPaths.Reserve(InAssetsRemoved.Num());
+		for (const FAssetData& Asset : InAssetsRemoved)
+		{
+			RemovedAssetPaths.Add(FTopLevelAssetPath(Asset.PackageName, Asset.AssetName));
+		}
+
+		auto IsRemoved = [&RemovedAssetPaths](const FAssetData& PendingAsset)
+		{
+			return RemovedAssetPaths.Contains(FTopLevelAssetPath(PendingAsset.PackageName, PendingAsset.AssetName));
+		};
+
+		AddedAssets.RemoveAll(IsRemoved);
+		UpdatedAssets.RemoveAll(IsRemoved);
 	}
 
 	Database.BatchRemoveRows(RowsToRemove);
@@ -748,13 +766,22 @@ void FTedsAssetData::OnPathsRemoved(TConstArrayView<FStringView> InPathsRemoved)
 	LLM_SCOPE_BYNAME(TEXT("FTedsAssetData"))
 #endif
 
+	// Using TSet to optimize vs calling Remove on each item in TArray
+	TSet<FName> RemovedPathNames;
+	RemovedPathNames.Reserve(InPathsRemoved.Num());
+
 	for (const FStringView Path : InPathsRemoved)
 	{
 		FName PathName(Path);
 		FMapKey PathKey = FMapKey(PathName);
 		Database.RemoveRow(Database.LookupMappedRow(MappingDomain, PathKey));
-		AddedPaths.Remove(PathName);
+		RemovedPathNames.Add(PathName);
 	}
+
+	AddedPaths.RemoveAll([&RemovedPathNames](FName AddedPath)
+		{
+			return RemovedPathNames.Contains(AddedPath);
+		});
 }
 
 void FTedsAssetData::OnDatabaseUpdate()
