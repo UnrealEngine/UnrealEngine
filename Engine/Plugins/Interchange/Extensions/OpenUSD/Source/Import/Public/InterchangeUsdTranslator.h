@@ -63,6 +63,20 @@ class UInterchangeUsdTranslatorSettings : public UInterchangeTranslatorSettings
 	GENERATED_BODY()
 
 public:
+	/**
+	 * Custom array of schema handlers to use for translation.
+	 * When this is empty, the default FSchemaHandlerRegistry::RegisteredHandlerEntries array will be used instead.
+	 *
+	 * It is expected for this array to essentially be a reorder of FSchemaHandlerRegistry::RegisteredHandlerEntries, with additionally
+	 * some modified property values on schema handler entries, if needed (e.g. enabled or custom render contexts).
+	 *
+	 * It is not sufficient to create a new FSchemaHandlerEntry instance from scratch and insert here directly: If you have a custom handler,
+	 * you want to register it on FSchemaHandlerRegistry instead, so as to also get the handler generator function correctly registered.
+	 * At that point, your handler will also be added to FSchemaHandlerRegistry::RegisteredHandlerEntries.
+	 */
+	UPROPERTY(EditAnywhere, Category = "USD Translator")
+	TArray<FSchemaHandlerEntry> CustomHandlerEntries;
+
 	/** Only import geometry prims with these specific purposes from the USD file */
 	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (Bitmask, BitmaskEnum = "/Script/UnrealUSDWrapper.EUsdPurpose"))
 	int32 GeometryPurpose;
@@ -148,20 +162,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Transient, Category = "USD Translator", meta = (DisplayName = "Prims to Import"))
 	TArray<FString> PrimsToImport = TArray<FString>{TEXT("/")};
-
-	/**
-	 * Custom array of schema handlers to use for translation.
-	 * When this is empty, the default FSchemaHandlerRegistry::RegisteredHandlerEntries array will be used instead.
-	 *
-	 * It is expected for this array to essentially be a reorder of FSchemaHandlerRegistry::RegisteredHandlerEntries, with additionally
-	 * some modified property values on schema handler entries, if needed (e.g. enabled or custom render contexts).
-	 *
-	 * It is not sufficient to create a new FSchemaHandlerEntry instance from scratch and insert here directly: If you have a custom handler,
-	 * you want to register it on FSchemaHandlerRegistry instead, so as to also get the handler generator function correctly registered.
-	 * At that point, your handler will also be added to FSchemaHandlerRegistry::RegisteredHandlerEntries.
-	 */
-	UPROPERTY(EditAnywhere, Category = "USD Translator|Handlers", AdvancedDisplay)
-	TArray<FSchemaHandlerEntry> CustomHandlerEntries;
 
 public:
 	UInterchangeUsdTranslatorSettings();
