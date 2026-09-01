@@ -166,6 +166,48 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[AvaloniaTheory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void RecoveryMenuBindsOnlyTheAvailableAction(bool gridView, bool retrySaving)
+		{
+			LayoutToolCatalogItem item = CreateInstallableToolItem("recoverable-installation");
+			item.LifecycleError = "Storage unavailable.";
+			item.CanRetrySaving = retrySaving;
+			item.CanRecheckLocation = !retrySaving;
+			using ToolsWindowItemViewModel toolItem = new ToolsWindowItemViewModel(item, new LayoutToolCatalog());
+			using ToolsView toolsView = new ToolsView();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = gridView };
+			viewModel.FilteredItems.Add(toolItem);
+			toolsView.DataContext = viewModel;
+			Window? window = null;
+			MenuFlyout? menu = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+					button => button.Classes.Contains("OverflowButton") && button.IsEffectivelyVisible);
+				menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+				menu.ShowAt(overflow);
+				MenuItem save = Assert.Single(menu.Items.OfType<MenuItem>(), entry => entry.Header as string == "Retry saving");
+				MenuItem recheck = Assert.Single(menu.Items.OfType<MenuItem>(), entry => entry.Header as string == "Recheck location");
+				Assert.Equal(retrySaving, save.IsVisible);
+				Assert.Equal(!retrySaving, recheck.IsVisible);
+				MenuItem action = retrySaving ? save : recheck;
+				Assert.NotNull(action.Command);
+				Assert.True(action.Command.CanExecute(null));
+				action.Command.Execute(null);
+				Assert.Equal(action.Header, item.RecoveryAction);
+				Assert.Equal(0, item.InstallCalls);
+			}
+			finally
+			{
+				menu?.Hide();
+				window?.Close();
+			}
+		}
 		[AvaloniaFact]
 		public void SearchSuggestionsDismissWhenClickingOutsideOrWindowDeactivates()
 		{
@@ -1904,6 +1946,19 @@ namespace UnrealToolbox.Tests
 			public bool SupportsManagedRootSelection { get; set; }
 			public string? ManagedToolsRoot { get; set; }
 			public string? LifecycleError { get; set; }
+			public bool CanRetrySaving { get; set; }
+			public bool CanRecheckLocation { get; set; }
+			public string? RecoveryAction { get; private set; }
+			public Task RetrySavingAsync()
+			{
+				RecoveryAction = "Retry saving";
+				return Task.CompletedTask;
+			}
+			public Task RecheckLocationAsync()
+			{
+				RecoveryAction = "Recheck location";
+				return Task.CompletedTask;
+			}
 			public bool CanForgetInstallation { get; set; }
 			public int ForgetCalls { get; private set; }
 			public CurrentToolDeploymentInfo? ForgottenDeployment { get; private set; }

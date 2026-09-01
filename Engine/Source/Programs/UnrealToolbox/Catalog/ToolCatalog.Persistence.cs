@@ -115,7 +115,7 @@ namespace UnrealToolbox
 			return items;
 		}
 
-		ItemState LoadItemState(JsonItemState jsonItem, bool requiresManifestMsiPolicyHydration, out bool manifestMsiPolicyHydrated)
+		ItemState LoadItemState(JsonItemState jsonItem, bool requiresManifestMsiPolicyHydration, out bool manifestMsiPolicyHydrated, bool allowLegacyAdoption = true)
 		{
 			manifestMsiPolicyHydrated = false;
 			ToolSourceInfo source = (jsonItem.SourceKind != null)
@@ -280,7 +280,7 @@ namespace UnrealToolbox
 					{
 						DirectoryReference toolDir = ManagedToolStorage.GetDeploymentDirectory(rootStatus.NormalizedRoot, jsonItem.Id, jsonItem.Current.Id);
 						bool ownsToolDirectory = ManagedToolStorage.TryValidateOwnedToolDirectory(rootStatus.NormalizedRoot, jsonItem.Id, out string? ownershipError);
-						if (!ownsToolDirectory)
+						if (!ownsToolDirectory && allowLegacyAdoption)
 						{
 							ownsToolDirectory = ManagedToolStorage.TryAdoptLegacyToolDirectory(rootStatus.NormalizedRoot, jsonItem.Id, jsonItem.Current.Id, out ownershipError);
 						}
@@ -412,7 +412,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		byte[] GetStateData()
+		byte[] GetStateData(Item? recoveryItem = null, ItemState? recoveredState = null)
 		{
 			JsonState state;
 			lock (_workerThreadLockObject)
@@ -425,7 +425,7 @@ namespace UnrealToolbox
 						&& (item._state.Current != null || item._state.IsPinned || item._state.MarketplaceSource != null || item._state.LatestMarketplace != null || item._state.ManagedToolsRoot != null || item._state.MsiLifecycleIntent != null)
 						&& !item.Id.ToString().StartsWith("local-", StringComparison.Ordinal))
 					{
-						state.Items.Add(new JsonItemState(item.Id, item._state));
+						state.Items.Add(new JsonItemState(item.Id, item == recoveryItem && recoveredState != null ? ApplyDeploymentState(item._state, recoveredState) : item._state));
 					}
 				}
 			}
@@ -445,9 +445,9 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task SaveStateContentsAsync(CancellationToken cancellationToken)
+		async Task SaveStateContentsAsync(CancellationToken cancellationToken, Item? recoveryItem = null, ItemState? recoveredState = null)
 		{
-			byte[] data = GetStateData();
+			byte[] data = GetStateData(recoveryItem, recoveredState);
 
 			DirectoryReference.CreateDirectory(_configFile.Directory);
 			await _stateWriter(_configFile, data, cancellationToken);

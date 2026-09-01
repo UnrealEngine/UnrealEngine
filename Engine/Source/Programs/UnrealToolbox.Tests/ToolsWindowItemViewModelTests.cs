@@ -50,6 +50,20 @@ namespace UnrealToolbox.Tests
 			public bool SupportsManagedRootSelection { get; set; }
 			public string? ManagedToolsRoot { get; set; }
 			public string? LifecycleError { get; set; }
+			public bool CanRetrySaving { get; set; }
+			public bool CanRecheckLocation { get; set; }
+			public int RetrySavingCalls { get; private set; }
+			public int RecheckLocationCalls { get; private set; }
+			public Task RetrySavingAsync()
+			{
+				RetrySavingCalls++;
+				return Task.CompletedTask;
+			}
+			public Task RecheckLocationAsync()
+			{
+				RecheckLocationCalls++;
+				return Task.CompletedTask;
+			}
 			public string? ObservedVersion { get; set; }
 			public PendingToolDeploymentInfo? Pending { get; set; }
 			public ToolSourceInfo? Source { get; set; }
@@ -153,6 +167,34 @@ namespace UnrealToolbox.Tests
 				new DirectoryReference(Path.GetTempPath()),
 				config);
 
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RecoveryBadgeRoutesToSafeActionAndRestoresNormalActions(bool retrySaving)
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			item.LifecycleError = "Storage unavailable.";
+			item.CanRetrySaving = retrySaving;
+			item.CanRecheckLocation = !retrySaving;
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.Equal(retrySaving ? "Retry saving" : "Recheck location", viewModel.StatusText);
+			Assert.Equal(item.LifecycleError, viewModel.Status);
+			Assert.True(viewModel.IsStatusBadgeClickable);
+			Assert.False(viewModel.CanInstall);
+			Assert.False(viewModel.ShowRemove);
+			await viewModel.StatusBadgeCommandAsync();
+			Assert.Equal(retrySaving ? 1 : 0, item.RetrySavingCalls);
+			Assert.Equal(retrySaving ? 0 : 1, item.RecheckLocationCalls);
+			Assert.Equal(0, item.InstallCalls);
+			Assert.Equal(0, item.UninstallCalls);
+			item.LifecycleError = null;
+			item.CanRetrySaving = false;
+			item.CanRecheckLocation = false;
+			item.RaiseChanged();
+			Assert.True(viewModel.CanInstall);
+			Assert.False(viewModel.ShowRetrySaving);
+			Assert.False(viewModel.ShowRecheckLocation);
+		}
 		[AvaloniaFact]
 		public async Task FreshManagedInstallPassesDialogRequestToCatalogItem()
 		{

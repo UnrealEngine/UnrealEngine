@@ -227,6 +227,12 @@ namespace UnrealToolbox
 		bool _showForgetInstallation;
 
 		[ObservableProperty]
+		bool _showRetrySaving;
+
+		[ObservableProperty]
+		bool _showRecheckLocation;
+
+		[ObservableProperty]
 		bool _canRemove = true;
 
 		[ObservableProperty]
@@ -438,6 +444,8 @@ namespace UnrealToolbox
 			ShowStatusText = (pending?.Failed == true || !String.IsNullOrWhiteSpace(lifecycleError)) && !String.IsNullOrWhiteSpace(Status);
 			ShowRemove = current != null && String.IsNullOrWhiteSpace(lifecycleError);
 			ShowForgetInstallation = _item.CanForgetInstallation;
+			ShowRetrySaving = _item.CanRetrySaving;
+			ShowRecheckLocation = _item.CanRecheckLocation;
 			IReadOnlyList<string> requiredBy = _item.RequiredByNames;
 			CanRemove = requiredBy.Count == 0;
 			RemoveTooltip = requiredBy.Count > 0
@@ -516,7 +524,8 @@ namespace UnrealToolbox
 
 			if (!String.IsNullOrWhiteSpace(lifecycleError))
 			{
-				StatusText = lifecycleError;
+				StatusText = ShowRetrySaving ? "Retry saving" : ShowRecheckLocation ? "Recheck location" : lifecycleError;
+				IsStatusBadgeClickable = ShowRetrySaving || ShowRecheckLocation;
 				StatusBrush = CreateBrush(s_errorColor);
 				ShowStatusBadge = true;
 			}
@@ -1013,6 +1022,10 @@ namespace UnrealToolbox
 		public Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
 			=> _item.ForgetInstallationAsync(expectedDeployment);
 
+		public Task RetrySavingAsync() => _item.RetrySavingAsync();
+
+		public Task RecheckLocationAsync() => _item.RecheckLocationAsync();
+
 		public void Update()
 		{
 			if (CanInstall)
@@ -1023,6 +1036,16 @@ namespace UnrealToolbox
 
 		public async Task StatusBadgeCommandAsync()
 		{
+			if (ShowRetrySaving)
+			{
+				await RetrySavingAsync();
+				return;
+			}
+			if (ShowRecheckLocation)
+			{
+				await RecheckLocationAsync();
+				return;
+			}
 			PendingToolDeploymentInfo? pending = _item.Pending;
 			if (String.Equals(StatusText, "Retry", StringComparison.Ordinal) && pending?.Deployment != null)
 			{

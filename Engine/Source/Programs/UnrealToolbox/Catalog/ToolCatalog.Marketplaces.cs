@@ -393,6 +393,10 @@ namespace UnrealToolbox
 							latestDeployment = latestDeployment with { Id = installed.Id };
 						}
 
+						if ((item._state.SaveRecovery != null || item._deploymentTask is { IsCompleted: false }) && !Equals(item._state.MarketplaceSource, tool.Source))
+						{
+							continue;
+						}
 						bool isUnrealGameSync = tool.Source?.Kind == ToolSourceKind.UnrealGameSync;
 						string? msiProductId = isUnrealGameSync ? null : tool.MsiProductId;
 						if (msiProductId == null && !item._state.IsManifestMsi && item._state.CurrentMsiProductCode != null)
@@ -425,7 +429,7 @@ namespace UnrealToolbox
 							ObservedVersion = isUnrealGameSync ? null : item._state.ObservedVersion,
 							MsiLifecycleIntent = isUnrealGameSync ? null : item._state.MsiLifecycleIntent,
 							MsiLifecycleBlocked = isUnrealGameSync ? false : item._state.MsiLifecycleBlocked,
-							LifecycleError = isUnrealGameSync ? null : item._state.LifecycleError,
+							LifecycleError = isUnrealGameSync && item._state.SaveRecovery == null ? null : item._state.LifecycleError,
 							IsManifestMsi = isUnrealGameSync ? false : item._state.IsManifestMsi,
 						};
 					}
@@ -433,6 +437,12 @@ namespace UnrealToolbox
 					{
 						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source, DependencyNames: depNames, DependencyIds: depIds, MarketplaceIcon: tool.IconData));
 						newItems[item.Id] = item;
+					}
+
+					// Discovery must not replace an operation result while its final state write is pending.
+					if (item._state.SaveRecovery != null || item._deploymentTask is { IsCompleted: false })
+					{
+						continue;
 					}
 
 					// If the marketplace reports the tool is already installed externally and
@@ -463,11 +473,12 @@ namespace UnrealToolbox
 
 				_items = newItems;
 
+				// Unavailable locations require an explicit recheck so storage timeouts cannot stall refresh.
 				if (_autoUpdate)
 				{
 					foreach (Item item in _items.Values)
 					{
-						if (item._state.Current != null && !IsMsiLifecycleBlocked(item._state))
+						if (item._state.Current != null && String.IsNullOrWhiteSpace(item._state.LifecycleError) && !IsMsiLifecycleBlocked(item._state))
 						{
 							bool canAutomaticallyUpdate = item._state.IsManifestMsi
 								? _isWindows() && !item._state.CurrentMsiManualInstall
@@ -494,7 +505,7 @@ namespace UnrealToolbox
 
 		string? GetObservedVersion(Item item)
 		{
-			if (IsMsiLifecycleBlocked(item._state))
+			if (!String.IsNullOrWhiteSpace(item._state.LifecycleError) || IsMsiLifecycleBlocked(item._state))
 			{
 				return null;
 			}
@@ -551,6 +562,7 @@ namespace UnrealToolbox
 					// Only authoritative discovery may discard UGS-owned installed state. Disabling the source retains it.
 					if ((item._state.Current == null || (pruneInstalledUgs && source?.Kind == ToolSourceKind.UnrealGameSync))
 						&& item._state.ManagedToolsRoot == null
+						&& item._state.SaveRecovery == null
 						&& item._state.MsiLifecycleIntent == null
 						&& !item._state.MsiLifecycleBlocked
 						&& (item._deploymentTask == null || item._deploymentTask.IsCompleted))

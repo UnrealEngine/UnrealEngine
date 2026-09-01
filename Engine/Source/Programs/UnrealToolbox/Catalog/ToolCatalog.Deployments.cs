@@ -107,7 +107,7 @@ namespace UnrealToolbox
 
 		void QueueUninstall(Item item)
 		{
-			if (!TryBeginMsiLifecycleOperation(item))
+			if (GetItemStateSnapshot(item).SaveRecovery != null || !TryBeginMsiLifecycleOperation(item))
 			{
 				return;
 			}
@@ -124,6 +124,10 @@ namespace UnrealToolbox
 
 			lock (_workerThreadLockObject)
 			{
+				if (item._state.SaveRecovery != null)
+				{
+					return;
+				}
 				IReadOnlyList<string> dependentNames = GetCurrentDependentNames(item.Id);
 				if (dependentNames.Count > 0)
 				{
@@ -155,7 +159,7 @@ namespace UnrealToolbox
 		{
 			lock (_workerThreadLockObject)
 			{
-				if ((!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || !TryBeginMsiLifecycleOperation(item))
+				if (item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || !TryBeginMsiLifecycleOperation(item))
 				{
 					return;
 				}
@@ -181,7 +185,7 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
-				if (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item))
+				if (item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)))
 				{
 					return;
 				}
@@ -208,7 +212,7 @@ namespace UnrealToolbox
 		{
 			DeploymentTask? task = item._deploymentTask;
 			// A terminal failure is retryable even while its task finishes persisting the result.
-			return task != null && !task.IsCompleted && item._state.Pending?.Failed != true;
+			return item._state.SaveRecovery != null || (task != null && !task.IsCompleted && item._state.Pending?.Failed != true);
 		}
 
 		void QueueMarketplaceDeployment(Item item, ManagedToolInstallRequest? request, TaskCompletionSource? queueCompletion = null)
@@ -330,8 +334,9 @@ namespace UnrealToolbox
 						? currentState with
 						{
 							ManagedToolsRoot = previousState.ManagedToolsRoot,
-							Pending = previousState.Pending,
+							Pending = new PendingToolDeploymentInfo(false, "The managed tools folder could not be saved.", deploymentInfo),
 							LifecycleError = "The managed tools folder could not be saved.",
+							SaveRecovery = new PendingStateSave(currentState with { Pending = previousState.Pending, LifecycleError = null }, RequestCleanup: false),
 						}
 						: currentState);
 				queueCompletion?.TrySetResult();
@@ -413,7 +418,7 @@ namespace UnrealToolbox
 		{
 			if (!String.IsNullOrWhiteSpace(expectedError))
 			{
-				UpdateStateAndNotify(item, state => String.Equals(state.LifecycleError, expectedError, StringComparison.Ordinal)
+				UpdateStateAndNotify(item, state => state.SaveRecovery == null && String.Equals(state.LifecycleError, expectedError, StringComparison.Ordinal)
 					? state with { LifecycleError = null }
 					: state);
 			}
@@ -430,7 +435,7 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
-				if (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item))
+				if (item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)))
 				{
 					return;
 				}
@@ -499,7 +504,7 @@ namespace UnrealToolbox
 				catch (Exception ex)
 				{
 					_logger.LogWarning(ex, "Unable to persist UnrealGameSync deployment state for {ToolId}", item.Id);
-					RestoreAfterCommitFailure(item, stateBeforeUpdate, deploymentInfo);
+					RestoreAfterCommitFailure(item, stateBeforeUpdate, deploymentInfo, requestCleanup: false);
 					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ClassifyErrorKind(ex), null, ToolboxTelemetryInstallKind.DownloadOnly, RequiresElevation: false, FailureStage: ToolboxTelemetryFailureStage.StatePersistence), usesCustomManagedRoot);
 					return;
 				}
@@ -533,6 +538,7 @@ namespace UnrealToolbox
 			catch (Exception ex)
 			{
 				_logger.LogWarning(ex, "Unable to complete terminal deployment state at {FailureStage} for {ToolId}", terminalStage, item.Id);
+				RestoreAfterCommitFailure(item, GetItemStateSnapshot(item), deploymentInfo, requestCleanup: requestCleanup);
 			}
 			RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, errorKind, null, ToolboxTelemetryInstallKind.Unknown, RequiresElevation: false, FailureStage: failureStage), usesCustomManagedRoot);
 		}
@@ -700,7 +706,7 @@ namespace UnrealToolbox
 				catch (Exception saveException)
 				{
 					_logger.LogWarning(saveException, "Unable to complete failed deployment at {FailureStage} for {ToolId}", failureStage, item.Id);
-					RestoreAfterCommitFailure(item, previousState, deploymentInfo);
+					RestoreAfterCommitFailure(item, previousState, deploymentInfo, requestCleanup: requestCleanup);
 				}
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
 			}
@@ -771,7 +777,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		void RestoreAfterCommitFailure(Item item, ItemState previousState, ToolDeploymentInfo deploymentInfo, MsiLifecycleIntent? durableMsiLifecycleIntent = null)
+		void RestoreAfterCommitFailure(Item item, ItemState previousState, ToolDeploymentInfo deploymentInfo, MsiLifecycleIntent? durableMsiLifecycleIntent = null, bool requestCleanup = true)
 		{
 			PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(false, "The deployment state could not be saved.", deploymentInfo);
 			UpdateStateAndNotify(item, state =>
@@ -780,13 +786,11 @@ namespace UnrealToolbox
 				{
 					return state;
 				}
-				if (!Equals(state.LatestMarketplace, previousState.LatestMarketplace)
-					|| !Equals(state.MarketplaceSource, previousState.MarketplaceSource))
-				{
-					return state with { Pending = pending, LifecycleError = "The deployment state could not be saved." };
-				}
+				PendingStateSave? recovery = state.Pending is not { Failed: false } && !IsMsiLifecycleBlocked(state)
+					? new PendingStateSave(state, requestCleanup)
+					: null;
 				MsiLifecycleIntent? msiLifecycleIntent = state.MsiLifecycleIntent ?? durableMsiLifecycleIntent;
-				return previousState with { Pending = pending, LifecycleError = "The deployment state could not be saved.", MsiLifecycleIntent = msiLifecycleIntent };
+				return ApplyDeploymentState(state, previousState) with { Pending = pending, LifecycleError = "The deployment state could not be saved.", MsiLifecycleIntent = msiLifecycleIntent, SaveRecovery = recovery };
 			});
 		}
 	}

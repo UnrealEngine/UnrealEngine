@@ -10,7 +10,7 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
-		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null, string? ManagedToolsRoot = null, string? LifecycleError = null, string? CurrentMsiUpgradeCode = null, MsiInstallContext? CurrentMsiInstallContext = null, string? CurrentMsiUserSid = null, MsiLifecycleIntent? MsiLifecycleIntent = null, bool MsiLifecycleBlocked = false, bool IsManifestMsi = false, bool HasValidManifestMsiPolicy = false);
+		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null, string? ManagedToolsRoot = null, string? LifecycleError = null, string? CurrentMsiUpgradeCode = null, MsiInstallContext? CurrentMsiInstallContext = null, string? CurrentMsiUserSid = null, MsiLifecycleIntent? MsiLifecycleIntent = null, bool MsiLifecycleBlocked = false, bool IsManifestMsi = false, bool HasValidManifestMsiPolicy = false, PendingStateSave? SaveRecovery = null, bool IsSaving = false);
 
 		[DebuggerDisplay("{Id}")]
 		class Item : IToolProfileCatalogItem
@@ -18,6 +18,8 @@ namespace UnrealToolbox
 			public ToolId Id { get; }
 
 			readonly ToolCatalog _catalog;
+			readonly object _recheckLockObject = new object();
+			Task _recheckTask = Task.CompletedTask;
 
 			// Keep a separate copy of the state on the main thread; we will update it explicitly. This prevents tearing of updates on UI threads.
 			public ItemState _mainThreadState;
@@ -41,6 +43,8 @@ namespace UnrealToolbox
 			string? IToolCatalogItem.ManagedToolsRoot => _mainThreadState.ManagedToolsRoot;
 			string? IToolCatalogItem.LifecycleError => _mainThreadState.LifecycleError;
 			bool IToolCatalogItem.CanForgetInstallation => _mainThreadRequiredByNames.Count == 0 && _catalog.CanForgetInstallation(Id, _mainThreadState);
+			bool IToolCatalogItem.CanRetrySaving => CanRetrySaving(_mainThreadState);
+			bool IToolCatalogItem.CanRecheckLocation => CanRecheckLocation(Id, _mainThreadState);
 			string? IToolCatalogItem.ObservedVersion => _mainThreadState.ObservedVersion;
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
@@ -179,6 +183,21 @@ namespace UnrealToolbox
 
 			public Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
 				=> _catalog.ForgetInstallationAsync(this, expectedDeployment);
+
+			public Task RetrySavingAsync()
+				=> _catalog.RetrySavingAsync(this);
+
+			public Task RecheckLocationAsync()
+			{
+				lock (_recheckLockObject)
+				{
+					if (_recheckTask.IsCompleted)
+					{
+						_recheckTask = Task.Run(() => _catalog.RecheckLocation(this));
+					}
+					return _recheckTask;
+				}
+			}
 
 			public void Uninstall()
 				=> _catalog.QueueUninstall(this);

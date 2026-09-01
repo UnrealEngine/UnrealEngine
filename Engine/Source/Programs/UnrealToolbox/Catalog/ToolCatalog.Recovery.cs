@@ -9,9 +9,181 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
+		record PendingStateSave(ItemState State, bool RequestCleanup);
+
+		// Recovery changes deployment state only. Discovery and pin edits may have happened since the failed write.
+		static ItemState ApplyDeploymentState(ItemState live, ItemState completed)
+			=> completed with
+			{
+				Name = live.Name,
+				Description = live.Description,
+				MsiProductId = live.MsiProductId,
+				LatestMarketplace = live.LatestMarketplace,
+				MarketplaceSource = live.MarketplaceSource,
+				IsPinned = live.IsPinned,
+				PinOrder = live.PinOrder,
+				DependencyNames = live.DependencyNames,
+				DependencyIds = live.DependencyIds,
+				MarketplaceIcon = live.MarketplaceIcon,
+				SaveRecovery = null,
+				IsSaving = false,
+			};
+
+		static bool CanRetrySaving(ItemState state)
+			=> state.SaveRecovery != null && !state.IsSaving
+				&& Equals(state.MarketplaceSource, state.SaveRecovery.State.MarketplaceSource);
+
+		Task RetrySavingAsync(Item item)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (item._state.SaveRecovery is not PendingStateSave recovery || !CanRetrySaving(item._state) || item._deploymentTask is { IsCompleted: false })
+				{
+					return Task.CompletedTask;
+				}
+
+				ToolDeploymentInfo? deployment = item._state.Pending?.Deployment ?? recovery.State.Current;
+				if (deployment == null && recovery.State.LatestMarketplace is MarketplaceToolDeployment latest)
+				{
+					deployment = new ToolDeploymentInfo(latest.Id, latest.Version);
+				}
+				if (deployment == null)
+				{
+					return Task.CompletedTask;
+				}
+				PendingToolDeploymentInfo? previousPending = item._state.Pending;
+				TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				UpdateStateAndNotify(item, state => state with { IsSaving = true, Pending = new PendingToolDeploymentInfo(false, "Saving installation record...", deployment), LifecycleError = null });
+				item._deploymentTask = new DeploymentTask(deployment,
+					_ => RetrySavingCoreAsync(item, recovery, previousPending, completion), item._deploymentTask,
+					usesCustomManagedRoot: !ManagedToolStorage.IsSamePath(recovery.State.ManagedToolsRoot ?? _toolsDir.FullName, _toolsDir.FullName));
+				return completion.Task;
+			}
+		}
+
+		async Task RetrySavingCoreAsync(Item item, PendingStateSave recovery, PendingToolDeploymentInfo? previousPending, TaskCompletionSource completion)
+		{
+			bool hasStateWriteLock = false;
+			try
+			{
+				ItemState state = GetItemStateSnapshot(item);
+				if (state.MsiLifecycleIntent is MsiLifecycleIntent intent)
+				{
+					MsiProductResolution resolution = ResolveMsiProductSafely(intent.ExpectedProductCode, intent.DeclaredUpgradeCode, intent.IntendedInstallContext, intent.IntendedUserSid);
+					bool matches = intent.Operation == MsiLifecycleOperation.Uninstall
+						? resolution.Status == MsiProductResolutionStatus.NotInstalled
+						: resolution.Status == MsiProductResolutionStatus.Installed && resolution.Instance != null
+							&& String.Equals(resolution.Instance.ProductCode, recovery.State.CurrentMsiProductCode, StringComparison.Ordinal)
+							&& resolution.Instance.Context == recovery.State.CurrentMsiInstallContext
+							&& String.Equals(resolution.Instance.UserSid, recovery.State.CurrentMsiUserSid, StringComparison.Ordinal);
+					if (!matches || Volatile.Read(ref _msiTerminalExitPoisoned) != 0)
+					{
+						UpdateStateAndNotify(item, current => current with { LifecycleError = "The MSI result cannot be confirmed. Restart Toolbox to reconcile the installation." });
+						return;
+					}
+				}
+
+				// MSI registration queries must not block unrelated catalog writes.
+				await _stateWriteSemaphore.WaitAsync(CancellationToken.None);
+				hasStateWriteLock = true;
+				state = GetItemStateSnapshot(item);
+				if (!ReferenceEquals(state.SaveRecovery, recovery) || !Equals(state.MarketplaceSource, recovery.State.MarketplaceSource))
+				{
+					UpdateStateAndNotify(item, current => current with { LifecycleError = "The tool source changed while saving. Refresh the tool list before retrying." });
+					return;
+				}
+
+				// Serialize the completed result without exposing it to launch or cleanup before the write succeeds.
+				await SaveStateContentsAsync(CancellationToken.None, item, recovery.State);
+				UpdateStateAndNotify(item, current => ReferenceEquals(current.SaveRecovery, recovery) && Equals(current.MarketplaceSource, recovery.State.MarketplaceSource)
+					? ApplyDeploymentState(current, recovery.State)
+					: current with { LifecycleError = "The installation changed while saving. Refresh the tool list before retrying." });
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to retry saving deployment state for {ToolId}", item.Id);
+				UpdateStateAndNotify(item, state => state with { LifecycleError = "The installation record could not be saved. Retry saving when storage is available." });
+			}
+			finally
+			{
+				if (hasStateWriteLock)
+				{
+					_stateWriteSemaphore.Release();
+				}
+				UpdateStateAndNotify(item, state => state with
+				{
+					IsSaving = false,
+					Pending = ReferenceEquals(state.SaveRecovery, recovery) ? previousPending : state.Pending,
+				});
+				completion.TrySetResult();
+			}
+
+			if (GetItemStateSnapshot(item).SaveRecovery == null && recovery.RequestCleanup)
+			{
+				try
+				{
+					_requestCleanup();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to request cleanup after saving deployment state for {ToolId}", item.Id);
+				}
+			}
+		}
+
+		static bool CanRecheckLocation(ToolId toolId, ItemState state)
+			=> state.Current != null && state.SaveRecovery == null && state.Pending is not { Failed: false }
+				&& !String.IsNullOrWhiteSpace(state.LifecycleError) && !IsMsiLifecycleBlocked(state)
+				&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
+				&& !toolId.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase)
+				&& state.ManagedToolsRoot != null;
+
+		void RecheckLocation(Item item)
+		{
+			ItemState state;
+			DeploymentTask? deploymentTask;
+			lock (_workerThreadLockObject)
+			{
+				state = item._state;
+				deploymentTask = item._deploymentTask;
+				if (_projectContextRefreshStopping || !CanRecheckLocation(item.Id, state) || deploymentTask is { IsCompleted: false })
+				{
+					return;
+				}
+			}
+
+			ItemState loaded;
+			try
+			{
+				// Unreachable storage must not hold up other catalog operations.
+				loaded = LoadItemState(new JsonItemState(item.Id, state), false, out bool _, allowLegacyAdoption: false);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to recheck deployment location for {ToolId}", item.Id);
+				loaded = state with { LifecycleError = "The managed tool location could not be checked. See the Toolbox log." };
+			}
+
+			lock (_workerThreadLockObject)
+			{
+				// Shutdown closes admission and discards results without waiting for uncancellable storage I/O.
+				// A deployment or catalog change while probing also makes this result stale.
+				if (_projectContextRefreshStopping || !ReferenceEquals(item._state, state) || !ReferenceEquals(item._deploymentTask, deploymentTask))
+				{
+					return;
+				}
+				bool usable = loaded.Current?.Dir != null && loaded.LifecycleError == null && !IsMsiLifecycleBlocked(loaded);
+				UpdateStateAndNotify(item, current => current with
+				{
+					Current = usable ? loaded.Current : current.Current,
+					LifecycleError = usable ? null : loaded.LifecycleError ?? "The managed tool deployment is unavailable.",
+				});
+			}
+		}
+
 		bool CanForgetInstallation(ToolId toolId, ItemState state)
 		{
-			if (state.Current == null || state.Pending is { Failed: false }
+			if (state.Current == null || state.SaveRecovery != null || state.Pending is { Failed: false }
 				|| state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync
 				|| toolId.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase)
 				|| IsMsiLifecycleBlocked(state) || state.IsManifestMsi

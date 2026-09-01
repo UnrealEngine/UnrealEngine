@@ -908,7 +908,16 @@ namespace UnrealToolbox.Tests
 				Volatile.Write(ref extractCalled, true);
 				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
 			});
-			CatalogStateWriter stateWriter = (_, _, _) => throw new IOException("The root state cannot be written.");
+			bool allowSave = false;
+			CatalogStateWriter stateWriter = (file, data, _) =>
+			{
+				if (!allowSave)
+				{
+					throw new IOException("The root state cannot be written.");
+				}
+				FileReference.WriteAllBytes(file, data);
+				return Task.CompletedTask;
+			};
 
 			await using ToolCatalog catalog = CreateCatalogWithStateWriter(stateWriter);
 			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com");
@@ -925,6 +934,18 @@ namespace UnrealToolbox.Tests
 			Assert.False(Directory.Exists(ManagedToolStorage.GetDeploymentDirectory(selectedRoot, toolId, deployment.Id).FullName));
 			Assert.Null(item.ManagedToolsRoot);
 			Assert.Equal("The managed tools folder could not be saved.", item.LifecycleError);
+			Assert.True(item.CanRetrySaving);
+			allowSave = true;
+			await item.RetrySavingAsync();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			Assert.Null(item.LifecycleError);
+			Assert.Null(item.Pending);
+			Assert.Equal(selectedRoot, item.ManagedToolsRoot);
+			Assert.False(extractCalled);
+			Assert.Null(item.Current);
+			Assert.False(item.CanRetrySaving);
+			using JsonDocument saved = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			Assert.Equal(selectedRoot, Assert.Single(saved.RootElement.GetProperty("items").EnumerateArray()).GetProperty("managedToolsRoot").GetString());
 		}
 
 		[Fact]
@@ -1685,6 +1706,426 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(ManagedToolStorage.GetDeploymentDirectory(retainedRoot, toolId, secondDeploymentId), item.Current?.Dir);
 		}
 
+		[Theory]
+		[InlineData("install")]
+		[InlineData("update")]
+		[InlineData("uninstall")]
+		[InlineData("failed-extraction")]
+		public async Task RetrySavingCommitsCompletedResultWithoutRepeatingDeployment(string operation)
+		{
+			ToolId toolId = new ToolId("retry-saving");
+			ToolDeploymentId previousId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000201"));
+			ToolDeploymentId nextId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000202"));
+			bool installed = operation is "update" or "uninstall";
+			if (installed)
+			{
+				CreateManagedStagingDirectory(toolId, previousId);
+			}
+			WriteState(new PersistedToolState(toolId, previousId, IncludeCurrent: installed, ManagedToolsRoot: installed ? _toolsDir.FullName : null, IsPinned: true));
+			int writes = 0;
+			int extractions = 0;
+			int cleanupRequests = 0;
+			bool allowSave = false;
+			bool isRetry = false;
+			Action? refreshDuringFailure = null;
+			TaskCompletionSource saveEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			async Task WriteAsync(FileReference file, byte[] data, CancellationToken cancellationToken)
+			{
+				int write = Interlocked.Increment(ref writes);
+				if (!allowSave && (installed || write > 1))
+				{
+					refreshDuringFailure?.Invoke();
+					throw new IOException("Storage is temporarily unavailable.");
+				}
+				if (isRetry)
+				{
+					saveEntered.TrySetResult();
+					await releaseSave.Task;
+				}
+				FileReference.WriteAllBytes(file, data);
+			}
+			MarketplaceToolDeployment latest = MakeMarketplaceDeployment(nextId.ToString(), "2.0", directory =>
+			{
+				Interlocked.Increment(ref extractions);
+				if (operation == "failed-extraction")
+				{
+					throw new IOException("Extraction failed.");
+				}
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
+			});
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.External, "Test marketplace");
+			await using ToolCatalog catalog = CreateCatalogWithStateWriter(WriteAsync, () => Interlocked.Increment(ref cleanupRequests));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Original name", latest: latest, source: source));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			MarketplaceToolDeployment newer = MakeMarketplaceDeployment("000000000000000000000205", "3.0");
+			refreshDuringFailure = () => ApplyAndFlush(catalog, MakeTool(toolId, "Newer catalog", latest: newer, source: source));
+			if (operation == "uninstall")
+			{
+				item.Uninstall();
+			}
+			else
+			{
+				await item.InstallAsync(new ManagedToolInstallRequest(_toolsDir.FullName));
+			}
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			Assert.True(item.CanRetrySaving);
+			Assert.False(item.CanRecheckLocation);
+			Assert.False(item.CanForgetInstallation);
+			Assert.Equal(installed ? previousId : (ToolDeploymentId?)null, item.Current?.Id);
+			Assert.Equal(newer.Id, item.Latest?.Id);
+			CurrentToolDeploymentInfo? protectedCurrent = item.Current;
+			int originalExtractions = extractions;
+			Assert.Equal(operation == "uninstall" ? 0 : 1, originalExtractions);
+
+			// Repeated failures retain both the completed result and cleanup protection.
+			PendingToolDeploymentInfo? protectedPending = item.Pending;
+			await item.RetrySavingAsync();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			Assert.True(item.CanRetrySaving);
+			Assert.Same(protectedCurrent, item.Current);
+			Assert.Same(protectedPending, item.Pending);
+			Assert.False(item.Pending!.Failed);
+			Assert.Equal(0, cleanupRequests);
+			catalog.CleanupOnce();
+			if (operation == "update")
+			{
+				Assert.True(DirectoryReference.Exists(ManagedToolStorage.GetDeploymentDirectory(_toolsDir.FullName, toolId, previousId)));
+				Assert.True(DirectoryReference.Exists(ManagedToolStorage.GetDeploymentDirectory(_toolsDir.FullName, toolId, nextId)));
+			}
+
+			allowSave = true;
+			isRetry = true;
+			Task retry = item.RetrySavingAsync();
+			try
+			{
+				await saveEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.False(item.CanRetrySaving);
+				Assert.Same(protectedCurrent, item.Current);
+				// A stale UI command or discovery refresh must not repeat the original operation.
+				item.Install();
+				item.Uninstall();
+				await item.RetrySavingAsync();
+				ApplyAndFlush(catalog, MakeTool(toolId, "Refreshed name", latest: newer, source: source));
+				ApplyAndFlush(catalog, MakeTool(toolId, "Different owner", latest: latest, source: new ToolSourceInfo(ToolSourceKind.Horde, "another source")));
+			}
+			finally
+			{
+				releaseSave.TrySetResult();
+				await retry;
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			}
+			catalog.UpdateMainThread();
+			Assert.False(item.CanRetrySaving);
+			Assert.Null(item.LifecycleError);
+			Assert.Equal("Refreshed name", item.Name);
+			Assert.True(item.IsPinned);
+			Assert.Equal(newer.Id, item.Latest?.Id);
+			Assert.Equal(source, item.Source);
+			Assert.Equal(originalExtractions, extractions);
+			Assert.Equal(1, cleanupRequests);
+			if (operation is "install" or "update")
+			{
+				Assert.Equal(nextId, item.Current?.Id);
+				Assert.Null(item.Pending);
+			}
+			else
+			{
+				Assert.Null(item.Current);
+				Assert.Equal(operation == "failed-extraction", item.Pending?.Failed == true);
+			}
+			using JsonDocument saved = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement current = Assert.Single(saved.RootElement.GetProperty("items").EnumerateArray()).GetProperty("current");
+			if (operation is "install" or "update")
+			{
+				Assert.Equal(nextId.ToString(), current.GetProperty("id").GetString());
+			}
+			else
+			{
+				Assert.Equal(JsonValueKind.Null, current.ValueKind);
+			}
+		}
+
+		[Fact]
+		public async Task CatalogRefreshDoesNotReadFileVersionAfterStorageBecomesUnavailable()
+		{
+			ToolId toolId = new ToolId("offline-version-refresh");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000209"));
+			DirectoryReference directory = CreateManagedStagingDirectory(toolId, deploymentId);
+			FileReference.WriteAllText(FileReference.Combine(directory, "ObservedTool.exe"), String.Empty);
+			FileReference.WriteAllText(FileReference.Combine(directory, "Toolbox.json"), """{"installedVersion":{"windowsFileVersionPath":"ObservedTool"}}""");
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: _toolsDir.FullName));
+			bool available = true;
+			int versionReads = 0;
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+			await using ToolCatalog catalog = new ToolCatalog(
+				Array.Empty<IToolMarketplace>(),
+				NullLogger<ToolCatalog>.Instance,
+				telemetry,
+				builder,
+				NullToolLaunchSettingsService.Instance,
+				null,
+				null,
+				_configFile,
+				_toolsDir,
+				isWindows: () => true,
+				managedToolRootProbe: root => available ? ManagedToolStorage.ProbeRoot(root) : new ManagedToolRootStatus(root, ManagedToolRootAvailability.Inaccessible, "Storage is offline."),
+				peFileVersionReader: _ =>
+				{
+					versionReads++;
+					return "1.0.1";
+				});
+			MarketplaceTool tool = MakeTool(toolId, "Observed Tool", source: new ToolSourceInfo(ToolSourceKind.Horde, "Horde"));
+			ApplyAndFlush(catalog, tool);
+			Assert.True(versionReads > 0);
+			int initialVersionReads = versionReads;
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(directory, item.Current?.Dir);
+
+			available = false;
+			Assert.False(item.TryGetOperationDeployment(out CurrentToolDeploymentInfo? _));
+			ApplyAndFlush(catalog, tool);
+
+			// A retained deployment path must not cause refresh to touch storage already known to be unavailable.
+			Assert.Equal(initialVersionReads, versionReads);
+			Assert.Equal("Storage is offline.", item.LifecycleError);
+			Assert.True(item.CanRecheckLocation);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CatalogRefreshLeavesUnavailableStorageForExplicitRecheck(bool autoUpdate)
+		{
+			ToolId toolId = new ToolId("offline-refresh");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000207"));
+			string offlineRoot = Path.Combine(_tempRoot.FullName, "OfflineRoot");
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: offlineRoot, IsPinned: true));
+			int rootProbeCount = 0;
+			ManagedToolRootStatus ProbeRoot(string root)
+			{
+				if (ManagedToolStorage.IsSamePath(root, offlineRoot))
+				{
+					rootProbeCount++;
+					return new ManagedToolRootStatus(root, ManagedToolRootAvailability.Inaccessible, "Storage is offline.");
+				}
+				return ManagedToolStorage.ProbeRoot(root);
+			}
+			await using ToolCatalog catalog = CreateCatalogWithManagedToolProbes(ProbeRoot, ManagedToolStorage.ProbePath);
+			catalog.AutoUpdate = autoUpdate;
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			CurrentToolDeploymentInfo? original = item.Current;
+			int initialProbeCount = rootProbeCount;
+			Assert.True(initialProbeCount > 0);
+			MarketplaceToolDeployment latest = MakeMarketplaceDeployment("000000000000000000000208", "2.0");
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+
+			ApplyAndFlush(catalog, MakeTool(toolId, "Refreshed name", latest: latest, source: source));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Refreshed again", latest: latest, source: source));
+			MethodInfo pollMethod = typeof(ToolCatalog).GetMethod("PollForUpdatesOnceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			Task<(ToolCatalogRefreshSummary Summary, ToolCatalogRefreshResult Result)> pollTask = (Task<(ToolCatalogRefreshSummary, ToolCatalogRefreshResult)>)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+			await pollTask;
+			catalog.UpdateMainThread();
+
+			// Refresh must not probe unavailable storage and delay discovery, automatic updates, or shutdown.
+			Assert.Equal(initialProbeCount, rootProbeCount);
+			Assert.Equal("Refreshed again", item.Name);
+			Assert.Same(original, item.Current);
+			Assert.True(item.IsPinned);
+			Assert.Equal("Storage is offline.", item.LifecycleError);
+			Assert.True(item.CanRecheckLocation);
+			Assert.Null(item.Pending);
+			Assert.Null(GetDeploymentTaskOrNull(catalog, toolId));
+			Assert.False(item.TryGetOperationDeployment(out CurrentToolDeploymentInfo? _));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RecheckLocationReloadsReturningStorageWithoutRestart(bool throughRefresh)
+		{
+			ToolId toolId = new ToolId("recheck-location");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000203"));
+			DirectoryReference directory = CreateManagedStagingDirectory(toolId, deploymentId);
+			FileReference.WriteAllText(FileReference.Combine(directory, "Toolbox.json"), """{"runCommand":{"fileName":"SampleTool.exe"}}""");
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: _toolsDir.FullName, IsPinned: true));
+			byte[] originalState = FileReference.ReadAllBytes(_configFile);
+			bool available = false;
+			await using ToolCatalog catalog = CreateCatalogWithManagedToolProbes(
+				root => available ? ManagedToolStorage.ProbeRoot(root) : new ManagedToolRootStatus(root, ManagedToolRootAvailability.Inaccessible, "Storage is offline."),
+				ManagedToolStorage.ProbePath);
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Null(item.Current?.Dir);
+			Assert.True(item.CanRecheckLocation);
+			await item.RecheckLocationAsync();
+			Assert.Equal("Storage is offline.", item.LifecycleError);
+			available = true;
+			if (throughRefresh)
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Refreshed name", source: new ToolSourceInfo(ToolSourceKind.Horde, "Horde")));
+				Assert.Equal("Storage is offline.", item.LifecycleError);
+				Assert.True(item.CanRecheckLocation);
+			}
+			await item.RecheckLocationAsync();
+			Assert.Null(item.LifecycleError);
+			Assert.False(item.CanRecheckLocation);
+			Assert.Equal(directory, item.Current?.Dir);
+			Assert.Equal("SampleTool.exe", item.Current?.Config.RunCommand?.FileName);
+			Assert.True(item.IsPinned);
+			Assert.True(item.TryGetOperationDeployment(out CurrentToolDeploymentInfo? current));
+			Assert.Equal(deploymentId, current?.Id);
+			Assert.Equal(originalState, FileReference.ReadAllBytes(_configFile));
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		public async Task RecheckLocationAllowsOtherOperationsAndDiscardsChangedState(bool throughRefresh, bool changeState, bool stopCatalog)
+		{
+			ToolId slowId = new ToolId("slow-recheck");
+			ToolId otherId = new ToolId("other-installation");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000206"));
+			string slowRoot = Path.Combine(_tempRoot.FullName, "SlowRoot");
+			Assert.True(ManagedToolStorage.TryClaimToolDirectory(slowRoot, slowId, out string? error), error);
+			DirectoryReference slowDirectory = ManagedToolStorage.GetDeploymentDirectory(slowRoot, slowId, deploymentId);
+			DirectoryReference.CreateDirectory(slowDirectory);
+			FileReference.WriteAllText(FileReference.Combine(slowDirectory, "Toolbox.json"), "{}");
+			CreateManagedStagingDirectory(otherId, deploymentId);
+			WriteState(
+				new PersistedToolState(slowId, deploymentId, ManagedToolsRoot: slowRoot),
+				new PersistedToolState(otherId, deploymentId, ManagedToolsRoot: _toolsDir.FullName));
+			bool rechecking = false;
+			int probeCalls = 0;
+			TaskCompletionSource probeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using ManualResetEventSlim releaseProbe = new ManualResetEventSlim();
+			ManagedToolRootStatus ProbeRoot(string root)
+			{
+				if (ManagedToolStorage.IsSamePath(root, slowRoot))
+				{
+					if (!Volatile.Read(ref rechecking))
+					{
+						return new ManagedToolRootStatus(root, ManagedToolRootAvailability.Inaccessible, "Storage is offline.");
+					}
+					Interlocked.Increment(ref probeCalls);
+					probeEntered.TrySetResult();
+					if (!releaseProbe.Wait(TimeSpan.FromSeconds(20)))
+					{
+						throw new TimeoutException("The test did not release the storage probe.");
+					}
+				}
+				return ManagedToolStorage.ProbeRoot(root);
+			}
+			await using ToolCatalog catalog = CreateCatalogWithManagedToolProbes(ProbeRoot, ManagedToolStorage.ProbePath);
+			IToolCatalogItem slow = ((IToolCatalog)catalog).Items.Single(item => item.Id == slowId);
+			IToolCatalogItem other = ((IToolCatalog)catalog).Items.Single(item => item.Id == otherId);
+			CurrentToolDeploymentInfo? original = slow.Current;
+			Assert.Null(original?.Dir);
+			Volatile.Write(ref rechecking, true);
+			Task recheck = slow.RecheckLocationAsync();
+			Task duplicate = Task.CompletedTask;
+			Task otherOperation = Task.CompletedTask;
+			PendingToolDeploymentInfo newerPending = new PendingToolDeploymentInfo(false, "New operation", new ToolDeploymentInfo(deploymentId, "2.0"));
+			try
+			{
+				await probeEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				duplicate = slow.RecheckLocationAsync();
+				Assert.Same(recheck, duplicate);
+				otherOperation = Task.Run(async () =>
+				{
+					if (throughRefresh)
+					{
+						catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>());
+					}
+					await other.RecheckLocationAsync();
+					other.Uninstall();
+					await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, otherId));
+					await SaveStateAsync(catalog);
+					if (changeState)
+					{
+						SetWorkerPendingWithoutUpdatingMainThread(catalog, slowId, newerPending);
+					}
+					if (stopCatalog)
+					{
+						await catalog.DisposeAsync();
+					}
+				});
+				// Unrelated removal and persistence must finish while the slow storage probe is still blocked.
+				await otherOperation.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Null(other.Current);
+				Assert.False(recheck.IsCompleted);
+			}
+			finally
+			{
+				releaseProbe.Set();
+				await Task.WhenAll(recheck, duplicate);
+				await otherOperation;
+			}
+			Assert.Equal(1, Volatile.Read(ref probeCalls));
+			catalog.UpdateMainThread();
+			if (stopCatalog)
+			{
+				// Shutdown must neither await unavailable storage nor accept its late result or another probe.
+				Assert.Same(original, slow.Current);
+				Assert.Equal("Storage is offline.", slow.LifecycleError);
+				await slow.RecheckLocationAsync();
+				Assert.Equal(1, Volatile.Read(ref probeCalls));
+			}
+			else if (changeState)
+			{
+				Assert.Same(original, slow.Current);
+				Assert.Same(newerPending, slow.Pending);
+				Assert.Equal("Storage is offline.", slow.LifecycleError);
+			}
+			else
+			{
+				Assert.Equal(slowDirectory, slow.Current?.Dir);
+				Assert.Null(slow.LifecycleError);
+			}
+		}
+		[Theory]
+		[InlineData("missing")]
+		[InlineData("unowned")]
+		[InlineData("mismatched-marker")]
+		[InlineData("invalid-manifest")]
+		public async Task RecheckLocationPreservesUnusableDeploymentAndDoesNotAdoptFolders(string failure)
+		{
+			ToolId toolId = new ToolId("recheck-unsafe-location");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000204"));
+			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: _toolsDir.FullName));
+			await using ToolCatalog catalog = CreateCatalog();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			CurrentToolDeploymentInfo? original = item.Current;
+			if (failure != "missing")
+			{
+				DirectoryReference directory = CreateManagedStagingDirectory(toolId, deploymentId);
+				string marker = Path.Combine(directory.ParentDirectory!.FullName, ManagedToolStorage.MarkerFileName);
+				if (failure == "unowned")
+				{
+					File.Delete(marker);
+				}
+				else if (failure == "mismatched-marker")
+				{
+					File.WriteAllText(marker, "another-tool");
+				}
+				else
+				{
+					FileReference.WriteAllText(FileReference.Combine(directory, "Toolbox.json"), "{ invalid json");
+				}
+			}
+			await item.RecheckLocationAsync();
+			Assert.Same(original, item.Current);
+			Assert.NotNull(item.LifecycleError);
+			Assert.False(item.TryGetOperationDeployment(out _));
+			Assert.True(item.CanRecheckLocation);
+			if (failure == "unowned")
+			{
+				Assert.False(File.Exists(Path.Combine(ManagedToolStorage.GetToolDirectory(_toolsDir.FullName, toolId).FullName, ManagedToolStorage.MarkerFileName)));
+			}
+		}
 		[Fact]
 		public async Task ArchiveInstallFinalWriteFailureRestoresPreOperationStateAndSkipsCleanup()
 		{
@@ -11346,19 +11787,36 @@ namespace UnrealToolbox.Tests
 			}));
 
 			bool registered = true;
+			bool blockResolver = false;
+			TaskCompletionSource resolverEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using ManualResetEventSlim releaseResolver = new ManualResetEventSlim();
+			bool allowSave = false;
+			int runnerCalls = 0;
 			int stateWrites = 0;
 			int cleanupCalls = 0;
 			MsiCommandRunner runner = (_, _, _) =>
 			{
+				Interlocked.Increment(ref runnerCalls);
 				Volatile.Write(ref registered, false);
 				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
 			};
-			MsiProductResolver resolver = (_, _, _, _) => Volatile.Read(ref registered)
-				? new MsiProductResolution(MsiProductResolutionStatus.Installed, new MsiProductInstance(ManifestProductCode, MsiInstallContext.Machine, null))
-				: new MsiProductResolution(MsiProductResolutionStatus.NotInstalled, null);
+			MsiProductResolver resolver = (_, _, _, _) =>
+			{
+				if (Volatile.Read(ref blockResolver))
+				{
+					resolverEntered.TrySetResult();
+					if (!releaseResolver.Wait(TimeSpan.FromSeconds(20)))
+					{
+						throw new TimeoutException("The test did not release MSI validation.");
+					}
+				}
+				return Volatile.Read(ref registered)
+					? new MsiProductResolution(MsiProductResolutionStatus.Installed, new MsiProductInstance(ManifestProductCode, MsiInstallContext.Machine, null))
+					: new MsiProductResolution(MsiProductResolutionStatus.NotInstalled, null);
+			};
 			CatalogStateWriter stateWriter = (FileReference file, byte[] data, CancellationToken cancellationToken) =>
 			{
-				if (Interlocked.Increment(ref stateWrites) == 1)
+				if (Interlocked.Increment(ref stateWrites) == 1 || allowSave)
 				{
 					FileReference.WriteAllBytes(file, data);
 					return Task.CompletedTask;
@@ -11383,12 +11841,52 @@ namespace UnrealToolbox.Tests
 			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
 			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
 			Assert.Equal(deploymentId.Id.ToString(), savedItem.GetProperty("msiLifecycleIntent").GetProperty("deploymentId").GetString());
+			Assert.True(item.CanRetrySaving);
+			allowSave = true;
+			registered = true;
+			await item.RetrySavingAsync();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			Assert.Equal(deploymentId, item.Current?.Id);
+			Assert.Equal(2, stateWrites);
+			Assert.Equal(0, cleanupCalls);
+			registered = false;
+			Volatile.Write(ref blockResolver, true);
+			Task retry = item.RetrySavingAsync();
+			Task otherSave = Task.CompletedTask;
+			try
+			{
+				await resolverEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				otherSave = SaveStateAsync(catalog);
+				await otherSave.WaitAsync(TimeSpan.FromSeconds(5));
+				// Unrelated persistence can finish, but the MSI intent must stay durable until validation finishes.
+				using JsonDocument duringValidation = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+				Assert.True(Assert.Single(duringValidation.RootElement.GetProperty("items").EnumerateArray()).TryGetProperty("msiLifecycleIntent", out _));
+				Assert.False(retry.IsCompleted);
+			}
+			finally
+			{
+				releaseResolver.Set();
+				await retry;
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+				await otherSave;
+			}
+			Assert.Null(item.Current);
+			Assert.Null(item.LifecycleError);
+			Assert.False(item.CanRetrySaving);
+			Assert.Equal(1, runnerCalls);
+			Assert.Equal(1, cleanupCalls);
+			using JsonDocument recovered = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement recoveredItem = Assert.Single(recovered.RootElement.GetProperty("items").EnumerateArray());
+			Assert.False(recoveredItem.TryGetProperty("msiLifecycleIntent", out _));
+			Assert.Equal(JsonValueKind.Null, recoveredItem.GetProperty("current").ValueKind);
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task IntentWriteFailureRestoresPreOperationStateAndNeverStartsMsiexec(bool isManifestMsi)
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public async Task IntentWriteFailureRestoresPreOperationStateAndNeverStartsMsiexec(bool isManifestMsi, bool terminalWriteFails)
 		{
 			const string UpgradeCode = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE";
 			string expectedProductCode = isManifestMsi ? ManifestProductCode : LegacyMsiProductCode;
@@ -11414,7 +11912,7 @@ namespace UnrealToolbox.Tests
 			};
 			CatalogStateWriter stateWriter = (FileReference file, byte[] data, CancellationToken cancellationToken) =>
 			{
-				if (Interlocked.Increment(ref stateWrites) == 1)
+				if (Interlocked.Increment(ref stateWrites) <= (terminalWriteFails ? 2 : 1))
 				{
 					return Task.FromException(new IOException("The intent write failed."));
 				}
@@ -11446,6 +11944,17 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(0, Volatile.Read(ref cleanupCalls));
 			Assert.Equal(2, Volatile.Read(ref stateWrites));
 			Assert.Null(item.Current);
+			if (terminalWriteFails)
+			{
+				Assert.True(item.CanRetrySaving);
+				await item.RetrySavingAsync();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+				Assert.False(item.CanRetrySaving);
+				Assert.True(item.Pending?.Failed);
+				Assert.Equal(3, Volatile.Read(ref stateWrites));
+				Assert.Equal(0, Volatile.Read(ref runnerCalls));
+				Assert.Equal(0, Volatile.Read(ref cleanupCalls));
+			}
 			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
 			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
 			Assert.False(savedItem.TryGetProperty("msiLifecycleIntent", out _));
@@ -12096,6 +12605,10 @@ namespace UnrealToolbox.Tests
 			ApplyAndFlush(catalog, MakeTool(toolId, "Unknown MSI Terminal Exit", latest: deployment, msiProductId: LegacyMsiProductCode));
 
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.False(item.CanRetrySaving);
+			Assert.False(item.CanRecheckLocation);
+			await item.RetrySavingAsync();
+			await item.RecheckLocationAsync();
 			item.Install();
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 
@@ -12106,6 +12619,10 @@ namespace UnrealToolbox.Tests
 				Assert.Equal(deploymentId.Id.ToString(), savedItem.GetProperty("msiLifecycleIntent").GetProperty("deploymentId").GetString());
 			}
 
+			Assert.False(item.CanRetrySaving);
+			Assert.False(item.CanRecheckLocation);
+			await item.RetrySavingAsync();
+			await item.RecheckLocationAsync();
 			item.Install();
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 

@@ -55,6 +55,18 @@ namespace UnrealToolbox
 		/// </summary>
 		string? LifecycleError => null;
 
+		/// <summary>Whether a completed result is waiting for a durable state write.</summary>
+		bool CanRetrySaving => false;
+
+		/// <summary>Persists the completed result after validating MSI registration where required, without rerunning installation or removal. Allows cleanup after the write succeeds.</summary>
+		Task RetrySavingAsync() => Task.CompletedTask;
+
+		/// <summary>Whether the recorded managed deployment location can be checked again.</summary>
+		bool CanRecheckLocation => false;
+
+		/// <summary>Revalidates the recorded location and reloads its manifest when available.</summary>
+		Task RecheckLocationAsync() => Task.CompletedTask;
+
 		/// <summary>Whether a missing deployment can be forgotten without uninstalling an application.</summary>
 		bool CanForgetInstallation => false;
 

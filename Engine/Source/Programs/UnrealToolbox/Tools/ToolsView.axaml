@@ -535,6 +535,8 @@
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
+													<MenuItem Header="Retry saving" Command="{Binding RetrySavingAsync}" IsVisible="{Binding ShowRetrySaving}"/>
+													<MenuItem Header="Recheck location" Command="{Binding RecheckLocationAsync}" IsVisible="{Binding ShowRecheckLocation}"/>
 													<MenuItem Header="Forget installation..." Click="OnForgetInstallationClickAsync" IsVisible="{Binding ShowForgetInstallation}"/>
 													<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
 													<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
@@ -575,6 +577,8 @@
 									<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 									<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 									<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
+									<MenuItem Header="Retry saving" Command="{Binding RetrySavingAsync}" IsVisible="{Binding ShowRetrySaving}"/>
+									<MenuItem Header="Recheck location" Command="{Binding RecheckLocationAsync}" IsVisible="{Binding ShowRecheckLocation}"/>
 									<MenuItem Header="Forget installation..." Click="OnForgetInstallationClickAsync" IsVisible="{Binding ShowForgetInstallation}"/>
 									<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
 									<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
@@ -631,6 +635,8 @@
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
+													<MenuItem Header="Retry saving" Command="{Binding RetrySavingAsync}" IsVisible="{Binding ShowRetrySaving}"/>
+													<MenuItem Header="Recheck location" Command="{Binding RecheckLocationAsync}" IsVisible="{Binding ShowRecheckLocation}"/>
 													<MenuItem Header="Forget installation..." Click="OnForgetInstallationClickAsync" IsVisible="{Binding ShowForgetInstallation}"/>
 													<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
 													<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
