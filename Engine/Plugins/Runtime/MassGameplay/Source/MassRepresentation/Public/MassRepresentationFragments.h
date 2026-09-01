@@ -382,7 +382,7 @@ struct FMassVisualizationLODSharedFragment : public FMassSharedFragment
 	GENERATED_BODY()
 
 	FMassVisualizationLODSharedFragment() = default;
-	FMassVisualizationLODSharedFragment(const FMassVisualizationLODParameters& LODParams);
+	MASSREPRESENTATION_API FMassVisualizationLODSharedFragment(const FMassVisualizationLODParameters& LODParams);
 
 	TMassLODCalculator<FMassRepresentationLODLogic> LODCalculator;
 	bool bHasAdjustedDistancesFromCount = false;
