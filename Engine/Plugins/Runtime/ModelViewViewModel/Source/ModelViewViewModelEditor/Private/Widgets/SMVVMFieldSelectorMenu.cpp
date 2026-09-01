@@ -560,10 +560,19 @@ void SFieldSelectorMenu::HandleSearchBoxTextChanged(const FText& NewText)
 
 		TArray<TSharedPtr<FConversionFunctionItem>> NewSelectedCategories;
 
-		// reselect old selection
+		// Reselect the old selection. Item CategoryPaths omit the root segment, so search the root item's children first.
 		for (const TSharedPtr<FConversionFunctionItem>& OldItem : OldSelectedCategories)
 		{
-			if (TSharedPtr<FConversionFunctionItem> NewItem = FindConversionFunctionCategory(FilteredConversionFunctionRoot, OldItem->CategoryPath))
+			TSharedPtr<FConversionFunctionItem> NewItem;
+			if (FilteredConversionFunctionRoot.Num() > 0)
+			{
+				NewItem = FindConversionFunctionCategory(FilteredConversionFunctionRoot[0]->Children, OldItem->CategoryPath);
+			}
+			if (!NewItem)
+			{
+				NewItem = FindConversionFunctionCategory(FilteredConversionFunctionRoot, OldItem->CategoryPath);
+			}
+			if (NewItem)
 			{
 				NewSelectedCategories.Add(NewItem);
 			}
@@ -817,6 +826,14 @@ int32 SFieldSelectorMenu::SortConversionFunctionItemsRecursive(TArray<TSharedPtr
 void SFieldSelectorMenu::GenerateConversionFunctionItems()
 {
 	const FProperty* AssignToProperty = SelectionContext.AssignableTo;
+	// Respect the Context Sensitive toggle: only constrain by the destination type when filtering is enabled.
+	if (const UMVVMWidgetBlueprintExtension_View* ExtensionView = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint.Get()))
+	{
+		if (ExtensionView->GetFilterSettings().FilterFlags != EFilterFlag::All)
+		{
+			AssignToProperty = nullptr;
+		}
+	}
 	UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 	TArray<FConversionFunctionValue> AllConversionFunctions = Subsystem->GetConversionFunctions(WidgetBlueprint.Get(), nullptr, AssignToProperty);
 
@@ -1124,11 +1141,13 @@ TSharedRef<SWidget> SFieldSelectorMenu::CreateBindingListPanel(const FArguments&
 	{
 		// Single fixed source, don't show the separate source panel.
 		BindingList->AddSource(SelectionContext.FixedBindingSource.GetValue());
+		DefaultBindingListSource = SelectionContext.FixedBindingSource.GetValue();
 	}
 	else if (bValidSelectedProperty)
 	{
 		FBindingSource Source = FBindingSource::CreateFromPropertyPath(WidgetBlueprint.Get(), InArgs._CurrentSelected.GetValue().GetPropertyPath());
 		BindingList->AddSource(Source);
+		DefaultBindingListSource = Source;
 	}
 
 	if (bValidSelectedProperty)
@@ -1185,13 +1204,79 @@ void SFieldSelectorMenu::HandleEnabledContextToggleChanged(ECheckBoxState CheckS
 
 	BindingList->EnableConversion(bCanConvertField && FilterSettings.FilterFlags == EFilterFlag::All);
 
-	if (WidgetList.IsValid() && WidgetList->GetSelectedWidgets().Num() > 0)
+	// Rebuild the conversion function tree so it reflects the new filter state.
+	if (SelectionContext.bAllowConversionFunctions || bCanConvertField)
+	{
+		TArray<TSharedPtr<FConversionFunctionItem>> OldSelectedCategories;
+		if (ConversionFunctionCategoryTree.IsValid())
+		{
+			ConversionFunctionCategoryTree->GetSelectedItems(OldSelectedCategories);
+		}
+
+		GenerateConversionFunctionItems();
+
+		// FilterConversionFunctionCategories expands tree items, so it must not run without a tree (bCanConvertField-only menus).
+		if (ConversionFunctionCategoryTree.IsValid())
+		{
+			FilterConversionFunctionCategories();
+			ConversionFunctionCategoryTree->RequestTreeRefresh();
+
+			// Reselect the previous categories; the selection handler repopulates the function list.
+			// Item CategoryPaths omit the root segment, so search the root item's children first.
+			TArray<TSharedPtr<FConversionFunctionItem>> NewSelectedCategories;
+			for (const TSharedPtr<FConversionFunctionItem>& OldItem : OldSelectedCategories)
+			{
+				TSharedPtr<FConversionFunctionItem> NewItem;
+				if (FilteredConversionFunctionRoot.Num() > 0)
+				{
+					NewItem = FindConversionFunctionCategory(FilteredConversionFunctionRoot[0]->Children, OldItem->CategoryPath);
+				}
+				if (!NewItem)
+				{
+					NewItem = FindConversionFunctionCategory(FilteredConversionFunctionRoot, OldItem->CategoryPath);
+				}
+				if (NewItem)
+				{
+					NewSelectedCategories.Add(NewItem);
+				}
+			}
+
+			if (NewSelectedCategories.Num() > 0)
+			{
+				ConversionFunctionCategoryTree->ClearSelection();
+				ConversionFunctionCategoryTree->SetItemSelection(NewSelectedCategories, true);
+			}
+			else if (OldSelectedCategories.Num() > 0)
+			{
+				// The previous selection no longer exists under the new filter: reset the stale flat lists directly.
+				ConversionFunctionCategoryTree->ClearSelection();
+				ConversionFunctions.Reset();
+				FilteredConversionFunctions.Reset();
+				if (ConversionFunctionList.IsValid())
+				{
+					ConversionFunctionList->RequestListRefresh();
+				}
+			}
+		}
+	}
+
+	if (ConversionFunctionCategoryTree.IsValid() && ConversionFunctionCategoryTree->GetNumItemsSelected() > 0)
+	{
+		// Intentionally empty: the reselected conversion category's handler just cleared the field list; it owns the selection.
+	}
+	else if (WidgetList.IsValid() && WidgetList->GetSelectedWidgets().Num() > 0)
 	{
 		HandleWidgetSelected(WidgetBlueprint->GetFName(), ESelectInfo::Direct);
 	}
 	else if (ViewModelList.IsValid() && ViewModelList->GetNumItemsSelected() > 0)
 	{
 		HandleViewModelSelected(FBindingSource(), ESelectInfo::Direct);
+	}
+	else if (BindingList.IsValid() && DefaultBindingListSource.IsSet())
+	{
+		// No source-list selection to replay: re-push the construct-time source so the field list recomputes.
+		BindingList->ClearSources();
+		BindingList->AddSource(DefaultBindingListSource.GetValue());
 	}
 }
 

@@ -38,6 +38,8 @@ namespace UE::MVVM
 	public:
 		FFieldIterator_Bindable(const UWidgetBlueprint* WidgetBlueprint, EFieldVisibility InVisibilityFlags, const FProperty* InAssignableTo = nullptr, const bool InIsBindingToEvent = false, const bool bEnableConversion = false);
 		virtual TArray<FFieldVariant> GetFields(const UStruct* Struct, const FName FieldName, const UStruct* Container) const override;
+		/** True when the struct contains a field compatible with AssignableTo, directly or through any chain of traversable object/struct properties. */
+		bool HasCompatibleDescendant(const UStruct* Struct) const;
 		EFieldVisibility GetFieldVisibilityFlags() const
 		{
 			return FieldVisibilityFlags;
@@ -52,7 +54,12 @@ namespace UE::MVVM
 		}
 		void EnableConversion(bool InEnabled)
 		{
-			bEnableConversion = InEnabled;
+			if (bEnableConversion != InEnabled)
+			{
+				bEnableConversion = InEnabled;
+				SubtreeCompatibilityCache.Reset();
+				PerQueryNegativeCache.Reset();
+			}
 		}
 	private:
 		TWeakObjectPtr<const UWidgetBlueprint> WidgetBlueprint; 
@@ -60,6 +67,12 @@ namespace UE::MVVM
 		const FProperty* AssignableTo = nullptr;
 		bool bIsBindingToEvent = false;
 		bool bEnableConversion = false;
+		/** Memoized HasCompatibleDescendant results. Keyed on the struct alone: AssignableTo and the visibility flags are fixed for the iterator's lifetime, and EnableConversion resets the cache. */
+		mutable TMap<const UStruct*, bool> SubtreeCompatibilityCache;
+		/** Structs currently being evaluated by HasCompatibleDescendant, to cut reference cycles. */
+		mutable TSet<const UStruct*> SubtreeQueryInProgress;
+		/** Negatives computed under an in-progress ancestor; only valid within the current top-level query. */
+		mutable TSet<const UStruct*> PerQueryNegativeCache;
 	};
 
 	/**

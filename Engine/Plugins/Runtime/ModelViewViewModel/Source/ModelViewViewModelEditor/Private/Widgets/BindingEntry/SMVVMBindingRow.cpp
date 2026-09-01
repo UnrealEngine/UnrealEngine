@@ -510,7 +510,9 @@ FFieldSelectionContext SBindingRow::GetSelectedSelectionContext(bool bSource) co
 			{
 				if (const UFunction* Function = LastField.GetFunction())
 				{
-					Result.AssignableTo = BindingHelper::GetReturnProperty(Function);
+					// A written path ends in a setter (first argument type); a read path ends in a getter (return type).
+					const bool bOppositeIsWritten = bSource ? IsForwardBinding(ViewBinding->BindingType) : IsBackwardBinding(ViewBinding->BindingType);
+					Result.AssignableTo = bOppositeIsWritten ? BindingHelper::GetFirstArgumentProperty(Function) : BindingHelper::GetReturnProperty(Function);
 				}
 			}
 		}

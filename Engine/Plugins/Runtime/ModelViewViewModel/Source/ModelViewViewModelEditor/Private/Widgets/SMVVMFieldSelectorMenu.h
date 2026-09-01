@@ -229,6 +229,8 @@ private:
 
 	TOptional<FMVVMLinkedPinValue> CurrentSelectedValue;
 	TOptional<FMVVMFieldConversion> CurrentSelectedConversionValue;
+	/** Construct-time BindingList source, replayed when the filter toggle changes without a source-list selection. */
+	TOptional<FBindingSource> DefaultBindingListSource;
 
 	bool bIsMenuInitialized = false;
 	bool bCanCreateEvent = false;	
