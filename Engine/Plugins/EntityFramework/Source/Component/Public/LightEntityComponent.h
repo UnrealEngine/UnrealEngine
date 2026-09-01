@@ -72,6 +72,24 @@ public:
 	// FN1 Internal Extensions BEGIN
 
 #if WITH_EDITOR
+	COMPONENT_API FLightingChannels GetLightingChannelsNative() const;
+	bool GetAffectGlobalIllumination() const { return AffectGlobalIllumination.Get(); }
+	double GetIndirectLightingIntensity() const { return IndirectLightingIntensity.Get(); }
+	double GetVolumetricScatteringIntensity() const { return VolumetricScatteringIntensity.Get(); }
+	bool GetCastVolumetricShadow() const { return CastVolumetricShadow.Get(); }
+	bool GetEnableLightShaftBloom() const { return EnableLightShaftBloom.Get(); }
+	double GetBloomScale() const { return BloomScale.Get(); }
+	double GetBloomThreshold() const { return BloomThreshold.Get(); }
+	double GetBloomMaxBrightness() const { return BloomMaxBrightness.Get(); }
+	COMPONENT_API FColor GetBloomTintNative() const;
+	COMPONENT_API UMaterialInterface* GetLightFunctionMaterialNative() const;
+	COMPONENT_API FVector GetLightFunctionScaleNative() const;
+	double GetLightFunctionFadeDistance() const { return LightFunctionFadeDistance.Get(); }
+	double GetLightFunctionDisabledBrightness() const { return LightFunctionDisabledBrightness.Get(); }
+	COMPONENT_API UTextureLightProfile* GetIESProfileTextureNative() const;
+	bool GetUseIESIntensity() const { return UseIESIntensity.Get(); }
+	double GetIESIntensityScale() const { return IESIntensityScale.Get(); }
+	COMPONENT_API bool IsEnabledNativeEditor() const;
 	COMPONENT_API void SetEnableLightingChannel0(bool bInEnableLightingChannel0);
 	COMPONENT_API void SetEnableLightingChannel1(bool bInEnableLightingChannel1);
 	COMPONENT_API void SetEnableLightingChannel2(bool bInEnableLightingChannel2);

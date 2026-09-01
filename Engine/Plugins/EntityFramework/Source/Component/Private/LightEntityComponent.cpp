@@ -348,6 +348,50 @@ namespace verse
 	// FN1 Internal Extensions BEGIN
 
 #if WITH_EDITOR
+	FLightingChannels light_component::GetLightingChannelsNative() const
+	{
+		FLightingChannels LightingChannels;
+		LightingChannels.bChannel0 = EnableLightingChannel0.Get();
+		LightingChannels.bChannel1 = EnableLightingChannel1.Get();
+		LightingChannels.bChannel2 = EnableLightingChannel2.Get();
+		return LightingChannels;
+	}
+
+	FColor light_component::GetBloomTintNative() const
+	{
+		return Colors::ToFColor(BloomTint.Get());
+	}
+
+	UMaterialInterface* light_component::GetLightFunctionMaterialNative() const
+	{
+		if (LightFunctionMaterial.Get().IsSet())
+		{
+			return LightFunctionMaterial.Get().GetValue()->Get<UMaterialInterface>();
+		}
+		return nullptr;
+	}
+
+	FVector light_component::GetLightFunctionScaleNative() const
+	{
+		return VerseSpatialMath::ToFVector(LightFunctionScale.Get());
+	}
+
+	UTextureLightProfile* light_component::GetIESProfileTextureNative() const
+	{
+		if (IESProfileTexture.Get().IsSet())
+		{
+			return Cast<UTextureLightProfile>(IESProfileTexture.Get().GetValue()->Get<UTexture>());
+		}
+		return nullptr;
+	}
+
+	bool light_component::IsEnabledNativeEditor() const
+	{
+		// We explicitly do NOT want to check IsInScene() here because that will always return false in the editor
+		// when checking entities from the default object for an entity prefab
+		return Enabled.Get();
+	}
+
 	void light_component::SetEnableLightingChannel0(const bool bInEnableLightingChannel0)
 	{
 		EnableLightingChannel0.Init(bInEnableLightingChannel0, this);
