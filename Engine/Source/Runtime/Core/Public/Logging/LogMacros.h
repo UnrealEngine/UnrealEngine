@@ -64,41 +64,16 @@
 namespace UE::Logging::Private
 {
 
-/** Data about a static basic log that is created on-demand. */
-struct FStaticBasicLogDynamicData
-{
-#if LOGTRACE_ENABLED
-	std::atomic<uint64> TraceId = 0;
-#endif
-};
-
 /** Data about a static basic log that is constant for every occurrence. */
 template <UE::CCharType FormatCharType>
 struct TStaticBasicLogRecord
 {
-	const FormatCharType* Format = nullptr;
-	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
-	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
+	const FormatCharType* const Format = nullptr;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* const File = nullptr;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const int32 Line = 0;
 #if LOGTRACE_ENABLED
-	FStaticBasicLogDynamicData& DynamicData;
+	mutable std::atomic<uint64> TraceId = 0;
 #endif
-
-	// Workaround for https://developercommunity.visualstudio.com/t/Incorrect-warning-C4700-with-unrelated-s/10285950
-	constexpr TStaticBasicLogRecord(
-		const FormatCharType* InFormat,
-		const ANSICHAR* InFile,
-		int32 InLine,
-		FStaticBasicLogDynamicData* InDynamicData)
-		: Format(InFormat)
-	#if UE_LOG_INCLUDE_SOURCE_LOCATION
-		, File(InFile)
-		, Line(InLine)
-	#endif
-	#if LOGTRACE_ENABLED
-		, DynamicData(*InDynamicData)
-	#endif
-	{
-	}
 
 #if !UE_PRIVATE_LOG_USE_STATIC_RECORD
 	// Delete the address-of operator because it is unsafe to pass pointers to records
@@ -335,7 +310,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 		static_assert((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) < ::ELogVerbosity::NumVerbosity && ::ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
 		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
 		{ \
-			::UE::Logging::DynamicLog(UE_PRIVATE_LOG_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
+			::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
 			CA_ASSUME(false); \
 		} \
 		else if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY) \
@@ -344,21 +319,18 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 			{ \
 				if (!CategoryRef.IsSuppressed(::ELogVerbosity::Verbosity)) \
 				{ \
-					::UE::Logging::DynamicLog(UE_PRIVATE_LOG_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
+					::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
 				} \
 			} \
 		} \
 	}
 
-	#define UE_PRIVATE_LOG_SOURCE_LOCATION \
-		UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION, __builtin_FILE(), nullptr), UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION, __builtin_LINE(), 0)
-
 	/** Private macro used to implement the public log macros. DO NOT CALL DIRECTLY! */
 	#define UE_PRIVATE_LOG(Condition, CategoryConst, Category, Verbosity, Format, ...) \
 	{ \
 		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
-		UE_IF(LOGTRACE_ENABLED, static ::UE::Logging::Private::FStaticBasicLogDynamicData LOG_Dynamic, ); \
-		UE_IF(UE_PRIVATE_LOG_USE_STATIC_RECORD, static,) constexpr ::UE::Logging::Private::TStaticBasicLogRecord<TElementType_T<decltype(Format)>> LOG_Static(Format, __builtin_FILE(), __builtin_LINE(), UE_IF(LOGTRACE_ENABLED, &LOG_Dynamic, nullptr)); \
+		UE_IF(UE_PRIVATE_LOG_USE_STATIC_RECORD, static const constinit, constexpr) ::UE::Logging::Private::TStaticBasicLogRecord<TElementType_T<decltype(Format)>> \
+			LOG_Static(Format UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION); \
 		static_assert((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) < ::ELogVerbosity::NumVerbosity && ::ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
 		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
 		{ \
@@ -429,7 +401,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 		static_assert((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) < ::ELogVerbosity::NumVerbosity && ::ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
 		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
 		{ \
-			::FMsg::Logf(UE_PRIVATE_LOG_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
+			::FMsg::Logf(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
 			CA_ASSUME(false); \
 		} \
 		else if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY) \
@@ -438,7 +410,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 			{ \
 				if (!CategoryRef.IsSuppressed(::ELogVerbosity::Verbosity)) \
 				{ \
-					::FMsg::Logf(UE_PRIVATE_LOG_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
+					::FMsg::Logf(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
 				} \
 			} \
 		} \
@@ -448,6 +420,15 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 		UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__)
 
 #endif // NO_LOGGING
+
+#if UE_LOG_INCLUDE_SOURCE_LOCATION
+#define UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(Prefix, Else) Prefix __builtin_FILE(), __builtin_LINE()
+#else
+#define UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(Prefix, Else) Else
+#endif
+
+#define UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(UE_COMMA, UE_EMPTY)
+#define UE_PRIVATE_LOG_REF_SOURCE_LOCATION UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(, UE_COMMA_SEPARATED(nullptr, 0))
 
 struct FMsg
 {

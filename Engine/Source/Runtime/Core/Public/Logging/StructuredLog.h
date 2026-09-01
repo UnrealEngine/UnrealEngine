@@ -362,80 +362,30 @@ inline void SerializeForLog(FCbWriter& Writer, const TOptional<ValueType>& Optio
 namespace UE::Logging::Private
 {
 
-/** Data about a static log that is created on-demand. */
-struct FStaticLogDynamicData
-{
-#if LOGTRACE_ENABLED
-	std::atomic<uint64> TraceId = 0;
-#endif
-};
-
 /** Data about a static log that is constant for every occurrence. */
 struct FStaticLogRecord
 {
-	const UTF8CHAR* Format = nullptr;
-	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
-	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
-	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
+	const UTF8CHAR* const Format = nullptr;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* const File = nullptr;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const int32 Line = 0;
+	const ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
 #if LOGTRACE_ENABLED
-	FStaticLogDynamicData& DynamicData;
+	mutable std::atomic<uint64> TraceId = 0;
 #endif
-
-	// Workaround for https://developercommunity.visualstudio.com/t/Incorrect-warning-C4700-with-unrelated-s/10285950
-	constexpr FStaticLogRecord(
-		const UTF8CHAR* InFormat,
-		const ANSICHAR* InFile,
-		int32 InLine,
-		ELogVerbosity::Type InVerbosity,
-		FStaticLogDynamicData* InDynamicData)
-		: Format(InFormat)
-	#if UE_LOG_INCLUDE_SOURCE_LOCATION
-		, File(InFile)
-		, Line(InLine)
-	#endif
-		, Verbosity(InVerbosity)
-	#if LOGTRACE_ENABLED
-		, DynamicData(*InDynamicData)
-	#endif
-	{
-	}
 };
 
 /** Data about a static localized log that is constant for every occurrence. */
 struct FStaticLocalizedLogRecord
 {
-	const TCHAR* TextNamespace = nullptr;
-	const TCHAR* TextKey = nullptr;
-	const UTF8CHAR* Format = nullptr;
-	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
-	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
-	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
+	const TCHAR* const TextNamespace = nullptr;
+	const TCHAR* const TextKey = nullptr;
+	const UTF8CHAR* const Format = nullptr;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* const File = nullptr;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const int32 Line = 0;
+	const ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
 #if LOGTRACE_ENABLED
-	FStaticLogDynamicData& DynamicData;
+	mutable std::atomic<uint64> TraceId = 0;
 #endif
-
-	// Workaround for https://developercommunity.visualstudio.com/t/Incorrect-warning-C4700-with-unrelated-s/10285950
-	constexpr FStaticLocalizedLogRecord(
-		const TCHAR* InTextNamespace,
-		const TCHAR* InTextKey,
-		const UTF8CHAR* InFormat,
-		const ANSICHAR* InFile,
-		int32 InLine,
-		ELogVerbosity::Type InVerbosity,
-		FStaticLogDynamicData* InDynamicData)
-		: TextNamespace(InTextNamespace)
-		, TextKey(InTextKey)
-		, Format(InFormat)
-	#if UE_LOG_INCLUDE_SOURCE_LOCATION
-		, File(InFile)
-		, Line(InLine)
-	#endif
-		, Verbosity(InVerbosity)
-	#if LOGTRACE_ENABLED
-		, DynamicData(*InDynamicData)
-	#endif
-	{
-	}
 };
 
 struct FLogField
@@ -582,8 +532,8 @@ struct FLogContext
 			((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && \
 			 (::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= UE_PRIVATE_LOG_CATEGORY(CategoryName).CompileTimeVerbosity)) \
 		{ \
-			UE_IF(LOGTRACE_ENABLED, static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic, ); \
-			static constexpr ::UE::Logging::Private::FStaticLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(UTF8TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, UE_IF(LOGTRACE_ENABLED, &LOG_Dynamic, nullptr)); \
+			static const constinit ::UE::Logging::Private::FStaticLogRecord \
+				LOG_Static(UTF8TEXT(Format) UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION, ::ELogVerbosity::Verbosity); \
 			UE_PRIVATE_LOGFMT_LOG_IF_ACTIVE(Condition, CategoryName, Verbosity, LOG_Static, ##__VA_ARGS__); \
 		} \
 	} \
@@ -597,8 +547,8 @@ struct FLogContext
 			((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && \
 			 (::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= UE_PRIVATE_LOG_CATEGORY(CategoryName).CompileTimeVerbosity)) \
 		{ \
-			UE_IF(LOGTRACE_ENABLED, static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic, ); \
-			static constexpr ::UE::Logging::Private::FStaticLocalizedLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(TEXT(Namespace), TEXT(Key), UTF8TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, UE_IF(LOGTRACE_ENABLED, &LOG_Dynamic, nullptr)); \
+			static const constinit ::UE::Logging::Private::FStaticLocalizedLogRecord \
+				LOG_Static(TEXT(Namespace), TEXT(Key), UTF8TEXT(Format) UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION, ::ELogVerbosity::Verbosity); \
 			UE_PRIVATE_LOGFMT_LOG_IF_ACTIVE(Condition, CategoryName, Verbosity, LOG_Static, ##__VA_ARGS__); \
 		} \
 	} \
@@ -619,10 +569,6 @@ struct FLogContext
 			::UE::Logging::Private::LogWithFields(UE_PRIVATE_LOG_CATEGORY(CategoryName), LOG_Static, ##__VA_ARGS__); \
 		} \
 	}
-
-// This macro avoids having non-parenthesized commas in the log macros.
-// Such commas can cause issues when a log macro is wrapped by another macro.
-#define UE_PRIVATE_LOGFMT_AGGREGATE(...) {__VA_ARGS__}
 
 // This macro expands a field from either `(Name, Value)` or `Value`
 // A `(Name, Value)` field is converted to `TLogFieldName(Name), Value`

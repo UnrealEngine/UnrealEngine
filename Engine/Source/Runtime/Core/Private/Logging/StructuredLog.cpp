@@ -1350,10 +1350,10 @@ FLogTemplateFieldIterator& FLogTemplateFieldIterator::operator++()
 template <typename StaticLogRecordType>
 FORCENOINLINE static void DispatchStaticLogToTrace(const StaticLogRecordType& Log, const FLogCategoryBase& Category, const FLogRecord& Record)
 {
-	uint64 TraceId = Log.DynamicData.TraceId.load(std::memory_order_relaxed);
+	uint64 TraceId = Log.TraceId.load(std::memory_order_relaxed);
 	if (TraceId == 0)
 	{
-		TraceId = FLogTrace::OutputLogMessageSpec(Log.DynamicData.TraceId, &Category, Record.GetVerbosity(), Log.File, Log.Line, TEXT("%s"));
+		TraceId = FLogTrace::OutputLogMessageSpec(Log.TraceId, &Category, Record.GetVerbosity(), Log.File, Log.Line, TEXT("%s"));
 	}
 
 	TStringBuilder<1024> Message;
