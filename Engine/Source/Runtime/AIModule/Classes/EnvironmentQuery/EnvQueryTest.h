@@ -57,7 +57,7 @@ struct FEnvQueryTestScoringPreview
 };
 #endif
 
-UCLASS(Abstract, MinimalAPI)
+UCLASS(Abstract, EditInlineNew, MinimalAPI)
 class UEnvQueryTest : public UEnvQueryNode
 {
 	GENERATED_UCLASS_BODY()
