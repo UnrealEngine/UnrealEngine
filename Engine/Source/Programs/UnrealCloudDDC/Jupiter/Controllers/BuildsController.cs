@@ -2219,6 +2219,8 @@ namespace Jupiter.Controllers
 				return result;
 			}
 
+			LogAuditEntry(HttpMethod.Post, nameof(GetBlockMetadataAsync), ns, bucket, buildId, null);
+
 			BuildRecord? buildRecord = await GetBuildWithRetriesAsync(ns, bucket, buildId);
 			if (buildRecord == null)
 			{
@@ -2321,6 +2323,8 @@ namespace Jupiter.Controllers
 			{
 				return result;
 			}
+
+			LogAuditEntry(HttpMethod.Get, nameof(ListBlockAsync), ns, bucket, buildId, null);
 
 			BuildRecord? buildRecord = await GetBuildWithRetriesAsync(ns, bucket, buildId);
 			if (buildRecord == null)
