@@ -3,19 +3,20 @@
 #pragma once
 
 #include "MVVM/Views/KeyRenderer.h"
+#include "MVVM/Views/KeyingFilterRendererInterface.h"
 #include "SequencerSelectedKey.h"
 
-class FSequencer;
 enum class ESelectionPreviewState;
+struct FSequencerFilterData;
 
 namespace UE::Sequencer::ToolableTimeline
 {
 
 class FToolableTimelineKeySelection;
 
-struct FToolableTimelineKeyRenderer : IKeyRendererInterface
+struct FToolableTimelineKeyRenderer : FKeyingFilterRendererInterface
 {
-	FToolableTimelineKeyRenderer(const FToolableTimelineKeySelection& InKeySelection);
+	FToolableTimelineKeyRenderer(const FToolableTimelineKeySelection& InKeySelection, const FSequencerFilterData& InKeyingFilterData);
 
 	//~ Begin IKeyRendererInterface
 

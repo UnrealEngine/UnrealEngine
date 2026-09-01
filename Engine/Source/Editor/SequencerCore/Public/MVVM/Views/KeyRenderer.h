@@ -25,6 +25,8 @@ class FSlateWindowElementList;
 namespace UE::Sequencer
 {
 
+class IOutlinerExtension;
+
 /** Key selection preview state - mirrored from FSequencer while selection concepts are ported to SequencerCore */
 enum class EKeySelectionPreviewState : uint8
 {
@@ -123,6 +125,9 @@ public:
 	virtual bool IsKeySelected(const TViewModelPtr<IKeyExtension>&, FKeyHandle) const = 0;
 	virtual bool IsKeyHovered(const TViewModelPtr<IKeyExtension>&, FKeyHandle) const = 0;
 	virtual EKeySelectionPreviewState GetPreviewSelectionState(const TViewModelPtr<IKeyExtension>&, FKeyHandle) const = 0;
+
+	/** @return Whether the model linked to this outliner item should be left out of the key cache */
+	UE_API virtual bool IsOutlinerItemFilteredOut(const TViewModelPtr<IOutlinerExtension>& InOutlinerItem) const;
 };
 
 struct FKeyBatchParameters

@@ -12,7 +12,8 @@
 namespace UE::Sequencer::ToolableTimeline
 {
 
-FToolableTimelineKeyRenderer::FToolableTimelineKeyRenderer(const FToolableTimelineKeySelection& InKeySelection)
+FToolableTimelineKeyRenderer::FToolableTimelineKeyRenderer(const FToolableTimelineKeySelection& InKeySelection, const FSequencerFilterData& InKeyingFilterData)
+	: FKeyingFilterRendererInterface(InKeyingFilterData)
 {
 	// Copy selection state so key rendering uses a stable snapshot for this paint pass
 	SelectedKeys = InKeySelection.GetSelectedKeys();
