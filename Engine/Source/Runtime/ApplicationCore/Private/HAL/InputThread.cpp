@@ -8,6 +8,7 @@
 #include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformAffinity.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
@@ -164,6 +165,12 @@ namespace UE::InputThread::Private
 
 bool FInputThread::ShouldCreateInputThread()
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		UE_LOGF(LogInputThread, Log, "InputThread disabled: multithreading is not supported.");
+		return false;
+	}
+
 	// Only certain platforms can opt into multi-threaded input for now
 	if (!FPlatformMisc::AllowInputThread())
 	{

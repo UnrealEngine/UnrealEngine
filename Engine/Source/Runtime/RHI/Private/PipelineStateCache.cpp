@@ -485,6 +485,12 @@ bool ShouldTrackUsedPrecachedPSOs()
 	return ShouldKeepPrecachedPSOsInMemory() && GPSOPrecacheKeepInMemoryUntilUsed == 2;
 }
 
+static bool IsPrecacheAsyncCompileEnabled()
+{
+	static bool bDoAsyncCompile = FApp::ShouldUseThreadingForPerformance();
+	return bDoAsyncCompile;
+}
+
 const TCHAR* LexToString(EPSOPrecacheResult Result)
 {
 	switch (Result)
@@ -3076,8 +3082,11 @@ public:
 				PrecachedPSOsToCleanup.Add(InitializerHash);
 			}
 
-			UpdateActiveCompileCount(false /*Increment*/);
-			UpdatePerPriorityCompileCount(StatePriority, false /*Increment*/);
+			if (IsPrecacheAsyncCompileEnabled())
+			{
+				UpdateActiveCompileCount(false /*Increment*/);
+				UpdatePerPriorityCompileCount(StatePriority, false /*Increment*/);
+			}
 		}
 
 		// Log this PSO to the pipeline file cache as 'Active' (precached, not yet seen at draw time).
@@ -3413,11 +3422,14 @@ protected:
 				return;
 			}
 
-			// Update the stats here even though the reschedule might not be processed yet because it can happen
-			// that the actual reschedule never happens if it's done by the time the TryAddNewState actually
-			// tried the reschedule and stats need to be correct to process process finished call
-			UpdatePerPriorityCompileCount(PreviousPriority, false);
-			UpdatePerPriorityCompileCount(NewPSOPrecachePriority, true);
+			if (IsPrecacheAsyncCompileEnabled())
+			{
+				// Update the stats here even though the reschedule might not be processed yet because it can happen
+				// that the actual reschedule never happens if it's done by the time the TryAddNewState actually
+				// tried the reschedule and stats need to be correct to process process finished call
+				UpdatePerPriorityCompileCount(PreviousPriority, false);
+				UpdatePerPriorityCompileCount(NewPSOPrecachePriority, true);
+			}
 
 			// It's possible to get a priority change request while the task has not been started yet. In this case, TryAddNewState will take care of it
 			// if TryAddNewState is done, then we can proceed to process the request it, if the task is not done yet
@@ -5108,7 +5120,7 @@ FPSOPrecacheRequestResult FPrecacheComputePipelineCache::PrecacheComputePipeline
 		return Result;
 	}
 
-	static bool bDoAsyncCompile = FApp::ShouldUseThreadingForPerformance();
+	static bool bDoAsyncCompile = IsPrecacheAsyncCompileEnabled();
 
 	// Mark as precache.
 	FComputePipelineStateInitializer PrecacheComputeInitializer(ComputeInitializer);
@@ -5145,7 +5157,7 @@ FPSOPrecacheRequestResult FPrecacheGraphicsPipelineCache::PrecacheGraphicsPipeli
 	LLM_SCOPE(ELLMTag::PSO);
 
 	// Use async compilation if available
-	static bool bDoAsyncCompile = FApp::ShouldUseThreadingForPerformance();
+	static bool bDoAsyncCompile = IsPrecacheAsyncCompileEnabled();
 
 	return TryAddNewState(Initializer, RequestParams, bDoAsyncCompile);
 }
@@ -5450,6 +5462,11 @@ void PipelineStateCache::WaitForAllTasks()
 
 void PipelineStateCache::Init()
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		GEnablePSOAsyncCacheConsolidation = false;
+	}
+
 	GPrecacheGraphicsPipelineCache = MakeUnique<FPrecacheGraphicsPipelineCache>(GPSOPrecacheKeepInMemoryGraphicsMaxNum);
 	GPrecacheComputePipelineCache = MakeUnique<FPrecacheComputePipelineCache>(GPSOPrecacheKeepInMemoryComputeMaxNum);
 }

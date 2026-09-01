@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -163,7 +164,9 @@ public:
 	{
 		check(Request);
 		CompletedRequests.Push(Request);
-		if (((uint32)CompletedRequestsCounter.Increment() % 32u) == 0u)
+
+		// With no workers this would run inline and delete a request whose constructor has not returned. Fallback to draining in ~FFileCacheHandle. 
+		if (((uint32)CompletedRequestsCounter.Increment() % 32u) == 0u && FPlatformProcess::SupportsMultithreading())
 		{
 			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
 			{

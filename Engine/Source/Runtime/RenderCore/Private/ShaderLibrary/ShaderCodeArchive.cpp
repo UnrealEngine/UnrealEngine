@@ -1541,49 +1541,57 @@ bool FShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutC
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 
-	FWriteScopeLock Lock(ShaderPreloadLock);
-
-	FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
-	checkf(!ShaderPreloadEntry.bNeverToBePreloaded, TEXT("We are preloading a shader that shouldn't be preloaded in this run (e.g. raytracing shader on D3D11)."));
-	const uint32 ShaderNumRefs = ShaderPreloadEntry.NumRefs++;
-	if (ShaderNumRefs == 0u)
+	TGraphTask<FPreloadShaderTask>* Task = nullptr;
 	{
-		check(!ShaderPreloadEntry.PreloadEvent);
+		FWriteScopeLock Lock(ShaderPreloadLock);
 
-		const FShaderCodeEntry& ShaderEntry = SerializedShaders.GetShaderEntries()[ShaderIndex];
-		ShaderPreloadEntry.Code = FMemory::Malloc(ShaderEntry.Size);
-		ShaderPreloadEntry.FramePreloadStarted = GFrameNumber;
-		DebugVisualizer.MarkExplicitlyPreloadedForVisualization(ShaderIndex);
-
-		const EAsyncIOPriorityAndFlags IOPriority = (EAsyncIOPriorityAndFlags)GShaderCodeLibraryAsyncLoadingPriority;
-
-		FGraphEventArray ReadCompletionEvents;
-
-		EAsyncIOPriorityAndFlags DontCache = GShaderCodeLibraryAsyncLoadingAllowDontCache ? AIOP_FLAG_DONTCACHE : AIOP_MIN;
-		IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
-		auto Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
-		ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
-
-		// Keep the task prerequisites so a waiter can wait for the reads and then run the task itself.
-		if (!ReadCompletionEvents.IsEmpty())
+		FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
+		checkf(!ShaderPreloadEntry.bNeverToBePreloaded, TEXT("We are preloading a shader that shouldn't be preloaded in this run (e.g. raytracing shader on D3D11)."));
+		const uint32 ShaderNumRefs = ShaderPreloadEntry.NumRefs++;
+		if (ShaderNumRefs == 0u)
 		{
-			PendingPreloadReads.Add(ShaderIndex, MoveTemp(ReadCompletionEvents));
-		}
+			check(!ShaderPreloadEntry.PreloadEvent);
 
-		Task->Unlock();
+			const FShaderCodeEntry& ShaderEntry = SerializedShaders.GetShaderEntries()[ShaderIndex];
+			ShaderPreloadEntry.Code = FMemory::Malloc(ShaderEntry.Size);
+			ShaderPreloadEntry.FramePreloadStarted = GFrameNumber;
+			DebugVisualizer.MarkExplicitlyPreloadedForVisualization(ShaderIndex);
 
-		INC_DWORD_STAT_BY(STAT_Shaders_ShaderPreloadMemory, ShaderEntry.Size);
+			const EAsyncIOPriorityAndFlags IOPriority = (EAsyncIOPriorityAndFlags)GShaderCodeLibraryAsyncLoadingPriority;
+
+			FGraphEventArray ReadCompletionEvents;
+
+			EAsyncIOPriorityAndFlags DontCache = GShaderCodeLibraryAsyncLoadingAllowDontCache ? AIOP_FLAG_DONTCACHE : AIOP_MIN;
+			IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
+			Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
+			ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
+
+			// Keep the task prerequisites so a waiter can wait for the reads and then run the task itself.
+			if (!ReadCompletionEvents.IsEmpty())
+			{
+				PendingPreloadReads.Add(ShaderIndex, MoveTemp(ReadCompletionEvents));
+			}
+
+			INC_DWORD_STAT_BY(STAT_Shaders_ShaderPreloadMemory, ShaderEntry.Size);
 
 #if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING) 
-		TCsvPersistentCustomStat<float>* CsvStatPreloadedShaderMB = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat(TEXT("PreloadedShaderMB"), CSV_CATEGORY_INDEX(Shaders));
-		CsvStatPreloadedShaderMB->Add((float)ShaderEntry.Size / (1024.0f * 1024.0f));
+			TCsvPersistentCustomStat<float>* CsvStatPreloadedShaderMB = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat(TEXT("PreloadedShaderMB"), CSV_CATEGORY_INDEX(Shaders));
+			CsvStatPreloadedShaderMB->Add((float)ShaderEntry.Size / (1024.0f * 1024.0f));
 #endif
+		}
+
+		if (ShaderPreloadEntry.PreloadEvent)
+		{
+			OutCompletionEvents.Add(ShaderPreloadEntry.PreloadEvent);
+		}
 	}
 
-	if (ShaderPreloadEntry.PreloadEvent)
+	if (Task)
 	{
-		OutCompletionEvents.Add(ShaderPreloadEntry.PreloadEvent);
+		// Unlock outside the lock so that with no threading we do not deadlock taking ShaderPreloadLock twice
+		Task->Unlock();
 	}
+
 	return true;
 }
 
@@ -1596,59 +1604,70 @@ bool FShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray
 	const uint32 FrameNumber = GFrameNumber;
 	uint32 PreloadMemory = 0u;
 	
-	FWriteScopeLock Lock(ShaderPreloadLock);
-
-	TArrayView ShaderIndices = SerializedShaders.GetShaderIndices();
-	for (uint32 i = 0u; i < ShaderMapEntry.NumShaders; ++i)
+	TArray<TGraphTask<FPreloadShaderTask>*, TInlineAllocator<32>> Tasks;
+	Tasks.Reserve(ShaderMapEntry.NumShaders);
 	{
-		const int32 ShaderIndex = ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + i];
-		FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
-		const FShaderCodeEntry& ShaderEntry = SerializedShaders.GetShaderEntries()[ShaderIndex];
+		FWriteScopeLock Lock(ShaderPreloadLock);
+
+		TArrayView ShaderIndices = SerializedShaders.GetShaderIndices();
+		for (uint32 i = 0u; i < ShaderMapEntry.NumShaders; ++i)
+		{
+			const int32 ShaderIndex = ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + i];
+			FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
+			const FShaderCodeEntry& ShaderEntry = SerializedShaders.GetShaderEntries()[ShaderIndex];
 
 #if RHI_RAYTRACING
-		if (!IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled() && IsRayTracingShaderFrequency(static_cast<EShaderFrequency>(ShaderEntry.GetFrequency())))
-		{
-			ShaderPreloadEntry.bNeverToBePreloaded = 1;
-			continue;
-		}
+			if (!IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled() && IsRayTracingShaderFrequency(static_cast<EShaderFrequency>(ShaderEntry.GetFrequency())))
+			{
+				ShaderPreloadEntry.bNeverToBePreloaded = 1;
+				continue;
+			}
 #endif
 
-		const uint32 ShaderNumRefs = ShaderPreloadEntry.NumRefs++;
-		if (ShaderNumRefs == 0u)
-		{
-			check(!ShaderPreloadEntry.PreloadEvent);
-			ShaderPreloadEntry.Code = FMemory::Malloc(ShaderEntry.Size);
-			ShaderPreloadEntry.FramePreloadStarted = FrameNumber;
-			DebugVisualizer.MarkExplicitlyPreloadedForVisualization(ShaderIndex);
-			PreloadMemory += ShaderEntry.Size;
-
-			FGraphEventArray ReadCompletionEvents;
-			EAsyncIOPriorityAndFlags DontCache = GShaderCodeLibraryAsyncLoadingAllowDontCache ? AIOP_FLAG_DONTCACHE : AIOP_MIN;
-			IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
-			auto Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
-			ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
-
-			// Keep the task prerequisites so a waiter can wait for the reads and then run the task itself.
-			if (!ReadCompletionEvents.IsEmpty())
+			const uint32 ShaderNumRefs = ShaderPreloadEntry.NumRefs++;
+			if (ShaderNumRefs == 0u)
 			{
-				PendingPreloadReads.Add(ShaderIndex, MoveTemp(ReadCompletionEvents));
+				check(!ShaderPreloadEntry.PreloadEvent);
+				ShaderPreloadEntry.Code = FMemory::Malloc(ShaderEntry.Size);
+				ShaderPreloadEntry.FramePreloadStarted = FrameNumber;
+				DebugVisualizer.MarkExplicitlyPreloadedForVisualization(ShaderIndex);
+				PreloadMemory += ShaderEntry.Size;
+
+				FGraphEventArray ReadCompletionEvents;
+				EAsyncIOPriorityAndFlags DontCache = GShaderCodeLibraryAsyncLoadingAllowDontCache ? AIOP_FLAG_DONTCACHE : AIOP_MIN;
+				IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
+				auto Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
+				Tasks.Add(Task);
+				ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
+
+				// Keep the task prerequisites so a waiter can wait for the reads and then run the task itself.
+				if (!ReadCompletionEvents.IsEmpty())
+				{
+					PendingPreloadReads.Add(ShaderIndex, MoveTemp(ReadCompletionEvents));
+				}
+
+				OutCompletionEvents.Add(ShaderPreloadEntry.PreloadEvent);
 			}
-
-			Task->Unlock();
-			OutCompletionEvents.Add(ShaderPreloadEntry.PreloadEvent);
+			else if (ShaderPreloadEntry.PreloadEvent)
+			{
+				OutCompletionEvents.Add(ShaderPreloadEntry.PreloadEvent);
+			}
 		}
-		else if (ShaderPreloadEntry.PreloadEvent)
-		{
-			OutCompletionEvents.Add(ShaderPreloadEntry.PreloadEvent);
-		}
-	}
 
-	INC_DWORD_STAT_BY(STAT_Shaders_ShaderPreloadMemory, PreloadMemory);
+		INC_DWORD_STAT_BY(STAT_Shaders_ShaderPreloadMemory, PreloadMemory);
 
 #if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING) 
-	TCsvPersistentCustomStat<float>* CsvStatPreloadedShaderMB = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat(TEXT("PreloadedShaderMB"), CSV_CATEGORY_INDEX(Shaders));
-	CsvStatPreloadedShaderMB->Add((float)PreloadMemory / (1024.0f * 1024.0f));
+		TCsvPersistentCustomStat<float>* CsvStatPreloadedShaderMB = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat(TEXT("PreloadedShaderMB"), CSV_CATEGORY_INDEX(Shaders));
+		CsvStatPreloadedShaderMB->Add((float)PreloadMemory / (1024.0f * 1024.0f));
 #endif
+	}
+
+	// Unlock outside the lock so that with no threading we do not deadlock taking ShaderPreloadLock twice
+	for (auto Task : Tasks)
+	{
+		Task->Unlock();
+	}
+
 	return true;
 }
 
