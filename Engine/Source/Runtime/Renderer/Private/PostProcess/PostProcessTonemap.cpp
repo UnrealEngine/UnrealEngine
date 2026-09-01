@@ -614,6 +614,8 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	}
 	check(Inputs.SceneColor.IsValid());
 
+	RDG_EVENT_SCOPE(GraphBuilder, "Tonemap");
+
 	const FSceneViewFamily& ViewFamily = *(View.Family);
 	const FPostProcessSettings& PostProcessSettings = View.FinalPostProcessSettings;
 
