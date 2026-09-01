@@ -29,7 +29,8 @@ public class ASDTool : ModuleRules
 			"ASDCore",
 			"DerivedDataCache",
 			"DistributedBuildInterface",
-			"UbaController"
+			"UbaController",
+			"S3Client"
 		});
 
 		bEnableExceptions = true;

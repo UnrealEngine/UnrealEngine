@@ -67,6 +67,7 @@ int32 ASDMain()
 		UE_LOGF(LogASDTool, Display, "  compilepso        Compile a single PSO from a job's SODB in-process (debug repro tool)");
 		UE_LOGF(LogASDTool, Display, "  registerpsdbs     Register PSDBs with the D3D12 shader cache runtime");
 		UE_LOGF(LogASDTool, Display, "  downloadpsdb      Detect local GPU adapter, download matching PSDB from a staged build");
+		UE_LOGF(LogASDTool, Display, "  uploadpsdbs       Upload manifest and PSDB files to S3");
 		UE_LOGF(LogASDTool, Display, "");
 		UE_LOGF(LogASDTool, Display, "Use 'ASDTool <command> -help' for more information on a specific command.");
 		// compileworker is intentionally undocumented -- it's the spawned-child compile
@@ -107,6 +108,10 @@ int32 ASDMain()
 	else if (!FCString::Stricmp(Command, TEXT("downloadpsdb")))
 	{
 		RetCode = ASDTool::DownloadPSDBs();
+	}
+	else if (!FCString::Stricmp(Command, TEXT("uploadpsdbs")))
+	{
+		RetCode = ASDTool::UploadPSDBs();
 	}
 	else
 	{
