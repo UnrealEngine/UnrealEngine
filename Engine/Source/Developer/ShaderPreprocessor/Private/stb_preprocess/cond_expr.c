@@ -368,7 +368,9 @@ static int ce_unary(ppcexp* c)
 		case '-':
 			ce_next(c);
 			v = ce_unary(c);
-			v = -v;
+			if (v == INT_MIN)
+				c->result = CE_RESULT_overflow;	 // -INT_MIN is not representable
+			v = (int)(0u - (unsigned int)v);
 			return v;
 		case '!':
 			ce_next(c);
@@ -419,6 +421,14 @@ static int ce_mul(ppcexp* c)
 					c->result = CE_RESULT_division_by_zero;
 				}
 			}
+			else if (left == INT_MIN && right == -1)
+			{
+				// the quotient is not representable, and the divide instruction faults rather than wrapping
+				if (token == '/')
+					c->result = CE_RESULT_overflow;
+				else
+					left = 0;  // INT_MIN % -1 is mathematically zero
+			}
 			else if (token == '/')
 			{
 				left /= right;
@@ -468,13 +478,19 @@ static int ce_shift(ppcexp* c)
 		int right;
 		ce_next(c);
 		right = ce_sum(c);
-		if (tok == PPLEX_shift_right)
+		if (right < 0 || right >= 32)
+		{
+			// shifting by a negative amount, or by at least the width of the type, is undefined
+			c->result = CE_RESULT_overflow;
+		}
+		else if (tok == PPLEX_shift_right)
 		{
 			left = (left >> right);
 		}
 		else
 		{
-			left = (left << right);
+			// shift through unsigned to avoid undefined behavior on negative inputs
+			left = (int)((unsigned int)left << right);
 		}
 	}
 	return left;

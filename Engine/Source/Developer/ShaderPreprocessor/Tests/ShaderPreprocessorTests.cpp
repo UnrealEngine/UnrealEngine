@@ -61,6 +61,46 @@ TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpression", "[EditorContext]
 	CHECK(Result == CE_RESULT_division_by_zero);
 	TestEvaluate("1 ? 2/1 : 1/0", Result);
 	CHECK(Result == CE_RESULT_ok);
+
+	// Negating INT_MIN has no representable result. Note that the literal 2147483648 is itself out of
+	// range, so INT_MIN has to be built by subtraction rather than written directly.
+	TestEvaluate("-(-2147483647 - 1)", Result);
+	CHECK(Result == CE_RESULT_overflow);
+	CHECK(TestEvaluate("-(-2147483647)", Result) == 2147483647);
+	CHECK(Result == CE_RESULT_ok);
+
+	// INT_MIN / -1 has no representable quotient. The remainder is mathematically zero, so it is
+	// reported as a value rather than an error, even though the same instruction computes both.
+	TestEvaluate("(-2147483647 - 1) / -1", Result);
+	CHECK(Result == CE_RESULT_overflow);
+	CHECK(TestEvaluate("(-2147483647 - 1) % -1", Result) == 0);
+	CHECK(Result == CE_RESULT_ok);
+	CHECK(TestEvaluate("(-2147483647 - 1) / 2", Result) == -1073741824);
+	CHECK(Result == CE_RESULT_ok);
+
+	// Shift counts must be at least zero and less than the width of the type.
+	TestEvaluate("1 << 32", Result);
+	CHECK(Result == CE_RESULT_overflow);
+	TestEvaluate("1 << 64", Result);
+	CHECK(Result == CE_RESULT_overflow);
+	TestEvaluate("1 >> 32", Result);
+	CHECK(Result == CE_RESULT_overflow);
+	TestEvaluate("1 << -1", Result);
+	CHECK(Result == CE_RESULT_overflow);
+	TestEvaluate("1 >> -1", Result);
+	CHECK(Result == CE_RESULT_overflow);
+
+	// In-range shifts still evaluate, including ones that move bits into or out of the sign bit.
+	CHECK(TestEvaluate("1 << 0", Result) == 1);
+	CHECK(Result == CE_RESULT_ok);
+	CHECK(TestEvaluate("1 << 31", Result) == -2147483647 - 1);
+	CHECK(Result == CE_RESULT_ok);
+	CHECK(TestEvaluate("-1 << 1", Result) == -2);
+	CHECK(Result == CE_RESULT_ok);
+	CHECK(TestEvaluate("-8 >> 2", Result) == -2);
+	CHECK(Result == CE_RESULT_ok);
+	CHECK(TestEvaluate("1 << 3 >> 2", Result) == 2);
+	CHECK(Result == CE_RESULT_ok);
 }
 
 
@@ -182,7 +222,22 @@ TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpressionErrorReporting", "[
 	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 	CHECK(Result.NumDiagnostics == 1);
 	CHECK(Result.Diagnostics[0].where->line_number == 1);
-	CHECK(strstr(Result.Diagnostics[0].message, "Overflow") != nullptr);
+    CHECK(HasDiagnosticContaining(Result, "Overflow"));
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpressionShiftOverflowReporting", "[EditorContext][EngineFilter]")
+{
+	// An out-of-range shift count used to be undefined behaviour that produced whatever the hardware
+	// happened to do, silently and with no diagnostic; check that it is now reported.
+	// need this dance of multiple assembled string literal fragments to avoid the C++ preprocessor parsing directives inside the literal
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "if 1 << 64\n"
+		"#" "error \"Unreachable\n\""
+		"#" "endif\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 1);
+	CHECK(Result.Diagnostics[0].where->line_number == 1);
+    CHECK(HasDiagnosticContaining(Result, "Overflow"));
 }
 
 TEST_CASE("Shaders::ShaderPreprocessor::InvalidCharErrors", "[EditorContext][EngineFilter]")
@@ -194,7 +249,7 @@ TEST_CASE("Shaders::ShaderPreprocessor::InvalidCharErrors", "[EditorContext][Eng
 		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 		CHECK(Result.NumDiagnostics == 1);
 		CHECK(Result.Diagnostics[0].where->line_number == 1);
-		CHECK(strstr(Result.Diagnostics[0].message, "Invalid character EOF") != nullptr);
+		CHECK(HasDiagnosticContaining(Result, "Invalid character EOF"));
 	}
 
 	{
@@ -204,7 +259,7 @@ TEST_CASE("Shaders::ShaderPreprocessor::InvalidCharErrors", "[EditorContext][Eng
 		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 		CHECK(Result.NumDiagnostics == 1);
 		CHECK(Result.Diagnostics[0].where->line_number == 1);
-		CHECK(strstr(Result.Diagnostics[0].message, "Invalid character '#'") != nullptr);
+		CHECK(HasDiagnosticContaining(Result, "Invalid character '#'"));
 	}
 
 	{
@@ -214,7 +269,7 @@ TEST_CASE("Shaders::ShaderPreprocessor::InvalidCharErrors", "[EditorContext][Eng
 		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 		CHECK(Result.NumDiagnostics == 1);
 		CHECK(Result.Diagnostics[0].where->line_number == 1);
-		CHECK(strstr(Result.Diagnostics[0].message, "Invalid character value 3") != nullptr);
+		CHECK(HasDiagnosticContaining(Result, "Invalid character value 3"));
 	}
 
 	{
@@ -227,7 +282,7 @@ TEST_CASE("Shaders::ShaderPreprocessor::InvalidCharErrors", "[EditorContext][Eng
 		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 		CHECK(Result.NumDiagnostics == 1);
 		CHECK(Result.Diagnostics[0].where->line_number == 2);
-		CHECK(strstr(Result.Diagnostics[0].message, "unexpected character '*'") != nullptr);
+		CHECK(HasDiagnosticContaining(Result, "unexpected character '*'"));
 	}
 }
 
