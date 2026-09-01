@@ -50,7 +50,7 @@ bool UFusionPatchAssetFactory::CanReimport(UObject* Obj, TArray<FString>& OutFil
 	{
 		// the PreferredReimportPath is the path of the new file, which can differ from the original SrcFilePath
 		// if the file has the same name but a different extension, don't import it!
-		if (!PreferredReimportPath.IsEmpty() && !IsSupportedFileExtension(PreferredReimportPath))
+		if (!PreferredReimportPath.IsEmpty() && !IsSupportedFileExtension(FPaths::GetExtension(PreferredReimportPath)))
 		{
 			UE_LOGF(LogFusionPatchAssetFactory, Warning, "%ls: Failed to reimport with new file. Invalid extension: %ls", *FusionPatch->GetPathName(), *FPaths::GetExtension(PreferredReimportPath));
 			return false;

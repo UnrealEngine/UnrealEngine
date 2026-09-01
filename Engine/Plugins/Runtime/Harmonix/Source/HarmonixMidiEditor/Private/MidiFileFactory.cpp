@@ -23,6 +23,7 @@ UMidiFileFactory::UMidiFileFactory(const FObjectInitializer& ObjectInitializer)
 	bText = false;
 
 	Formats.Add(TEXT("mid;Standard MIDI File"));
+	Formats.Add(TEXT("midi;Standard MIDI File"));
 }
 
 FText UMidiFileFactory::GetDisplayName() const
@@ -79,7 +80,7 @@ bool UMidiFileFactory::CanReimport(UObject* Obj, TArray<FString>& OutFilenames)
 
 		// the PreferredReimportPath is the path of the new file, which can differ from the original SrcFilePath
 		// if the file has the same name but a different extension, don't import it!
-		if (!PreferredReimportPath.IsEmpty() && !IsSupportedFileExtension(PreferredReimportPath))
+		if (!PreferredReimportPath.IsEmpty() && !IsSupportedFileExtension(FPaths::GetExtension(PreferredReimportPath)))
 		{
 			UE_LOGF(LogHarmonixMidiEditor, Warning, "%ls: Failed to reimport with new file. Invalid extension: %ls", *AsMidiFile->GetPathName(), *FPaths::GetExtension(PreferredReimportPath));
 			return false;
