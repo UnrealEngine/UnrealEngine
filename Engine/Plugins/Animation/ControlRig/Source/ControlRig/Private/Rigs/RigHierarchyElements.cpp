@@ -521,12 +521,12 @@ void FRigMultiParentElement::CopyPose(FRigHierarchyStorage& InStorage, const FRi
 
 bool FRigMultiParentElement::IsElementDirty(const FRigHierarchyStorage& InStorage, ERigTransformType::Type InTransformType) const
 {
-	return PoseDirtyState.IsDirty(InStorage, ERigTransformType::MakeGlobal(InTransformType));
+	return PoseDirtyState.IsDirty(InStorage, InTransformType);
 }
 
 void FRigMultiParentElement::MarkElementDirty(FRigHierarchyStorage& InStorage, ERigTransformType::Type InTransformType)
 {
-	PoseDirtyState.MarkDirty(InStorage, ERigTransformType::MakeGlobal(InTransformType));
+	PoseDirtyState.MarkDirty(InStorage, InTransformType);
 }
 
 

@@ -5509,10 +5509,9 @@ private:
 
 	/**
 	 * Non-virtual dirty check for use inside PropagateDirtyFlags.
-	 * Replicates the type-specific IsElementDirty logic without virtual dispatch.
-	 * Keep in sync with the IsElementDirty overrides in RigHierarchyElements.cpp.
+	 * Only Controls need special handling; every other element type checks InTransformType as passed.
 	 */
-	static bool IsElementDirtyForPropagation(const FRigHierarchyStorage& InStorage, const FRigTransformElement* InElement, const FRigControlElement* InControlElement, bool bIsMultiParent, ERigTransformType::Type InTransformType)
+	static bool IsElementDirtyForPropagation(const FRigHierarchyStorage& InStorage, const FRigTransformElement* InElement, const FRigControlElement* InControlElement, ERigTransformType::Type InTransformType)
 	{
 		if (InControlElement != nullptr)
 		{
@@ -5529,19 +5528,14 @@ private:
 			}
 			return InControlElement->GetDirtyState().IsDirty(InStorage, TransformType);
 		}
-		if (bIsMultiParent)
-		{
-			return InElement->GetDirtyState().IsDirty(InStorage, ERigTransformType::MakeGlobal(InTransformType));
-		}
 		return InElement->GetDirtyState().IsDirty(InStorage, InTransformType);
 	}
 
 	/**
 	 * Non-virtual dirty marker for use inside PropagateDirtyFlags.
-	 * Replicates the type-specific MarkElementDirty logic without virtual dispatch.
-	 * Keep in sync with the MarkElementDirty overrides in RigHierarchyElements.cpp.
+	 * Only Controls need special handling; every other element type marks InTransformType as passed.
 	 */
-	static void MarkElementDirtyForPropagation(FRigHierarchyStorage& InStorage, FRigTransformElement* InElement, FRigControlElement* InControlElement, bool bIsMultiParent, ERigTransformType::Type InTransformType)
+	static void MarkElementDirtyForPropagation(FRigHierarchyStorage& InStorage, FRigTransformElement* InElement, FRigControlElement* InControlElement, ERigTransformType::Type InTransformType)
 	{
 		if (InControlElement != nullptr)
 		{
@@ -5554,11 +5548,6 @@ private:
 			InControlElement->GetDirtyState().MarkDirty(InStorage, TypeToMark);
 			InControlElement->GetOffsetDirtyState().MarkDirty(InStorage, GlobalType);
 			InControlElement->GetShapeDirtyState().MarkDirty(InStorage, GlobalType);
-			return;
-		}
-		if (bIsMultiParent)
-		{
-			InElement->GetDirtyState().MarkDirty(InStorage, ERigTransformType::MakeGlobal(InTransformType));
 			return;
 		}
 		InElement->GetDirtyState().MarkDirty(InStorage, InTransformType);

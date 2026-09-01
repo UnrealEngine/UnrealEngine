@@ -9302,11 +9302,10 @@ void URigHierarchy::PropagateDirtyFlagsImpl(FRigTransformElement* InTransformEle
 	for (const FRigTransformElement::FElementToDirty& ElementToDirty : InTransformElement->ElementsToDirty)
 	{
 		FRigControlElement* ControlElement = Cast<FRigControlElement>(ElementToDirty.Element);
-		const bool bIsMultiParent = Cast<FRigMultiParentElement>(ElementToDirty.Element) != nullptr;
 
 		// Pass RigHierarchyStorage directly (no local ref alias) so the compiler does not
 		// reserve a frame slot for the reference across the recursion.
-		if (IsElementDirtyForPropagation(RigHierarchyStorage, ElementToDirty.Element, ControlElement, bIsMultiParent, TypeToDirty))
+		if (IsElementDirtyForPropagation(RigHierarchyStorage, ElementToDirty.Element, ControlElement, TypeToDirty))
 		{
 			continue;
 		}
@@ -9327,7 +9326,7 @@ void URigHierarchy::PropagateDirtyFlagsImpl(FRigTransformElement* InTransformEle
 
 		if (bMarkDirty)
 		{
-			MarkElementDirtyForPropagation(RigHierarchyStorage, ElementToDirty.Element, ControlElement, bIsMultiParent, TypeToDirty);
+			MarkElementDirtyForPropagation(RigHierarchyStorage, ElementToDirty.Element, ControlElement, TypeToDirty);
 
 			if (bAffectChildren)
 			{
