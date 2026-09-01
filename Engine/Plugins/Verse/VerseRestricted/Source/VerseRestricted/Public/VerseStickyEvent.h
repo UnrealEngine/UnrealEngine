@@ -16,13 +16,15 @@ class sticky_event : public event
 
 public:
 	// Verse API
-	UE_API virtual FVerseResult Await(TVerseCall<FVerseValue> Call) override;
 	UE_API virtual void Signal(FVerseValue const&) override;
 
 	UE_API TOptional<EVerseTrue> IsSignaled();
 	UE_API void ClearSignal();
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+protected:
+	UE_API virtual FVerseResult AwaitImpl(TVerseCall<FVerseValue> Call) override;
 
 private:
 

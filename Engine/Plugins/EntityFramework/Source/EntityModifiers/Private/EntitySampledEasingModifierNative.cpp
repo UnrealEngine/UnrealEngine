@@ -9,7 +9,7 @@
 #include <cmath>
 #include <utility>
 #include "EntityEasingModifier.h"
-#include "Verse.Verse.Easing.gen.h"
+#include "Easing.h"
 
 namespace Easing::Private
 {

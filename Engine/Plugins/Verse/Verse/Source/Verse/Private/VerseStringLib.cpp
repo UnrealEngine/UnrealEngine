@@ -3,7 +3,7 @@
 #include "HAL/Platform.h"
 #include "uLang/Common/Text/Unicode.h"
 #include "VerseVM/VVMRuntimeError.h"
-#include "Verse.Verse.gen.h"
+#include "VerseString.h"
 
 namespace verse
 {

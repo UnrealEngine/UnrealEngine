@@ -3,9 +3,11 @@
 using { /Verse.org/Native }
 
 @doc("Used for message localization.")
+@cpp_name("verse::locale")
 locale<public><native> := struct<epic_internal> {}
 
 @doc("A localizable text message.")
+@cpp_name("verse::message")
 message<public><native> := class<epic_internal>:
     Key<epic_internal><native> : string = "" # should be 'path', see SOL-3214
     DefaultText<epic_internal><native> : string = ""
@@ -25,23 +27,28 @@ Join<native><public>(Messages:[]message, Separator:message)<transacts>:message
 # localizable_value is a temporary implementation detail that is required to
 # hold the captured values. eventually this will get removed and replaced
 # by capturing lambdas
+@cpp_name("verse::localizable_value")
 localizable_value<native><epic_internal> := class:
 
+@cpp_name("verse::localizable_string")
 localizable_string<native><epic_internal> := class<internal>(localizable_value):
     Value<internal><native> : string
 
 MakeLocalizableValue<epic_internal>(V:string):localizable_string = localizable_string{Value:=V}
 
+@cpp_name("verse::localizable_int")
 localizable_int<native><epic_internal> := class<internal>(localizable_value):
     Value<internal><native> : int
 
 MakeLocalizableValue<epic_internal>(V:int):localizable_int = localizable_int{Value:=V}
 
+@cpp_name("verse::localizable_float")
 localizable_float<native><epic_internal> := class<internal>(localizable_value):
     Value<internal><native> : float
 
 MakeLocalizableValue<epic_internal>(V:float):localizable_float = localizable_float{Value:=V}
 
+@cpp_name("verse::localizable_message")
 localizable_message<native><epic_internal> := class<internal>(localizable_value):
     Value<internal><native> : message
 

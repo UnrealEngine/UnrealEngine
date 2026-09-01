@@ -2,15 +2,12 @@
 
 #include "VerseEasing.h"
 #include "GenericPlatform/GenericPlatformMath.h"
-#include "Verse.Verse.Easing.gen.ipp"
 #include "VerseVM/VVMNames.h"
-#include "Verse.Easing.cubic_bezier_capture_internal.gen.ipp"
 #include "VerseVM/VVMFloat.h"
+#include "Easing.h"
 
 namespace verse
 {
-	CUBIC_BEZIER_CAPTURE_INTERNAL_IMPL()
-
 	namespace Easing
 	{
 		using namespace ::Verse;

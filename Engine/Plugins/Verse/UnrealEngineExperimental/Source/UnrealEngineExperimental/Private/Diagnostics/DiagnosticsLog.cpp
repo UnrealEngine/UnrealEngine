@@ -24,7 +24,7 @@
 #include "VerseStm.h"
 #include "VisualLogger/VisualLogger.h"
 
-#include "Verse.Verse.gen.h"
+#include "Verse.h"
 #include "Temporary.Diagnostics.log.gen.ipp"
 #include "Temporary.Diagnostics.log_channel.gen.ipp"
 #include "Temporary.Diagnostics.log_level.gen.ipp"

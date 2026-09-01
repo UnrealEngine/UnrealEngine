@@ -7,7 +7,6 @@
 #include "VerseModifierStackImpl.h"
 #include "UObject/CoreNet.h"
 #include "UObject/CoreNetTypes.h"
-#include "Cancelable.h"
 #include "IVerseModifierImplInterface.h"
 #include "UObject/OverridableManager.h"
 

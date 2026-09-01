@@ -18,7 +18,7 @@
 #include "Templates/NonNullPointer.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseStm.h"
-#include "Verse.Verse.gen.h"
+#include "Verse.h"
 #include "Temporary.Testing.test_reporter.gen.ipp"
 #include "Temporary.Testing.test_result.gen.ipp"
 #include "VerseLogging.h"

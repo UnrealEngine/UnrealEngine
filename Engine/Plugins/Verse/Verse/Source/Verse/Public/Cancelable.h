@@ -3,4 +3,24 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Verse.cancelable.gen.h"
+#include "UObject/Interface.h"
+#include "Cancelable.generated.h"
+
+namespace verse
+{
+UINTERFACE(Verse = (name = "cancelable", module = "Verse"))
+class Ucancelable : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class Icancelable : public IInterface
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(Verse = (native_callable))
+	virtual void Cancel() = 0;
+};
+} // namespace verse
+
