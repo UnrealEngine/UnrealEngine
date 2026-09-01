@@ -36,9 +36,12 @@ struct FGaussianSplatFormatFloat : public FGaussianSplatFormat
 	{
 		FVector3f	Position = FVector3f::ZeroVector;
 		FVector3f	Scale = FVector3f::ZeroVector;
+		uint32		Padding0[2] = {};
 		FQuat4f		Rotation = FQuat4f::Identity;
 		float		Opacity = 1.0f;
+		uint32		Padding1[3] = {};
 	};
+	static_assert(sizeof(FBaseData) == 64);
 
 	virtual void Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension) override;
 	virtual uint64 CalculateMemoryUsage() const override;
