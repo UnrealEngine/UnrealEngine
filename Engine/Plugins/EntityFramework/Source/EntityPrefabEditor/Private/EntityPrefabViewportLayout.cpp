@@ -40,10 +40,22 @@ TSharedRef<SWidget> FEntityPrefabViewportLayout::FactoryViewport(FName InTypeNam
 				return false;
 			};
 
-		const RowHandle EditingScopeRow = Scope::GetCurrentScope();
-		const FPrefabEditorWidgetsPurposeScopeInfo* WidgetsPurposeNamespace = Storage->GetScopeData<FPrefabEditorWidgetsPurposeScopeInfo>(EditingScopeRow);
-		check(WidgetsPurposeNamespace);
-		RowHandle PurposeRow = StorageUi->FindPurpose(UE::EntityPrefabEditor::GetViewportPurposeID(WidgetsPurposeNamespace->PurposeNamespace));
+		WidgetRow = Storage->AddRow(Storage->FindTable(FName("Editor_WidgetTable")));
+
+		// The construction args carry a strong pointer back to this layout, which transitively owns the widget that
+		// owns this row, so the column has to go away again as soon as the widget has been built.
+		Storage->AddColumn(WidgetRow, FPrefabEditorViewportConstructionColumn{ .Args = ConstructionArgs });
+
+		// Everything that comes from the editor rather than from the layout, including the scope the widget belongs
+		// under. This happens before ConstructWidget so that the widget can read it all while constructing, and
+		// it also setup the proper scope tree to query.
+		ConfigureWidgetRowDelegate.ExecuteIfBound(WidgetRow);
+
+		const RowHandle WidgetScopeRow = Storage->GetRelationObject(Storage->FindRelationType(IUiProvider::WidgetScopeRelationName), WidgetRow);
+		const FPrefabEditorWidgetsPurposeScopeInfo* WidgetsPurposeNamespace = Storage->GetScopeData<FPrefabEditorWidgetsPurposeScopeInfo>(WidgetScopeRow);
+		const FName PurposeNamespace = WidgetsPurposeNamespace ? WidgetsPurposeNamespace->PurposeNamespace : NAME_None;
+		
+		RowHandle PurposeRow = StorageUi->FindPurpose(UE::EntityPrefabEditor::GetViewportPurposeID(PurposeNamespace));
 		if (!Storage->IsRowAvailable(PurposeRow))
 		{
 			PurposeRow = StorageUi->FindPurpose(UE::EntityPrefabEditor::GetViewportPurposeID());
@@ -54,28 +66,18 @@ TSharedRef<SWidget> FEntityPrefabViewportLayout::FactoryViewport(FName InTypeNam
 
 		if (ViewportWidgetConstructor)
 		{
-			WidgetRow = Storage->AddRow(Storage->FindTable(FName("Editor_WidgetTable")));
-
-			// The construction args carry a strong pointer back to this layout, which transitively owns the widget that
-			// owns this row, so the column has to go away again as soon as the widget has been built.
-			Storage->AddColumn(WidgetRow, FPrefabEditorViewportConstructionColumn{ .Args = ConstructionArgs });
-
-			// Everything that comes from the editor rather than from the layout, including the scope the widget belongs
-			// under. This happens before ConstructWidget so that the widget can read it all while constructing.
-			ConfigureWidgetRowDelegate.ExecuteIfBound(WidgetRow);
-
 			ViewportWidget = StorageUi->ConstructWidget(WidgetRow, *ViewportWidgetConstructor, FMetaDataView());
+		}
 
-			if (ViewportWidget)
-			{
-				Storage->RemoveColumn<FPrefabEditorViewportConstructionColumn>(WidgetRow);
-			}
-			else
-			{
-				// Nothing owns the row if there is no widget to delete it, so clean it up here.
-				Storage->RemoveRow(WidgetRow);
-				WidgetRow = InvalidRowHandle;
-			}
+		if (ViewportWidget)
+		{
+			Storage->RemoveColumn<FPrefabEditorViewportConstructionColumn>(WidgetRow);
+		}
+		else
+		{
+			// Nothing owns the row if there is no widget to delete it, so clean it up here.
+			Storage->RemoveRow(WidgetRow);
+			WidgetRow = InvalidRowHandle;
 		}
 	}
 

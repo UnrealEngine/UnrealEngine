@@ -3215,7 +3215,7 @@ void FEntityPrefabToolkit::ConfigureViewportWidgetRow(UE::Editor::DataStorage::R
 
 	if (DataStorage->IsRowAvailable(PrefabEditorScopeRow))
 	{
-		DataStorage->SetParentScope(WidgetRow, PrefabEditorScopeRow);
+		DataStorage->CreateRelation(DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName), WidgetRow, PrefabEditorScopeRow);
 	}
 
 	// TODO: ModeManager should be stored on the scope row instead so all widgets can re-use it
