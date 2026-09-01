@@ -42,6 +42,8 @@ MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, FVector, GetActorVelocity, con
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, FRotator, GetActorRotation, const FActorHandle&, Handle)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, SetActorLocation, const FActorHandle&, Handle, FVector, Location)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, SetActorTransform, const FActorHandle&, Handle, const FTransform&, Transform)
+MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, SetActorObjectProperty, const FActorHandle&, Handle, const FString&, PropertyName, const FActorHandle&, Value)
+MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, FActorHandle, GetActorObjectProperty, const FActorHandle&, Handle, const FString&, PropertyName)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, TeleportActor, const FActorHandle&, Handle, FVector, Location, FRotator, Rotation)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, TSubclassOf<AActor>, GetActorClass, const FActorHandle&, Handle)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, CollectGarbageNow)
@@ -204,6 +206,60 @@ bool UMTFBuiltInServerOps::SetActorTransform_Impl(const FActorHandle& Handle, co
 	}
 
 	return Actor->SetActorTransform(Transform);
+}
+
+bool UMTFBuiltInServerOps::SetActorObjectProperty_Impl(const FActorHandle& Handle, const FString& PropertyName, const FActorHandle& Value)
+{
+	UWorld* World = GetHandlerWorld();
+	AActor* TargetActor = Handle.Resolve<AActor>(World);
+	if (TargetActor == nullptr)
+	{
+		return false;
+	}
+
+	FObjectProperty* Property = FindFProperty<FObjectProperty>(TargetActor->GetClass(), *PropertyName);
+	if (Property == nullptr)
+	{
+		return false;
+	}
+
+	AActor* ValueActor = Value.Resolve<AActor>(World);
+	if (ValueActor == nullptr)
+	{
+		return false;
+	}
+
+	if (!ValueActor->IsA(Property->PropertyClass))
+	{
+		return false;
+	}
+
+	Property->SetObjectPropertyValue_InContainer(TargetActor, ValueActor);
+	return true;
+}
+
+FActorHandle UMTFBuiltInServerOps::GetActorObjectProperty_Impl(const FActorHandle& Handle, const FString& PropertyName)
+{
+	UWorld* World = GetHandlerWorld();
+	AActor* TargetActor = Handle.Resolve<AActor>(World);
+	if (TargetActor == nullptr)
+	{
+		return FActorHandle();
+	}
+
+	FObjectProperty* Property = FindFProperty<FObjectProperty>(TargetActor->GetClass(), *PropertyName);
+	if (Property == nullptr)
+	{
+		return FActorHandle();
+	}
+
+	AActor* ValueActor = Cast<AActor>(Property->GetObjectPropertyValue_InContainer(TargetActor));
+	if (ValueActor == nullptr)
+	{
+		return FActorHandle();
+	}
+
+	return FActorHandle::FromActor(ValueActor, EMTFRoleMask::Server);
 }
 
 bool UMTFBuiltInServerOps::TeleportActor_Impl(const FActorHandle& Handle, FVector Location, FRotator Rotation)

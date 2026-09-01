@@ -75,6 +75,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
 	MODULARTESTFRAMEWORK_API bool SetActorTransform(const FActorHandle& Handle, const FTransform& Transform);
 
+	// Direct FObjectProperty only, written by raw reflection: no replication dirtying, no PostEditChange, no write on failure.
+	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
+	MODULARTESTFRAMEWORK_API bool SetActorObjectProperty(const FActorHandle& Handle, const FString& PropertyName, const FActorHandle& Value);
+
+	// Read-back for SetActorObjectProperty; invalid handle when the property is missing, null, or holds a non-actor.
+	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
+	MODULARTESTFRAMEWORK_API FActorHandle GetActorObjectProperty(const FActorHandle& Handle, const FString& PropertyName);
+
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
 	MODULARTESTFRAMEWORK_API TSubclassOf<AActor> GetActorClass(const FActorHandle& Handle);
 
@@ -135,6 +143,8 @@ private:
 	MODULARTESTFRAMEWORK_API FRotator GetActorRotation_Impl(const FActorHandle& Handle);
 	MODULARTESTFRAMEWORK_API bool SetActorLocation_Impl(const FActorHandle& Handle, FVector Location);
 	MODULARTESTFRAMEWORK_API bool SetActorTransform_Impl(const FActorHandle& Handle, const FTransform& Transform);
+	MODULARTESTFRAMEWORK_API bool SetActorObjectProperty_Impl(const FActorHandle& Handle, const FString& PropertyName, const FActorHandle& Value);
+	MODULARTESTFRAMEWORK_API FActorHandle GetActorObjectProperty_Impl(const FActorHandle& Handle, const FString& PropertyName);
 	MODULARTESTFRAMEWORK_API bool TeleportActor_Impl(const FActorHandle& Handle, FVector Location, FRotator Rotation);
 	MODULARTESTFRAMEWORK_API TSubclassOf<AActor> GetActorClass_Impl(const FActorHandle& Handle);
 	MODULARTESTFRAMEWORK_API FMTFObjectHandle RefreshHandle_Impl(const FMTFObjectHandle& Handle);

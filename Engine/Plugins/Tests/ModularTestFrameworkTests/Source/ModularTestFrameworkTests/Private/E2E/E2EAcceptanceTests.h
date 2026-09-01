@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
 #include "ModularTest.h"
 
 #include "E2E/MTFActorHandle.h"
@@ -53,6 +54,17 @@ public:
 
 private:
 	FVector GetActorLocationOnClient_Impl(const FActorHandle& Handle);
+};
+
+// Settable object-reference property for the SetActorObjectProperty/GetActorObjectProperty tests.
+UCLASS()
+class AMTFAcc_ObjectPropertyTarget : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<AActor> LinkedActor;
 };
 
 UCLASS()
