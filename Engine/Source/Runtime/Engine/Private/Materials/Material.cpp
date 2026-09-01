@@ -5726,10 +5726,11 @@ void UMaterial::RebuildShadingModelField()
 				if (SubstrateMaterialInfo.HasShadingModel(SSM_Toon))
 				{
 					// Using default lit here would be fine but on mobile we need to know if a specific substrate material is used together in order to know when Toon shading pixels can be present and needs to be rendered.
-					// This also makes it work with the Substrate Select node.
+					// We also append the MSM_DefaultLit model in case this is used with a Substrate Select node. SUBSTRATE_TODO: make that more general?
 					// So Toon shading uses Strata on top of existing model that can be accounted for on mobile using the r.Mobile.ShadingModelsMask. 
 					ShadingModel = MSM_Strata;
 					ShadingModels.AddShadingModel(MSM_Strata);
+					ShadingModels.AddShadingModel(MSM_DefaultLit);
 					// Do not sanitize, we want to keep what is in the info such as all the profiles.
 				}
 				else if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked)
