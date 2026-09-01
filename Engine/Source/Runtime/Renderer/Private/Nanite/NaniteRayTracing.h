@@ -53,9 +53,7 @@ namespace Nanite
 
 		void EndFrame();
 
-		void AddInstancesToScene(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamData& StreamData, const FRayTracingInstanceBufferBuildParams& Params, FSceneUniformBuffer& SceneUniformBuffer);
-
-		uint32 GetNumAppendInstances() const;
+		void AddInstancesToScene(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamData& StreamData, const FRayTracingInstanceBufferBuildParams& Params);
 
 		bool ProcessBuildRequests(FRDGBuilder& GraphBuilder);
 
@@ -315,11 +313,6 @@ namespace Nanite
 
 		TRefCountPtr<FRDGPooledBuffer> BLASDataBuffer;
 		FSpanAllocator BLASDataAllocator;
-
-		TRefCountPtr<FRDGPooledBuffer> ResourceDataBuffer;
-
-		// True while at least one registered geometry has assembly transforms.
-		bool bHasAssemblyGeometries = false;
 
 		uint32 MaxGPUPageIndex = 0;
 		uint32 MaxRootPageIndex = 0;
