@@ -3079,6 +3079,12 @@ public:
 	// Get the frame number of the last server update
 	ENGINE_API int32 GetLatestReceivedStateFrame() const;
 
+	// True if the server already authored an action of this type and source in the local frame range.
+	bool HasEquivalentConfirmedActionInRange(const TInstancedStruct<FNetworkPhysicsActionPayload>& Candidate, const int32 MinLocalFrame, const int32 MaxLocalFrame) const
+	{
+		return ConfirmedActions.HasEquivalentActionInRange(Candidate, MinLocalFrame, MaxLocalFrame, /*bIncludeApplied*/ true, /*bCheckSourceEquivalent*/ true);
+	}
+
 	/** Returns the time in seconds between the frame of the latest received state and the latest frame we have reached.
 	  * This can be used as a quantity that is stable over the course of a resimulation (from rewind to last frame of resim) and grows with the amount of time being resimulated
 	  * We use this to indicate how much more we should decay input for instance when we have high RTT compared to some baseline decay

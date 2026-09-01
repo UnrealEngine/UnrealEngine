@@ -859,3 +859,33 @@ void FNetworkModularVehicleStates::InterpolateData(const FNetworkPhysicsData& Mi
 	}
 }
 
+bool FNetworkModularVehicleStates::CompareData(const FNetworkPhysicsData& PredictedData)
+{
+	const FNetworkModularVehicleStates& PredictedState = static_cast<const FNetworkModularVehicleStates&>(PredictedData);
+
+	// Report synced when the module sets do not line up: a resimulation cannot reconcile that.
+	if (ModuleData.Num() != PredictedState.ModuleData.Num())
+	{
+		UE_LOGF(LogModularVehicleSim, Verbose, "Module count differs on frame %d, skipping state comparison. Received: %d | Predicted: %d", LocalFrame, ModuleData.Num(), PredictedState.ModuleData.Num());
+		return true;
+	}
+
+	for (int32 Index = 0; Index < ModuleData.Num(); Index++)
+	{
+		const TSharedPtr<Chaos::FModuleNetData>& Data = ModuleData[Index];
+		const TSharedPtr<Chaos::FModuleNetData>& PredictedModuleData = PredictedState.ModuleData[Index];
+
+		if (!Data.IsValid() || !PredictedModuleData.IsValid() || Data->GetSimType() != PredictedModuleData->GetSimType())
+		{
+			continue;
+		}
+
+		if (!Data->CompareData(*PredictedModuleData.Get()))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+

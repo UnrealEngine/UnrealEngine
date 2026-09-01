@@ -148,6 +148,8 @@ struct FNetworkModularVehicleStates : public FNetworkPhysicsData
 
 	/** Interpolate the data in between two states */
 	UE_API virtual void InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override;
+
+	UE_API virtual bool CompareData(const FNetworkPhysicsData& PredictedData) override;
 };
 
 template<>

@@ -581,6 +581,9 @@ namespace Chaos
 		/** Set the states data to default values, called during deserialization if IsDefaultState() was true during serialization */
 		virtual void ApplyDefaultState() { }
 
+		/** Returns false if this module diverged enough to resim. Requires np2.Resim.CompareStateToTriggerRewind, or the equivalent per-actor override. */
+		virtual bool CompareData(const FModuleNetData& PredictedData) const { return true; }
+
 		int SimArrayIndex = -1;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
