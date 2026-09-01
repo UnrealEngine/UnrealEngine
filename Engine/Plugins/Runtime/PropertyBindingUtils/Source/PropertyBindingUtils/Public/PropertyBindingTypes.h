@@ -125,6 +125,24 @@ struct TStructOpsTypeTraits<FPropertyBindingIndex16>
 };
 
 
+/**
+ * Enum describing property compatibility.
+ *
+ * At global scope because it is reflected: UHT registers a UENUM under its unqualified name and cannot
+ * resolve a namespace-qualified reference to it from a UPROPERTY. UE::PropertyBinding::EPropertyCompatibility
+ * remains valid through the alias below.
+ */
+UENUM()
+enum class EPropertyCompatibility : uint8
+{
+	/** Properties are incompatible */
+	Incompatible,
+	/** Properties are directly compatible */
+	Compatible,
+	/** Properties can be copied with a simple type promotion */
+	Promotable,
+};
+
 namespace UE::PropertyBinding
 {
 #if WITH_EDITORONLY_DATA
@@ -135,16 +153,7 @@ namespace UE::PropertyBinding
 	extern PROPERTYBINDINGUTILS_API TArray<TFunction<bool(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, TNotNull<FPropertyBindingIndex16*> Index)>> PropertyBindingIndex16ConversionFuncList;
 #endif
 
-/** Enum describing property compatibility */
-enum class EPropertyCompatibility : uint8
-{
-	/** Properties are incompatible */
-	Incompatible,
-	/** Properties are directly compatible */
-	Compatible,
-	/** Properties can be copied with a simple type promotion */
-	Promotable,
-};
+using EPropertyCompatibility = ::EPropertyCompatibility;
 
 /** Struct of parameters used to create a property in a property bag. */
 struct FPropertyCreationDescriptor
