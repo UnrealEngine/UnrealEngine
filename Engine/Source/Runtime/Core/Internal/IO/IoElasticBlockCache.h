@@ -33,8 +33,8 @@
  * A platform enables this by setting PLATFORM_SUPPORTS_ELASTIC_IO_CACHE and 
  * PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY, and implementing on FPlatformMemory:
  *
- *   static bool   TryCommitMemoryUntracked(void* Ptr, uint64 Size);
- *   static void   DecommitMemoryUntracked(void* Ptr, uint64 Size);
+ *   static bool   ElasticIoCacheTryCommit(void* Ptr, uint64 Size);
+ *   static void   ElasticIoCacheDecommit(void* Ptr, uint64 Size);
  *   static uint64 GetPhysicalHeadroomFast();
  *
  * Its allocator must also call Shrink() when a commit runs out of physical memory, and exclude
@@ -164,7 +164,7 @@ private:
 	 * a commit that has run out of physical memory:
 	 *  - nothing allocates, frees or logs while it is held, since a reclaiming thread can be holding the
 	 *    malloc's or the virtual allocator's lock while it waits for this one;
-	 *  - the cache grows through FPlatformMemory::TryCommitMemoryUntracked, which cannot reach Shrink() and
+	 *  - the cache grows through FPlatformMemory::ElasticIoCacheTryCommit, which cannot reach Shrink() and
 	 *    therefore cannot recurse onto this non-recursive mutex.
 	 */
 	UE::FMutex CacheMutex;

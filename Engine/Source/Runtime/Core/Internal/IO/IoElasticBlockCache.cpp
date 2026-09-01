@@ -607,7 +607,7 @@ int32 FIoElasticBlockCache::TryCommitOnePage()
 		}
 
 		uint8* PageBase = CacheBase + uint64(PageIndex) * PageSize;
-		if (!FPlatformMemory::TryCommitMemoryUntracked(PageBase, PageSize))
+		if (!FPlatformMemory::ElasticIoCacheTryCommit(PageBase, PageSize))
 		{
 			return INDEX_NONE;
 		}
@@ -641,7 +641,7 @@ void FIoElasticBlockCache::DecommitPage(int32 PageIndex)
 	// Stop excluding the page from used physical before it stops being ours, so that a concurrent stats read
 	// can only ever over-report usage.
 	CommittedBytes.fetch_sub(PageSize, std::memory_order_relaxed);
-	FPlatformMemory::DecommitMemoryUntracked(Page.Base, PageSize);
+	FPlatformMemory::ElasticIoCacheDecommit(Page.Base, PageSize);
 
 	Page.Base = nullptr;
 	Page.TouchSum = 0;
