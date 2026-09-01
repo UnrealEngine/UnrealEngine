@@ -3,6 +3,7 @@
 #include "MaskProfile/MaskProfileColumn.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
+#include "BlendProfileStandalone.h"
 #include "HierarchyTable.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
@@ -11,11 +12,31 @@
 
 TSharedRef<SWidget> FHierarchyTableColumn_Mask::CreateEntryWidget(TObjectPtr<UHierarchyTable> HierarchyTable, int32 EntryIndex)
 {
+	// Blend masks are normalised per-bone alphas, but weight and time factors are multipliers that are meaningful above 1.
+	// SSpinBox clamps against MaxValue on every commit path, type-in included, so those modes leave it unset and bound only the slider.
+	TOptional<float> MaxValue = 1.0f;
+	float MinSliderValue = 0.0f;
+	float MaxSliderValue = 1.0f;
+
+	if (const UBlendProfileStandalone* OwningProfile = HierarchyTable->GetTypedOuter<UBlendProfileStandalone>())
+	{
+		if (OwningProfile->Type != EBlendProfileStandaloneType::BlendMask)
+		{
+			MaxValue.Reset();
+			MaxSliderValue = 10.0f;
+
+			// A weight factor below 1 leaves the bone short of full target weight when the transition ends.
+			MinSliderValue = (OwningProfile->Type == EBlendProfileStandaloneType::WeightFactor) ? 1.0f : 0.0f;
+		}
+	}
+
 	return SNew(SSpinBox<float>)
 		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
 		.MinDesiredWidth(100.0f)
 		.MinValue(0.0f)
-		.MaxValue(1.0f)
+		.MaxValue(MaxValue)
+		.MinSliderValue(MinSliderValue)
+		.MaxSliderValue(MaxSliderValue)
 		.Value_Lambda([HierarchyTable, EntryIndex]()
 			{
 				return HierarchyTable->GetTableEntry(EntryIndex)->GetValue<FHierarchyTable_ElementType_Mask>()->Value;
