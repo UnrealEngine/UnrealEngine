@@ -10,6 +10,7 @@
 #include "MeshDescription.h"
 
 struct FTriMeshCollisionData;
+class FBlake3;
 
 namespace UE::MeshPartition
 {
@@ -556,6 +557,8 @@ public:
 			+ FreeTriangles.GetAllocatedSize()
 			+ sizeof(UVRegion);
 	}
+
+	MESHPARTITION_API friend void AppendHash(FBlake3& InOutHasher, const FMeshData& InMeshData);
 
 protected:
 	// Reserves additional elements in an array while respecting geometric growth factors.

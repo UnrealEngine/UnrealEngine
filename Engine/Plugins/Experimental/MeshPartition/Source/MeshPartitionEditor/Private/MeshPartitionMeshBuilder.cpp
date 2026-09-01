@@ -23,9 +23,7 @@
 #include "Spatial/MeshAABBTree3.h"
 #include "Operations/MeshClusterSimplifier.h"
 
-#include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
-#include "DerivedDataRequestOwner.h"
+#include "MeshPartitionDerivedDataUtils.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/MemoryReader.h"
@@ -151,7 +149,7 @@ namespace UE::MeshPartition::BuildStats
 	static FCookStats::FDDCResourceUsageStats UsageStats;
 	static FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
 	{
-		UsageStats.LogStats(AddStat, TEXT("MegaMesh.Usage"), TEXT(""));
+		UsageStats.LogStats(AddStat, TEXT("MeshPartition.Usage"), TEXT(""));
 	});
 }
 #endif
@@ -365,71 +363,25 @@ namespace UE::MeshPartition::BuildHelpers
 			}
 		}
 
-
-		FSharedBuffer TryGetBuiltMegaMeshFromDDC(const FBlake3Hash& InBuildKey)
+		const FDerivedDataChannel& GetBuiltMeshDataChannel()
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(TryGetBuiltMegaMeshFromDDC);
-
-			using namespace UE::DerivedData;
-			FCacheKey CacheKey;
-			CacheKey.Bucket = FCacheBucket(TEXT("MegaMesh"));
-			CacheKey.Hash = InBuildKey;
-
-			FCacheGetRequest Request = { UE::FSharedString(TEXT("MegaMeshMeshData")), CacheKey, ECachePolicy::Default };
-
-			FRequestOwner RequestOwner(EPriority::Blocking);
-
-			FSharedBuffer SharedBuffer;
-			bool bDDCHit = false;
-
-			GetCache().Get(MakeArrayView(&Request, 1), RequestOwner,
-						   [&SharedBuffer, &bDDCHit](FCacheGetResponse&& Response) mutable
-						   {
-							   if (Response.Status == EStatus::Ok)
-							   {
-								   static const FValueId MeshDataId = FValueId::FromName("BuiltMegaMeshData");
-								   const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(MeshDataId).GetData();
-								   SharedBuffer = CompressedBuffer.Decompress();
-								   UE_LOGF(LogMegaMeshEditor, Log, "MegaMeshBuild DDC Hit %ls", *LexToString(Response.Record.GetKey().Hash));
-								   bDDCHit = true;
-							   }
-						   });
-
-			RequestOwner.Wait();
-
-			return SharedBuffer;
+			static const FDerivedDataChannel Channel{
+				UE::DerivedData::FCacheBucket(TEXT("MeshPartition")),
+				UE::DerivedData::FValueId::FromName("BuiltMeshPartitionData"),
+				UE::FSharedString(TEXT("MeshPartitionMeshData")) };
+			return Channel;
 		}
 
 		int64 SaveBuiltMegaMeshToDDC(const FBlake3Hash& InBuildKey, const MeshPartition::FMeshData& InMeshData)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SaveBuiltMegaMeshToDDC);
 
-			using namespace UE::DerivedData;
-
-			FCacheKey CacheKey;
-			CacheKey.Bucket = FCacheBucket(TEXT("MegaMesh"));
-			CacheKey.Hash = InBuildKey;
-
 			FLargeMemoryWriter Ar(0, true);
 
 			// Const cast is safe here because we are using a writer archive.
 			const_cast<MeshPartition::FMeshData&>(InMeshData).Serialize(Ar);
 
-			static const FValueId MeshDataId = FValueId::FromName("BuiltMegaMeshData");
-			FValue MeshDataValue = FValue::Compress(FSharedBuffer::MakeView(Ar.GetData(), Ar.TotalSize()));
-
-			FCacheRecordBuilder RecordBuilder(CacheKey);
-			RecordBuilder.AddValue(MeshDataId, MeshDataValue);
-
-			FRequestOwner RequestOwner(UE::DerivedData::EPriority::Normal);
-			const FCachePutRequest PutRequest = { UE::FSharedString(TEXT("MegaMeshMeshData")), RecordBuilder.Build(), ECachePolicy::Default };
-			GetCache().Put(MakeArrayView(&PutRequest, 1), RequestOwner);
-
-			// Keep the put request alive when the RequestOwner goes out of scope to ensure it continues to process the request asynchronously
-			RequestOwner.KeepAlive();
-
-			UE_LOGF(LogMegaMeshEditor, Log, "MegaMeshBuild DDC Put %ls", *LexToString(CacheKey.Hash));
-			return Ar.TotalSize();
+			return SaveDerivedDataPayload(GetBuiltMeshDataChannel(), InBuildKey, MakeMemoryView(Ar.GetData(), Ar.TotalSize()));
 		}
 
 		bool ShouldAllowDDCForBuildGroup(const MeshPartition::FBuilderSettings& InSettings, const UE::MeshPartition::FModifierGroup& InGroup)
@@ -1364,12 +1316,12 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 	{
 		COOK_STAT(auto Timer = UE::MeshPartition::BuildStats::UsageStats.TimeSyncWork());
 
-		FSharedBuffer MeshData = TryGetBuiltMegaMeshFromDDC(Key);
-		if (!MeshData.IsNull())
+		TOptional<FSharedBuffer> MeshData = TryGetDerivedDataPayload(GetBuiltMeshDataChannel(), Key);
+		if (MeshData.IsSet())
 		{
-			COOK_STAT(Timer.AddHit(MeshData.GetSize()));
+			COOK_STAT(Timer.AddHit(MeshData.GetValue().GetSize()));
 			LastTaskInPipeline = Tasks::Launch(TEXT("ProcessModifiers_SerializeFromDDC"),
-				[COOK_STAT(Timer = MoveTemp(Timer),) WeakResult = Result.ToWeakPtr(), MeshData = MoveTemp(MeshData)]()
+				[COOK_STAT(Timer = MoveTemp(Timer),) WeakResult = Result.ToWeakPtr(), MeshData = MoveTemp(MeshData.GetValue())]()
 				{
 					if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin(); Result.IsValid() && !Result->bIsCancelled)
 					{

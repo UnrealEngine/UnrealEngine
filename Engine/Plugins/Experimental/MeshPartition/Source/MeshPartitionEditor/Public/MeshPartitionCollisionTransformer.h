@@ -5,12 +5,21 @@
 #include "CoreMinimal.h"
 
 #include "Engine/CollisionProfile.h"
+#include "Hash/Blake3.h"
 #include "MeshPartitionCollisionGeneration.h"
 #include "MeshPartitionTransformer.h"
+#include "Tasks/Task.h"
 
 #include "MeshPartitionCollisionTransformer.generated.h"
 
 #define UE_API MESHPARTITIONEDITOR_API
+
+namespace UE::DerivedData { class FRequestOwner; }
+
+namespace UE::MeshPartition::CollisionTransformerPrivate
+{
+struct FBuildEntry;
+}
 
 namespace UE::MeshPartition
 {
@@ -33,9 +42,20 @@ public:
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
 private:
-	void BuildCollisionData(const MeshPartition::FTransformerContext& InTransformerContext, const int32 InEntryIndex, TArray<TSharedPtr<FMeshPartitionCollisionData>>& OutCollisionData) const;
+	Collision::FMeshToCollisionSettings MakeCollisionSettings(const MeshPartition::FTransformerUnit& InTransformerUnit) const;
 
-	void FinalizeCollisionData(const MeshPartition::FTransformerContext& InTransformerContext, const TArray<TSharedPtr<FMeshPartitionCollisionData>>& InCollisionData) const;
+	/**
+	 * Computes the entry's build key and either issues a non-blocking DDC get on InDDCRequestOwner or launches the
+	 * build as a plain task. Never blocks. Must be called while a request barrier on InDDCRequestOwner is alive.
+	 *
+	 * @return A task that completes when the entry's collision data is ready to finalize, or an invalid task if the
+	 *         entry was skipped.
+	 */
+	UE::Tasks::FTask StartCollisionDataBuild(const MeshPartition::FTransformerContext& InTransformerContext, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const int32 InEntryIndex, TArray<CollisionTransformerPrivate::FBuildEntry>& InOutBuildEntries) const;
+
+	void BuildCollisionData(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const Collision::FMeshToCollisionSettings& InSettings, const FBlake3Hash& InBuildKey, const bool bInAllowDDCWrite, CollisionTransformerPrivate::FBuildEntry& InOutBuildEntry) const;
+
+	void FinalizeCollisionData(const MeshPartition::FTransformerContext& InTransformerContext, TArray<CollisionTransformerPrivate::FBuildEntry>& InOutBuildEntries) const;
 
 protected:
 	UPROPERTY()

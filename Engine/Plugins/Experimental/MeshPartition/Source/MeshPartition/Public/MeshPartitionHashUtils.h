@@ -10,7 +10,7 @@
 
 #include <type_traits>
 
-#define UE_API MESHPARTITIONEDITOR_API
+#define UE_API MESHPARTITION_API
 
 namespace UE::MeshPartition
 {
@@ -37,6 +37,14 @@ inline void AppendHash(FBlake3& Hasher, FStringView InString)
  * are only hashed for a valid box; they hold indeterminate values otherwise.
  */
 UE_API void AppendHash(FBlake3& Hasher, const FBox& InBox);
+
+/**
+ * Hash a 2D bounding box.
+ *
+ * Required for the same reason as the FBox overload: FBox2f is {FVector2f, FVector2f, bool}, so 3 of its 20
+ * bytes are trailing padding.
+ */
+UE_API void AppendHash(FBlake3& Hasher, const FBox2f& InBox);
 } // namespace UE::MeshPartition
 
 #undef UE_API

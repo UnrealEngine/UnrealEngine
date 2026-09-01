@@ -6,7 +6,9 @@
 
 #include "VectorUtil.h"
 #include "Async/ParallelFor.h"
+#include "Hash/Blake3.h"
 #include "MeshDescriptionBuilder.h"
+#include "MeshPartitionHashUtils.h"
 #include "MeshPartitionModule.h"
 #include "MeshAdapter/MeshVertexNormals.h"
 #include "Interfaces/Interface_CollisionDataProvider.h"
@@ -939,6 +941,51 @@ FGuid FMeshData::GetVersionKey()
 {
 	static FGuid VersionKey(TEXT("26ce0266-fdc7-4759-aee9-6692b6b79f93"));
 	return VersionKey;
+}
+
+void AppendHash(FBlake3& InOutHasher, const FMeshData& InMeshData)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMeshData::AppendHash);
+
+	auto HashPODArray = [&InOutHasher]<typename ElementType>(const TArray<ElementType>& InArray)
+	{
+		AppendHashPODType(InOutHasher, InArray.Num());
+		if (!InArray.IsEmpty())
+		{
+			InOutHasher.Update(InArray.GetData(), static_cast<uint64>(InArray.Num()) * sizeof(ElementType));
+		}
+	};
+
+	HashPODArray(InMeshData.Vertices);
+	HashPODArray(InMeshData.Triangles);
+	HashPODArray(InMeshData.Normals);
+	HashPODArray(InMeshData.ChannelUVs);
+	HashPODArray(InMeshData.BaseIDLayer);
+	HashPODArray(InMeshData.FreeVertices);
+	HashPODArray(InMeshData.FreeTriangles);
+
+	AppendHashPODType(InOutHasher, FMeshData::GetVersionKey());
+
+	AppendHash(InOutHasher, InMeshData.UVRegion);
+
+	AppendHashPODType(InOutHasher, InMeshData.SourceUVChannels.Num());
+	for (const TArray<FVector2f>& SourceUVChannel : InMeshData.SourceUVChannels)
+	{
+		HashPODArray(SourceUVChannel);
+	}
+
+	// TMap iteration order is not a stable input for a hash, so we have to sort them to guarantee consistent ordering.
+	TArray<FName> SortedWeightLayerNames = InMeshData.GetWeightLayerNames();
+	SortedWeightLayerNames.Sort(FNameLexicalLess());
+
+	AppendHashPODType(InOutHasher, SortedWeightLayerNames.Num());
+	for (const FName& WeightLayerName : SortedWeightLayerNames)
+	{
+		// FName comparisons are case insensitive
+		const FString WeightLayerNameString = WeightLayerName.ToString().ToLower();
+		AppendHash(InOutHasher, WeightLayerNameString);
+		HashPODArray(InMeshData.WeightLayers.FindChecked(WeightLayerName));
+	}
 }
 
 } // namespace UE::MeshPartition
