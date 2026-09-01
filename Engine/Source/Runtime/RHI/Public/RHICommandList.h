@@ -5309,13 +5309,13 @@ inline FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 
 	return GDynamicRHI->RHIAsyncCreateTexture2D(SizeX, SizeY, Format, NumMips, Flags, ResourceState, InitialMipData, NumInitialMips, DebugName, OutCompletionEvent);
 }
 
-// UE_DEPRECATED(5.6, "RHICmdList.LockTexture should be used for all texture type locks.")
+UE_DEPRECATED(6.0, "RHICmdList.LockTexture should be used for all texture type locks.")
 inline void* RHILockTexture2D(FRHITexture* Texture, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail, bool bFlushRHIThread = true, uint64* OutLockedByteCount = nullptr)
 {
 	return FRHICommandListExecutor::GetImmediateCommandList().LockTexture2D(Texture, MipIndex, LockMode, DestStride, bLockWithinMiptail, bFlushRHIThread, OutLockedByteCount);
 }
 
-//UE_DEPRECATED(5.6, "RHICmdList.UnlockTexture should be used for all texture type unlocks.")
+UE_DEPRECATED(6.0, "RHICmdList.UnlockTexture should be used for all texture type unlocks.")
 inline void RHIUnlockTexture2D(FRHITexture* Texture, uint32 MipIndex, bool bLockWithinMiptail, bool bFlushRHIThread = true)
 {
 	FRHICommandListExecutor::GetImmediateCommandList().UnlockTexture2D(Texture, MipIndex, bLockWithinMiptail, bFlushRHIThread);
@@ -5331,6 +5331,7 @@ inline FRHIShaderLibraryRef RHICreateShaderLibrary(EShaderPlatform Platform, FSt
     return GDynamicRHI->RHICreateShaderLibrary(Platform, FilePath, Name);
 }
 
+UE_DEPRECATED(6.0, "RHICreateRayTracingGeometry with an implied immediate command list is deprecated")
 inline FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(const FRayTracingGeometryInitializer& Initializer)
 {
 	return FRHICommandListExecutor::GetImmediateCommandList().CreateRayTracingGeometry(Initializer);
@@ -5339,11 +5340,6 @@ inline FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(const FRayTracingGe
 inline FRayTracingAccelerationStructureSize RHICalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer)
 {
 	return GDynamicRHI->RHICalcRayTracingGeometrySize(Initializer);
-}
-
-inline FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(const FRHIOpacityMicromapArrayDesc& Initializer)
-{
-	return FRHICommandListExecutor::GetImmediateCommandList().CreateOpacityMicromapArray(Initializer);
 }
 
 inline FRHIOpacityMicromapArraySize RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer)
