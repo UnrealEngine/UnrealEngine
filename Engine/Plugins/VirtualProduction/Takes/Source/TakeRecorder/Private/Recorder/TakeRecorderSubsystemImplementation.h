@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Recorder/ITakeRecorderSubsystemInterface.h"
 #include "Recorder/TakeRecorderParameters.h"
+#include "TakesCVarOverrides.h"
 #include "Tickable.h"
 
 #include "TakeRecorderSubsystemImplementation.generated.h"
@@ -78,6 +79,11 @@ public:
 	virtual TArray<UObject*> GetSourceRecordSettings(UTakeRecorderSource* InSource) const override;
 	virtual FTakeRecorderParameters GetGlobalRecordSettings() const override;
 	virtual void SetGlobalRecordSettings(const FTakeRecorderParameters& InParameters) override;
+	virtual bool TryApplyRecordScopedCVar(FName InCVarName, const FString& InValue) override;
+	virtual bool TryReleaseRecordScopedCVar(FName InCVarName) override;
+	virtual bool AddRecordScopedCVar(FName InCVarName, const FString& InValue) override;
+	virtual bool RemoveRecordScopedCVar(FName InCVarName) override;
+	virtual const FTakesCVarOverrides& GetRecordScopedCVars() const override;
 	virtual UTakeMetaData* GetTakeMetaData() const override;
 	virtual ULevelSequence* GetLevelSequence() const override;
 	virtual ULevelSequence* GetSuppliedLevelSequence() const override;
@@ -142,6 +148,9 @@ private:
 
 	/** Callback when the engine is attempting to force delete objects. */
 	void OnPreForceDeleteObjects(const TArray<UObject*>& InObjects);
+
+	/** Apply the cvar value as a scoped cvar to the active recorder. Returns false if the active recorder is not valid or the set failed. */
+	bool ApplyScopedCVarToActiveRecorder(FName InCVarName, const FString& InValue);
 	
 private:
 	/** The public facing engine subsystem we are implementing. */

@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "ITakeRecorderSubsystemInterface.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "TakeRecorder.h"
 #include "TakeRecorderSources.h"
+#include "TakesCVarOverrides.h"
+#include "UObject/NameTypes.h"
 
 #include "TakeRecorderSubsystem.generated.h"
 
@@ -314,6 +317,50 @@ public:
 	/** Set the target record class of the Take Preset. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) override;
+
+	/**
+	 * Try to apply InValue on the console variable InCVarName for the duration of the current recording, restoring its previous value when the recording ends or it is released.
+	 * See UTakeRecorder::ApplyRecordScopedCVar for details on when the CVar value will be applied or not.
+	 * This does not add the CVar to the persistent map for the Take Recorder. To do this, see AddRecordScopedCVar.
+	 *
+	 * This sets a console variable for the duration of recording. To record the value of one into the take instead, see UTakeRecorderCVarRecordingFunctionLibrary.
+	 *
+	 * @return True if the value was set, false if InCVarName does not resolve to a registered, enabled console variable, or there is no recording in progress.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "TakeRecorder|CVars")
+	UE_API virtual bool TryApplyRecordScopedCVar(FName InCVarName, const FString& InValue) override;
+
+	/**
+	 * Release the given CVar from its scoped value for the recording if it has been applied, restoring its previous value.
+	 * This does not remove it from the persistent map and affects only the current recording. See UTakeRecorder::ReleaseRecordScopedCVar for details on when the CVar value will be released or not.
+	 *
+	 * @return True if InCVarName was removed from the current recording's set of scoped CVars.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "TakeRecorder|CVars")
+	UE_API virtual bool TryReleaseRecordScopedCVar(FName InCVarName) override;
+
+	/**
+	 * Add the given CVar with name InCVarName and value InValue to the map of CVars to scope the value for during a recording.
+	 * This will persist to all future recordings until removed from the map.
+	 * If recording is underway, this will attempt to make the CVar active straight away, as TryApplyRecordScopedCVar would.
+	 *
+	 * @return True if the value was added to the map, false if the Console Variable could not be found or was not enabled.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "TakeRecorder|CVars")
+	UE_API virtual bool AddRecordScopedCVar(FName InCVarName, const FString& InValue) override;
+
+	/**
+	 * Remove the given CVar with name InCVarName from the persistent map of CVars to scope during a recording.
+	 * If currently recording, this CVar is also straight away released and its original value restored.
+	 *
+	 * @return True if InCVarName was removed from the persistent map.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "TakeRecorder|CVars")
+	UE_API virtual bool RemoveRecordScopedCVar(FName InCVarName) override;
+
+	/** The console variables set for the duration of every recording, keyed by console variable name. */
+	UFUNCTION(BlueprintPure, Category = "TakeRecorder|CVars")
+	UE_API virtual const FTakesCVarOverrides& GetRecordScopedCVars() const override;
 	// ~End ITakeRecorderSubsystem interface
 
 	/**

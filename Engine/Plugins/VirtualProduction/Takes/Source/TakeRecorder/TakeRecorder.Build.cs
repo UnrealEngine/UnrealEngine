@@ -16,7 +16,6 @@ public class TakeRecorder : ModuleRules
 				"InputCore",
 				"LevelSequence",
 				"MovieScene",
-				"TakesCore",
 				"TakeMovieScene",
 				"TimeManagement",
 				"Slate",
@@ -31,6 +30,7 @@ public class TakeRecorder : ModuleRules
 				"UMG",
                 "TakeTrackRecorders",
                 "SerializedRecorderInterface",
+				"TakesCore",
 				"TraceLog"
             }
         );

@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "TakeRecorderParameters.h"
+#include "TakesCVarOverrides.h"
 #include "UObject/Interface.h"
 
 #include "ITakeRecorderSubsystemInterface.generated.h"
@@ -71,6 +72,11 @@ public:
 	virtual TArray<UObject*> GetSourceRecordSettings(UTakeRecorderSource* InSource) const = 0;
 	virtual FTakeRecorderParameters GetGlobalRecordSettings() const = 0;
 	virtual void SetGlobalRecordSettings(const FTakeRecorderParameters& InParameters) = 0;
+	virtual bool TryApplyRecordScopedCVar(FName InCVarName, const FString& InValue) = 0;
+	virtual bool TryReleaseRecordScopedCVar(FName InCVarName) = 0;
+	virtual bool AddRecordScopedCVar(FName InCVarName, const FString& InValue) = 0;
+	virtual bool RemoveRecordScopedCVar(FName InCVarName) = 0;
+	virtual const FTakesCVarOverrides& GetRecordScopedCVars() const = 0;
 	virtual UTakeMetaData* GetTakeMetaData() const = 0;
 	virtual ULevelSequence* GetLevelSequence() const = 0;
 	virtual ULevelSequence* GetSuppliedLevelSequence() const = 0;

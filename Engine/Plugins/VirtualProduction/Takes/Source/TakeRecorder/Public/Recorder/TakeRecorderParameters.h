@@ -7,6 +7,7 @@
 #include "MovieSceneFwd.h"
 #include "Recorder/TakeRecorderHitchProtectionParameters.h"
 #include "TakeRecorderSpawnableBehavior.h"
+#include "TakesCVarOverrides.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "TakeRecorderParameters.generated.h"
 
@@ -67,6 +68,10 @@ struct FTakeRecorderUserParameters
 	/** Whether to incrementally serialize and store some data while recording*/
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "User Settings")
 	bool bAutoSerialize;
+
+	/** Console variable values applied for the duration of the recording, restored to their previous values when it ends. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "User Settings", DisplayName = "Set CVars")
+	FTakesCVarOverrides RecordScopedCVars;
 };
 
 USTRUCT(BlueprintType)

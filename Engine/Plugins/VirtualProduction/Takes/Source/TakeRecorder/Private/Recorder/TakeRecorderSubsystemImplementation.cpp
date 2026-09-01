@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "HAL/IConsoleManager.h"
 #include "ITakeRecorderModule.h"
 #include "ITakeRecorderNamingTokensModule.h"
 #include "LevelSequence.h"
@@ -40,6 +41,18 @@ do {                                                                            
 		OwningSubsystem->CALL;                                                    \
 	}                                                                             \
 } while (0)
+
+namespace UE::TakeRecorderSubsystemImplementation::Private
+{
+
+/** Get if a cvar with the given name is registered and enabled. */
+static bool IsCVarRegisteredAndEnabled(FName InCVarName)
+{
+	const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*InCVarName.ToString());
+	return CVar != nullptr && CVar->IsEnabled();
+}
+
+} // namespace UE::TakeRecorderSubsystemImplementation::Private
 
 ETickableTickType UTakeRecorderSubsystemImplementation::GetTickableTickType() const
 {
@@ -824,6 +837,67 @@ void UTakeRecorderSubsystemImplementation::SetGlobalRecordSettings(const FTakeRe
 	UTakeRecorderBlueprintLibrary::SetDefaultParameters(InParameters);
 }
 
+bool UTakeRecorderSubsystemImplementation::TryApplyRecordScopedCVar(FName InCVarName, const FString& InValue)
+{
+	if (UE::TakeRecorderSubsystemImplementation::Private::IsCVarRegisteredAndEnabled(InCVarName))
+	{
+		return ApplyScopedCVarToActiveRecorder(InCVarName, InValue);
+	}
+	return false;
+}
+
+bool UTakeRecorderSubsystemImplementation::TryReleaseRecordScopedCVar(FName InCVarName)
+{
+	if (UTakeRecorder* ActiveRecorder = UTakeRecorder::GetActiveRecorder())
+	{
+		return ActiveRecorder->ReleaseRecordScopedCVar(InCVarName);
+	}
+	return false;
+}
+
+bool UTakeRecorderSubsystemImplementation::AddRecordScopedCVar(FName InCVarName, const FString& InValue)
+{
+	if (!UE::TakeRecorderSubsystemImplementation::Private::IsCVarRegisteredAndEnabled(InCVarName))
+	{
+		return false;
+	}
+
+	ApplyScopedCVarToActiveRecorder(InCVarName, InValue);
+
+	UTakeRecorderUserSettings* UserSettings = GetMutableDefault<UTakeRecorderUserSettings>();
+
+	UserSettings->Settings.RecordScopedCVars.CVars.Add(InCVarName, InValue);
+
+#if WITH_EDITOR
+	// The backing config file only exists in an editor build, where it is also what the settings panel displays.
+	UserSettings->SaveConfig();
+#endif // WITH_EDITOR
+
+	return true;
+}
+
+bool UTakeRecorderSubsystemImplementation::RemoveRecordScopedCVar(FName InCVarName)
+{
+	TryReleaseRecordScopedCVar(InCVarName);
+
+	UTakeRecorderUserSettings* UserSettings = GetMutableDefault<UTakeRecorderUserSettings>();
+	const bool bRemoved = UserSettings->Settings.RecordScopedCVars.CVars.Remove(InCVarName) > 0;
+
+#if WITH_EDITOR
+	if (bRemoved)
+	{
+		UserSettings->SaveConfig();
+	}
+#endif // WITH_EDITOR
+
+	return bRemoved;
+}
+
+const FTakesCVarOverrides& UTakeRecorderSubsystemImplementation::GetRecordScopedCVars() const
+{
+	return GetDefault<UTakeRecorderUserSettings>()->Settings.RecordScopedCVars;
+}
+
 UTakeMetaData* UTakeRecorderSubsystemImplementation::GetTakeMetaData() const
 {
 	return TakeMetaData;
@@ -1207,6 +1281,15 @@ void UTakeRecorderSubsystemImplementation::OnPreForceDeleteObjects(const TArray<
 		OnPreForceDeleteObjectsHandle.Reset();
 	#endif // WITH_EDITOR
 	}
+}
+
+bool UTakeRecorderSubsystemImplementation::ApplyScopedCVarToActiveRecorder(FName InCVarName, const FString& InValue)
+{
+	if (UTakeRecorder* ActiveRecorder = UTakeRecorder::GetActiveRecorder())
+	{
+		return ActiveRecorder->ApplyRecordScopedCVar(InCVarName, InValue);
+	}
+	return false;
 }
 
 #undef WITH_OWNING_SUBSYSTEM

@@ -2,10 +2,15 @@
 
 #pragma once
 
+#include "Containers/Map.h"
+#include "Containers/UnrealString.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Recorder/TakeRecorderParameters.h"
 #include "Serializers/MovieSceneManifestSerialization.h"
+#include "TakesCVarOverrides.h"
 
 #if WITH_EDITOR
 #include "ISequencer.h"
@@ -32,6 +37,13 @@ namespace UE::MovieScene
 {
 	struct FScopedVolatilityManagerSuppression;
 }
+
+namespace UE::TakeRecorder
+{
+
+class FScopedCVars;
+
+} // namespace UE::TakeRecorder
 
 UENUM(BlueprintType)
 enum class ETakeRecorderState : uint8
@@ -134,7 +146,30 @@ public:
 	 */
 	UE_API void SetDisableSaveTick( bool );
 
-public:
+	/**
+	 * Add and set InValue on the console variable InCVarName for the duration of this recording, restoring its previous value when the recording ends. This applies the value immediately if the
+	 * recording has been initialized. Otherwise, it is picked up when the recording initializes, ahead of the countdown.
+	 *
+	 * This sets a console variable for the duration of recording. To record the value of one into the take instead, see UTakeRecorderCVarRecordingFunctionLibrary.
+	 *
+	 * @return True if the value was stored, false if InCVarName does not resolve to a registered, enabled console variable.
+	 */
+	UE_API bool ApplyRecordScopedCVar(FName InCVarName, const FString& InValue);
+
+	/**
+	 * Unset and release InCVarName for this recording, restoring its previous value if it has already been applied. Otherwise, it is removed and not applied when the recording initializes.
+	 *
+	 * @return True if InCVarName was removed from the map.
+	 */
+	UE_API bool ReleaseRecordScopedCVar(FName InCVarName);
+
+	/**
+	 * The console variables set for the duration of this recording, keyed by console variable name.
+	 */
+	const FTakesCVarOverrides& GetActiveRecordScopedCVars() const
+	{
+		return Parameters.User.RecordScopedCVars;
+	}
 
 	/**
 	 * Initialize a new recording with the specified parameters. Fails if another recording is currently in progress.
@@ -248,6 +283,11 @@ private:
      */
 	UE_API bool ShouldShowNotifications();
 
+	/**
+	 * Applies the console variable values configured for this recording. Their previous values are restored when ScopedCVars is released.
+	 */
+	UE_API void ApplyRecordScopedCVars();
+
 private:
 
 	/* The time at which to record. Taken from the Sequencer global time, otherwise based on timecode */
@@ -349,6 +389,9 @@ private:
 	TRange<FFrameNumber> CachedPlaybackRange;
 
 	TUniquePtr<UE::MovieScene::FScopedVolatilityManagerSuppression> CompileSuppression;
+
+	/** The console variable values applied for this recording. Only held between initialization and the end of the recording. */
+	TUniquePtr<UE::TakeRecorder::FScopedCVars> ScopedCVars;
 };
 
 #undef UE_API

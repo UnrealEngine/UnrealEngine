@@ -11,7 +11,9 @@
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelSequence.h"
+#include "Logging/LogMacros.h"
 #include "MetaData/MovieSceneShotMetaData.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -23,6 +25,7 @@
 #include "TakeRecorderOverlayWidget.h"
 #include "TakeRecorderSources.h"
 #include "TakeRecorderTracing.h"
+#include "TakesCoreLog.h"
 #include "TakesUtils.h"
 #include "Tickable.h"
 #include "Stats/Stats.h"
@@ -68,6 +71,7 @@
 
 #include "Misc/GuardCVar.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/TakeRecorderScopedCVars.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorder)
 
@@ -447,6 +451,40 @@ void UTakeRecorder::SetDisableSaveTick(bool InValue)
 	Parameters.bDisableRecordingAndSave = InValue;
 }
 
+bool UTakeRecorder::ApplyRecordScopedCVar(FName InCVarName, const FString& InValue)
+{
+	const FString CVarNameString = InCVarName.ToString();
+
+	const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarNameString);
+	if (CVar == nullptr || !CVar->IsEnabled())
+	{
+		UE_LOGF(LogTakesCore, Warning, "Skipping %ls as it does not resolve to a valid enabled console variable.", *CVarNameString);
+		return false;
+	}
+
+	Parameters.User.RecordScopedCVars.CVars.Add(InCVarName, InValue);
+
+	if (ScopedCVars.IsValid())
+	{
+		// Released before being applied again so the value restored at the end of the recording remains the one the
+		// console variable held before this recording, not the value this recording previously set.
+		ScopedCVars->Release(InCVarName);
+		ScopedCVars->Apply(InCVarName, InValue);
+	}
+
+	return true;
+}
+
+bool UTakeRecorder::ReleaseRecordScopedCVar(FName InCVarName)
+{
+	if (ScopedCVars.IsValid())
+	{
+		ScopedCVars->Release(InCVarName);
+	}
+
+	return Parameters.User.RecordScopedCVars.CVars.Remove(InCVarName) > 0;
+}
+
 namespace TakeInitHelper
 {
 FTakeRecorderParameters AccumulateParamsOverride(const FTakeRecorderParameters& InParam)
@@ -567,6 +605,13 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 	}
 
 	ensure(SetActiveRecorder(this));
+
+	// Deliberately ahead of the first countdown tick, so that console variables needing time to take effect, such as
+	// those driving streaming or scalability, have the countdown to settle in before the first sample is taken. The
+	// state is already CountingDown here, but no countdown time can elapse until Tick runs, which is after this
+	// returns. Any variable that dilates time dilates the countdown with it, which is accepted as the recording being
+	// made with the values it asked for.
+	ApplyRecordScopedCVars();
 
 	// Suppress config file I/O during recording to prevent hitches from deferred
 	// layout saves (FTabManager::SavePersistentLayout) and other config writes.
@@ -825,6 +870,16 @@ bool UTakeRecorder::ShouldShowNotifications()
 #else // WITH_EDITOR
 	return false;
 #endif // WITH_EDITOR
+}
+
+void UTakeRecorder::ApplyRecordScopedCVars()
+{
+	ScopedCVars = MakeUnique<UE::TakeRecorder::FScopedCVars>();
+
+	for (const TPair<FName, FString>& Override : Parameters.User.RecordScopedCVars.CVars)
+	{
+		ScopedCVars->Apply(Override.Key, Override.Value);
+	}
 }
 
 UWorld* UTakeRecorder::GetWorld() const
@@ -1443,6 +1498,9 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 		Cleanup();
 	}
 	OnStopCleanup.Reset();
+
+	// Restores every console variable this recording set.
+	ScopedCVars.Reset();
 
 	// reset the current recorder and stop us from being ticked
 	if (GetCurrentRecorder().Get() == this)

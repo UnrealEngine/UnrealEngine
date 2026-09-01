@@ -296,6 +296,31 @@ void UTakeRecorderSubsystem::SetPresetTargetRecordClass(const TSubclassOf<ULevel
 	Implementation->SetPresetTargetRecordClass(InClass);
 }
 
+bool UTakeRecorderSubsystem::TryApplyRecordScopedCVar(FName InCVarName, const FString& InValue)
+{
+	return Implementation->TryApplyRecordScopedCVar(InCVarName, InValue);
+}
+
+bool UTakeRecorderSubsystem::TryReleaseRecordScopedCVar(FName InCVarName)
+{
+	return Implementation->TryReleaseRecordScopedCVar(InCVarName);
+}
+
+bool UTakeRecorderSubsystem::AddRecordScopedCVar(FName InCVarName, const FString& InValue)
+{
+	return Implementation->AddRecordScopedCVar(InCVarName, InValue);
+}
+
+bool UTakeRecorderSubsystem::RemoveRecordScopedCVar(FName InCVarName)
+{
+	return Implementation->RemoveRecordScopedCVar(InCVarName);
+}
+
+const FTakesCVarOverrides& UTakeRecorderSubsystem::GetRecordScopedCVars() const
+{
+	return Implementation->GetRecordScopedCVars();
+}
+
 UObject* UTakeRecorderSubsystem::GetAdditionalSettings(TSubclassOf<UObject> SettingsType)
 {
 	if (SettingsType)
