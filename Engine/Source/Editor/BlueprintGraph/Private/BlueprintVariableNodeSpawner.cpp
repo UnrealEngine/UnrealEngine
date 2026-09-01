@@ -101,7 +101,9 @@ UBlueprintVariableNodeSpawner* UBlueprintVariableNodeSpawner::CreateFromMemberOr
 			OwnerClass = OwnerClass ? OwnerClass : Property->GetOwnerClass();
 
 			// We need to use a generated class instead of a skeleton class for IsChildOf, so if the OwnerClass has a Blueprint, grab the GeneratedClass
-			const bool bOwnerClassIsSelfContext = (Blueprint->SkeletonGeneratedClass->GetAuthoritativeClass() == OwnerClass) || Blueprint->SkeletonGeneratedClass->IsChildOf(OwnerClass);
+			UClass* SkeletonClass = Blueprint->SkeletonGeneratedClass;
+			const bool bOwnerClassIsSelfContext = SkeletonClass
+				&& ((SkeletonClass->GetAuthoritativeClass() == OwnerClass) || SkeletonClass->IsChildOf(OwnerClass));
 			const bool bIsFunctionVariable = Property->GetOwner<UFunction>() != nullptr;
 
 			UK2Node_Variable* VarNode = CastChecked<UK2Node_Variable>(NewNode);
