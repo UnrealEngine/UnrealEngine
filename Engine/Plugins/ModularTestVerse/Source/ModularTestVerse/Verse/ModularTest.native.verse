@@ -25,6 +25,10 @@ verse_modular_test<native><epic_internal> := class<abstract>(modular_test_base):
     AssertTrue<native><epic_internal>(What:string, Condition:logic):void
     AssertFalse<native><epic_internal>(What:string, Condition:logic):void
 
+    # Non-fatal equality assertions.
+    AssertEqual_Float<native><epic_internal>(What:string, Actual:float, Expected:float, ?Tolerance:float = 0.000001):void
+    AssertEqual_String<native><epic_internal>(What:string, Actual:string, Expected:string):void
+
     # Fatal assertion - fails the failable context
     RequireTrue<native><epic_internal>(What:string, Condition:logic)<decides>:void
 

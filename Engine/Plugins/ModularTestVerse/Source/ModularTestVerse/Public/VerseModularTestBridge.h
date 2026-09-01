@@ -19,6 +19,8 @@ namespace verse
 	public:
 		void UE_API AssertTrue(verse::string const& What, bool Condition);
 		void UE_API AssertFalse(verse::string const& What, bool Condition);
+		void UE_API AssertEqual_Float(verse::string const& What, double Actual, double Expected, TOptional<double> const& Tolerance);
+		void UE_API AssertEqual_String(verse::string const& What, verse::string const& Actual, verse::string const& Expected);
 		TOptional<EVerseTrue> UE_API RequireTrue(verse::string const& What, bool Condition);
 		void UE_API MarkExpectedFailure(verse::string const& Reason);
 		void UE_API AddMessage(verse::string const& Message);

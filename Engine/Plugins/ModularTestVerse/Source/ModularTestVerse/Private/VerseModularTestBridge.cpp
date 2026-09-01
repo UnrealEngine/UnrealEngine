@@ -95,6 +95,19 @@ namespace verse
 		UModularTest::AssertFalse(VerseStringToFString(What), Condition);
 	}
 
+	void verse_modular_test::AssertEqual_Float(verse::string const& What, double Actual, double Expected, TOptional<double> const& Tolerance)
+	{
+		static constexpr double DefaultTolerance = 0.000001;
+		const float ResolvedTolerance = static_cast<float>(Tolerance.Get(DefaultTolerance));
+
+		UModularTest::AssertEqual_Float(VerseStringToFString(What), static_cast<float>(Actual), static_cast<float>(Expected), ResolvedTolerance);
+	}
+
+	void verse_modular_test::AssertEqual_String(verse::string const& What, verse::string const& Actual, verse::string const& Expected)
+	{
+		UModularTest::AssertEqual_String(VerseStringToFString(What), VerseStringToFString(Actual), VerseStringToFString(Expected));
+	}
+
 	TOptional<EVerseTrue> verse_modular_test::RequireTrue(verse::string const& What, bool Condition)
 	{
 		UModularTest::RequireTrue(VerseStringToFString(What), Condition);
