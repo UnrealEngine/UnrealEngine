@@ -1,0 +1,447 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UbaVisualizer.h"
+#include <algorithm>
+
+namespace uba
+{
+	bool Visualizer::IsCompactView() const
+	{
+		return m_config.CompactView && !IsActiveWorkView();
+	}
+
+	bool Visualizer::NeedsCacheStatusHeading() const
+	{
+		// Some recordings emit the scheduler counts without UBT's optional heading.
+		auto counts = m_traceView.statusMap.find((1ull << 32) | 6);
+		if (counts == m_traceView.statusMap.end() || counts->second.text.find(TC("Hits ")) != 0 || counts->second.text.find(TC(" Misses ")) == TString::npos)
+			return false;
+		for (auto it = m_traceView.statusMap.lower_bound(1ull << 32); it != counts; ++it)
+			if (!it->second.text.empty()) return false;
+		return true;
+	}
+
+	int Visualizer::GetSummaryPrimaryHeight() const
+	{
+		// Narrow windows put remaining/errors on a second line, ahead of optional metrics.
+		return (m_summaryFont.height + 14) * (m_clientWidth < Max(720, m_summaryFont.height * 44) ? 2 : 1);
+	}
+
+	RECT Visualizer::GetSummaryButtonRect(u32 button) const
+	{
+		int width = Max(64, m_defaultFont.height * 5);
+		int helpWidth = Max(44, m_defaultFont.height * 4);
+		int right = m_clientWidth - 8;
+		if (button != Button_Help) right -= helpWidth + 4;
+		if (button == Button_Layers) right -= width + 4;
+		if (button == Button_Help) width = helpWidth;
+		return {Max(0, right - width), 4, Max(0, right), m_summaryFont.height + 9};
+	}
+
+	void Visualizer::PaintSummaryButtons(PaintContext& context)
+	{
+		context.SetFont(m_defaultFont);
+		for (u32 button : {Button_Layers, Button_Options, Button_Help})
+		{
+			RECT r = GetSummaryButtonRect(button);
+			bool selected = m_buttonSelected == button || (button == Button_Help && m_helpVisible);
+			if (selected) context.FillRect(r, m_traceButtonSelectedBrush);
+			context.SetTextColor(selected ? m_textColor : m_mutedColor);
+			StringView label = button == Button_Help ? TCV("Help") : button == Button_Options ? TCV("Options") : IsActiveWorkView() ? TCV("Overview") : TCV("Layers");
+			context.Text(r.left + 7, r.top + 4, label, &r);
+		}
+	}
+
+	u32 Visualizer::GetSummaryAlertState()
+	{
+		if (m_traceView.finished)
+			return 0; // A completed file must not claim that the scheduler is still acting.
+		u64 time = GetPlayTime();
+		u32 state = 0;
+		if (m_traceView.lastSpawningDelayStartTime && time >= m_traceView.lastSpawningDelayStartTime && time < m_traceView.lastSpawningDelayEndTime)
+			state |= Alert_Throttling;
+		if (m_traceView.lastKillProcessTime && time >= m_traceView.lastKillProcessTime)
+		{
+			u64 age = time - m_traceView.lastKillProcessTime;
+			if (age < MsToTime(800))
+				state |= Alert_Killing;
+			else if (age < MsToTime(4000))
+				state |= Alert_RecentKill; // Make a brief kill event noticeable without claiming it is ongoing.
+		}
+		return state;
+	}
+
+	int Visualizer::PaintSummaryAlert(PaintContext& context, int infoLeft, int preferredInfoWidth, int right, int top, int bottom, int minimumInfoWidth)
+	{
+		u32 state = GetSummaryAlertState();
+		int available = Max(0, right - infoLeft - 10 - minimumInfoWidth);
+		if (!state || !available) return right;
+		Font previousFont = context.GetFont();
+		context.SetFont(m_defaultFont);
+		bool killing = (state & (Alert_Killing | Alert_RecentKill)) != 0;
+		const tchar* reason = m_traceView.lastKillReason;
+		if (!reason || TCV("mem").Equals(reason)) reason = TC("memory");
+		StringBuffer<> text;
+		int width = 0;
+		// Reserve the alert before optional stats. Shorten wording on narrow windows,
+		// never add height or displace the view/options controls.
+		for (int compact = 0; compact != 3; ++compact)
+		{
+			text.Clear();
+			if (killing)
+			{
+				text.Append((state & Alert_Killing) ? TCV("KILLING") : TCV("RECENT KILL"));
+				if (compact < 2) text.Append(TCV(": ")).Append(reason);
+			}
+			if (state & Alert_Throttling)
+			{
+				if (text.count) text.Append(TCV(" \u00b7 "));
+				text.Append(compact ? TCV("THROTTLING") : TCV("THROTTLING: memory"));
+			}
+			width = int(context.GetTextSize(text).cx) + 12;
+			if (width <= available - preferredInfoWidth) break;
+		}
+		width = Min(width, available);
+		RECT badge{right - width, top, right, bottom};
+		context.FillRect(badge, killing ? m_summaryErrorBrush : m_summaryWarningBrush);
+		context.SetTextColor(killing ? m_textErrorColor : m_textWarningColor);
+		RECT clip{badge.left + 6, top, badge.right - 6, bottom};
+		context.TextInBar(clip.left, badge, text, &clip);
+		context.SetFont(previousFont);
+		return badge.left - 10;
+	}
+
+	int Visualizer::GetSummaryHeight()
+	{
+		int height = GetSummaryPrimaryHeight() + 4;
+		if (m_config.showStatus)
+		{
+			u32 lastRow = ~0u;
+			for (auto& kv : m_traceView.statusMap)
+				if (!m_traceView.IsCacheStatusRow(kv.first) && !kv.second.text.empty() && u32(kv.first >> 32) != lastRow)
+				{
+					lastRow = u32(kv.first >> 32);
+					height += m_defaultFont.height + 2;
+				}
+		}
+		SCOPED_FUTEX(m_activeTracesLock, lock);
+		if (m_activeTraces.size() > 1)
+			height += m_defaultFont.height + 8;
+		return height + 5;
+	}
+
+	void Visualizer::SyncSessionDisplay()
+	{
+		size_t previous = m_sessionDisplay.size();
+		if (previous >= m_traceView.sessions.size()) return;
+		m_sessionDisplay.resize(m_traceView.sessions.size());
+		if (m_config.CollapseNewHelpers)
+			for (size_t i = Max(size_t(1), previous); i < m_sessionDisplay.size(); ++i) m_sessionDisplay[i].collapseOverride = 1;
+	}
+	void Visualizer::SetCollapseNewHelpers(bool collapsed)
+	{
+		SyncSessionDisplay(); // Existing helpers keep their current state; only future arrivals use the new default.
+		m_config.CollapseNewHelpers = collapsed;
+	}
+	bool Visualizer::IsSessionCollapsed(u32 index)
+	{
+		if (!m_config.showTitleBars || index >= m_traceView.sessions.size())
+			return false;
+		SyncSessionDisplay();
+		int overrideValue = m_sessionDisplay[index].collapseOverride;
+		if (overrideValue != -1)
+			return overrideValue != 0;
+		// Keep the coordinator expanded. A manual expansion always wins over automatic policy.
+		return index != 0 && m_config.AutoCollapseDisconnected && m_traceView.sessions[index].disconnectTime != ~u64(0);
+	}
+
+	void Visualizer::ToggleSession(u32 index)
+	{
+		bool collapsed = IsSessionCollapsed(index);
+		if (index < m_sessionDisplay.size())
+			m_sessionDisplay[index].collapseOverride = collapsed ? 0 : 1;
+		Unselect();
+		RecalculateLayout();
+		Redraw(false);
+	}
+
+	void Visualizer::SetAllSessionsCollapsed(bool collapsed)
+	{
+		SyncSessionDisplay();
+		for (size_t i = 1; i < m_traceView.sessions.size(); ++i)
+			m_sessionDisplay[i].collapseOverride = collapsed ? 1 : 0;
+		Unselect();
+		RecalculateLayout();
+		Redraw(false);
+	}
+
+	void Visualizer::RecalculateLayout()
+	{
+		auto context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
+		HitTestResult result;
+		HitTest(result, *context, {-1, -1});
+		m_backend.DeleteContext(context);
+		m_scrollPosY = Max(Min(0.0f, float(m_clientHeight - m_contentHeight)), Min(0.0f, m_scrollPosY));
+		UpdateScrollbars(true);
+	}
+
+	void Visualizer::SetGraphHeight(int height)
+	{
+		u32 value = u32(Max(24, Min(height, 192)));
+		if (value == m_config.graphHeight) return;
+		m_config.graphHeight = value;
+		// Only graph geometry depends on this height; process-label atlases remain warm.
+		RecalculateLayout();
+		UpdateSelection();
+		Redraw(false);
+	}
+
+	void Visualizer::PaintSummary(PaintContext& context)
+	{
+		m_errorCountRect = {};
+		int primaryHeight = GetSummaryPrimaryHeight();
+		int lineHeight = m_summaryFont.height + 14;
+		bool narrow = primaryHeight > lineHeight;
+		int controlsLeft = GetSummaryButtonRect(Button_Layers).left - 8;
+		context.SetFont(m_summaryFont);
+		context.FillRect({0, 0, m_clientWidth, GetSummaryHeight()}, m_backgroundBrush);
+		context.FillRect({0, 0, m_clientWidth, primaryHeight}, m_headerBrush);
+		StringBuffer<> value;
+		u32 total = m_traceView.progressProcessesTotal, done = m_traceView.progressProcessesDone;
+		u32 errors = m_traceView.progressErrorCount;
+		if (total)
+			value.Appendf(TC("%u / %u"), done, total);
+		else
+			value.Append(TCV("? / ?"));
+		int countWidth = Min(int(context.GetTextSize(value).cx) + 20, Max(0, controlsLeft - 10));
+		RECT countRect{10, 4, 10 + countWidth, lineHeight - 5};
+		context.FillRect(countRect, errors ? m_summaryErrorBrush : (total ? m_summaryHealthyBrush : m_traceButtonBrush));
+		context.SetTextColor(m_textColor);
+		context.Text(20, 7, value, &countRect);
+		int fieldX = narrow ? 10 : countRect.right + 16;
+		int textY = narrow ? lineHeight + 7 : 7;
+		int textRight = narrow ? m_clientWidth - 10 : controlsLeft;
+		int preferredInfoWidth = 0;
+		if (!narrow && GetSummaryAlertState())
+		{
+			preferredInfoWidth = int(context.GetTextSize(value.Clear().Appendf(TC("%u errors"), errors)).cx) + 18;
+			preferredInfoWidth += int(context.GetTextSize(total ? value.Clear().Appendf(TC("%u left"), total - Min(total, done)) : value.Clear().Append(TCV("total pending"))).cx) + 18;
+		}
+		int minimumInfoWidth = errors && !narrow ? int(context.GetTextSize(value.Clear().Appendf(TC("%u errors"), errors)).cx) : 0;
+		int infoRight = PaintSummaryAlert(context, countRect.right + 16, preferredInfoWidth, controlsLeft, 4, lineHeight - 5, minimumInfoWidth);
+		if (!narrow) textRight = infoRight;
+		auto field = [&](StringView text, COLORREF color, bool optional = false)
+		{
+			int width = int(context.GetTextSize(text).cx);
+			if (fieldX >= textRight || (optional && fieldX + width > textRight)) return;
+			context.SetTextColor(color);
+			RECT clip{fieldX, textY, textRight, textY + m_summaryFont.height + 2};
+			context.Text(fieldX, textY, text, &clip);
+			fieldX += width + 18;
+		};
+		bool errorsFirst = errors && !narrow && fieldX + preferredInfoWidth > textRight;
+		auto errorField = [&]() {
+			int left = fieldX;
+			field(value.Clear().Appendf(TC("%u errors"), errors), errors ? m_textErrorColor : (m_config.DarkMode ? RGB(156, 208, 172) : RGB(18, 114, 55)));
+			if (errors && fieldX > left) m_errorCountRect = {left, textY, Min(fieldX - 18, textRight), textY + m_summaryFont.height + 2};
+		};
+		if (errorsFirst) errorField();
+		if (total)
+			field(value.Clear().Appendf(TC("%u left"), total - Min(total, done)), m_textColor);
+		else
+			field(TCV("total pending"), m_mutedColor);
+		if (!errorsFirst) errorField();
+		context.SetFont(m_defaultFont);
+		if (m_config.showProgress && total)
+			field(value.Clear().Appendf(TC("%u%%"), u32(100ull * Min(total, done) / total)), m_mutedColor, true);
+		if (m_traceView.GetCacheStatus(value.Clear())) field(value, m_mutedColor, true);
+		field(ToView(m_paused ? TC("PAUSED") : (m_traceView.finished ? TC("FINISHED") : (m_replay ? TC("REPLAY") : TC("RUNNING")))), m_mutedColor, true);
+		field(value.Clear().Appendf(TC("%u active"), m_traceView.totalProcessActiveCount), m_mutedColor, true);
+		field(value.Clear().Appendf(TC("%u helpers / %u seen"), Max(1u, m_traceView.activeSessionCount) - 1, u32(m_traceView.sessions.size()) - 1), m_mutedColor, true);
+		auto& host = m_traceView.sessions[0];
+		if (host.memTotal && !host.memAvail.empty())
+			field(value.Clear().Appendf(TC("Mem %u%%"), u32(100ull * (host.memTotal - Min(host.memTotal, host.memAvail.back())) / host.memTotal)), m_mutedColor, true);
+		if (m_config.showProgress && m_traceView.progressProcessesTotal)
+		{
+			int width = int(u64(m_clientWidth) * Min(m_traceView.progressProcessesDone, m_traceView.progressProcessesTotal) / m_traceView.progressProcessesTotal);
+			context.FillRect({ 0, primaryHeight - 2, width, primaryHeight }, errors ? m_processBrushes[0].error : m_processBrushes[0].success);
+		}
+		PaintSummaryButtons(context);
+
+		context.SetFont(m_defaultFont);
+
+		m_statusLinks.clear();
+		int y = primaryHeight + 4;
+		if (m_config.showStatus)
+		{
+			u32 lastRow = ~0u;
+			for (auto& kv : m_traceView.statusMap)
+			{
+				auto& status = kv.second;
+				if (status.text.empty() || m_traceView.IsCacheStatusRow(kv.first))
+					continue;
+				u32 row = u32(kv.first >> 32);
+				if (lastRow != ~0u && row != lastRow)
+					y += m_defaultFont.height + 2;
+				lastRow = row;
+				if (row == 1 && u32(kv.first) == 6 && NeedsCacheStatusHeading())
+				{
+					context.SetTextColor(m_mutedColor);
+					context.Text(5 + m_defaultFont.height, y, TCV("Cache"), nullptr);
+				}
+				int x = 5 + int(u32(kv.first)) * m_defaultFont.height;
+				context.SetTextColor(status.type == LogEntryType_Error ? m_textErrorColor : (status.type == LogEntryType_Warning ? m_textWarningColor : m_mutedColor));
+				RECT r{x, y, m_clientWidth - 5, y + m_defaultFont.height + 2};
+				context.Text(x, y, status.text, &r);
+				if (!status.link.empty())
+				{
+					r.right = Min(int(r.right), x + int(context.GetTextSize(status.text).cx));
+					m_statusLinks.push_back({r, status.link});
+				}
+			}
+			if (lastRow != ~0u)
+				y += m_defaultFont.height + 2;
+		}
+		m_traceButtons.clear();
+		Vector<TString> traces;
+		{
+			SCOPED_FUTEX(m_activeTracesLock, lock);
+			traces = m_activeTraces;
+		}
+		if (traces.size() > 1)
+		{
+			int x = 8;
+			for (auto& trace : traces)
+			{
+				int width = Min(int(context.GetTextSize(trace).cx) + 12, 180);
+				RECT r{x, y, Min(x + width, m_clientWidth - 5), y + m_defaultFont.height + 6};
+				if (r.right <= r.left)
+					break;
+				context.FillRect(r, m_namedTrace.Equals(trace.c_str()) ? m_traceButtonSelectedBrush : m_headerBrush);
+				context.SetTextColor(m_textColor);
+				context.Text(x + 4, y + 2, trace, &r);
+				m_traceButtons.push_back({r, trace});
+				x += width + 4;
+			}
+		}
+		context.SetPen(m_separatorPen);
+		context.SetPen(m_separatorPen);
+		context.Line(0, GetSummaryHeight() - 1, m_clientWidth, GetSummaryHeight() - 1);
+		context.SetTextColor(m_textColor);
+	}
+
+	RECT Visualizer::GetSessionInfoRect(int top) const
+	{
+		int center = top + m_sessionStepY / 2;
+		int side = Max(20, m_defaultFont.height + 7);
+		int width = Max(36, m_defaultFont.height * 3);
+		int left = IsCompactView() ? 34 : Max(5, m_clientWidth - width - side - 12);
+		return {left, center - side / 2, left + width, center - side / 2 + side};
+	}
+	RECT Visualizer::GetSessionLinkRect(int top) const
+	{
+		auto r = GetSessionInfoRect(top);
+		r.left = r.right + 4; r.right = r.left + (r.bottom - r.top);
+		return r;
+	}
+	StringView Visualizer::GetSessionLink(u32 index) const
+	{
+		if (index < m_traceView.sessions.size())
+			for (auto& info : m_traceView.sessions[index].infos)
+				if (!info.hyperlink.empty()) return ToView(info.hyperlink);
+		return {};
+	}
+
+	void Visualizer::PaintSessionInfoButton(PaintContext& context, u32 index, int top)
+	{
+		RECT info = GetSessionInfoRect(top);
+		bool selected = m_sessionSelectedIndex == index && m_sessionInfoSelected;
+		context.FillRect(info, selected ? m_traceButtonSelectedBrush : m_traceButtonBrush);
+		context.SetFont(m_defaultFont);
+		context.SetTextColor(selected ? m_textColor : m_mutedColor);
+		int textWidth = int(context.GetTextSize(TCV("Info")).cx);
+		context.TextInBar(info.left + (info.right - info.left - textWidth) / 2, info, TCV("Info"));
+		if (GetSessionLink(index).count)
+		{
+			RECT link = GetSessionLinkRect(top);
+			if (m_sessionSelectedIndex == index && !m_hyperLinkSelected.empty()) context.FillRect(link, m_traceButtonSelectedBrush);
+			context.SetPen(m_textPen);
+			int x = link.left + 5, y = link.top + 5;
+			// External-link arrow: native line geometry, no icon font or bitmap dependency.
+			context.Line(x, y + 3, x, y + 10); context.Line(x, y + 10, x + 9, y + 10);
+			context.Line(x + 9, y + 10, x + 9, y + 7);
+			context.Line(x + 3, y + 7, x + 11, y - 1);
+			context.Line(x + 5, y - 1, x + 11, y - 1); context.Line(x + 11, y - 1, x + 11, y + 5);
+		}
+	}
+
+	void Visualizer::PaintSessionHeader(PaintContext& context, TraceView::Session& session, u32 index, int top)
+	{
+		bool disconnected = index != 0 && session.disconnectTime != ~u64(0);
+		bool collapsed = IsSessionCollapsed(index);
+		RECT r{0, top, m_clientWidth, top + m_sessionStepY};
+		context.FillRect(r, m_sessionSelectedIndex == index ? m_traceButtonBrush : m_headerBrush);
+		context.SetPen(m_separatorPen);
+		context.Line(0, top, m_clientWidth, top);
+		context.SetPen(m_textPen);
+		int cy = top + m_sessionStepY / 2;
+		if (collapsed)
+		{
+			context.Line(9, cy - 3, 13, cy);
+			context.Line(13, cy, 9, cy + 3);
+		}
+		else
+		{
+			context.Line(8, cy - 2, 12, cy + 2);
+			context.Line(12, cy + 2, 16, cy - 2);
+		}
+		context.FillRect({23, cy - 3, 29, cy + 3}, disconnected ? m_processBrushes[0].returned : m_processBrushes[0].inProgress);
+		// A dedicated, fixed-size info target; the rest of the header never opens a hover report.
+		PaintSessionInfoButton(context, index, top);
+		int x = (GetSessionLink(index).count ? GetSessionLinkRect(top).right : GetSessionInfoRect(top).right) + 8;
+		auto text = [&](StringView value, COLORREF color)
+		{
+			if (x >= m_clientWidth - 8)
+				return;
+			context.SetTextColor(color);
+			RECT clip{x, top + 4, m_clientWidth - 8, r.bottom};
+			context.Text(x, top + 4, value, &clip);
+			x += context.GetTextSize(value).cx + 20;
+		};
+		auto metric = [&](StringView value, COLORREF color)
+		{
+			// Keep the numbers neutral. A tiny series key preserves graph correlation.
+			context.SetPen(color == m_cpuColor ? m_cpuPen : color == m_memColor ? m_memPen : color == m_recvColor ? m_recvPen : m_sendPen);
+			context.Line(x, cy, x + 4, cy);
+			x += 9;
+			text(value, m_mutedColor);
+		};
+		text(ToView(session.name.c_str()), disconnected ? m_mutedColor : m_textColor);
+		StringBuffer<> value;
+		value.Appendf(TC("%s   %u done"), disconnected ? TC("Disconnected") : (index == 0 ? TC("Local") : TC("Connected")), session.processExitedCount);
+		text(value, m_mutedColor);
+		if (!disconnected)
+		{
+			text(value.Clear().Appendf(TC("%u active"), session.processActiveCount), m_textColor);
+			if (!session.cpuLoad.empty())
+				metric(value.Clear().Appendf(TC("CPU %.0f%%"), double(session.cpuLoad.back() * 100.0f)), m_cpuColor);
+			if (session.memTotal && !session.memAvail.empty())
+				metric(value.Clear().Appendf(TC("Mem %s / %s"), BytesToText(session.memTotal - Min(session.memTotal, session.memAvail.back())).str, BytesToText(session.memTotal).str), m_memColor);
+			if (session.updates.size() > 1)
+			{
+				size_t n = session.updates.size() - 1;
+				double duration = TimeToS(session.updates[n] - session.updates[n - 1]);
+				if (duration > 0)
+				{
+					u64 recv = u64(double(session.networkRecv[n] - Min(session.networkRecv[n], session.networkRecv[n - 1])) / duration);
+					u64 send = u64(double(session.networkSend[n] - Min(session.networkSend[n], session.networkSend[n - 1])) / duration);
+					metric(value.Clear().Appendf(TC("RX %s/s"), BytesToText(recv).str), m_recvColor);
+					metric(value.Clear().Appendf(TC("TX %s/s"), BytesToText(send).str), m_sendColor);
+				}
+			}
+		}
+		if (!session.notification.empty())
+			text(session.notification, m_textWarningColor);
+		context.SetTextColor(m_textColor);
+	}
+}

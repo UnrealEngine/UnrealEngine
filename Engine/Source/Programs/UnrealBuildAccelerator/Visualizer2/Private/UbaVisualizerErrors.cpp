@@ -1,0 +1,108 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "UbaVisualizer.h"
+
+namespace uba
+{
+	bool Visualizer::AutoShowFirstError()
+	{
+		if (m_firstErrorObserved || !m_traceView.progressErrorCount) return false;
+		m_firstErrorObserved = true;
+		if (!m_config.AutoShowFirstError) return false;
+		Unselect();
+		m_errorsSelected = true;
+		m_selectionPinned = true;
+		m_tooltipScroll = 0;
+		m_tooltipActionStatus.clear();
+		// Loading a completed trace can precede the first header paint. Never depend
+		// on the mouse position or a previous trace's hit rectangle in that case.
+		m_tooltipAnchor = m_errorCountRect.right > m_errorCountRect.left
+			? POINT{m_errorCountRect.left, m_errorCountRect.bottom}
+			: POINT{8, m_defaultFont.height + 4};
+		return true;
+	}
+
+	void Visualizer::BuildErrorTooltip(TooltipReport& report)
+	{
+		report = {}; report.interactive = true; report.diagnosticLayout = true;
+		StringBuffer<> text;
+		u32 count = m_traceView.progressErrorCount;
+		report.Add(TooltipReport::Title, text.Appendf(TC("%u %s"), count, count == 1 ? TC("error") : TC("errors")));
+		if (m_traceView.failedProcesses.empty())
+		{
+			report.Add(TooltipReport::Text, TCV("The trace reports errors but contains no matching failed-process details yet."));
+			return;
+		}
+		if (m_traceView.failedProcesses.size() != count)
+			report.Add(TooltipReport::Note, text.Clear().Appendf(TC("%u recorded failed attempts. Retries or missing records can differ from the build error count."), u32(m_traceView.failedProcesses.size())));
+		auto addDiagnostic = [&](StringView line)
+		{
+			// UbaObjTool and other tools append an absolute filename in parentheses.
+			// Give it its own quieter row, leaving the error itself easy to scan. This
+			// Link detection never probes the local filesystem; the path can be remote.
+			if (line.count && line.data[line.count - 1] == ')')
+				for (u32 i = 1; i + 4 < line.count; ++i)
+				{
+					if (line.data[i - 1] != ' ' || line.data[i] != '(') continue;
+					tchar drive = line.data[i + 1];
+					bool drivePath = ((drive >= 'a' && drive <= 'z') || (drive >= 'A' && drive <= 'Z')) && line.data[i + 2] == ':' && (line.data[i + 3] == '\\' || line.data[i + 3] == '/');
+					if (!drivePath && line.data[i + 1] != '/') continue;
+					StringView path(line.data + i + 1, line.count - i - 2);
+					report.Add(TooltipReport::Text, StringView(line.data, i));
+					report.Add(IsSourceFilePath(path) ? TooltipReport::SourceLink : TooltipReport::Note, StringView(line.data + i, line.count - i));
+					if (report.rows.back().kind == TooltipReport::SourceLink) report.rows.back().source.path.assign(path.data, path.count);
+					return;
+				}
+			// Also recognize a standalone path without a compiler line/column suffix.
+			StringView path = line;
+			if (path.count > 1 && path.data[0] == '"' && path.data[path.count - 1] == '"') path = StringView(path.data + 1, path.count - 2);
+			report.Add(IsSourceFilePath(path) ? TooltipReport::SourceLink : TooltipReport::Text, line);
+			if (report.rows.back().kind == TooltipReport::SourceLink) report.rows.back().source.path.assign(path.data, path.count);
+		};
+		for (auto& location : m_traceView.failedProcesses)
+		{
+			auto& process = m_traceView.GetProcess(location);
+			auto& group = report.errorGroups.emplace_back();
+			group.firstRow = u32(report.rows.size());
+			report.Add(TooltipReport::Section, process.description);
+			// Traces store the exit status as u32; display negative 32-bit codes as
+			// signed values (in particular, 0xffffffff is -1), without changing the trace.
+			report.Add(TooltipReport::Note, text.Clear().Appendf(TC("%s \u00B7 process %u \u00B7 exit %d"), m_traceView.GetSession(location).name.c_str(), process.id, int(process.exitCode)));
+			if (process.logLines.empty()) report.Add(TooltipReport::Text, TCV("No diagnostic output was recorded for this process."));
+			for (auto& entry : process.logLines)
+			{
+				// A log entry can contain several lines. Keep notes, source excerpts and
+				// caret lines as context; compiler errors aren't always tagged Error.
+				for (size_t begin = 0; begin < entry.text.size();)
+				{
+					size_t end = begin;
+					while (end < entry.text.size() && entry.text[end] != '\n' && entry.text[end] != '\r') ++end;
+					StringView line(entry.text.data() + begin, u32(end - begin));
+					SourceLocation source; u32 message = 0;
+					if (ParseDiagnosticSource(line, source, message))
+					{
+						text.Clear().Append(source.path).Appendf(TC(":%u"), source.line);
+						if (source.column) text.Appendf(TC(":%u"), source.column);
+						report.Add(TooltipReport::SourceLink, text);
+						report.rows.back().source = std::move(source);
+						if (message < line.count) addDiagnostic(StringView(line.data + message, line.count - message));
+					}
+					else if (line.count) addDiagnostic(line);
+					else report.Add(TooltipReport::Spacer, {});
+					begin = end;
+					if (begin < entry.text.size() && entry.text[begin++] == '\r' && begin < entry.text.size() && entry.text[begin] == '\n') ++begin;
+				}
+			}
+			group.endRow = u32(report.rows.size());
+		}
+	}
+
+	void Visualizer::PaintErrorTooltip(PaintContext& context)
+	{
+		if (m_errorReport.rows.empty() || (!IsTooltipSelectionHeld(m_errorReport) && (m_errorReportCount != m_traceView.progressErrorCount || m_errorReportFailures != m_traceView.failedProcesses.size())))
+		{
+			BuildErrorTooltip(m_errorReport);
+			m_errorReportCount = m_traceView.progressErrorCount; m_errorReportFailures = m_traceView.failedProcesses.size();
+		}
+		PaintTooltipReport(context, m_errorReport);
+	}
+}
