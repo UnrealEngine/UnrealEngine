@@ -158,6 +158,18 @@ namespace Chaos::Softs
 
 						ConstraintIndex = 0;
 
+						for (int32 IncidentIdx = 0; IncidentIdx < DynamicIncidentElements[ParticleIdx].Num(); IncidentIdx++)
+						{
+							while (DynamicIncidentElements[ParticleIdx][IncidentIdx] >= DynamicIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < DynamicIncidentElementsOffsets.Num() - 1)
+							{
+								ConstraintIndex += 1;
+							}
+
+							this->AddDynamicConstraintResidualAndHessian[ConstraintIndex](ParticlesRange, DynamicIncidentElements[ParticleIdx][IncidentIdx] - DynamicIncidentElementsOffsets[ConstraintIndex], DynamicIncidentElementsLocal[ParticleIdx][IncidentIdx], Dt, NewtonResidual[ParticleIdx], ParticleHessian);
+						}
+
+						ConstraintIndex = 0;
+
 						for (int32 IncidentIdx = 0; IncidentIdx < TransientIncidentElements[ParticleIdx].Num(); IncidentIdx++)
 						{
 							while (TransientIncidentElements[ParticleIdx][IncidentIdx] >= TransientIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < TransientIncidentElementsOffsets.Num() - 1)
@@ -540,7 +552,11 @@ namespace Chaos::Softs
 
 	void FGaussSeidelMainConstraints::InitTransientColor(const FSolverParticlesRange& ParticlesRange)
 	{
-		ensureMsgf(StaticParticleColors.Num() == ParticlesRange.Size(), TEXT("InitStaticColor must be called before InitTransientColor"));
+		// Proceeding with a stale static color would write past ParticleColors inside the coloring
+		if (!ensureMsgf(StaticParticleColors.Num() == ParticlesRange.Size(), TEXT("InitStaticColor must be called before InitTransientColor")))
+		{
+			return;
+		}
 		PERF_SCOPE(STAT_ChaosGSMainConstraint_InitTransientColor);
 		ParticleColors = StaticParticleColors;
 		ParticlesPerColor = StaticParticlesPerColor;
@@ -554,11 +570,15 @@ namespace Chaos::Softs
 
 	void FGaussSeidelMainConstraints::InitDynamicColor(const FSolverParticlesRange& ParticlesRange)
 	{
-		ensureMsgf(StaticParticleColors.Num() == ParticlesRange.Size(), TEXT("InitStaticColor must be called before InitDynamicColor"));
+		// Proceeding with a stale static color would write past ParticleColors inside the coloring
+		if (!ensureMsgf(StaticParticleColors.Num() == ParticlesRange.Size(), TEXT("InitStaticColor must be called before InitDynamicColor")))
+		{
+			return;
+		}
 		PERF_SCOPE(STAT_ChaosGSMainConstraint_InitDynamicColor);
 		ParticleColors = StaticParticleColors;
 		ParticlesPerColor = StaticParticlesPerColor;
-		Chaos::ComputeExtraNodalColoring(StaticConstraints, DynamicConstraints, ParticlesRange, StaticIncidentElements, TransientIncidentElements, ParticleColors, ParticlesPerColor);
+		Chaos::ComputeExtraNodalColoring(StaticConstraints, DynamicConstraints, ParticlesRange, StaticIncidentElements, DynamicIncidentElements, ParticleColors, ParticlesPerColor);
 	}
 
 	void FGaussSeidelMainConstraints::InitDynamicColor(const FSolverParticles& Particles)
