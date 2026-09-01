@@ -197,6 +197,21 @@ public:
 	UPROPERTY(Instanced)
 	TMap<int32, TObjectPtr<UObject>> InstancedSubMap;
 
+	/**
+	 * Mirrors verse::entity::Components. ExperimentalOverridableLogic is what makes the manager record
+	 * per-element Add/Remove sub-nodes; without it any edit degrades to a whole-array Replace.
+	 *
+	 * ForcePostConstructLink is required, not decorative: without it sub-object template instancing never
+	 * runs, so an instance created from a template copies the template's element pointer and GetArchetype()
+	 * stays the CDO.
+	 */
+	UPROPERTY(Instanced, ExperimentalOverridableLogic, ForcePostConstructLink)
+	TArray<TObjectPtr<UObject>> DeltaSubArray;
+
+	/** Map counterpart to DeltaSubArray, and the only way to reach a Modified map. */
+	UPROPERTY(Instanced, ExperimentalOverridableLogic, ForcePostConstructLink)
+	TMap<int32, TObjectPtr<UObject>> DeltaSubMap;
+
 	/** Soft object pointer - exercises the archive operator<<(FSoftObjectPtr&) path (reached via
 	 *  SerializeItem), hashing the soft path string. */
 	UPROPERTY()

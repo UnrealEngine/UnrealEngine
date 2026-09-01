@@ -272,21 +272,26 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 				return !bAllOverridden ? EPropertyVisitorControlFlow::Stop : EPropertyVisitorControlFlow::StepOver;
 			}
 
+			// A node existing does not mean the container diverged: PropertyArray.cpp restores a Modified node
+			// with an Externalized-only sub-node for every ExperimentalExternalObjects array on load.
+			const auto HasAddedOrRemovedElements = [&Context, OverriddenProperties]() -> bool
+			{
+				FArchiveSerializedPropertyChain CurrentPropertyChain = Context.Path.ToSerializedPropertyChain();
+				const FOverriddenPropertyNode* Node = OverriddenProperties->GetOverriddenPropertyNode(&CurrentPropertyChain);
+				return Node && Node->GetSubPropertyNodes().ContainsByPredicate([](const FOverriddenPropertyNode& SubNode)
+					{
+						return SubNode.GetOperation() == EOverriddenPropertyOperation::Remove ||
+							SubNode.GetOperation() == EOverriddenPropertyOperation::Add;
+					});
+			};
+
 			// Recurse if the property contains inner ones
 			if (Context.Path.Top().bContainsInnerProperties)
 			{
 				if (Operation == EOverriddenPropertyOperation::Modified)
 				{
 					// We will walk through all sub-properties below, except for removed and added elements, so we test for those here.
-					FArchiveSerializedPropertyChain CurrentPropertyChain = Context.Path.ToSerializedPropertyChain();
-					if (const FOverriddenPropertyNode* Node = OverriddenProperties->GetOverriddenPropertyNode(&CurrentPropertyChain))
-					{
-						bHasOverrides |= Node->GetSubPropertyNodes().ContainsByPredicate([](const FOverriddenPropertyNode& SubNode)
-							{
-								return SubNode.GetOperation() == EOverriddenPropertyOperation::Remove || 
-									SubNode.GetOperation() == EOverriddenPropertyOperation::Add;
-							});
-					}
+					bHasOverrides = bHasOverrides || HasAddedOrRemovedElements();
 				}
 
 				if (ObjectProperty)
@@ -328,7 +333,12 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 				return bHasOverrides ? EPropertyVisitorControlFlow::Stop : EPropertyVisitorControlFlow::StepOver;
 			}
 
-			return EPropertyVisitorControlFlow::Stop;
+			// Modified over an emptied container: bContainsInnerProperties is (ArrayNum > 0), so a node still
+			// marked Modified over empty data lands here. Previously returned Stop without setting either
+			// accumulator, ending the walk on stale state.
+			bAllOverridden = false;
+			bHasOverrides = bHasOverrides || HasAddedOrRemovedElements();
+			return bHasOverrides ? EPropertyVisitorControlFlow::Stop : EPropertyVisitorControlFlow::StepOver;
 		});
 
 		if (bHasOverrides)
