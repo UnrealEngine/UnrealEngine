@@ -175,6 +175,11 @@ struct FPreflightTemplateDefinition
 	UPROPERTY()
 	FString Template;
 
+	// When set, a changelist matching RegexPath is only accepted if one of its tagged preflights ran Template.
+	// Checked in addition to, not instead of, the first-match-wins selection done for the start preflight URL.
+	UPROPERTY()
+	bool bIsRequired = false;
+
 	// DEPRECATED: prefer QueryParams. Retained for backward compatibility — remove in a future release.
 	UPROPERTY()
 	TArray<FPreflightAdditionalTask> AdditionalTasks;

@@ -19,6 +19,7 @@
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "Parameters/SubmitToolParameters.h"
+#include "SubmitToolCoreUtils.h"
 #include "Utils/SubmitToolUtils.h"
 
 FPreflightService::FPreflightService(
@@ -605,12 +606,15 @@ TArray<const FPreflightData*> FPreflightService::GetTaggedPreflights() const
 	return FoundPreflights;
 }
 
-bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate, bool bCheckShelveInstead) const
+const TArray<FSCFileRef>& FPreflightService::GetFilesToMatch(bool bCheckShelveInstead) const
 {
 	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+	return bCheckShelveInstead ? ChangelistService->GetShelvedFilesInCL() : ChangelistService->GetFilesInCL();
+}
 
-	// Get the list of files in the changelist
-	const TArray<FSCFileRef>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesInCL() : ChangelistService->GetFilesInCL();
+bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate, bool bCheckShelveInstead) const
+{
+	const TArray<FSCFileRef>& FilesInCl = GetFilesToMatch(bCheckShelveInstead);
 
 	if (ServiceProvider.Pin()->HasService<ISubmitToolExtensions>())
 	{
@@ -622,23 +626,41 @@ bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& Ou
 		}
 	}
 
-	// Loop through each definition to see if the files are in the path then check extension
+	// First match wins: definitions are ordered lightest to heaviest in the ini
 	for(const FPreflightTemplateDefinition& Def : Definition.Definitions)
 	{
-		FString RegexPat = Def.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
-		FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
-		for(const FSCFileRef& File : FilesInCl)
+		if (FSubmitToolCoreUtils::AnyFileMatchesRegexPath(Def.RegexPath, StreamName, FilesInCl))
 		{
-			FRegexMatcher regex = FRegexMatcher(Pattern, File->GetDepotPath());
-			if(regex.FindNext())
-			{
-				OutTemplate = Def;
-				return true;
-			}
+			OutTemplate = Def;
+			return true;
 		}
 	}
 
 	return false;
+}
+
+TArray<const FPreflightTemplateDefinition*> FPreflightService::GetRequiredPreflightTemplates(bool bCheckShelveInstead) const
+{
+	TArray<const FPreflightTemplateDefinition*> RequiredTemplates;
+
+	const TArray<FSCFileRef>& FilesInCl = GetFilesToMatch(bCheckShelveInstead);
+
+	// Read straight from the ini definitions rather than through ISubmitToolExtensions: the extension hook picks a
+	// single template to launch, which cannot express "these N definitions all have to be covered".
+	for (const FPreflightTemplateDefinition& Def : Definition.Definitions)
+	{
+		if (!Def.bIsRequired || Def.Template.IsEmpty())
+		{
+			continue;
+		}
+
+		if (FSubmitToolCoreUtils::AnyFileMatchesRegexPath(Def.RegexPath, StreamName, FilesInCl))
+		{
+			RequiredTemplates.Add(&Def);
+		}
+	}
+
+	return RequiredTemplates;
 }
 
 FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead) const
@@ -646,22 +668,15 @@ FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefi
 	TStringBuilder<256> AdditionalTaskStrBuilder;
 	const FString BaseString = TEXT("&id-additional-tasks.");
 	const FString EndString = TEXT("=true");
-	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 
-	const TArray<FSCFileRef>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesInCL() : ChangelistService->GetFilesInCL();
+	const TArray<FSCFileRef>& FilesInCl = GetFilesToMatch(bCheckShelveInstead);
 	for(const FPreflightAdditionalTask& AdditionalTask : InTemplate.AdditionalTasks)
 	{
-		FString RegexPat = AdditionalTask.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
-		FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
-		for(const FSCFileRef& File : FilesInCl)
+		if (FSubmitToolCoreUtils::AnyFileMatchesRegexPath(AdditionalTask.RegexPath, StreamName, FilesInCl))
 		{
-			FRegexMatcher regex = FRegexMatcher(Pattern, File->GetDepotPath());
-			if(regex.FindNext())
-			{
-				AdditionalTaskStrBuilder.Append(BaseString);
-				AdditionalTaskStrBuilder.Append(AdditionalTask.TaskId);
-				AdditionalTaskStrBuilder.Append(EndString);
-			}
+			AdditionalTaskStrBuilder.Append(BaseString);
+			AdditionalTaskStrBuilder.Append(AdditionalTask.TaskId);
+			AdditionalTaskStrBuilder.Append(EndString);
 		}
 	}
 
@@ -671,28 +686,14 @@ FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefi
 FString FPreflightService::GetQueryParamsString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead) const
 {
 	TStringBuilder<256> QueryParamsStrBuilder;
-	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 
-	const TArray<FSCFileRef>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesInCL() : ChangelistService->GetFilesInCL();
+	const TArray<FSCFileRef>& FilesInCl = GetFilesToMatch(bCheckShelveInstead);
 
 	for (const FPreflightQueryParam& QueryParam : InTemplate.QueryParams)
 	{
-		bool bApplyParameter = QueryParam.RegexPath.IsEmpty();
-
-		if (!bApplyParameter)
-		{
-			FString RegexPat = QueryParam.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
-			FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
-			for (const FSCFileRef& File : FilesInCl)
-			{
-				FRegexMatcher regex = FRegexMatcher(Pattern, File->GetDepotPath());
-				if (regex.FindNext())
-				{
-					bApplyParameter = true;
-					break;
-				}
-			}
-		}
+		// An empty RegexPath means the parameter is unconditional
+		const bool bApplyParameter = QueryParam.RegexPath.IsEmpty()
+			|| FSubmitToolCoreUtils::AnyFileMatchesRegexPath(QueryParam.RegexPath, StreamName, FilesInCl);
 
 		if (bApplyParameter)
 		{

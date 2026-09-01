@@ -37,6 +37,7 @@ public:
 	virtual TArray<const FPreflightData*> GetTaggedPreflights() const override;
 	virtual TMap<FString, FStringFormatArg> GetFormatParameters(const FString& InTemplate = FString()) override;
 	virtual bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate, bool bCheckShelveInstead = false) const override;
+	virtual TArray<const FPreflightTemplateDefinition*> GetRequiredPreflightTemplates(bool bCheckShelveInstead = false) const override;
 
 private:
 	void QueueFetch(bool bRequeue, float InSeconds);
@@ -47,6 +48,9 @@ private:
 	FString GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead = false) const;
 	FString GetQueryParamsString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead = false) const;
 	void RefreshStreamName();
+
+	// The file set every RegexPath in the ini is matched against.
+	const TArray<FSCFileRef>& GetFilesToMatch(bool bCheckShelveInstead) const;
 
 	void FetchUnlinkedPreflight(const FString& InPreflightId, bool bRequeue, const FString& InOAuthToken);
 

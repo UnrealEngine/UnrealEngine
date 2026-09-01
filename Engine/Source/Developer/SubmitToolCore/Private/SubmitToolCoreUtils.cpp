@@ -2,6 +2,7 @@
 
 #include "SubmitToolCoreUtils.h"
 
+#include "Internationalization/Regex.h"
 #include "Misc/Paths.h"
 #include "Logging/SubmitToolLog.h"
 #include "Framework/Application/SlateApplication.h"
@@ -84,6 +85,23 @@ void FSubmitToolCoreUtils::CopyDiagnosticFilesToClipboard(TConstArrayView<FStrin
 		UE_LOGF(LogSubmitTool, Warning, "OpenClipboard failed with error code %i", (uint32)GetLastError());
 	}
 #endif
+}
+
+bool FSubmitToolCoreUtils::AnyFileMatchesRegexPath(const FString& InRegexPath, const FString& InStreamRoot, const TArray<FSCFileRef>& InFiles)
+{
+	const FString RegexPat = InRegexPath.Replace(TEXT("$(StreamRoot)"), *InStreamRoot, ESearchCase::IgnoreCase);
+	const FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
+
+	for (const FSCFileRef& File : InFiles)
+	{
+		FRegexMatcher regex = FRegexMatcher(Pattern, File->GetDepotPath());
+		if (regex.FindNext())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool FSubmitToolCoreUtils::IsFileInHierarchy(const FString& InWildcard, const FString& InPath)

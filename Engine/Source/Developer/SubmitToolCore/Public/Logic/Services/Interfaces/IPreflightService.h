@@ -31,6 +31,9 @@ public:
 	virtual const FString& GetHordeServerAddress() const = 0;
 	virtual const FString& GetDefaultPreflightTemplate() const = 0;
 	virtual bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate, bool bCheckShelveInstead = false) const = 0;
+	// Every bIsRequired definition whose RegexPath matches a file in the CL. Unlike SelectPreflightTemplate this
+	// does not stop at the first match, so a required definition is still reported when an earlier one also matches.
+	virtual TArray<const FPreflightTemplateDefinition*> GetRequiredPreflightTemplates(bool bCheckShelveInstead = false) const = 0;
 	virtual TMap<FString, FStringFormatArg> GetFormatParameters(const FString& InTemplate = FString()) = 0;
 
 	// Actions

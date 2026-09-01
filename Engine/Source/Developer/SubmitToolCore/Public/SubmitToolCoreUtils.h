@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Models/SCFile.h"
 
 class FString;
 
@@ -16,6 +17,12 @@ public:
 	static void CopyDiagnosticFilesToClipboard(TConstArrayView<FString> Files);
 
 	static bool IsFileInHierarchy(const FString& InWildcard, const FString& InPath);
+
+	/**
+	 * Substitutes $(StreamRoot) in InRegexPath with InStreamRoot, then tests the pattern against each file's depot path.
+	 * Takes the whole array so the pattern is compiled once rather than per file.
+	 */
+	static bool AnyFileMatchesRegexPath(const FString& InRegexPath, const FString& InStreamRoot, const TArray<FSCFileRef>& InFiles);
 
 	/** Converts a FConfigSection into the parenthesized property string that UScriptStruct::ImportText expects. */
 	static FString SectionToText(const FConfigSection& InSection);
