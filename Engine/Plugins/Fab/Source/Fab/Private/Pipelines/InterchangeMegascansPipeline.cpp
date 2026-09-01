@@ -2,6 +2,7 @@
 
 #include "InterchangeMegascansPipeline.h"
 
+#include "FabLog.h"
 #include "FoliageType.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeGenericAssetsPipelineSharedSettings.h"
@@ -52,7 +53,6 @@
 
 #define MEGASCAN_MESH_KEY									MEGASCAN_BASE_KEY TEXT(".Mesh")
 #define MEGASCAN_MESH_GENERATE_DISTANCE_FIELD_KEY			MEGASCAN_MESH_KEY TEXT(".GenerateDistanceField")
-#define MEGASCAN_MESH_AUTO_COMPUTE_LOD_SCREEN_SIZE_KEY		MEGASCAN_MESH_KEY TEXT(".AutoComputeLODScreenSize")
 #define MEGASCAN_MESH_NANITE_SETTINGS_KEY				    MEGASCAN_MESH_KEY TEXT(".Nanite")
 #define MEGASCAN_MESH_NANITE_PRESERVE_AREA_KEY				MEGASCAN_MESH_NANITE_SETTINGS_KEY TEXT(".ShapePreservation")
 
@@ -166,6 +166,11 @@ void UInterchangeMegascansPipeline::ExecutePipeline(
 	for (UInterchangeStaticMeshFactoryNode* MeshFactoryNode : StaticMeshFactoryNodes)
 	{
 		UE::Interchange::MeshesUtilities::ReorderSlotMaterialDependencies(*MeshFactoryNode, *BaseNodeContainer);
+
+		if (MegascanImportType == EMegascanImportType::Plant && MegascanAssetTier > EMegascanImportTier::Raw)
+		{
+			SetupStaticMeshLodScreenSizes(MeshFactoryNode);
+		}
 	}
 }
 
@@ -177,25 +182,6 @@ void UInterchangeMegascansPipeline::ExecutePostFactoryPipeline(
 )
 {
 	Super::ExecutePostFactoryPipeline(NodeContainer, NodeKey, CreatedAsset, bIsAReimport);
-
-	if (MegascanImportType == EMegascanImportType::Plant && MegascanAssetTier > EMegascanImportTier::Raw)
-	{
-		if (UStaticMesh* ImportedMesh = Cast<UStaticMesh>(CreatedAsset))
-		{
-			const float BillboardScreenSizes[] = {
-				0.03f,
-				0.05f,
-				0.10f
-			};
-			int32 Index = 0;
-			for (const int32 MaxIndex = ImportedMesh->GetNumSourceModels(); Index < MaxIndex; ++Index)
-			{
-				ImportedMesh->GetSourceModel(Index).ScreenSize = FMath::Pow(0.75f, Index);
-			}
-			if (const int ScreenSizeIndex = static_cast<int8>(MegascanAssetTier) - 1; ScreenSizeIndex >= 0)
-				ImportedMesh->GetSourceModel(Index - 1).ScreenSize = BillboardScreenSizes[ScreenSizeIndex];
-		}
-	}
 
 	if (bVirtualTexturesImported)
 	{
@@ -295,6 +281,45 @@ UInterchangeMaterialInstanceFactoryNode* UInterchangeMegascansPipeline::FindMate
 	return FoundNode ? *FoundNode : nullptr;
 }
 
+const UInterchangeSceneNode* UInterchangeMegascansPipeline::FindSceneNodeInstancingMesh(const UInterchangeStaticMeshFactoryNode* MeshFactoryNode) const
+{
+	TArray<FString> TargetNodeUids;
+	MeshFactoryNode->GetTargetNodeUids(TargetNodeUids);
+
+	FString MeshNodeUid;
+	for (const FString& TargetNodeUid : TargetNodeUids)
+	{
+		if (Cast<UInterchangeMeshNode>(BaseNodeContainer->GetNode(TargetNodeUid)))
+		{
+			MeshNodeUid = TargetNodeUid;
+			break;
+		}
+	}
+
+	if (MeshNodeUid.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	const UInterchangeSceneNode* FoundSceneNode = nullptr;
+	BaseNodeContainer->IterateNodesOfType<UInterchangeSceneNode>(
+		[&](const FString& Uid, const UInterchangeSceneNode* SceneNode)
+		{
+			if (FoundSceneNode)
+			{
+				return;
+			}
+
+			FString AssetInstanceUid;
+			if (SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid) && AssetInstanceUid == MeshNodeUid)
+			{
+				FoundSceneNode = SceneNode;
+			}
+		}
+	);
+	return FoundSceneNode;
+}
+
 const TSharedPtr<FJsonObject>* UInterchangeMegascansPipeline::GetMaterialAtIndex(uint32 Index) const
 {
 	TSharedPtr<FJsonObject>* Material              = nullptr;
@@ -380,7 +405,7 @@ void UInterchangeMegascansPipeline::SetupMeshLod(UInterchangeStaticMeshFactoryNo
 	SceneNode->GetCustomAssetInstanceUid(MeshNodeUid);
 	if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNodeContainer->GetNode(MeshNodeUid)))
 	{
-		bool bBakeMeshes = false;
+		bool bBakeMeshes = true;
 		bool bBakePivotMeshes = false;
 
 		if (CommonMeshesProperties.IsValid())
@@ -523,12 +548,7 @@ void UInterchangeMegascansPipeline::SetupStaticMesh(UInterchangeStaticMeshFactor
 		}
 		else
 		{
-			StaticMeshFactoryNode->SetAttribute(MEGASCAN_MESH_AUTO_COMPUTE_LOD_SCREEN_SIZE_KEY, false);
-			StaticMeshFactoryNode->AddApplyAndFillDelegates<bool>(
-				MEGASCAN_MESH_AUTO_COMPUTE_LOD_SCREEN_SIZE_KEY,
-				StaticMeshFactoryNode->GetObjectClass(),
-				"bAutoComputeLODScreenSize"
-			);
+			StaticMeshFactoryNode->SetCustomAutoComputeLODScreenSizes(false);
 		}
 
 		const FString StaticMeshDisplayName = StaticMeshFactoryNode->GetDisplayLabel();
@@ -537,6 +557,37 @@ void UInterchangeMegascansPipeline::SetupStaticMesh(UInterchangeStaticMeshFactor
 			SetFoliageType(StaticMeshFactoryNode);
 		}
 	}
+}
+
+void UInterchangeMegascansPipeline::SetupStaticMeshLodScreenSizes(UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode) const
+{
+	TArray<FString> LodDataUniqueIds;
+	StaticMeshFactoryNode->GetLodDataUniqueIds(LodDataUniqueIds);
+
+	const int32 NumLods = LodDataUniqueIds.Num();
+	if (NumLods == 0)
+	{
+		return;
+	}
+
+	TArray<float> ScreenSizes;
+	ScreenSizes.Reserve(NumLods);
+	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
+	{
+		ScreenSizes.Add(FMath::Pow(0.75f, LodIndex));
+	}
+
+	const float BillboardScreenSizes[] = {
+		0.03f,
+		0.05f,
+		0.10f
+	};
+	if (const int32 ScreenSizeIndex = static_cast<int8>(MegascanAssetTier) - 1; ScreenSizeIndex >= 0 && ScreenSizeIndex < UE_ARRAY_COUNT(BillboardScreenSizes))
+	{
+		ScreenSizes.Last() = BillboardScreenSizes[ScreenSizeIndex];
+	}
+
+	StaticMeshFactoryNode->SetLODScreenSizes(ScreenSizes);
 }
 
 void UInterchangeMegascansPipeline::SetupStaticMeshParams(const UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode, const TSharedPtr<FJsonObject>& MeshParams)
@@ -550,10 +601,17 @@ void UInterchangeMegascansPipeline::SetupStaticMeshParams(const UInterchangeStat
 		UInterchangeStaticMeshFactoryNode* ParentStaticMeshFactoryNode = FindStaticMeshFactoryNodeByName(LodMeshName);
 		if (ParentStaticMeshFactoryNode == nullptr)
 		{
+			FAB_LOG_ERROR("Failed to fold '%s' into LOD %d of '%s': parent static mesh not found. It will be imported as a standalone asset.", *StaticMeshFactoryNode->GetDisplayLabel(), LodIndex, *LodMeshName);
 			return;
 		}
 
-		const UInterchangeSceneNode* SceneNode = FindNodeOfTypeByName<UInterchangeSceneNode>(StaticMeshFactoryNode->GetDisplayLabel());
+		const UInterchangeSceneNode* SceneNode = FindSceneNodeInstancingMesh(StaticMeshFactoryNode);
+		if (SceneNode == nullptr)
+		{
+			FAB_LOG_ERROR("Failed to fold '%s' into LOD %d of '%s': no scene node instancing this mesh was found. It will be imported as a standalone asset.", *StaticMeshFactoryNode->GetDisplayLabel(), LodIndex, *LodMeshName);
+			return;
+		}
+
 		SetupMeshLod(ParentStaticMeshFactoryNode, SceneNode, LodIndex);
 
 		BaseNodeContainer->RemoveFactoryNode(StaticMeshFactoryUid);
@@ -571,6 +629,38 @@ void UInterchangeMegascansPipeline::SetupMaterial(UInterchangeMaterialInstanceFa
 			"BasePropertyOverrides.bOverride_BlendMode"
 		);
 		MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_BLEND_MODE_VALUE_KEY, static_cast<int>(BLEND_Opaque));
+		MaterialInstanceFactoryNode->AddApplyAndFillDelegates<int>(
+			MEGASCAN_MATERIAL_BLEND_MODE_VALUE_KEY,
+			MaterialInstanceFactoryNode->GetObjectClass(),
+			"BasePropertyOverrides.BlendMode"
+		);
+	}
+	
+	if (MegascanImportType == EMegascanImportType::Plant && MegascanAssetTier != EMegascanImportTier::Raw)
+	{
+		MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_BLEND_MODE_OVERRIDE_KEY, true);
+		MaterialInstanceFactoryNode->AddApplyAndFillDelegates<bool>(
+			MEGASCAN_MATERIAL_BLEND_MODE_OVERRIDE_KEY,
+			UMaterialInstanceConstant::StaticClass(),
+			"BasePropertyOverrides.bOverride_BlendMode"
+		);
+		MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_BLEND_MODE_VALUE_KEY, static_cast<int>(BLEND_Masked));
+		MaterialInstanceFactoryNode->AddApplyAndFillDelegates<int>(
+			MEGASCAN_MATERIAL_BLEND_MODE_VALUE_KEY,
+			MaterialInstanceFactoryNode->GetObjectClass(),
+			"BasePropertyOverrides.BlendMode"
+		);
+	}
+
+	if (MegascanImportType == EMegascanImportType::Decal)
+	{
+		MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_BLEND_MODE_OVERRIDE_KEY, true);
+		MaterialInstanceFactoryNode->AddApplyAndFillDelegates<bool>(
+			MEGASCAN_MATERIAL_BLEND_MODE_OVERRIDE_KEY,
+			UMaterialInstanceConstant::StaticClass(),
+			"BasePropertyOverrides.bOverride_BlendMode"
+		);
+		MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_BLEND_MODE_VALUE_KEY, static_cast<int>(BLEND_ColoredTransmittanceOnly));
 		MaterialInstanceFactoryNode->AddApplyAndFillDelegates<int>(
 			MEGASCAN_MATERIAL_BLEND_MODE_VALUE_KEY,
 			MaterialInstanceFactoryNode->GetObjectClass(),
