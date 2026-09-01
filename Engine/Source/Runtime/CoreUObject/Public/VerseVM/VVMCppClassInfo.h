@@ -63,11 +63,12 @@ private:                                                                        
 	void VisitReferencesImpl(TVisitor&); /* to be implemented by the user. */              \
                                                                                            \
 protected:                                                                                 \
-	/* This function inherits the AUTORTFM_DISABLE-edness of the containing class. */      \
-	/* If that class is not AUTORTFM_DISABLE-ed, the compiler will reject this call to */  \
-	/* Super::CheckSuperClass(), enforcing that all VCells are AUTORTFM_DISABLE-ed. */     \
 	auto CheckSuperClass()                                                                 \
 	{                                                                                      \
+		using SelfClass = std::remove_pointer_t<decltype(this)>;                           \
+		static_assert(AutoRTFM::IsDisabled(AUTORTFM_MODE_OF(SelfClass)),                   \
+			"VCell subclass is not declared with AUTORTFM_DISABLE.");                      \
+                                                                                           \
 		auto SuperThis = VCPPCLASSINFO_PORTABLE_MSC_SUPER::CheckSuperClass();              \
 		static_assert(std::is_same_v<decltype(SuperThis), SuperClass*>,                    \
 			"Declared super-class " #SuperClass " does not match actual super-class.");    \
