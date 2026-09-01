@@ -702,7 +702,10 @@ TOptional<TArray<UObjectRedirector*>> FAssetFixUpRedirectors::ExecuteFixUp(TArra
 
 	// Load all referencing packages.
 	TSet<UPackage*> ReferencingPackagesToSave;
-	TSet<UPackage*> LoadedPackages;
+	// Weak because the steps between load and the scope-exit unload (referencer saves, redirector
+	// deletion) can GC any package that loaded empty - e.g. an orphaned external-actor package
+	// whose owning map or actor class no longer resolves.
+	TSet<TWeakObjectPtr<UPackage>> LoadedPackages;
 	bool bCancel = false;
 	{
 		FScopedSlowTask SlowTask(static_cast<float>(RedirectorRefsList.Num()), LOCTEXT( "LoadingReferencingPackages", "Loading Referencing Packages..." ) );
@@ -772,10 +775,19 @@ TOptional<TArray<UObjectRedirector*>> FAssetFixUpRedirectors::ExecuteFixUp(TArra
 
 	ON_SCOPE_EXIT {
 		// If any packages were loaded during the fixup process, make sure we unload them here
-		if (!LoadedPackages.IsEmpty())
+		TArray<UPackage*> PackagesToUnload;
+		PackagesToUnload.Reserve(LoadedPackages.Num());
+		for (const TWeakObjectPtr<UPackage>& WeakPackage : LoadedPackages)
+		{
+			if (UPackage* Package = WeakPackage.Get())
+			{
+				PackagesToUnload.Add(Package);
+			}
+		}
+		if (!PackagesToUnload.IsEmpty())
 		{
 			FText ErrorMessage;
-			UPackageTools::UnloadPackages(LoadedPackages.Array(), ErrorMessage, true);
+			UPackageTools::UnloadPackages(PackagesToUnload, ErrorMessage, true);
 			if (!ErrorMessage.IsEmpty())
 			{
 				FTextBuilder Builder;
