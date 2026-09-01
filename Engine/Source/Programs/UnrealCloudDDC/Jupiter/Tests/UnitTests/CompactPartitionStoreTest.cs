@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Buffers.Binary;
@@ -10,7 +10,9 @@ using EpicGames.Core;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
+using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 
 namespace Jupiter.Tests.Unit
 {
@@ -29,7 +31,7 @@ namespace Jupiter.Tests.Unit
 		public void CompactStoreRoundTripsFixedStrideBlobRecords()
 		{
 			// a tiny merge threshold forces the snapshot to be rebuilt many times during the inserts
-			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 8);
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 8));
 
 			List<DataStorePartitionKey> keys = new List<DataStorePartitionKey>();
 			Dictionary<int, DataStoreBlobRecord> expected = new Dictionary<int, DataStoreBlobRecord>();
@@ -66,7 +68,7 @@ namespace Jupiter.Tests.Unit
 		{
 			// Ref records carry a variable-length inline payload, so this exercises the ragged (offset-indexed)
 			// payload buffer - the whole point of supporting the Ref table in the compact store.
-			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 8);
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 8));
 
 			List<DataStorePartitionKey> keys = new List<DataStorePartitionKey>();
 			Dictionary<int, DataStoreRefRecord> expected = new Dictionary<int, DataStoreRefRecord>();
@@ -106,7 +108,7 @@ namespace Jupiter.Tests.Unit
 		{
 			// 16 byte chunks against payloads of 200..1500 bytes: a single record spans ~100 chunks, and each merge
 			// re-packs surviving payloads into a new buffer whose boundaries do not line up with the old one's.
-			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 4, payloadChunkShift: 4);
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 4), payloadChunkShift: 4);
 
 			Dictionary<int, byte[]> expected = new Dictionary<int, byte[]>();
 			for (int i = 0; i < 40; i++)
@@ -157,7 +159,7 @@ namespace Jupiter.Tests.Unit
 			const int Operations = 5000;
 			const int KeySpace = 200; // small key space => frequent overwrites, deletes and re-inserts
 
-			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 16, payloadChunkShift: payloadChunkShift);
+			CompactPartitionStore compact = new CompactPartitionStore(StoreSettings(minEntries: 16), payloadChunkShift: payloadChunkShift);
 			DictionaryRecordStore reference = new DictionaryRecordStore();
 
 			DataStorePartitionKey[] keys = new DataStorePartitionKey[KeySpace];
@@ -228,7 +230,7 @@ namespace Jupiter.Tests.Unit
 		public void CompactStoreStaysCorrectAcrossManyMerges()
 		{
 			// threshold of 4 forces a merge roughly every few writes, exercising the snapshot rebuild + binary search
-			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 4);
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 4));
 
 			for (int i = 0; i < 50; i++)
 			{
@@ -271,7 +273,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task CompactStoreHandlesConcurrentReadersAndWritersAsync()
 		{
-			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 8);
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 8));
 			const int Writers = 4;
 			const int PerWriter = 500;
 			const int Total = Writers * PerWriter;
@@ -330,7 +332,7 @@ namespace Jupiter.Tests.Unit
 			// Many threads hammer a small, shared key space with a low merge floor, so merges run constantly and
 			// concurrently with overlapping upserts and deletes. Every value carries a self-describing payload
 			// At quiescence, Count must also agree with Enumerate.
-			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 8);
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 8));
 			const int Threads = 8;
 			const int KeyCount = 24;
 			const int IterationsPerThread = 3000;
@@ -424,14 +426,14 @@ namespace Jupiter.Tests.Unit
 			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(entryCount: 4000, keySpace: 250);
 
 			// the same values go through both paths, so creation times match and any difference is the loader's doing
-			CompactPartitionStore perEntry = new CompactPartitionStore(minMergeThreshold: 16, payloadChunkShift: payloadChunkShift);
+			CompactPartitionStore perEntry = new CompactPartitionStore(StoreSettings(minEntries: 16), payloadChunkShift: payloadChunkShift);
 			long perEntryBytes = 0;
 			foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in log)
 			{
 				perEntryBytes += value.IsDeleted() ? perEntry.Remove(key) : perEntry.Upsert(key, value);
 			}
 
-			CompactPartitionStore bulk = new CompactPartitionStore(minMergeThreshold: 16, payloadChunkShift: payloadChunkShift);
+			CompactPartitionStore bulk = new CompactPartitionStore(StoreSettings(minEntries: 16), payloadChunkShift: payloadChunkShift);
 			long bulkBytes = await bulk.BulkLoadAsync(ToAsyncEnumerable(log));
 
 			// the legacy store is the reference for what the replay means, loaded both ways as well
@@ -464,7 +466,7 @@ namespace Jupiter.Tests.Unit
 		{
 			// Loading over existing records would silently drop them - the compact store builds its snapshot from
 			// empty - so both stores refuse rather than letting a caller lose data.
-			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 8);
+			CompactPartitionStore compact = new CompactPartitionStore(StoreSettings(minEntries: 8));
 			compact.Upsert(MakeKey(0), new DataStorePartitionValue(MakePayload(0), isFinalized: true));
 			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => compact.BulkLoadAsync(ToAsyncEnumerable(new List<(DataStorePartitionKey, DataStorePartitionValue)>())));
 
@@ -482,7 +484,7 @@ namespace Jupiter.Tests.Unit
 			// failed load has to leave the store exactly as it was.
 			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(entryCount: 500, keySpace: 60);
 
-			foreach (IPartitionRecordStore store in new IPartitionRecordStore[] { new CompactPartitionStore(minMergeThreshold: 16), new DictionaryRecordStore() })
+			foreach (IPartitionRecordStore store in new IPartitionRecordStore[] { new CompactPartitionStore(StoreSettings(minEntries: 16)), new DictionaryRecordStore() })
 			{
 				await Assert.ThrowsExactlyAsync<InvalidStreamException>(() => store.BulkLoadAsync(FaultAfterAsync(log, 200)));
 
@@ -517,7 +519,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task BulkLoadOfAnEmptyLogLeavesAnEmptyStoreAsync()
 		{
-			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 8);
+			CompactPartitionStore compact = new CompactPartitionStore(StoreSettings(minEntries: 8));
 			long bytes = await compact.BulkLoadAsync(ToAsyncEnumerable(new List<(DataStorePartitionKey, DataStorePartitionValue)>()));
 
 			Assert.AreEqual(0, bytes);
@@ -539,7 +541,7 @@ namespace Jupiter.Tests.Unit
 			// produces - so ordinary traffic on top of it, including further merges, has to behave exactly as usual.
 			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(entryCount: 1500, keySpace: 120);
 
-			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 16);
+			CompactPartitionStore compact = new CompactPartitionStore(StoreSettings(minEntries: 16));
 			await compact.BulkLoadAsync(ToAsyncEnumerable(log));
 
 			DictionaryRecordStore reference = new DictionaryRecordStore();
@@ -628,7 +630,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public void CompactStoreClearResetsState()
 		{
-			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 4);
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 4));
 			for (int i = 0; i < 20; i++)
 			{
 				store.Upsert(MakeKey(i), new DataStorePartitionValue(MakePayload(i), isFinalized: true));
@@ -652,7 +654,7 @@ namespace Jupiter.Tests.Unit
 			const int Groups = 4;
 			const int PerGroup = 60;
 
-			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 8);
+			CompactPartitionStore compact = new CompactPartitionStore(StoreSettings(minEntries: 8));
 			DictionaryRecordStore reference = new DictionaryRecordStore();
 
 			List<DataStorePartitionKey> keys = new List<DataStorePartitionKey>();
@@ -737,6 +739,235 @@ namespace Jupiter.Tests.Unit
 			{
 				Assert.AreEqual((byte)(((threadId * 31) + iteration + i) & 0xFF), payload[i], $"payload body corrupt at {i}");
 			}
+		}
+
+		[TestMethod]
+		public void DeferredWritesDoNotFoldUntilMergeIfDue()
+		{
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 8));
+
+			for (int i = 0; i < 40; i++)
+			{
+				store.Upsert(MakeKey(i), new DataStorePartitionValue(MakeNonEmptyPayload(i), isFinalized: true), deferMerge: true);
+			}
+
+			Assert.AreEqual(0L, store.MergeCount, "a deferred write must not rebuild the snapshot");
+			Assert.AreEqual(40, store.Count, "deferring the fold must not hide the writes");
+			Assert.IsTrue(store.TryGetValue(MakeKey(7), out DataStorePartitionValue deferred));
+			CollectionAssert.AreEqual(MakeNonEmptyPayload(7), deferred.GetFirstRow());
+
+			store.MergeIfDue();
+
+			Assert.AreEqual(1L, store.MergeCount, "MergeIfDue should pay the one fold the deferred writes owed");
+			Assert.AreEqual(40, store.Count);
+			for (int i = 0; i < 40; i++)
+			{
+				Assert.IsTrue(store.TryGetValue(MakeKey(i), out DataStorePartitionValue value), $"key {i} went missing across the deferred fold");
+				CollectionAssert.AreEqual(MakeNonEmptyPayload(i), value.GetFirstRow(), $"payload wrong for key {i}");
+			}
+		}
+
+		[TestMethod]
+		public void MergeIfDueDoesNothingWhenNoFoldIsOwed()
+		{
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 64));
+
+			for (int i = 0; i < 4; i++)
+			{
+				store.Upsert(MakeKey(i), new DataStorePartitionValue(MakeNonEmptyPayload(i), isFinalized: true), deferMerge: true);
+			}
+
+			Assert.AreEqual(0L, store.MergeIfDue(), "nothing is due, so there is no accounting correction to report");
+			Assert.AreEqual(0L, store.MergeCount);
+			Assert.AreEqual(4, store.Count);
+		}
+
+		[TestMethod]
+		public void DeferringSuppressesTheByteBudgetToo()
+		{
+			// Deferral is unconditional. Letting the byte budget fold inline would put a whole-partition rebuild back
+			// under the caller's lock - the multi-second write stall the deferral exists to remove - and on a
+			// large-record partition the budget binds BEFORE the entry cadence, so that would be the common path
+			// rather than a corner. The pending set is bounded by the caller watching IsFoldDue instead.
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 1024, deltaBytesBudget: 4096));
+
+			for (int i = 0; i < 40; i++)
+			{
+				store.Upsert(MakeKey(i), new DataStorePartitionValue(new byte[512], isFinalized: true), deferMerge: true);
+			}
+
+			Assert.AreEqual(0L, store.MergeCount, "a deferred write must not fold, not even when over the byte budget");
+			Assert.IsTrue(store.IsFoldDue(), "the caller has to be able to see that it is time to fold");
+
+			store.MergeIfDue();
+
+			Assert.AreEqual(1L, store.MergeCount, "MergeIfDue folds on the byte budget alone");
+			Assert.IsFalse(store.IsFoldDue(), "the fold should have brought the pending set back under its limits");
+			Assert.AreEqual(40, store.Count);
+		}
+
+		[TestMethod]
+		public void DisablingTheByteBudgetLeavesTheEntryCadenceInCharge()
+		{
+			// A deferring caller suppresses every fold trigger, so IsFoldDue is a replay's ONLY bound. If it tracked
+			// bytes alone, turning the byte budget off would leave a replay accumulating without limit - which is
+			// exactly the unbounded-memory case the budget was added to prevent.
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 16, maxEntries: 16, deltaBytesBudget: 0));
+
+			for (int i = 0; i < 15; i++)
+			{
+				store.Upsert(MakeKey(i), new DataStorePartitionValue(MakeNonEmptyPayload(i), isFinalized: true), deferMerge: true);
+			}
+			Assert.IsFalse(store.IsFoldDue(), "still under the entry cadence");
+
+			store.Upsert(MakeKey(15), new DataStorePartitionValue(MakeNonEmptyPayload(15), isFinalized: true), deferMerge: true);
+
+			Assert.IsTrue(store.IsFoldDue(), "the entry cadence has to bound a deferred replay when the byte budget is off");
+			Assert.AreEqual(0L, store.MergeCount, "and it still must not have folded inline");
+
+			store.MergeIfDue();
+			Assert.AreEqual(1L, store.MergeCount);
+			Assert.AreEqual(16, store.Count);
+		}
+
+		[TestMethod]
+		public void ByteBudgetFoldsLargeRecordsBeforeTheEntryCadence()
+		{
+			// A fold rewrites the whole payload buffer, so the entry cadence on its own folds a large-record partition
+			// far more often per byte written than a small-record one. The budget is what bounds it by memory instead.
+			CompactPartitionStore large = new CompactPartitionStore(StoreSettings(minEntries: 4096, maxEntries: 4096, deltaBytesBudget: 8192));
+			for (int i = 0; i < 32; i++)
+			{
+				large.Upsert(MakeKey(i), new DataStorePartitionValue(new byte[1024], isFinalized: true));
+			}
+			Assert.IsTrue(large.MergeCount > 0, "32 KB of pending writes should have crossed an 8 KB budget");
+
+			// the same number of writes of small records stays under the budget, so the entry cadence still rules
+			CompactPartitionStore small = new CompactPartitionStore(StoreSettings(minEntries: 4096, maxEntries: 4096, deltaBytesBudget: 8192));
+			for (int i = 0; i < 32; i++)
+			{
+				small.Upsert(MakeKey(i), new DataStorePartitionValue(new byte[8], isFinalized: true));
+			}
+			Assert.AreEqual(0L, small.MergeCount, "256 bytes of pending writes is nowhere near either limit");
+		}
+
+		[TestMethod]
+		public void ByteBudgetCanBeDisabled()
+		{
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 4096, maxEntries: 4096, deltaBytesBudget: 0));
+			for (int i = 0; i < 64; i++)
+			{
+				store.Upsert(MakeKey(i), new DataStorePartitionValue(new byte[4096], isFinalized: true));
+			}
+			Assert.AreEqual(0L, store.MergeCount, "a budget of zero should leave the entry cadence in sole charge");
+			Assert.IsFalse(store.IsFoldDue(), "64 writes is nowhere near the 4096 entry cadence");
+		}
+
+		[TestMethod]
+		public void RepublishingAnIdenticalValueDoesNotCountAsAWrite()
+		{
+			// The keep-alive path republishes a record into the store on every touch even when it suppresses the
+			// durable write. Counting those would let pure read traffic drive whole-partition rebuilds.
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 8));
+
+			DateTime written = new DateTime(2026, 8, 31, 9, 50, 0, DateTimeKind.Utc);
+			store.Upsert(MakeKey(1), new DataStorePartitionValue(MakeNonEmptyPayload(1), isFinalized: true, written));
+			store.MergeIfDue();
+
+			long mergesAfterFirstWrite = store.MergeCount;
+
+			for (int i = 0; i < 200; i++)
+			{
+				// a fresh array every time, as the real caller has - the comparison has to be by content
+				byte[] sameBytes = MakeNonEmptyPayload(1);
+				Assert.AreEqual(0L, store.Upsert(MakeKey(1), new DataStorePartitionValue(sameBytes, isFinalized: true, written)), "republishing an identical value changes no bytes");
+			}
+
+			Assert.AreEqual(mergesAfterFirstWrite, store.MergeCount, "identical republishes must not push the fold cadence");
+			Assert.AreEqual(1, store.Count);
+			Assert.IsTrue(store.TryGetValue(MakeKey(1), out DataStorePartitionValue value));
+			CollectionAssert.AreEqual(MakeNonEmptyPayload(1), value.GetFirstRow());
+			Assert.IsTrue(value.IsFinalized);
+			Assert.AreEqual(written, value.LastLogWriteTimeUtc);
+		}
+
+		[TestMethod]
+		public void RepublishingWithADifferentFinalizedFlagStillApplies()
+		{
+			// The suppression is only ever about identical values. A put whose blobs have gone has to take an already
+			// finalized record back to non-finalized, and that flag gates reads.
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 8));
+
+			DateTime written = new DateTime(2026, 8, 31, 9, 50, 0, DateTimeKind.Utc);
+			store.Upsert(MakeKey(2), new DataStorePartitionValue(MakeNonEmptyPayload(2), isFinalized: true, written));
+			store.MergeIfDue();
+
+			store.Upsert(MakeKey(2), new DataStorePartitionValue(MakeNonEmptyPayload(2), isFinalized: false, written));
+
+			Assert.IsTrue(store.TryGetValue(MakeKey(2), out DataStorePartitionValue value));
+			Assert.IsFalse(value.IsFinalized, "the caller's finalized flag has to win over an identical payload");
+
+			// a differing durable write time is a real write too - it is the only keep-alive against the segment GC
+			DateTime later = written.AddDays(8);
+			store.Upsert(MakeKey(2), new DataStorePartitionValue(MakeNonEmptyPayload(2), isFinalized: false, later));
+			Assert.IsTrue(store.TryGetValue(MakeKey(2), out DataStorePartitionValue refreshed));
+			Assert.AreEqual(later, refreshed.LastLogWriteTimeUtc);
+		}
+
+		[TestMethod]
+		public void IdenticalValueDetectionHandlesPayloadsStraddlingChunks()
+		{
+			// the in-place snapshot comparison walks the chunked payload buffer, so it has to stitch across boundaries
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 4), payloadChunkShift: 4);
+
+			DateTime written = new DateTime(2026, 8, 31, 9, 50, 0, DateTimeKind.Utc);
+			for (int i = 0; i < 16; i++)
+			{
+				store.Upsert(MakeKey(i), new DataStorePartitionValue(MakeLargePayload(i), isFinalized: true, written));
+			}
+			store.MergeIfDue();
+			long mergesBefore = store.MergeCount;
+
+			for (int i = 0; i < 16; i++)
+			{
+				Assert.AreEqual(0L, store.Upsert(MakeKey(i), new DataStorePartitionValue(MakeLargePayload(i), isFinalized: true, written)), $"identical republish of {i} was treated as a change");
+			}
+			Assert.AreEqual(mergesBefore, store.MergeCount);
+
+			// a single differing byte anywhere must still register as a change
+			byte[] altered = MakeLargePayload(3);
+			altered[^1] ^= 0xFF;
+			store.Upsert(MakeKey(3), new DataStorePartitionValue(altered, isFinalized: true, written));
+			Assert.IsTrue(store.TryGetValue(MakeKey(3), out DataStorePartitionValue changed));
+			CollectionAssert.AreEqual(altered, changed.GetFirstRow());
+		}
+
+		[TestMethod]
+		public void DictionaryStoreAcceptsButIgnoresDeferMerge()
+		{
+			IPartitionRecordStore store = new DictionaryRecordStore();
+			store.Upsert(MakeKey(1), new DataStorePartitionValue(MakeNonEmptyPayload(1), isFinalized: true), deferMerge: true);
+			store.Remove(MakeKey(2), deferMerge: true);
+
+			Assert.AreEqual(0L, store.MergeIfDue(), "a store with no snapshot never owes a fold");
+			Assert.IsFalse(store.IsFoldDue(), "a store with no pending set has nothing to bound");
+			Assert.AreEqual(0L, store.MergeCount);
+			Assert.AreEqual(1, store.Count);
+		}
+
+		/// <summary>
+		/// The store reads its fold limits live from configuration, so every construction needs a settings source.
+		/// Defaults mirror <see cref="DataStoreSettings"/> so a test that does not care gets production behaviour.
+		/// </summary>
+		private static IOptionsMonitor<DataStoreSettings> StoreSettings(int minEntries = 4096, int maxEntries = 131072, long deltaBytesBudget = 512L * 1024 * 1024)
+		{
+			DataStoreSettings settings = new DataStoreSettings
+			{
+				PartitionMergeMinEntries = minEntries,
+				PartitionMergeMaxEntries = maxEntries,
+				PartitionMergeDeltaBytesBudget = deltaBytesBudget,
+			};
+			return Mock.Of<IOptionsMonitor<DataStoreSettings>>(m => m.CurrentValue == settings);
 		}
 
 		private static DataStorePartitionKey MakeKey(int index)

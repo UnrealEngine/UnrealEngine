@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Collections.Generic;
@@ -84,6 +84,51 @@ namespace Jupiter.FunctionalTests.References
 		{
 			// a leaked hook would fire inside an unrelated test's rebuild
 			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+			DataStoreRebuildTestHooks.DeferredSegmentReplayed = null;
+		}
+
+		/// <summary>
+		/// A segment announcement that lands while a rebuild of the same partition is in flight must be held back and
+		/// replayed once the rebuild has published - never applied inline, because during a rebuild every write to the
+		/// partition goes through the swap lock, and never dropped, because a segment another pod flushed after the
+		/// rebuild started reading is not in what the rebuild enumerated.
+		/// </summary>
+		[TestMethod]
+		public async Task SegmentAnnouncedDuringRebuildIsDeferredThenReplayedAsync()
+		{
+			RefId surviving = RefId.FromName("survivesTheDeferral");
+			const string SurvivingContents = "still here after the deferred replay";
+
+			await SubmitReferenceAsync(RefId.FromName("agingRecord"), "collected");
+			await FlushLogAsync();
+			await SubmitReferenceAsync(surviving, SurvivingContents);
+			await FlushLogAsync();
+
+			IDataStoreTableService tableService = _server!.Services.GetRequiredService<IDataStoreTableService>();
+			IDataStoreTableLogService logService = _server!.Services.GetRequiredService<IDataStoreTableLogService>();
+			Assert.AreEqual(1, AgeOutOldestSegments(1), "expected the oldest segment to age out");
+
+			List<DataStoreSegmentId> replayed = new List<DataStoreSegmentId>();
+			DataStoreRebuildTestHooks.DeferredSegmentReplayed = id => replayed.Add(id);
+
+			DataStoreSegmentId announced = ((FilesystemDataStoreTableLog)logService.GetLogFor(Keyspace, TableType.Ref, TestBucket)).SegmentId;
+			bool replayedInsideTheRebuild = false;
+			DataStoreRebuildTestHooks.BeforeSwapAsync = async () =>
+			{
+				// one shot, so the replay this schedules cannot re-enter the hook
+				DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+				// the announce path, entered while the rebuild still holds its dirty-key tracking open
+				await tableService.IncrementallyHydratePrefixAsync(TableType.Ref, Keyspace, TestBucket, announced, CancellationToken.None);
+				replayedInsideTheRebuild = replayed.Count != 0;
+			};
+
+			await tableService.RunGarbageCollectionAsync(TableType.Ref, Keyspace, TestBucket, CancellationToken.None);
+
+			Assert.IsNull(DataStoreRebuildTestHooks.BeforeSwapAsync, "the rebuild should have run and invoked the hook");
+			Assert.IsFalse(replayedInsideTheRebuild, "the announcement must not be replayed while the rebuild holds the swap lock");
+			Assert.AreEqual(1, replayed.Count, "the deferred announcement should be replayed exactly once after the rebuild");
+			Assert.AreEqual(announced, replayed[0], "the replay should cover the segment that was announced");
+			await VerifyReferenceAsync(surviving, SurvivingContents);
 		}
 
 		private IEnumerable<KeyValuePair<string, string?>> GetSettings()
@@ -100,6 +145,10 @@ namespace Jupiter.FunctionalTests.References
 				new KeyValuePair<string, string?>("DataStore:RootDir", _rootDir),
 				new KeyValuePair<string, string?>("DataStore:Enabled", bool.TrueString),
 				new KeyValuePair<string, string?>("DataStore:DehydrationEnabled", bool.TrueString),
+				// The compact store is what prod eu-central-1 runs, and it is the only one with a snapshot to fold - so
+				// without this the rebuild/swap tests exercise DictionaryRecordStore, where the deferred fold, MergeIfDue
+				// and the byte budget are all no-ops and none of the write-during-rebuild accounting is reached.
+				new KeyValuePair<string, string?>("DataStore:CompactPartitionsEnabled", bool.TrueString),
 				new KeyValuePair<string, string?>("S3:BucketName", $"tests-{TestNamespaceName}"),
 				new KeyValuePair<string, string?>("S3:SiteBucketsPerStoragePool:default:test", $"tests-{TestNamespaceName}"),
 				new KeyValuePair<string, string?>("CacheRef:Enabled", bool.FalseString), // we do not want memory caching with datastore backends

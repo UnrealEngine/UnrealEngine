@@ -47,9 +47,38 @@ public class DataStoreSettings
 	public int MaxParallelHydrationTasks { get; set; } = Environment.ProcessorCount;
 
 	/// <summary>
-	/// Enable to use the new more compact in memory representation of partitions which uses much fewer objects
+	/// The compact, pointer-free in memory representation of partitions, which holds far fewer objects than the
+	/// dictionary it replaced. On by default - set it to false only to fall back to the dictionary store, which is
+	/// also still what any table with a sort key uses.
 	/// </summary>
-	public bool CompactPartitionsEnabled { get; set; } = false;
+	public bool CompactPartitionsEnabled { get; set; } = true;
+
+	/// <summary>
+	/// Upper bound on how many bytes of pending writes a compact partition may hold before it folds them into a
+	/// rebuilt snapshot. A fold rewrites the partition's whole payload buffer, so folding after a fixed NUMBER of
+	/// writes makes that cost scale with the record size: a partition of 8 KB records folds ~50x more often per byte
+	/// written than one of 150 B records, which is what turns a background segment replay into a multi second stall.
+	/// Raising this trades a larger (pointer rich) pending set for proportionally fewer whole partition rebuilds.
+	/// Zero or less disables the byte bound and restores the pure write count cadence.
+	/// </summary>
+	public long PartitionMergeDeltaBytesBudget { get; set; } = 512L * 1024 * 1024;
+
+	/// <summary>
+	/// Upper bound on how many pending writes a compact partition holds before folding them into a rebuilt snapshot.
+	/// This is the limit that binds for small records, where the byte budget never will, and it bounds live object
+	/// count rather than memory. Worst case residency is roughly this many entries per partition, so raising it
+	/// multiplies the pending set across every resident partition - which for the 256 hashed Blob and Cid prefixes is
+	/// the number that matters, not the handful of large Ref partitions. Kept configurable so it can be tuned or put
+	/// back without a code change.
+	/// </summary>
+	public int PartitionMergeMaxEntries { get; set; } = 131072;
+
+	/// <summary>
+	/// Floor on how many pending writes a compact partition accumulates before folding them into a rebuilt snapshot.
+	/// The cadence otherwise tracks the partition's own record count, so this is what stops a small partition from
+	/// folding on nearly every write. Clamped to at least one; the ceiling above is raised to meet it if it is lower.
+	/// </summary>
+	public int PartitionMergeMinEntries { get; set; } = 4096;
 
 	/// <summary>
 	/// How many decoded entries a segment read hands to the replay per bounded channel operation. Clamped by the

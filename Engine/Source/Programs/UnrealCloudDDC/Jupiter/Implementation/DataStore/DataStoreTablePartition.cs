@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Buffers.Binary;
@@ -329,6 +329,13 @@ internal static class DataStoreRebuildTestHooks
 	/// land writes deterministically in the window that the dirty-key tracking exists to cover.
 	/// </summary>
 	internal static Func<Task>? BeforeSwapAsync;
+
+	/// <summary>
+	/// Invoked with the segment id once a rebuild has drained an announcement it deferred. From outside, a deferred
+	/// replay is indistinguishable from one that ran inline, so without this the defer-then-drain handover - the part
+	/// that must not lose an announcement - cannot be tested at all.
+	/// </summary>
+	internal static Action<DataStoreSegmentId>? DeferredSegmentReplayed;
 }
 
 internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectType : struct, IDataStoreTableObject<TObjectType>
@@ -361,6 +368,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private volatile ConcurrentDictionary<DataStorePartitionKey, bool>? _dirtyKeys;
 	private readonly Lock _swapLock = new Lock();
 	private int _rebuildGeneration;
+	private readonly IServiceProvider _provider;
+	/// <summary>
+	/// Oldest segment whose incremental replay was held back because a rebuild was in flight, so the rebuild can run
+	/// it once it has published. Holding the OLDEST means the replay covers every announcement that was deferred.
+	/// </summary>
+	private DataStoreSegmentId? _deferredSegment;
 #pragma warning disable CA1000 // static field is okay here, its usage does not matter on the generic type
 	private static UpDownCounter<long>? s_partitionSizeCounter;
 	private static Histogram<double>? s_partitionLoadDuration;
@@ -382,6 +395,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		_tableLog = provider.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspaceId, type, prefix);
 
 		_compactPartitions = compactPartitions;
+		_provider = provider;
 		_store = CreateRecordStore();
 
 		LazyInitializer.EnsureInitialized(ref s_partitionSizeCounter, () =>
@@ -431,7 +445,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	{
 		if (_compactPartitions && !TObjectType.HasSortKey())
 		{
-			return new CompactPartitionStore();
+			return ActivatorUtilities.CreateInstance<CompactPartitionStore>(_provider);
 		}
 
 		return new DictionaryRecordStore();
@@ -518,39 +532,90 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	/// Applies an upsert to the resident store, recording the key while a background rebuild is running so the
 	/// rebuild copies this (newer) live value into its shadow store before publishing.
 	/// </summary>
-	private void UpsertRecord(DataStorePartitionKey key, DataStorePartitionValue value)
+	private void UpsertRecord(DataStorePartitionKey key, DataStorePartitionValue value, bool deferMerge = false)
 	{
 		if (_dirtyKeys == null)
 		{
-			ApplyTrackedBytesDelta(_store.Upsert(key, value));
+			ApplyTrackedBytesDelta(_store.Upsert(key, value, deferMerge));
 			_dirtyKeys?.TryAdd(key, true);
 			return;
 		}
 
+		IPartitionRecordStore store;
 		lock (_swapLock)
 		{
 			// Re-read both fields: if the swap happened while we waited, this lands in the freshly published store
 			// and no longer needs to be tracked.
-			ApplyTrackedBytesDelta(_store.Upsert(key, value));
+			store = _store;
+			ApplyTrackedBytesDelta(store.Upsert(key, value, deferMerge: true));
 			_dirtyKeys?.TryAdd(key, true);
 		}
+
+		// The fold rebuilds the entire partition - seconds on a multi gigabyte one - so it must never happen while we
+		// hold _swapLock, which every other write to this partition needs. Deferring it to here is what stops a
+		// background segment replay from blocking live writes for the duration of a rebuild.
+		FoldOutsideSwapLock(store, deferMerge);
 	}
 
 	/// <summary>Removal counterpart to <see cref="UpsertRecord"/>.</summary>
-	private void RemoveRecord(DataStorePartitionKey key)
+	private void RemoveRecord(DataStorePartitionKey key, bool deferMerge = false)
 	{
 		if (_dirtyKeys == null)
 		{
-			ApplyTrackedBytesDelta(_store.Remove(key));
+			ApplyTrackedBytesDelta(_store.Remove(key, deferMerge));
 			// see UpsertRecord: closes the window where a rebuild publishes between the check and the write
 			_dirtyKeys?.TryAdd(key, true);
 			return;
 		}
 
+		IPartitionRecordStore store;
 		lock (_swapLock)
 		{
-			ApplyTrackedBytesDelta(_store.Remove(key));
+			store = _store;
+			ApplyTrackedBytesDelta(store.Remove(key, deferMerge: true));
 			_dirtyKeys?.TryAdd(key, true);
+		}
+
+		FoldOutsideSwapLock(store, deferMerge);
+	}
+
+	/// <summary>
+	/// Runs a fold that the write deferred, on the store the write actually landed in.
+	///
+	/// The byte accounting needs care. The correction a fold returns is relative to that store's own running total,
+	/// and a rebuild's swap re-points <see cref="_trackedBytes"/> at the shadow's authoritative total. So if the swap
+	/// happened while we folded, the correction belongs to a store nothing reads any more and applying it would
+	/// corrupt the counter - drop it instead. The re-check takes <see cref="_swapLock"/> for a comparison only, which
+	/// is the microsecond hold this whole method exists to keep the fold out of.
+	/// </summary>
+	private void FoldOutsideSwapLock(IPartitionRecordStore store, bool deferMerge)
+	{
+		if (deferMerge)
+		{
+			// the caller is batching and will fold once when it is done
+			return;
+		}
+
+		if (!ReferenceEquals(_store, store))
+		{
+			// A rebuild published over this store while we were getting here, so nothing reads it any more. Folding
+			// it would allocate and copy the whole partition to produce a snapshot that is immediately garbage - on
+			// the partitions this matters for that is several GB of pointless churn.
+			return;
+		}
+
+		long correction = store.MergeIfDue();
+		if (correction == 0)
+		{
+			return;
+		}
+
+		lock (_swapLock)
+		{
+			if (ReferenceEquals(_store, store))
+			{
+				ApplyTrackedBytesDelta(correction);
+			}
 		}
 	}
 
@@ -703,15 +768,17 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 				storeWasUpdated = true;
 				// Whatever live traffic wrote during the rebuild wins over what the enumeration read for that key.
+				// Deferring the fold matters here too: a partition hot enough to dirty a cadence worth of keys during
+				// the rebuild would otherwise rebuild the freshly built shadow, under the swap lock.
 				foreach (DataStorePartitionKey dirtyKey in _dirtyKeys.Keys)
 				{
 					if (_store.TryGetValue(dirtyKey, out DataStorePartitionValue live))
 					{
-						shadowBytes += shadow.Upsert(dirtyKey, live);
+						shadowBytes += shadow.Upsert(dirtyKey, live, deferMerge: true);
 					}
 					else
 					{
-						shadowBytes += shadow.Remove(dirtyKey);
+						shadowBytes += shadow.Remove(dirtyKey, deferMerge: true);
 					}
 				}
 
@@ -728,6 +795,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				// which is harmless because applying an entry twice is idempotent.
 				_lastHydratedSegment = lastSegment;
 			}
+
+			// The swap has published the shadow, so this folds the now live store with nothing held. The writes above
+			// deferred precisely so the fold lands here rather than inside the swap.
+			FoldOutsideSwapLock(shadow, deferMerge: false);
 		}
 		catch (InvalidStreamException e)
 		{
@@ -737,7 +808,15 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 		finally
 		{
-			_dirtyKeys = null;
+			// Clearing the flag under the lock is what makes the handover in TryDeferDuringRebuild atomic: an
+			// announcement either gets in before this and is drained by ReplayDeferredSegmentAsync, or sees no
+			// rebuild in flight and replays for itself. Without the lock an announcement could land in the gap
+			// between the two and never be replayed at all.
+			lock (_swapLock)
+			{
+				_dirtyKeys = null;
+			}
+
 			if (storeWasUpdated)
 			{
 				ReportLoad("rebuild", startTimestamp, entriesRead, payloadBytes, segmentsRead, segmentsSkipped, shadow.Count, shadow.MergeCount);
@@ -877,18 +956,32 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				// An incremental hydration runs against a live, already hydrated partition, so every entry has to go
 				// through the normal write path - it is what keeps the size accounting straight and lets a rebuild see
 				// these as writes it must not overwrite.
+				//
+				// The fold is deferred across the whole replay and paid once, in the finally below. A fold rebuilds
+				// the entire partition, and a replay of a few tens of thousands of entries used to cross the cadence
+				// once or twice on the way through - which was essentially the whole cost of an incremental hydration
+				// on a large partition, dwarfing the log read it is named after.
 				await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in ReadLogAsync())
 				{
 					if (value.IsDeleted())
 					{
-						RemoveRecord(key);
+						RemoveRecord(key, deferMerge: true);
 					}
 					else
 					{
-						UpsertRecord(key, value);
+						UpsertRecord(key, value, deferMerge: true);
 					}
 
 					_lastHydratedSegment = lastSegmentRead;
+
+					// Deferring is unconditional, so this is what keeps the pending set bounded on a replay big enough
+					// to matter. It folds with no lock held, which is the whole point - the alternative, letting the
+					// store fold inline once a limit is hit, would put the multi second rebuild back under _swapLock
+					// and undo the deferral.
+					if (_store.IsFoldDue())
+					{
+						FoldOutsideSwapLock(_store, deferMerge: false);
+					}
 				}
 			}
 			else
@@ -930,6 +1023,15 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 		finally
 		{
+			if (incremental)
+			{
+				// Pay the one fold the deferred replay owes, before reporting, so the load line still attributes the
+				// snapshot rebuild to the replay that caused it. Doing it here also covers a replay that faulted part
+				// way through, whose writes are already resident and would otherwise sit unfolded until some
+				// unrelated write happened to cross the cadence.
+				FoldOutsideSwapLock(_store, deferMerge: false);
+			}
+
 			ReportLoad(incremental ? "incremental hydration" : "hydration", startTimestamp, entriesRead, payloadBytes, segmentsRead, segmentsSkipped, _store.Count, _store.MergeCount - mergesBefore);
 		}
 	}
@@ -1235,7 +1337,91 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			}
 		}
 
-		await RebuildPartitionAsync(cancellationToken);
+		try
+		{
+			await RebuildPartitionAsync(cancellationToken);
+		}
+		finally
+		{
+			// Drained even when the rebuild threw, so a deferred announcement is not left waiting for whenever the
+			// next rebuild happens to come round. It swallows its own failures, so it cannot mask the rebuild's.
+			await ReplayDeferredSegmentAsync(cancellationToken);
+		}
+	}
+
+	/// <summary>
+	/// Hands an announced segment to an in-flight rebuild instead of replaying it now. A rebuild reads the entire
+	/// log, so the replay is usually redundant work, and it is the overlap of the two that lets a background replay
+	/// block live writes: while a rebuild is in flight every write to the partition goes through
+	/// <see cref="_swapLock"/>, so the replay's fold is held against them.
+	///
+	/// Deferred, never dropped. A segment another pod flushed after this rebuild started reading is not in what the
+	/// rebuild enumerates, so something still has to replay it.
+	/// </summary>
+	/// <returns>true when the segment was handed over and the caller must not replay it.</returns>
+	private bool TryDeferDuringRebuild(DataStoreSegmentId newSegment)
+	{
+		lock (_swapLock)
+		{
+			if (_dirtyKeys == null)
+			{
+				// no rebuild in flight, or it published while we were on our way here - replay normally
+				return false;
+			}
+
+			// Keep the OLDEST, so the single replay after the rebuild covers every announcement deferred into it.
+			if (_deferredSegment == null || newSegment.CompareTo(_deferredSegment.Value) < 0)
+			{
+				_deferredSegment = newSegment;
+			}
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Replays a segment whose announcement arrived while a rebuild was in flight, now that the rebuild has
+	/// published - so it takes no lock another writer needs and any fold it owes is paid uncontended.
+	///
+	/// The replay is deliberately not skipped when the rebuild looks like it already covered the segment. Segment ids
+	/// carry only second granularity and come from other pods, so an announced segment can sort older than the resume
+	/// point - which is exactly why <see cref="HydratePartitionAsync"/> clamps its start point back to it. When the
+	/// rebuild did cover it the replay reads a segment or two, applies entries that are already resident and folds
+	/// nothing, which is cheap: re-applying an entry is idempotent.
+	/// </summary>
+	private async Task ReplayDeferredSegmentAsync(CancellationToken cancellationToken)
+	{
+		DataStoreSegmentId? deferred;
+		lock (_swapLock)
+		{
+			deferred = _deferredSegment;
+			_deferredSegment = null;
+		}
+
+		if (deferred == null)
+		{
+			return;
+		}
+
+		try
+		{
+			await IncrementallyHydrateAsync(deferred.Value, cancellationToken);
+			DataStoreRebuildTestHooks.DeferredSegmentReplayed?.Invoke(deferred.Value);
+		}
+		catch (Exception e)
+		{
+			// Contained to this partition, as the rebuild itself is - but the announcement must not die with the
+			// attempt. Put it back (keeping whatever older one arrived meanwhile) so the next rebuild retries it,
+			// otherwise a single failure here silently loses a segment: nothing else would replay it, and the
+			// partition would serve an incomplete view without ever being marked degraded.
+			lock (_swapLock)
+			{
+				if (_deferredSegment == null || deferred.Value.CompareTo(_deferredSegment.Value) < 0)
+				{
+					_deferredSegment = deferred;
+				}
+			}
+			_logger.LogError(e, "Failed to replay the segment deferred during a rebuild of {Type} {Keyspace} {Prefix}, it will be retried after the next rebuild", _type, _keyspaceId, _prefix);
+		}
 	}
 
 	public void Dispose()
@@ -1254,6 +1440,15 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		if (hydrationHappened)
 		{
 			// we were not hydrated at all so this hydration will have included the latest segment
+			return;
+		}
+
+		// Checked only once the partition is known to be hydrated. Deferring on a COLD partition would be a different
+		// thing entirely - !_isHydrated also means "the first hydration is in flight" - and dropping an announcement
+		// there leaves _lastHydratedSegment stale without setting _isDegraded, which is the silent partial hydration
+		// that can let blob GC delete live blobs.
+		if (TryDeferDuringRebuild(newSegment))
+		{
 			return;
 		}
 

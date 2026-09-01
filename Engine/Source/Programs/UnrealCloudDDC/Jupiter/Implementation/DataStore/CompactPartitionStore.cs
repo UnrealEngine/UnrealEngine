@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Buffers;
@@ -7,6 +7,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Options;
 
 namespace Jupiter.DataStore;
 
@@ -18,10 +19,36 @@ internal interface IPartitionRecordStore
 	bool TryGetValue(DataStorePartitionKey key, out DataStorePartitionValue value);
 
 	/// <summary>Inserts or replaces a value. Returns the change in tracked byte size (newSize - previousSize).</summary>
-	long Upsert(DataStorePartitionKey key, DataStorePartitionValue value);
+	/// <param name="key">Key to write.</param>
+	/// <param name="value">Value to store under it.</param>
+	/// <param name="deferMerge">
+	/// Count the write towards the fold cadence but leave the fold itself to a later <see cref="MergeIfDue"/>. A fold
+	/// rebuilds the whole partition and takes seconds on a multi gigabyte one, so a caller holding a lock other
+	/// writers need must never perform one inline. This suppresses every fold trigger, the memory bound included -
+	/// a deferring caller keeps the pending set in check by watching <see cref="IsFoldDue"/> and folding through
+	/// <see cref="MergeIfDue"/> once it has let its lock go.
+	/// </param>
+	long Upsert(DataStorePartitionKey key, DataStorePartitionValue value, bool deferMerge = false);
 
 	/// <summary>Removes a value if present. Returns the (negative) change in tracked byte size, or 0 if absent.</summary>
-	long Remove(DataStorePartitionKey key);
+	/// <param name="key">Key to remove.</param>
+	/// <param name="deferMerge">See <see cref="Upsert"/>.</param>
+	long Remove(DataStorePartitionKey key, bool deferMerge = false);
+
+	/// <summary>
+	/// Performs a fold that <see cref="Upsert"/> or <see cref="Remove"/> deferred, if one has since come due.
+	/// Returns any byte accounting correction the fold produced, or 0 if nothing was folded. Cheap and safe to call
+	/// when no fold is due, and safe to call concurrently - at most one thread ever folds.
+	/// </summary>
+	long MergeIfDue();
+
+	/// <summary>
+	/// True when a fold has come due by ANY of the store's limits, so a deferring caller should stop deferring and
+	/// fold. Deliberately not just the memory bound: a deferring caller suppresses every trigger, so if this only
+	/// tracked bytes then disabling the byte budget would leave a long replay with no bound at all. Cheap enough to
+	/// test per entry in a replay loop. Always false for a store that holds no pending set.
+	/// </summary>
+	bool IsFoldDue();
 
 	/// <summary>
 	/// Fills an EMPTY store from a log replay in one pass, applying the entries in the order they arrive with the last
@@ -68,7 +95,9 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 
 	public bool TryGetValue(DataStorePartitionKey key, out DataStorePartitionValue value) => _values.TryGetValue(key, out value);
 
-	public long Upsert(DataStorePartitionKey key, DataStorePartitionValue value)
+	/// <inheritdoc/>
+	/// <remarks><paramref name="deferMerge"/> is ignored - this store has no snapshot and so never folds.</remarks>
+	public long Upsert(DataStorePartitionKey key, DataStorePartitionValue value, bool deferMerge = false)
 	{
 		long previousSize = 0;
 		_values.AddOrUpdate(key, value, (_, existing) =>
@@ -79,7 +108,9 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 		return value.Size - previousSize;
 	}
 
-	public long Remove(DataStorePartitionKey key)
+	/// <inheritdoc/>
+	/// <remarks><paramref name="deferMerge"/> is ignored - this store has no snapshot and so never folds.</remarks>
+	public long Remove(DataStorePartitionKey key, bool deferMerge = false)
 	{
 		if (_values.TryRemove(key, out DataStorePartitionValue removed))
 		{
@@ -87,6 +118,12 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 		}
 		return 0;
 	}
+
+	/// <summary>This store never defers a fold because it never performs one.</summary>
+	public long MergeIfDue() => 0;
+
+	/// <summary>This store holds no pending set, so there is nothing to bound.</summary>
+	public bool IsFoldDue() => false;
 
 	public void Clear() => _values.Clear();
 
@@ -151,12 +188,6 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 /// </summary>
 internal sealed class CompactPartitionStore : IPartitionRecordStore
 {
-	/// <summary>Floor for the adaptive merge cadence: the delta is folded after at least this many writes.</summary>
-	private const int DefaultMinMergeThreshold = 4096;
-
-	/// <summary>Upper bound on the cadence so a very large partition still bounds how big the (pointer-rich) live delta can grow.</summary>
-	private const int MaxMergeThreshold = 32768;
-
 	/// <summary>
 	/// log2 of the snapshot payload chunk size (16 MB). Chunking is what lets a partition hold more than
 	/// <see cref="Array.MaxLength"/> of payload; 16 MB keeps individual allocations modest while making a record
@@ -164,7 +195,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 	/// </summary>
 	private const int DefaultPayloadChunkShift = 24;
 
-	private readonly int _minMergeThreshold;
+	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly int _payloadChunkShift;
 
 	private readonly ConcurrentDictionary<DataStorePartitionKey, DeltaEntry> _delta = new ConcurrentDictionary<DataStorePartitionKey, DeltaEntry>(Environment.ProcessorCount, capacity: 1024);
@@ -174,21 +205,32 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 	private readonly Lock _mergeLock = new Lock();
 
 	private int _writesSinceMerge;
+	/// <summary>
+	/// Running total of the payload bytes the delta holds, maintained per write so the fold decision costs nothing.
+	/// Best effort: two writes racing on one key can leave it slightly off, which only shifts when a fold happens.
+	/// Every fold resets it to the exact remaining total, so drift cannot accumulate.
+	/// </summary>
+	private long _deltaBytes;
 	private long _reportedBytes;
 	private long _mergeCount;
 
-	public CompactPartitionStore(int minMergeThreshold = DefaultMinMergeThreshold, int payloadChunkShift = DefaultPayloadChunkShift)
+	/// <param name="settings">
+	/// Read live rather than captured at construction, so the fold limits can be retuned in a running process. Both
+	/// are consulted per fold decision, so a changed value takes effect on the next write.
+	/// </param>
+	/// <param name="payloadChunkShift">
+	/// Test seam: shrinks the payload chunk so a test can exercise records that straddle a boundary. Unlike the fold
+	/// limits this is NOT configuration - a built snapshot addresses its payload by this shift, so it cannot change
+	/// under a partition that already holds one.
+	/// </param>
+	public CompactPartitionStore(IOptionsMonitor<DataStoreSettings> settings, int payloadChunkShift = DefaultPayloadChunkShift)
 	{
-		if (minMergeThreshold <= 0)
-		{
-			throw new ArgumentOutOfRangeException(nameof(minMergeThreshold));
-		}
 		// an upper bound of 30 keeps a chunk inside Array.MaxLength; the floor only needs to be big enough to be sane
 		if (payloadChunkShift < 4 || payloadChunkShift > 30)
 		{
 			throw new ArgumentOutOfRangeException(nameof(payloadChunkShift));
 		}
-		_minMergeThreshold = minMergeThreshold;
+		_settings = settings;
 		_payloadChunkShift = payloadChunkShift;
 	}
 
@@ -250,20 +292,32 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		return false;
 	}
 
-	public long Upsert(DataStorePartitionKey key, DataStorePartitionValue value)
+	public long Upsert(DataStorePartitionKey key, DataStorePartitionValue value, bool deferMerge = false)
 	{
 		byte[] payload = value.GetFirstRow();
+
+		// A republish that changes nothing must not push the fold cadence. The keep-alive path republishes a record
+		// into the store on every touch even when it suppresses the durable write, and a fold rebuilds the whole
+		// partition - so counting no-op writes lets pure read traffic drive whole-partition rebuilds. Compared in
+		// place against the snapshot, because reading the value out of it allocates a copy of the payload.
+		if (IsAlreadyResident(key, payload, value))
+		{
+			return 0;
+		}
+
 		long previousSize = EffectiveSize(key);
+		long previousDeltaSize = DeltaPayloadSize(key);
 
 		// lock-free publish of the write; overwrites any prior delta entry or tombstone for this key
 		_delta[key] = new DeltaEntry(payload, value.LastLogWriteTimeUtc.Ticks, value.IsFinalized);
+		Interlocked.Add(ref _deltaBytes, payload.Length - previousDeltaSize);
 
 		long opDelta = payload.Length - (previousSize < 0 ? 0 : previousSize);
 		Interlocked.Add(ref _reportedBytes, opDelta);
-		return opDelta + MaybeMerge();
+		return opDelta + MaybeMerge(deferMerge);
 	}
 
-	public long Remove(DataStorePartitionKey key)
+	public long Remove(DataStorePartitionKey key, bool deferMerge = false)
 	{
 		long previousSize = EffectiveSize(key);
 		if (previousSize < 0)
@@ -272,14 +326,50 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			return 0;
 		}
 
+		long previousDeltaSize = DeltaPayloadSize(key);
+
 		// Always shadow with a tombstone (rather than dropping a delta-only entry): it overrides any delta upsert
 		// and shadows a snapshot entry, and is resolved at the next merge. Deciding "drop vs tombstone" from the
 		// snapshot would race a concurrent merge that moves the key from the delta into the snapshot.
 		_delta[key] = DeltaEntry.Tombstone;
+		Interlocked.Add(ref _deltaBytes, -previousDeltaSize);
 
 		long opDelta = -previousSize;
 		Interlocked.Add(ref _reportedBytes, opDelta);
-		return opDelta + MaybeMerge();
+		return opDelta + MaybeMerge(deferMerge);
+	}
+
+	/// <summary>
+	/// True when the resident value for this key is already exactly what is being written - same payload bytes, same
+	/// finalized bit and same durable write time - so publishing it would change nothing observable.
+	/// </summary>
+	private bool IsAlreadyResident(DataStorePartitionKey key, byte[] payload, DataStorePartitionValue value)
+	{
+		long ticks = value.LastLogWriteTimeUtc.Ticks;
+		if (_delta.TryGetValue(key, out DeltaEntry entry))
+		{
+			return !entry.IsTombstone
+				&& entry.Finalized == value.IsFinalized
+				&& entry.Ticks == ticks
+				&& entry.Payload!.AsSpan().SequenceEqual(payload);
+		}
+
+		Snapshot snapshot = _snapshot;
+		int index = snapshot.IndexOf(key);
+		return index >= 0
+			&& snapshot.GetFinalized(index) == value.IsFinalized
+			&& snapshot.GetTicks(index) == ticks
+			&& snapshot.PayloadEquals(index, payload);
+	}
+
+	/// <summary>Payload bytes this key currently occupies in the DELTA specifically, or 0 if it is absent or tombstoned there.</summary>
+	private long DeltaPayloadSize(DataStorePartitionKey key)
+	{
+		if (_delta.TryGetValue(key, out DeltaEntry entry) && !entry.IsTombstone)
+		{
+			return entry.Payload!.Length;
+		}
+		return 0;
 	}
 
 	public void Clear()
@@ -289,6 +379,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			_delta.Clear();
 			_snapshot = Snapshot.Empty;
 			Interlocked.Exchange(ref _writesSinceMerge, 0);
+			Interlocked.Exchange(ref _deltaBytes, 0);
 			Interlocked.Exchange(ref _reportedBytes, 0);
 		}
 	}
@@ -355,6 +446,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 
 			_delta.Clear();
 			Interlocked.Exchange(ref _writesSinceMerge, 0);
+			Interlocked.Exchange(ref _deltaBytes, 0);
 
 			long trackedBytes = built.TotalPayloadBytes;
 			Interlocked.Exchange(ref _reportedBytes, trackedBytes);
@@ -397,26 +489,75 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		return index >= 0 ? snapshot.GetPayloadLength(index) : -1;
 	}
 
-	/// <summary>Adaptive cadence: fold after at least the snapshot's own size in writes (clamped), so merge cost amortizes to O(1) per write.</summary>
+	/// <summary>
+	/// Adaptive cadence in ENTRIES: fold after at least the snapshot's own size in writes, which is what would make
+	/// the fold amortize to O(1) per write - but clamped, and above the clamp the amortization no longer holds. That
+	/// is why this is not the only limit; see the byte budget, which is what bounds a large-record partition.
+	/// </summary>
 	private int MergeThreshold()
 	{
+		// One read so the floor and the ceiling always come from the same generation of configuration. Both are
+		// clamped rather than validated up front: they are read live, so a nonsensical value is a misconfiguration to
+		// absorb, not a reason to fail every write.
+		DataStoreSettings settings = _settings.CurrentValue;
+		int floor = Math.Max(1, settings.PartitionMergeMinEntries);
+		int ceiling = Math.Max(floor, settings.PartitionMergeMaxEntries);
 		int n = _snapshot.Count;
-		if (n < _minMergeThreshold)
+		if (n < floor)
 		{
-			return _minMergeThreshold;
+			return floor;
 		}
-		return n > MaxMergeThreshold ? MaxMergeThreshold : n;
+		return n > ceiling ? ceiling : n;
 	}
 
-	/// <summary>Counts the write and, when the cadence is reached, attempts a merge. Returns any byte-accounting correction to fold into the caller's reported delta.</summary>
-	private long MaybeMerge()
+	/// <summary>True once the delta holds more pending payload than the configured budget allows.</summary>
+	private bool DeltaBytesExceeded()
 	{
-		if (Interlocked.Increment(ref _writesSinceMerge) < MergeThreshold())
+		// zero or less disables the byte bound, leaving the entry cadence in sole charge
+		long budget = _settings.CurrentValue.PartitionMergeDeltaBytesBudget;
+		return budget > 0 && Interlocked.Read(ref _deltaBytes) >= budget;
+	}
+
+	/// <summary>
+	/// Counts the write and, when a limit is reached, attempts a merge. Returns any byte-accounting correction to
+	/// fold into the caller's reported delta.
+	///
+	/// Two independent limits can trigger the fold. The entry cadence bounds how many live objects the delta holds;
+	/// the byte budget bounds how much memory it holds, and is what binds for a partition of large records.
+	///
+	/// <paramref name="deferMerge"/> suppresses BOTH, unconditionally. It is tempting to let the byte budget through
+	/// on the grounds that a memory bound cannot wait - but a deferring caller is deferring precisely because it
+	/// holds a lock every other writer needs, and during a rebuild every write defers, so the budget would end up
+	/// being the only thing that ever folds under that lock. On a large-record partition it also binds before the
+	/// entry cadence does, which would make the multi second under-lock stall this deferral exists to remove into
+	/// the common case rather than a corner. The pending set is bounded instead by the caller checking
+	/// <see cref="IsFoldDue"/> and folding through <see cref="MergeIfDue"/> once it has let the lock go.
+	/// </summary>
+	private long MaybeMerge(bool deferMerge)
+	{
+		bool cadenceReached = Interlocked.Increment(ref _writesSinceMerge) >= MergeThreshold();
+		if (deferMerge)
+		{
+			return 0;
+		}
+		if (!cadenceReached && !DeltaBytesExceeded())
 		{
 			return 0;
 		}
 		return TryMerge();
 	}
+
+	/// <summary>
+	/// The fold trigger, shared by the deferring caller's check and by <see cref="MergeIfDue"/> so the two can never
+	/// disagree about what counts as due.
+	/// </summary>
+	private bool FoldDue() => Volatile.Read(ref _writesSinceMerge) >= MergeThreshold() || DeltaBytesExceeded();
+
+	/// <inheritdoc/>
+	public bool IsFoldDue() => FoldDue();
+
+	/// <inheritdoc/>
+	public long MergeIfDue() => FoldDue() ? TryMerge() : 0;
 
 	/// <summary>
 	/// Folds the current delta into a freshly built snapshot. Only one thread merges at a time and it does NOT
@@ -432,14 +573,18 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		}
 		try
 		{
-			if (Volatile.Read(ref _writesSinceMerge) < MergeThreshold())
+			if (!FoldDue())
 			{
 				// a merge already drained the backlog between our threshold check and acquiring the lock
 				return 0;
 			}
 
 			KeyValuePair<DataStorePartitionKey, DeltaEntry>[] folded = _delta.ToArray();
+			// Both limits are cleared BEFORE the build, not after, so a build that throws leaves the store back under
+			// its limits. Clearing only on success would leave the byte budget permanently exceeded and turn one
+			// failed fold into a fold attempt on every subsequent write.
 			Interlocked.Exchange(ref _writesSinceMerge, 0);
+			Interlocked.Exchange(ref _deltaBytes, 0);
 			if (folded.Length == 0)
 			{
 				return 0;
@@ -456,8 +601,11 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				_delta.TryRemove(pair);
 			}
 
-			// Resync the reported byte total to the exact value so per-op best-effort drift cannot accumulate.
-			long exact = merged.TotalPayloadBytes + RemainingDeltaBytes();
+			// Resync both byte totals to their exact values so per-op best-effort drift cannot accumulate.
+			long remainingDeltaBytes = RemainingDeltaBytes();
+			Interlocked.Exchange(ref _deltaBytes, remainingDeltaBytes);
+
+			long exact = merged.TotalPayloadBytes + remainingDeltaBytes;
 			long correction = exact - Interlocked.Read(ref _reportedBytes);
 			Interlocked.Add(ref _reportedBytes, correction);
 			return correction;
@@ -571,8 +719,40 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		{
 			byte[] payload = new byte[GetPayloadLength(index)];
 			ReadPayload(_payloads, _chunkShift, _offsets[index], payload);
-			bool finalized = (_finalized[index >> 6] & (1UL << (index & 63))) != 0;
-			return new DataStorePartitionValue(payload, finalized, new DateTime(_ticks[index], DateTimeKind.Utc));
+			return new DataStorePartitionValue(payload, GetFinalized(index), new DateTime(_ticks[index], DateTimeKind.Utc));
+		}
+
+		public bool GetFinalized(int index) => (_finalized[index >> 6] & (1UL << (index & 63))) != 0;
+
+		public long GetTicks(int index) => _ticks[index];
+
+		/// <summary>
+		/// Compares a record's payload against <paramref name="other"/> without reading it out, so an equality test
+		/// costs no allocation. <see cref="GetValue"/> would copy the record just to throw the copy away.
+		/// </summary>
+		public bool PayloadEquals(int index, ReadOnlySpan<byte> other)
+		{
+			if (GetPayloadLength(index) != other.Length)
+			{
+				return false;
+			}
+
+			long mask = (1L << _chunkShift) - 1;
+			long offset = _offsets[index];
+			int compared = 0;
+			while (compared < other.Length)
+			{
+				byte[] chunk = _payloads[(int)(offset >> _chunkShift)];
+				int within = (int)(offset & mask);
+				int take = Math.Min(other.Length - compared, chunk.Length - within);
+				if (!chunk.AsSpan(within, take).SequenceEqual(other.Slice(compared, take)))
+				{
+					return false;
+				}
+				offset += take;
+				compared += take;
+			}
+			return true;
 		}
 
 		/// <summary>Allocates the chunk array for a payload total; the final chunk is sized to the remainder so a small partition gets exactly one right-sized buffer.</summary>
