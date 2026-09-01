@@ -354,7 +354,9 @@ FAreaNavModifier::FAreaNavModifier(float Radius, float Height, const FTransform&
 		Points[1].Z = HeightScaled;
 		ShapeType = ENavigationShapeType::Cylinder;
 
-		Bounds = FBox::BuildAABB(LocalToWorld.GetLocation(), FVector(RadiusScaled, RadiusScaled, HeightScaled));
+		const FVector CylinderBase = LocalToWorld.GetLocation();
+		const FVector BoundsCenter(CylinderBase.X, CylinderBase.Y, CylinderBase.Z + HeightScaled * 0.5);
+		Bounds = FBox::BuildAABB(BoundsCenter, FVector(RadiusScaled, RadiusScaled, HeightScaled * 0.5));
 	}
 	// Fallback to a box if the cylinder is not vertical
 	else
