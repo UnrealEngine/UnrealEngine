@@ -206,6 +206,20 @@ namespace UE::PixelStreaming2Servers::Utils
 #endif
 	}
 
+	// FURL's default constructor resolves UGameMapsSettings::GetGameDefaultMap() from a UObject CDO, which the launch path cannot touch off the game thread.
+	// The no-init constructor skips that, so every field the endpoints read has to be set explicitly.
+	static FURL MakeEndpointUrl(const TCHAR* InProtocol, const TCHAR* InHost, int32 InPort)
+	{
+		FURL Url(NoInit);
+		Url.Protocol = InProtocol;
+		Url.Host = InHost;
+		Url.Port = InPort;
+		Url.Valid = 1;
+		Url.Map = FString();
+
+		return Url;
+	}
+
 	bool PopulateCirrusEndPoints(FLaunchArgs& InLaunchArgs, TMap<EEndpoint, FURL>& OutEndPoints)
 	{
 		FPixelStreaming2ServersModule& Module = FPixelStreaming2ServersModule::Get();
@@ -239,32 +253,16 @@ namespace UE::PixelStreaming2Servers::Utils
 		// Construct endpoint urls
 
 		// Streamer
-		FURL SignallingStreamerUrl;
-		SignallingStreamerUrl.Protocol = TEXT("ws");
-		SignallingStreamerUrl.Host = TEXT("127.0.0.1");
-		SignallingStreamerUrl.Port = FCString::Atoi(*StreamerPort);
-		SignallingStreamerUrl.Map = FString();
+		FURL SignallingStreamerUrl = MakeEndpointUrl(TEXT("ws"), TEXT("127.0.0.1"), FCString::Atoi(*StreamerPort));
 
 		// Players
-		FURL PlayersUrl;
-		PlayersUrl.Protocol = TEXT("ws");
-		PlayersUrl.Host = TEXT("127.0.0.1");
-		PlayersUrl.Port = FCString::Atoi(*HttpPort);
-		PlayersUrl.Map = FString();
+		FURL PlayersUrl = MakeEndpointUrl(TEXT("ws"), TEXT("127.0.0.1"), FCString::Atoi(*HttpPort));
 
 		// Webserver
-		FURL WebServerUrl;
-		WebServerUrl.Protocol = bServeHttps ? TEXT("https") : TEXT("http");
-		WebServerUrl.Host = TEXT("127.0.0.1");
-		WebServerUrl.Port = FCString::Atoi(*HttpPort);
-		WebServerUrl.Map = FString();
+		FURL WebServerUrl = MakeEndpointUrl(bServeHttps ? TEXT("https") : TEXT("http"), TEXT("127.0.0.1"), FCString::Atoi(*HttpPort));
 
 		// SFU
-		FURL SFUUrl;
-		SFUUrl.Protocol = TEXT("ws");
-		SFUUrl.Host = TEXT("127.0.0.1");
-		SFUUrl.Port = FCString::Atoi(*SFUPort);
-		SFUUrl.Map = FString();
+		FURL SFUUrl = MakeEndpointUrl(TEXT("ws"), TEXT("127.0.0.1"), FCString::Atoi(*SFUPort));
 
 		OutEndPoints.Add(EEndpoint::Signalling_Streamer, SignallingStreamerUrl);
 		OutEndPoints.Add(EEndpoint::Signalling_Players, PlayersUrl);

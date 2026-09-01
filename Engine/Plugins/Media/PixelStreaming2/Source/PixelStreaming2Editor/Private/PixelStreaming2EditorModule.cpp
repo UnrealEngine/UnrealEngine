@@ -141,6 +141,13 @@ namespace UE::EditorPixelStreaming2
 			return;
 		}
 
+		// Released first so its monitor thread is joined and no completion callback can re-enter during teardown.
+		if (DownloadProcess.IsValid())
+		{
+			DownloadProcess->Cancel(true /* InKillTree */);
+			DownloadProcess.Reset();
+		}
+
 		StopStreaming();
 		StopSignalling(true);
 		AllowedClientIPs.Empty();
@@ -338,9 +345,24 @@ namespace UE::EditorPixelStreaming2
 			DownloadProcess = UE::PixelStreaming2Servers::DownloadPixelStreaming2Servers(false /* bSkipIfPresent */);
 			if (DownloadProcess.IsValid())
 			{
-				DownloadProcess->OnCompleted().BindLambda([this](int ExitCode) {
-					StopSignalling(true);
-					StartSignalling();
+				// FMonitoredProcess fires this on its own monitor thread, but launching the server touches UObject CDOs and the tickable registry.
+				// Nothing is captured because the editor may have unloaded this module by the time a slow download finishes.
+				DownloadProcess->OnCompleted().BindLambda([](int32 ExitCode) {
+					if (IsEngineExitRequested())
+					{
+						return;
+					}
+
+					UE::PixelStreaming2::DoOnGameThread([]() {
+						if (IsEngineExitRequested() || !IPixelStreaming2EditorModule::IsAvailable())
+						{
+							return;
+						}
+
+						IPixelStreaming2EditorModule& EditorModule = IPixelStreaming2EditorModule::Get();
+						EditorModule.StopSignalling(true);
+						EditorModule.StartSignalling();
+					});
 				});
 
 				return;
