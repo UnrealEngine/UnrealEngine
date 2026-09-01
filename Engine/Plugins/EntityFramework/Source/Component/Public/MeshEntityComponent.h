@@ -13,7 +13,9 @@
 #include "SceneTypes.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "UpdateConnector.h"
+#include "VerseAssetsDefines.h"
 #include "VerseCollisionEventDispatcher.h"
 #include "VersePredictsTypes.h"
 #include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
@@ -338,6 +340,16 @@ namespace verse {
 
 		// Slot-aligned material cache, runtime only, can contain nullptr's.
 		TArray<TObjectPtr<verse::material>> Materials;
+
+		// Slot materials can get snapshotted once per materials change, so the component registers as a snapshot consumer
+		// (verse::material::RegisterSnapshotConsumer) of each cached wrapper.
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		// The unique wrappers this component is registered with as a snapshot consumer; re-registered on every materials change (see OnMaterialsChanged).
+		TArray<TWeakObjectPtr<verse::material>> SnapshotConsumedMaterials;
+
+		void RegisterAsMaterialSnapshotConsumer();
+		void UnregisterAsMaterialSnapshotConsumer();
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 		UE_API void FindOverlaps(float);
 

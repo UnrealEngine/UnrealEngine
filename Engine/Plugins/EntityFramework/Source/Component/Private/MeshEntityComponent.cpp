@@ -693,6 +693,10 @@ namespace verse {
 
 	void mesh_component::BeginDestroy()
 	{
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		UnregisterAsMaterialSnapshotConsumer();
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
+
 		// Drain the impl's render resources before tearing down the owning component.
 		if (Impl)
 		{
@@ -958,9 +962,39 @@ namespace verse {
 
 	void mesh_component::OnMaterialsChanged()
 	{
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		UnregisterAsMaterialSnapshotConsumer();
+		RegisterAsMaterialSnapshotConsumer();
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
 		OnVisualPropertyChanged();
 		OnMaterialsChangedEvent.Broadcast(*this);
 	}
+
+#if WITH_VERSE_ASSET_PATH_CHECKS
+	void mesh_component::RegisterAsMaterialSnapshotConsumer()
+	{
+		for (const TObjectPtr<material>& Material : Materials)
+		{
+			if (Material && !SnapshotConsumedMaterials.Contains(Material))
+			{
+				Material->RegisterSnapshotConsumer();
+				SnapshotConsumedMaterials.Add(Material);
+			}
+		}
+	}
+
+	void mesh_component::UnregisterAsMaterialSnapshotConsumer()
+	{
+		for (const TWeakObjectPtr<material>& ConsumedMaterial : SnapshotConsumedMaterials)
+		{
+			if (material* Material = ConsumedMaterial.Get())
+			{
+				Material->UnregisterSnapshotConsumer();
+			}
+		}
+		SnapshotConsumedMaterials.Reset();
+	}
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 	void mesh_component::OnRep_Enabled()
 	{

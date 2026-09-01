@@ -247,6 +247,10 @@ void UVerseAssetPtr::SetAssetPath(const FString& InAssetPath)
 {
 	if (!InAssetPath.Equals(AssetPathName.ToString()))
 	{
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		ReportPathChangeUnderSnapshotConsumers(AssetPathName.ToString(), InAssetPath);
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
+
 		SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(InAssetPath));
 
 		AssetPathName = FName(*InAssetPath);
@@ -259,6 +263,23 @@ void UVerseAssetPtr::SetAssetPath(const FString& InAssetPath)
 	UpdateAssetForEditor();
 	PostSetAssetPath();
 }
+
+#if WITH_VERSE_ASSET_PATH_CHECKS
+void UVerseAssetPtr::UnregisterSnapshotConsumer()
+{
+	ensureMsgf(NumSnapshotConsumers > 0, TEXT("'%s' has no registered snapshot consumer to unregister"), *GetPathName());
+	NumSnapshotConsumers = FMath::Max(NumSnapshotConsumers - 1, 0);
+}
+
+void UVerseAssetPtr::ReportPathChangeUnderSnapshotConsumers(const FString& InPreviousAssetPath, const FString& InNewAssetPath) const
+{
+	// A registered consumer's snapshot is not refreshed (see RegisterSnapshotConsumer), so a late path change is a bug in
+	// the assigning code, not a supported flow.
+	// Every occurrence names a different stale consumer, hence ensureAlways rather than the once-per-site ensure.
+	ensureAlwaysMsgf(NumSnapshotConsumers == 0, TEXT("Asset path of '%s' changed from '%s' to '%s' while %d consumer(s) hold a snapshot of the previous resolution"),
+		*GetPathName(), *InPreviousAssetPath, *InNewAssetPath, NumSnapshotConsumers);
+}
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 void UVerseAssetPtr::UpdateAssetForEditor()
 {
@@ -275,6 +296,10 @@ void UVerseAssetPtr::OnRep_AssetPathName()
 {
 	if (!AssetPathName.ToString().Equals(SoftObjectPtr.ToString()))
 	{
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		// The replicated value is already in AssetPathName; the soft pointer still names the previous path.
+		ReportPathChangeUnderSnapshotConsumers(SoftObjectPtr.ToString(), AssetPathName.ToString());
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
 		Object = nullptr;
 	}
 	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(AssetPathName.ToString()));

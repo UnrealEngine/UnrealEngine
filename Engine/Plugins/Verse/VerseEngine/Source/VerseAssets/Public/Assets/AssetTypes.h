@@ -9,6 +9,7 @@
 #include "Net/Iris/ReplicationSystem/NetRootObjectAdapter.h"
 #include "Net/Iris/ReplicationSystem/NetRootObjectFactory.h"
 #include "UObject/SoftObjectPtr.h"
+#include "VerseAssetsDefines.h"
 
 #include "Assets.animation_asset.gen.h"
 #include "Assets.animation_sequence.gen.h"
@@ -91,6 +92,21 @@ public:
 
 	FSimpleMulticastDelegate& GetOnAssetPathNameReplicated() { return OnAssetPathNameReplicated; }
 
+	/**
+	 * Consumers that resolve the asset once and keep that resolution (mesh_component snapshots its slot materials) register while they hold it.
+	 * The asset path is expected to be final by then: the lazy assignments (verse::material::ResolveAssetPathFromMaterialPath, PostLoad)
+	 * all run before the instance reaches a consumer, so a later change is reported rather than propagated.
+	 * The tracking exists only to feed that validation.
+	 * @see ReportPathChangeUnderSnapshotConsumers
+	 */
+#if WITH_VERSE_ASSET_PATH_CHECKS
+	void RegisterSnapshotConsumer()
+	{
+		++NumSnapshotConsumers;
+	}
+	UE_API void UnregisterSnapshotConsumer();
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
+
 protected:
 
 	UE_API virtual UObject* Load();
@@ -99,6 +115,12 @@ protected:
 
 	UFUNCTION()
 	UE_API void OnRep_AssetPathName();
+
+#if WITH_VERSE_ASSET_PATH_CHECKS
+	// Called from both the local and the replicated assignment; the caller supplies both paths, since the replicated one
+	// arrives with AssetPathName already overwritten.
+	UE_API void ReportPathChangeUnderSnapshotConsumers(const FString& InPreviousAssetPath, const FString& InNewAssetPath) const;
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 	// INetRootObjectFactoryExtension
 	UE_API virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const;
@@ -112,6 +134,10 @@ protected:
 	TSoftObjectPtr<UObject> SoftObjectPtr;
 
 	FSimpleMulticastDelegate OnAssetPathNameReplicated;
+
+#if WITH_VERSE_ASSET_PATH_CHECKS
+	int32 NumSnapshotConsumers = 0;
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 	/** Manage autonomous replication of the verse asset when it's replicated as a root object. */
 	UE::Net::FNetRootObjectAdapter NetAdapter;
