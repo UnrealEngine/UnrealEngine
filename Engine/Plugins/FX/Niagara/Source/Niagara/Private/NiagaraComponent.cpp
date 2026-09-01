@@ -4845,10 +4845,35 @@ void UNiagaraComponent::SetForceSolo(bool bInForceSolo)
 	}
 }
 
-bool UNiagaraComponent::RequiresSoloMode() const
+ENiagaraSoloReason UNiagaraComponent::GetSoloReasons() const
 {
+	ENiagaraSoloReason SoloReasons = ENiagaraSoloReason::None;
+	if (bForceSolo)
+	{
+		SoloReasons |= ENiagaraSoloReason::ForceSolo;
+	}
+	if (SimCache != nullptr)
+	{
+		SoloReasons |= ENiagaraSoloReason::SimCache;
+	}
+	if (!FMath::IsNearlyEqual(CustomTimeDilation, 1.0f))
+	{
+		SoloReasons |= ENiagaraSoloReason::CustomTimeDilation;
+	}
+	if (Asset && Asset->HasFixedTickDelta())
+	{
+		SoloReasons |= ENiagaraSoloReason::FixedTickDelta;
+	}
 	//-OPT: If parameter collection overrides are only bound into the particle scripts we can avoid forcing solo mode
-	return bForceSolo || SimCache != nullptr || !FMath::IsNearlyEqual(CustomTimeDilation, 1.0f) || (Asset && Asset->HasFixedTickDelta()) || (ParameterCollectionOverrides.Num() > 0) || bAwaitingActivationDueToNotReady;
+	if (ParameterCollectionOverrides.Num() > 0)
+	{
+		SoloReasons |= ENiagaraSoloReason::ParameterCollectionOverrides;
+	}
+	if (bAwaitingActivationDueToNotReady)
+	{
+		SoloReasons |= ENiagaraSoloReason::AwaitingActivation;
+	}
+	return SoloReasons;
 }
 
 void UNiagaraComponent::UpdateInstanceSoloMode()

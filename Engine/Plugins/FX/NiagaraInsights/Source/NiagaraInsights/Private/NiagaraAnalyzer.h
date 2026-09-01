@@ -29,6 +29,7 @@ private:
 		RouteId_ComponentActivate,
 		RouteId_ComponentDeactivate,
 		RouteId_ComponentComplete,
+		RouteId_SoloModeChanged,
 
 		RouteId_DataChannelPublish,
 		RouteId_DataChannelWrite,

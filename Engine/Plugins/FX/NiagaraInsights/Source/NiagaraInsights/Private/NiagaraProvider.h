@@ -48,10 +48,32 @@ struct FSystemPerformanceFrame_RT
 	FStats AccumulatedStats;
 };
 
+// Mirror of the runtime ENiagaraSoloReason in NiagaraSoloReasonEnum.h
+enum class ENiagaraSoloReason : uint16
+{
+	None							= 0,
+	ForceSolo						= 1 << 0,
+	SimCache						= 1 << 1,
+	CustomTimeDilation				= 1 << 2,
+	FixedTickDelta					= 1 << 3,
+	ParameterCollectionOverrides	= 1 << 4,
+	AwaitingActivation				= 1 << 5,
+};
+ENUM_CLASS_FLAGS(ENiagaraSoloReason)
+
 struct FLifetimeEvent
 {
+	struct FSoloState
+	{
+		ENiagaraSoloReason SoloReasons = ENiagaraSoloReason::None;
+		bool bSolo = false;
+
+		bool IsForced() const { return EnumHasAnyFlags(SoloReasons, ENiagaraSoloReason::ForceSolo); }
+	};
+
 	struct FActivate
 	{
+		FSoloState SoloState;
 		bool bReset = false;
 		bool bIsScalabilityCull = false;
 		bool bAwaitingActivationDueToNotReady = false;
@@ -65,11 +87,15 @@ struct FLifetimeEvent
 	{
 		bool bExternalCompletion = false;
 	};
+	struct FSoloModeChanged
+	{
+		FSoloState SoloState;
+	};
 
 	double Time = 0.0;
 	FString ComponentName;
 	FString SystemName;
-	TVariant<FActivate, FDeactivate, FComplete> Payload;
+	TVariant<FActivate, FDeactivate, FComplete, FSoloModeChanged> Payload;
 };
 
 struct FDataChannelEvent
@@ -132,11 +158,13 @@ public:
 	void EnumeratePerformance_RT(double StartTime, double EndTime, bool bIncludeOverlapping, TFunction<void(const FSystemPerformanceFrame_RT&)> Evaluate) const;
 
 	// Add component activate event
-	void AddComponentActivate(double EventTime, FStringView ComponentName, bool bReset, bool bIsScalabilityCull, bool bAwaitingActivationDueToNotReady);
+	void AddComponentActivate(double EventTime, FStringView ComponentName, bool bReset, bool bIsScalabilityCull, bool bAwaitingActivationDueToNotReady, uint16 SoloReasons, bool bSolo);
 	// Add component deactivate event
 	void AddComponentDeactivate(double EventTime, FStringView ComponentName, bool bImmediate, bool bIsScalabilityCull);
 	// Add component complete event
 	void AddComponentComplete(double EventTime, FStringView ComponentName, bool bExternalCompletion);
+	// Add solo mode changed event, only traced for instances that were running at the time
+	void AddSoloModeChanged(double EventTime, FStringView ComponentName, uint16 SoloReasons, bool bSolo);
 
 	// Enumerate a range of component events
 	void EnumerateComponentEvent(double StartTime, double EndTime, TFunction<void(const FLifetimeEvent&)> Evaluate) const;
@@ -163,3 +191,5 @@ private:
 };
 
 } //namespace UE::NiagaraInsights
+
+FString LexToString(UE::NiagaraInsights::ENiagaraSoloReason Reasons);

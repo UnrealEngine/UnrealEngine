@@ -4,6 +4,8 @@
 
 #include "NiagaraComponent.h"
 #include "NiagaraDataChannelPublishRequest.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraSystemInstanceController.h"
 
 #include "Particles/ParticlePerfStats.h"
 
@@ -70,6 +72,8 @@ namespace NiagaraInsightsPrivate
 		UE_TRACE_EVENT_FIELD(bool,					bReset)
 		UE_TRACE_EVENT_FIELD(bool,					bIsScalabilityCull)
 		UE_TRACE_EVENT_FIELD(bool,					bAwaitingActivationDueToNotReady)
+		UE_TRACE_EVENT_FIELD(uint16,				SoloReasons)
+		UE_TRACE_EVENT_FIELD(bool,					bSolo)
 	UE_TRACE_EVENT_END()
 
 	UE_TRACE_EVENT_BEGIN(NiagaraTrace, ComponentDeactivate, NoSync)
@@ -83,6 +87,13 @@ namespace NiagaraInsightsPrivate
 		UE_TRACE_EVENT_FIELD(uint64,				EventTime)
 		UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ComponentName)
 		UE_TRACE_EVENT_FIELD(bool,					bExternalCompletion)
+	UE_TRACE_EVENT_END()
+
+	UE_TRACE_EVENT_BEGIN(NiagaraTrace, SoloModeChanged, NoSync)
+		UE_TRACE_EVENT_FIELD(uint64,				EventTime)
+		UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ComponentName)
+		UE_TRACE_EVENT_FIELD(uint16,				SoloReasons)
+		UE_TRACE_EVENT_FIELD(bool,					bSolo)
 	UE_TRACE_EVENT_END()
 
 	UE_TRACE_EVENT_BEGIN(NiagaraTrace, DataChannelPublish, NoSync)
@@ -220,12 +231,17 @@ void FNiagaraInsights::NotifyComponentActivate(const UNiagaraComponent* Componen
 		FNameBuilder SystemNameBuilder;
 		NiagaraInsightsPrivate::BuildComponentName(SystemNameBuilder, Component);
 
+		const FNiagaraSystemInstanceControllerConstPtr Controller = Component->GetSystemInstanceController();
+		const bool bSolo = Controller.IsValid() && Controller->IsValid() && Controller->IsSolo();
+
 		UE_TRACE_LOG(NiagaraTrace, ComponentActivate, NiagaraChannel)
 			<< ComponentActivate.EventTime(FPlatformTime::Cycles64())
 			<< ComponentActivate.ComponentName(SystemNameBuilder.ToString())
 			<< ComponentActivate.bReset(bReset)
 			<< ComponentActivate.bIsScalabilityCull(bIsScalabilityCull)
 			<< ComponentActivate.bAwaitingActivationDueToNotReady(bAwaitingActivationDueToNotReady)
+			<< ComponentActivate.SoloReasons(uint16(Component->GetSoloReasons()))
+			<< ComponentActivate.bSolo(bSolo)
 			;
 	}
 }
@@ -261,6 +277,36 @@ void FNiagaraInsights::NotifyComponentComplete(const UNiagaraComponent* Componen
 			<< ComponentComplete.bExternalCompletion(bExternalCompletion)
 			;
 	}
+}
+
+void FNiagaraInsights::NotifySoloModeChanged(const FNiagaraSystemInstance* SystemInstance, bool bSolo)
+{
+	using namespace NiagaraInsightsPrivate;
+	if (!IsChannelActive())
+	{
+		return;
+	}
+
+	if (SystemInstance->IsComplete() || !SystemInstance->GetSystemSimulation().IsValid())
+	{
+		return;
+	}
+
+	const UNiagaraComponent* Component = Cast<UNiagaraComponent>(SystemInstance->GetAttachComponent());
+	if (Component == nullptr)
+	{
+		return;
+	}
+
+	FNameBuilder SystemNameBuilder;
+	NiagaraInsightsPrivate::BuildComponentName(SystemNameBuilder, Component);
+
+	UE_TRACE_LOG(NiagaraTrace, SoloModeChanged, NiagaraChannel)
+		<< SoloModeChanged.EventTime(FPlatformTime::Cycles64())
+		<< SoloModeChanged.ComponentName(SystemNameBuilder.ToString())
+		<< SoloModeChanged.SoloReasons(uint16(Component->GetSoloReasons()))
+		<< SoloModeChanged.bSolo(bSolo)
+		;
 }
 
 void FNiagaraInsights::NotifyDataChannelPublish(const FNiagaraDataChannelPublishRequest& Request, bool bGpuRequest)

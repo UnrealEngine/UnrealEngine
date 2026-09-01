@@ -16,6 +16,7 @@
 #include "NiagaraParameterCollection.h"
 #include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSystemSimulation.h"
+#include "NiagaraTrace.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSettings.h"
@@ -501,6 +502,8 @@ void FNiagaraSystemInstance::SetSolo(bool bInSolo)
 	}
 
 	bSolo = bInSolo;
+
+	FNiagaraInsights::NotifySoloModeChanged(this, bSolo);
 
 	// Execute any pending finalize
 	if (FinalizeRef.IsPending())

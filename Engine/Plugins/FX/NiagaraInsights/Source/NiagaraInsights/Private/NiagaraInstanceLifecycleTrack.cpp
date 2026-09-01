@@ -22,7 +22,7 @@ FNiagaraInstanceLifecycleTrack::FNiagaraInstanceLifecycleTrack(const FNiagaraTim
 	: FGraphTrack(LOCTEXT("NiagaraLifecycle", "Niagara Lifecycle").ToString())
 	, SharedData(InSharedData)
 {
-	constexpr double NumEventTypes = 3.0;
+	constexpr double NumEventTypes = 4.0;
 
 	EnabledOptions = //EGraphOptions::ShowDebugInfo |
 		EGraphOptions::ShowPoints |
@@ -98,6 +98,14 @@ void FNiagaraInstanceLifecycleTrack::InitTooltip(FTooltipDrawState& InOutTooltip
 		EventTime + TimeTolerance,
 		[&InOutTooltip](const FLifetimeEvent& LifetimeEvent)
 		{
+			auto AddSoloStateLines =
+				[&InOutTooltip](const FLifetimeEvent::FSoloState& SoloState)
+				{
+					InOutTooltip.AddNameValueTextLine(TEXT("bSolo"), LexToString(SoloState.bSolo));
+					InOutTooltip.AddNameValueTextLine(TEXT("bForcedSolo"), LexToString(SoloState.IsForced()));
+					InOutTooltip.AddNameValueTextLine(TEXT("SoloReasons"), LexToString(SoloState.SoloReasons));
+				};
+
 			switch (LifetimeEvent.Payload.GetIndex())
 			{
 				case 0:
@@ -109,6 +117,7 @@ void FNiagaraInstanceLifecycleTrack::InitTooltip(FTooltipDrawState& InOutTooltip
 					InOutTooltip.AddNameValueTextLine(TEXT("bReset"), LexToString(Payload.bReset));
 					InOutTooltip.AddNameValueTextLine(TEXT("bIsScalabilityCull"), LexToString(Payload.bIsScalabilityCull));
 					InOutTooltip.AddNameValueTextLine(TEXT("bAwaitingActivationDueToNotReady"), LexToString(Payload.bAwaitingActivationDueToNotReady));
+					AddSoloStateLines(Payload.SoloState);
 					break;
 				}
 
@@ -130,6 +139,16 @@ void FNiagaraInstanceLifecycleTrack::InitTooltip(FTooltipDrawState& InOutTooltip
 					InOutTooltip.AddNameValueTextLine(TEXT("Component"), LifetimeEvent.ComponentName);
 					InOutTooltip.AddNameValueTextLine(TEXT("System"), LifetimeEvent.SystemName);
 					InOutTooltip.AddNameValueTextLine(TEXT("bExternalCompletion"), LexToString(Payload.bExternalCompletion));
+					break;
+				}
+
+				case 3:
+				{
+					const FLifetimeEvent::FSoloModeChanged& Payload = LifetimeEvent.Payload.Get<FLifetimeEvent::FSoloModeChanged>();
+					InOutTooltip.AddNameValueTextLine(TEXT("SoloModeChanged"), TEXT(""));
+					InOutTooltip.AddNameValueTextLine(TEXT("Component"), LifetimeEvent.ComponentName);
+					InOutTooltip.AddNameValueTextLine(TEXT("System"), LifetimeEvent.SystemName);
+					AddSoloStateLines(Payload.SoloState);
 					break;
 				}
 			}

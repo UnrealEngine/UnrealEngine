@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "NiagaraDefines.h"
 #include "NiagaraScalabilityState.h"
+#include "NiagaraSoloReasonEnum.h"
 #include "NiagaraTickBehaviorEnum.h"
 #include "NiagaraUserRedirectionParameterStore.h"
 #include "NiagaraVariant.h"
@@ -313,8 +314,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Is In Forced Solo Mode"))
 	bool GetForceSolo() const { return bForceSolo; }
 
+	// Computes any reasons we might require solo mode for this instance
+	NIAGARA_API ENiagaraSoloReason GetSoloReasons() const;
+
 private:
-	bool RequiresSoloMode() const;
+	bool RequiresSoloMode() const { return GetSoloReasons() != ENiagaraSoloReason::None; }
 	void UpdateInstanceSoloMode();
 	void UpdateSoloTickGroup();
 

@@ -10,6 +10,7 @@
 	#define WITH_NIAGARA_INSIGHTS (UE_TRACE_ENABLED && !IS_PROGRAM && !UE_BUILD_SHIPPING)
 #endif
 
+class FNiagaraSystemInstance;
 class UNiagaraComponent;
 struct FNiagaraDataChannelPublishRequest;
 
@@ -24,6 +25,7 @@ namespace FNiagaraInsights
 	void NotifyComponentActivate(const UNiagaraComponent* Component, bool bReset, bool bIsScalabilityCull, bool bAwaitingActivationDueToNotReady);
 	void NotifyComponentDeactivate(const UNiagaraComponent* Component, bool bImmediate, bool bIsScalabilityCull);
 	void NotifyComponentComplete(const UNiagaraComponent* Component, bool bExternalCompletion);
+	void NotifySoloModeChanged(const FNiagaraSystemInstance* SystemInstance, bool bSolo);
 
 	void NotifyDataChannelPublish(const FNiagaraDataChannelPublishRequest& Request, bool bGpuRequest);
 	void NotifyDataChannelWrite(const UObject* DataChannel, const TCHAR* SourceName, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU);
@@ -37,6 +39,7 @@ namespace FNiagaraInsights
 	inline void NotifyComponentActivate(const UNiagaraComponent* Component, bool bReset, bool bIsScalabilityCull, bool bAwaitingActivationDueToNotReady) {}
 	inline void NotifyComponentDeactivate(const UNiagaraComponent* Component, bool bImmediate, bool bIsScalabilityCull) {}
 	inline void NotifyComponentComplete(const UNiagaraComponent* Component, bool bExternalCompletion) {}
+	inline void NotifySoloModeChanged(const FNiagaraSystemInstance* SystemInstance, bool bSolo) {}
 
 	inline void NotifyDataChannelPublish(const FNiagaraDataChannelPublishRequest& Request, bool bGpuRequest) {}
 	inline void NotifyDataChannelWrite(const UObject* DataChannel, const TCHAR* SourceName, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU) {}

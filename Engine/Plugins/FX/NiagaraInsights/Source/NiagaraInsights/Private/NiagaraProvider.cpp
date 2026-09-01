@@ -180,14 +180,14 @@ void FNiagaraProvider::EnumeratePerformance_RT(double StartTime, double EndTime,
 	}
 }
 
-void FNiagaraProvider::AddComponentActivate(double EventTime, FStringView ComponentName, bool bReset, bool bIsScalabilityCull, bool bAwaitingActivationDueToNotReady)
+void FNiagaraProvider::AddComponentActivate(double EventTime, FStringView ComponentName, bool bReset, bool bIsScalabilityCull, bool bAwaitingActivationDueToNotReady, uint16 SoloReasons, bool bSolo)
 {
 	TraceServices::FProviderEditScopeLock WriteLock(*this);
 
 	FLifetimeEvent& Event = LifetimeEvents.AddDefaulted_GetRef();
 	Event.Time = EventTime;
 	Private::ParseComponentName(Event, ComponentName);
-	Event.Payload.Emplace<FLifetimeEvent::FActivate>(bReset, bIsScalabilityCull, bAwaitingActivationDueToNotReady);
+	Event.Payload.Emplace<FLifetimeEvent::FActivate>(FLifetimeEvent::FSoloState{ENiagaraSoloReason(SoloReasons), bSolo}, bReset, bIsScalabilityCull, bAwaitingActivationDueToNotReady);
 }
 
 void FNiagaraProvider::AddComponentDeactivate(double EventTime, FStringView ComponentName, bool bImmediate, bool bIsScalabilityCull)
@@ -208,6 +208,16 @@ void FNiagaraProvider::AddComponentComplete(double EventTime, FStringView Compon
 	Event.Time = EventTime;
 	Private::ParseComponentName(Event, ComponentName);
 	Event.Payload.Emplace<FLifetimeEvent::FComplete>(bExternalCompletion);
+}
+
+void FNiagaraProvider::AddSoloModeChanged(double EventTime, FStringView ComponentName, uint16 SoloReasons, bool bSolo)
+{
+	TraceServices::FProviderEditScopeLock WriteLock(*this);
+
+	FLifetimeEvent& Event = LifetimeEvents.AddDefaulted_GetRef();
+	Event.Time = EventTime;
+	Private::ParseComponentName(Event, ComponentName);
+	Event.Payload.Emplace<FLifetimeEvent::FSoloModeChanged>(FLifetimeEvent::FSoloState{ENiagaraSoloReason(SoloReasons), bSolo});
 }
 
 void FNiagaraProvider::EnumerateComponentEvent(double StartTime, double EndTime, TFunction<void(const FLifetimeEvent&)> Evaluate) const
@@ -263,3 +273,50 @@ void FNiagaraProvider::EnumerateDataChannelEvent(double StartTime, double EndTim
 }
 
 } //namespace UE::NiagaraInsights
+
+FString LexToString(UE::NiagaraInsights::ENiagaraSoloReason Reasons)
+{
+	using namespace UE::NiagaraInsights;
+
+	if (Reasons == ENiagaraSoloReason::None)
+	{
+		return TEXT("None");
+	}
+
+	static const TPair<ENiagaraSoloReason, const TCHAR*> ReasonNames[] =
+	{
+		{ ENiagaraSoloReason::ForceSolo,					TEXT("ForceSolo") },
+		{ ENiagaraSoloReason::SimCache,						TEXT("SimCache") },
+		{ ENiagaraSoloReason::CustomTimeDilation,			TEXT("CustomTimeDilation") },
+		{ ENiagaraSoloReason::FixedTickDelta,				TEXT("FixedTickDelta") },
+		{ ENiagaraSoloReason::ParameterCollectionOverrides,	TEXT("ParameterCollectionOverrides") },
+		{ ENiagaraSoloReason::AwaitingActivation,			TEXT("AwaitingActivation") },
+	};
+
+	ENiagaraSoloReason UnknownReasons = Reasons;
+
+	TStringBuilder<256> StringBuilder;
+	for (const TPair<ENiagaraSoloReason, const TCHAR*>& ReasonName : ReasonNames)
+	{
+		if (EnumHasAnyFlags(Reasons, ReasonName.Key))
+		{
+			if (StringBuilder.Len() > 0)
+			{
+				StringBuilder.Append(TEXT("|"));
+			}
+			StringBuilder.Append(ReasonName.Value);
+			EnumRemoveFlags(UnknownReasons, ReasonName.Key);
+		}
+	}
+
+	// A trace can be replayed by an older build than the one that wrote it, so surface bits this table predates.
+	if (UnknownReasons != ENiagaraSoloReason::None)
+	{
+		if (StringBuilder.Len() > 0)
+		{
+			StringBuilder.Append(TEXT("|"));
+		}
+		StringBuilder.Appendf(TEXT("Unknown(0x%04x)"), uint16(UnknownReasons));
+	}
+	return StringBuilder.ToString();
+}

@@ -33,6 +33,7 @@ void FNiagaraAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ComponentActivate,	"NiagaraTrace", "ComponentActivate");
 	Builder.RouteEvent(RouteId_ComponentDeactivate,	"NiagaraTrace", "ComponentDeactivate");
 	Builder.RouteEvent(RouteId_ComponentComplete,	"NiagaraTrace", "ComponentComplete");
+	Builder.RouteEvent(RouteId_SoloModeChanged,		"NiagaraTrace", "SoloModeChanged");
 
 	Builder.RouteEvent(RouteId_DataChannelPublish, "NiagaraTrace", "DataChannelPublish");
 	Builder.RouteEvent(RouteId_DataChannelWrite, "NiagaraTrace", "DataChannelWrite");
@@ -86,7 +87,20 @@ bool FNiagaraAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventConte
 				GetEventString(EventData, "ComponentName"),
 				EventData.GetValue<bool>("bReset"),
 				EventData.GetValue<bool>("bIsScalabilityCull"),
-				EventData.GetValue<bool>("bAwaitingActivationDueToNotReady")
+				EventData.GetValue<bool>("bAwaitingActivationDueToNotReady"),
+				EventData.GetValue<uint16>("SoloReasons"),
+				EventData.GetValue<bool>("bSolo")
+			);
+			break;
+		}
+
+		case RouteId_SoloModeChanged:
+		{
+			Provider.AddSoloModeChanged(
+				EventTime,
+				GetEventString(EventData, "ComponentName"),
+				EventData.GetValue<uint16>("SoloReasons"),
+				EventData.GetValue<bool>("bSolo")
 			);
 			break;
 		}

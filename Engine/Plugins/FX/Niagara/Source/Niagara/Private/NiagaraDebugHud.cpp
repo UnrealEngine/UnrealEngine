@@ -3040,12 +3040,8 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 
 					if (SystemInstanceController->IsSolo())
 					{
-						StringBuilder.Append(TEXT("Solo(true)"));
-						if ( NiagaraComponent->GetForceSolo() )
-						{
-							StringBuilder.Append(TEXT(" ForceSolo"));
-						}
-						
+						StringBuilder.Appendf(TEXT("Solo(true) Reasons(%s)"), *LexToString(NiagaraComponent->GetSoloReasons()));
+
 						switch (NiagaraComponent->GetAgeUpdateMode())
 						{
 							case ENiagaraAgeUpdateMode::DesiredAge:
