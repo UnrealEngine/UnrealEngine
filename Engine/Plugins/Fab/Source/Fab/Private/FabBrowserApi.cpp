@@ -10,6 +10,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Interfaces/IPluginManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Internationalization/Culture.h"
 #include "Misc/EngineVersion.h"
 #include "Workflows/GenericImportWorkflow.h"
 #include "Workflows/PackImportWorkflow.h"
@@ -426,6 +427,9 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 	SupportedFeatures.banners = true;
 
 	ApiVersion.supportedfeatures = SupportedFeatures;
+
+	ApiVersion.selectedlocale = FInternationalization::Get().GetCurrentLanguage()->GetTwoLetterISOLanguageName();
+	ApiVersion.selectedlocalename = FInternationalization::Get().GetCurrentLanguage()->GetName();
 
 	return ApiVersion;
 }

@@ -139,6 +139,7 @@ private:
 	UInterchangeTextureFactoryNode* FindTextureFactoryNodeByName(const FString& DisplayName) const;
 	UInterchangeStaticMeshFactoryNode* FindStaticMeshFactoryNodeByName(const FString& DisplayName) const;
 	UInterchangeMaterialInstanceFactoryNode* FindMaterialInstanceFactoryNodeByName(const FString& DisplayName) const;
+	const UInterchangeSceneNode* FindSceneNodeInstancingMesh(const UInterchangeStaticMeshFactoryNode* MeshFactoryNode) const;
 
 	const TSharedPtr<FJsonObject>* GetMaterialAtIndex(uint32 Index) const;
 
@@ -156,6 +157,7 @@ private:
 	void SetupTextureParams(UInterchangeTextureFactoryNode* TextureFactoryNode, const TSharedPtr<FJsonObject>& TextureParams);
 	void SetupStaticMesh(UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode);
 	void SetupStaticMeshParams(const UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode, const TSharedPtr<FJsonObject>& MeshParams);
+	void SetupStaticMeshLodScreenSizes(UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode) const;
 	void SetupMaterial(UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode);
 	void SetupMaterialParams(UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode, const TSharedPtr<FJsonObject>& MaterialParams);
 
@@ -172,22 +174,6 @@ private:
 			}
 		);
 		return Nodes;
-	}
-
-	template <class NodeType>
-	NodeType* FindNodeOfTypeByName(const FString& DisplayName)
-	{
-		NodeType* FoundNode = nullptr;
-		BaseNodeContainer->IterateNodesOfType<NodeType>(
-			[&](const FString& Uid, NodeType* Node)
-			{
-				if (FoundNode)
-					return;
-				if (Node->GetDisplayLabel() == DisplayName)
-					FoundNode = Node;
-			}
-		);
-		return FoundNode;
 	}
 
 private:
