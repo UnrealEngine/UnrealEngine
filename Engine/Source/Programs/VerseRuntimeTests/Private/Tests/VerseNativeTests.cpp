@@ -508,6 +508,7 @@ void FExecutionResultTestFixture::Define()
 			FNativeLoadTester LoadTester;
 			LoadTester.Store(StaticStruct<FVNativeStructWithExtraProperties>());
 			LoadTester.Store(StaticClass<UVScriptUnitTestLib>());
+			LoadTester.Store(StaticEnum<ESolarisTestEnum>());
 			LoadTester.Load();
 		}
 		else

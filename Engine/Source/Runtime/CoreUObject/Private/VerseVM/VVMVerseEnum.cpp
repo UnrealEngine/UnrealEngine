@@ -21,6 +21,11 @@ UVerseEnum::UVerseEnum(const FObjectInitializer& ObjectInitialzer)
 
 void UVerseEnum::Serialize(FArchive& Ar)
 {
+	if (Ar.IsLoading() && IsUHTNative())
+	{
+		RemoveNamesFromPrimaryList();
+		Names.Empty();
+	}
 	Super::Serialize(Ar);
 
 #if WITH_VERSE_BPVM
