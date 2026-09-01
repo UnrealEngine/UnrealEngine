@@ -148,6 +148,11 @@ public class ScyllaSettings : IValidatableObject
 	/// </summary>
 	public bool UseConsistentContentIdResolve { get; set; } = false;
 
+	/// <summary>
+	/// Number of timed out requests on a connection that results in the connection to scylla being considered unstable, set to -1 for the default value in scylla
+	/// </summary>
+	public int DefunctReadTimeoutThreshold { get; set; } = -1;
+
 	public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 	{
 		List<ValidationResult> results = new List<ValidationResult>();

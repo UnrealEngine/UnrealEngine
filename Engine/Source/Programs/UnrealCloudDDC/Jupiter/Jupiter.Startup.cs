@@ -480,6 +480,12 @@ namespace Jupiter
 			{
 				clusterBuilder.SocketOptions.SetReadTimeoutMillis(settings.ReadTimeout);
 			}
+
+			if (settings.DefunctReadTimeoutThreshold != -1)
+			{
+				clusterBuilder.SocketOptions.SetDefunctReadTimeoutThreshold(settings.DefunctReadTimeoutThreshold);
+			}
+
 			if (settings.UseAzureCosmosDB || settings.UseAWSKeyspace)
 			{
 				CassandraConnectionStringBuilder connectionStringBuilder = new CassandraConnectionStringBuilder(connectionString);
