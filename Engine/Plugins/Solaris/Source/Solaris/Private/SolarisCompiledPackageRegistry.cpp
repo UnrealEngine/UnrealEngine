@@ -53,10 +53,7 @@ void FCompiledPackageRegistry::Register(FName VersePackageName, FCompiledPackage
 
 	if (UVerseDigest* NewDigest = Cast<UVerseDigest>(GeneratedType))
 	{
-		if (NewDigest->ManifestCode.Num() > 0)
-		{
-			AssetsPackages.FindOrAdd(VersePackageName).SetFromDigest(NewDigest);
-		}
+		AssetsPackages.FindOrAdd(VersePackageName).SetFromDigest(NewDigest);
 	}
 }
 
@@ -866,20 +863,17 @@ const uLang::CUTF8String* FCompiledPackageRegistry::GetManifest(FName VersePacka
 {
 	if (FAssetsPackage* CompiledPackage = FindAssetsPackage(VersePackageName))
 	{
-		if (!CompiledPackage->Manifest.IsEmpty())
+		if (Dependencies)
 		{
-			if (Dependencies)
-			{
-				*Dependencies = CompiledPackage->DependencyPackages;
-			}
-
-			if (ClassImports)
-			{
-				*ClassImports = CompiledPackage->ClassImports;
-			}
-
-			return &CompiledPackage->Manifest;
+			*Dependencies = CompiledPackage->DependencyPackages;
 		}
+
+		if (ClassImports)
+		{
+			*ClassImports = CompiledPackage->ClassImports;
+		}
+
+		return &CompiledPackage->Manifest;
 	}
 
 	return nullptr;
