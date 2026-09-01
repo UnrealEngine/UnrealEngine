@@ -133,8 +133,6 @@ enum class EDelayAcquireImageType
 
 extern EDelayAcquireImageType GVulkanDelayAcquireImage;
 
-extern int32 GVulkanUseBufferBinning;
-
 namespace VulkanRHI
 {
 	enum EVulkanAllocationType : uint8 {
@@ -546,7 +544,7 @@ namespace VulkanRHI
 	public:
 		FVulkanSubresourceAllocator(EVulkanAllocationType InType, FMemoryManager* InOwner, uint8 InSubResourceAllocatorFlags, FDeviceMemoryAllocation* InDeviceMemoryAllocation,
 			uint32 InMemoryTypeIndex, VkMemoryPropertyFlags InMemoryPropertyFlags,
-			uint32 InAlignment, VkBuffer InBuffer, uint32 InBufferSize, uint32 InBufferId, VkBufferUsageFlags InBufferUsageFlags, int32 InPoolSizeIndex);
+			uint32 InAlignment, VkBuffer InBuffer, uint32 InBufferSize, uint32 InBufferId, VkBufferUsageFlags InBufferUsageFlags);
 
 
 		FVulkanSubresourceAllocator(EVulkanAllocationType InType, FMemoryManager* InOwner, uint8 InSubResourceAllocatorFlags, FDeviceMemoryAllocation* InDeviceMemoryAllocation,
@@ -629,7 +627,6 @@ namespace VulkanRHI
 		VkBufferUsageFlags BufferUsageFlags;
 		VkBuffer Buffer;
 		uint32 BufferId;
-		int32 PoolSizeIndex;
 		uint32 AllocatorIndex;
 		uint8 SubresourceAllocatorFlags;
 		uint8 BucketId;
@@ -867,69 +864,9 @@ namespace VulkanRHI
 			UniformBufferAllocationSize = 2 * 1024 * 1024,
 		};
 
-
-		// pool sizes that we support
-		enum class EPoolSizes : uint8
-		{
-// 			E32,
-// 			E64,
-			E128,
-			E256,
-			E512,
-			E1k,
-			E2k,
-			E8k,
-			E16k,
-			SizesCount,
-		};
-
-		constexpr static uint32 PoolSizes[(int32)EPoolSizes::SizesCount] =
-		{
-// 			32,
-// 			64,
-			128,
-			256,
-			512,
-			1024,
-			2048,
-			8192,
-// 			16 * 1024,
-		};
-
-		constexpr static uint32 BufferSizes[(int32)EPoolSizes::SizesCount + 1] =
-		{
-// 			64 * 1024,
-// 			64 * 1024,
-			128 * 1024,
-			128 * 1024,
-			256 * 1024,
-			256 * 1024,
-			512 * 1024,
-			512 * 1024,
-			1024 * 1024,
-			1 * 1024 * 1024,
-		};
-
-		EPoolSizes GetPoolTypeForAlloc(uint32 Size, uint32 Alignment)
-		{
-			EPoolSizes PoolSize = EPoolSizes::SizesCount;
-			if (GVulkanUseBufferBinning != 0)
-			{
-				for (int32 i = 0; i < (int32)EPoolSizes::SizesCount; ++i)
-				{
-					if (PoolSizes[i] >= Size)
-					{
-						PoolSize = (EPoolSizes)i;
-						break;
-					}
-				}
-			}
-			return PoolSize;
-		}
-
 		FCriticalSection UsedFreeBufferAllocationsLock;
-		TArray<FVulkanSubresourceAllocator*> UsedBufferAllocations[(int32)EPoolSizes::SizesCount + 1];
-		TArray<FVulkanSubresourceAllocator*> FreeBufferAllocations[(int32)EPoolSizes::SizesCount + 1];
+		TArray<FVulkanSubresourceAllocator*> UsedBufferAllocations;
+		TArray<FVulkanSubresourceAllocator*> FreeBufferAllocations;
 
 		FRWLock AllBufferAllocationsLock;  // protects against resizing of array (RenderThread<->RHIThread)
 		TArray<FVulkanSubresourceAllocator*> AllBufferAllocations;
