@@ -303,6 +303,11 @@ EViewDependentCacheFlags FKeyRenderer::UpdateViewIndependentData() const
 	return CacheFlags;
 }
 
+bool IKeyRendererInterface::IsOutlinerItemFilteredOut(const TViewModelPtr<IOutlinerExtension>& InOutlinerItem) const
+{
+	return InOutlinerItem->IsFilteredOut();
+}
+
 void FKeyRenderer::CacheKeyExtensions(const FKeyBatchParameters& Params) const
 {
 	KeyDrawInfo.Empty();
@@ -339,11 +344,20 @@ void FKeyRenderer::CacheKeyExtensions(const FKeyBatchParameters& Params) const
 		{
 			FViewModelPtr CurrentViewModel = *ChildIt;
 
-			TViewModelPtr<FLinkedOutlinerExtension> OutlinerExtension = CurrentViewModel.ImplicitCast();
-			if (OutlinerExtension && OutlinerExtension->GetLinkedOutlinerItem() && OutlinerExtension->GetLinkedOutlinerItem()->IsFilteredOut())
+			if (const TViewModelPtr<FLinkedOutlinerExtension> OutlinerExtension = CurrentViewModel.ImplicitCast())
 			{
-				ChildIt.IgnoreCurrentChildren();
-				continue;
+				const TViewModelPtr<IOutlinerExtension> LinkedOutlinerItem = OutlinerExtension->GetLinkedOutlinerItem();
+				if (LinkedOutlinerItem.IsValid())
+				{
+					const bool bFilteredOut = Params.ClientInterface
+						? Params.ClientInterface->IsOutlinerItemFilteredOut(LinkedOutlinerItem)
+						: LinkedOutlinerItem->IsFilteredOut();
+					if (bFilteredOut)
+					{
+						ChildIt.IgnoreCurrentChildren();
+						continue;
+					}
+				}
 			}
 
 			if (const TViewModelPtr<IKeyExtension> KeyExtension = CurrentViewModel.ImplicitCast())

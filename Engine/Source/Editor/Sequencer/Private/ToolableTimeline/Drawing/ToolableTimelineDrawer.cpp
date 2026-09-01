@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolableTimelineDrawer.h"
+#include "Filters/ISequencerTrackFilters.h"
 #include "Fonts/FontMeasure.h"
 #include "MVVM/Extensions/IClockExtension.h"
 #include "MVVM/SharedViewModelData.h"
@@ -585,7 +586,8 @@ int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 	Params.bCollapseChildren = true;
 	Params.bUpdateViewIndependentData = false;
 
-	FToolableTimelineKeyRenderer DefaultKeyRendererInterface(MouseDrawInput.Timeline->GetKeySelection());
+	FToolableTimelineKeyRenderer DefaultKeyRendererInterface(MouseDrawInput.Timeline->GetKeySelection()
+		, Sequencer->GetFilterInterface()->GetFilterDataForKeying());
 	Params.ClientInterface = &DefaultKeyRendererInterface;
 
 	const double TickSize = TimeSliderController->GetMajorTickDrawSize();
