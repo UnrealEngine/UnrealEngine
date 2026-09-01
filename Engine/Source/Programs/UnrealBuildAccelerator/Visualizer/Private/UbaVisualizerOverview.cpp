@@ -277,6 +277,13 @@ namespace uba
 		int y = primaryHeight + 4;
 		if (m_config.showStatus)
 		{
+			// Columns 6-9 are the common label/value stop used by Horde,
+			// SharedMemory and similar compact rows. Normalize them to one fixed
+			// position: deriving it from currently visible labels makes live text
+			// jump whenever a longer row appears or disappears. Wider diagnostic
+			// table columns retain their recorded positions.
+			const int statusValueX = 5 + 7 * m_defaultFont.height;
+
 			u32 lastRow = ~0u;
 			for (auto& kv : m_traceView.statusMap)
 			{
@@ -292,10 +299,24 @@ namespace uba
 					context.SetTextColor(m_mutedColor);
 					context.Text(5 + m_defaultFont.height, y, TCV("Cache"), nullptr);
 				}
-				int x = 5 + int(u32(kv.first)) * m_defaultFont.height;
+				const u32 column = u32(kv.first);
+				int x = 5 + int(column) * m_defaultFont.height;
+				bool compactValue = column >= 6 && column <= 9;
+				if (compactValue)
+				{
+					auto label = m_traceView.statusMap.find((u64(row) << 32) | 1);
+					compactValue = label != m_traceView.statusMap.end() && !label->second.text.empty() && !m_traceView.IsCacheStatusRow(label->first);
+					if (compactValue) x = statusValueX;
+				}
 				context.SetTextColor(status.type == LogEntryType_Error ? m_textErrorColor : (status.type == LogEntryType_Warning ? m_textWarningColor : m_mutedColor));
 				RECT r{x, y, m_clientWidth - 5, y + m_defaultFont.height + 2};
-				context.Text(x, y, status.text, &r);
+				if (column == 1)
+				{
+					auto valueIt = m_traceView.statusMap.lower_bound((u64(row) << 32) | 6);
+					if (valueIt != m_traceView.statusMap.end() && u32(valueIt->first >> 32) == row && u32(valueIt->first) <= 9 && !valueIt->second.text.empty())
+						r.right = Min(int(r.right), statusValueX - Max(4, m_defaultFont.height / 4));
+				}
+				context.TextInBar(x, r, status.text, &r);
 				if (!status.link.empty())
 				{
 					r.right = Min(int(r.right), x + int(context.GetTextSize(status.text).cx));
@@ -400,6 +421,8 @@ namespace uba
 		StringBuffer<> value;
 		value.Appendf(TC("%s   %u done"), disconnected ? TC("Disconnected") : (index == 0 ? TC("Local") : TC("Connected")), session.processExitedCount);
 		text(value, m_mutedColor);
+		if (session.processErrorCount)
+			text(value.Clear().Appendf(TC("%u %s"), session.processErrorCount, session.processErrorCount == 1 ? TC("error") : TC("errors")), m_textErrorColor);
 		if (!disconnected)
 		{
 			text(value.Clear().Appendf(TC("%u active"), session.processActiveCount), m_textColor);

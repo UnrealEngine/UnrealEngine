@@ -5,6 +5,8 @@
 
 namespace uba
 {
+	static constexpr int PanelStatusTopPadding = 1;
+
 	static float PanelEase(float value)
 	{
 		value = Max(0.0f, Min(value, 1.0f));
@@ -146,7 +148,7 @@ namespace uba
 	{
 		int height = m_defaultFont.height + 16;
 		auto horde = m_traceView.statusMap.find((10ull << 32) | 6);
-		if (horde != m_traceView.statusMap.end() && !horde->second.text.empty()) height += m_defaultFont.height + 3;
+		if (horde != m_traceView.statusMap.end() && !horde->second.text.empty()) height += PanelStatusTopPadding + m_defaultFont.height + 3;
 		return height;
 	}
 
@@ -345,7 +347,7 @@ namespace uba
 		}
 		if (total) context.FillRect({0, primary - 2, int(u64(m_clientWidth) * Min(total, done) / total), primary}, errors ? m_processBrushes[0].error : m_processBrushes[0].success);
 		PaintSummaryButtons(context);
-		int y = primary;
+		int y = primary + PanelStatusTopPadding;
 		m_statusLinks.clear();
 		auto horde = m_traceView.statusMap.find((10ull << 32) | 6);
 		if (horde != m_traceView.statusMap.end() && !horde->second.text.empty())

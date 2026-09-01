@@ -7,14 +7,15 @@
 struct UiContext : VisualizerBackend::PaintContext
 {
 	VisualizerBackend::Font font; COLORREF color = 0;
-	SIZE size{1100, 450}; int measurements = 0; Vector<TString> drawnText;
+	struct Draw { int x, y; TString text; };
+	SIZE size{1100, 450}; int measurements = 0; Vector<TString> drawnText; Vector<Draw> draws;
 	SIZE GetClientSize() override { return size; }
 	void SetPen(PenHandle) override {} void SetBrush(BrushHandle) override {}
 	void SetFont(const VisualizerBackend::Font& f, bool = false) override { font = f; }
 	void SetTextColor(COLORREF c) override { color = c; }
 	COLORREF GetTextColor() override { return color; }
 	VisualizerBackend::Font& GetFont() override { return font; }
-	void Text(int, int, StringView text, const RECT*) override { drawnText.emplace_back(text.data, text.count); }
+	void Text(int x, int y, StringView text, const RECT*) override { drawnText.emplace_back(text.data, text.count); draws.push_back({x, y, TString(text.data, text.count)}); }
 	void FillRect(const RECT&, BrushHandle) override {}
 	void Rectangle(int,int,int,int) override {} void Line(int,int,int,int) override {}
 	void Polyline(u32,const Vector<POINT>&) override {} void PolyPolyline(const POINT*,const u32*,u32) override {}
@@ -182,6 +183,27 @@ int wmain(int argc, wchar_t** argv)
 	Check(v.m_traceView.cacheActivityObserved, "first cache interaction is latched by reader");
 	v.m_traceView.statusMap[(1ull << 32) | 6].text = TC("Hits 0 Misses 0");
 	Check(v.m_traceView.GetCacheStatus(cache.Clear()), "cache remains visible after later zero counters");
+	// Legacy trace columns were sized for fixed-width text. The modern proportional
+	// status block must use a measured shared stop instead of letting values drift.
+	v.m_traceView.statusMap.clear();
+	v.m_traceView.statusMap[(10ull << 32) | 1].text = TC("Horde");
+	v.m_traceView.statusMap[(10ull << 32) | 6].text = TC("Done");
+	v.m_traceView.statusMap[(11ull << 32) | 1].text = TC("SharedMemory");
+	v.m_traceView.statusMap[(11ull << 32) | 7].text = TC("2.6gb/44.2gb (2)");
+	context.draws.clear(); v.PaintSummary(context);
+	int doneX = -1, memoryX = -1, hordeY = -1, memoryY = -1;
+	for (auto& draw : context.draws)
+	{
+		if (draw.text == TC("Done")) { doneX = draw.x; hordeY = draw.y; }
+		if (draw.text == TC("2.6gb/44.2gb (2)")) { memoryX = draw.x; memoryY = draw.y; }
+	}
+	Check(doneX > 0 && doneX == memoryX, "common status values share one stable column with a proportional font");
+	Check(memoryY - hordeY == v.m_defaultFont.height + 2, "status rows retain a stable vertically aligned baseline");
+	v.m_traceView.statusMap.erase((11ull << 32) | 1);
+	v.m_traceView.statusMap.erase((11ull << 32) | 7);
+	context.draws.clear(); v.PaintSummary(context);
+	int doneOnlyX = -1; for (auto& draw : context.draws) if (draw.text == TC("Done")) doneOnlyX = draw.x;
+	Check(doneOnlyX == doneX, "status value column does not move when a longer row disappears");
 	Check(v.Seek(MsToTime(500)), "seek before cache activity");
 	Check(!v.m_traceView.GetCacheStatus(cache.Clear()), "seeking resets cache visibility");
 	// Exercise actual wire events for write-only and lookup-only caches, without a stats row.

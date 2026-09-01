@@ -7,14 +7,17 @@
 struct ErrorContext : VisualizerBackend::PaintContext
 {
 	VisualizerBackend::Font font; SIZE size{1100, 700}; int measurements = 0, lines = 0, fills = 0;
+	COLORREF color = 0;
+	struct DrawnText { TString text; COLORREF color; };
 	struct Fill { RECT rect; BrushHandle brush; };
 	Vector<Fill> painted;
+	Vector<DrawnText> drawnText;
 	SIZE GetClientSize() override { return size; }
 	void SetPen(PenHandle) override {} void SetBrush(BrushHandle) override {}
 	void SetFont(const VisualizerBackend::Font& f, bool = false) override { font = f; }
-	void SetTextColor(COLORREF) override {} COLORREF GetTextColor() override { return 0; }
+	void SetTextColor(COLORREF value) override { color = value; } COLORREF GetTextColor() override { return color; }
 	VisualizerBackend::Font& GetFont() override { return font; }
-	void Text(int, int, StringView, const RECT*) override {}
+	void Text(int, int, StringView text, const RECT*) override { drawnText.push_back({TString(text.data, text.count), color}); }
 	void FillRect(const RECT& rect, BrushHandle brush) override { ++fills; painted.push_back({rect, brush}); }
 	void Rectangle(int,int,int,int) override {} void Line(int,int,int,int) override { ++lines; }
 	void Polyline(u32,const Vector<POINT>&) override {} void PolyPolyline(const POINT*,const u32*,u32) override {}
@@ -106,6 +109,19 @@ int wmain(int argc, wchar_t** argv)
 	exit(2, nullptr, false, 2); // Reconnected wire ID refers to physical helper 1.
 	exit(3, TC("../Engine/Other.cpp:17: error: missing member"), false, 0, true);
 	Check(trace.failedProcesses.size() == 3 && trace.failedProcesses[1].sessionIndex == 1 && trace.GetProcess(trace.failedProcesses[2]).exitCode == 3, "index includes reuse failures and maps reconnected session IDs");
+	Check(trace.sessions[0].processErrorCount == 2 && trace.sessions[1].processErrorCount == 1, "failure counts are cached on their physical sessions, including reuse and reconnect events");
+	context.drawnText.clear();
+	v.PaintSessionHeader(context, trace.sessions[0], 0, v.GetSummaryHeight());
+	bool pluralErrors = false;
+	for (auto& draw : context.drawnText) pluralErrors |= draw.text == TC("2 errors") && draw.color == v.m_textErrorColor;
+	Check(pluralErrors, "session header shows its plural failure count in the error color");
+	v.SyncSessionDisplay(); v.m_sessionDisplay[1].collapseOverride = 1;
+	trace.sessions[1].disconnectTime = 1;
+	context.drawnText.clear();
+	v.PaintSessionHeader(context, trace.sessions[1], 1, v.GetSummaryHeight() + v.m_sessionStepY);
+	bool singleError = false;
+	for (auto& draw : context.drawnText) singleError |= draw.text == TC("1 error") && draw.color == v.m_textErrorColor;
+	Check(v.IsSessionCollapsed(1) && singleError, "collapsed disconnected helper header still shows its singular failure count");
 	Check(!v.AutoShowFirstError() && !v.m_firstErrorObserved, "failed attempts alone do not auto-popup before the scheduler reports an error");
 	trace.progressErrorCount = 3; trace.progressProcessesTotal = 12345; trace.progressProcessesDone = 1000;
 	v.m_tooltipScroll = 80; v.m_processSelected = true;
@@ -293,6 +309,8 @@ int wmain(int argc, wchar_t** argv)
 	{
 		v.m_fileName.Append(argv[1]);
 		Check(v.NewTrace(0, false), "open supplied real trace");
+		u32 sessionErrors = 0; for (auto& session : trace.sessions) sessionErrors += session.processErrorCount;
+		Check(sessionErrors == trace.failedProcesses.size(), "real-trace session counters match the filtered failure index");
 		bool errors = trace.progressErrorCount != 0;
 		Check(v.m_selectionPinned == errors && v.m_errorsSelected == errors, "failed recording auto-opens on load, successful recording does not");
 		v.PaintErrorTooltip(context);
@@ -308,6 +326,6 @@ int wmain(int argc, wchar_t** argv)
 		v.m_config.AutoShowFirstError = false;
 		Check(v.NewTrace(0, false) && !v.m_selectionPinned && !v.m_errorsSelected, "disabled option suppresses popup when loading a failed recording");
 	}
-	puts("PASS: unnumbered/padded/uniform red error blocks, neutral gutters, signed exits, clipped cached backgrounds, diagnostic paths/safety, helper fields, failures/reuse/reconnect, header hit targets, pin/link dispatch, wide wrapping/cache, selection/copy/hover/click-vs-drag, first-error popup/default/disable/dismiss/seek/reload");
+	puts("PASS: per-session error counts on collapsed headers, unnumbered/padded/uniform red error blocks, neutral gutters, signed exits, clipped cached backgrounds, diagnostic paths/safety, helper fields, failures/reuse/reconnect, header hit targets, pin/link dispatch, wide wrapping/cache, selection/copy/hover/click-vs-drag, first-error popup/default/disable/dismiss/seek/reload");
 	return 0;
 }

@@ -803,6 +803,13 @@ entries later. Text, metadata and path links retain at least 4.5:1 contrast on t
 red background. Exit codes in the error card use signed 32-bit decimal values, so
 `4294967295` displays as `-1`; stored trace values are unchanged.
 
+Session headers show `1 error` or `N errors` in the error color immediately after
+their completed-process count. The count uses the same filtered failure criteria as
+the error report, so cancellations, killed/racing work and idle records are not
+misidentified as errors. It remains visible for collapsed and disconnected helpers.
+The reader updates a derived per-session counter while parsing failure events, so
+header painting does not scan process lanes or the global failure list.
+
 Block bounds are cached with the report layout. Painting adds one solid rectangle
 per visible error, clipped to the scrollable body, without additional timers or
 text measurement. Logical clipboard text and source-link hit regions still come

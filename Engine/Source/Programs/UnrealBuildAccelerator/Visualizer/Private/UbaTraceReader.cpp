@@ -816,7 +816,10 @@ namespace uba
 
 			process.exitCode = exitCode;
 			if (exitCode && exitCode != ProcessCancelExitCode && !process.killReason && !process.isIdle && process.type == TraceView::ProcessType_Normal)
+			{
 				out.failedProcesses.push_back(location);
+				++GetSession(out, sessionIndex).processErrorCount;
+			}
 			// Track real exit records only: connection-loss cleanup also assigns the
 			// cancellation code, but is not evidence that the build was cancelled.
 			if (exitCode == ProcessCancelExitCode && !process.isRacing && !process.killReason)
@@ -962,6 +965,7 @@ namespace uba
 				auto location = active;
 				location.sessionIndex = m_sessionIndexToSession[location.sessionIndex];
 				out.failedProcesses.push_back(location);
+				++session.processErrorCount;
 			}
 
 			processes.emplace_back();

@@ -158,6 +158,7 @@ namespace uba
 			u64 memTotal = 0;
 			u32 processActiveCount = 0;
 			u32 processExitedCount = 0;
+			u32 processErrorCount = 0; // Derived from recorded failed processes; not serialized.
 
 			TString proxyName;
 			bool proxyCreated = false;

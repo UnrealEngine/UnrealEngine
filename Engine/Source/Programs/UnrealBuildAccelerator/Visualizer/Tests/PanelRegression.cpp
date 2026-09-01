@@ -10,7 +10,7 @@ struct PanelContext : VisualizerBackend::PaintContext
 	VisualizerBackend::Font font;
 	COLORREF color = 0;
 	float opacity = 1, minimumLabelAlpha = 1;
-	int labels = 0, rectangles = 0, watermarkDraws = 0;
+	int labels = 0, rectangles = 0, watermarkDraws = 0, hordeY = -1;
 	struct AlertDraw { TString text; RECT bar; };
 	Vector<AlertDraw> alerts;
 	Vector<TString> textDraws;
@@ -21,7 +21,7 @@ struct PanelContext : VisualizerBackend::PaintContext
 	void SetTextColor(COLORREF value) override { color = value; }
 	COLORREF GetTextColor() override { return color; }
 	VisualizerBackend::Font& GetFont() override { return font; }
-	void Text(int, int, StringView text, const RECT*) override { textDraws.emplace_back(text.data, text.count); }
+	void Text(int, int y, StringView text, const RECT*) override { textDraws.emplace_back(text.data, text.count); if (text.StartsWith(TCV("Horde"))) hordeY = y; }
 	void TextInBar(int, const RECT& bar, StringView text, const RECT* = nullptr) override
 	{
 		if (text.Equals(TCV("View")) || text.Equals(TCV("?"))) return; // Header, not process labels.
@@ -214,6 +214,11 @@ int wmain()
 		if (panel) alertView.PaintActiveWorkView(backend.context); else alertView.PaintSummary(backend.context);
 		Check(backend.context.alerts.empty(), "completed trace does not display stale scheduling alerts");
 	}
+	alertView.m_config.ActiveWorkView = true; alertView.m_clientWidth = 1100;
+	alertView.m_traceView.statusMap[(10ull << 32) | 6].text = TC("Running. 55 agents");
+	backend.context.hordeY = -1; alertView.PaintActiveWorkView(backend.context);
+	const int primaryHeight = alertView.m_defaultFont.height + 16;
+	Check(backend.context.hordeY == primaryHeight + 1 && alertView.GetPanelHeaderHeight() == primaryHeight + 1 + alertView.m_defaultFont.height + 3, "Active Work leaves exactly one pixel above the Horde row and reserves it in the canvas layout");
 	puts("PASS: independent view/layers; 2000 processes; tied starts; sliding; continuous heights; text fade; settled/disabled/reset states");
 	puts("PASS: inline killing/throttling/recent alerts in both views; stable height; narrow controls/error priority; completed cleanup");
 	return 0;
