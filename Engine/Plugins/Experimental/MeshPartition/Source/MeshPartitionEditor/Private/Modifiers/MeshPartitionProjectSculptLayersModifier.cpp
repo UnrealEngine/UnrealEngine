@@ -202,6 +202,147 @@ namespace MegaMeshProjectSculptLayersModifierLocals
 		ModifyFromProjection(ScaleFactor, NearTID, TriDist.TriangleBaryCoords, ClosestPt);
 	}
 
+	/**
+	* Remove triangles whose vertex weights are all above/below the given threshold, according to InRemoveSide.
+	* @param bInCutAtThreshold If true, triangles are cut at the zero isocontour implied by vertex weights before we remove triangles according to the threshold
+	*/
+	void ApplyWeightThresholdCutToSubmesh(MeshPartition::FMeshView& InMeshView,
+		TConstArrayView<float> InVertexWeights,
+		const float InThreshold,
+		const EWeightThresholdCutSide InRemoveSide,
+		const bool bInCutAtThreshold)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::UProjectMeshLayersModifier::ApplyWeightThresholdCut);
+
+		using namespace Geometry;
+
+		if (InRemoveSide == EWeightThresholdCutSide::None)
+		{
+			return;
+		}
+
+		FDynamicMesh3& Mesh = InMeshView.GetSubmeshMutable();
+		if (!ensure(InVertexWeights.Num() >= Mesh.MaxVertexID()))
+		{
+			return;
+		}
+
+		// Signed distance to the threshold per vertex, positive on the kept side. Values within tolerance snap to zero so on-contour vertices don't produce degenerate splits.
+		constexpr float Tolerance = 1e-4f;
+		const float KeptSideSign = (InRemoveSide == EWeightThresholdCutSide::Above) ? -1.f : 1.f;
+		TArray<float> SignedValues;
+		SignedValues.Init(0.f, Mesh.MaxVertexID());
+		for (const int VertexID : Mesh.VertexIndicesItr())
+		{
+			const float SignedValue = KeptSideSign * (InVertexWeights[VertexID] - InThreshold);
+			SignedValues[VertexID] = (FMath::Abs(SignedValue) <= Tolerance) ? 0.f : SignedValue;
+		}
+
+		if (bInCutAtThreshold)
+		{
+			// Edges shared with the base mesh outside the view are never split, because the base mesh side of the
+			// edge would stay unsplit and crack on writeback. If the view can't identify all of those edges, skip
+			// the cut entirely and fall back to whole-triangle removal.
+			TSet<int32> BoundaryEdges;
+			if (InMeshView.GetSubmeshInternalBoundaryEdges(BoundaryEdges))
+			{
+				TArray<int32> CrossingEdges;
+				for (const int32 EdgeID : Mesh.EdgeIndicesItr())
+				{
+					if (BoundaryEdges.Contains(EdgeID))
+					{
+						continue;
+					}
+					const FIndex2i EdgeVertices = Mesh.GetEdgeV(EdgeID);
+					if (SignedValues[EdgeVertices.A] * SignedValues[EdgeVertices.B] < 0.f)
+					{
+						CrossingEdges.Add(EdgeID);
+					}
+				}
+
+				for (const int32 EdgeID : CrossingEdges)
+				{
+					const FIndex2i EdgeVertices = Mesh.GetEdgeV(EdgeID);
+					const double SignedValueA = SignedValues[EdgeVertices.A];
+					const double SignedValueB = SignedValues[EdgeVertices.B];
+					const double SplitParam = SignedValueA / (SignedValueA - SignedValueB);
+
+					FDynamicMesh3::FEdgeSplitInfo SplitInfo;
+					if (Mesh.SplitEdge(EdgeID, SplitInfo, SplitParam) != EMeshResult::Ok)
+					{
+						continue;
+					}
+
+					if (SignedValues.Num() <= SplitInfo.NewVertex)
+					{
+						SignedValues.SetNumZeroed(SplitInfo.NewVertex + 1);
+					}
+					SignedValues[SplitInfo.NewVertex] = 0.f;
+				}
+			}
+		}
+
+		// Remove triangles that are fully on the removed side (including vertices right at the threshold)
+		TArray<int32> TrianglesToRemove;
+		for (const int32 TriangleID : Mesh.TriangleIndicesItr())
+		{
+			const FIndex3i TriangleVertices = Mesh.GetTriangle(TriangleID);
+			bool bAllAtOrBelow = true;
+			bool bAnyBelow = false;
+			for (int CornerIndex = 0; CornerIndex < 3; ++CornerIndex)
+			{
+				const float SignedValue = SignedValues[TriangleVertices[CornerIndex]];
+				bAllAtOrBelow &= (SignedValue <= 0.f);
+				bAnyBelow |= (SignedValue < 0.f);
+			}
+			if (bAllAtOrBelow && bAnyBelow)
+			{
+				TrianglesToRemove.Add(TriangleID);
+			}
+		}
+
+		for (const int32 TriangleID : TrianglesToRemove)
+		{
+			Mesh.RemoveTriangle(TriangleID);
+		}
+	}
+
+	/** Same as above, but reading the per-vertex weights from the named weight channel of the view's submesh. */
+	void ApplyWeightThresholdCutToSubmesh(MeshPartition::FMeshView& InMeshView,
+		const FName InWeightChannelName,
+		const float InThreshold,
+		const EWeightThresholdCutSide InRemoveSide,
+		const bool bInCutAtThreshold)
+	{
+		using namespace Geometry;
+
+		if (InRemoveSide == EWeightThresholdCutSide::None || InWeightChannelName.IsNone())
+		{
+			return;
+		}
+
+		const FDynamicMesh3& Mesh = InMeshView.GetSubmesh();
+		if (!Mesh.HasAttributes())
+		{
+			return;
+		}
+
+		const FDynamicMeshWeightAttribute* WeightLayer = FindMeshWeightAttributeByName(Mesh, InWeightChannelName);
+		if (WeightLayer == nullptr)
+		{
+			return;
+		}
+
+		TArray<float> VertexWeights;
+		VertexWeights.Init(0.f, Mesh.MaxVertexID());
+		for (const int VertexID : Mesh.VertexIndicesItr())
+		{
+			WeightLayer->GetValue(VertexID, &VertexWeights[VertexID]);
+		}
+
+		ApplyWeightThresholdCutToSubmesh(InMeshView, VertexWeights, InThreshold, InRemoveSide, bInCutAtThreshold);
+	}
+
 	class FBackgroundOp : public MeshPartition::IModifierBackgroundOp
 	{
 	public:
@@ -221,6 +362,32 @@ namespace MegaMeshProjectSculptLayersModifierLocals
 
 		TArray<FSculptLayerModifierWeightAttributeEntry> AttributeWeightChannels;
 
+		// Weight threshold cut settings, applied by a separate op instance
+		EWeightThresholdCutSide ThresholdCutRemoveSide = EWeightThresholdCutSide::None;
+		FName ThresholdCutWeightChannelName;
+		float ThresholdCutThreshold = 0.5f;
+		bool bThresholdCutAtContour = false;
+		bool bThresholdCutInternalChannel = false;
+		// Blend weight and clamp settings of the cut channel's AttributeWeightChannels entry, applied when
+		// sampling an internal channel so its weights match what the deformation instance would have written
+		float ThresholdCutBlendWeight = 1.f;
+		bool bThresholdCutClampRange = false;
+
+		bool IsThresholdCutActive() const
+		{
+			return ThresholdCutRemoveSide != EWeightThresholdCutSide::None && !ThresholdCutWeightChannelName.IsNone();
+		}
+
+		// Instances of the same modifier run in InstanceID order. An internal channel is sampled from the sculpt
+		// layer mesh at the not-yet-deformed vertex positions, so the cut runs before the deformation instance.
+		// A partition mesh channel is written by the deformation instance, so the cut runs after it.
+		int32 GetThresholdCutInstanceID() const
+		{
+			return bThresholdCutInternalChannel ? 0 : 1;
+		}
+
+		void ApplyThresholdCutViaSculptLayerMesh(MeshPartition::FMeshView& MeshView, const FTransform3d& InMegameshTransform) const;
+
 		// FixedDirection settings
 		FTransform ProjectionTransform;
 
@@ -236,7 +403,7 @@ namespace MegaMeshProjectSculptLayersModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("64a3d146-334e-4327-bd40-726af9f0e850"));
+			static FGuid VersionKey(TEXT("4ac9c748-7092-41ba-9a66-db6bdbcf9b93"));
 			return VersionKey;
 		}
 
@@ -897,9 +1064,16 @@ TArray<FBox> UProjectMeshLayersModifier::ComputeBounds() const
 
 	const Geometry::FAxisAlignedBox3d MeshSpatialBounds = MeshInstance->GetBounds();
 
-	// catch empty bounds early, otherwise the very large numbers may cause overflows and NaNs in the projection calculations below
-	if (MeshSpatialBounds.IsEmpty())
+	// catch empty meshes and bounds early, otherwise the very large numbers may cause overflows and NaNs in the projection calculations below
+	if (MeshInstance->GetMesh().TriangleCount() == 0 || MeshSpatialBounds.IsEmpty())
 	{
+		if (IsThresholdCutActive() && !bDisabledByCode)
+		{
+			// With no sculpt geometry there is normally nothing to affect, but an active threshold cut on a partition mesh channel still needs a region
+			const FBox FallbackBounds(Geometry::FAxisAlignedBox3d(GetProjectionEditBounds(), GetProjectionTransform()));
+			return { FallbackBounds };
+		}
+
 		return {};
 	}
 
@@ -982,6 +1156,28 @@ void MegaMeshProjectSculptLayersModifierLocals::FBackgroundOp::GetInstancesInBou
 				}
 			}
 		}
+
+		// The threshold cut runs as a separate instance because it needs submesh write access, which is a different path than the default vertex and weight channel write access
+		if (IsThresholdCutActive())
+		{
+			FInstanceInfo CutInstance;
+			CutInstance.Bounds = OutInstanceInfos.Last().Bounds;
+			CutInstance.InstanceID = GetThresholdCutInstanceID();
+			CutInstance.ReadViewComponents = EMeshViewComponents::DynamicSubmesh;
+			CutInstance.WriteViewComponents = EMeshViewComponents::DynamicSubmesh;
+			if (bThresholdCutInternalChannel)
+			{
+				// The cut takes the first slot; the deformation instance runs after it
+				OutInstanceInfos.Last().InstanceID = 1;
+			}
+			else
+			{
+				// An internal channel lives on the sculpt layer mesh, not the partition mesh, so only a partition mesh channel needs channel access and its scheduling dependency
+				CutInstance.ReadViewComponents |= EMeshViewComponents::VertexAttributeWeight;
+				CutInstance.UsedChannels.Emplace(ThresholdCutWeightChannelName);
+			}
+			OutInstanceInfos.Add(MoveTemp(CutInstance));
+		}
 	}
 }
 
@@ -1009,6 +1205,24 @@ TArray<FSculptLayerModifierWeightAttributeEntry> UProjectMeshLayersModifier::Get
 	return {};
 }
 
+bool UProjectMeshLayersModifier::IsThresholdCutActive() const
+{
+	return ThresholdCutRemoveSide != EWeightThresholdCutSide::None && !ThresholdCutWeightChannelName.IsNone();
+}
+
+const FSculptLayerModifierWeightAttributeEntry* UProjectMeshLayersModifier::FindThresholdCutInternalChannelEntry() const
+{
+	if (ThresholdCutWeightChannelName.IsNone())
+	{
+		return nullptr;
+	}
+	return AttributeWeightChannels.FindByPredicate(
+		[this](const FSculptLayerModifierWeightAttributeEntry& Entry)
+		{
+			return Entry.bInternalChannel && Entry.ChannelName.GetName() == ThresholdCutWeightChannelName.GetName();
+		});
+}
+
 TSharedPtr<const MeshPartition::IModifierBackgroundOp> UProjectMeshLayersModifier::CreateBackgroundOp(const MeshPartition::EBuildType InBuildType) const
 {
 	using namespace MegaMeshProjectSculptLayersModifierLocals;
@@ -1022,8 +1236,8 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> UProjectMeshLayersModifie
 	TArray<FSculptLayerModifierWeightAttributeEntry> WeightChannels = GetActiveWeightChannels();
 
 	const int32 NumLayers = FMath::Min(GetProjectionMeshNumLayers(), ActiveLayerWeights.Num() + 1);
-	
-	if (NumLayers < 2 && WeightChannels.IsEmpty())
+
+	if (NumLayers < 2 && WeightChannels.IsEmpty() && !IsThresholdCutActive())
 	{
 		return nullptr;
 	}
@@ -1032,6 +1246,18 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> UProjectMeshLayersModifie
 	Op->LayerWeights = ActiveLayerWeights;
 
 	Op->AttributeWeightChannels = MoveTemp(WeightChannels);
+
+	Op->ThresholdCutRemoveSide = ThresholdCutRemoveSide;
+	Op->ThresholdCutWeightChannelName = ThresholdCutWeightChannelName;
+	Op->ThresholdCutThreshold = ThresholdCutThreshold;
+	Op->bThresholdCutAtContour = bThresholdCutAtContour;
+	const FSculptLayerModifierWeightAttributeEntry* CutChannelEntry = FindThresholdCutInternalChannelEntry();
+	Op->bThresholdCutInternalChannel = CutChannelEntry != nullptr;
+	if (CutChannelEntry)
+	{
+		Op->ThresholdCutBlendWeight = CutChannelEntry->BlendWeight;
+		Op->bThresholdCutClampRange = CutChannelEntry->bClampRange;
+	}
 
 	// if there aren't at least two sculpt layers on the mesh, and there aren't active attribute weight channels, there's no sculpting to do
 	Op->GlobalBounds = ComputeCombinedBounds();
@@ -1062,8 +1288,10 @@ void UProjectMeshLayersModifier::GatherDependencies(MeshPartition::IDependencyIn
 	const int32 NumLayers = FMath::Min(GetProjectionMeshNumLayers(), LayerWeights.Num() + 1);
 	TArray<FSculptLayerModifierWeightAttributeEntry> ActiveWeightChannels = GetActiveWeightChannels();
 
+	const bool bThresholdCutActive = IsThresholdCutActive();
+
 	// if there aren't at least two sculpt layers on the mesh, and there aren't active attribute weight channels, there's no sculpting to do
-	if (NumLayers < 2 && ActiveWeightChannels.IsEmpty())
+	if (NumLayers < 2 && ActiveWeightChannels.IsEmpty() && !bThresholdCutActive)
 	{
 		return;
 	}
@@ -1102,6 +1330,21 @@ void UProjectMeshLayersModifier::GatherDependencies(MeshPartition::IDependencyIn
 		Dependencies += Entry.bClampRange;
 		Dependencies += Entry.bInternalChannel;
 	}
+
+	Dependencies += ThresholdCutRemoveSide;
+	if (bThresholdCutActive)
+	{
+		Dependencies += ThresholdCutWeightChannelName;
+		Dependencies += ThresholdCutThreshold;
+		Dependencies += bThresholdCutAtContour;
+		const FSculptLayerModifierWeightAttributeEntry* CutChannelEntry = FindThresholdCutInternalChannelEntry();
+		Dependencies += CutChannelEntry != nullptr;
+		if (CutChannelEntry)
+		{
+			Dependencies += CutChannelEntry->BlendWeight;
+			Dependencies += CutChannelEntry->bClampRange;
+		}
+	}
 }
 
 void MegaMeshProjectSculptLayersModifierLocals::FBackgroundOp::ApplyModifications(MeshPartition::FMeshView & InMeshView,
@@ -1111,7 +1354,29 @@ void MegaMeshProjectSculptLayersModifierLocals::FBackgroundOp::ApplyModification
 
 	using namespace Geometry;
 
+	// bThresholdCutInternalChannel can be set while the cut is inactive, so check activity before matching the instance ID
+	if (IsThresholdCutActive() && InInstanceDesc.InstanceID == GetThresholdCutInstanceID())
+	{
+		if (bThresholdCutInternalChannel)
+		{
+			ApplyThresholdCutViaSculptLayerMesh(InMeshView, MegameshTransform);
+		}
+		else
+		{
+			ApplyWeightThresholdCutToSubmesh(InMeshView, ThresholdCutWeightChannelName, ThresholdCutThreshold, ThresholdCutRemoveSide, bThresholdCutAtContour);
+		}
+		return;
+	}
+
 	const FDynamicMesh3& Mesh = MeshInstance->GetMesh();
+
+	// A threshold-cut-only op can exist without sculpt geometry (e.g. cutting a partition mesh channel
+	// with an empty sculpt layer mesh), leaving the deformation instance with nothing to do
+	const FDynamicMeshSculptLayers* SculptLayers = Mesh.HasAttributes() ? Mesh.Attributes()->GetSculptLayers() : nullptr;
+	if (SculptLayers == nullptr)
+	{
+		return;
+	}
 
 	struct FWeightChannelInfo
 	{
@@ -1136,7 +1401,6 @@ void MegaMeshProjectSculptLayersModifierLocals::FBackgroundOp::ApplyModification
 		}
 	}
 
-	const FDynamicMeshSculptLayers* SculptLayers = Mesh.Attributes()->GetSculptLayers();
 	const int32 NumLayers = FMath::Min(LayerWeights.Num(), SculptLayers->NumLayers() - 1);
 
 	auto GetBaryOffset = [SculptLayers, NumLayers, this](const FIndex3i& Tri, const FVector3d& BaryCoords) -> FVector3d
@@ -1270,6 +1534,95 @@ void MegaMeshProjectSculptLayersModifierLocals::FBackgroundOp::ApplyModification
 					});
 			});
 	}
+}
+
+void MegaMeshProjectSculptLayersModifierLocals::FBackgroundOp::ApplyThresholdCutViaSculptLayerMesh(MeshPartition::FMeshView& InMeshView, const FTransform3d& InMegameshTransform) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::UProjectMeshLayersModifier::ApplyThresholdCutViaSculptLayerMesh);
+
+	using namespace Geometry;
+
+	const FDynamicMesh3& SculptLayerMesh = MeshInstance->GetMesh();
+	const FDynamicMeshWeightAttribute* SculptLayerMeshChannel = FindMeshWeightAttributeByName(SculptLayerMesh, ThresholdCutWeightChannelName);
+	if (SculptLayerMeshChannel == nullptr)
+	{
+		return;
+	}
+
+	const FDynamicMesh3& Submesh = InMeshView.GetSubmesh();
+	TArray<float> VertexWeights;
+	VertexWeights.Init(0.f, Submesh.MaxVertexID());
+
+	auto InterpolateSculptLayerMeshWeight = [SculptLayerMeshChannel, &SculptLayerMesh](const int32 HitTID, const FVector3d& BaryCoords) -> float
+	{
+		const FIndex3i Tri = SculptLayerMesh.GetTriangle(HitTID);
+		float Interpolated = 0.f;
+		for (int32 CornerIndex = 0; CornerIndex < 3; ++CornerIndex)
+		{
+			float CornerWeight = 0.f;
+			SculptLayerMeshChannel->GetValue(Tri[CornerIndex], &CornerWeight);
+			Interpolated += CornerWeight * static_cast<float>(BaryCoords[CornerIndex]);
+		}
+		return Interpolated;
+	};
+
+	// Match the weights the deformation instance would have written for this channel: blend weight scales
+	// the sampled weight (the previous value of an internal channel is always zero), then optionally clamp
+	auto ApplyBlendAndClamp = [this](const float InWeight) -> float
+	{
+		const float Blended = InWeight * ThresholdCutBlendWeight;
+		return bThresholdCutClampRange ? FMath::Clamp(Blended, 0.f, 1.f) : Blended;
+	};
+
+	const FDynamicMeshAABBTree3& AABBTree = MeshInstance->GetAABBTree();
+
+	if (ProjectMethod == ESculptLayerProjectMethod::ClosestPoints)
+	{
+		const double MeshSpaceSearchDist = MaxClosestPointDistance / FMath::Max(FMathd::ZeroTolerance, FMath::Abs(MeshToWorld.GetMinimumAxisScale()));
+		ParallelFor(Submesh.MaxVertexID(),
+			[this, &Submesh, &SculptLayerMesh, &AABBTree, &InMegameshTransform, MeshSpaceSearchDist, &InterpolateSculptLayerMeshWeight, &ApplyBlendAndClamp, &VertexWeights]
+			(int32 VertexID) -> void
+			{
+				if (!Submesh.IsVertex(VertexID))
+				{
+					return;
+				}
+				const FVector3d WorldPosition = InMegameshTransform.TransformPosition(Submesh.GetVertex(VertexID));
+				VertexOntoMeshClosestPoint(WorldPosition, SculptLayerMesh, MeshToWorld,
+					MeshSpaceSearchDist, bUseBoundaryFalloff, BoundaryFalloffDistanceFactor, AABBTree,
+					[&InterpolateSculptLayerMeshWeight, &ApplyBlendAndClamp, &VertexWeights, VertexID]
+					(double ScaleFactor, int32 MeshHitTID, const FVector3d& MeshHitBaryCoords, const FVector3d& MeshLocalHitPos)
+					{
+						VertexWeights[VertexID] = ApplyBlendAndClamp(InterpolateSculptLayerMeshWeight(MeshHitTID, MeshHitBaryCoords) * static_cast<float>(ScaleFactor));
+					});
+			});
+	}
+	else // ESculptLayerProjectMethod::FixedDirection
+	{
+		const FAxisAlignedBox3d ProjectionSpaceBounds = MegaMeshProjectSculptLayersModifierLocals::GetProjectionBounds(
+			AABBTree.GetBoundingBox(), ProjectionTransform, MeshToWorld, VerticalExtentUp, VerticalExtentDown);
+		const FVector LocalProjectionDirection = GetMeshLocalProjectionDirection(MeshToWorld, ProjectionTransform);
+
+		ParallelFor(Submesh.MaxVertexID(),
+			[this, &Submesh, &SculptLayerMesh, &AABBTree, &InMegameshTransform, ProjectionSpaceBounds, &LocalProjectionDirection, &InterpolateSculptLayerMeshWeight, &ApplyBlendAndClamp, &VertexWeights]
+			(int32 VertexID) -> void
+			{
+				if (!Submesh.IsVertex(VertexID))
+				{
+					return;
+				}
+				const FVector3d WorldPosition = InMegameshTransform.TransformPosition(Submesh.GetVertex(VertexID));
+				ProjectVertexOntoMesh(WorldPosition, LocalProjectionDirection,
+					SculptLayerMesh, MeshToWorld, AABBTree, ProjectionTransform, ProjectionSpaceBounds,
+					[&InterpolateSculptLayerMeshWeight, &ApplyBlendAndClamp, &VertexWeights, VertexID]
+					(int32 MeshHitTID, const FVector3d& MeshHitBaryCoords, const FVector3d& MeshLocalHitPos)
+					{
+						VertexWeights[VertexID] = ApplyBlendAndClamp(InterpolateSculptLayerMeshWeight(MeshHitTID, MeshHitBaryCoords));
+					});
+			});
+	}
+
+	ApplyWeightThresholdCutToSubmesh(InMeshView, VertexWeights, ThresholdCutThreshold, ThresholdCutRemoveSide, bThresholdCutAtContour);
 }
 
 void UProjectMeshLayersModifier::InitializeModifier()

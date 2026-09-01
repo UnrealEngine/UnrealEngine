@@ -164,6 +164,7 @@ void FMegaMeshEditorUIModule::RegisterPropertyEditorCategories()
 		Section->AddCategory("Weight");
 		Section->AddCategory("WeightAttribute");
 		Section->AddCategory("WeightChannels");
+		Section->AddCategory("WeightThresholdCut");
 	}
 
 	// MeshPartitionDefinition Sections

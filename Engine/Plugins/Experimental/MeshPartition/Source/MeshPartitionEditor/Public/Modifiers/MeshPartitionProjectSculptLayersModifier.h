@@ -40,6 +40,17 @@ enum class ESculptLayerSetWeightChannelMethod : uint8
 	Add
 };
 
+UENUM()
+enum class EWeightThresholdCutSide : uint8
+{
+	/** Threshold cut disabled. */
+	None,
+	/** Remove geometry where the weight is above the threshold. Painted areas are removed. */
+	Above,
+	/** Remove geometry where the weight is below the threshold. Painted areas are kept. */
+	Below
+};
+
 USTRUCT()
 struct FSculptLayerModifierWeightAttributeEntry
 {
@@ -228,6 +239,12 @@ private:
 	// Helper to get the 'active' weight channels that will actually be used by the modifier (e.g., w/ disabled channels filtered out)
 	UE_API TArray<FSculptLayerModifierWeightAttributeEntry> GetActiveWeightChannels() const;
 
+	// Whether the threshold cut has a remove side set and a channel selected
+	UE_API bool IsThresholdCutActive() const;
+
+	// Find the internal AttributeWeightChannels entry backing the threshold cut channel, or null if the cut channel is not internal
+	UE_API const FSculptLayerModifierWeightAttributeEntry* FindThresholdCutInternalChannelEntry() const;
+
 	// Whether to transform sculpted vertices directly to corresponding positions of the reference sculpt mesh. Otherwise, only the offsets will be transferred.
 	// Note: Absolute positioning can be blended away by using Attribute Weight Channels with 'Scale Sculpt Layers' enabled
 	UPROPERTY(EditAnywhere, Category = MeshLayers)
@@ -236,6 +253,23 @@ private:
 	// Optionally specify attribute weight channels to be transferred
 	UPROPERTY(EditAnywhere, Category = AttributeWeights, Meta = (ShowOnlyInnerProperties))
 	TArray<FSculptLayerModifierWeightAttributeEntry> AttributeWeightChannels;
+
+	// Remove triangles on this side of the cut threshold, based on the cut weight channel
+	UPROPERTY(EditAnywhere, Category = WeightThresholdCut, meta = (DisplayName = "Remove Side"))
+	EWeightThresholdCutSide ThresholdCutRemoveSide = EWeightThresholdCutSide::None;
+
+	// Attribute weight channel to test against the cut threshold.
+	// Channels marked Internal Channel (local to this modifier) are valid, as are weights read from the partition mesh
+	UPROPERTY(EditAnywhere, Category = WeightThresholdCut, meta = (DisplayName = "Weight Channel", GetOptions = "GetMegaMeshDefinitionChannels", NoResetToDefault, EditCondition = "ThresholdCutRemoveSide != EWeightThresholdCutSide::None"))
+	MeshPartition::FChannelName ThresholdCutWeightChannelName;
+
+	// Weight threshold for the cut. If "Cut at Threshold" is false, whole triangles are removed only when all three vertex weights are on the removed side
+	UPROPERTY(EditAnywhere, Category = WeightThresholdCut, meta = (DisplayName = "Threshold", UIMin = "0", UIMax = "1", EditCondition = "ThresholdCutRemoveSide != EWeightThresholdCutSide::None"))
+	float ThresholdCutThreshold = 0.5f;
+
+	// Cut triangles along the contour where the interpolated weight equals the threshold, instead of only removing triangles entirely on the removed side
+	UPROPERTY(EditAnywhere, Category = WeightThresholdCut, meta = (DisplayName = "Cut at Threshold", EditCondition = "ThresholdCutRemoveSide != EWeightThresholdCutSide::None"))
+	bool bThresholdCutAtContour = false;
 
 	// Return a view of the active layer weights -- i.e., SourceLayerWeights if bUseSourceLayerWeights, or LayerWeights otherwise
 	UE_API TConstArrayView<double> GetActiveLayerWeights() const;
