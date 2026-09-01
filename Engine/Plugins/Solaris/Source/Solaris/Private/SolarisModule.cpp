@@ -2951,17 +2951,14 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 
 				if (bReuseAssetManifest)
 				{
+					// Yes, add an external package
+					bAddAssetPackage = true;
+					AssetPackageRole = uLang::EPackageRole::External;
 					const uLang::CUTF8String* LoadedManifest = SolRuntime->GetManifest(AssetPackageFName, &AssetManifestContext.DependencyPackages, nullptr);
-					if (LoadedManifest)
-					{
-						// Yes, add an external package
-						bAddAssetPackage = true;
-						AssetPackageRole = uLang::EPackageRole::External;
-						AssetManifestContext.AssetManifest = *LoadedManifest;
-					}
+					checkf(LoadedManifest, TEXT("Loaded asset package `%s` has no manifest!"), *AssetPackageFName.ToString()); // Loaded asset packages must have a manifest
+					AssetManifestContext.AssetManifest = *LoadedManifest;
 				}
-
-				if (!bAddAssetPackage)
+				else
 				{
 					// No, generate fresh one
 					TArray<FAssetData> BinaryAssets;
