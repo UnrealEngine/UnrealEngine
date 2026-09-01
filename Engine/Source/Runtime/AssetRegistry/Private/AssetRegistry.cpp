@@ -53,6 +53,7 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "String/RemoveFrom.h"
+#include "Tasks/Pipe.h"
 #include "Tasks/Task.h"
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
@@ -138,6 +139,10 @@
  */
 
 static FAssetRegistryConsoleCommands ConsoleCommands; // Registers its various console commands in the constructor
+
+// Serialize requests before dispatch so mutex waiters leave workers available for load/unload completion.
+// Narrow the pipe scope if parallel mount throughput regresses.
+static UE::Tasks::FPipe ActiveMountsRegistrationPipe(TEXT("ActiveMountsRegistration"));
 
 namespace UE::AssetRegistry
 {
@@ -6228,7 +6233,7 @@ void UAssetRegistryImpl::ActiveMountsRegisterAndLoadFilePathAsync(FStringView St
 		return;
 	}
 
-	UE::Tasks::Launch(UE_SOURCE_LOCATION,
+	ActiveMountsRegistrationPipe.Launch(UE_SOURCE_LOCATION,
 		[StateFilePath = FString(StateFilePath), OnComplete = MoveTemp(OnComplete)]
 		{
 			bool bSuccess = false;
@@ -6271,7 +6276,7 @@ void UAssetRegistryImpl::ActiveMountsUnregisterFilePathAsync(FStringView StateFi
 		return;
 	}
 
-	UE::Tasks::Launch(UE_SOURCE_LOCATION,
+	ActiveMountsRegistrationPipe.Launch(UE_SOURCE_LOCATION,
 		[StateFilePath = FString(StateFilePath), OnComplete = MoveTemp(OnComplete), bUnloadFirst]
 		{
 			IAssetRegistry* GlobalAR = IAssetRegistry::Get();
