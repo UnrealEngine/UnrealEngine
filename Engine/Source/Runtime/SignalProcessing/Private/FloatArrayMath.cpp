@@ -2972,6 +2972,16 @@ namespace Audio
 #endif
 	}
 
+	int32 ArrayCountEmptyChannels(TArrayView<const TArrayView<const float>> InChannels)
+	{
+		int32 NumEmptyChannels = 0;
+		for (const TArrayView<const float>& Channel : InChannels)
+		{
+			NumEmptyChannels += Channel.IsEmpty() ? 1 : 0;
+		}
+		return NumEmptyChannels;
+	}
+
 	void ArraySparseInterleave(TArrayView<const TArrayView<const float>> InChannels, int32 InNumFrames, TArrayView<float> OutBuffer)
 	{
 		CSV_SCOPED_TIMING_STAT(Audio_Dsp, ArraySparseInterleave);
@@ -2986,20 +2996,27 @@ namespace Audio
 
 		float* RESTRICT OutBufferPtr = OutBuffer.GetData();
 
-		int32 NumSilentChannels = 0;
-		for (const TArrayView<const float>& Channel : InChannels)
-		{
-			NumSilentChannels += Channel.IsEmpty() ? 1 : 0;
-		}
-
 		// Nothing to interleave, and one contiguous clear beats NumChannels strided zero loops.
-		if (NumSilentChannels == NumChannels)
+		if (ArrayCountEmptyChannels(InChannels) == NumChannels)
 		{
 			FMemory::Memzero(OutBufferPtr, sizeof(float) * OutBuffer.Num());
 			return;
 		}
 
-		// Otherwise every channel writes its own stride, silent or not, so each destination slot is stored
+		// Fast path for mono 
+		if (NumChannels == 1)
+		{
+			const TArrayView<const float> Channel = InChannels[0];
+			const int32 NumFramesToCopy = FMath::Min(InNumFrames, Channel.Num());
+
+			checkf(!MathIntrinsics::DoFloatBuffersOverlap(Channel.GetData(), NumFramesToCopy, OutBufferPtr, OutBuffer.Num()), TEXT("Input channel 0 overlaps OutBuffer"));
+
+			FMemory::Memcpy(OutBufferPtr, Channel.GetData(), sizeof(float) * NumFramesToCopy);
+			FMemory::Memzero(OutBufferPtr + NumFramesToCopy, sizeof(float) * (InNumFrames - NumFramesToCopy));
+			return;
+		}
+
+		// Otherwise every channel writes its own stride, empty or not, so each destination slot is stored
 		// exactly once. Clearing the whole destination up front instead would store most of it twice, since
 		// the channels that do carry audio immediately overwrite what was just cleared.
 		for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ChannelIdx++)
@@ -3024,7 +3041,7 @@ namespace Audio
 				}
 			}
 
-			// Whatever the channel did not reach is silence. For an absent channel that is its whole stride.
+			// Whatever the channel did not reach is silence. For an empty channel that is its whole stride.
 			for (int32 FrameIdx = NumFramesToCopy; FrameIdx < InNumFrames; FrameIdx++)
 			{
 				*OutFramePtr = 0.f;

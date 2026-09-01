@@ -5,6 +5,7 @@
 #include "AudioMixerDevice.h"
 #include "AudioBusSubsystem.h"
 #include "AudioDevice.h"
+#include "DSP/FloatArrayMath.h"
 #include "Internationalization/Text.h"
 #include "MediaPacket.h"
 #include "MetasoundAudioBuffer.h"
@@ -294,39 +295,14 @@ namespace Metasound
 				return;
 			}
 
-			// Retrieve input and interleaved buffer pointers
-			const float* AudioInputBufferPtrs[NumChannels];
-			for (uint32 ChannelIndex = 0; ChannelIndex < NumChannels; ++ChannelIndex)
-			{
-				AudioInputBufferPtrs[ChannelIndex] = AudioInputs[ChannelIndex]->GetView().GetData();
-			}
-			float* InterleavedBufferPtr = InterleavedBuffer.GetData();
+			// Build stack array of these buffers as they can change in between calls.
+			TStackAudioBufferViews<> AudioInputViews = MakeAudioBufferViews(AudioInputs);
 
-			if (AudioBusChannels == 1)
-			{
-				FMemory::Memcpy(InterleavedBufferPtr, AudioInputBufferPtrs[0], BlockSizeFrames * sizeof(float));
-			}
-			else
-			{
-				// Interleave the inputs
-				// Writing the channels of the interleaved buffer sequentially should improve
-				// cache utilization compared to writing each input's frames sequentially.
-				// There is more likely to be a cache line for each buffer than for the
-				// entirety of the interleaved buffer.
-				uint32 MinChannels = FMath::Min(AudioBusChannels, NumChannels);
-				for (int32 FrameIndex = 0; FrameIndex < BlockSizeFrames; ++FrameIndex)
-				{
-					// Fill as many channels in the interleaved buffer as possible,
-					// given the number of available audio buffers.
-					for (uint32 ChannelIndex = 0; ChannelIndex < MinChannels; ++ChannelIndex)
-					{
-						InterleavedBufferPtr[ChannelIndex] = *AudioInputBufferPtrs[ChannelIndex]++;
-					}
+			// Sized to the bus, dropping inputs it has no channel for and leaving its spare channels silent.
+			AudioInputViews.SetNum(static_cast<int32>(AudioBusChannels));
 
-					// The interleaved buffer has as many channels as the assigned audio bus.
-					InterleavedBufferPtr += AudioBusChannels;
-				}
-			}
+			// Sparse (null) channels will expand to silence here.
+			Audio::ArraySparseInterleave(AudioInputViews, BlockSizeFrames, InterleavedBuffer);
 
 			int32 SamplesPushed = -1;
 			if (ResampledPatchInput.IsValid())

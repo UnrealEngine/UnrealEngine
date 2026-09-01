@@ -272,7 +272,13 @@ namespace Audio
 	 */
 	SIGNALPROCESSING_API void ArrayInterleave2Channel(TArrayView<const float> InChannel0, TArrayView<const float> InChannel1, TArrayView<float> OutBuffer);
 
-	/** Interleaves samples from an array of input buffers, where an empty view is treated as sparse (silence).
+	// A channel is either a whole block or empty. Empty means the producer did not make it, and it reaches the
+	// destination as silence; a set of channels with any empty ones is what these routines call sparse.
+
+	/** Counts the channels carrying no audio, for callers deciding whether a set of channels is sparse. */
+	SIGNALPROCESSING_API int32 ArrayCountEmptyChannels(TArrayView<const TArrayView<const float>> InChannels);
+
+	/** Interleaves samples from an array of input buffers, writing silence for every empty one.
 	 *  Each channel is expected to be either a whole block of InNumFrames or empty.
 	 */
 	SIGNALPROCESSING_API void ArraySparseInterleave(TArrayView<const TArrayView<const float>> InChannels, int32 InNumFrames, TArrayView<float> OutBuffer);

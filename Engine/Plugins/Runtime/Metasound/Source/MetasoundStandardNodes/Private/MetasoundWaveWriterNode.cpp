@@ -2,6 +2,7 @@
 
 #include "Audio/SimpleWaveWriter.h"
 #include "NumberedFileCache.h"
+#include "DSP/FloatArrayMath.h"
 #include "HAL/FileManager.h"
 #include "MetasoundBuildError.h"
 #include "MetasoundEnumRegistrationMacro.h"
@@ -86,11 +87,10 @@ namespace Metasound
 		{
 			check(AudioInputs.Num() == NumInputChannels);
 
-			// Make an interleave buffer if we need one.
-			if (NumInputChannels > 1)
-			{
-				InterleaveBuffer.SetNum(InSettings.GetNumFramesPerBlock() * NumInputChannels);
-			}
+			// Allocated for every channel count, mono included: every Execute writes one whole interleaved block
+			// out of this buffer, so a channel with no audio contributes silence rather than shortening the write.
+			NumFramesPerBlock = InSettings.GetNumFramesPerBlock();
+			InterleaveBuffer.SetNum(NumFramesPerBlock * NumInputChannels);
 		}
 
 
@@ -206,29 +206,13 @@ namespace Metasound
 			// If we have a valid writer and enabled.
 			if (Writer && *Enabled)
 			{
-				// Need to Interleave?
-				if (NumInputChannels > 1)
-				{
-					// Built here, never cached: the inputs are upstream-owned and their backing memory is not
-					// guaranteed to be the same from one Execute to the next. Inline for the channel counts
-					// this node registers (1-8, matching AUDIO_MIXER_MAX_OUTPUT_CHANNELS, which this module
-					// does not depend on); TInlineAllocator falls back to the heap above that.
-					constexpr int32 MaxInlineChannels = 8;
-					TArray<const float*, TInlineAllocator<MaxInlineChannels>> AudioInputBufferPtrs;
-					AudioInputBufferPtrs.Reserve(NumInputChannels);
-					for (int32 i = 0; i < NumInputChannels; ++i)
-					{
-						AudioInputBufferPtrs.Add(AudioInputs[i]->GetView().GetData());
-					}
+			
+				// Build stack array of these buffers as they can change in between calls.
+				const TStackAudioBufferViews<> AudioInputViews = MakeAudioBufferViews(AudioInputs);
 
-					InterleaveChannels(AudioInputBufferPtrs.GetData(), NumInputChannels, AudioInputs[0]->GetView().Num(), InterleaveBuffer.GetData());
-					Writer->Write(MakeArrayView(InterleaveBuffer.GetData(), InterleaveBuffer.Num()));
-				}
-				else if (NumInputChannels == 1)
-				{
-					const TArrayView<const float> AudioInputsView = AudioInputs[0]->GetView();
-					Writer->Write(MakeArrayView(AudioInputsView.GetData(), AudioInputsView.Num()));
-				}
+				// Sparse (empty) channels will expand to silence here
+				Audio::ArraySparseInterleave(AudioInputViews, NumFramesPerBlock, InterleaveBuffer);
+				Writer->Write(InterleaveBuffer);
 			}
 		}
 
@@ -305,18 +289,6 @@ namespace Metasound
 			return Metadata;
 		}
 
-		// TODO. Move to DSP lib.
-		static void InterleaveChannels(const float* RESTRICT InMonoChannelsToInterleave[], const int32 InNumChannelsToInterleave, const int32 NumSamplesPerChannel, float* RESTRICT OutInterleavedBuffer)
-		{
-			for (int32 Sample = 0; Sample < NumSamplesPerChannel; ++Sample)
-			{
-				for (int32 Channel = 0; Channel < InNumChannelsToInterleave; ++Channel)
-				{
-					*OutInterleavedBuffer++ = InMonoChannelsToInterleave[Channel][Sample];
-				}
-			}
-		}
-
 		void Enable()
 		{
 			if (ensure(!bIsEnabled))
@@ -346,6 +318,7 @@ namespace Metasound
 		TSharedPtr<FNumberedFileCache, ESPMode::ThreadSafe> NumberedFileCacheSP;
 		FStringReadRef FileNamePrefix;
 		float SampleRate = 0.f;
+		int32 NumFramesPerBlock = 0;
 		bool bIsEnabled = false;
 	};
 

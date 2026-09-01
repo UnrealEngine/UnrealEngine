@@ -921,9 +921,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
+			// Build stack array of these buffers as they can change in between calls.
+			TStackAudioBufferViews<16> ChannelViews = MakeAudioBufferViews<16>(GraphOutputAudio);
+
+			// Sized to the channel count the mixer asked for. The graph can produce fewer than that - a CAT
+			// output whose transcoder failed to resolve leaves none at all - and the fast paths below index
+			// by NumChannels, so pad the shortfall with empty views rather than read off the end.
+			ChannelViews.SetNum(NumChannels);
+
+			// The fast paths below read a whole block from every channel, so anything the graph did not produce
+			// goes the sparse route instead, where it expands to silence. The mixer cannot take an absence.
+			if (Audio::ArrayCountEmptyChannels(ChannelViews) > 0)
 			{
-				ChannelPtrs.Add(GraphOutputAudio[ChannelIndex]->GetView().GetData());
+				Audio::ArraySparseInterleave(ChannelViews, NumFramesPerExecute, MakeArrayView(OutInterleaved, NumFramesPerExecute * NumChannels));
+				return;
+			}
+
+			for (const TArrayView<const float>& ChannelView : ChannelViews)
+			{
+				ChannelPtrs.Add(ChannelView.GetData());
 			}
 		}
 

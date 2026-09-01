@@ -503,7 +503,20 @@ class FSubharmonizerOperator : public TExecutableOperator<FSubharmonizerOperator
 		UpdateParams();
 		
 		const TArrayView<const float> InputBuffer = AudioIn->GetView();
-		const int32 Frames = InputBuffer.Num();
+
+		// The scratch buffers hold the previous block, and the tail of a short one would survive the filter chain
+		// below into the output. Measured against the block size, not the scratch length: the scratch buffers are
+		// sized in Reset, so comparing one against itself would never catch an unsized one.
+		if (InputBuffer.Num() < NumFramesPerBlock || ScratchBufferA.Num() < NumFramesPerBlock)
+		{
+			AudioOut->Zero();
+
+			// Latch the gain anyway, so the next block does not fade up from a value this one never reached.
+			PreviousLinearGain = LinearGain;
+			return;
+		}
+
+		const int32 Frames = NumFramesPerBlock;
 
 		// Calculate Envelope
 		EnvelopeFollower.ProcessAudio(InputBuffer.GetData(), Frames, EnvelopeBuffer.GetData());

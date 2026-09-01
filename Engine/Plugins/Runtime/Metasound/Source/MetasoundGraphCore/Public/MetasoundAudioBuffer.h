@@ -156,6 +156,24 @@ namespace Metasound
 
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(FAudioBuffer, METASOUNDGRAPHCORE_API, FAudioBufferTypeInfo, FAudioBufferReadRef, FAudioBufferWriteRef);
 
+	/** Inline array of read views, sized for the channel counts the audio nodes register. */
+	template<int32 MaxInlineChannels = 8>
+	using TStackAudioBufferViews = TArray<TArrayView<const float>, TInlineAllocator<MaxInlineChannels>>;
+
+	/** Gathers the read views of a range of audio buffer references, for the DSP routines that take a set of
+	 *  channels. Build it per Execute: views are taken fresh each block and must not be cached. */
+	template<int32 MaxInlineChannels = 8, typename RangeType>
+	TStackAudioBufferViews<MaxInlineChannels> MakeAudioBufferViews(const RangeType& InBuffers)
+	{
+		TStackAudioBufferViews<MaxInlineChannels> Views;
+		Views.Reserve(InBuffers.Num());
+		for (const auto& Buffer : InBuffers)
+		{
+			Views.Add(Buffer->GetView());
+		}
+		return Views;
+	}
+
 
 	// This empty base class is used so that we can specialize various nodes (Send, Receive, etc.) for subclasses of IAudioDatatype.
 	class IAudioDataType
