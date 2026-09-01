@@ -15,6 +15,9 @@ namespace uba
 		m_tooltipCaretWidths.clear();
 		m_tooltipHoveredSource = nullptr; m_tooltipPressedSource = {};
 		m_tooltipSelecting = m_tooltipSelectionMoved = false;
+		m_tooltipScrollbarHovered = m_tooltipScrollbarPressed = m_tooltipScrollbarDragging = false;
+		m_tooltipScrollbarTrack = {}; m_tooltipScrollbarThumb = {};
+		m_tooltipScrollMax = m_tooltipScrollPage = m_tooltipScrollbarDragOffset = 0;
 		m_tooltipSelectionStart = m_tooltipSelectionEnd = 0;
 		m_tooltipScrollRemainder = 0;
 	}
@@ -84,6 +87,19 @@ namespace uba
 	bool Visualizer::BeginTooltipSelection(POINT point, bool extend)
 	{
 		if (!m_selectionPinned || !m_tooltipTextReport || point.x < m_tooltipBounds.left || point.x >= m_tooltipBounds.right || point.y < m_tooltipBounds.top || point.y >= m_tooltipBounds.bottom) return false;
+		auto contains = [&](const RECT& rect) { return point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom; };
+		if (contains(m_tooltipScrollbarTrack))
+		{
+			m_tooltipScrollbarPressed = true;
+			m_tooltipScrollbarHovered = true;
+			m_tooltipScrollbarDragging = contains(m_tooltipScrollbarThumb);
+			if (m_tooltipScrollbarDragging)
+				m_tooltipScrollbarDragOffset = point.y - m_tooltipScrollbarThumb.top;
+			else
+				m_tooltipScroll = Min(m_tooltipScrollMax, Max(0, m_tooltipScroll + (point.y < m_tooltipScrollbarThumb.top ? -m_tooltipScrollPage : m_tooltipScrollPage)));
+			Redraw(false);
+			return true;
+		}
 		u32 offset = HitTooltipText(point);
 		if (!extend) m_tooltipSelectionStart = offset;
 		m_tooltipSelectionEnd = offset;
@@ -97,9 +113,22 @@ namespace uba
 
 	bool Visualizer::UpdateTooltipInteraction(POINT point)
 	{
-		const auto* hovered = GetTooltipSourceLink(point);
+		auto contains = [&](const RECT& rect) { return point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom; };
+		bool scrollbarHovered = m_selectionPinned && (contains(m_tooltipScrollbarTrack) || m_tooltipScrollbarDragging);
+		const auto* hovered = scrollbarHovered ? nullptr : GetTooltipSourceLink(point);
 		bool changed = hovered != m_tooltipHoveredSource;
 		m_tooltipHoveredSource = hovered;
+		changed |= scrollbarHovered != m_tooltipScrollbarHovered;
+		m_tooltipScrollbarHovered = scrollbarHovered;
+		if (m_tooltipScrollbarDragging)
+		{
+			const int thumbHeight = m_tooltipScrollbarThumb.bottom - m_tooltipScrollbarThumb.top;
+			const int travel = m_tooltipScrollbarTrack.bottom - m_tooltipScrollbarTrack.top - thumbHeight;
+			const int thumbTop = Min(m_tooltipScrollbarTrack.top + travel, Max(m_tooltipScrollbarTrack.top, point.y - m_tooltipScrollbarDragOffset));
+			const int scroll = travel ? int((u64(thumbTop - m_tooltipScrollbarTrack.top) * u64(m_tooltipScrollMax) + u64(travel / 2)) / u64(travel)) : 0;
+			changed |= scroll != m_tooltipScroll;
+			m_tooltipScroll = scroll;
+		}
 		if (m_tooltipSelecting && m_tooltipTextReport)
 		{
 			if (point.x < m_tooltipPressPoint.x - 3 || point.x > m_tooltipPressPoint.x + 3 || point.y < m_tooltipPressPoint.y - 3 || point.y > m_tooltipPressPoint.y + 3) m_tooltipSelectionMoved = true;
@@ -115,6 +144,13 @@ namespace uba
 
 	bool Visualizer::EndTooltipSelection(POINT point)
 	{
+		if (m_tooltipScrollbarPressed)
+		{
+			UpdateTooltipInteraction(point);
+			m_tooltipScrollbarPressed = m_tooltipScrollbarDragging = false;
+			Redraw(false);
+			return true;
+		}
 		if (!m_tooltipSelecting) return false;
 		UpdateTooltipInteraction(point);
 		m_tooltipSelecting = false;

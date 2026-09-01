@@ -5,8 +5,11 @@ namespace uba
 {
 	void Visualizer::PaintTooltipReport(PaintContext& context, TooltipReport& report)
 	{
+		bool preserveSelection = m_selectionPinned && m_tooltipInteractionReport == &report;
 		m_tooltipSourceLinks.clear();
 		m_tooltipTextRuns.clear();
+		m_tooltipScrollbarTrack = {}; m_tooltipScrollbarThumb = {};
+		m_tooltipScrollMax = m_tooltipScrollPage = 0;
 		if (m_tooltipInteractionReport != &report) ClearTooltipInteraction();
 		m_tooltipTextReport = m_tooltipInteractionReport = &report;
 		const auto size = context.GetClientSize();
@@ -17,7 +20,8 @@ namespace uba
 		const int availableWidth = Max(1, int(size.cx) - 16);
 		if (!report.layoutWidth || report.layoutAvailableWidth != availableWidth || report.layoutFontHeight != m_tooltipFont.height)
 		{
-			ClearTooltipInteraction();
+			if (!preserveSelection) ClearTooltipInteraction();
+			else { m_tooltipTextRuns.clear(); m_tooltipCaretWidths.clear(); }
 			m_tooltipTextReport = m_tooltipInteractionReport = &report;
 			report.copyText.clear();
 			report.layoutRows.clear(); report.layoutRows.resize(report.rows.size());
@@ -78,7 +82,9 @@ namespace uba
 				if (detailValues) contentWidth = Max(contentWidth, report.statWidths[0] + labelGap + detailValues);
 			}
 			contentWidth = Max(contentWidth, report.statWidths[0] + numericWidth);
-			int widthLimit = report.diagnosticLayout ? availableWidth : Max(480, m_tooltipFont.height * 28);
+			// Leave an obvious dismissal gutter around large diagnostic cards. Their
+			// scrollbar provides the remaining space instead of covering the window.
+			int widthLimit = report.diagnosticLayout ? Min(availableWidth, Max(320, int(size.cx) * 85 / 100)) : Max(480, m_tooltipFont.height * 28);
 			if (report.maxWidth) widthLimit = report.maxWidth;
 			int width = Min(availableWidth, Min(Max(180, contentWidth + 2 * padding), widthLimit));
 			int inner = Max(1, width - padding * 2);
@@ -165,11 +171,17 @@ namespace uba
 			}
 			report.layoutWidth = width; report.layoutAvailableWidth = availableWidth; report.layoutFontHeight = m_tooltipFont.height;
 			UpdateTooltipCopyText(report, false);
+			if (preserveSelection)
+			{
+				m_tooltipSelectionStart = Min(m_tooltipSelectionStart, u32(report.copyText.size()));
+				m_tooltipSelectionEnd = Min(m_tooltipSelectionEnd, u32(report.copyText.size()));
+			}
 		}
 		else if (report.durationRow >= 0 && report.copyDuration != report.rows[report.durationRow].value)
 			UpdateTooltipCopyText(report, true);
 		int width = report.layoutWidth;
 		int maxBody = Max(1, int(size.cy) - padding * 2 - line - 4 - 16);
+		if (report.diagnosticLayout) maxBody = Min(maxBody, Max(line * 6, int(size.cy) * 78 / 100));
 		int bodyHeight = Min(report.layoutHeight, maxBody);
 		bool footer = report.layoutHeight > bodyHeight || m_selectionPinned || report.interactive;
 		int height = bodyHeight + padding * 2 + (footer ? line + 4 : 0);
@@ -186,7 +198,23 @@ namespace uba
 		context.SetPen(m_selectionPinned ? m_cursorPen : m_separatorPen);
 		context.Rectangle(bounds.left, bounds.top, bounds.right, bounds.bottom);
 		RECT clip{x + padding, y + padding, x + width - padding, y + padding + bodyHeight};
-		m_tooltipScroll = Min(Max(0, m_tooltipScroll), Max(0, report.layoutHeight - bodyHeight));
+		m_tooltipScrollMax = Max(0, report.layoutHeight - bodyHeight);
+		m_tooltipScrollPage = bodyHeight;
+		m_tooltipScroll = Min(Max(0, m_tooltipScroll), m_tooltipScrollMax);
+		if (m_selectionPinned && m_tooltipScrollMax)
+		{
+			const int trackRight = bounds.right - 3;
+			m_tooltipScrollbarTrack = {trackRight - 5, clip.top, trackRight, clip.bottom};
+			const int trackHeight = m_tooltipScrollbarTrack.bottom - m_tooltipScrollbarTrack.top;
+			const int thumbHeight = Min(trackHeight, Max(Max(16, m_tooltipFont.height), int(u64(trackHeight) * u64(bodyHeight) / u64(report.layoutHeight))));
+			const int travel = trackHeight - thumbHeight;
+			const int thumbTop = m_tooltipScrollbarTrack.top + (travel ? int(u64(travel) * u64(m_tooltipScroll) / u64(m_tooltipScrollMax)) : 0);
+			m_tooltipScrollbarThumb = {m_tooltipScrollbarTrack.left, thumbTop, m_tooltipScrollbarTrack.right, thumbTop + thumbHeight};
+		}
+		else
+		{
+			m_tooltipScrollbarHovered = m_tooltipScrollbarPressed = m_tooltipScrollbarDragging = false;
+		}
 		// One solid fill per visible error, using cached bounds. Keep the title,
 		// footer and inter-error gutters neutral. Red identifies errors, not row order.
 		for (size_t i = 0; i < report.errorGroups.size(); ++i)
@@ -298,7 +326,7 @@ namespace uba
 				draw(TCV("Pinned"), clip.left, hintLeft, fy + 2, m_textColor);
 				context.SetFont(m_tooltipFont);
 			}
-			StringView footerText = m_selectionPinned ? TCV("Drag to select \u00B7 Ctrl+C \u00B7 scroll \u00B7 Esc") : report.interactive ? TCV("Click error count to pin and open files") : TCV("Click to pin and scroll");
+			StringView footerText = m_selectionPinned ? TCV("Drag to select \u00B7 Ctrl+C \u00B7 scroll \u00B7 Esc") : report.interactive ? TCV("Double-click error count to pin and open files") : TCV("Double-click to pin and scroll");
 			#if !PLATFORM_WINDOWS
 			if (m_selectionPinned) footerText = TCV("Drag to select \u00B7 Cmd+C \u00B7 scroll \u00B7 Esc");
 			#endif
@@ -312,6 +340,11 @@ namespace uba
 			}
 			if (!m_tooltipActionStatus.empty()) footerText = m_tooltipActionStatus;
 			draw(footerText, hintLeft, clip.right, fy + 2, m_mutedColor);
+		}
+		if (m_tooltipScrollbarTrack.right > m_tooltipScrollbarTrack.left)
+		{
+			context.FillRect(m_tooltipScrollbarTrack, m_traceButtonBrush);
+			context.FillRect(m_tooltipScrollbarThumb, m_traceButtonSelectedBrush);
 		}
 		context.SetFont(m_defaultFont); context.SetTextColor(m_textColor);
 	}

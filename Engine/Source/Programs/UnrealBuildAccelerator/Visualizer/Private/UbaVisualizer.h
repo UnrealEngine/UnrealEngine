@@ -73,6 +73,7 @@ namespace uba
 		void BuildHelpTooltip(TooltipReport& report, bool mac);
 		// Native backends supply wheel deltas in pixels (120 per mouse-wheel notch).
 		bool HandleScroll(POINT point, float dx, float dy, bool control, bool horizontalZoom);
+		void EndScrollZoomGesture();
 		void PanView(float dx, float dy);
 		RECT GetSessionInfoRect(int top) const;
 		RECT GetSessionLinkRect(int top) const;
@@ -157,6 +158,7 @@ namespace uba
 		bool Unselect();
 		void UpdateFont(Font& font, int height, bool createUnderline, bool processLabel = false);
 		void UpdateDefaultFont();
+		void UpdateTooltipFonts();
 		void UpdateProcessFont();
 		void DirtyBitmaps(bool full);
 		bool UpdateSelection(POINT pos);
@@ -300,6 +302,7 @@ namespace uba
 		bool m_sessionInfoSelected = false;
 		BrushHandle m_headerBrush = nullptr;
 		BrushHandle m_summaryHealthyBrush = nullptr;
+		BrushHandle m_summaryNeutralBrush = nullptr;
 		BrushHandle m_summaryWarningBrush = nullptr;
 		BrushHandle m_summaryErrorBrush = nullptr;
 		PenHandle m_cursorPen = nullptr;
@@ -354,7 +357,7 @@ namespace uba
 		TooltipReport m_graphReport, m_workReport, m_activeGraphReport;
 		TooltipReport m_helpReport;
 		bool m_helpVisible = false;
-		float m_zoomScrollRemainder = 0, m_tooltipScrollRemainder = 0;
+		float m_zoomScrollRemainder = 0, m_tooltipScrollRemainder = 0, m_tooltipZoomRemainder = 0;
 		u32 m_zoomScrollTarget = ~0u;
 		Stats m_graphReportStats;
 		u64 m_workReportRevision = 0, m_workReportStop = 0, m_activeGraphReportCount = ~u64(0);
@@ -362,6 +365,9 @@ namespace uba
 		u32 m_errorReportCount = ~0u;
 		size_t m_errorReportFailures = ~size_t(0);
 		RECT m_errorCountRect = {}, m_tooltipBounds = {};
+		RECT m_tooltipScrollbarTrack = {}, m_tooltipScrollbarThumb = {};
+		int m_tooltipScrollMax = 0, m_tooltipScrollPage = 0, m_tooltipScrollbarDragOffset = 0;
+		bool m_tooltipScrollbarHovered = false, m_tooltipScrollbarPressed = false, m_tooltipScrollbarDragging = false;
 		bool m_errorsSelected = false;
 		bool m_firstErrorObserved = false; // Once per source load/replay, not per seek or dismissal.
 		struct TooltipSourceLink { RECT rect; const SourceLocation* source; };

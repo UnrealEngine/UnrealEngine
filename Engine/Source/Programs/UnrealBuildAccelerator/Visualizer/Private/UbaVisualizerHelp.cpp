@@ -12,6 +12,7 @@ namespace uba
 		m_selectionPinned = true;
 		m_tooltipScroll = 0;
 		m_tooltipScrollRemainder = 0;
+		m_tooltipZoomRemainder = 0;
 		auto button = GetSummaryButtonRect(Button_Help);
 		m_tooltipAnchor = {button.right, button.bottom - 12};
 		Redraw(false);
@@ -34,7 +35,7 @@ namespace uba
 		tip(TCV("Drag empty canvas"), TCV("Pan the view. Middle-button dragging also pans."));
 		tip(TCV("Ctrl + scroll on titles"), TCV("Resize title, summary and timeline text. Process text has its own size."));
 		tip(TCV("Ctrl + scroll on graphs"), TCV("Change graph height without changing process lanes. Graphs and processes share the same time axis."));
-		tip(TCV("Ctrl + scroll on processes"), TCV("Change process lane height. Labels appear when there is enough room; View > Process labels can hide them in Overview."));
+		tip(TCV("Ctrl + scroll on processes"), TCV("Zoom process time and lane height around the pointer. The first section under the pointer owns the gesture until Ctrl is released."));
 		tip(TCV("Shift + scroll"), TCV("Zoom time horizontally around the pointer. Manual time zoom turns off automatic horizontal fitting; restore it in View > Timeline and guides."));
 		if (mac)
 		{
@@ -50,8 +51,8 @@ namespace uba
 		section(TCV("Inspect, select and copy"));
 		tip(TCV("Trace tabs"), TCV("New builds are selected automatically, except during explicit replay. Click a tab to revisit a build. +N opens the full trace list when space is tight; its number counts hidden tabs. A single trace only shows its pin."));
 		tip(TCV("Pin a trace"), TCV("Use the pin beside the header controls, or the pin inside a tab. Pinned traces stay available after their build exits. Unpin to release them. Pins last until this visualizer closes; Save trace writes a permanent file."));
-		tip(TCV("Hover"), TCV("Inspect a process, graph sample, Info button or error count. Click the same target to pin its details."));
-		tip(TCV("Pinned details"), TCV("The accent outline and Pinned label confirm it is locked. Scrolling stays inside the card, including Ctrl + scroll."));
+		tip(TCV("Hover"), TCV("Inspect a process, graph sample, Info button or error count. Double-click the same target to pin its details; a single left-button drag remains available for panning."));
+		tip(TCV("Pinned details"), TCV("The accent outline and Pinned label confirm it is locked. Scroll moves inside the card; Ctrl + scroll changes and remembers its font size."));
 		tip(TCV("Drag text / Shift-click"), TCV("Select text or extend the selection. Right-click for copy commands."));
 		tip(mac ? TCV("Cmd+C / Cmd+A") : TCV("Ctrl+C / Ctrl+A"), TCV("Copy selected text / select all details. Copy all details in the menu includes offscreen rows."));
 		tip(TCV("File paths in errors"), TCV("Hover to underline a path; click to open it, or right-click to copy its path. Missing local files can still be copied."));

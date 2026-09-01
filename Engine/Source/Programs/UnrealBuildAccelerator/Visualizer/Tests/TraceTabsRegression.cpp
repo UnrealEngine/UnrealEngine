@@ -82,9 +82,9 @@ int wmain(int argc, wchar_t** argv)
 	auto options = BuildVisualizerMenu(v, VisualizerMenuKind::Options);
 	for (u32 id = Popup_LayerFirst; id <= Popup_LayerLast; ++id)
 		Check(CountCommand(viewMenu, id) == 1 && !CountCommand(options, id), "every legacy layer appears once, in View only");
-	Check(viewMenu.size() == 22 && options.size() == 20, "flat menus remain a bounded size");
+	Check(viewMenu.size() == 23 && options.size() == 20, "flat menus remain a bounded size");
 	Check(SubmenuCount(viewMenu) == 1 && !SubmenuCount(options), "only infrequent display toggles use a submenu");
-	for (u32 id : {u32(Popup_ShowProcessText), u32(Popup_ShowReadWriteColors), u32(Popup_ExpandAll), u32(Popup_CollapseAll), u32(Popup_AutoCollapseDisconnected), u32(Popup_CollapseNewHelpers), u32(Popup_GraphCompact), u32(Popup_GraphMedium), u32(Popup_GraphLarge), u32(Popup_GraphTall)})
+	for (u32 id : {u32(Popup_ShowProcessText), u32(Popup_LayerFirst + Visualizer::VisualizerFlag_DetailedData), u32(Popup_ShowReadWriteColors), u32(Popup_ExpandAll), u32(Popup_CollapseAll), u32(Popup_AutoCollapseDisconnected), u32(Popup_CollapseNewHelpers), u32(Popup_GraphCompact), u32(Popup_GraphMedium), u32(Popup_GraphLarge), u32(Popup_GraphTall)})
 		Check(HasDirectCommand(viewMenu, id), "common layers, graph sizes and helper actions require no submenu");
 	for (u32 id = Popup_ShowProcessText; id < Popup_IncreaseFontSize; ++id)
 		Check(CountCommand(viewMenu, id) + CountCommand(options, id) == 1, "all existing preferences remain available exactly once");

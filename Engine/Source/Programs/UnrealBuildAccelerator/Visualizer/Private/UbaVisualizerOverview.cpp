@@ -85,7 +85,9 @@ namespace uba
 		Font previousFont = context.GetFont();
 		context.SetFont(m_defaultFont);
 		bool killing = (state & (Alert_Killing | Alert_RecentKill)) != 0;
-		const tchar* reason = m_traceView.lastKillReason;
+		const tchar* rawReason = m_traceView.lastKillReason;
+		bool memoryKill = killing && (!rawReason || TCV("mem").Equals(rawReason) || TCV("memory").Equals(rawReason));
+		const tchar* reason = rawReason;
 		if (!reason || TCV("mem").Equals(reason)) reason = TC("memory");
 		StringBuffer<> text;
 		int width = 0;
@@ -109,10 +111,11 @@ namespace uba
 		}
 		width = Min(width, available);
 		RECT badge{right - width, top, right, bottom};
-		context.FillRect(badge, killing ? m_summaryErrorBrush : m_summaryWarningBrush);
-		context.SetTextColor(killing ? m_textErrorColor : m_textWarningColor);
+		context.FillRect(badge, memoryKill ? m_summaryErrorBrush : killing ? m_summaryNeutralBrush : m_summaryWarningBrush);
+		context.SetTextColor(memoryKill ? m_textErrorColor : killing ? m_mutedColor : m_textWarningColor);
 		RECT clip{badge.left + 6, top, badge.right - 6, bottom};
-		context.TextInBar(clip.left, badge, text, &clip);
+		RECT textBar = badge; textBar.top += 2; // Font metrics sit optically high in this compact badge.
+		context.TextInBar(clip.left, textBar, text, &clip);
 		context.SetFont(previousFont);
 		return badge.left - 10;
 	}
@@ -282,7 +285,7 @@ namespace uba
 			// position: deriving it from currently visible labels makes live text
 			// jump whenever a longer row appears or disappears. Wider diagnostic
 			// table columns retain their recorded positions.
-			const int statusValueX = 5 + 7 * m_defaultFont.height;
+			const int statusValueX = 5 + 9 * m_defaultFont.height;
 
 			u32 lastRow = ~0u;
 			for (auto& kv : m_traceView.statusMap)
@@ -417,31 +420,94 @@ namespace uba
 			x += 9;
 			text(value, m_mutedColor);
 		};
-		text(ToView(session.name.c_str()), disconnected ? m_mutedColor : m_textColor);
 		StringBuffer<> value;
-		value.Appendf(TC("%s   %u done"), disconnected ? TC("Disconnected") : (index == 0 ? TC("Local") : TC("Connected")), session.processExitedCount);
+		if (index != 0)
+		{
+			// Helpers form a dense comparison table. Fixed rails keep changing names,
+			// counts and transfer totals from pushing every later value sideways.
+			// The local coordinator deliberately stays compact because it omits the
+			// helper-only transfer fields.
+			x = GetSessionLinkRect(top).right + 8;
+			const int unit = Max(6, (m_defaultFont.height + 1) / 2);
+			auto column = [&](StringView columnValue, COLORREF color, int width)
+			{
+				if (x < m_clientWidth - 8 && columnValue.count)
+				{
+					context.SetTextColor(color);
+					RECT clip{x, top + 4, Min(m_clientWidth - 8, x + width - 5), r.bottom};
+					if (clip.right > clip.left) context.Text(x, top + 4, columnValue, &clip);
+				}
+				x += width;
+			};
+			auto metricColumn = [&](StringView columnValue, COLORREF color, int width)
+			{
+				if (x < m_clientWidth - 8)
+				{
+					context.SetPen(color == m_cpuColor ? m_cpuPen : color == m_memColor ? m_memPen : color == m_recvColor ? m_recvPen : m_sendPen);
+					context.Line(x, cy, x + 4, cy);
+					int textX = x + 9;
+					context.SetTextColor(m_mutedColor);
+					RECT clip{textX, top + 4, Min(m_clientWidth - 8, x + width - 5), r.bottom};
+					if (clip.right > clip.left) context.Text(textX, top + 4, columnValue, &clip);
+				}
+				x += width;
+			};
+
+			column(ToView(session.name.c_str()), disconnected ? m_mutedColor : m_textColor, 17 * unit);
+			if (disconnected) value.Appendf(TC("Disconnected   %u done"), session.processExitedCount);
+			else value.Appendf(TC("%u done"), session.processExitedCount);
+			column(value, m_mutedColor, 19 * unit);
+			if (session.processErrorCount) column(value.Clear().Appendf(TC("%u %s"), session.processErrorCount, session.processErrorCount == 1 ? TC("error") : TC("errors")), m_textErrorColor, 8 * unit);
+			else column(TCV(""), m_textErrorColor, 8 * unit);
+			if (session.proxyCreated)
+			{
+				if (session.proxyName.empty()) column(TCV("Proxy host"), m_textColor, 18 * unit);
+				else column(value.Clear().Appendf(TC("Proxy host: %s"), session.proxyName.c_str()), m_textColor, 18 * unit);
+			}
+			else
+			{
+				if (session.proxyName.empty()) column(TCV(""), m_mutedColor, 18 * unit);
+				else column(value.Clear().Appendf(TC("Proxy: %s"), session.proxyName.c_str()), m_mutedColor, 18 * unit);
+			}
+			// Network counters are recorded by the coordinator. Present both counts
+			// and bytes from the helper row's point of view.
+			u64 recvBytes = session.networkSend.empty() ? 0 : session.networkSend.back();
+			u64 sendBytes = session.networkRecv.empty() ? 0 : session.networkRecv.back();
+			if (session.fetchedFilesCount || recvBytes) column(value.Clear().Appendf(TC("Recv %u files / %s"), session.fetchedFilesCount, BytesToText(recvBytes).str), m_mutedColor, 19 * unit);
+			else column(TCV(""), m_mutedColor, 19 * unit);
+			if (session.storedFilesCount || sendBytes) column(value.Clear().Appendf(TC("Sent %u files / %s"), session.storedFilesCount, BytesToText(sendBytes).str), m_mutedColor, 19 * unit);
+			else column(TCV(""), m_mutedColor, 19 * unit);
+			if (!disconnected) column(value.Clear().Appendf(TC("%u active"), session.processActiveCount), m_textColor, 10 * unit);
+			else column(TCV(""), m_textColor, 10 * unit);
+			if (!disconnected && !session.cpuLoad.empty()) metricColumn(value.Clear().Appendf(TC("CPU %.0f%%"), double(session.cpuLoad.back() * 100.0f)), m_cpuColor, 9 * unit);
+			else x += 9 * unit;
+			if (!disconnected && session.memTotal && !session.memAvail.empty()) metricColumn(value.Clear().Appendf(TC("Mem %s"), BytesToText(session.memTotal - Min(session.memTotal, session.memAvail.back())).str), m_memColor, 12 * unit);
+			else x += 12 * unit;
+			if (!session.notification.empty()) text(session.notification, m_textWarningColor);
+			context.SetTextColor(m_textColor);
+			return;
+		}
+		text(ToView(session.name.c_str()), disconnected ? m_mutedColor : m_textColor);
+		if (disconnected) value.Appendf(TC("Disconnected   %u done"), session.processExitedCount);
+		else if (index == 0) value.Appendf(TC("Local   %u done"), session.processExitedCount);
+		else value.Appendf(TC("%u done"), session.processExitedCount);
 		text(value, m_mutedColor);
 		if (session.processErrorCount)
 			text(value.Clear().Appendf(TC("%u %s"), session.processErrorCount, session.processErrorCount == 1 ? TC("error") : TC("errors")), m_textErrorColor);
+		if (session.proxyCreated)
+		{
+			if (session.proxyName.empty()) text(TCV("Proxy host"), m_textColor);
+			else text(value.Clear().Appendf(TC("Proxy host: %s"), session.proxyName.c_str()), m_textColor);
+		}
+		else if (!session.proxyName.empty())
+			text(value.Clear().Appendf(TC("Proxy: %s"), session.proxyName.c_str()), m_mutedColor);
 		if (!disconnected)
 		{
 			text(value.Clear().Appendf(TC("%u active"), session.processActiveCount), m_textColor);
 			if (!session.cpuLoad.empty())
 				metric(value.Clear().Appendf(TC("CPU %.0f%%"), double(session.cpuLoad.back() * 100.0f)), m_cpuColor);
 			if (session.memTotal && !session.memAvail.empty())
-				metric(value.Clear().Appendf(TC("Mem %s / %s"), BytesToText(session.memTotal - Min(session.memTotal, session.memAvail.back())).str, BytesToText(session.memTotal).str), m_memColor);
-			if (session.updates.size() > 1)
-			{
-				size_t n = session.updates.size() - 1;
-				double duration = TimeToS(session.updates[n] - session.updates[n - 1]);
-				if (duration > 0)
-				{
-					u64 recv = u64(double(session.networkRecv[n] - Min(session.networkRecv[n], session.networkRecv[n - 1])) / duration);
-					u64 send = u64(double(session.networkSend[n] - Min(session.networkSend[n], session.networkSend[n - 1])) / duration);
-					metric(value.Clear().Appendf(TC("RX %s/s"), BytesToText(recv).str), m_recvColor);
-					metric(value.Clear().Appendf(TC("TX %s/s"), BytesToText(send).str), m_sendColor);
-				}
-			}
+				metric(value.Clear().Appendf(TC("Mem %s"), BytesToText(session.memTotal - Min(session.memTotal, session.memAvail.back())).str), m_memColor);
 		}
 		if (!session.notification.empty())
 			text(session.notification, m_textWarningColor);

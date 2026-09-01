@@ -60,6 +60,7 @@ namespace uba
 				return menu; // Overview-only checkboxes cannot change this distinct view.
 			}
 			Add(menu, TC("Process labels"), Popup_ShowProcessText, c.ShowProcessText);
+			Add(menu, TC("Detailed session counters"), Layer_DetailedData, c.showDetailedData);
 			Add(menu, TC("Finished processes"), Layer_FinishedProcesses, c.showFinishedProcesses);
 			Add(menu, TC("Read/write shading"), Popup_ShowReadWriteColors, c.ShowReadWriteColors);
 			Add(menu, TC("CPU and memory graphs"), Layer_CpuMemStats, c.showCpuMemStats);
@@ -88,7 +89,6 @@ namespace uba
 			Gap(details);
 			Add(details, TC("Active-process list"), Layer_ActiveProcesses, c.showActiveProcesses);
 			Add(details, TC("Active-process count graph"), Layer_ActiveProcessGraph, c.showActiveProcessGraph);
-			Add(details, TC("Detailed session counters"), Layer_DetailedData, c.showDetailedData);
 			Add(details, TC("Host worker threads"), Layer_Workers, c.showWorkers);
 			return menu;
 		}

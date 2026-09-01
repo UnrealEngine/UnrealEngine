@@ -198,6 +198,7 @@ int wmain(int argc, wchar_t** argv)
 		if (draw.text == TC("2.6gb/44.2gb (2)")) { memoryX = draw.x; memoryY = draw.y; }
 	}
 	Check(doneX > 0 && doneX == memoryX, "common status values share one stable column with a proportional font");
+	Check(doneX >= 5 + 9 * v.m_defaultFont.height, "compact status tables leave a generous tab stop between labels and values");
 	Check(memoryY - hordeY == v.m_defaultFont.height + 2, "status rows retain a stable vertically aligned baseline");
 	v.m_traceView.statusMap.erase((11ull << 32) | 1);
 	v.m_traceView.statusMap.erase((11ull << 32) | 7);

@@ -9,6 +9,7 @@ int wmain(int argc, wchar_t** argv)
 	auto& context = backend.context;
 	v.m_clientWidth = 1100; v.m_clientHeight = 600; context.size = {1100, 600};
 	v.UpdateDefaultFont(); v.UpdateProcessFont(); v.InitBrushes();
+	Check(v.m_tooltipFont.height == 13 && v.m_tooltipTitleFont.height == 14, "dense detail cards default to a compact font one step larger than before and independent of interface text");
 	for (bool panel : {false, true})
 	for (int width : {360, 660, 1500})
 	{
@@ -30,8 +31,11 @@ int wmain(int argc, wchar_t** argv)
 	Check(context.measurements == measured && v.GetTooltipCopyText() == helpText, "warm Help painting reuses layout and preserves selection");
 	u32 height = v.m_config.graphHeight, font = v.m_config.fontSize, boxes = v.m_config.boxHeight;
 	float scale = v.m_config.horizontalScaleValue;
-	v.HandleScroll({200, 100}, 0, -120, true, true);
-	Check(v.m_tooltipScroll > 0 && height == v.m_config.graphHeight && font == v.m_config.fontSize && boxes == v.m_config.boxHeight && scale == v.m_config.horizontalScaleValue, "pinned modifier-scroll affects only the card");
+	u32 tooltipFontSize = v.m_config.tooltipFontSize;
+	Check(v.HandleScroll({200, 100}, 0, 120, true, true) && v.m_config.tooltipFontSize == tooltipFontSize + 1 && v.m_tooltipFont.height == int(tooltipFontSize + 1), "Ctrl-scroll over a pinned card changes its compact font size");
+	Check(v.m_tooltipScroll == 0 && height == v.m_config.graphHeight && font == v.m_config.fontSize && boxes == v.m_config.boxHeight && scale == v.m_config.horizontalScaleValue, "pinned tooltip zoom does not leak into the canvas");
+	v.HandleScroll({200, 100}, 0, -120, false, false);
+	Check(v.m_tooltipScroll > 0, "unmodified wheel continues to scroll a pinned card");
 	v.PaintHelpTooltip(context); Check(v.GetTooltipCopyText() == helpText, "Help selection survives scrolling");
 	v.m_selectionPinned = false; v.Unselect(); Check(!v.m_helpVisible && !v.m_tooltipTextReport, "dismiss releases Help and its text interaction");
 	TooltipReport mac; v.BuildHelpTooltip(mac, true); v.PaintTooltipReport(context, mac);
@@ -60,20 +64,32 @@ int wmain(int argc, wchar_t** argv)
 	Check(v.HandleScroll(title, 0, 10, true, false) && v.m_config.fontSize == font + 1 && v.m_config.boxHeight == boxes, "Ctrl-scroll title resizes UI independently");
 	POINT graph = find(4); height = v.m_config.graphHeight;
 	v.HandleScroll(graph, 0, 120, true, false);
+	Check(v.m_config.fontSize == font + 2 && v.m_config.graphHeight == height, "a Ctrl-wheel gesture remains latched to its starting section when resized content moves under the pointer");
+	v.EndScrollZoomGesture(); graph = find(4);
+	v.HandleScroll(graph, 0, 120, true, false);
 	Check(v.m_config.graphHeight == height + 8 && v.m_config.boxHeight == boxes, "Ctrl-scroll graph changes only graph height");
+	v.EndScrollZoomGesture();
 	POINT process = find(2); float timeScale = v.m_zoomValue * v.m_config.horizontalScaleValue;
+	float timeAtCursor = float(process.x - v.m_progressRectLeft - v.m_scrollPosX) / timeScale;
+	int header = v.GetSummaryHeight();
+	float verticalFraction = float(process.y - v.m_scrollPosY - header) / float(v.m_contentHeight - header);
 	v.HandleScroll(process, 0, 120, true, false);
-	Check(v.m_config.boxHeight == boxes + 1 && std::abs(v.m_zoomValue * v.m_config.horizontalScaleValue - timeScale) < 0.0001f, "process-height zoom keeps the shared time axis fixed");
-	process = find(2); v.m_config.AutoScaleHorizontal = true;
+	float zoomedScale = v.m_zoomValue * v.m_config.horizontalScaleValue;
+	float zoomedTimeAtCursor = float(process.x - v.m_progressRectLeft - v.m_scrollPosX) / zoomedScale;
+	float zoomedFraction = float(process.y - v.m_scrollPosY - header) / float(v.m_contentHeight - header);
+	Check(v.m_config.boxHeight == boxes + 1 && zoomedScale > timeScale && std::abs(zoomedTimeAtCursor - timeAtCursor) < 0.01f, "Ctrl-scroll over processes zooms both lane height and time around the pointer");
+	Check(std::abs(zoomedFraction - verticalFraction) < 0.01f, "vertical process zoom preserves the cursor's place in the canvas");
+	v.EndScrollZoomGesture(); process = find(2); v.m_config.AutoScaleHorizontal = true;
 	float before = v.m_config.horizontalScaleValue;
 	v.HandleScroll(process, 0, 120, false, true);
 	Check(!v.m_config.AutoScaleHorizontal && !v.m_autoScroll && v.m_config.horizontalScaleValue > before, "manual horizontal zoom persists instead of being overwritten by auto-fit");
 	v.SetActiveWorkView(true); u32 maximum = v.m_config.maxActiveProcessHeight;
+	before = v.m_config.horizontalScaleValue;
 	v.HandleScroll({200, v.GetPanelHeaderHeight() + 20}, 0, 120, true, false);
-	Check(v.m_config.maxActiveProcessHeight == maximum + 1, "Active Work has its own maximum row height");
+	Check(v.m_config.maxActiveProcessHeight == maximum + 1 && v.m_config.horizontalScaleValue > before && !v.m_config.AutoScaleHorizontal, "Active Work Ctrl-scroll zooms time and its maximum row height together");
 	v.m_contentWidth = 2000; v.m_contentHeight = 1600;
 	v.PanView(-10000, -10000);
 	Check(v.m_scrollPosX == v.m_clientWidth - 2000 && v.m_scrollPosY == v.m_clientHeight - 1600, "pan clamps at both content edges");
-	puts("PASS: Help placement/copy/cache/dismiss, platform-specific instructions, Unicode boundaries, shared title/graph/process/panel zoom, trackpad accumulation and panning");
+	puts("PASS: Help placement/copy/cache/dismiss, compact card fonts, platform instructions, Unicode boundaries, latched cursor-anchored 2D zoom, trackpad accumulation and panning");
 	return 0;
 }

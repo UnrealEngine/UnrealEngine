@@ -109,6 +109,26 @@ int UBA_TOOLTIP_SELECTION_TEST_ENTRY()
 	v.SelectAllTooltipText(); auto copied = v.GetTooltipCopyText();
 	v.m_tooltipScroll = 100; v.PaintTooltipReport(context, report);
 	Check(v.GetTooltipCopyText() == copied, "scroll preserves full selection and offscreen text");
+	context.size = {280, 180}; v.m_tooltipScroll = 0; v.PaintTooltipReport(context, report);
+	Check(v.m_tooltipScrollMax > 0 && v.m_tooltipScrollPage > 0, "overflowing pinned details expose a scroll range and page size");
+	Check(v.m_tooltipScrollbarTrack.right > v.m_tooltipScrollbarTrack.left && v.m_tooltipScrollbarThumb.bottom > v.m_tooltipScrollbarThumb.top, "overflowing pinned details paint a vertical scrollbar");
+	for (auto& run : v.m_tooltipTextRuns)
+		Check(run.rect.right <= v.m_tooltipScrollbarTrack.left, "scrollbar remains in the card padding and never covers selectable text");
+	u32 selectedStart = v.m_tooltipSelectionStart, selectedEnd = v.m_tooltipSelectionEnd;
+	POINT thumb{(v.m_tooltipScrollbarThumb.left + v.m_tooltipScrollbarThumb.right) / 2, (v.m_tooltipScrollbarThumb.top + v.m_tooltipScrollbarThumb.bottom) / 2};
+	Check(v.BeginTooltipSelection(thumb), "scrollbar thumb captures a pinned-tooltip drag");
+	POINT bottom{thumb.x, v.m_tooltipScrollbarTrack.bottom - 1};
+	v.UpdateTooltipInteraction(bottom); v.EndTooltipSelection(bottom);
+	Check(v.m_tooltipScroll == v.m_tooltipScrollMax, "dragging the scrollbar thumb to the bottom reaches the end of the report");
+	Check(v.m_tooltipSelectionStart == selectedStart && v.m_tooltipSelectionEnd == selectedEnd, "scrollbar dragging preserves selected text");
+	v.m_tooltipScroll = 0; v.PaintTooltipReport(context, report);
+	POINT page{thumb.x, Min(v.m_tooltipScrollbarTrack.bottom - 1, v.m_tooltipScrollbarThumb.bottom + 2)};
+	Check(v.BeginTooltipSelection(page), "clicking the scrollbar track is handled by the pinned tooltip");
+	v.EndTooltipSelection(page);
+	Check(v.m_tooltipScroll == Min(v.m_tooltipScrollPage, v.m_tooltipScrollMax), "scrollbar track click advances by one visible page");
+	v.m_selectionPinned = false; v.PaintTooltipReport(context, report);
+	Check(v.m_tooltipScrollbarTrack.right == v.m_tooltipScrollbarTrack.left, "hover tooltips do not show a scrollbar");
+	v.m_selectionPinned = true;
 	context.size = {1100, 1000}; v.m_tooltipScroll = 0;
 
 	// Resource reports must outlive PaintGraphTooltip and retain their cached layout.
@@ -158,6 +178,6 @@ int UBA_TOOLTIP_SELECTION_TEST_ENTRY()
 	Check(work.entries.size() == 1 && work.entries[0].count == 2 && v.GetTooltipCopyText(true).find(TC("ReceiveCas\t2\t")) != TString::npos, "coalesced work hints refresh cached counts");
 	v.Reset();
 	Check(!v.m_tooltipTextReport && v.m_workReport.rows.empty() && v.m_graphReport.rows.empty(), "reset releases all pinned report and selection state");
-	puts("PASS: all tooltip types, column hit-testing, TSV copy, multiline offsets, scrolling, live duration remapping, graph/work caching and coalesced hints");
+	puts("PASS: all tooltip types, column hit-testing, TSV copy, multiline offsets, scrollbar interaction, live duration remapping, graph/work caching and coalesced hints");
 	return 0;
 }

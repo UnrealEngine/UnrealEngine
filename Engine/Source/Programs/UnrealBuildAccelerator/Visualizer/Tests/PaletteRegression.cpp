@@ -47,8 +47,9 @@ int wmain()
 			Check(Contrast(view.m_textColor, PaletteBackend::Color(bg)) >= 4.5, "primary text contrast on every UI surface");
 			Check(Contrast(view.m_mutedColor, PaletteBackend::Color(bg)) >= 4.5, "secondary text stays readable on every UI surface");
 		}
-		for (auto bg : {view.m_summaryHealthyBrush, view.m_summaryWarningBrush, view.m_summaryErrorBrush})
+		for (auto bg : {view.m_summaryHealthyBrush, view.m_summaryNeutralBrush, view.m_summaryWarningBrush, view.m_summaryErrorBrush})
 			Check(Contrast(view.m_textColor, PaletteBackend::Color(bg)) >= 4.5, "build count contrast on healthy/warning/error badges");
+		Check(Contrast(view.m_mutedColor, PaletteBackend::Color(view.m_summaryNeutralBrush)) >= 4.5, "race-kill badge is readable without looking like an error");
 		Check(Contrast(view.m_textWarningColor, PaletteBackend::Color(view.m_summaryWarningBrush)) >= 4.5, "inline throttle warning is readable");
 		Check(Contrast(view.m_textErrorColor, PaletteBackend::Color(view.m_summaryErrorBrush)) >= 4.5, "inline killing/error message is readable");
 		{
@@ -79,9 +80,11 @@ int wmain()
 				minimum = Min(minimum, ratio);
 				Check(ratio >= (dark ? 4.5 : 7.5), "normal and selected labels retain theme-specific contrast on all twelve process states");
 			}
-			for (auto io : {p.recv, p.send})
-				for (int shift : {0, 8, 16})
-					Check(abs(int((PaletteBackend::Color(io) >> shift) & 255) - int((PaletteBackend::Color(p.success) >> shift) & 255)) <= 8, "I/O remains a nearby shade, not a competing color");
+			for (int shift : {0, 8, 16})
+				Check(abs(int((PaletteBackend::Color(p.recv) >> shift) & 255) - int((PaletteBackend::Color(p.success) >> shift) & 255)) <= 8, "read shading remains a quiet nearby completed-bar color");
+			int writeDistance = 0;
+			for (int shift : {0, 8, 16}) writeDistance += abs(int((PaletteBackend::Color(p.send) >> shift) & 255) - int((PaletteBackend::Color(p.success) >> shift) & 255));
+			Check(writeDistance >= 20 && Luminance(PaletteBackend::Color(p.send)) > Luminance(PaletteBackend::Color(p.success)), "WriteFile shading is visibly brighter than the completed-bar fill");
 		}
 		if (dark)
 		{

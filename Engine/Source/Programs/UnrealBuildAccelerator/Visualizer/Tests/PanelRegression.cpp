@@ -11,9 +11,10 @@ struct PanelContext : VisualizerBackend::PaintContext
 	COLORREF color = 0;
 	float opacity = 1, minimumLabelAlpha = 1;
 	int labels = 0, rectangles = 0, watermarkDraws = 0, hordeY = -1;
-	struct AlertDraw { TString text; RECT bar; };
+	struct AlertDraw { TString text; RECT bar; BrushHandle brush; COLORREF color; };
 	Vector<AlertDraw> alerts;
 	Vector<TString> textDraws;
+	BrushHandle lastFill = nullptr;
 	SIZE GetClientSize() override { return {1100, 450}; }
 	void SetPen(PenHandle) override {}
 	void SetBrush(BrushHandle) override {}
@@ -26,11 +27,11 @@ struct PanelContext : VisualizerBackend::PaintContext
 	{
 		if (text.Equals(TCV("View")) || text.Equals(TCV("?"))) return; // Header, not process labels.
 		TString value(text.data, text.count);
-		if (value.find(TC("KILLING")) == 0 || value.find(TC("RECENT KILL")) == 0 || value.find(TC("THROTTLING")) == 0) { alerts.push_back({value, bar}); return; }
+		if (value.find(TC("KILLING")) == 0 || value.find(TC("RECENT KILL")) == 0 || value.find(TC("THROTTLING")) == 0) { alerts.push_back({value, bar, lastFill, color}); return; }
 		if (text.Equals(TC("In Progress")) || text.Equals(TC("Success")) || text.Equals(TC("Error")) || text.Equals(TC("Paused")) || text.Equals(TC("Incomplete")) || text.Equals(TC("Cancelled"))) { ++watermarkDraws; return; }
 		++labels; minimumLabelAlpha = Min(minimumLabelAlpha, opacity);
 	}
-	void FillRect(const RECT&, BrushHandle) override {}
+	void FillRect(const RECT&, BrushHandle brush) override { lastFill = brush; }
 	void FillRectF(float, float, float, float, BrushHandle, float = 1) override { ++rectangles; }
 	void SetTextOpacity(float value) override { opacity = value; }
 	void Rectangle(int, int, int, int) override {}
@@ -203,13 +204,19 @@ int wmain()
 			Check(backend.context.alerts.size() == 1, "scheduler messages share one inline badge");
 			auto& alert = backend.context.alerts[0];
 			auto controls = alertView.GetSummaryButtonRect(Visualizer::Button_Layers);
-			Check(alert.bar.top == 4 && alert.bar.bottom <= controls.bottom && alert.bar.left > 80 && alert.bar.right < controls.left, "alert stays between stats and controls on the top row");
+			Check(alert.bar.top == 6 && alert.bar.bottom <= controls.bottom && alert.bar.left > 80 && alert.bar.right < controls.left, "alert stays between stats and controls with its text optically centered in the badge");
 			if (state & Visualizer::Alert_Throttling) Check(alert.text.find(TC("THROTTLING")) != TString::npos, "throttling stays visible alongside killing");
 			if (state & Visualizer::Alert_Killing) Check(alert.text.find(TC("KILLING")) != TString::npos, "killing stays visible alongside throttling");
+			if (state & (Visualizer::Alert_Killing | Visualizer::Alert_RecentKill)) Check(alert.brush == alertView.m_summaryNeutralBrush && alert.color == alertView.m_mutedColor, "race killing uses a neutral badge rather than the memory-error red");
+			else Check(alert.brush == alertView.m_summaryWarningBrush && alert.color == alertView.m_textWarningColor, "memory throttling remains a warning badge");
 			if (width == 1100 && state & (Visualizer::Alert_Killing | Visualizer::Alert_RecentKill)) Check(alert.text.find(TC(": race")) != TString::npos, "kill reason retained when room permits");
 			bool errorsVisible = false; for (auto& text : backend.context.textDraws) errorsVisible |= text == TC("3 errors");
 			Check(errorsVisible, "nonzero errors retain priority over secondary stats in narrow headers");
 		}
+		alertView.m_traceView.lastKillReason = TC("mem"); alertView.m_traceView.lastKillProcessTime = MsToTime(1000); alertView.m_traceView.lastSpawningDelayStartTime = 0;
+		backend.context.alerts.clear();
+		if (panel) alertView.PaintActiveWorkView(backend.context); else alertView.PaintSummary(backend.context);
+		Check(backend.context.alerts.size() == 1 && backend.context.alerts[0].brush == alertView.m_summaryErrorBrush && backend.context.alerts[0].color == alertView.m_textErrorColor, "out-of-memory killing alone uses the red error badge");
 		alertView.m_traceView.finished = true; backend.context.alerts.clear();
 		if (panel) alertView.PaintActiveWorkView(backend.context); else alertView.PaintSummary(backend.context);
 		Check(backend.context.alerts.empty(), "completed trace does not display stale scheduling alerts");

@@ -14,12 +14,32 @@ namespace uba
 		if (x != m_scrollPosX || y != m_scrollPosY) { UpdateScrollbars(true); UpdateSelection(); Redraw(false); }
 	}
 
+	void Visualizer::EndScrollZoomGesture()
+	{
+		m_zoomScrollTarget = ~0u;
+		m_zoomScrollRemainder = 0;
+	}
+
 	bool Visualizer::HandleScroll(POINT point, float dx, float dy, bool control, bool horizontalZoom)
 	{
 		// Pinned cards own every wheel gesture, including modifier keys. Fractional
 		// trackpad deltas must accumulate instead of being rounded away per event.
 		if (m_selectionPinned)
 		{
+			if (control)
+			{
+				m_tooltipZoomRemainder += dy;
+				int steps = int(m_tooltipZoomRemainder / 120.0f);
+				if (!steps) return false;
+				m_tooltipZoomRemainder -= float(steps) * 120.0f;
+				u32 size = u32(Max(9, Min(20, int(m_config.tooltipFontSize) + steps)));
+				if (size == m_config.tooltipFontSize) return false;
+				m_config.tooltipFontSize = size;
+				UpdateTooltipFonts();
+				Redraw(false);
+				return true;
+			}
+			m_tooltipZoomRemainder = 0;
 			m_tooltipScrollRemainder -= dy / 3.0f;
 			int pixels = int(m_tooltipScrollRemainder);
 			m_tooltipScrollRemainder -= float(pixels);
@@ -29,38 +49,90 @@ namespace uba
 		Visualizer::UpdateSelection(point);
 		if (!control && !horizontalZoom && !m_config.ScaleHorizontalWithScrollWheel)
 		{
-			m_zoomScrollTarget = ~0u; m_zoomScrollRemainder = 0;
+			EndScrollZoomGesture();
 			PanView(dx, dy); return false;
 		}
 		if (control)
 		{
-			u32 target = !IsActiveWorkView() && (m_statsSelected || m_activeProcessGraphSelected || m_activeSection == 4) ? 4 : m_activeSection;
-			if (target != m_zoomScrollTarget) { m_zoomScrollTarget = target; m_zoomScrollRemainder = 0; }
+			// The thing under the pointer at the beginning owns the complete gesture.
+			// Resizing content can move another section under a stationary pointer;
+			// never let that silently redirect later wheel events.
+			if (m_zoomScrollTarget == ~0u)
+			{
+				m_zoomScrollTarget = !IsActiveWorkView() && (m_statsSelected || m_activeProcessGraphSelected || m_activeSection == 4) ? 4 : m_activeSection;
+				m_zoomScrollRemainder = 0;
+			}
+			u32 target = m_zoomScrollTarget;
+			if (target == ~0u) return false;
 			m_zoomScrollRemainder += dy;
 			int steps = int(m_zoomScrollRemainder / 120.0f);
 			if (!steps) return false;
 			m_zoomScrollRemainder -= float(steps) * 120.0f;
-			if (target == 4) { SetGraphHeight(GetGraphHeight() + steps * 8); return true; }
+
+			const int oldContentHeight = m_contentHeight;
+			const float oldScrollY = m_scrollPosY;
+			const int oldHeader = IsActiveWorkView() ? GetPanelHeaderHeight() : GetSummaryHeight();
+			const float oldEffectiveScale = m_config.horizontalScaleValue * m_zoomValue;
+			const float timeAtCursor = oldEffectiveScale > 0.0f ? float(point.x - m_progressRectLeft - m_scrollPosX) / oldEffectiveScale : 0.0f;
+			bool changed = false;
+			bool processZoom = target == 1 || target == 2;
+			if (target == 4)
+			{
+				u32 height = u32(Max(24, Min(GetGraphHeight() + steps * 8, 192)));
+				changed = height != m_config.graphHeight;
+				m_config.graphHeight = height;
+			}
 			if (target == 0 || target == 3)
 			{
-				m_config.fontSize = u32(Max(8, Min(30, int(m_config.fontSize) + steps)));
-				UpdateDefaultFont();
+				u32 size = u32(Max(8, Min(30, int(m_config.fontSize) + steps)));
+				changed = size != m_config.fontSize;
+				if (changed) { m_config.fontSize = size; UpdateDefaultFont(); }
 			}
 			else if (target == 1)
-				m_config.maxActiveProcessHeight = u32(Max(5, Min(32, int(m_config.maxActiveProcessHeight) + steps)));
+			{
+				u32 height = u32(Max(5, Min(32, int(m_config.maxActiveProcessHeight) + steps)));
+				changed = height != m_config.maxActiveProcessHeight;
+				m_config.maxActiveProcessHeight = height;
+			}
 			else if (target == 2)
 			{
-				float oldZoom = m_zoomValue;
-				m_config.boxHeight = u32(Max(1, Min(128, int(m_config.boxHeight) + steps)));
-				UpdateProcessFont();
-				// Lane height is independent of the time axis.
-				m_config.horizontalScaleValue *= oldZoom / m_zoomValue;
+				u32 height = u32(Max(1, Min(128, int(m_config.boxHeight) + steps)));
+				changed = height != m_config.boxHeight;
+				if (changed) { m_config.boxHeight = height; UpdateProcessFont(); }
+			}
+			else if (target != 4) return false;
+			if (!changed) return false;
+
+			// Process zoom is two-dimensional. Use the same per-notch factor as the
+			// horizontal wheel path, then compensate for the lane font's zoom term so
+			// the requested scale is exact and remains under the cursor.
+			if (processZoom)
+			{
+				float desiredEffectiveScale = oldEffectiveScale * float(std::exp(double(steps) * 0.072));
+				m_config.horizontalScaleValue = Max(0.001f, Min(1000.0f, desiredEffectiveScale / m_zoomValue));
+				m_config.AutoScaleHorizontal = false;
+				m_autoScroll = false;
 				DirtyBitmaps(true);
 			}
-			else return false;
-			RecalculateLayout(); UpdateSelection(); Redraw(false); return true;
+
+			RecalculateLayout();
+			if (processZoom)
+			{
+				float newEffectiveScale = m_config.horizontalScaleValue * m_zoomValue;
+				m_scrollPosX = float(point.x - m_progressRectLeft) - timeAtCursor * newEffectiveScale;
+			}
+			if (!IsActiveWorkView() && oldContentHeight > oldHeader && m_contentHeight > oldHeader)
+			{
+				float fraction = (float(point.y) - oldScrollY - float(oldHeader)) / float(oldContentHeight - oldHeader);
+				fraction = Max(0.0f, Min(1.0f, fraction));
+				float newContentY = float(oldHeader) + fraction * float(m_contentHeight - oldHeader);
+				m_scrollPosY = float(point.y) - newContentY;
+			}
+			m_scrollPosX = Max(Min(0.0f, float(m_clientWidth - m_contentWidth)), Min(0.0f, m_scrollPosX));
+			m_scrollPosY = Max(Min(0.0f, float(m_clientHeight - m_contentHeight)), Min(0.0f, m_scrollPosY));
+			UpdateScrollbars(true); UpdateSelection(point); Redraw(false); return true;
 		}
-		m_zoomScrollTarget = ~0u; m_zoomScrollRemainder = 0;
+		EndScrollZoomGesture();
 		float delta = dy != 0 ? dy : dx;
 		if (delta == 0.0f) return false;
 		float oldScale = m_config.horizontalScaleValue;

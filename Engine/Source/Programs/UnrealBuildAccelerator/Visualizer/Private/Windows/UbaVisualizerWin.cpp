@@ -361,7 +361,7 @@ namespace uba
 		WNDCLASSEX wndClassEx;
 		ZeroMemory(&wndClassEx, sizeof(wndClassEx));
 		wndClassEx.cbSize = sizeof(wndClassEx);
-		wndClassEx.style = CS_HREDRAW | CS_VREDRAW;
+		wndClassEx.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
 		wndClassEx.lpfnWndProc = &StaticWinProc;
 		wndClassEx.hIcon = LoadIcon(hInstance, MAKEINTRESOURCE(123));
 		wndClassEx.hCursor = 0;
@@ -1109,14 +1109,6 @@ namespace uba
 				if (!m_traceView.finished) SetTimer(m_hwnd, 0, 200, NULL);
 				return 0;
 			}
-			if (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected)
-			{
-				GetCursorPos(&m_tooltipAnchor);
-				ScreenToClient(m_hwnd, &m_tooltipAnchor);
-				m_selectionPinned = true;
-				Redraw(false);
-				break;
-			}
 			if (m_buttonSelected == Button_Help) { SetFocus(hWnd); ShowHelp(); return 0; }
 			if (m_buttonSelected == Button_Layers) { ShowLayersMenu(); return 0; }
 			if (m_buttonSelected == Button_TraceMore) { auto r = m_traceMoreRect; SendMessage(hWnd, WM_SHOWMENU, 3, MAKELPARAM(r.left, r.bottom)); return 0; }
@@ -1203,6 +1195,23 @@ namespace uba
 			break;
 		}
 
+		case WM_LBUTTONDBLCLK:
+		{
+			if (m_selectionPinned) break;
+			POINTS p = MAKEPOINTS(lParam);
+			POINT point{p.x, p.y};
+			Visualizer::UpdateSelection(point);
+			if (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected)
+			{
+				StopDragToScroll();
+				m_tooltipAnchor = point;
+				m_selectionPinned = true;
+				Redraw(false);
+			}
+			else StartDragToScroll(point);
+			break;
+		}
+
 		case WM_SETCURSOR:
 		{
 			static HCURSOR arrow = LoadCursorW(NULL, IDC_ARROW);
@@ -1233,6 +1242,11 @@ namespace uba
 			if (m_selectionPinned)
 			{
 				POINT point; GetCursorPos(&point); ScreenToClient(hWnd, &point);
+				if (PtInRect(&m_tooltipScrollbarTrack, point))
+				{
+					SetCursor(arrow);
+					break;
+				}
 				useHand = GetTooltipSourceLink(point) != nullptr;
 				if (!useHand && m_tooltipTextReport && PtInRect(&m_tooltipBounds, point))
 				{
@@ -1255,6 +1269,7 @@ namespace uba
 		}
 		case WM_CAPTURECHANGED:
 			m_tooltipSelecting = false; m_tooltipPressedSource = {};
+			m_tooltipScrollbarPressed = m_tooltipScrollbarDragging = false;
 			break;
 
 		case WM_SHOWMENU:
@@ -1553,6 +1568,9 @@ namespace uba
 				}
 			break;
 		}
+		case WM_KEYUP:
+			if (wParam == VK_CONTROL || wParam == VK_LCONTROL || wParam == VK_RCONTROL) EndScrollZoomGesture();
+			break;
 		case WM_CHAR:
 		{
 			tchar c = static_cast<tchar>(wParam);

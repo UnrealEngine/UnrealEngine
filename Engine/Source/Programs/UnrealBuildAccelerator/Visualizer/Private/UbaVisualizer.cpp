@@ -222,13 +222,14 @@ namespace uba
 			m_processBrushes[0].returned = CreateBrush(85, 100, 117);
 			m_processBrushes[1].returned = CreateBrush(100, 113, 130);
 
-			// I/O is a quiet variation of the completed bar, not a competing status color.
+			// Reads stay quiet; writes are a brighter green so WriteFile-heavy tails
+			// remain visible without returning to the old purple process bars.
 			m_processBrushes[0].recv = CreateBrush(51, 107, 77);
 			m_processBrushes[1].recv = CreateBrush(61, 116, 85);
 			m_processBrushes[0].success = CreateBrush(55, 114, 82);
 			m_processBrushes[1].success = CreateBrush(65, 122, 90);
-			m_processBrushes[0].send = CreateBrush(59, 118, 87);
-			m_processBrushes[1].send = CreateBrush(69, 124, 95);
+			m_processBrushes[0].send = CreateBrush(45, 120, 76);
+			m_processBrushes[1].send = CreateBrush(48, 126, 80);
 			m_processBrushes[0].cacheFetchTest = CreateBrush(90, 96, 132);
 			m_processBrushes[1].cacheFetchTest = CreateBrush(103, 111, 150);
 			m_processBrushes[0].cacheFetchDownload = CreateBrush(113, 88, 129);
@@ -250,6 +251,7 @@ namespace uba
 			m_traceButtonSelectedBrush = CreateBrush(58, 78, 97);
 			m_headerBrush = CreateBrush(36, 43, 52);
 			m_summaryHealthyBrush = CreateBrush(45, 81, 60);
+			m_summaryNeutralBrush = CreateBrush(54, 62, 71);
 			m_summaryWarningBrush = CreateBrush(80, 61, 32);
 			m_summaryErrorBrush = CreateBrush(87, 43, 53);
 
@@ -284,8 +286,8 @@ namespace uba
 			m_processBrushes[1].recv = CreateBrush(139, 199, 157);
 			m_processBrushes[0].success = CreateBrush(171, 219, 183);
 			m_processBrushes[1].success = CreateBrush(143, 205, 162);
-			m_processBrushes[0].send = CreateBrush(175, 224, 188);
-			m_processBrushes[1].send = CreateBrush(147, 210, 167);
+			m_processBrushes[0].send = CreateBrush(183, 229, 195);
+			m_processBrushes[1].send = CreateBrush(158, 218, 179);
 			m_processBrushes[0].cacheFetchTest = CreateBrush(195, 202, 233);
 			m_processBrushes[1].cacheFetchTest = CreateBrush(170, 181, 220);
 			m_processBrushes[0].cacheFetchDownload = CreateBrush(216, 195, 231);
@@ -307,6 +309,7 @@ namespace uba
 			m_traceButtonSelectedBrush = CreateBrush(192, 212, 230);
 			m_headerBrush = CreateBrush(231, 237, 243);
 			m_summaryHealthyBrush = CreateBrush(211, 236, 222);
+			m_summaryNeutralBrush = CreateBrush(220, 226, 232);
 			m_summaryWarningBrush = CreateBrush(253, 236, 190);
 			m_summaryErrorBrush = CreateBrush(251, 221, 224);
 
@@ -2963,24 +2966,32 @@ namespace uba
 			if (font.handle) m_backend.DeleteFont(font.handle);
 			font = {};
 		}
+		UpdateTooltipFonts();
+		m_sessionStepY = m_defaultFont.height + 10;
+		m_timelineFont = m_defaultFont;
+	}
+
+	void Visualizer::UpdateTooltipFonts()
+	{
 		auto tooltipFont = [&](Font& font, const tchar* family, int height)
 		{
 			if (font.handle) m_backend.DeleteFont(font.handle);
 			font.handle = m_backend.CreateFont(family, height, false);
 			font.height = height; font.offset = 0;
 		};
+		// Detail cards are intentionally independent of interface/title scaling.
+		// They contain dense process/session statistics and should always use the
+		// same compact, readable typography.
 		#if PLATFORM_WINDOWS
-		tooltipFont(m_tooltipFont, TC("Segoe UI"), Max(14, int(m_config.fontSize) + 2));
+		tooltipFont(m_tooltipFont, TC("Segoe UI"), int(m_config.tooltipFontSize));
 		tooltipFont(m_tooltipTitleFont, TC("Segoe UI Semibold"), m_tooltipFont.height + 1);
 		#else
-		tooltipFont(m_tooltipFont, TC("HelveticaNeue"), Max(14, int(m_config.fontSize) + 2));
+		tooltipFont(m_tooltipFont, TC("HelveticaNeue"), int(m_config.tooltipFontSize));
 		tooltipFont(m_tooltipTitleFont, TC("HelveticaNeue-Medium"), m_tooltipFont.height + 1);
 		#endif
-		m_processReport.layoutWidth = 0;
-		m_sessionReport.layoutWidth = 0;
-		m_errorReport.layoutWidth = 0;
-		m_sessionStepY = m_defaultFont.height + 10;
-		m_timelineFont = m_defaultFont;
+		for (TooltipReport* report : {&m_processReport, &m_sessionReport, &m_errorReport, &m_graphReport, &m_workReport, &m_activeGraphReport, &m_helpReport})
+			report->layoutWidth = 0;
+		m_tooltipCaretWidths.clear();
 	}
 
 	void Visualizer::UpdateProcessFont()

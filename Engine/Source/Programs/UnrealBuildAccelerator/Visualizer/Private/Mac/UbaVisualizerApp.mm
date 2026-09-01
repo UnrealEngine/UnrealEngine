@@ -833,7 +833,8 @@ namespace uba
 				Redraw(false);
 			if (m_selectionPinned && m_tooltipTextReport)
 			{
-				if (GetTooltipSourceLink({int(x), int(y)})) [[NSCursor pointingHandCursor] set];
+				if (x >= m_tooltipScrollbarTrack.left && x < m_tooltipScrollbarTrack.right && y >= m_tooltipScrollbarTrack.top && y < m_tooltipScrollbarTrack.bottom) [[NSCursor arrowCursor] set];
+				else if (GetTooltipSourceLink({int(x), int(y)})) [[NSCursor pointingHandCursor] set];
 				else if (x >= m_tooltipBounds.left && x < m_tooltipBounds.right && y >= m_tooltipBounds.top && y < m_tooltipBounds.bottom) [[NSCursor IBeamCursor] set];
 				else [[NSCursor arrowCursor] set];
 			}
@@ -841,7 +842,7 @@ namespace uba
 			else [[NSCursor arrowCursor] set];
 		}
 
-		void MouseDown(CGFloat x, CGFloat y, bool extend = false)
+		void MouseDown(CGFloat x, CGFloat y, bool extend = false, bool pinHovered = false)
 		{
 			((VisualizerBackendMac&)m_backend).m_mousePos =  { (int)x, (int)y };
 			if (m_selectionPinned)
@@ -854,7 +855,7 @@ namespace uba
 			UpdateSelection();
 			if (HandleTraceControl()) { if (!m_traceView.finished) [m_view startTimer]; return; }
 			if (m_buttonSelected == Button_Help) { ShowHelp(); return; }
-			if (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected)
+			if (pinHovered && (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected))
 			{
 				m_tooltipAnchor = {int(x), int(y)}; m_selectionPinned = true; Redraw(false); return;
 			}
@@ -1051,6 +1052,12 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 
 - (BOOL)acceptsFirstResponder { return YES; }
 
+- (void)flagsChanged:(NSEvent*)event
+{
+	if (!(event.modifierFlags & NSEventModifierFlagControl)) _visualizer->EndScrollZoomGesture();
+	[super flagsChanged:event];
+}
+
 - (BOOL)performKeyEquivalent:(NSEvent*)event
 {
 	NSString* key = event.charactersIgnoringModifiers.lowercaseString;
@@ -1195,7 +1202,7 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 		[NSMenu popUpContextMenu:CreateNativeMenu(uba::BuildVisualizerMenu(*_visualizer, kind), self) withEvent:event forView:self];
 		return;
 	}
-	_visualizer->MouseDown(p.x, p.y);
+	_visualizer->MouseDown(p.x, p.y, false, event.clickCount >= 2);
 }
 
 - (void)scrollWheel:(NSEvent *)event
@@ -1209,6 +1216,7 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 	float multiplier = event.hasPreciseScrollingDeltas ? 3.0f : 120.0f;
 	_visualizer->m_settingsDirty |= _visualizer->HandleScroll({int(p.x), int(p.y)},
 		float(event.scrollingDeltaX) * multiplier, float(event.scrollingDeltaY) * multiplier, control, horizontal);
+	if (event.hasPreciseScrollingDeltas && (event.phase == NSEventPhaseEnded || event.phase == NSEventPhaseCancelled)) _visualizer->EndScrollZoomGesture();
 	if ((event.phase == NSEventPhaseEnded || !event.hasPreciseScrollingDeltas) && _visualizer->m_settingsDirty)
 		_visualizer->SaveSettings();
 }
@@ -1217,10 +1225,13 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 {
 	if (_visualizer->m_selectionPinned) return;
 	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
-	if (event.phase == NSEventPhaseBegan) _visualizer->m_zoomScrollRemainder = 0;
+	if (event.phase == NSEventPhaseBegan) _visualizer->EndScrollZoomGesture();
 	_visualizer->m_settingsDirty |= _visualizer->HandleScroll({int(p.x), int(p.y)}, 0, float(event.magnification) * 1200.0f, true, false);
-	if ((event.phase == NSEventPhaseEnded || event.phase == NSEventPhaseCancelled) && _visualizer->m_settingsDirty)
-		_visualizer->SaveSettings();
+	if (event.phase == NSEventPhaseEnded || event.phase == NSEventPhaseCancelled)
+	{
+		_visualizer->EndScrollZoomGesture();
+		if (_visualizer->m_settingsDirty) _visualizer->SaveSettings();
+	}
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event

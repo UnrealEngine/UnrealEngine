@@ -8,7 +8,7 @@ struct ErrorContext : VisualizerBackend::PaintContext
 {
 	VisualizerBackend::Font font; SIZE size{1100, 700}; int measurements = 0, lines = 0, fills = 0;
 	COLORREF color = 0;
-	struct DrawnText { TString text; COLORREF color; };
+	struct DrawnText { TString text; COLORREF color; int x; };
 	struct Fill { RECT rect; BrushHandle brush; };
 	Vector<Fill> painted;
 	Vector<DrawnText> drawnText;
@@ -17,7 +17,7 @@ struct ErrorContext : VisualizerBackend::PaintContext
 	void SetFont(const VisualizerBackend::Font& f, bool = false) override { font = f; }
 	void SetTextColor(COLORREF value) override { color = value; } COLORREF GetTextColor() override { return color; }
 	VisualizerBackend::Font& GetFont() override { return font; }
-	void Text(int, int, StringView text, const RECT*) override { drawnText.push_back({TString(text.data, text.count), color}); }
+	void Text(int x, int, StringView text, const RECT*) override { drawnText.push_back({TString(text.data, text.count), color, x}); }
 	void FillRect(const RECT& rect, BrushHandle brush) override { ++fills; painted.push_back({rect, brush}); }
 	void Rectangle(int,int,int,int) override {} void Line(int,int,int,int) override { ++lines; }
 	void Polyline(u32,const Vector<POINT>&) override {} void PolyPolyline(const POINT*,const u32*,u32) override {}
@@ -111,17 +111,51 @@ int wmain(int argc, wchar_t** argv)
 	Check(trace.failedProcesses.size() == 3 && trace.failedProcesses[1].sessionIndex == 1 && trace.GetProcess(trace.failedProcesses[2]).exitCode == 3, "index includes reuse failures and maps reconnected session IDs");
 	Check(trace.sessions[0].processErrorCount == 2 && trace.sessions[1].processErrorCount == 1, "failure counts are cached on their physical sessions, including reuse and reconnect events");
 	context.drawnText.clear();
+	trace.sessions[0].proxyName = TC("proxy-east");
+	trace.sessions[0].memTotal = 1000; trace.sessions[0].memAvail.push_back(400);
+	trace.sessions[0].updates = {0, MsToTime(1000)};
+	trace.sessions[0].networkRecv = {0, 100}; trace.sessions[0].networkSend = {0, 200};
+	trace.sessions[0].storedFilesCount = 3; trace.sessions[0].fetchedFilesCount = 5;
 	v.PaintSessionHeader(context, trace.sessions[0], 0, v.GetSummaryHeight());
-	bool pluralErrors = false;
-	for (auto& draw : context.drawnText) pluralErrors |= draw.text == TC("2 errors") && draw.color == v.m_textErrorColor;
+	bool pluralErrors = false, proxyClient = false, compactMemory = false, received = false, sent = false, connected = false;
+	for (auto& draw : context.drawnText)
+	{
+		pluralErrors |= draw.text == TC("2 errors") && draw.color == v.m_textErrorColor;
+		proxyClient |= draw.text == TC("Proxy: proxy-east");
+		compactMemory |= draw.text.find(TC("Mem ")) == 0 && draw.text.find('/') == TString::npos;
+		received |= draw.text.find(TC("Recv ")) == 0;
+		sent |= draw.text.find(TC("Sent ")) == 0;
+		connected |= draw.text.find(TC("Connected")) != TString::npos;
+	}
 	Check(pluralErrors, "session header shows its plural failure count in the error color");
+	Check(proxyClient && compactMemory && !received && !sent && !connected, "local session header shows proxy use and used memory without helper transfer totals, redundant Connected text or rates");
 	v.SyncSessionDisplay(); v.m_sessionDisplay[1].collapseOverride = 1;
+	trace.sessions[1].proxyCreated = true; trace.sessions[1].proxyName = TC("proxy-west");
+	trace.sessions[1].networkRecv = {0, 300}; trace.sessions[1].networkSend = {0, 400};
+	trace.sessions[1].storedFilesCount = 7; trace.sessions[1].fetchedFilesCount = 11;
 	trace.sessions[1].disconnectTime = 1;
 	context.drawnText.clear();
 	v.PaintSessionHeader(context, trace.sessions[1], 1, v.GetSummaryHeight() + v.m_sessionStepY);
-	bool singleError = false;
-	for (auto& draw : context.drawnText) singleError |= draw.text == TC("1 error") && draw.color == v.m_textErrorColor;
-	Check(v.IsSessionCollapsed(1) && singleError, "collapsed disconnected helper header still shows its singular failure count");
+	bool singleError = false, proxyHost = false, helperRecv = false, helperSent = false;
+	int helperRecvX = -1, helperSentX = -1;
+	for (auto& draw : context.drawnText)
+	{
+		singleError |= draw.text == TC("1 error") && draw.color == v.m_textErrorColor;
+		proxyHost |= draw.text == TC("Proxy host: proxy-west");
+		if (draw.text == TC("Recv 11 files / 400b")) { helperRecv = true; helperRecvX = draw.x; }
+		if (draw.text == TC("Sent 7 files / 300b")) { helperSent = true; helperSentX = draw.x; }
+	}
+	Check(v.IsSessionCollapsed(1) && singleError && proxyHost && helperRecv && helperSent, "collapsed disconnected proxy helper header shows its error, proxy role and correctly directed cumulative transfer totals");
+	trace.sessions[1].name = TC("a-much-longer-helper-name"); trace.sessions[1].fetchedFilesCount = 999; trace.sessions[1].storedFilesCount = 2;
+	context.drawnText.clear();
+	v.PaintSessionHeader(context, trace.sessions[1], 1, v.GetSummaryHeight() + v.m_sessionStepY);
+	int changedRecvX = -1, changedSentX = -1;
+	for (auto& draw : context.drawnText)
+	{
+		if (draw.text.find(TC("Recv 999 files / ")) == 0) changedRecvX = draw.x;
+		if (draw.text.find(TC("Sent 2 files / ")) == 0) changedSentX = draw.x;
+	}
+	Check(helperRecvX == changedRecvX && helperSentX == changedSentX, "helper comparison columns stay aligned when names and counts have different widths");
 	Check(!v.AutoShowFirstError() && !v.m_firstErrorObserved, "failed attempts alone do not auto-popup before the scheduler reports an error");
 	trace.progressErrorCount = 3; trace.progressProcessesTotal = 12345; trace.progressProcessesDone = 1000;
 	v.m_tooltipScroll = 80; v.m_processSelected = true;
@@ -148,6 +182,7 @@ int wmain(int argc, wchar_t** argv)
 	v.m_config.ActiveWorkView = false; v.m_clientWidth = context.size.cx = 1100;
 	context.painted.clear();
 	v.PaintErrorTooltip(context);
+	Check(v.m_tooltipBounds.right - v.m_tooltipBounds.left <= context.size.cx * 85 / 100 && v.m_tooltipBounds.bottom - v.m_tooltipBounds.top < context.size.cy * 9 / 10, "large error cards leave a clear outside dismissal gutter");
 	Check(!context.painted.empty() && context.painted[0].brush == v.m_tooltipBackgroundBrush, "error card retains its neutral background behind the header, footer and gutters");
 	u32 groups = 0, links = 0; bool missing = false;
 	for (auto& row : v.m_errorReport.rows) { groups += row.kind == TooltipReport::Section; links += row.kind == TooltipReport::SourceLink; missing |= row.label == TC("No diagnostic output was recorded for this process."); }
