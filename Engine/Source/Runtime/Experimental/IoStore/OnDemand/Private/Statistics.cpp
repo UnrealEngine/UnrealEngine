@@ -346,12 +346,16 @@ private:
 	double VarianceAccumulator;
 };
 
+/**
+* Tracks the per-call delta of monotonically increasing counters.
+* Entries are identified by the key built by UE_DELTA_KEY below
+*/
 class FDeltaTracking
 {
 public:
-	int64 Get(FStringView Name, int64 Value)
+	int64 Get(uint64 Key, int64 Value)
 	{
-		if (int64* PrevValue = IntTotals.FindByHash(GetTypeHash(Name), Name))
+		if (int64* PrevValue = IntTotals.Find(Key))
 		{
 			const int64 Delta = Value - *PrevValue;
 			*PrevValue = Value;
@@ -360,19 +364,14 @@ public:
 		}
 		else
 		{
-			IntTotals.Add(FString(Name), Value);
+			IntTotals.Add(Key, Value);
 			return Value;
 		}
 	}
 
-	uint32 Get(FStringView Name, uint32 Value)
+	double Get(uint64 Key, double Value)
 	{
-		return static_cast<uint32>(Get(Name, static_cast<int64>(Value)));
-	}
-
-	double Get(FStringView Name, double Value)
-	{
-		if (double* PrevValue = RealTotals.FindByHash(GetTypeHash(Name), Name))
+		if (double* PrevValue = RealTotals.Find(Key))
 		{
 			const double Delta = Value - *PrevValue;
 			*PrevValue = Value;
@@ -381,23 +380,33 @@ public:
 		}
 		else
 		{
-			RealTotals.Add(FString(Name), 0.0);
+			RealTotals.Add(Key, Value);
 			return Value;
 		}
 	}
 
 private:
 
-	TMap<FString, int64> IntTotals;
-	TMap<FString, double> RealTotals;
+	TMap<uint64, int64> IntTotals;
+	TMap<uint64, double> RealTotals;
 
 } static GDeltaTracking;
 
 // delta tracking for per-frame csv tracking
 static FDeltaTracking GCsvDeltaTracking;
 
-#define CSV_TRACK_COUNTER_DELTA(Counter) GCsvDeltaTracking.Get(TEXTVIEW(#Counter), Counter.Get())
-#define CSV_TRACK_DELTA(Value) GCsvDeltaTracking.Get(TEXTVIEW(#Value), Value)
+/**
+* Builds a delta-tracking key that is unique per logical counter.
+* The key can't be derived from the counter's name because tracking macros stringify their own
+* argument, which produces identical text
+* High 32 bits come from __COUNTER__, which yields a new value for every expansion and so separates
+* counters duplicated by the preprocessor.
+* Low 32 bits are a caller-supplied instance id, separating counters duplicated at runtime
+*/
+#define UE_DELTA_KEY(Instance) ((uint64(uint32(__COUNTER__)) << 32) | uint32(Instance))
+
+#define CSV_TRACK_COUNTER_DELTA(Counter) GCsvDeltaTracking.Get(UE_DELTA_KEY(0), Counter.Get())
+#define CSV_TRACK_DELTA(Value) GCsvDeltaTracking.Get(UE_DELTA_KEY(0), Value)
 #define CSV_TRACK_COUNTER_DELTA_INT(Counter) int32(CSV_TRACK_COUNTER_DELTA(Counter))
 
 
@@ -1108,7 +1117,7 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 	// Always-on minimal Iax CSV counters.
 	CSV_CUSTOM_STAT_DEFINED(DiskWriteRateMBps, GCacheWriteRate.Get(), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT_DEFINED(HttpGetBytes, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.GetBytes), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT_DEFINED(HttpDurationAvgMs, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.DurationAvgMs), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT_DEFINED(HttpDurationAvgMs, int32(HttpCounters.DurationAvgMs.Get()), ECsvCustomStatOp::Set);
 
 	// Diagnostic gated behind iax.CsvStats.Verbose
 	if (!GIaxCsvStatsVerbose)
@@ -1182,7 +1191,7 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 		CSV_CUSTOM_STAT_DEFINED(InstallerInstallCount, CSV_TRACK_COUNTER_DELTA_INT(InstallerCounters.InstallCount), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(InstallerInflightCount, CSV_TRACK_COUNTER_DELTA_INT(InstallerCounters.InflightCount), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(InstallerDownloadedBytes, CSV_TRACK_COUNTER_DELTA_INT(InstallerCounters.DownloadedBytes), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallerDurationAvgMs, GCsvDeltaTracking.Get(TEXTVIEW("InstallerDurationAvgMs"), DurationAvgMs), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerDurationAvgMs, int32(FMath::RoundToInt64(DurationAvgMs)), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(InstallerAvgCacheHitPct, int32(FMath::RoundToInt64(CacheHitAvgPct)), ECsvCustomStatOp::Set);
 
 		CSV_CUSTOM_STAT_DEFINED(InstallerCompletionTimeAvg30s, GInstallerDurationAverage30s.Get(), ECsvCustomStatOp::Set);
@@ -1932,10 +1941,10 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 		auto ReportHttpStats = [&OutAnalyticsArray](const TCHAR* Prefix, EHttpRequestType Type)
 		{
 #define UE_PREFIX(Name) WriteToString<128>(Prefix, Name)
-#define UE_TRACK_DELTA(Name, Value) *Name, GDeltaTracking.Get(Name, Value)
+#define UE_TRACK_DELTA(Name, Value) *Name, GDeltaTracking.Get(UE_DELTA_KEY(Type), Value)
 
-			const int64 ByteCount = GDeltaTracking.Get(UE_PREFIX(TEXT("HttpDownloadedBytes")), GHttpDownloadedBytes[(uint8)Type].Get());
-			const int64 GetCount = GDeltaTracking.Get(UE_PREFIX(TEXT("HttpGetCount")), GHttpGetCount[(uint8)Type].Get());
+			const int64 ByteCount = GDeltaTracking.Get(UE_DELTA_KEY(Type), GHttpDownloadedBytes[(uint8)Type].Get());
+			const int64 GetCount = GDeltaTracking.Get(UE_DELTA_KEY(Type), GHttpGetCount[(uint8)Type].Get());
 
 			const double DataRateBPS = GHttpDurationMsSum[(uint8)Type] > 0 ? static_cast<double>(ByteCount) / (static_cast<double>(GHttpDurationMsSum[(uint8)Type]) / 1000.0) : 0.0;
 			const double DurationMean = GetCount ? static_cast<double>(GHttpDurationMsSum[(uint8)Type]) / static_cast<double>(GetCount) : 0.0;
@@ -1977,7 +1986,7 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 
 	if (GIasReportCacheAnalyticsEnabled)
 	{
-#define UE_TRACK_DELTA(Name, Value) TEXT(Name), GDeltaTracking.Get(TEXTVIEW(Name), Value)
+#define UE_TRACK_DELTA(Name, Value) TEXT(Name), GDeltaTracking.Get(UE_DELTA_KEY(0), Value)
 		const float CacheUsagePercent = GCacheMaxBytes > 0 ? 100.f * (float(GCacheCachedBytes.Get()) / float(GCacheMaxBytes)) : 0.f;
 
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
@@ -3003,6 +3012,11 @@ void FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType CasType
 }
 
 #undef UE_ENABLE_ONSCREEN_STATISTICS
+
+#undef CSV_TRACK_COUNTER_DELTA_INT
+#undef CSV_TRACK_DELTA
+#undef CSV_TRACK_COUNTER_DELTA
+#undef UE_DELTA_KEY
 
 #endif // IAS_WITH_STATISTICS
 
