@@ -272,6 +272,7 @@ void SRigVMEditorGraphExplorer::Tick(const FGeometry& InAllottedGeometry, const 
 					const TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Element = TreeView->FindElement(RenameKey);
 					if (Element.IsValid())
 					{
+						TreeView->ClearSelection();
 						TreeView->SetItemSelection(Element, true, ESelectInfo::Direct);
 						TreeView->RequestScrollIntoView(Element);
 
