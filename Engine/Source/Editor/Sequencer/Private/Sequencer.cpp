@@ -11064,7 +11064,7 @@ void FSequencer::ClearGlobalMarkedFrames()
 	bGlobalMarkedFramesCached = false;
 }
 
-void FSequencer::ToggleMarkAtPlayPosition()
+void FSequencer::ToggleMarkAtPlayPosition(const bool bInOpenEditDialog)
 {
 	using namespace UE::Sequencer;
 
@@ -11100,7 +11100,8 @@ void FSequencer::ToggleMarkAtPlayPosition()
 	}
 	else
 	{
-		AddMarkedFrameInternal(FMovieSceneMarkedFrame(TickFrameNumber), LOCTEXT("AddMarkedFrameTransaction", "Add Mark"));
+		const FText TransactionText = LOCTEXT("AddMarkedFrameTransaction", "Add Mark");
+		AddMarkedFrameInternal(FMovieSceneMarkedFrame(TickFrameNumber), TransactionText, bInOpenEditDialog);
 	}
 }
 
@@ -11388,7 +11389,7 @@ void FSequencer::AddMarkedFrameRange(const FFrameNumber InStartFrame, const FFra
 	AddMarkedFrameInternal(FMovieSceneMarkedFrame(InStartFrame, InEndFrame), LOCTEXT("AddMarkedFrameRangeTransaction", "Add Mark Range"));
 }
 
-void FSequencer::AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText)
+void FSequencer::AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText, const bool bInOpenEditDialog)
 {
 	const UMovieSceneSequence* const FocusedMovieSequence = GetFocusedMovieSceneSequence();
 	if (!FocusedMovieSequence)
@@ -11407,7 +11408,8 @@ void FSequencer::AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFr
 		return;
 	}
 
-	if (FSlateApplication::IsInitialized()
+	if (bInOpenEditDialog
+		&& FSlateApplication::IsInitialized()
 		&& !FApp::IsUnattended()
 		&& !IsRunningCommandlet()
 		&& !GIsRunningUnattendedScript)
@@ -12286,7 +12288,11 @@ void FSequencer::BindCommands()
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleMarkAtPlayPosition,
-		FExecuteAction::CreateSP( this, &FSequencer::ToggleMarkAtPlayPosition));
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleMarkAtPlayPosition, /*bInOpenEditDialog=*/true));
+
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleMarkAtPlayPositionWithoutDialog,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleMarkAtPlayPosition, /*bInOpenEditDialog=*/false));
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleMarkRangeAtPlayPosition,

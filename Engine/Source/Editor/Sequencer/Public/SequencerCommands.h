@@ -317,6 +317,9 @@ public:
 	/** Sets or clears a mark at the current play position. Also clears a mark range starting at the play position. */
 	TSharedPtr< FUICommandInfo > ToggleMarkAtPlayPosition;
 
+	/** Sets or clears a mark at the current play position without opening the mark edit dialog. Also clears a mark range starting at the play position. */
+	TSharedPtr< FUICommandInfo > ToggleMarkAtPlayPositionWithoutDialog;
+
 	/** Sets or clears a marked frame range at the current play position */
 	TSharedPtr< FUICommandInfo > ToggleMarkRangeAtPlayPosition;
 
