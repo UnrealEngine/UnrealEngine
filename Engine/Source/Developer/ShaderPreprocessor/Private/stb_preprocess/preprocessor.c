@@ -3765,7 +3765,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		// 'tmp', so a macro that named itself has put its own name there, and this rescan would take it
 		// as a fresh use. The count is raised per entry and dropped again below so that repeats, and
 		// overlaps with an enclosing frame, restore to the right value instead of re-enabling early.
-		ptrdiff_t num_suppressed = arrlennonull(suppressed_macros);
+		ptrdiff_t num_suppressed = arrlen(suppressed_macros);
 		ptrdiff_t suppressed;
 		for (suppressed = 0; suppressed < num_suppressed; ++suppressed)
 			++suppressed_macros[suppressed]->argument_suppression;
