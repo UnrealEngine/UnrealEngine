@@ -1257,6 +1257,8 @@ public:
 	// A "dummy" branch used to manage a single external FConfigFile
 	FConfigBranch(const FConfigFile& ExistingFile);
 	
+	CORE_API ~FConfigBranch();
+
 	
 	// base name of the branch, like "Engine"
 	FName IniName;
@@ -1347,6 +1349,12 @@ public:
 	 */
 	CORE_API void ReapplyLayers();
 
+	/**
+	 * Reduce (never raise) the "replay method" for this branch, which will destructively lose functionality. See EBranchReplayMethod.
+	 * This is used to reclaim memory when no longer needed
+	 */
+	CORE_API void DowngradeReplayMethod(EBranchReplayMethod NewMethod);
+
 	/** 
 	 * Apply all static layers up, but not including, the given layer name substring (so passing "DefaultEngine" will give all values before the DefaultEngine layer)
 	 * This only works if static layers are being tracked (generally in the editor and not client builds - see EBranchReplayMethod::FullReplay)
@@ -1395,6 +1403,13 @@ private:
 	void InitFiles();
 
 	void RemoveTagsFromHierarchy(const TArray<FName>& Tags, FConfigModificationTracker* ModificationTracker);
+
+	/**
+	 * The DynamicLayers list holds layers the branch allocated and owns, and the list itself only manages its
+	 * nodes, so every removal has to free the layer as well. These are the only supported ways to do that.
+	 */
+	void RemoveAndDeleteDynamicLayer(DynamicLayerList::TDoubleLinkedListNode* Node);
+	void DeleteAllDynamicLayers();
 
 	friend class FConfigCacheIni;
 	friend class FConfigContext;
@@ -2119,6 +2134,10 @@ public:
 
 	CORE_API void Serialize(FArchive& Ar);
 
+	/**
+	 * Ruin DowngradeReplayMethod() on all branches, and set the new default replay method for new branches.
+	 */
+	CORE_API void DowngradeAllBranchReplayMethods(EBranchReplayMethod NewMethod);
 
 	struct FKnownConfigFiles
 	{
