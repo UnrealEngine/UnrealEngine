@@ -107,8 +107,8 @@ int wmain(int argc, wchar_t** argv)
 	{
 		// Short-lived, private-channel producers for native screenshot checks.
 		Trace d(g_nullLogWriter);
-		Start(a, TC("260831_220302"), TC("Visualizer2TabsPreview")); Start(b, TC("260831_220241"), TC("Visualizer2TabsPreview"));
-		Start(c, TC("260831_223915"), TC("Visualizer2TabsPreview")); Start(d, TC("260831_224002"), TC("Visualizer2TabsPreview"));
+		Start(a, TC("260831_220302"), TC("VisualizerTabsPreview")); Start(b, TC("260831_220241"), TC("VisualizerTabsPreview"));
+		Start(c, TC("260831_223915"), TC("VisualizerTabsPreview")); Start(d, TC("260831_224002"), TC("VisualizerTabsPreview"));
 		for (u32 i = 2; i < 20; ++i)
 		{
 			a.ProcessAdded(0, i, TCV("Module.Engine.cpp [Compile]"), {}, TCV("cl.exe"));
@@ -116,7 +116,7 @@ int wmain(int argc, wchar_t** argv)
 			c.ProcessAdded(0, i, TCV("Module.Core.cpp [Compile]"), {}, TCV("cl.exe"));
 			d.ProcessAdded(0, i, TCV("Module.Core.cpp [Compile]"), {}, TCV("cl.exe"));
 		}
-		puts("Preview channel ready: Visualizer2TabsPreview"); fflush(stdout);
+		puts("Preview channel ready: VisualizerTabsPreview"); fflush(stdout);
 		uba::Sleep(45000); a.StopWrite(nullptr); b.StopWrite(nullptr); c.StopWrite(nullptr); d.StopWrite(nullptr); return 0;
 	}
 	Start(a, TC("A")); TString ka = Key(a);

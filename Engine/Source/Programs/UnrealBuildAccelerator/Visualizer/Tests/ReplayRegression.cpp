@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// Linked against the actual Visualizer2 objects; no window, sleeps or services.
+// Linked against the actual Visualizer objects; no window, sleeps or services.
 #include "UbaVisualizer.h"
 #include "UbaLogger.h"
 #include <cstdio>

@@ -19,12 +19,15 @@ namespace uba
 
 	struct Visualizer::DrawTextLogger : public Logger
 	{
-		DrawTextLogger(PaintContext& c, int fh, BrushHandle bb)
+		DrawTextLogger(PaintContext& c, int fh, BrushHandle bb, int* scroll = nullptr, bool pinned = false, const POINT* anchor = nullptr)
 			:	context(c)
 			,	fontHeight(fh)
 			,	backgroundBrush(bb)
 		{
 			textColor = context.GetTextColor();
+			scrollOffset = scroll;
+			isPinned = pinned;
+			pinnedAnchor = anchor;
 		}
 
 		virtual void BeginScope() override {}
@@ -76,23 +79,38 @@ namespace uba
 					OffsetRect(&r, 0, -r.top);
 			}
 
+			int visibleHeight = Min(height, Max(fontHeight * 3, int(clientSize.cy) - 30));
+			int scroll = scrollOffset ? Min(Max(*scrollOffset, 0), Max(0, height - visibleHeight)) : 0;
+			if (scrollOffset) *scrollOffset = scroll;
+			r.top = Max(6, Min(int(r.top), int(clientSize.cy) - visibleHeight - 18));
+			r.bottom = r.top + visibleHeight;
 			RECT fillRect = r;
-			fillRect.right += 2 + extraWidth;
+			fillRect.right = Min(int(clientSize.cx), int(fillRect.right) + 4 + extraWidth);
 			context.FillRect(fillRect, backgroundBrush);
-
+			context.PushClip(fillRect);
 			for (auto& line : lines)
 			{
 				RECT tr = r;
 				tr.left += line.left;
-				tr.top += line.top;
+				tr.top += line.top - scroll;
+				if (tr.top + fontHeight < r.top || tr.top >= r.bottom)
+					continue;
 				context.SetTextColor(line.color);
-				context.Text(tr.left, tr.top, line.str, nullptr);
+				context.Text(tr.left, tr.top, line.str, &fillRect);
+			}
+			context.PopClip();
+			if (height > visibleHeight || isPinned)
+			{
+				RECT footer{r.left, r.bottom, fillRect.right, r.bottom + fontHeight + 2};
+				context.FillRect(footer, backgroundBrush);
+				context.SetTextColor(textColor);
+				context.Text(footer.left + 3, footer.top, isPinned ? TCV("Pinned | Wheel: scroll | Esc: close") : TCV("Right-click: Pin details to scroll"), &footer);
 			}
 		}
 
 		void DrawAtCursor()
 		{
-			POINT p = context.GetCursorClientPos();
+			POINT p = pinnedAnchor ? *pinnedAnchor : context.GetCursorClientPos();
 			p.x += 3;
 			p.y += 3;
 			DrawAtPos(p.x, p.y);
@@ -100,6 +118,9 @@ namespace uba
 
 		DrawTextLogger& SetColor(COLORREF c) { textColor = c; return *this; }
 
+		const POINT* pinnedAnchor = nullptr;
+		int* scrollOffset = nullptr;
+		bool isPinned = false;
 		int width = 0;
 		int height = 0;
 		int textOffset = 2;
@@ -174,6 +195,8 @@ namespace uba
 	,	m_trace(logger)
 	,	m_backend(backend)
 	{
+		if (m_config.parent) m_config.ActiveWorkView = true;
+		m_overviewScale = m_config.horizontalScaleValue;
 	}
 
 	void Visualizer::InitBrushes()
@@ -182,110 +205,123 @@ namespace uba
 
 		if (m_config.DarkMode)
 		{
-			m_textColor = RGB(190, 190, 190);
-			m_textWarningColor = RGB(190, 190, 0);
-			m_textErrorColor = RGB(190, 0, 0);
+			m_textColor = RGB(244, 247, 250);
+			m_mutedColor = RGB(175, 190, 206);
+			m_processTextColor = RGB(230, 238, 233);
+			m_textWarningColor = RGB(247, 193, 96);
+			m_textErrorColor = RGB(255, 136, 142);
 
-			m_processBrushes[0].inProgress = CreateBrush(70, 70, 160);
-			m_processBrushes[1].inProgress = CreateBrush(80, 80, 170);
-			m_processBrushes[0].inProgressRace = CreateBrush(60, 60, 120);
-			m_processBrushes[1].inProgressRace = CreateBrush(80, 80, 140);
+			m_processBrushes[0].inProgress = CreateBrush(47, 111, 130);
+			m_processBrushes[1].inProgress = CreateBrush(50, 119, 138);
+			m_processBrushes[0].inProgressRace = CreateBrush(75, 100, 143);
+			m_processBrushes[1].inProgressRace = CreateBrush(93, 112, 157);
 
-			m_processBrushes[0].error = CreateBrush(140, 0, 0);
-			m_processBrushes[1].error = CreateBrush(190, 0, 0);
+			m_processBrushes[0].error = CreateBrush(182, 62, 72);
+			m_processBrushes[1].error = CreateBrush(190, 66, 79);
 
-			m_processBrushes[0].returned = CreateBrush(70, 70, 70);
-			m_processBrushes[1].returned = CreateBrush(130, 130, 130);
+			m_processBrushes[0].returned = CreateBrush(85, 100, 117);
+			m_processBrushes[1].returned = CreateBrush(100, 113, 130);
 
-			m_processBrushes[0].recv = CreateBrush(10, 92, 10);
-			m_processBrushes[1].recv = CreateBrush(10, 130, 10);
-			m_processBrushes[0].success = CreateBrush(10, 100, 10);
-			m_processBrushes[1].success = CreateBrush(10, 140, 10);
-			m_processBrushes[0].send = CreateBrush(10, 115, 10);
-			m_processBrushes[1].send = CreateBrush(10, 145, 10);
-			m_processBrushes[0].cacheFetchTest = CreateBrush(24, 120, 110);
-			m_processBrushes[1].cacheFetchTest = CreateBrush(31, 150, 138);
-			m_processBrushes[0].cacheFetchDownload = CreateBrush(24, 112, 110);
-			m_processBrushes[1].cacheFetchDownload = CreateBrush(31, 143, 138);
-			m_processBrushes[0].cacheMiss = CreateBrush(90, 90, 90);
-			m_processBrushes[1].cacheMiss = CreateBrush(130, 130, 130);
-			m_processBrushes[0].warning = CreateBrush(100, 100, 0);
-			m_processBrushes[1].warning = CreateBrush(100, 100, 0);
-			m_processBrushes[0].idle = CreateBrush(45, 47, 47);
-			m_processBrushes[1].idle = CreateBrush(55, 57, 57);
+			// I/O is a quiet variation of the completed bar, not a competing status color.
+			m_processBrushes[0].recv = CreateBrush(51, 107, 77);
+			m_processBrushes[1].recv = CreateBrush(61, 116, 85);
+			m_processBrushes[0].success = CreateBrush(55, 114, 82);
+			m_processBrushes[1].success = CreateBrush(65, 122, 90);
+			m_processBrushes[0].send = CreateBrush(59, 118, 87);
+			m_processBrushes[1].send = CreateBrush(69, 124, 95);
+			m_processBrushes[0].cacheFetchTest = CreateBrush(90, 96, 132);
+			m_processBrushes[1].cacheFetchTest = CreateBrush(103, 111, 150);
+			m_processBrushes[0].cacheFetchDownload = CreateBrush(113, 88, 129);
+			m_processBrushes[1].cacheFetchDownload = CreateBrush(128, 102, 146);
+			m_processBrushes[0].cacheMiss = CreateBrush(91, 102, 118);
+			m_processBrushes[1].cacheMiss = CreateBrush(100, 113, 130);
+			m_processBrushes[0].warning = CreateBrush(140, 99, 31);
+			m_processBrushes[1].warning = CreateBrush(148, 105, 33);
+			m_processBrushes[0].idle = CreateBrush(52, 63, 77);
+			m_processBrushes[1].idle = CreateBrush(78, 93, 110);
 
-			m_backgroundBrush = CreateBrush(38, 37, 37);
-			m_separatorPen = m_backend.CreatePen(RGB(50, 50, 50));
-			m_tooltipBackgroundBrush = CreateBrush(64, 64, 64);
-			m_checkboxPen = m_backend.CreatePen(RGB(130, 130, 130));
-			m_traceButtonBrush = CreateBrush(58, 58, 58);
-			m_traceButtonSelectedBrush = CreateBrush(105, 105, 105);
+			m_canvasColor = RGB(28, 33, 40);
+			m_backgroundBrush = m_backend.CreateSolidBrush(m_canvasColor);
+			m_separatorPen = m_backend.CreatePen(RGB(62, 75, 90));
+			m_tooltipBackgroundBrush = CreateBrush(43, 51, 62);
+			m_errorGroupBrush = CreateBrush(68, 45, 51);
+			m_checkboxPen = m_backend.CreatePen(RGB(119, 139, 157));
+			m_traceButtonBrush = CreateBrush(44, 57, 70);
+			m_traceButtonSelectedBrush = CreateBrush(58, 78, 97);
+			m_headerBrush = CreateBrush(36, 43, 52);
+			m_summaryHealthyBrush = CreateBrush(45, 81, 60);
+			m_summaryWarningBrush = CreateBrush(80, 61, 32);
+			m_summaryErrorBrush = CreateBrush(87, 43, 53);
 
-			m_sendColor = RGB(0, 170, 0);
-			m_recvColor = RGB(0, 170, 255);
-			m_cpuColor = RGB(170, 170, 0);
-			m_memColor = RGB(170, 0, 255);
-			m_driveColor = RGB(170, 65, 55);
-			m_activeProcColor = RGB(0, 170, 170);
+			m_sendColor = RGB(189, 137, 237); // Violet: send.
+			m_recvColor = RGB(73, 187, 244); // Cyan-blue: receive.
+			m_cpuColor = RGB(245, 209, 79); // Yellow: CPU (familiar UBA mapping).
+			m_memColor = RGB(130, 217, 86); // Green: memory.
+			m_driveColor = RGB(240, 124, 124); // Coral: drive, distinct from memory.
+			m_activeProcColor = RGB(209, 217, 227);
 		}
 		else
 		{
-			#if PLATFORM_WINDOWS
-			m_textColor = GetSysColor(COLOR_INFOTEXT);
-			COLORREF backgroundColor = GetSysColor(0);
-			COLORREF tooltipBackgroundColor = GetSysColor(COLOR_INFOBK);
-			#else
-			m_textColor = RGB(0, 0, 0);
-			COLORREF backgroundColor = RGB(220,220,220);
-			COLORREF tooltipBackgroundColor = RGB(200,200,200);
-			#endif
+			// Light mode is a complete palette, not dark UI overlays on a system gray.
+			m_textColor = RGB(20, 34, 47);
+			m_mutedColor = RGB(67, 83, 101);
+			m_processTextColor = RGB(37, 54, 49);
+			m_textWarningColor = RGB(131, 82, 12);
+			m_textErrorColor = RGB(163, 36, 50);
 
-			m_textWarningColor = RGB(170, 130, 0);
-			m_textErrorColor = RGB(190, 0, 0);
+			m_processBrushes[0].inProgress = CreateBrush(166, 216, 231);
+			m_processBrushes[1].inProgress = CreateBrush(130, 197, 219);
+			m_processBrushes[0].inProgressRace = CreateBrush(180, 205, 235);
+			m_processBrushes[1].inProgressRace = CreateBrush(157, 187, 225);
 
-			m_processBrushes[0].inProgress = CreateBrush(100, 150, 200);
-			m_processBrushes[1].inProgress = CreateBrush(120, 170, 200);
-			m_processBrushes[0].inProgressRace = CreateBrush(100, 130, 180);
-			m_processBrushes[1].inProgressRace = CreateBrush(130, 180, 210);
+			m_processBrushes[0].error = CreateBrush(249, 184, 186);
+			m_processBrushes[1].error = CreateBrush(239, 157, 163);
 
-			m_processBrushes[0].error = CreateBrush(255, 70, 70);
-			m_processBrushes[1].error = CreateBrush(255, 100, 70);
+			m_processBrushes[0].returned = CreateBrush(203, 215, 226);
+			m_processBrushes[1].returned = CreateBrush(180, 196, 214);
 
-			m_processBrushes[0].returned = CreateBrush(150, 150, 150);
-			m_processBrushes[1].returned = CreateBrush(180, 180, 180);
+			m_processBrushes[0].recv = CreateBrush(167, 213, 178);
+			m_processBrushes[1].recv = CreateBrush(139, 199, 157);
+			m_processBrushes[0].success = CreateBrush(171, 219, 183);
+			m_processBrushes[1].success = CreateBrush(143, 205, 162);
+			m_processBrushes[0].send = CreateBrush(175, 224, 188);
+			m_processBrushes[1].send = CreateBrush(147, 210, 167);
+			m_processBrushes[0].cacheFetchTest = CreateBrush(195, 202, 233);
+			m_processBrushes[1].cacheFetchTest = CreateBrush(170, 181, 220);
+			m_processBrushes[0].cacheFetchDownload = CreateBrush(216, 195, 231);
+			m_processBrushes[1].cacheFetchDownload = CreateBrush(198, 170, 219);
+			m_processBrushes[0].cacheMiss = CreateBrush(206, 216, 229);
+			m_processBrushes[1].cacheMiss = CreateBrush(183, 198, 218);
+			m_processBrushes[0].warning = CreateBrush(245, 218, 146);
+			m_processBrushes[1].warning = CreateBrush(235, 201, 118);
+			m_processBrushes[0].idle = CreateBrush(225, 232, 240);
+			m_processBrushes[1].idle = CreateBrush(206, 218, 232);
 
-			m_processBrushes[0].recv = CreateBrush(70, 170, 70);
-			m_processBrushes[1].recv = CreateBrush(20, 210, 20);
-			m_processBrushes[0].success = CreateBrush(80, 180, 80);
-			m_processBrushes[1].success = CreateBrush(20, 220, 20);
-			m_processBrushes[0].send = CreateBrush(80, 190, 80);
-			m_processBrushes[1].send = CreateBrush(90, 250, 90);
-			m_processBrushes[0].cacheFetchTest = CreateBrush(150, 150, 200);
-			m_processBrushes[1].cacheFetchTest = CreateBrush(170, 170, 200);
-			m_processBrushes[0].cacheFetchDownload = CreateBrush(150, 150, 200);
-			m_processBrushes[1].cacheFetchDownload = CreateBrush(170, 170, 200);
-			m_processBrushes[0].cacheMiss = CreateBrush(150, 150, 150);
-			m_processBrushes[1].cacheMiss = CreateBrush(180, 180, 180);
-			m_processBrushes[0].warning = CreateBrush(170, 170, 0);
-			m_processBrushes[1].warning = CreateBrush(170, 170, 0);
-			m_processBrushes[0].idle = CreateBrush(70, 70, 160);
-			m_processBrushes[1].idle = CreateBrush(80, 80, 170);
+			m_separatorPen = m_backend.CreatePen(RGB(181, 193, 206));
+			m_canvasColor = RGB(245, 248, 251);
+			m_backgroundBrush = m_backend.CreateSolidBrush(m_canvasColor);
+			m_tooltipBackgroundBrush = CreateBrush(255, 255, 255);
+			m_errorGroupBrush = CreateBrush(251, 235, 237);
+			m_checkboxPen = m_backend.CreatePen(RGB(96, 119, 141));
+			m_traceButtonBrush = CreateBrush(214, 225, 236);
+			m_traceButtonSelectedBrush = CreateBrush(192, 212, 230);
+			m_headerBrush = CreateBrush(231, 237, 243);
+			m_summaryHealthyBrush = CreateBrush(211, 236, 222);
+			m_summaryWarningBrush = CreateBrush(253, 236, 190);
+			m_summaryErrorBrush = CreateBrush(251, 221, 224);
 
-			m_separatorPen = m_backend.CreatePen(RGB(140, 140, 140));
-			m_backgroundBrush = m_backend.CreateSolidBrush(backgroundColor);
-			m_tooltipBackgroundBrush = m_backend.CreateSolidBrush(tooltipBackgroundColor);
-			m_checkboxPen = m_backend.CreatePen(RGB(130, 130, 130));
-			m_traceButtonBrush = CreateBrush(195, 195, 195);
-			m_traceButtonSelectedBrush = CreateBrush(250, 250, 250);
-
-			m_sendColor = RGB(0, 170, 0); // Green
-			m_recvColor = RGB(63, 72, 204); // Blue
-			m_cpuColor = RGB(200, 130, 0); // Orange
-			m_memColor = RGB(170, 0, 255); // Purple
-			m_driveColor = RGB(255, 115, 96);
-			m_activeProcColor = RGB(0, 170, 170);
+			// Match graph meanings across themes, using darker inks on the light canvas.
+			m_sendColor = RGB(129, 58, 177);
+			m_recvColor = RGB(0, 108, 168);
+			m_cpuColor = RGB(145, 102, 0); // Darker yellow for contrast on the light canvas.
+			m_memColor = RGB(37, 112, 44);
+			m_driveColor = RGB(192, 55, 69);
+			m_activeProcColor = RGB(87, 100, 119);
 		}
 
+		m_cursorPen = m_backend.CreatePen(m_config.DarkMode ? RGB(145, 194, 216) : RGB(40, 112, 149));
+		m_tracePinBrush = m_backend.CreateSolidBrush(m_config.DarkMode ? RGB(145, 194, 216) : RGB(40, 112, 149));
+		m_tracePinIdlePen = m_backend.CreatePen(m_config.DarkMode ? RGB(77, 96, 112) : RGB(140, 157, 172));
 		m_textPen = m_backend.CreatePen(m_textColor);
 		m_sendPen = m_backend.CreatePen(m_sendColor);
 		m_recvPen = m_backend.CreatePen(m_recvColor);
@@ -297,15 +333,66 @@ namespace uba
 		m_coloredBrushes.clear(); // Needs to be recreated
 	}
 
-	u64 Visualizer::GetPlayTime()
+	u64 Visualizer::GetPlayTime(u64 now)
 	{
-		u64 currentTime = m_paused ? m_pauseStart : GetTime();
-		u64 playTime = 0;
-		if (m_traceView.startTime && currentTime > (m_traceView.startTime + m_pauseTime))
-			playTime = currentTime - m_traceView.startTime - m_pauseTime;
 		if (m_replay)
-			playTime *= m_replay;
-		return playTime;
+			return m_replayPosition + (m_paused || now <= m_replayWallTime ? 0 : (now - m_replayWallTime) * m_replay);
+		return m_traceView.startTime && now > m_traceView.startTime ? now - m_traceView.startTime : 0;
+	}
+
+	void Visualizer::SetReplayPosition(u64 time, u64 now)
+	{
+		m_replayPosition = time;
+		m_replayWallTime = now;
+	}
+
+	void Visualizer::SetReplaySpeed(u32 speed, u64 now)
+	{
+		if (m_traceView.finished) return;
+		m_holdTraceForReplay = true;
+		// Only future elapsed time uses the new rate. Zero is live mode, not pause.
+		SetReplayPosition(GetPlayTime(now), now);
+		m_replay = Max(1u, speed);
+	}
+
+	void Visualizer::SetPlaybackPaused(bool paused, u64 now)
+	{
+		if (m_paused == paused || m_traceView.finished) return;
+		m_holdTraceForReplay = true;
+		SetReplayPosition(GetPlayTime(now), now);
+		m_replay = Max(1u, m_replay);
+		m_paused = paused;
+		SchedulePanelAnimation(m_panelAnimationActive);
+	}
+
+	bool Visualizer::Seek(u64 time)
+	{
+		if (m_client || (m_fileName.IsEmpty() && !m_usingNamed)) return false;
+		m_holdTraceForReplay = true;
+		auto* tab = FindTraceTab(m_currentTraceKey);
+		auto retained = tab ? tab->retained : nullptr;
+		Reset();
+		if (retained)
+		{
+			if (!m_trace.StartReadRetained(m_traceView, retained, true)) return false;
+		}
+		else if (!m_fileName.IsEmpty())
+		{
+			if (!m_trace.ReadFile(m_traceView, m_fileName.data, true)) return false;
+		}
+		else
+		{
+			if (!m_trace.StartReadNamed(m_traceView, nullptr, true, true)) return false;
+			u64 now = GetTime();
+			time = Min(time, now > m_traceView.realStartTime ? now - m_traceView.realStartTime : 0);
+		}
+		bool changed = false;
+		bool ok = !m_fileName.IsEmpty() ? m_trace.UpdateReadFile(m_traceView, time, changed) : m_trace.UpdateReadNamed(m_traceView, time, changed);
+		m_replay = Max(1u, m_replay);
+		SetReplayPosition(time); // Parsing/IO time is not part of the replay clock.
+		m_autoScroll = !m_paused;
+		AutoShowFirstError();
+		return ok;
 	}
 
 	struct SessionRec
@@ -345,9 +432,9 @@ namespace uba
 		return m_config.LockTimelineToBottom ? maxY : Min(posY, maxY);
 	}
 
-	bool Visualizer::ActiveProcessesShouldFillHeight()
+	bool Visualizer::ActiveProcessesShouldFillHeight() const
 	{
-		return !m_config.showDetailedData && !m_config.showTitleBars && !m_config.showCpuMemStats && !m_config.showNetworkStats && !m_config.showDriveStats && !m_config.showProcessBars;
+		return IsActiveWorkView();
 	}
 
 	StringBufferBase& Visualizer::GetTitlePrefix(StringBufferBase& out)
@@ -373,19 +460,56 @@ namespace uba
 
 	void Visualizer::HitTest(HitTestResult& outResult, PaintContext& context, const POINT& pos)
 	{
+		if (HitTestTraceControls(outResult, pos)) return;
+		if (IsCompactView() || IsActiveWorkView() || m_traceView.sessions.empty())
+			for (u32 button : {Button_Layers, Button_Options, Button_Help})
+			{
+				auto r = GetSummaryButtonRect(button);
+				if (pos.x >= r.left && pos.x < r.right && pos.y >= r.top && pos.y < r.bottom)
+				{
+					outResult.buttonSelected = button; outResult.section = 0; return;
+				}
+			}
+		if (m_traceView.sessions.empty()) { outResult.section = 0; return; }
+		if ((IsCompactView() || IsActiveWorkView()) && m_traceView.progressErrorCount && pos.x >= m_errorCountRect.left && pos.x < m_errorCountRect.right && pos.y >= m_errorCountRect.top && pos.y < m_errorCountRect.bottom)
+		{
+			outResult.errorsSelected = true; outResult.section = 0;
+			return;
+		}
+		const int GraphHeight = GetGraphHeight();
+		if (IsActiveWorkView()) { HitTestActiveWorkView(outResult, pos); return; }
+		UpdateLaneGutter();
 		u64 playTime = GetPlayTime();
 
 		context.SetFont(m_defaultFont);
 
-		int posY = int(m_scrollPosY);
+		int posY = int(m_scrollPosY) + (IsCompactView() ? GetSummaryHeight() : 0);
 		int boxHeight = m_config.boxHeight;
 		int processStepY = boxHeight + 1;
 		float scaleX = 50.0f*m_zoomValue*m_config.horizontalScaleValue;
 
 		RECT progressRect = { 0, 0, m_clientWidth, m_clientHeight };
 		progressRect.left += m_progressRectLeft;
-		progressRect.bottom -= 30;
+		progressRect.bottom = m_config.showTimeline ? GetTimelineTop() : m_clientHeight;
+		if (IsCompactView())
+			progressRect.top = GetSummaryHeight();
 
+		if (IsCompactView() && pos.y >= 0 && pos.y < GetSummaryHeight())
+		{
+			outResult.section = 0;
+			for (u32 button : {Button_Options, Button_Layers, Button_Help})
+			{
+				RECT r = GetSummaryButtonRect(button);
+				if (pos.x >= r.left && pos.x < r.right && pos.y >= r.top && pos.y < r.bottom)
+					outResult.buttonSelected = button;
+			}
+			for (auto& link : m_statusLinks)
+				if (pos.x >= link.rect.left && pos.x < link.rect.right && pos.y >= link.rect.top && pos.y < link.rect.bottom)
+					outResult.hyperLink = link.link;
+			return;
+		}
+
+		if (!IsCompactView())
 		{
 			int boxSide = 8;
 			int boxStride = boxSide + 2;
@@ -402,16 +526,6 @@ namespace uba
 				}
 				left -= boxStride;
 				right -= boxStride;
-			}
-		}
-
-		for (u32 i = 0, n = u32(m_traceButtons.size()); i != n; ++i)
-		{
-			const RECT& r = m_traceButtons[i].rect;
-			if (pos.x >= r.left && pos.x <= r.right && pos.y >= r.top && pos.y <= r.bottom)
-			{
-				outResult.traceButtonSelected = i;
-				return;
 			}
 		}
 
@@ -434,10 +548,10 @@ namespace uba
 
 		Font& activeFont = context.GetFont();
 
-		if (m_config.showProgress && m_traceView.progressProcessesTotal)
+		if (!IsCompactView() && m_config.showProgress && m_traceView.progressProcessesTotal)
 			posY += activeFont.height + 2;
 
-		if (m_config.showStatus && !m_traceView.statusMap.empty())
+		if (!IsCompactView() && m_config.showStatus && !m_traceView.statusMap.empty())
 		{
 			u32 lastRow = ~0u;
 			u32 row = ~0u;
@@ -555,9 +669,18 @@ namespace uba
 			{
 				if (pos.y >= posY && pos.y < posY + m_sessionStepY)
 				{
-					if (pos.x < int(session.fullNameWidth) + 5)
+					RECT info = GetSessionInfoRect(posY);
+					bool overInfo = pos.x >= info.left && pos.x < info.right && pos.y >= info.top && pos.y < info.bottom;
+					RECT link = GetSessionLinkRect(posY);
+					StringView url = GetSessionLink(sessionIndex);
+					bool overLink = url.count && pos.x >= link.left && pos.x < link.right && pos.y >= link.top && pos.y < link.bottom;
+					if (pos.x >= 0 && pos.x < m_clientWidth)
 					{
 						outResult.sessionSelectedIndex = sessionIndex;
+						outResult.section = 0; // Ctrl-scroll titles changes UI text, not process height.
+						outResult.sessionCollapseSelected = !overInfo && !overLink;
+						outResult.sessionInfoSelected = overInfo;
+						if (overLink) outResult.hyperLink.assign(url.data, url.count);
 						return;
 					}
 				}
@@ -565,9 +688,18 @@ namespace uba
 				posY += m_sessionStepY;
 			}
 
+			if (IsSessionCollapsed(sessionIndex))
+			{
+				for (auto& processor : session.processors)
+					if (!processor.processes.empty())
+						lastStop = Max(lastStop, processor.processes.back().stop);
+				continue;
+			}
+
 			bool showGraph = m_config.showNetworkStats || m_config.showCpuMemStats || m_config.showDriveStats;
 			if (showGraph && !session.updates.empty())
 			{
+				if (pos.y >= posY && pos.y < posY + GraphHeight) outResult.section = 4;
 				int posX = int(m_scrollPosX) + progressRect.left;
 
 				if (pos.y >= posY && pos.y < posY + GraphHeight && pos.x >= posX)
@@ -624,6 +756,8 @@ namespace uba
 								outResult.stats.memTotal = session.memTotal;
 								outResult.stats.connectionCount = session.connectionCount[i];
 								outResult.statsSelected = true;
+								outResult.stats.sampleTime = updateTime;
+								outResult.stats.sessionIndex = sessionIndex;
 
 								for (auto& pair : session.drives)
 								{
@@ -643,7 +777,6 @@ namespace uba
 						}
 						++reconnectIndex;
 					}
-					posY += GraphHeight;
 				}
 
 				posY += GraphHeight;
@@ -668,16 +801,19 @@ namespace uba
 
 					if (pos.y < progressRect.bottom && posY + processStepY >= progressRect.top && posY <= progressRect.bottom && pos.y >= posY-1 && pos.y < posY-1 + processStepY)
 					{
-						u32 processIndex = 0;
 						int posX = int(m_scrollPosX) + progressRect.left;
-						for (auto& process : processor.processes)
+						u64 firstTime = MsToTime(u64(Max(0.0, double(progressRect.left - posX) / double(scaleX)) * 1000.0));
+						auto first = std::lower_bound(processor.processes.begin(), processor.processes.end(), firstTime, [](const TraceView::Process& p, u64 t) { return p.stop < t; });
+						u32 processIndex = u32(first - processor.processes.begin());
+						for (auto it = first; it != processor.processes.end(); ++it)
 						{
+							auto& process = *it;
 							int left = posX + int(float(TimeToS(process.start)) * scaleX);
 
 							auto pig = MakeGuard([&]() { ++processIndex; });
 
 							if (left >= progressRect.right)
-								continue;
+								break;
 
 							if (left < progressRect.left)
 								left = progressRect.left;
@@ -748,7 +884,7 @@ namespace uba
 							int left = posX + int(float(TimeToS(work.start)) * scaleX);
 
 							if (left >= progressRect.right)
-								continue;
+								break;
 
 							if (!m_filterString.empty())
 							{
@@ -800,6 +936,10 @@ namespace uba
 
 	void Visualizer::PaintAll(PaintContext& context, const RECT& clientRect)
 	{
+		m_tooltipSourceLinks.clear(); m_tooltipBounds = {}; m_errorCountRect = {};
+		m_tooltipTextRuns.clear(); m_tooltipTextReport = nullptr;
+		const int GraphHeight = GetGraphHeight();
+		SyncSessionDisplay();
 		u64 playTime = GetPlayTime();
 
 		context.SetTextColor(m_textColor);
@@ -808,6 +948,8 @@ namespace uba
 		if (m_traceView.sessions.empty())
 		{
 			PaintEmptyScreen(context);
+			PaintSummaryButtons(context);
+			if (m_helpVisible) PaintHelpTooltip(context);
 			return;
 		}
 
@@ -830,16 +972,21 @@ namespace uba
 			return;
 		}
 
-		int posY = int(m_scrollPosY);
+		if (IsActiveWorkView())
+			PaintActiveWorkView(context);
+		else
+		{
+		UpdateLaneGutter();
+		int posY = int(m_scrollPosY) + (IsCompactView() ? GetSummaryHeight() : 0);
 		float scaleX = 50.0f*m_zoomValue*m_config.horizontalScaleValue;
 
 		RECT progressRect = clientRect;
 		progressRect.left += m_progressRectLeft;
 
 		if (m_config.showTimeline)
-		{
-			progressRect.bottom -= m_defaultFont.height + 10;
-		}
+			progressRect.bottom = GetTimelineTop();
+		if (IsCompactView())
+			progressRect.top = GetSummaryHeight();
 
 		u64 lastStop = 0;
 
@@ -872,7 +1019,7 @@ namespace uba
 				drawStatusText(text, type, posX, clientRect.right, moveY, underlined);
 			};
 
-		if (m_config.showProgress && m_traceView.progressProcessesTotal)
+		if (!IsCompactView() && m_config.showProgress && m_traceView.progressProcessesTotal)
 		{
 			drawIndentedText(TCV("Progress"), LogEntryType_Info, 1, false);
 
@@ -974,7 +1121,7 @@ namespace uba
 			}
 		}
 
-		if (m_config.showStatus && !m_traceView.statusMap.empty())
+		if (!IsCompactView() && m_config.showStatus && !m_traceView.statusMap.empty())
 		{
 			u32 lastRow = ~0u;
 			u32 row = ~0u;
@@ -989,6 +1136,8 @@ namespace uba
 					posY += activeFont.height + 2;
 				lastRow = row;
 				u32 column = u32(kv.first & ~0u);
+				if (row == 1 && column == 6 && NeedsCacheStatusHeading())
+					drawIndentedText(TCV("Cache"), LogEntryType_Info, 1, false);
 				drawIndentedText(status.text, status.type, column, false, !status.link.empty());
 			}
 			if (row != ~0u)
@@ -998,12 +1147,15 @@ namespace uba
 			posY += 3;
 		}
 
+		if (IsCompactView())
+			context.PushClip({0, progressRect.top, m_clientWidth, Max(int(progressRect.top), int(progressRect.bottom))});
+
 		if (m_config.showActiveProcessGraph)
 		{
-			if (posY + GraphHeight >= progressRect.top && posY + GraphHeight - 5 < progressRect.bottom)
+			if (posY + GraphHeight > progressRect.top && posY < progressRect.bottom)
 			{
 				int graphBaseY = posY + GraphHeight - 4;
-				double graphHeight = double(GraphHeight - 2);
+				double graphHeight = double(GraphHeight - 6);
 
 				Vector<POINT> line;
 
@@ -1119,12 +1271,12 @@ namespace uba
 
 					u32 v = boxHeight;// - 1;
 
-					if (v > 4)
+					if (v > 4 && (v >= 11 || TStrcmp(m_backend.GetName(), TC("D2D")) != 0))
 					{
 						u32 fontIndex = Min(v, u32(sizeof_array(m_activeProcessFont) - 1));
 						Font& font = m_activeProcessFont[fontIndex];
 						if (!font.handle)
-							UpdateFont(font, fontIndex - 1, false);
+							UpdateFont(font, fontIndex - 1, false, true);
 						if (firstWithHeight)
 							context.SetFont(font);
 
@@ -1144,7 +1296,9 @@ namespace uba
 							str.Append(TCV(" [cache]"));
 						if (boxRect.left < 0)
 							str.Appendf(TC("   %s"), TimeToText(playTime - process.start, true).str);
-						drawStatusText(str, LogEntryType_Info, Max(int(boxRect.left+1), 1), boxRect.right, false);
+						context.SetTextColor(selected ? m_textColor : m_processTextColor);
+						context.TextInBar(Max(int(boxRect.left + 3), 1), boxRect, str);
+						context.SetTextColor(m_textColor);
 					}
 				});
 		}
@@ -1152,8 +1306,6 @@ namespace uba
 		int boxHeight = m_config.boxHeight;
 		int stepY = int(boxHeight) + 2;
 		int processStepY = boxHeight + 1;
-
-		TraceView::WorkRecord selectedWork;
 
 		Vector<SessionRec> sortedSessions;
 		sortedSessions.resize(m_traceView.sessions.size());
@@ -1183,7 +1335,12 @@ namespace uba
 
 			if (m_config.showTitleBars)
 			{
-				if (posY + stepY >= progressRect.top && posY <= progressRect.bottom)
+				if (IsCompactView())
+				{
+					if (posY + m_sessionStepY >= progressRect.top && posY < progressRect.bottom)
+						PaintSessionHeader(context, session, processLocation.sessionIndex, posY);
+				}
+				else if (posY + stepY >= progressRect.top && posY <= progressRect.bottom)
 				{
 					context.SetPen(m_separatorPen);
 					context.Line(0, posY, clientRect.right, posY);
@@ -1233,113 +1390,114 @@ namespace uba
 					SIZE textSize = context.GetTextSize(text);
 					if (textSize.cx)
 						session.fullNameWidth = u32(textSize.cx);
+					rect.right = GetSessionInfoRect(posY).left - 4;
 					context.Text(5, posY+2, text, &rect);
+					PaintSessionInfoButton(context, processLocation.sessionIndex, posY);
 				}
 				posY += m_sessionStepY;
+			}
+
+			if (IsSessionCollapsed(processLocation.sessionIndex))
+			{
+				for (auto& processor : session.processors)
+					if (!processor.processes.empty())
+						lastStop = Max(lastStop, processor.processes.back().stop);
+				continue;
 			}
 
 			bool showGraph = m_config.showNetworkStats || m_config.showCpuMemStats || m_config.showDriveStats;
 			if (showGraph && hasUpdates)
 			{
-				if (posY + GraphHeight >= progressRect.top && posY + GraphHeight - 5 < progressRect.bottom)
+				if (posY + GraphHeight > progressRect.top && posY < progressRect.bottom)
 				{
 					int posX = int(m_scrollPosX) + progressRect.left;
 					int graphBaseY = posY + GraphHeight - 4;
-					double graphHeight = double(GraphHeight - 2);
+					double graphHeight = double(GraphHeight - 6);
 
-					Vector<POINT> line;
+					SyncSessionDisplay();
 
 					auto drawGraph = [&](u32 id, auto& values, auto maxValue, double scale, PenHandle pen, bool accumulatingValue, int offsetY = 0)
 						{
-							bool loop = true;
-							u32 reconnectIndex = 0;
-							while (loop)
+							context.SetPen(pen);
+							u64 firstTime = MsToTime(u64(Max(0.0, double(progressRect.left - posX) / double(scaleX)) * 1000.0));
+							size_t valueCount = Min(session.updates.size(), values.size());
+							for (size_t segment = 0; segment <= session.reconnectIndices.size(); ++segment)
 							{
-								context.SetPen(pen);
-								bool isFirstUpdate = true;
-								bool isFirstDraw = true;
-								decltype(maxValue) prevValue = 0;
-								u64 prevTime = 0;
-								int prevX = 0;
-								int prevPrevX = 0;
-								int prevY = 0;
-
-								u64 i = 0;
-								u64 e = 0;
-
-								if (reconnectIndex)
-									i = session.reconnectIndices[reconnectIndex - 1];
-
-								if (reconnectIndex < session.reconnectIndices.size())
-									e = session.reconnectIndices[reconnectIndex];
-								else
+								size_t begin = segment ? session.reconnectIndices[segment - 1] : 0;
+								size_t end = segment < session.reconnectIndices.size() ? Min(size_t(session.reconnectIndices[segment]), valueCount) : valueCount;
+								if (begin >= end)
+									continue;
+								u32 graphId = id * 1024u + u32(segment);
+								u32 backendId = (processLocation.sessionIndex + 1) * 1048576u + graphId;
+								auto& cache = m_sessionDisplay[processLocation.sessionIndex].graphs[graphId];
+								if (cache.count == end && cache.lastTime == session.updates[end - 1] && cache.lastValue == double(values[end - 1]) &&
+									cache.maxValue == double(maxValue) && cache.valueScale == scale && cache.timeScale == scaleX &&
+									cache.x == posX && cache.y == graphBaseY && cache.width == m_clientWidth && cache.height == GraphHeight)
 								{
-									e = Min(session.updates.size(), values.size());
-									loop = false;
+									context.Polyline(backendId, cache.points);
+									continue;
 								}
-
+								cache.count = end; cache.lastTime = session.updates[end - 1]; cache.lastValue = double(values[end - 1]);
+								cache.maxValue = double(maxValue); cache.valueScale = scale; cache.timeScale = scaleX;
+								cache.x = posX; cache.y = graphBaseY; cache.width = m_clientWidth; cache.height = GraphHeight;
+								auto& line = cache.points;
+								size_t first = size_t(std::lower_bound(session.updates.begin() + begin, session.updates.begin() + end, firstTime) - session.updates.begin());
+								if (first > begin)
+									--first;
 								line.clear();
-								for (; i!=e; ++i)
+								line.reserve(size_t(Max(0, m_clientWidth)) * 4 + 4);
+								// Preserve both extrema in a pixel column, in sample order, so short spikes survive zoom-out.
+								int bucketX = -2147483647;
+								POINT firstPoint{}, lastPoint{}, minPoint{}, maxPoint{};
+								size_t minIndex = 0, maxIndex = 0;
+								bool haveBucket = false;
+								auto flush = [&]()
 								{
-									u64 updateTime = session.updates[i];
-									auto value = values[i];
-									int x = posX + int(float(TimeToS(updateTime)) * scaleX);
-									int y = graphBaseY;
-
-									double duration = TimeToS(updateTime - prevTime);
-									if (updateTime == 0)
-										isFirstUpdate = true;
-
+									if (!haveBucket) return;
+									auto append = [&](POINT p) { if (line.empty() || line.back().x != p.x || line.back().y != p.y) line.push_back(p); };
+									append(firstPoint);
+									if (minIndex <= maxIndex) { append(minPoint); append(maxPoint); }
+									else { append(maxPoint); append(minPoint); }
+									append(lastPoint);
+								};
+								for (size_t i = first; i < end; ++i)
+								{
+									int x = posX + int(TimeToS(session.updates[i]) * scaleX);
+									double normalized = 0;
 									if (accumulatingValue)
 									{
-										double invScaleY = duration * scale;
-										if (invScaleY != 0 && prevValue != 0)
-											y -= int(double(value - prevValue) / invScaleY) + offsetY;
+										if (i == begin) continue;
+										double duration = TimeToS(session.updates[i] - session.updates[i - 1]);
+										if (duration > 0 && scale > 0)
+											normalized = double(values[i] - Min(values[i], values[i - 1])) / (duration * scale * graphHeight);
 									}
 									else
+										normalized = maxValue != 0 ? (double(maxValue) - double(values[i]) * scale) / double(maxValue) : -double(values[i]) * scale;
+									int y = graphBaseY - int(Max(0.0, Min(normalized, 1.0)) * graphHeight) - offsetY;
+									POINT p{ x, y };
+									if (!haveBucket || x != bucketX)
 									{
-										double div = 1.0f;
-										if (maxValue != 0)
-											div = double(maxValue);
-										y -= int(double((double)maxValue - (double)value*scale)*graphHeight/div) + offsetY;
+										flush();
+										bucketX = x;
+										firstPoint = minPoint = maxPoint = p;
+										minIndex = maxIndex = i;
+										haveBucket = true;
 									}
-
-									if (prevValue <= 0)
-										prevY = y;
-
-									if (x > clientRect.left)
-									{
-										if (isFirstUpdate)
-										{
-											isFirstDraw = false;
-										}
-										else
-										{
-											if (isFirstDraw)
-												line.push_back({prevPrevX, prevY});
-											line.push_back({prevX, y});
-											isFirstDraw = false;
-										}
-									}
-									if (prevX > clientRect.right)
-										break;
-									isFirstUpdate = false;
-									prevPrevX = prevX;
-									prevX = x;
-									prevY = y;
-									prevValue = value;
-									prevTime = updateTime;
+									lastPoint = p;
+									if (y < minPoint.y) { minPoint = p; minIndex = i; }
+									if (y > maxPoint.y) { maxPoint = p; maxIndex = i; }
+									if (x > progressRect.right) break;
 								}
+								flush();
 								if (line.size() > 1)
-									context.Polyline(id + sessionIt*10, line);
-								++reconnectIndex;
+									context.Polyline(backendId, line);
 							}
 						};
 
-					if (m_config.showNetworkStats && session.highestSendPerS != 0 && session.highestRecvPerS != 0)
+					if (m_config.showNetworkStats)
 					{
-						drawGraph(1, session.networkSend, 100000000000000ull, double(session.highestSendPerS) / graphHeight, m_sendPen, true);
-						drawGraph(2, session.networkRecv, 100000000000000ull, double(session.highestRecvPerS) / graphHeight, m_recvPen, true, 1);
+						drawGraph(1, session.networkSend, 100000000000000ull, Max(1.0, double(session.highestSendPerS)) / graphHeight, m_sendPen, true);
+						drawGraph(2, session.networkRecv, 100000000000000ull, Max(1.0, double(session.highestRecvPerS)) / graphHeight, m_recvPen, true, 1);
 					}
 
 					if (m_config.showCpuMemStats)
@@ -1351,7 +1509,7 @@ namespace uba
 					if (m_config.showDriveStats)
 						for (auto& pair : session.drives)
 							if (pair.second.busyHighest)
-								drawGraph(5, pair.second.busyPercent, 0, -0.01, m_drivePen, false);
+								drawGraph(5u + u32(pair.first), pair.second.busyPercent, 0, -0.01, m_drivePen, false);
 
 				}
 				posY += GraphHeight;
@@ -1386,7 +1544,7 @@ namespace uba
 
 			context.SetFont(m_processFont);
 
-			bool shouldDrawText = m_processFont.height > 4;
+			bool shouldDrawText = m_processFont.height >= (TStrcmp(m_backend.GetName(), TC("D2D")) == 0 ? 10 : 5);
 
 			if (m_config.showProcessBars)
 			{
@@ -1397,29 +1555,23 @@ namespace uba
 
 					if (posY + m_sessionStepY >= progressRect.top && posY < progressRect.bottom)
 					{
-						int barHeight = boxHeight;
-						int textOffsetY = 0;
-						if (posY + boxHeight > progressRect.bottom)
-						{
-							int newBarHeight = Min(barHeight, int(progressRect.bottom - posY));
-							textOffsetY = int(barHeight - newBarHeight);
-							barHeight = newBarHeight;
-						}
+						// Keep the full bar bounds even at the viewport edge. Clipping must
+						// not change the baseline or move the label while scrolling.
+						const int rectBottom = posY + boxHeight - 1;
 
-						const int textHeight = barHeight;
-						const int rectBottom = posY + textHeight;
-						const int offsetY = (textHeight - m_processFont.height + textOffsetY) / 2;
-
-						processLocation.processIndex = 0;
 						int posX = int(m_scrollPosX) + progressRect.left;
-						for (auto& process : processor.processes)
+						u64 firstTime = MsToTime(u64(Max(0.0, double(progressRect.left - posX) / double(scaleX)) * 1000.0));
+						auto first = std::lower_bound(processor.processes.begin(), processor.processes.end(), firstTime, [](const TraceView::Process& p, u64 t) { return p.stop < t; });
+						processLocation.processIndex = u32(first - processor.processes.begin());
+						for (auto it = first; it != processor.processes.end(); ++it)
 						{
+							auto& process = *it;
 							int left = posX + int(float(TimeToS(process.start)) * scaleX);
 
 							auto pig = MakeGuard([&]() { ++processLocation.processIndex; });
 
 							if (left >= progressRect.right)
-								continue;
+								break;
 
 							u64 stop = process.stop;
 							bool done = stop != ~u64(0);
@@ -1433,8 +1585,8 @@ namespace uba
 							RECT rect;
 							rect.left = left;
 							rect.right = Max(posX + int(float(TimeToS(stop)) * scaleX) - 1, left + 1);
-							rect.top = posY;
-							rect.bottom = rectBottom - 1;
+							rect.top = posY - 1;
+							rect.bottom = rectBottom;
 
 							if (rect.right <= progressRect.left)
 								continue;
@@ -1447,38 +1599,22 @@ namespace uba
 							if (selected)
 								process.bitmapDirty = true;
 
-							--rect.top;
 							PaintProcessRect(context, process, rect, progressRect, selected, false);
-							++rect.top;
 
 							int processWidth = rect.right - rect.left;
 							if (shouldDrawText && m_config.ShowProcessText && processWidth > 3)
 							{
-								context.DrawCached(process, rect, offsetY, textHeight, m_processFont, progressRect, [&](PaintContext& textCacheContext)
+								context.DrawBarLabel(process, rect, m_processFont, progressRect, process.description, selected ? m_textColor : m_processTextColor, [&](PaintContext& textCacheContext)
 									{
-										RECT rect2{ 0, int(process.bitmapOffset), 256, int(process.bitmapOffset) + m_processFont.height };
+										RECT rect2{ 0, int(process.bitmapOffset), 256, int(process.bitmapOffset) + boxHeight };
 										RECT rect3 = rect2;
 										if (done)
 											rect3.right = processWidth;
 
 										PaintProcessRect(textCacheContext, process, rect3, rect2, selected, true);
 
-										rect2.left += 3; // Move in text a bit
-
-										int textY = rect2.top + m_processFont.offset;
-
-										bool dropShadow = m_config.DarkMode;
-										if (dropShadow)
-										{
-											textCacheContext.SetTextColor(RGB(5, 60, 5));
-											++rect2.left;
-											++textY;
-											textCacheContext.Text(rect2.left, textY, process.description, &rect2);
-											--rect2.left;
-											--textY;
-										}
-										textCacheContext.SetTextColor(m_textColor);
-										textCacheContext.Text(rect2.left, textY, process.description, &rect2);
+										textCacheContext.SetTextColor(selected ? m_textColor : m_processTextColor);
+										textCacheContext.TextInBar(3, rect2, process.description);
 
 										if (!selected)
 											process.bitmapDirty = false;
@@ -1486,7 +1622,7 @@ namespace uba
 							}
 						}
 
-						if (drawProcessorIndex)
+						if (drawProcessorIndex && (!IsCompactView() || shouldDrawText))
 						{
 							RECT rect;
 							rect.left = 5;
@@ -1496,7 +1632,11 @@ namespace uba
 
 							StringBuffer<> buf;
 							buf.AppendValue(u64(processLocation.processorIndex) + 1);
-							context.Text(5, posY + offsetY, buf, &rect);
+							context.SetTextColor(m_mutedColor);
+							context.SetFont(m_laneFont);
+							context.TextInBar(5, rect, buf);
+							context.SetFont(m_processFont);
+							context.SetTextColor(m_textColor);
 						}
 					}
 
@@ -1522,18 +1662,7 @@ namespace uba
 				{
 					if (posY + m_sessionStepY >= progressRect.top && posY <= progressRect.bottom)
 					{
-						int textOffsetY = 0;
-						int barHeight = boxHeight;
-						if (posY + int(boxHeight) > progressRect.bottom)
-						{
-							int newBarHeight = Min(barHeight, int(progressRect.bottom - posY));
-							textOffsetY = barHeight - newBarHeight;
-							barHeight = newBarHeight;
-						}
-
-						const int textHeight = barHeight;
-						const int rectBottom = posY + textHeight;
-						const int offsetY = (textHeight - m_processFont.height + textOffsetY) / 2;
+						const int rectBottom = posY + boxHeight - 1;
 
 						if (shouldDrawText)
 						{
@@ -1545,7 +1674,11 @@ namespace uba
 
 							StringBuffer<> buf;
 							buf.AppendValue(u64(trackIndex) + 1);
-							context.Text(5, posY + offsetY, buf, &rect);
+							context.SetTextColor(m_mutedColor);
+							context.SetFont(m_laneFont);
+							context.TextInBar(5, rect, buf);
+							context.SetFont(m_processFont);
+							context.SetTextColor(m_textColor);
 						}
 
 						int lastDrawnRight = 0;
@@ -1564,7 +1697,7 @@ namespace uba
 							int left = posX + int(startTime * scaleX);
 
 							if (left >= progressRect.right)
-								continue;
+								break;
 
 							if (!m_filterString.empty())
 							{
@@ -1585,8 +1718,8 @@ namespace uba
 							RECT rect;
 							rect.left = left;
 							rect.right = posX + int(stopTime * scaleX) - 1;
-							rect.top = posY;
-							rect.bottom = rectBottom - 1;
+							rect.top = posY - 1;
+							rect.bottom = rectBottom;
 
 							if (rect.right <= progressRect.left)
 								continue;
@@ -1599,7 +1732,6 @@ namespace uba
 							bool selected = m_workSelected && m_workTrack == trackIndex && m_workIndex == workIndex;
 							if (selected)
 							{
-								selectedWork = work;
 								work.bitmapDirty = true;
 								auto c = (u8*)&color;
 								for (u32 j=0; j!=3; ++j)
@@ -1631,22 +1763,21 @@ namespace uba
 								brush = m_processBrushes[selected].returned;
 							}
 
-							--rect.top;
+							auto clampRect = [&](RECT& r) { r.left = Min(Max(r.left, progressRect.left), progressRect.right); r.right = Max(Min(r.right, progressRect.right), progressRect.left); r.top = Max(r.top, progressRect.top); r.bottom = Max(r.top, Min(r.bottom, progressRect.bottom)); };
 
-							auto clampRect = [&](RECT& r) { r.left = Min(Max(r.left, progressRect.left), progressRect.right); r.right = Max(Min(r.right, progressRect.right), progressRect.left); };
-
-							clampRect(rect);
-							context.FillRect(rect, brush);
-							++rect.top;
+							RECT visibleRect = rect;
+							clampRect(visibleRect);
+							context.FillRect(visibleRect, brush);
 
 							int processWidth = rect.right - rect.left;
 							if (shouldDrawText && m_config.ShowProcessText && processWidth > 3)
 							{
-								context.DrawCached(work, rect, offsetY, textHeight, m_processFont, progressRect, [&](PaintContext& textCacheContext)
+								context.DrawBarLabel(work, rect, m_processFont, progressRect, ToView(work.description), selected ? m_textColor : m_processTextColor, [&](PaintContext& textCacheContext)
 									{
-										RECT rect2{ 0,int(work.bitmapOffset), 256, int(work.bitmapOffset) + m_processFont.height };
+										RECT rect2{ 0,int(work.bitmapOffset), 256, int(work.bitmapOffset) + boxHeight };
 										textCacheContext.FillRect(rect2, brush);
-										textCacheContext.Text(rect2.left, rect2.top, ToView(work.description), &rect2);
+										textCacheContext.SetTextColor(selected ? m_textColor : m_processTextColor);
+										textCacheContext.TextInBar(3, rect2, ToView(work.description));
 										if (!selected)
 											work.bitmapDirty = false;
 									});
@@ -1662,6 +1793,8 @@ namespace uba
 		}
 
 		context.EndCached();
+		if (IsCompactView())
+			context.PopClip();
 
 		if (true)
 		{
@@ -1731,9 +1864,11 @@ namespace uba
 			int timelineTop = GetTimelineTop();
 
 			// TODO: Draw line up
-			context.Line(left, 2, left, timelineTop);
+			context.SetPen(m_cursorPen);
+			context.Line(left, IsCompactView() ? GetSummaryHeight() : 2, left, timelineTop);
+			context.SetPen(m_textPen);
 
-			if (timelineSelected >= 0)
+			if (timelineSelected >= 0 && !m_menuOpen)
 			{
 				StringBuffer<> b;
 				u32 milliseconds = u32(timelineSelected * 1000.0f);
@@ -1765,6 +1900,7 @@ namespace uba
 				StringBuffer<128> wt = GetWorldTime(timelineSelected);
 
 				context.SetFont(m_popupFont);
+				// The cursor readout must not reset the pinned report's independent scroll position.
 				DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
 
 				logger.Info(TC("%s (%s)"), b.data, wt.data);
@@ -1772,6 +1908,7 @@ namespace uba
 			}
 		}
 
+		if (!IsCompactView())
 		{
 			int boxSide = 8;
 			int boxStride = boxSide + 2;
@@ -1824,389 +1961,33 @@ namespace uba
 				drawText(TCV("MEM"), m_memColor);
 			}
 
-			// One button per live trace on the listen channel, left of the stats legend.
-			// The trace currently shown gets the brighter box; clicking a button switches.
-			m_traceButtons.clear();
-			if (m_listenChannel.count)
-			{
-				Vector<TString> traces;
-				{
-					SCOPED_FUTEX(m_activeTracesLock, lock);
-					traces = m_activeTraces;
-				}
-				bool onlyCurrent = traces.size() == 1 && m_namedTrace.Equals(traces[0].c_str());
-				if (!traces.empty() && !onlyCurrent)
-				{
-					context.SetFont(m_defaultFont);
-					context.SetTextColor(m_textColor);
-					int buttonHeight = m_defaultFont.height + 4;
-					left -= 10;
-					for (auto& trace : traces)
-					{
-						StringView name(trace.c_str(), u32(trace.size()));
-						int textWidth = Min(int(context.GetTextSize(name).cx), 200);
-						left -= textWidth + 14;
-						RECT r{ left, 2, left + textWidth + 8, 2 + buttonHeight };
-						bool isCurrent = m_namedTrace.Equals(trace.c_str());
-						context.FillRect(r, isCurrent ? m_traceButtonSelectedBrush : m_traceButtonBrush);
-						context.SetPen(m_traceButtonSelected == u32(m_traceButtons.size()) ? m_textPen : m_checkboxPen);
-						context.Rectangle(r.left, r.top, r.right, r.bottom);
-						RECT clip = r;
-						clip.left += 4;
-						clip.right -= 4;
-						context.Text(clip.left, r.top + 2, name, &clip);
-						m_traceButtons.push_back({ r, trace });
-					}
-				}
-			}
+			PaintTraceTabs(context);
 
 			context.SetTextColor(m_textColor);
 		}
 
-		if (m_processSelected)
-		{
-			const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
-			u64 duration = 0;
-
-			Vector<TString> logLines;
-			u32 maxCharCount = 50u;
-
-			bool hasExited = process.stop != ~u64(0);
-			if (hasExited)
-			{
-				duration = process.stop - process.start;
-
-				if (!process.logLines.empty())
-				{
-					u32 lineMaxCount = 0;
-					for (auto& line : process.logLines)
-					{
-						u32 offset = 0;
-						u32 left = u32(line.text.size());
-						while (left)
-						{
-							u32 toCopy = Min(left, maxCharCount);
-							lineMaxCount = Max(lineMaxCount, toCopy);
-							logLines.push_back(line.text.substr(offset, toCopy));
-							offset += toCopy;
-							left -= toCopy;
-						}
-					}
-				}
-			}
-			else
-			{
-				duration = playTime - process.start;
-			}
-
-			context.SetFont(m_popupFont);
-			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
-
-			logger.AddTextOffset(-10); // Remove spaces in the front
-			logger.AddWidth(3);
-
-			logger.AddSpace(2);
-			const tchar* desc = process.isIdle ? TC("Waiting for process") : process.description.c_str();
-			logger.Info(TC("  %s"), desc);
-
-			if (*process.application)
-				logger.Info(TC("  Binary:      %s"), process.application);
-
-			if (process.type != TraceView::ProcessType_Task)
-			{
-				logger.Info(TC("  Host:        %s"), m_processSelectedLocation.sessionIndex == 0 ? TC("local") : m_traceView.GetSession(m_processSelectedLocation).name.c_str());
-				logger.Info(TC("  ProcessId:  %6u"), process.id);
-			}
-
-			logger.Info(TC("  Start:     %7s (%s)"), TimeToText(process.start, true).str, GetWorldTime(process.start).data);
-			logger.Info(TC("  Duration:  %7s"), TimeToText(duration, true).str);
-			if (!process.returnedReason.empty())
-				logger.Info(TC("  Returned: %7s"), process.returnedReason.data());
-			if (hasExited && process.exitCode != 0)
-			{
-				if (process.exitCode == ProcessCancelExitCode)
-					logger.Info(TC("  ExitCode: Cancelled%s"), process.isRacing ? TC(" (Lost race)") : TC(""));
-				else if (process.exitCode >= 0xC0000000u)
-					logger.Info(TC("  ExitCode: 0x%x"), process.exitCode);
-				else
-					logger.Info(TC("  ExitCode: %7u"), process.exitCode);
-			}
-
-			const auto& breadcrumbs = process.breadcrumbs;
-			if (!breadcrumbs.empty())
-			{
-				constexpr TString::size_type maxLineLen = 50;
-				logger.Info(TC(""));
-				logger.Info(TC("  ------------ Breadcrumbs ------------"));
-				for (TString::size_type lineStart = 0, lineEnd = 0; lineEnd < breadcrumbs.size(); lineStart = lineEnd + 1)
-				{
-					// Log each individual line
-					lineEnd = breadcrumbs.find(L'\n', lineStart);
-					TString line = (lineEnd == TString::npos ? breadcrumbs.substr(lineStart) : breadcrumbs.substr(lineStart, lineEnd - lineStart));
-
-					// Break each line down into smaller section if they are longer than the maximum allowed length
-					if (line.size() > maxLineLen)
-					{
-						for (TString::size_type sectionStart = 0, sectionEnd = 0; sectionStart < line.size(); sectionStart = sectionEnd)
-						{
-							const TString::size_type maxSectionLen = sectionStart == 0 ? maxLineLen : maxLineLen - 2;
-							sectionEnd = std::min<TString::size_type>(sectionEnd + maxSectionLen, line.size());
-							TString section = (sectionStart == 0 ? TC("  ") : TC("    ")) + line.substr(sectionStart, sectionEnd - sectionStart);
-							logger.Info(section.c_str());
-						}
-					}
-					else
-					{
-						line = TC("  ") + line;
-						logger.Info(line.c_str());
-					}
-				}
-			}
-
-			if (process.stop != ~u64(0) && !process.stats.empty())
-			{
-				BinaryReader reader(process.stats.data(), 0, process.stats.size());
-				ProcessStats processStats;
-				SessionStats sessionStats;
-				StorageStats storageStats;
-				KernelStats kernelStats;
-				CacheFetchStats cacheStats;
-
-				if (process.type == TraceView::ProcessType_CacheFetchTest || process.type == TraceView::ProcessType_CacheFetchDownload)
-				{
-					if (!process.returnedReason.empty())
-						logger.Info(TC("  Cache:       Miss"));
-					else
-						logger.Info(TC("  Cache:        Hit"));
-					cacheStats.Read(reader, m_traceView.version);
-					if (reader.GetLeft())
-					{
-						storageStats.Read(reader, m_traceView.version);
-						kernelStats.Read(reader, m_traceView.version);
-					}
-				}
-				else
-				{
-					processStats.Read(reader, m_traceView.version);
-
-					if (reader.GetLeft())
-					{
-						if (process.isRemote || (m_traceView.version >= 36 && !process.isReuse))
-							sessionStats.Read(reader, m_traceView.version);
-						storageStats.Read(reader, m_traceView.version);
-						kernelStats.Read(reader, m_traceView.version);
-					}
-				}
-
-				if (processStats.hostTotalTime)
-				{
-					logger.Info(TC(""));
-					logger.Info(TC("  ----------- Detours stats -----------"));
-					processStats.Print(logger, m_traceView.frequency);
-				}
-				else if (processStats.peakMemory)
-				{
-					logger.Info(TC(""));
-					logger.Info(TC("  ----------- Process stats -----------"));
-					processStats.Print(logger, m_traceView.frequency);
-				}
-
-				if (!sessionStats.IsEmpty())
-				{
-					logger.Info(TC(""));
-					logger.Info(TC("  ----------- Session stats -----------"));
-					sessionStats.Print(logger, m_traceView.frequency);
-				}
-
-				if (!cacheStats.IsEmpty())
-				{
-					logger.Info(TC(""));
-					logger.Info(TC("  ------------ Cache stats ------------"));
-					cacheStats.Print(logger, m_traceView.frequency);
-				}
-
-				if (!storageStats.IsEmpty())
-				{
-					logger.Info(TC(""));
-					logger.Info(TC("  ----------- Storage stats -----------"));
-					storageStats.Print(logger, m_traceView.frequency);
-				}
-
-				if (!kernelStats.IsEmpty())
-				{
-					logger.Info(TC(""));
-					logger.Info(TC("  ----------- Kernel stats ------------"));
-					kernelStats.Print(logger, false, m_traceView.frequency);
-				}
-
-				PrintCacheWriteStats(logger, process.id);
-
-				if (!logLines.empty())
-				{
-					logger.Info(TC(""));
-					logger.Info(TC("  ---------------- Log ----------------"));
-					logger.AddTextOffset(14);
-					for (auto line : logLines)
-					{
-						if (line.empty())
-						{
-							logger.Log(LogEntryType_Info, line);
-							continue;
-						}
-						const tchar* segStart = line.c_str();
-						for (const tchar* it=segStart;; ++it)
-						{
-							if (*it != '\n' && *it != 0)
-								continue;
-							const tchar* segEnd = it;
-							if (it != segStart && it[-1] == '\r')
-								--segEnd;
-							std::basic_string<tchar> str(segStart, u32(segEnd - segStart));
-							while (true)
-							{
-								auto escapeStart = str.find_first_of(TC("\x1b["));
-								if (escapeStart == -1)
-									break;
-								auto escapeEnd = str.find_first_of(TC("m"), escapeStart);
-								if(escapeEnd == -1)
-									break;
-								str.erase(escapeStart, escapeEnd + 1);
-							}
-							logger.Log(LogEntryType_Info, str.data(), str.size());
-							if (!*it)
-								break;
-							segStart = it + 1;
-						}
-					}
-				}
-			}
-			logger.AddSpace(3);
-			logger.DrawAtCursor();
+		if (IsCompactView())
+			PaintSummary(context);
 		}
-		else if (m_workSelected && selectedWork.description)
-		{
-			u64 duration;
-			if (selectedWork.stop != ~u64(0))
-				duration = selectedWork.stop - selectedWork.start;
-			else
-				duration = playTime - selectedWork.start;
 
-			context.SetFont(m_popupFont);
-			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
-
-			logger.AddSpace();
-			logger.Info(TC("  %s"), selectedWork.description);
-			logger.Info(TC("  Start:     %s (%s)"), TimeToText(selectedWork.start, true).str, GetWorldTime(selectedWork.start).data);
-			logger.Info(TC("  Duration:  %s"), TimeToText(duration, true).str);
-			if (!selectedWork.entries.empty())
-				logger.AddSpace();
-			for (u32 i=0,e=u32(selectedWork.entries.size()); i!=e; ++i)
-			{
-				auto& entry = selectedWork.entries[i];
-				u64 time = 0;
-				if (i == 0)
-				{
-					u64 start = entry.startTime ? entry.startTime : entry.time;
-					if (TimeToMs(start - selectedWork.start) > 1)
-						logger.Info(TC("   Start (%s)"), TimeToText(start - selectedWork.start).str);
-				}
-
-				if (entry.startTime)
-					time = entry.time - entry.startTime;
-
-				if (!time)
-					for (u32 j=i+1;j<e;++j)
-					{
-						auto& next = selectedWork.entries[j];
-						if (next.startTime)
-							continue;
-						time = next.time - entry.time;
-						break;
-					}
-
-				if (!time && selectedWork.stop != ~0u)
-					time = selectedWork.stop - entry.time;
-				if (entry.count == 1)
-					logger.Info(TC("%s  %s (%s)"), (entry.startTime ? TC(" ") : TC("")), entry.text, TimeToText(time).str);
-				else
-					logger.Info(TC("%s  %s (%s %u)"), (entry.startTime ? TC(" ") : TC("")), entry.text, TimeToText(time).str, entry.count);
-			}
-			logger.AddSpace();
-			logger.DrawAtCursor();
-		}
-		else if (m_sessionSelectedIndex != ~0u)
-		{
-			context.SetFont(m_popupFont);
-			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
-			logger.AddWidth(3);
-			logger.AddSpace(2);
-
-			auto& session = m_traceView.sessions[m_sessionSelectedIndex];
-			Vector<TString>& summary = session.summary;
-			if (summary.empty())
-			{
-				if (m_traceView.finished)
-					logger.Info(TC(" Session summary was never received"));
-				else
-					logger.Info(TC(" Session summary not available until session is done"));
-			}
-
-			logger.AddTextOffset(-10); // Remove spaces in the front
-			for (auto& line : summary)
-				logger.Log(LogEntryType_Info, line);
-			logger.AddTextOffset(0);
-
-			if (m_sessionSelectedIndex == 0)
-			{
-				for (auto& cacheSummary : m_traceView.cacheSummaries)
-					for (auto& line : cacheSummary.lines)
-						logger.Log(LogEntryType_Info, line);
-			}
-
-			for (auto& pair : session.drives)
-			{
-				auto& d = pair.second;
-				logger.Info(TC("  %c: Read: %s (%u) Write: %s (%u)"), pair.first, BytesToText(d.totalReadBytes).str, d.totalReadCount, BytesToText(d.totalWriteBytes).str, d.totalWriteCount);
-			}
-
-			logger.AddSpace(3);
-			logger.DrawAtCursor();
-		}
+		// Keep pinned cards while editing/copying, but remove transient hover cards
+		// before the native menu is drawn. The selection remains available to actions.
+		if (m_menuOpen && !m_selectionPinned) return;
+		if (m_helpVisible)
+			PaintHelpTooltip(context);
+		else if (m_errorsSelected)
+			PaintErrorTooltip(context);
+		else if (m_processSelected)
+			PaintProcessTooltip(context, playTime);
+		else if (m_workSelected)
+			PaintWorkTooltip(context, playTime);
+		else if (m_sessionSelectedIndex != ~0u && (m_sessionInfoSelected || m_selectionPinned))
+			PaintSessionTooltip(context);
 		else if (m_statsSelected)
-		{
-			context.SetFont(m_popupFont);
-			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
-			logger.AddSpace(3);
-			logger.SetColor(m_cpuColor).Info(TC("  Cpu: %.1f%%"), m_stats.cpuLoad * 100.0f);
-			logger.SetColor(m_memColor).Info(TC("  Mem: %s/%s"), BytesToText(m_stats.memTotal - m_stats.memAvail).str, BytesToText(m_stats.memTotal).str);
-			if (m_stats.recvBytes || m_stats.sendBytes)
-			{
-				logger.SetColor(m_recvColor).Info(TC("  Recv: %sit/s"), BytesToText(m_stats.recvBytesPerSecond*8).str);
-				logger.SetColor(m_sendColor).Info(TC("  Send: %sit/s"), BytesToText(m_stats.sendBytesPerSecond*8).str);
-			}
-			logger.SetColor(m_textColor);
-
-			if (m_stats.ping)
-				logger.Info(TC("  Ping: %s"), TimeToText(m_stats.ping, false, m_traceView.frequency).str);
-			if (m_stats.connectionCount)
-				logger.Info(TC("  Conn: %u"), u32(m_stats.connectionCount));
-
-			for (auto& pair : m_stats.drives)
-				logger.SetColor(m_driveColor).Info(TC("  %c: %u%% R:%s/s W:%s/s"), pair.first, pair.second.busyPercent, BytesToText(pair.second.readPerSecond).str, BytesToText(pair.second.writePerSecond).str);
-
-			logger.AddSpace(3);
-			logger.DrawAtCursor();
-		}
+			PaintGraphTooltip(context);
 		else if (m_activeProcessGraphSelected)
-		{
-			context.SetFont(m_popupFont);
-			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
-			logger.AddSpace(3);
-			logger.AddSpace(3);
-			logger.SetColor(m_activeProcColor).Info(TC("  Active Processes: %u"), m_activeProcessCount);
-			logger.DrawAtCursor();
-		}
-		else if (m_buttonSelected != ~0u)
+			PaintActiveGraphTooltip(context);
+		else if (m_buttonSelected < VisualizerFlag_Count)
 		{
 			const tchar* tooltip[] =
 			{
@@ -2216,16 +1997,25 @@ namespace uba
 			};
 
 			context.SetFont(m_popupFont);
-			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
+			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush, &m_tooltipScroll, m_selectionPinned, m_selectionPinned ? &m_tooltipAnchor : nullptr);
 			logger.Info(TC("%s %s"), TC("Show"), tooltip[m_buttonSelected]);
 			logger.DrawAtCursor();
 		}
-		else if (m_traceButtonSelected != ~0u && m_traceButtonSelected < m_traceButtons.size())
+		else if (m_buttonSelected == Button_TracePin || (m_tracePinSelected && m_traceButtonSelected < m_traceButtons.size()))
 		{
-			context.SetFont(m_popupFont);
-			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
-			logger.Info(TC("%s"), m_traceButtons[m_traceButtonSelected].trace.c_str());
-			logger.DrawAtCursor();
+			auto* tab = FindTraceTab(m_buttonSelected == Button_TracePin ? m_currentTraceKey : m_traceTabs[m_traceButtons[m_traceButtonSelected].tabIndex].key);
+			if (tab)
+			{
+				context.SetFont(m_tooltipFont);
+				context.SetTextColor(m_textColor);
+				StringView text = tab->retained ? TCV("Unpin trace") : TCV("Pin trace to keep it after the build ends");
+				RECT anchor = m_buttonSelected == Button_TracePin ? GetTracePinRect() : m_traceButtons[m_traceButtonSelected].pinRect;
+				int width = Min(int(context.GetTextSize(text).cx) + 16, Max(1, m_clientWidth - 12));
+				int left = Max(6, Min(int(anchor.left), m_clientWidth - width - 6));
+				RECT r{left, anchor.bottom + 6, left + width, anchor.bottom + m_tooltipFont.height + 18};
+				context.FillRect(r, m_tooltipBackgroundBrush);
+				context.TextInBar(left + 8, r, text, &r);
+			}
 		}
 		else if (m_fetchedFilesSelected != ~0u)
 		{
@@ -2265,7 +2055,7 @@ namespace uba
 
 	void Visualizer::PaintProcessRect(PaintContext& context, TraceView::Process& process, RECT rect, const RECT& progressRect, bool selected, bool writingBitmap)
 	{
-		auto clampRect = [&](RECT& r) { r.left = Min(Max(r.left, progressRect.left), progressRect.right); r.right = Max(Min(r.right, progressRect.right), progressRect.left); };
+		auto clampRect = [&](RECT& r) { r.left = Min(Max(r.left, progressRect.left), progressRect.right); r.right = Max(Min(r.right, progressRect.right), progressRect.left); r.top = Max(r.top, progressRect.top); r.bottom = Max(r.top, Min(r.bottom, progressRect.bottom)); };
 		bool done = process.stop != ~u64(0);
 
 		BrushHandle brush = m_processBrushes[selected].success;
@@ -2432,6 +2222,7 @@ namespace uba
 	void Visualizer::PaintTimeline(PaintContext& context)
 	{
 		context.SetFont(m_timelineFont);
+		context.SetTextColor(m_mutedColor);
 		int top = GetTimelineTop();
 		float timeScale = (m_config.horizontalScaleValue*m_zoomValue)*50.0f;
 		float startOffset = ((m_scrollPosX/timeScale) - float(int(m_scrollPosX/timeScale))) * timeScale;
@@ -2458,7 +2249,7 @@ namespace uba
 		RECT progressRect = { 0, 0, m_clientWidth, m_clientHeight };
 		progressRect.left += m_progressRectLeft;
 
-		context.SetPen(m_textPen);
+		context.SetPen(m_checkboxPen);
 		Vector<u32> lines;
 		Vector<POINT> points;
 
@@ -2514,6 +2305,7 @@ namespace uba
 		lines.push_back(2);
 
 		context.PolyPolyline(points.data(), lines.data(), int(lines.size()));
+		context.SetTextColor(m_textColor);
 	}
 
 	void Visualizer::PaintDetailedStats(PaintContext& context, int& posY, const RECT& progressRect, TraceView::Session& session, bool isRemote, u64 playTime, const DrawTextFunc& drawTextFunc)
@@ -2919,8 +2711,22 @@ namespace uba
 
 	bool Visualizer::NewTrace(u32 replay, bool paused)
 	{
+		auto retained = m_pendingTraceData;
+		if (!retained)
+		{
+			TString key = !m_fileName.IsEmpty() ? TC("file:") : TC("named:");
+			key += !m_fileName.IsEmpty() ? m_fileName.data : m_newTraceName.data;
+			if (auto* tab = FindTraceTab(key)) retained = tab->retained;
+			if (!retained && key == m_currentTraceKey && !m_client)
+				retained = m_trace.RetainData(m_fileName.IsEmpty() && !m_traceView.finished);
+		}
+		m_firstErrorObserved = false;
+		m_sessionDisplay.clear();
+		m_selectionPinned = false;
+		m_tooltipScroll = 0;
 		m_replay = replay;
 		m_paused = paused;
+		m_holdTraceForReplay = replay != 0 || paused;
 		m_autoScroll = true;
 		m_scrollPosX = 0;
 		m_scrollPosY = 0;
@@ -2930,11 +2736,27 @@ namespace uba
 
 		auto g = MakeGuard([&]()
 			{
+				if (m_traceView.finished && m_config.AutoScaleHorizontal)
+				{
+					u64 end = 0;
+					for (auto& session : m_traceView.sessions)
+						for (auto& processor : session.processors)
+							if (!processor.processes.empty() && processor.processes.back().stop != ~u64(0))
+								end = Max(end, processor.processes.back().stop);
+					if (end)
+						m_config.horizontalScaleValue = Max(0.001f, float(m_clientWidth - m_progressRectLeft - 12) / (m_zoomValue * TimeToS(end) * 50.0f));
+				}
 				Redraw(true);
 				UpdateScrollbars(true);
 			});
 
-		if (m_client)
+		if (retained)
+		{
+			if (!m_trace.StartReadRetained(m_traceView, retained, replay != 0)) return false;
+			if (m_fileName.IsEmpty()) m_namedTrace.Clear().Append(m_newTraceName);
+			PostNewTitle(GetTitlePrefix(title).Append(m_fileName.IsEmpty() ? StringView(m_namedTrace) : StringView(m_fileName)));
+		}
+		else if (m_client)
 		{
 			if (!m_trace.StartReadClient(m_traceView, *m_client))
 			{
@@ -2946,7 +2768,7 @@ namespace uba
 		}
 		else if (!m_fileName.IsEmpty())
 		{
-			m_trace.ReadFile(m_traceView, m_fileName.data, m_replay != 0);
+			if (!m_trace.ReadFile(m_traceView, m_fileName.data, m_replay != 0)) return false;
 			m_traceView.finished = m_replay == 0;
 			PostNewTitle(GetTitlePrefix(title).Appendf(TC("%s (v%u) - %s"), m_fileName.data, m_traceView.version, GetWorldTime((u64)0).data));
 		}
@@ -2955,10 +2777,12 @@ namespace uba
 			if (!m_trace.StartReadNamed(m_traceView, m_newTraceName.data, true, m_replay != 0))
 				return false;
 			m_namedTrace.Clear().Append(m_newTraceName);
-			m_traceView.finished = false;
 			PostNewTitle(GetTitlePrefix(title).Appendf(TC("%s (Listening for new sessions on channel '%s')"), m_namedTrace.data, m_listenChannel.data));
 		}
 
+		if (m_replay) SetReplayPosition(0);
+		RegisterCurrentTrace();
+		AutoShowFirstError();
 		return true;
 	}
 
@@ -2967,7 +2791,7 @@ namespace uba
 		bool changed = false;
 		if (!m_paused)
 		{
-			u64 timeOffset = (GetTime() - m_startTime - m_pauseTime) * m_replay;
+			u64 timeOffset = GetPlayTime();
 			if (!m_fileName.IsEmpty())
 			{
 				if (m_replay)
@@ -2993,7 +2817,25 @@ namespace uba
 			changed = true;
 		}
 
+		SyncSessionDisplay();
+		if (auto* tab = FindTraceTab(m_currentTraceKey))
+		{
+			if (tab->finished != m_traceView.finished || tab->errors != m_traceView.progressErrorCount) changed = true;
+			tab->finished = m_traceView.finished; tab->errors = m_traceView.progressErrorCount;
+		}
+		// Reuse the existing update cadence to expire transient alerts, even with
+		// auto-scroll disabled and no newly recorded trace events.
+		u32 alertState = IsCompactView() || IsActiveWorkView() ? GetSummaryAlertState() : 0;
+		if (alertState != m_lastSummaryAlertState)
+		{
+			m_lastSummaryAlertState = alertState;
+			changed = true;
+		}
+		if (IsActiveWorkView() && (changed || m_panelLayoutHeight != m_clientHeight || m_panelLayoutWidth != m_clientWidth))
+			SyncActiveWorkView(GetTime(), true);
+
 		changed = UpdateAutoscroll() || changed;
+		changed = AutoShowFirstError() || changed;
 		changed = UpdateSelection() || changed;
 
 		return changed;
@@ -3014,10 +2856,12 @@ namespace uba
 
 		if (m_config.AutoScaleHorizontal)
 		{
+			float previousScale = m_config.horizontalScaleValue;
+			float previousScroll = m_scrollPosX;
 			m_scrollPosX = 0;
 			timeS = Max(timeS, 20.0f/m_zoomValue);
 			m_config.horizontalScaleValue = Max(float(right - m_progressRectLeft - 2)/(m_zoomValue*timeS*50.0f), 0.001f);
-			return true;
+			return previousScroll != m_scrollPosX || previousScale != m_config.horizontalScaleValue;
 		}
 		else
 		{
@@ -3034,6 +2878,7 @@ namespace uba
 
 	void Visualizer::Reset()
 	{
+		ClearTooltipInteraction();
 		m_backend.Reset();
 		m_contentWidth = 0;
 		m_contentHeight = 0;
@@ -3044,21 +2889,39 @@ namespace uba
 		//m_horizontalScaleValue = 1.0f;
 
 		m_startTime = GetTime();
-		m_pauseTime = 0;
+		SetReplayPosition(0, m_startTime);
+		m_panelOrder.clear();
+		m_panelRows.clear();
+		m_processReport.rows.clear();
+		m_sessionReport.rows.clear();
+		m_graphReport.rows.clear(); m_workReport.rows.clear(); m_activeGraphReport.rows.clear();
+		m_errorReport.rows.clear(); m_errorCountRect = {}; m_tooltipBounds = {};
+		m_selectionPinned = false;
+		m_tooltipSourceLinks.clear(); m_tooltipActionStatus.clear();
+		m_panelLayoutHeight = m_panelLayoutWidth = -1;
+		m_panelAnimationActive = false;
+		SchedulePanelAnimation(false);
 
 		Unselect();
 	}
 
 	bool Visualizer::Unselect()
 	{
-		if (m_processSelected || m_sessionSelectedIndex != ~0u || m_statsSelected || m_timelineSelected != 0 || m_fetchedFilesSelected != ~0u || m_workSelected || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u)
+		ClearTooltipInteraction();
+		if (m_helpVisible || m_errorsSelected || m_processSelected || m_sessionSelectedIndex != ~0u || m_statsSelected || m_timelineSelected != 0 || m_fetchedFilesSelected != ~0u || m_workSelected || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u || m_buttonSelected != ~0u || m_activeProcessGraphSelected)
 		{
+			m_helpVisible = false;
+			m_errorsSelected = false;
+			m_tooltipSourceLinks.clear(); m_tooltipBounds = {}; m_tooltipActionStatus.clear();
 			m_processSelected = false;
 			m_sessionSelectedIndex = ~0u;
+			m_sessionCollapseSelected = false;
+			m_sessionInfoSelected = false;
 			m_statsSelected = false;
 			m_activeProcessGraphSelected = false;
 			m_buttonSelected = ~0u;
 			m_traceButtonSelected = ~0u;
+			m_tracePinSelected = false;
 			m_timelineSelected = 0;
 			m_fetchedFilesSelected = ~0u;
 			m_workSelected = false;
@@ -3068,7 +2931,7 @@ namespace uba
 		return false;
 	}
 
-	void Visualizer::UpdateFont(Font& font, int height, bool createUnderline)
+	void Visualizer::UpdateFont(Font& font, int height, bool createUnderline, bool processLabel)
 	{
 		font.height = height;
 		int fh;
@@ -3081,7 +2944,7 @@ namespace uba
 			m_backend.DeleteFont(font.handleUnderlined);
 		font.handleUnderlined = 0;
 
-		font.handle = m_backend.CreateFont(m_config.fontName.c_str(), fh, false);
+		font.handle = processLabel ? m_backend.CreateProcessFont(m_config.fontName.c_str(), fh, !m_config.DarkMode) : m_backend.CreateFont(m_config.fontName.c_str(), fh, false);
 		if (createUnderline)
 			font.handleUnderlined = m_backend.CreateFont(m_config.fontName.c_str(), fh, true);
 	}
@@ -3089,16 +2952,74 @@ namespace uba
 	void Visualizer::UpdateDefaultFont()
 	{
 		UpdateFont(m_defaultFont, m_config.fontSize, true);
-		m_sessionStepY = m_defaultFont.height + 4;
+		// Measure on font changes, never during paint or hit testing.
+		m_viewButtonWidth = Max(30, m_backend.GetFontTextWidth(m_defaultFont, TCV("View")) + 12);
+		UpdateFont(m_summaryFont, Max(18, int(m_config.fontSize) + 3), false);
+		m_laneGutterDigits = 0;
+		UpdateFont(m_panelFont, m_config.fontSize, false, true);
+		UpdateFont(m_panelSmallFont, Max(9, int(m_config.fontSize) - 2), false, true);
+		for (auto& font : m_activeProcessFont)
+		{
+			if (font.handle) m_backend.DeleteFont(font.handle);
+			font = {};
+		}
+		auto tooltipFont = [&](Font& font, const tchar* family, int height)
+		{
+			if (font.handle) m_backend.DeleteFont(font.handle);
+			font.handle = m_backend.CreateFont(family, height, false);
+			font.height = height; font.offset = 0;
+		};
+		#if PLATFORM_WINDOWS
+		tooltipFont(m_tooltipFont, TC("Segoe UI"), Max(14, int(m_config.fontSize) + 2));
+		tooltipFont(m_tooltipTitleFont, TC("Segoe UI Semibold"), m_tooltipFont.height + 1);
+		#else
+		tooltipFont(m_tooltipFont, TC("HelveticaNeue"), Max(14, int(m_config.fontSize) + 2));
+		tooltipFont(m_tooltipTitleFont, TC("HelveticaNeue-Medium"), m_tooltipFont.height + 1);
+		#endif
+		m_processReport.layoutWidth = 0;
+		m_sessionReport.layoutWidth = 0;
+		m_errorReport.layoutWidth = 0;
+		m_sessionStepY = m_defaultFont.height + 10;
 		m_timelineFont = m_defaultFont;
 	}
 
 	void Visualizer::UpdateProcessFont()
 	{
 		m_zoomValue = 1.0f + float(m_config.boxHeight) / 30.0f;
-		int fontHeight = Max(int(m_config.boxHeight) - 2, 1);
-		UpdateFont(m_processFont, fontHeight, false);
-		m_progressRectLeft = int(13 + float(m_processFont.height) * 1.5f);
+		int fontHeight = Max(int(m_config.boxHeight) - (TStrcmp(m_backend.GetName(), TC("D2D")) == 0 ? 1 : 2), 1);
+		UpdateFont(m_processFont, fontHeight, false, true);
+		m_laneGutterDigits = 0;
+		UpdateLaneGutter();
+	}
+
+	void Visualizer::UpdateLaneGutter()
+	{
+		if (IsActiveWorkView()) { m_progressRectLeft = 16; return; }
+		int fontHeight = Max(1, Min(m_processFont.height, m_defaultFont.height));
+		if (!m_laneFont.handle || m_laneFont.height != fontHeight || !m_laneGutterDigits)
+		{
+			UpdateFont(m_laneFont, fontHeight, false);
+			m_laneGutterDigits = 0;
+		}
+		u32 maxLane = 9;
+		if (m_config.showProcessBars)
+			for (auto& session : m_traceView.sessions)
+				maxLane = Max(maxLane, u32(session.processors.size()));
+		if (m_config.showWorkers)
+			maxLane = Max(maxLane, u32(m_traceView.workTracks.size()));
+		u32 digits = 1;
+		for (u32 count = maxLane; count >= 10; count /= 10) ++digits;
+		if (digits != m_laneGutterDigits)
+		{
+			// Tabular digits in the normal UI font; measure once per font/digit count.
+			int digitWidth = 0;
+			for (tchar digit = '0'; digit <= '9'; ++digit)
+				digitWidth = Max(digitWidth, m_backend.GetFontTextWidth(m_laneFont, StringView(&digit, 1)));
+			m_laneGutterWidth = Max(18, 10 + int(digits) * digitWidth);
+			m_laneGutterDigits = digits;
+		}
+		bool showNumbers = m_processFont.height >= (TStrcmp(m_backend.GetName(), TC("D2D")) == 0 ? 10 : 5);
+		m_progressRectLeft = IsCompactView() ? (showNumbers ? m_laneGutterWidth : 18) : Max(m_laneGutterWidth, int(13 + float(m_processFont.height) * 1.5f));
 	}
 
 	void Visualizer::DirtyBitmaps(bool full)
@@ -3128,6 +3049,8 @@ namespace uba
 
 	bool Visualizer::UpdateSelection(POINT pos)
 	{
+		if (m_selectionPinned || m_menuOpen)
+			return false;
 		HitTestResult res;
 		{
 			PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
@@ -3136,10 +3059,11 @@ namespace uba
 		}
 		m_activeSection = res.section;
 
-		if (res.processSelected == m_processSelected && res.processLocation == m_processSelectedLocation &&
-			res.sessionSelectedIndex == m_sessionSelectedIndex &&
+		if (res.errorsSelected == m_errorsSelected && res.processSelected == m_processSelected && res.processLocation == m_processSelectedLocation &&
+			res.sessionSelectedIndex == m_sessionSelectedIndex && res.sessionCollapseSelected == m_sessionCollapseSelected &&
+			res.sessionInfoSelected == m_sessionInfoSelected &&
 			res.statsSelected == m_statsSelected && res.stats == m_stats &&
-			res.buttonSelected == m_buttonSelected && res.traceButtonSelected == m_traceButtonSelected &&
+			res.buttonSelected == m_buttonSelected && res.traceButtonSelected == m_traceButtonSelected && res.tracePinSelected == m_tracePinSelected &&
 			res.timelineSelected == m_timelineSelected &&
 			res.activeProcessGraphSelected == m_activeProcessGraphSelected && 
 			res.activeProcessCount == m_activeProcessCount && 
@@ -3147,15 +3071,24 @@ namespace uba
 			res.workSelected == m_workSelected && res.workTrack == m_workTrack && res.workIndex == m_workIndex &&
 			res.hyperLink == m_hyperLinkSelected)
 			return false;
+		if (m_errorsSelected != res.errorsSelected || m_processSelected != res.processSelected || !(m_processSelectedLocation == res.processLocation) || m_sessionSelectedIndex != res.sessionSelectedIndex)
+		{
+			m_tooltipScroll = 0;
+			m_tooltipActionStatus.clear(); m_tooltipSourceLinks.clear(); m_tooltipBounds = {};
+		}
+		m_errorsSelected = res.errorsSelected;
 		m_processSelected = res.processSelected;
 		m_processSelectedLocation = res.processLocation;
 		m_sessionSelectedIndex = res.sessionSelectedIndex;
+		m_sessionCollapseSelected = res.sessionCollapseSelected;
+		m_sessionInfoSelected = res.sessionInfoSelected;
 		m_statsSelected = res.statsSelected;
 		m_stats = res.stats;
 		m_activeProcessGraphSelected = res.activeProcessGraphSelected;
 		m_activeProcessCount = res.activeProcessCount;
 		m_buttonSelected = res.buttonSelected;
 		m_traceButtonSelected = res.traceButtonSelected;
+		m_tracePinSelected = res.tracePinSelected;
 		m_timelineSelected = res.timelineSelected;
 		m_fetchedFilesSelected = res.fetchedFilesSelected;
 		m_workSelected = res.workSelected;
@@ -3167,7 +3100,7 @@ namespace uba
 
 	void Visualizer::UnselectAndRedraw()
 	{
-		if (Unselect() || m_config.showCursorLine)
+		if (!m_selectionPinned && (Unselect() || m_config.showCursorLine))
 			Redraw(false);
 	}
 

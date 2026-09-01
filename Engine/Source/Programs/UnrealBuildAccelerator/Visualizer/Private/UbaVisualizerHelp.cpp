@@ -24,7 +24,7 @@ namespace uba
 		report.maxWidth = 680;
 		auto section = [&](StringView title) { report.Add(TooltipReport::Section, title); };
 		auto tip = [&](StringView gesture, StringView action) { report.Add(TooltipReport::Pair, gesture, action); };
-		report.Add(TooltipReport::Title, TCV("UbaVisualizer2 · Help"));
+		report.Add(TooltipReport::Title, TCV("UbaVisualizer · Help"));
 		tip(TCV("Version"), ToView(GetVersionString()));
 		StringBuffer<> value;
 		tip(TCV("Trace formats"), value.Appendf(TC("v%u – v%u"), TraceReadCompatibilityVersion, TraceVersion));
@@ -65,9 +65,9 @@ namespace uba
 		section(TCV("Command line"));
 		if (mac)
 		{
-			tip(TCV("UbaVisualizer2 \"trace.uba\""), TCV("Open a recording; pass the file path as the first argument. Quote paths containing spaces."));
+			tip(TCV("UbaVisualizer \"trace.uba\""), TCV("Open a recording; pass the file path as the first argument. Quote paths containing spaces."));
 			tip(TCV("No arguments"), TCV("Listen for live sessions on the Default channel."));
-			report.Add(TooltipReport::Note, TCV("The macOS launcher currently accepts a positional trace path, not the Windows switches. Use Replay from start in the three-dot menu; settings are in ~/.epic/UbaVisualizer2Config.toml."));
+			report.Add(TooltipReport::Note, TCV("The macOS launcher currently accepts a positional trace path, not the Windows switches. Use Replay from start in the three-dot menu; settings are in ~/.epic/UbaVisualizerConfig.toml."));
 		}
 		else
 		{
@@ -84,7 +84,7 @@ namespace uba
 			tip(TCV("-d2d / -gdi"), TCV("Choose Direct2D or the GDI fallback renderer."));
 			tip(TCV("-ownerPid / -ownerId"), TCV("Integration arguments, supplied as -ownerPid=<pid> and -ownerId=<id>, for identifying the owning build process."));
 			tip(TCV("-help"), TCV("Show command-line usage and exit."));
-			report.Add(TooltipReport::Text, TCV("Example: UbaVisualizer2.exe -file=\"C:\\Traces\\Build.uba\" -replay=2 -nocopy"));
+			report.Add(TooltipReport::Text, TCV("Example: UbaVisualizer.exe -file=\"C:\\Traces\\Build.uba\" -replay=2 -nocopy"));
 		}
 	}
 

@@ -6,6 +6,8 @@
 #include "UbaProcessHandle.h"
 #include "UbaStats.h"
 #include "UbaTrace.h"
+#include "UbaSessionSummary.h"
+#include <memory>
 
 #if !PLATFORM_WINDOWS
 typedef void* HBITMAP;
@@ -68,6 +70,7 @@ namespace uba
 			u64 start = 0;
 			u64 stop = 0;
 			Vector<WorkRecordLogEntry> entries;
+			u64 entriesRevision = 0; // Includes coalesced log updates; not part of the trace format.
 			u32 color = ColorWork;
 		};
 
@@ -130,6 +133,7 @@ namespace uba
 			Vector<u32> reconnectIndices;
 
 			Vector<TString> summary;
+			SessionSummary summaryData;
 			UnorderedMap<CasKey, u32> fetchedFilesActive;
 			Vector<FileTransfer> fetchedFiles;
 			UnorderedMap<CasKey, u32> storedFilesActive;
@@ -180,6 +184,8 @@ namespace uba
 		const Process& GetProcess(const ProcessLocation& loc);
 		const Session& GetSession(const ProcessLocation& loc);
 		void Clear();
+		bool GetCacheStatus(StringBufferBase& text) const;
+		bool IsCacheStatusRow(u64 key) const;
 
 		struct ActiveProcessCount
 		{
@@ -190,6 +196,7 @@ namespace uba
 		struct CacheSummary
 		{
 			Vector<TString> lines;
+			SessionSummary data;
 		};
 
 		struct Table
@@ -200,6 +207,7 @@ namespace uba
 		};
 
 		Vector<Session> sessions;
+		Vector<ProcessLocation> failedProcesses; // Incremental index, physical session locations (not wire IDs).
 		Vector<CacheSummary> cacheSummaries;
 		Vector<WorkTrack> workTracks;
 		Vector<tchar*> strings;
@@ -225,6 +233,10 @@ namespace uba
 		u32 progressErrorCount = 0;
 		u16 maxActiveProcessCount = 0;
 		bool remoteExecutionDisabled = false;
+		bool cacheActivityObserved = false;
+		bool processCancellationObserved = false;
+		bool endMarkerSeen = false;
+		bool unfinishedProcessesAtEnd = false;
 		bool finished = true;
 	};
 
@@ -247,6 +259,21 @@ namespace uba
 		// Use for local
 		bool StartReadNamed(TraceView& out, const tchar* namedTrace, bool silentFail = false, bool replay = false);
 		bool UpdateReadNamed(TraceView& out, u64 maxTime, bool& outChanged);
+
+		// Pins share the raw mapping, not parsed/GPU state. A live writer can keep
+		// appending while another trace is selected, with no background parsing.
+		struct RetainedData
+		{
+			RetainedData(Logger& logger) : logger(logger) {}
+			~RetainedData();
+			Logger& logger;
+			FileMappingHandle handle;
+			u8* begin = nullptr;
+			u64 capacity = 0, size = 0;
+			bool live = false;
+		};
+		std::shared_ptr<RetainedData> RetainData(bool live);
+		bool StartReadRetained(TraceView& out, std::shared_ptr<RetainedData> data, bool replay);
 
 		bool ReadMemory(TraceView& out, bool trackHost, u64 maxTime);
 		bool ReadTrace(TraceView& out, BinaryReader& reader, u64 maxTime);
@@ -279,6 +306,8 @@ namespace uba
 		u8* m_memoryBegin = nullptr;
 		u8* m_memoryPos = nullptr;
 		u8* m_memoryEnd = nullptr;
+		u64 m_memoryCapacity = 0;
+		std::shared_ptr<RetainedData> m_retainedData;
 		Futex m_memoryFutex;
 
 		#if PLATFORM_WINDOWS

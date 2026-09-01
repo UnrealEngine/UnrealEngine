@@ -8,7 +8,11 @@ namespace uba
 {
 	VisualizerConfig::VisualizerConfig(const tchar* fn) : filename(fn)
 	{
-		fontName = TC("Arial");
+		#if PLATFORM_WINDOWS
+		fontName = TC("Segoe UI");
+		#else
+		fontName = TC("HelveticaNeue");
+		#endif
 	}
 
 	bool VisualizerConfig::Load(Logger& logger)
@@ -34,6 +38,7 @@ namespace uba
 		config.GetValueAsU32(maxActiveProcessHeight, TC("MaxActiveProcessHeight"));
 
 		config.GetValueAsU32(boxHeight, TC("BoxHeight"));
+		config.GetValueAsU32(graphHeight, TC("GraphHeight"));
 		u64 temp;
 		if (config.GetValueAsU64(temp, TC("HorizontalScrollValue")))
 			horizontalScaleValue = float(double(temp) / 10000000.0);
@@ -46,8 +51,23 @@ namespace uba
 		#undef UBA_VISUALIZER_FLAG
 
 		config.GetValueAsBool(useGDI, TC("UseGDI"));
+		bool hasPanelMode = config.GetValueAsBool(ActiveWorkView, TC("ActiveWorkView"));
+		config.GetValueAsBool(AnimateActiveWork, TC("AnimateActiveWork"));
+		if (!hasPanelMode && showActiveProcesses && !showTitleBars && !showDetailedData && !showCpuMemStats && !showNetworkStats && !showDriveStats && !showProcessBars)
+		{
+			// Migrate the old checkbox preset once; future switches leave all layers alone.
+			ActiveWorkView = true;
+			showTitleBars = showProcessBars = showFinishedProcesses = true;
+			showCpuMemStats = showNetworkStats = showDriveStats = true;
+			showActiveProcesses = false;
+		}
 
-		fontSize = Min(fontSize, 30u);
+		fontSize = Max(8u, Min(fontSize, 30u));
+		boxHeight = Max(1u, Min(boxHeight, 64u));
+		graphHeight = Max(24u, Min(graphHeight, 192u));
+		maxActiveProcessHeight = Max(5u, Min(maxActiveProcessHeight, 32u));
+		maxActiveVisible = Min(maxActiveVisible, 1000u);
+		horizontalScaleValue = Max(horizontalScaleValue, 0.001f);
 		return true;
 	}
 
@@ -64,6 +84,7 @@ namespace uba
 		config.AddValue(TC("MaxActiveProcessHeight"), maxActiveProcessHeight);
 
 		config.AddValue(TC("BoxHeight"), boxHeight);
+		config.AddValue(TC("GraphHeight"), graphHeight);
 		config.AddValue(TC("HorizontalScrollValue"), u64(double(horizontalScaleValue)*10000000.0));
 
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) config.AddValue(TC("Show" #name), show##name);
@@ -74,6 +95,8 @@ namespace uba
 		#undef UBA_VISUALIZER_FLAG
 
 		config.AddValue(TC("UseGDI"), useGDI);
+		config.AddValue(TC("ActiveWorkView"), ActiveWorkView);
+		config.AddValue(TC("AnimateActiveWork"), AnimateActiveWork);
 
 		return config.SaveToFile(logger, filename.c_str());
 	}

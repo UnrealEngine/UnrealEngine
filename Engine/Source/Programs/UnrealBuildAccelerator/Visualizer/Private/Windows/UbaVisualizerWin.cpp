@@ -3,6 +3,8 @@
 #include "UbaVisualizerWin.h"
 #include "UbaConfig.h"
 #include "UbaVisualizerBackendD2D.h"
+#include "UbaVisualizerHost.h"
+#include "UbaVisualizerMenu.h"
 
 #include <algorithm>
 #include <uxtheme.h>
@@ -17,6 +19,8 @@
 #pragma comment (lib, "Imm32.lib")
 #define WM_NEWTRACE WM_USER+1
 #define WM_SETTITLE WM_USER+2
+#define WM_TRACESCHANGED WM_USER+3
+#define WM_SHOWMENU WM_USER+4
 
 namespace uba
 {
@@ -44,30 +48,73 @@ namespace uba
 	extern bool g_isInAssertMessageBox;
 #endif
 
-	enum
+	static HMENU CreateNativeMenu(const Vector<VisualizerMenuItem>& items)
 	{
-		Popup_CopySessionInfo = 3,
-		Popup_CopyProcessInfo,
-		Popup_CopyProcessLog,
-		Popup_CopyProcessBreadcrumbs,
-		Popup_CopyWorkInfo,
-		Popup_Replay,
-		Popup_Pause,
-		Popup_Play,
-		Popup_JumpToEnd,
+		HMENU menu = CreatePopupMenu();
+		for (auto& item : items)
+		{
+			if (item.text.empty()) { AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); continue; }
+			UINT flags = MF_STRING | (item.checked ? MF_CHECKED : 0) | (item.enabled ? 0 : MF_GRAYED);
+			if (!item.children.empty()) AppendMenuW(menu, flags | MF_POPUP, UINT_PTR(CreateNativeMenu(item.children)), item.text.c_str());
+			else
+			{
+				AppendMenuW(menu, flags, item.command, item.text.c_str());
+				if (item.radio)
+				{
+					MENUITEMINFOW info{sizeof(info)}; info.fMask = MIIM_FTYPE; info.fType = MFT_RADIOCHECK;
+					SetMenuItemInfoW(menu, item.command, FALSE, &info);
+				}
+			}
+		}
+		return menu;
+	}
 
-#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) Popup_##name,
-		UBA_VISUALIZER_FLAGS2
-#undef UBA_VISUALIZER_FLAG
+	bool VisualizerWin::OpenSourceFile(const SourceLocation& source)
+	{
+		if (!IsSourceFilePath(source.path)) return false;
+		if (m_parentHwnd)
+		{
+			SourceOpenRequest header; header.line = source.line; header.column = source.column;
+			header.pathChars = u32(source.path.size() + 1);
+			Vector<u8> bytes(sizeof(header) + header.pathChars * sizeof(wchar_t));
+			memcpy(bytes.data(), &header, sizeof(header));
+			memcpy(bytes.data() + sizeof(header), source.path.c_str(), header.pathChars * sizeof(wchar_t));
+			COPYDATASTRUCT data{RegisterWindowMessageW(SourceOpenMessageName), DWORD(bytes.size()), bytes.data()};
+			auto request = [&](HWND host) {
+				DWORD_PTR accepted = 0;
+				return host && IsWindow(host) && SendMessageTimeoutW(host, WM_COPYDATA, WPARAM(m_hwnd), LPARAM(&data), SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &accepted) && accepted == 1;
+			};
+			if (request(m_parentHwnd)) return true;
+			HWND root = GetAncestor(m_parentHwnd, GA_ROOT);
+			if (root != m_parentHwnd && request(root)) return true;
+		}
+		// File associations receive only a validated existing path, no command line.
+		// Relative source paths are tried in the working directory and trace directory.
+		auto open = [&](const TString& candidate) {
+			wchar_t full[32768];
+			DWORD length = GetFullPathNameW(candidate.c_str(), DWORD(sizeof_array(full)), full, nullptr);
+			if (!length || length >= sizeof_array(full) || !IsSourceFilePath(StringView(full, length))) return false;
+			DWORD attributes = GetFileAttributesW(full);
+			if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
+			SHELLEXECUTEINFOW info{sizeof(info)};
+			info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC; info.hwnd = m_hwnd;
+			info.lpFile = full; info.nShow = SW_SHOWNORMAL;
+			return ShellExecuteExW(&info) != FALSE;
+		};
+		if (open(source.path)) return true;
+		if (source.path[0] == '/' || source.path[0] == '\\' || (source.path.size() > 1 && source.path[1] == ':')) return false;
+		u32 end = m_fileName.count;
+		while (end && m_fileName.data[end - 1] != '/' && m_fileName.data[end - 1] != '\\') --end;
+		if (!end) return false;
+		TString candidate(m_fileName.data, end); candidate += source.path;
+		return open(candidate);
+	}
 
-		Popup_IncreaseFontSize,
-		Popup_DecreaseFontSize,
-
-		Popup_SaveAs,
-		Popup_SaveSettings,
-		Popup_OpenSettings,
-		Popup_Quit,
-	};
+	void VisualizerWin::ShowLayersMenu()
+	{
+		auto r = GetSummaryButtonRect(Button_Layers);
+		SendMessage(m_hwnd, WM_SHOWMENU, 1, MAKELPARAM(r.left, r.bottom));
+	}
 
 	VisualizerBackend& CreateBackend(VisualizerConfig& config, VisualizerWin& v)
 	{
@@ -86,6 +133,21 @@ namespace uba
 	{
 		memset(m_activeProcessFont, 0, sizeof(m_activeProcessFont));
 		memset(m_activeProcessCountHistory, 0, sizeof(m_activeProcessCountHistory));
+		BOOL animations = TRUE;
+		SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+		m_panelAnimationsAllowed = animations && TCV("D2D").Equals(m_backend.GetName());
+	}
+
+	void VisualizerWin::GetFontMetrics(int& outFh, int& outOffset, int height)
+	{
+		if (TStrcmp(m_backend.GetName(), TC("D2D")) == 0)
+		{
+			// D2D fits actual font metrics to this line box, without the old GDI offsets.
+			outFh = height;
+			outOffset = 0;
+		}
+		else
+			Visualizer::GetFontMetrics(outFh, outOffset, height);
 	}
 
 	VisualizerWin::~VisualizerWin()
@@ -144,40 +206,9 @@ namespace uba
 			{
 				SCOPED_FUTEX(m_activeTracesLock, lock);
 				m_activeTraces = std::move(traces);
-
-				bool currentAlive = false;
-				for (auto& trace : m_activeTraces)
-					if (m_newTraceName.Equals(trace.c_str()))
-					{
-						currentAlive = true;
-						break;
-					}
-
-				// Stay on the current trace while its session is alive. When it finishes
-				// (removes itself from the channel) attach to the newest active one; if
-				// none is active the finished view stays up for post-mortem.
-				if (!currentAlive)
-				{
-					m_newTraceName.Clear();
-
-					StringBuffer<128> filter;
-					if (!m_config.ShowAllTraces)
-					{
-						OwnerInfo ownerInfo = GetOwnerInfo();
-						if (ownerInfo.pid)
-							filter.Appendf(L"_%s%u", ownerInfo.id, ownerInfo.pid);
-					}
-
-					for (auto& trace : m_activeTraces)
-						if (StringView(trace.c_str(), u32(trace.size())).EndsWith(filter.data))
-						{
-							m_newTraceName.Append(trace.c_str());
-							m_usingNamed = true;
-							PostNewTrace(0, false);
-							break;
-						}
-				}
 			}
+			// Selection, pin lifetime and layout belong to the window thread.
+			PostMessage(m_hwnd, WM_TRACESCHANGED, 0, 0);
 
 			m_listenTimeout.IsSet(1000);
 		}
@@ -437,7 +468,8 @@ namespace uba
 				// Non-AWT host (UnrealVS / WPF, plain Win32, …): WS_CHILD path.
 				// If not child it will not propagate keyboard presses etc to parent.
 				SetWindowLong(hwnd, GWL_STYLE, WS_CHILD | scrollbarFlags);
-				if (!SetParent(hwnd, m_parentHwnd))
+				SetLastError(ERROR_SUCCESS);
+				if (!SetParent(hwnd, m_parentHwnd) && GetLastError() != ERROR_SUCCESS)
 					m_logger.Error(L"SetParent failed using parentHwnd 0x%llx", m_parentHwnd);
 			}
 
@@ -488,21 +520,12 @@ namespace uba
 
 	void VisualizerWin::Pause(bool pause)
 	{
-		if (m_paused == pause)
+		if (m_paused == pause || m_traceView.finished)
 			return;
-
-		m_paused = pause;
-		if (pause)
-		{
-			m_pauseStart = GetTime();
-		}
-		else
-		{
-			m_replay = 1;
-			m_pauseTime += GetTime() - m_pauseStart;
-			m_traceView.finished = false;
+		SetPlaybackPaused(pause);
+		if (!pause)
 			SetTimer(m_hwnd, 0, 200, NULL);
-		}
+		Redraw(false);
 	}
 
 	void VisualizerWin::StartDragToScroll(const POINT& anchor)
@@ -511,6 +534,7 @@ namespace uba
 		if (m_dragToScrollCounter == 0)
 		{
 			m_processSelected = false;
+			m_errorsSelected = false; m_tooltipSourceLinks.clear(); m_tooltipBounds = {};
 			m_sessionSelectedIndex = ~0u;
 			m_statsSelected = false;
 			m_activeProcessGraphSelected = false;
@@ -579,6 +603,15 @@ namespace uba
 	void VisualizerWin::StopUpdate()
 	{
 		KillTimer(m_hwnd, 0);
+	}
+
+	void VisualizerWin::SchedulePanelAnimation(bool animate)
+	{
+		u32 interval = (animate || WantsPanelMotion()) && m_config.AnimateActiveWork && m_panelAnimationsAllowed && !IsIconic(m_hwnd) ? (m_panelRows.size() > 256 ? 33u : 16u) : 0u;
+		if (interval == m_panelTimerInterval) return;
+		m_panelTimerInterval = interval;
+		if (interval) SetTimer(m_hwnd, 2, interval, nullptr);
+		else KillTimer(m_hwnd, 2);
 	}
 
 	void VisualizerWin::PaintEmptyScreen(PaintContext& context)
@@ -908,11 +941,31 @@ namespace uba
 			m_clientWidth = r.right;
 			m_clientHeight = r.bottom;
 			m_backend.Resize(m_clientWidth, m_clientHeight);
+			if (IsActiveWorkView()) SyncActiveWorkView(GetTime(), false);
 			UpdateScrollbars(true);
+			break;
+		}
+		case WM_SETTINGCHANGE:
+		{
+			BOOL animations = TRUE;
+			SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+			m_panelAnimationsAllowed = animations && TCV("D2D").Equals(m_backend.GetName());
+			if (!m_panelAnimationsAllowed) SyncActiveWorkView(GetTime(), false);
 			break;
 		}
 		case WM_TIMER:
 		{
+			if (wParam == 2)
+			{
+				if (IsIconic(m_hwnd) || !IsActiveWorkView()) { SchedulePanelAnimation(false); break; }
+				if (AdvancePanelAnimation(GetTime()) || WantsPanelMotion())
+				{
+					UpdateSelection();
+					RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE);
+				}
+				SchedulePanelAnimation(m_panelAnimationActive);
+				break;
+			}
 			if (m_handlingTimer) // This is to prevent hangs caused by message boxes from asserts
 				break;
 			m_handlingTimer = true;
@@ -933,111 +986,30 @@ namespace uba
 		}
 		case WM_MOUSEWHEEL:
 		{
-			if (m_dragToScrollCounter > 0)
-				break;
-
-			int delta = GET_WHEEL_DELTA_WPARAM(wParam);
-			bool controlDown = GetAsyncKeyState(VK_CONTROL) & (1<<15);
-			bool shiftDown = GetAsyncKeyState(VK_LSHIFT) & (1<<15);
-
-			if (m_config.ScaleHorizontalWithScrollWheel || controlDown || shiftDown)
+			if (m_dragToScrollCounter > 0) break;
+			POINTS p = MAKEPOINTS(lParam); POINT point{p.x, p.y};
+			ScreenToClient(hWnd, &point);
+			bool control = (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) != 0;
+			bool shift = (GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT) != 0;
+			m_settingsDirty |= HandleScroll(point, 0, float(GET_WHEEL_DELTA_WPARAM(wParam)), control, shift);
+			return 0;
+		}
+		case WM_TRACESCHANGED:
+		{
+			if (RefreshTraceTabs())
 			{
-				if (m_activeSection == 2 || !controlDown) // process bars
-				{
-					// Use mouse cursor as scroll anchor point
-					POINT cursorPos = {};
-					GetCursorPos(&cursorPos);
-					ScreenToClient(m_hwnd, &cursorPos);
-
-					float horizontalScaleValue = m_config.horizontalScaleValue;
-					float newScaleValue = horizontalScaleValue;
-					int oldBoxHeight = m_config.boxHeight;
-					int newBoxHeight = m_config.boxHeight;
-
-					if (controlDown)
-					{
-						if (delta < 0)
-						{
-							if (newBoxHeight > 1)
-								--newBoxHeight;
-						}
-						else if (delta > 0)
-							++newBoxHeight;
-					}
-					else
-						newScaleValue = Max(horizontalScaleValue + horizontalScaleValue*float(delta)*0.0006f, 0.001f);
-
-					// TODO: m_progressRectLeft changes with zoom so anchor logic is wrong
-					const float scrollAnchorOffsetX = float(cursorPos.x) - float(m_progressRectLeft);
-					const float scrollAnchorOffsetY = 0;//float(cursorPos.y)*m_zoomValue;// - m_progressRectLeft;
-
-					float oldZoomValue = m_zoomValue;
-					if (newBoxHeight != int(m_config.boxHeight))
-					{
-						m_config.boxHeight = newBoxHeight;
-						UpdateProcessFont();
-					}
-
-					m_scrollPosY = Min(0.0f, float(m_scrollPosY - scrollAnchorOffsetY)*(m_zoomValue/oldZoomValue) + scrollAnchorOffsetY);
-					m_scrollPosX = Min(0.0f, float(m_scrollPosX - scrollAnchorOffsetX)*(m_zoomValue/oldZoomValue)*(newScaleValue/horizontalScaleValue) + scrollAnchorOffsetX);//LOWORD(lParam);
-
-					bool wider = false;
-					if (horizontalScaleValue != newScaleValue)
-					{
-						wider = horizontalScaleValue < newScaleValue;
-						m_config.horizontalScaleValue = newScaleValue;
-					}
-
-					UpdateAutoscroll();
-					UpdateSelection();
-
-					int minScroll = m_clientWidth - m_contentWidth;
-					m_scrollPosX = Min(0.0f, Max(m_scrollPosX, float(minScroll)));
-					m_scrollPosY = Min(0.0f, Max(m_scrollPosY, float(m_clientHeight - m_contentHeight)));
-
-					UpdateAutoscroll();
-					//if (!m_traceView.finished && m_scrollPosX <= minScroll)
-					//	m_autoScroll = true;
-
-					if (oldBoxHeight != newBoxHeight || wider)
-						DirtyBitmaps(true);
-					else if (m_config.ShowReadWriteColors)
-						for (auto& session : m_traceView.sessions)
-							for (auto& processor : session.processors)
-								for (auto& process : processor.processes)
-									if (process.type == TraceView::ProcessType_Normal && (process.createFilesTime || process.writeFilesTime))
-										process.bitmapDirty = true;
-				}
-				else if (m_activeSection == 1) // active processes
-				{
-					if (delta < 0)
-						m_config.maxActiveProcessHeight = Max(m_config.maxActiveProcessHeight - 1u, 5u);
-					else if (delta > 0)
-						m_config.maxActiveProcessHeight = Min(m_config.maxActiveProcessHeight + 1u, 32u);
-				}
-				else if (m_activeSection == 0 || m_activeSection == 3) // status/timeline
-				{
-					if (delta < 0)
-						m_config.fontSize -= 1;
-					else if (delta > 0)
-						m_config.fontSize += 1;
-					UpdateDefaultFont();
-				}
-				UpdateScrollbars(true);
-				Redraw(false);
+				RecalculateLayout(); Redraw(false);
+				if (!m_traceView.finished) SetTimer(m_hwnd, 0, 200, NULL);
 			}
-			else
-			{
-				float oldScrollY = m_scrollPosY;
-				m_scrollPosY = m_scrollPosY + float(delta);
-				m_scrollPosY = Min(Max(m_scrollPosY, float(m_clientHeight - m_contentHeight)), 0.0f);
-				if (oldScrollY != m_scrollPosY)
-				{
-					UpdateScrollbars(true);
-					Redraw(false);
-				}
-			}
-			break;
+			return 0;
+		}
+		case WM_MOUSEHWHEEL:
+		{
+			if (m_dragToScrollCounter > 0) break;
+			POINTS p = MAKEPOINTS(lParam); POINT point{p.x, p.y};
+			ScreenToClient(hWnd, &point);
+			m_settingsDirty |= HandleScroll(point, -float(GET_WHEEL_DELTA_WPARAM(wParam)), 0, false, false);
+			return 0;
 		}
 		case WM_NCHITTEST:
 			if (m_parentHwnd)
@@ -1054,6 +1026,7 @@ namespace uba
 
 			POINTS p = MAKEPOINTS(lParam);
 			POINT pos{ p.x, p.y };
+			bool tooltipChanged = UpdateTooltipInteraction(pos);
 			if (m_dragToScrollCounter > 0)
 			{
 				if (m_contentHeight <= m_clientHeight)
@@ -1075,7 +1048,7 @@ namespace uba
 			}
 			else
 			{
-				if (UpdateSelection() || m_config.showCursorLine)
+				if (tooltipChanged || UpdateSelection() || m_config.showCursorLine)
 					Redraw(false);
 			}
 
@@ -1089,6 +1062,7 @@ namespace uba
 		}
 		case WM_MOUSELEAVE:
 			m_mouseOverWindow = false;
+			if (m_tooltipHoveredSource) { m_tooltipHoveredSource = nullptr; Redraw(false); }
 			TRACKMOUSEEVENT tme;
 			tme.cbSize = sizeof(tme);
 			tme.dwFlags = TME_CANCEL;
@@ -1101,6 +1075,7 @@ namespace uba
 
 		case WM_MBUTTONDOWN:
 		{
+			if (m_selectionPinned) break;
 			POINTS p = MAKEPOINTS(lParam);
 			StartDragToScroll(POINT{ p.x, p.y });
 			break;
@@ -1108,6 +1083,44 @@ namespace uba
 
 		case WM_LBUTTONDOWN:
 		{
+			// A collapse changes what is under a stationary cursor. Hit-test again before acting.
+			if (!m_selectionPinned)
+			{
+				POINTS p = MAKEPOINTS(lParam);
+				Visualizer::UpdateSelection({p.x, p.y});
+			}
+			if (m_selectionPinned)
+			{
+				POINTS p = MAKEPOINTS(lParam);
+				Redraw(true); // Refresh link rectangles after a just-received scroll/resize.
+				if (BeginTooltipSelection({p.x, p.y}, (GetKeyState(VK_SHIFT) & 0x8000) != 0))
+				{
+					SetFocus(hWnd); SetCapture(hWnd);
+					break;
+				}
+				if (HandlePinnedTooltipClick({p.x, p.y})) break;
+				m_selectionPinned = false;
+				m_tooltipScroll = 0;
+				UnselectAndRedraw();
+				break;
+			}
+			if (HandleTraceControl())
+			{
+				if (!m_traceView.finished) SetTimer(m_hwnd, 0, 200, NULL);
+				return 0;
+			}
+			if (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected)
+			{
+				GetCursorPos(&m_tooltipAnchor);
+				ScreenToClient(m_hwnd, &m_tooltipAnchor);
+				m_selectionPinned = true;
+				Redraw(false);
+				break;
+			}
+			if (m_buttonSelected == Button_Help) { SetFocus(hWnd); ShowHelp(); return 0; }
+			if (m_buttonSelected == Button_Layers) { ShowLayersMenu(); return 0; }
+			if (m_buttonSelected == Button_TraceMore) { auto r = m_traceMoreRect; SendMessage(hWnd, WM_SHOWMENU, 3, MAKELPARAM(r.left, r.bottom)); return 0; }
+			if (m_buttonSelected == Button_Options) { auto r = GetSummaryButtonRect(Button_Options); SendMessage(hWnd, WM_SHOWMENU, 2, MAKELPARAM(r.left, r.bottom)); return 0; }
 			if (!m_parentHwnd && m_traceView.sessions.empty())
 			{
 				int centerHrz = m_clientWidth/2;
@@ -1136,7 +1149,12 @@ namespace uba
 				break;
 			}
 
-			if (m_buttonSelected != ~0u)
+			if (m_sessionCollapseSelected && m_sessionSelectedIndex != ~0u)
+			{
+				ToggleSession(m_sessionSelectedIndex);
+				break;
+			}
+			if (m_buttonSelected < VisualizerFlag_Count)
 			{
 				bool* values = &m_config.showProgress;
 				values[m_buttonSelected] = !values[m_buttonSelected];
@@ -1149,61 +1167,16 @@ namespace uba
 				UpdateScrollbars(true);
 				Redraw(false);
 			}
-			else if (m_traceButtonSelected != ~0u && m_traceButtonSelected < m_traceButtons.size())
-			{
-				auto& trace = m_traceButtons[m_traceButtonSelected].trace;
-				if (!m_namedTrace.Equals(trace.c_str()))
-				{
-					{
-						SCOPED_FUTEX(m_activeTracesLock, lock);
-						m_newTraceName.Clear().Append(trace.c_str());
-						m_usingNamed = true;
-					}
-					PostNewTrace(0, false);
-				}
-			}
 			else if (m_timelineSelected != 0)
 			{
 				if (!m_client) // Does not work for network streams
 				{
 					float timelineSelected = Max(m_timelineSelected, 0.0f);
-					Reset();
-
-					bool changed;
 					u64 time = MsToTime(u64(timelineSelected * 1000.0));
-
-					if (!m_fileName.IsEmpty())
-					{
-						if (!m_trace.ReadFile(m_traceView, m_fileName.data, true))
-							return false;
-					}
-					else
-					{
-						if (!m_trace.StartReadNamed(m_traceView, nullptr, true, true))
-							return false;
-						if (m_traceView.realStartTime + time > m_startTime)
-							time = m_startTime - m_traceView.realStartTime;
-					}
-
-					m_traceView.finished = false;
-					if (!m_fileName.IsEmpty())
-						m_trace.UpdateReadFile(m_traceView, time, changed);
-					else if (m_usingNamed)
-						m_trace.UpdateReadNamed(m_traceView, time, changed);
-
-					m_pauseStart = m_startTime + time;
-					m_pauseTime = m_startTime - m_pauseStart;
-
-					if (!m_paused)
-					{
-						m_autoScroll = true;
-						m_replay = 1;
+					if (!Seek(time))
+						return 0;
+					if (!m_paused && !m_traceView.finished)
 						SetTimer(m_hwnd, 0, 200, NULL);
-					}
-					else
-					{
-						m_pauseTime = 0;
-					}
 
 					HitTestResult res;
 					PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
@@ -1221,17 +1194,6 @@ namespace uba
 			else if (!m_hyperLinkSelected.empty())
 			{
 				ShellExecuteW(NULL, L"open", m_hyperLinkSelected.c_str(), NULL, NULL, SW_SHOW);
-			}
-			else if (m_sessionSelectedIndex != ~0u)
-			{
-				auto& session = m_traceView.sessions[m_sessionSelectedIndex];
-				for (auto& info : session.infos)
-				{
-					if (info.hyperlink.empty())
-						continue;
-					ShellExecuteW(NULL, L"open", info.hyperlink.c_str(), NULL, NULL, SW_SHOW);
-					break;
-				}
 			}
 			else
 			{
@@ -1257,7 +1219,7 @@ namespace uba
 				ScreenToClient(hWnd, &pt);
 				useHand = PtInRect(&r, { pt.x, pt.y });
 			}
-			else if (!m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u)
+			else if (m_buttonSelected != ~0u || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u || m_sessionInfoSelected || m_sessionCollapseSelected || m_errorsSelected)
 			{
 				useHand = true;
 			}
@@ -1268,86 +1230,141 @@ namespace uba
 					if (!info.hyperlink.empty())
 						useHand = true;
 			}
+			if (m_selectionPinned)
+			{
+				POINT point; GetCursorPos(&point); ScreenToClient(hWnd, &point);
+				useHand = GetTooltipSourceLink(point) != nullptr;
+				if (!useHand && m_tooltipTextReport && PtInRect(&m_tooltipBounds, point))
+				{
+					SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
+					break;
+				}
+			}
 			SetCursor(useHand ? hand : arrow);
 			break;
 		}
 		case WM_LBUTTONUP:
 		{
+			POINTS p = MAKEPOINTS(lParam);
+			if (EndTooltipSelection({p.x, p.y})) { ReleaseCapture(); break; }
 			if (!(m_buttonSelected != ~0u || m_timelineSelected != 0))
 			{
 				StopDragToScroll();
 			}
 			break;
 		}
+		case WM_CAPTURECHANGED:
+			m_tooltipSelecting = false; m_tooltipPressedSource = {};
+			break;
 
+		case WM_SHOWMENU:
 		case WM_RBUTTONUP:
 		{
 			POINT point;
 			point.x = LOWORD(lParam);
 			point.y = HIWORD(lParam);
-
-			HMENU hMenu = CreatePopupMenu();
-			ClientToScreen(hWnd, &point);
-
-#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) \
-				AppendMenuW(hMenu, MF_STRING | (m_config.name ? MF_CHECKED : 0), Popup_##name, TC(desc));
-			UBA_VISUALIZER_FLAGS2
-#undef UBA_VISUALIZER_FLAG
-
-				AppendMenuW(hMenu, MF_STRING, Popup_IncreaseFontSize, L"&Increase Font Size");
-			AppendMenuW(hMenu, MF_STRING, Popup_DecreaseFontSize, L"&Decrease Font Size");
-
-			AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-
-			if (m_sessionSelectedIndex != ~0u)
+			if (Msg == WM_RBUTTONUP && m_selectionPinned && PtInRect(&m_tooltipBounds, point) && m_tooltipTextReport)
 			{
-				AppendMenuW(hMenu, MF_STRING, Popup_CopySessionInfo, L"&Copy Session Info");
-				AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-			}
-			else if (m_processSelected)
-			{
-				const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
-
-				AppendMenuW(hMenu, MF_STRING, Popup_CopyProcessInfo, L"&Copy Process Info");
-				if (!process.logLines.empty())
-					AppendMenuW(hMenu, MF_STRING, Popup_CopyProcessLog, L"Copy Process &Log");
-				if (!process.breadcrumbs.empty())
-					AppendMenuW(hMenu, MF_STRING, Popup_CopyProcessBreadcrumbs, L"Copy Process &Breadcrumbs");
-				AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-			}
-			else if (m_workSelected)
-			{
-				AppendMenuW(hMenu, MF_STRING, Popup_CopyWorkInfo, L"&Copy Work Info");
-			}
-
-			if (!m_traceView.sessions.empty())
-			{
-				if (!m_client)
+				Redraw(true);
+				SourceLocation source;
+				if (auto* link = GetTooltipSourceLink(point)) source = *link;
+				TString selected = GetTooltipCopyText();
+				HMENU menu = CreatePopupMenu();
+				if (!source.path.empty())
 				{
-					if (!m_replay || m_traceView.finished)
-						AppendMenuW(hMenu, MF_STRING, Popup_Replay, L"&Replay Trace");
-					else
-					{
-						if (m_paused)
-							AppendMenuW(hMenu, MF_STRING, Popup_Play, L"&Play");
-						else
-							AppendMenuW(hMenu, MF_STRING, Popup_Pause, L"&Pause");
-						AppendMenuW(hMenu, MF_STRING, Popup_JumpToEnd, L"&Jump To End");
-					}
+					AppendMenuW(menu, MF_STRING, 1, L"Open path");
+					AppendMenuW(menu, MF_STRING, 2, L"Copy path");
+					AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 				}
-
-				if (m_fileName.IsEmpty())
-					AppendMenuW(hMenu, MF_STRING, Popup_SaveAs, L"&Save Trace");
-
-				AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+				AppendMenuW(menu, MF_STRING | (selected.empty() ? MF_GRAYED : 0), 3, L"Copy selected text\tCtrl+C");
+				AppendMenuW(menu, MF_STRING, 4, m_tooltipTextReport->diagnosticLayout ? L"Copy all errors" : L"Copy all details");
+				AppendMenuW(menu, MF_STRING, 5, L"Select all\tCtrl+A");
+				ClientToScreen(hWnd, &point);
+				m_showPopup = true;
+				u32 action = u32(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hWnd, nullptr));
+				m_showPopup = false; DestroyMenu(menu);
+				if (action == 1) m_tooltipActionStatus = OpenSourceFile(source) ? TC("") : TC("Could not open here. Right-click the link to copy its path.");
+				if (action == 2) CopyTextToClipboard(source.path);
+				if (action == 3 && !selected.empty()) CopyTextToClipboard(selected);
+				if (action == 4) CopyTextToClipboard(GetTooltipCopyText(true));
+				if (action == 5) SelectAllTooltipText();
+				Redraw(false);
+				break;
 			}
 
-			AppendMenuW(hMenu, MF_STRING, Popup_SaveSettings, L"Save Position/Settings");
-			AppendMenuW(hMenu, MF_STRING, Popup_OpenSettings, L"Open Settings file");
-			AppendMenuW(hMenu, MF_STRING, Popup_Quit, L"&Quit");
+			auto kind = Msg != WM_SHOWMENU ? VisualizerMenuKind::Context : wParam == 1 ? VisualizerMenuKind::View : wParam == 3 ? VisualizerMenuKind::Traces : VisualizerMenuKind::Options;
+			HMENU hMenu = CreateNativeMenu(BuildVisualizerMenu(*this, kind));
+			ClientToScreen(hWnd, &point);
 			m_showPopup = true;
-			switch (TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hWnd, NULL))
+			m_menuOpen = true;
+			Redraw(true);
+			u32 command = u32(TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hWnd, NULL));
+			m_menuOpen = false;
+			if (command >= Popup_TraceFirst && command - Popup_TraceFirst < m_traceMenuKeys.size())
 			{
+				TString key = m_traceMenuKeys[command - Popup_TraceFirst];
+				m_pendingAutoTraceKey.clear();
+				if (ActivateTraceTab(key) && !m_traceView.finished) SetTimer(hWnd, 0, 200, NULL);
+			}
+			if (command == Popup_Help) { DestroyMenu(hMenu); m_showPopup = false; ShowHelp(); return 0; }
+			if (command >= Popup_GraphCompact && command <= Popup_GraphTall)
+			{
+				SetGraphHeight(int(GraphHeightPresets[command - Popup_GraphCompact]));
+				m_settingsDirty = true;
+			}
+			if (command >= Popup_LayerFirst && command <= Popup_LayerLast)
+			{
+				bool* flags = &m_config.showProgress;
+				flags[command - Popup_LayerFirst] = !flags[command - Popup_LayerFirst];
+				m_settingsDirty = true;
+				UpdateScrollbars(true);
+				Redraw(false);
+			}
+			switch (command)
+			{
+			case Popup_PinTrace: ToggleTracePin(m_currentTraceKey); break;
+			case Popup_PinDetails:
+				GetCursorPos(&m_tooltipAnchor);
+				ScreenToClient(m_hwnd, &m_tooltipAnchor);
+				m_selectionPinned = true;
+				Redraw(false);
+				break;
+			case Popup_ExpandAll: SetAllSessionsCollapsed(false); break;
+			case Popup_CollapseAll: SetAllSessionsCollapsed(true); break;
+			case Popup_ToggleSession: ToggleSession(m_sessionSelectedIndex); break;
+			case Popup_AutoCollapseDisconnected:
+				m_config.AutoCollapseDisconnected = !m_config.AutoCollapseDisconnected;
+				m_settingsDirty = true;
+				UpdateScrollbars(true);
+				Redraw(false);
+				break;
+			case Popup_CollapseNewHelpers:
+				SetCollapseNewHelpers(!m_config.CollapseNewHelpers);
+				m_settingsDirty = true;
+				break;
+			case Popup_AutoShowFirstError:
+				m_config.AutoShowFirstError = !m_config.AutoShowFirstError;
+				m_settingsDirty = true;
+				break;
+			case Popup_Overview:
+			case Popup_MinimalPanel:
+				SetActiveWorkView(command == Popup_MinimalPanel);
+				m_settingsDirty = true;
+				break;
+			case Popup_AnimatePanel:
+				m_config.AnimateActiveWork = !m_config.AnimateActiveWork;
+				m_settingsDirty = true;
+				SyncActiveWorkView(GetTime(), m_config.AnimateActiveWork);
+				Redraw(false);
+				break;
+			case Popup_CompactView:
+				if (IsActiveWorkView()) { SetActiveWorkView(false); m_config.CompactView = true; }
+				else m_config.CompactView = !m_config.CompactView;
+				m_settingsDirty = true;
+				UpdateProcessFont();
+				UpdateScrollbars(true);
+				Redraw(false);
+				break;
 			case Popup_SaveAs:
 			{
 				OPENFILENAME ofn;
@@ -1396,6 +1413,7 @@ namespace uba
 				break;
 			case Popup_AutoScaleHorizontal:
 				m_config.AutoScaleHorizontal = !m_config.AutoScaleHorizontal;
+				if (m_config.AutoScaleHorizontal) { m_autoScroll = true; UpdateAutoscroll(); RecalculateLayout(); }
 				m_settingsDirty = true;
 				UpdateScrollbars(true);
 				Redraw(true);
@@ -1409,6 +1427,8 @@ namespace uba
 			{
 				m_config.DarkMode = !m_config.DarkMode;
 				m_settingsDirty = true;
+				UpdateDefaultFont();
+				UpdateProcessFont();
 				DirtyBitmaps(true);
 				UpdateTheme();
 				Redraw(true);
@@ -1473,6 +1493,7 @@ namespace uba
 				break;
 			}
 
+			RecalculateLayout();
 			DestroyMenu(hMenu);
 			m_showPopup = false;
 			if (m_settingsDirty && m_config.AutoSaveSettings)
@@ -1489,12 +1510,41 @@ namespace uba
 		}
 		case WM_KEYDOWN:
 		{
+			if (wParam == VK_F1) { ShowHelp(); return 0; }
+			if (m_selectionPinned && m_tooltipTextReport && (GetKeyState(VK_CONTROL) & 0x8000))
+			{
+				if (wParam == 'A') { SelectAllTooltipText(); return 0; }
+				if (wParam == 'C') { auto text = GetTooltipCopyText(); if (!text.empty()) CopyTextToClipboard(text); return 0; }
+			}
+			if (m_selectionPinned)
+			{
+				if (wParam == VK_ESCAPE) { m_selectionPinned = false; m_tooltipScroll = 0; UnselectAndRedraw(); }
+				return 0; // A details/help card owns keyboard input, not the view behind it.
+			}
+			if (wParam == VK_TAB && (GetKeyState(VK_CONTROL) & 0x8000))
+			{
+				SetActiveWorkView(!IsActiveWorkView()); m_settingsDirty = true;
+				break;
+			}
+			if (wParam == 'L' && (GetKeyState(VK_CONTROL) & 0x8000))
+			{
+				ShowLayersMenu();
+				break;
+			}
 			if (wParam == VK_SPACE)
 				Pause(!m_paused);
 			if (wParam == VK_ADD)
-				++m_replay;
+				SetReplaySpeed(Max(1u, m_replay) + 1);
 			if (wParam == VK_SUBTRACT)
-				--m_replay;
+				SetReplaySpeed(Max(1u, m_replay) - 1);
+			if (wParam == VK_ESCAPE)
+			{
+				m_selectionPinned = false;
+				m_tooltipScroll = 0;
+				Unselect();
+				m_filterString.clear();
+				Redraw(false);
+			}
 			if (wParam == VK_BACK)
 				if (!m_filterString.empty())
 				{
@@ -1506,9 +1556,15 @@ namespace uba
 		case WM_CHAR:
 		{
 			tchar c = static_cast<tchar>(wParam);
-			if (c > 32 && c != '\t' && c != '\n')
-				m_filterString += static_cast<tchar>(wParam);
-			Redraw(true);
+			// TranslateMessage emits control characters even when WM_KEYDOWN handled
+			// the shortcut. In particular Ctrl+C's ETX (3) must never fall through
+			// into WM_VSCROLL, where the same value means SB_PAGEDOWN.
+			if (!m_selectionPinned && c > 32)
+			{
+				m_filterString += c;
+				Redraw(true);
+			}
+			return 0;
 		}
 		case WM_VSCROLL:
 		{

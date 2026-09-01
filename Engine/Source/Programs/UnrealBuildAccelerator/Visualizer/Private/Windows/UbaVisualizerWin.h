@@ -31,7 +31,7 @@ namespace uba
 		virtual void PaintEmptyScreen(PaintContext& context) override;
 		virtual void FinishIncompatible() override;
 
-		void CopyTextToClipboard(const TString& str);
+		virtual void CopyTextToClipboard(const TString& str);
 		virtual bool UpdateSelection() override;
 		virtual void UpdateScrollbars(bool redraw) override;
 		void ThreadLoop();
@@ -39,10 +39,14 @@ namespace uba
 		void StartDragToScroll(const POINT& anchor);
 		void StopDragToScroll();
 		void SaveSettings();
+		void ShowLayersMenu();
+		bool OpenSourceFile(const SourceLocation& source) override;
 
 		void ChangeFontSize(int offset);
+		virtual void GetFontMetrics(int& outFh, int& outOffset, int height) override;
 		virtual void Redraw(bool now) override;
 		virtual void StopUpdate() override;
+		virtual void SchedulePanelAnimation(bool animate) override;
 		void UpdateTheme();
 
 		// IUnknown interface
@@ -70,6 +74,7 @@ namespace uba
 		bool m_showPopup = false;
 		bool m_locked = false;
 		bool m_handlingTimer = false;
+		u32 m_panelTimerInterval = 0;
 		bool m_settingsDirty = false;
 
 		POINT m_mouseAnchor = {};

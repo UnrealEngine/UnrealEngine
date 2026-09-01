@@ -4,47 +4,47 @@
 
 #include "UbaFile.h"
 #include "UbaVisualizer.h"
+#include "UbaVisualizerMenu.h"
 
 namespace uba { class VisualizerMac; }
 
-@interface VisualizerCanvasView : NSView
+@interface VisualizerCanvasView : NSView <NSMenuDelegate>
 {
     NSTrackingArea* _tracking;
 	NSTimer* _tickTimer;
+	NSTimer* _panelTimer;
 	uba::VisualizerMac* _visualizer;
-    CGFloat _magnifyAccum;
-    CGFloat _magnifyTotal;
 	bool _mouseInside;
 }
 - (void)startTimer;
 - (void)stopTimer;
 - (void)tick:(NSTimer *)timer;
+- (void)setPanelAnimationInterval:(double)interval;
+- (void)panelTick:(NSTimer*)timer;
 @end
 
 enum
 {
-	Popup_CopySessionInfo = 3,
-	Popup_CopyProcessInfo,
-	Popup_CopyProcessLog,
-	Popup_CopyProcessBreadcrumbs,
-	Popup_CopyWorkInfo,
-	Popup_Replay,
-	Popup_Pause,
-	Popup_Play,
-	Popup_JumpToEnd,
-
-	#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) Popup_##name,
-	UBA_VISUALIZER_FLAGS2
-	#undef UBA_VISUALIZER_FLAG
-
-	Popup_IncreaseFontSize,
-	Popup_DecreaseFontSize,
-
-	Popup_SaveAs,
-	Popup_SaveSettings,
-	Popup_OpenSettings,
-	Popup_Quit,
+	Popup_TooltipOpen = 2000, Popup_TooltipCopyPath, Popup_TooltipCopySelection,
+	Popup_TooltipCopyAll, Popup_TooltipSelectAll,
 };
+
+static NSMenu* CreateNativeMenu(const uba::Vector<uba::VisualizerMenuItem>& items, id target)
+{
+	NSMenu* menu = [[NSMenu alloc] initWithTitle:@""];
+	menu.autoenablesItems = NO;
+	menu.delegate = target;
+	for (auto& entry : items)
+	{
+		if (entry.text.empty()) { [menu addItem:[NSMenuItem separatorItem]]; continue; }
+		NSString* title = [NSString stringWithUTF8String:entry.text.c_str()];
+		NSMenuItem* item = [menu addItemWithTitle:title action:(entry.children.empty() ? @selector(onMenuItem:) : nullptr) keyEquivalent:@""];
+		item.target = target; item.tag = entry.command; item.enabled = entry.enabled;
+		item.state = entry.checked ? NSControlStateValueOn : NSControlStateValueOff;
+		if (!entry.children.empty()) [menu setSubmenu:CreateNativeMenu(entry.children, target) forItem:item];
+	}
+	return menu;
+}
 
 namespace uba
 {
@@ -136,6 +136,13 @@ namespace uba
 
 		struct PaintContextMac final : PaintContext
 		{
+			virtual void PushClip(const RECT& r) override
+			{
+				if (!ctx) return;
+				CGContextSaveGState(ctx);
+				CGContextClipToRect(ctx, CGRectMake(r.left, r.top, r.right - r.left, r.bottom - r.top));
+			}
+			virtual void PopClip() override { if (ctx) CGContextRestoreGState(ctx); }
 			virtual SIZE GetClientSize() override
  			{
 				return clientSize;
@@ -163,84 +170,58 @@ namespace uba
 				CGFloat comps[4] = { r, g, b, 1.0 }; // black
 				activeTextColorRef = CGColorCreate(owner.colorSpaceRef, comps);
 			}
-			virtual void Text(int x, int y, StringView str, const RECT* clipRect) override
+			virtual void Text(int x, int y, StringView str, const RECT* clipRect) override { TextF(float(x), float(y), str, clipRect); }
+			virtual void TextF(float x, float y, StringView str, const RECT* clipRect) override
 			{
-				// --- Convert UTF-8 to CFString ---
-				CFStringRef cfStr = CFStringCreateWithBytes(
-					kCFAllocatorDefault,
-					reinterpret_cast<const UInt8*>(str.data),
-					static_cast<CFIndex>(str.count),
-					kCFStringEncodingUTF8,
-					false //kCFStringEncodingUTF8 == kCFStringEncodingUTF8 ? false : false // just "false"
-				);
-				if (!cfStr)
-					return;
-
-				y -= 3; // Look in GetFontMetrics
-
-				const void* keys[]   = { kCTFontAttributeName,			kCTForegroundColorAttributeName };
-				const void* values[] = { (CTFontRef)activeFont.handle,	activeTextColorRef };
+				if (!ctx || !str.count || !activeFont.handle) return;
+				CFStringRef text = CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(str.data), str.count, kCFStringEncodingUTF8, false);
+				if (!text) return;
+				const void* keys[] = {kCTFontAttributeName, kCTForegroundColorAttributeName};
+				const void* values[] = {activeFont.handle, activeTextColorRef};
 				CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-
-				CFAttributedStringRef attrStr = CFAttributedStringCreate(kCFAllocatorDefault, cfStr, attrs);
-				CTLineRef line = CTLineCreateWithAttributedString(attrStr);
-
-				// Logical top-left position in your coordinate system
-				CGFloat topLeftX = (CGFloat)x;
-				CGFloat topLeftY = (CGFloat)y;
-
+				CFAttributedStringRef attributed = CFAttributedStringCreate(kCFAllocatorDefault, text, attrs);
+				CTLineRef line = CTLineCreateWithAttributedString(attributed);
 				CGContextSaveGState(ctx);
-
-				// Optional clip in your normal (0,0 top-left, y-down) coordinates
-				CGFloat maxWidth = 0.0f;
-				if (clipRect)
-				{
-					CGFloat clipW = (CGFloat)(clipRect->right  - clipRect->left);
-					CGFloat clipH = (CGFloat)(clipRect->bottom - clipRect->top);
-					CGRect cgClip = CGRectMake(topLeftX, topLeftY, clipW, clipH);
-					CGContextClipToRect(ctx, cgClip);
-
-					maxWidth = clipW;
-				}
-
-				// Start with an identity text matrix
+				// Clip in absolute canvas coordinates, not relative to the text origin.
+				// Keep the original glyphs: ellipsizing would disagree with selection offsets.
+				if (clipRect) CGContextClipToRect(ctx, CGRectMake(clipRect->left, clipRect->top, Max(0, int(clipRect->right - clipRect->left)), Max(0, int(clipRect->bottom - clipRect->top))));
+				CGContextSetAlpha(ctx, textOpacity);
 				CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
-
-				// Now make a local transform so Core Text sees y-up, but
-				// the top of the text is at (topLeftX, topLeftY) in your coords.
-				//
-				// 1) Move origin to the *baseline*: (topLeftX, topLeftY + activeFont.height)
-				// 2) Flip vertically so Core Text sees y-up.
-				CGContextTranslateCTM(ctx, topLeftX, topLeftY + activeFont.height);
+				CGFloat ascent = CTFontGetAscent((CTFontRef)activeFont.handle), descent = CTFontGetDescent((CTFontRef)activeFont.handle);
+				CGFloat baseline = y + (activeFont.height - ascent - descent) * .5 + ascent;
+				CGContextTranslateCTM(ctx, x, baseline);
 				CGContextScaleCTM(ctx, 1.0, -1.0);
-
-				// Baseline at (0,0) in this local text space
-				CGContextSetTextPosition(ctx, 0.0, 0.0);
-
-				if (!clipRect)
-				{
-					CTLineDraw(line, ctx);
-				}
-				else
-				{
-					// Tail truncation to clip width
-					CFStringRef ellipsisStr = CFSTR("\u2026");
-					CFAttributedStringRef ellAttrStr = CFAttributedStringCreate(kCFAllocatorDefault, ellipsisStr, attrs);
-					CTLineRef ellLine = CTLineCreateWithAttributedString(ellAttrStr);
-					CTLineRef truncLine = CTLineCreateTruncatedLine(line, maxWidth, kCTLineTruncationEnd, ellLine);
-					CTLineDraw(truncLine ? truncLine : line, ctx);
-					CFRelease(ellLine);
-					CFRelease(ellAttrStr);
-					if (truncLine)
-						CFRelease(truncLine);
-				}
-
+				CGContextSetTextPosition(ctx, 0, 0);
+				CTLineDraw(line, ctx);
 				CGContextRestoreGState(ctx);
-
-				CFRelease(line);
-				CFRelease(attrStr);
-				CFRelease(attrs);
-				CFRelease(cfStr);
+				CFRelease(line); CFRelease(attributed); CFRelease(attrs); CFRelease(text);
+			}
+			virtual void TextInBar(int x, const RECT& bar, StringView str, const RECT* clip = nullptr) override
+			{
+				TextInBarF(float(x), float(bar.left), float(bar.top), float(bar.right), float(bar.bottom), str, clip);
+			}
+			virtual void TextInBarF(float x, float left, float top, float right, float bottom, StringView str, const RECT* clip) override
+			{
+				if (!ctx || bottom <= top || right <= left) return;
+				CGContextSaveGState(ctx);
+				CGContextClipToRect(ctx, CGRectMake(left, top, right - left, bottom - top));
+				TextF(x, top + (bottom - top - activeFont.height) * .5f, str, clip);
+				CGContextRestoreGState(ctx);
+			}
+			void SetTextOpacity(float opacity) override { textOpacity = Max(0.0f, Min(1.0f, opacity)); }
+			void SetSmoothGeometry(bool smooth) override { if (ctx) CGContextSetShouldAntialias(ctx, smooth); }
+			void FillRectF(float left, float top, float right, float bottom, BrushHandle brush, float opacity = 1.0f) override
+			{
+				if (!ctx || right <= left || bottom <= top || opacity <= 0) return;
+				CGContextSaveGState(ctx); CGContextSetAlpha(ctx, opacity);
+				CGContextSetFillColorWithColor(ctx, (CGColorRef)brush);
+				CGContextFillRect(ctx, CGRectMake(left, top, right - left, bottom - top));
+				CGContextRestoreGState(ctx);
+			}
+			void LineF(float x1, float y1, float x2, float y2) override
+			{
+				CGContextSetLineWidth(ctx, 1.0); CGContextMoveToPoint(ctx, x1, y1);
+				CGContextAddLineToPoint(ctx, x2, y2); CGContextStrokePath(ctx);
 			}
 
 			virtual COLORREF GetTextColor() override
@@ -298,6 +279,7 @@ namespace uba
 			virtual SIZE GetTextSize(StringView str) override
 			{
 				CFStringRef text = CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(str.data), static_cast<CFIndex>(str.count), kCFStringEncodingUTF8, false);
+				if (!text || !activeFont.handle) { if (text) CFRelease(text); return {}; }
 				const void* keys[]   = { kCTFontAttributeName };
 				const void* values[] = { activeFont.handle };
 				CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -312,15 +294,16 @@ namespace uba
 				CFRelease(attr);
 				CFRelease(attrs);
 				CFRelease(text);
-				return { int(width), int(height) };
+				return { int(ceil(width)), int(ceil(height)) };
 			}
-			virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, int offsetY, int textHeight, Font& processFont, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) override
+			virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, Font& processFont, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) override
 			{
+				const int textHeight = rect.bottom - rect.top;
 				if (!process.bitmap || process.bitmapDirty)
 				{
 					if (!process.bitmap)
 					{
-						if (owner.m_lastBitmapOffset + processFont.height > BitmapCacheHeight)
+						if (owner.m_lastBitmapOffset + textHeight > BitmapCacheHeight)
 						{
 							if (owner.m_lastBitmap)
 								owner.m_textBitmaps.push_back(owner.m_lastBitmap);
@@ -342,11 +325,12 @@ namespace uba
 							b.ctx = CGBitmapContextCreate(b.pixels, w, h, 8, bytesPerRow, owner.colorSpaceRef, info);
 							CGContextScaleCTM(b.ctx, scale, scale);
 							owner.m_lastBitmapOffset = 0;
+							owner.m_textBitmaps.push_back(&b);
 							owner.m_lastBitmap = &b;
 						}
 						process.bitmap = owner.m_lastBitmap;
 						process.bitmapOffset = owner.m_lastBitmapOffset;
-						owner.m_lastBitmapOffset += processFont.height;
+						owner.m_lastBitmapOffset += textHeight;
 					}
 					if (lastSelectedBitmap != (Bitmap*)process.bitmap)
 						lastSelectedBitmap = (Bitmap*)process.bitmap;
@@ -366,13 +350,13 @@ namespace uba
 				int processWidth = rect.right - rect.left;
 				int width = Min(processWidth, 256);
 				int bitmapOffsetY = process.bitmapOffset;// - processFont.height/4; // TODO: Revisit this.. something is going wrong with the bitmap offset
-				int bltOffsetY = offsetY;
+				int bltOffsetY = 0;
 				if (bltOffsetY < 0)
 				{
 					bitmapOffsetY -= bltOffsetY;
 					bltOffsetY = 0;
 				}
-				int height = Min(textHeight, processFont.height);
+				int height = textHeight;
 				if (bltOffsetY + height > textHeight)
 					height = textHeight - bltOffsetY;
 
@@ -455,6 +439,7 @@ namespace uba
 			PaintContextMac(VisualizerBackendMac& o, CGContextRef c, SIZE s) : owner(o), ctx(c), clientSize(s)
 			{
 			}
+			~PaintContextMac() { if (activeTextColorRef) CFRelease(activeTextColorRef); }
 
 			VisualizerBackendMac& owner;
 			CGContextRef ctx;
@@ -462,6 +447,7 @@ namespace uba
 			Font activeFont;
 			COLORREF activeTextColor;
 			CGColorRef activeTextColorRef = nullptr;
+			float textOpacity = 1.0f;
 			Bitmap* lastSelectedBitmap = 0;
 		};
 
@@ -486,7 +472,7 @@ namespace uba
 			for (auto b : m_textBitmaps)
 			{
 				CFRelease(b->ctx);
-				CFRelease(b->img);
+				if (b->img) CFRelease(b->img);
 				free(b->pixels);
 				delete b;
 			}
@@ -524,9 +510,10 @@ namespace uba
 		}
 		virtual FontHandle CreateFont(const tchar* font, int height, bool createUnderline) override
 		{
-			const CGFloat fontSize = height;
+			if (TCV("Segoe UI").Equals(font)) font = "HelveticaNeue"; // Configs can be shared with Windows.
+			const CGFloat fontSize = Max(1, height - 4);
 			CFStringRef fontStr = CFStringCreateWithCString(kCFAllocatorDefault, font, kCFStringEncodingUTF8);
-			auto res = (FontHandle)CTFontCreateWithName(fontStr, fontSize-4, nullptr);
+			auto res = (FontHandle)CTFontCreateWithName(fontStr, fontSize, nullptr);
 			UBA_ASSERT(res);
 			CFRelease(fontStr);
 			return res;
@@ -534,6 +521,12 @@ namespace uba
 		virtual void DeleteFont(FontHandle font) override
 		{
 			CFRelease((CTFontRef)font);
+		}
+		virtual int GetFontTextWidth(const Font& font, StringView text) override
+		{
+			PaintContextMac context(*this, nullptr, {0, 0});
+			context.SetFont(font);
+			return int(context.GetTextSize(text).cx);
 		}
 
 		CGColorSpaceRef colorSpaceRef;
@@ -543,7 +536,7 @@ namespace uba
 		int m_lastBitmapOffset = BitmapCacheHeight;
 		Vector<Bitmap*> m_textBitmaps;
 
-		POINT m_mousePos;
+		POINT m_mousePos = {};
 	};
 
 	class VisualizerMac : public Visualizer
@@ -552,6 +545,8 @@ namespace uba
 		VisualizerMac(VisualizerConfig& config, Logger& logger, VisualizerBackend& backend, VisualizerCanvasView* view) : Visualizer(config, logger, backend)
 		{
 			m_view = view;
+			m_clientWidth = int(view.bounds.size.width); m_clientHeight = int(view.bounds.size.height);
+			m_panelAnimationsAllowed = true;
 		}
 
 		void Init()
@@ -571,24 +566,7 @@ namespace uba
 				GetFullPathNameW(filePath, 512, fixedPath, nullptr);
 
 				m_fileName.Append(fixedPath);
-				bool playFile = false;
-				if (playFile)
-				{
-					m_trace.ReadFile(m_traceView, fixedPath, true);
-
-					m_startTime = GetTime();
-
-					bool changed = true;
-					u64 time = 0;
-					m_traceView.finished = false;
-					m_trace.UpdateReadFile(m_traceView, time, changed);
-					m_pauseStart = m_startTime + time;
-					m_pauseTime = m_startTime - m_pauseStart;
-					m_autoScroll = true;
-					m_replay = 1;
-				}
-				else
-					m_trace.ReadFile(m_traceView, fixedPath, false);
+				NewTrace(0, false);
 			}
 			else
 			{
@@ -609,6 +587,12 @@ namespace uba
 		virtual void StopUpdate() override
 		{
 			[m_view stopTimer];
+		}
+		void SchedulePanelAnimation(bool animate) override
+		{
+			bool visible = m_view.window && !m_view.window.miniaturized && !NSApp.hidden;
+			double interval = visible && m_config.AnimateActiveWork && (animate || WantsPanelMotion()) ? (m_panelRows.size() > 256 ? 1.0 / 30.0 : 1.0 / 60.0) : 0;
+			[m_view setPanelAnimationInterval:interval];
 		}
 		void GetFontMetrics(int& outFh, int& outOffset, int height) override
 		{
@@ -649,8 +633,80 @@ namespace uba
 
 		void MenuClicked(int id)
 		{
+			if (id >= Popup_TraceFirst && u32(id - Popup_TraceFirst) < m_traceMenuKeys.size())
+			{
+				TString key = m_traceMenuKeys[id - Popup_TraceFirst];
+				m_pendingAutoTraceKey.clear();
+				if (ActivateTraceTab(key)) { [m_view startTimer]; Redraw(false); }
+				return;
+			}
+			if (id >= Popup_TooltipOpen && id <= Popup_TooltipSelectAll)
+			{
+				if (id == Popup_TooltipOpen) m_tooltipActionStatus = OpenSourceFile(m_tooltipMenuSource) ? TC("") : TC("Could not open here. Right-click the link to copy its path.");
+				if (id == Popup_TooltipCopyPath) CopyTextToClipboard(m_tooltipMenuSource.path);
+				if (id == Popup_TooltipCopySelection) CopyTextToClipboard(GetTooltipCopyText());
+				if (id == Popup_TooltipCopyAll) CopyTextToClipboard(GetTooltipCopyText(true));
+				if (id == Popup_TooltipSelectAll) SelectAllTooltipText();
+				Redraw(false); return;
+			}
+			if (id >= Popup_GraphCompact && id <= Popup_GraphTall)
+			{
+				SetGraphHeight(int(GraphHeightPresets[id - Popup_GraphCompact]));
+				m_settingsDirty = true;
+				return;
+			}
+			if (id >= Popup_LayerFirst && id <= Popup_LayerLast)
+			{
+				bool* flags = &m_config.showProgress;
+				flags[id - Popup_LayerFirst] = !flags[id - Popup_LayerFirst];
+				RecalculateLayout();
+				Redraw(false);
+				return;
+			}
 			switch (id)
 			{
+			case Popup_ExpandAll: SetAllSessionsCollapsed(false); break;
+			case Popup_CollapseAll: SetAllSessionsCollapsed(true); break;
+			case Popup_PinTrace: ToggleTracePin(m_currentTraceKey); break;
+			case Popup_PinDetails:
+				m_tooltipAnchor = ((VisualizerBackendMac&)m_backend).m_mousePos;
+				m_selectionPinned = true; Redraw(false); return;
+			case Popup_ToggleSession: ToggleSession(m_sessionSelectedIndex); break;
+			case Popup_Overview:
+			case Popup_MinimalPanel:
+				SetActiveWorkView(id == Popup_MinimalPanel);
+				break;
+			case Popup_Help: ShowHelp(); return;
+			case Popup_AnimatePanel:
+				m_config.AnimateActiveWork = !m_config.AnimateActiveWork;
+				SyncActiveWorkView(GetTime(), false); Redraw(false); break;
+			case Popup_Replay:
+				if (NewTrace(1, false)) { [m_view startTimer]; Redraw(false); }
+				return;
+			case Popup_Pause: SetPlaybackPaused(true); Redraw(false); return;
+			case Popup_Play: SetPlaybackPaused(false); [m_view startTimer]; Redraw(false); return;
+			case Popup_JumpToEnd:
+				if (NewTrace(0, false)) { [m_view startTimer]; Redraw(false); }
+				return;
+			case Popup_CompactView:
+				if (IsActiveWorkView()) { SetActiveWorkView(false); m_config.CompactView = true; }
+				else m_config.CompactView = !m_config.CompactView;
+				UpdateProcessFont();
+				RecalculateLayout();
+				Redraw(false);
+				break;
+			case Popup_AutoCollapseDisconnected:
+				m_config.AutoCollapseDisconnected = !m_config.AutoCollapseDisconnected;
+				RecalculateLayout();
+				Redraw(false);
+				break;
+			case Popup_CollapseNewHelpers:
+				SetCollapseNewHelpers(!m_config.CollapseNewHelpers);
+				break;
+			case Popup_AutoShowFirstError:
+				m_config.AutoShowFirstError = !m_config.AutoShowFirstError;
+				m_settingsDirty = true;
+				break;
 			case Popup_CopySessionInfo:
 				CopyTextToClipboard(GetSelectedSessionInfo());
 				break;
@@ -687,6 +743,7 @@ namespace uba
 				break;
 			case Popup_AutoScaleHorizontal:
 				m_config.AutoScaleHorizontal = !m_config.AutoScaleHorizontal;
+				if (m_config.AutoScaleHorizontal) { m_autoScroll = true; UpdateAutoscroll(); RecalculateLayout(); }
 				UpdateScrollbars(true);
 				Redraw(true);
 				break;
@@ -697,11 +754,29 @@ namespace uba
 			case Popup_DarkMode:
 			{
 				m_config.DarkMode = !m_config.DarkMode;
+				UpdateDefaultFont();
+				UpdateProcessFont();
 				DirtyBitmaps(true);
 				//UpdateTheme();
 				Redraw(true);
 				break;
 			}
+			case Popup_IncreaseFontSize:
+			case Popup_DecreaseFontSize:
+				m_config.fontSize = u32(Max(10, int(m_config.fontSize) + (id == Popup_IncreaseFontSize ? 1 : -1)));
+				UpdateDefaultFont(); UpdateProcessFont(); RecalculateLayout(); Redraw(false); break;
+			case Popup_SaveAs:
+			{
+				NSSavePanel* panel = [NSSavePanel savePanel]; panel.nameFieldStringValue = @"Trace.uba";
+				if ([panel runModal] == NSModalResponseOK) m_trace.SaveAs(panel.URL.fileSystemRepresentation);
+				break;
+			}
+			case Popup_SaveSettings: SaveSettings(); break;
+			case Popup_OpenSettings:
+				SaveSettings();
+				[[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:m_config.filename.c_str()]]];
+				break;
+			case Popup_Quit: [NSApp terminate:nil]; break;
 			case Popup_AutoSaveSettings:
 				m_config.AutoSaveSettings = !m_config.AutoSaveSettings;
 				break;
@@ -749,15 +824,47 @@ namespace uba
 		void MouseMove(CGFloat x, CGFloat y)
 		{
 			((VisualizerBackendMac&)m_backend).m_mousePos =  { (int)x, (int)y };
-			if (UpdateSelection() || m_config.showCursorLine)
+			if (m_panning)
+			{
+				PanView(float(x - m_panPoint.x), float(y - m_panPoint.y));
+				m_panPoint = {int(x), int(y)}; return;
+			}
+			if (UpdateTooltipInteraction({int(x), int(y)}) || UpdateSelection() || m_config.showCursorLine)
 				Redraw(false);
+			if (m_selectionPinned && m_tooltipTextReport)
+			{
+				if (GetTooltipSourceLink({int(x), int(y)})) [[NSCursor pointingHandCursor] set];
+				else if (x >= m_tooltipBounds.left && x < m_tooltipBounds.right && y >= m_tooltipBounds.top && y < m_tooltipBounds.bottom) [[NSCursor IBeamCursor] set];
+				else [[NSCursor arrowCursor] set];
+			}
+			else if (m_buttonSelected != ~0u || m_traceButtonSelected != ~0u || m_sessionCollapseSelected || m_sessionInfoSelected || m_errorsSelected || !m_hyperLinkSelected.empty()) [[NSCursor pointingHandCursor] set];
+			else [[NSCursor arrowCursor] set];
 		}
 
-		void MouseDown(CGFloat x, CGFloat y)
+		void MouseDown(CGFloat x, CGFloat y, bool extend = false)
 		{
 			((VisualizerBackendMac&)m_backend).m_mousePos =  { (int)x, (int)y };
+			if (m_selectionPinned)
+			{
+				[m_view displayIfNeeded]; // Refresh text hit rectangles after scroll/resize.
+				if (BeginTooltipSelection({int(x), int(y)}, extend)) return;
+				if (HandlePinnedTooltipClick({int(x), int(y)})) return;
+				m_selectionPinned = false; m_tooltipScroll = 0; UnselectAndRedraw(); return;
+			}
+			UpdateSelection();
+			if (HandleTraceControl()) { if (!m_traceView.finished) [m_view startTimer]; return; }
+			if (m_buttonSelected == Button_Help) { ShowHelp(); return; }
+			if (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected)
+			{
+				m_tooltipAnchor = {int(x), int(y)}; m_selectionPinned = true; Redraw(false); return;
+			}
 
-			if (m_buttonSelected != ~0u)
+			if (m_sessionCollapseSelected && m_sessionSelectedIndex != ~0u)
+			{
+				ToggleSession(m_sessionSelectedIndex);
+				return;
+			}
+			if (m_buttonSelected < VisualizerFlag_Count)
 			{
 				bool* values = &m_config.showProgress;
 				values[m_buttonSelected] = !values[m_buttonSelected];
@@ -776,34 +883,16 @@ namespace uba
 				if (NSURL* url = [NSURL URLWithString:s])
 					[[NSWorkspace sharedWorkspace] openURL:url];
 			}
-			else if (m_sessionSelectedIndex != ~0u)
+			else if (m_timelineSelected != 0 && !m_client)
 			{
-				auto& session = m_traceView.sessions[m_sessionSelectedIndex];
-				for (auto& info : session.infos)
+				if (Seek(MsToTime(u64(Max(0.0f, m_timelineSelected) * 1000.0f))))
 				{
-					if (info.hyperlink.empty())
-						continue;
-					NSString* s = [NSString stringWithUTF8String:info.hyperlink.c_str()];
-					if (NSURL* url = [NSURL URLWithString:s])
-						[[NSWorkspace sharedWorkspace] openURL:url];
-					break;
+					RecalculateLayout(); UpdateAutoscroll(); [m_view startTimer]; Redraw(false);
 				}
 			}
+			else if (m_buttonSelected == ~0u) { m_panning = true; m_panPoint = {int(x), int(y)}; }
 		}
 
-		void Scroll(float dx, float dy)
-		{
-			m_scrollPosY = Min(0.0f, m_scrollPosY + float(dy));
-			m_scrollPosX = Min(0.0f, m_scrollPosX + float(dx));
-			UpdateSelection();
-
-			int minScroll = m_clientWidth - m_contentWidth;
-			if (!m_traceView.finished && m_scrollPosX <= float(minScroll))
-				m_autoScroll = true;
-			else
-				m_autoScroll = false;
-			//if (_visualizer->m_scrollPosX > _visualizer->)
-		}
 
 		bool ThreadListen()
 		{
@@ -835,55 +924,33 @@ namespace uba
 					return false;
 				}
 
-				// Decide (off the main thread) whether we need to switch trace. The channel can
-				// report the same live trace across many polls, so we must NOT tear down the
-				// current view just because a poll returned no change - only switch when the
-				// trace we are showing is no longer live on the channel.
-				TString nextTrace;
-				bool needSwitch = false;
 				{
 					SCOPED_FUTEX(m_activeTracesLock, lock);
 					m_activeTraces = std::move(traces);
-
-					bool currentAlive = false;
-					for (auto& trace : m_activeTraces)
-						if (m_newTraceName.Equals(trace.c_str()))
-						{
-							currentAlive = true;
-							break;
-						}
-
-					// Stay on the current trace while its session is alive. When it finishes
-					// (removes itself from the channel) attach to the newest active one; if
-					// none is active the finished view stays up for post-mortem.
-					if (!currentAlive)
-					{
-						m_newTraceName.Clear(); // Forget the dead trace so the same name reappearing later counts as new
-
-						StringBuffer<128> filter;
-						if (!m_config.ShowAllTraces)
-						{
-							OwnerInfo ownerInfo = GetOwnerInfo();
-							if (ownerInfo.pid)
-								filter.Appendf(TC("_%s%u"), ownerInfo.id, ownerInfo.pid);
-						}
-
-						for (auto& trace : m_activeTraces)
-							if (StringView(trace.c_str(), u32(trace.size())).EndsWith(filter.data))
-							{
-								nextTrace = trace;
-								needSwitch = true;
-								break;
-							}
-					}
 				}
-
-				if (needSwitch)
-					dispatch_sync(dispatch_get_main_queue(), ^{ PostNewTrace(nextTrace); });
+				// Never wait on the main queue: opening a file joins this listener
+				// from that queue. Coalesce notifications while it is busy.
+				if (!m_traceRefreshPending.exchange(true))
+					dispatch_async(dispatch_get_main_queue(), ^{
+						m_traceRefreshPending = false;
+						if (!m_listenDone && RefreshTraceTabs())
+						{
+							RecalculateLayout(); Redraw(false);
+							if (!m_traceView.finished) [m_view startTimer];
+						}
+					});
 
 				Sleep(500);
 			}
 			return true;
+		}
+
+		bool OpenSourceFile(const SourceLocation& source) override
+		{
+			if (!IsSourceFilePath(source.path)) return false;
+			NSString* path = [NSString stringWithUTF8String:source.path.c_str()];
+			if (![[NSFileManager defaultManager] fileExistsAtPath:path]) return false;
+			return [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:path]];
 		}
 
 		void SaveSettings()
@@ -895,8 +962,12 @@ namespace uba
 		VisualizerCanvasView* m_view;
 		Event m_listenTimeout;
 		Atomic<bool> m_listenDone;
+		Atomic<bool> m_traceRefreshPending = false;
 		Thread m_listenThread;
 		bool m_settingsDirty = false;
+		bool m_panning = false;
+		POINT m_panPoint = {};
+		SourceLocation m_tooltipMenuSource;
 	};
 }
 
@@ -937,6 +1008,7 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 }
 
 - (void)startTimer {
+	if (_visualizer->m_traceView.finished) return;
 	if (_tickTimer) return;
 	_tickTimer = [NSTimer scheduledTimerWithTimeInterval:(1.0/60.0) target:self selector:@selector(tick:) userInfo:nil repeats:YES];
 }
@@ -979,6 +1051,87 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 
 - (BOOL)acceptsFirstResponder { return YES; }
 
+- (BOOL)performKeyEquivalent:(NSEvent*)event
+{
+	NSString* key = event.charactersIgnoringModifiers.lowercaseString;
+	if (_visualizer->m_selectionPinned && (event.modifierFlags & NSEventModifierFlagCommand) &&
+		([key isEqualToString:@"a"] || [key isEqualToString:@"c"]))
+	{
+		[self keyDown:event]; return YES;
+	}
+	return [super performKeyEquivalent:event];
+}
+
+- (void)setPanelAnimationInterval:(double)interval
+{
+	if (_panelTimer && _panelTimer.timeInterval == interval) return;
+	[_panelTimer invalidate]; _panelTimer = nil;
+	if (interval <= 0) return;
+	_panelTimer = [NSTimer timerWithTimeInterval:interval target:self selector:@selector(panelTick:) userInfo:nil repeats:YES];
+	[[NSRunLoop mainRunLoop] addTimer:_panelTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)panelTick:(NSTimer*)timer
+{
+	if (_visualizer->AdvancePanelAnimation(uba::GetTime()) || _visualizer->WantsPanelMotion()) [self setNeedsDisplay:YES];
+	_visualizer->SchedulePanelAnimation(_visualizer->m_panelAnimationActive);
+}
+
+- (void)keyDown:(NSEvent*)event
+{
+	using namespace uba;
+	NSString* key = event.charactersIgnoringModifiers.lowercaseString;
+	bool command = (event.modifierFlags & NSEventModifierFlagCommand) != 0;
+	bool control = (event.modifierFlags & NSEventModifierFlagControl) != 0;
+	if (event.keyCode == 122) { _visualizer->ShowHelp(); return; } // F1 (Fn+F1 on media-key keyboards).
+	if (_visualizer->m_selectionPinned)
+	{
+		if (command && [key isEqualToString:@"a"]) _visualizer->SelectAllTooltipText();
+		if (command && [key isEqualToString:@"c"])
+		{
+			auto text = _visualizer->GetTooltipCopyText(); if (!text.empty()) _visualizer->CopyTextToClipboard(text);
+		}
+		if (event.keyCode == 53)
+		{
+			_visualizer->m_selectionPinned = false; _visualizer->m_tooltipScroll = 0;
+			_visualizer->UnselectAndRedraw();
+		}
+		return; // Never filter, seek or zoom the view behind pinned details.
+	}
+	if (control && event.keyCode == 48)
+	{
+		_visualizer->SetActiveWorkView(!_visualizer->IsActiveWorkView()); _visualizer->SaveSettings(); return;
+	}
+	if ((control || command) && [key isEqualToString:@"l"])
+	{
+		NSMenu* menu = CreateNativeMenu(BuildVisualizerMenu(*_visualizer, VisualizerMenuKind::View), self);
+		auto r = _visualizer->GetSummaryButtonRect(Visualizer::Button_Layers);
+		[menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(r.left, r.bottom) inView:self];
+		return;
+	}
+	if (command || control) { [super keyDown:event]; return; }
+	if (event.keyCode == 49) { _visualizer->SetPlaybackPaused(!_visualizer->m_paused); [self startTimer]; [self setNeedsDisplay:YES]; return; }
+	if ([event.characters isEqualToString:@"+"] || [event.characters isEqualToString:@"-"])
+	{
+		_visualizer->SetReplaySpeed(Max(1u, _visualizer->m_replay) + ([event.characters isEqualToString:@"+"] ? 1 : -1));
+		[self setNeedsDisplay:YES]; return;
+	}
+	if (event.keyCode == 53) { _visualizer->m_filterString.clear(); _visualizer->Unselect(); [self setNeedsDisplay:YES]; return; }
+	if (event.keyCode == 51 && !_visualizer->m_filterString.empty())
+	{
+		auto& text = _visualizer->m_filterString;
+		size_t last = text.size() - 1;
+		while (last && (u8(text[last]) & 0xc0) == 0x80) --last;
+		text.resize(last); [self setNeedsDisplay:YES]; return;
+	}
+	NSString* characters = event.characters;
+	if (characters.length && [characters characterAtIndex:0] > 32 && [characters characterAtIndex:0] < 0xf700)
+	{
+		_visualizer->m_filterString += characters.UTF8String; [self setNeedsDisplay:YES]; return;
+	}
+	[super keyDown:event];
+}
+
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     [self.window setAcceptsMouseMovedEvents:YES];
@@ -1001,125 +1154,114 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 {
     _mouseInside = false;
 	_visualizer->UnselectAndRedraw();
+	if (_visualizer->m_tooltipHoveredSource) { _visualizer->m_tooltipHoveredSource = nullptr; _visualizer->Redraw(false); }
 }
+
+- (void)mouseDragged:(NSEvent*)event
+{
+	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	_visualizer->MouseMove(p.x, p.y);
+}
+
+- (void)mouseUp:(NSEvent*)event
+{
+	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	_visualizer->EndTooltipSelection({int(p.x), int(p.y)});
+	_visualizer->m_panning = false;
+}
+
+- (void)otherMouseDown:(NSEvent*)event
+{
+	if (event.buttonNumber != 2 || _visualizer->m_selectionPinned) return;
+	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	_visualizer->m_panning = true; _visualizer->m_panPoint = {int(p.x), int(p.y)};
+}
+- (void)otherMouseDragged:(NSEvent*)event { if (event.buttonNumber == 2) [self mouseDragged:event]; }
+- (void)otherMouseUp:(NSEvent*)event { if (event.buttonNumber == 2) _visualizer->m_panning = false; }
 
 - (void)mouseDown:(NSEvent*)event
 {
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	[self.window makeFirstResponder:self];
+	_visualizer->MouseMove(p.x, p.y);
+	if (_visualizer->m_selectionPinned)
+	{
+		_visualizer->MouseDown(p.x, p.y, (event.modifierFlags & NSEventModifierFlagShift) != 0); return;
+	}
+	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_Help) { _visualizer->ShowHelp(); return; }
+	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_Layers || _visualizer->m_buttonSelected == uba::Visualizer::Button_Options || _visualizer->m_buttonSelected == uba::Visualizer::Button_TraceMore)
+	{
+		auto kind = _visualizer->m_buttonSelected == uba::Visualizer::Button_Layers ? uba::VisualizerMenuKind::View : _visualizer->m_buttonSelected == uba::Visualizer::Button_TraceMore ? uba::VisualizerMenuKind::Traces : uba::VisualizerMenuKind::Options;
+		[NSMenu popUpContextMenu:CreateNativeMenu(uba::BuildVisualizerMenu(*_visualizer, kind), self) withEvent:event forView:self];
+		return;
+	}
 	_visualizer->MouseDown(p.x, p.y);
 }
 
 - (void)scrollWheel:(NSEvent *)event
 {
-	using namespace uba;
-	if (event.modifierFlags & NSEventModifierFlagCommand)
-	{
-		float newValue = _visualizer->m_config.horizontalScaleValue + float(event.scrollingDeltaX*0.001);
-		_visualizer->m_config.horizontalScaleValue = Max(newValue, 0.001f);
-		_visualizer->m_settingsDirty = true;
-		//_visualizer->m_zoomValue += float(event.scrollingDeltaX*0.001);
-	}
-	else
-	{
-		_visualizer->Scroll(float(event.scrollingDeltaX), float(event.scrollingDeltaY));
-	}
-
-	if (event.phase == NSEventPhaseEnded && _visualizer->m_settingsDirty)
+	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	_visualizer->MouseMove(p.x, p.y);
+	bool control = (event.modifierFlags & NSEventModifierFlagControl) != 0;
+	bool horizontal = (event.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagCommand)) != 0;
+	// Continuous trackpad input retains fractions; discrete mouse notches resize
+	// by one step. The shared handler routes pinned-card input before modifiers.
+	float multiplier = event.hasPreciseScrollingDeltas ? 3.0f : 120.0f;
+	_visualizer->m_settingsDirty |= _visualizer->HandleScroll({int(p.x), int(p.y)},
+		float(event.scrollingDeltaX) * multiplier, float(event.scrollingDeltaY) * multiplier, control, horizontal);
+	if ((event.phase == NSEventPhaseEnded || !event.hasPreciseScrollingDeltas) && _visualizer->m_settingsDirty)
 		_visualizer->SaveSettings();
-
-	[self setNeedsDisplay:YES];
 }
 
 - (void)magnifyWithEvent:(NSEvent *)event
 {
-	using namespace uba;
-
-	if (event.phase == NSEventPhaseBegan)
-	{
-		_magnifyAccum = 0.0;
-		_magnifyTotal = 0.0;
-	}
-
-	_magnifyAccum += event.magnification;
-	_magnifyTotal += event.magnification;
-
-	const CGFloat step = 0.10;
-
-	bool changed = false;
-	while (_magnifyAccum >= step) {
-		_magnifyAccum -= step;
-		_visualizer->m_config.boxHeight = u32(Min(int(_visualizer->m_config.boxHeight + 1), 20));
-		changed = true;
-	}
-	while (_magnifyAccum <= -step) {
-		_magnifyAccum += step;
-		_visualizer->m_config.boxHeight = u32(Max(int(_visualizer->m_config.boxHeight - 1), 2));
-		changed = true;
-	}
-
-	if (changed)
-	{
-		_visualizer->m_settingsDirty = true;
-		_visualizer->UpdateProcessFont();
-		_visualizer->DirtyBitmaps(true);
-		_visualizer->UpdateSelection();
-		[self setNeedsDisplay:YES];
-	}
-
-	if (event.phase == NSEventPhaseEnded || event.phase == NSEventPhaseCancelled)
-	{
-		_magnifyAccum = 0.0;
-		if (_visualizer->m_settingsDirty)
-			_visualizer->SaveSettings();
-	}
+	if (_visualizer->m_selectionPinned) return;
+	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	if (event.phase == NSEventPhaseBegan) _visualizer->m_zoomScrollRemainder = 0;
+	_visualizer->m_settingsDirty |= _visualizer->HandleScroll({int(p.x), int(p.y)}, 0, float(event.magnification) * 1200.0f, true, false);
+	if ((event.phase == NSEventPhaseEnded || event.phase == NSEventPhaseCancelled) && _visualizer->m_settingsDirty)
+		_visualizer->SaveSettings();
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event
 {
 	using namespace uba;
+	[self.window makeFirstResponder:self];
+	[self displayIfNeeded];
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Context"];
-
-	if (_visualizer->m_sessionSelectedIndex != ~0u)
+	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	auto& bounds = _visualizer->m_tooltipBounds;
+	if (_visualizer->m_selectionPinned && _visualizer->m_tooltipTextReport && p.x >= bounds.left && p.x < bounds.right && p.y >= bounds.top && p.y < bounds.bottom)
 	{
-		NSMenuItem* item = [menu addItemWithTitle:@"Copy Session Info" action:@selector(onMenuItem:) keyEquivalent:@""];
-		item.tag = Popup_CopySessionInfo;
-		[menu addItem:[NSMenuItem separatorItem]];
-	}
-	else if (_visualizer->m_processSelected)
-	{
-		const TraceView::Process& process = _visualizer->m_traceView.GetProcess(_visualizer->m_processSelectedLocation);
-
-		NSMenuItem* item = [menu addItemWithTitle:@"Copy Process Info" action:@selector(onMenuItem:) keyEquivalent:@""];
-		item.tag = Popup_CopyProcessInfo;
-		if (!process.logLines.empty())
+		_visualizer->m_tooltipMenuSource = {};
+		if (auto* link = _visualizer->GetTooltipSourceLink({int(p.x), int(p.y)})) _visualizer->m_tooltipMenuSource = *link;
+		auto add = [&](NSString* title, int tag, bool enabled = true) {
+			NSMenuItem* item = [menu addItemWithTitle:title action:@selector(onMenuItem:) keyEquivalent:@""];
+			item.target = self; item.tag = tag; item.enabled = enabled;
+		};
+		if (!_visualizer->m_tooltipMenuSource.path.empty())
 		{
-			NSMenuItem* logItem = [menu addItemWithTitle:@"Copy Process Log" action:@selector(onMenuItem:) keyEquivalent:@""];
-			logItem.tag = Popup_CopyProcessLog;
+			add(@"Open path", Popup_TooltipOpen); add(@"Copy path", Popup_TooltipCopyPath);
+			[menu addItem:[NSMenuItem separatorItem]];
 		}
-		if (!process.breadcrumbs.empty())
-		{
-			NSMenuItem* breadcrumbsItem = [menu addItemWithTitle:@"Copy Process Breadcrumbs" action:@selector(onMenuItem:) keyEquivalent:@""];
-			breadcrumbsItem.tag = Popup_CopyProcessBreadcrumbs;
-		}
-		[menu addItem:[NSMenuItem separatorItem]];
+		add(@"Copy selected text", Popup_TooltipCopySelection, !_visualizer->GetTooltipCopyText().empty());
+		add(_visualizer->m_tooltipTextReport->diagnosticLayout ? @"Copy all errors" : @"Copy all details", Popup_TooltipCopyAll); add(@"Select all", Popup_TooltipSelectAll);
+		menu.autoenablesItems = NO;
+		return menu;
 	}
-	else if (_visualizer->m_workSelected)
-	{
-		NSMenuItem* item = [menu addItemWithTitle:@"Copy Work Info" action:@selector(onMenuItem:) keyEquivalent:@""];
-		item.tag = Popup_CopyWorkInfo;
-		[menu addItem:[NSMenuItem separatorItem]];
-	}
+	return CreateNativeMenu(BuildVisualizerMenu(*_visualizer, VisualizerMenuKind::Context), self);
+}
 
-	#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) \
-		{ NSMenuItem* item = [menu addItemWithTitle:@desc action:@selector(onMenuItem:) keyEquivalent:@""]; \
-			item.tag = Popup_##name; \
-			item.state = _visualizer->m_config.name ? NSControlStateValueOn : NSControlStateValueOff; \
-		}
-				UBA_VISUALIZER_FLAGS2
-	#undef UBA_VISUALIZER_FLAG
+- (void)menuWillOpen:(NSMenu*)menu {
+	if (menu.supermenu) return;
+	_visualizer->m_menuOpen = true;
+	[self setNeedsDisplay:YES]; [self displayIfNeeded];
+}
 
-	menu.autoenablesItems = NO;
-	return menu;
+- (void)menuDidClose:(NSMenu*)menu {
+	if (menu.supermenu) return;
+	_visualizer->m_menuOpen = false;
+	[self setNeedsDisplay:YES];
 }
 
 - (void)onMenuItem:(NSMenuItem*)sender {

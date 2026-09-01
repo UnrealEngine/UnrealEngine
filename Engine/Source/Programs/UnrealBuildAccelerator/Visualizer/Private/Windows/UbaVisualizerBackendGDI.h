@@ -18,12 +18,38 @@ namespace uba
 		struct PaintContextGDI final : public PaintContext
 		{
 			virtual SIZE GetClientSize() override { return clientSize; }
+			virtual void PushClip(const RECT& r) override
+			{
+				IntersectClipRect(hdc, r.left, r.top, r.right, r.bottom);
+			}
+			virtual void PopClip() override { SelectClipRgn(hdc, NULL); }
 			virtual void SetTextColor(COLORREF color) override { ::SetTextColor(hdc, color); }
 			virtual COLORREF GetTextColor() override { return ::GetTextColor(hdc); }
 			virtual void SetPen(PenHandle pen) override { ::SelectObject(hdc, pen); }
 			virtual void Text(int x, int y, StringView str, const RECT* clipRect) override
 			{
 				::ExtTextOutW(hdc, x, y, clipRect ? ETO_CLIPPED : 0, clipRect, str.data, str.count, NULL);
+			}
+			virtual void TextInBar(int x, const RECT& bar, StringView str, const RECT* clip = nullptr) override
+			{
+				RECT visible = ClipBar(bar, clip);
+				if (visible.right <= visible.left || visible.bottom <= visible.top) return;
+				TEXTMETRICW metrics{};
+				GetTextMetricsW(hdc, &metrics);
+				MAT2 identity{};
+				identity.eM11.value = identity.eM22.value = 1;
+				int inkTop = INT_MAX, inkBottom = INT_MIN;
+				for (u32 i = 0; i < str.count; ++i)
+				{
+					GLYPHMETRICS glyph{};
+					if (GetGlyphOutlineW(hdc, str.data[i], GGO_METRICS, &glyph, 0, nullptr, &identity) == GDI_ERROR || !glyph.gmBlackBoxY)
+						continue;
+					int top = metrics.tmAscent - glyph.gmptGlyphOrigin.y;
+					inkTop = Min(inkTop, top);
+					inkBottom = Max(inkBottom, top + int(glyph.gmBlackBoxY));
+				}
+				if (inkTop == INT_MAX) { inkTop = 0; inkBottom = metrics.tmHeight; }
+				Text(x, CenteredTextY(bar, inkTop, inkBottom), str, &visible);
 			}
 
 			virtual void SetFont(const Font& font, bool underlined) override
@@ -87,17 +113,25 @@ namespace uba
 
 			virtual SIZE GetTextSize(StringView str) override
 			{
+				// Most hit-test contexts only inspect geometry. Allocate a measurement DC
+				// lazily when a tooltip caret actually needs proportional-font metrics.
+				if (!hdc)
+				{
+					hdc = CreateCompatibleDC(nullptr);
+					if (activeFontHandle) SelectObject(hdc, activeFontHandle);
+				}
 				SIZE s;
 				return GetTextExtentPoint32W(hdc, str.data, str.count, &s) ? s : SIZE();
 			}
 
-			virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, int offsetY, int textHeight, Font& processFont, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) override
+			virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, Font& processFont, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) override
 			{
+				const int textHeight = rect.bottom - rect.top;
 				if (!process.bitmap || process.bitmapDirty)
 				{
 					if (!process.bitmap)
 					{
-						if (owner.m_lastBitmapOffset == BitmapCacheHeight)
+						if (owner.m_lastBitmapOffset + textHeight > BitmapCacheHeight)
 						{
 							if (owner.m_lastBitmap)
 								owner.m_textBitmaps.push_back(owner.m_lastBitmap);
@@ -107,7 +141,7 @@ namespace uba
 						}
 						process.bitmap = owner.m_lastBitmap;
 						process.bitmapOffset = owner.m_lastBitmapOffset;
-						owner.m_lastBitmapOffset += processFont.height;
+						owner.m_lastBitmapOffset += textHeight;
 					}
 					if (lastSelectedBitmap != process.bitmap)
 					{
@@ -116,6 +150,7 @@ namespace uba
 					}
 
 					PaintContextGDI textCacheContext{owner, NULL, textDC, clientSize };
+					textCacheContext.SetFont(processFont, false);
 					func(textCacheContext);
 				}
 
@@ -128,15 +163,15 @@ namespace uba
 				int processWidth = rect.right - rect.left;
 				int width = Min(processWidth, 256);
 				int bitmapOffsetY = process.bitmapOffset;
-				int bltOffsetY = offsetY;
-				if (bltOffsetY < 0)
+				int height = textHeight;
+				if (rect.top < clippingRect.top)
 				{
-					bitmapOffsetY -= bltOffsetY;
-					bltOffsetY = 0;
+					int clipped = clippingRect.top - rect.top;
+					bitmapOffsetY += clipped;
+					height -= clipped;
+					rect.top = clippingRect.top;
 				}
-				int height = Min(textHeight, processFont.height);
-				if (bltOffsetY + height > textHeight)
-					height = textHeight - bltOffsetY;
+				height = Min(height, int(clippingRect.bottom - rect.top));
 
 				int left = rect.left;
 				if (left <= -256 || height <= 0)
@@ -151,7 +186,7 @@ namespace uba
 					width -= diff;
 					bitmapOffsetX += diff;
 				}
-				BitBlt(hdc, rect.left, rect.top + bltOffsetY, width, height, textDC, bitmapOffsetX, bitmapOffsetY, SRCCOPY);
+				if (width > 0) BitBlt(hdc, rect.left, rect.top, width, height, textDC, bitmapOffsetX, bitmapOffsetY, SRCCOPY);
 			}
 
 			virtual POINT GetCursorClientPos() override
@@ -171,7 +206,7 @@ namespace uba
 			SIZE clientSize;
 
 			Font activeFont;
-			FontHandle activeFontHandle;
+			FontHandle activeFontHandle = nullptr;
 
 			HDC textDC = NULL;
 			BrushHandle lastSelectedBrush = 0;
@@ -225,7 +260,7 @@ namespace uba
 
 			RECT rect = { 0, 0, clientWidth, clientHeight };
 			FillRect(memDC, &rect, (HBRUSH)m_owner.m_backgroundBrush);
-			SetBkColor(memDC, m_owner.m_config.DarkMode ? RGB(70, 70, 70) : RGB(180, 180, 180));
+			SetBkColor(memDC, m_owner.m_canvasColor);
 			SetBkMode(memDC, TRANSPARENT);
 
 			HDC textDC = CreateCompatibleDC(memDC);
@@ -260,6 +295,7 @@ namespace uba
 
 		virtual void DeleteContext(PaintContext* context) override
 		{
+			DeleteDC(((PaintContextGDI*)context)->hdc);
 			delete (PaintContextGDI*)context;
 		}
 
@@ -277,6 +313,25 @@ namespace uba
 		{
 			DWORD underline = createUnderline ? 1 : 0;
 			return ::CreateFontW(4 - height, 0, 0, 0, FW_NORMAL, 0, underline, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, font);
+		}
+		FontHandle CreateWatermarkFont(int height) override
+		{
+			return ::CreateFontW(-height, 0, 0, 0, FW_BLACK, 0, 0, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+		}
+		FontHandle CreateProcessFont(const tchar* font, int height, bool strong) override
+		{
+			return ::CreateFontW(4 - height, 0, 0, 0, strong ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, font);
+		}
+
+		int GetFontTextWidth(const Font& font, StringView text) override
+		{
+			HDC dc = CreateCompatibleDC(nullptr);
+			auto previous = SelectObject(dc, font.handle);
+			SIZE size{};
+			GetTextExtentPoint32W(dc, text.data, text.count, &size);
+			SelectObject(dc, previous);
+			DeleteDC(dc);
+			return int(size.cx);
 		}
 
 		void DeleteFont(FontHandle font)

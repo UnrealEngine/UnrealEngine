@@ -5,6 +5,7 @@
 #include "UbaTraceReader.h"
 #include "UbaVisualizerBackend.h"
 #include "UbaVisualizerConfig.h"
+#include "UbaVisualizerReport.h"
 
 namespace uba
 {
@@ -13,20 +14,114 @@ namespace uba
 	class Visualizer
 	{
 	public:
+		struct HitTestResult;
 		Visualizer(VisualizerConfig& config, Logger& logger, VisualizerBackend& backend);
 		void InitBrushes();
 
-		u64 GetPlayTime();
+		u64 GetPlayTime(u64 now = GetTime());
+		void SetReplayPosition(u64 time, u64 now = GetTime());
+		void SetReplaySpeed(u32 speed, u64 now = GetTime());
+		void SetPlaybackPaused(bool paused, u64 now = GetTime());
+		bool Seek(u64 time);
 		int GetTimelineHeight();
 		int GetTimelineTop();
 		StringBufferBase& GetTitlePrefix(StringBufferBase& out);
 		StringBuffer<128> GetWorldTime(u64 time);
 		StringBuffer<128> GetWorldTime(float seconds);
-		bool ActiveProcessesShouldFillHeight();
+		bool ActiveProcessesShouldFillHeight() const;
+		bool IsCompactView() const;
+		bool IsActiveWorkView() const;
+		void SetActiveWorkView(bool active);
+		int GetPanelHeaderHeight();
+		void SyncActiveWorkView(u64 now, bool animate);
+		bool AdvancePanelAnimation(u64 now);
+		bool WantsPanelMotion() const;
+		struct PanelTimeTransform
+		{
+			double offset = 16, pixelsPerSecond = 1, pixelsPerTick = 1;
+			double ToX(u64 time) const { return offset + double(time) * pixelsPerTick; }
+		};
+		PanelTimeTransform GetPanelTimeTransform(u64 playTime) const;
+		virtual void SchedulePanelAnimation(bool animate) {}
+		void UpdateLaneGutter();
+		bool NeedsCacheStatusHeading() const;
+		int GetSummaryHeight();
+		int GetSummaryPrimaryHeight() const;
+		u32 GetSummaryAlertState();
+		RECT GetSummaryButtonRect(u32 button) const;
+		void PaintSummaryButtons(VisualizerBackend::PaintContext& context);
+		struct TraceTab
+		{
+			TString key, name, label;
+			bool file = false, live = false, finished = false;
+			u32 errors = 0;
+			std::shared_ptr<TraceReader::RetainedData> retained;
+		};
+		TraceTab* FindTraceTab(StringView key);
+		void RegisterCurrentTrace();
+		bool RefreshTraceTabs(bool autoSwitch = true);
+		bool ActivateTraceTab(StringView key);
+		bool ToggleTracePin(StringView key);
+		bool HandleTraceControl();
+		RECT GetTraceControlsRect() const;
+		RECT GetTracePinRect() const;
+		void PaintTracePin(VisualizerBackend::PaintContext& context, RECT rect, bool pinned, bool hovered);
+		void PaintTraceTabs(VisualizerBackend::PaintContext& context);
+		bool HitTestTraceControls(HitTestResult& result, POINT point);
+		void ShowHelp();
+		void PaintHelpTooltip(VisualizerBackend::PaintContext& context);
+		void BuildHelpTooltip(TooltipReport& report, bool mac);
+		// Native backends supply wheel deltas in pixels (120 per mouse-wheel notch).
+		bool HandleScroll(POINT point, float dx, float dy, bool control, bool horizontalZoom);
+		void PanView(float dx, float dy);
+		RECT GetSessionInfoRect(int top) const;
+		RECT GetSessionLinkRect(int top) const;
+		StringView GetSessionLink(u32 index) const;
 
 		using Font = VisualizerBackend::Font;
 		using PaintContext = VisualizerBackend::PaintContext;
-		struct HitTestResult;
+		void PaintActiveWorkView(PaintContext& context);
+		StringView GetPanelWatermarkText() const;
+		void PaintPanelWatermark(PaintContext& context, const RECT& canvas);
+		void PaintPanelTimeline(PaintContext& context, const PanelTimeTransform& transform, u64 playTime);
+		void HitTestActiveWorkView(HitTestResult& result, const POINT& point);
+		void PaintSummary(PaintContext& context);
+		int PaintSummaryAlert(PaintContext& context, int infoLeft, int preferredInfoWidth, int right, int top, int bottom, int minimumInfoWidth = 0);
+		void BuildProcessTooltip(TooltipReport& report, const TraceView::Process& process);
+		void PaintProcessTooltip(PaintContext& context, u64 playTime);
+		void PaintGraphTooltip(PaintContext& context);
+		void PaintWorkTooltip(PaintContext& context, u64 playTime);
+		void PaintActiveGraphTooltip(PaintContext& context);
+		void BuildSessionTooltip(TooltipReport& report, u32 sessionIndex);
+		void PaintSessionTooltip(PaintContext& context);
+		void PaintErrorTooltip(PaintContext& context);
+		void BuildErrorTooltip(TooltipReport& report);
+		bool AutoShowFirstError();
+		const SourceLocation* GetTooltipSourceLink(POINT point) const;
+		bool HandlePinnedTooltipClick(POINT point);
+		bool BeginTooltipSelection(POINT point, bool extend = false);
+		bool UpdateTooltipInteraction(POINT point);
+		bool EndTooltipSelection(POINT point);
+		void ClearTooltipInteraction();
+		void UpdateTooltipCopyText(TooltipReport& report, bool remapDuration);
+		bool IsTooltipSelectionHeld(const TooltipReport& report) const;
+		bool SelectAllTooltipText();
+		TString GetTooltipCopyText(bool all = false) const;
+		u32 HitTooltipText(POINT point);
+		int GetTooltipCaretWidth(PaintContext& context, StringView text, u32 offset, u32 length);
+		virtual bool OpenSourceFile(const SourceLocation& source) { return false; }
+		void PaintTooltipReport(PaintContext& context, TooltipReport& report);
+		void PaintSessionHeader(PaintContext& context, TraceView::Session& session, u32 index, int top);
+		void PaintSessionInfoButton(PaintContext& context, u32 index, int top);
+		bool IsSessionCollapsed(u32 index);
+		void SyncSessionDisplay();
+		void SetCollapseNewHelpers(bool collapsed);
+		void ToggleSession(u32 index);
+		void SetAllSessionsCollapsed(bool collapsed);
+		void RecalculateLayout();
+		int GetGraphHeight() const { return int(Max(24u, Min(m_config.graphHeight, 192u))); }
+		void SetGraphHeight(int height);
+		static constexpr u32 GraphHeightPresets[] = {24, 48, 80, 128};
 
 		void HitTest(HitTestResult& outResult, PaintContext& context, const POINT& pos);
 		void PaintAll(PaintContext& context, const RECT& clientRect);
@@ -60,7 +155,7 @@ namespace uba
 		bool UpdateAutoscroll();
 		void Reset();
 		bool Unselect();
-		void UpdateFont(Font& font, int height, bool createUnderline);
+		void UpdateFont(Font& font, int height, bool createUnderline, bool processLabel = false);
 		void UpdateDefaultFont();
 		void UpdateProcessFont();
 		void DirtyBitmaps(bool full);
@@ -74,9 +169,17 @@ namespace uba
 			#undef UBA_VISUALIZER_FLAG
 			VisualizerFlag_Count
 		};
+		static constexpr u32 Button_Options = VisualizerFlag_Count;
+		static constexpr u32 Button_Layers = VisualizerFlag_Count + 1;
+		static constexpr u32 Button_Help = VisualizerFlag_Count + 2;
+		static constexpr u32 Button_TracePin = VisualizerFlag_Count + 3;
+		static constexpr u32 Button_TraceMore = VisualizerFlag_Count + 4;
+		enum SummaryAlert { Alert_Throttling = 1, Alert_Killing = 2, Alert_RecentKill = 4 };
 
 		struct Stats
 		{
+			u64 sampleTime = 0;
+			u64 sessionIndex = ~u64(0); // Keep the memcmp prefix free of alignment padding.
 			u64 recvBytesPerSecond = 0;
 			u64 sendBytesPerSecond = 0;
 			u64 ping = 0;
@@ -103,11 +206,15 @@ namespace uba
 			u32 section = ~0u;
 			TraceView::ProcessLocation processLocation;
 			bool processSelected = false;
+			bool errorsSelected = false;
 			u32 sessionSelectedIndex = ~0u;
+			bool sessionCollapseSelected = false;
+			bool sessionInfoSelected = false;
 			bool statsSelected = false;
 			Stats stats;
 			u32 buttonSelected = ~0u;
 			u32 traceButtonSelected = ~0u;
+			bool tracePinSelected = false;
 			float timelineSelected = 0;
 			u32 fetchedFilesSelected = ~0u;
 			bool workSelected = false;
@@ -138,6 +245,7 @@ namespace uba
 		VisualizerConfig m_config;
 		TraceReader m_trace;
 		TraceView m_traceView;
+		u32 m_lastSummaryAlertState = 0;
 		VisualizerBackend& m_backend;
 
 		StringBuffer<256> m_namedTrace;
@@ -152,7 +260,17 @@ namespace uba
 		Futex m_activeTracesLock;
 		Vector<TString> m_activeTraces; // Live traces on the listen channel, newest first
 
-		struct TraceButton { RECT rect; TString trace; };
+		struct TraceButton { RECT rect; u32 tabIndex; RECT pinRect = {}; };
+		Vector<TraceTab> m_traceTabs; // UI thread only; listener only updates m_activeTraces.
+		TString m_currentTraceKey;
+		TString m_pendingAutoTraceKey;
+		Vector<TString> m_traceMenuKeys; // Snapshot for an open native trace chooser.
+		std::shared_ptr<TraceReader::RetainedData> m_pendingTraceData;
+		u32 m_firstTraceTab = 0, m_visibleTraceTabs = 0;
+		RECT m_traceMoreRect = {};
+		bool m_tracePinSelected = false;
+		struct StatusLink { RECT rect; TString link; };
+		Vector<StatusLink> m_statusLinks;
 		Vector<TraceButton> m_traceButtons; // Rebuilt each paint; hwnd thread only
 		u32 m_traceButtonSelected = ~0u;
 
@@ -162,9 +280,35 @@ namespace uba
 
 		ProcessBrushes m_processBrushes[2]; // Non-selected and selected
 
-		static constexpr int GraphHeight = 30;
+		struct SessionDisplay
+		{
+			struct Graph
+			{
+				Vector<POINT> points;
+				size_t count = ~size_t(0);
+				u64 lastTime = 0;
+				double lastValue = 0, maxValue = 0, valueScale = 0;
+				float timeScale = 0;
+				int x = 0, y = 0, width = 0, height = 0;
+			};
+			UnorderedMap<u32, Graph> graphs;
+			// -1 follows the disconnect option; 0/1 is the user's explicit override.
+			int collapseOverride = -1;
+		};
+		Vector<SessionDisplay> m_sessionDisplay;
+		bool m_sessionCollapseSelected = false;
+		bool m_sessionInfoSelected = false;
+		BrushHandle m_headerBrush = nullptr;
+		BrushHandle m_summaryHealthyBrush = nullptr;
+		BrushHandle m_summaryWarningBrush = nullptr;
+		BrushHandle m_summaryErrorBrush = nullptr;
+		PenHandle m_cursorPen = nullptr;
+		PenHandle m_tracePinIdlePen = nullptr;
+		BrushHandle m_tracePinBrush = nullptr;
+		COLORREF m_mutedColor = {};
 
 		COLORREF m_textColor = {};
+		COLORREF m_processTextColor = {};
 		COLORREF m_textWarningColor = {};
 		COLORREF m_textErrorColor = {};
 		COLORREF m_sendColor = {};
@@ -174,7 +318,9 @@ namespace uba
 		COLORREF m_driveColor = {};
 		COLORREF m_activeProcColor = {};
 		BrushHandle m_backgroundBrush = 0;
+		COLORREF m_canvasColor = RGB(28, 33, 40);
 		BrushHandle m_tooltipBackgroundBrush = 0;
+		BrushHandle m_errorGroupBrush = nullptr;
 		BrushHandle m_traceButtonBrush = 0;
 		BrushHandle m_traceButtonSelectedBrush = 0;
 		PenHandle m_textPen = 0;
@@ -192,9 +338,77 @@ namespace uba
 		int m_processFontOffsetY = 0;
 
 		Font m_defaultFont;
+		int m_viewButtonWidth = 36;
+		bool m_menuOpen = false;
+		Font m_summaryFont;
 		Font m_processFont;
+		Font m_laneFont;
+		u32 m_laneGutterDigits = 0;
+		int m_laneGutterWidth = 18;
 		Font m_timelineFont;
 		Font m_popupFont;
+		Font m_tooltipFont, m_tooltipTitleFont;
+		TooltipReport m_processReport;
+		TooltipReport m_sessionReport;
+		TooltipReport m_errorReport;
+		TooltipReport m_graphReport, m_workReport, m_activeGraphReport;
+		TooltipReport m_helpReport;
+		bool m_helpVisible = false;
+		float m_zoomScrollRemainder = 0, m_tooltipScrollRemainder = 0;
+		u32 m_zoomScrollTarget = ~0u;
+		Stats m_graphReportStats;
+		u64 m_workReportRevision = 0, m_workReportStop = 0, m_activeGraphReportCount = ~u64(0);
+		u32 m_workReportTrack = ~0u, m_workReportIndex = ~0u;
+		u32 m_errorReportCount = ~0u;
+		size_t m_errorReportFailures = ~size_t(0);
+		RECT m_errorCountRect = {}, m_tooltipBounds = {};
+		bool m_errorsSelected = false;
+		bool m_firstErrorObserved = false; // Once per source load/replay, not per seek or dismissal.
+		struct TooltipSourceLink { RECT rect; const SourceLocation* source; };
+		Vector<TooltipSourceLink> m_tooltipSourceLinks;
+		TString m_tooltipActionStatus;
+		struct TooltipTextRun { StringView text; RECT rect; u32 offset; bool heading; };
+		Vector<TooltipTextRun> m_tooltipTextRuns;
+		UnorderedMap<u64, int> m_tooltipCaretWidths; // Lazy prefix measurements, cleared on reflow.
+		TooltipReport* m_tooltipTextReport = nullptr;
+		TooltipReport* m_tooltipInteractionReport = nullptr;
+		const SourceLocation* m_tooltipHoveredSource = nullptr;
+		SourceLocation m_tooltipPressedSource;
+		u32 m_tooltipSelectionStart = 0, m_tooltipSelectionEnd = 0;
+		bool m_tooltipSelecting = false, m_tooltipSelectionMoved = false;
+		POINT m_tooltipPressPoint = {};
+		u32 m_sessionReportIndex = ~0u;
+		u64 m_sessionReportRevision = 0, m_sessionReportDisconnect = 0;
+		size_t m_sessionReportCacheCount = 0, m_sessionReportInfoCount = 0, m_sessionReportUpdateCount = 0;
+		bool m_sessionReportFinished = false;
+		TraceView::ProcessLocation m_reportLocation;
+		u64 m_reportStop = 0, m_reportCacheVersion = 0;
+		size_t m_reportStatsSize = 0, m_reportLogSize = 0, m_reportBreadcrumbSize = 0;
+		Font m_panelFont, m_panelSmallFont;
+		Font m_panelWatermarkFont;
+		int m_watermarkCanvasWidth = -1, m_watermarkCanvasHeight = -1, m_watermarkTextWidth = 0;
+		TString m_watermarkText;
+		struct PanelRow
+		{
+			TraceView::ProcessLocation location;
+			u64 start = 0, transitionStart = 0;
+			u32 id = 0;
+			TString label;
+			float y = 0, height = 0, opacity = 0;
+			float fromY = 0, fromHeight = 0, fromOpacity = 0;
+			float targetY = 0, targetHeight = 0, targetOpacity = 0;
+			u64 labelTransitionStart = 0;
+			float labelOpacity = 0, fromLabelOpacity = 0, targetLabelOpacity = 0;
+			bool seen = false;
+		};
+		Map<u32, PanelRow> m_panelRows;
+		Vector<PanelRow*> m_panelOrder;
+		bool m_panelAnimationActive = false;
+		bool m_panelAnimationsAllowed = false; // Native backend enables this only when it can schedule GPU animation.
+		int m_panelLayoutHeight = -1, m_panelLayoutWidth = -1;
+		int m_panelLayoutHeader = -1;
+		u32 m_panelLayoutMaxHeight = 0;
+		float m_overviewScrollX = 0, m_overviewScrollY = 0, m_overviewScale = 0.5f;
 
 		Font m_activeProcessFont[32];
 		u32 m_activeProcessCountHistory[5];
@@ -204,8 +418,9 @@ namespace uba
 		bool m_paused = false;
 		u32 m_replay = 0;
 		u64 m_startTime = 0;
-		u64 m_pauseTime = 0;
-		u64 m_pauseStart = 0;
+		u64 m_replayPosition = 0;
+		u64 m_replayWallTime = 0;
+		Atomic<bool> m_holdTraceForReplay = false; // Listener thread must not replace manual playback.
 
 		bool m_mouseOverWindow = false;
 
@@ -232,6 +447,9 @@ namespace uba
 		TString m_hyperLinkSelected;
 
 		TString m_filterString;
+		bool m_selectionPinned = false;
+		int m_tooltipScroll = 0;
+		POINT m_tooltipAnchor = {};
 
 		UnorderedMap<Color, BrushHandle> m_coloredBrushes;
 

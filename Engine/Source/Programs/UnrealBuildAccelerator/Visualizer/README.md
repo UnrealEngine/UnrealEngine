@@ -1,4 +1,4 @@
-# UbaVisualizer2
+# UbaVisualizer
 
 An independent native iteration of UbaVisualizer. The original `Visualizer` module,
 target, trace protocol, and settings are not replaced. Windows still uses Direct2D
@@ -9,15 +9,15 @@ by default; this is not a web UI or a new rendering framework.
 From the engine checkout root:
 
 ```powershell
-Engine/Build/BatchFiles/Build.bat UbaVisualizer2 Win64 Development -NoVFS -NoUBA -WaitMutex
-Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer2.exe -listen
-Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer2.exe -file="D:/traces/build.uba"
+Engine/Build/BatchFiles/Build.bat UbaVisualizer Win64 Development -NoVFS -NoUBA -WaitMutex
+Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe -listen
+Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe -file="D:/traces/build.uba"
 ```
 
 `-NoVFS` avoids requiring a virtual filesystem/cache service on this workstation.
 The existing `-named`, `-host`, `-port`, `-replay`, `-parent`, `-config`, `-gdi`,
 `-d2d`, owner filtering, and executable-copy arguments remain available.
-Settings and the temporary executable copy use a separate `UbaVisualizer2` name.
+Settings and the temporary executable copy use a separate `UbaVisualizer` name.
 No existing IDE/plugin integration is switched to the new executable automatically.
 
 ## Layout and controls
@@ -89,7 +89,7 @@ No existing IDE/plugin integration is switched to the new executable automatical
 
 ## Feature audit
 
-| Existing data / interaction | Placement in Visualizer2 |
+| Existing data / interaction | Placement in Visualizer |
 | --- | --- |
 | Build progress, active count, errors, memory pressure / throttling | Prioritized count summary and inline top-row alerts; original status rows remain optional |
 | Horde / shared memory / custom status messages and links | Status layer, preserving original trace-provided content |
@@ -104,7 +104,7 @@ No existing IDE/plugin integration is switched to the new executable automatical
 | Live channel discovery, concurrent trace buttons, owner filtering, shared memory and TCP sources | Existing source/reader paths; concurrent trace selectors below status rows |
 | Saved traces, drag/drop, replay, pause, seek, save/copy | Existing Windows input and menu paths |
 | Panel auto-expanding active bars | Explicit Active Work mode; continuous sizing and short GPU-rendered transitions |
-| Light/dark theme, font sizing, settings persistence, GDI fallback | Existing options, separately persisted for Visualizer2 |
+| Light/dark theme, font sizing, settings persistence, GDI fallback | Existing options, separately persisted for Visualizer |
 
 The trace wire format is unchanged. No synthetic cache-hit/dedup metrics were
 invented for the header: richer values are shown only where the trace actually
@@ -174,11 +174,11 @@ warm caches, synchronous forced redraws, no debugger:
 | Check | Process CPU per forced redraw | CPU over 2 s without input |
 | --- | ---: | ---: |
 | Original executable, completed trace / comparison config | 5.47 ms | 0 ms |
-| Visualizer2, completed trace / comparison config | 3.26 ms | 0 ms |
-| Visualizer2, completed trace / compact overview | 3.00 ms | 0 ms |
+| Visualizer, completed trace / comparison config | 3.26 ms | 0 ms |
+| Visualizer, completed trace / compact overview | 3.00 ms | 0 ms |
 | Original executable, 4x replay / comparison config | 2.60 ms | 78 ms (replay still advancing) |
-| Visualizer2, 4x replay / compact overview | 1.56 ms | 78 ms (replay still advancing) |
-| Visualizer2, GDI fallback / compact overview | 9.90 ms | 0 ms |
+| Visualizer, 4x replay / compact overview | 1.56 ms | 78 ms (replay still advancing) |
+| Visualizer, GDI fallback / compact overview | 9.90 ms | 0 ms |
 
 These are smoke-test measurements, not a controlled universal speedup claim. The
 original executable's build provenance is not established; layouts/culling differ,
@@ -195,10 +195,10 @@ the other paths. Screenshots require an interactive Windows desktop.
 Example (PowerShell, from checkout root):
 
 ```powershell
-$v2 = 'Engine/Source/Programs/UnrealBuildAccelerator/Visualizer2'
-$outDir = 'D:/devel/fn/Engine/Source/Programs/UnrealBuildAccelerator/Saved/Visualizer2'
+$v2 = 'Engine/Source/Programs/UnrealBuildAccelerator/Visualizer'
+$outDir = 'D:/devel/fn/Engine/Source/Programs/UnrealBuildAccelerator/Saved/Visualizer'
 Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/fleet.uba"
-& "$v2/Tests/Smoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer2.exe' -Trace "$outDir/fleet.uba" -Config "$v2/Tests/overview.toml" -Output "$outDir/overview.png" -Frames 240
+& "$v2/Tests/Smoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/fleet.uba" -Config "$v2/Tests/overview.toml" -Output "$outDir/overview.png" -Frames 240
 ```
 
 Windows D2D/GDI rendering, replay, manual collapse/reopen, automatic collapse and
@@ -247,7 +247,7 @@ the adapted macOS menu path remains uncompiled here.
 
 ### Replay and quieter-layout follow-up
 
-`Tests/ReplayRegression.cpp` links the actual Visualizer2 controller/reader objects
+`Tests/ReplayRegression.cpp` links the actual Visualizer controller/reader objects
 into a headless executable. It checks continuous rate changes, pause/resume at
 accelerated speeds, backward/paused seeks, live-to-paused clock alignment, listener
 hold state, EOF, and 2,400 incremental reader updates against a generated fixture.
@@ -313,7 +313,7 @@ passes its 2,400 incremental updates.
 ```powershell
 & "$v2/Tests/ReplayRegression.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe' -TestSource PanelRegression.cpp
 Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/panel-drain.uba" --helpers 50 --lanes 32 --tasks-per-lane 1
-& "$v2/Tests/Smoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer2.exe' -Trace "$outDir/panel-drain.uba" -Config "$v2/Tests/panel.toml" -Output "$outDir/panel-drain.png" -Replay -ObservePanel
+& "$v2/Tests/Smoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/panel-drain.uba" -Config "$v2/Tests/panel.toml" -Output "$outDir/panel-drain.png" -Replay -ObservePanel
 ```
 
 The native drain captures show dense bars, expanding labelled rows, completion,
@@ -839,7 +839,7 @@ to avoid blocking the UI thread when it joins the listener.
 `TraceTabsRegression` exercises real private-channel producers, late events,
 producer exit, single/multiple trace controls, inactive pinning, unpin/release,
 live/file replay, failed attachment and narrow overflow. `--preview` provides
-four short-lived writers on `Visualizer2TabsPreview` for `Smoke.ps1 -Listen` checks.
+four short-lived writers on `VisualizerTabsPreview` for `Smoke.ps1 -Listen` checks.
 Windows dark/light screenshots were checked; native Mac testing remains pending.
 
 ### Compact menus and embedded diagnostic links
