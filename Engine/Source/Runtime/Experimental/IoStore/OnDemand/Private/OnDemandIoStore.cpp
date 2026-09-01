@@ -1679,23 +1679,6 @@ TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetMountedContainers(EOnDeman
 	return Out;
 }
 
-void FOnDemandIoStore::FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted)
-{
-	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	if (!Installer.IsValid())
-	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::FlushLastAccess called before Installer was initialized; ignoring.");
-		if (OnCompleted)
-		{
-			FOnDemandFlushLastAccessResult Result;
-			Result.Error = OnDemand::InstallCacheNotInitializedError();
-			OnCompleted(MoveTemp(Result));
-		}
-		return;
-	}
-	Installer->EnqueueFlushLastAccessRequest(MoveTemp(Args), MoveTemp(OnCompleted));
-}
-
 FIoStatus FOnDemandIoStore::GetContainersForInstall(
 	FStringView MountId, 
 	TSet<FSharedOnDemandContainer>& OutContainersForInstallation) const

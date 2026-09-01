@@ -129,9 +129,6 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 3,  ChunkHashError,
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 4,  InstallCacheFlushError,
 	"Failed to flush pending data to install cache.");
 
-UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 5,  InstallCacheFlushLastAccessError,
-	"Failed to flush last access timestamp(s) to journal.");
-
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 6,  InstallCachePurgeError,
 	"Failed to purge unreferenced cache block(s) from the install cache. {State}",
 	(UE::IoStore::OnDemand::FInstallCacheErrorState, State));

@@ -516,27 +516,6 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 			OutConfig.MaxBlockSize = MaxBlockSize;
 		}
 
-		const double LastAccessGranularitySeconds = [ConfigPrefix, CommandLine]
-		{
-			const FString Param = FString::Printf(TEXT("-Iad.%s.LastAccessGranularitySeconds="), ConfigPrefix);
-			const FString ConfigKey = FString::Printf(TEXT("%s.LastAccessGranularitySeconds"), ConfigPrefix);
-
-			if (double ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
-			{
-				return ParamValue;
-			}
-			else if (GConfig->GetDouble(TEXT("OnDemandInstall"), *ConfigKey, ParamValue, GEngineIni))
-			{
-				return ParamValue;
-			}
-			return double(-1.0);
-		}();
-
-		if (LastAccessGranularitySeconds >= 0)
-		{
-			OutConfig.LastAccessGranularitySeconds = LastAccessGranularitySeconds;
-		}
-
 		const uint32 EagerDefragBlockCount = [ConfigPrefix, CommandLine]() -> uint32
 		{
 			const FString Param = FString::Printf(TEXT("-Iad.%s.EagerDefragBlockCount="), ConfigPrefix);

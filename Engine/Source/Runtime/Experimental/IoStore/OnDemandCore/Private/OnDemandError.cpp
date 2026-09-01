@@ -9,7 +9,6 @@ UE_DEFINE_ERROR(UE::IoStore::OnDemand, HttpError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, ChunkMissingError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, ChunkHashError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheFlushError);
-UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheFlushLastAccessError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCachePurgeError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheVerificationError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, CasError);

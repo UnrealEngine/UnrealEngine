@@ -65,8 +65,6 @@ public:
 	virtual bool								IsEagerDefragRequired(FInstallCacheHandle& Handle) = 0;
 	virtual FResult								ConditionallyFlushInstall(FInstallCacheHandle& Handle) = 0;
 	virtual FResult								Verify() = 0;
-	virtual FResult								FlushLastAccess(const TStaticArray<bool, EOnDemandInstallCasType::Count>& bFlushCasLastAccess) = 0;
-	virtual void								UpdateLastAccess(TConstArrayView<FCasAddr> CasAddrs, TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) = 0;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 };
 
@@ -77,7 +75,6 @@ struct FOnDemandInstallCasConfig
 	uint64	DiskQuota = 1ull << 30;
 	uint64	MinBlockSize = 32 << 19;
 	uint64	MaxBlockSize = 32 << 20;
-	double	LastAccessGranularitySeconds = 60 * 60;
 	uint32	EagerDefragBlockCount = 0;
 	// Seconds per count for individual iochunk timestamps. Counters are stored as int16, so
 	// smaller values will lead to a smaller addressable timespan. Set to 0 to disable

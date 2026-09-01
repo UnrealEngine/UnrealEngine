@@ -3,7 +3,6 @@
 #include "OnDemandContentInstaller.h"
 
 #include "Algo/Accumulate.h"
-#include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Async/SharedLock.h"
 #include "Async/SharedMutex.h"
@@ -743,16 +742,6 @@ void FOnDemandContentInstaller::EnqueueVerifyRequest(FOnDemandVerifyCacheComplet
 	TryExecuteNextRequest();
 }
 
-void FOnDemandContentInstaller::EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted)
-{
-	{
-		TUniqueLock Lock(Mutex);
-		RequestQueue.HeapPush(RequestAllocator.Construct(MoveTemp(Args), MoveTemp(OnCompleted)), RequestSortPredicate);
-	}
-
-	TryExecuteNextRequest();
-}
-
 void FOnDemandContentInstaller::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)
 {
 	UE_ONDEMAND_UNTRACK_CONTENT(ContentHandle);
@@ -766,22 +755,11 @@ void FOnDemandContentInstaller::ReleaseContent(FOnDemandInternalContentHandle& C
 		TEXT("OnDemandIoStore::CompleteReleaseContentRequest"),
 		[this, ResolvedChunks = MoveTemp(ContentHandle.ResolvedChunkEntries)]() mutable
 		{
-			int32 Total = 0;
 			for (FOnDemandChunkInfoList& Entries : *ResolvedChunks)
 			{
 				Entries.ReleaseRefs();
-				Total += Entries.Num();
 			}
 			TRACE_COUNTER_SUBTRACT(OnDemandContentHandleBytes, ResolvedChunks->GetAllocatedSize());
-
-			if (Total > 0)
-			{
-				EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessArgs
-				{
-					.ResolvedChunks			= MoveTemp(ResolvedChunks),
-					.bForceLastAccessDirty	= false
-				}, nullptr);
-			}
 		});
 }
 
@@ -1024,11 +1002,6 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 		void operator()(FRequest::FVerify&)
 		{
 			Installer.ExecuteVerifyRequest(Request);
-		}
-
-		void operator()(FRequest::FFlushLastAccess&)
-		{
-			Installer.ExecuteFlushLastAccessRequest(Request);
 		}
 
 		FOnDemandContentInstaller&	Installer;
@@ -1523,52 +1496,6 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 	}
 
 	CompleteVerifyRequest(Request); 
-}
-
-void FOnDemandContentInstaller::ExecuteFlushLastAccessRequest(FRequest& Request)
-{
-	check(Request.IsFlushLastAccess());
-	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ExecuteFlushLastAccessRequest);
-
-	FRequest::FFlushLastAccess& FlushLastAccessReqest = Request.AsFlushLastAccess();
-
-	UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Executing flush last access request");
-
-	if (Request.IsCancelled())
-	{
-		CompleteFlushLastAccessRequest(Request);
-		return;
-	}
-
-	TArray<FOnDemandChunkHash> TouchedChunks;
-	if (FlushLastAccessReqest.Args.ResolvedChunks.IsValid())
-	{
-		for (const FOnDemandChunkInfoList& Indices : *FlushLastAccessReqest.Args.ResolvedChunks)
-		{
-			Indices.ForEachChunkEntry([&TouchedChunks](const FIoChunkId& ChunkId, const FOnDemandChunkEntry& Entry)
-			{
-				TouchedChunks.Add(Entry.Hash);
-			});
-		}
-		FlushLastAccessReqest.Args.ResolvedChunks.Reset();
-	}
-
-	TStaticArray<bool, EOnDemandInstallCasType::Count> bLastAccessDirty(EInPlace::InPlace, false);
-	IoStore.InstallCache->UpdateLastAccess(TouchedChunks, bLastAccessDirty);
-	for (bool& bCasLastAccessDirty : bLastAccessDirty)
-	{
-		bCasLastAccessDirty = bCasLastAccessDirty || FlushLastAccessReqest.Args.bForceLastAccessDirty;
-	}
-	
-	if (Algo::AnyOf(bLastAccessDirty))
-	{
-		UE_LOGF(LogIoStoreOnDemand, Log, "Flushing last access to journal");
-		Request.Result = IoStore.InstallCache->FlushLastAccess(bLastAccessDirty);
-	}
-
-	CompleteFlushLastAccessRequest(Request);
 }
 
 void FOnDemandContentInstaller::ProcessDownloadedChunk(
@@ -2188,41 +2115,6 @@ void FOnDemandContentInstaller::CompleteVerifyRequest(FRequest& Request)
 	}
 
 	OnCompleted(MoveTemp(VerifyResult));
-}
-
-void FOnDemandContentInstaller::CompleteFlushLastAccessRequest(FRequest& Request)
-{
-	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
-
-	static constexpr const ANSICHAR FmtStr[] = "Flush last access request completed, Result='%ls', Duration=%d ms";
-	if (Request.Result.HasError())
-	{
-		UE_LOGF(LogIoStoreOnDemand, Error, FmtStr, *Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
-	}
-	else
-	{
-		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, FmtStr, *Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
-	}
-
-	FOnDemandFlushLastAccessResult FlushResult;
-	FlushResult.DurationInSeconds	= DurationInSeconds;
-	FlushResult.Error				= Request.ConsumeError();
-
-	FOnDemandFlushLastAccessCompleted OnCompleted = MoveTemp(Request.AsFlushLastAccess().OnCompleted);
-	{
-		TUniqueLock Lock(Mutex);
-		RunningRequests.RemoveSingleSwap(&Request);
-	}
-	DestroyRequest(Request);
-
-	TryExecuteNextRequest();
-
-	if (!OnCompleted)
-	{
-		return;
-	}
-
-	OnCompleted(MoveTemp(FlushResult));
 }
 
 EOnDemandInstallPressure FOnDemandContentInstaller::GetInstallPressure() const

@@ -2879,7 +2879,6 @@ void FOnDemandInstallCacheStats::OnDefrag(
 
 void FOnDemandInstallCacheStats::OnBlockDeleted(
 	EOnDemandInstallCasType CasType, 
-	int64 LastAccessTicks, 
 	int64 LastModificationTicks, 
 	const FChunkAgeBucketTracker& RemovedChunkCreationTicks,
 	uint64 TotalEvictedChunkSize,
@@ -2897,19 +2896,10 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(
 	}
 
 	const FDateTime Now = FDateTime::UtcNow();
-	const FDateTime BlockAccess(LastAccessTicks);
 	const FDateTime BlockModification(LastModificationTicks);
 
 	// Theoretically all of the following checks shouldn't be necessary, as they should be 
 	// impossible. Emperical data is not fun :(
-	FTimespan BlockAccessAge = FTimespan::MaxValue();
-	if (ensure(BlockAccess.GetTicks() >= 0) &&
-		ensure(Now.GetTicks() >= 0) &&
-		ensure(Now >= BlockAccess))
-	{
-		BlockAccessAge = Now - BlockAccess;
-	}
-
 	FTimespan BlockModAge = FTimespan::MaxValue();
 	if (ensure(BlockModification.GetTicks() >= 0) &&
 		ensure(Now.GetTicks() >= 0) &&
@@ -2920,9 +2910,8 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(
 
 	FOnDemandImmediateAnalytic Event{ TEXT("IadCacheBlockDeleted") };
 
-	Event.AnalyticsArray.Reserve(4 + UE_ARRAY_COUNT(RemovedChunkCreationTicks.Buckets));
+	Event.AnalyticsArray.Reserve(3 + UE_ARRAY_COUNT(RemovedChunkCreationTicks.Buckets));
 	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray,
-		TEXT("BlockAgeMinutes"), BlockAccessAge.GetTotalMinutes(),
 		TEXT("BlockModAgeMinutes"), BlockModAge.GetTotalMinutes(),
 		TEXT("FromDefrag"), bFromDefrag,
 		TEXT("CasType"), LexToString(CasType)

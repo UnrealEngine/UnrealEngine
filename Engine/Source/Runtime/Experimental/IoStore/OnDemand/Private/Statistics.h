@@ -307,7 +307,6 @@ public:
 		uint64 BlocksToDefragTotalSize) IAS_STATISTICS_IMPL()
 	static void OnBlockDeleted(
 		EOnDemandInstallCasType CasType, 
-		int64 LastAccessTicks, 
 		int64 LastModificationTicks,
 		const FChunkAgeBucketTracker& RemovedChunkCreationTicks,
 		uint64 TotalEvictedChunkSize,

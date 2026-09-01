@@ -661,28 +661,6 @@ SIZE_T FOnDemandResolvedChunkEntries::GetAllocatedSize() const
 using FSharedOnDemandResolvedChunkEntries = TSharedPtr<FOnDemandResolvedChunkEntries, ESPMode::ThreadSafe>;
 
 ///////////////////////////////////////////////////////////////////////////////
-/** Flush last access args. */
-struct FOnDemandFlushLastAccessArgs
-{
-	FSharedOnDemandResolvedChunkEntries ResolvedChunks;
-	bool bForceLastAccessDirty = true;
-};
-
-/** Result from flushing cache last access times. */
-struct FOnDemandFlushLastAccessResult
-{
-	/** Returns True if the request succeeded. */
-	bool IsOk() const { return Error.IsSet() == false; }
-	/** Duration in seconds. */
-	double DurationInSeconds = 0.0;
-	/** Error information about the request. */ 
-	TOptional<UE::UnifiedError::FError> Error;
-};
-
-/** Flush last access completion callback. */
-using FOnDemandFlushLastAccessCompleted = TUniqueFunction<void(FOnDemandFlushLastAccessResult)>;
-
-///////////////////////////////////////////////////////////////////////////////
 class FOnDemandIoStore
 	: public TSharedFromThis<FOnDemandIoStore, ESPMode::ThreadSafe>
 	, public IOnDemandIoStore
@@ -744,7 +722,6 @@ public:
 
 	IOnDemandDevelopmentExtension*		TryGetDevelopmentExtension() { return DevExt; }
 	TArray<FSharedOnDemandContainer>	GetMountedContainers(EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::None) const;
-	void								FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted);
 
 private:
 	friend class FOnDemandContentInstaller;
