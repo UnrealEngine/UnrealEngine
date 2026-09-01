@@ -127,6 +127,7 @@ void FSequencerCommands::RegisterCommands()
 
 	UI_COMMAND( ToggleShowMarkedFrames, "Marks and Mark Ranges", "Show marks and mark ranges.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND( ToggleMarkAtPlayPosition, "Toggle Mark", "Sets or clears a mark at the current play position. Also clears a mark range starting at the play position.", EUserInterfaceActionType::Button, FInputChord(EKeys::M), FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::M) );
+	UI_COMMAND( ToggleMarkAtPlayPositionWithoutDialog, "Toggle Mark without Dialog", "Sets or clears a mark at the current play position without opening the mark edit dialog. Also clears a mark range starting at the play position.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::M) );
 	UI_COMMAND( ToggleMarkRangeAtPlayPosition, "Toggle Mark Range", "Sets or clears a mark range at the current play position.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::R) );
 	UI_COMMAND( AddMarkedFrameFromSelection, "Add Mark or Mark Range from Selection", "Create a mark range that spans the selected keys, sections, marks, mark ranges, and tracks, or a mark when the selection is a single frame.", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( SetViewRangeFromMarkRange, "Set View Range from Mark Range", "Frame the Sequencer view range to the selected mark range's start and end frames.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::F) );

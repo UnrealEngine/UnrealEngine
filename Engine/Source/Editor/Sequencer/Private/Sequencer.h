@@ -393,7 +393,7 @@ protected:
 
 	/** Mark and mark range commands. Toggles at the play position, creation from the selection bounds,
 	 * and applying the selected mark range to the view and selection ranges. */
-	void ToggleMarkAtPlayPosition();
+	void ToggleMarkAtPlayPosition(const bool bInOpenEditDialog);
 	void ToggleMarkRangeAtPlayPosition();
 	bool CanAddMarkedFrameFromSelection() const;
 	void AddMarkedFrameFromSelection();
@@ -419,7 +419,13 @@ protected:
 	 */
 	void AddMarkedFrameRange(const FFrameNumber InStartFrame, const FFrameNumber InEndFrame);
 
-	void AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText);
+	/**
+	 * @param InMarkedFrame The marked frame to add
+	 * @param InTransactionText The transaction text for the add
+	 * @param bInOpenEditDialog Whether an interactive session hands the new mark to the edit dialog
+	 *        rather than committing it straight away
+	 */
+	void AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText, const bool bInOpenEditDialog = true);
 
 	void DeleteMarkedFramesByType(const EMarkedFrameType InMarkedFrameType);
 
