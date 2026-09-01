@@ -237,7 +237,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionFromSelection(
 
 
 bool FBaseDynamicMeshSelector::RayHitTest(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionHitQueryConfig QueryConfig,
 	FInputRayHit& HitResultOut )
 {
@@ -250,11 +250,11 @@ bool FBaseDynamicMeshSelector::RayHitTest(
 	if (!QueryConfig.bHitBackFaces)
 	{
 		SpatialQueryOptions.TriangleFilterF = [&](int32 Tid) {
-			return GetColliderMesh()->GetTriNormal(Tid).Dot(RayInfo.WorldRay.Direction) < 0;
+			return GetColliderMesh()->GetTriNormal(Tid).Dot(RayInfo.DeviceRay.WorldRay.Direction) < 0;
 		};
 	}
 	FTransformSRT3d WorldTransform = GetWorldTransformFunc();
-	FRay3d LocalRay = WorldTransform.InverseTransformRay(RayInfo.WorldRay);
+	FRay3d LocalRay = WorldTransform.InverseTransformRay(RayInfo.DeviceRay.WorldRay);
 	double RayHitT; int32 HitTriangleID; FVector3d HitBaryCoords;
 	if (GetColliderMesh()->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords, SpatialQueryOptions))
 	{
@@ -262,11 +262,11 @@ bool FBaseDynamicMeshSelector::RayHitTest(
 		HitResultOut.HitIdentifier = HitTriangleID;
 		HitResultOut.HitOwner = TargetMesh.Get();
 		FVector3d WorldPosition = WorldTransform.TransformPosition(LocalRay.PointAt(RayHitT));
-		HitResultOut.HitDepth = RayInfo.WorldRay.GetParameter(WorldPosition);
+		HitResultOut.HitDepth = RayInfo.DeviceRay.WorldRay.GetParameter(WorldPosition);
 	}
 	else if ( QueryConfig.TopologyType == EGeometryTopologyType::Polygroup && QueryConfig.ElementType == EGeometryElementType::Edge )
 	{
-		auto EdgeHitToleranceTest = [RayInfo, WorldTransform](int32 ID, const FVector3d& A, const FVector3d& B)
+		auto EdgeHitToleranceTest = [&RayInfo, WorldTransform](int32 ID, const FVector3d& A, const FVector3d& B)
 		{
 			return ToolSceneQueriesUtil::PointSnapQuery(RayInfo.CameraState,
 				WorldTransform.TransformPosition(A), WorldTransform.TransformPosition(B));
@@ -279,7 +279,7 @@ bool FBaseDynamicMeshSelector::RayHitTest(
 			HitResultOut.HitIdentifier = Segment.ID;
 			HitResultOut.HitOwner = TargetMesh.Get();
 			FVector3d WorldPosition = WorldTransform.TransformPosition(LocalRay.PointAt(SegmentInfo.RayParam));
-			HitResultOut.HitDepth = RayInfo.WorldRay.GetParameter(WorldPosition);
+			HitResultOut.HitDepth = RayInfo.DeviceRay.WorldRay.GetParameter(WorldPosition);
 		}
 	}
 	return HitResultOut.bHit;
@@ -287,7 +287,7 @@ bool FBaseDynamicMeshSelector::RayHitTest(
 
 
 void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& SelectionEditor,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut)
@@ -307,7 +307,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast(
 	}
 	else
 	{
-		FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.WorldRay);
+		FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.DeviceRay.WorldRay);
 		UE::Geometry::UpdateGroupSelectionViaRaycast(
 			GetColliderMesh(), GetGroupTopology(), &SelectionEditor,
 			LocalRay, UpdateConfig, ResultOut);
@@ -315,12 +315,12 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast(
 }
 
 void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_MeshTopology(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& SelectionEditor,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut)
 {
-	FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.WorldRay);
+	FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.DeviceRay.WorldRay);
 	UE::Geometry::UpdateTriangleSelectionViaRaycast(
 		GetColliderMesh(), &SelectionEditor,
 		LocalRay, UpdateConfig, ResultOut);
@@ -371,15 +371,15 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_MeshTopology(
 
 
 void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& SelectionEditor,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut)
 {
 	FTransformSRT3d WorldTransform = GetWorldTransformFunc();
-	FRay3d LocalRay = WorldTransform.InverseTransformRay(RayInfo.WorldRay);
+	FRay3d LocalRay = WorldTransform.InverseTransformRay(RayInfo.DeviceRay.WorldRay);
 
-	auto EdgeHitToleranceTest = [RayInfo, WorldTransform](int32 ID, const FVector3d& A, const FVector3d& B)
+	auto EdgeHitToleranceTest = [&RayInfo, WorldTransform](int32 ID, const FVector3d& A, const FVector3d& B)
 	{
 		return ToolSceneQueriesUtil::PointSnapQuery(RayInfo.CameraState,
 			WorldTransform.TransformPosition(A), WorldTransform.TransformPosition(B));
@@ -446,7 +446,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(
 
 
 void FBaseDynamicMeshSelector::GetSelectionPreviewForRaycast(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& PreviewEditor)
 {
 	if (IsLockable() && IsLocked()) return;

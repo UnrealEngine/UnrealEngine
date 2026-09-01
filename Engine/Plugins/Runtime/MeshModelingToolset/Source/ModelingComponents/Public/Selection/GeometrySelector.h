@@ -346,11 +346,24 @@ public:
 	) = 0;
 
 
-	struct FWorldRayQueryInfo
+	struct FInputDeviceRayQueryInfo
 	{
-		FRay3d WorldRay;
+		FInputDeviceRay DeviceRay;
 		FViewCameraState CameraState;
+
+		UE_DEPRECATED(5.9, "Use DeviceRay.WorldRay instead.")
+		FRay3d WorldRay;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FInputDeviceRayQueryInfo() = default;
+		FInputDeviceRayQueryInfo(const FInputDeviceRayQueryInfo&) = default;
+		FInputDeviceRayQueryInfo(FInputDeviceRayQueryInfo&&) = default;
+		FInputDeviceRayQueryInfo& operator=(const FInputDeviceRayQueryInfo&) = default;
+		FInputDeviceRayQueryInfo& operator=(FInputDeviceRayQueryInfo&&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
+
+	using FWorldRayQueryInfo UE_DEPRECATED(5.9, "Renamed to FInputDeviceRayQueryInfo.") = FInputDeviceRayQueryInfo;
 
 	/**
 	 * Check for intersection between a world-space Ray with the Selector's target object and return a FInputRayHit result.
@@ -358,7 +371,7 @@ public:
 	 * @return true on hit, false on miss
 	 */
 	virtual bool RayHitTest(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		UE::Geometry::FGeometrySelectionHitQueryConfig QueryConfig,
 		FInputRayHit& HitResultOut
 	) = 0;
@@ -368,23 +381,23 @@ public:
 	 * Uses the provided SelectionEditor and UpdateConfig to do the update
 	 * Information about any changes actually made to the selection via the SelectionEditor are returned in ResultOut
 	 */
-	virtual void UpdateSelectionViaRaycast(	
-		const FWorldRayQueryInfo& RayInfo,
+	virtual void UpdateSelectionViaRaycast(
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
-		FGeometrySelectionUpdateResult& ResultOut 
+		FGeometrySelectionUpdateResult& ResultOut
 	) = 0;
 
 	/**
 	 * Query the Selector for a potential selection based on world-space Ray. The intention of this query
 	 * is that it be used for "selection preview", eg like hover-highlighting. The PreviewEditor will
-	 * always be updated in 'Add' mode, and currently no result information will be returned. 
+	 * always be updated in 'Add' mode, and currently no result information will be returned.
 	 */
 	virtual void GetSelectionPreviewForRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor
 	) = 0;
-	
+
 	/**
 	 * Query the Selector for a potential selection based on world-space Ray. The intention of this query
 	 * is that it be used for "selection preview", eg like hover-highlighting. The PreviewEditor will
@@ -396,9 +409,9 @@ public:
 	 */
 	UE_EXPERIMENTAL(5.7, "GetConditionalSelectionPreviewForRaycast is experimental while the API is under active development.")
 	virtual void GetConditionalSelectionPreviewForRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor,
-		const FGeometrySelection* CurrentSelection 
+		const FGeometrySelection* CurrentSelection
 	) { GetSelectionPreviewForRaycast(RayInfo, PreviewEditor); }
 
 

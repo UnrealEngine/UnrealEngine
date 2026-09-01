@@ -85,7 +85,7 @@ void USkeletalMeshModelingToolsGeometryDoubleClickSelection::OnClickUp(const FIn
 		UE::Geometry::FGeometrySelectionUpdateConfig ReplaceConfig;
 		ReplaceConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Replace;
 		UE::Geometry::FGeometrySelectionUpdateResult Result;
-		SelectionManager->UpdateSelectionViaRaycast(InClickPos.WorldRay, ReplaceConfig, Result);
+		SelectionManager->UpdateSelectionViaRaycast(InClickPos, ReplaceConfig, Result);
 
 		UModifyGeometrySelectionCommand_ExpandToConnected* ExpandCommand =
 			NewObject<UModifyGeometrySelectionCommand_ExpandToConnected>(SelectionManager.Get());
@@ -122,7 +122,7 @@ void USkeletalMeshModelingToolsGeometryDoubleClickSelection::OnClickUp(const FIn
 	}
 
 	UE::Geometry::FGeometrySelectionUpdateResult Result;
-	SelectionManager->UpdateSelectionViaRaycast(InClickPos.WorldRay, UpdateConfig, Result);
+	SelectionManager->UpdateSelectionViaRaycast(InClickPos, UpdateConfig, Result);
 
 	UModifyGeometrySelectionCommand_ExpandToConnected* ExpandCommand =
 		NewObject<UModifyGeometrySelectionCommand_ExpandToConnected>(SelectionManager.Get());

@@ -192,8 +192,20 @@ public:
 	 * @param HitResultOut hit information is returned here
 	 * @return true on hit
 	 */
+	UE_DEPRECATED(5.9, "Use the RayHitTest overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual bool RayHitTest(
 		const FRay3d& WorldRay,
+		FInputRayHit& HitResultOut
+	);
+
+	/**
+	 * Test if an input device ray "hits" the current active target set, which can be used to (eg)
+	 * determine if a higher-level user interaction for selection should "Capture" the click
+	 * @param HitResultOut hit information is returned here
+	 * @return true on hit
+	 */
+	UE_API virtual bool RayHitTest(
+		const FInputDeviceRay& DeviceRay,
 		FInputRayHit& HitResultOut
 	);
 
@@ -241,8 +253,21 @@ public:
 	 * RayHitTest() has returned true.
 	 * @param ResultOut information on any element selection modifications is returned here
 	 */
+	UE_DEPRECATED(5.9, "Use the UpdateSelectionViaRaycast overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual void UpdateSelectionViaRaycast(
 		const FRay3d& WorldRay,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
+	/**
+	 * Use the given input device ray to update the active element selection based on UpdateConfig.
+	 * The intention is that this function is called by higher-level user interaction code after
+	 * RayHitTest() has returned true.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_API virtual void UpdateSelectionViaRaycast(
+		const FInputDeviceRay& DeviceRay,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut
 	);
@@ -284,12 +309,22 @@ public:
 
 	/**
 	 * Update the tracked selection change via a single Raycast, using the active UpdateConfig mode passed to BeginTrackedSelectionChange
-	 * @param ResultOut information on any element selection modifications is returned here* 
+	 * @param ResultOut information on any element selection modifications is returned here*
 	 */
+	UE_DEPRECATED(5.9, "Use the AccumulateSelectionUpdate_Raycast overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual void AccumulateSelectionUpdate_Raycast(
 		const FRay3d& WorldRay,
 		FGeometrySelectionUpdateResult& ResultOut
-	);	
+	);
+
+	/**
+	 * Update the tracked selection change via a single input device Raycast, using the active UpdateConfig mode passed to BeginTrackedSelectionChange
+	 * @param ResultOut information on any element selection modifications is returned here*
+	 */
+	UE_API virtual void AccumulateSelectionUpdate_Raycast(
+		const FInputDeviceRay& DeviceRay,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
 
 	/**
 	 * Close an active tracked selection change. 
@@ -321,8 +356,21 @@ public:
 	//
 public:
 
+	/**
+	 * Update the active preview selection from a World-space ray, eg for hover-highlighting.
+	 * @return true if the preview selection is non-empty
+	 */
+	UE_DEPRECATED(5.9, "Use the UpdateSelectionPreviewViaRaycast overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual bool UpdateSelectionPreviewViaRaycast(
 		const FRay3d& WorldRay
+	);
+
+	/**
+	 * Update the active preview selection from an input device ray, eg for hover-highlighting.
+	 * @return true if the preview selection is non-empty
+	 */
+	UE_API virtual bool UpdateSelectionPreviewViaRaycast(
+		const FInputDeviceRay& DeviceRay
 	);
 
 	/**

@@ -64,7 +64,7 @@ void USkeletalMeshModelingToolsGeometryClickSelection::OnClickUp(const FInputDev
 		UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Remove;
 	}
 	UE::Geometry::FGeometrySelectionUpdateResult Result;
-	SelectionManager->UpdateSelectionViaRaycast(InClickPos.WorldRay, UpdateConfig, Result);	
+	SelectionManager->UpdateSelectionViaRaycast(InClickPos, UpdateConfig, Result);	
 }
 
 void USkeletalMeshModelingToolsGeometryClickSelection::BindSelectionManager(UGeometrySelectionManager* InSelectionManager)

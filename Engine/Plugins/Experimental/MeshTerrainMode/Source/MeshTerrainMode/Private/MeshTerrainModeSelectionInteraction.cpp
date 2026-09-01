@@ -165,7 +165,7 @@ void UMeshTerrainModeSelectionInteraction::ComputeSceneHits(const FInputDeviceRa
 	bool& bHitInactiveObjectFirst, FInputRayHit& InactiveObjectHit)
 {
 	ActiveObjectHit = FInputRayHit();
-	bHitActiveObjects = SelectionManager->RayHitTest(ClickPos.WorldRay, ActiveObjectHit);
+	bHitActiveObjects = SelectionManager->RayHitTest(ClickPos, ActiveObjectHit);
 
 	// We want to filter out hits against nearer objects. This is...tricky.
 	// TODO: we probably should not actually do this here. Modeling Mode probably needs to 
@@ -276,7 +276,7 @@ void UMeshTerrainModeSelectionInteraction::OnClicked(const FInputDeviceRay& Clic
 
 	FGeometrySelectionUpdateResult Result;
 	SelectionManager->UpdateSelectionViaRaycast(
-		ClickPos.WorldRay,
+		ClickPos,
 		UpdateConfig,
 		Result);
 }
@@ -321,12 +321,12 @@ FInputRayHit UMeshTerrainModeSelectionInteraction::BeginHoverSequenceHitTest(con
 
 void UMeshTerrainModeSelectionInteraction::OnBeginHover(const FInputDeviceRay& DevicePos)
 {
-	SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos.WorldRay);
+	SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos);
 }
 
 bool UMeshTerrainModeSelectionInteraction::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
-	return SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos.WorldRay);
+	return SelectionManager->UpdateSelectionPreviewViaRaycast(DevicePos);
 }
 
 void UMeshTerrainModeSelectionInteraction::OnEndHover()
@@ -496,7 +496,7 @@ void UMeshTerrainModePathSelectionInteraction::OnClickPress(const FInputDeviceRa
 	if (SelectionManager->BeginTrackedSelectionChange(UpdateConfig, bInitialClear))
 	{
 		FGeometrySelectionUpdateResult Result;
-		SelectionManager->AccumulateSelectionUpdate_Raycast(PressPos.WorldRay, Result);
+		SelectionManager->AccumulateSelectionUpdate_Raycast(PressPos, Result);
 	}
 }
 
@@ -506,7 +506,7 @@ void UMeshTerrainModePathSelectionInteraction::OnClickDrag(const FInputDeviceRay
 	if (SelectionManager->IsInTrackedSelectionChange())
 	{
 		FGeometrySelectionUpdateResult Result;
-		SelectionManager->AccumulateSelectionUpdate_Raycast(DragPos.WorldRay, Result);		
+		SelectionManager->AccumulateSelectionUpdate_Raycast(DragPos, Result);		
 	}
 }
 
