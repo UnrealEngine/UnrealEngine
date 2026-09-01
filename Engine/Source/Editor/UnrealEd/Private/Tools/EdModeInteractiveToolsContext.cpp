@@ -187,10 +187,6 @@ public:
 					return true;
 				});
 		}
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		StateOut.TypedElementSelectionSet = EditorModeManager->GetEditorSelectionSet();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	virtual void GetCurrentViewState(FViewCameraState& StateOut) const override

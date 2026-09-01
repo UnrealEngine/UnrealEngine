@@ -65,9 +65,6 @@ struct FToolBuilderState
 	/** Currently selected Objects that are neither Actors nor ActorComponents,(e.g. Scene Graph entities). May be empty. */
 	TArray<UObject*> SelectedNonActorObjects;
 
-	UE_DEPRECATED(5.1, "This has moved to a context object. See IAssetEditorContextInterface")
-	TWeakObjectPtr<UTypedElementSelectionSet> TypedElementSelectionSet;
-
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FToolBuilderState() = default;
 	FToolBuilderState(FToolBuilderState&&) = default;
@@ -397,9 +394,6 @@ struct FSelectedObjectsChangeList
 	/** List of Componets */
 	TArray<UActorComponent*> Components;
 };
-
-UE_DEPRECATED(5.4, "Use FSelectedObjectsChangeList instead")
-typedef FSelectedObjectsChangeList FSelectedOjectsChangeList;
 
 
 /**
