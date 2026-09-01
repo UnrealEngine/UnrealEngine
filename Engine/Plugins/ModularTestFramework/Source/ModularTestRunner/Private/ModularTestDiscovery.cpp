@@ -163,7 +163,9 @@ static bool IsAutomationDispatchBusy()
 		return true;
 	}
 
-	if (FModularTestRunner::IsDiscovering() || FModularTestRunner::IsRunning())
+	// Python discovery only ever runs from inside its own GActiveDiscovery scope, so IsDiscovering()
+	// would read true against itself here rather than against a genuinely separate dispatch.
+	if (FModularTestRunner::IsRunning())
 	{
 		return true;
 	}
