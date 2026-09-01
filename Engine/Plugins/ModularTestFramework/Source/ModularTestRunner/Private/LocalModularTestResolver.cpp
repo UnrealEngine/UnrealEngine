@@ -12,6 +12,7 @@
 #include "ModularTestConfigRegistry.h"
 #include "ModularTestLog.h"
 #include "ModularTestResolverHandles.h"
+#include "ModularTestRunner.h"
 
 #if WITH_MODULAR_TEST_RUNNER
 
@@ -80,25 +81,6 @@ static FString ResolvePluginName(const FModularTestUnresolvedPluginRef& VersePat
 	return VersePathOrPluginName.ToString();
 }
 
-static bool LooksLikeTestCompanionPlugin(const IPlugin& Plugin)
-{
-	if (!Plugin.GetDescriptor().bExplicitlyLoaded)
-	{
-		return false;
-	}
-
-	for (const FPluginReferenceDescriptor& DepRef : Plugin.GetDescriptor().Plugins)
-	{
-		if (DepRef.bEnabled && DepRef.Name == TEXT("ModularTestFramework"))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-
 // Scoped to this batch's own targets only, never the whole registry, so it can't reintroduce a cross-plugin owner guess.
 static TMap<FModularTestUnresolvedPluginRef, FString> BuildBatchOwnerByCompanion(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, const TMap<UE::Core::FVersePath, FString>& VersePathToNameMap, FModularTestConfigRegistry& Registry)
 {
@@ -136,7 +118,7 @@ static TOptional<FModularTestResolvedConfigResult> TryOwnConfigAndSelfHit(
 	const FModularTestConfig* OwnConfig = Registry.FindByParentPlugin(ResolvedName);
 
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(ResolvedName);
-	const bool bLooksLikeCompanion = Plugin.IsValid() && LooksLikeTestCompanionPlugin(*Plugin);
+	const bool bLooksLikeCompanion = Plugin.IsValid() && FModularTestRunner::IsTestCompanionPlugin(*Plugin);
 
 	if (!OwnConfig && !bLooksLikeCompanion)
 	{

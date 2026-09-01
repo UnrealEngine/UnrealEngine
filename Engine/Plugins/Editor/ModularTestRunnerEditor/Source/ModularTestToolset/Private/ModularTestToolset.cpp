@@ -157,25 +157,6 @@ namespace
 		return Result;
 	}
 
-	// Re-derived here because the equivalent check elsewhere has internal linkage and isn't reachable from this module.
-	bool IsTestCompanionPlugin(const IPlugin& Plugin)
-	{
-		if (!Plugin.GetDescriptor().bExplicitlyLoaded)
-		{
-			return false;
-		}
-
-		for (const FPluginReferenceDescriptor& DepRef : Plugin.GetDescriptor().Plugins)
-		{
-			if (DepRef.bEnabled && DepRef.Name == TEXT("ModularTestFramework"))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
 	FString BuildDisplayNameOverrideSnippet(const FString& DisplayName)
 	{
 		if (DisplayName.IsEmpty())
@@ -228,7 +209,7 @@ namespace
 		}
 
 		const TSharedPtr<IPlugin> CompanionPlugin = IPluginManager::Get().FindPlugin(TestCompanionPluginName);
-		if (!CompanionPlugin.IsValid() || !IsTestCompanionPlugin(*CompanionPlugin))
+		if (!CompanionPlugin.IsValid() || !FModularTestRunner::IsTestCompanionPlugin(*CompanionPlugin))
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a test companion plugin."), *TestCompanionPluginName));
 			return false;

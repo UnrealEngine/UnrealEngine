@@ -12,6 +12,7 @@
 #include "ModularTestLiveStatus.h"
 
 class IModularTestDiscoveryProvider;
+class IPlugin;
 struct FModularTestBucket;
 
 /** Carries the outer Test (for tag/gate checks) and the registered FullPath (for the name substring filter). */
@@ -220,6 +221,9 @@ struct FModularTestRunner
 	MODULARTESTRUNNER_API static void ListLoadedTests();
 
 	MODULARTESTRUNNER_API static bool DoesEntryAllowSuite(const FModularTestConfigEntry& Entry, FStringView SuiteClassName);
+
+	/** True if Plugin is explicitly-loaded and depends on ModularTestFramework - the shape of a plugin that can host tests directly. */
+	MODULARTESTRUNNER_API static bool IsTestCompanionPlugin(const IPlugin& Plugin);
 
 	MODULARTESTRUNNER_API static FString ComposeTagFilterForTest(const FString& GlobalTagFilter, const FString& EntryTagFilter);
 
