@@ -24,9 +24,12 @@ public class ModularTestRunnerUITests : ModuleRules
 			"ModularTestResolver",
 			"ModularTestRunner",
 			"ModularTestRunnerUI",
+			"ModularTestToolset",
+			"ToolsetRegistry",
 		});
 
 		// White-box: these tests construct the runner window through its private header.
 		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("ModularTestRunnerUI"), "Private"));
+		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("ModularTestToolset"), "Private"));
 	}
 }

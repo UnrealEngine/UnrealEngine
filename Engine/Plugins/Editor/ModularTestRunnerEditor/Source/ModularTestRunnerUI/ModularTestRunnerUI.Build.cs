@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class ModularTestRunnerUI : ModuleRules
@@ -30,7 +31,12 @@ public class ModularTestRunnerUI : ModuleRules
 			"ToolMenus",
 			"ToolWidgets",
 			"ApplicationCore",
-			"AIAssistantEditor"
+			"AIAssistantEditor",
+			"ToolsetRegistry",
+			"ModularTestToolset"
 		]);
+
+		// ModularTestToolset.h is a Private header of its own module.
+		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("ModularTestToolset"), "Private"));
 	}
 }

@@ -37,8 +37,9 @@ public:
 	 * @param TestCompanionPluginName Companion plugin name.
 	 * @return Layout fields populated only when bFound is true.
 	 */
+	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
 	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
-	static FModularTestFrameworkPluginLayout GetPluginLayout(const FString& TestCompanionPluginName);
+	static MODULARTESTTOOLSET_API FModularTestFrameworkPluginLayout GetPluginLayout(const FString& TestCompanionPluginName);
 
 	/**
 	 * Call this to refresh the test list, especially when adding new tests.
@@ -52,8 +53,9 @@ public:
 	 *
 	 * @return The UClass for UModularTestSuite and its overridable methods.
 	 */
+	// Exported: ModularTestAIContext (ModularTestRunnerUI module) calls this directly, bypassing MinimalAPI.
 	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
-	static FModularTestFrameworkClassApi GetModularTestSuiteApi();
+	static MODULARTESTTOOLSET_API FModularTestFrameworkClassApi GetModularTestSuiteApi();
 
 	/**
 	 * Return UModularTest's UClass and the list of UFunctions subclasses are meant to override.
@@ -79,4 +81,49 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
 	static FModularTestFrameworkClassApi GetE2ETestApi();
+
+	/**
+	 * Resolve any loaded UModularTest/UModularTestSuite-derived class by name and return its
+	 * reflected API - Engine, Fortnite, or any other project, with no compile-time dependency
+	 * on the caller's module.
+	 *
+	 * @param ClassPathOrName Full path (/Script/Module.ClassName) or short name, with or without
+	 *                        the U/A type prefix.
+	 * @return The resolved class's API. Class is null (with a raised script error) if not found,
+	 *         ambiguous, or not a UModularTest/UModularTestSuite subclass.
+	 */
+	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
+	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
+	static MODULARTESTTOOLSET_API FModularTestFrameworkClassApi GetTestClassApi(const FString& ClassPathOrName);
+
+	/**
+	 * Scaffold a new Python UModularTest subclass targeting an existing suite. Writes a stub
+	 * file only - the caller fills in the test body afterward via normal file edits.
+	 *
+	 * @param TestCompanionPluginName Companion plugin the new test's file is written into.
+	 * @param SuiteClassPathOrName Existing suite class (see GetTestClassApi) the new test targets.
+	 * @param NewTestClassName New test's class name. Must be a valid identifier and must not
+	 *                          already resolve to any loaded class.
+	 * @param DisplayName Optional. Empty means no override is generated (the framework already
+	 *                     defaults GetDisplayName() to the class name).
+	 * @return The created file's absolute path, or empty on any failure (see RaiseScriptError).
+	 */
+	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "ModularTestFramework")
+	static MODULARTESTTOOLSET_API FString CreateTest(const FString& TestCompanionPluginName, const FString& SuiteClassPathOrName, const FString& NewTestClassName, const FString& DisplayName);
+
+	/**
+	 * Scaffold a new Python UModularTestSuite subclass in an existing test-companion plugin. Writes
+	 * a stub file only - no test is created alongside it.
+	 *
+	 * @param TestCompanionPluginName Companion plugin the new suite's file is written into.
+	 * @param NewSuiteClassName New suite's class name. Must be a valid identifier and must not
+	 *                           already resolve to any loaded class.
+	 * @param DisplayName Optional. Empty means no override is generated (the framework already
+	 *                     defaults GetDisplayName() to the class name).
+	 * @return The created file's absolute path, or empty on any failure (see RaiseScriptError).
+	 */
+	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "ModularTestFramework")
+	static MODULARTESTTOOLSET_API FString CreateTestSuite(const FString& TestCompanionPluginName, const FString& NewSuiteClassName, const FString& DisplayName);
 };

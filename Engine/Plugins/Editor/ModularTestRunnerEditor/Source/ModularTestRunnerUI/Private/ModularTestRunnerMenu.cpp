@@ -5,12 +5,19 @@
 #if WITH_MODULAR_TEST_RUNNER
 
 #include "AIAssistantInstance.h"
+#include "Containers/Ticker.h"
+#include "Dom/JsonValue.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
+#include "ModularTestAIContext.h"
+#include "ModularTestLog.h"
 #include "SourceCodeNavigation.h"
 #include "TestItems.h"
+#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
+#include "UObject/StrongObjectPtr.h"
 
 #define LOCTEXT_NAMESPACE "ModularTestRunnerWindow"
 
@@ -119,6 +126,108 @@ namespace ModularTestRunnerMenu
 				FCanExecuteAction::CreateStatic(&CanNavigateToClass, Item)));
 	}
 
+	// Shared between CreateConversation and SendTextMessage so a retried stage keeps the same deadline.
+	struct FAskAIAssistantRequest
+	{
+		FText VisiblePrompt;
+		FString HiddenContext;
+		double DeadlineSeconds = 0.0;
+	};
+
+	constexpr double AskAIAssistantTimeoutSeconds = 30.0;
+	constexpr float AskAIAssistantRetryIntervalSeconds = 0.5f;
+
+	// SendTextMessage's implicit new-conversation path mis-routes later tool call responses to
+	// whatever conversation was already open, so this uses Create-then-Send instead and retries
+	// CreateConversation's transient "not loaded" failure rather than falling back to it (UE-387857
+	// tracks a separate, narrower readiness race this doesn't close).
+	//
+	// FWebApplication::WebApplicationNotLoadedMessage is private to the AIAssistant module, so this
+	// matches its stable text rather than the real constant.
+	const FString WebApplicationNotLoadedErrorPhrase(TEXT("not loaded"));
+
+	void SendAIAssistantMessage(const TSharedRef<FAskAIAssistantRequest>& Request, const FString& ConversationId)
+	{
+		UToolCallAsyncResultString* Result = UAIAssistantInstance::SendTextMessage(
+			ConversationId, Request->VisiblePrompt.ToString(), Request->HiddenContext);
+		if (!Result)
+		{
+			UE_LOGF(LogModularTest, Warning, "Ask AI Assistant: SendTextMessage returned null (assistant panel unavailable).");
+			return;
+		}
+
+		TStrongObjectPtr<UToolCallAsyncResultString> StrongResult(Result);
+		TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Handler = UToolCallAsyncResultFutureHandler::Create(Result);
+
+		Handler->GetValueAsJson().Next(
+			[StrongResult, Handler](const UE::ToolsetRegistry::FJsonValueOrError& Value)
+			{
+				if (Value.HasError())
+				{
+					UE_LOGF(LogModularTest, Warning, "Ask AI Assistant: SendTextMessage failed: %ls", *Value.GetError());
+				}
+			});
+	}
+
+	void CreateAIAssistantConversation(const TSharedRef<FAskAIAssistantRequest>& Request)
+	{
+		UToolCallAsyncResultString* Result = UAIAssistantInstance::CreateConversation(FString(), FString());
+		if (!Result)
+		{
+			UE_LOGF(LogModularTest, Warning, "Ask AI Assistant: CreateConversation returned null (assistant panel unavailable).");
+			return;
+		}
+
+		TStrongObjectPtr<UToolCallAsyncResultString> StrongResult(Result);
+		TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Handler = UToolCallAsyncResultFutureHandler::Create(Result);
+
+		Handler->GetValueAsJson().Next(
+			[Request, StrongResult, Handler](const UE::ToolsetRegistry::FJsonValueOrError& Value)
+			{
+				if (Value.HasError())
+				{
+					if (!Value.GetError().Contains(WebApplicationNotLoadedErrorPhrase))
+					{
+						UE_LOGF(LogModularTest, Warning, "Ask AI Assistant: CreateConversation failed: %ls", *Value.GetError());
+						return;
+					}
+
+					if (FPlatformTime::Seconds() >= Request->DeadlineSeconds)
+					{
+						UE_LOGF(LogModularTest, Warning, "Ask AI Assistant: timed out waiting for the assistant panel to become ready.");
+						return;
+					}
+
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+						[Request](float) -> bool
+						{
+							CreateAIAssistantConversation(Request);
+							return false;
+						}), AskAIAssistantRetryIntervalSeconds);
+					return;
+				}
+
+				FString ConversationId;
+				if (!Value.GetValue().IsValid() || !Value.GetValue()->TryGetString(ConversationId) || ConversationId.IsEmpty())
+				{
+					UE_LOGF(LogModularTest, Warning, "Ask AI Assistant: CreateConversation succeeded but returned an empty conversation id.");
+					return;
+				}
+
+				SendAIAssistantMessage(Request, ConversationId);
+			});
+	}
+
+	void SendAskAIAssistantMessage(const FText& VisiblePrompt, const FString& HiddenContext)
+	{
+		TSharedRef<FAskAIAssistantRequest> Request = MakeShared<FAskAIAssistantRequest>();
+		Request->VisiblePrompt = VisiblePrompt;
+		Request->HiddenContext = HiddenContext;
+		Request->DeadlineSeconds = FPlatformTime::Seconds() + AskAIAssistantTimeoutSeconds;
+
+		CreateAIAssistantConversation(Request);
+	}
+
 	void AddAskAIAssistantEntry(FMenuBuilder& MenuBuilder, const TSharedRef<FPluginItem>& Plugin)
 	{
 		MenuBuilder.AddMenuEntry(
@@ -127,12 +236,10 @@ namespace ModularTestRunnerMenu
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([Plugin]()
 			{
-				const FText Prompt = FText::Format(LOCTEXT("AskAIPluginPrompt", "Add a new suite to {0}"), 
+				const FText Prompt = FText::Format(LOCTEXT("AskAIPluginPrompt", "Add a new suite to {0}"),
 					{ FText::FromString(Plugin->GetDisplayName()) });
-				const FString HiddenContext = FString::Format(
-					TEXT("This request targets the Modular Test Framework (MTF). Ask the user the name of the new suite. Add the suite to plugin '{0}'."),
-					 { Plugin->GetDisplayName() });
-				UAIAssistantInstance::Get()->SendTextMessage(FString(), Prompt.ToString(), HiddenContext);
+				const FString HiddenContext = ModularTestAIContext::BuildContextForNewSuite(*Plugin);
+				SendAskAIAssistantMessage(Prompt, HiddenContext);
 			})));
 	}
 
@@ -144,12 +251,10 @@ namespace ModularTestRunnerMenu
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([Suite]()
 			{
-				const FText Prompt = FText::Format(LOCTEXT("AskAISuitePrompt", "Add a new test to {0} in plugin {1}"), 
+				const FText Prompt = FText::Format(LOCTEXT("AskAISuitePrompt", "Add a new test to {0} in plugin {1}"),
 					{ FText::FromString(Suite->GetDisplayName()), FText::FromString(Suite->GetPluginName()) });
-				const FString HiddenContext = FString::Format(
-					TEXT("This request targets the Modular Test Framework (MTF). Ask the user which type of test: Blueprint, Python or C++ (not supported by EDA). Add the new test to suite '{0}' in plugin '{1}'."),
-					 { Suite->GetDisplayName(), Suite->GetPluginName() });
-				UAIAssistantInstance::Get()->SendTextMessage(FString(), Prompt.ToString(), HiddenContext);
+				const FString HiddenContext = ModularTestAIContext::BuildContextForNewTest(*Suite);
+				SendAskAIAssistantMessage(Prompt, HiddenContext);
 			})));
 	}
 
