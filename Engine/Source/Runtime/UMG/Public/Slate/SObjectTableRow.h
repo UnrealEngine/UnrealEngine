@@ -7,6 +7,7 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/DragDropOperation.h"
 #include "Types/ReflectionMetadata.h"
+#include "Widgets/Views/ITableRow.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Text/STextBlock.h"
@@ -268,6 +269,19 @@ public:
 		return OwnerTable ? OwnerTable->Private_IsLastChild(IndexInList) : true;
 	}
 
+	virtual ETableRowPaintOnTopState GetPaintOnTopState() const override
+	{
+		if (bPaintOnTopWhenHovered && IsHovered())
+		{
+			return ETableRowPaintOnTopState::Hovered;
+		}
+		if (bPaintOnTopWhenSelected && bIsAppearingSelected)
+		{
+			return ETableRowPaintOnTopState::Selected;
+		}
+		return ETableRowPaintOnTopState::None;
+	}
+
 	//~ ITableRow interface
 
 	//~ SWidget interface
@@ -276,18 +290,22 @@ public:
 		return true;
 	}
 
+	// Overrides that skip this base implementation must still call HandlePaintOnTopHoverChange.
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
 		SObjectWidget::OnMouseEnter(MyGeometry, MouseEvent);
+		HandlePaintOnTopHoverChange();
 		if (WidgetObject && OnHovered.IsBound())
 		{
 			OnHovered.ExecuteIfBound(*WidgetObject);
 		}
 	}
 
+	// Overrides that skip this base implementation must still call HandlePaintOnTopHoverChange.
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override
 	{
 		SObjectWidget::OnMouseLeave(MouseEvent);
+		HandlePaintOnTopHoverChange();
 		if (WidgetObject && OnUnhovered.IsBound())
 		{
 			OnUnhovered.ExecuteIfBound(*WidgetObject);
@@ -746,6 +764,28 @@ public:
 		return bAllowDragDrop;
 	}
 
+	/** Sets whether this row paints above its sibling rows while its item is selected. */
+	void SetPaintOnTopWhenSelected(bool bInPaintOnTopWhenSelected)
+	{
+		if (bPaintOnTopWhenSelected != bInPaintOnTopWhenSelected)
+		{
+			bPaintOnTopWhenSelected = bInPaintOnTopWhenSelected;
+			EnsurePaintOnTopMetaData();
+			InvalidatePaintOnTopOrder();
+		}
+	}
+
+	/** Sets whether this row paints above its sibling rows while hovered. A raised hovered row paints above raised selected rows. */
+	void SetPaintOnTopWhenHovered(bool bInPaintOnTopWhenHovered)
+	{
+		if (bPaintOnTopWhenHovered != bInPaintOnTopWhenHovered)
+		{
+			bPaintOnTopWhenHovered = bInPaintOnTopWhenHovered;
+			EnsurePaintOnTopMetaData();
+			InvalidatePaintOnTopOrder();
+		}
+	}
+
 protected:
 	virtual void InitializeObjectRow()
 	{
@@ -785,7 +825,16 @@ protected:
 			if (bIsAppearingSelected != OwnerTable->Private_IsItemSelected(*MyItemPtr))
 			{
 				bIsAppearingSelected = !bIsAppearingSelected;
+				if (bPaintOnTopWhenSelected)
+				{
+					InvalidatePaintOnTopOrder();
+				}
 				OnItemSelectionChanged(bIsAppearingSelected);
+			}
+			else if (bPaintOnTopWhenSelected && bIsAppearingSelected)
+			{
+				// A raised row can leave and re-enter the panel without a selection flip; keep the panel armed while raised.
+				ArmOwnerPaintOnTop();
 			}
 		}
 	}
@@ -831,6 +880,16 @@ protected:
 	TWeakObjectPtr<UListViewBase> OwnerListView;
 	TWeakPtr<ITypedTableView<ItemType>> OwnerTablePtr;
 
+protected:
+	/** Arms the owning panel when this row can paint on top while hovered. Subclasses overriding OnMouseEnter/OnMouseLeave without calling the base must call this themselves. */
+	void HandlePaintOnTopHoverChange()
+	{
+		if (bPaintOnTopWhenHovered)
+		{
+			InvalidatePaintOnTopOrder();
+		}
+	}
+
 private:
 	void InitObjectRowInternal(UUserWidget& ListEntryWidget, ItemType ListItemObject) {}
 	
@@ -854,6 +913,43 @@ private:
 
 	/** Are we currently dragging/dropping over this item? */
 	TOptional<EItemDropZone> ItemDropZone;
+
+	/** When true, the row paints and hit tests above its sibling rows while its item is selected. */
+	bool bPaintOnTopWhenSelected = false;
+
+	/** When true, the row paints and hit tests above its sibling rows while hovered. Hover outranks selected. */
+	bool bPaintOnTopWhenHovered = false;
+
+	/** Arms the owning panel to evaluate row paint order on its next paint, without forcing one. */
+	void ArmOwnerPaintOnTop()
+	{
+		if (TSharedPtr<SWidget> PanelWidget = GetParentWidget())
+		{
+			if (TSharedPtr<FTableRowOwnerPaintOnTopMetaData> PanelPaintOnTop = PanelWidget->GetMetaData<FTableRowOwnerPaintOnTopMetaData>())
+			{
+				PanelPaintOnTop->bMayHaveRowsPaintingOnTop = true;
+			}
+		}
+	}
+
+	/** The owning panel decides row paint order, so it must be armed and repainted for a paint-on-top change to take effect. */
+	void InvalidatePaintOnTopOrder()
+	{
+		ArmOwnerPaintOnTop();
+		if (TSharedPtr<SWidget> PanelWidget = GetParentWidget())
+		{
+			PanelWidget->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
+
+	/** Lets the owning panel find this row's ITableRow at paint time. */
+	void EnsurePaintOnTopMetaData()
+	{
+		if (!GetMetaData<FTableRowPaintOnTopMetaData>())
+		{
+			AddMetadata(MakeShared<FTableRowPaintOnTopMetaData>(static_cast<const ITableRow&>(*this)));
+		}
+	}
 };
 
 template <>

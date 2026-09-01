@@ -12,6 +12,7 @@
 #include "Widgets/Views/STableViewBase.h"
 
 class FArrangedChildren;
+class FTableRowOwnerPaintOnTopMetaData;
 
 template <>
 struct TWidgetTypeTraits<class SListPanel>
@@ -81,6 +82,7 @@ public:
 public:
 
 	// SWidget interface
+	SLATE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 	SLATE_API virtual void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
 	SLATE_API virtual FVector2D ComputeDesiredSize(float) const override;
 	SLATE_API virtual FChildren* GetAllChildren() override;
@@ -184,4 +186,7 @@ private:
 
 	/** When > 0, lines wrap after exactly this many items rather than after as many items as fit. Only relevant for tile views. */
 	TSlateAttribute<int32> FixedNumItemsPerLineAttribute;
+
+	/** Shared with rows through this panel's metadata; while disarmed, OnPaint skips all paint-on-top handling. */
+	TSharedRef<FTableRowOwnerPaintOnTopMetaData> PaintOnTopMetaData;
 };

@@ -69,9 +69,9 @@ public:
 		}
 	}
 
-	// We rely on the button to handle all of these things for us
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { SObjectWidget::OnMouseEnter(MyGeometry, MouseEvent); }
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override { SObjectWidget::OnMouseLeave(MouseEvent); }
+	// We rely on the button to handle all of these things for us, but paint-on-top arming must survive the bypass.
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { SObjectWidget::OnMouseEnter(MyGeometry, MouseEvent); this->HandlePaintOnTopHoverChange(); }
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override { SObjectWidget::OnMouseLeave(MouseEvent); this->HandlePaintOnTopHoverChange(); }
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { return SObjectWidget::OnMouseButtonDown(MyGeometry, MouseEvent); }
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { return SObjectWidget::OnMouseButtonUp(MyGeometry, MouseEvent); }
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override { return FReply::Handled(); }

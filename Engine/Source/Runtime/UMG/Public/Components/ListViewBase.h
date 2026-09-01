@@ -774,6 +774,14 @@ protected:
 			});
 		check(ListEntryWidget);
 
+		// Applied on every generation, not just Slate construction, so recycled pooled rows pick up the current values.
+		if (TSharedPtr<SWidget> EntryRow = ListEntryWidget->GetCachedWidget())
+		{
+			TSharedPtr<ObjectTableRowT> ObjectTableRow = StaticCastSharedPtr<ObjectTableRowT>(EntryRow);
+			ObjectTableRow->SetPaintOnTopWhenSelected(bPaintSelectedEntriesOnTop);
+			ObjectTableRow->SetPaintOnTopWhenHovered(bPaintHoveredEntriesOnTop);
+		}
+
 		FinishGeneratingEntry(*ListEntryWidget);
 
 		return *ListEntryWidget;
@@ -811,7 +819,7 @@ protected:
 			else if (ListItems.Num() > NumDesignerPreviewEntries)
 			{
 				const int32 NumExtras = ListItems.Num() - NumDesignerPreviewEntries;
-				ListItems.RemoveAtSwap(ListItems.Num() - (NumExtras + 1), NumExtras);
+				ListItems.RemoveAtSwap(ListItems.Num() - NumExtras, NumExtras);
 				bRefresh = true;
 			}
 		}
@@ -835,6 +843,14 @@ protected:
 	/** The type of widget to create for each entry displayed in the list. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListEntries, meta = (DesignerRebuild, AllowPrivateAccess = true, MustImplement = "/Script/UMG.UserListEntry"))
 	TSubclassOf<UUserWidget> EntryWidgetClass;
+
+	/** When true, selected entries paint and hit test above their unselected neighbors, so they can overlap them. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListEntries)
+	bool bPaintSelectedEntriesOnTop = false;
+
+	/** When true, the hovered entry paints and hit tests above its neighbors, including entries raised while selected. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListEntries)
+	bool bPaintHoveredEntriesOnTop = false;
 
 	/** The multiplier to apply when wheel scrolling */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Scrolling)

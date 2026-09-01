@@ -2,6 +2,8 @@
  
 #include "Widgets/Views/SListPanel.h"
 #include "Layout/ArrangedChildren.h"
+#include "Types/PaintArgs.h"
+#include "Widgets/Views/ITableRow.h"
 
 
 // Used to subtract a tiny amount from the available dimension to avoid floating point precision problems when arranging children
@@ -27,6 +29,7 @@ SListPanel::SListPanel()
 	, ItemHeightAttribute(*this, 0.0f)
 	, NumDesiredItemsAttribute(*this, 0)
 	, FixedNumItemsPerLineAttribute(*this, 0)
+	, PaintOnTopMetaData(MakeShared<FTableRowOwnerPaintOnTopMetaData>())
 {
 }
 
@@ -41,6 +44,7 @@ void SListPanel::Construct( const FArguments& InArgs )
 	FixedNumItemsPerLineAttribute.Assign(*this, InArgs._FixedNumItemsPerLine);
 	Orientation = InArgs._ListOrientation;
 	Children.AddSlots(MoveTemp(const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots)));
+	AddMetadata(PaintOnTopMetaData);
 }
 
 SListPanel::FSlot::FSlotArguments SListPanel::Slot()
@@ -51,6 +55,76 @@ SListPanel::FSlot::FSlotArguments SListPanel::Slot()
 SListPanel::FScopedWidgetSlotArguments SListPanel::AddSlot(int32 InsertAtIndex)
 {
 	return FScopedWidgetSlotArguments{ MakeUnique<FSlot>(), Children, InsertAtIndex };
+}
+
+int32 SListPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
+{
+	// Rows arm this whenever their paint-on-top state may change, so lists that never raise a row skip the scan below.
+	if (!PaintOnTopMetaData->bMayHaveRowsPaintingOnTop)
+	{
+		return SPanel::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	}
+
+	FArrangedChildren ArrangedChildren(EVisibility::Visible);
+	ArrangeChildren(AllottedGeometry, ArrangedChildren);
+
+	const FPaintArgs NewArgs = Args.WithNewParent(this);
+	const bool bShouldBeEnabled = ShouldBeEnabled(bParentEnabled);
+
+	// Paint the normal rows in a single pass, collecting the few raised rows to paint afterwards as tiers.
+	TArray<int32, TInlineAllocator<4>> SelectedChildIndices;
+	TArray<int32, TInlineAllocator<4>> HoveredChildIndices;
+	int32 MaxLayerId = LayerId;
+	for (int32 ChildIndex = 0; ChildIndex < ArrangedChildren.Num(); ++ChildIndex)
+	{
+		const FArrangedWidget& CurWidget = ArrangedChildren[ChildIndex];
+		ETableRowPaintOnTopState PaintState = ETableRowPaintOnTopState::None;
+		if (TSharedPtr<FTableRowPaintOnTopMetaData> PaintOnTop = CurWidget.Widget->GetMetaData<FTableRowPaintOnTopMetaData>())
+		{
+			PaintState = PaintOnTop->Row->GetPaintOnTopState();
+		}
+
+		if (PaintState == ETableRowPaintOnTopState::Selected)
+		{
+			SelectedChildIndices.Add(ChildIndex);
+		}
+		else if (PaintState == ETableRowPaintOnTopState::Hovered)
+		{
+			HoveredChildIndices.Add(ChildIndex);
+		}
+		else if (!IsChildWidgetCulled(MyCullingRect, CurWidget))
+		{
+			const int32 CurWidgetsMaxLayerId = CurWidget.Widget->Paint(NewArgs, CurWidget.Geometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bShouldBeEnabled);
+			MaxLayerId = FMath::Max(MaxLayerId, CurWidgetsMaxLayerId);
+		}
+	}
+
+	if (SelectedChildIndices.IsEmpty() && HoveredChildIndices.IsEmpty())
+	{
+		// Nothing is raised anymore; disarm so subsequent paints take the fast path until a row re-arms it.
+		PaintOnTopMetaData->bMayHaveRowsPaintingOnTop = false;
+		return MaxLayerId;
+	}
+
+	auto PaintChildrenAtIndices = [this, &ArrangedChildren, &NewArgs, &MyCullingRect, &OutDrawElements, &InWidgetStyle, bShouldBeEnabled](const TArray<int32, TInlineAllocator<4>>& ChildIndices, int32 ChildLayerId, int32 MaxLayerId)
+	{
+		for (int32 ChildIndex : ChildIndices)
+		{
+			const FArrangedWidget& CurWidget = ArrangedChildren[ChildIndex];
+			if (!IsChildWidgetCulled(MyCullingRect, CurWidget))
+			{
+				const int32 CurWidgetsMaxLayerId = CurWidget.Widget->Paint(NewArgs, CurWidget.Geometry, MyCullingRect, OutDrawElements, ChildLayerId, InWidgetStyle, bShouldBeEnabled);
+				MaxLayerId = FMath::Max(MaxLayerId, CurWidgetsMaxLayerId);
+			}
+		}
+		return MaxLayerId;
+	};
+
+	// Each tier starts just above the measured max layer of the tiers below, so a raised row's whole widget tree
+	// paints (and hit tests) above the whole trees of the rows beneath it, and the hovered row beats selected rows.
+	MaxLayerId = PaintChildrenAtIndices(SelectedChildIndices, MaxLayerId + 1, MaxLayerId);
+	MaxLayerId = PaintChildrenAtIndices(HoveredChildIndices, MaxLayerId + 1, MaxLayerId);
+	return MaxLayerId;
 }
 
 void SListPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const

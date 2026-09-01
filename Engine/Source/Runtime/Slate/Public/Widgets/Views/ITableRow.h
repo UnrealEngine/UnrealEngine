@@ -6,7 +6,16 @@
 #include "Framework/Views/ITypedTableView.h"
 #include "Math/Vector2D.h"
 #include "Templates/SharedPointer.h"
+#include "Types/ISlateMetaData.h"
 #include "Widgets/SWidget.h"
+
+/** Paint-on-top tier a table row occupies. The owning panel paints each tier above the measured max layer of the tiers below. */
+enum class ETableRowPaintOnTopState : uint8
+{
+	None,
+	Selected,
+	Hovered
+};
 
 /**
  * Interface for table views to talk to their rows.
@@ -74,7 +83,34 @@ public:
 	/** @return the UUserWidget that backs this row, or nullptr if the row is not a UMG object row. */
 	virtual class UUserWidget* GetUserWidget() const { return nullptr; }
 
+	/** @return the paint-on-top tier this row occupies right now. Anything above None paints over normal sibling rows. */
+	virtual ETableRowPaintOnTopState GetPaintOnTopState() const { return ETableRowPaintOnTopState::None; }
+
 protected:
 	/** Called to query the selection mode for the row */
 	virtual ESelectionMode::Type GetSelectionMode() const = 0;
+};
+
+/** Attached to a row widget so the owning panel can query its ITableRow at paint time. Lives on the row itself, so Row cannot outlive it. */
+class FTableRowPaintOnTopMetaData : public ISlateMetaData
+{
+public:
+	SLATE_METADATA_TYPE(FTableRowPaintOnTopMetaData, ISlateMetaData)
+
+	explicit FTableRowPaintOnTopMetaData(const ITableRow& InRow)
+		: Row(&InRow)
+	{
+	}
+
+	const ITableRow* Row;
+};
+
+/** Attached to a row's owning panel so rows can arm its paint-on-top handling without knowing the panel's type. */
+class FTableRowOwnerPaintOnTopMetaData : public ISlateMetaData
+{
+public:
+	SLATE_METADATA_TYPE(FTableRowOwnerPaintOnTopMetaData, ISlateMetaData)
+
+	/** Armed by rows whenever their paint-on-top state may change; cleared by the panel when a paint finds no raised rows. */
+	bool bMayHaveRowsPaintingOnTop = false;
 };
