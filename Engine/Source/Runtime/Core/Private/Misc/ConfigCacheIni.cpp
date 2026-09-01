@@ -52,6 +52,9 @@
 // if set to 0, SafeUnload will free less memory, but Get* will be faster
 #define UE_THREAD_SAFETY_USE_WRITE_LOCKS 1
 
+// If enabled, we'll fetch CustomConfigString from a text file (if it exists)
+#define ALLOW_CUSTOM_CONFIG_NAME_FROM_FILE WITH_EDITOR
+
 // when set to 1, non-binary-config init (InitKnown/LoadRemaining) will run in parallel
 #ifndef UE_CONFIG_ALLOW_ASYNC_LOADING
 #define UE_CONFIG_ALLOW_ASYNC_LOADING WITH_EDITOR
@@ -7170,6 +7173,20 @@ const FString& FConfigCacheIni::GetCustomConfigString()
 			bCustomConfigOverrideApplied = true;
 			CustomConfigString = CustomName;
 			UE_LOGF(LogConfig, Log, "Overriding CustomConfig from %ls to %ls using a custom cmd line param", TEXT(CUSTOM_CONFIG), *CustomConfigString);
+		}
+#endif
+
+#if ALLOW_CUSTOM_CONFIG_NAME_FROM_FILE
+		FString FileContents;
+		if (FFileHelper::LoadFileToString(FileContents, *(FPaths::ProjectSavedDir() / TEXT("Config/CustomConfig.txt"))))
+		{
+			FileContents.TrimStartAndEndInline();
+			if (!FileContents.IsEmpty())
+			{
+				bCustomConfigOverrideApplied = true;
+				CustomConfigString = MoveTemp(FileContents);
+				UE_LOGF(LogConfig, Log, "Overriding CustomConfig from '%ls' to '%ls' using text file", TEXT(CUSTOM_CONFIG), *CustomConfigString);
+			}
 		}
 #endif
 
