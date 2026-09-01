@@ -4748,6 +4748,11 @@ FSubstrateOperator* UMaterialExpressionSubstrateConvertMaterialAttributes::Subst
 			Operator.bBSDFWritesEmissive = bIsEmissiveConnected;
 			return &Operator;
 		}
+		else if (ShadingModels.HasShadingModel(MSM_Strata))
+		{
+			// We can get there with toon shading relying on MSM_Strata when a Select node can be either MA or a toon BSDF.
+			return AddDefaultWorstCase(ESubstrateBsdfFeature::None);
+		}
 
 		check(false);
 		static FSubstrateOperator DefaultOperatorOnError;
