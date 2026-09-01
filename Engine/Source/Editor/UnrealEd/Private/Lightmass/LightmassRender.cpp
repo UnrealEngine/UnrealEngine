@@ -284,6 +284,8 @@ public:
 
 				// Override with a special usage so we won't re-use the shader map used by the material for rendering
 				ResourceId.Usage = GetShaderMapUsage();
+				// TODO: MIR does not implement the FLightmassMaterialCompiler overrides this proxy relies on.
+				ResourceId.bUsingNewHLSLGenerator = false;
 				CacheShaders(ResourceId);
 			}
 		}

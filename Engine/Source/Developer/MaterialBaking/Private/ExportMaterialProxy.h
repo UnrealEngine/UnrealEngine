@@ -275,6 +275,8 @@ public:
 		};
 
 		Usage = ResourceId.Usage;
+		// TODO: MIR does not implement the FProxyMaterialCompiler overrides this proxy relies on.
+		ResourceId.bUsingNewHLSLGenerator = false;
 		ResourceId.BaseMaterialId = Material->StateId;
 
 		SetAllowPixelDepthOffset(bAllowPixelDepthOffset);
