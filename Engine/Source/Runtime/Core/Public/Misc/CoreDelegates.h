@@ -437,6 +437,9 @@ public:
 	/** Sent when a device screen orientation changes */
 	static CORE_API TMulticastDelegate<void(int32)> ApplicationReceivedScreenOrientationChangedNotificationDelegate;
 
+	/** Sent when the allowed device orientation changes */
+	static CORE_API TTSMulticastDelegate<void(EDeviceScreenOrientation)> OnAllowedDeviceOrientationChanged;
+
 	/** Checks to see if the stat is already enabled */
 	static CORE_API TMulticastDelegate<void(const TCHAR*, bool&, bool&)> StatCheckEnabled;
 

@@ -474,8 +474,8 @@ EDeviceScreenOrientation FIOSPlatformMisc::GetDeviceOrientation()
 
 void FIOSPlatformMisc::SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation)
 {
-	AllowedDeviceOrientation = NewAllowedDeviceOrientation;
-	
+	FGenericPlatformMisc::SetAllowedDeviceOrientation(NewAllowedDeviceOrientation);
+
 #if WITH_APPLICATION_CORE && !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 	AppDelegate.IOSView->SupportedInterfaceOrientations = GetUIInterfaceOrientationMask(NewAllowedDeviceOrientation);

@@ -324,6 +324,7 @@ TMulticastDelegate<void()> FCoreDelegates::PostRenderingThreadCreated;
 TMulticastDelegate<void()> FCoreDelegates::PreRenderingThreadDestroyed;
 
 TMulticastDelegate<void(int32)> FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate;
+TTSMulticastDelegate<void(EDeviceScreenOrientation)> FCoreDelegates::OnAllowedDeviceOrientationChanged;
 
 TTSMulticastDelegate<void()>& FCoreDelegates::TSConfigReadyForUse()
 {

@@ -1782,6 +1782,12 @@ public:
 	static CORE_API EDeviceScreenOrientation GetDeviceOrientation();
 
 	/**
+	 * Makes GetDeviceOrientation report a chosen orientation on platforms that have no orientation sensor, so a preview can
+	 * pretend the device was rotated. Deleted on Android and iOS, where the real sensor owns that value.
+	 */
+	static CORE_API void SetSimulatedDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation);
+
+	/**
 	 * Returns the allowed orientation of the device. This is NOT the same as GetDeviceOrientation, which only returns Portrait, LandscapeLeft, 
 	 * PortraitUpsideDown or LandscapeRight. The allowed orientation limits what orientation your device can have. So if you set the allowed orientation 
 	 * to LandscapeLeft, GetDeviceOrientation will only ever return LandscapeLeft. But if you set the allowed orientation to LandscapeSensor, you are actually 
@@ -2170,6 +2176,8 @@ protected:
 #endif	//#if !UE_BUILD_SHIPPING
 
 	static CORE_API EDeviceScreenOrientation AllowedDeviceOrientation;
+
+	static CORE_API EDeviceScreenOrientation SimulatedDeviceOrientation;
 
 	static CORE_API ENetworkConnectionStatus CurrentNetworkConnectionStatus;
 

@@ -3512,7 +3512,7 @@ int32 FAndroidMisc::GetCellularPreference()
 
 void FAndroidMisc::SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation)
 {
-	AllowedDeviceOrientation = NewAllowedDeviceOrientation;
+	FGenericPlatformMisc::SetAllowedDeviceOrientation(NewAllowedDeviceOrientation);
 
 #if USE_ANDROID_JNI && !USE_ANDROID_STANDALONE
 	AndroidThunkCpp_SetOrientation(GetAndroidScreenOrientation(NewAllowedDeviceOrientation));

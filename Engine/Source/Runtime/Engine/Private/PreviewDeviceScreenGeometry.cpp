@@ -77,7 +77,7 @@ bool ParsePreviewDeviceGeometryJson(const FString& JsonPath, FPreviewDeviceScree
 int32 ComputePreviewDeviceRotationSteps(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation)
 {
 	const int32 RecordedOrientation = Geometry.ResolutionY >= Geometry.ResolutionX ? 1 : 0;
-	return ((TargetOrientation - RecordedOrientation) % 4 + 4) % 4;
+	return NormalizePreviewDeviceOrientation(TargetOrientation - RecordedOrientation);
 }
 
 FPreviewDeviceScreenPlacement ComputePreviewDeviceScreenPlacement(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation, float ScreenAspect, FVector2f DeviceOverlayLocalSize)
@@ -125,7 +125,6 @@ FMargin ComputePreviewDeviceSafeZoneMargin(const FPreviewDeviceScreenGeometry& G
 	return SafeZone;
 }
 
-#if WITH_EDITOR
 FMargin ComputePreviewDeviceOverlayContentMargin(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation, float ScreenAspect, FVector2f DeviceOverlayLocalSize)
 {
 	if (!Geometry.IsSet() || DeviceOverlayLocalSize.X <= 0.0f || DeviceOverlayLocalSize.Y <= 0.0f)
@@ -157,6 +156,7 @@ FMargin ComputePreviewDeviceOverlayContentMargin(const FPreviewDeviceScreenGeome
 		(DeviceOverlayLocalSize.Y - (Placement.Origin.Y + Placement.Size.Y)) + ArcClearance * FMath::Max(BottomLeft, BottomRight) * Placement.ScaleY);
 }
 
+#if WITH_EDITOR
 bool ResolvePreviewDeviceScreenGeometry(const FString& JsonPath, IDeviceProfileSelectorModule& DPSelector, const FString& DeviceProfileName, bool bLandscape, FPreviewDeviceScreenGeometry& OutGeometry)
 {
 	if (!ParsePreviewDeviceGeometryJson(JsonPath, OutGeometry) || !OutGeometry.IsSet())

@@ -513,6 +513,8 @@ void FGenericPlatformMisc::SetNetworkConnectionStatus(ENetworkConnectionStatus N
 
 EDeviceScreenOrientation FGenericPlatformMisc::AllowedDeviceOrientation = EDeviceScreenOrientation::Unknown;
 
+EDeviceScreenOrientation FGenericPlatformMisc::SimulatedDeviceOrientation = EDeviceScreenOrientation::Unknown;
+
 ENetworkConnectionStatus FGenericPlatformMisc::CurrentNetworkConnectionStatus = ENetworkConnectionStatus::Connected;
 
 struct FGenericPlatformMisc::FStaticData
@@ -2145,7 +2147,17 @@ bool FGenericPlatformMisc::IsRunningOnBattery()
 
 EDeviceScreenOrientation FGenericPlatformMisc::GetDeviceOrientation()
 {
-	return EDeviceScreenOrientation::Unknown;
+	return SimulatedDeviceOrientation;
+}
+
+void FGenericPlatformMisc::SetSimulatedDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation)
+{
+	if (SimulatedDeviceOrientation == NewDeviceOrientation)
+	{
+		return;
+	}
+	SimulatedDeviceOrientation = NewDeviceOrientation;
+	FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate.Broadcast((int32)NewDeviceOrientation);
 }
 
 EDeviceScreenOrientation FGenericPlatformMisc::GetAllowedDeviceOrientation()
@@ -2155,7 +2167,12 @@ EDeviceScreenOrientation FGenericPlatformMisc::GetAllowedDeviceOrientation()
 
 void FGenericPlatformMisc::SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation)
 {
+	if (AllowedDeviceOrientation == NewAllowedDeviceOrientation)
+	{
+		return;
+	}
 	AllowedDeviceOrientation = NewAllowedDeviceOrientation;
+	FCoreDelegates::OnAllowedDeviceOrientationChanged.Broadcast(NewAllowedDeviceOrientation);
 }
 
 int32 FGenericPlatformMisc::GetDeviceVolume()

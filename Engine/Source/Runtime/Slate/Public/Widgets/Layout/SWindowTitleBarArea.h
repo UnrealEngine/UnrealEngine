@@ -76,6 +76,23 @@ public:
 	/** See the Content slot. */
 	SLATE_API void SetContent(const TSharedRef< SWidget >& InContent);
 
+	/** Fills the slot immediately left of the minimize button, so a host can add a button that shares the window buttons' row, height and visibility. */
+	SLATE_API void SetLeadingContent(const TSharedRef< SWidget >& InContent);
+
+	DECLARE_DELEGATE_RetVal(TSharedPtr<SWidget>, FOnMakeLeadingContent);
+
+	/** Asked for a leading button as each area is built; process-wide because areas are created by UMG and the game layer manager, not by their host. */
+	static void SetLeadingContentProvider(FOnMakeLeadingContent InProvider)
+	{
+		LeadingContentProvider = InProvider;
+	}
+
+	/** Insets the window buttons from the top right, for hosts that draw over the window's corners. */
+	static void SetWindowButtonsPadding(TAttribute<FMargin> InPadding)
+	{
+		WindowButtonsPadding = InPadding;
+	}
+
 	/** See HAlign argument */
 	SLATE_API void SetHAlign(EHorizontalAlignment HAlign);
 
@@ -130,6 +147,9 @@ private:
 	static SLATE_API FSimpleDelegate OnCloseButtonClicked;
 	static SLATE_API bool bIsCloseButtonActive;
 
+	static SLATE_API FOnMakeLeadingContent LeadingContentProvider;
+	static SLATE_API TAttribute<FMargin> WindowButtonsPadding;
+
 	static SLATE_API FButtonStyle MinimizeButtonStyle;
 	static SLATE_API FButtonStyle MaximizeButtonStyle;
 	static SLATE_API FButtonStyle RestoreButtonStyle;
@@ -152,4 +172,5 @@ private:
 	TSharedPtr<SButton> CloseButton;
 
 	TSharedPtr<SVerticalBox> WindowButtonsBox;
+	SHorizontalBox::FSlot* LeadingContentSlot = nullptr;
 };

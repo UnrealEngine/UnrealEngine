@@ -15,6 +15,8 @@
 
 FSimpleDelegate SWindowTitleBarArea::OnCloseButtonClicked;
 bool SWindowTitleBarArea::bIsCloseButtonActive = true;
+SWindowTitleBarArea::FOnMakeLeadingContent SWindowTitleBarArea::LeadingContentProvider;
+TAttribute<FMargin> SWindowTitleBarArea::WindowButtonsPadding;
 
 FButtonStyle SWindowTitleBarArea::MinimizeButtonStyle;
 FButtonStyle SWindowTitleBarArea::MaximizeButtonStyle;
@@ -124,6 +126,7 @@ void SWindowTitleBarArea::Construct( const FArguments& InArgs )
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Right)
+		.Padding(WindowButtonsPadding.IsSet() ? WindowButtonsPadding : TAttribute<FMargin>(FMargin(0.0f)))
 		[
 			SAssignNew(WindowButtonsBox, SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -139,10 +142,16 @@ void SWindowTitleBarArea::Construct( const FArguments& InArgs )
 					.Visibility(EVisibility::SelfHitTestInvisible)
 					.Padding(FMargin(0))
 					[
-						// Minimize
 						SNew(SHorizontalBox)
 						.Visibility(EVisibility::SelfHitTestInvisible)
 
+						// VAlign_Fill sizes a host-provided button to the three below.
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Fill)
+						.Expose(LeadingContentSlot)
+
+						// Minimize
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						[
@@ -170,6 +179,14 @@ void SWindowTitleBarArea::Construct( const FArguments& InArgs )
 
 	SetWindowButtonsVisibility(false);
 
+	if (LeadingContentProvider.IsBound())
+	{
+		if (const TSharedPtr<SWidget> LeadingContent = LeadingContentProvider.Execute())
+		{
+			SetLeadingContent(LeadingContent.ToSharedRef());
+		}
+	}
+
 	RequestToggleFullscreen = InArgs._RequestToggleFullscreen;
 }
 
@@ -179,6 +196,17 @@ void SWindowTitleBarArea::SetContent(const TSharedRef< SWidget >& InContent)
 	[
 		InContent
 	];
+}
+
+void SWindowTitleBarArea::SetLeadingContent(const TSharedRef< SWidget >& InContent)
+{
+	if (LeadingContentSlot != nullptr)
+	{
+		(*LeadingContentSlot)
+		[
+			InContent
+		];
+	}
 }
 
 void SWindowTitleBarArea::SetHAlign(EHorizontalAlignment HAlign)

@@ -64,6 +64,8 @@ struct FAndroidMisc : public FGenericPlatformMisc
 	static CORE_API void PlatformTearDown();
 	static CORE_API void PlatformHandleSplashScreen(bool ShowSplashScreen);
     static EDeviceScreenOrientation GetDeviceOrientation() { return DeviceOrientation; }
+	// The OS sensor owns the orientation here, so simulating one would report a value the device is not actually in.
+	static void SetSimulatedDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation) = delete;
 	static CORE_API void SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation);
 
 	// Change this to an Enum with Always allow, allow and deny

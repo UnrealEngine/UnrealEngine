@@ -61,6 +61,8 @@ struct FIOSPlatformMisc : public FApplePlatformMisc
 	static CORE_API float GetDeviceTemperatureLevel();
 	static CORE_API EDeviceThermalState GetDeviceThermalState();
 	static CORE_API EDeviceScreenOrientation GetDeviceOrientation();
+	// The OS sensor owns the orientation here, so simulating one would report a value the device is not actually in.
+	static void SetSimulatedDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation) = delete;
 	static CORE_API void SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation);
 	static CORE_API int32 GetDeviceVolume();
 	static CORE_API void SetBrightness(float Brightness);

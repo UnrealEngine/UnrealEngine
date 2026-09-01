@@ -45,9 +45,14 @@ private:
 	TAttribute<bool> DrawSafeZoneOutline;
 };
 
+#if PLATFORM_DESKTOP
+
 namespace UE::PreviewDeviceOverlay
 {
 	// Activates the device geometry overlay and/or safe zones on the game viewport, in any configuration.
 	// Shipping strips only the command-line bootstrap, so shipped games must opt in through this call.
-	ENGINE_API void Activate(const FPreviewDeviceScreenGeometry& Geometry, int32 Orientation, bool bShowGeometryOverlay, bool bApplySafeZones);
+	// Pass bAllowRuntimeRotation only when the caller owns the orientation; hosts that mirror an editor viewport must leave it false so the preview cannot drift from what the editor shows.
+	ENGINE_API void Activate(const FPreviewDeviceScreenGeometry& Geometry, int32 Orientation, bool bShowGeometryOverlay, bool bApplySafeZones, bool bAllowRuntimeRotation = false);
 }
+
+#endif // PLATFORM_DESKTOP

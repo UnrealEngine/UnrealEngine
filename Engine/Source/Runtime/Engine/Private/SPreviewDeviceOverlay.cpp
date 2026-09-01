@@ -2,7 +2,11 @@
 
 #include "SPreviewDeviceOverlay.h"
 
+#include "Async/Async.h"
+#include "GenericPlatform/GenericPlatformMisc.h"
+#include "GenericPlatform/GenericWindow.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -10,9 +14,19 @@
 #include "Layout/Margin.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateNoResource.h"
+#include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
+#include "Rendering/SlateRenderTransform.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/SlateTypes.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SWindowTitleBarArea.h"
+#include "Widgets/SWindow.h"
 #include "UnrealClient.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDevicePreviewOverlay, Log, All);
@@ -222,13 +236,59 @@ int32 SPreviewDeviceOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	return Layer;
 }
 
+#if PLATFORM_DESKTOP
+
 namespace
 {
+	class FPreviewDeviceRotateShortcut : public IInputProcessor
+	{
+	public:
+		explicit FPreviewDeviceRotateShortcut(TFunction<bool()> InOnRotate)
+			: OnRotate(MoveTemp(InOnRotate))
+		{
+		}
+
+		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+		{
+		}
+
+		virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+		{
+			if (InKeyEvent.IsRepeat() || InKeyEvent.GetKey() != EKeys::R || !InKeyEvent.IsControlDown() || !InKeyEvent.IsShiftDown() || InKeyEvent.IsAltDown())
+			{
+				return false;
+			}
+			// Report not handled when nothing rotated, so other Ctrl+Shift+R shortcuts still work.
+			bConsumedKeyDown = OnRotate();
+			return bConsumedKeyDown;
+		}
+
+		virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+		{
+			// Hide the release as well when we took the press, or the game sees a release with no press.
+			if (!bConsumedKeyDown || InKeyEvent.GetKey() != EKeys::R)
+			{
+				return false;
+			}
+			bConsumedKeyDown = false;
+			return true;
+		}
+
+		virtual const TCHAR* GetDebugName() const override
+		{
+			return TEXT("PreviewDeviceRotate");
+		}
+
+	private:
+		TFunction<bool()> OnRotate;
+		bool bConsumedKeyDown = false;
+	};
+
 	// Applies the previewed device's safe area and geometry overlay to a running game's viewport.
 	class FPreviewDeviceOverlayBootstrap
 	{
 	public:
-		void Activate(const FPreviewDeviceScreenGeometry& InGeometry, int32 InOrientation, bool bInShowGeometry, bool bInApplySafeZones)
+		void Activate(const FPreviewDeviceScreenGeometry& InGeometry, int32 InOrientation, bool bInShowGeometry, bool bInApplySafeZones, bool bInAllowRuntimeRotation)
 		{
 			if (bActive || (!bInShowGeometry && !bInApplySafeZones) || !InGeometry.IsSet())
 			{
@@ -237,12 +297,42 @@ namespace
 
 			Geometry = InGeometry;
 			// Quarter turns from landscape: 0=landscape, 1=portrait, 2=reverse landscape, 3=reverse portrait.
-			Orientation = ((InOrientation % 4) + 4) % 4;
+			Orientation = NormalizePreviewDeviceOrientation(InOrientation);
 			bShowGeometry = bInShowGeometry;
 			bSafeZonesEnabled = bInApplySafeZones;
+			bAllowRuntimeRotation = bInAllowRuntimeRotation;
 			bActive = true;
 
-			UE_LOGF(LogDevicePreviewOverlay, Display, "Activated: orientation=%d res=%dx%d corners=%d cutouts=%d overlay=%d safezones=%d", Orientation, Geometry.ResolutionX, Geometry.ResolutionY, Geometry.RoundedCorners.Num(), Geometry.Cutouts.Num(), bShowGeometry ? 1 : 0, bSafeZonesEnabled ? 1 : 0);
+			UE_LOGF(LogDevicePreviewOverlay, Display, "Activated: orientation=%d res=%dx%d corners=%d cutouts=%d overlay=%d safezones=%d rotation=%d allowed=%d", Orientation, Geometry.ResolutionX, Geometry.ResolutionY, Geometry.RoundedCorners.Num(), Geometry.Cutouts.Num(), bShowGeometry ? 1 : 0, bSafeZonesEnabled ? 1 : 0, bAllowRuntimeRotation ? 1 : 0, (int32)FPlatformMisc::GetAllowedDeviceOrientation());
+
+			// The corner inset applies either way.
+			SWindowTitleBarArea::SetWindowButtonsPadding(TAttribute<FMargin>::CreateLambda([this]()
+			{
+				const TSharedPtr<SWidget> Overlay = GeometryOverlayWidget.Pin();
+				if (!Overlay.IsValid())
+				{
+					return FMargin(0.0f);
+				}
+				const FMargin Margin = ComputePreviewDeviceOverlayContentMargin(Geometry, Orientation, 0.0f, FVector2f(Overlay->GetTickSpaceGeometry().GetLocalSize()));
+				// Sideways only to stay out of the menu below, which costs the whole radius rather than the helper's diagonal clearance.
+				constexpr float ArcClearance = 1.0f - UE_INV_SQRT_2;
+				return FMargin(0.0f, 0.0f, Margin.Right / ArcClearance, 0.0f);
+			}));
+
+			if (bAllowRuntimeRotation)
+			{
+				SWindowTitleBarArea::SetLeadingContentProvider(SWindowTitleBarArea::FOnMakeLeadingContent::CreateRaw(this, &FPreviewDeviceOverlayBootstrap::MakeRotateButton));
+
+				if (FSlateApplication::IsInitialized())
+				{
+					RotateShortcut = MakeShared<FPreviewDeviceRotateShortcut>([this]() { return RotateToNextAllowed(); });
+					FSlateApplication::Get().RegisterInputPreProcessor(RotateShortcut);
+				}
+
+				AllowedOrientationChangedHandle = FCoreDelegates::OnAllowedDeviceOrientationChanged.AddRaw(this, &FPreviewDeviceOverlayBootstrap::OnAllowedOrientationChanged);
+			}
+
+			FPlatformMisc::SetSimulatedDeviceOrientation(QuarterTurnsToScreenOrientation(Orientation));
 
 			ViewportCreatedHandle = UGameViewportClient::OnViewportCreated().AddRaw(this, &FPreviewDeviceOverlayBootstrap::OnViewportCreated);
 			FCoreDelegates::OnEnginePreExit.AddRaw(this, &FPreviewDeviceOverlayBootstrap::Shutdown);
@@ -252,6 +342,9 @@ namespace
 			{
 				OnViewportCreated();
 			}
+
+			// Runs last so the viewport bootstrap owns the first safe-zone apply.
+			ApplyAllowedOrientation();
 		}
 
 #if !UE_BUILD_SHIPPING
@@ -292,13 +385,112 @@ namespace
 				}
 			}
 
-			Activate(ParsedGeometry, ParsedOrientation, /*bInShowGeometry*/ true, bParsedSafeZones);
+			// This path serves hosts that snapshot an editor viewport's orientation at launch, so the preview must not drift from it.
+			Activate(ParsedGeometry, ParsedOrientation, /*bInShowGeometry*/ true, bParsedSafeZones, /*bInAllowRuntimeRotation*/ false);
 		}
 #endif // !UE_BUILD_SHIPPING
 
+		void SetOrientation(int32 NewOrientation)
+		{
+			NewOrientation = NormalizePreviewDeviceOrientation(NewOrientation);
+			if (!bActive || !bAllowRuntimeRotation || NewOrientation == Orientation)
+			{
+				return;
+			}
+			const bool bAxisFlip = ((NewOrientation ^ Orientation) & 1) != 0;
+			Orientation = NewOrientation;
+			// Ask for a repaint, or a turn that does not resize the window keeps the old corners and cutouts on screen.
+			if (const TSharedPtr<SWidget> Overlay = GeometryOverlayWidget.Pin())
+			{
+				Overlay->Invalidate(EInvalidateWidgetReason::Paint);
+			}
+			UE_LOGF(LogDevicePreviewOverlay, Display, "Orientation set to %d, allowed=%d", Orientation, (int32)FPlatformMisc::GetAllowedDeviceOrientation());
+
+			if (bAxisFlip)
+			{
+				TryReshapeWindowForOrientation();
+			}
+			// Notified after the reshape so orientation listeners never see the new orientation with the old window size.
+			FPlatformMisc::SetSimulatedDeviceOrientation(QuarterTurnsToScreenOrientation(Orientation));
+
+			if (bSafeZonesEnabled)
+			{
+				TryApplySafeZone();
+			}
+		}
+
+		static bool IsQuarterTurnAllowed(int32 QuarterTurns, EDeviceScreenOrientation Allowed)
+		{
+			switch (Allowed)
+			{
+				case EDeviceScreenOrientation::Portrait: return QuarterTurns == 1;
+				case EDeviceScreenOrientation::PortraitUpsideDown: return QuarterTurns == 3;
+				case EDeviceScreenOrientation::PortraitSensor: return (QuarterTurns & 1) == 1;
+				case EDeviceScreenOrientation::LandscapeLeft: return QuarterTurns == 0;
+				case EDeviceScreenOrientation::LandscapeRight: return QuarterTurns == 2;
+				case EDeviceScreenOrientation::LandscapeSensor: return (QuarterTurns & 1) == 0;
+				default: return true;
+			}
+		}
+
 	private:
+		// Joins the game's window buttons rather than duplicating them, so it inherits their row, styles and visibility.
+		TSharedPtr<SWidget> MakeRotateButton()
+		{
+			// Borderless, and a default-constructed brush paints solid white, so Normal has to be cleared explicitly.
+			static const FButtonStyle RotateButtonStyle = FButtonStyle().SetNormal(FSlateNoResource()).SetHovered(FSlateColorBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.12f))).SetPressed(FSlateColorBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.22f)));
+
+			TSharedRef<SButton> RotateButton = SNew(SButton)
+				.ButtonStyle(&RotateButtonStyle)
+				.ContentPadding(FMargin(6.0f, 0.0f))
+				.IsFocusable(false)
+				.Cursor(EMouseCursor::Default)
+				.ToolTipText(NSLOCTEXT("PreviewDeviceOverlay", "RotateButtonTooltip", "Rotate the preview to the next orientation allowed by the game (Ctrl+Shift+R)"))
+				.IsEnabled_Lambda([this]() { return GetNextAllowedOrientation() != Orientation; })
+				.OnClicked_Lambda([this]() { RotateToNextAllowed(); return FReply::Handled(); });
+
+			RotateButton->SetContent(
+				SNew(SImage)
+				.Image(FCoreStyle::Get().GetBrush(TEXT("Icons.Rotate90Clockwise")))
+				.ColorAndOpacity(FSlateColor(FLinearColor(FColor(0xE8, 0xE8, 0xE8))))
+				// The stock glyph is portrait; a quarter turn lands it landscape.
+				.RenderTransform(FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(-90.0f))))
+				.RenderTransformPivot(FVector2D(0.5f, 0.5f))
+				.DesiredSizeOverride_Lambda([WeakRotateButton = TWeakPtr<SWidget>(RotateButton)]()
+				{
+					// The row sizes the button; match the glyph fraction the stock window buttons use.
+					const TSharedPtr<SWidget> Button = WeakRotateButton.Pin();
+					const double ButtonHeight = Button.IsValid() ? Button->GetTickSpaceGeometry().GetLocalSize().Y : 0.0;
+					return TOptional<FVector2D>(FVector2D(0.55 * (ButtonHeight > 0.0 ? ButtonHeight : 18.0)));
+				}));
+
+			return RotateButton;
+		}
+
+		static EDeviceScreenOrientation QuarterTurnsToScreenOrientation(int32 QuarterTurns)
+		{
+			switch (NormalizePreviewDeviceOrientation(QuarterTurns))
+			{
+				case 1: return EDeviceScreenOrientation::Portrait;
+				case 2: return EDeviceScreenOrientation::LandscapeRight;
+				case 3: return EDeviceScreenOrientation::PortraitUpsideDown;
+				default: return EDeviceScreenOrientation::LandscapeLeft;
+			}
+		}
+
 		void Shutdown()
 		{
+			bActive = false;
+			SWindowTitleBarArea::SetLeadingContentProvider(SWindowTitleBarArea::FOnMakeLeadingContent());
+			SWindowTitleBarArea::SetWindowButtonsPadding(TAttribute<FMargin>());
+			if (RotateShortcut.IsValid())
+			{
+				if (FSlateApplication::IsInitialized())
+				{
+					FSlateApplication::Get().UnregisterInputPreProcessor(RotateShortcut);
+				}
+				RotateShortcut.Reset();
+			}
 			if (ViewportCreatedHandle.IsValid())
 			{
 				UGameViewportClient::OnViewportCreated().Remove(ViewportCreatedHandle);
@@ -309,32 +501,85 @@ namespace
 				FViewport::ViewportResizedEvent.Remove(ViewportResizedHandle);
 				ViewportResizedHandle.Reset();
 			}
+			if (AllowedOrientationChangedHandle.IsValid())
+			{
+				FCoreDelegates::OnAllowedDeviceOrientationChanged.Remove(AllowedOrientationChangedHandle);
+				AllowedOrientationChangedHandle.Reset();
+			}
+		}
+
+		void OnAllowedOrientationChanged(EDeviceScreenOrientation)
+		{
+			// This can arrive on any thread and holds a lock, so do the work later on the game thread.
+			AsyncTask(ENamedThreads::GameThread, [this]() { ApplyAllowedOrientation(); });
+		}
+
+		void ApplyAllowedOrientation()
+		{
+			// Read the current value; the one sent with the notification can be out of date by now.
+			const EDeviceScreenOrientation Allowed = FPlatformMisc::GetAllowedDeviceOrientation();
+			if (!bActive || !bAllowRuntimeRotation || IsQuarterTurnAllowed(Orientation, Allowed))
+			{
+				return;
+			}
+			SetOrientation(GetNextAllowedOrientation());
+		}
+
+		// The button and the shortcut both come through here so they cannot drift apart.
+		bool RotateToNextAllowed()
+		{
+			const int32 NextOrientation = GetNextAllowedOrientation();
+			if (NextOrientation == Orientation)
+			{
+				return false;
+			}
+			SetOrientation(NextOrientation);
+			return true;
+		}
+
+		int32 GetNextAllowedOrientation() const
+		{
+			const EDeviceScreenOrientation Allowed = FPlatformMisc::GetAllowedDeviceOrientation();
+			for (int32 Step = 1; Step < 4; ++Step)
+			{
+				const int32 Candidate = (Orientation + Step) % 4;
+				if (IsQuarterTurnAllowed(Candidate, Allowed))
+				{
+					return Candidate;
+				}
+			}
+			return Orientation;
 		}
 
 		void OnViewportCreated()
 		{
-			if (!bActive || bAppliedToViewport || GEngine == nullptr || GEngine->GameViewport == nullptr)
+			if (!bActive || GEngine == nullptr || GEngine->GameViewport == nullptr)
 			{
 				return;
 			}
-
-			if (bSafeZonesEnabled && !TryApplySafeZone())
+			if (!bAppliedToViewport)
 			{
-				// Cooked games need the viewport size for the display rescale, and it only arrives with the viewport's first ResizeFrame shortly after creation.
-				ViewportResizedHandle = FViewport::ViewportResizedEvent.AddRaw(this, &FPreviewDeviceOverlayBootstrap::OnViewportResized);
-			}
+				if (bSafeZonesEnabled && !TryApplySafeZone())
+				{
+					// Cooked games need the viewport size for the display rescale, and it only arrives with the viewport's first ResizeFrame shortly after creation.
+					ViewportResizedHandle = FViewport::ViewportResizedEvent.AddRaw(this, &FPreviewDeviceOverlayBootstrap::OnViewportResized);
+				}
 
-			if (bShowGeometry)
-			{
-				// No ScreenAspect: the game fills its window, so the overlay tracks the full viewport too.
-				TSharedRef<SPreviewDeviceOverlay> Overlay = SNew(SPreviewDeviceOverlay)
-					.Geometry(&Geometry)
-					.ScreenOrientation(Orientation)
-					.DrawSafeZoneOutline(bSafeZonesEnabled);
-				GEngine->GameViewport->AddViewportWidgetContent(Overlay, 30000);
-				UE_LOGF(LogDevicePreviewOverlay, Display, "Overlay added to game viewport");
+				if (bShowGeometry)
+				{
+					// No ScreenAspect: the game fills its window, so the overlay tracks the full viewport too.
+					TSharedRef<SPreviewDeviceOverlay> Overlay = SNew(SPreviewDeviceOverlay)
+						.Geometry(&Geometry)
+						.ScreenOrientation_Lambda([this]() { return Orientation; })
+						.DrawSafeZoneOutline(bSafeZonesEnabled);
+					GEngine->GameViewport->AddViewportWidgetContent(Overlay, 30000);
+					GeometryOverlayWidget = Overlay;
+					UE_LOGF(LogDevicePreviewOverlay, Display, "Overlay added to game viewport");
+				}
+				bAppliedToViewport = true;
 			}
-			bAppliedToViewport = true;
+			// Activate runs before the window exists, so this only lands on the delegate pass.
+			TryReshapeWindowForOrientation();
 		}
 
 		void OnViewportResized(FViewport* Viewport, uint32 /*Unused*/)
@@ -345,6 +590,83 @@ namespace
 				FViewport::ViewportResizedEvent.Remove(ViewportResizedHandle);
 				ViewportResizedHandle.Reset();
 			}
+		}
+
+		bool TryReshapeWindowForOrientation()
+		{
+			if (GEngine == nullptr || GEngine->GameViewport == nullptr)
+			{
+				return false;
+			}
+			const TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow();
+			if (!Window.IsValid() || Window->GetWindowMode() != EWindowMode::Windowed)
+			{
+				return false;
+			}
+			const FVector2f ClientSize = Window->GetClientSizeInScreen();
+			if (ClientSize.X <= 0.0f || ClientSize.Y <= 0.0f)
+			{
+				return false;
+			}
+			const bool bWantLandscape = (Orientation & 1) == 0;
+			const bool bIsLandscape = ClientSize.X >= ClientSize.Y;
+			if (bWantLandscape == bIsLandscape)
+			{
+				return false;
+			}
+
+			const FSlateRect WorkArea = FSlateApplication::Get().GetWorkArea(Window->GetRectInScreen());
+			FVector2f FrameSize = Window->GetWindowSizeFromClientSize(FVector2f::ZeroVector);
+			FVector2f FrameTopLeft = FVector2f::ZeroVector;
+			if (Window->HasOSWindowBorder())
+			{
+				const TSharedPtr<FGenericWindow> NativeWindow = Window->GetNativeWindow();
+				if (!NativeWindow.IsValid())
+				{
+					return false;
+				}
+				const float BorderSize = (float)NativeWindow->GetWindowBorderSize();
+				FrameTopLeft = FVector2f(BorderSize, BorderSize + (float)NativeWindow->GetWindowTitleBarSize());
+				FrameSize = FVector2f(2.0f * BorderSize, FrameTopLeft.Y + BorderSize);
+			}
+			const float AvailW = FMath::Max(0.0f, (WorkArea.Right - WorkArea.Left) - FrameSize.X);
+			const float AvailH = FMath::Max(0.0f, (WorkArea.Bottom - WorkArea.Top) - FrameSize.Y);
+			if (AvailW <= 0.0f || AvailH <= 0.0f)
+			{
+				return false;
+			}
+
+			const float Aspect = FMath::Max(ClientSize.X, ClientSize.Y) / FMath::Min(ClientSize.X, ClientSize.Y);
+			const float CurrentLongSide = FMath::Max(ClientSize.X, ClientSize.Y);
+			// Remember the size the user picked so a rotation that had to shrink the window is not permanent.
+			if (!FMath::IsNearlyEqual(CurrentLongSide, LastReshapedLongSide))
+			{
+				DesiredLongSide = CurrentLongSide;
+			}
+			const float TargetLongSide = FMath::Max(CurrentLongSide, DesiredLongSide);
+			const float LongSide = bWantLandscape ? FMath::Min3(TargetLongSide, AvailW, AvailH * Aspect) : FMath::Min3(TargetLongSide, AvailH, AvailW * Aspect);
+			const float ShortSide = LongSide / Aspect;
+			const FVector2f NewClientSize = bWantLandscape ? FVector2f(LongSide, ShortSide) : FVector2f(ShortSide, LongSide);
+			const FVector2f NewWindowSize = Window->GetWindowSizeFromClientSize(NewClientSize);
+
+			// ReshapeWindow positions the client origin, so the frame hangs outside it by these amounts.
+			const FVector2f FrameBottomRight = FrameSize - FrameTopLeft;
+			const FVector2f CurrentPosition = Window->GetPositionInScreen();
+			const float MinX = WorkArea.Left + FrameTopLeft.X;
+			const float MinY = WorkArea.Top + FrameTopLeft.Y;
+			const float MaxX = FMath::Max(MinX, WorkArea.Right - NewClientSize.X - FrameBottomRight.X);
+			const float MaxY = FMath::Max(MinY, WorkArea.Bottom - NewClientSize.Y - FrameBottomRight.Y);
+			const FVector2f NewPosition(FMath::Clamp(CurrentPosition.X, MinX, MaxX), FMath::Clamp(CurrentPosition.Y, MinY, MaxY));
+
+			if (bSafeZonesEnabled && !ViewportResizedHandle.IsValid())
+			{
+				// A borderless window broadcasts the viewport resize synchronously inside ReshapeWindow, so arm ahead of it.
+				ViewportResizedHandle = FViewport::ViewportResizedEvent.AddRaw(this, &FPreviewDeviceOverlayBootstrap::OnViewportResized);
+			}
+			LastReshapedLongSide = LongSide;
+			Window->ReshapeWindow(NewPosition, NewWindowSize);
+			UE_LOGF(LogDevicePreviewOverlay, Display, "Window reshaped for orientation %d: %dx%d", Orientation, (int32)NewClientSize.X, (int32)NewClientSize.Y);
+			return true;
 		}
 
 		bool TryApplySafeZone()
@@ -387,10 +709,16 @@ namespace
 		int32 Orientation = 0;
 		bool bShowGeometry = false;
 		bool bSafeZonesEnabled = false;
+		bool bAllowRuntimeRotation = false;
+		float DesiredLongSide = 0.0f;
+		float LastReshapedLongSide = 0.0f;
 		bool bActive = false;
 		bool bAppliedToViewport = false;
+		TWeakPtr<SWidget> GeometryOverlayWidget;
+		TSharedPtr<FPreviewDeviceRotateShortcut> RotateShortcut;
 		FDelegateHandle ViewportCreatedHandle;
 		FDelegateHandle ViewportResizedHandle;
+		FDelegateHandle AllowedOrientationChangedHandle;
 	};
 
 	FPreviewDeviceOverlayBootstrap GPreviewDeviceOverlayBootstrap;
@@ -405,8 +733,10 @@ namespace
 
 namespace UE::PreviewDeviceOverlay
 {
-	void Activate(const FPreviewDeviceScreenGeometry& Geometry, int32 Orientation, bool bShowGeometryOverlay, bool bApplySafeZones)
+	void Activate(const FPreviewDeviceScreenGeometry& Geometry, int32 Orientation, bool bShowGeometryOverlay, bool bApplySafeZones, bool bAllowRuntimeRotation)
 	{
-		GPreviewDeviceOverlayBootstrap.Activate(Geometry, Orientation, bShowGeometryOverlay, bApplySafeZones);
+		GPreviewDeviceOverlayBootstrap.Activate(Geometry, Orientation, bShowGeometryOverlay, bApplySafeZones, bAllowRuntimeRotation);
 	}
 }
+
+#endif // PLATFORM_DESKTOP

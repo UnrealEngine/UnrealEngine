@@ -54,6 +54,12 @@ struct FPreviewDeviceScreenGeometry
 /** Parses the top-level geometry fields of a preview device Json file. Returns false on read/parse failure. */
 ENGINE_API bool ParsePreviewDeviceGeometryJson(const FString& JsonPath, FPreviewDeviceScreenGeometry& OutGeometry);
 
+/** Wraps a quarter-turn count into 0..3, so negative and out-of-range orientations still land on a real screen orientation. */
+inline int32 NormalizePreviewDeviceOrientation(int32 TargetOrientation)
+{
+	return ((TargetOrientation % 4) + 4) % 4;
+}
+
 /** Quarter turns from the geometry's recorded orientation to TargetOrientation, left edge -> top edge per turn. */
 ENGINE_API int32 ComputePreviewDeviceRotationSteps(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation);
 
@@ -78,10 +84,10 @@ ENGINE_API FPreviewDeviceScreenPlacement ComputePreviewDeviceScreenPlacement(con
  */
 ENGINE_API FMargin ComputePreviewDeviceSafeZoneMargin(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation);
 
-#if WITH_EDITOR
 /** Inset from SPreviewDeviceOverlay's own edges that keeps corner-anchored UI inside the screen rect and clear of its corners. */
 ENGINE_API FMargin ComputePreviewDeviceOverlayContentMargin(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation, float ScreenAspect, FVector2f DeviceOverlayLocalSize);
 
+#if WITH_EDITOR
 class IDeviceProfileSelectorModule;
 
 /**
