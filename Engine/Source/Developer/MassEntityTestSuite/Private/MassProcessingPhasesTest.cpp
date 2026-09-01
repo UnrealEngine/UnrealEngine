@@ -167,6 +167,22 @@ struct FReportingPhasesTestBase : FProcessingPhasesTestBase
 		Super::VerifyLatentResults();
 		AITEST_TRUE_LATENT("Test setup is expected to succeed", bSetUpComplete);
 	}
+
+	/**
+	 * Suppresses the error output shared by every handled ensure: the condition and message lines, "=== Handled ensure: ===",
+	 * "Stack:", blanks, the multi-line callstack, and the begin/end "stack for UAT" markers FDebug::LogFormattedMessageWithCallstack
+	 * brackets the callstack with when running under UAT (-CrashForUAT -stdout). Tests add their own patterns for the specific
+	 * ensure messages they trigger. Occurrences = -1 silently ignores any number of matches, including none.
+	 */
+	void AddExpectedEnsureSuppressions()
+	{
+		GetTestRunner().AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
+		GetTestRunner().AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
+		GetTestRunner().AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
+		GetTestRunner().AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
+		GetTestRunner().AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
+		GetTestRunner().AddExpectedError(TEXT("stack for UAT"), EAutomationExpectedErrorFlags::Contains, -1);
+	}
 };
 
 /** Joins recorded phase names, so a failed sequence assertion logs the actual and expected orders. */
@@ -332,14 +348,8 @@ struct FCustomPhaseRegistrationTest : FReportingPhasesTestBase
 		bCanonicalHandleStable = (PrePhysicsHandleBefore == Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics));
 		bFoundByName = (Coordinator.FindPhaseByName(CustomPhase.Name) == CustomPhaseHandle);
 
-		// the rejection paths report through ensures, which emit multiple error lines (condition, message, "=== Handled ensure: ===", "Stack:",
-		// blanks, and a multi-line callstack); each fires at most once per session.
-		// Occurrences = -1 silently ignores any number of matches, including none.
-		GetTestRunner().AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
+		// the rejection paths report through ensures; each fires at most once per session
+		AddExpectedEnsureSuppressions();
 		GetTestRunner().AddExpectedError(TEXT("is already registered"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("requires a valid phase name"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("cannot carry cycle markers"), EAutomationExpectedErrorFlags::Contains, -1);
@@ -758,15 +768,11 @@ struct FPhaseRemovalTest : FReportingPhasesTestBase
 				}
 			});
 
-		// the three rejection paths under test (base phase, mid-phase, double removal) report through ensures;
-		// suppression per the registration test's pattern. The stale-request quiet-discard path deliberately has
-		// its own suppression-free test (see FStaleRequestQuietDiscardTest) - a regression to an ensure there
-		// would be invisible under these blanket patterns.
-		GetTestRunner().AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
+		// the three rejection paths under test (base phase, mid-phase, double removal) report through ensures.
+		// The stale-request quiet-discard path deliberately has its own suppression-free test
+		// (see FStaleRequestQuietDiscardTest) - a regression to an ensure there would be invisible under
+		// these blanket patterns.
+		AddExpectedEnsureSuppressions();
 		GetTestRunner().AddExpectedError(TEXT("base phases are not removable"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("called while the coordinator is busy"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("called with an invalid phase handle"), EAutomationExpectedErrorFlags::Contains, -1);
@@ -1102,11 +1108,7 @@ struct FPhaseOrderingValidationTest : FReportingPhasesTestBase
 
 		const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
 
-		GetTestRunner().AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedEnsureSuppressions();
 		GetTestRunner().AddExpectedError(TEXT("trigger itself"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("the edge already exists"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("base phases cannot be ordering subjects"), EAutomationExpectedErrorFlags::Contains, -1);
