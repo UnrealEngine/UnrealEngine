@@ -2048,6 +2048,12 @@ void JNICALL UE::Jni::FGameActivity::nativeConsoleCommand(JNIEnv* jenv, jobject 
 #endif
 
 	FString Command = FJavaHelper::FStringFromParam(jenv, commandString);
+	if (Command.IsEmpty())
+	{
+		// Ignore empty commands (could be cancel selected, calling to clear GDebugConsoleOpen)
+		return;
+	}
+
 #if !USE_ANDROID_STANDALONE
 	if (GEngine != NULL)
 	{

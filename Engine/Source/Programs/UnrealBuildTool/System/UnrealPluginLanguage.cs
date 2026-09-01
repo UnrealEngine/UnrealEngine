@@ -402,6 +402,11 @@ namespace UnrealBuildTool
 	 * 	<!-- optional additions to GameActivity onCreate metadata reading in GameActivity.java -->
 	 * 	<gameActivityReadMetadata> </gameActivityReadMetadata>
 	 * 
+	 * 	<!-- optional registration of console command categories, called on first console open.
+	 * 	     Use registerConsoleCategory("prefix_Name", new String[]{ "cmd1", "cmd2" }); the name
+	 * 	     follows the same convention as the ConsoleCommands .txt asset files -->
+	 * 	<gameActivityConsoleCategoryAdditions> </gameActivityConsoleCategoryAdditions>
+	 *
 	 * 	<!-- optional additions to the very earliest point in GameActivity onCreate in GameActivity.java -->
 	 *	<gameActivityOnCreateBeginningAdditions> </gameActivityOnCreateBeginningAdditions>
 	 *	
