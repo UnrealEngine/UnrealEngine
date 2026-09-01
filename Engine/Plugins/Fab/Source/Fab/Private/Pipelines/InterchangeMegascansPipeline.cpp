@@ -602,14 +602,14 @@ void UInterchangeMegascansPipeline::SetupStaticMeshParams(const UInterchangeStat
 		UInterchangeStaticMeshFactoryNode* ParentStaticMeshFactoryNode = FindStaticMeshFactoryNodeByName(LodMeshName);
 		if (ParentStaticMeshFactoryNode == nullptr)
 		{
-			FAB_LOG_ERROR("Failed to fold '%s' into LOD %d of '%s': parent static mesh not found. It will be imported as a standalone asset.", *StaticMeshFactoryNode->GetDisplayLabel(), LodIndex, *LodMeshName);
+			FAB_LOG_ERROR("Failed to fold '%ls' into LOD %d of '%ls': parent static mesh not found. It will be imported as a standalone asset.", *StaticMeshFactoryNode->GetDisplayLabel(), LodIndex, *LodMeshName);
 			return;
 		}
 
 		const UInterchangeSceneNode* SceneNode = FindSceneNodeInstancingMesh(StaticMeshFactoryNode);
 		if (SceneNode == nullptr)
 		{
-			FAB_LOG_ERROR("Failed to fold '%s' into LOD %d of '%s': no scene node instancing this mesh was found. It will be imported as a standalone asset.", *StaticMeshFactoryNode->GetDisplayLabel(), LodIndex, *LodMeshName);
+			FAB_LOG_ERROR("Failed to fold '%ls' into LOD %d of '%ls': no scene node instancing this mesh was found. It will be imported as a standalone asset.", *StaticMeshFactoryNode->GetDisplayLabel(), LodIndex, *LodMeshName);
 			return;
 		}
 
