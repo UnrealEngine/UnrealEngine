@@ -175,6 +175,111 @@ namespace
 
 		return false;
 	}
+
+	FString BuildDisplayNameOverrideSnippet(const FString& DisplayName)
+	{
+		if (DisplayName.IsEmpty())
+		{
+			return FString();
+		}
+
+		return FString::Printf(
+			TEXT("\n    @unreal.ufunction(override=True)\n    def get_display_name(self):\n        return \"%s\"\n"),
+			*DisplayName);
+	}
+
+	// Shared identifier/display-name validation for CreateTest and CreateTestSuite. Raises the
+	// appropriate script error and returns false on failure.
+	bool ValidateFixtureIdentifierAndDisplayName(const FString& NewClassName, const FString& DisplayName)
+	{
+		if (!IsValidPythonIdentifier(NewClassName))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a valid identifier."), *NewClassName));
+			return false;
+		}
+
+		if (!IsSafeDisplayName(DisplayName))
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("DisplayName must not contain a quote, backslash, newline, or carriage return."));
+			return false;
+		}
+
+		return true;
+	}
+
+	// Shared collision/plugin/run-state checks and file-path setup for CreateTest and CreateTestSuite.
+	// Raises the appropriate script error and returns false on failure; populates OutFilePath on success.
+	bool ResolveFixtureWriteTarget(const FString& TestCompanionPluginName, const FString& NewClassName, FString& OutFilePath)
+	{
+		// A class of this name must not already resolve anywhere - that would recreate the short-name ambiguity GetTestClassApi exists to reject.
+		UClass* ExistingClass = nullptr;
+		TArray<FString> AmbiguousPaths;
+		if (ResolveMTFClassByName(NewClassName, ExistingClass, AmbiguousPaths) != EMTFClassResolution::NotFound)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' already resolves to an existing class."), *NewClassName));
+			return false;
+		}
+
+		const FModularTestFrameworkPluginLayout Layout = UModularTestToolset::GetPluginLayout(TestCompanionPluginName);
+		if (!Layout.bFound)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Plugin '%s' not found."), *TestCompanionPluginName));
+			return false;
+		}
+
+		const TSharedPtr<IPlugin> CompanionPlugin = IPluginManager::Get().FindPlugin(TestCompanionPluginName);
+		if (!CompanionPlugin.IsValid() || !IsTestCompanionPlugin(*CompanionPlugin))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a test companion plugin."), *TestCompanionPluginName));
+			return false;
+		}
+
+		// IsRunning() alone goes false before final suite teardown finishes; GetLiveRunStatus().bRunning stays true through that window.
+		if (FModularTestRunner::GetLiveRunStatus().bRunning || FModularTestRunner::IsDiscovering())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("A test run or discovery is already in progress; try again after it completes."));
+			return false;
+		}
+
+		IFileManager::Get().MakeDirectory(*Layout.PythonTestsDir, /*Tree=*/true);
+
+		const FString FileName = ToSnakeCase(NewClassName) + TEXT(".py");
+		OutFilePath = FPaths::Combine(Layout.PythonTestsDir, FileName);
+		if (FPaths::FileExists(OutFilePath))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' already exists."), *OutFilePath));
+			return false;
+		}
+
+		return true;
+	}
+
+	// Shared write/refresh/resolve-or-rollback tail for CreateTest and CreateTestSuite.
+	FString WriteFixtureAndResolve(const FString& TestCompanionPluginName, const FString& NewClassName, const FString& FilePath, const FString& FileContents)
+	{
+		if (!FFileHelper::SaveStringToFile(FileContents, *FilePath))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to write '%s'."), *FilePath));
+			return FString();
+		}
+
+		UModularTestToolset::RefreshTests(TestCompanionPluginName);
+
+		// RefreshTests resolves synchronously today (the default resolver completes inline); a class
+		// that isn't resolvable immediately after it is a genuine failure, not a timing gap.
+		UClass* ResolvedClass = nullptr;
+		TArray<FString> ResolvedAmbiguousPaths;
+		if (ResolveMTFClassByName(NewClassName, ResolvedClass, ResolvedAmbiguousPaths) == EMTFClassResolution::Found)
+		{
+			return FilePath;
+		}
+
+		const bool bDeleted = IFileManager::Get().Delete(*FilePath);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' was written to '%s' but did not become resolvable after RefreshTests.%s"),
+			*NewClassName, *FilePath, bDeleted ? TEXT("") : TEXT(" The file could not be deleted.")));
+		return FString();
+	}
 }
 
 TArray<FModularTestFrameworkPluginInfo> UModularTestToolset::ListPlugins(const FString& NameFilter)
@@ -296,15 +401,8 @@ FModularTestFrameworkClassApi UModularTestToolset::GetTestClassApi(const FString
 
 FString UModularTestToolset::CreateTest(const FString& TestCompanionPluginName, const FString& SuiteClassPathOrName, const FString& NewTestClassName, const FString& DisplayName)
 {
-	if (!IsValidPythonIdentifier(NewTestClassName))
+	if (!ValidateFixtureIdentifierAndDisplayName(NewTestClassName, DisplayName))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a valid identifier."), *NewTestClassName));
-		return FString();
-	}
-
-	if (!IsSafeDisplayName(DisplayName))
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("DisplayName must not contain a quote, backslash, newline, or carriage return."));
 		return FString();
 	}
 
@@ -315,52 +413,10 @@ FString UModularTestToolset::CreateTest(const FString& TestCompanionPluginName, 
 		return FString();
 	}
 
-	// A class of this name must not already resolve anywhere - that would recreate the short-name ambiguity GetTestClassApi exists to reject.
-	UClass* ExistingClass = nullptr;
-	TArray<FString> AmbiguousPaths;
-	if (ResolveMTFClassByName(NewTestClassName, ExistingClass, AmbiguousPaths) != EMTFClassResolution::NotFound)
+	FString FilePath;
+	if (!ResolveFixtureWriteTarget(TestCompanionPluginName, NewTestClassName, FilePath))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' already resolves to an existing class."), *NewTestClassName));
 		return FString();
-	}
-
-	const FModularTestFrameworkPluginLayout Layout = GetPluginLayout(TestCompanionPluginName);
-	if (!Layout.bFound)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Plugin '%s' not found."), *TestCompanionPluginName));
-		return FString();
-	}
-
-	const TSharedPtr<IPlugin> CompanionPlugin = IPluginManager::Get().FindPlugin(TestCompanionPluginName);
-	if (!CompanionPlugin.IsValid() || !IsTestCompanionPlugin(*CompanionPlugin))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a test companion plugin."), *TestCompanionPluginName));
-		return FString();
-	}
-
-	// IsRunning() alone goes false before final suite teardown finishes; GetLiveRunStatus().bRunning stays true through that window.
-	if (FModularTestRunner::GetLiveRunStatus().bRunning || FModularTestRunner::IsDiscovering())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("A test run or discovery is already in progress; try again after it completes."));
-		return FString();
-	}
-
-	IFileManager::Get().MakeDirectory(*Layout.PythonTestsDir, /*Tree=*/true);
-
-	const FString FileName = ToSnakeCase(NewTestClassName) + TEXT(".py");
-	const FString FilePath = FPaths::Combine(Layout.PythonTestsDir, FileName);
-	if (FPaths::FileExists(FilePath))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' already exists."), *FilePath));
-		return FString();
-	}
-
-	FString DisplayNameOverride;
-	if (!DisplayName.IsEmpty())
-	{
-		DisplayNameOverride = FString::Printf(
-			TEXT("\n    @unreal.ufunction(override=True)\n    def get_display_name(self):\n        return \"%s\"\n"),
-			*DisplayName);
 	}
 
 	const FString FileContents = FString::Printf(
@@ -377,92 +433,22 @@ FString UModularTestToolset::CreateTest(const FString& TestCompanionPluginName, 
 		TEXT("        pass  # TODO\n"),
 		*NewTestClassName,
 		*SuiteApi.Class->GetPathName(),
-		*DisplayNameOverride);
+		*BuildDisplayNameOverrideSnippet(DisplayName));
 
-	if (!FFileHelper::SaveStringToFile(FileContents, *FilePath))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to write '%s'."), *FilePath));
-		return FString();
-	}
-
-	RefreshTests(TestCompanionPluginName);
-
-	// RefreshTests resolves synchronously today (the default resolver completes inline); a class
-	// that isn't resolvable immediately after it is a genuine failure, not a timing gap.
-	UClass* ResolvedClass = nullptr;
-	TArray<FString> ResolvedAmbiguousPaths;
-	if (ResolveMTFClassByName(NewTestClassName, ResolvedClass, ResolvedAmbiguousPaths) == EMTFClassResolution::Found)
-	{
-		return FilePath;
-	}
-
-	const bool bDeleted = IFileManager::Get().Delete(*FilePath);
-	UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-		TEXT("'%s' was written to '%s' but did not become resolvable after RefreshTests.%s"),
-		*NewTestClassName, *FilePath, bDeleted ? TEXT("") : TEXT(" The file could not be deleted.")));
-	return FString();
+	return WriteFixtureAndResolve(TestCompanionPluginName, NewTestClassName, FilePath, FileContents);
 }
 
 FString UModularTestToolset::CreateTestSuite(const FString& TestCompanionPluginName, const FString& NewSuiteClassName, const FString& DisplayName)
 {
-	if (!IsValidPythonIdentifier(NewSuiteClassName))
+	if (!ValidateFixtureIdentifierAndDisplayName(NewSuiteClassName, DisplayName))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a valid identifier."), *NewSuiteClassName));
 		return FString();
 	}
 
-	if (!IsSafeDisplayName(DisplayName))
+	FString FilePath;
+	if (!ResolveFixtureWriteTarget(TestCompanionPluginName, NewSuiteClassName, FilePath))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("DisplayName must not contain a quote, backslash, newline, or carriage return."));
 		return FString();
-	}
-
-	// A class of this name must not already resolve anywhere - that would recreate the short-name ambiguity GetTestClassApi exists to reject.
-	UClass* ExistingClass = nullptr;
-	TArray<FString> AmbiguousPaths;
-	if (ResolveMTFClassByName(NewSuiteClassName, ExistingClass, AmbiguousPaths) != EMTFClassResolution::NotFound)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' already resolves to an existing class."), *NewSuiteClassName));
-		return FString();
-	}
-
-	const FModularTestFrameworkPluginLayout Layout = GetPluginLayout(TestCompanionPluginName);
-	if (!Layout.bFound)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Plugin '%s' not found."), *TestCompanionPluginName));
-		return FString();
-	}
-
-	const TSharedPtr<IPlugin> CompanionPlugin = IPluginManager::Get().FindPlugin(TestCompanionPluginName);
-	if (!CompanionPlugin.IsValid() || !IsTestCompanionPlugin(*CompanionPlugin))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a test companion plugin."), *TestCompanionPluginName));
-		return FString();
-	}
-
-	// IsRunning() alone goes false before final suite teardown finishes; GetLiveRunStatus().bRunning stays true through that window.
-	if (FModularTestRunner::GetLiveRunStatus().bRunning || FModularTestRunner::IsDiscovering())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("A test run or discovery is already in progress; try again after it completes."));
-		return FString();
-	}
-
-	IFileManager::Get().MakeDirectory(*Layout.PythonTestsDir, /*Tree=*/true);
-
-	const FString FileName = ToSnakeCase(NewSuiteClassName) + TEXT(".py");
-	const FString FilePath = FPaths::Combine(Layout.PythonTestsDir, FileName);
-	if (FPaths::FileExists(FilePath))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' already exists."), *FilePath));
-		return FString();
-	}
-
-	FString DisplayNameOverride;
-	if (!DisplayName.IsEmpty())
-	{
-		DisplayNameOverride = FString::Printf(
-			TEXT("\n    @unreal.ufunction(override=True)\n    def get_display_name(self):\n        return \"%s\"\n"),
-			*DisplayName);
 	}
 
 	const FString FileContents = FString::Printf(
@@ -473,30 +459,9 @@ FString UModularTestToolset::CreateTestSuite(const FString& TestCompanionPluginN
 		TEXT("%s")
 		TEXT("    pass  # TODO\n"),
 		*NewSuiteClassName,
-		*DisplayNameOverride);
+		*BuildDisplayNameOverrideSnippet(DisplayName));
 
-	if (!FFileHelper::SaveStringToFile(FileContents, *FilePath))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to write '%s'."), *FilePath));
-		return FString();
-	}
-
-	RefreshTests(TestCompanionPluginName);
-
-	// RefreshTests resolves synchronously today (the default resolver completes inline); a class
-	// that isn't resolvable immediately after it is a genuine failure, not a timing gap.
-	UClass* ResolvedClass = nullptr;
-	TArray<FString> ResolvedAmbiguousPaths;
-	if (ResolveMTFClassByName(NewSuiteClassName, ResolvedClass, ResolvedAmbiguousPaths) == EMTFClassResolution::Found)
-	{
-		return FilePath;
-	}
-
-	const bool bDeleted = IFileManager::Get().Delete(*FilePath);
-	UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-		TEXT("'%s' was written to '%s' but did not become resolvable after RefreshTests.%s"),
-		*NewSuiteClassName, *FilePath, bDeleted ? TEXT("") : TEXT(" The file could not be deleted.")));
-	return FString();
+	return WriteFixtureAndResolve(TestCompanionPluginName, NewSuiteClassName, FilePath, FileContents);
 }
 
 #else
