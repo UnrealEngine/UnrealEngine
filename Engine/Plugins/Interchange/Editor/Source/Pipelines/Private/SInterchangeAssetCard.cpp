@@ -132,7 +132,7 @@ void SInterchangeAssetCard::Construct(const FArguments& InArgs)
 		.Visibility(CardAssetIcon != FAppStyle::GetDefaultBrush() ? EVisibility::Visible : EVisibility::Collapsed);
 
 
-	FText CardImportText = FText::Format(LOCTEXT("CardImportText", "Import {0}"), FText::FromString(AssetClass->GetName()));
+	FText CardImportText = FText::Format(LOCTEXT("CardImportText", "Import {0}"), AssetClass->GetDisplayNameText());
 
 	FName IconWarningName = "Icons.Alert.Solid";
 	const FSlateIcon IconWarning = FSlateIconFinder::FindIcon(IconWarningName);
@@ -181,11 +181,11 @@ void SInterchangeAssetCard::Construct(const FArguments& InArgs)
 						{
 							if (CardAssetToImportCount == 0)
 							{
-								return FText::Format(LOCTEXT("CardLabelText_NoAsset", "{0} (Asset type not found in source or disabled in this pipeline stack)"), FText::FromString(AssetClass->GetName()));
+								return FText::Format(LOCTEXT("CardLabelText_NoAsset", "{0} (Asset type not found in source or disabled in this pipeline stack)"), AssetClass->GetDisplayNameText());
 							}
 							else
 							{
-								return FText::Format(LOCTEXT("CardLabelText_ValidAssets", "{0} ({1} {2})"), FText::FromString(AssetClass->GetName()), FText::FromString(FString::FromInt(CardAssetToImportCount)), CardAssetToImportCount > 1 ? LOCTEXT("CardAssetsPlural", "assets") : LOCTEXT("CardAssetSingle", "asset"));
+								return FText::Format(LOCTEXT("CardLabelText_ValidAssets", "{0} ({1} {2})"), AssetClass->GetDisplayNameText(), FText::FromString(FString::FromInt(CardAssetToImportCount)), CardAssetToImportCount > 1 ? LOCTEXT("CardAssetsPlural", "assets") : LOCTEXT("CardAssetSingle", "asset"));
 							}
 						})
 					.ToolTipText_Lambda([this]()
