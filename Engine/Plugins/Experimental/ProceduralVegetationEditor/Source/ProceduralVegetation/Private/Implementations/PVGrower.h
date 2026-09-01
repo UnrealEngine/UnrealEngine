@@ -4,22 +4,17 @@
 
 #include "DataTypes/PVGrowerParams.h"
 #include "CoreMinimal.h"
+#include "PVGrowerData.h"
+#include "PVLightDetection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Nodes/PVObjectInteractionSettings.h"
 
-class UPVGrowerData;
-class UPVGrowerPoint;
-class UPVGrowerPrimitive;
-struct FPVBud;
 struct FPVColliderMeshData;
-struct FPVPointGravityAttribute;
-struct FPVPointLightVectorData;
 struct FPVSeedPoint;
+struct FPVPointGravityAttribute;
 
 struct FPVGrower
 {
-	static PROCEDURALVEGETATION_API void Grow(const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& InCollection, bool bUseSplitPoints = true);
-
 	static void Grow(const FPVSeedPoint& SeedPoint, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& InCollection, bool bUseSplitPoints = true);
 
 	static void Grow(const FManagedArrayCollection& InCollection, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& Collection, bool bUseSplitPoints = true);
