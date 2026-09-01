@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "DataTypes/PVGrowerParams.h"
 #include "Engine/DataAsset.h"
-#include "Implementations/PVGrower.h"
 #include "ProceduralVegetationGrowerPreset.generated.h"
 
 UCLASS(BlueprintType)

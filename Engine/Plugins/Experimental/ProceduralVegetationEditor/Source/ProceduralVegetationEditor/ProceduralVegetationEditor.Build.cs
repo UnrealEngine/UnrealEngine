@@ -13,6 +13,7 @@ public class ProceduralVegetationEditor : ModuleRules
 			{
 				"AdvancedPreviewScene",
 				"AssetDefinition",
+				"AssetRegistry",
 				"AssetTools",
 				"Chaos",
 				"ContentBrowser",
@@ -49,7 +50,8 @@ public class ProceduralVegetationEditor : ModuleRules
 				"StaticMeshDescription",
 				"ToolMenus",
 				"ToolWidgets",
-				"UnrealEd"
+				"UnrealEd",
+				"WorkspaceMenuStructure"
 			}
 		);
 	}
