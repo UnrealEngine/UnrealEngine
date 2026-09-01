@@ -26,6 +26,7 @@
 #include "NiagaraGraph.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraHlslTranslator.h"
+#include "NiagaraNodeCustomHlsl.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
@@ -115,6 +116,11 @@ TSet<FName> FNiagaraEditorUtilities::GetSystemConstantNames()
 		SystemConstantNames.Add(SystemConstant.GetName());
 	}
 	return SystemConstantNames;
+}
+
+bool FNiagaraEditorUtilities::IsCustomHlslAllowed()
+{
+	return GetDefault<UNiagaraEditorSettings>()->IsVisibleClass(UNiagaraNodeCustomHlsl::StaticClass());
 }
 
 void FNiagaraEditorUtilities::GetTypeDefaultValue(const FNiagaraTypeDefinition& Type, TArray<uint8>& DefaultData)

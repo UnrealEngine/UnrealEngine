@@ -4074,8 +4074,7 @@ bool UNiagaraStackFunctionInput::OpenSourceAsset() const
 
 bool UNiagaraStackFunctionInput::SupportsCustomExpressions() const
 {
-	const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
-	return NiagaraEditorSettings->IsVisibleClass(UNiagaraNodeCustomHlsl::StaticClass());
+	return FNiagaraEditorUtilities::IsCustomHlslAllowed();
 }
 
 void UNiagaraStackFunctionInput::GetAvailableScriptUsagesForSharedParameters(TArray<ENiagaraScriptUsage>& OutUsages) const
