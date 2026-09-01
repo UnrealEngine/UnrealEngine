@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "SceneInterface.h"
+#include "UObject/StrongObjectPtr.h"
 
 FFastGeoAsyncRenderStateJobQueue::FFastGeoAsyncRenderStateJobQueue(FSceneInterface* InScene)
 	: Scene(InScene)
@@ -27,34 +28,41 @@ void FFastGeoAsyncRenderStateJobQueue::AddJob(const FJob& Job)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::AddJob);
 	check(IsInGameThread());
 
+	// Runs on the game thread, so garbage collection cannot free the container here and resolving without pinning is
+	// enough. Get() also filters out a container already marked garbage, which has no render state work left worth
+	// starting. Resolve before queueing so a rejected job is not left in the set: the Begin_GameThread callback below
+	// is what pairs with OnPostExecute_GameThread, and neither runs for a job that was never queued.
+	UFastGeoContainer* Container = Job.FastGeo.Get();
+	if (!ensure(Container))
+	{
+		return;
+	}
+
 	if (!PendingJobs.IsValid())
 	{
 		PendingJobs = MakeUnique<FJobSet>();
 	}
 	PendingJobs->Add(Job);
 
-	check(::IsValid(Job.FastGeo));
+	switch (Job.Type)
 	{
-		switch (Job.Type)
-		{
-		case EJobType::PrecachePSOs:
-			Job.FastGeo->OnPrecachePSOsBegin_GameThread();
-			break;
-		case EJobType::CreateRenderState:
-			Job.FastGeo->OnCreateRenderStateBegin_GameThread();
-			break;
-		case EJobType::DestroyRenderState:
-			Job.FastGeo->OnDestroyRenderStateBegin_GameThread();
-			break;
+	case EJobType::PrecachePSOs:
+		Container->OnPrecachePSOsBegin_GameThread();
+		break;
+	case EJobType::CreateRenderState:
+		Container->OnCreateRenderStateBegin_GameThread();
+		break;
+	case EJobType::DestroyRenderState:
+		Container->OnDestroyRenderStateBegin_GameThread();
+		break;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-		case EJobType::DeferredCreateRenderState:
-			Job.FastGeo->OnDeferredCreateRenderStateBegin_GameThread();
-			break;
-		case EJobType::RecreateRenderState:
-			Job.FastGeo->OnRecreateRenderStateBegin_GameThread();
-			break;
+	case EJobType::DeferredCreateRenderState:
+		Container->OnDeferredCreateRenderStateBegin_GameThread();
+		break;
+	case EJobType::RecreateRenderState:
+		Container->OnRecreateRenderStateBegin_GameThread();
+		break;
 #endif
-		}
 	}
 }
 
@@ -183,39 +191,46 @@ void FFastGeoAsyncRenderStateJobQueue::FJobSet::OnPostExecute_GameThread() const
 
 void FFastGeoAsyncRenderStateJobQueue::FJob::Execute() const
 {
-	if (::IsValid(FastGeo))
+	// Runs on a pipe worker. Pin rather than only resolving: the container must stay alive for the
+	// whole call, not merely be non-null on entry. Pin acquires the garbage collection lock, so this
+	// worker can block until an in-progress reachability pass completes, and the ref-count it then
+	// takes makes the container a garbage collection root until this scope ends. Resolves to null for
+	// a container that has been collected or marked garbage, in which case the concurrent work is
+	// skipped -- nothing consumes its results anymore.
+	TStrongObjectPtr<UFastGeoContainer> PinnedFastGeo = FastGeo.Pin();
+	if (UFastGeoContainer* Container = PinnedFastGeo.Get())
 	{
 		switch (Type)
 		{
 		case EJobType::PrecachePSOs:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::PrecachePSOs);
-			FastGeo->OnPrecachePSOs_Concurrent();
+			Container->OnPrecachePSOs_Concurrent();
 		}
 		break;
 		case EJobType::CreateRenderState:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::CreateRenderState);
-			FastGeo->OnCreateRenderState_Concurrent();
+			Container->OnCreateRenderState_Concurrent();
 		}
 		break;
 		case EJobType::DestroyRenderState:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::DestroyRenderState);
-			FastGeo->OnDestroyRenderState_Concurrent();
+			Container->OnDestroyRenderState_Concurrent();
 		}
 		break;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 		case EJobType::DeferredCreateRenderState:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::DeferredCreateRenderState);
-			FastGeo->OnDeferredCreateRenderState_Concurrent();
+			Container->OnDeferredCreateRenderState_Concurrent();
 		}
 		break;
 		case EJobType::RecreateRenderState:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::RecreateRenderState);
-			FastGeo->OnRecreateRenderState_Concurrent();
+			Container->OnRecreateRenderState_Concurrent();
 		}
 		break;
 #endif
@@ -225,25 +240,27 @@ void FFastGeoAsyncRenderStateJobQueue::FJob::Execute() const
 
 void FFastGeoAsyncRenderStateJobQueue::FJob::OnPostExecute_GameThread() const
 {
-	if (::IsValid(FastGeo))
+	// Garbage collection runs on the game thread, so it cannot free the container while this call is
+	// in progress. Resolving is enough here -- no pin needed.
+	if (UFastGeoContainer* Container = FastGeo.Get())
 	{
 		switch (Type)
 		{
 		case EJobType::PrecachePSOs:
-			FastGeo->OnPrecachePSOsEnd_GameThread();
+			Container->OnPrecachePSOsEnd_GameThread();
 			break;
 		case EJobType::CreateRenderState:
-			FastGeo->OnCreateRenderStateEnd_GameThread();
+			Container->OnCreateRenderStateEnd_GameThread();
 			break;
 		case EJobType::DestroyRenderState:
-			FastGeo->OnDestroyRenderStateEnd_GameThread();
+			Container->OnDestroyRenderStateEnd_GameThread();
 			break;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 		case EJobType::DeferredCreateRenderState:
-			FastGeo->OnDeferredCreateRenderStateEnd_GameThread();
+			Container->OnDeferredCreateRenderStateEnd_GameThread();
 			break;
 		case EJobType::RecreateRenderState:
-			FastGeo->OnRecreateRenderStateEnd_GameThread();
+			Container->OnRecreateRenderStateEnd_GameThread();
 			break;
 #endif
 		}

@@ -4,6 +4,8 @@
 
 #include "Tasks/Task.h"
 #include "Tasks/Pipe.h"
+#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "FastGeoContainer.h"
 
 class FSceneInterface;
@@ -31,21 +33,27 @@ struct FFastGeoAsyncRenderStateJobQueue
 			, Type(InType)
 		{}
 
-		bool IsValid() const { return ::IsValid(FastGeo); }
 		void Execute() const;
 		void OnPostExecute_GameThread() const;
 
 		inline bool operator == (const FJob& Other) const
 		{
-			return (FastGeo == Other.FastGeo) && (Type == Other.Type);
+			// Compare index and serial number rather than the resolved objects: TWeakObjectPtr::operator== reports any two
+			// stale pointers as equal, while GetTypeHash below keeps hashing their distinct index/serial pairs. That would
+			// break the TSet invariant that equal elements hash identically. TWeakObjectPtrSetKeyFuncs pairs the same two
+			// operations for the same reason.
+			return FastGeo.HasSameIndexAndSerialNumber(Other.FastGeo) && (Type == Other.Type);
 		}
 
 		friend inline uint32 GetTypeHash(const FJob& InJob)
 		{
-			return GetTypeHash(TPair<UFastGeoContainer*, EJobType>{InJob.FastGeo, InJob.Type});
+			return GetTypeHash(TPair<TWeakObjectPtr<UFastGeoContainer>, EJobType>{InJob.FastGeo, InJob.Type});
 		}
 
-		UFastGeoContainer* FastGeo;
+		// Weak rather than raw: a job can outlive the container it references, and FWeakObjectPtr
+		// stores an object index and serial number instead of the object address, so resolving it
+		// never reads memory that may already have been reclaimed.
+		TWeakObjectPtr<UFastGeoContainer> FastGeo;
 		EJobType Type;
 	};
 
