@@ -1793,10 +1793,19 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	FValueRef AEqualsBValue = Em.TryInput(&AEqualsB);
 	FValueRef ALessThanBValue = Em.InputDefaultFloat(&ALessThanB, 0.f);
 
+	// This node is componentwise so that with vector A/B we pick an arm per component.
+	auto EmitSelectOrBranch = [&Em](FValueRef Condition, FValueRef True, FValueRef False)
+	{
+		const bool bComponentwise = Condition.IsValid() && True.IsValid() && False.IsValid()
+			&& Condition->Type.AsVector().IsSet() && True->Type.IsPrimitive() && False->Type.IsPrimitive();
+
+		return bComponentwise ? Em.Select(Condition, True, False) : Em.Branch(Condition, True, False);
+	};
+
 	// Greater/less split, matching the legacy translator: select(A >= B, AGreaterThanB, ALessThanB).
 	// If the equals value isn't present (see below), AGreaterThanBValue also covers the equal case.
 	FValueRef AGreaterOrEqualsBConditionValue = Em.GreaterThanOrEquals(AValue, BValue);
-	FValueRef OutputValue = Em.Branch(AGreaterOrEqualsBConditionValue, AGreaterThanBValue, ALessThanBValue);
+	FValueRef OutputValue = EmitSelectOrBranch(AGreaterOrEqualsBConditionValue, AGreaterThanBValue, ALessThanBValue);
 
 	// Equals value is optional. When present, emit it as the OUTER test with AEqualsB on the false
 	// branch, to match the legacy translator: select(abs(A - B) > Threshold, greater/less, AEqualsB).
@@ -1804,7 +1813,7 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	if (AEqualsBValue.IsValid())
 	{
 		FValueRef NotAlmostEqualsConditionValue = Em.GreaterThan(Em.Abs(Em.Subtract(AValue, BValue)), Em.ConstantFloat(EqualsThreshold));
-		OutputValue = Em.Branch(NotAlmostEqualsConditionValue, OutputValue, AEqualsBValue);
+		OutputValue = EmitSelectOrBranch(NotAlmostEqualsConditionValue, OutputValue, AEqualsBValue);
 	}
 
 	Em.Output(0, OutputValue);
