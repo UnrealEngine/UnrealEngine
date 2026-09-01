@@ -347,6 +347,14 @@ namespace UE
 
 			void CleanUp();
 
+			/**
+			 * Scratch world for the scene objects of this import that are not going into a level. Created on first use
+			 * and destroyed with the import, so two imports never share one. Anything that needs the content to outlive
+			 * the import must hold its own reference to this world. Returns nullptr if it could not be created.
+			 * Game thread only.
+			 */
+			UWorld* GetOrCreateTransientWorld();
+
 			double TaskExecuteStarted;
 
 			// This class owns the Analytics Handler and manages its lifetime.
@@ -356,6 +364,8 @@ namespace UE
 				static TMap<int32, TArray<TObjectPtr<UObject>>> ExtractImportedObjectsPerSourceIndex(TMap<int32, TArray<FImportedObjectInfo>>& InObjectInfoPerSourceIndex);
 
 		private:
+			TStrongObjectPtr<UWorld> TransientWorld;
+
 			FCriticalSection ClassPermissionLock;
 			// Set of classes whose creation has been denied.
 			TSet<UClass*> DeniedClasses;
@@ -912,19 +922,6 @@ public:
 	UE_API UInterchangeEditorUtilitiesBase* GetEditorUtilities() const;
 
 	/**
-	 * Get the shared transient world, lazily creating it on first use. Importers that need a scratch UWorld (e.g. to
-	 * spawn actors, or build level-instance / blueprint assets) should share this one instead of creating their own.
-	 * Returns nullptr if the world could not be created. Game thread only.
-	 */
-	UE_API UWorld* GetOrCreateTransientWorld();
-
-	/**
-	 * Destroy the shared transient world (if any) so the next GetOrCreateTransientWorld() creates a fresh one - use to
-	 * clear spawned content between imports. Game thread only.
-	 */
-	UE_API void ResetTransientWorld();
-
-	/**
 	 * Check if a non-parallel translator is unlocked for using.
 	 */
 	UE_API bool CanUseTranslator(UInterchangeTranslatorBase* Translator) const;
@@ -1055,10 +1052,6 @@ private:
 
 	//We support one editor utilities class
 	TStrongObjectPtr<UInterchangeEditorUtilitiesBase> EditorUtilities = nullptr;
-
-	//Shared transient world handed to importers that need a scratch UWorld (game thread only). Lazily created by
-	//GetOrCreateTransientWorld and destroyed by ResetTransientWorld / at engine pre-exit.
-	TStrongObjectPtr<UWorld> TransientWorld = nullptr;
 
 	//If interchange is currently importing, we have a timer to watch the cancel and we block GC.
 	FThreadSafeBool bIsActive = false;

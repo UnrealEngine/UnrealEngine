@@ -246,8 +246,7 @@ void UInterchangeDatasmithPipeline::ExecutePostImportPipeline(const UInterchange
 		MeshPipeline->ScriptedExecutePostImportPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
 	}
 
-	const bool bSceneImport = CacheContextParam.ContextType == EInterchangePipelineContext::SceneImport || CacheContextParam.ContextType == EInterchangePipelineContext::SceneReimport;
-	if (bSceneImport)
+	if (IsSceneImportContext())
 	{
 		if (LevelPipeline)
 		{

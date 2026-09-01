@@ -266,7 +266,6 @@ void UE::Interchange::FTaskParsing::Execute()
 			//Translation and pipelines are not executed, compute the children cache for translated and factory nodes
 			BaseNodeContainer->ComputeChildrenCache();
 
-			const bool bCanImportSceneNode = AsyncHelper->TaskData.ImportType == EImportType::ImportType_Scene;
 			BaseNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>([&](const FString& NodeUID, UInterchangeFactoryBaseNode* FactoryNode)
 			{
 				UClass* ObjectClass = FactoryNode->GetObjectClass();
@@ -277,11 +276,6 @@ void UE::Interchange::FTaskParsing::Execute()
 						if (UInterchangeFactoryBase* FactoryCDO = Cast<UInterchangeFactoryBase>(RegisteredFactoryClass->GetDefaultObject()))
 						{
 							const bool bIsSceneNode = (FactoryCDO->GetFactoryAssetType() == EInterchangeFactoryAssetType::None);
-							if (bIsSceneNode && !bCanImportSceneNode)
-							{
-								//nothing we can import from this element
-								return;
-							}
 
 							FTaskData NodeTaskData;
 							NodeTaskData.UniqueID = FactoryNode->GetUniqueID();

@@ -1859,8 +1859,12 @@ void SInterchangePipelineConfigurationDialog::UpdatePreviewContainer(bool bUpdat
 		if (UInterchangePipelineBase* DuplicatedPipeline = DuplicateObject<UInterchangePipelineBase>(PipelineItem->Pipeline, GetTransientPackage()))
 		{
 			DuplicatedPipeline->TransferAdjustSettings(PipelineItem->Pipeline);
-			DuplicatedPipeline->SetResultsContainer(Results);
-			DuplicatedPipeline->ScriptedExecutePipeline(PreviewNodeContainer.Get(), SourceDatas, ContentBasePath);
+			//Preview only the pipelines the import would run, so the preview follows the settings the user is editing.
+			if (DuplicatedPipeline->ScriptedCanExecutePipeline())
+			{
+				DuplicatedPipeline->SetResultsContainer(Results);
+				DuplicatedPipeline->ScriptedExecutePipeline(PreviewNodeContainer.Get(), SourceDatas, ContentBasePath);
+			}
 			ClearObjectFlags(DuplicatedPipeline);
 		}
 	}

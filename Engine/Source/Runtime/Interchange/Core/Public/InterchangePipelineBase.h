@@ -245,6 +245,24 @@ public:
 		return GetPipelineDisplayName();
 	}
 
+	/*
+	 * Last chance for a pipeline to opt out of an import. It is called after AdjustSettingsForContext has applied
+	 * the context and after the import dialog has closed, so both the context and the pipeline's final settings can be
+	 * part of the answer.
+	 *
+	 * Returning false drops the pipeline before any of its execution functions are called: ExecutePipeline,
+	 * ExecutePostFactoryPipeline, ExecutePostImportPipeline and ExecutePostBroadcastPipeline. Override this instead of
+	 * returning early from each of them.
+	 * @note - The Interchange manager calls this function, not the virtual one that is called by the default implementation.
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Pipeline")
+	UE_API bool ScriptedCanExecutePipeline() const;
+	/** The default implementation, which is called if the Blueprint does not have any implementation, calls the virtual CanExecutePipeline(). */
+	bool ScriptedCanExecutePipeline_Implementation() const
+	{
+		return CanExecutePipeline();
+	}
+
 	/**
 	 * ScriptedExecutePipeline, is call after the translation and before we parse the graph to call the factory.
 	 * This is where factory node should be created by the pipeline.
@@ -312,12 +330,6 @@ public:
 	void ScriptedExecuteExportPipeline_Implementation(UInterchangeBaseNodeContainer* BaseNodeContainer)
 	{
 		ExecuteExportPipeline(BaseNodeContainer);
-	}
-
-	UE_DEPRECATED(5.4, "This function will be remove, call CanExecuteOnAnyThread function")
-	bool ScriptedCanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask)
-	{
-		return CanExecuteOnAnyThread(PipelineTask);
 	}
 
 	/**
@@ -596,9 +608,27 @@ public:
 
 protected:
 
+	/** Return true if this pipeline instance is used for a Level import or reimport. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
+	bool IsSceneImportContext() const
+	{
+		return CacheContextParam.ContextType == EInterchangePipelineContext::SceneImport
+			|| CacheContextParam.ContextType == EInterchangePipelineContext::SceneReimport;
+	}
+
+	/** Return true if this pipeline instance is used for an Asset import or reimport. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
+	bool IsAssetImportContext() const
+	{
+		return CacheContextParam.ContextType == EInterchangePipelineContext::AssetImport
+			|| CacheContextParam.ContextType == EInterchangePipelineContext::AssetReimport;
+	}
+
 	UE_API virtual FString GetCategoryNameForAnalytics(const TArray<const FProperty*>& PropertyChain) const;
 
 	UE_API virtual FString GetPipelineDisplayName() const;
+
+	virtual bool CanExecutePipeline() const { return true; }
 
 	virtual void ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath)
 	{
