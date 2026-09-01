@@ -59,13 +59,20 @@ UEntityPrefabThumbnailRenderer::UEntityPrefabThumbnailRenderer(const FObjectInit
 bool UEntityPrefabThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
 	UClass* GeneratedClass = EntityPrefabThumbnailRendererLocals::ResolvePrefabGeneratedClass(Object);
-	if (!GeneratedClass || !GeneratedClass->IsChildOf(verse::entity::StaticClass()))
+	if (!IsValid(GeneratedClass) || !GeneratedClass->IsChildOf(verse::entity::StaticClass()))
+	{
+		return false;
+	}
+
+	// A delete dirties thumbnails while it is still nulling references, so the CDO of a consigned-to-oblivion
+	// class can reach here with null owned entities, which the entity walks below would assert on.
+	if (GeneratedClass->HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
 		return false;
 	}
 
 	verse::entity* DefaultObject = Cast<verse::entity>(GeneratedClass->GetDefaultObject());
-	if (!DefaultObject)
+	if (!IsValid(DefaultObject))
 	{
 		return false;
 	}
