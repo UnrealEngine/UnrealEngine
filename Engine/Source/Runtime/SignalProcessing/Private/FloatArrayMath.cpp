@@ -2972,6 +2972,67 @@ namespace Audio
 #endif
 	}
 
+	void ArraySparseInterleave(TArrayView<const TArrayView<const float>> InChannels, int32 InNumFrames, TArrayView<float> OutBuffer)
+	{
+		CSV_SCOPED_TIMING_STAT(Audio_Dsp, ArraySparseInterleave);
+
+		const int32 NumChannels = InChannels.Num();
+		checkf(OutBuffer.Num() == InNumFrames * NumChannels, TEXT("Output buffer must hold InNumFrames * NumChannels samples (%d vs %d)"), OutBuffer.Num(), InNumFrames * NumChannels);
+
+		if (NumChannels <= 0 || InNumFrames <= 0)
+		{
+			return;
+		}
+
+		float* RESTRICT OutBufferPtr = OutBuffer.GetData();
+
+		int32 NumSilentChannels = 0;
+		for (const TArrayView<const float>& Channel : InChannels)
+		{
+			NumSilentChannels += Channel.IsEmpty() ? 1 : 0;
+		}
+
+		// Nothing to interleave, and one contiguous clear beats NumChannels strided zero loops.
+		if (NumSilentChannels == NumChannels)
+		{
+			FMemory::Memzero(OutBufferPtr, sizeof(float) * OutBuffer.Num());
+			return;
+		}
+
+		// Otherwise every channel writes its own stride, silent or not, so each destination slot is stored
+		// exactly once. Clearing the whole destination up front instead would store most of it twice, since
+		// the channels that do carry audio immediately overwrite what was just cleared.
+		for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ChannelIdx++)
+		{
+			const TArrayView<const float> Channel = InChannels[ChannelIdx];
+
+			// A bound, not a feature: this is a public API over views, so copy only what the caller actually
+			// passed rather than trusting InNumFrames. A channel is expected to be a whole block or empty.
+			const int32 NumFramesToCopy = FMath::Min(InNumFrames, Channel.Num());
+
+			float* RESTRICT OutFramePtr = OutBufferPtr + ChannelIdx;
+
+			if (NumFramesToCopy > 0)
+			{
+				const float* RESTRICT ChannelPtr = Channel.GetData();
+				checkf(!MathIntrinsics::DoFloatBuffersOverlap(ChannelPtr, NumFramesToCopy, OutBufferPtr, OutBuffer.Num()), TEXT("Input channel %d overlaps OutBuffer"), ChannelIdx);
+
+				for (int32 FrameIdx = 0; FrameIdx < NumFramesToCopy; FrameIdx++)
+				{
+					*OutFramePtr = ChannelPtr[FrameIdx];
+					OutFramePtr += NumChannels;
+				}
+			}
+
+			// Whatever the channel did not reach is silence. For an absent channel that is its whole stride.
+			for (int32 FrameIdx = NumFramesToCopy; FrameIdx < InNumFrames; FrameIdx++)
+			{
+				*OutFramePtr = 0.f;
+				OutFramePtr += NumChannels;
+			}
+		}
+	}
+
 	void ArrayDeinterleave(const FAlignedFloatBuffer& InBuffer, TArray<FAlignedFloatBuffer>& OutBuffers, const int32 InChannels)
 	{
 		check(InChannels > 0);

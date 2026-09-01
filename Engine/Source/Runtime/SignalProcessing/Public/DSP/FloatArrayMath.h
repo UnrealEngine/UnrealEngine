@@ -272,6 +272,11 @@ namespace Audio
 	 */
 	SIGNALPROCESSING_API void ArrayInterleave2Channel(TArrayView<const float> InChannel0, TArrayView<const float> InChannel1, TArrayView<float> OutBuffer);
 
+	/** Interleaves samples from an array of input buffers, where an empty view is treated as sparse (silence).
+	 *  Each channel is expected to be either a whole block of InNumFrames or empty.
+	 */
+	SIGNALPROCESSING_API void ArraySparseInterleave(TArrayView<const TArrayView<const float>> InChannels, int32 InNumFrames, TArrayView<float> OutBuffer);
+
 	/** Interleaves samples from an array of input buffers */
 	SIGNALPROCESSING_API void ArrayDeinterleave(const FAlignedFloatBuffer& InBuffer, TArray<FAlignedFloatBuffer>& OutBuffers, const int32 InChannels);
 
