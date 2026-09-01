@@ -1099,7 +1099,7 @@ enum class EStateTreeExternalDataRequirement : uint8
 };
 
 
-UENUM()
+UENUM(BlueprintType)
 enum class EStateTreePropertyUsage : uint8
 {
 	Invalid,
