@@ -45,7 +45,10 @@ UEditorState::FOperationResult ULevelEditorCameraEditorState::CaptureState()
 	const FLevelEditorViewportClient& LevelViewportClient = LevelViewport->GetLevelViewportClient();
 	CameraLocation = LevelViewportClient.GetViewLocation();
 	CameraRotation = LevelViewportClient.GetViewRotation();
-	CameraFOVAngle = LevelViewportClient.FOVAngle;
+
+	// Capture the FOV that is currently rendered rather than the viewport's stored FOV, as they
+	// differ when the view inherits its FOV from another source (ex: when piloting a camera actor).
+	CameraFOVAngle = LevelViewportClient.ViewFOV;
 
 	return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("CaptureStateSuccess", "Location=({0}) Rotation=({1}) FOV={2}"), FText::FromString(CameraLocation.ToString()), FText::FromString(CameraRotation.ToString()), CameraFOVAngle));
 }
