@@ -132,6 +132,9 @@ public:
 	*/
 	UE_API void RegisterQoSSettingsChangedDelegate(const FSimpleDelegate& OnQoSSettingsChanged);
 
+	/** True if PostReloadConfig asked for a new ping. */
+	UE_API bool HasPendingQosReevaluation() const;
+
 	/**
 	 * Delegate that fires whenever the current QoS region ID changes.
 	 */

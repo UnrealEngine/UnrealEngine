@@ -557,6 +557,9 @@ public:
 
 	UE_API void RegisterQoSSettingsChangedDelegate(const FSimpleDelegate& OnQoSSettingsChanged);
 
+	/** True if PostReloadConfig asked for a new ping. */
+	UE_API bool HasPendingQosReevaluation() const;
+
 	DECLARE_MULTICAST_DELEGATE(FOnQosEvalCompleteDelegate);
 
 	/**
@@ -710,6 +713,12 @@ private:
 	FSimpleDelegate OnQoSSettingsChangedDelegate;
 
 	FOnQosRegionIdChanged OnQosRegionIdChangedDelegate;
+
+	/** Set in PostReloadConfig. Cleared when a ping of those lists starts. */
+	bool bPendingQosReevaluation;
+
+	/** True if the in-flight ping started because of PostReloadConfig. */
+	bool bEvalStartedForPendingReevaluation;
 
 	static UE_API const TCHAR* SubspaceDelimiterDefault;
 };

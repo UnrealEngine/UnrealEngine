@@ -18,6 +18,14 @@
 
 namespace QosCvars
 {
+	static bool bReevaluateAfterConfigReload = true;
+	static FAutoConsoleVariableRef CVarbReevaluateAfterConfigReload(
+		TEXT("QOS.ReevaluateAfterConfigReload"),
+		bReevaluateAfterConfigReload,
+		TEXT("If true, a QoS config reload requests a new ping.\n")
+		TEXT("true Enables. false disables."),
+		ECVF_Default);
+
 	static bool bIncludeAllSubregionPreferences = true;
 	static FAutoConsoleVariableRef CVarbIncludeAllSubregionPreferences(
 		TEXT("QOS.IncludeAllSubregionPreferences"),
@@ -203,6 +211,8 @@ UQosRegionManager::UQosRegionManager(const FObjectInitializer& ObjectInitializer
 	, LastCheckTimestamp(0)
 	, Evaluator(nullptr)
 	, QosEvalResult(EQosCompletionResult::Invalid)
+	, bPendingQosReevaluation(false)
+	, bEvalStartedForPendingReevaluation(false)
 {
 	check(GConfig);
 	GConfig->GetString(TEXT("Qos"), TEXT("ForceRegionId"), ForceRegionId, GEngineIni);
@@ -280,6 +290,13 @@ void UQosRegionManager::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 
 		RefreshUsableSubregions();
 		SanityCheckDefinitions();
+
+		if (QosCvars::bReevaluateAfterConfigReload)
+		{
+			bPendingQosReevaluation = true;
+			LastCheckTimestamp = 0;
+			UE_LOGF(LogQos, Log, "[UQosRegionManager::PostReloadConfig] requested reevaluation");
+		}
 	}
 }
 
@@ -413,13 +430,20 @@ FString UQosRegionManager::GetAdvertisedSubregionId()
 	return Subregion.SubregionString;
 }
 
+bool UQosRegionManager::HasPendingQosReevaluation() const
+{
+	return QosCvars::bReevaluateAfterConfigReload && bPendingQosReevaluation;
+}
+
 void UQosRegionManager::BeginQosEvaluation(UWorld* World, const TSharedPtr<IAnalyticsProvider>& AnalyticsProvider, const FSimpleDelegate& OnComplete)
 {
 	check(World);
 
 	UE_LOGF(LogQos, Log, "[UQosRegionManager::BeginQosEvaluation] starting!");
+	const bool bPendingReevaluation = HasPendingQosReevaluation();
 	// There are valid cached results, use them
-	if ((RegionOptions.Num() > 0) &&
+	if (!bPendingReevaluation &&
+		(RegionOptions.Num() > 0) &&
 		(QosEvalResult == EQosCompletionResult::Success) &&
 		(FDateTime::UtcNow() - LastCheckTimestamp).GetTotalSeconds() <= LAST_REGION_EVALUATION)
 	{
@@ -438,6 +462,8 @@ void UQosRegionManager::BeginQosEvaluation(UWorld* World, const TSharedPtr<IAnal
 	if (Evaluator == nullptr)
 	{
 		UE_LOGF(LogQos, Log, "[UQosRegionManager::BeginQosEvaluation] no eval in progress, creating new evaluator");
+		bEvalStartedForPendingReevaluation = bPendingQosReevaluation;
+		bPendingQosReevaluation = false;
 		// create a new evaluator and start the process of running
 		Evaluator = NewObject<UQosEvaluator>();
 		Evaluator->AddToRoot();
@@ -573,6 +599,12 @@ void UQosRegionManager::OnQosEvaluationComplete(EQosCompletionResult Result, con
 #if DEBUG_SUBCOMPARE_BY_SUBSPACE
 	DumpRegionStats();
 #endif // DEBUG_SUBCOMPARE_BY_SUBSPACE
+
+	if (bEvalStartedForPendingReevaluation && QosEvalResult != EQosCompletionResult::Success)
+	{
+		bPendingQosReevaluation = true;
+	}
+	bEvalStartedForPendingReevaluation = false;
 
 	OnQosEvalCompleteDelegate.Broadcast();
 	OnQosEvalCompleteDelegate.Clear();

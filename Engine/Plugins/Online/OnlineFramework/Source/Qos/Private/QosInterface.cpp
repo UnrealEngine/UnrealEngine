@@ -130,6 +130,12 @@ void FQosInterface::RegisterQoSSettingsChangedDelegate(const FSimpleDelegate& On
 	RegionManager->RegisterQoSSettingsChangedDelegate(OnQoSSettingsChanged);
 }
 
+bool FQosInterface::HasPendingQosReevaluation() const
+{
+	check(RegionManager);
+	return RegionManager->HasPendingQosReevaluation();
+}
+
 FQosInterface::FOnQosRegionIdChanged& FQosInterface::OnQosRegionIdChanged()
 {
 	check(RegionManager);
