@@ -53,9 +53,16 @@
 //  Limits to prevent infinite recursion
 //
 
-#define MAX_INCLUDE_NESTING 200
-#define MAX_MACRO_NESTING 5000
-#define MAX_FILENAME 4096
+// Limit the number of nested includes to prevent runaway recursion if a header includes itself
+// without guards.
+#define MAX_INCLUDE_NESTING 64
+// Each level of macro expansion costs several KB of stack, mostly from the inline argument buffers in
+// maybe_expand_macro, so this has to stay small enough that the limit is reached before the stack runs out.
+#define MAX_MACRO_NESTING 64
+// Sizes the scratch buffer that process_include copies an unresolvable include name into, purely to format a
+// diagnostic. It lives in a frame that is on the stack for every level of include recursion, so keep it small;
+// the copy is clamped to it, and the names involved are directive text rather than resolved filesystem paths.
+#define MAX_FILENAME 256
 
 //////////////////////////////////////////////////////////////////////////////
 //
@@ -2164,7 +2171,35 @@ static int parse_directive_after_hash(const char** ptr_p, int* newlines)
 	}
 }
 
+static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, char* in_macro, struct macro_definition** final_function_macro);
+
+// preprocess_string recurses through maybe_expand_macro, and each level costs several KB of stack from the
+// inline argument buffers there, so bound the depth. This wrapper exists so the many early returns inside
+// preprocess_string_inner can't leak the count. Only macro expansion is counted here: file-level parsing of
+// an include chain is bounded by MAX_INCLUDE_NESTING in process_include instead.
 static void preprocess_string(parse_state* cs, int in_macro_expansion, char* in_macro, struct macro_definition** final_function_macro)
+{
+	pp_context* c = cs->context;
+	ppbool counted = (in_macro_expansion != IN_MACRO_no && in_macro_expansion != IN_MACRO_include_guard_scan);
+
+	// the counter only rises on macro expansion, so a plain include chain sits at zero and never trips this
+	if (c->macro_expansion_level >= MAX_MACRO_NESTING)
+	{
+		do_error(cs, "Macro expansion nested more than %d levels deep%s%s%s; possible unbounded recursive expansion.", MAX_MACRO_NESTING,
+				 in_macro ? " while expanding '" : "", in_macro ? in_macro : "", in_macro ? "'" : "");
+		return;
+	}
+
+	if (counted)
+		++c->macro_expansion_level;
+
+	preprocess_string_inner(cs, in_macro_expansion, in_macro, final_function_macro);
+
+	if (counted)
+		--c->macro_expansion_level;
+}
+
+static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, char* in_macro, struct macro_definition** final_function_macro)
 {
 	pp_context* c = cs->context;
 	conditional_state cons;
@@ -3761,6 +3796,16 @@ static int process_include(parse_state* cs, const char* start, conditional_state
 				const char* data;
 				char *result;
 				size_t len;
+
+				// bound the recursion here rather than exhausting the stack, e.g. for a header that
+				// includes itself without an include guard
+				if (c->include_nesting_level >= MAX_INCLUDE_NESTING)
+				{
+					do_error(cs, "'#include' nested more than %d levels deep while including '%s'; possible recursive include.",
+							 MAX_INCLUDE_NESTING, filename);
+					return RETURN_BEHAVIOR_return;
+				}
+
 				data = (*loadfile_callback)(filename, c->custom_context, &len);
 
 				if (data == NULL)
@@ -3770,8 +3815,10 @@ static int process_include(parse_state* cs, const char* start, conditional_state
 				}
 
 				c->num_includes += 1;
+				++c->include_nesting_level;
 				result = preprocess_string_from_file(cs, filename, data, len, cons->conditional_compilation_nesting_level, 1);
-				
+				--c->include_nesting_level;
+
 				(*freefile_callback)(filename, data, c->custom_context);
 
 				cs->dest = result;
