@@ -9,6 +9,7 @@
 #include "GeometryTypes.h"
 
 #include "DynamicMeshEditor.h"
+#include "Operations/CutCurveSideClassify.h"
 
 #include "Spatial/FastWinding.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
@@ -60,6 +61,36 @@ public:
 
 	/** Threshold to determine whether triangle in one mesh is inside or outside of the other */
 	double WindingThreshold = .5;
+
+	/** How to decide whether the triangles of each mesh are inside the other mesh */
+	enum class EInsideClassificationMode : uint8
+	{
+		/** Test each triangle independently, using the winding number (or a custom inside test) at its centroid */
+		PerTriangleWinding,
+		/**
+		 * Classify triangles by propagating inside/outside labels from the mesh-cut curves out to the connected mesh regions; see CutCurveSideClassify.h.
+		 * Regions touching no curve follow UnreachedRegionPolicy, and can be optionally classified per-region by the InsideTest.
+		 * Suitable for use with flat/very-open meshes, to give a consistent classification away from the explicit cut surface.
+		 */
+		CutCurvePropagation
+	};
+	EInsideClassificationMode InsideClassificationMode = EInsideClassificationMode::PerTriangleWinding;
+
+	/** How CutCurvePropagation labels regions that received no vote from an intersection curve */
+	enum class EUnreachedRegionPolicy : uint8
+	{
+		/** Evaluate the inside test (winding number by default) at one point per region. */
+		InsideTest,
+		/** Treat the whole region as inside the other mesh */
+		Inside,
+		/** Treat the whole region as outside the other mesh */
+		Outside
+	};
+	/** Unreached-region policy for regions of Meshes[0] and Meshes[1] respectively */
+	EUnreachedRegionPolicy UnreachedRegionPolicy[2]{ EUnreachedRegionPolicy::InsideTest, EUnreachedRegionPolicy::InsideTest };
+
+	/** CutCurvePropagation: see FCutCurveSideClassify::bQuarantineConflictedRegions */
+	bool bQuarantineConflictedRegions = true;
 
 	/** Put the Result mesh in the same space as the input.  If true, ResultTransform will be the identity transform. */
 	bool bPutResultInInputSpace = true;
@@ -122,6 +153,9 @@ public:
 
 	/** All edges created by mesh boolean algorithm. Only populated if bTrackAllNewEdges = true */
 	TSet<int32> AllNewEdges;
+
+	/** Classification reports per input mesh (cut curve gaps, repairs, conflicts). Only populated in CutCurvePropagation mode. */
+	FCutCurveSideClassify::FReport CutCurveClassifyReports[2];
 
 	/**
 	 * When doing an operation that merges two meshes (Union, Difference, Intersect)

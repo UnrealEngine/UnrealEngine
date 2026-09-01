@@ -217,6 +217,8 @@ bool FMeshBoolean::Compute()
 
 bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FCustomInsideMeshTest InsideMeshB)
 {
+	CutCurveClassifyReports[0] = CutCurveClassifyReports[1] = FCutCurveSideClassify::FReport();
+
 	// copy meshes
 	FDynamicMesh3 CutMeshB(*Meshes[1]);
 	if (Result != Meshes[0])
@@ -267,9 +269,22 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 
 	bool bOpOnSingleMesh = OperatesOnSingleMesh(Operation);
 
+	// the classifiers read the cutting mesh's normals, so set them up before the cut modifies the meshes
+	bool bUseCutCurveClassify = InsideClassificationMode == EInsideClassificationMode::CutCurvePropagation;
+	FCutCurveSideClassify RegionClassify[2];
+	TArray<int> RemappedChains[2]; // kept alongside the classifiers, which point into them
+	if (bUseCutCurveClassify)
+	{
+		RegionClassify[0].InitializeBeforeCut(Intersections, *CutMesh[1], 0);
+		if (!bOpOnSingleMesh)
+		{
+			RegionClassify[1].InitializeBeforeCut(Intersections, *CutMesh[0], 1);
+		}
+	}
+
 	// cut the meshes
 	FMeshMeshCut Cut(CutMesh[0], CutMesh[1]);
-	Cut.bTrackInsertedVertices = bCollapseDegenerateEdgesOnCut; // to collect candidates to collapse
+	Cut.bTrackInsertedVertices = bCollapseDegenerateEdgesOnCut || bUseCutCurveClassify; // for collapse candidates and cut-curve classification
 	Cut.bMutuallyCut = !bOpOnSingleMesh;
 	Cut.SnapTolerance = SnapTolerance;
 	Cut.Cut(Intersections);
@@ -280,6 +295,9 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 	}
 
 	int NumMeshesToProcess = bOpOnSingleMesh ? 1 : 2;
+
+	// vertex merges from degenerate-edge collapses, so cut-curve classification can follow the tracked chains
+	TMap<int, int> CutVertexCollapseRemap[2];
 
 	// collapse tiny edges along cut boundary
 	if (bCollapseDegenerateEdgesOnCut)
@@ -333,6 +351,10 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 				EMeshResult CollapseResult = CutMesh[MeshIdx]->CollapseEdge(EV.A, EV.B, .5, CollapseInfo);
 				if (CollapseResult == EMeshResult::Ok)
 				{
+					if (bUseCutCurveClassify)
+					{
+						CutVertexCollapseRemap[MeshIdx].Add(CollapseInfo.RemovedVertex, CollapseInfo.KeptVertex);
+					}
 					for (int i = 0; i < 2; i++)
 					{
 						if (AllEIDs.Contains(CollapseInfo.RemovedEdges[i]))
@@ -380,8 +402,10 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 			{
 				OtherSpatial.Build();
 			}
-			TFastWindingTree<FDynamicMesh3> LocalWinding(&OtherSpatial, UseInsideTest.bRequiresWinding);
+			// built below, once we know whether the classification path needs it
+			TFastWindingTree<FDynamicMesh3> LocalWinding(&OtherSpatial, false);
 			TFastWindingTree<FDynamicMesh3>* UseWinding = UseInsideTest.bRequiresWinding ? &LocalWinding : nullptr;
+			// the tree in this context is empty until one of the Build calls below, so the inside test cannot run before then
 			FCustomInsideTestContext InsideTestContext
 			{
 				.Spatial = &OtherSpatial,
@@ -397,6 +421,68 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 			{
 				bRemoveInside = 0;
 			}
+			bool bUseRegionClassify = false;
+			if (bUseCutCurveClassify)
+			{
+				RemappedChains[MeshIdx] = Cut.VertexChains[MeshIdx];
+				if (CutVertexCollapseRemap[MeshIdx].Num() > 0)
+				{
+					// chains are packed as a count followed by that many vertex ids
+					for (int ChainIdx = 0; ChainIdx < RemappedChains[MeshIdx].Num();)
+					{
+						int ChainLen = RemappedChains[MeshIdx][ChainIdx];
+						for (int ChainSubIdx = ChainIdx + 1; ChainSubIdx <= ChainIdx + ChainLen; ChainSubIdx++)
+						{
+							int VID = RemappedChains[MeshIdx][ChainSubIdx];
+							while (const int* MappedVID = CutVertexCollapseRemap[MeshIdx].Find(VID))
+							{
+								VID = *MappedVID;
+							}
+							RemappedChains[MeshIdx][ChainSubIdx] = VID;
+						}
+						ChainIdx += 1 + ChainLen;
+					}
+				}
+				RegionClassify[MeshIdx].bQuarantineConflictedRegions = bQuarantineConflictedRegions;
+				RegionClassify[MeshIdx].CutCurves.SetFromCut(Cut, MeshIdx);
+				RegionClassify[MeshIdx].CutCurves.VertexChains = &RemappedChains[MeshIdx]; // chains follow the collapses above
+				if (UnreachedRegionPolicy[MeshIdx] == EUnreachedRegionPolicy::Inside)
+				{
+					RegionClassify[MeshIdx].UnreachedRegionSide = FCutCurveSideClassify::ESide::Inside;
+				}
+				else if (UnreachedRegionPolicy[MeshIdx] == EUnreachedRegionPolicy::Outside)
+				{
+					RegionClassify[MeshIdx].UnreachedRegionSide = FCutCurveSideClassify::ESide::Outside;
+				}
+				// Note if Compute() fails, the CutCurveClassifyReports will record it and the boolean will fall back to using per-triangle inside tests instead
+				bUseRegionClassify = RegionClassify[MeshIdx].Compute();
+				CutCurveClassifyReports[MeshIdx] = RegionClassify[MeshIdx].Report;
+
+				// unreached regions carry no local evidence, so we also provide an optional fall back to the inside test for those regions only
+				if (bUseRegionClassify && RegionClassify[MeshIdx].UnreachedRegions.Num() > 0
+					&& UnreachedRegionPolicy[MeshIdx] == EUnreachedRegionPolicy::InsideTest)
+				{
+					if (UseInsideTest.bRequiresWinding)
+					{
+						LocalWinding.Build(true);
+					}
+					TArray<TPair<int32, FCutCurveSideClassify::ESide>> ResolvedSides;
+					ResolvedSides.Reserve(RegionClassify[MeshIdx].UnreachedRegions.Num());
+					for (int32 RegionIdx : RegionClassify[MeshIdx].UnreachedRegions)
+					{
+						FVector3d SeedCentroid = ProcessMesh.GetTriCentroid(RegionClassify[MeshIdx].Regions[RegionIdx].SeedTriangleID);
+						const bool bSeedInside = UseInsideTest.IsPointInsideFn(SeedCentroid, InsideTestContext);
+						ResolvedSides.Emplace(RegionIdx, bSeedInside ?
+							FCutCurveSideClassify::ESide::Inside : FCutCurveSideClassify::ESide::Outside);
+					}
+					RegionClassify[MeshIdx].SetRegionSides(ResolvedSides);
+				}
+			}
+			if (!bUseRegionClassify && UseInsideTest.bRequiresWinding)
+			{
+				LocalWinding.Build(true);
+			}
+
 			FMeshNormals OtherNormals(OtherSpatial.GetMesh());
 			OtherNormals.ComputeTriangleNormals();
 			const double OnPlaneTolerance = SnapTolerance;
@@ -471,8 +557,15 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 						}
 					}
 
-					// didn't already return a coplanar result; use the winding number
-					KeepTri[MeshIdx][TID] = (UseInsideTest.IsPointInsideFn(Centroid, InsideTestContext)) != bRemoveInside;
+					// didn't already return a coplanar result; use the region classification or the per-triangle inside test
+					if (bUseRegionClassify)
+					{
+						KeepTri[MeshIdx][TID] = (RegionClassify[MeshIdx].GetTriangleSide(TID) == FCutCurveSideClassify::ESide::Inside) != bRemoveInside;
+					}
+					else
+					{
+						KeepTri[MeshIdx][TID] = (UseInsideTest.IsPointInsideFn(Centroid, InsideTestContext)) != bRemoveInside;
+					}
 				});
 		}
 
