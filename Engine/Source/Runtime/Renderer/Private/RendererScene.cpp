@@ -704,9 +704,6 @@ void FScene::OnWorldCleanup()
 
 void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 {
-#if RHI_RAYTRACING
-	check(PackedToPersistentIndexMap.Num() == PrimitiveRayTracingGroupIds.Num());
-#endif
 #if UE_BUILD_DEBUG
 	MaxTypeOffsetIndex = MaxTypeOffsetIndex == INDEX_NONE ? TypeOffsetTable.Num() : MaxTypeOffsetIndex;
 	for (int32 i = 0; i < MaxTypeOffsetIndex; i++)
@@ -4830,9 +4827,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							PrimitiveData.SceneInfos[PackedToPersistentIndexMap[SourceIndex]]->PackedIndex = DestIndex;
 
 							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
-						#if RHI_RAYTRACING
-							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
-						#endif
 
 							SourceIndex = DestIndex;
 						}
@@ -4868,9 +4862,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			int SourceIndex = PackedToPersistentIndexMap.Num() - RemoveCount;
 
 			PackedToPersistentIndexMap.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
-			#if RHI_RAYTRACING
-			PrimitiveRayTracingGroupIds.RemoveAt(SourceIndex, RemoveCount);
-			#endif
 
 			CheckPrimitiveArrays();
 
@@ -5016,9 +5007,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		{
 			SCOPED_NAMED_EVENT(FScene_AddPrimitiveSceneInfos_ReserveMemory, FColor::Green);
 			PackedToPersistentIndexMap.Reserve(PackedToPersistentIndexMap.Num() + AddedLocalPrimitiveSceneInfos.Num());
-		#if RHI_RAYTRACING
-			PrimitiveRayTracingGroupIds.Reserve(PrimitiveRayTracingGroupIds.Num() + AddedLocalPrimitiveSceneInfos.Num());
-		#endif
 		}
 
 		while (AddedLocalPrimitiveSceneInfos.Num())
@@ -5049,9 +5037,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					TransformsRW[ScenePrimitiveId] = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
 					PrimitiveData.AlwaysVisible.Set(ScenePrimitiveId, PrimitiveSceneInfo->Proxy->IsAlwaysVisible());
 
-				#if RHI_RAYTRACING
-					PrimitiveRayTracingGroupIds.Add(Experimental::FHashElementId());
-				#endif
 
 					const int32 SourceIndex = PackedToPersistentIndexMap.Num();
 					PrimitiveSceneInfo->PackedIndex = SourceIndex;
@@ -5138,9 +5123,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							PersistentToPackedIndexMap[SourceSceneInfo->PersistentIndex.Index] = DestIndex;
 
 							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
-						#if RHI_RAYTRACING
-							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
-						#endif
 						}
 					}
 				}
@@ -5561,6 +5543,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			.Read(RayTracingSceneExtension->CachedRayTracingData)
 			.Read(RayTracingSceneExtension->PrimitiveRayTracingDatas)
 			.Read(RayTracingSceneExtension->RelevantToPathTracing)
+			.Read(RayTracingSceneExtension->PrimitiveRayTracingGroupIds)
 			.Read(PrimitiveData.PendingAddStaticMeshes)
 			.Read(PrimitiveData.PrimitivesNeedingStaticMeshUpdate)
 			.Read(PrimitiveData.InstanceDataAllocations)

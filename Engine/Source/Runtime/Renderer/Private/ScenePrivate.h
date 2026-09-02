@@ -508,8 +508,6 @@ public:
 		return bSkipAlwaysVisible;
 	}
 #if RHI_RAYTRACING
-	/** Packed array of ray tracing primitive group id hash indices. */
-	TArray<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;
 	/** Aggregate bounds for all primitives which share a ray tracing group id. */
 	struct FRayTracingCullingGroup
 	{

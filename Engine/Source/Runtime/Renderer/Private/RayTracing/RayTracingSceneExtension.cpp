@@ -31,6 +31,18 @@ static bool IsRelevantToPathTracing(const FRayTracingSceneExtension::FPrimitiveR
 		&& SceneProxy->ShouldRenderInMainPass();
 }
 
+static Experimental::FHashElementId GetSceneRayTracingGroupId(const FScene& Scene, const FPrimitiveSceneProxy* SceneProxy)
+{
+	Experimental::FHashElementId SceneRayTracingGroupId;
+	const int32 RayTracingGroupId = SceneProxy->GetRayTracingGroupId();
+	if (RayTracingGroupId != -1)
+	{
+		SceneRayTracingGroupId = Scene.PrimitiveRayTracingGroups.FindId(RayTracingGroupId);
+	}
+
+	return SceneRayTracingGroupId;
+}
+
 #if DO_CHECK
 
 void FRayTracingSceneExtension::CheckPrimitiveRayTracingData(FPersistentPrimitiveIndex ScenePrimitiveId) const
@@ -48,6 +60,8 @@ void FRayTracingSceneExtension::CheckPrimitiveRayTracingData(FPersistentPrimitiv
 	check(PrimitiveRayTracingData.ProxyGeometryType == SceneProxy->GetRayTracingProxyType());
 
 	check(RelevantToPathTracing[ScenePrimitiveId] == IsRelevantToPathTracing(PrimitiveRayTracingData, SceneProxy));
+
+	check(PrimitiveRayTracingGroupIds[ScenePrimitiveId] == GetSceneRayTracingGroupId(Scene, SceneProxy));
 }
 
 #endif // DO_CHECK
@@ -89,6 +103,7 @@ public:
 		{
 			const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
 			auto PrimitiveRayTracingDatasRW = Extension.PrimitiveRayTracingDatas.GetWriteView();
+			auto PrimitiveRayTracingGroupIdsRW = Extension.PrimitiveRayTracingGroupIds.GetWriteView();
 
 			auto Filter = PrimitiveData.MakeFilter()
 				.Dirty(PrimitiveData.IsDrawnChanged)
@@ -107,6 +122,8 @@ public:
 
 					// Persistent ids are reused, so clear the flags left behind by the previous occupant of this slot.
 					Extension.PrimitiveRayTracingFlags[ScenePrimitiveId] = ERayTracingPrimitiveFlags::None;
+
+					PrimitiveRayTracingGroupIdsRW[ScenePrimitiveId] = GetSceneRayTracingGroupId(Extension.Scene, SceneProxy);
 				}
 				else
 				{
@@ -173,6 +190,7 @@ FRayTracingSceneExtension::FRayTracingSceneExtension(FScene& InScene)
 	, CachedRayTracingData(InScene.PrimitiveData)
 	, PrimitiveRayTracingDatas(InScene.PrimitiveData)
 	, RelevantToPathTracing(InScene.PrimitiveData)
+	, PrimitiveRayTracingGroupIds(InScene.PrimitiveData)
 {
 	DynamicGeometryUpdateManager = MakePimpl<FRayTracingDynamicGeometryUpdateManager>();
 }

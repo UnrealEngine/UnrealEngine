@@ -537,26 +537,12 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 					FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
 					FPrimitiveSceneProxy* SceneProxy = SceneInfo->Proxy;
 
-					const int32 PrimitiveIndex = SceneInfo->GetIndex();
 					const FPersistentPrimitiveIndex ScenePrimitiveId = SceneInfo->GetPersistentIndex();
-
 					const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 
 #if DO_CHECK
-					{
-						check(SceneInfo->GetRayTracingLODDataNum() == 0);
-
-						Experimental::FHashElementId SceneRayTracingGroupId;
-						const int32 RayTracingGroupId = SceneProxy->GetRayTracingGroupId();
-						if (RayTracingGroupId != -1)
-						{
-							SceneRayTracingGroupId = Scene->PrimitiveRayTracingGroups.FindId(RayTracingGroupId);
-						}
-
-						check(Scene->PrimitiveRayTracingGroupIds[PrimitiveIndex] == SceneRayTracingGroupId);
-
-						RayTracingSceneExtension.CheckPrimitiveRayTracingData(ScenePrimitiveId);
-					}
+					check(SceneInfo->GetRayTracingLODDataNum() == 0);
+					RayTracingSceneExtension.CheckPrimitiveRayTracingData(ScenePrimitiveId);
 #endif
 
 					ERayTracingPrimitiveFlags& Flags = PrimitiveRayTracingFlags[ScenePrimitiveId];
@@ -571,8 +557,6 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 
 					if (!EnumHasAnyFlags(Flags, DisableCacheFlags))
 					{
-						check(SceneInfo->GetRayTracingLODDataNum() == 0);
-
 						FStaticRayTracingInstances StaticRayTracingInstances;
 						SceneProxy->GetStaticRayTracingInstances(StaticRayTracingInstances);
 
@@ -963,16 +947,6 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 			// Store the component.
 			ComponentIdsRW[ScenePrimitiveId] = SceneInfo->PrimitiveComponentId;
 			Scene->PrimitiveComponentIdToInfoMap.Add(SceneInfo->PrimitiveComponentId, SceneInfo);
-
-#if RHI_RAYTRACING
-			// Set group id
-			const int32 RayTracingGroupId = SceneInfo->Proxy->GetRayTracingGroupId();
-			if (RayTracingGroupId != -1)
-			{
-				int32 PackedIndex = SceneInfo->PackedIndex;
-				Scene->PrimitiveRayTracingGroupIds[PackedIndex] = Scene->PrimitiveRayTracingGroups.FindId(RayTracingGroupId);
-			}
-#endif
 
 			INC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*SceneInfo) + Proxy->GetMemoryFootprint());
 		}

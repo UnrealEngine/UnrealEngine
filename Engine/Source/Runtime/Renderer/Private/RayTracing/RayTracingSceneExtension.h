@@ -61,6 +61,11 @@ public:
 	// TODO: consider switching to SceneData array, once write views are safe to write from parallel loops.
 	TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
 
+	// Cached FHashElementId into FScene::PrimitiveRayTracingGroups, refreshed only when a primitive is added.
+	// That is sufficient because a group entry is destroyed (and its element id recycled) only when its last member primitive is removed,
+	// so no live primitive can hold a recycled id.
+	FScenePrimitiveData::TDataArrayDirect<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;
+
 #if DO_CHECK
 	void CheckPrimitiveRayTracingData(FPersistentPrimitiveIndex ScenePrimitiveId) const;
 #endif
