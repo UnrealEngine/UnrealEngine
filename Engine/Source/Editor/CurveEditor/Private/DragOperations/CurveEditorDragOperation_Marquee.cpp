@@ -39,13 +39,13 @@ static TArray<FCurvePointHandle> FindOverlappingPoints(
 		const TSharedPtr<SCurveEditorPanel> CurveEditorPanel = CurveEditor->GetPanel();
 
 		const FGeometry ViewContainerGeometry = CurveEditorPanel->GetViewContainerGeometry();
-		const FSlateLayoutTransform InverseContainerTransform = ViewContainerGeometry.GetAccumulatedLayoutTransform().Inverse();
+		const FSlateLayoutTransform ContainerToAbsolute = ViewContainerGeometry.GetAccumulatedLayoutTransform();
 		for (TSharedPtr<SCurveEditorView> View : CurveEditorPanel->GetViews())
 		{
 			const FGeometry& LocalGeometry = View->GetCachedGeometry();
-			const FSlateLayoutTransform ContainerToView = InverseContainerTransform.Concatenate(
-				LocalGeometry.GetAccumulatedLayoutTransform()
-				).Inverse();
+			const FSlateLayoutTransform ContainerToView = ContainerToAbsolute.Concatenate(
+				LocalGeometry.GetAccumulatedLayoutTransform().Inverse()
+				);
 
 			const FSlateRect UnclippedLocalMarquee = FSlateRect(
 				ContainerToView.TransformPoint(Marquee.GetTopLeft2f()),
