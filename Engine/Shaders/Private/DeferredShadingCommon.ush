@@ -633,6 +633,20 @@ float MobileDecodeAnisotropy(float EncodedAnisotropy)
 	return EncodedAnisotropy * (255.0f / 127.0f) - (128.0f / 127.0f);
 }
 
+// Clearcoat base normal as 11:11 oct: top 10 bits -> OutRG & low bit/axis -> OutLowBits (caller packs them into GBufferB.a[0..1])
+void MobileEncodeClearCoatNormal11(half3 InNormal, out float2 OutRG, out uint OutLowBits)
+{
+	uint2 Oct11 = (uint2)round(saturate(UnitVectorToOctahedron(InNormal) * 0.5 + 0.5) * 2047.0);
+	OutRG = (float2)(Oct11 >> 1) / 1023.0;
+	OutLowBits = ((Oct11.x & 1u) << 1) | (Oct11.y & 1u);
+}
+
+float3 MobileDecodeClearCoatNormal11(float2 InRG, uint InLowBits)
+{
+	uint2 Oct11 = ((uint2)round(InRG * 1023.0) << 1) | uint2((InLowBits >> 1) & 1u, InLowBits & 1u);
+	return OctahedronToUnitVector(mad((float2)Oct11, 2.0 / 2047.0, -1.0));
+}
+
 /** Mobile specific encoding of GBuffer data */
 void MobileEncodeGBuffer(
 	FGBufferData GBuffer,
@@ -654,7 +668,8 @@ void MobileEncodeGBuffer(
 #if	MOBILE_EXTENDED_GBUFFER && !ALLOW_STATIC_LIGHTING
 		OutGBufferA.rgb = EncodeNormal(GBuffer.WorldNormal);
 #else
-		OutGBufferA.rg = UnitVectorToOctahedron(normalize(GBuffer.WorldNormal)) * 0.5 + 0.5;
+		half3 UnitWorldNormal = normalize(GBuffer.WorldNormal);
+		OutGBufferA.rg = UnitVectorToOctahedron(UnitWorldNormal) * 0.5 + 0.5;
 		#if ALLOW_STATIC_LIGHTING
 			OutGBufferA.b = EncodeIndirectIrradiance(GBuffer.IndirectIrradiance);
 		#else
@@ -714,7 +729,13 @@ void MobileEncodeGBuffer(
 		{
 			// encode MaterialAO into 6 bits and 4 bits for shading model
 			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, sqrt(saturate(GBuffer.GBufferAO)), true);
-			OutGBufferB.a = GBuffer.CustomData.x; // ClearCoat
+			float2 CoatRG;
+			uint CoatLowBits;
+			MobileEncodeClearCoatNormal11(UnitWorldNormal, CoatRG, CoatLowBits);
+			OutGBufferA.rg = CoatRG;
+			// GBufferB.a encodes [ClearCoat amount: 6 bits][Normal low bit/axis: 2 bits]
+			uint Coat6 = (uint)round(saturate(GBuffer.CustomData.x) * 63.0);
+			OutGBufferB.a = (float)((Coat6 << 2) | CoatLowBits) / 255.0;
 			OutGBufferB.r = GBuffer.CustomData.y; // ClearCoatRoughness
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
@@ -850,10 +871,14 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
 		{
-			GBuffer.CustomData.x = InGBufferB.a; // ClearCoat
 			GBuffer.CustomData.y = InGBufferB.r; // ClearCoatRoughness
 			const half EncodedAO = MobileDecodeColorChannel(InGBufferA.b, true);
 			GBuffer.GBufferAO = EncodedAO * EncodedAO;
+			
+			// Decode GBufferB.a = [ClearCoat amount: 6 bits][normal low bit/axis: 2 bits]
+			uint PackedBA = (uint)round((float)InGBufferB.a * 255.0);
+			GBuffer.CustomData.x = (float)((PackedBA >> 2) & 0x3Fu) / 63.0;
+			GBuffer.WorldNormal = MobileDecodeClearCoatNormal11(InGBufferA.rg, PackedBA & 0x3u);
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
 		{
