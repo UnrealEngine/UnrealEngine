@@ -64,13 +64,6 @@
 // the copy is clamped to it, and the names involved are directive text rather than resolved filesystem paths.
 #define MAX_FILENAME 256
 
-// Sizes the growable buffers used to hold macro expansion information (so this is not a fixed limit, just the size
-// that will be available by default before heap allocations are required).
-#define DEFAULT_MACRO_DEPTH  16
-// Sizes the growable buffers used to hold arguments to macros (not a fixed limit, just the argument count available
-// before heap allocations are required)
-#define DEFAULT_ARGUMENT_COUNT 16
-
 //////////////////////////////////////////////////////////////////////////////
 //
 //  TYPES
@@ -117,24 +110,6 @@ struct macro_definition
 	uint8 is_variadic;	// if true, then __VA_ARGS__ will be specified using 'num_arguments' as argument_index
 	uint8 disabled;
 	uint8 preprocess_args_first;	// only applies to custom macros
-
-	// Non-zero while an already-expanded occurrence of this macro is live in argument text that is
-	// still being rescanned, which happens when the macro's replacement list names the macro itself:
-	//
-	//     #define Field MyStruct.Field
-	//     #define Wrap(a)  a
-	//     Wrap(Field)
-	//
-	// 'disabled' covers only the dynamic extent of the scan that produced the text, which ends when
-	// the argument has been pre-expanded (step 4 of the function-like path in maybe_expand_macro).
-	// The substituted result is then rescanned in step 5, by which point 'disabled' is clear again and
-	// the inner MaxNodes would expand a second time. This counter stays raised across that rescan.
-	//
-	// It deliberately does not apply to text that came from the macro's own replacement list, which is
-	// a fresh use and must still expand -- see parse_state::body_ranges. It is a count rather than a
-	// flag because nested expansions can suppress the same macro more than once at a time.
-	int argument_suppression;
-
 	struct macro_definition* next;	// push/pop stack
 };
 
@@ -275,13 +250,6 @@ typedef struct pp_context
 	void* custom_context;
 } pp_context;
 
-// A half-open [start, end) span of offsets within a parse_state's source buffer.
-typedef struct text_range
-{
-	size_t start;
-	size_t end;
-} text_range;
-
 typedef struct parse_state
 {
 	pp_context* context;
@@ -296,22 +264,6 @@ typedef struct parse_state
 
 	char* dest;
 	size_t copied_identifier_length;			// Set by copy_and_filter_macro, used by maybe_expand_macro
-
-	// Which parts of 'src' were substituted from a macro argument, for macro_definition's
-	// argument_suppression. Only argument text can carry an expansion that already happened; a macro
-	// named in the replacement list is always a fresh use and stays eligible to expand.
-	//
-	// src_is_argument_text is the default for the whole buffer, and body_ranges carves out the pieces
-	// of a step 5 rescan buffer that came from the replacement list. File text, an object-like macro's
-	// replacement list, and directive text are all body, so the zeroed default is the safe one.
-	const struct text_range* body_ranges;
-	int num_body_ranges;
-	unsigned char src_is_argument_text;
-
-	// Collects macros whose name was left unexpanded because they were already being expanded, so the
-	// function-like frame pre-expanding this argument can suppress them for its rescan. Non-NULL only
-	// while a macro argument is being pre-expanded.
-	struct macro_definition*** suppressed_macros_sink;
 
 	int src_line_number;
 	int dest_line_number;
@@ -2495,7 +2447,6 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 
 	m->symbol_name = NULL;
 	m->disabled = 0;
-	m->argument_suppression = 0;	// the arena does not zero, and a stale count would block expansion
 	m->predefined = 0;
 	m->expansion = NULL;
 
@@ -3042,36 +2993,6 @@ static const char* copy_argument(const char* text, int* line_number, char** p_ou
 	}
 }
 
-// True if the given offset in cs->src was substituted from a macro argument rather than copied from a
-// replacement list. Only argument text can carry a suppression from an expansion that already ran.
-static FORCE_INLINE int offset_is_argument_text(const parse_state* cs, size_t offset)
-{
-	if (!cs->src_is_argument_text)
-	{
-		return 0;
-	}
-
-	for (int i = 0; i < cs->num_body_ranges; ++i)
-	{
-		if (offset >= cs->body_ranges[i].start && offset < cs->body_ranges[i].end)
-		{
-			return 0;
-		}
-	}
-
-	return 1;
-}
-
-// Notes that 'md' was left unexpanded because it is already being expanded. If this scan is
-// pre-expanding a macro argument, the frame doing that needs to keep 'md' suppressed for its rescan.
-static FORCE_INLINE void record_suppressed_macro(parse_state* cs, struct macro_definition* md)
-{
-	if (cs->suppressed_macros_sink != NULL)
-	{
-		arrput(*cs->suppressed_macros_sink, md);
-	}
-}
-
 // if the identifier is a function-type macro but it is followed by EOF, then the parent needs to check
 // if it's followed by '('
 static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending, int in_macro_expansion, char* in_macro, struct macro_definition** final_function_macro)
@@ -3101,21 +3022,12 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		q += identifier_length;
 
 		md = (struct macro_definition*)stringhash_get(&c->macro_map, identifier, identifier_length);
-		if (md == NULL)
+		if (md == NULL || md->disabled)
 		{
 		not_macro:
 			cs->src_offset = p - cs->src;
 			arrsetlen(cs->dest, q - cs->dest);  // set the output buffer size to account for the above-copied identifier
 			return;
-		}
-
-		// Inside this macro's own expansion, or inside argument text that a previous pass already
-		// expanded it into. Either way the name stays as written, and the frame pre-expanding this
-		// argument -- if there is one -- needs to know so it can suppress the macro for its rescan.
-		if (md->disabled || (md->argument_suppression != 0 && offset_is_argument_text(cs, cs->src_offset)))
-		{
-			record_suppressed_macro(cs, md);
-			goto not_macro;
 		}
 
 		cs->src_offset = p - cs->src;
@@ -3145,10 +3057,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					ncs.src = md->simple_expansion;
 					ncs.src_offset = 0;
 					ncs.src_length = md->simple_expansion_length;
-					// a replacement list is body text throughout, so nothing in it is suppressed
-					ncs.src_is_argument_text = 0;
-					ncs.body_ranges = NULL;
-					ncs.num_body_ranges = 0;
 					md->disabled = 1;
 					preprocess_string(&ncs, IN_MACRO_yes, md->symbol_name, final_function_macro);
 					md->disabled = 0;
@@ -3292,10 +3200,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					parse_state ncs = *cs;
 					ncs.parent = cs;
 					ncs.src = custom_macro_buffer;
-					// substitution text and directive text are body throughout; nothing in them is suppressed
-					ncs.src_is_argument_text = 0;
-					ncs.body_ranges = NULL;
-					ncs.num_body_ranges = 0;
 					ncs.src_offset = 0;
 					ncs.src_length = arrlennonull(custom_macro_buffer) - 1;
 					ncs.dest = 0;
@@ -3330,10 +3234,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				parse_state ncs = *cs;
 				ncs.parent = cs;
 				ncs.src = substitution_text;
-				// substitution text and directive text are body throughout; nothing in them is suppressed
-				ncs.src_is_argument_text = 0;
-				ncs.body_ranges = NULL;
-				ncs.num_body_ranges = 0;
 				ncs.src_offset = 0;
 				ncs.src_length = strlen(substitution_text);
 				preprocess_string(&ncs, IN_MACRO_yes, md->symbol_name, NULL);
@@ -3361,7 +3261,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		int parse_rest = 0;
 		const char* s = p;
 
-		stbds_arrinline(arguments, char*, DEFAULT_ARGUMENT_COUNT);
+		stbds_arrinline(arguments, char*, 16);
 
 		// plan:
 		//   1. find opening parenthesis, if any
@@ -3412,11 +3312,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		char* argument_buffer;
 		stbds_arrinline(argument_buffer, char, 4096);
 
-		// Whether each argument was itself cut out of argument text, which decides whether the
-		// suppressions in force here still apply once the argument is pre-expanded into its own buffer.
-		unsigned char* argument_is_from_argument_text = NULL;
-		stbds_arrinline(argument_is_from_argument_text, unsigned char, DEFAULT_ARGUMENT_COUNT);
-
 		for (i = 0; i < md->num_parameters; ++i)
 		{
 			char* copy = argument_buffer;
@@ -3424,8 +3319,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			const char* leading_ws = p;
 			p = preprocessor_skip_whitespace(p, &arg_newlines);
 			int leading_ws_size = p - leading_ws;
-
-			arrput(argument_is_from_argument_text, (unsigned char)offset_is_argument_text(cs, (size_t)(p - cs->src)));
 
 			s = copy_argument(p, &arg_newlines, &copy);
 
@@ -3543,14 +3436,12 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			{
 				// empty argument
 				arrput(arguments, NULL);
-				arrput(argument_is_from_argument_text, 0);
 			}
 			else
 			{
 				int arg_newlines = 0;
 				char *e, *copy = argument_buffer;
 				p = preprocessor_skip_whitespace(p, &cs->src_line_number);
-				arrput(argument_is_from_argument_text, (unsigned char)offset_is_argument_text(cs, (size_t)(p - cs->src)));
 				// parse all the remaining arguments
 				s = p;
 				for (;;)
@@ -3623,19 +3514,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		// each argument will be parsed using acs, so set that up now
 		acs = *cs;
 		acs.dest = 0;
-		acs.body_ranges = NULL;
-		acs.num_body_ranges = 0;
-
-		// Macros left unexpanded during argument pre-expansion because they were already being
-		// expanded. They stay suppressed for the rescan below, where 'disabled' no longer covers them.
-		struct macro_definition** suppressed_macros = NULL;
-		stbds_arrinline(suppressed_macros, struct macro_definition*, DEFAULT_MACRO_DEPTH);
-		acs.suppressed_macros_sink = &suppressed_macros;
-
-		// Spans of 'tmp' copied from the replacement list. A macro named in one of these is a fresh
-		// use and must expand even while suppressed, which is what separates it from argument text.
-		text_range* body_ranges = NULL;
-		stbds_arrinline(body_ranges, text_range, DEFAULT_MACRO_DEPTH);
 
 		// populate temporary buffer
 		char* tmp = 0;
@@ -3646,13 +3524,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			size_t off;
 
 			off = arraddnindex(tmp, (int)md->expansion[i].text_length);
-			if (md->expansion[i].text_length > 0)
-			{
-				text_range body_span;
-				body_span.start = off;
-				body_span.end = off + md->expansion[i].text_length;
-				arrput(body_ranges, body_span);
-			}
 			// copy macro-expansion text
 			memcpy(tmp + off, md->expansion[i].text, md->expansion[i].text_length);
 
@@ -3705,13 +3576,11 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			else
 			{
 				struct macro_definition* ffm = 0;
-					acs.src = arguments[an];
-					acs.src_length = arrlen(arguments[an]);
-					acs.dest = tmp;
-					acs.src_offset = 0;
-					// an argument cut out of argument text is still argument text in its own buffer
-					acs.src_is_argument_text = an < arrlen(argument_is_from_argument_text) ? argument_is_from_argument_text[an] : 0;
-					preprocess_string(&acs, in_macro_expansion, md->symbol_name, &ffm);
+				acs.src = arguments[an];
+				acs.src_length = arrlen(arguments[an]);
+				acs.dest = tmp;
+				acs.src_offset = 0;
+				preprocess_string(&acs, in_macro_expansion, md->symbol_name, &ffm);
 				tmp = acs.dest;
 				if (ffm)
 				{
@@ -3728,13 +3597,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		{
 			size_t off = arraddnindex(tmp, (int)md->expansion[i].text_length);
 			memcpy(tmp + off, md->expansion[i].text, md->expansion[i].text_length);
-			if (md->expansion[i].text_length > 0)
-			{
-				text_range body_span;
-				body_span.start = off;
-				body_span.end = off + md->expansion[i].text_length;
-				arrput(body_ranges, body_span);
-			}
 		}
 
 		arrput(tmp, 0);
@@ -3751,24 +3613,11 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		ncs.src = tmp;
 		ncs.src_length = arrlen(tmp);
 		ncs.src_offset = 0;
-		ncs.body_ranges = body_ranges;
-		ncs.num_body_ranges = (int)arrlennonull(body_ranges);
-		ncs.src_is_argument_text = 1;	 // everything outside body_ranges came from an argument
-		ncs.suppressed_macros_sink = cs->suppressed_macros_sink;
 
 		//////////////////////////////////////////////////////////////////
 		//
 		//   5. preprocess temporary buffer
 		//
-
-		// Whatever the arguments left unexpanded stays unexpanded here. Their expansions are already in
-		// 'tmp', so a macro that named itself has put its own name there, and this rescan would take it
-		// as a fresh use. The count is raised per entry and dropped again below so that repeats, and
-		// overlaps with an enclosing frame, restore to the right value instead of re-enabling early.
-		ptrdiff_t num_suppressed = arrlen(suppressed_macros);
-		ptrdiff_t suppressed;
-		for (suppressed = 0; suppressed < num_suppressed; ++suppressed)
-			++suppressed_macros[suppressed]->argument_suppression;
 
 		// 'identifier' points into cs->dest, which this call both overwrites in place and can reallocate, so the
 		// diagnostic name has to come from the macro definition rather than from the copy sitting in the output.
@@ -3778,13 +3627,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		arrfree(ncs.src);
 
 		md->disabled = 0;
-
-		for (suppressed = 0; suppressed < num_suppressed; ++suppressed)
-			--suppressed_macros[suppressed]->argument_suppression;
-
-		arrfree(suppressed_macros);
-		arrfree(body_ranges);
-		arrfree(argument_is_from_argument_text);
 	}
 }
 
@@ -3799,10 +3641,6 @@ static char* macro_expand_directive(parse_state* cs, const char* p, char* direct
 	parse_state ncs;
 	ncs = *cs;
 	ncs.src = p;
-	// substitution text and directive text are body throughout; nothing in them is suppressed
-	ncs.src_is_argument_text = 0;
-	ncs.body_ranges = NULL;
-	ncs.num_body_ranges = 0;
 	ncs.src_offset = 0;
 	ncs.parent = cs;
 	ncs.dest = 0;
@@ -3819,10 +3657,6 @@ static int evaluate_if(parse_state* cs, const char* p, int* syntax_error)
 	parse_state ncs;
 	ncs = *cs;
 	ncs.src = p;
-	// substitution text and directive text are body throughout; nothing in them is suppressed
-	ncs.src_is_argument_text = 0;
-	ncs.body_ranges = NULL;
-	ncs.num_body_ranges = 0;
 	ncs.src_length = strlen(p);
 	ncs.src_offset = 0;
 	ncs.parent = cs;
