@@ -3,6 +3,7 @@
 #include "VVMAssembler.h"
 
 #include "AutoRTFM/Defines.h"
+#include "Delegates/Delegate.h"
 #include "Logging/LogMacros.h"
 #include "Misc/StringBuilder.h"
 #include "ULangUEUtils.h"
@@ -410,13 +411,10 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 		}
 	}
 
-	if (Verse::CVarForceCompileFramework.GetValueOnAnyThread())
+	for (Verse::Private::PackageState& PackageState : CompiledPackages)
 	{
-		for (Verse::Private::PackageState& PackageState : CompiledPackages)
-		{
-			VPackage* Package = PackageState.NewPackage;
-			Verse::NotifyCompiledPackage(Package, Package->GetOrCreateUPackage(Context), {});
-		}
+		VPackage* Package = PackageState.NewPackage;
+		Verse::NotifyCompiledPackage(Package, Package->GetOrCreateUPackage(Context), {});
 	}
 }
 
@@ -602,24 +600,37 @@ struct AUTORTFM_DISABLE FExportFinder : public FReferenceCollector
 } // namespace
 
 extern COREUOBJECT_API TDelegate<void(Verse::VPackage*, UPackage*, TArrayView<UObject*>)> NotifyCompiledVersePackageDelegate;
+extern COREUOBJECT_API TMulticastDelegate<void(UPackage*)> OnVersePackageCompiledDelegate;
 
 void Verse::NotifyCompiledPackage(Verse::VPackage* VersePackage, UPackage* Package, TArrayView<TObjectPtr<UObject>> Roots)
 {
-	// Collect reachable exports, excluding objects which are unreachable but still RF_Public.
-	// Verse programs can produce garbage when compiled, and if this garbage were added to the
-	// global import store, freeing it would mark the package as not fully loaded, which would
-	// cause future imports to incorrectly read its cooked version from disk.
-	FExportFinder ExportFinder(VersePackage, Package, Roots);
-	TArray<UObject*> Exports;
-	Exports.Reserve(ExportFinder.Visited.Num());
-	for (UObject* Export : ExportFinder.Visited)
+
+	if (Verse::CVarForceCompileFramework.GetValueOnAnyThread())
 	{
-		if (Export->HasAllFlags(RF_Public))
+		// Collect reachable exports, excluding objects which are unreachable but still RF_Public.
+		// Verse programs can produce garbage when compiled, and if this garbage were added to the
+		// global import store, freeing it would mark the package as not fully loaded, which would
+		// cause future imports to incorrectly read its cooked version from disk.
+		FExportFinder ExportFinder(VersePackage, Package, Roots);
+		TArray<UObject*> Exports;
+		Exports.Reserve(ExportFinder.Visited.Num());
+		for (UObject* Export : ExportFinder.Visited)
 		{
-			Exports.Add(Export);
+			if (Export->HasAllFlags(RF_Public))
+			{
+				Exports.Add(Export);
+			}
 		}
+
+		// Let subsequent cooked loads use this package, rather than the corresponding cooked package.
+		NotifyCompiledVersePackageDelegate.ExecuteIfBound(VersePackage, Package, Exports);
 	}
 
-	// Let subsequent cooked loads use this package, rather than the corresponding cooked package.
-	NotifyCompiledVersePackageDelegate.ExecuteIfBound(VersePackage, Package, Exports);
+	// Announce the package only now that compilation has succeeded. Doing this at UPackage creation
+	// would also announce packages whose compilation later failed, which the cook-on-the-fly server
+	// would then accept requests for and be unable to cook.
+	if (Package != nullptr)
+	{
+		OnVersePackageCompiledDelegate.Broadcast(Package);
+	}
 }

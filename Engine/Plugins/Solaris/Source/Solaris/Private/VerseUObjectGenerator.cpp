@@ -12,7 +12,6 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "ULangUEUtils.h"
 #include "UObject/OverridableManager.h"
-#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
@@ -708,7 +707,7 @@ bool FUObjectGenerator::Link(TArray<FDiagnostic>& OutDiagnostics, ELinkMode Link
 		}
 	}
 
-	if (Verse::CVarForceCompileFramework.GetValueOnAnyThread() && LinkMode == ELinkMode::Try)
+	if (LinkMode == ELinkMode::Try)
 	{
 		for (PackageInfo& Info : PackageInfos)
 		{

@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Cooker/CookDependency.h"
+#include "Delegates/Delegate.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/IConsoleManager.h"
@@ -112,6 +113,20 @@ UPackage::FOnPackageMarkedDirty UPackage::PackageMarkedDirtyEvent;
 #if WITH_METADATA
 UPackage::FOnMetaDataTransferRequestedDelegate UPackage::OnMetaDataTransferRequestedDelegate;
 #endif
+
+/**
+ * Broadcast once the Verse compiler has finished a package and its exports are ready to use. Such packages
+ * exist only in memory and never reach the asset registry, so systems that discover packages by enumerating
+ * it cannot see them - notably the cook-on-the-fly server, which resolves a client's package id back to a
+ * name before it can cook it. Compilation is not confined to startup (a game feature plugin mounting can
+ * trigger it at any point), so those systems need the notification rather than a one-time sweep. Fires only
+ * for packages that compiled successfully, so a subscriber may treat the package as servable. Subscribers
+ * must be thread safe.
+ *
+ * Deliberately not exposed in a public header while the shape of the notification is still being settled;
+ * declare it extern where it is needed, as NotifyCompiledVersePackageDelegate does.
+ */
+COREUOBJECT_API TMulticastDelegate<void(UPackage*)> OnVersePackageCompiledDelegate;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Silence deprecation warnings for deprecated Imports member
 FSavePackageResultStruct::FSavePackageResultStruct()

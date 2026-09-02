@@ -10,6 +10,7 @@
 #include "CookOnTheFlyMessages.h"
 #include "CookOnTheFlyNetServer.h"
 #include "CookOnTheFlyServerInterface.h"
+#include "Delegates/Delegate.h"
 #include "Engine/Engine.h"
 #include "HAL/PlatformTime.h"
 #include "IPAddress.h"
@@ -24,9 +25,32 @@
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "Templates/Function.h"
+#include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/SavePackage.h"
+#include "UObject/UObjectHash.h"
 #include "ZenStoreWriter.h"
+
+#include <atomic>
+
+// Not exposed in a public header - see the definition in Package.cpp.
+extern COREUOBJECT_API TMulticastDelegate<void(UPackage*)> OnVersePackageCompiledDelegate;
+
+/**
+ * Converts a package name to the filename used for cook requests. Compiled Verse packages
+ * (e.g. VNI packages '/<Plugin>/_Verse/VNI/<Module>') exist only in memory, so their filename
+ * must be synthesized with the asset extension to match the name the cooker's in-memory Verse
+ * lookup produces (see the Verse handling in FPackageDatas).
+ */
+static bool TryConvertPackageNameToCookFilename(const FName& PackageName, FString& OutFilename)
+{
+	const FString PackageNameStr = PackageName.ToString();
+	if (FPackageName::IsVersePackage(PackageNameStr))
+	{
+		return FPackageName::TryConvertLongPackageNameToFilename(PackageNameStr, OutFilename, FPackageName::GetAssetPackageExtension());
+	}
+	return FPackageName::TryConvertLongPackageNameToFilename(PackageNameStr, OutFilename);
+}
 
 class FPackageRegistry
 {
@@ -45,6 +69,20 @@ public:
 	{
 		FScopeLock _(&CriticalSection);
 		PackageIdToName.Add(FPackageId::FromName(PackageName), PackageName);
+	}
+
+	/** Returns true when the package was not already registered, for callers that only act on the first add. */
+	bool AddIfMissing(FName PackageName)
+	{
+		const FPackageId PackageId = FPackageId::FromName(PackageName);
+
+		FScopeLock _(&CriticalSection);
+		if (PackageIdToName.Contains(PackageId))
+		{
+			return false;
+		}
+		PackageIdToName.Add(PackageId, PackageName);
+		return true;
 	}
 
 	FName Get(FPackageId PackageId) const
@@ -244,7 +282,7 @@ private:
 				return EPackageStoreEntryStatus::Missing;
 			}
 			FString Filename;
-			if (FPackageName::TryConvertLongPackageNameToFilename(PackageName.ToString(), Filename))
+			if (TryConvertPackageNameToCookFilename(PackageName, Filename))
 			{
 				UE_LOGF(LogCookOnTheFly, Verbose, "Cooking package 0x%ls '%ls'", *LexToString(PackageId), *PackageName.ToString());
 				Package.Status = EPackageStatus::Cooking;
@@ -269,7 +307,7 @@ private:
 				return;
 			}
 			FString Filename;
-			if (FPackageName::TryConvertLongPackageNameToFilename(PackageName.ToString(), Filename))
+			if (TryConvertPackageNameToCookFilename(PackageName, Filename))
 			{
 				UE_LOGF(LogCookOnTheFly, Verbose, "Recooking package 0x%ls '%ls'", *LexToString(PackageId), *PackageName.ToString());
 				Package.Status = EPackageStatus::Cooking;
@@ -389,7 +427,58 @@ private:
 			RegisterServiceMessage->Port = ListenAddresses[0]->GetPort();
 			MessageEndpoint->Publish(RegisterServiceMessage);
 		}
+
+		VersePackageCompiledHandle = OnVersePackageCompiledDelegate.AddRaw(
+			this, &FIoStoreCookOnTheFlyRequestManager::OnVersePackageCompiled);
+		RegisterInMemoryVersePackages();
+
 		return true;
+	}
+
+	/**
+	 * Registers packages that exist only in memory - Verse packages produced by the compiler - so client
+	 * cook requests for their package ids can be resolved. They are absent from the on-disk asset
+	 * enumeration that seeds PackageRegistry, so without this a request for one fails as an unknown
+	 * package. The cooker can cook them from memory when requested by name.
+	 */
+	void OnVersePackageCompiled(UPackage* Package)
+	{
+		const FName PackageName = Package->GetFName();
+		const bool bNewlyRegistered = PackageRegistry.AddIfMissing(PackageName);
+
+		// Compilation after the initial sweep - a game feature plugin mounting, say - used to leave the
+		// package unresolvable for the rest of the session, so it is worth surfacing when it happens.
+		// Every relink re-announces the packages it linked, so only the first add is worth a line.
+		if (bNewlyRegistered && bRegisteredInitialInMemoryPackages)
+		{
+			UE_LOGF(LogCookOnTheFly, Display, "Registered in-memory package '%ls' compiled after cook-on-the-fly startup", *PackageName.ToString());
+		}
+	}
+
+	/**
+	 * Registers the Verse packages compiled before this server started, which predate the
+	 * OnVersePackageCompiled subscription. Packages compiled afterwards arrive through that delegate.
+	 */
+	void RegisterInMemoryVersePackages()
+	{
+		check(IsInGameThread());
+
+		int32 NumVersePackages = 0;
+		ForEachObjectOfClass(UPackage::StaticClass(), [this, &NumVersePackages](UObject* Object)
+		{
+			const FName PackageName = Object->GetFName();
+			TStringBuilder<FName::StringBufferSize> PackageNameStr;
+			PackageName.ToString(PackageNameStr);
+			if (FPackageName::IsVersePackage(PackageNameStr))
+			{
+				PackageRegistry.Add(PackageName);
+				++NumVersePackages;
+			}
+		}, false /* bIncludeDerivedClasses */);
+
+		bRegisteredInitialInMemoryPackages = true;
+
+		UE_LOGF(LogCookOnTheFly, Display, "Registered %d in-memory Verse packages for cook-on-the-fly requests", NumVersePackages);
 	}
 
 	void InitializeCookSessionGlobals()
@@ -421,6 +510,8 @@ private:
 
 	virtual void Shutdown() override
 	{
+		OnVersePackageCompiledDelegate.Remove(VersePackageCompiledHandle);
+		VersePackageCompiledHandle.Reset();
 	}
 
 	virtual void OnPackageGenerated(const FName& PackageName) override
@@ -947,6 +1038,8 @@ private:
 	FCriticalSection ContextsCriticalSection;
 	TMap<FName, TUniquePtr<FPlatformContext>> PlatformContexts;
 	FPackageRegistry PackageRegistry;
+	FDelegateHandle VersePackageCompiledHandle;
+	std::atomic<bool> bRegisteredInitialInMemoryPackages = false;
 	FCriticalSection PackagesToRecookCritical;
 	TSet<FPackageId> PackagesToRecook;
 	bool bCookerGlobalsInitialized = false;
