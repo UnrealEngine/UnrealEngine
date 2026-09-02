@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class ProceduralVegetationEditor : ModuleRules
@@ -54,5 +55,10 @@ public class ProceduralVegetationEditor : ModuleRules
 				"WorkspaceMenuStructure"
 			}
 		);
+
+		if (Directory.Exists(Path.Combine(EngineDirectory, "Source", "Editor", "EditorViewport")))
+		{
+			PrivateDependencyModuleNames.Add("EditorViewport");
+		}
 	}
 }
