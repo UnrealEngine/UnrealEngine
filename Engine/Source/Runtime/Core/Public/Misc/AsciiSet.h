@@ -20,7 +20,7 @@
  *   
  *   constexpr FAsciiSet Delimiters(".:;");
  *   const TCHAR* DelimiterOrEnd = FAsciiSet::FindFirstOrEnd(PrefixedName, Delimiters);
- *   FString Prefix(PrefixedName, DelimiterOrEnd - PrefixedName);
+ *   FString Prefix = FString::ConstructFromPtrSize(PrefixedName, DelimiterOrEnd - PrefixedName);
  *   
  *   constexpr FAsciiSet Slashes("/\\");
  *   const TCHAR* SlashOrEnd = FAsciiSet::FindLastOrEnd(PathName, Slashes);

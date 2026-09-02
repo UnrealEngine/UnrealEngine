@@ -458,7 +458,7 @@ void FConvertToTextAnalyzer::RegisterCallbacksForKnownEvents()
 			const auto& Name = EventData.GetArray<UTF16CHAR>("Name");
 			auto NameTChar = StringCast<TCHAR>(Name.GetData(), Name.Num());
 			FStringView NameView(NameTChar.Get(), NameTChar.Length());
-			FString NameStr(NameView.GetData(), NameView.Len());
+			FString NameStr = FString::ConstructFromPtrSize(NameView.GetData(), NameView.Len());
 			Serializer.WriteAttributeString("#Name", TCHAR_TO_UTF8(*NameStr));
 		};
 

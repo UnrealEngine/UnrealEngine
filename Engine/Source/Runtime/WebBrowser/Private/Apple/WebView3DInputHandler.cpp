@@ -157,7 +157,7 @@ void FWebView3DInputHandler::DispatchInputEvent(IWebBrowserWindow& InWindow, con
 	
 	if(InputData != nullptr)
 	{
-		InputDataString = FString(1, InputData).ReplaceCharWithEscapedChar();
+		InputDataString = FString::ConstructFromPtrSize(InputData, 1).ReplaceCharWithEscapedChar();
 		
 		if(bCapsLockOn || bShiftKeyDown)
 		{
@@ -261,7 +261,7 @@ void FWebView3DInputHandler::SendKeyEventToJS(IWebBrowserWindow& InWindow, const
 	}
 	else
 	{
-		FString KeyEventCharacter = FString(reinterpret_cast<TCHAR*>(&CharacterKeyU32), 1).ReplaceCharWithEscapedChar();
+		FString KeyEventCharacter = FString::ConstructFromPtrSize(reinterpret_cast<TCHAR*>(&CharacterKeyU32), 1).ReplaceCharWithEscapedChar();
 		
 		DispatchEventJS = FString::Printf(TEXT("%s.dispatchEvent(new KeyboardEvent(\"%s\", {code: %d, key: \"%s\", %s}));"), 
 										  *CurrentJSElement, *EventName, KeyEventCode, *KeyEventCharacter, *GetModifierKeyStatus());
