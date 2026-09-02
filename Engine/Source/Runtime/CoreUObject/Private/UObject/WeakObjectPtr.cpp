@@ -124,6 +124,19 @@ UObject* FWeakObjectPtr::Get(bool bEvenIfGarbage) const
 	return Internal_Get(bEvenIfGarbage);
 }
 
+FObjectPtr FWeakObjectPtr::GetObjectPtr(bool bEvenIfGarbage) const
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (IsValid(bEvenIfGarbage))
+	{
+		return FObjectPtr(GetRemoteId());
+	}
+	return FObjectPtr(nullptr);
+#else
+	return FObjectPtr(Get(bEvenIfGarbage));
+#endif
+}
+
 UObject* FWeakObjectPtr::GetEvenIfUnreachable() const
 {
 	UObject* Result = nullptr;

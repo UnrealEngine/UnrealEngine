@@ -17,6 +17,7 @@ struct FFieldPath;
 struct FWeakObjectPtr;
 struct FUObjectItem;
 struct FRemoteObjectId;
+template <typename T> struct TObjectPtr;
 
 /**
  * TWeakObjectPtr is the templated version of the generic FWeakObjectPtr
@@ -60,7 +61,12 @@ public:
 		UE_REQUIRES(std::is_convertible_v<U, T*>)
 	>
 	[[nodiscard]] FORCEINLINE TWeakObjectPtr(U Object) :
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// Avoid potential remote object dereferences - for TObjectPtrs, call the FWeakObjectPtr overload that handles them directly.
+		WeakPtr(Object)
+#else
 		WeakPtr((const UObject*)Object)
+#endif
 	{
 		// This static assert is in here rather than in the body of the class because we want
 		// to be able to define TWeakObjectPtr<UUndefinedClass>.
@@ -141,6 +147,17 @@ public:
 	[[nodiscard]] FORCEINLINE T* Get(/*bool bEvenIfPendingKill = false*/) const
 	{
 		return (T*)WeakPtr.Get();
+	}
+
+	/**
+	 * Converts the weak pointer to a TObjectPtr. Dereferences the weak pointer, unless UE_WITH_REMOTE_OBJECT_HANDLE is enabled,
+	 * in which case only the object's RemoteID is copied over to avoid the dereference.
+	 * @param bEvenIfPendingKill if true, objects pending destruction are still considered valid
+	 * @return nullptr if this object is gone or the weak pointer is explicitly null, otherwise a valid TObjectPtr
+	 */
+	[[nodiscard]] UE_REWRITE TObjectPtr<T> GetObjectPtr(bool bEvenIfPendingKill = false) const
+	{
+		return TObjectPtr<T>(WeakPtr.GetObjectPtr(bEvenIfPendingKill));
 	}
 
 	/**

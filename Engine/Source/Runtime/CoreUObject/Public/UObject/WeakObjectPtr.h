@@ -90,7 +90,12 @@ public:
 	}
 	template <typename T>
 	UE_FORCEINLINE_HINT FWeakObjectPtr(TObjectPtr<T> Object)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// Avoid potential remote object dereferences - just copy the RemoteId.
+		: FWeakObjectPtr(FObjectPtr(Object.GetRemoteId()))
+#else
 		: FWeakObjectPtr(FObjectPtr(const_cast<UObject*>(ImplicitConv<const UObject*>(Object.Get()))))
+#endif
 	{
 		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
 		// pointer conversions ('standard conversion sequences') in situations that TSmartPtr<Derived>-to-TSmartPtr<Base>
@@ -149,7 +154,12 @@ public:
 		//
 		// https://en.cppreference.com/w/cpp/language/implicit_conversion
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// Avoid potential remote object dereferences - just copy the RemoteId.
+		*this = FObjectPtr(Object.GetRemoteId());
+#else
 		*this = FObjectPtr(Object);
+#endif
 	}
 
 	/**  
@@ -216,6 +226,14 @@ public:
 	 * @return nullptr if this object is gone or the weak pointer is explicitly null, otherwise a valid uobject pointer
 	 */
 	COREUOBJECT_API class UObject* Get(/*bool bEvenIfGarbage = false*/) const;
+
+	/**
+	 * Converts the weak pointer to an FObjectPtr. Dereferences the weak pointer, unless UE_WITH_REMOTE_OBJECT_HANDLE is enabled,
+	 * in which case only the object's RemoteID is copied over to avoid the dereference.
+	 * @param bEvenIfGarbage if this is true, Garbage objects are considered valid.
+	 * @return nullptr if this object is gone or the weak pointer is explicitly null, otherwise a valid FObjectPtr
+	 */
+	COREUOBJECT_API FObjectPtr GetObjectPtr(bool bEvenIfGarbage = false) const;
 
 	/** Operators for direct access to Get() */
 	UE_REWRITE UObject& operator*() const
