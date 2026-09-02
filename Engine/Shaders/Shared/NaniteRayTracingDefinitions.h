@@ -20,7 +20,8 @@
 #define NANITERT_STAT_BLAS_CACHED_SIZE		3
 #define NANITERT_STAT_BLAS_STAGING_SIZE		4
 #define NANITERT_STAT_CLAS_BUILD_COUNT		5
-#define NANITERT_STAT_NUM					6
+#define NANITERT_STAT_APPEND_INSTANCE_PEAK	6
+#define NANITERT_STAT_NUM					7
 
 // --- Cluster Operations API Structures -----------------------------------------------------------------------------
 
