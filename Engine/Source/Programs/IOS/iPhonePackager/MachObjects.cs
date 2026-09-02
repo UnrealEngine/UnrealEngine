@@ -1776,12 +1776,14 @@ namespace MachObjectHandling
 			return Blob;
 		}
 
-		protected void InitializeFromCert(X509Certificate2 SigningCert, string Bundle, ExpressionOp OldReq = null)
+		/// <summary>
+		/// Returns the common name of a certificate, which is the name that requirements match a signature against
+		/// </summary>
+		public static string GetCommonNameFromCert(X509Certificate2 SigningCert)
 		{
-			BundleIdentifier = Bundle;
 			int StartIndex = SigningCert.SubjectName.Name.IndexOf("CN=");
 			int EndIndex = -1;
-			CertificateName = "";
+			string CertificateName = "";
 			if (StartIndex > -1)
 			{
 				// find the next attribute
@@ -1810,6 +1812,14 @@ namespace MachObjectHandling
 			{
 				CertificateName = CryptoAdapter.GetFriendlyNameFromCert(SigningCert);
 			}
+
+			return CertificateName;
+		}
+
+		protected void InitializeFromCert(X509Certificate2 SigningCert, string Bundle, ExpressionOp OldReq = null)
+		{
+			BundleIdentifier = Bundle;
+			CertificateName = GetCommonNameFromCert(SigningCert);
 
 			// always use the new  requirements when initializing from cert
 			Expression = new AndOp();
@@ -2425,15 +2435,21 @@ namespace MachObjectHandling
 			}
 		}
 
-		public static CodeDirectoryBlob Create(string ApplicationID, string TeamID, int SignedFileLength, UInt64 InExecSegBase, UInt64 InExecSegLimit)
+		/// <summary>
+		/// Exec segment flags for the main executable of a bundle (CS_EXECSEG_MAIN_BINARY | CS_EXECSEG_ALLOW_UNSIGNED).
+		/// Libraries loaded by that executable (the binaries of embedded frameworks) use no flags at all.
+		/// </summary>
+		public const UInt64 ExecSegFlagsMainBinary = 17;
+
+		public static CodeDirectoryBlob Create(string ApplicationID, string TeamID, int SignedFileLength, UInt64 InExecSegBase, UInt64 InExecSegLimit, UInt64 InExecSegFlags = ExecSegFlagsMainBinary)
 		{
 			CodeDirectoryBlob Blob = new CodeDirectoryBlob();
-			Blob.Allocate(ApplicationID, TeamID, SignedFileLength, InExecSegBase, InExecSegLimit);
+			Blob.Allocate(ApplicationID, TeamID, SignedFileLength, InExecSegBase, InExecSegLimit, InExecSegFlags);
 
 			return Blob;
 		}
 
-		public void Allocate(string ApplicationID, string TeamID, int SignedFileLength, UInt64 InExecSegBase, UInt64 InExecSegLimit)
+		public void Allocate(string ApplicationID, string TeamID, int SignedFileLength, UInt64 InExecSegBase, UInt64 InExecSegLimit, UInt64 InExecSegFlags = ExecSegFlagsMainBinary)
 		{
 			Identifier = ApplicationID;
 			Team = TeamID;
@@ -2449,7 +2465,7 @@ namespace MachObjectHandling
 
 			ExecSegBase = InExecSegBase;
 			ExecSegLimit = InExecSegLimit;
-			ExecSegFlags = 17;
+			ExecSegFlags = InExecSegFlags;
 
 			// 4 KB pages
 			LogPageSize = 12;
@@ -2572,6 +2588,9 @@ namespace MachObjectHandling
 
 	public class FatBinaryFile
 	{
+		// Values for FatBinaryArch.CpuType
+		public const UInt32 CPU_TYPE_ARM64 = 0x0100000C;
+
 		public UInt32 Magic;
 		public UInt32 NumArchs;
 
