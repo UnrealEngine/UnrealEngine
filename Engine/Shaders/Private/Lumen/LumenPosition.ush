@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "../DeferredShadingCommon.ush"
+
 float3 GetWorldPositionFromScreenUV(float2 ScreenUV, float SceneDepth)
 {
 	float2 ScreenPosition = (ScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
