@@ -1626,7 +1626,6 @@ EActiveTimerReturnType STerminal::OnTick(double InCurrentTime, float InDeltaTime
 			PendingParseData.Append(Output.GetData() + BytesToParse, Output.Num() - BytesToParse);
 		}
 
-		// Drain any responses the parser generated (DA, DSR replies).
 		if (Parser.ResponseBuffer.Num() > 0)
 		{
 			Session->WriteInput(Parser.ResponseBuffer);

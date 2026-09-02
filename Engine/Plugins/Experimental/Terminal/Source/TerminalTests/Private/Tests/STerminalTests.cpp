@@ -1199,16 +1199,19 @@ void FSTerminalSpec::Define()
 			const TArray<uint8> Expected = { 0x1B, '[', '1', '3', ';', '2', '8', ';', '1', '3', ';', '1', ';', '1', '6', ';', '1', '_' };
 			TestEqual(TEXT("Win32 byte sequence"), FakeSession->WrittenBytes, Expected);
 
-			FakeSession->WrittenBytes.Reset();
-			Terminal->Parser.KittyKeyboardFlags = 0x01;
-			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
 			const TArray<uint8> KittyExpected = { 0x1B, '[', '1', '3', ';', '2', 'u' };
+			FakeSession->WrittenBytes.Reset();
+			const TSharedRef<STerminal> KittyTerminal = SNew(STerminal).EnableKittyKeyboardDisambiguation(true);
+			KittyTerminal->Session = FakeSession;
+			KittyTerminal->Buffer.Initialize(80, 24, 100);
+			KittyTerminal->Parser.SetBuffer(&KittyTerminal->Buffer);
+			KittyTerminal->Parser.bWin32InputMode = true;
+			ParseTerminalString(KittyTerminal->Parser, TEXT("\x1B[>1u"));
+			TestEqual(TEXT("Kitty flags enabled"), KittyTerminal->Parser.KittyKeyboardFlags, static_cast<uint8>(1));
+			KittyTerminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
 			TestEqual(TEXT("Kitty byte sequence"), FakeSession->WrittenBytes, KittyExpected);
 
 			FakeSession->WrittenBytes.Reset();
-			Terminal->Parser.KittyKeyboardFlags = 0;
-			const TSharedRef<STerminal> KittyTerminal = SNew(STerminal).EnableKittyKeyboardDisambiguation(true);
-			KittyTerminal->Session = FakeSession;
 			KittyTerminal->Parser.Reset();
 			KittyTerminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
 			TestEqual(TEXT("Kitty override after parser reset"), FakeSession->WrittenBytes, KittyExpected);
@@ -1231,10 +1234,40 @@ void FSTerminalSpec::Define()
 			TestEqual(TEXT("Win32 byte sequence"), FakeSession->WrittenBytes, Expected);
 
 			FakeSession->WrittenBytes.Reset();
-			Terminal->Parser.KittyKeyboardFlags = 0x01;
-			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
+			const TSharedRef<STerminal> KittyTerminal = SNew(STerminal).EnableKittyKeyboardDisambiguation(true);
+			KittyTerminal->Session = FakeSession;
+			KittyTerminal->Parser.bWin32InputMode = true;
+			KittyTerminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
 			const TArray<uint8> KittyExpected = { 0x1B, '[', '2', '7', 'u' };
 			TestEqual(TEXT("Kitty byte sequence"), FakeSession->WrittenBytes, KittyExpected);
+		});
+
+		It("should prefer negotiated Kitty input while Win32 input remains active", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.bWin32InputMode = true;
+			ParseTerminalString(Terminal->Parser, TEXT("\x1B[?u\x1B[>1u"));
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::D, false, true));
+
+			const TArray<uint8> Expected = { 0x1B, '[', '1', '0', '0', ';', '5', 'u' };
+			TestEqual(TEXT("Ctrl+D byte sequence"), FakeSession->WrittenBytes, Expected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
+			const TArray<uint8> EscapeExpected = { 0x1B, '[', '2', '7', 'u' };
+			TestEqual(TEXT("Escape byte sequence"), FakeSession->WrittenBytes, EscapeExpected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			const TArray<uint8> ShiftEnterExpected = { 0x1B, '[', '1', '3', ';', '2', 'u' };
+			TestEqual(TEXT("Shift+Enter byte sequence"), FakeSession->WrittenBytes, ShiftEnterExpected);
+
+			const TArray<uint8> QueryResponse = { 0x1B, '[', '?', '0', 'u' };
+			TestEqual(TEXT("Kitty query response"), Terminal->Parser.ResponseBuffer, QueryResponse);
+			TestEqual(TEXT("Kitty flags enabled"), Terminal->Parser.KittyKeyboardFlags, static_cast<uint8>(1));
 		});
 
 		It("should consume unmapped modified keys without writing to the session", [this]()
