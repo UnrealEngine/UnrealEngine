@@ -318,21 +318,6 @@ public:
 		return Pairs.AddUninitialized(Layout.SetLayout);
 	}
 
-	void RemoveAtUninitialized(const FScriptMapLayout& Layout, int32 Index)
-	{
-		Pairs.RemoveAtUninitialized(Layout.SetLayout, Index);
-	}
-
-	void CommitLastUninitialized(const FScriptMapLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash)
-	{
-		Pairs.CommitLastUninitialized(Layout.SetLayout, GetKeyHash);
-	}
-
-	void CommitAllUninitialized(const FScriptMapLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash)
-	{
-		Pairs.CommitAllUninitialized(Layout.SetLayout, GetKeyHash);
-	}
-
 	void Rehash(const FScriptMapLayout& Layout, TFunctionRef<uint32(const void*)> GetKeyHash)
 	{
 		Pairs.Rehash(Layout.SetLayout, GetKeyHash);
@@ -409,6 +394,9 @@ public:
 	 *
 	 * No need to rehash after calling. The hash table must be properly hashed before calling.
 	 *
+	 * ConstructPairFn is called with the address of the uninitialized pair and must construct
+	 * both the key and the value, the latter at Layout.ValueOffset.
+	 *
 	 * @return The address to the value, not the pair
 	 **/
 	void* FindOrAdd(
@@ -416,20 +404,10 @@ public:
 		const FScriptMapLayout& Layout,
 		TFunctionRef<uint32(const void*)> GetKeyHash,
 		TFunctionRef<bool(const void*, const void*)> KeyEqualityFn,
-		TFunctionRef<void(void*, void*)> ConstructPairFn)
+		TFunctionRef<void(void*)> ConstructPairFn)
 	{
-		const int32 ValueOffset = Layout.ValueOffset;
-		int32 PairIndex = Pairs.FindOrAdd(
-			Key,
-			Layout.SetLayout,
-			GetKeyHash,
-			KeyEqualityFn,
-			[ConstructPairFn, ValueOffset](void* NewPair)
-			{
-				ConstructPairFn(NewPair, (uint8*)NewPair + ValueOffset);
-			});
-
-		return (uint8*)Pairs.GetData(PairIndex, Layout.SetLayout) + ValueOffset;
+		int32 PairIndex = Pairs.FindOrAdd(Key, Layout.SetLayout, GetKeyHash, KeyEqualityFn, ConstructPairFn);
+		return (uint8*)Pairs.GetData(PairIndex, Layout.SetLayout) + Layout.ValueOffset;
 	}
 
 private:

@@ -175,21 +175,6 @@ public:
 		return Elements.AddUninitialized(Layout.SparseArrayLayout);
 	}
 
-	void RemoveAtUninitialized(const FScriptSparseSetLayout& Layout, int32 Index)
-	{
-		Elements.RemoveAtUninitialized(Layout.SparseArrayLayout, Index);
-	}
-
-	void CommitLastUninitialized(const FScriptSparseSetLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash)
-	{
-		// Keep consistent interface with ScriptCompactSet
-	}
-
-	void CommitAllUninitialized(const FScriptSparseSetLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash)
-	{
-		Rehash(Layout, GetKeyHash);
-	}
-
 	void Rehash(const FScriptSparseSetLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash)
 	{
 		// Free the old hash.

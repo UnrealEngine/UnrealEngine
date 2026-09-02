@@ -133,24 +133,6 @@ public:
 		return this->NumElements - 1;
 	}
 
-	void RemoveAtUninitialized(const FScriptCompactSetLayout& Layout, int32 Index)
-	{
-		// Can only be pairs with AddUninitialized for now
-		check(Index == this->NumElements - 1);
-		--this->NumElements;
-	}
-
-	void CommitLastUninitialized(const FScriptCompactSetLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash)
-	{
-		const uint32 KeyHash = GetKeyHash(GetData(this->NumElements - 1, Layout));
-		this->GetHashTableView(Layout).Add(this->NumElements - 1, KeyHash);
-	}
-
-	void CommitAllUninitialized(const FScriptCompactSetLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash)
-	{
-		// Keep consistent interface with ScriptSparseSet
-	}
-
 	void Rehash(const FScriptCompactSetLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash)
 	{
 		if (this->MaxElements > 0)

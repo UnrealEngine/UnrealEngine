@@ -2617,51 +2617,43 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 
 	// Load leaves into non-empty set
 	inline void InsertNonEmpty(FScriptSet& Dst, FRangeLoadView Src) const requires(bLeaves)
-	{	
+	{
 		auto HashFn = MakeHashFn(Inner);
-
+		auto IdenticalFn = MakeIdenticalFn(Inner);
 		for (LeafType Item : CastAs<LeafType>(Src.AsLeaves()))
 		{
-			if (!HasItem(Dst, &Item))
+			Dst.FindOrAdd(&Item, Layout, HashFn, IdenticalFn, [&Item](void* Elem)
 			{
-				 void* Elem = Dst.GetData(Dst.AddUninitialized(Layout), Layout);
-				 *static_cast<LeafType*>(Elem) = Item;
-				 Dst.CommitLastUninitialized(Layout, HashFn);
-			}
+				*static_cast<LeafType*>(Elem) = Item;
+			});
 		}
-
-		Dst.CommitAllUninitialized(Layout, HashFn);
-	}
-
-	inline void* AddItem(FScriptSet& Dst, int32& OutIdx) const
-	{
-		OutIdx = Dst.AddUninitialized(Layout);
-		void* Out = Dst.GetData(OutIdx, Layout);
-		Inner.InitItem(Out);
-		return Out;
 	}
 
 	// Load structs or ranges into non-empty set
 	inline void InsertNonEmpty(FScriptSet& Dst, FRangeLoadView Src) const
 	{
-		auto HashFn = MakeHashFn(Inner);
-
 		// Written to avoid FProperty::CopyCompleteValue_InContainer dependency
-		// Items are loaded directly into sparse array and then removed if a duplicate existed
-		const int32 OldNum = Dst.NumUnchecked();
-		int32 TmpIdx;
-		void* Tmp = AddItem(Dst, /* out */ TmpIdx);
+		// Items are loaded into a temporary and relocated into the set unless a duplicate existed
+		TArray<uint8, TInlineAllocator<64>> TmpData;
+		TmpData.SetNumUninitialized(Inner.Size);
+		void* Tmp = TmpData.GetData();
+		Inner.InitItem(Tmp);
+
+		auto HashFn = MakeHashFn(Inner);
+		auto IdenticalFn = MakeIdenticalFn(Inner);
+		auto ConstructFn = [this, Tmp](void* Elem)
+		{
+			FMemory::Memcpy(Elem, Tmp, Inner.Size);	// Move construct Elem (assuming trivial relocatability)
+			Inner.InitItem(Tmp);					// Reinit moved from tmp
+		};
+
 		if constexpr (ElemKind == EPropertyKind::Range)
 		{
 			TConstArrayView<FRangeBinding> InnerBindings = Range.InnerBindings;
 			for (FRangeLoadView Item : Src.AsRanges())
 			{
 				LoadRange(Tmp, Item, InnerBindings);
-				if (!HasItem(Dst, Tmp))
-				{
-					Dst.CommitLastUninitialized(Layout, HashFn);
-					Tmp = AddItem(Dst, /* out */ TmpIdx);
-				}
+				Dst.FindOrAdd(Tmp, Layout, HashFn, IdenticalFn, ConstructFn);
 			}
 		}
 		else
@@ -2669,21 +2661,11 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 			for (FStructLoadView Item : Src.AsStructs())
 			{
 				LoadStruct(Tmp, Item);
-				if (!HasItem(Dst, Tmp))
-				{
-					Dst.CommitLastUninitialized(Layout, HashFn);
-					Tmp = AddItem(Dst, /* out */ TmpIdx);
-				}
+				Dst.FindOrAdd(Tmp, Layout, HashFn, IdenticalFn, ConstructFn);
 			}
 		}
 
 		Inner.DestroyItem(Tmp);
-		Dst.RemoveAtUninitialized(Layout, TmpIdx);
-
-		if (Dst.NumUnchecked() != OldNum)
-		{
-			Dst.CommitAllUninitialized(Layout, HashFn);
-		}
 	}
 
 	inline void Remove(FScriptSet& Dst, FRangeLoadView Src) const requires(bLeaves)
@@ -2954,15 +2936,6 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 	{
 	}
 
-	inline uint8* AddPair(FScriptMap& Dst, int32& OutIdx) const
-	{
-		OutIdx = Dst.AddUninitialized(Layout);
-		uint8* Out = static_cast<uint8*>(Dst.GetData(OutIdx, Layout));
-		InnerKey.InitItem(Out);
-		InnerValue.InitItem(Out + Layout.ValueOffset);
-		return Out;
-	}
-
 #if UE_USE_COMPACT_SET_AS_DEFAULT
 	inline void RemoveKey(FScriptMap& Map, const void* Key) const
 	{
@@ -3042,6 +3015,15 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		void* TmpKey = TmpData.GetData();
 		InnerKey.InitItem(TmpKey);
 
+		auto HashFn = MakeHashFn(InnerKey);
+		auto IdenticalFn = MakeIdenticalFn(InnerKey);
+		auto ConstructFn = [this, TmpKey](void* Pair)
+		{
+			FMemory::Memcpy(Pair, TmpKey, InnerKey.Size);							// Move construct key (assuming trivial relocatability)
+			InnerKey.InitItem(TmpKey);												// Reinit moved from tmp key
+			InnerValue.InitItem(static_cast<uint8*>(Pair) + Layout.ValueOffset);	// Default construct value
+		};
+
 		FOptionalSchemaId InnerLoadIds[2];
 		FStructRangeLoadView Structs = Src.AsStructs();
 		Structs.GetSchema().GetInnerLoadIds(/* out */ MakeArrayView(InnerLoadIds));
@@ -3051,12 +3033,7 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 			FBitCacheReader Bits;
 			KeyRange.LoadItem(/* out*/ TmpKey,	/* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[0], Struct.Schema.Batch);
 
-			void* Value = Dst.FindOrAdd(TmpKey, Layout, MakeHashFn(InnerKey), MakeIdenticalFn(InnerKey), [this, TmpKey](void* K, void* V)
-			{
-				FMemory::Memcpy(K, TmpKey, InnerKey.Size);	// Move construct K (assuming trivial relocatability)
-				InnerKey.InitItem(TmpKey);					// Reinit moved from tmp key
-				InnerValue.InitItem(V);						// Default construct V
-			});
+			void* Value = Dst.FindOrAdd(TmpKey, Layout, HashFn, IdenticalFn, ConstructFn);
 
 			ValueRange.LoadItem(/* out */ Value, /* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[1], Struct.Schema.Batch);
 		}

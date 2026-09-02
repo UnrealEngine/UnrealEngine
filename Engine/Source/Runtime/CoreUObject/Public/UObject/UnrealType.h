@@ -5480,8 +5480,11 @@ public:
 				MapLayout,
 				[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
 				[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); },
-				[LocalKeyPropForCapture, LocalValuePropForCapture, KeyPtr](void* NewElementKey, void* NewElementValue)
+				[LocalKeyPropForCapture, LocalValuePropForCapture, KeyPtr, LocalValueOffsetForCapture = MapLayout.ValueOffset](void* NewPair)
 				{
+					void* NewElementKey = NewPair;
+					void* NewElementValue = (uint8*)NewPair + LocalValueOffsetForCapture;
+
 					if (LocalKeyPropForCapture->PropertyFlags & CPF_ZeroConstructor)
 					{
 						FMemory::Memzero(NewElementKey, LocalKeyPropForCapture->GetSize());
