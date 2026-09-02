@@ -103,14 +103,7 @@ public:
 	 * Deactivate the mode and entirely purge it from memory. Used when a mode type is unregistered
 	 */
 	UNREALED_API void DestroyMode(FEditorModeID InID);
-
-
-
-	/**
-	 * Whether or not the mode toolbox (where mode details panels and some tools are) should be shown.
-	 */
-	UE_DEPRECATED(4.26, "Individual toolkit hosts, such as the level editor, should handle determining if they show a mode toolbox for hosted toolkits.")
-	UNREALED_API bool ShouldShowModeToolbox() const;
+	
 protected:
 	/** Exits the given editor mode */
 	UNREALED_API void ExitMode(UEdMode* InMode);
@@ -549,8 +542,6 @@ public:
 	UNREALED_API EEditAction::Type GetActionEditPaste();
 	UNREALED_API EEditAction::Type GetActionDragDuplicate();
 
-	UE_DEPRECATED(5.0, "This function is redundant, and is handled as part of a call to ActivateMode.")
-	UNREALED_API void DeactivateOtherVisibleModes(FEditorModeID InMode);
 	UNREALED_API bool IsSnapRotationEnabled() const;
 	UNREALED_API bool SnapRotatorToGridOverride(FRotator& InRotation) const;
 	UNREALED_API virtual void ActorsDuplicatedNotify(TArray<AActor*>& InPreDuplicateSelection, TArray<AActor*>& InPostDuplicateSelection, const bool bOffsetLocations) override;

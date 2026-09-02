@@ -599,18 +599,6 @@ EEditAction::Type FEditorModeTools::GetActionEditPaste()
 	return ReturnedAction;
 }
 
-void FEditorModeTools::DeactivateOtherVisibleModes(FEditorModeID InMode)
-{
-	ForEachEdMode([this, InMode](UEdMode* Mode)
-		{
-			if (Mode->GetID() != InMode && Mode->GetModeInfo().IsVisible())
-			{
-				DeactivateMode(Mode->GetID());
-			}
-			return true;
-		});
-}
-
 bool FEditorModeTools::IsSnapRotationEnabled() const
 {
 	bool bRetVal = false;
@@ -994,21 +982,6 @@ void FEditorModeTools::DestroyMode( FEditorModeID InID )
 	}
 
 	RecycledScriptableModes.Remove(InID);
-}
-
-
-
-bool FEditorModeTools::ShouldShowModeToolbox() const
-{
-	for (const UEdMode* Mode : ActiveScriptableModes)
-	{
-		if (Mode->GetModeInfo().IsVisible() && Mode->UsesToolkits())
-		{
-			return true;
-		}
-	}
-
-	return false;
 }
 
 void FEditorModeTools::ActivateMode(FEditorModeID InID, bool bToggle)
