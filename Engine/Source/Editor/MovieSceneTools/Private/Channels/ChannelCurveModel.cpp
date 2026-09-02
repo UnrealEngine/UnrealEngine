@@ -41,7 +41,6 @@ template <class ChannelType, class ChannelValue, class KeyType>
 FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FChannelCurveModel(TMovieSceneChannelHandle<ChannelType> InChannel, UMovieSceneSection* OwningSection, TWeakPtr<ISequencer> InWeakSequencer)
 {
 	ChannelHandle = InChannel;
-	ChannelIndex = InChannel.GetChannelIndex();
 	WeakSection = OwningSection;
 	WeakSequencer = InWeakSequencer;
 	LastSignature = OwningSection->GetSignature();
@@ -49,6 +48,11 @@ FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FChannelCurveModel(TMovi
 	if (const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData())
 	{
 		ChannelName = MetaData->Name;
+	}
+
+	if (FMovieSceneChannelProxy* ChannelProxy = InChannel.GetChannelProxy())
+	{
+		OnDestroyHandle = ChannelProxy->OnDestroy.AddRaw(this, &FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FixupCurve);
 	}
 
 	SupportedViews = ECurveEditorViewID::Absolute | ECurveEditorViewID::Normalized | ECurveEditorViewID::Stacked;
@@ -62,11 +66,20 @@ FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FChannelCurveModel(TMovi
 }
 
 template <class ChannelType, class ChannelValue, class KeyType>
+FChannelCurveModel<ChannelType, ChannelValue, KeyType>::~FChannelCurveModel()
+{
+	if (const UMovieSceneSection* Section = WeakSection.Get())
+	{
+		Section->GetChannelProxy().OnDestroy.Remove(OnDestroyHandle);
+	}
+}
+
+template <class ChannelType, class ChannelValue, class KeyType>
 FTransform2d FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetCurveTransform() const
 {
 	FTransform2d Transform;
 
-	const FMovieSceneChannelMetaData* MetaData = GetChannelHandle().GetMetaData();
+	const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 	const UMovieSceneSection*         Section  = WeakSection.Get();
 
 	if (MetaData && Section)
@@ -85,7 +98,7 @@ FTransform2d FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetCurveTra
 template <class ChannelType, class ChannelValue, class KeyType>
 const void* FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetCurve() const
 {
-	return GetChannelHandle().Get();
+	return ChannelHandle.Get();
 }
 
 template <class ChannelType, class ChannelValue, class KeyType>
@@ -112,7 +125,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::OnCloseRootChangeSc
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrawCurve(const FCurveEditor& CurveEditor, const FCurveEditorScreenSpace& ScreenSpace, TArray<TTuple<double, double>>& OutInterpolatingPoints) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
 
 	if (Channel && Section)
@@ -200,7 +213,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrawCurve(const FCu
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetKeys(double MinTime, double MaxTime, double MinValue, double MaxValue, TArray<FKeyHandle>& OutKeyHandles) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
 
 	if (Channel && Section)
@@ -230,7 +243,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetKeys(double MinT
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetAllKeys(TArray<FKeyHandle>& OutKeyHandles) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
 	if (!Channel || !Section)
 	{
@@ -255,7 +268,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetKeyDrawInfo(ECur
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyPosition> OutKeyPositions) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection*      Section = WeakSection.Get();
 
 	if (Channel && Section)
@@ -327,9 +340,9 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 
 	UE::MovieScene::FScopedSignedObjectModifyDefer Defer;
 
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
-	const FMovieSceneChannelMetaData* MetaData = GetChannelHandle().GetMetaData();
+	const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 
 	if (Channel && MetaData && Section && !IsReadOnly())
 	{
@@ -414,7 +427,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 template <class ChannelType, class ChannelValue, class KeyType>
 bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::ShouldSnapKeyInput(FKeyHandle InKeyHandle) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	const UMovieSceneSection* Section = WeakSection.Get();
 	if (!Channel || !Section)
 	{
@@ -442,7 +455,7 @@ bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::ShouldSnapKeyInput(
 template <class ChannelType, class ChannelValue, class KeyType>
 bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrivesOtherKeysOnMove() const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	const UMovieSceneSection* Section = WeakSection.Get();
 	if (!Channel || !Section)
 	{
@@ -462,7 +475,7 @@ bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrivesOtherKeysOnMo
 template <class ChannelType, class ChannelValue, class KeyType>
 bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::IsKeyDrivenByCoMovingKey(FKeyHandle InHandle, const FCurveModel& InDriver, TArrayView<const FKeyHandle> InDriverMovingHandles) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	const UMovieSceneSection* Section = WeakSection.Get();
 	if (!Channel || !Section)
 	{
@@ -524,7 +537,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetCurveAttributes(
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetTimeRange(double& MinTime, double& MaxTime) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
 
 	if (Channel && Section)
@@ -549,7 +562,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetTimeRange(double
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetValueRange(double& MinValue, double& MaxValue) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
 
 	if (Channel && Section)
@@ -583,7 +596,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetValueRange(doubl
 template <class ChannelType, class ChannelValue, class KeyType>
 int32 FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetNumKeys() const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 
 	if (Channel)
 	{
@@ -598,7 +611,7 @@ int32 FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetNumKeys() const
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetNeighboringKeys(const FKeyHandle InKeyHandle, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 
 	if (Channel)
 	{
@@ -623,7 +636,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetNeighboringKeys(
 template <class ChannelType, class ChannelValue, class KeyType>
 bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::Evaluate(double Time, double& OutValue) const
 {
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
 
 	if (Channel && Section)
@@ -647,9 +660,9 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::AddKeys)
 	check(InKeyPositions.Num() == InKeyAttributes.Num() && (!OutKeyHandles || OutKeyHandles->Num() == InKeyPositions.Num()));
 
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
-	const FMovieSceneChannelMetaData* MetaData = GetChannelHandle().GetMetaData();
+	const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 
 	if (Channel && MetaData && Section && !IsReadOnly())
 	{
@@ -706,7 +719,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::RemoveKeys(TArrayVi
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::RemoveKeys)
 	
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
 	if (Channel && Section && !IsReadOnly())
 	{
@@ -749,9 +762,9 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::ReplaceKeyHandles(
 		return;
 	}
 
-	ChannelType* Channel = GetChannelHandle().Get();
+	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
-	const FMovieSceneChannelMetaData* MetaData = GetChannelHandle().GetMetaData();
+	const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 
 	if (Channel && MetaData && Section && !IsReadOnly())
 	{
@@ -787,31 +800,21 @@ bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::IsReadOnly() const
 }
 
 template <class ChannelType, class ChannelValue, class KeyType>
-const TMovieSceneChannelHandle<ChannelType>& FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetChannelHandle() const
+void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FixupCurve()
 {
-	if (ChannelHandle.GetChannelProxy())
+	if (UMovieSceneSection* Section = WeakSection.Get())
 	{
-		return ChannelHandle;
-	}
+		FMovieSceneChannelProxy* NewChannelProxy = &Section->GetChannelProxy();
 
-	if (const UMovieSceneSection* Section = WeakSection.Get())
-	{
-		FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
-
-		TMovieSceneChannelHandle<ChannelType> NewChannelHandle = ChannelProxy.GetChannelByName<ChannelType>(ChannelName);
-		if (!NewChannelHandle.Get() && ChannelProxy.GetChannel<ChannelType>(ChannelIndex))
+		TMovieSceneChannelHandle<ChannelType> NewChannelHandle = NewChannelProxy->GetChannelByName<ChannelType>(ChannelName);
+		if (!NewChannelHandle.Get() && NewChannelProxy->GetChannel(ChannelHandle.GetChannelTypeName(), ChannelHandle.GetChannelIndex()))
 		{
-			NewChannelHandle = ChannelProxy.MakeHandle<ChannelType>(ChannelIndex);
+			NewChannelHandle = NewChannelProxy->CopyHandle(ChannelHandle);
 		}
 
-		if (NewChannelHandle.Get())
-		{
-			ChannelIndex = NewChannelHandle.GetChannelIndex();
-			ChannelHandle = NewChannelHandle;
-		}
+		ChannelHandle = NewChannelHandle;
+		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FixupCurve);
 	}
-
-	return ChannelHandle;
 }
 
 
@@ -822,7 +825,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetCurveColorObject
 	{
 		*OutObject = Section->GetImplicitObjectOwner();
 
-		const FMovieSceneChannelMetaData* MetaData = GetChannelHandle().GetMetaData();
+		const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 		const bool bHasMetaData = MetaData && !MetaData->Group.IsEmpty() && !MetaData->DisplayText.IsEmpty();
 		if (bHasMetaData)
 		{
@@ -883,7 +886,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::InvokePostChannelCh
 	
 	if (WeakSequencer.IsValid())
 	{
-		const FMovieSceneChannelMetaData* MetaData = GetChannelHandle().GetMetaData();
+		const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 		TArray<FFrameNumber> Frames;
 		WeakSequencer.Pin()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, Section);
 	}
