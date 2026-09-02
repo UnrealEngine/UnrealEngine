@@ -334,7 +334,20 @@ void ResolveChunksToInstall(
 
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
-		OutResolvedContainerChunks.AddContainer(Container);
+		FOnDemandChunkInfoList& ResolvedChunks = OutResolvedContainerChunks.AddContainer(Container);
+
+		// Always install ShaderCodeLibrary chunks. Resolving shader chunks requires a second installer request 
+		// after the ShaderCodeLibrary chunks are installed and the ShaderCodeLibrary is mounted. See GameFeatureSubsystem for an example.
+		// Shader library header chunks are keyed by (LibraryName, FormatName) rather than by package, so they are
+		// unreachable from the package walk below and cannot be named by a tag set either.
+		for (int32 EntryIndex = 0; const FIoChunkId& ChunkId : Container->ChunkIds)
+		{
+			if (ChunkId.GetChunkType() == EIoChunkType::ShaderCodeLibrary)
+			{
+				ResolvedChunks.Add(EntryIndex);
+			}
+			++EntryIndex;
+		}
 	}
 
 	auto FilterSoftRefs = [&ExcludedPackageIds](FPackageId SoftRef)
@@ -566,7 +579,8 @@ public:
 	FInstallerThread()
 	{
 		CurrentThreadPriority = EThreadPriority(CVars::InstallerThreadPriorityIndex);
-		Thread.Reset(FRunnableThread::Create(this, TEXT("IoService.Installer"), 64 * 1024, CurrentThreadPriority));
+		Thread.Reset(FForkProcessHelper::CreateForkableThread(this, TEXT("IoService.Installer"), 64 * 1024, CurrentThreadPriority));
+		ensureMsgf(Thread, TEXT("Failed to create IoService.Installer thread!"));
 	}
 
 	~FInstallerThread()

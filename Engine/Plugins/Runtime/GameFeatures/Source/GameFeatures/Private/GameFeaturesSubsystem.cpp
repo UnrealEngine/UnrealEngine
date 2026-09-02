@@ -39,6 +39,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Serialization/JsonSerializer.h"
+#include "ShaderCodeLibrary.h"
 #include "Stats/StatsMisc.h"
 #include "String/ParseTokens.h"
 #include "Tasks/Task.h"
@@ -3706,11 +3707,20 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 	TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete;
 	TUniqueFunction<void(float)> OnProgress;
 
+	TMap<FName, EStreamingAssetInstallMode> InstallBundlesWithAssetDependencies;
+
 	TArray<UE::IoStore::FOnDemandContentHandle> IoStoreContentHandles;
 	TArray<UE::IoStore::FOnDemandInstallRequest> IoStoreInstallRequests;
 	TArray<UE::IoStore::FOnDemandInstallProgress> IoStoreProgress;
 	TOptional<UE::UnifiedError::FError> IoStoreError;
 	int32 IoStorePendingInstalls = 0;
+
+	TArray<UE::IoStore::FOnDemandContentHandle> ShaderLibraryContentHandles;
+	TArray<UE::IoStore::FOnDemandInstallRequest> ShaderLibraryInstallRequests;
+	int32 ShaderLibraryPendingInstalls = 0;
+
+	/** Names of the shader libraries this predownload opened, and is therefore responsible for closing. */
+	TArray<FString> OpenedShaderLibraries;
 
 	float Progress = 0.0f;
 
@@ -4110,6 +4120,31 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			return;
 		}
 
+		// Create a single list of all IAD assets to install
+		for (TPair<FGameFeaturePluginIdentifier, FGFPData>& Pair : GFPs)
+		{
+			FGFPData& GFPData = Pair.Value;
+
+			for (int i = 0; const FName BundleName : GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies)
+			{
+				const EStreamingAssetInstallMode GfpInstallMode = GFPData.BundleInstallModes[i++];
+
+				// Merge install modes from all GFPs that references the bundle
+				EStreamingAssetInstallMode& BundleInstallMode =
+					InstallBundlesWithAssetDependencies.FindOrAdd(BundleName, GfpInstallMode);
+				if (BundleInstallMode == EStreamingAssetInstallMode::GfpRequiredOnly && GfpInstallMode == EStreamingAssetInstallMode::Full)
+				{
+					BundleInstallMode = EStreamingAssetInstallMode::Full;
+				}
+			}
+		}
+
+		InstallShaderLibraryContent();
+	}
+
+	// Installs the "mount" tag set so the containers' shader library headers land on disk.
+	void InstallShaderLibraryContent()
+	{
 		UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 		if (!IoStore)
 		{
@@ -4122,24 +4157,107 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			return;
 		}
 
-		// Create a single list of all IAD assets to install
-		TMap<FName, EStreamingAssetInstallMode> InstallBundlesWithAssetDependencies;
-		for (TPair<FGameFeaturePluginIdentifier, FGFPData>& Pair : GFPs)
+		ShaderLibraryPendingInstalls = InstallBundlesWithAssetDependencies.Num();
+		ShaderLibraryContentHandles.SetNum(ShaderLibraryPendingInstalls);
+		ShaderLibraryInstallRequests.SetNum(ShaderLibraryPendingInstalls);
+		for (int i = 0; const TPair<FName, EStreamingAssetInstallMode>& Pair : InstallBundlesWithAssetDependencies)
 		{
-			FGFPData& GFPData = Pair.Value;
+			const FName InstallBundle = Pair.Key;
 
-			for (int i = 0; const FName BundleName : GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies)
-			{
-				const EStreamingAssetInstallMode GfpInstallMode = GFPData.BundleInstallModes[i++];
-			
-				// Merge install modes from all GFPs that references the bundle
-				EStreamingAssetInstallMode& BundleInstallMode = 
-					InstallBundlesWithAssetDependencies.FindOrAdd(BundleName, GfpInstallMode);
-				if (BundleInstallMode == EStreamingAssetInstallMode::GfpRequiredOnly && GfpInstallMode == EStreamingAssetInstallMode::Full)
+			FNameBuilder Debugname(InstallBundle);
+			Debugname.Append(TEXTVIEW("/mount"));
+			ShaderLibraryContentHandles[i] = UE::IoStore::FOnDemandContentHandle::Create(Debugname);
+
+			UE::IoStore::FOnDemandInstallArgs InstallArgs;
+			InstallArgs.MountId = InstallBundle.ToString();
+			InstallArgs.TagSets.Emplace(TEXTVIEW("mount"));
+			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
+			InstallArgs.ContentHandle = ShaderLibraryContentHandles[i];
+
+			UE::TUniqueLock Lock(IoStoreMutex);
+
+			// This should be pretty small, so not going to worry about progress here.
+			// Also, we can't get accurate progress until after shaderlibs are loaded because we need them
+			// to determine what shader chunks will be installed.
+			ShaderLibraryInstallRequests[i] = IoStore->Install(MoveTemp(InstallArgs),
+				[this, Context = SharedThis(this)](UE::IoStore::FOnDemandInstallResult&& OnDemandInstallResult)
 				{
-					BundleInstallMode = EStreamingAssetInstallMode::Full;
-				}
+					UE::TUniqueLock Lock(IoStoreMutex);
+
+					if (!OnDemandInstallResult.IsOk() && !IoStoreError.IsSet())
+					{
+						IoStoreError = MoveTemp(OnDemandInstallResult.Error);
+						CancelIoStoreRequests();
+					}
+
+					--ShaderLibraryPendingInstalls;
+					if (ShaderLibraryPendingInstalls == 0)
+					{
+						ExecuteOnGameThread(UE_SOURCE_LOCATION, [Context]
+						{
+							Context->OnShaderLibraryContentInstalled();
+						});
+					}
+				});
+
+			++i;
+		}
+	}
+
+	void OnShaderLibraryContentInstalled()
+	{
+		if (bCanceled || IoStoreError.IsSet())
+		{
+			OnAllIoStoreRequestsCompleted();
+			return;
+		}
+
+		if (!FApp::CanEverRender())
+		{
+			InstallAssetDependencies();
+			return;
+		}
+
+		// Opening a library blocks on a synchronous read of its header chunk and a predownload can cover many
+		// plugins at once, so keep it off the game thread.
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [Context = SharedThis(this)]
+		{
+			Context->OpenShaderLibraries();
+
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [Context]
+			{
+				Context->InstallAssetDependencies();
+			});
+		}, UE::Tasks::ETaskPriority::BackgroundHigh);
+	}
+
+	void OpenShaderLibraries()
+	{
+		// There is no mounted IPlugin to hand to OpenPluginShaderLibrary here. FShaderLibraryInstance::Create
+		// clears ShaderCodeDirectory for IoStore backed libraries, so only the name matters, and plugin shader
+		// libraries are always monolithic (see FShaderCodeLibrary::OpenPluginShaderLibrary).
+		for (const TPair<FGameFeaturePluginIdentifier, FGFPData>& Pair : GFPs)
+		{
+			FString LibraryName(Pair.Key.GetPluginName());
+			if (FShaderCodeLibrary::OpenLibrary(LibraryName, FString(), /*bMonolithicOnly*/ true))
+			{
+				OpenedShaderLibraries.Add(MoveTemp(LibraryName));
 			}
+		}
+	}
+
+	void InstallAssetDependencies()
+	{
+		UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+		if (!IoStore)
+		{
+			UE_LOGFMT(LogGameFeatures, Error, "GFP Predownload failed to get IoStoreOnDemand module!");
+			UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),
+				PredownloadErrorNamespace.Len(), PredownloadErrorNamespace.GetData(),
+				TEXT("IoStoreOnDemand.ModuleNotFound")));
+			SetComplete(MoveTemp(ErrorResult));
+			Cleanup();
+			return;
 		}
 
 		IoStorePendingInstalls = InstallBundlesWithAssetDependencies.Num();
@@ -4283,17 +4401,44 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 
 	void CancelIoStoreRequests()
 	{
+		for (UE::IoStore::FOnDemandInstallRequest& InstallRequest : ShaderLibraryInstallRequests)
+		{
+			InstallRequest.Cancel();
+		}
+
 		for (UE::IoStore::FOnDemandInstallRequest& InstallRequest : IoStoreInstallRequests)
 		{
 			InstallRequest.Cancel();
 		}
 	}
 
+	void CloseShaderLibrariesIfPossible()
+	{
+		for (const FString& LibraryName : OpenedShaderLibraries)
+		{
+			// Once a state machine has mounted the plugin it owns the library, and CloseLibrary does not
+			// refcount opens, so closing here would tear it out from under a live GFP. Test the plugin rather
+			// than the machine's state since transition states between two destination state don't have a well defined order.
+			TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(LibraryName);
+			if (Plugin && Plugin->IsMounted())
+			{
+				continue;
+			}
+
+			FShaderCodeLibrary::CloseLibrary(LibraryName);
+		}
+
+		OpenedShaderLibraries.Empty();
+	}
+
 	// Predownload shouldn't pin any cached bundles so release them now
 	void ReleaseBundlesIfPossible()
 	{
+		CloseShaderLibrariesIfPossible();
+
 		// Don't need to do anything special with content handles. GFPs will keep their own handles internally.
 		IoStoreContentHandles.Empty();
+		ShaderLibraryContentHandles.Empty();
 
 		UGameFeaturesSubsystem& GFPSubSys = UGameFeaturesSubsystem::Get();
 		TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
@@ -4303,9 +4448,15 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		for (const TPair<int64, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GFPSubSys.GameFeaturePluginStateMachines)
 		{
 			UGameFeaturePluginStateMachine* Machine = Pair.Value;
-			if (Machine &&
-				GFPSubSys.GetCurrentState(Machine) > EGameFeaturePluginState::StatusKnown &&
-				GFPSubSys.GetCurrentState(Machine) != EGameFeaturePluginState::Releasing)
+			if (!Machine)
+			{
+				continue;
+			}
+
+			const EGameFeaturePluginState MachineState = GFPSubSys.GetCurrentState(Machine);
+
+			if (MachineState > EGameFeaturePluginState::StatusKnown &&
+				MachineState != EGameFeaturePluginState::Releasing)
 			{
 				const FGameFeatureProtocolMetadata& ProtocolMetaData = GFPSubSys.GetProtocolMetadata(Machine);
 				if (ProtocolMetaData.HasSubtype<FInstallBundlePluginProtocolMetaData>())

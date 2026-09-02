@@ -294,7 +294,7 @@ FOnDemandIoStore::~FOnDemandIoStore()
 
 	if (OnServerPostForkHandle.IsValid())
 	{
-		FCoreDelegates::OnPostFork.Remove(OnServerPostForkHandle);
+		FCoreDelegates::OnChildEndFramePostFork.Remove(OnServerPostForkHandle);
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -389,27 +389,24 @@ FIoStatus FOnDemandIoStore::Initialize()
 	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
 	{
 		UE_LOGF(LogIoStoreOnDemand, Log, "Deferring initialization of install cache until post server fork")
-		OnServerPostForkHandle = FCoreDelegates::OnPostFork.AddLambda(
-			[this, InstallCacheConfig = MoveTemp(InstallCacheConfig)](EForkProcessRole ProcessRole) mutable
+		OnServerPostForkHandle = FCoreDelegates::OnChildEndFramePostFork.AddLambda(
+			[this, InstallCacheConfig = MoveTemp(InstallCacheConfig)]() mutable
 			{
-				if (ProcessRole == EForkProcessRole::Child)
+				FIoStatus InstallCacheStatus = InstallCacheConfig.IsOk() ?
+					InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
+				if (InstallCacheStatus.IsOk())
 				{
-					FIoStatus InstallCacheStatus = InstallCacheConfig.IsOk() ?
-						InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
-					if (InstallCacheStatus.IsOk())
+					Installer = MakeUnique<FOnDemandContentInstaller>(*this);
+				}
+				else
+				{
+					if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
 					{
-						Installer = MakeUnique<FOnDemandContentInstaller>(*this);
+						UE_LOGF(LogIoStoreOnDemand, Log, "Install cache disabled");
 					}
 					else
 					{
-						if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
-						{
-							UE_LOGF(LogIoStoreOnDemand, Log, "Install cache disabled");
-						}
-						else
-						{
-							UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache, reason '%ls'", *InstallCacheStatus.ToString());
-						}
+						UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache, reason '%ls'", *InstallCacheStatus.ToString());
 					}
 				}
 			});

@@ -2025,7 +2025,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 
 #if !UE_BUILD_SHIPPING
 		static bool bBreakOnInstallBundlesWithAssetDependencies = true;
-		if (bBreakOnInstallBundlesWithAssetDependencies && MetaData.InstallBundlesWithAssetDependencies.IsEmpty())
+		if (bBreakOnInstallBundlesWithAssetDependencies && !MetaData.InstallBundlesWithAssetDependencies.IsEmpty())
 		{
 			static int i = 0;
 			++i;
@@ -2035,7 +2035,10 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		{
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.MountId = InstallBundle.ToString();
-			InstallArgs.TagSets.Emplace(TEXTVIEW("mount")); // May not be a real tagset, but this will install all the mandatory untagged chunks
+			// "mount" may not be a real tagset. Requesting it resolves no packages in that case, but the install
+			// still pulls the container's shader library header, which is what the Mounting state needs to open
+			// the plugin shader library before asset dependency streaming resolves any shader groups.
+			InstallArgs.TagSets.Emplace(TEXTVIEW("mount"));
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::CallbackOnGameThread;
 			if (Options.bDoNotDownload && !UE::GameFeatures::CVarForceGFPIADDownload.GetValueOnGameThread())
