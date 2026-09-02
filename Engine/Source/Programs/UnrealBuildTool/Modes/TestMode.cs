@@ -355,9 +355,13 @@ namespace UnrealBuildTool
 					try
 					{
 						Module = target.GetModuleByName(ModuleName);
-					} catch
+					}
+					catch (Exception)
 					{
-						/* Module not found for this target; skip it. */
+						Logger.LogInformation("Module {Module} will not be selected because it could not be found for target {Target}.", ModuleName, TargetDescriptor.Name);
+						moduleNames.Remove(ModuleName);
+						SelectModulesArrayCopy.Remove(ModuleName);
+						SelectModules = String.Join(",", SelectModulesArrayCopy);
 					}
 					if (Module != null)
 					{
