@@ -6,14 +6,17 @@
 #include "Math/Transform.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ScriptMacros.h"
+#include "UObject/StructOpsTypeTraits.h"
 
 #include "RelativeBodyAnimAttributes.generated.h"
 
 #define UE_API RELATIVEBODYANIMINFO_API
 
+class FArchive;
+
 // Constraint type for pair constraints
 // TODO: Probably need to store more info in order to capture non-floor constraints that aren't Full
-UENUM(BlueprintType)
+UENUM(MinimalAPI)
 enum class ERelativeBodyNodeConstraintType : uint8
 {
 	Full = 0,
@@ -24,7 +27,7 @@ enum class ERelativeBodyNodeConstraintType : uint8
 
 // Graph node, a single body or prop (vert per-edge/framedata) at a single bone
 // NOTE: Multiple edges can reference a node
-USTRUCT(BlueprintType)
+USTRUCT(MinimalAPI)
 struct FRelativeBodyNodeData
 {
 	GENERATED_BODY()
@@ -44,11 +47,14 @@ struct FRelativeBodyNodeData
 	// Allow per-frame scale computation
 	UPROPERTY()
 	uint8 bAllowScale : 1 = false;
+
+	// Compact serialization
+	friend FArchive& operator<<(FArchive& Ar, FRelativeBodyNodeData& N);
 };
 
 // Represents one endpoint of an edge: the node this end of the edge attaches to.
 // Two FRelativeIKEdgeNodeInfo entries per edge (EdgeNodeIdx = 2*EdgeIdx + [0,1])
-USTRUCT(BlueprintType)
+USTRUCT(MinimalAPI)
 struct FRelativeBodyEdgeNodeData
 {
 	GENERATED_BODY()
@@ -60,9 +66,12 @@ struct FRelativeBodyEdgeNodeData
 	// True for the body-side anchor that contributes to pelvic motion offset (e.g. pelvis in pelvis-prop edge)
 	UPROPERTY()
 	uint8 bPelvisOffsetAnchor : 1 = false;
+
+	// Compact serialization
+	friend FArchive& operator<<(FArchive& Ar, FRelativeBodyEdgeNodeData& N);
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(MinimalAPI)
 struct FRelativeBodyPairData
 {
 	GENERATED_BODY()
@@ -76,9 +85,12 @@ struct FRelativeBodyPairData
 	// Plane normal for planar constraints (currently fixed) in local bone/body space
 	UPROPERTY()
 	FVector3f PlaneNormal = FVector3f::ZeroVector;
+
+	// Compact serialization
+	friend FArchive& operator<<(FArchive& Ar, FRelativeBodyPairData& P);
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(MinimalAPI)
 struct FRelativeBodyGraphData
 {
 	GENERATED_BODY()
@@ -98,11 +110,14 @@ struct FRelativeBodyGraphData
 	// TODO: Currently just ties back to node info, can simplify to int if don't need more data
 	UPROPERTY()
 	TArray<FRelativeBodyEdgeNodeData> EdgeNodes;
-	
+
+	// Compact serialization calls operator<< for subtype arrays (fallback to tagged)
+	UE_API bool Serialize(FArchive& Ar);
+
 	static UE_API const FName& GetAttributeName();
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(MinimalAPI)
 struct FRelativeBodyFrameData
 {
 	GENERATED_BODY()
@@ -110,7 +125,10 @@ struct FRelativeBodyFrameData
 	// Matches EdgeNodes (2 per-edge, frame local ref points)
 	UPROPERTY()
 	TArray<FVector3f> LocalPairPts;
-	
+
+	// Compact serialization (fallback to tagged)
+	UE_API bool Serialize(FArchive& Ar);
+
 	static UE_API const FName& GetAttributeName();
 };
 
@@ -127,5 +145,17 @@ namespace UE::Anim
 		enum { IsBlendable = true, WithCustomBlendOperator = true, StepInterpolate = false };
 	};
 }
+
+// Custom serializer for GraphData/FrameData 
+template<>
+struct TStructOpsTypeTraits<FRelativeBodyGraphData> : public TStructOpsTypeTraitsBase2<FRelativeBodyGraphData>
+{
+	enum { WithSerializer = true };
+};
+template<>
+struct TStructOpsTypeTraits<FRelativeBodyFrameData> : public TStructOpsTypeTraitsBase2<FRelativeBodyFrameData>
+{
+	enum { WithSerializer = true };
+};
 
 #undef UE_API
