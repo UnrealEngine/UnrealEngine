@@ -40,7 +40,29 @@ bool UMTFVerseTaskHandlerOps::DispatchStart(UObject* Component, FName TaskName, 
 		return false;
 	}
 
+	CurrentHandler = Handler;
+	Handler->ResetFailures();
+
 	const verse::FExecutionContext Context = verse::FExecutionContext::GetActiveContext();
 	OutTask = Handler->RunNamedTask(Context, FStringToVerseString(TaskName.ToString()));
 	return true;
+}
+
+FMTFVerseTaskResult UMTFVerseTaskHandlerOps::MarshalResult(const FVerseTask& Task, FName TaskName)
+{
+	FMTFVerseTaskResult Result;
+	// GetResult isn't const-qualified, but the object behind Task (the base class's own CurrentTask member) isn't const either.
+	Result.bSuccess = const_cast<FVerseTask&>(Task).GetResult<bool>();
+
+	if (verse::verse_task_handler* Handler = CurrentHandler.Get())
+	{
+		const TArray<FString>& Failures = Handler->GetFailures();
+		if (!Failures.IsEmpty())
+		{
+			Result.bSuccess = false;
+			Result.Message = FString::Join(Failures, TEXT("; "));
+		}
+	}
+
+	return Result;
 }

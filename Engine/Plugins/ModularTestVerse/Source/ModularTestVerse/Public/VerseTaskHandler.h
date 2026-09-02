@@ -18,6 +18,11 @@ UCLASS(MinimalAPI, Abstract)
 class AVerseTaskHandler : public AActor
 {
 	GENERATED_BODY()
+
+protected:
+	// The actor this task operates on, written by MTF (SetActorObjectProperty) before the task starts.
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> TargetActor;
 };
 
 namespace verse
@@ -25,5 +30,17 @@ namespace verse
 	class verse_task_handler : public AVerseTaskHandler
 	{
 		VERSE_TASK_HANDLER_DEF();
+
+	public:
+		// Non-fatal: recorded and readable via GetFailures, RunNamedTask's own return value still decides the task.
+		void AssertTrue(verse::string const& What, bool Condition);
+
+		const TArray<FString>& GetFailures() const { return Failures; }
+
+		// Called once per dispatch, before RunNamedTask, so failures don't carry over between task runs on the same actor.
+		void ResetFailures() { Failures.Reset(); }
+
+	private:
+		TArray<FString> Failures;
 	};
 }

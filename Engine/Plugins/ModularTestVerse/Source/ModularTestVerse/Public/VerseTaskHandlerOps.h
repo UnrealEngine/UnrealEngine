@@ -9,6 +9,11 @@
 
 #include "VerseTaskHandlerOps.generated.h"
 
+namespace verse
+{
+	class verse_task_handler;
+}
+
 // Drives a verse_task_handler subclass server-side by name, generically for any spawned actor.
 UCLASS(MinimalAPI, Abstract)
 class UMTFVerseTaskHandlerOps : public UMTFVerseTaskOps
@@ -21,7 +26,10 @@ public:
 
 protected:
 	MODULARTESTVERSE_API virtual bool DispatchStart(UObject* Component, FName TaskName, FVerseTask& OutTask) override;
+	MODULARTESTVERSE_API virtual FMTFVerseTaskResult MarshalResult(const FVerseTask& Task, FName TaskName) override;
 
 private:
 	bool StartVerseTaskOnActor_Impl(const FActorHandle& Handle, FName TaskName);
+
+	TWeakObjectPtr<verse::verse_task_handler> CurrentHandler;
 };

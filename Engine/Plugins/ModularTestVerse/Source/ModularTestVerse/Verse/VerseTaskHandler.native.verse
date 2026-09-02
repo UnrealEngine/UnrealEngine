@@ -11,3 +11,7 @@ verse_task_handler<native><epic_internal> := class<abstract>(verse_task_handler_
     # Runs outside AutoRTFM::Transact (only the caller's task-state bookkeeping is transacted). Defaults to
     # false: an unmatched TaskName in your own case statement completes as a failure, not a rejected start.
     RunNamedTask<native_callable><epic_internal>(TaskName:string)<suspends>:logic = false
+
+    # Non-fatal assertion, mirrors verse_modular_test's own. RunNamedTask's return value still decides the task;
+    # a failed AssertTrue is recorded and folds into the MTF-side result regardless of what RunNamedTask returns.
+    AssertTrue<native><epic_internal>(What:string, Condition:logic):void
