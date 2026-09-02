@@ -242,7 +242,7 @@ UObject* USpriterImporterFactory::FactoryCreateText(UClass* InClass, UObject* In
  	const FString LongPackagePath = FPackageName::GetLongPackagePath(InParent->GetOutermost()->GetPathName());
  
  	const FString NameForErrors(InName.ToString());
- 	const FString FileContent(BufferEnd - Buffer, Buffer);
+ 	const FString FileContent = FString::ConstructFromPtrSize(Buffer, UE_PTRDIFF_TO_INT32(BufferEnd - Buffer));
  	TSharedPtr<FJsonObject> DescriptorObject = ParseJSON(FileContent, NameForErrors);
 
 	UPaperSpriterImportData* Result = nullptr;

@@ -131,7 +131,7 @@ namespace
 			{
 				return false;
 			}
-			const FString NumberStr(static_cast<int32>(Cur - NumStart), NumStart);
+			const FString NumberStr = FString::ConstructFromPtrSize(NumStart, static_cast<int32>(Cur - NumStart));
 			const double Number = FCString::Atod(*NumberStr);
 			while (*Cur == TEXT(' ')) { ++Cur; }
 

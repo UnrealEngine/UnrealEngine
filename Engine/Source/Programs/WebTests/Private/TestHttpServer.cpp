@@ -114,7 +114,7 @@ namespace SseTestHelpers
 			Buffer.Append(ReadBuf, BytesRead);
 		}
 		FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), Buffer.Num());
-		return FString(Converter.Length(), Converter.Get());
+		return FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
 	}
 
 	template <typename PredicateType>

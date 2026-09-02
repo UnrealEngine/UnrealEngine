@@ -148,7 +148,7 @@ namespace BuildPatchServices
 			// Save position
 			const TCHAR* EndOfLine = CharPtr;
 			// Grab info
-			FString Filename = FString(FilenameEnd - FilenameStart, FilenameStart);
+			FString Filename = FString::ConstructFromPtrSize(FilenameStart, FilenameEnd - FilenameStart);
 			FFileAttributes& FileAttributes = FileAttributesMap.FindOrAdd(Filename);
 			TArray<FString> AttributeParamsArray;
 			FString AttributeParams = FString::ConstructFromPtrSize(AttributesStart, EndOfLine - AttributesStart);

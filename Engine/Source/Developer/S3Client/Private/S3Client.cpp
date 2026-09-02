@@ -49,7 +49,7 @@ namespace S3Client
 
 int DebugCallback(CURL* Handle, curl_infotype Type, char* Data, size_t Size, void* UserData)
 {
-	FString Message(Size, Data);
+	FString Message = FString::ConstructFromPtrSize(Data, IntCastChecked<int32>(Size));
 	Message.TrimEndInline();
 
 	switch (Type)

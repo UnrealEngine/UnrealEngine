@@ -184,7 +184,7 @@ void SLogWidget::AppendLine(const FSlateColor& Color, const FString& Text)
 			}
 		}
 		FScopeLock Lock(&CriticalSection);
-		QueuedLines.Add(FLine{ Color, FString(LineEnd - LineStart, LineStart) });
+		QueuedLines.Add(FLine{ Color, FString::ConstructFromPtrSize(LineStart, UE_PTRDIFF_TO_INT32(LineEnd - LineStart)) });
 	}
 }
 

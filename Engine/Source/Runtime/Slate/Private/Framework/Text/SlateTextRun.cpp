@@ -261,7 +261,7 @@ void FSlateTextRun::Move(const TSharedRef<FString>& NewText, const FTextRange& N
 	Range = NewRange;
 
 #if TEXT_LAYOUT_DEBUG
-	DebugSlice = FString( InRange.EndIndex - InRange.BeginIndex, (**Text) + InRange.BeginIndex );
+	DebugSlice = FString::ConstructFromPtrSize( (**Text) + InRange.BeginIndex, InRange.EndIndex - InRange.BeginIndex );
 #endif
 }
 
@@ -299,7 +299,7 @@ FSlateTextRun::FSlateTextRun( const FRunInfo& InRunInfo, const TSharedRef< const
 	, Style( InStyle )
 	, Range( 0, Text->Len() )
 #if TEXT_LAYOUT_DEBUG
-	, DebugSlice( FString( Text->Len(), **Text ) )
+	, DebugSlice( FString::ConstructFromPtrSize( **Text, Text->Len() ) )
 #endif
 {
 
@@ -311,7 +311,7 @@ FSlateTextRun::FSlateTextRun( const FRunInfo& InRunInfo, const TSharedRef< const
 	, Style( InStyle )
 	, Range( InRange )
 #if TEXT_LAYOUT_DEBUG
-	, DebugSlice( FString( InRange.EndIndex - InRange.BeginIndex, (**Text) + InRange.BeginIndex ) )
+	, DebugSlice( FString::ConstructFromPtrSize( (**Text) + InRange.BeginIndex, InRange.EndIndex - InRange.BeginIndex ) )
 #endif
 {
 

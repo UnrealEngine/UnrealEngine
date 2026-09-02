@@ -300,7 +300,7 @@ int FLwsWebSocketServer::StaticLwsCallback(lws* Wsi, lws_callback_reasons Reason
 		if (Data && Length > 0)
 		{
 			FUTF8ToTCHAR Convert(reinterpret_cast<const ANSICHAR*>(Data), static_cast<int32>(Length));
-			FString Message(Convert.Length(), Convert.Get());
+			FString Message = FString::ConstructFromPtrSize(Convert.Get(), Convert.Length());
 			Self->LwsThread_OnReceive(Wsi, Message);
 		}
 		break;

@@ -102,7 +102,7 @@ FString FCustomConfigObject::ParseConfigToken(const TCHAR* Text, int& Idx)
 		{
 			Idx++;
 		}
-		return FString(Idx - StartIdx, Text + StartIdx);
+		return FString::ConstructFromPtrSize(Text + StartIdx, Idx - StartIdx);
 	}
 }
 
@@ -654,7 +654,7 @@ void FCustomConfigFile::SetValue(const TCHAR* Key, int Value)
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedRef<FCustomConfigSection> Section = FindOrAddSection(*FString(Dot - Key, Key));
+	TSharedRef<FCustomConfigSection> Section = FindOrAddSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	Section->SetValue(Dot + 1, Value);
 }
 
@@ -662,7 +662,7 @@ void FCustomConfigFile::SetValue(const TCHAR* Key, bool Value)
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedRef<FCustomConfigSection> Section = FindOrAddSection(*FString(Dot - Key, Key));
+	TSharedRef<FCustomConfigSection> Section = FindOrAddSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	Section->SetValue(Dot + 1, Value);
 }
 
@@ -670,7 +670,7 @@ void FCustomConfigFile::SetValue(const TCHAR* Key, const TCHAR* Value)
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedRef<FCustomConfigSection> Section = FindOrAddSection(*FString(Dot - Key, Key));
+	TSharedRef<FCustomConfigSection> Section = FindOrAddSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	Section->SetValue(Dot + 1, Value);
 }
 
@@ -678,7 +678,7 @@ void FCustomConfigFile::SetValues(const TCHAR* Key, const TArray<FString>& Value
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedRef<FCustomConfigSection> Section = FindOrAddSection(*FString(Dot - Key, Key));
+	TSharedRef<FCustomConfigSection> Section = FindOrAddSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	Section->SetValues(Dot + 1, Values);
 }
 
@@ -686,7 +686,7 @@ bool FCustomConfigFile::GetValue(const TCHAR* Key, bool DefaultValue) const
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString(Dot - Key, Key));
+	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	return Section.IsValid()? Section->GetValue(Dot + 1, DefaultValue) : DefaultValue;
 }
 
@@ -694,7 +694,7 @@ int32 FCustomConfigFile::GetValue(const TCHAR* Key, int32 DefaultValue) const
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString(Dot - Key, Key));
+	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	return Section.IsValid()? Section->GetValue(Dot + 1, DefaultValue) : DefaultValue;
 }
 
@@ -702,7 +702,7 @@ const TCHAR* FCustomConfigFile::GetValue(const TCHAR* Key, const TCHAR* DefaultV
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString(Dot - Key, Key));
+	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	return Section.IsValid()? Section->GetValue(Dot + 1, DefaultValue) : DefaultValue;
 }
 
@@ -710,7 +710,7 @@ bool FCustomConfigFile::TryGetValue(const TCHAR* Key, FString& OutValue) const
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString(Dot - Key, Key));
+	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	return Section.IsValid()? Section->TryGetValue(Key, OutValue) : false;
 }
 
@@ -718,7 +718,7 @@ bool FCustomConfigFile::TryGetValue(const TCHAR* Key, int32& OutValue) const
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString(Dot - Key, Key));
+	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	return Section.IsValid()? Section->TryGetValue(Key, OutValue) : false;
 }
 
@@ -726,7 +726,7 @@ bool FCustomConfigFile::TryGetValues(const TCHAR* Key, TArray<FString>& Values) 
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString(Dot - Key, Key));
+	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	return Section.IsValid()? Section->TryGetValues(Dot + 1, Values) : false;
 }
 
@@ -734,7 +734,7 @@ bool FCustomConfigFile::TryGetValues(const TCHAR* Key, TArray<FGuid> &Values) co
 {
 	const TCHAR* Dot = FCString::Strchr(Key, TEXT('.'));
 	check(Dot != nullptr);
-	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString(Dot - Key, Key));
+	TSharedPtr<const FCustomConfigSection> Section = FindSection(*FString::ConstructFromPtrSize(Key, UE_PTRDIFF_TO_INT32(Dot - Key)));
 	return Section.IsValid()? Section->TryGetValues(Dot + 1, Values) : false;
 }
 

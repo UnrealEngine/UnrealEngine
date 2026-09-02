@@ -240,14 +240,14 @@ namespace BuildPatchTool
 					if (bIsFirst && !ParseValue(ValStr, FirstValue))
 					{
 						ErrorMessage = FString::Printf(TEXT("Invalid parse of argument %s value: %s."),
-							*FString(FCString::Strlen(InFirstSwitch) - 1, InFirstSwitch),
+							*FString::ConstructFromPtrSize(InFirstSwitch, FCString::Strlen(InFirstSwitch) - 1),
 							*ValStr);
 						return false;
 					}
 					else if (bIsSecond && !ParseValue(ValStr, SecondValue))
 					{
 						ErrorMessage = FString::Printf(TEXT("Invalid parse of argument %s value: %s."),
-							*FString(FCString::Strlen(InSecondSwitch) - 1, InSecondSwitch),
+							*FString::ConstructFromPtrSize(InSecondSwitch, FCString::Strlen(InSecondSwitch) - 1),
 							*ValStr);
 						return false;
 					}
@@ -267,8 +267,8 @@ namespace BuildPatchTool
 			if (bFoundFirst != bFoundSecond)
 			{
 				ErrorMessage = FString::Printf(TEXT("%s and %s parameters must be provided as pairs."),
-					*FString(FCString::Strlen(InFirstSwitch) - 1, InFirstSwitch),
-					*FString(FCString::Strlen(InSecondSwitch) - 1, InSecondSwitch));
+					*FString::ConstructFromPtrSize(InFirstSwitch, FCString::Strlen(InFirstSwitch) - 1),
+					*FString::ConstructFromPtrSize(InSecondSwitch, FCString::Strlen(InSecondSwitch) - 1));
 				return false;
 			}
 			return bFoundAnyPair;

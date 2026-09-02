@@ -144,7 +144,7 @@ void SBuildArtifactMetadataViewer::ParseMetadata(const FCbObjectId& BuildId, con
 	for (FCbFieldView Field : Metadata)
 	{
 		FUtf8StringView FieldName = Field.GetName();
-		FString Key = FString(FieldName.Len(), FieldName.GetData());
+		FString Key = FString::ConstructFromPtrSize(FieldName.GetData(), FieldName.Len());
 		FString Value;
 		FString Type;
 

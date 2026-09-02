@@ -1341,7 +1341,7 @@ const uint8* FPerforceConnection::ReadBinaryField(const uint8* Pos, const uint8*
 		if(OutField != nullptr)
 		{
 			TStringConversion<FUTF8ToTCHAR_Convert> Converter((const ANSICHAR*)Pos, KeyLength);
-			*OutField = FString(Converter.Length(), Converter.Get());
+			*OutField = FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
 		}
 		Pos += KeyLength;
 		return Pos;
@@ -1578,7 +1578,7 @@ FString FPerforceUtils::GetClientOrDepotDirectoryName(const TCHAR* ClientFile)
 	}
 	else
 	{
-		return FString(LastSlash - ClientFile, ClientFile);
+		return FString::ConstructFromPtrSize(ClientFile, UE_PTRDIFF_TO_INT32(LastSlash - ClientFile));
 	}
 }
 

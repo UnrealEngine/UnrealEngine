@@ -2276,7 +2276,7 @@ static void FillOutFlipMode(FSyncStatus& SyncStatus, FRunningProcess* FlipModeMo
 
 	// Get stdout.
 	FUTF8ToTCHAR StdoutConv(reinterpret_cast<const ANSICHAR*>(FlipModeMonitor->Stdout.GetData()), FlipModeMonitor->Stdout.Num());
-	const FString StdOut(StdoutConv.Length(), StdoutConv.Get());
+	const FString StdOut = FString::ConstructFromPtrSize(StdoutConv.Get(), StdoutConv.Length());
 
 	// Clear out the StdOut array.
 	FlipModeMonitor->Stdout.Empty();

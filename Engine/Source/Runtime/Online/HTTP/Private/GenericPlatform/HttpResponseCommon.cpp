@@ -113,7 +113,7 @@ FString FHttpResponseCommon::GetContentAsString() const
 {
 	// Content is NOT null-terminated; we need to specify lengths here
 	FUTF8ToTCHAR TCHARData(reinterpret_cast<const ANSICHAR*>(Payload.GetData()), Payload.Num());
-	return FString(TCHARData.Length(), TCHARData.Get());
+	return FString::ConstructFromPtrSize(TCHARData.Get(), TCHARData.Length());
 }
 
 void FHttpResponseCommon::AppendToPayload(const uint8* Ptr, int64 Size)

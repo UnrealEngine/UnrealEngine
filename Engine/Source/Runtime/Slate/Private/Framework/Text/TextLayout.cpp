@@ -589,7 +589,7 @@ FTextLayout::FBreakCandidate FTextLayout::CreateBreakCandidate( int32& OutRunInd
 	BreakCandidate.Kerning = Kerning;
 
 #if TEXT_LAYOUT_DEBUG
-	BreakCandidate.DebugSlice = FString( BreakCandidate.Range.EndIndex - BreakCandidate.Range.BeginIndex, (**Line.Text) + BreakCandidate.Range.BeginIndex );
+	BreakCandidate.DebugSlice = FString::ConstructFromPtrSize( (**Line.Text) + BreakCandidate.Range.BeginIndex, BreakCandidate.Range.EndIndex - BreakCandidate.Range.BeginIndex );
 #endif
 
 	return BreakCandidate;

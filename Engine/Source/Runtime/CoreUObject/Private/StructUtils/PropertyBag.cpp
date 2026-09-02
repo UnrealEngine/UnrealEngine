@@ -3548,7 +3548,7 @@ FName FInstancedPropertyBag::SanitizePropertyName(const FString& Name, const TCH
 	constexpr TStringView InvalidChars = UE::StructUtils::Private::Constants::InvalidNameCharacters;
 
 	// Validate the replacement character is not on the invalid list.
-	checkf(!InvalidChars.Contains(FString(1, &ReplacementChar)), TEXT("Invalid replacement character."));
+	checkf(!InvalidChars.Contains(FString::ConstructFromPtrSize(&ReplacementChar, 1)), TEXT("Invalid replacement character."));
 
 	for (const TCHAR Char : InvalidChars)
 	{

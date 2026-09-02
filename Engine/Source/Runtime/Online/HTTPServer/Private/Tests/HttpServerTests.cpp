@@ -417,7 +417,7 @@ namespace HttpServerTestHelpers
 		}
 
 		FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), Buffer.Num());
-		return FString(Converter.Length(), Converter.Get());
+		return FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
 	}
 
 	// Drive WriteStream in a loop until Done or max iterations

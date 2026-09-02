@@ -97,7 +97,7 @@ namespace UE::NNERuntimeLiteRT::Private
 
 				// absl::string_view is not null-terminated; convert with the explicit length.
 				const FUTF8ToTCHAR NameConverter(reinterpret_cast<const UTF8CHAR*>(Names[i].data()), static_cast<int32>(Names[i].size()));
-				const FString Name(NameConverter.Length(), NameConverter.Get());
+				const FString Name = FString::ConstructFromPtrSize(NameConverter.Get(), NameConverter.Length());
 
 				const TOptional<ENNETensorDataType> DataType = MapLiteRTElementTypeToNNE(TypeOr->ElementType());
 				if (!DataType.IsSet())

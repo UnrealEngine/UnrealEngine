@@ -350,7 +350,7 @@ namespace UE::SwitchboardListener::Private
 		long Length = BIO_get_mem_data(InBio, &Text);
 
 		auto Convert = StringCast<TCHAR>(Text, Length);
-		FString Result(Convert.Length(), Convert.Get());
+		FString Result = FString::ConstructFromPtrSize(Convert.Get(), Convert.Length());
 		Result.AppendChar(TEXT('\0'));
 		return Result;
 	}

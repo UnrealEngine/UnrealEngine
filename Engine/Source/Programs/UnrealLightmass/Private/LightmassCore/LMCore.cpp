@@ -32,9 +32,9 @@ FLightmassLog::FLightmassLog()
 		PathSeparatorPos--;
 	}
 #if PLATFORM_MAC
-	Filename = FPaths::Combine( FPlatformProcess::UserLogsDir(), *FString( ExeNameLen - PathSeparatorPos, *ExeName + PathSeparatorPos + 1 ) );
+	Filename = FPaths::Combine( FPlatformProcess::UserLogsDir(), *FString::ConstructFromPtrSize( *ExeName + PathSeparatorPos + 1, ExeNameLen - PathSeparatorPos ) );
 #else
-	Filename = FString( ExeNameLen - PathSeparatorPos - 5, *ExeName + PathSeparatorPos + 1 );
+	Filename = FString::ConstructFromPtrSize( *ExeName + PathSeparatorPos + 1, ExeNameLen - PathSeparatorPos - 5 );
 #endif
 	Filename += TEXT("_");
 	Filename += FPlatformProcess::ComputerName();

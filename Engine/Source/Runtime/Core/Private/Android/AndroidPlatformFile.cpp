@@ -1094,7 +1094,7 @@ public:
 		uint16 CommentLength = (Buffer.GetValue<uint16>(EOCDIndex + kEOCDCommentLen));
 		if (CommentLength > 0)
 		{
-			GLastOBBComment = FString(CommentLength, reinterpret_cast<const ANSICHAR*>(Buffer.Data + EOCDIndex + kEOCDCommentStart));
+			GLastOBBComment = FString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(Buffer.Data + EOCDIndex + kEOCDCommentStart), CommentLength);
 		}
 		else
 		{

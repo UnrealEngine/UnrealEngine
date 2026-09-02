@@ -30,7 +30,7 @@ TMap<verse::string, verse::string> VerseCmd::GetProcessEnvironment()
             continue;
         }
 
-        FString Key(UE_PTRDIFF_TO_INT32(Equals - Entry), Entry);
+        FString Key = FString::ConstructFromPtrSize(Entry, UE_PTRDIFF_TO_INT32(Equals - Entry));
         FString Value(Equals + 1);
         Result.Add(verse::string(FUtf8String(TCHAR_TO_UTF8(*Key))), verse::string(FUtf8String(TCHAR_TO_UTF8(*Value))));
     }
