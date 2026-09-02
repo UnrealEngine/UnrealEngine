@@ -5317,6 +5317,57 @@ void UAnimDatabaseLibrary::FindAllStringAnnotations(TArray<FString>& OutAnnotati
 	}
 }
 
+void UAnimDatabaseLibrary::FindAllStringAnnotationNotifies(TArray<UAnimNotifyState_AnimDatabaseStringAnnotation*>& OutAnnotationNotifies, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	OutAnnotationNotifies.Reset();
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FindAllStringAnnotationNotifies: Database is nullptr.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FindAllStringAnnotationNotifies: Invalid Frame Ranges.");
+		return;
+	}
+
+	if (!AnnotationClass)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FindAllStringAnnotationNotifies: AnnotationClass is nullptr.");
+		return;
+	}
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	// Duplicates are found with a set rather than AddUnique, since a database can contain tens of thousands of
+	// annotations and comparing each one against everything already found makes gathering them quadratic.
+	TSet<const UAnimNotifyState_AnimDatabaseStringAnnotation*> UniqueAnnotationNotifies;
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const UAnimSequence* Sequence = Database->GetAnimSequence(FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx));
+
+		if (!Sequence) { continue; }
+
+		FAnimNotifyContext Notifies;
+		Sequence->GetAnimNotifies(0.0f, Sequence->GetPlayLength(), Notifies);
+
+		for (const FAnimNotifyEventReference& AnimNotifyRef : Notifies.ActiveNotifies)
+		{
+			UAnimNotifyState_AnimDatabaseStringAnnotation* AnnotationState = Cast<UAnimNotifyState_AnimDatabaseStringAnnotation>(
+				AnimNotifyRef.GetNotify()->NotifyStateClass);
+
+			if (AnnotationState && AnnotationState->IsA(AnnotationClass) && !UniqueAnnotationNotifies.Contains(AnnotationState))
+			{
+				UniqueAnnotationNotifies.Add(AnnotationState);
+				OutAnnotationNotifies.Add(AnnotationState);
+			}
+		}
+	}
+}
+
 void UAnimDatabaseLibrary::DatabaseExportStringAnnotations(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
 {
 #if WITH_EDITOR

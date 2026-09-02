@@ -850,7 +850,7 @@ class UAnimNotifyState_AnimDatabaseStringAnnotation : public UAnimNotifyState
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Annotation")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Annotation")
 	TArray<FString> Annotations;
 
 	UE_API virtual FString GetNotifyName_Implementation() const override;
@@ -1003,6 +1003,18 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase")
 	static UE_API void FindAllStringAnnotations(TArray<FString>& OutAnnotations, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/**
+	 * Finds every string annotation notify state of the given class in the given frame ranges of the database.
+	 * Duplicates are omitted, which can happen when the same animation is covered by more than one range.
+	 *
+	 * @param OutAnnotationNotifies	Annotation notify states found
+	 * @param Database				Database to search
+	 * @param FrameRanges			Frame ranges in the database to search
+	 * @param AnnotationClass		Class of annotation notify state to look for
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DeterminesOutputType = "AnnotationClass", DynamicOutputParam = "OutAnnotationNotifies"))
+	static UE_API void FindAllStringAnnotationNotifies(TArray<UAnimNotifyState_AnimDatabaseStringAnnotation*>& OutAnnotationNotifies, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
 
 	/**
 	 * Exports every string annotation notify state of the given class in the given frame ranges of the database
