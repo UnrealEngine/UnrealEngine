@@ -6,6 +6,7 @@
 #include "IChooserParameterFloat.h"
 #include "IChooserParameterEnum.h"
 #include "ChooserParameterName.h"
+#include "IChooserParameterRandomize.h"
 #include "IChooserParameterObject.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/AnimNextSharedVariables.h"
@@ -182,6 +183,23 @@ public:
 	virtual bool GetValue(FChooserEvaluationContext& Context, FName& OutResult) const override;
 	virtual bool SetValue(FChooserEvaluationContext& Context, const FName& InValue) const override;
 	
+	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+};
+
+
+USTRUCT(DisplayName = "Randomize Context Anim Param")
+struct FRandomizeAnimProperty : public FChooserParameterRandomizeBase
+{
+	GENERATED_BODY()
+public:
+
+	UPROPERTY(DisplayName = "Variable", EditAnywhere, Category = "Variable", meta = (AllowedType = "FChooserRandomizationContext"))
+	FAnimNextVariableReference Variable;
+
+
+	virtual bool GetValue(FChooserEvaluationContext& Context, FChooserRandomizationContext*& OutResult) const override;
+
 	virtual void GetDisplayName(FText& OutName) const override;
 	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
 };

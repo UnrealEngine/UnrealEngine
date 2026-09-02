@@ -321,3 +321,31 @@ UClass* FObjectAnimProperty::GetAllowedClass() const
 	return FChooserParameterObjectBase::GetAllowedClass();
 }
 #endif
+
+bool FRandomizeAnimProperty::GetValue(FChooserEvaluationContext& Context, FChooserRandomizationContext*& OutResult) const
+{
+	if (FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
+	{
+		EPropertyBagResult Result = Instance->AccessVariable<FChooserRandomizationContext>(Variable, [&OutResult](FChooserRandomizationContext& Variable) { OutResult = &Variable; });
+		return Result == EPropertyBagResult::Success;
+	}
+	return false;
+}
+
+void FRandomizeAnimProperty::GetDisplayName(FText& OutName) const
+{
+	FString DisplayName = Variable.GetName().ToString();
+	int Index = -1;
+	DisplayName.FindLastChar(':', Index);
+	if (Index >= 0)
+	{
+			DisplayName = DisplayName.RightChop(Index + 1);
+	}
+	OutName = FText::FromString(DisplayName);
+}
+
+void FRandomizeAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+
+	OutName = FText::FromString(Variable.GetObject().GetName());
+}
