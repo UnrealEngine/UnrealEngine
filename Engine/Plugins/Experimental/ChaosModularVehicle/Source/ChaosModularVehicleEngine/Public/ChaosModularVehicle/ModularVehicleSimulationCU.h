@@ -156,8 +156,23 @@ public:
 
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
 
-	TArray<FCachedSuspensionRaycast> CachedSuspensionRaycasts;
-	bool bSuspensionRaycastCacheValid = false;
+	/** Keyed by frame: a resim replays past frames, and a single snapshot would be applied to
+	  * frames it was never captured on. */
+	struct FSuspensionRaycastCacheFrame
+	{
+		int32 PhysicsFrame = INDEX_NONE;
+		bool bValid = false;
+		TArray<FCachedSuspensionRaycast> Raycasts;
+	};
+
+	// Must cover the deepest resim; past that we fall back to a live trace.
+	static constexpr int32 SuspensionRaycastCacheSize = 64;
+
+	TArray<FSuspensionRaycastCacheFrame> SuspensionRaycastCache;
+
+	const FSuspensionRaycastCacheFrame* FindSuspensionRaycastCache(const int32 PhysicsFrame) const;
+	FSuspensionRaycastCacheFrame& AcquireSuspensionRaycastCache(const int32 PhysicsFrame);
+	void InvalidateSuspensionRaycastCache();
 
 	FModularVehicleSimulationCallback VehicleSimulationCallback;
 

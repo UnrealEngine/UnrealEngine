@@ -60,8 +60,7 @@ void FModularVehicleSimulation::Terminate()
 	UE_LOGF(LogModularVehicleSim, Log, "FModularVehicleSimulation::Terminate");
 
 	RootParticle = nullptr;
-	bSuspensionRaycastCacheValid = false;
-	CachedSuspensionRaycasts.Empty();
+	SuspensionRaycastCache.Empty();
 	SimModuleTree.Reset(nullptr);
 }
 
@@ -94,6 +93,37 @@ void FModularVehicleSimulation::OnContactModification(Chaos::FCollisionContactMo
 	if (SimModuleTree.IsValid())
 	{
 		SimModuleTree->OnContactModification(Modifier, Proxy);
+	}
+}
+
+const FModularVehicleSimulation::FSuspensionRaycastCacheFrame* FModularVehicleSimulation::FindSuspensionRaycastCache(const int32 PhysicsFrame) const
+{
+	if (PhysicsFrame == INDEX_NONE || SuspensionRaycastCache.Num() != SuspensionRaycastCacheSize)
+	{
+		return nullptr;
+	}
+
+	const FSuspensionRaycastCacheFrame& Slot = SuspensionRaycastCache[FMath::Abs(PhysicsFrame) % SuspensionRaycastCacheSize];
+	return (Slot.bValid && Slot.PhysicsFrame == PhysicsFrame) ? &Slot : nullptr;
+}
+
+FModularVehicleSimulation::FSuspensionRaycastCacheFrame& FModularVehicleSimulation::AcquireSuspensionRaycastCache(const int32 PhysicsFrame)
+{
+	FSuspensionRaycastCacheFrame& Slot = SuspensionRaycastCache[FMath::Abs(PhysicsFrame) % SuspensionRaycastCacheSize];
+	if (Slot.PhysicsFrame != PhysicsFrame)
+	{
+		Slot.PhysicsFrame = PhysicsFrame;
+		Slot.bValid = false;
+	}
+	return Slot;
+}
+
+void FModularVehicleSimulation::InvalidateSuspensionRaycastCache()
+{
+	for (FSuspensionRaycastCacheFrame& Slot : SuspensionRaycastCache)
+	{
+		Slot.bValid = false;
+		Slot.PhysicsFrame = INDEX_NONE;
 	}
 }
 
@@ -200,12 +230,19 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 	Chaos::EnsureIsInPhysicsThreadContext();
 
 	bool bIsResimming = false;
+	int32 CurrentPhysicsFrame = INDEX_NONE;
 	if (Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>())
 	{
 		if (auto* Evolution = Solver->GetEvolution())
 		{
 			bIsResimming = Evolution->IsResimming();
 		}
+		CurrentPhysicsFrame = static_cast<Chaos::FPBDRigidsSolver*>(Solver)->GetCurrentFrame();
+	}
+
+	if (SuspensionRaycastCache.Num() != SuspensionRaycastCacheSize)
+	{
+		SuspensionRaycastCache.SetNum(SuspensionRaycastCacheSize);
 	}
 
 	// clear all ground interactions
@@ -239,7 +276,10 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		const bool bControllerAllowsCache = !InputData.bIsLocallyControlled || bModularVehicle_ResimRaycastCache_IncludeLocalPlayer;
 		const bool bCacheEnabled = bModularVehicle_ResimRaycastCache_Enabled && bUsingNetworkPhysicsPrediction && bControllerAllowsCache;
 		const bool bWriteCache = bCacheEnabled && !bIsResimming;
-		const bool bUseResimCache = bCacheEnabled && bIsResimming && bSuspensionRaycastCacheValid;
+		// Only usable if this exact frame was cached; otherwise fall through to a live trace.
+		const FSuspensionRaycastCacheFrame* ResimCacheFrame = (bCacheEnabled && bIsResimming)
+			? FindSuspensionRaycastCache(CurrentPhysicsFrame) : nullptr;
+		const bool bUseResimCache = ResimCacheFrame != nullptr;
 
 		if (bUseResimCache)
 		{
@@ -260,12 +300,12 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 				{
 					continue;
 				}
-				if (!CachedSuspensionRaycasts.IsValidIndex(NodeIdx))
+				if (!ResimCacheFrame->Raycasts.IsValidIndex(NodeIdx))
 				{
 					continue;
 				}
 
-				const FCachedSuspensionRaycast& Cache = CachedSuspensionRaycasts[NodeIdx];
+				const FCachedSuspensionRaycast& Cache = ResimCacheFrame->Raycasts[NodeIdx];
 				Chaos::FSuspensionBaseInterface* Suspension = static_cast<Chaos::FSuspensionBaseInterface*>(Node.SimModule);
 
 				float Offset = Suspension->GetMaxSpringLength();
@@ -437,10 +477,12 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 			return UserData ? FChaosUserData::Get<UPhysicalMaterial>(UserData) : nullptr;
 		};
 
+		FSuspensionRaycastCacheFrame* WriteCacheFrame = nullptr;
 		if (bWriteCache)
 		{
-			CachedSuspensionRaycasts.SetNum(ModuleArray.Num());
-			bSuspensionRaycastCacheValid = false;
+			WriteCacheFrame = &AcquireSuspensionRaycastCache(CurrentPhysicsFrame);
+			WriteCacheFrame->Raycasts.SetNum(ModuleArray.Num());
+			WriteCacheFrame->bValid = false;
 		}
 
 		bool bAnyDynamicBodyHit = false;
@@ -728,7 +770,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 					// ray-plane intersection.
 					if (bWriteCache)
 					{
-						FCachedSuspensionRaycast& Cache = CachedSuspensionRaycasts[NodeIdx];
+						FCachedSuspensionRaycast& Cache = WriteCacheFrame->Raycasts[NodeIdx];
 						Cache.bHasHit = bHasActualHit;
 						Cache.WheelRadius = WheelRadius;
 						Cache.GroundHitPosition = HitResult.WorldPosition;
@@ -769,16 +811,9 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 
 		}
 
-		if (bWriteCache)
+		if (WriteCacheFrame != nullptr)
 		{
-			if (bAnyDynamicBodyHit)
-			{
-				bSuspensionRaycastCacheValid = false;
-			}
-			else
-			{
-				bSuspensionRaycastCacheValid = true;
-			}
+			WriteCacheFrame->bValid = !bAnyDynamicBodyHit;
 		}
 
 		} // end else (normal path)
@@ -847,7 +882,7 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 	}
 
 	UE::TReadScopeLock InputConfigLock(TreeConfigurationLock);
-
+	bool bSimModulesUpdated = false;
 	if (SimModuleTree.IsValid())
 	{
 		for (Chaos::FSimTreeUpdates& TreeUpdate : NextTreeUpdatesInternal)
@@ -860,11 +895,17 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 			{
 				if (ModuleAdd.NewSimModule)
 				{
+					bSimModulesUpdated = true;
 					NewlyCreatedModuleGuids.Add(Chaos::FCreatedModule(
 						ModuleAdd.NewSimModule->GetSimType(),
 						ModuleAdd.NewSimModule->GetGuid(),
 						ModuleAdd.NewSimModule->GetTreeIndex()));
 				}
+			}
+
+			if (TreeUpdate.GetDeletedModules().Num() > 0)
+			{
+				bSimModulesUpdated = true;
 			}
 		}
 
@@ -888,6 +929,11 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 
 	NextTreeUpdatesInternal.Empty();
 
+	if (bSimModulesUpdated)
+	{
+		// Module tree changed  - cached suspension raycasts are no longer valid
+		InvalidateSuspensionRaycastCache();
+	}
 }
 
 void FModularVehicleSimulation::GenerateReplicationStructure(FNetworkModularVehicleStates& State)
