@@ -29,6 +29,9 @@ into `Source/clang/Diagnostics/SymbolExport.cpp` and `MinimalApi.cpp` from
 `Sema::Initialize` and `Sema::ActOnTagFinishDefinition`, and the tests are under
 `Lit/Diagnostics/`.
 
+The conventions for comments, documentation and test layout across the whole
+tree are in [StyleGuide.md](StyleGuide.md).
+
 ## Table of Contents
 
 - [EpicClang Toolchain](#epicclang-toolchain)
@@ -338,7 +341,7 @@ Engine/Source/Programs/EpicClang/
       fs/                             # Filesystem helpers
       term/                           # Terminal colour handling
   CMake/                              # CMake toolchain and include-injection files
-  Docs/                               # Compiler design docs (this file)
+  Docs/                               # Compiler design docs and the style guide
   Lit/                                # Lit test suite, one directory per feature
   Patches/LLVM20/                     # Per-CL git format-patch files for LLVM
   ProfData/

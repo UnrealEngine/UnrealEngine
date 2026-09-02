@@ -729,6 +729,9 @@ directory with the same `--param` set that `testClang` in `build.go` passes,
 since `lit.cfg` reads the sysroot and system include paths from those
 parameters.
 
+[StyleGuide.md](StyleGuide.md) covers how a test file is laid out and what its
+comments should say.
+
 When a test needs to see what the IR looks like partway through, call
 `autortfm_debug_dump_ir()` anywhere in a function. `DebugDumpTaggedFunctions`
 dumps every function containing such a call at each pipeline stage, labelled
