@@ -2,12 +2,14 @@
 
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
 #include "CB/TagsMetadataCache.h"
 #include "DataStorage/Handles.h"
 #include "DataStorage/CommonTypes.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "Interfaces/IPluginManager.h"
+#include "UObject/TopLevelAssetPath.h"
 
 class FAssetPackageData;
 class FAssetPropertyTagCache;
@@ -32,9 +34,28 @@ class FTedsAssetDataCBDataSource
 public:
 	explicit FTedsAssetDataCBDataSource(UE::Editor::DataStorage::ICoreProvider& InDatabase);
 	~FTedsAssetDataCBDataSource();
-	
-	// Toggle the storage of the metadata from the asset registry into teds 
+
+	// Toggle the storage of the metadata from the asset registry into teds
 	void EnableMetadataStorage(bool bEnable);
+
+	// Column values computed up front so a bulk-populated row never changes archetype after creation.
+	struct FBornCompleteAssetColumns
+	{
+		FName VirtualPath;
+		FTopLevelAssetPath ClassPath;
+		FName AssetName;
+		// Filled by the caller from a batched package-data fetch once row validity is known.
+		int64 DiskSize = 0;
+		EAssetAccessSpecifier AccessSpecifier = EAssetAccessSpecifier::Private;
+	};
+
+	// False when eager metadata population needs the tagged path to add per-tag columns during the
+	// fill. A lazy/on-demand metadata mode is compatible and should not gate this.
+	bool SupportsBornCompleteRows() const;
+
+	// Thread-safe only while the game thread is blocked. False (no virtual path) routes the asset
+	// to the legacy path.
+	bool ComputeBornCompleteColumns(const FAssetData& AssetData, FBornCompleteAssetColumns& OutColumns) const;
 
 private:
 	struct FVirtualPathProcessor

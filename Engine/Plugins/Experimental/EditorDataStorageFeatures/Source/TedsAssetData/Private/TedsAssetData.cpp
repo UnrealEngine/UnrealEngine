@@ -4,9 +4,13 @@
 
 #include "TedsAssetDataColumns.h"
 
+#include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/ParallelFor.h"
+#include "CB/TedsAssetDataCBDataSource.h"
 #include "Containers/Array.h"
+#include "HAL/IConsoleManager.h"
+#include "Processors/AssetProcessors.h"
 #include "Containers/ChunkedArray.h"
 #include "Containers/Queue.h"
 #include "DataStorage/Queries/Types.h"
@@ -96,10 +100,20 @@ using namespace DataStorage;
 
 constexpr int32 ParallelForMinBatchSize = 1024 * 4;
 
+// Every post-creation column add is an archetype move that copies the row, and the initial fill
+// is millions of rows.
+static bool GTedsBornCompleteAssetRows = true;
+static FAutoConsoleVariableRef CVarTedsBornCompleteAssetRows(
+	TEXT("TEDS.AssetDataStorage.BornCompleteRows"),
+	GTedsBornCompleteAssetRows,
+	TEXT("Create bulk-populated asset rows with their full column set instead of adding the columns after creation. 0 uses the legacy tagged path."));
+
 struct FPopulateAssetDataRowArgs
 {
 	FAssetData AssetData;
 	FMapKey ObjectPathKey;
+	FTedsAssetDataCBDataSource::FBornCompleteAssetColumns BornColumns;
+	bool bBornComplete = false;
 };
 
 // Only safe if the GT is blocked during the operation
@@ -295,6 +309,28 @@ void FTedsAssetData::Initialize()
 		AssetsDataTable = Database.RegisterTable<FAssetDataColumn_Experimental, FSlateColorColumn, FUpdatedPathTag, FUpdatedAssetDataTag>(FName(TEXT("Editor_AssetRegistryAssetDataTable")));
 	}
 
+	// Born-complete variants: bulk-populated rows land here with their full column set, so the
+	// fill does no archetype moves; one table per access specifier because the visibility tags are
+	// part of the archetype. Runtime adds, rows without package data or a virtual path, and the
+	// metadata-columns mode keep using AssetsDataTable and the tagged update protocol. Tables name
+	// the birth composition only: updates may still move rows to unnamed variants, and the update
+	// path adds a new visibility tag without removing the stale one (same as for legacy rows).
+	AssetsDataTablePublic = Database.FindTable(FName(TEXT("Editor_AssetRegistryAssetDataTable_Public")));
+	if (AssetsDataTablePublic == InvalidTableHandle)
+	{
+		AssetsDataTablePublic = Database.RegisterTable<FAssetDataColumn_Experimental, FSlateColorColumn, FVirtualPathColumn_Experimental, FAssetClassColumn, FAssetNameColumn, FDiskSizeColumn, FAssetTag, FPublicAssetTag>(FName(TEXT("Editor_AssetRegistryAssetDataTable_Public")));
+	}
+	AssetsDataTableEpicInternal = Database.FindTable(FName(TEXT("Editor_AssetRegistryAssetDataTable_EpicInternal")));
+	if (AssetsDataTableEpicInternal == InvalidTableHandle)
+	{
+		AssetsDataTableEpicInternal = Database.RegisterTable<FAssetDataColumn_Experimental, FSlateColorColumn, FVirtualPathColumn_Experimental, FAssetClassColumn, FAssetNameColumn, FDiskSizeColumn, FAssetTag, FEpicInternalAssetTag>(FName(TEXT("Editor_AssetRegistryAssetDataTable_EpicInternal")));
+	}
+	AssetsDataTablePrivate = Database.FindTable(FName(TEXT("Editor_AssetRegistryAssetDataTable_Private")));
+	if (AssetsDataTablePrivate == InvalidTableHandle)
+	{
+		AssetsDataTablePrivate = Database.RegisterTable<FAssetDataColumn_Experimental, FSlateColorColumn, FVirtualPathColumn_Experimental, FAssetClassColumn, FAssetNameColumn, FDiskSizeColumn, FAssetTag, FPrivateAssetTag>(FName(TEXT("Editor_AssetRegistryAssetDataTable_Private")));
+	}
+
 	RemoveUpdatedPathTagQuery = Database.RegisterQuery(
 		Select(
 			TEXT("FTedsAssetData: Remove Updated Path Tag"),
@@ -366,6 +402,11 @@ void FTedsAssetData::Initialize()
 	
 
 	bIsInitialized = true;
+}
+
+void FTedsAssetData::SetColumnPopulator(FTedsAssetDataCBDataSource* InColumnPopulator)
+{
+	ColumnPopulator = InColumnPopulator;
 }
 
 void FTedsAssetData::StartProcessing()
@@ -443,12 +484,15 @@ FTimespan FTedsAssetData::ProcessAddedAssets(const FTimespan& AllowedTime)
 	TConstArrayView<FAssetData> BatchView(&AddedAssets[BatchStartIndex], BatchSize);
 	TArray<FAssetData> AssetBatch = TSet<FAssetData>(BatchView).Array(); // TODO: Profile set dedupe perf and explore other options such as sorting the main queue
 
+	const bool bTryBornComplete = GTedsBornCompleteAssetRows && ColumnPopulator && ColumnPopulator->SupportsBornCompleteRows();
+	const uint64 BornCompleteStartTime = bTryBornComplete ? FPlatformTime::Cycles64() : 0;
+
 	TArray<int32> Contexts;
 	TArray<FPopulateAssetDataRowArgs> PopulateRowArgs;
 	PopulateRowArgs.AddDefaulted(AssetBatch.Num());
 
 	ParallelForWithTaskContext(TEXT("Populating TEDS Asset Registry Asset Data"), Contexts, AssetBatch.Num(),
-		ParallelForMinBatchSize, [&PopulateRowArgs, &AssetBatch, this](int32& ValidAssetCount, int32 Index)
+		ParallelForMinBatchSize, [&PopulateRowArgs, &AssetBatch, bTryBornComplete, this](int32& ValidAssetCount, int32 Index)
 		{
 			FPopulateAssetDataRowArgs RowArgs;
 			const FAssetData& AssetData = AssetBatch[Index];
@@ -457,6 +501,10 @@ FTimespan FTedsAssetData::ProcessAddedAssets(const FTimespan& AllowedTime)
 			if (RowArgs.AssetData.IsValid())
 			{
 				++ValidAssetCount;
+				if (bTryBornComplete)
+				{
+					RowArgs.bBornComplete = ColumnPopulator->ComputeBornCompleteColumns(RowArgs.AssetData, RowArgs.BornColumns);
+				}
 			}
 			PopulateRowArgs[Index] = MoveTemp(RowArgs);
 		});
@@ -468,33 +516,162 @@ FTimespan FTedsAssetData::ProcessAddedAssets(const FTimespan& AllowedTime)
 		NewRowsCount += Context;
 	}
 
-	int32 Index = 0;
+	int32 BornRowCount = 0;
+
 	if (NewRowsCount > 0)
 	{
+		TArray<int32> LegacyIndices;
+		TArray<int32> BornCandidateIndices;
+		LegacyIndices.Reserve(NewRowsCount);
+		BornCandidateIndices.Reserve(NewRowsCount);
+		for (int32 ArgsIndex = 0; ArgsIndex < PopulateRowArgs.Num(); ++ArgsIndex)
+		{
+			const FPopulateAssetDataRowArgs& Args = PopulateRowArgs[ArgsIndex];
+			if (!Args.AssetData.IsValid())
+			{
+				continue;
+			}
+			if (Args.bBornComplete)
+			{
+				BornCandidateIndices.Add(ArgsIndex);
+			}
+			else
+			{
+				LegacyIndices.Add(ArgsIndex);
+			}
+		}
+
+		TArray<int32> PublicIndices;
+		TArray<int32> EpicInternalIndices;
+		TArray<int32> PrivateIndices;
+		if (!BornCandidateIndices.IsEmpty())
+		{
+			PublicIndices.Reserve(BornCandidateIndices.Num());
+			EpicInternalIndices.Reserve(BornCandidateIndices.Num());
+			PrivateIndices.Reserve(BornCandidateIndices.Num());
+
+			// Fetched only for rows that will actually be created; the copy mirrors the batched
+			// fetch the legacy add-processor does per chunk.
+			TArray<FName> PackageNames;
+			PackageNames.Reserve(BornCandidateIndices.Num());
+			for (int32 ArgsIndex : BornCandidateIndices)
+			{
+				PackageNames.Add(PopulateRowArgs[ArgsIndex].AssetData.PackageName);
+			}
+			TArray<TOptional<FAssetPackageData>> PackageDatas = IAssetRegistry::GetChecked().GetAssetPackageDatasCopy(PackageNames);
+
+			for (int32 CandidateIndex = 0; CandidateIndex < BornCandidateIndices.Num(); ++CandidateIndex)
+			{
+				const int32 ArgsIndex = BornCandidateIndices[CandidateIndex];
+				FPopulateAssetDataRowArgs& Args = PopulateRowArgs[ArgsIndex];
+				if (const FAssetPackageData* PackageData = PackageDatas[CandidateIndex].GetPtrOrNull())
+				{
+					Args.BornColumns.DiskSize = PackageData->DiskSize;
+					switch (Args.BornColumns.AccessSpecifier)
+					{
+					case EAssetAccessSpecifier::Public:
+						PublicIndices.Add(ArgsIndex);
+						break;
+					case EAssetAccessSpecifier::EpicInternal:
+						EpicInternalIndices.Add(ArgsIndex);
+						break;
+					default:
+						PrivateIndices.Add(ArgsIndex);
+						break;
+					}
+				}
+				else
+				{
+					// Legacy adds FDiskSizeColumn only when package data exists; keep that contract.
+					Args.bBornComplete = false;
+					LegacyIndices.Add(ArgsIndex);
+				}
+			}
+		}
+		BornRowCount = PublicIndices.Num() + EpicInternalIndices.Num() + PrivateIndices.Num();
+
 		TArray<TPair<FMapKey, RowHandle>> KeyToRow;
 		KeyToRow.Reserve(NewRowsCount);
-		Database.BatchAddRow(AssetsDataTable, NewRowsCount, [RowArgs = MoveTemp(PopulateRowArgs), Index = 0, &KeyToRow, this](RowHandle InRowHandle) mutable
-			{
-				FPopulateAssetDataRowArgs ARowArgs = MoveTemp(RowArgs[Index]);
-				while (!ARowArgs.AssetData.IsValid())
-				{
-					++Index;
-					ARowArgs = MoveTemp(RowArgs[Index]);
-				}
 
-				KeyToRow.Emplace(MoveTemp(ARowArgs.ObjectPathKey), InRowHandle);
-				PopulateAssetDataTableRow(MoveTemp(ARowArgs), Database, InRowHandle);
-				++Index;
-			});
+		if (!LegacyIndices.IsEmpty())
+		{
+			int32 Cursor = 0;
+			Database.BatchAddRow(AssetsDataTable, LegacyIndices.Num(), [&PopulateRowArgs, &LegacyIndices, &KeyToRow, &Cursor, this](RowHandle InRowHandle)
+				{
+					FPopulateAssetDataRowArgs& Args = PopulateRowArgs[LegacyIndices[Cursor++]];
+					KeyToRow.Emplace(MoveTemp(Args.ObjectPathKey), InRowHandle);
+					PopulateAssetDataTableRow(MoveTemp(Args), Database, InRowHandle);
+				});
+		}
+
+		// Born-complete rows never carry the Updated tags, so the color they would have received
+		// from the tag-driven sync is baked at creation instead.
+		const UAssetDefinitionRegistry* AssetDefinitionRegistry =
+			UE::TedsAssetDataFactory::IsFactoryEnabled() ? UAssetDefinitionRegistry::Get() : nullptr;
+
+		auto AddBornCompleteRows = [&PopulateRowArgs, &KeyToRow, AssetDefinitionRegistry, this](TableHandle Table, const TArray<int32>& Indices)
+		{
+			if (Indices.IsEmpty())
+			{
+				return;
+			}
+			int32 Cursor = 0;
+			Database.BatchAddRow(Table, Indices.Num(), [&PopulateRowArgs, &Indices, &KeyToRow, &Cursor, AssetDefinitionRegistry, this](RowHandle InRowHandle)
+				{
+					FPopulateAssetDataRowArgs& Args = PopulateRowArgs[Indices[Cursor++]];
+					KeyToRow.Emplace(MoveTemp(Args.ObjectPathKey), InRowHandle);
+
+					// Guards cover a table pre-registered under our name with another composition.
+					if (FVirtualPathColumn_Experimental* VirtualPathColumn = Database.GetColumn<FVirtualPathColumn_Experimental>(InRowHandle))
+					{
+						VirtualPathColumn->VirtualPath = Args.BornColumns.VirtualPath;
+					}
+					if (FAssetClassColumn* AssetClassColumn = Database.GetColumn<FAssetClassColumn>(InRowHandle))
+					{
+						AssetClassColumn->ClassPath = Args.BornColumns.ClassPath;
+					}
+					if (FAssetNameColumn* AssetNameColumn = Database.GetColumn<FAssetNameColumn>(InRowHandle))
+					{
+						AssetNameColumn->Name = Args.BornColumns.AssetName;
+					}
+					if (FDiskSizeColumn* DiskSizeColumn = Database.GetColumn<FDiskSizeColumn>(InRowHandle))
+					{
+						DiskSizeColumn->DiskSize = Args.BornColumns.DiskSize;
+					}
+					if (AssetDefinitionRegistry)
+					{
+						if (TOptional<FSlateColor> Color = UE::TedsAssetDataFactory::GetAssetDefinitionColor(*AssetDefinitionRegistry, Args.AssetData))
+						{
+							if (FSlateColorColumn* ColorColumn = Database.GetColumn<FSlateColorColumn>(InRowHandle))
+							{
+								ColorColumn->Color = Color.GetValue();
+							}
+						}
+					}
+					PopulateAssetDataTableRow(MoveTemp(Args), Database, InRowHandle);
+				});
+		};
+		AddBornCompleteRows(AssetsDataTablePublic, PublicIndices);
+		AddBornCompleteRows(AssetsDataTableEpicInternal, EpicInternalIndices);
+		AddBornCompleteRows(AssetsDataTablePrivate, PrivateIndices);
 
 		Database.BatchMapRows(MappingDomain, KeyToRow);
+	}
+
+	// Stamps into the ProcessAssetAdd atomics would not survive the main pump (OnDatabaseUpdate
+	// resets them right after ProcessTaskQueues), so feed the average directly. Born rows are kept
+	// out of LastAddedAssetBatchSize so the processors' stamps divide by rows they actually touch.
+	if (BornRowCount > 0)
+	{
+		UpdateAvgProcessedTime(AvgTimePerProcessedAssetAdd, BornCompleteStartTime, FPlatformTime::Cycles64(), BornRowCount);
+		ProcessedAddedAssetBatchSize.fetch_add(BornRowCount);
 	}
 
 	// Cut the consumed batch off of the back of our queue
 	AddedAssets.RemoveAt(BatchStartIndex, BatchSize);
 
 	FTimespan ConsumedTime(static_cast<int64>(AvgTimePerProcessedAssetAdd * BatchSize));
-	LastAddedAssetBatchSize += BatchSize; // Accumulate total batch size since we can be called multiple times per tick
+	LastAddedAssetBatchSize += BatchSize - BornRowCount; // Accumulate total batch size since we can be called multiple times per tick
 	return AllowedTime - ConsumedTime;
 }
 

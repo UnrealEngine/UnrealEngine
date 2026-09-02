@@ -7,16 +7,32 @@
 #include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Math/Color.h"
+#include "Misc/Optional.h"
+#include "Styling/SlateColor.h"
 #include "UObject/NameTypes.h"
 
 #include "AssetProcessors.generated.h"
 
+class UAssetDefinitionRegistry;
+struct FAssetData;
 struct FContentBrowserItemPath;
 
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
 } // namespace UE::Editor::DataStorage
+
+namespace UE::TedsAssetDataFactory
+{
+	/** Boot-time value of TEDS.TedsAssetDataFactory. */
+	bool IsFactoryEnabled();
+
+	/**
+	 * Asset-definition color for the asset's class, if any. Shared by the color-sync processor and
+	 * born-complete row creation so the two cannot drift.
+	 */
+	TOptional<FSlateColor> GetAssetDefinitionColor(const UAssetDefinitionRegistry& Registry, const FAssetData& AssetData);
+} // namespace UE::TedsAssetDataFactory
 
 /**
  * Temp tag added to a row when it is a favorite before TEDS asset data has processed it

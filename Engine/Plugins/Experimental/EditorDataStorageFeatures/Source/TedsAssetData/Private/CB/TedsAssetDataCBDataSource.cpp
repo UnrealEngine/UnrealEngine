@@ -219,6 +219,29 @@ void FTedsAssetDataCBDataSource::EnableMetadataStorage(bool bEnable)
 	}
 }
 
+bool FTedsAssetDataCBDataSource::SupportsBornCompleteRows() const
+{
+	return !bPopulateMetadataColumns;
+}
+
+bool FTedsAssetDataCBDataSource::ComputeBornCompleteColumns(const FAssetData& AssetData, FBornCompleteAssetColumns& OutColumns) const
+{
+	FNameBuilder InternalPath;
+	AssetData.AppendObjectPath(InternalPath);
+
+	FNameBuilder VirtualPath;
+	if (!GenerateVirtualPath(InternalPath, VirtualPath))
+	{
+		return false;
+	}
+
+	OutColumns.VirtualPath = FName(*VirtualPath);
+	OutColumns.ClassPath = AssetData.AssetClassPath;
+	OutColumns.AssetName = AssetData.AssetName;
+	OutColumns.AccessSpecifier = AssetData.GetAssetAccessSpecifier();
+	return true;
+}
+
 bool FTedsAssetDataCBDataSource::GenerateVirtualPath(const FStringView InAssetPath, FNameBuilder& OutVirtualizedPath) const
 {
 	if (!ContentBrowserDataUtils::PathPassesAttributeFilter(InAssetPath, 0, EContentBrowserItemAttributeFilter::IncludeAll))

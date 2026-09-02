@@ -37,6 +37,26 @@ namespace UE::TedsAssetDataFactory::Private
 	static FName UnresolvedFavoritesTable(TEXT("UnresolvedFavorites"));
 }
 
+namespace UE::TedsAssetDataFactory
+{
+	bool IsFactoryEnabled()
+	{
+		return Private::CVarTedsAssetDataFactory.GetValueOnGameThread();
+	}
+
+	TOptional<FSlateColor> GetAssetDefinitionColor(const UAssetDefinitionRegistry& Registry, const FAssetData& AssetData)
+	{
+		if (const UClass* AssetClass = AssetData.GetClass())
+		{
+			if (const UAssetDefinition* AssetDefinition = Registry.GetAssetDefinitionForClass(AssetClass))
+			{
+				return FSlateColor(AssetDefinition->GetAssetColor());
+			}
+		}
+		return {};
+	}
+} // namespace UE::TedsAssetDataFactory
+
 void UTedsAssetDataFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	DataStorage.RegisterTable<FUnresolvedFavoriteColumn>(UE::TedsAssetDataFactory::Private::UnresolvedFavoritesTable);
@@ -94,12 +114,9 @@ void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 
 				for (int32 Index = 0; Index < NumOfRowToProcess; ++Index)
 				{
-					if (const UClass* AssetClass = AssetDataColumn[Index].AssetData.GetClass())
+					if (TOptional<FSlateColor> Color = UE::TedsAssetDataFactory::GetAssetDefinitionColor(*AssetDefinitionRegistry, AssetDataColumn[Index].AssetData))
 					{
-						if (const UAssetDefinition* AssetDefinition = AssetDefinitionRegistry->GetAssetDefinitionForClass(AssetClass))
-						{
-							ColorColumn[Index].Color = AssetDefinition->GetAssetColor();
-						}
+						ColorColumn[Index].Color = Color.GetValue();
 					}
 				}
 			}

@@ -119,7 +119,8 @@ void FTedsAssetDataModule::InitAssetRegistryStorage()
 
 	AssetDataCBDataSource = MakeUnique<Private::FTedsAssetDataCBDataSource>(MutableDataStorage);
 	AssetRegistryStorage = MakeUnique<Private::FTedsAssetData>(MutableDataStorage);
-	
+	AssetRegistryStorage->SetColumnPopulator(AssetDataCBDataSource.Get());
+
 	OnAssetRegistryStorageInitDelegate.Broadcast();
 }
 

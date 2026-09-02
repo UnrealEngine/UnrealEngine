@@ -15,6 +15,8 @@ namespace UE::Editor::DataStorage
 
 namespace UE::Editor::AssetData::Private
 {
+	class FTedsAssetDataCBDataSource;
+
 	/**
 	 * Manage the registration and life cycle of the row related representing the data from the asset registry into TEDS.
 	 */
@@ -32,6 +34,9 @@ namespace UE::Editor::AssetData::Private
 		void PauseProcessing();
 
 		void ProcessAllEvents();
+
+		/** Supplies the column values that let bulk-populated rows be created fully formed. */
+		void SetColumnPopulator(FTedsAssetDataCBDataSource* InColumnPopulator);
 
 	private:
 		void OnARScanStarted();
@@ -98,8 +103,14 @@ namespace UE::Editor::AssetData::Private
 		static std::atomic<uint64> ProcessAssetUpdateEndTime;
 
 		UE::Editor::DataStorage::ICoreProvider& Database;
+		FTedsAssetDataCBDataSource* ColumnPopulator = nullptr;
 		DataStorage::TableHandle PathsTable = DataStorage::InvalidTableHandle;
 		DataStorage::TableHandle AssetsDataTable = DataStorage::InvalidTableHandle;
+		// Born-complete variants of AssetsDataTable, one per access specifier because the
+		// visibility tags are part of the archetype.
+		DataStorage::TableHandle AssetsDataTablePublic = DataStorage::InvalidTableHandle;
+		DataStorage::TableHandle AssetsDataTableEpicInternal = DataStorage::InvalidTableHandle;
+		DataStorage::TableHandle AssetsDataTablePrivate = DataStorage::InvalidTableHandle;
 
 		DataStorage::QueryHandle RemoveUpdatedPathTagQuery = DataStorage::InvalidQueryHandle;
 		DataStorage::QueryHandle RemoveUpdatedAssetDataTagQuery = DataStorage::InvalidQueryHandle;
