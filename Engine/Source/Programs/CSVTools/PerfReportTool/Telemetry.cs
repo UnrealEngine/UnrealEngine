@@ -46,7 +46,7 @@ namespace PerfReportTool
 				{
 					if (_serviceProvider == null)
 					{
-						Uri defaultServer = HordeOptions.GetDefaultServerUrl() ?? HordeOptions.GetServerUrlFromEnvironment();
+						Uri defaultServer = HordeOptions.GetServerUrlFromEnvironmentOrDefault();
 
 						if (defaultServer == null)
 						{
