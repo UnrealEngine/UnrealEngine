@@ -181,7 +181,7 @@ void InterpolativeRBFSolver::solve(ArrayView<float> input,
     normalizeAndCutOff(outputWeights);
 }
 
-void InterpolativeRBFSolver::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
+void InterpolativeRBFSolver::load(BoundedInputArchive& archive) {
     RBFSolver::load(archive);
     archive(coefficients);
 }

@@ -208,3 +208,56 @@ TEST(ScopedPtrTest, StoreDerivedInBasePointer) {
     using FactoryDestroyer = pma::FactoryDestroy<pmatests::Derived, pmatests::Base>;
     pma::ScopedPtr<pmatests::Base, FactoryDestroyer> fbp = pma::makeScoped<pmatests::Derived, FactoryCreator, FactoryDestroyer>();
 }
+
+TEST(ScopedPtrTest, UsePolyAllocator) {
+    pma::DefaultMemoryResource memRes;
+    pmatests::Counters counters{};
+    ASSERT_EQ(counters.constructed, 0);
+    ASSERT_EQ(counters.destructed, 0);
+    {
+        auto sp = pma::makeScoped(pma::PolyAllocatorCreate<pmatests::Client>{&memRes},
+                                  pma::PolyAllocatorDestroy<pmatests::Client>{&memRes},
+                                  counters);
+        ASSERT_EQ(counters.constructed, 1);
+        ASSERT_EQ(counters.destructed, 0);
+        ASSERT_NE(sp.get(), nullptr);
+    }
+    ASSERT_EQ(counters.constructed, 1);
+    ASSERT_EQ(counters.destructed, 1);
+}
+
+TEST(ScopedPtrTest, UsePolyAllocatorForPrimitive) {
+    pma::DefaultMemoryResource memRes;
+    auto sp = pma::makeScoped(pma::PolyAllocatorCreate<int>{&memRes}, pma::PolyAllocatorDestroy<int>{&memRes}, 42);
+    ASSERT_EQ(*sp, 42);
+}
+
+TEST(ScopedPtrTest, UsePolyAllocatorWithDerivedInBasePointer) {
+    pma::DefaultMemoryResource memRes;
+    using Creator = pma::PolyAllocatorCreate<pmatests::Derived>;
+    using Destroyer = pma::PolyAllocatorDestroy<pmatests::Derived, pmatests::Base>;
+    pma::ScopedPtr<pmatests::Base, Destroyer> sp = pma::makeScoped(Creator{&memRes}, Destroyer{&memRes});
+    ASSERT_NE(sp.get(), nullptr);
+}
+
+TEST(ScopedPtrTest, InstanceOverloadWithStatefulLambdas) {
+    std::size_t createCalls = 0ul;
+    std::size_t destroyCalls = 0ul;
+    {
+        auto sp = pma::makeScoped(
+            [&createCalls](int v) {
+                ++createCalls;
+                return new int{v};
+            },
+            [&destroyCalls](int* p) {
+                delete p;
+                ++destroyCalls;
+            },
+            7);
+        ASSERT_EQ(createCalls, 1ul);
+        ASSERT_EQ(destroyCalls, 0ul);
+        ASSERT_EQ(*sp, 7);
+    }
+    ASSERT_EQ(createCalls, 1ul);
+    ASSERT_EQ(destroyCalls, 1ul);
+}

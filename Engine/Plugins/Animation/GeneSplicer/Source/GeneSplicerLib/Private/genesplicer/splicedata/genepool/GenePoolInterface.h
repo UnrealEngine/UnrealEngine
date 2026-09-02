@@ -28,6 +28,8 @@ public:
                                      GenePoolMask genePoolMask,
                                      MemoryResource* memRes);
 
+    static GenePoolInterface* create(BoundedIOStream* stream, GenePoolMask genePoolMask, MemoryResource* memRes);
+
     static GenePoolInterface* create(MemoryResource* memRes);
 
     static void destroy(GenePoolInterface* instance);

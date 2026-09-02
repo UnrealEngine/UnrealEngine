@@ -9,14 +9,14 @@
 
 namespace dnac {
 
-class DNACalibDNAReader : public dna::Reader {
+class DNACAPI_TYPE DNACalibDNAReader : public dna::Reader {
 public:
-    static DNACAPI DNACalibDNAReader* create(MemoryResource* memRes = nullptr);
-    static DNACAPI DNACalibDNAReader* create(const dna::Reader* reader, MemoryResource* memRes = nullptr);
-    static DNACAPI void destroy(DNACalibDNAReader* instance);
+    DNACAPI_MEMBER static DNACalibDNAReader* create(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER static DNACalibDNAReader* create(const dna::Reader* reader, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER static void destroy(DNACalibDNAReader* instance);
 
 protected:
-    DNACAPI virtual ~DNACalibDNAReader();
+    DNACAPI_MEMBER virtual ~DNACalibDNAReader();
 };
 
 }  // namespace dnac

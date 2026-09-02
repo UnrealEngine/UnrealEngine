@@ -18,6 +18,7 @@ public:
     ConstArrayView<VariableWidthMatrix<std::uint16_t>> getJointIndices() const;
     std::uint16_t getMaximumInfluencesPerVertex(std::uint16_t meshIdx) const;
     std::uint32_t getSkinWeightsCount(std::uint16_t meshIdx) const;
+    bool isValid(std::uint16_t jointCount) const;
 
     template<class Archive>
     void serialize(Archive& archive) {

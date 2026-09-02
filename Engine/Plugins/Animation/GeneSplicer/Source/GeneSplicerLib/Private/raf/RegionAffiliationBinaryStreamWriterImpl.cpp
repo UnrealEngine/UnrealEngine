@@ -7,11 +7,6 @@
 
 namespace raf {
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wglobal-constructors"
-sc::StatusProvider RegionAffiliationBinaryStreamWriterImpl::status{IOError};
-#pragma clang diagnostic pop
-
 RegionAffiliationBinaryStreamWriter::~RegionAffiliationBinaryStreamWriter() = default;
 
 RegionAffiliationBinaryStreamWriter* RegionAffiliationBinaryStreamWriter::create(BoundedIOStream* stream,

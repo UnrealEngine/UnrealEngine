@@ -124,26 +124,28 @@ public:
         const auto numMLAttributesPerJoint = getNumMLAttributesPerJoint();
         const auto delta = static_cast<std::int32_t>(numAttributesPerJoint) - static_cast<std::int32_t>(numMLAttributesPerJoint);
         const auto mlJointsOutputIndices = source->getMLJointsOutputIndices();
-        for (std::uint16_t i = 0; i < mlJointsOutputIndices.size(); ++i) {
-            const auto outputAttrIndex = mlJointsOutputIndices[i];
-            // NOTE: This presumes that we always have all attributes for ML outputs
-            const auto jointIndex = static_cast<std::uint16_t>(outputAttrIndex / numMLAttributesPerJoint);
-            const auto newAttrBase = static_cast<std::uint16_t>(jointIndex * numAttributesPerJoint);
-            const auto relAttrIndex = static_cast<std::uint16_t>(outputAttrIndex % numMLAttributesPerJoint);
-            // Skip qw
-            if (relAttrIndex == 6u) {
-                continue;
-            }
-            const auto newRelAttrIndex = (relAttrIndex < 6u ? relAttrIndex : static_cast<std::uint16_t>(delta + relAttrIndex));
-            std::uint16_t remappedOutputIndex = static_cast<std::uint16_t>(newAttrBase + newRelAttrIndex);
+        if (numMLAttributesPerJoint != 0u) {
+            for (std::size_t i = 0; i < mlJointsOutputIndices.size(); ++i) {
+                const auto outputAttrIndex = mlJointsOutputIndices[i];
+                // NOTE: This presumes that we always have all attributes for ML outputs
+                const auto jointIndex = static_cast<std::uint16_t>(outputAttrIndex / numMLAttributesPerJoint);
+                const auto newAttrBase = static_cast<std::uint16_t>(jointIndex * numAttributesPerJoint);
+                const auto relAttrIndex = static_cast<std::uint16_t>(outputAttrIndex % numMLAttributesPerJoint);
+                // Skip qw
+                if (relAttrIndex == 6u) {
+                    continue;
+                }
+                const auto newRelAttrIndex =
+                    (relAttrIndex < 6u ? relAttrIndex : static_cast<std::uint16_t>(delta + relAttrIndex));
+                std::uint16_t remappedOutputIndex = static_cast<std::uint16_t>(newAttrBase + newRelAttrIndex);
 
-            for (std::uint16_t lod = {}; lod < lodCount; ++lod) {
-                if (isJointInLOD(jointIndex, lod)) {
-                    mlAttributeIndicesSet[lod].emplace(remappedOutputIndex);
+                for (std::uint16_t lod = {}; lod < lodCount; ++lod) {
+                    if (isJointInLOD(jointIndex, lod)) {
+                        mlAttributeIndicesSet[lod].emplace(remappedOutputIndex);
+                    }
                 }
             }
         }
-
         Vector<UnorderedSet<std::uint16_t>> distinctIndicesPerLOD{lodCount, twswAttributeIndicesSet, memRes};
 
         // Add ML output indices
@@ -279,8 +281,6 @@ public:
     }
 
     void populateRBFBlendShapeOutputIndices(const Reader* source) {
-        const std::uint16_t solverCount = source->getRBFSolverCount();
-        rbfBlendShapeChannelOutputIndices.resize(solverCount);
         const auto bscInputIndices = source->getBlendShapeChannelInputIndices();
         const auto bscOutputIndices = source->getBlendShapeChannelOutputIndices();
         const auto bscCount = bscInputIndices.size();
@@ -299,12 +299,11 @@ public:
     }
 
     void populateRBFAnimatedMapOutputIndices(const Reader* source) {
-        const std::uint16_t solverCount = source->getRBFSolverCount();
-        rbfAnimatedMapOutputIndices.resize(solverCount);
         const auto amInputIndices = source->getAnimatedMapInputIndices();
         const auto amOutputIndices = source->getAnimatedMapOutputIndices();
         const auto amCount = source->getAnimatedMapCount();
         const auto poseCount = source->getRBFPoseCount();
+        rbfAnimatedMapOutputIndices.resize(poseCount);
         for (std::uint16_t pi = {}; pi < poseCount; ++pi) {
             const auto poseControlIndices = source->getRBFPoseOutputControlIndices(pi);
             for (const auto inputIndex : poseControlIndices) {

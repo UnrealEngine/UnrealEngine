@@ -16,6 +16,8 @@ namespace gs4 {
 */
 class SpliceData final {
 public:
+    GSAPI static const StatusCode InvalidBaseArchetype;
+
     GSAPI explicit SpliceData(MemoryResource* memRes = nullptr);
     GSAPI ~SpliceData();
 

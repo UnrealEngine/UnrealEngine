@@ -11,9 +11,9 @@ namespace raf {
 /**
     @brief Write-only accessors for joint region affiliation.
 */
-class RAFAPI JointRegionAffiliationWriter {
+class RAFAPI_TYPE JointRegionAffiliationWriter {
 protected:
-    virtual ~JointRegionAffiliationWriter();
+    RAFAPI_MEMBER virtual ~JointRegionAffiliationWriter();
 
 public:
     /**

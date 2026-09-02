@@ -11,9 +11,9 @@ namespace raf {
 /**
     @brief Write-only accessors for vertex and joint region affiliation.
 */
-class RAFAPI VertexRegionAffiliationWriter {
+class RAFAPI_TYPE VertexRegionAffiliationWriter {
 protected:
-    virtual ~VertexRegionAffiliationWriter();
+    RAFAPI_MEMBER virtual ~VertexRegionAffiliationWriter();
 
 public:
     /**

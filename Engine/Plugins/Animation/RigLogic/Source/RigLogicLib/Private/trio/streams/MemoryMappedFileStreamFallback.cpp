@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// *INDENT-OFF*
 #if !defined(TRIO_WINDOWS_FILE_MAPPING_AVAILABLE) && !defined(TRIO_MMAP_AVAILABLE)
 
     #include "trio/streams/MemoryMappedFileStreamFallback.h"
@@ -69,6 +68,18 @@ std::uint64_t MemoryMappedFileStreamFallback::size() {
     return stream->size();
 }
 
+const char* MemoryMappedFileStreamFallback::mappedData() {
+    return nullptr;
+}
+
+std::uint64_t MemoryMappedFileStreamFallback::mappedOffset() {
+    return 0ul;
+}
+
+std::size_t MemoryMappedFileStreamFallback::mappedSize() {
+    return 0ul;
+}
+
 MemoryResource* MemoryMappedFileStreamFallback::getMemoryResource() {
     return memRes;
 }
@@ -76,4 +87,3 @@ MemoryResource* MemoryMappedFileStreamFallback::getMemoryResource() {
 }  // namespace trio
 
 #endif
-// *INDENT-OFF*

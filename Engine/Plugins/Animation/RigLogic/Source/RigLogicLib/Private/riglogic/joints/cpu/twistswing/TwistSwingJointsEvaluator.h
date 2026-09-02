@@ -50,7 +50,7 @@ public:
                    JointsOutputInstance* outputs,
                    std::uint16_t lod,
                    std::uint16_t jointGroupIndex) const override;
-    void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override;
+    void load(BoundedInputArchive& archive) override;
     void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) override;
 
 private:
@@ -155,8 +155,7 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
-void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::load(
-    terse::BinaryInputArchive<BoundedIOStream>& archive) {
+void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::load(BoundedInputArchive& archive) {
     archive(setups);
 }
 

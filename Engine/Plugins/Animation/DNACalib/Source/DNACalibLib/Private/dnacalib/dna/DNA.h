@@ -91,10 +91,10 @@ void save(Archive& archive, tdm::rot_sign& value) {
 namespace dnac {
 
 using dna::CoordinateSystem;
+using dna::FaceWindingOrder;
 using dna::RotationDirection;
 using dna::RotationSequence;
 using dna::RotationSign;
-using dna::FaceWindingOrder;
 
 template<typename Archive>
 void load(Archive& archive, FaceWindingOrder& value) {

@@ -20,12 +20,14 @@
 #include "riglogic/riglogic/Stats.h"
 #include "riglogic/system/simd/Utils.h"
 #include "riglogic/utils/Extd.h"
+#include "riglogic/version/Version.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <numeric>
 #include <utility>
@@ -34,6 +36,14 @@
 #endif
 
 namespace rl4 {
+
+namespace {
+
+constexpr std::uint32_t snapshotMagic = 0x524C4453u;  // 'RLDS' (RigLogic Dump/Snapshot)
+constexpr std::uint16_t snapshotFormatVersionMajor = RL_MAJOR_VERSION;
+constexpr std::uint16_t snapshotFormatVersionMinor = RL_MINOR_VERSION;
+
+}  // namespace
 
 static RigInstanceImpl* castInstance(RigInstance* instance) {
     return static_cast<RigInstanceImpl*>(instance);
@@ -76,7 +86,18 @@ void RigLogic::destroy(RigLogic* instance) {
 RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
     PolyAllocator<RigLogicImpl> alloc{memRes};
 
-    terse::BinaryInputArchive<BoundedIOStream> archive{source};
+    BoundedInputArchive archive{source};
+
+    // Validate the snapshot header before deserializing anything. A mismatch means the stream is not a snapshot from this library
+    // version (or is corrupt).
+    std::uint32_t magic = {};
+    std::uint16_t versionMajor = {};
+    std::uint16_t versionMinor = {};
+    archive >> magic >> versionMajor >> versionMinor;
+    if (!archive.isOk() || (magic != snapshotMagic) || (versionMajor != snapshotFormatVersionMajor) ||
+        (versionMinor != snapshotFormatVersionMinor)) {
+        return nullptr;
+    }
 
     Configuration config;
     archive >> config;
@@ -86,6 +107,9 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
 
     RigMetadata::Pointer meta = UniqueInstance<RigMetadata>::with(memRes).create(memRes, InitializationMethod::Restore);
     archive >> *meta;
+    if (!archive.isOk()) {
+        return nullptr;
+    }
 
     auto controls = ControlsFactory::create(config, meta.get(), memRes);
     auto mlBehavior = MachineLearnedBehaviorFactory::create(config, meta.get(), memRes);
@@ -100,6 +124,9 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
     terse::VirtualSerializerProxy<PSDNet> psdNetProxy{psds.get()};
 
     archive >> *controls >> *mlBehavior >> *rbfBehavior >> psdNetProxy >> *joints >> blendShapesProxy >> animatedMapsProxy;
+    if (!archive.isOk()) {
+        return nullptr;
+    }
 
     return alloc.newObject(config,
                            activeFeatures,
@@ -144,10 +171,9 @@ void RigLogicImpl::dump(BoundedIOStream* destination) const {
     terse::VirtualSerializerProxy<BlendShapes> blendShapesProxy{blendShapes.get()};
     terse::VirtualSerializerProxy<PSDNet> psdNetProxy{psds.get()};
     archive.setUserData(const_cast<Configuration*>(&config));
-    // *INDENT-OFF*
+    archive << snapshotMagic << snapshotFormatVersionMajor << snapshotFormatVersionMinor;
     archive << config << *meta << *controls << *machineLearnedBehavior << *rbfBehavior << psdNetProxy << *joints
             << blendShapesProxy << animatedMapsProxy;
-    // *INDENT-ON*
 }
 
 const Configuration& RigLogicImpl::getConfiguration() const {

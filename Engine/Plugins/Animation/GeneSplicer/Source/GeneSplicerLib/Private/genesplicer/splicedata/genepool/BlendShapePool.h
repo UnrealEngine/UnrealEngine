@@ -22,6 +22,7 @@ public:
     ConstArrayView<VariableWidthMatrix<std::uint32_t>> getVertexIndices() const;
     const BlendShapeDeltas<4u>& getBlendShapeTargetDeltas() const;
     std::uint16_t getBlendShapeCount(std::uint16_t meshIndex) const;
+    bool isValid(ConstArrayView<std::uint32_t> vertexCountPerMesh) const;
 
     template<class Archive>
     void serialize(Archive& archive) {

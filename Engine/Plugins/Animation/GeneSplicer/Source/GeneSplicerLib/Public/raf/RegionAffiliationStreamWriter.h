@@ -8,12 +8,12 @@
 
 namespace raf {
 
-class RAFAPI RegionAffiliationStreamWriter : public RegionAffiliationWriter {
+class RAFAPI_TYPE RegionAffiliationStreamWriter : public RegionAffiliationWriter {
 public:
-    static const StatusCode IOError;
+    RAFAPI_MEMBER static const StatusCode IOError;
 
 protected:
-    virtual ~RegionAffiliationStreamWriter();
+    RAFAPI_MEMBER virtual ~RegionAffiliationStreamWriter();
 
 public:
     virtual void write() = 0;

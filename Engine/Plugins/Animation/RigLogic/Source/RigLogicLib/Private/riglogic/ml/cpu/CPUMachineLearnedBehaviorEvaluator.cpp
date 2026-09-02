@@ -113,7 +113,7 @@ void Evaluator::calculate(ControlsInputInstance* inputs,
     }
 }
 
-void Evaluator::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
+void Evaluator::load(BoundedInputArchive& archive) {
     archive(lods);
 
     auto memRes = mlOperations.get_allocator().getMemoryResource();

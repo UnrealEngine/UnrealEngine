@@ -30,7 +30,12 @@ namespace rl4 {
 template<class TSource, class TDestination>
 static void scatter(const TSource& source, TDestination& destination, std::size_t stride, std::size_t offset) {
     const auto size = static_cast<std::size_t>(std::distance(std::begin(source), std::end(source)));
-    for (std::size_t i = 0ul; i < size; ++i) {
+    const auto destSize = static_cast<std::size_t>(std::distance(std::begin(destination), std::end(destination)));
+    if (offset >= destSize) {
+        return;
+    }
+    const std::size_t writableCount = (stride == 0u) ? size : std::min(size, ((destSize - offset - 1u) / stride) + 1u);
+    for (std::size_t i = 0ul; i < writableCount; ++i) {
         destination[i * stride + offset] = source[i];
     }
 }
@@ -60,7 +65,9 @@ static Vector<float> copyNeutralValues(const Configuration& config,
         auto toRad = [rotationUnit](float x) {
             return (rotationUnit == dna::RotationUnit::radians) ? tdm::frad{x} : tdm::frad{tdm::fdeg{x}};
         };
-        for (std::size_t jointIndex = {}; jointIndex < rotationXs.size(); ++jointIndex) {
+        const std::size_t jointCount = static_cast<std::size_t>(reader->getJointCount());
+        const std::size_t neutralRotationCount = std::min({rotationXs.size(), rotationYs.size(), rotationZs.size(), jointCount});
+        for (std::size_t jointIndex = {}; jointIndex < neutralRotationCount; ++jointIndex) {
             const std::size_t absAttrIndexBase = jointIndex * numAttrsPerJoint;
             const tdm::frad3 euler{toRad(rotationXs[jointIndex]), toRad(rotationYs[jointIndex]), toRad(rotationZs[jointIndex])};
             const tdm::fquat q{euler, meta->rotationSequence, meta->rotationSigns};
@@ -98,6 +105,9 @@ static Matrix<std::uint16_t> copyVariableAttributeIndices(const Configuration& c
             Vector<bool> markers(reader->getJointCount(), false, memRes);
             for (const auto absAttrIndex : indices) {
                 const auto jointIndex = static_cast<std::uint16_t>(absAttrIndex / 9);
+                if (jointIndex >= markers.size()) {
+                    continue;
+                }
                 const auto relAttrIndex = static_cast<std::uint8_t>(absAttrIndex % 9);
                 const auto remappedBaseIndex = static_cast<std::uint16_t>(jointIndex * numAttrsPerJoint);
                 // Within the DNA, the structure is always fixed [tx, ty, tz, rx, ry, rz, sx, sy, sz]

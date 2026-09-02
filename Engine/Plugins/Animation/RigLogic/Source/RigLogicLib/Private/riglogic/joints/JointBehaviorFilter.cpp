@@ -4,7 +4,15 @@
 
 #include "riglogic/utils/Extd.h"
 
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <algorithm>
 #include <cstdint>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
 
 namespace rl4 {
 
@@ -158,8 +166,9 @@ void JointBehaviorFilter::copyValues(std::uint16_t jointGroupIndex, ArrayView<fl
     const auto outputIndices = reader->getJointGroupOutputIndices(jointGroupIndex);
     const auto rowCount = outputIndices.size();
     const auto colCount = reader->getJointGroupInputIndices(jointGroupIndex).size();
+    const auto safeRowCount = (colCount == 0u) ? std::size_t{} : std::min(rowCount, values.size() / colCount);
     float* pDst = dest.data();
-    for (std::size_t row = {}; row < rowCount; ++row) {
+    for (std::size_t row = {}; row < safeRowCount; ++row) {
         if (isAttributeEnabled(outputIndices[row])) {
             const auto rowOfValues = values.subview(row * colCount, colCount);
             extd::copy(rowOfValues, ArrayView<float>(pDst, colCount));
@@ -178,7 +187,8 @@ std::uint16_t JointBehaviorFilter::getRowCountForLOD(std::uint16_t jointGroupInd
     }
 
     const auto outputIndices = reader->getJointGroupOutputIndices(jointGroupIndex);
-    for (std::size_t row = {}; row < lods[lod]; ++row) {
+    const std::size_t rowLimit = std::min(static_cast<std::size_t>(lods[lod]), outputIndices.size());
+    for (std::size_t row = {}; row < rowLimit; ++row) {
         if (isAttributeEnabled(outputIndices[row])) {
             ++rowCount;
         }

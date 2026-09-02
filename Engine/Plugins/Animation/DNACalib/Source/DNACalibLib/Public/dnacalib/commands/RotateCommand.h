@@ -18,33 +18,33 @@ class DNACalibDNAReader;
     @note
         If the origin is not set, the assumed origin is (0, 0, 0).
 */
-class RotateCommand : public Command {
+class DNACAPI_TYPE RotateCommand : public Command {
 public:
-    DNACAPI explicit RotateCommand(MemoryResource* memRes = nullptr);
-    DNACAPI RotateCommand(Vector3 degrees, Vector3 origin, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit RotateCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RotateCommand(Vector3 degrees, Vector3 origin, MemoryResource* memRes = nullptr);
 
-    DNACAPI ~RotateCommand();
+    DNACAPI_MEMBER ~RotateCommand();
 
     RotateCommand(const RotateCommand&) = delete;
     RotateCommand& operator=(const RotateCommand&) = delete;
 
-    DNACAPI RotateCommand(RotateCommand&&);
-    DNACAPI RotateCommand& operator=(RotateCommand&&);
+    DNACAPI_MEMBER RotateCommand(RotateCommand&&);
+    DNACAPI_MEMBER RotateCommand& operator=(RotateCommand&&);
 
     /**
         @brief Method for setting the rotation angles.
         @param degrees
             Rotation angles in degrees.
     */
-    DNACAPI void setRotation(Vector3 degrees);
+    DNACAPI_MEMBER void setRotation(Vector3 degrees);
 
     /**
         @brief Method for setting the rotation origin.
         @param origin
             Origin coordinates.
     */
-    DNACAPI void setOrigin(Vector3 origin);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setOrigin(Vector3 origin);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

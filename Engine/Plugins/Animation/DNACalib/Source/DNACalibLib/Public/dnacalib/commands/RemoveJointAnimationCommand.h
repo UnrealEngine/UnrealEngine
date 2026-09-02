@@ -15,19 +15,19 @@ class DNACalibDNAReader;
 /**
     @brief RemoveJointAnimationCommand is used to remove joint animation data.
 */
-class RemoveJointAnimationCommand : public Command {
+class DNACAPI_TYPE RemoveJointAnimationCommand : public Command {
 public:
-    DNACAPI explicit RemoveJointAnimationCommand(MemoryResource* memRes = nullptr);
-    DNACAPI RemoveJointAnimationCommand(std::uint16_t jointIndex, MemoryResource* memRes = nullptr);
-    DNACAPI RemoveJointAnimationCommand(ConstArrayView<std::uint16_t> jointIndices, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit RemoveJointAnimationCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RemoveJointAnimationCommand(std::uint16_t jointIndex, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RemoveJointAnimationCommand(ConstArrayView<std::uint16_t> jointIndices, MemoryResource* memRes = nullptr);
 
-    DNACAPI ~RemoveJointAnimationCommand();
+    DNACAPI_MEMBER ~RemoveJointAnimationCommand();
 
     RemoveJointAnimationCommand(const RemoveJointAnimationCommand&) = delete;
     RemoveJointAnimationCommand& operator=(const RemoveJointAnimationCommand&) = delete;
 
-    DNACAPI RemoveJointAnimationCommand(RemoveJointAnimationCommand&&);
-    DNACAPI RemoveJointAnimationCommand& operator=(RemoveJointAnimationCommand&&);
+    DNACAPI_MEMBER RemoveJointAnimationCommand(RemoveJointAnimationCommand&&);
+    DNACAPI_MEMBER RemoveJointAnimationCommand& operator=(RemoveJointAnimationCommand&&);
 
     /**
         @brief Method for setting the index of a joint whose animation data to remove.
@@ -36,7 +36,7 @@ public:
         @note Call to either setter overwrites previous setter calls. When running the command, the last set joint animation(s)
        will be removed.
     */
-    DNACAPI void setJointIndex(std::uint16_t jointIndex);
+    DNACAPI_MEMBER void setJointIndex(std::uint16_t jointIndex);
     /**
         @brief Method for setting the indices of joints whose animation data to remove.
         @param jointIndices
@@ -44,8 +44,8 @@ public:
         @note Call to either setter overwrites previous setter calls. When running the command, the last set joint animation(s)
        will be removed.
     */
-    DNACAPI void setJointIndices(ConstArrayView<std::uint16_t> jointIndices);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setJointIndices(ConstArrayView<std::uint16_t> jointIndices);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 #include "gstests/FixtureReader.h"
 #include "gstests/Fixtures.h"
 #include "gstests/splicedata/MockedArchetypeReader.h"

@@ -8,14 +8,15 @@
 
 namespace raf {
 
-class RAFAPI RegionAffiliationStreamReader : public RegionAffiliationReader {
+class RAFAPI_TYPE RegionAffiliationStreamReader : public RegionAffiliationReader {
 public:
-    static const StatusCode IOError;
-    static const StatusCode SignatureMismatchError;
-    static const StatusCode VersionMismatchError;
+    RAFAPI_MEMBER static const StatusCode IOError;
+    RAFAPI_MEMBER static const StatusCode SignatureMismatchError;
+    RAFAPI_MEMBER static const StatusCode VersionMismatchError;
+    RAFAPI_MEMBER static const StatusCode InvalidDataError;
 
 protected:
-    virtual ~RegionAffiliationStreamReader();
+    RAFAPI_MEMBER virtual ~RegionAffiliationStreamReader();
 
 public:
     virtual void read() = 0;

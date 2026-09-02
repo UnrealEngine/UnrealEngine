@@ -22,6 +22,7 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
+#include <algorithm>
 #include <limits>
 #include <numeric>
 #ifdef _MSC_VER
@@ -64,7 +65,8 @@ static Vector<std::uint16_t> getOperationInputIndices(const dna::Reader* reader,
     const auto dependencyOperationIndices =
         reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
     assert(dependencyOperationSetIndices.size() == dependencyOperationIndices.size());
-    for (std::size_t i = {}; i < dependencyOperationIndices.size(); ++i) {
+    const auto dependencyCount = std::min(dependencyOperationSetIndices.size(), dependencyOperationIndices.size());
+    for (std::size_t i = {}; i < dependencyCount; ++i) {
         const auto type =
             reader->getMLOperationType(mlTypeIndex, dependencyOperationSetIndices[i], dependencyOperationIndices[i]);
         if (type == dna::MachineLearnedBehaviorOperationType::Gather) {
@@ -96,7 +98,8 @@ static Vector<std::uint16_t> getOperationOutputIndices(const dna::Reader* reader
                 const auto dependencyOperationIndices =
                     reader->getMLOperationDependencyOperationIndices(mlTypeIndex, depOSI, depOI);
                 assert(dependencyOperationSetIndices.size() == dependencyOperationIndices.size());
-                for (std::size_t i = {}; i < dependencyOperationIndices.size(); ++i) {
+                const auto dependencyCount = std::min(dependencyOperationSetIndices.size(), dependencyOperationIndices.size());
+                for (std::size_t i = {}; i < dependencyCount; ++i) {
                     const auto opSetIdx = dependencyOperationSetIndices[i];
                     const auto opIdx = dependencyOperationIndices[i];
                     if ((opSetIdx == mlOperationSetIndex) && (opIdx == mlOperationIndex)) {
@@ -124,7 +127,8 @@ static Vector<float> getDefaultValues(const dna::Reader* reader,
     auto getTransformType = [reader](dna::MachineLearnedBehaviorParameterKey key, std::uint16_t defaultValue) {
         const auto paramKeys = reader->getMLJointsParameterKeys();
         const auto paramValues = reader->getMLJointsParameterValues();
-        for (std::size_t i = {}; i < paramKeys.size(); ++i) {
+        const auto paramCount = std::min(paramKeys.size(), paramValues.size());
+        for (std::size_t i = {}; i < paramCount; ++i) {
             if (paramKeys[i] == static_cast<std::uint16_t>(key)) {
                 if (key == dna::MachineLearnedBehaviorParameterKey::JointTranslationType) {
                     assert(paramValues[i] == static_cast<std::uint16_t>(dna::TranslationRepresentation::Vector));
@@ -154,8 +158,9 @@ static Vector<float> getDefaultValues(const dna::Reader* reader,
     const auto qwIndex = static_cast<std::uint16_t>(translationType + rotationType - 1);
 
     if (static_cast<RotationType>(rotationType) == RotationType::Quaternions) {
+        const auto mlJointsCount = std::min(mlJointsInputIndices.size(), mlJointsOutputIndices.size());
         for (std::size_t opIdx = {}; opIdx < outputControlIndices.size(); ++opIdx) {
-            for (std::size_t ii = {}; ii < mlJointsInputIndices.size(); ++ii) {
+            for (std::size_t ii = {}; ii < mlJointsCount; ++ii) {
                 if (outputControlIndices[opIdx] == mlJointsInputIndices[ii]) {
                     if (mlJointsOutputIndices[ii] % attrCount == qwIndex) {
                         defaultValues[opIdx] = 1.0f;
@@ -321,6 +326,10 @@ struct MLPOperationSetBuilder {
             }
 
             const auto params = reader->getMLOperationParameters(mlTypeIndex, mlOperationSetIndex, opIdx);
+            if (params.size() == 0u) {
+                pushPlaceholder();
+                continue;
+            }
             const auto neuralNetIndex = static_cast<std::uint16_t>(params[0]);
             const auto layerCount = reader->getNeuralNetworkLayerCount(neuralNetIndex);
             if (layerCount == 0u) {
@@ -334,8 +343,9 @@ struct MLPOperationSetBuilder {
             const auto depSetIndices =
                 reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
             const auto depOpIndices = reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
-            entry.inputDeps.resize(depSetIndices.size());
-            for (std::size_t di = {}; di < depSetIndices.size(); ++di) {
+            const auto depCount = std::min(depSetIndices.size(), depOpIndices.size());
+            entry.inputDeps.resize(depCount);
+            for (std::size_t di = {}; di < depCount; ++di) {
                 entry.inputDeps[di] = {depSetIndices[di], depOpIndices[di]};
             }
 
@@ -372,7 +382,13 @@ struct MLPOperationSetBuilder {
             // Per-dependency output counts (used for gather-from-buffer inputs)
             entry.outputCounts.resize(entry.inputDeps.size());
             for (std::size_t di = {}; di < entry.inputDeps.size(); ++di) {
-                entry.outputCounts[di] = outputCounts[mlTypeIndex][entry.inputDeps[di].opSetIdx][entry.inputDeps[di].opIdx];
+                const auto& depOutputCounts = outputCounts[mlTypeIndex];
+                const auto depOpSetIdx = entry.inputDeps[di].opSetIdx;
+                const auto depOpIdx = entry.inputDeps[di].opIdx;
+                entry.outputCounts[di] =
+                    ((depOpSetIdx < depOutputCounts.size()) && (depOpIdx < depOutputCounts[depOpSetIdx].size()))
+                        ? depOutputCounts[depOpSetIdx][depOpIdx]
+                        : static_cast<std::uint16_t>(0);
             }
 
             entry.defaultValues = getDefaultValues(reader, entry.outputControlIndices, outputCount, memRes);
@@ -409,6 +425,10 @@ struct WeightedSumOperationSetBuilder {
         data.wsOps.reserve(mlOperationCount);
         for (std::uint16_t opIdx = {}; opIdx < mlOperationCount; ++opIdx) {
             const auto params = reader->getMLOperationParameters(mlTypeIndex, mlOperationSetIndex, opIdx);
+            if (params.size() == 0u) {
+                data.wsOps.push_back(WeightedSumOperationData{memRes});
+                continue;
+            }
             const auto outputCount = static_cast<std::uint16_t>(params[0]);
             const auto weightParams = params.subview(1ul, params.size() - 1ul);
             const auto dependencyCount = weightParams.size();
@@ -421,8 +441,9 @@ struct WeightedSumOperationSetBuilder {
             const auto depSetIndices =
                 reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
             const auto depOpIndices = reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
-            entry.inputDeps.resize(depSetIndices.size());
-            for (std::size_t di = {}; di < depSetIndices.size(); ++di) {
+            const auto depCount = std::min(depSetIndices.size(), depOpIndices.size());
+            entry.inputDeps.resize(depCount);
+            for (std::size_t di = {}; di < depCount; ++di) {
                 entry.inputDeps[di] = {depSetIndices[di], depOpIndices[di]};
             }
 
@@ -558,6 +579,10 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
                 for (const auto& dep : ws.inputDeps) {
                     assert(dep.opSetIdx < outputCounts[mlTypeIndex].size());
                     assert(dep.opIdx < outputCounts[mlTypeIndex][dep.opSetIdx].size());
+                    if ((dep.opSetIdx >= outputCounts[mlTypeIndex].size()) ||
+                        (dep.opIdx >= outputCounts[mlTypeIndex][dep.opSetIdx].size())) {
+                        continue;
+                    }
                     const auto depWidth = outputCounts[mlTypeIndex][dep.opSetIdx][dep.opIdx];
                     if (ws.outputCount <= depWidth) {
                         continue;

@@ -16,6 +16,7 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
+#include <algorithm>
 #include <cstdint>
 #include <utility>
 #ifdef _MSC_VER
@@ -69,7 +70,8 @@ BlendShapes::Pointer BlendShapesFactory::create(const Configuration& config,
     extd::copy(reader->getBlendShapeChannelOutputIndices(), outputIndices);
 
     for (std::uint16_t lod = {}; lod < static_cast<std::uint16_t>(lods.size()); ++lod) {
-        ConstArrayView<std::uint16_t> inputIndicesForLOD(inputIndices.data(), lods[lod]);
+        const std::size_t inputCountForLOD = std::min(static_cast<std::size_t>(lods[lod]), inputIndices.size());
+        ConstArrayView<std::uint16_t> inputIndicesForLOD(inputIndices.data(), inputCountForLOD);
         controls->registerControls(lod, inputIndicesForLOD);
     }
 

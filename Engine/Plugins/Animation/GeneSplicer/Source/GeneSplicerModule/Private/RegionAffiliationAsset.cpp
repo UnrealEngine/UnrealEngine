@@ -14,14 +14,19 @@ URegionAffiliationAsset::URegionAffiliationAsset()
 
 }
 
-int32 URegionAffiliationAsset::GetRegionCount() const 
+int32 URegionAffiliationAsset::GetRegionCount() const
 {
-	return static_cast<int32>(RegionAffiliationReader->GetRegionNum());
+	// The reader is null when no .raf has been assigned or its data failed to load.
+	return RegionAffiliationReader.IsValid() ? static_cast<int32>(RegionAffiliationReader->GetRegionNum()) : 0;
 }
 
-FString URegionAffiliationAsset::GetRegionName(int32 RegionIndex) const 
+FString URegionAffiliationAsset::GetRegionName(int32 RegionIndex) const
 {
-	return RegionAffiliationReader->getRegionName(RegionIndex);
+	if (!RegionAffiliationReader.IsValid())
+	{
+		return FString();
+	}
+	return RegionAffiliationReader->getRegionName(static_cast<uint16>(RegionIndex));
 }
 
 const TSharedPtr<FRegionAffiliationReader>& URegionAffiliationAsset::getRegionAffiliationReaderPtr() {

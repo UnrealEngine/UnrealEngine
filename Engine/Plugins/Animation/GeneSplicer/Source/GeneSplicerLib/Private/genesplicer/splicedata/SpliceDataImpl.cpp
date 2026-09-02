@@ -2,6 +2,7 @@
 
 #include "genesplicer/splicedata/SpliceDataImpl.h"
 
+#include "genesplicer/splicedata/DNADataValidation.h"
 #include "genesplicer/splicedata/GenePool.h"
 #include "genesplicer/splicedata/PoolSpliceParams.h"
 #include "genesplicer/splicedata/PoolSpliceParamsImpl.h"
@@ -36,6 +37,13 @@ StringView getStringView(const char* array) {
 }
 
 }  // namespace
+
+const StatusCode SpliceData::InvalidBaseArchetype{1101, "Base archetype DNA contains invalid or out-of-range data.\n"};
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wglobal-constructors"
+sc::StatusProvider SpliceDataStatus::status{SpliceData::InvalidBaseArchetype};
+#pragma clang diagnostic pop
 
 SpliceData::~SpliceData() = default;
 
@@ -107,6 +115,13 @@ PoolSpliceParams* SpliceData::Impl::getPoolParams(StringView nameView) {
 }
 
 void SpliceData::Impl::setBaseArchetype(const dna::Reader* baseArchetypeReader) {
+    status.reset();
+    // The base archetype is built into raw genes without any cross-reader compatibility check, so a crafted .dna could
+    // otherwise drive out-of-bounds reads and writes during RawGenes::set. Reject an internally inconsistent reader.
+    if (!dnaReaderDataValid(baseArchetypeReader)) {
+        status.set(SpliceData::InvalidBaseArchetype);
+        return;
+    }
     baseArchetype.set(baseArchetypeReader);
     accustimizePoolsAndBaseArch();
 }

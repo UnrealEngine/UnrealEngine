@@ -37,7 +37,7 @@ void AnimatedMapsImpl::calculate(const ControlsInputInstance* inputs,
     conditionals.calculateForward(inputs->getInputBuffer().data(), outputs->getOutputBuffer().data(), lods[lod]);
 }
 
-void AnimatedMapsImpl::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
+void AnimatedMapsImpl::load(BoundedInputArchive& archive) {
     archive(lods, conditionals);
 }
 

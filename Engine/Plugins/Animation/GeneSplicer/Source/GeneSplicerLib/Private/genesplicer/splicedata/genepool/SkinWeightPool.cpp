@@ -144,4 +144,44 @@ std::uint32_t SkinWeightPool::getSkinWeightsCount(std::uint16_t meshIdx) const {
     return 0u;
 }
 
+bool SkinWeightPool::isValid(std::uint16_t jointCount) const {
+    for (const auto& meshJointIndices : jointIndices) {
+        const std::uint16_t* values = meshJointIndices.data();
+        for (std::size_t i = 0u; i < meshJointIndices.size(); i++) {
+            if (values[i] >= jointCount) {
+                return false;
+            }
+        }
+    }
+
+    if (!weights.hasValidRowRange()) {
+        return false;
+    }
+
+    constexpr std::size_t blockSize = TiledMatrix2D<16u>::value_type::size();
+    for (std::size_t meshIdx = 0u; meshIdx < jointIndices.size(); meshIdx++) {
+        if (meshIdx >= weights.rowCount()) {
+            return false;
+        }
+        const auto& meshJointIndices = jointIndices[meshIdx];
+        if (!meshJointIndices.hasValidRowRange()) {
+            return false;
+        }
+        const auto meshBlocks = weights[meshIdx];
+        const std::size_t vertexCount = meshJointIndices.rowCount();
+        const std::size_t requiredBlocks = (vertexCount + blockSize - 1u) / blockSize;
+        if (meshBlocks.size() < requiredBlocks) {
+            return false;
+        }
+        for (std::size_t vtxIdx = 0u; vtxIdx < vertexCount; vtxIdx++) {
+            const std::size_t blockIdx = vtxIdx / blockSize;
+            if (meshJointIndices.columnCount(vtxIdx) > meshBlocks[blockIdx].columnCount()) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
 }  // namespace gs4

@@ -84,7 +84,7 @@ void PSDNetImpl::calculate(ControlsInputInstance* inputInstance, PSDNetOutputIns
     }
 }
 
-void PSDNetImpl::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
+void PSDNetImpl::load(BoundedInputArchive& archive) {
     archive(inputLODs, outputLODs, inputIndicesPerPSD, psds, psdMinIndex, psdMaxIndex);
 }
 

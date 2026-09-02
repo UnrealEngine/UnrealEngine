@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "pma/PolyAllocator.h"
+
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
@@ -81,6 +83,43 @@ struct FactoryDestroy {
 };
 
 template<class T>
+struct PolyAllocatorCreate {
+    MemoryResource* memRes;
+
+    PolyAllocatorCreate() :
+        memRes{nullptr} {
+    }
+
+    explicit PolyAllocatorCreate(MemoryResource* memRes_) :
+        memRes{memRes_} {
+    }
+
+    template<class... Args>
+    T* operator()(Args&&... args) const {
+        PolyAllocator<T> alloc{memRes};
+        return alloc.newObject(std::forward<Args>(args)...);
+    }
+};
+
+template<class T, class B = T>
+struct PolyAllocatorDestroy {
+    MemoryResource* memRes;
+
+    PolyAllocatorDestroy() :
+        memRes{nullptr} {
+    }
+
+    explicit PolyAllocatorDestroy(MemoryResource* memRes_) :
+        memRes{memRes_} {
+    }
+
+    void operator()(B* ptr) {
+        PolyAllocator<T> alloc{memRes};
+        alloc.deleteObject(static_cast<T*>(ptr));
+    }
+};
+
+template<class T>
 struct DefaultInstanceCreator {
     using type = New<T>;
 };
@@ -141,8 +180,8 @@ public:
         ptr{ptr_} {
     }
 
-    ScopedPtr(pointer ptr_, destroyer_type&& destroyer) :
-        destroyer_type{std::move(destroyer)},
+    ScopedPtr(pointer ptr_, destroyer_type&& destroyer_) :
+        destroyer_type{std::move(destroyer_)},
         ptr{ptr_} {
     }
 
@@ -166,8 +205,8 @@ public:
     ScopedPtr& operator=(const ScopedPtr&) = delete;
 
     ScopedPtr(ScopedPtr&& rhs) noexcept :
-        ptr{nullptr} {
-        rhs.swap(*this);
+        destroyer_type{static_cast<destroyer_type&&>(rhs)},
+        ptr{rhs.release()} {
     }
 
     ScopedPtr& operator=(ScopedPtr&& rhs) noexcept {
@@ -177,9 +216,8 @@ public:
 
     template<typename U, class UDestroyer>
     ScopedPtr(ScopedPtr<U, UDestroyer>&& rhs) noexcept :
-        ptr{nullptr} {
-        ScopedPtr<T, destroyer_type> tmp{rhs.release(), static_cast<UDestroyer&&>(rhs)};
-        tmp.swap(*this);
+        destroyer_type{static_cast<UDestroyer&&>(rhs)},
+        ptr{rhs.release()} {
     }
 
     template<typename U, class UDestroyer>
@@ -273,6 +311,14 @@ ScopedPtr<T, typename DefaultInstanceDestroyer<T>::type> makeScoped(Args&&... ar
     using TCreator = typename DefaultInstanceCreator<T>::type;
     using TDestroyer = typename DefaultInstanceDestroyer<T>::type;
     return makeScoped<T, TCreator, TDestroyer>(std::forward<Args>(args)...);
+}
+
+template<class TCreator,
+         class TDestroyer,
+         typename... Args,
+         typename T = typename std::remove_pointer<decltype(std::declval<TCreator&>()(std::declval<Args>()...))>::type>
+ScopedPtr<T, TDestroyer> makeScoped(TCreator creator, TDestroyer destroyer, Args&&... args) {
+    return ScopedPtr<T, TDestroyer>{creator(std::forward<Args>(args)...), std::move(destroyer)};
 }
 
 }  // namespace pma

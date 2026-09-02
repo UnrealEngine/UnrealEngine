@@ -8,9 +8,9 @@
 
 namespace raf {
 
-class RAFAPI RegionAffiliationBinaryStreamWriter : public RegionAffiliationStreamWriter {
+class RAFAPI_TYPE RegionAffiliationBinaryStreamWriter : public RegionAffiliationStreamWriter {
 protected:
-    virtual ~RegionAffiliationBinaryStreamWriter();
+    RAFAPI_MEMBER virtual ~RegionAffiliationBinaryStreamWriter();
 
 public:
     /**
@@ -25,14 +25,14 @@ public:
             User is responsible for releasing the returned pointer by calling destroy.
         @see destroy
     */
-    static RegionAffiliationBinaryStreamWriter* create(BoundedIOStream* stream, MemoryResource* memRes = nullptr);
+    RAFAPI_MEMBER static RegionAffiliationBinaryStreamWriter* create(BoundedIOStream* stream, MemoryResource* memRes = nullptr);
     /**
         @brief Method for freeing a RigDefinitionBinaryStreamWriter instance.
         @param instance
             Instance of RigDefinitionBinaryStreamWriter to be freed.
         @see create
     */
-    static void destroy(RegionAffiliationBinaryStreamWriter* instance);
+    RAFAPI_MEMBER static void destroy(RegionAffiliationBinaryStreamWriter* instance);
 };
 
 }  // namespace raf

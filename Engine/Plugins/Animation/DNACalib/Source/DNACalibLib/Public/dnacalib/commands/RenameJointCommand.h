@@ -15,19 +15,19 @@ class DNACalibDNAReader;
 /**
     @brief RenameJointCommand is used to rename a joint.
 */
-class RenameJointCommand : public Command {
+class DNACAPI_TYPE RenameJointCommand : public Command {
 public:
-    DNACAPI explicit RenameJointCommand(MemoryResource* memRes = nullptr);
-    DNACAPI RenameJointCommand(std::uint16_t jointIndex, const char* newName, MemoryResource* memRes = nullptr);
-    DNACAPI RenameJointCommand(const char* oldName, const char* newName, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit RenameJointCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RenameJointCommand(std::uint16_t jointIndex, const char* newName, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RenameJointCommand(const char* oldName, const char* newName, MemoryResource* memRes = nullptr);
 
-    DNACAPI ~RenameJointCommand();
+    DNACAPI_MEMBER ~RenameJointCommand();
 
     RenameJointCommand(const RenameJointCommand&) = delete;
     RenameJointCommand& operator=(const RenameJointCommand&) = delete;
 
-    DNACAPI RenameJointCommand(RenameJointCommand&&);
-    DNACAPI RenameJointCommand& operator=(RenameJointCommand&&);
+    DNACAPI_MEMBER RenameJointCommand(RenameJointCommand&&);
+    DNACAPI_MEMBER RenameJointCommand& operator=(RenameJointCommand&&);
 
     /**
         @brief Method for setting a new name for joint with given index.
@@ -36,7 +36,7 @@ public:
         @param newName
             The new name for the joint.
     */
-    DNACAPI void setName(std::uint16_t jointIndex, const char* newName);
+    DNACAPI_MEMBER void setName(std::uint16_t jointIndex, const char* newName);
 
     /**
         @brief Method for setting a new name for joint with given name.
@@ -47,8 +47,8 @@ public:
         @param newName
             The new name for the joint.
     */
-    DNACAPI void setName(const char* oldName, const char* newName);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setName(const char* oldName, const char* newName);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

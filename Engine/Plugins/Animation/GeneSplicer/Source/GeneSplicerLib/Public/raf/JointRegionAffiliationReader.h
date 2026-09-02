@@ -12,10 +12,10 @@ namespace raf {
 /**
     @brief Read-only accessors for joint region affiliation.
 */
-class RAFAPI JointRegionAffiliationReader {
+class RAFAPI_TYPE JointRegionAffiliationReader {
 
 protected:
-    virtual ~JointRegionAffiliationReader();
+    RAFAPI_MEMBER virtual ~JointRegionAffiliationReader();
 
 public:
     virtual std::uint16_t getJointCount() const = 0;

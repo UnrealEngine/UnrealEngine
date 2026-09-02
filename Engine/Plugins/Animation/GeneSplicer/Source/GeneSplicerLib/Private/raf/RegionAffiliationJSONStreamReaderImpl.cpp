@@ -7,10 +7,6 @@
 
 namespace raf {
 
-// Note: RegionAffiliationJSONStreamReaderImpl::status hasn't been initialized deliberately, as it uses the same error codes that
-// were already registered in RegionAffiliationBinaryStreamReaderImpl, and since they are all registered in a single, global error
-// code registry, this would trigger an assert there.
-
 RegionAffiliationJSONStreamReader::~RegionAffiliationJSONStreamReader() = default;
 
 RegionAffiliationJSONStreamReader* RegionAffiliationJSONStreamReader::create(BoundedIOStream* stream, MemoryResource* memRes) {
@@ -54,6 +50,11 @@ void RegionAffiliationJSONStreamReaderImpl::read() {
 
     if (!regionAffiliation.version.supported()) {
         status.set(VersionMismatchError, regionAffiliation.version.generation, regionAffiliation.version.version);
+        return;
+    }
+
+    if (!regionAffiliation.isValid()) {
+        status.set(InvalidDataError);
         return;
     }
 }

@@ -85,6 +85,29 @@ std::uint16_t NeutralJointPool::getJointCount() const {
     return static_cast<std::uint16_t>(archJoints.translations.size());
 }
 
+bool NeutralJointPool::isValid() const {
+    const constexpr auto blockSize = XYZTiledMatrix<16u>::value_type::size();
+
+    const std::size_t translationCount = archJoints.translations.xs.size();
+    if ((archJoints.translations.ys.size() < translationCount) || (archJoints.translations.zs.size() < translationCount)) {
+        return false;
+    }
+    const std::size_t requiredTranslationBlocks = (translationCount + blockSize - 1u) / blockSize;
+    if (dnaTranslations.size() < requiredTranslationBlocks) {
+        return false;
+    }
+
+    const std::size_t rotationCount = archJoints.rotations.xs.size();
+    if ((archJoints.rotations.ys.size() < rotationCount) || (archJoints.rotations.zs.size() < rotationCount)) {
+        return false;
+    }
+    const std::size_t requiredRotationBlocks = (rotationCount + blockSize - 1u) / blockSize;
+    if (dnaRotations.size() < requiredRotationBlocks) {
+        return false;
+    }
+    return true;
+}
+
 Vector3 NeutralJointPool::getDNANeutralJointWorldTranslation(std::uint16_t dnaIndex, std::uint16_t jointIndex) const {
     if (jointIndex >= archJoints.translations.size()) {
         return {};

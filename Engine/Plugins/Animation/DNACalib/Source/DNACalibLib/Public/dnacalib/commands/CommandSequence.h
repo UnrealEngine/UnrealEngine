@@ -17,33 +17,33 @@ class DNACalibDNAReader;
     @note
         CommandSequence holds pointers to commands, but does not own them.
 */
-class CommandSequence : public Command {
+class DNACAPI_TYPE CommandSequence : public Command {
 public:
-    DNACAPI explicit CommandSequence(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit CommandSequence(MemoryResource* memRes = nullptr);
 
-    DNACAPI ~CommandSequence();
+    DNACAPI_MEMBER ~CommandSequence();
 
     CommandSequence(const CommandSequence&) = delete;
     CommandSequence& operator=(const CommandSequence&) = delete;
 
-    DNACAPI CommandSequence(CommandSequence&&);
-    DNACAPI CommandSequence& operator=(CommandSequence&&);
+    DNACAPI_MEMBER CommandSequence(CommandSequence&&);
+    DNACAPI_MEMBER CommandSequence& operator=(CommandSequence&&);
 
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
     /**
         @brief Method for adding a command to a sequence of commands to run.
         @param command
             The command to add.
     */
-    DNACAPI void add(Command* command);
+    DNACAPI_MEMBER void add(Command* command);
 
     /**
         @brief Method for adding multiple commands to a sequence of commands to run.
         @param commands
             The commands to add.
     */
-    DNACAPI void add(ArrayView<Command> commands);
+    DNACAPI_MEMBER void add(ArrayView<Command> commands);
 
     template<class... Commands>
     void add(Commands... commands) {
@@ -59,14 +59,14 @@ public:
         @param command
             The command to remove.
     */
-    DNACAPI void remove(Command* command);
+    DNACAPI_MEMBER void remove(Command* command);
 
     /**
         @brief Method for removing an array of commands from the sequence of commands to run.
         @param commands
             The commands to remove.
     */
-    DNACAPI void remove(ArrayView<Command> commands);
+    DNACAPI_MEMBER void remove(ArrayView<Command> commands);
 
     template<class... Commands>
     void remove(Commands... commands) {
@@ -82,12 +82,12 @@ public:
         @param command
             The command to check.
     */
-    DNACAPI bool contains(Command* command) const;
+    DNACAPI_MEMBER bool contains(Command* command) const;
 
     /**
         @brief Number of commands in command sequence.
     */
-    DNACAPI std::size_t size() const;
+    DNACAPI_MEMBER std::size_t size() const;
 
 private:
     class Impl;

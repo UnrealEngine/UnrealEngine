@@ -296,3 +296,18 @@ TEST_F(MalformedInputTest, TruncatedHeaderSetsError) {
 
     ASSERT_FALSE(dna::Status::isOk());
 }
+
+TEST_F(MalformedInputTest, InvalidCoordinateSystemSetsError) {
+    auto bytes = dna::RawV21::getBytes();
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    stream->write(bytes.data(), bytes.size());
+    stream->seek(0);
+    dna::Configuration config;
+    config.coordinateSystem = {dna::Direction::left, dna::Direction::up, dna::Direction::left};
+    config.coordinateSystemTransformPolicy = dna::CoordinateSystemTransformPolicy::Transform;
+    auto reader = dna::makeScoped<dna::BinaryStreamReader>(stream.get(), config);
+    reader->read();
+
+    ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidConfigError.code);
+}

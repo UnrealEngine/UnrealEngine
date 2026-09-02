@@ -15,29 +15,29 @@ class DNACalibDNAReader;
 /**
     @brief SetNeutralJointTranslationsCommand is used to set new translation values to neutral joints.
 */
-class SetNeutralJointTranslationsCommand : public Command {
+class DNACAPI_TYPE SetNeutralJointTranslationsCommand : public Command {
 public:
-    DNACAPI explicit SetNeutralJointTranslationsCommand(MemoryResource* memRes = nullptr);
-    DNACAPI SetNeutralJointTranslationsCommand(ConstArrayView<Vector3> translations, MemoryResource* memRes = nullptr);
-    DNACAPI SetNeutralJointTranslationsCommand(ConstArrayView<float> xs,
-                                               ConstArrayView<float> ys,
-                                               ConstArrayView<float> zs,
-                                               MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit SetNeutralJointTranslationsCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetNeutralJointTranslationsCommand(ConstArrayView<Vector3> translations, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetNeutralJointTranslationsCommand(ConstArrayView<float> xs,
+                                                      ConstArrayView<float> ys,
+                                                      ConstArrayView<float> zs,
+                                                      MemoryResource* memRes = nullptr);
 
-    DNACAPI ~SetNeutralJointTranslationsCommand();
+    DNACAPI_MEMBER ~SetNeutralJointTranslationsCommand();
 
     SetNeutralJointTranslationsCommand(const SetNeutralJointTranslationsCommand&) = delete;
     SetNeutralJointTranslationsCommand& operator=(const SetNeutralJointTranslationsCommand&) = delete;
 
-    DNACAPI SetNeutralJointTranslationsCommand(SetNeutralJointTranslationsCommand&&);
-    DNACAPI SetNeutralJointTranslationsCommand& operator=(SetNeutralJointTranslationsCommand&&);
+    DNACAPI_MEMBER SetNeutralJointTranslationsCommand(SetNeutralJointTranslationsCommand&&);
+    DNACAPI_MEMBER SetNeutralJointTranslationsCommand& operator=(SetNeutralJointTranslationsCommand&&);
 
     /**
         @brief Method for setting the neutral joint translations.
         @param translations
             Translation values for each joint.
     */
-    DNACAPI void setTranslations(ConstArrayView<Vector3> translations);
+    DNACAPI_MEMBER void setTranslations(ConstArrayView<Vector3> translations);
 
     /**
         @brief Method for setting the neutral joint translations.
@@ -48,8 +48,8 @@ public:
         @param zs
             The Z translation value for each joint.
     */
-    DNACAPI void setTranslations(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setTranslations(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

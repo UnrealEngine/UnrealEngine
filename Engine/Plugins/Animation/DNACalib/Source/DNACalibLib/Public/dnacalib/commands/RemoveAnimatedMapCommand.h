@@ -15,19 +15,19 @@ class DNACalibDNAReader;
 /**
     @brief RemoveAnimatedMapCommand is used to remove animated maps.
 */
-class RemoveAnimatedMapCommand : public Command {
+class DNACAPI_TYPE RemoveAnimatedMapCommand : public Command {
 public:
-    DNACAPI explicit RemoveAnimatedMapCommand(MemoryResource* memRes = nullptr);
-    DNACAPI RemoveAnimatedMapCommand(std::uint16_t animatedMapIndex, MemoryResource* memRes = nullptr);
-    DNACAPI RemoveAnimatedMapCommand(ConstArrayView<std::uint16_t> animatedMapIndices, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit RemoveAnimatedMapCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RemoveAnimatedMapCommand(std::uint16_t animatedMapIndex, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RemoveAnimatedMapCommand(ConstArrayView<std::uint16_t> animatedMapIndices, MemoryResource* memRes = nullptr);
 
-    DNACAPI ~RemoveAnimatedMapCommand();
+    DNACAPI_MEMBER ~RemoveAnimatedMapCommand();
 
     RemoveAnimatedMapCommand(const RemoveAnimatedMapCommand&) = delete;
     RemoveAnimatedMapCommand& operator=(const RemoveAnimatedMapCommand&) = delete;
 
-    DNACAPI RemoveAnimatedMapCommand(RemoveAnimatedMapCommand&&);
-    DNACAPI RemoveAnimatedMapCommand& operator=(RemoveAnimatedMapCommand&&);
+    DNACAPI_MEMBER RemoveAnimatedMapCommand(RemoveAnimatedMapCommand&&);
+    DNACAPI_MEMBER RemoveAnimatedMapCommand& operator=(RemoveAnimatedMapCommand&&);
 
     /**
         @brief Method for setting the index of the animated map to remove.
@@ -36,7 +36,7 @@ public:
         @note Call to either setter overwrites previous setter calls. When running the command, the last set animated map(s) will
        be removed.
     */
-    DNACAPI void setAnimatedMapIndex(std::uint16_t animatedMapIndex);
+    DNACAPI_MEMBER void setAnimatedMapIndex(std::uint16_t animatedMapIndex);
     /**
         @brief Method for setting the indices of animated maps to remove.
         @param animatedMapIndices
@@ -44,8 +44,8 @@ public:
         @note Call to either setter overwrites previous setter calls. When running the command, the last set animated map(s) will
        be removed.
     */
-    DNACAPI void setAnimatedMapIndices(ConstArrayView<std::uint16_t> animatedMapIndices);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setAnimatedMapIndices(ConstArrayView<std::uint16_t> animatedMapIndices);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

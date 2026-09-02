@@ -16,57 +16,57 @@ class DNACalibDNAReader;
 /**
     @brief SetVertexPositionsCommand is used to change vertex positions values.
 */
-class SetVertexPositionsCommand : public Command {
+class DNACAPI_TYPE SetVertexPositionsCommand : public Command {
 public:
-    DNACAPI static const sc::StatusCode PositionsMasksCountMismatch;
+    DNACAPI_MEMBER static const sc::StatusCode PositionsMasksCountMismatch;
 
 public:
-    DNACAPI explicit SetVertexPositionsCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit SetVertexPositionsCommand(MemoryResource* memRes = nullptr);
 
-    DNACAPI SetVertexPositionsCommand(std::uint16_t meshIndex,
-                                      ConstArrayView<Vector3> positions,
-                                      VectorOperation operation,
-                                      MemoryResource* memRes = nullptr);
-    DNACAPI SetVertexPositionsCommand(std::uint16_t meshIndex,
-                                      ConstArrayView<float> xs,
-                                      ConstArrayView<float> ys,
-                                      ConstArrayView<float> zs,
-                                      VectorOperation operation,
-                                      MemoryResource* memRes = nullptr);
-    DNACAPI SetVertexPositionsCommand(std::uint16_t meshIndex,
-                                      ConstArrayView<Vector3> positions,
-                                      ConstArrayView<float> masks,
-                                      VectorOperation operation,
-                                      MemoryResource* memRes = nullptr);
-    DNACAPI SetVertexPositionsCommand(std::uint16_t meshIndex,
-                                      ConstArrayView<float> xs,
-                                      ConstArrayView<float> ys,
-                                      ConstArrayView<float> zs,
-                                      ConstArrayView<float> masks,
-                                      VectorOperation operation,
-                                      MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetVertexPositionsCommand(std::uint16_t meshIndex,
+                                             ConstArrayView<Vector3> positions,
+                                             VectorOperation operation,
+                                             MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetVertexPositionsCommand(std::uint16_t meshIndex,
+                                             ConstArrayView<float> xs,
+                                             ConstArrayView<float> ys,
+                                             ConstArrayView<float> zs,
+                                             VectorOperation operation,
+                                             MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetVertexPositionsCommand(std::uint16_t meshIndex,
+                                             ConstArrayView<Vector3> positions,
+                                             ConstArrayView<float> masks,
+                                             VectorOperation operation,
+                                             MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetVertexPositionsCommand(std::uint16_t meshIndex,
+                                             ConstArrayView<float> xs,
+                                             ConstArrayView<float> ys,
+                                             ConstArrayView<float> zs,
+                                             ConstArrayView<float> masks,
+                                             VectorOperation operation,
+                                             MemoryResource* memRes = nullptr);
 
-    DNACAPI ~SetVertexPositionsCommand();
+    DNACAPI_MEMBER ~SetVertexPositionsCommand();
 
     SetVertexPositionsCommand(const SetVertexPositionsCommand&) = delete;
     SetVertexPositionsCommand& operator=(const SetVertexPositionsCommand&) = delete;
 
-    DNACAPI SetVertexPositionsCommand(SetVertexPositionsCommand&&);
-    DNACAPI SetVertexPositionsCommand& operator=(SetVertexPositionsCommand&&);
+    DNACAPI_MEMBER SetVertexPositionsCommand(SetVertexPositionsCommand&&);
+    DNACAPI_MEMBER SetVertexPositionsCommand& operator=(SetVertexPositionsCommand&&);
 
     /**
         @brief Method for setting the index of the mesh to change.
         @param meshIndex
             The mesh index.
     */
-    DNACAPI void setMeshIndex(std::uint16_t meshIndex);
+    DNACAPI_MEMBER void setMeshIndex(std::uint16_t meshIndex);
 
     /**
         @brief Method for setting the vertex positions used to calculate new values.
         @param positions
             The vertex positions.
     */
-    DNACAPI void setPositions(ConstArrayView<Vector3> positions);
+    DNACAPI_MEMBER void setPositions(ConstArrayView<Vector3> positions);
 
     /**
         @brief Method for setting the vertex positions used to calculate new values.
@@ -77,7 +77,7 @@ public:
         @param zs
             The Z coordinates for each vertex.
     */
-    DNACAPI void setPositions(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs);
+    DNACAPI_MEMBER void setPositions(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs);
 
     /**
         @brief Method for setting vertex masks used to calculate new vertex position values.
@@ -86,7 +86,7 @@ public:
         @param masks
             The weights for each vertex.
     */
-    DNACAPI void setMasks(ConstArrayView<float> masks);
+    DNACAPI_MEMBER void setMasks(ConstArrayView<float> masks);
 
     /**
         @brief Method for setting the type of operation used to calculate new vertex position values.
@@ -103,8 +103,8 @@ public:
         @param operation
             The operation to use.
     */
-    DNACAPI void setOperation(VectorOperation operation);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setOperation(VectorOperation operation);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

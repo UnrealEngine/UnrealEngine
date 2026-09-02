@@ -7,11 +7,11 @@
 
 namespace dna {
 
-struct VersionInfo {
-    DNAAPI static int getMajorVersion();
-    DNAAPI static int getMinorVersion();
-    DNAAPI static int getPatchVersion();
-    DNAAPI static StringView getVersionString();
+struct DNAAPI_TYPE VersionInfo {
+    DNAAPI_MEMBER static int getMajorVersion();
+    DNAAPI_MEMBER static int getMinorVersion();
+    DNAAPI_MEMBER static int getPatchVersion();
+    DNAAPI_MEMBER static StringView getVersionString();
 };
 
 }  // namespace dna

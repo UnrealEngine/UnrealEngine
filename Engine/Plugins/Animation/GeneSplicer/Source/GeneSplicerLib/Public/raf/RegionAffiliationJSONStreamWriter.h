@@ -8,9 +8,9 @@
 
 namespace raf {
 
-class RAFAPI RegionAffiliationJSONStreamWriter : public RegionAffiliationStreamWriter {
+class RAFAPI_TYPE RegionAffiliationJSONStreamWriter : public RegionAffiliationStreamWriter {
 protected:
-    virtual ~RegionAffiliationJSONStreamWriter();
+    RAFAPI_MEMBER virtual ~RegionAffiliationJSONStreamWriter();
 
 public:
     /**
@@ -27,16 +27,16 @@ public:
             User is responsible for releasing the returned pointer by calling destroy.
         @see destroy
     */
-    static RegionAffiliationJSONStreamWriter* create(BoundedIOStream* stream,
-                                                     std::uint32_t indentWidth = 4u,
-                                                     MemoryResource* memRes = nullptr);
+    RAFAPI_MEMBER static RegionAffiliationJSONStreamWriter* create(BoundedIOStream* stream,
+                                                                   std::uint32_t indentWidth = 4u,
+                                                                   MemoryResource* memRes = nullptr);
     /**
         @brief Method for freeing a RegionAffiliationJSONStreamWriter instance.
         @param instance
             Instance of RegionAffiliationJSONStreamWriter to be freed.
         @see create
     */
-    static void destroy(RegionAffiliationJSONStreamWriter* instance);
+    RAFAPI_MEMBER static void destroy(RegionAffiliationJSONStreamWriter* instance);
 };
 
 }  // namespace raf

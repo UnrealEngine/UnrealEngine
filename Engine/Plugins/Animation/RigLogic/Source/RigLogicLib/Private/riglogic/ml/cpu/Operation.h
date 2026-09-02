@@ -71,7 +71,7 @@ struct OperationSet {
 
     virtual OperationSetType getType() const = 0;
 
-    virtual void load(terse::BinaryInputArchive<BoundedIOStream>& archive) = 0;
+    virtual void load(BoundedInputArchive& archive) = 0;
     virtual void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) = 0;
 };
 
@@ -321,7 +321,7 @@ struct MLPOperationSet : OperationSet {
         return OperationSetType::MLP;
     }
 
-    void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override {
+    void load(BoundedInputArchive& archive) override {
         std::uint32_t count = {};
         archive(count);
         auto memRes = ops.get_allocator().getMemoryResource();
@@ -484,7 +484,7 @@ struct WeightedSumOperationSet : OperationSet {
         }
     }
 
-    void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override {
+    void load(BoundedInputArchive& archive) override {
         std::uint32_t count = {};
         archive(count);
         auto memRes = ops.get_allocator().getMemoryResource();

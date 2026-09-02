@@ -7,11 +7,6 @@
 
 namespace raf {
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wglobal-constructors"
-sc::StatusProvider RegionAffiliationBinaryStreamReaderImpl::status{IOError, SignatureMismatchError, VersionMismatchError};
-#pragma clang diagnostic pop
-
 RegionAffiliationBinaryStreamReader::~RegionAffiliationBinaryStreamReader() = default;
 
 RegionAffiliationBinaryStreamReader* RegionAffiliationBinaryStreamReader::create(BoundedIOStream* stream,
@@ -57,6 +52,11 @@ void RegionAffiliationBinaryStreamReaderImpl::read() {
 
     if (!regionAffiliation.version.supported()) {
         status.set(VersionMismatchError, regionAffiliation.version.generation, regionAffiliation.version.version);
+        return;
+    }
+
+    if (!regionAffiliation.isValid()) {
+        status.set(InvalidDataError);
         return;
     }
 }

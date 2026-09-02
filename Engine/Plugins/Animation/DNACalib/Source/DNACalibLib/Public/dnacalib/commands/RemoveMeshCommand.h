@@ -15,26 +15,26 @@ class DNACalibDNAReader;
 /**
     @brief RemoveMeshCommand is used to remove meshes.
 */
-class RemoveMeshCommand : public Command {
+class DNACAPI_TYPE RemoveMeshCommand : public Command {
 public:
-    DNACAPI explicit RemoveMeshCommand(MemoryResource* memRes = nullptr);
-    DNACAPI RemoveMeshCommand(std::uint16_t meshIndex, MemoryResource* memRes = nullptr);
-    DNACAPI RemoveMeshCommand(ConstArrayView<std::uint16_t> meshIndices, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit RemoveMeshCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RemoveMeshCommand(std::uint16_t meshIndex, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RemoveMeshCommand(ConstArrayView<std::uint16_t> meshIndices, MemoryResource* memRes = nullptr);
 
-    DNACAPI ~RemoveMeshCommand();
+    DNACAPI_MEMBER ~RemoveMeshCommand();
 
     RemoveMeshCommand(const RemoveMeshCommand&) = delete;
     RemoveMeshCommand& operator=(const RemoveMeshCommand&) = delete;
 
-    DNACAPI RemoveMeshCommand(RemoveMeshCommand&&);
-    DNACAPI RemoveMeshCommand& operator=(RemoveMeshCommand&&);
+    DNACAPI_MEMBER RemoveMeshCommand(RemoveMeshCommand&&);
+    DNACAPI_MEMBER RemoveMeshCommand& operator=(RemoveMeshCommand&&);
 
     /**
         @brief Method for setting the index of the mesh to remove.
         @param meshIndex
             The index of the mesh.
     */
-    DNACAPI void setMeshIndex(std::uint16_t meshIndex);
+    DNACAPI_MEMBER void setMeshIndex(std::uint16_t meshIndex);
     /**
         @brief Method for setting the indices of meshes to remove.
         @param meshIndices
@@ -42,9 +42,9 @@ public:
         @note Call to either setter overwrites previous setter calls. When running the command, the last set mesh(es) will be
        removed.
     */
-    DNACAPI void setMeshIndices(ConstArrayView<std::uint16_t> meshIndices);
+    DNACAPI_MEMBER void setMeshIndices(ConstArrayView<std::uint16_t> meshIndices);
 
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

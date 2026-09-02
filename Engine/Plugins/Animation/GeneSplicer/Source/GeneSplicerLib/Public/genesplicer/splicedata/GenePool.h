@@ -18,6 +18,7 @@ class GenePool final {
 public:
     GSAPI static const StatusCode DNAMismatch;
     GSAPI static const StatusCode DNAsEmpty;
+    GSAPI static const StatusCode InvalidGenePool;
 
 public:
     /**

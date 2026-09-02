@@ -17,9 +17,9 @@ namespace dna {
         Implementors should inherit from Reader itself and not this class.
     @see Reader
 */
-class TwistSwingBehaviorReader : public virtual DefinitionReader {
+class DNAAPI_TYPE TwistSwingBehaviorReader : public virtual DefinitionReader {
 protected:
-    DNAAPI virtual ~TwistSwingBehaviorReader();
+    DNAAPI_MEMBER virtual ~TwistSwingBehaviorReader();
 
 public:
     /**

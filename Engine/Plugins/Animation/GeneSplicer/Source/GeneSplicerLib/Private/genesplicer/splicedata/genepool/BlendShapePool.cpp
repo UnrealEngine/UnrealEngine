@@ -69,4 +69,71 @@ std::uint16_t BlendShapePool::getBlendShapeCount(std::uint16_t meshIndex) const 
     return static_cast<std::uint16_t>(vertexIndices[meshIndex].rowCount());
 }
 
+bool BlendShapePool::isValid(ConstArrayView<std::uint32_t> vertexCountPerMesh) const {
+    // Each stored vertex index is a write offset into its mesh's delta buffer, so it must be within that mesh's count.
+    for (std::size_t meshIdx = 0u; meshIdx < vertexIndices.size(); meshIdx++) {
+        if (meshIdx >= vertexCountPerMesh.size()) {
+            return false;
+        }
+        const std::uint32_t vertexCount = vertexCountPerMesh[meshIdx];
+        const auto& meshVertexIndices = vertexIndices[meshIdx];
+        const std::uint32_t* values = meshVertexIndices.data();
+        for (std::size_t i = 0u; i < meshVertexIndices.size(); i++) {
+            if (values[i] >= vertexCount) {
+                return false;
+            }
+        }
+    }
+    // The blend-shape splicer uses each bucket's vertex index as a direct write offset into the mesh's padded delta
+    // buffer, so every bucket start (and the BlockSize-wide store it drives) must fit that mesh's padded vertex count.
+    // bucketOffsets partition the flat bucket arrays per mesh, so validate its row layout before trusting the offsets.
+    const auto& bucketOffsets = deltas.bucketOffsets;
+    const auto& bucketVertexIndices = deltas.bucketVertexIndices;
+    if (!bucketOffsets.hasValidRowRange()) {
+        return false;
+    }
+    const std::uint64_t blockSize = deltas.getBlockSize();
+    for (std::size_t meshIdx = 0u; meshIdx < bucketOffsets.rowCount(); meshIdx++) {
+        const auto meshBucketOffsets = bucketOffsets[meshIdx];
+        if (meshBucketOffsets.size() == 0u) {
+            continue;
+        }
+        if (meshIdx >= vertexCountPerMesh.size()) {
+            return false;
+        }
+        // Each bucketOffsets entry is a start position into the flat bucket arrays; confirm they climb and stay within
+        // both parallel arrays the splicer reads (bucket vertex indices and the archetype blocks).
+        std::size_t bucketOffset = meshBucketOffsets[0u];
+        for (std::size_t col = 1u; col < meshBucketOffsets.size(); col++) {
+            if (meshBucketOffsets[col] < bucketOffset) {
+                return false;
+            }
+            bucketOffset = meshBucketOffsets[col];
+        }
+        const std::size_t bucketBegin = meshBucketOffsets[0u];
+        const std::size_t bucketEnd = bucketOffset;
+        if ((bucketEnd > bucketVertexIndices.size()) || (bucketEnd > deltas.archBlocks.size())) {
+            return false;
+        }
+        const std::uint64_t vertexCount = vertexCountPerMesh[meshIdx];
+        const std::uint64_t paddedVertexCount = ((vertexCount + blockSize - 1u) / blockSize) * blockSize;
+        for (std::size_t bucket = bucketBegin; bucket < bucketEnd; bucket++) {
+            if (static_cast<std::uint64_t>(bucketVertexIndices[bucket]) + blockSize > paddedVertexCount) {
+                return false;
+            }
+            // For the same bucket the splicer reads a [bucketDNABlockOffsets[bucket], bucketDNABlockOffsets[bucket + 1])
+            // window into the parallel dnaIndices/dnaBlocks arrays, so those offsets must climb and stay in bounds.
+            if ((bucket + 1u) >= deltas.bucketDNABlockOffsets.size()) {
+                return false;
+            }
+            const std::size_t blocksBegin = deltas.bucketDNABlockOffsets[bucket];
+            const std::size_t blocksEnd = deltas.bucketDNABlockOffsets[bucket + 1u];
+            if ((blocksEnd < blocksBegin) || (blocksEnd > deltas.dnaIndices.size()) || (blocksEnd > deltas.dnaBlocks.size())) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 }  // namespace gs4

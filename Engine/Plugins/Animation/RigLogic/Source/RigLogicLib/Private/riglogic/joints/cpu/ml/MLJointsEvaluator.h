@@ -115,7 +115,7 @@ public:
         calculate(inputs, outputs, lod);
     }
 
-    void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override {
+    void load(BoundedInputArchive& archive) override {
         archive(inputIndices,
                 outputIndices,
                 inputRotationBaseIndices,

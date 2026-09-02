@@ -240,4 +240,24 @@ MemoryResource* GenePoolImpl::getMemoryResource() const {
     return memRes;
 }
 
+bool GenePoolImpl::isValid() const {
+    if (!neutralMeshes.isValid()) {
+        return false;
+    }
+    if (!neutralJoints.isValid()) {
+        return false;
+    }
+    const std::uint16_t jointCount = getJointCount();
+    if (!jointBehavior.isValid(jointCount)) {
+        return false;
+    }
+    if (!skinWeights.isValid(jointCount)) {
+        return false;
+    }
+    if (!blendShapes.isValid(metadata.vertexCountPerMesh)) {
+        return false;
+    }
+    return true;
+}
+
 }  // namespace gs4

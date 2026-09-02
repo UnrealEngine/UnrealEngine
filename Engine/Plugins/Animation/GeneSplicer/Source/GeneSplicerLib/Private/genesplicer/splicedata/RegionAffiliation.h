@@ -39,9 +39,12 @@ public:
         firstN{} {
 
         assert(regionIndices.size() == values.size());
-        ASSUME_TRUE(regionIndices.size() == values.size());
 
-        const std::size_t firstNLimit = std::min(firstNSize(), regionIndices.size());
+        // Pair only as many entries as both arrays actually provide. A RegionAffiliationReader is expected to
+        // supply equal-length arrays (the raf reader validates this on load), but a custom or corrupt reader
+        // could violate it, and zipping past the end of the shorter array would read out of bounds.
+        const std::size_t count = std::min(regionIndices.size(), values.size());
+        const std::size_t firstNLimit = std::min(firstNSize(), count);
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 28020)
@@ -53,8 +56,8 @@ public:
     #pragma warning(pop)
 #endif
 
-        rest.reserve(regionIndices.size() - firstNLimit);
-        for (std::size_t i = firstNLimit; i < regionIndices.size(); i++) {
+        rest.reserve(count - firstNLimit);
+        for (std::size_t i = firstNLimit; i < count; i++) {
             rest.push_back(IndexValue{values[i], regionIndices[i]});
         }
     }

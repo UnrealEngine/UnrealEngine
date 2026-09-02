@@ -42,7 +42,7 @@ void BlendShapesImpl::calculate(const ControlsInputInstance* inputs,
     }
 }
 
-void BlendShapesImpl::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
+void BlendShapesImpl::load(BoundedInputArchive& archive) {
     archive(lods, inputIndices, outputIndices);
 }
 

@@ -33,6 +33,8 @@ public:
     ConstArrayView<SingleJointBehavior> getJointValues() const;
     std::uint16_t getJointGroupCount() const;
 
+    bool isValid(std::uint32_t jointCount) const;
+
     template<class Archive>
     void serialize(Archive& archive) {
         archive(jointValues, inIndices, outIndices, LODs);

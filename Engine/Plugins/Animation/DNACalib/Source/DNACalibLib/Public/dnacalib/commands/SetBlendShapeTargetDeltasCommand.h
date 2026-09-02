@@ -16,73 +16,73 @@ class DNACalibDNAReader;
 /**
     @brief SetBlendShapeTargetDeltasCommand is used to change blend shape target deltas.
 */
-class SetBlendShapeTargetDeltasCommand : public Command {
+class DNACAPI_TYPE SetBlendShapeTargetDeltasCommand : public Command {
 public:
-    DNACAPI static const sc::StatusCode VertexIndicesOutOfBoundsError;
-    DNACAPI static const sc::StatusCode NoVertexIndicesSetError;
-    DNACAPI static const sc::StatusCode DeltasVertexIndicesCountMismatch;
-    DNACAPI static const sc::StatusCode DeltasMasksCountMismatch;
+    DNACAPI_MEMBER static const sc::StatusCode VertexIndicesOutOfBoundsError;
+    DNACAPI_MEMBER static const sc::StatusCode NoVertexIndicesSetError;
+    DNACAPI_MEMBER static const sc::StatusCode DeltasVertexIndicesCountMismatch;
+    DNACAPI_MEMBER static const sc::StatusCode DeltasMasksCountMismatch;
 
 public:
-    DNACAPI explicit SetBlendShapeTargetDeltasCommand(MemoryResource* memRes = nullptr);
-    DNACAPI SetBlendShapeTargetDeltasCommand(std::uint16_t meshIndex,
-                                             std::uint16_t blendShapeTargetIndex,
-                                             ConstArrayView<Vector3> deltas,
-                                             ConstArrayView<std::uint32_t> vertexIndices,
-                                             VectorOperation operation,
-                                             MemoryResource* memRes = nullptr);
-    DNACAPI SetBlendShapeTargetDeltasCommand(std::uint16_t meshIndex,
-                                             std::uint16_t blendShapeTargetIndex,
-                                             ConstArrayView<float> xs,
-                                             ConstArrayView<float> ys,
-                                             ConstArrayView<float> zs,
-                                             ConstArrayView<std::uint32_t> vertexIndices,
-                                             VectorOperation operation,
-                                             MemoryResource* memRes = nullptr);
-    DNACAPI SetBlendShapeTargetDeltasCommand(std::uint16_t meshIndex,
-                                             std::uint16_t blendShapeTargetIndex,
-                                             ConstArrayView<Vector3> deltas,
-                                             ConstArrayView<std::uint32_t> vertexIndices,
-                                             ConstArrayView<float> masks,
-                                             VectorOperation operation,
-                                             MemoryResource* memRes = nullptr);
-    DNACAPI SetBlendShapeTargetDeltasCommand(std::uint16_t meshIndex,
-                                             std::uint16_t blendShapeTargetIndex,
-                                             ConstArrayView<float> xs,
-                                             ConstArrayView<float> ys,
-                                             ConstArrayView<float> zs,
-                                             ConstArrayView<std::uint32_t> vertexIndices,
-                                             ConstArrayView<float> masks,
-                                             VectorOperation operation,
-                                             MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit SetBlendShapeTargetDeltasCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetBlendShapeTargetDeltasCommand(std::uint16_t meshIndex,
+                                                    std::uint16_t blendShapeTargetIndex,
+                                                    ConstArrayView<Vector3> deltas,
+                                                    ConstArrayView<std::uint32_t> vertexIndices,
+                                                    VectorOperation operation,
+                                                    MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetBlendShapeTargetDeltasCommand(std::uint16_t meshIndex,
+                                                    std::uint16_t blendShapeTargetIndex,
+                                                    ConstArrayView<float> xs,
+                                                    ConstArrayView<float> ys,
+                                                    ConstArrayView<float> zs,
+                                                    ConstArrayView<std::uint32_t> vertexIndices,
+                                                    VectorOperation operation,
+                                                    MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetBlendShapeTargetDeltasCommand(std::uint16_t meshIndex,
+                                                    std::uint16_t blendShapeTargetIndex,
+                                                    ConstArrayView<Vector3> deltas,
+                                                    ConstArrayView<std::uint32_t> vertexIndices,
+                                                    ConstArrayView<float> masks,
+                                                    VectorOperation operation,
+                                                    MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetBlendShapeTargetDeltasCommand(std::uint16_t meshIndex,
+                                                    std::uint16_t blendShapeTargetIndex,
+                                                    ConstArrayView<float> xs,
+                                                    ConstArrayView<float> ys,
+                                                    ConstArrayView<float> zs,
+                                                    ConstArrayView<std::uint32_t> vertexIndices,
+                                                    ConstArrayView<float> masks,
+                                                    VectorOperation operation,
+                                                    MemoryResource* memRes = nullptr);
 
-    DNACAPI ~SetBlendShapeTargetDeltasCommand();
+    DNACAPI_MEMBER ~SetBlendShapeTargetDeltasCommand();
 
     SetBlendShapeTargetDeltasCommand(const SetBlendShapeTargetDeltasCommand&) = delete;
     SetBlendShapeTargetDeltasCommand& operator=(const SetBlendShapeTargetDeltasCommand&) = delete;
 
-    DNACAPI SetBlendShapeTargetDeltasCommand(SetBlendShapeTargetDeltasCommand&&);
-    DNACAPI SetBlendShapeTargetDeltasCommand& operator=(SetBlendShapeTargetDeltasCommand&&);
+    DNACAPI_MEMBER SetBlendShapeTargetDeltasCommand(SetBlendShapeTargetDeltasCommand&&);
+    DNACAPI_MEMBER SetBlendShapeTargetDeltasCommand& operator=(SetBlendShapeTargetDeltasCommand&&);
 
     /**
         @brief Method for setting the index of the mesh whose blend shape target to change.
         @param meshIndex
             The mesh index.
     */
-    DNACAPI void setMeshIndex(std::uint16_t meshIndex);
+    DNACAPI_MEMBER void setMeshIndex(std::uint16_t meshIndex);
     /**
         @brief Method for setting the index of the blend shape target to change.
         @param blendShapeTargetIndex
             The blend shape target index.
     */
-    DNACAPI void setBlendShapeTargetIndex(std::uint16_t blendShapeTargetIndex);
+    DNACAPI_MEMBER void setBlendShapeTargetIndex(std::uint16_t blendShapeTargetIndex);
 
     /**
         @brief Method for setting the values used to calculate new deltas for blend shape target.
         @param deltas
             The values used in calculation.
     */
-    DNACAPI void setDeltas(ConstArrayView<Vector3> deltas);
+    DNACAPI_MEMBER void setDeltas(ConstArrayView<Vector3> deltas);
 
     /**
         @brief Method for setting the values used to calculate new deltas for blend shape target.
@@ -93,14 +93,14 @@ public:
         @param zs
             The Z values for each delta.
     */
-    DNACAPI void setDeltas(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs);
+    DNACAPI_MEMBER void setDeltas(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs);
 
     /**
         @brief Method for setting the vertex indices that correspond to new deltas.
         @param vertexIndices
             The vertexIndices.
     */
-    DNACAPI void setVertexIndices(ConstArrayView<std::uint32_t> vertexIndices);
+    DNACAPI_MEMBER void setVertexIndices(ConstArrayView<std::uint32_t> vertexIndices);
 
     /**
         @brief Method for setting masks used to calculate new deltas for blend shape target.
@@ -109,7 +109,7 @@ public:
         @param masks
             The weights for each delta.
     */
-    DNACAPI void setMasks(ConstArrayView<float> masks);
+    DNACAPI_MEMBER void setMasks(ConstArrayView<float> masks);
 
     /**
         @brief Method for setting the type of operation used to calculate new deltas for blend shape target.
@@ -126,8 +126,8 @@ public:
         @param operation
             The operation to use.
     */
-    DNACAPI void setOperation(VectorOperation operation);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setOperation(VectorOperation operation);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

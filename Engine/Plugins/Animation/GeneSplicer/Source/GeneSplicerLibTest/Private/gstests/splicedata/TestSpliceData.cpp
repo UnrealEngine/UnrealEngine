@@ -111,6 +111,22 @@ TEST_F(TestSpliceData, setBaseArchetype) {
     assertRawGenes(rawGenes, rawGenesArch.get());
 }
 
+TEST_F(TestSpliceData, setBaseArchetypeRejectsInvalidReader) {
+    // setBaseArchetype must reject an internally inconsistent reader rather than process it (see
+    // SpliceData::Impl::setBaseArchetype). MockedArchetypeReader declares getVertexPositionCount() == 21 but returns
+    // empty vertex-position arrays.
+    MockedArchetypeReader invalidBaseArchetype;
+
+    SpliceDataInterface spliceData{&memRes};
+    spliceData.setBaseArchetype(&invalidBaseArchetype);
+
+    ASSERT_EQ(Status::get(), SpliceData::InvalidBaseArchetype);
+    // The rejected reader is never set, so the base archetype stays empty.
+    auto rawGenes = spliceData.getBaseArchetype();
+    ASSERT_EQ(rawGenes.getJointCount(), 0u);
+    ASSERT_EQ(rawGenes.getMeshCount(), 0u);
+}
+
 TEST_F(TestSpliceData, getJointBehaviorTargetOffsets0) {
     SpliceDataInterface spliceData{&memRes};
     spliceData.setBaseArchetype(arch.get());

@@ -13,8 +13,16 @@
 #include "riglogic/riglogic/RigMetadata.h"
 #include "riglogic/utils/Extd.h"
 
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
 
 namespace rl4 {
 
@@ -69,14 +77,16 @@ AnimatedMaps::Pointer AnimatedMapsFactory::create(const Configuration& config,
     // DNAs may contain these parameters in reverse order
     // i.e. the `from` value is actually larger than the `to` value
     assert(fromValues.size() == toValues.size());
-    for (std::size_t i = 0ul; i < fromValues.size(); ++i) {
+    const std::size_t conditionalCount = std::min(fromValues.size(), toValues.size());
+    for (std::size_t i = 0ul; i < conditionalCount; ++i) {
         if (fromValues[i] > toValues[i]) {
             std::swap(fromValues[i], toValues[i]);
         }
     }
 
     for (std::uint16_t lod = {}; lod < static_cast<std::uint16_t>(lods.size()); ++lod) {
-        ConstArrayView<std::uint16_t> inputIndicesForLOD(inputIndices.data(), lods[lod]);
+        const std::size_t inputCountForLOD = std::min(static_cast<std::size_t>(lods[lod]), inputIndices.size());
+        ConstArrayView<std::uint16_t> inputIndicesForLOD(inputIndices.data(), inputCountForLOD);
         controls->registerControls(lod, inputIndicesForLOD);
     }
 

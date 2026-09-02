@@ -8,9 +8,9 @@
 
 namespace raf {
 
-class RAFAPI RegionAffiliationJSONStreamReader : public RegionAffiliationStreamReader {
+class RAFAPI_TYPE RegionAffiliationJSONStreamReader : public RegionAffiliationStreamReader {
 protected:
-    virtual ~RegionAffiliationJSONStreamReader();
+    RAFAPI_MEMBER virtual ~RegionAffiliationJSONStreamReader();
 
 public:
     /**
@@ -25,14 +25,14 @@ public:
             User is responsible for releasing the returned pointer by calling destroy.
         @see destroy
     */
-    static RegionAffiliationJSONStreamReader* create(BoundedIOStream* stream, MemoryResource* memRes = nullptr);
+    RAFAPI_MEMBER static RegionAffiliationJSONStreamReader* create(BoundedIOStream* stream, MemoryResource* memRes = nullptr);
     /**
         @brief Method for freeing a RegionAffiliationJSONStreamReader instance.
         @param instance
             Instance of RegionAffiliationJSONStreamReader to be freed.
         @see create
     */
-    static void destroy(RegionAffiliationJSONStreamReader* instance);
+    RAFAPI_MEMBER static void destroy(RegionAffiliationJSONStreamReader* instance);
 };
 
 }  // namespace raf

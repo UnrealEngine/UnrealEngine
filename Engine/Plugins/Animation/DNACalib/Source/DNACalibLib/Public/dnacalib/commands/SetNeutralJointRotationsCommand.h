@@ -15,29 +15,29 @@ class DNACalibDNAReader;
 /**
     @brief SetNeutralJointRotationsCommand is used to set new rotation values to neutral joints.
 */
-class SetNeutralJointRotationsCommand : public Command {
+class DNACAPI_TYPE SetNeutralJointRotationsCommand : public Command {
 public:
-    DNACAPI explicit SetNeutralJointRotationsCommand(MemoryResource* memRes = nullptr);
-    DNACAPI SetNeutralJointRotationsCommand(ConstArrayView<Vector3> rotations, MemoryResource* memRes = nullptr);
-    DNACAPI SetNeutralJointRotationsCommand(ConstArrayView<float> xs,
-                                            ConstArrayView<float> ys,
-                                            ConstArrayView<float> zs,
-                                            MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit SetNeutralJointRotationsCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetNeutralJointRotationsCommand(ConstArrayView<Vector3> rotations, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER SetNeutralJointRotationsCommand(ConstArrayView<float> xs,
+                                                   ConstArrayView<float> ys,
+                                                   ConstArrayView<float> zs,
+                                                   MemoryResource* memRes = nullptr);
 
-    DNACAPI ~SetNeutralJointRotationsCommand();
+    DNACAPI_MEMBER ~SetNeutralJointRotationsCommand();
 
     SetNeutralJointRotationsCommand(const SetNeutralJointRotationsCommand&) = delete;
     SetNeutralJointRotationsCommand& operator=(const SetNeutralJointRotationsCommand&) = delete;
 
-    DNACAPI SetNeutralJointRotationsCommand(SetNeutralJointRotationsCommand&&);
-    DNACAPI SetNeutralJointRotationsCommand& operator=(SetNeutralJointRotationsCommand&&);
+    DNACAPI_MEMBER SetNeutralJointRotationsCommand(SetNeutralJointRotationsCommand&&);
+    DNACAPI_MEMBER SetNeutralJointRotationsCommand& operator=(SetNeutralJointRotationsCommand&&);
 
     /**
         @brief Method for setting the neutral joint rotations.
         @param rotations
             Rotation values for each joint.
     */
-    DNACAPI void setRotations(ConstArrayView<Vector3> rotations);
+    DNACAPI_MEMBER void setRotations(ConstArrayView<Vector3> rotations);
 
     /**
         @brief Method for setting the neutral joint rotations.
@@ -48,8 +48,8 @@ public:
         @param zs
             The Z rotation value for each joint.
     */
-    DNACAPI void setRotations(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setRotations(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

@@ -37,7 +37,12 @@ public:
     TOutputIndicesOuputIter merge(TOutputIndicesOuputIter outputIndicesIter, ULODReverseOutputIter lodsOnePastLast) {
         Vector<ConstArrayView<std::uint16_t>> outputIndicesForLODVec{outputIndices.size(), {}, memRes};
         ArrayView<ConstArrayView<std::uint16_t>> outputIndicesForLOD{outputIndicesForLODVec};
-        auto maxOutputIndex = static_cast<std::uint16_t>((*std::max_element(jointIndices.begin(), jointIndices.end()) + 1u) * 9u);
+        // jointIndices can be empty for a degenerate joint group; std::max_element would dereference end() (UB), so
+        // treat an empty group as a zero-width output-index space.
+        const auto maxOutputIndex =
+            jointIndices.size() == 0u
+                ? static_cast<std::uint16_t>(0u)
+                : static_cast<std::uint16_t>((*std::max_element(jointIndices.begin(), jointIndices.end()) + 1u) * 9u);
 
         auto onePastLastAdded = outputIndicesIter;
         for (std::size_t lodIdxPlusOne = lods[0].size(); lodIdxPlusOne > 0; --lodIdxPlusOne) {

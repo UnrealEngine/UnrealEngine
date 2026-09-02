@@ -7,11 +7,11 @@
 
 namespace gs4 {
 
-struct GSAPI VersionInfo {
-    static int getMajorVersion();
-    static int getMinorVersion();
-    static int getPatchVersion();
-    static StringView getVersionString();
+struct GSAPI_TYPE VersionInfo {
+    GSAPI_MEMBER static int getMajorVersion();
+    GSAPI_MEMBER static int getMinorVersion();
+    GSAPI_MEMBER static int getPatchVersion();
+    GSAPI_MEMBER static StringView getVersionString();
 };
 
 }  // namespace gs4

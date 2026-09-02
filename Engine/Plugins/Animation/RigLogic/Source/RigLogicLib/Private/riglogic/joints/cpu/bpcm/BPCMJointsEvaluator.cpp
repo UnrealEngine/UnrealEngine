@@ -49,7 +49,7 @@ void Evaluator::calculate(ControlsInputInstance* inputs,
     }
 }
 
-void Evaluator::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
+void Evaluator::load(BoundedInputArchive& archive) {
     archive(storage);
     const Configuration* config = static_cast<Configuration*>(archive.getUserData());
     RuntimeTemplateInstantiator instantiator{config};

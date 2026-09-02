@@ -43,6 +43,10 @@ bool PoolSpliceParamsImpl::compatible(const RegionAffiliationReader* regionAffil
                                       MemoryResource* memRes) {
 
     status.reset();
+    if (regionAffiliationReader == nullptr) {
+        status.set(PoolSpliceParams::GenePoolIncompatible, "RegionAffiliation reader is nullptr");
+        return false;
+    }
     auto genePool = PImplExtractor<GenePool>::get(genePool_);
     if (genePool == nullptr) {
         status.set(PoolSpliceParams::GenePoolIncompatible, "GenePool is std::moved and thus nullptr");

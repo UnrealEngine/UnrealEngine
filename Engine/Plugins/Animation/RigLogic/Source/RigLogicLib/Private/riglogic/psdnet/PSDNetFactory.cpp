@@ -16,6 +16,7 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
+#include <algorithm>
 #include <cstdint>
 #include <utility>
 #ifdef _MSC_VER
@@ -76,10 +77,15 @@ PSDNet::Pointer PSDNetFactory::create(const Configuration& config,
         maxPSD = minPSD + psdControlCount - 1ul;
     }
 
+    const std::size_t entryCount = std::min(psdRows.size(), std::min(psdCols.size(), psdWeights.size()));
+
     psds.resize(psdControlCount);
     inputIndicesPerPSD.reserve(psdCols.size());
-    for (std::size_t start = {}; start < psdRows.size(); ++start) {
+    for (std::size_t start = {}; start < entryCount; ++start) {
         const auto psdOutputIndex = psdRows[start];
+        if ((psdOutputIndex < minPSD) || (psdOutputIndex > maxPSD)) {
+            continue;
+        }
         PSD& psd = psds[static_cast<std::size_t>(psdOutputIndex) - rawControlCount];
         if (psd.size != 0ul) {
             continue;
@@ -87,7 +93,7 @@ PSDNet::Pointer PSDNetFactory::create(const Configuration& config,
 
         psd.weight = 1.0f;
         psd.offset = inputIndicesPerPSD.size();
-        for (std::size_t i = start; i < psdRows.size(); ++i) {
+        for (std::size_t i = start; i < entryCount; ++i) {
             if (psdRows[i] == psdOutputIndex) {
                 const auto psdInputIndex = psdCols[i];
                 inputIndicesPerPSD.push_back(psdInputIndex);

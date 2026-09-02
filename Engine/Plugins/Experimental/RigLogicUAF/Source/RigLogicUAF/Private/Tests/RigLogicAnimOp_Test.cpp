@@ -247,7 +247,10 @@ namespace UE::UAF::Tests
 	static void PushIdentityPose(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		FPoseValueBundleStack Bundle(Evaluator.GetActiveNamedSet());
-		Bundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+		// RigLogic joints carry per-axis (non-uniform) scale, so request the VQV bone format.
+		// The default (VQSd) stores a single uniform scalar and would truncate scale to its X
+		// component (firing the IsUniform ensure in BoundValueMap_BoneTransform.cpp).
+		Bundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local), EBoneTransformType::VQVd);
 		(void)Bundle.GetBoundValueMaps().FindOrAdd<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		(void)Bundle.GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>());
 		if (TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Bundle.FindBoneTransforms())

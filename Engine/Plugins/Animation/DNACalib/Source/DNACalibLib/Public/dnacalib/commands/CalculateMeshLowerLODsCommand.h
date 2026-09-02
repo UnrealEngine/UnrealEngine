@@ -16,28 +16,28 @@ class DNACalibDNAReader;
         The calculation is done based on vertex positions of the specified mesh and vertex texture coordinates of its lower LOD
    meshes.
 */
-class CalculateMeshLowerLODsCommand : public Command {
+class DNACAPI_TYPE CalculateMeshLowerLODsCommand : public Command {
 public:
-    DNACAPI explicit CalculateMeshLowerLODsCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit CalculateMeshLowerLODsCommand(MemoryResource* memRes = nullptr);
 
-    DNACAPI explicit CalculateMeshLowerLODsCommand(std::uint16_t meshIndex, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit CalculateMeshLowerLODsCommand(std::uint16_t meshIndex, MemoryResource* memRes = nullptr);
 
-    DNACAPI ~CalculateMeshLowerLODsCommand();
+    DNACAPI_MEMBER ~CalculateMeshLowerLODsCommand();
 
     CalculateMeshLowerLODsCommand(const CalculateMeshLowerLODsCommand&) = delete;
     CalculateMeshLowerLODsCommand& operator=(const CalculateMeshLowerLODsCommand&) = delete;
 
-    DNACAPI CalculateMeshLowerLODsCommand(CalculateMeshLowerLODsCommand&&);
-    DNACAPI CalculateMeshLowerLODsCommand& operator=(CalculateMeshLowerLODsCommand&&);
+    DNACAPI_MEMBER CalculateMeshLowerLODsCommand(CalculateMeshLowerLODsCommand&&);
+    DNACAPI_MEMBER CalculateMeshLowerLODsCommand& operator=(CalculateMeshLowerLODsCommand&&);
 
     /**
         @brief Method for setting the index of the mesh to calculate lower LOD meshes from.
         @param meshIndex
             The index of the mesh.
     */
-    DNACAPI void setMeshIndex(std::uint16_t meshIndex);
+    DNACAPI_MEMBER void setMeshIndex(std::uint16_t meshIndex);
 
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

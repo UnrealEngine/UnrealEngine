@@ -15,19 +15,19 @@ class DNACalibDNAReader;
 /**
     @brief RenameMeshCommand is used to rename a mesh.
 */
-class RenameMeshCommand : public Command {
+class DNACAPI_TYPE RenameMeshCommand : public Command {
 public:
-    DNACAPI explicit RenameMeshCommand(MemoryResource* memRes = nullptr);
-    DNACAPI RenameMeshCommand(std::uint16_t meshIndex, const char* newName, MemoryResource* memRes = nullptr);
-    DNACAPI RenameMeshCommand(const char* oldName, const char* newName, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit RenameMeshCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RenameMeshCommand(std::uint16_t meshIndex, const char* newName, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RenameMeshCommand(const char* oldName, const char* newName, MemoryResource* memRes = nullptr);
 
-    DNACAPI ~RenameMeshCommand();
+    DNACAPI_MEMBER ~RenameMeshCommand();
 
     RenameMeshCommand(const RenameMeshCommand&) = delete;
     RenameMeshCommand& operator=(const RenameMeshCommand&) = delete;
 
-    DNACAPI RenameMeshCommand(RenameMeshCommand&&);
-    DNACAPI RenameMeshCommand& operator=(RenameMeshCommand&&);
+    DNACAPI_MEMBER RenameMeshCommand(RenameMeshCommand&&);
+    DNACAPI_MEMBER RenameMeshCommand& operator=(RenameMeshCommand&&);
 
     /**
         @brief Method for setting a new name for mesh with given index.
@@ -36,7 +36,7 @@ public:
         @param newName
             The new name for the mesh.
     */
-    DNACAPI void setName(std::uint16_t meshIndex, const char* newName);
+    DNACAPI_MEMBER void setName(std::uint16_t meshIndex, const char* newName);
 
     /**
         @brief Method for setting a new name for mesh with given name.
@@ -47,8 +47,8 @@ public:
         @param newName
             The new name for the mesh.
     */
-    DNACAPI void setName(const char* oldName, const char* newName);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setName(const char* oldName, const char* newName);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

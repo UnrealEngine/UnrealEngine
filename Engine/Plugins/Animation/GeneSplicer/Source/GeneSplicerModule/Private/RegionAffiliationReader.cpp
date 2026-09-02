@@ -65,16 +65,31 @@ FRegionAffiliationReader::FRegionAffiliationReader(const FString& FilePath) :
 
 uint16 FRegionAffiliationReader::GetRegionNum() const
 {
+	// The backing reader is null when the source .raf failed to parse (createRegionAffiliationReader
+	// returns nullptr on any reader error). Region-index/array bounds are validated by the raf reader.
+	if (!RegionAffiliationPtr)
+	{
+		return 0;
+	}
 	return RegionAffiliationPtr->getRegionCount();
 }
 
 FString FRegionAffiliationReader::getRegionName(uint16 regionIndex) const
 {
+	if (!RegionAffiliationPtr)
+	{
+		return FString();
+	}
 	return FString(ANSI_TO_TCHAR(RegionAffiliationPtr->getRegionName(regionIndex).data()));
 }
 
 void FRegionAffiliationReader::GetVertexRegionAffiliation(uint16 MeshId, int32 VertexId, TArray<float>& OutRegionAffiliations)
 {
+	if (!RegionAffiliationPtr)
+	{
+		OutRegionAffiliations.Reset();
+		return;
+	}
 	raf::ConstArrayView<float> RegionAffiliationsSparse = RegionAffiliationPtr->getVertexRegionAffiliation(MeshId, VertexId);
 	raf::ConstArrayView<uint16> RegionIndices = RegionAffiliationPtr->getVertexRegionIndices(MeshId, VertexId);
 	TArray<float> RegionAffiliations;

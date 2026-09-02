@@ -137,7 +137,7 @@ public:
         calculate(solverIndex, rawControls, inputBuffer, intermediateWeightsBuffer, outputWeightsBuffer);
     }
 
-    void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override {
+    void load(BoundedInputArchive& archive) override {
         archive(lods);
         std::size_t solverCount;
         archive(solverCount);

@@ -61,6 +61,41 @@ struct RegionAffiliation {
         regionNames{memRes} {
     }
 
+    // Validates the semantic invariants that deserialization does not enforce: every vertex/joint entry must
+    // pair one region index with one affiliation value, and every region index must reference an existing
+    // region. A crafted file can violate these, so consumers that zip the two arrays or index by region must
+    // not be handed data that fails this check.
+    bool isValid() const {
+        const std::size_t regionCount = regionNames.size();
+
+        auto entryValid = [regionCount](const RawRegionAffiliation& entry) {
+            if (entry.regionIndices.size() != entry.values.size()) {
+                return false;
+            }
+            for (std::size_t i = 0u; i < entry.regionIndices.size(); ++i) {
+                if (entry.regionIndices[i] >= regionCount) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        for (std::size_t meshIdx = 0u; meshIdx < vertexRegions.size(); ++meshIdx) {
+            const auto& mesh = vertexRegions[meshIdx];
+            for (std::size_t vtxIdx = 0u; vtxIdx < mesh.size(); ++vtxIdx) {
+                if (!entryValid(mesh[vtxIdx])) {
+                    return false;
+                }
+            }
+        }
+        for (std::size_t jntIdx = 0u; jntIdx < jointRegions.size(); ++jntIdx) {
+            if (!entryValid(jointRegions[jntIdx])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     template<class Archive>
     void load(Archive& archive) {
         archive(signature, version);

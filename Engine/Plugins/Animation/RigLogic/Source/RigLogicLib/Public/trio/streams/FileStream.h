@@ -10,7 +10,7 @@ namespace trio {
 /**
     @brief Standard file stream.
 */
-class FileStream : public BoundedIOStream {
+class TRIOAPI_TYPE FileStream : public BoundedIOStream {
 public:
     /**
         @brief Factory method for creation of a FileStream instance.
@@ -22,23 +22,32 @@ public:
             Control whether the file is opened in binary or textual mode.
         @param memRes
             The memory resource to be used for the allocation of the FileStream instance.
+        @return
+            Pointer to the newly created FileStream instance, never nullptr.
         @note
             If a custom memory resource is not given, a default allocation mechanism will be used.
+        @note
+            Creation only queries the size of the given path; opening is done by open. A missing or unreadable path is not an
+            error here (the size reads as zero), so open is the first call that can fail - through trio::Status.
         @warning
             User is responsible for releasing the returned pointer by calling destroy.
         @see destroy
+        @see open
     */
-    TRIOAPI static FileStream* create(const char* path, AccessMode accessMode, OpenMode openMode, MemoryResource* memRes = nullptr);
+    TRIOAPI_MEMBER static FileStream* create(const char* path,
+                                             AccessMode accessMode,
+                                             OpenMode openMode,
+                                             MemoryResource* memRes = nullptr);
     /**
         @brief Method for freeing a FileStream instance.
         @param instance
             Instance of FileStream to be freed.
         @see create
     */
-    TRIOAPI static void destroy(FileStream* instance);
+    TRIOAPI_MEMBER static void destroy(FileStream* instance);
 
     FileStream() = default;
-    TRIOAPI ~FileStream() override;
+    TRIOAPI_MEMBER ~FileStream() override;
 
     FileStream(const FileStream&) = delete;
     FileStream& operator=(const FileStream&) = delete;

@@ -15,19 +15,19 @@ class DNACalibDNAReader;
 /**
     @brief RemoveJointCommand is used to remove joints.
 */
-class RemoveJointCommand : public Command {
+class DNACAPI_TYPE RemoveJointCommand : public Command {
 public:
-    DNACAPI explicit RemoveJointCommand(MemoryResource* memRes = nullptr);
-    DNACAPI RemoveJointCommand(std::uint16_t jointIndex, MemoryResource* memRes = nullptr);
-    DNACAPI RemoveJointCommand(ConstArrayView<std::uint16_t> jointIndices, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit RemoveJointCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RemoveJointCommand(std::uint16_t jointIndex, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RemoveJointCommand(ConstArrayView<std::uint16_t> jointIndices, MemoryResource* memRes = nullptr);
 
-    DNACAPI ~RemoveJointCommand();
+    DNACAPI_MEMBER ~RemoveJointCommand();
 
     RemoveJointCommand(const RemoveJointCommand&) = delete;
     RemoveJointCommand& operator=(const RemoveJointCommand&) = delete;
 
-    DNACAPI RemoveJointCommand(RemoveJointCommand&&);
-    DNACAPI RemoveJointCommand& operator=(RemoveJointCommand&&);
+    DNACAPI_MEMBER RemoveJointCommand(RemoveJointCommand&&);
+    DNACAPI_MEMBER RemoveJointCommand& operator=(RemoveJointCommand&&);
 
     /**
         @brief Method for setting the index of the joint to remove.
@@ -36,7 +36,7 @@ public:
         @note Call to either setter overwrites previous setter calls. When running the command, the last set joint(s) will be
        removed.
     */
-    DNACAPI void setJointIndex(std::uint16_t jointIndex);
+    DNACAPI_MEMBER void setJointIndex(std::uint16_t jointIndex);
     /**
         @brief Method for setting the indices of joints to remove.
         @param jointIndices
@@ -44,8 +44,8 @@ public:
         @note Call to either setter overwrites previous setter calls. When running the command, the last set joint(s) will be
        removed.
     */
-    DNACAPI void setJointIndices(ConstArrayView<std::uint16_t> jointIndices);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setJointIndices(ConstArrayView<std::uint16_t> jointIndices);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

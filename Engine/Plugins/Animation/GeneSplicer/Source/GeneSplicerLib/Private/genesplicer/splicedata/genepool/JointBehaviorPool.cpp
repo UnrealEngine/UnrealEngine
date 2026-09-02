@@ -105,4 +105,48 @@ std::uint16_t JointBehaviorPool::getJointGroupCount() const {
     return static_cast<std::uint16_t>(inIndices.rowCount());
 }
 
+bool JointBehaviorPool::isValid(std::uint32_t jointCount) const {
+    // rowIndices and values of each VariableWidthMatrix deserialize as independent arrays, so confirm the row layout
+    // before indexing outIndices by joint group.
+    if (!outIndices.hasValidRowRange()) {
+        return false;
+    }
+    // Splicing maps each output index to jointValues[outIndex / 9] and offsets[outIndex / 9][outIndex % 9] in a
+    // jointCount x 9 structure, so outIndex / 9 must be within both the joint count and the deserialized jointValues.
+    const std::uint32_t valuesCount = static_cast<std::uint32_t>(jointValues.size());
+    const std::uint32_t jointBound = (valuesCount < jointCount) ? valuesCount : jointCount;
+    const std::uint32_t outputIndexBound = jointBound * 9u;
+    for (std::size_t grpIdx = 0u; grpIdx < outIndices.rowCount(); grpIdx++) {
+        for (const auto outIndex : outIndices[grpIdx]) {
+            if (outIndex >= outputIndexBound) {
+                return false;
+            }
+        }
+    }
+    // When any joint group is present the splicer walks every joint's SingleJointBehavior, indexing its 9-wide
+    // (translation + rotation + scale) output structures by each stored output offset. So jointValues must cover the
+    // full joint count and every output offset must stay within both 9 and the deserialized value blocks; the
+    // translation count also splits that offset list and must not run past it. inIndices.rowCount() mirrors the group
+    // count the splicer gates on (getJointGroupCount()); a masked-out pool leaves it empty and skips all of this.
+    if (inIndices.rowCount() > 0u) {
+        if (jointValues.size() < jointCount) {
+            return false;
+        }
+        constexpr std::uint8_t outputOffsetCount = 9u;
+        for (const auto& jointValue : jointValues) {
+            const auto outputOffsets = jointValue.getOutputOffsets();
+            const std::size_t valueBlockCount = jointValue.getValues().size();
+            if (jointValue.getTranslationCount() > outputOffsets.size()) {
+                return false;
+            }
+            for (const auto outputOffset : outputOffsets) {
+                if ((outputOffset >= outputOffsetCount) || (outputOffset >= valueBlockCount)) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 }  // namespace gs4

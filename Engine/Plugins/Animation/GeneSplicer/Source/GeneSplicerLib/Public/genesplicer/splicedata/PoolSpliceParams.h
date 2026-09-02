@@ -12,13 +12,13 @@ namespace gs4 {
 /**
     @brief Encapsulates the input data that GeneSplicer uses during splicing.
 */
-class GSAPI PoolSpliceParams {
+class GSAPI_TYPE PoolSpliceParams {
 public:
-    static const StatusCode GenePoolIncompatible;
-    static const StatusCode WeightsInvalid;
+    GSAPI_MEMBER static const StatusCode GenePoolIncompatible;
+    GSAPI_MEMBER static const StatusCode WeightsInvalid;
 
 public:
-    virtual ~PoolSpliceParams();
+    GSAPI_MEMBER virtual ~PoolSpliceParams();
     /**
         @brief Specify which subset of DNAs will participate in splicing.
         @note

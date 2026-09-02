@@ -12,9 +12,9 @@ namespace raf {
 /**
     @brief Read-only accessors for vertex and joint region affiliation.
 */
-class RAFAPI VertexRegionAffiliationReader {
+class RAFAPI_TYPE VertexRegionAffiliationReader {
 protected:
-    virtual ~VertexRegionAffiliationReader();
+    RAFAPI_MEMBER virtual ~VertexRegionAffiliationReader();
 
 public:
     virtual std::uint16_t getMeshCount() const = 0;

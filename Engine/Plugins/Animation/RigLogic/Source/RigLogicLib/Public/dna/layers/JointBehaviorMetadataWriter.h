@@ -14,9 +14,9 @@ namespace dna {
         Implementors should inherit from Writer itself and not this class.
     @see Writer
 */
-class JointBehaviorMetadataWriter : public virtual DefinitionWriter {
+class DNAAPI_TYPE JointBehaviorMetadataWriter : public virtual DefinitionWriter {
 protected:
-    DNAAPI virtual ~JointBehaviorMetadataWriter();
+    DNAAPI_MEMBER virtual ~JointBehaviorMetadataWriter();
 
 public:
     /**

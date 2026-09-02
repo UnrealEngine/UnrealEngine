@@ -14,6 +14,15 @@
 #include "riglogic/system/simd/Detect.h"
 #include "riglogic/utils/Extd.h"
 
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <algorithm>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
+
 namespace rl4 {
 
 namespace ml {
@@ -250,7 +259,8 @@ void MLJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
         uniqueRotationBaseIndices[lod].reserve(mlJointsInputIndices.size());
         uniqueScaleBaseIndices[lod].reserve(mlJointsInputIndices.size());
 
-        for (std::size_t mi = {}; mi < mlJointsOutputIndices.size(); ++mi) {
+        const std::size_t mlJointsCount = std::min(mlJointsInputIndices.size(), mlJointsOutputIndices.size());
+        for (std::size_t mi = {}; mi < mlJointsCount; ++mi) {
             const auto outputControlIndex = mlJointsInputIndices[mi];
             const auto jointAttrIndex = mlJointsOutputIndices[mi];
             if (isJointInLOD(jointAttrIndex, inputJointAttrCount, jointIndices)) {

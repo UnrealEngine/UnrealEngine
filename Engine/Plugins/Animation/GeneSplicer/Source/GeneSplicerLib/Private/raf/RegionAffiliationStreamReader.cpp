@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "raf/RegionAffiliationStreamReader.h"
+#include "raf/RegionAffiliationStreamReaderStatus.h"
 
 namespace raf {
 
@@ -15,5 +16,16 @@ const sc::StatusCode RegionAffiliationStreamReader::SignatureMismatchError{
     "RegionAffiliation signature mismatched, expected %.3s, got %.3s"};
 const sc::StatusCode RegionAffiliationStreamReader::VersionMismatchError{1009,
                                                                          "RegionAffiliation version mismatched, got %hu.%hu"};
+const sc::StatusCode RegionAffiliationStreamReader::InvalidDataError{
+    1010,
+    "RegionAffiliation data is invalid: mismatched region-index/value counts or region index out of range"};
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wglobal-constructors"
+sc::StatusProvider RegionAffiliationStreamReaderStatus::status{RegionAffiliationStreamReader::IOError,
+                                                               RegionAffiliationStreamReader::SignatureMismatchError,
+                                                               RegionAffiliationStreamReader::VersionMismatchError,
+                                                               RegionAffiliationStreamReader::InvalidDataError};
+#pragma clang diagnostic pop
 
 }  // namespace raf

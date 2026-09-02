@@ -15,19 +15,19 @@ class DNACalibDNAReader;
 /**
     @brief RenameBlendShapeCommand is used to rename a blend shape channel.
 */
-class RenameBlendShapeCommand : public Command {
+class DNACAPI_TYPE RenameBlendShapeCommand : public Command {
 public:
-    DNACAPI explicit RenameBlendShapeCommand(MemoryResource* memRes = nullptr);
-    DNACAPI RenameBlendShapeCommand(std::uint16_t blendShapeIndex, const char* newName, MemoryResource* memRes = nullptr);
-    DNACAPI RenameBlendShapeCommand(const char* oldName, const char* newName, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit RenameBlendShapeCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RenameBlendShapeCommand(std::uint16_t blendShapeIndex, const char* newName, MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER RenameBlendShapeCommand(const char* oldName, const char* newName, MemoryResource* memRes = nullptr);
 
-    DNACAPI ~RenameBlendShapeCommand();
+    DNACAPI_MEMBER ~RenameBlendShapeCommand();
 
     RenameBlendShapeCommand(const RenameBlendShapeCommand&) = delete;
     RenameBlendShapeCommand& operator=(const RenameBlendShapeCommand&) = delete;
 
-    DNACAPI RenameBlendShapeCommand(RenameBlendShapeCommand&&);
-    DNACAPI RenameBlendShapeCommand& operator=(RenameBlendShapeCommand&&);
+    DNACAPI_MEMBER RenameBlendShapeCommand(RenameBlendShapeCommand&&);
+    DNACAPI_MEMBER RenameBlendShapeCommand& operator=(RenameBlendShapeCommand&&);
 
     /**
         @brief Method for setting a new name for blend shape channel with given index.
@@ -36,7 +36,7 @@ public:
         @param newName
             The new name for the blend shape channel.
     */
-    DNACAPI void setName(std::uint16_t blendShapeIndex, const char* newName);
+    DNACAPI_MEMBER void setName(std::uint16_t blendShapeIndex, const char* newName);
 
     /**
         @brief Method for setting a new name for blend shape channel with given name.
@@ -47,8 +47,8 @@ public:
         @param newName
             The new name for the blend shape channel.
     */
-    DNACAPI void setName(const char* oldName, const char* newName);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setName(const char* oldName, const char* newName);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

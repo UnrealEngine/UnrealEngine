@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "genesplicer/splicedata/genepool/GenePoolInterface.h"
+#include "genesplicer/splicedata/DNADataValidation.h"
 #include "genesplicer/splicedata/genepool/GenePoolImpl.h"
 #include "genesplicer/splicedata/genepool/NullGenePoolImpl.h"
 #include "genesplicer/splicedata/genepool/stream/FilteredInputArchive.h"
@@ -36,14 +37,27 @@ FORCE_INLINE bool compatible(const Reader* lhs, const Reader* rhs) {
     return true;
 }
 
+bool dnaDataValid(const Reader* deltaArchetype, ConstArrayView<const Reader*> dnas) {
+    if (!dnaReaderDataValid(deltaArchetype)) {
+        return false;
+    }
+    for (std::size_t dnaIdx = 0u; dnaIdx < dnas.size(); dnaIdx++) {
+        if (!dnaReaderDataValid(dnas[dnaIdx])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 const StatusCode GenePool::DNAMismatch{1001, "DNA with index %zu is incompatible with delta archetype.\n"};
 const StatusCode GenePool::DNAsEmpty{1002, "DNA list is empty.\n"};
+const StatusCode GenePool::InvalidGenePool{1003, "GenePool contains invalid or out-of-range data.\n"};
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-sc::StatusProvider GenePoolInterface::status{GenePool::DNAMismatch, GenePool::DNAsEmpty};
+sc::StatusProvider GenePoolInterface::status{GenePool::DNAMismatch, GenePool::DNAsEmpty, GenePool::InvalidGenePool};
 #pragma clang diagnostic pop
 
 GenePool::~GenePool() = default;
@@ -61,9 +75,7 @@ GenePool::GenePool(const Reader* deltaArchetype,
 }
 
 GenePool::GenePool(BoundedIOStream* stream, GenePoolMask mask, MemoryResource* memRes) :
-    pImpl{makeScoped<GenePoolInterface>(memRes)} {
-    FilteredInputArchive archive{stream, mask, memRes};
-    archive >> *static_cast<GenePoolImpl*>(pImpl.get());
+    pImpl{makeScoped<GenePoolInterface>(stream, mask, memRes)} {
 }
 
 void GenePool::dump(BoundedIOStream* stream, GenePoolMask mask) {
@@ -148,8 +160,28 @@ GenePoolInterface* GenePoolInterface::create(const Reader* deltaArchetype,
             return alloc.newObject(memRes);
         }
     }
+    if (!dnaDataValid(deltaArchetype, ConstArrayView<const Reader*>{dnas, dnaCount})) {
+        status.set(GenePool::InvalidGenePool);
+        PolyAllocator<NullGenePoolImpl> alloc{memRes};
+        return alloc.newObject(memRes);
+    }
     PolyAllocator<GenePoolImpl> alloc{memRes};
     return alloc.newObject(deltaArchetype, ConstArrayView<const Reader*>{dnas, dnaCount}, genePoolMask, memRes);
+}
+
+GenePoolInterface* GenePoolInterface::create(BoundedIOStream* stream, GenePoolMask genePoolMask, MemoryResource* memRes) {
+    status.reset();
+    PolyAllocator<GenePoolImpl> alloc{memRes};
+    GenePoolImpl* genePoolImpl = alloc.newObject(memRes);
+    FilteredInputArchive archive{stream, genePoolMask, memRes};
+    archive >> *genePoolImpl;
+    if (!genePoolImpl->isValid()) {
+        status.set(GenePool::InvalidGenePool);
+        alloc.deleteObject(genePoolImpl);
+        PolyAllocator<NullGenePoolImpl> nullAlloc{memRes};
+        return nullAlloc.newObject(memRes);
+    }
+    return genePoolImpl;
 }
 
 GenePoolInterface* GenePoolInterface::create(MemoryResource* memRes) {

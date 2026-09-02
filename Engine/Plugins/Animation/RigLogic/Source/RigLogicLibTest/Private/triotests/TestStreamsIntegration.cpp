@@ -82,7 +82,6 @@ TYPED_TEST(StreamTest, ReopenStreamContinueWork) {
     ASSERT_ELEMENTS_EQ(buffer, expected, 7ul);
 }
 
-// *INDENT-OFF*
 #ifdef TRIO_BUILD_LFS_TESTS
 TYPED_TEST(StreamTest, LFSIntegrationTest) {
     pma::Vector<char> smallBuffer(711ul, 'x');
@@ -227,4 +226,3 @@ TYPED_TEST(StreamTest, LFSIntegrationTest) {
     ASSERT_STATUS_OK();
 }
 #endif  // TRIO_BUILD_LFS_TESTS
-// *INDENT-ON*

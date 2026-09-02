@@ -348,7 +348,7 @@ RBFSolver::RBFSolver(const RBFSolverRecipe& recipe, MemoryResource* memRes) :
     }
 }
 
-void RBFSolver::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
+void RBFSolver::load(BoundedInputArchive& archive) {
     archive(targets);
     archive(targetScale);
     archive(radius);

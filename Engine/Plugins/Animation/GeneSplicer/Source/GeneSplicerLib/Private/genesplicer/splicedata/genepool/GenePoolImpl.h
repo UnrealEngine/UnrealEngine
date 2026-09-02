@@ -152,6 +152,8 @@ public:
 
     MemoryResource* getMemoryResource() const override;
 
+    bool isValid() const;
+
     template<class Archive>
     void save(Archive& archive) {
         SectionLookupTable sections;

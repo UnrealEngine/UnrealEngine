@@ -7,6 +7,7 @@
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/splicedata/PoolSpliceParams.h"
 #include "genesplicer/splicedata/PoolSpliceParamsImpl.h"
+#include "genesplicer/splicedata/SpliceDataStatus.h"
 #include "genesplicer/splicedata/rawgenes/RawGenes.h"
 #include "genesplicer/types/Aliases.h"
 #include "genesplicer/types/PImplExtractor.h"
@@ -26,7 +27,7 @@
 namespace gs4 {
 
 using SpliceDataInterface = PImplExtractor<SpliceData>::impl_type;
-class SpliceData::Impl {
+class SpliceData::Impl : private SpliceDataStatus {
 public:
     using pool_name_type = String<char>;
 

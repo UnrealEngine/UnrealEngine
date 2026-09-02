@@ -98,4 +98,22 @@ std::uint32_t NeutralMeshPool::getVertexCount(std::uint16_t meshIndex) const {
     return static_cast<std::uint32_t>(arch[meshIndex].size());
 }
 
+bool NeutralMeshPool::isValid() const {
+    if (dnas.size() != arch.size()) {
+        return false;
+    }
+    const constexpr auto blockSize = XYZTiledMatrix<16u>::value_type::size();
+    for (std::size_t meshIdx = 0u; meshIdx < arch.size(); meshIdx++) {
+        const std::size_t vertexCount = arch[meshIdx].xs.size();
+        if ((arch[meshIdx].ys.size() < vertexCount) || (arch[meshIdx].zs.size() < vertexCount)) {
+            return false;
+        }
+        const std::size_t requiredBlocks = (vertexCount + blockSize - 1u) / blockSize;
+        if (dnas[meshIdx].size() < requiredBlocks) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace gs4

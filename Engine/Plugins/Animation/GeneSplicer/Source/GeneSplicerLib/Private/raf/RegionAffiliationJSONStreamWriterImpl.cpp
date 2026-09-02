@@ -7,10 +7,6 @@
 
 namespace raf {
 
-// Note: RegionAffiliationJSONStreamWriterImpl::status hasn't been initialized deliberately, as it uses the same error codes that
-// were already registered in RegionAffiliationBinaryStreamWriterImpl, and since they are all registered in a single, global error
-// code registry, this would trigger an assert there.
-
 RegionAffiliationJSONStreamWriter::~RegionAffiliationJSONStreamWriter() = default;
 
 RegionAffiliationJSONStreamWriter* RegionAffiliationJSONStreamWriter::create(BoundedIOStream* stream,

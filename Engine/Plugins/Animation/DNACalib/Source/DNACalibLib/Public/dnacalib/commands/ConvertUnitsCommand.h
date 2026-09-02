@@ -13,24 +13,24 @@ class DNACalibDNAReader;
 /**
     @brief ConvertUnitsCommand is used to perform unit conversions over all relevant data in a DNA.
 */
-class ConvertUnitsCommand : public Command {
+class DNACAPI_TYPE ConvertUnitsCommand : public Command {
 public:
-    DNACAPI explicit ConvertUnitsCommand(MemoryResource* memRes = nullptr);
-    DNACAPI explicit ConvertUnitsCommand(TranslationUnit translationUnit,
-                                         RotationUnit rotationUnit,
-                                         MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit ConvertUnitsCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit ConvertUnitsCommand(TranslationUnit translationUnit,
+                                                RotationUnit rotationUnit,
+                                                MemoryResource* memRes = nullptr);
 
-    DNACAPI ~ConvertUnitsCommand();
+    DNACAPI_MEMBER ~ConvertUnitsCommand();
 
     ConvertUnitsCommand(const ConvertUnitsCommand&) = delete;
     ConvertUnitsCommand& operator=(const ConvertUnitsCommand&) = delete;
 
-    DNACAPI ConvertUnitsCommand(ConvertUnitsCommand&&);
-    DNACAPI ConvertUnitsCommand& operator=(ConvertUnitsCommand&&);
+    DNACAPI_MEMBER ConvertUnitsCommand(ConvertUnitsCommand&&);
+    DNACAPI_MEMBER ConvertUnitsCommand& operator=(ConvertUnitsCommand&&);
 
-    DNACAPI void setTranslationUnit(TranslationUnit translationUnit);
-    DNACAPI void setRotationUnit(RotationUnit rotationUnit);
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void setTranslationUnit(TranslationUnit translationUnit);
+    DNACAPI_MEMBER void setRotationUnit(RotationUnit rotationUnit);
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

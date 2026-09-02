@@ -17,19 +17,19 @@ class DNACalibDNAReader;
     @note This command clears blend shape target deltas and blend shape animation data. By doing so, it transforms the DNA to be
    "joints only".
 */
-class ClearBlendShapesCommand : public Command {
+class DNACAPI_TYPE ClearBlendShapesCommand : public Command {
 public:
-    DNACAPI explicit ClearBlendShapesCommand(MemoryResource* memRes = nullptr);
+    DNACAPI_MEMBER explicit ClearBlendShapesCommand(MemoryResource* memRes = nullptr);
 
-    DNACAPI ~ClearBlendShapesCommand();
+    DNACAPI_MEMBER ~ClearBlendShapesCommand();
 
     ClearBlendShapesCommand(const ClearBlendShapesCommand&) = delete;
     ClearBlendShapesCommand& operator=(const ClearBlendShapesCommand&) = delete;
 
-    DNACAPI ClearBlendShapesCommand(ClearBlendShapesCommand&&);
-    DNACAPI ClearBlendShapesCommand& operator=(ClearBlendShapesCommand&&);
+    DNACAPI_MEMBER ClearBlendShapesCommand(ClearBlendShapesCommand&&);
+    DNACAPI_MEMBER ClearBlendShapesCommand& operator=(ClearBlendShapesCommand&&);
 
-    DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI_MEMBER void run(DNACalibDNAReader* output) override;
 
 private:
     class Impl;

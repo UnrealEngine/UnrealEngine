@@ -134,6 +134,24 @@ public:
         return rowIndices[row + 1] - rowIndices[row];
     }
 
+    // Confirms rowIndices form a monotonic, zero-based partition that exactly covers the value buffer. rowIndices and
+    // values deserialize as independent arrays, so a crafted stream can desynchronize them; this must hold before
+    // rowCount()/columnCount()/operator[] can be trusted not to read out of bounds (used on the stream path).
+    bool hasValidRowRange() const {
+        if (rowIndices.size() == 0u) {
+            return false;
+        }
+        if (rowIndices[0] != static_cast<index_type>(0)) {
+            return false;
+        }
+        for (std::size_t i = 1u; i < rowIndices.size(); i++) {
+            if (rowIndices[i] < rowIndices[i - 1u]) {
+                return false;
+            }
+        }
+        return rowIndices[rowIndices.size() - 1u] == static_cast<index_type>(values.size());
+    }
+
     std::size_t size() const noexcept {
         return values.size();
     }

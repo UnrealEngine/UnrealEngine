@@ -15,9 +15,9 @@ class RegionAffiliationReader;
 /**
     @brief Write-only accessors for vertex and joint region affiliation.
 */
-class RAFAPI RegionAffiliationWriter : public JointRegionAffiliationWriter, public VertexRegionAffiliationWriter {
+class RAFAPI_TYPE RegionAffiliationWriter : public JointRegionAffiliationWriter, public VertexRegionAffiliationWriter {
 protected:
-    virtual ~RegionAffiliationWriter();
+    RAFAPI_MEMBER virtual ~RegionAffiliationWriter();
 
 public:
     virtual void clearRegionNames() = 0;

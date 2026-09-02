@@ -55,7 +55,7 @@ public:
     virtual RBFSolverType getSolverType() const = 0;
     virtual void solve(ArrayView<float> input, ArrayView<float> intermediateWeights, ArrayView<float> outputWeights) const = 0;
 
-    virtual void load(terse::BinaryInputArchive<BoundedIOStream>& archive);
+    virtual void load(BoundedInputArchive& archive);
     virtual void save(terse::BinaryOutputArchive<BoundedIOStream>& archive);
 
     ConstArrayView<AlignedVector<float>> getTargets() const;

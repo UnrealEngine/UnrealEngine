@@ -42,7 +42,7 @@ void QuaternionJointsEvaluator::calculate(ControlsInputInstance* inputs,
     }
 }
 
-void QuaternionJointsEvaluator::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
+void QuaternionJointsEvaluator::load(BoundedInputArchive& archive) {
     archive(jointGroups);
 }
 
