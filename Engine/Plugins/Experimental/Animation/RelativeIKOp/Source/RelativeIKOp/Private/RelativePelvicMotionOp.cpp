@@ -552,7 +552,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 		{
 			RelEdgeNodes.Add({static_cast<int8>(TrackingIdx), true});
 			RelEdgeNodes.Add({static_cast<int8>(PinNodeIdx), false});
-			RelEdges.Add({ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector});
+			RelEdges.Add({ERelativeBodyNodeConstraintType::Full, FVector3f::ZeroVector});
 		}
 	}
 }
@@ -779,6 +779,13 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 				// Also set pull weight over if we're looking at runtime data
 				NodeFrameData[NodeIdx].Weight = Weight; 
 			}
+			
+			// Use source transforms for props (not retargeted for now)
+			const bool bAttachBone = GraphData.Nodes[NodeIdx].bAttachBone;
+			if (bAttachBone)
+			{
+				NodeFrameData[NodeIdx].TargetOffsetTfm = GraphData.Nodes[NodeIdx].LocalOffsetTfm*NodeFrameData[NodeIdx].TargetOffsetTfm;
+			}
 		}
 		else
 		{
@@ -788,12 +795,6 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 			NodeFrameData[NodeIdx].TargetSkelIndex = GlobalIndicatorIndex;
 		}
 		
-		// Use source transforms for props (not retargeted for now)
-		const bool bAttachBone = GraphData.Nodes[NodeIdx].bAttachBone;
-		if (bAttachBone)
-		{
-			NodeFrameData[NodeIdx].TargetOffsetTfm = GraphData.Nodes[NodeIdx].LocalOffsetTfm;
-		}
 		NodeFrameData[NodeIdx].bAccumulateDelta = false;
 		NodeFrameData[NodeIdx].bIsDamped = false;
 	}
@@ -886,10 +887,10 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 	}
 	
 	// TODO: We can check this later (per-edge) if we want to support non-floor runtime edges
-	if (FMath::IsNearlyZero(NodeFrameData[GraphFloorNodeIndex].Weight))
+	/*if (FMath::IsNearlyZero(NodeFrameData[GraphFloorNodeIndex].Weight))
 	{
 		return;
-	}
+	}*/
 	
 	FQuat FloorOrient;
 	FVector FloorOffset;
@@ -1119,11 +1120,13 @@ void FIKRetargetRelativePelvicMotionOp::DebugDraw(
 	FScopeLock ScopeLock(&DebugDataMutex);
 	if (Settings.bDebugDrawInitAnchor)
 	{
+		const float ColorScale =  FMath::Clamp(static_cast<float>(Settings.InitialAnchorWeight), 0.0f, 1.0f);
+		
 		// Draw Source body pairs
-		IKRigDebugRendering::DrawWireCube(InPDI, FTransform(DebugDrawInfo.SourceAnchor)* InSourceTransform, FLinearColor::Yellow, 2.f, 2.f);
-		IKRigDebugRendering::DrawWireCube(InPDI, FTransform(DebugDrawInfo.TargetAnchor)* InComponentTransform, FLinearColor::Yellow, static_cast<float>(InComponentScale)*2.f, static_cast<float>(InComponentScale)*2.f);
-		IKRigDebugRendering::DrawWireCube(InPDI, FTransform(DebugDrawInfo.TargetPelvisBeforeInit)* InComponentTransform, FLinearColor::White, static_cast<float>(InComponentScale)*2.f, static_cast<float>(InComponentScale)*2.f);
-		DrawDashedLine(InPDI, DebugDrawInfo.TargetPelvisBeforeInit, DebugDrawInfo.TargetAnchor, FLinearColor::White, 2.f, SDPG_Foreground);
+		IKRigDebugRendering::DrawWireCube(InPDI, FTransform(DebugDrawInfo.SourceAnchor)* InSourceTransform, ColorScale*FLinearColor::Yellow, 2.f, 2.f);
+		IKRigDebugRendering::DrawWireCube(InPDI, FTransform(DebugDrawInfo.TargetAnchor)* InComponentTransform, ColorScale*FLinearColor::Yellow, static_cast<float>(InComponentScale)*2.f, static_cast<float>(InComponentScale)*2.f);
+		IKRigDebugRendering::DrawWireCube(InPDI, FTransform(DebugDrawInfo.TargetPelvisBeforeInit)* InComponentTransform, FLinearColor::Black, static_cast<float>(InComponentScale)*2.f, static_cast<float>(InComponentScale)*2.f);
+		DrawDashedLine(InPDI, DebugDrawInfo.TargetPelvisBeforeInit, DebugDrawInfo.TargetAnchor, ColorScale*FLinearColor::Yellow, 2.f, SDPG_Foreground);
 	}
 	
 	if (Settings.bDebugDrawBodyPairs)

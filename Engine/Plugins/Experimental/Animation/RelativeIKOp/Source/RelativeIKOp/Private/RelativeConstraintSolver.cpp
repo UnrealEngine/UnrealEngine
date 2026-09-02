@@ -395,7 +395,8 @@ void ComputePairConstraints(
 				// TODO: See above note (should all planar projections be left +/-)?
 				// Recompute source projection here (makes sure source weight is large for below-floor points)
 				double TargetWeight = GetDistanceWeight(ConstraintParams.DistanceMode, -TargetFloorOffset, ActualFloorThreshold, ConstraintParams.DistHalfPointLambda);
-				TargetOffsetVec = FMath::Lerp(TargetFloorOffset, FloorOffsetDist, SourceWeight) * UpDir;
+				TargetOffsetVec = FMath::Lerp(FMath::Lerp(FloorOffsetDist, TargetFloorOffset, TargetWeight), FloorOffsetDist, SourceWeight) * UpDir;
+				// TargetOffsetVec = FMath::Lerp(FloorOffsetDist, TargetFloorOffset, TargetWeight) * UpDir;
 				Weight = ConstraintParams.FloorConstraintAmplifier * FMath::Lerp(TargetWeight, 1.0, SourceWeight);
 			}
 		}
