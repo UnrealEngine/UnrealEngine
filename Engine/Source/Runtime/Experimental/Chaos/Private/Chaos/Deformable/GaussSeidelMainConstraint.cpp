@@ -148,7 +148,7 @@ namespace Chaos::Softs
 
 						for (int32 IncidentIdx = 0; IncidentIdx < StaticIncidentElements[ParticleIdx].Num(); IncidentIdx++)
 						{
-							while (StaticIncidentElements[ParticleIdx][IncidentIdx] >= StaticIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < StaticIncidentElementsOffsets.Num() - 1)
+							while (ConstraintIndex < StaticIncidentElementsOffsets.Num() - 1 && StaticIncidentElements[ParticleIdx][IncidentIdx] >= StaticIncidentElementsOffsets[ConstraintIndex + 1])
 							{
 								ConstraintIndex += 1;
 							}
@@ -160,7 +160,7 @@ namespace Chaos::Softs
 
 						for (int32 IncidentIdx = 0; IncidentIdx < DynamicIncidentElements[ParticleIdx].Num(); IncidentIdx++)
 						{
-							while (DynamicIncidentElements[ParticleIdx][IncidentIdx] >= DynamicIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < DynamicIncidentElementsOffsets.Num() - 1)
+							while (ConstraintIndex < DynamicIncidentElementsOffsets.Num() - 1 && DynamicIncidentElements[ParticleIdx][IncidentIdx] >= DynamicIncidentElementsOffsets[ConstraintIndex + 1])
 							{
 								ConstraintIndex += 1;
 							}
@@ -172,7 +172,7 @@ namespace Chaos::Softs
 
 						for (int32 IncidentIdx = 0; IncidentIdx < TransientIncidentElements[ParticleIdx].Num(); IncidentIdx++)
 						{
-							while (TransientIncidentElements[ParticleIdx][IncidentIdx] >= TransientIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < TransientIncidentElementsOffsets.Num() - 1)
+							while (ConstraintIndex < TransientIncidentElementsOffsets.Num() - 1 && TransientIncidentElements[ParticleIdx][IncidentIdx] >= TransientIncidentElementsOffsets[ConstraintIndex + 1])
 							{
 								ConstraintIndex += 1;
 							}
