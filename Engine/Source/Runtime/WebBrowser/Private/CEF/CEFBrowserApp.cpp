@@ -73,6 +73,8 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 	CommandLine->AppendSwitch("enable-begin-frame-scheduling");
 	CommandLine->AppendSwitch("disable-pinch"); // the web pages we have don't expect zoom to work right now so disable touchpad pinch zoom
 
+	CommandLine->AppendSwitchWithValue("disable-features", "WebPayments"); // CEF has incomplete PaymentRequest UI support, force fallback to regular popups
+
 	// These settings reduce the amount of (unused) data downloaded by Chromium under cache_path
 	CommandLine->AppendSwitch("disable-background-networking");
 	CommandLine->AppendSwitch("disable-component-update");
