@@ -562,6 +562,27 @@ void UE::Interchange::FImportAsyncHelper::InitCancel()
 	bCancel = true;
 }
 
+UE::Interchange::FTransientImportWorld::FTransientImportWorld(UWorld& InWorld)
+	: World(&InWorld)
+{
+}
+
+UE::Interchange::FTransientImportWorld::~FTransientImportWorld()
+{
+	//A UWorld can only be torn down on the game thread. Leaking it is preferable to tearing it down from the wrong one,
+	//since garbage collection still releases its scene and physics state when it finishes destroying the world.
+	if (!ensure(IsInGameThread()))
+	{
+		return;
+	}
+
+	if (UWorld* WorldToDestroy = World.Get(); IsValid(WorldToDestroy))
+	{
+		constexpr bool bInformEngineOfWorld = false;
+		WorldToDestroy->DestroyWorld(bInformEngineOfWorld);
+	}
+}
+
 UWorld* UE::Interchange::FImportAsyncHelper::GetOrCreateTransientWorld()
 {
 	//A UWorld can only be created and used on the game thread.
@@ -578,11 +599,11 @@ UWorld* UE::Interchange::FImportAsyncHelper::GetOrCreateTransientWorld()
 		{
 			//Scratch world - never saved.
 			NewWorld->SetFlags(RF_Transient);
-			TransientWorld = TStrongObjectPtr<UWorld>(NewWorld);
+			TransientWorld = MakeShared<FTransientImportWorld>(*NewWorld);
 		}
 	}
 
-	return TransientWorld.Get();
+	return TransientWorld.IsValid() ? TransientWorld->Get() : nullptr;
 }
 
 void UE::Interchange::FImportAsyncHelper::CleanUp()
@@ -2513,7 +2534,6 @@ bool UInterchangeManager::IsObjectBeingImported(UObject* Object) const
 		return false;
 	}
 	FScopeLock Lock(&ImportTasksLock);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (const TSharedPtr < UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper : ImportTasks)
 	{
 		if (AsyncHelper->IsImportingObject(Object))
@@ -2521,7 +2541,6 @@ bool UInterchangeManager::IsObjectBeingImported(UObject* Object) const
 			return true;
 		}
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return false;
 }
@@ -2834,7 +2853,6 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchangeManager::GetAsyncHelper(int32 UniqueId)
 {
 	FScopeLock Lock(&ImportTasksLock);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper : ImportTasks)
 	{
 		if (AsyncHelper.IsValid() && AsyncHelper->UniqueId == UniqueId)
@@ -2842,7 +2860,30 @@ TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchang
 			return AsyncHelper;
 		}
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return nullptr;
+}
+
+TSharedPtr<UE::Interchange::FTransientImportWorld> UInterchangeManager::ShareTransientImportWorld(const UWorld* World)
+{
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	FScopeLock Lock(&ImportTasksLock);
+	for (const TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper : ImportTasks)
+	{
+		if (!AsyncHelper.IsValid())
+		{
+			continue;
+		}
+
+		if (TSharedPtr<UE::Interchange::FTransientImportWorld> TransientWorld = AsyncHelper->ShareTransientWorld();
+			TransientWorld.IsValid() && TransientWorld->Get() == World)
+		{
+			return TransientWorld;
+		}
+	}
 	return nullptr;
 }
 
@@ -3121,27 +3162,22 @@ TOptional<bool> UInterchangeManager::GetReplaceExistingAlldialogAnswer()
 int32 UInterchangeManager::GetImportTaskCount() const
 {
 	FScopeLock Lock(&ImportTasksLock);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return ImportTasks.Num();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchangeManager::GetImportTaskForIndex(int32 Index) const
 {
 	FScopeLock Lock(&ImportTasksLock);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (ImportTasks.IsValidIndex(Index))
 	{
 		return ImportTasks[Index];
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return nullptr;
 }
 
 TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchangeManager::GetImportTaskForAsyncHelperUniqueId(int32 AsyncHelperUniqueId) const
 {
 	FScopeLock Lock(&ImportTasksLock);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper : ImportTasks)
 	{
 		if (AsyncHelper.IsValid() && AsyncHelper->UniqueId == AsyncHelperUniqueId)
@@ -3149,7 +3185,6 @@ TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchang
 			return AsyncHelper;
 		}
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return nullptr;
 }
 
@@ -3160,27 +3195,22 @@ int32 UInterchangeManager::AddImportTask(TSharedPtr<UE::Interchange::FImportAsyn
 		return INDEX_NONE;
 	}
 	FScopeLock Lock(&ImportTasksLock);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return ImportTasks.Add(ImportTask);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UInterchangeManager::RemoveImportTask(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> ImportTask)
 {
 	FScopeLock Lock(&ImportTasksLock);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (ImportTask.IsValid())
 	{
 		ImportTasks.RemoveSingle(ImportTask);
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UInterchangeManager::RemoveImportTask(int32 AsyncHelperUniqueId)
 {
 	FScopeLock Lock(&ImportTasksLock);
 	TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> ToRemoveAsyncHelper;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper : ImportTasks)
 	{
 		if (AsyncHelper.IsValid() && AsyncHelper->UniqueId == AsyncHelperUniqueId)
@@ -3193,5 +3223,4 @@ void UInterchangeManager::RemoveImportTask(int32 AsyncHelperUniqueId)
 	{
 		ImportTasks.Remove(ToRemoveAsyncHelper);
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

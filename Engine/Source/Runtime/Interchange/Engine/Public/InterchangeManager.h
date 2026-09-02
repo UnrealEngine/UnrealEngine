@@ -228,6 +228,30 @@ namespace UE
 		using FAssetImportResultPtr = TSharedPtr< FImportResult, ESPMode::ThreadSafe >;
 		using FSceneImportResultPtr = TSharedPtr< FImportResult, ESPMode::ThreadSafe >;
 
+		/**
+		 * Shared owner of an import's scratch world. Releasing the last reference tears the world down, which is what
+		 * takes the scene objects it holds out of the scene. Game thread only.
+		 *
+		 * #interchange_todo: Remove once UE-393338 makes the Solaris build a proper import task. The import will then
+		 * outlive the entity assembly on its own, so nothing will need to share ownership of this world.
+		 */
+		class FTransientImportWorld
+		{
+		public:
+			UE_NONCOPYABLE(FTransientImportWorld)
+
+			UE_API explicit FTransientImportWorld(UWorld& InWorld);
+			UE_API ~FTransientImportWorld();
+
+			UWorld* Get() const
+			{
+				return World.Get();
+			}
+
+		private:
+			TStrongObjectPtr<UWorld> World;
+		};
+
 		class FImportAsyncHelper : protected FGCObject
 		{
 		public:
@@ -350,10 +374,16 @@ namespace UE
 			/**
 			 * Scratch world for the scene objects of this import that are not going into a level. Created on first use
 			 * and destroyed with the import, so two imports never share one. Anything that needs the content to outlive
-			 * the import must hold its own reference to this world. Returns nullptr if it could not be created.
+			 * the import must share its ownership. Returns nullptr if it could not be created.
 			 * Game thread only.
 			 */
 			UWorld* GetOrCreateTransientWorld();
+
+			/** Shares ownership of the scratch world, deferring its teardown until the caller releases it too. */
+			[[nodiscard]] TSharedPtr<FTransientImportWorld> ShareTransientWorld() const
+			{
+				return TransientWorld;
+			}
 
 			double TaskExecuteStarted;
 
@@ -364,7 +394,7 @@ namespace UE
 				static TMap<int32, TArray<TObjectPtr<UObject>>> ExtractImportedObjectsPerSourceIndex(TMap<int32, TArray<FImportedObjectInfo>>& InObjectInfoPerSourceIndex);
 
 		private:
-			TStrongObjectPtr<UWorld> TransientWorld;
+			TSharedPtr<FTransientImportWorld> TransientWorld;
 
 			FCriticalSection ClassPermissionLock;
 			// Set of classes whose creation has been denied.
@@ -837,6 +867,9 @@ public:
 	 */
 	UE_API TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> GetAsyncHelper(int32 UniqueId);
 
+	/** Shares ownership of an import's scratch world. Empty when no running import owns the world. */
+	[[nodiscard]] UE_API TSharedPtr<UE::Interchange::FTransientImportWorld> ShareTransientImportWorld(const UWorld* World);
+
 	/*
 	 * Return the first translator that can translate the source data.
 	 * @Param SourceData - The source data that you want a translator for.
@@ -989,8 +1022,6 @@ protected:
 private:
 	TStrongObjectPtr<UInterchangeAnalyticsHandlerBase> CreateAnalyticsHandler(const FString& ImportFilePath);
 
-private:
-
 	static bool bIsCreatingSingleton;
 
 	struct FQueuedTaskData
@@ -1019,7 +1050,6 @@ private:
 	/** Critical section to make the import tasks array thread safe */
 	mutable FCriticalSection ImportTasksLock;
 	//By using pointer, there is no issue if the array get resized.
-	UE_DEPRECATED(5.6, "Use the provided API to manipulate the Import tasks array. This array need to be thread safe")
 	TArray<TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> > ImportTasks;
 
 	TSharedPtr<FAsyncTaskNotification> Notification = nullptr;
@@ -1028,15 +1058,6 @@ private:
 	// Caching the registered translator classes to avoid double registration.
 	UPROPERTY()
 	TSet<TObjectPtr<const UClass>> RegisteredTranslatorsClass;
-
-	//The manager will create translator at every import, translator must be able to retrieve payload information when the factory ask for it.
-	//The translator stored has value is only use to know if we can use this type of translator.
-//	UPROPERTY()
-//	TArray<TObjectPtr<UInterchangeTranslatorBase>> RegisteredTranslators;
-	
-	//The manager will create only one pipeline per type
-//	UPROPERTY()
-//	TMap<TObjectPtr<const UClass>, TObjectPtr<UInterchangePipelineBase> > RegisteredPipelines;
 
 	//The manager will create only one factory per type.
 	UPROPERTY()
