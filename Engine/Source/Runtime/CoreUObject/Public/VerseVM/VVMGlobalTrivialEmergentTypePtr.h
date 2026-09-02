@@ -22,7 +22,7 @@ protected:
 	{
 		VEmergentType* Result = EmergentType.load(std::memory_order_relaxed);
 		std::atomic_signal_fence(std::memory_order_seq_cst);
-		if (Result)
+		if (V_PGO_LIKELY(Result))
 		{
 			return *Result;
 		}
