@@ -135,7 +135,7 @@ void FRigVMDispatch_Print::Execute(FRigVMExtendedExecuteContext& InContext, FRig
 	}
 
 	FString String;
-	ValueProperty->ExportText_Direct(String, Value, Value, nullptr, PPF_None, nullptr);
+	ValueProperty->ExportText_Direct(String, Value, Value, nullptr, PPF_ExternalEditor, nullptr);
 
 	FString ObjectPath;
 	if(InContext.GetVM())
