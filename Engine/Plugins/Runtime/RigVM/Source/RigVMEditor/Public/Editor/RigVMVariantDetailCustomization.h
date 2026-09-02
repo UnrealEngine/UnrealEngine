@@ -29,6 +29,8 @@ public:
 	
 protected:
 
+	UObject* GetVariantOwner() const;
+
 	void OnVariantChanged(const FRigVMVariant& InNewVariant);
 	void OnBrowseVariantRef(const FRigVMVariantRef& InVariantRef);
 	TArray<FRigVMTag> OnGetTags() const;
