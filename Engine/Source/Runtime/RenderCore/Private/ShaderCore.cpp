@@ -59,6 +59,8 @@
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
 
+#include <atomic>
+
 namespace FShaderStatTagNames
 {
 	extern RENDERCORE_API const FName AnalysisArtifactsName = "ShaderStatTags.AnalysisArtifacts";
@@ -1554,6 +1556,41 @@ void FShaderCompilerEnvironment::SerializeCompilationDependencies(FArchive& Ar)
 	{
 		ResourceTableMap.FixupOnLoad(UniformBufferMap);
 	}
+}
+
+FSharedShaderCompilerEnvironment::FSharedShaderCompilerEnvironment(FString InDebugName)
+	: DebugName(MoveTemp(InDebugName))
+	, SessionUniqueId([]
+		{
+			static std::atomic<uint64> NextSessionUniqueId{ 0 };
+			return NextSessionUniqueId++;
+		}())
+{
+}
+
+FSharedBuffer FSharedShaderCompilerEnvironment::GetSerializedCompilationDependencies() const
+{
+	{
+		FReadScopeLock ReadLock(SerializedDependenciesLock);
+		if (!SerializedCompilationDependencies.IsNull())
+		{
+			return SerializedCompilationDependencies;
+		}
+	}
+
+	FWriteScopeLock WriteLock(SerializedDependenciesLock);
+	if (SerializedCompilationDependencies.IsNull())
+	{
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes);
+		BeginExternalizedSharedInput(Writer, FExternalizedSharedInputHeader::EnvironmentMagic);
+		// Serialization is a save, which does not mutate the environment; SerializeCompilationDependencies is non-const
+		// only because it doubles as the load path.
+		const_cast<FSharedShaderCompilerEnvironment*>(this)->SerializeCompilationDependencies(Writer);
+		FinalizeExternalizedSharedInput(Writer, Bytes, FExternalizedSharedInputHeader::EnvironmentMagic);
+		SerializedCompilationDependencies = MakeSharedBufferFromArray(MoveTemp(Bytes));
+	}
+	return SerializedCompilationDependencies;
 }
 
 void FShaderCompilerOutput::GenerateOutputHash()

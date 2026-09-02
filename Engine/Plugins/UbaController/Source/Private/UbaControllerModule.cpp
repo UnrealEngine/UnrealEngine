@@ -260,6 +260,34 @@ bool FUbaControllerModule::SupportsVirtualFiles() const
 	return JobDispatcherThread != nullptr && JobDispatcherThread->IsUsingVirtualFiles();
 }
 
+FString FUbaControllerModule::GetSharedInputVirtualFileRoot() const
+{
+	// Shared inputs are registered directly in the working directory: it already exists on disk, which UBA requires
+	// to register the virtual files into its directory tables (the parent directory must be enumerable). Task files
+	// all live in the numbered subfolders and shared input names are category-prefixed, so nothing collides.
+	if (!SupportsVirtualFiles())
+	{
+		return FString();
+	}
+	return WorkingDirectory;
+}
+
+bool FUbaControllerModule::IsJobBatchingEnabled() const
+{
+	// Batching stays on while virtual files are unavailable: without them shared inputs cannot be externalized, so
+	// batching is still what amortizes the shared data serialized into every task file.
+	return !SupportsVirtualFiles() || JobDispatcherThread->IsJobBatchingEnabled();
+}
+
+TSharedPtr<void> FUbaControllerModule::CreateSharedInputReleaseHandle(const FString& VirtualPath)
+{
+	if (!SupportsVirtualFiles())
+	{
+		return nullptr;
+	}
+	return JobDispatcherThread->CreateSharedInputReleaseHandle(VirtualPath);
+}
+
 TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTaskCommandData& CommandData)
 {
 	check(bSupported);

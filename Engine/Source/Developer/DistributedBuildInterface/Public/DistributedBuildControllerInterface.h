@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Memory/MemoryView.h"
+#include "Memory/SharedBuffer.h"
 #include "Modules/ModuleInterface.h"
 #include "Features/IModularFeatures.h"
 #include "Async/Async.h"
@@ -44,8 +45,26 @@ struct FDistributedBuildStats
 	uint32 MaxActiveAgentCores = 0;
 };
 
+// A shared compile input carried alongside a task, to be registered by the controller as a virtual file under its
+// shared input root (see IDistributedBuildController::GetSharedInputVirtualFileRoot). Paths are session-stable and
+// never reused for different contents, so the controller can deduplicate registrations across tasks by path.
+struct FSharedInputDescriptor
+{
+	// Full virtual path the remote worker loads the file from.
+	FString VirtualPath;
+
+	// File contents. Null when a previous task already carried the bytes for this path, in which case the
+	// controller is expected to still have the file registered.
+	FSharedBuffer Bytes;
+
+	// True for inputs that live for the whole session (a bounded set, registered once and kept). False for inputs
+	// whose registration is tied to the lifetime of the object owning their contents: the controller keeps the file
+	// registered until the release handle created for the path is destroyed (see CreateSharedInputReleaseHandle).
+	bool bSessionPersistent = false;
+};
+
 struct FTaskCommandData
-{	
+{
 	FString Command;
 	FString WorkingDirectory;
 	FString InputFileName;
@@ -54,11 +73,12 @@ struct FTaskCommandData
 	// by index), flags after. Controllers must APPEND their own flags, never
 	// prepend, to keep the positional prefix intact.
 	FString ExtraCommandArgs;
-	FString Description; 									// Optional string describing the task; can be used by the controller implementation for debug purposes (i.e. UBA breadcrumbs)
+	FString Description; 									// Optional string describing the task; can be used by the controller implementation for debug purposes (i.e. UBA breadcrumbs, or the display name when a single line)
 	uint32 DispatcherPID = 0;
 	TArray<uint8> InputFileData; 							// Optional byte array containing the contents of the input file; only used if the controller supports virtual files
 	TArray <FMemoryView> SourceData; 						// Optional array of memory views containing the compressed source files; only used if the controller supports virtual files
 	TSharedPtr<void, ESPMode::ThreadSafe> SourceDataOwner;	// Optional shared pointer to opaque data keeping the memory referenced by SourceData alive
+	TArray<FSharedInputDescriptor> SharedInputs;			// Optional externalized shared inputs referenced by this task; only used if the controller provides a shared input virtual file root
 	TArray<FString> AdditionalOutputFolders; 				// Optional additional folder(s) which task may write artifacts to
 	FOutputDataValidator OutputValidator;					// Optional custom output data validator. If set, HandleUbaJobFinished calls this instead of the default format and size check.
 };
@@ -116,8 +136,30 @@ public:
 	// and instead populate FTaskCommandData::InputFileData and FTaskCommandData::SourceData, as well as reading results from memory instead of a file on disk
 	virtual bool SupportsVirtualFiles() const { return false; }
 
+	// Override to return the root directory under which session-stable shared input virtual files are created. A non-empty
+	// root (only meaningful alongside SupportsVirtualFiles) opts in to externalized shared inputs: task dispatch populates
+	// FTaskCommandData::SharedInputs with blobs the controller must register as virtual files, deduplicated by path, and
+	// each job references them by path instead of carrying the shared data inline in the input file.
+	virtual FString GetSharedInputVirtualFileRoot() const { return FString(); }
+
+	// Override to return false to request that each compile job be dispatched as its own task. Only sensible when shared
+	// inputs are externalized via virtual files (see GetSharedInputVirtualFileRoot), which removes the data-amortization
+	// benefit batching exists for.
+	virtual bool IsJobBatchingEnabled() const { return true; }
+
+	// Creates an opaque handle tying a shared input virtual file's registration to the lifetime of the object owning
+	// its contents: dispatch attaches the handle to that object, and once the last reference is released the
+	// controller deletes the virtual file. A path whose handle was released is never registered again. Returns null
+	// if the controller does not manage shared input virtual files.
+	virtual TSharedPtr<void> CreateSharedInputReleaseHandle(const FString& VirtualPath) { return nullptr; }
+
 	// Sets the maxmium number of local workers. Ignored if this controller does not support local workers.
 	virtual void SetMaxLocalWorkers(int32 InMaxNumLocalWorkers) { /*dummy*/ }
+
+	// Registers a folder holding task outputs which no other task ever reads back, letting a controller skip whatever
+	// bookkeeping it does to make outputs visible to subsequent tasks. Must be called before InitializeController, and
+	// is ignored by controllers which have no such bookkeeping.
+	virtual void AddTransientOutputFolder(const FString& InFolder) { /*dummy*/ }
 
 	virtual void InitializeController() = 0;
 	

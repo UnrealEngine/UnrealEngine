@@ -32,7 +32,7 @@ using FShaderSharedStringPtr = TSharedPtr<FString, ESPMode::ThreadSafe>;
 typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStringPtr;
 
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
-inline const int32 ShaderCompileWorkerInputVersion = 34;
+inline const int32 ShaderCompileWorkerInputVersion = 35;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
 inline const int32 ShaderCompileWorkerOutputVersion = 32;
 // this is for the protocol, not the data.
@@ -377,6 +377,58 @@ struct FShaderCompilerInput
 		if (ShaderParameterStructureIndex != INDEX_NONE)
 		{
 			RootParametersStructure = ShaderParameterStructures[ShaderParameterStructureIndex].Get();
+		}
+	}
+
+	/** Writes the job's shared input references as virtual paths instead of per-task array indices; the counterpart of DeserializeSharedInputsExternalized. */
+	void SerializeSharedInputsExternalized(
+		FArchive& Ar,
+		const TMap<const FSharedShaderCompilerEnvironment*, FString>& SharedEnvironmentPaths,
+		const TMap<const FShaderParametersMetadata*, FString>& ParameterStructurePaths)
+	{
+		check(Ar.IsSaving());
+
+		FString SharedEnvironmentPath;
+		if (SharedEnvironment)
+		{
+			SharedEnvironmentPath = SharedEnvironmentPaths.FindChecked(SharedEnvironment.GetReference());
+		}
+		Ar << SharedEnvironmentPath;
+
+		FString ParametersStructurePath;
+		if (RootParametersStructure)
+		{
+			ParametersStructurePath = ParameterStructurePaths.FindChecked(RootParametersStructure);
+		}
+		Ar << ParametersStructurePath;
+	}
+
+	/**
+	 * Reads shared input references written by SerializeSharedInputsExternalized. The loader functions resolve a
+	 * virtual path to the deserialized shared input, and may return null after reporting an error via FSCWErrorCode.
+	 */
+	void DeserializeSharedInputsExternalized(
+		FArchive& Ar,
+		TFunctionRef<const FShaderCompilerEnvironment* (const FString&)> LoadSharedEnvironment,
+		TFunctionRef<const FShaderParametersMetadata* (const FString&)> LoadParameterStructure)
+	{
+		check(Ar.IsLoading());
+
+		FString SharedEnvironmentPath;
+		Ar << SharedEnvironmentPath;
+		if (!SharedEnvironmentPath.IsEmpty())
+		{
+			if (const FShaderCompilerEnvironment* LoadedEnvironment = LoadSharedEnvironment(SharedEnvironmentPath))
+			{
+				Environment.Merge(*LoadedEnvironment);
+			}
+		}
+
+		FString ParametersStructurePath;
+		Ar << ParametersStructurePath;
+		if (!ParametersStructurePath.IsEmpty())
+		{
+			RootParametersStructure = LoadParameterStructure(ParametersStructurePath);
 		}
 	}
 

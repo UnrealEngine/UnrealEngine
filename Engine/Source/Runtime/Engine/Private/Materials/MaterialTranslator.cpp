@@ -415,7 +415,7 @@ static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Param
 		return false;
 	}
 
-	OutMaterialEnvironment = new FSharedShaderCompilerEnvironment();
+	OutMaterialEnvironment = new FSharedShaderCompilerEnvironment(Params.Material->GetDebugGroupName());
 	OutMaterialEnvironment->TargetPlatform = Params.TargetPlatform;
 	Translator.GetMaterialEnvironment(Params.Material->GetShaderPlatform(), *OutMaterialEnvironment);
 
@@ -573,7 +573,7 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	}
 
 	// Allocate the environment before translation so the HLSL translator can write platform defines and texture bindings into it.
-	OutMaterialEnvironment = new FSharedShaderCompilerEnvironment();
+	OutMaterialEnvironment = new FSharedShaderCompilerEnvironment(Params.Material->GetDebugGroupName());
 
 	// Keyed HLSL snippets produced by translation, substituted into the material template to produce the final source.
 	TMap<FString, FString> ShaderStringParameters;

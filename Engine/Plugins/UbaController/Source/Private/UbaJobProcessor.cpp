@@ -2,6 +2,7 @@
 
 #include "UbaJobProcessor.h"
 
+#include "Hash/xxhash.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/ConfigCacheIni.h"
@@ -110,6 +111,13 @@ namespace UbaJobProcessorOptions
 		TEXT("Maximum size of a UBA session's trace. Only address space is reserved up front; memory is committed as the trace grows.\n")
 		TEXT("Entries written past this ceiling are dropped and the trace is truncated; a full cook worker session can exceed the UBA default of 128MB."));
 
+	static bool bDumpDirectoryTable = false;
+	static FAutoConsoleVariableRef CVarDumpDirectoryTable(
+		TEXT("r.UbaController.DumpDirectoryTable"),
+		bDumpDirectoryTable,
+		TEXT("If true, the UBA directory table and a journal of the writes which built it are dumped when each session ends, alongside that session's trace and named after it.\n")
+		TEXT("Intended for diagnosing directory table growth. Both files are plain text and can reach hundreds of megabytes on a full cook."));
+
 	enum EUbaLogVerbosity
 	{
 		UbaLogVerbosity_Default = 0, // foward erros and warnings only
@@ -149,6 +157,15 @@ namespace UbaJobProcessorOptions
 		TEXT("r.UbaController.UseVirtualFiles"),
 		bUseVirtualFiles,
 		TEXT("If true, UBA virtual file mechanism will be used for input and output files (avoiding writing them to disk)"));
+
+	static bool bJobBatching = false;
+	static FAutoConsoleVariableRef CVarJobBatching(
+		TEXT("r.UbaController.JobBatching"),
+		bJobBatching,
+		TEXT("If true, shader compile jobs are packed into multi-job batches before being dispatched to UBA.\n")
+		TEXT("If false (default), jobs are dispatched individually when virtual files are enabled (shared inputs are externalized\n")
+		TEXT("into session virtual files, so batching amortizes nothing); batching stays on while virtual files are disabled.\n")
+		TEXT("Individual dispatch relies on process reuse (r.UbaController.AllowProcessReuse) to amortize worker startup."));
 
 	FString ReplaceEnvironmentVariablesInPath(const FString& ExtraFilePartialPath) // Duplicated code with FAST build.. put it somewhere else?
 	{
@@ -225,6 +242,8 @@ FUbaJobProcessor::FUbaJobProcessor(
 		{
 			checkf(false, TEXT("%s"), UBASTRING_TO_TCHAR(text));
 		});
+
+	PendingSharedInputReleases = MakeShared<FSharedInputReleaseQueue>();
 
 	UpdateMaxLocalParallelJobs();
 }
@@ -345,9 +364,25 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 	uba::ConfigTable* RootTable = Config_RootTable(*Config);
 	ConfigTable_AddValueString(*RootTable, TC("Application"), FStringToUbaStringConversion(*Data.Command).Get());
 	ConfigTable_AddValueString(*RootTable, TC("Arguments"), FStringToUbaStringConversion(*Parameters).Get());
-	ConfigTable_AddValueString(*RootTable, TC("Description"), UbaInputFileNameStr.Get());
+	// The description travels through fixed buffers in UBA trace serialization; truncate to fit with a log message
+	FString Description = Data.Description;
+	if (Description.Len() > 510)
+	{
+		UE_LOGF(LogUbaController, Log, "Task description is %d characters long and was truncated: %ls", Description.Len(), *Description.Left(256));
+		Description.LeftInline(510);
+	}
+
+	// With job batching disabled every task is a single job, so its description is used directly as the process
+	// display name instead of the input file name, and passing it again as breadcrumbs would be redundant.
+	const bool bJobBatchingEnabled = UbaJobProcessorOptions::bJobBatching || !UbaJobProcessorOptions::bUseVirtualFiles;
+	const bool bUseDescriptionAsDisplayName = !bJobBatchingEnabled && !Description.IsEmpty();
+	FStringToUbaStringConversion UbaDescriptionStr(*Description);
+	ConfigTable_AddValueString(*RootTable, TC("Description"), bUseDescriptionAsDisplayName ? UbaDescriptionStr.Get() : UbaInputFileNameStr.Get());
 	ConfigTable_AddValueString(*RootTable, TC("WorkingDir"), FStringToUbaStringConversion(*AppDir).Get());
-	ConfigTable_AddValueString(*RootTable, TC("Breadcrumbs"), FStringToUbaStringConversion(*Data.Description).Get());
+	if (!bUseDescriptionAsDisplayName)
+	{
+		ConfigTable_AddValueString(*RootTable, TC("Breadcrumbs"), UbaDescriptionStr.Get());
+	}
 	ConfigTable_AddValueBool(*RootTable,   TC("WriteOutputFilesOnFail"), true);
 
 	if (UbaJobProcessorOptions::bProcessLogEnabled)
@@ -384,6 +419,8 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 			}
 		}
 
+		RegisterTaskSharedInputs(Data.SharedInputs, OverlayFiles);
+
 		ConfigTable_AddValueString(*RootTable, TC("OverlayFiles"), FStringToUbaStringConversion(*OverlayFiles).Get());
 	}
 	else
@@ -391,9 +428,35 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 		SessionServer_RegisterNewFile(UbaSessionServer, TCHAR_TO_UBASTRING(*Data.InputFileName));
 	}
 
+	// A folder is registered so the task can see that it exists. For a transient output folder that visibility is only
+	// wanted for the duration of the task, so it goes in the process overlay instead of the session's directory table,
+	// where one record per folder per task would otherwise accumulate for the life of the session.
+	TStringBuilder<512> OverlayDirs;
+	const TArray<FString>& TransientOutputFolders = ControllerModule.GetTransientOutputFolders();
 	for (const FString& AdditionalOutputFolder : Data.AdditionalOutputFolders)
 	{
-		SessionServer_RegisterNewDirectory(UbaSessionServer, TCHAR_TO_UBASTRING(*AdditionalOutputFolder));
+		const bool bIsTransient = TransientOutputFolders.ContainsByPredicate([&AdditionalOutputFolder](const FString& TransientFolder)
+			{
+				return AdditionalOutputFolder.StartsWith(TransientFolder, ESearchCase::IgnoreCase);
+			});
+
+		if (bIsTransient)
+		{
+			if (OverlayDirs.Len() > 0)
+			{
+				OverlayDirs << ';';
+			}
+			OverlayDirs << AdditionalOutputFolder;
+		}
+		else
+		{
+			SessionServer_RegisterNewDirectory(UbaSessionServer, TCHAR_TO_UBASTRING(*AdditionalOutputFolder));
+		}
+	}
+
+	if (OverlayDirs.Len() > 0)
+	{
+		ConfigTable_AddValueString(*RootTable, TC("OverlayDirs"), TCHAR_TO_UBASTRING(OverlayDirs.ToString()));
 	}
 
 	struct FUbaProcessData
@@ -493,6 +556,130 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 	Config_Destroy(Config);
 }
 
+static uint64 GetSharedInputPathHash(const FString& VirtualPath)
+{
+	return FXxHash64::HashBuffer(*VirtualPath, VirtualPath.Len() * sizeof(TCHAR)).Hash;
+}
+
+void FUbaJobProcessor::RegisterTaskSharedInputs(const TArray<FSharedInputDescriptor>& SharedInputs, FStringBuilderBase& OverlayFiles)
+{
+	for (const FSharedInputDescriptor& SharedInput : SharedInputs)
+	{
+		FRegisteredSharedInput* Registered = RegisteredSharedInputs.Find(SharedInput.VirtualPath);
+
+		// An entry stamped by an earlier session lost its virtual file with that session, and one left unstamped by a
+		// failed registration attempt is retried here; both must register before use.
+		const bool bNeedsRegistration = !Registered || Registered->SessionGeneration != SessionGeneration;
+		if (bNeedsRegistration)
+		{
+			checkf(!ReleasedSharedInputHashes.Contains(GetSharedInputPathHash(SharedInput.VirtualPath)),
+				TEXT("Shared input '%s' is being registered after its release handle was destroyed; a task referencing it outlived the object owning its contents"), *SharedInput.VirtualPath);
+
+			// Session-persistent inputs only carry bytes on the first task referencing them; registering again (after
+			// a session restart or a failed earlier attempt) uses the copy kept on the entry.
+			FSharedBuffer Bytes = !SharedInput.Bytes.IsNull() ? SharedInput.Bytes : (Registered ? Registered->Bytes : FSharedBuffer());
+			if (Bytes.IsNull())
+			{
+				UE_LOGF(LogUbaController, Error, "Shared input '%ls' was referenced without contents but has no live registration; the task will fail to load it", *SharedInput.VirtualPath);
+				continue;
+			}
+
+			// The entry is created before the registration is attempted: persistent bytes only arrive once, so they
+			// must be kept even when registering them fails.
+			if (!Registered)
+			{
+				FRegisteredSharedInput NewInput;
+				NewInput.bSessionPersistent = SharedInput.bSessionPersistent;
+				if (SharedInput.bSessionPersistent)
+				{
+					NewInput.Bytes = Bytes;
+				}
+				Registered = &RegisteredSharedInputs.Add(SharedInput.VirtualPath, MoveTemp(NewInput));
+			}
+
+			// Session-persistent files go into the session's dir/file tables (a bounded set visible to every process
+			// for the whole session); the rest stay out of those tables to avoid bloat and are surfaced to each
+			// referencing process via its overlay, like the per-task input files.
+			if (!SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(*SharedInput.VirtualPath), Bytes.GetData(), Bytes.GetSize(), !SharedInput.bSessionPersistent, SharedInput.bSessionPersistent))
+			{
+				// The entry stays unstamped so the next referencing task retries the registration; this task's worker
+				// reports the input as missing.
+				UE_LOGF(LogUbaController, Error, "SessionServer_CreateVirtualFile failed (%ls)", *SharedInput.VirtualPath);
+				continue;
+			}
+			Registered->SessionGeneration = SessionGeneration;
+		}
+
+		if (!Registered->bSessionPersistent)
+		{
+			OverlayFiles << ';' << SharedInput.VirtualPath;
+		}
+	}
+}
+
+void FUbaJobProcessor::ProcessSharedInputReleases()
+{
+	FString VirtualPath;
+	while (PendingSharedInputReleases->Dequeue(VirtualPath))
+	{
+		ReleasedSharedInputHashes.Add(GetSharedInputPathHash(VirtualPath));
+
+		// The entry may not exist: a shared input can be externalized and released without any task referencing it
+		// reaching dispatch (e.g. all of them were cancelled while queued).
+		FRegisteredSharedInput Released;
+		if (RegisteredSharedInputs.RemoveAndCopyValue(VirtualPath, Released))
+		{
+			checkf(!Released.bSessionPersistent, TEXT("Session-persistent shared input '%s' had a release handle"), *VirtualPath);
+
+			// A registration stamped by an earlier session already died with it; only a current one has a file to delete.
+			if (UbaSessionServer && Released.SessionGeneration == SessionGeneration)
+			{
+				SessionServer_DeleteVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(*VirtualPath), false);
+			}
+		}
+	}
+}
+
+TSharedPtr<void> FUbaJobProcessor::CreateSharedInputReleaseHandle(const FString& VirtualPath)
+{
+	struct FSharedInputReleaseHandle
+	{
+		TSharedPtr<FSharedInputReleaseQueue> Queue;
+		FString VirtualPath;
+
+		~FSharedInputReleaseHandle()
+		{
+			Queue->Enqueue(MoveTemp(VirtualPath));
+		}
+	};
+
+	TSharedPtr<FSharedInputReleaseHandle> Handle = MakeShared<FSharedInputReleaseHandle>();
+	Handle->Queue = PendingSharedInputReleases;
+	Handle->VirtualPath = VirtualPath;
+	return Handle;
+}
+
+void FUbaJobProcessor::RegisterPersistentSharedInputsWithSession()
+{
+	for (TPair<FString, FRegisteredSharedInput>& Registered : RegisteredSharedInputs)
+	{
+		if (!Registered.Value.bSessionPersistent)
+		{
+			// This registration died with the previous session; the next task referencing it re-registers it from
+			// its carried bytes.
+			continue;
+		}
+		if (!SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(*Registered.Key), Registered.Value.Bytes.GetData(), Registered.Value.Bytes.GetSize(), /*transient*/ false, /*registerToDir*/ true))
+		{
+			// The entry stays unstamped so the next task referencing it retries the registration from the bytes kept
+			// on the entry.
+			UE_LOGF(LogUbaController, Error, "SessionServer_CreateVirtualFile failed (%ls)", *Registered.Key);
+			continue;
+		}
+		Registered.Value.SessionGeneration = SessionGeneration;
+	}
+}
+
 FString GetUbaBinariesPath();
 
 void FUbaJobProcessor::StartUba()
@@ -553,7 +740,14 @@ void FUbaJobProcessor::StartUba()
 			ConfigTable_AddValueString(*SessionTable,  TC("TraceChannel"), TCHAR_TO_UBASTRING(*TraceChannelName));
 		}
 		ConfigTable_AddValueBool(*SessionTable,    TC("ShouldWriteToDisk"), !UbaJobProcessorOptions::bUseVirtualFiles); // files generated by processes should not be written to disk if virtual files are enabled, this will be handled manually
-		
+		const TArray<FString>& TransientOutputFolders = ControllerModule.GetTransientOutputFolders();
+		if (!TransientOutputFolders.IsEmpty())
+		{
+			TStringBuilder<512> InvisibleFolders;
+			InvisibleFolders.Join(TransientOutputFolders, TEXT(';'));
+			ConfigTable_AddValueString(*SessionTable, TC("InvisibleFolders"), TCHAR_TO_UBASTRING(InvisibleFolders.ToString()));
+		}
+
 		// ConfigTable_AddValueBool(*SessionTable,    TC("RemoteTraceEnabled"), true); Enable this to have the remotes send back the uba trace to the host (ends up in log folder)
 
 		uba::ConfigTable* SchedulerTable = Config_AddTable(*Config, TC("Scheduler"));
@@ -580,6 +774,14 @@ void FUbaJobProcessor::StartUba()
 
 	CalculateKnownInputs();
 	UpdateMaxLocalParallelJobs();
+
+	// Virtual file registrations die with their session; bumping the generation makes every surviving entry stale
+	// so it registers with this session before use.
+	++SessionGeneration;
+
+	// Session-persistent shared inputs registered before an idle shutdown must exist in the new session before any
+	// task referencing them is dispatched; the engine only sends their contents once per editor/cook session.
+	RegisterPersistentSharedInputsWithSession();
 
 	Scheduler_Start(UbaScheduler);
 
@@ -621,6 +823,23 @@ void FUbaJobProcessor::ShutDownUba()
 	}
 
 	NetworkServer_Stop(UbaServer);
+
+	// Dumped after the server has stopped so no remote can append to the table while it is being walked. Named after
+	// the session's trace so the files for a session sit together.
+	if (UbaJobProcessorOptions::bDumpDirectoryTable && !TraceOutputFilename.IsEmpty())
+	{
+		const FString DirectoryTableFilename = FPaths::SetExtension(TraceOutputFilename, TEXT("dirtable.txt"));
+		UE_LOGF(LogUbaController, Display, "Saving UBA directory table: %ls", *DirectoryTableFilename);
+		SessionServer_WriteDirectoryTableToFile(UbaSessionServer, TCHAR_TO_UBASTRING(*DirectoryTableFilename));
+
+		const FString DirectoryTableJournalFilename = FPaths::SetExtension(TraceOutputFilename, TEXT("dirtable.journal.txt"));
+		UE_LOGF(LogUbaController, Display, "Saving UBA directory table journal: %ls", *DirectoryTableJournalFilename);
+		SessionServer_WriteDirectoryTableJournalToFile(UbaSessionServer, TCHAR_TO_UBASTRING(*DirectoryTableJournalFilename));
+	}
+
+	// Drop released shared inputs while their virtual files can still be deleted; entries whose release handle is
+	// still alive survive the shutdown and re-register with the next session.
+	ProcessSharedInputReleases();
 
 	Scheduler_Destroy(UbaScheduler);
 	SessionServer_Destroy(UbaSessionServer);
@@ -846,6 +1065,8 @@ uint32 FUbaJobProcessor::Run()
 
 			UpdateStats();
 
+			ProcessSharedInputReleases();
+
 			if (HeartBeatElapsedSeconds > UbaJobProcessorOptions::HeartBeatInterval)
 			{
 				// only print heartbeat log messages if currently executing tasks
@@ -891,6 +1112,11 @@ void FUbaJobProcessor::Stop()
 bool FUbaJobProcessor::IsUsingVirtualFiles() const
 {
 	return UbaJobProcessorOptions::bUseVirtualFiles;
+}
+
+bool FUbaJobProcessor::IsJobBatchingEnabled() const
+{
+	return UbaJobProcessorOptions::bJobBatching;
 }
 
 void FUbaJobProcessor::StartThread()

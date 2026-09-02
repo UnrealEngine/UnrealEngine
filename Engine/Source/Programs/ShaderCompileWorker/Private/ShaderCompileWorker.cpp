@@ -101,6 +101,59 @@ static const FString& GetLocalHostName()
 }
 
 
+// Exit codes reported to UBA for a processed single-job input file: 0 on success, 1 when the job failed to compile,
+// or this base plus the FSCWErrorCode when the input could not be processed at all. Only reported when running under
+// UBA; other execution modes treat a non-zero worker exit code as a crash and always see 0.
+constexpr uint32 UbaProtocolErrorExitCodeBase = 10000;
+
+// Writes one line to stdout for UBA to capture into the process log (shown in trace files and forwarded to the
+// controller's log). Writes through the std handle directly on Windows: the CRT binds its std streams before the
+// UBA detours can provide the stubbed handles a detached process needs, so CRT stdio output is unrecoverably
+// discarded, while UBA's GetStdHandle/WriteFile detours capture direct writes.
+static void WriteUbaLogLine(const FString& Line)
+{
+#if PLATFORM_WINDOWS
+	const FTCHARToUTF8 Utf8Line(*Line, Line.Len());
+	TArray<ANSICHAR, TInlineAllocator<1024>> Buffer;
+	Buffer.Append(Utf8Line.Get(), Utf8Line.Length());
+	Buffer.Add('\n');
+	DWORD BytesWritten = 0;
+	WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), Buffer.GetData(), DWORD(Buffer.Num()), &BytesWritten, nullptr);
+#else
+	printf("%s\n", TCHAR_TO_UTF8(*Line));
+	fflush(stdout);
+#endif
+}
+
+// Reports a job's compile failures to the UBA process log. Returns 1 if the job failed to compile (any stage for
+// pipeline jobs), 0 if it succeeded.
+static uint32 ReportJobResultForUba(const FShaderCommonCompileJob& Job)
+{
+	uint32 NumFailedCompilations = 0;
+	Job.ForEachSingleShaderJob([&NumFailedCompilations](const FShaderCompileJob& SingleJob)
+	{
+		if (SingleJob.Output.bSucceeded)
+		{
+			return;
+		}
+		++NumFailedCompilations;
+		WriteUbaLogLine(FString::Printf(TEXT("Error: %s failed to compile:"), *SingleJob.Input.GenerateShaderName()));
+
+		constexpr int32 MaxReportedErrors = 5;
+		const int32 NumToReport = FMath::Min(SingleJob.Output.Errors.Num(), MaxReportedErrors);
+		for (int32 ErrorIndex = 0; ErrorIndex < NumToReport; ++ErrorIndex)
+		{
+			WriteUbaLogLine(FString::Printf(TEXT("  %s"), *SingleJob.Output.Errors[ErrorIndex].GetErrorString()));
+		}
+		if (SingleJob.Output.Errors.Num() > NumToReport)
+		{
+			WriteUbaLogLine(FString::Printf(TEXT("  (%d more errors)"), SingleJob.Output.Errors.Num() - NumToReport));
+		}
+	});
+
+	return NumFailedCompilations > 0 ? 1 : 0;
+}
+
 class FWorkLoop
 {
 public:
@@ -157,12 +210,13 @@ public:
 		}
 	}
 
-	void Loop(FString& CrashOutputFile)
+	uint32 Loop(FString& CrashOutputFile)
 	{
 		UE_LOGF(LogShaders, Log, "Entering job loop");
 		TRACE_CPUPROFILER_EVENT_SCOPE(Loop);
 
 		int32 NumberProcessed = 0;
+		uint32 LastInputExitCode = 0;
 
 		while (true)
 		{
@@ -196,8 +250,18 @@ public:
 					return Output;
 				};
 
+				// Shared input files are registered by the controller under session-stable virtual paths stored
+				// verbatim in the job stream, so they load directly by path. Missing files return empty and are
+				// reported by the caller.
+				auto LoadVirtualSharedInput = [](const FString& VirtualPath) -> TArray<uint8>
+				{
+					TArray<uint8> Output;
+					FFileHelper::LoadFileToArray(Output, *VirtualPath, FILEREAD_Silent);
+					return Output;
+				};
+
 				FShaderCompileWorkerUtil::ProcessInputFromArchive(InputFilePtr.Get(), DumpDebugInfoPathOverride, DebugSourceFiles,
-					LoadVirtualSourceFile, GNumProcessedJobs, SingleJobs, PipelineJobs, PipelineJobNames);
+					LoadVirtualSourceFile, LoadVirtualSharedInput, GNumProcessedJobs, SingleJobs, PipelineJobs, PipelineJobNames);
 
 				GLastCompileTime = FPlatformTime::Seconds();
 				GWorkerDiagnostics.BatchProcessTime = GLastCompileTime - BatchProcessStartTime;
@@ -228,6 +292,25 @@ public:
 				if (IsUsingTempOutput())
 				{
 					IFileManager::Get().Move(*OutputFilePath, *TempFilePath);
+				}
+			}
+
+			LastInputExitCode = 0;
+			if (IsUsingUBA())
+			{
+				if (FSCWErrorCode::IsSet())
+				{
+					// A processing error fails the whole input; report it regardless of job count.
+					WriteUbaLogLine(FString::Printf(TEXT("ShaderCompileWorker failed to process input (code %d): %s"), FSCWErrorCode::Get(), *FSCWErrorCode::GetInfo()));
+					LastInputExitCode = UbaProtocolErrorExitCodeBase + uint32(FSCWErrorCode::Get());
+				}
+				else if (SingleJobs.Num() + PipelineJobs.Num() == 1)
+				{
+					// One job per input file is how the controller dispatches when job batching is disabled; the
+					// job's result becomes the process exit code in the UBA trace. Multi-job inputs keep exit code
+					// 0, since mixed per-job results cannot be summarized by a single process exit code.
+					const FShaderCommonCompileJob& Job = SingleJobs.Num() == 1 ? static_cast<const FShaderCommonCompileJob&>(SingleJobs[0]) : PipelineJobs[0];
+					LastInputExitCode = ReportJobResultForUba(Job);
 				}
 			}
 
@@ -290,7 +373,7 @@ public:
 				}
 
 				bool ShouldExit = false; // Ignore this, we always exit after timeout
-				if (!RequestNextProcess(0, Temp, 1024, TimeoutMs, &ShouldExit))
+				if (!RequestNextProcess(LastInputExitCode, Temp, 1024, TimeoutMs, &ShouldExit))
 				{
 					break; // No process available, exit loop
 				}
@@ -348,6 +431,10 @@ public:
 		}
 
 		UE_LOGF(LogShaders, Log, "Exiting job loop");
+
+		// The last input's exit code becomes the process exit code, covering the job whose result was not reported
+		// through a subsequent UBA next-process request. Always 0 outside of UBA.
+		return LastInputExitCode;
 	}
 
 private:
@@ -645,10 +732,7 @@ static int32 GuardedMain(int32 argc, TCHAR* argv[], FString& CrashOutputFile)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FWorkLoop);
 
 	FWorkLoop WorkLoop(argv[2], argv[1], argv[4], argv[5]);
-	WorkLoop.Loop(CrashOutputFile);
-	
-
-	return 0;
+	return int32(WorkLoop.Loop(CrashOutputFile));
 }
 
 

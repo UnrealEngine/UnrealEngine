@@ -29,18 +29,6 @@ namespace DistributedShaderCompilerVariables
 		TEXT("Minimum number of shaders to compile with a distributed controller.\n")
 		TEXT("Smaller number of shaders will compile locally."),
 		ECVF_Default);
-
-	static int32 GDistributedJobDescriptionLevel = 1;
-	static FAutoConsoleVariableRef CVarDistributedJobDescriptionLevel(
-		TEXT("r.ShaderCompiler.DistributedJobDescriptionLevel"),
-		GDistributedJobDescriptionLevel,
-		TEXT("Sets the level of descriptive details for each distributed job batch. The following modes are supported:\n")
-		TEXT(" Mode 0: Disabled.\n")
-		TEXT(" Mode 1: Basic information of the first 20 compile jobs per batch (Default).\n")
-		TEXT(" Mode 2: Additional information of the shader format per compile job.\n")
-		TEXT("This will show up in the UBA trace files. By default 0.")
-	);
-
 }
 
 extern bool GShaderCompilerDumpWorkerDiagnostics;
@@ -59,9 +47,9 @@ public:
 	FString InputFilePath;
 	FString OutputFilePath;
 
-	FDistributedShaderCompilerTask(TFuture<FDistributedBuildTaskResult>&& Future,TArray<FShaderCommonCompileJobPtr>&& ShaderJobs, FString&& InputFilePath, FString&& OutputFilePath)
+	FDistributedShaderCompilerTask(TFuture<FDistributedBuildTaskResult>&& Future, TConstArrayView<FShaderCommonCompileJobPtr> ShaderJobs, FString&& InputFilePath, FString&& OutputFilePath)
 		: Future(MoveTemp(Future))
-		, ShaderJobs(MoveTemp(ShaderJobs))
+		, ShaderJobs(ShaderJobs.GetData(), ShaderJobs.Num())
 		, InputFilePath(MoveTemp(InputFilePath))
 		, OutputFilePath(MoveTemp(OutputFilePath))
 	{}
@@ -73,43 +61,47 @@ FShaderCompileDistributedThreadRunnable_Interface::FShaderCompileDistributedThre
 	, NumDispatchedJobs(0)
 	, CachedController(InController)
 {
+	FString SharedInputRoot = InController.GetSharedInputVirtualFileRoot();
+	if (InController.SupportsVirtualFiles() && !SharedInputRoot.IsEmpty())
+	{
+		SharedInputCache = MakeUnique<FExternalizedSharedInputCache>();
+		SharedInputCache->RootPath = MoveTemp(SharedInputRoot);
+		SharedInputCache->CreateEnvironmentReleaseHandle = [this](const FString& VirtualPath)
+			{
+				return CachedController.CreateSharedInputReleaseHandle(VirtualPath);
+			};
+	}
 }
 
 FShaderCompileDistributedThreadRunnable_Interface::~FShaderCompileDistributedThreadRunnable_Interface()
 {
 }
 
-static FString BuildCompactTaskDescriptionForJob(const FShaderCommonCompileJob& Job)
+static void BuildCompactTaskDescriptionForJob(const FShaderCommonCompileJob& Job, FStringBuilderBase& JobDescription)
 {
-	FString JobDescription;
 	if (const FShaderCompileJob* SingleJob = Job.GetSingleShaderJob())
 	{
-		JobDescription = SingleJob->Input.DebugGroupName;
-		if (DistributedShaderCompilerVariables::GDistributedJobDescriptionLevel >= 2)
-		{
-			JobDescription += FString::Printf(TEXT("(%s)"), *SingleJob->Input.ShaderFormat.ToString());
-		}
+		JobDescription << SingleJob->Input.DebugGroupName << TEXT("(") << SingleJob->Input.ShaderFormat.ToString() << TEXT(")");
 	}
 	else if (const FShaderPipelineCompileJob* PipelineJob = Job.GetShaderPipelineJob())
 	{
-		JobDescription = TEXT("Stages:");
+		JobDescription << PipelineJob->Key.ShaderPipeline->GetName() << ":";
 		for (int32 StageJobIndex = 0; StageJobIndex < PipelineJob->StageJobs.Num(); ++StageJobIndex)
 		{
 			if (StageJobIndex > 0)
 			{
-				JobDescription += TEXT(",");
+				JobDescription << TEXT(",");
 			}
-			JobDescription += BuildCompactTaskDescriptionForJob(*PipelineJob->StageJobs[StageJobIndex]);
+			BuildCompactTaskDescriptionForJob(*PipelineJob->StageJobs[StageJobIndex], JobDescription);
 		}
 	}
-	return JobDescription;
 }
 
 // Builds a compact description of the shader compile task that will show up in UBA trace files for instance.
 // It shall contain a brief summary of the shaders being compiled to diagnose issues with overly long remote jobs.
-static FString BuildCompactTaskDescription(const TArray<FShaderCommonCompileJobPtr>& JobsToSerialize)
+static FString BuildCompactTaskDescription(TConstArrayView<FShaderCommonCompileJobPtr> JobsToSerialize)
 {
-	FString Description;
+	TStringBuilder<512> DescriptionBuilder;
 
 	if (!JobsToSerialize.IsEmpty())
 	{
@@ -119,17 +111,17 @@ static FString BuildCompactTaskDescription(const TArray<FShaderCommonCompileJobP
 		{
 			if (JobIndex > 0)
 			{
-				Description += TEXT("\n");
+				DescriptionBuilder << TEXT("\n");
 			}
-			Description += BuildCompactTaskDescriptionForJob(*JobsToSerialize[JobIndex]);
+			BuildCompactTaskDescriptionForJob(*JobsToSerialize[JobIndex], DescriptionBuilder);
 		}
 		if (JobsToSerialize.Num() > NumJobsInDescription)
 		{
-			Description += FString::Printf(TEXT("\n%d more shaders ...\n"), JobsToSerialize.Num() - NumJobsInDescription);
+			DescriptionBuilder.Appendf(TEXT("\n%d more shaders ...\n"), JobsToSerialize.Num() - NumJobsInDescription);
 		}
 	}
 
-	return Description;
+	return DescriptionBuilder.ToString();
 }
 
 static bool IsCharValidForFilename(TCHAR Ch)
@@ -146,7 +138,7 @@ static void ConvertDebugNameToFilename(TStringBuilder<1024>& StringBuilder, cons
 	}
 }
 
-static void BuildDescriptiveTaskFilename(TStringBuilder<1024>& StringBuilder, const TArray<FShaderCommonCompileJobPtr>& JobsToSerialize, int32 BasePathLen, int32 PathLimit)
+static void BuildDescriptiveTaskFilename(TStringBuilder<1024>& StringBuilder, TConstArrayView<FShaderCommonCompileJobPtr> JobsToSerialize, int32 BasePathLen, int32 PathLimit)
 {
 	StringBuilder << TEXT(".");
 
@@ -198,7 +190,7 @@ class FShaderTaskFileMemoryReader : public FMemoryReader
 	virtual FArchive& operator<<(class FName& N) override { return FArchive::operator<<(N); }
 };
 
-void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJobsBatch(TArray<FShaderCommonCompileJobPtr>& JobsToSerialize)
+void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJobsBatch(TConstArrayView<FShaderCommonCompileJobPtr> JobsToSerialize)
 {
 	// Generate unique filename for shader compiler I/O files
 	FString BaseFilePath = CachedController.CreateUniqueFilePath();
@@ -250,21 +242,34 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 
 	{
 		TUniquePtr<FArchive> InputFileAr;
+		TArray<FExternalizedSharedInput> SharedInputs;
 		FShaderCompileWorkerUtil::EWriteTasksFlags Flags = FShaderCompileWorkerUtil::EWriteTasksFlags::None;
 		if (CachedController.SupportsVirtualFiles())
 		{
 			InputFileAr = TUniquePtr<FArchive>(new FShaderTaskFileMemoryWriter(TaskCommandData.InputFileData));
-			// when using virtual files, we create additional virtual files for all shader sources pointing to the copy owned by the job, 
+			// when using virtual files, we create additional virtual files for all shader sources pointing to the copy owned by the job,
 			// rather than duplicating them in memory
 			Flags |= FShaderCompileWorkerUtil::EWriteTasksFlags::SkipSource;
 			// we also compress the task file to further reduce the memory impact
 			Flags |= FShaderCompileWorkerUtil::EWriteTasksFlags::CompressTaskFile;
+			if (SharedInputCache.IsValid())
+			{
+				// shared data (format version map, shared environments, parameter structures) also become virtual
+				// files, registered once per session-stable path instead of being duplicated in every task file
+				Flags |= FShaderCompileWorkerUtil::EWriteTasksFlags::ExternalizeSharedInputs;
+			}
 		}
 		else
 		{
 			InputFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*InputFilePath, FILEWRITE_EvenIfReadOnly | FILEWRITE_NoFail));
 		}
-		FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr, Flags, CachedController.SupportsVirtualFiles() ? &TaskCommandData.SourceData : nullptr);
+		FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr, Flags, CachedController.SupportsVirtualFiles() ? &TaskCommandData.SourceData : nullptr, SharedInputCache.Get(), SharedInputCache.IsValid() ? &SharedInputs : nullptr);
+
+		TaskCommandData.SharedInputs.Reserve(SharedInputs.Num());
+		for (FExternalizedSharedInput& SharedInput : SharedInputs)
+		{
+			TaskCommandData.SharedInputs.Add({ MoveTemp(SharedInput.VirtualPath), MoveTemp(SharedInput.Bytes), SharedInput.bSessionPersistent });
+		}
 	}
 
 	if (!TaskCommandData.SourceData.IsEmpty())
@@ -272,7 +277,7 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 		// SourceData contains non-owning FMemoryViews into compressed source buffers owned by the compile jobs.
 		// Keep the jobs alive via a refcounted job pointer so the views remain valid for the lifetime of the task.
 		// (handle edge case where distributed build impl is spawning tasks while the owning jobs are being cancelled)
-		TaskCommandData.SourceDataOwner = MakeShared<TArray<FShaderCommonCompileJobPtr>, ESPMode::ThreadSafe>(JobsToSerialize);
+		TaskCommandData.SourceDataOwner = MakeShared<TArray<FShaderCommonCompileJobPtr>, ESPMode::ThreadSafe>(JobsToSerialize.GetData(), JobsToSerialize.Num());
 	}
 
 	// Kick off the job
@@ -292,15 +297,12 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 			});
 	}
 
-	if (DistributedShaderCompilerVariables::GDistributedJobDescriptionLevel > 0)
-	{
-		TaskCommandData.Description = BuildCompactTaskDescription(JobsToSerialize);
-	}
+	TaskCommandData.Description = BuildCompactTaskDescription(JobsToSerialize);
 	
 	DispatchedTasks.Add(
 		MakeUnique<FDistributedShaderCompilerTask>(
 			CachedController.EnqueueTask(TaskCommandData),
-			MoveTemp(JobsToSerialize),
+			JobsToSerialize,
 			MoveTemp(InputFilePath),
 			MoveTemp(OutputFilePath)
 		)
@@ -392,6 +394,11 @@ static void TransferJobsToLocalWorker(TSparseArray<TUniquePtr<FDistributedShader
 
 int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 {
+	// When the controller opts out of batching (shared inputs are externalized into session-stable virtual files, so
+	// batching no longer amortizes anything), every job is dispatched as its own task and the pull threshold drops to
+	// 1 so small compiles are not delayed waiting for a full minimum batch to accumulate.
+	const bool bJobBatching = CachedController.IsJobBatchingEnabled();
+
 	TArray<FShaderCommonCompileJobPtr> PendingJobs;
 	{
 		FScopeLock Lock(&Manager->CompileQueueSection);
@@ -400,7 +407,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		{
 			// Grab as many jobs from the job queue as we can, unless there is no local shader compiling thread to pick up smaller batches
 			const EShaderCompileJobPriority Priority = (EShaderCompileJobPriority)PriorityIndex;
-			const int32 MinBatchSize = (Priority == EShaderCompileJobPriority::Low || Manager->IsExclusiveDistributedCompilingEnabled()) ? 1 : DistributedShaderCompilerVariables::MinBatchSize;
+			const int32 MinBatchSize = (!bJobBatching || Priority == EShaderCompileJobPriority::Low || Manager->IsExclusiveDistributedCompilingEnabled()) ? 1 : DistributedShaderCompilerVariables::MinBatchSize;
 			const int32 NumJobs = Manager->AllJobs.GetPendingJobs(EShaderCompilerWorkerType::Distributed, Priority, MinBatchSize, INT32_MAX, PendingJobs);
 			if (NumJobs > 0)
 			{
@@ -408,14 +415,21 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 					NumJobs,
 					ShaderCompileJobPriorityToString((EShaderCompileJobPriority)PriorityIndex));
 			}
-			if (PendingJobs.Num() >= DistributedShaderCompilerVariables::MinBatchSize)
+			if (PendingJobs.Num() >= (bJobBatching ? DistributedShaderCompilerVariables::MinBatchSize : 1))
 			{
 				break;
 			}
 		}
 	}
 
-	if (PendingJobs.Num() > 0)
+	if (!bJobBatching)
+	{
+		for (const FShaderCommonCompileJobPtr& PendingJob : PendingJobs)
+		{
+			DispatchShaderCompileJobsBatch(MakeArrayView(&PendingJob, 1));
+		}
+	}
+	else if (PendingJobs.Num() > 0)
 	{
 		// Increase the batch size when more jobs are queued/in flight.
 
@@ -449,8 +463,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 			if (PendingJobs[i]->Priority > EShaderCompileJobPriority::High)
 			{
 				// Submit single job immediately if it has a higher priority than the default
-				TArray<FShaderCommonCompileJobPtr> SingleJobArray{ PendingJobs[i] };
-				DispatchShaderCompileJobsBatch(SingleJobArray);
+				DispatchShaderCompileJobsBatch(MakeArrayView(&PendingJobs[i], 1));
 				continue;
 			}
 

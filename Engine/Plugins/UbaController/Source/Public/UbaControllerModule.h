@@ -27,6 +27,9 @@ public:
 	virtual bool SupportsLocalWorkers() override final;
 	virtual FString CreateUniqueFilePath() override final;
 	virtual bool SupportsVirtualFiles() const override final;
+	virtual FString GetSharedInputVirtualFileRoot() const override final;
+	virtual bool IsJobBatchingEnabled() const override final;
+	virtual TSharedPtr<void> CreateSharedInputReleaseHandle(const FString& VirtualPath) override final;
 	virtual TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) override final;
 	virtual bool PollStats(FDistributedBuildStats& OutStats) override final;
 
@@ -48,6 +51,13 @@ public:
 		MaxNumLocalWorkers = InMaxNumLocalWorkers;
 	}
 
+	virtual void AddTransientOutputFolder(const FString& InFolder) override final
+	{
+		TransientOutputFolders.AddUnique(InFolder);
+	}
+
+	const TArray<FString>& GetTransientOutputFolders() const { return TransientOutputFolders; }
+
 	inline int32 GetMaxNumLocalWorkers() const
 	{
 		return MaxNumLocalWorkers;
@@ -68,6 +78,7 @@ private:
 	FString RootWorkingDirectory;
 	FString WorkingDirectory;
 	FString DebugInfoPath;
+	TArray<FString> TransientOutputFolders;
 
 	TAtomic<int32> NextFileID;
 	TAtomic<int32> NextTaskID;

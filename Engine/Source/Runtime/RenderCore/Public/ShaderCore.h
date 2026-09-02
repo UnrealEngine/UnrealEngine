@@ -751,7 +751,36 @@ private:
 
 struct FSharedShaderCompilerEnvironment final : public FShaderCompilerEnvironment, public FRefCountedObject
 {
+	RENDERCORE_API explicit FSharedShaderCompilerEnvironment(FString InDebugName = FString());
 	virtual ~FSharedShaderCompilerEnvironment() = default;
+
+	/**
+	 * Returns the SerializeCompilationDependencies payload, serialized once and cached, so dispatch code can reference
+	 * the same blob from every compile job sharing this environment without re-serializing it per job.
+	 * The environment must not be mutated after the first call.
+	 */
+	RENDERCORE_API FSharedBuffer GetSerializedCompilationDependencies() const;
+
+	/** Optional human-readable name (e.g. the owning material's debug group name) appended to externalized compile input names for debugging. */
+	const FString DebugName;
+
+	/**
+	 * Session-unique monotonic id used to form stable virtual-file names for externalized shared compile inputs.
+	 * Ids are never reused within a process, so a name derived from one can never refer to two different payloads.
+	 */
+	const uint64 SessionUniqueId;
+
+	/**
+	 * Opaque handle attached by distributed-build dispatch when this environment is first externalized as a
+	 * virtual file, and destroyed with the environment, i.e. once no compile job references it anymore. The
+	 * controller keys the virtual file's registration lifetime to this handle, so the file stays registered
+	 * exactly as long as a job referencing it could still be dispatched.
+	 */
+	TSharedPtr<void> ExternalizedReleaseHandle;
+
+private:
+	mutable FRWLock SerializedDependenciesLock;
+	mutable FSharedBuffer SerializedCompilationDependencies;
 };
 
 enum class EShaderOptionalDataKey : uint8

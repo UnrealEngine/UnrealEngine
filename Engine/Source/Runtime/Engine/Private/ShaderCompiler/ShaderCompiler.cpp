@@ -729,6 +729,9 @@ IDistributedBuildController* FShaderCompilingManager::FindRemoteCompilerControll
 
 	if (SupportedController != nullptr)
 	{
+		// Debug artifacts are written by the compile step and read by nobody, so a controller distributing those compiles
+		// has no reason to track them.
+		SupportedController->AddTransientOutputFolder(GetAbsoluteShaderDebugInfoDirectory());
 		SupportedController->InitializeController();
 		return SupportedController;
 	}

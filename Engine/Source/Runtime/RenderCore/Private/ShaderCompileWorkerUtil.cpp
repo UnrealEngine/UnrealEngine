@@ -5,17 +5,21 @@
 #include "Containers/AnsiString.h"
 #include "Containers/Map.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "Hash/xxhash.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Compression.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CString.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
+#include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -395,7 +399,7 @@ bool FShaderCompileWorkerUtil::HandleWorkerCrash(
 UE_ENABLE_OPTIMIZATION_SHIP
 
 
-static void SplitJobsByType(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, TArray<FShaderCompileJob*>& OutQueuedSingleJobs, TArray<FShaderPipelineCompileJob*>& OutQueuedPipelineJobs)
+static void SplitJobsByType(TConstArrayView<FShaderCommonCompileJobPtr> QueuedJobs, TArray<FShaderCompileJob*>& OutQueuedSingleJobs, TArray<FShaderPipelineCompileJob*>& OutQueuedPipelineJobs)
 {
 	for (int32 Index = 0; Index < QueuedJobs.Num(); ++Index)
 	{
@@ -416,8 +420,36 @@ static void SplitJobsByType(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs
 	}
 }
 
+// Builds the virtual path for an externalized shared input as <root>/<sanitized name>. The name is sanitized for use
+// as a filename; if the full path would exceed the platform path limit, the name is truncated and hash-suffixed so
+// truncation cannot make two distinct names collide.
+static FString MakeSharedInputVirtualPath(const FExternalizedSharedInputCache& SharedInputCache, FStringView Name)
+{
+	TStringBuilder<256> SanitizedName;
+	for (TCHAR Ch : Name)
+	{
+		const TCHAR* ValidSpecialChars = TEXT("_-+()[]");
+		SanitizedName << ((TChar<TCHAR>::IsAlnum(Ch) || FCString::Strchr(ValidSpecialChars, Ch) != nullptr) ? Ch : TEXT('-'));
+	}
+
+	const int32 PathLimit = FPlatformMisc::GetExternalAppMaxPathLength();
+	const int32 MaxNameLen = PathLimit - SharedInputCache.RootPath.Len() - 1; // -1 for the path separator
+	constexpr int32 HashSuffixLen = 17; // '-' plus 16 hex digits
+	if (SanitizedName.Len() > MaxNameLen)
+	{
+		checkf(MaxNameLen >= HashSuffixLen + 1, TEXT("Shared input virtual path root '%s' leaves no room for file names within the platform path limit of %d"), *SharedInputCache.RootPath, PathLimit);
+		const uint64 NameHash = FXxHash64::HashBuffer(Name.GetData(), Name.Len() * sizeof(TCHAR)).Hash;
+		SanitizedName.RemoveSuffix(SanitizedName.Len() - (MaxNameLen - HashSuffixLen));
+		SanitizedName.Appendf(TEXT("-%016llx"), NameHash);
+	}
+
+	TStringBuilder<512> VirtualPath;
+	FPathViews::Append(VirtualPath, SharedInputCache.RootPath, SanitizedName);
+	return FString(VirtualPath);
+}
+
 // Serialize Queued Job information
-bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& InTransferFile, EWriteTasksFlags Flags, TArray<FMemoryView>* OutCompressedSource)
+bool FShaderCompileWorkerUtil::WriteTasks(TConstArrayView<FShaderCommonCompileJobPtr> QueuedJobs, FArchive& InTransferFile, EWriteTasksFlags Flags, TArray<FMemoryView>* OutCompressedSource, FExternalizedSharedInputCache* SharedInputCache, TArray<FExternalizedSharedInput>* OutSharedInputs)
 {
 	int32 InputVersion = ShaderCompileWorkerInputVersion;
 	InTransferFile << InputVersion;
@@ -433,15 +465,43 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 		TransferFile << FormatNone;
 	}
 
+	const bool bExternalizeSharedInputs = EnumHasAnyFlags(Flags, FShaderCompileWorkerUtil::EWriteTasksFlags::ExternalizeSharedInputs);
+	checkf(!bExternalizeSharedInputs || (SharedInputCache && OutSharedInputs && !SharedInputCache->RootPath.IsEmpty()),
+		TEXT("Externalizing shared inputs requires a cache with a virtual path root and an output array for the externalized blobs"));
+
+	uint8 SharedInputsExternalized = bExternalizeSharedInputs ? 1 : 0;
+	TransferFile << SharedInputsExternalized;
+
 	static TMap<FName, uint32> FormatVersionMap = GetFormatVersionMap();
 
-	TransferFile << FormatVersionMap;
+	if (bExternalizeSharedInputs)
+	{
+		// The format version map is process-constant, so a single fixed path serves the whole session.
+		FString FormatVersionMapPath = MakeSharedInputVirtualPath(*SharedInputCache, TEXT("FormatVersionMap"));
+		bool bAlreadyEmitted = false;
+		SharedInputCache->EmittedPersistentPaths.Add(FormatVersionMapPath, &bAlreadyEmitted);
+		if (!bAlreadyEmitted)
+		{
+			TArray<uint8> Bytes;
+			FMemoryWriter Writer(Bytes);
+			BeginExternalizedSharedInput(Writer, FExternalizedSharedInputHeader::FormatVersionMapMagic);
+			Writer << FormatVersionMap;
+			FinalizeExternalizedSharedInput(Writer, Bytes, FExternalizedSharedInputHeader::FormatVersionMapMagic);
+			OutSharedInputs->Add({ FormatVersionMapPath, MakeSharedBufferFromArray(MoveTemp(Bytes)), /*bSessionPersistent*/ true });
+		}
+		TransferFile << FormatVersionMapPath;
+	}
+	else
+	{
+		TransferFile << FormatVersionMap;
+	}
 
 	TArray<FShaderCompileJob*> QueuedSingleJobs;
 	TArray<FShaderPipelineCompileJob*> QueuedPipelineJobs;
 	SplitJobsByType(QueuedJobs, QueuedSingleJobs, QueuedPipelineJobs);
 
 	TArray<TRefCountPtr<FSharedShaderCompilerEnvironment>> SharedEnvironments;
+	TMap<const FSharedShaderCompilerEnvironment*, FString> SharedEnvironmentPaths;
 	TArray<const FShaderParametersMetadata*> RequestShaderParameterStructures;
 
 	// gather shared environments and parameter structures, these tend to be shared between jobs
@@ -481,19 +541,46 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 			}
 		}
 
-		int32 NumSharedEnvironments = SharedEnvironments.Num();
-		TransferFile << NumSharedEnvironments;
-
-		for (int32 EnvironmentIndex = 0; EnvironmentIndex < SharedEnvironments.Num(); EnvironmentIndex++)
+		if (bExternalizeSharedInputs)
 		{
-			SharedEnvironments[EnvironmentIndex]->SerializeCompilationDependencies(TransferFile);
+			// An environment's virtual file registration lives exactly as long as the environment instance: the
+			// release handle attached here is destroyed when the last job referencing the environment is gone,
+			// telling the controller to delete the file. Every task still carries the bytes (serialized once and
+			// cached on the environment) so the controller can register the file lazily and re-register it when a
+			// build session is restarted; a given path is never re-registered after its handle was released.
+			for (const TRefCountPtr<FSharedShaderCompilerEnvironment>& Environment : SharedEnvironments)
+			{
+				TStringBuilder<256> EnvironmentName;
+				EnvironmentName << TEXT("Env_") << Environment->SessionUniqueId;
+				if (!Environment->DebugName.IsEmpty())
+				{
+					EnvironmentName << TEXT('_') << Environment->DebugName;
+				}
+				FString EnvironmentPath = MakeSharedInputVirtualPath(*SharedInputCache, EnvironmentName);
+				if (!Environment->ExternalizedReleaseHandle && SharedInputCache->CreateEnvironmentReleaseHandle)
+				{
+					Environment->ExternalizedReleaseHandle = SharedInputCache->CreateEnvironmentReleaseHandle(EnvironmentPath);
+				}
+				OutSharedInputs->Add({ EnvironmentPath, Environment->GetSerializedCompilationDependencies(), /*bSessionPersistent*/ false });
+				SharedEnvironmentPaths.Add(Environment.GetReference(), MoveTemp(EnvironmentPath));
+			}
+		}
+		else
+		{
+			int32 NumSharedEnvironments = SharedEnvironments.Num();
+			TransferFile << NumSharedEnvironments;
+
+			for (int32 EnvironmentIndex = 0; EnvironmentIndex < SharedEnvironments.Num(); EnvironmentIndex++)
+			{
+				SharedEnvironments[EnvironmentIndex]->SerializeCompilationDependencies(TransferFile);
+			}
 		}
 	}
 
 	// Write shader parameter structures
 	TArray<const FShaderParametersMetadata*> AllShaderParameterStructures;
 	{
-		// List all dependencies.
+		// List all dependencies. The post-order iteration guarantees nested structures precede structures referencing them.
 		for (int32 StructId = 0; StructId < RequestShaderParameterStructures.Num(); StructId++)
 		{
 			RequestShaderParameterStructures[StructId]->IterateStructureMetadataDependencies(
@@ -503,10 +590,9 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 			});
 		}
 
-		// Write all shader parameter structure.
-		int32 NumParameterStructures = AllShaderParameterStructures.Num();
-		TransferFile << NumParameterStructures;
-		for (const FShaderParametersMetadata* Struct : AllShaderParameterStructures)
+		// Writes one structure; the caller-provided function writes the reference to a member's nested structure
+		// (an array index into this task's structure list, or a virtual path when shared inputs are externalized).
+		auto WriteParameterStructure = [](FArchive& Ar, const FShaderParametersMetadata* Struct, TFunctionRef<void(FArchive&, const FShaderParametersMetadata*)> WriteStructReference)
 		{
 			FString LayoutName = Struct->GetLayout().GetDebugName();
 			FString StructTypeName = Struct->GetStructTypeName();
@@ -519,14 +605,14 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 
 			static_assert(sizeof(UseCase) == sizeof(FShaderParametersMetadata::EUseCase), "Cast failure.");
 
-			TransferFile << LayoutName;
-			TransferFile << StructTypeName;
-			TransferFile << ShaderVariableName;
-			TransferFile << UseCase;
-			TransferFile << StructFileName;
-			TransferFile << StructFileLine;
-			TransferFile << Size;
-			TransferFile << MemberCount;
+			Ar << LayoutName;
+			Ar << StructTypeName;
+			Ar << ShaderVariableName;
+			Ar << UseCase;
+			Ar << StructFileName;
+			Ar << StructFileLine;
+			Ar << Size;
+			Ar << MemberCount;
 
 			for (const FShaderParametersMetadata::FMember& Member : Struct->GetMembers())
 			{
@@ -539,26 +625,85 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 				uint32 NumRows = Member.GetNumRows();
 				uint32 NumColumns = Member.GetNumColumns();
 				uint32 NumElements = Member.GetNumElements();
-				int32 StructMetadataIndex = INDEX_NONE;
-				if (Member.GetStructMetadata())
-				{
-					StructMetadataIndex = AllShaderParameterStructures.Find(Member.GetStructMetadata());
-					check(StructMetadataIndex != INDEX_NONE);
-				}
 
 				static_assert(sizeof(BaseType) == sizeof(EUniformBufferBaseType), "Cast failure.");
 				static_assert(sizeof(PrecisionModifier) == sizeof(EShaderPrecisionModifier::Type), "Cast failure.");
 
-				TransferFile << Name;
-				TransferFile << ShaderType;
-				TransferFile << FileLine;
-				TransferFile << Offset;
-				TransferFile << BaseType;
-				TransferFile << PrecisionModifier;
-				TransferFile << NumRows;
-				TransferFile << NumColumns;
-				TransferFile << NumElements;
-				TransferFile << StructMetadataIndex;
+				Ar << Name;
+				Ar << ShaderType;
+				Ar << FileLine;
+				Ar << Offset;
+				Ar << BaseType;
+				Ar << PrecisionModifier;
+				Ar << NumRows;
+				Ar << NumColumns;
+				Ar << NumElements;
+				WriteStructReference(Ar, Member.GetStructMetadata());
+			}
+		};
+
+		if (bExternalizeSharedInputs)
+		{
+			// Each structure becomes its own self-contained session-persistent blob, content-addressed by hashing its
+			// serialized bytes into the virtual path. The type name alone is not unique — every shader class's root
+			// struct is declared as an inner 'FParameters', so all of them stringize to the same type name — and it is
+			// kept in the path purely for readability. Members reference nested structures by virtual path, and the
+			// post-order of AllShaderParameterStructures guarantees every nested structure's path is cached before it
+			// is needed, so a structure's hash transitively covers the content of everything it references.
+			for (const FShaderParametersMetadata* Struct : AllShaderParameterStructures)
+			{
+				if (SharedInputCache->ParameterStructurePaths.Contains(Struct))
+				{
+					continue;
+				}
+
+				TArray<uint8> Bytes;
+				FMemoryWriter Writer(Bytes);
+				BeginExternalizedSharedInput(Writer, FExternalizedSharedInputHeader::ParameterStructureMagic);
+				WriteParameterStructure(Writer, Struct,
+					[SharedInputCache](FArchive& Ar, const FShaderParametersMetadata* NestedStruct)
+					{
+						FString NestedStructPath;
+						if (NestedStruct)
+						{
+							NestedStructPath = SharedInputCache->ParameterStructurePaths.FindChecked(NestedStruct);
+						}
+						Ar << NestedStructPath;
+					});
+				FinalizeExternalizedSharedInput(Writer, Bytes, FExternalizedSharedInputHeader::ParameterStructureMagic);
+
+				TStringBuilder<256> StructName;
+				StructName << TEXT("ParamStruct_") << Struct->GetStructTypeName() << TEXT('_');
+				StructName.Appendf(TEXT("%016llx"), FXxHash64::HashBuffer(Bytes.GetData(), Bytes.Num()).Hash);
+				FString StructPath = MakeSharedInputVirtualPath(*SharedInputCache, StructName);
+
+				bool bAlreadyEmitted = false;
+				SharedInputCache->EmittedPersistentPaths.Add(StructPath, &bAlreadyEmitted);
+				if (!bAlreadyEmitted)
+				{
+					OutSharedInputs->Add({ StructPath, MakeSharedBufferFromArray(MoveTemp(Bytes)), /*bSessionPersistent*/ true });
+				}
+				SharedInputCache->ParameterStructurePaths.Add(Struct, MoveTemp(StructPath));
+			}
+		}
+		else
+		{
+			// Write all shader parameter structure.
+			int32 NumParameterStructures = AllShaderParameterStructures.Num();
+			TransferFile << NumParameterStructures;
+			for (const FShaderParametersMetadata* Struct : AllShaderParameterStructures)
+			{
+				WriteParameterStructure(TransferFile, Struct,
+					[&AllShaderParameterStructures](FArchive& Ar, const FShaderParametersMetadata* NestedStruct)
+					{
+						int32 StructMetadataIndex = INDEX_NONE;
+						if (NestedStruct)
+						{
+							StructMetadataIndex = AllShaderParameterStructures.Find(NestedStruct);
+							check(StructMetadataIndex != INDEX_NONE);
+						}
+						Ar << StructMetadataIndex;
+					});
 			}
 		}
 	}
@@ -584,7 +729,14 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 			{
 				QueuedSingleJobs[JobIndex]->SerializeWorkerInput(TransferFile);
 			}
-			QueuedSingleJobs[JobIndex]->Input.SerializeSharedInputs(TransferFile, SharedEnvironments, AllShaderParameterStructures);
+			if (bExternalizeSharedInputs)
+			{
+				QueuedSingleJobs[JobIndex]->Input.SerializeSharedInputsExternalized(TransferFile, SharedEnvironmentPaths, SharedInputCache->ParameterStructurePaths);
+			}
+			else
+			{
+				QueuedSingleJobs[JobIndex]->Input.SerializeSharedInputs(TransferFile, SharedEnvironments, AllShaderParameterStructures);
+			}
 		}
 	}
 
@@ -612,7 +764,14 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 				{
 					PipelineJob->StageJobs[Index]->SerializeWorkerInput(TransferFile);
 				}
-				PipelineJob->StageJobs[Index]->Input.SerializeSharedInputs(TransferFile, SharedEnvironments, AllShaderParameterStructures);
+				if (bExternalizeSharedInputs)
+				{
+					PipelineJob->StageJobs[Index]->Input.SerializeSharedInputsExternalized(TransferFile, SharedEnvironmentPaths, SharedInputCache->ParameterStructurePaths);
+				}
+				else
+				{
+					PipelineJob->StageJobs[Index]->Input.SerializeSharedInputs(TransferFile, SharedEnvironments, AllShaderParameterStructures);
+				}
 			}
 		}
 	}
@@ -1072,11 +1231,233 @@ const TArray<const IShaderFormat*>& FShaderCompileWorkerUtil::GetShaderFormats()
 	return true;
 }
 
+// Reads one shader parameter structure in the format written by WriteTasks. String storage is allocated from the
+// caller-provided arrays, which must outlive the returned structure. The caller-provided function reads the reference
+// to a member's nested structure (an array index or a virtual path, matching how the structure was written).
+static TUniquePtr<FShaderParametersMetadata> ReadParameterStructure(
+	FArchive& Ar,
+	TArray<TUniquePtr<FString>>& AllocatedStrings,
+	TArray<TUniquePtr<FAnsiString>>& AllocatedAnsiStrings,
+	TFunctionRef<const FShaderParametersMetadata* (FArchive&)> ReadStructReference)
+{
+	// Strings are kept as allocated const TCHAR*/ANSICHAR* to avoid switching runtime FShaderParametersMetadata to FString.
+	auto DeserializeConstTCHAR = [&AllocatedStrings](FArchive& Archive)
+	{
+		FString Name;
+		Archive << Name;
+
+		const TCHAR* CharName = nullptr;
+		if (Name.Len() != 0)
+		{
+			if (AllocatedStrings.GetSlack() == 0)
+			{
+				AllocatedStrings.Reserve(AllocatedStrings.Num() + 1024);
+			}
+			CharName = **AllocatedStrings.Add_GetRef(MakeUnique<FString>(MoveTemp(Name)));
+		}
+		return CharName;
+	};
+
+	auto DeserializeConstANSICHAR = [&AllocatedAnsiStrings](FArchive& Archive)
+	{
+		FString Name;
+		Archive << Name;
+
+		const ANSICHAR* CharName = nullptr;
+		if (Name.Len() != 0)
+		{
+			if (AllocatedAnsiStrings.GetSlack() == 0)
+			{
+				AllocatedAnsiStrings.Reserve(AllocatedAnsiStrings.Num() + 1024);
+			}
+			CharName = **AllocatedAnsiStrings.Add_GetRef(MakeUnique<FAnsiString>(MoveTemp(Name)));
+		}
+		return CharName;
+	};
+
+	const TCHAR* LayoutName;
+	const TCHAR* StructTypeName;
+	const TCHAR* ShaderVariableName;
+	FShaderParametersMetadata::EUseCase UseCase;
+	const ANSICHAR* StructFileName;
+	int32 StructFileLine;
+	uint32 Size;
+	int32 MemberCount;
+
+	LayoutName = DeserializeConstTCHAR(Ar);
+	StructTypeName = DeserializeConstTCHAR(Ar);
+	ShaderVariableName = DeserializeConstTCHAR(Ar);
+	Ar << UseCase;
+	StructFileName = DeserializeConstANSICHAR(Ar);
+	Ar << StructFileLine;
+	Ar << Size;
+	Ar << MemberCount;
+
+	TArray<FShaderParametersMetadata::FMember> Members;
+	Members.Reserve(MemberCount);
+
+	for (int32 MemberIndex = 0; MemberIndex < MemberCount; MemberIndex++)
+	{
+		const TCHAR* Name;
+		const TCHAR* ShaderType;
+		int32 FileLine;
+		uint32 Offset;
+		uint8 BaseType;
+		uint8 PrecisionModifier;
+		uint32 NumRows;
+		uint32 NumColumns;
+		uint32 NumElements;
+
+		static_assert(sizeof(BaseType) == sizeof(EUniformBufferBaseType), "Cast failure.");
+		static_assert(sizeof(PrecisionModifier) == sizeof(EShaderPrecisionModifier::Type), "Cast failure.");
+
+		Name = DeserializeConstTCHAR(Ar);
+		ShaderType = DeserializeConstTCHAR(Ar);
+		Ar << FileLine;
+		Ar << Offset;
+		Ar << BaseType;
+		Ar << PrecisionModifier;
+		Ar << NumRows;
+		Ar << NumColumns;
+		Ar << NumElements;
+		const FShaderParametersMetadata* StructMetadata = ReadStructReference(Ar);
+
+		if (ShaderType == nullptr)
+		{
+			ShaderType = TEXT("");
+		}
+
+		FShaderParametersMetadata::FMember Member(
+			Name,
+			ShaderType,
+			FileLine,
+			Offset,
+			EUniformBufferBaseType(BaseType),
+			EShaderPrecisionModifier::Type(PrecisionModifier),
+			NumRows,
+			NumColumns,
+			NumElements,
+			StructMetadata);
+		Members.Add(Member);
+	}
+
+	return MakeUnique<FShaderParametersMetadata>(
+		UseCase,
+		EUniformBufferBindingFlags::Shader,
+		/* InLayoutName = */ LayoutName,
+		/* InStructTypeName = */ StructTypeName,
+		/* InShaderVariableName = */ ShaderVariableName,
+		/* InStaticSlotName = */ nullptr,
+		StructFileName,
+		StructFileLine,
+		Size,
+		Members,
+		/* bForceCompleteInitialization = */ true);
+}
+
+// Validates the verification header of an externalized shared input blob. On failure reports a detailed error via
+// FSCWErrorCode and returns false; on success deserialization should begin at FExternalizedSharedInputHeader::SerializedSize.
+static bool ValidateExternalizedSharedInput(const TArray<uint8>& Blob, uint32 ExpectedMagic, const FString& VirtualPath)
+{
+	auto MagicString = [](uint32 Magic)
+	{
+		FString Result;
+		for (int32 Shift = 24; Shift >= 0; Shift -= 8)
+		{
+			const TCHAR Char = TCHAR((Magic >> Shift) & 0xff);
+			Result.AppendChar(FChar::IsPrint(Char) ? Char : TEXT('?'));
+		}
+		return Result;
+	};
+
+	if (Blob.Num() < FExternalizedSharedInputHeader::SerializedSize)
+	{
+		FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, FString::Printf(TEXT("Shared input file '%s' is smaller (%d bytes) than the verification header."), *VirtualPath, Blob.Num()));
+		return false;
+	}
+
+	FExternalizedSharedInputHeader Header;
+	FMemoryReader Reader(Blob);
+	Reader << Header;
+
+	if (Header.Magic != ExpectedMagic)
+	{
+		FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, FString::Printf(TEXT("Shared input file '%s' was served the wrong content: expected magic %s, found %s (%u bytes)."), *VirtualPath, *MagicString(ExpectedMagic), *MagicString(Header.Magic), Blob.Num()));
+		return false;
+	}
+
+	const uint64 ActualPayloadSize = uint64(Blob.Num()) - FExternalizedSharedInputHeader::SerializedSize;
+	if (Header.PayloadSize != ActualPayloadSize)
+	{
+		FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, FString::Printf(TEXT("Shared input file '%s' is truncated or padded: header declares %llu payload bytes, file contains %llu."), *VirtualPath, Header.PayloadSize, ActualPayloadSize));
+		return false;
+	}
+
+	const uint64 ActualPayloadHash = FXxHash64::HashBuffer(Blob.GetData() + FExternalizedSharedInputHeader::SerializedSize, ActualPayloadSize).Hash;
+	if (Header.PayloadHash != ActualPayloadHash)
+	{
+		FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, FString::Printf(TEXT("Shared input file '%s' content is corrupt: payload hash %016llx does not match header hash %016llx."), *VirtualPath, ActualPayloadHash, Header.PayloadHash));
+		return false;
+	}
+
+	return true;
+}
+
+// Loads and reconstructs an externalized parameter structure by virtual path, recursively resolving nested structure
+// references (post-order write guarantees no cycles). The worker processes inputs sequentially on a single thread and
+// structure content per path is stable for the whole session, so reconstructed structures (a bounded set) are cached
+// for the process lifetime, spanning jobs when the worker process is reused. Returns null after reporting an error
+// via FSCWErrorCode if the file or any nested structure is missing.
+static const FShaderParametersMetadata* LoadExternalizedParameterStructure(const FString& VirtualPath, TFunctionRef<TArray<uint8> (const FString&)> LoadSharedInputFile)
+{
+	struct FCache
+	{
+		TArray<TUniquePtr<FString>> Strings;
+		TArray<TUniquePtr<FAnsiString>> AnsiStrings;
+		TMap<FString, TUniquePtr<FShaderParametersMetadata>> Structures;
+	};
+	static FCache Cache;
+
+	if (TUniquePtr<FShaderParametersMetadata>* Existing = Cache.Structures.Find(VirtualPath))
+	{
+		return Existing->Get();
+	}
+
+	TArray<uint8> Blob = LoadSharedInputFile(VirtualPath);
+	if (Blob.IsEmpty())
+	{
+		FSCWErrorCode::Report(FSCWErrorCode::MissingVirtualInputFile, FString::Printf(TEXT("Failed to load shared parameter structure file '%s'."), *VirtualPath));
+		return nullptr;
+	}
+	if (!ValidateExternalizedSharedInput(Blob, FExternalizedSharedInputHeader::ParameterStructureMagic, VirtualPath))
+	{
+		return nullptr;
+	}
+
+	FMemoryReader Reader(Blob);
+	Reader.Seek(FExternalizedSharedInputHeader::SerializedSize);
+	TUniquePtr<FShaderParametersMetadata> Structure = ReadParameterStructure(Reader, Cache.Strings, Cache.AnsiStrings,
+		[&LoadSharedInputFile](FArchive& Ar) -> const FShaderParametersMetadata*
+		{
+			FString NestedStructPath;
+			Ar << NestedStructPath;
+			return NestedStructPath.IsEmpty() ? nullptr : LoadExternalizedParameterStructure(NestedStructPath, LoadSharedInputFile);
+		});
+
+	if (FSCWErrorCode::IsSet())
+	{
+		// A nested structure failed to load; don't cache a structure with dangling references.
+		return nullptr;
+	}
+	return Cache.Structures.Add(VirtualPath, MoveTemp(Structure)).Get();
+}
+
 void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 	FArchive* InputFilePtr,
 	const FString& DumpDebugInfoPathOverride,
 	TConstArrayView<FString> DebugSourceFiles,
 	TFunctionRef<TArray<uint8> (int32)> LoadVirtualSourceFile,
+	TFunctionRef<TArray<uint8> (const FString&)> LoadSharedInputFile,
 	int32& OutNumProcessedJobs,
 	TArray<FShaderCompileJob>& OutSingleJobs,
 	TArray<FShaderPipelineCompileJob>& OutPipelineJobs,
@@ -1122,8 +1503,33 @@ void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 	FMemoryReader InputMemory(UncompressedData);
 	FArchive& InputFile = bWasCompressed ? InputMemory : *InputFilePtr;
 
+	uint8 SharedInputsExternalized = 0;
+	InputFile << SharedInputsExternalized;
+	const bool bSharedInputsExternalized = SharedInputsExternalized != 0;
+
 	TMap<FName, uint32> ReceivedFormatVersionMap;
-	InputFile << ReceivedFormatVersionMap;
+	if (bSharedInputsExternalized)
+	{
+		FString FormatVersionMapPath;
+		InputFile << FormatVersionMapPath;
+		TArray<uint8> Blob = LoadSharedInputFile(FormatVersionMapPath);
+		if (Blob.IsEmpty())
+		{
+			FSCWErrorCode::Report(FSCWErrorCode::MissingVirtualInputFile, FString::Printf(TEXT("Failed to load shared format version map file '%s'."), *FormatVersionMapPath));
+			return;
+		}
+		if (!ValidateExternalizedSharedInput(Blob, FExternalizedSharedInputHeader::FormatVersionMapMagic, FormatVersionMapPath))
+		{
+			return;
+		}
+		FMemoryReader Reader(Blob);
+		Reader.Seek(FExternalizedSharedInputHeader::SerializedSize);
+		Reader << ReceivedFormatVersionMap;
+	}
+	else
+	{
+		InputFile << ReceivedFormatVersionMap;
+	}
 
 	const TMap<FName, uint32>& FormatVersionMap = GetShaderFormatVersionMap();
 
@@ -1139,46 +1545,9 @@ void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 	// Initialize shader hash cache before reading any includes.
 	InitializeShaderHashCache();
 
-	// Array of string used as const TCHAR* during compilation process.
-	TArray<TUniquePtr<FString>> AllocatedStrings;
-	auto DeserializeConstTCHAR = [&AllocatedStrings](FArchive& Archive)
-	{
-		FString Name;
-		Archive << Name;
-
-		const TCHAR* CharName = nullptr;
-		if (Name.Len() != 0)
-		{
-			if (AllocatedStrings.GetSlack() == 0)
-			{
-				AllocatedStrings.Reserve(AllocatedStrings.Num() + 1024);
-			}
-			CharName = **AllocatedStrings.Add_GetRef(MakeUnique<FString>(MoveTemp(Name)));
-		}
-		return CharName;
-	};
-
-	// Array of string used as const ANSICHAR* during compilation process.
-	TArray<TUniquePtr<FAnsiString>> AllocatedAnsiStrings;
-	auto DeserializeConstANSICHAR = [&AllocatedAnsiStrings](FArchive& Archive)
-	{
-		FString Name;
-		Archive << Name;
-
-		const ANSICHAR* CharName = nullptr;
-		if (Name.Len() != 0)
-		{
-			if (AllocatedAnsiStrings.GetSlack() == 0)
-			{
-				AllocatedAnsiStrings.Reserve(AllocatedAnsiStrings.Num() + 1024);
-			}
-			CharName = **AllocatedAnsiStrings.Add_GetRef(MakeUnique<FAnsiString>(MoveTemp(Name)));
-		}
-		return CharName;
-	};
-
 	// Shared environments
 	TArray<FShaderCompilerEnvironment> SharedEnvironments;
+	if (!bSharedInputsExternalized)
 	{
 		int32 NumSharedEnvironments = 0;
 		InputFile << NumSharedEnvironments;
@@ -1191,9 +1560,47 @@ void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 		}
 	}
 
+	// Environments loaded by virtual path when shared inputs are externalized, populated lazily on first reference.
+	// Unlike parameter structures, environments are unbounded over a reused worker's lifetime (roughly one per
+	// material), so this map lives per input file rather than per process.
+	TMap<FString, TUniquePtr<FShaderCompilerEnvironment>> LoadedSharedEnvironments;
+	auto LoadSharedEnvironment = [&LoadedSharedEnvironments, &LoadSharedInputFile](const FString& VirtualPath) -> const FShaderCompilerEnvironment*
+	{
+		if (TUniquePtr<FShaderCompilerEnvironment>* Existing = LoadedSharedEnvironments.Find(VirtualPath))
+		{
+			return Existing->Get();
+		}
+
+		TArray<uint8> Blob = LoadSharedInputFile(VirtualPath);
+		if (Blob.IsEmpty())
+		{
+			FSCWErrorCode::Report(FSCWErrorCode::MissingVirtualInputFile, FString::Printf(TEXT("Failed to load shared environment file '%s'."), *VirtualPath));
+			return nullptr;
+		}
+		if (!ValidateExternalizedSharedInput(Blob, FExternalizedSharedInputHeader::EnvironmentMagic, VirtualPath))
+		{
+			return nullptr;
+		}
+
+		FMemoryReader Reader(Blob);
+		Reader.Seek(FExternalizedSharedInputHeader::SerializedSize);
+		TUniquePtr<FShaderCompilerEnvironment> Environment = MakeUnique<FShaderCompilerEnvironment>();
+		Environment->SerializeCompilationDependencies(Reader);
+		return LoadedSharedEnvironments.Add(VirtualPath, MoveTemp(Environment)).Get();
+	};
+
+	auto LoadParameterStructure = [&LoadSharedInputFile](const FString& VirtualPath) -> const FShaderParametersMetadata*
+	{
+		return LoadExternalizedParameterStructure(VirtualPath, LoadSharedInputFile);
+	};
+
 	// All the shader parameter structures
-	// Note: this is a bit more complicated, purposefully to avoid switch const TCHAR* to FString in runtime FShaderParametersMetadata.
+	// Note: string storage is kept separate to avoid switching const TCHAR* to FString in runtime FShaderParametersMetadata,
+	// and must outlive ParameterStructures.
+	TArray<TUniquePtr<FString>> AllocatedStrings;
+	TArray<TUniquePtr<FAnsiString>> AllocatedAnsiStrings;
 	TArray<TUniquePtr<FShaderParametersMetadata>> ParameterStructures;
+	if (!bSharedInputsExternalized)
 	{
 		int32 NumParameterStructures = 0;
 		InputFile << NumParameterStructures;
@@ -1201,91 +1608,13 @@ void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 
 		for (int32 StructIndex = 0; StructIndex < NumParameterStructures; StructIndex++)
 		{
-			const TCHAR* LayoutName;
-			const TCHAR* StructTypeName;
-			const TCHAR* ShaderVariableName;
-			FShaderParametersMetadata::EUseCase UseCase;
-			const ANSICHAR* StructFileName;
-			int32 StructFileLine;
-			uint32 Size;
-			int32 MemberCount;
-
-			LayoutName = DeserializeConstTCHAR(InputFile);
-			StructTypeName = DeserializeConstTCHAR(InputFile);
-			ShaderVariableName = DeserializeConstTCHAR(InputFile);
-			InputFile << UseCase;
-			StructFileName = DeserializeConstANSICHAR(InputFile);
-			InputFile << StructFileLine;
-			InputFile << Size;
-			InputFile << MemberCount;
-
-			TArray<FShaderParametersMetadata::FMember> Members;
-			Members.Reserve(MemberCount);
-
-			for (int32 MemberIndex = 0; MemberIndex < MemberCount; MemberIndex++)
-			{
-				const TCHAR* Name;
-				const TCHAR* ShaderType;
-				int32 FileLine;
-				uint32 Offset;
-				uint8 BaseType;
-				uint8 PrecisionModifier;
-				uint32 NumRows;
-				uint32 NumColumns;
-				uint32 NumElements;
-				int32 StructMetadataIndex;
-
-				static_assert(sizeof(BaseType) == sizeof(EUniformBufferBaseType), "Cast failure.");
-				static_assert(sizeof(PrecisionModifier) == sizeof(EShaderPrecisionModifier::Type), "Cast failure.");
-
-				Name = DeserializeConstTCHAR(InputFile);
-				ShaderType = DeserializeConstTCHAR(InputFile);
-				InputFile << FileLine;
-				InputFile << Offset;
-				InputFile << BaseType;
-				InputFile << PrecisionModifier;
-				InputFile << NumRows;
-				InputFile << NumColumns;
-				InputFile << NumElements;
-				InputFile << StructMetadataIndex;
-
-				if (ShaderType == nullptr)
+			ParameterStructures.Add(ReadParameterStructure(InputFile, AllocatedStrings, AllocatedAnsiStrings,
+				[&ParameterStructures](FArchive& Ar) -> const FShaderParametersMetadata*
 				{
-					ShaderType = TEXT("");
-				}
-
-				const FShaderParametersMetadata* StructMetadata = nullptr;
-				if (StructMetadataIndex != INDEX_NONE)
-				{
-					StructMetadata = ParameterStructures[StructMetadataIndex].Get();
-				}
-
-				FShaderParametersMetadata::FMember Member(
-					Name,
-					ShaderType,
-					FileLine,
-					Offset,
-					EUniformBufferBaseType(BaseType),
-					EShaderPrecisionModifier::Type(PrecisionModifier),
-					NumRows,
-					NumColumns,
-					NumElements,
-					StructMetadata);
-				Members.Add(Member);
-			}
-
-			ParameterStructures.Add(MakeUnique<FShaderParametersMetadata>(
-				UseCase,
-				EUniformBufferBindingFlags::Shader,
-				/* InLayoutName = */ LayoutName,
-				/* InStructTypeName = */ StructTypeName,
-				/* InShaderVariableName = */ ShaderVariableName,
-				/* InStaticSlotName = */ nullptr,
-				StructFileName,
-				StructFileLine,
-				Size,
-				Members,
-				/* bForceCompleteInitialization = */ true));
+					int32 StructMetadataIndex;
+					Ar << StructMetadataIndex;
+					return StructMetadataIndex == INDEX_NONE ? nullptr : ParameterStructures[StructMetadataIndex].Get();
+				}));
 		}
 	}
 
@@ -1398,7 +1727,18 @@ void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 				}
 			}
 
-			Job.Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
+			if (bSharedInputsExternalized)
+			{
+				Job.Input.DeserializeSharedInputsExternalized(InputFile, LoadSharedEnvironment, LoadParameterStructure);
+				if (FSCWErrorCode::IsSet())
+				{
+					return;
+				}
+			}
+			else
+			{
+				Job.Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
+			}
 
 			// Process the job.
 			CompileShader(GetShaderFormats(), Job, &OutNumProcessedJobs);
@@ -1459,7 +1799,18 @@ void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 						return;
 					}
 				}
-				Job->Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
+				if (bSharedInputsExternalized)
+				{
+					Job->Input.DeserializeSharedInputsExternalized(InputFile, LoadSharedEnvironment, LoadParameterStructure);
+					if (FSCWErrorCode::IsSet())
+					{
+						return;
+					}
+				}
+				else
+				{
+					Job->Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
+				}
 
 				// SCW doesn't run DDPI, GShaderHasCache Initialize is run at start with no knowledge of the CustomPlatforms
 				// CustomPlatforms are known when we parse the WorkerInput so we populate the Directory here

@@ -462,9 +462,15 @@ protected:
 
 private:
 
-	void DispatchShaderCompileJobsBatch(TArray<FShaderCommonCompileJobPtr>& JobsToSerialize);
+	void DispatchShaderCompileJobsBatch(TConstArrayView<FShaderCommonCompileJobPtr> JobsToSerialize);
 
 	virtual const TCHAR* GetThreadName() const override;
+
+	/**
+	 * State persisting across dispatches when the controller externalizes shared inputs into virtual files
+	 * (see IDistributedBuildController::GetSharedInputVirtualFileRoot); null when it does not.
+	 */
+	TUniquePtr<struct FExternalizedSharedInputCache> SharedInputCache;
 };
 
 /** Results for a single compiled and finalized shader map. */

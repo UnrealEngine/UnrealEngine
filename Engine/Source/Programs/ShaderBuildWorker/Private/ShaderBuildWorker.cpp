@@ -75,8 +75,15 @@ void FCompileShaderJobsBuildFunction::Build(UE::DerivedData::FBuildContext& Cont
 				return Output;
 			};
 
+			// Externalized shared inputs are only produced for controllers using virtual files, which this worker's
+			// input path never is; returning empty makes any unexpected reference report a missing input file.
+			auto LoadVirtualSharedInput = [](const FString& VirtualPath) -> TArray<uint8>
+			{
+				return TArray<uint8>();
+			};
+
 			FShaderCompileWorkerUtil::ProcessInputFromArchive(&InputAr, {}, DebugSourceFiles, LoadVirtualSourceFile,
-				NumProcessedJobs, SingleJobs, PipelineJobs, PipelineJobNames);
+				LoadVirtualSharedInput, NumProcessedJobs, SingleJobs, PipelineJobs, PipelineJobNames);
 
 			WorkerDiagnostics.BatchProcessTime = FPlatformTime::Seconds() - BatchProcessStartTime;
 		}
