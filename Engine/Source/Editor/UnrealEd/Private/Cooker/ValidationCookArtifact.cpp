@@ -2,20 +2,19 @@
 
 #include "Cooker/ValidationCookArtifact.h"
 
+#include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookArtifactView.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Engine/Level.h"
-#include "Hash/Blake3.h"
 #include "JsonUtils/RapidJsonUtils.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/DataValidation.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "UObject/Class.h"
-#include "UObject/UObjectGlobals.h"
 
 namespace UE::Cook
 {
@@ -228,76 +227,12 @@ void FValidationCookArtifact::FilterExternalPackagesToValidate(const FName Packa
 	if (InOutExternalPackages.Num() > 0)
 	{
 		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
-		auto ComputeExternalPackageValidationHash = 
-			[&AssetRegistry](const FName PackageName, const FAssetPackageData& PackageData) -> FIoHash
-			{
-				FBlake3 Hasher;
+		TArray<FName> ExternalPackageNames;
+		ExternalPackageNames.Reserve(InOutExternalPackages.Num());
+		Algo::Transform(InOutExternalPackages, ExternalPackageNames, &FAssetData::PackageName);
 
-				// Include the package saved hash
-				{
-					const FIoHash SavedHash = PackageData.GetPackageSavedHash();
-					Hasher.Update(MakeMemoryView(SavedHash.GetBytes(), sizeof(FIoHash::ByteArray)));
-				}
-
-				// Include the schema hash of each imported class to detect property layout changes without a resave
-				{
-					TArray<FName> ImportedClasses = PackageData.ImportedClasses;
-					ImportedClasses.Sort(FNameLexicalLess()); // Sort for determinism
-					for (const FName ClassName : ImportedClasses)
-					{
-						FNameBuilder ClassNameStr(ClassName);
-
-						// Note: This only includes C++ and Verse types, as BP classes will be handled via the dependency code below (without needing to load them)
-						if (FPackageName::IsScriptPackage(ClassNameStr.ToView()) || FPackageName::IsVersePackage(ClassNameStr.ToView()))
-						{
-							// ImportedClasses lists imported script symbols, which can be UClass, UScriptStruct, or UEnum. Load as the common base UStruct
-							if (const UStruct* ImportedStruct = LoadObject<UStruct>(nullptr, ClassNameStr.ToView()))
-							{
-								const FBlake3Hash& SchemaHash = ImportedStruct->GetSchemaHash(/*bSkipEditorOnly*/false);
-								Hasher.Update(MakeMemoryView(SchemaHash.GetBytes(), sizeof(FBlake3Hash)));
-							}
-						}
-					}
-				}
-
-				// Include the saved hash of each direct hard package dependency to detect changes in referenced assets
-				{
-					TArray<FName> Dependencies;
-					if (AssetRegistry.GetDependencies(PackageName, Dependencies, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard))
-					{
-						Dependencies.Sort(FNameLexicalLess()); // Sort for determinism
-						for (const FName Dependency : Dependencies)
-						{
-							FNameBuilder DependencyStr(Dependency);
-
-							// Skip C++ and Verse packages, as they were handled via the class imports above
-							if (!FPackageName::IsScriptPackage(DependencyStr.ToView()) && !FPackageName::IsVersePackage(DependencyStr.ToView()))
-							{
-								if (FAssetPackageData DependencyPackageData;
-									AssetRegistry.TryGetAssetPackageData(Dependency, DependencyPackageData) == AssetRegistry::EExists::Exists)
-								{
-									const FIoHash DependencySavedHash = DependencyPackageData.GetPackageSavedHash();
-									Hasher.Update(MakeMemoryView(DependencySavedHash.GetBytes(), sizeof(FIoHash::ByteArray)));
-								}
-							}
-						}
-					}
-				}
-
-				return FIoHash(Hasher.Finalize());
-			};
-
-		for (const FAssetData& ExternalPackage : InOutExternalPackages)
-		{
-			// Note: TryGetAssetPackageData only takes a read-lock, so this could be parallelized if needed
-			FAssetPackageData ExternalPackageData;
-			if (AssetRegistry.TryGetAssetPackageData(ExternalPackage.PackageName, ExternalPackageData) == AssetRegistry::EExists::Exists)
-			{
-				NewExternalPackageHashes.Add(ExternalPackage.PackageName, ComputeExternalPackageValidationHash(ExternalPackage.PackageName, ExternalPackageData));
-			}
-		}
+		NewExternalPackageHashes = UE::DataValidation::ComputePackageValidationHashes(ExternalPackageNames, /*bIncludeSoftRefs*/false);
 	}
 
 	// Compare these hashes against any previous state to know what's changed

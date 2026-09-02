@@ -3,18 +3,53 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IO/IoHash.h"
 #include "Logging/TokenizedMessage.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
 
 #include "DataValidation.generated.h"
 
+struct FAssetData;
+class FAssetPackageData;
+
 namespace UE::DataValidation
 {
 	extern COREUOBJECT_API const FName MessageLogName;
-}
 
-struct FAssetData;
+#if WITH_EDITOR
+	/**
+	 * Computes a hash representing the current on-disk state of a package, for use in detecting whether a package needs to be revalidated.
+	 *
+	 * @param PackageName			The package to compute the hash for.
+	 * @param bIncludeSoftRefs		If true, both hard and soft package dependencies are included in the hash. If false, only hard dependencies are included.
+	 * 
+	 * @return The computed hash, or an unset value if the package's data could not be found in the asset registry.
+	 */
+	COREUOBJECT_API TOptional<FIoHash> ComputePackageValidationHash(const FName PackageName, const bool bIncludeSoftRefs = true);
+
+	/**
+	 * Computes a hash representing the current on-disk state of a package, for use in detecting whether a package needs to be revalidated.
+	 *
+	 * @param PackageName			The package to compute the hash for.
+	 * @param PackageData			The pre-resolved package data, to avoid querying it again via the asset registry.
+	 * @param bIncludeSoftRefs		If true, both hard and soft package dependencies are included in the hash. If false, only hard dependencies are included.
+	 *
+	 * @return The computed hash.
+	 */
+	COREUOBJECT_API FIoHash ComputePackageValidationHash(const FName PackageName, const FAssetPackageData& PackageData, const bool bIncludeSoftRefs = true);
+
+	/**
+	 * Computes validation hashes for many packages.
+	 *
+	 * @param PackageNames			The packages to compute the hashes for.
+	 * @param bIncludeSoftRefs		If true, both hard and soft package dependencies are included in the hash. If false, only hard dependencies are included.
+	 *
+	 * @return The package name -> hash pairs for the packages whose data could be found in the asset registry. Packages that could not be found are omitted.
+	 */
+	COREUOBJECT_API TMap<FName, FIoHash> ComputePackageValidationHashes(TConstArrayView<FName> PackageNames, const bool bIncludeSoftRefs = true);
+#endif	// WITH_EDITOR
+}
 
 UENUM(BlueprintType)
 enum class EDataValidationUsecase : uint8
