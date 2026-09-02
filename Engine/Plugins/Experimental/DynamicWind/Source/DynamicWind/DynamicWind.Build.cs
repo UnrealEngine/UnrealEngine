@@ -32,9 +32,11 @@ namespace UnrealBuildTool.Rules
 				{
 					"Projects",
 					"CoreUObject",
+					"DeveloperSettings",
 					"Engine",
 					"SlateCore",
 					"Slate",
+					"Niagara",
 					"RenderCore",
 					"Renderer",
 					"RHICore",

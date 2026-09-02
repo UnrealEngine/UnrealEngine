@@ -15,20 +15,34 @@
 
 class FDynamicWindTransformProvider;
 class UDynamicWindData;
+class UDynamicWindGridSimulation;
 class UInstancedSkinnedMeshComponent;
 class USkeleton;
 class USkinnedAsset;
 class UTransformProviderData;
 
 UCLASS(BlueprintType, ClassGroup = (Rendering, Common))
-class UDynamicWindSubsystem : public UWorldSubsystem
+class UDynamicWindSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
 	DYNAMICWIND_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	DYNAMICWIND_API virtual void PostInitialize() override;
+	DYNAMICWIND_API virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	DYNAMICWIND_API virtual void PreDeinitialize() override;
+
+	DYNAMICWIND_API virtual void Tick(float DeltaTime) override;
+	DYNAMICWIND_API virtual bool IsTickable() const override;
+	DYNAMICWIND_API virtual TStatId GetStatId() const override;
+
+	/** True when the Dynamic Wind settings opt in to the grid. */
+	static DYNAMICWIND_API bool IsGridSimulationEnabled();
+
+	/**
+	 * The player-following wind grid if it exists and is currently enabled, otherwise null.
+	 */
+	DYNAMICWIND_API UDynamicWindGridSimulation* GetActiveGridSimulation() const;
 
 	static DYNAMICWIND_API bool IsEnabled();
 
@@ -82,9 +96,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind|ExternalVolume")
 	DYNAMICWIND_API void ReleaseExternalVolume(FDynamicWindSimulationVolumeHandle Handle);
 
+	/**
+	 * Contribute a velocity to the player-following wind grid for one frame, via NDC. 
+	 *
+	 * Lifetime belongs to whoever writes the channel: a Niagara emitter contributes for as long as its
+	 * particles live, whereas a caller here must call every frame to sustain a source.
+	 *
+	 * @param Position  World-space centre, cm.
+	 * @param Velocity  Velocity to contribute, cm/s.
+	 * @param Radius    Falloff radius, cm.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "DynamicWind|Grid")
+	DYNAMICWIND_API void InjectSingleFrameWindVelocity(FVector Position, FVector Velocity, float Radius);
+
+	/**
+	 * Tears the grid down and drops this subsystem's reference to it. Ignores the enable setting, since a
+	 * grid built while it was on still holds resources.
+	 *
+	 */
+	DYNAMICWIND_API void ShutdownGridSimulation();
+
 private:
 	void CreateTransformProvider(UWorld& World);
 	void ReleaseTransformProvider();
+
+	/** Owns the wind field, the player tracking, and the one external volume the grid registers. */
+	UPROPERTY(Transient)
+	TObjectPtr<UDynamicWindGridSimulation> GridSimulation;
 
 	void OnComponentRegistered(UInstancedSkinnedMeshComponent* Component);
 	void OnComponentUnregistered(UInstancedSkinnedMeshComponent* Component);

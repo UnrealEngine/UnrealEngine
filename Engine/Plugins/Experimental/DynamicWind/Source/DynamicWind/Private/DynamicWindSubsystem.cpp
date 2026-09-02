@@ -3,6 +3,7 @@
 #include "DynamicWindSubsystem.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "DynamicWindData.h"
+#include "DynamicWindGridSimulation.h"
 #include "DynamicWindProvider.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
@@ -44,6 +45,16 @@ bool UDynamicWindSubsystem::IsEnabled()
 bool UDynamicWindSubsystem::IsForceSimulationEnabled()
 {
 	return CVarDynamicWindEnableForceSimulation.GetValueOnAnyThread();
+}
+
+bool UDynamicWindSubsystem::IsGridSimulationEnabled()
+{
+	return UDynamicWindGridSimulation::IsEnabled();
+}
+
+UDynamicWindGridSimulation* UDynamicWindSubsystem::GetActiveGridSimulation() const
+{
+	return IsGridSimulationEnabled() ? GridSimulation.Get() : nullptr;
 }
 
 bool UDynamicWindSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -118,8 +129,70 @@ void UDynamicWindSubsystem::PostInitialize()
 #endif
 }
 
+void UDynamicWindSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+
+	if (!IsGridSimulationEnabled())
+	{
+		return;
+	}
+
+	GridSimulation = NewObject<UDynamicWindGridSimulation>(this);
+	GridSimulation->Setup(*this, InWorld);
+}
+
+bool UDynamicWindSubsystem::IsTickable() const
+{
+	// Keyed on existence, not enablement: a disabled grid still needs one tick to tear itself down.
+	return GridSimulation != nullptr;
+}
+
+TStatId UDynamicWindSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UDynamicWindSubsystem, STATGROUP_Tickables);
+}
+
+void UDynamicWindSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (GridSimulation == nullptr)
+	{
+		return;
+	}
+
+	// ensure disabled simulations are not running or consuming resources
+	if (!IsGridSimulationEnabled())
+	{
+		ShutdownGridSimulation();
+		return;
+	}
+
+	GridSimulation->Tick();
+}
+
+void UDynamicWindSubsystem::InjectSingleFrameWindVelocity(FVector Position, FVector Velocity, float Radius)
+{
+	if (UDynamicWindGridSimulation* Grid = GetActiveGridSimulation())
+	{
+		Grid->InjectSingleFrameVelocity(Position, Velocity, Radius);
+	}
+}
+
+void UDynamicWindSubsystem::ShutdownGridSimulation()
+{
+	if (UDynamicWindGridSimulation* Grid = GridSimulation.Get())
+	{
+		Grid->Shutdown();
+		GridSimulation = nullptr;
+	}
+}
+
 void UDynamicWindSubsystem::PreDeinitialize()
 {
+	ShutdownGridSimulation();
+
 	if (OnRegisteredHandle.IsValid())
 	{
 		UInstancedSkinnedMeshComponent::OnRegistered.Remove(OnRegisteredHandle);
@@ -180,6 +253,12 @@ float UDynamicWindSubsystem::GetBlendedWindAmplitude() const
 
 void UDynamicWindSubsystem::UpdateWindParameters(const FDynamicWindParameters& Parameters)
 {
+	// Grid sim can use global parameters as source terms
+	if (UDynamicWindGridSimulation* Grid = GetActiveGridSimulation())
+	{
+		Grid->SetGlobalWind(Parameters);
+	}
+
 	if (!TransformProvider.IsValid())
 	{
 		return;
