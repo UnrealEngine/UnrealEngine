@@ -401,11 +401,11 @@ void FAssetRegistryReader::SerializeTagsAndBundlesOldVersion(FAssetData& Out, FA
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetRegistryTagSerializationTest, "System.AssetRegistry.SerializeTagMap", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 
-FAssetDataTagMapSharedView MakeLooseMap(std::initializer_list<TPairInitializer<const char*, FString>> Pairs)
+FAssetDataTagMapSharedView MakeLooseMap(std::initializer_list<TPair<const char*, FString>> Pairs)
 {
 	FAssetDataTagMap Out;
 	Out.Reserve(Pairs.size());
-	for (TPair<const char*, FString> Pair : Pairs)
+	for (const TPair<const char*, FString>& Pair : Pairs)
 	{
 		Out.Add(FName(Pair.Key), Pair.Value);
 	}

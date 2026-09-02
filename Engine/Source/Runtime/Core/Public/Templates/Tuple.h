@@ -553,6 +553,22 @@ public:
 	{
 	}
 
+	/**
+	 * This overload gives arguments a parameter of known type to initialize, so that untyped arguments
+	 * (particularly braced initializers) continue to work, e.g.:
+	 *
+	 *     TPair<FKey, FValue> Map = { {1}, {} };
+	 *
+	 * There is no rvalue ref equivalent of this constructor because that would cause ambiguity when there is
+	 * a mix of lvalue and rvalue arguments.  Arguments are therefore copied rather than moved whenever any
+	 * of them are untyped.
+	 */
+	constexpr explicit(!std::conjunction_v<std::is_convertible<const Types&, Types>...>) TTuple(const Types&... Args)
+		requires (sizeof...(Types) > 0)
+		: Super(UE::Core::Private::Tuple::ForwardingConstructor, Args...)
+	{
+	}
+
 	template <typename... OtherTypes>
 		requires (std::is_constructible_v<Types, OtherTypes&&> && ...)
 	TTuple(TTuple<OtherTypes...>&& Other)

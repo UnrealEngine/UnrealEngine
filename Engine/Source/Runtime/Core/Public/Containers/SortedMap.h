@@ -54,10 +54,10 @@ public:
 	}
 
 	/** Constructor which gets its elements from a native initializer list */
-	[[nodiscard]] TSortedMap(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+	[[nodiscard]] TSortedMap(std::initializer_list<ElementType> InitList)
 	{
 		this->Reserve((int32)InitList.size());
-		for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
+		for (const ElementType& Element : InitList)
 		{
 			this->Add(Element.Key, Element.Value);
 		}
@@ -98,10 +98,10 @@ public:
 	}
 
 	/** Assignment operator which gets its elements from a native initializer list */
-	TSortedMap& operator=(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+	TSortedMap& operator=(std::initializer_list<ElementType> InitList)
 	{
 		this->Empty((int32)InitList.size());
-		for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
+		for (const ElementType& Element : InitList)
 		{
 			this->Add(Element.Key, Element.Value);
 		}

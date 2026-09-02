@@ -6,8 +6,83 @@
 #include "Containers/CompactSet.h"
 
 #include "Containers/Map.h"
+#include "Containers/SortedMap.h"
 
 #include "Tests/TestHarnessAdapter.h"
+
+namespace UE::MapTest
+{
+	/** A key whose only constructor is an aggregate one, to exercise brace elision in initializer lists. */
+	struct FBracedKey
+	{
+		int32 Value;
+
+		[[nodiscard]] bool operator==(const FBracedKey& Other) const
+		{
+			return Value == Other.Value;
+		}
+	};
+
+	/** Counts the copies and moves made of it, to check which constructor an expression selects. */
+	struct FCountedCopies
+	{
+		int32 NumCopies = 0;
+		int32 NumMoves = 0;
+
+		FCountedCopies() = default;
+
+		FCountedCopies(const FCountedCopies& Other)
+			: NumCopies(Other.NumCopies + 1)
+			, NumMoves(Other.NumMoves)
+		{
+		}
+
+		FCountedCopies(FCountedCopies&& Other)
+			: NumCopies(Other.NumCopies)
+			, NumMoves(Other.NumMoves + 1)
+		{
+		}
+	};
+
+	/** A type with no deducible constructor argument, to force the non-template TTuple constructors. */
+	struct FBracedOnly
+	{
+		float X;
+		float Y;
+		float Z;
+	};
+
+	[[nodiscard]] static uint32 GetTypeHash(const FBracedKey& Key)
+	{
+		return ::GetTypeHash(Key.Value);
+	}
+
+	/**
+	 * Checks that a map populated from an initializer list whose element types differ from the
+	 * map's own key and value types holds the converted keys and values, rather than references
+	 * to temporaries that have already been destroyed.
+	 */
+	template <typename MapType>
+	static void TestConvertingInitializerList()
+	{
+		// The reported crash: MakeTuple deduces TTuple<const TCHAR*, int32>, so each key has to be
+		// converted to FString on the way into the map.
+		MapType Map = { MakeTuple(TEXT("A"), 0), MakeTuple(TEXT("B"), 1) };
+
+		CHECK(Map.Num() == 2);
+		REQUIRE(Map.Find(FString(TEXT("A"))) != nullptr);
+		REQUIRE(Map.Find(FString(TEXT("B"))) != nullptr);
+		CHECK(*Map.Find(FString(TEXT("A"))) == 0);
+		CHECK(*Map.Find(FString(TEXT("B"))) == 1);
+
+		// The same conversion via the assignment operator.
+		Map = { MakeTuple(TEXT("C"), 2) };
+
+		CHECK(Map.Num() == 1);
+		REQUIRE(Map.Find(FString(TEXT("C"))) != nullptr);
+		CHECK(*Map.Find(FString(TEXT("C"))) == 2);
+	}
+}
 
 struct FSparseMapTestResolver
 {
@@ -45,6 +120,22 @@ struct TMapTestHelper
 
 			MultiMapType<int, int> MultiMap;
 			CHECK(MultiMap.Num() == 0);
+		}
+
+		SECTION("Converting Initializer List")
+		{
+			UE::MapTest::TestConvertingInitializerList<MapType<FString, int32>>();
+			UE::MapTest::TestConvertingInitializerList<MultiMapType<FString, int32>>();
+
+			// A key or value written as a braced initializer has no type of its own, so the
+			// initializer list element type has to be constructible from one.
+			MapType<UE::MapTest::FBracedKey, UE::MapTest::FBracedKey> BracedMap = { {{1}, {}}, {{2}, {3}} };
+
+			CHECK(BracedMap.Num() == 2);
+			REQUIRE(BracedMap.Find(UE::MapTest::FBracedKey{1}) != nullptr);
+			REQUIRE(BracedMap.Find(UE::MapTest::FBracedKey{2}) != nullptr);
+			CHECK(BracedMap.Find(UE::MapTest::FBracedKey{1})->Value == 0);
+			CHECK(BracedMap.Find(UE::MapTest::FBracedKey{2})->Value == 3);
 		}
 
 		SECTION("Iterator Test")
@@ -543,6 +634,59 @@ TEST_CASE_NAMED(FSparseMapTest, "System::Core::Containers::SparseMap", "[Core][C
 TEST_CASE_NAMED(FCompactMapTest, "System::Core::Containers::CompactMap", "[Core][Containers][CompactMap]")
 {
 	TMapTestHelper<FCompactMapTestResolver>();
+}
+
+TEST_CASE_NAMED(FMapConvertingInitializerListTest, "System::Core::Containers::Map::ConvertingInitializerList", "[Core][Containers][Map]")
+{
+	UE::MapTest::TestConvertingInitializerList<TMap<FString, int32>>();
+	UE::MapTest::TestConvertingInitializerList<TMultiMap<FString, int32>>();
+	UE::MapTest::TestConvertingInitializerList<TSortedMap<FString, int32>>();
+
+	SECTION("Untyped Element Copies The Other Elements")
+	{
+		// A braced initializer has no type, so the whole expression has to go through TTuple's
+		// by-const-reference constructor, which copies rather than moves. This is a deliberate
+		// trade-off: an rvalue reference overload would be ambiguous with the forwarding
+		// constructor whenever each is the better match for a different argument.
+		TTuple<UE::MapTest::FCountedCopies, UE::MapTest::FBracedOnly> Tuple =
+			{ UE::MapTest::FCountedCopies(), { 1.0f, 2.0f, 3.0f } };
+
+		CHECK(Tuple.Key.NumCopies == 1);
+		CHECK(Tuple.Value.Y == 2.0f);
+
+		// When every argument has a type of its own, the forwarding constructor is chosen and
+		// the rvalue is still moved.
+		TTuple<UE::MapTest::FCountedCopies, UE::MapTest::FBracedOnly> TypedTuple =
+			{ UE::MapTest::FCountedCopies(), UE::MapTest::FBracedOnly{ 1.0f, 2.0f, 3.0f } };
+
+		CHECK(TypedTuple.Key.NumCopies == 0);
+	}
+
+	SECTION("Mixed Typed And Untyped Arguments Are Not Ambiguous")
+	{
+		// The forwarding constructor is the better match for the int and the by-const-reference
+		// constructor for the decayed string literal, which must not be ambiguous. This is the
+		// shape of TTuple<float, const TCHAR*>{ 0, TEXT("") }, spelled with a widening integral
+		// conversion instead so as not to trip -Wimplicit-int-float-conversion.
+		TTuple<int64, const TCHAR*> Tuple( 0, TEXT("") );
+
+		CHECK(Tuple.Key == 0);
+		REQUIRE(Tuple.Value != nullptr);
+		CHECK(Tuple.Value[0] == TEXT('\0'));
+	}
+
+	SECTION("Trivial Key Conversion")
+	{
+		// A widening key conversion also produced a dangling reference, but to trivially
+		// destructible stack memory, so it tended to read a stale value rather than crash.
+		TMap<int64, int32> Map = { MakeTuple((int32)1, 10), MakeTuple((int32)2, 20) };
+
+		CHECK(Map.Num() == 2);
+		REQUIRE(Map.Find(1) != nullptr);
+		REQUIRE(Map.Find(2) != nullptr);
+		CHECK(*Map.Find(1) == 10);
+		CHECK(*Map.Find(2) == 20);
+	}
 }
 
 #endif // WITH_TESTS

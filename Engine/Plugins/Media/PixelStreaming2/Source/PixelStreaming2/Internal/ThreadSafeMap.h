@@ -52,12 +52,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		/** Constructor which gets its elements from a native initializer list */
-		TThreadSafeMap(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+		TThreadSafeMap(std::initializer_list<TPair<KeyType, ValueType>> InitList)
 		{
 			FScopeLock Lock(&Mutex);
 
 			this->Reserve((int32)InitList.size());
-			for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
+			for (const TPair<KeyType, ValueType>& Element : InitList)
 			{
 				this->Add(Element.Key, Element.Value);
 			}
@@ -96,12 +96,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		/** Assignment operator which gets its elements from a native initializer list */
-		TThreadSafeMap& operator=(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+		TThreadSafeMap& operator=(std::initializer_list<TPair<KeyType, ValueType>> InitList)
 		{
 			FScopeLock Lock(&Mutex);
 
 			this->Empty((int32)InitList.size());
-			for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
+			for (const TPair<KeyType, ValueType>& Element : InitList)
 			{
 				this->Add(Element.Key, Element.Value);
 			}

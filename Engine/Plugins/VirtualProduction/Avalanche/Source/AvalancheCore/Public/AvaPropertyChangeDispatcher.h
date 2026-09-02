@@ -14,7 +14,7 @@ class TAvaPropertyChangeDispatcher
 public:
 	using FMemberFunctionType = typename TMemFunPtrType</*bConst*/false, InClassType, void()>::Type;
 
-	TAvaPropertyChangeDispatcher(std::initializer_list<TPairInitializer<const FName&, const FMemberFunctionType&>> InCallbacks)
+	TAvaPropertyChangeDispatcher(std::initializer_list<TPair<FName, FMemberFunctionType>> InCallbacks)
 		: PropertyChangedFunctions(InCallbacks)
 	{}
 

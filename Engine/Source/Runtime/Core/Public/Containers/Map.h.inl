@@ -1217,10 +1217,10 @@ public:
 	}
 
 	/** Constructor which gets its elements from a native initializer list */
-	[[nodiscard]] TMAP(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+	[[nodiscard]] TMAP(std::initializer_list<TPair<KeyType, ValueType>> InitList)
 	{
 		this->Reserve((int32)InitList.size());
-		for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
+		for (const TPair<KeyType, ValueType>& Element : InitList)
 		{
 			this->Add(Element.Key, Element.Value);
 		}
@@ -1261,10 +1261,10 @@ public:
 	}
 
 	/** Assignment operator which gets its elements from a native initializer list */
-	TMAP& operator=(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+	TMAP& operator=(std::initializer_list<TPair<KeyType, ValueType>> InitList)
 	{
 		this->Empty((int32)InitList.size());
-		for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
+		for (const TPair<KeyType, ValueType>& Element : InitList)
 		{
 			this->Add(Element.Key, Element.Value);
 		}
@@ -1439,10 +1439,10 @@ public:
 	}
 
 	/** Constructor which gets its elements from a native initializer list */
-	[[nodiscard]] TMULTIMAP(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+	[[nodiscard]] TMULTIMAP(std::initializer_list<TPair<KeyType, ValueType>> InitList)
 	{
 		this->Reserve((int32)InitList.size());
-		for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
+		for (const TPair<KeyType, ValueType>& Element : InitList)
 		{
 			this->Add(Element.Key, Element.Value);
 		}
@@ -1483,10 +1483,10 @@ public:
 	}
 
 	/** Assignment operator which gets its elements from a native initializer list */
-	TMULTIMAP& operator=(std::initializer_list<TPairInitializer<const KeyType&, const ValueType&>> InitList)
+	TMULTIMAP& operator=(std::initializer_list<TPair<KeyType, ValueType>> InitList)
 	{
 		this->Empty((int32)InitList.size());
-		for (const TPairInitializer<const KeyType&, const ValueType&>& Element : InitList)
+		for (const TPair<KeyType, ValueType>& Element : InitList)
 		{
 			this->Add(Element.Key, Element.Value);
 		}
