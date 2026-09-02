@@ -70,6 +70,12 @@ namespace UE::ControlRigEditor::Promises::Private
 		{
 			for (const int32 EntryInstruction : InEntryInstructions)
 			{
+				// Contains is the only filter on a successor, so the entry bounds what the walk may index.
+				if (!Instructions.IsValidIndex(EntryInstruction))
+				{
+					continue;
+				}
+
 				// The entry opens every call path, so a spawn reached from two events stays two promises
 				FRigPromiseSpawnChain EntryChain;
 				EntryChain.CallPathInstructions.Add(EntryInstruction);
