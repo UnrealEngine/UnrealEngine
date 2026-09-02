@@ -857,7 +857,10 @@ FText FLandscapeEditorDetailCustomization_NewLandscape::GetSectionSize(TSharedRe
 {
 	int32 QuadsPerSection = 0;
 	FPropertyAccess::Result Result = PropertyHandle->GetValue(QuadsPerSection);
-	check(Result != FPropertyAccess::Fail);
+	if (Result == FPropertyAccess::Fail)
+	{
+		return LOCTEXT("GetSectionSize", "Unknown Error");
+	}
 
 	if (Result == FPropertyAccess::MultipleValues)
 	{
@@ -892,7 +895,10 @@ FText FLandscapeEditorDetailCustomization_NewLandscape::GetSectionsPerComponent(
 {
 	int32 SectionsPerComponent = 0;
 	FPropertyAccess::Result Result = PropertyHandle->GetValue(SectionsPerComponent);
-	check(Result != FPropertyAccess::Fail);
+	if (Result == FPropertyAccess::Fail)
+	{
+		return LOCTEXT("GetSectionsPerComponent", "Unknown Error");
+	}
 
 	if (Result == FPropertyAccess::MultipleValues)
 	{
@@ -924,7 +930,7 @@ void FLandscapeEditorDetailCustomization_NewLandscape::OnChangeLandscapeResoluti
 		int32 NewComponentCountX = LandscapeEdMode->UISettings->CalcComponentsCount(NewValue);
 		if (NewComponentCountX == LandscapeEdMode->UISettings->NewLandscape_ComponentCount.X)
 		{
-return;
+			return;
 		}
 
 		FScopedTransaction Transaction(LOCTEXT("ChangeResolutionX_Transaction", "Change Landscape Resolution X"), !bUsingSlider && bCommit);
