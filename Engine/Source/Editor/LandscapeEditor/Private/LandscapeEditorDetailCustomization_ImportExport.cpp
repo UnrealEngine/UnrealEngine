@@ -488,7 +488,7 @@ FSlateColor FLandscapeEditorDetailCustomization_ImportExport::GetImportResultErr
 void FLandscapeEditorDetailCustomization_ImportExport::SetFilename(const FText& NewValue, ETextCommit::Type CommitInfo, TSharedRef<IPropertyHandle> PropertyHandle_Filename)
 {
 	FString Filename = NewValue.ToString();
-	ensure(PropertyHandle_Filename->SetValue(Filename) == FPropertyAccess::Success);
+	PropertyHandle_Filename->SetValue(Filename);
 }
 
 FReply FLandscapeEditorDetailCustomization_ImportExport::OnBrowseFilenameButtonClicked(TSharedRef<IPropertyHandle> PropertyHandle_Filename)
@@ -510,8 +510,10 @@ FReply FLandscapeEditorDetailCustomization_ImportExport::OnBrowseFilenameButtonC
 	{
 		const FString& Filename = OptionalFilename.GetValue();
 
-		ensure(PropertyHandle_Filename->SetValue(Filename) == FPropertyAccess::Success);
-		LandscapeEdMode->UISettings->LastImportPath = FPaths::GetPath(Filename);
+		if (PropertyHandle_Filename->SetValue(Filename) == FPropertyAccess::Success)
+		{
+			LandscapeEdMode->UISettings->LastImportPath = FPaths::GetPath(Filename);
+		}
 	}
 
 	return FReply::Handled();

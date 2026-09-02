@@ -303,7 +303,7 @@ void FLandscapeEditorDetailCustomization_AlphaBrush::OnAssetDropped(const FDragD
 {
 	if (!InAssets.IsEmpty())
 	{
-		ensure(PropertyHandle_AlphaTexture->SetValue(InAssets[0].GetAsset()) == FPropertyAccess::Success);
+		PropertyHandle_AlphaTexture->SetValue(InAssets[0].GetAsset());
 	}
 }
 
