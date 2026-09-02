@@ -38,6 +38,7 @@
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Misc/ConfigCacheIni.h"
 #include "UObject/PropertyStateTracking.h"
 #endif
 
@@ -1133,6 +1134,27 @@ bool FProperty::SupportsNetSharedSerialization() const
 }
 
 #if WITH_EDITORONLY_DATA
+
+static const TArray<FName>& GetMetadataTagsIncludedInSchemaHash()
+{
+	auto Initialize = []()
+		{
+			TArray<FString> TagStrings;
+			GConfig->GetArray(TEXT("CookSettings"), TEXT("IncrementalSchemaHashMetaTags"), TagStrings, GEditorIni);
+			TArray<FName> Tags;
+
+			for (const FString& Tag : TagStrings)
+			{
+				Tags.AddUnique(FName(Tag));
+			}
+
+			return Tags;
+		};
+
+	static TArray<FName> Tags = Initialize();
+	return Tags;
+}
+
 void FProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) const
 {
 	AppendHash(Builder, NamePrivate);
@@ -1142,6 +1164,23 @@ void FProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) const
 	Builder.Update(&FlagsRelevantToSchema, sizeof(FlagsRelevantToSchema));
 	Builder.Update(&ArrayDim, sizeof(ArrayDim));
 	AppendHash(Builder, GetID());
+
+	const TArray<FName>& MetadataTags = GetMetadataTagsIncludedInSchemaHash();
+	for (const FName& Tag : MetadataTags)
+	{
+		const FString* Value = FindMetaData(Tag);
+		if (Value)
+		{
+			Builder.Update(Value->GetCharArray().GetData(), Value->NumBytesWithNull());
+		}
+
+		// In order to differentiate between two tags with potentially the same values,
+		// we also hash a separator value for each tag, so that TagA=Foo and TagB=Foo
+		// hash Foo<separator> and <separator>Foo, making this list of tag values
+		// distinct without having to bother with hashing the property name every time.
+		constexpr int Separator = 0;
+		Builder.Update(&Separator, sizeof(Separator));
+	}
 }
 #endif
 
