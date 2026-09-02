@@ -56,13 +56,11 @@ TNonNullPtr<null_object_test_class> VerseTestScriptCmd::MakeObjectWithNullField(
     Object->MyTuple.Init(verse::tuple<TNonNullPtr<verse::native_uobject>>{NewObject<verse::native_uobject>()}, Object);
     Object->MyMapK.Init(
         TMap<TNonNullPtr<verse::native_uobject>, int64>{
-            {TPairInitializer<const TNonNullPtr<verse::native_uobject>&, const int64&>{
-                NewObject<verse::native_uobject>(), 123}}},
+            {TPair<TNonNullPtr<verse::native_uobject>, int64>{NewObject<verse::native_uobject>(), 123}}},
         Object);
     Object->MyMapV.Init(
         TMap<int64, TNonNullPtr<verse::native_uobject>>{
-            {TPairInitializer<const int64&, const TNonNullPtr<verse::native_uobject>&>{
-                123, NewObject<verse::native_uobject>()}}},
+            {TPair<int64, TNonNullPtr<verse::native_uobject>>{123, NewObject<verse::native_uobject>()}}},
         Object);
     return Object;
 }
@@ -76,13 +74,11 @@ TNonNullPtr<null_object_test_class> VerseTestScriptCmd::MakeObjectWithNullOption
     Object->MyTuple.Init(verse::tuple<TNonNullPtr<verse::native_uobject>>{NewObject<verse::native_uobject>()}, Object);
     Object->MyMapK.Init(
         TMap<TNonNullPtr<verse::native_uobject>, int64>{
-            {TPairInitializer<const TNonNullPtr<verse::native_uobject>&, const int64&>{
-                NewObject<verse::native_uobject>(), 123}}},
+            {TPair<TNonNullPtr<verse::native_uobject>, int64>{NewObject<verse::native_uobject>(), 123}}},
         Object);
     Object->MyMapV.Init(
         TMap<int64, TNonNullPtr<verse::native_uobject>>{
-            {TPairInitializer<const int64&, const TNonNullPtr<verse::native_uobject>&>{
-                123, NewObject<verse::native_uobject>()}}},
+            {TPair<int64, TNonNullPtr<verse::native_uobject>>{123, NewObject<verse::native_uobject>()}}},
         Object);
     return Object;
 }
@@ -97,13 +93,11 @@ TNonNullPtr<null_object_test_class> VerseTestScriptCmd::MakeObjectWithNullArrayE
     Object->MyTuple.Init(verse::tuple<TNonNullPtr<verse::native_uobject>>{NewObject<verse::native_uobject>()}, Object);
     Object->MyMapK.Init(
         TMap<TNonNullPtr<verse::native_uobject>, int64>{
-            {TPairInitializer<const TNonNullPtr<verse::native_uobject>&, const int64&>{
-                NewObject<verse::native_uobject>(), 123}}},
+            {TPair<TNonNullPtr<verse::native_uobject>, int64>{NewObject<verse::native_uobject>(), 123}}},
         Object);
     Object->MyMapV.Init(
         TMap<int64, TNonNullPtr<verse::native_uobject>>{
-            {TPairInitializer<const int64&, const TNonNullPtr<verse::native_uobject>&>{
-                123, NewObject<verse::native_uobject>()}}},
+            {TPair<int64, TNonNullPtr<verse::native_uobject>>{123, NewObject<verse::native_uobject>()}}},
         Object);
     return Object;
 }
@@ -118,13 +112,11 @@ TNonNullPtr<null_object_test_class> VerseTestScriptCmd::MakeObjectWithEmptyArray
     Object->MyTuple.Init(verse::tuple<TNonNullPtr<verse::native_uobject>>{NewObject<verse::native_uobject>()}, Object);
     Object->MyMapK.Init(
         TMap<TNonNullPtr<verse::native_uobject>, int64>{
-            {TPairInitializer<const TNonNullPtr<verse::native_uobject>&, const int64&>{
-                NewObject<verse::native_uobject>(), 123}}},
+            {TPair<TNonNullPtr<verse::native_uobject>, int64>{NewObject<verse::native_uobject>(), 123}}},
         Object);
     Object->MyMapV.Init(
         TMap<int64, TNonNullPtr<verse::native_uobject>>{
-            {TPairInitializer<const int64&, const TNonNullPtr<verse::native_uobject>&>{
-                123, NewObject<verse::native_uobject>()}}},
+            {TPair<int64, TNonNullPtr<verse::native_uobject>>{123, NewObject<verse::native_uobject>()}}},
         Object);
     return Object;
 }
@@ -138,13 +130,11 @@ TNonNullPtr<null_object_test_class> VerseTestScriptCmd::MakeObjectWithNullTupleE
     // Object->MyTuple is uninitialized
     Object->MyMapK.Init(
         TMap<TNonNullPtr<verse::native_uobject>, int64>{
-            {TPairInitializer<const TNonNullPtr<verse::native_uobject>&, const int64&>{
-                NewObject<verse::native_uobject>(), 123}}},
+            {TPair<TNonNullPtr<verse::native_uobject>, int64>{NewObject<verse::native_uobject>(), 123}}},
         Object);
     Object->MyMapV.Init(
         TMap<int64, TNonNullPtr<verse::native_uobject>>{
-            {TPairInitializer<const int64&, const TNonNullPtr<verse::native_uobject>&>{
-                123, NewObject<verse::native_uobject>()}}},
+            {TPair<int64, TNonNullPtr<verse::native_uobject>>{123, NewObject<verse::native_uobject>()}}},
         Object);
     return Object;
 }
@@ -159,13 +149,11 @@ TNonNullPtr<null_object_test_class> VerseTestScriptCmd::MakeObjectWithNullMapKey
     // Object->MyMapK is initialized with UnsafeDoNotUse as the map key
     Object->MyMapK.Init(
         TMap<TNonNullPtr<verse::native_uobject>, int64>{
-            {TPairInitializer<const TNonNullPtr<verse::native_uobject>&, const int64&>{
-                EDefaultConstructNonNullPtr::UnsafeDoNotUse, 123}}},
+            {TPair<TNonNullPtr<verse::native_uobject>, int64>{EDefaultConstructNonNullPtr::UnsafeDoNotUse, 123}}},
         Object);
     Object->MyMapV.Init(
         TMap<int64, TNonNullPtr<verse::native_uobject>>{
-            {TPairInitializer<const int64&, const TNonNullPtr<verse::native_uobject>&>{
-                123, NewObject<verse::native_uobject>()}}},
+            {TPair<int64, TNonNullPtr<verse::native_uobject>>{123, NewObject<verse::native_uobject>()}}},
         Object);
     return Object;
 }
@@ -179,14 +167,12 @@ TNonNullPtr<null_object_test_class> VerseTestScriptCmd::MakeObjectWithNullMapVal
     Object->MyTuple.Init(verse::tuple<TNonNullPtr<verse::native_uobject>>{NewObject<verse::native_uobject>()}, Object);
     Object->MyMapK.Init(
         TMap<TNonNullPtr<verse::native_uobject>, int64>{
-            {TPairInitializer<const TNonNullPtr<verse::native_uobject>&, const int64&>{
-                NewObject<verse::native_uobject>(), 123}}},
+            {TPair<TNonNullPtr<verse::native_uobject>, int64>{NewObject<verse::native_uobject>(), 123}}},
         Object);
     // Object->MyMapV is initialized with UnsafeDoNotUse as the map value
     Object->MyMapV.Init(
         TMap<int64, TNonNullPtr<verse::native_uobject>>{
-            {TPairInitializer<const int64&, const TNonNullPtr<verse::native_uobject>&>{
-                123, EDefaultConstructNonNullPtr::UnsafeDoNotUse}}},
+            {TPair<int64, TNonNullPtr<verse::native_uobject>>{123, EDefaultConstructNonNullPtr::UnsafeDoNotUse}}},
         Object);
     return Object;
 }
