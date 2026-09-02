@@ -725,6 +725,12 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					ViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
 				}
 
+				// Flush outstanding work and clean up resources so we don't hold on to them until an eventual call to RHIEndFrame
+				ENQUEUE_RENDER_COMMAND(FlushRHIThreadAndDeleteResources)([](FRHICommandListImmediate& RHICmdList)
+					{
+						RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::DeleteResources);
+					});
+
 				// Data may not be something we actually want to read back and write to disk after rendering.
 				if (bDiscardOutput)
 				{
