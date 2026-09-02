@@ -193,8 +193,8 @@ namespace PV::Export
 		~FPVMeshBuffer() = default;
 
 #if WITH_EDITOR
-		void CopyToStaticMesh(TObjectPtr<UStaticMesh> InStaticMesh, int32 LODIndex = 0);
-		void CopyToSkeletalMesh(TObjectPtr<USkeletalMesh> InSkeletalMesh, int32 LODIndex = 0);
+		void CopyToStaticMesh(TObjectPtr<UStaticMesh> InStaticMesh, int32 LODIndex = 0, bool bTransactional = true);
+		void CopyToSkeletalMesh(TObjectPtr<USkeletalMesh> InSkeletalMesh, int32 LODIndex = 0, bool bTransactional = true);
 #endif
 
 		void CopyToMeshDescription(FMeshDescription* InMeshDescription, const FCopyToMeshOptions& Options = {});
