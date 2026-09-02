@@ -814,9 +814,24 @@ IElectraDecoder::EOutputStatus FVideoDecoderImpl::HandleOutput()
 	IElectraDecoder::EOutputStatus OutputStatus = IElectraDecoder::EOutputStatus::Available;
 	if (DecoderInstance.IsValid())
 	{
+		auto DecHaveOut = [&]() -> IElectraDecoder::EOutputStatus
+		{
+			// Some decoders only decode when obtaining the output, so measure this time as decode time.
+			SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_VideoDecode);
+			CSV_SCOPED_TIMING_STAT(ElectraPlayer, VideoDecode);
+			return DecoderInstance->HaveOutput();
+		};
+		auto DecGetOut = [&]() -> TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe>
+		{
+			// Some decoders only decode when obtaining the output, so measure this time as decode time.
+			SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_VideoDecode);
+			CSV_SCOPED_TIMING_STAT(ElectraPlayer, VideoDecode);
+			return DecoderInstance->GetOutput();
+		};
+
 		// Get output unless flushing or terminating
 		while(!TerminateThreadSignal.IsSignaled() && !FlushDecoderSignal.IsSignaled() &&
-			  (CurrentDecoderOutput.IsValid() || ((OutputStatus = DecoderInstance->HaveOutput()) == IElectraDecoder::EOutputStatus::Available)))
+			  (CurrentDecoderOutput.IsValid() || ((OutputStatus = DecHaveOut()) == IElectraDecoder::EOutputStatus::Available)))
 		{
 			if (CheckBackgrounding())
 			{
@@ -833,7 +848,7 @@ IElectraDecoder::EOutputStatus FVideoDecoderImpl::HandleOutput()
 			// Get the next output from the decoder.
 			if (!CurrentDecoderOutput.IsValid())
 			{
-				CurrentDecoderOutput = StaticCastSharedPtr<IElectraDecoderVideoOutput>(DecoderInstance->GetOutput());
+				CurrentDecoderOutput = StaticCastSharedPtr<IElectraDecoderVideoOutput>(DecGetOut());
 			}
 			// No available output although advertised?
 			if (!CurrentDecoderOutput.IsValid())
