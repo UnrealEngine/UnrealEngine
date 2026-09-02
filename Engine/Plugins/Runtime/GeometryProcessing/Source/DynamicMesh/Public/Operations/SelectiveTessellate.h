@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Math/MathFwd.h"
+#include "Templates/UniquePtrFwd.h"
 
 #define UE_API DYNAMICMESH_API
 

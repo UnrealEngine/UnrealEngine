@@ -13,6 +13,7 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "Operations/RedGreenTessellation.h"
+#include "Templates/UniquePtr.h"
 
 using namespace UE::Geometry;
 
