@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Decoder/ITmvMediaDecoder.h"
+#include "Templates/UniquePtr.h"
 
 namespace UE::ApvMedia
 {

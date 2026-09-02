@@ -5,6 +5,7 @@
 #include "Containers/BitArray.h"
 #include "Containers/ContainersFwd.h"
 #include "Math/IntVector.h"
+#include "Serialization/Archive.h"
 
 struct FMorphTargetDelta;
 class UMorphTarget;
