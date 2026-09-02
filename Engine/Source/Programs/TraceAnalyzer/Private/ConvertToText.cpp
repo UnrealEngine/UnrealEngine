@@ -469,35 +469,42 @@ void FConvertToTextAnalyzer::RegisterCallbacksForKnownEvents()
 			const uint32 SpecId = EventData.GetValue<uint32>("Id");
 
 			FString Name;
-			const TCHAR* TimerName = nullptr;
 			if (EventData.GetString("Name", Name))
 			{
-				TimerName = *Name;
+				DefineTimer(SpecId, *Name);
 			}
 			else
 			{
+				auto WriteAttributeAndDefineTimer = [this, SpecId, &Serializer](const TCHAR* TimerName)
+				{
+					if (TimerName)
+					{
+						Serializer.WriteAttributeString("@Name", TCHAR_TO_UTF8(TimerName));
+					}
+					else
+					{
+						Serializer.WriteAttributeString("@Name", "<invalid>");
+					}
+
+					DefineTimer(SpecId, TimerName);
+				};
+
 				uint8 CharSize = EventData.GetValue<uint8>("CharSize");
 				if (CharSize == sizeof(ANSICHAR))
 				{
 					check(EventData.GetAttachment() != nullptr);
-					TimerName = StringCast<TCHAR>(reinterpret_cast<const ANSICHAR*>(EventData.GetAttachment())).Get();
+					WriteAttributeAndDefineTimer(StringCast<TCHAR>(reinterpret_cast<const ANSICHAR*>(EventData.GetAttachment())).Get());
 				}
 				else if (CharSize == 0 || CharSize == sizeof(TCHAR)) // 0 for backwards compatibility
 				{
 					check(EventData.GetAttachment() != nullptr);
-					TimerName = reinterpret_cast<const TCHAR*>(EventData.GetAttachment());
-				}
-				if (TimerName)
-				{
-					Serializer.WriteAttributeString("@Name", TCHAR_TO_UTF8(TimerName));
+					WriteAttributeAndDefineTimer(reinterpret_cast<const TCHAR*>(EventData.GetAttachment()));
 				}
 				else
 				{
-					Serializer.WriteAttributeString("@Name", "<invalid>");
+					WriteAttributeAndDefineTimer(nullptr);
 				}
 			}
-
-			DefineTimer(SpecId, TimerName);
 		};
 
 	KnownEvents[(int)EKnownEvent::CpuProfiler_EventBatch].Callback =
@@ -709,35 +716,42 @@ void FConvertToTextAnalyzer::RegisterAttachmentCallbacksForKnownEvents()
 			const uint32 SpecId = EventData.GetValue<uint32>("Id");
 
 			FString Name;
-			const TCHAR* TimerName = nullptr;
 			if (EventData.GetString("Name", Name))
 			{
-				TimerName = *Name;
+				DefineTimer(SpecId, *Name);
 			}
 			else
 			{
+				auto WriteAttributeAndDefineTimer = [this, SpecId, &Serializer](const TCHAR* TimerName)
+				{
+					if (TimerName)
+					{
+						Serializer.WriteAttributeString("@Name", TCHAR_TO_UTF8(TimerName));
+					}
+					else
+					{
+						Serializer.WriteAttributeString("@Name", "<invalid>");
+					}
+
+					DefineTimer(SpecId, TimerName);
+				};
+
 				uint8 CharSize = EventData.GetValue<uint8>("CharSize");
 				if (CharSize == sizeof(ANSICHAR))
 				{
 					check(EventData.GetAttachment() != nullptr);
-					TimerName = StringCast<TCHAR>(reinterpret_cast<const ANSICHAR*>(EventData.GetAttachment())).Get();
+					WriteAttributeAndDefineTimer(StringCast<TCHAR>(reinterpret_cast<const ANSICHAR*>(EventData.GetAttachment())).Get());
 				}
 				else if (CharSize == 0 || CharSize == sizeof(TCHAR)) // 0 for backwards compatibility
 				{
 					check(EventData.GetAttachment() != nullptr);
-					TimerName = reinterpret_cast<const TCHAR*>(EventData.GetAttachment());
-				}
-				if (TimerName)
-				{
-					Serializer.WriteAttributeString("@Name", TCHAR_TO_UTF8(TimerName));
+					WriteAttributeAndDefineTimer(reinterpret_cast<const TCHAR*>(EventData.GetAttachment()));
 				}
 				else
 				{
-					Serializer.WriteAttributeString("@Name", "<invalid>");
+					WriteAttributeAndDefineTimer(nullptr);
 				}
 			}
-
-			DefineTimer(SpecId, TimerName);
 		};
 
 	KnownEvents[(int)EKnownEvent::CpuProfiler_EventBatch].AttachmentCallback =
