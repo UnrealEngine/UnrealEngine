@@ -64,9 +64,6 @@ bool IsTexturedLightTileType(uint TileType)
 #endif
 
 #include "../LightGridCommon.ush"
-#define SUPPORT_CONTACT_SHADOWS 0
-#define NON_DIRECTIONAL_DIRECT_LIGHTING 0
-#include "../DeferredLightingCommon.ush"
 #include "../SceneData.ush"
 #include "../Hash.ush"
 
@@ -83,12 +80,7 @@ bool IsTexturedLightTileType(uint TileType)
 	};
 #endif
 
-#include "../Lumen/LumenPosition.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
-
-#define USE_CLOUD_TRANSMITTANCE 1
-#include "../VolumetricCloudCommon.ush"
-#include "../SkyAtmosphereCommon.ush"
 
 #if !PLATFORM_SUPPORTS_REAL_TYPES
 	#define half3x2 float3x2
@@ -413,35 +405,6 @@ float SmoothFalloffMask(float X, float Treshold)
 	}
 
 	return Mask;
-}
-
-int bDirectionalLightPerPixelTransmittanceEnabled;
-int bCloudShadowEnabled;
-int SelectedForwardDirectionalLightIndex;
-
-float GetVolumetricCloudShadowFactor(float3 TranslatedWorldPosition, int ForwardLightIndex, FDeferredLightData LightData)
-{
-#if USE_CLOUD_TRANSMITTANCE
-	if (bCloudShadowEnabled && SelectedForwardDirectionalLightIndex == ForwardLightIndex && !LightData.bRadialLight)
-	{
-		float UnusedOpticalDepth = 0.0f;
-		return lerp(1.0f, GetCloudVolumetricShadow(TranslatedWorldPosition, CloudShadowmapTranslatedWorldToLightClipMatrix, CloudShadowmapFarDepthKm, CloudShadowmapTexture, CloudShadowmapSampler, UnusedOpticalDepth), CloudShadowmapStrength);
-	}
-#endif
-	return 1.0f;
-}
-
-float3 GetDirectionalLightPerPixelTransmittance(float3 TranslatedWorldPosition, int ForwardLightIndex, FDeferredLightData LightData)
-{
-	if (bDirectionalLightPerPixelTransmittanceEnabled && SelectedForwardDirectionalLightIndex == ForwardLightIndex && !LightData.bRadialLight)
-	{
-		const float3 PlanetCenterToWorldPos = (TranslatedWorldPosition - View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
-
-		return GetAtmosphereTransmittance(
-			PlanetCenterToWorldPos, LightData.Direction, View.SkyAtmosphereBottomRadiusKm, View.SkyAtmosphereTopRadiusKm,
-			View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
-	}
-	return 1.0f;
 }
 
 groupshared uint SharedGroupDword;

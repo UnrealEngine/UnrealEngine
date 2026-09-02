@@ -4,6 +4,7 @@
 #include "../BlueNoise.ush"
 #include "MegaLights.ush"
 #include "MegaLightsVolume.ush"
+#include "MegaLightsVolumeShading.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
 #include "MegaLightsEstimateLight.ush"

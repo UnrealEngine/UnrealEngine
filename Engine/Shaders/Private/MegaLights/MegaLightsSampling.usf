@@ -42,10 +42,11 @@
 #endif
 
 #if SUBSTRATE_FASTPATH || SUBSTRATE_SINGLEPATH
-#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
 #endif
 
 #include "../BlueNoise.ush"
+#include "MegaLights.ush"
 #include "MegaLightsLightTargetPDF.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"

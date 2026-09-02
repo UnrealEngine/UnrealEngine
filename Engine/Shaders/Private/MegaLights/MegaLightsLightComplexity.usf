@@ -16,6 +16,7 @@
 
 #include "MegaLightsLightTargetPDF.ush"
 #include "MegaLightsVolume.ush"
+#include "MegaLightsVolumeShading.ush"
 #include "MegaLightsVisibility.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
