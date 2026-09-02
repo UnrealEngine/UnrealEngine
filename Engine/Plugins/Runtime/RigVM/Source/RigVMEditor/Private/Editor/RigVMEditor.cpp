@@ -2852,7 +2852,37 @@ TArray<TWeakObjectPtr<UObject>> FRigVMEditorBase::GetSelectedObjects() const
 
 	auto Task = [this]<typename T>(T Inspector)
 	{
-		if(WrapperObjects.Num() == Inspector->GetSelectedObjects().Num())
+		const TArray<TWeakObjectPtr<UObject>>& InspectedObjects = Inspector->GetSelectedObjects();
+
+		// widgets such as the graph explorer show their own objects (a function's graph for example)
+		// on the inspector directly, while we are still holding on to the wrapper objects of a
+		// previous node selection. a matching number of objects is not enough to tell the two apart,
+		// so let's make sure the inspector is really displaying our wrapper objects.
+		bool bInspectorShowsWrapperObjects = !WrapperObjects.IsEmpty() && (WrapperObjects.Num() == InspectedObjects.Num());
+		if(bInspectorShowsWrapperObjects)
+		{
+			for(const TWeakObjectPtr<UObject>& InspectedObject : InspectedObjects)
+			{
+				// stale entries are expected after a compilation - only live objects which
+				// aren't ours tell us that the inspector moved on to something else.
+				if(const UObject* InspectedObjectPtr = InspectedObject.Get())
+				{
+					const bool bIsWrapperObject = WrapperObjects.ContainsByPredicate(
+						[InspectedObjectPtr](const TStrongObjectPtr<URigVMDetailsViewWrapperObject>& WrapperObjectPtr)
+						{
+							return WrapperObjectPtr.Get() == InspectedObjectPtr;
+						});
+
+					if(!bIsWrapperObject)
+					{
+						bInspectorShowsWrapperObjects = false;
+						break;
+					}
+				}
+			}
+		}
+
+		if(bInspectorShowsWrapperObjects)
 		{
 			TArray<TWeakObjectPtr<UObject>> WeakWrapperObjects;
 			for(const TStrongObjectPtr<URigVMDetailsViewWrapperObject>& WrapperObjectPtr : WrapperObjects)
@@ -2865,7 +2895,7 @@ TArray<TWeakObjectPtr<UObject>> FRigVMEditorBase::GetSelectedObjects() const
 			}
 			return WeakWrapperObjects;
 		}
-		return Inspector->GetSelectedObjects();
+		return InspectedObjects;
 	};
 	
 #if WITH_RIGVMLEGACYEDITOR
