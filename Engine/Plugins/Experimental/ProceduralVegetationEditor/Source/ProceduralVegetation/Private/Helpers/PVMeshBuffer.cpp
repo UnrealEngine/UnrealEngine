@@ -341,12 +341,15 @@ namespace PV::Export
 	}
 
 #if WITH_EDITOR
-	void FPVMeshBuffer::CopyToStaticMesh(const TObjectPtr<UStaticMesh> InStaticMesh, const int32 LODIndex)
+	void FPVMeshBuffer::CopyToStaticMesh(const TObjectPtr<UStaticMesh> InStaticMesh, const int32 LODIndex, const bool bTransactional)
 	{
 		FlushRenderingCommands();
 
-		InStaticMesh->SetFlags(RF_Transactional);
-		InStaticMesh->Modify();
+		if (bTransactional)
+		{
+			InStaticMesh->SetFlags(RF_Transactional);
+			InStaticMesh->Modify();
+		}
 
 		if (InStaticMesh->GetNumSourceModels() == 0)
 		{
@@ -354,7 +357,11 @@ namespace PV::Export
 		}
 
 		FMeshDescription* MeshDescription = InStaticMesh->CreateMeshDescription(LODIndex);
-		InStaticMesh->ModifyMeshDescription(LODIndex);
+
+		if (bTransactional)
+		{
+			InStaticMesh->ModifyMeshDescription(LODIndex);
+		}
 
 		FCopyToMeshOptions Options;
 		Options.bCopyBones = false;
@@ -369,12 +376,15 @@ namespace PV::Export
 		}
 	}
 
-	void FPVMeshBuffer::CopyToSkeletalMesh(const TObjectPtr<USkeletalMesh> InSkeletalMesh, const int32 LODIndex)
+	void FPVMeshBuffer::CopyToSkeletalMesh(const TObjectPtr<USkeletalMesh> InSkeletalMesh, const int32 LODIndex, const bool bTransactional)
 	{
 		FlushRenderingCommands();
 
-		InSkeletalMesh->SetFlags(RF_Transactional);
-		InSkeletalMesh->Modify();
+		if (bTransactional)
+		{
+			InSkeletalMesh->SetFlags(RF_Transactional);
+			InSkeletalMesh->Modify();
+		}
 
 		{
 			FReferenceSkeleton RefSkeleton;
@@ -410,7 +420,11 @@ namespace PV::Export
 		LODInfo.ReductionSettings.MaxDeviationPercentage = 0.0f;
 
 		FMeshDescription* MeshDescription = InSkeletalMesh->CreateMeshDescription(LODIndex);
-		InSkeletalMesh->ModifyMeshDescription(LODIndex);
+
+		if (bTransactional)
+		{
+			InSkeletalMesh->ModifyMeshDescription(LODIndex);
+		}
 
 		FCopyToMeshOptions Options;
 		Options.bCopyBones = true;

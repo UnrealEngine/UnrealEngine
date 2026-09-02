@@ -499,6 +499,12 @@ void FPVDataVisualization::FoliageRenderer(const UPVData* Data, const FManagedAr
 	{
 		const FPVFoliageInfo FoliageInfo = FoliageFacade.GetFoliageInfo(FoliageNameIndex);
 		const FString FoliageName = FoliageInfo.Mesh.ToString();
+
+		if (InstancedComponentMap.Contains(FoliageName))
+		{
+			continue;
+		}
+
 		const FSoftObjectPath MeshPath(FoliageName);
 
 		UStaticMesh* StaticFoliageMesh = PV::Utilities::PackageExists(MeshPath.GetLongPackageName(), UStaticMesh::StaticClass()) 
