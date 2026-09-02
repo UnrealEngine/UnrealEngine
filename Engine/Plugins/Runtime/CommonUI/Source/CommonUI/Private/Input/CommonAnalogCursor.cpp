@@ -50,6 +50,12 @@ static const TAutoConsoleVariable<bool> CVarShouldRecordControllerFocusRecordCur
 	false,
 	TEXT("When true, changing focus on controller will make the cursor move count as a user interaction"));
 
+static const TAutoConsoleVariable<bool> CVarShouldConsumeKeyReleaseBasedOnPress(
+	TEXT("CommonUI.ShouldConsumeKeyReleaseBasedOnPress"),
+	true,
+	TEXT("When true (default), HandleKeyUpEvent will consume an event if the associated key was consumed on KeyDown.")
+	TEXT("This prevents situations where a key down is consumed, but not a key up, which can cause UI to get stuck."));
+
 #if !UE_BUILD_SHIPPING
 static const TAutoConsoleVariable<bool> CVarToggleAnalogMovementEnabledOnFourShoulderButtonPress(
 	TEXT("CommonUI.ToggleAnalogMovementEnabledOnFourShoulderButtonPress"),
@@ -387,6 +393,27 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 
 bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
+	const bool bHandled = HandleKeyDownEventInternal(SlateApp, InKeyEvent);
+
+	// Remember whether the initial (non-repeat) press was consumed by us, so HandleKeyUpEvent can handle the
+	// matching release the same way even if live relevance changes while the key is held.
+	if (!InKeyEvent.IsRepeat())
+	{
+		if (bHandled)
+		{
+			KeysConsumedOnPress.Add(InKeyEvent.GetKey());
+		}
+		else
+		{
+			KeysConsumedOnPress.Remove(InKeyEvent.GetKey());
+		}
+	}
+
+	return bHandled;
+}
+
+bool FCommonAnalogCursor::HandleKeyDownEventInternal(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
+{
 	if (IsRelevantInput(InKeyEvent))
 	{
 		const ULocalPlayer& LocalPlayer = *ActionRouter.GetLocalPlayerChecked();
@@ -492,6 +519,13 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 
 bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
+	// Take note of if this key was consumed by this cursor when it was pressed, 
+	// and reset the tracking of it for the next key press.
+	const bool bKeyPressWasConsumedByUs = KeysConsumedOnPress.Remove(InKeyEvent.GetKey()) > 0;
+	// If the CVar is off, use the legacy behavior for consumption on key up. 
+	// Otherwise, use our new KeysConsumedOnPress tracking.
+	const bool bReleaseIsConsumable = !CVarShouldConsumeKeyReleaseBasedOnPress.GetValueOnGameThread() || bKeyPressWasConsumedByUs;
+
 	// Always clear our accept-down tracking when the virtual accept key goes up, regardless of input
 	// relevance or our previous belief about whether the key was down. If we gate this on bVirtualAcceptDown
 	// being true, any path that silently cleared it (e.g. SetVirtualPointerVisibility) makes us miss the
@@ -552,11 +586,11 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 		TGuardValue<TOptional<FKeyEvent>> KeyUpEventGuard(ActiveKeyUpEvent, TOptional<FKeyEvent>(InKeyEvent));
 
 		const bool bIsVirtualAccept = InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey();
-		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled)
+		if (bReleaseIsConsumable && bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled)
 		{
 			return true;
 		}
-		else if (!bIsVirtualAccept || ShouldVirtualAcceptSimulateMouseButton(InKeyEvent, IE_Released))
+		else if (bReleaseIsConsumable && (!bIsVirtualAccept || ShouldVirtualAcceptSimulateMouseButton(InKeyEvent, IE_Released)))
 		{
 						// If virtually accepting the focused widget, and cursor is not within the current cliprect or window, we can not rely on the hittest grid as the cursor and widget position may not updated correctly.
 			// For instance, when attemptign to forward mouse input to animating or offscreen widgets. As a workaround, directly forard the pointer down event to the focused widget path.

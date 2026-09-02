@@ -837,6 +837,67 @@ bool FInputSystemFlushIgnoreClearsOnReleaseTest::RunTest(const FString& Paramete
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemFlushCancelsOngoingHoldTriggerTest, "Input.System.FlushPressedKeys.CancelsOngoingHoldTrigger", BasicSystemTestFlags)
+
+bool FInputSystemFlushCancelsOngoingHoldTriggerTest::RunTest(const FString& Parameters)
+{
+	// Regression test for UE-218210's observable requirement: whenever a genuine flush event occurs
+	// (window loses focus, input mode changes, etc.), an action with a timed/Ongoing trigger must fire
+	// Canceled and have its value reset - the same as if the key had actually been released. This is
+	// already implemented by FlushPressedKeys()/AddIgnoredKey(); this test proves it holds today for a
+	// Hold trigger so a future change can't silently regress it.
+	const float FrameTime = 1.f / 60.f;
+	const int TriggerFrames = 3;
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+	AND(UInputTriggerHold* TestTrigger = Cast<UInputTriggerHold>(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerHold>(), TestAction)));
+	check(TestTrigger);	// Need to apply trigger after setting up the mapping or we won't get a valid trigger instance back
+
+	TestTrigger->HoldTimeThreshold = FrameTime * TriggerFrames;
+	TestTrigger->bIsOneShot = true;
+
+	// 1 - Press and hold up to, but not through, the Hold threshold - the trigger reaches Ongoing, never Triggered.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data, FrameTime));
+	THEN(PressingKeyTriggersStarted(Data, TestAction));
+
+	for (int HoldFrame = 1; HoldFrame < TriggerFrames - 1; ++HoldFrame)
+	{
+		WHEN(InputIsTicked(Data, FrameTime));
+		THEN(HoldingKeyTriggersOngoing(Data, TestAction));
+	}
+	TestTrue(TEXT("Action must read as actuated while Ongoing, before the flush"), FInputTestHelper::GetOngoing<bool>(Data, TestAction));
+
+	// 2 - Flush while the key is still physically held and the trigger is Ongoing. The key is never
+	// actually released - this is the "alt-tab while holding a Hold-triggered action" scenario.
+	WHEN(Data.PlayerInput->FlushPressedKeys());
+	AND(InputIsTicked(Data, FrameTime));
+
+	// 3 - The flush must Cancel the Ongoing trigger, exactly as a real key release would, and the
+	// Canceled event's value must be reset (not the stale pre-flush actuated value).
+	THEN(ReleasingKeyTriggersCanceled(Data, TestAction));
+	TestFalse(TEXT("Canceled event fired by a flush must carry a released value"), FInputTestHelper::GetCanceled<bool>(Data, TestAction));
+
+	// 4 - Polling the action value after the flush must also report released, and the mapping must not
+	// resurrect the action on a later tick without a fresh physical press.
+	TestFalse(TEXT("Action value polled after a flush must be released"),
+		Data.PlayerInput->GetActionValue(FInputTestHelper::FindAction(Data, TestAction)).Get<bool>());
+
+	WHEN(InputIsTicked(Data, FrameTime));
+	THEN(ReleasingKeyDoesNotTrigger(Data, TestAction));
+
+	return true;
+}
+
 // Shared setup for the UE-373710 tests below: builds a context that maps TestKey -> TestAction
 // (Boolean) with a Pressed trigger and bound listeners, then removes the context so the mapping is
 // absent. Returns with the player set up so the test can press TestKey and add the context back while

@@ -135,6 +135,8 @@ private:
 
 	UE_API void HandleOnEnableVirtualPointerChanged(IConsoleVariable* ConsoleVariable);
 	UE_API void UpdateInputPreProcessor();
+
+	UE_API bool HandleKeyDownEventInternal(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent);
 	UE_API TObjectPtr<UUserWidget> GetOrLoadDefaultVirtualPointer();
 	UE_API void OnDefaultVirtualPointerClassLoaded();
 	UE_API void UpdateVirtualPointerVisualState();
@@ -144,6 +146,14 @@ private:
 
 	/** The current set of pointer buttons being used as keys. */
 	TSet<FKey> PointerButtonDownKeys;
+
+	/**
+	 * Keys whose most recent non-repeat HandleKeyDownEvent call was consumed by this cursor. HandleKeyUpEvent
+	 * consults this when re-evaluating relevant input, so a key's release is always handled the
+	 * same way its press was. We do this even if live relevance (e.g. whether the viewport has cursor capture) changes
+	 * while the key is held, such as when alt-tabbing away and back.
+	 */
+	TSet<FKey> KeysConsumedOnPress;
 
 	TWeakPtr<SWidget> LastCursorTarget;
 	FSlateRenderTransform LastCursorTargetTransform;
