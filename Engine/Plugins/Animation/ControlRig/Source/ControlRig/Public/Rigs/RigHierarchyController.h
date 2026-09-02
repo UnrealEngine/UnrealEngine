@@ -707,11 +707,10 @@ public:
 	 * @param InElement The key of the element to remove
 	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
-	 * @param bReportWarningIfMissing If set to false the warning will be skipped
 	 * @return Returns true if successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	UE_API bool RemoveElement(FRigElementKey InElement, bool bSetupUndo = false, bool bPrintPythonCommand = false, bool bReportWarningIfMissing = true);
+	UE_API bool RemoveElement(FRigElementKey InElement, bool bSetupUndo = false, bool bPrintPythonCommand = false);
 
 	/**
 	 * Renames an existing element in the hierarchy

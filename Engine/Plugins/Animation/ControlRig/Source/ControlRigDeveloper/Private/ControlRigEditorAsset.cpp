@@ -1817,7 +1817,7 @@ void IControlRigEditorAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 	if(IsControlRigModule())
 	{
 		const FString OldNameSpace = GetRigModuleSettings().Identifier.Name;
-		GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(GetObject()->GetName()), true, UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH).ToString();
+		GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(GetObject()->GetName())).ToString();
 		UpdateConnectionMapAfterRename(OldNameSpace);
 	}
 
@@ -1835,7 +1835,7 @@ void IControlRigEditorAssetInterface::PostRename(UObject* OldOuter, const FName 
 		// not the EditorAsset's name (sub-object with _EditorOnly suffix)
 		if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
 		{
-			GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(RuntimeAsset.GetObject()->GetName()), true, UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH).ToString();
+			GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(RuntimeAsset.GetObject()->GetName())).ToString();
 		}
 		UpdateConnectionMapAfterRename(OldNameSpace);
 	}

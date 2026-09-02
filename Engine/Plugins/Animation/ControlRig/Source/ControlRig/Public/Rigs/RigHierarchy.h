@@ -2425,15 +2425,8 @@ public:
 	 * Sanitizes a name by removing invalid characters.
 	 * @param InName The name to sanitize.
 	 * @return The sanitized name.
-	 */
-	UE_API FRigName GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces) const;
-
-	/**
-	 * Sanitizes a name by removing invalid characters.
-	 * @param InName The name to sanitize.
-	 * @return The sanitized name.
 	  */
-	static UE_API FRigName GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces, int32 InMaxNameLength);
+	static UE_API FRigName GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces = true, int32 InMaxNameLength = UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH);
 
 	/**
 	 * Returns true if a given name is available.
@@ -5281,15 +5274,9 @@ private:
 
 	UE_API bool RemoveElement(FRigBaseElement* InElement);
 
-	/**
-	 * @param bInChildIsNewlyCreated Set only when InChild was just created and so provably has no
-	 * children yet. Lets the parent-cycle check be skipped without consulting the child cache,
-	 * which would otherwise be rebuilt on every add during a bulk import.
-	 */
-	UE_API bool SetParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform = true, bool bInSuspendParentCycleCheck = false, bool bInChildIsNewlyCreated = false);
+	UE_API bool SetParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform = true, bool bInSuspendParentCycleCheck = false);
 
-	/** @param bInChildIsNewlyCreated See SetParent. */
-	UE_API bool AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, bool bRemoveAllParents = false, const FName& InDisplayLabel = NAME_None, bool bInSuspendParentCycleCheck = false, bool bInChildIsNewlyCreated = false);
+	UE_API bool AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, bool bRemoveAllParents = false, const FName& InDisplayLabel = NAME_None, bool bInSuspendParentCycleCheck = false);
 
 	UE_API bool RemoveParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform = true);
 
@@ -5602,16 +5589,6 @@ private:
 	 */
 	UPROPERTY(transient)
 	bool bEnableDirtyPropagation;
-
-	/**
-	 * If set to true GetSafeNewName returns the sanitized name without checking it.
-	 */
-	bool bSkipNameUniquenessCheck = false;
-
-	/**
-	 * If set to true GetSafeNewDisplayName returns the sanitized name without checking it.
-	 */
-	bool bSkipDisplayNameUniquenessCheck = false;
 
 	mutable FTransactionallySafeCriticalSection ElementsLock;
 	mutable FTransactionallySafeCriticalSection IsDependentOnLock;
@@ -6372,8 +6349,6 @@ private:
 	friend struct FRigBaseElement;
 	friend struct FRigHierarchyValidityBracket;
 	friend struct FRigHierarchyGlobalValidityBracket;
-	friend struct FRigHierarchySkipNameCheck;
-	friend struct FRigHierarchySkipDisplayNameCheck;
 	friend struct FControlRigVisualGraphUtils;
 	friend struct FRigHierarchyEnableControllerBracket;
 	friend struct FRigHierarchyExecuteContextBracket;
@@ -6610,70 +6585,6 @@ private:
 	friend class UControlRig;
 	friend class UModularRig;
 	friend class IControlRigEditorAssetInterface;
-};
-
-/**
- * Suppresses the element wide name-collision check in URigHierarchy::GetSafeNewName for its scope.
- */
-struct FRigHierarchySkipNameCheck
-{
-public:
-	explicit FRigHierarchySkipNameCheck(URigHierarchy* InHierarchy)
-		: bPreviousValue(false)
-		, HierarchyPtr()
-	{
-		if(InHierarchy)
-		{
-			bPreviousValue = InHierarchy->bSkipNameUniquenessCheck;
-			InHierarchy->bSkipNameUniquenessCheck = true;
-			HierarchyPtr = InHierarchy;
-		}
-	}
-
-	~FRigHierarchySkipNameCheck()
-	{
-		if(HierarchyPtr.IsValid())
-		{
-			HierarchyPtr->bSkipNameUniquenessCheck = bPreviousValue;
-		}
-	}
-
-private:
-
-	bool bPreviousValue;
-	TWeakObjectPtr<URigHierarchy> HierarchyPtr;
-};
-
-/**
- * Suppresses the sibling-collision check in URigHierarchy::GetSafeNewDisplayName for its scope.
- */
-struct FRigHierarchySkipDisplayNameCheck
-{
-public:
-	explicit FRigHierarchySkipDisplayNameCheck(URigHierarchy* InHierarchy)
-		: bPreviousValue(false)
-		, HierarchyPtr()
-	{
-		if(InHierarchy)
-		{
-			bPreviousValue = InHierarchy->bSkipDisplayNameUniquenessCheck;
-			InHierarchy->bSkipDisplayNameUniquenessCheck = true;
-			HierarchyPtr = InHierarchy;
-		}
-	}
-
-	~FRigHierarchySkipDisplayNameCheck()
-	{
-		if(HierarchyPtr.IsValid())
-		{
-			HierarchyPtr->bSkipDisplayNameUniquenessCheck = bPreviousValue;
-		}
-	}
-
-private:
-
-	bool bPreviousValue;
-	TWeakObjectPtr<URigHierarchy> HierarchyPtr;
 };
 
 struct FRigHierarchyValidityBracket

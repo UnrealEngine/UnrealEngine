@@ -3587,7 +3587,8 @@ FName SRigHierarchy::HandleRenameElement(const FRigHierarchyKey& OldKey, const F
 		URigHierarchyController* Controller = Hierarchy->GetController(true);
 		check(Controller);
 
-		FRigName SanitizedName = Hierarchy->GetSanitizedName(FRigName(NewName), true);
+		FRigName SanitizedName(NewName);
+		Hierarchy->SanitizeName(SanitizedName);
 
 		FName ResultingName = NAME_None;
 		if(OldKey.IsElement())
