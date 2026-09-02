@@ -67,19 +67,50 @@ namespace uba
 		context.SetTextColor(m_textColor);
 	}
 
+	u32 Visualizer::GetVisibleErrorCount() const
+	{
+		u32 reported = m_traceView.progressErrorCount;
+		if (!reported || !m_traceView.processCancellationCount) return reported;
+		// Some build frontends add every Ctrl-C cleanup exit to the progress error
+		// counter. Preserve all failures for which the trace has an actual failed
+		// process, and remove only the remaining cancellation-shaped excess.
+		u32 recordedFailures = Min(reported, u32(m_traceView.failedProcesses.size()));
+		return Max(recordedFailures, reported - Min(reported, m_traceView.processCancellationCount));
+	}
+
+	u32 Visualizer::GetVisibleProgressDone() const
+	{
+		u32 done = m_traceView.progressProcessesDone;
+		// Ctrl-C cleanup can make the build frontend report every queued action as
+		// done. Once that is confirmed as cancellation rather than a real failure,
+		// retain the last trustworthy progress value from before the error burst.
+		if (m_traceView.finished && !GetVisibleErrorCount() && m_traceView.processCancellationObserved &&
+			m_traceView.progressErrorCount && IsBuildCancelled())
+			done = m_traceView.progressProcessesDoneBeforeFirstError;
+		return Min(done, m_traceView.progressProcessesTotal);
+	}
+
+	bool Visualizer::IsBuildCancelled() const
+	{
+		bool remaining = m_traceView.progressProcessesTotal && m_traceView.progressProcessesDone < m_traceView.progressProcessesTotal;
+		bool unresolved = !m_trace.m_activeProcesses.empty() || m_traceView.unfinishedProcessesAtEnd;
+		bool cancellationInflatedErrors = m_traceView.processCancellationObserved && GetVisibleErrorCount() < m_traceView.progressErrorCount;
+		return ((!m_traceView.progressProcessesTotal || remaining) &&
+			((m_traceView.endMarkerSeen && (remaining || unresolved)) || (m_traceView.processCancellationObserved && !unresolved))) ||
+			(m_traceView.finished && cancellationInflatedErrors);
+	}
+
 	StringView Visualizer::GetPanelWatermarkText() const
 	{
 		if (!m_traceView.finished) return m_paused ? TCV("Paused") : TCV("In Progress");
-		if (m_traceView.progressErrorCount) return TCV("Error");
+		if (GetVisibleErrorCount()) return TCV("Error");
 		bool remaining = m_traceView.progressProcessesTotal && m_traceView.progressProcessesDone < m_traceView.progressProcessesTotal;
 		bool unresolved = !m_trace.m_activeProcesses.empty() || m_traceView.unfinishedProcessesAtEnd;
 		// Older traces have no build-level cancellation event. A recorded early end
 		// with unfinished work is the best available signal; bare EOF/disconnection
 		// with unresolved processes remains Incomplete. Completed retries/races win
 		// over an earlier individual cancellation.
-		if ((!m_traceView.progressProcessesTotal || remaining) &&
-			((m_traceView.endMarkerSeen && (remaining || unresolved)) || (m_traceView.processCancellationObserved && !unresolved)))
-			return TCV("Cancelled");
+		if (IsBuildCancelled()) return TCV("Cancelled");
 		// A quiet scheduling gap or an unfinished recording is not a successful build.
 		if (unresolved || remaining) return TCV("Incomplete");
 		return TCV("Success");
@@ -302,13 +333,14 @@ namespace uba
 		context.SetFont(m_defaultFont);
 		context.FillRect({0, 0, m_clientWidth, header}, m_headerBrush);
 		StringBuffer<> value;
-		u32 total = m_traceView.progressProcessesTotal, done = m_traceView.progressProcessesDone, errors = m_traceView.progressErrorCount;
+		u32 total = m_traceView.progressProcessesTotal, done = GetVisibleProgressDone(), errors = GetVisibleErrorCount();
+		bool cancelled = m_traceView.finished && !errors && IsBuildCancelled();
 		if (total) value.Appendf(TC("%u / %u"), done, total);
 		else value.Append(m_trace.m_activeProcesses.empty() ? TCV("Waiting for work") : TCV("Work in progress"));
 		int x = 10, right = GetTraceControlsRect().left - 10;
 		int width = int(context.GetTextSize(value).cx) + 12;
 		RECT badge{x, 4, Min(x + width, right), primary - 6};
-		context.FillRect(badge, errors ? m_summaryErrorBrush : m_summaryHealthyBrush);
+		context.FillRect(badge, errors ? m_summaryErrorBrush : cancelled ? m_summaryNeutralBrush : m_summaryHealthyBrush);
 		context.SetTextColor(m_textColor);
 		context.Text(x + 6, 6, value, &badge);
 		x += width + 14;
@@ -345,7 +377,7 @@ namespace uba
 			auto& host = m_traceView.sessions[0];
 			if (host.memTotal && !host.memAvail.empty()) field(value.Clear().Appendf(TC("Mem %u%%"), u32(100ull * (host.memTotal - Min(host.memTotal, host.memAvail.back())) / host.memTotal)), m_mutedColor);
 		}
-		if (total) context.FillRect({0, primary - 2, int(u64(m_clientWidth) * Min(total, done) / total), primary}, errors ? m_processBrushes[0].error : m_processBrushes[0].success);
+		if (total) context.FillRect({0, primary - 2, int(u64(m_clientWidth) * Min(total, done) / total), primary}, errors ? m_processBrushes[0].error : cancelled ? m_summaryNeutralBrush : m_processBrushes[0].success);
 		PaintSummaryButtons(context);
 		int y = primary + PanelStatusTopPadding;
 		m_statusLinks.clear();

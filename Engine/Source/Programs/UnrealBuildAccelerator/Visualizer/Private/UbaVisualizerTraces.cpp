@@ -37,7 +37,7 @@ namespace uba
 			}
 		}
 		tab->finished = m_traceView.finished;
-		tab->errors = m_traceView.progressErrorCount;
+		tab->errors = GetVisibleErrorCount();
 		RefreshTraceTabs(false);
 		// Switching to an off-page trace should reveal its tab.
 		for (u32 i = 0; i < m_traceTabs.size(); ++i)

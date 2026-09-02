@@ -4,6 +4,21 @@
 
 namespace uba
 {
+	static constexpr double HorizontalScaleBasePixelsPerSecond = 25.0;
+	static constexpr double HorizontalScaleStepsPerDoubling = 10.0;
+
+	static double StepHorizontalScale(double pixelsPerSecond, int steps)
+	{
+		if (!steps) return pixelsPerSecond;
+		pixelsPerSecond = Max(pixelsPerSecond, 0.000001);
+		double continuousStep = std::log2(pixelsPerSecond / HorizontalScaleBasePixelsPerSecond) * HorizontalScaleStepsPerDoubling;
+		// Auto-fit may start between ladder values. Always move in the requested
+		// direction; values already on the ladder advance exactly one step.
+		constexpr double stepEpsilon = 0.00001;
+		int ladderStep = steps > 0 ? int(std::floor(continuousStep + stepEpsilon)) + steps : int(std::ceil(continuousStep - stepEpsilon)) + steps;
+		return HorizontalScaleBasePixelsPerSecond * std::exp2(double(ladderStep) / HorizontalScaleStepsPerDoubling);
+	}
+
 	void Visualizer::PanView(float dx, float dy)
 	{
 		if (m_selectionPinned) return;
@@ -18,6 +33,7 @@ namespace uba
 	{
 		m_zoomScrollTarget = ~0u;
 		m_zoomScrollRemainder = 0;
+		m_horizontalScaleRemainder = 0;
 	}
 
 	bool Visualizer::HandleScroll(POINT point, float dx, float dy, bool control, bool horizontalZoom)
@@ -36,6 +52,7 @@ namespace uba
 				if (size == m_config.tooltipFontSize) return false;
 				m_config.tooltipFontSize = size;
 				UpdateTooltipFonts();
+				ShowZoomFeedback(ContextMenuZoomKind::Detail, 0);
 				Redraw(false);
 				return true;
 			}
@@ -61,6 +78,7 @@ namespace uba
 			{
 				m_zoomScrollTarget = !IsActiveWorkView() && (m_statsSelected || m_activeProcessGraphSelected || m_activeSection == 4) ? 4 : m_activeSection;
 				m_zoomScrollRemainder = 0;
+				m_horizontalScaleRemainder = 0;
 			}
 			u32 target = m_zoomScrollTarget;
 			if (target == ~0u) return false;
@@ -103,13 +121,13 @@ namespace uba
 			else if (target != 4) return false;
 			if (!changed) return false;
 
-			// Process zoom is two-dimensional. Use the same per-notch factor as the
-			// horizontal wheel path, then compensate for the lane font's zoom term so
-			// the requested scale is exact and remains under the cursor.
+			// Process zoom is two-dimensional. Its horizontal component uses the same
+			// fixed exponential ladder as Process horizontal scale, then compensates
+			// for the lane font's zoom term so the requested scale remains exact.
 			if (processZoom)
 			{
-				float desiredEffectiveScale = oldEffectiveScale * float(std::exp(double(steps) * 0.072));
-				m_config.horizontalScaleValue = Max(0.001f, Min(1000.0f, desiredEffectiveScale / m_zoomValue));
+				double desiredPixelsPerSecond = StepHorizontalScale(double(oldEffectiveScale) * 50.0, steps);
+				m_config.horizontalScaleValue = Max(0.001f, Min(1000.0f, float(desiredPixelsPerSecond / (50.0 * double(m_zoomValue)))));
 				m_config.AutoScaleHorizontal = false;
 				m_autoScroll = false;
 				DirtyBitmaps(true);
@@ -130,18 +148,26 @@ namespace uba
 			}
 			m_scrollPosX = Max(Min(0.0f, float(m_clientWidth - m_contentWidth)), Min(0.0f, m_scrollPosX));
 			m_scrollPosY = Max(Min(0.0f, float(m_clientHeight - m_contentHeight)), Min(0.0f, m_scrollPosY));
+			ShowZoomFeedback(ContextMenuZoomKind::Canvas, target);
 			UpdateScrollbars(true); UpdateSelection(point); Redraw(false); return true;
 		}
-		EndScrollZoomGesture();
+		m_zoomScrollTarget = ~0u;
+		m_zoomScrollRemainder = 0;
 		float delta = dy != 0 ? dy : dx;
 		if (delta == 0.0f) return false;
+		m_horizontalScaleRemainder += delta;
+		int steps = int(m_horizontalScaleRemainder / 120.0f);
+		if (!steps) return false;
+		m_horizontalScaleRemainder -= float(steps) * 120.0f;
 		float oldScale = m_config.horizontalScaleValue;
 		if (IsActiveWorkView()) oldScale = float(GetPanelTimeTransform(GetPlayTime()).pixelsPerSecond / (50.0 * m_zoomValue));
-		float scale = Max(0.001f, Min(1000.0f, oldScale * float(std::exp(Max(-4.0f, Min(4.0f, delta * 0.0006f))))));
+		double oldPixelsPerSecond = double(oldScale) * 50.0 * double(m_zoomValue);
+		float scale = Max(0.001f, Min(1000.0f, float(StepHorizontalScale(oldPixelsPerSecond, steps) / (50.0 * double(m_zoomValue)))));
 		float anchor = float(point.x - m_progressRectLeft);
 		m_scrollPosX = Min(0.0f, (m_scrollPosX - anchor) * (scale / Max(oldScale, 0.001f)) + anchor);
 		m_config.horizontalScaleValue = scale;
 		m_config.AutoScaleHorizontal = false; m_autoScroll = false;
+		ShowZoomFeedback(ContextMenuZoomKind::Horizontal, 0);
 		if (scale > oldScale) DirtyBitmaps(true);
 		else if (m_config.ShowReadWriteColors)
 			for (auto& session : m_traceView.sessions)

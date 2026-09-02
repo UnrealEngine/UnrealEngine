@@ -161,7 +161,7 @@ namespace uba
 			m_contextMenuRows.push_back({TString(text.data, text.count), command, checked, enabled, false, heading, column, {}});
 		};
 		auto gap = [&](u8 column = 0) { m_contextMenuRows.push_back({{}, 0, false, false, true, false, column, {}}); };
-		auto zoom = [&](StringView text, u32 target, ContextMenuZoomKind zoomKind = ContextMenuZoomKind::Canvas) { m_contextMenuZoomRows.push_back({TString(text.data, text.count), target, zoomKind, {}, {}, {}}); };
+		auto zoom = [&](StringView text, u32 target, ContextMenuZoomKind zoomKind = ContextMenuZoomKind::Canvas) { m_contextMenuZoomRows.push_back({TString(text.data, text.count), {}, target, zoomKind, {}, {}, {}, {}}); };
 		bool tooltip = kind == VisualizerMenuKind::Context && m_selectionPinned && m_tooltipTextReport && point.x >= m_tooltipBounds.left && point.x < m_tooltipBounds.right && point.y >= m_tooltipBounds.top && point.y < m_tooltipBounds.bottom;
 		if (tooltip)
 		{
@@ -250,7 +250,7 @@ namespace uba
 			{
 				u32 size = u32(Max(9, Min(20, int(m_config.menuFontSize) + (plus ? 1 : -1))));
 				changed = size != m_config.menuFontSize;
-				if (changed) { m_config.menuFontSize = size; UpdateContextMenuFont(); }
+				if (changed) { m_config.menuFontSize = size; UpdateContextMenuFont(); ShowZoomFeedback(ContextMenuZoomKind::Menu, 0); }
 			}
 			else if (zoom.kind == ContextMenuZoomKind::Horizontal)
 				changed = HandleScroll(m_contextMenuZoomPoint, 0, delta, false, true);
@@ -290,6 +290,76 @@ namespace uba
 		Redraw(false);
 	}
 
+	TString Visualizer::GetZoomDisplayValue(ContextMenuZoomKind kind, u32 target)
+	{
+		StringBuffer<32> value;
+		if (kind == ContextMenuZoomKind::Detail)
+			value.Appendf(TC("%u px"), m_config.tooltipFontSize);
+		else if (kind == ContextMenuZoomKind::Menu)
+			value.Appendf(TC("%u px"), m_config.menuFontSize);
+		else if (kind == ContextMenuZoomKind::Horizontal)
+		{
+			double pixelsPerSecond = IsActiveWorkView() ? GetPanelTimeTransform(GetPlayTime()).pixelsPerSecond : double(m_config.horizontalScaleValue * m_zoomValue * 50.0f);
+			if (pixelsPerSecond < 10.0) value.Appendf(TC("%.3f px/s"), pixelsPerSecond);
+			else if (pixelsPerSecond < 100.0) value.Appendf(TC("%.2f px/s"), pixelsPerSecond);
+			else if (pixelsPerSecond < 1000.0) value.Appendf(TC("%.1f px/s"), pixelsPerSecond);
+			else value.Appendf(TC("%.0f px/s"), pixelsPerSecond);
+		}
+		else if (target == 4)
+			value.Appendf(TC("%u px"), m_config.graphHeight);
+		else if (target == 1)
+			value.Appendf(TC("%u px"), m_config.maxActiveProcessHeight);
+		else if (target == 2)
+			value.Appendf(TC("%u px"), m_config.boxHeight);
+		else
+			value.Appendf(TC("%u px"), m_config.fontSize);
+		return TString(value.data, value.count);
+	}
+
+	void Visualizer::ShowZoomFeedback(ContextMenuZoomKind kind, u32 target)
+	{
+		StringBuffer<96> text;
+		if (kind == ContextMenuZoomKind::Detail) text.Append(TCV("Detail text size"));
+		else if (kind == ContextMenuZoomKind::Menu) text.Append(TCV("Menu text size"));
+		else if (kind == ContextMenuZoomKind::Horizontal) text.Append(TCV("Process horizontal scale"));
+		else if (target == 4) text.Append(TCV("Graph height"));
+		else if (target == 1 || target == 2) text.Append(TCV("Process zoom"));
+		else text.Append(TCV("Interface text size"));
+		TString value = GetZoomDisplayValue(kind, target);
+		text.Append(TCV("  ")).Append(value);
+		m_zoomFeedbackText.assign(text.data, text.count);
+		m_zoomFeedbackUntil = GetTime() + MsToTime(1400);
+		SchedulePanelAnimation(m_panelAnimationActive);
+	}
+
+	bool Visualizer::AdvanceZoomFeedback(u64 now)
+	{
+		if (m_zoomFeedbackText.empty() || now < m_zoomFeedbackUntil) return false;
+		m_zoomFeedbackText.clear();
+		m_zoomFeedbackUntil = 0;
+		return true;
+	}
+
+	void Visualizer::PaintZoomFeedback(PaintContext& context, u64 now)
+	{
+		if (m_zoomFeedbackText.empty() || now >= m_zoomFeedbackUntil) return;
+		context.SetFont(m_contextMenuFont);
+		int textWidth = int(context.GetTextSize(ToView(m_zoomFeedbackText)).cx);
+		int width = Min(textWidth + 22, Max(1, m_clientWidth - 20));
+		int right = m_clientWidth - 10;
+		int height = m_contextMenuFont.height + 14;
+		int top = IsActiveWorkView() ? GetPanelHeaderHeight() + 8 : (IsCompactView() ? GetSummaryHeight() + 8 : m_defaultFont.height + 16);
+		top = Max(10, Min(top, m_clientHeight - height - 10));
+		RECT rect{Max(10, right - width), top, right, top + height};
+		u64 fadeDuration = MsToTime(250);
+		float fade = float(Min(m_zoomFeedbackUntil - now, fadeDuration)) / float(fadeDuration);
+		context.FillRectF(float(rect.left), float(rect.top), float(rect.right), float(rect.bottom), m_tooltipBackgroundBrush, 0.82f * fade);
+		context.SetTextColor(m_textColor);
+		context.SetTextOpacity(0.95f * fade);
+		context.TextInBar(rect.left + 11, rect, ToView(m_zoomFeedbackText), &rect);
+		context.SetTextOpacity(1.0f);
+	}
+
 	void Visualizer::PaintContextMenu(PaintContext& context)
 	{
 		if (!m_contextMenuOpen) return;
@@ -299,7 +369,8 @@ namespace uba
 		int columnWidths[4] = {250, 0, 0, 0}, columnHeights[4] = {padding, padding, padding, padding};
 		for (auto& zoom : m_contextMenuZoomRows)
 		{
-			columnWidths[0] = Max(columnWidths[0], int(context.GetTextSize(ToView(zoom.text)).cx) + 92);
+			zoom.value = GetZoomDisplayValue(zoom.kind, zoom.target);
+			columnWidths[0] = Max(columnWidths[0], int(context.GetTextSize(ToView(zoom.text)).cx + context.GetTextSize(ToView(zoom.value)).cx) + rowHeight * 2 + 44);
 			columnHeights[0] += rowHeight;
 		}
 		if (!m_contextMenuZoomRows.empty() && !m_contextMenuRows.empty()) columnHeights[0] += separatorHeight;
@@ -375,12 +446,17 @@ namespace uba
 		for (u32 i = 0; i < m_contextMenuZoomRows.size(); ++i)
 		{
 			auto& zoom = m_contextMenuZoomRows[i];
+			zoom.value = GetZoomDisplayValue(zoom.kind, zoom.target);
 			zoom.rect = {columnLefts[0] + padding, rowTops[0], columnLefts[0] + columnWidths[0] - padding, rowTops[0] + rowHeight};
 			context.SetTextColor(m_textColor);
 			context.TextInBar(zoom.rect.left + 8, zoom.rect, ToView(zoom.text), &zoom.rect);
 			int buttonSide = rowHeight - 4;
 			zoom.plusRect = {zoom.rect.right - 2 - buttonSide, zoom.rect.top + 2, zoom.rect.right - 2, zoom.rect.bottom - 2};
 			zoom.minusRect = {zoom.plusRect.left - 4 - buttonSide, zoom.plusRect.top, zoom.plusRect.left - 4, zoom.plusRect.bottom};
+			int valueWidth = int(context.GetTextSize(ToView(zoom.value)).cx);
+			zoom.valueRect = {zoom.minusRect.left - 10 - valueWidth, zoom.rect.top, zoom.minusRect.left - 10, zoom.rect.bottom};
+			context.SetTextColor(m_mutedColor);
+			context.TextInBar(zoom.valueRect.left, zoom.valueRect, ToView(zoom.value), &zoom.valueRect);
 			button(zoom.minusRect, TCV("-"), -2 - int(i) * 2); button(zoom.plusRect, TCV("+"), -3 - int(i) * 2);
 			rowTops[0] += rowHeight;
 		}

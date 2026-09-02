@@ -198,6 +198,7 @@ namespace uba
 		m_config.graphHeight = value;
 		// Only graph geometry depends on this height; process-label atlases remain warm.
 		RecalculateLayout();
+		ShowZoomFeedback(ContextMenuZoomKind::Canvas, 4);
 		UpdateSelection();
 		Redraw(false);
 	}
@@ -213,15 +214,16 @@ namespace uba
 		context.FillRect({0, 0, m_clientWidth, GetSummaryHeight()}, m_backgroundBrush);
 		context.FillRect({0, 0, m_clientWidth, primaryHeight}, m_headerBrush);
 		StringBuffer<> value;
-		u32 total = m_traceView.progressProcessesTotal, done = m_traceView.progressProcessesDone;
-		u32 errors = m_traceView.progressErrorCount;
+		u32 total = m_traceView.progressProcessesTotal, done = GetVisibleProgressDone();
+		u32 errors = GetVisibleErrorCount();
+		bool cancelled = m_traceView.finished && !errors && IsBuildCancelled();
 		if (total)
 			value.Appendf(TC("%u / %u"), done, total);
 		else
 			value.Append(TCV("? / ?"));
 		int countWidth = Min(int(context.GetTextSize(value).cx) + 20, Max(0, controlsLeft - 10));
 		RECT countRect{10, 4, 10 + countWidth, lineHeight - 5};
-		context.FillRect(countRect, errors ? m_summaryErrorBrush : (total ? m_summaryHealthyBrush : m_traceButtonBrush));
+		context.FillRect(countRect, errors ? m_summaryErrorBrush : cancelled ? m_summaryNeutralBrush : (total ? m_summaryHealthyBrush : m_traceButtonBrush));
 		context.SetTextColor(m_textColor);
 		context.TextInBar(20, countRect, value, &countRect);
 		int fieldX = narrow ? 10 : countRect.right + 16;
@@ -249,7 +251,7 @@ namespace uba
 		bool errorsFirst = errors && !narrow && fieldX + preferredInfoWidth > textRight;
 		auto errorField = [&]() {
 			int left = fieldX;
-			field(value.Clear().Appendf(TC("%u errors"), errors), errors ? m_textErrorColor : (m_config.DarkMode ? RGB(156, 208, 172) : RGB(18, 114, 55)));
+			field(value.Clear().Appendf(TC("%u errors"), errors), errors ? m_textErrorColor : cancelled ? m_mutedColor : (m_config.DarkMode ? RGB(156, 208, 172) : RGB(18, 114, 55)));
 			if (errors && fieldX > left) m_errorCountRect = {left, fieldTop, Min(fieldX - 18, textRight), fieldBottom};
 		};
 		if (errorsFirst) errorField();
@@ -262,7 +264,7 @@ namespace uba
 		if (m_config.showProgress && total)
 			field(value.Clear().Appendf(TC("%u%%"), u32(100ull * Min(total, done) / total)), m_mutedColor, true);
 		if (m_traceView.GetCacheStatus(value.Clear())) field(value, m_mutedColor, true);
-		field(ToView(m_paused ? TC("PAUSED") : (m_traceView.finished ? TC("FINISHED") : (m_replay ? TC("REPLAY") : TC("RUNNING")))), m_mutedColor, true);
+		field(ToView(m_paused ? TC("PAUSED") : (m_traceView.finished ? (cancelled ? TC("CANCELLED") : TC("FINISHED")) : (m_replay ? TC("REPLAY") : TC("RUNNING")))), m_mutedColor, true);
 		field(value.Clear().Appendf(TC("%u active"), m_traceView.totalProcessActiveCount), m_mutedColor, true);
 		field(value.Clear().Appendf(TC("%u helpers / %u seen"), Max(1u, m_traceView.activeSessionCount) - 1, u32(m_traceView.sessions.size()) - 1), m_mutedColor, true);
 		auto& host = m_traceView.sessions[0];
@@ -270,8 +272,8 @@ namespace uba
 			field(value.Clear().Appendf(TC("Mem %u%%"), u32(100ull * (host.memTotal - Min(host.memTotal, host.memAvail.back())) / host.memTotal)), m_mutedColor, true);
 		if (m_config.showProgress && m_traceView.progressProcessesTotal)
 		{
-			int width = int(u64(m_clientWidth) * Min(m_traceView.progressProcessesDone, m_traceView.progressProcessesTotal) / m_traceView.progressProcessesTotal);
-			context.FillRect({ 0, primaryHeight - 2, width, primaryHeight }, errors ? m_processBrushes[0].error : m_processBrushes[0].success);
+			int width = int(u64(m_clientWidth) * Min(done, total) / total);
+			context.FillRect({ 0, primaryHeight - 2, width, primaryHeight }, errors ? m_processBrushes[0].error : cancelled ? m_summaryNeutralBrush : m_processBrushes[0].success);
 		}
 		PaintSummaryButtons(context);
 

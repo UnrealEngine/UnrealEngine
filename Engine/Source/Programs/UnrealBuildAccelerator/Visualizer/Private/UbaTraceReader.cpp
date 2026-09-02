@@ -78,7 +78,9 @@ namespace uba
 		activeSessionCount = 0;
 		progressProcessesTotal = 0;
 		progressProcessesDone = 0;
+		progressProcessesDoneBeforeFirstError = 0;
 		progressErrorCount = 0;
+		processCancellationCount = 0;
 		lastKillProcessTime = 0;
 		lastKillReason = nullptr;
 		lastSpawningDelayStartTime = 0;
@@ -826,7 +828,10 @@ namespace uba
 			// Track real exit records only: connection-loss cleanup also assigns the
 			// cancellation code, but is not evidence that the build was cancelled.
 			if (exitCode == ProcessCancelExitCode && !process.isRacing && !process.killReason)
+			{
 				out.processCancellationObserved = true;
+				++out.processCancellationCount;
+			}
 
 			ProcessStats processStats;
 			SessionStats sessionStats;
@@ -1359,9 +1364,13 @@ namespace uba
 		}
 		case TraceType_ProgressUpdate:
 		{
-			out.progressProcessesTotal = u32(reader.Read7BitEncoded());
-			out.progressProcessesDone = u32(reader.Read7BitEncoded());
-			out.progressErrorCount = u32(reader.Read7BitEncoded());
+			u32 total = u32(reader.Read7BitEncoded());
+			u32 done = u32(reader.Read7BitEncoded());
+			u32 errors = u32(reader.Read7BitEncoded());
+			out.progressProcessesTotal = total;
+			out.progressProcessesDone = done;
+			out.progressErrorCount = errors;
+			if (!errors) out.progressProcessesDoneBeforeFirstError = done;
 			break;
 		}
 		case TraceType_DriveUpdate:

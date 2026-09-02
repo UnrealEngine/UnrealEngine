@@ -586,7 +586,8 @@ namespace uba
 		void SchedulePanelAnimation(bool animate) override
 		{
 			bool visible = m_view.window && !m_view.window.miniaturized && !NSApp.hidden;
-			double interval = visible && m_config.AnimateActiveWork && (animate || WantsPanelMotion()) ? (m_panelRows.size() > 256 ? 1.0 / 30.0 : 1.0 / 60.0) : 0;
+			bool panelMotion = m_config.AnimateActiveWork && (animate || WantsPanelMotion());
+			double interval = visible && (WantsZoomFeedback() || panelMotion) ? (panelMotion && m_panelRows.size() <= 256 ? 1.0 / 60.0 : 1.0 / 30.0) : 0;
 			[m_view setPanelAnimationInterval:interval];
 		}
 		void GetFontMetrics(int& outFh, int& outOffset, int height) override
@@ -752,7 +753,7 @@ namespace uba
 			case Popup_IncreaseFontSize:
 			case Popup_DecreaseFontSize:
 				m_config.fontSize = u32(Max(10, int(m_config.fontSize) + (id == Popup_IncreaseFontSize ? 1 : -1)));
-				UpdateDefaultFont(); UpdateProcessFont(); RecalculateLayout(); Redraw(false); break;
+				UpdateDefaultFont(); UpdateProcessFont(); RecalculateLayout(); ShowZoomFeedback(ContextMenuZoomKind::Canvas, 0); Redraw(false); break;
 			case Popup_SaveAs:
 			{
 				NSSavePanel* panel = [NSSavePanel savePanel]; panel.nameFieldStringValue = @"Trace.uba";
@@ -1089,7 +1090,11 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 
 - (void)panelTick:(NSTimer*)timer
 {
-	if (_visualizer->AdvancePanelAnimation(uba::GetTime()) || _visualizer->WantsPanelMotion()) [self setNeedsDisplay:YES];
+	auto now = uba::GetTime();
+	bool feedbackVisible = _visualizer->WantsZoomFeedback();
+	bool changed = _visualizer->AdvanceZoomFeedback(now);
+	if (_visualizer->IsActiveWorkView()) changed = _visualizer->AdvancePanelAnimation(now) || _visualizer->WantsPanelMotion() || changed;
+	if (feedbackVisible || changed) [self setNeedsDisplay:YES];
 	_visualizer->SchedulePanelAnimation(_visualizer->m_panelAnimationActive);
 }
 

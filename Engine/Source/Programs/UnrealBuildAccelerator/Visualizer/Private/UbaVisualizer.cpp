@@ -482,7 +482,7 @@ namespace uba
 				}
 			}
 		if (m_traceView.sessions.empty()) { outResult.section = 0; return; }
-		if ((IsCompactView() || IsActiveWorkView()) && m_traceView.progressErrorCount && pos.x >= m_errorCountRect.left && pos.x < m_errorCountRect.right && pos.y >= m_errorCountRect.top && pos.y < m_errorCountRect.bottom)
+		if ((IsCompactView() || IsActiveWorkView()) && GetVisibleErrorCount() && pos.x >= m_errorCountRect.left && pos.x < m_errorCountRect.right && pos.y >= m_errorCountRect.top && pos.y < m_errorCountRect.bottom)
 		{
 			outResult.errorsSelected = true; outResult.section = 0;
 			return;
@@ -962,6 +962,7 @@ namespace uba
 			PaintSummaryButtons(context);
 			if (m_helpVisible) PaintHelpTooltip(context);
 			if (m_contextMenuOpen) PaintContextMenu(context);
+			PaintZoomFeedback(context, GetTime());
 			return;
 		}
 
@@ -1048,7 +1049,7 @@ namespace uba
 
 				rect.left = start;
 				rect.right = rect.left + int(progress*float(width));//durationMs/100;
-				context.FillRect(rect, m_traceView.progressErrorCount ? m_processBrushes[0].error : m_processBrushes[0].success);
+				context.FillRect(rect, GetVisibleErrorCount() ? m_processBrushes[0].error : m_processBrushes[0].success);
 
 				rect.left = rect.right;
 				rect.right = start + width;
@@ -1992,8 +1993,8 @@ namespace uba
 
 		// Keep pinned cards while editing/copying, but remove transient hover cards
 		// before the native menu is drawn. The selection remains available to actions.
-		if (m_menuOpen && !m_selectionPinned) return;
-		if (m_contextMenuOpen && !m_selectionPinned) { PaintContextMenu(context); return; }
+		if (m_menuOpen && !m_selectionPinned) { PaintZoomFeedback(context, GetTime()); return; }
+		if (m_contextMenuOpen && !m_selectionPinned) { PaintContextMenu(context); PaintZoomFeedback(context, GetTime()); return; }
 		if (m_helpVisible)
 			PaintHelpTooltip(context);
 		else if (m_errorsSelected)
@@ -2072,6 +2073,7 @@ namespace uba
 			}
 		}
 		if (m_contextMenuOpen) PaintContextMenu(context);
+		PaintZoomFeedback(context, GetTime());
 		context.SetTextColor(m_textColor);
 	}
 
@@ -2842,8 +2844,9 @@ namespace uba
 		SyncSessionDisplay();
 		if (auto* tab = FindTraceTab(m_currentTraceKey))
 		{
-			if (tab->finished != m_traceView.finished || tab->errors != m_traceView.progressErrorCount) changed = true;
-			tab->finished = m_traceView.finished; tab->errors = m_traceView.progressErrorCount;
+			u32 errors = GetVisibleErrorCount();
+			if (tab->finished != m_traceView.finished || tab->errors != errors) changed = true;
+			tab->finished = m_traceView.finished; tab->errors = errors;
 		}
 		// Reuse the existing update cadence to expire transient alerts, even with
 		// auto-scroll disabled and no newly recorded trace events.

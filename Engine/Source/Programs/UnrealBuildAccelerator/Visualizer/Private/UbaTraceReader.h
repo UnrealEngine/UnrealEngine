@@ -233,7 +233,9 @@ namespace uba
 		u32 version = 0;
 		u32 progressProcessesTotal = 0;
 		u32 progressProcessesDone = 0;
+		u32 progressProcessesDoneBeforeFirstError = 0;
 		u32 progressErrorCount = 0;
+		u32 processCancellationCount = 0;
 		u16 maxActiveProcessCount = 0;
 		bool remoteExecutionDisabled = false;
 		bool cacheActivityObserved = false;

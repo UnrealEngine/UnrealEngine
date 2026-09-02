@@ -12,7 +12,7 @@ int wmain()
 	auto reset = [&]()
 	{
 		reader.Reset(trace);
-		Check(!trace.processCancellationObserved && !trace.endMarkerSeen && !trace.unfinishedProcessesAtEnd, "new trace/seek clears termination evidence");
+		Check(!trace.processCancellationObserved && !trace.processCancellationCount && !trace.endMarkerSeen && !trace.unfinishedProcessesAtEnd, "new trace/seek clears termination evidence");
 		trace.version = TraceVersion; trace.frequency = GetFrequency(); trace.timeMultiplier = 1;
 		trace.finished = false; trace.progressProcessesTotal = 20; trace.progressProcessesDone = 10;
 		trace.sessions.emplace_back(); reader.m_sessionIndexToSession.push_back(0);
@@ -36,15 +36,27 @@ int wmain()
 		Check(!reader.ReadTrace(trace, event, MsToTime(2000)) && trace.endMarkerSeen && trace.finished, "terminal record closes the trace");
 	};
 	reset(); begin(); cancelProcess();
-	Check(trace.processCancellationObserved, "actual cancellation event is retained");
+	Check(trace.processCancellationObserved && trace.processCancellationCount == 1, "actual cancellation event and count are retained");
 	Check(view.GetPanelWatermarkText().Equals(TC("In Progress")), "one cancelled task does not cancel a running build");
 	view.m_paused = true; Check(view.GetPanelWatermarkText().Equals(TC("Paused")), "paused replay still takes precedence"); view.m_paused = false;
 	trace.finished = true;
 	Check(view.GetPanelWatermarkText().Equals(TC("Cancelled")), "recorded cancellation at EOF displays Cancelled");
-	trace.progressErrorCount = 1;
+	trace.failedProcesses.push_back({0, 0, 0}); trace.progressErrorCount = 1;
 	Check(view.GetPanelWatermarkText().Equals(TC("Error")), "build errors take precedence over cancellation cleanup");
-	trace.progressErrorCount = 0; trace.progressProcessesDone = 20;
+	trace.failedProcesses.clear(); trace.processCancellationCount = 76; trace.progressErrorCount = 76; trace.progressProcessesDone = 20;
+	Check(view.GetVisibleErrorCount() == 0 && view.GetPanelWatermarkText().Equals(TC("Cancelled")), "Ctrl-C cleanup errors are hidden even when cancelled work advances done to total");
+	trace.progressProcessesDoneBeforeFirstError = 7;
+	Check(view.GetVisibleProgressDone() == 7, "cancelled build preserves the last progress count from before synthetic completion");
+	view.m_firstErrorObserved = true; view.m_errorsSelected = true; view.m_selectionPinned = true;
+	Check(view.AutoShowFirstError() && !view.m_errorsSelected && !view.m_selectionPinned && !view.m_firstErrorObserved, "Ctrl-C cleanup does not leave an empty error popup pinned");
+	trace.failedProcesses.push_back({0, 0, 0}); trace.progressErrorCount = 77;
+	Check(view.GetVisibleErrorCount() == 1 && view.GetPanelWatermarkText().Equals(TC("Error")), "real failures remain visible when followed by bulk cancellation");
+	trace.failedProcesses.clear();
+	trace.progressErrorCount = 0;
+	Check(view.GetVisibleProgressDone() == 20, "ordinary completed progress is not replaced by cancellation history");
 	Check(view.GetPanelWatermarkText().Equals(TC("Success")), "completed retry build is not Cancelled");
+	reset(); trace.progressProcessesDone = 11; trace.progressErrorCount = 4;
+	Check(!view.AutoShowFirstError() && !view.m_errorsSelected && !view.m_firstErrorObserved, "aggregate errors wait for process detail instead of flashing an empty popup");
 	for (bool racing : {false, true})
 	{
 		reset(); auto process = begin();

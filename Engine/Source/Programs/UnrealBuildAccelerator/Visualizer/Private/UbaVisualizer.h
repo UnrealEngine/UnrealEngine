@@ -32,6 +32,9 @@ namespace uba
 		bool ActiveProcessesShouldFillHeight() const;
 		bool IsCompactView() const;
 		bool IsActiveWorkView() const;
+		u32 GetVisibleErrorCount() const;
+		u32 GetVisibleProgressDone() const;
+		bool IsBuildCancelled() const;
 		void SetActiveWorkView(bool active);
 		int GetPanelHeaderHeight();
 		void SyncActiveWorkView(u64 now, bool animate);
@@ -368,7 +371,12 @@ namespace uba
 			RECT rect = {};
 		};
 		enum class ContextMenuZoomKind : u8 { Canvas, Detail, Horizontal, Menu };
-		struct ContextMenuZoomRow { TString text; u32 target = 0; ContextMenuZoomKind kind = ContextMenuZoomKind::Canvas; RECT rect = {}, minusRect = {}, plusRect = {}; };
+		struct ContextMenuZoomRow { TString text, value; u32 target = 0; ContextMenuZoomKind kind = ContextMenuZoomKind::Canvas; RECT rect = {}, valueRect = {}, minusRect = {}, plusRect = {}; };
+		TString GetZoomDisplayValue(ContextMenuZoomKind kind, u32 target);
+		void ShowZoomFeedback(ContextMenuZoomKind kind, u32 target);
+		void PaintZoomFeedback(PaintContext& context, u64 now);
+		bool AdvanceZoomFeedback(u64 now);
+		bool WantsZoomFeedback() const { return !m_zoomFeedbackText.empty(); }
 		Vector<ContextMenuRow> m_contextMenuRows;
 		Vector<ContextMenuZoomRow> m_contextMenuZoomRows;
 		bool m_contextMenuOpen = false;
@@ -497,6 +505,9 @@ namespace uba
 		u32 m_workTrack = ~0u;
 		u32 m_workIndex = ~0u;
 		BrushHandle m_sessionStatusBrush[2] = {}; // Appended to preserve offsets used by regression-linked objects.
+		TString m_zoomFeedbackText;
+		u64 m_zoomFeedbackUntil = 0;
+		float m_horizontalScaleRemainder = 0; // Appended to preserve offsets used by regression-linked objects.
 
 		struct DrawTextLogger;
 		void DrawCenteredText(VisualizerBackend::PaintContext& context, const StringBuffer<>* rows, u32 rowCount, BrushHandle backgroundBrush);

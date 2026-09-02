@@ -579,6 +579,7 @@ namespace uba
 		m_config.fontSize = Max(m_config.fontSize, 10u);
 		m_settingsDirty = true;
 		UpdateDefaultFont();
+		ShowZoomFeedback(ContextMenuZoomKind::Canvas, 0);
 		Redraw(true);
 	}
 
@@ -601,7 +602,8 @@ namespace uba
 
 	void VisualizerWin::SchedulePanelAnimation(bool animate)
 	{
-		u32 interval = (animate || WantsPanelMotion()) && m_config.AnimateActiveWork && m_panelAnimationsAllowed && !IsIconic(m_hwnd) ? (m_panelRows.size() > 256 ? 33u : 16u) : 0u;
+		bool panelMotion = (animate || WantsPanelMotion()) && m_config.AnimateActiveWork && m_panelAnimationsAllowed;
+		u32 interval = (WantsZoomFeedback() || panelMotion) && !IsIconic(m_hwnd) ? (panelMotion && m_panelRows.size() <= 256 ? 16u : 33u) : 0u;
 		if (interval == m_panelTimerInterval) return;
 		m_panelTimerInterval = interval;
 		if (interval) SetTimer(m_hwnd, 2, interval, nullptr);
@@ -951,8 +953,11 @@ namespace uba
 		{
 			if (wParam == 2)
 			{
-				if (IsIconic(m_hwnd) || !IsActiveWorkView()) { SchedulePanelAnimation(false); break; }
-				if (AdvancePanelAnimation(GetTime()) || WantsPanelMotion())
+				u64 now = GetTime();
+				bool feedbackVisible = WantsZoomFeedback();
+				bool changed = AdvanceZoomFeedback(now);
+				if (!IsIconic(m_hwnd) && IsActiveWorkView()) changed = AdvancePanelAnimation(now) || WantsPanelMotion() || changed;
+				if (!IsIconic(m_hwnd) && (feedbackVisible || changed))
 				{
 					UpdateSelection();
 					RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE);

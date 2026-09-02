@@ -5,7 +5,19 @@ namespace uba
 {
 	bool Visualizer::AutoShowFirstError()
 	{
-		if (m_firstErrorObserved || !m_traceView.progressErrorCount) return false;
+		// The scheduler's aggregate count can arrive one update before process
+		// details. Defer auto-popup until there is something real to show; this also
+		// prevents Ctrl-C cleanup errors from flashing an empty card before their
+		// cancellation exits have been parsed and filtered.
+		if (!m_traceView.finished && m_traceView.failedProcesses.empty() && GetVisibleErrorCount()) return false;
+		if (!GetVisibleErrorCount())
+		{
+			bool dismissed = m_errorsSelected;
+			if (dismissed) { m_selectionPinned = false; Unselect(); }
+			if (m_traceView.processCancellationObserved) m_firstErrorObserved = false;
+			return dismissed;
+		}
+		if (m_firstErrorObserved) return false;
 		m_firstErrorObserved = true;
 		if (!m_config.AutoShowFirstError) return false;
 		Unselect();
@@ -25,7 +37,7 @@ namespace uba
 	{
 		report = {}; report.interactive = true; report.diagnosticLayout = true;
 		StringBuffer<> text;
-		u32 count = m_traceView.progressErrorCount;
+		u32 count = GetVisibleErrorCount();
 		report.Add(TooltipReport::Title, text.Appendf(TC("%u %s"), count, count == 1 ? TC("error") : TC("errors")));
 		if (m_traceView.failedProcesses.empty())
 		{
@@ -117,10 +129,11 @@ namespace uba
 
 	void Visualizer::PaintErrorTooltip(PaintContext& context)
 	{
-		if (m_errorReport.rows.empty() || (!IsTooltipSelectionHeld(m_errorReport) && (m_errorReportCount != m_traceView.progressErrorCount || m_errorReportFailures != m_traceView.failedProcesses.size())))
+		u32 errorCount = GetVisibleErrorCount();
+		if (m_errorReport.rows.empty() || (!IsTooltipSelectionHeld(m_errorReport) && (m_errorReportCount != errorCount || m_errorReportFailures != m_traceView.failedProcesses.size())))
 		{
 			BuildErrorTooltip(m_errorReport);
-			m_errorReportCount = m_traceView.progressErrorCount; m_errorReportFailures = m_traceView.failedProcesses.size();
+			m_errorReportCount = errorCount; m_errorReportFailures = m_traceView.failedProcesses.size();
 		}
 		PaintTooltipReport(context, m_errorReport);
 	}
