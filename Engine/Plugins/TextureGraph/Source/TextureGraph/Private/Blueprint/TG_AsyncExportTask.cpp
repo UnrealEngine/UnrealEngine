@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "TG_Graph.h"
 #include "UObject/Package.h"
+#include "Data/Blobber.h"
 #include "Model/Mix/MixSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TG_AsyncExportTask)
@@ -25,7 +26,18 @@ UTG_AsyncExportTask* UTG_AsyncExportTask::TG_AsyncExportTask( UTextureGraphBase*
 
 	if (InTextureGraph != nullptr)
 	{
-		Task->bBlobberCachingState = TextureGraphEngine::GetBlobber()->IsCacheEnabled();
+		// A live engine instance does not imply a Blobber. InitEngineInternal() returns before
+		// allocating the subsystems when BlockCommandlets() is true, and outside the editor the
+		// engine is never created at all.
+		Blobber* BlobberObj = TextureGraphEngine::GetBlobber();
+
+		if (BlobberObj == nullptr)
+		{
+			UE_LOGF(LogTextureGraph, Warning, "TG_AsyncExportTask::TextureGraph engine is not initialised, cannot export");
+			return Task;
+		}
+
+		Task->bBlobberCachingState = BlobberObj->IsCacheEnabled();
 		if (bDisableCache)
 			TextureGraphEngine::GetBlobber()->SetEnableCache(false);
 
@@ -99,7 +111,10 @@ void UTG_AsyncExportTask::OnExportDone()
 	ClearFlags(RF_Standalone);
 	SetReadyToDestroy();
 
-	TextureGraphEngine::GetBlobber()->SetEnableCache(bBlobberCachingState);
+	if (Blobber* BlobberObj = TextureGraphEngine::GetBlobber())
+	{
+		BlobberObj->SetEnableCache(bBlobberCachingState);
+	}
 }
 
 void UTG_AsyncExportTask::FinishDestroy()
