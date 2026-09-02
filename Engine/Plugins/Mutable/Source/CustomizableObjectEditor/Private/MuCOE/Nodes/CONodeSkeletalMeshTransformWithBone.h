@@ -26,6 +26,7 @@ public:
 	
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	/** Root bone used to filter vertices based on skinning weights. Vertices skinned to this
 	  * bone or below will be transformed. */
@@ -37,6 +38,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = Transform, meta = (ClampMin = 0.0f, ClampMax = 1.0f))
 	float ThresholdFactor = 0.05f;
 
+	/** If enabled, the transform is also applied to the bone poses of the meshes. Only the pose of
+	  * the root bone and of the bones below it in the hierarchy will be transformed. */
+	UPROPERTY(EditAnywhere, Category = Transform)
+	bool bTransformBonePose = true;
+
 	UPROPERTY()
 	FEdGraphPinReference SkeletalMeshPin;
 	
@@ -46,3 +52,4 @@ public:
 	UPROPERTY()
 	FEdGraphPinReference OutputPin;
 };
+	

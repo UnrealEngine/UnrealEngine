@@ -24,6 +24,7 @@ public:
 	ASTChild Matrix;
 	FName BoneName = NAME_None;
 	float ThresholdFactor = 0.05f;
+	bool bTransformBonePose = false;
 public:
 
 	ASTOpMeshTransformWithBone();

@@ -1265,7 +1265,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOp> MatrixOp = ChildResult.op;
 		
 		return UE::Tasks::Launch(TEXT("MutableMeshTransformWithBone"),
-			[MeshGenerationTask, MatrixOp, BoneName = InNode->BoneName, ThresholdFactor = InNode->ThresholdFactor]() mutable
+			[MeshGenerationTask, MatrixOp, BoneName = InNode->BoneName, ThresholdFactor = InNode->ThresholdFactor, bTransformBonePose = InNode->bTransformBonePose]() mutable
 			{
 				FMeshGenerationResult SourceMeshGenerationResults = MeshGenerationTask.GetResult();
 
@@ -1274,6 +1274,7 @@ namespace UE::Mutable::Private
 				TransformOp->Matrix = MatrixOp;
 				TransformOp->BoneName = BoneName;
 				TransformOp->ThresholdFactor = ThresholdFactor;
+				TransformOp->bTransformBonePose = bTransformBonePose;
 
 				SourceMeshGenerationResults.MeshOp = TransformOp;
 

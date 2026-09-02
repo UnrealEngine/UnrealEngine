@@ -1515,6 +1515,7 @@ namespace UE::Mutable::Private
 			ADDRESS Matrix;
 			uint32 BoneId;
 			float ThresholdFactor;
+			uint8 bTransformBonePose;
 		};
 
 		struct MeshOptimizeSkinningArgs
@@ -1676,6 +1677,7 @@ namespace UE::Mutable::Private
     		ADDRESS Matrix;
     		uint32 BoneId;
     		float ThresholdFactor;
+    		uint8 bTransformBonePose;
     	};
 
     	struct FSkeletalMeshClampLODsArgs

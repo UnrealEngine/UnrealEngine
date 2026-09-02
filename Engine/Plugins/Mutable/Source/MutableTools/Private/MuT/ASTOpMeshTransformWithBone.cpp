@@ -25,6 +25,7 @@ uint32 UE::Mutable::Private::ASTOpMeshTransformWithBone::Hash() const
 	Result = HashCombineFast(Result, GetTypeHash(Matrix));
 	Result = HashCombineFast(Result, GetTypeHash(BoneName));
 	Result = HashCombineFast(Result, GetTypeHash(ThresholdFactor));
+	Result = HashCombineFast(Result, GetTypeHash(bTransformBonePose));
 
 	return Result;
 }
@@ -37,7 +38,8 @@ bool UE::Mutable::Private::ASTOpMeshTransformWithBone::IsEqual(const ASTOp& Othe
 		return SourceMesh == Other.SourceMesh
 			&& BoneName == Other.BoneName
 			&& Matrix == Other.Matrix
-			&& ThresholdFactor == Other.ThresholdFactor;
+			&& ThresholdFactor == Other.ThresholdFactor
+			&& bTransformBonePose == Other.bTransformBonePose;
 	}
 	return false;
 }
@@ -49,6 +51,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::ASTOp> UE::Mutable::Private::AST
 	NewASTOp->Matrix = MapChild(Matrix.child());
 	NewASTOp->BoneName = BoneName;
 	NewASTOp->ThresholdFactor = ThresholdFactor;
+	NewASTOp->bTransformBonePose = bTransformBonePose;
 	return NewASTOp;
 }
 
@@ -76,6 +79,7 @@ void UE::Mutable::Private::ASTOpMeshTransformWithBone::Link(FProgram& Program, F
 
 		Args.BoneId = Program.AddConstant(BoneName);
 		Args.ThresholdFactor = ThresholdFactor;
+		Args.bTransformBonePose = bTransformBonePose;
 
 		++Program.NumOps;
 		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());

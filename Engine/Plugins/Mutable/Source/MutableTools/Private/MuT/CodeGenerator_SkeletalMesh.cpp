@@ -412,7 +412,8 @@ namespace UE::Mutable::Private
 
     	Op->BoneName = Node->BoneName;
     	Op->ThresholdFactor = Node->ThresholdFactor;
-    	
+    	Op->bTransformBonePose = Node->bTransformBonePose;
+
     	FSkeletalMeshGenerationResult SkeletalMeshResult;
     	GenerateSkeletalMesh(SkeletalMeshResult, Options, Node->Source);
     	Op->SourceSkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;

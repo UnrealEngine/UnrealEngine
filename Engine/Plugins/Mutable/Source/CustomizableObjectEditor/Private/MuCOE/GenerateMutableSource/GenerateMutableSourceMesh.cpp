@@ -2495,6 +2495,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 		TransformNode->BoneName = *TransformWithBoneNode->BoneName;
 		TransformNode->ThresholdFactor = TransformWithBoneNode->ThresholdFactor;
+		TransformNode->bTransformBonePose = TransformWithBoneNode->bTransformBonePose;
 
 		const UEdGraphPin* BaseMeshPin = TransformWithBoneNode->BaseMeshPin.Get();
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BaseMeshPin))

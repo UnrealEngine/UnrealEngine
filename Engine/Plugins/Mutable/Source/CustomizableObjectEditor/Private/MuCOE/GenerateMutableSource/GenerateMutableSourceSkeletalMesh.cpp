@@ -494,7 +494,8 @@ namespace UE::Mutable::Private
 		
 		TransformNode->BoneName = FName(Node.BoneName);
 		TransformNode->ThresholdFactor = Node.ThresholdFactor;
-		
+		TransformNode->bTransformBonePose = Node.bTransformBonePose;
+
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.SkeletalMeshPin.Get()))
 		{
 			TransformNode->Source = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);

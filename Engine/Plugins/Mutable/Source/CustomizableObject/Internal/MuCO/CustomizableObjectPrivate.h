@@ -1281,6 +1281,8 @@ enum class ECustomizableObjectVersions : int32
 
 	SK_CLAMPLODS,
 
+	SK_TRANSFORMWITHBONE_V2,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

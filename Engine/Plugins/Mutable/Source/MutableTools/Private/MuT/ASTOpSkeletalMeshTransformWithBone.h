@@ -24,6 +24,9 @@ namespace UE::Mutable::Private
 		FName BoneName = NAME_None;
 		float ThresholdFactor = 0.05f;
 
+		/** If true, the transform is also applied to the bone poses of the affected bones. */
+		bool bTransformBonePose = false;
+
 		ASTOpSkeletalMeshTransformWithBone();
 		ASTOpSkeletalMeshTransformWithBone(const ASTOpSkeletalMeshTransformWithBone&) = delete;
 		virtual ~ASTOpSkeletalMeshTransformWithBone() override;

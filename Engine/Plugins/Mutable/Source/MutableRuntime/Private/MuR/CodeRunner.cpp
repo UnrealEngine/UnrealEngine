@@ -2930,7 +2930,7 @@ namespace UE::Mutable::Private
 					{
 						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(SourceMesh));
 
-						MeshTransformWithBoneInline(Result.Get(), Transform, BoneName, Args.ThresholdFactor);
+						MeshTransformWithBoneInline(Result.Get(), Transform, BoneName, Args.ThresholdFactor, Args.bTransformBonePose != 0);
 						StoreMesh(Item, Result);
 					}
 					else
@@ -8710,7 +8710,7 @@ namespace UE::Mutable::Private
 
 								TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
 
-								MeshTransformWithBoneInline(MutableMesh.Get(), Transform, BoneName, Args.ThresholdFactor);
+								MeshTransformWithBoneInline(MutableMesh.Get(), Transform, BoneName, Args.ThresholdFactor, Args.bTransformBonePose != 0);
 								Mesh = MutableMesh;
 							}
 
