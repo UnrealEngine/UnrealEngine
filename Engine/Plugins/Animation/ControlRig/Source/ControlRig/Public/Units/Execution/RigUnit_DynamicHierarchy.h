@@ -1304,6 +1304,8 @@ struct FRigUnit_HierarchyAddAnimationChannelBool : public FRigUnit_HierarchyAddE
 		MaximumValue = true;
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1362,6 +1364,8 @@ struct FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUnit_HierarchyAdd
 		MaximumValue = 1.f;
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1407,6 +1411,8 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleFloat : public FRigUnit_Hierarc
 		MaximumValue = 10.f;
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1451,6 +1457,8 @@ struct FRigUnit_HierarchyAddAnimationChannelInteger : public FRigUnit_HierarchyA
 		MinimumValue = 0;
 		MaximumValue = 100;
 	}
+
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
 
 	/*
 	 * The initial value of the new animation channel
@@ -1520,6 +1528,8 @@ struct FRigUnit_HierarchyAddAnimationChannelVector2D : public FRigUnit_Hierarchy
 		MaximumValue = FVector2D(1.f, 1.f);
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1586,6 +1596,8 @@ struct FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAd
 		MaximumValue = FVector(1.f, 1.f, 1.f);
 	}
 
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1630,6 +1642,8 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_Hierar
 		MinimumValue = FVector::ZeroVector;
 		MaximumValue = FVector(10.f, 10.f, 10.f);
 	}
+
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
 
 	/*
 	 * The initial value of the new animation channel
@@ -1697,6 +1711,8 @@ struct FRigUnit_HierarchyAddAnimationChannelRotator : public FRigUnit_HierarchyA
 		MinimumValue = FRotator(-180.f, -180.f, -180.f);
 		MaximumValue = FRotator(180.f, 180.f, 180.f);
 	}
+
+	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
 
 	/*
 	 * The initial value of the new animation channel
