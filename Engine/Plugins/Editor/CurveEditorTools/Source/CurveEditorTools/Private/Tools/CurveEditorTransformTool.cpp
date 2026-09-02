@@ -1159,7 +1159,7 @@ void FCurveEditorTransformTool::ScaleFrom(const FVector2D& InPanelSpaceCenter, c
 
 	FVector2D PercentChanged = FVector2D(1.0f, 1.0f) + InChangeAmount; // ie: 5 pixel change on a 100 wide gives you 1.05
 
-	FSlateLayoutTransform ContainerToAbsolute = CurveEditor->GetPanel()->GetViewContainerGeometry().GetAccumulatedLayoutTransform().Inverse();
+	FSlateLayoutTransform ContainerToAbsolute = CurveEditor->GetPanel()->GetViewContainerGeometry().GetAccumulatedLayoutTransform();
 
 	TArray<FKeyPosition> NewKeyPositionScratch;
 
@@ -1178,8 +1178,8 @@ void FCurveEditorTransformTool::ScaleFrom(const FVector2D& InPanelSpaceCenter, c
 		FCurveModel* CurveModel = CurveEditor->FindCurve(KeyData.CurveID);
 		check(CurveModel);
 
-		// Compute the curve-space center for transformation by transforming the center from panel space to view space, then to curve space
-		FSlateLayoutTransform OuterToInnerTransform = Concatenate(ContainerToAbsolute, View->GetCachedGeometry().GetAccumulatedLayoutTransform()).Inverse();
+		// Compute the curve-space center for transformation by transforming the center from panel space to view space, then to curve space.
+		FSlateLayoutTransform OuterToInnerTransform = Concatenate(ContainerToAbsolute, View->GetCachedGeometry().GetAccumulatedLayoutTransform().Inverse());
 		FVector2D ViewSpaceCenter = OuterToInnerTransform.TransformPoint(InPanelSpaceCenter);
 
 		FCurveEditorScreenSpace CurveSpace = View->GetCurveSpace(KeyData.CurveID);
