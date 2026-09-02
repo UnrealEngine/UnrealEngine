@@ -439,6 +439,9 @@ public:
 	// returns the display name within a property
 	static UE_API FName GetDisplayNameForProperty(const FProperty* InProperty, const FString& InRemainingPath);
 
+	// returns the tooltip authored on the UPROPERTY backing a struct member pin
+	static UE_API FText GetToolTipTextForStructMember(const URigVMPin* InPin);
+
 	// returns the category for a pin
 	UE_API virtual FString GetCategoryForPin(const FString& InPinPath) const;
 

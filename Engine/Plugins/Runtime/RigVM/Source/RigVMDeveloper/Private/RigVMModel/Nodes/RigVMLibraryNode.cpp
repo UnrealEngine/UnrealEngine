@@ -294,9 +294,6 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
     Header.Category = GetNodeCategory();
     Header.Keywords = GetNodeKeywords();
 	
-	// Avoid "initialized from FString" warning while cooking. The graph function tooltip does not have useful information anyway.
-	//Header.Tooltip = GetToolTipText();
-	
     Header.NodeColor = GetNodeColor();
 	Header.NodeTitle = GetNodeTitle();
     for(URigVMPin* Pin : GetPins())
@@ -321,10 +318,12 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
     	{
     		const FString SubPinPath = PinsToProcess[i]->GetSubPinPath(Pin, false);
 
-    		// Avoid "initialized from FString" warning while cooking. The graph function tooltip does not have useful information anyway.
-    		//Arg.PathToTooltip.Add(SubPinPath, GetToolTipTextForPin(PinsToProcess[i]));
-    		Arg.PathToTooltip.Add(SubPinPath, FText());
-    		
+    		const FText SubPinToolTip = GetToolTipTextForStructMember(PinsToProcess[i]);
+    		if (!SubPinToolTip.IsEmpty())
+    		{
+    			Arg.PathToTooltip.Add(SubPinPath, SubPinToolTip);
+    		}
+
     		PinsToProcess.Append(PinsToProcess[i]->GetSubPins());
     	}
 
