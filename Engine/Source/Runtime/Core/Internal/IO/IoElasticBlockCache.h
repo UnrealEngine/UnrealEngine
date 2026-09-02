@@ -154,10 +154,12 @@ private:
 	uint8* GetSlotMemory(int32 SlotIndex) const;
 	uint32 GetBucketIndex(uint64 BlockKey) const;
 
-	/** @return index of the page committed, or INDEX_NONE if the budget is full or headroom too tight */
+	/** @return index of the page committed, or INDEX_NONE if the budget is full, headroom too tight, or growth backed off after a failure */
 	int32 TryCommitOnePage();
 	void DecommitPage(int32 PageIndex);
 	int32 FindEvictionCandidatePage() const;
+
+	void ResetCommitBackoff();
 
 	/**
 	 * Guards everything below. Two rules keep it deadlock free against the allocator, which calls Shrink() from
@@ -195,6 +197,12 @@ private:
 	int32 LeastRecentlyUsedSlot = INDEX_NONE;
 	uint64 TouchCounter = 0;
 
+	/** Growth back-off interval, doubling per consecutive commit failure and back to zero once one succeeds. */
+	uint64 CommitBackoffCycles = 0;
+
+	/** Cycle count before which no commit is attempted. */
+	uint64 NextCommitAttemptCycles = 0;
+
 	struct FCounters
 	{
 		uint64 Hits = 0;
@@ -202,6 +210,11 @@ private:
 		uint64 SlotEvictions = 0;
 		uint64 PageCommits = 0;
 		uint64 PageDecommits = 0;
+		uint64 CommitCycles = 0;
+
+		/** Commits the OS refused, and the attempts skipped by the back-off those failures caused. */
+		uint64 CommitFailures = 0;
+		uint64 CommitBackoffSkips = 0;
 
 		/** Reclaim driven by an allocation that could not find physical memory, as opposed to a lowered budget. */
 		uint64 Shrinks = 0;

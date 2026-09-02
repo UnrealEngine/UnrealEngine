@@ -68,6 +68,21 @@ static FAutoConsoleVariableRef CVarElasticIoCacheFreeMemShrinkThresholdMB(
 	FConsoleVariableDelegate::CreateStatic(&OnElasticIoCacheConfigChanged),
 	ECVF_Default);
 
+// These cvars allow us to avoid spamming commits if they fail (e.g due to fragmentation preventing us being able to acquire 2MB pages)
+static int32 GElasticIoCacheCommitBackoffMinMs = 0;
+static FAutoConsoleVariableRef CVarElasticIoCacheCommitBackoffMinMs(
+	TEXT("ElasticIoCache.CommitBackoffMinMs"),
+	GElasticIoCacheCommitBackoffMinMs,
+	TEXT("How long the cache waits before retrying growth after a commit fails. Set to 0 to retry every time."),
+	ECVF_Default);
+
+static int32 GElasticIoCacheCommitBackoffMaxMs = 0;
+static FAutoConsoleVariableRef CVarElasticIoCacheCommitBackoffMaxMs(
+	TEXT("ElasticIoCache.CommitBackoffMaxMs"),
+	GElasticIoCacheCommitBackoffMaxMs,
+	TEXT("Longest the cache will wait between growth retries, which consecutive commit failures double up to."),
+	ECVF_Default);
+
 static int32 GElasticIoCacheForceMiss = 0;
 static FAutoConsoleVariableRef CVarElasticIoCacheForceMiss(
 	TEXT("ElasticIoCache.ForceMiss"),
@@ -92,6 +107,11 @@ static FAutoConsoleCommand GDumpElasticIoCacheAllSlotsInfo(
 			FIoElasticBlockCache::Get().DumpAllSlotsInfo();
 		}));
 #endif // !UE_BUILD_SHIPPING
+
+static uint64 MsToCycles(int32 Ms)
+{
+	return uint64(double(Ms) / 1000.0 / FPlatformTime::GetSecondsPerCycle64());
+}
 
 std::atomic<uint64> FIoElasticBlockCache::CommittedBytes = 0;
 
@@ -264,14 +284,24 @@ void FIoElasticBlockCache::Shutdown()
 		SlotsPerPage = 0;
 		MostRecentlyUsedSlot = INDEX_NONE;
 		LeastRecentlyUsedSlot = INDEX_NONE;
+		ResetCommitBackoff();
 	}
 
 	DeadReservation.FreeVirtual();
 }
 
+void FIoElasticBlockCache::ResetCommitBackoff()
+{
+	CommitBackoffCycles = 0;
+	NextCommitAttemptCycles = 0;
+}
+
 void FIoElasticBlockCache::GrowToBudget()
 {
 	UE::TUniqueLock Lock(CacheMutex);
+
+	// A config change is a deliberate act, so it gets a clean attempt rather than inheriting an in-flight back-off.
+	ResetCommitBackoff();
 
 	while (TryCommitOnePage() != INDEX_NONE)
 	{
@@ -310,6 +340,9 @@ void FIoElasticBlockCache::OnCsvEndFrame()
 		Delta.Misses = Counters.Misses - CsvBaseline.Misses;
 		Delta.SlotEvictions = Counters.SlotEvictions - CsvBaseline.SlotEvictions;
 		Delta.PageCommits = Counters.PageCommits - CsvBaseline.PageCommits;
+		Delta.CommitCycles = Counters.CommitCycles - CsvBaseline.CommitCycles;
+		Delta.CommitFailures = Counters.CommitFailures - CsvBaseline.CommitFailures;
+		Delta.CommitBackoffSkips = Counters.CommitBackoffSkips - CsvBaseline.CommitBackoffSkips;
 		Delta.PageDecommits = Counters.PageDecommits - CsvBaseline.PageDecommits;
 		Delta.Shrinks = Counters.Shrinks - CsvBaseline.Shrinks;
 		Delta.ShrinkCycles = Counters.ShrinkCycles - CsvBaseline.ShrinkCycles;
@@ -327,6 +360,9 @@ void FIoElasticBlockCache::OnCsvEndFrame()
 	CSV_CUSTOM_STAT(ElasticIoCacheDetail, ServedMB, float(double(Delta.Hits * LocalBlockSize) * ToMB), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCacheDetail, SlotEvictions, int32(Delta.SlotEvictions), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCacheDetail, PagesCommitted, int32(Delta.PageCommits), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(ElasticIoCache, CommitMs, float(FPlatformTime::ToMilliseconds64(Delta.CommitCycles)), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(ElasticIoCacheDetail, CommitFailures, int32(Delta.CommitFailures), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(ElasticIoCacheDetail, CommitBackoffSkips, int32(Delta.CommitBackoffSkips), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCacheDetail, PagesDecommitted, int32(Delta.PageDecommits), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCache, Shrinks, int32(Delta.Shrinks), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCache, ShrinkMs, float(FPlatformTime::ToMilliseconds64(Delta.ShrinkCycles)), ECsvCustomStatOp::Set);
@@ -515,8 +551,10 @@ void FIoElasticBlockCache::DumpStats()
 		int32((uint64(LocalNumCommittedPages) * PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY) >> 20), int32(LocalNumCommittedPages), NumPages, int32(LocalNumUsedSlots), NumSlots);
 	UE_LOGF(LogMemory, Display, "  %llu hits, %llu misses (%.2f%% hit rate), %llu slots evicted.",
 		LocalCounters.Hits, LocalCounters.Misses, NumLookups > 0 ? 100.0 * double(LocalCounters.Hits) / double(NumLookups) : 0.0, LocalCounters.SlotEvictions);
-	UE_LOGF(LogMemory, Display, "  %llu pages committed, %llu pages decommitted.",
-		LocalCounters.PageCommits, LocalCounters.PageDecommits);
+	UE_LOGF(LogMemory, Display, "  %llu pages committed, costing %.2fms in total, %llu pages decommitted.",
+		LocalCounters.PageCommits, FPlatformTime::ToMilliseconds64(LocalCounters.CommitCycles), LocalCounters.PageDecommits);
+	UE_LOGF(LogMemory, Display, "  %llu commits refused for want of a contiguous page, backing off %llu further attempts.",
+		LocalCounters.CommitFailures, LocalCounters.CommitBackoffSkips);
 	UE_LOGF(LogMemory, Display, "  %llu reclaims under memory pressure, costing %.2fms in total.",
 		LocalCounters.Shrinks, FPlatformTime::ToMilliseconds64(LocalCounters.ShrinkCycles));
 	UE_LOGF(LogMemory, Display, "  %llu shrinks to the %dMB free memory threshold, releasing %llu pages.",
@@ -592,6 +630,13 @@ int32 FIoElasticBlockCache::TryCommitOnePage()
 		return INDEX_NONE;
 	}
 
+	// Don't commit if we're still in a back-off period
+	if (FPlatformTime::Cycles64() < NextCommitAttemptCycles)
+	{
+		++Counters.CommitBackoffSkips;
+		return INDEX_NONE;
+	}
+
 	// Headroom counts what this cache already holds as used and discounts extra development memory
 	if (FPlatformMemory::GetPhysicalHeadroomFast() < GetRequiredHeadroomBytes() + PageSize)
 	{
@@ -607,8 +652,21 @@ int32 FIoElasticBlockCache::TryCommitOnePage()
 		}
 
 		uint8* PageBase = CacheBase + uint64(PageIndex) * PageSize;
-		if (!FPlatformMemory::ElasticIoCacheTryCommit(PageBase, PageSize))
+
+		// Timed across the failure path too, since a commit that stalls and then fails still cost the caller the time.
+		const uint64 StartCycles = FPlatformTime::Cycles64();
+		const bool bCommitted = FPlatformMemory::ElasticIoCacheTryCommit(PageBase, PageSize);
+		const uint64 EndCycles = FPlatformTime::Cycles64();
+		Counters.CommitCycles += EndCycles - StartCycles;
+
+		if (!bCommitted)
 		{
+			++Counters.CommitFailures;
+
+			// Note: setting the min to zero effectively disables the backoff
+			CommitBackoffCycles = FMath::Clamp(CommitBackoffCycles * 2, MsToCycles(GElasticIoCacheCommitBackoffMinMs), MsToCycles(GElasticIoCacheCommitBackoffMaxMs));
+			NextCommitAttemptCycles = EndCycles + CommitBackoffCycles;
+
 			return INDEX_NONE;
 		}
 
@@ -616,6 +674,7 @@ int32 FIoElasticBlockCache::TryCommitOnePage()
 		++NumCommittedPages;
 		++Counters.PageCommits;
 		CommittedBytes.fetch_add(PageSize, std::memory_order_relaxed);
+		ResetCommitBackoff();
 
 		return PageIndex;
 	}
