@@ -1052,7 +1052,7 @@ void FNiagaraParameterStore::RenameParameter(const FNiagaraVariableBase& Param, 
 		}
 		else
 		{
-			UE_LOGF(LogNiagara, Warning, "Ignored attempt to rename a parameter overtop of an existing parameter!  Old name: %ls, New name: %ls", *Param.GetName().ToString(), *NewName.ToString());
+			UE_LOGF(LogNiagara, Warning, "Ignored attempt to rename a parameter overtop of an existing parameter!  Owner: %ls, Old name: %ls, New name: %ls", *GetPathNameSafe(Owner.Get()), *Param.GetName().ToString(), *NewName.ToString());
 		}
 	}
 }
