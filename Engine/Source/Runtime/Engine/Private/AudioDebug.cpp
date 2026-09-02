@@ -669,6 +669,134 @@ namespace Audio
 		return true;
 	}
 
+	void DrawAttenuationShapes(UWorld* InWorld, 
+		const FTransform& InSoundTransform, 
+		const TMultiMap<EAttenuationShape::Type, FBaseAttenuationSettings::AttenuationShapeDetails>& InShapeDetailsMap, 
+		const FColor& InOuterColor = FColor(155, 155, 255), 
+		const FColor& InInnerColor = FColor(55, 55, 255))
+	{
+		for (const auto& [ShapeType, ShapeDetails] : InShapeDetailsMap)
+		{
+			switch (ShapeType)
+			{
+			case EAttenuationShape::Sphere:
+				if (ShapeDetails.Falloff > 0.0f)
+				{
+					DrawDebugSphere(InWorld, InSoundTransform.GetTranslation(), ShapeDetails.Extents.X + ShapeDetails.Falloff, 10, InOuterColor);
+					DrawDebugSphere(InWorld, InSoundTransform.GetTranslation(), ShapeDetails.Extents.X, 10, InInnerColor);
+				}
+				else
+				{
+					DrawDebugSphere(InWorld, InSoundTransform.GetTranslation(), ShapeDetails.Extents.X, 10, InOuterColor);
+				}
+				break;
+
+			case EAttenuationShape::Box:
+				if (ShapeDetails.Falloff > 0.0f)
+				{
+					DrawDebugBox(InWorld, InSoundTransform.GetTranslation(), ShapeDetails.Extents + FVector(ShapeDetails.Falloff), InSoundTransform.GetRotation(), InOuterColor);
+					DrawDebugBox(InWorld, InSoundTransform.GetTranslation(), ShapeDetails.Extents, InSoundTransform.GetRotation(), InInnerColor);
+				}
+				else
+				{
+					DrawDebugBox(InWorld, InSoundTransform.GetTranslation(), ShapeDetails.Extents, InSoundTransform.GetRotation(), InOuterColor);
+				}
+				break;
+
+			case EAttenuationShape::Capsule:
+
+				if (ShapeDetails.Falloff > 0.0f)
+				{
+					DrawDebugCapsule(InWorld, InSoundTransform.GetTranslation(), ShapeDetails.Extents.X + ShapeDetails.Falloff, ShapeDetails.Extents.Y + ShapeDetails.Falloff, InSoundTransform.GetRotation(), InOuterColor);
+					DrawDebugCapsule(InWorld, InSoundTransform.GetTranslation(), ShapeDetails.Extents.X, ShapeDetails.Extents.Y, InSoundTransform.GetRotation(), InInnerColor);
+				}
+				else
+				{
+					DrawDebugCapsule(InWorld, InSoundTransform.GetTranslation(), ShapeDetails.Extents.X, ShapeDetails.Extents.Y, InSoundTransform.GetRotation(), InOuterColor);
+				}
+				break;
+
+			case EAttenuationShape::Cone:
+			{
+				const FVector Origin = InSoundTransform.GetTranslation() - (InSoundTransform.GetUnitAxis(EAxis::X) * ShapeDetails.ConeOffset);
+
+				if (ShapeDetails.Falloff > 0.0f || ShapeDetails.Extents.Z > 0.0f)
+				{
+					const float OuterAngle = FMath::DegreesToRadians(ShapeDetails.Extents.Y + ShapeDetails.Extents.Z);
+					const float InnerAngle = FMath::DegreesToRadians(ShapeDetails.Extents.Y);
+
+					DrawDebugCone(InWorld, Origin, InSoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ShapeDetails.Falloff + ShapeDetails.ConeOffset, OuterAngle, OuterAngle, 10, InOuterColor);
+					DrawDebugCone(InWorld, Origin, InSoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ShapeDetails.ConeOffset, InnerAngle, InnerAngle, 10, InInnerColor);
+				}
+				else
+				{
+					const float Angle = FMath::DegreesToRadians(ShapeDetails.Extents.Y);
+
+					DrawDebugCone(InWorld, Origin, InSoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ShapeDetails.ConeOffset, Angle, Angle, 10, InOuterColor);
+				}
+
+				if (!FMath::IsNearlyZero(ShapeDetails.ConeSphereRadius, UE_KINDA_SMALL_NUMBER))
+				{
+					if (ShapeDetails.ConeSphereFalloff > 0.0f)
+					{
+						DrawDebugSphere(InWorld, Origin, ShapeDetails.ConeSphereRadius + ShapeDetails.ConeSphereFalloff, 10, InOuterColor);
+						DrawDebugSphere(InWorld, Origin, ShapeDetails.ConeSphereRadius, 10, InInnerColor);
+					}
+					else
+					{
+						DrawDebugSphere(InWorld, Origin, ShapeDetails.ConeSphereRadius, 10, InOuterColor);
+					}
+				}
+
+				break;
+			}
+
+			default:
+				check(false);
+			}
+		}
+	}
+
+	void HandleShowSoundInWorld(const TArray<FString>& InArgs)
+	{
+		if (InArgs.Num() < 2)
+		{
+			return;
+		}
+
+		if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
+		{
+			TCHAR* PlayOrderEnd = nullptr;
+			const uint32 ActiveSoundPlayOrder = static_cast<uint32>(FCString::Strtoui64(*InArgs[0], &PlayOrderEnd, 10));
+
+			if (PlayOrderEnd == *InArgs[0] || *PlayOrderEnd != TEXT('\0'))
+			{
+				UE_LOGF(LogAudio, Warning, "au.Debug.ShowSoundInWorld: [%ls] is not a valid ActiveSoundPlayOrder.", *InArgs[0]);
+
+				return;
+			}
+
+			if (InArgs[1].ToBool())
+			{
+				const FColor DrawColor = InArgs.Num() >= 3 ? FColor::FromHex(InArgs[2]) : FColor::Yellow;
+
+				DeviceManager->GetDebugger().AddSoundShownInWorld(ActiveSoundPlayOrder, DrawColor);
+			}
+			else
+			{
+				DeviceManager->GetDebugger().RemoveSoundShownInWorld(ActiveSoundPlayOrder);
+			}
+		}
+	}
+
+	void HandleClearSoundsShownInWorld()
+	{
+		if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
+		{
+			DeviceManager->GetDebugger().ClearSoundsShownInWorld();
+		}
+	}
+
 	template <typename SubmixType>
 	TObjectPtr<SubmixType> FindSubmixByName(const FName InSubmixName)
 	{
@@ -750,6 +878,23 @@ static FAutoConsoleCommandWithWorldAndArgs GAudioDebugSounds
 	{
 		Audio::DebugSoundObject(Args, InWorld, Audio::DebugStatNames::Sounds, Audio::bDebugSoundsForAllViewsEnabled);
 	}), ECVF_Cheat
+);
+
+static FAutoConsoleCommand GAudioDebugShowSoundInWorld
+(
+	TEXT("au.Debug.ShowSoundInWorld"),
+	TEXT("Draws a sphere, name and attenuation shapes at the location of the given active sound.\n")
+	TEXT("<ActiveSoundPlayOrder> <0: Hide, 1: Show> <Optional hex draw color (e.g. 00FF00), yellow if omitted>"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(&Audio::HandleShowSoundInWorld),
+	ECVF_Cheat
+);
+
+static FAutoConsoleCommand GAudioDebugClearSoundsShownInWorld
+(
+	TEXT("au.Debug.ShowSoundInWorld.Clear"),
+	TEXT("Stops drawing all sounds shown in world."),
+	FConsoleCommandDelegate::CreateStatic(&Audio::HandleClearSoundsShownInWorld),
+	ECVF_Cheat
 );
 
 static bool bAttenuationVisualizeEnabledCVar = false;
@@ -892,6 +1037,30 @@ namespace Audio
 	void FAudioDebugger::ToggleVisualizeDebug3dEnabled()
 	{
 		bVisualize3dDebug = !bVisualize3dDebug;
+	}
+
+	void FAudioDebugger::AddSoundShownInWorld(uint32 InActiveSoundPlayOrder, const FColor& InColor)
+	{
+		ExecuteCmdOnAudioThread([this, InActiveSoundPlayOrder, InColor]
+		{
+			SoundsShownInWorld.Add(InActiveSoundPlayOrder, InColor);
+		});
+	}
+
+	void FAudioDebugger::RemoveSoundShownInWorld(uint32 InActiveSoundPlayOrder)
+	{
+		ExecuteCmdOnAudioThread([this, InActiveSoundPlayOrder]
+		{
+			SoundsShownInWorld.Remove(InActiveSoundPlayOrder);
+		});
+	}
+
+	void FAudioDebugger::ClearSoundsShownInWorld()
+	{
+		ExecuteCmdOnAudioThread([this]
+		{
+			SoundsShownInWorld.Reset();
+		});
 	}
 
 	bool FAudioDebugger::IsVirtualLoopVisualizeEnabled()
@@ -1387,6 +1556,65 @@ namespace Audio
 			}, GET_STATID(STAT_AudioDrawVirtualLoopDebugInfo));
 		}
 	#endif // ENABLE_DRAW_DEBUG
+	}
+
+	void FAudioDebugger::DrawSoundInWorld(const FActiveSound& InActiveSound, const float InDeltaTime)
+	{
+#if ENABLE_DRAW_DEBUG
+		// SoundsShownInWorld is only mutated on the audio thread, so reading it here keeps ShownColor valid until captured below.
+		check(IsInAudioThread());
+
+		FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get();
+		if (DeviceManager == nullptr)
+		{
+			return;
+		}
+
+		const FColor* const ShownColor = DeviceManager->GetDebugger().SoundsShownInWorld.Find(InActiveSound.GetPlayOrder());
+		if (ShownColor == nullptr)
+		{
+			return;
+		}
+
+		const USoundBase* const Sound = InActiveSound.GetSound();
+		if (Sound == nullptr)
+		{
+			return;
+		}
+
+		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.DrawSoundInWorld"), STAT_AudioDrawSoundInWorld, STATGROUP_TaskGraphTasks);
+
+		TMultiMap<EAttenuationShape::Type, FBaseAttenuationSettings::AttenuationShapeDetails> ShapeDetailsMap;
+		InActiveSound.CollectAttenuationShapesForVisualization(ShapeDetailsMap);
+
+		FAudioThread::RunCommandOnGameThread(
+			[WorldPtr  = InActiveSound.GetWeakWorld(), 
+			 Transform = InActiveSound.Transform, 
+			 Name      = Sound->GetName(), 
+			 DrawColor = *ShownColor, 
+			 InDeltaTime, 
+			 ShapeDetailsMap = MoveTemp(ShapeDetailsMap)]()
+			{
+				if (WorldPtr.IsValid())
+				{
+					UWorld* const DebugWorld = WorldPtr.Get();
+
+					constexpr float SphereRadius = 30.0f;
+					const FVector Location = Transform.GetLocation();
+
+					// The label and attenuation shapes use darkened shades of the draw color so they read as part of the same sound.
+					auto MakeShade = [&DrawColor](const float InBrightness) { return (FLinearColor::FromSRGBColor(DrawColor) * InBrightness).CopyWithNewOpacity(1.0f).ToFColor(true /*bSRGB*/); };
+					const FColor LabelColor = MakeShade(0.6f);
+					const FColor ShapesInnerColor = MakeShade(0.3f);
+
+					DrawDebugSphere(DebugWorld, Location, SphereRadius, 8, DrawColor, false, -1.0f, SDPG_Foreground);
+					DrawDebugString(DebugWorld, Location + FVector(0, 0, 60), *Name, nullptr, LabelColor, InDeltaTime * 2.0f, false);
+					DrawAttenuationShapes(DebugWorld, Transform, ShapeDetailsMap, LabelColor, ShapesInnerColor);
+				}
+			},
+			GET_STATID(STAT_AudioDrawSoundInWorld)
+		);
+#endif // ENABLE_DRAW_DEBUG
 	}
 
 	int32 FAudioDebugger::DrawDebugStats(UWorld& World, FViewport* OutViewport, FCanvas* InCanvas, int32 InY)
@@ -2079,86 +2307,7 @@ namespace Audio
 					const FString DebugName = AudioDebugSoundShowPathCVar ? StatSoundInfo.SoundPath : StatSoundInfo.SoundName;
 					DrawDebugString(World, SoundTransform.GetTranslation(), *DebugName, nullptr, BodyColor, 0.01f);
 
-					for (auto ShapeDetailsIt = StatSoundInfo.ShapeDetailsMap.CreateConstIterator(); ShapeDetailsIt; ++ShapeDetailsIt)
-					{
-						const FBaseAttenuationSettings::AttenuationShapeDetails& ShapeDetails = ShapeDetailsIt.Value();
-						switch (ShapeDetailsIt.Key())
-						{
-						case EAttenuationShape::Sphere:
-							if (ShapeDetails.Falloff > 0.f)
-							{
-								DrawDebugSphere(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X + ShapeDetails.Falloff, 10, FColor(155, 155, 255));
-								DrawDebugSphere(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X, 10, FColor(55, 55, 255));
-							}
-							else
-							{
-								DrawDebugSphere(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X, 10, FColor(155, 155, 255));
-							}
-							break;
-
-						case EAttenuationShape::Box:
-							if (ShapeDetails.Falloff > 0.f)
-							{
-								DrawDebugBox(World, SoundTransform.GetTranslation(), ShapeDetails.Extents + FVector(ShapeDetails.Falloff), SoundTransform.GetRotation(), FColor(155, 155, 255));
-								DrawDebugBox(World, SoundTransform.GetTranslation(), ShapeDetails.Extents, SoundTransform.GetRotation(), FColor(55, 55, 255));
-							}
-							else
-							{
-								DrawDebugBox(World, SoundTransform.GetTranslation(), ShapeDetails.Extents, SoundTransform.GetRotation(), FColor(155, 155, 255));
-							}
-							break;
-
-						case EAttenuationShape::Capsule:
-
-							if (ShapeDetails.Falloff > 0.f)
-							{
-								DrawDebugCapsule(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X + ShapeDetails.Falloff, ShapeDetails.Extents.Y + ShapeDetails.Falloff, SoundTransform.GetRotation(), FColor(155, 155, 255));
-								DrawDebugCapsule(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X, ShapeDetails.Extents.Y, SoundTransform.GetRotation(), FColor(55, 55, 255));
-							}
-							else
-							{
-								DrawDebugCapsule(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X, ShapeDetails.Extents.Y, SoundTransform.GetRotation(), FColor(155, 155, 255));
-							}
-							break;
-
-						case EAttenuationShape::Cone:
-						{
-							const FVector Origin = SoundTransform.GetTranslation() - (SoundTransform.GetUnitAxis(EAxis::X) * ShapeDetails.ConeOffset);
-
-							if (ShapeDetails.Falloff > 0.f || ShapeDetails.Extents.Z > 0.f)
-							{
-								const float OuterAngle = FMath::DegreesToRadians(ShapeDetails.Extents.Y + ShapeDetails.Extents.Z);
-								const float InnerAngle = FMath::DegreesToRadians(ShapeDetails.Extents.Y);
-								DrawDebugCone(World, Origin, SoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ShapeDetails.Falloff + ShapeDetails.ConeOffset, OuterAngle, OuterAngle, 10, FColor(155, 155, 255));
-								DrawDebugCone(World, Origin, SoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ShapeDetails.ConeOffset, InnerAngle, InnerAngle, 10, FColor(55, 55, 255));
-							}
-							else
-							{
-								const float Angle = FMath::DegreesToRadians(ShapeDetails.Extents.Y);
-								DrawDebugCone(World, Origin, SoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ShapeDetails.ConeOffset, Angle, Angle, 10, FColor(155, 155, 255));
-							}
-
-							if (!FMath::IsNearlyZero(ShapeDetails.ConeSphereRadius, UE_KINDA_SMALL_NUMBER))
-							{
-								if (ShapeDetails.ConeSphereFalloff > 0.f)
-								{
-
-									DrawDebugSphere(World, Origin, ShapeDetails.ConeSphereRadius + ShapeDetails.ConeSphereFalloff, 10, FColor(155, 155, 255));
-									DrawDebugSphere(World, Origin, ShapeDetails.ConeSphereRadius, 10, FColor(55, 55, 255));
-								}
-								else
-								{
-									DrawDebugSphere(World, Origin, ShapeDetails.ConeSphereRadius, 10, FColor(155, 155, 255));
-								}
-							}
-
-							break;
-						}
-
-						default:
-							check(false);
-						}
-					}
+					DrawAttenuationShapes(World, SoundTransform, StatSoundInfo.ShapeDetailsMap);
 				}
 			}
 		}

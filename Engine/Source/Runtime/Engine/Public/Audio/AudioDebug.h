@@ -99,6 +99,7 @@ namespace Audio
 		static ENGINE_API void DrawDebugInfo(const FActiveSound& ActiveSound, const TArray<FWaveInstance*>& ThisSoundsWaveInstances, const float DeltaTime);
 		static ENGINE_API void DrawDebugInfo(UWorld& World, const TArray<FListener>& Listeners);
 		static ENGINE_API void DrawDebugInfo(const FAudioVirtualLoop& VirtualLoop);
+		static ENGINE_API void DrawSoundInWorld(const FActiveSound& InActiveSound, const float InDeltaTime);
 		static ENGINE_API int32 DrawDebugStats(UWorld& World, FViewport* Viewport, FCanvas* Canvas, int32 Y);
 		static ENGINE_API bool DrawDebugStatsEnabled();
 		static ENGINE_API bool PostStatModulatorHelp(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream);
@@ -127,6 +128,12 @@ namespace Audio
 
 		ENGINE_API bool IsVisualizeDebug3dEnabled() const;
 		ENGINE_API void ToggleVisualizeDebug3dEnabled();
+
+		// Per-sound in-world visualization, keyed by FActiveSound::PlayOrder. (any thread).
+		ENGINE_API void AddSoundShownInWorld(uint32 InActiveSoundPlayOrder, const FColor& InColor);
+		ENGINE_API void RemoveSoundShownInWorld(uint32 InActiveSoundPlayOrder);
+		ENGINE_API void ClearSoundsShownInWorld();
+
 
 #if WITH_EDITOR
 		static ENGINE_API void OnBeginPIE();
@@ -227,6 +234,9 @@ namespace Audio
 		/** Explicit = submixes directly soloed/muted by the user. Other submixes may be soloed implicitly. */
 		TSet<FName> ExplicitlySoloedSubmixes;
 		TSet<FName> ExplicitlyMutedSubmixes;
+
+		/** Draw color per ActiveSound play order explicitly shown in world (audio thread). */
+		TMap<uint32, FColor> SoundsShownInWorld;
 
 		/** Whether or not 3d debug visualization is enabled. */
 		uint8 bVisualize3dDebug : 1;
