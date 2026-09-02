@@ -20,6 +20,17 @@ namespace UE::DerivedData::Private
 {
 
 // Implemented in DerivedDataCacheModule.cpp
+
+/**
+ * Creates the cache thread pool used by LaunchTaskInCacheThreadPool, if it has not been created.
+ *
+ * The thread pool is created on demand to avoid the cost of its threads in sessions that use no
+ * cache store that needs it. Cache stores that launch requests or tasks in the cache thread pool
+ * must call this from their constructor. Tasks execute inline on the calling thread when no pool
+ * exists, which means that omitting this call turns asynchronous requests into synchronous ones.
+ */
+UE_API void CreateCacheThreadPoolOnce();
+
 UE_API void LaunchTaskInCacheThreadPool(IRequestOwner& Owner, TUniqueFunction<void ()>&& TaskBody);
 
 template <typename RequestType, typename OnCompleteType, typename ExecuteType>

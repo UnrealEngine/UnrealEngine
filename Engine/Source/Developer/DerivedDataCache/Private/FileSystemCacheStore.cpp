@@ -1165,6 +1165,8 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	, SpeedStats(InSpeedStats)
 	, DeactivateAtMs(Params.DeactivateAtMs)
 {
+	Private::CreateCacheThreadPoolOnce();
+
 #if PLATFORM_WINDOWS
 	if (!bRemote)
 	{

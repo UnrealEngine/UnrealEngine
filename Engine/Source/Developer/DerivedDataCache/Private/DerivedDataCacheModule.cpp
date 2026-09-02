@@ -2,6 +2,7 @@
 
 #include "DerivedDataCacheModule.h"
 
+#include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
@@ -32,12 +33,15 @@
 #include "String/Find.h"
 #include "Templates/UniquePtr.h"
 
+#include <atomic>
+
 #define LOCTEXT_NAMESPACE "DerivedDataCacheModule"
 
 namespace UE::DerivedData::Private
 {
 
-FQueuedThreadPool* GCacheThreadPool;
+static std::atomic<FQueuedThreadPool*> GCacheThreadPool;
+static FMutex GCacheThreadPoolMutex;
 
 // Implemented in LegacyDerivedDataCache.cpp
 TNotNull<FDerivedDataCacheInterface*> CreateLegacyCache(TNotNull<ICacheEx*> Cache, FSharedString GraphName);
@@ -71,31 +75,12 @@ public:
 		return &LegacyCache;
 	}
 
-	void CreateThreadPoolOnce()
-	{
-		TUniqueLock Lock(CreateMutex);
-		if (!GCacheThreadPool && FPlatformProcess::SupportsMultithreading())
-		{
-			GCacheThreadPool = FQueuedThreadPool::Allocate();
-			const int32 ThreadCount = FPlatformMisc::NumberOfIOWorkerThreadsToSpawn();
-		#if WITH_EDITOR
-			// Use normal priority in the editor to avoid preempting GT/RT/RHI and other more important threads
-			// with CPU processing (i.e. compression) that happens on these IO Threads in the editor.
-			verify(GCacheThreadPool->Create(ThreadCount, 96 * 1024, TPri_Normal, TEXT("DDC IO ThreadPool")));
-		#else
-			verify(GCacheThreadPool->Create(ThreadCount, 96 * 1024, TPri_AboveNormal, TEXT("DDC IO ThreadPool")));
-		#endif
-		}
-	}
-
 	void CreateCacheOnce()
 	{
 		TDynamicUniqueLock Lock(CreateMutex);
 		if (!GDerivedDataCache)
 		{
 			check(IsInGameThread());
-
-			CreateThreadPoolOnce();
 
 			GDerivedDataCache = CreateStaticCache(CacheGraphName);
 
@@ -257,9 +242,35 @@ static FDerivedDataCacheModule* GetModule()
 	return nullptr;
 }
 
+void CreateCacheThreadPoolOnce()
+{
+	if (GCacheThreadPool.load(std::memory_order_acquire))
+	{
+		return;
+	}
+
+	TUniqueLock Lock(GCacheThreadPoolMutex);
+	if (GCacheThreadPool.load(std::memory_order_relaxed) || !FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
+	FQueuedThreadPool* ThreadPool = FQueuedThreadPool::Allocate();
+	const int32 ThreadCount = FPlatformMisc::NumberOfIOWorkerThreadsToSpawn();
+#if WITH_EDITOR
+	// Use normal priority in the editor to avoid preempting GT/RT/RHI and other more important threads
+	// with CPU processing (i.e. compression) that happens on these IO Threads in the editor.
+	verify(ThreadPool->Create(ThreadCount, 96 * 1024, TPri_Normal, TEXT("DDC IO ThreadPool")));
+#else
+	verify(ThreadPool->Create(ThreadCount, 96 * 1024, TPri_AboveNormal, TEXT("DDC IO ThreadPool")));
+#endif
+	GCacheThreadPool.store(ThreadPool, std::memory_order_release);
+}
+
 void LaunchTaskInCacheThreadPool(IRequestOwner& Owner, TUniqueFunction<void ()>&& TaskBody)
 {
-	LaunchTaskInThreadPool(0, TEXT("LaunchTaskInCacheThreadPool"), Owner, GCacheThreadPool, MoveTemp(TaskBody));
+	LaunchTaskInThreadPool(0, TEXT("LaunchTaskInCacheThreadPool"), Owner,
+		GCacheThreadPool.load(std::memory_order_acquire), MoveTemp(TaskBody));
 }
 
 } // UE::DerivedData::Private
@@ -293,9 +304,8 @@ ICache* TryGetCache()
 
 ICacheEx* CreateCache(FStringView GraphNameOrConfig)
 {
-	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
+	if (Private::GetModule())
 	{
-		Module->CreateThreadPoolOnce();
 		return Private::TryCreateCache(GraphNameOrConfig);
 	}
 	return nullptr;

@@ -322,6 +322,8 @@ FPakFileCacheStore::FPakFileCacheStore(const FStringView InName, const TCHAR* co
 	, Data(bInWriting ? *(CachePath + TEXT(".") + FGuid::NewGuid().ToString()) : *CachePath, bInWriting)
 	, StoreOwner(InOwner)
 {
+	Private::CreateCacheThreadPoolOnce();
+
 	const ECacheStoreFlags Flags = ECacheStoreFlags::Local | (bInWriting ? ECacheStoreFlags::Store : ECacheStoreFlags::Query | ECacheStoreFlags::StopStore);
 	StoreIndex = StoreOwner.Add({InName}, this, Flags);
 	StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXT("Pak File"), InName, CachePath);
