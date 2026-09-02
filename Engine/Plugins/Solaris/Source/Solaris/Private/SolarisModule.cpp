@@ -3484,11 +3484,6 @@ FOnIsExperimentalAllowed& FSolarisModule::OnIsExperimentalAllowed()
 	return IsExperimentalAllowedDelegate;
 };
 
-void FSolarisModule::ResetSessionWeakMaps()
-{
-	Verse::FSession::GetSession().ResetWeakMaps();
-}
-
 FOnRequestPluginOverriddenDependencies& FSolarisModule::OnRequestPluginOverriddenDependencies()
 {
 	return RequestPluginOverriddenDependenciesDelegate;

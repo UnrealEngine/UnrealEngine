@@ -174,10 +174,12 @@ public:
 		: Super(ObjectParams, UFieldParams, StructParams, ClassParams)
 		, CompiledInMangledPackageVersePath(InVerseParams.MangledPackageVersePath)
 		, SolClassFlags(VCLASS_UHTNative | InVerseParams.VerseClassFlags)
+#if WITH_VERSE_BPVM
 		, TaskClasses(ConstEval)
 		, PersistentVars(ConstEval)
 		, SessionVars(ConstEval)
 		, VarAccessors(ConstEval)
+#endif
 		, CompiledInPackageRelativeVersePath(InVerseParams.PackageRelativeVersePath)
 		, PackageRelativeVersePath(ConstEval)
 		, DisplayNameToUENameFunctionMap(ConstEval)
@@ -267,6 +269,7 @@ public:
 	UPROPERTY()
 	uint32 SolClassFlags = VCLASS_None;
 
+#if WITH_VERSE_BPVM
 	// All coroutine task classes belonging to this class (one for each coroutine in this class)
 	UPROPERTY()
 	TArray<TObjectPtr<UVerseClass>> TaskClasses;
@@ -283,6 +286,7 @@ public:
 
 	UPROPERTY()
 	TMap<FName, FVerseClassVarAccessors> VarAccessors;
+#endif
 
 	UPROPERTY()
 	EVerseEffectSet ConstructorEffects = EVerseEffectSet::None;
@@ -483,6 +487,7 @@ public:
 		return Result;
 	}
 
+#if WITH_VERSE_BPVM
 	const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{
 		const FVerseClassVarAccessors* Result = nullptr;
@@ -492,6 +497,7 @@ public:
 		});
 		return Result;
 	}
+#endif
 
 	bool CanMemberFunctionBeCalledFromPredicts(FName FuncName)
 	{
@@ -641,9 +647,8 @@ private:
 
 #if WITH_VERSE_BPVM
 	COREUOBJECT_API void AddPersistentVars(UObject*);
-#endif
-
 	COREUOBJECT_API void AddSessionVars(UObject*);
+#endif
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

@@ -26,8 +26,6 @@ public:
 	virtual bool IsValidWeakMapKey(Verse::VValue Value) override;
 #endif
 
-	virtual void AddSessionVars(UObject* Object, const TArray<FVerseSessionVar>& Vars) override;
-
 	virtual void ArchiveType(FStructuredArchive::FSlot Slot, UE::Verse::FRuntimeType*& Type) override;
 	virtual UE::Verse::FRuntimeType* ImportRuntimeTypeFromText(const TCHAR*& InputCursor, FOutputDevice* ErrorText) override;
 	virtual void ExportRuntimeTypeToText(FString& OutputString, UE::Verse::FRuntimeType& Type) override;

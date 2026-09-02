@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "HAL/Platform.h"
 
 namespace Verse
@@ -20,8 +21,8 @@ struct FGlobalHeapRoot
 	COREUOBJECT_API FGlobalHeapRoot();
 	virtual ~FGlobalHeapRoot() = default;
 
-	virtual void Visit(FMarkStackVisitor& Visitor) = 0;
-	virtual void Visit(FAbstractVisitor& Visitor) = 0;
+	AUTORTFM_DISABLE virtual void Visit(FMarkStackVisitor& Visitor) = 0;
+	AUTORTFM_DISABLE virtual void Visit(FAbstractVisitor& Visitor) = 0;
 };
 
 } // namespace Verse

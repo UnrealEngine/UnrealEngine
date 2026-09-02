@@ -92,18 +92,6 @@ bool FVerseVMEngineEnvironment::IsValidWeakMapKey(Verse::VValue Value)
 }
 #endif
 
-void FVerseVMEngineEnvironment::AddSessionVars(UObject* Object, const TArray<FVerseSessionVar>& Vars)
-{
-	if (!Vars.IsEmpty())
-	{
-		Verse::FSession& Session = Verse::FSession::GetSession();
-		for (const FVerseSessionVar& SessionVar : Vars)
-		{
-			Session.AddSessionMap(SessionVar.Property.Get(), Object);
-		}
-	}
-}
-
 #if WITH_VERSE_BPVM
 void FVerseVMEngineEnvironment::TryBindVniType(UField* Type)
 {

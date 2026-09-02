@@ -9,20 +9,18 @@
 
 namespace Verse
 {
-struct FMarkStack;
-
 // If you have a class that is meant to be used exclusively globally and has weak references, then
 // subclass this to give that class the ability to conduct census and clear those references.
 //
 // Never use this for things that aren't truly global.
 //
-// It's fine to have classes subclass both FGLobalHeapRoot (for strong references) and
-// FGLobalHeapCensusRoot (for weak references).
-struct FGlobalHeapCensusRoot
+// It's fine to have classes subclass both FGlobalHeapRoot (for strong references) and
+// FGlobalHeapCensusRoot (for weak references).
+struct AUTORTFM_DISABLE FGlobalHeapCensusRoot
 {
 	COREUOBJECT_API FGlobalHeapCensusRoot();
 
-	AUTORTFM_DISABLE virtual void ConductCensus() = 0;
+	virtual void ConductCensus() = 0;
 };
 
 } // namespace Verse

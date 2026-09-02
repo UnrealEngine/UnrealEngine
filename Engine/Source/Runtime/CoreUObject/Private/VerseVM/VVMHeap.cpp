@@ -421,6 +421,8 @@ void FHeap::BeginCollection(FIOContext Context)
 
 void FHeap::MarkRoots(FIOContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	using namespace UE;
 	V_DIE_UNLESS(State == EState::Marking);
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::Inactive);

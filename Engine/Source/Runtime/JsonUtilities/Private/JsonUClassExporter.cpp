@@ -861,6 +861,7 @@ void WriteUField(const UField* Field, FJsonUETypeWriter& Writer)
 
 				Writer.WriteValue(TEXT("SolClassFlags"), FindUsedBits(VerseClass->SolClassFlags));
 
+#if WITH_VERSE_BPVM
 				Writer.WriteArrayStart(TEXT("TaskClasses"));
 				for (const TObjectPtr<UVerseClass>& TaskClass : VerseClass->TaskClasses)
 				{
@@ -936,6 +937,7 @@ void WriteUField(const UField* Field, FJsonUETypeWriter& Writer)
 					Writer.WriteObjectEnd();
 				}
 				Writer.WriteObjectEnd();
+#endif
 
 				Writer.WriteValue(TEXT("ConstructorEffects"), UEnumFlagsToString(VerseClass->ConstructorEffects));
 				Writer.WriteValue(TEXT("MangledPackageVersePath"), VerseClass->MangledPackageVersePath.ToString());

@@ -423,11 +423,6 @@ public:
 	virtual FOnIsExperimentalAllowed& OnIsExperimentalAllowed() = 0;
 
 	/**
-	 * Resets the session weak maps owned by the Solaris module.
-	 */
-	virtual void ResetSessionWeakMaps() = 0;
-
-	/**
 	 * Resets persistent data owned by the Solaris module by broadcasting `OnPersistentMapsReleased`. This can be
 	 * used in test harnesses (e.g. VerseTestScriptCmd) to prevent persistence data from leaking across tests.
 	 */

@@ -20,6 +20,7 @@
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMSession.h"
 #include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseClassFlags.h"
@@ -372,6 +373,7 @@ void UVerseClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	// Super's CDO serialized before this class serializes
 	OutDeps.Add(GetSuperClass()->GetDefaultObject());
 
+#if WITH_VERSE_BPVM
 	// For natively-bound classes, we need their coroutine objects serialized first,
 	// because we bind on Link() (called during Serialize()) and native binding
 	// for a class will binds its coroutine task objects at the same time.
@@ -382,6 +384,7 @@ void UVerseClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 			OutDeps.Add(TaskClass);
 		}
 	}
+#endif
 }
 
 void UVerseClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -539,7 +542,9 @@ void UVerseClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* Insta
 	if (NeedsInit(InObj))
 	{
 		CallInitInstanceFunctions(InObj, InstanceGraph);
+#if WITH_VERSE_BPVM
 		AddSessionVars(InObj);
+#endif
 	}
 
 #if WITH_VERSE_BPVM
@@ -555,8 +560,8 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 	// and additionally calling the constructor should not be necessary
 #if WITH_VERSE_BPVM
 	CallInitInstanceFunctions(InObj, nullptr);
-#endif
 	AddSessionVars(InObj);
+#endif
 
 	// Any new Verse instances constructed while loading this object are now safe to finish initializing.
 	{
@@ -963,24 +968,29 @@ void UVerseClass::AddPersistentVars(UObject* InObj)
 		Environment->AddPersistentVars(InObj, PersistentVars);
 	}
 }
-#endif
 
 void UVerseClass::AddSessionVars(UObject* InObj)
 {
 	// UHT generated types will need to be constructed prior to the engine environment.  So only call if we have these vars
 	if (!SessionVars.IsEmpty())
 	{
-		Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
-		ensure(Environment);
-		Environment->AddSessionVars(InObj, SessionVars);
+		AutoRTFM::UnreachableIfClosed();
+
+		Verse::FSession& Session = Verse::FSession::GetSession();
+		for (const FVerseSessionVar& SessionVar : SessionVars)
+		{
+			Session.AddSessionMap(SessionVar.Property.Get(), InObj);
+		}
 	}
 }
+#endif
 
 void UVerseClass::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
 #if WITH_EDITOR
+#if WITH_VERSE_BPVM
 	// Hack: if cooking for clients, clear the InitInstanceFunction to make sure clients don't try to run it.
 	if (ObjectSaveContext.IsCooking()
 		&& ensure(ObjectSaveContext.GetTargetPlatform())
@@ -988,6 +998,7 @@ void UVerseClass::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		InitInstanceFunction = nullptr;
 	}
+#endif
 
 	// Note: We do this in PreSave rather than PreSaveRoot since Verse stores multiple generated types in the same package, and PreSaveRoot is only called for the main "asset" within each package
 	if (ObjectSaveContext.IsCooking() && (ObjectSaveContext.GetSaveFlags() & SAVE_Optional))
@@ -2136,7 +2147,9 @@ UVerseClass::FStaleClassInfo UVerseClass::ResetUHTNative()
 	StaleState.SourceClass = this;
 	Swap(StaleState.DisplayNameToUENameFunctionMap, DisplayNameToUENameFunctionMap);
 	Swap(StaleState.FunctionMangledNames, FunctionMangledNames);
+#if WITH_VERSE_BPVM
 	Swap(StaleState.TaskClasses, TaskClasses);
+#endif
 	StripVerseGeneratedFunctions(&StaleState.Children);
 	return StaleState;
 }

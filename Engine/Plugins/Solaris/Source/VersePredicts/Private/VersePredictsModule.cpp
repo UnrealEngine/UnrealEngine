@@ -1372,7 +1372,7 @@ void FPredictsReachabilityCollector::HandleField(FProperty* Prop, void* ValuePtr
 }
 
 #if WITH_VERSE_VM
-struct FGlobalHeapCensus : Verse::FGlobalHeapCensusRoot
+struct AUTORTFM_DISABLE FGlobalHeapCensus : Verse::FGlobalHeapCensusRoot
 {
 	void Add(IVersePredictsModule::FServerState& Server)
 	{
@@ -1396,7 +1396,7 @@ struct FGlobalHeapCensus : Verse::FGlobalHeapCensusRoot
 	}
 
 private:
-	UE::FTransactionallySafeRecursiveMutex Mutex;
+	UE::FMutex Mutex;
 	TSet<IVersePredictsModule::FServerState*> Servers;
 };
 static Verse::TLazyInitialized<FGlobalHeapCensus> GHeapCensus;

@@ -60,7 +60,7 @@ BEGIN_DEFINE_SPEC(FVerseVMBasicTestFixture,
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FVerseVMBasicTestFixture)
 
-struct FVerseVMTestGlobals : Verse::FGlobalHeapRoot
+struct AUTORTFM_DISABLE FVerseVMTestGlobals : Verse::FGlobalHeapRoot
 	, Verse::FGlobalHeapCensusRoot
 {
 	FVerseVMTestGlobals() = default;
@@ -152,7 +152,7 @@ private:
 
 Verse::TLazyInitialized<FVerseVMTestGlobals> GVerseVMTestGlobals;
 
-struct FVerseVMTestFixedGlobals : Verse::FGlobalHeapRoot
+struct AUTORTFM_DISABLE FVerseVMTestFixedGlobals : Verse::FGlobalHeapRoot
 	, Verse::FGlobalHeapCensusRoot
 {
 	FVerseVMTestFixedGlobals() = default;

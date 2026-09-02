@@ -5830,7 +5830,7 @@ private:
 };
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-class FAsyncLoadingVerseRoot : Verse::FGlobalHeapRoot, Verse::FGlobalHeapCensusRoot
+class AUTORTFM_DISABLE FAsyncLoadingVerseRoot : Verse::FGlobalHeapRoot, Verse::FGlobalHeapCensusRoot
 {
 	UE::FMutex Mutex;
 	FAsyncLoadingThread2* AsyncLoadingThread = nullptr;
@@ -11412,6 +11412,8 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 
 FAsyncLoadingThread2::~FAsyncLoadingThread2()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	NotifyCompiledVersePackageDelegate.Unbind();
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
