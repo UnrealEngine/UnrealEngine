@@ -765,8 +765,7 @@ void LumenScene::AddCardCaptureDraws(
 	FCardPageRenderData& CardPageRenderData,
 	const FLumenPrimitiveGroup& PrimitiveGroup,
 	TConstArrayView<const FPrimitiveSceneInfo*> SceneInfoPrimitives,
-	FMeshCommandOneFrameArray& VisibleMeshCommands,
-	TArray<int32, SceneRenderingAllocator>& PrimitiveIds)
+	FMeshCommandOneFrameArray& VisibleMeshCommands)
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
@@ -935,7 +934,6 @@ void LumenScene::AddCardCaptureDraws(
 								NumInstanceRuns);
 
 							VisibleMeshCommands.Add(NewVisibleMeshDrawCommand);
-							PrimitiveIds.Add(PrimitiveSceneInfo->GetIndex());
 						}
 					}
 				}

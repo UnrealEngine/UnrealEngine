@@ -2411,8 +2411,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 						CardPageRenderData,
 						PrimitiveGroup,
 						LumenSceneData.LandscapePrimitives,
-						LumenCardRenderer.MeshDrawCommands,
-						LumenCardRenderer.MeshDrawPrimitiveIds);
+						LumenCardRenderer.MeshDrawCommands);
 				}
 				else
 				{
@@ -2421,8 +2420,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 						CardPageRenderData,
 						PrimitiveGroup,
 						PrimitiveGroup.GetPrimitives(),
-						LumenCardRenderer.MeshDrawCommands,
-						LumenCardRenderer.MeshDrawPrimitiveIds);
+						LumenCardRenderer.MeshDrawCommands);
 				}
 
 				CardPageRenderData.NumMeshDrawCommands = LumenCardRenderer.MeshDrawCommands.Num() - CardPageRenderData.StartMeshDrawCommandIndex;

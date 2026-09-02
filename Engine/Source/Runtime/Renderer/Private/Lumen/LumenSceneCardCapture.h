@@ -117,8 +117,7 @@ void AddCardCaptureDraws(
 	FCardPageRenderData& CardPageRenderData,
 	const FLumenPrimitiveGroup& PrimitiveGroup,
 	TConstArrayView<const FPrimitiveSceneInfo*> SceneInfoPrimitives,
-	FMeshCommandOneFrameArray& VisibleMeshCommands,
-	TArray<int32, SceneRenderingAllocator>& PrimitiveIds
+	FMeshCommandOneFrameArray& VisibleMeshCommands
 );
 
 }
@@ -133,7 +132,6 @@ public:
 
 	int32 NumCardTexelsToCapture;
 	FMeshCommandOneFrameArray MeshDrawCommands;
-	TArray<int32, SceneRenderingAllocator> MeshDrawPrimitiveIds;
 
 	FResampledCardCaptureAtlas ResampledCardCaptureAtlas;
 
@@ -148,7 +146,6 @@ public:
 	{
 		CardPagesToRender.Reset();
 		MeshDrawCommands.Reset();
-		MeshDrawPrimitiveIds.Reset();
 		NumCardTexelsToCapture = 0;
 		bHasAnyCardCopy = false;
 	}
