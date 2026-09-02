@@ -20,11 +20,14 @@
 #include "Styling/StyleColors.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
+
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 
 #include "AssetManagerEditorModule.h"
 #include "AssetManagerEditorCommands.h"
+#include "PropertyEditorModule.h"
+#include "Editor/PropertyEditorToolkit/Public/PropertyEditorToolkitModule.h"
 #include "InsightsCore/Common/Log.h"
 #include "TreeView/AssetTable.h"
 #include "TreeView/AssetTreeNode.h"
@@ -67,6 +70,16 @@ TSharedPtr<SWidget> SAssetAuditBrowser::OnGetAssetContextMenu(const TArray<FAsse
 				FCanExecuteAction::CreateSP(this, &SAssetAuditBrowser::IsAnythingSelectedAndLoaded)
 			)
 		);
+		
+		MenuBuilder.AddMenuEntry(
+		LOCTEXT("PropertyMatrix", "Edit Selection in Property Matrix"),
+		LOCTEXT("PropertyMatrixTooltip", "Bulk edit the selected assets in the Property Matrix"),
+		FSlateIcon(),
+		FUIAction(
+				FExecuteAction::CreateSP(this, &SAssetAuditBrowser::ExecutePropertyMatrix),
+				FCanExecuteAction::CreateSP(this, &SAssetAuditBrowser::IsAnythingSelected)
+			)
+		);
 	}
 	MenuBuilder.EndSection();
 
@@ -75,6 +88,7 @@ TSharedPtr<SWidget> SAssetAuditBrowser::OnGetAssetContextMenu(const TArray<FAsse
 		MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().ViewReferences);
 		MenuBuilder.AddMenuEntry(FAssetManagerEditorCommands::Get().ViewSizeMap);
 	}
+	
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
@@ -181,6 +195,24 @@ void SAssetAuditBrowser::LoadSelectedAssets() const
 	for (FAssetData& AssetData : Assets)
 	{
 		AssetData.GetAsset();
+	}
+}
+
+void SAssetAuditBrowser::ExecutePropertyMatrix() const
+{
+	LoadSelectedAssets();
+	
+	TArray<FAssetData> Assets = GetCurrentSelectionDelegate.Execute();
+	TArray<UObject*> ObjectsForPropertiesMenu;
+
+	for (FAssetData& AssetData : Assets)
+	{
+		ObjectsForPropertiesMenu.Add(AssetData.GetAsset());
+	}
+	
+	if ( ObjectsForPropertiesMenu.Num() > 0 )
+	{
+		PropertyEditorToolkitUtils::CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), ObjectsForPropertiesMenu );
 	}
 }
 

@@ -43,7 +43,7 @@ protected:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-
+	
 	/** Delegate that handles creation of context menu */
 	TSharedPtr<SWidget> OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets);
 
@@ -59,6 +59,8 @@ protected:
 	void ShowSizeMapForSelectedAssets() const;
 	void LoadSelectedAssets() const;
 
+	void ExecutePropertyMatrix() const;
+	
 	bool CanShowColumnForAssetRegistryTag(FName AssetType, FName TagName) const;
 	FString GetStringValueForCustomColumn(FAssetData& AssetData, FName ColumnName) const;
 	FText GetDisplayTextForCustomColumn(FAssetData& AssetData, FName ColumnName) const;
