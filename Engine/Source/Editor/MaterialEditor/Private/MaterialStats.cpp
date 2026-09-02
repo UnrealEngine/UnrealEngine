@@ -194,7 +194,8 @@ FText FShaderPlatformSettings::GetShaderCountText(const EMaterialQualityLevel::T
 	MatResShaderCount.SetMaterial(nullptr, nullptr, CurrentMatResource->GetShaderPlatform(), CurrentMatResource->GetQualityLevel());
 
 	TArray<FDebugShaderTypeInfo> ShaderInfos;
-	const FCompilationShaderParameters MaterialParameters(CurrentMatResource, ShaderMap->GetCompilationOutput());
+	FCompilationShaderParameters MaterialParameters(CurrentMatResource, ShaderMap->GetCompilationOutput());
+	MaterialParameters.bIsUsedWithStaticMesh = FMaterialStatsUtils::IsAuthoredUsedWithStaticMesh(CurrentMatResource);
 	MatResShaderCount.GetShaderTypes(LayoutParams, ShaderInfos, MaterialParameters);
 
 	int TotalShadersForMaterial = 0;

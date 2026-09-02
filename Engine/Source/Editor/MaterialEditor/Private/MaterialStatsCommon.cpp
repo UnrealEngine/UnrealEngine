@@ -4,6 +4,7 @@
 #include "MaterialQualityLevel.h"
 #include "EngineGlobals.h"
 #include "MaterialStats.h"
+#include "Materials/MaterialInstance.h"
 #include "LocalVertexFactory.h"
 #include "GPUSkinVertexFactory.h"
 #include "RenderUtils.h"
@@ -557,6 +558,32 @@ void FMaterialStatsUtils::GetRepresentativeInstructionCounts(TArray<FShaderInstr
 	}
 }
 
+bool FMaterialStatsUtils::IsAuthoredUsedWithStaticMesh(const FMaterialResource* MaterialResource)
+{
+	const UMaterialInterface* MaterialInterface = MaterialResource->GetMaterialInterface();
+	const UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
+	if (!BaseMaterial || !BaseMaterial->bIsPreviewMaterial)
+	{
+		return MaterialResource->IsUsedWithStaticMesh();
+	}
+
+	// The preview material reports static mesh usage as always on so the preview mesh renders.
+	// Stats report what the asset would cook to, so resolve the authored value instead.
+	// Instances are reparented onto the preview material, so their overrides still apply.
+	// The nearest override wins.
+	const uint32 UsageBit = 1u << MATUSAGE_StaticMesh;
+	for (const UMaterialInstance* Instance = Cast<UMaterialInstance>(MaterialInterface); Instance; Instance = Cast<UMaterialInstance>(Instance->Parent))
+	{
+		if ((Instance->BasePropertyOverrides.bOverride_UsageFlags & UsageBit) != 0)
+		{
+			return (Instance->BasePropertyOverrides.UsageFlags & UsageBit) != 0;
+		}
+	}
+
+	// Non-virtual call, so the preview override of GetUsageByFlag does not apply.
+	return BaseMaterial->UMaterial::GetUsageByFlag(MATUSAGE_StaticMesh);
+}
+
 void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatform, FShaderStatsInfo& OutInfo, const FMaterialResource* MaterialResource)
 {
 	// extract potential errors
@@ -645,8 +672,11 @@ void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatfo
 		
 
 	const FMaterialCompilationOutput& CompilationOutput = MaterialShaderMap->GetCompilationOutput();
+	FCompilationShaderParameters ShaderParameters(MaterialResource, CompilationOutput);
+	ShaderParameters.bIsUsedWithStaticMesh = FMaterialStatsUtils::IsAuthoredUsedWithStaticMesh(MaterialResource);
+
 	TArray<FDebugShaderTypeInfo> OutShaderInfo;
-	MaterialResource->GetShaderTypes(LayoutParams, OutShaderInfo, FCompilationShaderParameters(MaterialResource, CompilationOutput));
+	MaterialResource->GetShaderTypes(LayoutParams, OutShaderInfo, ShaderParameters);
 
 	int TotalShadersForMaterial = 0;
 	for (const FDebugShaderTypeInfo& ShaderInfo : OutShaderInfo)

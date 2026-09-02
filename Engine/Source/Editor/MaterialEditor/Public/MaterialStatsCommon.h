@@ -118,6 +118,9 @@ public:
 	MATERIALEDITOR_API static void GetRepresentativeShaderTypesAndDescriptions(TMap<FName, TArray<FRepresentativeShaderInfo>>& OutShaderTypeNameAndDescriptions, const class FMaterial* TargetMaterial);
 	MATERIALEDITOR_API static void ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatform, struct FShaderStatsInfo& OutInfo, const FMaterialResource* Target);
 
+	/** Static mesh usage as authored on the asset, ignoring the material editor preview override. */
+	static bool IsAuthoredUsedWithStaticMesh(const FMaterialResource* MaterialResource);
+
 	static FString RepresentativeShaderTypeToString(const ERepresentativeShader ShaderType);
 
 	static FSlateColor QualitySettingColor(const EMaterialQualityLevel::Type QualityType);
