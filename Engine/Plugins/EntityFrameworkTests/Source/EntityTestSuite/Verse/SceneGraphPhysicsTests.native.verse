@@ -61,6 +61,8 @@ TestPhysicsHook<epic_internal> := module:
         Test_TargetMeshPart_CollisionExitIsPerPart
         Test_CanAffectNavigation
         Test_CanAffectNavigationIsIndependentOfCollidable
+        Test_SetDynamicDoesntDropTransform_Instantiation
+        Test_SetDynamicDoesntDropTransform_Teleportation
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -94,6 +96,8 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_TargetMeshPart_CollisionExitIsPerPart => "Test_TargetMeshPart_CollisionExitIsPerPart"
             physics_test.Test_CanAffectNavigation => "Test_CanAffectNavigation"
             physics_test.Test_CanAffectNavigationIsIndependentOfCollidable => "Test_CanAffectNavigationIsIndependentOfCollidable"
+            physics_test.Test_SetDynamicDoesntDropTransform_Instantiation => "Test_SetDynamicDoesntDropTransform_Instantiation"
+            physics_test.Test_SetDynamicDoesntDropTransform_Teleportation => "Test_SetDynamicDoesntDropTransform_Teleportation"
         if:
             String := Mapping[In]
         then:
@@ -331,7 +335,7 @@ TestPhysicsHook<epic_internal> := module:
         var TestEventListeners<epic_internal>:[]cancelable = array{}
 
         # Offset location for where to start testing from
-        var LocationOffset:vector3 = vector3{Forward := 0.0, Left := 0.0, Up := 0.0}
+        var LocationOffset<epic_internal>:vector3 = vector3{Forward := 0.0, Left := 0.0, Up := 0.0}
 
         # For running tests in real time (See: physics_test_visualizer_component)
         @experimental
@@ -405,6 +409,10 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_CanAffectNavigation()
                 physics_test.Test_CanAffectNavigationIsIndependentOfCollidable =>
                     set Result = Test_CanAffectNavigationIsIndependentOfCollidable()
+                physics_test.Test_SetDynamicDoesntDropTransform_Instantiation =>
+                    set Result = Test_SetDynamicDoesntDropTransform_Instantiation()
+                physics_test.Test_SetDynamicDoesntDropTransform_Teleportation =>
+                    set Result = Test_SetDynamicDoesntDropTransform_Teleportation()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -651,6 +659,65 @@ TestPhysicsHook<epic_internal> := module:
                     SphereMeshA.Body.SetLinearVelocity(vector3{Left:=0.0,Up:=0.0,Forward:=0.0})
                     SphereMeshA.Body.SetAngularVelocity(vector3{Left:=0.0,Up:=0.0,Forward:=0.0})
                 return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-393176
+        # IMPORTANT NOTES for Test_SetDynamicDoesntDropTransform_Instantiation/Test_SetDynamicDoesntDropTransform_Teleportation in relation to future CI development: 
+        # 1) It is important that the world origin (0,0,0) is not occupied 
+        # 2) These tests must ignore LocationOffset. Currently, Horde does not run Verse physics tests parallelized. 
+        #    However, if Verse physics tests are run paralellized in future, each test should either be run when no other Verse physics tests are running, 
+        #    or guarantee that each is the sole test running near (0,0,0)
+        # Both of these conditions are met in the current Horde setup running VersePrototypes. If the Horde setup were to change, please make sure these conditions are still met. 
+        @experimental
+        Test_SetDynamicDoesntDropTransform_Instantiation<epic_internal>()<suspends>:test_physics_result = # Does a same-frame SetDynamic stomp the transform given in entities upon initialization?
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                InstantiationPosition:vector3 := vector3{Left:=200.0}
+                # Not using Init_* functions because this function tests an edgecase in instantiation/physics timing 
+                # It should be resistant to changes made for initialization of other, less timing critical, tests
+                E:entity = entity{}
+                E.SetLocalTransform(transform{Translation:=InstantiationPosition})
+                Mesh:test_physics_sphere_mesh_component = test_physics_sphere_mesh_component{Entity := E}
+                E.AddComponents(array{Mesh})
+                Sim.AddEntities(array{E})
+                set TestEntities += array{E}
+                # Run
+                Mesh.Body.SetDynamic(true) # Same-frame SetDynamic; Ran immediately after instantiating the entity at a given transform
+                Pos := E.GetGlobalTransform().Translation
+                # We intentionally ignore LocationOffset here. In the fail case for this test, 
+                # physics will stomp the transform with a default initialization at the origin of the world (0,0,0)
+                DistToOrigin:float := Distance(Pos, vector3{}) 
+                DistToTarget:float := Distance(Pos, InstantiationPosition)
+                if(DistToOrigin < DistToTarget):
+                    return Fail("SetDynamic wiped out the transform given during the entity's instantiation. Physics stomped this value with a default 0,0,0 translation")
+                return Succeed(?AdditionalInfo := "DistToOrigin: {DistToOrigin}, DistToTarget: {DistToTarget}")
+            return Fail("Failed to find simulation entity")
+        @experimental
+        Test_SetDynamicDoesntDropTransform_Teleportation<epic_internal>()<suspends>:test_physics_result = # Does a same-frame SetDynamic stomp the transform update applied during teleportation?
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                InitialPosition:vector3 := vector3{Left:=200.0} + LocationOffset
+                TeleportPosition:vector3 := vector3{Left:=400.0} + LocationOffset
+                Mesh := Init_Sphere(Sim, InitialPosition) 
+                # Run
+                # Give physics time to receive the initial transform update after instantiation (Test_SetDynamicDoesntDropTransform_Instantiation tests where this is not done)
+                Sleep(1.0) 
+                # Teleport, then same-frame SetDynamic
+                Mesh.Entity.SetGlobalTransform(transform{Translation:=TeleportPosition}) 
+                Mesh.Body.SetDynamic(true)
+                Pos := Mesh.Entity.GetGlobalTransform().Translation
+                DistToOrigin:float := Distance(Pos, vector3{}) 
+                DistToInitialPosition:float := Distance(Pos, InitialPosition)
+                DistToTeleportedPosition:float := Distance(Pos, TeleportPosition)
+                if(DistToOrigin < DistToInitialPosition and DistToOrigin < DistToTeleportedPosition):
+                    return Fail("SetDynamic wiped out the transform update applied during teleportation. Physics stomped this value with a default 0,0,0 translation. This means physics didn't get InitialPosition on initialization")
+                if(DistToInitialPosition < DistToTeleportedPosition):
+                    return Fail("SetDynamic wiped out the transform update applied during teleportation. Physics stomped this value with the prior translation (where it was before teleportation)")
+                return Succeed(?AdditionalInfo := "DistToOrigin: {DistToOrigin}, DistToInitialPosition: {DistToInitialPosition}, DistToTeleportedPosition: {DistToTeleportedPosition}")
             return Fail("Failed to find simulation entity")
 
         # ----------------------------------------------------------------------
