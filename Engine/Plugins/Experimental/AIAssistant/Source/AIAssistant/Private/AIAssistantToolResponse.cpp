@@ -11,10 +11,12 @@ namespace UE::AIAssistant
 	FAddMessageToConversationOptions CreateToolResponseMessage(
 		const FString& ToolName,
 		const FString& ToolCallId,
+		const FString& ConversationId,
 		const TValueOrError<FString, FString>& ToolResult)
 	{
 		// Create a user message to add tool responses to.
 		FAddMessageToConversationOptions Options;
+		Options.ConversationId.Emplace(MakeConversationId(ConversationId));
 		auto& ResponseMessage = Options.Message;
 		ResponseMessage.MessageRole = EMessageRole::User;
 		auto& MessageContent = Options.Message.MessageContent.Emplace_GetRef();
@@ -54,10 +56,9 @@ namespace UE::AIAssistant
 		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Response);
 		FJsonSerializer::Serialize(ResponseJson, Writer);
 
-		FAddMessageToConversationOptions Options = CreateToolResponseMessage(
-			ToolName, ToolCallId, TValueOrError<FString, FString>(MakeValue(Response)));
-		Options.ConversationId.Emplace(MakeConversationId(ConversationId));
-		return Options;
+		return CreateToolResponseMessage(
+			ToolName, ToolCallId, ConversationId,
+			TValueOrError<FString, FString>(MakeValue(Response)));
 	}
 
 	FAddMessageToConversationOptions CreateBackgroundedToolOutcomeMessage(

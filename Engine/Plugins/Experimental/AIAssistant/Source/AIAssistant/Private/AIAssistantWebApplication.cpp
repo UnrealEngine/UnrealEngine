@@ -603,7 +603,7 @@ namespace UE::AIAssistant
 				if (ToolCall.ToolCallId.IsSet())
 				{
 					WebApplication->AddUserMessageToConversation(CreateToolResponseMessage(
-						ToolCall.Name, *ToolCall.ToolCallId, AbortResult));
+						ToolCall.Name, *ToolCall.ToolCallId, ConversationId, AbortResult));
 				}
 				return MakeFulfilledPromise<void>().GetFuture();
 			}
@@ -825,7 +825,7 @@ namespace UE::AIAssistant
 		if (!bWasBackgrounded)
 		{
 			AddUserMessageToConversation(
-				CreateToolResponseMessage(ToolName, ToolCallId, ToolResult));
+				CreateToolResponseMessage(ToolName, ToolCallId, ConversationId, ToolResult));
 			return;
 		}
 

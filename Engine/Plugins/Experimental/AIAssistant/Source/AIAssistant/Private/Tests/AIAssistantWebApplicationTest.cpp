@@ -1531,7 +1531,7 @@ namespace UE::AIAssistant
 		TValueOrError<FString, FString> AbortResult =
 			MakeError(FString(TEXT("Tool call aborted due to previous failure")));
 		auto ExpectedAbortResponse = CreateToolResponseMessage(
-			Jelly.Name, JellyToolCallId, AbortResult);
+			Jelly.Name, JellyToolCallId, TEXT("test_conversation"), AbortResult);
 		if (TestEqual(
 			TEXT("AddUserMessageToConversation should be called for Jelly's abort response"),
 			WebApplication->AddUserMessageToConversationCalls.Num(), 1))
@@ -1619,7 +1619,7 @@ namespace UE::AIAssistant
 		FString ToolCallId = MakeToolCallId(1, 1);
 		TValueOrError<FString, FString> ToolResult = MakeValue(FFakeToolset::SUCCESSFUL_RESULT);
 		auto ExpectedResponse = CreateToolResponseMessage(
-			PeanutButter.Name, ToolCallId, ToolResult);
+			PeanutButter.Name, ToolCallId, TEXT("test_conversation"), ToolResult);
 
 		if (TestEqual(
 			TEXT("ProcessToolCallContent should be called once"),
@@ -1716,7 +1716,8 @@ namespace UE::AIAssistant
 		// Verify that an error response was produced.
 		FString ToolCallId = MakeToolCallId(1, 1);
 		TValueOrError<FString, FString> ToolResult = MakeError(ToolErrorJsonString);
-		auto ExpectedResponse = CreateToolResponseMessage(PeanutButter.Name, ToolCallId, ToolResult);
+		auto ExpectedResponse = CreateToolResponseMessage(
+			PeanutButter.Name, ToolCallId, TEXT("test_conversation"), ToolResult);
 		if (TestEqual(
 			TEXT("ProcessToolCallContent should not be called after shutdown"),
 			WebApplication->AddUserMessageToConversationCalls.Num(), 1))
@@ -1961,6 +1962,9 @@ namespace UE::AIAssistant
 			(void)TestEqual(TEXT("Succeeded"), Response->Success.Get(false), true);
 			(void)TestFalse(TEXT("NotBackgrounded"),
 				Response->ResponseRawJson.Contains(TEXT("running")));
+			(void)TestConversationId(*this,
+				WebApplication->AddUserMessageToConversationCalls[0].ConversationId,
+				TEXT("conv-1"));
 		});
 
 		It(TEXT("answers a tool call that outlasts the blocking window as still running"), [this]
@@ -1983,6 +1987,9 @@ namespace UE::AIAssistant
 			(void)TestEqual(TEXT("ReportedAsSuccess"), Response->Success.Get(false), true);
 			(void)TestTrue(TEXT("SaysItIsRunning"),
 				Response->ResponseRawJson.Contains(TEXT("background")));
+			(void)TestConversationId(*this,
+				WebApplication->AddUserMessageToConversationCalls[0].ConversationId,
+				TEXT("conv-1"));
 
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 		});

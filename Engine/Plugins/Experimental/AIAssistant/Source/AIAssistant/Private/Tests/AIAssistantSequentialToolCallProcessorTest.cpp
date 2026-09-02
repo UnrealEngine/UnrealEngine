@@ -154,7 +154,7 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			}
 			FString CToolCallId = MakeToolCallId(1, 3);
 			auto ExpectedAbort = CreateToolResponseMessage(
-				C.Name, CToolCallId,
+				C.Name, CToolCallId, TEXT("conv"),
 				MakeError(FString(TEXT("Tool call aborted due to previous failure"))));
 			(void)TestEqual(TEXT("AbortResponseContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
@@ -191,13 +191,13 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 				return;
 			}
 			FAddMessageToConversationOptions ExpectedAbortB = CreateToolResponseMessage(
-				B.Name, MakeToolCallId(1, 2),
+				B.Name, MakeToolCallId(1, 2), TEXT("conv"),
 				MakeError(FString(TEXT("Tool call aborted due to previous failure"))));
 			(void)TestEqual(TEXT("BAbortContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
 				ExpectedAbortB.ToJson(true));
 			FAddMessageToConversationOptions ExpectedAbortC = CreateToolResponseMessage(
-				C.Name, MakeToolCallId(1, 3),
+				C.Name, MakeToolCallId(1, 3), TEXT("conv"),
 				MakeError(FString(TEXT("Tool call aborted due to previous failure"))));
 			(void)TestEqual(TEXT("CAbortContent"),
 				Spy->AddMessageCalls[1].ToJson(true),
@@ -269,7 +269,7 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			}
 			FString AToolCallId = MakeToolCallId(1, 1);
 			auto ExpectedAbort = CreateToolResponseMessage(
-				A.Name, AToolCallId,
+				A.Name, AToolCallId, TEXT("conv"),
 				MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
 			(void)TestEqual(TEXT("AbortResponseContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
@@ -312,7 +312,7 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			}
 			FString CToolCallId = MakeToolCallId(1, 3);
 			auto ExpectedAbort = CreateToolResponseMessage(
-				C.Name, CToolCallId,
+				C.Name, CToolCallId, TEXT("conv"),
 				MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
 			(void)TestEqual(TEXT("AbortResponseContent"),
 				Spy->AddMessageCalls[0].ToJson(true),

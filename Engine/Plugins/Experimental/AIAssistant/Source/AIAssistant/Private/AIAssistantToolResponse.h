@@ -14,9 +14,7 @@ namespace UE::AIAssistant
 	 *
 	 * @param ToolName Tool the call was made on, as the agent named it.
 	 * @param ToolCallId Call being answered.
-	 * @param ConversationId Conversation the call was made in. Addressed explicitly
-	 *        because this answer is sent when the blocking window closes, by which
-	 *        time a different conversation may be selected.
+	 * @param ConversationId Conversation the call was made in.
 	 */
 	FAddMessageToConversationOptions CreateBackgroundedToolResponseMessage(
 		const FString& ToolName, const FString& ToolCallId, const FString& ConversationId);
