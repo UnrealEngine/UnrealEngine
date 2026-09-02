@@ -1323,58 +1323,11 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 	FValueRef AVal = Em.CheckIsScalarOrVector(Em.Input(&A));
 	FValueRef BVal = Em.CheckIsScalarOrVector(Em.TryInput(&B));
 
-	UE_MIR_CHECKPOINT(Em);
-
-	MIR::FPrimitive AType = AVal->Type.GetPrimitive();
-	MIR::FPrimitive BType = BVal ? BVal->Type.GetPrimitive() : MIR::FPrimitive{};
-
-	int Dimensions = AType.NumColumns + (BVal ? BType.NumColumns : 0);
-	if (Dimensions > 4)
-	{
-		Em.Errorf(TEXT("The resulting vector would have %d component (it can have at most 4)."), Dimensions);
-		return;
-	}
-
-	// Construct the output vector type.
-	MIR::EScalarKind ResultKind = (AType.IsDouble() || (BVal && BType.IsDouble())) ? MIR::EScalarKind::Double : MIR::EScalarKind::Float;
-	MIR::FType ResultType = MIR::FType::MakeVector(ResultKind, Dimensions);
-
-	// Set up each output vector component.  These need CastToScalarKind in case we are appending LWC and non-LWC.
-	FValueRef Components[4] = { nullptr, nullptr, nullptr, nullptr };
-	int ComponentIndex = 0;
-	for (int i = 0; i < AType.NumColumns; ++i, ++ComponentIndex)
-	{
-		Components[ComponentIndex] = Em.CastToScalarKind(Em.Subscript(AVal, i), ResultKind);
-	}
-
-	if (BVal)
-	{
-		for (int i = 0; i < BType.NumColumns; ++i, ++ComponentIndex)
-		{
-			Components[ComponentIndex] = Em.CastToScalarKind(Em.Subscript(BVal, i), ResultKind);
-		}
-	}
-
-	// Create the vector value and output it.
-	FValueRef Output{};
-	if (Dimensions == 1)
-	{
-		Output = Components[0];
-	}
-	else if (Dimensions == 2)
-	{
-		Output = Em.Vector2(Components[0], Components[1]);
-	}
-	else if (Dimensions == 3)
-	{
-		Output = Em.Vector3(Components[0], Components[1], Components[2]);
-	}
-	else
-	{
-		Output = Em.Vector4(Components[0], Components[1], Components[2], Components[3]);
-	}
-
-	Em.Output(0, Output);
+	// AppendVector promotes all non-LWC inputs to float.
+	MIR::EScalarKind ResultKind = (AVal->Type.IsDouble() || (BVal && BVal->Type.IsDouble())) ? MIR::EScalarKind::Double : MIR::EScalarKind::Float;
+	AVal = Em.CastToScalarKind(AVal, ResultKind);
+	BVal = Em.CastToScalarKind(BVal, ResultKind);
+	Em.Output(0, BVal ? Em.Vector(AVal, BVal) : AVal);
 }
 
 /* Unary Operators */
