@@ -946,11 +946,71 @@ void SWidget::UpdateFastPathWidgetRemoved(FHittestGrid* ParentHittestGrid)
 		});
 }
 
-void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid)
+void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds)
 {
-	PersistentState.CachedElementHandle.ApplyRenderTransformDelta(Delta);
+	// This widget clipped from inside its own OnPaint last time it painted. That clip can't be rebuilt from
+	// geometry, so moving the cached drawing would leave it clipped to the old position. Invalidate Paint will 
+	// trigger a repaint next frame along with a needs render transform so even if needs render transform is 
+	// removed, it will get handled next frame.
+	if (PersistentState.bClipsInOnPaint)
+	{
+		Invalidate(EInvalidateWidgetReason::Paint | EInvalidateWidgetReason::RenderTransform);
+		return;
+	}
+
+	FChildren* Children = GetAllChildren();
+
+	// There is a high chance that no cached rendering elements and being a leaf widget
+	// can mean we were called previous frame.
+	const bool bMayNeedCullRepaint = !PersistentState.CachedElementHandle.HasCachedElements() && Children->Num() == 0;
+	const FSlateRect PreDeltaRect = bMayNeedCullRepaint ? PersistentState.AllottedGeometry.GetRenderBoundingRect() : FSlateRect();
+
 	PersistentState.AllottedGeometry.AppendAccumulatedRenderTransform(Delta);
-	RootHittestGrid->AddWidget(this, 0, PersistentState.LayerId, FastPathProxyHandle.GetWidgetSortOrder());
+
+	// If the culling rect didn't intersect before but does now, we need to repaint next frame.
+	if (bMayNeedCullRepaint
+		&& !FSlateRect::DoRectanglesIntersect(PreDeltaRect, InheritedCullingBounds)
+		&& FSlateRect::DoRectanglesIntersect(PersistentState.AllottedGeometry.GetRenderBoundingRect(), InheritedCullingBounds))
+	{
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
+	// Save off the initial clip state just as paint does with the inherited one.
+	PersistentState.InitialClipState = InheritedClipState;
+
+	// Paint works these out before it pushes its bounds clip, and rebuilding that clip needs them.
+	bool bClipToBounds, bAlwaysClip, bIntersectClipBounds;
+	const FSlateRect ChildCullingBounds = CalculateCullingAndClippingRules(PersistentState.AllottedGeometry, InheritedCullingBounds, bClipToBounds, bAlwaysClip, bIntersectClipBounds);
+	PersistentState.CullingBounds = InheritedCullingBounds;
+
+	// Rebuild the clip exactly as paint would: this widget's own bounds cut down by what it inherited.
+	// Everything the widget drew sits under this one state, and so does everything its children inherit.
+	TOptional<FSlateClippingState> MyClipState = InheritedClipState;
+	if (bClipToBounds)
+	{
+		FSlateClippingZone BoundsZone(PersistentState.AllottedGeometry);
+		BoundsZone.SetShouldIntersectParent(bIntersectClipBounds);
+		BoundsZone.SetAlwaysClip(bAlwaysClip);
+
+		const FSlateClippingState* EnclosingState = bIntersectClipBounds ? InheritedClipState.GetPtrOrNull() : nullptr;
+		MyClipState = UE::Slate::CreateIntersectedClippingState(BoundsZone, EnclosingState);
+	}
+
+	// Use the delta and rebuilt clipping state to update the draw elements.
+	PersistentState.CachedElementHandle.ApplyRenderTransformDelta(Delta, MyClipState);
+
+	// If we're already in the hittest grid we should re-add ourselves because we want to make sure the grid cells update.
+	// NOTE: AddWidget on the hittest grid will remove any previous entries of the widget.
+	if (RootHittestGrid->ContainsWidget(this))
+	{
+		RootHittestGrid->AddWidget(this, 0, PersistentState.LayerId, FastPathProxyHandle.GetWidgetSortOrder());
+	}
+
+	// Make sure all children for this widget have updated their render transforms too.
+	Children->ForEachWidget([&Delta, RootHittestGrid, &MyClipState, &ChildCullingBounds](SWidget& Child)
+		{
+			Child.UpdateFastPathRenderTransform(Delta, RootHittestGrid, MyClipState, ChildCullingBounds);
+		});
 }
 
 void SWidget::UpdateFastPathVolatility(bool bParentVolatile)
@@ -1658,7 +1718,11 @@ int32 SWidget::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, 
 #endif
 		// Paint the geometry of this widget.
 		OutDrawElements.SetIsInProjectContent(IsProjectContent());
+		// Any clip pushed between here and the matching call below came from the widget's own paint code,
+		// which the render transform fast path cannot rebuild from geometry.
+		OutDrawElements.SetIsInOnPaint(true);
 		NewLayerId = OnPaint(UpdatedArgs, AllottedGeometry, CullingBounds, OutDrawElements, LayerId, ContentWidgetStyle, bParentEnabled);
+		OutDrawElements.SetIsInOnPaint(false);
 		OutDrawElements.SetIsInProjectContent(false);
 	}
 

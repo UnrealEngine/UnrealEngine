@@ -258,48 +258,51 @@ const FSlateClippingState* FSlateClippingManager::GetPreviousClippingState(bool 
 	return PreviousClippingState;
 }
 
-FSlateClippingState FSlateClippingManager::CreateClippingState(const FSlateClippingZone& InClipRect) const
+namespace UE::Slate
 {
-	const FSlateClippingState* PreviousClippingState = GetPreviousClippingState(InClipRect.GetShouldIntersectParent());
-
-	// Initialize the new clipping state
-	FSlateClippingState NewClippingState(InClipRect.GetAlwaysClip() ? EClippingFlags::AlwaysClip : EClippingFlags::None);
-
-	if (PreviousClippingState == nullptr)
+	FSlateClippingState CreateIntersectedClippingState(const FSlateClippingZone& SelfZone, const FSlateClippingState* InheritedState)
 	{
-		if (InClipRect.IsAxisAligned())
+		FSlateClippingState NewClippingState(SelfZone.GetAlwaysClip() ? EClippingFlags::AlwaysClip : EClippingFlags::None);
+
+		if (InheritedState == nullptr)
 		{
-			NewClippingState.ScissorRect = InClipRect;
-		}
-		else
-		{
-			NewClippingState.StencilQuads.Add(InClipRect);
-		}
-	}
-	else
-	{
-		if (PreviousClippingState->GetClippingMethod() == EClippingMethod::Scissor)
-		{
-			if (InClipRect.IsAxisAligned())
+			if (SelfZone.IsAxisAligned())
 			{
-				ensure(PreviousClippingState->ScissorRect.IsSet());
-				NewClippingState.ScissorRect = PreviousClippingState->ScissorRect->Intersect(InClipRect);
+				NewClippingState.ScissorRect = SelfZone;
 			}
 			else
 			{
-				NewClippingState.StencilQuads.Add(PreviousClippingState->ScissorRect.GetValue());
-				NewClippingState.StencilQuads.Add(InClipRect);
+				NewClippingState.StencilQuads.Add(SelfZone);
+			}
+		}
+		else if (InheritedState->GetClippingMethod() == EClippingMethod::Scissor)
+		{
+			if (SelfZone.IsAxisAligned())
+			{
+				ensure(InheritedState->ScissorRect.IsSet());
+				NewClippingState.ScissorRect = InheritedState->ScissorRect->Intersect(SelfZone);
+			}
+			else
+			{
+				NewClippingState.StencilQuads.Add(InheritedState->ScissorRect.GetValue());
+				NewClippingState.StencilQuads.Add(SelfZone);
 			}
 		}
 		else
 		{
-			ensure(PreviousClippingState->StencilQuads.Num() > 0);
-			NewClippingState.StencilQuads = PreviousClippingState->StencilQuads;
-			NewClippingState.StencilQuads.Add(InClipRect);
+			ensure(InheritedState->StencilQuads.Num() > 0);
+			NewClippingState.StencilQuads = InheritedState->StencilQuads;
+			NewClippingState.StencilQuads.Add(SelfZone);
 		}
-	}
 
-	return NewClippingState;
+		return NewClippingState;
+	}
+}
+
+FSlateClippingState FSlateClippingManager::CreateClippingState(const FSlateClippingZone& InClipRect) const
+{
+	const FSlateClippingState* PreviousClippingState = GetPreviousClippingState(InClipRect.GetShouldIntersectParent());
+	return UE::Slate::CreateIntersectedClippingState(InClipRect, PreviousClippingState);
 }
 
 int32 FSlateClippingManager::PushClip(const FSlateClippingZone& InClipRect)

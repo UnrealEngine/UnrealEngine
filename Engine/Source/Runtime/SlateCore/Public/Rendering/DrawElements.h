@@ -122,8 +122,9 @@ struct FSlateCachedElementsHandle
 	 * Post-multiply every cached FSlateDrawElement's accumulated render transform by the window-space Delta
 	 * and mark the list dirty so the renderer re-batches on the next frame.
 	 * @param Delta The window delta to apply on the cached draw elements.
+	 * @param NewClipState The clip state these elements should now draw under, unset if nothing clips them.
 	 */
-	void ApplyRenderTransformDelta(const FSlateRenderTransform& Delta);
+	void ApplyRenderTransformDelta(const FSlateRenderTransform& Delta, const TOptional<FSlateClippingState>& NewClipState);
 
 	bool IsOwnedByWidget(const SWidget* Widget) const;
 
@@ -325,6 +326,13 @@ public:
 	SLATECORE_API TOptional<FSlateClippingState> GetClippingState() const;
 	SLATECORE_API void PopClip();
 	SLATECORE_API void PopClipToStackIndex(int32 Index);
+
+	/**
+	 * Brackets the current widget's OnPaint so PushClip can tell a clip pushed by the widget's own paint code
+	 * apart from the bounds clip SWidget::Paint pushes. Clips pushed inside OnPaint can't be rebuilt from
+	 * geometry, so widgets that push them opt out of the render transform fast path.
+	 */
+	SLATECORE_API void SetIsInOnPaint(bool bInOnPaint);
 
 
 	FSlateClippingManager& GetClippingManager() { return ClippingManager; }
@@ -534,6 +542,9 @@ private:
 		FSlateCachedElementsHandle CacheHandle;
 		const SWidget* Widget;
 		bool bIsVolatile;
+
+		/** True while this widget's OnPaint is running, so PushClip can tell an OnPaint clip from the bounds clip. */
+		bool bInOnPaint = false;
 	};
 
 	/** The uncached draw elements to be processed */

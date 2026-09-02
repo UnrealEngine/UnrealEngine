@@ -23,7 +23,7 @@ namespace UE::Slate
 {
 	TAutoConsoleVariable<bool> CVarSlateEnableRenderTransformFastPath(
 		TEXT("Slate.EnableRenderTransformFastPath"),
-		false,
+		true,
 		TEXT("Used to enable a fast path for render transforms"),
 		ECVF_Default);
 }
@@ -58,7 +58,7 @@ TSharedPtr<SWidget> FWidgetProxy::GetWidgetAsShared() const
 #endif
 }
 
-FWidgetProxy::FUpdateResult FWidgetProxy::Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements, TNotNull<FSlateInvalidationWidgetList*> FastPathWidgetList)
+FWidgetProxy::FUpdateResult FWidgetProxy::Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements)
 {
 	TSharedPtr<SWidget> CurrentWidget = GetWidgetAsShared();
 	check(Visibility.IsVisible());
@@ -105,7 +105,7 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Update(const FPaintArgs& PaintArgs, FS
 		
 		if (CurrentWidget->HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsRenderTransform))
 		{
-			Result = UpdateRenderTransform(PaintArgs, FastPathWidgetList);
+			Result = UpdateRenderTransform(PaintArgs);
 			CurrentWidget->RemoveUpdateFlags(EWidgetUpdateFlags::NeedsRenderTransform);
 		}
 
@@ -244,6 +244,13 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 		// Set the value directly instead of calling AddUpdateFlags as an optimization
 		WidgetPtr->UpdateFlags |= EWidgetUpdateFlags::NeedsRepaint;
 
+		// Handles the case when we've got both a paint invalidation and a render transform invalidation. Let's Repaint
+		// apply the new render transform before painting.
+		if (bRenderTransformFastPathEnabled && EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform))
+		{
+			WidgetPtr->UpdateFlags |= EWidgetUpdateFlags::NeedsRenderTransform;
+		}
+
 		bWidgetNeedsUpdate = true;
 	}
 	else if (bRenderTransformFastPathEnabled && EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform))
@@ -253,10 +260,21 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 		{
 			// The render-transform fast path recomputes this widget's new accumulated transform from its parent's
 			// geometry. The invalidation list root has no parent in the list, so it can't be fast-pathed and must
-			// take a full repaint instead.
-			WidgetPtr->UpdateFlags |= ParentIndex != FSlateInvalidationWidgetIndex::Invalid
+			// take a full repaint instead. A widget that clips inside its own OnPaint is the same story - that
+			// clip can't be rebuilt from geometry, so it repaints rather than moving its cached drawing.
+			const bool bClipsWhilePainting = WidgetPtr->GetPersistentState().bClipsInOnPaint;
+			
+			const bool bCanFastPath = ParentIndex != FSlateInvalidationWidgetIndex::Invalid
+				&& !bClipsWhilePainting;
+			WidgetPtr->UpdateFlags |= bCanFastPath
 				? EWidgetUpdateFlags::NeedsRenderTransform
 				: EWidgetUpdateFlags::NeedsRepaint;
+
+			if (bClipsWhilePainting)
+			{
+				WidgetPtr->UpdateFlags |= EWidgetUpdateFlags::NeedsRenderTransform;
+			}
+				
 		}
 		bWidgetNeedsUpdate = true;
 	}
@@ -274,12 +292,70 @@ void FWidgetProxy::MarkProxyUpdatedThisFrame(FSlateInvalidationWidgetPostHeap& P
 	}
 }
 
+namespace UE::Slate
+{
+	/**
+	 *	Works out where the widget's accumulated render transform should be, from its paint parent's current
+	 *	geometry plus its own layout and render transform. Same math paint does.
+	 *	@param Widget The widget we're using to get our transform change.
+	 *  @param MyState The currently stored state for the widget from last paint.
+	 *	@return Unset if there is no paint parent to derive from.
+	 */
+	TOptional<FSlateRenderTransform> ComputeTargetRenderTransform(SWidget* Widget, const FSlateWidgetPersistentState& MyState)
+	{
+		TSharedPtr<const SWidget> ParentWidget = MyState.PaintParent.Pin();
+		if (!ParentWidget.IsValid())
+		{
+			return TOptional<FSlateRenderTransform>();
+		}
+		const FGeometry& ParentGeometry = ParentWidget->GetPersistentState().AllottedGeometry;
+
+		const FSlateLayoutTransform LocalLayout = MyState.AllottedGeometry.GetAccumulatedLayoutTransform().Concatenate(ParentGeometry.GetAccumulatedLayoutTransform().Inverse());
+		const TOptional<FSlateRenderTransform> NewRenderTransform = Widget->GetRenderTransformWithRespectToFlowDirection();
+
+		return NewRenderTransform.IsSet()
+			? ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout, NewRenderTransform.GetValue(), UE::Slate::CastToVector2f(Widget->GetRenderTransformPivotWithRespectToFlowDirection())).GetAccumulatedRenderTransform()
+			: ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout).GetAccumulatedRenderTransform();
+	}
+
+	/**
+	 *	The delta needed to move the widget from where it is to where it should be.
+	 *	@return Unset if it is already there, or there is no paint parent.
+	 */
+	TOptional<FSlateRenderTransform> ComputeRenderTransformDelta(SWidget* Widget, const FSlateWidgetPersistentState& MyState)
+	{
+		const TOptional<FSlateRenderTransform> Target = ComputeTargetRenderTransform(Widget, MyState);
+		if (!Target.IsSet())
+		{
+			return TOptional<FSlateRenderTransform>();
+		}
+
+		const FSlateRenderTransform OldAccumulatedRenderTrans = MyState.AllottedGeometry.GetAccumulatedRenderTransform();
+		if (Target.GetValue() == OldAccumulatedRenderTrans)
+		{
+			return TOptional<FSlateRenderTransform>();
+		}
+
+		return Concatenate(Inverse(OldAccumulatedRenderTrans), Target.GetValue());
+	}
+}
+
 FWidgetProxy::FUpdateResult FWidgetProxy::Repaint(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements) const
 {
 	SWidget* WidgetPtr = GetWidget();
 	check(WidgetPtr);
 
 	const FSlateWidgetPersistentState& MyState = WidgetPtr->GetPersistentState();
+
+	if (WidgetPtr->HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsRenderTransform))
+	{
+		const TOptional<FSlateRenderTransform> WinDelta = UE::Slate::ComputeRenderTransformDelta(WidgetPtr, MyState);
+		if (WinDelta.IsSet())
+		{
+			WidgetPtr->PersistentState.AllottedGeometry.AppendAccumulatedRenderTransform(WinDelta.GetValue());
+		}
+		WidgetPtr->RemoveUpdateFlags(EWidgetUpdateFlags::NeedsRenderTransform);
+	}
 
 	const int32 StartingClipIndex = OutDrawElements.GetClippingIndex();
 
@@ -345,7 +421,7 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Repaint(const FPaintArgs& PaintArgs, F
 	return FUpdateResult{ PrevLayerId, NewLayerId };
 }
 
-FWidgetProxy::FUpdateResult FWidgetProxy::UpdateRenderTransform(const FPaintArgs& PaintArgs, TNotNull<FSlateInvalidationWidgetList*> FastPathWidgetList)
+FWidgetProxy::FUpdateResult FWidgetProxy::UpdateRenderTransform(const FPaintArgs& PaintArgs)
 {
 	FUpdateResult Result;
 
@@ -356,49 +432,13 @@ FWidgetProxy::FUpdateResult FWidgetProxy::UpdateRenderTransform(const FPaintArgs
 	Result.PreviousOutgoingLayerId = MyState.OutgoingLayerId;
 	Result.NewOutgoingLayerId = MyState.OutgoingLayerId;
 
-	// If we're the root panel we need to early out since that should already be handled before this.
-	SWidget* ParentWidgetPtr = (ParentIndex != FSlateInvalidationWidgetIndex::Invalid) ? (*FastPathWidgetList)[ParentIndex].GetWidget() : nullptr;
-	if (!ParentWidgetPtr)
+	const TOptional<FSlateRenderTransform> WinDelta = UE::Slate::ComputeRenderTransformDelta(WidgetPtr, MyState);
+	if (WinDelta.IsSet())
 	{
-		return Result;
-	}
-	const FGeometry& ParentGeometry = ParentWidgetPtr->GetPersistentState().AllottedGeometry;
-
-	// Old accumulated render transform was baked into the cached draw elements and AllottedGeometry at last paint.
-	const FSlateRenderTransform OldAccumulatedRenderTrans = MyState.AllottedGeometry.GetAccumulatedRenderTransform();
-
-	// We calculate the target accumulated render transform that will be used to apply any deltas.
-	// The target can be the new accumulated render transform or the existing one if there is no new render transform set.
-	const FSlateLayoutTransform LocalLayout = MyState.AllottedGeometry.GetAccumulatedLayoutTransform().Concatenate(ParentGeometry.GetAccumulatedLayoutTransform().Inverse());
-	const TOptional<FSlateRenderTransform> NewRenderTransform = WidgetPtr->GetRenderTransformWithRespectToFlowDirection();
-	const FSlateRenderTransform TargetAccumulatedRenderTransform = NewRenderTransform.IsSet() 
-		? ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout, NewRenderTransform.GetValue(), UE::Slate::CastToVector2f(WidgetPtr->GetRenderTransformPivotWithRespectToFlowDirection())).GetAccumulatedRenderTransform()
-		: ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout).GetAccumulatedRenderTransform();
-
-	if (TargetAccumulatedRenderTransform != OldAccumulatedRenderTrans)
-	{
-		// Window-space delta: post-multiplying target accumulated render transform onto any cached element's baked accumulated 
-		// transform. A single delta is correct for the whole subtree (incl. rotation / non-uniform scale) because every 
-		// descendant carries this widget's accumulated transform as a right factor.
-		const FSlateRenderTransform WinDelta = Concatenate(Inverse(OldAccumulatedRenderTrans), TargetAccumulatedRenderTransform);
-
 		FHittestGrid* HittestGrid = &PaintArgs.GetHittestGrid();
 
-		// Update our render transform.
-		WidgetPtr->UpdateFastPathRenderTransform(WinDelta, HittestGrid);
-
-		// Update all the descendents.
-		FastPathWidgetList->ForEachInvalidationWidget(Index, [&WinDelta, HittestGrid](FSlateInvalidationWidgetList::InvalidationWidgetType& Descendant)
-			{
-				if (!Descendant.Visibility.IsVisible())
-				{
-					return;
-				}
-				if (SWidget* DescendantWidget = Descendant.GetWidget())
-				{
-					DescendantWidget->UpdateFastPathRenderTransform(WinDelta, HittestGrid);
-				}
-			});
+		// Update our render transform and make sure clip states are updated where possible.
+		WidgetPtr->UpdateFastPathRenderTransform(WinDelta.GetValue(), HittestGrid, MyState.InitialClipState, MyState.CullingBounds);
 	}
 
 	return Result;

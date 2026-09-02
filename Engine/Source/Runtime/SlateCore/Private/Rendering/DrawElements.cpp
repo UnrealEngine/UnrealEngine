@@ -192,6 +192,10 @@ void FSlateWindowElementList::PushPaintingWidget(const SWidget& CurrentWidget, i
 			CurrentCacheHandle.ClearCachedElements();
 		}
 
+		// Recomputed below as the widget paints, so a widget that only sometimes clips inside OnPaint
+		// is tracked correctly.
+		CurrentWidget.PersistentState.bClipsInOnPaint = false;
+
 		WidgetDrawStack.Emplace(CurrentCacheHandle, CurrentWidget.IsVolatileIndirectly() || CurrentWidget.IsVolatile(), &CurrentWidget);
 	}
 }
@@ -292,6 +296,17 @@ int32 FSlateWindowElementList::PushClip(const FSlateClippingZone& InClipZone)
 {
 	const int32 NewClipIndex = ClippingManager.PushClip(InClipZone);
 
+	// A clip pushed from inside OnPaint can't be rebuilt from geometry later, so remember that this widget
+	// does it and let the render transform fast path repaint it rather than move its cached drawing.
+	if (WidgetDrawStack.Num() > 0)
+	{
+		const FWidgetDrawElementState& CurrentWidgetState = WidgetDrawStack.Top();
+		if (CurrentWidgetState.bInOnPaint && CurrentWidgetState.Widget)
+		{
+			CurrentWidgetState.Widget->PersistentState.bClipsInOnPaint = true;
+		}
+	}
+
 	return NewClipIndex;
 }
 
@@ -308,6 +323,14 @@ TOptional<FSlateClippingState> FSlateWindowElementList::GetClippingState() const
 void FSlateWindowElementList::PopClip()
 {
 	ClippingManager.PopClip();
+}
+
+void FSlateWindowElementList::SetIsInOnPaint(bool bInOnPaint)
+{
+	if (WidgetDrawStack.Num() > 0)
+	{
+		WidgetDrawStack.Top().bInOnPaint = bInOnPaint;
+	}
 }
 
 void FSlateWindowElementList::PopClipToStackIndex(int32 Index)
@@ -645,13 +668,7 @@ void FSlateCachedElementList::DestroyCachedData()
 
 void FSlateCachedElementList::ClearCachedRenderBatches()
 {
-	// Drop this list's stale render batches and empty its vertex/index data so the fast-path re-batch
-	// regenerates only current-position geometry instead of appending onto the previous frames' vertices.
-	//
-	// IMPORTANT: we deliberately do NOT touch CachedRenderingData->CachedClipStates (and do not destroy the
-	// FSlateCachedFastPathRenderingData itself). The retained DrawElements reference those clip states by
-	// pointer via their clipping handles (see FSlateElementBatcher::ResolveClippingState); freeing them would
-	// dangle those references and crash the rendering policy. Re-batching reuses the existing clip states.
+	// Drop batches and their vertex/index data so they regenerate. Cached clip states stay because we want to reuse them.
 	if (CachedRenderBatchIndices.Num())
 	{
 		ParentData->RemoveCachedRenderBatches(CachedRenderBatchIndices);
@@ -686,28 +703,56 @@ void FSlateCachedElementsHandle::RemoveFromCache()
 	check(!Ptr.IsValid());
 }
 
-void FSlateCachedElementsHandle::ApplyRenderTransformDelta(const FSlateRenderTransform& Delta)
+void FSlateCachedElementsHandle::ApplyRenderTransformDelta(const FSlateRenderTransform& Delta, const TOptional<FSlateClippingState>& NewClipState)
 {
 	if (TSharedPtr<FSlateCachedElementList> List = Ptr.Pin())
 	{
+		FSlateCachedElementData* OwningData = List->GetOwningData();
+
+		// Paint pushes a widget's bounds clip around the whole of its OnPaint, so everything this list holds
+		// was drawn under a single clip state. Point it all at the state matching the widget's new position.
+		const FSlateClippingState* OldClipStatePtr = nullptr;
+		const FSlateClippingState* NewClipStatePtr = nullptr;
+
+		if (List->CachedRenderingData && NewClipState.IsSet() && OwningData)
+		{
+			for (FSlateCachedClipState& CachedClipState : List->CachedRenderingData->CachedClipStates)
+			{
+				if (*CachedClipState.ClippingState == NewClipState.GetValue())
+				{
+					// Already the right shape, nothing to repoint.
+					continue;
+				}
+
+				OldClipStatePtr = &CachedClipState.ClippingState.Get();
+				CachedClipState = OwningData->FindOrAddCachedClipState(&NewClipState.GetValue());
+				NewClipStatePtr = &CachedClipState.ClippingState.Get();
+			}
+		}
+
 		// Update all draw elements by applying the new render transform delta.
-		VisitTupleElements([&Delta](auto& Container)
+		VisitTupleElements([&Delta, OldClipStatePtr, NewClipStatePtr](auto& Container)
 		{
 			for (auto& Element : Container)
 			{
 				// Post-multiply: the window-space delta is applied after the element's existing accumulated transform.
 				Element.SetRenderTransform(Concatenate(Element.GetRenderTransform(), Delta));
+
+				if (NewClipStatePtr && Element.GetClippingHandle().GetCachedClipState() == OldClipStatePtr)
+				{
+					Element.SetCachedClippingState(NewClipStatePtr);
+				}
 			}
 		}, List->DrawElements);
 
-		// Discard the previous frame's batches so the re-batch below regenerates only the current (moved)
-		// positions. Without this the new vertices append onto the stale ones each frame, accumulating into
-		// a motion trail under retained rendering (global invalidation / invalidation panels).
+		// Discard previously cached rendering data otherwise the existing ones will stay
+		// and cause trailing effects. This does not clear CachedRenderData used above because
+		// we preserve clip states.
 		List->ClearCachedRenderBatches();
-		
+
 		// Make sure to add the entire list draw elements since we've updated the render transform on them.
 		// Otherwise the new render transform won't take affect.
-		if (FSlateCachedElementData* OwningData = List->GetOwningData())
+		if (OwningData)
 		{
 			OwningData->AddListWithNewData(List.Get());
 		}

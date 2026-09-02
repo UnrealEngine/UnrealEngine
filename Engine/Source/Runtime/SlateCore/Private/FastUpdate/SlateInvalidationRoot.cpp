@@ -679,7 +679,7 @@ bool FSlateInvalidationRoot::PaintFastPath_UpdateNextWidget(const FSlateInvalida
 	// Check visibility, it was tested before adding it to the list but another widget may have change while updating.
 	if (InvalidationWidget.Visibility.IsVisible() && InvalidationWidget.GetWidget())
 	{
-		const FWidgetProxy::FUpdateResult UpdateResult = InvalidationWidget.Update(*Context.PaintArgs, *Context.WindowElementList, FastWidgetPathList.Get());
+		const FWidgetProxy::FUpdateResult UpdateResult = InvalidationWidget.Update(*Context.PaintArgs, *Context.WindowElementList);
 
 		// NB WidgetPtr can now be invalid. The widget can now be collapsed.
 

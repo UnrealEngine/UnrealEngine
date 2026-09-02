@@ -128,20 +128,13 @@ public:
 		bool bPainted = false;
 	};
 
-	UE_DEPRECATED(6.0, "Use Update with the FastPathWidgetList")
-	FUpdateResult Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements)
-	{
-		return FUpdateResult();
-	}
-
 	/**
 	 * Similar to SWidget::Paint but use the saved PersistentState. Only paint/tick if needed.
 	 * @param PaintArgs Contextual paint data needed if a repaint occurs.
 	 * @param OutDrawElements The draw elements generated based on painting.
-	 * @param FastPathWidgetList The widget list used for any fast path updates.
 	 * @return the new and previous LayerId if the widget was painted.
 	 */
-	FUpdateResult Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements, TNotNull<FSlateInvalidationWidgetList*> FastPathWidgetList);
+	FUpdateResult Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements);
 
 	void ProcessLayoutInvalidation(FSlateInvalidationWidgetPostHeap& UpdateList, FSlateInvalidationWidgetList& FastPathWidgetList, FSlateInvalidationRoot& Root);
 	bool ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& UpdateList, FSlateInvalidationWidgetList& FastPathWidgetList, FSlateInvalidationRoot& Root);
@@ -180,9 +173,8 @@ private:
 	/**
 	 * Updates the render transform for current widget and it's descendents.
 	 * @param PaintArgs Used for grabbing the hittest grid.
-	 * @param FastPathWidgetList Used to process the descendants of this widget.
 	 */
-	FUpdateResult UpdateRenderTransform(const FPaintArgs& PaintArgs, TNotNull<FSlateInvalidationWidgetList*> FastPathWidgetList);
+	FUpdateResult UpdateRenderTransform(const FPaintArgs& PaintArgs);
 
 private:
 #if UE_SLATE_WITH_WIDGETPROXY_WEAKPTR
@@ -268,6 +260,7 @@ struct FSlateWidgetPersistentState
 		, bParentEnabled(true)
 		, bInheritedHittestability(false)
 		, bDeferredPainting(false)
+		, bClipsInOnPaint(false)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, bIsInGameLayer(false)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -290,6 +283,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	uint8 bParentEnabled : 1;
 	uint8 bInheritedHittestability : 1;
 	uint8 bDeferredPainting : 1;
+
+	/**
+	 * Set during paint when the widget pushed a clip from inside its own OnPaint. Those clips can't be
+	 * rebuilt from geometry afterwards, so the render transform fast path repaints the widget instead of
+	 * moving its cached drawing. Recomputed every paint, so a conditional push is tracked correctly.
+	 */
+	uint8 bClipsInOnPaint : 1;
 
 	UE_DEPRECATED(5.8, "Use methods instead of direct field access")
 	uint8 bIsInGameLayer : 1;
