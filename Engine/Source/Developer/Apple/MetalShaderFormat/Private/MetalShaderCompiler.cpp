@@ -5,6 +5,7 @@
 #include "Containers/AnsiString.h"
 #include "Containers/ArrayView.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/ThreadSafeCounter.h"
 #include "MetalShaderFormat.h"
 #include "MetalShaderResources.h"
 #include "Misc/ConfigCacheIni.h"
@@ -70,6 +71,9 @@ bool ShouldStripIndividualMetalLib(const FShaderCompilerInput& InputCompilerEnvi
 
 constexpr uint16 GMetalMaxUniformBufferSlots = 32;
 constexpr int32 GMetalDefaultShadingLanguageVersion = 0;
+
+// Separates the scratch files of jobs that cross compile to identical Metal source. See HashedName below.
+static FThreadSafeCounter GMetalTempFileCounter;
 
 /*------------------------------------------------------------------------------
 	Shader compiling.
@@ -740,8 +744,11 @@ void BuildMetalShaderOutput(
 		FMetalShaderBytecode Bytecode;
 		FMetalShaderBytecode ExtendedBytecode;
 		
-		FString HashedName = FString::Printf(TEXT("%u_%u"), Params.SourceCRCLen, Params.SourceCRC);
-		
+		// Every scratch file this job writes is named after HashedName, so HashedName has to be unique per job
+		FString InputHashString;
+		BytesToHex(ShaderInput.Hash.GetBytes(), 8, InputHashString);
+		const FString HashedName = FString::Printf(TEXT("%u_%u_%s_%d"), Params.SourceCRCLen, Params.SourceCRC, *InputHashString, GMetalTempFileCounter.Increment());
+
 		if(!bMetalCompilerAvailable)
 		{
 			// No Metal Compiler - just put the source code directly into /tmp and report error - we are now using text shaders when this was not the requested configuration
@@ -765,7 +772,7 @@ void BuildMetalShaderOutput(
 		}
 		else if (bBindlessEnabled)
         {
-            // The base name (which is <temp>/CRCHash_Length)
+            // The base name (which is <temp>/HashedName)
             FString BaseFileName = FPaths::Combine(TempDir, HashedName);
             FString MetalFileName = BaseFileName + FMetalCompilerToolchain::MetalExtention;
 
@@ -783,11 +790,10 @@ void BuildMetalShaderOutput(
         }
 		else
 		{
-			// Compiler available - more intermediate files will be created. 
-			// TODO How to handle multiple streams on the same machine? Needs more uniqueness in the temp dir
+			// Compiler available - more intermediate files will be created.
 			const FString& CompilerVersionString = FMetalCompilerToolchain::Get()->GetCompilerVersionString(ShaderPlatform);
 			
-			// The base name (which is <temp>/CRCHash_Length)
+			// The base name (which is <temp>/HashedName)
 			FString BaseFileName = FPaths::Combine(TempDir, HashedName);
 			// The actual metal shadertext, a .metal file
 			FString MetalFileName = BaseFileName + FMetalCompilerToolchain::MetalExtention;
@@ -799,8 +805,8 @@ void BuildMetalShaderOutput(
 			// 'MetalCode' contains the cross compiled MetalSL version of the shader.
 			// Save it out.
 			{
-				// This is the previous behavior, which attempts an atomic move in case there is a race here.
-				// TODO can we ever actually race on this? TempDir should be process specific now.
+				// Written to a scratch name and moved into place. HashedName is unique per job now, so
+				// the destination cannot already exist and the move cannot lose a race.
 				FString SaveFile = FPaths::CreateTempFilename(*TempDir, TEXT("ShaderTemp"), TEXT(""));
 				bool bSuccess = FFileHelper::SaveStringToFile(MetalCode, *SaveFile);
 				if (!bSuccess)
@@ -845,10 +851,9 @@ void BuildMetalShaderOutput(
 			Job.ReturnCode = 0;
 			
 			// Module cache path to ensure that we don't have clashes across multiple instances.
-			FString InputHashString;
-			BytesToHex(ShaderInput.Hash.GetBytes(), 8, InputHashString);
-			const FString& ModulesCachePath = TempDir / TEXT("ModuleCache") / InputHashString;
-			Job.ModuleCacheDirectory = ModulesCachePath;
+			// Keyed on HashedName rather than the input hash alone: the directory is deleted once 
+			// the compile is done, so two jobs sharing it would delete it out from under each other.
+			Job.ModuleCacheDirectory = TempDir / TEXT("ModuleCache") / HashedName;
 			
 			bSucceeded = FMetalCompilerToolchain::Get()->CompileMetalShader(Job, Bytecode);
 			if (!bSucceeded)
