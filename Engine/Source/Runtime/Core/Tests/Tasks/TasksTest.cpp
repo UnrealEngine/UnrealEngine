@@ -1752,6 +1752,61 @@ namespace UE { namespace TasksTests
 		UE_BENCHMARK(5, TaskConcurrencyLimiter_WaitingRetractionStressTest<10'000>);
 	}
 
+	// Regression test for a use-after-free race between ProcessQueue's publish->TryLaunch
+	// window and Wait()'s retraction. Once a task was published to ScheduledTasks, a concurrent Wait()
+	// could retract it, execute it inline and drop its last reference before the publisher's TryLaunch
+	// runs; TryLaunch would then write ScheduledFlag into freed memory.
+	template<uint32 RepeatCount>
+	void TaskConcurrencyLimiter_LaunchRetractionRaceStressTest()
+	{
+		constexpr uint32 MaxConcurrency = 4;      // few slots => maximum contention on each retractable slot
+		constexpr uint32 NumItems       = 100'000;
+		constexpr uint32 NumPushers     = 8;
+		constexpr uint32 NumWaiters     = 48;     // heavy oversubscription of concurrent retracting waiters
+		static_assert(NumItems % NumPushers == 0);
+
+		for (uint32 RepeatIndex = 0; RepeatIndex < RepeatCount; ++RepeatIndex)
+		{
+			std::atomic<uint32> NumProcessed = 0;
+			FTaskConcurrencyLimiter TaskConcurrencyLimiter(MaxConcurrency);
+
+			TArray<FTask> PushingTasks;
+			PushingTasks.Reserve(NumPushers);
+			for (uint32 PushIndex = 0; PushIndex < NumPushers; ++PushIndex)
+			{
+				PushingTasks.Add(Launch(UE_SOURCE_LOCATION,
+					[&TaskConcurrencyLimiter, &NumProcessed]
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(PushTasks);
+						for (uint32 i = 0; i < NumItems / NumPushers; ++i)
+						{
+							TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
+								[&NumProcessed](uint32) { NumProcessed.fetch_add(1, std::memory_order_relaxed); });
+						}
+					}));
+			}
+
+			// Many concurrent Wait()s race the executing tasks for ownership of the ScheduledTasks slots.
+			TArray<FTask> WaitingTasks;
+			WaitingTasks.Reserve(NumWaiters);
+			for (uint32 WaitIndex = 0; WaitIndex < NumWaiters; ++WaitIndex)
+			{
+				WaitingTasks.Add(Launch(UE_SOURCE_LOCATION,
+					[&TaskConcurrencyLimiter] { TaskConcurrencyLimiter.Wait(); }));
+			}
+
+			Wait(PushingTasks);
+			TaskConcurrencyLimiter.Wait();
+			Wait(WaitingTasks);
+			check(NumProcessed.load(std::memory_order_acquire) == NumItems);
+		}
+	}
+
+	TEST_CASE_NAMED(FTasksConcurrencyLimiterLaunchRetractionRaceTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::LaunchRetractionRace", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		UE_BENCHMARK(5, TaskConcurrencyLimiter_LaunchRetractionRaceStressTest<20>);
+	}
+
 	void BenchmarkBlockUnblockWorkers(uint32 NumWorkers)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BenchmarkBlockUnblockWorkers);

@@ -117,8 +117,16 @@ void FPimpl::ProcessQueue(uint32 ConcurrencySlot, bool bSkipFirstWakeUp)
 			// be retracted, including before it has been scheduled here. As a result, TryLaunch may fail but that 
 			// will only occur when TryExecute on the retracting thread has succeeded ensuring our task has been run.
 			LimiterTask->AddRef();
+
+			// Additional reference held across TryLaunch: once published, a Wait() thread can
+			// retract, execute and free the task before TryLaunch runs, which would then write ScheduledFlag
+			// into freed memory.
+			LimiterTask->AddRef();
 			ScheduledTasks[ConcurrencySlot].Task.store(LimiterTask, std::memory_order_release); // Signal this task has now been scheduled
+			// Publish must stay BEFORE TryLaunch: if the task ran to completion before the publish, the store
+			// would resurrect a stale/completed entry in the slot, hiding its successor from retraction.
 			LowLevelTasks::TryLaunch(Task, bWakeUpWorker ? LowLevelTasks::EQueuePreference::GlobalQueuePreference : LowLevelTasks::EQueuePreference::LocalQueuePreference, bWakeUpWorker);
+			LimiterTask->Release(); // drop the reference held across TryLaunch; the task must not be accessed after this
 		}
 		else
 		{
