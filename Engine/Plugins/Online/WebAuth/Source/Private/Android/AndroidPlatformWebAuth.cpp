@@ -12,7 +12,6 @@ static TAtomic<FAndroidWebAuth*> AndroidWebAuthPtr(nullptr);
 
 
 // Returns true if the request is made
-// NOTE: We are not using SchemeStr on Android, it's hardcoded in <ProjectName>_UPL.xml
 bool FAndroidWebAuth::AuthSessionWithURL(const FString &UrlStr, const FString &SchemeStr, const FWebAuthSessionCompleteDelegate& Delegate)
 {
 	bool bSessionInProgress = false;
@@ -21,13 +20,14 @@ bool FAndroidWebAuth::AuthSessionWithURL(const FString &UrlStr, const FString &S
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
 		auto JUrlStr = FJavaHelper::ToJavaString(Env, UrlStr);
-		static jmethodID AndroidThunkJava_StartAuthSession = FJavaWrapper::FindMethod(Env, FJavaWrapper::GameActivityClassID, "AndroidThunkJava_StartAuthSession", "(Ljava/lang/String;)V", false);
+		auto JSchemeStr = FJavaHelper::ToJavaString(Env, SchemeStr);
+		static jmethodID AndroidThunkJava_StartAuthSession = FJavaWrapper::FindMethod(Env, FJavaWrapper::GameActivityClassID, "AndroidThunkJava_StartAuthSession", "(Ljava/lang/String;Ljava/lang/String;)V", false);
 		check(AndroidThunkJava_StartAuthSession != NULL);
 
 		AuthSessionCompleteDelegate = Delegate;
 		bSessionInProgress = true;
 
-		FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, AndroidThunkJava_StartAuthSession, *JUrlStr);
+		FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, AndroidThunkJava_StartAuthSession, *JUrlStr, *JSchemeStr);
 	}
 #endif
 
