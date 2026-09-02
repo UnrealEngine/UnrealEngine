@@ -5,8 +5,6 @@
 #include "UObject/ObjectVersion.h"
 #include "Serialization/StructuredArchive.h"
 
-// Serialization helper for core variant types only. DO NOT USE!
-#define UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(AR_OR_SLOT, ALIAS, TYPE, ALT_TYPE) LWCSerializerPrivate::SerializeFromMismatchedTag<F##ALT_TYPE>(*this, StructTag, AR_OR_SLOT, NAME_##ALIAS, NAME_##TYPE, NAME_##ALT_TYPE)
 namespace LWCSerializerPrivate
 {
 
