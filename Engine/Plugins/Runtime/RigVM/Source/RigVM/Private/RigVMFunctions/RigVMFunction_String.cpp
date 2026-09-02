@@ -325,7 +325,7 @@ void FRigDispatch_ToString::Execute(FRigVMExtendedExecuteContext& InContext, FRi
 	const uint8* Value = Handles[0].GetInputData();
 	FString& Result = *(FString*)Handles[1].GetOutputData();
 	Result.Reset();
-	ValueProperty->ExportText_Direct(Result, Value, Value, nullptr, PPF_None, nullptr);
+	ValueProperty->ExportText_Direct(Result, Value, Value, nullptr, PPF_ExternalEditor, nullptr);
 }
 
 const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_FromString::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
