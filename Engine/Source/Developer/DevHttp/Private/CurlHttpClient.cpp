@@ -179,7 +179,7 @@ private:
 	void Destroy() final { delete this; }
 
 	void ThreadLoop();
-	void CompleteRequest(CURL* Curl, CURLcode* OptionalReturnCode);
+	void CompleteRequest(CURL* Curl, CURLcode ReturnCode);
 
 	static void CurlLock(CURL* Curl, curl_lock_data Data, curl_lock_access Access, void* Param);
 	static void CurlUnlock(CURL* Curl, curl_lock_data Data, void* Param);
@@ -259,11 +259,15 @@ public:
 
 	void OnComplete(CURLcode Code);
 
+	inline bool IsIdle() const { return !Response.load(std::memory_order_relaxed); }
+
+	inline EHttpMethod GetMethod() const { return Method; }
+	inline FAnsiStringView GetUri() const { return Uri; }
+
 private:
 	void Destroy() final { Client.DeleteRequest(this); }
 
 	void SetDefaultOptions();
-	void CheckIdle(const TCHAR* FunctionName);
 
 	FCurlHttpResponse* CreateResponse(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse);
 
@@ -506,6 +510,10 @@ bool FCurlHttpConnectionPool::BeginAsyncRequest(FCurlHttpResponse* Response)
 
 void FCurlHttpConnectionPool::CancelAsyncRequest(FCurlHttpResponse* Response)
 {
+	if (bThreadStopping.load(std::memory_order_relaxed))
+	{
+		return;
+	}
 	if (ThreadCommands.ProduceItem(FThreadCommand{Response, EThreadCommandType::Cancel}) == EConsumeAllMpmcQueueResult::WasEmpty)
 	{
 		AssertMultiCodeOk(curl_multi_wakeup(CurlMulti));
@@ -526,7 +534,7 @@ void FCurlHttpConnectionPool::ThreadLoop()
 					AssertMultiCodeOk(curl_multi_add_handle(CurlMulti, Curl));
 					break;
 				case EThreadCommandType::Cancel:
-					CompleteRequest(Curl, nullptr);
+					CompleteRequest(Curl, CURLE_OK);
 					break;
 				}
 			}
@@ -539,7 +547,7 @@ void FCurlHttpConnectionPool::ThreadLoop()
 		{
 			if (Message->msg == CURLMSG_DONE)
 			{
-				CompleteRequest(Message->easy_handle, &Message->data.result);
+				CompleteRequest(Message->easy_handle, Message->data.result);
 			}
 		}
 
@@ -548,12 +556,12 @@ void FCurlHttpConnectionPool::ThreadLoop()
 	}
 }
 
-void FCurlHttpConnectionPool::CompleteRequest(CURL* Curl, CURLcode* OptionalReturnCode)
+void FCurlHttpConnectionPool::CompleteRequest(CURL* Curl, CURLcode ReturnCode)
 {
 	AssertMultiCodeOk(curl_multi_remove_handle(CurlMulti, Curl));
 	void* Request = nullptr;
 	curl_easy_getinfo(Curl, CURLINFO_PRIVATE, &Request);
-	((FCurlHttpRequest*)Request)->OnComplete(OptionalReturnCode ? *OptionalReturnCode : CURLE_OK);
+	((FCurlHttpRequest*)Request)->OnComplete(ReturnCode);
 }
 
 void FCurlHttpConnectionPool::CurlLock(CURL* Curl, curl_lock_data Data, curl_lock_access Access, void* Param)
@@ -643,6 +651,9 @@ THttpUniquePtr<IHttpRequest> FCurlHttpClient::TryCreateRequest(const FHttpReques
 
 void FCurlHttpClient::DeleteRequest(FCurlHttpRequest* Request)
 {
+	UE_CLOGFMT(!Request->IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Request->GetMethod()), Request->GetUri(), "IHttpRequest::Destroy");
+
 	if (CurlHttp::Private::TryIncrement(RequestPoolCount, Params.MinRequests))
 	{
 		Request->Reset();
@@ -735,19 +746,16 @@ FCurlHttpRequest::FCurlHttpRequest(FCurlHttpClient& InClient)
 
 FCurlHttpRequest::~FCurlHttpRequest()
 {
-	//CheckIdle(TEXT("~FCurlHttpRequest"));
-	if (Response.load(std::memory_order_relaxed))
-	{
-		UE_LOGFMT(LogHttp, Warning, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
-			LexToString(Method), Uri, TEXT("~FCurlHttpRequest"));
-		FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
-	}
+	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Method), Uri, "~FCurlHttpRequest");
+
 	curl_easy_cleanup(Curl);
 }
 
 void FCurlHttpRequest::Reset()
 {
-	CheckIdle(TEXT("Reset"));
+	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Method), Uri, "Reset");
 	curl_easy_reset(Curl);
 	Headers.Reset();
 	Uri.Reset();
@@ -773,23 +781,18 @@ void FCurlHttpRequest::SetDefaultOptions()
 #endif
 }
 
-void FCurlHttpRequest::CheckIdle(const TCHAR* FunctionName)
-{
-	checkf(!Response.load(std::memory_order_relaxed),
-		TEXT("%.*hs %hs: %s requires the request to be idle."),
-		LexToString(Method).Len(), LexToString(Method).GetData(), *Uri, FunctionName);
-}
-
 void FCurlHttpRequest::SetUri(const FAnsiStringView InUri)
 {
-	CheckIdle(TEXT("SetUri"));
+	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Method), Uri, "SetUri");
 	Uri = InUri;
 	curl_easy_setopt(Curl, CURLOPT_URL, *Uri);
 }
 
 void FCurlHttpRequest::SetUnixSocketPath(const FAnsiStringView InSocketPath)
 {
-	CheckIdle(TEXT("SetUnixSocketPath"));
+	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Method), Uri, "SetUnixSocketPath");
 	UnixSocketPath.Empty();
 	UnixSocketPath.Append(InSocketPath);
 
@@ -805,7 +808,8 @@ void FCurlHttpRequest::SetUnixSocketPath(const FAnsiStringView InSocketPath)
 
 void FCurlHttpRequest::SetMethod(const EHttpMethod InMethod)
 {
-	CheckIdle(TEXT("SetMethod"));
+	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Method), Uri, "SetMethod");
 	Method = InMethod;
 	switch (Method)
 	{
@@ -832,19 +836,22 @@ void FCurlHttpRequest::SetMethod(const EHttpMethod InMethod)
 
 void FCurlHttpRequest::SetBody(const FCompositeBuffer& InBody)
 {
-	CheckIdle(TEXT("SetBody"));
+	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Method), Uri, "SetBody");
 	Body = InBody;
 }
 
 void FCurlHttpRequest::AddHeader(const FAnsiStringView Name, const FAnsiStringView Value)
 {
-	CheckIdle(TEXT("AddHeader"));
+	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Method), Uri, "AddHeader");
 	Headers.AddHeader(*WriteToAnsiString<256>(Name, ANSITEXTVIEW(": "), Value));
 }
 
 void FCurlHttpRequest::Send(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
 {
-	CheckIdle(TEXT("Send"));
+	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Method), Uri, "Send");
 	if (CreateResponse(Receiver, OutResponse))
 	{
 		OnComplete(curl_easy_perform(Curl));
@@ -853,7 +860,8 @@ void FCurlHttpRequest::Send(IHttpReceiver* Receiver, THttpUniquePtr<IHttpRespons
 
 void FCurlHttpRequest::SendAsync(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
 {
-	CheckIdle(TEXT("SendAsync"));
+	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+		LexToString(Method), Uri, "SendAsync");
 	if (FCurlHttpResponse* LocalResponse = CreateResponse(Receiver, OutResponse))
 	{
 		if (!Client.BeginAsyncRequest(LocalResponse))
