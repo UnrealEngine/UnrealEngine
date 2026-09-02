@@ -6,6 +6,7 @@
 #include "MovieSceneFolder.h"
 #include "MovieSceneSection.h"
 #include "Sections/MovieSceneCVarSection.h"
+#include "Templates/UnrealTemplate.h"
 #include "Tracks/MovieSceneCVarTrack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneCVarTrackRecorder)
@@ -64,6 +65,12 @@ void UMovieSceneCVarTrackRecorder::ResumeRecording()
 	bIsPaused = false;
 }
 
+void UMovieSceneCVarTrackRecorder::SetValueGetter(FCVarValueGetter InValueGetter)
+{
+	// An unbound getter is a valid argument and clears any current getter, returning to reading the CVar directly.
+	ValueGetter = MoveTemp(InValueGetter);
+}
+
 void UMovieSceneCVarTrackRecorder::CreateTrackImpl()
 {
 	// The CVar to Record must be set before CreateTrack is called.
@@ -101,7 +108,7 @@ void UMovieSceneCVarTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& C
 
 	if (!bIsPaused)
 	{
-		const FString CVarValueThisSample = CVarPtr->GetString();
+		const FString CVarValueThisSample = ValueGetter.IsSet() ? ValueGetter() : CVarPtr->GetString();
 		const FFrameNumber Frame = CurrentTime.ConvertTo(MovieScene->GetTickResolution()).FloorToFrame();
 
 		if (ActiveCVarSection.IsValid() && (bWasPaused || CVarValueThisSample != CVarStrValue))
@@ -235,6 +242,7 @@ void UMovieSceneCVarTrackRecorder::ReleaseCVar()
 	}
 
 	CVarPtr = nullptr;
+	ValueGetter.Reset();
 }
 
 void UMovieSceneCVarTrackRecorder::HandleCVarUnregistered(IConsoleVariable* InUnregisteredCVar)
@@ -244,5 +252,6 @@ void UMovieSceneCVarTrackRecorder::HandleCVarUnregistered(IConsoleVariable* InUn
 	if (InUnregisteredCVar == CVarPtr)
 	{
 		CVarPtr = nullptr;
+		ValueGetter.Reset();
 	}
 }

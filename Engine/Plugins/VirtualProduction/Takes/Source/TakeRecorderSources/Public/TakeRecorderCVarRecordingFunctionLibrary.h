@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/Set.h"
+#include "Containers/UnrealString.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
 #include "TakeRecorderCVarRecordingFunctionLibrary.generated.h"
@@ -42,6 +44,20 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder|CVars")
 	static UE_API bool StartRecordingCVar(UTakeRecorderSources* InSources, FName InCVar, bool bStartIfRecording = true);
+
+	/**
+	 * Start recording the given InCVar in InSources. If bStartIfRecording is true, then the CVar recording source
+	 * will start recording if it is not already and InSources is recording.
+	 *
+	 * This variant accepts a function that returns a string value that will be used to get the value of the CVar.
+	 * This is purposefully not exposed to Blueprints to keep this functionality in C++ only.
+	 *
+	 * InSources must be sources that are actively recording, not the pending take's sources. Recording runs against a duplicate of
+	 * the sources taken when the destination asset was created, and the getter is not reflected state, so it does not survive that duplication.
+	 *
+	 * Returns true if the value getter was assigned to the CVar being recorded.
+	 */
+	static UE_API bool StartRecordingCVarWithGetter(UTakeRecorderSources* InSources, FName InCVar, TFunction<FString()> InValueFunc, bool bStartIfRecording = true);
 
 	/** Stop recording the given InCVar in InSources. Returns true if the CVar was removed from the recording list, or false if it was not being recorded. */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder|CVars")

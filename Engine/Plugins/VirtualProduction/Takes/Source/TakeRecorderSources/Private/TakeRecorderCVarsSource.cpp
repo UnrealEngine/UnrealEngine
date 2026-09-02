@@ -12,7 +12,7 @@
 #include "MovieScene.h"
 #include "MovieSceneFolder.h"
 #include "TakeRecorderSources.h"
-#include "TrackRecorders/MovieSceneCVarTrackRecorder.h"
+#include "Templates/UnrealTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderCVarsSource)
 
@@ -38,9 +38,45 @@ bool UTakeRecorderCVarsSource::AddCVar(FName InCVar)
 	return !bAlreadyInSet;
 }
 
+bool UTakeRecorderCVarsSource::AddCVar(FName InCVar, UMovieSceneCVarTrackRecorder::FCVarValueGetter InValueFunc)
+{
+	AddCVar(InCVar);
+	// We purposefully explicitly check the CVar set directly to capture existing entries that were not added by the above AddCVar call.
+	if (!CVars.CVars.Contains(InCVar))
+	{
+		return false;
+	}
+
+	CVarValueGetters.Add(InCVar, MoveTemp(InValueFunc));
+
+	// A track recorder may already exist for this CVar (it was in the set when recording started, or it is paused awaiting a
+	// resume), in which case CreateTrackRecorderForCVar will not run again and the getter has to be pushed onto it here.
+	if (UMovieSceneCVarTrackRecorder* TrackRecorder = FindTrackRecorderForCVar(InCVar))
+	{
+		TrackRecorder->SetValueGetter(CVarValueGetters[InCVar]);
+	}
+
+	return true;
+}
+
 bool UTakeRecorderCVarsSource::RemoveCVar(FName InCVar)
 {
-	return CVars.CVars.Remove(InCVar) > 0;
+	if (CVars.CVars.Remove(InCVar) == 0)
+	{
+		return false;
+	}
+
+	// Clear the getter from any live recorder as well as from the map. The recorder is only paused rather than destroyed, so a
+	// later re-add that supplies no getter would otherwise resume it with this stale getter still installed.
+	if (CVarValueGetters.Remove(InCVar) > 0)
+	{
+		if (UMovieSceneCVarTrackRecorder* TrackRecorder = FindTrackRecorderForCVar(InCVar))
+		{
+			TrackRecorder->SetValueGetter(nullptr);
+		}
+	}
+
+	return true;
 }
 
 TArray<UTakeRecorderSource*> UTakeRecorderCVarsSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
@@ -210,6 +246,16 @@ void UTakeRecorderCVarsSource::AddContentsToFolder(UMovieSceneFolder* InFolder)
 	LastUsedFolder = InFolder;
 }
 
+UMovieSceneCVarTrackRecorder* UTakeRecorderCVarsSource::FindTrackRecorderForCVar(FName InCVar) const
+{
+	const TObjectPtr<UMovieSceneCVarTrackRecorder>* Found = TrackRecorders.FindByPredicate(
+		[InCVar](const TObjectPtr<UMovieSceneCVarTrackRecorder>& TrackRecorder)
+		{
+			return ::IsValid(TrackRecorder) && TrackRecorder->GetCVarName() == InCVar;
+		});
+	return Found != nullptr ? Found->Get() : nullptr;
+}
+
 void UTakeRecorderCVarsSource::ProcessAddedDuringRecording(const TSet<FName>& InAdded, UMovieScene& InMovieScene, const FTimecode& InTimecode, const FFrameNumber& InFrame)
 {
 	TSet<FName> RecordersResumedFor;
@@ -268,6 +314,11 @@ UMovieSceneCVarTrackRecorder* UTakeRecorderCVarsSource::CreateTrackRecorderForCV
 	UMovieSceneCVarTrackRecorder* NewTrackRecorder = NewObject<UMovieSceneCVarTrackRecorder>(this);
 	if (NewTrackRecorder->SetCVar(InCVar))
 	{
+		if (UMovieSceneCVarTrackRecorder::FCVarValueGetter* ValueGetterPtr = CVarValueGetters.Find(InCVar))
+		{
+			NewTrackRecorder->SetValueGetter(*ValueGetterPtr);
+		}
+
 		NewTrackRecorder->CreateTrack(nullptr, nullptr, &InTargetMovieScene, nullptr, FGuid());
 		TrackRecorders.Add(NewTrackRecorder);
 		return NewTrackRecorder;

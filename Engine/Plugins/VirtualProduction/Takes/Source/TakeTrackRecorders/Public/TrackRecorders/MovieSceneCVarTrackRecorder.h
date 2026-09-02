@@ -8,6 +8,7 @@
 #include "Misc/QualifiedFrameTime.h"
 #include "Misc/Timecode.h"
 #include "MovieSceneTrackRecorder.h"
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -31,7 +32,10 @@ class UMovieSceneCVarTrackRecorder : public UMovieSceneTrackRecorder
 	GENERATED_BODY()
 
 public:
-	/** Set and cache the CVar to track and record. */
+	/** Alias for function type of CVar value getter. Returns a string and takes no arguments. */
+	using FCVarValueGetter = TFunction<FString()>;
+
+	/** Set and cache the CVar to track and record. Clears any active value getters. */
 	UE_API bool SetCVar(FName InCVar);
 
 	/** Add the track for this Track Recorder to the given folder. */
@@ -45,6 +49,13 @@ public:
 
 	/** If paused, will allow CVar value samples to be collected again next tick. */
 	UE_API void ResumeRecording();
+
+	/**
+	 * Set a custom getter to retrieve the value to record for the CVar instead of reading directly from the CVar.
+	 * Must be called after SetCVar as SetCVar will clear any currently set getters.
+	 * Passing nullptr as InValueGetter will clear the getter function pointer, falling back to reading from the CVar directly.
+	 */
+	UE_API void SetValueGetter(FCVarValueGetter InValueGetter);
 
 protected:
 	//~ Begin UMovieSceneTrackRecorder
@@ -102,6 +113,13 @@ private:
 
 	/** If the recorder was paused last time RecordSampleImpl ran. */
 	bool bWasPaused = false;
+
+	/**
+	 * Optional getter function to get the value to record for the CVar. Unbound when the CVar is read directly.
+	 * Not a UPROPERTY as TFunction is not reflectable. This is transient recording state, set up fresh for each recording,
+	 * and is not expected to persist or survive duplication.
+	 */
+	FCVarValueGetter ValueGetter;
 };
 
 #undef UE_API

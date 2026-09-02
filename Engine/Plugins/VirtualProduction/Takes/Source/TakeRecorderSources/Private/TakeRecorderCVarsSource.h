@@ -3,10 +3,12 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "TakeRecorderSource.h"
 #include "TakesCVarSet.h"
+#include "TrackRecorders/MovieSceneCVarTrackRecorder.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -14,7 +16,6 @@
 
 class ULevelSequence;
 class UMovieScene;
-class UMovieSceneCVarTrackRecorder;
 class UMovieSceneFolder;
 class UTakeRecorderSources;
 
@@ -39,8 +40,23 @@ public:
 	bool AddCVar(FName InCVar);
 
 	/**
+	 * Add a new CVar to record. Returns true if the CVar resolves to a registered console variable.
+	 *
+	 * Accepts a function to use to get the value of the CVar to record, instead of directly reading the CVar itself. This can be used to override the value of the recorded CVar.
+	 *
+	 * Unlike the CVar itself, the getter is not carried onto the duplicate that records (see the note on AddCVar) because it is not reflected state - see CVarValueGetters.
+	 * Registering a getter on the pending take would still record the CVar, but by reading it directly, silently losing the override. Getters must be registered against the
+	 * source that is recording.
+	 *
+	 * Supplying a getter for a CVar that already has one replaces it, and pushes the new getter onto any live track recorder for that CVar.
+	 */
+	bool AddCVar(FName InCVar, UMovieSceneCVarTrackRecorder::FCVarValueGetter InValueFunc);
+
+	/**
 	 * Remove the given CVar from the list being recorded.
-	 * Note, if this is called during a recording, the cvar removal affects only that recording as the recorder operates on a duplicate of this source. These changes do not persist outside of the recording.
+	 * Note, if this is called during a recording, the CVar removal affects only that recording as the recorder operates on a duplicate of this source. These changes do not persist outside of the recording.
+	 *
+	 * Also clears any custom value getter registered for the CVar, including on a live track recorder, so a later re-add that supplies no getter does not resume with a stale one.
 	 */
 	bool RemoveCVar(FName InCVar);
 
@@ -67,6 +83,9 @@ protected:
 	FTakesCVarSet CVars;
 
 private:
+	/** Returns the existing track recorder for the given CVar, or nullptr if no recorder has been created for it. */
+	UMovieSceneCVarTrackRecorder* FindTrackRecorderForCVar(FName InCVar) const;
+
 	/** Process the provided set as CVars that have been added during a recording. This will either resume existing Track Recorders for the CVars or create new Track Recorders for them. */
 	void ProcessAddedDuringRecording(const TSet<FName>& InAdded, UMovieScene& InMovieScene, const FTimecode& InTimecode, const FFrameNumber& InFrame);
 
@@ -97,6 +116,16 @@ private:
 	 */
 	UPROPERTY()
 	TWeakObjectPtr<UMovieSceneFolder> LastUsedFolder;
+
+	/**
+	 * Map of CVars to custom value getters that they are associated with. Only populated when a CVar has a custom getter.
+	 *
+	 * Deliberately not a UPROPERTY and with a limited scope. FCVarValueGetter is a TFunction, which UHT cannot reflect, and the reflectable alternative
+	 * (a dynamic delegate) would constrain every getter to a UFUNCTION on a UObject - which is not desired. Getters are intended to be plain C++ callables.
+	 * The intended consequence is also that this map does not survive UObject duplication. Getters must therefore be registered against the source that is
+	 * actually recording, which only exists once a recording has started.
+	 */
+	TMap<FName, UMovieSceneCVarTrackRecorder::FCVarValueGetter> CVarValueGetters;
 
 	/** Boolean specifying if we are currently recording or not. */
 	bool bIsRecording = false;

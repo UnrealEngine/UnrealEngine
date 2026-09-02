@@ -6,6 +6,7 @@
 #include "TakeRecorderCVarsSource.h"
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSources.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::TakeRecorder::Private
 {
@@ -26,6 +27,44 @@ static void StartRecordingSourceIfRecording(UTakeRecorderSources& InSources, UTa
 	{
 		InSources.StartRecordingSource({ &InSource }, InSources.GetCachedFrameTime());
 	}
+}
+
+/**
+ * Implementation function to start recording the CVar with name InCVar into InSources. Runs AddFunc after retrieving the CVar source to allow custom addition logic to the source.
+ * Once successfully added and if bStartIfRecording is true, will call StartRecordingSourceIfRecording on the CVar source.
+ * AddFunc is invoked at most once.
+ */
+static bool StartRecordingCVarImpl(
+	UTakeRecorderSources* InSources,
+	FName InCVar,
+	bool bStartIfRecording,
+	TFunctionRef<bool(FName, UTakeRecorderCVarsSource&)> AddFunc)
+{
+	if (!IsValid(InSources))
+	{
+		return false;
+	}
+
+	// Checked before the source is fetched so an unresolvable name does not leave an empty CVar source on the take.
+	if (IConsoleManager::Get().FindConsoleVariable(*InCVar.ToString()) == nullptr)
+	{
+		return false;
+	}
+
+	UTakeRecorderCVarsSource* Source = Cast<UTakeRecorderCVarsSource>(UTakeRecorderCVarRecordingFunctionLibrary::GetOrAddCVarSource(InSources, /*bStartIfRecording*/ false));
+	if (!IsValid(Source))
+	{
+		return false;
+	}
+
+	bool bAdded = AddFunc(InCVar, *Source);
+
+	if (bStartIfRecording && !Source->IsRecording())
+	{
+		StartRecordingSourceIfRecording(*InSources, *Source);
+	}
+
+	return bAdded;
 }
 
 } // namespace UE::TakeRecorder::Private
@@ -63,31 +102,20 @@ UTakeRecorderSource* UTakeRecorderCVarRecordingFunctionLibrary::GetOrAddCVarSour
 
 bool UTakeRecorderCVarRecordingFunctionLibrary::StartRecordingCVar(UTakeRecorderSources* InSources, FName InCVar, bool bStartIfRecording)
 {
-	if (!IsValid(InSources))
-	{
-		return false;
-	}
+	return UE::TakeRecorder::Private::StartRecordingCVarImpl(InSources, InCVar, bStartIfRecording,
+		[](FName CVar, UTakeRecorderCVarsSource& InSource)
+		{
+			return InSource.AddCVar(CVar);
+		});
+}
 
-	// Checked before the source is fetched so an unresolvable name does not leave an empty CVar source on the take.
-	if (IConsoleManager::Get().FindConsoleVariable(*InCVar.ToString()) == nullptr)
-	{
-		return false;
-	}
-
-	UTakeRecorderCVarsSource* Source = Cast<UTakeRecorderCVarsSource>(GetOrAddCVarSource(InSources, /*bStartIfRecording*/ false));
-	if (!IsValid(Source))
-	{
-		return false;
-	}
-
-	bool bAdded = Source->AddCVar(InCVar);
-
-	if (bStartIfRecording && !Source->IsRecording())
-	{
-		UE::TakeRecorder::Private::StartRecordingSourceIfRecording(*InSources, *Source);
-	}
-
-	return bAdded;
+bool UTakeRecorderCVarRecordingFunctionLibrary::StartRecordingCVarWithGetter(UTakeRecorderSources* InSources, FName InCVar, TFunction<FString()> InValueFunc, bool bStartIfRecording)
+{
+	return UE::TakeRecorder::Private::StartRecordingCVarImpl(InSources, InCVar, bStartIfRecording,
+		[&InValueFunc](FName CVar, UTakeRecorderCVarsSource& InSource)
+		{
+			return InSource.AddCVar(CVar, MoveTemp(InValueFunc));
+		});
 }
 
 bool UTakeRecorderCVarRecordingFunctionLibrary::StopRecordingCVar(UTakeRecorderSources* InSources, FName InCVar)
