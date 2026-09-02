@@ -94,10 +94,10 @@ public:
 	/** Whether this processor should execute according the CurrentExecutionFlags parameters, when owned by Owner. */
 	bool ShouldExecute(TNotNull<const UObject*> Owner, EProcessorExecutionFlags CurrentExecutionFlags) const;
 
-	UE_DEPRECATED(6.0, "Use the overload taking the owner so per-owner narrowing is accounted for; this one returns the declared ExecutionFlags property.")
+	UE_DEPRECATED(5.9, "Use the overload taking the owner so per-owner narrowing is accounted for; this one returns the declared ExecutionFlags property.")
 	EProcessorExecutionFlags GetExecutionFlags() const;
 
-	UE_DEPRECATED(6.0, "Use the overload taking the owner so per-owner narrowing is accounted for; this one tests the declared ExecutionFlags property.")
+	UE_DEPRECATED(5.9, "Use the overload taking the owner so per-owner narrowing is accounted for; this one tests the declared ExecutionFlags property.")
 	bool ShouldExecute(EProcessorExecutionFlags CurrentExecutionFlags) const;
 	UE_API void CallExecute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
 
