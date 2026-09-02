@@ -146,27 +146,39 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 
 			if(ChangelistService->HasShelvedFiles())
 			{
-				EDialogFactoryResult Result = ServiceProvider.Pin()->GetService<IDialogService>()->ShowConfirmDialog(FText::FromString(TEXT("Shelve files")), FText::FromString(TEXT("Submit tool will shelve your local files to update or create the swarm review.\nThis will replace the existing shelve entirely so you could lose any shelved changes that are not local, do you want to continue?")));
-				if(Result == EDialogFactoryResult::Confirm)
+				// A validator that needs a shelf will have made one from these same local files, and then
+				// there is nothing to replace and nothing to warn about.
+				ChangelistService->CheckShelfIsUpToDate([this, ChangelistService, CreateSwarm, OnComplete](bool bIsUpToDate, TArray<FString> InFilesOutOfDate)
 				{
-					ChangelistService->ReplaceShelvedFiles([this, CreateSwarm, OnComplete](const FSCCommand& InCmd)
+					if(bIsUpToDate)
 					{
-						if(InCmd.bSuccess)
+						UE_LOGF(LogSubmitTool, Log, "Shelf already matches the local files, keeping it for the swarm review");
+						CreateSwarm();
+						return;
+					}
+
+					EDialogFactoryResult Result = ServiceProvider.Pin()->GetService<IDialogService>()->ShowConfirmDialog(FText::FromString(TEXT("Shelve files")), FText::FromString(TEXT("Submit tool will shelve your local files to update or create the swarm review.\nThis will replace the existing shelve entirely so you could lose any shelved changes that are not local, do you want to continue?")));
+					if(Result == EDialogFactoryResult::Confirm)
+					{
+						ChangelistService->ReplaceShelvedFiles([this, CreateSwarm, OnComplete](const FSCCommand& InCmd)
 						{
-							CreateSwarm();
-						}
-						else
-						{
-							UE_LOGF(LogSubmitTool, Error, "Failed to replace shelve, Integration request is cancelled");
-							OnComplete.ExecuteIfBound(false);
-						}
-					});
-				}
-				else
-				{
-					UE_LOGF(LogSubmitTool, Log, "Shelve declined, Integration request is cancelled");
-					OnComplete.ExecuteIfBound(false);
-				}
+							if(InCmd.bSuccess)
+							{
+								CreateSwarm();
+							}
+							else
+							{
+								UE_LOGF(LogSubmitTool, Error, "Failed to replace shelve, Integration request is cancelled");
+								OnComplete.ExecuteIfBound(false);
+							}
+						});
+					}
+					else
+					{
+						UE_LOGF(LogSubmitTool, Log, "Shelve declined, Integration request is cancelled");
+						OnComplete.ExecuteIfBound(false);
+					}
+				});
 			}
 			else
 			{
