@@ -84,6 +84,12 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateToolbarPlotByTextButton();
 		void ApplyPlotByText();
 
+		TSharedRef<SWidget> CreateToolbarShowSoundInWorldByTextButton();
+		void ApplyShowSoundInWorldByText();
+
+		// Sound source node IDs matching the current search text, empty when the search text is empty
+		TSet<uint32> GetSoundSourceIdsMatchingSearchText() const;
+
 		TSharedRef<SWidget> OnGetSettingsMenuContent();
 		void BuildJustificationMenuContent(FMenuBuilder& OutMenuBuilder);
 		void BuildNodeDetailFiltersMenuContent(FMenuBuilder& OutMenuBuilder);
@@ -120,6 +126,7 @@ namespace UE::Audio::Insights
 
 		void SetSearchBoxFilterText(const FText& NewText);
 		void HandleResetPlotByText();
+		void HandleResetShowSoundInWorldByText();
 
 		void OnListSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo);
 		void OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo, const bool bCenterViewAfterSelection = false);
@@ -253,6 +260,7 @@ namespace UE::Audio::Insights
 		bool bAnimateWires = true;
 		bool bSentSelectedNodeDestroyedNotification = false;
 		bool bIsPlotByTextOn = false;
+		bool bIsShowSoundInWorldByTextOn = false;
 
 #if WITH_EDITOR
 		FAssetEditorContextMenuHelper AssetContextMenuHelper;

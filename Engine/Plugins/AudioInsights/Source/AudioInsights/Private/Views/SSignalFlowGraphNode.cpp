@@ -4,6 +4,7 @@
 
 #include "AudioInsightsModule.h"
 #include "AudioInsightsPlotManager.h"
+#include "AudioInsightsShowSoundInWorldManager.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsUtils.h"
 #include "Internationalization/Text.h"
@@ -654,6 +655,55 @@ namespace UE::Audio::Insights
 						if (FAudioInsightsModule::GetChecked().GetPlotManager().GetPlotColor(NodeEntryKey.EntryID, PlotColor))
 						{
 							return FSlateColor(PlotColor);
+						}
+
+						return FSlateColor(FStyleColors::White25);
+					})
+				]
+			]
+
+			// Show in World button - toggles the in-world visualization of this sound source.
+			// Only applicable to sound source nodes, which map to a Sounds dashboard entry by WaveInstancePlayOrder.
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.Visibility_Lambda([this]()
+				{
+					return NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				// Disabled while inspecting the paused cache or after the traced game session ended; toggles are only meaningful against the live game
+				.IsEnabled_Lambda([]()
+				{
+#if !WITH_EDITOR
+					if (!IAudioInsightsModule::IsLiveSession())
+					{
+						return false;
+					}
+#endif // !WITH_EDITOR
+
+					return FAudioInsightsModule::GetChecked().GetTimingViewExtender().GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
+				})
+				.IsChecked_Lambda([this]()
+				{
+					return FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager().IsShowSoundInWorldActive(NodeEntryKey.EntryID) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
+				{
+					FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager().RequestSetShowSoundInWorldEnabled(NodeEntryKey.EntryID, NewState == ECheckBoxState::Checked);
+				})
+				[
+					SNew(SImage)
+					.Image(FSlateStyle::Get().CreateIcon("AudioInsights.Icon.ShowSoundInWorld").GetIcon())
+					.ToolTipText(LOCTEXT("SignalFlowGraph_ShowSoundInWorldNode", "Show in World\nLive sessions only: unavailable while paused or when inspecting offline traces."))
+					.ColorAndOpacity_Lambda([this]()
+					{
+						FLinearColor ShowSoundInWorldColor;
+						if (FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager().GetShowSoundInWorldColor(NodeEntryKey.EntryID, ShowSoundInWorldColor))
+						{
+							return FSlateColor(ShowSoundInWorldColor);
 						}
 
 						return FSlateColor(FStyleColors::White25);

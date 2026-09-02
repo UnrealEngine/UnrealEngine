@@ -4,6 +4,7 @@
 #include "Algo/BinarySearch.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsPlotManager.h"
+#include "AudioInsightsShowSoundInWorldManager.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTimingViewExtender.h"
 #include "Cache/AudioInsightsCacheManager.h"
@@ -148,6 +149,9 @@ namespace UE::Audio::Insights
 		FAudioInsightsPlotManager& PlotManager = FAudioInsightsModule::GetChecked().GetPlotManager();
 		PlotManager.OnResetPlotByText.AddRaw(this, &FSignalFlowDashboardViewFactory::HandleResetPlotByText);
 
+		FAudioInsightsShowSoundInWorldManager& ShowSoundInWorldManager = FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager();
+		ShowSoundInWorldManager.OnResetShowSoundInWorldByText.AddRaw(this, &FSignalFlowDashboardViewFactory::HandleResetShowSoundInWorldByText);
+
 #if WITH_EDITOR
 		FSignalFlowSettings::OnReadSettings.AddRaw(this, &FSignalFlowDashboardViewFactory::OnReadEditorSettings);
 		FSignalFlowSettings::OnWriteSettings.AddRaw(this, &FSignalFlowDashboardViewFactory::OnWriteEditorSettings);
@@ -168,6 +172,9 @@ namespace UE::Audio::Insights
 		{
 			FAudioInsightsPlotManager& PlotManager = Module->GetPlotManager();
 			PlotManager.OnResetPlotByText.RemoveAll(this);
+
+			FAudioInsightsShowSoundInWorldManager& ShowSoundInWorldManager = Module->GetShowSoundInWorldManager();
+			ShowSoundInWorldManager.OnResetShowSoundInWorldByText.RemoveAll(this);
 		}
 
 #if WITH_EDITOR
@@ -450,6 +457,14 @@ namespace UE::Audio::Insights
 		.AutoWidth()
 		[
 			CreateToolbarPlotByTextButton()
+		]
+
+		// Show Sound in World by Text button
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
+		.AutoWidth()
+		[
+			CreateToolbarShowSoundInWorldByTextButton()
 		]
 
 		+ SHorizontalBox::Slot()
@@ -747,9 +762,66 @@ namespace UE::Audio::Insights
 
 	void FSignalFlowDashboardViewFactory::ApplyPlotByText()
 	{
+		FAudioInsightsModule::GetChecked().GetPlotManager().RequestSetFilteredPlots(GetSoundSourceIdsMatchingSearchText());
+	}
+
+	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbarShowSoundInWorldByTextButton()
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		const FSlateStyle& Style = FSlateStyle::Get();
+
+		TFunction<FSlateColor()> ShowSoundInWorldByTextColorFunc = [this]()
+		{
+			return bIsShowSoundInWorldByTextOn ? FSlateColor(FColor::Green) : FSlateColor::UseForeground();
+		};
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>(ButtonStyleName))
+			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_ShowSoundInWorldByTextTooltip", "Toggles showing the sound source nodes matching the search text in the world.\nLive sessions only: unavailable while paused or when inspecting offline traces."))
+			.IsEnabled_Lambda([this]() { return !IsTimestampPaused(); })
+#if !WITH_EDITOR
+			.Visibility_Lambda([]() { return IAudioInsightsModule::IsLiveSession() ? EVisibility::Visible : EVisibility::Collapsed; })
+#endif // !WITH_EDITOR
+			.OnClicked_Lambda([this]()
+			{
+				const bool bPreviousIsShowSoundInWorldByTextOn = bIsShowSoundInWorldByTextOn;
+
+				FAudioInsightsShowSoundInWorldManager& ShowSoundInWorldManager = FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager();
+				ShowSoundInWorldManager.ResetShowSoundInWorldByText();
+
+				bIsShowSoundInWorldByTextOn = !bPreviousIsShowSoundInWorldByTextOn;
+
+				if (bIsShowSoundInWorldByTextOn)
+				{
+					ApplyShowSoundInWorldByText();
+				}
+				else
+				{
+					ShowSoundInWorldManager.RequestClearAllShowSoundInWorld();
+				}
+
+				return FReply::Handled();
+			})
+			[
+				Style.CreateToggleButtonContent("AudioInsights.Icon.ShowSoundInWorld",
+												ButtonTextStyleName,
+												ShowSoundInWorldByTextColorFunc,
+												[]() { return LOCTEXT("AudioDashboard_SignalFlow_ShowSoundInWorldByText", "Show Sound in World by Text"); },
+												ToolbarButtonHeight)
+			];
+	}
+
+	void FSignalFlowDashboardViewFactory::ApplyShowSoundInWorldByText()
+	{
+		FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager().RequestSetFilteredShowSoundInWorld(GetSoundSourceIdsMatchingSearchText());
+	}
+
+	TSet<uint32> FSignalFlowDashboardViewFactory::GetSoundSourceIdsMatchingSearchText() const
+	{
 		TSet<uint32> VisibleSoundSourceIds;
 
-		// Mirror the Sounds dashboard: intentionally don't plot everything when there is no search text.
+		// Mirror the Sounds dashboard: intentionally don't match everything when there is no search text.
 		const TSharedPtr<const FSignalFlowTraceProvider> Provider = FindProvider<const FSignalFlowTraceProvider>();
 		if (!SearchBoxFilterText.IsEmpty() && Provider.IsValid())
 		{
@@ -771,7 +843,7 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		FAudioInsightsModule::GetChecked().GetPlotManager().RequestSetFilteredPlots(VisibleSoundSourceIds);
+		return VisibleSoundSourceIds;
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbarIndicators()
@@ -1675,11 +1747,23 @@ namespace UE::Audio::Insights
 		{
 			ApplyPlotByText();
 		}
+
+		// Keep the "Show in World by Text" set in sync with the search text while the mode is active.
+		// Skipped while inspecting the paused cache; scrubbed cache entries must not drive the in-world visualization.
+		if (bIsShowSoundInWorldByTextOn && !IsTimestampPaused())
+		{
+			ApplyShowSoundInWorldByText();
+		}
 	}
 
 	void FSignalFlowDashboardViewFactory::HandleResetPlotByText()
 	{
 		bIsPlotByTextOn = false;
+	}
+
+	void FSignalFlowDashboardViewFactory::HandleResetShowSoundInWorldByText()
+	{
+		bIsShowSoundInWorldByTextOn = false;
 	}
 
 	void FSignalFlowDashboardViewFactory::OnListSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo)
