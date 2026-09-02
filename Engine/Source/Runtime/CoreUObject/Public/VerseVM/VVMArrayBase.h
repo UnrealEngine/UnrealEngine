@@ -382,8 +382,7 @@ public:
 	uint32 Capacity() const { return Buffer.Get().Capacity(); }
 	bool IsInBounds(uint32 Index) const;
 	bool IsInBounds(const VInt& Index, const uint32 Bounds) const;
-	VValue GetValue(uint32 Index);
-	const VValue GetValue(uint32 Index) const;
+	VValue GetValue(uint32 Index) const;
 
 	template <EWriteMode WriteMode = EWriteMode::Default>
 	void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);

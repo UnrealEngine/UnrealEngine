@@ -50,26 +50,7 @@ inline bool VArrayBase::IsInBounds(const VInt& Index, const uint32 Bounds) const
 	}
 }
 
-inline VValue VArrayBase::GetValue(uint32 Index)
-{
-	checkSlow(IsInBounds(Index));
-	switch (GetArrayType())
-	{
-		case EArrayType::VValue:
-			return GetData<VValue>()[Index].Follow();
-		case EArrayType::Int32:
-			return VValue::FromInt32(GetData<int32>()[Index]);
-		case EArrayType::Char8:
-			return VValue::Char(GetData<UTF8CHAR>()[Index]);
-		case EArrayType::Char32:
-			return VValue::Char32(GetData<UTF32CHAR>()[Index]);
-		case EArrayType::None:
-		default:
-			V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(GetArrayType()));
-	}
-}
-
-inline const VValue VArrayBase::GetValue(uint32 Index) const
+inline VValue VArrayBase::GetValue(uint32 Index) const
 {
 	checkSlow(IsInBounds(Index));
 	switch (GetArrayType())
