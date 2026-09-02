@@ -388,6 +388,7 @@ namespace MaterialReflection
 #endif //WITH_VERSE_COMPILER
 	FName GetAccessorStoragePublicName(const FProperty* Property)
 	{
+#if WITH_VERSE_BPVM
 		FString InternalName = Property->GetName();
 		if (InternalName.RemoveFromEnd(TEXT("__Internal"), ESearchCase::CaseSensitive))
 		{
@@ -400,6 +401,7 @@ namespace MaterialReflection
 				}
 			}
 		}
+#endif
 
 		return NAME_None;
 	}
