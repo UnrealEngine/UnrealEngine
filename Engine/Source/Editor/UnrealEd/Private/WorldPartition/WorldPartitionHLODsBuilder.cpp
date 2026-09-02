@@ -868,8 +868,12 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 
 			TRACE_BOOKMARK(TEXT("BuildHLOD End - %d"), CurrentActor);
 
-			if (FWorldPartitionHelpers::ShouldCollectGarbage())
+			static uint32 ActorCounter = 0;
+			const uint32 MAX_ACTORS_TO_PROCESS_BEFORE_GC = 32;
+			//Make sure to collect garbage regularly to prevent running out of GPU virtual address space
+			if (FWorldPartitionHelpers::ShouldCollectGarbage() || ++ActorCounter > MAX_ACTORS_TO_PROCESS_BEFORE_GC)
 			{
+				ActorCounter = 0;
 				FWorldPartitionHelpers::DoCollectGarbage();
 			}
 
