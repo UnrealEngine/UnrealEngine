@@ -16,8 +16,10 @@ namespace uba
 	bool Visualizer::IsActiveWorkView() const { return m_config.ActiveWorkView; }
 	bool Visualizer::WantsPanelMotion() const
 	{
+		bool hasActiveWork = false;
+		for (auto row : m_panelOrder) if (row->seen) { hasActiveWork = true; break; }
 		return IsActiveWorkView() && m_config.AnimateActiveWork && m_panelAnimationsAllowed && m_autoScroll && m_config.AutoScaleHorizontal &&
-			!m_paused && !m_traceView.finished && !m_trace.m_activeProcesses.empty() && !m_panelOrder.empty();
+			!m_paused && !m_traceView.finished && hasActiveWork;
 	}
 	Visualizer::PanelTimeTransform Visualizer::GetPanelTimeTransform(u64 playTime) const
 	{
@@ -241,9 +243,17 @@ namespace uba
 		animate &= m_config.AnimateActiveWork && m_panelAnimationsAllowed;
 		bool firstLayout = m_panelRows.empty();
 		for (auto& pair : m_panelRows) pair.second.seen = false;
+		u32 activeWorkCount = 0;
 		for (auto& pair : m_trace.m_activeProcesses)
 		{
 			auto& process = m_traceView.GetProcess(pair.second);
+			// Reused workers remain alive while waiting for another task. Also guard
+			// against a stale active-map location whose process record has already
+			// stopped; those show up as zero-valued placeholder bars otherwise.
+			// Both remain useful diagnostic history in Overview, but neither is work
+			// currently executing in the focused Active Work presentation.
+			if (process.isIdle || process.stop != ~u64(0)) continue;
+			++activeWorkCount;
 			auto inserted = m_panelRows.try_emplace(pair.first);
 			auto& row = inserted.first->second;
 			if (inserted.second || !(row.location == pair.second))
@@ -260,7 +270,7 @@ namespace uba
 		std::sort(m_panelOrder.begin(), m_panelOrder.end(), [](PanelRow* a, PanelRow* b) { return a->start != b->start ? a->start < b->start : a->id < b->id; });
 		const int top = GetPanelHeaderHeight();
 		float available = float(Max(0, m_clientHeight - top - GetTimelineHeight() - 4));
-		float count = Max(1.0f, float(m_trace.m_activeProcesses.size()));
+		float count = Max(1.0f, float(activeWorkCount));
 		float gap = Min(1.0f, available / count * 0.15f);
 		float step = Min(float(m_config.maxActiveProcessHeight) + gap, available / count);
 		float y = float(top);
@@ -371,7 +381,9 @@ namespace uba
 		if (total) field(value.Clear().Appendf(TC("%u left"), total - Min(total, done)), m_mutedColor);
 		if (!errorsFirst) errorField();
 		if (m_traceView.GetCacheStatus(value.Clear())) field(value, m_mutedColor);
-		field(value.Clear().Appendf(TC("%u active"), u32(m_trace.m_activeProcesses.size())), m_mutedColor);
+		u32 activeWorkCount = 0;
+		for (auto row : m_panelOrder) if (row->seen) ++activeWorkCount;
+		field(value.Clear().Appendf(TC("%u active"), activeWorkCount), m_mutedColor);
 		if (!m_traceView.sessions.empty())
 		{
 			auto& host = m_traceView.sessions[0];

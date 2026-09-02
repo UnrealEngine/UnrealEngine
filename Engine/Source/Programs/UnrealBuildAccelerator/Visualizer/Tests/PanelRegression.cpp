@@ -78,7 +78,7 @@ int wmain()
 	for (u32 i = 0; i < 2000; ++i)
 	{
 		auto& process = processes.emplace_back();
-		process.id = i + 1; process.start = MsToTime(i % 2); // Includes equal-start ties.
+		process.id = i + 1; process.start = MsToTime(i % 2); process.stop = ~u64(0); // Includes equal-start ties.
 		process.description = TC("Module.Core.cpp [Compile (x64)]");
 		view.m_trace.m_activeProcesses[i + 1] = {0, 0, i};
 	}
@@ -86,6 +86,19 @@ int wmain()
 	view.SyncActiveWorkView(now, false);
 	Check(view.m_panelOrder.size() == 2000, "all simultaneous processes retained, including tied starts");
 	Check(view.m_panelOrder.back()->y + view.m_panelOrder.back()->height <= 450 - view.GetTimelineHeight(), "dense fractional rows fit the panel");
+	u32 idleIndex = u32(processes.size());
+	processes.emplace_back(); processes[idleIndex].id = 2001; processes[idleIndex].start = MsToTime(2); processes[idleIndex].stop = ~u64(0); processes[idleIndex].isIdle = true;
+	u32 staleIndex = u32(processes.size());
+	processes.emplace_back(); // Default zero-valued process retained by a stale active-map location.
+	view.m_trace.m_activeProcesses[2001] = {0, 0, idleIndex};
+	view.m_trace.m_activeProcesses[2002] = {0, 0, staleIndex};
+	view.SyncActiveWorkView(now, false);
+	Check(view.m_panelOrder.size() == 2000 && !view.m_panelRows.count(2001u) && !view.m_panelRows.count(2002u), "waiting-for-work and stale stopped processes are absent from Active Work lanes");
+	processes[idleIndex].isIdle = false; processes[idleIndex].description = TC("Module.New.cpp [Compile]");
+	view.SyncActiveWorkView(now, false);
+	Check(view.m_panelOrder.size() == 2001 && view.m_panelRows.count(2001u), "reused worker reappears when it receives active work");
+	processes[idleIndex].isIdle = true; view.SyncActiveWorkView(now, false); view.m_trace.m_activeProcesses.erase(2001); view.m_trace.m_activeProcesses.erase(2002);
+	Check(view.m_panelOrder.size() == 2000 && !view.m_panelRows.count(2001u), "process disappears again when it returns to waiting-for-work mode");
 	view.PaintActiveWorkView(backend.context);
 	Check(backend.context.labels == 0, "dense rows skip text layout/drawing entirely");
 	Check(backend.context.watermarkDraws == 1 && backend.context.rectangles == 2000, "watermark and dense bars share the canvas");
