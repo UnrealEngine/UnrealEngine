@@ -30,6 +30,7 @@ namespace MegaMeshBooleanLocals
 		MeshPartition::EBooleanOperation BooleanOp;
 		MeshPartition::EBooleanInsideTestMethod InsideTargetMeshTestMethod;
 		MeshPartition::EBooleanToolMeshEmbedding ToolMeshEmbedding;
+		MeshPartition::EBooleanNoContactToolPolicy FloatingToolSurfaces;
 		double ToolWindingThreshold, TargetWindingThreshold;
 		bool bSimplifyAlongNewEdges;
 		bool bWeldSharedEdges;
@@ -43,7 +44,7 @@ namespace MegaMeshBooleanLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("db5b82df-ad41-4c8b-a379-ece5e5648197"));
+			static FGuid VersionKey(TEXT("6f0a5c17-2d94-4b3e-9a68-c1b7d4e05f83"));
 			return VersionKey;
 		}
 
@@ -277,6 +278,22 @@ namespace MegaMeshBooleanLocals
 			MeshBooleanOp.TrackPerTriangleSourceMesh.Emplace();
 		}
 		
+		const bool bUseLocalSurfaceMethod =
+			InsideTargetMeshTestMethod == MeshPartition::EBooleanInsideTestMethod::LocalSurface;
+		if (bUseLocalSurfaceMethod)
+		{
+			MeshBooleanOp.InsideClassificationMode = FMeshBoolean::EInsideClassificationMode::CutCurvePropagation;
+
+			// Use the tool mesh's inside-test (winding number w/ offset) on the target mesh,
+			// as we expect tool to typically be ~closed enough for winding number to be ok for classifying unreached target mesh surfaces
+			MeshBooleanOp.UnreachedRegionPolicy[0] = FMeshBoolean::EUnreachedRegionPolicy::InsideTest;
+
+			// User sets policy on what test to use re keeping unreached parts of tool mesh
+			const bool bKeepWithoutContact = FloatingToolSurfaces == MeshPartition::EBooleanNoContactToolPolicy::Keep;
+			const bool bKeepIsInside = BooleanOp == MeshPartition::EBooleanOperation::Subtract;
+			MeshBooleanOp.UnreachedRegionPolicy[1] = (bKeepWithoutContact == bKeepIsInside) ?
+				FMeshBoolean::EUnreachedRegionPolicy::Inside : FMeshBoolean::EUnreachedRegionPolicy::Outside;
+		}
 
 		FMeshBoolean::FCustomInsideMeshTest ToolWindingTest(
 			[this](const FVector3d& Pos, const FMeshBoolean::FCustomInsideTestContext& Context) -> bool
@@ -284,7 +301,7 @@ namespace MegaMeshBooleanLocals
 				return Context.OptionalWindingTree->IsInside(Pos, ToolWindingThreshold);
 			}, true /*bRequiresWinding*/);
 		double UseTargetWindingThreshold = TargetWindingThreshold;
-		if (bNeedsEmbeddingLogic)
+		if (bNeedsEmbeddingLogic && !bUseLocalSurfaceMethod)
 		{
 			if (ToolMeshEmbedding == MeshPartition::EBooleanToolMeshEmbedding::Intersecting)
 			{
@@ -423,6 +440,7 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> UBooleanModifier::CreateB
 	BackgroundOp->ComponentTransform = GetComponentTransform();
 	BackgroundOp->BooleanOp = BooleanOp;
 	BackgroundOp->ToolMeshEmbedding = ToolMeshEmbedding;
+	BackgroundOp->FloatingToolSurfaces = FloatingToolSurfaces;
 	BackgroundOp->TargetWindingThreshold = TargetWindingThreshold;
 	BackgroundOp->ToolWindingThreshold = ToolWindingThreshold;
 	BackgroundOp->InsideTargetMeshTestMethod = InsideTargetMeshTestMethod;
@@ -601,6 +619,7 @@ void UBooleanModifier::GatherDependencies(MeshPartition::IDependencyInterface& D
 	Dependencies += BooleanOp;
 	Dependencies += ToolMeshEmbedding;
 	Dependencies += InsideTargetMeshTestMethod;
+	Dependencies += FloatingToolSurfaces;
 	Dependencies += TargetWindingThreshold;
 	Dependencies += ToolWindingThreshold;
 	Dependencies += bSimplifyAlongNewEdges;

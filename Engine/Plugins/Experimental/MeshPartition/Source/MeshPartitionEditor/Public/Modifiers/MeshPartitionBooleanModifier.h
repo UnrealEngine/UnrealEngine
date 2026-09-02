@@ -37,7 +37,17 @@ UENUM()
 enum class EBooleanInsideTestMethod
 {
 	/** Use the fast winding number to determine if a point is inside a mesh */
-	WindingNumber = 0
+	WindingNumber = 0,
+	/** Decide from the local surface orientation where the meshes cross. Can be more reliable for un-closed surfaces (like typical terrain). */
+	LocalSurface = 1
+};
+
+/** What to do with tool geometry that never touches the mesh partition surface. */
+UENUM()
+enum class EBooleanNoContactToolPolicy
+{
+	Keep,
+	Discard
 };
 
 /** Options to account for geometry outside the local region of the Boolean modifier tool mesh. */
@@ -267,20 +277,25 @@ private:
 	* This is useful for e.g. using Boolean subtractions to create caverns underneath the surface terrain, 
 	* without needing to extend the Boolean operator bounds all the way to the surface.
 	*/
-	UPROPERTY(EditAnywhere, Category = Boolean, meta = (EditCondition="BooleanOp != EBooleanOperation::Trim"))
+	UPROPERTY(EditAnywhere, Category = Boolean, meta = (EditCondition =
+		"BooleanOp != EBooleanOperation::Trim && InsideTargetMeshTestMethod == EBooleanInsideTestMethod::WindingNumber"))
 	MeshPartition::EBooleanToolMeshEmbedding ToolMeshEmbedding = MeshPartition::EBooleanToolMeshEmbedding::Intersecting;
 
 	/* Method to use for determining the inside of the target mesh. */
-	//~ Note: this is not exposed via EditAnywhere because there is currently only one option; if it were exposed to users, it would use the commented out category and display options
-	UPROPERTY(/*EditAnywhere, Category = Boolean, AdvancedDisplay*/)
+	UPROPERTY(EditAnywhere, Category = Boolean, AdvancedDisplay)
 	MeshPartition::EBooleanInsideTestMethod InsideTargetMeshTestMethod = MeshPartition::EBooleanInsideTestMethod::WindingNumber;
+
+	/** What to do with parts of the tool mesh that never touch the target mesh (e.g. a tool floating completely above or below the target mesh) */
+	UPROPERTY(EditAnywhere, Category = Boolean, meta = (EditCondition =
+		"BooleanOp != EBooleanOperation::Trim && InsideTargetMeshTestMethod == EBooleanInsideTestMethod::LocalSurface"))
+	MeshPartition::EBooleanNoContactToolPolicy FloatingToolSurfaces = MeshPartition::EBooleanNoContactToolPolicy::Discard;
 
 	/* Winding number threshold to determine inside of the Target mesh, if the InsideTargetMeshTestMethod is WindingNumber */
 	UPROPERTY(EditAnywhere, Category = Boolean, AdvancedDisplay,
 		meta = (EditCondition = "InsideTargetMeshTestMethod == EBooleanInsideTestMethod::WindingNumber", UIMin = "0.0", UIMax = "1.0"))
 	double TargetWindingThreshold{ 0.5 };
 
-	/* Winding number threshold to determine the inside of the tool mesh. */
+	/* Winding number threshold to determine the inside of the tool mesh. (Local Surface mode uses this only for target surfaces untouched by the tool.) */
 	UPROPERTY(EditAnywhere, Category = Boolean, AdvancedDisplay, meta = (UIMin = "0.0", UIMax = "1.0"))
 	double ToolWindingThreshold{ 0.5 };
 
