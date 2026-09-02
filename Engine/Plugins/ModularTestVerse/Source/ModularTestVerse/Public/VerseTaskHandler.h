@@ -33,7 +33,7 @@ namespace verse
 
 	public:
 		// Non-fatal: recorded and readable via GetFailures, RunNamedTask's own return value still decides the task.
-		void AssertTrue(verse::string const& What, bool Condition);
+		MODULARTESTVERSE_API void AssertTrue(verse::string const& What, bool Condition);
 
 		const TArray<FString>& GetFailures() const { return Failures; }
 
