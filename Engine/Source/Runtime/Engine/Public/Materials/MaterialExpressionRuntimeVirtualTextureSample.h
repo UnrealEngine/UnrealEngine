@@ -150,7 +150,7 @@ class UMaterialExpressionRuntimeVirtualTextureSample : public UMaterialExpressio
 	TEnumAsByte<enum ERuntimeVirtualTextureTextureAddressMode> TextureAddressMode = RVTTA_Clamp;
 
 	/** Defines how the mip level is calculated for the virtual texture lookup. */
-	UPROPERTY(EditAnywhere, Category = TextureSample)
+	UPROPERTY(EditAnywhere, Category = TextureSample, meta = (ShowAsInputPin = "Advanced"))
 	TEnumAsByte<enum ERuntimeVirtualTextureMipValueMode> MipValueMode = RVTMVM_None;
 
 	/** 

@@ -1206,6 +1206,10 @@ bool UMaterialGraphNode::UsesObjectColour(UMaterialExpression* Expression)
 	{
 		return true;
 	}
+	else if (Expression->IsA<UMaterialExpressionRuntimeVirtualTextureSample>())
+	{
+		return true;
+	}
 	else if (Expression->IsA<UMaterialExpressionSparseVolumeTextureBase>())
 	{
 		return true;

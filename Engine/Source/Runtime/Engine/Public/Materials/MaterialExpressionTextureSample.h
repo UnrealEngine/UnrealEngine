@@ -57,7 +57,7 @@ class UMaterialExpressionTextureSample : public UMaterialExpressionTextureBase
 	FExpressionInput AutomaticViewMipBiasValue;
 
 	/** Defines how the MipValue property is applied to the texture lookup */
-	UPROPERTY(EditAnywhere, Category=MaterialExpressionTextureSample, meta=(DisplayName = "MipValueMode", ShowAsInputPin = "Advanced"))
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionTextureSample, meta=(ShowAsInputPin = "Advanced"))
 	TEnumAsByte<ETextureMipValueMode> MipValueMode;
 
 	/** 
