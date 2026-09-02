@@ -9,6 +9,7 @@
 
 namespace uba
 {
+	enum class VisualizerMenuKind : u8;
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class Visualizer
@@ -74,9 +75,16 @@ namespace uba
 		// Native backends supply wheel deltas in pixels (120 per mouse-wheel notch).
 		bool HandleScroll(POINT point, float dx, float dy, bool control, bool horizontalZoom);
 		void EndScrollZoomGesture();
+		void OpenMenu(VisualizerMenuKind kind, POINT point);
+		void OpenContextMenu(POINT point);
+		void CloseContextMenu(bool clearSelection = false);
+		bool UpdateContextMenuHover(POINT point);
+		bool HandleContextMenuClick(POINT point);
+		void PaintContextMenu(VisualizerBackend::PaintContext& context);
+		void ExecuteContextMenuCommand(u32 command);
 		void PanView(float dx, float dy);
 		RECT GetSessionInfoRect(int top) const;
-		RECT GetSessionLinkRect(int top) const;
+		RECT GetSessionLinkRect(u32 index, int top) const;
 		StringView GetSessionLink(u32 index) const;
 
 		using Font = VisualizerBackend::Font;
@@ -111,9 +119,13 @@ namespace uba
 		u32 HitTooltipText(POINT point);
 		int GetTooltipCaretWidth(PaintContext& context, StringView text, u32 offset, u32 length);
 		virtual bool OpenSourceFile(const SourceLocation& source) { return false; }
+		virtual void CopyTextToClipboard(const TString&) {}
+		virtual void MarkSettingsDirty() {}
+		virtual void ExecutePlatformMenuCommand(u32) {}
 		void PaintTooltipReport(PaintContext& context, TooltipReport& report);
 		void PaintSessionHeader(PaintContext& context, TraceView::Session& session, u32 index, int top);
 		void PaintSessionInfoButton(PaintContext& context, u32 index, int top);
+		void PaintSessionLinkButton(PaintContext& context, u32 index, int top);
 		bool IsSessionCollapsed(u32 index);
 		void SyncSessionDisplay();
 		void SetCollapseNewHelpers(bool collapsed);
@@ -158,6 +170,7 @@ namespace uba
 		bool Unselect();
 		void UpdateFont(Font& font, int height, bool createUnderline, bool processLabel = false);
 		void UpdateDefaultFont();
+		void UpdateContextMenuFont();
 		void UpdateTooltipFonts();
 		void UpdateProcessFont();
 		void DirtyBitmaps(bool full);
@@ -300,7 +313,10 @@ namespace uba
 		Vector<SessionDisplay> m_sessionDisplay;
 		bool m_sessionCollapseSelected = false;
 		bool m_sessionInfoSelected = false;
+		bool m_sessionHeaderHasErrors = false;
+		bool m_sessionHeaderHasProxy = false;
 		BrushHandle m_headerBrush = nullptr;
+		BrushHandle m_sessionConnectedBrush[2] = {};
 		BrushHandle m_summaryHealthyBrush = nullptr;
 		BrushHandle m_summaryNeutralBrush = nullptr;
 		BrushHandle m_summaryWarningBrush = nullptr;
@@ -343,6 +359,23 @@ namespace uba
 		Font m_defaultFont;
 		int m_viewButtonWidth = 36;
 		bool m_menuOpen = false;
+		struct ContextMenuRow
+		{
+			TString text;
+			u32 command = 0;
+			bool checked = false, enabled = true, separator = false, heading = false;
+			u8 column = 0;
+			RECT rect = {};
+		};
+		enum class ContextMenuZoomKind : u8 { Canvas, Detail, Horizontal, Menu };
+		struct ContextMenuZoomRow { TString text; u32 target = 0; ContextMenuZoomKind kind = ContextMenuZoomKind::Canvas; RECT rect = {}, minusRect = {}, plusRect = {}; };
+		Vector<ContextMenuRow> m_contextMenuRows;
+		Vector<ContextMenuZoomRow> m_contextMenuZoomRows;
+		bool m_contextMenuOpen = false;
+		int m_contextMenuHover = -1;
+		RECT m_contextMenuBounds = {};
+		POINT m_contextMenuAnchor = {}, m_contextMenuZoomPoint = {};
+		SourceLocation m_contextMenuSource;
 		Font m_summaryFont;
 		Font m_processFont;
 		Font m_laneFont;
@@ -351,6 +384,7 @@ namespace uba
 		Font m_timelineFont;
 		Font m_popupFont;
 		Font m_tooltipFont, m_tooltipTitleFont;
+		Font m_contextMenuFont;
 		TooltipReport m_processReport;
 		TooltipReport m_sessionReport;
 		TooltipReport m_errorReport;
@@ -462,6 +496,7 @@ namespace uba
 		bool m_workSelected = false;
 		u32 m_workTrack = ~0u;
 		u32 m_workIndex = ~0u;
+		BrushHandle m_sessionStatusBrush[2] = {}; // Appended to preserve offsets used by regression-linked objects.
 
 		struct DrawTextLogger;
 		void DrawCenteredText(VisualizerBackend::PaintContext& context, const StringBuffer<>* rows, u32 rowCount, BrushHandle backgroundBrush);

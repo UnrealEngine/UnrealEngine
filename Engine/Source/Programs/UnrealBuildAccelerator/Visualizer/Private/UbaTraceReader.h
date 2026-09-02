@@ -118,6 +118,7 @@ namespace uba
 
 		struct Session
 		{
+			struct ConnectedSpan { u64 start = 0; u64 stop = ~u64(0); };
 			TString name;
 			TString machineId;
 			List<SessionInfo> infos;
@@ -131,6 +132,7 @@ namespace uba
 			Vector<float> cpuLoad;
 			Vector<u16> connectionCount;
 			Vector<u32> reconnectIndices;
+			Vector<ConnectedSpan> connectedSpans;
 
 			Vector<TString> summary;
 			SessionSummary summaryData;

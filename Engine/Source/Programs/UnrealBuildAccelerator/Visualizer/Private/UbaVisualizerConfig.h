@@ -56,6 +56,7 @@ namespace uba
 		u32 height = 1000;
 		u32 fontSize = 13;
 		u32 tooltipFontSize = 13;
+		u32 menuFontSize = 13;
 		TString fontName;
 		u32 maxActiveVisible = 5;
 		u32 maxActiveProcessHeight = 16;

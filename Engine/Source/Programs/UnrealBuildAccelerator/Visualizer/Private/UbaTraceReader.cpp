@@ -575,6 +575,7 @@ namespace uba
 			m_sessionIndexToSession[sessionIndex] = virtualSessionIndex;
 
 			TraceView::Session& session = GetSession(out, sessionIndex);
+			session.connectedSpans.push_back({time, ~u64(0)});
 			session.name = sessionName.data;
 			session.machineId = machineId.data;
 			if (!info.text.empty())
@@ -716,6 +717,8 @@ namespace uba
 
 			TraceView::Session& session = GetSession(out, sessionIndex);
 			session.disconnectTime = time;
+			if (!session.connectedSpans.empty() && session.connectedSpans.back().stop == ~u64(0))
+				session.connectedSpans.back().stop = time;
 			session.maxVisibleFiles = 0;
 			for (auto it = session.fetchedFiles.begin(), end = session.fetchedFiles.end(); it != end; ++it)
 				if (it->stop == ~u64(0))

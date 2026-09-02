@@ -82,15 +82,27 @@ int wmain(int argc, wchar_t** argv)
 	auto options = BuildVisualizerMenu(v, VisualizerMenuKind::Options);
 	for (u32 id = Popup_LayerFirst; id <= Popup_LayerLast; ++id)
 		Check(CountCommand(viewMenu, id) == 1 && !CountCommand(options, id), "every legacy layer appears once, in View only");
-	Check(viewMenu.size() == 23 && options.size() == 20, "flat menus remain a bounded size");
+	Check(viewMenu.size() == 18 && options.size() == 20, "flat menus remain a bounded size without graph-height presets");
 	Check(SubmenuCount(viewMenu) == 1 && !SubmenuCount(options), "only infrequent display toggles use a submenu");
-	for (u32 id : {u32(Popup_ShowProcessText), u32(Popup_LayerFirst + Visualizer::VisualizerFlag_DetailedData), u32(Popup_ShowReadWriteColors), u32(Popup_ExpandAll), u32(Popup_CollapseAll), u32(Popup_AutoCollapseDisconnected), u32(Popup_CollapseNewHelpers), u32(Popup_GraphCompact), u32(Popup_GraphMedium), u32(Popup_GraphLarge), u32(Popup_GraphTall)})
-		Check(HasDirectCommand(viewMenu, id), "common layers, graph sizes and helper actions require no submenu");
+	for (u32 id : {u32(Popup_ShowProcessText), u32(Popup_LayerFirst + Visualizer::VisualizerFlag_DetailedData), u32(Popup_ShowReadWriteColors), u32(Popup_ExpandAll), u32(Popup_CollapseAll), u32(Popup_AutoCollapseDisconnected), u32(Popup_CollapseNewHelpers)})
+		Check(HasDirectCommand(viewMenu, id), "common layers and helper actions require no submenu");
 	for (u32 id = Popup_ShowProcessText; id < Popup_IncreaseFontSize; ++id)
-		Check(CountCommand(viewMenu, id) + CountCommand(options, id) == 1, "all existing preferences remain available exactly once");
+		if (id < Popup_GraphCompact || id > Popup_GraphTall) Check(CountCommand(viewMenu, id) + CountCommand(options, id) == 1, "all non-preset preferences remain available exactly once");
+	Check(!CountCommand(viewMenu, Popup_GraphCompact) && !CountCommand(viewMenu, Popup_GraphTall), "graph-height preset options are removed from View");
 	Check(!options[0].enabled && !options[1].enabled && !options[2].enabled, "playback commands disabled without a trace, no disabled parent required");
 	Check(CountCommand(options, Popup_SaveAs) == 1 && CountCommand(options, Popup_ShowAllTraces) == 1 && CountCommand(options, Popup_DarkMode) == 1, "trace actions and preferences remain available");
 	Check(!CountCommand(viewMenu, Popup_SaveAs) && !CountCommand(viewMenu, Popup_DarkMode), "View excludes trace/settings actions");
+	auto rendered = [&](u32 command) { u32 count = 0; for (auto& row : v.m_contextMenuRows) count += row.command == command; return count; };
+	v.OpenMenu(VisualizerMenuKind::View, {900, 40}); v.PaintContextMenu(context);
+	Check(rendered(Popup_ShowProcessText) && rendered(Popup_LayerFirst + Visualizer::VisualizerFlag_CursorLine) && rendered(Popup_LayerFirst + Visualizer::VisualizerFlag_ProcessBars), "custom View menu retains common and advanced native-menu options");
+	Check(v.m_contextMenuZoomRows.size() == 5 && v.m_contextMenuRows[0].command == Popup_Overview && v.m_contextMenuRows[0].rect.top < v.m_contextMenuZoomRows[0].rect.top, "View starts with Overview/Active Work and moves all zoom controls to the bottom");
+	v.CloseContextMenu(false);
+	v.OpenMenu(VisualizerMenuKind::Options, {1000, 40}); v.PaintContextMenu(context);
+	Check(rendered(Popup_Replay) && rendered(Popup_DarkMode) && rendered(Popup_Quit), "custom three-dot menu retains playback, appearance and application actions");
+	Check(v.m_contextMenuZoomRows.size() == 1 && v.m_contextMenuZoomRows[0].text == TC("This menu"), "three-dot menu removes canvas zoom controls and keeps only its own text size");
+	u32 menuFont = v.m_config.menuFontSize; Check(v.HandleContextMenuClick(Center(v.m_contextMenuZoomRows[0].plusRect)) && v.m_config.menuFontSize == menuFont + 1 && v.m_contextMenuFont.height == int(menuFont + 1), "This menu control changes and remembers custom-menu text size");
+	v.m_config.menuFontSize = menuFont; v.UpdateContextMenuFont();
+	v.CloseContextMenu(false);
 	v.SetActiveWorkView(true);
 	auto workMenu = BuildVisualizerMenu(v, VisualizerMenuKind::View);
 	Check(workMenu.size() == 5 && workMenu[1].checked && !CountCommand(workMenu, Popup_LayerFirst), "Active Work has its own small, relevant menu");
@@ -125,12 +137,29 @@ int wmain(int argc, wchar_t** argv)
 	v.m_sessionSelectedIndex = 0;
 	auto sessionMenu = BuildVisualizerMenu(v, VisualizerMenuKind::Context);
 	Check(!SubmenuCount(sessionMenu) && HasDirectCommand(sessionMenu, Popup_ToggleSession) && HasDirectCommand(sessionMenu, Popup_CollapseAll), "helper context menu has direct collapse and copy controls");
+	u32 interfaceFont = v.m_config.fontSize;
+	v.OpenContextMenu({300, 120}); v.PaintContextMenu(context);
+	auto zoomPlus = [&](const tchar* label) { for (auto& row : v.m_contextMenuZoomRows) if (row.text == label) return row.plusRect; Check(false, "custom menu exposes requested zoom row"); return RECT{}; };
+	Check(rendered(Popup_PinDetails) && rendered(Popup_ToggleSession) && rendered(Popup_CopySessionInfo) && rendered(Popup_CollapseAll), "custom session context menu retains every native context action");
+	Check(v.m_contextMenuZoomRows.size() == 5 && v.HandleContextMenuClick(Center(zoomPlus(TC("Interface text size")))) && v.m_config.fontSize == interfaceFont + 1, "context menu shows every Overview zoom row together and interface controls use the shared Ctrl-scroll path");
+	v.CloseContextMenu(false); v.m_config.fontSize = interfaceFont; v.UpdateDefaultFont();
 	v.Unselect(); v.m_processSelected = true; v.m_processSelectedLocation = {0,0,0};
 	auto processMenu = BuildVisualizerMenu(v, VisualizerMenuKind::Context);
 	Check(!SubmenuCount(processMenu) && HasDirectCommand(processMenu, Popup_CopyProcessInfo) && HasDirectCommand(processMenu, Popup_ShowProcessText), "process context menu is focused and flat");
+	u32 processHeight = v.m_config.boxHeight; float processScale = v.m_config.horizontalScaleValue;
+	v.OpenContextMenu({400, 220}); v.PaintContextMenu(context);
+	Check(v.HandleContextMenuClick(Center(zoomPlus(TC("Process horizontal scale")))) && v.m_config.boxHeight == processHeight && v.m_config.horizontalScaleValue > processScale, "Process horizontal scale changes time width without changing lane height");
+	v.m_config.horizontalScaleValue = processScale;
+	Check(v.HandleContextMenuClick(Center(zoomPlus(TC("Process zoom")))) && v.m_config.boxHeight == processHeight + 1 && v.m_config.horizontalScaleValue > processScale, "Process zoom changes lane height and time together");
+	v.CloseContextMenu(false); v.m_config.boxHeight = processHeight; v.m_config.horizontalScaleValue = processScale; v.UpdateProcessFont();
 	v.Unselect(); v.m_statsSelected = true;
 	auto graphMenu = BuildVisualizerMenu(v, VisualizerMenuKind::Context);
-	Check(!SubmenuCount(graphMenu) && HasDirectCommand(graphMenu, Popup_GraphTall) && !CountCommand(graphMenu, Popup_DarkMode), "graph context menu offers presets directly, not unrelated settings");
+	Check(!SubmenuCount(graphMenu) && !CountCommand(graphMenu, Popup_GraphCompact) && HasDirectCommand(graphMenu, Popup_LayerFirst + Visualizer::VisualizerFlag_CpuMemStats) && !CountCommand(graphMenu, Popup_DarkMode), "graph context menu stays focused on visible graph layers without height presets");
+	u32 graphHeight = v.m_config.graphHeight;
+	v.OpenContextMenu({400, 300}); v.PaintContextMenu(context);
+	Check(v.m_contextMenuOpen && zoomPlus(TC("Graph height")).right > zoomPlus(TC("Graph height")).left, "styled graph context menu keeps a compact graph zoom row alongside the other zoom controls");
+	Check(v.HandleContextMenuClick(Center(zoomPlus(TC("Graph height")))) && v.m_contextMenuOpen && v.m_config.graphHeight == graphHeight + 8, "context plus button reuses graph Ctrl-scroll zoom and remains open for repeated adjustment");
+	v.CloseContextMenu(false);
 	v.Unselect();
 	int overviewHeight = v.GetSummaryHeight(), panelHeight = v.GetPanelHeaderHeight();
 	v.PaintTraceTabs(context);

@@ -374,7 +374,7 @@ namespace uba
 			double left = transform.ToX(row->start);
 			double end = transform.ToX(stop);
 			if (end <= body.left || left >= body.right) continue;
-			bool selected = m_processSelected && m_processSelectedLocation == row->location;
+			bool selected = !m_contextMenuOpen && m_processSelected && m_processSelectedLocation == row->location;
 			context.FillRectF(float(Max(left, double(body.left))), row->y, float(Min(Max(left + 1, end), double(body.right))), row->y + row->height, m_processBrushes[selected].inProgress, row->opacity);
 			float labelAlpha = row->labelOpacity * row->opacity;
 			if (labelAlpha > 0.01f && row->height >= float(m_panelSmallFont.height - 1) && end - left > 8)

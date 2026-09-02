@@ -46,6 +46,8 @@ int wmain(int argc, wchar_t** argv)
 	Check(TooltipTextBoundary(unicode, 4, 2) == 1, "UTF-16 wrapping never splits a surrogate pair");
 
 	Check(argc >= 2, "pass ui-cache fixture"); v.m_fileName.Append(argv[1]); Check(v.NewTrace(0, false), "load navigation fixture");
+	bool hasConnectedSpan = false; for (size_t i = 1; i < v.m_traceView.sessions.size(); ++i) hasConnectedSpan |= !v.m_traceView.sessions[i].connectedSpans.empty();
+	Check(hasConnectedSpan, "session-added events retain helper connection intervals for collapsed header timelines");
 	v.m_selectionPinned = false; v.Unselect(); v.m_config.CompactView = true; v.m_config.AutoScaleHorizontal = false;
 	v.m_config.boxHeight = 15; v.UpdateProcessFont();
 	// Exercise the same hit-testing and wheel handler used by Win32 and Cocoa.

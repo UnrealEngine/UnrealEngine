@@ -29,6 +29,7 @@ struct PanelContext : VisualizerBackend::PaintContext
 		TString value(text.data, text.count);
 		if (value.find(TC("KILLING")) == 0 || value.find(TC("RECENT KILL")) == 0 || value.find(TC("THROTTLING")) == 0) { alerts.push_back({value, bar, lastFill, color}); return; }
 		if (text.Equals(TC("In Progress")) || text.Equals(TC("Success")) || text.Equals(TC("Error")) || text.Equals(TC("Paused")) || text.Equals(TC("Incomplete")) || text.Equals(TC("Cancelled"))) { ++watermarkDraws; return; }
+		textDraws.push_back(value);
 		++labels; minimumLabelAlpha = Min(minimumLabelAlpha, opacity);
 	}
 	void FillRect(const RECT&, BrushHandle brush) override { lastFill = brush; }

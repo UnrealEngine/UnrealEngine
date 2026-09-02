@@ -223,9 +223,10 @@ namespace uba
 		RECT countRect{10, 4, 10 + countWidth, lineHeight - 5};
 		context.FillRect(countRect, errors ? m_summaryErrorBrush : (total ? m_summaryHealthyBrush : m_traceButtonBrush));
 		context.SetTextColor(m_textColor);
-		context.Text(20, 7, value, &countRect);
+		context.TextInBar(20, countRect, value, &countRect);
 		int fieldX = narrow ? 10 : countRect.right + 16;
-		int textY = narrow ? lineHeight + 7 : 7;
+		int fieldTop = narrow ? lineHeight + 4 : 4;
+		int fieldBottom = narrow ? primaryHeight - 3 : lineHeight - 5;
 		int textRight = narrow ? m_clientWidth - 10 : controlsLeft;
 		int preferredInfoWidth = 0;
 		if (!narrow && GetSummaryAlertState())
@@ -241,15 +242,15 @@ namespace uba
 			int width = int(context.GetTextSize(text).cx);
 			if (fieldX >= textRight || (optional && fieldX + width > textRight)) return;
 			context.SetTextColor(color);
-			RECT clip{fieldX, textY, textRight, textY + m_summaryFont.height + 2};
-			context.Text(fieldX, textY, text, &clip);
+			RECT clip{fieldX, fieldTop, textRight, fieldBottom};
+			context.TextInBar(fieldX, clip, text, &clip);
 			fieldX += width + 18;
 		};
 		bool errorsFirst = errors && !narrow && fieldX + preferredInfoWidth > textRight;
 		auto errorField = [&]() {
 			int left = fieldX;
 			field(value.Clear().Appendf(TC("%u errors"), errors), errors ? m_textErrorColor : (m_config.DarkMode ? RGB(156, 208, 172) : RGB(18, 114, 55)));
-			if (errors && fieldX > left) m_errorCountRect = {left, textY, Min(fieldX - 18, textRight), textY + m_summaryFont.height + 2};
+			if (errors && fieldX > left) m_errorCountRect = {left, fieldTop, Min(fieldX - 18, textRight), fieldBottom};
 		};
 		if (errorsFirst) errorField();
 		if (total)
@@ -342,11 +343,17 @@ namespace uba
 		int left = IsCompactView() ? 34 : Max(5, m_clientWidth - width - side - 12);
 		return {left, center - side / 2, left + width, center - side / 2 + side};
 	}
-	RECT Visualizer::GetSessionLinkRect(int top) const
+	RECT Visualizer::GetSessionLinkRect(u32 index, int top) const
 	{
-		auto r = GetSessionInfoRect(top);
-		r.left = r.right + 4; r.right = r.left + (r.bottom - r.top);
-		return r;
+		auto info = GetSessionInfoRect(top);
+		int side = Max(8, m_defaultFont.height - 3);
+		int unit = Max(6, (m_defaultFont.height + 1) / 2);
+		int nameLeft = info.right + 8;
+		int nameRight = nameLeft + 18 * unit;
+		int nameWidth = index < m_traceView.sessions.size() ? int(m_traceView.sessions[index].fullNameWidth) : 0;
+		int left = Min(nameLeft + nameWidth + 5, nameRight - side - 8);
+		int center = top + m_sessionStepY / 2;
+		return {left, center - side / 2, left + side, center - side / 2 + side};
 	}
 	StringView Visualizer::GetSessionLink(u32 index) const
 	{
@@ -359,23 +366,28 @@ namespace uba
 	void Visualizer::PaintSessionInfoButton(PaintContext& context, u32 index, int top)
 	{
 		RECT info = GetSessionInfoRect(top);
-		bool selected = m_sessionSelectedIndex == index && m_sessionInfoSelected;
+		bool selected = !m_contextMenuOpen && m_sessionSelectedIndex == index && m_sessionInfoSelected;
 		context.FillRect(info, selected ? m_traceButtonSelectedBrush : m_traceButtonBrush);
 		context.SetFont(m_defaultFont);
 		context.SetTextColor(selected ? m_textColor : m_mutedColor);
 		int textWidth = int(context.GetTextSize(TCV("Info")).cx);
 		context.TextInBar(info.left + (info.right - info.left - textWidth) / 2, info, TCV("Info"));
+	}
+
+	void Visualizer::PaintSessionLinkButton(PaintContext& context, u32 index, int top)
+	{
 		if (GetSessionLink(index).count)
 		{
-			RECT link = GetSessionLinkRect(top);
-			if (m_sessionSelectedIndex == index && !m_hyperLinkSelected.empty()) context.FillRect(link, m_traceButtonSelectedBrush);
+			RECT link = GetSessionLinkRect(index, top);
+			if (!m_contextMenuOpen && m_sessionSelectedIndex == index && !m_hyperLinkSelected.empty()) context.FillRect(link, m_traceButtonSelectedBrush);
 			context.SetPen(m_textPen);
-			int x = link.left + 5, y = link.top + 5;
+			int x = link.left + 2, y = link.top + 2;
 			// External-link arrow: native line geometry, no icon font or bitmap dependency.
-			context.Line(x, y + 3, x, y + 10); context.Line(x, y + 10, x + 9, y + 10);
-			context.Line(x + 9, y + 10, x + 9, y + 7);
-			context.Line(x + 3, y + 7, x + 11, y - 1);
-			context.Line(x + 5, y - 1, x + 11, y - 1); context.Line(x + 11, y - 1, x + 11, y + 5);
+			int edge = Max(5, int(link.right - link.left - 4));
+			context.Line(x, y + 2, x, y + edge); context.Line(x, y + edge, x + edge, y + edge);
+			context.Line(x + edge, y + edge, x + edge, y + edge - 2);
+			context.Line(x + 2, y + edge - 2, x + edge + 1, y - 1);
+			context.Line(x + edge - 2, y - 1, x + edge + 1, y - 1); context.Line(x + edge + 1, y - 1, x + edge + 1, y + 2);
 		}
 	}
 
@@ -384,7 +396,22 @@ namespace uba
 		bool disconnected = index != 0 && session.disconnectTime != ~u64(0);
 		bool collapsed = IsSessionCollapsed(index);
 		RECT r{0, top, m_clientWidth, top + m_sessionStepY};
-		context.FillRect(r, m_sessionSelectedIndex == index ? m_traceButtonBrush : m_headerBrush);
+		bool selected = !m_contextMenuOpen && m_sessionSelectedIndex == index;
+		context.FillRect(r, selected ? m_traceButtonBrush : m_headerBrush);
+		if (index != 0)
+		{
+			const float scaleX = 50.0f * m_zoomValue * m_config.horizontalScaleValue;
+			const int origin = int(m_scrollPosX) + m_progressRectLeft;
+			const u64 playTime = GetPlayTime();
+			for (auto& span : session.connectedSpans)
+			{
+				u64 stop = span.stop == ~u64(0) ? playTime : span.stop;
+				if (stop <= span.start) continue;
+				int left = Max(0, origin + int(float(TimeToS(span.start)) * scaleX));
+				int right = Min(m_clientWidth, origin + int(float(TimeToS(stop)) * scaleX));
+				if (right > left) context.FillRect({left, top + 1, right, r.bottom - 1}, m_sessionConnectedBrush[selected ? 1 : 0]);
+			}
+		}
 		context.SetPen(m_separatorPen);
 		context.Line(0, top, m_clientWidth, top);
 		context.SetPen(m_textPen);
@@ -399,10 +426,10 @@ namespace uba
 			context.Line(8, cy - 2, 12, cy + 2);
 			context.Line(12, cy + 2, 16, cy - 2);
 		}
-		context.FillRect({23, cy - 3, 29, cy + 3}, disconnected ? m_processBrushes[0].returned : m_processBrushes[0].inProgress);
+		context.FillRect({23, cy - 3, 29, cy + 3}, m_sessionStatusBrush[disconnected ? 0 : 1]);
 		// A dedicated, fixed-size info target; the rest of the header never opens a hover report.
 		PaintSessionInfoButton(context, index, top);
-		int x = (GetSessionLink(index).count ? GetSessionLinkRect(top).right : GetSessionInfoRect(top).right) + 8;
+		int x = GetSessionInfoRect(top).right + 8;
 		auto text = [&](StringView value, COLORREF color)
 		{
 			if (x >= m_clientWidth - 8)
@@ -427,7 +454,7 @@ namespace uba
 			// counts and transfer totals from pushing every later value sideways.
 			// The local coordinator deliberately stays compact because it omits the
 			// helper-only transfer fields.
-			x = GetSessionLinkRect(top).right + 8;
+			x = GetSessionInfoRect(top).right + 8;
 			const int unit = Max(6, (m_defaultFont.height + 1) / 2);
 			auto column = [&](StringView columnValue, COLORREF color, int width)
 			{
@@ -453,41 +480,52 @@ namespace uba
 				x += width;
 			};
 
-			column(ToView(session.name.c_str()), disconnected ? m_mutedColor : m_textColor, 17 * unit);
-			if (disconnected) value.Appendf(TC("Disconnected   %u done"), session.processExitedCount);
+			session.fullNameWidth = u32(context.GetTextSize(ToView(session.name.c_str())).cx);
+			column(ToView(session.name.c_str()), m_mutedColor, 18 * unit);
+			PaintSessionLinkButton(context, index, top);
+			if (disconnected) value.Appendf(TC("Disconnected  %u done"), session.processExitedCount);
 			else value.Appendf(TC("%u done"), session.processExitedCount);
-			column(value, m_mutedColor, 19 * unit);
-			if (session.processErrorCount) column(value.Clear().Appendf(TC("%u %s"), session.processErrorCount, session.processErrorCount == 1 ? TC("error") : TC("errors")), m_textErrorColor, 8 * unit);
-			else column(TCV(""), m_textErrorColor, 8 * unit);
-			if (session.proxyCreated)
+			column(value, m_mutedColor, 22 * unit);
+			if (m_sessionHeaderHasErrors)
 			{
-				if (session.proxyName.empty()) column(TCV("Proxy host"), m_textColor, 18 * unit);
-				else column(value.Clear().Appendf(TC("Proxy host: %s"), session.proxyName.c_str()), m_textColor, 18 * unit);
+				if (session.processErrorCount) column(value.Clear().Appendf(TC("%u %s"), session.processErrorCount, session.processErrorCount == 1 ? TC("error") : TC("errors")), m_textErrorColor, 8 * unit);
+				else column(TCV(""), m_textErrorColor, 8 * unit);
 			}
-			else
+			if (m_sessionHeaderHasProxy)
 			{
-				if (session.proxyName.empty()) column(TCV(""), m_mutedColor, 18 * unit);
-				else column(value.Clear().Appendf(TC("Proxy: %s"), session.proxyName.c_str()), m_mutedColor, 18 * unit);
+				if (session.proxyCreated)
+				{
+					if (session.proxyName.empty()) column(TCV("Proxy host"), m_textColor, 21 * unit);
+					else column(value.Clear().Appendf(TC("Proxy host: %s"), session.proxyName.c_str()), m_textColor, 21 * unit);
+				}
+				else
+				{
+					if (session.proxyName.empty()) column(TCV(""), m_mutedColor, 21 * unit);
+					else column(value.Clear().Appendf(TC("Proxy: %s"), session.proxyName.c_str()), m_mutedColor, 21 * unit);
+				}
 			}
 			// Network counters are recorded by the coordinator. Present both counts
 			// and bytes from the helper row's point of view.
 			u64 recvBytes = session.networkSend.empty() ? 0 : session.networkSend.back();
 			u64 sendBytes = session.networkRecv.empty() ? 0 : session.networkRecv.back();
-			if (session.fetchedFilesCount || recvBytes) column(value.Clear().Appendf(TC("Recv %u files / %s"), session.fetchedFilesCount, BytesToText(recvBytes).str), m_mutedColor, 19 * unit);
-			else column(TCV(""), m_mutedColor, 19 * unit);
-			if (session.storedFilesCount || sendBytes) column(value.Clear().Appendf(TC("Sent %u files / %s"), session.storedFilesCount, BytesToText(sendBytes).str), m_mutedColor, 19 * unit);
-			else column(TCV(""), m_mutedColor, 19 * unit);
+			if (session.fetchedFilesCount || recvBytes) column(value.Clear().Appendf(TC("Recv %u files / %s"), session.fetchedFilesCount, BytesToText(recvBytes).str), m_mutedColor, 24 * unit);
+			else column(TCV(""), m_mutedColor, 24 * unit);
+			if (session.storedFilesCount || sendBytes) column(value.Clear().Appendf(TC("Sent %u files / %s"), session.storedFilesCount, BytesToText(sendBytes).str), m_mutedColor, 23 * unit);
+			else column(TCV(""), m_mutedColor, 23 * unit);
 			if (!disconnected) column(value.Clear().Appendf(TC("%u active"), session.processActiveCount), m_textColor, 10 * unit);
 			else column(TCV(""), m_textColor, 10 * unit);
-			if (!disconnected && !session.cpuLoad.empty()) metricColumn(value.Clear().Appendf(TC("CPU %.0f%%"), double(session.cpuLoad.back() * 100.0f)), m_cpuColor, 9 * unit);
-			else x += 9 * unit;
+			if (!disconnected && !session.cpuLoad.empty()) metricColumn(value.Clear().Appendf(TC("CPU %.0f%%"), double(session.cpuLoad.back() * 100.0f)), m_cpuColor, 11 * unit);
+			else x += 11 * unit;
 			if (!disconnected && session.memTotal && !session.memAvail.empty()) metricColumn(value.Clear().Appendf(TC("Mem %s"), BytesToText(session.memTotal - Min(session.memTotal, session.memAvail.back())).str), m_memColor, 12 * unit);
 			else x += 12 * unit;
 			if (!session.notification.empty()) text(session.notification, m_textWarningColor);
 			context.SetTextColor(m_textColor);
 			return;
 		}
+		session.fullNameWidth = u32(context.GetTextSize(ToView(session.name.c_str())).cx);
 		text(ToView(session.name.c_str()), disconnected ? m_mutedColor : m_textColor);
+		PaintSessionLinkButton(context, index, top);
+		if (GetSessionLink(index).count) x = Max(x, int(GetSessionLinkRect(index, top).right) + 10);
 		if (disconnected) value.Appendf(TC("Disconnected   %u done"), session.processExitedCount);
 		else if (index == 0) value.Appendf(TC("Local   %u done"), session.processExitedCount);
 		else value.Appendf(TC("%u done"), session.processExitedCount);

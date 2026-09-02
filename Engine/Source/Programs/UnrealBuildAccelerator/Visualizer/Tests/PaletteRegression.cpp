@@ -47,6 +47,13 @@ int wmain()
 			Check(Contrast(view.m_textColor, PaletteBackend::Color(bg)) >= 4.5, "primary text contrast on every UI surface");
 			Check(Contrast(view.m_mutedColor, PaletteBackend::Color(bg)) >= 4.5, "secondary text stays readable on every UI surface");
 		}
+		for (auto bg : {view.m_sessionConnectedBrush[0], view.m_sessionConnectedBrush[1]})
+		{
+			Check(Contrast(view.m_textColor, PaletteBackend::Color(bg)) >= 4.5, "helper identity remains readable over connected-time shading");
+			Check(Contrast(view.m_mutedColor, PaletteBackend::Color(bg)) >= 4.5, "helper metrics remain readable over connected-time shading");
+		}
+		for (auto status : view.m_sessionStatusBrush)
+			Check(Contrast(PaletteBackend::Color(status), PaletteBackend::Color(view.m_headerBrush)) >= 3.0, "helper connection-status square remains obvious against the header");
 		for (auto bg : {view.m_summaryHealthyBrush, view.m_summaryNeutralBrush, view.m_summaryWarningBrush, view.m_summaryErrorBrush})
 			Check(Contrast(view.m_textColor, PaletteBackend::Color(bg)) >= 4.5, "build count contrast on healthy/warning/error badges");
 		Check(Contrast(view.m_mutedColor, PaletteBackend::Color(view.m_summaryNeutralBrush)) >= 4.5, "race-kill badge is readable without looking like an error");

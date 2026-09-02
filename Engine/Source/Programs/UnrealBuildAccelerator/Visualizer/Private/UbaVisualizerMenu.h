@@ -19,6 +19,8 @@ namespace uba
 		#undef UBA_VISUALIZER_FLAG
 		Popup_IncreaseFontSize, Popup_DecreaseFontSize, Popup_SaveAs,
 		Popup_SaveSettings, Popup_OpenSettings, Popup_Quit,
+		Popup_TooltipOpen = 2000, Popup_TooltipCopyPath, Popup_TooltipCopySelection,
+		Popup_TooltipCopyAll, Popup_TooltipSelectAll,
 		Popup_TraceFirst = 3000,
 	};
 	struct VisualizerMenuItem
@@ -28,7 +30,7 @@ namespace uba
 		bool checked = false, enabled = true, radio = false;
 		Vector<VisualizerMenuItem> children;
 	};
-	enum class VisualizerMenuKind { Context, View, Options, Traces };
+	enum class VisualizerMenuKind : u8 { Context, View, Options, Traces };
 	// Constructed only when a menu opens; both native frontends use the same groups.
 	Vector<VisualizerMenuItem> BuildVisualizerMenu(Visualizer& visualizer, VisualizerMenuKind kind);
 }

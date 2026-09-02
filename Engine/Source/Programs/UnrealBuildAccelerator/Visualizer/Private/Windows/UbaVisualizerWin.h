@@ -31,7 +31,9 @@ namespace uba
 		virtual void PaintEmptyScreen(PaintContext& context) override;
 		virtual void FinishIncompatible() override;
 
-		virtual void CopyTextToClipboard(const TString& str);
+		void CopyTextToClipboard(const TString& str) override;
+		void MarkSettingsDirty() override { m_settingsDirty = true; if (m_config.AutoSaveSettings) SaveSettings(); }
+		void ExecutePlatformMenuCommand(u32 command) override;
 		virtual bool UpdateSelection() override;
 		virtual void UpdateScrollbars(bool redraw) override;
 		void ThreadLoop();
@@ -81,6 +83,7 @@ namespace uba
 		float m_scrollAtAnchorX = 0;
 		float m_scrollAtAnchorY = 0;
 		int m_dragToScrollCounter = 0;
+		bool m_dragToScrollMoved = false;
 
 		bool m_horizontalScrollBarEnabled = true;
 		bool m_verticalScrollBarEnabled = true;

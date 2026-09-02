@@ -34,6 +34,7 @@ namespace uba
 		config.GetValueAsU32(height, TC("Height"));
 		config.GetValueAsU32(fontSize, TC("FontSize"));
 		config.GetValueAsU32(tooltipFontSize, TC("TooltipFontSize"));
+		config.GetValueAsU32(menuFontSize, TC("MenuFontSize"));
 		config.GetValueAsString(fontName, TC("FontName"));
 		config.GetValueAsU32(maxActiveVisible, TC("MaxActiveVisible"));
 		config.GetValueAsU32(maxActiveProcessHeight, TC("MaxActiveProcessHeight"));
@@ -65,6 +66,7 @@ namespace uba
 
 		fontSize = Max(8u, Min(fontSize, 30u));
 		tooltipFontSize = Max(9u, Min(tooltipFontSize, 20u));
+		menuFontSize = Max(9u, Min(menuFontSize, 20u));
 		boxHeight = Max(1u, Min(boxHeight, 64u));
 		graphHeight = Max(24u, Min(graphHeight, 192u));
 		maxActiveProcessHeight = Max(5u, Min(maxActiveProcessHeight, 32u));
@@ -82,6 +84,7 @@ namespace uba
 		config.AddValue(TC("Height"), height);
 		config.AddValue(TC("FontSize"), fontSize);
 		config.AddValue(TC("TooltipFontSize"), tooltipFontSize);
+		config.AddValue(TC("MenuFontSize"), menuFontSize);
 		config.AddValue(TC("FontName"), fontName.c_str());
 		config.AddValue(TC("MaxActiveVisible"), maxActiveVisible);
 		config.AddValue(TC("MaxActiveProcessHeight"), maxActiveProcessHeight);

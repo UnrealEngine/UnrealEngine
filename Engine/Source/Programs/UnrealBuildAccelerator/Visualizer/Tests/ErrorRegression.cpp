@@ -8,7 +8,7 @@ struct ErrorContext : VisualizerBackend::PaintContext
 {
 	VisualizerBackend::Font font; SIZE size{1100, 700}; int measurements = 0, lines = 0, fills = 0;
 	COLORREF color = 0;
-	struct DrawnText { TString text; COLORREF color; int x; };
+	struct DrawnText { TString text; COLORREF color; int x; RECT clip; };
 	struct Fill { RECT rect; BrushHandle brush; };
 	Vector<Fill> painted;
 	Vector<DrawnText> drawnText;
@@ -17,7 +17,7 @@ struct ErrorContext : VisualizerBackend::PaintContext
 	void SetFont(const VisualizerBackend::Font& f, bool = false) override { font = f; }
 	void SetTextColor(COLORREF value) override { color = value; } COLORREF GetTextColor() override { return color; }
 	VisualizerBackend::Font& GetFont() override { return font; }
-	void Text(int x, int, StringView text, const RECT*) override { drawnText.push_back({TString(text.data, text.count), color, x}); }
+	void Text(int x, int, StringView text, const RECT* clip) override { drawnText.push_back({TString(text.data, text.count), color, x, clip ? *clip : RECT{}}); }
 	void FillRect(const RECT& rect, BrushHandle brush) override { ++fills; painted.push_back({rect, brush}); }
 	void Rectangle(int,int,int,int) override {} void Line(int,int,int,int) override { ++lines; }
 	void Polyline(u32,const Vector<POINT>&) override {} void PolyPolyline(const POINT*,const u32*,u32) override {}
@@ -28,7 +28,9 @@ struct ErrorContext : VisualizerBackend::PaintContext
 struct ErrorBackend : HeadlessBackend
 {
 	ErrorContext context;
+	uintptr_t nextBrush = 100;
 	PaintContext* CreateContext(int, int) override { return &context; }
+	BrushHandle CreateSolidBrush(COLORREF) override { return reinterpret_cast<BrushHandle>(nextBrush++); }
 };
 struct ErrorView : Visualizer
 {
@@ -83,7 +85,7 @@ int wmain(int argc, wchar_t** argv)
 	trace.version = TraceVersion; trace.frequency = GetFrequency(); trace.timeMultiplier = 1;
 	trace.sessions.emplace_back(); trace.sessions[0].name = TC("Local"); reader.m_sessionIndexToSession.push_back(0);
 	trace.sessions.emplace_back(); trace.sessions[1].name = TC("Helper"); reader.m_sessionIndexToSession.push_back(1); reader.m_sessionIndexToSession.push_back(1);
-	v.m_clientWidth = 1100; v.m_clientHeight = 700; v.UpdateDefaultFont(); v.UpdateProcessFont();
+	v.m_clientWidth = 1100; v.m_clientHeight = 700; v.UpdateDefaultFont(); v.UpdateProcessFont(); v.InitBrushes();
 	v.m_errorGroupBrush = reinterpret_cast<BrushHandle>(1);
 	u32 nextId = 100;
 	auto exit = [&](u32 code, const tchar* diagnostic, bool killed = false, u32 wireSession = 0, bool reuse = false) {
@@ -133,19 +135,27 @@ int wmain(int argc, wchar_t** argv)
 	trace.sessions[1].proxyCreated = true; trace.sessions[1].proxyName = TC("proxy-west");
 	trace.sessions[1].networkRecv = {0, 300}; trace.sessions[1].networkSend = {0, 400};
 	trace.sessions[1].storedFilesCount = 7; trace.sessions[1].fetchedFilesCount = 11;
+	trace.sessions[1].connectedSpans = {{MsToTime(100), MsToTime(300)}, {MsToTime(500), MsToTime(900)}};
 	trace.sessions[1].disconnectTime = 1;
+	v.m_sessionHeaderHasErrors = true; v.m_sessionHeaderHasProxy = true;
 	context.drawnText.clear();
 	v.PaintSessionHeader(context, trace.sessions[1], 1, v.GetSummaryHeight() + v.m_sessionStepY);
-	bool singleError = false, proxyHost = false, helperRecv = false, helperSent = false;
+	bool singleError = false, proxyHost = false, helperRecv = false, helperSent = false, fullDone = false, helperNameMuted = false;
+	int statusX = -1;
 	int helperRecvX = -1, helperSentX = -1;
 	for (auto& draw : context.drawnText)
 	{
 		singleError |= draw.text == TC("1 error") && draw.color == v.m_textErrorColor;
 		proxyHost |= draw.text == TC("Proxy host: proxy-west");
+		helperNameMuted |= draw.text == TC("Helper") && draw.color == v.m_mutedColor;
+		if (draw.text.find(TC("Disconnected")) == 0) { fullDone = draw.clip.right - draw.clip.left >= int(draw.text.size()) * 7; statusX = draw.x; }
 		if (draw.text == TC("Recv 11 files / 400b")) { helperRecv = true; helperRecvX = draw.x; }
 		if (draw.text == TC("Sent 7 files / 300b")) { helperSent = true; helperSentX = draw.x; }
 	}
-	Check(v.IsSessionCollapsed(1) && singleError && proxyHost && helperRecv && helperSent, "collapsed disconnected proxy helper header shows its error, proxy role and correctly directed cumulative transfer totals");
+	u32 connectedFills = 0; for (auto& fill : context.painted) connectedFills += fill.brush == v.m_sessionConnectedBrush[0];
+	Check(v.IsSessionCollapsed(1) && singleError && proxyHost && helperRecv && helperSent && fullDone && helperNameMuted, "collapsed disconnected proxy helper header shows its muted identity, complete state, error, proxy role and correctly directed cumulative transfer totals");
+	Check(statusX - v.GetSessionLinkRect(1, v.GetSummaryHeight() + v.m_sessionStepY).right >= 8, "helper status keeps clear space after the optional link glyph");
+	Check(connectedFills == 2, "collapsed helper header preserves each connected interval as a timeline-aligned background shade");
 	trace.sessions[1].name = TC("a-much-longer-helper-name"); trace.sessions[1].fetchedFilesCount = 999; trace.sessions[1].storedFilesCount = 2;
 	context.drawnText.clear();
 	v.PaintSessionHeader(context, trace.sessions[1], 1, v.GetSummaryHeight() + v.m_sessionStepY);
@@ -156,6 +166,13 @@ int wmain(int argc, wchar_t** argv)
 		if (draw.text.find(TC("Sent 2 files / ")) == 0) changedSentX = draw.x;
 	}
 	Check(helperRecvX == changedRecvX && helperSentX == changedSentX, "helper comparison columns stay aligned when names and counts have different widths");
+	v.m_sessionHeaderHasErrors = false; v.m_sessionHeaderHasProxy = false; trace.sessions[1].processErrorCount = 0; trace.sessions[1].proxyCreated = false; trace.sessions[1].proxyName.clear();
+	context.drawnText.clear();
+	v.PaintSessionHeader(context, trace.sessions[1], 1, v.GetSummaryHeight() + v.m_sessionStepY);
+	int noProxyRecvX = -1; bool proxyText = false;
+	for (auto& draw : context.drawnText) { if (draw.text.find(TC("Recv ")) == 0) noProxyRecvX = draw.x; proxyText |= draw.text.find(TC("Proxy")) == 0; }
+	Check(noProxyRecvX < helperRecvX && !proxyText, "error and proxy rails consume no header space when no helper uses them");
+	trace.sessions[1].processErrorCount = 1;
 	Check(!v.AutoShowFirstError() && !v.m_firstErrorObserved, "failed attempts alone do not auto-popup before the scheduler reports an error");
 	trace.progressErrorCount = 3; trace.progressProcessesTotal = 12345; trace.progressProcessesDone = 1000;
 	v.m_tooltipScroll = 80; v.m_processSelected = true;

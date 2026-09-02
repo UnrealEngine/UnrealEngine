@@ -52,7 +52,7 @@ namespace uba
 		tip(TCV("Trace tabs"), TCV("New builds are selected automatically, except during explicit replay. Click a tab to revisit a build. +N opens the full trace list when space is tight; its number counts hidden tabs. A single trace only shows its pin."));
 		tip(TCV("Pin a trace"), TCV("Use the pin beside the header controls, or the pin inside a tab. Pinned traces stay available after their build exits. Unpin to release them. Pins last until this visualizer closes; Save trace writes a permanent file."));
 		tip(TCV("Hover"), TCV("Inspect a process, graph sample, Info button or error count. Double-click the same target to pin its details; a single left-button drag remains available for panning."));
-		tip(TCV("Pinned details"), TCV("The accent outline and Pinned label confirm it is locked. Scroll moves inside the card; Ctrl + scroll changes and remembers its font size."));
+		tip(TCV("Pinned details"), TCV("The accent outline and Pinned label confirm it is locked. Scroll moves inside the card; Ctrl + scroll or the context menu's - / + buttons change and remember its font size."));
 		tip(TCV("Drag text / Shift-click"), TCV("Select text or extend the selection. Right-click for copy commands."));
 		tip(mac ? TCV("Cmd+C / Cmd+A") : TCV("Ctrl+C / Ctrl+A"), TCV("Copy selected text / select all details. Copy all details in the menu includes offscreen rows."));
 		tip(TCV("File paths in errors"), TCV("Hover to underline a path; click to open it, or right-click to copy its path. Missing local files can still be copied."));
@@ -62,7 +62,7 @@ namespace uba
 		tip(TCV("Click the bottom timeline"), TCV("Seek within a recorded or locally readable trace. Network streams cannot seek."));
 		tip(TCV("Space"), TCV("Pause or resume playback. For a completed trace, use the three-dot menu > Replay from start."));
 		tip(mac ? TCV("+ / -") : TCV("Keypad + / -"), TCV("Increase or decrease replay speed. The three-dot menu has replay and jump-to-end actions directly."));
-		tip(TCV("? / F1"), TCV("Open this card again. The three-dot menu has playback, appearance and preference controls directly. Right-click shows a short menu for the hovered item."));
+		tip(TCV("? / F1"), TCV("Open this card again. The three-dot menu has playback, appearance and preference controls directly. Right-click opens a styled menu with zoom controls for the hovered item."));
 		section(TCV("Command line"));
 		if (mac)
 		{

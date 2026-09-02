@@ -18,11 +18,6 @@ namespace uba
 		menu.push_back({text, 0, false, enabled, false, {}}); return menu.back().children;
 	}
 	static void Gap(Menu& menu) { menu.emplace_back(); }
-	static void GraphHeights(Menu& menu, const VisualizerConfig& c)
-	{
-		const tchar* labels[] = {TC("Graph height: Compact - 24 px"), TC("Graph height: Medium - 48 px"), TC("Graph height: Large - 80 px"), TC("Graph height: Tall - 128 px")};
-		for (u32 i = 0; i < 4; ++i) Add(menu, labels[i], Popup_GraphCompact + i, c.graphHeight == Visualizer::GraphHeightPresets[i], true, true);
-	}
 	static void HelperActions(Menu& menu, const VisualizerConfig& c)
 	{
 		Add(menu, TC("Expand all helpers"), Popup_ExpandAll, false, c.showTitleBars);
@@ -66,8 +61,6 @@ namespace uba
 			Add(menu, TC("CPU and memory graphs"), Layer_CpuMemStats, c.showCpuMemStats);
 			Add(menu, TC("Network graphs"), Layer_NetworkStats, c.showNetworkStats);
 			Add(menu, TC("Disk graphs"), Layer_DriveStats, c.showDriveStats);
-			Gap(menu);
-			GraphHeights(menu, c);
 			Gap(menu);
 			HelperActions(menu, c);
 			Gap(menu);
@@ -142,13 +135,255 @@ namespace uba
 		else if (v.m_workSelected) Add(menu, TC("Copy work info"), Popup_CopyWorkInfo);
 		else if (v.m_statsSelected)
 		{
-			Gap(menu); GraphHeights(menu, c);
-			Gap(menu);
 			Add(menu, TC("CPU and memory graphs"), Layer_CpuMemStats, c.showCpuMemStats);
 			Add(menu, TC("Network graphs"), Layer_NetworkStats, c.showNetworkStats);
 			Add(menu, TC("Disk graphs"), Layer_DriveStats, c.showDriveStats);
 		}
 		if (menu.empty()) return BuildVisualizerMenu(v, VisualizerMenuKind::View);
 		return menu;
+	}
+
+	void Visualizer::OpenContextMenu(POINT point)
+	{
+		OpenMenu(VisualizerMenuKind::Context, point);
+	}
+
+	void Visualizer::OpenMenu(VisualizerMenuKind kind, POINT point)
+	{
+		m_contextMenuRows.clear();
+		m_contextMenuZoomRows.clear();
+		m_contextMenuSource = {};
+		m_contextMenuAnchor = m_contextMenuZoomPoint = point;
+		m_contextMenuHover = -1;
+
+		auto add = [&](StringView text, u32 command, bool checked = false, bool enabled = true, u8 column = 0, bool heading = false)
+		{
+			m_contextMenuRows.push_back({TString(text.data, text.count), command, checked, enabled, false, heading, column, {}});
+		};
+		auto gap = [&](u8 column = 0) { m_contextMenuRows.push_back({{}, 0, false, false, true, false, column, {}}); };
+		auto zoom = [&](StringView text, u32 target, ContextMenuZoomKind zoomKind = ContextMenuZoomKind::Canvas) { m_contextMenuZoomRows.push_back({TString(text.data, text.count), target, zoomKind, {}, {}, {}}); };
+		bool tooltip = kind == VisualizerMenuKind::Context && m_selectionPinned && m_tooltipTextReport && point.x >= m_tooltipBounds.left && point.x < m_tooltipBounds.right && point.y >= m_tooltipBounds.top && point.y < m_tooltipBounds.bottom;
+		if (tooltip)
+		{
+			if (auto* source = GetTooltipSourceLink(point)) m_contextMenuSource = *source;
+			if (!m_contextMenuSource.path.empty())
+			{
+				add(TCV("Open path"), Popup_TooltipOpen);
+				add(TCV("Copy path"), Popup_TooltipCopyPath);
+				gap();
+			}
+			add(TCV("Copy selected text"), Popup_TooltipCopySelection, false, !GetTooltipCopyText().empty());
+			add(m_tooltipTextReport->diagnosticLayout ? TCV("Copy all errors") : TCV("Copy all details"), Popup_TooltipCopyAll);
+			add(TCV("Select all"), Popup_TooltipSelectAll);
+			zoom(TCV("Detail text size"), 0, ContextMenuZoomKind::Detail);
+			zoom(TCV("This menu"), 0, ContextMenuZoomKind::Menu);
+		}
+		else
+		{
+			for (auto& item : BuildVisualizerMenu(*this, kind))
+			{
+				if (!item.children.empty())
+				{
+					add(ToView(item.text), 0, false, false, 1, true);
+					for (auto& child : item.children)
+					{
+						if (child.text.empty()) gap(1);
+						else add(ToView(child.text), child.command, child.checked, child.enabled, 1);
+					}
+				}
+				else if (item.text.empty()) gap();
+				else add(ToView(item.text), item.command, item.checked, item.enabled);
+			}
+			if (kind != VisualizerMenuKind::Options)
+			{
+				zoom(TCV("Interface text size"), 0);
+				zoom(TCV("Process horizontal scale"), 0, ContextMenuZoomKind::Horizontal);
+				zoom(TCV("Process zoom"), IsActiveWorkView() ? 1 : 2);
+				if (!IsActiveWorkView()) zoom(TCV("Graph height"), 4);
+			}
+			zoom(TCV("This menu"), 0, ContextMenuZoomKind::Menu);
+		}
+		m_contextMenuOpen = true;
+		Redraw(false);
+	}
+
+	void Visualizer::CloseContextMenu(bool clearSelection)
+	{
+		if (!m_contextMenuOpen) return;
+		m_contextMenuOpen = false;
+		m_contextMenuRows.clear();
+		m_contextMenuZoomRows.clear();
+		m_contextMenuBounds = {};
+		m_contextMenuHover = -1;
+		if (clearSelection && !m_selectionPinned) Unselect();
+		Redraw(false);
+	}
+
+	bool Visualizer::UpdateContextMenuHover(POINT point)
+	{
+		if (!m_contextMenuOpen) return false;
+		int hover = -1;
+		auto contains = [&](const RECT& r) { return point.x >= r.left && point.x < r.right && point.y >= r.top && point.y < r.bottom; };
+		for (u32 i = 0; i < m_contextMenuZoomRows.size(); ++i)
+		{
+			if (contains(m_contextMenuZoomRows[i].minusRect)) { hover = -2 - int(i) * 2; break; }
+			if (contains(m_contextMenuZoomRows[i].plusRect)) { hover = -3 - int(i) * 2; break; }
+		}
+		if (hover == -1) for (u32 i = 0; i < m_contextMenuRows.size(); ++i)
+			if (!m_contextMenuRows[i].separator && m_contextMenuRows[i].enabled && contains(m_contextMenuRows[i].rect)) { hover = int(i); break; }
+		if (hover == m_contextMenuHover) return false;
+		m_contextMenuHover = hover;
+		return true;
+	}
+
+	bool Visualizer::HandleContextMenuClick(POINT point)
+	{
+		if (!m_contextMenuOpen) return false;
+		auto contains = [&](const RECT& r) { return point.x >= r.left && point.x < r.right && point.y >= r.top && point.y < r.bottom; };
+		for (auto& zoom : m_contextMenuZoomRows)
+		{
+			bool minus = contains(zoom.minusRect), plus = contains(zoom.plusRect);
+			if (!minus && !plus) continue;
+			float delta = plus ? 120.0f : -120.0f;
+			bool changed = false;
+			if (zoom.kind == ContextMenuZoomKind::Menu)
+			{
+				u32 size = u32(Max(9, Min(20, int(m_config.menuFontSize) + (plus ? 1 : -1))));
+				changed = size != m_config.menuFontSize;
+				if (changed) { m_config.menuFontSize = size; UpdateContextMenuFont(); }
+			}
+			else if (zoom.kind == ContextMenuZoomKind::Horizontal)
+				changed = HandleScroll(m_contextMenuZoomPoint, 0, delta, false, true);
+			else
+			{
+				if (zoom.kind == ContextMenuZoomKind::Canvas) { m_zoomScrollTarget = zoom.target; m_zoomScrollRemainder = 0; }
+				changed = HandleScroll(m_contextMenuZoomPoint, 0, delta, true, false);
+			}
+			EndScrollZoomGesture();
+			if (changed) MarkSettingsDirty();
+			Redraw(false);
+			return true;
+		}
+		for (auto& row : m_contextMenuRows)
+			if (!row.separator && row.enabled && contains(row.rect))
+			{
+				u32 command = row.command;
+				CloseContextMenu(false);
+				ExecuteContextMenuCommand(command);
+				return true;
+			}
+		if (!contains(m_contextMenuBounds)) CloseContextMenu(true);
+		return true;
+	}
+
+	void Visualizer::ExecuteContextMenuCommand(u32 command)
+	{
+		switch (command)
+		{
+		case Popup_TooltipOpen: m_tooltipActionStatus = OpenSourceFile(m_contextMenuSource) ? TC("") : TC("Could not open here. Right-click the link to copy its path."); break;
+		case Popup_TooltipCopyPath: CopyTextToClipboard(m_contextMenuSource.path); break;
+		case Popup_TooltipCopySelection: CopyTextToClipboard(GetTooltipCopyText()); break;
+		case Popup_TooltipCopyAll: CopyTextToClipboard(GetTooltipCopyText(true)); break;
+		case Popup_TooltipSelectAll: SelectAllTooltipText(); break;
+		default: ExecutePlatformMenuCommand(command); return;
+		}
+		Redraw(false);
+	}
+
+	void Visualizer::PaintContextMenu(PaintContext& context)
+	{
+		if (!m_contextMenuOpen) return;
+		context.SetFont(m_contextMenuFont);
+		const int rowHeight = m_contextMenuFont.height + 10, separatorHeight = 7, padding = 5;
+		const int maxHeight = Max(rowHeight + padding * 2, m_clientHeight - 12), columnGap = 6;
+		int columnWidths[4] = {250, 0, 0, 0}, columnHeights[4] = {padding, padding, padding, padding};
+		for (auto& zoom : m_contextMenuZoomRows)
+		{
+			columnWidths[0] = Max(columnWidths[0], int(context.GetTextSize(ToView(zoom.text)).cx) + 92);
+			columnHeights[0] += rowHeight;
+		}
+		if (!m_contextMenuZoomRows.empty() && !m_contextMenuRows.empty()) columnHeights[0] += separatorHeight;
+		Vector<u8> displayColumns; displayColumns.resize(m_contextMenuRows.size());
+		u8 column = 0, columnCount = 1;
+		for (u32 i = 0; i < m_contextMenuRows.size(); ++i)
+		{
+			auto& row = m_contextMenuRows[i];
+			column = Max(column, row.column);
+			int itemHeight = row.separator ? separatorHeight : rowHeight;
+			if (columnHeights[column] + itemHeight + padding > maxHeight && column < 3) ++column;
+			displayColumns[i] = column;
+			columnCount = Max(columnCount, u8(column + 1));
+			columnHeights[column] += itemHeight;
+			if (!row.separator) columnWidths[column] = Max(columnWidths[column], int(context.GetTextSize(ToView(row.text)).cx) + 42);
+		}
+		int availableWidth = Max(1, m_clientWidth - 12 - int(columnCount - 1) * columnGap);
+		int maxColumnWidth = Max(100, availableWidth / int(columnCount));
+		int width = int(columnCount - 1) * columnGap;
+		int height = 0;
+		for (u8 i = 0; i < columnCount; ++i)
+		{
+			columnWidths[i] = Min(columnWidths[i], maxColumnWidth);
+			width += columnWidths[i];
+			height = Max(height, columnHeights[i] + padding);
+		}
+		int x = Max(6, Min(int(m_contextMenuAnchor.x), m_clientWidth - width - 6));
+		int y = Max(6, Min(int(m_contextMenuAnchor.y), m_clientHeight - height - 6));
+		m_contextMenuBounds = {x, y, x + width, y + height};
+		context.FillRect(m_contextMenuBounds, m_tooltipBackgroundBrush);
+		context.SetPen(m_cursorPen);
+		context.Rectangle(m_contextMenuBounds.left, m_contextMenuBounds.top, m_contextMenuBounds.right, m_contextMenuBounds.bottom);
+
+		int columnLefts[4] = {x, 0, 0, 0};
+		for (u8 i = 1; i < columnCount; ++i) columnLefts[i] = columnLefts[i - 1] + columnWidths[i - 1] + columnGap;
+		int rowTops[4] = {y + padding, y + padding, y + padding, y + padding};
+		auto button = [&](RECT rect, StringView text, int hover)
+		{
+			context.FillRect(rect, m_contextMenuHover == hover ? m_traceButtonSelectedBrush : m_traceButtonBrush);
+			context.SetPen(m_separatorPen); context.Rectangle(rect.left, rect.top, rect.right, rect.bottom);
+			int textWidth = int(context.GetTextSize(text).cx);
+			context.TextInBar(rect.left + (rect.right - rect.left - textWidth) / 2, rect, text, &rect);
+		};
+		for (u32 i = 0; i < m_contextMenuRows.size(); ++i)
+		{
+			auto& row = m_contextMenuRows[i];
+			u8 c = displayColumns[i];
+			if (row.separator)
+			{
+				row.rect = {columnLefts[c] + padding + 5, rowTops[c], columnLefts[c] + columnWidths[c] - padding - 5, rowTops[c] + separatorHeight};
+				context.SetPen(m_separatorPen); context.Line(row.rect.left, rowTops[c] + separatorHeight / 2, row.rect.right, rowTops[c] + separatorHeight / 2);
+				rowTops[c] += separatorHeight; continue;
+			}
+			row.rect = {columnLefts[c] + padding, rowTops[c], columnLefts[c] + columnWidths[c] - padding, rowTops[c] + rowHeight};
+			if (m_contextMenuHover == int(i)) context.FillRect(row.rect, m_traceButtonSelectedBrush);
+			context.SetTextColor(row.enabled && !row.heading ? m_textColor : m_mutedColor);
+			if (row.checked)
+			{
+				context.SetPen(m_textPen);
+				int cy = (row.rect.top + row.rect.bottom) / 2;
+				context.Line(row.rect.left + 7, cy, row.rect.left + 10, cy + 3);
+				context.Line(row.rect.left + 10, cy + 3, row.rect.left + 16, cy - 4);
+			}
+			context.TextInBar(row.rect.left + (row.heading ? 8 : 24), row.rect, ToView(row.text), &row.rect);
+			rowTops[c] += rowHeight;
+		}
+		if (!m_contextMenuZoomRows.empty() && !m_contextMenuRows.empty())
+		{
+			context.SetPen(m_separatorPen);
+			context.Line(columnLefts[0] + padding + 5, rowTops[0] + separatorHeight / 2, columnLefts[0] + columnWidths[0] - padding - 5, rowTops[0] + separatorHeight / 2);
+			rowTops[0] += separatorHeight;
+		}
+		for (u32 i = 0; i < m_contextMenuZoomRows.size(); ++i)
+		{
+			auto& zoom = m_contextMenuZoomRows[i];
+			zoom.rect = {columnLefts[0] + padding, rowTops[0], columnLefts[0] + columnWidths[0] - padding, rowTops[0] + rowHeight};
+			context.SetTextColor(m_textColor);
+			context.TextInBar(zoom.rect.left + 8, zoom.rect, ToView(zoom.text), &zoom.rect);
+			int buttonSide = rowHeight - 4;
+			zoom.plusRect = {zoom.rect.right - 2 - buttonSide, zoom.rect.top + 2, zoom.rect.right - 2, zoom.rect.bottom - 2};
+			zoom.minusRect = {zoom.plusRect.left - 4 - buttonSide, zoom.plusRect.top, zoom.plusRect.left - 4, zoom.plusRect.bottom};
+			button(zoom.minusRect, TCV("-"), -2 - int(i) * 2); button(zoom.plusRect, TCV("+"), -3 - int(i) * 2);
+			rowTops[0] += rowHeight;
+		}
+		context.SetTextColor(m_textColor);
 	}
 }

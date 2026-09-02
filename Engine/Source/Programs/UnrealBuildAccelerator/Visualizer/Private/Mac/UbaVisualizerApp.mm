@@ -5,6 +5,7 @@
 #include "UbaFile.h"
 #include "UbaVisualizer.h"
 #include "UbaVisualizerMenu.h"
+#include <cstdlib>
 
 namespace uba { class VisualizerMac; }
 
@@ -22,12 +23,6 @@ namespace uba { class VisualizerMac; }
 - (void)setPanelAnimationInterval:(double)interval;
 - (void)panelTick:(NSTimer*)timer;
 @end
-
-enum
-{
-	Popup_TooltipOpen = 2000, Popup_TooltipCopyPath, Popup_TooltipCopySelection,
-	Popup_TooltipCopyAll, Popup_TooltipSelectAll,
-};
 
 static NSMenu* CreateNativeMenu(const uba::Vector<uba::VisualizerMenuItem>& items, id target)
 {
@@ -621,7 +616,7 @@ namespace uba
 		{
 			return Visualizer::UpdateSelection(((VisualizerBackendMac&)m_backend).m_mousePos);
 		}
-		void CopyTextToClipboard(const TString& str)
+		void CopyTextToClipboard(const TString& str) override
 		{
 			NSString* text = [[NSString alloc] initWithBytes:str.data() length:str.size() encoding:NSUTF8StringEncoding];
 			if (!text)
@@ -630,6 +625,8 @@ namespace uba
 			[pasteboard clearContents];
 			[pasteboard setString:text forType:NSPasteboardTypeString];
 		}
+		void MarkSettingsDirty() override { m_settingsDirty = true; if (m_config.AutoSaveSettings) SaveSettings(); }
+		void ExecutePlatformMenuCommand(u32 command) override { MenuClicked(int(command)); SaveSettings(); }
 
 		void MenuClicked(int id)
 		{
@@ -639,15 +636,6 @@ namespace uba
 				m_pendingAutoTraceKey.clear();
 				if (ActivateTraceTab(key)) { [m_view startTimer]; Redraw(false); }
 				return;
-			}
-			if (id >= Popup_TooltipOpen && id <= Popup_TooltipSelectAll)
-			{
-				if (id == Popup_TooltipOpen) m_tooltipActionStatus = OpenSourceFile(m_tooltipMenuSource) ? TC("") : TC("Could not open here. Right-click the link to copy its path.");
-				if (id == Popup_TooltipCopyPath) CopyTextToClipboard(m_tooltipMenuSource.path);
-				if (id == Popup_TooltipCopySelection) CopyTextToClipboard(GetTooltipCopyText());
-				if (id == Popup_TooltipCopyAll) CopyTextToClipboard(GetTooltipCopyText(true));
-				if (id == Popup_TooltipSelectAll) SelectAllTooltipText();
-				Redraw(false); return;
 			}
 			if (id >= Popup_GraphCompact && id <= Popup_GraphTall)
 			{
@@ -824,10 +812,25 @@ namespace uba
 		void MouseMove(CGFloat x, CGFloat y)
 		{
 			((VisualizerBackendMac&)m_backend).m_mousePos =  { (int)x, (int)y };
+			if (m_contextMenuOpen)
+			{
+				if (UpdateContextMenuHover({int(x), int(y)})) Redraw(false);
+				if (m_contextMenuHover != -1) [[NSCursor pointingHandCursor] set]; else [[NSCursor arrowCursor] set];
+				return;
+			}
 			if (m_panning)
 			{
-				PanView(float(x - m_panPoint.x), float(y - m_panPoint.y));
-				m_panPoint = {int(x), int(y)}; return;
+				if (!m_panMoved && (std::abs(int(x) - m_panPoint.x) >= 4 || std::abs(int(y) - m_panPoint.y) >= 4))
+				{
+					m_panMoved = true;
+					if (Unselect()) Redraw(false);
+				}
+				if (m_panMoved)
+				{
+					PanView(float(x - m_panPoint.x), float(y - m_panPoint.y));
+					m_panPoint = {int(x), int(y)};
+				}
+				return;
 			}
 			if (UpdateTooltipInteraction({int(x), int(y)}) || UpdateSelection() || m_config.showCursorLine)
 				Redraw(false);
@@ -845,6 +848,7 @@ namespace uba
 		void MouseDown(CGFloat x, CGFloat y, bool extend = false, bool pinHovered = false)
 		{
 			((VisualizerBackendMac&)m_backend).m_mousePos =  { (int)x, (int)y };
+			if (m_contextMenuOpen) { HandleContextMenuClick({int(x), int(y)}); return; }
 			if (m_selectionPinned)
 			{
 				[m_view displayIfNeeded]; // Refresh text hit rectangles after scroll/resize.
@@ -891,7 +895,7 @@ namespace uba
 					RecalculateLayout(); UpdateAutoscroll(); [m_view startTimer]; Redraw(false);
 				}
 			}
-			else if (m_buttonSelected == ~0u) { m_panning = true; m_panPoint = {int(x), int(y)}; }
+			else if (m_buttonSelected == ~0u) { m_panning = true; m_panMoved = false; m_panPoint = {int(x), int(y)}; }
 		}
 
 
@@ -967,8 +971,8 @@ namespace uba
 		Thread m_listenThread;
 		bool m_settingsDirty = false;
 		bool m_panning = false;
+		bool m_panMoved = false;
 		POINT m_panPoint = {};
-		SourceLocation m_tooltipMenuSource;
 	};
 }
 
@@ -1051,6 +1055,11 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 }
 
 - (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)resignFirstResponder
+{
+	if (_visualizer->m_contextMenuOpen) _visualizer->CloseContextMenu(false);
+	return [super resignFirstResponder];
+}
 
 - (void)flagsChanged:(NSEvent*)event
 {
@@ -1090,6 +1099,11 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 	NSString* key = event.charactersIgnoringModifiers.lowercaseString;
 	bool command = (event.modifierFlags & NSEventModifierFlagCommand) != 0;
 	bool control = (event.modifierFlags & NSEventModifierFlagControl) != 0;
+	if (_visualizer->m_contextMenuOpen)
+	{
+		if (event.keyCode == 53) _visualizer->CloseContextMenu(true);
+		return;
+	}
 	if (event.keyCode == 122) { _visualizer->ShowHelp(); return; } // F1 (Fn+F1 on media-key keyboards).
 	if (_visualizer->m_selectionPinned)
 	{
@@ -1111,9 +1125,8 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 	}
 	if ((control || command) && [key isEqualToString:@"l"])
 	{
-		NSMenu* menu = CreateNativeMenu(BuildVisualizerMenu(*_visualizer, VisualizerMenuKind::View), self);
 		auto r = _visualizer->GetSummaryButtonRect(Visualizer::Button_Layers);
-		[menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(r.left, r.bottom) inView:self];
+		_visualizer->OpenMenu(VisualizerMenuKind::View, {r.left, r.bottom});
 		return;
 	}
 	if (command || control) { [super keyDown:event]; return; }
@@ -1175,16 +1188,17 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
 	_visualizer->EndTooltipSelection({int(p.x), int(p.y)});
 	_visualizer->m_panning = false;
+	_visualizer->m_panMoved = false;
 }
 
 - (void)otherMouseDown:(NSEvent*)event
 {
 	if (event.buttonNumber != 2 || _visualizer->m_selectionPinned) return;
 	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
-	_visualizer->m_panning = true; _visualizer->m_panPoint = {int(p.x), int(p.y)};
+	_visualizer->m_panning = true; _visualizer->m_panMoved = false; _visualizer->m_panPoint = {int(p.x), int(p.y)};
 }
 - (void)otherMouseDragged:(NSEvent*)event { if (event.buttonNumber == 2) [self mouseDragged:event]; }
-- (void)otherMouseUp:(NSEvent*)event { if (event.buttonNumber == 2) _visualizer->m_panning = false; }
+- (void)otherMouseUp:(NSEvent*)event { if (event.buttonNumber == 2) { _visualizer->m_panning = false; _visualizer->m_panMoved = false; } }
 
 - (void)mouseDown:(NSEvent*)event
 {
@@ -1196,10 +1210,16 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 		_visualizer->MouseDown(p.x, p.y, (event.modifierFlags & NSEventModifierFlagShift) != 0); return;
 	}
 	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_Help) { _visualizer->ShowHelp(); return; }
-	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_Layers || _visualizer->m_buttonSelected == uba::Visualizer::Button_Options || _visualizer->m_buttonSelected == uba::Visualizer::Button_TraceMore)
+	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_Layers || _visualizer->m_buttonSelected == uba::Visualizer::Button_Options)
 	{
-		auto kind = _visualizer->m_buttonSelected == uba::Visualizer::Button_Layers ? uba::VisualizerMenuKind::View : _visualizer->m_buttonSelected == uba::Visualizer::Button_TraceMore ? uba::VisualizerMenuKind::Traces : uba::VisualizerMenuKind::Options;
-		[NSMenu popUpContextMenu:CreateNativeMenu(uba::BuildVisualizerMenu(*_visualizer, kind), self) withEvent:event forView:self];
+		auto kind = _visualizer->m_buttonSelected == uba::Visualizer::Button_Layers ? uba::VisualizerMenuKind::View : uba::VisualizerMenuKind::Options;
+		auto r = _visualizer->GetSummaryButtonRect(_visualizer->m_buttonSelected);
+		_visualizer->OpenMenu(kind, {r.left, r.bottom});
+		return;
+	}
+	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_TraceMore)
+	{
+		[NSMenu popUpContextMenu:CreateNativeMenu(uba::BuildVisualizerMenu(*_visualizer, uba::VisualizerMenuKind::Traces), self) withEvent:event forView:self];
 		return;
 	}
 	_visualizer->MouseDown(p.x, p.y, false, event.clickCount >= 2);
@@ -1207,6 +1227,7 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 
 - (void)scrollWheel:(NSEvent *)event
 {
+	if (_visualizer->m_contextMenuOpen) { _visualizer->CloseContextMenu(false); return; }
 	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
 	_visualizer->MouseMove(p.x, p.y);
 	bool control = (event.modifierFlags & NSEventModifierFlagControl) != 0;
@@ -1236,31 +1257,12 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 
 - (NSMenu *)menuForEvent:(NSEvent *)event
 {
-	using namespace uba;
 	[self.window makeFirstResponder:self];
 	[self displayIfNeeded];
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Context"];
 	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
-	auto& bounds = _visualizer->m_tooltipBounds;
-	if (_visualizer->m_selectionPinned && _visualizer->m_tooltipTextReport && p.x >= bounds.left && p.x < bounds.right && p.y >= bounds.top && p.y < bounds.bottom)
-	{
-		_visualizer->m_tooltipMenuSource = {};
-		if (auto* link = _visualizer->GetTooltipSourceLink({int(p.x), int(p.y)})) _visualizer->m_tooltipMenuSource = *link;
-		auto add = [&](NSString* title, int tag, bool enabled = true) {
-			NSMenuItem* item = [menu addItemWithTitle:title action:@selector(onMenuItem:) keyEquivalent:@""];
-			item.target = self; item.tag = tag; item.enabled = enabled;
-		};
-		if (!_visualizer->m_tooltipMenuSource.path.empty())
-		{
-			add(@"Open path", Popup_TooltipOpen); add(@"Copy path", Popup_TooltipCopyPath);
-			[menu addItem:[NSMenuItem separatorItem]];
-		}
-		add(@"Copy selected text", Popup_TooltipCopySelection, !_visualizer->GetTooltipCopyText().empty());
-		add(_visualizer->m_tooltipTextReport->diagnosticLayout ? @"Copy all errors" : @"Copy all details", Popup_TooltipCopyAll); add(@"Select all", Popup_TooltipSelectAll);
-		menu.autoenablesItems = NO;
-		return menu;
-	}
-	return CreateNativeMenu(BuildVisualizerMenu(*_visualizer, VisualizerMenuKind::Context), self);
+	if (!_visualizer->m_selectionPinned) _visualizer->MouseMove(p.x, p.y);
+	_visualizer->OpenContextMenu({int(p.x), int(p.y)});
+	return nil;
 }
 
 - (void)menuWillOpen:(NSMenu*)menu {

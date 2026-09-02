@@ -226,8 +226,9 @@ int wmain(int argc, wchar_t** argv)
 	Check(header.sessionCollapseSelected && !header.sessionInfoSelected && header.hyperLink.empty(), "header is a collapse target, never a hyperlink");
 	auto info = v.GetSessionInfoRect(top); auto ih = hit(info.left+5, info.top+5);
 	Check(ih.sessionInfoSelected && !ih.sessionCollapseSelected && ih.hyperLink.empty(), "info target is independent");
-	auto link = v.GetSessionLinkRect(top); auto lh = hit(link.left+5, link.top+5);
+	auto link = v.GetSessionLinkRect(0, top); auto lh = hit(link.left+2, link.top+2);
 	Check(!lh.sessionInfoSelected && !lh.sessionCollapseSelected && !lh.hyperLink.empty(), "link icon exclusively owns client URL");
+	Check(link.left > info.right && link.bottom - link.top < v.m_defaultFont.height, "optional worker link follows the name with an icon shorter than the text");
 	v.m_sessionDisplay.clear(); // Use a fresh arrival history, not the future sessions retained across the earlier replay seek.
 	v.m_traceView.sessions.emplace_back(); v.SyncSessionDisplay();
 	v.SetAllSessionsCollapsed(true); Check(!v.IsSessionCollapsed(0) && v.IsSessionCollapsed(1), "collapse all excludes coordinator");

@@ -69,6 +69,12 @@ int UBA_TOOLTIP_SELECTION_TEST_ENTRY()
 	v.m_selectionPinned = true;
 	v.PaintTooltipReport(context, report);
 	Check(v.m_tooltipTextReport == &report && !v.m_tooltipTextRuns.empty(), "all structured tooltip layouts support selection, not just errors");
+	u32 detailFontSize = v.m_config.tooltipFontSize;
+	v.OpenContextMenu({v.m_tooltipBounds.left + 20, v.m_tooltipBounds.top + 20}); v.PaintContextMenu(context);
+	Check(v.m_contextMenuZoomRows.size() == 2 && v.m_contextMenuZoomRows[1].text == TC("This menu"), "pinned-detail context menu has detail and menu text zoom rows");
+	auto detailPlus = v.m_contextMenuZoomRows[0].plusRect;
+	Check(v.m_contextMenuZoomRows[0].text == TC("Detail text size") && v.HandleContextMenuClick({(detailPlus.left + detailPlus.right) / 2, (detailPlus.top + detailPlus.bottom) / 2}) && v.m_config.tooltipFontSize == detailFontSize + 1, "pinned-detail context menu provides its own persistent text zoom");
+	v.CloseContextMenu(false); v.PaintTooltipReport(context, report);
 	auto point = [&](u32 offset) -> POINT {
 		for (auto& run : v.m_tooltipTextRuns)
 			if (offset >= run.offset && offset <= run.offset + run.text.count)

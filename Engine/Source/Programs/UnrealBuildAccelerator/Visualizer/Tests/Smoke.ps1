@@ -193,26 +193,31 @@ try {
     if ($CheckLayers -or $CheckTraceChooser -or $CheckOptions) {
         $clientRect = New-Object VisualizerWindow+Rect
         [void][VisualizerWindow]::GetClientRect($handle, [ref]$clientRect)
-        # Open through the same native menu message used by the header buttons.
+        # View/Options are rendered inside the Visualizer; only the trace chooser remains native.
 		$click = [IntPtr](($clientRect.Right - 80) -bor (28 -shl 16))
         $kind = if ($CheckTraceChooser) { 3 } elseif ($CheckOptions) { 2 } else { 1 }
         [void][VisualizerWindow]::PostMessage($handle, 0x0404, [IntPtr]$kind, $click)
         try {
-            $menuDeadline = [DateTime]::UtcNow.AddSeconds(3)
-            do {
-                Start-Sleep -Milliseconds 50
-                $popup = [VisualizerWindow]::FindPopup($app.Id)
-            } while ($popup -eq 0 -and [DateTime]::UtcNow -lt $menuDeadline)
-            $layersVerified = $popup -ne 0 -and $(if ($CheckTraceChooser) { [VisualizerWindow]::VerifyTraceChooser($popup) } elseif ($CheckOptions) { [VisualizerWindow]::VerifyOptions($popup) } else { [VisualizerWindow]::VerifyLayers($popup) })
-            if (!$layersVerified) { throw 'Flat View / options / trace chooser menu validation failed' }
-            # A popup can be discoverable before Windows finishes its initial paint/animation.
-            Start-Sleep -Milliseconds 200
-            CaptureWindow ([IO.Path]::ChangeExtension($Output, '.layers-menu.png')) $popup
+            if ($CheckTraceChooser) {
+                $menuDeadline = [DateTime]::UtcNow.AddSeconds(3)
+                do {
+                    Start-Sleep -Milliseconds 50
+                    $popup = [VisualizerWindow]::FindPopup($app.Id)
+                } while ($popup -eq 0 -and [DateTime]::UtcNow -lt $menuDeadline)
+                $layersVerified = $popup -ne 0 -and [VisualizerWindow]::VerifyTraceChooser($popup)
+                if ($layersVerified) { CaptureWindow ([IO.Path]::ChangeExtension($Output, '.layers-menu.png')) $popup }
+            }
+            else {
+                Start-Sleep -Milliseconds 200
+                $layersVerified = [VisualizerWindow]::FindPopup($app.Id) -eq 0
+                CaptureWindow ([IO.Path]::ChangeExtension($Output, '.layers-menu.png'))
+            }
+            if (!$layersVerified) { throw 'Custom View/options or native trace chooser validation failed' }
             CaptureWindow ([IO.Path]::ChangeExtension($Output, '.menu-background.png'))
         }
         finally {
             [void][VisualizerWindow]::SendMessage($handle, 0x001F, [IntPtr]::Zero, [IntPtr]::Zero)
-            [void][VisualizerWindow]::PostMessage($handle, 0x0202, [IntPtr]::Zero, $click)
+            [void][VisualizerWindow]::SendMessage($handle, 0x0100, [IntPtr]27, [IntPtr]::Zero)
         }
     }
     if ($Exercise -or $CheckErrors -or $CheckErrorEditing -or $CheckDetailEditing -or $CheckHelp) {

@@ -250,6 +250,10 @@ namespace uba
 			m_traceButtonBrush = CreateBrush(44, 57, 70);
 			m_traceButtonSelectedBrush = CreateBrush(58, 78, 97);
 			m_headerBrush = CreateBrush(36, 43, 52);
+			m_sessionConnectedBrush[0] = CreateBrush(44, 55, 67);
+			m_sessionConnectedBrush[1] = CreateBrush(52, 70, 85);
+			m_sessionStatusBrush[0] = CreateBrush(113, 132, 151);
+			m_sessionStatusBrush[1] = CreateBrush(69, 204, 139);
 			m_summaryHealthyBrush = CreateBrush(45, 81, 60);
 			m_summaryNeutralBrush = CreateBrush(54, 62, 71);
 			m_summaryWarningBrush = CreateBrush(80, 61, 32);
@@ -308,6 +312,10 @@ namespace uba
 			m_traceButtonBrush = CreateBrush(214, 225, 236);
 			m_traceButtonSelectedBrush = CreateBrush(192, 212, 230);
 			m_headerBrush = CreateBrush(231, 237, 243);
+			m_sessionConnectedBrush[0] = CreateBrush(215, 230, 240);
+			m_sessionConnectedBrush[1] = CreateBrush(195, 217, 232);
+			m_sessionStatusBrush[0] = CreateBrush(92, 112, 133);
+			m_sessionStatusBrush[1] = CreateBrush(23, 132, 82);
 			m_summaryHealthyBrush = CreateBrush(211, 236, 222);
 			m_summaryNeutralBrush = CreateBrush(220, 226, 232);
 			m_summaryWarningBrush = CreateBrush(253, 236, 190);
@@ -674,7 +682,7 @@ namespace uba
 				{
 					RECT info = GetSessionInfoRect(posY);
 					bool overInfo = pos.x >= info.left && pos.x < info.right && pos.y >= info.top && pos.y < info.bottom;
-					RECT link = GetSessionLinkRect(posY);
+					RECT link = GetSessionLinkRect(sessionIndex, posY);
 					StringView url = GetSessionLink(sessionIndex);
 					bool overLink = url.count && pos.x >= link.left && pos.x < link.right && pos.y >= link.top && pos.y < link.bottom;
 					if (pos.x >= 0 && pos.x < m_clientWidth)
@@ -953,6 +961,7 @@ namespace uba
 			PaintEmptyScreen(context);
 			PaintSummaryButtons(context);
 			if (m_helpVisible) PaintHelpTooltip(context);
+			if (m_contextMenuOpen) PaintContextMenu(context);
 			return;
 		}
 
@@ -1257,7 +1266,7 @@ namespace uba
 					auto& session = m_trace.GetSession(m_traceView, processLocation.sessionIndex);
 					TraceView::Process& process = session.processors[processLocation.processorIndex].processes[processLocation.processIndex];
 
-					bool selected = m_processSelected && m_processSelectedLocation == processLocation;
+					bool selected = !m_contextMenuOpen && m_processSelected && m_processSelectedLocation == processLocation;
 
 					if (m_config.showFinishedProcesses)
 					{
@@ -1314,6 +1323,14 @@ namespace uba
 		sortedSessions.resize(m_traceView.sessions.size());
 
 		Populate(sortedSessions.data(), m_traceView, m_config.SortActiveRemoteSessions);
+		m_sessionHeaderHasErrors = false;
+		m_sessionHeaderHasProxy = false;
+		for (size_t i = 1; i < m_traceView.sessions.size(); ++i)
+		{
+			auto& headerSession = m_traceView.sessions[i];
+			m_sessionHeaderHasErrors |= headerSession.processErrorCount != 0;
+			m_sessionHeaderHasProxy |= headerSession.proxyCreated || !headerSession.proxyName.empty();
+		}
 
 		u32 visibleBoxes = 0;
 
@@ -1372,7 +1389,7 @@ namespace uba
 							text.Append(TCV(" (")).Append(session.notification).Append(')');
 					}
 
-					bool selected = m_sessionSelectedIndex == processLocation.sessionIndex;
+					bool selected = !m_contextMenuOpen && m_sessionSelectedIndex == processLocation.sessionIndex;
 
 					int textBottom = Min(posY + m_sessionStepY, int(progressRect.bottom));
 
@@ -1598,7 +1615,7 @@ namespace uba
 								continue;
 							++visibleBoxes;
 
-							bool selected = m_processSelected && m_processSelectedLocation == processLocation;
+							bool selected = !m_contextMenuOpen && m_processSelected && m_processSelectedLocation == processLocation;
 							if (selected)
 								process.bitmapDirty = true;
 
@@ -1837,7 +1854,7 @@ namespace uba
 
 		m_contentHeight = posY - int(m_scrollPosY) + stepY + 14;
 
-		float timelineSelected = m_timelineSelected;
+		float timelineSelected = m_contextMenuOpen ? 0.0f : m_timelineSelected;
 
 		if (m_config.showTimeline && !m_traceView.sessions.empty())
 			PaintTimeline(context);
@@ -1852,7 +1869,7 @@ namespace uba
 			DrawCenteredText(context, str, 2, m_tooltipBackgroundBrush);
 		}
 
-		if (m_config.showCursorLine && m_mouseOverWindow)
+		if (m_config.showCursorLine && m_mouseOverWindow && !m_contextMenuOpen)
 		{
 			float timeScale = (m_config.horizontalScaleValue * m_zoomValue)*50.0f;
 			float startOffset = -(m_scrollPosX / timeScale);
@@ -1976,6 +1993,7 @@ namespace uba
 		// Keep pinned cards while editing/copying, but remove transient hover cards
 		// before the native menu is drawn. The selection remains available to actions.
 		if (m_menuOpen && !m_selectionPinned) return;
+		if (m_contextMenuOpen && !m_selectionPinned) { PaintContextMenu(context); return; }
 		if (m_helpVisible)
 			PaintHelpTooltip(context);
 		else if (m_errorsSelected)
@@ -2053,6 +2071,7 @@ namespace uba
 				*/
 			}
 		}
+		if (m_contextMenuOpen) PaintContextMenu(context);
 		context.SetTextColor(m_textColor);
 	}
 
@@ -2900,6 +2919,7 @@ namespace uba
 		m_graphReport.rows.clear(); m_workReport.rows.clear(); m_activeGraphReport.rows.clear();
 		m_errorReport.rows.clear(); m_errorCountRect = {}; m_tooltipBounds = {};
 		m_selectionPinned = false;
+		m_contextMenuOpen = false; m_contextMenuRows.clear(); m_contextMenuBounds = {};
 		m_tooltipSourceLinks.clear(); m_tooltipActionStatus.clear();
 		m_panelLayoutHeight = m_panelLayoutWidth = -1;
 		m_panelAnimationActive = false;
@@ -2966,9 +2986,15 @@ namespace uba
 			if (font.handle) m_backend.DeleteFont(font.handle);
 			font = {};
 		}
+		UpdateContextMenuFont();
 		UpdateTooltipFonts();
 		m_sessionStepY = m_defaultFont.height + 10;
 		m_timelineFont = m_defaultFont;
+	}
+
+	void Visualizer::UpdateContextMenuFont()
+	{
+		UpdateFont(m_contextMenuFont, int(m_config.menuFontSize), false);
 	}
 
 	void Visualizer::UpdateTooltipFonts()
