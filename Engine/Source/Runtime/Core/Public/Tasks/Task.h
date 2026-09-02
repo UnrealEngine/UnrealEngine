@@ -21,8 +21,9 @@
  * 
  * In this example, the task will run on any worker thread and return a result payload that can be accessed
  * on the calling thread when the task has completed. Tasks can be launched with a list of prerequisites,
- * which will delay execution of the task until the prerequisites have completed. UE::Tasks::FTaskEvent can 
- * be used as a prerequisite to support manual triggering of task execution.
+ * which will delay execution of the task until the prerequisites have completed. UE::Tasks::FTaskEvent can
+ * be used as a prerequisite to support manual triggering of task execution, and UE::Tasks::FTimedTaskEvent
+ * (Tasks/TimedTaskEvent.h) to delay execution until a point in time is reached.
  * 
  * Read the full documentation for an explanation of the different parameters to the launch function and
  * the different ways to use the task handle after it has been launched.

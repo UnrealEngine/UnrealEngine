@@ -37,6 +37,7 @@
 
 #include "Async/Fundamental/Scheduler.h"
 #include "Tasks/Pipe.h"
+#include "Tasks/TimedTaskEvent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTaskGraph, Log, All);
 
@@ -1322,6 +1323,9 @@ public:
 
 	~FTaskGraphCompatibilityImplementation() override
 	{
+		// Shut down timed task events first to ensure they fire while there are workers to pick them up.
+		UE::Tasks::Private::ShutDownTimedTaskEvents();
+
 		FCoreDelegates::TSConfigReadyForUse().RemoveAll(this);
 
 		for (auto& Callback : ShutdownCallbacks)

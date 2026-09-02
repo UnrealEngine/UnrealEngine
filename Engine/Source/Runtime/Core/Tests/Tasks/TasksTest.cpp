@@ -8,8 +8,10 @@
 #include "Tasks/Pipe.h"
 #include "Tasks/TaskConcurrencyLimiter.h"
 #include "Tasks/TickingPipe.h"
+#include "Tasks/TimedTaskEvent.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
+#include "HAL/ThreadManager.h"
 #include "Experimental/Misc/ExecutionResource.h"
 #include "Async/ParallelFor.h"
 #include "Async/ManualResetEvent.h"
@@ -2383,6 +2385,232 @@ namespace UE { namespace TasksTests
 			FPlatformProcess::SleepNoStats(1.0f);
 		}
 		CHECK(Pipe.WaitUntilEmpty());
+	}
+
+	TEST_CASE_NAMED(FTimedTaskEventBasicTest, "System::Core::Tasks::TimedTaskEvent::Basic", "[ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		const UE::FMonotonicTimeSpan Delay = UE::FMonotonicTimeSpan::FromMilliseconds(200);
+		const UE::FMonotonicTimePoint Start = UE::FMonotonicTimePoint::Now();
+
+		FTimedTaskEvent Event(UE_SOURCE_LOCATION, Delay);
+		CHECK(Event.GetDeadline() >= Start + Delay);
+		CHECK(!Event.IsCompleted());
+
+		Event.Wait();
+		CHECK(Event.IsCompleted());
+		CHECK(UE::FMonotonicTimePoint::Now() >= Event.GetDeadline());
+	}
+
+	TEST_CASE_NAMED(FTimedTaskEventElapsedTest, "System::Core::Tasks::TimedTaskEvent::AlreadyElapsed", "[ApplicationContextMask][EngineFilter]")
+	{
+		{
+			// A deadline in the past completes the event without ever involving the timer thread.
+			FTimedTaskEvent Event(UE_SOURCE_LOCATION, UE::FMonotonicTimePoint::Now() - UE::FMonotonicTimeSpan::FromSeconds(1));
+			CHECK(Event.IsCompleted());
+		}
+
+		{
+			// As does a delay that is not positive.
+			FTimedTaskEvent Zero(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::Zero());
+			CHECK(Zero.IsCompleted());
+
+			FTimedTaskEvent Negative(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromSeconds(-1));
+			CHECK(Negative.IsCompleted());
+		}
+	}
+
+	TEST_CASE_NAMED(FTimedTaskEventPrerequisiteTest, "System::Core::Tasks::TimedTaskEvent::Prerequisite", "[ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		FTimedTaskEvent Delay(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromMilliseconds(200));
+
+		std::atomic<bool> bExecuted = false;
+		FTask Task = Launch(UE_SOURCE_LOCATION, [&bExecuted] { bExecuted.store(true, std::memory_order_relaxed); }, Prerequisites(Delay));
+
+		CHECK(!Task.IsCompleted());
+		CHECK(!bExecuted.load(std::memory_order_relaxed));
+
+		Task.Wait();
+		CHECK(bExecuted.load(std::memory_order_relaxed));
+		CHECK(UE::FMonotonicTimePoint::Now() >= Delay.GetDeadline());
+	}
+
+	TEST_CASE_NAMED(FTimedTaskEventOrderingTest, "System::Core::Tasks::TimedTaskEvent::Ordering", "[ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		{
+			// Scheduling an event that comes due before the one the timer thread is already waiting for must make it
+			// wait again, rather than sleep through the closer deadline.
+			FTimedTaskEvent Late(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromSeconds(60));
+			FTimedTaskEvent Early(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromMilliseconds(100));
+
+			CHECK(Early.Wait(FTimespan::FromSeconds(10)));
+			CHECK(!Late.IsCompleted());
+
+			// Triggering by hand leaves a stale entry behind that the timer thread has to discard the next time it
+			// reaches the top of the heap, which the event below makes it do, instead of a minute from now.
+			Late.Trigger();
+			FTimedTaskEvent Cleanup(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromMilliseconds(20));
+			CHECK(Cleanup.Wait(FTimespan::FromSeconds(10)));
+		}
+
+		{
+			// Deadlines are honored no matter what order the events were scheduled in.
+			constexpr int32 NumEvents = 16;
+
+			TArray<FTimedTaskEvent> Events;
+			TArray<UE::FMonotonicTimePoint> CompletionTimes;
+			Events.Reserve(NumEvents);
+			CompletionTimes.SetNum(NumEvents);
+
+			TArray<FTask> Tasks;
+			Tasks.Reserve(NumEvents);
+
+			// Interleave the deadlines so that every insertion but the first two hits a non-trivial heap.
+			for (int32 Index = 0; Index < NumEvents; ++Index)
+			{
+				const int32 Milliseconds = 50 + ((Index % 2 == 0) ? (NumEvents - Index) : Index) * 10;
+				Events.Emplace(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromMilliseconds(Milliseconds));
+			}
+
+			for (int32 Index = 0; Index < NumEvents; ++Index)
+			{
+				Tasks.Emplace(Launch(
+					UE_SOURCE_LOCATION,
+					[&CompletionTimes, Index] { CompletionTimes[Index] = UE::FMonotonicTimePoint::Now(); },
+					Prerequisites(Events[Index])));
+			}
+
+			CHECK(Wait(Tasks, FTimespan::FromSeconds(30)));
+
+			for (int32 Index = 0; Index < NumEvents; ++Index)
+			{
+				const UE::FMonotonicTimePoint Deadline = Events[Index].GetDeadline();
+				// Never early, and not so late that the events were effectively fired one wait at a time.
+				CHECK(CompletionTimes[Index] >= Deadline);
+				CHECK(CompletionTimes[Index] < Deadline + UE::FMonotonicTimeSpan::FromSeconds(10));
+			}
+		}
+	}
+
+	TEST_CASE_NAMED(FTimedTaskEventEarlyTriggerTest, "System::Core::Tasks::TimedTaskEvent::EarlyTrigger", "[ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		FTimedTaskEvent Event(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromMilliseconds(500));
+		std::atomic<bool> bExecuted = false;
+		FTask Task = Launch(UE_SOURCE_LOCATION, [&bExecuted] { bExecuted.store(true, std::memory_order_relaxed); }, Prerequisites(Event));
+
+		Event.Trigger();
+		CHECK(Task.Wait(FTimespan::FromSeconds(10)));
+		CHECK(bExecuted.load(std::memory_order_relaxed));
+		CHECK(UE::FMonotonicTimePoint::Now() < Event.GetDeadline()); // fired ahead of the deadline
+
+		// Triggering again, and the timer thread firing it at its deadline, must both be no-ops.
+		Event.Trigger();
+		CHECK(Event.IsCompleted());
+	}
+
+	TEST_CASE_NAMED(FTimedTaskEventShutdownTest, "System::Core::Tasks::TimedTaskEvent::PendingAtShutdown", "[ApplicationContextMask][EngineFilter]")
+	{
+		// Deliberately leaves behind an event that won't trigger for an hour so that the task system teardown at the
+		// end of this process has to trigger it and join the timer thread. Without that, the thread would still be
+		// parked in its wait while the runtime is torn down around it. There is nothing to assert from in here.
+		// The clean exit of this process is the test.
+		FTimedTaskEvent Event(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromSeconds(3600));
+		Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(Event));
+		CHECK(!Event.IsCompleted());
+	}
+
+	// Tests timed event support for the -NoThreading config, where FThread is ticked by FThreadManager.
+	TEST_CASE_NAMED(FTimedTaskEventNoThreadingTest, "System::Core::Tasks::TimedTaskEvent::NoThreading", "[ApplicationContextMask][EngineFilter]")
+	{
+		if (FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		FTimedTaskEvent Early(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromMilliseconds(20));
+		FTimedTaskEvent Late(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromMilliseconds(80));
+		FTask Task = Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(Early, Late));
+
+		CHECK(!Early.IsCompleted());
+		CHECK(!Late.IsCompleted());
+
+		bool bFiredBeforeDeadline = false;
+		bool bLateFiredFirst = false;
+
+		const UE::FMonotonicTimePoint GiveUp = UE::FMonotonicTimePoint::Now() + UE::FMonotonicTimeSpan::FromSeconds(10);
+		while (!(Early.IsCompleted() && Late.IsCompleted()) && UE::FMonotonicTimePoint::Now() < GiveUp)
+		{
+			const UE::FMonotonicTimePoint Now = UE::FMonotonicTimePoint::Now();
+			bFiredBeforeDeadline |= Early.IsCompleted() && Now < Early.GetDeadline();
+			bFiredBeforeDeadline |= Late.IsCompleted() && Now < Late.GetDeadline();
+			bLateFiredFirst |= Late.IsCompleted() && !Early.IsCompleted();
+
+			FThreadManager::Get().Tick();
+			FPlatformProcess::Sleep(0.001f);
+		}
+
+		CHECK(Early.IsCompleted());
+		CHECK(Late.IsCompleted());
+		CHECK(UE::FMonotonicTimePoint::Now() >= Late.GetDeadline());
+		CHECK(!bFiredBeforeDeadline);
+		CHECK(!bLateFiredFirst);
+
+		CHECK(Task.Wait(FTimespan::FromSeconds(10)));
+	}
+
+	TEST_CASE_NAMED(FTimedTaskEventStressTest, "System::Core::Tasks::TimedTaskEvent::Stress", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		// Hammer the wake/exit races: many events scheduled concurrently, with deadlines short enough that the heap
+		// keeps draining underneath the producers.
+		constexpr int32 NumProducers = 8;
+		constexpr int32 NumEventsPerProducer = 500;
+
+		std::atomic<int32> NumCompleted = 0;
+
+		ParallelFor(NumProducers, [&NumCompleted](int32 ProducerIndex)
+		{
+			TArray<FTask> Tasks;
+			Tasks.Reserve(NumEventsPerProducer);
+
+			for (int32 Index = 0; Index < NumEventsPerProducer; ++Index)
+			{
+				// Deliberately jumbled and partly already elapsed, to mix inline triggering with re-waits.
+				const double Milliseconds = double((Index * 7 + ProducerIndex * 3) % 21) - 1.0;
+				FTimedTaskEvent Event(UE_SOURCE_LOCATION, UE::FMonotonicTimeSpan::FromMilliseconds(Milliseconds));
+				Tasks.Emplace(Launch(
+					UE_SOURCE_LOCATION,
+					[&NumCompleted] { NumCompleted.fetch_add(1, std::memory_order_relaxed); },
+					Prerequisites(Event)));
+			}
+
+			CHECK(Wait(Tasks, FTimespan::FromSeconds(60)));
+		});
+
+		CHECK(NumCompleted.load(std::memory_order_relaxed) == NumProducers * NumEventsPerProducer);
 	}
 }}
 
