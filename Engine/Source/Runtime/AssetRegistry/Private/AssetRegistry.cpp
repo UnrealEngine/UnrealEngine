@@ -53,7 +53,6 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "String/RemoveFrom.h"
-#include "Tasks/Pipe.h"
 #include "Tasks/Task.h"
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
@@ -139,10 +138,6 @@
  */
 
 static FAssetRegistryConsoleCommands ConsoleCommands; // Registers its various console commands in the constructor
-
-// Serialize requests before dispatch so mutex waiters leave workers available for load/unload completion.
-// Narrow the pipe scope if parallel mount throughput regresses.
-static UE::Tasks::FPipe ActiveMountsRegistrationPipe(TEXT("ActiveMountsRegistration"));
 
 namespace UE::AssetRegistry
 {
@@ -1772,9 +1767,7 @@ void UAssetRegistryImpl::OnPreExit()
 	// Now that we are no longer holding the lock, we can destroy the gatherer
 	GlobalGatherer.Reset();
 
-	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
-	ActiveMountsLoader.Shutdown(*this, ActiveMountEvents);
-	ActiveMountEvents.Broadcast();
+	ActiveMountsLoader.Shutdown(*this);
 }
 
 void UAssetRegistryImpl::FinishDestroy()
@@ -6209,19 +6202,34 @@ bool UAssetRegistryImpl::ActiveMountsRegisterAndLoadFilePathSynchronous(FStringV
 		ensureMsgf(false, TEXT("ActiveMountsRegisterAndLoadFilePathSynchronous called with an invalid empty StateFilePath."));
 		return false;
 	}
-
-	UE::AssetRegistry::Impl::FEventContext EventContext;
-	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
 	LLM_SCOPE(ELLMTag::AssetRegistry);
-	bool bResult = ActiveMountsLoader.TryRegisterAssetProviderAndAppendStateOutsideARLock(*this, EventContext,
-		ActiveMountEvents, StateFilePath);
-	Broadcast(EventContext);
-	ActiveMountEvents.Broadcast();
-	return bResult;
+
+	TSharedPtr<std::atomic<uint32>> Result = MakeShared<std::atomic<uint32>>();
+	*Result = 0;
+	UE::Tasks::FTask WaitTask;
+	ActiveMountsLoader.TryRegisterAssetProviderAndAppendStateOutsideARLock(*this, StateFilePath,
+		[Result](bool bSucceeded)
+		{
+			*Result = 1 + (bSucceeded ? 1 : 0);
+		}, &WaitTask);
+	ActiveMountsLoader.WaitJoin(*this, [&Result]()
+		{
+			return *Result != 0;
+		});
+	WaitTask.Wait();
+	if (*Result == 0)
+	{
+		// Rare races during multiple registrations may spuriously issue this error; see the TODO in WaitJoin
+		UE_LOGF(LogAssetRegistry, Error,
+			"ActiveMountsRegisterAndLoadFilePathSynchronous failed because the completion function was not called before WaitJoin returned. "
+			"Returning false, without completion of the async task.");
+		return false;
+	}
+	return (*Result - 1) != 0;
 }
 
 void UAssetRegistryImpl::ActiveMountsRegisterAndLoadFilePathAsync(FStringView StateFilePath,
-	TFunction<void(bool bSucceeded)> OnComplete, UE::Tasks::ETaskPriority TaskPriority)
+	TFunction<void(bool bSucceeded)> OnComplete, UE::Tasks::ETaskPriority)
 {
 	if (StateFilePath.IsEmpty())
 	{
@@ -6233,20 +6241,8 @@ void UAssetRegistryImpl::ActiveMountsRegisterAndLoadFilePathAsync(FStringView St
 		return;
 	}
 
-	ActiveMountsRegistrationPipe.Launch(UE_SOURCE_LOCATION,
-		[StateFilePath = FString(StateFilePath), OnComplete = MoveTemp(OnComplete)]
-		{
-			bool bSuccess = false;
-			IAssetRegistry* GlobalAR = IAssetRegistry::Get();
-			if (GlobalAR)
-			{
-				bSuccess = GlobalAR->ActiveMountsRegisterAndLoadFilePathSynchronous(StateFilePath);
-			}
-			if (OnComplete)
-			{
-				OnComplete(bSuccess);
-			}
-		}, TaskPriority);
+	LLM_SCOPE(ELLMTag::AssetRegistry);
+	ActiveMountsLoader.TryRegisterAssetProviderAndAppendStateOutsideARLock(*this, StateFilePath, MoveTemp(OnComplete));
 }
 
 void UAssetRegistryImpl::ActiveMountsUnregisterFilePathSynchronous(FStringView StateFilePath, bool bUnloadFirst)
@@ -6258,13 +6254,30 @@ void UAssetRegistryImpl::ActiveMountsUnregisterFilePathSynchronous(FStringView S
 	}
 
 	using namespace UE::AssetRegistry;
-
 	LLM_SCOPE(ELLMTag::AssetRegistry);
-	ActiveMountsLoader.UnregisterAssetProvider(*this, StateFilePath, bUnloadFirst);
+
+	TSharedPtr<std::atomic<uint32>> Result = MakeShared<std::atomic<uint32>>();
+	*Result = 0;
+	ActiveMountsLoader.UnregisterAssetProviderAsync(*this, StateFilePath, bUnloadFirst,
+		[Result]()
+		{
+			*Result = 1;
+		});
+	ActiveMountsLoader.WaitJoin(*this, [&Result]()
+		{
+			return *Result != 0;
+		});
+	if (*Result == 0)
+	{
+		// Rare races during multiple registrations may spuriously issue this error; see the TODO in WaitJoin
+		UE_LOGF(LogAssetRegistry, Error,
+			"ActiveMountsUnregisterFilePathSynchronous failed because the completion function was not called before WaitJoin returned. "
+			"Returning without completion of the async task.");
+	}
 }
 
 void UAssetRegistryImpl::ActiveMountsUnregisterFilePathAsync(FStringView StateFilePath, bool bUnloadFirst,
-	TFunction<void()> OnComplete, UE::Tasks::ETaskPriority TaskPriority)
+	TFunction<void()> OnComplete, UE::Tasks::ETaskPriority)
 {
 	if (StateFilePath.IsEmpty())
 	{
@@ -6275,20 +6288,9 @@ void UAssetRegistryImpl::ActiveMountsUnregisterFilePathAsync(FStringView StateFi
 		}
 		return;
 	}
+	LLM_SCOPE(ELLMTag::AssetRegistry);
 
-	ActiveMountsRegistrationPipe.Launch(UE_SOURCE_LOCATION,
-		[StateFilePath = FString(StateFilePath), OnComplete = MoveTemp(OnComplete), bUnloadFirst]
-		{
-			IAssetRegistry* GlobalAR = IAssetRegistry::Get();
-			if (GlobalAR)
-			{
-				GlobalAR->ActiveMountsUnregisterFilePathSynchronous(StateFilePath, bUnloadFirst);
-			}
-			if (OnComplete)
-			{
-				OnComplete();
-			}
-		}, TaskPriority);
+	ActiveMountsLoader.UnregisterAssetProviderAsync(*this, StateFilePath, bUnloadFirst, MoveTemp(OnComplete));
 }
 
 void UAssetRegistryImpl::ActiveMountsLoadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
@@ -6380,6 +6382,29 @@ void UAssetRegistryImpl::ActiveMountsReportWhenIdle(TFunction<void()> OnIdle)
 	ActiveMountsLoader.ReportWhenIdle(*this, ActiveMountEvents, MoveTemp(OnIdle));
 	ActiveMountEvents.Broadcast();
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+void UAssetRegistryImpl::ActiveMountsTestAddMockAssetProvider(FStringView StateFilePath,
+	TConstArrayView<FString> MountPointLongPackageNames)
+{
+	ActiveMountsLoader.AddMockAssetProvider(StateFilePath, MountPointLongPackageNames);
+}
+
+void UAssetRegistryImpl::ActiveMountsTestRemoveMockAssetProvider(FStringView StateFilePath)
+{
+	ActiveMountsLoader.RemoveMockAssetProvider(*this, StateFilePath);
+}
+
+bool UAssetRegistryImpl::ActiveMountsTestIsInitialized()
+{
+	return ActiveMountsLoader.IsInitialized();
+}
+
+void UAssetRegistryImpl::ActiveMountsTestWaitJoin()
+{
+	ActiveMountsLoader.WaitJoin(*this);
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::AssetRegistry
 {

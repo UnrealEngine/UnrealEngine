@@ -28,6 +28,18 @@ enum class EMountState : uint8
 };
 
 /**
+ * Possible states for AssetProviders, used to manage an AssetProviders registration when multiple calls are made to
+ * register it or unregister it at once.
+ */
+enum class ERegistrationState : uint8
+{
+	// There is no Unregistered state; AssetProviders are destroyed rather than set to Unregistered.
+	Registering,
+	Registered,
+	Unregistering,
+};
+
+/**
  * A source of AssetDatas for the ActiveMountsLoader to apply to the AssetRegistry. Currently the only such source is
  * a cooked AssetRegistry.bin file on disk. The filepath for a registered AssetRegistry.bin file is stored in an
  * AssetProvider, and a record of the MountPoints that contain the AssetData paths within the AssetProvider are stored
@@ -102,16 +114,30 @@ public:
 	bool IsErrorNoUnload() const;
 	void SetIsErrorNoUnload(bool bValue);
 
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Whether this AssetProvider is a mock AssetProvider added by an automation test. */
+	bool IsMockProvider() const;
+	void SetIsMockProvider(bool bValue);
+#endif // WITH_DEV_AUTOMATION_TESTS
+
+	/** The RegistrationState, determined by the last or current call to register or unregister functions. */
+	ERegistrationState GetRegistrationState() const;
+	void SetRegistrationState(ERegistrationState Value);
+
 private:
 	const FString FilePath;
 	UE::Tasks::FTask LoadTask;
 	FixedTagPrivate::FWeakStorePtr Store;
 	uint32 LoadRefCount = 0;
+	ERegistrationState RegistrationState = ERegistrationState::Registering;
 	bool bInitialProvider : 1 = false;
 	bool bShutdown : 1 = false;
 	bool bRequestedShutdown : 1 = false;
 	bool bHasMissingMountPoints : 1 = false;
 	bool bErrorNoUnload : 1 = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	bool bIsMockProvider : 1 = false;
+#endif // WITH_DEV_AUTOMATION_TESTS
 };
 
 /**
@@ -225,6 +251,42 @@ struct FMountLoadEventSubscriber : public FRefCountedObject
 };
 
 /**
+ * A record of a call to Unregister that needs to wait on several completions before it can continue.
+ * Some completions have a TSharedPtr to this record, others examine the complete list of PendingUnregisters
+ * during a completion event and mark the ones that have completed their event.
+ */
+struct FUnregisterData
+{
+	FAssetProvider* AssetProvider = nullptr;
+	TFunction<void(bool bSucceeded)> OnComplete;
+	bool bUnloadsComplete = false;
+	bool bLoadsComplete = false;
+	bool bStartUnregisterComplete = false;
+
+	bool IsComplete() const
+	{
+		return bUnloadsComplete && bLoadsComplete && bStartUnregisterComplete;
+	}
+};
+
+/**
+ * A record of a call to a Register or Unregister function that could not be immediately started
+ * because another Register or Unregister function was already in progress on the same AssetProvider.
+ * A list of these records is examined after the conclusion of each Register/Unregister to see if a pending
+ * one can now be started. Calls to Register and Unregister functions on the same AssetProvider have the
+ * contract that they will be activated and completed in the order in which they were called.
+ */
+struct FPendingRegistrationOp
+{
+	FString StateFilePath;
+	TFunction<void(bool bSucceeded)> OnComplete;
+	ERegistrationState OpType = ERegistrationState::Registering;
+
+	// Used only by ERegistrationState::Unregistering
+	bool bUnloadFirst = false;
+};
+
+/**
  * The implementation of ActiveMountsLoading. This implementation class is created only when the feature is enabled
  * in the current process. It holds data about how to reload each mountpoint and manages their state in an
  * unload/reload state machine.
@@ -240,8 +302,7 @@ public:
 	 * Called by FActiveMountsLoaderWrapper::Shutdown. Signals threads to shutdown and reports all EventRefs that
 	 * must be waited on for those threads to terminate. Followed by a call to FinishShutdown after waiting.
 	 */
-	void StartShutdown(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-		TArray<UE::Tasks::FTask>& OutWaitOnAsync);
+	void StartShutdown(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext);
 	/**
 	 * Called by FActiveMountsLoaderWrapper::Shutdown after waiting on EventRefs from StartShutdown. Clears all
 	 * internal data, FActiveMountsLoader can now be deleted.
@@ -265,26 +326,32 @@ public:
 
 	void OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		FInterfaceWriteScopeLock& ProofOfWriteLock);
-	bool TryRegisterAssetProviderAndAppendStateOutsideARLock(UAssetRegistryImpl& UARI, FEventContext& AREventContext,
-		FActiveMountEvents& EventContext, FStringView StateFilePath);
+	void TryRegisterAssetProviderAndAppendStateOutsideARLock(UAssetRegistryImpl& UARI,
+		FActiveMountEvents& EventContext, FStringView StateFilePath, TFunction<void(bool bSucceeded)> OnComplete);
+	/**
+	 * Synchronous legacy poor-performance function to register an AssetProvider. Not deferrable
+	 * (@see FPendingRegistrationOp); if it cannot start immediately, it logs an error, fails, and returns false.
+	 */
 	bool TryLoadStateAndRegisterAssetProvider(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		FInterfaceWriteScopeLock& ProofOfWriteLock, FPakPlatformFile* PakPlatformFile, FStringView StateFilePath,
 		FAssetRegistryState& OutLoadedState);
 	/**
-	 * Called by FActiveMountsLoaderWrapper::UnregisterAssetProvider. Signals the AssetProvider's load thread to
-	 * shutdown if it exists and reports the EventRefs that must be waited on for it to terminate.
-	 * Followed by a call to FinishUnregisterAssetProvider after waiting. Returns false if the AssetProvider does
-	 * not exist; FinishUnregisterAssetProvider should not be called in that case.
+	 * Called by FActiveMountsLoaderWrapper::UnregisterAssetProviderAsync. Signals the AssetProvider's load thread to
+	 * shutdown if it exists. Might early exit and return null if there is no work to do, otherwise it returns an
+	 * FUnregisterData for reference; this FUnregisterData has been registered with the events that will trigger
+	 * its FinishUnregisterAssetProvider when complete.
+	 *
+	 * May be deferred (@see FPendingRegistrationOp); OnComplete is not called until it is activated and completes.
 	 */
-	bool TryStartUnregisterAssetProvider(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-		TArray<UE::Tasks::FTask>& OutWaitOnAsync, FEventRef& NotifyUnloadComplete, FStringView StateFilePath,
-		bool bUnloadFirst);
+	TSharedPtr<FUnregisterData> TryStartUnregisterAssetProvider(UAssetRegistryImpl& UARI,
+		FActiveMountEvents& EventContext, FStringView StateFilePath, bool bUnloadFirst,
+		TFunction<void(bool bSucceeded)> OnComplete);
 	/**
-	 * Called by FActiveMountsLoaderWrapper::UnregisterAssetProvider after waiting on EventRefs from StartShutdown.
+	 * Called by the last of the completion events subscribed to from TryStartUnregisterAssetProvider.
 	 * Clears the AssetProvider's data and the data of any MountPoints it owned.
 	 */
 	void FinishUnregisterAssetProvider(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-		FStringView StateFilePath);
+		const TSharedPtr<FUnregisterData>& UnregisterData);
 
 	void InitialProviderReport(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		FAssetProviderInitData& StateInitData);
@@ -299,12 +366,21 @@ public:
 		FInterfaceWriteScopeLock& ProofOfWriteLock,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints);
 
+#if WITH_DEV_AUTOMATION_TESTS
+	void AddMockAssetProvider(FStringView StateFilePath, TConstArrayView<FString> MountPointLongPackageNames);
+	void RemoveMockAssetProvider(FStringView StateFilePath);
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 private:
 	/**
 	 * Inspect all of the AssetDatas in the AssetRegistryState loaded by an AssetProvider to find which MountPoints
 	 * should be associated with it.
 	 */
-	void ParseInitialState(FAssetProvider& AssetProvider, const FAssetRegistryState& State);
+	void ParseInitialState(FAssetProvider& AssetProvider, const FAssetRegistryState& State
+#if WITH_DEV_AUTOMATION_TESTS
+		, const TOptional<TArray<FString>>& MockMountPoints
+#endif
+	);
 	FMountPointData& FindOrAddMountPointData(UE::PackageName::IMountPoint* MountPoint, EMountState InitialState);
 	FMountPointData* FindMountPointData(UE::PackageName::IMountPoint* MountPoint);
 	/**
@@ -330,6 +406,29 @@ private:
 		FActiveMountEvents& EventContext);
 	/** The DoTask function for the UnloadTask for any requested MountPoint unloads. */
 	void RunMountPointUnloadTask(UAssetRegistryImpl& UARI);
+	/** Function launched in a Task to load an AssetProvider's state and finish its Registration. */
+	static void StaticRunRegisterTask(UAssetRegistryImpl& UARI, FAssetProvider* AssetProvider,
+		TFunction<void(bool bSucceeded)> OnComplete, uint64 TaskHandle);
+	/**
+	 * One of the completion events for UnregisterAssetProvider: the portion of the function that can only execute
+	 * after leaving the ActiveMountsLock to process events. This portion cannot execute within the function in a
+	 * temporary Unlock/Lock block, because not all callers can handle exiting and reentering the lock.
+	 */
+	static void StaticContinuationForUnregisterAssetProvider(UAssetRegistryImpl& UARI,
+		TSharedPtr<FUnregisterData> UnregisterData);
+	/** One of the completion events for UnregisterAssetProvider: the Unloads of its MountPoints has completed. */
+	static void StaticOnUnloadCompleteForUnregisterAssetProvider(UAssetRegistryImpl& UARI,
+		TSharedPtr<FUnregisterData> UnregisterData);
+	/**
+	 * Executor of one of the completion events for UnregisterAssetProvider: the LoadTask of an AssetProvider has
+	 * shutdown; this function marks LoadComplete for any PendingUnregister that was waiting on it.
+	 */
+	void MarkLoadCompleteForAnyUnregisterAssetProvider(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext);
+	/**
+	 * Called after each change to an AssetProvider's RegistrationState, to trigger any pending RegistrationOps that
+	 * were waiting on their turn to act on the AssetProvider.
+	 */
+	void TriggerAvailableRegistrationOps(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext);
 
 	TSet<FAssetProviderSetKey> AssetProviders;
 	TSet<FMountPointData> MountPoints;
@@ -339,21 +438,20 @@ private:
 	TMap<TRefCountPtr<UE::PackageName::IMountPoint>, TArray<TRefCountPtr<FMountLoadEventSubscriber>>> UnloadSubscribers;
 	/** The list of callbacks that are waiting on ReportWhenIdle. */
 	TArray<TFunction<void()>> OnIdleSubscribers;
-	/**
-	 * An additional lock entered into by registration and unregistration functions. Unregistration functions have to
-	 * wait outside of the usual ActiveMountsLoader lock on FActiveMountsLoaderWrapper::ActiveMountsLock because the
-	 * tasks they wait on need to enter that lock. But we need to force only a single register/unregister to happen at
-	 * once, so we have this lock. This lock must always be entered before entering the ActiveMountsLock. That creates
-	 * a complex detail since it is possible the FActiveMountsLoader pointer holding this RegistrationLock is deleted
-	 * during shutdown while we are about to try entering the RegistrationLock. We handle that detail by storing a
-	 * shared pointer to the lock that might outlive the FActiveMountsLoader that created it.
-	 */
-	TSharedPtr<UE::FRecursiveMutex> RegistrationLock;
+	TArray<TSharedPtr<FUnregisterData>> PendingUnregisters;
+	TArray<FPendingRegistrationOp> PendingRegistrationOps;
+	TMap<uint64, UE::Tasks::FTask> ActiveFireAndForgetTasks;
+#if WITH_DEV_AUTOMATION_TESTS
+	TMap<FString, TArray<FString>> MockAssetProviders;
+#endif
+
 	/**
 	 * The UnloadTask is created on demand if not yet created and it will keep running until it finds no more work to
 	 * do and exits. When the task exits it clears this reference to itself.
 	 */
 	UE::Tasks::FTask UnloadTask;
+	/** Identifiers for tasks stored in ActiveFireAndForgetTasks so that they can remove themselves when complete. */
+	uint64 NextTaskHandle = 0;
 	/**
 	 * A count of how many FMountPoints have been requested to unload and not yet unloaded. Used to manage the
 	 * async task that unloads them. This value contractually equals the number of FMountPointDatas that are in the

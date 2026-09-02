@@ -1097,8 +1097,10 @@ public:
 	 */
 	virtual bool ActiveMountsRegisterAndLoadFilePathSynchronous(FStringView StateFilePath) = 0;
 	/**
-	 * Runs ActiveMountsRegisterAndLoadFilePathSynchronous async. OnComplete is called from an async thread, possibly
-	 * after engine shutdown. Caller should handle threadsafety and test IAssetRegistry::Get != nullptr if used.
+	 * Runs ActiveMountsRegisterAndLoadFilePathSynchronous async. OnComplete might be called from the calling thread
+	 * or from an async thread, possibly after engine shutdown. Caller should handle threadsafety and should not hold
+	 * a lock used by the callback when waiting on it, and should test IAssetRegistry::Get != nullptr if used.
+	 * TaskPriority is currently unused.
 	 */
 	virtual void ActiveMountsRegisterAndLoadFilePathAsync(FStringView StateFilePath,
 		TFunction<void(bool bSucceeded)> OnComplete = TFunction<void(bool bSucceeded)>(),
@@ -1109,8 +1111,10 @@ public:
 	 */
 	virtual void ActiveMountsUnregisterFilePathSynchronous(FStringView StateFilePath, bool bUnloadFirst) = 0;
 	/**
-	 * Runs ActiveMountsUnregisterFilePathSynchronous async. OnComplete is called from an async thread, possibly
-	 * after engine shutdown. Caller should handle threadsafety and test IAssetRegistry::Get != nullptr if used.
+	 * Runs ActiveMountsUnregisterFilePathSynchronous async. OnComplete might be called from the calling thread
+	 * or from an async thread, possibly after engine shutdown. Caller should handle threadsafety and should not hold
+	 * a lock used by the callback when waiting on it, and should test IAssetRegistry::Get != nullptr if used.
+	 * TaskPriority is currently unused.
 	 */
 	virtual void ActiveMountsUnregisterFilePathAsync(FStringView StateFilePath, bool bUnloadFirst,
 		TFunction<void()> OnComplete = TFunction<void()>(),
@@ -1367,7 +1371,6 @@ protected:
 	 * the manage dependencies of InOutState.
 	 */
 	virtual void CopyManageDependenciesToState(FAssetRegistryState& InOutState) const = 0;
-
 };
 
 namespace UE::AssetRegistry

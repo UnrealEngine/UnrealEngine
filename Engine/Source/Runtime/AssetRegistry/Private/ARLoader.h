@@ -232,23 +232,21 @@ class FActiveMountEvents
 {
 public:
 	/**
-	 * Add a completion callback from ActiveMountsLoadAsync or ActiveMountsUnloadAsync, and the value of its
-	 * bCanceled parameter.
+	 * Add a completion callback that can only be called after exiting the ActiveMountLoader's lock. Completions
+	 * execute in order of the calls to AddCompletion. An Empty InOnComplete is ignored.
 	 */
-	void AddCompletion(TFunction<void(bool bCanceled)> InOnComplete, bool bInCanceled);
-	/** Add an OnIdle callback from ActiveMountsReportWhenIdle. */
-	void AddIdle(TFunction<void()> InOnIdle);
-	/** Send all of the added events. Must be called outside of the AssetRegistry's locks. */
+	void AddCompletion(TFunction<void()> InOnComplete);
+
+	/** Syntactic sugar: Call AddCompletion with a wrapper to pass in the bool. */
+	void AddCompletionWithCancelParam(TFunction<void(bool bCanceled)> InOnComplete, bool bCanceled);
+	/** Syntactic sugar: Call AddCompletion with a wrapper to pass in the bool. */
+	void AddCompletionWithSuccessParam(TFunction<void(bool bSucceeded)> InOnComplete, bool bSucceeded);
+
+	/** Send all of the added events. Must be called outside of the ActiveMountLoader's and AssetRegistry's locks. */
 	void Broadcast();
 
 private:
-	struct FCompletionData
-	{
-		TFunction<void(bool bCanceled)> OnComplete;
-		bool bCanceled = false;
-	};
-	TArray<FCompletionData> CompletionEvents;
-	TArray<TFunction<void()>> IdleCallbacks;
+	TArray<TFunction<void()>> CompletionEvents;
 };
 
 /**
@@ -278,7 +276,7 @@ public:
 	 * Called during AssetRegistry shutdown. Signals any active ActiveMountsLoader threads to terminate, waits for
 	 * them, and shuts down the ActiveMountsLoader.
 	 */
-	void Shutdown(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext);
+	void Shutdown(UAssetRegistryImpl& UARI);
 	/** Report whether the full ActiveMountsLoader is currently enabled. */
 	bool IsEnabled();
 
@@ -307,9 +305,15 @@ public:
 	/** @see IAssetRegistry::ActiveMountsInitialize. */
 	void OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		FInterfaceWriteScopeLock& ProofOfWriteLock);
-	/** @see IAssetRegistry::ActiveMountsRegisterAndLoadFilePathSynchronous. */
-	bool TryRegisterAssetProviderAndAppendStateOutsideARLock(UAssetRegistryImpl& UARI, FEventContext& AREventContext,
-		FActiveMountEvents& EventContext, FStringView InStateFilePath);
+	/**
+	 * @see IAssetRegistry::ActiveMountsRegisterAndLoadFilePathSynchronous. In addition to calling that function
+	 * if ActiveMounts is enabled, this function will fallback to loading and appending the state if not enabled.
+	 * In and only in the not enabled case, this function will set OutWaitTask to the launched Task that must be
+	 * waited on. Callers must Wait on either this Task or on the WaitJoin function (or both) to await completion.
+	 */
+	void TryRegisterAssetProviderAndAppendStateOutsideARLock(UAssetRegistryImpl& UARI,
+		FStringView InStateFilePath, TFunction<void(bool bSucceeded)> OnComplete = TFunction<void(bool)>(),
+		UE::Tasks::FTask* OutWaitTask = nullptr);
 	/**
 	 * Called by internal AssetRegistry code to load and register the AssetRegistry files for built-in plugins, called
 	 * immediately after the initial premade AssetRegistry is loaded. If successful, this function also triggers
@@ -321,9 +325,11 @@ public:
 	/**
 	 * Deactivate a file as an AssetProvider, clearing the data about it from memory. AssetDatas in MountPoints
 	 * provided by the AssetProvider can no longer be unloaded or reloaded (until the AssetProvider is registered
-	 * again). Invalid to call on the premade initial provider.
+	 * again). Invalid to call on the premade initial provider. This function takes no action if ActiveMounts is
+	 * not enabled; caller must instead call Remove functions on the AssetRegistry directly.
 	 */
-	void UnregisterAssetProvider(UAssetRegistryImpl& UARI, FStringView InStateFilePath, bool bUnloadFirst);
+	void UnregisterAssetProviderAsync(UAssetRegistryImpl& UARI, FStringView InStateFilePath, bool bUnloadFirst,
+		TFunction<void()> OnComplete = TFunction<void()>());
 	/**
 	 * Called when the premade AssetRegistryState has finished loading and is added to the AssetRegistry. We do not
 	 * yet try to identify the MountPoints used by the AssetDatas within the AssetRegistryState, because identifying
@@ -360,11 +366,30 @@ public:
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints);
 
 	/**
+	 * WaitJoin on every task that can block the completion of asynchronous function calls on this API,
+	 * until no tasks remain or IsDoneWaiting returns true. Used to allow synchronous callers to wait on their
+	 * async function call to complete without deadlocking due to lack of available threads to process the pending
+	 * tasks.
+	 */
+	void WaitJoin(UAssetRegistryImpl& UARI, TFunction<bool()> IsDoneWaiting = TFunction<bool()>(),
+		bool bWaitDuringShutdown = false);
+
+	/**
 	 * Report whether the configuration settings specify that the full ActiveMountsLoader should be enabled. Should only
 	 * be used during InitializeConfig or by functions that need to execute before it, such as
 	 * UE::AssetRegistry::Premade::FPreloader.
 	 */
 	static bool IsEnabledByConfig();
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Return ActiveMountsIsEnabled() && Initialize has been called. Some callers can not call Initialize. */
+	bool IsInitialized();
+	/** Adds the MockAssetProvider but does not register it. Noop if !IsEnabled(). */
+	void AddMockAssetProvider(FStringView InStateFilePath, TConstArrayView<FString> MountPointLongPackageNames);
+	/** Removes the MockAssetProvider, unregistering it if necessary. Noop if !IsEnabled(). */
+	void RemoveMockAssetProvider(UAssetRegistryImpl& UARI, FStringView InStateFilePath);
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 private:
 	/**
 	 * Called by all public functions, even when the full ActiveMountsLoader is enabled. When disabled, operates as
@@ -376,11 +401,6 @@ private:
 	void Lock();
 	/** Unlock ActiveMountsLock. */
 	void Unlock();
-	/**
-	 * Return the lock that must be entered around AssetDataProvider register/deregister functions. Returns
-	 * nullptr if full ActiveMountsLoader is not enabled.
-	 */
-	TSharedPtr<UE::FRecursiveMutex> GetRegistrationLock();
 
 	/**
 	 * Lock that guards the ActiveMountsLoader's data, separate from the AssetRegistry's data so that we do not block

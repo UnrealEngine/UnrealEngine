@@ -249,6 +249,14 @@ public:
 	DECLARE_DERIVED_EVENT(UAssetRegistryImpl, IAssetRegistry::FEnumerateAssetsEvent, FEnumerateAssetsEvent)
 	virtual FEnumerateAssetsEvent& OnEnumerateAssetsEvent() override;
 
+#if WITH_DEV_AUTOMATION_TESTS
+	void ActiveMountsTestAddMockAssetProvider(FStringView StateFilePath,
+		TConstArrayView<FString> MountPointLongPackageNames);
+	void ActiveMountsTestRemoveMockAssetProvider(FStringView StateFilePath);
+	bool ActiveMountsTestIsInitialized();
+	void ActiveMountsTestWaitJoin();
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 protected:
 	virtual void SetManageReferences(const TMultiMap<FAssetIdentifier, FAssetIdentifier>& ManagerMap,
 		bool bClearExisting, UE::AssetRegistry::EDependencyCategory RecurseType,
@@ -485,6 +493,7 @@ private:
 	friend FAssetDataGatherer;
 	friend UE::AssetRegistry::FAssetRegistryImpl;
 	friend UE::AssetRegistry::Impl::FActiveMountsLoader;
+	friend UE::AssetRegistry::Impl::FActiveMountsLoaderWrapper;
 	friend UE::AssetRegistry::Premade::FAsyncConsumer;
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
