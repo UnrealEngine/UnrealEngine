@@ -256,10 +256,11 @@ export class TestDataV2 implements TestVersionFetcher {
    
     }
 
-    async fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void) {
+    async fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void, testsToFetch?: TestNameRef[]) {
 
         const streamId = streamRef.id;
-        const tests: Map<string, TestNameRef> = new Map(streamRef.tests.filter((t) => t.version >= this.version).map((t) => [t.id, t]));
+        const requested = !testsToFetch? undefined : new Set(testsToFetch);
+        const tests: Map<string, TestNameRef> = new Map(streamRef.tests.filter((t) => t.version >= this.version && (!requested || requested.has(t))).map((t) => [t.id, t]));
         const tags: Map<string, TestTagRef> = new Map(streamRef.tags.filter((t) => t.version >= this.version).map((t) => [t.id, t]));
         const meta: Map<string, MetadataRef> = new Map(streamRef.meta.filter((m) => m.version >= this.version).map((m) => [m.id, m]));
 
@@ -438,16 +439,34 @@ export class TestDataV2 implements TestVersionFetcher {
     async fetchTestIssues(storage: ITestIssueData, weeks: number, testRefs?: TestNameRef[], phaseRefs?: TestPhaseRef[], fingerprints?: string[]) {
 
         if (!testRefs?.length && !phaseRefs?.length && !fingerprints?.length) {
-            return;
+            return [];
         }
 
         const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * millisecondsInMinute));
 
+        const indexed: string[] = [];
         const responses = await getTestIssues(minQueryDate.toISOString(), testRefs?.map(t => t.id), phaseRefs?.map(p => p.id), fingerprints);
         responses.forEach(issueData => {
-            const issue = new TestIssueProxyV2(this.createTestIssueInternal(issueData));
-            issue.indexToStorage(storage);
+            const item = this.createTestIssueInternal(issueData);
+            if (issueData.id) indexed.push(issueData.id);
+            // reuse the known proxy so views keep pointing at a live object
+            const known = !issueData.id? undefined : storage.getTestIssue(issueData.id) as TestIssueProxyV2 | undefined;
+            if (!known) {
+                const issue = new TestIssueProxyV2(item);
+                issue.indexToStorage(storage);
+                return;
+            }
+            // nothing moved on the server, leave the proxy and the index alone
+            const changes = known.diffPatch(item);
+            if (!changes.link && !changes.unlink) return;
+            // reload first, unindex reads the remaining phases off the item
+            known.reload(item);
+            if (changes.unlink?.phases?.length) storage.unindexTestIssue(known, changes.unlink.phases);
+            // always, a dirty proxy can drop itself from the issue map on unindex
+            known.indexToStorage(storage);
         });
+
+        return indexed;
 
     }
 

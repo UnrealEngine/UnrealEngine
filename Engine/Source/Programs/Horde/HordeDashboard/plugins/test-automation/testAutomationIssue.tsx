@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { CommandBar, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, ICommandBarItemProps, IconButton, IContextualMenuItem, IDetailsHeaderProps, IDetailsRowProps, IPage, IPlainCardProps, IRenderFunction, Label, Link, List, mergeStyles, mergeStyleSets, MessageBar, MessageBarType, Modal, PrimaryButton, ScrollablePane, ScrollToMode, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, Text, TextField } from "@fluentui/react";
+import { CommandBar, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, ICommandBarItemProps, IconButton, IContextualMenuItem, IDetailsHeaderProps, IDetailsRowProps, IPage, IPlainCardProps, IRenderFunction, Label, Link, List, mergeStyles, mergeStyleSets, MessageBar, MessageBarType, Modal, PrimaryButton, ScrollablePane, ScrollToMode, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, Text, TextField, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
@@ -11,19 +11,24 @@ import { projectStore } from "horde/backend/ProjectStore";
 import { action, makeObservable, observable } from "mobx";
 import { StreamData } from "horde/backend/Api";
 import { EventLevel } from "./testEventsModel";
+import { PollBase } from "horde/backend/PollBase";
 import { getHordeTheme } from "horde/styles/theme";
 import { getHordeStyling } from "horde/styles/Styles";
 import { TestPhaseOutcome } from "./api";
 import { PhaseEventsPane } from "./testAutomationEvents";
 import { JobContext } from "./phaseCompare";
 import { ChangeButton } from "horde/components/ChangeButton";
+import { msecToElapsed } from "horde/base/utilities/timeUtils";
 
 const issueListHeaderHeight = 42;
 const maxNumberOfErrorEvents = 5;
 const maxSizeOfErrorEvent = 300;
 const maxDays = defaultQueryWeeks * 7;
+// pulse cadence, matching Build Health's step outcome table
+const testIssueRefreshTime = 120000;
 
 const sectionTitleBackground = () => dashboard.darktheme? "#67676722" : "#8f8f8f68";
+const sectionTitleEdge = () => dashboard.darktheme ? getHordeStyling().modeColors.background + "cb" : "#c4c3c3cb";
 
 const issueStyles = {
     linkTag: {
@@ -159,11 +164,12 @@ const getCustomClasses = () => {
    return customClasses;
 }
 
-type IssueNavInfo = { issueKey?: string };
+type IssueNavInfo = { issueKey?: string, selectedKeys?: string[] };
 const issueNavInfoKey = 'issueNavInfo';
 
-class TestIssueContext {
+class TestIssueContext extends PollBase {
     constructor(handler: TestDataHandler, status: TestMetaStatus) {
+        super(testIssueRefreshTime);
         this._dataHandler = handler;
         this.testStatus = status;
         this._unAcknowlegeIssues = [];
@@ -173,9 +179,71 @@ class TestIssueContext {
         this.init();
     }
 
+    // stop the pulse for good, PollBase.stop only clears the current timer
+    dispose() {
+        this._disposed = true;
+        this._forcedRefresh = false;
+        this._queuedRefresh = false;
+        this.stop();
+    }
+
+    // the only funnel into PollBase's timer, and it re-arms before it ever reaches poll
+    async update() {
+        if (this._disposed) return;
+        return super.update();
+    }
+
+    // a manual click refreshes even while paused, staged edits survive it
+    requestRefresh() {
+        if (this._disposed) return;
+        this._forcedRefresh = true;
+        this.forceUpdate();
+    }
+
+    // invalidate the caches, refetch, then re-read the latest sessions
+    async poll(): Promise<void> {
+        // consume before any early out, a dropped click must not force a later tick
+        const forced = this._forcedRefresh;
+        this._forcedRefresh = false;
+
+        // forceUpdate clears PollBase's in flight flag, so guard against interleaving resets
+        if (this.refreshing || this._disposed) {
+            return;
+        }
+
+        if ((this.isRefreshPaused && !forced) || !this.isKnownIssuesLoaded) {
+            // owed tick, resumeRefresh runs it as soon as the user is done
+            if (this.isRefreshPaused) this._queuedRefresh = true;
+            return;
+        }
+
+        this._queuedRefresh = false;
+
+        this.setRefreshing(true);
+        try {
+            // let it finish, bailing mid way would leave the history reset
+            await this._dataHandler.refreshTestSessions(this.testStatus.test);
+            if (this._disposed) return;
+            // phase outcomes only move when the test ran again, and this has to read before init snapshots it
+            const phaseIds = this.sessionsKey !== this._sessionsKey? this.phaseIds : undefined;
+            await testIssueHandler.refreshTest(this.testStatus.test, phaseIds, this.stream);
+            if (this._disposed) return;
+            this.init();
+            this.setLastRefreshDate();
+        } finally {
+            this.setRefreshing(false);
+        }
+    }
+
     init() {
         this._latestSessions = this.testStatus.getMetadataLastSessions().map(([, session]) => session);
+        this._sessionsKey = this.sessionsKey;
         this.gatherFromPhases();
+    }
+
+    // latest session per metadata, a re-run at the same commit counts as new
+    private get sessionsKey() {
+        return this.testStatus.getMetadataLastSessions().map(([, s]) => s.id).sort().join();
     }
 
     gatherFromPhases() {
@@ -321,7 +389,30 @@ class TestIssueContext {
         this.updateUnAcknowledgeIssues();
     }
 
-    async acknowledgeIssue(issue: TestIssue) {
+    // pass onClash to adopt an issue somebody else already acknowledged instead of posting a duplicate
+    async acknowledgeIssue(issue: TestIssue, onClash?: (existing: TestIssueProxy, message: string) => void) {
+
+        if (!!onClash) {
+            const existing = await this.findAcknowledgedClash(issue);
+            if (!!existing) {
+                const kept = this.carryOverToAdopted(issue, existing);
+                let saveFailed = false;
+                if (existing.isDirty) {
+                    // keep the adopt itself succeeding, a rejected carry over only drops the staged fields
+                    saveFailed = !await existing.commit().catch(() => false);
+                    if (saveFailed) existing.revert();
+                }
+                // resync from storage, the clash query may have brought in more than the clash
+                this.setKnownIssues(testIssueHandler.getAllIssuesByTestId(this.testStatus.test.id));
+                onClash(existing, [
+                        `Already acknowledged as ${existing.displayName}.`,
+                        !kept.length? undefined : `Kept its ${kept.join(' and ')}.`,
+                        !saveFailed? undefined : "Failed to apply your changes to it."
+                    ].filter(part => !!part).join(' '));
+                return existing;
+            }
+        }
+
         const newProxy = await testIssueHandler.post(issue, this.testStatus.test);
         if(!!newProxy) {
             this._knownIssues?.splice(0, 0, newProxy);
@@ -329,6 +420,47 @@ class TestIssueContext {
             this.removeUnAcknowledgeIssue(issue);
         }
         return newProxy;
+    }
+
+    // somebody may have acknowledged the same failure since the last pulse, a fingerprint scoped query is never cached
+    private async findAcknowledgedClash(issue: TestIssue) {
+
+        const phaseIds = (issue.phases ?? []).map(p => p.phaseId);
+        if (!issue.errorFingerprints.length || !phaseIds.length) return;
+
+        await testIssueHandler.query(undefined, undefined, issue.errorFingerprints);
+
+        // only a full cover is a duplicate, a partial one is a distinct issue the post still has to create
+        return testIssueHandler.getAllIssuesByTestId(this.testStatus.test.id).find(known =>
+                issue.errorFingerprints.every(fingerprint => known.matchFingerprint(fingerprint))
+                && phaseIds.every(phaseId => known.matchPhase(phaseId)));
+    }
+
+    // fill the blanks only, whoever acknowledged first keeps their edits. returns what was left alone
+    private carryOverToAdopted(issue: TestIssue, existing: TestIssueProxy) {
+
+        const kept: string[] = [];
+
+        if (!!issue.summary && issue.summary !== existing.summary) {
+            if (!existing.summary) { existing.summary = issue.summary } else { kept.push("summary") }
+        }
+        if (!!issue.notes && issue.notes !== existing.notes) {
+            if (!existing.notes) { existing.notes = issue.notes } else { kept.push("notes") }
+        }
+        if (!!issue.externalIssueKey && issue.externalIssueKey !== existing.externalIssueKey) {
+            if (!existing.externalIssueKey) {
+                existing.externalIssueKey = issue.externalIssueKey;
+            } else {
+                kept.push(`${dashboard.externalIssueService?.name ?? "external"} key ${existing.externalIssueKey}`);
+            }
+        }
+        if (!!issue.jobIssueIds?.length) {
+            const merged = new Set(existing.jobIssueIds ?? []);
+            issue.jobIssueIds.forEach(id => merged.add(id));
+            if (merged.size !== (existing.jobIssueIds?.length ?? 0)) existing.jobIssueIds = Array.from(merged);
+        }
+
+        return kept;
     }
 
     async disbandIssue(issue: TestIssueType): Promise<boolean> {
@@ -471,18 +603,95 @@ class TestIssueContext {
     get unAcknowlegeIssues() { return this._unAcknowlegeIssues }
     get allIssues(): TestIssueType[] { return !this.knownIssues? [] : [...this.unAcknowlegeIssues, ...this.knownIssues] }
     get isKnownIssuesLoaded() { return !!this._knownIssues }
+    get duplicateIssueGroups(): TestIssueProxy[][] {
+        // a shared fingerprint with one issue's phases covering the other's, most likely two users acknowledging at once
+        const issues = this._knownIssues?.filter(known => !!known.errorFingerprints.length && !!known.phases?.length) ?? [];
+        const phaseSets = new Map(issues.map(known => [known, new Set(known.phases!.map(p => p.phaseId))]));
+
+        // union find, a chain of covering issues collapses into a single group
+        const parents = issues.map((_, index) => index);
+        const find = (index: number): number => {
+            while (parents[index] !== index) {
+                parents[index] = parents[parents[index]];
+                index = parents[index];
+            }
+            return index;
+        };
+
+        // only issues sharing a fingerprint can pair, so walk those buckets rather than every pair
+        const byFingerprint = new MapSet<number>();
+        issues.forEach((known, index) => known.errorFingerprints.forEach(f => byFingerprint.get(f).add(index)));
+
+        byFingerprint.entries().forEach(([, bucket]) => {
+            const indexes = Array.from(bucket);
+            for (let a = 0; a < indexes.length; a++) {
+                for (let b = a + 1; b < indexes.length; b++) {
+                    const [rootA, rootB] = [find(indexes[a]), find(indexes[b])];
+                    // already the same group, another fingerprint linked them
+                    if (rootA === rootB) continue;
+                    const setA = phaseSets.get(issues[indexes[a]])!;
+                    const setB = phaseSets.get(issues[indexes[b]])!;
+                    const [smaller, larger] = setA.size <= setB.size? [setA, setB] : [setB, setA];
+                    if (!smaller.isSubsetOf(larger)) continue;
+                    parents[rootB] = rootA;
+                }
+            }
+        });
+
+        const groups = new Map<number, TestIssueProxy[]>();
+        issues.forEach((known, index) => {
+            const root = find(index);
+            groups.set(root, [...(groups.get(root) ?? []), known]);
+        });
+        // widest first, the covering issue names the group and is the natural merge target
+        return groups.values()
+            .filter(group => group.length > 1)
+            .map(group => group.sort((a, b) => phaseSets.get(b)!.size - phaseSets.get(a)!.size))
+            .toArray();
+    }
+
     get projectStreamColors() { return this._projectStreamColors }
     get stream() { return this._dataHandler.stream }
     get hasOnFilterChangeCallback() { return this._onFilterChangeCallback !== undefined }
+    // every phase of the test
+    get phaseIds() { return this.phases?.values().map(p => p.id).toArray() ?? [] }
+
+    // updated and setUpdated come from PollBase
+    subscribeUpdate() {
+        this.subscribe();
+    }
+
+    // not keyed on isDirty, a rejected save stays staged and would pause forever
+    get isRefreshPaused() {
+        return this.refreshPaused > 0;
+    }
 
     @observable
-    updated: number = 0;
+    refreshing: boolean = false;
     @action
-    setUpdated() {
-        this.updated += 1;
+    private setRefreshing(value: boolean) {
+        this.refreshing = value;
     }
-    subscribeUpdate() {
-        if (this.updated) { }
+
+    // only a completed refresh moves it, so it keeps growing while paused
+    @observable
+    lastRefreshDate: Date = new Date();
+    @action
+    private setLastRefreshDate() {
+        this.lastRefreshDate = new Date();
+    }
+
+    @observable
+    refreshPaused: number = 0;
+    @action
+    pauseRefresh() {
+        this.refreshPaused += 1;
+    }
+    @action
+    resumeRefresh() {
+        if (this.refreshPaused > 0) this.refreshPaused -= 1;
+        // run the owed pulse now the user is done
+        if (!this.isRefreshPaused && this._queuedRefresh) this.requestRefresh();
     }
 
     get phaseQueryLoading() { return this._dataHandler.phaseQueryLoading }
@@ -504,6 +713,14 @@ class TestIssueContext {
 
     private _cached_summary: Map<string, string>;
     private _projectStreamColors: DomainNameColors;
+    // latest sessions the phase outcomes were refreshed against
+    private _sessionsKey: string = "";
+    // lets a manual refresh through while paused
+    private _forcedRefresh: boolean = false;
+    // owed pulse, runs on resume
+    private _queuedRefresh: boolean = false;
+    // set once the view is gone
+    private _disposed: boolean = false;
 }
 
 const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
@@ -569,6 +786,57 @@ const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIss
 
 // Select + focus rows in the list, then open the first in the detail panel.
 type NavigateToIssueFn = (issues: TestIssueType[], context?: TestIssueContext, force?: boolean) => void;
+
+// pulse state, elapsed since last update, click to refresh
+const TestIssueRefreshIndicator: React.FC<{ statusContext: TestIssueContext }> = observer(({ statusContext }) => {
+    const [, setTick] = useState<number>(0);
+    const [hovered, setHovered] = useState<boolean>(false);
+
+    // isKnownIssuesLoaded is not observable, so track updated or the spinner never clears
+    statusContext.subscribeUpdate();
+
+    // this panel only, the handler wide query flags cover the whole page and would spin on unrelated work
+    const busy = statusContext.refreshing || !statusContext.isKnownIssuesLoaded || testIssueHandler.queryPhaseOutcomesLoading;
+    const showElapsed = hovered && !busy;
+
+    // re-render each second to move the elapsed time, only while it shows
+    useEffect(() => {
+        if (!showElapsed) return;
+        const tickId = setInterval(() => setTick(t => t + 1), 1000);
+        return () => clearInterval(tickId);
+    }, [showElapsed]);
+
+    const theme = getHordeTheme();
+    const paused = statusContext.isRefreshPaused;
+    const rate = useMemo(() => msecToElapsed(testIssueRefreshTime, true, true), []);
+    const elapsed = Math.max(0, Math.round((Date.now() - statusContext.lastRefreshDate.getTime())));
+
+    return <TooltipHost content={`Refresh rate: ${rate} - Click to refresh`} directionalHint={DirectionalHint.bottomRightEdge}>
+                <Stack horizontal verticalAlign="center" tokens={{childrenGap: 6}}
+                    style={{
+                        border: `1px solid ${theme.palette.neutralQuaternary}`,
+                        borderRadius: 12,
+                        padding: '3px 10px',
+                        cursor: busy? 'wait' : 'pointer',
+                        userSelect: 'none',
+                        backgroundColor: theme.palette.neutralLighter
+                    }}
+                    onClick={busy? undefined : () => statusContext.requestRefresh()}
+                    onMouseEnter={() => setHovered(true)}
+                    onMouseLeave={() => setHovered(false)}>
+                    {!busy &&
+                        <FontIcon
+                            iconName={paused? "CirclePause" : "SyncStatusSolid"}
+                            style={{ fontSize: 14, color: paused? theme.palette.neutralTertiary : getStatusColors().get(StatusColor.Success) }} />
+                    }
+                    {busy && <Spinner size={SpinnerSize.xSmall} />}
+                    <Text style={{ fontSize: 9, color: theme.palette.neutralPrimary }}>{paused? "Paused" : busy? "Refreshing" : "Updated"}</Text>
+                    {showElapsed &&
+                        <Text style={{ fontSize: 9, textAlign: 'right', color: theme.palette.neutralSecondary }}>{msecToElapsed(elapsed, true, true)} ago</Text>
+                    }
+                </Stack>
+            </TooltipHost>
+});
 
 const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: (testId: string, filters: string[]) => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void, navigateRef?: React.MutableRefObject<NavigateToIssueFn | undefined> }> = observer(({handler, status, sessionId, onFilterChange, onDismiss, onSelect, navigateRef}) => {
     const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
@@ -679,6 +947,20 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
             });
     }, [status, statusContext, statusContext.phasesWithError]);
 
+    // arm a period out, PollBase.start polls straight away
+    useEffect(() => {
+        const armId = setTimeout(() => statusContext.start(), testIssueRefreshTime);
+        return () => { clearTimeout(armId); statusContext.dispose(); };
+    }, [statusContext]);
+
+    // hold the pulse while submitting or a dialog is open
+    const listBusy = state.submitting || !!disbandTargets?.length || !!externalAssociationFor;
+    useEffect(() => {
+        if (!listBusy) return;
+        statusContext.pauseRefresh();
+        return () => statusContext.resumeRefresh();
+    }, [statusContext, listBusy]);
+
     useEffect(() => {
         if (!!statusContext.phases) {
             const phases = Array.from(statusContext.phasesWithError);
@@ -692,7 +974,12 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
             // check if there is an issue nav info and if it is, force select the issue to focus
             const issueNavInfo = userNavData.getData(issueNavInfoKey) as IssueNavInfo | undefined;
             if (!!issueNavInfo) {
-                const issue = statusContext.knownIssues.find(i => i.key === issueNavInfo.issueKey) ?? statusContext.unAcknowlegeIssues.find(i => i.key === issueNavInfo.issueKey);
+                const findIssue = (key?: string) => statusContext.knownIssues!.find(i => i.key === key) ?? statusContext.unAcknowlegeIssues.find(i => i.key === key);
+                // restore the rest of the selection first, the focused issue anchors it below
+                selection.setChangeEvents(false);
+                issueNavInfo.selectedKeys?.forEach(key => { if (!!findIssue(key)) selection.setKeySelected(key, true, false) });
+                selection.setChangeEvents(true);
+                const issue = findIssue(issueNavInfo.issueKey);
                 if (!!issue) {
                     onSelect?.(issue, statusContext, true);
                     scrollToIssue(issue);
@@ -759,7 +1046,10 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                         (target as TestIssueProxy).revert();
                     }
                 } else {
-                    finalItem = await statusContext.acknowledgeIssue(target as TestIssue);
+                    finalItem = await statusContext.acknowledgeIssue(target as TestIssue, (_, message) => {
+                        state.message = message;
+                        state.type = MessageBarType.warning;
+                    });
                 }
 
                 if (finalItem) {
@@ -790,6 +1080,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
     }, [statusContext]);
 
     const issues: TestIssueType[] = useMemo(() => statusContext.allIssues, [statusContext, statusContext.updated]);
+    const duplicateGroups = useMemo(() => statusContext.duplicateIssueGroups, [statusContext, statusContext.updated]);
 
     const selection = useMemo(() => new Selection({
         onSelectionChanged: () => {
@@ -802,6 +1093,16 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
             return item.key;
         }
     }), [statusContext]);
+
+    // hand the whole selection to the next mount, the split panel merges the focused issue in
+    useEffect(() => {
+        return () => {
+            const selectedKeys = selection.getSelection().map(i => i.key);
+            if (!selectedKeys.length) return;
+            const info = (userNavData.getData(issueNavInfoKey) as IssueNavInfo | undefined) ?? {};
+            userNavData.setData(issueNavInfoKey, { ...info, selectedKeys: selectedKeys });
+        };
+    }, [selection]);
 
     const onDisbandIssues = useCallback(async (items: TestIssueType[]) => {
         state.message = undefined;
@@ -890,7 +1191,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                     className={customClasses.actionBar}
                     styles={{ root: { padding: "10px 8px 10px 8px" } }}
                     iconProps={{ iconName: "Link" }}
-                    disabled={selectionCount < 1 || state.submitting}
+                    disabled={selectionCount < 1 || state.submitting || statusContext.refreshing}
                     onClick={() => {
                         onSetFingerprintLink(selection.getSelection())
                             .then((target) => {
@@ -906,7 +1207,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                     className={customClasses.actionBar}
                     styles={{ root: { padding: "10px 8px 10px 8px" } }}
                     iconProps={{ iconName: "RecycleBin" }}
-                    disabled={disbandableCount < 1 || state.submitting}
+                    disabled={disbandableCount < 1 || state.submitting || statusContext.refreshing}
                     onClick={() => setDisbandTargets(selection.getSelection().filter(i => i.isProxy))}
                     text={disbandableCount < 1? "Disband Issues": `Disband ${disbandableCount} Issue(s)`}
                 />
@@ -920,6 +1221,9 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                         text="Filter Phases"
                     />
                 }
+                <Stack grow horizontal horizontalAlign="end" verticalAlign="center">
+                    <TestIssueRefreshIndicator statusContext={statusContext} />
+                </Stack>
             </Stack>
             {!!state.message &&
                 <Stack style={{marginLeft: 10, marginTop: 0, maxWidth: 500}}>
@@ -928,13 +1232,32 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                         > {state.message} </MessageBar>
                 </Stack>
             }
+            {!!duplicateGroups.length &&
+                <Stack style={{marginLeft: 10, marginTop: 0, maxWidth: 700}}>
+                    <MessageBar messageBarType={MessageBarType.warning} isMultiline={true}>
+                        {"Acknowledged more than once: "}
+                        {duplicateGroups.map((group, index) =>
+                            <React.Fragment key={`dup-${group[0].key}`}>
+                                {index > 0 && ", "}
+                                <Link onClick={() => {
+                                        // Link Issues merges the selection, so it has to be this group alone
+                                        selection.setAllSelected(false);
+                                        navigateToIssue(group, statusContext, true);
+                                    }}>{group[0].displayName}</Link>
+                            </React.Fragment>
+                        )}
+                        {". Use Link Issues to merge them."}
+                    </MessageBar>
+                </Stack>
+            }
             <Stack grow style={{flex: '1 1 auto', minHeight: 0, position:'relative', marginTop: 0}}>
-                { !!statusContext.knownIssues && !testIssueHandler.queryLoading &&
+                { !!statusContext.knownIssues &&
                     <div ref={setListBoundary} style={{ height: '100%' }}>
                         <ScrollablePane>
                             <DetailsList
                                 styles={{ root: {overflowX: 'hidden !important'}}}
                                 items={issues}
+                                setKey={statusContext.testStatus.test.id}
                                 getKey={(item, index) => `issue-${item.key}-${index}`}
                                 compact={true}
                                 columns={columns}
@@ -952,7 +1275,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                         </ScrollablePane>
                     </div>
                 }
-                { testIssueHandler.queryLoading &&
+                { !statusContext.knownIssues &&
                     <Stack horizontalAlign='center' style={{ width: "100%", position: "absolute", top: 24 }} tokens={{childrenGap: 8}}>
                         <Text style={{ fontSize: 24 }}>Loading Data</Text>
                         <Spinner size={SpinnerSize.large} />
@@ -1092,7 +1415,12 @@ const TestIssueSummary: React.FC<{ issue: TestIssueType, statusContext: TestIssu
     useEffect(() => {
         if (statusContext.isKnownIssuesLoaded && (!issue.summary || !!fingerprints )) {
             statusContext.fetchErrorSummary(issue, fingerprints).then((message) => {
-                setAltMessage(message);
+                if (issue.isProxy || !!fingerprints) {
+                    setAltMessage(message);
+                } else if (message) {
+                    issue.summary = message;
+                    issue.setUpdated();
+                }
             });
         }
     }, [statusContext, statusContext.updated, issue, issue.updated, fingerprints?.join()]);
@@ -1106,6 +1434,10 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
     const [externalAssociationShown, setExternalAssociationShown] = useState<boolean>(false);
     const [confirmDisbandShown, setConfirmDisbandShown] = useState<boolean>(false);
     const [confirmRemoveExternalShown, setConfirmRemoveExternalShown] = useState<boolean>(false);
+    const [editingFields, setEditingFields] = useState<number>(0);
+    const [pendingCommits, setPendingCommits] = useState<number>(0);
+    const [saveError, setSaveError] = useState<string | undefined>();
+    const [notice, setNotice] = useState<string | undefined>();
 
     useEffect(() => {
         if (statusContext.isKnownIssuesLoaded && !issue.isProxy && issue.summary === undefined) {
@@ -1117,6 +1449,38 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
             });
         }
     }, [statusContext, statusContext.updated, issue]);
+
+    // the fields remount closed on an updated bump without reporting it
+    useEffect(() => {
+        setEditingFields(0);
+    }, [issue, issue.updated]);
+
+    // clamped, a close reported after the reset above would strand the count below zero and never hold again
+    const onFieldEditingChange = useCallback((editing: boolean) => {
+        setEditingFields(count => Math.max(0, count + (editing? 1 : -1)));
+    }, []);
+
+    // hold while the user owns the issue, onChange fires before editing off so the counts overlap
+    const holdRefresh = editingFields > 0 || pendingCommits > 0
+        || externalAssociationShown || confirmDisbandShown || confirmRemoveExternalShown;
+    useEffect(() => {
+        if (!holdRefresh) return;
+        statusContext.pauseRefresh();
+        return () => statusContext.resumeRefresh();
+    }, [statusContext, holdRefresh]);
+
+    // report a rejection and keep the staged edit for a retry, commit resolves false more often than it throws
+    const commitIssue = useCallback((apply: () => void, whatFailed: string) => {
+        apply();
+        setSaveError(undefined);
+        setPendingCommits(count => count + 1);
+        return issue.commit()
+            .then(saved => {
+                if (!saved) setSaveError(`Failed to ${whatFailed}. The change is kept locally, retry to save it.`);
+            })
+            .catch(reason => setSaveError(`Failed to ${whatFailed}: ${reason}. The change is kept locally, retry to save it.`))
+            .finally(() => setPendingCommits(count => count - 1));
+    }, [issue]);
 
     statusContext.subscribeUpdate();
 
@@ -1130,10 +1494,14 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
             text: "Acknowledge",
             style: { height: 25 },
             onClick: () => {
-                statusContext.acknowledgeIssue(issue as TestIssue)
+                setNotice(undefined);
+                setSaveError(undefined);
+                statusContext.acknowledgeIssue(issue as TestIssue, (_, message) => setNotice(message))
                     .then(issue => onIssueChange?.(issue))
+                    // the clash query can reject, unlike a post
+                    .catch(reason => setSaveError(`Failed to acknowledge the issue: ${reason}.`))
             },
-            disabled: issue.isProxy
+            disabled: issue.isProxy || statusContext.refreshing
         },
         {
             key: 'disband',
@@ -1141,7 +1509,7 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
             text: "Disband",
             style: { height: 25 },
             onClick: () => { setConfirmDisbandShown(true) },
-            disabled: !issue.isProxy
+            disabled: !issue.isProxy || statusContext.refreshing
         },
     ];
 
@@ -1233,7 +1601,7 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                         title={`Remove ${dashboard.externalIssueService?.name ?? "???"}`}
                         text='Are you sure you want to remove this association?'
                         textButton="Remove"
-                        onClick={() => { issue.externalIssueKey = undefined; return issue.commit().then(() => {}); }}
+                        onClick={() => commitIssue(() => { issue.externalIssueKey = undefined }, "remove the association")}
                         onClose={() => setConfirmRemoveExternalShown(false)}
                     />
                 }
@@ -1255,28 +1623,40 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                         {!!externalItems.length &&
                             <CommandBar styles={{ root: { height: 19, padding: 0, backgroundColor: "unset" } }}
                                 className={customClasses.actionBarAlt}
-                                key={`s-${issue.updated}`}
+                                key={`s-${issue.key}-${issue.updated}`}
                                 items={externalItems}
                                 onReduceData={() => undefined} />
                         }
                     </Stack>
                 </Stack>
+                {!!notice &&
+                    <MessageBar messageBarType={MessageBarType.warning} isMultiline={true} onDismiss={() => setNotice(undefined)}>
+                        {notice}
+                    </MessageBar>
+                }
+                {!!saveError &&
+                    <MessageBar messageBarType={MessageBarType.error} isMultiline={false} onDismiss={() => setSaveError(undefined)}>
+                        {saveError}
+                    </MessageBar>
+                }
                 <Stack style={{ overflow: 'hidden'}} grow={1} verticalFill>
                     <EditableTextField
-                        key={`s-${issue.updated}`}
+                        key={`s-${issue.key}-${issue.updated}`}
                         label="Summary"
                         text={issue.summary}
-                        onChange={(value) => { issue.summary = value; issue.commit(); }}
+                        onChange={(value) => commitIssue(() => { issue.summary = value }, "save the summary")}
+                        onEditingChange={onFieldEditingChange}
                         placeholder="add a summary"
                         disableMarkdown={true}
                     />
                 </Stack>
             </Stack>
             <EditableTextField
-                key={`n-${issue.updated}`}
+                key={`n-${issue.key}-${issue.updated}`}
                 label="Notes"
                 text={issue.notes}
-                onChange={(value) => { issue.notes = value; issue.commit(); }}
+                onChange={(value) => commitIssue(() => { issue.notes = value }, "save the notes")}
+                onEditingChange={onFieldEditingChange}
                 placeholder="add notes"
                 multiline={true}
                 style={{marginLeft: 5}}
@@ -1516,7 +1896,7 @@ const horizontalScrollTrackClass = mergeStyles({
     }
 });
 
-const HorizontalScrollStack: React.FC<{ fadeColor: string, minWidth?: number, children: React.ReactNode }> = ({ fadeColor, minWidth, children }) => {
+const HorizontalScrollStack: React.FC<{ minWidth?: number, children: React.ReactNode }> = ({ minWidth, children }) => {
     const scrollRef = useRef<HTMLDivElement>(null);
     const [atStart, setAtStart] = useState(true);
     const [atEnd, setAtEnd] = useState(true);
@@ -1547,7 +1927,8 @@ const HorizontalScrollStack: React.FC<{ fadeColor: string, minWidth?: number, ch
     }, [updateEdges, childCount]);
 
     // The fade must end on an opaque color to be visible over the chips; the bar keeps its translucent tint.
-    const edgeColor = dashboard.darktheme ? getHordeStyling().modeColors.background : "#FAF9F9";
+    const edgeColor = sectionTitleEdge();
+    const fadeColor = sectionTitleBackground();
     return (
         <Stack horizontal verticalAlign="center"
             style={{ position: 'relative', minWidth: minWidth, padding: 2, borderRadius: 4, marginBottom: 4, backgroundColor: fadeColor }}>
@@ -1556,10 +1937,10 @@ const HorizontalScrollStack: React.FC<{ fadeColor: string, minWidth?: number, ch
                 disabled={atStart} onClick={() => scrollBy(-200)}
                 styles={{ root: { zIndex: 2, width: 20, height: 'auto', alignSelf: 'stretch', borderRadius: 10 }, rootDisabled: { backgroundColor: 'transparent' } }}
             />
-            <Stack.Item grow style={{ position: 'relative', overflow: 'hidden', minWidth: 0 }}>
+            <Stack.Item grow style={{ position: 'relative', overflow: 'hidden', minWidth: 0, margin: '2px 0' }}>
                 {!atStart && <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 28, pointerEvents: 'none', zIndex: 1, background: `linear-gradient(to right, ${edgeColor}, transparent)` }} />}
                 <div ref={scrollRef} className={horizontalScrollTrackClass} onScroll={updateEdges}>
-                    <div style={{ display: 'flex', gap: 5, width: 'max-content', alignItems: 'center', padding: '2px 0' }}>
+                    <div style={{ display: 'flex', gap: 5, width: 'max-content', alignItems: 'center' }}>
                         {children}
                     </div>
                 </div>
@@ -1597,7 +1978,7 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
     const [phaseGroups, setPhaseGroups] = useState<TestPhaseStatus[][] | undefined>();
     const [missingPhases, setMissingPhases] = useState<TestPhaseRef[] | undefined>();
     const [confirmForkingShown, setConfirmForkingShown] = useState<TestPhaseStatus | undefined>(undefined);
-    const [forkingState, setForkingState] = useState<{submitting?: boolean, error?: string}>({});
+    const [changeState, setChangeState] = useState<{submitting?: boolean, error?: string}>({});
     const [confirmUnlinkFingerprint, setConfirmUnlinkFingerprint] = useState<string | undefined>();
     const [selectedFingerprints, setSelectedFingerprints] = useState<string[]>([]);
 
@@ -1623,13 +2004,21 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
         setSelectedFingerprints(issue.errorFingerprints.slice(0));
     }, [issue.errorFingerprints.join()]);
 
+    // hold the pulse while fork or unlink settle
+    const editShown = !!confirmForkingShown || !!confirmUnlinkFingerprint || !!changeState.submitting;
+    useEffect(() => {
+        if (!editShown) return;
+        statusContext.pauseRefresh();
+        return () => statusContext.resumeRefresh();
+    }, [statusContext, editShown]);
+
     issue.subscribeUpdated();
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
     statusContext.subscribeUpdate();
 
     const onForkingIssue = useCallback(async (phase: TestPhaseStatus) => {
-        forkingState.error = undefined;
-        forkingState.submitting = false;
+        changeState.error = undefined;
+        changeState.submitting = false;
 
         if (!phase.test || !phase.phaseRef) {
             console.error(`Missing test or phase reference in phase ${phase.key}`);
@@ -1663,8 +2052,8 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
             console.debug(`Failed to fetch error summary: ${reason}`);
         }
 
-        forkingState.submitting = true;
-        setForkingState({...forkingState});
+        changeState.submitting = true;
+        setChangeState({...changeState});
         const newProxy = await statusContext.acknowledgeIssue(newIssue);
         if (!!newProxy) {
             try {
@@ -1678,20 +2067,20 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                         (issue as TestIssueProxy).revert();
                     }
                     await statusContext.disbandIssue(newProxy);
-                    forkingState.error = "Failed to commit update to source issue. Changes reverted.";
+                    changeState.error = "Failed to commit update to source issue. Changes reverted.";
                 }
             } catch(reason) {
                 if (issue.isProxy) {
                     (issue as TestIssueProxy).revert();
                 }
                 await statusContext.disbandIssue(newProxy);
-                forkingState.error = String(reason);
+                changeState.error = String(reason);
             }
         } else {
-            forkingState.error = "Failed to create forked issue.";
+            changeState.error = "Failed to create forked issue.";
         }
-        forkingState.submitting = false;
-        setForkingState({...forkingState});
+        changeState.submitting = false;
+        setChangeState({...changeState});
 
     },[issue, phaseGroups]);
 
@@ -1717,7 +2106,13 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                         onClick={() => {
                             const fingerprint = confirmUnlinkFingerprint
                             issue.errorFingerprints = issue.errorFingerprints.filter(f => f !== fingerprint);
-                            return issue.commit().then(() => {
+                            return issue.commit().then((saved) => {
+                                if (!saved) {
+                                    // kept staged for a retry
+                                    changeState.error = `Failed to unlink fingerprint !${fingerprint}. The change is kept locally, retry to save it.`;
+                                    setChangeState({...changeState});
+                                    return;
+                                }
                                 if (statusContext.errorFingerprints.has(fingerprint)) {
                                     statusContext.updateUnAcknowledgeIssues()
                                 }
@@ -1727,7 +2122,7 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                     />
                 }
                 <Stack><Label>Fingerprints:</Label></Stack>
-                <HorizontalScrollStack fadeColor={sectionTitleBackground()} minWidth={600}>
+                <HorizontalScrollStack minWidth={600}>
                     {
                         issue.errorFingerprints.map(fingerprint =>
                             <TestIssueFingerprint key={`f-${fingerprint}`} issue={issue} statusContext={statusContext}
@@ -1738,11 +2133,11 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                         )
                     }
                 </HorizontalScrollStack>
-                { !!forkingState.error &&
+                { !!changeState.error &&
                     <MessageBar
                         messageBarType={MessageBarType.error}
-                        onDismiss={() => setForkingState({})}
-                        isMultiline={false}> {forkingState.error} </MessageBar>
+                        onDismiss={() => setChangeState({})}
+                        isMultiline={false}> {changeState.error} </MessageBar>
                 }
                 { !phaseGroups &&
                     <Stack className="expanded" style={{padding: 5}} horizontalAlign="start"><Spinner size={SpinnerSize.small} /></Stack>
@@ -2144,15 +2539,37 @@ const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContex
 
                 issue.externalIssueKey = remove ? undefined : issueKey
 
+                // stay submitting until accepted, a rejection keeps the staged key
+                if (issue.isProxy) {
+                    if (!await issue.commit()) {
+                        state.submitting = false;
+                        state.error = `Failed to ${remove? "remove" : "save"} the association. The change is kept locally, retry to save it.`;
+                        setState({ ...state });
+                        return;
+                    }
+                } else {
+                    let clash: string | undefined;
+                    const newIssue = await statusContext.acknowledgeIssue(issue as TestIssue, (_, message) => { clash = message });
+                    if (!newIssue) {
+                        state.submitting = false;
+                        state.error = "Failed to acknowledge the issue. The change is kept locally, retry to save it.";
+                        setState({ ...state });
+                        return;
+                    }
+                    if (!!clash) {
+                        // their key may have been kept, so stay open on the message instead of reporting a save.
+                        // onAcknowledge would remount the panel and take this modal with it, losing the message
+                        state.submitting = false;
+                        state.error = clash;
+                        setState({ ...state });
+                        return;
+                    }
+                    onAcknowledge?.(newIssue);
+                }
+
                 state.submitting = false;
                 state.error = "";
                 setState({ ...state });
-                if (issue.isProxy) {
-                    await issue.commit();
-                } else {
-                    const newIssue = await statusContext.acknowledgeIssue(issue as TestIssue);
-                    if (newIssue) onAcknowledge?.(newIssue);
-                }
                 close();
 
             }
@@ -2289,7 +2706,7 @@ const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: Tes
 
     return <Stack tokens={{childrenGap: 2}} style={{backgroundColor: dashboard.darktheme ? "#0000002d" : "#00000012", height: '100%', borderRadius: 5, borderTop: `2px solid ${borderColor}`}}>
                 <Stack horizontal style={{backgroundColor: dashboard.darktheme? "#ffffff1b" : "#0000002d", padding: 4}}>
-                    <Stack grow={1}><TestIssueDetails issue={issue} statusContext={statusContext} onIssueChange={onIssueChange} /></Stack>
+                    <Stack grow={1}><TestIssueDetails key={`d-${issue.key}`} issue={issue} statusContext={statusContext} onIssueChange={onIssueChange} /></Stack>
                     <Stack grow={0}>
                         <FontIcon
                             iconName="Cancel"
@@ -2320,8 +2737,8 @@ export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: 
         return () => {
             if (selectedStateRef.current.issue) {
                 // save the selected issue to focus when the component is mounted again
-                const info: IssueNavInfo = { issueKey: selectedStateRef.current.issue.key }
-                userNavData.setData(issueNavInfoKey, info);
+                const info = (userNavData.getData(issueNavInfoKey) as IssueNavInfo | undefined) ?? {};
+                userNavData.setData(issueNavInfoKey, { ...info, issueKey: selectedStateRef.current.issue.key });
             }
         }
     }, []);

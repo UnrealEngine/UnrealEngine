@@ -3,7 +3,7 @@
 import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem, IconButton, IContextualMenuListProps, Stack, Checkbox, FontIcon, Modal, DefaultButton, ScrollablePane, SelectionZone, DetailsList, Selection, DetailsListLayoutMode, SelectionMode, IColumn, PrimaryButton, Label, TextField, MessageBar, MessageBarType, ContextualMenuItemType } from "@fluentui/react";
 import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionDetails, TestSessionResult } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TestOutcome, TestPhaseOutcome } from "./api";
 import { PhaseHistoryGraph } from "./phaseHistoryGraph";
 import { projectStore } from "horde/backend/ProjectStore";
@@ -1130,9 +1130,18 @@ export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: str
             />
 });
 
-export const EditableTextField: React.FC<{ label?: string, onChange: (value: string | undefined) => void, text?: string, placeholder?: string, multiline?: boolean, style?: any, loaded?: boolean, disableMarkdown?: boolean }> = ({ label, text, onChange, placeholder, multiline, style, loaded, disableMarkdown }) => {
+export const EditableTextField: React.FC<{ label?: string, onChange: (value: string | undefined) => void, text?: string, placeholder?: string, multiline?: boolean, style?: any, loaded?: boolean, disableMarkdown?: boolean, onEditingChange?: (editing: boolean) => void }> = ({ label, text, onChange, placeholder, multiline, style, loaded, disableMarkdown, onEditingChange }) => {
 
-    const [enableEditing, setEnableEditing] = useState<boolean>(false); 
+    const [enableEditing, setEnableEditing] = useState<boolean>(false);
+    // only report real transitions, the field closes two ways
+    const editingRef = useRef<boolean>(false);
+
+    const setEditing = (value: boolean) => {
+        if (editingRef.current === value) return;
+        editingRef.current = value;
+        setEnableEditing(value);
+        onEditingChange?.(value);
+    };
 
     const styles = getStyles();
     const textHasMultilines = useMemo(() => (text??"").indexOf('\n') > 0, [text]);
@@ -1142,7 +1151,7 @@ export const EditableTextField: React.FC<{ label?: string, onChange: (value: str
                     {!!label && <Label>{label}: </Label>}
                     {!enableEditing &&
                         <Stack style={{cursor: 'text', padding: 5, overflow: 'hidden'}} grow verticalFill
-                            onClick={() => {setEnableEditing(true)}}
+                            onClick={() => {setEditing(true)}}
                         >
                             {!!text &&
                                 <>
@@ -1156,7 +1165,18 @@ export const EditableTextField: React.FC<{ label?: string, onChange: (value: str
                         <TextField
                             key={`text-${loaded}`}
                             defaultValue={text}
-                            onNotifyValidationResult={(_, value) => { if (!value) { value = undefined; } if (value !== text) { onChange(value); } setEnableEditing(false); }}
+                            onNotifyValidationResult={(_, value) => {
+                                if (!editingRef.current) return;
+                                if (!value) { value = undefined; }
+                                if (value !== text) { onChange(value); }
+                                setEditing(false);
+                            }}
+                            onKeyDown={(ev) => {
+                                if (ev.key !== "Escape") return;
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                setEditing(false);
+                            }}
                             validateOnFocusOut
                             validateOnLoad={false}
                             multiline={multiline || textHasMultilines}
@@ -1168,7 +1188,7 @@ export const EditableTextField: React.FC<{ label?: string, onChange: (value: str
                         />
                     }
                 </Stack>
-                <Stack className="Edit" style={{padding: 2, minHeight: multiline? 50 : undefined}} verticalFill verticalAlign="center" onClick={() => {setEnableEditing(!enableEditing);}}>
+                <Stack className="Edit" style={{padding: 2, minHeight: multiline? 50 : undefined}} verticalFill verticalAlign="center" onClick={() => {setEditing(!enableEditing);}}>
                     <FontIcon style={{ fontSize: 12 }} iconName="Edit" />
                 </Stack>
             </Stack>    

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { isNumber } from '@datadog/browser-core';
-import { action, makeObservable, observable, reaction, when } from 'mobx';
+import { action, makeObservable, observable, reaction } from 'mobx';
 import { JobStepTestDataItem, TestOutcome, TestPhaseOutcome } from './api';
 import { projectStore } from 'horde/backend/ProjectStore';
 import backend from 'horde/backend';
@@ -33,8 +33,8 @@ export interface TestVersionFetcher {
     /// fetch stream information and populate stream map
     fetchStreamsInfo(streamMap: Map<string, TestStreamRef>): Promise<void>;
 
-    /// fetch test sessions and populate test status session
-    fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void): Promise<void>;
+    /// fetch test sessions and populate test status session, optionally restricted to the given tests
+    fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void, tests?: TestNameRef[]): Promise<void>;
 
     /// fetch test data and run the test session details
     fetchTestData(testDataId: TestDataId): Promise<TestSessionDetails | undefined>;
@@ -54,8 +54,8 @@ export interface TestVersionFetcher {
     /// fetch test audits associated with a list of tests
     fetchTestAudit(testRefs: TestNameRef[], auditMap: Map<TestNameRef, TestAuditRecords>, weeks?: number): Promise<void>;
 
-    /// fetch test issues associated with a list of tests or phases
-    fetchTestIssues(storage: ITestIssueData, weeks: number, testRefs?: TestNameRef[], phaseRefs?: TestPhaseRef[], fingerprints?: string[]): Promise<void>;
+    /// fetch test issues associated with a list of tests or phases, returning the ids it indexed
+    fetchTestIssues(storage: ITestIssueData, weeks: number, testRefs?: TestNameRef[], phaseRefs?: TestPhaseRef[], fingerprints?: string[]): Promise<string[]>;
 
     /// post a new test issue
     postNewTestIssue(storage: ITestIssueData, issue: TestIssue): Promise<TestIssueProxy | undefined>;
@@ -168,7 +168,22 @@ export class TestSessionStatus {
     }
 
     addSession(session: TestSessionResult) {
+        if (this.history.some(s => s.id === session.id)) return;
         this.history.push(session);
+    }
+
+    // phase histories are kept
+    resetHistory() {
+        this.history = [];
+    }
+
+    resetPhaseHistories() {
+        this.phaseHistories.clear();
+    }
+
+    // put back what resetHistory dropped, for a pass that failed
+    restoreHistory(history: TestSessionResult[]) {
+        this.history = history;
     }
 
     getLastSession(): TestSessionResult | undefined {
@@ -201,7 +216,9 @@ export class TestSessionStatus {
         if (!this.phaseHistories.has(phaseKey)) {
             this.phaseHistories.set(phaseKey, []);
         }
-        this.phaseHistories.get(phaseKey)!.push(session);
+        const history = this.phaseHistories.get(phaseKey)!;
+        if (history.some(s => s.id === session.id)) return;
+        history.push(session);
     }
 
     getPhaseSessions(phaseKey: PhaseKey): PhaseSessionResult[] | undefined {
@@ -796,8 +813,15 @@ export class TestMetaStatus {
         return this.sessions.get(metaRef)?.getPhaseSessions(phaseKey);
     }
 
-    hasPhaseSession(phaseKey: PhaseKey) {
-        return this.sessions.values().some((s) => !!s.phaseHistories.get(phaseKey));
+    hasPhaseSession(phaseKey: PhaseKey, metaRef?: MetadataRef) {
+        if (!metaRef) {
+            return this.sessions.values().some((s) => !!s.phaseHistories.get(phaseKey));
+        }
+        return !!this.sessions.get(metaRef)?.phaseHistories.get(phaseKey);
+    }
+
+    resetPhaseHistories(metaRefs: MetadataRef[]) {
+        metaRefs.forEach(metaRef => this.sessions.get(metaRef)?.resetPhaseHistories());
     }
 
     getMetadata(): MetadataRef[] {
@@ -814,6 +838,20 @@ export class TestMetaStatus {
 
     getMetadataLastSessions(): [MetadataRef, TestSessionResult][] {
         return this.sessions.entries().filter(([meta, status]) => status.history.length > 0).map(([meta, status]) => [meta, status.getLastSession()!] as [MetadataRef, TestSessionResult]).toArray();
+    }
+
+    // reset, and hand back the undo for a pass that fails, the status instances are kept either way
+    takeSessions(): () => void {
+        const previous = new Map<MetadataRef, TestSessionResult[]>();
+        this.sessions.forEach((status, meta) => {
+            previous.set(meta, status.history);
+            status.resetHistory();
+        });
+        return () => {
+            // drop the metadata the failed pass introduced, then put the histories back
+            this.sessions.keys().filter(meta => !previous.has(meta)).toArray().forEach(meta => this.sessions.delete(meta));
+            previous.forEach((history, meta) => this.sessions.get(meta)?.restoreHistory(history));
+        };
     }
 
     sortSessions() {
@@ -843,6 +881,22 @@ export class TestStatus {
         }
 
         this.tests.get(testNameRef)!.addSession(metaRef, session);
+    }
+
+    // reset one test or all of them, and hand back the undo for a pass that fails
+    takeSessions(test?: TestNameRef): () => void {
+        const undo: (() => void)[] = [];
+        const previous = new Set<TestNameRef>();
+        this.tests.forEach((metaStatus, testRef) => {
+            if (!!test && testRef !== test) return;
+            previous.add(testRef);
+            undo.push(metaStatus.takeSessions());
+        });
+        return () => {
+            // drop the tests the failed pass introduced, staying within the scope it was given
+            this.tests.keys().filter(t => !previous.has(t) && (!test || t === test)).toArray().forEach(t => this.tests.delete(t));
+            undo.forEach(restore => restore());
+        };
     }
 
     getLastSession(testNameRef: TestNameRef, metaRef: MetadataRef): TestSessionResult | undefined {
@@ -1154,6 +1208,9 @@ export class TestDataHandler {
         this.testStreams = new Map();
         this.commitIdDates = new Map();
         this.testStatus = new Map();
+        this.fullyQueriedStreams = new Set();
+        this.partialTestSessions = new Set();
+        this.pendingTestSessions = new Map();
         this.loaded = false;
     }
 
@@ -1200,6 +1257,9 @@ export class TestDataHandler {
             if (weeks && weeks > defaultQueryWeeks) {
                 // scrap the cache
                 this.testStatus = new Map();
+                this.fullyQueriedStreams = new Set();
+                this.partialTestSessions = new Set();
+                this.pendingTestSessions = new Map();
             }
             this.setFilterUpdated();
         }
@@ -1648,49 +1708,167 @@ export class TestDataHandler {
         return state;
     }
 
-    async query(streamId?: StreamId, isSubQuery: boolean = false) {
-
-        if (this.queryLoading || this.subQueryLoading) {
-            await when(() => !this.queryLoading && !this.subQueryLoading);
+    private aggregateCommitDates = (session: TestSessionResult) => {
+        /// Update uniform commit dates
+        const date = this.commitIdDates.get(session.commitId);
+        const rdate = session.start;
+        // Use the earliest date for summary, otherwise gets confusing when a CL spans days
+        if (!date || date.getTime() > rdate.getTime()) {
+            this.commitIdDates.set(session.commitId, rdate);
         }
+    }
 
-        if (!streamId || !this.testStreams.has(streamId) || this.testStatus.has(streamId)) {
-            isSubQuery? this.setSubQueryLoading(false): this.setQueryLoading(false);
-            return;
-        }
-
-        isSubQuery? this.setSubQueryLoading(true): this.setQueryLoading(true);
-
+    private get sessionQueryWeeks() {
         const state = this.filterState;
-        const commitIdDates = this.commitIdDates
-        const testStreamRef: TestStreamRef = this.testStreams.get(streamId)!;
-        const testStatus = new TestStatus();
-        this.testStatus.set(streamId, testStatus);
+        return state.weeks && state.weeks > defaultQueryWeeks ? state.weeks : defaultQueryWeeks;
+    }
 
-        const aggregateCommitDates = (session: TestSessionResult) => {
-            /// Update uniform commit dates
-            const date = commitIdDates.get(session.commitId);
-            const rdate = session.start;
-            // Use the earliest date for summary, otherwise gets confusing when a CL spans days
-            if (!date || date.getTime() > rdate.getTime()) {
-                commitIdDates.set(session.commitId, rdate);
+    // serial queue, session writers must not overlap. the loading flags are observed, they gate nothing
+    private sessionQueryLock: Promise<unknown> = Promise.resolve();
+
+    // no reentrancy, `work` must not call another session writer
+    private withSessionQueries<T>(work: () => Promise<T>): Promise<T> {
+        const run = this.sessionQueryLock.then(work);
+        // a rejected writer must not poison the queue
+        this.sessionQueryLock = run.catch(() => {});
+        return run;
+    }
+
+    // false when any version failed, the caller must not treat the pass as complete
+    private async fetchSessions(testStreamRef: TestStreamRef, testStatus: TestStatus, tests?: TestNameRef[]) {
+        const queryWeeks = this.sessionQueryWeeks;
+        let fetched = true;
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            console.debug(`Fetching from version ${fetcherVersion.version} test sessions${!tests? "" : ` of ${tests.map(t => t.name).join(', ')}`}`);
+            try {
+                await fetcherVersion.fetchTestSessions(testStreamRef, testStatus, queryWeeks, this.aggregateCommitDates, tests);
+            } catch (reason) {
+                /** ignore failed attempt to try with next version */
+                console.debug(`Failed to fetch sessions from version ${fetcherVersion.version}: ${reason}`);
+                fetched = false;
             }
         }
+        return fetched;
+    }
 
-        const queryWeeks = state.weeks && state.weeks > defaultQueryWeeks ? state.weeks : defaultQueryWeeks;
+    async query(streamId?: StreamId, isSubQuery: boolean = false) {
 
-        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
-            console.debug(`Fetching from version ${fetcherVersion.version} test sessions`)
-            await fetcherVersion.fetchTestSessions(testStreamRef, testStatus, queryWeeks, aggregateCommitDates);
-        }
+        return this.withSessionQueries(async () => {
 
-        /// sort session history by commit order descending
-        testStatus.sortSessions();
+            // not testStatus, a stream may hold a single test and still need the full pass
+            if (!streamId || !this.testStreams.has(streamId) || this.fullyQueriedStreams.has(streamId)) {
+                isSubQuery? this.setSubQueryLoading(false): this.setQueryLoading(false);
+                return;
+            }
 
-        if (this.loaded) {
-            isSubQuery? this.setSubQueryLoading(false): this.setQueryLoading(false);
-            !isSubQuery && this.setSearchUpdated();
-        }
+            isSubQuery? this.setSubQueryLoading(true): this.setQueryLoading(true);
+
+            const testStreamRef: TestStreamRef = this.testStreams.get(streamId)!;
+            let testStatus = this.testStatus.get(streamId);
+            if (!testStatus) {
+                testStatus = new TestStatus();
+                this.testStatus.set(streamId, testStatus);
+            }
+            // clear partial history so this pass does not duplicate it, instances are kept
+            const restoreSessions = testStatus.takeSessions();
+            const partialKeys = this.partialTestSessions.keys().filter(key => key.startsWith(`${streamId}/`)).toArray();
+
+            this.fullyQueriedStreams.add(streamId);
+            partialKeys.forEach(key => this.partialTestSessions.delete(key));
+
+            if (!await this.fetchSessions(testStreamRef, testStatus)) {
+                // an incomplete pass must not empty the view, leave the stream uncached so the next one retries
+                restoreSessions();
+                this.fullyQueriedStreams.delete(streamId);
+                partialKeys.forEach(key => this.partialTestSessions.add(key));
+            } else {
+                /// sort session history by commit order descending
+                testStatus.sortSessions();
+            }
+
+            if (this.loaded) {
+                isSubQuery? this.setSubQueryLoading(false): this.setQueryLoading(false);
+                !isSubQuery && this.setSearchUpdated();
+            }
+        });
+    }
+
+    // load one test's sessions without pulling every test of the stream
+    async queryTestSessions(test: TestNameRef, streamId: StreamId, isSubQuery: boolean = false) {
+
+        if (!this.testStreams.has(streamId)) return;
+
+        const partialKey = `${streamId}/${test.id}`;
+        const pendingMap = this.pendingTestSessions;
+
+        // join an in flight fetch rather than queue behind it
+        const pending = pendingMap.get(partialKey);
+        if (pending) return pending;
+
+        const fetching = this.withSessionQueries(async () => {
+            const testStreamRef = this.testStreams.get(streamId);
+            // already in, or an unknown test that would match nothing
+            if (!testStreamRef
+                || this.fullyQueriedStreams.has(streamId)
+                || this.partialTestSessions.has(partialKey)
+                || !testStreamRef.tests.some(t => t === test)) {
+                return;
+            }
+
+            isSubQuery? this.setSubQueryLoading(true): this.setQueryLoading(true);
+            try {
+                let testStatus = this.testStatus.get(streamId);
+                if (!testStatus) {
+                    testStatus = new TestStatus();
+                    this.testStatus.set(streamId, testStatus);
+                }
+
+                // a previous failed pass may have left some of it in, so this cannot just append
+                const restoreSessions = testStatus.takeSessions(test);
+
+                if (!await this.fetchSessions(testStreamRef, testStatus, [test])) {
+                    // leave the test uncached so the next caller retries
+                    restoreSessions();
+                } else {
+                    testStatus.tests.get(test)?.sortSessions();
+                    this.partialTestSessions.add(partialKey);
+                }
+            } finally {
+                isSubQuery? this.setSubQueryLoading(false): this.setQueryLoading(false);
+            }
+        }).finally(() => { pendingMap.delete(partialKey) });
+
+        pendingMap.set(partialKey, fetching);
+        return fetching;
+    }
+
+    // in place, keeping the TestMetaStatus instance views hold as a prop
+    async refreshTestSessions(test: TestNameRef, streamId?: StreamId) {
+
+        const id = streamId ?? this.filterState.stream;
+        if (!id) return;
+
+        // a full query resets the history this adds to, so take the queue
+        return this.withSessionQueries(async () => {
+
+            const testStreamRef = this.testStreams.get(id);
+            const testStatus = this.testStatus.get(id);
+            const metaStatus = testStatus?.tests.get(test);
+            if (!testStreamRef || !testStatus || !metaStatus) return;
+
+            // no loading flag, the caller owns the refresh state for its own view
+            const sessionsCounts = new Map(metaStatus.sessions.entries().map(([meta, status]) => [meta, status.history.length]));
+
+            await this.fetchSessions(testStreamRef, testStatus, [test]);
+
+            const updatedMeta = metaStatus.sessions.entries()
+                .filter(([meta, status]) => status.history.length !== (sessionsCounts.get(meta) ?? 0))
+                .map(([meta,]) => meta).toArray();
+            if (!updatedMeta.length) return;
+
+            metaStatus.sortSessions();
+            metaStatus.resetPhaseHistories(updatedMeta);
+        });
     }
 
     async queryTestData(testDataId: string, isInBatch?: boolean): Promise<TestSessionDetails | undefined> {
@@ -1707,7 +1885,8 @@ export class TestDataHandler {
                 const sessionDetails = await fetcherVersion.fetchTestData(testDataId);
                 if (sessionDetails) {
                     this.testTestData.set(testDataId, sessionDetails)
-                    this.query(sessionDetails.streamId, sessionDetails.streamId !== this.stream).then(() => {
+                    // only this test's sessions are needed here
+                    this.queryTestSessions(sessionDetails.test!, sessionDetails.streamId, sessionDetails.streamId !== this.stream).then(() => {
                         const session = this.getStatusStream(sessionDetails.streamId)?.tests.get(sessionDetails.test!)?.sessions.get(sessionDetails.meta!)?.history.find(s => s.testDataId === testDataId);
                         sessionDetails.setSession(session);
                     });
@@ -1771,7 +1950,7 @@ export class TestDataHandler {
         }
 
         // Check if all phases already have sessions
-        if (!testStatus || phaseKeys.every(phaseKey => testStatus.hasPhaseSession(phaseKey))) {
+        if (!testStatus || phases.every(phase => testStatus.hasPhaseSession(phase.key, phase.testMetadata))) {
             associatePhaseSessions();
             isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
             return;
@@ -1779,10 +1958,10 @@ export class TestDataHandler {
 
         isSubQuery? this.setSubPhaseQueryLoading(true): this.setPhaseQueryLoading(true);
 
-        await this.query(streamId);
+        // testStatus above is already this test's meta status
+        await this.queryTestSessions(test, streamId, isSubQuery);
 
-        const state = this.filterState;
-        const queryWeeks = state.weeks && state.weeks > defaultQueryWeeks ? state.weeks : defaultQueryWeeks;
+        const queryWeeks = this.sessionQueryWeeks;
 
         const testStreamRef = this.testStreams.get(streamId)!;
 
@@ -2080,6 +2259,13 @@ export class TestDataHandler {
     commitIdDates = new Map<string, Date>();
     
     private testStatus: Map<StreamId, TestStatus> = new Map();
+
+    // gates the full query
+    private fullyQueriedStreams: Set<StreamId> = new Set();
+    // streamId/testId pairs pulled on their own
+    private partialTestSessions: Set<string> = new Set();
+    // in flight, so concurrent callers share one request
+    private pendingTestSessions: Map<string, Promise<void>> = new Map();
 
     loaded = false;
 

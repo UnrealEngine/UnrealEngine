@@ -148,6 +148,12 @@ export abstract class TestIssueProxy {
         this._transient = undefined;
     }
 
+    // keeps this instance live, a pending edit stays staged
+    reload(item: TestIssue) {
+        this._item = item;
+        this.setUpdated();
+    }
+
     protected _getOrCreateTransient() {
         if (!this._transient) this._transient = this._item.clone();
         return this._transient;
@@ -248,6 +254,10 @@ export class MapSet<U> {
         return this._map.has(key);
     }
 
+    delete(key: string): boolean {
+        return this._map.delete(key);
+    }
+
     entries() { return this._map.entries() }
   
     filter(predicate: (item: [string, Set<U>]) => boolean) {
@@ -261,6 +271,7 @@ export interface ITestIssueData {
 
     indexTestIssue(issue: TestIssueProxy);
     unindexTestIssue(issue: TestIssueProxy, phases?: { testId: TestId; phaseId: PhaseId }[]);
+    getTestIssue(id: TestIssueId): TestIssueProxy | undefined;
 
 }
 
@@ -296,7 +307,8 @@ class TestIssueHandler implements ITestIssueData {
         makeObservable(this);
     }
 
-    async query(tests?: TestNameRef[], phases?: TestPhaseRef[], fingerprints?: string[]) {
+    // returns the ids it indexed, undefined when nothing was fetched
+    async query(tests?: TestNameRef[], phases?: TestPhaseRef[], fingerprints?: string[]): Promise<TestIssueId[] | undefined> {
 
         if (!tests?.length && !phases?.length && !fingerprints?.length) {
             console.error("Can't query test issues without test id, phase id or error fingerprint.");
@@ -316,13 +328,14 @@ class TestIssueHandler implements ITestIssueData {
         }
 
         const queryWeeks = defaultQueryWeeks;
+        const indexed: TestIssueId[] = [];
 
         this.setQueryLoading(true);
 
         try {
             for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
                 console.debug(`Fetching from version ${fetcherVersion.version} test issues`)
-                await fetcherVersion.fetchTestIssues(this, queryWeeks, toFetchTests, toFetchPhases, fingerprints);
+                indexed.push(...await fetcherVersion.fetchTestIssues(this, queryWeeks, toFetchTests, toFetchPhases, fingerprints));
             }
 
             if (!phases) {
@@ -331,7 +344,9 @@ class TestIssueHandler implements ITestIssueData {
             phases?.forEach(phase => this._fetchedPhases.add(phase));
         } finally {
             this.setQueryLoading(false);
-        }    
+        }
+
+        return indexed;
     }
 
     async post(issue: TestIssue, test: TestNameRef) {
@@ -375,7 +390,7 @@ class TestIssueHandler implements ITestIssueData {
                     results.forEach(outcomes => {
                         if (outcomes.length > 0) {
                             const phase = outcomes[0].phase;
-                            const cachedOutcomes = this._fetchedPhaseOutcomes.get(phase.id) ?? []
+                            const cachedOutcomes = (this._fetchedPhaseOutcomes.get(phase.id) ?? []).filter(o => o.streamId !== streamId);
                             this._fetchedPhaseOutcomes.set(phase.id, cachedOutcomes.concat(outcomes));
                         }
                     });
@@ -397,12 +412,58 @@ class TestIssueHandler implements ITestIssueData {
         }
     }
 
+    // drop the caches guarding a re-query, refetch, prune what the server dropped
+    async refreshTest(test: TestNameRef, phaseIds?: string[], streamId?: string) {
+
+        this.invalidatePhaseOutcomes(phaseIds, streamId);
+        this._fetchedTests.delete(test);
+
+        const previousIssueIds = new Set(this.testIssuesByTestId.get(test.id));
+        const indexed = await this.query([test]);
+
+        // only prune on a real fetch
+        if (indexed) {
+            previousIssueIds.difference(new Set(indexed)).forEach(id => this.dropTestIssue(id, test.id));
+        }
+
+        this.setIndexUpdated();
+    }
+
+    // scoped to one stream, dropping all of them multiplies the per phase requests
+    private invalidatePhaseOutcomes(phaseIds?: string[], streamId?: string) {
+        if (!streamId) return;
+        phaseIds?.forEach(phaseId => {
+            const kept = this._fetchedPhaseOutcomes.get(phaseId)?.filter(o => o.streamId !== streamId);
+            if (!kept?.length) {
+                this._fetchedPhaseOutcomes.delete(phaseId);
+            } else {
+                this._fetchedPhaseOutcomes.set(phaseId, kept);
+            }
+        });
+    }
+
+    // an issue may cover several tests, so only this test's links go
+    private dropTestIssue(issueId: TestIssueId, testId: TestId) {
+        const issue = this.testIssues.get(issueId);
+        this.testIssuesByTestId.get(testId).delete(issueId);
+        issue?.phases?.forEach(phase => {
+            if (phase.testId === testId) this.testIssuesByPhaseId.get(phase.phaseId).delete(issueId);
+        });
+        if (!issue?.phases?.some(p => p.testId !== testId)) {
+            this.testIssues.delete(issueId);
+        }
+    }
+
+    getTestIssue(issueId: TestIssueId) {
+        return this.testIssues.get(issueId);
+    }
+
     getAllIssuesByTestId(testId: string) {
-        return Array.from(this.testIssuesByTestId.get(testId)).map(i => this.testIssues.get(i)!);
+        return Array.from(this.testIssuesByTestId.get(testId)).map(i => this.testIssues.get(i)).filter(i => !!i);
     }
 
     getAllIssuesByPhaseId(phaseId: string) {
-        return Array.from(this.testIssuesByPhaseId.get(phaseId)).map(i => this.testIssues.get(i)!);
+        return Array.from(this.testIssuesByPhaseId.get(phaseId)).map(i => this.testIssues.get(i)).filter(i => !!i);
     }
 
     getAllLatestPhaseOutcomes(phaseIds: string[], streamId?: string) {
