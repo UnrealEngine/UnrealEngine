@@ -6,11 +6,18 @@
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
 #include "ChaosClothAsset/LegacyClothingConverter.h"
+#include "ClothCollisionData.h"
 #include "ClothingAsset.h"
 #include "ClothingAssetBase.h"
 #include "ClothingAssetFactoryInterface.h"
+#include "ClothingSimulationInstance.h"
+#include "ClothingSimulationInterface.h"
 #include "ClothingSystemEditorInterfaceModule.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Modules/ModuleManager.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -19,6 +26,7 @@
 #include "SkeletalMeshClothingSystemUtilities.h"
 #include "SkeletalMeshTypes.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/UObjectIterator.h"
 
 namespace UE::ClothAssetToolset::Private
 {
@@ -249,4 +257,75 @@ FString UChaosClothAssetToolset::ConvertClothingAssetCommonToChaosClothAsset(
 	}
 
 	return Result.CreatedAssetPath;
+}
+
+TArray<FClothSimulationLiveStats> UChaosClothAssetToolset::GetLiveClothSimulationStats()
+{
+	TArray<FClothSimulationLiveStats> Result;
+
+	if (!GEngine)
+	{
+		return Result;
+	}
+
+	TSet<const UWorld*> PIEWorlds;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::PIE && Context.World())
+		{
+			PIEWorlds.Add(Context.World());
+		}
+	}
+
+	if (PIEWorlds.IsEmpty())
+	{
+		return Result;
+	}
+
+	for (TObjectIterator<USkeletalMeshComponent> ComponentIt; ComponentIt; ++ComponentIt)
+	{
+		const USkeletalMeshComponent* Component = *ComponentIt;
+		if (!Component)
+		{
+			continue;
+		}
+
+		// Also filters out class default objects and other templates, whose GetWorld() is null and so
+		// can never match a PIE world.
+		const UWorld* World = Component->GetWorld();
+		if (!PIEWorlds.Contains(World))
+		{
+			continue;
+		}
+
+		for (const FClothingSimulationInstance& Instance : Component->GetClothingSimulationInstances())
+		{
+			const IClothingSimulationInterface* Simulation = Instance.GetClothingSimulation();
+			if (!Simulation)
+			{
+				continue;
+			}
+
+			FClothSimulationLiveStats& Stats = Result.AddDefaulted_GetRef();
+			Stats.WorldName = World->GetName();
+			Stats.ActorName = Component->GetOwner() ? Component->GetOwner()->GetName() : FString();
+			Stats.ComponentName = Component->GetName();
+			Stats.SkeletalMeshName = Component->GetSkeletalMeshAsset() ? Component->GetSkeletalMeshAsset()->GetName() : FString();
+			Stats.NumCloths = Simulation->GetNumCloths();
+			Stats.NumDynamicParticles = Simulation->GetNumDynamicParticles();
+			Stats.NumKinematicParticles = Simulation->GetNumKinematicParticles();
+			Stats.NumIterations = Simulation->GetNumIterations();
+			Stats.NumSubsteps = Simulation->GetNumSubsteps();
+
+			const FClothCollisionCounts ColliderCounts = Simulation->GetColliderCounts();
+			Stats.bCollidersSupported = ColliderCounts.bIsSupported;
+			Stats.NumColliderSpheres = ColliderCounts.NumSpheres;
+			Stats.NumColliderSphereConnections = ColliderCounts.NumSphereConnections;
+			Stats.NumColliderConvexes = ColliderCounts.NumConvexes;
+			Stats.NumColliderBoxes = ColliderCounts.NumBoxes;
+			Stats.NumColliderExtrudedTaperedCapsules = ColliderCounts.NumExtrudedTaperedCapsules;
+		}
+	}
+
+	return Result;
 }

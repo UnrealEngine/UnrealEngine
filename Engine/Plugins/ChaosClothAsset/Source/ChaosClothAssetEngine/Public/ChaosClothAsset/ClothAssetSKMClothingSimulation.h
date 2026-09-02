@@ -105,6 +105,7 @@ namespace UE::Chaos::ClothAsset
 		virtual int32 GetNumDynamicParticles() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumDynamicParticles() : 0; }
 		virtual int32 GetNumIterations() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumIterations() : 0; }
 		virtual int32 GetNumSubsteps() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumSubsteps() : 0; }
+		virtual FClothCollisionCounts GetColliderCounts() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetColliderCounts() : FClothCollisionCounts(); }
 		virtual float GetSimulationTime() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetSimulationTime() : 0.f; }
 		virtual bool IsTeleported() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->IsTeleported() : false; }
 		//~ End IClothingSimulationInterface Interface

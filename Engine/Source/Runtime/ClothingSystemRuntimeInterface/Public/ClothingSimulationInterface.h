@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "ClothCollisionData.h"
 #include "ClothingSystemRuntimeTypes.h"
 #include "Containers/Map.h"
 #include "CoreTypes.h"
@@ -165,6 +166,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Implementation must be thread safe.
 	 */
 	virtual int32 GetNumSubsteps() const { return 0; }
+	/** Return the counts of collision primitives in use, by type. Implementation must be thread safe. */
+	virtual FClothCollisionCounts GetColliderCounts() const { return FClothCollisionCounts(); }
 	/** Return the simulation time in ms. Implementation must be thread safe. */
 	virtual float GetSimulationTime() const { return 0.f; }
 	/** Return whether the simulation is teleported. Implementation must be thread safe. */

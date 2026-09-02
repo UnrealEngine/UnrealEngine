@@ -23,6 +23,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ChaosClothAssetToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "CheatsToolset",
 			"Enabled": true
 		},

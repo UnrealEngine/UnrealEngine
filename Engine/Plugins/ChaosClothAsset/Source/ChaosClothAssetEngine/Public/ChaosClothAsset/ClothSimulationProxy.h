@@ -2,11 +2,12 @@
 
 #pragma once
 
+#include "ChaosDeformableBase/DeformableSimulationProxyBase.h"
+#include "ClothCollisionData.h"
+#include "ClothingSystemRuntimeTypes.h"
 #include "Containers/Array.h"
 #include "Math/Transform.h"
 #include "Templates/UniquePtr.h"
-#include "ClothingSystemRuntimeTypes.h"
-#include "ChaosDeformableBase/DeformableSimulationProxyBase.h"
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
@@ -97,6 +98,9 @@ namespace UE::Chaos::ClothAsset
 		UE_API const ::Chaos::FClothVisualizationNoGC* GetClothVisualization() const;
 
 		int32 GetNumCloths() const { return NumCloths; }
+
+		/** Counts of the collision primitives in use, by type. Published per frame with the counters above. */
+		UE_API FClothCollisionCounts GetColliderCounts() const;
 		int32 GetNumLinearSolveIterations() const { return LastLinearSolveIterations; }
 		float GetLinearSolveError() const { return LastLinearSolveError; }
 		UE_DEPRECATED(5.6, "CacheData is reset after the context is updated, making this method unreliable.")
@@ -172,6 +176,11 @@ namespace UE::Chaos::ClothAsset
 
 		// Properties that must be readable from all threads
 		std::atomic<int32> NumCloths;
+		std::atomic<int32> NumColliderSpheres{0};
+		std::atomic<int32> NumColliderSphereConnections{0};
+		std::atomic<int32> NumColliderConvexes{0};
+		std::atomic<int32> NumColliderBoxes{0};
+		std::atomic<int32> NumColliderExtrudedTaperedCapsules{0};
 		std::atomic<int32> LastLinearSolveIterations; // For single cloth only.
 		std::atomic<float> LastLinearSolveError; // For single cloth only.
 
