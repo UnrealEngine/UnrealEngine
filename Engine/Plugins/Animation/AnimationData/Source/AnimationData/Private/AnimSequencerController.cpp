@@ -1389,7 +1389,7 @@ bool UAnimSequencerController::SetCurveAttributes(const FAnimationCurveIdentifie
 				const URigHierarchy* Hierarchy = Model->GetControlRigHierarchy();
 				if (Hierarchy ||  IgnoreSkeletonValidation())
 				{
-					const FRigElementKey CurveKey(URigHierarchy::GetSanitizedName(CurveId.CurveName), ERigElementType::Curve);
+					const FRigElementKey CurveKey(URigHierarchy::GetSanitizedName(CurveId.CurveName, true, Hierarchy ? Hierarchy->GetMaxNameLength() : UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH), ERigElementType::Curve); 
 					const FRigElementKey CurveControlKey(UFKControlRig::GetControlName(CurveKey.Name, ERigElementType::Curve), ERigElementType::Control);
 
 					const bool bContainsCurve = Hierarchy ? Hierarchy->Contains(CurveKey) : IgnoreSkeletonValidation();
@@ -1624,7 +1624,7 @@ bool UAnimSequencerController::SetBoneTrackKeys(FName BoneName, const TArray<FVe
 				{
 					if (URigHierarchy* Hierarchy = Model->GetControlRigHierarchy())
 					{
-						const FRigElementKey BoneKey(URigHierarchy::GetSanitizedName(BoneName), ERigElementType::Bone);
+						const FRigElementKey BoneKey(Hierarchy->GetSanitizedName(BoneName, true), ERigElementType::Bone);
 						const FRigElementKey BoneNameControlKey(UFKControlRig::GetControlName(BoneKey.Name, ERigElementType::Bone), ERigElementType::Control);
 						
 						const bool bContainsBone = Hierarchy->Contains(BoneKey);
@@ -2605,7 +2605,7 @@ bool UAnimSequencerController::AddBoneControl(const FName& BoneName) const
 		{
 			if(URigHierarchy* Hierarchy = Model->GetControlRigHierarchy())
 			{
-				const FRigElementKey BoneKey(URigHierarchy::GetSanitizedName(BoneName), ERigElementType::Bone);
+				const FRigElementKey BoneKey(URigHierarchy::GetSanitizedName(BoneName, true, Hierarchy ? Hierarchy->GetMaxNameLength() : UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH), ERigElementType::Bone); 
 				const FRigElementKey BoneNameControlKey(UFKControlRig::GetControlName(BoneKey.Name, ERigElementType::Bone), ERigElementType::Control);
 
 				const bool bContainsBone = Hierarchy->Contains(BoneKey);
@@ -2710,7 +2710,7 @@ bool UAnimSequencerController::RemoveBoneControl(const FName& BoneName) const
 		{
 			if(URigHierarchy* Hierarchy = Model->GetControlRigHierarchy())
 			{
-				const FRigElementKey BoneNameControlKey(UFKControlRig::GetControlName(URigHierarchy::GetSanitizedName(BoneName), ERigElementType::Bone), ERigElementType::Control);
+				const FRigElementKey BoneNameControlKey(UFKControlRig::GetControlName(Hierarchy->GetSanitizedName(BoneName, true), ERigElementType::Bone), ERigElementType::Control);
 				
 				const bool bContainsTransformCurve = Section->GetTransformParameterNamesAndCurves().ContainsByPredicate([BoneNameControlKey](const FTransformParameterNameAndCurves& Parameter)
 				{
@@ -2723,7 +2723,7 @@ bool UAnimSequencerController::RemoveBoneControl(const FName& BoneName) const
 					if(URigHierarchyController* HierarchyController = Hierarchy->GetController())
 					{
 						bool bRemoved = false;
-						bRemoved |= (bContainsBoneControl && HierarchyController->RemoveElement(BoneNameControlKey));
+						bRemoved |= (bContainsBoneControl && HierarchyController->RemoveElement(BoneNameControlKey, false, false, false));
 						bRemoved |= (bContainsTransformCurve && Section->RemoveTransformParameter(BoneNameControlKey.Name));
 						ensure(bRemoved);
 				
@@ -2768,7 +2768,7 @@ bool UAnimSequencerController::SetBoneCurveKeys(const FName& BoneName, const TAr
 			const URigHierarchy* Hierarchy = Model->GetControlRigHierarchy();
 			if(Hierarchy || IgnoreSkeletonValidation())
 			{
-				const FRigElementKey BoneKey(URigHierarchy::GetSanitizedName(BoneName), ERigElementType::Bone);
+				const FRigElementKey BoneKey(URigHierarchy::GetSanitizedName(BoneName, true, Hierarchy ? Hierarchy->GetMaxNameLength() : UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH), ERigElementType::Bone); 
 				const FRigElementKey BoneNameControlKey(UFKControlRig::GetControlName(BoneKey.Name, ERigElementType::Bone), ERigElementType::Control);
 
 				const bool bContainsBone = Hierarchy ? Hierarchy->Contains(BoneKey) : IgnoreSkeletonValidation();
@@ -2959,7 +2959,7 @@ bool UAnimSequencerController::UpdateBoneCurveKeys(const FName& BoneName, const 
 		{
 			if(URigHierarchy* Hierarchy = Model->GetControlRigHierarchy())
 			{
-				const FRigElementKey BoneKey(URigHierarchy::GetSanitizedName(BoneName), ERigElementType::Bone);
+				const FRigElementKey BoneKey(Hierarchy->GetSanitizedName(BoneName, true), ERigElementType::Bone);
 				const FRigElementKey BoneNameControlKey(UFKControlRig::GetControlName(BoneKey.Name, ERigElementType::Bone), ERigElementType::Control);
 
 				const bool bContainsBone = Hierarchy->Contains(BoneKey);
@@ -3114,7 +3114,7 @@ bool UAnimSequencerController::RemoveBoneCurveKey(const FName& BoneName, float T
 			{
 				if(const URigHierarchy* Hierarchy = Model->GetControlRigHierarchy())
 				{
-					const FRigElementKey BoneKey(URigHierarchy::GetSanitizedName(BoneName), ERigElementType::Bone);
+					const FRigElementKey BoneKey(Hierarchy->GetSanitizedName(BoneName, true), ERigElementType::Bone);
 					const FRigElementKey BoneNameControlKey(UFKControlRig::GetControlName(BoneKey.Name, ERigElementType::Bone), ERigElementType::Control);
 	
 					const bool bContainsBone = Hierarchy->Contains(BoneKey);
@@ -3187,7 +3187,7 @@ bool UAnimSequencerController::AddCurveControl(const FName& CurveName) const
 		{
 			if(URigHierarchy* Hierarchy = Model->GetControlRigHierarchy())
 			{				
-				const FRigElementKey CurveKey(URigHierarchy::GetSanitizedName(CurveName), ERigElementType::Curve);
+				const FRigElementKey CurveKey(Hierarchy->GetSanitizedName(CurveName, true), ERigElementType::Curve);
 				const FRigElementKey CurveControlKey(UFKControlRig::GetControlName(CurveKey.Name, ERigElementType::Curve), ERigElementType::Control);
 
 				const bool bContainsCurve = Hierarchy->Contains(CurveKey);
@@ -3272,10 +3272,10 @@ bool UAnimSequencerController::RenameCurveControl(const FName& CurveName, const 
 			{
 				if (URigHierarchyController* Controller = RigHierarchy->GetController())
 				{
-					const FRigElementKey CurveKey(URigHierarchy::GetSanitizedName(CurveName), ERigElementType::Curve);
+					const FRigElementKey CurveKey(RigHierarchy->GetSanitizedName(CurveName, true), ERigElementType::Curve);
 					const FRigElementKey CurveControlKey(UFKControlRig::GetControlName(CurveKey.Name, ERigElementType::Curve), ERigElementType::Control);
 
-					const FName SanitizedNewCurveName = URigHierarchy::GetSanitizedName(NewCurveName);
+					const FName SanitizedNewCurveName = RigHierarchy->GetSanitizedName(NewCurveName, true);
 					// Rename the curve element itself
 					if (RigHierarchy->Contains(CurveKey))
 					{											
@@ -3358,7 +3358,7 @@ bool UAnimSequencerController::RemoveCurveControl(const FName& CurveName) const
 		{
 			if(URigHierarchy* Hierarchy = Model->GetControlRigHierarchy())
 			{									
-				const FRigElementKey CurveKey(URigHierarchy::GetSanitizedName(CurveName), ERigElementType::Curve);
+				const FRigElementKey CurveKey(Hierarchy->GetSanitizedName(CurveName, true), ERigElementType::Curve);
 				const FRigElementKey CurveControlKey(UFKControlRig::GetControlName(CurveKey.Name, ERigElementType::Curve), ERigElementType::Control);
 
 				const bool bContainsCurve = Hierarchy->Contains(CurveKey);
@@ -3368,11 +3368,11 @@ bool UAnimSequencerController::RemoveCurveControl(const FName& CurveName) const
 				{
 					if(bContainsCurve)
 					{
-						HierarchyController->RemoveElement(CurveKey);
+						HierarchyController->RemoveElement(CurveKey, false, false, false);
 
 						if (bContainsCurveControl)
 						{
-							HierarchyController->RemoveElement(CurveControlKey);
+							HierarchyController->RemoveElement(CurveControlKey, false, false, false);
 							Section->RemoveScalarParameter(CurveControlKey.Name);
     
 							return true;
@@ -3424,7 +3424,7 @@ bool UAnimSequencerController::SetCurveControlKeys(const FName& CurveName, const
 
 			if (Hierarchy ||  IgnoreSkeletonValidation())
 			{
-				const FRigElementKey CurveKey(URigHierarchy::GetSanitizedName(CurveName), ERigElementType::Curve);
+				const FRigElementKey CurveKey(URigHierarchy::GetSanitizedName(CurveName, true, Hierarchy ? Hierarchy->GetMaxNameLength() : UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH), ERigElementType::Curve); 
 				const FRigElementKey CurveControlKey(UFKControlRig::GetControlName(CurveKey.Name, ERigElementType::Curve), ERigElementType::Control);
 
 				const bool bContainsCurve = Hierarchy ? Hierarchy->Contains(CurveKey) : IgnoreSkeletonValidation();
@@ -3510,7 +3510,7 @@ bool UAnimSequencerController::SetCurveControlKey(const FName& CurveName, const 
 		{
 			if(const URigHierarchy* Hierarchy = Model->GetControlRigHierarchy())
 			{
-				const FRigElementKey CurveKey(URigHierarchy::GetSanitizedName(CurveName), ERigElementType::Curve);
+				const FRigElementKey CurveKey(Hierarchy->GetSanitizedName(CurveName, true), ERigElementType::Curve);
 				const FRigElementKey CurveControlKey(UFKControlRig::GetControlName(CurveKey.Name, ERigElementType::Curve), ERigElementType::Control);
 				const bool bContainsCurve = Hierarchy->Contains(CurveKey);
 				const bool bContainsCurveControl = Hierarchy->Contains(CurveControlKey);
@@ -3602,7 +3602,7 @@ bool UAnimSequencerController::RemoveCurveControlKey(const FName& CurveName, flo
 			if(const URigHierarchy* Hierarchy = Model->GetControlRigHierarchy())
 			{
 				const FFrameNumber FrameNumber = Model->MovieScene->GetTickResolution().AsFrameNumber(Time);
-				const FRigElementKey CurveKey(URigHierarchy::GetSanitizedName(CurveName), ERigElementType::Curve);
+				const FRigElementKey CurveKey(Hierarchy->GetSanitizedName(CurveName, true), ERigElementType::Curve);
 				const FRigElementKey CurveControlKey(UFKControlRig::GetControlName(CurveKey.Name, ERigElementType::Curve), ERigElementType::Control);
 				const bool bContainsCurve = Hierarchy->Contains(CurveKey);
 				const bool bContainsCurveControl = Hierarchy->Contains(CurveControlKey);
@@ -3667,7 +3667,7 @@ bool UAnimSequencerController::DuplicateCurveControl(const FName& CurveName, con
 			{
 				if (URigHierarchyController* HierarchyController = Hierarchy->GetController())
 				{
-					const FRigElementKey NewCurveKey(URigHierarchy::GetSanitizedName(DuplicateCurveName), ERigElementType::Curve);
+					const FRigElementKey NewCurveKey(Hierarchy->GetSanitizedName(DuplicateCurveName, true), ERigElementType::Curve);
 					const FRigElementKey NewCurveControlKey(UFKControlRig::GetControlName(NewCurveKey.Name, ERigElementType::Curve), ERigElementType::Control);
 
 					const bool bAlreadyContainsCurve = Hierarchy->Contains(NewCurveKey);
@@ -3686,9 +3686,9 @@ bool UAnimSequencerController::DuplicateCurveControl(const FName& CurveName, con
 						HierarchyController->AddControl(NewCurveControlKey.Name, FRigElementKey(), Settings, FRigControlValue::Make(CurveElement->Get(HierarchyStorage)), FTransform::Identity, FTransform::Identity, false);
 			
 						// Rename the curve driving the control value
-						const FScalarParameterNameAndCurve* ParameterCurvePair = Section->GetScalarParameterNamesAndCurves().FindByPredicate([CurveName](const FScalarParameterNameAndCurve& Parameter)
+						const FScalarParameterNameAndCurve* ParameterCurvePair = Section->GetScalarParameterNamesAndCurves().FindByPredicate([CurveName, Hierarchy](const FScalarParameterNameAndCurve& Parameter)
 						{
-							return Parameter.ParameterName == UFKControlRig::GetControlName(URigHierarchy::GetSanitizedName(CurveName), ERigElementType::Curve);
+							return Parameter.ParameterName == UFKControlRig::GetControlName(Hierarchy->GetSanitizedName(CurveName, true), ERigElementType::Curve);
 						});
 				
 						if(ParameterCurvePair)

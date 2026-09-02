@@ -11,6 +11,8 @@
 #include "Settings/ControlRigSettings.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Rigs/RigHierarchy.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FKControlRig)
 
@@ -152,6 +154,7 @@ bool UFKControlRig::IsControlSelected(const FName& InControlName) const
 
 bool UFKControlRig::Execute_Internal(const FName& InEventName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::Execute_Internal);
 #if WITH_EDITOR
 	if(URigHierarchy* Hierarchy = GetHierarchy())
 	{
@@ -332,6 +335,7 @@ void UFKControlRig::SetBoneInitialTransformsFromSkeletalMeshComponent(USkeletalM
 
 void UFKControlRig::Initialize(bool bInitRigUnits /*= true*/)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::Initialize);
 	PostInitInstanceIfRequired();
 
 	Super::Initialize(bInitRigUnits);
@@ -399,20 +403,153 @@ void UFKControlRig::SetControlActive(const TArray<FFKBoneCheckInfo>& BoneChecks)
 
 void UFKControlRig::CreateRigElements(const FReferenceSkeleton& InReferenceSkeleton, const USkeleton* InSkeleton)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::CreateRigElements);
 	PostInitInstanceIfRequired();
 
 	const TArray<FMeshBoneInfo>& BoneInfos = InReferenceSkeleton.GetRefBoneInfo();
 	const int32 NumSkeletonBones = BoneInfos.Num();
-	const int32 NumSkeletonCurves = (InitializationOptions.bImportCurves && InSkeleton != nullptr)
-		? InSkeleton->GetNumCurveMetaData() : 0;
+	const TArray<FTransform>& BoneTransforms = InReferenceSkeleton.GetRefBonePose();
+
+	// Gathered once here rather than re-walking the skeleton's curve metadata per consumer: the
+	// hash, the name-length pass and the curve-element add all need the same list.
+	TArray<FName> SkeletonCurveNames;
+	if (InitializationOptions.bImportCurves && InSkeleton != nullptr)
+	{
+		SkeletonCurveNames.Reserve(InSkeleton->GetNumCurveMetaData());
+		InSkeleton->ForEachCurveMetaData([&SkeletonCurveNames](const FName& InCurveName, const FCurveMetaData&)
+		{
+			SkeletonCurveNames.Add(InCurveName);
+		});
+	}
+	const int32 NumSkeletonCurves = SkeletonCurveNames.Num();
+
+	// compute the hash for the skeleton
+	uint32 SkeletonHash = HashCombine(
+		GetTypeHash(InitializationOptions.bImportBones),
+		GetTypeHash(InitializationOptions.bImportCurveElements),
+		GetTypeHash(InitializationOptions.bGenerateBoneControls),
+		GetTypeHash(InitializationOptions.bGenerateCurveControls),
+		GetTypeHash(InitializationOptions.bImportCurves),
+		GetTypeHash(NumSkeletonBones),
+		GetTypeHash(NumSkeletonCurves)
+	);
+	// Each contribution below is gated exactly as the build step that consumes it, so the hash never
+	// walks data that cannot reach the resulting hierarchy.
+
+	// BoneNames and CurveNames select which elements receive a control, so two callers sharing a
+	// skeleton but naming different tracks must not resolve to the same template.
+	if (InitializationOptions.bGenerateBoneControls)
+	{
+		for (const FName& BoneName : InitializationOptions.BoneNames)
+		{
+			SkeletonHash = HashCombine(SkeletonHash, GetTypeHash(BoneName));
+		}
+	}
+
+	if (InitializationOptions.bImportCurveElements)
+	{
+		for (const FName& CurveName : InitializationOptions.CurveNames)
+		{
+			SkeletonHash = HashCombine(SkeletonHash, GetTypeHash(CurveName));
+		}
+
+		// Skeleton curve names become element and control names, so NumSkeletonCurves alone would
+		// let two skeletons with the same curve count but different names share a template.
+		// Accumulated commutatively so that two skeletons holding the same names still agree:
+		// SkeletonCurveNames comes from a TMap walk, which is stable per skeleton but ordered by
+		// insertion history, so an order-sensitive combine would miss that sharing opportunity.
+		// Only reachable when CurveNames is empty -- the branch ImportCurves takes.
+		if (InitializationOptions.CurveNames.IsEmpty())
+		{
+			uint32 SkeletonCurveHash = 0;
+			for (const FName& SkeletonCurveName : SkeletonCurveNames)
+			{
+				SkeletonCurveHash += GetTypeHash(SkeletonCurveName);
+			}
+			SkeletonHash = HashCombine(SkeletonHash, SkeletonCurveHash);
+		}
+	}
+
+	if (InitializationOptions.bImportBones)
+	{
+		for (const FMeshBoneInfo& BoneInfo : BoneInfos)
+		{
+			SkeletonHash = HashCombine(
+				SkeletonHash,
+				GetTypeHash(BoneInfo.Name),
+				GetTypeHash(BoneInfo.ParentIndex)
+			);
+		}
+
+		for(const FTransform& BoneTransform : BoneTransforms)
+		{
+			const FRotator Rotator = BoneTransform.Rotator();
+
+			SkeletonHash = HashCombine(
+				SkeletonHash,
+				GetTypeHash(FMath::RoundToInt32(BoneTransform.GetLocation().X * 10000.f)),
+				GetTypeHash(FMath::RoundToInt32(BoneTransform.GetLocation().Y * 10000.f)),
+				GetTypeHash(FMath::RoundToInt32(BoneTransform.GetLocation().Z * 10000.f)),
+				GetTypeHash(FMath::RoundToInt32(Rotator.Pitch * 10000.f)),
+				GetTypeHash(FMath::RoundToInt32(Rotator.Yaw * 10000.f)),
+				GetTypeHash(FMath::RoundToInt32(Rotator.Roll * 10000.f)),
+				GetTypeHash(FMath::RoundToInt32(BoneTransform.GetScale3D().X * 10000.f)),
+				GetTypeHash(FMath::RoundToInt32(BoneTransform.GetScale3D().Y * 10000.f)),
+				GetTypeHash(FMath::RoundToInt32(BoneTransform.GetScale3D().Z * 10000.f))
+			);
+		}
+	}
+
+	FTemplateHierarchyIdentity Identity;
+	Identity.Skeleton = InSkeleton;
+	Identity.bImportBones = InitializationOptions.bImportBones;
+	Identity.bImportCurveElements = InitializationOptions.bImportCurveElements;
+	Identity.bGenerateBoneControls = InitializationOptions.bGenerateBoneControls;
+	Identity.bGenerateCurveControls = InitializationOptions.bGenerateCurveControls;
+	Identity.bImportCurves = InitializationOptions.bImportCurves;
+	Identity.NumSkeletonBones = NumSkeletonBones;
+	Identity.NumSkeletonCurves = NumSkeletonCurves;
+	Identity.NumRequestedBoneNames = InitializationOptions.BoneNames.Num();
+	Identity.NumRequestedCurveNames = InitializationOptions.CurveNames.Num();
+	
+	// This rig's own hierarchy already has the requested topology, so there is nothing to build or
+	// copy -- only the pose has to go back to its initial state. The reference is deliberately kept.
+	if (TemplateHierarchyHash.IsSet() && TemplateHierarchyHash.GetValue() == SkeletonHash &&
+		TemplateHierarchyIdentity.IsSet() && TemplateHierarchyIdentity.GetValue() == Identity)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::CreateRigElements_ReuseExisting);
+
+		GetHierarchy()->ResetPoseToInitial(ERigElementType::All);
+		RefreshActiveControls();
+		return;
+	}
+
+	// Whatever this rig built or shared last is about to be replaced.
+	ReleaseTemplateHierarchy(TemplateHierarchyHash, TemplateHierarchyIdentity, bHoldsTemplateHierarchyReference);
+
+	// try to see if this hierarchy has been created before exactly like this.
+	if (const URigHierarchy* TemplateHierarchy = AcquireTemplateHierarchy(SkeletonHash, Identity))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::CreateRigElements_CopyFromTemplate);
+
+		TemplateHierarchyHash = SkeletonHash;
+		TemplateHierarchyIdentity = Identity;
+		bHoldsTemplateHierarchyReference = true;
+
+		// Shares the template's topology as a refcount bump rather than rebuilding it element by
+		// element. Storage is always deep-copied, and a later element add privatizes the topology
+		// through CopyTopologyOnWriteIfRequired.
+		GetHierarchy()->CopyHierarchy(TemplateHierarchy);
+		RefreshActiveControls();
+		return;
+	}
 
 	// Bone-element count: ImportBones imports every bone in BoneInfos regardless of the
 	// InitializationOptions.BoneNames filter (BoneNames only restricts which bones get a control).
-	const int32 NumHintBones = NumSkeletonBones;
+	const int32 NumHintBones = InitializationOptions.bImportBones ? NumSkeletonBones : 0;
 
-	// Curve-element count: curves are added only inside the bGenerateCurveControls block.
-	// CurveNames overrides skeleton curves when non-empty.
-	const int32 NumHintCurves = InitializationOptions.bGenerateCurveControls
+	// Curve-element count: CurveNames overrides skeleton curves when non-empty.
+	const int32 NumHintCurves = InitializationOptions.bImportCurveElements
 		? (InitializationOptions.CurveNames.Num() > 0
 			? InitializationOptions.CurveNames.Num()
 			: NumSkeletonCurves)
@@ -430,76 +567,91 @@ void UFKControlRig::CreateRigElements(const FReferenceSkeleton& InReferenceSkele
 	const int32 NumHintControls = NumHintBoneControls + NumHintCurves;
 
 	const FRigHierarchyElementsInfo ElementsInfo(NumHintBones, NumHintCurves, NumHintControls);
-	GetHierarchy()->Reset(ElementsInfo);
-
-	if (URigHierarchyController* Controller = GetHierarchy()->GetController(true))
+	URigHierarchy* Hierarchy = GetHierarchy();
+	URigHierarchyController* Controller = Hierarchy->GetController(true);
+	if (Controller == nullptr)
 	{
-		// determine the max element name length
-		int32 MaxElementName = GetHierarchy()->GetMaxNameLength();
-		for (int32 Index = 0; Index < InitializationOptions.CurveNames.Num(); ++Index)
-		{
-			MaxElementName = FMath::Max<int32>(MaxElementName, InitializationOptions.CurveNames[Index].GetStringLength() + 14 ); // _CURVE_CONTROL suffix  
-		}
-		if (InSkeleton)
-		{
-			InSkeleton->ForEachCurveMetaData([&MaxElementName](const FName& InCurveName, const FCurveMetaData&)
-			{
-				MaxElementName = FMath::Max<int32>(MaxElementName, InCurveName.GetStringLength() + 14 ); // _CURVE_CONTROL suffix  
-			});
-		}
+		return;   // leaves TemplateHierarchyHash unset -> next call rebuilds
+	}		
 
+	Hierarchy->Reset(ElementsInfo);
+	
+	// determine the max element name length
+	int32 MaxElementName = Hierarchy->GetMaxNameLength();
+	for (int32 Index = 0; Index < InitializationOptions.CurveNames.Num(); ++Index)
+	{
+		MaxElementName = FMath::Max<int32>(MaxElementName, InitializationOptions.CurveNames[Index].GetStringLength() + 14 ); // _CURVE_CONTROL suffix  
+	}
+	
+	for (const FName& SkeletonCurveName : SkeletonCurveNames)
+	{
+		MaxElementName = FMath::Max<int32>(MaxElementName, SkeletonCurveName.GetStringLength() + 14 ); // _CURVE_CONTROL suffix
+	}
+
+	if (InitializationOptions.bImportBones)
+	{
 		for (const FMeshBoneInfo& BoneInfo : BoneInfos)
 		{
 			MaxElementName = FMath::Max<int32>(MaxElementName, BoneInfo.Name.GetStringLength() + 8 ); // _CONTROL suffix  
 		}
-		GetHierarchy()->SetMaxNameLength(MaxElementName);
-		
-		
-		const TArray<FTransform>& BoneTransforms = InReferenceSkeleton.GetRefBonePose();
-		Controller->ImportBones(BoneInfos, BoneTransforms, NAME_None, false, false, true, false);
+	}
+	Hierarchy->SetMaxNameLength(MaxElementName);
 
-		if (InitializationOptions.bGenerateCurveControls)
-		{
-			// try to add curves for manually specified names
-			if (InitializationOptions.CurveNames.Num() > 0)
+	TGuardValue<bool> DisableNotificationsGuard(Hierarchy->GetSuspendNotificationsFlag(), true);
+	FRigHierarchySkipDisplayNameCheck SkipDisplayNameCheck(Hierarchy);
+
+	if (InitializationOptions.bImportBones)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::CreateRigElements_ImportBones);
+		Controller->ImportBones(BoneInfos, BoneTransforms, NAME_None, false, false, false, false);
+	}
+
+	if (InitializationOptions.bImportCurveElements)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::CreateRigElements_ImportCurves);
+
+		// try to add curves for manually specified names
+		if (InitializationOptions.CurveNames.Num() > 0)
+        {
+            for (int32 Index = 0; Index < InitializationOptions.CurveNames.Num(); ++Index)
             {
-            	for (int32 Index = 0; Index < InitializationOptions.CurveNames.Num(); ++Index)
-            	{
-            		Controller->AddCurve(InitializationOptions.CurveNames[Index], 0.f, false);
-            	}
+            	Controller->AddCurve(InitializationOptions.CurveNames[Index], 0.f, false);
             }
-			// add all curves found on the skeleton
-            else if (InSkeleton && InitializationOptions.bImportCurves)
+        }
+		// add all curves found on the skeleton
+        else
+        {
+            for (const FName& SkeletonCurveName : SkeletonCurveNames)
             {
-            	InSkeleton->ForEachCurveMetaData([Controller](const FName& InCurveName, const FCurveMetaData& InMetaData)
-				{
-					Controller->AddCurve(InCurveName, 0.f, false);
-				});
+            	Controller->AddCurve(SkeletonCurveName, 0.f, false);
             }
-		}
+        }
+	}
 
-		// add control for all bone hierarchy 
-		if (InitializationOptions.bGenerateBoneControls)
+	// add control for all bone hierarchy
+	if (InitializationOptions.bGenerateBoneControls)
+	{
+		auto CreateControlForBoneElement = [this, Hierarchy, Controller](const FRigBoneElement* BoneElement)
 		{
-			auto CreateControlForBoneElement = [this, Controller](const FRigBoneElement* BoneElement)
-			{
-				const FName BoneName = BoneElement->GetFName();
-				const FName ControlName = GetControlName(BoneName, BoneElement->GetType());
-				const FRigElementKey ParentKey = GetHierarchy()->GetFirstParent(BoneElement->GetKey());
+			const FName BoneName = BoneElement->GetFName();
+			const FName ControlName = GetControlName(BoneName, BoneElement->GetType());
+			const FRigElementKey ParentKey = Hierarchy->GetFirstParent(BoneElement->GetKey());
 
-				FRigControlSettings Settings;
-				Settings.ControlType = ERigControlType::EulerTransform;
-				Settings.DisplayName = BoneName;
-					
-				Controller->AddControl(ControlName, ParentKey, Settings, FRigControlValue::Make(FEulerTransform::Identity), FTransform::Identity, FTransform::Identity, false);
-			};
-			
+			FRigControlSettings Settings;
+			Settings.ControlType = ERigControlType::EulerTransform;
+			Settings.DisplayName = BoneName;
+
+			Controller->AddControl(ControlName, ParentKey, Settings, FRigControlValue::Make(FEulerTransform::Identity), FTransform::Identity, FTransform::Identity, false);
+		};
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::CreateRigElements_AddBoneControls);
 			if (InitializationOptions.BoneNames.Num())
 			{
 				for (const FName& BoneName : InitializationOptions.BoneNames)
 				{
 					FRigElementKey BoneElementKey(BoneName, ERigElementType::Bone);
-					if (const FRigBoneElement* BoneElement = GetHierarchy()->Find<FRigBoneElement>(BoneElementKey))
+					if (const FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(BoneElementKey))
 					{
 						CreateControlForBoneElement(BoneElement);
 					}
@@ -507,83 +659,241 @@ void UFKControlRig::CreateRigElements(const FReferenceSkeleton& InReferenceSkele
 			}
 			else
 			{
-				GetHierarchy()->ForEach<FRigBoneElement>([&](const FRigBoneElement* BoneElement) -> bool
+				Hierarchy->ForEach<FRigBoneElement>([&](const FRigBoneElement* BoneElement) -> bool
 				{
 					CreateControlForBoneElement(BoneElement);
 					return true;
 				});
 			}
-
-			SetControlOffsetsFromBoneInitials();
-		}
-		
-		if (InitializationOptions.bGenerateCurveControls)
-		{
-			FRigHierarchyStorage& HierarchyStorage = GetHierarchy()->GetRigHierarchyStorage();
-
-			GetHierarchy()->ForEach<FRigCurveElement>([&](const FRigCurveElement* CurveElement) -> bool
-			{
-				const FName ControlName = GetControlName(CurveElement->GetFName(), CurveElement->GetType());
-
-				FRigControlSettings Settings;
-				Settings.ControlType = ERigControlType::Float;
-				Settings.DisplayName = CurveElement->GetFName();
-
-				const FName DisplayCurveControlName(*(CurveElement->GetFName().ToString() + TEXT(" Curve")));
-				Settings.DisplayName = DisplayCurveControlName;
-				Controller->AddControl(ControlName, FRigElementKey(), Settings, FRigControlValue::Make(CurveElement->Get(HierarchyStorage)), FTransform::Identity, FTransform::Identity, false);
-				
-				return true;
-			});
 		}
 
-		RefreshActiveControls();
+		SetControlOffsetsFromBoneInitials();
 	}
+	
+	if (InitializationOptions.bGenerateCurveControls)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::CreateRigElements_AddCurveControls);
+
+		FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+
+		Hierarchy->ForEach<FRigCurveElement>([&](const FRigCurveElement* CurveElement) -> bool
+		{
+			const FName ControlName = GetControlName(CurveElement->GetFName(), CurveElement->GetType());
+
+			FRigControlSettings Settings;
+			Settings.ControlType = ERigControlType::Float;
+			Settings.DisplayName = CurveElement->GetFName();
+
+			const FName DisplayCurveControlName(*(CurveElement->GetFName().ToString() + TEXT(" Curve")));
+			Settings.DisplayName = DisplayCurveControlName;
+			Controller->AddControl(ControlName, FRigElementKey(), Settings, FRigControlValue::Make(CurveElement->Get(HierarchyStorage)), FTransform::Identity, FTransform::Identity, false);
+			
+			return true;
+		});
+	}
+
+	RefreshActiveControls();
+
+	StoreTemplateHierarchy(SkeletonHash, Identity, Hierarchy, TemplateHierarchyHash, TemplateHierarchyIdentity, bHoldsTemplateHierarchyReference);
+}
+
+void UFKControlRig::BeginDestroy()
+{
+	ReleaseTemplateHierarchy(TemplateHierarchyHash, TemplateHierarchyIdentity, bHoldsTemplateHierarchyReference);
+
+	Super::BeginDestroy();
+}
+
+URigHierarchy* UFKControlRig::AcquireTemplateHierarchy(uint32 InSkeletonHash, const FTemplateHierarchyIdentity& InIdentity)
+{
+	UE::TScopeLock ScopeLock(GetTemplateHierarchyLock());
+
+	FTemplateHierarchy* TemplateHierarchy = GetTemplateHierarchies().Find(InSkeletonHash);
+	if (TemplateHierarchy == nullptr)
+	{
+		return nullptr;
+	}
+	if (TemplateHierarchy->Identity != InIdentity)
+	{
+		const FString SkeletonPathA = InIdentity.Skeleton.IsValid() ? InIdentity.Skeleton->GetPathName() : TEXT("Unknown");
+		const FString SkeletonPathB = TemplateHierarchy->Identity.Skeleton.IsValid() ? TemplateHierarchy->Identity.Skeleton->GetPathName() : TEXT("Unknown");
+		UE_LOGF(
+			LogControlRig,
+			Warning,
+			"FKControlRig: Template Hierarchy Hash Collision: Skeleton '%ls' vs '%ls'",
+			*SkeletonPathA,
+			*SkeletonPathB
+		);
+
+		return nullptr;
+	}
+
+	TemplateHierarchy->RefCount++;
+	return TemplateHierarchy->Hierarchy.Get();
+}
+
+void UFKControlRig::StoreTemplateHierarchy(uint32 InSkeletonHash, const FTemplateHierarchyIdentity& InIdentity, const URigHierarchy* InHierarchy, TOptional<uint32>& OutSkeletonHash, TOptional<FTemplateHierarchyIdentity>& OutIdentity, bool& OutHoldsReference)
+{
+	check(InHierarchy != nullptr);
+
+	// Recorded unconditionally: the self-hit path compares only a rig's own last hash, so it must keep
+	// working even when nothing below caches a template.
+	OutSkeletonHash = InSkeletonHash;
+	OutIdentity = InIdentity;
+	OutHoldsReference = false;
+
+	UE::TScopeLock ScopeLock(GetTemplateHierarchyLock());
+
+	TMap<uint32, FTemplateHierarchy>& TemplateHierarchies = GetTemplateHierarchies();
+
+	// Another rig may have stored this same skeleton since our lookup missed. Reference that
+	// template rather than replacing it, so the count covers every rig holding the key.
+	if (FTemplateHierarchy* ExistingTemplate = TemplateHierarchies.Find(InSkeletonHash))
+	{
+		if (ExistingTemplate->Identity == InIdentity)
+		{
+			ExistingTemplate->RefCount++;
+			OutHoldsReference = true;
+		}
+		return;
+	}
+
+	if (TemplateHierarchies.Num() >= MaxTemplateHierarchies)
+	{
+		return;
+	}
+
+	// Outered to the transient package rather than to the rig that built it: the template has to
+	// outlive that rig, since every sharer holds a topology reference into it.
+	URigHierarchy* TemplateHierarchy = NewObject<URigHierarchy>(GetTransientPackage(), NAME_None, RF_Transient);
+	if (!IsInGameThread())
+	{
+		// Created on a worker thread (package loading during a cook), so clear the async flag or the
+		// template can never be collected once we drop it.
+		(void)TemplateHierarchy->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+	}
+	TemplateHierarchy->CopyHierarchy(InHierarchy);
+
+	FTemplateHierarchy& StoredTemplate = TemplateHierarchies.Add(InSkeletonHash);
+	StoredTemplate.Hierarchy = TStrongObjectPtr<URigHierarchy>(TemplateHierarchy);
+	StoredTemplate.Identity = InIdentity;
+	StoredTemplate.RefCount = 1;
+
+	OutHoldsReference = true;
+}
+
+void UFKControlRig::ReleaseTemplateHierarchy(TOptional<uint32>& InOutSkeletonHash, TOptional<FTemplateHierarchyIdentity>& InOutIdentity, bool& bInOutHoldsReference)
+{
+	if (bInOutHoldsReference)
+	{
+		check(InOutSkeletonHash.IsSet());
+		check(InOutIdentity.IsSet());
+
+		UE::TScopeLock ScopeLock(GetTemplateHierarchyLock());
+
+		TMap<uint32, FTemplateHierarchy>& TemplateHierarchies = GetTemplateHierarchies();
+		if (FTemplateHierarchy* TemplateHierarchy = TemplateHierarchies.Find(InOutSkeletonHash.GetValue()))
+		{
+			if (TemplateHierarchy->Identity == InOutIdentity.GetValue())
+			{
+				if (--TemplateHierarchy->RefCount <= 0)
+				{
+					// Dropping the template only releases this rig's copy source. Hierarchies that copied
+					// from it keep the shared topology alive through their own TSharedPtr.
+					TemplateHierarchies.Remove(InOutSkeletonHash.GetValue());
+				}
+			}
+		}
+	}
+
+	InOutSkeletonHash.Reset();
+	InOutIdentity.Reset();
+	bInOutHoldsReference = false;
+}
+
+void UFKControlRig::ResetTemplateHierarchies()
+{
+	UE::TScopeLock ScopeLock(GetTemplateHierarchyLock());
+	GetTemplateHierarchies().Reset();
+}
+
+
+FTransactionallySafeCriticalSection& UFKControlRig::GetTemplateHierarchyLock()
+{
+	static FTransactionallySafeCriticalSection TemplateHierarchyLock;
+	return TemplateHierarchyLock;
+}
+
+TMap<uint32, UFKControlRig::FTemplateHierarchy>& UFKControlRig::GetTemplateHierarchies()
+{
+	static TMap<uint32, FTemplateHierarchy> TemplateHierarchies;
+	return TemplateHierarchies;
+}
+
+bool UFKControlRig::FTemplateHierarchyIdentity::operator==(const FTemplateHierarchyIdentity& InOther) const
+{
+	return
+		Skeleton == InOther.Skeleton &&
+		bImportBones == InOther.bImportBones &&
+		bImportCurveElements == InOther.bImportCurveElements &&
+		bGenerateBoneControls == InOther.bGenerateBoneControls &&
+		bGenerateCurveControls == InOther.bGenerateCurveControls &&
+		bImportCurves == InOther.bImportCurves &&
+		NumSkeletonBones == InOther.NumSkeletonBones &&
+		NumSkeletonCurves == InOther.NumSkeletonCurves &&
+		NumRequestedBoneNames == InOther.NumRequestedBoneNames &&
+		NumRequestedCurveNames == InOther.NumRequestedCurveNames;
+}
+
+bool UFKControlRig::FTemplateHierarchyIdentity::operator!=(const FTemplateHierarchyIdentity& InOther) const
+{
+	return !(*this == InOther);
 }
 
 void UFKControlRig::SetControlOffsetsFromBoneInitials()
 {
-	GetHierarchy()->Traverse([&](FRigBaseElement* InElement, bool& bContinue)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::SetControlOffsetsFromBoneInitials);
+	URigHierarchy* Hierarchy = GetHierarchy();
+
+	// we don't need to use traverse - we only care about the bones.
+	// they are in the right order since they've been imported. 
+	Hierarchy->ForEach<FRigBoneElement>([&](FRigBoneElement* InBoneElement) -> bool
 	{
-		if(!InElement->IsA<FRigBoneElement>())
-		{
-			bContinue = false;
-			return;
-		}
+		const FName BoneName = InBoneElement->GetFName();
+		const FName ControlName = GetControlName(BoneName, InBoneElement->GetType());
 
-		const FRigBoneElement* BoneElement = CastChecked<FRigBoneElement>(InElement);
-		const FName BoneName = BoneElement->GetFName();
-		const FName ControlName = GetControlName(BoneName, BoneElement->GetType());
-
-		FRigControlElement* ControlElement = GetHierarchy()->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control));
+		FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(FRigElementKey(ControlName, ERigElementType::Control));
 		if(ControlElement == nullptr)
 		{
-			return;
+			// return true to continue for the other elements
+			return true;
 		}
 			
-		const FRigElementKey ParentKey = GetHierarchy()->GetFirstParent(BoneElement->GetKey());
+		const FRigElementKey ParentKey = Hierarchy->GetFirstParent(InBoneElement->GetKey());
 
 		FTransform OffsetTransform;
 		if (ParentKey.IsValid())
 		{
-			FTransform GlobalTransform = GetHierarchy()->GetGlobalTransformByIndex(BoneElement->GetIndex(), true);
-			FTransform ParentTransform = GetHierarchy()->GetGlobalTransform(ParentKey, true);
+			FTransform GlobalTransform = Hierarchy->GetGlobalTransformByIndex(InBoneElement->GetIndex(), true);
+			FTransform ParentTransform = Hierarchy->GetGlobalTransform(ParentKey, true);
 			OffsetTransform = GlobalTransform.GetRelativeTransform(ParentTransform);
 		}
 		else
 		{
-			OffsetTransform = GetHierarchy()->GetLocalTransformByIndex(BoneElement->GetIndex(), true);
+			OffsetTransform = Hierarchy->GetLocalTransformByIndex(InBoneElement->GetIndex(), true);
 		}
 
 		OffsetTransform.NormalizeRotation();
 
-		GetHierarchy()->SetControlOffsetTransform(ControlElement, OffsetTransform, ERigTransformType::InitialLocal, false, false, true);
+		Hierarchy->SetControlOffsetTransform(ControlElement, OffsetTransform, ERigTransformType::InitialLocal, false, false, true);
 
-	}, true);
+		return true;
+	});
 }
 
 void UFKControlRig::RefreshActiveControls()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFKControlRig::RefreshActiveControls);
 	if (const URigHierarchy* Hierarchy = GetHierarchy())
 	{
 		const int32 NumControls = Hierarchy->Num();
