@@ -5,6 +5,8 @@
 #include "Geometry/DoodleGeoMisc.h"
 #include "Math/UnrealMathUtility.h"
 #include "Tools/DoodleSlateTool.h"
+#include "Tools/DoodleSlateToolContext.h"
+#include "Tools/DoodleSlateToolFunctions.h"
 
 namespace UE::Doodle
 {
@@ -15,39 +17,43 @@ FSlateFreeDrawTool::FSlateFreeDrawTool(ESlateFreeDrawToolType InType, FSlateFree
 {
 }
 
-void FSlateFreeDrawTool::OnStart(const FSlateToolContext& InContext, const FSlateToolSettings& InSettings)
+void FSlateFreeDrawTool::OnStart(const FSlateToolContext& InContext)
 {
 	if (!InContext.Point.IsSet())
 	{
 		return;
 	}
 
-	FBrushStyle BrushStyle = InSettings.BrushStyle;
+	FBrushStyle BrushStyle = InContext.Canvas.GetBrushStyle();
 	BrushStyle.Color.A = Options.StrokeOpacity;
+
+	FDoodleScene& SceneRef = InContext.Canvas.GetPreviewScene();
 
 	switch (Type)
 	{
 	case ESlateFreeDrawToolType::Freeform:
-		Index = InContext.SceneRef.FreeLines.Num();
-
-		InContext.SceneRef.FreeLines.AddFreeLine({
+		Index = SceneRef.FreeLines.AddFreeLine({
 			.Points = { *InContext.Point },
 			.BrushStyle = BrushStyle,
-			.Desc = InSettings.Desc,
+			.Desc = InContext.Canvas.CreatePrimitiveDesc(),
 		});
 		break;
 
 	case ESlateFreeDrawToolType::Lasso:
-		Index = InContext.SceneRef.Lassos.Num();
-		InContext.SceneRef.Lassos.AddLasso({
+		Index = SceneRef.Lassos.AddLasso({
 			.Points = { *InContext.Point },
 			.FillOpacity = Options.FillOpacity,
 			.BrushStyle = BrushStyle,
-			.Desc = InSettings.Desc,
+			.Desc = InContext.Canvas.CreatePrimitiveDesc(),
 		});
 		break;
 
 	default:
+		return;
+	}
+
+	if (Index == INDEX_NONE)
+	{
 		return;
 	}
 
@@ -65,9 +71,8 @@ void FSlateFreeDrawTool::OnStart(const FSlateToolContext& InContext, const FSlat
 	// Minimum point distance in view box space so very thin brushes still filter out sub-pixel jitter
 	constexpr float MinPointDistanceFloor = 0.25f;
 
-	MinPointDistSquared = FMath::Square(FMath::Max(InSettings.BrushStyle.Size * MinPointDistanceBrushFraction, MinPointDistanceFloor));
-
-	InContext.SceneRef.MarkDirty();
+	MinPointDistSquared = FMath::Square(FMath::Max(BrushStyle.Size * MinPointDistanceBrushFraction, MinPointDistanceFloor));
+	SceneRef.MarkDirty();
 }
 
 void FSlateFreeDrawTool::OnUpdate(const FSlateToolContext& InContext)
@@ -96,7 +101,7 @@ void FSlateFreeDrawTool::OnCommit(const FSlateToolContext& InContext)
 {
 }
 
-void FSlateFreeDrawTool::OnEnd()
+void FSlateFreeDrawTool::OnEnd(const FSlateToolContext& InContext)
 {
 	Index = INDEX_NONE;
 
@@ -107,15 +112,27 @@ void FSlateFreeDrawTool::OnEnd()
 	}
 }
 
+int32 FSlateFreeDrawTool::OnPaint(const FSlateToolPaintArgs& InArgs) const
+{
+	return PaintBrushCursor(InArgs);
+}
+
+EMouseCursor::Type FSlateFreeDrawTool::OnCursorQuery() const
+{
+	return EMouseCursor::None;
+}
+
 int32 FSlateFreeDrawTool::GetPrimitiveCount(const FSlateToolContext& InContext) const
 {
+	FDoodleScene& SceneRef = InContext.Canvas.GetPreviewScene();
+
 	switch (Type)
 	{
 	case ESlateFreeDrawToolType::Freeform:
-		return InContext.SceneRef.FreeLines.Num();
+		return SceneRef.FreeLines.Num();
 
 	case ESlateFreeDrawToolType::Lasso:
-		return InContext.SceneRef.Lassos.Num();
+		return SceneRef.Lassos.Num();
 
 	default:
 		break;
@@ -133,21 +150,23 @@ void FSlateFreeDrawTool::RebuildSmoothedPoints(const FSlateToolContext& InContex
 	SmoothPoints(RawPoints, InOldRawPointCount, SmoothedPoints);
 	const TConstArrayView<FVector2f> Result = SmoothedPoints[SmoothIterations - 1];
 
+	FDoodleScene& SceneRef = InContext.Canvas.GetPreviewScene();
+
 	switch (Type)
 	{
 	case ESlateFreeDrawToolType::Freeform:
-		InContext.SceneRef.FreeLines.SetPoints(Index, Result);
+		SceneRef.FreeLines.SetPoints(Index, Result);
 		break;
 
 	case ESlateFreeDrawToolType::Lasso:
-		InContext.SceneRef.Lassos.SetPoints(Index, Result);
+		SceneRef.Lassos.SetPoints(Index, Result);
 		break;
 
 	default:
 		return;
 	}
 
-	InContext.SceneRef.MarkDirty();
+	SceneRef.MarkDirty();
 }
 
 } // UE::Doodle

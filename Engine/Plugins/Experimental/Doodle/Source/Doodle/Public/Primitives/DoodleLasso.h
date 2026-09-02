@@ -84,9 +84,12 @@ struct FDoodleLassos
 	UE_API TConstArrayView<FVector2f> GetPoints(int32 InIndex) const;
 	UE_API TArrayView<FVector2f> GetPointsMutable(int32 InIndex);
 
-	UE_API void AddLasso(FLasso InLasso);
-	UE_API void AddLassos(const TArray<FLasso>& InLassos);
-	UE_API void AddLassos(TArray<FLasso>&& InLassos);
+	/** Adds a lasso with the given parameters. Returns the index to the added primitive */
+	UE_API int32 AddLasso(FLasso InLasso);
+	/** Adds lassos with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
+	UE_API int32 AddLassos(const TArray<FLasso>& InLassos);
+	/** Adds lassos with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
+	UE_API int32 AddLassos(TArray<FLasso>&& InLassos);
 	UE_API void Append(FDoodleLassos&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
 

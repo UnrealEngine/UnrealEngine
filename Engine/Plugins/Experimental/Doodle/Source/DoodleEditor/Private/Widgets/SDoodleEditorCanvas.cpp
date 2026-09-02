@@ -14,6 +14,7 @@
 #include "ScopedTransaction.h"
 #include "Tools/DoodleSlateAreaDrawTool.h"
 #include "Tools/DoodleSlateFreeDrawTool.h"
+#include "Tools/DoodleSlateSelectionTool.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -102,7 +103,7 @@ void SEditorCanvas::Construct(const FArguments& InArgs)
 	// Activate the tool free draw by default
 	CommandList->ExecuteAction(FEditorCommands::Get().ToolFreeDraw.ToSharedRef());
 
-	UpdateCanvasToolSettings();
+	UpdateCanvasBrushStyle();
 }
 
 UObject* SEditorCanvas::FindContextObject(UClass* InContextObjectClass) const
@@ -336,7 +337,7 @@ void SEditorCanvas::BindBrushCommands(const FEditorCommands& InCommands)
 				, FIsActionChecked::CreateSPLambda(This,
 					[This, InBrushSize]()->bool
 					{
-						return FMath::IsNearlyEqual(This->ToolSettings.BrushStyle.Size, InBrushSize);
+						return FMath::IsNearlyEqual(This->BrushStyle.Size, InBrushSize);
 					}));
 		};
 
@@ -360,7 +361,7 @@ void SEditorCanvas::ActivateSelectTool()
 	ActivateTool(Private::GetToolNameSafe(FEditorCommands::Get().ToolSelect),
 		[]()->FSlateTool
 		{
-			return FSlateTool();
+			return FSlateSelectionTool();
 		});
 }
 
@@ -421,10 +422,10 @@ bool SEditorCanvas::IsToolActive(FName InToolName) const
 
 void SEditorCanvas::SetBrushSize(float InBrushSize)
 {
-	if (!FMath::IsNearlyEqual(ToolSettings.BrushStyle.Size, InBrushSize))
+	if (!FMath::IsNearlyEqual(BrushStyle.Size, InBrushSize))
 	{
-		ToolSettings.BrushStyle.Size = InBrushSize;
-		UpdateCanvasToolSettings();
+		BrushStyle.Size = InBrushSize;
+		UpdateCanvasBrushStyle();
 		UpdateToolboxLatestTools();
 	}
 }
@@ -432,10 +433,10 @@ void SEditorCanvas::SetBrushSize(float InBrushSize)
 void SEditorCanvas::OnColorChanged(const FDoodleEditorColor& InColor)
 {
 	const FLinearColor Color = InColor.GetColor();
-	if (!Color.Equals(ToolSettings.BrushStyle.Color))
+	if (!Color.Equals(BrushStyle.Color))
 	{
-		ToolSettings.BrushStyle.Color = Color;
-		UpdateCanvasToolSettings();
+		BrushStyle.Color = Color;
+		UpdateCanvasBrushStyle();
 	}
 }
 
@@ -476,11 +477,11 @@ void SEditorCanvas::UpdateToolboxLatestTools()
 	Toolbox->UpdateToolboxLatestTools(CommandList);
 }
 
-void SEditorCanvas::UpdateCanvasToolSettings()
+void SEditorCanvas::UpdateCanvasBrushStyle()
 {
 	if (Canvas.IsValid())
 	{
-		Canvas->SetToolSettings(ToolSettings);
+		Canvas->SetToolBrushStyle(BrushStyle);
 	}
 }
 

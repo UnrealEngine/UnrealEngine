@@ -9,11 +9,9 @@
 #include "DoodleView.h"
 #include "DoodleViewFunctions.h"
 #include "Engine/Engine.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Misc/EnumerateRange.h"
 #include "Misc/Zip.h"
 #include "RenderingThread.h"
-#include "Styling/SlateBrush.h"
 #include "Styling/StyleColors.h"
 
 #define LOCTEXT_NAMESPACE "SDoodleSlateCanvas"
@@ -31,12 +29,6 @@ FViewport MakeViewport(const FGeometry& InGeometry)
 		.Position = FVector2f::ZeroVector,
 		.Size = FVector2f(InGeometry.GetLocalSize())
 	};
-}
-
-FBox2f MakeSingleClickHitBox(const FGeometry& InGeometry, FVector2f InScreenPosition)
-{
-	constexpr float SingleClickHitRadius = 2.f;
-	return FBox2f::BuildAABB(FVector2f(InGeometry.AbsoluteToLocal(InScreenPosition)), FVector2f(SingleClickHitRadius));
 }
 
 FBox2f GeometryBoxToLocal(const FSlateSceneDrawParams& InDrawParams, const FBox2f& InBox)
@@ -199,6 +191,11 @@ TSharedRef<SSlateCanvas> SSlateCanvas::New()
 	return MakeShared<SSlateCanvasImpl>();
 }
 
+SSlateCanvasImpl::SSlateCanvasImpl()
+	: CurrentTool(FSlateDefaultTool())
+{
+}
+
 SSlateCanvasImpl::~SSlateCanvasImpl()
 {
 	// Keep canvas drawers alive until all the pending render commands have been processed
@@ -239,14 +236,14 @@ void SSlateCanvasImpl::SetCurrentTool(FSlateTool&& InTool)
 	if (CurrentTool.IsActive())
 	{
 		ResetPreviewScene();
-		CurrentTool.End();
+		CurrentTool.End(MakeToolContext());
 	}
 	CurrentTool = MoveTemp(InTool);
 }
 
-void SSlateCanvasImpl::SetToolSettings(FSlateToolSettings InSettings)
+void SSlateCanvasImpl::SetToolBrushStyle(FBrushStyle InBrushStyle)
 {
-	ToolSettings = MoveTemp(InSettings);
+	BrushStyle = MoveTemp(InBrushStyle);
 }
 
 void SSlateCanvasImpl::RemoveSelectedPrimitives()
@@ -262,7 +259,80 @@ void SSlateCanvasImpl::RemoveSelectedPrimitives()
 			return RemovePrimitives(InScene, SelectedIds);
 		});
 
-	SelectedIds.Empty();
+	SetSelectedPrimitives(TSet<FGuid>());
+}
+
+const FDoodleScene* SSlateCanvasImpl::GetScene() const
+{
+	if (GetSceneDelegate.IsBound())
+	{
+		return GetSceneDelegate.Execute();
+	}
+	return nullptr;
+}
+
+FDoodleScene& SSlateCanvasImpl::GetPreviewScene()
+{
+	return PreviewScene;
+}
+
+FPrimitiveDesc SSlateCanvasImpl::CreatePrimitiveDesc()
+{
+	FPrimitiveDesc PrimitiveDesc;
+	PrimitiveDesc.DrawOrder = ++CurrentDrawOrder;
+	return PrimitiveDesc;
+}
+
+FBrushStyle SSlateCanvasImpl::GetBrushStyle() const
+{
+	return BrushStyle;
+}
+
+void SSlateCanvasImpl::ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc)
+{
+	if (OnModifyScene.IsBound())
+	{
+		OnModifyScene.Execute(InDescription,
+			[This=this, &InFunc](FDoodleScene& InScene)
+			{
+				ensure(&InScene == This->GetScene());
+				return InFunc(InScene);
+			});
+	}
+}
+
+const TSet<FGuid>& SSlateCanvasImpl::GetSelectedPrimitives() const
+{
+	return SelectedIds;
+}
+
+void SSlateCanvasImpl::SetSelectedPrimitives(TSet<FGuid> InPrimitiveIds)
+{
+	SelectedIds = MoveTemp(InPrimitiveIds);
+	Private::UpdateSelectedPrimitives(Instance, SceneCanvasDrawer, SelectedIds);
+}
+
+FBox2f SSlateCanvasImpl::GetSelectionBox() const
+{
+	return Private::GeometryBoxToLocal(Instance.DrawParams, Instance.SelectionBoundingBox);
+}
+
+void SSlateCanvasImpl::ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFunctionRef<bool(const FGuid&)> InFunc) const
+{
+	ForEachOverlappingPrimitive(*Instance.GeometryScene
+		, Instance.GeometryPrimitives
+		, Private::LocalBoxToGeometry(Instance.DrawParams, InLocalBox)
+		, InFunc);
+}
+
+void SSlateCanvasImpl::BeginMoveSelection()
+{
+	OnBeginMoveSelection.ExecuteIfBound();
+}
+
+void SSlateCanvasImpl::EndMoveSelection()
+{
+	OnEndMoveSelection.ExecuteIfBound();
 }
 
 int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
@@ -300,14 +370,9 @@ int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
 		Private::PaintSceneInstance(OutDrawElements, PreviewInstance, PreviewScene, DrawParams, GeometryOptions, ++InLayerId);
 	}
 
-	if (SelectionMarquee.IsActive())
+	if (!bCinematicMode)
 	{
-		SelectionMarquee.Paint(InAllottedGeometry, OutDrawElements, ++InLayerId);
-	}
-
-	if (ShouldPaintCustomCursor())
-	{
-		PaintCustomCursor(InAllottedGeometry, OutDrawElements, ++InLayerId);
+		InLayerId = CurrentTool.Paint(MakeToolPaintArgs(InAllottedGeometry, OutDrawElements, ++InLayerId));
 	}
 
 	return InLayerId;
@@ -330,34 +395,19 @@ FVector2D SSlateCanvasImpl::ComputeDesiredSize(float InLayoutScaleMultiplier) co
 
 FReply SSlateCanvasImpl::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	// TODO: Deal with hard coded left mouse button to address touch
-	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || CurrentTool.IsActive())
 	{
 		return FReply::Unhandled();
 	}
 
-	SelectionMarquee.End();
+	UpdateCursorPosition(InGeometry, InMouseEvent);
 
-	if (CurrentTool.IsValid())
-	{
-		if (!CurrentTool.IsActive())
-		{
-			ResetPrimitives(PreviewScene);
-			UpdatePreviewScene();
+	ResetPrimitives(PreviewScene);
+	UpdatePreviewScene();
 
-			ToolSettings.Desc.DrawOrder = ++CurrentDrawOrder;
+	CurrentTool.Start(MakeToolContext(InGeometry, InMouseEvent));
 
-			CurrentTool.Start(MakeToolContext(InGeometry, InMouseEvent), ToolSettings);
-
-			return FReply::Handled().CaptureMouse(SharedThis(this)).PreventThrottling();
-		}
-	}
-	else
-	{
-		return OnSelectionMouseButtonDown(InGeometry, InMouseEvent);
-	}
-
-	return FReply::Unhandled();
+	return FReply::Handled().CaptureMouse(SharedThis(this)).PreventThrottling();
 }
 
 void SSlateCanvasImpl::OnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -378,25 +428,17 @@ FReply SSlateCanvasImpl::OnMouseMove(const FGeometry& InGeometry, const FPointer
 	}
 
 	UpdateCursorPosition(InGeometry, InMouseEvent);
-	const bool bHasMouseCapture = HasMouseCaptureByUser(InMouseEvent.GetUserIndex(), InMouseEvent.GetPointerIndex());
 
-	if (CurrentTool.IsValid())
+	if (!IsToolDriving(InMouseEvent))
 	{
-		if (CurrentTool.IsActive() && bHasMouseCapture)
-		{
-			UpdatePreviewScene();
-
-			CurrentTool.Update(MakeToolContext(InGeometry, InMouseEvent));
-
-			return FReply::Handled();
-		}
-	}
-	else if (bHasMouseCapture)
-	{
-		return OnSelectionMouseMove(InGeometry, InMouseEvent);
+		return FReply::Unhandled();
 	}
 
-	return FReply::Unhandled();
+	UpdatePreviewScene();
+
+	CurrentTool.Update(MakeToolContext(InGeometry, InMouseEvent));
+
+	return FReply::Handled();
 }
 
 FReply SSlateCanvasImpl::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -406,56 +448,42 @@ FReply SSlateCanvasImpl::OnMouseButtonUp(const FGeometry& InGeometry, const FPoi
 		return FReply::Unhandled();
 	}
 
-	if (CurrentTool.IsValid())
+	if (!IsToolDriving(InMouseEvent))
 	{
-		if (CurrentTool.IsActive() && HasMouseCaptureByUser(InMouseEvent.GetUserIndex(), InMouseEvent.GetPointerIndex()))
-		{
-			CurrentTool.Commit(MakeToolContext(InGeometry, InMouseEvent));
-
-			ModifyScene(LOCTEXT("DrawOnCanvas", "Draw on Canvas"),
-				[This=this](FDoodleScene& InScene)
-				{
-					return AppendPrimitives(InScene, MoveTemp(This->PreviewScene));
-				});
-
-			ResetPreviewScene();
-			CurrentTool.End();
-		}
-
-		EndMoveSelection();
-		return FReply::Handled().ReleaseMouseCapture();
+		return FReply::Unhandled().ReleaseMouseCapture();
 	}
-	return OnSelectionMouseButtonUp(InGeometry, InMouseEvent);
+
+	UpdateCursorPosition(InGeometry, InMouseEvent);
+
+	const FSlateToolContext ToolContext = MakeToolContext(InGeometry, InMouseEvent);
+
+	CurrentTool.Commit(ToolContext);
+
+	if (GetPrimitiveCount(PreviewScene) > 0)
+	{
+		ModifyScene(LOCTEXT("DrawOnCanvas", "Draw on Canvas"),
+			[This=this](FDoodleScene& InScene)
+			{
+				return AppendPrimitives(InScene, MoveTemp(This->PreviewScene));
+			});
+	}
+
+	ResetPreviewScene();
+	CurrentTool.End(ToolContext);
+
+	return FReply::Handled().ReleaseMouseCapture();
 }
 
 void SSlateCanvasImpl::OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent)
 {
-	CurrentTool.End();
-	EndMoveSelection();
-	SelectionMarquee.End();
+	CurrentTool.End(MakeToolContext());
 	ResetPrimitives(PreviewScene);
 }
 
 FCursorReply SSlateCanvasImpl::OnCursorQuery(const FGeometry& InGeometry, const FPointerEvent& InCursorEvent) const
 {
-	return ShouldPaintCustomCursor()
-		? FCursorReply::Cursor(EMouseCursor::None)
-		: FCursorReply::Cursor(EMouseCursor::Default);
-}
-
-SSlateCanvasImpl::ESelectionBehavior SSlateCanvasImpl::GetSelectionBehavior(const FPointerEvent& InMouseEvent)
-{
-	if (InMouseEvent.IsControlDown())
-	{
-		return ESelectionBehavior::Append;
-	}
-
-	if (InMouseEvent.IsAltDown())
-	{
-		return ESelectionBehavior::Remove;
-	}
-
-	return ESelectionBehavior::Set;
+	const EMouseCursor::Type CursorQuery = bCinematicMode ? EMouseCursor::Default : CurrentTool.CursorQuery();
+	return FCursorReply::Cursor(CursorQuery);
 }
 
 bool SSlateCanvasImpl::ShouldProcessMouseEvent(const FPointerEvent& InMouseEvent) const
@@ -465,216 +493,14 @@ bool SSlateCanvasImpl::ShouldProcessMouseEvent(const FPointerEvent& InMouseEvent
 	return !HasMouseCapture() || HasMouseCaptureByUser(InMouseEvent.GetUserIndex(), InMouseEvent.GetPointerIndex());
 }
 
+bool SSlateCanvasImpl::IsToolDriving(const FPointerEvent& InMouseEvent) const
+{
+	return CurrentTool.IsActive() && HasMouseCaptureByUser(InMouseEvent.GetUserIndex(), InMouseEvent.GetPointerIndex());
+}
+
 void SSlateCanvasImpl::UpdateCursorPosition(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	CursorPosition = FVector2f(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
-}
-
-FReply SSlateCanvasImpl::OnSelectionMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
-{
-	EndMoveSelection();
-	UpdateCursorPosition(InGeometry, InMouseEvent);
-	SelectionStartPosition = CursorPosition;
-
-	const FBox2f HitBox = Private::MakeSingleClickHitBox(InGeometry, InMouseEvent.GetScreenSpacePosition());
-
-	const FBox2f SelectionBox = Private::GeometryBoxToLocal(Instance.DrawParams, Instance.SelectionBoundingBox);
-	const bool bOnSelection = SelectionBox.bIsValid && SelectionBox.Intersect(HitBox);
-	if (!bOnSelection)
-	{
-		ModifySelection(HitBox, GetSelectionBehavior(InMouseEvent), ESelectionHitTest::Single);
-	}
-
-	bPendingMoveSelections = !SelectedIds.IsEmpty();
-	return FReply::Handled().CaptureMouse(SharedThis(this)).PreventThrottling();
-}
-
-FReply SSlateCanvasImpl::OnSelectionMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
-{
-	if (IsMovingSelection())
-	{
-		if (const FDoodleScene* const Scene = GetScene())
-		{
-			const FVector2f CursorDelta = InGeometry.GetAccumulatedRenderTransform().Inverse().TransformVector(InMouseEvent.GetCursorDelta());
-			const FVector2f TransformedDelta = MakeViewTransform(InGeometry, *Scene).InverseTransformVector(CursorDelta);
-
-			ModifyScene(LOCTEXT("MoveSelection","Move Selection"),
-				[TransformedDelta, this](FDoodleScene& InScene)
-				{
-					// Offsets the scene transforms rather than the points, so the moved primitives keep the geometry they already built
-					return OffsetPrimitives(InScene, SelectedIds, TransformedDelta);
-				});
-		}
-	}
-	else if (SelectionMarquee.IsActive())
-	{
-		SelectionMarquee.Update(CursorPosition);
-	}
-	else if (FVector2f::Distance(SelectionStartPosition, CursorPosition) > FSlateApplication::Get().GetDragTriggerDistance())
-	{
-		if (bPendingMoveSelections)
-		{
-			BeginMoveSelection();
-			bPendingMoveSelections = false;
-		}
-		else
-		{
-			SelectionMarquee.Start(SelectionStartPosition);
-			SelectionMarquee.Update(CursorPosition);
-		}
-	}
-	return FReply::Handled();
-}
-
-FReply SSlateCanvasImpl::OnSelectionMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
-{
-	if (IsMovingSelection())
-	{
-		EndMoveSelection();
-	}
-	else
-	{
-		FBox2f HitBox;
-		const ESelectionHitTest HitTest = SelectionMarquee.IsActive()
-			? ESelectionHitTest::Multi
-			: ESelectionHitTest::Single;
-
-		// Marquee selection
-		if (SelectionMarquee.IsActive())
-		{
-			HitBox = SelectionMarquee.MakeBox();
-			SelectionMarquee.End();
-		}
-		// Point selection
-		else
-		{
-			HitBox = Private::MakeSingleClickHitBox(InGeometry, InMouseEvent.GetScreenSpacePosition());
-		}
-
-		ModifySelection(HitBox, GetSelectionBehavior(InMouseEvent), HitTest);
-	}
-
-	return FReply::Handled().ReleaseMouseCapture();
-}
-
-bool SSlateCanvasImpl::IsMovingSelection() const
-{
-	return bMovingSelections;
-}
-
-void SSlateCanvasImpl::BeginMoveSelection()
-{
-	if (!bMovingSelections)
-	{
-		bMovingSelections = true;
-		OnBeginMoveSelection.ExecuteIfBound();
-	}
-	bPendingMoveSelections = false;
-}
-
-void SSlateCanvasImpl::EndMoveSelection()
-{
-	if (bMovingSelections)
-	{
-		bMovingSelections = false;
-		OnEndMoveSelection.ExecuteIfBound();
-	}
-	bPendingMoveSelections = false;
-}
-
-void SSlateCanvasImpl::ModifySelection(FBox2f InSelectionHitBox, ESelectionBehavior InBehavior, ESelectionHitTest InHitTest)
-{
-	const FBox2f HitBox = Private::LocalBoxToGeometry(Instance.DrawParams, InSelectionHitBox);
-
-	auto ForEachHitPrimitive = [&Instance=Instance, &HitBox, InHitTest](TFunctionRef<void(const FGuid&)> InFunc)
-		{
-			ForEachOverlappingPrimitive(*Instance.GeometryScene, Instance.GeometryPrimitives, HitBox,
-				[&InFunc, InHitTest](const FGuid& InId)->bool
-				{
-					InFunc(InId);
-					return InHitTest == ESelectionHitTest::Multi; // continue on multi selection, break immediately for single selection
-				});
-		};
-
-	switch (InBehavior)
-	{
-	case ESelectionBehavior::Set:
-		SelectedIds.Reset();
-		// falls through
-
-	case ESelectionBehavior::Append:
-		ForEachHitPrimitive(
-			[&SelectedIds=SelectedIds](const FGuid& InId)
-			{
-				SelectedIds.Add(InId);
-			});
-		break;
-
-	case ESelectionBehavior::Remove:
-		ForEachHitPrimitive(
-			[&SelectedIds=SelectedIds](const FGuid& InId)
-			{
-				SelectedIds.Remove(InId);
-			});
-		break;
-	}
-
-	Private::UpdateSelectedPrimitives(Instance, SceneCanvasDrawer, SelectedIds);
-}
-
-void SSlateCanvasImpl::ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc)
-{
-	if (OnModifyScene.IsBound())
-	{
-		OnModifyScene.Execute(InDescription,
-			[This=this, &InFunc](FDoodleScene& InScene)
-			{
-				ensure(&InScene == This->GetScene());
-				return InFunc(InScene);
-			});
-	}
-}
-
-void SSlateCanvasImpl::PaintCustomCursor(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const
-{
-	const FDoodleScene* const Scene = GetScene();
-	if (!Scene)
-	{
-		return;
-	}
-
-	const FViewTransform ViewTransform = MakeViewTransform(InAllottedGeometry, *Scene);
-
-	// Convert brush size from view box space to viewport space
-	const FVector2f Radius = FVector2f(ViewTransform.TransformScalar(ToolSettings.BrushStyle.Size * 0.5f));
-	if (Radius.X <= 0.f)
-	{
-		return;
-	}
-
-	FLinearColor BorderColor = FLinearColor::White;
-	FLinearColor FillColor = ToolSettings.BrushStyle.Color;
-	FillColor.A = 1.f;
-
-	const bool bLightColor = FillColor.GetLuminance() > 0.5f;
-	if (bLightColor)
-	{
-		BorderColor = FLinearColor(0.25f, 0.25f, 0.25f);
-	}
-
-	FSlateBrush CircleBrush;
-	CircleBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
-	CircleBrush.TintColor = FLinearColor::Transparent;
-	CircleBrush.OutlineSettings.Color = BorderColor;
-	CircleBrush.OutlineSettings.Width = 2.f;
-	CircleBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::HalfHeightRadius;
-
-	FSlateDrawElement::MakeBox(OutDrawElements
-		, InLayerId
-		, InAllottedGeometry.ToPaintGeometry(2.f * Radius, FSlateLayoutTransform(1.f, CursorPosition - Radius))
-		, &CircleBrush
-		, ESlateDrawEffect::None
-		, FillColor);
 }
 
 void SSlateCanvasImpl::ResetDrawOrder()
@@ -698,37 +524,60 @@ void SSlateCanvasImpl::ResetDrawOrder()
 	}
 }
 
-bool SSlateCanvasImpl::ShouldPaintCustomCursor() const
-{
-	return !bCinematicMode && CurrentTool.IsValid() && (IsHovered() || HasMouseCapture());
-}
-
 ESizeMode SSlateCanvasImpl::GetSizeMode() const
 {
 	return SizeMode.Get(ESizeMode::Stretch);
 }
 
-FViewTransform SSlateCanvasImpl::MakeViewTransform(const FGeometry& InGeometry, const FDoodleScene& InScene) const
+FViewTransform SSlateCanvasImpl::MakeViewTransform(const FGeometry& InGeometry) const
 {
+	// The preview scene tracks the source's view box, so it stands in while the canvas has no scene to draw
+	const FDoodleScene* const Scene = GetScene();
+
 	return FViewTransform({
-		.ViewBox  = InScene.ViewBox,
+		.ViewBox  = Scene ? Scene->ViewBox : PreviewScene.ViewBox,
 		.Viewport = Private::MakeViewport(InGeometry),
 		.SizeMode = GetSizeMode(),
 	});
 }
 
-FVector2f SSlateCanvasImpl::GetViewBoxPoint(const FGeometry& InGeometry, FVector2d InScreenPosition) const
+FSlateToolContext SSlateCanvasImpl::MakeToolContext()
 {
-	const FVector2f ViewportPoint = FVector2f(InGeometry.AbsoluteToLocal(InScreenPosition));
-	return MakeViewTransform(InGeometry, PreviewScene).InverseTransformPoint(ViewportPoint);
+	return FSlateToolContext
+		{
+			.Canvas = *this,
+		};
 }
 
 FSlateToolContext SSlateCanvasImpl::MakeToolContext(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return FSlateToolContext {
-		.SceneRef = PreviewScene,
-		.Point = GetViewBoxPoint(InGeometry, InMouseEvent.GetScreenSpacePosition()),
-	};
+	const FViewTransform ViewTransform = MakeViewTransform(InGeometry);
+	const FVector2f LocalPoint = FVector2f(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
+	const FVector2f LocalDelta = FVector2f(InGeometry.GetAccumulatedRenderTransform().Inverse().TransformVector(InMouseEvent.GetCursorDelta()));
+
+	return FSlateToolContext
+		{
+			.Canvas = *this,
+			.Point = ViewTransform.InverseTransformPoint(LocalPoint),
+			.CanvasPoint = LocalPoint,
+			.Delta = ViewTransform.InverseTransformVector(LocalDelta),
+			.ModifierKeys = InMouseEvent.GetModifierKeys(),
+		};
+}
+
+FSlateToolPaintArgs SSlateCanvasImpl::MakeToolPaintArgs(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const
+{
+	const bool bPointerOnCanvas = IsHovered() || HasMouseCapture();
+
+	return FSlateToolPaintArgs
+		{
+			.Canvas = *this,
+			.AllottedGeometry = InAllottedGeometry,
+			.DrawElements = OutDrawElements,
+			.ViewTransform = MakeViewTransform(InAllottedGeometry),
+			.CursorPosition = bPointerOnCanvas ? TOptional<FVector2f>(CursorPosition) : TOptional<FVector2f>(),
+			.LayerId = InLayerId
+		};
 }
 
 FSlateSceneDrawParams SSlateCanvasImpl::MakeDrawParams(const FGeometry& InGeometry, const FSlateRect& InCullingRect) const
@@ -756,15 +605,6 @@ FSlateSceneDrawParams SSlateCanvasImpl::MakeDrawParams(const FGeometry& InGeomet
 	DrawParams.SelectionOutlineThickness = 1;
 	DrawParams.bDrawSelectionOutline = !bCinematicMode;
 	return DrawParams;
-}
-
-const FDoodleScene* SSlateCanvasImpl::GetScene() const
-{
-	if (GetSceneDelegate.IsBound())
-	{
-		return GetSceneDelegate.Execute();
-	}
-	return nullptr;
 }
 
 void SSlateCanvasImpl::ResetPreviewScene()

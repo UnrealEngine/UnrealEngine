@@ -6,13 +6,18 @@
 namespace UE::Doodle
 {
 
-void FDoodleRectangles::AddRectangle(FRectangle InRectangle)
+int32 FDoodleRectangles::AddRectangle(FRectangle InRectangle)
 {
-	AddRectangles(MakeArrayView(&InRectangle, 1));
+	return AddRectangles(MakeArrayView(&InRectangle, 1));
 }
 
-void FDoodleRectangles::AddRectangles(TConstArrayView<FRectangle> InRectangles)
+int32 FDoodleRectangles::AddRectangles(TConstArrayView<FRectangle> InRectangles)
 {
+	if (InRectangles.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
 	EnsureValidNum();
 
 	const int32 CurrentNum = Num();
@@ -34,6 +39,8 @@ void FDoodleRectangles::AddRectangles(TConstArrayView<FRectangle> InRectangles)
 		AddStyle(Rectangle.BrushStyle);
 		AddSceneTransform(Rectangle.SceneTransform);
 	}
+
+	return CurrentNum;
 }
 
 void FDoodleRectangles::Append(FDoodleRectangles&& InOther)

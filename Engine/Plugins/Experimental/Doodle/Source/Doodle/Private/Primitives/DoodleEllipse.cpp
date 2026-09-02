@@ -6,13 +6,18 @@
 namespace UE::Doodle
 {
 
-void FDoodleEllipses::AddEllipse(FEllipse InEllipse)
+int32 FDoodleEllipses::AddEllipse(FEllipse InEllipse)
 {
-	AddEllipses(MakeArrayView(&InEllipse, 1));
+	return AddEllipses(MakeArrayView(&InEllipse, 1));
 }
 
-void FDoodleEllipses::AddEllipses(TConstArrayView<FEllipse> InEllipses)
+int32 FDoodleEllipses::AddEllipses(TConstArrayView<FEllipse> InEllipses)
 {
+	if (InEllipses.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
 	EnsureValidNum();
 
 	const int32 CurrentNum = Num();
@@ -34,6 +39,8 @@ void FDoodleEllipses::AddEllipses(TConstArrayView<FEllipse> InEllipses)
 		AddDesc(Ellipse.Desc);
 		AddSceneTransform(Ellipse.SceneTransform);
 	}
+
+	return CurrentNum;
 }
 
 void FDoodleEllipses::Append(FDoodleEllipses&& InOther)

@@ -17,13 +17,18 @@ TArrayView<FVector2f> FDoodleTriangles::GetPointsMutable(int32 InIndex)
 	return GetGroupedViewSafe(TArrayView<FVector2f>(Points), 3, InIndex);
 }
 
-void FDoodleTriangles::AddTriangle(FTriangle InTriangle)
+int32 FDoodleTriangles::AddTriangle(FTriangle InTriangle)
 {
-	AddTriangles(MakeArrayView(&InTriangle, 1));
+	return AddTriangles(MakeArrayView(&InTriangle, 1));
 }
 
-void FDoodleTriangles::AddTriangles(TConstArrayView<FTriangle> InTriangles)
+int32 FDoodleTriangles::AddTriangles(TConstArrayView<FTriangle> InTriangles)
 {
+	if (InTriangles.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
 	EnsureValidNum();
 
 	const int32 CurrentNum = Num();
@@ -46,6 +51,8 @@ void FDoodleTriangles::AddTriangles(TConstArrayView<FTriangle> InTriangles)
 		AddDesc(Triangle.Desc);
 		AddSceneTransform(Triangle.SceneTransform);
 	}
+
+	return CurrentNum;
 }
 
 void FDoodleTriangles::Append(FDoodleTriangles&& InOther)

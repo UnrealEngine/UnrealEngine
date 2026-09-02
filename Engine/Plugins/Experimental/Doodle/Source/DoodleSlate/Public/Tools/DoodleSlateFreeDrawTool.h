@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "CoreTypes.h"
+#include "GenericPlatform/ICursor.h"
 #include "Math/Vector2D.h"
 
 #define UE_API DOODLESLATE_API
@@ -12,7 +13,7 @@ namespace UE::Doodle
 {
 
 struct FSlateToolContext;
-struct FSlateToolSettings;
+struct FSlateToolPaintArgs;
 
 /** Lists the type of free draw available */
 enum class ESlateFreeDrawToolType : uint8
@@ -36,10 +37,12 @@ struct FSlateFreeDrawToolOptions
 struct FSlateFreeDrawTool
 {
 	UE_API explicit FSlateFreeDrawTool(ESlateFreeDrawToolType InType, FSlateFreeDrawToolOptions InOptions);
-	UE_API void OnStart(const FSlateToolContext& InContext, const FSlateToolSettings& InSettings);
+	UE_API void OnStart(const FSlateToolContext& InContext);
 	UE_API void OnUpdate(const FSlateToolContext& InContext);
 	UE_API void OnCommit(const FSlateToolContext& InContext);
-	UE_API void OnEnd();
+	UE_API void OnEnd(const FSlateToolContext& InContext);
+	UE_API int32 OnPaint(const FSlateToolPaintArgs& InArgs) const;
+	UE_API EMouseCursor::Type OnCursorQuery() const;
 
 private:
 	/** Number of Chaikin corner cutting passes applied to the raw points */

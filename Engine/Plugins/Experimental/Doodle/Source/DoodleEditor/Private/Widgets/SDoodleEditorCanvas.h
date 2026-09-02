@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DoodleView.h"
+#include "Primitives/DoodleBrushStyle.h"
 #include "Tools/DoodleSlateTool.h"
 #include "UObject/GCObject.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
@@ -128,8 +129,8 @@ private:
 	/** Updates the latest tools that should be in the toolbar based on current active tool */
 	void UpdateToolboxLatestTools();
 
-	/** Sets the canvas tool settings to the latest data */
-	void UpdateCanvasToolSettings();
+	/** Sets the brush style the canvas hands to its tools to the latest data */
+	void UpdateCanvasBrushStyle();
 
 	/** Commands for manipulating the scene */
 	TSharedRef<FUICommandList> CommandList;
@@ -155,8 +156,8 @@ private:
 	/** Name of the currently active tool */
 	FName ActiveToolName;
 
-	/** Current tool settings for the canvas */
-	FSlateToolSettings ToolSettings;
+	/** Brush properties (size, color, etc.) the canvas tools draw with */
+	FBrushStyle BrushStyle;
 
 	/** Called to request exit of this tool */
 	TDelegate<void(TSharedRef<SEditorCanvas>)> OnRequestExitDelegate;

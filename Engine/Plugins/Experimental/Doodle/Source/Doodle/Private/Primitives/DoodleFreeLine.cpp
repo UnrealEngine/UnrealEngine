@@ -18,18 +18,23 @@ TArrayView<FVector2f> FDoodleFreeLines::GetPointsMutable(int32 InIndex)
 	return GetSlicedViewSafe(TArrayView<FVector2f>(Points), PointRanges, InIndex);
 }
 
-void FDoodleFreeLines::AddFreeLine(FFreeLine InFreeLine)
+int32 FDoodleFreeLines::AddFreeLine(FFreeLine InFreeLine)
 {
-	AddFreeLines({ MoveTemp(InFreeLine) });
+	return AddFreeLines({ MoveTemp(InFreeLine) });
 }
 
-void FDoodleFreeLines::AddFreeLines(const TArray<FFreeLine>& InFreeLines)
+int32 FDoodleFreeLines::AddFreeLines(const TArray<FFreeLine>& InFreeLines)
 {
-	AddFreeLines(TArray<FFreeLine>(InFreeLines));
+	return AddFreeLines(TArray<FFreeLine>(InFreeLines));
 }
 
-void FDoodleFreeLines::AddFreeLines(TArray<FFreeLine>&& InFreeLines)
+int32 FDoodleFreeLines::AddFreeLines(TArray<FFreeLine>&& InFreeLines)
 {
+	if (InFreeLines.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
 	EnsureValidNum();
 
 	const int32 CurrentNum = Num();
@@ -55,6 +60,8 @@ void FDoodleFreeLines::AddFreeLines(TArray<FFreeLine>&& InFreeLines)
 		AddDesc(FreeLine.Desc);
 		AddSceneTransform(FreeLine.SceneTransform);
 	}
+
+	return CurrentNum;
 }
 
 void FDoodleFreeLines::Append(FDoodleFreeLines&& InOther)

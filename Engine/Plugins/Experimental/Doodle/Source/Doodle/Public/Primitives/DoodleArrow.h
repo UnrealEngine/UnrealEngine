@@ -63,8 +63,10 @@ struct FDoodleArrows
 {
 	GENERATED_BODY()
 
-	UE_API void AddArrow(FArrow InArrow);
-	UE_API void AddArrows(TConstArrayView<FArrow> InArrows);
+	/** Adds an arrow with the given parameters. Returns the index to the added primitive */
+	UE_API int32 AddArrow(FArrow InArrow);
+	/** Adds arrows with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
+	UE_API int32 AddArrows(TConstArrayView<FArrow> InArrows);
 	UE_API void Append(FDoodleArrows&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
 	UE_API void PostSerialize(const FArchive& Ar);

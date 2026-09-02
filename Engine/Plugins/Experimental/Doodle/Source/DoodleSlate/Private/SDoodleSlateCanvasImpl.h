@@ -2,10 +2,11 @@
 
 #pragma once
 
-#include "DoodleSlateCanvasMarquee.h"
 #include "DoodleSlateSceneDrawParams.h"
 #include "Geometry/DoodleGeoScene.h"
 #include "SDoodleSlateCanvas.h"
+#include "Tools/DoodleSlateTool.h"
+#include "Tools/DoodleSlateToolContext.h"
 
 namespace UE::Doodle
 {
@@ -48,11 +49,12 @@ struct FSlateSceneInstance
 };
 
 /** Implementation of the SSlateCanvas */
-class SSlateCanvasImpl : public SSlateCanvas
+class SSlateCanvasImpl : public SSlateCanvas, public ISlateToolContextCanvas
 {
 public:
 	using Super = SSlateCanvas;
 
+	SSlateCanvasImpl();
 	virtual ~SSlateCanvasImpl() override;
 
 	//~ Begin SSlateCanvas
@@ -63,9 +65,23 @@ public:
 	}
 	virtual void SetCinematicMode(bool bInCinematicMode) override;
 	virtual void SetCurrentTool(FSlateTool&& InTool) override;
-	virtual void SetToolSettings(FSlateToolSettings InSettings) override;
+	virtual void SetToolBrushStyle(FBrushStyle InBrushStyle) override;
 	virtual void RemoveSelectedPrimitives() override;
 	//~ End SSlateCanvas
+
+	//~ Begin ISlateToolContextCanvas
+	virtual const FDoodleScene* GetScene() const override;
+	virtual FDoodleScene& GetPreviewScene() override;
+	virtual FPrimitiveDesc CreatePrimitiveDesc() override;
+	virtual FBrushStyle GetBrushStyle() const override;
+	virtual void ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc) override;
+	virtual const TSet<FGuid>& GetSelectedPrimitives() const override;
+	virtual void SetSelectedPrimitives(TSet<FGuid> InPrimitiveIds) override;
+	virtual FBox2f GetSelectionBox() const override;
+	virtual void ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFunctionRef<bool(const FGuid&)> InFunc) const override;
+	virtual void BeginMoveSelection() override;
+	virtual void EndMoveSelection() override;
+	//~ End ISlateToolContextCanvas
 
 protected:
 	//~ Begin SWidget
@@ -80,82 +96,35 @@ protected:
 	//~ End SWidget
 
 private:
-	enum class ESelectionBehavior : uint8
-	{
-		Set,
-		Append,
-		Remove,
-	};
-	enum class ESelectionHitTest : uint8
-	{
-		/**
-		 * Overlap test will only get the first selection overlapping (highest draw order)
-		 * instead of all the overlapping primitives. Only used for point selections.
-		 */
-		Single,
-		Multi,
-	};
-	/**
-	 * Returns the selection behavior to use given a mouse event.
-	 * E.g. Holding CTRL returns Append, holding ALT returns Remove. Holding both just gets the first one handled (i.e. CTRL)
-	 */
-	static ESelectionBehavior GetSelectionBehavior(const FPointerEvent& InMouseEvent);
-
 	/** Returns true if a given mouse event should be considered by this widget */
 	bool ShouldProcessMouseEvent(const FPointerEvent& InMouseEvent) const;
+
+	/** Returns true if the current tool is active and driving the given mouse event */
+	bool IsToolDriving(const FPointerEvent& InMouseEvent) const;
 
 	/** Updates the last known cursor position from the given pointer event */
 	void UpdateCursorPosition(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
-	/** Called to handle selection on mouse button down */
-	FReply OnSelectionMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
-
-	/** Called to handle selection on mouse move */
-	FReply OnSelectionMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
-
-	/** Called to handle selection on mouse button up */
-	FReply OnSelectionMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
-
-	/** Returns true if the selections are being moved/translated */
-	bool IsMovingSelection() const;
-
-	/** Called to begin moving/translating the selections*/
-	void BeginMoveSelection();
-
-	/** Called when moving/translating the selections has ended */
-	void EndMoveSelection();
-
-	/** Modifies the selected primitive(s) that overlap the selection hit box. */
-	void ModifySelection(FBox2f InSelectionHitBox, ESelectionBehavior InBehavior, ESelectionHitTest InHitTest);
-
-	/** Called to modify the scene */
-	void ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc);
-
 	/** Resets the draw order to be the maximum draw order in the given scene */
 	void ResetDrawOrder();
-
-	/** Determines whether a custom cursor should be drawn */
-	bool ShouldPaintCustomCursor() const;
-
-	/** Paints a circular cursor to indicate brush color and size */
-	void PaintCustomCursor(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const;
 
 	/** Gets the size mode for drawing the canvas into the viewport space */
 	ESizeMode GetSizeMode() const;
 
-	FViewTransform MakeViewTransform(const FGeometry& InGeometry, const FDoodleScene& InScene) const;
+	/** Transform mapping the view box of the scene the canvas draws into the given geometry's local space */
+	FViewTransform MakeViewTransform(const FGeometry& InGeometry) const;
 
-	/** Transforms a screen space point into view box space */
-	FVector2f GetViewBoxPoint(const FGeometry& InGeometry, FVector2d InScreenPosition) const;
+	/** Makes the context for the draw tools with no interaction point, e.g. to end a tool outside of a mouse event */
+	FSlateToolContext MakeToolContext();
 
 	/** Makes the context for the draw tools */
 	FSlateToolContext MakeToolContext(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
+	/** Makes the arguments the current tool paints itself from */
+	FSlateToolPaintArgs MakeToolPaintArgs(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const;
+
 	/** Returns the scene draw params based on the given geometry and culling rect. */
 	FSlateSceneDrawParams MakeDrawParams(const FGeometry& InGeometry, const FSlateRect& InCullingRect) const;
-
-	/** Returns a pointer to the source scene (const) that is provided */
-	const FDoodleScene* GetScene() const;
 
 	/** Resets the preview primitives data */
 	void ResetPreviewScene();
@@ -181,9 +150,6 @@ private:
 	/** The latest tool that was set */
 	FSlateTool CurrentTool;
 
-	/** Marquee for selection */
-	FSlateCanvasMarquee SelectionMarquee;
-
 	/** Contains the data to draw the scene (cached geometry, etc.) */
 	mutable FSlateSceneInstance Instance;
 
@@ -196,17 +162,14 @@ private:
 	/** Contains the data to draw the preview scene (cached geometry, etc.) */
 	mutable FSlateSceneInstance PreviewInstance;
 
-	/** Tool settings to use */
-	FSlateToolSettings ToolSettings;
+	/** Brush properties to use (size, color, etc.) */
+	FBrushStyle BrushStyle;
 
 	/** Ids of the currently selected primitives, rendered with a selection outline. */
 	TSet<FGuid> SelectedIds;
 
-	/** Last known cursor position in this widget's local space, used when drawing the brush cursor */
+	/** Last known cursor position in this widget's local space, handed to the tool when it paints */
 	FVector2f CursorPosition = FVector2f::ZeroVector;
-
-	/** Local-space position where the current selection press started, used to detect a marquee drag */
-	FVector2f SelectionStartPosition = FVector2f::ZeroVector;
 
 	/** Delegate called when selections start being moved */
 	FSimpleDelegate OnBeginMoveSelection;
@@ -214,15 +177,9 @@ private:
 	/** Delegate called when selection movement has ended*/
 	FSimpleDelegate OnEndMoveSelection;
 
-	/** Set to true when the move selection should be done when mouse dragging */
-	bool bPendingMoveSelections = false;
-
-	/** Determines whether selections are currently being moved/translated*/
-	bool bMovingSelections = false;
-
 	/**
 	 * Sets whether we're in 'cinematic' mode (e.g. during a capture).
-	 * This disables painting cursor, and selection outline.
+	 * This disables painting the tool, and selection outline.
 	 */
 	bool bCinematicMode = false;
 

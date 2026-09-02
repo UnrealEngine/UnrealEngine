@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "GenericPlatform/ICursor.h"
 #include "Math/Vector2D.h"
 
 #define UE_API DOODLESLATE_API
@@ -11,7 +12,7 @@ namespace UE::Doodle
 {
 
 struct FSlateToolContext;
-struct FSlateToolSettings;
+struct FSlateToolPaintArgs;
 
 /** Lists all the primitives that can be created from the area tool */
 enum class ESlateAreaDrawToolType : uint8
@@ -40,10 +41,12 @@ struct FSlateAreaDrawToolOptions
 struct FSlateAreaDrawTool
 {
 	UE_API explicit FSlateAreaDrawTool(ESlateAreaDrawToolType InPrimitiveType, FSlateAreaDrawToolOptions InOptions);
-	UE_API void OnStart(const FSlateToolContext& InContext, const FSlateToolSettings& InSettings);
+	UE_API void OnStart(const FSlateToolContext& InContext);
 	UE_API void OnUpdate(const FSlateToolContext& InContext);
 	UE_API void OnCommit(const FSlateToolContext& InContext);
-	UE_API void OnEnd();
+	UE_API void OnEnd(const FSlateToolContext& InContext);
+	UE_API int32 OnPaint(const FSlateToolPaintArgs& InArgs) const;
+	UE_API EMouseCursor::Type OnCursorQuery() const;
 
 private:
 	/** The primitive type to draw */

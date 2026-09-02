@@ -52,8 +52,10 @@ struct FDoodleLines
 {
 	GENERATED_BODY()
 
-	UE_API void AddLine(FLine InLine);
-	UE_API void AddLines(TConstArrayView<FLine> InLines);
+	/** Adds a line with the given parameters. Returns the index to the added primitive */
+	UE_API int32 AddLine(FLine InLine);
+	/** Adds lines with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
+	UE_API int32 AddLines(TConstArrayView<FLine> InLines);
 	UE_API void Append(FDoodleLines&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
 

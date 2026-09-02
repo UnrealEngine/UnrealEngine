@@ -19,13 +19,18 @@ TArrayView<FVector2f> FDoodleArrows::GetPointsMutable(int32 InIndex)
 	return GetGroupedViewSafe(TArrayView<FVector2f>(Points), 2, InIndex);
 }
 
-void FDoodleArrows::AddArrow(FArrow InArrow)
+int32 FDoodleArrows::AddArrow(FArrow InArrow)
 {
-	AddArrows(MakeArrayView(&InArrow, 1));
+	return AddArrows(MakeArrayView(&InArrow, 1));
 }
 
-void FDoodleArrows::AddArrows(TConstArrayView<FArrow> InArrows)
+int32 FDoodleArrows::AddArrows(TConstArrayView<FArrow> InArrows)
 {
+	if (InArrows.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
 	EnsureValidNum();
 
 	const int32 CurrentNum = Num();
@@ -47,6 +52,8 @@ void FDoodleArrows::AddArrows(TConstArrayView<FArrow> InArrows)
 		AddDesc(Arrow.Desc);
 		AddSceneTransform(Arrow.SceneTransform);
 	}
+
+	return CurrentNum;
 }
 
 void FDoodleArrows::Append(FDoodleArrows&& InOther)

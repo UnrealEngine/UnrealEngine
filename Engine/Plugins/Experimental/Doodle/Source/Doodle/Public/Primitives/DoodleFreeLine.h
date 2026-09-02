@@ -72,9 +72,12 @@ struct FDoodleFreeLines
 	UE_API TConstArrayView<FVector2f> GetPoints(int32 InIndex) const;
 	UE_API TArrayView<FVector2f> GetPointsMutable(int32 InIndex);
 
-	UE_API void AddFreeLine(FFreeLine InFreeLine);
-	UE_API void AddFreeLines(const TArray<FFreeLine>& InFreeLines);
-	UE_API void AddFreeLines(TArray<FFreeLine>&& InFreeLines);
+	/** Adds a free line with the given parameters. Returns the index to the added primitive */
+	UE_API int32 AddFreeLine(FFreeLine InFreeLine);
+	/** Adds free lines with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
+	UE_API int32 AddFreeLines(const TArray<FFreeLine>& InFreeLines);
+	/** Adds free lines with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
+	UE_API int32 AddFreeLines(TArray<FFreeLine>&& InFreeLines);
 	UE_API void Append(FDoodleFreeLines&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
 

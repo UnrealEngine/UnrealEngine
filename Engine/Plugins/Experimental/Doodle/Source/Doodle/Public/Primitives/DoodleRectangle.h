@@ -51,8 +51,10 @@ struct FDoodleRectangles
 {
 	GENERATED_BODY()
 
-	UE_API void AddRectangle(FRectangle InRectangle);
-	UE_API void AddRectangles(TConstArrayView<FRectangle> InRectangles);
+	/** Adds a rectangle with the given parameters. Returns the index to the added primitive */
+	UE_API int32 AddRectangle(FRectangle InRectangle);
+	/** Adds rectangles with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
+	UE_API int32 AddRectangles(TConstArrayView<FRectangle> InRectangles);
 	UE_API void Append(FDoodleRectangles&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
 

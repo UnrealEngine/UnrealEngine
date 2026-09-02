@@ -18,18 +18,23 @@ TArrayView<FVector2f> FDoodleLassos::GetPointsMutable(int32 InIndex)
 	return GetSlicedViewSafe(TArrayView<FVector2f>(Points), PointRanges, InIndex);
 }
 
-void FDoodleLassos::AddLasso(FLasso InLasso)
+int32 FDoodleLassos::AddLasso(FLasso InLasso)
 {
-	AddLassos({ MoveTemp(InLasso) });
+	return AddLassos({ MoveTemp(InLasso) });
 }
 
-void FDoodleLassos::AddLassos(const TArray<FLasso>& InLassos)
+int32 FDoodleLassos::AddLassos(const TArray<FLasso>& InLassos)
 {
-	AddLassos(TArray<FLasso>(InLassos));
+	return AddLassos(TArray<FLasso>(InLassos));
 }
 
-void FDoodleLassos::AddLassos(TArray<FLasso>&& InLassos)
+int32 FDoodleLassos::AddLassos(TArray<FLasso>&& InLassos)
 {
+	if (InLassos.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
 	EnsureValidNum();
 
 	const int32 CurrentNum = Num();
@@ -57,6 +62,8 @@ void FDoodleLassos::AddLassos(TArray<FLasso>&& InLassos)
 		AddDesc(Lasso.Desc);
 		AddSceneTransform(Lasso.SceneTransform);
 	}
+
+	return CurrentNum;
 }
 
 void FDoodleLassos::Append(FDoodleLassos&& InOther)

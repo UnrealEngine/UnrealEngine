@@ -19,13 +19,18 @@ TArrayView<FVector2f> FDoodleLines::GetPointsMutable(int32 InIndex)
 	return GetGroupedViewSafe(TArrayView<FVector2f>(Points), 2, InIndex);
 }
 
-void FDoodleLines::AddLine(FLine InLine)
+int32 FDoodleLines::AddLine(FLine InLine)
 {
-	AddLines(MakeArrayView(&InLine, 1));
+	return AddLines(MakeArrayView(&InLine, 1));
 }
 
-void FDoodleLines::AddLines(TConstArrayView<FLine> InLines)
+int32 FDoodleLines::AddLines(TConstArrayView<FLine> InLines)
 {
+	if (InLines.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
 	EnsureValidNum();
 
 	const int32 CurrentNum = Num();
@@ -45,6 +50,8 @@ void FDoodleLines::AddLines(TConstArrayView<FLine> InLines)
 		AddDesc(Line.Desc);
 		AddSceneTransform(Line.SceneTransform);
 	}
+
+	return CurrentNum;
 }
 
 void FDoodleLines::Append(FDoodleLines&& InOther)

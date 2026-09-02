@@ -2,15 +2,17 @@
 
 #pragma once
 
-#include "DoodleScene.h"
-#include "DoodleView.h"
-#include "Tools/DoodleSlateTool.h"
 #include "Widgets/SUserWidget.h"
 
 #define UE_API DOODLESLATE_API
 
 namespace UE::Doodle
 {
+
+enum class ESizeMode : uint8;
+struct FBrushStyle;
+struct FDoodleScene;
+struct FSlateTool;
 
 /** Slate widget to view or draw a doodle scene */
 class SSlateCanvas : public SUserWidget
@@ -41,8 +43,8 @@ public:
 	/** Sets a new tool as current */
 	virtual void SetCurrentTool(FSlateTool&& InTool) = 0;
 
-	/** Sets the settings the tool should use. Only updates on tool start. */
-	virtual void SetToolSettings(FSlateToolSettings InSettings) = 0;
+	/** Sets the brush style the tool should use. Only updates on tool start. */
+	virtual void SetToolBrushStyle(FBrushStyle InBrushStyle) = 0;
 
 	/** Delete selected primitives */
 	virtual void RemoveSelectedPrimitives() = 0;
