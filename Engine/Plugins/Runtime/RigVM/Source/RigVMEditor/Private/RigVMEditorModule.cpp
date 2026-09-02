@@ -29,6 +29,8 @@
 #include "EdGraph/RigVMEdGraphConnectionDrawingPolicy.h"
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "ContentBrowserMenuContexts.h"
+#include "EditorCategoryUtils.h"
+#include "EdGraphSchema_K2.h"
 #include "EdGraph/NodeSpawners/RigVMEdGraphUnitNodeSpawner.h"
 #include "EdGraph/NodeSpawners/RigVMEdGraphVariableNodeSpawner.h"
 #include "EdGraph/NodeSpawners/RigVMEdGraphTemplateNodeSpawner.h"
@@ -617,11 +619,20 @@ void FRigVMEditorModule::GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMB
 		return;
 	}
 
-	static const FText NodeCategory = LOCTEXT("Variables", "Variables");
+	const FText AssetName = FText::FromString(RigVMBlueprint->GetObject()->GetName());
 
 	TArray<FRigVMGraphVariableDescription> Variables = RigVMBlueprint->GetAssetVariables();
 	for (const FRigVMGraphVariableDescription& Variable : Variables)
 	{
+		// nest under the variable's own category the way UBlueprintVariableNodeSpawner does, so that the
+		// category becomes part of the action's search text
+		const bool bHasCategory =
+			!Variable.Category.IsEmpty() &&
+			!Variable.Category.EqualTo(UEdGraphSchema_K2::VR_DefaultCategory) &&
+			!Variable.Category.EqualTo(AssetName);
+		const FText NodeCategory = FEditorCategoryUtils::BuildCategoryString(
+			FCommonEditorCategory::Variables, bHasCategory ? Variable.Category : FText::GetEmpty());
+
 		const FRigVMExternalVariable ExternalVariable = Variable.ToExternalVariable();
 		FText MenuDesc = FText::FromName(ExternalVariable.GetName());
 		FText ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of variable %s"), *ExternalVariable.GetName().ToString()));
