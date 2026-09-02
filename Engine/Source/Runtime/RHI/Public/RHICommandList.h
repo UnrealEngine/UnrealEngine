@@ -4640,6 +4640,7 @@ public:
 	
 	// ReadSurfaceFloatData reads texture data into FColor
 	//	pixels in other formats are converted to FColor
+	// if an error occurs, OutData will be empty
 	inline void ReadSurfaceData(FRHITexture* Texture,FIntRect Rect,TArray<FColor>& OutData,FReadSurfaceDataFlags InFlags)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_ReadSurfaceData_Flush);
@@ -4650,7 +4651,8 @@ public:
 	
 	// ReadSurfaceFloatData reads texture data into FLinearColor
 	//	pixels in other formats are converted to FLinearColor
-	// reading from float surfaces remaps the values into an interpolation of their {min,max} ; use RCM_MinMax to prevent that
+	// if an error occurs, OutData will be empty
+	// RCM range remapping flags are now ignored; float values are always returned unchanged
 	inline void ReadSurfaceData(FRHITexture* Texture, FIntRect Rect, TArray<FLinearColor>& OutData, FReadSurfaceDataFlags InFlags)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_ReadSurfaceData_Flush);

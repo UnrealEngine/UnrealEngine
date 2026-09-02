@@ -763,19 +763,20 @@ enum EResourceLockMode
 };
 
 /** limited to 8 types in FReadSurfaceDataFlags */
-// RCM_UNorm is the default
-// RCM_MinMax means "leave the values alone" and is recommended as what you should use
-// RCM_SNorm and RCM_MinMaxNorm seem to be unsupported
+// RangeCompressionMode is now totally ignored and not supported
+//	the FColor reader typically rescales floats to [0,1] , though this is not consistent
+//  the F16 reader typically only supports reading values already in F16
+//  the F32 reader returns values unchanged; rescale yourself using ScaleChannelsSoMinMaxIsInZeroToOne if desired
 enum ERangeCompressionMode
 {
-	// 0 .. 1
-	RCM_UNorm, // if you read values that go outside [0,1], they are scaled to fit inside [0,1]
-	// -1 .. 1
-	RCM_SNorm,
-	// 0 .. 1 unless there are smaller values than 0 or bigger values than 1, then the range is extended to the minimum or the maximum of the values
-	RCM_MinMaxNorm,
-	// minimum .. maximum (each channel independent)
-	RCM_MinMax, // read values without changing them
+	// deprecated old names :
+	RCM_UNorm, // legacy default value ; previous behavior was to scale F32 reads into [0,1] in some cases
+	RCM_SNorm, // not used, not supported
+	RCM_MinMaxNorm, // not used, not supported
+	RCM_MinMax, // previous behavior meant "don't rescale values" for F32 reads ; this is now always the case for F32 reads
+
+	// RCM is now ignored, always just use RCM_Default
+	RCM_Default = RCM_MinMax,
 };
 
 enum class EPrimitiveTopologyType : uint8

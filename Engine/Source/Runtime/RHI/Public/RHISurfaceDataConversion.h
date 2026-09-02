@@ -77,50 +77,40 @@ inline void ConvertRawR8G8B8A8DataToFColor(uint32 Width, uint32 Height, uint8 *I
 	}
 }
 
+inline void MemCopyPitched( uint8 * Out, SIZE_T OutPitch, const uint8 * In, SIZE_T InPitch, SIZE_T Height )
+{
+	if (InPitch == OutPitch)
+	{
+		FPlatformMemory::Memcpy(Out, In, InPitch * Height);
+	}
+	else
+	{
+		SIZE_T MinPitch = FMath::Min<SIZE_T>(InPitch,OutPitch);
+		
+		for (SIZE_T Y = 0; Y < Height; Y++)
+		{
+			FMemory::Memcpy(Out + Y * OutPitch, In + Y * InPitch, MinPitch);
+
+			if ( OutPitch > InPitch )
+			{
+				FMemory::Memset(Out + Y * OutPitch + InPitch, 0, OutPitch - InPitch );
+			}
+		}
+	}	
+}
+
 inline void ConvertRawB8G8R8A8DataToFColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out)
 {
 	const uint32 DstPitch = Width * sizeof(FColor);
 
-	// If source & dest pitch matches, perform a single memcpy.
-	if (DstPitch == SrcPitch)
-	{
-		FPlatformMemory::Memcpy(Out, In, Width * Height * sizeof(FColor));
-	}
-	else
-	{
-		check(SrcPitch > DstPitch);
-
-		// Need to copy row wise since the Pitch does not match the Width.
-		for (uint32 Y = 0; Y < Height; Y++)
-		{
-			FColor* SrcPtr = (FColor*)(In + Y * SrcPitch);
-			FColor* DestPtr = Out + Y * Width;
-			FMemory::Memcpy(DestPtr, SrcPtr, DstPitch);
-		}
-	}
+	MemCopyPitched((uint8 *)Out,DstPitch,In,SrcPitch,Height);
 }
 
 inline void ConvertRawR16G16B16A16FDataToFFloat16Color(uint32 Width, uint32 Height, uint8* In, uint32 SrcPitch, FFloat16Color* Out)
 {
 	const uint32 DstPitch = Width * sizeof(FFloat16Color);
-
-	// If source & dest pitch matches, perform a single memcpy.
-	if (DstPitch == SrcPitch)
-	{
-		FPlatformMemory::Memcpy(Out, In, Width * Height * sizeof(FFloat16Color));
-	}
-	else
-	{
-		check(SrcPitch > DstPitch);
-
-		// Need to copy row wise since the Pitch does not match the Width.
-		for (uint32 Y = 0; Y < Height; Y++)
-		{
-			FFloat16Color* SrcPtr = (FFloat16Color*)(In + Y * SrcPitch);
-			FFloat16Color* DestPtr = Out + Y * Width;
-			FMemory::Memcpy(DestPtr, SrcPtr, DstPitch);
-		}
-	}
+	
+	MemCopyPitched((uint8 *)Out,DstPitch,In,SrcPitch,Height);
 }
 
 inline void ConvertRawR10G10B10A2DataToFColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out)
@@ -165,44 +155,48 @@ inline void ConvertRawB10G10R10A2DataToFColor(uint32 Width, uint32 Height, uint8
 
 inline void ConvertRawR16G16B16A16FDataToFColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out, bool LinearToGamma)
 {
-	FPlane	MinValue(0.0f, 0.0f, 0.0f, 0.0f),
-		MaxValue(1.0f, 1.0f, 1.0f, 1.0f);
+	//Want to use FImage::ComputeChannelLinearMinMax but can't because it doesn't support Pitch
+	// void ComputeChannelLinearMinMax(const FImageView & InImage, FLinearColor & OutMin, FLinearColor & OutMax);
+	// basically this is ScaleChannelsSoMinMaxIsInZeroToOne but also with a format change
+
+	VectorRegister4Float VMin = MakeVectorRegisterFloat(0.f,0.f,0.f,0.f);
+	VectorRegister4Float VMax = MakeVectorRegisterFloat(1.f,1.f,1.f,1.f);
 
 	check(sizeof(FFloat16) == sizeof(uint16));
 
 	for (uint32 Y = 0; Y < Height; Y++)
 	{
-		FFloat16* SrcPtr = (FFloat16*)(In + Y * SrcPitch);
+		const FFloat16Color * SrcPtr = (const FFloat16Color*)(In + Y * SrcPitch);
 
 		for (uint32 X = 0; X < Width; X++)
 		{
-			MinValue.X = FMath::Min<float>(SrcPtr[0], MinValue.X);
-			MinValue.Y = FMath::Min<float>(SrcPtr[1], MinValue.Y);
-			MinValue.Z = FMath::Min<float>(SrcPtr[2], MinValue.Z);
-			MinValue.W = FMath::Min<float>(SrcPtr[3], MinValue.W);
-			MaxValue.X = FMath::Max<float>(SrcPtr[0], MaxValue.X);
-			MaxValue.Y = FMath::Max<float>(SrcPtr[1], MaxValue.Y);
-			MaxValue.Z = FMath::Max<float>(SrcPtr[2], MaxValue.Z);
-			MaxValue.W = FMath::Max<float>(SrcPtr[3], MaxValue.W);
-			SrcPtr += 4;
+			const FLinearColor SrcColor = SrcPtr->GetFloats();
+			SrcPtr ++;
+
+			VectorRegister4Float VSrc = VectorLoad((const float *)&SrcColor);
+			VMin = VectorMin(VMin, VSrc);
+			VMax = VectorMax(VMax, VSrc);
 		}
 	}
 
+	VectorRegister4Float VScale = VectorReciprocal( VectorSubtract(VMax,VMin) );
+
 	for (uint32 Y = 0; Y < Height; Y++)
 	{
-		FFloat16* SrcPtr = (FFloat16*)(In + Y * SrcPitch);
+		const FFloat16Color * SrcPtr = (const FFloat16Color*)(In + Y * SrcPitch);
 		FColor* DestPtr = Out + Y * Width;
 
 		for (uint32 X = 0; X < Width; X++)
 		{
-			*DestPtr =
-				FLinearColor(
-				(SrcPtr[0] - MinValue.X) / (MaxValue.X - MinValue.X),
-					(SrcPtr[1] - MinValue.Y) / (MaxValue.Y - MinValue.Y),
-					(SrcPtr[2] - MinValue.Z) / (MaxValue.Z - MinValue.Z),
-					(SrcPtr[3] - MinValue.W) / (MaxValue.W - MinValue.W)
-				).ToFColor(LinearToGamma);
-			SrcPtr += 4;
+			const FLinearColor SrcColor = SrcPtr->GetFloats();
+			++SrcPtr;
+
+			VectorRegister4Float VSrc = VectorLoad((const float *)&SrcColor);
+			VectorRegister4Float VUnit = VectorMultiply( VectorSubtract(VSrc,VMin) , VScale);
+			FLinearColor UnitColor;
+			VectorStore(VUnit,(float *)&UnitColor);
+
+			*DestPtr = UnitColor.ToFColor(LinearToGamma);
 			++DestPtr;
 		}
 	}
@@ -211,6 +205,8 @@ inline void ConvertRawR16G16B16A16FDataToFColor(uint32 Width, uint32 Height, uin
 inline void ConvertRawR11G11B10DataToFColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out, bool LinearToGamma)
 {
 	check(sizeof(FFloat3Packed) == sizeof(uint32));
+
+	// note : does not do minmax scaling
 
 	for (uint32 Y = 0; Y < Height; Y++)
 	{
@@ -250,42 +246,40 @@ inline void ConvertRawR9G9B9E5DataToFColor(uint32 Width, uint32 Height, uint8* I
 
 inline void ConvertRawR32G32B32A32DataToFColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out, bool LinearToGamma)
 {
-	FPlane MinValue(0.0f, 0.0f, 0.0f, 0.0f);
-	FPlane MaxValue(1.0f, 1.0f, 1.0f, 1.0f);
+	VectorRegister4Float VMin = MakeVectorRegisterFloat(0.f,0.f,0.f,0.f);
+	VectorRegister4Float VMax = MakeVectorRegisterFloat(1.f,1.f,1.f,1.f);
 
 	for (uint32 Y = 0; Y < Height; Y++)
 	{
-		float* SrcPtr = (float*)(In + Y * SrcPitch);
+		const FLinearColor* SrcPtr = (const FLinearColor *)(In + Y * SrcPitch);
 
 		for (uint32 X = 0; X < Width; X++)
 		{
-			MinValue.X = FMath::Min<float>(SrcPtr[0], MinValue.X);
-			MinValue.Y = FMath::Min<float>(SrcPtr[1], MinValue.Y);
-			MinValue.Z = FMath::Min<float>(SrcPtr[2], MinValue.Z);
-			MinValue.W = FMath::Min<float>(SrcPtr[3], MinValue.W);
-			MaxValue.X = FMath::Max<float>(SrcPtr[0], MaxValue.X);
-			MaxValue.Y = FMath::Max<float>(SrcPtr[1], MaxValue.Y);
-			MaxValue.Z = FMath::Max<float>(SrcPtr[2], MaxValue.Z);
-			MaxValue.W = FMath::Max<float>(SrcPtr[3], MaxValue.W);
-			SrcPtr += 4;
+			const FLinearColor SrcColor = *SrcPtr++;
+
+			VectorRegister4Float VSrc = VectorLoad((const float *)&SrcColor);
+			VMin = VectorMin(VMin, VSrc);
+			VMax = VectorMax(VMax, VSrc);
 		}
 	}
+	
+	VectorRegister4Float VScale = VectorReciprocal( VectorSubtract(VMax,VMin) );
 
 	for (uint32 Y = 0; Y < Height; Y++)
 	{
-		float* SrcPtr = (float*)(In + Y * SrcPitch);
+		const FLinearColor* SrcPtr = (const FLinearColor *)(In + Y * SrcPitch);
 		FColor* DestPtr = Out + Y * Width;
 
 		for (uint32 X = 0; X < Width; X++)
 		{
-			*DestPtr =
-				FLinearColor(
-				(SrcPtr[0] - MinValue.X) / (MaxValue.X - MinValue.X),
-					(SrcPtr[1] - MinValue.Y) / (MaxValue.Y - MinValue.Y),
-					(SrcPtr[2] - MinValue.Z) / (MaxValue.Z - MinValue.Z),
-					(SrcPtr[3] - MinValue.W) / (MaxValue.W - MinValue.W)
-				).ToFColor(LinearToGamma);
-			SrcPtr += 4;
+			const FLinearColor SrcColor = *SrcPtr++;
+
+			VectorRegister4Float VSrc = VectorLoad((const float *)&SrcColor);
+			VectorRegister4Float VUnit = VectorMultiply( VectorSubtract(VSrc,VMin) , VScale);
+			FLinearColor UnitColor;
+			VectorStore(VUnit,(float *)&UnitColor);
+
+			*DestPtr = UnitColor.ToFColor(LinearToGamma);
 			++DestPtr;
 		}
 	}
@@ -298,7 +292,7 @@ inline void ConvertRawR24G8DataToFColor(uint32 Width, uint32 Height, uint8 *In, 
 	// Depth stencil
 	for (uint32 Y = 0; Y < Height; Y++)
 	{
-		uint32* SrcPtr = (uint32 *)In;
+		uint32* SrcPtr = (uint32 *)(In + Y * SrcPitch);
 		FColor* DestPtr = Out + Y * Width;
 
 		for (uint32 X = 0; X < Width; X++)
@@ -325,6 +319,8 @@ inline void ConvertRawR24G8DataToFColor(uint32 Width, uint32 Height, uint8 *In, 
 
 inline void ConvertRawDepthStencil64DataToFColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out, FReadSurfaceDataFlags InFlags)
 {
+	UE_LOGF(LogRHI, Warning, "CPU read of R32G8X24 is not tested and may not function.");
+
 	bool bLinearToGamma = InFlags.GetLinearToGamma();
 	for (uint32 Y = 0; Y < Height; Y++)
 	{
@@ -340,7 +336,6 @@ inline void ConvertRawDepthStencil64DataToFColor(uint32 Width, uint32 Height, ui
 			*DestPtr = FLinearColor(LinearValue, LinearValue, LinearValue, 0).ToFColor(bLinearToGamma);
 			SrcPtr += 1; // todo: copies only depth, need to check how this format is read
 			++DestPtr;
-			UE_LOGF(LogRHI, Warning, "CPU read of R32G8X24 is not tested and may not function.");
 		}
 	}
 }
@@ -367,6 +362,7 @@ inline void ConvertRawR16G16B16A16DataToFColor(uint32 Width, uint32 Height, uint
 
 inline void ConvertRawR16G16DataToFColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out)
 {
+	// note different than 4-channel 16 bit, does not respect bLinearToGamma
 	for (uint32 Y = 0; Y < Height; Y++)
 	{
 		FRHIRG16* SrcPtr = (FRHIRG16*)(In + Y * SrcPitch);
@@ -391,7 +387,7 @@ inline void ConvertRawR8DataToFColor(uint32 Width, uint32 Height, uint8 *In, uin
 		FColor* DestPtr = Out + Y * Width;
 		for (uint32 X = 0; X < Width; X++)
 		{
-			*DestPtr = FColor(*SrcPtr, *SrcPtr, *SrcPtr, *SrcPtr);
+			*DestPtr = FColor(*SrcPtr, *SrcPtr, *SrcPtr, *SrcPtr);  //?? not 0xFF in alpha ?
 			++SrcPtr;
 			++DestPtr;
 		}
@@ -541,10 +537,10 @@ inline void ConvertRawA2B10G10R10DataToFLinearColor(uint32 Width, uint32 Height,
 		for (uint32 X = 0; X < Width; X++)
 		{
 			*DestPtr = FLinearColor(
-				(float)SrcPtr->R / 1023.0f,
-				(float)SrcPtr->G / 1023.0f,
-				(float)SrcPtr->B / 1023.0f,
-				(float)SrcPtr->A / 3.0f
+				SrcPtr->R * (1.f / 1023.0f),
+				SrcPtr->G * (1.f / 1023.0f),
+				SrcPtr->B * (1.f / 1023.0f),
+				SrcPtr->A * (1.f / 3.0f)
 			);
 			++SrcPtr;
 			++DestPtr;
@@ -554,62 +550,16 @@ inline void ConvertRawA2B10G10R10DataToFLinearColor(uint32 Width, uint32 Height,
 
 inline void ConvertRawR16G16B16A16FDataToFLinearColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FLinearColor* Out, FReadSurfaceDataFlags InFlags)
 {
-	if (InFlags.GetCompressionMode() == RCM_MinMax)
+	for (uint32 Y = 0; Y < Height; Y++)
 	{
-		for (uint32 Y = 0; Y < Height; Y++)
+		FFloat16Color* SrcPtr = (FFloat16Color*)(In + Y * SrcPitch);
+		FLinearColor* DestPtr = Out + Y * Width;
+
+		for (uint32 X = 0; X < Width; X++)
 		{
-			FFloat16* SrcPtr = (FFloat16*)(In + Y * SrcPitch);
-			FLinearColor* DestPtr = Out + Y * Width;
-
-			for (uint32 X = 0; X < Width; X++)
-			{
-				*DestPtr = FLinearColor((float)SrcPtr[0], (float)SrcPtr[1], (float)SrcPtr[2], (float)SrcPtr[3]);
-				++DestPtr;
-				SrcPtr += 4;
-			}
-		}
-	}
-	else
-	{
-		FPlane	MinValue(0.0f, 0.0f, 0.0f, 0.0f);
-		FPlane	MaxValue(1.0f, 1.0f, 1.0f, 1.0f);
-
-		check(sizeof(FFloat16) == sizeof(uint16));
-
-		for (uint32 Y = 0; Y < Height; Y++)
-		{
-			FFloat16* SrcPtr = (FFloat16*)(In + Y * SrcPitch);
-
-			for (uint32 X = 0; X < Width; X++)
-			{
-				MinValue.X = FMath::Min<float>(SrcPtr[0], MinValue.X);
-				MinValue.Y = FMath::Min<float>(SrcPtr[1], MinValue.Y);
-				MinValue.Z = FMath::Min<float>(SrcPtr[2], MinValue.Z);
-				MinValue.W = FMath::Min<float>(SrcPtr[3], MinValue.W);
-				MaxValue.X = FMath::Max<float>(SrcPtr[0], MaxValue.X);
-				MaxValue.Y = FMath::Max<float>(SrcPtr[1], MaxValue.Y);
-				MaxValue.Z = FMath::Max<float>(SrcPtr[2], MaxValue.Z);
-				MaxValue.W = FMath::Max<float>(SrcPtr[3], MaxValue.W);
-				SrcPtr += 4;
-			}
-		}
-
-		for (uint32 Y = 0; Y < Height; Y++)
-		{
-			FFloat16* SrcPtr = (FFloat16*)(In + Y * SrcPitch);
-			FLinearColor* DestPtr = Out + Y * Width;
-
-			for (uint32 X = 0; X < Width; X++)
-			{
-				*DestPtr = FLinearColor(
-					(SrcPtr[0] - MinValue.X) / (MaxValue.X - MinValue.X),
-					(SrcPtr[1] - MinValue.Y) / (MaxValue.Y - MinValue.Y),
-					(SrcPtr[2] - MinValue.Z) / (MaxValue.Z - MinValue.Z),
-					(SrcPtr[3] - MinValue.W) / (MaxValue.W - MinValue.W)
-				);
-				++DestPtr;
-				SrcPtr += 4;
-			}
+			*DestPtr = SrcPtr->GetFloats();
+			++DestPtr;
+			++SrcPtr;
 		}
 	}
 }
@@ -635,58 +585,9 @@ inline void ConvertRawR11G11B10FDataToFLinearColor(uint32 Width, uint32 Height, 
 
 inline void ConvertRawR32G32B32A32DataToFLinearColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FLinearColor* Out, FReadSurfaceDataFlags InFlags)
 {
-	if (InFlags.GetCompressionMode() == RCM_MinMax)
-	{
-		// Copy data directly, respecting existing min-max values
-		FLinearColor* SrcPtr = (FLinearColor*)In;
-		FLinearColor* DestPtr = (FLinearColor*)Out;
-		const int32 ImageSize = sizeof(FLinearColor) * Height * Width;
+	uint32 DstPitch = Width * sizeof(FLinearColor);
 
-		FMemory::Memcpy(DestPtr, SrcPtr, ImageSize);
-	}
-	else
-	{
-		// Normalize data
-		FPlane MinValue(0.0f, 0.0f, 0.0f, 0.0f);
-		FPlane MaxValue(1.0f, 1.0f, 1.0f, 1.0f);
-
-		for (uint32 Y = 0; Y < Height; Y++)
-		{
-			float* SrcPtr = (float*)(In + Y * SrcPitch);
-
-			for (uint32 X = 0; X < Width; X++)
-			{
-				MinValue.X = FMath::Min<float>(SrcPtr[0], MinValue.X);
-				MinValue.Y = FMath::Min<float>(SrcPtr[1], MinValue.Y);
-				MinValue.Z = FMath::Min<float>(SrcPtr[2], MinValue.Z);
-				MinValue.W = FMath::Min<float>(SrcPtr[3], MinValue.W);
-				MaxValue.X = FMath::Max<float>(SrcPtr[0], MaxValue.X);
-				MaxValue.Y = FMath::Max<float>(SrcPtr[1], MaxValue.Y);
-				MaxValue.Z = FMath::Max<float>(SrcPtr[2], MaxValue.Z);
-				MaxValue.W = FMath::Max<float>(SrcPtr[3], MaxValue.W);
-				SrcPtr += 4;
-			}
-		}
-
-		float* SrcPtr = (float*)In;
-
-		for (uint32 Y = 0; Y < Height; Y++)
-		{
-			FLinearColor* DestPtr = Out + Y * Width;
-
-			for (uint32 X = 0; X < Width; X++)
-			{
-				*DestPtr = FLinearColor(
-					(SrcPtr[0] - MinValue.X) / (MaxValue.X - MinValue.X),
-					(SrcPtr[1] - MinValue.Y) / (MaxValue.Y - MinValue.Y),
-					(SrcPtr[2] - MinValue.Z) / (MaxValue.Z - MinValue.Z),
-					(SrcPtr[3] - MinValue.W) / (MaxValue.W - MinValue.W)
-				);
-				++DestPtr;
-				SrcPtr += 4;
-			}
-		}
-	}
+	MemCopyPitched((uint8 *)Out,DstPitch,In,SrcPitch,Height);
 }
 
 inline void ConvertRawR24G8DataToFLinearColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FLinearColor* Out, FReadSurfaceDataFlags InFlags)
@@ -694,7 +595,7 @@ inline void ConvertRawR24G8DataToFLinearColor(uint32 Width, uint32 Height, uint8
 	// Depth stencil
 	for (uint32 Y = 0; Y < Height; Y++)
 	{
-		uint32* SrcPtr = (uint32 *)In;
+		uint32* SrcPtr = (uint32 *)(In + Y * SrcPitch);
 		FLinearColor* DestPtr = Out + Y * Width;
 
 		for (uint32 X = 0; X < Width; X++)
@@ -740,10 +641,10 @@ inline void ConvertRawR16G16B16A16DataToFLinearColor(uint32 Width, uint32 Height
 		for (uint32 X = 0; X < Width; X++)
 		{
 			*DestPtr = FLinearColor(
-				(float)SrcPtr->R / 65535.0f,
-				(float)SrcPtr->G / 65535.0f,
-				(float)SrcPtr->B / 65535.0f,
-				(float)SrcPtr->A / 65535.0f
+				SrcPtr->R * (1.f / 65535.0f),
+				SrcPtr->G * (1.f / 65535.0f),
+				SrcPtr->B * (1.f / 65535.0f),
+				SrcPtr->A * (1.f / 65535.0f)
 			);
 			++SrcPtr;
 			++DestPtr;
@@ -761,8 +662,8 @@ inline void ConvertRawR16G16DataToFLinearColor(uint32 Width, uint32 Height, uint
 		for (uint32 X = 0; X < Width; X++)
 		{
 			*DestPtr = FLinearColor(
-				(float)SrcPtr->R / 65535.0f,
-				(float)SrcPtr->G / 65535.0f,
+				SrcPtr->R * (1.f / 65535.0f),
+				SrcPtr->G * (1.f / 65535.0f),
 				0);
 			++SrcPtr;
 			++DestPtr;
@@ -773,9 +674,6 @@ inline void ConvertRawR16G16DataToFLinearColor(uint32 Width, uint32 Height, uint
 bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FLinearColor* Out, FReadSurfaceDataFlags InFlags)
 {
 	// InFlags.GetLinearToGamma() is ignored by the FLinearColor reader
-
-	// Flags RCM_MinMax means pass the values out unchanged
-	//	default flags RCM_UNorm rescales them to [0,1] if they were outside that range
 
 	if (Format == PF_G16 || Format == PF_R16_UINT )
 	{
@@ -874,8 +772,6 @@ bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Width, uint
 	}
 	else if (Format == PF_G32R32F)
 	{
-		// not doing MinMax/Unorm remap here
-	
 		// Read the data out of the buffer, converting it to FLinearColor.
 		for (uint32 Y = 0; Y < Height; Y++)
 		{
@@ -892,8 +788,6 @@ bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Width, uint
 	}
 	else if (Format == PF_R32_FLOAT)
 	{
-		// not doing MinMax/Unorm remap here
-	
 		// Read the data out of the buffer, converting it to FLinearColor.
 		for (uint32 Y = 0; Y < Height; Y++)
 		{
@@ -940,8 +834,9 @@ bool ConvertRAWSurfaceDataToFColor(EPixelFormat Format, uint32 Width, uint32 Hei
 		ConvertRawR10G10B10A2DataToFColor(Width, Height, In, SrcPitch, Out);
 		return true;
 	}
-	else if (Format == PF_FloatRGBA)
+	else if (Format == PF_FloatRGBA) // 16F
 	{
+		// note : most float formats are not supported here 
 		ConvertRawR16G16B16A16FDataToFColor(Width, Height, In, SrcPitch, Out, bLinearToGamma);
 		return true;
 	}
@@ -952,6 +847,7 @@ bool ConvertRAWSurfaceDataToFColor(EPixelFormat Format, uint32 Width, uint32 Hei
 	}
 	else if (Format == PF_A32B32G32R32F)
 	{
+		// note : most float formats are not supported here 
 		ConvertRawR32G32B32A32DataToFColor(Width, Height, In, SrcPitch, Out, bLinearToGamma);
 		return true;
 	}
