@@ -20,7 +20,6 @@ public:
 	static ECurveEditorViewID ViewID;
 
 	FControlRigSpaceChannelCurveModel(TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> InChannel, UMovieSceneSection* InOwningSection, TWeakPtr<ISequencer> InWeakSequencer);
-	~FControlRigSpaceChannelCurveModel();
 	//FCurveModel
 	virtual const void* GetCurve() const override;
 
@@ -61,12 +60,12 @@ public:
 
 
 private:
-	void FixupCurve();
+	FMovieSceneControlRigSpaceChannel* GetChannel() const;
+
 private:
-	TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> ChannelHandle;
+	mutable TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> ChannelHandle;
 	FName ChannelName;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TWeakPtr<ISequencer> WeakSequencer;
 	FGuid LastSignature;
-	FDelegateHandle OnDestroyHandle;
 };

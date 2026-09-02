@@ -31,10 +31,6 @@ FControlRigSpaceChannelCurveModel::FControlRigSpaceChannelCurveModel(TMovieScene
 	{
 		ChannelName = MetaData->Name;
 	}
-	if (FMovieSceneChannelProxy* ChannelProxy = InChannel.GetChannelProxy())
-	{
-		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FControlRigSpaceChannelCurveModel::FixupCurve);
-	}
 
 	WeakSection = OwningSection;
 	LastSignature = OwningSection->GetSignature();
@@ -63,26 +59,27 @@ UObject* FControlRigSpaceChannelCurveModel::GetOwningObject() const
 	return WeakSection.Get();
 }
 
-FControlRigSpaceChannelCurveModel::~FControlRigSpaceChannelCurveModel()
+FMovieSceneControlRigSpaceChannel* FControlRigSpaceChannelCurveModel::GetChannel() const
 {
-	if (const UMovieSceneSection* Section = WeakSection.Get())
+	if (!ChannelHandle.GetChannelProxy())
 	{
-		Section->GetChannelProxy().OnDestroy.Remove(OnDestroyHandle);
+		if (const UMovieSceneSection* Section = WeakSection.Get())
+		{
+			TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> NewChannelHandle = Section->GetChannelProxy().GetChannelByName<FMovieSceneControlRigSpaceChannel>(ChannelName);
+
+			if (NewChannelHandle.Get())
+			{
+				ChannelHandle = NewChannelHandle;
+			}
+		}
 	}
+
+	return ChannelHandle.Get();
 }
 
-void FControlRigSpaceChannelCurveModel::FixupCurve()
-{
-	if (UMovieSceneSection* Section = WeakSection.Get())
-	{
-		FMovieSceneChannelProxy* NewChannelProxy = &Section->GetChannelProxy();
-		ChannelHandle = NewChannelProxy->GetChannelByName<FMovieSceneControlRigSpaceChannel>(ChannelName);
-		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FControlRigSpaceChannelCurveModel::FixupCurve);
-	}
-}
 TArray<FKeyBarCurveModel::FBarRange> FControlRigSpaceChannelCurveModel::FindRanges()
 {
-	FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+	FMovieSceneControlRigSpaceChannel* Channel = GetChannel();
 	UMovieSceneSection* Section = WeakSection.Get();
 	TArray<FKeyBarCurveModel::FBarRange> Range =  FControlRigSpaceChannelHelpers::FindRanges(Channel, Section);
 	return Range;
@@ -90,7 +87,7 @@ TArray<FKeyBarCurveModel::FBarRange> FControlRigSpaceChannelCurveModel::FindRang
 
 const void* FControlRigSpaceChannelCurveModel::GetCurve() const
 {
-	return ChannelHandle.Get();
+	return GetChannel();
 }
 
 void FControlRigSpaceChannelCurveModel::Modify()
@@ -105,7 +102,7 @@ void FControlRigSpaceChannelCurveModel::AddKeys(TArrayView<const FKeyPosition> I
 {
 	check(InKeyPositions.Num() == InKeyAttributes.Num() && (!OutKeyHandles || OutKeyHandles->Num() == InKeyPositions.Num()));
 
-	FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+	FMovieSceneControlRigSpaceChannel* Channel = GetChannel();
 	UMovieSceneSection*      Section = WeakSection.Get();
 	if (Channel && Section)
 	{
@@ -143,7 +140,7 @@ bool FControlRigSpaceChannelCurveModel::Evaluate(double Time, double& OutValue) 
 
 void FControlRigSpaceChannelCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime)
 {
-	FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+	FMovieSceneControlRigSpaceChannel* Channel = GetChannel();
 	UMovieSceneSection*      Section = WeakSection.Get();
 	if (Channel && Section)
 	{
@@ -169,7 +166,7 @@ void FControlRigSpaceChannelCurveModel::DrawCurve(const FCurveEditor& CurveEdito
 
 void FControlRigSpaceChannelCurveModel::GetKeys(double MinTime, double MaxTime, double MinValue, double MaxValue, TArray<FKeyHandle>& OutKeyHandles) const
 {
-	FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+	FMovieSceneControlRigSpaceChannel* Channel = GetChannel();
 	UMovieSceneSection*      Section = WeakSection.Get();
 	
 	if (Channel && Section)
@@ -203,7 +200,7 @@ void FControlRigSpaceChannelCurveModel::GetKeyDrawInfo(ECurvePointType PointType
 
 void FControlRigSpaceChannelCurveModel::GetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyPosition> OutKeyPositions) const
 {
-	FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+	FMovieSceneControlRigSpaceChannel* Channel = GetChannel();
 	UMovieSceneSection*      Section = WeakSection.Get();
 
 	if (Channel && Section)
@@ -229,7 +226,7 @@ void FControlRigSpaceChannelCurveModel::GetKeyPositions(TArrayView<const FKeyHan
 
 void FControlRigSpaceChannelCurveModel::SetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyPosition> InKeyPositions, EPropertyChangeType::Type ChangeType)
 {
-	FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+	FMovieSceneControlRigSpaceChannel* Channel = GetChannel();
 	UMovieSceneSection*      Section = WeakSection.Get();
 
 	if (Channel && Section)
@@ -289,7 +286,7 @@ void FControlRigSpaceChannelCurveModel::CreateKeyProxies(TWeakPtr<FCurveEditor> 
 
 void FControlRigSpaceChannelCurveModel::GetTimeRange(double& MinTime, double& MaxTime) const
 {
-	FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+	FMovieSceneControlRigSpaceChannel* Channel = GetChannel();
 	UMovieSceneSection*      Section = WeakSection.Get();
 
 	if (Channel && Section)
@@ -318,7 +315,7 @@ void FControlRigSpaceChannelCurveModel::GetValueRange(double& MinValue, double& 
 
 int32 FControlRigSpaceChannelCurveModel::GetNumKeys() const
 {
-	FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+	FMovieSceneControlRigSpaceChannel* Channel = GetChannel();
 
 	if (Channel)
 	{
@@ -338,7 +335,7 @@ void FControlRigSpaceChannelCurveModel::BuildContextMenu(const FCurveEditor& Cur
 	{
 		MenuBuilder.BeginSection("SpaceContextMenuSection", NSLOCTEXT("CurveEditor", "Space", "Space"));
 		{
-			FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+			FMovieSceneControlRigSpaceChannel* Channel = GetChannel();
 			const FKeyHandle KeyHandle = ClickedPoint.GetValue().KeyHandle;
 			if (Channel && KeyHandle != FKeyHandle::Invalid())
 			{
