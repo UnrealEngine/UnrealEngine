@@ -13,6 +13,7 @@
 #include "Runtime/Core/Public/Async/ParallelFor.h"
 
 #include "riglogic/RigLogic.h"
+#include "riglogic/version/Version.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigLogic)
 
@@ -180,13 +181,16 @@ static void UpdateAppliedRigLogicConfig(FRigLogicConfiguration& Config, const rl
 	Config.ScalePruningThreshold = AppliedConfig.scalePruningThreshold;
 }
 
-FRigLogic::FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Config) :
-	MemoryResource{FMemoryResource::SharedInstance()},
-	RigLogic{rl4::RigLogic::create(Reader->Unwrap(), ConvertToRigLogicConfig(Config), MemoryResource.Get())},
-	Configuration{Config},
-	CachedEnableMultiThreadMLCompute{Configuration.EnableMultiThreadMLComputePerPlatform.GetValue()}
+TSharedPtr<FRigLogic> FRigLogic::Create(const IDNAReader* Reader, const FRigLogicConfiguration& Config)
 {
-	UpdateAppliedRigLogicConfig(Configuration, RigLogic.Get());
+	TSharedPtr<rl4::MemoryResource> MemoryResource = FMemoryResource::SharedInstance();
+	rl4::RigLogic* NewRigLogic = rl4::RigLogic::create(Reader->Unwrap(), ConvertToRigLogicConfig(Config), MemoryResource.Get());
+	if (NewRigLogic == nullptr)
+	{
+		UE_LOGF(LogRigLogic, Error, "Failed to create FRigLogic from DNA reader.");
+		return nullptr;
+	}
+
 	// RigLogicLib only compiles rotation-sequence templates that are explicitly enabled
 	// via RL_BUILD_WITH_<ORDER>_ROTATION_ORDER. If a rotation-sequence for which support
 	// was not compiled-in is chosen, the joint evaluator of RigLogic will output no
@@ -200,16 +204,31 @@ FRigLogic::FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Con
 			LexToString(RotationSequence),
 			*GetCompiledInRotationSequencesString());
 	}
+
+	return TSharedPtr<FRigLogic>(new FRigLogic(MoveTemp(MemoryResource), NewRigLogic, Config));
 }
 
-FRigLogic::FRigLogic(FArchive* Archive, const FRigLogicConfiguration& Config) :
-	MemoryResource{FMemoryResource::SharedInstance()},
-	RigLogic{nullptr},
+TSharedPtr<FRigLogic> FRigLogic::CreateFromArchive(FArchive* Archive, const FRigLogicConfiguration& Config)
+{
+	TSharedPtr<rl4::MemoryResource> MemoryResource = FMemoryResource::SharedInstance();
+	FArchiveMemoryStream Stream(Archive);
+	rl4::RigLogic* NewRigLogic = rl4::RigLogic::restore(&Stream, FMemoryResource::Instance());
+	if (NewRigLogic == nullptr)
+	{
+		UE_LOGF(LogRigLogic, Error, "Failed to restore FRigLogic from cooked archive (snapshot version %u.%u).", RL_MAJOR_VERSION, RL_MINOR_VERSION);
+		return nullptr;
+	}
+
+	return TSharedPtr<FRigLogic>(new FRigLogic(MoveTemp(MemoryResource), NewRigLogic, Config));
+}
+
+FRigLogic::FRigLogic(TSharedPtr<rl4::MemoryResource> InMemoryResource, rl4::RigLogic* InRigLogic, const FRigLogicConfiguration& Config) :
+	MemoryResource{MoveTemp(InMemoryResource)},
+	RigLogic{InRigLogic},
 	Configuration{Config},
 	CachedEnableMultiThreadMLCompute{Configuration.EnableMultiThreadMLComputePerPlatform.GetValue()}
 {
-	FArchiveMemoryStream Stream(Archive);
-	RigLogic.Reset(rl4::RigLogic::restore(&Stream, FMemoryResource::Instance()));
+	checkf(RigLogic.Get() != nullptr, TEXT("FRigLogic constructed without a valid rl4::RigLogic. Use Create/CreateFromArchive."));
 	UpdateAppliedRigLogicConfig(Configuration, RigLogic.Get());
 }
 

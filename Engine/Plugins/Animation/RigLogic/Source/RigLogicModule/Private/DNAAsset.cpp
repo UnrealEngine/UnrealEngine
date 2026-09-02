@@ -132,7 +132,9 @@ void UDNAAsset::InitializeForRuntimeFrom(UDNAAsset* Other)
 	// runtime context is updated.
 	//
 	// As with the runtime context itself, the DNAReader is immutable and safe to share.
-	DNAReader = RigRuntimeContext->DNAReader;
+	// The source asset's context can be null if its FRigLogic failed to initialize; propagate
+	// the empty state instead of dereferencing.
+	DNAReader = RigRuntimeContext.IsValid() ? RigRuntimeContext->DNAReader : nullptr;
 
 	// Ensure bKeepDNAAfterInitialization reflects the current state of the DNAReader, i.e.
 	// if bKeepDNAAfterInitialization is true, DNAReader will contain DNA and vice versa.
@@ -161,7 +163,13 @@ void UDNAAsset::InitializeRigRuntimeContext(TSharedPtr<IDNAReader> ReaderForRigL
 
 	if (ReaderForRigLogic.IsValid() && (ReaderForRigLogic->GetJointCount() != 0))
 	{
-		TSharedPtr<FRigLogic> RigLogic = MakeShared<FRigLogic>(ReaderForRigLogic.Get(), RigLogicConfiguration);
+		TSharedPtr<FRigLogic> RigLogic = FRigLogic::Create(ReaderForRigLogic.Get(), RigLogicConfiguration);
+		if (!RigLogic.IsValid())
+		{
+			// FRigLogic::Create logs the failure; leave RigRuntimeContext unset so runtime consumers
+			// (which already null-check the context) skip RigLogic evaluation for this asset.
+			return;
+		}
 		TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(ReaderForRigLogic, RigLogic);
 		{
 			UE::TWriteScopeLock ContextScopeLock{RigRuntimeContextUpdateLock};

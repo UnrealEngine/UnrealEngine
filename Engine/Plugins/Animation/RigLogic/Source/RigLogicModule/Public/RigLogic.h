@@ -337,8 +337,17 @@ struct TStructOpsTypeTraits<FRigLogicConfiguration> : public TStructOpsTypeTrait
 class FRigLogic
 {
 public:
-	UE_API explicit FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Config = FRigLogicConfiguration());
-	UE_API explicit FRigLogic(FArchive* Archive, const FRigLogicConfiguration& Config);
+	/** Creates a RigLogic instance from a DNA reader. Returns null (with an error logged) if the
+	  * underlying RigLogic library rejects the DNA or the configuration. A non-null result is
+	  * always fully initialized and usable. */
+	UE_API static TSharedPtr<FRigLogic> Create(const IDNAReader* Reader, const FRigLogicConfiguration& Config = FRigLogicConfiguration());
+
+	/** Restores a RigLogic instance from a state dump previously written by Dump() (optimized
+	  * cooking). Returns null (with an error logged) if the dump's snapshot version does not match
+	  * this RigLogicLib build or the stream is corrupt. A non-null result is always fully
+	  * initialized and usable. */
+	UE_API static TSharedPtr<FRigLogic> CreateFromArchive(FArchive* Archive, const FRigLogicConfiguration& Config);
+
 	UE_API ~FRigLogic();
 
 	FRigLogic(const FRigLogic&) = delete;
@@ -382,6 +391,10 @@ public:
 	UE_API void CollectCalculationStats(FRigInstance* Instance) const;
 
 private:
+	/** Construction goes through Create/CreateFromArchive so that a live FRigLogic always wraps a
+	  * successfully initialized rl4::RigLogic -- member functions dereference it unconditionally. */
+	UE_API FRigLogic(TSharedPtr<rl4::MemoryResource> InMemoryResource, rl4::RigLogic* InRigLogic, const FRigLogicConfiguration& Config);
+
 	friend FRigInstance;
 	UE_API rl4::RigLogic* Unwrap() const;
 

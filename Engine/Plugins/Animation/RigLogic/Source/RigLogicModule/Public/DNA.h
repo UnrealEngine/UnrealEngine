@@ -82,6 +82,7 @@ public:
 
 #if WITH_EDITOR
 	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif
 
 	UE_DEPRECATED(5.8, "This function has been deprecated, use the overload that also accepts a DNAConfig.")

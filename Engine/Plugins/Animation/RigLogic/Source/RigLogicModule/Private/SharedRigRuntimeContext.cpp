@@ -13,6 +13,9 @@ FSharedRigRuntimeContext::FSharedRigRuntimeContext(TSharedPtr<IDNAReader> InDNAR
 	DNAReader{InDNAReader},
 	RigLogic{InRigLogic}
 {
+	// FRigLogic::Create/CreateFromArchive return null on failure; callers must not construct
+	// a context without a live FRigLogic (a non-null FRigLogic is always fully initialized).
+	checkf(RigLogic.IsValid(), TEXT("FSharedRigRuntimeContext requires a valid FRigLogic."));
 	CacheVariableJointIndices();
 	if ((RigLogic->GetRBFSolverCount() != 0) || (RigLogic->GetSwingCount() != 0) || (RigLogic->GetTwistCount() != 0))
 	{
