@@ -616,16 +616,36 @@ UMassCompositeProcessor::UMassCompositeProcessor()
 void UMassCompositeProcessor::SetChildProcessors(TArrayView<UMassProcessor*> InProcessors)
 {
 	ChildPipeline.SetProcessors(InProcessors);
+	bHasClearedChildSlots = false;
 }
 
 void UMassCompositeProcessor::SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors)
 {
 	ChildPipeline.SetProcessors(MoveTemp(InProcessors));
+	bHasClearedChildSlots = false;
 }
 
 void UMassCompositeProcessor::RemoveChildProcessor(const TNotNull<const UMassProcessor*> InProcessor)
 {
 	ChildPipeline.RemoveProcessor(*InProcessor);
+}
+
+bool UMassCompositeProcessor::VerifyClearedChildSlot() const
+{
+	return ensureMsgf(bHasClearedChildSlots, TEXT("Null child processor slot outside the module-unload deadline window."));
+}
+
+void UMassCompositeProcessor::ClearChildProcessorSlot(const TNotNull<const UMassProcessor*> InProcessor)
+{
+	// every match, matching RemoveChildProcessor's RemoveAll
+	for (TObjectPtr<UMassProcessor>& ChildProcessor : ChildPipeline.GetMutableProcessors())
+	{
+		if (ChildProcessor == InProcessor)
+		{
+			ChildProcessor = nullptr;
+			bHasClearedChildSlots = true;
+		}
+	}
 }
 
 void UMassCompositeProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
@@ -727,7 +747,12 @@ void UMassCompositeProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 {
 	for (UMassProcessor* Proc : ChildPipeline.GetMutableProcessors())
 	{
-		if (LIKELY(ensure(Proc) && Proc->IsActive()))
+		if (Proc == nullptr)
+		{
+			VerifyClearedChildSlot();
+			continue;
+		}
+		if (LIKELY(Proc->IsActive()))
 		{
 			Proc->CallExecute(EntityManager, Context);
 		}
@@ -816,6 +841,7 @@ void UMassCompositeProcessor::UpdateProcessorsCollection(TArrayView<FMassProcess
 {
 	TArray<TObjectPtr<UMassProcessor>> ExistingProcessors(ChildPipeline.GetMutableProcessors());
 	ChildPipeline.Reset();
+	bHasClearedChildSlots = false;
 
 	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlagsForOwner(this, InWorldExecutionFlags);
 
@@ -868,7 +894,12 @@ void UMassCompositeProcessor::DebugOutputDescription(FOutputDevice& Ar, int32 In
 		Ar.Logf(TEXT("%*sGroup %s:"), Indent, TEXT(""), *GroupName.ToString());
 		for (UMassProcessor* Proc : ChildPipeline.GetProcessors())
 		{
-			check(Proc);
+			if (Proc == nullptr)
+			{
+				VerifyClearedChildSlot();
+				Ar.Logf(TEXT("\n%*s<cleared slot>"), Indent + 3, TEXT(""));
+				continue;
+			}
 			Ar.Logf(TEXT("\n"));
 			Proc->DebugOutputDescription(Ar, Indent + 3);
 		}
@@ -881,6 +912,11 @@ void UMassCompositeProcessor::SetProcessingPhase(EMassProcessingPhase Phase)
 	Super::SetProcessingPhase(Phase);
 	for (UMassProcessor* Proc : ChildPipeline.GetMutableProcessors())
 	{
+		if (Proc == nullptr)
+		{
+			VerifyClearedChildSlot();
+			continue;
+		}
 		Proc->SetProcessingPhase(Phase);
 	}
 }

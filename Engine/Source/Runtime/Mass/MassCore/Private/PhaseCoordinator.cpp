@@ -7,7 +7,9 @@
 #include "Mass/EntityTrace.h"
 #include "Mass/Executor.h"
 #include "Mass/CommandBuffer.h"
+#include "Mass/ModuleElementLedger.h"
 #include "Mass/ProcessingContext.h"
+#include "Mass/TestableEnsures.h"
 #include "MassLogging.h"
 #include "Misc/StringOutputDevice.h"
 #include "Templates/UnrealTemplate.h"
@@ -51,7 +53,17 @@ void FPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor* co
 	, EProcessorExecutionFlags InExecutionFlags, const TSharedRef<FMassEntityManager>& EntityManager
 	, FMassProcessorDependencySolver::FResult& InOutOptionalResult)
 {
-	FMassRuntimePipeline TmpPipeline(PhaseProcessor.GetChildProcessorsView(), InExecutionFlags);
+	// skip slots ClearChildProcessorSlot cleared in place: the discard report below dereferences every leftover
+	TArray<UMassProcessor*> LiveChildren;
+	LiveChildren.Reserve(PhaseProcessor.GetChildProcessorsView().Num());
+	for (UMassProcessor* Child : PhaseProcessor.GetChildProcessorsView())
+	{
+		if (Child)
+		{
+			LiveChildren.Add(Child);
+		}
+	}
+	FMassRuntimePipeline TmpPipeline(LiveChildren, InExecutionFlags);
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Mass_PhaseConfigurePipelineCreation);
 
@@ -171,27 +183,101 @@ namespace Private
 FPhaseCoordinator::FPhaseCoordinator()
 	: CoordinatorSerial(Private::MakeCoordinatorSerial())
 {
-	// registered for the coordinator's whole lifetime rather than Initialize-to-Deinitialize: the FGCObject registration is lifetime-long too,
+	// Registered for the coordinator's whole lifetime rather than Initialize-to-Deinitialize: the FGCObject registration is lifetime-long too,
 	// and phase state that roots objects from unloadable modules (seed processors, group classes) survives a Deinitialize -
-	// the scrub has to keep pace with the roots
-	ModulesUnloadedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddRaw(this, &FPhaseCoordinator::OnModulePackagesUnloaded);
+	// the scrub has to keep pace with the roots.
+
+	// Staged registration exists only for the veto: only the coordinator knows a phase is in flight, and
+	// TypeInvalidation must not dead-mark indices an executing phase may still resolve.
+	// The coordinator's own sweep is the manifest participant below, which parks locally.
+	auto VetoStagedUnloadDuringPhase = [this](const EModuleUnloadStage Stage, const FModuleUnloadContext& Context)
+	{
+		// one read for both the veto and the log: where DO_CHECK is off, a phase end that broke OnPhaseEndInternal's
+		// game-thread check can clear the member in between
+		const int32 ExecutingPhaseIndex = CurrentPhaseIndex;
+		if (Stage == EModuleUnloadStage::SafePoint && ExecutingPhaseIndex != INDEX_NONE)
+		{
+			Context.RequestSweepDeferral();
+
+			UE_LOGF(LogMass, Log, "FPhaseCoordinator: module unload arrived during phase %ls;"
+				" deferring the staged unload event to the phase boundary."
+				, Phases.IsValidIndex(ExecutingPhaseIndex) ? *Phases[ExecutingPhaseIndex]->Name.ToString() : TEXT("<ended>"));
+		}
+	};
+
+	UnloadParticipantHandle = ModuleElementLedger::RegisterUnloadParticipant(MoveTemp(VetoStagedUnloadDuringPhase)
+		, TEXT("MassPhaseCoordinator"));
+
+	auto ParkOrApplyUnloadManifest = [this](const FModuleUnloadContext&, const TSharedRef<const FModuleUnloadManifest>& Manifest)
+	{
+		// No eager half: every reader of the swept arrays either holds them already (the in-flight
+		// Execute walk, the dispatched flat graph) or reads them only at phase start, after the quiet
+		// point - there is no selection state to scrub ahead of the prune.
+		if (CurrentPhaseIndex == INDEX_NONE)
+		{
+			// a re-served event (the boundary replay's manifest pass) can land here with an earlier
+			// event still parked; fold it in so the ledger's parked-work bookkeeping is settled too
+			if (ParkedUnloadManifest)
+			{
+				ParkedUnloadManifest->Merge(*Manifest);
+				ApplyParkedUnloadSweep();
+			}
+			else
+			{
+				OnModulePackagesUnloaded(*Manifest);
+			}
+			return EModuleUnloadDisposition::Applied;
+		}
+
+		// park: a second event can land before the boundary, so merge rather than replace
+		if (ParkedUnloadManifest)
+		{
+			ParkedUnloadManifest->Merge(*Manifest);
+		}
+		else
+		{
+			ParkedUnloadManifest = MakeUnique<FModuleUnloadManifest>(*Manifest);
+		}
+		// index copied for the log: where DO_CHECK is off, a phase end that broke OnPhaseEndInternal's
+		// game-thread check can clear the member between the park decision above and this read
+		const int32 ParkedPhaseIndex = CurrentPhaseIndex;
+		UE_LOGF(LogMass, Log, "FPhaseCoordinator: module unload arrived during phase %ls;"
+			" the processor prune is parked for the next quiet point (the phase boundary, or the pre-GC"
+			" deadline for an off-game-thread boundary)."
+			, Phases.IsValidIndex(ParkedPhaseIndex) ? *Phases[ParkedPhaseIndex]->Name.ToString() : TEXT("<ended>"));
+		return EModuleUnloadDisposition::Parked;
+	};
+
+	// Hard bound: this sweep drops the references keeping the swept processors alive, so a parked prune must not cross the collection.
+	// Mid-phase, the apply still runs, with the child slots cleared in place so a single-thread Execute walk over the pipeline survives.
+	// Two legs it does not cover: a parallel phase's tasks and processing queue captured raw processor pointers at dispatch, and a phase whose
+	// GroupClass is dying has its host replaced under the walk (see OnModulePackagesUnloaded).
+	auto ApplyUnloadSweepAtDeadline = [this](const EModuleUnloadDeadline)
+	{
+		testableEnsureMsgf(CurrentPhaseIndex == INDEX_NONE
+			, "Module-unload deadline reached while a phase is executing; applying the parked coordinator sweep regardless.");
+		ApplyParkedUnloadSweep();
+	};
+
+	ManifestUnloadParticipantHandle = ModuleElementLedger::RegisterManifestUnloadParticipant(MoveTemp(ParkOrApplyUnloadManifest)
+		, MoveTemp(ApplyUnloadSweepAtDeadline)
+		, TEXT("MassPhaseCoordinatorSweep"));
 }
 
 FPhaseCoordinator::~FPhaseCoordinator()
 {
-	// Mirrors Deinitialize's cleanup: a coordinator destroyed without a Deinitialize call must not leave a raw `this` registered on the entity
-	// manager's new-archetype event or on a global delegate - the next broadcast of either would call into freed memory,
-	// and must not leave a deferred request's completion signal undispatched.
+	// Mirrors Deinitialize's cleanup: the entity manager's new-archetype event and the ledger registrations
+	// capture a raw `this`, so a coordinator destroyed without a Deinitialize call tears both down here.
+	// Deliberately no FlushDeferredSweep: the flush replays every participant's every stage, entity purges
+	// included, and a destructor is no place for that - an event this coordinator vetoed and never flushed stays
+	// latched for the ledger's pre-GC flush.
 	// Invalidating the task lifetime first lets already-scheduled follow-up tasks tell the coordinator is gone.
 	ScheduledTaskLifetime.Reset();
 	ClearEntityManager();
 	DropDeferredPhaseRequests();
 
-	if (ModulesUnloadedHandle.IsValid())
-	{
-		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(ModulesUnloadedHandle);
-		ModulesUnloadedHandle.Reset();
-	}
+	ModuleElementLedger::UnregisterUnloadParticipant(UnloadParticipantHandle);
+	ModuleElementLedger::UnregisterUnloadParticipant(ManifestUnloadParticipantHandle);
 }
 
 void FPhaseCoordinator::RegisterPhases(TConstArrayView<FPhaseDescriptor> InPhases)
@@ -723,6 +809,24 @@ void FPhaseCoordinator::Deinitialize()
 	ensureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
 		, TEXT("%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs")
 		, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no");
+	// Reset ahead of the flush below: the replay re-checks this coordinator's SafePoint veto, and the deferral
+	// latch is process-wide - the flush must see a quiescent coordinator rather than carry the veto across the
+	// teardown.
+	CurrentPhaseIndex = INDEX_NONE;
+
+	// Before anything is torn down: the coordinator's own parked prune applies now that the index is cleared, and
+	// an unload event deferred at SafePoint has to replay while the arrays below still hold the GC-visible
+	// references its sweep exists to drop.
+	TryApplyParkedUnloadSweep();
+	ModuleElementLedger::FlushDeferredSweep();
+
+	if (ParkedUnloadManifest)
+	{
+		// only reachable where the IsInGameThread check above is compiled out: TryApplyParkedUnloadSweep skips an off-game-thread Deinitialize
+		UE_LOGF(LogMass, Warning, "FPhaseCoordinator::Deinitialize: forfeiting a parked unload manifest (event serial %llu);"
+			" the processor arrays are being emptied wholesale.", ParkedUnloadManifest->EventSerial);
+		ParkedUnloadManifest.Reset();
+	}
 
 	// disarm execution and unbind from the entity manager first - the phase processors are going away, so a
 	// late ExecutePhase call must turn into a no-op rather than reach a null processor
@@ -757,7 +861,7 @@ void FPhaseCoordinator::Deinitialize()
 	ScheduledTaskLifetime.Reset();
 	bIsInitialized = false;
 
-	// the module-unload delegate deliberately stays registered (see the constructor) - this object still roots seed processors and group classes,
+	// the ledger registrations deliberately stay (see the constructor) - this object still roots seed processors and group classes,
 	// which an unload after this call has to be able to scrub
 }
 
@@ -880,8 +984,11 @@ void FPhaseCoordinator::ExecutePhaseInternal(const FPhaseHandle Phase, const flo
 	{
 		INC_DWORD_STAT(STAT_Mass_PhaseDeferrals);
 
-		const FString ExecutingDescription = CurrentPhaseIndex != INDEX_NONE
-			? Phases[CurrentPhaseIndex]->Name.ToString()
+		// one read for the description: where DO_CHECK is off, a phase end that broke OnPhaseEndInternal's game-thread
+		// check can clear the member between the gate above and this
+		const int32 ExecutingPhaseIndex = CurrentPhaseIndex;
+		const FString ExecutingDescription = Phases.IsValidIndex(ExecutingPhaseIndex)
+			? Phases[ExecutingPhaseIndex]->Name.ToString()
 			: TEXT("the deferred-request drain");
 		if (bHasLoggedPhaseDeferral == false)
 		{
@@ -1255,6 +1362,15 @@ void FPhaseCoordinator::OnPhaseEndInternal(FPhaseState& Phase, const int32 Phase
 	{
 		DrainDeferredPhaseRequests(DeltaTime, PhaseIndex);
 	}
+
+	TryApplyParkedUnloadSweep();
+
+	// Replays an event this coordinator vetoed mid-phase, after CurrentPhaseIndex is cleared so the SafePoint re-check sees a quiescent
+	// coordinator, and inside the tick that owns the phase, which keeps it ahead of the frame's GC.
+	// After the command flush above, not before: commands queued during the phase can still touch the dying element types, and running
+	// them into already-swept observer and type state would order the frame backwards.
+	// A driver ending phases off the game thread leaves the event latched for the ledger's pre-GC flush.
+	ModuleElementLedger::FlushDeferredSweep();
 }
 
 void FPhaseCoordinator::ExecutePhaseDeferred(const FPhaseHandle Phase, const ENamedThreads::Type FollowUpThread)
@@ -1613,19 +1729,36 @@ void FPhaseCoordinator::MarkPhaseGraphDirty(const int32 PhaseIndex)
 	}
 }
 
-void FPhaseCoordinator::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages)
+void FPhaseCoordinator::TryApplyParkedUnloadSweep()
+{
+	// a driver ending phases off the game thread leaves the park for the ledger's pre-GC deadline, mirroring the
+	// deferred-sweep flush that follows this call in OnPhaseEndInternal
+	if (CurrentPhaseIndex == INDEX_NONE && IsInGameThread())
+	{
+		ApplyParkedUnloadSweep();
+	}
+}
+
+void FPhaseCoordinator::ApplyParkedUnloadSweep()
+{
+	if (!ParkedUnloadManifest)
+	{
+		return;
+	}
+	const TUniquePtr<FModuleUnloadManifest> Manifest = MoveTemp(ParkedUnloadManifest);
+	OnModulePackagesUnloaded(*Manifest);
+	ModuleElementLedger::NotifyParkedWorkApplied(ManifestUnloadParticipantHandle);
+}
+
+void FPhaseCoordinator::OnModulePackagesUnloaded(const FModuleUnloadManifest& Manifest)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPhaseCoordinator::OnModulePackagesUnloaded);
 
 	check(IsInGameThread());
-	// separate ensures so a failure names the mid-flight state the unload scrub caught
-	ensure(CurrentPhaseIndex == INDEX_NONE);
-	ensure(bIsDrainingDeferredPhaseRequests == false);
-	ensure(bIsExecutingAttachedPhases == false);
 
-	const auto IsFromUnloadedPackage = [&Packages](const UObject* Object)
+	const auto IsFromUnloadedPackage = [&Manifest](const UObject* Object)
 	{
-		return Object && Packages.Contains(Object->GetClass()->GetPackage());
+		return Object && Manifest.IsAffected(Object->GetClass());
 	};
 
 	for (int32 PhaseIndex = 0; PhaseIndex < Phases.Num(); ++PhaseIndex)
@@ -1650,9 +1783,18 @@ void FPhaseCoordinator::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Pack
 				}
 			}
 
+			// mid-phase (only reachable from the parked-work deadline): clear in place so an Execute mid-walk survives; the next rebuild compacts
+			const bool bClearInPlace = (CurrentPhaseIndex != INDEX_NONE);
 			for (const UMassProcessor* Processor : ProcessorsToRemove)
 			{
-				PhaseProcessor->RemoveChildProcessor(Processor);
+				if (bClearInPlace)
+				{
+					PhaseProcessor->ClearChildProcessorSlot(Processor);
+				}
+				else
+				{
+					PhaseProcessor->RemoveChildProcessor(Processor);
+				}
 			}
 		}
 
@@ -1686,9 +1828,12 @@ void FPhaseCoordinator::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Pack
 
 		// the retained group class can come from the unloaded package too (a UClass' own package, not its metaclass' -
 		// IsFromUnloadedPackage tests the wrong one for classes).
-		// Clear it and replace the live host, itself an instance of the dying class, with one of the fallback class -
-		// the sweep runs between phase executions and ExecutePhase requires a host.
-		if (const UClass* GroupClass = PhaseState.GroupClass.Get(); GroupClass && Packages.Contains(GroupClass->GetPackage()))
+		// Clear it and replace the live host, itself an instance of the dying class, with one of the fallback class - ExecutePhase requires a host.
+		// Reached mid-phase from the parked-work deadline this swaps the host an Execute walk is running on, the second leg the deadline
+		// callback's ensure records. Deferring it past the deadline is not an option: an instance of the unloaded class still reachable
+		// after the collection is fatal at module cleanup (CheckLiveObjectsInModules), so the reference has to go here.
+		if (const UClass* GroupClass = PhaseState.GroupClass.Get();
+			GroupClass && Manifest.UnloadedPackageNames.Contains(GroupClass->GetPackage()->GetFName()))
 		{
 			UE_LOGF(LogMass, Verbose, "OnModulePackagesUnloaded: clearing group class %ls of phase %ls (%ls)"
 				, *GroupClass->GetName(), *PhaseState.Name.ToString(), *GroupClass->GetPackage()->GetName());
@@ -1716,7 +1861,8 @@ void FPhaseCoordinator::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Pack
 		}
 	}
 
-	// Remove entries from PendingDynamicProcessors
+	// every producer into PendingDynamicProcessors is game-thread-gated (RegisterDynamicProcessor's check), so
+	// this drain cannot race an enqueue
 	{
 		TArray<FDynamicProcessorOperation> KeptOperations;
 		FDynamicProcessorOperation Operation;

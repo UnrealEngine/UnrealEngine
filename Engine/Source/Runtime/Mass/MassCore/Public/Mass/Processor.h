@@ -406,6 +406,12 @@ public:
 	UE_API void SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
 	UE_API void RemoveChildProcessor(const TNotNull<const UMassProcessor*> InProcessor);
 
+	/**
+	 * Clears InProcessor's ChildPipeline slot without changing the array's length, so an Execute mid-walk over the pipeline survives.
+	 * The slot stays null until SetChildProcessors or UpdateProcessorsCollection repopulates the pipeline.
+	 */
+	UE_API void ClearChildProcessorSlot(const TNotNull<const UMassProcessor*> InProcessor);
+
 	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& InEntityManager) override;
 	UE_API virtual void DebugOutputDescription(FOutputDevice& Ar, int32 Indent = 0) const override;
 	UE_API virtual void SetProcessingPhase(EMassProcessingPhase Phase) override;
@@ -454,9 +460,15 @@ protected:
 	 *    will contain "B.C". This value is then used to recursively create subgroups */
 	UE_API UMassCompositeProcessor* FindOrAddGroupProcessor(FName RequestedGroupName, FString* OutRemainingGroupName = nullptr);
 
+	/** Called by every ChildPipeline walker on a null slot: ensures unless ClearChildProcessorSlot left it, and returns whether it did. */
+	UE_API bool VerifyClearedChildSlot() const;
+
 protected:
 	UPROPERTY(VisibleAnywhere, Category=Mass)
 	FMassRuntimePipeline ChildPipeline;
+
+	/** Lets the ChildPipeline walkers tell a slot cleared by ClearChildProcessorSlot from a corrupted pipeline. */
+	bool bHasClearedChildSlots = false;
 
 	/** Group name that will be used when resolving processor dependencies and grouping */
 	UPROPERTY()

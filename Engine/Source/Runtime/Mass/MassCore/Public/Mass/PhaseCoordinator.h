@@ -12,6 +12,7 @@
 #include "Mass/Processor.h"
 #include "Mass/ProcessorDependencySolver.h"
 #include "Mass/ProcessingQueue.h"
+#include "Mass/ModuleUnloadTypes.h"
 #include "Mass/ObserverManager.h"
 
 #define UE_API MASSCORE_API
@@ -475,6 +476,18 @@ public:
 	{
 		return DebugNumQuietRequestDiscards;
 	}
+
+	/** Test route to the deadline-shaped apply: what the ledger's parked-work deadline callback runs after its ensure. */
+	void DebugApplyParkedUnloadSweep()
+	{
+		ApplyParkedUnloadSweep();
+	}
+
+	/** Test visibility for the unload sweep's dynamic-processor prune. */
+	TConstArrayView<TObjectPtr<UMassProcessor>> DebugGetDynamicProcessors() const
+	{
+		return DynamicProcessors;
+	}
 #endif // WITH_MASSENTITY_DEBUG
 
 protected:
@@ -630,7 +643,26 @@ protected:
 	UE_API void MarkPhaseGraphDirty(int32 PhaseIndex);
 
 	UE_API void OnNewArchetype(const FMassArchetypeHandle& NewArchetype);
-	UE_API void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
+
+	/**
+	 * The unload sweep: prunes every processor array of the manifest's dead classes and dirties the affected
+	 * phases' graphs. Quiescent, it removes; mid-phase (reachable only from the parked-work deadline) it clears
+	 * ChildPipeline slots in place and leaves the next rebuild to compact, which keeps a single-thread Execute
+	 * walk over the pipeline itself intact. Two mid-phase legs stay unmitigated: a parallel phase's dispatched
+	 * tasks and processing queue hold raw pointers, and a phase whose GroupClass is dying has the host that walk
+	 * runs on replaced out from under it.
+	 * @param Manifest identifies the dead classes; its keys outlive the objects, which is what lets this run parked.
+	 */
+	UE_API void OnModulePackagesUnloaded(const FModuleUnloadManifest& Manifest);
+
+	/**
+	 * ApplyParkedUnloadSweep, only at a quiet point (no phase in flight) and only on the game thread;
+	 * otherwise the park waits for the ledger deadline.
+	 */
+	UE_API void TryApplyParkedUnloadSweep();
+
+	/** Applies and clears the parked unload manifest, if any, and tells the ledger. */
+	UE_API void ApplyParkedUnloadSweep();
 
 	bool IsValidHandle(const FPhaseHandle Phase) const
 	{
@@ -783,7 +815,18 @@ protected:
 	uint32 CoordinatorSerial;
 
 	FDelegateHandle OnNewArchetypeHandle;
-	FDelegateHandle ModulesUnloadedHandle;
+	/** The staged registration, which only vetoes: it defers the other participants' stages while a phase is in flight. */
+	FModuleUnloadParticipantHandle UnloadParticipantHandle;
+	/** The manifest registration, which carries this coordinator's own sweep and parks it while a phase is in flight. */
+	FModuleUnloadParticipantHandle ManifestUnloadParticipantHandle;
+
+	/**
+	 * Unload manifest(s) parked while a phase was in flight, unioned if several land before the boundary.
+	 * Applied at OnPhaseEndInternal's quiet point, at Deinitialize, or at the ledger's parked-work deadline.
+	 * Game-thread only; OnPhaseEndInternal's game-thread contract is a checkf, so the quiet point carries its own thread gate
+	 * for where DO_CHECK is off.
+	 */
+	TUniquePtr<FModuleUnloadManifest> ParkedUnloadManifest;
 
 	EProcessorExecutionFlags ProcessorExecutionFlags = EProcessorExecutionFlags::None;
 	bool bIsAllowedToExecute = false;
