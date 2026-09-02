@@ -245,6 +245,7 @@ static void VisualizeMobileDynamicCSMSubjectCapsules(FViewInfo& View, FLightScen
 
 	FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightSceneInfo->Id];
 	FMobileCSMSubjectPrimitives& MobileCSMSubjectPrimitives = VisibleLightViewInfo.MobileCSMSubjectPrimitives;
+	const auto PrimitiveBounds = LightSceneInfo->Scene->PrimitiveData.PrimitiveBounds.GetReadView();
 	FVector LightDir = LightSceneInfo->Proxy->GetDirection();
 	const FVector::FReal ShadowCastLength = WORLD_MAX;
 	const uint32 CullingMethod = CVarsCsmShaderCullingMethod.GetValueOnRenderThread() & 0xF;
@@ -258,9 +259,9 @@ static void VisualizeMobileDynamicCSMSubjectCapsules(FViewInfo& View, FLightScen
 			FVector CombinedCasterStart;
 			FVector CombinedCasterEnd;
 			FBoxSphereBounds::Builder CombinedBoundsBuilder;
-			for (auto& Caster : MobileCSMSubjectPrimitives.GetShadowSubjectPrimitives())
+			for (FPersistentPrimitiveIndex CasterId : MobileCSMSubjectPrimitives.GetShadowSubjectPrimitives())
 			{
-				CombinedBoundsBuilder += Caster->Proxy->GetBounds();
+				CombinedBoundsBuilder += PrimitiveBounds[CasterId].BoxSphereBounds;
 			}
 			FBoxSphereBounds CombinedBounds(CombinedBoundsBuilder);
 			CombinedCasterStart = CombinedBounds.Origin;
@@ -272,9 +273,9 @@ static void VisualizeMobileDynamicCSMSubjectCapsules(FViewInfo& View, FLightScen
 		case 3:
 		{
 			// All casters.
-			for (auto& Caster : MobileCSMSubjectPrimitives.GetShadowSubjectPrimitives())
+			for (FPersistentPrimitiveIndex CasterId : MobileCSMSubjectPrimitives.GetShadowSubjectPrimitives())
 			{
-				const FBoxSphereBounds& CasterBounds = Caster->Proxy->GetBounds();
+				const FBoxSphereBounds& CasterBounds = PrimitiveBounds[CasterId].BoxSphereBounds;
 				const FVector& CasterStart = CasterBounds.Origin;
 				const FVector CasterEnd = CasterStart + (LightDir * ShadowCastLength);
 				DrawDebugCapsule(View, LightSceneInfo, CasterStart, ShadowCastLength, CasterBounds.SphereRadius);
@@ -308,14 +309,14 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 
 		if (bShouldRecordShadowSubjectsForMobile)
 		{
-			int32 PrimitiveCount = Scene->GetNumPrimitives();
+			const int32 MaxPersistentPrimitiveIndex = Scene->GetMaxPersistentPrimitiveIndex();
 			for (auto& View : Views)
 			{
 				// Mirrors logic from FScene::GetMobileDirectionalLightForView, see comment there for more info
 				if (MobileDirectionalLightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask)
 				{
 					FMobileCSMSubjectPrimitives& MobileCSMSubjectPrimitives = View.VisibleLightInfos[MobileDirectionalLightSceneInfo->Id].MobileCSMSubjectPrimitives;
-					MobileCSMSubjectPrimitives.InitShadowSubjectPrimitives(PrimitiveCount);
+					MobileCSMSubjectPrimitives.InitShadowSubjectPrimitives(MaxPersistentPrimitiveIndex);
 				}
 			}
 		}
@@ -510,9 +511,10 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 			FVector LightDir = LightSceneInfo->Proxy->GetDirection();
 			const float ShadowCastLength = WORLD_MAX;
 
-			const auto& ShadowSubjectPrimitives = MobileCSMSubjectPrimitives.GetShadowSubjectPrimitives();
-			if (ShadowSubjectPrimitives.Num() != 0 || CSMCullingMethod == 0 || CSMCullingMethod == 1)
+			const FMobileCSMSubjectPrimitives::FSubjectPrimitiveSet& ShadowSubjectPrimitives = MobileCSMSubjectPrimitives.GetShadowSubjectPrimitives();
+			if (!ShadowSubjectPrimitives.IsEmpty() || CSMCullingMethod == 0 || CSMCullingMethod == 1)
 			{
+				const auto PrimitiveBounds = Scene->PrimitiveData.PrimitiveBounds.GetReadView();
 
 				FConvexVolume ViewFrustum;
 				GetViewFrustumBounds(ViewFrustum, View.ViewMatrices.GetWorldToClip(), true);
@@ -571,9 +573,9 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 					{
 						// Calculate combined bounds
 						FBoxSphereBounds::Builder CombinedBoundsBuilder;
-						for (auto& Caster : ShadowSubjectPrimitives)
+						for (FPersistentPrimitiveIndex CasterId : ShadowSubjectPrimitives)
 						{
-							CombinedBoundsBuilder += Caster->Proxy->GetBounds();
+							CombinedBoundsBuilder += PrimitiveBounds[CasterId].BoxSphereBounds;
 						}
 
 						FBoxSphereBounds CombinedBounds(CombinedBoundsBuilder);
@@ -605,11 +607,11 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 					{
 						if (bSphereTest)
 						{
-							auto IsShadowReceiverAllCastersVsSphere = [&ShadowSubjectPrimitives, &IsShadowReceiverCasterVsSphere, &LightDir, &ShadowCastLength](const FVector& PrimOrigin, float PrimRadius)
+							auto IsShadowReceiverAllCastersVsSphere = [&ShadowSubjectPrimitives, &PrimitiveBounds, &IsShadowReceiverCasterVsSphere, &LightDir, &ShadowCastLength](const FVector& PrimOrigin, float PrimRadius)
 							{
-								for (auto& Caster : ShadowSubjectPrimitives)
+								for (FPersistentPrimitiveIndex CasterId : ShadowSubjectPrimitives)
 								{
-									const FBoxSphereBounds& CasterBounds = Caster->Proxy->GetBounds();
+									const FBoxSphereBounds& CasterBounds = PrimitiveBounds[CasterId].BoxSphereBounds;
 									const FVector& CasterStart = CasterBounds.Origin;
 									float CasterRadius = CasterBounds.SphereRadius;
 									const FVector CasterEnd = CasterStart + (LightDir * ShadowCastLength);
@@ -632,11 +634,11 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 						else
 						{
 							// Test against all caster capsules vs bounding box
-							auto IsShadowReceiverAllCastersVsBox = [&ShadowSubjectPrimitives, &IsShadowReceiverCasterVsBox, &LightDir, &ShadowCastLength](const FVector& PrimOrigin, const FVector& PrimExtent)
+							auto IsShadowReceiverAllCastersVsBox = [&ShadowSubjectPrimitives, &PrimitiveBounds, &IsShadowReceiverCasterVsBox, &LightDir, &ShadowCastLength](const FVector& PrimOrigin, const FVector& PrimExtent)
 							{
-								for (auto& Caster : ShadowSubjectPrimitives)
+								for (FPersistentPrimitiveIndex CasterId : ShadowSubjectPrimitives)
 								{
-									const FBoxSphereBounds& CasterBounds = Caster->Proxy->GetBounds();
+									const FBoxSphereBounds& CasterBounds = PrimitiveBounds[CasterId].BoxSphereBounds;
 									const FVector& CasterStart = CasterBounds.Origin;
 									const FVector CasterEnd = CasterStart + (LightDir * ShadowCastLength);
 									float CasterRadius = CasterBounds.SphereRadius;
@@ -668,7 +670,7 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 				{
 					VisualizeMobileDynamicCSMSubjectCapsules(View, LightSceneInfo, ProjectedShadowInfo);
 				}
-				INC_DWORD_STAT_BY(STAT_CSMSubjects, ShadowSubjectPrimitives.Num());
+				INC_DWORD_STAT_BY(STAT_CSMSubjects, ShadowSubjectPrimitives.GetCount());
 			}
 			MobileCSMVisibilityInfo.bMobileDynamicCSMInUse = bStaticCSMReceiversFound;
 		}

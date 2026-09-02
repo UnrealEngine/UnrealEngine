@@ -2721,7 +2721,6 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(const FShadowRenderingStaticMeshC
 	// Ray traced shadows use the GPU managed distance field object buffers, no CPU culling should be used
 	check(!bRayTracedDistanceField);
 	bool bWasAdded = false;
-	int32 PrimitiveId = INDEX_NONE;
 	if (!ReceiverPrimitives.Contains(PrimitiveSceneInfo)
 		// Far cascade only casts from primitives marked for it
 		&& TestPrimitiveFarCascadeConditions(PrimitiveSceneInfo->Proxy->CastsFarShadow(), PrimitiveSceneInfo->Proxy->GetBounds()))
@@ -2756,7 +2755,6 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(const FShadowRenderingStaticMeshC
 		bool bDynamicRelevance = false;
 		bool bHeterogeneousVolumeRelevance = false;
 
-		PrimitiveId = PrimitiveSceneInfo->GetIndex();
 		const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
 
 		for (FViewInfo& CurrentView : Views)
@@ -2853,7 +2851,7 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(const FShadowRenderingStaticMeshC
 			{
 				if (bShouldRecordShadowSubjectsForMobileShading)
 				{
-					DependentView->VisibleLightInfos[GetLightSceneInfo().Id].MobileCSMSubjectPrimitives.AddSubjectPrimitive(PrimitiveSceneInfo, PrimitiveId);
+					DependentView->VisibleLightInfos[GetLightSceneInfo().Id].MobileCSMSubjectPrimitives.AddSubjectPrimitive(ScenePrimitiveId);
 				}
 				bWasAdded = true;
 			}
@@ -2866,7 +2864,7 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(const FShadowRenderingStaticMeshC
 
 				if (bShouldRecordShadowSubjectsForMobileShading)
 				{
-					DependentView->VisibleLightInfos[GetLightSceneInfo().Id].MobileCSMSubjectPrimitives.AddSubjectPrimitive(PrimitiveSceneInfo, PrimitiveId);
+					DependentView->VisibleLightInfos[GetLightSceneInfo().Id].MobileCSMSubjectPrimitives.AddSubjectPrimitive(ScenePrimitiveId);
 				}
 				bWasAdded = true;
 			}

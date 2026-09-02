@@ -223,39 +223,34 @@ public:
 	{}
 };
 
-/** Stores a list of CSM shadow casters. Used by mobile renderer for culling primitives receiving static + CSM shadows. */
+/** Stores the set of CSM shadow casters, keyed by persistent primitive id. Used by mobile renderer for culling primitives receiving static + CSM shadows. */
 class FMobileCSMSubjectPrimitives
 {
 public:
-	/** Adds a subject primitive */
-	void AddSubjectPrimitive(const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 PrimitiveId)
+	using FSubjectPrimitiveSet = TIdBasedDirtyArray<FPersistentPrimitiveIndex, SceneRenderingAllocator>;
+
+	/** Adds a subject primitive; the bit set deduplicates repeated adds. */
+	void AddSubjectPrimitive(FPersistentPrimitiveIndex PersistentIndex)
 	{
-		checkSlow(PrimitiveSceneInfo->GetIndex() == PrimitiveId);
-		const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
-		if (!ShadowSubjectPrimitivesEncountered[PrimitiveId])
-		{
-			ShadowSubjectPrimitives.Add(PrimitiveSceneInfo);
-			ShadowSubjectPrimitivesEncountered[PrimitiveId] = true;
-		}
+		ShadowSubjectPrimitives.Set(PersistentIndex);
 	}
 
-	/** Returns the list of subject primitives */
-	const TArray<const FPrimitiveSceneInfo*, SceneRenderingAllocator>& GetShadowSubjectPrimitives() const
+	/** Returns the set of subject primitives. */
+	const FSubjectPrimitiveSet& GetShadowSubjectPrimitives() const
 	{
 		return ShadowSubjectPrimitives;
 	}
 
-	/** Used to initialize the ShadowSubjectPrimitivesEncountered bit array
-	  * to prevent shadow primitives being added more than once. */
-	void InitShadowSubjectPrimitives(int32 PrimitiveCount)
+	/** Presizes the bit set; must cover any persistent id passed to AddSubjectPrimitive. */
+	void InitShadowSubjectPrimitives(int32 MaxPersistentPrimitiveIndex)
 	{
-		ShadowSubjectPrimitivesEncountered.Init(false, PrimitiveCount);
+		ShadowSubjectPrimitives.Reset();
+		ShadowSubjectPrimitives.PadToNum(MaxPersistentPrimitiveIndex);
 	}
 
 protected:
-	/** List of this light's shadow subject primitives. */
-	FSceneBitArray ShadowSubjectPrimitivesEncountered;
-	TArray<const FPrimitiveSceneInfo*, SceneRenderingAllocator> ShadowSubjectPrimitives;
+	/** Set of this light's shadow subject primitives. */
+	FSubjectPrimitiveSet ShadowSubjectPrimitives;
 };
 
 /** Information about a visible light which is specific to the view it's visible in. */
