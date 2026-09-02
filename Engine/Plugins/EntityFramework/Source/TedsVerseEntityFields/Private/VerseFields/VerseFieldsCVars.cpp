@@ -10,7 +10,7 @@ namespace UE::EntityEditor::VerseFields
 	{
 		static TAutoConsoleVariable<int32> CVarEnable(
 			TEXT("teds.VerseEntityFields.Enable"),
-			0,
+			1,
 			TEXT("0: disable all VerseEntityFields behavior, 1: enable TEDS Verse DynamicField model."),
 			ECVF_Default);
 

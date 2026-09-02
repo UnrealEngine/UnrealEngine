@@ -21,7 +21,7 @@ static FAutoConsoleVariableRef CVarEnableVersePathRegistryPopulation(
 	ECVF_Default
 );
 
-static bool GVersePathRegistryIngestExternalPackages = false;
+static bool GVersePathRegistryIngestExternalPackages = true;
 static FAutoConsoleVariableRef CVarVersePathRegistryIngestExternalPackages(
 	TEXT("Verse.VersePathRegistryIngestExternalPackages"),
 	GVersePathRegistryIngestExternalPackages,
