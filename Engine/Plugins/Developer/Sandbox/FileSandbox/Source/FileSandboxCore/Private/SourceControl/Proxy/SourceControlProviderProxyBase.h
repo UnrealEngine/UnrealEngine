@@ -42,6 +42,10 @@ public:
 	{
 		WRAP_RET({}, GetStatus)
 	}
+	virtual TMap<EStatus, FString> GetStatus(const FString& InPath) const override
+	{
+		WRAP_RET({}, GetStatus, InPath)
+	}
 	virtual bool IsEnabled() const override
 	{
 		WRAP_RET(true, IsEnabled)
