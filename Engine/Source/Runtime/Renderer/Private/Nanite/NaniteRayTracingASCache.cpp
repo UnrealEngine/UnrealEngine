@@ -42,10 +42,12 @@ void FNaniteRayTracingBLASCache::GrowToNumSlots(uint32 NumSlots)
 	// Keep at least one slot so the allocation table and metadata buffers are never zero-sized.
 	NumSlots = FMath::Max(NumSlots, 1u);
 
-	if (NumSlots > GetNumSlots())
-	{
-		CachedASes.SetNumZeroed((int32)NumSlots);
-	}
+	// The GPU metadata buffer is zero-cleared and 0 is reserved for "never written by a build", so a fresh entry must not carry 0 either. 
+	// Otherwise a never-allocated slot would compare equal to its own metadata and fall through to the error tolerance test.
+	FNaniteRayTracingASCacheEntry NewEntry = {};
+	NewEntry.UpdateSequenceId = 1;
+
+	CachedASes.PadToNum((int32)NumSlots, NewEntry);
 }
 
 void FNaniteRayTracingBLASCache::InvalidateEntry(uint32 CacheIndex)
@@ -147,11 +149,14 @@ void FNaniteRayTracingBLASCache::ProcessCacheRequests(TConstArrayView<FNaniteRay
 			if (Request.Size != Entry.ByteSize)
 			{
 				Allocator.Free(Entry.ByteOffset, Entry.ByteSize);
-				// Preserve UpdateSequenceId across eviction so it stays ahead of the GPU metadata
-				// and prevents false cache hits after reallocation (see allocation loop below).
+
+				// Preserve UpdateSequenceId across eviction, then bump it. 
+				// The GPU tells a freed slot apart from a legitimately empty one by this id alone, 
+				// so releasing the bytes has to invalidate any metadata that described them.
 				uint32 PrevSequenceId = Entry.UpdateSequenceId;
 				Entry = {};
 				Entry.UpdateSequenceId = PrevSequenceId;
+				InvalidateEntry(Entry);
 			}
 		}
 	}
