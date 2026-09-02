@@ -147,6 +147,32 @@ static const TCHAR* const GHudPersistentCVarNames[] =
 
 #endif // !UE_BUILD_SHIPPING
 
+namespace HudConstants
+{
+
+static constexpr int32 NumHorizontalGridLines = 3;
+
+/**
+ * The threshold (as a 0-1 percent) that needs to be met before we shrink the width of the panel. Whatever the panel
+ * does not give back is dead space on the right edge, because the text is left aligned, so this is kept close to 1.
+ * It only needs to be low enough to absorb a digit or two changing in the longest line.
+ */
+static constexpr float BoxWidthShrinkThreshold = 0.95f;
+
+/** Longest fade step taken from a single draw. Caps how far the fade jumps across a hitch or a breakpoint. */
+static constexpr double MaxFadeDeltaTimeSeconds = 0.1;
+
+/**
+ * How far past each edge of the panel the cursor still counts as hovering, in natural (unscaled) units. The panel starts
+ * fading before the cursor reaches it, so it is already out of the way by the time the cursor arrives.
+ */
+static constexpr float HoverAreaExpansion = 8.0f;
+
+/** Horizontal gap between the columns of a stat line row, in natural (unscaled) units. */
+static constexpr float StatColumnGap = 14.0f;
+
+} // namespace HudConstants
+
 /** Maps a detail level cvar onto EIaxStatDetail. Levels beyond the last one defined fall back to the highest. */
 static EIaxStatDetail ToStatDetail(int32 Level)
 {
@@ -187,15 +213,6 @@ static void DrawTranslucentBox(UCanvas* Canvas, FVector2D Min, FVector2D Size, f
 	DrawTranslucentLine(Canvas, FVector2D(Min.X, Min.Y), FVector2D(Min.X, Max.Y), Thickness, Color);
 	DrawTranslucentLine(Canvas, FVector2D(Max.X, Min.Y), FVector2D(Max.X, Max.Y), Thickness, Color);
 }
-
-static constexpr int32 NumHorizontalGridLines = 3;
-
-/**
- * The threshold (as a 0-1 percent) that needs to be met before we shrink the width of the panel. Whatever the panel
- * does not give back is dead space on the right edge, because the text is left aligned, so this is kept close to 1.
- * It only needs to be low enough to absorb a digit or two changing in the longest line.
- */
-static constexpr float BoxWidthShrinkThreshold = 0.95f;
 
 struct FGraphData
 {
@@ -377,7 +394,7 @@ static void DrawGraphScaleLabels(
 	uint32 PeakValue,
 	float OpacityScale)
 {
-	const int32 NumLabels = NumHorizontalGridLines + 2;
+	const int32 NumLabels = HudConstants::NumHorizontalGridLines + 2;
 	const float LineHeight = Font->GetMaxCharHeight() * ScaleFactor;
 	const double GraphSpanY = GraphBottomY - GraphTopY;
 	const FLinearColor LabelColor = WithScaledAlpha(FLinearColor(0.65f, 0.65f, 0.65f, 1.0f), OpacityScale);
@@ -435,9 +452,9 @@ static void DrawGraph(
 	DrawTranslucentBox(Canvas, Origin, FVector2D(Size.X, Size.Y), 1.0f, GridColor);
 
 	// Horizontal grid: evenly-spaced lines dividing the graph into equal vertical bands.
-	for (int32 GridIndex = 1; GridIndex <= NumHorizontalGridLines; GridIndex++)
+	for (int32 GridIndex = 1; GridIndex <= HudConstants::NumHorizontalGridLines; GridIndex++)
 	{
-		const double GridY = Origin.Y + Size.Y * (GridIndex / double(NumHorizontalGridLines + 1));
+		const double GridY = Origin.Y + Size.Y * (GridIndex / double(HudConstants::NumHorizontalGridLines + 1));
 		DrawTranslucentLine(Canvas, FVector2D(Origin.X, GridY), FVector2D(RightEdge, GridY), 1.0f, GridColor);
 	}
 
@@ -486,9 +503,6 @@ static FVector2D ResolveHudBoxPosition(int32 AnchorPos, float ViewWidth, float V
 	}
 }
 
-/** Longest fade step taken from a single draw. Caps how far the fade jumps across a hitch or a breakpoint. */
-static constexpr double MaxFadeDeltaTimeSeconds = 0.1;
-
 /**
  * Eases CurrentFade towards the TargetFade at the constant rate iax.HudFadeTime asks for, so a full fade from invisible to
  * fully opaque takes that many seconds no matter where it starts from.
@@ -520,12 +534,6 @@ static bool IsMouseCursorVisible(const UGameViewportClient* GameViewport, const 
 	return CursorOwner == nullptr || CursorOwner->ShouldShowMouseCursor();
 }
 
-/**
- * How far past each edge of the panel the cursor still counts as hovering, in natural (unscaled) units. The panel starts
- * fading before the cursor reaches it, so it is already out of the way by the time the cursor arrives.
- */
-static constexpr float HoverAreaExpansion = 8.0f;
-
 /** Returns whether the cursor is both visible and currently hovering over the debug panel. */
 static bool IsMouseOverHud(const APlayerController* PlayerController, FVector2D BoxPosition, FVector2D BoxSize, float DPIScale)
 {
@@ -553,11 +561,8 @@ static bool IsMouseOverHud(const APlayerController* PlayerController, FVector2D 
 
 	MousePosition /= DPIScale;
 
-	return FBox2D(BoxPosition, BoxPosition + BoxSize).ExpandBy(HoverAreaExpansion).IsInsideOrOn(MousePosition);
+	return FBox2D(BoxPosition, BoxPosition + BoxSize).ExpandBy(HudConstants::HoverAreaExpansion).IsInsideOrOn(MousePosition);
 }
-
-/** Horizontal gap between the columns of a stat line row, in natural (unscaled) units. */
-static constexpr float GStatColumnGap = 14.0f;
 
 /** Natural (unscaled) width of Text in Font. */
 static float MeasureTextWidth(UCanvas* Canvas, const UFont* Font, const FString& Text)
@@ -619,7 +624,7 @@ static float GetStatColumnRunWidth(const FStatColumnRun& Run)
 		Width += ColumnWidth;
 	}
 
-	return Width + GStatColumnGap * float(FMath::Max(Run.ColumnWidths.Num() - 1, 0));
+	return Width + HudConstants::StatColumnGap * float(FMath::Max(Run.ColumnWidths.Num() - 1, 0));
 }
 
 /** Color of a stat line before the hud opacity scale is applied. */
@@ -682,7 +687,7 @@ static void DrawStatLines(
 			for (int32 ColumnIndex = 0; ColumnIndex < Line.Cells.Num(); ++ColumnIndex)
 			{
 				DrawStatText(Canvas, Font, Line.Cells[ColumnIndex], FVector2D(DrawX, DrawY), ScaleFactor, Color);
-				DrawX += (Run.ColumnWidths[ColumnIndex] + GStatColumnGap) * ScaleFactor;
+				DrawX += (Run.ColumnWidths[ColumnIndex] + HudConstants::StatColumnGap) * ScaleFactor;
 			}
 		}
 		else if (!Line.Cells.IsEmpty())
@@ -744,7 +749,7 @@ float FIoStoreOnDemandHudPanel::FFade::Update(bool bWantsVisible, float TargetHo
 
 	// The first draw after a reset has no previous timestamp to measure against, so the fade starts from a standstill.
 	const float DeltaTime = LastDrawTimeSeconds > 0.0
-		? float(FMath::Clamp(DrawTimeSeconds - LastDrawTimeSeconds, 0.0, MaxFadeDeltaTimeSeconds))
+		? float(FMath::Clamp(DrawTimeSeconds - LastDrawTimeSeconds, 0.0, HudConstants::MaxFadeDeltaTimeSeconds))
 		: 0.0f;
 	LastDrawTimeSeconds = DrawTimeSeconds;
 
@@ -891,9 +896,9 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 
 	const float TotalTextHeight = float(Lines.Num()) * LineHeight + float(FMath::Max(Lines.Num() - 1, 0)) * LineSpacing;
 
-	// Grow to fit new content immediately, but only shrink once it is meaningfully narrower (see BoxWidthShrinkThreshold).
+	// Grow to fit new content immediately, but only shrink once it is meaningfully narrower.
 	const float DesiredBoxWidth = MaxTextWidth + Padding * 2.0f;
-	if (DesiredBoxWidth > StableBoxWidth || DesiredBoxWidth < StableBoxWidth * BoxWidthShrinkThreshold)
+	if (DesiredBoxWidth > StableBoxWidth || DesiredBoxWidth < StableBoxWidth * HudConstants::BoxWidthShrinkThreshold)
 	{
 		StableBoxWidth = DesiredBoxWidth;
 	}
