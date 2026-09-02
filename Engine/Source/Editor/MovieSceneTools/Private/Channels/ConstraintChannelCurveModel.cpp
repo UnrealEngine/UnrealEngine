@@ -51,6 +51,10 @@ FConstraintChannelCurveModel::FConstraintChannelCurveModel(TMovieSceneChannelHan
 	{
 		ChannelName = MetaData->Name;
 	}
+	if (FMovieSceneChannelProxy* ChannelProxy = InChannel.GetChannelProxy())
+	{
+		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FConstraintChannelCurveModel::FixupCurve);
+	}
 
 	WeakSection = OwningSection;
 	LastSignature = OwningSection->GetSignature();
@@ -79,6 +83,24 @@ bool FConstraintChannelCurveModel::HasChangedAndResetTest()
 	return true;
 }
 
+FConstraintChannelCurveModel::~FConstraintChannelCurveModel()
+{
+	if (const UMovieSceneSection* Section = WeakSection.Get())
+	{
+		Section->GetChannelProxy().OnDestroy.Remove(OnDestroyHandle);
+	}
+}
+
+void FConstraintChannelCurveModel::FixupCurve()
+{
+	if (const UMovieSceneSection* Section = WeakSection.Get())
+	{
+		FMovieSceneChannelProxy* NewChannelProxy = &Section->GetChannelProxy();
+		ChannelHandle = NewChannelProxy->GetChannelByName<FMovieSceneConstraintChannel>(ChannelName);
+		OnDestroyHandle = NewChannelProxy->OnDestroy.AddRaw(this, &FConstraintChannelCurveModel::FixupCurve);
+	}
+}
+
 TArray<FKeyBarCurveModel::FBarRange> FConstraintChannelCurveModel::FindRanges()
 {
 	FMovieSceneConstraintChannel* Channel = GetChannel();
@@ -94,19 +116,6 @@ const void* FConstraintChannelCurveModel::GetCurve() const
 
 FMovieSceneConstraintChannel* FConstraintChannelCurveModel::GetChannel() const
 {
-	if (!ChannelHandle.GetChannelProxy())
-	{
-		if (const UMovieSceneSection* Section = WeakSection.Get())
-		{
-			TMovieSceneChannelHandle<FMovieSceneConstraintChannel> NewChannelHandle = Section->GetChannelProxy().GetChannelByName<FMovieSceneConstraintChannel>(ChannelName);
-
-			if (NewChannelHandle.Get())
-			{
-				ChannelHandle = NewChannelHandle;
-			}
-		}
-	}
-
 	return ChannelHandle.Get();
 }
 

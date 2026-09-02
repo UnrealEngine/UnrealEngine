@@ -13,6 +13,7 @@
 #include "CurveEditorTypes.h"
 #include "CurveModel.h"
 #include "Curves/KeyHandle.h"
+#include "Delegates/IDelegateInstance.h"
 #include "IBufferedCurveModel.h"
 #include "Misc/NotNull.h"
 #include "Misc/OptionalFwd.h"
@@ -42,6 +43,8 @@ class FChannelCurveModel : public FCurveModel
 public:
 	FChannelCurveModel(TMovieSceneChannelHandle<ChannelType> InChannel, UMovieSceneSection* InOwningSection, TWeakPtr<ISequencer> InWeakSequencer);
 	FChannelCurveModel(TMovieSceneChannelHandle<ChannelType> InChannel, UMovieSceneSection* InOwningSection, UObject* InOwningObject, TWeakPtr<ISequencer> InWeakSequencer);
+
+	~FChannelCurveModel();
 
 	virtual const void* GetCurve() const override;
 
@@ -125,21 +128,19 @@ protected:
 
 public:
 
-	/**
-	 * Access this curve's channel handle, re-resolving it against the owning section if the channel proxy it was
-	 * created with has since been reallocated. Always prefer this over the ChannelHandle member.
-	 *
-	 * @return a handle to the channel, which is invalid if the channel no longer exists on the section
-	 */
-	const TMovieSceneChannelHandle<ChannelType>& GetChannelHandle() const;
+	const TMovieSceneChannelHandle<ChannelType>& GetChannelHandle() const  { return ChannelHandle; } 
+
+private:
+
+	void FixupCurve();
 
 protected:
 
-	mutable TMovieSceneChannelHandle<ChannelType> ChannelHandle;
+	TMovieSceneChannelHandle<ChannelType> ChannelHandle;
 	FName ChannelName;
-	mutable int32 ChannelIndex = INDEX_NONE;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TWeakObjectPtr<> WeakOwningObject;
 	TWeakPtr<ISequencer> WeakSequencer;
+	FDelegateHandle OnDestroyHandle;
 	FGuid LastSignature;
 };
