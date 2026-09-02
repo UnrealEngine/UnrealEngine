@@ -37,7 +37,9 @@ public:
 		{
 			return ETextureCreateFlags::None;
 		}
-		if (!GRHIGlobals.ReservedResources.Supported)
+		// Both are required: the RHI must be able to create the reserved
+		// resource and TmvMedia must have a backend that commits memory to it. 
+		if (!GRHIGlobals.ReservedResources.Supported || !UE::TmvMedia::IsSparseOutputSupportedOnCurrentRHI())
 		{
 			return ETextureCreateFlags::None;
 		}

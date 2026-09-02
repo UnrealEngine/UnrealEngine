@@ -17,6 +17,19 @@
 #include "RHI.h"
 #include "RenderingThread.h"
 
+namespace UE::TmvMedia
+{
+	bool IsSparseOutputSupportedOnCurrentRHI()
+	{
+		// Same lookup the manager's constructor performs, so this can never
+		// disagree with FTmvSparseOutputManager::IsEnabled(). Avoids touching
+		// the singleton: the create-flags hint runs before the converter that
+		// constructs it.
+		return GDynamicRHI != nullptr
+			&& FTmvSparseOutputBackendFactory::Get()->HasBackendForRhi(GDynamicRHI->GetInterfaceType());
+	}
+}
+
 FTmvSparseOutputManager& FTmvSparseOutputManager::Get()
 {
 	static FTmvSparseOutputManager Instance;
