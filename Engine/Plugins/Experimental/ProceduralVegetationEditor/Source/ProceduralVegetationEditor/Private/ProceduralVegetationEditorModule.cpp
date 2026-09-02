@@ -56,6 +56,8 @@
 #include "Nodes/GrowerSettings/PVGrowerBaseSettings.h"
 #include "Nodes/PVObjectInteractionSettings.h"
 
+#include "PresetBrowser/PVGrowthPresetBrowserRegistration.h"
+
 #include "Templates/SharedPointer.h"
 
 #include "Visualizations/PVDataVisualization.h"
@@ -92,10 +94,14 @@ void FProceduralVegetationEditorModule::StartupModule()
 	
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(PVEditor::MessageLogName, LOCTEXT("PVEditorLogLabel", "Procedural Vegetation Editor"));
+
+	PV::PresetBrowser::Register();
 }
 
 void FProceduralVegetationEditorModule::ShutdownModule()
 {
+	PV::PresetBrowser::Unregister();
+
 	UnregisterLevelEditorMenuExtension();
 	UnregisterPinColorAndIcons();
 	FPVEditorCommands::Unregister();
