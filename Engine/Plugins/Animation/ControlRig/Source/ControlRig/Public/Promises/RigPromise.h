@@ -19,25 +19,28 @@
 
 namespace UE::ControlRig::Promises
 {
-	/** Returns true if a promise covers the element type. A connection point carries its contract through the connection it resolves. */
+	/** Returns true if the element type can be promised. */
 	[[nodiscard]] inline bool IsPromisableElementType(const ERigElementType InElementType)
 	{
-		// A promise names exactly one type. Masks such as ERigElementType::All carry more than one bit.
+		// A promise covers exactly one type. Exclude masks such as ERigElementType::All.
 		const uint8 TypeValue = static_cast<uint8>(InElementType);
 		if (TypeValue == 0 || (TypeValue & (TypeValue - 1)) != 0)
 		{
 			return false;
 		}
 
+		// A connector is what narrows a promise rather than content a rig produces. 
 		return
 			InElementType != ERigElementType::Connector &&
-			InElementType != ERigElementType::Socket;
+			InElementType != ERigElementType::Curve &&
+			InElementType != ERigElementType::Physics &&
+			InElementType != ERigElementType::Reference;
 	}
 }
 
 /**
  * The nodes reaching a spawn node, outermost node first, with the spawn node itself last.
- * One node spawning in two places states two node paths, which is what tells the two promises apart.
+ * One node spawning in two places yields two node paths, which is what separates the two promises.
  */
 USTRUCT()
 struct FRigPromiseNodePath
@@ -76,7 +79,7 @@ private:
 #endif
 };
 
-/** Names one spawn of a construction run: the instructions and the nodes which reach it, and whether a run can skip it. */
+/** One spawn of a construction run: the instructions and the nodes which reach it. */
 USTRUCT()
 struct FRigPromiseSpawnSite
 {
@@ -85,7 +88,10 @@ struct FRigPromiseSpawnSite
 	FRigPromiseSpawnSite() = default;
 
 #if WITH_EDITORONLY_DATA
-	FRigPromiseSpawnSite(const FRigSpawnCallPath& InCallPath, const bool bInConditional, const FRigPromiseNodePath& InNodePath)
+	FRigPromiseSpawnSite(
+		const FRigSpawnCallPath& InCallPath,
+		const bool bInConditional,
+		const FRigPromiseNodePath& InNodePath)
 		: CallPath(InCallPath)
 		, bConditional(bInConditional)
 		, NodePath(InNodePath)
@@ -93,30 +99,30 @@ struct FRigPromiseSpawnSite
 	}
 #endif
 
-	/** Returns the instructions reaching the spawn. They tell the call sites apart where one node runs in more than one place. */
+	/** Returns the instructions reaching the spawn. They separate the call sites where one node runs in more than one place. */
 	const FRigSpawnCallPath& GetCallPath() const { return CallPath; }
 
 	/** Returns true where a run can skip the spawn node, because a block upstream of it can be skipped. */
 	bool IsConditional() const { return bConditional; }
 
 #if WITH_EDITORONLY_DATA
-	/** Returns the nodes reaching the spawn node. A load leaves it empty. */
+	/** Returns the nodes reaching the spawn node. */
 	const FRigPromiseNodePath& GetNodePath() const { return NodePath; }
 
 	/** Returns the soft object path of the spawn node. */
 	const FSoftObjectPath& GetSpawnNode() const { return NodePath.GetSpawnNode(); }
 #endif
 
-	/**
-	 * Returns true if both name the same spawn site.
-	 *
-	 * The call path is the identity, since it is what separates two call sites of one spawn node.
-	 * bConditional states when a site runs, not which site it is. The node path names those same sites
-	 * in graph terms and is transient, so a loaded site holds none. Neither adds to the identity.
-	 */
+	/** Returns true if both hold the same spawn site state. */
 	bool operator==(const FRigPromiseSpawnSite& InOther) const
 	{
-		return CallPath == InOther.CallPath;
+		const bool bSameCall = CallPath == InOther.CallPath && bConditional == InOther.bConditional;
+
+#if WITH_EDITORONLY_DATA
+		return bSameCall && NodePath == InOther.NodePath;
+#else
+		return bSameCall;
+#endif
 	}
 
 private:
@@ -127,22 +133,55 @@ private:
 	bool bConditional = false;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(Transient)
+	/** The nodes reaching the spawn. Serialized, so a derived promise still matches a stored one after a load. */
+	UPROPERTY()
 	FRigPromiseNodePath NodePath;
 #endif
 };
 
-/** Describes an element, or a range of elements, a rig will contain after construction. */
+/** References a promise by its module instance and its promise ID. */
+USTRUCT(BlueprintType)
+struct FRigPromiseKey
+{
+	GENERATED_BODY()
+
+	FRigPromiseKey() = default;
+
+	FRigPromiseKey(const FName InModuleName, const FGuid& InID)
+		: ModuleName(InModuleName)
+		, ID(InID)
+	{
+	}
+
+	/** The module instance which promised it. None where the rig promised for itself. */
+	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
+	FName ModuleName = NAME_None;
+
+	/** The ID of the promise. Mind two instances of one module use the same promise ID. */
+	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
+	FGuid ID;
+
+	bool operator==(const FRigPromiseKey& InOther) const
+	{
+		return ModuleName == InOther.ModuleName && ID == InOther.ID;
+	}
+
+	friend uint32 GetTypeHash(const FRigPromiseKey& InKey)
+	{
+		return HashCombine(GetTypeHash(InKey.ModuleName), GetTypeHash(InKey.ID));
+	}
+};
+
+/** Describes an element or a range of elements a rig will contain after construction. */
 USTRUCT(BlueprintType)
 struct FRigPromise
 {
 	GENERATED_BODY()
-
-	/** The unique id of this promise */
+		
 	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
-	FGuid ID;
+	FRigPromiseKey Key;
 
-	/** 
+	/**
 	 * The name of this promise. 
 	 * 
 	 * Mind, this is not necessarily the element's name, it could be spawned with a procedurally generated name.
@@ -154,7 +193,7 @@ struct FRigPromise
 	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
 	ERigElementType ElementType = ERigElementType::None;
 
-	/** If this is a range of elements, the min num elements. Mind this does not imply if the promise is tenable. */
+	/** If this is a range of elements, the min num elements. Zero makes the promise conditional. */
 	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
 	int32 MinCount = 1;
 
@@ -166,12 +205,8 @@ struct FRigPromise
 	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
 	FString Description;
 
-	/** The module instance that makes the promise, none when the rig makes it itself. */
-	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
-	FName ModuleName = NAME_None;
-
-	/** 
-	 * Identifies where in the graph this promise was spawned. 
+	/**
+	 * Identifies where in the graph this promise was spawned.
 	 * Only set if the promise is spawned procedurally.
 	 */
 	UPROPERTY()
@@ -181,16 +216,26 @@ struct FRigPromise
 	UPROPERTY()
 	bool bImportedFromSkeleton = false;
 
+	/**
+	 * Returns true if the rig can construct without producing what this promise covers.
+	 *
+	 * Three possible conditions: The byte code cannot always reach the spawn, the count may be zero, or the
+	 * bound mesh supplies the elements.
+	 */
+	bool IsConditional() const
+	{
+		return (SpawnSite.IsSet() && SpawnSite->IsConditional()) || MinCount == 0 || bImportedFromSkeleton;
+	}
+
 	bool operator==(const FRigPromise& InOther) const
 	{
 		return
-			ID == InOther.ID &&
+			Key == InOther.Key &&
 			Name == InOther.Name &&
 			ElementType == InOther.ElementType &&
 			MinCount == InOther.MinCount &&
 			MaxCount == InOther.MaxCount &&
 			Description == InOther.Description &&
-			ModuleName == InOther.ModuleName &&
 			SpawnSite == InOther.SpawnSite &&
 			bImportedFromSkeleton == InOther.bImportedFromSkeleton;
 	}

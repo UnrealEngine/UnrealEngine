@@ -132,6 +132,8 @@
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
 #include "Editor/Promises/Derivation/RigPromiseDerivation.h"
+#include "Promises/Derivation/RigPromiseByteCodeDerivation.h"
+#include "RigVMCore/RigVM.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -7201,7 +7203,15 @@ void FControlRigBaseEditor::DerivePromisesFromConstructedRig(const UControlRig* 
 		}
 	}
 
-	FRigPromiseDerivation PromiseDerivation(*InConstructedRig, ControlRigAsset->GetHierarchySettings().PromiseStore);
+	const URigVM* const RigVM = InConstructedRig->GetSourceVM();
+	const FRigPromiseByteCodeDerivationResult ByteCodeDerived = RigVM ?
+		FRigPromiseByteCodeDerivation(RigVM->GetByteCode()).Compute() :
+		FRigPromiseByteCodeDerivationResult();
+
+	FRigPromiseDerivation PromiseDerivation(
+		*InConstructedRig,
+		ByteCodeDerived,
+		ControlRigAsset->GetHierarchySettings().PromiseStore);
 	const FRigPromiseDerivationResult DerivationResult = PromiseDerivation.ComputeAfterConstruction();
 
 	if (DerivationResult.bPromisesChanged)
