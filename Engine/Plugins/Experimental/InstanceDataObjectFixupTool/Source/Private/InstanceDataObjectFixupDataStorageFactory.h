@@ -32,12 +32,14 @@ public:
 	void UnregisterPlaceholderToolQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
 	UE::Editor::DataStorage::QueryHandle GetPlaceholderCountQueryHandle() const { return PlaceholderCountQueryHandle; }
+	UE::Editor::DataStorage::QueryHandle GetPlaceholderTypeRowsQueryHandle() const { return PlaceholderTypeRowsQueryHandle; }
 
 private:
 	void RegisterQueries_LoosePropertyAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterQueries_PlaceholderAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterQueries_ConnectPlaceholderFixupHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterQueries_PlaceholderCount(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterQueries_PlaceholderTypeRows(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterQueries_PlaceholderAdditionObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterQueries_PlaceholderRemovalObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
@@ -49,6 +51,7 @@ private:
 	UE::Editor::DataStorage::QueryHandle ConnectPlaceholderHierarchyQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ReconnectPlaceholderHierarchyQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderCountQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle PlaceholderTypeRowsQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderAdditionObserverQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderRemovalObserverQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 };

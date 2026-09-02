@@ -68,6 +68,7 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterPlaceholderToolQueries(
 	RegisterQueries_PlaceholderAlertAction(DataStorage);
 	RegisterQueries_ConnectPlaceholderFixupHierarchy(DataStorage);
 	RegisterQueries_PlaceholderCount(DataStorage);
+	RegisterQueries_PlaceholderTypeRows(DataStorage);
 	RegisterQueries_PlaceholderAdditionObserver(DataStorage);
 	RegisterQueries_PlaceholderRemovalObserver(DataStorage);
 }
@@ -87,6 +88,9 @@ void UInstanceDataObjectFixupDataStorageFactory::UnregisterPlaceholderToolQuerie
 
 	DataStorage.UnregisterQuery(PlaceholderCountQueryHandle);
 	PlaceholderCountQueryHandle = InvalidQueryHandle;
+
+	DataStorage.UnregisterQuery(PlaceholderTypeRowsQueryHandle);
+	PlaceholderTypeRowsQueryHandle = InvalidQueryHandle;
 
 	DataStorage.UnregisterQuery(PlaceholderAdditionObserverQueryHandle);
 	PlaceholderAdditionObserverQueryHandle = InvalidQueryHandle;
@@ -123,6 +127,10 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterWidgetConstructors(UE::
 
 	DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupRowLabelWidgetConstructor>(
 		PlaceholderFixupCellPurpose,
+		TColumn<FTypedElementLabelColumn>());
+
+	DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupRowLabelHeaderWidgetConstructor>(
+		PlaceholderFixupHeaderPurpose,
 		TColumn<FTypedElementLabelColumn>());
 
 	DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupActionButtonsWidgetConstructor>(
@@ -261,6 +269,21 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderCoun
 			Count()
 			.Where()
 				.All<FTypedElementPropertyBagPlaceholderTag>()
+			.Compile());
+	}
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderTypeRows(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (PlaceholderTypeRowsQueryHandle == InvalidQueryHandle)
+	{
+		PlaceholderTypeRowsQueryHandle = DataStorage.RegisterQuery(
+			Select()
+			.Where()
+				.All<FPlaceholderTypeTag>()
 			.Compile());
 	}
 }

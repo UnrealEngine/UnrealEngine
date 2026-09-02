@@ -410,6 +410,35 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		return ReferenceCount;
 	}
 
+	// Counts the placeholder type rows that have one ore more children (placeholders) in the fixup hierarchy.
+	uint32 CountPlaceholderTypeRows(ICoreProvider& DataStorage, FHierarchyHandle PlaceholderFixupHierarchy)
+	{
+		const UInstanceDataObjectFixupDataStorageFactory* Factory =
+			DataStorage.FindFactory<UInstanceDataObjectFixupDataStorageFactory>();
+		if (!Factory || !DataStorage.IsValidHierarchyHandle(PlaceholderFixupHierarchy))
+		{
+			return 0;
+		}
+
+		FRowHandleArray TypeRows;
+		DataStorage.RunQuery(Factory->GetPlaceholderTypeRowsQueryHandle(),
+			[&TypeRows](const FQueryDescription&, IDirectQueryContext& Context)
+			{
+				TypeRows.Append(Context.GetRowHandles());
+			});
+
+		uint32 TypeRowCount = 0;
+		for (const RowHandle TypeRow : TypeRows.GetRows())
+		{
+			if (DataStorage.HasChildren(PlaceholderFixupHierarchy, TypeRow))
+			{
+				++TypeRowCount;
+			}
+		}
+
+		return TypeRowCount;
+	}
+
 	void ConfirmAndDeleteAllPlaceholdersOfType(
 		ICoreProvider& DataStorage,
 		FHierarchyHandle PlaceholderFixupHierarchy,
@@ -686,7 +715,7 @@ FText FPlaceholderFixupRowLabelWidgetConstructor::CreateWidgetDisplayNameText(
 	UE::Editor::DataStorage::ICoreProvider* /*DataStorage*/,
 	UE::Editor::DataStorage::RowHandle /*Row*/) const
 {
-	return LOCTEXT("PlaceholderColumnDisplayName", "Error");
+	return LOCTEXT("PlaceholderColumnDisplayName", "Errors");
 }
 
 TSharedPtr<SWidget> FPlaceholderFixupRowLabelWidgetConstructor::CreateWidget(
@@ -1029,6 +1058,60 @@ bool FPlaceholderFixupActionButtonsHeaderWidgetConstructor::FinalizeWidget(
 		.Width = 48.0f
 	});
 	return true;
+}
+
+FPlaceholderFixupRowLabelHeaderWidgetConstructor::FPlaceholderFixupRowLabelHeaderWidgetConstructor()
+	: Super(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FPlaceholderFixupRowLabelHeaderWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* /*DataStorageUi*/,
+	UE::Editor::DataStorage::RowHandle /*TargetRow*/,
+	UE::Editor::DataStorage::RowHandle /*WidgetRow*/,
+	const UE::Editor::DataStorage::FMetaDataView& /*Arguments*/)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::InstanceDataObjectFixupTool::Placeholders::Private;
+
+	const FHierarchyHandle PlaceholderFixupHierarchy =
+		DataStorage->FindHierarchyByName(UInstanceDataObjectFixupDataStorageFactory::PlaceholderFixupHierarchyName);
+
+	const TAttribute<FText> HeaderText = TAttribute<FText>::CreateLambda(
+		[DataStorage, PlaceholderFixupHierarchy]()
+		{
+			return FText::Format(
+				LOCTEXT("PlaceholderColumnHeaderFormat", "Errors ({0})"),
+				CountPlaceholderTypeRows(*DataStorage, PlaceholderFixupHierarchy));
+		});
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(0.f, 0.f, 4.f, 0.f)
+		[
+			SNew(SImage)
+			.Image(FAppStyle::GetBrush("Icons.Alert.Solid"))
+			.DesiredSizeOverride(FVector2D(16.f, 16.f))
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(HeaderText)
+		];
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FPlaceholderFixupRowLabelHeaderWidgetConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* /*DataStorage*/,
+	UE::Editor::DataStorage::IUiProvider* /*DataStorageUi*/,
+	const UE::Editor::DataStorage::FMetaDataView& /*Arguments*/)
+{
+	// Header sorters take priority over cell sorters; return none so the cell's custom label sorter keeps driving sorting.
+	return {};
 }
 
 #undef LOCTEXT_NAMESPACE
