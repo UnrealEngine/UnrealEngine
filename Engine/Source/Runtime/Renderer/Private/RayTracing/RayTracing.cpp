@@ -356,7 +356,7 @@ namespace RayTracing
 
 	struct FDynamicRayTracingPrimitive
 	{
-		int32 PrimitiveIndex;
+		FPersistentPrimitiveIndex ScenePrimitiveId;
 		TRange<int32> InstancesRange;
 		TRange<int32> GeometriesToUpdateRange;
 	};
@@ -370,6 +370,7 @@ namespace RayTracing
 			, ViewMask(InViewMask)
 		{}
 
+		// Persistent primitive id; the domain is bounded by GetMaxPersistentPrimitiveIndex, comfortably within 24 bits.
 		uint32 Index : 24;
 		uint32 ViewMask : 8;
 	};
@@ -820,7 +821,8 @@ namespace RayTracing
 
 	void FDynamicRayTracingInstancesContext::GatherDynamicRayTracingInstances_Internal(const FDynamicPrimitiveIndex& PrimitiveIndex)
 	{
-		FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[Scene.GetPersistentPrimitiveIndex((int32)PrimitiveIndex.Index)];
+		const FPersistentPrimitiveIndex ScenePrimitiveId { (int32)PrimitiveIndex.Index };
+		FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[ScenePrimitiveId];
 
 		RayTracingInstanceCollector.SetPrimitive(SceneProxy, FHitProxyId::InvisibleHitProxyId);
 		RayTracingInstanceCollector.SetVisibilityMap(PrimitiveIndex.ViewMask);
@@ -834,7 +836,7 @@ namespace RayTracing
 		}
 
 		FDynamicRayTracingPrimitive Tmp;
-		Tmp.PrimitiveIndex = PrimitiveIndex.Index;
+		Tmp.ScenePrimitiveId = ScenePrimitiveId;
 		Tmp.InstancesRange = TRange<int32>(BaseRayTracingInstance, RayTracingInstanceCollector.RayTracingInstances.Num());
 		Tmp.GeometriesToUpdateRange = TRange<int32>(BaseGeometryToUpdate, RayTracingInstanceCollector.RayTracingGeometriesToUpdate.Num());
 
@@ -855,7 +857,7 @@ namespace RayTracing
 		FDynamicPrimitiveIndex PrimitiveIndex;
 		while (PrimitiveIndexQueue->Pop(PrimitiveIndex))
 		{
-			FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[Scene.GetPersistentPrimitiveIndex((int32)PrimitiveIndex.Index)];
+			FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[FPersistentPrimitiveIndex { (int32)PrimitiveIndex.Index }];
 
 			if (SceneProxy->SupportsParallelGDRTI())
 			{
@@ -901,7 +903,7 @@ namespace RayTracing
 		// TODO: Move those parameters into FRayTracingDynamicGeometryUpdateParams
 		for (const FDynamicRayTracingPrimitive& DynamicRayTracingPrimitive : DynamicRayTracingPrimitives)
 		{
-			const FPersistentPrimitiveIndex PersistentPrimitiveIndex = Scene.GetPersistentPrimitiveIndex(DynamicRayTracingPrimitive.PrimitiveIndex);
+			const FPersistentPrimitiveIndex PersistentPrimitiveIndex = DynamicRayTracingPrimitive.ScenePrimitiveId;
 			FPrimitiveSceneInfo* SceneInfo = SceneInfos[PersistentPrimitiveIndex];
 			FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[PersistentPrimitiveIndex];
 
@@ -1006,8 +1008,7 @@ namespace RayTracing
 
 		for (const FDynamicRayTracingPrimitive& DynamicRayTracingPrimitive : DynamicRayTracingPrimitives)
 		{
-			const int32 PrimitiveIndex = DynamicRayTracingPrimitive.PrimitiveIndex;
-			const FPersistentPrimitiveIndex PersistentPrimitiveIndex = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
+			const FPersistentPrimitiveIndex PersistentPrimitiveIndex = DynamicRayTracingPrimitive.ScenePrimitiveId;
 			FPrimitiveSceneInfo* SceneInfo = SceneInfos[PersistentPrimitiveIndex];
 			FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneProxies[PersistentPrimitiveIndex];
 			const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PersistentPrimitiveIndex];
@@ -1409,7 +1410,7 @@ namespace RayTracing
 
 					if (GRayTracingDynamicInstances)
 					{
-						Context.DynamicPrimitives.AddElement(Scene.GetPrimitiveIndex(ScenePrimitiveId));
+						Context.DynamicPrimitives.AddElement(ScenePrimitiveId.Index);
 					}
 				}
 				else
