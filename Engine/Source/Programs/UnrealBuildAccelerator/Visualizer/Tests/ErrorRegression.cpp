@@ -223,6 +223,7 @@ int wmain(int argc, wchar_t** argv)
 		}
 	Check(paintedGroups == 3, "all errors use the same red background with one cached rectangle each");
 	Check(report.copyText.find(TC("1. Module.Foo.cpp")) == TString::npos, "clipboard report is also unnumbered");
+	Check(report.copyText.find(TC("\r\n\r\nModule.Foo.cpp")) != TString::npos, "clipboard separates distinct errors with one blank line");
 	auto& firstLocation = trace.failedProcesses[0];
 	auto& firstFailure = trace.sessions[firstLocation.sessionIndex].processors[firstLocation.processorIndex].processes[firstLocation.processIndex];
 	{
@@ -230,6 +231,7 @@ int wmain(int argc, wchar_t** argv)
 		firstFailure.logLines.clear();
 		firstFailure.logLines.push_back({TC("whyinclude: cumulative include removal audit: file=d:/devel/fn/engine/source/runtime/core/public/misc/textfilter.h compile-primary=d:/devel/fn/engine/intermediate/build/win64/x64/blankprogramiwyu/development/core/h/58/textfilter.h.cpp\nwhyinclude: targeted audit cannot bind projected directive at offset 574 to selected provider in d:/devel/fn/engine/source/runtime/core/public/misc/textfilter.h\nwhyinclude: recursive oracle report: D:/devel/temp/wi-5550/run/jobs/364/minimality.json\nwhyinclude: minimality audit incomplete: time-limit; no absent dependency certified"), LogEntryType_Info});
 		TooltipReport audit; v.BuildErrorTooltip(audit);
+		v.PaintTooltipReport(context, audit);
 		u32 auditLinks = 0; bool headerPath = false, primaryPath = false, reportPath = false;
 		for (auto& row : audit.rows) if (row.kind == TooltipReport::SourceLink && row.source.path.find(TC("devel/")) != TString::npos)
 		{
@@ -239,6 +241,8 @@ int wmain(int argc, wchar_t** argv)
 			reportPath |= row.source.path == TC("D:/devel/temp/wi-5550/run/jobs/364/minimality.json");
 		}
 		Check(auditLinks == 4 && headerPath && primaryPath && reportPath, "exact whyinclude audit produces four clickable occurrences with clean targets");
+		Check(audit.copyText.find(TC("file=d:/devel/fn/engine/source/runtime/core/public/misc/textfilter.h compile-primary=d:/devel/fn/engine/intermediate/build/win64/x64/blankprogramiwyu/development/core/h/58/textfilter.h.cpp")) != TString::npos, "copy rejoins clickable path fragments onto their original diagnostic line");
+		Check(audit.copyText.find(TC("file=\r\n")) == TString::npos, "copy does not insert UI row breaks before inline paths");
 		firstFailure.logLines = std::move(previousLogs);
 	}
 	u32 originalCode = firstFailure.exitCode;

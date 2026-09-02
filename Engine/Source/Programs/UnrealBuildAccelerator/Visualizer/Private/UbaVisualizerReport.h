@@ -21,7 +21,12 @@ namespace uba
 	struct TooltipReport
 	{
 		enum Kind { Title, Section, Pair, Spacer, Stat, Text, Note, SourceLink };
-		struct Row { Kind kind; TString label, value, time, bytes; COLORREF marker = ~0u; u32 indent = 0; SourceLocation source; bool mutedLabel = false; };
+		struct Row
+		{
+			Kind kind; TString label, value, time, bytes; COLORREF marker = ~0u; u32 indent = 0; SourceLocation source; bool mutedLabel = false;
+			bool copyContinuation = false; // This UI row continues the preceding logical clipboard line.
+			bool copyBlankLineBefore = false; // Clipboard-only paragraph break; does not alter card geometry.
+		};
 		struct RowLayout
 		{
 			Vector<TString> label, value;

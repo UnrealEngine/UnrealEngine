@@ -46,7 +46,12 @@ namespace uba
 		}
 		if (m_traceView.failedProcesses.size() != count)
 			report.Add(TooltipReport::Note, text.Clear().Appendf(TC("%u recorded failed attempts. Retries or missing records can differ from the build error count."), u32(m_traceView.failedProcesses.size())));
-		auto addDiagnostic = [&](StringView line)
+		auto addRow = [&](TooltipReport::Kind kind, StringView value, bool continuation)
+		{
+			report.Add(kind, value);
+			report.rows.back().copyContinuation = continuation;
+		};
+		auto addDiagnostic = [&](StringView line, bool continuation = false)
 		{
 			// UbaObjTool and other tools append an absolute filename in parentheses.
 			// Give it its own quieter row, leaving the error itself easy to scan. This
@@ -59,8 +64,8 @@ namespace uba
 					bool drivePath = ((drive >= 'a' && drive <= 'z') || (drive >= 'A' && drive <= 'Z')) && line.data[i + 2] == ':' && (line.data[i + 3] == '\\' || line.data[i + 3] == '/');
 					if (!drivePath && line.data[i + 1] != '/') continue;
 					StringView path(line.data + i + 1, line.count - i - 2);
-					report.Add(TooltipReport::Text, StringView(line.data, i));
-					report.Add(IsSourceFilePath(path) ? TooltipReport::SourceLink : TooltipReport::Note, StringView(line.data + i, line.count - i));
+					addRow(TooltipReport::Text, StringView(line.data, i), continuation);
+					addRow(IsSourceFilePath(path) ? TooltipReport::SourceLink : TooltipReport::Note, StringView(line.data + i, line.count - i), true);
 					if (report.rows.back().kind == TooltipReport::SourceLink) report.rows.back().source.path.assign(path.data, path.count);
 					return;
 				}
@@ -70,21 +75,23 @@ namespace uba
 			if (!IsSourceFilePath(path))
 			{
 				u32 position = 0, begin = 0, length = 0;
+				bool continues = continuation;
 				while (FindDiagnosticPath(line, position, begin, length))
 				{
-					if (begin > position) report.Add(TooltipReport::Text, StringView(line.data + position, begin - position));
+					if (begin > position) { addRow(TooltipReport::Text, StringView(line.data + position, begin - position), continues); continues = true; }
 					StringView target(line.data + begin, length);
-					report.Add(TooltipReport::SourceLink, target);
+					addRow(TooltipReport::SourceLink, target, continues);
 					report.rows.back().source.path.assign(target.data, target.count);
+					continues = true;
 					position = begin + length;
 				}
 				if (position)
 				{
-					if (position < line.count) report.Add(TooltipReport::Text, StringView(line.data + position, line.count - position));
+					if (position < line.count) addRow(TooltipReport::Text, StringView(line.data + position, line.count - position), true);
 					return;
 				}
 			}
-			report.Add(IsSourceFilePath(path) ? TooltipReport::SourceLink : TooltipReport::Text, line);
+			addRow(IsSourceFilePath(path) ? TooltipReport::SourceLink : TooltipReport::Text, line, continuation);
 			if (report.rows.back().kind == TooltipReport::SourceLink) report.rows.back().source.path.assign(path.data, path.count);
 		};
 		for (auto& location : m_traceView.failedProcesses)
@@ -93,6 +100,7 @@ namespace uba
 			auto& group = report.errorGroups.emplace_back();
 			group.firstRow = u32(report.rows.size());
 			report.Add(TooltipReport::Section, process.description);
+			report.rows.back().copyBlankLineBefore = report.errorGroups.size() > 1;
 			// Traces store the exit status as u32; display negative 32-bit codes as
 			// signed values (in particular, 0xffffffff is -1), without changing the trace.
 			report.Add(TooltipReport::Note, text.Clear().Appendf(TC("%s \u00B7 process %u \u00B7 exit %d"), m_traceView.GetSession(location).name.c_str(), process.id, int(process.exitCode)));
@@ -115,7 +123,7 @@ namespace uba
 						// (and copied) line; only the parsed filename goes to the opener.
 						report.Add(TooltipReport::SourceLink, includedFrom ? StringView(line.data, message) : StringView(text));
 						report.rows.back().source = std::move(source);
-						if (message < line.count) addDiagnostic(StringView(line.data + message, line.count - message));
+						if (message < line.count) addDiagnostic(StringView(line.data + message, line.count - message), true);
 					}
 					else if (line.count) addDiagnostic(line);
 					else report.Add(TooltipReport::Spacer, {});

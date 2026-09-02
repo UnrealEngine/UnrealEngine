@@ -182,7 +182,11 @@ namespace uba
 		for (size_t i = 0; i < report.rows.size(); ++i)
 		{
 			auto& row = report.rows[i]; auto& layout = report.layoutRows[i];
-			if (i) report.copyText += TC("\r\n");
+			if (i && !row.copyContinuation)
+			{
+				report.copyText += TC("\r\n");
+				if (row.copyBlankLineBefore) report.copyText += TC("\r\n");
+			}
 			for (u32 indent = 0; indent < row.indent; ++indent) report.copyText += TC("  ");
 			layout.copyOffset = u32(report.copyText.size());
 			report.copyText += row.label;
