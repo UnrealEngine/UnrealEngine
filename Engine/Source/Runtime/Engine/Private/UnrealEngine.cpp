@@ -5064,11 +5064,8 @@ ULocalPlayer* UEngine::GetLocalPlayerFromControllerId( UWorld * InWorld, const i
 
 namespace UE::Private
 {
-	static ULocalPlayer* GetLocalPlayerFromInputDevice(const TArray<ULocalPlayer*>& GamePlayers, const FInputDeviceId InputDevice)
+	static ULocalPlayer* GetLocalPlayerFromPlatformUser(const TArray<ULocalPlayer*>& GamePlayers, const FPlatformUserId PlatUser)
 	{
-		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-		const FPlatformUserId PlatUser = DeviceMapper.GetUserForInputDevice(InputDevice);
-
 		for (ULocalPlayer* const Player : GamePlayers)
 		{
 			if (Player && Player->GetPlatformUserId() == PlatUser)
@@ -5076,10 +5073,26 @@ namespace UE::Private
 				return Player;
 			}
 		}
-	
+
 		return nullptr;
 	}
+
+	static ULocalPlayer* GetLocalPlayerFromInputDevice(const TArray<ULocalPlayer*>& GamePlayers, const FInputDeviceId InputDevice)
+	{
+		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+		return GetLocalPlayerFromPlatformUser(GamePlayers, DeviceMapper.GetUserForInputDevice(InputDevice));
+	}
 }	// namespace UE::Private
+
+ULocalPlayer* UEngine::GetLocalPlayerFromPlatformUser(const UGameViewportClient* InViewport, const FPlatformUserId PlatformUser) const
+{
+	if (GetWorldContextFromGameViewport(InViewport) != nullptr)
+	{
+		const TArray<class ULocalPlayer*>& GamePlayers = GetGamePlayers(InViewport);
+		return UE::Private::GetLocalPlayerFromPlatformUser(GamePlayers, PlatformUser);
+	}
+	return nullptr;
+}
 
 ULocalPlayer* UEngine::GetLocalPlayerFromInputDevice(const UGameViewportClient* InViewport, const FInputDeviceId InputDevice) const
 {

@@ -196,6 +196,25 @@ public:
 	}
 
 	/**
+	 * Constructor for events whose producer knows which platform user they were produced for (e.g.
+	 * gamepad input dispatched with the user it was polled for). GetPlatformUserId returns
+	 * InPlatformUserId directly instead of consulting the input device's live mapping, so routing
+	 * stays with that user even if the device is remapped (e.g. disconnects) before the event
+	 * finishes dispatching.
+	 */
+	FInputEvent(const FModifierKeysState& InModifierKeys, const FInputDeviceId InDeviceId, const FPlatformUserId InPlatformUserId, const bool bInIsRepeat)
+		: ModifierKeys(InModifierKeys)
+		, bIsRepeat(bInIsRepeat)
+		, InputDeviceId(InDeviceId)
+		, PlatformUserId(InPlatformUserId)
+		, EventPath(nullptr)
+		, EventTimestamp(FPlatformTime::Cycles64())	/* Initialize the timestamp of event input event to the current CPU cycle */
+	{
+		// Set the User Index to the PlatformUser ID by default for backwards compatibility
+		UserIndex = GetPlatformUserId().GetInternalId();
+	}
+
+	/**
 	 * Virtual destructor.
 	 */
 	SLATECORE_API virtual ~FInputEvent();
@@ -343,10 +362,17 @@ public:
 	}
 
 	/**
-	 * Returns the associated platform user that caused this event
+	 * Returns the associated platform user that caused this event: the user the producer constructed
+	 * the event with, when provided, otherwise the input device's current owner. The constructed
+	 * user is authoritative for routing - the device's live mapping may already reflect a later
+	 * state than this event (e.g. a disconnect remap processed while the event was in flight).
 	 */
 	FPlatformUserId GetPlatformUserId() const
 	{
+		if (PlatformUserId.IsValid())
+		{
+			return PlatformUserId;
+		}
 		return IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InputDeviceId);
 	}
 
@@ -404,6 +430,10 @@ protected:
 	// The ID of the input device that caused this event.
 	FInputDeviceId InputDeviceId;
 
+	// The platform user this event was produced for; PLATFORMUSERID_NONE when the producer did not
+	// provide one (GetPlatformUserId then falls back to the input device's live mapping).
+	FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
+
 	// Events are sent along paths. See (GetEventPath).
 	const FWidgetPath* EventPath;
 
@@ -455,6 +485,17 @@ public:
 	SLATECORE_API FKeyEvent(const FKey InKey,
 		const FModifierKeysState& InModifierKeys,
 		const FInputDeviceId InDeviceId,
+		const bool bInIsRepeat,
+		const uint32 InCharacterCode,
+		const uint32 InKeyCode,
+		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
+	);
+
+	/** Constructor for producers that know which platform user the key event was produced for - see FInputEvent::GetPlatformUserId. */
+	SLATECORE_API FKeyEvent(const FKey InKey,
+		const FModifierKeysState& InModifierKeys,
+		const FInputDeviceId InDeviceId,
+		const FPlatformUserId InPlatformUserId,
 		const bool bInIsRepeat,
 		const uint32 InCharacterCode,
 		const uint32 InKeyCode,
@@ -567,6 +608,21 @@ public:
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
 	)
 		: FKeyEvent(InKey, InModifierKeys, InDeviceId, bInIsRepeat, InCharacterCode, InKeyCode, InOptionalSlateUserIndex)
+		, AnalogValue(InAnalogValue)
+	{ }
+
+	/** Constructor for producers that know which platform user the analog event was produced for - see FInputEvent::GetPlatformUserId. */
+	FAnalogInputEvent(const FKey InKey,
+		const FModifierKeysState& InModifierKeys,
+		const FInputDeviceId InDeviceId,
+		const FPlatformUserId InPlatformUserId,
+		const bool bInIsRepeat,
+		const uint32 InCharacterCode,
+		const uint32 InKeyCode,
+		const float InAnalogValue,
+		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
+	)
+		: FKeyEvent(InKey, InModifierKeys, InDeviceId, InPlatformUserId, bInIsRepeat, InCharacterCode, InKeyCode, InOptionalSlateUserIndex)
 		, AnalogValue(InAnalogValue)
 	{ }
 

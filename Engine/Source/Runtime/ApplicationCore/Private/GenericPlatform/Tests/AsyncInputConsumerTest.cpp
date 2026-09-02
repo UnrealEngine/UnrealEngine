@@ -4,6 +4,7 @@
 #include "GenericPlatform/GenericPlatformInputEvent.h"
 
 #include "Containers/Array.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
@@ -30,9 +31,10 @@ namespace UE::AsyncInputConsumerTest::Private
 
 		struct FRecordedAnalog
 		{
-			FName          KeyName;
-			FInputDeviceId InputDevice;
-			float          AnalogValue = 0.0f;
+			FName           KeyName;
+			FInputDeviceId  InputDevice;
+			float           AnalogValue = 0.0f;
+			FPlatformUserId ResolvedUser;
 		};
 
 		// Ordered log of every analog sample dispatched this drain.
@@ -54,7 +56,11 @@ namespace UE::AsyncInputConsumerTest::Private
 
 		virtual void OnControllerAnalog(uint64 /*EventTimestamp*/, const FInputEventControllerAnalog& Event) override
 		{
-			Analogs.Add({ Event.KeyName, Event.InputDevice, Event.AnalogValue });
+			// Resolves through FAsyncInputConsumer's own DeviceUserAtDrain/ResolveEventPlatformUser,
+			// so tests below can assert on that machinery's ordering directly. Note this is NOT what
+			// FGameThreadInputEventConsumer does in production anymore - it dispatches Payload.PlatformUser
+			// as-is (see GameThreadInputEventConsumerTest.cpp for coverage of that path).
+			Analogs.Add({ Event.KeyName, Event.InputDevice, Event.AnalogValue, ResolveEventPlatformUser(Event.InputDevice, Event.PlatformUser) });
 			Order.Add(TCHAR('A'));
 		}
 
@@ -67,19 +73,30 @@ namespace UE::AsyncInputConsumerTest::Private
 
 	// Build + enqueue a controller-analog sample. Mirrors how FMultiThreadedInputMessageHandler
 	// constructs the payload (Emplace into the variant), but with a fixed timestamp.
-	void EnqueueAnalog(FAsyncInputConsumer& Consumer, FName KeyName, FInputDeviceId Device, float Value)
+	void EnqueueAnalog(FAsyncInputConsumer& Consumer, FName KeyName, FInputDeviceId Device, float Value, uint64 Timestamp = 1)
 	{
 		FGenericPlatformInputEvent Event;
-		Event.EventTimestamp = 1;
+		Event.EventTimestamp = Timestamp;
 		Event.Payload.Emplace<FInputEventControllerAnalog>(FInputEventControllerAnalog{ KeyName, FPlatformUserId(), Device, Value });
 		Consumer.EnqueueEvent(MoveTemp(Event));
 	}
 
-	void EnqueueKeyDown(FAsyncInputConsumer& Consumer, int32 KeyCode)
+	void EnqueueKeyDown(FAsyncInputConsumer& Consumer, int32 KeyCode, uint64 Timestamp = 1)
 	{
 		FGenericPlatformInputEvent Event;
-		Event.EventTimestamp = 1;
+		Event.EventTimestamp = Timestamp;
 		Event.Payload.Emplace<FInputEventKeyDown>(FInputEventKeyDown{ KeyCode, /*CharacterCode*/ 0u, /*bRepeat*/ false });
+		Consumer.EnqueueEvent(MoveTemp(Event));
+	}
+
+	// Like EnqueueAnalog, but carrying a send-time user and stamped with the real clock, so it
+	// sorts against NotifyDeviceMappingChanged records (also real-clock-stamped) the way
+	// production events do.
+	void EnqueueAnalogNow(FAsyncInputConsumer& Consumer, FName KeyName, FPlatformUserId SendTimeUser, FInputDeviceId Device, float Value)
+	{
+		FGenericPlatformInputEvent Event;
+		Event.EventTimestamp = FPlatformTime::Cycles64();
+		Event.Payload.Emplace<FInputEventControllerAnalog>(FInputEventControllerAnalog{ KeyName, SendTimeUser, Device, Value });
 		Consumer.EnqueueEvent(MoveTemp(Event));
 	}
 
@@ -288,6 +305,88 @@ bool FAsyncInputConsumerDrainSemanticsTest::RunTest(const FString& /*Parameters*
 	if (Consumer.Analogs.Num() == 1)
 	{
 		TestEqual(TEXT("Second drain value is the new one"), Consumer.Analogs[0].AnalogValue, 0.70f);
+	}
+	return true;
+}
+
+// A device mapping change must take effect at its position in the event stream, not at notify time.
+// This is the disconnect contract: device implementations (FSonyControllers, XInputInterface,
+// FGameInputWindowsInputDevice) send the device's final "everything released / analog zero" events
+// FIRST and then remap the device to the unpaired user, expecting those events to still resolve to
+// the old user. Regression guard for the stuck-input-on-disconnect bug: when the disconnect was
+// observed on the consumer's own drain thread (the game thread's top-up poll), an inline fast path
+// applied the remap ahead of the just-queued zero events, they resolved to the unpaired user, and
+// Slate dropped them — leaving the trigger held forever.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncInputConsumerMappingChangeOrderTest,
+	"System.Runtime.ApplicationCore.AsyncInputConsumer.MappingChangeAppliesAtStreamPosition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FAsyncInputConsumerMappingChangeOrderTest::RunTest(const FString& /*Parameters*/)
+{
+	FRecordingConsumer Consumer(/*bInCoalesceAnalog*/ true);
+	const FInputDeviceId Device = MakeDevice(1);
+	const FPlatformUserId UserA = FPlatformUserId::CreateFromInternalId(0);
+	const FName Axis(TEXT("Gamepad_LeftTriggerAxis"));
+
+	// Claim the drain thread up front, as the game-thread consumer has always done by the time a
+	// disconnect arrives. The removed inline fast path keyed off exactly this claim.
+	Consumer.ProcessQueuedEvents();
+
+	// Connect: map the device to UserA and drain so the view holds it.
+	Consumer.NotifyDeviceMappingChanged(Device, UserA, PLATFORMUSERID_NONE, EInputDeviceConnectionState::Connected);
+	Consumer.ProcessQueuedEvents();
+
+	// Disconnect exactly as a device implementation reports it from the drain thread: the final
+	// zero event first, the remap to the unpaired user second.
+	EnqueueAnalogNow(Consumer, Axis, UserA, Device, 0.0f);
+	Consumer.NotifyDeviceMappingChanged(Device, PLATFORMUSERID_NONE, UserA, EInputDeviceConnectionState::Disconnected);
+	Consumer.ProcessQueuedEvents();
+
+	TestEqual(TEXT("The pre-remap zero event dispatches"), Consumer.Analogs.Num(), 1);
+	if (Consumer.Analogs.Num() == 1)
+	{
+		TestTrue(TEXT("The zero event resolves to the user the device had when it was produced"), Consumer.Analogs[0].ResolvedUser == UserA);
+	}
+
+	// A sample queued after the remap resolves against the new (unpaired) mapping.
+	Consumer.Reset();
+	EnqueueAnalogNow(Consumer, Axis, UserA, Device, 0.5f);
+	Consumer.ProcessQueuedEvents();
+
+	TestEqual(TEXT("The post-remap event dispatches"), Consumer.Analogs.Num(), 1);
+	if (Consumer.Analogs.Num() == 1)
+	{
+		TestTrue(TEXT("Post-remap events resolve to the new mapping"), Consumer.Analogs[0].ResolvedUser == PLATFORMUSERID_NONE);
+	}
+	return true;
+}
+
+// Dispatch follows each event's capture timestamp, not the order producers won the enqueue race:
+// the MPSC queue only guarantees per-producer FIFO, and a producer can be preempted between
+// stamping an event and enqueueing it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncInputConsumerTimestampOrderTest,
+	"System.Runtime.ApplicationCore.AsyncInputConsumer.DrainDispatchesInTimestampOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FAsyncInputConsumerTimestampOrderTest::RunTest(const FString& /*Parameters*/)
+{
+	FRecordingConsumer Consumer(/*bInCoalesceAnalog*/ false);
+	const FInputDeviceId Device = MakeDevice(1);
+	const FName Axis(TEXT("Gamepad_RightX"));
+
+	// Enqueued out of capture order, as two racing producers would.
+	EnqueueKeyDown(Consumer, 30, /*Timestamp*/ 30);
+	EnqueueAnalog(Consumer, Axis, Device, 0.10f, /*Timestamp*/ 10);
+	EnqueueKeyDown(Consumer, 20, /*Timestamp*/ 20);
+
+	Consumer.ProcessQueuedEvents();
+
+	TestEqual(TEXT("All three events dispatch"), Consumer.Order.Num(), 3);
+	if (Consumer.Order.Num() == 3 && Consumer.KeyDowns.Num() == 2)
+	{
+		TestEqual(TEXT("Timestamp 10 dispatches first (analog)"), Consumer.Order[0], TCHAR('A'));
+		TestEqual(TEXT("Timestamp 20 dispatches second"), Consumer.KeyDowns[0], 20);
+		TestEqual(TEXT("Timestamp 30 dispatches last"), Consumer.KeyDowns[1], 30);
 	}
 	return true;
 }

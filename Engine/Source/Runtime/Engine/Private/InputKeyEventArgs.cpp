@@ -27,6 +27,25 @@ FInputKeyEventArgs::FInputKeyEventArgs(
 	ControllerId = FPlatformMisc::GetUserIndexForPlatformUser(UserID);
 }
 
+FInputKeyEventArgs::FInputKeyEventArgs(
+		FViewport* InViewport,
+		const FInputDeviceId InInputDevice,
+		const FPlatformUserId InPlatformUser,
+		const FKey& InKey,
+		const EInputEvent InEvent,
+		const float InAmountDepressed,
+		const bool bInIsTouchEvent,
+		const uint64 InEventTimestamp)
+	: FInputKeyEventArgs(InViewport, InInputDevice, InKey, InEvent, InAmountDepressed, bInIsTouchEvent, InEventTimestamp)
+{
+	PlatformUser = InPlatformUser;
+
+	if (PlatformUser.IsValid())
+	{
+		ControllerId = FPlatformMisc::GetUserIndexForPlatformUser(PlatformUser);
+	}
+}
+
 FInputKeyEventArgs FInputKeyEventArgs::CreateSimulated(
 	const FKey& InKey,
 	const EInputEvent InEvent,
@@ -61,5 +80,9 @@ FInputKeyEventArgs FInputKeyEventArgs::CreateSimulated(
 
 FPlatformUserId FInputKeyEventArgs::GetPlatformUser() const
 {
+	if (PlatformUser.IsValid())
+	{
+		return PlatformUser;
+	}
 	return IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InputDevice);
 }

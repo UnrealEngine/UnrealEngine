@@ -1339,7 +1339,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 			if (!ClientPtr->InputKey(FInputKeyEventArgs(
-				this, InKeyEvent.GetInputDeviceId(), Key, InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed, 1.0f, false, InKeyEvent.GetEventTimestamp())))
+				this, InKeyEvent.GetInputDeviceId(), InKeyEvent.GetPlatformUserId(), Key, InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed, 1.0f, false, InKeyEvent.GetEventTimestamp())))
 			{
 				CurrentReplyState = FReply::Unhandled();
 			}
@@ -1371,7 +1371,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 			if (!ClientPtr->InputKey(FInputKeyEventArgs(
-				this, InKeyEvent.GetInputDeviceId(), Key, IE_Released, 1.0f, false, InKeyEvent.GetEventTimestamp())))
+				this, InKeyEvent.GetInputDeviceId(), InKeyEvent.GetPlatformUserId(), Key, IE_Released, 1.0f, false, InKeyEvent.GetEventTimestamp())))
 			{
 				CurrentReplyState = FReply::Unhandled();
 			}
@@ -1404,6 +1404,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FInputKeyEventArgs Args(
 				this,
 				InAnalogInputEvent.GetInputDeviceId(),
+				InAnalogInputEvent.GetPlatformUserId(),
 				Key,
 				Key == EKeys::Gamepad_RightY ? -InAnalogInputEvent.GetAnalogValue() : InAnalogInputEvent.GetAnalogValue(),
 				FApp::GetDeltaTime(),

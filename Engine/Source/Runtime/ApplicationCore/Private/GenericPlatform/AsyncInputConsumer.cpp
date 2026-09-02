@@ -68,34 +68,19 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 
 	// Producers (the game thread's device poll and the dedicated input thread) push events here
 	// via the proxy's fan-out; this handler is a pure consumer and never polls devices itself.
-	if (!bCoalesceAnalogAxisInput)
-	{
-		// Fast path: dispatch everything accumulated since the last call, in FIFO order.
-		FGenericPlatformInputEvent Event;
-		while (EventQueue.Dequeue(Event))
-		{
-			if (Event.Payload.IsType<FInputEventDeviceMappingChange>())
-			{
-				ApplyDeviceMappingChange(Event.Payload.Get<FInputEventDeviceMappingChange>());
-				continue;
-			}
-			HandleInputEvent(Event);
-		}
-		return;
-	}
-
-	// Coalescing path: collapse oversampled controller analog-axis values to the latest sample per
-	// (axis, device). See bCoalesceAnalogAxisInput for the rationale (absolute axes are positions,
-	// and UPlayerInput sums per-frame samples). Everything else dispatches in original order.
 	//
-	// INVARIANT: every FInputEventControllerAnalog payload is an ABSOLUTE-position axis (gamepad
-	// stick / trigger), so keeping only the freshest reading is correct. Coalescing-to-latest would
-	// be WRONG for a delta/relative-encoded axis (where the per-frame sum is the intended value) —
-	// such an axis must not be routed through this payload, or must opt out of coalescing.
+	// Snapshot the backlog, then STABLE-sort it by capture timestamp before dispatching. The MPSC
+	// queue only guarantees per-producer FIFO: an event captured earlier on one thread can land in
+	// the queue after an event captured later on another (a producer can be preempted between
+	// stamping and enqueueing). Dispatch must follow capture order because the in-band markers
+	// (FInputEventDeviceMappingChange, FInputEventFlush) partition the stream: everything captured
+	// before them was produced under the state they replace and must be handled that way. Stable so
+	// same-stamp events keep their enqueue order; per-producer timestamps are monotonic, so each
+	// producer's own ordering is preserved either way.
 	//
 	// Scratch buffers are members reused across drains (single-consumer-thread, so no locking) to
 	// avoid per-frame heap allocation on the game thread. Reset() keeps their capacity.
-	TArray<FGenericPlatformInputEvent>& Events = CoalesceScratchEvents;
+	TArray<FGenericPlatformInputEvent>& Events = ScratchEvents;
 	Events.Reset();
 	{
 		FGenericPlatformInputEvent Event;
@@ -104,6 +89,34 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 			Events.Add(MoveTemp(Event));
 		}
 	}
+	Events.StableSort([](const FGenericPlatformInputEvent& A, const FGenericPlatformInputEvent& B)
+	{
+		return A.EventTimestamp < B.EventTimestamp;
+	});
+
+	if (!bCoalesceAnalogAxisInput)
+	{
+		for (const FGenericPlatformInputEvent& Event : Events)
+		{
+			if (Event.Payload.IsType<FInputEventDeviceMappingChange>())
+			{
+				ApplyDeviceMappingChange(Event.Payload.Get<FInputEventDeviceMappingChange>());
+				continue;
+			}
+			HandleInputEvent(Event);
+		}
+		Events.Reset();
+		return;
+	}
+
+	// Coalescing path: collapse oversampled controller analog-axis values to the latest sample per
+	// (axis, device). See bCoalesceAnalogAxisInput for the rationale (absolute axes are positions,
+	// and UPlayerInput sums per-frame samples). Everything else dispatches in timestamp order.
+	//
+	// INVARIANT: every FInputEventControllerAnalog payload is an ABSOLUTE-position axis (gamepad
+	// stick / trigger), so keeping only the freshest reading is correct. Coalescing-to-latest would
+	// be WRONG for a delta/relative-encoded axis (where the per-frame sum is the intended value) —
+	// such an axis must not be routed through this payload, or must opt out of coalescing.
 
 	// Record the index of the LAST analog sample for each (axis key, device). PlatformUser is
 	// intentionally not part of the key — FInputDeviceId already uniquely identifies the source
@@ -120,7 +133,7 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 	}
 
 	// Dispatch in order, skipping any analog sample that a later sample for the same axis supersedes.
-	// Mapping-change records apply at their original queue position (so events after them resolve
+	// Mapping-change records apply at their (sorted) stream position (so events after them resolve
 	// against the updated device-to-user view) and are never dispatched.
 	for (int32 Index = 0; Index < Events.Num(); ++Index)
 	{
@@ -157,22 +170,20 @@ void FAsyncInputConsumer::NotifyDeviceMappingChanged(FInputDeviceId InputDevice,
 
 	// Stamp the change with this consumer's monotonic sequence. The mapper broadcasts under its
 	// DeviceMappingLock, so notifications arrive here totally ordered in table-update order and the
-	// stamps match it. ApplyDeviceMappingChange keeps only the newest stamp per device, which is what
-	// lets the inline path below run AHEAD of older records still sitting in the queue without those
-	// records regressing the mapping when the drain finally reaches them.
+	// stamps match it. ApplyDeviceMappingChange keeps only the newest stamp per device, so a record
+	// that reaches the drain late can never regress the mapping.
 	Change.ConsumerSequence = ++MappingChangeSequence;
 
-	// On this consumer's own drain thread, apply the change inline: the caller is (or is downstream
-	// of) the code that drains this queue, so any events still queued were sent before it acted and
-	// should retarget to the mapping it just established. From any other thread, enqueue an in-band
-	// record instead, preserving the producing thread's event/change ordering.
-	const uint32 ThisThread = FPlatformTLS::GetCurrentThreadId();
-	if (ConsumerThreadId.load(std::memory_order_acquire) == ThisThread)
-	{
-		ApplyDeviceMappingChange(Change);
-		return;
-	}
-
+	// ALWAYS delivered in-band, never applied directly: a mapping change takes effect at its
+	// position in the event stream. Device implementations report a disconnect by sending the
+	// device's final "all released / analog zero" events FIRST and only then remapping the device
+	// to the unpaired user (FSonyControllers::ProcessControllerEventsForPad,
+	// XInputInterface::SendControllerEvents, FGameInputWindowsInputDevice::HandleDeviceDisconnected
+	// all promise this ordering). Applying the change ahead of those queued events - which an
+	// on-drain-thread fast path here used to do whenever the game thread's top-up poll was the one
+	// that observed the disconnect - retargets them to the unpaired user at drain time; Slate then
+	// finds no user for them and drops them, wedging the old user's input at its last held value.
+	// The producer has already latched its previous state by then and never resends the release.
 	FGenericPlatformInputEvent Event;
 	Event.EventTimestamp = FPlatformTime::Cycles64();
 	Event.Payload.Emplace<FInputEventDeviceMappingChange>(Change);

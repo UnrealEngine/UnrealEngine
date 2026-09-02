@@ -90,6 +90,26 @@ FKeyEvent::FKeyEvent(const FKey InKey,
 	}
 }
 
+FKeyEvent::FKeyEvent(const FKey InKey,
+	const FModifierKeysState& InModifierKeys,
+	const FInputDeviceId InDeviceId,
+	const FPlatformUserId InPlatformUserId,
+	const bool bInIsRepeat,
+	const uint32 InCharacterCode,
+	const uint32 InKeyCode,
+	const TOptional<int32> InOptionalSlateUserIndex
+)
+	: FInputEvent(InModifierKeys, InDeviceId, InPlatformUserId, bInIsRepeat)
+	, Key(InKey)
+	, CharacterCode(InCharacterCode)
+	, KeyCode(InKeyCode)
+{
+	if (InOptionalSlateUserIndex.IsSet())
+	{
+		UserIndex = InOptionalSlateUserIndex.GetValue();
+	}
+}
+
 FKeyEvent::~FKeyEvent() = default;
 
 FText FKeyEvent::ToText() const

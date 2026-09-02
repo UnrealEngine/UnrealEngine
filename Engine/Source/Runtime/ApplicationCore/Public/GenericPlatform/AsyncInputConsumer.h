@@ -23,9 +23,14 @@ public:
 	APPLICATIONCORE_API virtual ~FAsyncInputConsumer();
 
 	/**
-	 * Drain every queued event for this consumer, dispatching each via HandleInputEvent in
-	 * FIFO order. Does not poll input devices — fresh input arrives via the pump's fan-out.
+	 * Drain every event queued before this call, dispatching each via HandleInputEvent in capture-
+	 * timestamp order. Does not poll input devices — fresh input arrives via the pump's fan-out.
 	 * Must be called from the single consumer thread this consumer is bound to.
+	 *
+	 * The backlog is snapshotted at entry (events enqueued during the drain wait for the next call)
+	 * and stable-sorted by EventTimestamp: the MPSC queue only guarantees per-producer FIFO, and the
+	 * order-sensitive markers (device mapping changes, flushes) must partition the stream at the
+	 * moment they were issued, not at the moment their producer won the enqueue race.
 	 *
 	 * If bCoalesceAnalogAxisInput is set, controller analog-axis samples (gamepad sticks /
 	 * triggers) are collapsed to the latest value per (axis, device) for this drain — see that
@@ -46,6 +51,10 @@ public:
 	 * Tell this consumer a device's platform-user mapping changed (connection, disconnection, or
 	 * pairing move). Called for every registered consumer by the pump, on whatever thread mutated
 	 * the mapping. Thread-safe.
+	 *
+	 * The change is delivered in-band and takes effect at its position in the event stream: events
+	 * the producer sent before mutating the mapping (e.g. a disconnecting device's final release /
+	 * analog-zero events) still resolve against the mapping they were produced under.
 	 */
 	APPLICATIONCORE_API void NotifyDeviceMappingChanged(FInputDeviceId InputDevice, FPlatformUserId NewPlatformUser, FPlatformUserId OldPlatformUser, EInputDeviceConnectionState ConnectionState);
 
@@ -127,8 +136,8 @@ private:
 	void ClaimConsumerThread();
 
 	// Record a mapping change in the drain-position device-to-user view. Keeps only the change with
-	// the highest ConsumerSequence per device: a record queued in-band from a producer thread may be
-	// dequeued AFTER a newer drain-thread change was applied inline, and must not regress it.
+	// the highest ConsumerSequence per device: recency is judged by stamp, not by stream position,
+	// so a record that reaches the drain late can never regress a newer one.
 	void ApplyDeviceMappingChange(const FInputEventDeviceMappingChange& Change);
 
 	TQueue<FGenericPlatformInputEvent, EQueueMode::Mpsc> EventQueue;
@@ -157,10 +166,10 @@ private:
 	// handle: concurrent Dequeue from two threads is undefined behavior). 0 = "not yet claimed".
 	std::atomic<uint32> ConsumerThreadId { 0 };
 
-	// Scratch buffers reused by the ProcessQueuedEvents coalescing path so it allocates nothing in
-	// steady state. Only ever touched on the single consumer thread (enforced by ConsumerThreadId),
-	// so they need no synchronization; Reset() each drain to keep capacity. Unused (and empty) when
-	// bCoalesceAnalogAxisInput is false.
-	TArray<FGenericPlatformInputEvent>           CoalesceScratchEvents;
+	// Scratch buffers reused by ProcessQueuedEvents so it allocates nothing in steady state. Only
+	// ever touched on the single consumer thread (enforced by ConsumerThreadId), so they need no
+	// synchronization; Reset() each drain to keep capacity. CoalesceLastAnalogIndex is unused (and
+	// empty) when bCoalesceAnalogAxisInput is false.
+	TArray<FGenericPlatformInputEvent>         ScratchEvents;
 	TMap<TTuple<FName, FInputDeviceId>, int32> CoalesceLastAnalogIndex;
 };

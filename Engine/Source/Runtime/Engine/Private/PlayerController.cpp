@@ -2422,7 +2422,7 @@ bool APlayerController::InputKey(const FInputKeyEventArgs& Params)
 
 	// Only process the given input if it came from an input device that is owned by our owning local player
 	if (GetDefault<UInputSettings>()->bFilterInputByPlatformUser &&
-		IPlatformInputDeviceMapper::Get().GetUserForInputDevice(Params.InputDevice) != GetPlatformUserId())
+		Params.GetPlatformUser() != GetPlatformUserId())
 	{
 		return false;
 	}

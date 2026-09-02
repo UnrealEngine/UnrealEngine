@@ -47,6 +47,31 @@ public:
 		const uint64 InEventTimestamp);
 
 	/**
+	 * Construct a FInputKeyEventArgs carrying the platform user the originating input event was
+	 * produced for (FInputEvent::GetPlatformUserId). GetPlatformUser and the legacy ControllerId
+	 * then use that user instead of the input device's live mapping, which may already reflect a
+	 * later state than the event (e.g. a disconnect remap processed while the event was in flight).
+	 *
+	 * @param InViewport		The viewport which the key event is from.
+	 * @param InInputDevice		The input device that triggered this event
+	 * @param InPlatformUser	The platform user the originating input event was produced for
+	 * @param InKey				The name of the key/axis.
+	 * @param InEvent			The key event that these args represent.
+	 * @param InAmountDepressed	For axis events, the amount that the key is depressed
+	 * @param bInIsTouchEvent	True if this event represents a touch input
+	 * @param InEventTimestamp	The timestamp of when this input event was originally polled in the form of CPU cycles.
+	 */
+	ENGINE_API FInputKeyEventArgs(
+		FViewport* InViewport,
+		const FInputDeviceId InInputDevice,
+		const FPlatformUserId InPlatformUser,
+		const FKey& InKey,
+		const EInputEvent InEvent,
+		const float InAmountDepressed,
+		const bool bInIsTouchEvent,
+		const uint64 InEventTimestamp);
+
+	/**
 	 * Construct a FInputKeyEventArgs based on data acquired from the Slate input events.
 	 * These event args are used to translate from Slate input event arguments into a
 	 * standardized form for the ViewportClient and then the rest of the gameplay framework.
@@ -106,6 +131,30 @@ public:
 		NumSamples = InNumSamples;
 	}
 
+	/** Axis-event variant carrying the platform user the originating input event was produced for - see the key-event overload above. */
+	FInputKeyEventArgs(
+		FViewport* InViewport,
+		const FInputDeviceId InInputDevice,
+		const FPlatformUserId InPlatformUser,
+		const FKey& InKey,
+		const float InDelta,
+		const float InDeltaTime,
+		const int32 InNumSamples,
+		const uint64 InEventTimestamp)
+		: FInputKeyEventArgs(
+			InViewport,
+			InInputDevice,
+			InPlatformUser,
+			InKey,
+			IE_Axis,
+			/*AmountDepressed*/InDelta,
+			/*bIsTouchEvent*/ false,
+			InEventTimestamp)
+	{
+		DeltaTime = InDeltaTime;
+		NumSamples = InNumSamples;
+	}
+
 	/**
 	 * Construct a FInputKeyEventArgs for a 2D gesture input event.
 	 *
@@ -153,7 +202,8 @@ public:
 	bool IsSimulatedInput() const { return bIsSimulatedInput; }
 
 	/**
-	 * @return The platform user which this input event originated from based on its input device.
+	 * @return The platform user which this input event originated from: the user the args were
+	 * constructed with, when provided, otherwise the input device's current owner.
 	 */
 	ENGINE_API FPlatformUserId GetPlatformUser() const;
 
@@ -174,6 +224,13 @@ public:
 	 * The input device which this event originated from.
 	 */
 	FInputDeviceId InputDevice = INPUTDEVICEID_NONE;
+
+	/**
+	 * The platform user this event was produced for, carried from the originating input event.
+	 * PLATFORMUSERID_NONE when the producer did not provide one - GetPlatformUser then falls back
+	 * to the input device's live mapping.
+	 */
+	FPlatformUserId PlatformUser = PLATFORMUSERID_NONE;
 
 	/**
 	 * The Key that this input event is for

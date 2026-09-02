@@ -3,7 +3,12 @@
 #include "GenericPlatform/GameThreadInputEventConsumer.h"
 
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
+#include "Logging/LogMacros.h"
 #include "Misc/TVariant.h"
+
+// Per-event dispatch trace for the game-thread drain. Enable with "Log LogGameThreadInput VeryVerbose"
+// to see every event handed to Slate, the user it resolved to, and whether Slate handled it.
+DEFINE_LOG_CATEGORY_STATIC(LogGameThreadInput, Log, All);
 
 FGameThreadInputEventConsumer::FGameThreadInputEventConsumer(const TSharedRef<FGenericApplicationMessageHandler>& InInnerHandler, bool bInCoalesceAnalogAxis)
 	: InnerHandler(InInnerHandler)
@@ -32,141 +37,188 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 
 		if constexpr (std::is_same_v<T, FInputEventKeyChar>)
 		{
-			Handler.OnKeyChar(Payload.Character, Payload.bRepeat);
+			const bool bHandled = Handler.OnKeyChar(Payload.Character, Payload.bRepeat);
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "KeyChar Char: %d bRepeat: %d Handled: %d",
+				static_cast<int32>(Payload.Character), Payload.bRepeat ? 1 : 0, bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventKeyDown>)
 		{
-			Handler.OnKeyDown(Payload.KeyCode, Payload.CharacterCode, Payload.bRepeat);
+			const bool bHandled = Handler.OnKeyDown(Payload.KeyCode, Payload.CharacterCode, Payload.bRepeat);
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "KeyDown KeyCode: %d bRepeat: %d Handled: %d",
+				Payload.KeyCode, Payload.bRepeat ? 1 : 0, bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventKeyUp>)
 		{
-			Handler.OnKeyUp(Payload.KeyCode, Payload.CharacterCode, Payload.bRepeat);
+			const bool bHandled = Handler.OnKeyUp(Payload.KeyCode, Payload.CharacterCode, Payload.bRepeat);
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "KeyUp KeyCode: %d bRepeat: %d Handled: %d",
+				Payload.KeyCode, Payload.bRepeat ? 1 : 0, bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMouseDown>)
 		{
+			bool bHandled = false;
 			if (Payload.CursorPos.IsSet())
 			{
-				Handler.OnMouseDown(Payload.Window.Pin(), Payload.Button, Payload.CursorPos.GetValue());
+				bHandled = Handler.OnMouseDown(Payload.Window.Pin(), Payload.Button, Payload.CursorPos.GetValue());
 			}
 			else
 			{
-				Handler.OnMouseDown(Payload.Window.Pin(), Payload.Button);
+				bHandled = Handler.OnMouseDown(Payload.Window.Pin(), Payload.Button);
 			}
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "MouseDown Button: %d Handled: %d",
+				static_cast<int32>(Payload.Button), bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMouseUp>)
 		{
+			bool bHandled = false;
 			if (Payload.CursorPos.IsSet())
 			{
-				Handler.OnMouseUp(Payload.Button, Payload.CursorPos.GetValue());
+				bHandled = Handler.OnMouseUp(Payload.Button, Payload.CursorPos.GetValue());
 			}
 			else
 			{
-				Handler.OnMouseUp(Payload.Button);
+				bHandled = Handler.OnMouseUp(Payload.Button);
 			}
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "MouseUp Button: %d Handled: %d",
+				static_cast<int32>(Payload.Button), bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMouseDoubleClick>)
 		{
+			bool bHandled = false;
 			if (Payload.CursorPos.IsSet())
 			{
-				Handler.OnMouseDoubleClick(Payload.Window.Pin(), Payload.Button, Payload.CursorPos.GetValue());
+				bHandled = Handler.OnMouseDoubleClick(Payload.Window.Pin(), Payload.Button, Payload.CursorPos.GetValue());
 			}
 			else
 			{
-				Handler.OnMouseDoubleClick(Payload.Window.Pin(), Payload.Button);
+				bHandled = Handler.OnMouseDoubleClick(Payload.Window.Pin(), Payload.Button);
 			}
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "MouseDoubleClick Button: %d Handled: %d",
+				static_cast<int32>(Payload.Button), bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMouseWheel>)
 		{
+			bool bHandled = false;
 			if (Payload.CursorPos.IsSet())
 			{
-				Handler.OnMouseWheel(Payload.Delta, Payload.CursorPos.GetValue());
+				bHandled = Handler.OnMouseWheel(Payload.Delta, Payload.CursorPos.GetValue());
 			}
 			else
 			{
-				Handler.OnMouseWheel(Payload.Delta);
+				bHandled = Handler.OnMouseWheel(Payload.Delta);
 			}
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "MouseWheel Delta: %.3f Handled: %d",
+				Payload.Delta, bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMouseMove>)
 		{
-			Handler.OnMouseMove();
+			const bool bHandled = Handler.OnMouseMove();
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "MouseMove Handled: %d", bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventRawMouseMove>)
 		{
-			Handler.OnRawMouseMove(Payload.X, Payload.Y);
+			const bool bHandled = Handler.OnRawMouseMove(Payload.X, Payload.Y);
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "RawMouseMove X: %d Y: %d Handled: %d",
+				Payload.X, Payload.Y, bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventCursorSet>)
 		{
-			Handler.OnCursorSet();
+			const bool bHandled = Handler.OnCursorSet();
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "CursorSet Handled: %d", bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventControllerAnalog>)
 		{
-			Handler.OnControllerAnalog(Payload.KeyName, ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser), Payload.InputDevice, Payload.AnalogValue);
+			// Dispatch with the user the producer stamped at send time: it is the user the event was
+			// physically produced for, and Slate carries it through routing. Re-resolving against a
+			// device-to-user view here would retarget events already in flight when a device remaps
+			// (e.g. a disconnecting gamepad's final zero events would retarget to the unpaired user
+			// and be dropped).
+			const bool bHandled = Handler.OnControllerAnalog(Payload.KeyName, Payload.PlatformUser, Payload.InputDevice, Payload.AnalogValue);
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "ControllerAnalog Key: '%ls' Value: %.3f DeviceId: %d User: %d Handled: %d",
+				*Payload.KeyName.ToString(), Payload.AnalogValue, Payload.InputDevice.GetId(),
+				Payload.PlatformUser.GetInternalId(), bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventControllerButton>)
 		{
-			const FPlatformUserId PlatformUser = ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser);
+			bool bHandled = false;
 			if (Payload.bPressed)
 			{
-				Handler.OnControllerButtonPressed(Payload.KeyName, PlatformUser, Payload.InputDevice, Payload.bRepeat);
+				bHandled = Handler.OnControllerButtonPressed(Payload.KeyName, Payload.PlatformUser, Payload.InputDevice, Payload.bRepeat);
 			}
 			else
 			{
-				Handler.OnControllerButtonReleased(Payload.KeyName, PlatformUser, Payload.InputDevice, Payload.bRepeat);
+				bHandled = Handler.OnControllerButtonReleased(Payload.KeyName, Payload.PlatformUser, Payload.InputDevice, Payload.bRepeat);
 			}
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "ControllerButton Key: '%ls' %s bRepeat: %d DeviceId: %d User: %d Handled: %d",
+				*Payload.KeyName.ToString(), Payload.bPressed ? "Pressed" : "Released", Payload.bRepeat ? 1 : 0,
+				Payload.InputDevice.GetId(), Payload.PlatformUser.GetInternalId(), bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventBeginGesture>)
 		{
 			Handler.OnBeginGesture();
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "BeginGesture");
 		}
 		else if constexpr (std::is_same_v<T, FInputEventEndGesture>)
 		{
 			Handler.OnEndGesture();
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "EndGesture");
 		}
 		else if constexpr (std::is_same_v<T, FInputEventTouchGesture>)
 		{
-			Handler.OnTouchGesture(Payload.GestureType, Payload.Delta, Payload.WheelDelta, Payload.bIsDirectionInvertedFromDevice);
+			const bool bHandled = Handler.OnTouchGesture(Payload.GestureType, Payload.Delta, Payload.WheelDelta, Payload.bIsDirectionInvertedFromDevice);
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "TouchGesture Type: %d Handled: %d",
+				static_cast<int32>(Payload.GestureType), bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventNativeGesture>)
 		{
-			const FPlatformUserId PlatformUser = ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser);
+			const FPlatformUserId PlatformUser = Payload.PlatformUser;
+			bool bHandled = false;
 			switch (Payload.Phase)
 			{
 			case ENativeGesturePhase::Begin:
-				Handler.OnNativeGestureBegin(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, PlatformUser, Payload.InputDevice);
+				bHandled = Handler.OnNativeGestureBegin(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, PlatformUser, Payload.InputDevice);
 				break;
 			case ENativeGesturePhase::Update:
-				Handler.OnNativeGestureUpdate(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, PlatformUser, Payload.InputDevice);
+				bHandled = Handler.OnNativeGestureUpdate(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, PlatformUser, Payload.InputDevice);
 				break;
 			case ENativeGesturePhase::End:
-				Handler.OnNativeGestureEnd(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, PlatformUser, Payload.InputDevice);
+				bHandled = Handler.OnNativeGestureEnd(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, PlatformUser, Payload.InputDevice);
 				break;
 			}
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "NativeGesture Type: %d Phase: %d DeviceId: %d User: %d Handled: %d",
+				static_cast<int32>(Payload.GestureType), static_cast<int32>(Payload.Phase), Payload.InputDevice.GetId(),
+				PlatformUser.GetInternalId(), bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventTouch>)
 		{
-			const FPlatformUserId PlatformUser = ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser);
+			const FPlatformUserId PlatformUser = Payload.PlatformUser;
+			bool bHandled = false;
 			switch (Payload.Phase)
 			{
 			case ETouchEventPhase::Started:
-				Handler.OnTouchStarted(Payload.Window.Pin(), Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
+				bHandled = Handler.OnTouchStarted(Payload.Window.Pin(), Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			case ETouchEventPhase::Moved:
-				Handler.OnTouchMoved(Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
+				bHandled = Handler.OnTouchMoved(Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			case ETouchEventPhase::Ended:
-				Handler.OnTouchEnded(Payload.Location, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
+				bHandled = Handler.OnTouchEnded(Payload.Location, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			case ETouchEventPhase::ForceChanged:
-				Handler.OnTouchForceChanged(Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
+				bHandled = Handler.OnTouchForceChanged(Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			case ETouchEventPhase::FirstMove:
-				Handler.OnTouchFirstMove(Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
+				bHandled = Handler.OnTouchFirstMove(Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			}
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "Touch Phase: %d Index: %d DeviceId: %d User: %d Handled: %d",
+				static_cast<int32>(Payload.Phase), Payload.TouchIndex, Payload.InputDevice.GetId(),
+				PlatformUser.GetInternalId(), bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMotion>)
 		{
-			Handler.OnMotionDetected(Payload.Tilt, Payload.RotationRate, Payload.Gravity, Payload.Acceleration, ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser), Payload.InputDevice);
+			const bool bHandled = Handler.OnMotionDetected(Payload.Tilt, Payload.RotationRate, Payload.Gravity, Payload.Acceleration, Payload.PlatformUser, Payload.InputDevice);
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "Motion DeviceId: %d User: %d Handled: %d",
+				Payload.InputDevice.GetId(), Payload.PlatformUser.GetInternalId(), bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventDeviceMappingChange>)
 		{
@@ -176,6 +228,7 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 		{
 			// Synthesized for mirror consumers (e.g. a physics-thread player input). The game thread
 			// holds the authoritative state the flush originated from, so there is nothing to forward.
+			UE_LOGF(LogGameThreadInput, VeryVerbose, "Flush Reason: %ls (not forwarded)", LexToString(Payload.Reason));
 		}
 		else
 		{

@@ -801,6 +801,10 @@ void UGameViewportClient::RemapControllerInput(FInputKeyEventArgs& InOutEventArg
 
 				// Say that this input event is from the other local player's input device!
 				InOutEventArgs.InputDevice = DesiredInputDeviceId;
+
+				// Retarget the produced-for user along with the device so user-based routing agrees
+				// with this deliberate reassignment.
+				InOutEventArgs.PlatformUser = DesiredPlatformUser;
 			}
 		}
 
@@ -884,7 +888,11 @@ bool UGameViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 
 	if (!bResult)
 	{
-		ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, EventArgs.InputDevice);
+		// Route by the platform user the event was produced for (falls back to the input device's
+		// live mapping when the producer supplied none): a device-only lookup drops events still in
+		// flight when the device's mapping moved on, e.g. a disconnecting gamepad's final release
+		// and analog-zero events, wedging that user's input at its last held value.
+		ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromPlatformUser(this, EventArgs.GetPlatformUser());
 		if (TargetPlayer && TargetPlayer->PlayerController)
 		{
 			bResult = TargetPlayer->PlayerController->InputKey(EventArgs);
@@ -966,7 +974,8 @@ bool UGameViewportClient::InputAxis(const FInputKeyEventArgs& InArgs)
 
 			if (!bResult)
 			{
-				ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, MutableEventArgs.InputDevice);
+				// Route by the produced-for platform user, as InputKey does - see the comment there.
+				ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromPlatformUser(this, MutableEventArgs.GetPlatformUser());
 				if (TargetPlayer && TargetPlayer->PlayerController)
 				{
 					bResult = TargetPlayer->PlayerController->InputKey(MutableEventArgs);

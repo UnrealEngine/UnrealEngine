@@ -6877,7 +6877,7 @@ bool FSlateApplication::OnControllerAnalog(FGamepadKeyNames::Type KeyName, FPlat
 	TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, InputDeviceId);
 	if (UserIndex.IsSet() && ensureMsgf(Key.IsValid(), TEXT("OnControllerAnalog(KeyName=%s,InputDeviceId=%d,AnalogValue=%f) key is invalid"), *KeyName.ToString(), InputDeviceId.GetId(), AnalogValue))
 	{
-		FAnalogInputEvent AnalogInputEvent(Key, PlatformApplication->GetModifierKeys(), InputDeviceId, false, 0, 0, AnalogValue, UserIndex);
+		FAnalogInputEvent AnalogInputEvent(Key, PlatformApplication->GetModifierKeys(), InputDeviceId, PlatformUserId, false, 0, 0, AnalogValue, UserIndex);
 		
 		return ProcessAnalogInputEvent(AnalogInputEvent);
 	}
@@ -6890,8 +6890,8 @@ bool FSlateApplication::OnControllerButtonPressed(FGamepadKeyNames::Type KeyName
 	TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, InputDeviceId);
 	if (UserIndex.IsSet() && ensureMsgf(Key.IsValid(), TEXT("OnControllerButtonPressed(KeyName=%s,InputDeviceId=%d,IsRepeat=%u) key is invalid"), *KeyName.ToString(), InputDeviceId.GetId(), IsRepeat))
 	{
-		FKeyEvent KeyEvent(Key, PlatformApplication->GetModifierKeys(), InputDeviceId, IsRepeat, 0, 0, UserIndex);
-		
+		FKeyEvent KeyEvent(Key, PlatformApplication->GetModifierKeys(), InputDeviceId, PlatformUserId, IsRepeat, 0, 0, UserIndex);
+
 		return ProcessKeyDownEvent(KeyEvent);
 	}
 	return false;
@@ -6903,8 +6903,8 @@ bool FSlateApplication::OnControllerButtonReleased(FGamepadKeyNames::Type KeyNam
 	TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, InputDeviceId);
 	if (UserIndex.IsSet() && ensureMsgf(Key.IsValid(), TEXT("OnControllerButtonReleased(KeyName=%s,InputDeviceId=%d,IsRepeat=%u) key is invalid"), *KeyName.ToString(), InputDeviceId.GetId(), IsRepeat))
 	{
-		FKeyEvent KeyEvent(Key, PlatformApplication->GetModifierKeys(), InputDeviceId, IsRepeat, 0, 0, UserIndex);
-		
+		FKeyEvent KeyEvent(Key, PlatformApplication->GetModifierKeys(), InputDeviceId, PlatformUserId, IsRepeat, 0, 0, UserIndex);
+
 		return ProcessKeyUpEvent(KeyEvent);
 	}
 	return false;
