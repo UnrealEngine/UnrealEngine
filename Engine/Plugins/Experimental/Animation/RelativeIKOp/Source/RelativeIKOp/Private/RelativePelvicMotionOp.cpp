@@ -368,7 +368,7 @@ void FIKRetargetRelativePelvicMotionOp::AnimGraphPreUpdateMainThread(USkeletalMe
 #endif
 	
 	// TODO: Gate on baked data (or other things)?
-	UpdateCheckPinBounds();
+	UpdateCheckPinData(SourceMeshComponent, TargetMeshComponent);
 	
 	// CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
 }
@@ -424,6 +424,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializePinData(const FIKRetargetProce
 
 	SettingsPinIndex.Init(INDEX_NONE, Settings.CheckPropBones.Num());
 	CheckPinData.Reset(Settings.CheckPropBones.Num());
+	SourcePinScales.Reset(Settings.CheckPropBones.Num());
 	// for (const FPinBoneSettings& PinBoneInfo : Settings.CheckPropBones)
 	for (int32 SettingId = 0; SettingId < Settings.CheckPropBones.Num(); ++SettingId)
 	{
@@ -472,6 +473,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializePinData(const FIKRetargetProce
 
 		SettingsPinIndex[SettingId] = CheckPinData.Num();
 		CheckPinData.Add(PinData);
+		SourcePinScales.Add(1.0);
 	}
 }
 
@@ -589,8 +591,9 @@ void FIKRetargetRelativePelvicMotionOp::PreupdateTargetPins(
 	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& SourcePose)
 {
-	for (FRelativePinBoneData& PinData : CheckPinData)
+	for (int32 PinIdx=0; PinIdx < CheckPinData.Num(); ++PinIdx)
 	{
+		const FRelativePinBoneData& PinData = CheckPinData[PinIdx]; 
 		FName TargetPropBone = PinData.TargetBone;
 		// Will calculate non-target pins in ApplyAfterParent
 		int32 PropTargetIdx = NodeTargetContainer.FindTargetByBone(TargetPropBone);
@@ -600,8 +603,8 @@ void FIKRetargetRelativePelvicMotionOp::PreupdateTargetPins(
 		}
 		
 		int32 TargetBoneIdx = PinData.TargetBoneIndex;
-		FTransform PinTransform = ComputePinBoneTransform(PinData, Processor, SourcePose, OutPoseOverlay.GetBasePose());
-		PinTransform.SetScale3D(FVector(PinData.AttachScale));
+		const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
+		FTransform PinTransform = ComputePinBoneTransform(PinData, SourcePinScale, Processor, SourcePose, OutPoseOverlay.GetBasePose());
 		
 		OutPoseOverlay.OverlayTransform(TargetBoneIdx) = PinTransform;
 	}
@@ -629,7 +632,7 @@ void FIKRetargetRelativePelvicMotionOp::UpdatePelvisTarget(TArray<FTransform>& O
 	}
 }
 
-void FIKRetargetRelativePelvicMotionOp::UpdateCheckPinBounds()
+void FIKRetargetRelativePelvicMotionOp::UpdateCheckPinData(const USkeletalMeshComponent& SourceMeshComponent, const USkeletalMeshComponent& TargetMeshComponent)
 {
 	for (int32 SettingsIdx = 0; SettingsIdx < SettingsPinIndex.Num(); ++SettingsIdx)
 	{
@@ -645,8 +648,19 @@ void FIKRetargetRelativePelvicMotionOp::UpdateCheckPinBounds()
 		CheckPinData[PinIdx].VolumeExtents = FVector::OneVector;
 		CheckPinData[PinIdx].PropPhysicsAsset = nullptr;
 		
+		// TODO: Also a hack to assume scales are same, but probably fine for our cases
+		const FTransform SourceTfm = SourceMeshComponent.GetBoneTransform(CheckPinData[PinIdx].SourceBoneIndex, FTransform::Identity);
+		SourcePinScales[PinIdx] = SourceTfm.GetScale3D()[0];
+		
 		USceneComponent* Component = Settings.CheckPropBones[SettingsIdx].AttachedComponent;
-		if (!IsValid(Component))
+		if (!IsValid(Component) || !Component->ShouldRender())
+		{
+			continue;
+		}
+		
+		// TODO: Check if this is used, drop < 0.01-scale comps
+		const FTransform& CompTfm = Component->GetComponentTransform();
+		if (FMath::IsNearlyZero(CompTfm.GetScale3D().GetAbsMin(), 0.01))
 		{
 			continue;
 		}
@@ -778,6 +792,22 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 				
 				// Also set pull weight over if we're looking at runtime data
 				NodeFrameData[NodeIdx].Weight = Weight; 
+			}
+			
+			// Downweight for source-scales that are very small
+			if (PinIdx != INDEX_NONE)
+			{
+				// TODO: Cleanup the pin/node interface if we can
+				// Need to set this up earlier so we actually can gate properly
+				const FRelativePinBoneData& PinBone = CheckPinData[PinIdx];
+				// Pull source/attach scale factor
+				const double SourcePinScale = (PinBone.ScaleMode == EPinBoneScaleMode::CopySourceScale) ? SourcePinScales[PinIdx] : PinBone.AttachScale;
+				// Use base-scale w/ small (0.01-0.1 -> 0-1 lerp) to mask low-scale "invis" props/weapons
+				const double MinScaleThresh = 0.01 + UE_KINDA_SMALL_NUMBER;
+				const double MaxScaleThresh = 0.1;
+				const double LinearMapScale = (SourcePinScale - MinScaleThresh) / (MaxScaleThresh - MinScaleThresh);
+				const double WeightModifier = FMath::Clamp(LinearMapScale, 0.0, 1.0);
+				NodeFrameData[NodeIdx].Weight *= WeightModifier;
 			}
 			
 			// Use source transforms for props (not retargeted for now)

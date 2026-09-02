@@ -14,6 +14,7 @@ const FTransform& GetParentTransform(const FRetargetSkeleton& Skeleton, int32 Bo
 // Compute the target transform for a pinned bone from its pin settings and the current source pose.
 FTransform ComputePinBoneTransform(
 	const FRelativePinBoneData& PinData,
+	const FVector& SourcePinScale,
 	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& InSourceGlobalPose,
 	const TArray<FTransform>& OutTargetGlobalPose);

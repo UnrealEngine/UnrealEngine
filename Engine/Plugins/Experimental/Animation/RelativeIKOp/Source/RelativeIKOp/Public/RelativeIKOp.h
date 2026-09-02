@@ -419,7 +419,7 @@ private:
 	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay);
 	
 	// Setup pin bounds/volume data from attached components (currently runtime-only)
-	void UpdateAttachPinBounds();
+	void UpdateAttachPinData(const USkeletalMeshComponent& SourceMeshComponent, const USkeletalMeshComponent& TargetMeshComponent);
 	
 	// Make pairs list for end effectors->chains for lookups from bone chains
 	static void MakeEndEffectorChainPair(TArray<TPair<FName,const FResolvedBoneChain*>>& EffectorChainMap, const FIKRetargetProcessor& Processor, const FIKRetargetRunIKRigOp* ParentRigOp, ERetargetSourceOrTarget SourceOrTarget);
@@ -570,6 +570,9 @@ private:
 	TArray<int32> NodePinIndex;
 	// Pin-to-node (per-frame) index map
 	TArray<int32> PinNodeFrameIndex;
+	// TODO: Move this to source-tfm query once we fixup general IKR
+	// HACK: Until we fixup bone-scale handling in IKR track our pin bone scales from SourceMeshComp
+	TArray<double> SourcePinScales;
 	
 	// Semi-generalized handler for mapping/accessing node data
 	FNodeSettingsMapping<FIKRetargetRelativeIKOpSettings,EWeightSettings,double> RuntimeWeightMapping = {&GetSettingsWeight};

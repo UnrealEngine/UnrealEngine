@@ -17,6 +17,7 @@ const FTransform& GetParentTransform(const FRetargetSkeleton& Skeleton, int32 Bo
 
 FTransform ComputePinBoneTransform(
 	const FRelativePinBoneData& PinData,
+	const FVector& SourcePinScale,
 	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& InSourceGlobalPose,
 	const TArray<FTransform>& OutTargetGlobalPose)
@@ -124,7 +125,8 @@ FTransform ComputePinBoneTransform(
 	{
 	case EPinBoneScaleMode::CopySourceScale:
 		{
-			TargetTransform.SetScale3D(SourceTransform.GetScale3D());
+			// TODO: Fix this if we update IKR w/ source scales
+			TargetTransform.SetScale3D(SourcePinScale);
 			break;
 		}
 	case EPinBoneScaleMode::ApplyFixedScale:

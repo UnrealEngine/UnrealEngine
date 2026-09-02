@@ -270,7 +270,7 @@ private:
 	void UpdatePelvisTarget(TArray<FTransform>& OutTargetPose, const FIKRetargetProcessor& Processor, const FPoseOverlay& PoseOverlay, int32 TargetPelvisIdx);
 
 	// Setup pin bounds/volume data from attached components (currently runtime-only)
-	void UpdateCheckPinBounds();
+	void UpdateCheckPinData(const USkeletalMeshComponent& SourceMeshComponent, const USkeletalMeshComponent& TargetMeshComponent);
 	
 	// Setup runtime data for pelvic pairs
 	void SetupNodeFrameData(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
@@ -404,6 +404,9 @@ private:
 
 	// Runtime pin components/associated structures
 	TArray<int32> SettingsPinIndex;
+	// TODO: Move this to source-tfm query once we fixup general IKR
+	// HACK: Until we fixup bone-scale handling in IKR track our pin bone scales from SourceMeshComp
+	TArray<double> SourcePinScales;
 	
 	// Global (i.e. "Floor" node index, past end of skeletons but positive)
 	int32 GlobalIndicatorIndex = INDEX_NONE;

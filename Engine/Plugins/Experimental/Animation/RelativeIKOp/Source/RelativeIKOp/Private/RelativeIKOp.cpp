@@ -357,14 +357,13 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 		}
 		else
 		{
-			OutTargetGlobalPose[TargetBoneIdx] = ComputePinBoneTransform(PinData, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
+			const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
+			OutTargetGlobalPose[TargetBoneIdx] = ComputePinBoneTransform(PinData, SourcePinScale, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
 		}
 	}
 }
 
-void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(
-	USkeletalMeshComponent& SourceMeshComponent,
-	USkeletalMeshComponent& TargetMeshComponent)
+void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent)
 {
 	bValidBakeData = false;
 	// TODO: See if we should disable preupdate calls at the processor level?
@@ -384,7 +383,7 @@ void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(
 #endif
 
 	// TODO: Gate on baked data (or other things)?
-	UpdateAttachPinBounds();
+	UpdateAttachPinData(SourceMeshComponent, TargetMeshComponent);
 	
 	// CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
 }
@@ -429,6 +428,7 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 	
 	SettingsPinIndex.Init(INDEX_NONE, Settings.PinPropBones.Num());
 	PinBoneData.Reset(Settings.PinPropBones.Num());
+	SourcePinScales.Reset(Settings.PinPropBones.Num());
 	for (int32 SettingIdx = 0; SettingIdx < Settings.PinPropBones.Num(); ++SettingIdx)
 	{
 		const FPinBoneSettings& PinBoneInfo = Settings.PinPropBones[SettingIdx];
@@ -476,6 +476,7 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 		
 		SettingsPinIndex[SettingIdx] = PinBoneData.Num();
 		PinBoneData.Add(PinData);
+		SourcePinScales.Add(1.0);
 	}
 }
 
@@ -768,13 +769,10 @@ void FIKRetargetRelativeIKOp::PreupdateTargetPins(
 		}
 		
 		int32 TargetBoneIdx = PinData.TargetBoneIndex;
-		FTransform PinTransform = ComputePinBoneTransform(PinData, Processor, SourcePose, OutPoseOverlay.GetBasePose());
+		const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
+		FTransform PinTransform = ComputePinBoneTransform(PinData, SourcePinScale, Processor, SourcePose, OutPoseOverlay.GetBasePose());
 		// TODO: Should we separately handle scale later (or put this in general computation)?
-		if (Settings.bDryRun)
-		{
-			PinTransform.SetScale3D(FVector(PinData.AttachScale));
-		}
-		else
+		if (!Settings.bDryRun)
 		{
 			const double AttachScale = NodeFrameData[NodeIdx].BaseAttachScale + NodeDeltaData[NodeIdx].AccumDeltaScale;
 			PinTransform.AddToTranslation(NodeDeltaData[NodeIdx].AccumDeltaPos);
@@ -899,6 +897,12 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			NodePinIndex[NodeIdx] = PinIdx;
 			if (PinIdx != INDEX_NONE)
 			{
+				// TODO: Cleanup the pin/node interface if we can
+				// Need to set this up earlier so we actually can gate properly
+				const FRelativePinBoneData& PinBone = PinBoneData[PinIdx];
+				// Pull source/attach scale factor
+				NodeFrameData[NodeIdx].BaseAttachScale = (PinBone.ScaleMode == EPinBoneScaleMode::CopySourceScale) ? SourcePinScales[PinIdx] : PinBone.AttachScale;
+				// Set reverse mapping for frame
 				PinNodeFrameIndex[PinIdx] = NodeIdx;
 			}
 			
@@ -943,10 +947,9 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 				{
 					const FRelativePinBoneData& PinData = PinBoneData[PinIdx];
 					RuntimeVolumes[NodeIdx].bValid = PinData.bAttached;
-					const FRelativeBodyVolumeShape UnitSphere{ERelativeBodyVolumeShapeType::Sphere, FVector::ZeroVector, FQuat::Identity, FVector::OneVector};
 					const FRelativeBodyVolumeShape PinVol{ERelativeBodyVolumeShapeType::Box, PinData.VolumeOffset, PinData.VolumeRotation, PinData.VolumeExtents};
-					RuntimeVolumes[NodeIdx].SourceVolume = (PinData.bAttached) ? PinVol : UnitSphere;
-					RuntimeVolumes[NodeIdx].TargetVolume = (PinData.bAttached) ? PinVol : UnitSphere;
+					RuntimeVolumes[NodeIdx].SourceVolume = PinVol;
+					RuntimeVolumes[NodeIdx].TargetVolume = PinVol;
 				}
 				
 				if (!RuntimeVolumes.IsValidIndex(NodeIdx) || !RuntimeVolumes[NodeIdx].bValid)
@@ -974,6 +977,12 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 		const bool bAttachBone = GraphData.Nodes[NodeIdx].bAttachBone;
 		if (bAttachBone)
 		{
+			// Use base-scale w/ small (0.01-0.1 -> 0-1 lerp) to mask low-scale "invis" props/weapons
+			const double MinScaleThresh = 0.01 + UE_KINDA_SMALL_NUMBER;
+			const double MaxScaleThresh = 0.1;
+			const double LinearMapScale = (NodeFrameData[NodeIdx].BaseAttachScale - MinScaleThresh) / (MaxScaleThresh - MinScaleThresh);
+			const double WeightModifier = FMath::Clamp(LinearMapScale, 0.0, 1.0);
+			NodeFrameData[NodeIdx].Weight *= WeightModifier;
 			NodeFrameData[NodeIdx].TargetOffsetTfm = NodeFrameData[NodeIdx].SourceOffsetTfm;
 		}
 		NodeFrameData[NodeIdx].bAccumulateDelta = bAttachBone;
@@ -1080,11 +1089,8 @@ void FIKRetargetRelativeIKOp::SetupRelativeIKTargets(const FRelativeBodyGraphDat
 		const int32 PinIdx = NodePinIndex[NodeIdx];
 		if (PinIdx != INDEX_NONE)
 		{
-			FRelativePinBoneData& PinBone = PinBoneData[PinIdx];
 			NodeTargetContainer.AddTarget(NodeIdx, TargetBoneName, INDEX_NONE);
-			// Pin bone settings may have non-unit scale factor
 			NodeFrameData[NodeIdx].bIsFixed = false;
-			NodeFrameData[NodeIdx].BaseAttachScale = PinBone.AttachScale;
 		}
 	}
 	
@@ -1688,7 +1694,7 @@ void FIKRetargetRelativeIKOp::UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals
 	}
 }
 
-void FIKRetargetRelativeIKOp::UpdateAttachPinBounds()
+void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& SourceMeshComponent, const USkeletalMeshComponent& TargetMeshComponent)
 {
 	for (int32 SettingsIdx = 0; SettingsIdx < SettingsPinIndex.Num(); ++SettingsIdx)
 	{
@@ -1704,8 +1710,19 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinBounds()
 		PinBoneData[PinIdx].VolumeExtents = FVector::OneVector;
 		PinBoneData[PinIdx].PropPhysicsAsset = nullptr;
 		
+		// TODO: Also a hack to assume scales are same, but probably fine for our cases
+		const FTransform SourceTfm = SourceMeshComponent.GetBoneTransform(PinBoneData[PinIdx].SourceBoneIndex, FTransform::Identity);
+		SourcePinScales[PinIdx] = SourceTfm.GetScale3D()[0];
+		
 		USceneComponent* Component = Settings.PinPropBones[SettingsIdx].AttachedComponent;
-		if (!IsValid(Component))
+		if (!IsValid(Component) || !Component->ShouldRender())
+		{
+			continue;
+		}
+		
+		// TODO: Check if this is used, drop < 0.01-scale comps
+		const FTransform& CompTfm = Component->GetComponentTransform();
+		if (FMath::IsNearlyZero(CompTfm.GetScale3D().GetAbsMin(), 0.01))
 		{
 			continue;
 		}
