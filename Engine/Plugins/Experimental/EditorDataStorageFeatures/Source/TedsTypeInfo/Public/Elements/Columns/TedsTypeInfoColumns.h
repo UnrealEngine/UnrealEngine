@@ -73,6 +73,12 @@ struct FDataStorageHasUnknownPropertiesTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
+
+USTRUCT(meta = (DisplayName = "Row type is a placeholder for a missing class"))
+struct FDataStoragePlaceholderTypeTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
 // Type Info Columns End
 
 // Property Info Columns Start
@@ -134,6 +140,7 @@ namespace UE::Editor::DataStorage
 	using FVirtualTypeInfoTag = FDataStorageVirtualTypeInfoTag;
 	using FVerseTypeInfoAccessLevel = FDataStorageVerseTypeInfoAccessLevel;
 	using FHasUnknownPropertiesTag = FDataStorageHasUnknownPropertiesTag;
+	using FPlaceholderTypeTag = FDataStoragePlaceholderTypeTag;
 	// Type Info Tags End
 
 	// Property Info Columns Start

@@ -49,7 +49,6 @@
 #include "TedsRowQueryResultsNode.h"
 #include "TedsTableViewerUtils.h"
 #include "Toolkits/AssetEditorToolkit.h"
-#include "UObject/PropertyBagRepository.h"
 #include "VerseVM/VVMNames.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SEverythingPicker.h"
@@ -631,7 +630,7 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 			Queries::Select()
 			.Where()
 				.All<FClassTypeInfoTag>()
-				.None<FVersePathIsAbstractTag>()
+				.None<FPlaceholderTypeTag, FVersePathIsAbstractTag>()
 			.Compile());
 
 		TSharedRef<QueryStack::FRowQueryResultsNode> QueryResultsNode = MakeShared<QueryStack::FRowQueryResultsNode>(
@@ -641,13 +640,7 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 			[](Queries::TConstQueryContext<Queries::CurrentRowInfo> /*Context*/, const FTypedElementClassTypeInfoColumn& TypeInfoColumn)
 			{
 				const UClass* Class = TypeInfoColumn.TypeInfo.Get();
-
-				if (!IsValid(Class) || Class->HasAnyClassFlags(EClassFlags::CLASS_Hidden | EClassFlags::CLASS_Abstract))
-				{
-					return false;
-				}
-
-				return !FPropertyBagRepository::IsPropertyBagPlaceholderType(Class);
+				return IsValid(Class) && !Class->HasAnyClassFlags(EClassFlags::CLASS_Hidden | EClassFlags::CLASS_Abstract);
 			});
 
 		return SNew(Picker::SEverythingPicker)

@@ -420,6 +420,11 @@ void UTypeInfoFactory::AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& Dat
 
 	checkf(InVerseTypeInfo, TEXT("Attempted to add type info columns with null VerseTypeInfo"));
 
+	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(InVerseTypeInfo))
+	{
+		DataStorage.AddColumn<FPlaceholderTypeTag>(TypeRowHandle);
+	}
+
 	// Try find an InstanceDataObject from type
 	if (UE::FPropertyBagRepository::Get().FindFirstInstanceThatNeedsFixup(InVerseTypeInfo) != nullptr)
 	{
