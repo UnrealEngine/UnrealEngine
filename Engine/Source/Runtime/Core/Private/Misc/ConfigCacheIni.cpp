@@ -11,6 +11,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
+#include "CoreGlobals.h"
 #include "Math/Vector4.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
@@ -31,6 +32,7 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "Templates/UniquePtr.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/LargeMemoryReader.h"
@@ -3657,13 +3659,18 @@ void FConfigCommandStream::Shrink()
 FConfigBranch::FConfigBranch()
 	: bIsSafeUnloaded(false)
 {
-	static int DefaultReplayMethod = -1;
+	// The command line never changes, so the explicit override is only parsed once
+	static int ExplicitReplayMethod = []()
+	{
+		int Value = -1;
+		FParse::Value(FCommandLine::Get(), TEXT("ConfigReplayMethod="), Value);
+		return Value;
+	}();
+
+	int DefaultReplayMethod = ExplicitReplayMethod;
 	if (DefaultReplayMethod == -1)
 	{
-		if (!FParse::Value(FCommandLine::Get(), TEXT("ConfigReplayMethod="), DefaultReplayMethod))
-		{
-			DefaultReplayMethod = GDefaultReplayMethod;
-		}
+		DefaultReplayMethod = GDefaultReplayMethod;
 	}
 	
 	switch (DefaultReplayMethod)
@@ -3688,6 +3695,27 @@ FConfigBranch::FConfigBranch(const FConfigFile& ExistingFile)
 	ReplayMethod = EBranchReplayMethod::NoReplay;
 	
 	InitFiles();
+}
+
+FConfigBranch::~FConfigBranch()
+{
+	DeleteAllDynamicLayers();
+}
+
+void FConfigBranch::RemoveAndDeleteDynamicLayer(DynamicLayerList::TDoubleLinkedListNode* Node)
+{
+	FConfigCommandStream* Layer = Node->GetValue();
+	DynamicLayers.RemoveNode(Node);
+	delete Layer;
+}
+
+void FConfigBranch::DeleteAllDynamicLayers()
+{
+	for (DynamicLayerList::TIterator Node(DynamicLayers.GetHead()); Node; ++Node)
+	{
+		delete *Node;
+	}
+	DynamicLayers.Empty();
 }
 
 void FConfigBranch::InitFiles()
@@ -3766,6 +3794,8 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 	}
 
 	TArray<FConfigCommandStream*> AddedLayers;
+	// layers the DynamicLayers list won't take ownership of, applied below and then freed on the way out
+	TArray<TUniquePtr<FConfigCommandStream>> TempLayers;
 	for (const FDynamicLayerInfo& Layer : Layers)
 	{
 		UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "Looking for file: %ls", *Layer.Filename);
@@ -3802,6 +3832,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 		if (ReplayMethod == EBranchReplayMethod::NoReplay)
 		{
 			UE_LOGF(LogConfig, Verbose, "  .. no replay, so just adding at end");
+			TempLayers.Emplace(DynamicLayer);
 		}
 		else
 		{
@@ -4055,8 +4086,7 @@ bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& File
 					}
 				}
 
-				// this will delete the layer
-				DynamicLayers.RemoveNode(Node.GetNode());
+				RemoveAndDeleteDynamicLayer(Node.GetNode());
 				break;
 			}
 		}
@@ -4186,7 +4216,7 @@ void FConfigBranch::SafeReload()
 		if (!S.bNeverSafeUnload)
 		{
 			ReloadInfos.Add({ S.Filename, S.Tag, S.Priority });
-			DynamicLayers.RemoveNode(CurrentNode, false);
+			RemoveAndDeleteDynamicLayer(CurrentNode);
 		}
 		CurrentNode = NextNode;
 	}
@@ -4231,13 +4261,18 @@ void FConfigBranch::ReapplyLayers()
 	// calculate a patch so we don't lose in-memory changes
 	FConfigCommandStream Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
 
-	CombinedStaticLayers.Cleanup();
 	FinalCombinedLayers.Cleanup();
 	InMemoryFile.Cleanup();
 
-	for (TPair<FString, FConfigCommandStream>& Pair : StaticLayers)
+	// once the per-file layers have been released the combined copy is the only static baseline left,
+	// so it can only be rebuilt while they are still retained (see DowngradeReplayMethod)
+	if (ReplayMethod == EBranchReplayMethod::FullReplay)
 	{
-		CombinedStaticLayers.ApplyFile(&Pair.Value);
+		CombinedStaticLayers.Cleanup();
+		for (TPair<FString, FConfigCommandStream>& Pair : StaticLayers)
+		{
+			CombinedStaticLayers.ApplyFile(&Pair.Value);
+		}
 	}
 
 	FinalCombinedLayers = CombinedStaticLayers;
@@ -4249,6 +4284,36 @@ void FConfigBranch::ReapplyLayers()
 	FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 	InMemoryFile = FinalCombinedLayers;
 	InMemoryFile.ApplyFile(&Patch);
+}
+
+void FConfigBranch::DowngradeReplayMethod(EBranchReplayMethod NewMethod)
+{
+	// commandline overrides have to trump the layers they override, which NoReplay can't do - FConfigContext
+	// upgrades such branches out of NoReplay for the same reason
+	if (NewMethod >= EBranchReplayMethod::NoReplay && CommandLineOverrides.Num() > 0)
+	{
+		NewMethod = EBranchReplayMethod::DynamicLayerReplay;
+	}
+
+	// the methods are ordered from most to least data retained, so a downgrade moves ReplayMethod up
+	if (NewMethod > ReplayMethod)
+	{
+#if UE_THREAD_SAFETY_PROTECT_GETSTRING
+		UE::TUniqueLock FileWriteLock(InMemoryFile.SharedMutex);
+#endif
+
+		if (NewMethod >= EBranchReplayMethod::DynamicLayerReplay)
+		{
+			StaticLayers.Empty();
+		}
+		if (NewMethod >= EBranchReplayMethod::NoReplay)
+		{
+			DeleteAllDynamicLayers();
+			CombinedStaticLayers.Empty();
+		}
+
+		ReplayMethod = NewMethod;
+	}
 }
 
 bool FConfigBranch::MergeStaticLayersUpTo(const FString& LayerSubstring, FConfigFile& OutFile) const
@@ -6605,6 +6670,35 @@ void FConfigCacheIni::SaveCurrentStateForBootstrap(const TCHAR* Filename)
 	FFileHelper::SaveArrayToFile(FileContent, Filename);
 }
 
+void FConfigCacheIni::DowngradeAllBranchReplayMethods(EBranchReplayMethod NewMethod)
+{
+	for (FConfigBranch& Branch : KnownFiles.Branches)
+	{
+		// don't release layers out from under an in-flight load worker
+		Branch.WaitForLoadComplete();
+		Branch.DowngradeReplayMethod(NewMethod);
+	}
+
+	UE::TScopeLock Lock(OtherFilesLock);
+	for (TPair<FString, FConfigBranch*>& Pair : OtherFiles)
+	{
+		Pair.Value->WaitForLoadComplete();
+		Pair.Value->DowngradeReplayMethod(NewMethod);
+	}
+
+	// GDefaultReplayMethod uses the -ConfigReplayMethod= numbering, which runs opposite to EBranchReplayMethod
+	switch (NewMethod)
+	{
+		case EBranchReplayMethod::NoReplay:
+			GDefaultReplayMethod = 0; break;
+		case EBranchReplayMethod::DynamicLayerReplay:
+			GDefaultReplayMethod = 1; break;
+		case EBranchReplayMethod::FullReplay:
+		default:
+			GDefaultReplayMethod = 2; break;
+	}
+}
+
 void FConfigCacheIni::Serialize(FArchive& Ar)
 {
 	if (Ar.IsLoading())
@@ -6678,7 +6772,7 @@ void FConfigCacheIni::SerializeStateForBootstrap_Impl(FArchive& Ar)
 }
 
 
-bool FConfigCacheIni::InitializeKnownConfigFiles(const FConfigContext& TemplateContext)
+bool FConfigCacheIni::InitializeKnownConfigFiles(const FConfigContext& TemplateContext, const TArray<FName>& BranchesToSkip)
 {
 	SCOPED_BOOT_TIMING("FConfigCacheIni::InitializeKnownConfigFiles");
 
@@ -6701,6 +6795,13 @@ bool FConfigCacheIni::InitializeKnownConfigFiles(const FConfigContext& TemplateC
 		for (uint8 KnownIndex = 0; KnownIndex < (uint8)EKnownIniFile::NumKnownFiles; KnownIndex++)
 		{
 			FConfigBranch& KnownBranch = ConfigSystem->KnownFiles.Branches[KnownIndex];
+
+			// skip any branches that we were told to skip
+			if (!BranchesToSkip.IsEmpty() && BranchesToSkip.Contains(KnownBranch.IniName))
+			{
+				continue;
+			}
+
 
 #if UE_WITH_CONFIG_TRACKING
 			// We cannot set KnownFiles' LoadType in the FConfigCacheIni constructor because we need to compare with GConfig,
@@ -7715,7 +7816,7 @@ void FConfigCacheIni::AsyncInitializeConfigForPlatforms()
 
 			FConfigCacheIni* NewConfig = ConfigForPlatform.FindChecked(PlatformName);
 			FConfigContext Context = FConfigContext::ReadIntoConfigSystem(NewConfig, PlatformName.ToString());
-			InitializeKnownConfigFiles(Context);
+			InitializeKnownConfigFiles(Context, { "GameplayTags" });
 
 			UE_LOGF(LogConfig, Display, "Loading %ls ini files took %.2f seconds", *PlatformName.ToString(), FPlatformTime::Seconds() - Start);
 		});
@@ -8129,8 +8230,10 @@ class FIniExec : public FSelfRegisteringExec
 		
 		if (FParse::Command(&Cmd, TEXT("MemUsage")))
 		{
-			// parse options (default is simple, print to log, 10kb cutoff)
+			// parse options (default is simple, GConfig only, print to log, 10kb cutoff)
 			bool bUseDetailed = FParse::Param(Cmd, TEXT("detailed"));
+			// the other platforms' systems load on demand, so reporting them can add to the memory being measured
+			bool bAllPlatforms = FParse::Param(Cmd, TEXT("allplatforms"));
 			FString CSVFilename;
 			bool bWriteToCSV = FParse::Value(Cmd, TEXT("-csv="), CSVFilename);
 			bWriteToCSV = bWriteToCSV || FParse::Param(Cmd, TEXT("csv"));
@@ -8155,154 +8258,225 @@ class FIniExec : public FSelfRegisteringExec
 				Ar.Logf(TEXT("Dumping to CSV file: '%s'"), *CSVFilename);
 			}
 
-			// init counters
-			uint64 Total = 0;
-			int NumSkipped = 0;
-			uint64 SkippedTotal = 0;
-			int Unloaded = 0;
-			uint64 UnloadedTotal = 0;
-			int SingleSection = 0;
-			uint64 SingleSectionTotal = 0;
-			int NoSection = 0;
-			uint64 NoSectionTotal = 0;
+			// running totals over every config system that gets reported
+			uint64 GrandTotal = 0;
+			uint64 GrandSlackTotal = 0;
+			int GrandNumConfigs = 0;
+			int NumConfigSystems = 0;
 
-			uint64 SlackTotal = 0;
-			for (const FString& Filename : GConfig->GetFilenames())
+			auto ReportConfigSystem = [&Ar, CSV, bWriteToCSV, bUseDetailed, bAllPlatforms, CutoffKB, &GrandTotal, &GrandSlackTotal, &GrandNumConfigs, &NumConfigSystems](FConfigCacheIni* ConfigSystem, const FString& ConfigSystemName)
 			{
-				FConfigBranch* Branch = GConfig->FindBranchWithNoReload(*Filename, Filename);
+				// init counters
+				uint64 Total = 0;
+				int NumSkipped = 0;
+				uint64 SkippedTotal = 0;
+				int Unloaded = 0;
+				uint64 UnloadedTotal = 0;
+				int SingleSection = 0;
+				uint64 SingleSectionTotal = 0;
+				int NoSection = 0;
+				uint64 NoSectionTotal = 0;
 
-				FDetailedConfigMemUsage MemAr(Branch, bUseDetailed);
+				const TArray<FString> Filenames = ConfigSystem->GetFilenames();
 
-				uint64 Mem = MemAr.GetMax();
-				Total += Mem;
-				SlackTotal += MemAr.GetMax() - MemAr.GetNum();
-
-				if (Branch->bIsSafeUnloaded)
+				// with only GConfig to report there is nothing to tell apart
+				if (bAllPlatforms)
 				{
-					Unloaded++;
-					UnloadedTotal += Mem;
-				}
-				else if (Branch->InMemoryFile.Num() == 1)
-				{
-					SingleSection++;
-					SingleSectionTotal += Mem;
-				}
-				else if (Branch->InMemoryFile.Num() == 0)
-				{
-					NoSection++;
-					NoSectionTotal += Mem;
-				}
-
-				// don't bother printing the neglibly sized ones as they are just noise, so cut off anything < 10kb
-				if (Mem < CutoffKB * 1024)
-				{
-					NumSkipped++;
-					SkippedTotal += Mem;
-				}
-				else
-				{
-					FArchiveCountConfigMem SectionMem;
-					FArchiveCountConfigMem ValueMem;
-
-
-
-
 					if (bWriteToCSV)
 					{
-						CSV->Logf(TEXT("%0.2fmb,%0.2fmb,%s"), (double)MemAr.GetNum() / 1024.0 / 1024.0, (double)MemAr.GetMax() / 1024.0 / 1024.0, *Filename);
+						CSV->Logf(TEXT(""));
+						CSV->Logf(TEXT("Config system: %s"), *ConfigSystemName);
 					}
 					else
 					{
-						Ar.Logf(TEXT("[%0.2fmb / %0.2fmb] - %s"), (double)MemAr.GetNum() / 1024.0 / 1024.0, (double)MemAr.GetMax() / 1024.0 / 1024.0, *Filename);
+						Ar.Logf(TEXT(""));
+						Ar.Logf(TEXT("--- Config system: %s ---"), *ConfigSystemName);
 					}
-					bool bPrintedHeader = false;
-					for (auto& Pair : MemAr.PerLayerInfo)
+				}
+
+				uint64 SlackTotal = 0;
+				for (const FString& Filename : Filenames)
+				{
+					FConfigBranch* Branch = ConfigSystem->FindBranchWithNoReload(*Filename, Filename);
+					if (Branch == nullptr)
 					{
-						if (Pair.Value.GetMax() >= CutoffKB * 1024)
+						continue;
+					}
+
+					FDetailedConfigMemUsage MemAr(Branch, bUseDetailed);
+
+					uint64 Mem = MemAr.GetMax();
+					Total += Mem;
+					SlackTotal += MemAr.GetMax() - MemAr.GetNum();
+
+					if (Branch->bIsSafeUnloaded)
+					{
+						Unloaded++;
+						UnloadedTotal += Mem;
+					}
+					else if (Branch->InMemoryFile.Num() == 1)
+					{
+						SingleSection++;
+						SingleSectionTotal += Mem;
+					}
+					else if (Branch->InMemoryFile.Num() == 0)
+					{
+						NoSection++;
+						NoSectionTotal += Mem;
+					}
+
+					// don't bother printing the neglibly sized ones as they are just noise, so cut off anything < 10kb
+					if (Mem < CutoffKB * 1024)
+					{
+						NumSkipped++;
+						SkippedTotal += Mem;
+					}
+					else
+					{
+						if (bWriteToCSV)
 						{
-							if (bWriteToCSV)
-							{
-								if (!bPrintedHeader)
-								{
-									CSV->Logf(TEXT(",Large layers:"));
-								}
-								CSV->Logf(TEXT(",,%0.2fmb,%0.2fmb,%s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
-							}
-							else
-							{
-								if (!bPrintedHeader)
-								{
-									Ar.Logf(TEXT("  Large layers:"));
-								}
-								Ar.Logf(TEXT("    [%0.2fmb / %0.2fmb] - %s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
-							}
-							bPrintedHeader = true;
+							CSV->Logf(TEXT("%0.2fmb,%0.2fmb,%s"), (double)MemAr.GetNum() / 1024.0 / 1024.0, (double)MemAr.GetMax() / 1024.0 / 1024.0, *Filename);
 						}
-					}
-					bPrintedHeader = false;
-					for (auto& Pair : MemAr.PerSectionInfo)
-					{
-						if (Pair.Value.GetMax() >= CutoffKB * 1024)
+						else
 						{
-							if (bWriteToCSV)
-							{
-								if (!bPrintedHeader)
-								{
-									CSV->Logf(TEXT(",Large sections (across all layers):"));
-								}
-								CSV->Logf(TEXT(",,%0.2fmb,%0.2fmb,%s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
-							}
-							else
-							{
-								if (!bPrintedHeader)
-								{
-									Ar.Logf(TEXT("  Large sections (across all layers):"));
-								}
-								Ar.Logf(TEXT("    [%0.2fmb / %0.2fmb] - %s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
-							}
-							bPrintedHeader = true;
+							Ar.Logf(TEXT("[%0.2fmb / %0.2fmb] - %s"), (double)MemAr.GetNum() / 1024.0 / 1024.0, (double)MemAr.GetMax() / 1024.0 / 1024.0, *Filename);
 						}
-					}
-					bPrintedHeader = false;
-					for (auto& Pair : MemAr.PerSectionValueInfo	)
-					{
-						if (Pair.Value.GetMax() >= CutoffKB * 1024)
+						bool bPrintedHeader = false;
+						for (auto& Pair : MemAr.PerLayerInfo)
 						{
-							if (bWriteToCSV)
+							if (Pair.Value.GetMax() >= CutoffKB * 1024)
 							{
-								if (!bPrintedHeader)
+								if (bWriteToCSV)
 								{
-									CSV->Logf(TEXT(",Large sections (by values):"));
+									if (!bPrintedHeader)
+									{
+										CSV->Logf(TEXT(",Large layers:"));
+									}
+									CSV->Logf(TEXT(",,%0.2fmb,%0.2fmb,%s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
 								}
-								CSV->Logf(TEXT(",,%0.2fmb,%0.2fmb,%s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
+								else
+								{
+									if (!bPrintedHeader)
+									{
+										Ar.Logf(TEXT("  Large layers:"));
+									}
+									Ar.Logf(TEXT("    [%0.2fmb / %0.2fmb] - %s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
+								}
+								bPrintedHeader = true;
 							}
-							else
+						}
+						bPrintedHeader = false;
+						for (auto& Pair : MemAr.PerSectionInfo)
+						{
+							if (Pair.Value.GetMax() >= CutoffKB * 1024)
 							{
-								if (!bPrintedHeader)
+								if (bWriteToCSV)
 								{
-									Ar.Logf(TEXT("  Large sections (by values):"));
+									if (!bPrintedHeader)
+									{
+										CSV->Logf(TEXT(",Large sections (across all layers):"));
+									}
+									CSV->Logf(TEXT(",,%0.2fmb,%0.2fmb,%s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
 								}
-								Ar.Logf(TEXT("    [%0.2fmb / %0.2fmb] - %s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
+								else
+								{
+									if (!bPrintedHeader)
+									{
+										Ar.Logf(TEXT("  Large sections (across all layers):"));
+									}
+									Ar.Logf(TEXT("    [%0.2fmb / %0.2fmb] - %s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
+								}
+								bPrintedHeader = true;
 							}
-							bPrintedHeader = true;
+						}
+						bPrintedHeader = false;
+						for (auto& Pair : MemAr.PerSectionValueInfo	)
+						{
+							if (Pair.Value.GetMax() >= CutoffKB * 1024)
+							{
+								if (bWriteToCSV)
+								{
+									if (!bPrintedHeader)
+									{
+										CSV->Logf(TEXT(",Large sections (by values):"));
+									}
+									CSV->Logf(TEXT(",,%0.2fmb,%0.2fmb,%s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
+								}
+								else
+								{
+									if (!bPrintedHeader)
+									{
+										Ar.Logf(TEXT("  Large sections (by values):"));
+									}
+									Ar.Logf(TEXT("    [%0.2fmb / %0.2fmb] - %s"), (double)Pair.Value.GetNum() / 1024.0 / 1024.0, (double)Pair.Value.GetMax() / 1024.0 / 1024.0, *Pair.Key);
+								}
+								bPrintedHeader = true;
+							}
 						}
 					}
 				}
+
+				if (bWriteToCSV)
+				{
+					CSV->Logf(TEXT("%0.2fmb,%d All Configs (%s)"), (double)Total / 1024.0 / 1024.0, Filenames.Num(), *ConfigSystemName);
+					CSV->Logf(TEXT("%0.2fmb,%d Tiny Configs (not displayed above)"), (double)SkippedTotal / 1024.0 / 1024.0, NumSkipped);
+					CSV->Logf(TEXT("%0.2fmb,%d Single Section Configs"), (double)SingleSectionTotal / 1024.0 / 1024.0, SingleSection);
+					CSV->Logf(TEXT("%0.2fmb,%d ZeroSection Configs"), (double)NoSectionTotal / 1024.0 / 1024.0, NoSection);
+					CSV->Logf(TEXT("%0.2fmb,Total Slack (wasted memory)"), (double)SlackTotal / 1024.0 / 1024.0);
+				}
+				else
+				{
+					Ar.Logf(TEXT(""));
+					Ar.Logf(TEXT("[%0.2fmb] - %d All Configs (%s)"), (double)Total / 1024.0 / 1024.0, Filenames.Num(), *ConfigSystemName);
+					Ar.Logf(TEXT("[%0.2fmb] - %d SafeUnloaded Configs"), (double)UnloadedTotal / 1024.0 / 1024.0, Unloaded);
+					Ar.Logf(TEXT("[%0.2fmb] - %d Tiny Configs (not displayed above)"), (double)SkippedTotal / 1024.0 / 1024.0, NumSkipped);
+					Ar.Logf(TEXT("[%0.2fmb] - %d Single Section Configs"), (double)SingleSectionTotal / 1024.0 / 1024.0, SingleSection);
+					Ar.Logf(TEXT("[%0.2fmb] - %d ZeroSection Configs"), (double)NoSectionTotal / 1024.0 / 1024.0, NoSection);
+					Ar.Logf(TEXT("[%0.2fmb] - Total Slack (wasted memory)"), (double)SlackTotal / 1024.0 / 1024.0);
+				}
+
+				GrandTotal += Total;
+				GrandSlackTotal += SlackTotal;
+				GrandNumConfigs += Filenames.Num();
+				NumConfigSystems++;
+			};
+
+			ReportConfigSystem(GConfig, TEXT("GConfig"));
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+			if (bAllPlatforms)
+			{
+				for (const TPair<FName, FDataDrivenPlatformInfo>& Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
+				{
+					FConfigCacheIni* PlatformSystem = FConfigCacheIni::ForPlatform(Pair.Key);
+					// ForPlatform hands back GConfig for platforms that have no config system of their own
+					if (PlatformSystem != nullptr && PlatformSystem != GConfig)
+					{
+						ReportConfigSystem(PlatformSystem, Pair.Key.ToString());
+					}
+				}
 			}
+#endif
 
 			if (bWriteToCSV)
 			{
-				CSV->Logf(TEXT(""));
-				CSV->Logf(TEXT("%0.2fmb,%d All Configs"), (double)Total / 1024.0 / 1024.0, GConfig->GetFilenames().Num());
-				CSV->Logf(TEXT("%0.2fmb,%d Tiny Configs (not displayed above)"), (double)SkippedTotal / 1024.0 / 1024.0, NumSkipped);
-				CSV->Logf(TEXT("%0.2fmb,%d Single Section Configs"), (double)SingleSectionTotal / 1024.0 / 1024.0, SingleSection);
-				CSV->Logf(TEXT("%0.2fmb,%d ZeroSection Configs"), (double)NoSectionTotal / 1024.0 / 1024.0, NoSection);
-				CSV->Logf(TEXT("%0.2fmb,Total Slack (wasted memory)"), (double)SlackTotal / 1024.0 / 1024.0);
+				if (NumConfigSystems > 1)
+				{
+					CSV->Logf(TEXT(""));
+					CSV->Logf(TEXT("%0.2fmb,%d All Configs across %d config systems"), (double)GrandTotal / 1024.0 / 1024.0, GrandNumConfigs, NumConfigSystems);
+					CSV->Logf(TEXT("%0.2fmb,Total Slack (wasted memory)"), (double)GrandSlackTotal / 1024.0 / 1024.0);
+				}
 				CSV->Logf(TEXT(""));
 				if (!bUseDetailed)
 				{
 					CSV->Logf(TEXT("To get more detailed information, use \"config memusage -detailed\""));
 				}
+#if ALLOW_OTHER_PLATFORM_CONFIG
+				if (!bAllPlatforms)
+				{
+					CSV->Logf(TEXT("To also report the other platforms' config systems, use \"config memusage -allplatforms\""));
+				}
+#endif
 				if (CutoffKB == 10)
 				{
 					CSV->Logf(TEXT("To change the cutoff, in KB, for small files/layers/sections, use \"config memusage -cutoff=<value>\""));
@@ -8313,18 +8487,23 @@ class FIniExec : public FSelfRegisteringExec
 			}
 			else
 			{
-				Ar.Logf(TEXT(""));
-			Ar.Logf(TEXT("[%0.2fmb] - %d All Configs"), (double)Total / 1024.0 / 1024.0, GConfig->GetFilenames().Num());
-			Ar.Logf(TEXT("[%0.2fmb] - %d SafeUnloaded Configs"), (double)UnloadedTotal / 1024.0 / 1024.0, Unloaded);
-			Ar.Logf(TEXT("[%0.2fmb] - %d Tiny Configs (not displayed above)"), (double)SkippedTotal / 1024.0 / 1024.0, NumSkipped);
-			Ar.Logf(TEXT("[%0.2fmb] - %d Single Section Configs"), (double)SingleSectionTotal / 1024.0 / 1024.0, SingleSection);
-			Ar.Logf(TEXT("[%0.2fmb] - %d ZeroSection Configs"), (double)NoSectionTotal / 1024.0 / 1024.0, NoSection);
-				Ar.Logf(TEXT("[%0.2fmb] - Total Slack (wasted memory)"), (double)SlackTotal / 1024.0 / 1024.0);
+				if (NumConfigSystems > 1)
+				{
+					Ar.Logf(TEXT(""));
+					Ar.Logf(TEXT("[%0.2fmb] - %d All Configs across %d config systems"), (double)GrandTotal / 1024.0 / 1024.0, GrandNumConfigs, NumConfigSystems);
+					Ar.Logf(TEXT("[%0.2fmb] - Total Slack (wasted memory)"), (double)GrandSlackTotal / 1024.0 / 1024.0);
+				}
 				Ar.Logf(TEXT(""));
 				if (!bUseDetailed)
 				{
 					Ar.Logf(TEXT("To get more detailed information, use \"config memusage -detailed\""));
 				}
+#if ALLOW_OTHER_PLATFORM_CONFIG
+				if (!bAllPlatforms)
+				{
+					Ar.Logf(TEXT("To also report the other platforms' config systems, use \"config memusage -allplatforms\""));
+				}
+#endif
 				if (CutoffKB == 10)
 				{
 					Ar.Logf(TEXT("To change the cutoff, in KB, for small files/layers/sections, use \"config memusage -cutoff=<value>\""));

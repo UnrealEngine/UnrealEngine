@@ -187,6 +187,15 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 	Params = CmdLineParams;
 	ParseCommandLine(*Params, Tokens, Switches);
 
+	// The cook never edits individual config layers, so release the per-file static layer command streams
+	// that editor builds retain by default for every branch. Branches created before the commandlet mode was
+	// known during boot were defaulted to FullReplay; this downgrades them (see FConfigBranch constructor).
+	int32 ExplicitConfigReplayMethod;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("ConfigReplayMethod="), ExplicitConfigReplayMethod))
+	{
+		GConfig->DowngradeAllBranchReplayMethods(EBranchReplayMethod::DynamicLayerReplay);
+	}
+
 	bCookOnTheFly = Switches.Contains(TEXT("COOKONTHEFLY"));   // Prototype cook-on-the-fly server
 	bCookAll = Switches.Contains(TEXT("COOKALL"));   // Cook everything
 	bUnversioned = Switches.Contains(TEXT("UNVERSIONED"));   // Save all cooked packages without versions. These are then assumed to be current version on load. This is dangerous but results in smaller patch sizes.
