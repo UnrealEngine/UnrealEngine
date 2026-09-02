@@ -37,13 +37,15 @@ struct FMetaHumanBodyTypeTileItem
 class METAHUMANTECHEDITINTERACTIVETOOLS_API SMetaHumanBodyTypeToolWidget : public SCompoundWidget
 {
 public:
+	SMetaHumanBodyTypeToolWidget();
+	virtual ~SMetaHumanBodyTypeToolWidget() override;
+
 	SLATE_BEGIN_ARGS(SMetaHumanBodyTypeToolWidget)
 	{
 	}
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UMetaHumanSkeletalMeshEditTool* InTool);
-	virtual ~SMetaHumanBodyTypeToolWidget() override;
 
 private:
 	void RebuildItems();

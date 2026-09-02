@@ -57,6 +57,9 @@ struct FCharacterLightingEnvironmentEntry
 class CHARACTEREDITTOOLSEDITOR_API SCharacterLightingEnvironmentToolWidget : public SCompoundWidget
 {
 public:
+	SCharacterLightingEnvironmentToolWidget();
+	virtual ~SCharacterLightingEnvironmentToolWidget() override;
+
 	/** Returns the default package name (path + asset name) seeding the create-preset Save dialog; empty to abort. */
 	DECLARE_DELEGATE_RetVal_OneParam(FString, FOnCreateCustomPreset, const FSoftObjectPath& /*SourceLevel*/);
 

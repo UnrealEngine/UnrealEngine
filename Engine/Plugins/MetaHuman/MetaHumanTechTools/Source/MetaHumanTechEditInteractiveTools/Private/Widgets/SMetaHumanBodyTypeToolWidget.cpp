@@ -22,6 +22,8 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanBodyTypeToolWidget"
 
+SMetaHumanBodyTypeToolWidget::SMetaHumanBodyTypeToolWidget() = default;
+
 namespace
 {
 	constexpr float BodyTypeThumbnailSize = 128.0f;

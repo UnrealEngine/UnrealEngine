@@ -54,6 +54,9 @@
 
 #define LOCTEXT_NAMESPACE "SCharacterLightingEnvironmentToolWidget"
 
+SCharacterLightingEnvironmentToolWidget::SCharacterLightingEnvironmentToolWidget() = default;
+SCharacterLightingEnvironmentToolWidget::~SCharacterLightingEnvironmentToolWidget() = default;
+
 namespace
 {
 	/** Light-rig rotation slider bounds and the value the reset-to-default arrow restores. */
