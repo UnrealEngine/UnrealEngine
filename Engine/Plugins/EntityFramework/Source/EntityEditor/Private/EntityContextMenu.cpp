@@ -216,7 +216,10 @@ void FEntityContextMenu::FillEntityContextMenu(FToolMenuSection& InSection, TNot
 			}));
 	}
 
-	if (UE::EntityStreaming::IsEntityStreamingEnabled() && InEntity->IsRootEntity())
+	// An entity that already has the component must always offer removal, even when enabling is unavailable.
+	const bool bHasStreamingComponent = InEntity->HasComponentOfType<verse::streaming_component>();
+
+	if ((bHasStreamingComponent || UE::EntityStreaming::IsEntityStreamingEnabled()) && InEntity->IsRootEntity())
 	{
 		InSection.AddDynamicEntry(
 			"AddEntityStreamingSupport",
