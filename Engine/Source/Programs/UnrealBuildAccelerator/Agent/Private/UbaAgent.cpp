@@ -1144,6 +1144,8 @@ namespace uba
 					return logger.Error(TC("Failed to get start listening on port %u"), u32(port));
 				}
 
+				auto abortListen = MakeGuard([&]() { client->Disconnect(); networkBackend->StopListen(); });
+
 				u64 startTime = GetTime();
 				while (!client->IsOrWasConnected(200))
 				{
@@ -1153,8 +1155,10 @@ namespace uba
 					u64 waitTime = GetTime() - startTime;
 					if (!poll)
 					{
-						if (TimeToMs(waitTime) > listenTimeoutSec*1000)
+						if (TimeToMs(waitTime) > listenTimeoutSec*1000 && !client->IsOrWasConnecting())
 							return logger.Error(TC("Failed to get connection while listening for %s"), TimeToText(waitTime).str);
+						if (TimeToMs(waitTime) > (listenTimeoutSec + 60)*1000) // Handshake started but never finished. Something is stuck
+							return logger.Error(TC("Connection handshake did not finish while listening for %s"), TimeToText(waitTime).str);
 						continue;
 					}
 
@@ -1165,6 +1169,8 @@ namespace uba
 					if (isTerminating)
 						return logger.Error(TC("Terminating.. (%s)"), terminationReason.data);
 				}
+
+				abortListen.Cancel();
 			}
 			else
 			{

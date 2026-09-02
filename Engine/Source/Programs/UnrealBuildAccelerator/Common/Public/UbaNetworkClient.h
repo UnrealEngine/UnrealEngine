@@ -54,6 +54,7 @@ namespace uba
 
 		bool IsConnected(u32 waitTimeoutMs = 0);
 		bool IsOrWasConnected(u32 waitTimeoutMs = 0);
+		bool IsOrWasConnecting(u32 waitTimeoutMs = 0); // Set as soon as a backend connection reaches AddConnection, before the handshake. Lets a listening owner tell "nobody has connected" from "handshake in flight"
 
 		void ValidateNetwork(Logger& logger, bool full);
 		void PrintSummary(Logger& logger);
@@ -116,6 +117,7 @@ namespace uba
 
 		Event m_isConnected;
 		Event m_isOrWasConnected;
+		Event m_isOrWasConnecting;
 		Atomic<u32> m_connectionCount = 0;
 		bool m_useMessagePriority;
 		bool m_useThreadedSend;

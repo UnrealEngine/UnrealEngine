@@ -47,6 +47,7 @@ namespace uba
 	,	m_logger(info.logWriter, SetGetPrefix(name))
 	,	m_isConnected(EventResetType_Manual)
 	,	m_isOrWasConnected(EventResetType_Manual)
+	,	m_isOrWasConnecting(EventResetType_Manual)
 	{
 		outCtorSuccess = true;
 
@@ -93,6 +94,8 @@ namespace uba
 
 	bool NetworkClient::AddConnection(NetworkBackend& backend, void* backendConnection, bool* timedOut)
 	{
+		m_isOrWasConnecting.Set(); // Before anything that can block. A listening owner polls this to avoid giving up on a handshake that has already started
+
 		struct RecvContext
 		{
 			RecvContext(NetworkClient& c, NetworkBackend& b, void* bc) : client(c), backend(b), backendConnection(bc), recvEvent(EventResetType_Manual), exitScopeEvent(EventResetType_Manual)
@@ -516,6 +519,11 @@ namespace uba
 	bool NetworkClient::IsOrWasConnected(u32 waitTimeoutMs)
 	{
 		return m_isOrWasConnected.IsSet(waitTimeoutMs);
+	}
+
+	bool NetworkClient::IsOrWasConnecting(u32 waitTimeoutMs)
+	{
+		return m_isOrWasConnecting.IsSet(waitTimeoutMs);
 	}
 
 	void NetworkClient::PrintSummary(Logger& logger)
