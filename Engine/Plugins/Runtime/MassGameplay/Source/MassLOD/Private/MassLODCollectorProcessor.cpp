@@ -56,28 +56,33 @@ void UMassLODCollectorProcessor::ConfigureQueries(const TSharedRef<FMassEntityMa
 	ProcessorRequirements.AddSubsystemRequirement<UMassLODSubsystem>(EMassFragmentAccess::ReadOnly);
 }
 
-template <bool bLocalViewersOnly>
+template <bool bLocalViewersOnly, bool bCollectDistanceToFrustum>
 void UMassLODCollectorProcessor::CollectLODForChunk(FMassExecutionContext& Context)
 {
 	TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
 	TArrayView<FMassViewerInfoFragment> ViewerInfoList = Context.GetMutableFragmentView<FMassViewerInfoFragment>();
 
-	Collector.CollectLODInfo<FTransformFragment, FMassViewerInfoFragment, bLocalViewersOnly, true/*bCollectDistanceToFrustum*/>(Context, LocationList, ViewerInfoList);
+	Collector.CollectLODInfo<FTransformFragment, FMassViewerInfoFragment, bLocalViewersOnly, bCollectDistanceToFrustum>(Context, LocationList, ViewerInfoList);
 }
 
 template <bool bLocalViewersOnly>
 void UMassLODCollectorProcessor::ExecuteInternal(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
+	// Distance-culled entities (the two FMassVisibilityCulledByDistanceTag queries) skip frustum collection:
+	// while out of visible range the calculator forces Visibility to CulledByDistance and both LOD curves
+	// yield the same LOD, and the transition back in range is a pure distance test. Their stored
+	// ClosestDistanceToFrustum is read once more on the re-entry frame, one throttled chunk update
+	// before fresh collection.
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Close);
-		EntityQuery_VisibleRangeAndOnLOD.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) { CollectLODForChunk<bLocalViewersOnly>(Context); });
-		EntityQuery_VisibleRangeOnly.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) { CollectLODForChunk<bLocalViewersOnly>(Context); });
-		EntityQuery_OnLODOnly.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) { CollectLODForChunk<bLocalViewersOnly>(Context); });
+		EntityQuery_VisibleRangeAndOnLOD.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) { CollectLODForChunk<bLocalViewersOnly, true/*bCollectDistanceToFrustum*/>(Context); });
+		EntityQuery_VisibleRangeOnly.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) { CollectLODForChunk<bLocalViewersOnly, true/*bCollectDistanceToFrustum*/>(Context); });
+		EntityQuery_OnLODOnly.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) { CollectLODForChunk<bLocalViewersOnly, false/*bCollectDistanceToFrustum*/>(Context); });
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Far);
-		EntityQuery_NotVisibleRangeAndOffLOD.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) { CollectLODForChunk<bLocalViewersOnly>(Context); });
+		EntityQuery_NotVisibleRangeAndOffLOD.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context) { CollectLODForChunk<bLocalViewersOnly, false/*bCollectDistanceToFrustum*/>(Context); });
 	}
 }
 

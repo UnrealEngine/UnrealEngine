@@ -31,7 +31,7 @@ protected:
 	MASSLOD_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	MASSLOD_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
-	template <bool bLocalViewersOnly>
+	template <bool bLocalViewersOnly, bool bCollectDistanceToFrustum>
 	void CollectLODForChunk(FMassExecutionContext& Context);
 
 	template <bool bLocalViewersOnly>
