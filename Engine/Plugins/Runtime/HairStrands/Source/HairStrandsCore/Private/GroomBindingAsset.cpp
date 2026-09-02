@@ -1174,7 +1174,10 @@ static int32 GetClampedSkeletalMeshLOD(const USkeletalMesh* SkeletalMesh, int32 
 	const int32 BestAvailableLOD = SkeletalMesh->GetMinLodIdx(bForceLowestLODIdx);
 	#endif
 
-	return FMath::Max(RequestedMinLOD, BestAvailableLOD);
+	// Use the render resources to determine the num LOD count. Fall back on the source models in case the render resources are not available yet.
+	FSkeletalMeshRenderData* SkeletalMeshRenderData = SkeletalMesh->GetResourceForRendering();
+	const int32 NumLODs = SkeletalMeshRenderData ? SkeletalMeshRenderData->LODRenderData.Num() : SkeletalMesh->GetNumSourceModels();
+	return FMath::Clamp(RequestedMinLOD, BestAvailableLOD, NumLODs - 1);
 }
 
 static bool GetSkeletalMeshLOD(
