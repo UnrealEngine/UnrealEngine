@@ -5351,11 +5351,13 @@ void FActiveGameplayEffectsContainer::Uninitialize()
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	if (CVarFixPendingGameplayEffectNextAtUninitialize.GetValueOnAnyThread())
+	if (CVarFixPendingGameplayEffectNextAtUninitialize.GetValueOnAnyThread() && PendingGameplayEffectHead == nullptr)
 	{
-		// The drain above freed every pending node, so PendingGameplayEffectNext is left pointing into one of
-		// them (&FreedNode->PendingNext). Reset it the same way DecrementLock does at the end of a scope lock,
-		// so the tail pointer never outlives the nodes it points at.
+		// An empty head means the drain above freed every pending node, so PendingGameplayEffectNext is left
+		// pointing into one of them (&FreedNode->PendingNext). Reset it the same way DecrementLock does at the
+		// end of a scope lock, so the tail pointer never outlives the nodes it points at.
+		// The branches above that delete only the head node can leave live nodes still chained, and resetting
+		// the tail there would discard the position in a list that still holds unprocessed entries.
 		PendingGameplayEffectNext = &PendingGameplayEffectHead;
 	}
 }
