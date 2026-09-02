@@ -47,12 +47,6 @@ DEFINE_LOG_CATEGORY(LogDNA);
 
 namespace UE::RigLogicModule::Private
 {
-	// rl4's snapshot header magic ('RLDS'), used on load to distinguish current cooked dumps
-	// from data cooked before the header existed. Must match snapshotMagic in the RigLogicLib
-	// (RigLogicImpl.cpp). The swapped form covers the terse archive's byte order.
-	constexpr uint32 RigLogicSnapshotMagic = 0x524C4453u;
-	constexpr uint32 RigLogicSnapshotMagicSwapped = 0x53444C52u;
-
 	// Bump to force a recook of DNA assets embedding a RigLogic dump when the cooked layout
 	// changes outside rl4's own snapshot version (feeds the incremental cook dependency hash
 	// registered in UDNA::OnCookEvent).
@@ -673,37 +667,11 @@ void UDNA::Serialize(FArchive& Ar)
 					const FDNAConfig PassThroughConfig;
 					DNAReader = LoadDNAFromStream(&DNAStream, PassThroughConfig);
 
-					// The cooked payload is the raw rl4 snapshot. Current dumps self-identify
-					// through rl4's leading 'RLDS' header; data without it predates the header
-					// (or is the short-lived framed format) and can never restore, so don't
-					// attempt -- it recooks via the cook dependency hash. Peek the header's
-					// version fields for diagnostics; the terse archive's byte order may differ
-					// from ours, so accept the magic either way and swap the fields to match.
-					TSharedPtr<FRigLogic> RigLogic;
-					uint16 CookedRLMajor = 0;
-					uint16 CookedRLMinor = 0;
-
-					const int64 DumpStart = Ar.Tell();
-					uint32 MaybeMagic = 0;
-					Ar << MaybeMagic << CookedRLMajor << CookedRLMinor;
-					Ar.Seek(DumpStart);
-
-					if (MaybeMagic == UE::RigLogicModule::Private::RigLogicSnapshotMagic ||
-						MaybeMagic == UE::RigLogicModule::Private::RigLogicSnapshotMagicSwapped)
-					{
-						if (MaybeMagic == UE::RigLogicModule::Private::RigLogicSnapshotMagicSwapped)
-						{
-							CookedRLMajor = static_cast<uint16>((CookedRLMajor << 8) | (CookedRLMajor >> 8));
-							CookedRLMinor = static_cast<uint16>((CookedRLMinor << 8) | (CookedRLMinor >> 8));
-						}
-						RigLogic = FRigLogic::CreateFromArchive(&Ar, RigLogicConfiguration);
-					}
-					else
-					{
-						// No snapshot header: the peeked values are garbage, not versions.
-						CookedRLMajor = 0;
-						CookedRLMinor = 0;
-					}
+					// The cooked payload is the raw rl4 snapshot. restore() validates its own
+					// header (magic + version) before touching any structure, so stale or
+					// pre-header cooked data fails cleanly with a null result -- recooking the
+					// asset is the fix in every failure case.
+					TSharedPtr<FRigLogic> RigLogic = FRigLogic::CreateFromArchive(&Ar, RigLogicConfiguration);
 
 					if (RigLogic.IsValid())
 					{
@@ -713,13 +681,14 @@ void UDNA::Serialize(FArchive& Ar)
 							RigRuntimeContext = NewContext;
 						}
 					}
-					else if (CookedRLMajor != 0 || CookedRLMinor != 0)
-					{
-						UE_LOGF(LogDNA, Error, "RigLogic dump in cooked DNA asset failed to restore: cooked with RigLogicLib %u.%u, runtime is %u.%u. Animation will be disabled for this asset.", CookedRLMajor, CookedRLMinor, RL_MAJOR_VERSION, RL_MINOR_VERSION);
-					}
 					else
 					{
-						UE_LOGF(LogDNA, Error, "Cooked DNA asset carries no RigLogic snapshot header (predates RigLogicLib %u.%u); it must be recooked. Animation will be disabled for this asset.", RL_MAJOR_VERSION, RL_MINOR_VERSION);
+						UE_LOGF(LogDNA, Error, "Failed to restore RigLogic dump in cooked DNA asset %ls (runtime RigLogicLib %u.%u); the asset must be recooked. Animation will be disabled.", *GetPathName(), RL_MAJOR_VERSION, RL_MINOR_VERSION);
+						// Skip stale cooked asset data
+						if (Ar.GetLinker() == nullptr && Ar.Tell() < Ar.TotalSize())
+						{
+							Ar.Seek(Ar.TotalSize());
+						}
 					}
 				}
 			}
