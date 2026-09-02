@@ -2447,7 +2447,7 @@ bool FRigVMCreateFunctionVariantAction::Undo()
 	{
 		return false;
 	}
-	return GetController()->RemoveFunctionFromLibrary(NewFunctionName);
+	return GetController()->RemoveFunctionFromLibrary(NewFunctionName, false);
 }
 
 bool FRigVMCreateFunctionVariantAction::Redo()
