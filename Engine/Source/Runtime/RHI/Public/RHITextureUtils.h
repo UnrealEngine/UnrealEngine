@@ -80,7 +80,7 @@ namespace UE::RHITextureUtils
 	{
 		OutMipIndex = (SubresourceIndex % NumMips);
 		OutArrayIndex = (SubresourceIndex / NumMips) % NumSlices;
-		OutFaceIndex = (SubresourceIndex / (NumMips % NumSlices));
+		OutFaceIndex = (SubresourceIndex / (NumMips * NumSlices));
 	}
 
 	static uint64 CalculateSubresourceOffset(const FRHITextureDesc& Desc, int32 FaceIndex, int32 ArrayIndex, int32 MipIndex, uint64& OutStride, uint64& OutSize)
