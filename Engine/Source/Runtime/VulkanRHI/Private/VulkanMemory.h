@@ -133,6 +133,13 @@ enum class EDelayAcquireImageType
 
 extern EDelayAcquireImageType GVulkanDelayAcquireImage;
 
+enum class EVulkanResourceType
+{
+	Image,
+	Buffer,
+	Count
+};
+
 namespace VulkanRHI
 {
 	enum EVulkanAllocationType : uint8 {
@@ -162,12 +169,6 @@ namespace VulkanRHI
 	{
 		VulkanAllocationFlagsMapped = 0x1,
 		VulkanAllocationFlagsCanEvict= 0x2,
-	};
-
-	enum class EType
-	{
-		Image,
-		Buffer,
 	};
 
 
@@ -695,7 +696,7 @@ namespace VulkanRHI
 
 		void SetDefragging(FVulkanSubresourceAllocator* Allocator);
 		bool GetIsDefragging(FVulkanSubresourceAllocator* Allocator);
-		uint32 GetPageSizeBucket(FVulkanPageSizeBucket& BucketOut, EType Type, uint32 AllocationSize, bool bForceSingleAllocation);
+		uint32 GetPageSizeBucket(FVulkanPageSizeBucket& BucketOut, EVulkanResourceType Type, uint32 AllocationSize, bool bForceSingleAllocation);
 
 	protected:
 		enum {			
@@ -721,8 +722,8 @@ namespace VulkanRHI
 		TArray<FVulkanSubresourceAllocator*> ActivePages[MAX_BUCKETS];
 		TArray<FVulkanSubresourceAllocator*> UsedDedicatedImagePages;
 
-		bool TryRealloc(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, EType Type, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType);
-		bool AllocateResource(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, EType Type, uint32 Size, uint32 Alignment, bool bMapAllocation, bool bForceSeparateAllocation, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
+		bool TryRealloc(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, EVulkanResourceType Type, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType);
+		bool AllocateResource(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, EVulkanResourceType Type, uint32 Size, uint32 Alignment, bool bMapAllocation, bool bForceSeparateAllocation, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
 		bool AllocateDedicatedImage(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
 
 		friend class FMemoryManager;
@@ -833,25 +834,32 @@ namespace VulkanRHI
 
 		bool TryAllocateFromPool(FVulkanAllocation& OutAllocation, const FVulkanPoolConfig& InConfig, uint32 InSize, uint32 InAlignment, EVulkanAllocationType InType, EVulkanAllocationMetaType InMetaType);
 
-		// Copies the allocator pointers so callers can iterate without holding PoolAllocatorsLock.
+		// Copies the allocator pointers so callers can iterate
 		void GetPoolAllocatorsSnapshot(TArray<FVulkanPoolAllocator*>& OutPoolAllocators);
 
 		// PlacedResource instances are created up front, one per memory type; ManualSubAllocation ones
 		// appear on demand because their buffer usage flags are only known per request.
 		void InitPoolAllocators();
 		FVulkanPoolAllocator* FindOrCreatePoolAllocator(const FVulkanPoolConfig& InConfig);
-		FVulkanPoolAllocator* CreatePoolAllocatorNoLock(const FVulkanPoolConfig& InConfig);
 
 		// Fills in the sizing and alignment for a request that has already picked its routing key.
-		FVulkanPoolConfig MakePoolConfig(ERHIPoolResourceTypes InResourceTypes, ERHIResourceAllocationStrategy InStrategy, uint32 InMemoryTypeIndex, VkBufferUsageFlags InBufferUsageFlags, VkMemoryPropertyFlags InMemoryPropertyFlags) const;
+		FVulkanPoolConfig MakePlacedPoolConfig(EVulkanResourceType InResourceType, uint32 InMemoryTypeIndex) const;
+		FVulkanPoolConfig MakeManualPoolConfig(VkBufferUsageFlags InBufferUsageFlags, VkMemoryPropertyFlags InMemoryPropertyFlags) const;
 		uint64 GetPoolSizeForMemoryType(uint32 InMemoryTypeIndex, bool bInIsImage) const;
+
+		uint32 GetPlacedPoolCount() const
+		{
+			return (uint32)EVulkanResourceType::Count * DeviceMemoryManager->GetNumMemoryTypes();
+		}
 
 		FVulkanDevice& Device;
 		FDeviceMemoryManager* DeviceMemoryManager;
 		TArray<FVulkanResourceHeap*> ResourceTypeHeaps;
 
-		FRWLock PoolAllocatorsLock;  // protects against resizing of the array (RenderThread<->RHIThread)
-		TArray<TUniquePtr<FVulkanPoolAllocator>> PoolAllocators;
+		// Use RHICore's pool allocators
+		TStaticArray<TUniquePtr<FVulkanPoolAllocator>, VK_MAX_MEMORY_TYPES> PlacedResourcePoolAllocators[(int32)EVulkanResourceType::Count];
+		FRWLock ManuallySubAllocatedPoolAllocatorsLock;  // protects against resizing of the array (RenderThread<->RHIThread)
+		TArray<TUniquePtr<FVulkanPoolAllocator>> ManuallySubAllocatedPoolAllocators;
 
 		// One alignment covers every image pool because Vulkan reports image alignment per resource and
 		// FRHIMemoryPool takes a single value; probed once from representative images at Init.

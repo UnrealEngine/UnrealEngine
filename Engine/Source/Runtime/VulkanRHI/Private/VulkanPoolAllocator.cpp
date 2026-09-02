@@ -198,7 +198,7 @@ FVulkanPoolAllocator::FVulkanPoolAllocator(FVulkanDevice& InDevice, const FVulka
 	checkf(InConfig.MaxAllocationSize <= InConfig.PoolSize,
 		TEXT("Vulkan pool max allocation %u exceeds its pool size %llu."), InConfig.MaxAllocationSize, InConfig.PoolSize);
 
-	checkf(InConfig.Strategy == ERHIResourceAllocationStrategy::PlacedResource || !InConfig.ContainsImages(),
+	checkf(InConfig.Strategy == ERHIResourceAllocationStrategy::PlacedResource || InConfig.GetResourceType() == EVulkanResourceType::Buffer,
 		TEXT("Images cannot be byte ranges of a shared VkBuffer, so an image pool must be PlacedResource."));
 
 	Initialize(InConfig.ResourceTypes);
@@ -426,7 +426,7 @@ FRHIMemoryPool* FVulkanPoolAllocator::CreateNewPool(int16 InPoolIndex, uint32 In
 
 bool FVulkanPoolAllocator::IsDefragEnabled()
 {
-	const bool bIsImages = Config.ContainsImages();
+	const bool bIsImages = Config.GetResourceType() == EVulkanResourceType::Image;
 
 	// :todo-jn: Buffers are not supported for now (need to handle cached VkDeviceAddress in other systems)
 	if (!bIsImages)
@@ -646,7 +646,7 @@ void FVulkanPoolAllocator::GetMemoryDump(VulkanRHI::FResourceHeapStats& OutStats
 		LiveBlockCount = Blocks.Num();
 	}
 
-	if (Config.ContainsImages())
+	if (Config.GetResourceType() == EVulkanResourceType::Image)
 	{
 		OutStats.UsedImageMemory += MemoryUsed;
 		OutStats.ImagePages += AllocatedPageCount;
@@ -668,7 +668,7 @@ void FVulkanPoolAllocator::DumpPools(FOutputDevice& Ar)
 
 	Ar.Logf(TEXT("  memory type %u / %s / %s: %d pool(s)"),
 		Config.MemoryTypeIndex,
-		Config.ContainsImages() ? TEXT("Images") : TEXT("Buffers"),
+		Config.GetResourceType() == EVulkanResourceType::Image ? TEXT("Images") : TEXT("Buffers"),
 		Config.Strategy == ERHIResourceAllocationStrategy::PlacedResource ? TEXT("Placed") : TEXT("ManualSubAlloc"),
 		Pools.Num());
 

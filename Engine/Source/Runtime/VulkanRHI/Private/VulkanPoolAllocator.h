@@ -47,9 +47,11 @@ struct FVulkanPoolConfig
 	// Only device local memory is worth compacting
 	bool bDeviceLocal = false;
 
-	bool ContainsImages() const
+	EVulkanResourceType GetResourceType() const
 	{
-		return EnumHasAnyFlags(ResourceTypes, ERHIPoolResourceTypes::RTDSTextures | ERHIPoolResourceTypes::NonRTDSTextures);
+		return EnumHasAnyFlags(ResourceTypes, ERHIPoolResourceTypes::RTDSTextures | ERHIPoolResourceTypes::NonRTDSTextures) ?
+			EVulkanResourceType::Image :
+			EVulkanResourceType::Buffer;
 	}
 };
 
@@ -121,7 +123,7 @@ public:
 
 	bool IsImagePool() const
 	{
-		return Config.ContainsImages();
+		return Config.GetResourceType() == EVulkanResourceType::Image;
 	}
 
 	void ReleaseEmptyPools(uint32 InFrameLag, bool bForceFree);
