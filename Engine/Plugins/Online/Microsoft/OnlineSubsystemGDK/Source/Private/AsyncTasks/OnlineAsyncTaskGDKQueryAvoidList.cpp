@@ -2,7 +2,6 @@
 
 #if WITH_GRDK
 #include "OnlineAsyncTaskGDKQueryAvoidList.h"
-#include "Algo/AnyOf.h"
 #include "OnlineIdentityInterfaceGDK.h"
 #include "OnlineSubsystemGDKPrivate.h"
 #include "OnlineSubsystemGDK.h"
@@ -80,26 +79,34 @@ void FOnlineAsyncTaskGDKQueryAvoidList::Finalize()
 	if (bWasSuccessful)
 	{
 		TArray<TSharedRef<FOnlineBlockedPlayerGDK>>& CachedAvoidList = Subsystem->GetFriendsGDK()->AvoidListMap.FindOrAdd(UserIdGDK);
+
+		// Index the previously cached entries so existing weakptrs stay valid
+		TUniqueNetIdMap<TSharedRef<FOnlineBlockedPlayerGDK>> PreviouslyBlockedById;
+		PreviouslyBlockedById.Reserve(CachedAvoidList.Num());
+
+		for (const TSharedRef<FOnlineBlockedPlayerGDK>& PreviouslyBlockedEntry : CachedAvoidList)
+		{
+			PreviouslyBlockedById.Emplace(PreviouslyBlockedEntry->UniqueNetIdGDK, PreviouslyBlockedEntry);
+		}
+
+		// Anyone newly present in the queried list is a new block; a differing count means someone was
+		// unblocked. Together these cover every change to the set of blocked users.
+		bBlockListChanged = CachedAvoidList.Num() != AvoidList.Num();
+		for (TSharedRef<FOnlineBlockedPlayerGDK>& CurrentlyBlockedEntry : AvoidList)
+		{
+			if (const TSharedRef<FOnlineBlockedPlayerGDK>* PreviouslyBlockedEntry = PreviouslyBlockedById.Find(CurrentlyBlockedEntry->UniqueNetIdGDK))
+			{
+				// Still blocked - keep the cached object so existing weak pointers to it stay valid
+				CurrentlyBlockedEntry = *PreviouslyBlockedEntry;
+			}
+			else
+			{
+				bBlockListChanged = true;
+			}
+		}
+
 		// Cache new avoid list and keep previously cached list
 		Swap(CachedAvoidList, AvoidList);
-		
-		if (CachedAvoidList.Num() != AvoidList.Num())
-		{
-			bBlockListChanged = true;
-		}
-		else if (!AvoidList.IsEmpty())
-		{
-			// Check whether the entries match
-			FUniqueNetIdSet PreviousUsersInAvoidList;
-			for (const TSharedRef<FOnlineBlockedPlayerGDK>& PreviouslyBlockedEntry : AvoidList)
-			{
-				PreviousUsersInAvoidList.Emplace(MoveTemp(PreviouslyBlockedEntry->UniqueNetIdGDK));
-			}
-			bBlockListChanged = Algo::AnyOf(CachedAvoidList, [&PreviousUsersInAvoidList](const TSharedRef<FOnlineBlockedPlayerGDK>& CurrentlyBlockedEntry)
-				{
-					return !PreviousUsersInAvoidList.Contains(CurrentlyBlockedEntry->UniqueNetIdGDK);
-				});
-		}
 	}
 }
 
