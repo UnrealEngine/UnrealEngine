@@ -611,6 +611,13 @@ private:
 	void RemoveDeferredSignalAt(int32 Index);
 	void MaterializeStagingSubGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* NodeBeingInserted = nullptr);
 	UE_API void ExecutePendingOperations();
+	// Sole writer of FExecutionSubGraph::SuspendedNode; keeps NumSuspendedGraphs in step.
+	void SetSuspendedNode(FExecutionSubGraph& Graph, FUpdateNodeBase* Node);
+	// Sole path for dropping a graph from SubGraphs (which destroys it); settles its suspension.
+	void DestroySubGraph(FExecutionSubGraph* Graph);
+#if DO_CHECK
+	void ValidateSuspendedGraphCount() const;
+#endif
 	UE_API bool RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* FromNode, float DT);
 	UE_API void RunLinkedGraph(FGraphLinkNode& LinkNode, float DT);
 	UE_API void Signal(TNotNull<FUpdateNodeBase*> UpdateNode);
@@ -622,6 +629,11 @@ private:
 	TArray<TUniquePtr<FExecutionSubGraph>> SubGraphs;
 	TArray<FExecutionSubGraph*> SignaledGraphs;
 	TArray<FExecutionSubGraph*> NonSignalableGraphs;
+
+	// Exact count of subgraphs holding a suspension, so Unregister need not walk SubGraphs. Kept
+	// exact by SetSuspendedNode plus DestroySubGraph; an over-count would make Unregister defer
+	// every unregistration forever, so ValidateSuspendedGraphCount checks it per frame.
+	int32 NumSuspendedGraphs = 0;
 
 	// pending signals
 	TArray<FUpdateConnectorWeak> SignaledConnectors;

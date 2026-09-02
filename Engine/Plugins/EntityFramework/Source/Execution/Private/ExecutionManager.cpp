@@ -1234,24 +1234,10 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 
 	checkf(!Connector.UpdateNode->bPendingRemove, TEXT("Attempting to unregister a node that is already pending removal"));
 
-	//@todo-ec: make this a state var instead?
-	auto HasSuspendedGraph = [this] () -> bool
-	{
-		for (const TUniquePtr<FExecutionSubGraph>& SubGraph : SubGraphs)
-		{
-			if (SubGraph->SuspendedNode)
-			{
-				return true;
-			}
-		}
-
-		return false;
-	};
-
 	// If executing or in between continuation calls we must defer unregistration since we don't rebuild the
 	// graph on continue and doing the unregistration will leave a zombie node in the list to be called  (or
 	// we rebuild the graph at the next continue but that seems abusive)
-	if (bIsExecuting || UpdateNode->bPendingFinishRegister || (/*Connector.UpdateNode->SubGraph && */HasSuspendedGraph() && !bAllowContinuationReorders))
+	if (bIsExecuting || UpdateNode->bPendingFinishRegister || (NumSuspendedGraphs > 0 && !bAllowContinuationReorders))
 	{
 		// prevent updates from being called (from the node) so
 		UpdateNode->DisableUpdate(Connector);
@@ -1443,7 +1429,7 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 				UpdateNode->SubGraph->NumberOfNodes--;
 				if (UpdateNode->SubGraph->Nodes.IsEmpty())
 				{
-					SubGraphs.RemoveAll([UpdateNode](const TUniquePtr<FExecutionSubGraph>& G) { return G.Get() == UpdateNode->SubGraph; });
+					DestroySubGraph(UpdateNode->SubGraph);
 				}
 				else if (RemovedIdx < UpdateNode->SubGraph->Nodes.Num())
 				{
@@ -2043,7 +2029,7 @@ void FExecutionManager::FlushPendingRemovalsIncremental()
 			{
 				SignaledGraphs.Remove(Graph);
 				NonSignalableGraphs.Remove(Graph);
-				SubGraphs.RemoveAll([Graph](const TUniquePtr<FExecutionSubGraph>& G) { return G.Get() == Graph; });
+				DestroySubGraph(Graph);
 			}
 			else if (Graph->bStaging)
 			{
@@ -2134,7 +2120,7 @@ void FExecutionManager::FlushPendingRemovalsIncremental()
 		{
 			SignaledGraphs.Remove(Graph);
 			NonSignalableGraphs.Remove(Graph);
-			SubGraphs.RemoveAll([Graph](const TUniquePtr<FExecutionSubGraph>& G) { return G.Get() == Graph; });
+			DestroySubGraph(Graph);
 			continue;
 		}
 
@@ -2269,6 +2255,8 @@ void FExecutionManager::AssignSubGraphs()
 					SignaledNodes.Add(Node);
 				Node->SubGraph = nullptr;
 			}
+			// The rebuild discards any suspension; settle it before the graph goes away.
+			SetSuspendedNode(*Graph, nullptr);
 			// OwnedGraph (and the FExecutionSubGraph it owns) is destroyed here.
 		}
 	}
@@ -2949,7 +2937,7 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 	MergedGraph->NumberOfNodes = MergedGraph->Nodes.Num();
 	// Transferred bits can only add pending-signal state; the survivor's own state is untouched.
 	MergedGraph->bIsSignaled = MergedGraph->bIsSignaled || bTransferredSignal;
-	MergedGraph->SuspendedNode = InheritedSuspendedNode;
+	SetSuspendedNode(*MergedGraph, InheritedSuspendedNode);
 
 	// Restore the transient stamps BEFORE the absorbed graphs are destroyed, then disarm the
 	// scope guard (it would dereference freed graphs otherwise).
@@ -2963,7 +2951,7 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 		FExecutionSubGraph* Absorbed = TouchedSubGraphs[SortedGraphIndices[k]];
 		SignaledGraphs.Remove(Absorbed);
 		NonSignalableGraphs.Remove(Absorbed);
-		SubGraphs.RemoveAll([Absorbed](const TUniquePtr<FExecutionSubGraph>& G) { return G.Get() == Absorbed; });
+		DestroySubGraph(Absorbed);
 	}
 	TouchedSubGraphs.Reset();
 
@@ -3253,6 +3241,43 @@ void FExecutionManager::ExecutePendingOperations()
 	NumPendingUnregisterOps = 0;
 }
 
+void FExecutionManager::SetSuspendedNode(FExecutionSubGraph& Graph, FUpdateNodeBase* Node)
+{
+	if (Node && !Graph.SuspendedNode)
+	{
+		++NumSuspendedGraphs;
+	}
+	else if (!Node && Graph.SuspendedNode)
+	{
+		--NumSuspendedGraphs;
+	}
+
+	Graph.SuspendedNode = Node;
+}
+
+void FExecutionManager::DestroySubGraph(FExecutionSubGraph* Graph)
+{
+	// Settle the suspension before the owning TUniquePtr releases.
+	SetSuspendedNode(*Graph, nullptr);
+	SubGraphs.RemoveAll([Graph](const TUniquePtr<FExecutionSubGraph>& G) { return G.Get() == Graph; });
+}
+
+#if DO_CHECK
+void FExecutionManager::ValidateSuspendedGraphCount() const
+{
+	int32 ActualCount = 0;
+	for (const TUniquePtr<FExecutionSubGraph>& SubGraph : SubGraphs)
+	{
+		if (SubGraph->SuspendedNode)
+		{
+			++ActualCount;
+		}
+	}
+
+	checkf(ActualCount == NumSuspendedGraphs, TEXT("NumSuspendedGraphs is %d but %d subgraphs are suspended"), NumSuspendedGraphs, ActualCount);
+}
+#endif
+
 bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* FromNode, float DT)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Execute::RunGraph);
@@ -3272,11 +3297,11 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 				continue;
 			}
 			FromNode = nullptr;
-			Graph.SuspendedNode = nullptr;
+			SetSuspendedNode(Graph, nullptr);
 		}
 		else if (Node->Type == FUpdateNodeBase::Continuation)
 		{
-			Graph.SuspendedNode = Node;
+			SetSuspendedNode(Graph, Node);
 			return false;
 		}
 
@@ -3356,7 +3381,7 @@ void FExecutionManager::RunLinkedGraph(FGraphLinkNode& LinkNode, float DT)
 	// Enter the stand alone graph like Continue would
 	if (!LinkedGraph->SuspendedNode)
 	{
-		LinkedGraph->SuspendedNode = LinkedNode;
+		SetSuspendedNode(*LinkedGraph, LinkedNode);
 	}
 
 	if (LinkedGraph->SuspendedNode == LinkedNode)
@@ -3411,6 +3436,10 @@ bool FExecutionManager::Execute(float DT)
 
 	ReOrderNodesAndBreakCycles();
 
+	// Per-frame probe, not a fence: graphs are still destroyed after this point. Runs here because
+	// SubGraphs is freshly rebuilt and null-free.
+	checkCode(ValidateSuspendedGraphCount());
+
 	// @todo-ec : add support for interval management
 	// @todo-ec : add support for multithreaded execution
 
@@ -3426,7 +3455,7 @@ bool FExecutionManager::Execute(float DT)
 		if (Graph->SuspendedNode)
 		{
 			UE_LOGF(LogExecutionManager, Verbose, "Execute: discarding unresumed suspension at '%ls' (graph restarted)", *Graph->SuspendedNode->GetName());
-			Graph->SuspendedNode = nullptr;
+			SetSuspendedNode(*Graph, nullptr);
 		}
 
 		bAllGraphHaveFinishExecuting &= RunGraph(*Graph, nullptr, DT);
@@ -3464,7 +3493,7 @@ bool FExecutionManager::Execute(float DT)
 
 		if (RunGraph(*Graph, /*FromNode*/nullptr, DT))
 		{
-			Graph->SuspendedNode = nullptr;
+			SetSuspendedNode(*Graph, nullptr);
 			if (Graph->SignaledNode.Find(true) != INDEX_NONE)
 			{
 				// Signals raised during the run past their node's consume point are kept: requeue
@@ -3649,7 +3678,7 @@ bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 			// alone continuations and the implicit head-of-graph world phase form
 			if (!Graph->SuspendedNode && Graph->UpdateNodeList.Num() > 0 && Graph->UpdateNodeList[0] == FromNode)
 			{
-				Graph->SuspendedNode = FromNode;
+				SetSuspendedNode(*Graph, FromNode);
 			}
 
 			checkf(!Graph->bIsSignalable, TEXT("Not expecting a signalable graph in the non signalable list"));
