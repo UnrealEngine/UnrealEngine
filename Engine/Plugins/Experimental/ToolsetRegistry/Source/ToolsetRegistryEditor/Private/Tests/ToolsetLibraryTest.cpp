@@ -17,6 +17,7 @@
 #include "PropertyPermissionList.h"
 
 #include "Animation/AnimNode_Root.h"
+#include "Animation/MeshDeformerCollection.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataAsset.h"
 #include "Factories/DataAssetFactory.h"
@@ -2575,9 +2576,9 @@ void FToolsetLibrarySpec::Define()
 			// so each GetAssetsByPackageName lookup resolves to exactly one, known asset.
 			UDataAssetFactory* Factory = NewObject<UDataAssetFactory>();
 			UObject* ReferencingAsset = IAssetTools::Get().CreateAsset(
-				TEXT("ToolsetLibraryCanReferenceFromTest"), TEXT("/Game"), UDataAsset::StaticClass(), Factory);
+				TEXT("ToolsetLibraryCanReferenceFromTest"), TEXT("/Game"), UMeshDeformerCollection::StaticClass(), Factory);
 			UObject* ReferencedAsset = IAssetTools::Get().CreateAsset(
-				TEXT("ToolsetLibraryCanReferenceToTest"), TEXT("/Game"), UDataAsset::StaticClass(), Factory);
+				TEXT("ToolsetLibraryCanReferenceToTest"), TEXT("/Game"), UMeshDeformerCollection::StaticClass(), Factory);
 			ON_SCOPE_EXIT
 			{
 				UEditorAssetLibrary::DeleteLoadedAsset(ReferencingAsset);
