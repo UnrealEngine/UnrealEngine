@@ -17,6 +17,105 @@
 #include "DynamicMeshToMeshDescription.h"
 #include "SceneManagement.h"
 
+#include "DerivedDataRequestOwner.h"
+#include "DerivedDataRequestTypes.h"
+#include "HAL/IConsoleManager.h"
+#include "Hash/Blake3.h"
+#include "MeshPartitionDependencyContext.h"
+#include "MeshPartitionDerivedDataUtils.h"
+#include "MeshPartitionHashUtils.h"
+#include "ProfilingDebugging/CookStats.h"
+#include "Serialization/CustomVersion.h"
+#include "Serialization/LargeMemoryWriter.h"
+#include "Serialization/MemoryReader.h"
+
+namespace UE::MeshPartition::StaticMeshTransformerPrivate
+{
+	const FDerivedDataChannel& GetSimplifiedLODChannel()
+	{
+		static const FDerivedDataChannel Channel{
+			UE::DerivedData::FCacheBucket(TEXT("MeshPartitionSimplifiedLOD")),
+			UE::DerivedData::FValueId::FromName("SimplifiedMeshPartitionLODMesh"),
+			UE::FSharedString(TEXT("MeshPartitionLOD")) };
+		return Channel;
+	}
+
+	void SerializeSimplifiedLODPayload(FArchive& Ar, Geometry::FDynamicMesh3& InOutMesh, MeshPartition::FSimplifyMeasuredDeviation& InOutDeviation)
+	{
+		Ar << InOutDeviation.SymmetricMaxDeviation;
+		Ar << InOutDeviation.OneSidedMaxDeviation;
+
+		InOutMesh.Serialize(Ar);
+	}
+
+	const FCustomVersionContainer& GetSimplifiedLODPayloadCustomVersions()
+	{
+		static const FCustomVersionContainer CustomVersions = HarvestPayloadCustomVersions(
+			[](FArchive& Ar)
+			{
+				Geometry::FDynamicMesh3 EmptyMesh;
+				MeshPartition::FSimplifyMeasuredDeviation EmptyDeviation;
+				SerializeSimplifiedLODPayload(Ar, EmptyMesh, EmptyDeviation);
+			});
+		return CustomVersions;
+	}
+
+	FBlake3Hash ComputeSimplifiedLODBuildKey(const FMeshPartitionSimplifyCoreParams& InCoreParams, const bool bInShouldRecomputeTangents, const FBlake3Hash& InMeshContentHash)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::StaticMesh::ComputeSimplifiedLODBuildKey);
+
+		MeshPartition::FDependencyHash SettingsHash;
+
+		static const FGuid SimplifiedLODBuildVersionKey(TEXT("69dce4ed-1dc4-4c3d-bf94-30c21c85f9bf"));
+		SettingsHash += SimplifiedLODBuildVersionKey;
+
+		for (const ::FCustomVersion& CustomVersion : GetSimplifiedLODPayloadCustomVersions().GetAllVersions())
+		{
+			SettingsHash += CustomVersion.Key;
+			SettingsHash += CustomVersion.Version;
+		}
+
+		SettingsHash.AddUStructDependencyViaReflection(InCoreParams);
+
+		SettingsHash += bInShouldRecomputeTangents;
+
+		FBlake3 Hasher;
+
+		AppendHashPODType(Hasher, SettingsHash.GetDependentDataHash());
+
+		AppendHashPODType(Hasher, MeshPartition::FMeshData::GetVersionKey());
+		AppendHashPODType(Hasher, InMeshContentHash);
+
+		return Hasher.Finalize();
+	}
+
+	struct FSimplifiedLODBuildState
+	{
+		FMeshPartitionTransformerSimplificationSettings ResolvedSettings;
+
+		FBlake3Hash BuildKey;
+
+		Geometry::FDynamicMesh3 SimplifiedMesh;
+
+		MeshPartition::FSimplifyMeasuredDeviation Deviations;
+
+		int32 BeforeTriangleCount = 0;
+	};
+
+	void SaveSimplifiedLODToDDC(const FBlake3Hash& InBuildKey, const Geometry::FDynamicMesh3& InSimplifiedMesh, const MeshPartition::FSimplifyMeasuredDeviation& InDeviation)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SaveSimplifiedLODToDDC);
+
+		// Note: important for this archive to be bIsPersistent = false otherwise the serialize function of FDynamicMesh
+		// will try to compress its buffers. Instead, the full payload is compressed and we would end up double compressing it unnecessarily.
+		FLargeMemoryWriter Ar(0, /*bIsPersistent*/ false);
+
+		SerializeSimplifiedLODPayload(Ar, const_cast<Geometry::FDynamicMesh3&>(InSimplifiedMesh), const_cast<MeshPartition::FSimplifyMeasuredDeviation&>(InDeviation));
+
+		SaveDerivedDataPayload(GetSimplifiedLODChannel(), InBuildKey, MakeMemoryView(Ar.GetData(), Ar.TotalSize()));
+	}
+} // namespace UE::MeshPartition::StaticMeshTransformerPrivate
+
 namespace UE::MeshPartition
 {
 
@@ -84,6 +183,15 @@ double ComputeMaxDeviationForScreenSize(double InScreenSize, double InBoundsSphe
 	return ViewDistance * (double)InPixelError / 960.0;
 }
 
+// Geometric ScreenSize fallback for LODs where neither the user nor the simplifier supplies a
+// value. Mirrors the engine's auto-compute path (StaticMesh.cpp:3115) - we disable the engine
+// fallback by calling SetAutoComputeLODScreenSize(false), so we must reproduce its progression.
+float GetGeometricFallbackScreenSize(const int32 InLODIndex)
+{
+	constexpr float AutoComputeLODPowerBase = 0.75f; // Mirrors UE::StaticMesh::Private::Constants::AutoComputeLODPowerBase.
+	return (InLODIndex == 0) ? 1.0f : FMath::Pow(AutoComputeLODPowerBase, InLODIndex);
+}
+
 // Resolve mode-driven derived fields. The user-facing settings declare *intent*; the simplifier
 // consumes raw numbers (ErrorTolerance, MaxTrianglesFraction). For modes that derive one of those
 // from ScreenSize, compute the derived value here so the downstream simplifier path stays
@@ -126,6 +234,55 @@ FMeshPartitionTransformerSimplificationSettings ResolveSimplifierSettings(
 
 bool FStaticMeshTransformer::Execute(MeshPartition::FTransformerContext& InTransformerContext) const
 {
+	using namespace StaticMeshTransformerPrivate;
+	
+	//                    ┌──────────────────────┐
+	//                    │  CreateStaticMeshes  │  [game thread]
+	//                    │  one mesh per unit   │
+	//                    └──────────┬───────────┘
+	//                               v
+	//              ┌────────────────┴────────────────┐
+	//              │      fan out over N units       │
+	//              └────────────────┬────────────────┘
+	//         ┌─────────────────────┼─────────────────────┐
+	//         v                     v                     v
+	// ┌───────────────┐     ┌───────────────┐     ┌───────────────┐
+	// │ StartStaticM. │     │ StartStaticM. │ ... │ StartStaticM. │  [workers]
+	// └───────┬───────┘     └───────┬───────┘     └───────┬───────┘
+	//         │                     │                     │
+	//         └─────────────────────┼─────────────────────┘
+	//                               v
+	//              ┌────────────────┴────────────────┐
+	//              │     fan out over reduced LODs   │
+	//              └────────────────┬────────────────┘
+	//                    ┌──────────┴──────────┐
+	//                    v                     v
+	//            ┌───────────────┐     ┌───────────────┐
+	//            │  DDC request  │ ... │  DDC request  │
+	//            └───────┬───────┘     └───────┬───────┘
+	//                    v                     v
+	//            ┌───────────────────────────────────┐
+	//            │       BuildSimplifiedLOD          │
+	//            │   hit? ──> deserialize payload    │
+	//            │   miss? ─> simplify + write DDC   │
+	//            └────────────────┬──────────────────┘
+	//                             v
+	//            ┌───────────────────────────────────┐
+	//            │        BuildStaticMeshLODs        │
+	//            │  mesh descriptions + ScreenSize   │
+	//            └────────────────┬──────────────────┘
+	//                             v
+	//                 ╔═══════════════════════╗
+	//                 ║ DDCRequestOwner.Wait  ║  [join / blocks]
+	//                 ╚═══════════┬═══════════╝
+	//                             v
+	//                 ┌───────────────────────┐
+	//                 │  FinalizeStaticMeshes │  [game thread]
+	//                 │  Nanite + attach      │
+	//                 └───────────────────────┘
+
+	const int32 UnitCount = InTransformerContext.TransformerUnits.Num();
+
 	UE::Tasks::TTask<TArray<UStaticMesh*>> CreateStaticMeshesTask = UE::Tasks::Launch(TEXT("FStaticMeshTransformer::CreateStaticMeshes"), [this,
 		&InTransformerContext]() mutable
 		{
@@ -136,27 +293,42 @@ bool FStaticMeshTransformer::Execute(MeshPartition::FTransformerContext& InTrans
 	);
 
 	TArray<UE::Tasks::FTask> BuildStaticMeshTasks;
+	BuildStaticMeshTasks.SetNum(UnitCount);
 
-	BuildStaticMeshTasks.SetNum(InTransformerContext.TransformerUnits.Num());
+	UE::DerivedData::FRequestOwner DDCRequestOwner(UE::DerivedData::EPriority::Normal);
 
-	for (int32 Index = 0; Index < InTransformerContext.TransformerUnits.Num(); ++Index)
 	{
-		BuildStaticMeshTasks[Index] = UE::Tasks::Launch(TEXT("FStaticMeshTransformer::BuildMesh"), [this,
-			&InTransformerContext,
-			&CreateStaticMeshesTask,
-			Index]() mutable
-			{
-				BuildStaticMesh(InTransformerContext, CreateStaticMeshesTask, Index);
-			}, UE::Tasks::Prerequisites(CreateStaticMeshesTask));
+
+		// Every request appended to DDCRequestOwner must be issued while this barrier is alive, otherwise the owner
+		// could consider itself complete in between two requests, eg. if the first request already came back before
+		// we queued up the next one
+		UE::DerivedData::FRequestBarrier RequestBarrier(DDCRequestOwner);
+
+		for (int32 Index = 0; Index < UnitCount; ++Index)
+		{
+			BuildStaticMeshTasks[Index] = UE::Tasks::Launch(TEXT("FStaticMeshTransformer::BuildMesh"),
+				[this, &InTransformerContext, &CreateStaticMeshesTask, &DDCRequestOwner, Index]() mutable
+				{
+					StartStaticMeshBuild(InTransformerContext, CreateStaticMeshesTask, DDCRequestOwner, Index);
+				},
+				UE::Tasks::Prerequisites(CreateStaticMeshesTask)
+			);
+		}
+
+		// Wait until the initial set of tasks are launched which include all the DDC requests before dropping the FRequestBarrier.
+		UE::Tasks::Wait(BuildStaticMeshTasks);
 	}
 
-	UE::Tasks::FTask FinalizeStaticMeshesTask = UE::Tasks::Launch(TEXT("FStaticMeshTransformer::FinalizeStaticMeshes"), [this,
-		&CreateStaticMeshesTask,
-		&InTransformerContext]() mutable
+	// Blocks until every unit's LODs are built and wired into its static mesh.
+	// The RequestOwner also owns the subsequent task chain if the ddc Get was a miss and we had to rebuild.
+	DDCRequestOwner.Wait();
+
+	UE::Tasks::FTask FinalizeStaticMeshesTask = UE::Tasks::Launch(TEXT("FStaticMeshTransformer::FinalizeStaticMeshes"),
+		[this, &CreateStaticMeshesTask, &InTransformerContext]() mutable
 		{
 			FinalizeStaticMeshes(InTransformerContext, CreateStaticMeshesTask);
 		},
-		UE::Tasks::Prerequisites(BuildStaticMeshTasks),
+		UE::Tasks::Prerequisites(CreateStaticMeshesTask),
 		UE::Tasks::ETaskPriority::Normal,
 		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri
 	);
@@ -241,8 +413,10 @@ TArray<UStaticMesh*> FStaticMeshTransformer::CreateStaticMeshes(MeshPartition::F
 	return Results;
 }
 
-void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask, const int32 InTransformerUnitIndex) const
+void FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const int32 InTransformerUnitIndex) const
 {
+	using namespace StaticMeshTransformerPrivate;
+
 	if ((InTransformerContext.bWasCancelled) || (InTransformerContext.TransformerUnits.Num() <= InTransformerUnitIndex))
 	{
 		return;
@@ -279,27 +453,27 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		return;
 	}
 
-	const FMeshData* MeshDataToConvert = TransformerUnit.MeshData.Get();
+	// The LOD build below runs as a continuation task that can outlive this function, so any destructive
+	// mutation of the transformer mesh data must be performed on a heap-owned copy of the mesh.
+	TSharedRef<const FMeshData> MeshDataToConvert = TransformerUnit.MeshData.ToSharedRef();
 
-	// if a destructive mutation to the transformer mesh data must be performed,
-	// we must create a local stack-copy of the mesh for that operation.
-	FMeshData ModifiedMeshData;
 	const bool bMustModifyTransformerMesh = TransformerUnit.bShouldRecomputeNormals || bApplyMeshSkirt;
 	if (bMustModifyTransformerMesh)
 	{
-		ModifiedMeshData.Copy(*TransformerUnit.MeshData);
+		TSharedRef<FMeshData> ModifiedMeshData = MakeShared<FMeshData>();
+		ModifiedMeshData->Copy(*TransformerUnit.MeshData);
 		
 		if (TransformerUnit.bShouldRecomputeNormals)
 		{
-			ModifiedMeshData.RecomputeNormals();
+			ModifiedMeshData->RecomputeNormals();
 		}
 
 		if (bApplyMeshSkirt)
 		{
-			MeshPartition::AddMeshSkirt(ModifiedMeshData, MeshSkirtSettings);
+			MeshPartition::AddMeshSkirt(*ModifiedMeshData, MeshSkirtSettings);
 		}
 		
-		MeshDataToConvert = &ModifiedMeshData;
+		MeshDataToConvert = ModifiedMeshData;
 	}
 
 	if (LODs.Num() == 0)
@@ -329,54 +503,223 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 	const UE::Geometry::FAxisAlignedBox3d MeshBounds = MeshDataToConvert->GetBounds();
 	const double BoundsSphereRadius = MeshBounds.DiagonalLength() * 0.5;
 
-	// Fill out all of the LOD source models with mesh descriptions and disable engine-side reduction
-	// (each LOD already has a fully-baked MeshDescription, either copied from MeshData or simplified).
+	// An empty section produces empty LODs, which are cheaper to regenerate than to round trip through the cache.
+	const bool bAnyLODWillSimplify = MeshDataToConvert->TriangleCount() > 0 &&
+		LODs.ContainsByPredicate([](const MeshPartition::FLODSettings& InLODSettings) { return InLODSettings.bReduceMesh; });
+
+	const bool bAllowDDCRead = bAnyLODWillSimplify && IsMeshPartitionDerivedDataReadEnabled();
+	const bool bAllowDDCWrite = bAnyLODWillSimplify && IsMeshPartitionDerivedDataWriteEnabled();
+
+	// Every reduced LOD simplifies the same input mesh (skirt and normals already applied above), so hash its
+	// contents once here; the per-LOD build keys below combine it with each LOD's resolved simplifier settings.
+	FBlake3Hash MeshContentHash;
+	if (bAllowDDCRead || bAllowDDCWrite)
+	{
+		FBlake3 MeshHasher;
+		AppendHash(MeshHasher, *MeshDataToConvert);
+		MeshContentHash = MeshHasher.Finalize();
+	}
+
+	TSharedRef<TArray<FSimplifiedLODBuildState>> LODStates = MakeShared<TArray<FSimplifiedLODBuildState>>();
+	LODStates->SetNum(LODCount);
+
+	TArray<UE::Tasks::FTask> PendingLODBuilds;
+
 	for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 	{
 		const MeshPartition::FLODSettings& LODSettings = LODs[LODIndex];
-		FStaticMeshSourceModel& LODSourceModel = StaticMesh->GetSourceModel(LODIndex);
-		LODSourceModel.ReductionSettings = {};
-
-		// Geometric ScreenSize fallback for LODs where neither the user nor the simplifier supplies a
-		// value. Mirrors the engine's auto-compute path (StaticMesh.cpp:3115) - we disable the engine
-		// fallback by calling SetAutoComputeLODScreenSize(false), so we must reproduce its progression.
-		constexpr float AutoComputeLODPowerBase = 0.75f; // Mirrors UE::StaticMesh::Private::Constants::AutoComputeLODPowerBase.
-		const float GeometricFallbackScreenSize = (LODIndex == 0) ? 1.0f : FMath::Pow(AutoComputeLODPowerBase, LODIndex);
+		FSimplifiedLODBuildState& LODState = (*LODStates)[LODIndex];
 
 		// In modes that derive simplification *from* ScreenSize, an unauthored ScreenSize (== 0) would
 		// otherwise leave the resolver with nothing to feed the simplifier - it would bail with
 		// "no simplification requested" despite bReduceMesh being set. Substitute the geometric
-		// fallback so the resolver has a sensible target, and the final wire-up below echoes the
-		// same value back into LODSourceModel.ScreenSize.Default.
+		// fallback so the resolver has a sensible target, and the final wire-up in BuildStaticMeshLODs
+		// echoes the same value back into LODSourceModel.ScreenSize.Default.
 		FMeshPartitionTransformerSimplificationSettings ResolverInput = LODSettings.SimplifierSettings;
 		const bool bScreenSizeIsDriver =
 			ResolverInput.Mode == EMeshPartitionSimplificationMode::AutoErrorToleranceFromScreenSize ||
 			ResolverInput.Mode == EMeshPartitionSimplificationMode::TriangleCountFromScreenSize;
 		if (bScreenSizeIsDriver && ResolverInput.ScreenSize <= 0.0f)
 		{
-			ResolverInput.ScreenSize = GeometricFallbackScreenSize;
+			ResolverInput.ScreenSize = MeshPartitionStaticMeshTransformerLocals::GetGeometricFallbackScreenSize(LODIndex);
 			UE_LOGF(LogMegaMeshEditor, Display,
 				"Static mesh transformer: LOD%d ScreenSize unauthored in ScreenSize-driver mode, using geometric fallback %.6f for simplifier input",
 				LODIndex,
-				GeometricFallbackScreenSize);
+				ResolverInput.ScreenSize);
 		}
 
 		// Resolve mode-derived fields (e.g. ErrorTolerance from ScreenSize in mode 2,
 		// MaxTrianglesFraction from ScreenSize in mode 3) before any consumer reads them.
-		const FMeshPartitionTransformerSimplificationSettings ResolvedSettings =
+		LODState.ResolvedSettings =
 			MeshPartitionStaticMeshTransformerLocals::ResolveSimplifierSettings(ResolverInput, BoundsSphereRadius);
+
+		const bool bWillSimplify = LODSettings.bReduceMesh && MeshDataToConvert->TriangleCount() > 0;
+
+		if (!bWillSimplify)
+		{
+			continue;
+		}
+
+		PendingLODBuilds.Add(StartLODSimplification(InTransformerContext, TransformerUnit, MeshDataToConvert, LODIndex, MeshContentHash, bAllowDDCRead, bAllowDDCWrite, InDDCRequestOwner, LODStates));
+	}
+
+	InDDCRequestOwner.LaunchTask(TEXT("FStaticMeshTransformer::BuildStaticMeshLODs"),
+		[this, &InTransformerContext, &TransformerUnit, StaticMesh, MeshDataToConvert, BoundsSphereRadius, LODStates]()
+		{
+			BuildStaticMeshLODs(InTransformerContext, TransformerUnit, StaticMesh, MeshDataToConvert, BoundsSphereRadius, *LODStates);
+		},
+		PendingLODBuilds);
+}
+
+UE::Tasks::FTask FStaticMeshTransformer::StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const
+{
+	using namespace StaticMeshTransformerPrivate;
+
+	FSimplifiedLODBuildState& LODState = (*InLODStates)[InLODIndex];
+
+	if (bInAllowDDCRead || bInAllowDDCWrite)
+	{
+		LODState.BuildKey = ComputeSimplifiedLODBuildKey(LODState.ResolvedSettings.ToCoreParams(), InTransformerUnit.bShouldRecomputeTangents, InMeshContentHash);
+	}
+
+	// Lifetime note: both paths' task lambdas must capture the LODStates array to ensure it stays alive for the duration of the tasks.
+
+	if (bInAllowDDCRead)
+	{
+		return RequestDerivedDataPayload(GetSimplifiedLODChannel(), LODState.BuildKey, InDDCRequestOwner,
+			[this, &InTransformerContext, &InTransformerUnit, InMeshData, InLODStates, InLODIndex, bInAllowDDCWrite](FSharedBuffer&& InPayload)
+			{
+				BuildSimplifiedLOD(InTransformerContext, InTransformerUnit, *InMeshData, InLODIndex, MoveTemp(InPayload), bInAllowDDCWrite, (*InLODStates)[InLODIndex]);
+			});
+	}
+	else
+	{
+		// Even when ddc is disabled, we still launch the task on the request owner so that we can use its Wait as the single owner of the task chain which we will wait on.
+		return InDDCRequestOwner.LaunchTask(TEXT("FStaticMeshTransformer::BuildSimplifiedLOD"),
+			[this, &InTransformerContext, &InTransformerUnit, InMeshData, InLODStates, InLODIndex, bInAllowDDCWrite]()
+			{
+				BuildSimplifiedLOD(InTransformerContext, InTransformerUnit, *InMeshData, InLODIndex, FSharedBuffer(), bInAllowDDCWrite, (*InLODStates)[InLODIndex]);
+			});
+	}
+}
+
+void FStaticMeshTransformer::BuildSimplifiedLOD(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const MeshPartition::FMeshData& InMeshData, const int32 InLODIndex, FSharedBuffer&& InPayload, const bool bInAllowDDCWrite, StaticMeshTransformerPrivate::FSimplifiedLODBuildState& InOutLODState) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshTransformer::BuildSimplifiedLOD);
+
+	using namespace StaticMeshTransformerPrivate;
+
+	if (InTransformerContext.bWasCancelled)
+	{
+		return;
+	}
+
+	Geometry::FDynamicMesh3& DynamicMesh = InOutLODState.SimplifiedMesh;
+	MeshPartition::FSimplifyMeasuredDeviation& Deviations = InOutLODState.Deviations;
+
+	InOutLODState.BeforeTriangleCount = InMeshData.TriangleCount();
+
+	bool bLoadedFromDDC = false;
+	const FSharedBuffer Payload = MoveTemp(InPayload);
+	if (!Payload.IsNull())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::StaticMesh::SerializeSimplifiedLODFromDDC);
+
+		FMemoryReaderView Reader(Payload.GetView());
+		Reader.SetCustomVersions(GetSimplifiedLODPayloadCustomVersions());
+
+		SerializeSimplifiedLODPayload(Reader, DynamicMesh, Deviations);
+		if (!Reader.IsError())
+		{
+			bLoadedFromDDC = true;
+		}
+		else
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "Failed to deserialize cached simplified LOD%d payload %ls; rebuilding.", InLODIndex, *LexToString(InOutLODState.BuildKey));
+			DynamicMesh.Clear();
+			Deviations = {};
+		}
+	}
+	
+	if (!bLoadedFromDDC)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::StaticMesh::BuildSimplifiedLOD);
+		InMeshData.ConvertToDynamicMesh(DynamicMesh);
+		InOutLODState.BeforeTriangleCount = DynamicMesh.TriangleCount();
+
+		const FMeshPartitionSimplifyCoreParams CoreParams = InOutLODState.ResolvedSettings.ToCoreParams();
+
+		// Normals were already recomputed before the skirt was added (see BuildStaticMesh),
+		// so don't let the simplifier overwrite them post-weld.
+		MeshPartition::SimplifyDynamicMesh(DynamicMesh, CoreParams, /*bShouldRecomputeNormals*/ false, InTransformerUnit.bShouldRecomputeTangents,
+			/*bFullyConstrainOpenBoundary*/ false, /*InFullyConstrainedVerts*/ nullptr,
+			/*InDensityWeightLayer*/ nullptr, /*InRelativeDensity*/ 0.f, &Deviations);
+
+		if (bInAllowDDCWrite && !InTransformerContext.bWasCancelled)
+		{
+			SaveSimplifiedLODToDDC(InOutLODState.BuildKey, DynamicMesh, Deviations);
+		}
+	}
+
+	const int32 AfterTriangleCount = DynamicMesh.TriangleCount();
+	const float RetainedFraction = InOutLODState.BeforeTriangleCount > 0 ? (float)AfterTriangleCount / (float)InOutLODState.BeforeTriangleCount : 0.f;
+
+	// Report achieved deviation alongside the user-authored ErrorTolerance so tuning the
+	// tolerance against the actual outcome is straightforward. Achieved can exceed the
+	// authored value when MaxTrianglesFraction forced extra collapses past the tolerance;
+	// the retained fraction shows whether the triangle-fraction caps were the binding limit.
+	// Symmetric vs one-sided diverging signals features dropped entirely by the simplifier.
+	UE_LOGF(LogMegaMeshEditor, Display,
+		"Static mesh transformer LOD%d simplified: %d -> %d tris (%.1f%% retained), ErrorTolerance=%.6f, achieved MaxDeviation symmetric=%.6f one-sided=%.6f",
+		InLODIndex,
+		InOutLODState.BeforeTriangleCount,
+		AfterTriangleCount,
+		RetainedFraction * 100.f,
+		InOutLODState.ResolvedSettings.ErrorTolerance,
+		Deviations.SymmetricMaxDeviation,
+		Deviations.OneSidedMaxDeviation);
+}
+
+void FStaticMeshTransformer::BuildStaticMeshLODs(MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, UStaticMesh* InStaticMesh, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const double InBoundsSphereRadius, TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>& InLODStates) const
+{
+	using namespace StaticMeshTransformerPrivate;
+
+	if (InTransformerContext.bWasCancelled)
+	{
+		return;
+	}
+
+	const int32 LODCount = LODs.Num();
+	check(InLODStates.Num() == LODCount);
+
+	// Fill out all of the LOD source models with mesh descriptions and disable engine-side reduction
+	// (each LOD already has a fully-baked MeshDescription, either copied from MeshData or simplified).
+	for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+	{
+		const MeshPartition::FLODSettings& LODSettings = LODs[LODIndex];
+		FSimplifiedLODBuildState& LODState = InLODStates[LODIndex];
+		FStaticMeshSourceModel& LODSourceModel = InStaticMesh->GetSourceModel(LODIndex);
+		LODSourceModel.ReductionSettings = {};
+
+		const float GeometricFallbackScreenSize = MeshPartitionStaticMeshTransformerLocals::GetGeometricFallbackScreenSize(LODIndex);
+
+		const bool bScreenSizeIsDriver =
+			LODSettings.SimplifierSettings.Mode == EMeshPartitionSimplificationMode::AutoErrorToleranceFromScreenSize ||
+			LODSettings.SimplifierSettings.Mode == EMeshPartitionSimplificationMode::TriangleCountFromScreenSize;
+
+		const FMeshPartitionTransformerSimplificationSettings& ResolvedSettings = LODState.ResolvedSettings;
 
 		// bReduceMesh requested + non-empty input is the condition that actually drives the simplifier.
 		// Tie BuildSettings to the same predicate so an empty-input reduce request doesn't desync
 		// the build flags from the geometry path taken below.
-		const bool bWillSimplify = LODSettings.bReduceMesh && MeshDataToConvert->TriangleCount() > 0;
+		const bool bWillSimplify = LODSettings.bReduceMesh && InMeshData->TriangleCount() > 0;
 
 		FMeshBuildSettings& BuildSettings = LODSourceModel.BuildSettings;
 		// We provide pre-simplified geometry for reduced LODs, so trust the simplifier's
 		// normals/tangents instead of asking the build pipeline to recompute them.
 
 		BuildSettings.bRecomputeNormals  = false; // already applied before the skirt
-		BuildSettings.bRecomputeTangents = !bWillSimplify && TransformerUnit.bShouldRecomputeTangents;
+		BuildSettings.bRecomputeTangents = !bWillSimplify && InTransformerUnit.bShouldRecomputeTangents;
 		BuildSettings.bGenerateLightmapUVs = false;
 		BuildSettings.DistanceFieldResolutionScale = 0.0f;
 		BuildSettings.MaxLumenMeshCards = 4;
@@ -393,44 +736,17 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		double AchievedMaxDeviation = 0.0;
 		if (bWillSimplify)
 		{
-			FDynamicMesh3 DynamicMesh;
-			MeshDataToConvert->ConvertToDynamicMesh(DynamicMesh);
-
-			const int32 BeforeTriangleCount = DynamicMesh.TriangleCount();
-
-			// Normals were already recomputed before the skirt was added (see ModifiedMeshData above),
-			// so don't let the simplifier overwrite them post-weld.
-			MeshPartition::FSimplifyMeasuredDeviation Deviations;
-			MeshPartition::SimplifyDynamicMesh(DynamicMesh, ResolvedSettings.ToCoreParams(), /*bShouldRecomputeNormals*/ false, TransformerUnit.bShouldRecomputeTangents,
-				/*bFullyConstrainOpenBoundary*/ false, /*InFullyConstrainedVerts*/ nullptr,
-				/*InDensityWeightLayer*/ nullptr, /*InRelativeDensity*/ 0.f, &Deviations);
-			AchievedMaxDeviation = Deviations.SymmetricMaxDeviation;
-			const double OneSidedDeviation = Deviations.OneSidedMaxDeviation;
-
-			const int32 AfterTriangleCount = DynamicMesh.TriangleCount();
-			const float RetainedFraction = BeforeTriangleCount > 0 ? (float)AfterTriangleCount / (float)BeforeTriangleCount : 0.f;
-
-			// Report achieved deviation alongside the user-authored ErrorTolerance so tuning the
-			// tolerance against the actual outcome is straightforward. Achieved can exceed the
-			// authored value when MaxTrianglesFraction forced extra collapses past the tolerance;
-			// the retained fraction shows whether the triangle-fraction caps were the binding limit.
-			// Symmetric vs one-sided diverging signals features dropped entirely by the simplifier.
-			UE_LOGF(LogMegaMeshEditor, Display,
-				"Static mesh transformer LOD%d simplified: %d -> %d tris (%.1f%% retained), ErrorTolerance=%.6f, achieved MaxDeviation symmetric=%.6f one-sided=%.6f",
-				LODIndex,
-				BeforeTriangleCount,
-				AfterTriangleCount,
-				RetainedFraction * 100.f,
-				ResolvedSettings.ErrorTolerance,
-				AchievedMaxDeviation,
-				OneSidedDeviation);
+			AchievedMaxDeviation = LODState.Deviations.SymmetricMaxDeviation;
 
 			FDynamicMeshToMeshDescription Converter;
-			Converter.Convert(&DynamicMesh, *LODMeshDescription, true);
+			Converter.Convert(&LODState.SimplifiedMesh, *LODMeshDescription, true);
+
+			// Release the simplified mesh now that it has been converted into the source model.
+			LODState.SimplifiedMesh = FDynamicMesh3();
 		}
 		else
 		{
-			MeshDataToConvert->ConvertToMeshDescription(*LODMeshDescription);
+			InMeshData->ConvertToMeshDescription(*LODMeshDescription);
 		}
 
 		// Force the mesh description to precalculate indexing data structures in this async task
@@ -441,10 +757,10 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		// report it alongside any manually-authored ScreenSize for tuning comparisons - even
 		// when this mesh isn't opting in to author ScreenSize at all.
 		const float AutoScreenSize = (bWillSimplify && AchievedMaxDeviation > 0.0)
-			? MeshPartitionStaticMeshTransformerLocals::ComputeAutoScreenSize(AchievedMaxDeviation, BoundsSphereRadius, ResolvedSettings.PixelError)
+			? MeshPartitionStaticMeshTransformerLocals::ComputeAutoScreenSize(AchievedMaxDeviation, InBoundsSphereRadius, ResolvedSettings.PixelError)
 			: 0.0f;
 
-		// ScreenSize wire-up. Engine auto-compute is disabled above, so every LOD gets a value from
+		// ScreenSize wire-up. Engine auto-compute is disabled in BuildStaticMesh, so every LOD gets a value from
 		// here. In AutoScreenSizeFromError mode the authored ScreenSize is greyed out in the UI -
 		// prefer the auto value so any stale manual entry doesn't quietly override the derived one.
 		// For ScreenSize-driver modes (2/3) where the user left ScreenSize at 0, the wire-up echoes
@@ -470,7 +786,8 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		else if (bScreenSizeIsDriver)
 		{
 			// Modes 2/3 with unauthored ScreenSize: keep the LOD activation in sync with what the
-			// simplifier was actually told to target (ResolverInput.ScreenSize == fallback above).
+			// simplifier was actually told to target (the resolver input in BuildStaticMesh substituted
+			// this same geometric fallback).
 			LODSourceModel.ScreenSize.Default = GeometricFallbackScreenSize;
 			ScreenSizeSource = TEXT("fallback");
 		}
@@ -496,8 +813,8 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		LODSourceModel.CommitMeshDescription(/* bUseHashAsGuid */ true);
 	}
 
-	StaticMesh->SetLODStreaming(LODStreaming);
-	StaticMesh->GetNumStreamedLODs() = NumStreamedLODs;
+	InStaticMesh->SetLODStreaming(LODStreaming);
+	InStaticMesh->GetNumStreamedLODs() = NumStreamedLODs;
 }
 
 void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask) const

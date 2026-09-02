@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 
 #include "Engine/StaticMesh.h"
+#include "Hash/Blake3.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionMeshSkirt.h"
 #include "MeshPartitionSimplifyUtils.h"
 #include "MeshPartitionTransformer.h"
+#include "Memory/SharedBuffer.h"
 #include "Engine/CollisionProfile.h"
 
 #include "MeshPartitionStaticMeshTransformer.generated.h"
@@ -16,6 +18,13 @@
 #define UE_API MESHPARTITIONEDITOR_API
 
 class UStaticMesh;
+
+namespace UE::DerivedData { class FRequestOwner; }
+
+namespace UE::MeshPartition::StaticMeshTransformerPrivate
+{
+struct FSimplifiedLODBuildState;
+}
 
 namespace UE::MeshPartition
 {
@@ -202,7 +211,19 @@ public:
 private:
 	TArray<UStaticMesh*> CreateStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext) const;
 
-	void BuildStaticMesh(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask, const int32 InTransformerUnitIndex) const;
+	/**
+	 * Prepares the unit's input mesh (normals/skirt), resolves per-LOD simplifier settings and kicks the per-LOD
+	 * builds and the wire-up that consumes them, all as requests on InDDCRequestOwner.
+	 */
+	void StartStaticMeshBuild(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const int32 InTransformerUnitIndex) const;
+
+	/** Kicks the derived-data round trip (or a direct build task when DDC reads are disabled) for one reduced LOD as a request on InDDCRequestOwner and returns the pending build task. */
+	UE::Tasks::FTask StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const;
+
+	/** Produces the built LOD state. */
+	void BuildSimplifiedLOD(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const MeshPartition::FMeshData& InMeshData, const int32 InLODIndex, FSharedBuffer&& InPayload, const bool bInAllowDDCWrite, StaticMeshTransformerPrivate::FSimplifiedLODBuildState& InOutLODState) const;
+
+	void BuildStaticMeshLODs(MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, UStaticMesh* InStaticMesh, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const double InBoundsSphereRadius, TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>& InLODStates) const;
 
 	void FinalizeStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask) const;
 
