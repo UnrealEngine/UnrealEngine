@@ -946,12 +946,39 @@ void SWidget::UpdateFastPathWidgetRemoved(FHittestGrid* ParentHittestGrid)
 		});
 }
 
+/**
+ * Finds the state pushed by the nearest ancestor that always clips, rebuilt from its geometry and the clip it
+ * inherited. Paint finds this by searching the clipping stack, which the fast path doesn't have.
+ * @return Unset when no ancestor always clips.
+ */
+static TOptional<FSlateClippingState> FindNearestAlwaysClipState(const SWidget& Widget)
+{
+	for (TSharedPtr<const SWidget> Ancestor = Widget.GetPersistentState().PaintParent.Pin();
+		Ancestor.IsValid();
+		Ancestor = Ancestor->GetPersistentState().PaintParent.Pin())
+	{
+		const FSlateWidgetPersistentState& AncestorState = Ancestor->GetPersistentState();
+
+		bool bClipToBounds, bAlwaysClip, bIntersectClipBounds;
+		Ancestor->CalculateCullingAndClippingRules(AncestorState.AllottedGeometry, AncestorState.CullingBounds, bClipToBounds, bAlwaysClip, bIntersectClipBounds);
+
+		if (bClipToBounds && bAlwaysClip)
+		{
+			FSlateClippingZone AncestorZone(AncestorState.AllottedGeometry);
+			AncestorZone.SetShouldIntersectParent(bIntersectClipBounds);
+			AncestorZone.SetAlwaysClip(bAlwaysClip);
+
+			return UE::Slate::CreateIntersectedClippingState(AncestorZone, AncestorState.InitialClipState.GetPtrOrNull());
+		}
+	}
+
+	return TOptional<FSlateClippingState>();
+}
+
 void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds)
 {
-	// This widget clipped from inside its own OnPaint last time it painted. That clip can't be rebuilt from
-	// geometry, so moving the cached drawing would leave it clipped to the old position. Invalidate Paint will 
-	// trigger a repaint next frame along with a needs render transform so even if needs render transform is 
-	// removed, it will get handled next frame.
+	// This widget clipped inside its own OnPaint, which the fast path can't rebuild from geometry. Repaint it
+	// instead - both flags are set, so Repaint applies the pending transform before painting.
 	if (PersistentState.bClipsInOnPaint)
 	{
 		Invalidate(EInvalidateWidgetReason::Paint | EInvalidateWidgetReason::RenderTransform);
@@ -960,8 +987,7 @@ void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, 
 
 	FChildren* Children = GetAllChildren();
 
-	// There is a high chance that no cached rendering elements and being a leaf widget
-	// can mean we were called previous frame.
+	// A leaf with nothing cached was culled when it last painted, so there is no drawing to move.
 	const bool bMayNeedCullRepaint = !PersistentState.CachedElementHandle.HasCachedElements() && Children->Num() == 0;
 	const FSlateRect PreDeltaRect = bMayNeedCullRepaint ? PersistentState.AllottedGeometry.GetRenderBoundingRect() : FSlateRect();
 
@@ -992,11 +1018,19 @@ void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, 
 		BoundsZone.SetShouldIntersectParent(bIntersectClipBounds);
 		BoundsZone.SetAlwaysClip(bAlwaysClip);
 
-		const FSlateClippingState* EnclosingState = bIntersectClipBounds ? InheritedClipState.GetPtrOrNull() : nullptr;
-		MyClipState = UE::Slate::CreateIntersectedClippingState(BoundsZone, EnclosingState);
+		if (bIntersectClipBounds)
+		{
+			MyClipState = UE::Slate::CreateIntersectedClippingState(BoundsZone, InheritedClipState.GetPtrOrNull());
+		}
+		else
+		{
+			// ClipToBoundsWithoutIntersecting ignores the inherited clip, but an ancestor that always clips
+			// still applies, so intersect with that one instead of with nothing.
+			const TOptional<FSlateClippingState> AlwaysClipState = FindNearestAlwaysClipState(*this);
+			MyClipState = UE::Slate::CreateIntersectedClippingState(BoundsZone, AlwaysClipState.GetPtrOrNull());
+		}
 	}
 
-	// Use the delta and rebuilt clipping state to update the draw elements.
 	PersistentState.CachedElementHandle.ApplyRenderTransformDelta(Delta, MyClipState);
 
 	// If we're already in the hittest grid we should re-add ourselves because we want to make sure the grid cells update.

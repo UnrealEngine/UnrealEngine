@@ -192,8 +192,7 @@ void FSlateWindowElementList::PushPaintingWidget(const SWidget& CurrentWidget, i
 			CurrentCacheHandle.ClearCachedElements();
 		}
 
-		// Recomputed below as the widget paints, so a widget that only sometimes clips inside OnPaint
-		// is tracked correctly.
+		// Reset per paint - PushClip sets it again if this widget clips inside its own OnPaint.
 		CurrentWidget.PersistentState.bClipsInOnPaint = false;
 
 		WidgetDrawStack.Emplace(CurrentCacheHandle, CurrentWidget.IsVolatileIndirectly() || CurrentWidget.IsVolatile(), &CurrentWidget);
@@ -668,7 +667,7 @@ void FSlateCachedElementList::DestroyCachedData()
 
 void FSlateCachedElementList::ClearCachedRenderBatches()
 {
-	// Drop batches and their vertex/index data so they regenerate. Cached clip states stay because we want to reuse them.
+	// Drop batches and their vertex/index data so they regenerate. Cached clip states stay - draw elements point at them.
 	if (CachedRenderBatchIndices.Num())
 	{
 		ParentData->RemoveCachedRenderBatches(CachedRenderBatchIndices);
@@ -746,8 +745,7 @@ void FSlateCachedElementsHandle::ApplyRenderTransformDelta(const FSlateRenderTra
 		}, List->DrawElements);
 
 		// Discard previously cached rendering data otherwise the existing ones will stay
-		// and cause trailing effects. This does not clear CachedRenderData used above because
-		// we preserve clip states.
+		// and cause trailing effects.
 		List->ClearCachedRenderBatches();
 
 		// Make sure to add the entire list draw elements since we've updated the render transform on them.

@@ -789,7 +789,7 @@ private:
 	 * @param Delta The render transform delta needed to update the widget's internals
 	 * @param RootHittestGrid The hittest grid of the invalidation root which is usually the SWindow.
 	 * @param InheritedClipState The clipping state that's inherited or recomputed from the parent.
-	 * @param InheritedCullingBounds The culling bounds can come from either the widget's state or be recomputed if clipping is detected.
+	 * @param InheritedCullingBounds The culling bounds this widget inherits from its parent.
 	 */
 	SLATECORE_API void UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds);
 

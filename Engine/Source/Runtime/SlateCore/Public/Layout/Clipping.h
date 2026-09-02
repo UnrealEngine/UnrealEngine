@@ -295,8 +295,8 @@ private:
 namespace UE::Slate
 {
 	/**
-	 * Builds the clipping state a widget with an intersecting clip mode (ClipToBounds/ClipToBoundsAlways/OnDemand)
-	 * would push, given its own current clip zone and the clip state it inherited.
+	 * Builds the clipping state a widget would push, from its own clip zone and the state it should be cut
+	 * down by. Pass null when nothing encloses it.
 	 */
 	SLATECORE_API FSlateClippingState CreateIntersectedClippingState(const FSlateClippingZone& SelfZone, const FSlateClippingState* InheritedState);
 }

@@ -295,11 +295,11 @@ void FWidgetProxy::MarkProxyUpdatedThisFrame(FSlateInvalidationWidgetPostHeap& P
 namespace UE::Slate
 {
 	/**
-	 *	Works out where the widget's accumulated render transform should be, from its paint parent's current
-	 *	geometry plus its own layout and render transform. Same math paint does.
-	 *	@param Widget The widget we're using to get our transform change.
-	 *  @param MyState The currently stored state for the widget from last paint.
-	 *	@return Unset if there is no paint parent to derive from.
+	 * Works out where the widget's accumulated render transform should be, from its paint parent's current
+	 * geometry plus its own layout and render transform. Same math paint does.
+	 * @param Widget The widget we're using to get our transform change.
+	 * @param MyState The currently stored state for the widget from last paint.
+	 * @return Unset if there is no paint parent to derive from.
 	 */
 	TOptional<FSlateRenderTransform> ComputeTargetRenderTransform(SWidget* Widget, const FSlateWidgetPersistentState& MyState)
 	{
@@ -319,8 +319,8 @@ namespace UE::Slate
 	}
 
 	/**
-	 *	The delta needed to move the widget from where it is to where it should be.
-	 *	@return Unset if it is already there, or there is no paint parent.
+	 * The delta needed to move the widget from where it is to where it should be.
+	 * @return Unset if it is already there, or there is no paint parent.
 	 */
 	TOptional<FSlateRenderTransform> ComputeRenderTransformDelta(SWidget* Widget, const FSlateWidgetPersistentState& MyState)
 	{
@@ -437,7 +437,6 @@ FWidgetProxy::FUpdateResult FWidgetProxy::UpdateRenderTransform(const FPaintArgs
 	{
 		FHittestGrid* HittestGrid = &PaintArgs.GetHittestGrid();
 
-		// Update our render transform and make sure clip states are updated where possible.
 		WidgetPtr->UpdateFastPathRenderTransform(WinDelta.GetValue(), HittestGrid, MyState.InitialClipState, MyState.CullingBounds);
 	}
 
