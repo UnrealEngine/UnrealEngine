@@ -201,10 +201,8 @@ struct FMaterialCacheStaticMeshCommand
 struct FMaterialCacheHardwareLayerRenderData
 {
 	TArray<FMaterialCacheStaticMeshCommand, SceneRenderingAllocator> MeshCommands;
-	
+
 	FMeshCommandOneFrameArray VisibleMeshCommands;
-	
-	TArray<int32, SceneRenderingAllocator> PrimitiveIds;
 };
 
 struct FMaterialCacheNaniteLayerRenderData
@@ -592,7 +590,6 @@ static void MaterialCacheAllocateHardwareRasterPage(FSceneRendererBase* Renderer
 
 			RenderData.MeshCommands.Add(Cmd);
 			RenderData.VisibleMeshCommands.Add(Command);
-			RenderData.PrimitiveIds.Add(PrimitiveSceneInfo->GetIndex());
 		}
 	}
 }
