@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntitySettings.h"
+#include "Mass/ModuleElementLedger.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassLogging.h"
 #include "UObject/UObjectHash.h"
@@ -29,10 +30,6 @@ UMassEntitySettings::UMassEntitySettings(const FObjectInitializer& ObjectInitial
 	}
 
 	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UMassEntitySettings::OnPostEngineInit);
-
-	// we need to get notified about modules being unloaded (like Game Feature Plugins) so that we can remove
-	// stored CDOs originating from the modules being removed.
-	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddUObject(this, &UMassEntitySettings::OnModulePackagesUnloaded);
 }
 
 void UMassEntitySettings::PostInitProperties()
@@ -41,6 +38,31 @@ void UMassEntitySettings::PostInitProperties()
 	ChunkMemorySize = UE::Mass::SanitizeChunkMemorySize(ChunkMemorySize);
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
+		// Only the CDO registers: it is the instance whose ProcessorCDOs the build path fills.
+		// Generation-checked so a registration lost to a ledger retire/revive cycle re-registers when this re-runs.
+		if (UE::Mass::ModuleElementLedger::IsParticipantRegistrationCurrent(UnloadParticipantHandle) == false)
+		{
+			auto SweepDeadProcessorCDOs = [this](const UE::Mass::FModuleUnloadContext&
+				, const TSharedRef<const UE::Mass::FModuleUnloadManifest>& Manifest)
+			{
+				// Applied unconditionally: every consumer of the phase configs copies at initialization,
+				// so no phase in flight reads the state this sweeps.
+				// The prune must land before the broadcast's collection: traced TObjectPtr entries,
+				// and the roots BuildProcessorList added under the disregard-for-GC pool.
+				OnModulePackagesUnloaded(*Manifest);
+				return UE::Mass::EModuleUnloadDisposition::Applied;
+			};
+
+			auto DeadlineUnreachable = [](const UE::Mass::EModuleUnloadDeadline)
+			{
+				// deadlines are broadcast only to parked work, and this participant never parks
+				checkNoEntry();
+			};
+
+			UnloadParticipantHandle = UE::Mass::ModuleElementLedger::RegisterManifestUnloadParticipant(
+				MoveTemp(SweepDeadProcessorCDOs), MoveTemp(DeadlineUnreachable), TEXT("MassEntitySettings"));
+		}
+
 		UE::Mass::SetDefaultChunkMemorySize(ChunkMemorySize);
 
 #if WITH_EDITORONLY_DATA
@@ -62,7 +84,7 @@ void UMassEntitySettings::PostInitProperties()
 void UMassEntitySettings::BeginDestroy()
 {
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
-	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.RemoveAll(this);
+	UE::Mass::ModuleElementLedger::UnregisterUnloadParticipant(UnloadParticipantHandle);
 	Super::BeginDestroy();
 }
 
@@ -72,42 +94,43 @@ void UMassEntitySettings::OnPostEngineInit()
 	BuildProcessorListAndPhases();
 }
 
-void UMassEntitySettings::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages)
+void UMassEntitySettings::OnModulePackagesUnloaded(const UE::Mass::FModuleUnloadManifest& Manifest)
 {
-	const int32 InitialNum = ProcessorCDOs.Num();
-
-	ProcessorCDOs.SetNum(Algo::RemoveIf(ProcessorCDOs,
-		[&Packages](const TObjectPtr<UMassProcessor>& CDO)
-		{
-			return !CDO || Packages.Contains(CDO->GetPackage());
-		})
-	);
-
-	if (ProcessorCDOs.Num() != InitialNum)
+	// Unroot before dropping: BuildProcessorList roots plugin CDOs while this settings CDO is disregard-for-GC.
+	for (const TObjectPtr<UMassProcessor>& CDO : ProcessorCDOs)
 	{
-		// rebuild the phase configs
-		for (FMassProcessingPhaseConfig& PhaseConfig : ProcessingPhasesConfig)
+		if (CDO && Manifest.IsAffected(CDO->GetClass()) && CDO->IsRooted())
 		{
-			PhaseConfig.ProcessorCDOs.Reset();
+			CDO->RemoveFromRoot();
+		}
+	}
+
+	const auto IsDeadEntry = [&Manifest](const TObjectPtr<UMassProcessor>& CDO)
+	{
+		return !CDO || Manifest.IsAffected(CDO->GetClass());
+	};
+	ProcessorCDOs.SetNum(Algo::RemoveIf(ProcessorCDOs, IsDeadEntry));
+
+	// pruned per phase so only the phases that lost an entry pay the editor-only re-instantiation; a sweep never adds entries
+	for (int32 PhaseIndex = 0; PhaseIndex < static_cast<int32>(EMassProcessingPhase::MAX); ++PhaseIndex)
+	{
+		FMassProcessingPhaseConfig& PhaseConfig = ProcessingPhasesConfig[PhaseIndex];
+		const int32 InitialNum = PhaseConfig.ProcessorCDOs.Num();
+		PhaseConfig.ProcessorCDOs.SetNum(Algo::RemoveIf(PhaseConfig.ProcessorCDOs, IsDeadEntry));
+		bool bPhaseChanged = PhaseConfig.ProcessorCDOs.Num() != InitialNum;
+
+		// the group class is tested directly, not through IsDeadEntry: that one asks about an entry's class, which for a class object is UClass.
+		// Back to the fallback so neither BuildPhase's instance nor a later phase-coordinator descriptor names a class from a dead package.
+		if (Manifest.IsAffected(PhaseConfig.PhaseGroupClass.Get()))
+		{
+			PhaseConfig.PhaseGroupClass = UMassCompositeProcessor::StaticClass();
+			bPhaseChanged = true;
 		}
 
-		for (TObjectPtr<UMassProcessor> ProcessorCDO : ProcessorCDOs)
+		if (bPhaseChanged)
 		{
-			if (ProcessorCDO->ShouldAutoAddToGlobalList())
-			{
-				// MAX or anything past it indexes beyond the fixed-size array; MAX is reachable via config
-				// (enum values import by name, and MAX is a legal entry name), arbitrary values via an
-				// unchecked SetProcessingPhase call - so guard the range, not just the sentinel
-				const EMassProcessingPhase ProcessingPhase = ProcessorCDO->GetProcessingPhase();
-				if (ensureMsgf(ProcessingPhase < EMassProcessingPhase::MAX
-					, TEXT("%s is marked for auto-registration but has no valid processing phase; skipping it."), *ProcessorCDO->GetName()))
-				{
-					ProcessingPhasesConfig[static_cast<int32>(ProcessingPhase)].ProcessorCDOs.Add(ProcessorCDO);
-				}
-			}
+			BuildPhase(PhaseIndex);
 		}
-
-		BuildPhases();
 	}
 }
 
@@ -127,26 +150,30 @@ void UMassEntitySettings::BuildProcessorListAndPhases()
 
 void UMassEntitySettings::BuildPhases()
 {
+	for (int32 i = 0; i < static_cast<int32>(EMassProcessingPhase::MAX); ++i)
+	{
+		BuildPhase(i);
+	}
+}
+
+void UMassEntitySettings::BuildPhase(const int32 PhaseIndex)
+{
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		for (int32 i = 0; i < static_cast<int32>(EMassProcessingPhase::MAX); ++i)
-		{
-			FMassProcessingPhaseConfig& PhaseConfig = ProcessingPhasesConfig[i];
-			PhaseConfig.PhaseProcessor = NewObject<UMassCompositeProcessor>(this, PhaseConfig.PhaseGroupClass
-				, *FString::Printf(TEXT("ProcessingPhase_%s"), *PhaseConfig.PhaseName.ToString()));
-			PhaseConfig.PhaseProcessor->SetGroupName(PhaseConfig.PhaseName);
-			PhaseConfig.PhaseProcessor->SetProcessingPhase(static_cast<EMassProcessingPhase>(i));
-			const FString PhaseDumpDependencyGraphFileName = !DumpDependencyGraphFileName.IsEmpty() ? DumpDependencyGraphFileName + TEXT("_") + PhaseConfig.PhaseName.ToString() : FString();
+		FMassProcessingPhaseConfig& PhaseConfig = ProcessingPhasesConfig[PhaseIndex];
+		PhaseConfig.PhaseProcessor = NewObject<UMassCompositeProcessor>(this, PhaseConfig.PhaseGroupClass
+			, *FString::Printf(TEXT("ProcessingPhase_%s"), *PhaseConfig.PhaseName.ToString()));
+		PhaseConfig.PhaseProcessor->SetGroupName(PhaseConfig.PhaseName);
+		PhaseConfig.PhaseProcessor->SetProcessingPhase(static_cast<EMassProcessingPhase>(PhaseIndex));
 
-			FMassRuntimePipeline TmpPipeline(EProcessorExecutionFlags::All);
-			TmpPipeline.CreateFromArray(PhaseConfig.ProcessorCDOs, *PhaseConfig.PhaseProcessor);
-			PhaseConfig.PhaseProcessor->SetChildProcessors(TmpPipeline.MoveProcessorsArray());
+		FMassRuntimePipeline TmpPipeline(EProcessorExecutionFlags::All);
+		TmpPipeline.CreateFromArray(PhaseConfig.ProcessorCDOs, *PhaseConfig.PhaseProcessor);
+		PhaseConfig.PhaseProcessor->SetChildProcessors(TmpPipeline.MoveProcessorsArray());
 
-			FStringOutputDevice Ar;
-			PhaseConfig.PhaseProcessor->DebugOutputDescription(Ar);
-			PhaseConfig.Description = FText::FromString(Ar);
-		}
+		FStringOutputDevice Ar;
+		PhaseConfig.PhaseProcessor->DebugOutputDescription(Ar);
+		PhaseConfig.Description = FText::FromString(Ar);
 	}
 #endif // WITH_EDITOR
 }

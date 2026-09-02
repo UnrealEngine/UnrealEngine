@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassSettings.h"
+#include "Mass/ModuleUnloadTypes.h"
 #include "MassProcessingPhaseManager.h"
 #include "Mass/Processor.h"
 #include "MassEntitySettings.generated.h"
@@ -104,7 +105,12 @@ protected:
 	MASSENTITY_API void BuildProcessorList();
 
 private:
-	void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
+	/** Editor-only: instantiates PhaseIndex's PhaseProcessor and its description for the settings page. */
+	void BuildPhase(const int32 PhaseIndex);
+
+	void OnModulePackagesUnloaded(const UE::Mass::FModuleUnloadManifest& Manifest);
+
+	UE::Mass::FModuleUnloadParticipantHandle UnloadParticipantHandle;
 
 public:
 	UPROPERTY(EditDefaultsOnly, Category = Mass, config, AdvancedDisplay)
