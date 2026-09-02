@@ -291,8 +291,6 @@ namespace PerfReportTool
 
 			CoalesceDictionary(summaryTableMetric, telemetryPayload);
 
-			ApplyPayloadMetadata(telemetryPayload, payloadMetadata);
-
 			telemetryPayload = StandardTelemetryMetadata.SanitizeHashtable(telemetryPayload);
 
 			if (!telemetryPayload.ContainsKey("TestIdentity") && !String.IsNullOrEmpty(testIdentity))
@@ -302,6 +300,8 @@ namespace PerfReportTool
 
 			HordeContextTelemetryRecord telemetryRecord = new HordeContextTelemetryRecord($"{EventName}.Global", CurrentSchemaVersion, _sessionId, sessionLabel);
 			telemetryPayload = AnalyticsTelemetryHelpers.MergeLeftCopy(telemetryPayload, telemetryRecord.ToHashtable());
+
+			ApplyPayloadMetadata(telemetryPayload, payloadMetadata);
 
 			return telemetryPayload;
 		}
@@ -390,12 +390,13 @@ namespace PerfReportTool
 					telemetryPayload["TestIdentity"] = testIdentity;
 				}
 
-				ApplyPayloadMetadata(telemetryPayload, payloadMetadata);
 
 				telemetryPayload["Collated"] = isCollated;
 
 				telemetryPayload = StandardTelemetryMetadata.SanitizeHashtable(telemetryPayload);
 				telemetryPayload = AnalyticsTelemetryHelpers.MergeLeft(telemetryPayload, baseContext);
+
+				ApplyPayloadMetadata(telemetryPayload, payloadMetadata);
 
 				emissionPayloads.Add(telemetryPayload);
 			}
