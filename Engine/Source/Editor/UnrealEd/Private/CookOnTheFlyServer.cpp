@@ -11238,6 +11238,12 @@ const TSet<IPlugin*>* UCookOnTheFlyServer::GetEnabledPlugins(const ITargetPlatfo
 	return nullptr;
 }
 
+ICookedPackageWriter::FCookCapabilities UCookOnTheFlyServer::GetCookCapabilities(const ITargetPlatform* TargetPlatform) const
+{
+	const ICookedPackageWriter* PackageWriter = FindPackageWriter(TargetPlatform);
+	return PackageWriter ? PackageWriter->GetCookCapabilities() : ICookedPackageWriter::FCookCapabilities();
+}
+
 void UCookOnTheFlyServer::DeleteOutputForPackage(FName PackageName, const ITargetPlatform* TargetPlatform)
 {
 	FindOrCreatePackageWriter(TargetPlatform).RemoveCookedPackages(TArrayView<FName>(&PackageName, 1));

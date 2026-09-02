@@ -9,6 +9,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "Serialization/PackageWriter.h"
 #include "UObject/CookEnums.h"
 #include "UObject/NameTypes.h"
 #include "Templates/Tuple.h"
@@ -265,6 +266,12 @@ public:
 	 * Returns nullptr if the given Platform is not a session platform in the current cook.
 	 */
 	virtual const TSet<IPlugin*>* GetEnabledPlugins(const ITargetPlatform* TargetPlatform) const = 0;
+
+	/**
+	 * The cook capabilities of the PackageWriter, such as whether it stores oplog attachments.
+	 * Returns a default-constructed FCookCapabilities if not in a session or the given platform has no PackageWriter.
+	 */
+	virtual ICookedPackageWriter::FCookCapabilities GetCookCapabilities(const ITargetPlatform* TargetPlatform) const = 0;
 
 	/**
 	 * MPCook: register in the current process a collector that replicates system-specific and package-specific
