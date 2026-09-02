@@ -172,8 +172,6 @@ public:
 	static bool GetInputEnabled();
 	static void SetErrorState()														{ ChangeState(ESubmitToolAppState::Errored);}
 	static const ESubmitToolAppState GetState()										{ return SubmitToolState; }
-	void DeleteShelvedFiles() const													{ ChangelistService->DeleteShelvedFiles(); }
-	void ReplaceShelvedFiles() const												{ ChangelistService->ReplaceShelvedFiles(); }
 
 
 	void RequestPreflight(bool bForceStart = false);
