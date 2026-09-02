@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "IElectraDecoder.h"
+
+#ifdef ELECTRA_DECODERS_ENABLE_APPLE
+
+class IElectraVideoDecoderCommon_Apple : public IElectraDecoder
+{
+public:
+	struct FSupportedConfiguration
+	{
+		FSupportedConfiguration(int32 InProfile, int32 InLevel, int32 InFramesPerSecond, int64 InLumaSamplesPerFrame)
+			: Profile(InProfile), Level(InLevel), FramesPerSecond(InFramesPerSecond), LumaSamplesPerFrame(InLumaSamplesPerFrame)
+		{}
+
+		int32 Profile = -1;
+		uint32 Level = 0;
+		uint32 FramesPerSecond = 0;
+		int64 LumaSamplesPerFrame = 0;
+	};
+	static void PlatformGetSupportedConfigurations(TArray<FSupportedConfiguration>& OutSupportedConfigurations, uint32 InCodec4CC);
+
+	static void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions);
+	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
+
+	virtual ~IElectraVideoDecoderCommon_Apple() = default;
+};
+
+#endif

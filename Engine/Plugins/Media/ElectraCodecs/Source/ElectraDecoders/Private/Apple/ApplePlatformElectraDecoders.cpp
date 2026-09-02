@@ -5,8 +5,7 @@
 
 #ifdef ELECTRA_DECODERS_ENABLE_APPLE
 
-#include "h264/H264_VideoDecoder_Apple.h"
-#include "h265/H265_VideoDecoder_Apple.h"
+#include "common_video/VideoDecoder_Apple.h"
 #include "aac/AAC_AudioDecoder_Apple.h"
 
 namespace PlatformElectraDecodersApple
@@ -37,10 +36,8 @@ void FPlatformElectraDecodersApple::RegisterWithCodecFactory(IElectraCodecRegist
 			}
 		};
 
-		// H.264 video decoder
-		RegisterFactory(FH264VideoDecoderApple::CreateFactory());
-		// H.265 video decoder
-		RegisterFactory(FH265VideoDecoderApple::CreateFactory());
+		// Common video decoder for H.264, H.265, VP9 and AV1 (if available in hardware)
+		RegisterFactory(FVideoDecoderApple::CreateFactory());
 		// AAC audio decoder
 		RegisterFactory(FAACAudioDecoderApple::CreateFactory());
 	}
