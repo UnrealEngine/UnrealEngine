@@ -1388,6 +1388,20 @@ bool FRigVMSetPinWatchAction::Redo()
 	return FRigVMBaseAction::Redo();
 }
 
+namespace RigVMControllerActionsUtils
+{
+	// returns true if an empty string is a value the pin can actually hold.
+	// strings and wildcards allow to set an empty default, and for object pins
+	// the empty string is the serialized form of a null object reference - so
+	// undo / redo has to apply it rather than skip it.
+	static bool AllowsEmptyDefaultValue(const URigVMPin* InPin)
+	{
+		return InPin->GetCPPType() == RigVMTypeUtils::FStringType ||
+			InPin->IsWildCard() ||
+			InPin->IsUObject();
+	}
+}
+
 FRigVMSetPinDefaultValueAction::FRigVMSetPinDefaultValueAction()
 : FRigVMBaseAction(nullptr)
 , OldDefaultValueType(ERigVMPinDefaultValueType::AutoDetect)
@@ -1442,11 +1456,9 @@ bool FRigVMSetPinDefaultValueAction::Undo()
 	}
 	if (OldDefaultValue.IsEmpty())
 	{
-		// strings and wildcards allow to set an empty default
 		if(const URigVMPin* Pin = GetController()->GetGraph()->FindPin(PinPath))
 		{
-			if((Pin->GetCPPType() != RigVMTypeUtils::FStringType) &&
-				!Pin->IsWildCard())
+			if(!RigVMControllerActionsUtils::AllowsEmptyDefaultValue(Pin))
 			{
 				return true;
 			}
@@ -1466,17 +1478,9 @@ bool FRigVMSetPinDefaultValueAction::Redo()
 	bool bIsValidDefaultValue = !NewDefaultValue.IsEmpty();
 	if(!bIsValidDefaultValue)
 	{
-		// strings and wildcards allow to set an empty default
 		if(const URigVMPin* Pin = GetController()->GetGraph()->FindPin(PinPath))
 		{
-			if(Pin->GetCPPType() == RigVMTypeUtils::FStringType)
-			{
-				bIsValidDefaultValue = true;
-			}
-			else if(Pin->IsWildCard())
-			{
-				bIsValidDefaultValue = true;
-			}
+			bIsValidDefaultValue = RigVMControllerActionsUtils::AllowsEmptyDefaultValue(Pin);
 		}
 	}
 	if (bIsValidDefaultValue)
