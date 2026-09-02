@@ -1857,10 +1857,10 @@ TArray<FRigElementKey> URigHierarchyController::ImportSocketsFromSkeletalMesh(US
 		{
 			if(const USkeletalMeshSocket* Socket = InSkeletalMesh->GetSocketByIndex(SocketIndex))
 			{
-				const FRigElementKey ParentKey(URigHierarchy::GetSanitizedName(Socket->BoneName).GetFName(), ERigElementType::Bone);
+				const FRigElementKey ParentKey(Hierarchy->GetSanitizedName(Socket->BoneName, true).GetFName(), ERigElementType::Bone);
 				if(Hierarchy->Contains(ParentKey))
 				{
-					FRigElementKey SocketKey(URigHierarchy::GetSanitizedName(Socket->SocketName).GetFName(), ERigElementType::Null);
+					FRigElementKey SocketKey(Hierarchy->GetSanitizedName(Socket->SocketName, true).GetFName(), ERigElementType::Null);
 					const FTransform SocketTransform = Socket->GetSocketLocalTransform();
 
 					if(bReplaceExistingSockets && Hierarchy->Contains(SocketKey))
@@ -3108,7 +3108,7 @@ FName URigHierarchyController::GetSafeNewName(const FName& InDesiredName, ERigEl
 	return GetHierarchy()->GetSafeNewName(InDesiredName, InElementType, bAllowNameSpace);
 }
 
-bool URigHierarchyController::RemoveElement(FRigElementKey InElement, bool bSetupUndo, bool bPrintPythonCommand)
+bool URigHierarchyController::RemoveElement(FRigElementKey InElement, bool bSetupUndo, bool bPrintPythonCommand, bool bReportWarningIfMissing)
 {
 	if(!IsValid())
 	{
@@ -3125,7 +3125,10 @@ bool URigHierarchyController::RemoveElement(FRigElementKey InElement, bool bSetu
 	FRigBaseElement* Element = Hierarchy->Find(InElement);
 	if(Element == nullptr)
 	{
-		ReportWarningf(TEXT("Cannot Remove Element: '%s' not found."), *InElement.ToString());
+		if(bReportWarningIfMissing)
+		{
+			ReportWarningf(TEXT("Cannot Remove Element: '%s' not found."), *InElement.ToString());
+		}
 		return false;
 	}
 
