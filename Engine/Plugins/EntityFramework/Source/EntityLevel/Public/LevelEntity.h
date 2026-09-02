@@ -21,6 +21,7 @@ ENTITYLEVEL_API DECLARE_LOG_CATEGORY_EXTERN(LogEntityLevel, Log, All);
 
 class AEntityProxyActor;
 class IConsoleVariable;
+class ULevelEntityReregisterSubsystem;
 #if defined(WITH_TEDS_PREFAB_INTEGRATION)
 namespace UE::Editor::DataStorage
 {
@@ -316,10 +317,10 @@ protected:
 	TSet<TObjectPtr<UObject>> OwnedObjects;
 #endif // WITH_EDITORONLY_DATA
 
-	UPROPERTY()
-	TObjectPtr<ULevelEntityForwardNotificationComponent> NotificationForwardingComponent;
-
-	friend class ULevelEntityForwardNotificationComponent;
+	// This class is temporary (see class comment) and should not grow permanent public API for one external mechanism.
+	// ULevelEntityReregisterSubsystem needs the same guard state AActor::(Un)RegisterAllComponents itself
+	// uses, so it is a friend instead.
+	friend class ULevelEntityReregisterSubsystem;
 };
 
 UCLASS(MinimalAPI, collapsecategories, hidden, hidecategories = (Tags, Activation, Cooking, AssetUserData, Collision))
@@ -327,16 +328,5 @@ class ULevelEntitySceneComponent : public USceneComponent
 {
 	GENERATED_BODY()
 };
-
-UCLASS(MinimalAPI, collapsecategories, hidden, hidecategories = (Tags, Activation, Cooking, AssetUserData, Collision))
-class ULevelEntityForwardNotificationComponent : public UActorComponent
-{
-	GENERATED_BODY()
-
-	// Overrides these methods to forward the reregistration handle by FGlobalComponentReregisterContext to all the scenegraph entities
-	UE_API virtual void OnRegister() override;
-	UE_API virtual void OnUnregister() override;
-};
-
 
 #undef UE_API

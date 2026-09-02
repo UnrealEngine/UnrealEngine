@@ -341,7 +341,6 @@ ALevelEntity::ALevelEntity()
 #endif
 	RootComponent = CreateDefaultSubobject<ULevelEntitySceneComponent>(TEXT("LevelEntityRootComponent"));
 	RootComponent->TransformUpdated.AddUObject(this, &ALevelEntity::OnTransformUpdated);
-	NotificationForwardingComponent = CreateDefaultSubobject<ULevelEntityForwardNotificationComponent>(TEXT("LevelEntityForwardNotificationComponent"));
 }
 
 void ALevelEntity::OnTransformUpdated(USceneComponent* UpdatedComponent, EUpdateTransformFlags /*UpdateTransformFlags*/, ETeleportType /*Teleport*/)
@@ -2644,30 +2643,5 @@ AEntityProxyActor* ALevelEntity::GetEntityProxyFromEntity(TNotNull<const verse::
 	}
 }
 #endif // WITH_EDITOR
-
-
-void ULevelEntityForwardNotificationComponent::OnRegister()
-{
-	Super::OnRegister();
-
-	UWorld* World = GetWorld();
-	ALevelEntity* LevelEntity = CastChecked<ALevelEntity>(GetOwner());
-	if (!LevelEntity->bSuspendWorldNotification && LevelEntity->HasActorRegisteredAllComponents() && World && LevelEntity->IsValidWorldForSimulation(World))
-	{
-		LevelEntity->AddEntitiesToScene();
-	}
-}
-
-void ULevelEntityForwardNotificationComponent::OnUnregister()
-{
-	Super::OnUnregister();
-
-	ALevelEntity* LevelEntity = CastChecked<ALevelEntity>(GetOwner());
-	if (!LevelEntity->bSuspendWorldNotification)
-	{
-		LevelEntity->RemoveEntitiesFromScene();
-	}
-}
-
 
 #undef LOCTEXT_NAMESPACE
