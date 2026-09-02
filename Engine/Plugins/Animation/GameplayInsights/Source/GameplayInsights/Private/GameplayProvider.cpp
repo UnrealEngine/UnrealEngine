@@ -551,7 +551,9 @@ void FGameplayProvider::AppendObjectLifetimeEnd(const RewindDebugger::FObjectId&
 
 	if (const uint64* FoundIndex = ActiveObjectRecordingLifetimes.Find(InObjectId))
 	{
-		if (ObjectRecordingLifetimes.GetEventEndTime(*FoundIndex) > InRecordingTime)
+		// TIntervalTimeline only tolerates one EndEvent call per Begin.
+		// The ObjectLifetimeEnd trace emitter has no dedup guard, so a duplicate End must not reach EndEvent again here.
+		if (ObjectRecordingLifetimes.GetEventEndTime(*FoundIndex) == std::numeric_limits<double>::infinity())
 		{
 			ObjectRecordingLifetimes.EndEvent(*FoundIndex, InRecordingTime);
 		}
