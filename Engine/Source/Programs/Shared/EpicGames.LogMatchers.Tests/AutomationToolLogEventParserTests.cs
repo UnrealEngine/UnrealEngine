@@ -647,6 +647,32 @@ namespace EpicGames.LogMatchers.Tests
 		}
 
 		[TestMethod]
+		public void DockerMissingCacheRefMatcher()
+		{
+			string[] lines =
+			[
+				"ERROR: failed to load ref: nhzyk0rov3bd6brstq985fxjg: not found",
+				"ERROR: failed to load ref: z7p3dfedqz7vq6kgzyya8fw8m: not found",
+				"Took 311.09s to run docker, ExitCode=0",
+			];
+
+			List<LogEvent> logEvents = Parse(lines);
+			Assert.AreEqual(2, logEvents.Count);
+			CheckEventGroup(logEvents.Take(1), 0, 1, LogLevel.Information, KnownLogEvents.Systemic_Docker);
+			CheckEventGroup(logEvents.Skip(1), 1, 1, LogLevel.Information, KnownLogEvents.Systemic_Docker);
+		}
+
+		[TestMethod]
+		[DataRow("ERROR: failed to load ref: nhzyk0rov3bd6brstq985fxjg: permission denied")]
+		[DataRow("ERROR: failed to solve: nhzyk0rov3bd6brstq985fxjg: not found")]
+		[DataRow("ERROR: failed to load ref: nhzyk0rov3bd6brstq985fxjg: not found: unexpected failure")]
+		public void DockerOtherErrorsRemainErrors(string line)
+		{
+			List<LogEvent> logEvents = Parse([line]);
+			CheckEventGroup(logEvents, 0, 1, LogLevel.Error, KnownLogEvents.Generic);
+		}
+
+		[TestMethod]
 		public void DockerDiskSpaceMatcher()
 		{
 			string[] lines =

@@ -17,6 +17,9 @@ namespace EpicGames.LogMatchers
 		[GeneratedRegex(@"^update-alternatives: warning:")]
 		private static partial Regex UpdateAlternativesRegex();
 
+		[GeneratedRegex(@"^ERROR: failed to load ref: [a-z0-9]+: not found$")]
+		private static partial Regex MissingCacheRefRegex();
+
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
@@ -27,6 +30,12 @@ namespace EpicGames.LogMatchers
 			}
 			if (cursor.IsMatch(UpdateAlternativesRegex()))
 			{
+				LogEventBuilder builder = new(cursor);
+				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Information, KnownLogEvents.Systemic_Docker);
+			}
+			if (cursor.IsMatch(MissingCacheRefRegex()))
+			{
+				// BuildKit can rebuild missing cache references and still complete successfully.
 				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Information, KnownLogEvents.Systemic_Docker);
 			}
