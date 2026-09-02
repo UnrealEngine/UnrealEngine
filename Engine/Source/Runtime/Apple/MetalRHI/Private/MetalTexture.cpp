@@ -692,8 +692,7 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 		MTLTextureDescriptorPtr Desc = CreateDesc.Desc;
 		check(CreateDesc.bIsRenderTarget);
 		
-		// In bindless texture types need to be converted to Array Types to match the generated AIR
-		Desc->setTextureType(bIsBindless ? MTL::TextureType2DMultisampleArray : MTL::TextureType2DMultisample);
+		Desc->setTextureType(MTL::TextureType2DMultisample);
 
 		// allow commandline to override
 		uint32 NewNumSamples;
