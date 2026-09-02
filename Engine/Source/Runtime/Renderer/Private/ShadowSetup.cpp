@@ -171,15 +171,6 @@ FAutoConsoleVariableRef CVarCachedWholeSceneShadowsCastFromMovablePrimitives(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
-// Temporary chicken bit to back out optimization if there are any issues
-int32 GSkipCullingNaniteMeshes = 1;
-FAutoConsoleVariableRef CVarSkipCullingNaniteMeshes(
-	TEXT("r.Shadow.SkipCullingNaniteMeshes"),
-	GSkipCullingNaniteMeshes,
-	TEXT("When enabled, CPU culling will ignore nanite meshes."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 /** Can be used to visualize preshadow frustums when the shadowfrustums show flag is enabled. */
 static TAutoConsoleVariable<int32> CVarDrawPreshadowFrustum(
 	TEXT("r.Shadow.DrawPreshadowFrustums"),
@@ -2091,6 +2082,9 @@ struct FDynamicShadowsTaskData
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> PreShadows;
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> ViewDependentWholeSceneShadows;
 	TArray<FDrawDebugShadowFrustumOp, SceneRenderingAllocator> DrawDebugShadowFrustumOps;
+
+	// Indices of the allocated-id mask chunks that hold live primitives; each non-octree gather packet processes a range of this array.
+	TArray<int32, SceneRenderingAllocator> LiveChunks;
 
 	// Written from task
 	TArray<struct FGatherShadowPrimitivesPacket*, SceneRenderingAllocator> Packets;
@@ -5780,8 +5774,9 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 {
 	// Inputs
 	FPrimitiveOctree::FNodeIndex NodeIndex = INDEX_NONE;
-	int32 StartPrimitiveIndex{ 0 };
-	int32 NumPrimitives{ 0 };
+	// Range into FDynamicShadowsTaskData::LiveChunks (non-octree path only)
+	int32 StartChunkIndex{ 0 };
+	int32 NumChunks{ 0 };
 
 	// Scratch
 	FPerShadowGatherStats ViewDependentWholeSceneShadowStats;
@@ -5794,11 +5789,11 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 
 	FGatherShadowPrimitivesPacket(
 		FPrimitiveOctree::FNodeIndex InNodeIndex,
-		int32 InStartPrimitiveIndex,
-		int32 InNumPrimitives)
+		int32 InStartChunkIndex,
+		int32 InNumChunks)
 		: NodeIndex(InNodeIndex)
-		, StartPrimitiveIndex(InStartPrimitiveIndex)
-		, NumPrimitives(InNumPrimitives)
+		, StartChunkIndex(InStartChunkIndex)
+		, NumChunks(InNumChunks)
 	{
 	}
 
@@ -5836,8 +5831,7 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 			for (const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact : PrimitiveOctree->GetElementsForNode(NodeIndex))
 			{
 				// Nanite has its own culling
-				if (PrimitiveSceneInfoCompact.PrimitiveFlagsCompact.bCastDynamicShadow &&
-					(!PrimitiveSceneInfoCompact.PrimitiveFlagsCompact.bIsNaniteMesh || GSkipCullingNaniteMeshes == 0))
+				if (PrimitiveSceneInfoCompact.PrimitiveFlagsCompact.bCastDynamicShadow && !PrimitiveSceneInfoCompact.PrimitiveFlagsCompact.bIsNaniteMesh)
 				{
 					FilterPrimitiveForShadows(StaticMeshContext, TaskData, PrimitiveSceneInfoCompact);
 				}
@@ -5845,23 +5839,32 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 		}
 		else
 		{
-			check(NumPrimitives > 0);
+			check(NumChunks > 0);
 
 			const auto ScenePrimitiveFlagsCompact = TaskData.Scene->PrimitiveData.PrimitiveFlagsCompact.GetReadView();
+			const SceneData::FChunkBitMask& AllocatedIdMask = TaskData.Scene->PrimitiveData.GetAllocatedIdMask();
 
-			// Check primitives in this packet's range
-			for (int32 PrimitiveIndex = StartPrimitiveIndex; PrimitiveIndex < StartPrimitiveIndex + NumPrimitives; PrimitiveIndex++)
+			// Check primitives in this packet's slice of the live-chunk list; each chunk word covers 64 persistent ids and the set bits are the live ones
+			for (const int32 ChunkIndex : TConstArrayView<int32>(TaskData.LiveChunks).Slice(StartChunkIndex, NumChunks))
 			{
-				const FPersistentPrimitiveIndex ScenePrimitiveId = TaskData.Scene->GetPersistentPrimitiveIndex(PrimitiveIndex);
-				const FPrimitiveFlagsCompact PrimitiveFlagsCompact = ScenePrimitiveFlagsCompact[ScenePrimitiveId];
+				const int32 ChunkStartBit = ChunkIndex * SceneData::FChunkBitMask::BitsPerWord;
 
-				// Nanite has its own culling
-				if (PrimitiveFlagsCompact.bCastDynamicShadow &&
-					(!PrimitiveFlagsCompact.bIsNaniteMesh || GSkipCullingNaniteMeshes == 0))
+				uint64 AllocatedBits = AllocatedIdMask.GetChunkWord(ChunkIndex);
+				while (AllocatedBits != 0ULL)
 				{
-					const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(TaskData.Scene->PrimitiveData, ScenePrimitiveId);
+					const int32 IndexInChunk = (int32)FMath::CountTrailingZeros64(AllocatedBits);
+					AllocatedBits &= AllocatedBits - 1ULL;
 
-					FilterPrimitiveForShadows(StaticMeshContext, TaskData, PrimitiveSceneInfoCompact);
+					const FPersistentPrimitiveIndex ScenePrimitiveId { ChunkStartBit + IndexInChunk };
+					const FPrimitiveFlagsCompact PrimitiveFlagsCompact = ScenePrimitiveFlagsCompact[ScenePrimitiveId];
+
+					// Nanite has its own culling.
+					if (PrimitiveFlagsCompact.bCastDynamicShadow && !PrimitiveFlagsCompact.bIsNaniteMesh)
+					{
+						const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(TaskData.Scene->PrimitiveData, ScenePrimitiveId);
+
+						FilterPrimitiveForShadows(StaticMeshContext, TaskData, PrimitiveSceneInfoCompact);
+					}
 				}
 			}
 		}
@@ -6253,9 +6256,9 @@ struct FGatherShadowPrimitivesPrepareTask
 		}
 	}
 
-	void AddSubTask(FPrimitiveOctree::FNodeIndex NodeIndex, int32 StartPrimitiveIndex, int32 NumPrimitives)
+	void AddSubTask(FPrimitiveOctree::FNodeIndex NodeIndex, int32 StartChunkIndex, int32 NumChunks)
 	{
-		TaskData.Packets.Add(new FGatherShadowPrimitivesPacket(NodeIndex, StartPrimitiveIndex, NumPrimitives));
+		TaskData.Packets.Add(new FGatherShadowPrimitivesPacket(NodeIndex, StartChunkIndex, NumChunks));
 	}
 
 	void AnyThreadTask()
@@ -6317,18 +6320,26 @@ struct FGatherShadowPrimitivesPrepareTask
 		}
 		else
 		{
-			const int32 PacketSize = CVarParallelGatherNumPrimitivesPerPacket.GetValueOnAnyThread();
-			const int32 NumScenePrimitives = TaskData.Scene->GetNumPrimitives();
-			const int32 NumPackets = FMath::DivideAndRoundUp(NumScenePrimitives, PacketSize);
+			// Collect the id chunks that hold live primitives, then hand each packet a range of that list
+			const SceneData::FChunkBitMask& AllocatedChunkMask = TaskData.Scene->PrimitiveData.GetAllocatedChunkMask();
+
+			TaskData.LiveChunks.Reserve(AllocatedChunkMask.Num());
+			for (SceneData::FChunkBitMask::FSetBitIterator ChunkIt(AllocatedChunkMask); ChunkIt; ++ChunkIt)
+			{
+				TaskData.LiveChunks.Add(ChunkIt.GetIndex());
+			}
+
+			const int32 PacketSizeChunks = FMath::Max(1, FMath::DivideAndRoundUp(CVarParallelGatherNumPrimitivesPerPacket.GetValueOnAnyThread(), SceneData::FIdAllocator::ChunkSize));
+			const int32 NumPackets = FMath::DivideAndRoundUp(TaskData.LiveChunks.Num(), PacketSizeChunks);
 
 			TaskData.Packets.Reserve(NumPackets);
 
 			for (int32 PacketIndex = 0; PacketIndex < NumPackets; PacketIndex++)
 			{
-				const int32 StartPrimitiveIndex = PacketIndex * PacketSize;
-				const int32 NumPrimitives = FMath::Min(PacketSize, NumScenePrimitives - StartPrimitiveIndex);
+				const int32 StartChunkIndex = PacketIndex * PacketSizeChunks;
+				const int32 NumChunks = FMath::Min(PacketSizeChunks, TaskData.LiveChunks.Num() - StartChunkIndex);
 
-				AddSubTask(INDEX_NONE, StartPrimitiveIndex, NumPrimitives);
+				AddSubTask(INDEX_NONE, StartChunkIndex, NumChunks);
 			}
 		}
 	}

@@ -1269,28 +1269,13 @@ public:
 		return PackedToPersistentIndexMap.Num();
 	}
 
-	/** True if PackedIndex refers to a primitive currently in the scene. */
-	FORCEINLINE bool IsValidPackedPrimitiveIndex(int32 PackedIndex) const
-	{
-		return PackedToPersistentIndexMap.IsValidIndex(PackedIndex);
-	}
-
 	FORCEINLINE int32 GetPrimitiveIndex(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const
-	{ 
+	{
 		if (PersistentPrimitiveIndex.IsValid() && PersistentPrimitiveIndex.Index < PersistentToPackedIndexMap.Num())
 		{
 			return PersistentToPackedIndexMap[PersistentPrimitiveIndex.Index];
 		}
 		return INDEX_NONE;
-	}
-
-	FORCEINLINE FPersistentPrimitiveIndex GetPersistentPrimitiveIndex(int32 PackedIndex) const
-	{
-		if (PackedToPersistentIndexMap.IsValidIndex(PackedIndex))
-		{
-			return PackedToPersistentIndexMap[PackedIndex];
-		}
-		return FPersistentPrimitiveIndex{};
 	}
 
 	/**
