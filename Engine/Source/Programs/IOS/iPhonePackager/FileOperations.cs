@@ -603,6 +603,14 @@ namespace iPhonePackager
 			public abstract void Close();
 
 			public abstract IEnumerable<string> GetAllPayloadFiles();
+
+			/// <summary>
+			/// Marks a file as needing the executable bit set (the binary of an embedded framework for example).  Does
+			/// nothing by default, for file systems where the permissions of the file are already correct.
+			/// </summary>
+			public virtual void SetFileExecutable(string RelativeFilename)
+			{
+			}
 		}
 
 		/// <summary>
@@ -692,6 +700,10 @@ namespace iPhonePackager
 
 			/// Name of executable file name, so we can set correct attributes when zipping
 			public String ExecutableFileName;
+
+			/// Full paths of any other files that need to be marked as executable when zipping (the binaries of
+			/// embedded frameworks for example)
+			protected HashSet<string> AdditionalExecutableFiles = new HashSet<string>();
 
 
 			/// <summary>
@@ -827,6 +839,11 @@ namespace iPhonePackager
 				PendingWrites.Add(FullPath, Data);
 			}
 
+			public override void SetFileExecutable(string RelativeFilename)
+			{
+				AdditionalExecutableFiles.Add(InternalRootPath + RelativeFilename);
+			}
+
 			/// <summary>
 			/// Make sure every directory in a path has an explicit entry (the input must be a directory name only, with no filename)
 			protected void EnsureDirectoriesExistInStrictPath(string DirectoryName)
@@ -915,14 +932,16 @@ namespace iPhonePackager
 					// Try to preserve read-only if it was set
 					bool bIsDirectory = E.IsDirectory;
 
-					// Check to see if this 
-					bool bIsExecutable = false;
+					// Check to see if this
+					bool bIsMainExecutable = false;
 					if (!String.IsNullOrEmpty(ExecutableFileName) && Path.GetFileNameWithoutExtension(E.FileName).Equals(ExecutableFileName, StringComparison.InvariantCultureIgnoreCase))
 					{
-						bIsExecutable = true;
+						bIsMainExecutable = true;
 					}
 
-					if (bIsExecutable)
+					bool bIsExecutable = bIsMainExecutable || AdditionalExecutableFiles.Contains(E.FileName);
+
+					if (bIsMainExecutable)
 					{
 						// The executable will be encrypted in the final distribution IPA and will compress very poorly, so keeping it
 						// uncompressed gives a better indicator of IPA size for our distro builds
@@ -1039,6 +1058,80 @@ namespace iPhonePackager
 			public override void WriteAllBytes(string RelativeFilename, byte[] Data)
 			{
 				throw new InvalidOperationException("Cannot write files in a ReadOnlyZipFile object");
+			}
+		}
+
+		/// <summary>
+		/// Implementation of the FileSystemAdapter interface that presents a subdirectory of another file system as if it
+		/// was the root of that file system.  This allows nested bundles (embedded frameworks) to be signed with the same
+		/// code that signs the application bundle containing them.
+		/// </summary>
+		public class SubdirectoryFileSystem : FileSystemAdapter
+		{
+			/// The file system that actually holds the data
+			protected FileSystemAdapter Parent;
+
+			/// The path of the subdirectory in the parent file system, including a trailing slash
+			protected string PathPrefix;
+
+			public SubdirectoryFileSystem(FileSystemAdapter InParent, string SubdirectoryPath)
+			{
+				Parent = InParent;
+				PathPrefix = SubdirectoryPath.TrimEnd('/') + "/";
+			}
+
+			public override byte[] ReadAllBytes(string RelativeFilename)
+			{
+				return Parent.ReadAllBytes(PathPrefix + RelativeFilename);
+			}
+
+			public override Stream OpenRead(string RelativeFilename)
+			{
+				return Parent.OpenRead(PathPrefix + RelativeFilename);
+			}
+
+			public override void CloseFile(Stream InStream)
+			{
+				Parent.CloseFile(InStream);
+			}
+
+			public override void WriteAllBytes(string RelativeFilename, byte[] Data)
+			{
+				Parent.WriteAllBytes(PathPrefix + RelativeFilename, Data);
+			}
+
+			public override void WriteStream(string RelativeFilename, Stream Data)
+			{
+				Parent.WriteStream(PathPrefix + RelativeFilename, Data);
+			}
+
+			public override void SetFileExecutable(string RelativeFilename)
+			{
+				Parent.SetFileExecutable(PathPrefix + RelativeFilename);
+			}
+
+			public override void Close()
+			{
+				// The parent file system owns the lifetime of the underlying storage
+			}
+
+			public override IEnumerable<string> GetAllPayloadFiles()
+			{
+				List<string> Result = new List<string>();
+
+				foreach (string Filename in Parent.GetAllPayloadFiles())
+				{
+					if (Filename.StartsWith(PathPrefix))
+					{
+						string RelativePath = Filename.Substring(PathPrefix.Length);
+						if (RelativePath.Length > 0)
+						{
+							Result.Add(RelativePath);
+						}
+					}
+				}
+
+				return Result;
 			}
 		}
 	}

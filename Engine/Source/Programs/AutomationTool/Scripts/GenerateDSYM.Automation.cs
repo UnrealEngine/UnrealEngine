@@ -137,9 +137,10 @@ public class GenerateDSYM : BuildCommand
 			var ProjectName = ParseParamValue("project");
 			var Config = ParseParamValue("config");
 
-			var IPPExe = CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/IOS/IPhonePackager.exe");
+			var RunDotnet = CombinePaths(CmdEnv.LocalRoot, "Engine/Build/BatchFiles/RunDotnet.bat");
+			var IPPExe = CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/IOS/IPhonePackager.dll");
 
-			RunAndLog(CmdEnv, IPPExe, "RPC " + ProjectName + " -config " + Config + " GenDSYM");
+			RunAndLog(CmdEnv, RunDotnet, "\"" + IPPExe + "\" RPC " + ProjectName + " -config " + Config + " GenDSYM");
 
 		}
 	}

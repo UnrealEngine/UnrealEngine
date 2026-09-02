@@ -548,7 +548,8 @@ namespace UnrealBuildTool
 				{
 					Logger.LogInformation("[Remote] Exporting certificate for {ProvisioningDataMobileProvisionFile}...", ProvisioningData.MobileProvisionFile);
 
-					StringBuilder Arguments = new StringBuilder("ExportCertificate");
+					string IPPDll = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "IOS", "IPhonePackager.dll").FullName;
+					StringBuilder Arguments = new StringBuilder("\"" + IPPDll + "\" ExportCertificate");
 					if (TargetDesc.ProjectFile == null)
 					{
 						Arguments.AppendFormat(" \"{0}\"", Unreal.EngineSourceDirectory);
@@ -565,7 +566,7 @@ namespace UnrealBuildTool
 					}
 
 					ProcessStartInfo StartInfo = new ProcessStartInfo();
-					StartInfo.FileName = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "IOS", "IPhonePackager.exe").FullName;
+					StartInfo.FileName = FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", "RunDotnet.bat").FullName;
 					StartInfo.Arguments = Arguments.ToString();
 					if (Utils.RunLocalProcessAndLogOutput(StartInfo, Logger) != 0)
 					{
