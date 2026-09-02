@@ -993,10 +993,40 @@ void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
 {
 	// Substrate topology runs in Step_Initialize, before the main expression build loop, so we cannot use Emitter input resolution here. 
-	//We have to resolve the condition by inspecting the connected source directly.
+	// We have to resolve the condition by inspecting the connected source directly.
 	bool bValue = DefaultValue;
 
-	FExpressionInput const TracedValue = Value.GetTracedInput();
+	FExpressionInput TracedValue = Value.GetTracedInput();
+
+	// A static bool that arrives through a material function input resolves to whatever the caller connected to that input,
+	// so step outwards through the effective preview the enclosing function call pushed on it.
+	TSet<UMaterialExpressionFunctionInput*> VisitedFunctionInputs;
+	while (UMaterialExpressionFunctionInput* FunctionInput = Cast<UMaterialExpressionFunctionInput>(TracedValue.Expression))
+	{
+		bool bAlreadyVisited = false;
+		VisitedFunctionInputs.Add(FunctionInput, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			// Should not happen on an acyclic graph, bail rather than spin.
+			return nullptr;
+		}
+
+		FExpressionInput const* EffectivePreview = FunctionInput->GetCurrentEffectivePreviewDuringCompile();
+		if (EffectivePreview && EffectivePreview->GetTracedInput().Expression)
+		{
+			TracedValue = EffectivePreview->GetTracedInput();
+		}
+		else if (FunctionInput->bUsePreviewValueAsDefault && FunctionInput->Preview.GetTracedInput().Expression)
+		{
+			TracedValue = FunctionInput->Preview.GetTracedInput();
+		}
+		else
+		{
+			// Nothing drives this input, so there is no static value to recover from it.
+			break;
+		}
+	}
+
 	if (UMaterialExpression* SourceExpr = TracedValue.Expression)
 	{
 		if (UMaterialExpressionStaticBool* StaticBool = Cast<UMaterialExpressionStaticBool>(SourceExpr))

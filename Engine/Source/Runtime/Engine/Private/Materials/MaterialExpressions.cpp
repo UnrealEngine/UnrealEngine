@@ -16790,6 +16790,11 @@ FExpressionInput* UMaterialExpressionFunctionInput::AddNewEffectivePreviewDuring
 	return EffectivePreviewDuringCompile.Last();
 }
 
+FExpressionInput const* UMaterialExpressionFunctionInput::GetCurrentEffectivePreviewDuringCompile() const
+{
+	return EffectivePreviewDuringCompile.IsEmpty() ? nullptr : EffectivePreviewDuringCompile.Last();
+}
+
 void UMaterialExpressionFunctionInput::PushEffectivePreviewDuringCompile(FExpressionInput* InEffectivePreview)
 {
 	EffectivePreviewDuringCompile.Push(InEffectivePreview);
