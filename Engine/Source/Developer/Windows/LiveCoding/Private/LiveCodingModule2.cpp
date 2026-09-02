@@ -7,6 +7,7 @@
 #include "BuildSettings.h"
 #include "Algo/Sort.h"
 #include "Async/Async.h"
+#include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
@@ -757,6 +758,14 @@ void FLiveCodingModule::StartupModule()
 	check(IsInGameThread());
 	bShuttingDown = false;
 	GLiveCodingModule = this;
+
+	// Commandlets (cook, PIE-cook, etc.) have no use for the hotkey toggle and often run without an interactive
+	// window station, where CreateWindowExA below fails and its logged Error turns an otherwise successful
+	// commandlet into a reported failure (see LaunchEngineLoop.cpp's ErrorLevel-from-GWarn-errors promotion)
+	if (IsRunningCommandlet())
+	{
+		return;
+	}
 
 	ListenerShutdownEvent = CreateEventW(nullptr, true, false, nullptr);
 	if (!ListenerShutdownEvent)
