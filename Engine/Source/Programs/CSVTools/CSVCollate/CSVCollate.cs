@@ -14,7 +14,7 @@ namespace CSVTools
 {
     class Version
     {
-        private static string VersionString = "1.36";
+        private static string VersionString = "1.37";
 
         public static string Get() { return VersionString; }
     };
@@ -25,6 +25,7 @@ namespace CSVTools
             "Format: \n" +
             "       -csvs <filename or ; separated list>  -csvDir <path>\n" +
 			"       [-searchPattern <pattern, e.g *.csv>] - for use with -csvDir\n" +
+			"       [-sortAlphabetically] - for use with -csvDir. Default sort order is creation date\n" +
 			"       [-avg] -stats will be per frame averaged\n" +
 			"       [-keepEvents] : (average mode) merge events from all CSVs into the output\n" +
 			"       [-noEventSourceSuffix] : with -keepEvents, don't suffix event names with the source CSV id\n" +
@@ -109,13 +110,12 @@ namespace CSVTools
 				DirectoryInfo di = new DirectoryInfo(csvDir);
 				bool bRecurse = GetBoolArg("recurse");
 				var files = di.GetFiles(searchPattern, bRecurse ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly);
-                csvFilenames = new string[files.Length];
-                int i = 0;
-                foreach (FileInfo csvFile in files)
-                {
-                    csvFilenames[i] = csvFile.FullName;
-                    i++;
-                }
+				// Default to creation time so appended CSVs are collated in capture order rather than
+				// the filesystem's (typically alphabetical) enumeration order.
+				IOrderedEnumerable<FileInfo> sortedFiles = GetBoolArg("sortAlphabetically")
+					? files.OrderBy(csvFile => csvFile.FullName, StringComparer.OrdinalIgnoreCase)
+					: files.OrderBy(csvFile => csvFile.CreationTimeUtc).ThenBy(csvFile => csvFile.FullName, StringComparer.OrdinalIgnoreCase);
+				csvFilenames = sortedFiles.Select(csvFile => csvFile.FullName).ToArray();
             }
             else
             {
