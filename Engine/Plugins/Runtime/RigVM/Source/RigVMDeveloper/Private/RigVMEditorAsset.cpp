@@ -3178,7 +3178,8 @@ bool IRigVMEditorAssetInterface::SplitAssetVariantImpl()
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SplitAssetVariant", "Split Asset Variant"));
-	GetObject()->Modify();
+
+	GetAssetObjectForEditor()->Modify();
 
 	// prefer the path based (deterministic) guid - and fall back on random.
 	const FGuid PathBasedGuid = FRigVMVariant::GenerateGUID(GetObject()->GetPathName());
@@ -3199,8 +3200,8 @@ bool IRigVMEditorAssetInterface::JoinAssetVariantImpl(const FGuid& InGuid)
 	if(GetAssetVariant().Guid != InGuid)
 	{
 		FScopedTransaction Transaction(LOCTEXT("JoinAssetVariant", "Join Asset Variant"));
-		GetObject()->Modify();
-		
+		GetAssetObjectForEditor()->Modify();
+
 		GetAssetVariant().Guid = InGuid;
 		return true;
 	}
@@ -3213,7 +3214,7 @@ TArray<FRigVMVariantRef> IRigVMEditorAssetInterface::GetMatchingVariantsImpl() c
 	if(URigVMBuildData* BuildData = URigVMBuildData::Get())
 	{
 		TArray<FRigVMVariantRef> Variants = BuildData->FindAssetVariantRefs(GetAssetVariant().Guid);
-		const FRigVMVariantRef MyVariantRef = FRigVMVariantRef(GetObject()->GetPathName(), GetAssetVariant());
+		const FRigVMVariantRef MyVariantRef = GetAssetVariantRef();
 		Variants.RemoveAll([MyVariantRef](const FRigVMVariantRef& VariantRef) -> bool
 		{
 			return VariantRef == MyVariantRef;

@@ -111,12 +111,19 @@ TArray<FRigVMVariantRef> FRigVMVariantDetailCustomization::GetVariantRefs() cons
 	return TArray<FRigVMVariantRef>();
 }
 
+UObject* FRigVMVariantDetailCustomization::GetVariantOwner() const
+{
+	// The variant is stored on the runtime asset, while GetObject() is the editor-only subobject
+	// (the same object for legacy blueprints).
+	return BlueprintBeingCustomized->GetAssetObjectForEditor();
+}
+
 void FRigVMVariantDetailCustomization::OnVariantChanged(const FRigVMVariant& InNewVariant)
 {
 	if(BlueprintBeingCustomized)
 	{
 		FScopedTransaction Transaction(LOCTEXT("ChangedVariantInfo", "Changed Blueprint Variant Information"));
-		BlueprintBeingCustomized->GetObject()->Modify();
+		GetVariantOwner()->Modify();
 		BlueprintBeingCustomized->GetAssetVariant() = InNewVariant;
 	}
 }
@@ -155,7 +162,7 @@ void FRigVMVariantDetailCustomization::OnAddTag(const FName& InTagName)
 				}))
 				{
 					FScopedTransaction Transaction(LOCTEXT("AddedBlueprintVariantTag", "Added Blueprint Variant Tag"));
-					BlueprintBeingCustomized->GetObject()->Modify();
+					GetVariantOwner()->Modify();
 					BlueprintBeingCustomized->GetAssetVariant().Tags.Add(*Tag);
 				}
 			}
@@ -173,7 +180,7 @@ void FRigVMVariantDetailCustomization::OnRemoveTag(const FName& InTagName)
 			}))
 		{
 			FScopedTransaction Transaction(LOCTEXT("RemovedBlueprintVariantTag", "Removed Blueprint Variant Tag"));
-			BlueprintBeingCustomized->GetObject()->Modify();
+			GetVariantOwner()->Modify();
 			BlueprintBeingCustomized->GetAssetVariant().Tags.RemoveAll([InTagName](const FRigVMTag& Tag) -> bool
 			{
 				return Tag.Name == InTagName;
