@@ -45,8 +45,13 @@
   // Testing __cpp_lib_span requires including either <version> or <span>,
   // both of which were added in C++20.
   // See: https://en.cppreference.com/w/cpp/utility/feature_test
-  #if defined(__cplusplus) && __cplusplus >= 202002L \
-      || (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+  // A C++20 language mode does not guarantee the <span> library header ships with the
+  // toolchain: the PS4/PS5 libc++ compiles as C++20 but has no <span>, which made the
+  // unconditional "#include <span>" below fail. Also require __has_include(<span>) so those
+  // platforms fall through to the built-in span emulation instead.
+  #if (defined(__cplusplus) && __cplusplus >= 202002L \
+      || (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)) \
+      && (!defined(__has_include) || __has_include(<span>))
     #define FLATBUFFERS_USE_STD_SPAN 1
   #endif
 #endif // FLATBUFFERS_USE_STD_SPAN
