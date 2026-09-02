@@ -3080,9 +3080,9 @@ public:
 	ENGINE_API int32 GetLatestReceivedStateFrame() const;
 
 	// True if the server already authored an action of this type and source in the local frame range.
-	bool HasEquivalentConfirmedActionInRange(const TInstancedStruct<FNetworkPhysicsActionPayload>& Candidate, const int32 MinLocalFrame, const int32 MaxLocalFrame) const
+	bool HasEquivalentConfirmedActionInRange(const TInstancedStruct<FNetworkPhysicsActionPayload>& Candidate, const int32 MinLocalFrame, const int32 MaxLocalFrame, const bool bCheckSourceEquivalent = true) const
 	{
-		return ConfirmedActions.HasEquivalentActionInRange(Candidate, MinLocalFrame, MaxLocalFrame, /*bIncludeApplied*/ true, /*bCheckSourceEquivalent*/ true);
+		return ConfirmedActions.HasEquivalentActionInRange(Candidate, MinLocalFrame, MaxLocalFrame, /*bIncludeApplied*/ true, bCheckSourceEquivalent);
 	}
 
 	/** Returns the time in seconds between the frame of the latest received state and the latest frame we have reached.
