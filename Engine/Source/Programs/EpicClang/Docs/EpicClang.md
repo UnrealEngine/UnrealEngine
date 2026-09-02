@@ -114,9 +114,10 @@ subtrees with a per-feature subdirectory beneath each (for example
 specific files.
 
 The changes to upstream LLVM/Clang are minimal hooks delivered as a series of
-git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM20/`,
-one file per logical change (each corresponds to one CL). There are currently
-seven:
+git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM20/`.
+Each file carries the hooks for one feature rather than the hooks from one
+change, so a feature's patch grows as the feature does. The series currently
+holds seven files.
 
 | Patch | Purpose |
 |-------|---------|
@@ -236,9 +237,9 @@ The build script performs these steps in order:
 1. **Sync LLVM source** -- Fetches LLVM from `github.com/llvm/llvm-project.git` at
    the tag specified for the version (currently `llvmorg-20.1.8` for LLVM 20). The
    source is checked out to `Engine/Intermediate/EpicClang/llvm-20/source/`. The
-   script then applies the series of patch files from `Engine/Source/Programs/EpicClang/Patches/LLVM20/`
-   (one git format-patch file per logical change) on top of the tag. Each patch
-   corresponds to one CL; see [Out-of-Tree Sources and LLVM
+   script then applies the series of git format-patch files from
+   `Engine/Source/Programs/EpicClang/Patches/LLVM20/` on top of the tag, one file
+   per feature. See [Out-of-Tree Sources and LLVM
    Patches](#out-of-tree-sources-and-llvm-patches) for the current series. The
    script bidirectionally syncs between the local source
    commits and the P4 patch files (source changes export new patches; patch file
@@ -381,8 +382,9 @@ The build supports PGO to optimize the compiler itself:
 
 The build script bidirectionally syncs between the local LLVM source tree
 (`Engine/Intermediate/EpicClang/llvm-20/source/`) and the patch files in
-`Engine/Source/Programs/EpicClang/Patches/LLVM20/`. Each patch file corresponds to one
-commit on top of the upstream LLVM tag.
+`Engine/Source/Programs/EpicClang/Patches/LLVM20/`. Each patch file is one commit
+on top of the upstream LLVM tag, and each carries the hooks for a single feature,
+so extending a feature means amending its commit rather than adding another one.
 
 - **Edit LLVM source directly** in the `source/` directory and commit with a
   descriptive message. On the next build, the script detects the new commit and
@@ -391,9 +393,13 @@ commit on top of the upstream LLVM tag.
   detects the change, resets the source to the tag, and re-applies all patches.
 - If **both** a source commit and its corresponding patch file have changed, the
   script errors and requires manual resolution.
-- To **add a new patch**: make your changes in the source checkout, commit them,
-  then run `build.bat` — the script exports the new commit as a patch file
-  and reconciles it.
+- To **extend an existing feature**, amend that feature's commit with
+  `git rebase -i <tag>` in the source checkout, then run `build.bat`, which
+  updates the feature's patch file in place.
+- To **add a feature**, make the changes in the source checkout and commit them
+  with a descriptive message, which becomes the patch subject, then run
+  `build.bat`, which exports the new commit as a numbered patch file and
+  reconciles it.
 
 ---
 
