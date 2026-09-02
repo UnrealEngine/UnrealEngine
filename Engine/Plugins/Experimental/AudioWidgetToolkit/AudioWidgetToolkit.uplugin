@@ -29,6 +29,15 @@
 			"Name": "AudioWidgetToolkit",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "AudioWidgetToolkitTests",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default",
+			"ProgramDenyList":
+			[
+				"UnrealInsights"
+			]
 		}
 	]
 }
