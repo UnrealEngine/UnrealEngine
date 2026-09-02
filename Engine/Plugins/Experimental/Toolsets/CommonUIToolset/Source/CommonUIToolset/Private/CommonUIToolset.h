@@ -74,7 +74,8 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "CommonUIToolset|EventLog")
 	static void StopEventLogging();
 
-	/** @return Logging status: on/off, event count, dropped count, time span, subscribed players. */
+	/** The current status of the logger: on/off, event count, dropped count, time span, subscribed players.
+	 *  @return Logging status. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "CommonUIToolset|EventLog")
 	static FCommonUIEventLoggerStatus GetEventLoggingStatus();
 
