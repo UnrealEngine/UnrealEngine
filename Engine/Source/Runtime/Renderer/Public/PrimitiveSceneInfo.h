@@ -206,11 +206,6 @@ public:
 	 * the scene!
 	 */
 	inline int32 GetIndex() const { return PackedIndex; }
-	/** 
-	 * Retrieves the address of the primitives index into in the scene's primitives array.
-	 * This address is only for reference purposes
-	 */
-	inline const int32* GetIndexAddress() const { return &PackedIndex; }
 
 	/** Simple comparison against the invalid values used before/after scene add/remove. */
 	inline bool IsIndexValid() const { return PackedIndex != INDEX_NONE && PackedIndex != MAX_int32; }

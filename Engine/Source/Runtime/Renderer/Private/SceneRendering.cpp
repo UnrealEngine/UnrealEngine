@@ -5183,18 +5183,18 @@ void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandList
 	FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>();
 
 	// Use a bit array to prevent primitives from being updated more than once.
-	FSceneBitArray UpdatedPrimitiveMap;
-	UpdatedPrimitiveMap.Init(false, Scene->GetNumPrimitives());
+	FSceneRendererPrimitiveBitArray UpdatedPrimitiveMap;
+	UpdatedPrimitiveMap.Init(false, Scene->GetMaxPersistentPrimitiveIndex());
 
 	for (int32 ViewIndex = 0; IndirectLightingExtension && ViewIndex < Views.Num(); ViewIndex++)
-	{		
+	{
 		FViewInfo& View = Views[ViewIndex];
 
 		for (int32 Index = 0; Index < View.DirtyIndirectLightingCacheBufferPrimitives.Num(); ++Index)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = View.DirtyIndirectLightingCacheBufferPrimitives[Index];
 
-			FBitReference bInserted = UpdatedPrimitiveMap[PrimitiveSceneInfo->GetIndex()];
+			FBitReference bInserted = UpdatedPrimitiveMap[PrimitiveSceneInfo->GetPersistentIndex()];
 			if (!bInserted)
 			{
 				IndirectLightingExtension->UpdateBufferContents(RHICmdList, PrimitiveSceneInfo);

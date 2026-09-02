@@ -432,18 +432,18 @@ bool FIndirectLightingCache::IndirectLightingAllowed(FScene* Scene, FSceneRender
 	return bAnyViewAllowsIndirectLightingCache;
 }
 
-void FIndirectLightingCache::ProcessPrimitiveUpdate(FScene* Scene, FViewInfo& View, int32 PrimitiveIndex, bool bAllowUnbuiltPreview, bool bAllowVolumeSample, TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes)
+void FIndirectLightingCache::ProcessPrimitiveUpdate(FScene* Scene, FViewInfo& View, FPersistentPrimitiveIndex ScenePrimitiveId, bool bAllowUnbuiltPreview, bool bAllowVolumeSample, TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes)
 {
-	FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->PrimitiveData.SceneInfos[Scene->GetPersistentPrimitiveIndex(PrimitiveIndex)];
+	FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->PrimitiveData.SceneInfos[ScenePrimitiveId];
 	FIndirectLightingSceneExtension& Extension = Scene->GetExtension<FIndirectLightingSceneExtension>();
-	const bool bIndirectLightingCacheBufferWasDirty = Extension.NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex());
+	const bool bIndirectLightingCacheBufferWasDirty = Extension.NeedsBufferUpdate(ScenePrimitiveId);
 	
 	const FLightingAttachmentGroupSceneExtension& AttachmentGroups = Scene->GetExtension<FLightingAttachmentGroupSceneExtension>();
 	UpdateCachePrimitive(AttachmentGroups, PrimitiveSceneInfo, bAllowUnbuiltPreview, bAllowVolumeSample, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 
 	// If it was already dirty, then the primitive is already in one of the view dirty primitive list at this point.
 	// This also ensures that a primitive does not get added twice to the list, which could create an array reallocation.
-	if (!bIndirectLightingCacheBufferWasDirty && Extension.NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex()))
+	if (!bIndirectLightingCacheBufferWasDirty && Extension.NeedsBufferUpdate(ScenePrimitiveId))
 	{
 		View.DirtyIndirectLightingCacheBufferPrimitives.Push(PrimitiveSceneInfo);
 	}
@@ -500,10 +500,9 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 				for (FSceneRendererPrimitiveBitArray::FIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
 				{
 					const FPersistentPrimitiveIndex ScenePrimitiveId = BitIt.GetIndex();
-					const int32 PackedPrimitiveIndex = Scene->GetPrimitiveIndex(ScenePrimitiveId);
 					// FDrawTranslucentMeshAction::AllowIndirectLightingCacheVolumeTexture doesn't allow volume samples on translucency, so we only need to support one if the primitive has at least one opaque material
 					const bool bAllowVolumeSample = View.PrimitiveViewRelevanceMap[ScenePrimitiveId].bOpaque;
-					ProcessPrimitiveUpdate(Scene, View, PackedPrimitiveIndex, bAllowUnbuiltPreview, bAllowVolumeSample, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
+					ProcessPrimitiveUpdate(Scene, View, ScenePrimitiveId, bAllowUnbuiltPreview, bAllowVolumeSample, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 				}
 
 				// Any visible primitives with an indirect shadow need their ILC updated, since that determines the indirect shadow direction
@@ -513,7 +512,7 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 
 					if (!View.PrimitiveVisibilityMap[IndirectPrimitiveSceneInfo->GetPersistentIndex()])
 					{
-						ProcessPrimitiveUpdate(Scene, View, IndirectPrimitiveSceneInfo->GetIndex(), bAllowUnbuiltPreview, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
+						ProcessPrimitiveUpdate(Scene, View, IndirectPrimitiveSceneInfo->GetPersistentIndex(), bAllowUnbuiltPreview, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 					}
 				}
 			}

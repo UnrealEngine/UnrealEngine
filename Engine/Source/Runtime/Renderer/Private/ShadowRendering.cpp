@@ -1847,7 +1847,7 @@ void FProjectedShadowInfo::RenderFrustumWireframe(FPrimitiveDrawInterface* PDI) 
 	int32 SubjectPrimitiveId = 0;
 	if(DynamicSubjectPrimitives.Num())
 	{
-		SubjectPrimitiveId = DynamicSubjectPrimitives[0]->GetIndex();
+		SubjectPrimitiveId = DynamicSubjectPrimitives[0]->GetPersistentIndex().Index;
 	}
 
 	const FMatrix44f InvShadowTransform = (bWholeSceneShadow || bPreShadow) ? TranslatedWorldToClipInnerMatrix.InverseFast() : InvReceiverInnerMatrix;
