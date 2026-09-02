@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/EnumClassFlags.h"
+
 #include "TraceDataRelayTransport.generated.h"
 
 struct FGuid;
@@ -31,6 +33,38 @@ enum class ETraceTransportMode : uint8
 	/** Data will be traced via the trace relay system using a custom transport, like normal UE Networking or a direct socket connection */
 	Relay
 };
+
+/**
+ * Bit flags describing which live trace transport modes an instance can honor in a start recording command.
+ * Advertised per debugger type through the full session info exchange,
+ * so controllers can pick a transport the target actually supports.
+ * Deliberately not a UENUM: it travels as a raw uint8 bitmask
+ * because struct serialization writes enum properties by name, and combined flag values have none.
+ */
+enum class ETraceTransportCapabilities : uint8
+{
+	None = 0,
+	Direct = 1 << 0,
+	Relay = 1 << 1,
+};
+ENUM_CLASS_FLAGS(ETraceTransportCapabilities)
+
+/**
+ * Returns the capability flag matching the provided transport mode,
+ * or None for modes that don't participate in capability advertisement
+ */
+inline ETraceTransportCapabilities ToTransportCapabilityFlag(const ETraceTransportMode InTransportMode)
+{
+	switch (InTransportMode)
+	{
+	case ETraceTransportMode::Direct:
+		return ETraceTransportCapabilities::Direct;
+	case ETraceTransportMode::Relay:
+		return ETraceTransportCapabilities::Relay;
+	default:
+		return ETraceTransportCapabilities::None;
+	}
+}
 
 /** Structure containing the info necessary to connect to a trace session and start receiving data */
 USTRUCT()

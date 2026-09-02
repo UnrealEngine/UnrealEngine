@@ -686,6 +686,12 @@ void FRemoteSessionsManager::HandleFullSessionStateResponseMessage(const FFullSe
 			SessionInfo->LastKnownRecordingState.RequesterId = InMessage.RecordingRequesterId;
 			SessionInfo->LastKnownRecordingState.DebuggerId = InMessage.DebuggerId;
 
+			for (const FDebuggerTransportCapabilities& AdvertisedCapabilities : InMessage.TransportCapabilitiesByDebugger)
+			{
+				const ETraceTransportCapabilities SupportedModes = static_cast<ETraceTransportCapabilities>(AdvertisedCapabilities.SupportedTransportModes);
+				SessionInfo->SupportedTransportModesByDebugger.Add(AdvertisedCapabilities.DebuggerId, SupportedModes);
+			}
+
 			// Allow external handlers to process the message
 			for (const TSharedRef<IRemoteSessionsHandler>& Handler : Handlers)
 			{

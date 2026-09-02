@@ -32,8 +32,15 @@ void FChaosVDRemoteSessionsHandler::OnCreatingMessageEndpoint(
 			{
 				UE_AUTORTFM_ONCOMMIT(InMessage, InContext)
 				{
-					FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(InMessage.DataChannelsEnabledOverrideList);
-					FChaosVDRuntimeModule::Get().StartRecording(InMessage);
+					FChaosVDRuntimeModule& RuntimeModule = FChaosVDRuntimeModule::Get();
+
+					// Applies immediately to the live channel set, so only do it for commands StartRecording will actually honor
+					if (RuntimeModule.CanHonorTransportMode(InMessage.TransportMode))
+					{
+						FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(InMessage.DataChannelsEnabledOverrideList);
+					}
+
+					RuntimeModule.StartRecording(InMessage);
 				};
 			})
 		.Handling<FChaosVDStopRecordingCommandMessage>(
@@ -98,6 +105,7 @@ void FChaosVDRemoteSessionsHandler::OnBuildingFullSessionInfoResponseMessage(
 
 	InMessage.RecordingRequesterId = FChaosVDRuntimeModule::Get().GetRecordingRequesterId();
 	InMessage.DebuggerId = Chaos::VD::DebuggerGuid;
+	InMessage.TransportCapabilitiesByDebugger.Add(FChaosVDRuntimeModule::Get().BuildTransportCapabilitiesAdvertisement());
 
 	FChaosVDFullSessionInfoResponseData MessageData;
 	FChaosVDDataChannelsManager::Get().EnumerateDataChannels([&MessageData](const TWeakPtr<FChaosVDOptionalDataChannel>& Channel)

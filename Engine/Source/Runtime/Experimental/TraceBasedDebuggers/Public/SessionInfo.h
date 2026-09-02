@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
 #include "RemoteSessionsManager.h"
 #include "StructUtils/InstancedStruct.h"
 
@@ -16,6 +17,20 @@ USTRUCT(MinimalAPI)
 struct FFullSessionInfoRequestMessage
 {
 	GENERATED_BODY()
+};
+
+/** Live trace transport modes an instance supports for a given debugger type, advertised through the full session info exchange */
+USTRUCT(MinimalAPI)
+struct FDebuggerTransportCapabilities
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid DebuggerId;
+
+	/** Bitmask of ETraceTransportCapabilities the sending instance supports for this debugger type. Kept as uint8 on purpose - see ETraceTransportCapabilities */
+	UPROPERTY()
+	uint8 SupportedTransportModes = 0;
 };
 
 USTRUCT(MinimalAPI)
@@ -60,6 +75,10 @@ struct FFullSessionInfoResponseMessage
 
 	UPROPERTY()
 	FGuid RecordingRequesterId = FGuid();
+
+	/** Live trace transport modes the sending instance supports, one entry per debugger type running on it */
+	UPROPERTY()
+	TArray<FDebuggerTransportCapabilities> TransportCapabilitiesByDebugger;
 };
 
 UENUM()
@@ -129,6 +148,23 @@ public:
 
 	UE_API const FTraceConnectionDetails& GetTraceConnectionDetails();
 
+	/**
+	 * Returns the live trace transport modes the remote instance advertised for the provided debugger type.
+	 * The optional is unset when the instance never advertised capabilities,
+	 * either because it predates capability advertisement or because its full session info was not received yet.
+	 * The value is a snapshot taken when the full session info was received on discovery;
+	 * capability changes on the remote instance after that point (e.g. a relay executor registered or unregistered) are not reflected.
+	 */
+	TOptional<ETraceTransportCapabilities> GetSupportedTransportModes(const FGuid& InDebuggerId) const
+	{
+		if (const ETraceTransportCapabilities* FoundCapabilities = SupportedTransportModesByDebugger.Find(InDebuggerId))
+		{
+			return *FoundCapabilities;
+		}
+
+		return {};
+	}
+
 	/** @return Whether any debugger is currently recording, regardless of its type, or by which application instance it was requested */
 	UE_API virtual bool IsAnyDebuggerRecording() const;
 
@@ -152,6 +188,9 @@ public:
 protected:
 
 	TArray<FInstancedStruct> DebuggerSpecificSessionData;
+
+	/** Advertised live trace transport modes, keyed by debugger type. Populated from the full session info response */
+	TMap<FGuid, ETraceTransportCapabilities> SupportedTransportModesByDebugger;
 
 	FTraceConnectionDetails LastKnownConnectionDetails;
 

@@ -13,6 +13,7 @@
 
 namespace UE::TraceBasedDebuggers
 {
+struct FDebuggerTransportCapabilities;
 struct FRelayTraceDataWriter;
 struct FStartRecordingCommandMessage;
 
@@ -57,10 +58,11 @@ public:
 	UE_API void StartRecording(TConstArrayView<FString> Args);
 
 	/**
-	 * Starts a recording by starting a Trace session. It will stop any existing trace session
+	 * Starts a recording by starting a Trace session. It will stop any existing trace session,
+	 * except when the command requests a transport mode this instance does not support (see GetSupportedTransportModes),
+	 * in which case the command is rejected and any active trace session is left untouched.
 	 * @param InRecordingStartCommand : Used to determine if we want to record to file or a local trace server among other settings
 	 */
-
 	UE_API void StartRecording(const FStartRecordingCommandMessage& InRecordingStartCommand);
 
 	/* Stops an active recording */
@@ -162,6 +164,33 @@ public:
 	 */
 	UE_API void UnregisterExternalRelayBufferSizeProvider();
 
+	/**
+	 * Returns the live trace transport modes this instance can currently honor in a start recording command.
+	 * Direct requires trace support to be compiled in; Relay additionally requires a registered external relay executor.
+	 * Modes excluded via SetDisallowedTransportModes are removed from the result.
+	 */
+	UE_API ETraceTransportCapabilities GetSupportedTransportModes() const;
+
+	/**
+	 * Returns whether a start recording command requesting the provided transport mode would be accepted by this instance.
+	 * Modes outside capability advertisement (file, trace server) are always accepted.
+	 * Lets handlers skip command side effects for a command StartRecording will reject.
+	 */
+	UE_API bool CanHonorTransportMode(ETraceTransportMode InTransportMode) const;
+
+	/** Builds the capabilities entry this debugger type contributes to a full session info response */
+	UE_API FDebuggerTransportCapabilities BuildTransportCapabilitiesAdvertisement() const;
+
+	/**
+	 * Excludes transport modes from the set this instance advertises and accepts.
+	 * Intended for game-specific modules when a mode cannot work in their deployment environment,
+	 * e.g. Direct on cloud-hosted dedicated servers that controller machines cannot reach.
+	 */
+	void SetDisallowedTransportModes(const ETraceTransportCapabilities InDisallowedModes)
+	{
+		DisallowedTransportModes = InDisallowedModes;
+	}
+
 	FRelayTraceDataWriter* GetRelayTraceWriterInstance() const
 	{
 		return RelayWriter.Get();
@@ -219,6 +248,12 @@ private:
 
 	bool WaitForTraceSessionDisconnect();
 
+	/**
+	 * Logs the failure, shows the editor dialog when available and notifies derived classes.
+	 * Shared by every StartRecording failure exit
+	 */
+	void ReportRecordingStartFailure(const FText& InFailureReason);
+
 	void EnableRequiredTraceChannels();
 	void SaveAndDisabledCurrentEnabledTraceChannels();
 	void RestoreTraceChannelsToPreRecordingState();
@@ -248,6 +283,10 @@ private:
 	float AccumulatedRecordingTime = 0.0f;
 
 	ETraceTransportMode CurrentTransportMode = ETraceTransportMode::Invalid;
+
+	/** Transport modes this instance must neither advertise nor accept, set by game-specific modules */
+	ETraceTransportCapabilities DisallowedTransportModes = ETraceTransportCapabilities::None;
+
 	bool bRequestedStop = false;
 
 	/** Event signaled when HandleTraceConnectionEstablished completes and trace channels are enabled */

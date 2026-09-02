@@ -7,6 +7,7 @@
 #include "Misc/CommandLine.h"
 #include "RelayTraceDataWriter.h"
 #include "RemoteSessionsManager.h"
+#include "SessionInfo.h"
 #include "Math/GuardedInt.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
@@ -34,6 +35,15 @@ static FAutoConsoleVariable CVarMaxPendingBytesInRelayWriter(
 	TEXT("tracebaseddebuggers.MaxPendingBytesInRelayWriter"),
 	536870912,
 	TEXT("How many bytes the relay writer can hold before overflowing, triggering a close. Defaults to ~512MB"));
+
+// For testing purposes: reproduces a target disallowing Direct (e.g. an FN dedicated server behind NAT) without a real deployment
+static bool GDebugDisallowDirectTransport = false;
+static FAutoConsoleVariableRef CVarDebugDisallowDirectTransport(
+	TEXT("tracebaseddebuggers.Debug.DisallowDirectTransport"),
+	GDebugDisallowDirectTransport,
+	TEXT("When true, this instance stops advertising and accepting the Direct transport mode, as if SetDisallowedTransportModes had excluded it.")
+	TEXT(" Toggling it while a controller has already discovered this instance exercises the stale-capabilities rejection path."),
+	ECVF_Cheat);
 
 FRuntimeModule::FRuntimeModule(const FLogCategoryAlias& InLogCategory, const FGuid& InDebuggerTypeID)
 	: LogCategory(InLogCategory)
@@ -153,6 +163,17 @@ void FRuntimeModule::StartRecording(const TConstArrayView<FString> Args)
 void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecordingStartCommand)
 {
 	using namespace UE::TraceBasedDebuggers;
+
+	// Reject unsupported transports before touching trace state: a stale controller view is expected, not a bug,
+	// so rejecting it must not stop the active trace or trip the ensure below.
+	if (!CanHonorTransportMode(InRecordingStartCommand.TransportMode))
+	{
+		const FText FailureReason = FText::Format(
+			LOCTEXT("UnsupportedTransportModeErrorMessage", "The {0} trace transport mode is not supported by the target instance.")
+			, UEnum::GetDisplayValueAsText(InRecordingStartCommand.TransportMode));
+		ReportRecordingStartFailure(FailureReason);
+		return;
+	}
 
 	// Reset the channels-enabled event so WaitForTraceChannelsEnabled will block
 	// until HandleTraceConnectionEstablished completes
@@ -287,16 +308,8 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	}
 	else
 	{
-		UE_LOGF_REF(LogCategory, Error, "[%s] Failed to start recording | Reason: [%ls]", __func__, *FailureReason.ToString());
-
-#if WITH_EDITOR
-		FMessageDialog::Open(EAppMsgType::Ok, FText::FormatOrdered(LOCTEXT("StartRecordingFailedMessage", "Failed to start recording. \n\n{0}"), FailureReason));
-#endif
-
 		RelayWriter = nullptr;
-
-		// Allow derived classes to perform additional actions on failure
-		OnRecordingStartFailedInternal(FailureReason);
+		ReportRecordingStartFailure(FailureReason);
 	}
 
 	if (bIsRecording)
@@ -422,6 +435,42 @@ void FRuntimeModule::GenerateRecordingFileName(FString& OutFileName) const
 	};
 
 	OutFileName = FString::Format(TEXT("{0}-{1}-{2}-{3}.utrace"), NameArgs);
+}
+
+ETraceTransportCapabilities FRuntimeModule::GetSupportedTransportModes() const
+{
+	ETraceTransportCapabilities SupportedModes = ETraceTransportCapabilities::None;
+
+#if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
+	SupportedModes |= ETraceTransportCapabilities::Direct;
+
+	if (ExternalRelayExecutorDelegate.IsBound())
+	{
+		SupportedModes |= ETraceTransportCapabilities::Relay;
+	}
+#endif
+
+	ETraceTransportCapabilities EffectiveDisallowedModes = DisallowedTransportModes;
+	if (GDebugDisallowDirectTransport)
+	{
+		EffectiveDisallowedModes |= ETraceTransportCapabilities::Direct;
+	}
+
+	return SupportedModes & ~EffectiveDisallowedModes;
+}
+
+bool FRuntimeModule::CanHonorTransportMode(const ETraceTransportMode InTransportMode) const
+{
+	const ETraceTransportCapabilities RequiredCapability = ToTransportCapabilityFlag(InTransportMode);
+	return RequiredCapability == ETraceTransportCapabilities::None || EnumHasAnyFlags(GetSupportedTransportModes(), RequiredCapability);
+}
+
+FDebuggerTransportCapabilities FRuntimeModule::BuildTransportCapabilitiesAdvertisement() const
+{
+	FDebuggerTransportCapabilities AdvertisedCapabilities;
+	AdvertisedCapabilities.DebuggerId = DebuggerGuid;
+	AdvertisedCapabilities.SupportedTransportModes = static_cast<uint8>(GetSupportedTransportModes());
+	return AdvertisedCapabilities;
 }
 
 void FRuntimeModule::RegisterExternalRelayExecutor(const FRelayTraceDataDelegate& InExternalRelayExecutor)
@@ -577,6 +626,18 @@ void FRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType Tra
 	}
 
 	bRequestedStop = false;
+}
+
+void FRuntimeModule::ReportRecordingStartFailure(const FText& InFailureReason)
+{
+	UE_LOGF_REF(LogCategory, Error, "[%s] Failed to start recording | Reason: [%ls]", __func__, *InFailureReason.ToString());
+
+#if WITH_EDITOR
+	FMessageDialog::Open(EAppMsgType::Ok, FText::FormatOrdered(LOCTEXT("StartRecordingFailedMessage", "Failed to start recording. \n\n{0}"), InFailureReason));
+#endif
+
+	// Allow derived classes to perform additional actions on failure
+	OnRecordingStartFailedInternal(InFailureReason);
 }
 
 bool FRuntimeModule::WaitForTraceSessionDisconnect()

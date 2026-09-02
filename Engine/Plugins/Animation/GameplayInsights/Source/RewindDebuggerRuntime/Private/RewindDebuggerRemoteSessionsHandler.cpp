@@ -77,6 +77,7 @@ void FSessionsHandler::OnBuildingFullSessionInfoResponseMessage(
 	{
 		InMessage.RecordingRequesterId = Runtime->GetRecordingRequesterId();
 		InMessage.DebuggerId = DebuggerGuid;
+		InMessage.TransportCapabilitiesByDebugger.Add(Runtime->BuildTransportCapabilitiesAdvertisement());
 	}
 
 	// Session information currently doesn't require any RewindDebugger specific data, but if it's eventually

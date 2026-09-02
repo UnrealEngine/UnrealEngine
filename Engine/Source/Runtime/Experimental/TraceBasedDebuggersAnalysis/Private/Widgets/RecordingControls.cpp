@@ -682,7 +682,25 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 	if (bIsRecording)
 	{
 		const int32 RemainingRetries = GetMaxConnectionRetriesInternal();
-		const ETraceTransportMode DataTransportOverrideMode = GetTransportMode(SessionInfoRef->BuildTargetType);
+
+		const ETraceTransportMode TransportMode = ResolveTransportModeForSession(SessionInfoRef);
+		if (TransportMode == ETraceTransportMode::Invalid)
+		{
+			UE_LOGF_REF(LogCategory, Error, "[%s] Session [%ls] does not support any usable trace transport mode | no recording command issued"
+				, __func__, *SessionInfoRef->SessionName);
+
+			// Every other start failure surfaces a notification; without one the record button appears to do nothing
+			FNotificationInfo Info(FText::FormatOrdered(LOCTEXT("NoUsableTransportModeText", "Failed to start recording {0}")
+				, FText::AsCultureInvariant(SessionInfoRef->SessionName)));
+			Info.SubText = LOCTEXT("NoUsableTransportModeSubText", "No live trace transport mode is supported by both this editor and the target. See the logs for details...");
+			Info.ExpireDuration = 5.0f;
+			if (const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+			{
+				Notification->SetCompletionState(SNotificationItem::CS_Fail);
+			}
+
+			return false;
+		}
 
 		// Set the session in a busy state so the auto-expire policy for it is relaxed. Starting a recording might cause the remote instance to stall for a few seconds
 		// if the map loaded is too complex
@@ -710,7 +728,7 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 		TNotNull<TUniquePtr<FStartRecordingCommandMessage>> RecordingParams = BuildStartRecordingParamsInternal();
 		RecordingParams->InstanceId = FApp::GetInstanceId();
 		RecordingParams->RecordingMode = ERecordingMode::Live;
-		RecordingParams->TransportMode = DataTransportOverrideMode != ETraceTransportMode::Invalid ? DataTransportOverrideMode : ETraceTransportMode::Direct;
+		RecordingParams->TransportMode = TransportMode;
 
 		check(GLog);
 		bool bOutCanBindAll = false;
@@ -1108,6 +1126,55 @@ ETraceTransportMode FRecordingControls::GetTransportMode(const EBuildTargetType 
 ETraceTransportMode FRecordingControls::GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget) const
 {
 	return ETraceTransportMode::Invalid;
+}
+
+ETraceTransportMode FRecordingControls::ResolveTransportModeForSession(const TSharedRef<FSessionInfo>& InSessionInfo) const
+{
+	const ETraceTransportMode PreferredMode = GetTransportMode(InSessionInfo->BuildTargetType);
+
+	const TOptional<ETraceTransportCapabilities> AdvertisedModes = InSessionInfo->GetSupportedTransportModes(DebuggerGuid);
+	if (!AdvertisedModes.IsSet())
+	{
+		return PreferredMode;
+	}
+
+	ETraceTransportCapabilities UsableModes = AdvertisedModes.GetValue();
+
+	// Relay also requires a transport implementation on the controller side
+#if WITH_TRACE_BASED_DEBUGGERS
+	const bool bHasRelayTransport = TraceRelayTransportInstanceWeakPtr.IsValid();
+#else
+	const bool bHasRelayTransport = false;
+#endif
+	if (!bHasRelayTransport)
+	{
+		EnumRemoveFlags(UsableModes, ETraceTransportCapabilities::Relay);
+	}
+
+	if (EnumHasAnyFlags(UsableModes, ToTransportCapabilityFlag(PreferredMode)))
+	{
+		return PreferredMode;
+	}
+
+	// Relay is the NAT-safe choice, so it wins whenever both fallbacks remain
+	ETraceTransportMode FallbackMode = ETraceTransportMode::Invalid;
+	if (EnumHasAnyFlags(UsableModes, ETraceTransportCapabilities::Relay))
+	{
+		FallbackMode = ETraceTransportMode::Relay;
+	}
+	else if (EnumHasAnyFlags(UsableModes, ETraceTransportCapabilities::Direct))
+	{
+		FallbackMode = ETraceTransportMode::Direct;
+	}
+
+	if (FallbackMode != ETraceTransportMode::Invalid)
+	{
+		// Either side can be the constraint: the target may not advertise the configured mode, or this editor may lack a relay transport
+		UE_LOGF_REF(LogCategory, Log, "[%s] The configured [%ls] transport mode is not usable with session [%ls] | using [%ls] instead"
+			, __func__, *UEnum::GetValueAsString(PreferredMode), *InSessionInfo->SessionName, *UEnum::GetValueAsString(FallbackMode));
+	}
+
+	return FallbackMode;
 }
 
 bool FRecordingControls::IsRecordingAvailableForSessionInternal(const TSharedRef<FSessionInfo>& InSessionInfo) const

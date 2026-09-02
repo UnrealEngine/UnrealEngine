@@ -104,6 +104,15 @@ protected:
 	UE_API ETraceTransportMode GetTransportMode(EBuildTargetType InBuildTarget) const;
 	UE_API virtual ETraceTransportMode GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget) const;
 
+	/**
+	 * Resolves the transport mode to use for a live recording in the provided session.
+	 * Starts from the configured per-target-type mode and reconciles it against the transport capabilities the target advertised,
+	 * falling back to any mode both sides can honor.
+	 * Targets that never advertised capabilities keep the configured mode.
+	 * @return The transport mode to use, or Invalid when the target cannot record for this debugger
+	 */
+	UE_API ETraceTransportMode ResolveTransportModeForSession(const TSharedRef<FSessionInfo>& InSessionInfo) const;
+
 	virtual bool ConnectToLiveSession_RelayInternal(const FGuid& InSessionId) = 0;
 	virtual bool ConnectToLiveSession_DirectInternal(const FGuid& InSessionId) = 0;
 
