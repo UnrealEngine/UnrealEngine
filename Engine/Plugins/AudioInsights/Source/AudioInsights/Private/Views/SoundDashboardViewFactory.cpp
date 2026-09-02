@@ -507,12 +507,12 @@ namespace UE::Audio::Insights
 		}
 #endif // ENABLE_AUDIO_DEBUG
 
-		void ClearMutesAndSolos()
+		void ClearSoundMutesAndSolos()
 		{
 #if ENABLE_AUDIO_DEBUG
 			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 			{
-				AudioDeviceManager->GetDebugger().ClearMutesAndSolos();
+				AudioDeviceManager->GetDebugger().ClearSoundMuteSoloState();
 			}
 #endif
 		}
@@ -994,14 +994,14 @@ namespace UE::Audio::Insights
 				.ToolTipText(LOCTEXT("SoundsDashboard_ClearMutesAndSolosTooltipText", "Clears all assigned sound mute/solo states."))
 				.OnClicked_Lambda([this]()
 				{
-					ClearMutesAndSolos();
+					ClearSoundMutesAndSolos();
 					bIsMuteFilteredMode = false;
 					bIsSoloFilteredMode = false;
 
 					return FReply::Handled();
 				})
 				[
-					FSlateStyle::Get().FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Sound Mutes/Solos"), "SmallButtonText")
+					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Sound Mutes/Solos"), "SmallButtonText")
 				]
 			];
 	}
@@ -3058,7 +3058,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		ClearMutesAndSolos();
+		ClearSoundMutesAndSolos();
 
 		if (!bIsMuteFilteredMode && !bIsSoloFilteredMode)
 		{

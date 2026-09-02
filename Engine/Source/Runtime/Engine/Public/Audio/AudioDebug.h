@@ -120,6 +120,7 @@ namespace Audio
 		static ENGINE_API bool IsVirtualLoopVisualizeEnabled();
 
 		ENGINE_API void ClearMutesAndSolos();
+		ENGINE_API void ClearSoundMuteSoloState();
 		ENGINE_API bool IsMuteOrSoloActive() const;
 		ENGINE_API bool IsSubmixMuteOrSoloActive() const;
 		ENGINE_API void DumpActiveSounds() const;

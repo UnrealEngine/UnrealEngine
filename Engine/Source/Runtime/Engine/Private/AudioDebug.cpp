@@ -2542,19 +2542,20 @@ namespace Audio
 
 	void FAudioDebugger::ClearMutesAndSolos()
 	{
-		ExplicitlySoloedSubmixes.Reset();
-		ExplicitlyMutedSubmixes.Reset();
+		ClearSoundMuteSoloState();
+		ClearSubmixMuteSoloState();
+	}
 
+	void FAudioDebugger::ClearSoundMuteSoloState()
+	{
 		ExecuteCmdOnAudioThread([this]
 		{
 			DebugNames.MuteSoundClass.Empty();
 			DebugNames.MuteSoundCue.Empty();
 			DebugNames.MuteSoundWave.Empty();
-			DebugNames.MuteSubmix.Empty();
 			DebugNames.SoloSoundClass.Empty();
 			DebugNames.SoloSoundCue.Empty();
 			DebugNames.SoloSoundWave.Empty();
-			DebugNames.SoloSubmix.Empty();
 			UpdateMuteOrSoloActiveFlag();
 		});
 	}
