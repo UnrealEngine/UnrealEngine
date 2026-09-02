@@ -2,6 +2,7 @@
 
 #include "CoreTypes.h"
 
+#include "HAL/PlatformProcess.h"
 #include "TestCommon/Expectations.h"
 #include "TestHarness.h"
 #include "TestObject.h"
@@ -15,6 +16,11 @@
 
 TEST_CASE("UObjectAnnotation::ThreadSafety", "[UObjectAnnotation]")
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	FUObjectAnnotationSparseBool AnnotationTest;
 	FGCObject::StaticInit();
 

@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/Benchmark.h"
 #include "Containers/Ticker.h"
+#include "HAL/PlatformProcess.h"
 #include "Tasks/Task.h"
 #include "Tests/Benchmark.h"
 
@@ -69,6 +70,7 @@ TEST_CASE_NAMED(FTSTickerTest,"System::Core::Containers::TSTicker::Base", "[Appl
 		Ticker.RemoveTicker(DelegateHandle);
 	}
 
+	if (FPlatformProcess::SupportsMultithreading())
 	{	// a delegate removal while it's being ticked doesn't return until its execution finished
 		using namespace UE::Tasks;
 
@@ -144,6 +146,7 @@ TEST_CASE_NAMED(FTSTickerTest,"System::Core::Containers::TSTicker::Base", "[Appl
 	}
 
 	// multithreaded stress test
+	if (FPlatformProcess::SupportsMultithreading())
 	{
 		using namespace UE::Tasks;
 

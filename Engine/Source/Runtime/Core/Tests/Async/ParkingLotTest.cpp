@@ -5,6 +5,7 @@
 #include "Async/ParkingLot.h"
 
 #include "Async/ParallelFor.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
 #include "TestHarness.h"
 
@@ -13,6 +14,11 @@ namespace UE
 
 TEST_CASE("Core::Async::ParkingLot", "[Core][Async]")
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	SECTION("FIFO, WakeToken")
 	{
 		constexpr static int32 TaskCount = 5;

@@ -11,11 +11,17 @@
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include "Async/ManualResetEvent.h"
+#include "HAL/PlatformProcess.h"
 #include "Tasks/Task.h"
 #include "UObject/Package.h"
 
 TEST_CASE("UE::CoreUObject::GetDefaultObjectRace", "[CoreUObject][GetDefaultObjectRace]")
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	for (int32 Index = 0; Index < 1000; ++Index)
 	{
 		// Move old object out of the way and force recreation

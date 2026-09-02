@@ -7,6 +7,7 @@
 #include "Tests/TestHarnessAdapter.h"
 #include "Async/ParallelFor.h"
 
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTLS.h"
 
 #if WITH_TESTS
@@ -17,6 +18,11 @@ namespace UE { namespace TSDelegatesTest
 
 	TEST_CASE_NAMED(FUnicastDelegateBasicTest, "System::Core::Delegates::Unicast::Basic", "[ApplicationContextMask][EngineFilter]")
 	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
 		{	// single thread, basic functionality, check compilation/execution and that there's no false race detection
 			bool bExecuted = false;
 			TDelegate<void()> Delegate;
@@ -252,6 +258,11 @@ namespace UE { namespace TSDelegatesTest
 
 	TEST_CASE_NAMED(FUnicastTSDelegateStressTest, "System::Core::Delegates::TS::Unicast::Stress", "[ApplicationContextMask][EngineFilter]")
 	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
 		{	// one thread repeatedly binds/unbinds the delegate, another executes
 			TTSDelegate<void()> Delegate;
 			std::atomic<bool> bQuit{ false };
@@ -458,6 +469,11 @@ namespace UE { namespace TSDelegatesTest
 
 	TEST_CASE_NAMED(FMulticastTSDelegateStressTest, "System::Core::Delegates::TS::Multicast::Stress", "[ApplicationContextMask][EngineFilter]")
 	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
 		{	// one thread repeatedly adds/removes delegates, another broadcasts
 			TTSMulticastDelegate<void()> Delegate;
 			std::atomic<bool> bQuit{ false };

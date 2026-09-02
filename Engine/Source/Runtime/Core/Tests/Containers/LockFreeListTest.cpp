@@ -229,6 +229,11 @@ TEST_CASE_NAMED(FDynamicLockFreePointerListConcurrentPushThenPopTest, "System::C
 {
 	using namespace UE::LockFreeListTest;
 
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	constexpr int32 NumThreads = 4;
 	const int32 PerThread = GIsBuildMachine ? 1000 : 4000;
 	const int32 TotalItems = NumThreads * PerThread;

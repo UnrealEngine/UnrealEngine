@@ -246,7 +246,12 @@ namespace
 
 TEST_CASE_NAMED(FThreadTest, "System::Core::HAL::Thread", "[ApplicationContextMask][EngineFilter]")
 {
-	UE_LOGF(LogTemp, Log, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
+	UE_LOGF(LogTemp, Log, "%s", __FUNCTION__);
 
 	TestIsJoinableAfterCreation();
 	TestIsJoinableAfterCompletion();

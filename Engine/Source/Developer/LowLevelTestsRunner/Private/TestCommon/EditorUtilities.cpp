@@ -6,6 +6,7 @@
 
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "RHI.h"
@@ -28,6 +29,11 @@
 
 void InitEditorThreadPools(bool bMultiThreaded)
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	GLargeThreadPool = new FQueuedLowLevelThreadPool();
 
 	// GThreadPool will schedule on the LargeThreadPool but limit max concurrency to the given number.

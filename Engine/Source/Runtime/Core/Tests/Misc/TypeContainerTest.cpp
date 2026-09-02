@@ -10,6 +10,7 @@
 #include "Delegates/Delegate.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "Async/Async.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/TypeContainer.h"
 #if WITH_LOW_LEVEL_TESTS
 #include "TestCommon/Expectations.h"
@@ -143,8 +144,13 @@ TEST_CASE_NAMED(FTypeContainerTest, "System::Core::Misc::TypeContainer", "[Appli
 
 		CHECK_EQUALS(TEXT("For per-thread classes, the same instance must be returned from the same thread [1]"), One1, Two1);
 		CHECK_EQUALS(TEXT("For per-thread classes, the same instance must be returned from the same thread [2]"), One2, Two2);
-		CHECK_NOT_EQUALS(TEXT("For per-thread classes, different instances must be returned from different threads [1]"), One1, One2);
-		CHECK_NOT_EQUALS(TEXT("For per-thread classes, different instances must be returned from different threads [2]"), Two1, Two2);
+
+		// With -NoThreading both Async() calls run inline on this thread, which gives them the same instance.
+		if (FPlatformProcess::SupportsMultithreading())
+		{
+			CHECK_NOT_EQUALS(TEXT("For per-thread classes, different instances must be returned from different threads [1]"), One1, One2);
+			CHECK_NOT_EQUALS(TEXT("For per-thread classes, different instances must be returned from different threads [2]"), Two1, Two2);
+		}
 	}
 
 	// per process test

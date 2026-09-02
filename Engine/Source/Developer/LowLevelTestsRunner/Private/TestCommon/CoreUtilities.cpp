@@ -64,22 +64,37 @@ void InitOutputDevices()
 
 void InitIOThreadPool(bool bMultiThreaded, int32 StackSize)
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	GIOThreadPool = FQueuedThreadPool::Allocate();
-	int32 NumThreadsInIOThreadPool = (bMultiThreaded && FPlatformProcess::SupportsMultithreading()) ? FPlatformMisc::NumberOfIOWorkerThreadsToSpawn() : 1;
+	int32 NumThreadsInIOThreadPool = bMultiThreaded ? FPlatformMisc::NumberOfIOWorkerThreadsToSpawn() : 1;
 	verify(GIOThreadPool->Create(NumThreadsInIOThreadPool, StackSize, TPri_AboveNormal, TEXT("IOThreadPool")));
 }
 
 void InitThreadPool(bool bMultiThreaded, int32 StackSize)
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	GThreadPool = FQueuedThreadPool::Allocate();
-	int32 NumThreadsInThreadPool = (bMultiThreaded && FPlatformProcess::SupportsMultithreading()) ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1;
+	int32 NumThreadsInThreadPool = bMultiThreaded ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1;
 	verify(GThreadPool->Create(NumThreadsInThreadPool, StackSize, TPri_SlightlyBelowNormal, TEXT("ThreadPool")));
 }
 
 void InitBackgroundPriorityThreadPool(bool bMultiThreaded, int32 StackSize)
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	GBackgroundPriorityThreadPool = FQueuedThreadPool::Allocate();
-	int32 NumThreadsInBgPriorityThreadPool = (bMultiThreaded && FPlatformProcess::SupportsMultithreading()) ? 2 : 1;
+	int32 NumThreadsInBgPriorityThreadPool = bMultiThreaded ? 2 : 1;
 	verify(GBackgroundPriorityThreadPool->Create(NumThreadsInBgPriorityThreadPool, StackSize, TPri_Lowest, TEXT("BackgroundThreadPool")));
 }
 

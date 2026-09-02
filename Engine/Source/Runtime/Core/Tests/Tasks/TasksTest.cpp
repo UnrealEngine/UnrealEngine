@@ -8,6 +8,7 @@
 #include "Tasks/Pipe.h"
 #include "Tasks/TaskConcurrencyLimiter.h"
 #include "Tasks/TickingPipe.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
 #include "Experimental/Misc/ExecutionResource.h"
 #include "Async/ParallelFor.h"
@@ -850,6 +851,11 @@ namespace UE { namespace TasksTests
 
 	TEST_CASE_NAMED(FTasksDependenciesTest, "System::Core::Tasks::Dependencies", "[ApplicationContextMask][EngineFilter]")
 	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
 		{	// a task is not executed until its prerequisite (FTaskEvent) is completed
 			FTaskEvent Prereq{ UE_SOURCE_LOCATION };
 

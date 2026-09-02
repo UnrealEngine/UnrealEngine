@@ -3,6 +3,7 @@
 #if WITH_TESTS
 
 	#include "HAL/Event.h"
+	#include "HAL/PlatformProcess.h"
 	#include "Tasks/Task.h"
 	#include "Tests/TestHarnessAdapter.h"
 
@@ -10,6 +11,11 @@ namespace UE
 {
 	TEST_CASE_NAMED(FSharedEventRefTest, "Core::HAL::FSharedEventRef", "[Core][HAL]")
 	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
 		SECTION("Default constructor (EEventMode::AutoReset)")
 		{
 			FSharedEventRef Event; // EEventMode::AutoReset (default)

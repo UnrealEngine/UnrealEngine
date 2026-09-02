@@ -4,6 +4,7 @@
 #include "Async/ParallelFor.h"
 #include "Async/InheritedContext.h"
 #include "Async/InheritedGuardValue.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Tasks/Task.h"
@@ -304,6 +305,11 @@ namespace InheritedContextTests
 	{
 		using namespace UE::Tasks;
 
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
 		GApplyCount.store(0, std::memory_order_relaxed);
 
 		UE::FInheritedContextExtension Ext = UE::MakeStatefulInheritedContextExtension<&OnDedupApply, &OnDedupRestore, FDedupTracker>();
@@ -350,6 +356,11 @@ namespace InheritedContextTests
 	TEST_CASE_NAMED(FInheritedContextNoPropagationWithoutScope, "System::Core::Async::InheritedContext::NoPropagationWithoutScope", "[ApplicationContextMask][EngineFilter]")
 	{
 		using namespace UE::Tasks;
+
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
 
 		static thread_local bool GTestFlag = false;
 

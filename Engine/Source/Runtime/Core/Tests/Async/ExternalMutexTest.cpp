@@ -22,6 +22,11 @@ struct FExternalMutexTestParams
 
 TEST_CASE("Core::Async::ExternalMutex", "[Core][Async][Slow][LinuxSkip]")
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	constexpr static int32 TaskCount = 5;
 
 	SECTION("TExternalMutex IsLocked() and TryLock()")

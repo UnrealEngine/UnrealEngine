@@ -14,6 +14,11 @@ namespace UE
 
 TEST_CASE("Core::Async::Mutex", "[Core][Async][Slow][LinuxSkip]")
 {
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
 	constexpr static int32 TaskCount = 5;
 
 	SECTION("FMutex IsLocked() and TryLock()")
