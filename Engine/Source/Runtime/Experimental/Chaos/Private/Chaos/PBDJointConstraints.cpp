@@ -655,6 +655,13 @@ namespace Chaos
 	
 	typename FPBDJointConstraints::FConstraintContainerHandle* FPBDJointConstraints::AddConstraint(const FParticlePair& InConstrainedParticles, const FPBDJointSettings& InConstraintSettings)
 	{
+		if (InConstrainedParticles[0] == InConstrainedParticles[1])
+		{
+			UE_LOGF(LogChaos, Warning, "Rejected joint constraint: both ends resolve to the same particle (%ls). This can happen when the two bodies are merged into the same cluster union, or when a constraint component's frames both resolve to the same body.",
+				InConstrainedParticles[0] ? *InConstrainedParticles[0]->GetDebugName() : *FString());
+			return nullptr;
+		}
+
 		bJointsDirty = true;
 
 		int ConstraintIndex = Handles.Num();
@@ -1069,12 +1076,15 @@ namespace Chaos
 			FPBDJointConstraintHandle* ConstraintHandle = GetConstraintHandle(ConstraintIndex);
 			check(ConstraintHandle != nullptr);
 
+			const FParticlePair& ConstrainedParticles = GetConstrainedParticles(ConstraintIndex);
+
 			const bool bIsInGraph = ConstraintHandle->IsInConstraintGraph();
-			const bool bShouldBeInGraph = ShouldBeInGraph(ConstraintIndex);
+			// A self-referencing constraint (both ends on the same particle) should never enter the graph.
+			const bool bShouldBeInGraph = ShouldBeInGraph(ConstraintIndex) && (ConstrainedParticles[0] != ConstrainedParticles[1]);
 
 			if (bShouldBeInGraph && !bIsInGraph)
 			{
-				IslandManager.AddConstraint(ContainerId, ConstraintHandle, GetConstrainedParticles(ConstraintIndex));
+				IslandManager.AddConstraint(ContainerId, ConstraintHandle, ConstrainedParticles);
 			}
 			else if (bIsInGraph && !bShouldBeInGraph)
 			{

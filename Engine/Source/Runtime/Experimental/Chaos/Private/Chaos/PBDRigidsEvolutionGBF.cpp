@@ -1468,6 +1468,11 @@ FPBDJointConstraintHandle* FPBDRigidsEvolutionGBF::CreateJointConstraint(const F
 		JointHandle = JointConstraints.NonLinearConstraints.AddConstraint(InConstrainedParticles, InJointSettings.ConnectorTransforms);
 	}
 
+	if (JointHandle == nullptr)
+	{
+		return nullptr;
+	}
+
 	if (!InJointSettings.bCollisionEnabled)
 	{
 		GetBroadPhase().GetIgnoreCollisionManager().AddIgnoreCollisions(InConstrainedParticles[0], InConstrainedParticles[1]);

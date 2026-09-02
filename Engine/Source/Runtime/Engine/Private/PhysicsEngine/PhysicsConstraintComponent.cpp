@@ -572,6 +572,19 @@ void UPhysicsConstraintComponent::CheckForErrors()
 			->AddToken(FUObjectToken::Create(this))
 			->AddToken(FTextToken::Create(FText::Format( LOCTEXT("NoComponentsFound","{OwnerName} : No components found to joint."), Arguments ) ));
 	}
+	// Frame1 and Frame2 resolved to the same component - e.g. ConstraintActor2 left unset with
+	// ComponentName2 matching Frame1's component name, falling back to GetOwner(). This joint
+	// would connect a body to itself and is never satisfiable unless the two local frames coincide.
+	// Joining two different bones of the same skeletal mesh is valid, so also require the same bone.
+	else if ( PrimComp1 == PrimComp2 && ConstraintInstance.ConstraintBone1 == ConstraintInstance.ConstraintBone2 )
+	{
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("OwnerName"), FText::FromString(GetNameSafe(GetOwner())));
+		Arguments.Add(TEXT("ComponentName"), FText::FromString(GetNameSafe(PrimComp1)));
+		FMessageLog("MapCheck").Warning()
+			->AddToken(FUObjectToken::Create(this))
+			->AddToken(FTextToken::Create(FText::Format( LOCTEXT("SelfReferencingComponent","{OwnerName} : Frame1 and Frame2 both resolve to the same component ({ComponentName}) - this joint connects a body to itself."), Arguments ) ));
+	}
 	// Make sure constraint components are not both static.
 	else if ( PrimComp1 != NULL && PrimComp2 != NULL )
 	{

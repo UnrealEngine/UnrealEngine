@@ -2,6 +2,7 @@
 
 #include "PhysicsProxy/JointConstraintProxy.h"
 
+#include "ChaosLog.h"
 #include "ChaosStats.h"
 #include "Chaos/Collision/SpatialAccelerationBroadPhase.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
@@ -113,7 +114,21 @@ void FJointConstraintPhysicsProxy::InitializeOnPhysicsThread(FPBDRigidsSolver* I
 				BodyPairs->PhysicsBodies[1]->GetRootParticle<Chaos::EThreadContext::Internal>(),
 			};
 
-			if (RootHandles[0] && RootHandles[1])
+			if (RootHandles[0] && RootHandles[1] && (RootHandles[0] == RootHandles[1]))
+			{
+				// The two bodies resolved to the same root particle so this joint would be self-referencing, skip it rather than handing a degenerate constraint to the solver.
+				OriginalParticleHandles_PT =
+				{
+					BodyPairs->PhysicsBodies[0]->GetParticle<Chaos::EThreadContext::Internal>(),
+					BodyPairs->PhysicsBodies[1]->GetParticle<Chaos::EThreadContext::Internal>(),
+				};
+
+				UE_LOGF(LogChaos, Warning, "Skipped joint constraint proxy init: both bodies resolved to the same root particle (%ls) - Body0: %ls, Body1: %ls",
+					*RootHandles[0]->GetDebugName(),
+					OriginalParticleHandles_PT[0] ? *OriginalParticleHandles_PT[0]->GetDebugName() : TEXT("null"),
+					OriginalParticleHandles_PT[1] ? *OriginalParticleHandles_PT[1]->GetDebugName() : TEXT("null"));
+			}
+			else if (RootHandles[0] && RootHandles[1])
 			{
 				if (const FPBDJointSettings* SrcJointSettings = RemoteData.FindJointSettings(Manager, DataIdx))
 				{

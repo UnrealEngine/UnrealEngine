@@ -172,7 +172,10 @@ namespace Chaos
 			const FGenericParticleHandle Particle0 = GetJointParticle(ConstraintContainer, InContainerConstraintIndex, 0);
 			const FGenericParticleHandle Particle1 = GetJointParticle(ConstraintContainer, InContainerConstraintIndex, 1);
 
-			if (Particle0->IsDynamic() || Particle1->IsDynamic())
+			// A self-referencing constraint (both ends on the same particle) is geometrically unsatisfiable or always satisfied and would otherwise increase solver work. Exclude it!
+			const bool bIsSelfReferencing = (Particle0->Handle() == Particle1->Handle());
+
+			if (!bIsSelfReferencing && (Particle0->IsDynamic() || Particle1->IsDynamic()))
 			{
 				ContainerIndices.Add(InContainerConstraintIndex);
 			}
