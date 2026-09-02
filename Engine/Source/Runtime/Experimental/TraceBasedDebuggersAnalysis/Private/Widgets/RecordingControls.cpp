@@ -157,11 +157,32 @@ TSharedRef<SWidget> FRecordingControls::GenerateToggleRecordingStateButton(const
 		.OnUnhovered_Lambda([this]() { bRecordingButtonHovered = false; })
 		.ToolTipText_Lambda([this, StartRecordingTooltip]()
 			{
-				return IsRecording() ? LOCTEXT("StopRecordButtonInlineDesc", "Stop the current recording") : StartRecordingTooltip;
+				return GetRecordButtonTooltipText(StartRecordingTooltip);
 			})
 		[
 			ButtonContent.ToSharedRef()
 		];
+}
+
+FText FRecordingControls::GetRecordButtonTooltipText(const FText& InStartRecordingTooltip) const
+{
+	if (IsRecording())
+	{
+		return LOCTEXT("StopRecordButtonInlineDesc", "Stop the current recording");
+	}
+
+	// Explain the greyed-out button when the selected target and this editor share no usable transport mode
+	const TSharedPtr<FSessionInfo> CurrentSession = GetCurrentSessionInfo();
+	if (CurrentSession.IsValid())
+	{
+		const TOptional<ETraceTransportCapabilities> UsableModes = GetUsableTransportModesForSession(CurrentSession.ToSharedRef());
+		if (UsableModes.IsSet() && UsableModes.GetValue() == ETraceTransportCapabilities::None)
+		{
+			return LOCTEXT("RecordingNotSupportedByTargetTooltip", "The selected session's build does not support live recording with this debugger.");
+		}
+	}
+
+	return InStartRecordingTooltip;
 }
 
 FText FRecordingControls::GetCurrentSelectedSessionName() const
@@ -887,6 +908,18 @@ bool FRecordingControls::IsRecordingPossibleForSession(const TSharedPtr<FSession
 		return false;
 	}
 
+	// A target with no usable transport mode can never start a new recording; grey the button rather than fail on click.
+	// Do not apply this check while this debugger's own recording is already in progress:
+	// advertised capabilities can change mid-recording, and stopping does not depend on them.
+	if (!bWasRecording)
+	{
+		const TOptional<ETraceTransportCapabilities> UsableModes = GetUsableTransportModesForSession(InSessionInfo.ToSharedRef());
+		if (UsableModes.IsSet() && UsableModes.GetValue() == ETraceTransportCapabilities::None)
+		{
+			return false;
+		}
+	}
+
 	// Allow derived classes to deny
 	if (!IsRecordingAvailableForSessionInternal(InSessionInfo.ToSharedRef()))
 	{
@@ -947,9 +980,7 @@ void FRecordingControls::AddToMenu(const FName ExistingMenu)
 					}),
 					TAttribute<FText>::CreateSPLambda(RecordingControls, [RecordingControls, StartTooltip]()
 					{
-						return RecordingControls->IsRecording()
-							? LOCTEXT("StopRecordButtonDesc", "Stop the current recording")
-							: StartTooltip;
+						return RecordingControls->GetRecordButtonTooltipText(StartTooltip);
 					}),
 					TAttribute<FSlateIcon>::CreateSPLambda(RecordingControls, [RecordingControls]()
 					{
@@ -1128,14 +1159,12 @@ ETraceTransportMode FRecordingControls::GetTransportModeOverrideForTargetTypeInt
 	return ETraceTransportMode::Invalid;
 }
 
-ETraceTransportMode FRecordingControls::ResolveTransportModeForSession(const TSharedRef<FSessionInfo>& InSessionInfo) const
+TOptional<ETraceTransportCapabilities> FRecordingControls::GetUsableTransportModesForSession(const TSharedRef<FSessionInfo>& InSessionInfo) const
 {
-	const ETraceTransportMode PreferredMode = GetTransportMode(InSessionInfo->BuildTargetType);
-
 	const TOptional<ETraceTransportCapabilities> AdvertisedModes = InSessionInfo->GetSupportedTransportModes(DebuggerGuid);
 	if (!AdvertisedModes.IsSet())
 	{
-		return PreferredMode;
+		return AdvertisedModes;
 	}
 
 	ETraceTransportCapabilities UsableModes = AdvertisedModes.GetValue();
@@ -1150,6 +1179,21 @@ ETraceTransportMode FRecordingControls::ResolveTransportModeForSession(const TSh
 	{
 		EnumRemoveFlags(UsableModes, ETraceTransportCapabilities::Relay);
 	}
+
+	return UsableModes;
+}
+
+ETraceTransportMode FRecordingControls::ResolveTransportModeForSession(const TSharedRef<FSessionInfo>& InSessionInfo) const
+{
+	const ETraceTransportMode PreferredMode = GetTransportMode(InSessionInfo->BuildTargetType);
+
+	const TOptional<ETraceTransportCapabilities> AdvertisedModes = GetUsableTransportModesForSession(InSessionInfo);
+	if (!AdvertisedModes.IsSet())
+	{
+		return PreferredMode;
+	}
+
+	const ETraceTransportCapabilities UsableModes = AdvertisedModes.GetValue();
 
 	if (EnumHasAnyFlags(UsableModes, ToTransportCapabilityFlag(PreferredMode)))
 	{

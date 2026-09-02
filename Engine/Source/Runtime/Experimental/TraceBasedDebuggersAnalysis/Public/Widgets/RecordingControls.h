@@ -113,6 +113,15 @@ protected:
 	 */
 	UE_API ETraceTransportMode ResolveTransportModeForSession(const TSharedRef<FSessionInfo>& InSessionInfo) const;
 
+	/**
+	 * Computes the transport modes usable for a live recording in the provided session: the modes the target advertised
+	 * intersected with the modes this editor can actually drive.
+	 * Unlike ResolveTransportModeForSession this performs no logging,
+	 * so it is safe to call every frame (e.g., to drive the record button enabled state).
+	 * @return The usable capability set, or an unset optional when the target never advertised capabilities (legacy behavior)
+	 */
+	UE_API TOptional<ETraceTransportCapabilities> GetUsableTransportModesForSession(const TSharedRef<FSessionInfo>& InSessionInfo) const;
+
 	virtual bool ConnectToLiveSession_RelayInternal(const FGuid& InSessionId) = 0;
 	virtual bool ConnectToLiveSession_DirectInternal(const FGuid& InSessionId) = 0;
 
@@ -259,6 +268,7 @@ private:
 
 
 	TSharedRef<SWidget> GenerateToggleRecordingStateButton(const FText& StartRecordingTooltip);
+	FText GetRecordButtonTooltipText(const FText& InStartRecordingTooltip) const;
 	TSharedRef<SWidget> GenerateRecordingTimeTextBlock();
 
 	EVisibility GetRecordingTimeTextBlockVisibility() const;
