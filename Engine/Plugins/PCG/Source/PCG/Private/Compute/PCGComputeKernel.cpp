@@ -8,6 +8,7 @@
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
@@ -224,6 +225,57 @@ bool UPCGComputeKernel::IsKernelDataValid(const UPCGDataBinding* InDataBinding, 
 							}
 						}
 					}
+				}
+			}
+		}
+
+		// Validate that GPU overrides only receive one data with a single attribute set.
+		// @todo_pcg: Overrides using GPU resident data are resolved in the shader from the first attribute of the first data, so warn until they can be resolved by name like the CPU path does.
+		for (const FPCGKernelOverridableParam& OverridableParam : CachedOverridableParams)
+		{
+			// Params that are read back are resolved on the CPU by attribute name, so they do not suffer from this.
+			if (!OverridableParam.bIsPropertyOverriddenByPin || OverridableParam.bRequiresGPUReadback || !Node->GetInputPin(OverridableParam.Label))
+			{
+				continue;
+			}
+
+			const TSharedPtr<const FPCGDataCollectionDesc> OverrideDesc = InDataBinding->GetCachedKernelPinDataDesc(this, OverridableParam.Label, /*bIsInputPin=*/true);
+
+			if (!OverrideDesc || OverrideDesc->GetDataDescriptions().IsEmpty())
+			{
+				continue;
+			}
+
+			// A pin fed by an upstream kernel has no entry in the input data collection at all, and one on the border of the compute graph only carries GPU data behind a proxy.
+			const TArray<int32> PinDataIndices = InDataBinding->GetPinInputDataIndices(this, OverridableParam.Label);
+			bool bIsDataGPUResident = PinDataIndices.IsEmpty();
+
+			for (int32 PinDataIndex : PinDataIndices)
+			{
+				bIsDataGPUResident |= (Cast<UPCGProxyForGPUData>(InDataBinding->GetInputDataCollection().TaggedData[PinDataIndex].Data) != nullptr);
+			}
+
+			if (!bIsDataGPUResident)
+			{
+				continue;
+			}
+
+			if (OverrideDesc->GetDataDescriptions().Num() > 1)
+			{
+				PCG_KERNEL_VALIDATION_WARN(InContext, Settings, FText::Format(
+					LOCTEXT("MultipleAttributeSetsOnGPUOverridePin", "Multiple attribute sets were found on the override pin '{0}'. We will use the first one."),
+					FText::FromName(OverridableParam.Label)));
+			}
+
+			for (const FPCGDataDesc& DataDesc : OverrideDesc->GetDataDescriptions())
+			{
+				if (DataDesc.GetAttributeDescriptions().Num() > 1)
+				{
+					PCG_KERNEL_VALIDATION_WARN(InContext, Settings, FText::Format(
+						LOCTEXT("MultipleAttributesOnGPUOverridePin", "Data on override pin '{0}' has multiple attributes. We will use the first one."),
+						FText::FromName(OverridableParam.Label)));
+
+					break;
 				}
 			}
 		}
