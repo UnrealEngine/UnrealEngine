@@ -309,6 +309,49 @@ namespace UE::Mutable::Private
 		};
 
 
+		/**
+		 * Key of the generated skeletal mesh cache.
+		 *
+		 * On top of the generic options it has to include the LOD range and the component, because they are
+		 * baked into the generated ops: GenerateSkeletalMesh_New only emits the LODs inside the range, so the
+		 * same node generated for two different ranges gives two different results. A single node can be
+		 * reached with several ranges when it is shared by more than one parent, which is what a Skeletal Mesh
+		 * Merge modifier does when it targets Skeletal Mesh Objects with a different LOD count.
+		 */
+		struct FGeneratedSkeletalMeshCacheKey
+		{
+			Ptr<const Node> Node;
+			FGenericGenerationOptions Options;
+			const NodeComponentNew* Component = nullptr;
+			uint8 FirstLODAvailable = 0;
+			uint8 NumLODs = 0;
+
+			FGeneratedSkeletalMeshCacheKey() = default;
+
+			FGeneratedSkeletalMeshCacheKey(const Ptr<const class Node>& InNode, const FSkeletalMeshGenerationOptions& InOptions)
+				: Node(InNode)
+				, Options(InOptions.GenericOptions)
+				, Component(InOptions.Component)
+				, FirstLODAvailable(InOptions.FirstLODAvailable)
+				, NumLODs(InOptions.NumLODs)
+			{
+			}
+
+			friend FORCEINLINE uint32 GetTypeHash(const FGeneratedSkeletalMeshCacheKey& InKey)
+			{
+				uint32 KeyHash = 0;
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.Node.get()));
+				KeyHash = HashCombineFast(KeyHash, GetTypeHash(InKey.Options));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.Component));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.FirstLODAvailable));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.NumLODs));
+				return KeyHash;
+			}
+
+			FORCEINLINE bool operator==(const FGeneratedSkeletalMeshCacheKey& Other) const = default;
+		};
+
+
 		void GenerateGeneric(const FGenericGenerationOptions& Options, FGenericGenerationResult& OutResult, const Ptr<const Node> InNode);
 
 		/** Launch the tasks to generate a LOD subgraph. 
@@ -961,7 +1004,7 @@ namespace UE::Mutable::Private
     		Ptr<ASTOp> SkeletalMeshOp;
     	};
 
-    	typedef TMap<FGeneratedCacheKey, FSkeletalMeshGenerationResult> FGeneratedSkeletalMeshesMap;
+    	typedef TMap<FGeneratedSkeletalMeshCacheKey, FSkeletalMeshGenerationResult> FGeneratedSkeletalMeshesMap;
 
     	struct FGeneratedSkeletalMeshes
     	{

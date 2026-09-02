@@ -42,10 +42,9 @@ namespace UE::Mutable::Private
     		return;
     	}
 
-    	// See if it was already generated
-    	FGeneratedCacheKey Key;
-    	Key.Node = Node;
-    	Key.Options = Options.GenericOptions;
+    	// See if it was already generated. The key covers the LOD range and the component on top of the
+    	// generic options, since the same node generated for a different range gives a different result.
+    	const FGeneratedSkeletalMeshCacheKey Key(Node, Options);
 	    {
     		UE::TUniqueLock Lock(GeneratedSkeletalMeshes.Mutex);
     		FGeneratedSkeletalMeshesMap::ValueType* Found = GeneratedSkeletalMeshes.Map.Find(Key);

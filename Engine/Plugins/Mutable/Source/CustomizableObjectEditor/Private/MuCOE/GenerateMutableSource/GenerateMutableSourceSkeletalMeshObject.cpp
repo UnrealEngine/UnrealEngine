@@ -376,35 +376,23 @@ namespace UE::Mutable::Private
 		}
 		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough))
 		{
-			FSourceSkeletalMeshObjectOptions Options = InOptions;
-			Options.bNeedsCast = false;
-			
-			Result = GenerateMutableSourceSkeletalMeshObjectSwitch(*SkeletalMeshSwitchNode, GenerationContext, Options);
+			Result = GenerateMutableSourceSkeletalMeshObjectSwitch(*SkeletalMeshSwitchNode, GenerationContext, InOptions);
 		}
 		else if (UCONodeConditional* SkeletalMeshConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough))
 		{
-			FSourceSkeletalMeshObjectOptions Options = InOptions;
-			Options.bNeedsCast = false;
-			
-			Result = GenerateMutableSourceSkeletalMeshObjectConditional(*SkeletalMeshConditionalNode, GenerationContext, Options);
+			Result = GenerateMutableSourceSkeletalMeshObjectConditional(*SkeletalMeshConditionalNode, GenerationContext, InOptions);
 		}
 		else if (Cast<UCustomizableObjectNodeMacroInstance>(Node))
 		{
-			FSourceSkeletalMeshObjectOptions Options = InOptions;
-			Options.bNeedsCast = false;
-			
 			bCacheNode = false;
 
-			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, AsConst(Options));
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, AsConst(InOptions));
 		}
 		else if (Cast<UCustomizableObjectNodeTunnel>(Node))
 		{
-			FSourceSkeletalMeshObjectOptions Options = InOptions;
-			Options.bNeedsCast = false;
-			
 			bCacheNode = false;
 
-			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, AsConst(Options));
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, AsConst(InOptions));
 		}
 		else
 		{
@@ -412,7 +400,7 @@ namespace UE::Mutable::Private
 		}
 		
 		// TODO GMT Temporal hack. Once the SKM is created in Core this is no longer needed.
-		if (InOptions.bNeedsCast && !Cast<UCONodeSkeletalMeshObjectMake>(Node))
+		if (InOptions.bNeedsCast && (Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node) || Cast<UCustomizableObjectNodeSkeletalMesh>(Node)))
 		{
 			Ptr<NodeSkeletalMeshObjectCast> NodeCast = new NodeSkeletalMeshObjectCast();
 			NodeCast->Object = Result;

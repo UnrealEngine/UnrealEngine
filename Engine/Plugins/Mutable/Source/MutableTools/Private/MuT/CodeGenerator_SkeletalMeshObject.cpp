@@ -252,7 +252,10 @@ namespace UE::Mutable::Private
 		}
 
 		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
-		SwitchOp->Type = EOpType::HO_SWITCH;
+
+		// TODO GMT Temporal hack. Once the SKM is created in Core this should be converted to HO_SWITCH
+		// TODO PERE Temporal hack. Once the SKM is created in Core this should be converted to HO_SWITCH
+		SwitchOp->Type = EOpType::SK_SWITCH;
 
 		// Variable value
 		if (Node->Parameter)
@@ -289,7 +292,10 @@ namespace UE::Mutable::Private
 	void CodeGenerator::GenerateSkeletalMeshObject_Conditional(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectConditional* Node)
 	{
 		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
-		ConditionalOp->type = EOpType::HO_CONDITIONAL;
+
+		// TODO GMT Temporal hack. Once the SKM is created in Core this should be converted to HO_CONDITIONAL
+		// TODO PERE Temporal hack. Once the SKM is created in Core this should be converted to HO_CONDITIONAL
+		ConditionalOp->type = EOpType::SK_CONDITIONAL;
 
 		// Condition
 		if (Node->Condition)
