@@ -359,11 +359,8 @@ uint32 URigVMFunctionReferenceNode::GetStructureHash() const
 		const TRigVMTypeIndex TypeIndex = Registry->GetTypeIndexFromCPPType_NoLock(Argument.CPPType.ToString());
 		Hash = HashCombine(Hash, Registry->GetHashForType_NoLock(TypeIndex));
 
-		for(const TPair<FString, FText>& Pair : Argument.PathToTooltip)
-		{
-			Hash = HashCombine(Hash, GetTypeHash(Pair.Key));
-			Hash = HashCombine(Hash, GetTypeHash(Pair.Value.ToString()));
-		}
+		// PathToTooltip is deliberately left out - it is cosmetic and now carries the comments authored on the
+		// backing UPROPERTYs, so hashing it would invalidate every referencing asset whenever a comment changes.
 	}
 
 	const TArray<FRigVMExternalVariable> ExternalVariables = ReferencedFunctionHeader.GetExternalVariables();
@@ -505,7 +502,10 @@ FText URigVMFunctionReferenceNode::GetToolTipTextForPin(const URigVMPin* InPin) 
 	{
 		if (const FText* Tooltip = Argument->PathToTooltip.Find(InPin->GetSegmentPath(false)))
 		{
-			return *Tooltip;
+			if (!Tooltip->IsEmpty())
+			{
+				return *Tooltip;
+			}
 		}
 	}
 

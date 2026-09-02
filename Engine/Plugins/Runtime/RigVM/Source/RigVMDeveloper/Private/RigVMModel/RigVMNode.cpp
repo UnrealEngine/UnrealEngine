@@ -720,7 +720,11 @@ FText URigVMNode::GetToolTipText() const
 
 FText URigVMNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 {
-	const FText NodePinToolTipText = FText::FromName(InPin->GetFName());
+	FText NodePinToolTipText = GetToolTipTextForStructMember(InPin);
+	if(NodePinToolTipText.IsEmpty())
+	{
+		NodePinToolTipText = FText::FromName(InPin->GetFName());
+	}
 	return GetTypedToolTipText(InPin, NodePinToolTipText);
 }
 
@@ -1126,6 +1130,39 @@ FName URigVMNode::GetDisplayNameForStructMember(const URigVMPin* InPin)
 	}
 #endif
 	return NAME_None;
+}
+
+FText URigVMNode::GetToolTipTextForStructMember(const URigVMPin* InPin)
+{
+#if WITH_EDITORONLY_DATA
+	if(InPin)
+	{
+		if(const URigVMPin* ParentPin = InPin->GetParentPin())
+		{
+			if(const UStruct* Struct = ParentPin->GetScriptStruct())
+			{
+				const FProperty* Property = Struct->FindPropertyByName(InPin->GetFName());
+				if(Property == nullptr)
+				{
+					// Possible the pin was programmatically generated from the trait's shared struct
+					TSharedPtr<FStructOnScope> TraitScope = InPin->GetTraitInstance();
+					if(TraitScope.IsValid())
+					{
+						const FRigVMTrait* VMTrait = (FRigVMTrait*)TraitScope->GetStructMemory();
+						Struct = VMTrait->GetTraitSharedDataStruct();
+						Property = Struct != nullptr ? Struct->FindPropertyByName(InPin->GetFName()) : nullptr;
+					}
+				}
+
+				if(Property)
+				{
+					return Property->GetToolTipText();
+				}
+			}
+		}
+	}
+#endif
+	return FText::GetEmpty();
 }
 
 FName URigVMNode::GetDisplayNameForStructMember(const UStruct* InStruct, const FString& InPath)
