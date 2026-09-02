@@ -5,7 +5,7 @@ using System.IO;
 
 public class LiveCoding : ModuleRules
 {
-	public const bool UseLiveCoding2 = false;
+	public const bool UseLiveCoding2 = true;
 
 	public LiveCoding(ReadOnlyTargetRules Target) : base(Target)
 	{
