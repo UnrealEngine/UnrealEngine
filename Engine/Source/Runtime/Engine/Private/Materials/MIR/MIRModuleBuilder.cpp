@@ -324,33 +324,36 @@ struct MIR::Internal::FModuleBuilder
 		Params.MetadataBuilder->OnEnteredExpression(/*OriginExpression*/ nullptr, RootContext);
 		
 		// Helper to retrieve the resolved FrontMaterial IR value via RequestInputValue, which can resolve through subgraph expressions.
+		//
+		// Use the same two-pass treatment as the main build loop in Step_BuildMaterialExpressionsToIRGraph, because DeclareSubgraph
+		// can register subgraph contexts that change how the input resolves. Drain and re-request until it settles.
 		auto GetFrontMaterialValue = [this]() -> MIR::FValue*
 		{
 			FMaterialInputDescription FrontMaterialInputDesc;
 			GetExpressionInputDescription(MP_FrontMaterial, FrontMaterialInputDesc);
+
+			CurrentContext = RootContext;
 			TOptional<MIR::FValue*> ValueOpt = RequestInputValue(FrontMaterialInputDesc.Input);
+
+			while (!ValueOpt.IsSet() && Module->IsValid() && !ExpressionStack.IsEmpty())
+			{
+				// Drain fully.  Exiting early on error can trigger the check(bExpressionRequestsInputsOnDemand) assert in
+				// MIR::FEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
+				while (!ExpressionStack.IsEmpty())
+				{
+					FMemMark MemMark{ FMemStack::Get() };
+					BuildTopMaterialExpression();
+				}
+
+				CurrentContext = RootContext;
+				ValueOpt = RequestInputValue(FrontMaterialInputDesc.Input);
+			}
+
 			return ValueOpt.IsSet() ? ValueOpt.GetValue() : nullptr;
 		};
 
 		if (SubstrateTranslatorData.FrontMaterialExpr)
 		{
-			// FrontMaterial may not have been built yet.
-			// PushRootExpressionDependencies() skips individual properties when bUseMaterialAttributes is true.
-			{
-				FMaterialInputDescription MaterialInputDesc;
-				GetExpressionInputDescription(MP_FrontMaterial, MaterialInputDesc);
-				if (!RequestInputValue(MaterialInputDesc.Input).IsSet())
-				{
-					// Drain fully.  Exiting early on error can trigger the check(bExpressionRequestsInputsOnDemand) assert in
-					// MIR::FEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
-					while (!ExpressionStack.IsEmpty())
-					{
-						FMemMark MemMark{ FMemStack::Get() };
-						BuildTopMaterialExpression();
-					}
-				}
-			}
-
 			// Save the FrontMaterial to a custom output.
 			MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(GetFrontMaterialValue());
 			Emitter.SetCustomOutputs(SubstrateFrontMaterialName, { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
