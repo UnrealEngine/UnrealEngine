@@ -135,7 +135,8 @@ private:
 
 	FSmoothedClockState SmoothedState;
 
-	double RenderStartWallClockTimeSeconds = 0.0;
+	/** Unset until the first RefreshFromHistory() anchors the render position to the wall clock. */
+	TOptional<double> RenderStartWallClockTimeSeconds;
 	double LastRefreshWallClockTimeSeconds = 0.0;
 	double DeltaSecondsBetweenRefreshes = 0.0;
 	Metasound::FSampleCount RenderStartSampleCount {0};

@@ -9,6 +9,7 @@
 #include "MetasoundGenerator.h"
 #include "MetasoundGeneratorHandle.h"
 #include "MetasoundSource.h"
+#include "Misc/App.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetasoundMusicSource, Log, All)
 
@@ -265,21 +266,24 @@ void UMetasoundMusicSource::RefreshFromHistory()
 	RawPos.SetByTick(static_cast<float>(Entry->Item.UpToTick), *CurrentMapChain->SongMaps);
 	bool bClockIsStopped = Entry->Item.CurrentTransportState != HarmonixMetasound::EMusicPlayerTransportState::Playing;
 
-	double CurrentWallClockSeconds = FPlatformTime::Seconds();
+	// Interpolates between the block-quantized render positions in the clock history, so it has to advance
+	// at the renderer's rate (unpaused and undilated) and stay independent of the render position, or the
+	// error below is zero by construction.
+	double CurrentWallClockSeconds = FApp::GetGameTime();
 	// Initialize sync point on first update
-	if (RenderStartWallClockTimeSeconds == 0.0)
+	if (!RenderStartWallClockTimeSeconds.IsSet())
 	{
 		RenderStartSampleCount = LastRenderPosSampleCount;
 		RenderStartWallClockTimeSeconds = CurrentWallClockSeconds - static_cast<double>(RenderStartSampleCount) / static_cast<double>(ClockHistory->SampleRate);
 		RenderSmoothingLagSeconds = LagSeconds;
 		ErrorTracker.Reset();
-		LastRefreshWallClockTimeSeconds = RenderStartWallClockTimeSeconds;
+		LastRefreshWallClockTimeSeconds = RenderStartWallClockTimeSeconds.GetValue();
 	}
 	
 	DeltaSecondsBetweenRefreshes = CurrentWallClockSeconds - LastRefreshWallClockTimeSeconds;
 	LastRefreshWallClockTimeSeconds = CurrentWallClockSeconds;
 
-	double ExpectedRenderedSeconds = (CurrentWallClockSeconds - RenderStartWallClockTimeSeconds) * SyncSpeed;
+	double ExpectedRenderedSeconds = (CurrentWallClockSeconds - RenderStartWallClockTimeSeconds.GetValue()) * SyncSpeed;
 	double RenderedSeconds = static_cast<double>(LastRenderPosSampleCount) / static_cast<double>(ClockHistory->SampleRate);
 	double Error = RenderedSeconds - ExpectedRenderedSeconds;
 
@@ -596,7 +600,7 @@ void UMetasoundMusicSource::OnGeneratorAttached()
 
 	// Reset PLL sync state so it re-initializes on first RefreshFromHistory()
 	RenderStartSampleCount = 0;
-	RenderStartWallClockTimeSeconds = 0.0;
+	RenderStartWallClockTimeSeconds.Reset();
 }
 
 void UMetasoundMusicSource::OnGraphSet()
