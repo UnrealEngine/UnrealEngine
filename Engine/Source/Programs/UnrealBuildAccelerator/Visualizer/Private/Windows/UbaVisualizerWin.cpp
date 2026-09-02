@@ -569,7 +569,7 @@ namespace uba
 		m_config.y = rect.top;
 		m_config.width = rect.right - rect.left;
 		m_config.height = rect.bottom - rect.top;
-		m_config.Save(m_logger);
+		SaveConfig();
 		m_settingsDirty = false;
 	}
 
@@ -1458,7 +1458,7 @@ namespace uba
 				Redraw(true);
 				break;
 			case Popup_AutoScaleHorizontal:
-				m_config.AutoScaleHorizontal = !m_config.AutoScaleHorizontal;
+				SetAutoScaleHorizontal(!m_config.AutoScaleHorizontal, true);
 				if (m_config.AutoScaleHorizontal) { m_autoScroll = true; UpdateAutoscroll(); RecalculateLayout(); }
 				m_settingsDirty = true;
 				UpdateScrollbars(true);

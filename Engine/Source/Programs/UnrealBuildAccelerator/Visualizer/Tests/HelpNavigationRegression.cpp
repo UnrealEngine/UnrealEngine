@@ -81,14 +81,16 @@ int wmain(int argc, wchar_t** argv)
 	float zoomedFraction = float(process.y - v.m_scrollPosY - header) / float(v.m_contentHeight - header);
 	Check(v.m_config.boxHeight == boxes + 1 && zoomedScale > timeScale && std::abs(zoomedTimeAtCursor - timeAtCursor) < 0.01f, "Ctrl-scroll over processes zooms both lane height and time around the pointer");
 	Check(std::abs(zoomedFraction - verticalFraction) < 0.01f, "vertical process zoom preserves the cursor's place in the canvas");
-	v.EndScrollZoomGesture(); process = find(2); v.m_config.AutoScaleHorizontal = true;
+	v.EndScrollZoomGesture(); process = find(2); v.SetAutoScaleHorizontal(true, true);
 	float before = v.m_config.horizontalScaleValue;
 	v.HandleScroll(process, 0, 120, false, true);
 	Check(!v.m_config.AutoScaleHorizontal && !v.m_autoScroll && v.m_config.horizontalScaleValue > before, "manual horizontal zoom persists instead of being overwritten by auto-fit");
+	Check(v.m_autoScaleHorizontalPreference, "manual horizontal zoom does not overwrite the remembered auto-fit preference");
 	v.SetActiveWorkView(true); u32 maximum = v.m_config.maxActiveProcessHeight;
 	before = v.m_config.horizontalScaleValue;
 	v.HandleScroll({200, v.GetPanelHeaderHeight() + 20}, 0, 120, true, false);
 	Check(v.m_config.maxActiveProcessHeight == maximum + 1 && v.m_config.horizontalScaleValue > before && !v.m_config.AutoScaleHorizontal, "Active Work Ctrl-scroll zooms time and its maximum row height together");
+	Check(v.m_autoScaleHorizontalPreference, "process zoom only suspends auto-fit for the current view");
 	v.m_contentWidth = 2000; v.m_contentHeight = 1600;
 	v.PanView(-10000, -10000);
 	Check(v.m_scrollPosX == v.m_clientWidth - 2000 && v.m_scrollPosY == v.m_clientHeight - 1600, "pan clamps at both content edges");

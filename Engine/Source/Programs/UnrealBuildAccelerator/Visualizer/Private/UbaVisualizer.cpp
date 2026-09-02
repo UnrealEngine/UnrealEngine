@@ -196,7 +196,39 @@ namespace uba
 	,	m_backend(backend)
 	{
 		if (m_config.parent) m_config.ActiveWorkView = true;
+		m_autoScaleHorizontalPreference = m_config.AutoScaleHorizontal;
 		m_overviewScale = m_config.horizontalScaleValue;
+	}
+
+	void Visualizer::SetAutoScaleHorizontal(bool enabled, bool rememberPreference)
+	{
+		m_config.AutoScaleHorizontal = enabled;
+		if (rememberPreference)
+		{
+			m_autoScaleHorizontalPreference = enabled;
+			m_autoScaleHorizontalPreferenceDirty = true;
+		}
+	}
+
+	bool Visualizer::SaveConfig()
+	{
+		// Auto-fit is suspended while the user manually zooms, but that is a
+		// per-view navigation state. Save only the last explicit menu choice. If
+		// this window did not change it, preserve a newer choice from another
+		// visualizer sharing the same owner-specific settings file.
+		if (!m_autoScaleHorizontalPreferenceDirty && !m_config.filename.empty())
+		{
+			VisualizerConfig stored(m_config.filename.c_str());
+			if (stored.Load(m_logger))
+				m_autoScaleHorizontalPreference = stored.AutoScaleHorizontal;
+		}
+		bool activeForCurrentView = m_config.AutoScaleHorizontal;
+		m_config.AutoScaleHorizontal = m_autoScaleHorizontalPreference;
+		bool result = m_config.Save(m_logger);
+		m_config.AutoScaleHorizontal = activeForCurrentView;
+		if (result)
+			m_autoScaleHorizontalPreferenceDirty = false;
+		return result;
 	}
 
 	void Visualizer::InitBrushes()

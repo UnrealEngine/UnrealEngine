@@ -128,7 +128,7 @@ namespace uba
 			{
 				double desiredPixelsPerSecond = StepHorizontalScale(double(oldEffectiveScale) * 50.0, steps);
 				m_config.horizontalScaleValue = Max(0.001f, Min(1000.0f, float(desiredPixelsPerSecond / (50.0 * double(m_zoomValue)))));
-				m_config.AutoScaleHorizontal = false;
+				SetAutoScaleHorizontal(false, false);
 				m_autoScroll = false;
 				DirtyBitmaps(true);
 			}
@@ -166,7 +166,7 @@ namespace uba
 		float anchor = float(point.x - m_progressRectLeft);
 		m_scrollPosX = Min(0.0f, (m_scrollPosX - anchor) * (scale / Max(oldScale, 0.001f)) + anchor);
 		m_config.horizontalScaleValue = scale;
-		m_config.AutoScaleHorizontal = false; m_autoScroll = false;
+		SetAutoScaleHorizontal(false, false); m_autoScroll = false;
 		ShowZoomFeedback(ContextMenuZoomKind::Horizontal, 0);
 		if (scale > oldScale) DirtyBitmaps(true);
 		else if (m_config.ShowReadWriteColors)

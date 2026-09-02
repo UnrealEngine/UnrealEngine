@@ -731,7 +731,7 @@ namespace uba
 				Redraw(true);
 				break;
 			case Popup_AutoScaleHorizontal:
-				m_config.AutoScaleHorizontal = !m_config.AutoScaleHorizontal;
+				SetAutoScaleHorizontal(!m_config.AutoScaleHorizontal, true);
 				if (m_config.AutoScaleHorizontal) { m_autoScroll = true; UpdateAutoscroll(); RecalculateLayout(); }
 				UpdateScrollbars(true);
 				Redraw(true);
@@ -961,7 +961,7 @@ namespace uba
 
 		void SaveSettings()
 		{
-			m_config.Save(m_logger);
+			SaveConfig();
 			m_settingsDirty = false;
 		}
 
@@ -1323,8 +1323,7 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 {
 	using namespace uba;
 	auto& visualizer = *g_visualizerMac;
-	LoggerWithWriter nullLogger(g_nullLogWriter);
-	visualizer.m_config.Save(nullLogger);
+	visualizer.SaveSettings();
     return NSTerminateNow;
 }
 @end

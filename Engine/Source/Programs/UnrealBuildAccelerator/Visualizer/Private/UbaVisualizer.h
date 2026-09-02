@@ -78,6 +78,8 @@ namespace uba
 		// Native backends supply wheel deltas in pixels (120 per mouse-wheel notch).
 		bool HandleScroll(POINT point, float dx, float dy, bool control, bool horizontalZoom);
 		void EndScrollZoomGesture();
+		void SetAutoScaleHorizontal(bool enabled, bool rememberPreference);
+		bool SaveConfig();
 		void OpenMenu(VisualizerMenuKind kind, POINT point);
 		void OpenContextMenu(POINT point);
 		void CloseContextMenu(bool clearSelection = false);
@@ -261,6 +263,10 @@ namespace uba
 
 		Logger& m_logger;
 		VisualizerConfig m_config;
+		// Manual zoom suspends auto-fit for the current view without changing what
+		// the user explicitly chose for the next launch.
+		bool m_autoScaleHorizontalPreference = true;
+		bool m_autoScaleHorizontalPreferenceDirty = false;
 		TraceReader m_trace;
 		TraceView m_traceView;
 		u32 m_lastSummaryAlertState = 0;
