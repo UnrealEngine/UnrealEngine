@@ -503,10 +503,39 @@ namespace EpicGames.UHT.Parsers
 						// Get function or operator name.
 						function.SourceName = funcNameToken.Value.ToString();
 
-						// If the function is a verse function, then we need to apply the source name to the verse name
-						if (function.IsVerseField && String.IsNullOrEmpty(function.VerseName))
+						// Special processing for verse functions
+						if (function.IsVerseField)
 						{
-							function.VerseName = function.SourceName;
+
+							// If no verse name has been supplied, use the source name
+							if (String.IsNullOrEmpty(function.VerseName))
+							{
+
+								// If this is an operator, we need to decode the name
+								if (function.SourceName.StartsWith("operator_U", StringComparison.Ordinal))
+								{
+									StringBuilder builder = new();
+									builder.AppendDecodedVerseName(function.SourceName);
+									function.VerseName = builder.ToString();
+								}
+								else
+								{
+									function.VerseName = function.SourceName;
+								}
+							}
+
+							// Detect the type of operator
+							if (function.VerseName.StartsWith("operator'", StringComparison.Ordinal))
+							{
+								if (function.VerseName.Length > 9 && function.VerseName[9] == '.')
+								{
+									function.FunctionExportFlags |= UhtFunctionExportFlags.VerseExtensionMethod;
+								}
+								else
+								{
+									function.FunctionExportFlags |= UhtFunctionExportFlags.VerseOperator;
+								}
+							}
 						}
 
 						scopeName = $"{scopeName} '{function.SourceName}'";

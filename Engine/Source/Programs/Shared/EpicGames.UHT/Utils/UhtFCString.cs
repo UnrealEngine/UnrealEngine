@@ -130,6 +130,19 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
+		/// Converts a hex digit to a value between 0-15 or -1 on error
+		/// </summary>
+		/// <param name="c">Character to convert</param>
+		/// <returns>Resulting value</returns>
+		public static int HexDigitValue(char c) => c switch
+			{
+				>= '0' and <= '9' => c - '0',
+				>= 'A' and <= 'F' => c - 'A' + 10,
+				>= 'a' and <= 'f' => c - 'a' + 10,
+				_ => -1
+			};
+
+		/// <summary>
 		/// Test to see if the character is whitespace
 		/// </summary>
 		/// <param name="c">Character to test</param>

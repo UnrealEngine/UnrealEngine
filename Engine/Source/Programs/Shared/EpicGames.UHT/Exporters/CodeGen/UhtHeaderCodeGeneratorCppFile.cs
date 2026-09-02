@@ -999,7 +999,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				string? verseDefaultName = scriptStruct.IsVerseField ? scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes) : null;
 				string? verseQualifiedName = scriptStruct.IsVerseField ? scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.QualifiedWithSlashes) : null;
 				uint verseClassFlags = 0;
-				if (scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVersePersonaConstructible))
+				if (scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VersePersonaConstructible))
 				{
 					verseClassFlags |= (uint)EVerseClassFlags.PersonaConstructible;
 				}

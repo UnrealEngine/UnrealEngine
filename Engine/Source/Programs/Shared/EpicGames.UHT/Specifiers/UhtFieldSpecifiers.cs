@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Types;
@@ -62,7 +63,7 @@ namespace EpicGames.UHT.Parsers
 			}
 			else
 			{
-				string engineName = fieldObj is UhtEnum ? $"E{fieldObj.VerseName!}" : fieldObj.VerseName!;
+				string engineName = fieldObj is UhtEnum ? $"E{fieldObj.VerseName}" : fieldObj.VerseName;
 				if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithUnderscores))
 				{
 					engineName = $"{fieldObj.VerseModuleWithUnderscores}_{engineName}";
@@ -102,12 +103,12 @@ namespace EpicGames.UHT.Parsers
 				}
 				else if (key.Equals("parametric", StringComparison.OrdinalIgnoreCase))
 				{
-					scriptStructObj.ScriptStructExportFlags |= UhtScriptStructExportFlags.IsVerseParametric;
+					scriptStructObj.ScriptStructExportFlags |= UhtScriptStructExportFlags.VerseParametric;
 					return true;
 				}
 				else if (key.Equals("persona_constructible", StringComparison.OrdinalIgnoreCase))
 				{
-					scriptStructObj.ScriptStructExportFlags |= UhtScriptStructExportFlags.IsVersePersonaConstructible;
+					scriptStructObj.ScriptStructExportFlags |= UhtScriptStructExportFlags.VersePersonaConstructible;
 					return true;
 				}
 				return false;

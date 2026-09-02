@@ -174,12 +174,81 @@ namespace EpicGames.UHT.Utils
 				{
 					builder.Append("_U");
 				}
+				else if (c >= 0x80)
+				{
+					throw new UhtIceException("UHT does not currently support non-ASCII characters in Verse names");
+				}
 				else
 				{
 					builder.Append('_').AppendFormat(CultureInfo.InvariantCulture, "{0:x2}", (uint)c);
 				}
 
 				isFirstChar = false;
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Decode the given encoded verse name
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="name">Name to decode</param>
+		/// <returns>Builder</returns>
+		public static StringBuilder AppendDecodedVerseName(this StringBuilder builder, ReadOnlySpan<char> name)
+		{
+			while (!name.IsEmpty)
+			{
+				char c = name[0];
+
+				// Unescaped character
+				if (c != '_' || name.Length < 2)
+				{
+					builder.Append(c);
+					name = name[1..];
+					continue;
+				}
+
+				// Escaped character
+				string? unescapedString = name[1] switch
+				{
+					'_' => "_",
+					'K' => "[]",
+					'L' => "(",
+					'M' => ",",
+					'N' => ":",
+					'P' => "^",
+					'Q' => "?",
+					'R' => ")",
+					'T' => "->",
+					'U' => "\'",
+					_ => null,
+				};
+				if (unescapedString is not null)
+				{
+					builder.Append(unescapedString);
+					name = name[2..];
+					continue;
+				}
+
+				// Hex value
+				if (name.Length < 3)
+				{
+					builder.Append(name[..2]);
+					name = name[2..];
+					continue;
+				}
+
+				int digit1 = UhtFCString.HexDigitValue(name[1]);
+				int digit2 = UhtFCString.HexDigitValue(name[2]);
+				if (digit1 == -1 || digit2 == -1)
+				{
+					builder.Append(name[..3]);
+				}
+				else
+				{
+					builder.Append((char)(digit1 * 16 + digit2));
+				}
+				name = name[3..];
 			}
 			return builder;
 		}

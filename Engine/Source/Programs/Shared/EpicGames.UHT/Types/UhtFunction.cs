@@ -166,6 +166,11 @@ namespace EpicGames.UHT.Types
 		/// The override specifier was supplied
 		/// </summary>
 		VerseOverride = 1 << 27,
+
+		/// <summary>
+		/// The function is a verse operator but not an extension method
+		/// </summary>
+		VerseOperator = 1 << 28,
 	}
 
 	/// <summary>
@@ -638,28 +643,41 @@ namespace EpicGames.UHT.Types
 
 			// Otherwise we have to try and generate the argument list which isn't as easy as it might seem.
 			UhtProperty? returnProperty = ReturnProperty;
-			ReadOnlyMemory<UhtProperty> parameterProperties = ParameterProperties;
+			ReadOnlySpan<UhtProperty> parameterProperties = ParameterProperties.Span;
 			if (Session.IsIncompleteReturn(returnProperty))
 			{
 				parameterProperties = parameterProperties[..^1];
 			}
 
+			// Append the arguments
 			if (!parameterProperties.IsEmpty)
 			{
 				UhtVerseWhereCollection wheres = new();
 				string prefix = String.Empty;
 				builder.Append('(');
-				foreach (UhtProperty property in parameterProperties.Span)
+
+				// If this is an extension method, then the first argument is the 'this' while the other arguments are wrapped in a tuple
+				if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod))
 				{
-					builder.Append(prefix).Append(':').AppendPropertyVerseMangledType(property);
-					if (property.DefaultValueTokens != null || property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue))
-					{
-						builder.Append(" = ...");
-					}
-					prefix = ",";
-					CollectVerseWhereIdentifiers(property, ref wheres, false);
+					AppendVerseParameter(builder, parameterProperties[0], ref wheres, prefix);
+					parameterProperties = parameterProperties[1..];
+					builder.Append(",:tuple(");
 				}
 
+				// Generate the argument list
+				foreach (UhtProperty property in parameterProperties)
+				{
+					AppendVerseParameter(builder, property, ref wheres, prefix);
+					prefix = ",";
+				}
+
+				// Terminate the tuple if needed
+				if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod))
+				{
+					builder.Append(')');
+				}
+
+				// Add the where clause
 				if (wheres.Identifiers is not null)
 				{
 					prefix = " where ";
@@ -672,6 +690,16 @@ namespace EpicGames.UHT.Types
 				}
 				builder.Append(')');
 			}
+		}
+
+		private static void AppendVerseParameter(StringBuilder builder, UhtProperty property, ref UhtVerseWhereCollection wheres, string prefix)
+		{
+			builder.Append(prefix).Append(':').AppendPropertyVerseMangledType(property);
+			if (property.DefaultValueTokens != null || property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue))
+			{
+				builder.Append(" = ...");
+			}
+			CollectVerseWhereIdentifiers(property, ref wheres, false);
 		}
 
 		private static void CollectVerseWhereIdentifiers(UhtProperty property, ref UhtVerseWhereCollection collection, bool isTemplateArgument)
