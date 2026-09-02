@@ -32,10 +32,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				return;
 			}
-			_builder.AppendEndIfPreprocessor(_current);
+			_builder.Append($"{_current.EndIfPreprocessor}");
 			if (defineScope != UhtDefineScope.None)
 			{
-				_builder.AppendIfPreprocessor(defineScope);
+				_builder.Append($"{defineScope.IfPreprocessor}");
 				_open = true;
 			}
 			else
@@ -64,15 +64,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (_current == UhtDefineScope.None)
 			{
-				_builder.AppendIfPreprocessor(defineScope);
+				_builder.Append($"{defineScope.IfPreprocessor}");
 			}
 			else if (defineScope == UhtDefineScope.None)
 			{
-				_builder.AppendElsePreprocessor(_current);
+				_builder.Append($"{_current.ElsePreprocessor}");
 			}
 			else
 			{
-				_builder.AppendElseIfPreprocessor(defineScope);
+				_builder.Append($"{defineScope.ElseIfPreprocessor}");
 			}
 
 			_current = defineScope;

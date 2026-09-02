@@ -3,6 +3,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
@@ -105,7 +106,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append($"UE_IF(IS_MONOLITHIC, &F{FieldClassName}::ConstInitClass, UTF8TEXT(").AppendUTF8LiteralString(FieldClassName).Append(")), ");
+			return builder.Append($"UE_IF(IS_MONOLITHIC, &F{FieldClassName}::ConstInitClass, UTF8TEXT({FieldClassName.Utf8Literal})), ");
 		}
 
 		/// <inheritdoc/>

@@ -30,9 +30,9 @@ namespace EpicGames.UHT.Utils
 		{
 			if (metaData.IsEmpty())
 			{
-				return builder.AppendTabs(tabs).Append("{}").Append(endl);
+				return builder.Append($"{tabs.Tabs}{{}}{endl}");
 			}
-			return builder.AppendTabs(tabs).Append($"MakeArrayView({identifier}_MetaData)").Append(endl);
+			return builder.Append($"{tabs.Tabs}MakeArrayView({identifier}_MetaData){endl}");
 		}
 
 		/// <summary>
@@ -98,7 +98,7 @@ namespace EpicGames.UHT.Utils
 			bool isPartOfEngine = type.Module.IsPartOfEngine;
 			bool forcePreserve = type.Module.ForcePreserveMetaDataInShippingEditor;
 			List<KeyValuePair<string, string>> sortedMetaData = type.MetaData.GetSorted();
-			builder.AppendTabs(tabs).Append($"static constexpr {declType} {identifier}_MetaData[] = {{\r\n");
+			builder.Append($"{tabs.Tabs}static constexpr {declType} {identifier}_MetaData[] = {{\r\n");
 			foreach (KeyValuePair<string, string> kvp in sortedMetaData)
 			{
 				bool restricted = !isPartOfEngine && !forcePreserve && s_hiddenMetaDataNames.Contains(kvp.Key);
@@ -107,13 +107,13 @@ namespace EpicGames.UHT.Utils
 					builder.Append("#if !UE_BUILD_SHIPPING\r\n");
 				}
 				// TODO: Make UTF8TEXT and change code generation to emit \u and \U instad of \x 
-				builder.AppendTabs(tabs + 1).Append("{ ").AppendUTF8LiteralString(kvp.Key).Append(", ").AppendUTF8LiteralString(kvp.Value).Append(" },\r\n");
+				builder.Append($"{(tabs + 1).Tabs}{{ {kvp.Key.Utf8Literal}, {kvp.Value.Utf8Literal} }},\r\n");
 				if (restricted)
 				{
 					builder.Append("#endif\r\n");
 				}
 			}
-			builder.AppendTabs(tabs).Append("};\r\n");
+			builder.Append($"{tabs.Tabs}}};\r\n");
 			return builder;
 		}
 

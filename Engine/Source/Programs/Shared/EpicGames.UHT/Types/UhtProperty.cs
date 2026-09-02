@@ -1637,7 +1637,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>Output builder</returns>
 		public static StringBuilder AppendParamsDecl(StringBuilder builder, UhtCppIdentifier identifier, int tabs, string paramsStructName)
 		{
-			builder.AppendTabs(tabs).Append($"static const UECodeGen_Private::{paramsStructName} {identifier};\r\n");
+			builder.Append($"{tabs.Tabs}static const UECodeGen_Private::{paramsStructName} {identifier};\r\n");
 			return builder;
 		}
 
@@ -1707,9 +1707,7 @@ namespace EpicGames.UHT.Types
 		{
 			EPropertyFlags propertyFlags = property.Outer == context.OuterStruct && context.LegacyMode != UhtLegacyMode.LegacyProperty ? property.PropertyFlags : (property.PropertyFlags & ~EPropertyFlags.VerseOnly);
 			builder
-				.AppendTabs(tabs)
-				.Append($"const UECodeGen_Private::{paramsStructName} {identifier.MakeStatics()} = {{ ")
-				.AppendUTF8LiteralString(property.EngineName).Append(", ")
+				.Append($"{tabs.Tabs}const UECodeGen_Private::{paramsStructName} {identifier.MakeStatics()} = {{ {property.EngineName.Utf8Literal}, ")
 				.AppendNotifyFunc(property).Append(", ")
 				.AppendFlags(propertyFlags).Append(", ")
 				.Append(paramsGenFlags).Append(", ");
@@ -1859,7 +1857,7 @@ namespace EpicGames.UHT.Types
 		{
 			string? typePrefix = property.HasGetterOrSetter ? "TPropertyWithSetterAndGetter<" : null;
 			string? typeSuffix = property.HasGetterOrSetter ? ">" : null;
-			return builder.AppendTabs(tabs).Append($"static UE_CONSTINIT_UOBJECT_DECL TNoDestroy<{typePrefix}F{engineClassName}{typeSuffix}> {identifier};\r\n");
+			return builder.Append($"{tabs.Tabs}static UE_CONSTINIT_UOBJECT_DECL TNoDestroy<{typePrefix}F{engineClassName}{typeSuffix}> {identifier};\r\n");
 		}
 
 		/// <summary>
@@ -1936,8 +1934,7 @@ namespace EpicGames.UHT.Types
 			EPropertyFlags propertyFlags = property.Outer == context.OuterStruct && context.LegacyMode != UhtLegacyMode.LegacyProperty ? property.PropertyFlags : (property.PropertyFlags & ~EPropertyFlags.VerseOnly);
 			string? typePrefix = property.HasGetterOrSetter ? "TPropertyWithSetterAndGetter<" : null;
 			string? typeSuffix = property.HasGetterOrSetter ? ">" : null;
-			builder.AppendTabs(tabs)
-				.Append($"UE_CONSTINIT_UOBJECT_DECL TNoDestroy<{typePrefix}F{engineClassName}{typeSuffix}> {identifier.MakeStatics()}{{NoDestroyConstEval, ");
+			builder.Append($"{tabs.Tabs}UE_CONSTINIT_UOBJECT_DECL TNoDestroy<{typePrefix}F{engineClassName}{typeSuffix}> {identifier.MakeStatics()}{{NoDestroyConstEval, ");
 
 			if (property.HasGetterOrSetter)
 			{
@@ -1999,10 +1996,10 @@ namespace EpicGames.UHT.Types
 					builder.Append($"GetNextProperty_{property.EngineName}(), ");
 				}
 			}
-			builder.Append(".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(property.EngineName).Append("), ");
+			builder.Append($".NameUTF8 = UTF8TEXT({property.EngineName.Utf8Literal}), ");
 			if (property.RepNotifyName is not null)
 			{
-				builder.Append(".RepNotifyFuncUTF8 = UTF8TEXT(").AppendUTF8LiteralString(property.RepNotifyName).Append("), ");
+				builder.Append($".RepNotifyFuncUTF8 = UTF8TEXT({property.RepNotifyName.Utf8Literal}), ");
 			}
 			builder.Append(".PropertyFlags = ").AppendFlags(propertyFlags).Append(", ");
 
@@ -2056,7 +2053,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>Output builder</returns>
 		public virtual StringBuilder AppendConstInitPtr(StringBuilder builder, UhtCppIdentifier identifier, int tabs, string? post)
 		{
-			builder.AppendTabs(tabs).Append($"&{identifier.MakeStatics()}{post}");
+			builder.Append($"{tabs.Tabs}&{identifier.MakeStatics()}{post}");
 			return builder;
 		}
 		#endregion
@@ -3125,7 +3122,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (property.RepNotifyName != null)
 			{
-				builder.AppendUTF8LiteralString(property.RepNotifyName);
+				builder.Append($"{property.RepNotifyName.Utf8Literal}");
 			}
 			else
 			{

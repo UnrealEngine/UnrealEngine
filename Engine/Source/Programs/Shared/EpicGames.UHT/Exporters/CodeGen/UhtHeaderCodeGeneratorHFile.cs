@@ -143,7 +143,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				builder.Append("\r\n");
 				builder.Append("#undef CURRENT_FILE_ID\r\n");
-				builder.Append("#define CURRENT_FILE_ID ").Append(FileId).Append("\r\n");
+				builder.Append($"#define CURRENT_FILE_ID {FileID}\r\n");
 
 				foreach (UhtField field in HeaderFile.References.ExportTypes)
 				{
@@ -505,7 +505,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
 			{
-				using (UhtMacroCreator macro = new(builder, this, scriptStruct, GeneratedBodyMacroSuffix))
+				using (UhtMacroCreator macro = new(builder, FileID, scriptStruct, GeneratedBodyMacroSuffix))
 				{
 					builder.Append($"\tfriend struct ::{scriptStruct.StaticsName}; \\\r\n");
 					builder.Append('\t');
@@ -560,16 +560,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.Append('\t').Append(scriptStruct.SourceName).Append("() = default; \\\r\n");
 
 						builder.Append('\t').Append(scriptStruct.SourceName).Append("(FStateStreamCopyContext& Context, const ").Append(scriptStruct.SourceName).Append("& Other) \\\r\n");
-						bool isFirst = true;
 
-						builder.Append(isFirst ? "\t:\t" : "\t,\t").Append("ModifiedFlags(Other.ModifiedFlags) \\\r\n");
-						isFirst = false;
+						builder.Append("\t:\tModifiedFlags(Other.ModifiedFlags) \\\r\n");
 
 						bool hasHandles = false;
 
 						foreach (UhtProperty property in scriptStruct.Properties)
 						{
-							builder.Append(isFirst ? "\t:\t" : "\t,\t").Append(property.SourceName).Append('(');
+							builder.Append($"\t,\t{property.SourceName}(");
 							if (property is UhtStructProperty structProperty)
 							{
 								if (structProperty.ScriptStruct.MetaData.ContainsKey(UhtNames.StateStreamHandle))
@@ -578,9 +576,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 									builder.Append("Context, ");
 								}
 							}
-							builder.Append("Other.").Append(property.SourceName);
-							builder.Append(") \\\r\n");
-							isFirst = false;
+							builder.Append($"Other.{property.SourceName}) \\\r\n");
 						}
 
 						builder.Append("\t{} \\\r\n");
@@ -728,7 +724,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder Appendpartial(StringBuilder builder, UhtPartial partial)
 		{
-			using (UhtMacroCreator macro = new(builder, this, partial, GeneratedBodyMacroSuffix))
+			using (UhtMacroCreator macro = new(builder, FileID, partial, GeneratedBodyMacroSuffix))
 			{
 				builder.Append('\t').Append(Module.Api).Append("static int32 PartialOffset; \\\r\n");
 				builder.Append('\t').Append(partial.OwnerClassName).Append("& GetOwner() {");
@@ -911,40 +907,40 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					AppendEnhancedConstructors(builder, classObj, api);
 				}
 
-				using (UhtMacroCreator macro = new(builder, this, classObj, GeneratedUInterfaceBodyMacroSuffix))
+				using (UhtMacroCreator macro = new(builder, FileID, classObj, GeneratedUInterfaceBodyMacroSuffix))
 				{
 					AppendCommonGeneratedBody(builder, classObj);
 				}
 
 				if (usesLegacy)
 				{
-					using UhtMacroCreator macro = new(builder, this, classObj, GeneratedBodyLegacyMacroSuffix);
+					using UhtMacroCreator macro = new(builder, FileID, classObj, GeneratedBodyLegacyMacroSuffix);
 					builder.Append('\t');
 					AppendGeneratedMacroDeprecationWarning(builder, "GENERATED_UINTERFACE_BODY");
-					builder.Append('\t').Append(DisableDeprecationWarnings).Append(" \\\r\n");
-					builder.Append('\t').AppendMacroName(this, classObj, GeneratedUInterfaceBodyMacroSuffix).Append(" \\\r\n");
-					builder.Append('\t').AppendMacroName(this, classObj, StandardConstructorsMacroSuffix).Append(" \\\r\n");
-					builder.Append('\t').Append(EnableDeprecationWarnings).Append(" \\\r\n");
+					builder.Append($"\t{DisableDeprecationWarnings} \\\r\n");
+					builder.Append($"\t{FileID.MacroName(classObj, GeneratedUInterfaceBodyMacroSuffix)} \\\r\n");
+					builder.Append($"\t{FileID.MacroName(classObj, StandardConstructorsMacroSuffix)} \\\r\n");
+					builder.Append($"\t{EnableDeprecationWarnings} \\\r\n");
 				}
 				else
 				{
-					using UhtMacroCreator macro = new(builder, this, classObj, GeneratedBodyMacroSuffix);
-					builder.Append('\t').Append(DisableDeprecationWarnings).Append(" \\\r\n");
-					builder.Append('\t').AppendMacroName(this, classObj, GeneratedUInterfaceBodyMacroSuffix).Append(" \\\r\n");
-					builder.Append('\t').AppendMacroName(this, classObj, EnchancedConstructorsMacroSuffix).Append(" \\\r\n");
+					using UhtMacroCreator macro = new(builder, FileID, classObj, GeneratedBodyMacroSuffix);
+					builder.Append($"\t{DisableDeprecationWarnings} \\\r\n");
+					builder.Append($"\t{FileID.MacroName(classObj, GeneratedUInterfaceBodyMacroSuffix)} \\\r\n");
+					builder.Append($"\t{FileID.MacroName(classObj, EnchancedConstructorsMacroSuffix)} \\\r\n");
 					AppendAccessSpecifier(builder, classObj);
 					builder.Append(" \\\r\n");
-					builder.Append('\t').Append(EnableDeprecationWarnings).Append(" \\\r\n");
+					builder.Append($"\t{EnableDeprecationWarnings} \\\r\n");
 				}
 
 				if (alternateUsesLegacy)
 				{
-					using UhtMacroCreator macro = new(builder, this, classObj, InClassIInterfaceMacroSuffix);
+					using UhtMacroCreator macro = new(builder, FileID, classObj, InClassIInterfaceMacroSuffix);
 					AppendInClassIInterface(builder, classObj, callbackFunctions, api);
 				}
 				else
 				{
-					using UhtMacroCreator macro = new(builder, this, classObj, InClassIInterfaceNoPureDeclsMacroSuffix);
+					using UhtMacroCreator macro = new(builder, FileID, classObj, InClassIInterfaceNoPureDeclsMacroSuffix);
 					AppendInClassIInterface(builder, classObj, callbackFunctions, api);
 				}
 
@@ -956,7 +952,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				if (usesLegacy)
 				{
-					using (UhtMacroCreator macro = new(builder, this, classObj, InClassMacroSuffix))
+					using (UhtMacroCreator macro = new(builder, FileID, classObj, InClassMacroSuffix))
 					{
 						AppendClassGeneratedBody(builder, classObj, api);
 					}
@@ -964,7 +960,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				else
 				{
-					using (UhtMacroCreator macro = new(builder, this, classObj, InClassNoPureDeclsMacroSuffix))
+					using (UhtMacroCreator macro = new(builder, FileID, classObj, InClassNoPureDeclsMacroSuffix))
 					{
 						AppendClassGeneratedBody(builder, classObj, api);
 					}
@@ -982,7 +978,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// For interfaces, the VINTERFACES macro generates nothing
 			if (classObj.VerseInterfacesLine != 0)
 			{
-				using UhtMacroCreator macro = new(builder, this, classObj.VerseInterfacesLine, VInterfacesMacroSuffix);
+				using UhtMacroCreator macro = new(builder, FileID, classObj.VerseInterfacesLine, VInterfacesMacroSuffix);
 				if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 				{
 					foreach (UhtClass verseInterface in classObj.UniqueVerseInterfaces)
@@ -1063,7 +1059,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendProlog(StringBuilder builder, UhtClass classObj/*, List<UhtFunction> classbackFunctions*/)
 		{
-			using (UhtMacroCreator macro = new(builder, this, classObj.PrologLineNumber, PrologMacroSuffix))
+			using (UhtMacroCreator macro = new(builder, FileID, classObj.PrologLineNumber, PrologMacroSuffix))
 			{
 				//if (callbackFunctions.Count > 0)
 				//{
@@ -1081,7 +1077,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 
 			UhtUsedDefineScopes<UhtType> notifyTypes = GetFieldNotifyTypes(classObj);
-			return builder.AppendSingleMacro(notifyTypes, this, classObj, FieldNotifyMacroSuffix,
+			return builder.AppendSingleMacro(notifyTypes, FileID, classObj, FieldNotifyMacroSuffix,
 				(builder, filteredTypes) =>
 				{
 					builder.Append("\tUE_FIELD_NOTIFICATION_DECLARE_CLASS_DESCRIPTOR_BEGIN(").Append(Module.Api).Append(") \\\r\n");
@@ -1093,18 +1089,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 
 					// UE_FIELD_NOTIFICATION_DECLARE_ENUM_FIELD
-					bool isFirst = true;
+					UhtFirstCheck firstCheck = new();
 					foreach (UhtType notifyType in filteredTypes)
 					{
-						if (isFirst)
-						{
-							isFirst = false;
-							builder.Append("\tUE_FIELD_NOTIFICATION_DECLARE_ENUM_FIELD_BEGIN(").Append(GetNotifyTypeName(notifyType)).Append(") \\\r\n");
-						}
-						else
-						{
-							builder.Append("\tUE_FIELD_NOTIFICATION_DECLARE_ENUM_FIELD(").Append(GetNotifyTypeName(notifyType)).Append(") \\\r\n");
-						}
+						builder.Append($"\tUE_FIELD_NOTIFICATION_DECLARE_ENUM_FIELD{(firstCheck.CheckFirst() ? "_BEGIN" : null)}({GetNotifyTypeName(notifyType)}) \\\r\n");
 					}
 					builder.Append("\tUE_FIELD_NOTIFICATION_DECLARE_ENUM_FIELD_END() \\\r\n");
 					builder.Append("\tUE_FIELD_NOTIFICATION_DECLARE_CLASS_DESCRIPTOR_END(); \\\r\n");
@@ -1118,7 +1106,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				return builder;
 			}
 
-			return builder.AppendMultiScopedMacros(autoGetterSetterProperties, this, classObj, AutoGettersSettersMacroSuffix,
+			return builder.AppendMultiScopedMacros(autoGetterSetterProperties, FileID, classObj, AutoGettersSettersMacroSuffix,
 				(builder, properties) =>
 				{
 					foreach (UhtProperty property in properties)
@@ -1160,7 +1148,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			AppendSparseStructDeclarations(builder, classObj, sparseScriptStructs);
 
-			builder.AppendMultiScopedMacros(sparseProperties, this, classObj, SparseDataPropertyAccessorsMacroSuffix,
+			builder.AppendMultiScopedMacros(sparseProperties, FileID, classObj, SparseDataPropertyAccessorsMacroSuffix,
 				(builder, properties) =>
 				{
 					foreach (UhtProperty property in properties)
@@ -1188,7 +1176,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendSparseStructDeclarations(StringBuilder builder, UhtClass classObj, IEnumerable<UhtScriptStruct> sparseScriptStructs)
 		{
-			using (UhtMacroCreator macro = new(builder, this, classObj, SparseDataMacroSuffix))
+			using (UhtMacroCreator macro = new(builder, FileID, classObj, SparseDataMacroSuffix))
 			{
 				string api = classObj.ClassFlags.HasAnyFlags(EClassFlags.MinimalAPI) ? Module.Api : "";
 
@@ -1210,7 +1198,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendRpcFunctions(StringBuilder builder, UhtClass classObj, bool usesLegacy, UhtUsedDefineScopes<UhtFunction> functions)
 		{
-			builder.AppendMultiScopedMacros(functions, this, classObj, usesLegacy ? RpcWrappersMacroSuffix : RpcWrappersNoPureDeclsMacroSuffix,
+			builder.AppendMultiScopedMacros(functions, FileID, classObj, usesLegacy ? RpcWrappersMacroSuffix : RpcWrappersNoPureDeclsMacroSuffix,
 				(builder, functions) =>
 				{
 					if (usesLegacy)
@@ -1232,7 +1220,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendVerseNativeCallableFunctions(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> functions)
 		{
-			builder.AppendMultiScopedMacros(functions, this, classObj, VerseNativeCallableWrappersMacroSuffix,
+			builder.AppendMultiScopedMacros(functions, FileID, classObj, VerseNativeCallableWrappersMacroSuffix,
 				(builder, functions) =>
 				{
 					foreach (UhtFunction function in functions)
@@ -1266,7 +1254,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			getterSetterProperties = [.. getterSetterProperties];
 			if (getterSetterProperties.Any())
 			{
-				using UhtMacroCreator macro = new(builder, this, classObj, AccessorsMacroSuffix);
+				using UhtMacroCreator macro = new(builder, FileID, classObj, AccessorsMacroSuffix);
 				foreach (UhtProperty property in getterSetterProperties)
 				{
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
@@ -1378,7 +1366,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (callbackFunctions.Count > 0)
 			{
-				using UhtMacroCreator macro = new(builder, this, classObj, CallbackWrappersMacroSuffix);
+				using UhtMacroCreator macro = new(builder, FileID, classObj, CallbackWrappersMacroSuffix);
 				foreach (UhtFunction function in callbackFunctions)
 				{
 					if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetResponse) &&
@@ -1396,7 +1384,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (!classObj.SerializerArchiveType.HasAnyFlags(type))
 			{
-				builder.AppendScopedMacro(classObj.SerializerDefineScope, this, classObj, ArchiveSerializerMacroSuffix, false,
+				builder.AppendScopedMacro(classObj.SerializerDefineScope, FileID, classObj, ArchiveSerializerMacroSuffix, false,
 					builder => builder.Append('\t').Append(declare).Append('(').Append(classObj.SourceName).Append(", ").Append(api[0..^1]).Append(") \\\r\n"));
 			}
 			return builder;
@@ -1411,7 +1399,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns>Output builder</returns>
 		private StringBuilder AppendStandardConstructors(StringBuilder builder, UhtClass classObj, string api)
 		{
-			using (UhtMacroCreator macro = new(builder, this, classObj, StandardConstructorsMacroSuffix))
+			using (UhtMacroCreator macro = new(builder, FileID, classObj, StandardConstructorsMacroSuffix))
 			{
 				if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasCustomConstructor))
 				{
@@ -1448,7 +1436,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns>Output builder</returns>
 		private StringBuilder AppendEnhancedConstructors(StringBuilder builder, UhtClass classObj, string api)
 		{
-			using (UhtMacroCreator macro = new(builder, this, classObj, EnchancedConstructorsMacroSuffix))
+			using (UhtMacroCreator macro = new(builder, FileID, classObj, EnchancedConstructorsMacroSuffix))
 			{
 				AppendConstructorDefinition(builder, classObj, api);
 				AppendVTableHelperCtorAndCaller(builder, classObj, api);
@@ -1695,7 +1683,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Add the serialization function declaration if we generated one
 			if (classObj.SerializerArchiveType != UhtSerializerArchiveType.None && classObj.SerializerArchiveType != UhtSerializerArchiveType.All)
 			{
-				builder.Append('\t').AppendMacroName(this, classObj, ArchiveSerializerMacroSuffix).Append(" \\\r\n");
+				builder.Append($"\t{FileID.MacroName(classObj, ArchiveSerializerMacroSuffix)} \\\r\n");
 			}
 
 			if (superClass != null && classObj.ClassWithin != superClass.ClassWithin)
@@ -1898,34 +1886,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("\t{ \\\r\n");
 			builder.Append("\t\tNETFIELD_REP_START=(uint16)((int32)Super::ENetFields_Private::NETFIELD_REP_END + (int32)1), \\\r\n");
 
-			bool isFirst = true;
+			UhtFirstCheck firstCheck = new();
 			UhtProperty? lastProperty = null;
 			foreach (UhtProperty property in classObj.EnumerateReplicatedProperties(false))
 			{
 				lastProperty = property;
+				string? netFieldRepStart = firstCheck.CheckFirst() ? "=NETFIELD_REP_START" : null;
 				if (!property.IsStaticArray)
 				{
-					if (isFirst)
-					{
-						builder.Append("\t\t").Append(property.SourceName).Append("=NETFIELD_REP_START, \\\r\n");
-						isFirst = false;
-					}
-					else
-					{
-						builder.Append("\t\t").Append(property.SourceName).Append(", \\\r\n");
-					}
+					builder.Append($"\t\t{property.SourceName}{netFieldRepStart}, \\\r\n");
 				}
 				else
 				{
-					if (isFirst)
-					{
-						builder.Append("\t\t").Append(property.SourceName).Append("_STATIC_ARRAY=NETFIELD_REP_START, \\\r\n");
-						isFirst = false;
-					}
-					else
-					{
-						builder.Append("\t\t").Append(property.SourceName).Append("_STATIC_ARRAY, \\\r\n");
-					}
+					builder.Append($"\t\t{property.SourceName}_STATIC_ARRAY{netFieldRepStart}, \\\r\n");
 
 					builder
 						.Append("\t\t")
@@ -1973,7 +1946,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			UhtUsedDefineScopes<UhtProperty> sparseProperties, IEnumerable<UhtProperty> getterSetterProperties, bool hasCallbacks, string? deprecatedMacroName)
 		{
 			bool isInterface = classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface);
-			using (UhtMacroCreator macro = new(builder, this, bodyClassObj, isLegacy ? GeneratedBodyLegacyMacroSuffix : GeneratedBodyMacroSuffix))
+			using (UhtMacroCreator macro = new(builder, FileID, bodyClassObj, isLegacy ? GeneratedBodyLegacyMacroSuffix : GeneratedBodyMacroSuffix))
 			{
 				if (deprecatedMacroName != null)
 				{
@@ -1983,55 +1956,55 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("public: \\\r\n");
 				if (hasSparseStructs)
 				{
-					builder.Append('\t').AppendMacroName(this, classObj, SparseDataMacroSuffix).Append(" \\\r\n");
-					builder.AppendMultiMacroRefs(sparseProperties, this, classObj, SparseDataPropertyAccessorsMacroSuffix);
+					builder.Append($"\t{FileID.MacroName(classObj, SparseDataMacroSuffix)} \\\r\n");
+					builder.AppendMultiMacroRefs(sparseProperties, FileID, classObj, SparseDataPropertyAccessorsMacroSuffix);
 				}
-				builder.AppendMultiMacroRefs(rpcFunctions, this, classObj, isLegacy ? RpcWrappersMacroSuffix : RpcWrappersNoPureDeclsMacroSuffix);
-				builder.AppendMultiMacroRefs(verseNativeCallableFunctions, this, classObj, VerseNativeCallableWrappersMacroSuffix);
+				builder.AppendMultiMacroRefs(rpcFunctions, FileID, classObj, isLegacy ? RpcWrappersMacroSuffix : RpcWrappersNoPureDeclsMacroSuffix);
+				builder.AppendMultiMacroRefs(verseNativeCallableFunctions, FileID, classObj, VerseNativeCallableWrappersMacroSuffix);
 				if (getterSetterProperties.Any())
 				{
-					builder.Append('\t').AppendMacroName(this, classObj, AccessorsMacroSuffix).Append(" \\\r\n");
+					builder.Append($"\t{FileID.MacroName(classObj, AccessorsMacroSuffix)} \\\r\n");
 				}
-				builder.AppendMultiMacroRefs(autoGetterSetterProperties, this, classObj, AutoGettersSettersMacroSuffix);
+				builder.AppendMultiMacroRefs(autoGetterSetterProperties, FileID, classObj, AutoGettersSettersMacroSuffix);
 				if (hasCallbacks)
 				{
-					builder.Append('\t').AppendMacroName(this, classObj, CallbackWrappersMacroSuffix).Append(" \\\r\n");
+					builder.Append($"\t{FileID.MacroName(classObj, CallbackWrappersMacroSuffix)} \\\r\n");
 				}
 				if (isInterface)
 				{
 					if (isLegacy)
 					{
-						builder.Append('\t').AppendMacroName(this, classObj, InClassIInterfaceMacroSuffix).Append(" \\\r\n");
+						builder.Append($"\t{FileID.MacroName(classObj, InClassIInterfaceMacroSuffix)} \\\r\n");
 					}
 					else
 					{
-						builder.Append('\t').AppendMacroName(this, classObj, InClassIInterfaceNoPureDeclsMacroSuffix).Append(" \\\r\n");
+						builder.Append($"\t{FileID.MacroName(classObj, InClassIInterfaceNoPureDeclsMacroSuffix)} \\\r\n");
 					}
 				}
 				else
 				{
 					if (isLegacy)
 					{
-						builder.Append('\t').AppendMacroName(this, classObj, InClassMacroSuffix).Append(" \\\r\n");
+						builder.Append($"\t{FileID.MacroName(classObj, InClassMacroSuffix)} \\\r\n");
 					}
 					else
 					{
-						builder.Append('\t').AppendMacroName(this, classObj, InClassNoPureDeclsMacroSuffix).Append(" \\\r\n");
+						builder.Append($"\t{FileID.MacroName(classObj, InClassNoPureDeclsMacroSuffix)} \\\r\n");
 					}
 				}
 				if (!isInterface)
 				{
 					if (isLegacy)
 					{
-						builder.Append('\t').AppendMacroName(this, classObj, StandardConstructorsMacroSuffix).Append(" \\\r\n");
+						builder.Append($"\t{FileID.MacroName(classObj, StandardConstructorsMacroSuffix)} \\\r\n");
 					}
 					else
 					{
-						builder.Append('\t').AppendMacroName(this, classObj, EnchancedConstructorsMacroSuffix).Append(" \\\r\n");
+						builder.Append($"\t{FileID.MacroName(classObj, EnchancedConstructorsMacroSuffix)} \\\r\n");
 					}
 					if (NeedFieldNotifyCodeGen(classObj))
 					{
-						builder.Append('\t').AppendMacroName(this, classObj, FieldNotifyMacroSuffix).Append(" \\\r\n");
+						builder.Append($"\t{FileID.MacroName(classObj, FieldNotifyMacroSuffix)} \\\r\n");
 					}
 				}
 				if (isLegacy)

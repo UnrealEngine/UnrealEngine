@@ -323,10 +323,10 @@ namespace EpicGames.UHT.Types
 		{
 			if (Outer == context.OuterStruct && context.LegacyMode == UhtLegacyMode.NotLegacyProperty)
 			{
-				builder.AppendTabs(tabs).Append($"static void {identifier}_SetBit(void* Obj)\r\n");
-				builder.AppendTabs(tabs).Append("{\r\n");
-				builder.AppendTabs(tabs + 1).Append($"(({context.OuterIdentifier}*)Obj)->{SourceName} = 1;\r\n");
-				builder.AppendTabs(tabs).Append("}\r\n");
+				builder.Append($"{tabs.Tabs}static void {identifier}_SetBit(void* Obj)\r\n");
+				builder.Append($"{tabs.Tabs}{{\r\n");
+				builder.Append($"{(tabs + 1).Tabs}(({context.OuterIdentifier}*)Obj)->{SourceName} = 1;\r\n");
+				builder.Append($"{tabs.Tabs}}}\r\n");
 			}
 			return builder;
 		}

@@ -144,8 +144,7 @@ namespace EpicGames.UHT.Types
 			if (ValueProperty is UhtStructProperty structProperty)
 			{
 				builder
-					.AppendTabs(tabs)
-					.Append("static_assert(TModels_V<CGetTypeHashable, ")
+					.Append($"{tabs.Tabs}static_assert(TModels_V<CGetTypeHashable, ")
 					.Append($"{structProperty.ScriptStruct.FullyQualifiedSourceName}")
 					.Append(">, \"The structure '")
 					.Append($"{structProperty.ScriptStruct.FullyQualifiedSourceName}")

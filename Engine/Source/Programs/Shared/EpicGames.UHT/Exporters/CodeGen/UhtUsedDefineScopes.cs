@@ -406,6 +406,128 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	}
 
 	/// <summary>
+	/// Formats the expression for a define scope
+	/// </summary>
+	public record struct UhtDefineScopeExpression(UhtDefineScope DefineScope) : ISpanFormattable
+	{
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <summary>
+		/// Convert to a string
+		/// </summary>
+		/// <param name="format"></param>
+		/// <param name="formatProvider"></param>
+		/// <returns></returns>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <summary>
+		/// Format the expression
+		/// </summary>
+		/// <param name="destination"></param>
+		/// <param name="charsWritten"></param>
+		/// <param name="format"></param>
+		/// <param name="provider"></param>
+		/// <returns></returns>
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			charsWritten = 0;
+			if (DefineScope == UhtDefineScope.None || DefineScope == UhtDefineScope.Invalid)
+			{
+				return true;
+			}
+
+			int scopes = (int)DefineScope;
+			UhtFirstCheck firstCheck = new();
+			for (int mask = 1; mask <= scopes; mask <<= 1)
+			{
+				if ((mask & scopes) != 0)
+				{
+					UhtCompilerDirective directive = ((UhtDefineScope)(mask & scopes)).GetCompilerDirective();
+					if (!destination.TryWrite($"{(firstCheck.CheckNotFirst() ? " && " : null)}{directive.GetCompilerDirectiveText()}", out int innerCharsWritten))
+					{
+						return false;
+					}
+					charsWritten += innerCharsWritten;
+					destination = destination[innerCharsWritten..];
+				}
+			}
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Defines the different types of preprocessor statements that can be generated for define scope
+	/// </summary>
+	public enum UhtDefineScopePreprocessorType
+	{
+		/// <summary>
+		/// #if block
+		/// </summary>
+		If,
+
+		/// <summary>
+		/// #else block
+		/// </summary>
+		Else,
+
+		/// <summary>
+		/// #elif block
+		/// </summary>
+		ElseIf,
+
+		/// <summary>
+		/// #endif block
+		/// </summary>
+		EndIf,
+	}
+
+	/// <summary>
+	/// Formats the expression for a define scope
+	/// </summary>
+	public record struct UhtDefineScopePreprocessor(UhtDefineScope DefineScope, UhtDefineScopePreprocessorType Type) : ISpanFormattable
+	{
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <summary>
+		/// Convert to a string
+		/// </summary>
+		/// <param name="format"></param>
+		/// <param name="formatProvider"></param>
+		/// <returns></returns>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <summary>
+		/// Format the expression
+		/// </summary>
+		/// <param name="destination"></param>
+		/// <param name="charsWritten"></param>
+		/// <param name="format"></param>
+		/// <param name="provider"></param>
+		/// <returns></returns>
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			charsWritten = 0;
+			if (DefineScope == UhtDefineScope.None || DefineScope == UhtDefineScope.Invalid)
+			{
+				return true;
+			}
+
+			string macro = Type switch 
+			{
+				UhtDefineScopePreprocessorType.If => "#if ",
+				UhtDefineScopePreprocessorType.Else => "#else // ",
+				UhtDefineScopePreprocessorType.ElseIf => "#elif ",
+				UhtDefineScopePreprocessorType.EndIf => "#endif // ",
+				_ => throw new NotImplementedException("Unknown preprocessor type specified"),
+			};
+
+			return destination.TryWrite($"{macro}{DefineScope.Expression}\r\n", out charsWritten);
+		}
+	}
+
+	/// <summary>
 	/// Helper extensions when working with defined scope collections.
 	/// 
 	/// This class helps with producing consistent and correct code that works with the DefineScope element in UhtType.
@@ -426,6 +548,38 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// </summary>
 	internal static class UhtUsedDefineScopesExtensions
 	{
+
+#pragma warning disable CA1034 // Nested types should not be visible
+		extension(UhtDefineScope defineScope)
+#pragma warning restore CA1034 // Nested types should not be visible
+		{
+
+			/// <summary>
+			/// Return the expression formattable for a define scope
+			/// </summary>
+			/// <returns></returns>
+			public UhtDefineScopeExpression Expression => new(defineScope);
+
+			/// <summary>
+			/// Return preprocessor line
+			/// </summary>
+			public UhtDefineScopePreprocessor IfPreprocessor => new(defineScope, UhtDefineScopePreprocessorType.If);
+
+			/// <summary>
+			/// Return preprocessor line
+			/// </summary>
+			public UhtDefineScopePreprocessor ElsePreprocessor => new(defineScope, UhtDefineScopePreprocessorType.Else);
+
+			/// <summary>
+			/// Return preprocessor line
+			/// </summary>
+			public UhtDefineScopePreprocessor ElseIfPreprocessor => new(defineScope, UhtDefineScopePreprocessorType.ElseIf);
+
+			/// <summary>
+			/// Return preprocessor line
+			/// </summary>
+			public UhtDefineScopePreprocessor EndIfPreprocessor => new(defineScope, UhtDefineScopePreprocessorType.EndIf);
+		}
 
 		/// <summary>
 		/// Append a macro scoped macro
@@ -462,18 +616,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="defineScope">Specified scope</param>
-		/// <param name="generator">Header code generator</param>
+		/// <param name="fileID">File id for the destination file</param>
 		/// <param name="outerType">Output type owning the instances</param>
 		/// <param name="macroSuffix">Macro being created</param>
 		/// <param name="includeSuffix">If true, include such things as _EOD onto the macro name</param>
 		/// <param name="appendAction">Action to invoke to append an instance</param>
 		/// <returns>String builder</returns>
 		public static StringBuilder AppendScopedMacro(this StringBuilder builder, UhtDefineScope defineScope,
-			UhtHeaderCodeGenerator generator, UhtType outerType, string macroSuffix, bool includeSuffix, Action<StringBuilder> appendAction)
+			UhtHeaderFileID fileID, UhtType outerType, string macroSuffix, bool includeSuffix, Action<StringBuilder> appendAction)
 		{
 			using (UhtMacroBlockEmitter blockEmitter = new(builder, defineScope))
 			{
-				using (UhtMacroCreator macro = new(builder, generator, outerType, macroSuffix, defineScope, includeSuffix))
+				using (UhtMacroCreator macro = new(builder, fileID, outerType, macroSuffix, defineScope, includeSuffix))
 				{
 					appendAction(builder);
 				}
@@ -491,8 +645,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.Length -= 4;
 					}
 
-					builder.AppendElsePreprocessor(defineScope);
-					using UhtMacroCreator macro = new(builder, generator, outerType, macroSuffix, defineScope, includeSuffix); // Empty macro
+					builder.Append($"{defineScope.ElsePreprocessor}");
+					using UhtMacroCreator macro = new(builder, fileID, outerType, macroSuffix, defineScope, includeSuffix); // Empty macro
 				}
 			}
 
@@ -508,17 +662,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Defined scope instances</param>
-		/// <param name="generator">Header code generator</param>
+		/// <param name="fileID">File id for the destination file</param>
 		/// <param name="outerType">Output type owning the instances</param>
 		/// <param name="macroSuffix">Macro being created</param>
 		/// <param name="appendAction">Action to invoke to append an instance</param>
 		/// <returns>String builder</returns>
-		public static StringBuilder AppendMultiScopedMacros<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, 
-			UhtHeaderCodeGenerator generator, UhtType outerType, string macroSuffix, Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
+		public static StringBuilder AppendMultiScopedMacros<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances,
+			UhtHeaderFileID fileID, UhtType outerType, string macroSuffix, Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
 		{
 			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())
 			{
-				AppendScopedMacro(builder, defineScope, generator, outerType, macroSuffix, true,
+				AppendScopedMacro(builder, defineScope, fileID, outerType, macroSuffix, true,
 					builder => appendAction(builder, instances.Instances.Where(x => x.DefineScope == defineScope)));
 			}
 			return builder;
@@ -529,16 +683,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Defined scope instances</param>
-		/// <param name="generator">Header code generator</param>
+		/// <param name="fileID">File id for the destination file</param>
 		/// <param name="outerType">Output type owning the instances</param>
 		/// <param name="macroSuffix">Macro being created</param>
 		/// <returns>String builder</returns>
 		public static StringBuilder AppendMultiMacroRefs<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances,
-			UhtHeaderCodeGenerator generator, UhtType outerType, string macroSuffix) where T : UhtType
+			UhtHeaderFileID fileID, UhtType outerType, string macroSuffix) where T : UhtType
 		{
 			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())
 			{
-				builder.Append('\t').AppendMacroName(generator.FileId, outerType.GetMacroLineNumber(), macroSuffix, defineScope, true).Append(" \\\r\n");
+				builder.Append($"\t{fileID.MacroName(outerType, macroSuffix, defineScope, true)} \\\r\n");
 			}
 			return builder;
 		}
@@ -549,38 +703,37 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Defined scope instances</param>
-		/// <param name="generator">Header code generator</param>
+		/// <param name="fileID">File id for the destination file</param>
 		/// <param name="outerType">Output type owning the instances</param>
 		/// <param name="macroSuffix">Macro being created</param>
 		/// <param name="appendAction">Action to invoke to append an instance</param>
 		/// <returns>String builder</returns>
-		public static StringBuilder AppendSingleMacro<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtHeaderCodeGenerator generator, 
+		public static StringBuilder AppendSingleMacro<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtHeaderFileID fileID,
 			UhtType outerType, string macroSuffix, Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
 		{
 			if (instances.SoleScope == UhtDefineScope.None)
 			{
-				using UhtMacroCreator macro = new(builder, generator, outerType, macroSuffix);
+				using UhtMacroCreator macro = new(builder, fileID, outerType, macroSuffix);
 				appendAction(builder, instances.Instances);
 			}
 			else
 			{
-				bool first = true;
+				UhtFirstCheck firstCheck = new();
 				foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopesNoneAtEnd())
 				{
-					if (first)
+					if (firstCheck.CheckFirst())
 					{
-						builder.AppendIfPreprocessor(defineScope);
-						first = false;
+						builder.Append($"{defineScope.IfPreprocessor}");
 					}
 					else if (defineScope != UhtDefineScope.None)
 					{
-						builder.AppendElseIfPreprocessor(defineScope);
+						builder.Append($"{defineScope.ElseIfPreprocessor}");
 					}
 					else
 					{
 						builder.Append("#else\r\n");
 					}
-					using (UhtMacroCreator macro = new(builder, generator, outerType, macroSuffix))
+					using (UhtMacroCreator macro = new(builder, fileID, outerType, macroSuffix))
 					{
 						appendAction(builder, instances.Instances.Where(x => (x.DefineScope & ~defineScope) == 0));
 					}
@@ -681,11 +834,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			else
 			{
 				builder.Append("\r\n");
-				builder.AppendIfPreprocessor(instances.AllScopes);
+				builder.Append($"{instances.AllScopes.IfPreprocessor}");
 				builder.Append($"{tabs.Tabs}MakeConstArrayView({identifier}){endl}");
-				builder.AppendElsePreprocessor(instances.AllScopes);
+				builder.Append($"{instances.AllScopes.ElsePreprocessor}");
 				builder.Append($"{tabs.Tabs}{{}}{endl}");
-				builder.AppendEndIfPreprocessor(instances.AllScopes);
+				builder.Append($"{instances.AllScopes.EndIfPreprocessor}");
 			}
 			return builder;
 		}
@@ -706,35 +859,35 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// We have no instances in the collection, the list will always be empty
 			if (instances.IsEmpty)
 			{
-				builder.AppendTabs(tabs).Append($"nullptr, 0{endl}");
+				builder.Append($"{tabs.Tabs}nullptr, 0{endl}");
 			}
 
 			// If we have any instances that have no scope, then we can always just reference the array
 			else if (noneAwareScopes == UhtDefineScope.None)
 			{
-				builder.AppendTabs(tabs).Append($"{identifier}, UE_ARRAY_COUNT({identifier}){endl}");
+				builder.Append($"{tabs.Tabs}{identifier}, UE_ARRAY_COUNT({identifier}){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITORONLY_DATA, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.EditorOnlyData)
 			{
-				builder.AppendTabs(tabs).Append($"IF_WITH_EDITORONLY_DATA({identifier}, nullptr), IF_WITH_EDITORONLY_DATA(UE_ARRAY_COUNT({identifier}), 0){endl}");
+				builder.Append($"{tabs.Tabs}IF_WITH_EDITORONLY_DATA({identifier}, nullptr), IF_WITH_EDITORONLY_DATA(UE_ARRAY_COUNT({identifier}), 0){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITOR, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.Editor)
 			{
-				builder.AppendTabs(tabs).Append($"IF_WITH_EDITOR({identifier}, nullptr), IF_WITH_EDITOR(UE_ARRAY_COUNT({identifier}), 0){endl}");
+				builder.Append($"{tabs.Tabs}IF_WITH_EDITOR({identifier}, nullptr), IF_WITH_EDITOR(UE_ARRAY_COUNT({identifier}), 0){endl}");
 			}
 
 			// Otherwise we have many different scopes but no none scope, must generate #if block
 			else
 			{
-				builder.AppendIfPreprocessor(instances.AllScopes);
-				builder.AppendTabs(tabs).Append($"{identifier}, UE_ARRAY_COUNT({identifier}){endl}");
-				builder.AppendElsePreprocessor(instances.AllScopes);
-				builder.AppendTabs(tabs).Append($"nullptr, 0{endl}");
-				builder.AppendEndIfPreprocessor(instances.AllScopes);
+				builder.Append($"{instances.AllScopes.IfPreprocessor}");
+				builder.Append($"{tabs.Tabs}{identifier}, UE_ARRAY_COUNT({identifier}){endl}");
+				builder.Append($"{instances.AllScopes.ElsePreprocessor}");
+				builder.Append($"{tabs.Tabs}nullptr, 0{endl}");
+				builder.Append($"{instances.AllScopes.EndIfPreprocessor}");
 			}
 			return builder;
 		}
@@ -755,35 +908,35 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// We have no instances in the collection, the list will always be empty
 			if (instances.IsEmpty)
 			{
-				builder.AppendTabs(tabs).Append($"nullptr{endl}");
+				builder.Append($"{tabs.Tabs}nullptr{endl}");
 			}
 
 			// If we have any instances that have no scope, then we can always just reference the array
 			else if (noneAwareScopes == UhtDefineScope.None)
 			{
-				builder.AppendTabs(tabs).Append($"{identifier}{endl}");
+				builder.Append($"{tabs.Tabs}{identifier}{endl}");
 			}
 
 			// If the only scope we have is WITH_EDITORONLY_DATA, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.EditorOnlyData)
 			{
-				builder.AppendTabs(tabs).Append($"IF_WITH_EDITORONLY_DATA({identifier}, nullptr){endl}");
+				builder.Append($"{tabs.Tabs}IF_WITH_EDITORONLY_DATA({identifier}, nullptr){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITOR, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.Editor)
 			{
-				builder.AppendTabs(tabs).Append($"IF_WITH_EDITOR({identifier}, nullptr){endl}");
+				builder.Append($"{tabs.Tabs}IF_WITH_EDITOR({identifier}, nullptr){endl}");
 			}
 
 			// Otherwise we have many different scopes but no none scope, must generate #if block
 			else
 			{
-				builder.AppendIfPreprocessor(instances.AllScopes);
-				builder.AppendTabs(tabs).Append($"{identifier}{endl}");
-				builder.AppendElsePreprocessor(instances.AllScopes);
-				builder.AppendTabs(tabs).Append($"nullptr{endl}");
-				builder.AppendEndIfPreprocessor(instances.AllScopes);
+				builder.Append($"{instances.AllScopes.IfPreprocessor}");
+				builder.Append($"{tabs.Tabs}{identifier}{endl}");
+				builder.Append($"{instances.AllScopes.ElsePreprocessor}");
+				builder.Append($"{tabs.Tabs}nullptr{endl}");
+				builder.Append($"{instances.AllScopes.EndIfPreprocessor}");
 			}
 			return builder;
 		}
@@ -804,35 +957,35 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// We have no instances in the collection, the list will always be empty
 			if (instances.IsEmpty)
 			{
-				builder.AppendTabs(tabs).Append($"0{endl}");
+				builder.Append($"{tabs.Tabs}0{endl}");
 			}
 
 			// If we have any instances that have no scope, then we can always just reference the array
 			else if (noneAwareScopes == UhtDefineScope.None)
 			{
-				builder.AppendTabs(tabs).Append($"UE_ARRAY_COUNT({identifier}){endl}");
+				builder.Append($"{tabs.Tabs}UE_ARRAY_COUNT({identifier}){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITORONLY_DATA, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.EditorOnlyData)
 			{
-				builder.AppendTabs(tabs).Append($"IF_WITH_EDITORONLY_DATA(UE_ARRAY_COUNT({identifier}), 0){endl}");
+				builder.Append($"{tabs.Tabs}IF_WITH_EDITORONLY_DATA(UE_ARRAY_COUNT({identifier}), 0){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITOR, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.Editor)
 			{
-				builder.AppendTabs(tabs).Append($"IF_WITH_EDITOR(UE_ARRAY_COUNT({identifier}), 0){endl}");
+				builder.Append($"{tabs.Tabs}IF_WITH_EDITOR(UE_ARRAY_COUNT({identifier}), 0){endl}");
 			}
 
 			// Otherwise we have many different scopes but no none scope, must generate #if block
 			else
 			{
-				builder.AppendIfPreprocessor(instances.AllScopes);
-				builder.AppendTabs(tabs).Append($"UE_ARRAY_COUNT({identifier}){endl}");
-				builder.AppendElsePreprocessor(instances.AllScopes);
-				builder.AppendTabs(tabs).Append($"0{endl}");
-				builder.AppendEndIfPreprocessor(instances.AllScopes);
+				builder.Append($"{instances.AllScopes.IfPreprocessor}");
+				builder.Append($"{tabs.Tabs}UE_ARRAY_COUNT({identifier}){endl}");
+				builder.Append($"{instances.AllScopes.ElsePreprocessor}");
+				builder.Append($"{tabs.Tabs}0{endl}");
+				builder.Append($"{instances.AllScopes.EndIfPreprocessor}");
 			}
 			return builder;
 		}
@@ -891,7 +1044,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				foreach (UhtDefineScopeNext<UhtProperty> next in nexts)
 				{
 					blockEmitter.Set(next.DefineScope);
-					builder.AppendTabs(tabs).Append(prefix);
+					builder.Append($"{tabs.Tabs}{prefix}");
 					builder.AppendConstInitPtr(next.Instance, UhtNames.GetPropertyIdentifier(next.Instance), 0, endl);
 				}
 			}
@@ -938,94 +1091,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					blockEmitter.SetElse(next.DefineScope);
 					builder.Append($"{tabs.Tabs}{prefix}{linker.ConstInitSingletonRef(next.Instance)}{endl}");
-				}
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Start an #if block with the given scope
-		/// </summary>
-		/// <param name="builder">String builder</param>
-		/// <param name="defineScope">Scope</param>
-		/// <returns>String builder</returns>
-		public static StringBuilder AppendIfPreprocessor(this StringBuilder builder, UhtDefineScope defineScope)
-		{
-			if (defineScope != UhtDefineScope.None && defineScope != UhtDefineScope.Invalid)
-			{
-				builder.Append("#if ").AppendScopeExpression(defineScope).Append("\r\n");
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Start an #else block with the given scope
-		/// </summary>
-		/// <param name="builder">String builder</param>
-		/// <param name="defineScope">Scope</param>
-		/// <returns>String builder</returns>
-		public static StringBuilder AppendElsePreprocessor(this StringBuilder builder, UhtDefineScope defineScope)
-		{
-			if (defineScope != UhtDefineScope.None && defineScope != UhtDefineScope.Invalid)
-			{
-				builder.Append("#else // ").AppendScopeExpression(defineScope).Append("\r\n");
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Start an #elif block with the given scope
-		/// </summary>
-		/// <param name="builder">String builder</param>
-		/// <param name="defineScope">Scope</param>
-		/// <returns>String builder</returns>
-		public static StringBuilder AppendElseIfPreprocessor(this StringBuilder builder, UhtDefineScope defineScope)
-		{
-			if (defineScope != UhtDefineScope.None && defineScope != UhtDefineScope.Invalid)
-			{
-				builder.Append("#elif ").AppendScopeExpression(defineScope).Append("\r\n");
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Start an #endif block with the given scope
-		/// </summary>
-		/// <param name="builder">String builder</param>
-		/// <param name="defineScope">Scope</param>
-		/// <returns>String builder</returns>
-		public static StringBuilder AppendEndIfPreprocessor(this StringBuilder builder, UhtDefineScope defineScope)
-		{
-			if (defineScope != UhtDefineScope.None && defineScope != UhtDefineScope.Invalid)
-			{
-				builder.Append("#endif // ").AppendScopeExpression(defineScope).Append("\r\n");
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Append scope expression (i.e. WITH_X &amp;&amp; WITH_Y &amp;&amp; ...)
-		/// </summary>
-		/// <param name="builder">String builder</param>
-		/// <param name="defineScope">Scope</param>
-		/// <returns>String builder</returns>
-		public static StringBuilder AppendScopeExpression(this StringBuilder builder, UhtDefineScope defineScope)
-		{
-			if (defineScope != UhtDefineScope.None && defineScope != UhtDefineScope.Invalid)
-			{
-				int scopes = (int)defineScope;
-				bool needAnd = false;
-				for (int mask = 1; mask <= scopes; mask <<= 1)
-				{
-					if ((mask & scopes) != 0)
-					{
-						if (needAnd)
-						{
-							builder.Append(" && ");
-						}
-						builder.Append(((UhtDefineScope)(mask & scopes)).GetCompilerDirective().GetCompilerDirectiveText());
-						needAnd = true;
-					}
 				}
 			}
 			return builder;

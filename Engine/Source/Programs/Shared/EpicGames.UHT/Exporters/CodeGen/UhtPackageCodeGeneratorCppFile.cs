@@ -84,8 +84,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("#include \"VerseInteropMacros.h\"\r\n");
 				}
-				builder.Append(DisableDeprecationWarnings).Append("\r\n");
-				builder.Append("void EmptyLinkFunctionForGeneratedCode").Append(Module.ShortName).Append("_init() {}\r\n");
+				builder.Append($"{DisableDeprecationWarnings}\r\n");
+				builder.Append($"void EmptyLinkFunctionForGeneratedCode{Module.ShortName}_init() {{}}\r\n");
 
 				if (!Session.IsUsingMultipleCompiledInObjectFormats)
 				{
@@ -233,7 +233,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								.Append("\t\t.Object = UE::CodeGen::ConstInit::FObjectParams{\r\n")
 								.Append("\t\t\t.Flags = RF_Public,\r\n")
 								.Append($"\t\t\t.Class = {Linker.ConstInitSingletonRef(Session.UPackage)},\r\n")
-								.Append("\t\t\t.NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(package.SourceName).Append("),\r\n")
+								.Append($"\t\t\t.NameUTF8 = UTF8TEXT({package.SourceName.Utf8Literal}),\r\n")
 								.Append("\t\t\t.Outer = nullptr,\r\n")
 								.Append("\t\t},\r\n")
 								.Append($"\t\t.Flags = EPackageFlags(PKG_CompiledIn | 0x{(uint)flags:X8}),\r\n")
@@ -259,7 +259,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								builder => builder.Append("\t\t};\r\n"));
 
 							builder.Append("\t\tstatic const UECodeGen_Private::FPackageParams PackageParams = {\r\n");
-							builder.Append("\t\t\t").AppendUTF8LiteralString(package.SourceName).Append(",\r\n");
+							builder.Append($"\t\t\t{package.SourceName.Utf8Literal},\r\n");
 							builder.AppendArrayPtrLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
 							builder.AppendArrayCountLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
 							builder.Append("\t\t\tPKG_CompiledIn | ").Append($"0x{(uint)flags:X8}").Append(",\r\n");

@@ -1170,19 +1170,11 @@ namespace EpicGames.UHT.Types
 
 			builder.Append(Outer!.SourceName).Append("::").Append(functionName).Append('(');
 
-			bool first = true;
-			foreach (UhtType property in ParameterProperties.Span)
+			UhtFirstAppend firstAppend = new(builder);
+			foreach (UhtProperty property in ParameterProperties.Span)
 			{
-				UhtProperty? arg = property as UhtProperty;
-				if (arg != null)
-				{
-					if (!first)
-					{
-						builder.Append(", ");
-					}
-					first = false;
-					builder.AppendFullDecl(arg, UhtPropertyTextType.EventFunctionArgOrRetVal, true);
-				}
+				firstAppend.AppendNotFirst(", ");
+				builder.AppendFullDecl(property, UhtPropertyTextType.EventFunctionArgOrRetVal, true);
 			}
 
 			builder.Append(')');

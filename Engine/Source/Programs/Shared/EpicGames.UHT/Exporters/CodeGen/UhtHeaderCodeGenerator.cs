@@ -37,7 +37,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		#endregion
 
 		public readonly UhtHeaderFile HeaderFile = linker.HeaderFile;
-		public string FileId { get; } = linker.HeaderFile.ExpensiveFileID.ToString();
+		public UhtHeaderFileID FileID { get; } = new(linker.HeaderFile);
 
 		#region Event parameter
 		protected static StringBuilder AppendEventParameter(StringBuilder builder, UhtFunction function, string strippedFunctionName, UhtPropertyTextType textType, bool outputConstructor, int tabs, string endl)
@@ -47,8 +47,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				return builder;
 			}
 
-			builder.AppendTabs(tabs).Append($"struct {function.Outer!.GetEventStructParametersName(strippedFunctionName)}{endl}");
-			builder.AppendTabs(tabs).Append('{').Append(endl);
+			builder.Append($"{tabs.Tabs}struct {function.Outer!.GetEventStructParametersName(strippedFunctionName)}{endl}");
+			builder.Append($"{tabs.Tabs}{{{endl}");
 
 			++tabs;
 			foreach (UhtProperty property in function.Properties)
@@ -72,7 +72,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				builder.AppendTabs(tabs);
+				builder.Append($"{tabs.Tabs}");
 				if (emitConst)
 				{
 					builder.Append("const ");
@@ -88,16 +88,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (returnProperty != null && returnProperty.PropertyCaps.HasAnyFlags(UhtPropertyCaps.RequiresNullConstructorArg))
 				{
 					builder.Append(endl);
-					builder.AppendTabs(tabs).Append("/** Constructor, initializes return property only **/").Append(endl);
+					builder.Append($"{tabs.Tabs}/** Constructor, initializes return property only **/{endl}");
 					builder.Append($"{tabs.Tabs}{function.Outer!.GetEventStructParametersName(strippedFunctionName)}(){endl}");
-					builder.AppendTabs(tabs + 1).Append(": ").Append(returnProperty.SourceName).Append('(').AppendNullConstructorArg(returnProperty, true).Append(')').Append(endl);
-					builder.AppendTabs(tabs).Append('{').Append(endl);
-					builder.AppendTabs(tabs).Append('}').Append(endl);
+					builder.Append($"{(tabs + 1).Tabs}: {returnProperty.SourceName}(").AppendNullConstructorArg(returnProperty, true).Append(')').Append(endl);
+					builder.Append($"{tabs.Tabs}{{{endl}");
+					builder.Append($"{tabs.Tabs}}}{endl}");
 				}
 			}
 			--tabs;
 
-			builder.AppendTabs(tabs).Append("};").Append(endl);
+			builder.Append($"{tabs.Tabs}}};{endl}");
 
 			return builder;
 		}
@@ -118,7 +118,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			bool isInterface = !isDelegate && (outerClass != null && outerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface));
 			bool isK2Override = function.FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintEvent);
 
-			builder.AppendTabs(tabs);
+			builder.Append($"{tabs.Tabs}");
 
 			if (isDeclaration)
 			{
@@ -260,24 +260,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		// if there is a BP implementation of it
 		protected static StringBuilder AppendFindUFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, int tabs, string endl = "\r\n")
 		{
-			builder
-				.AppendTabs(tabs)
-				.Append("UFunction* Func = FindFunctionChecked(")
-				.Append("NAME_")
-				.Append(classObj.SourceName)
-				.Append('_')
-				.Append(function.EngineName)
-				.Append(");")
-				.Append(endl);
-
-			return builder;
+			return builder.Append($"{tabs.Tabs}UFunction* Func = FindFunctionChecked(NAME_{classObj.SourceName}_{function.EngineName});{endl}");
 		}
 
 		protected static StringBuilder AppendEventFunctionPrologue(StringBuilder builder, UhtFunction function, string functionName, int tabs, string endl, bool addEventParameterStruct, bool bAddFunctionScopeBracket = true)
 		{
 			if (bAddFunctionScopeBracket)
 			{
-				builder.AppendTabs(tabs).Append('{').Append(endl);
+				builder.Append($"{tabs.Tabs}{{{endl}");
 			}
 
 			if (function.Children.Count == 0)
@@ -299,19 +289,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				if (property.IsStaticArray)
 				{
-					builder.AppendTabs(tabs).Append("FMemory::Memcpy(Parm.")
-						.Append(property.SourceName).Append(',')
-						.Append(property.SourceName).Append(",sizeof(Parms.")
-						.Append(property.SourceName).Append(");").Append(endl);
+					builder.Append($"{tabs.Tabs}FMemory::Memcpy(Parms.{property.SourceName},&{property.SourceName},sizeof(Parms.{property.SourceName}));{endl}");
 				}
 				else
 				{
-					builder.AppendTabs(tabs).Append("Parms.").Append(property.SourceName).Append('=').Append(property.SourceName);
+					builder.Append($"{tabs.Tabs}Parms.{property.SourceName}={property.SourceName}");
 					if (property is UhtBoolProperty)
 					{
 						builder.Append(" ? true : false");
 					}
-					builder.Append(';').Append(endl);
+					builder.Append($";{endl}");
 				}
 			}
 			return builder;
@@ -328,24 +315,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (property.IsStaticArray)
 					{
-						builder
-							.AppendTabs(tabs)
-							.Append("FMemory::Memcpy(&")
-							.Append(property.SourceName)
-							.Append(",&Parms.")
-							.Append(property.SourceName)
-							.Append(",sizeof(")
-							.Append(property.SourceName)
-							.Append("));").Append(endl);
+						builder.Append($"{tabs.Tabs}FMemory::Memcpy(&{property.SourceName},&Parms.{property.SourceName},sizeof({property.SourceName}));{endl}");
 					}
 					else
 					{
-						builder
-							.AppendTabs(tabs)
-							.Append(property.SourceName)
-							.Append("=Parms.")
-							.Append(property.SourceName)
-							.Append(';').Append(endl);
+						builder.Append($"{tabs.Tabs}{property.SourceName}=Parms.{property.SourceName};{endl}");
 					}
 				}
 			}
@@ -357,19 +331,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Make sure uint32 -> bool is supported
 				if (returnProperty is UhtBoolProperty)
 				{
-					builder
-						.AppendTabs(tabs)
-						.Append("return !!Parms.")
-						.Append(returnProperty.SourceName)
-						.Append(';').Append(endl);
+					builder.Append($"{tabs.Tabs}return !!Parms.{returnProperty.SourceName};{endl}");
 				}
 				else
 				{
-					builder
-						.AppendTabs(tabs)
-						.Append("return Parms.")
-						.Append(returnProperty.SourceName)
-						.Append(';').Append(endl);
+					builder.Append($"{tabs.Tabs}return Parms.{returnProperty.SourceName};{endl}");
 				}
 			}
 
@@ -377,7 +343,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (bAddFunctionScopeBracket)
 			{
-				builder.AppendTabs(tabs).Append('}').Append(endl);
+				builder.Append($"{tabs.Tabs}}}{endl}");
 			}
 
 			return builder;
@@ -557,67 +523,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 	internal static class UhtHaederCodeGeneratorStringBuilderExtensions
 	{
-		public static int GetMacroLineNumber(this UhtType type)
-		{
-			return type switch
-			{
-				UhtClass classObj => classObj.GeneratedBodyLineNumber,
-				UhtScriptStruct scriptStruct => scriptStruct.MacroDeclaredLineNumber,
-				UhtPartial partial => partial.MacroDeclaredLineNumber,
-				UhtFunction function => function.MacroLineNumber,
-				_ => throw new UhtException(type, "Can not use given type to create a macro"),
-			};
-		}
-
-		public static string GetScopeSuffix(this UhtDefineScope definedScope)
-		{
-			return definedScope switch
-			{
-				UhtDefineScope.None => "",
-				UhtDefineScope.EditorOnlyData => "_EOD",
-				UhtDefineScope.Editor => "_EDITOR",
-				UhtDefineScope.Tests => "_TESTS",
-				UhtDefineScope.VerseVM => "_VM",
-				UhtDefineScope.VerseBPVM => "_BPVM",
-				_ => $"_{(int)definedScope}",
-			};
-		}
-
-		public static StringBuilder AppendMacroName(this StringBuilder builder, string fileId, int lineNumber, string macroSuffix)
-		{
-			builder.Append(fileId).Append('_').Append(lineNumber).Append('_').Append(macroSuffix);
-			return builder;
-		}
-
-		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, int lineNumber, string macroSuffix)
-		{
-			return builder.AppendMacroName(generator.FileId, lineNumber, macroSuffix);
-		}
-
-		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, UhtType type, string macroSuffix)
-		{
-			return builder.AppendMacroName(generator, type.GetMacroLineNumber(), macroSuffix);
-		}
-
-		/// <summary>
-		/// Append the macro name including an optional suffix to uniquely identify a define scope
-		/// </summary>
-		/// <param name="builder"></param>
-		/// <param name="fileId"></param>
-		/// <param name="lineNumber"></param>
-		/// <param name="macroSuffix"></param>
-		/// <param name="defineScope"></param>
-		/// <param name="includeSuffix"></param>
-		/// <returns></returns>
-		public static StringBuilder AppendMacroName(this StringBuilder builder, string fileId, int lineNumber, string macroSuffix, UhtDefineScope defineScope, bool includeSuffix)
-		{
-			builder.AppendMacroName(fileId, lineNumber, macroSuffix);
-			if (includeSuffix && defineScope != UhtDefineScope.None)
-			{
-				builder.Append(defineScope.GetScopeSuffix());
-			}
-			return builder;
-		}
 
 		/// <summary>
 		/// Append just the overall return type of the native callable verse function

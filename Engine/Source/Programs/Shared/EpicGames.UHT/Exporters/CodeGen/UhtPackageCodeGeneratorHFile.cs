@@ -50,7 +50,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (headerFile.HeaderFileType == UhtHeaderFileType.Classes)
 					{
-						builder.Append("#include \"").Append(TypeInfo.Headers[headerFile.HeaderFileTypeIndex].IncludePath).Append("\"\r\n");
+						builder.Append($"#include \"{TypeInfo.Headers[headerFile.HeaderFileTypeIndex].IncludePath}\"\r\n");
 					}
 				}
 
