@@ -53,6 +53,7 @@ namespace UE::Audio::Insights
 		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const double TimeMarker);
 
 		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
+		void CacheIsSoundShownInWorldFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 		void CachePinnedFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 		void ResetDataBuffersRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
@@ -78,6 +79,7 @@ namespace UE::Audio::Insights
 		TSet<uint32> SoundsStoppedBeforeStart;
 		TSet<uint64> PlottingSoundEntries;
 		TMap<uint64, FLinearColor> PlottingEntryColors;
+		TSet<uint64> SoundShownInWorldEntries;
 		TSet<uint64> PinnedSoundEntries;
 
 		double DashboardTimeoutTime = 3.0;

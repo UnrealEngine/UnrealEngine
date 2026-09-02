@@ -317,6 +317,7 @@ namespace UE::Audio::Insights
 		bool bHasSetInitExpansion = false;
 		bool bIsVisible = false;
 		bool bIsPlotActive = false;
+		bool bIsShownInWorld = false;
 		bool bForceKeepEntryAlive = false;
 
 		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataRange;

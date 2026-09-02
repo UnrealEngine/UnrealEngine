@@ -200,13 +200,16 @@ namespace UE::Audio::Insights
 		void HandleOnTimeControlMethodReset();
 
 		UE_API TSharedRef<SWidget> MakeShowPlotWidget();
+		UE_API TSharedRef<SWidget> MakeShowSoundInWorldWidget();
 
-		UE_API TSharedRef<SWidget> CreateShowPlotColumnButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget,
+		UE_API TSharedRef<SWidget> CreateToggleColumnButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget,
 			const TSharedRef<IDashboardDataTreeViewEntry>& InRowData,
 			const FName& InColumn,
-			TFunction<void(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*InEntries*/, const bool /*bActivatePlot*/)> ShowPlotToggleFunc,
-			TFunctionRef<bool(const IDashboardDataTreeViewEntry& /*InEntry*/)> IsPlotActiveFunc);
+			const TFunction<void(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*InEntries*/, const bool /*bInActivate*/)>& InToggleFunc,
+			const TFunction<bool(const IDashboardDataTreeViewEntry& /*InEntry*/)>& InIsActiveFunc,
+			const TFunction<bool(const IDashboardDataTreeViewEntry& /*InEntry*/)>& InIsEnabledFunc = nullptr);
 
+		// Plot related methods
 		UE_API void ToggleShowPlotEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bShowPlot, const bool bIgnoreCategories = false);
 		UE_API void SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
 		UE_API void SetShowPlot(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
@@ -226,6 +229,25 @@ namespace UE::Audio::Insights
 		void HandleClearAllPlotsRequest();
 		void HandleResetPlotByText();
 		void PublishActivePlots();
+
+		// Show in World related methods
+		UE_API void ToggleShowSoundInWorldEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bInShowSoundInWorld, const bool bInIgnoreCategories = false);
+		UE_API void SetShowSoundInWorldRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry, const bool bInShowSoundInWorld);
+		UE_API void SetShowSoundInWorld(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry, const bool bInShowSoundInWorld);
+		void CleanUpParentShowSoundInWorldStates(const TSet<uint32>& InActiveSoundsToggledOff);
+
+		void SetShowSoundInWorldVisibleRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry);
+		void SetShowSoundInWorldForWaveInstancesRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry, const TSet<uint32>& InWaveInstancePlayOrders);
+		void ShowSoundInWorldFilteredEntries();
+		void ClearShowSoundInWorldFlags();
+		void ResetShowSoundInWorld();
+
+		// Fulfil show in world requests issued by other views via FAudioInsightsShowSoundInWorldManager.
+		void HandleSetShowSoundInWorldEnabledRequest(const uint32 InWaveInstancePlayOrder, const bool bInEnabled);
+		void HandleSetFilteredShowSoundInWorldRequest(const TSet<uint32>& InWaveInstancePlayOrders);
+		void HandleClearAllShowSoundInWorldRequest();
+		void HandleResetShowSoundInWorldByText();
+		void PublishActiveShowSoundInWorld();
 
 		UE_API bool SelectedItemsIncludesAnAsset() const;
 		UE_API bool SelectionIncludesUnpinnedItem() const;
@@ -281,6 +303,9 @@ namespace UE::Audio::Insights
 		bool bIsMuteFilteredMode = false;
 		bool bIsSoloFilteredMode = false;
 		bool bIsPlotFilteredMode = false;
+		bool bIsShowSoundInWorldFilteredMode = false;
+
+		TMap<uint32, FLinearColor> ActiveSoundShownInWorldColors;
 
 		TSharedPtr<FVisibleColumnsSettingsMenu<FSoundDashboardVisibleColumns>> VisibleColumnsSettingsMenu;
 		TOptional<FSoundDashboardVisibleColumns> InitVisibleColumnSettings;

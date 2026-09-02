@@ -326,6 +326,7 @@ namespace UE::Audio::Insights
 		SoundsStoppedBeforeStart.Empty();
 		PlottingSoundEntries.Empty();
 		PlottingEntryColors.Empty();
+		SoundShownInWorldEntries.Empty();
 		PinnedSoundEntries.Empty();
 
 		return new FSoundTraceAnalyzer(AsShared(), InSession);
@@ -993,6 +994,7 @@ namespace UE::Audio::Insights
 			for (const auto& [EntryType, SoundDashboardEntry] : DeviceData)
 			{
 				CacheIsPlottingFlagRecursive(SoundDashboardEntry);
+				CacheIsSoundShownInWorldFlagRecursive(SoundDashboardEntry);
 				CachePinnedFlagRecursive(SoundDashboardEntry);
 			}
 		}
@@ -1242,6 +1244,7 @@ namespace UE::Audio::Insights
 			for (const auto& [EntryType, SoundDashboardEntry] : DeviceData)
 			{
 				CacheIsPlottingFlagRecursive(SoundDashboardEntry);
+				CacheIsSoundShownInWorldFlagRecursive(SoundDashboardEntry);
 				CachePinnedFlagRecursive(SoundDashboardEntry);
 			}
 		}
@@ -1528,6 +1531,33 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FSoundTraceProvider::CacheIsSoundShownInWorldFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		using namespace FSoundTraceProviderPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+		// Cache the bIsShownInWorld flag in case this sound returns in future
+		if (SoundEntry.bIsShownInWorld)
+		{
+			SoundShownInWorldEntries.FindOrAdd(SoundEntry.GetEntryID());
+		}
+		else if (SoundShownInWorldEntries.Contains(SoundEntry.GetEntryID()))
+		{
+			SoundShownInWorldEntries.Remove(SoundEntry.GetEntryID());
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : SoundEntry.Children)
+		{
+			CacheIsSoundShownInWorldFlagRecursive(Child);
+		}
+	}
+
 	void FSoundTraceProvider::CachePinnedFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
 	{
 		using namespace FSoundTraceProviderPrivate;
@@ -1586,14 +1616,25 @@ namespace UE::Audio::Insights
 	{
 		const uint64 EntryID = OutEntry.GetEntryID();
 
+		if (const FLinearColor* const CachedColor = PlottingEntryColors.Find(EntryID))
+		{
+			OutEntry.SetEntryColor(*CachedColor);
+		}
+		else
+		{
+			// Seed the entry color from the entry ID so it stays stable when scrubbing recreates the entry
+			OutEntry.SetEntryColor(FLinearColor::MakeRandomSeededColor(static_cast<int32>(GetTypeHash(EntryID))));
+		}
+
 		if (!OutEntry.bIsPlotActive)
 		{
 			OutEntry.bIsPlotActive = PlottingSoundEntries.Contains(EntryID);
 		}
 
-		if (const FLinearColor* const CachedColor = PlottingEntryColors.Find(EntryID))
+		if (!OutEntry.bIsShownInWorld)
 		{
-			OutEntry.SetEntryColor(*CachedColor);
+			// Consume the cached flag so later restores cannot undo the user toggling it back off; scrubbing re-caches it each time marker change
+			OutEntry.bIsShownInWorld = SoundShownInWorldEntries.Remove(EntryID) > 0;
 		}
 
 		if (OutEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::None && PinnedSoundEntries.Contains(EntryID))

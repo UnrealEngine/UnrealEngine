@@ -5,6 +5,7 @@
 #include "Algo/AnyOf.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsPlotManager.h"
+#include "AudioInsightsShowSoundInWorldManager.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsUtils.h"
 #include "Messages/SoundTraceMessages.h"
@@ -20,6 +21,8 @@
 #include "AudioDeviceManager.h"
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#else
+#include "IAudioInsightsTraceModule.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -83,6 +86,36 @@ namespace UE::Audio::Insights
 				}
 
 				CollectActivePlots(Entry->Children, OutActivePlotColors);
+			}
+		}
+
+		// Collect the WaveInstancePlayOrder -> entry color of every (non-category) entry currently shown in world,
+		// along with the ActiveSoundPlayOrder -> color pairs that drive the in-world visualization.
+		void CollectSoundsShownInWorld(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& Entries, TMap<uint32, FLinearColor>& OutSoundShownInWorldColors, TMap<uint32, FLinearColor>& OutActiveSoundShownInWorldColors)
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : Entries)
+			{
+				if (!Entry.IsValid())
+				{
+					continue;
+				}
+
+				const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+				if (!SoundEntry.bIsCategory && SoundEntry.bIsShownInWorld)
+				{
+					if (SoundEntry.WaveInstancePlayOrder != static_cast<uint32>(INDEX_NONE))
+					{
+						OutSoundShownInWorldColors.Emplace(SoundEntry.WaveInstancePlayOrder, SoundEntry.GetEntryColor());
+					}
+
+					if (SoundEntry.ActiveSoundPlayOrder != static_cast<uint32>(INDEX_NONE))
+					{
+						OutActiveSoundShownInWorldColors.Emplace(SoundEntry.ActiveSoundPlayOrder, SoundEntry.GetEntryColor());
+					}
+				}
+
+				CollectSoundsShownInWorld(Entry->Children, OutSoundShownInWorldColors, OutActiveSoundShownInWorldColors);
 			}
 		}
 
@@ -518,6 +551,78 @@ namespace UE::Audio::Insights
 		}
 #endif // WITH_EDITOR
 
+		void ShowSoundInWorld(const uint32 InActiveSoundPlayOrder, const FLinearColor& InColor)
+		{
+#if WITH_EDITOR
+#if ENABLE_AUDIO_DEBUG
+			if (FAudioDeviceManager* const AudioDeviceManager = FAudioDeviceManager::Get())
+			{
+				AudioDeviceManager->GetDebugger().AddSoundShownInWorld(InActiveSoundPlayOrder, InColor.ToFColor(true /*bSRGB*/));
+			}
+#endif // ENABLE_AUDIO_DEBUG
+#else
+			if (FAudioInsightsModule* const AudioInsightsModule = FAudioInsightsModule::GetModulePtr())
+			{
+				AudioInsightsModule->GetTraceModule().ExecuteConsoleCommand(FString::Printf(TEXT("au.Debug.ShowSoundInWorld %u 1 %s"), InActiveSoundPlayOrder, *InColor.ToFColor(true /*bSRGB*/).ToHex()));
+			}
+#endif // WITH_EDITOR
+		}
+
+		void HideSoundInWorld(const uint32 InActiveSoundPlayOrder)
+		{
+#if WITH_EDITOR
+#if ENABLE_AUDIO_DEBUG
+			if (FAudioDeviceManager* const AudioDeviceManager = FAudioDeviceManager::Get())
+			{
+				AudioDeviceManager->GetDebugger().RemoveSoundShownInWorld(InActiveSoundPlayOrder);
+			}
+#endif // ENABLE_AUDIO_DEBUG
+#else
+			if (FAudioInsightsModule* const AudioInsightsModule = FAudioInsightsModule::GetModulePtr())
+			{
+				AudioInsightsModule->GetTraceModule().ExecuteConsoleCommand(FString::Printf(TEXT("au.Debug.ShowSoundInWorld %u 0"), InActiveSoundPlayOrder));
+			}
+#endif // WITH_EDITOR
+		}
+
+		void ClearSoundsShownInWorld()
+		{
+#if WITH_EDITOR
+#if ENABLE_AUDIO_DEBUG
+			if (FAudioDeviceManager* const AudioDeviceManager = FAudioDeviceManager::Get())
+			{
+				AudioDeviceManager->GetDebugger().ClearSoundsShownInWorld();
+			}
+#endif // ENABLE_AUDIO_DEBUG
+#else
+			if (FAudioInsightsModule* const AudioInsightsModule = FAudioInsightsModule::GetModulePtr())
+			{
+				AudioInsightsModule->GetTraceModule().ExecuteConsoleCommand(TEXT("au.Debug.ShowSoundInWorld.Clear"));
+			}
+#endif // WITH_EDITOR
+		}
+
+		// Whether the entry's sound instance is still playing in the traced process. Stopped instances linger
+		// in the list while timing out (or indefinitely when pinned/plotted), matching the dimmed row color.
+		bool IsSoundInstanceAlive(const FSoundDashboardEntry& InSoundEntry)
+		{
+			return InSoundEntry.TimeoutTimestamp == INVALID_TIMEOUT && !InSoundEntry.bForceKeepEntryAlive;
+		}
+
+		// Whether the dashboard is processing live messages, as opposed to inspecting the paused cache
+		bool IsProcessingLiveMessages()
+		{
+			return FAudioInsightsModule::GetChecked().GetTimingViewExtender().GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
+		}
+
+#if !WITH_EDITOR
+		// Standalone only: show in world controls only apply while the traced game session is live
+		EVisibility GetLiveSessionOnlyVisibility()
+		{
+			return IAudioInsightsModule::IsLiveSession() ? EVisibility::Visible : EVisibility::Collapsed;
+		}
+#endif // !WITH_EDITOR
+
 		const FText FiltersName = LOCTEXT("SoundDashboard_Filter_CategoryText", "Filters");
 		const FText FiltersTooltip = LOCTEXT("CurveFiltersToolTip", "Filters what kind of sounds types can be displayed.");
 
@@ -539,6 +644,10 @@ namespace UE::Audio::Insights
 		const FName PlotColumnName = "Plot";
 		const FText PlotColumnDisplayName = LOCTEXT("SoundDashboard_PlotColumnDisplayName", "Plot");
 		const FText PlotColumnTooltip = LOCTEXT("SoundDashboard_PlotColumnTooltip", "Plot property values for a category/sound instance/aggregate data for a parent active sound instance.\nPlots will appear in the Plots tab in Audio Insights.");
+
+		const FName ShowSoundInWorldColumnName = "ShowInWorld";
+		const FText ShowSoundInWorldColumnDisplayName = LOCTEXT("SoundDashboard_ShowSoundInWorldColumnDisplayName", "Show in World");
+		const FText ShowSoundInWorldColumnTooltip = LOCTEXT("SoundDashboard_ShowSoundInWorldColumnTooltip", "Show a sound instance at its location in the world.\nThe sound's position, name and attenuation shapes are drawn in the game/PIE viewport.\nLive sessions only: unavailable while paused or when inspecting offline traces.");
 
 		const FName NameColumnName = "Name";
 		const FText NameColumnDisplayName = LOCTEXT("SoundDashboard_NameColumnDisplayName", "Name");
@@ -802,6 +911,12 @@ namespace UE::Audio::Insights
 		PlotManager.OnClearAllPlotsRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleClearAllPlotsRequest);
 		PlotManager.OnResetPlotByText.AddRaw(this, &FSoundDashboardViewFactory::HandleResetPlotByText);
 
+		FAudioInsightsShowSoundInWorldManager& ShowSoundInWorldManager = FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager();
+		ShowSoundInWorldManager.OnSetShowSoundInWorldEnabledRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleSetShowSoundInWorldEnabledRequest);
+		ShowSoundInWorldManager.OnSetFilteredShowSoundInWorldRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleSetFilteredShowSoundInWorldRequest);
+		ShowSoundInWorldManager.OnClearAllShowSoundInWorldRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleClearAllShowSoundInWorldRequest);
+		ShowSoundInWorldManager.OnResetShowSoundInWorldByText.AddRaw(this, &FSoundDashboardViewFactory::HandleResetShowSoundInWorldByText);
+
 #if WITH_EDITOR
 		FSoundDashboardSettings::OnReadSettings.AddRaw(this, &FSoundDashboardViewFactory::OnReadEditorSettings);
 		FSoundDashboardSettings::OnWriteSettings.AddRaw(this, &FSoundDashboardViewFactory::OnWriteEditorSettings);
@@ -824,6 +939,12 @@ namespace UE::Audio::Insights
 			PlotManager.OnSetFilteredPlotsRequested.RemoveAll(this);
 			PlotManager.OnClearAllPlotsRequested.RemoveAll(this);
 			PlotManager.OnResetPlotByText.RemoveAll(this);
+
+			FAudioInsightsShowSoundInWorldManager& ShowSoundInWorldManager = Module->GetShowSoundInWorldManager();
+			ShowSoundInWorldManager.OnSetShowSoundInWorldEnabledRequested.RemoveAll(this);
+			ShowSoundInWorldManager.OnSetFilteredShowSoundInWorldRequested.RemoveAll(this);
+			ShowSoundInWorldManager.OnClearAllShowSoundInWorldRequested.RemoveAll(this);
+			ShowSoundInWorldManager.OnResetShowSoundInWorldByText.RemoveAll(this);
 		}
 
 		FSoundDashboardCommands::Unregister();
@@ -1135,15 +1256,32 @@ namespace UE::Audio::Insights
 #endif // ENABLE_AUDIO_DEBUG
 #endif // WITH_EDITOR
 
+		if (bIsPlotFilteredMode || bIsShowSoundInWorldFilteredMode)
+		{
+			FilterText(); // Sets the entry visibility, required for use within PlotFilteredEntries and ShowSoundInWorldFilteredEntries
+		}
+
 		if (bIsPlotFilteredMode)
 		{
-			FilterText(); // Sets the entry visibility, required for use within PlotFilteredEntries
 			ResetPlots();
 
 			if (!NewText.IsEmpty())
 			{
 				PlotFilteredEntries();
 			}
+		}
+
+		if (bIsShowSoundInWorldFilteredMode)
+		{
+			ClearShowSoundInWorldFlags();
+
+			if (!NewText.IsEmpty())
+			{
+				ShowSoundInWorldFilteredEntries();
+			}
+
+			// Single publish so the traced process receives only the delta against the previous filter text
+			PublishActiveShowSoundInWorld();
 		}
 	}
 
@@ -1176,7 +1314,13 @@ namespace UE::Audio::Insights
 				[
 					MakeShowPlotWidget()
 				]
-				
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					MakeShowSoundInWorldWidget()
+				]
+
 				// Empty Spacing
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.0f)
@@ -1200,6 +1344,12 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					MakeShowPlotWidget()
+				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.AutoWidth()
+				[
+					MakeShowSoundInWorldWidget()
 				]
 				// Empty Spacing
 				+ SHorizontalBox::Slot()
@@ -1373,7 +1523,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 		if (InColumn == PlotColumnName)
 		{
-			return CreateShowPlotColumnButton(InRowWidget, InRowData, InColumn,
+			return CreateToggleColumnButton(InRowWidget, InRowData, InColumn,
 				[this](const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bActivatePlot)
 				{
 					ToggleShowPlotEntries(InEntries, bActivatePlot);
@@ -1381,6 +1531,37 @@ namespace UE::Audio::Insights
 				[](const IDashboardDataTreeViewEntry& InEntry)
 				{
 					return CastEntry(InEntry).bIsPlotActive;
+				});
+		}
+		else if (InColumn == ShowSoundInWorldColumnName)
+		{
+			return CreateToggleColumnButton(InRowWidget, InRowData, InColumn,
+				[this](const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bActivateShowSoundInWorld)
+				{
+					ToggleShowSoundInWorldEntries(InEntries, bActivateShowSoundInWorld);
+				},
+				[](const IDashboardDataTreeViewEntry& InEntry)
+				{
+					return CastEntry(InEntry).bIsShownInWorld;
+				},
+				[](const IDashboardDataTreeViewEntry& InEntry)
+				{
+#if !WITH_EDITOR
+					if (!IAudioInsightsModule::IsLiveSession())
+					{
+						return false;
+					}
+#endif // !WITH_EDITOR
+
+					if (!IsProcessingLiveMessages())
+					{
+						return false;
+					}
+
+					const FSoundDashboardEntry& SoundEntry = CastEntry(InEntry);
+
+					// Shown entries stay toggleable even after the instance stops (e.g. kept alive by pin/plot), so the flag can still be cleared
+					return SoundEntry.bIsCategory || SoundEntry.bIsShownInWorld || IsSoundInstanceAlive(SoundEntry);
 				});
 		}
 		else if (InColumn == NameColumnName)
@@ -1558,6 +1739,15 @@ namespace UE::Audio::Insights
 
 			PlotFilteredEntries();
 			ProcessPlotData();
+
+			// Only reconcile against live entries; scrubbed cache entries must not drive the in-world visualization
+			if (FSoundDashboardViewFactoryPrivate::IsProcessingLiveMessages())
+			{
+				ShowSoundInWorldFilteredEntries();
+
+				// Reconcile the visualization with the entries that are still alive (stopped sounds drop out of the tree)
+				PublishActiveShowSoundInWorld();
+			}
 		}
 	}
 
@@ -1813,6 +2003,18 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
+				ShowSoundInWorldColumnName,
+				{
+					.DisplayName	  = ShowSoundInWorldColumnDisplayName,
+					.IconName		  = "AudioInsights.Icon.ShowSoundInWorld",
+					.TooltipText	  = ShowSoundInWorldColumnTooltip,
+					.bShowDisplayName = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(ShowSoundInWorldColumnName),
+					.FixedWidth		  = 30.0f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Center
+				}
+			},
+			{
 				NameColumnName,
 				{
 					.DisplayName      = NameColumnDisplayName,
@@ -2025,6 +2227,15 @@ namespace UE::Audio::Insights
 					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
 					{
 						return "AudioInsights.Icon.SoundDashboard.Plots";
+					}
+				}
+			},
+			{
+				ShowSoundInWorldColumnName,
+				{
+					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
+					{
+						return "AudioInsights.Icon.ShowSoundInWorld";
 					}
 				}
 			},
@@ -2505,7 +2716,8 @@ namespace UE::Audio::Insights
 
 		return ColumnId != SoloColumnName
 			&& ColumnId != MuteColumnName
-			&& ColumnId != PlotColumnName;
+			&& ColumnId != PlotColumnName
+			&& ColumnId != ShowSoundInWorldColumnName;
 	}
 
 	bool FSoundDashboardViewFactory::ResetTreeData()
@@ -3389,10 +3601,8 @@ namespace UE::Audio::Insights
 			];
 	}
 
-	TSharedRef<SWidget> FSoundDashboardViewFactory::CreateShowPlotColumnButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, TFunction<void(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>&, const bool)> ShowPlotToggleFunc, TFunctionRef<bool(const IDashboardDataTreeViewEntry&)> IsPlotActiveFunc)
+	TSharedRef<SWidget> FSoundDashboardViewFactory::CreateToggleColumnButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, const TFunction<void(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>&, const bool)>& InToggleFunc, const TFunction<bool(const IDashboardDataTreeViewEntry&)>& InIsActiveFunc, const TFunction<bool(const IDashboardDataTreeViewEntry&)>& InIsEnabledFunc /*= nullptr*/)
 	{
-		using namespace FSoundDashboardViewFactoryPrivate;
-
 		return SNew(SHorizontalBox)
 			.Visibility_Lambda([this, InRowWidget, InRowData]()
 			{
@@ -3405,21 +3615,25 @@ namespace UE::Audio::Insights
 				SNew(SCheckBox)
 				.HAlign(EHorizontalAlignment::HAlign_Center)
 				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
-				.IsChecked(ECheckBoxState::Unchecked)
-				.IsChecked_Lambda([this, InRowData]()
+				.IsEnabled_Lambda([InRowData, InIsEnabledFunc]()
 				{
-					return CastEntry(*InRowData).bIsPlotActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					return !InIsEnabledFunc || InIsEnabledFunc(*InRowData);
 				})
-				.OnCheckStateChanged_Lambda([this, InRowData, ShowPlotToggleFunc](ECheckBoxState NewState)
+				.IsChecked(ECheckBoxState::Unchecked)
+				.IsChecked_Lambda([InRowData, InIsActiveFunc]()
 				{
-					ShowPlotToggleFunc({ InRowData }, NewState == ECheckBoxState::Checked);
+					return InIsActiveFunc(*InRowData) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this, InRowData, InToggleFunc](ECheckBoxState NewState)
+				{
+					InToggleFunc({ InRowData }, NewState == ECheckBoxState::Checked);
 				})
 				[
 					SNew(SImage)
-					.Image_Lambda([this, InRowData, InColumn, IsPlotActiveFunc]()
+					.Image_Lambda([this, InRowData, InColumn, InIsActiveFunc]()
 					{
 						const FColumnData& ColumnData = GetColumns()[InColumn];
-						const FName IconName = IsPlotActiveFunc(*InRowData) ? ColumnData.GetIconName(InRowData.Get()) : "AudioInsights.Icon.SoundDashboard.Transparent";
+						const FName IconName = InIsActiveFunc(*InRowData) ? ColumnData.GetIconName(InRowData.Get()) : "AudioInsights.Icon.SoundDashboard.Transparent";
 
 						return FSlateStyle::Get().GetBrush(IconName);
 					})
@@ -3609,6 +3823,423 @@ namespace UE::Audio::Insights
 					{
 						SetShowPlot(CategoryEntry, false);
 						SetShowPlot(ChildEntry, false);
+					}
+				}
+			}
+		}
+	}
+
+	void FSoundDashboardViewFactory::ShowSoundInWorldFilteredEntries()
+	{
+		if (!bIsShowSoundInWorldFilteredMode)
+		{
+			return;
+		}
+
+		const FText& FilterText = GetSearchFilterText();
+		if (FilterText.IsEmpty())
+		{
+			return; // Intentionally don't show everything in world when the filter is empty
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			SetShowSoundInWorldVisibleRecursive(Entry); // Show what is visible via filter
+		}
+	}
+
+	void FSoundDashboardViewFactory::ClearShowSoundInWorldFlags()
+	{
+		if (PinnedItemEntries.IsValid())
+		{
+			SetShowSoundInWorldRecursive(PinnedItemEntries->GetPinnedSectionEntry(), false);
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			SetShowSoundInWorldRecursive(Entry, false);
+		}
+	}
+
+	void FSoundDashboardViewFactory::ResetShowSoundInWorld()
+	{
+		ClearShowSoundInWorldFlags();
+		PublishActiveShowSoundInWorld();
+	}
+
+	void FSoundDashboardViewFactory::HandleSetShowSoundInWorldEnabledRequest(const uint32 InWaveInstancePlayOrder, const bool bInEnabled)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!IsProcessingLiveMessages())
+		{
+			return;
+		}
+
+		const TSharedPtr<IDashboardDataTreeViewEntry> Entry = FindEntryByWaveInstancePlayOrder(DataViewEntries, InWaveInstancePlayOrder);
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		ToggleShowSoundInWorldEntries({ Entry }, bInEnabled, true /*bInIgnoreCategories*/);
+	}
+
+	void FSoundDashboardViewFactory::HandleSetFilteredShowSoundInWorldRequest(const TSet<uint32>& InWaveInstancePlayOrders)
+	{
+		// Mirror "Show in World by Text": in a single pass, show exactly the requested wave instances and clear the rest.
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			SetShowSoundInWorldForWaveInstancesRecursive(Entry, InWaveInstancePlayOrders);
+		}
+
+		PublishActiveShowSoundInWorld();
+	}
+
+	void FSoundDashboardViewFactory::HandleClearAllShowSoundInWorldRequest()
+	{
+		ResetShowSoundInWorld();
+	}
+
+	void FSoundDashboardViewFactory::HandleResetShowSoundInWorldByText()
+	{
+		bIsShowSoundInWorldFilteredMode = false;
+	}
+
+	void FSoundDashboardViewFactory::PublishActiveShowSoundInWorld()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		TMap<uint32, FLinearColor> SoundShownInWorldColors;
+		TMap<uint32, FLinearColor> NewActiveSoundShownInWorldColors;
+		CollectSoundsShownInWorld(DataViewEntries, SoundShownInWorldColors, NewActiveSoundShownInWorldColors);
+
+		// Only the difference against the previously published state is sent to the traced process
+		if (NewActiveSoundShownInWorldColors.IsEmpty())
+		{
+			if (!ActiveSoundShownInWorldColors.IsEmpty())
+			{
+				ClearSoundsShownInWorld();
+			}
+		}
+		else
+		{
+			for (const auto& [ActiveSoundPlayOrder, ShownColor] : NewActiveSoundShownInWorldColors)
+			{
+				const FLinearColor* const PreviousColor = ActiveSoundShownInWorldColors.Find(ActiveSoundPlayOrder);
+				if (PreviousColor == nullptr || *PreviousColor != ShownColor)
+				{
+					ShowSoundInWorld(ActiveSoundPlayOrder, ShownColor);
+				}
+			}
+
+			for (const auto& [PreviousActiveSoundPlayOrder, PreviousShownColor] : ActiveSoundShownInWorldColors)
+			{
+				if (!NewActiveSoundShownInWorldColors.Contains(PreviousActiveSoundPlayOrder))
+				{
+					HideSoundInWorld(PreviousActiveSoundPlayOrder);
+				}
+			}
+		}
+
+		ActiveSoundShownInWorldColors = MoveTemp(NewActiveSoundShownInWorldColors);
+
+		// Keep other views in sync with the current show in world state.
+		FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager().SetActiveShowSoundInWorld(MoveTemp(SoundShownInWorldColors));
+	}
+
+	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowSoundInWorldWidget()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		return SNew(SHorizontalBox)
+			// Toggle Selected Show In World button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundDashboard_SelectedShowSoundInWorldToggleText", "Toggles whether the selected items are shown in the world.\nLive sessions only: unavailable while paused or when inspecting offline traces."))
+				.IsEnabled_Lambda([]() { return IsProcessingLiveMessages(); })
+#if !WITH_EDITOR
+				.Visibility_Lambda([]() { return GetLiveSessionOnlyVisibility(); })
+#endif // !WITH_EDITOR
+				.OnClicked_Lambda([this]()
+				{
+					if (FilteredEntriesListView.IsValid())
+					{
+						bool bToggleOn = false;
+						for (const TSharedPtr<IDashboardDataTreeViewEntry>& SelectedEntry : FilteredEntriesListView->GetSelectedItems())
+						{
+							if (!SelectedEntry.IsValid())
+							{
+								continue;
+							}
+
+							const FSoundDashboardEntry& SoundEntry = CastEntry(*SelectedEntry);
+
+							if (!SoundEntry.bIsShownInWorld)
+							{
+								bToggleOn = true;
+								break;
+							}
+						}
+
+						const bool bIgnoreCategories = SelectedItemsIncludesAnAsset();
+						ToggleShowSoundInWorldEntries(FilteredEntriesListView->GetSelectedItems(), bToggleOn, bIgnoreCategories);
+					}
+
+					return FReply::Handled();
+				})
+				[
+					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.ShowSoundInWorld", LOCTEXT("SoundDashboard_ShowSoundInWorldButtonText", "Show Selected in World"), "SmallButtonText")
+				]
+			]
+			// Show in World by Text button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundDashboard_ShowSoundInWorldByTextTooltipText", "Toggles showing entries matching the search text in the world.\nLive sessions only: unavailable while paused or when inspecting offline traces."))
+				.IsEnabled_Lambda([]() { return IsProcessingLiveMessages(); })
+#if !WITH_EDITOR
+				.Visibility_Lambda([]() { return GetLiveSessionOnlyVisibility(); })
+#endif // !WITH_EDITOR
+				.OnClicked_Lambda([this]()
+				{
+					const bool bPreviousIsShowSoundInWorldFilteredMode = bIsShowSoundInWorldFilteredMode;
+					FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager().ResetShowSoundInWorldByText();
+
+					bIsShowSoundInWorldFilteredMode = !bPreviousIsShowSoundInWorldFilteredMode;
+
+					ClearShowSoundInWorldFlags(); // Clear shown sounds when we change modes
+
+					if (bIsShowSoundInWorldFilteredMode)
+					{
+						ShowSoundInWorldFilteredEntries(); // Since we might be paused, also show filtered entries here
+					}
+
+					PublishActiveShowSoundInWorld();
+
+					return FReply::Handled();
+				})
+				[
+					FSlateStyle::Get().CreateToggleButtonContent("AudioInsights.Icon.ShowSoundInWorld",
+						"SmallButtonText",
+						[this]() { return bIsShowSoundInWorldFilteredMode ? FSlateColor(FColor::Green) : FSlateColor::UseForeground(); },
+						[]() { return LOCTEXT("SoundDashboard_ShowSoundInWorldByTextButtonText", "Show in World by Text"); })
+				]
+			]
+			// Clear All Shown In World button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundsDashboard_ClearShowSoundInWorldTooltipText", "Clears all sounds shown in the world.\nLive sessions only: unavailable while paused or when inspecting offline traces."))
+				.IsEnabled_Lambda([]() { return IsProcessingLiveMessages(); })
+#if !WITH_EDITOR
+				.Visibility_Lambda([]() { return GetLiveSessionOnlyVisibility(); })
+#endif // !WITH_EDITOR
+				.OnClicked_Lambda([this]()
+				{
+					// Reset the by-text mode on every dashboard driving the shared show in world state (including this one)
+					FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager().ResetShowSoundInWorldByText();
+					ResetShowSoundInWorld();
+
+					return FReply::Handled();
+				})
+				[
+					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearAllShowSoundInWorldButtonText", "Clear All Shown in World"), "SmallButtonText")
+				]
+			];
+	}
+
+	void FSoundDashboardViewFactory::ToggleShowSoundInWorldEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bInShowSoundInWorld, const bool bInIgnoreCategories /*= false*/)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		TSet<uint32> ActiveSoundsToggledOff;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : InEntries)
+		{
+			if (!Entry.IsValid())
+			{
+				continue;
+			}
+
+			FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+			if (SoundEntry.bIsCategory && bInIgnoreCategories)
+			{
+				continue;
+			}
+			else
+			{
+				SetShowSoundInWorldRecursive(Entry, bInShowSoundInWorld);
+
+				// Guard against the INDEX_NONE sentinel so unrelated entries without an active sound are not cleared below
+				if (!bInShowSoundInWorld && !SoundEntry.bIsCategory && SoundEntry.ActiveSoundPlayOrder != static_cast<uint32>(INDEX_NONE))
+				{
+					ActiveSoundsToggledOff.Add(SoundEntry.ActiveSoundPlayOrder);
+				}
+			}
+		}
+
+		// Clean up any parent shown in world states if a child has been disabled
+		if (!bInShowSoundInWorld && ActiveSoundsToggledOff.Num() > 0)
+		{
+			CleanUpParentShowSoundInWorldStates(ActiveSoundsToggledOff);
+		}
+
+		PublishActiveShowSoundInWorld();
+	}
+
+	void FSoundDashboardViewFactory::SetShowSoundInWorldRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry, const bool bInShowSoundInWorld)
+	{
+		if (!InEntry.IsValid())
+		{
+			return;
+		}
+
+		SetShowSoundInWorld(InEntry, bInShowSoundInWorld);
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : InEntry->Children)
+		{
+			SetShowSoundInWorldRecursive(ChildEntry, bInShowSoundInWorld);
+		}
+	}
+
+	void FSoundDashboardViewFactory::SetShowSoundInWorldVisibleRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!InEntry.IsValid())
+		{
+			return;
+		}
+
+		const FSoundDashboardEntry& SoundEntry = CastEntry(*InEntry);
+		SetShowSoundInWorld(InEntry, SoundEntry.bIsVisible);
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : InEntry->Children)
+		{
+			SetShowSoundInWorldVisibleRecursive(ChildEntry);
+		}
+	}
+
+	void FSoundDashboardViewFactory::SetShowSoundInWorldForWaveInstancesRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry, const TSet<uint32>& InWaveInstancePlayOrders)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!InEntry.IsValid())
+		{
+			return;
+		}
+
+		const FSoundDashboardEntry& SoundEntry = CastEntry(*InEntry);
+		SetShowSoundInWorld(InEntry, InWaveInstancePlayOrders.Contains(SoundEntry.WaveInstancePlayOrder));
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : InEntry->Children)
+		{
+			SetShowSoundInWorldForWaveInstancesRecursive(ChildEntry, InWaveInstancePlayOrders);
+		}
+	}
+
+	void FSoundDashboardViewFactory::SetShowSoundInWorld(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry, const bool bInShowSoundInWorld)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!InEntry.IsValid())
+		{
+			return;
+		}
+
+		FSoundDashboardEntry& SoundEntry = CastEntry(*InEntry);
+
+		// Special case: do not enable toggling show in world on the Pinned category header
+		if (SoundEntry.EntryType == ESoundDashboardEntryType::Pinned)
+		{
+			return;
+		}
+
+		// Stopped instances can never draw again, so only allow clearing their flag
+		if (bInShowSoundInWorld && !SoundEntry.bIsCategory && !IsSoundInstanceAlive(SoundEntry))
+		{
+			return;
+		}
+
+		SoundEntry.bIsShownInWorld = bInShowSoundInWorld;
+
+		// If this is a Pinned entry, make sure to replicate the value in the original copy
+		if (PinnedItemEntries.IsValid() && SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::PinnedCopy)
+		{
+			const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry = PinnedItemEntries->FindOriginalEntryInChildren(InEntry);
+			if (OriginalEntry.IsValid())
+			{
+				FSoundDashboardEntry& OriginalSoundEntry = CastEntry(*OriginalEntry);
+
+				OriginalSoundEntry.bIsShownInWorld = bInShowSoundInWorld;
+			}
+		}
+	}
+
+	void FSoundDashboardViewFactory::CleanUpParentShowSoundInWorldStates(const TSet<uint32>& InActiveSoundsToggledOff)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& CategoryEntry : FullTree)
+		{
+			if (!CategoryEntry.IsValid())
+			{
+				continue;
+			}
+
+			const FSoundDashboardEntry& CategorySoundEntry = CastEntry(*CategoryEntry);
+
+			if (CategorySoundEntry.EntryType == ESoundDashboardEntryType::Pinned)
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& PinnedCategoryEntry : CategoryEntry->Children)
+				{
+					if (!PinnedCategoryEntry.IsValid())
+					{
+						continue;
+					}
+
+					for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : PinnedCategoryEntry->Children)
+					{
+						if (!ChildEntry.IsValid())
+						{
+							continue;
+						}
+
+						const FSoundDashboardEntry& ActiveSoundEntry = CastEntry(*ChildEntry);
+						if (InActiveSoundsToggledOff.Contains(ActiveSoundEntry.ActiveSoundPlayOrder))
+						{
+							SetShowSoundInWorld(CategoryEntry, false);
+							SetShowSoundInWorld(PinnedCategoryEntry, false);
+							SetShowSoundInWorld(ChildEntry, false);
+						}
+					}
+				}
+			}
+			else
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : CategoryEntry->Children)
+				{
+					if (!ChildEntry.IsValid())
+					{
+						continue;
+					}
+
+					const FSoundDashboardEntry& ActiveSoundEntry = CastEntry(*ChildEntry);
+					if (InActiveSoundsToggledOff.Contains(ActiveSoundEntry.ActiveSoundPlayOrder))
+					{
+						SetShowSoundInWorld(CategoryEntry, false);
+						SetShowSoundInWorld(ChildEntry, false);
 					}
 				}
 			}

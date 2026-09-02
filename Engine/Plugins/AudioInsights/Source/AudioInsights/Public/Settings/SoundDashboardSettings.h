@@ -73,6 +73,9 @@ struct FSoundDashboardVisibleColumns : public FVisibleColumnsSettings
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
 	bool bPlot = true;
 
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (DisplayName = "Show in World"))
+	bool bShowInWorld = true;
+
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
 	bool bName = true;
 
