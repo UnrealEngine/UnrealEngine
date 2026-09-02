@@ -2227,12 +2227,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			bHasCustomDepthPrimitives = true;
 			CustomDepthStencilValues.Add(PrimitiveSceneInfo->Proxy->GetCustomDepthStencilValue());
 
-			if (PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+			if (ScenePrimitiveFlagsCompact[ScenePrimitiveId].bIsNaniteMesh)
 			{
-				check(PrimitiveSceneInfo->IsIndexValid());
 				NaniteCustomDepthInstances.AddPrim(
 					FPrimitiveInstanceRange {
-						PrimitiveSceneInfo->GetIndex(),
+						ScenePrimitiveId,
 						PrimitiveSceneInfo->GetInstanceSceneDataOffset(),
 						PrimitiveSceneInfo->GetNumInstanceSceneDataEntries()
 					}

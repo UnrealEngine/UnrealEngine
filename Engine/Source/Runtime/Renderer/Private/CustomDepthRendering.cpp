@@ -196,7 +196,7 @@ static FNaniteCustomDepthDrawList BuildNaniteCustomDepthDrawList(
 	{
 		for (const FPrimitiveInstanceRange& InstanceRange : View.NaniteCustomDepthInstances)
 		{
-			if (!VisibilityResults || VisibilityResults->ShouldRenderCustomDepthPrimitive(InstanceRange.PrimitiveIndex))
+			if (!VisibilityResults || VisibilityResults->ShouldRenderCustomDepthPrimitive(InstanceRange.ScenePrimitiveId))
 			{
 				const uint32 FirstOutputIndex = Output.Num();
 				Output.AddUninitialized(InstanceRange.NumInstances);

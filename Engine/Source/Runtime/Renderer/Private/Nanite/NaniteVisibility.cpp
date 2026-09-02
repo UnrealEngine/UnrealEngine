@@ -127,7 +127,7 @@ struct FNaniteVisibilityQuery
 	TArray<FConvexVolume, SceneRenderingAllocator> Views;
 	TArray<TAtomic<bool>, SceneRenderingAllocator> RasterBinVisibility;
 	TArray<TAtomic<bool>, SceneRenderingAllocator> ShadingBinVisibility;
-	TSet<uint32, DefaultKeyFuncs<uint32>, SceneRenderingSetAllocator> VisibleCustomDepthPrimitives;
+	FSceneRendererPrimitiveBitArray VisibleCustomDepthPrimitives;
 
 	FNaniteVisibilityResults Results;
 
@@ -320,7 +320,9 @@ static void PerformNaniteVisibility(const FNaniteVisibility::PrimitiveMapType& P
 		// NOTE: This makes the assumption that the visibility test doesn't occlusion cull
 		if (Nanite::GetSupportsCustomDepthRendering() && References.bWritesCustomDepthStencil && bPrimitiveVisible)
 		{
-			Query->VisibleCustomDepthPrimitives.Add(References.SceneInfo->GetIndex());
+			const FPersistentPrimitiveIndex ScenePrimitiveId = References.SceneInfo->GetPersistentIndex();
+			Query->VisibleCustomDepthPrimitives.PadToId(ScenePrimitiveId);
+			Query->VisibleCustomDepthPrimitives[ScenePrimitiveId] = true;
 		}
 	}
 }

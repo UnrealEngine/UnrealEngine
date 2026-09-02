@@ -1244,7 +1244,7 @@ struct FRayTracingCullingParameters
 
 struct FPrimitiveInstanceRange
 {
-	int32 PrimitiveIndex;
+	FPersistentPrimitiveIndex ScenePrimitiveId;
 	int32 InstanceSceneDataOffset;
 	int32 NumInstances;
 };

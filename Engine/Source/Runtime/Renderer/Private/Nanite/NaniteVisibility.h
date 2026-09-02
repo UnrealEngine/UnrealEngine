@@ -3,6 +3,8 @@
 #pragma once
 
 #include "NaniteShared.h"
+#include "PersistentPrimitiveIndex.h"
+#include "ScenePrivateBase.h"
 //#include "NaniteCullRaster.h"
 
 struct FNaniteVisibilityQuery;
@@ -45,14 +47,15 @@ public:
 		BinIndexTranslator = InTranslator;
 	}
 
-	FORCEINLINE bool ShouldRenderCustomDepthPrimitive(uint32 PrimitiveId) const
+	FORCEINLINE bool ShouldRenderCustomDepthPrimitive(FPersistentPrimitiveIndex ScenePrimitiveId) const
 	{
 		if (!bRasterTestValid && !bShadingTestValid)
 		{
 			// no valid test results, so we didn't visibility test any primitives
 			return true;
 		}
-		return VisibleCustomDepthPrimitives.Contains(PrimitiveId);
+		// The bit array is only padded up to the highest id written
+		return VisibleCustomDepthPrimitives.IsValidIndex(ScenePrimitiveId) && VisibleCustomDepthPrimitives[ScenePrimitiveId];
 	}
 
 	FORCEINLINE const TBitArray<>& GetRasterBinVisibility() const
@@ -68,7 +71,7 @@ public:
 private:
 	TBitArray<> RasterBinVisibility;
 	TBitArray<> ShadingBinVisibility;
-	TSet<uint32, DefaultKeyFuncs<uint32>, SceneRenderingSetAllocator> VisibleCustomDepthPrimitives;
+	FSceneRendererPrimitiveBitArray VisibleCustomDepthPrimitives;
 	FNaniteRasterBinIndexTranslator BinIndexTranslator;
 	uint32 TotalRasterBins		= 0;
 	uint32 TotalShadingBins		= 0;
