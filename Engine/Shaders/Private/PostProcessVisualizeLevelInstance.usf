@@ -108,6 +108,7 @@ void MinMax(inout int2 Var, int Value)
 
 void MainPS(
 	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	in FStereoPSInput StereoInput,
 	float4 SvPosition : SV_POSITION,
 	out float4 OutColor : SV_Target0)
 {
