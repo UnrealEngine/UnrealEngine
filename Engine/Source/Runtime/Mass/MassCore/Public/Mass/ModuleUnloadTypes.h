@@ -117,10 +117,10 @@ struct FModuleUnloadManifest
 	MASSCORE_API bool IsAffected(const UScriptStruct* Struct) const;
 
 	/**
-	 * Unions InOther into this manifest, for a participant parking across more than one broadcast.
+	 * Merges InOther into this manifest, for a participant parking across more than one broadcast.
 	 * bAffectedSetsComplete survives only if both events were complete; EventSerial becomes the newer of the two.
 	 */
-	MASSCORE_API void Union(const FModuleUnloadManifest& InOther);
+	MASSCORE_API void Merge(const FModuleUnloadManifest& InOther);
 };
 
 /**

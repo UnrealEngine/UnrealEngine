@@ -56,7 +56,7 @@ bool FModuleUnloadManifest::IsAffected(const UScriptStruct* Struct) const
 		|| UnloadedPackageNames.Contains(Struct->GetPackage()->GetFName()));
 }
 
-void FModuleUnloadManifest::Union(const FModuleUnloadManifest& InOther)
+void FModuleUnloadManifest::Merge(const FModuleUnloadManifest& InOther)
 {
 	UnloadedPackageNames.Append(InOther.UnloadedPackageNames);
 	DeadElementStructs.Append(InOther.DeadElementStructs);

@@ -6,6 +6,7 @@
 #include "Mass/ProcessingTypes.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/ArchetypeTypes.h"
+#include "Mass/ModuleUnloadTypes.h"
 #include "Misc/Fork.h"
 #include "ObserverManager.generated.h"
 
@@ -73,6 +74,9 @@ struct FMassObserverManager
 	UE_DEPRECATED_FORGAME(5.9, "FMassObserverManager's default constructor no longer binds to the default UMassEntitySubsystem's"
 		" entity manager and the resulting instance is non-functional. Construct with the owning FMassEntityManager instead.")
 	UE_API FMassObserverManager();
+
+	/** Belt-and-braces mirror of DeInitialize's ledger unregistration; unregistering a reset handle is a no-op. */
+	UE_API ~FMassObserverManager();
 
 	FMassEntityManager& GetEntityManager();
 
@@ -209,6 +213,17 @@ public:
 
 	UE_API void DebugGatherUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const;
 
+	int32 DebugGetNotificationsInFlightCount() const
+	{
+		return NotificationsInFlightCount;
+	}
+
+	/** Test entry to the deadline path's ApplyParkedUnloadSweep. */
+	void DebugApplyParkedUnloadSweep()
+	{
+		ApplyParkedUnloadSweep();
+	}
+
 	/**
 	 * @return true while at least one FObserverLock (or its FCreationContext wrapper) is alive, meaning observer
 	 *	notifications are being buffered and will only fire once the last lock holder goes out of scope.
@@ -236,7 +251,35 @@ protected:
 
 	UE_API void OnPostFork(EForkProcessRole);
 
-	UE_API void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
+	/**
+	 * The manifest participant's serve: runs the eager bit scrub, then applies the pipeline prune or parks it
+	 * while an observer lock or notification is in flight.
+	 */
+	UE_API UE::Mass::EModuleUnloadDisposition OnModuleUnloadManifest(const UE::Mass::FModuleUnloadManifest& Manifest);
+
+	/** The participant's parked-work deadline: applies the parked prune regardless of in-flight notifications. */
+	UE_API void OnModuleUnloadDeadline(UE::Mass::EModuleUnloadDeadline Reason);
+
+	/**
+	 * Prunes the observer pipelines of the manifest's dead types and observer classes and drops entries left
+	 * empty. Deferrable: ScrubUnloadedObservedState already cleared the bits readers key on, and
+	 * ResumeExecution re-intersects buffered replays.
+	 */
+	UE_API void SweepUnloadedObservers(const UE::Mass::FModuleUnloadManifest& Manifest);
+
+	/**
+	 * Clears the observed-type bits of the manifest's dead types so no later notification selects a dying
+	 * observed type. Must run while the dying types are still valid. Buffered notifications are left to
+	 * ResumeExecution's re-intersect. A dying observer class on a surviving type keeps its pipeline slot until
+	 * the parked prune applies.
+	 */
+	UE_API void ScrubUnloadedObservedState(const UE::Mass::FModuleUnloadManifest& Manifest);
+
+	/** Applies and clears the parked unload manifest, if any, and tells the ledger. */
+	UE_API void ApplyParkedUnloadSweep();
+
+	/** ApplyParkedUnloadSweep gated on the quiet point: both LocksCount and NotificationsInFlightCount zero, on the game thread. */
+	UE_API void TryApplyParkedUnloadSweep();
 
 	UE_API TSharedRef<FObserverLock> GetOrMakeObserverLock();
 	TSharedPtr<FObserverLock> GetObserverLock() const;
@@ -269,12 +312,38 @@ protected:
 	int32 LocksCount = 0;
 	TWeakPtr<FCreationContext> ActiveCreationContext;
 
+	/**
+	 * Depth of in-flight observer notifications, from the ObservedElements read through the HandleElementsImpl
+	 * walk, ResumeExecution's buffered replays included. The unload participant parks its pipeline prune while
+	 * non-zero. The deprecated static HandleElementsImpl and FDeprecationHelper paths do not increment it, so a
+	 * broadcast reached through them applies the sweep immediately. Game-thread-only.
+	 */
+	int32 NotificationsInFlightCount = 0;
+
+	/**
+	 * RAII depth guard for NotificationsInFlightCount: increments on construction, decrements and runs the
+	 * quiet-point apply on destruction. Construction ensures the game thread - the counter is unsynchronized.
+	 */
+	struct FNotificationScope
+	{
+		UE_NONCOPYABLE(FNotificationScope);
+		UE_API explicit FNotificationScope(FMassObserverManager& InOwner);
+		UE_API ~FNotificationScope();
+		FMassObserverManager& Owner;
+	};
+
 	FMassElementBitSet ObservedElements[static_cast<uint8>(EMassObservedOperation::MAX)];
 
 	UPROPERTY()
 	FMassObserversMap ElementObservers[static_cast<uint8>(EMassObservedOperation::MAX)];
 
-	FDelegateHandle ModulesUnloadedHandle;
+	UE::Mass::FModuleUnloadParticipantHandle UnloadParticipantHandle;
+
+	/**
+	 * The unload manifest(s) parked while a lock or notification was in flight, merged across events. Applied
+	 * at the next quiet point or at the ledger's parked-work deadline. Game-thread only.
+	 */
+	TUniquePtr<UE::Mass::FModuleUnloadManifest> ParkedUnloadManifest;
 
 	/**
 	 * The owning EntityManager. No need for it to be a UPROPERTY since by design we don't support creation of

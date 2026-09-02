@@ -2,6 +2,7 @@
 
 #include "Mass/ObserverManager.h"
 #include "Mass/EntityManager.h"
+#include "Mass/ModuleElementLedger.h"
 #include "Mass/Executor.h"
 #include "Mass/ProcessingTypes.h"
 #include "Mass/ObserverRegistry.h"
@@ -11,6 +12,7 @@
 #include "Mass/ObserverNotificationTypes.h"
 #include "Mass/ObserverProcessor.h"
 #include "MassProcessingThreadMark.h"
+#include "Misc/ScopeExit.h"
 #include "MassLogging.h"
 
 
@@ -228,7 +230,9 @@ void FMassObserverManager::DebugGatherUniqueProcessors(TArray<const UMassProcess
 void FMassObserverManager::Initialize()
 {
 	// instantiate initializers
-	const UMassObserverRegistry& Registry = UMassObserverRegistry::Get();
+	UMassObserverRegistry& Registry = UMassObserverRegistry::GetMutable();
+	// the registry has no re-run entry point of its own once its CDO exists, so its readers re-ensure for it
+	Registry.EnsureUnloadParticipant();
 
 	UObject* Owner = EntityManager.GetOwner();
 	check(Owner);
@@ -253,19 +257,39 @@ void FMassObserverManager::Initialize()
 	});
 #endif // WITH_MASSENTITY_DEBUG
 
-	if (!ModulesUnloadedHandle.IsValid())
+	if (UE::Mass::ModuleElementLedger::IsParticipantRegistrationCurrent(UnloadParticipantHandle) == false)
 	{
-		ModulesUnloadedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddRaw(this, &FMassObserverManager::OnModulePackagesUnloaded);
+		UnloadParticipantHandle = UE::Mass::ModuleElementLedger::RegisterManifestUnloadParticipant(
+			[this](const UE::Mass::FModuleUnloadContext&, const TSharedRef<const UE::Mass::FModuleUnloadManifest>& Manifest)
+			{
+				return OnModuleUnloadManifest(*Manifest);
+			}
+			, [this](const UE::Mass::EModuleUnloadDeadline Reason)
+			{
+				OnModuleUnloadDeadline(Reason);
+			}
+			, TEXT("MassObserverManager"));
 	}
+}
+
+FMassObserverManager::~FMassObserverManager()
+{
+	UE::Mass::ModuleElementLedger::UnregisterUnloadParticipant(UnloadParticipantHandle);
 }
 
 void FMassObserverManager::DeInitialize()
 {
-	if (ModulesUnloadedHandle.IsValid())
+	if (ParkedUnloadManifest)
 	{
-		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(ModulesUnloadedHandle);
-		ModulesUnloadedHandle.Reset();
+		// settled as applied before unregistering (the maps it would prune are emptied wholesale below); a
+		// re-initialized manager must not apply a manifest parked in its previous life
+		UE_LOGF(LogMass, Log, "FMassObserverManager::DeInitialize: settling a parked unload manifest"
+			" (event serial %llu, %d unloaded packages); the pipelines are being emptied wholesale."
+			, ParkedUnloadManifest->EventSerial, ParkedUnloadManifest->UnloadedPackageNames.Num());
+		ParkedUnloadManifest.Reset();
+		UE::Mass::ModuleElementLedger::NotifyParkedWorkApplied(UnloadParticipantHandle);
 	}
+	UE::Mass::ModuleElementLedger::UnregisterUnloadParticipant(UnloadParticipantHandle);
 
 	for (int32 OperationIndex = 0; OperationIndex < static_cast<int32>(EMassObservedOperation::MAX); ++OperationIndex)
 	{
@@ -347,6 +371,9 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_OnCompositionChanged);
+
+	// covers the ObservedElements read below through the HandleElementsImpl walk
+	const FNotificationScope NotificationScope(*this);
 
 	if (LocksCount > 0)
 	{
@@ -447,6 +474,8 @@ bool FMassObserverManager::OnCollectionsCreatedImpl(UE::Mass::FProcessingContext
 
 	check(LocksCount == 0);
 
+	const FNotificationScope NotificationScope(*this);
+
 	constexpr EMassObservedOperation Operation = EMassObservedOperation::CreateEntity;
 	constexpr int32 OperationIndex = static_cast<int32>(Operation);
 
@@ -501,10 +530,18 @@ void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& Proc
 
 	for (UE::Mass::ObserverManager::FObserverContextIterator ContextIterator(RuntimeObserverContext); ContextIterator; ++ContextIterator)
 	{
-		FMassRuntimePipeline& Pipeline = (*HandlersContainer).FindChecked(RuntimeObserverContext.GetCurrentType());
+		// Find, not FindChecked: the module-unload deadline can apply the parked sweep mid-walk (a garbage
+		// collection triggered from inside an observer - recorded misuse), removing entries this walk selected.
+		// A type not yet copied degrades to a skip; the in-flight batch's raw pointers are past saving once that
+		// collection runs (the deadline's ensure message).
+		FMassRuntimePipeline* Pipeline = (*HandlersContainer).Find(RuntimeObserverContext.GetCurrentType());
+		if (Pipeline == nullptr)
+		{
+			continue;
+		}
 
 		NewProcessors.Reset();
-		for (UMassProcessor* Proc : Pipeline.GetMutableProcessors())
+		for (UMassProcessor* Proc : Pipeline->GetMutableProcessors())
 		{
 			if (!SeenProcessors.Contains(Proc))
 			{
@@ -521,7 +558,9 @@ void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& Proc
 
 void FMassObserverManager::AddObserverInstance(TNotNull<const UScriptStruct*> ElementType, const EMassObservedOperationFlags OperationFlags, TNotNull<UMassProcessor*> ObserverProcessor)
 {
-	bool bInitializeCalled = false;
+	// CallInitialize marks IsInitialized() only in its non-CDO, non-abstract branch; the local latch keeps the
+	// attempt single for a rejected processor too
+	bool bInitializeAttempted = false;
 
 	for (uint8 OperationIndex = 0; OperationIndex < static_cast<uint8>(EMassObservedOperation::MAX); ++OperationIndex)
 	{
@@ -530,12 +569,17 @@ void FMassObserverManager::AddObserverInstance(TNotNull<const UScriptStruct*> El
 			ObservedElements[OperationIndex].Add(ElementType);
 
 			FMassRuntimePipeline& Pipeline = (*ElementObservers[OperationIndex]).FindOrAdd(ElementType);
-			if (Pipeline.AppendUniqueProcessor(*ObserverProcessor) && !bInitializeCalled)
+			if (Pipeline.AppendUniqueProcessor(*ObserverProcessor))
 			{
-				if (UObject* Owner = EntityManager.GetOwner())
+				// the same instance can arrive here once per observed type; only the first registration
+				// initializes - a repeat CallInitialize re-runs ConfigureQueries and fails on duplicated requirements
+				if (bInitializeAttempted == false && ObserverProcessor->IsInitialized() == false)
 				{
-					ObserverProcessor->CallInitialize(Owner, EntityManager.AsShared());
-					bInitializeCalled = true;
+					bInitializeAttempted = true;
+					if (UObject* Owner = EntityManager.GetOwner())
+					{
+						ObserverProcessor->CallInitialize(Owner, EntityManager.AsShared());
+					}
 				}
 
 				Pipeline.SortByExecutionPriority();
@@ -671,28 +715,164 @@ void FMassObserverManager::OnPostFork(EForkProcessRole)
 	}
 }
 
-void FMassObserverManager::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages)
+FMassObserverManager::FNotificationScope::FNotificationScope(FMassObserverManager& InOwner)
+	: Owner(InOwner)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FMassObserverManager::OnModulePackagesUnloaded);
+	ensureMsgf(IsInGameThread(), TEXT("Observer notifications are game-thread-only; this counter gates the unload participant's park decision."));
+	++Owner.NotificationsInFlightCount;
+}
 
-	const auto ProcessObserversMap = [&Packages](FMassObserversMap& ObserversMap)
+FMassObserverManager::FNotificationScope::~FNotificationScope()
+{
+	--Owner.NotificationsInFlightCount;
+	Owner.TryApplyParkedUnloadSweep();
+}
+
+UE::Mass::EModuleUnloadDisposition FMassObserverManager::OnModuleUnloadManifest(const UE::Mass::FModuleUnloadManifest& Manifest)
+{
+	// the eager half: with the observed-type bits cleared, no later notification can select a dying observed
+	// type, and a lock-held replay re-intersects its buffered snapshots against the same bits (ResumeExecution)
+	ScrubUnloadedObservedState(Manifest);
+
+	// both reads are unsynchronized, relying on sweeps being game-thread-only like the lock and notification
+	// transitions they observe; a running phase holds its own processor references and loses nothing
+	if (LocksCount == 0 && NotificationsInFlightCount == 0)
 	{
-		for (auto MapIt = (*ObserversMap).CreateIterator(); MapIt; ++MapIt)
+		// the callback contract allows re-serves, so this apply folds any parked manifest in
+		if (ParkedUnloadManifest)
 		{
-			TObjectPtr<const UScriptStruct> ObserverClass = MapIt->Key;
-			const UPackage* ObserverPackage = ObserverClass->GetPackage();
+			ParkedUnloadManifest->Merge(Manifest);
+			ApplyParkedUnloadSweep();
+		}
+		else
+		{
+			SweepUnloadedObservers(Manifest);
+		}
+		return UE::Mass::EModuleUnloadDisposition::Applied;
+	}
 
-			if (Packages.Contains(ObserverPackage))
+	// a second event can land before the first quiet point, so merge rather than replace
+	if (ParkedUnloadManifest)
+	{
+		ParkedUnloadManifest->Merge(Manifest);
+	}
+	else
+	{
+		ParkedUnloadManifest = MakeUnique<UE::Mass::FModuleUnloadManifest>(Manifest);
+	}
+	UE_LOGF(LogMass, Log, "FMassObserverManager: module unload arrived under an observer lock or"
+		" during an observer notification; the pipeline prune is parked for the next quiet point.");
+	return UE::Mass::EModuleUnloadDisposition::Parked;
+}
+
+void FMassObserverManager::OnModuleUnloadDeadline(const UE::Mass::EModuleUnloadDeadline)
+{
+	// The hard bound: the pipelines are UPROPERTY state, so a parked prune must not cross a garbage collection,
+	// and retirement forgets who parked. Applying under a still-held observer lock is safe - the buffered
+	// replay re-intersects against the live bits (ResumeExecution).
+	testableEnsureMsgf(NotificationsInFlightCount == 0
+		, "Module-unload deadline reached inside an observer notification; applying the parked observer sweep"
+		" regardless. The in-flight batch holds raw pointers to processors this prune unroots, and the garbage"
+		" collection behind this deadline can collect them mid-batch.");
+	ApplyParkedUnloadSweep();
+}
+
+void FMassObserverManager::ScrubUnloadedObservedState(const UE::Mass::FModuleUnloadManifest& Manifest)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMassObserverManager::ScrubUnloadedObservedState);
+
+	// Runs while the dying types are still valid, so live keys are matchable; a null key's bit is unclearable,
+	// and the walk's keyed Find skips what a stale snapshot exports.
+	// The clears are unsynchronized against the parallel tasks reading the bits mid-phase; the fence is
+	// game-thread exclusivity, and a module unload from inside phase execution is unsupported.
+	for (int32 OperationIndex = 0; OperationIndex < static_cast<int32>(EMassObservedOperation::MAX); ++OperationIndex)
+	{
+		for (auto MapIt = (*ElementObservers[OperationIndex]).CreateIterator(); MapIt; ++MapIt)
+		{
+			const UScriptStruct* ObservedType = MapIt->Key.Get();
+			if (ObservedType && Manifest.IsAffected(ObservedType))
 			{
-				UE_LOGF(LogMass, Verbose, "%s: removed observer %ls (%ls)", __FUNCTION__, *ObserverClass->GetName(), *ObserverPackage->GetName());
+				ObservedElements[OperationIndex].Remove(ObservedType);
+			}
+		}
+	}
+}
+
+void FMassObserverManager::TryApplyParkedUnloadSweep()
+{
+	// the counters are game-thread-only, so off-thread they read stale - the gate keeps the quiet-point test itself honest
+	if (IsInGameThread() && NotificationsInFlightCount == 0 && LocksCount == 0)
+	{
+		ApplyParkedUnloadSweep();
+	}
+}
+
+void FMassObserverManager::ApplyParkedUnloadSweep()
+{
+	if (!ParkedUnloadManifest)
+	{
+		return;
+	}
+	const TUniquePtr<UE::Mass::FModuleUnloadManifest> Manifest = MoveTemp(ParkedUnloadManifest);
+	SweepUnloadedObservers(*Manifest);
+	UE::Mass::ModuleElementLedger::NotifyParkedWorkApplied(UnloadParticipantHandle);
+}
+
+void FMassObserverManager::SweepUnloadedObservers(const UE::Mass::FModuleUnloadManifest& Manifest)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMassObserverManager::SweepUnloadedObservers);
+
+	// Entries are keyed by observed struct but hold processor instances; an entry dies with its observed
+	// struct's package, an individual observer with its class's package, and an entry emptied by the second is
+	// pruned too. The manifest's keys stay answerable after the objects die; the pre-GC deadline keeps the
+	// UPROPERTY pipelines from crossing a collection.
+	TArray<const UMassProcessor*, TInlineAllocator<8>> ProcessorsToRemove;
+	for (int32 OperationIndex = 0; OperationIndex < static_cast<int32>(EMassObservedOperation::MAX); ++OperationIndex)
+	{
+		for (auto MapIt = (*ElementObservers[OperationIndex]).CreateIterator(); MapIt; ++MapIt)
+		{
+			const UScriptStruct* ObservedType = MapIt->Key.Get();
+			// a null key is an observed struct already destroyed: unreachable by lookup, removable only here
+			const bool bDyingType = (ObservedType == nullptr) || Manifest.IsAffected(ObservedType);
+			bool bRemoveEntry = bDyingType;
+			if (bRemoveEntry)
+			{
+				UE_LOGF(LogMass, Verbose, "%s: removed observers of unloaded type %ls", __FUNCTION__
+					, ObservedType ? *ObservedType->GetName() : TEXT("null"));
+			}
+			else
+			{
+				FMassRuntimePipeline& Pipeline = MapIt->Value;
+				ProcessorsToRemove.Reset();
+				for (const UMassProcessor* Processor : Pipeline.GetProcessorsView())
+				{
+					if (Processor && Manifest.IsAffected(Processor->GetClass()))
+					{
+						UE_LOGF(LogMass, Verbose, "%s: removed observer %ls (%ls) for type %ls", __FUNCTION__
+							, *Processor->GetName(), *Processor->GetClass()->GetPackage()->GetName()
+							, *ObservedType->GetName());
+						ProcessorsToRemove.Add(Processor);
+					}
+				}
+				for (const UMassProcessor* Processor : ProcessorsToRemove)
+				{
+					Pipeline.RemoveProcessor(*Processor);
+				}
+				bRemoveEntry = Pipeline.IsEmpty();
+			}
+
+			if (bRemoveEntry)
+			{
+				// Only a surviving type whose pipeline emptied clears its bit here: the broadcast already cleared
+				// the dying types' bits, and FMassElementBitSet::Remove resolves through FindOrAddStructTypeIndex,
+				// which would re-register a dying type's index. A null key has no index to clear.
+				if (ObservedType && bDyingType == false)
+				{
+					ObservedElements[OperationIndex].Remove(ObservedType);
+				}
 				MapIt.RemoveCurrent();
 			}
 		}
-	};
-
-	for (int32 OperationIndex = 0; OperationIndex < static_cast<int32>(EMassObservedOperation::MAX); ++OperationIndex)
-	{
-		ProcessObserversMap(ElementObservers[OperationIndex]);
 	}
 }
 
@@ -712,6 +892,9 @@ void FMassObserverManager::ResumeExecution(FObserverLock& LockBeingReleased)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_ResumeExecution);
 
+		// creation replays re-enter the gated entry points themselves; this covers the direct HandleElementsImpl calls
+		const FNotificationScope NotificationScope(*this);
+
 		UE::Mass::FProcessingContext ProcessingContext(EntityManager);
 
 		FNotificationContext NotificationContext{*this, ProcessingContext};
@@ -726,10 +909,19 @@ void FMassObserverManager::ResumeExecution(FObserverLock& LockBeingReleased)
 			}
 			else
 			{
+				// Re-intersect the stored snapshot against the live bits: a broadcast under this lock cleared
+				// the dying types' bits, and the deadline apply can prune a surviving type's emptied entry with
+				// its bit. HandleElementsImpl requires a non-empty type set; creation replays recompute theirs.
+				const FMassElementBitSet LiveOverlap = ObservedElements[static_cast<uint8>(Op.Type)].GetOverlap(Op.CompositionChange);
+				if (LiveOverlap.IsEmpty())
+				{
+					continue;
+				}
+				ObservedTypesOverlap.Reset();
+				LiveOverlap.ExportTypes(ObservedTypesOverlap);
+
 				if (const UE::Mass::FEntityCollection* Entities = Op.AffectedEntities.TryGet<UE::Mass::FEntityCollection>())
 				{
-					ObservedTypesOverlap.Reset();
-					Op.CompositionChange.ExportTypes(ObservedTypesOverlap);
 					FMassObserverManager::HandleElementsImpl(NotificationContext.ProcessingContext
 						, Entities->GetUpToDatePerArchetypeCollections(NotificationContext.ObserverManager.EntityManager)
 						, {Op.Type, ObservedTypesOverlap}
@@ -738,9 +930,6 @@ void FMassObserverManager::ResumeExecution(FObserverLock& LockBeingReleased)
 				else
 				{
 					const FMassEntityHandle EntityHandle = Op.AffectedEntities.Get<FMassEntityHandle>();
-					ObservedTypesOverlap.Reset();
-					Op.CompositionChange.ExportTypes(ObservedTypesOverlap);
-
 					FMassArchetypeHandle ArchetypeHandle = NotificationContext.ObserverManager.GetEntityManager().GetArchetypeForEntity(EntityHandle);
 					FMassArchetypeEntityCollection AsEntityCollection(MoveTemp(ArchetypeHandle), EntityHandle);
 
@@ -755,6 +944,10 @@ void FMassObserverManager::ResumeExecution(FObserverLock& LockBeingReleased)
 		++DebugNonTrivialResumeExecutionCount;
 #endif // WITH_MASSENTITY_DEBUG
 	}
+
+	// a lock released with nothing buffered skips the replay block and its scope-exit apply; this is that
+	// release's quiet point
+	TryApplyParkedUnloadSweep();
 }
 
 void FMassObserverManager::ReleaseCreationHandle(FCreationNotificationHandle InCreationNotificationHandle)

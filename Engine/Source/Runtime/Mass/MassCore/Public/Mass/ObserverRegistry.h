@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Mass/ArchetypeTypes.h"
+#include "Mass/ModuleUnloadTypes.h"
 #include "Mass/Processor.h"
 #include "UObject/ObjectKey.h"
 #include "ObserverRegistry.generated.h"
@@ -76,10 +77,18 @@ public:
 
 	using FObserverClassesMap = TMap<TObjectKey<const UScriptStruct>, TArray<FSoftClassPath>>;
 protected:
+	UE_API virtual void BeginDestroy() override;
 
-	void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
+	/**
+	 * Registers this registry as a manifest unload participant unless UnloadParticipantHandle is already current.
+	 * A ledger retirement wipes every registration while this CDO persists, so every entry point that mutates or
+	 * reads ElementObserverMaps re-ensures the registration through this call.
+	 */
+	UE_API void EnsureUnloadParticipant();
 
-	FDelegateHandle ModulesUnloadedHandle;
+	void OnModulePackagesUnloaded(const UE::Mass::FModuleUnloadContext& Context);
+
+	UE::Mass::FModuleUnloadParticipantHandle UnloadParticipantHandle;
 
 	friend FMassObserverManager;
 	FObserverClassesMap ElementObserverMaps[static_cast<uint8>(EMassObservedOperation::MAX)];
