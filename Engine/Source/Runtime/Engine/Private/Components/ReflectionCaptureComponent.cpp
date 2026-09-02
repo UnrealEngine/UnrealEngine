@@ -1142,7 +1142,7 @@ float UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius() const
 }
 
 FReflectionCaptureProxy::FReflectionCaptureProxy(UReflectionCaptureComponent* InComponent)
-	: FReflectionCaptureProxyBase(EReflectionCaptureFillMode::BakedUpload)
+	: FReflectionCaptureProxyBase(EReflectionCaptureProxyType::Baked)
 	, ComponentGT(InComponent)
 {
 	PackedIndex = INDEX_NONE;

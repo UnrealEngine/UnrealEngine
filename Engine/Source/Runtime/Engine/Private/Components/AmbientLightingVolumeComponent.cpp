@@ -27,10 +27,10 @@ static void MarkAllAmbientLightingVolumeComponentsDirty()
 	}
 }
 
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeAllowSceneCapture(
-	TEXT("r.AmbientLightingVolume.AllowSceneCapture"),
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeAllowRuntimeCapture(
+	TEXT("r.AmbientLightingVolume.AllowRuntimeCapture"),
 	1,
-	TEXT("Controls whether ALV scene captures are rendered in the scene. When zero, all ALV scene captures will be automatically disabled."),
+	TEXT("Controls whether runtime reflection captures are rendered in the scene. When zero, all runtime reflection captures will be automatically disabled."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*Variable*/)
 	{
 			MarkAllAmbientLightingVolumeComponentsDirty();
@@ -53,7 +53,8 @@ static void RefreshAllAmbientLightingVolumeCaptures()
 	{
 		UAmbientLightingVolumeComponent* Component = *It;
 
-		if (Component->CaptureSource == EAmbientLightingVolumeCaptureSource::RuntimeCapture && !Component->HasAnyFlags(RF_ClassDefaultObject))
+		// Skipping tint-only volumes keeps RefreshCapture from warning about a refresh it has nothing to service.
+		if (Component->bUseRuntimeReflectionCapture && !Component->HasAnyFlags(RF_ClassDefaultObject))
 		{
 			Component->RefreshCapture();
 		}
@@ -95,22 +96,10 @@ void UAmbientLightingVolumeComponent::CreateRenderState_Concurrent(FRegisterComp
 	if (GetVisibleFlag() && !bHidden 
 		&& ShouldComponentAddToScene() && ShouldRender() 
 		&& IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)) 
-		&& (bUseSkyLightingTint || CaptureSource != EAmbientLightingVolumeCaptureSource::None))
+		&& (bUseSkyLightingTint || bUseRuntimeReflectionCapture))
 	{
 		SceneProxy = CreateSceneProxy();
 		GetWorld()->Scene->AddAmbientLightingVolume(SceneProxy);
-	}
-}
-
-void UAmbientLightingVolumeComponent::PostLoad()
-{
-	Super::PostLoad();
-
-	// bUseRuntimeReflectionCapture was replaced by the CaptureSource enum
-	if (bUseRuntimeReflectionCapture_DEPRECATED)
-	{
-		bUseRuntimeReflectionCapture_DEPRECATED = false;
-		CaptureSource = EAmbientLightingVolumeCaptureSource::RuntimeCapture;
 	}
 }
 
@@ -162,7 +151,7 @@ void UAmbientLightingVolumeComponent::SendRenderDataCommand()
 void UAmbientLightingVolumeComponent::ApplySkyLightingTintEnabledChange()
 {
 	const bool bHasProxy = (SceneProxy != nullptr);
-	const bool bNeedsProxy = bUseSkyLightingTint || CaptureSource != EAmbientLightingVolumeCaptureSource::None;
+	const bool bNeedsProxy = bUseSkyLightingTint || bUseRuntimeReflectionCapture;
 	if (bHasProxy != bNeedsProxy)
 	{
 		MarkRenderStateDirty();
@@ -260,15 +249,9 @@ void UAmbientLightingVolumeComponent::SetBlendMode(UAmbientLightingVolumeCompone
 
 void UAmbientLightingVolumeComponent::RefreshCapture(bool bFastRender, bool bSmoothBlend)
 {
-	if (CaptureSource == EAmbientLightingVolumeCaptureSource::None)
+	if (!bUseRuntimeReflectionCapture)
 	{
-		UE_LOGF(LogAmbientLightingVolume, Warning, "RefreshCapture called on '%ls' which does not have a scene capture (CaptureSource=None). Refresh is a no-op.", *GetPathName());
-		return;
-	}
-
-	if (CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap)
-	{
-		UE_LOGF(LogAmbientLightingVolume, Warning, "RefreshCapture called on '%ls' which uses a specified cubemap. Its content is fixed, so refresh is a no-op.", *GetPathName());
+		UE_LOGF(LogAmbientLightingVolume, Warning, "RefreshCapture called on '%ls' which does not have runtime reflection capture enabled (bUseRuntimeReflectionCapture=false). Refresh is a no-op.", *GetPathName());
 		return;
 	}
 
@@ -381,7 +364,7 @@ void UAmbientLightingVolumeComponent::PostEditChangeProperty(FPropertyChangedEve
 
 void UAmbientLightingVolumeComponent::RequestEditorRecapture()
 {
-	if (CaptureSource != EAmbientLightingVolumeCaptureSource::RuntimeCapture)
+	if (!bUseRuntimeReflectionCapture)
 	{
 		return;
 	}

@@ -23,21 +23,6 @@ enum class UAmbientLightingVolumeComponentBlendMode : uint8
 	AlphaBlend = 1,
 };
 
-/** Where, if anywhere, an ambient lighting volume's scene capture gets its cubemap content from. */
-UENUM()
-enum class EAmbientLightingVolumeCaptureSource : uint8
-{
-	/** No scene capture. The volume may still contribute sky lighting tint. */
-	None,
-	/**
-	 * Render the scene into this volume's cubemap at runtime, timesliced across frames.
-	 * Use r.ReflectionCapture.Runtime.Mode to determine if captures should update continuously in real-time, or be manually updated via RefreshCapture().
-	 */
-	RuntimeCapture,
-	/** Fill this volume's cubemap from a cubemap asset in project content. Not subject to capture budgeting. */
-	SpecifiedCubemap,
-};
-
 UCLASS(ClassGroup = Rendering, collapsecategories, hidecategories = (Object, Mobility, Activation, "Components|Activation"), editinlinenew, meta = (BlueprintSpawnableComponent, DevelopmentStatus = "Experimental"), MinimalAPI)
 class UAmbientLightingVolumeComponent : public USceneComponent
 {
@@ -49,7 +34,7 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rendering")
 	UAmbientLightingVolumeComponentShape VolumeShape = UAmbientLightingVolumeComponentShape::Box;
 
-	/** The distance over which the volume's influence transitions from full to zero. Does not apply to spherical scene captures. */
+	/** The distance over which the volume's influence transitions from full to zero. Does not apply to spherical runtime reflection captures. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering", meta = (UIMin = 0.1, UIMax = 1000, ClampMin = 0.1, SliderExponent = 2.0))
 	float SoftTransitionDistance = 50.0f;
 
@@ -62,11 +47,11 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UAmbientLightingVolumeComponentBlendMode BlendMode = UAmbientLightingVolumeComponentBlendMode::Multiply;
 
 	/** Tint applied to the diffuse sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. Tinting is disabled when DiffuseFromCapture=true. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Diffuse Tint", ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Diffuse Tint", EditConditionHides, ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
 	FLinearColor Tint = FLinearColor::Gray;
 
 	/** Only applied when Lumen is disabled. Tint applied to the specular sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. Tinting is disabled when DiffuseFromCapture=true. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Specular Tint", ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Specular Tint", EditConditionHides, ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
 	FLinearColor SpecularTint = FLinearColor::White;
 
 	/**
@@ -74,55 +59,43 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	 * When the number of volumes exceeds r.AmbientLightingVolume.TileMaxInstanceCount, volumes will be prioritized first by volume sort priority, then by distance.
 	 * A higher value will have the volume composed above lower priority values.  The range is [-127, 127].
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
 	int32 VolumeSortPriority = 0;
 
-	/** Where this volume's scene capture gets its content from, or None for no scene capture. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture")
-	EAmbientLightingVolumeCaptureSource CaptureSource = EAmbientLightingVolumeCaptureSource::None;
+	/** Whether to create a runtime reflection capture corresponding to this volume. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Runtime Reflection Capture")
+	bool bUseRuntimeReflectionCapture = false;
 
-	/** Cubemap to use for the scene capture if CaptureSource is set to SpecifiedCubemap. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap", EditConditionHides))
-	TObjectPtr<class UTextureCube> Cubemap;
-
-	/** Angle to rotate the source cubemap about the vertical axis when CaptureSource is set to SpecifiedCubemap. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap", EditConditionHides, UIMin = "0", UIMax = "360"))
-	float SourceCubemapAngle = 0.0f;
-
-	/** Post process material applied to runtime scene captures. Must use Blendable Location "Scene Color Before Bloom". */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::RuntimeCapture", EditConditionHides))
+	/** Post process material applied to runtime reflection captures.  Must use Blendable Location "Scene Color Before Bloom". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))
 	TObjectPtr<class UMaterialInterface> PostProcessMaterial;
 
 	/** If > 0, sets a maximum render distance override.  Can be used to cull distant objects if in an enclosed area like a hallway or room. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::RuntimeCapture", EditConditionHides, UIMin="0", UIMax="100000"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides, UIMin="0", UIMax="100000"))
 	float MaxViewDistance = 0.0f;
 
 	/**
-	 * When true, the runtime capture renders with a finite far clipping plane. Requires MaxViewDistance > 0 to take effect.  Useful to
+	 * When true, the runtime capture renders with a finite far clipping plane.  Requires MaxViewDistance > 0 to take effect.  Useful to
 	 * exclude distant geometry such as translucent Sky from the captured cubemap, to prevent it from overwriting sky cubemap pixels.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::RuntimeCapture", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))
 	bool bFiniteFarPlane = false;
 
-	/** Skylight scale factor applied to runtime scene capture. Represents amount of sky light to leak where the sky isn't otherwise visible (so pitch black areas have some light). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::RuntimeCapture", EditConditionHides, ClampMin = 0.0))
+	/** Skylight scale factor applied to runtime reflection capture.  Represents amount of sky light to leak where the sky isn't otherwise visible (so pitch black areas have some light). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides, ClampMin = 0.0))
 	FLinearColor RuntimeSkylightScale = FLinearColor(0.1f, 0.1f, 0.1f);
 
-	/** A brightness control to scale the capture's intensity. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource != EAmbientLightingVolumeCaptureSource::None", UIMin = ".5", UIMax = "4"))
+	/** A brightness control to scale the captured scene's reflection intensity. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides, UIMin = ".5", UIMax = "4"))
 	float Brightness = 1.0f;
 
-	/** Whether or not the scene capture should also calculate and apply diffuse irradiance on mobile platforms. When false, captures will only contribute specular. Requires r.Mobile.DiffuseFromCapture=1. Overrides skylight tint when active. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource != EAmbientLightingVolumeCaptureSource::None"))
+	/** Whether or not the runtime capture should also capture and apply diffuse irradiance on mobile platforms. Requires r.Mobile.DiffuseFromCapture=1. Overrides skylight tint when active. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))
 	bool bMobileDiffuseFromCapture = true;
 
 	/** World space offset to apply before capturing. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene Capture", AdvancedDisplay, meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::RuntimeCapture", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", AdvancedDisplay, meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))
 	FVector CaptureOffset = FVector::ZeroVector;
-
-	/** Replaced by CaptureSource. True maps to RuntimeCapture, false to None; converted in PostLoad. */
-	UPROPERTY()
-	bool bUseRuntimeReflectionCapture_DEPRECATED = false;
 
 
 	/**
@@ -152,7 +125,7 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 
 	/**
 	 * Sets the distance over which the volume's influence transitions from full to zero. Clamped to a minimum of 0.1.
-	 * Does not apply to spherical scene captures.
+	 * Does not apply to spherical runtime reflection captures.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetSoftTransitionDistance(float NewValue);
@@ -170,18 +143,17 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	ENGINE_API void SetBlendMode(UAmbientLightingVolumeComponentBlendMode NewValue);
 
 	/**
-	 * Request this runtime capture to refresh on the next available frame. If bFastRender is true, the capture renders all
-	 * 6 faces in a single frame rather than timeslicing across frames. If bSmoothBlend is true and a blend slot is available
+	 * Request this runtime capture to refresh on the next available frame.  If bFastRender is true, the capture renders all
+	 * 6 faces in a single frame rather than timeslicing across frames.  If bSmoothBlend is true and a blend slot is available
 	 * (see r.ReflectionCapture.Runtime.SmoothBlendSlots), the capture will cross-fade from its old content to the newly
 	 * rendered content over r.ReflectionCapture.Runtime.SmoothBlendTime seconds; if no slot is free the refresh pops.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Scene Capture", meta = (AdvancedDisplay = "bFastRender,bSmoothBlend"))
+	UFUNCTION(BlueprintCallable, Category = "Runtime Reflection Capture", meta = (AdvancedDisplay = "bFastRender,bSmoothBlend"))
 	ENGINE_API void RefreshCapture(bool bFastRender = false, bool bSmoothBlend = false);
 
 public:
 
 	//~ Begin UObject Interface
-	virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
@@ -203,13 +175,13 @@ protected:
 private:
 	/**
 	 * Pushes changed component transform to an existing scene proxy instead of recreating the render state, which would cost a
-	 * full scene recapture.
+	 * full reflection recapture.
 	 */
 	void SendRenderTransformCommand();
 
 	/**
 	 * Pushes changed component parameters to the existing scene proxy instead of recreating the render state, which would cost a
-	 * full scene recapture.
+	 * full reflection recapture.
 	 */
 	void SendRenderDataCommand();
 
@@ -221,14 +193,14 @@ private:
 
 #if WITH_EDITOR
 	/**
-	 * Requests a re-render of this volume's runtime scene capture after an edit, so its content tracks the volume's
-	 * parameters and transform. Editor (non-game) worlds only. In PIE and in game, refreshes are driven explicitly by
+	 * Requests a re-render of this volume's runtime reflection capture after an edit, so its content tracks the volume's
+	 * parameters and transform. Editor (non-game) worlds only -- in PIE and in game, refreshes are driven explicitly by
 	 * RefreshCapture().
 	 */
 	void RequestEditorRecapture();
 #endif // WITH_EDITOR
 
-	/** Last frame this runtime scene capture was rendered. */
+	/** Last frame this runtime reflection capture was rendered. */
 	uint32 RuntimeLastRenderedFrame = 0;
 
 	/**

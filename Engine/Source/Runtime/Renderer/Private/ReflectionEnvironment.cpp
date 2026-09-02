@@ -595,7 +595,6 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 	AllocatedAmbientLightingVolumesGameThread.Empty();
 	AllocatedReflectionCapturesGameThread.Empty();
 	RuntimeCaptureBudgetCandidates.Empty();
-	PendingCubemapFills.Empty();
 	MaxAllocatedReflectionCubemapsGameThread = 0;
 	ReflectionCaptureSizeGameThread = 0;
 	DesiredReflectionCaptureSizeGameThread = 0;
@@ -610,10 +609,10 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 			ReflectionCaptureUniformBuffer.SafeRelease();
 			MobileReflectionCaptureUniformBuffer.SafeRelease();
 
-			// Surviving component-owned ALV proxies must not keep stale indices into the emptied arrays.
+			// Surviving component-owned runtime proxies must not keep stale indices into the emptied arrays.
 			for (FReflectionCaptureProxyBase* Proxy : RegisteredReflectionCaptures)
 			{
-				if (Proxy && Proxy->IsAmbientLightingVolume())
+				if (Proxy && Proxy->IsRuntimeCapture())
 				{
 					Proxy->PackedIndex = INDEX_NONE;
 					Proxy->SortedCaptureIndex = INDEX_NONE;
@@ -636,7 +635,7 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 
 FCaptureComponentSceneState* FReflectionEnvironmentSceneData::FindShadingState(const FReflectionCaptureProxyBase* Proxy)
 {
-	if (Proxy->IsAmbientLightingVolume())
+	if (Proxy->IsRuntimeCapture())
 	{
 		return AllocatedAmbientLightingVolumeState.Find(static_cast<const FAmbientLightingVolumeSceneProxy*>(Proxy)->ComponentGT);
 	}

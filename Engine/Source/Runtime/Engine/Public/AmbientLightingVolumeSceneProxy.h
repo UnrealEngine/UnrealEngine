@@ -7,7 +7,6 @@
 #include "SceneProxies/ReflectionCaptureProxy.h"
 
 class UAmbientLightingVolumeComponent;
-class UTextureCube;
 enum class UAmbientLightingVolumeComponentShape : uint8;
 enum class UAmbientLightingVolumeComponentBlendMode : uint8;
 
@@ -25,9 +24,8 @@ enum class EAmbientLightingVolumeBlendMode : uint8
 
 /**
  * The subset of component state the render thread mirrors and that a live proxy can absorb without being rebuilt.
- * Deliberately excludes anything a live proxy cannot absorb (bCaptureEnabled, Brightness, CaptureOffset, Guid,
- * SourceCubemap, SourceCubemapRotation) and anything the render thread owns (PackedIndex, SortedCaptureIndex,
- * the mobile uniform buffer).
+ * Deliberately excludes anything a live proxy cannot absorb (bRuntimeCaptureEnabled, Brightness, CaptureOffset, Guid)
+ * and anything the render thread owns (PackedIndex, SortedCaptureIndex, the mobile uniform buffer).
  */
 struct FAmbientLightingVolumeRenderData
 {
@@ -94,10 +92,6 @@ public:
 	/** Which of this volume's features are active. A single proxy may service tint, runtime capture, or both. */
 	bool bTintEnabled;
 	uint8 BlendMode;
-	bool bSceneCaptureEnabled;
-	bool bSceneCaptureContributesDiffuse;
-
-	/** Source asset for a RuntimeCubemapCopy fill, null for any other fill mode or when none is assigned. */
-	UTextureCube* SourceCubemap;
-	float SourceCubemapRotation;
+	bool bRuntimeCaptureEnabled;
+	bool bRuntimeCaptureContributesDiffuse;
 };

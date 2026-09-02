@@ -1745,7 +1745,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		Transform.SetScale3D(FVector::OneVector);
 	}
 
-	bool bIsAmbientLightingVolumeRuntimeCapture = CaptureComponent->AmbientLightingVolumeComponent != nullptr;
+	bool bIsRuntimeReflectionCapture = CaptureComponent->AmbientLightingVolumeComponent != nullptr;
 
 	UTextureRenderTargetCube* TextureTarget = nullptr;
 	FTextureRenderTargetCubeResource* TextureRenderTarget = nullptr;
@@ -1753,7 +1753,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 	FGenerateMipsParams GenerateMipsParams;
 	FIntPoint CaptureSize;
 
-	if (bIsAmbientLightingVolumeRuntimeCapture)
+	if (bIsRuntimeReflectionCapture)
 	{
 		uint32 ReflectionCaptureSize = UReflectionCaptureComponent::GetReflectionCaptureSize();
 		bGenerateMips = true;
@@ -1780,9 +1780,9 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 	else
 	{
 		AActor* Owner = nullptr;
-		if (bIsAmbientLightingVolumeRuntimeCapture)
+		if (bIsRuntimeReflectionCapture)
 		{
-			// For ALV scene captures, use the ambient lighting volume actor name (ALV captures use a singleton CaptureComponent)
+			// For runtime reflection captures, use the ambient lighting volume actor name (runtime reflection captures use a singleton CaptureComponent)
 			Owner = CaptureComponent->AmbientLightingVolumeComponent->GetOwner();
 		}
 		else
@@ -1836,17 +1836,16 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		SceneRendererCreationFlags |= ESceneRendererCreationFlags::OverrideVirtualTextureThrottle;
 	}
 	
-	// Ambient lighting volume scene captures currently use the reflection capture path
-	if (bIsAmbientLightingVolumeRuntimeCapture)
+	if (bIsRuntimeReflectionCapture)
 	{
 		SceneRendererCreationFlags |= ESceneRendererCreationFlags::IsReflectionCapture;
 	}
 
 	SCENE_RENDER_GROUP_SCOPE(SceneRenderBuilder, MoveTemp(EventName), SceneRenderGroupFlags);
 
-	// ALV scene captures only support the single pass render case below, which uses a separately allocated render target for the six faces. The reflection
+	// Runtime reflection captures only support the single pass render case below, which uses a separately allocated render target for the six faces.  The reflection
 	// environment cube map array isn't configured to be used as a render target, and direct individual face rendering would require that.
-	if (GSceneCaptureCubeSinglePass == false && !bIsAmbientLightingVolumeRuntimeCapture)
+	if (GSceneCaptureCubeSinglePass == false && !bIsRuntimeReflectionCapture)
 	{
 		for (int32 FaceIndex = 0; FaceIndex < (int32)ECubeFace::CubeFace_MAX; FaceIndex++)
 		{
@@ -1925,7 +1924,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 	{
 		int32 TimeSliceFirst = 0;
 		int32 TimeSliceMask = (1 << CubeFace_MAX) - 1;		// All faces rendered
-		if (bIsAmbientLightingVolumeRuntimeCapture)
+		if (bIsRuntimeReflectionCapture)
 		{
 			int32 TimeSliceCount = FMath::Clamp(CaptureComponent->ReflectionTimeSliceCount, 1, CubeFace_MAX);
 			TimeSliceFirst = FMath::Clamp(CaptureComponent->ReflectionTimeSliceFirst, 0, CubeFace_MAX - 1);
@@ -2030,7 +2029,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		};
 
 		FReflectionEnvironmentSceneData& ReflectionSceneData = GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
-		TUniquePtr<FCubeFaceRenderTarget> CubeFaceTarget = MakeUnique<FCubeFaceRenderTarget>(TextureRenderTarget, bIsAmbientLightingVolumeRuntimeCapture ? &ReflectionSceneData.RuntimeCaptureTarget : nullptr, CaptureSize);
+		TUniquePtr<FCubeFaceRenderTarget> CubeFaceTarget = MakeUnique<FCubeFaceRenderTarget>(TextureRenderTarget, bIsRuntimeReflectionCapture ? &ReflectionSceneData.RuntimeCaptureTarget : nullptr, CaptureSize);
 
 		// Copied from CreateSceneRendererForSceneCapture
 		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
