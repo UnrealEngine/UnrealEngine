@@ -40,25 +40,36 @@ namespace UnrealToolbox
 						}
 					}, TaskScheduler.Default);
 
+					using ToolboxSentry.Operation? operation = _sentry.StartOperation("catalog.refresh", StartupTraceParent);
+					StartupTraceParent = null;
 					try
 					{
 						(ToolCatalogRefreshSummary refreshSummary, ToolCatalogRefreshResult result) = await PollForUpdatesOnceAsync(cancellationSource.Token);
+						operation?.SetOutcome(result.ToString(), result == ToolCatalogRefreshResult.Success || result == ToolCatalogRefreshResult.Unavailable ? Sentry.SpanStatus.Ok : Sentry.SpanStatus.InternalError);
+						operation?.Dispose();
 						_initialRefreshCompletion.TrySetResult(refreshSummary);
 						CompleteRefreshRequests(updateTask, refreshRequests, result, cancellationToken);
 					}
 					catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 					{
+						operation?.SetOutcome("cancelled", Sentry.SpanStatus.Cancelled);
+						operation?.Dispose();
 						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Skipped);
 					}
 					catch (OperationCanceledException)
 					{
 						// A non-shutdown cancellation can interrupt a refresh before it returns a summary.
 						// The initial refresh gate must still reach a terminal state for callers waiting on startup readiness.
+						operation?.SetOutcome("cancelled", Sentry.SpanStatus.Cancelled);
+						operation?.Dispose();
 						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Skipped);
 					}
 					catch (Exception ex)
 					{
+						operation?.Fail(ex, capture: false);
+						CaptureOperationFailure(ex, "catalog.refresh");
 						_logger.LogError(ex, "Exception while checking for tool updates: {Message}", ex.Message);
+						operation?.Dispose();
 						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Failed(ToolboxTelemetryErrorKind.Unknown));
 						CompleteRefreshRequests(updateTask, refreshRequests, ToolCatalogRefreshResult.Failed, cancellationToken);
 					}
@@ -136,7 +147,6 @@ namespace UnrealToolbox
 			}
 			await SaveStateAsync(cancellationToken);
 			ToolCatalogRefreshSummary refreshSummary = ToolCatalogRefreshSummary.Create(_marketplaces.Count, successCount, failureCount, marketplaceTools.Count, firstErrorKind);
-			_initialRefreshCompletion.TrySetResult(refreshSummary);
 			ToolCatalogRefreshResult result = pollResults.Any(poll => poll.RefreshResult == ToolCatalogRefreshResult.AuthenticationRequired)
 				? ToolCatalogRefreshResult.AuthenticationRequired
 				: pollResults.Any(poll => poll.RefreshResult != ToolCatalogRefreshResult.Success)
@@ -147,11 +157,14 @@ namespace UnrealToolbox
 
 		async Task<MarketplacePollResult> PollMarketplaceAsync(IToolMarketplace marketplace, CancellationToken cancellationToken)
 		{
+			using ToolboxSentry.Operation? operation = _sentry.StartChild("marketplace.refresh");
+			operation?.SetTag("source.kind", GetSourceKind(marketplace).ToString());
 			ToolSourceInfo? source = (marketplace as IToolMarketplaceSource)?.Source;
 			ToolSourceKind? sourceKind = source == null ? GetToolSourceKind(marketplace) : null;
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			if (!marketplace.IsConfigured)
 			{
+				operation?.SetOutcome("not_configured");
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), 0, ToolboxTelemetryErrorKind.None, isAuthoritative: true);
 				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), true, ToolboxTelemetryErrorKind.None, source, sourceKind, true, ToolCatalogRefreshResult.Success);
 			}
@@ -162,17 +175,23 @@ namespace UnrealToolbox
 				bool isAuthoritative = IsAuthoritativeResult(marketplace);
 				ToolCatalogRefreshResult refreshResult = marketplace is IToolMarketplaceRefreshState refreshState
 					? refreshState.LastRefreshResult : ToolCatalogRefreshResult.Success;
+				operation?.SetTag("authoritative", isAuthoritative ? "true" : "false");
+				operation?.SetOutcome(refreshResult.ToString(), refreshResult == ToolCatalogRefreshResult.Success && isAuthoritative ? Sentry.SpanStatus.Ok : Sentry.SpanStatus.InternalError);
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), tools.Count, ToolboxTelemetryErrorKind.None, isAuthoritative, tools);
 
 				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None, source, sourceKind, isAuthoritative, refreshResult);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
+				operation?.SetOutcome("cancelled", Sentry.SpanStatus.Cancelled);
 				throw;
 			}
 			catch (Exception ex)
 			{
+				operation?.Fail(ex, capture: false);
+				CaptureOperationFailure(ex, "marketplace.refresh");
 				ToolboxTelemetryErrorKind errorKind = ClassifyErrorKind(ex);
+				operation?.SetOutcome(errorKind.ToString(), errorKind == ToolboxTelemetryErrorKind.Timeout ? Sentry.SpanStatus.DeadlineExceeded : Sentry.SpanStatus.InternalError);
 				_logger.LogWarning(ex, "Error polling marketplace: {Message}", ex.Message);
 				RecordCatalogRefresh(marketplace, success: false, GetElapsedMilliseconds(stopwatch), 0, errorKind, isAuthoritative: false);
 				ToolCatalogRefreshResult refreshResult = errorKind == ToolboxTelemetryErrorKind.Auth

@@ -15,8 +15,41 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection("Sentry")]
 	public class ProgramTests
 	{
+
+		[Fact]
+		public void ProcessDiagnosticsOutliveApplicationProviderAndCleanupFailures()
+		{
+			SentryTestScope scope = new SentryTestScope();
+			Microsoft.Extensions.DependencyInjection.ServiceCollection services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+			Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, scope.Sentry);
+			Microsoft.Extensions.DependencyInjection.ServiceProvider provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+			IOException failure = new IOException("application cleanup failed");
+			bool localLogsFlushed = false;
+			Exception? actual = Record.Exception(() => Program.RunApplicationLifetime(
+				() => { },
+				() =>
+				{
+					provider.Dispose();
+					Assert.True(Sentry.SentrySdk.IsEnabled);
+					throw failure;
+				},
+				() =>
+				{
+					localLogsFlushed = true;
+					return Task.CompletedTask;
+				}));
+			Assert.Same(failure, actual);
+			Assert.True(localLogsFlushed);
+			scope.Sentry.CaptureException(failure, "application lifetime", terminating: true);
+			scope.Dispose();
+			Assert.Single(scope.Transport.Events);
+			Assert.Contains(scope.Transport.Sessions, session => session.TryGetProperty("status", out System.Text.Json.JsonElement status) && status.GetString() == "crashed");
+			Assert.False(Sentry.SentrySdk.IsEnabled);
+		}
+
 		[Fact]
 		public void ShutdownFlushDoesNotRequireTheUiSynchronizationContext()
 		{

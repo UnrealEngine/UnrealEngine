@@ -389,10 +389,25 @@ namespace UnrealToolbox
 
 		async Task SaveStateAsync(CancellationToken cancellationToken)
 		{
-			await _stateWriteSemaphore.WaitAsync(cancellationToken);
+			using ToolboxSentry.Operation? operation = _sentry.StartChild("catalog.persist");
+			try
+			{
+				await _stateWriteSemaphore.WaitAsync(cancellationToken);
+			}
+			catch (Exception ex)
+			{
+				operation?.Fail(ex, capture: false);
+				throw;
+			}
 			try
 			{
 				await SaveStateContentsAsync(cancellationToken);
+				operation?.SetOutcome("success");
+			}
+			catch (Exception ex)
+			{
+				operation?.Fail(ex, capture: false);
+				throw;
 			}
 			finally
 			{

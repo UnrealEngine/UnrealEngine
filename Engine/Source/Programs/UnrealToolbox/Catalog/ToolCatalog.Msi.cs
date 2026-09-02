@@ -528,11 +528,23 @@ namespace UnrealToolbox
 			string productCode = item._state.CurrentMsiProductCode ?? throw new InvalidOperationException("Manifest MSI removal requires a persisted ProductCode.");
 			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to run installer...", current);
 			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", current);
-			if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+			using (ToolboxSentry.Operation? waitingOperation = _sentry.StartChild("msi.wait"))
 			{
-				Task waitForMsi = _msiSemaphore.WaitAsync(cancellationToken);
-				UpdateStateAndNotify(item, state => state with { Pending = waiting });
-				await waitForMsi;
+				try
+				{
+					if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+					{
+						Task waitForMsi = _msiSemaphore.WaitAsync(cancellationToken);
+						UpdateStateAndNotify(item, state => state with { Pending = waiting });
+						await waitForMsi;
+					}
+					waitingOperation?.SetOutcome("acquired");
+				}
+				catch (Exception ex)
+				{
+					waitingOperation?.Fail(ex, capture: false);
+					throw;
+				}
 			}
 
 			try
@@ -703,10 +715,22 @@ namespace UnrealToolbox
 			bool semaphoreHeld = false;
 			try
 			{
-				if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+				using (ToolboxSentry.Operation? waitingOperation = _sentry.StartChild("msi.wait"))
 				{
-					UpdateStateAndNotify(item, state => state with { Pending = waiting });
-					await _msiSemaphore.WaitAsync(cancellationToken);
+					try
+					{
+						if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+						{
+							UpdateStateAndNotify(item, state => state with { Pending = waiting });
+							await _msiSemaphore.WaitAsync(cancellationToken);
+						}
+						waitingOperation?.SetOutcome("acquired");
+					}
+					catch (Exception ex)
+					{
+						waitingOperation?.Fail(ex, capture: false);
+						throw;
+					}
 				}
 				semaphoreHeld = true;
 
@@ -748,7 +772,28 @@ namespace UnrealToolbox
 		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreHeldAsync(Item item, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			UpdateStateAndNotify(item, state => state with { Pending = running });
-			MsiProcessResult result = await _msiCommandRunner(item.Id.ToString(), startInfo, cancellationToken);
+			MsiProcessResult result;
+			using (ToolboxSentry.Operation? operation = _sentry.StartChild("msi.execute"))
+			{
+				try
+				{
+					result = await _msiCommandRunner(item.Id.ToString(), startInfo, cancellationToken);
+					bool success = result.ProcessStarted && result.TerminalExitObserved && result.Failure == null && result.ExitCode == 0;
+					operation?.SetOutcome(success ? "success" : result.Cancelled ? "cancelled" : "failed",
+						success ? Sentry.SpanStatus.Ok : result.Cancelled ? Sentry.SpanStatus.Cancelled : Sentry.SpanStatus.InternalError);
+					operation?.SetTag("process.started", result.ProcessStarted ? "true" : "false");
+					operation?.SetTag("terminal.observed", result.TerminalExitObserved ? "true" : "false");
+					if (result.Failure != null && !result.Cancelled)
+					{
+						CaptureOperationFailure(result.Failure, "msi.execute");
+					}
+				}
+				catch (Exception ex)
+				{
+					operation?.Fail(ex, capture: false);
+					throw;
+				}
+			}
 			operationContext.ExitCode = result.ExitCode;
 			operationContext.InstallerProcessStarted |= result.ProcessStarted;
 			if (!result.ProcessStarted)

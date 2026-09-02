@@ -77,7 +77,7 @@ namespace UnrealToolbox
 			return endpoint.Scheme == Uri.UriSchemeHttps;
 		}
 
-		static bool IsLicenseeFacingBuild()
+		internal static bool IsLicenseeFacingBuild()
 		{
 			return IsLicenseeFacingBuild(FindBuildVersionFile());
 		}

@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -12,6 +14,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection("Sentry")]
 	public class SelfUpdateTelemetryTests
 	{
 		[Fact]
@@ -73,6 +76,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task RestartWaitsForStagingAndPreventsLaterUpdateMutation()
 		{
+			using SentryTestScope sentry = new SentryTestScope();
 			CapturingTelemetry telemetry = new("session-1");
 			ToolboxTelemetryEventBuilder builder = new("session-1", "1.2.3", "internal");
 			using LoggerFactory loggerFactory = new();
@@ -81,7 +85,7 @@ namespace UnrealToolbox.Tests
 				new SelfUpdateDeploySettings(),
 				loggerFactory.CreateLogger<SelfUpdateService>(),
 				telemetry,
-				builder);
+				builder, sentry.Sentry);
 			TaskCompletionSource stagingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			TaskCompletionSource finishStaging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			bool updatePending = false;
@@ -101,6 +105,8 @@ namespace UnrealToolbox.Tests
 				() => restartRecords++,
 				CancellationToken.None);
 			Assert.False(restartTask.IsCompleted);
+			await sentry.FlushAsync();
+			Assert.Empty(sentry.Transport.Transactions);
 
 			finishStaging.SetResult();
 			Assert.True(await stagingTask);
@@ -113,6 +119,14 @@ namespace UnrealToolbox.Tests
 				return Task.CompletedTask;
 			}, CancellationToken.None));
 			Assert.False(laterStagingRan);
+			await sentry.FlushAsync();
+			JsonElement transaction = Assert.Single(sentry.Transport.Transactions);
+			Assert.Equal("self_update.restart_prepare", transaction.GetProperty("transaction").GetString());
+			Assert.Equal("ok", transaction.GetProperty("contexts").GetProperty("trace").GetProperty("status").GetString());
+			JsonElement waiting = Assert.Single(transaction.GetProperty("spans").EnumerateArray());
+			Assert.Equal("self_update.wait", waiting.GetProperty("op").GetString());
+			Assert.Equal("ok", waiting.GetProperty("status").GetString());
+			Assert.Empty(sentry.Transport.Events);
 		}
 
 		[Fact]

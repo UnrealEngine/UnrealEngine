@@ -37,6 +37,44 @@ namespace UnrealToolbox.Tests
 			Assert.Empty(settings.ToolExtensions.Sources);
 		}
 
+		[Theory]
+		[InlineData("Deploy.json")]
+		[InlineData("Deploy.Mac.json")]
+		public void PublicAndMacProfilesDoNotEnableSentry(string fileName)
+		{
+			FileInfo deployProfile = FindRepositoryFile("Engine", "Source", "Programs", "UnrealToolbox", fileName);
+			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(File.ReadAllText(deployProfile.FullName), s_jsonSerializerOptions)!;
+
+			Assert.False(settings.Sentry?.Enabled ?? false);
+			Assert.False(settings.Sentry?.LogsEnabled ?? false);
+			Assert.True(String.IsNullOrEmpty(settings.Sentry?.Dsn));
+		}
+
+		[Theory]
+		[InlineData("Deploy.json")]
+		[InlineData("Deploy.PreRelease.json")]
+		public void InternalProfilesConfigureToolboxSentry(string fileName)
+		{
+			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", fileName);
+			if (deployProfile == null)
+			{
+				return;
+			}
+
+			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(File.ReadAllText(deployProfile.FullName), s_jsonSerializerOptions)!;
+			SentryDeploySettings sentry = Assert.IsType<SentryDeploySettings>(settings.Sentry);
+
+			Assert.True(sentry.Enabled);
+			Assert.True(Uri.TryCreate(sentry.Dsn, UriKind.Absolute, out Uri? dsn));
+			Assert.Equal(Uri.UriSchemeHttps, dsn.Scheme);
+			Assert.False(String.IsNullOrWhiteSpace(dsn.UserInfo));
+			Assert.True(sentry.SendDefaultPii);
+			Assert.False(sentry.DryRun);
+			Assert.True(sentry.LogsEnabled);
+			Assert.True(sentry.TracingEnabled);
+			Assert.Equal(0.1, sentry.TracesSampleRate);
+		}
+
 		[Fact]
 		public void InternalDeployProfileEnablesDataRouterForReleaseWhenAvailable()
 		{

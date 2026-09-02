@@ -11,14 +11,16 @@ namespace UnrealToolbox
 	sealed class ToolboxLoggerProvider : ILoggerProvider
 	{
 		readonly ILogger _inner;
+		readonly ToolboxSentry _sentry;
 		readonly LoggerExternalScopeProvider _scopes = new LoggerExternalScopeProvider();
 
-		public ToolboxLoggerProvider(ILogger inner)
+		public ToolboxLoggerProvider(ILogger inner, ToolboxSentry? sentry = null)
 		{
 			_inner = inner;
+			_sentry = sentry ?? ToolboxSentry.Disabled;
 		}
 
-		public ILogger CreateLogger(string categoryName) => new ExceptionLogger(_inner, _scopes, categoryName);
+		public ILogger CreateLogger(string categoryName) => new ExceptionLogger(_inner, _scopes, categoryName, _sentry);
 
 		// Program owns the shared logger and its files across application lifetimes.
 		public void Dispose() { }
@@ -33,19 +35,21 @@ namespace UnrealToolbox
 		sealed class ExceptionLogger : ILogger
 		{
 			readonly ILogger _inner;
+			readonly ToolboxSentry _sentry;
 			readonly string _category;
 			readonly LoggerExternalScopeProvider _scopes;
 
-			public ExceptionLogger(ILogger inner, LoggerExternalScopeProvider scopes, string category)
+			public ExceptionLogger(ILogger inner, LoggerExternalScopeProvider scopes, string category, ToolboxSentry sentry)
 			{
 				_inner = inner;
 				_category = category;
+				_sentry = sentry;
 				_scopes = scopes;
 			}
 
 			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _scopes.Push(state);
 
-			public bool IsEnabled(LogLevel logLevel) => _inner.IsEnabled(logLevel);
+			public bool IsEnabled(LogLevel logLevel) => _inner.IsEnabled(logLevel) || _sentry.IsLogEnabled(_category, logLevel);
 
 			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 			{
@@ -71,8 +75,12 @@ namespace UnrealToolbox
 						entry.AddProperties(properties);
 					}
 				}, logEvent);
-				_inner.Log(logLevel, eventId, logEvent, exception,
-					(_, error) => FormatMessage(timestamp, logLevel, _category, formatter(state, error), error));
+				if (_inner.IsEnabled(logLevel))
+				{
+					_inner.Log(logLevel, eventId, logEvent, exception,
+						(_, error) => FormatMessage(timestamp, logLevel, _category, formatter(state, error), error));
+				}
+				_sentry.CaptureLog(_category, logEvent, exception);
 			}
 		}
 	}

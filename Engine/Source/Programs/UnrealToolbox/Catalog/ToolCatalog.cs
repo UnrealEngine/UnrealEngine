@@ -59,6 +59,8 @@ namespace UnrealToolbox
 		readonly List<IToolMarketplace> _marketplaces;
 		readonly ILogger _logger;
 		readonly IToolboxTelemetry _telemetry;
+		readonly ToolboxSentry _sentry;
+		internal ToolboxSentry.Operation? StartupTraceParent { get; set; }
 		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
 		readonly IToolLaunchSettingsService _launchSettingsService;
 		readonly IProjectContextService? _projectContextService;
@@ -254,16 +256,17 @@ namespace UnrealToolbox
 			}
 		}
 
-		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, JsonConfig<GeneralSettings> generalSettings, IProcessRunner processRunner, IProjectContextService? projectContextService = null, IWorkspaceProfileGenerator? profileGenerator = null)
-			: this(marketplaces, logger, telemetry, telemetryEventBuilder, launchSettingsService, projectContextService, profileGenerator, GetConfigFile(), GetToolsDir(), generalSettings: generalSettings, processRunner: processRunner)
+		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, JsonConfig<GeneralSettings> generalSettings, IProcessRunner processRunner, IProjectContextService? projectContextService = null, IWorkspaceProfileGenerator? profileGenerator = null, ToolboxSentry? sentry = null)
+			: this(marketplaces, logger, telemetry, telemetryEventBuilder, launchSettingsService, projectContextService, profileGenerator, GetConfigFile(), GetToolsDir(), generalSettings: generalSettings, processRunner: processRunner, sentry: sentry)
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
 			_telemetry = telemetry;
+			_sentry = sentry ?? ToolboxSentry.Disabled;
 			_telemetryEventBuilder = telemetryEventBuilder;
 			_launchSettingsService = launchSettingsService;
 			_projectContextService = projectContextService;
@@ -710,6 +713,26 @@ namespace UnrealToolbox
 			catch (Exception ex)
 			{
 				_logger.LogWarning(ex, "Failed to open tool directory for {ToolId}: {Message}", item.Id, ex.Message);
+			}
+		}
+
+		void CaptureOperationFailure(Exception exception, string operation)
+		{
+			if (exception is not OperationCanceledException && exception is not ToolProcessRunningException
+				&& ClassifyErrorKind(exception) is not (ToolboxTelemetryErrorKind.Auth or ToolboxTelemetryErrorKind.Network or ToolboxTelemetryErrorKind.Timeout))
+			{
+				_sentry.CaptureException(exception, operation);
+			}
+		}
+
+		static void CompleteSentryToolOperation(ToolboxSentry.Operation? operation, ToolOperationResult result)
+		{
+			operation?.SetOutcome(result.Success ? "success" : result.ErrorKind.ToString(), result.Success ? Sentry.SpanStatus.Ok
+				: result.ErrorKind == ToolboxTelemetryErrorKind.Cancelled ? Sentry.SpanStatus.Cancelled : Sentry.SpanStatus.InternalError);
+			operation?.SetTag("install.kind", result.InstallKind.ToString());
+			if (result.FailureStage != null)
+			{
+				operation?.SetTag("failure.stage", result.FailureStage.Value.ToString());
 			}
 		}
 

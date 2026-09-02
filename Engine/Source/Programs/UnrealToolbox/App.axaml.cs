@@ -35,6 +35,7 @@ namespace UnrealToolbox
 			bool UnrealGameSyncMarketplaceEnabled);
 
 		readonly ServiceProvider _serviceProvider;
+		readonly ToolboxSentry.Operation? _startupTrace;
 		readonly JsonConfig<GeneralSettings> _generalConfig;
 		readonly ILogger _logger;
 		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
@@ -63,11 +64,14 @@ namespace UnrealToolbox
 		/// Constructor
 		/// </summary>
 		public App()
+			: this(ToolboxSentry.LoadDeploymentSettings(), ToolboxSentry.Disabled, null)
 		{
+		}
+
+		internal App(JsonConfig<DeploySettings> deployConfig, ToolboxSentry diagnostics, ToolboxSentry.Operation? startupTrace)
+		{
+			_startupTrace = startupTrace;
 			DirectoryReference appDir = new DirectoryReference(AppContext.BaseDirectory);
-			JsonConfig<DeploySettings> deployConfig = new JsonConfig<DeploySettings>(
-				FileReference.Combine(appDir, "Deploy.json"));
-			deployConfig.LoadSettings();
 			RuntimeFeatures runtimeFeatures = GetRuntimeFeatures(deployConfig.Current, OperatingSystem.IsWindows());
 
 			JsonConfig<ToolMigrationSettings> migrationConfig = new JsonConfig<ToolMigrationSettings>(
@@ -84,7 +88,9 @@ namespace UnrealToolbox
 			toolsConfig.LoadSettings();
 
 			ServiceCollection serviceCollection = new ServiceCollection();
-			serviceCollection.AddLogging(builder => builder.AddProvider(new ToolboxLoggerProvider(Log.Logger)));
+			// An existing instance remains process-owned when the application provider is disposed.
+			serviceCollection.AddSingleton(diagnostics);
+			serviceCollection.AddLogging(builder => builder.AddProvider(new ToolboxLoggerProvider(Log.Logger, diagnostics)));
 			serviceCollection.AddSingleton(deployConfig.Current.SelfUpdate);
 			serviceCollection.AddSingleton<IToolboxTelemetry>(sp => ToolboxTelemetryFactory.Create(deployConfig.Current.Telemetry, sp.GetRequiredService<ILoggerFactory>()));
 			serviceCollection.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, GetAppVersion(), deployConfig.Current.Telemetry.BuildChannel));
@@ -286,6 +292,7 @@ namespace UnrealToolbox
 
 			ToolCatalog toolCatalog = _serviceProvider.GetRequiredService<ToolCatalog>();
 			toolCatalog.OnItemsChanged += UpdateMenu;
+			toolCatalog.StartupTraceParent = _startupTrace;
 			toolCatalog.Start();
 			ObserveStartupCompletion(toolCatalog);
 			_serviceProvider.GetService<ToolUpdateServer>()?.Start();
@@ -388,6 +395,9 @@ namespace UnrealToolbox
 					summary = ToolCatalogRefreshSummary.Failed(ToolboxTelemetryErrorKind.Unknown);
 				}
 
+				_startupTrace?.SetOutcome(summary.StartupCatalogState.ToString(),
+					summary.StartupCatalogState == ToolboxTelemetryStartupCatalogState.Success ? Sentry.SpanStatus.Ok : Sentry.SpanStatus.Unavailable);
+				_startupTrace?.Dispose();
 				RecordAppStartupCompleted(summary);
 			}, TaskScheduler.Default);
 		}

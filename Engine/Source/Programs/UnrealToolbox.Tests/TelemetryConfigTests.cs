@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -181,6 +182,53 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(String.Empty, settings.Telemetry.EndpointUrl);
 			Assert.Equal(String.Empty, settings.Telemetry.BuildChannel);
 			Assert.Equal(ToolboxTelemetryBuffer.DefaultMaxQueueLength, settings.Telemetry.MaxQueueLength);
+		}
+
+		[Theory]
+		[InlineData("{}")]
+		[InlineData("{\"sentry\":null}")]
+		public void MissingOrNullSentrySettingsCannotEnableReporting(string json)
+		{
+			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+			Assert.False(settings.Sentry?.Enabled ?? false);
+			Assert.True(String.IsNullOrEmpty(settings.Sentry?.Dsn));
+			Assert.False(settings.Sentry?.SendDefaultPii ?? false);
+			Assert.False(settings.Sentry?.DryRun ?? false);
+			Assert.False(settings.Sentry?.LogsEnabled ?? false);
+			Assert.False(settings.Sentry?.TracingEnabled ?? false);
+			Assert.Equal(0.0, settings.Sentry?.TracesSampleRate ?? 0.0);
+		}
+
+		[Theory]
+		[InlineData("{\"telemetry\":{\"enabled\":false},\"sentry\":{\"enabled\":true}}", false, true)]
+		[InlineData("{\"telemetry\":{\"enabled\":true},\"sentry\":{\"enabled\":false}}", true, false)]
+		public void SentryEnablementIsIndependentOfDataRouter(string json, bool dataRouterEnabled, bool sentryEnabled)
+		{
+			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+			Assert.Equal(dataRouterEnabled, settings.Telemetry.Enabled);
+			Assert.Equal(sentryEnabled, Assert.IsType<SentryDeploySettings>(settings.Sentry).Enabled);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void SentryLogSwitchRoundTripsIndependentlyOfTracing(bool logsEnabled)
+		{
+			JsonSerializerOptions options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+			DeploySettings settings = new DeploySettings
+			{
+				Sentry = new SentryDeploySettings { LogsEnabled = logsEnabled, TracingEnabled = !logsEnabled },
+			};
+
+			string json = JsonSerializer.Serialize(settings, options);
+			DeploySettings reloaded = JsonSerializer.Deserialize<DeploySettings>(json, options)!;
+			SentryDeploySettings sentry = Assert.IsType<SentryDeploySettings>(reloaded.Sentry);
+
+			Assert.Equal(logsEnabled, sentry.LogsEnabled);
+			Assert.Equal(!logsEnabled, sentry.TracingEnabled);
+			Assert.False(reloaded.Telemetry.Enabled);
 		}
 
 		[Fact]

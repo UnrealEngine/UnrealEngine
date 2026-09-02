@@ -3,9 +3,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Authentication;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -16,6 +18,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection("Sentry")]
 	public class ToolCatalogRefreshTests : IDisposable
 	{
 		readonly SynchronizationContext? _previousContext = SynchronizationContext.Current;
@@ -36,12 +39,15 @@ namespace UnrealToolbox.Tests
 		}
 
 		ToolCatalog CreateCatalog(params IToolMarketplace[] marketplaces)
+			=> CreateCatalog(null, marketplaces);
+
+		ToolCatalog CreateCatalog(ToolboxSentry? sentry, params IToolMarketplace[] marketplaces)
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("manual-refresh-test");
 			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry,
 				new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown"),
 				NullToolLaunchSettingsService.Instance, null, null,
-				FileReference.Combine(_root, "Tools.json"), DirectoryReference.Combine(_root, "Tools"));
+				FileReference.Combine(_root, "Tools.json"), DirectoryReference.Combine(_root, "Tools"), sentry: sentry);
 		}
 
 		sealed class TestMarketplace : IToolMarketplace, IToolMarketplaceRefreshState
@@ -120,13 +126,64 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task CachedOrPartialSourceResultsDoNotReportSuccessfulManualRefresh()
 		{
+			using SentryTestScope sentry = new SentryTestScope();
 			TestMarketplace marketplace = new TestMarketplace { LastRefreshWasAuthoritative = false };
-			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			await using ToolCatalog catalog = CreateCatalog(sentry.Sentry, marketplace);
 			catalog.Start();
 			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
 
 			Assert.Equal(ToolCatalogRefreshResult.Failed,
 				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+			await catalog.StopAsync(CancellationToken.None);
+			await sentry.FlushAsync();
+			Assert.Equal(2, sentry.Transport.Transactions.Count);
+			Assert.All(sentry.Transport.Transactions, transaction =>
+			{
+				Assert.Equal("internal_error", transaction.GetProperty("contexts").GetProperty("trace").GetProperty("status").GetString());
+				JsonElement marketplaceSpan = Assert.Single(transaction.GetProperty("spans").EnumerateArray().Where(span => span.GetProperty("op").GetString() == "marketplace.refresh"));
+				Assert.Equal("internal_error", marketplaceSpan.GetProperty("status").GetString());
+			});
+			Assert.Empty(sentry.Transport.Events);
+		}
+
+		[Fact]
+		public async Task StartupRefreshFinishesParallelChildrenBeforeReadinessAndLaterRefreshStartsNewTrace()
+		{
+			using SentryTestScope sentry = new SentryTestScope();
+			TaskCompletionSource bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int started = 0;
+			async Task<IReadOnlyList<MarketplaceTool>> PollAsync(int count, CancellationToken cancellationToken)
+			{
+				if (Interlocked.Increment(ref started) >= 2)
+				{
+					bothStarted.TrySetResult();
+				}
+				await bothStarted.Task.WaitAsync(cancellationToken);
+				return Array.Empty<MarketplaceTool>();
+			}
+			TestMarketplace first = new TestMarketplace { Poll = PollAsync };
+			TestMarketplace second = new TestMarketplace { Poll = PollAsync };
+			await using ToolCatalog catalog = CreateCatalog(sentry.Sentry, first, second);
+			using (ToolboxSentry.Operation? startup = sentry.Sentry.StartOperation("app.startup"))
+			{
+				catalog.StartupTraceParent = startup;
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+				startup?.SetOutcome("success");
+			}
+			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			await catalog.StopAsync(CancellationToken.None);
+			await sentry.FlushAsync();
+			Assert.Equal(2, sentry.Transport.Transactions.Count);
+			JsonElement startupTrace = Assert.Single(sentry.Transport.Transactions.Where(transaction => transaction.GetProperty("transaction").GetString() == "app.startup"));
+			JsonElement refreshSpan = Assert.Single(startupTrace.GetProperty("spans").EnumerateArray().Where(span => span.GetProperty("op").GetString() == "catalog.refresh"));
+			Assert.Equal("ok", refreshSpan.GetProperty("status").GetString());
+			Assert.True(refreshSpan.GetProperty("timestamp").GetDateTimeOffset() <= startupTrace.GetProperty("timestamp").GetDateTimeOffset());
+			JsonElement[] marketplaceSpans = startupTrace.GetProperty("spans").EnumerateArray().Where(span => span.GetProperty("op").GetString() == "marketplace.refresh").ToArray();
+			Assert.Equal(2, marketplaceSpans.Length);
+			Assert.All(marketplaceSpans, span => Assert.Equal(refreshSpan.GetProperty("span_id").GetString(), span.GetProperty("parent_span_id").GetString()));
+			Assert.Single(sentry.Transport.Transactions.Where(transaction => transaction.GetProperty("transaction").GetString() == "catalog.refresh"));
+			Assert.Empty(sentry.Transport.Events);
 		}
 
 		[Fact]

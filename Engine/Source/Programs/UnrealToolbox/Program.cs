@@ -36,8 +36,11 @@ namespace UnrealToolbox
 		public static int Main(string[] args)
 		{
 			string phase = "argument processing";
+			ToolboxSentry diagnostics = ToolboxSentry.Disabled;
 			try
 			{
+				JsonConfig<DeploySettings> deployConfig = ToolboxSentry.LoadDeploymentSettings();
+				diagnostics = ToolboxSentry.Create(deployConfig.Current);
 				foreach (string arg in args)
 				{
 					const string DataDirArgument = "-DataDir=";
@@ -56,12 +59,12 @@ namespace UnrealToolbox
 				for (; ; )
 				{
 					phase = "self-update promotion and launch";
-					if (Update != null && Update.TryLaunchLatest())
+					if (Update != null && TryLaunchLatest(Update, diagnostics))
 					{
 						return 0;
 					}
 
-					int result = RealMain(args, ref phase);
+					int result = RealMain(args, deployConfig, diagnostics, ref phase);
 					if (!ShouldRestartForUpdate(Update?.IsUpdatePending() ?? false, ConsumeUpdateRestartRequest()))
 					{
 						return result;
@@ -70,8 +73,13 @@ namespace UnrealToolbox
 			}
 			catch (Exception exception)
 			{
+				diagnostics.CaptureException(exception, phase, terminating: true);
 				ToolboxStartupDiagnostics.ReportFailure(exception, phase);
 				throw;
+			}
+			finally
+			{
+				diagnostics.Dispose();
 			}
 		}
 
@@ -95,7 +103,15 @@ namespace UnrealToolbox
 			return Interlocked.Exchange(ref s_updateRestartRequested, 0) != 0;
 		}
 
-		static int RealMain(string[] args, ref string phase)
+		static bool TryLaunchLatest(SelfUpdateState update, ToolboxSentry diagnostics)
+		{
+			using ToolboxSentry.Operation? operation = diagnostics.StartOperation("self_update.promote_launch");
+			bool launched = update.TryLaunchLatest();
+			operation?.SetOutcome(launched ? "launched" : "not_launched");
+			return launched;
+		}
+
+		static int RealMain(string[] args, JsonConfig<DeploySettings> deployConfig, ToolboxSentry diagnostics, ref string phase)
 		{
 			phase = "single-instance command handling";
 			using EventWaitHandle? closeEvent = CreateNamedEvent(CloseEventName);
@@ -156,7 +172,10 @@ namespace UnrealToolbox
 			Log.AddFileWriter("Default", LogFile);
 
 			phase = "application lifetime";
-			AppBuilder builder = BuildAvaloniaApp();
+			using ToolboxSentry.Operation? startup = diagnostics.StartOperation("app.startup");
+			AppBuilder builder = AppBuilder.Configure(() => new App(deployConfig, diagnostics, startup))
+				.UsePlatformDetect()
+				.LogToTrace();
 			RunApplicationLifetime(
 				() =>
 				{

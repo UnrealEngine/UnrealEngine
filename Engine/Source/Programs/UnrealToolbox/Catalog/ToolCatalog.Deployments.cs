@@ -198,7 +198,7 @@ namespace UnrealToolbox
 				}
 
 				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
-				item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedToolsRoot, usesCustomManagedRoot, ctx), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
+				item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedToolsRoot, usesCustomManagedRoot, null, ctx), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
 				UpdateStateAndNotify(item, state => state with
 				{
 					Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),
@@ -322,12 +322,16 @@ namespace UnrealToolbox
 			TaskCompletionSource? queueCompletion,
 			CancellationToken cancellationToken)
 		{
+			using ToolboxSentry.Operation? operation = _sentry.StartOperation("tool.install");
+			operation?.SetTag("tool.id", item.Id.ToString());
 			try
 			{
 				await SaveStateAsync(CancellationToken.None);
 			}
 			catch (Exception ex)
 			{
+				operation?.Fail(ex, capture: false);
+				CaptureOperationFailure(ex, "tool.install");
 				_logger.LogWarning(ex, "Unable to persist managed tools folder for {ToolId}", item.Id);
 				UpdateStateAndNotify(item, currentState => String.Equals(currentState.ManagedToolsRoot, normalizedRoot, StringComparison.Ordinal)
 					&& currentState.Pending?.Deployment == deploymentInfo
@@ -344,7 +348,7 @@ namespace UnrealToolbox
 			}
 
 			queueCompletion?.TrySetResult();
-			await UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, normalizedRoot, usesCustomManagedRoot, cancellationToken);
+			await UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, normalizedRoot, usesCustomManagedRoot, operation, cancellationToken);
 		}
 
 		string GetDefaultManagedToolsRoot()
@@ -461,6 +465,9 @@ namespace UnrealToolbox
 		{
 			ItemState stateBeforeUpdate = GetItemStateSnapshot(item);
 			bool isUpdate = stateBeforeUpdate.Current != null;
+			using ToolboxSentry.Operation? operation = _sentry.StartOperation(isUpdate ? "tool.update" : "tool.install");
+			operation?.SetTag("tool.id", item.Id.ToString());
+			operation?.SetTag("source.kind", "UnrealGameSync");
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.Preparation;
 			try
@@ -472,7 +479,19 @@ namespace UnrealToolbox
 				{
 					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo), LifecycleError = null });
 					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
-					await deployment.ExtractAsync(new DirectoryInfo(AppContext.BaseDirectory), cancellationToken);
+					using (ToolboxSentry.Operation? stage = _sentry.StartChild("ugs.install_handoff"))
+					{
+						try
+						{
+							await deployment.ExtractAsync(new DirectoryInfo(AppContext.BaseDirectory), cancellationToken);
+							stage?.SetOutcome("success");
+						}
+						catch (Exception ex)
+						{
+							stage?.Fail(ex, capture: false);
+							throw;
+						}
+					}
 					current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, null, externalCurrent.Config);
 				}
 				else
@@ -486,13 +505,26 @@ namespace UnrealToolbox
 							Pending = new PendingToolDeploymentInfo(true, error, deploymentInfo),
 							LifecycleError = error,
 						});
+						operation?.SetOutcome("invalid_path", Sentry.SpanStatus.FailedPrecondition);
 						return;
 					}
 					ThrowIfToolProcessRunning(toolDir);
 					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo), LifecycleError = null });
 					DirectoryReference.CreateDirectory(toolDir);
 					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
-					await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
+					using (ToolboxSentry.Operation? stage = _sentry.StartChild("ugs.install_handoff"))
+					{
+						try
+						{
+							await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
+							stage?.SetOutcome("success");
+						}
+						catch (Exception ex)
+						{
+							stage?.Fail(ex, capture: false);
+							throw;
+						}
+					}
 					ToolConfig toolConfig = LoadToolConfig(toolDir, deployment.Version);
 					current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
 				}
@@ -503,27 +535,32 @@ namespace UnrealToolbox
 				}
 				catch (Exception ex)
 				{
+					operation?.Fail(ex, capture: false);
+					CaptureOperationFailure(ex, "catalog.persist");
 					_logger.LogWarning(ex, "Unable to persist UnrealGameSync deployment state for {ToolId}", item.Id);
 					RestoreAfterCommitFailure(item, stateBeforeUpdate, deploymentInfo, requestCleanup: false);
 					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, ClassifyErrorKind(ex), null, ToolboxTelemetryInstallKind.DownloadOnly, RequiresElevation: false, FailureStage: ToolboxTelemetryFailureStage.StatePersistence), usesCustomManagedRoot);
 					return;
 				}
+				operation?.SetOutcome("success");
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, null, ToolboxTelemetryInstallKind.DownloadOnly, RequiresElevation: false), usesCustomManagedRoot);
 			}
 			catch (OperationCanceledException)
 			{
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, "Cancelled.", deploymentInfo) });
-				await SaveTerminalStateAsync(item, deploymentInfo, ToolboxTelemetryErrorKind.Cancelled, failureStage, isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false);
+				await SaveTerminalStateAsync(item, deploymentInfo, ToolboxTelemetryErrorKind.Cancelled, failureStage, isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false, operation: operation);
 			}
 			catch (Exception ex)
 			{
+				operation?.Fail(ex, capture: false);
+				CaptureOperationFailure(ex, isUpdate ? "tool.update" : "tool.install");
 				_logger.LogError(ex, "Error updating UnrealGameSync deployment: {Message}", ex.Message);
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, GetDeploymentFailureMessage(item._state.Name, ex), deploymentInfo, ShowLogLink: true) });
-				await SaveTerminalStateAsync(item, deploymentInfo, ClassifyErrorKind(ex), failureStage, isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false);
+				await SaveTerminalStateAsync(item, deploymentInfo, ClassifyErrorKind(ex), failureStage, isUpdate, stopwatch, usesCustomManagedRoot, requestCleanup: false, operation: operation);
 			}
 		}
 
-		async Task SaveTerminalStateAsync(Item item, ToolDeploymentInfo deploymentInfo, ToolboxTelemetryErrorKind errorKind, ToolboxTelemetryFailureStage failureStage, bool isUpdate, Stopwatch stopwatch, bool usesCustomManagedRoot, bool requestCleanup = true)
+		async Task SaveTerminalStateAsync(Item item, ToolDeploymentInfo deploymentInfo, ToolboxTelemetryErrorKind errorKind, ToolboxTelemetryFailureStage failureStage, bool isUpdate, Stopwatch stopwatch, bool usesCustomManagedRoot, bool requestCleanup = true, ToolboxSentry.Operation? operation = null)
 		{
 			ToolboxTelemetryFailureStage terminalStage = ToolboxTelemetryFailureStage.StatePersistence;
 			try
@@ -537,18 +574,23 @@ namespace UnrealToolbox
 			}
 			catch (Exception ex)
 			{
+				CaptureOperationFailure(ex, "catalog.persist");
 				_logger.LogWarning(ex, "Unable to complete terminal deployment state at {FailureStage} for {ToolId}", terminalStage, item.Id);
 				RestoreAfterCommitFailure(item, GetItemStateSnapshot(item), deploymentInfo, requestCleanup: requestCleanup);
 			}
+			operation?.SetOutcome(errorKind.ToString(), errorKind == ToolboxTelemetryErrorKind.Cancelled ? Sentry.SpanStatus.Cancelled : Sentry.SpanStatus.InternalError);
 			RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), new ToolOperationResult(false, errorKind, null, ToolboxTelemetryInstallKind.Unknown, RequiresElevation: false, FailureStage: failureStage), usesCustomManagedRoot);
 		}
 
-		async Task UpdateMarketplaceDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, string? managedToolsRoot, bool usesCustomManagedRoot, CancellationToken cancellationToken)
+		async Task UpdateMarketplaceDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, string? managedToolsRoot, bool usesCustomManagedRoot, ToolboxSentry.Operation? parentOperation, CancellationToken cancellationToken)
 		{
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			ItemState previousState = GetItemStateSnapshot(item);
 			CurrentToolDeploymentInfo? currentBeforeUpdate = previousState.Current;
 			bool isUpdate = currentBeforeUpdate != null;
+			using ToolboxSentry.Operation? ownedOperation = parentOperation == null ? _sentry.StartOperation(isUpdate ? "tool.update" : "tool.install") : null;
+			ToolboxSentry.Operation? operation = parentOperation ?? ownedOperation;
+			operation?.SetTag("tool.id", item.Id.ToString());
 			ToolOperationContext operationContext = new ToolOperationContext();
 			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.Preparation;
 			DirectoryReference? promotionDirectory = null;
@@ -565,6 +607,7 @@ namespace UnrealToolbox
 						Pending = new PendingToolDeploymentInfo(true, error, deploymentInfo),
 						LifecycleError = error,
 					});
+					operation?.SetOutcome("invalid_path", Sentry.SpanStatus.FailedPrecondition);
 					return;
 				}
 
@@ -580,6 +623,7 @@ namespace UnrealToolbox
 						Pending = new PendingToolDeploymentInfo(true, error, deploymentInfo),
 						LifecycleError = error,
 					});
+					operation?.SetOutcome("invalid_path", Sentry.SpanStatus.FailedPrecondition);
 					return;
 				}
 				ThrowIfToolProcessRunning(currentBeforeUpdate?.Dir);
@@ -592,42 +636,66 @@ namespace UnrealToolbox
 				try
 				{
 					failureStage = ToolboxTelemetryFailureStage.PayloadAcquisition;
-					await deployment.ExtractAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
-					cancellationToken.ThrowIfCancellationRequested();
-					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
-					if (DirectoryReference.Exists(toolDir))
+					using (ToolboxSentry.Operation? stage = _sentry.StartChild("payload.acquire_extract"))
 					{
-						DirectoryInfo existingDirectory = toolDir.ToDirectoryInfo();
-						string deadDirectory = $"{toolDir.FullName}.{Guid.NewGuid():N}.dead";
-						if (!TryRenameDir(existingDirectory, deadDirectory))
-						{
-							throw new IOException($"Unable to retire failed deployment directory '{toolDir.FullName}'.");
-						}
-						_requestCleanup();
-					}
-					promotionDirectory = toolRootDir;
-					for (int retry = 0; ; retry++)
-					{
-						cancellationToken.ThrowIfCancellationRequested();
 						try
 						{
-							Directory.Move(stagingDir.FullName, toolDir.FullName);
-							break;
+							await deployment.ExtractAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
+							stage?.SetOutcome("success");
 						}
-						catch (Exception ex) when (OperatingSystem.IsWindows()
-							&& ex is IOException or UnauthorizedAccessException
-							&& (ex.HResult & 0xffff) is 5 or 32 or 33
-							&& retry < 4)
+						catch (Exception ex)
 						{
-							if (retry == 0)
-							{
-								UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, "Retrying file access...", deploymentInfo) });
-							}
-							_logger.LogWarning(ex, "Retrying staging promotion for {ToolId} after a Windows file access error (retry {Retry} of 4)", item.Id, retry + 1);
-							await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+							stage?.Fail(ex, capture: false);
+							throw;
 						}
 					}
-					promotionDirectory = null;
+					cancellationToken.ThrowIfCancellationRequested();
+					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
+					using (ToolboxSentry.Operation? stage = _sentry.StartChild("deployment.promote"))
+					{
+						try
+						{
+							if (DirectoryReference.Exists(toolDir))
+							{
+								DirectoryInfo existingDirectory = toolDir.ToDirectoryInfo();
+								string deadDirectory = $"{toolDir.FullName}.{Guid.NewGuid():N}.dead";
+								if (!TryRenameDir(existingDirectory, deadDirectory))
+								{
+									throw new IOException($"Unable to retire failed deployment directory '{toolDir.FullName}'.");
+								}
+								_requestCleanup();
+							}
+							promotionDirectory = toolRootDir;
+							for (int retry = 0; ; retry++)
+							{
+								cancellationToken.ThrowIfCancellationRequested();
+								try
+								{
+									Directory.Move(stagingDir.FullName, toolDir.FullName);
+									break;
+								}
+								catch (Exception ex) when (OperatingSystem.IsWindows()
+									&& ex is IOException or UnauthorizedAccessException
+									&& (ex.HResult & 0xffff) is 5 or 32 or 33
+									&& retry < 4)
+								{
+									if (retry == 0)
+									{
+										UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, "Retrying file access...", deploymentInfo) });
+									}
+									_logger.LogWarning(ex, "Retrying staging promotion for {ToolId} after a Windows file access error (retry {Retry} of 4)", item.Id, retry + 1);
+									await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+								}
+							}
+							promotionDirectory = null;
+							stage?.SetOutcome("success");
+						}
+						catch (Exception ex)
+						{
+							stage?.Fail(ex, capture: false);
+							throw;
+						}
+					}
 				}
 				finally
 				{
@@ -637,7 +705,20 @@ namespace UnrealToolbox
 					}
 				}
 
-				ToolOperationResult operationResult = await InstallAsync(item, toolDir, deploymentInfo, operationContext, cancellationToken);
+				ToolOperationResult operationResult;
+				using (ToolboxSentry.Operation? stage = _sentry.StartChild("deployment.apply"))
+				{
+					try
+					{
+						operationResult = await InstallAsync(item, toolDir, deploymentInfo, operationContext, cancellationToken);
+						CompleteSentryToolOperation(stage, operationResult);
+					}
+					catch (Exception ex)
+					{
+						stage?.Fail(ex, capture: false);
+						throw;
+					}
+				}
 				operationResult = operationResult with { FailureStage = operationResult.Success ? null : ToolboxTelemetryFailureStage.DeploymentApplication };
 				try
 				{
@@ -648,14 +729,17 @@ namespace UnrealToolbox
 				}
 				catch (Exception ex)
 				{
+					CaptureOperationFailure(ex, "catalog.persist");
 					_logger.LogWarning(ex, "Unable to complete deployment state at {FailureStage} for {ToolId}", failureStage, item.Id);
 					RestoreAfterCommitFailure(item, previousState, deploymentInfo, operationResult.DurableMsiLifecycleIntent);
 					ToolOperationResult failureResult = operationResult.Success
 						? operationResult with { Success = false, ErrorKind = ClassifyErrorKind(ex), FailureStage = failureStage }
 						: operationResult;
+					CompleteSentryToolOperation(operation, failureResult);
 					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
 					return;
 				}
+				CompleteSentryToolOperation(operation, operationResult);
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), operationResult, usesCustomManagedRoot);
 
 				if (operationResult.Success && item._state.Current?.Config.RunCommand?.WorkspaceTool == true)
@@ -677,13 +761,17 @@ namespace UnrealToolbox
 				}
 				catch (Exception ex)
 				{
+					CaptureOperationFailure(ex, "catalog.persist");
 					_logger.LogWarning(ex, "Unable to complete cancelled deployment at {FailureStage} for {ToolId}", failureStage, item.Id);
 					RestoreAfterCommitFailure(item, previousState, deploymentInfo);
 				}
+				CompleteSentryToolOperation(operation, failureResult);
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
 			}
 			catch (Exception ex)
 			{
+				operation?.Fail(ex, capture: false);
+				CaptureOperationFailure(ex, isUpdate ? "tool.update" : "tool.install");
 				_logger.LogError(ex, "Error updating marketplace deployment: {Message}", ex.Message);
 				ToolOperationResult failureResult = operationContext.GetFailure(ClassifyErrorKind(ex), ex is MsiLifecycleIntentWriteException ? ToolboxTelemetryFailureStage.StatePersistence : failureStage);
 				string failureMessage = GetDeploymentFailureMessage(item._state.Name, ex);
@@ -705,9 +793,11 @@ namespace UnrealToolbox
 				}
 				catch (Exception saveException)
 				{
+					CaptureOperationFailure(saveException, "catalog.persist");
 					_logger.LogWarning(saveException, "Unable to complete failed deployment at {FailureStage} for {ToolId}", failureStage, item.Id);
 					RestoreAfterCommitFailure(item, previousState, deploymentInfo, requestCleanup: requestCleanup);
 				}
+				CompleteSentryToolOperation(operation, failureResult);
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
 			}
 			finally

@@ -40,9 +40,12 @@ namespace UnrealToolbox
 
 		bool RunToolProfile(Item item, ToolLaunchProfileId profileId)
 		{
+			using ToolboxSentry.Operation? operation = _sentry.StartOperation("tool.launch");
+			operation?.SetTag("tool.id", item.Id.ToString());
 			PendingToolDeploymentInfo? pending = item._mainThreadState.Pending;
 			if (pending != null && !pending.Failed)
 			{
+				operation?.SetOutcome("operation_pending", Sentry.SpanStatus.FailedPrecondition);
 				_logger.LogInformation("Ignoring launch for {ToolId} while an install or uninstall operation is in progress", item.Id);
 				return false;
 			}
@@ -50,6 +53,7 @@ namespace UnrealToolbox
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			if (!TryGetOperationDeployment(item, out CurrentToolDeploymentInfo? current) || current is not { Dir: not null, Config.RunCommand: not null })
 			{
+				operation?.SetOutcome("missing_profile_or_deployment", Sentry.SpanStatus.NotFound);
 				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.MissingFile);
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 				return false;
@@ -58,6 +62,7 @@ namespace UnrealToolbox
 			ToolLaunchProfile? profile = GetToolProfiles(item).FirstOrDefault(x => x.Id == profileId);
 			if (profile == null)
 			{
+				operation?.SetOutcome("missing_profile_or_deployment", Sentry.SpanStatus.NotFound);
 				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.MissingFile);
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 				return false;
@@ -65,12 +70,27 @@ namespace UnrealToolbox
 
 			try
 			{
-				profile.Command.Launch(current.Dir.FullName, _launchSettingsService.GetAdditionalArguments(item.Id));
+				using (ToolboxSentry.Operation? handoff = _sentry.StartChild("process.handoff"))
+				{
+					try
+					{
+						profile.Command.Launch(current.Dir.FullName, _launchSettingsService.GetAdditionalArguments(item.Id));
+						handoff?.SetOutcome("success");
+					}
+					catch (Exception ex)
+					{
+						handoff?.Fail(ex, capture: false);
+						throw;
+					}
+				}
+				operation?.SetOutcome("success");
 				RecordToolLaunch(item, current, success: true, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.None);
 				return true;
 			}
 			catch (Exception ex)
 			{
+				operation?.Fail(ex, capture: false);
+				CaptureOperationFailure(ex, "tool.launch");
 				_logger.LogWarning(ex, "Failed to launch tool {ToolId} profile: {Message}", item.Id, ex.Message);
 				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.ProcessFailed);
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);

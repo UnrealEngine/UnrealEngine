@@ -44,6 +44,17 @@ namespace UnrealToolbox
 		public int MaxQueueLength { get; set; } = ToolboxTelemetryBuffer.DefaultMaxQueueLength;
 	}
 
+	class SentryDeploySettings
+	{
+		public bool Enabled { get; set; } = false;
+		public string Dsn { get; set; } = String.Empty;
+		public bool SendDefaultPii { get; set; } = false;
+		public bool DryRun { get; set; } = false;
+		public bool LogsEnabled { get; set; } = false;
+		public bool TracingEnabled { get; set; } = false;
+		public double TracesSampleRate { get; set; } = 0.0;
+	}
+
 	class ToolExtensionsDeploySettings
 	{
 		public List<ToolExtensionHostDeploySettings> Hosts { get; set; } = new List<ToolExtensionHostDeploySettings>();
@@ -134,6 +145,7 @@ namespace UnrealToolbox
 		public UnrealGameSyncMarketplaceDeploySettings UnrealGameSyncMarketplace { get; set; } = new UnrealGameSyncMarketplaceDeploySettings();
 		public SelfUpdateDeploySettings SelfUpdate { get; set; } = new SelfUpdateDeploySettings();
 		public TelemetryDeploySettings Telemetry { get; set; } = new TelemetryDeploySettings();
+		public SentryDeploySettings? Sentry { get; set; } = new SentryDeploySettings();
 		public ToolExtensionsDeploySettings ToolExtensions { get; set; } = new ToolExtensionsDeploySettings();
 	}
 }

@@ -3,6 +3,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Xml.Linq;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -72,6 +73,23 @@ namespace UnrealToolbox.Tests
 			Assert.Contains("<Property Name=\"InternalUnrealToolboxProjectProps\" Value=\"$(InternalUnrealToolboxSourceDir)/UnrealToolbox.Restricted.props\"/>", internalContent, StringComparison.Ordinal);
 			Assert.Contains("<Error Message=\"Missing internal Unreal Toolbox project props: $(InternalUnrealToolboxProjectProps)\" If=\"!Exists('$(InternalUnrealToolboxProjectProps)')\"/>", internalContent, StringComparison.Ordinal);
 			Assert.Contains("<Tag Files=\"$(InternalUnrealToolboxSourceDir)/...\" With=\"#InternalUnrealToolboxSource\"/>", internalContent, StringComparison.Ordinal);
+		}
+
+		[Fact]
+		public void RestrictedSentryAuthorizationIsIndependentOfOptionalFeatures()
+		{
+			FileInfo? projectProps = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", "UnrealToolbox.Restricted.props");
+			if (projectProps == null)
+			{
+				return;
+			}
+
+			XDocument project = XDocument.Load(projectProps.FullName);
+			XElement authorization = Assert.Single(project.Descendants("Compile"), element =>
+				String.Equals((string?)element.Attribute("Include"), "$(MSBuildThisFileDirectory)Sentry\\ToolboxSentry.Restricted.cs", StringComparison.Ordinal));
+
+			Assert.Null(authorization.Attribute("Condition"));
+			Assert.All(authorization.Ancestors(), ancestor => Assert.Null(ancestor.Attribute("Condition")));
 		}
 
 		static FileInfo? TryFindRepositoryFile(params string[] pathParts)

@@ -123,6 +123,7 @@
     <PackageReference Include="FluentAvaloniaUI" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="DesktopNotifications.Avalonia" />
+    <PackageReference Include="Sentry" VersionOverride="6.9.0" />
     <PackageReference Include="System.Drawing.Common" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>

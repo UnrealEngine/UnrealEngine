@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Collections.Generic;
@@ -30,6 +30,7 @@ namespace UnrealToolbox.Tests
 	/// By default, the fixture clears <see cref="SynchronizationContext"/> so posted snapshot updates execute inline.
 	/// Individual tests may install a custom context when they need to exercise deferred snapshot behavior.
 	/// </summary>
+	[Collection("Sentry")]
 	public class ToolCatalogTests : IDisposable
 	{
 		readonly SynchronizationContext? _previousSyncContext;
@@ -165,9 +166,12 @@ namespace UnrealToolbox.Tests
 				NullLogger<UnrealGameSyncMarketplace>.Instance);
 
 		ToolCatalog CreateCatalog(IToolboxTelemetry telemetry, params IToolMarketplace[] marketplaces)
+			=> CreateCatalog(telemetry, null, marketplaces);
+
+		ToolCatalog CreateCatalog(IToolboxTelemetry telemetry, ToolboxSentry? sentry, params IToolMarketplace[] marketplaces)
 		{
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, sentry: sentry);
 		}
 
 		ToolCatalog CreateCatalog(IProcessRunner processRunner, params IToolMarketplace[] marketplaces)
@@ -324,7 +328,7 @@ namespace UnrealToolbox.Tests
 			return await resultTask;
 		}
 
-		ToolCatalog CreateCatalogWithStateWriter(CatalogStateWriter stateWriter, Action? requestCleanup = null, ILogger<ToolCatalog>? logger = null, IProcessRunner? processRunner = null)
+		ToolCatalog CreateCatalogWithStateWriter(CatalogStateWriter stateWriter, Action? requestCleanup = null, ILogger<ToolCatalog>? logger = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null)
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
@@ -340,7 +344,7 @@ namespace UnrealToolbox.Tests
 				_toolsDir,
 				requestCleanup: requestCleanup,
 				stateWriter: stateWriter,
-				processRunner: processRunner);
+				processRunner: processRunner, sentry: sentry);
 		}
 
 		ToolCatalog CreateCatalogWithMsiSeams(
@@ -356,7 +360,7 @@ namespace UnrealToolbox.Tests
 			MsiProductVersionReader? msiProductVersionReader = null,
 			ManagedToolRootProbe? managedToolRootProbe = null,
 			ManagedToolPathProbe? managedToolPathProbe = null,
-			IToolboxTelemetry? telemetry = null)
+			IToolboxTelemetry? telemetry = null, ToolboxSentry? sentry = null)
 		{
 			IToolboxTelemetry telemetrySink = telemetry ?? new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetrySink.SessionId, "unknown", "unknown");
@@ -381,7 +385,7 @@ namespace UnrealToolbox.Tests
 				isWindows: isWindows,
 				msiExecutablePath: msiExecutablePath,
 				managedToolRootProbe: managedToolRootProbe,
-				managedToolPathProbe: managedToolPathProbe);
+				managedToolPathProbe: managedToolPathProbe, sentry: sentry);
 		}
 
 		ToolCatalog CreateCatalogWithManagedToolProbes(ManagedToolRootProbe rootProbe, ManagedToolPathProbe pathProbe, DirectoryReference? toolsDir = null)
@@ -1144,9 +1148,12 @@ namespace UnrealToolbox.Tests
 			AssertUsesCustomManagedRoot(GetCompletionEvent(telemetry, perToolDeploymentId), true);
 		}
 
-		[Fact]
-		public async Task UpdateCompletionCarriesAttemptedRootBooleanOnSuccessFailureAndCancellation()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task UpdateCompletionCarriesAttemptedRootBooleanOnSuccessFailureAndCancellation(bool tracingEnabled)
 		{
+			using SentryTestScope sentry = new SentryTestScope(tracingEnabled);
 			ToolId toolId = new ToolId("telemetry-update-attempted-root");
 			string managedRoot = Path.Combine(_tempRoot.FullName, "ManagedRoot");
 			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001b3"));
@@ -1173,7 +1180,7 @@ namespace UnrealToolbox.Tests
 				ExtractAsync = (_, _) => Task.FromException(new InvalidOperationException("The attempted update failed.")),
 			};
 
-			await using ToolCatalog catalog = CreateCatalog(telemetry);
+			await using ToolCatalog catalog = CreateCatalog(telemetry, sentry.Sentry);
 			catalog.AutoUpdate = false;
 			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com");
 			ApplyAndFlush(catalog, MakeTool(toolId, "Update Root Telemetry", latest: MakeMarketplaceDeployment(successfulDeploymentId.ToString(), "2.0"), source: source));
@@ -1200,6 +1207,21 @@ namespace UnrealToolbox.Tests
 			AssertUsesCustomManagedRoot(successfulEvent, true);
 			AssertUsesCustomManagedRoot(failedEvent, true);
 			AssertUsesCustomManagedRoot(cancelledEvent, true);
+			await sentry.FlushAsync();
+			Assert.Single(sentry.Transport.Events);
+			if (tracingEnabled)
+			{
+				JsonElement[] transactions = sentry.Transport.Transactions.ToArray();
+				Assert.Equal(3, transactions.Length);
+				Assert.All(transactions, transaction => Assert.Equal("tool.update", transaction.GetProperty("transaction").GetString()));
+				Assert.Equal(new[] { "ok", "internal_error", "cancelled" }, transactions.Select(transaction => transaction.GetProperty("contexts").GetProperty("trace").GetProperty("status").GetString()));
+				Assert.All(transactions, transaction => Assert.Contains(transaction.GetProperty("spans").EnumerateArray(), span => span.GetProperty("op").GetString() == "payload.acquire_extract"));
+			}
+			else
+			{
+				Assert.Empty(sentry.Transport.Transactions);
+			}
+
 		}
 
 		[Fact]
@@ -2129,6 +2151,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task ArchiveInstallFinalWriteFailureRestoresPreOperationStateAndSkipsCleanup()
 		{
+			using SentryTestScope sentry = new SentryTestScope();
 			ToolId toolId = new ToolId("archive-install-state-write-failure");
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000116"));
 			string managedRoot = Path.Combine(_tempRoot.FullName, "ManagedRoot");
@@ -2146,7 +2169,7 @@ namespace UnrealToolbox.Tests
 			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.ToString(), "1.0", directory =>
 				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}"));
 
-			await using ToolCatalog catalog = CreateCatalogWithStateWriter(stateWriter, () => Interlocked.Increment(ref cleanupRequests));
+			await using ToolCatalog catalog = CreateCatalogWithStateWriter(stateWriter, () => Interlocked.Increment(ref cleanupRequests), sentry: sentry.Sentry);
 			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com");
 			ApplyAndFlush(catalog, MakeTool(toolId, "Archive Install State Write Failure", latest: deployment, source: source));
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
@@ -2161,6 +2184,13 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(deploymentId, item.Pending?.Deployment?.Id);
 			Assert.Equal(managedRoot, item.ManagedToolsRoot);
 			Assert.Equal("The deployment state could not be saved.", item.LifecycleError);
+			await sentry.FlushAsync();
+			JsonElement transaction = Assert.Single(sentry.Transport.Transactions);
+			Assert.Equal("tool.install", transaction.GetProperty("transaction").GetString());
+			Assert.Equal("internal_error", transaction.GetProperty("contexts").GetProperty("trace").GetProperty("status").GetString());
+			Assert.Contains(transaction.GetProperty("spans").EnumerateArray(), span => span.GetProperty("op").GetString() == "catalog.persist" && span.GetProperty("status").GetString() == "internal_error");
+			Assert.Single(sentry.Transport.Events);
+
 		}
 
 		[Fact]
@@ -6799,6 +6829,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task ManifestMsiGateCancellationClearsIntentAndAllowsRetry()
 		{
+			using SentryTestScope sentry = new SentryTestScope();
 			ToolId blockerId = new ToolId("manifest-msi-gate-blocker");
 			ToolId targetId = new ToolId("manifest-msi-gate-cancelled");
 			ToolDeploymentId blockerDeploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001b8"));
@@ -6851,7 +6882,7 @@ namespace UnrealToolbox.Tests
 				productCode => productCode == ManifestProductCode ? Volatile.Read(ref blockerRegistered) : Volatile.Read(ref targetRegistered),
 				() => true,
 				() => TestSystemMsiExecPath,
-				stateWriter: stateWriter);
+				stateWriter: stateWriter, sentry: sentry.Sentry);
 			MarketplaceToolDeployment blockerDeployment = MakeMarketplaceDeployment(blockerDeploymentId.ToString(), "1.0", directory =>
 				WriteManifestMsi(directory, "Toolbox.json", "nested/blocker.msi", ManifestProductCode));
 			MarketplaceToolDeployment targetDeployment = MakeMarketplaceDeployment(targetDeploymentId.ToString(), "1.0", directory =>
@@ -6890,6 +6921,12 @@ namespace UnrealToolbox.Tests
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, targetId));
 			Assert.Equal(1, Volatile.Read(ref targetRunnerCalls));
 			Assert.Equal(targetDeploymentId, target.Current?.Id);
+			await sentry.FlushAsync();
+			JsonElement cancelledTrace = Assert.Single(sentry.Transport.Transactions.Where(transaction => transaction.GetProperty("contexts").GetProperty("trace").GetProperty("status").GetString() == "cancelled"));
+			Assert.Contains(cancelledTrace.GetProperty("spans").EnumerateArray(), span => span.GetProperty("op").GetString() == "msi.wait" && span.GetProperty("status").GetString() == "cancelled");
+			Assert.DoesNotContain(cancelledTrace.GetProperty("spans").EnumerateArray(), span => span.GetProperty("op").GetString() == "msi.execute");
+			Assert.Empty(sentry.Transport.Events);
+
 		}
 
 		[Fact]
@@ -7162,6 +7199,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task ManifestMsiPersistsSuccessfulTerminalResultAfterDeploymentCancellation()
 		{
+			using SentryTestScope sentry = new SentryTestScope();
 			ToolId toolId = new ToolId("manifest-msi-post-start-cancellation-tool");
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000040"));
 			TaskCompletionSource runnerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -7185,7 +7223,7 @@ namespace UnrealToolbox.Tests
 				packageReader,
 				productCode => productCode == ManifestProductCode && Volatile.Read(ref registered),
 				() => true,
-				() => TestSystemMsiExecPath);
+				() => TestSystemMsiExecPath, sentry: sentry.Sentry);
 
 			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
 				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
@@ -7208,6 +7246,13 @@ namespace UnrealToolbox.Tests
 			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
 			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
 			Assert.Equal(ManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+			await sentry.FlushAsync();
+			JsonElement transaction = Assert.Single(sentry.Transport.Transactions);
+			Assert.Equal("ok", transaction.GetProperty("contexts").GetProperty("trace").GetProperty("status").GetString());
+			JsonElement execution = Assert.Single(transaction.GetProperty("spans").EnumerateArray().Where(span => span.GetProperty("op").GetString() == "msi.execute"));
+			Assert.Equal("ok", execution.GetProperty("status").GetString());
+			Assert.Empty(sentry.Transport.Events);
+
 		}
 
 		[Fact]
@@ -9032,6 +9077,7 @@ namespace UnrealToolbox.Tests
 					new ToolDeploymentInfo(firstDeployment.Id, firstDeployment.Version),
 					null!,
 					false,
+					null!,
 					CancellationToken.None
 				})!;
 				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9053,6 +9099,7 @@ namespace UnrealToolbox.Tests
 					new ToolDeploymentInfo(secondDeployment.Id, secondDeployment.Version),
 					null!,
 					false,
+					null!,
 					CancellationToken.None
 				})!;
 				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9096,6 +9143,7 @@ namespace UnrealToolbox.Tests
 					new ToolDeploymentInfo(firstDeployment.Id, firstDeployment.Version),
 					null!,
 					false,
+					null!,
 					CancellationToken.None
 				})!;
 				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9117,6 +9165,7 @@ namespace UnrealToolbox.Tests
 					new ToolDeploymentInfo(secondDeployment.Id, secondDeployment.Version),
 					null!,
 					false,
+					null!,
 					CancellationToken.None
 				})!;
 				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9153,6 +9202,7 @@ namespace UnrealToolbox.Tests
 				new ToolDeploymentInfo(deployment.Id, deployment.Version),
 				null!,
 				false,
+				null!,
 				CancellationToken.None
 			})!;
 			await updateTask;
@@ -9183,6 +9233,7 @@ namespace UnrealToolbox.Tests
 					new ToolDeploymentInfo(deployment.Id, deployment.Version),
 					null!,
 					false,
+					null!,
 					CancellationToken.None
 				})!;
 

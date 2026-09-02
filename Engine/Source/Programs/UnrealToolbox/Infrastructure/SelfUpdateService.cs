@@ -256,6 +256,7 @@ namespace UnrealToolbox
 		readonly ToolId _toolId;
 		readonly ILogger _logger;
 		readonly IToolboxTelemetry _telemetry;
+		readonly ToolboxSentry _sentry;
 		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
 		readonly SemaphoreSlim _updateStateLock = new SemaphoreSlim(1, 1);
 		readonly object _restartOperationLock = new object();
@@ -265,7 +266,7 @@ namespace UnrealToolbox
 
 		public event Action? OnUpdateReady;
 
-		public SelfUpdateService(IHordeClientProvider hordeClientProvider, SelfUpdateDeploySettings settings, ILogger<SelfUpdateService> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder)
+		public SelfUpdateService(IHordeClientProvider hordeClientProvider, SelfUpdateDeploySettings settings, ILogger<SelfUpdateService> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, ToolboxSentry? sentry = null)
 		{
 			if (String.IsNullOrWhiteSpace(settings.ToolId))
 			{
@@ -277,6 +278,7 @@ namespace UnrealToolbox
 			_toolId = new ToolId(settings.ToolId);
 			_logger = logger;
 			_telemetry = telemetry;
+			_sentry = sentry ?? ToolboxSentry.Disabled;
 			_telemetryEventBuilder = telemetryEventBuilder;
 		}
 
@@ -343,27 +345,62 @@ namespace UnrealToolbox
 
 		async Task<bool> PrepareRestartCoreAsync(Func<bool> isUpdatePending, Action recordRestartRequested, CancellationToken cancellationToken)
 		{
-			await _updateStateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+			using ToolboxSentry.Operation? rootOperation = _sentry.StartOperation("self_update.restart_prepare");
 			try
 			{
-				if (_restartPrepared || !isUpdatePending())
+				using (ToolboxSentry.Operation? operation = _sentry.StartChild("self_update.wait"))
 				{
-					return false;
+					try
+					{
+						await _updateStateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+						operation?.SetOutcome("acquired");
+					}
+					catch (Exception ex)
+					{
+						operation?.Fail(ex, capture: false);
+						throw;
+					}
 				}
+				try
+				{
+					if (_restartPrepared || !isUpdatePending())
+					{
+						rootOperation?.SetOutcome("not_pending_or_already_prepared");
+						return false;
+					}
 
-				_restartPrepared = true;
-				recordRestartRequested();
-				return true;
+					_restartPrepared = true;
+					recordRestartRequested();
+					rootOperation?.SetOutcome("restart_prepared");
+					return true;
+				}
+				finally
+				{
+					_updateStateLock.Release();
+				}
 			}
-			finally
+			catch (Exception ex)
 			{
-				_updateStateLock.Release();
+				rootOperation?.Fail(ex, capture: false);
+				throw;
 			}
 		}
 
 		internal async Task<bool> RunStagingOperationAsync(Func<CancellationToken, Task> stageUpdate, CancellationToken cancellationToken)
 		{
-			await _updateStateLock.WaitAsync(cancellationToken);
+			using (ToolboxSentry.Operation? operation = _sentry.StartChild("self_update.wait"))
+			{
+				try
+				{
+					await _updateStateLock.WaitAsync(cancellationToken);
+					operation?.SetOutcome("acquired");
+				}
+				catch (Exception ex)
+				{
+					operation?.Fail(ex, capture: false);
+					throw;
+				}
+			}
 			try
 			{
 				if (_restartPrepared)
@@ -403,6 +440,10 @@ namespace UnrealToolbox
 				}
 				catch (Exception ex)
 				{
+					if (ex is not OperationCanceledException && ClassifySelfUpdateError(ex) == ToolboxTelemetryErrorKind.Unknown)
+					{
+						_sentry.CaptureException(ex, "self_update.check");
+					}
 					_logger.LogError(ex, "Error checking for updates: {Message}", ex.Message);
 				}
 				await delayAsync(TimeSpan.FromMinutes(3.0), cancellationToken);
@@ -411,51 +452,84 @@ namespace UnrealToolbox
 
 		async Task CheckForUpdateAsync(CancellationToken cancellationToken)
 		{
-			SelfUpdateState? selfUpdate = Program.Update;
-			if (selfUpdate == null)
-			{
-				return;
-			}
-
-			string? fromVersion = selfUpdate.CurrentVersionString;
-			long checkStartTimestamp = Stopwatch.GetTimestamp();
-
-			using IHordeClientRef? clientRef = _hordeClientProvider.GetClientRef();
-			if (clientRef == null)
-			{
-				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, false, fromVersion, null, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.Auth);
-				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
-				return;
-			}
-
-			ITool? tool;
+			using ToolboxSentry.Operation? rootOperation = _sentry.StartOperation("self_update.check");
 			try
 			{
-				tool = await clientRef.Client.Tools.GetAsync(_toolId, cancellationToken);
-			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-			{
-				throw;
+				SelfUpdateState? selfUpdate = Program.Update;
+				if (selfUpdate == null)
+				{
+					rootOperation?.SetOutcome("unavailable");
+					return;
+				}
+
+				string? fromVersion = selfUpdate.CurrentVersionString;
+				long checkStartTimestamp = Stopwatch.GetTimestamp();
+
+				using IHordeClientRef? clientRef = _hordeClientProvider.GetClientRef();
+				if (clientRef == null)
+				{
+					rootOperation?.SetOutcome("authentication_required", Sentry.SpanStatus.Unauthenticated);
+					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, false, fromVersion, null, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.Auth);
+					_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+					return;
+				}
+
+				ITool? tool;
+				try
+				{
+					using (ToolboxSentry.Operation? operation = _sentry.StartChild("self_update.feed"))
+					{
+						try
+						{
+							tool = await clientRef.Client.Tools.GetAsync(_toolId, cancellationToken);
+							operation?.SetOutcome("success");
+						}
+						catch (Exception ex)
+						{
+							operation?.Fail(ex, capture: false);
+							if (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested)
+							{
+								operation?.SetOutcome("timeout", Sentry.SpanStatus.DeadlineExceeded);
+							}
+							throw;
+						}
+					}
+				}
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+				{
+					throw;
+				}
+				catch (Exception ex)
+				{
+					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, false, fromVersion, null, GetElapsedMilliseconds(checkStartTimestamp), ClassifySelfUpdateError(ex));
+					_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+					throw;
+				}
+
+				if (tool == null || tool.Deployments.Count == 0)
+				{
+					rootOperation?.SetOutcome("missing_deployment", Sentry.SpanStatus.NotFound);
+					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, false, fromVersion, null, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.MissingFile);
+					_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+					return;
+				}
+
+				IToolDeployment deployment = tool.Deployments[^1];
+				_logger.LogInformation("Latest deployment is {Id} ({Version})", deployment.Id, deployment.Version);
+				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, true, fromVersion, deployment.Version, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.None);
+
+				bool staged = await RunStagingOperationAsync(token => StageDeploymentAsync(selfUpdate, deployment, fromVersion, token), cancellationToken);
+				rootOperation?.SetOutcome(!staged ? "restart_prepared" : selfUpdate.IsUpdatePending() ? "update_ready" : "no_update");
 			}
 			catch (Exception ex)
 			{
-				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, false, fromVersion, null, GetElapsedMilliseconds(checkStartTimestamp), ClassifySelfUpdateError(ex));
-				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				rootOperation?.Fail(ex, capture: false);
+				if (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested)
+				{
+					rootOperation?.SetOutcome("timeout", Sentry.SpanStatus.DeadlineExceeded);
+				}
 				throw;
 			}
-
-			if (tool == null || tool.Deployments.Count == 0)
-			{
-				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, false, fromVersion, null, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.MissingFile);
-				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
-				return;
-			}
-
-			IToolDeployment deployment = tool.Deployments[^1];
-			_logger.LogInformation("Latest deployment is {Id} ({Version})", deployment.Id, deployment.Version);
-			RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, true, fromVersion, deployment.Version, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.None);
-
-			await RunStagingOperationAsync(token => StageDeploymentAsync(selfUpdate, deployment, fromVersion, token), cancellationToken);
 		}
 
 		async Task StageDeploymentAsync(SelfUpdateState selfUpdate, IToolDeployment deployment, string? fromVersion, CancellationToken cancellationToken)
@@ -468,16 +542,56 @@ namespace UnrealToolbox
 				long downloadStartTimestamp = Stopwatch.GetTimestamp();
 				try
 				{
-					selfUpdate.UpdateVersion = null;
+					using (ToolboxSentry.Operation? operation = _sentry.StartChild("self_update.persist"))
+					{
+						try
+						{
+							selfUpdate.UpdateVersion = null;
+							operation?.SetOutcome("success");
+						}
+						catch (Exception ex)
+						{
+							operation?.Fail(ex, capture: false);
+							throw;
+						}
+					}
 
 					DirectoryReference updateDir = selfUpdate.UpdateDir;
 					DirectoryReference.CreateDirectory(updateDir);
 
 					FileUtils.ForceDeleteDirectoryContents(updateDir);
 
-					await deployment.Content.ExtractAsync(updateDir.ToDirectoryInfo(), new ExtractOptions(), _logger, cancellationToken);
+					using (ToolboxSentry.Operation? operation = _sentry.StartChild("payload.acquire_extract"))
+					{
+						try
+						{
+							await deployment.Content.ExtractAsync(updateDir.ToDirectoryInfo(), new ExtractOptions(), _logger, cancellationToken);
+							operation?.SetOutcome("success");
+						}
+						catch (Exception ex)
+						{
+							operation?.Fail(ex, capture: false);
+							if (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested)
+							{
+								operation?.SetOutcome("timeout", Sentry.SpanStatus.DeadlineExceeded);
+							}
+							throw;
+						}
+					}
 
-					selfUpdate.UpdateVersion = updateVersion;
+					using (ToolboxSentry.Operation? operation = _sentry.StartChild("self_update.persist"))
+					{
+						try
+						{
+							selfUpdate.UpdateVersion = updateVersion;
+							operation?.SetOutcome("success");
+						}
+						catch (Exception ex)
+						{
+							operation?.Fail(ex, capture: false);
+							throw;
+						}
+					}
 					_logger.LogInformation("Extracted {UpdateVersion} to {UpdateDir}", updateVersion, updateDir);
 					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Download, true, fromVersion, deployment.Version, GetElapsedMilliseconds(downloadStartTimestamp), ToolboxTelemetryErrorKind.None);
 				}
