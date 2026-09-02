@@ -915,6 +915,11 @@ void IControlRigEditorAssetInterface::SetPreviewMesh(USkeletalMesh* PreviewMesh,
 	if(bMarkAsDirty)
 	{
 		Modify();
+
+		if(URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(GetRuntimeAssetInterface().GetObject()))
+		{
+			RuntimeAsset->Modify();
+		}
 	}
 
 	SetPreviewMeshImpl(PreviewMesh);
