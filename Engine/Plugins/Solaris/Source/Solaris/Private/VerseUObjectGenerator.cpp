@@ -553,8 +553,12 @@ void FUObjectGenerator::AddAdditionalInitCDODependency(UObject* Object, UObject*
 {
 	if (DelayedImportAsIndex == INDEX_NONE)
 	{
-		FTaskInfo& TaskInfo = GetOrAddTaskInfo(Dependency);
-		GetOrAddTaskInfo(Object).AdditionalInitCDODependencies.AddUnique(int(&TaskInfo - &TaskInfos[0]));
+		int32 DependencyTaskIndex;
+		{
+			const FTaskInfo& DependencyTask = GetOrAddTaskInfo(Dependency);
+			DependencyTaskIndex = UE_PTRDIFF_TO_INT32(&DependencyTask - TaskInfos.GetData());
+		}
+		GetOrAddTaskInfo(Object).AdditionalInitCDODependencies.AddUnique(DependencyTaskIndex);
 	}
 	else
 	{
@@ -634,7 +638,6 @@ void FUObjectGenerator::AddObjectPropertyPatch(int DelayedImportAsIndex, FObject
 	FTaskInfo& TaskInfo = TaskInfos[DelayedImportAsIndex];
 	check(TaskInfo.DelayedImportAs.IsValid());
 	TaskInfo.DelayedImportAs->ObjectPropertyPatches.Emplace(Property);
-	AddDelayedImportAsDependency(TaskInfo, Property->GetOwnerUObject(), DelayedImportAsIndex, ETaskMask::InitCDO);
 }
 
 bool FUObjectGenerator::Link(TArray<FDiagnostic>& OutDiagnostics, ELinkMode LinkMode)
