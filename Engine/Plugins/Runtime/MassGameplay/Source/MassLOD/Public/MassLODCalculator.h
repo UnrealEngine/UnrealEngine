@@ -706,8 +706,10 @@ void TMassLODCalculator<FLODLogic>::AdjustLODFromCount(FMassExecutionContext& Co
 				}
 
 				const float DistanceToViewerSq = GetDistanceToViewerSq<bMaximizeCountPerViewer>(EntityPerViewerInfo, ViewerIdx, FLT_MAX);
-				// Using the prev visibility here as it was already updated for this frame in the CalculateLOD method and we want the previous one
-				const bool bIsVisibleByViewer = GetPrevVisibilityPerViewer<bCalculateVisibilityPerViewer>(EntityLOD, ViewerIdx, EMassVisibility::Max) == EMassVisibility::CanBeSeen;
+				// Same reconstruction as the whole-entity visibility below: recompute from the hysteresis input and the collected frustum distance
+				const bool bIsVisibleByViewer = CalculateVisibility(
+					GetPrevVisibilityPerViewer<bCalculateVisibilityPerViewer>(EntityLOD, ViewerIdx, EMassVisibility::Max) == EMassVisibility::CanBeSeen,
+					GetDistanceToFrustum<bCalculateVisibilityPerViewer>(EntityPerViewerInfo, ViewerIdx, FLT_MAX));
 				EMassLOD::Type LODPerViewer = GetLODPerViewer<bCalculateLODPerViewer>(EntityLOD, ViewerIdx, EntityLOD.LOD);
 
 				LODPerViewer = ComputeLODFromSettings<bCalculateVisibilityPerViewer>(LODPerViewer, DistanceToViewerSq, bIsVisibleByViewer, nullptr, RuntimeDataPerViewer[ViewerIdx]);
@@ -721,8 +723,11 @@ void TMassLODCalculator<FLODLogic>::AdjustLODFromCount(FMassExecutionContext& Co
 			}
 		}
 
-		// Using the prev visibility here as it was already updated for this frame in the CalculateLOD method and we want the previous one
-		const bool bIsVisibleByAViewer = GetPrevVisibility<bCalculateVisibility>(EntityLOD, EMassVisibility::Max) == EMassVisibility::CanBeSeen;
+		// Recompute this frame's frustum visibility from the same inputs CalculateLOD used (PrevVisibility is the hysteresis input, the collected
+		// frustum distance is unchanged since), keeping this pass on the same distance curve the entity was bucketed with
+		const bool bIsVisibleByAViewer = CalculateVisibility(
+			GetPrevVisibility<bCalculateVisibility>(EntityLOD, EMassVisibility::Max) == EMassVisibility::CanBeSeen,
+			GetClosestDistanceToFrustum<bCalculateVisibility>(EntityViewersInfo, FLT_MAX));
 		EMassLOD::Type NewLOD = ComputeLODFromSettings<bCalculateVisibility>(EntityLOD.PrevLOD, EntityViewersInfo.ClosestViewerDistanceSq, bIsVisibleByAViewer, nullptr, RuntimeData);
 
 		// Maybe the highest of all the viewers is now lower than the global entity LOD, make sure to update it accordingly
@@ -747,9 +752,13 @@ void TMassLODCalculator<FLODLogic>::AdjustLODFromCount(FMassExecutionContext& Co
 					// Need to clamp as the Sqrt is not precise enough and always end up with floating calculation errors
 					const float DistanceBetweenLODThresholdAndEntity = FMath::Max(FMath::Sqrt(EntityViewersInfo.ClosestViewerDistanceSq) - AdjustedLODDistance[NewLOD], 0.f);
 
-					// Derive significance from distance between viewer and where the agent stands between both LOD threshold
+					// Derive significance from distance between viewer and where the agent stands between both LOD threshold.
+					// Count adjustment can collapse neighboring distances to (nearly) the same value; clamp to keep significance within
+					// [NewLOD, NewLOD + 1], a fully collapsed band mapping to NewLOD
 					const float AdjustedDistanceBetweenCurrentLODAndNext = AdjustedLODDistance[NewLOD + 1] - AdjustedLODDistance[NewLOD];
-					const float PartialLODSignificance = DistanceBetweenLODThresholdAndEntity / AdjustedDistanceBetweenCurrentLODAndNext;
+					const float PartialLODSignificance = AdjustedDistanceBetweenCurrentLODAndNext > 0.f
+						? FMath::Min(DistanceBetweenLODThresholdAndEntity / AdjustedDistanceBetweenCurrentLODAndNext, 1.f)
+						: 0.f;
 					LODSignificance = float(NewLOD) + PartialLODSignificance;
 				}
 

@@ -130,7 +130,11 @@ void TMassLODCollector<FLODLogic>::CollectLODInfo(FMassExecutionContext& Context
 
 				if constexpr (bCollectDistanceToFrustum)
 				{
-					const float DistanceToFrustum = Viewer.Frustum.DistanceTo(EntityLocation);
+					// Max with the backward distance, exactly the missing back plane's contribution: the four-plane DistanceTo alone
+					// reports d * sin(half FOV) for a point at distance d directly behind the viewer
+					const float DistanceToFrustum = FMath::Max(
+						Viewer.Frustum.DistanceTo(EntityLocation),
+						static_cast<float>(-(ViewerToEntity | Viewer.Direction)));
 					SetDistanceToFrustum<bCollectDistanceToFrustumPerViewer>(EntityInfoPerViewer, ViewerIdx, DistanceToFrustum);
 					if (ClosestDistanceToFrustum > DistanceToFrustum)
 					{

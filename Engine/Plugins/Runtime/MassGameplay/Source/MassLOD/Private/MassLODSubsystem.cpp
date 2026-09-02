@@ -415,7 +415,22 @@ void UMassLODSubsystem::SynchronizeViewers()
 			ViewerInfo.bEnabled = LevelVC && LevelVC->IsPerspective();
 			ViewerInfo.Location = LevelVC->GetViewLocation();
 			ViewerInfo.Rotation = LevelVC->GetViewRotation();
-			
+			if (LevelVC->ViewFOV > 0.f)
+			{
+				ViewerInfo.FOV = LevelVC->ViewFOV;
+			}
+			// The AspectRatio member only tracks locked-camera views; unconstrained viewports render with the viewport rect's ratio
+			if (LevelVC->IsAspectRatioConstrained())
+			{
+				if (LevelVC->AspectRatio > 0.f)
+				{
+					ViewerInfo.AspectRatio = LevelVC->AspectRatio;
+				}
+			}
+			else if (LevelVC->Viewport && LevelVC->Viewport->GetSizeXY().X > 0 && LevelVC->Viewport->GetSizeXY().Y > 0)
+			{
+				ViewerInfo.AspectRatio = LevelVC->Viewport->GetDesiredAspectRatio();
+			}
 		}
 #endif // WITH_EDITOR
 		else

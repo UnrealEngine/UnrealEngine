@@ -143,7 +143,10 @@ struct FViewerLODInfo
 	/* Boolean indicating the viewer is local or not */
 	bool bLocal = false;
 
-	/* Boolean indicating the viewer data needs to be cleared */
+	/**
+	 * Set only for the single CacheViewerInformation call that observes this slot's handle change; consumers storing
+	 * per-viewer data must visit every entity that frame or stale values survive the slot's reuse.
+	 */
 	bool bClearData = false;
 
 	/** The handle to the viewer */
