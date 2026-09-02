@@ -8,6 +8,7 @@
 #include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "CoreGlobals.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoStoreOnDemand.h"
@@ -284,6 +285,7 @@ const FOnDemandPackageStoreBackend::FOnDemandPackageStoreEntry* FOnDemandPackage
 
 void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDemandContainer>& MountedContainers)
 {
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore/PackageStore"));
 	check(EntriesMutex.IsLocked());
 	Containers.Empty(MountedContainers.Num());
 
