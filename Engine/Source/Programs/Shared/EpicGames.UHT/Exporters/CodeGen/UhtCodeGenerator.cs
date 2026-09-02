@@ -63,27 +63,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			List<Task?> generatedModules = new(Session.Modules.Count);
 			foreach (UhtModule module in Session.Modules)
 			{
-				bool writeHeader = false;
 				prereqs.Clear();
 				foreach (UhtHeaderFile headerFile in module.Headers)
 				{
 					prereqs.Add(headerTasks[headerFile.HeaderFileTypeIndex]);
-					if (!writeHeader)
-					{
-						foreach (UhtType type in headerFile.Children)
-						{
-							if (type is UhtClass classObj)
-							{
-								if (classObj.ClassType != UhtClassType.NativeInterface &&
-									classObj.ClassFlags.HasExactFlags(EClassFlags.Native | EClassFlags.Intrinsic, EClassFlags.Native) &&
-									!classObj.ClassExportFlags.HasAllFlags(UhtClassExportFlags.NoExport))
-								{
-									writeHeader = true;
-									break;
-								}
-							}
-						}
-					}
 				}
 
 				generatedModules.Add(Factory.CreateTask(prereqs,
@@ -91,10 +74,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						List<UhtHeaderFile> moduleSortedHeaders = GetSortedHeaderFiles(module);
 						UhtObjectLinker linker = new(TypeInfo, module);
-						if (writeHeader)
-						{
-							new UhtPackageCodeGeneratorHFile(linker).Generate(factory, moduleSortedHeaders);
-						}
+						new UhtPackageCodeGeneratorHFile(linker).Generate(factory, moduleSortedHeaders);
 						new UhtPackageCodeGeneratorCppFile(linker).Generate(factory, moduleSortedHeaders);
 					}));
 			}
