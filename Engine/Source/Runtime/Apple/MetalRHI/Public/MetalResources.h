@@ -654,11 +654,12 @@ public:
         return BindlessHandle;
     }
 	
-	FMetalSurface* SurfaceOverride;
+	TRefCountPtr<FMetalSurface> SurfaceOverride;
 
-	void RelinkToSurfaceOverride()
+	void SetSurfaceOverride(FMetalSurface* NewSurface)
 	{
 		Unlink();
+		SurfaceOverride = NewSurface;
 		if (SurfaceOverride)
 		{
 			LinkHead(SurfaceOverride->LinkedViews);

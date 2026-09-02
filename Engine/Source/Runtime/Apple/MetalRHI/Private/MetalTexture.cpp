@@ -2275,10 +2275,8 @@ void FMetalDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdList
 			{
 				FMetalSurface* NewSurface = GetMetalSurfaceFromRHITexture(NewTexture);
 
-				MetalTextureRefSRV->SurfaceOverride = NewSurface;
-
-				// See FMetalShaderResourceView::RelinkToSurfaceOverride: without this, a later FMetalSurface::OnAllocationMoved on NewSurface would never find this view.
-				MetalTextureRefSRV->RelinkToSurfaceOverride();
+				// Relinks onto NewSurface's LinkedViews: without that, a later FMetalSurface::OnAllocationMoved on NewSurface would never find this view.
+				MetalTextureRefSRV->SetSurfaceOverride(NewSurface);
 
 				FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
 				MetalTextureRefSRV->UpdateView(&Context, false);
