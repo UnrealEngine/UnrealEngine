@@ -475,6 +475,20 @@ void FChangelistService::DeleteShelvedFiles(TFunction<void(const FSCCommand&)> O
 void FChangelistService::ReplaceShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::ReplaceShelvedFiles);
+
+	// 'p4 shelve -r' rebuilds the shelf from the files open in the CL: with none open it empties the
+	// shelf and then reports it had nothing to shelve, so the shelf is the only copy of the change.
+	if (Changelist.Files.IsEmpty())
+	{
+		UE_LOGF(LogSubmitToolP4, Error, "CL %ls has no open files, not replacing its shelf", *GetCLID());
+
+		if (OnComplete.IsSet())
+		{
+			OnComplete(FSCCommand());
+		}
+		return;
+	}
+
 	UE_LOGF(LogSubmitToolP4, Log, "Replacing shelved files in CL %ls...", *GetCLID());
 
 	SourceControlService->RunCommand(TEXT("shelve"), { TEXT("-r") , TEXT("-c"), GetCLID() }, FOnSCCCommandComplete::CreateLambda(
@@ -1208,6 +1222,26 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::EnsureShelfIsCurrent);
 
 	bIsShelfReady = false;
+
+	if (Changelist.Files.IsEmpty())
+	{
+		if (HasShelvedFiles())
+		{
+			UE_LOGF(LogSubmitToolP4, Warning, "CL %ls has no open files, using its existing shelf as-is", *GetCLID());
+			bIsShelfReady = true;
+		}
+		else
+		{
+			UE_LOGF(LogSubmitToolP4, Error, "CL %ls has no open files and no shelved files, there is nothing to shelve", *GetCLID());
+		}
+
+		if (OnShelfReady)
+		{
+			OnShelfReady(bIsShelfReady);
+		}
+		return;
+	}
+
 	if (HasShelvedFiles())
 	{
 		CheckShelfIsUpToDate([this, OnShelfReady](bool bIsUpToDate, TArray<FString> InFilesOutOfDate) {
