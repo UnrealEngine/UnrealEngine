@@ -421,11 +421,27 @@ DenseSet<Function*> GatherNonTransactionalFunctions(
     // functions whose ALL callers are in excluded or non-transactional contexts.
     // "Non-transactional context" includes: atexit/cxa_atexit registration,
     // autortfm_open/transact_then_open calls, and IsClosed()-guarded blocks.
-    Function* const RtfmOpen = M.getFunction(ImportedFunctions::Names::Open);
-    Function* const RtfmOpenNoSanitize = M.getFunction(ImportedFunctions::Names::OpenNoSanitize);
-    Function* const RtfmTransactThenOpen = M.getFunction(ImportedFunctions::Names::TransactThenOpen);
-    Function* const AtExit = M.getFunction(ImportedFunctions::Names::AtExit);
-    Function* const CxaAtExit = M.getFunction(ImportedFunctions::Names::CxaAtExit);
+    //
+    // Only the entry points this module actually references are collected.
+    // M.getFunction returns nullptr for the rest, and a nullptr must never be
+    // compared against a call's callee: CallBase::getCalledFunction also
+    // returns nullptr when the call's function type does not match the
+    // callee's (e.g. an MS ABI vcall thunk `void (ptr, ...)` called as
+    // `i32 (ptr, i32)`), and nullptr == nullptr would misclassify that call
+    // as an atexit-style registration.
+    SmallPtrSet<Function*, 8> NonTransactionalEntryPoints;
+    for (const char* const Name : {
+        ImportedFunctions::Names::Open,
+        ImportedFunctions::Names::OpenNoSanitize,
+        ImportedFunctions::Names::TransactThenOpen,
+        ImportedFunctions::Names::AtExit,
+        ImportedFunctions::Names::CxaAtExit})
+    {
+        if (Function* const F = M.getFunction(Name))
+        {
+            NonTransactionalEntryPoints.insert(F);
+        }
+    }
 
     auto IsInOpenOnlyBlock = [&](Instruction& I) -> bool
     {
@@ -439,46 +455,58 @@ DenseSet<Function*> GatherNonTransactionalFunctions(
         return It->second.count(I.getParent()) != 0;
     };
 
-    auto AllUsersAreExcluded = [&](Function& Fn)
+    auto AllUsesAreExcluded = [&](Function& Fn)
     {
-        for (User* const U : Fn.users())
+        // Walk uses rather than users: one call can reference Fn both as its
+        // callee and as an argument, and each occurrence is classified on its
+        // own.
+        for (Use& U : Fn.uses())
         {
-            CallBase* const Call = dyn_cast<CallBase>(U);
+            CallBase* const Call = dyn_cast<CallBase>(U.getUser());
             if (!Call)
             {
                 return false;
             }
 
-            // If Fn is passed as an argument (not the call target) to one of
-            // these known non-transactional entry points, skip this use.
+            // Fn is the call target. isCallee is a structural check on the
+            // operand, so it also recognises direct calls whose function type
+            // differs from Fn's (which getCalledFunction() would report as
+            // an indirect call).
+            if (Call->isCallee(&U))
+            {
+                // Caller is already excluded. Checked first as it is a single
+                // set lookup, whereas IsInOpenOnlyBlock may need to build a
+                // dominator tree on a cache miss.
+                if (Exclude.contains(Call->getFunction()))
+                {
+                    continue;
+                }
+
+                // Call site is in an IsClosed()-guarded open block.
+                if (IsInOpenOnlyBlock(*Call))
+                {
+                    continue;
+                }
+
+                return false;
+            }
+
+            // Fn is passed as an argument to a known non-transactional entry
+            // point (atexit, autortfm_open, ...) - that registration never
+            // runs Fn in the closed. The set lookup goes first: it is cheaper
+            // than walking the operands, and it rejects indirect calls (null
+            // callee) and every other callee without looking at them.
             Function* const CalledFunction = Call->getCalledFunction();
-            if (CalledFunction == AtExit ||
-                CalledFunction == CxaAtExit ||
-                CalledFunction == RtfmOpen ||
-                CalledFunction == RtfmOpenNoSanitize ||
-                CalledFunction == RtfmTransactThenOpen)
+            if (CalledFunction &&
+                NonTransactionalEntryPoints.contains(CalledFunction) &&
+                Call->isArgOperand(&U))
             {
                 continue;
             }
 
-            // Fn used as argument to some other call (not as the call target).
-            if (CalledFunction != &Fn)
-            {
-                return false;
-            }
-
-            // Call site is in an IsClosed()-guarded open block.
-            if (IsInOpenOnlyBlock(*Call))
-            {
-                continue;
-            }
-
-            // Caller is already excluded.
-            Function* const Caller = Call->getFunction();
-            if (!Exclude.contains(Caller))
-            {
-                return false;
-            }
+            // Fn used as an argument to some other call, or in an operand
+            // bundle - its address escapes.
+            return false;
         }
         return true;
     };
@@ -492,7 +520,7 @@ DenseSet<Function*> GatherNonTransactionalFunctions(
             const bool bIsInternalOrLinkOnceODR =
                 F.getLinkage() == GlobalValue::InternalLinkage ||
                 F.getLinkage() == GlobalValue::LinkOnceODRLinkage;
-            if (bIsInternalOrLinkOnceODR && !Exclude.contains(&F) && AllUsersAreExcluded(F))
+            if (bIsInternalOrLinkOnceODR && !Exclude.contains(&F) && AllUsesAreExcluded(F))
             {
                 Exclude.insert(&F);
                 Changed = true;
