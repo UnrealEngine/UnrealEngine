@@ -207,8 +207,8 @@ public:
 	 */
 	inline int32 GetIndex() const { return PackedIndex; }
 
-	/** Simple comparison against the invalid values used before/after scene add/remove. */
-	inline bool IsIndexValid() const { return PackedIndex != INDEX_NONE && PackedIndex != MAX_int32; }
+	/** True if the primitive is currently in the scene. */
+	inline bool IsIndexValid() const { return PersistentIndex.IsValid(); }
 
 	/**
 	 * Persistent index of the primitive in the range [0, FScene::GetMaxPersistentPrimitiveIndex() ). Where the max is never higher than the high watermark of the primitives in the scene.

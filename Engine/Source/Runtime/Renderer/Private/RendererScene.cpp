@@ -794,7 +794,7 @@ static void TArraySwapElements(TScenePrimitiveArray<T>& Array, int i1, int i2)
 void FScene::AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform)
 {
 	// Must always be a novel primitive that is added
-	check(PrimitiveSceneInfo->PackedIndex == INDEX_NONE);
+	check(!PrimitiveSceneInfo->GetPersistentIndex().IsValid());
 	PrimitiveUpdates.EnqueueAdd(PrimitiveSceneInfo);
 
 	if (PreviousTransform.IsSet())
@@ -4907,6 +4907,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->PersistentIndex;
 				PrimitiveData.Free(PersistentIndex);
 				PersistentToPackedIndexMap[PersistentIndex.Index] = INDEX_NONE;
+				PrimitiveSceneInfo->PersistentIndex = FPersistentPrimitiveIndex{};
 			}
 
 			RemovedLocalPrimitiveSceneInfos.RemoveAt(StartIndex, RemovedLocalPrimitiveSceneInfos.Num() - StartIndex, EAllowShrinking::No);
@@ -5214,7 +5215,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			const FVector& AttachmentRootPosition = Item.Payload.AttachmentRootPosition;
 			const FPersistentPrimitiveIndex PersistentIndex = Item.SceneInfo->GetPersistentIndex();
 
-			check(PrimitiveSceneProxy->GetPrimitiveSceneInfo()->PackedIndex != INDEX_NONE);
+			check(PersistentIndex.IsValid());
 
 			FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
 
@@ -5392,7 +5393,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			SceneProxy->SetDrawDistance_RenderThread(MinDrawDistance, MaxDrawDistance, VirtualTextureMaxDrawDistance);
 
-			if (SceneInfo->PackedIndex != INDEX_NONE)
+			if (SceneInfo->GetPersistentIndex().IsValid())
 			{
 				FPrimitiveBounds& Bounds = PrimitiveBoundsRW[SceneInfo->GetPersistentIndex()];
 				Bounds.MinDrawDistance = SceneProxy->GetMinDrawDistance();
