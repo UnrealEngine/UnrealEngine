@@ -127,6 +127,12 @@ namespace UE::GameplayEffect
 		TEXT("Default: True.  When enabled we will prevent all the Pending Gameplay Effects Head from pointing to itself through Next pointers during teardown to prevent any double call to delete."),
 		ECVF_Default);
 
+	TAutoConsoleVariable<bool> CVarFixPendingGameplayEffectNextAtUninitialize(
+		TEXT("AbilitySystem.Fix.PendingGameplayEffectNextAtUninitialize"),
+		true,
+		TEXT("Default: True.  When enabled we reset the pending Gameplay Effect tail pointer after Uninitialize drains the pending list, so it cannot be left pointing into a freed node."),
+		ECVF_Default);
+
 #if WITH_EDITOR
 	namespace EditorOnly
 	{
@@ -5344,6 +5350,14 @@ void FActiveGameplayEffectsContainer::Uninitialize()
 		}
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (CVarFixPendingGameplayEffectNextAtUninitialize.GetValueOnAnyThread())
+	{
+		// The drain above freed every pending node, so PendingGameplayEffectNext is left pointing into one of
+		// them (&FreedNode->PendingNext). Reset it the same way DecrementLock does at the end of a scope lock,
+		// so the tail pointer never outlives the nodes it points at.
+		PendingGameplayEffectNext = &PendingGameplayEffectHead;
+	}
 }
 
 bool FActiveGameplayEffectsContainer::IsServerWorldTimeAvailable() const
@@ -6495,6 +6509,16 @@ void FActiveGameplayEffectsContainer::DecrementLock()
 
 		while (PendingGameplayEffect != Stop)
 		{
+			if (PendingGameplayEffect == nullptr)
+			{
+				// The pending list is null terminated, so reaching null means it ended before the recorded
+				// tail. Stop here rather than dereferencing null. DeletePendingActiveGameplayEffect can leave
+				// PendingGameplayEffectHead null while Stop is still non-null, which lands us here on the
+				// first iteration.
+				UE_LOGF(LogGameplayEffects, Warning, "DecrementLock reached the end of the pending Gameplay Effect list before its recorded tail on %ls.", *GetNameSafe(Owner));
+				break;
+			}
+
 			if (!PendingGameplayEffect->IsPendingRemove)
 			{
 				GameplayEffects_Internal.Add(MoveTemp(*PendingGameplayEffect));
