@@ -5,7 +5,6 @@
 #include "IoStoreWriter.h"
 #include "IoStoreShaderLibraryProcessor.h"
 
-#include "IoStoreLooseFiles.h"
 #include "Algo/BinarySearch.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/TopologicalSort.h"
@@ -2379,7 +2378,6 @@ static bool InitializeContainerTargetsAndPackages(
 	{
 		FContainerTargetSpec* ContainerTarget = AddContainer(ContainerSource.Name, ContainerTargets);
 		ContainerTarget->OutputPath = ContainerSource.OutputPath;
-		ContainerTarget->StageLooseFileRootPath = ContainerSource.StageLooseFileRootPath;
 		ContainerTarget->bGenerateDiffPatch = ContainerSource.bGenerateDiffPatch;
 		ContainerTarget->ContainerChunkId = ContainerSource.ContainerChunkId;
 
@@ -5570,15 +5568,6 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 				continue;
 			}
 
-			if (!ContainerTarget->StageLooseFileRootPath.IsEmpty())
-			{
-				FLooseFilesWriterSettings WriterSettings;
-				WriterSettings.TargetRootPath = ContainerTarget->StageLooseFileRootPath;
-				ContainerTarget->IoStoreWriter = MakeLooseFilesIoStoreWriter(WriterSettings);
-				IoStoreWriterInfos.Add({UE::Cook::EPluginSizeTypes::Streaming, ContainerTarget->Name}); // LooseFiles currently end up as a streamed source.
-				IoStoreWriters.Add(ContainerTarget->IoStoreWriter);
-			}
-			else
 			{
 				FIoContainerSettings ContainerSettings;
 				ContainerSettings.ContainerId = ContainerTarget->ContainerId;
@@ -10284,8 +10273,6 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 			ContainerSpec.bOnDemand = FParse::Param(*Command, TEXT("OnDemand"));
 			ContainerSpec.bIsIAD = FParse::Param(*Command, TEXT("IAD"));
 			FParse::Value(*Command, TEXT("OptionalOutput="), ContainerSpec.OptionalOutputPath);
-
-			FParse::Value(*Command, TEXT("StageLooseFileRootPath="), ContainerSpec.StageLooseFileRootPath);
 
 			FString ContainerName;
 			if (FParse::Value(*Command, TEXT("ContainerName="), ContainerName))

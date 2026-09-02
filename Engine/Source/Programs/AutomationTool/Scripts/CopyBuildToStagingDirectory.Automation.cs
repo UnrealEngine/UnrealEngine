@@ -412,7 +412,6 @@ namespace AutomationScripts
 			bool bOnDemand,
 			bool bIsIAD,
 			bool bCompressed,
-			DirectoryReference OptionalStageLooseFileRootPath,
 			EncryptionAndSigning.CryptoSettings CryptoSettings,
 			string EncryptionKeyGuid,
 			string PatchSourceContentPath,
@@ -437,11 +436,6 @@ namespace AutomationScripts
 			if (bGenerateDiffPatch)
 			{
 				CmdLine.Append(" -GenerateDiffPatch");
-			}
-
-			if (OptionalStageLooseFileRootPath != null)
-			{
-				CmdLine.AppendFormat(" -StageLooseFileRootPath=\"{0}\"", OptionalStageLooseFileRootPath);
 			}
 
 			// Force encryption of ALL files if we're using specific encryption key. This should be made an option per encryption key in the settings, but for our initial
@@ -3105,8 +3099,6 @@ namespace AutomationScripts
 			// Whether this rule is defined for content-on-demand
 			public bool bOnDemand;
 
-			public bool bStageLoose;
-
 			// Encryption key
 			public string EncryptionKeyGuid;
 
@@ -3296,7 +3288,6 @@ namespace AutomationScripts
 				PakRules.Name = SectionName;
 				PakRulesConfig.TryGetValue(SectionName, "bUseExactFilePathMatch", out PakRules.bUseExactFilePathMatch);
 				PakRulesConfig.TryGetValue(SectionName, "bExcludeFromPaks", out PakRules.bExcludeFromPaks);
-				PakRulesConfig.TryGetValue(SectionName, "bStageLoose", out PakRules.bStageLoose);
 				PakRulesConfig.TryGetValue(SectionName, "bOverrideChunkManifest", out PakRules.bOverrideChunkManifest);
 				PakRulesConfig.TryGetValue(SectionName, "bDisabled", out PakRules.bDisabled);
 				PakRulesConfig.TryGetValue(SectionName, "bOnDemand", out PakRules.bOnDemand);
@@ -3507,11 +3498,6 @@ namespace AutomationScripts
 			{
 				if (PakFileRules.IsMatch(PakRules, StagingFile))
 				{
-					if (PakRules.bStageLoose)
-					{
-						return PakRules;
-					}
-
 					bool bOverrideChunkAssignment = false;
 					if (ModifyPakList != null && ModifyPakList.Count > 0)
 					{
@@ -3865,11 +3851,6 @@ namespace AutomationScripts
 			public bool bIsIAD;
 
 			/// <summary>
-			/// Whether this pak file is to copy the source files as loose files
-			/// </summary>
-			public bool bStageLoose;
-
-			/// <summary>
 			/// GUID of the encryption key for this pak file
 			/// </summary>
 			public string EncryptionKeyGuid;
@@ -3900,7 +3881,6 @@ namespace AutomationScripts
 			/// <param name="RehydrateAssets"></param>
 			/// <param name="EncryptionKeyGuid"></param>
 			/// <param name="bOnDemand"></param>
-			/// <param name="bStageLoose"></param>
 			/// <param name="bAllowPerChunkCompression"></param>
 			/// <param name="bFromOplog"></param>
 			/// <param name="bIsEarlyPak"></param>
@@ -3911,7 +3891,6 @@ namespace AutomationScripts
 				bool RehydrateAssets,
 				string EncryptionKeyGuid,
 				bool bOnDemand = false,
-				bool bStageLoose = false,
 				bool bAllowPerChunkCompression = false,
 				bool bFromOplog = false,
 				bool bIsEarlyPak = false,
@@ -3928,7 +3907,6 @@ namespace AutomationScripts
 				this.EncryptionKeyGuid = EncryptionKeyGuid;
 				this.bOnDemand = bOnDemand;
 				this.bIsIAD = bIsIAD;
-				this.bStageLoose = bStageLoose;
 				this.bAllowPerChunkCompression = bAllowPerChunkCompression;
 				this.bFromOplog = bFromOplog;
 				this.bIsEarlyPak = bIsEarlyPak;
@@ -4595,7 +4573,7 @@ namespace AutomationScripts
 				FileReference OutputLocation = FileReference.Combine(SC.RuntimeRootDir, OutputRelativeLocation.Name);
 				bool bCopiedExistingPak = false;
 
-				if (!PakParams.bOnDemand && !PakParams.bStageLoose && SC.StageTargetPlatform != SC.CookSourcePlatform && !Params.IgnorePaksFromDifferentCookSource)
+				if (!PakParams.bOnDemand && SC.StageTargetPlatform != SC.CookSourcePlatform && !Params.IgnorePaksFromDifferentCookSource)
 				{
 					// Check to see if we have an existing pak file we can use
 
@@ -4762,7 +4740,6 @@ namespace AutomationScripts
 							}
 							bool bGenerateDiffPatch = bShouldGeneratePatch && !ShouldSkipGeneratingPatch(PlatformGameConfig, PakParams.PakName);
 							bool bCompressContainers = PakParams.bCompressed;
-							DirectoryReference StageLooseFileRootPath = PakParams.bStageLoose ? DirectoryReference.Combine(SC.RuntimeRootDir, "Engine", "Binaries", SC.PlatformDir) : null;
 							IoStoreCommands.Add(GetIoStoreCommandArguments(
 								IoStoreResponseFile,
 								OutputLocation.GetFileNameWithoutAnyExtensions(),
@@ -4771,7 +4748,6 @@ namespace AutomationScripts
 								PakParams.bOnDemand,
 								PakParams.bIsIAD,
 								bCompressContainers,
-								StageLooseFileRootPath,
 								Params.SkipEncryption ? null : CryptoSettings,
 								Params.SkipEncryption ? "" : PakParams.EncryptionKeyGuid,
 								ContainerPatchSourcePath,
@@ -4782,7 +4758,6 @@ namespace AutomationScripts
 								Params.SkipEncryption ? null : PakParams.EncryptionMethod));
 						}
 
-						if (!PakParams.bStageLoose)
 						{
 							string PakFileSpecificAdditionalArgs = "";
 							if (bShouldGeneratePatch && ShouldSkipGeneratingPatch(PlatformGameConfig, PakParams.PakName))
@@ -5607,7 +5582,6 @@ namespace AutomationScripts
 				bAllowPerChunkCompression = false;
 				bOnDemand = false;
 				bIsIAD = false;
-				bStageLoose = false;
 				bFromOplog = false;
 				bIsEarlyPak = false;
 				bExcludeFromPaks = false;
@@ -5640,9 +5614,6 @@ namespace AutomationScripts
 
 			// Whether the chunk assigner flagged this container as Individual Asset Download (IAD) content
 			public bool bIsIAD;
-
-			// Whether the chunk is used for content-on-demand content delivery or not
-			public bool bStageLoose;
 
 			// True when this chunk was constructed from the oplog ChunkAssignment op (its
 			// files carry IoChunkIds and the IoStore commandlet picks them up directly
@@ -6018,8 +5989,7 @@ namespace AutomationScripts
 
 						ChunkDefinition Chunk = new ChunkDefinition(ChunkName);
 						Chunk.bOnDemand = Rule.bOnDemand;
-						Chunk.bStageLoose = Rule.bStageLoose;
-						Chunk.bCompressed = !Rule.bStageLoose;
+						Chunk.bCompressed = true;
 						Chunk.EncryptionKeyGuid = bIsEncryptionKeyValid ? Rule.EncryptionKeyGuid : null;
 						Chunk.EncryptionMethod = bIsEncryptionKeyValid ? Rule.EncryptionMethod : null;
 						Chunk.bExcludeFromPaks = Rule.bExcludeFromPaks;
@@ -6084,23 +6054,6 @@ namespace AutomationScripts
 						}
 					}
 
-					bool bStageLoose = MatchingRule.HasValue && MatchingRule.Value.bStageLoose;
-					if (bStageLoose)
-					{
-						string StageLooseChunkName = "_stage_loose_files";
-						if (!AdditionalChunks.ContainsKey(StageLooseChunkName))
-						{
-							ChunkDefinition NewChunk = new ChunkDefinition(StageLooseChunkName);
-							NewChunk.bStageLoose = true;
-							AdditionalChunks.TryAdd(StageLooseChunkName, NewChunk);
-						}
-						ChunkDefinition TargetChunk = AdditionalChunks[StageLooseChunkName];
-						TargetChunk.ResponseFile.TryAdd(StagingFile.Key, StagingFile.Value);
-
-						// Loose files get uploaded through BPT as well as copied to "ondemand" pak files
-						//return;
-					}
-
 					if (bExcludeFromPaks)
 					{
 						return;
@@ -6147,7 +6100,7 @@ namespace AutomationScripts
 							
 						}
 
-						if (!bUsingChunkAssignmentOp && (bStageLoose || bOnDemand))
+						if (!bUsingChunkAssignmentOp && bOnDemand)
 						{
 							// make a new separate pak if not already marked as on demand
 							if (!Chunk.bOnDemand)
@@ -6188,15 +6141,8 @@ namespace AutomationScripts
 
 					if (!bAddedToChunk)
 					{
-						if (bStageLoose)
-						{
-							Logger.LogInformation("No chunk assignment found for OnDemand file {Arg0}. Skipping.", StagingFile.Key);
-						}
-						else
-						{
-							// LogInformation("No chunk assigned found for {0}. Using default chunk.", StagingFile.Key);
-							DefaultChunk.ResponseFile.TryAdd(StagingFile.Key, StagingFile.Value);
-						}
+						// LogInformation("No chunk assigned found for {0}. Using default chunk.", StagingFile.Key);
+						DefaultChunk.ResponseFile.TryAdd(StagingFile.Key, StagingFile.Value);
 					}
 				});
 
@@ -6361,7 +6307,7 @@ namespace AutomationScripts
 				PakInputs.Add(new CreatePakParams(Chunk.ChunkName,
 					Chunk.ResponseFile.ToDictionary(entry => entry.Key, entry => entry.Value),
 					Chunk.bCompressed,
-					Params.RehydrateAssets, EncryptionKeyToUse, Chunk.bOnDemand, Chunk.bStageLoose, Chunk.bAllowPerChunkCompression,
+					Params.RehydrateAssets, EncryptionKeyToUse, Chunk.bOnDemand, Chunk.bAllowPerChunkCompression,
 					Chunk.bFromOplog,
 					Chunk.bIsEarlyPak,
 					Chunk.PakchunkIndex,

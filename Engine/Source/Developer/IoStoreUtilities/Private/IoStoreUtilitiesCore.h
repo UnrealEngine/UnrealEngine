@@ -49,7 +49,6 @@ struct FContainerSourceSpec
 	FName							Name;
 	FString							OutputPath;
 	FString							OptionalOutputPath;
-	FString							StageLooseFileRootPath;
 	TArray<FContainerSourceFile>	SourceFiles;
 	FString							PatchTargetFile;
 	TArray<FString>					PatchSourceContainerFiles;
@@ -325,7 +324,6 @@ struct FContainerTargetSpec
 	EIoEncryptionMethod EncryptionMethod = EIoEncryptionMethod::AES;
 	FString OutputPath;
 	FString OptionalSegmentOutputPath;
-	FString StageLooseFileRootPath;
 	TSharedPtr<IIoStoreWriter> IoStoreWriter;
 	TSharedPtr<IIoStoreWriter> OptionalSegmentIoStoreWriter;
 	TArray<FContainerTargetFile> TargetFiles;
