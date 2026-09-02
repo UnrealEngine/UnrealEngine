@@ -17,9 +17,9 @@ namespace UE::CaptureManager
  * Deferred-launch dispatcher for Blueprint ingest async calls.
  *
  * Maintains a FIFO queue of pending ingest requests and launches at most
- * MaxConcurrentIngests tasks at once (read from
- * UCaptureManagerEditorSettings at each launch). Tasks are only created when
- * a slot is free - no worker threads are ever blocked waiting for a slot.
+ * MaxConcurrentIngests tasks at once (read from UCaptureManagerEditorSettings
+ * on each Enqueue() call). Tasks are only created when a slot is free - no
+ * worker threads are ever blocked waiting for a slot.
  */
 class FCaptureManagerIngestDispatcher
 {
@@ -69,6 +69,7 @@ private:
 	TArray<FPendingIngest> Queue;
 	int32 ActiveCount = 0;
 	int32 NextIngestId = 1;
+	int32 CachedMaxActive = 1;
 
 	// Maps IngestId to the stop requester for currently running ingests.
 	// Entries are added in TryLaunchNext before the task launches and removed

@@ -48,12 +48,18 @@ int32 FCaptureManagerIngestDispatcher::Enqueue(
 	FCaptureManagerIngestFailed OnFailure
 )
 {
+	check(IsInGameThread());
+
 	FScopeLock ScopeLock(&Lock);
 
 	if (bShuttingDown)
 	{
 		return INDEX_NONE;
 	}
+
+	const UCaptureManagerEditorSettings* Settings = GetDefault<UCaptureManagerEditorSettings>();
+	CachedMaxActive = Settings ? Settings->MaxConcurrentIngests : 1;
+
 	const int32 Id = NextIngestId++;
 	FPendingIngest Pending;
 	Pending.IngestId = Id;
@@ -122,8 +128,12 @@ bool FCaptureManagerIngestDispatcher::CancelIngest(int32 InIngestId)
 
 void FCaptureManagerIngestDispatcher::TryLaunchNext()
 {
-	const UCaptureManagerEditorSettings* Settings = GetDefault<UCaptureManagerEditorSettings>();
-	const int32 MaxActive = Settings ? Settings->MaxConcurrentIngests : 1;
+	if (bShuttingDown)
+	{
+		return;
+	}
+
+	const int32 MaxActive = CachedMaxActive;
 
 	while (ActiveCount < MaxActive && !Queue.IsEmpty())
 	{
