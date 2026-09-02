@@ -1410,6 +1410,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 	static const FName SkipClasses[] = {
 	"BodySetup", // Skips some structs due to native FCollisionResponse::operator==
 	"NiagaraScript", "NiagaraNodeFunctionCall", "NiagaraMeshRendererProperties", // FNiagaraTypeDefinition::Serialize resets ClassStructOrEnum
+	"PropertyBag", // PropertyBag can't be serialized directly (Memory roundtrip uses FBatchSaver::Save for all objects and not FBatchSaver::SavePropertyBags)
 	};
 
 	const EDiffGather GatherMode = EDiffGather::All;
