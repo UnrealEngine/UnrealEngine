@@ -29,6 +29,9 @@ extern STATETREEMODULE_API FText GetOperatorText(const EGenericAICheck Operator,
 /** @return description for condition inversion (returns "Not" plus a space). */
 extern STATETREEMODULE_API FText GetInvertText(bool bInvert, EStateTreeNodeFormatting Formatting);
 
+/** @return description for case sensitivity of a string (returns "(Case Sensitive)" or "(Ignore Case)"). */
+extern STATETREEMODULE_API FText GetCaseSensitivityText(bool bCaseSensitive, EStateTreeNodeFormatting Formatting);
+
 /** @return description of a boolean value. */
 extern STATETREEMODULE_API FText GetBoolText(bool bValue, EStateTreeNodeFormatting Formatting);
 

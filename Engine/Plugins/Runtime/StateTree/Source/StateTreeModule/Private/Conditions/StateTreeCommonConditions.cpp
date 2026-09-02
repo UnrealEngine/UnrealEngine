@@ -429,6 +429,63 @@ FText FStateTreeCompareNameCondition::GetDescription(const FGuid& ID, FStateTree
 #endif
 
 //----------------------------------------------------------------------//
+//  FStateTreeCompareStringCondition
+//----------------------------------------------------------------------//
+
+bool FStateTreeCompareStringCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+
+	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%s%s is %s %s")
+							   , *UE::StateTree::DescHelpers::GetInvertText(bInvert, EStateTreeNodeFormatting::Text).ToString()
+							   , *InstanceData.Left
+							   , *InstanceData.Right
+							   , *UE::StateTree::DescHelpers::GetCaseSensitivityText(bCaseSensitive, EStateTreeNodeFormatting::Text).ToString());
+
+	return InstanceData.Left.Equals(InstanceData.Right, bCaseSensitive ? ESearchCase::CaseSensitive : ESearchCase::IgnoreCase) ^ bInvert;
+}
+
+#if WITH_EDITOR
+FText FStateTreeCompareStringCondition::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
+{
+	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
+	check(InstanceData);
+
+	FText LeftValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Left)), Formatting);
+	if (LeftValue.IsEmpty())
+	{
+		LeftValue = FText::FromString(InstanceData->Left);
+	}
+
+	FText RightValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Right)), Formatting);
+	if (RightValue.IsEmpty())
+	{
+		if (InstanceData->Right.IsEmpty())
+		{
+			RightValue = LOCTEXT("StringEmpty", "Empty");
+		}
+		else
+		{
+			RightValue = FText::Format(LOCTEXT("QuotationFormat", "\"{Content}\""), FText::FromString(InstanceData->Right));
+		}
+	}
+
+	const FText InvertText = UE::StateTree::DescHelpers::GetInvertText(bInvert, Formatting);
+	const FText CaseSensitivityText = UE::StateTree::DescHelpers::GetCaseSensitivityText(bCaseSensitive, Formatting);
+
+	const FText Format = (Formatting == EStateTreeNodeFormatting::RichText)
+	? LOCTEXT("CompareStringRich", "{EmptyOrNot}{Left} <s>is</> {Right} {CaseSensitivity}")
+	: LOCTEXT("CompareString", "{EmptyOrNot}{Left} is {Right} {CaseSensitivity}");
+
+	return FText::FormatNamed(Format,
+							  TEXT("EmptyOrNot"), InvertText,
+							  TEXT("Left"),LeftValue,
+							  TEXT("Right"),RightValue,
+							  TEXT("CaseSensitivity"),CaseSensitivityText);
+}
+#endif
+
+//----------------------------------------------------------------------//
 //  FStateTreeRandomCondition
 //----------------------------------------------------------------------//
 

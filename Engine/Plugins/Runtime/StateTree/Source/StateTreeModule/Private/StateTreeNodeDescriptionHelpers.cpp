@@ -82,6 +82,13 @@ FText GetInvertText(bool bInvert, EStateTreeNodeFormatting Formatting)
 	return InvertText;
 }
 
+FText GetCaseSensitivityText(bool bCaseSensitive, EStateTreeNodeFormatting Formatting)
+{
+	FText CaseSensitiveText = bCaseSensitive ? LOCTEXT("CaseSensitive", "(Case Sensitive)") : LOCTEXT("NotCaseSensitive", "(Ignore Case)");
+	FText CaseSensitivityText = (Formatting == EStateTreeNodeFormatting::RichText) ? FText::Format(LOCTEXT("CaseSensitivityRich", "<s>{0}</>"), CaseSensitiveText) : CaseSensitiveText;
+	return CaseSensitivityText;
+}
+
 FText GetBoolText(bool bValue, EStateTreeNodeFormatting Formatting)
 {
 	return bValue ? LOCTEXT("True", "True") : LOCTEXT("False", "False");

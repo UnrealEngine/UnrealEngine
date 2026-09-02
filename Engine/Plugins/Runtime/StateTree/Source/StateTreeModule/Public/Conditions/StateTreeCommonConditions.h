@@ -287,6 +287,51 @@ struct FStateTreeCompareNameCondition : public FStateTreeConditionCommonBase
 	bool bInvert = false;
 };
 
+USTRUCT()
+struct FStateTreeCompareStringConditionInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	FString Left;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FString Right;
+};
+
+/**
+ * Condition comparing two FStrings.
+ */
+USTRUCT(DisplayName = "String Compare")
+struct FStateTreeCompareStringCondition : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FStateTreeCompareStringConditionInstanceData;
+
+	FStateTreeCompareStringCondition() = default;
+	explicit FStateTreeCompareStringCondition(const EStateTreeCompare InInverts, const bool bInCaseSensitive)
+	: bInvert(InInverts == EStateTreeCompare::Invert)
+	, bCaseSensitive(bInCaseSensitive)
+	{}
+
+	FStateTreeCompareStringCondition(const bool bInInverts, const bool bInCaseSensitive)
+	: bInvert(bInInverts)
+	, bCaseSensitive(bInCaseSensitive)
+	{}
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+#if WITH_EDITOR
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+#endif
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bCaseSensitive = false;
+};
 
 USTRUCT()
 struct FStateTreeRandomConditionInstanceData
