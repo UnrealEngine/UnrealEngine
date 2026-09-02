@@ -638,7 +638,7 @@ bool UPCGNode::HasInboundEdges() const
 	{
 		for (const UPCGEdge* InboundEdge : InputPin->Edges)
 		{
-			if (InboundEdge->IsValid())
+			if (InboundEdge && InboundEdge->IsValid())
 			{
 				return true;
 			}

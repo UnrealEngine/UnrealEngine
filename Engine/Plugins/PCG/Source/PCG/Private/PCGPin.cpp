@@ -372,7 +372,7 @@ bool UPCGPin::IsConnected() const
 {
 	for (const UPCGEdge* Edge : Edges)
 	{
-		if (Edge->IsValid())
+		if (Edge && Edge->IsValid())
 		{
 			return true;
 		}
@@ -392,7 +392,7 @@ int32 UPCGPin::EdgeCount() const
 	int32 EdgeNum = 0;
 	for (const UPCGEdge* Edge : Edges)
 	{
-		if (Edge->IsValid())
+		if (Edge && Edge->IsValid())
 		{
 			++EdgeNum;
 		}

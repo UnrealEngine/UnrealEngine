@@ -247,7 +247,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 
 				for (const UPCGEdge* InboundEdge : InputPin->Edges)
 				{
-					if (InboundEdge->IsValid())
+					if (InboundEdge && InboundEdge->IsValid())
 					{
 						// Implementation note: conceptually, the non-param inputs need to be connected only to the input node task.
 						// However, because of the static/dynamic culling which happen on the subgraph node, we need to have the connections on the pretask too (e.g. the subgraph node) even if they don't provide data.
@@ -336,7 +336,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 				const bool bIsDatalessPin = InputPin->Properties.IsDatalessPin();
 				for (const UPCGEdge* InboundEdge : InputPin->Edges)
 				{
-					if (!InboundEdge->IsValid())
+					if (!InboundEdge || !InboundEdge->IsValid())
 					{
 						UE_LOGFMT(LogPCG, Warning, "Unbound inbound edge");
 						continue;
@@ -368,7 +368,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 		{
 			for (const UPCGEdge* OutboundEdge : OutPin->Edges)
 			{
-				if (!OutboundEdge->IsValid())
+				if (!OutboundEdge || !OutboundEdge->IsValid())
 				{
 					UE_LOGFMT(LogPCG, Warning, "Unbound outbound edge");
 					continue;
@@ -388,7 +388,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 				{
 					for (const UPCGEdge* OutboundNodeInboundEdge : OutboundNodeInputPin->Edges)
 					{
-						if (OutboundNodeInboundEdge->IsValid())
+						if (OutboundNodeInboundEdge && OutboundNodeInboundEdge->IsValid())
 						{
 							bAllPrerequisitesMet &= IdMapping.Contains(OutboundNodeInboundEdge->InputPin->Node);
 						}
