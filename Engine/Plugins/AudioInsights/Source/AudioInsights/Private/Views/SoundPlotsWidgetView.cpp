@@ -45,7 +45,7 @@ namespace UE::Audio::Insights
 		{
 			AudioInsightsComponent->OnSessionAnalysisCompleted.AddRaw(this, &FSoundPlotsWidgetView::OnSessionAnalysisCompleted);
 
-			if (!AudioInsightsComponent->GetIsLiveSession())
+			if (!AudioInsightsComponent->QueryIsLiveSession())
 			{
 				GameState = EGameState::LoadingTraceFile;
 			}

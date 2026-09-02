@@ -346,8 +346,10 @@ namespace UE::Audio::Insights
 	void FAudioInsightsCache::InitCacheIsLimited()
 	{
 		// Limit cache in standalone if LiveSession or DirectTrace. Note: We don't limit the cache when reading from a trace file.
+		// This decision is latched once per session, query the live session state uncached so it cannot come from a stale per-frame cache.
 
-		if (IAudioInsightsModule::IsLiveSession())
+		const TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->QueryIsLiveSession())
 		{
 			bLimitCacheSize = true;
 			return;

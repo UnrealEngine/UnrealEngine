@@ -5,6 +5,9 @@
 #if !WITH_EDITOR
 #include "Containers/Ticker.h"
 #include "Insights/IUnrealInsightsModule.h"
+#include "Math/NumericLimits.h"
+
+#include <atomic>
 
 namespace UE::Audio::Insights
 {
@@ -25,7 +28,12 @@ namespace UE::Audio::Insights
 		virtual void RegisterMajorTabs(IUnrealInsightsModule& InsightsModule) override;
 		virtual void UnregisterMajorTabs() override;
 
+		// Per-frame cached live session query; may be stale within the frame the session connects, so one-shot latches must use QueryIsLiveSession instead
 		bool GetIsLiveSession() const;
+
+		// Uncached live session query, does a synchronous round trip to the trace store
+		bool QueryIsLiveSession() const;
+
 		bool IsSessionAnalysisComplete() const;
 		bool GetIsEditorTrace() const { return bIsEditorTrace; }
 
@@ -42,6 +50,9 @@ namespace UE::Audio::Insights
 		void OnSessionAnalysisCompletedEvent();
 
 		bool Tick(float DeltaTime);
+
+		mutable std::atomic<bool> bCachedIsLiveSession { false };
+		mutable std::atomic<uint64> CachedLiveSessionFrame { MAX_uint64 };
 
 		bool bIsInitialized = false;
 		bool bIsEditorTrace = false;

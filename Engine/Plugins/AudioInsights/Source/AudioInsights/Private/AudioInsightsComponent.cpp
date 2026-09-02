@@ -5,6 +5,7 @@
 #include "AudioInsightsModule.h"
 #include "AudioInsightsTraceModule.h"
 #include "AudioInsightsStyle.h"
+#include "CoreGlobals.h"
 #include "Insights/IInsightsManager.h"
 #include "Modules/ModuleManager.h"
 #include "Trace/StoreClient.h"
@@ -132,10 +133,38 @@ namespace UE::Audio::Insights
 
 	void FAudioInsightsComponent::OnSessionAnalysisCompletedEvent()
 	{
+		// Analysis completion ends the live session, invalidate the cache so the next query re-evaluates it
+		CachedLiveSessionFrame.store(MAX_uint64, std::memory_order_relaxed);
+
 		OnSessionAnalysisCompleted.Broadcast();
 	}
 
 	bool FAudioInsightsComponent::GetIsLiveSession() const
+	{
+		if (IsInGameThread())
+		{
+			// Refresh on the first query of each frame, the query does a synchronous round trip to the trace store
+			if (CachedLiveSessionFrame.load(std::memory_order_relaxed) != GFrameCounter)
+			{
+				const bool bIsLiveSession = QueryIsLiveSession();
+
+				bCachedIsLiveSession.store(bIsLiveSession, std::memory_order_relaxed);
+				CachedLiveSessionFrame.store(GFrameCounter, std::memory_order_release);
+
+				return bIsLiveSession;
+			}
+
+			return bCachedIsLiveSession.load(std::memory_order_relaxed);
+		}
+		else if (CachedLiveSessionFrame.load(std::memory_order_acquire) != MAX_uint64)
+		{
+			return bCachedIsLiveSession.load(std::memory_order_relaxed);
+		}
+
+		return QueryIsLiveSession();
+	}
+
+	bool FAudioInsightsComponent::QueryIsLiveSession() const
 	{
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 
