@@ -21,14 +21,12 @@
 	// executable. This code should never execute so using a separate section keeps
 	// it well off the hot path and hopefully out of the instruction cache. It also
 	// facilitates reasoning about the makeup of a compiled/linked binary.
-	// Also see UE_COLD.
 	#define UE_DEBUG_SECTION PLATFORM_CODE_SECTION(".uedbg")
 #else
 	// On ARM we can't do this because the executable will require jumps larger
 	// than the branch instruction can handle. Clang will only generate
 	// the trampolines in the .text segment of the binary. If the uedbg segment
 	// is present it will generate code that it cannot link.
-	// Consider using UE_COLD instead.
 	#define UE_DEBUG_SECTION
 #endif // DO_CHECK || DO_GUARD_SLOW
 #endif
@@ -197,7 +195,7 @@ public:
 // lambdas. This can be worked around by calling the lambda from inside this
 // templated (and correctly non-inlined) function.
 template <typename RetType=void, class InnerType, typename... ArgTypes>
-RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgTypes const&... Args)
+RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgTypes const&... Args)
 {
 	return Inner(Args...);
 }
@@ -394,9 +392,9 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 		}
 	};
 
-	AUTORTFM_OPEN CORE_API bool UE_COLD UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
-	CORE_API bool UE_COLD UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, const std::atomic<uint8>& bExecuted);
-	CORE_API bool UE_COLD UE_DEBUG_SECTION VARARGS EnsureFailed(std::atomic<uint8>& bExecuted, const FStaticEnsureRecord* Ensure, ...);
+	AUTORTFM_OPEN CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
+	CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, const std::atomic<uint8>& bExecuted);
+	CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS EnsureFailed(std::atomic<uint8>& bExecuted, const FStaticEnsureRecord* Ensure, ...);
 
 	} // UE::Assert::Private
 
@@ -445,7 +443,7 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 	#define UE_ENSURE_IMPL2(Always, InExpression, InFormat, ...) \
 		( \
 			LIKELY(!!(InExpression)) || \
-			[&]() UE_COLD UE_DEBUG_SECTION \
+			[&]() UE_COLD UE_MINSIZE UE_DEBUG_SECTION \
 			{ \
 				UE_VALIDATE_FORMAT_STRING(InFormat, ##__VA_ARGS__); \
 				std::atomic<uint8>& bEnsureHasExecuted = ::bGEnsureHasExecuted < FileLineHashForEnsure(__FILE__, __LINE__) >; \
@@ -581,9 +579,9 @@ namespace UEAsserts_Private
 
 namespace UE::Assert::Private
 {
-	CORE_API void UE_COLD UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const TCHAR* Format, ...);
-	CORE_API void UE_COLD UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const ANSICHAR* Format, ...);
-	CORE_API void UE_COLD UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const UTF8CHAR* Format, ...);
+	CORE_API void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const TCHAR* Format, ...);
+	CORE_API void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const ANSICHAR* Format, ...);
+	CORE_API void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const UTF8CHAR* Format, ...);
 } // UE::Assert::Private
 
 template <typename... ArgTypes>

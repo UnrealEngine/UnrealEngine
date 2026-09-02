@@ -455,8 +455,10 @@ struct FLogFieldCreator
 
 /** Log with fields created from the arguments, which may be values or pairs of name/value. */
 template <typename LogType, typename... FieldArgTypes>
-UE_COLD UE_DEBUG_SECTION void LogWithFields(const FLogCategoryBase& Category, const LogType& Log, FieldArgTypes&&... FieldArgs)
+UE_COLD UE_MINSIZE void LogWithFields(const FLogCategoryBase& Category, const LogType& Log, FieldArgTypes&&... FieldArgs)
 {
+	// Note: this function *isn't* `UE_DEBUG_SECTION` - normal logging happens regularly enough that we don't want it to be in the `.uedbg` very-cold section.
+
 	if constexpr (sizeof...(FieldArgTypes) == 0)
 	{
 		LogWithNoFields(Category, Log);
@@ -473,7 +475,7 @@ UE_COLD UE_DEBUG_SECTION void LogWithFields(const FLogCategoryBase& Category, co
 
 /** Fatal log with fields created from the arguments, which may be values or pairs of name/value. */
 template <typename LogType, typename... FieldArgTypes>
-[[noreturn]] UE_COLD UE_DEBUG_SECTION void FatalLogWithFields(const FLogCategoryBase& Category, const LogType& Log, FieldArgTypes&&... FieldArgs)
+[[noreturn]] UE_COLD UE_MINSIZE UE_DEBUG_SECTION void FatalLogWithFields(const FLogCategoryBase& Category, const LogType& Log, FieldArgTypes&&... FieldArgs)
 {
 	if constexpr (sizeof...(FieldArgTypes) == 0)
 	{

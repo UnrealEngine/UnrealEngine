@@ -61,4 +61,7 @@
 
 #define CALLSITE_FORCEINLINE [[clang::always_inline]]			/* Force code to be inlined at the callsite */
 
+// We ignore attributes here because minsize placed on a function within a pragma optimize disable code block will be ignored.
+#define UE_MINSIZE _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wignored-attributes\"") __attribute__((minsize)) _Pragma("clang diagnostic pop")
+
 #endif//defined(__clang__)

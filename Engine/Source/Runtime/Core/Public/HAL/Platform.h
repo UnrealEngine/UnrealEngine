@@ -1038,6 +1038,7 @@
 #endif
 
 // Mark a function or type as unlikely to be used so the compiler can store it away from the warm code paths & optimize it for size rather than speed.
+// Any function marked with this will never be inlined.
 // Examples:
 //	void UE_COLD HandleError();
 //	auto ErrorHandler = []() UE_COLD { abort(); };
@@ -1045,10 +1046,17 @@
 	#if defined(_MSC_VER)
 		#define UE_COLD __declspec(noinline)
 	#elif defined(__GNUC__) || defined(__clang__) || defined(__llvm__)
-		#define UE_COLD __attribute__((cold))
+		#define UE_COLD __attribute__((cold, noinline))
 	#else
 		#define UE_COLD
 	#endif
+#endif
+
+// Ask the compiler to optimize a function for minimum size.
+// Example:
+//	void UE_MINSIZE HandleError();
+#if !defined(UE_MINSIZE)
+	#define UE_MINSIZE
 #endif
 
 // These have to be forced inline on some OSes so the dynamic loader will not
