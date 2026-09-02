@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 using UnrealBuildTool.Rules;
 
@@ -9,6 +10,10 @@ public class AudioCQTests : ModuleRules
 		: base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		// Resonance Audio's aligned allocator is header only, so this needs the include
+		// path but not a dependency on the ResonanceAudio module.
+		PrivateIncludePaths.Add(Path.Combine(EngineDirectory, "Plugins", "Runtime", "ResonanceAudio", "Source", "ResonanceAudio", "Private", "ResonanceAudioLibrary", "resonance_audio"));
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
