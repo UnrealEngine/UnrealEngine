@@ -46,7 +46,7 @@ struct FRigUnit_RunAnimNode_v1 : public FRigUnit_AnimNextBase
 	UE_API void Execute();
 
 	// The anim node to run
-	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ExportAsReference="true"))
 	UE::UAF::FUAFAnimNodeDescEx AnimNode;
 
 	// LOD to run at. If this is -1 then the reference pose's source LOD will be used

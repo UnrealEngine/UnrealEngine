@@ -60,6 +60,9 @@
 #include "UObject/PropertyIterator.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/PropertyVisitor.h"
+#include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyUtils"
 
@@ -1162,6 +1165,66 @@ FWorkspaceOutlinerItemExport FUtils::MakeCollapsedGraphExport(const URigVMCollap
 	return Export;
 }
 
+namespace Private
+{
+	static void AddAssetReference(const FSoftObjectPath& Path, TArray<FSoftObjectPath>& OutAssetPaths)
+	{
+		if (Path.IsNull() || OutAssetPaths.Contains(Path))
+		{
+			return;
+		}
+
+		if (const UObject* Object = Path.ResolveObject())
+		{
+			if (!Object->IsAsset())
+			{
+				return;
+			}
+		}
+		else
+		{
+			FAssetData ReferencedAssetData;
+			if (IAssetRegistry::GetChecked().TryGetAssetByObjectPath(Path, ReferencedAssetData) != UE::AssetRegistry::EExists::Exists)
+			{
+				return;
+			}
+		}
+
+		OutAssetPaths.Add(Path);
+	}
+}
+
+void FUtils::GetStructAssetReferences(const UScriptStruct* InStruct, const void* InStructMemory, TArray<FSoftObjectPath>& OutAssetPaths)
+{
+	if (InStruct == nullptr || InStructMemory == nullptr)
+	{
+		return;
+	}
+
+	// Visit recurses containers, nested structs and instanced structs  (visitor API has no const entry point but we are only reading)
+	InStruct->Visit(const_cast<void*>(InStructMemory), [&OutAssetPaths](const FPropertyVisitorContext& Context)
+	{
+		const FProperty* Property = Context.Path.Top().Property;
+		const void* Value = Context.Data.PropertyData;
+
+		// special case for SoftObjectProperties to avoid FObjectPropertyBase::GetObjectPropertyValue which would load them
+		if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
+		{
+			Private::AddAssetReference(SoftObjectProperty->GetPropertyValue(Value).ToSoftObjectPath(), OutAssetPaths);
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+
+		// StepOver Object properties after adding the reference (don't recurse into referenced objects)
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			Private::AddAssetReference(FSoftObjectPath(ObjectProperty->GetObjectPropertyValue(Value)), OutAssetPaths);
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+
+		return EPropertyVisitorControlFlow::StepInto;
+	});
+}
+
 FWorkspaceOutlinerItemExport FUtils::MakeAssetReferenceExport(const FSoftObjectPath& ReferencedAssetPath, const FWorkspaceOutlinerItemExport& ParentExport, bool bShouldExpand)
 {
 	check(ReferencedAssetPath.IsValid());
@@ -2080,11 +2143,31 @@ void FUtils::ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutline
 			}
 		}
 
+		else if (TypeObject == FInstancedStruct::StaticStruct())
+		{
+			// RigVM builds no sub-pins for an instanced struct, so a hierarchy held in one - an anim node descriptor
+			// and its modifiers, say - is only reachable by importing the pin's value back into a struct.
+			const FString PinDefaultValue = InPin->GetDefaultValue();
+
+			FInstancedStruct PinValue;
+			if (!PinDefaultValue.IsEmpty()
+				&& FInstancedStruct::StaticStruct()->ImportText(*PinDefaultValue, &PinValue, nullptr, PPF_None, nullptr, FInstancedStruct::StaticStruct()->GetName()) != nullptr)
+			{
+				TArray<FSoftObjectPath> ReferencedAssetPaths;
+				GetStructAssetReferences(PinValue.GetScriptStruct(), PinValue.GetMemory(), ReferencedAssetPaths);
+
+				for (const FSoftObjectPath& ReferencedAssetPath : ReferencedAssetPaths)
+				{
+					HandleSoftObjectPath(ReferencedAssetPath);
+				}
+			}
+		}
+
 		for (const URigVMPin* SubPin : InPin->GetSubPins())
 		{
 			ProcessPinAssetReferences(SubPin, OutExports, RootExport, ParentExportIndex);
 		}
-	}	
+	}
 }
 
 void FUtils::GetSubGraphWorkspaceExportsRecursive(const UUAFRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex, URigVMEdGraph* RigVMEdGraph, FAssetRegistryTagsContext Context)

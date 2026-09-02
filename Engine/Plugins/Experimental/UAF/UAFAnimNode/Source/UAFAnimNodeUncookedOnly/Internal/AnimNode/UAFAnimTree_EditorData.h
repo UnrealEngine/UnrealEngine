@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Templates/SubclassOf.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
 
@@ -10,6 +11,7 @@
 #define UE_API UAFANIMNODEUNCOOKEDONLY_API
 
 class FCompilerResultsLog;
+class UAssetUserData;
 class UUAFAnimTreeEdGraph;
 struct FRigVMCompileSettings;
 
@@ -46,6 +48,8 @@ public:
 protected:
 	// UUAFRigVMAssetEditorData interface
 	UE_API virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
+	UE_API virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
+	UE_API virtual void InitializeAssetUserData() override;
 
 private:
 	/** Bakes the graph into the asset's NodeDesc. */

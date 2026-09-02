@@ -319,6 +319,9 @@ struct FUtils
 	// Generate a (asset reference) workspace export for the provided asset path
 	static UE_API FWorkspaceOutlinerItemExport MakeAssetReferenceExport(const FSoftObjectPath& ReferencedAssetPath, const FWorkspaceOutlinerItemExport& ParentExport, bool bShouldExpand = true);
 
+	// Appends every asset a struct's property hierarchy points at, recursing through nested structs, instanced structs
+	static UE_API void GetStructAssetReferences(const UScriptStruct* InStruct, const void* InStructMemory, TArray<FSoftObjectPath>& OutAssetPaths);
+
 	// Builds the external variable set from live editor data. bIncludeInputScope=false keeps the set
 	// aligned 1:1 with the compiled (Input-excluding) property bags.
 	static UE_API void GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables, bool bIncludeInputScope = false);

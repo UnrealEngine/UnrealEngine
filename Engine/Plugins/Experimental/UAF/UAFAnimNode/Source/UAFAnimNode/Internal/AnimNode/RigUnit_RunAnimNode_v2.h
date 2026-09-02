@@ -42,7 +42,7 @@ struct FRigUnit_RunAnimNode_v2 : public FRigUnit_AnimNextBase
 	UE_API void Execute();
 
 	// The anim node to run
-	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ExportAsReference="true"))
 	UE::UAF::FUAFAnimNodeDescEx AnimNode;
 
 	// The name of the attribute set to execute with, if 'None' will include everything

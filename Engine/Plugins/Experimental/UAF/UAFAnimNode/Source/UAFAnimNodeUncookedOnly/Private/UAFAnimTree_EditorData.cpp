@@ -2,9 +2,12 @@
 
 #include "AnimNode/UAFAnimTree_EditorData.h"
 
+#include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphSchema.h"
 #include "AnimNode/UAFAnimTreeGraphUtils.h"
+#include "AnimNode/UAFAnimTreeWorkspaceAssetUserData.h"
+#include "Interfaces/Interface_AssetUserData.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAFCompilationScope.h"
@@ -84,6 +87,25 @@ void UUAFAnimTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSetting
 	}
 
 	BakeGraphToNodeDesc(UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Asset));
+}
+
+TSubclassOf<UAssetUserData> UUAFAnimTree_EditorData::GetAssetUserDataClass() const
+{
+	return UUAFAnimTreeWorkspaceAssetUserData::StaticClass();
+}
+
+void UUAFAnimTree_EditorData::InitializeAssetUserData()
+{
+	// remove any old UAnimNextAssetWorkspaceAssetUserData for old assets
+	if (IInterface_AssetUserData* OuterUserData = Cast<IInterface_AssetUserData>(GetOuter()))
+	{
+		if (!OuterUserData->HasAssetUserDataOfClass(GetAssetUserDataClass()))
+		{
+			OuterUserData->RemoveUserDataOfClass(UAnimNextAssetWorkspaceAssetUserData::StaticClass());
+		}
+	}
+
+	Super::InitializeAssetUserData();
 }
 
 void UUAFAnimTree_EditorData::BakeGraphToNodeDesc(FCompilerResultsLog& Log)
