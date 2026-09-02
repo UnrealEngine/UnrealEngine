@@ -2638,3 +2638,6 @@ namespace LWC
 } // namespace LWC
 } // namespace UE
 
+#define UE_PRIVATE_ALLOW_DEFINE_MATH_ENSURES
+#include "Math/UnrealMathEnsures.inl"
+#undef UE_PRIVATE_ALLOW_DEFINE_MATH_ENSURES

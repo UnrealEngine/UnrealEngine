@@ -445,36 +445,8 @@ struct FMsg
 	CORE_API static void VARARGS SendNotificationStringf(const TCHAR* Format, ...);
 };
 
-#if UE_BUILD_SHIPPING
-#define NOTIFY_CLIENT_OF_SECURITY_EVENT_IF_NOT_SHIPPING(NetConnection, SecurityPrint) ;
-#else
-#define NOTIFY_CLIENT_OF_SECURITY_EVENT_IF_NOT_SHIPPING(NetConnection, SecurityPrint) \
-	FNetControlMessage<NMT_SecurityViolation>::Send(NetConnection, SecurityPrint); \
-	NetConnection->FlushNet(true)
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#define UE_PRIVATE_ALLOW_DEFINE_MATH_ENSURES
+#include "Math/UnrealMathEnsures.inl"
+#undef UE_PRIVATE_ALLOW_DEFINE_MATH_ENSURES
 #endif
-
-extern CORE_API int32 GEnsureOnNANDiagnostic;
-
-// Macro to either log an error or ensure on a NaN error.
-#if DO_CHECK && !USING_CODE_ANALYSIS
-namespace UEAsserts_Private
-{
-	CORE_API void VARARGS InternalLogNANDiagnosticMessage(const TCHAR* FormattedMsg, ...); // UE_LOG(LogCore, Error, _FormatString_, ##__VA_ARGS__);
-}
-#define logOrEnsureNanError(_FormatString_, ...) \
-	if (!GEnsureOnNANDiagnostic)\
-	{\
-		static bool OnceOnly = false;\
-		if (!OnceOnly)\
-		{\
-			UEAsserts_Private::InternalLogNANDiagnosticMessage(_FormatString_, ##__VA_ARGS__); \
-			OnceOnly = true;\
-		}\
-	}\
-	else\
-	{\
-		ensureMsgf(!GEnsureOnNANDiagnostic, _FormatString_, ##__VA_ARGS__); \
-	}
-#else
-#define logOrEnsureNanError(_FormatString_, ...)
-#endif // DO_CHECK
