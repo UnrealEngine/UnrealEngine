@@ -22,7 +22,7 @@ namespace UE::Mass::Private
 		const UScriptStruct* SystemStruct = FMassSystemBitSet::GetTypeAtIndex(SystemIndex);
 		checkSlow(SystemStruct);
 
-		const UClass* FoundClass = EntityManager.GetTypeManager().GetSystemToSubsystemMap().FindRef(SystemStruct);
+		const UClass* FoundClass = EntityManager.GetTypeManager().FindSubsystemForSystemStruct(SystemStruct);
 		if (FoundClass == nullptr)
 		{
 			// Unlike a world that simply doesn't provide a given system (a legitimate null), a wrapper struct
