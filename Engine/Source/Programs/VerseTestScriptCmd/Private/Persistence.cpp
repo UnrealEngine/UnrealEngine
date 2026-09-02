@@ -52,9 +52,12 @@ TOptional<EVerseTrue> Persistence::Joined(string const& Path, TNonNullPtr<persis
 
 void Persistence::Dropped(TNonNullPtr<persistent_key> Key)
 {
-    ISolarisModule& Solaris = ISolarisModule::Get();
-    Solaris.GetPersistence()->RemovePlayerOnLeave(Key.Get());
-    Key->SetValid(false);
+    UE_AUTORTFM_ONCOMMIT(Key)
+    {
+        ISolarisModule& Solaris = ISolarisModule::Get();
+        Solaris.GetPersistence()->RemovePlayerOnLeave(Key.Get());
+        Key->SetValid(false);
+    };
 }
 
 static FDelegateHandle RecordUpdatesHandle = FDelegateHandle();

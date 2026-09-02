@@ -25,7 +25,7 @@ COREUOBJECT_API void AddLeakedObjectForLazyInitialization(void* Object);
 // Basically, if N threads race on initialization, then you might allocate N versions of T but only one will win,
 // and the others will be allowed to leak. Since this will Never Happen (TM), it's fine.
 template <typename T>
-struct TLazyInitialized
+struct AUTORTFM_DISABLE TLazyInitialized
 {
 	TLazyInitialized() = default;
 

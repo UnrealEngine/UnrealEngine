@@ -28,7 +28,7 @@ namespace Verse
 
 static bool IsFalse(VValue Arg)
 {
-	return Arg.IsCell() && &Arg.AsCell() == GlobalFalsePtr.Get();
+	return Arg.IsCell() && &Arg.AsCell() == &GlobalFalse();
 }
 
 void Debugger::ForEachStackFrame(

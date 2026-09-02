@@ -75,12 +75,13 @@ public:
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FMapProperty*, UObject* Container) override;
-#else
+	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FMapProperty*, UObject* Container) override;
+#endif
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName, Verse::VPersistentMap& Map) override;
+	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName, Verse::VPersistentMap& Map) override;
 #endif
 
 	AUTORTFM_DISABLE void UpdatePersistentPairs(const Verse::FUpdatedPersistentPairVM*, const Verse::FUpdatedPersistentPairVM*) override;
@@ -114,12 +115,12 @@ public:
 	AUTORTFM_DISABLE void TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, Verse::VValue Value) override;
 #endif
 
-	void RemovePlayerOnLeave(const void* Key) override;
+	AUTORTFM_DISABLE void RemovePlayerOnLeave(const void* Key) override;
 
 private:
 	bool CheckJsonValue(TSharedPtr<FJsonValue>& Value) const;
 
-	void OnMapsReleased();
+	AUTORTFM_DISABLE void OnMapsReleased();
 
 	// Drops our strong references to persistence containers that are about to be unloaded
 	// so they can be GC'd with their package rather than surviving until the owning plugin unmounts

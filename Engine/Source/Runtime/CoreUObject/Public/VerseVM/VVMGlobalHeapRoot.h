@@ -12,14 +12,13 @@ namespace Verse
 struct FAbstractVisitor;
 struct FMarkStackVisitor;
 
-// If you have a class that is meant to be used exclusively for global variables (like TUniqueConstructor), then
+// If you have a class that is meant to be used exclusively for global variables (like VUniqueCreator), then
 // subclass this to give that class the ability to mark its referenced cells.
 //
 // Never use this for things that aren't truly global.
-struct FGlobalHeapRoot
+struct AUTORTFM_DISABLE FGlobalHeapRoot
 {
 	COREUOBJECT_API FGlobalHeapRoot();
-	virtual ~FGlobalHeapRoot() = default;
 
 	AUTORTFM_DISABLE virtual void Visit(FMarkStackVisitor& Visitor) = 0;
 	AUTORTFM_DISABLE virtual void Visit(FAbstractVisitor& Visitor) = 0;

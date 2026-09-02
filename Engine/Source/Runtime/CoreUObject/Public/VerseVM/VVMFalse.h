@@ -43,12 +43,12 @@ COREUOBJECT_API extern TGlobalHeapPtr<VFalse> GlobalFalsePtr;
 COREUOBJECT_API extern TGlobalHeapPtr<VOption> GlobalTruePtr;
 
 // True is represented as VOption(VFalse)
-inline VOption& GlobalTrue()
+AUTORTFM_OPEN inline VOption& GlobalTrue()
 {
 	return *GlobalTruePtr.Get();
 }
 
-inline VFalse& GlobalFalse()
+AUTORTFM_OPEN inline VFalse& GlobalFalse()
 {
 	return *GlobalFalsePtr.Get();
 }

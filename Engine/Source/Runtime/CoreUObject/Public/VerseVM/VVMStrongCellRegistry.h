@@ -14,12 +14,12 @@ namespace Verse
 {
 
 // A global registry that prevents cells from getting GC'ed
-struct FStrongCellRegistry : FGlobalHeapRoot
+struct AUTORTFM_DISABLE FStrongCellRegistry : FGlobalHeapRoot
 {
 	COREUOBJECT_API ~FStrongCellRegistry();
 
 	// Adds a VCell reference to the set and returns reference count for the VCell after adding
-	AUTORTFM_DISABLE uint32 Add(FAccessContext Context, VCell* Cell)
+	uint32 Add(FAccessContext Context, VCell* Cell)
 	{
 		V_DIE_UNLESS(Cell);
 
@@ -36,7 +36,7 @@ struct FStrongCellRegistry : FGlobalHeapRoot
 	}
 
 	// Removes a VCell reference from the set and returns reference count for the VCell after removing
-	AUTORTFM_DISABLE uint32 Remove(VCell* Cell)
+	uint32 Remove(VCell* Cell)
 	{
 		// We are the mutator thread so we can read the map without locking
 		FSetElementId ExistingId = Registry.FindId(Cell);
@@ -58,8 +58,8 @@ private:
 	template <class VisitorType>
 	void VisitImpl(VisitorType& Visitor);
 
-	AUTORTFM_DISABLE COREUOBJECT_API void AddInternal(FAccessContext Context, VCell* Cell);
-	AUTORTFM_DISABLE COREUOBJECT_API void RemoveInternal(FSetElementId Id);
+	COREUOBJECT_API void AddInternal(FAccessContext Context, VCell* Cell);
+	COREUOBJECT_API void RemoveInternal(FSetElementId Id);
 
 	UE::FMutex Mutex;
 	TMap<VCell*, uint32> Registry;

@@ -178,7 +178,7 @@ struct FWaitingAdd
 };
 
 #if WITH_VERSE_VM
-struct FWaitingAddArray : public Verse::FGlobalHeapRoot
+struct AUTORTFM_DISABLE FWaitingAddArray : public Verse::FGlobalHeapRoot
 {
 	void AddTask(FWaitingAdd&& Task)
 	{
@@ -209,7 +209,7 @@ private:
 
 Verse::TLazyInitialized<FWaitingAddArray> GWaitingAdds;
 
-struct FNativeStructArray : public Verse::FGlobalHeapRoot
+struct AUTORTFM_DISABLE FNativeStructArray : public Verse::FGlobalHeapRoot
 {
 	void AddNativeStruct(Verse::FAccessContext Context, Verse::VNativeStruct* NativeStruct)
 	{

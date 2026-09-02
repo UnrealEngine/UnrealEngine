@@ -59,20 +59,6 @@ void FVerseVMEngineEnvironment::ExportRuntimeTypeToText(FString& OutputString, U
 	return UE::Verse::ExportRuntimeTypeToText(OutputString, Type);
 }
 
-#if WITH_VERSE_BPVM
-void FVerseVMEngineEnvironment::AddPersistentVars(UObject* Object, const TArray<FVersePersistentVar>& Vars)
-{
-	if (!Vars.IsEmpty())
-	{
-		TSharedRef<Verse::IVersePersistence> Persistence = GetPersistence();
-		for (const FVersePersistentVar& PersistentVar : Vars)
-		{
-			Persistence->AddPersistentMap(PersistentVar.Path, PersistentVar.RelativePath, PersistentVar.ExternalAccess, PersistentVar.Property.Get(), Object);
-		}
-	}
-}
-#endif
-
 TSharedRef<Verse::IVersePersistence> FVerseVMEngineEnvironment::GetPersistence()
 {
 	return ISolarisModule::Get().GetPersistence();

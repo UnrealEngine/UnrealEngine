@@ -55,14 +55,14 @@ namespace Private
 {
 
 #if WITH_VERSE_BPVM
-static uLang::ETypeKind GetTypeKind(const uLang::CTypeBase* Type)
+AUTORTFM_DISABLE static uLang::ETypeKind GetTypeKind(const uLang::CTypeBase* Type)
 {
 	const uLang::CNormalType& NormalType = Type->GetNormalType();
 	return NormalType.GetKind();
 }
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-static uLang::ETypeKind GetTypeKind(VType* Type)
+AUTORTFM_DISABLE static uLang::ETypeKind GetTypeKind(VType* Type)
 {
 	if (Type == &GlobalFalse()) { return uLang::ETypeKind::False; }
 	if (Type == &GlobalTrue()) { return uLang::ETypeKind::True; }

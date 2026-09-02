@@ -194,18 +194,19 @@ public:
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FMapProperty*, UObject* Container) = 0;
-#else
+	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FMapProperty*, UObject* Container) = 0;
+#endif
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName, VPersistentMap& Map) = 0;
+	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName, VPersistentMap& Map) = 0;
 #endif
 
 	/**
 	 * Update a set of key-value pairs in a persistent `var` `weak_map`
 	 */
-	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void UpdatePersistentPairs(const FUpdatedPersistentPairVM*, const FUpdatedPersistentPairVM*) = 0;
+	AUTORTFM_DISABLE virtual void UpdatePersistentPairs(const FUpdatedPersistentPairVM*, const FUpdatedPersistentPairVM*) = 0;
 
 	/**
 	 * Event indicating when a persistent `var` is constructed (correlating directly with a call to `AddPersistentMap`)
@@ -260,6 +261,6 @@ public:
 	/**
 	 * Remove a leaving player's key from all persistent `var` `weak_map`s
 	 */
-	virtual void RemovePlayerOnLeave(const void* Key) = 0;
+	AUTORTFM_DISABLE virtual void RemovePlayerOnLeave(const void* Key) = 0;
 };
 } // namespace Verse

@@ -14,10 +14,6 @@ public:
 	AUTORTFM_DISABLE FVerseVMEngineEnvironment();
 	virtual ~FVerseVMEngineEnvironment();
 
-#if WITH_VERSE_BPVM
-	virtual void AddPersistentVars(UObject* Object, const TArray<FVersePersistentVar>& Vars) override;
-#endif
-
 	virtual TSharedRef<Verse::IVersePersistence> GetPersistence() override;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

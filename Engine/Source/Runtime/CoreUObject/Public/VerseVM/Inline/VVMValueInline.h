@@ -110,18 +110,18 @@ inline void VValue::EnqueueSuspension(FAccessContext Context, VSuspension& Suspe
 
 inline bool VValue::IsLogic() const
 {
-	return IsFalse() || Cell == GlobalTruePtr.Get();
+	return IsFalse() || Cell == &GlobalTrue();
 }
 
 inline bool VValue::IsFalse() const
 {
-	return Cell == GlobalFalsePtr.Get();
+	return Cell == &GlobalFalse();
 }
 
 inline bool VValue::AsBool() const
 {
 	check(IsLogic());
-	return Cell == GlobalTruePtr.Get();
+	return Cell == &GlobalTrue();
 }
 
 inline bool VValue::IsEnumerator() const

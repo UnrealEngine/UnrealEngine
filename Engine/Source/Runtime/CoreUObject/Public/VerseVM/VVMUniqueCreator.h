@@ -19,7 +19,7 @@ namespace Verse
 // Will use a hash table in the future, but for now a simple array and linear search.
 
 template <typename Type>
-class VUniqueCreator : public FGlobalHeapRoot
+class AUTORTFM_DISABLE VUniqueCreator : public FGlobalHeapRoot
 {
 private:
 	UE::FMutex Mutex;
@@ -54,7 +54,7 @@ public:
 	VUniqueCreator() = default;
 
 	template <typename SubType, typename... ArgumentTypes>
-	AUTORTFM_DISABLE Type* GetOrCreate(FAllocationContext Context, ArgumentTypes... Arguments)
+	Type* GetOrCreate(FAllocationContext Context, ArgumentTypes... Arguments)
 	{
 		static_assert(std::is_base_of_v<Type, SubType>);
 		// This lock acquisition is *almost* wrong. If this UniqueCreator ever participated in census or a fixpoint,

@@ -58,6 +58,7 @@ FSolarisPersistence::FSolarisPersistence()
 FSolarisPersistence::~FSolarisPersistence()
 {
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	PersistentMapReferences.Set(Verse::MakePersistentContext(), nullptr);
 #endif
 	OnPersistentMapsReleased().Remove(OnPersistentMapsReleasedHandle);

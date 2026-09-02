@@ -12,7 +12,7 @@
 namespace Verse
 {
 
-struct FGlobalTrivialEmergentTypePtrRoot : FGlobalHeapRoot
+struct AUTORTFM_DISABLE FGlobalTrivialEmergentTypePtrRoot : FGlobalHeapRoot
 {
 	FGlobalTrivialEmergentTypePtrRoot(FAccessContext Context, VEmergentType* Type)
 		: EmergentType(Context, Type)

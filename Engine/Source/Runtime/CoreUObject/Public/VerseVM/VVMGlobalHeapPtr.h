@@ -15,7 +15,7 @@ namespace Verse
 {
 
 template <typename T>
-struct TGlobalHeapPtrImpl : FGlobalHeapRoot
+struct AUTORTFM_DISABLE TGlobalHeapPtrImpl : FGlobalHeapRoot
 	, TWriteBarrier<T>
 {
 	TGlobalHeapPtrImpl() = default;
@@ -38,7 +38,7 @@ struct TGlobalHeapPtrImpl : FGlobalHeapRoot
 };
 
 template <typename T>
-struct TGlobalHeapPtr
+struct AUTORTFM_DISABLE TGlobalHeapPtr
 {
 	static constexpr bool bIsVValue = std::is_same_v<T, VValue>;
 	using TValue = typename std::conditional<bIsVValue, VValue, T*>::type;

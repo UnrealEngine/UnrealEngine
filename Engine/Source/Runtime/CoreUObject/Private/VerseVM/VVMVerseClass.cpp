@@ -963,9 +963,15 @@ void UVerseClass::AddPersistentVars(UObject* InObj)
 	// UHT generated types will need to be constructed prior to the engine environment.  So only call if we have these vars
 	if (!PersistentVars.IsEmpty())
 	{
+		AutoRTFM::UnreachableIfClosed();
+
 		Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
 		ensure(Environment);
-		Environment->AddPersistentVars(InObj, PersistentVars);
+		TSharedRef<Verse::IVersePersistence> Persistence = Environment->GetPersistence();
+		for (const FVersePersistentVar& PersistentVar : PersistentVars)
+		{
+			Persistence->AddPersistentMap(PersistentVar.Path, PersistentVar.RelativePath, PersistentVar.ExternalAccess, PersistentVar.Property.Get(), InObj);
+		}
 	}
 }
 

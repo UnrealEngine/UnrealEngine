@@ -41,11 +41,6 @@ class CSymbolToResult;
 class IEngineEnvironment
 {
 public:
-#if WITH_VERSE_BPVM
-	// Add persistent vars
-	virtual void AddPersistentVars(UObject* Object, const TArray<FVersePersistentVar>& Vars) = 0;
-#endif
-
 	virtual TSharedRef<IVersePersistence> GetPersistence() = 0;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

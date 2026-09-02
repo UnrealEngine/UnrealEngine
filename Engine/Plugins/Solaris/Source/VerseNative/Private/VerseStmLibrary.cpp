@@ -390,6 +390,7 @@ namespace Verse::Stm
 
 			return;
 		}
+		AutoRTFM::UnreachableIfClosed();
 #endif
 
 		if (StmLevel)
@@ -649,6 +650,7 @@ DEFINE_FUNCTION(UVerseStmLibrary::execStmCommit)
 		if (!bScopeWasTerminated && !UpdatedPersistentPairs.IsEmpty())
 		{
 #if WITH_VERSE_BPVM
+			AutoRTFM::UnreachableIfClosed();
 			UpdatedPersistentPairs.Sort();
 			Verse::FUpdatedPersistentPairVM* First = UpdatedPersistentPairs.GetData();
 			Verse::FUpdatedPersistentPairVM* Last = RemoveNonUniqueElementsFromSortedRange(First, First + UpdatedPersistentPairs.Num());
