@@ -276,14 +276,14 @@ void FReflectionEnvironmentSceneExtension::RefreshReflectionCaptureBounds(FRefle
 	ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 
 	// A runtime capture can have a live proxy with no registry slot -- tint-only volumes, volumes disabled by
-	// r.AmbientLightingVolume.AllowRuntimeCapture, and any the budget loop deactivated.
+	// r.AmbientLightingVolume.AllowSceneCapture, and any the budget loop deactivated.
 	if (ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.IsValidIndex(Proxy->PackedIndex))
 	{
 		ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius[Proxy->PackedIndex] = FSphere(Transform.GetOrigin(), Proxy->InfluenceRadius);
 	}
 	else
 	{
-		check(Proxy->IsRuntimeCapture());
+		check(Proxy->IsAmbientLightingVolume());
 	}
 
 	if (Scene.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
@@ -493,7 +493,7 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 			// Alpha is clamped strictly below 1 so floor() in the shader recovers the cube index even when the
 			// fade has just started.  Setting any non-zero value forces a UB rebuild so the alpha advances per frame.
 			// Only runtime volumes are re-rendered in place, so a baked capture never owns a blend slot.
-			if (CurrentCapture->IsRuntimeCapture())
+			if (CurrentCapture->FillMode == EReflectionCaptureFillMode::RuntimeSceneCapture)
 			{
 				const UAmbientLightingVolumeComponent* BlendComponent = static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture)->ComponentGT;
 
@@ -536,10 +536,10 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 		NewSortEntry.Position = CurrentCapture->Position;
 		NewSortEntry.Radius = CurrentCapture->InfluenceRadius;
 
-		// Only runtime captures convolve irradiance into their low mips, so only they can be sampled for diffuse; the
-		// per-volume checkbox then decides whether an eligible volume actually opts in.  Baked captures never qualify.
+		// Only ambient lighting volume captures convolve irradiance into their low mips, so only they can be sampled for diffuse; the
+		// per-volume checkbox then decides whether an eligible volume actually opts in. Baked captures never qualify.
 		EReflectionCaptureShaderFlags CaptureFlags = EReflectionCaptureShaderFlags::None;
-		if (CurrentCapture->IsRuntimeCapture() && static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture)->bRuntimeCaptureContributesDiffuse)
+		if (CurrentCapture->IsAmbientLightingVolume() && static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture)->bSceneCaptureContributesDiffuse)
 		{
 			EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::ContributesDiffuse);
 		}
@@ -549,8 +549,8 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 
 		if (CurrentCapture->Shape == EReflectionCaptureShape::Plane)
 		{
-			// The plane fields live on the baked proxy only; a runtime volume is always Box or Sphere.
-			checkSlow(!CurrentCapture->IsRuntimeCapture());
+			// The plane fields live on the baked proxy only; an ambient lighting volume is always Box or Sphere.
+			checkSlow(!CurrentCapture->IsAmbientLightingVolume());
 			const FReflectionCaptureProxy* BakedCapture = static_cast<const FReflectionCaptureProxy*>(CurrentCapture);
 
 			//planes count as boxes in the compute shader.

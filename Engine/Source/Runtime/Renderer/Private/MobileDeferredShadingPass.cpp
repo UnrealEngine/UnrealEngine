@@ -25,16 +25,16 @@
 TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture(
 	TEXT("r.Mobile.DiffuseFromCapture"),
 	false,
-	TEXT("Diffuse lighting comes from reflection captures on mobile, replacing sky lighting where present.  Requires\n")
-	TEXT("r.ReflectionCapture.Runtime = 1.  Not modifiable at runtime, as it affects shader compilation.  Default = false."),
+	TEXT("Diffuse lighting comes from ambient lighting volume scene captures on mobile, replacing sky lighting where present. Requires\n")
+	TEXT("r.AmbientLightingVolume.AllowSceneCapture = 1. Not modifiable at runtime, as it affects shader compilation.  Default = false."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeSkyLightPixels(
 	TEXT("r.ReflectionCapture.Runtime.SkyLightPixels"),
 	true,
-	TEXT("Whether the sky light cube map should be rendered to sky pixels (mobile only).  Produces lighting similar to the existing sky\n")
-	TEXT("light implementation, in areas where sky is visible.  Translucent sky may overwrite these sky light pixels\n")
+	TEXT("Whether the sky light cube map should be rendered to sky pixels (mobile only). Produces lighting similar to the existing sky\n")
+	TEXT("light implementation, in areas where sky is visible. Translucent sky may overwrite these sky light pixels\n")
 	TEXT("if r.ReflectionCapture.Runtime.Translucency is enabled, which can be counteracted by setting a far clip plane\n")
 	TEXT("that excludes translucent sky via Max View Distance and Finite Far Plane properties on the reflection capture.\n")
 );

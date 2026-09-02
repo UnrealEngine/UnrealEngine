@@ -329,6 +329,12 @@ public:
 	/** All runtime capture ambient lighting volumes registered as candidates for the budget system. Managed on game thread. */
 	TArray<UAmbientLightingVolumeComponent*> RuntimeCaptureBudgetCandidates;
 
+	/**
+	 * Specified cubemap-sourced ambient lighting volumes whose cubemap array slot still needs to be filled from their source
+	 * asset. Managed on the game thread.
+	 */
+	TArray<UAmbientLightingVolumeComponent*> PendingCubemapFills;
+
 	/** Data for timesliced runtime reflection captures */
 	UAmbientLightingVolumeComponent* RuntimeCaptureTimesliceComponent;		/** Current volume being timesliced (game thread) */
 	int32 RuntimeCaptureTimesliceFaceCount_GT;								/** Number of faces rendered so far (game thread) */
@@ -453,8 +459,8 @@ public:
 	/** Republishes the transform-derived data that the capture registry and the reflection uniform buffer cache. */
 	void RefreshReflectionCaptureBounds(FReflectionCaptureProxyBase* Proxy, const FMatrix& Transform, FRHICommandListBase& RHICmdList);
 
-	//~ Runtime capture and queued baked capture updates, drained per tick.  The FSceneInterface entry points on FScene forward here.
 	bool HasRuntimeReflectionCaptures() const { return ReflectionSceneData.RuntimeCaptureBudgetCandidates.Num() > 0; }
+	bool HasPendingCubemapFills() const { return ReflectionSceneData.PendingCubemapFills.Num() > 0; }
 	void UpdateReflectionCaptures(bool bInsideTick, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile);
 	void EnqueueBakedReflectionCaptureUpdate(UReflectionCaptureComponent* Component);
 	void RemoveBakedReflectionCaptureUpdate(UReflectionCaptureComponent* Component);

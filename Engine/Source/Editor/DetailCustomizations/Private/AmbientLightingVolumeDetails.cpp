@@ -28,13 +28,12 @@ void FAmbientLightingVolumeDetails::CustomizeDetails( IDetailLayoutBuilder& Deta
 		return;
 	}
 
-	IDetailCategoryBuilder& RuntimeCaptureCategory = DetailLayout.EditCategory("Runtime Reflection Capture");
+	IDetailPropertyRow* PropertyRow = DetailLayout.EditDefaultProperty(PostProcessMaterialHandle);
+	if (!PropertyRow)
+	{
+		return;
+	}
 
-	// Explicitly add the runtime capture toggle first to preserve the declaration order when PostProcessMaterial is also added explicitly below.
-	TSharedPtr<IPropertyHandle> RuntimeCaptureHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, bUseRuntimeReflectionCapture));
-	IDetailPropertyRow& RuntimeCaptureRow = RuntimeCaptureCategory.AddProperty(RuntimeCaptureHandle.ToSharedRef());
-
-	IDetailPropertyRow& PropertyRow = RuntimeCaptureCategory.AddProperty(PostProcessMaterialHandle.ToSharedRef());
 	TSharedRef<SObjectPropertyEntryBox> ObjectEntryBox =
 		SNew(SObjectPropertyEntryBox)
 		.PropertyHandle(PostProcessMaterialHandle)
@@ -45,7 +44,7 @@ void FAmbientLightingVolumeDetails::CustomizeDetails( IDetailLayoutBuilder& Deta
 			PropertyCustomizationHelpers::MakeCustomButton(
 				FAppStyle::Get().GetBrush("Icons.ErrorWithColor"),
 				FSimpleDelegate(),
-				LOCTEXT("InvalidPostProcessMaterial", "Invalid reflection capture post process material.\nConfirm that Blendable Location is Scene Color Before Bloom."),
+				LOCTEXT("InvalidPostProcessMaterial", "Invalid scene capture post process material.\nConfirm that Blendable Location is Scene Color Before Bloom."),
 				false,
 				TAttribute<EVisibility>::CreateLambda([PostProcessMaterialHandle]()
 				{
@@ -73,7 +72,7 @@ void FAmbientLightingVolumeDetails::CustomizeDetails( IDetailLayoutBuilder& Deta
 	float MinWidth, MaxWidth;
 	ObjectEntryBox->GetDesiredWidth(MinWidth, MaxWidth);
 
-	PropertyRow.CustomWidget()
+	PropertyRow->CustomWidget()
 		.NameContent()
 		[
 			PostProcessMaterialHandle->CreatePropertyNameWidget()
