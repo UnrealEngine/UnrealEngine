@@ -20,6 +20,7 @@
 #include "ContentBrowserDataUtils.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserItemData.h"
+#include "ContentBrowserLog.h"
 #include "ContentBrowserSingleton.h"
 #include "ContentBrowserStyle.h"
 #include "CoreGlobals.h"
@@ -1485,6 +1486,12 @@ FContentBrowserItem ContentBrowserUtils::TryGetItemFromUserProvidedPath(FStringV
 		RequestedPathView.LeftChopInline(1);
 	}
 
+	if (RequestedPathView.Len() >= NAME_SIZE)
+	{
+		UE_LOGF(LogContentBrowser, Warning, "TryGetItemFromUserProvidedPath: rejecting path with length %d; maximum is %d characters.", RequestedPathView.Len(), NAME_SIZE - 1);
+		return FContentBrowserItem();
+	}
+
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 	FName RequestedPath(RequestedPathView);
 
@@ -1591,6 +1598,12 @@ TArray<FString> ContentBrowserUtils::GetChildPathsFromUserProvidedPath(FStringVi
 	while (FPathViews::HasRedundantTerminatingSeparator(RequestedPathView))
 	{
 		RequestedPathView.LeftChopInline(1);
+	}
+
+	if (RequestedPathView.Len() >= NAME_SIZE)
+	{
+		UE_LOGF(LogContentBrowser, Warning, "GetChildPathsFromUserProvidedPath: rejecting path with length %d; maximum is %d characters.", RequestedPathView.Len(), NAME_SIZE - 1);
+		return {};
 	}
 
 	UContentBrowserDataSubsystem* const ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
