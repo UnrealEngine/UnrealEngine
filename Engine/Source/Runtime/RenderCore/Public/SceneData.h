@@ -972,6 +972,9 @@ public:
 	 *  Used by TDataArray<Direct> to find live elements without a separate ValidMask. */
 	const FChunkBitMask& GetAllocatedIdMask() const { return IdAllocator.AllocatedIdMask; }
 
+	/** Returns the allocator's per-chunk allocation bit mask (one bit per 64-id chunk). */
+	const FChunkBitMask& GetAllocatedChunkMask() const { return IdAllocator.AllocatedChunkMask; }
+
 	class FBaseDirtyState
 	{
 	public:
@@ -998,8 +1001,9 @@ public:
 			Mask.PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
 
 			const FChunkBitMask& AllocatedMask = Owner->GetAllocatedIdMask();
-			for (int32 ChunkIndex = 0; ChunkIndex < Mask.GetBits().NumChunks(); ++ChunkIndex)
+			for (FChunkBitMask::FSetBitIterator ChunkIt(Owner->IdAllocator.AllocatedChunkMask); ChunkIt; ++ChunkIt)
 			{
+				const int32 ChunkIndex = ChunkIt.GetIndex();
 				Mask.SetChunkWord(ChunkIndex, AllocatedMask.GetChunkWord(ChunkIndex));
 			}
 		}
@@ -3017,6 +3021,9 @@ public:
 			// the main masks. Live only for the duration of this constructor.
 			TArray<const FChunkBitMask*, TInlineAllocator<8>> AllSummaries;
 			TArray<const FChunkBitMask*, TInlineAllocator<8>> AnySummaries;
+
+			// AllocatedMask is an implicit All-term of every view, and the allocator's chunk mask is its chunk summary (see FIdAllocator::AllocatedChunkMask).
+			AllSummaries.Add(&SceneData.IdAllocator.AllocatedChunkMask);
 
 			bool bHasAnyTerm      = false;
 			bool bAnyHasUntracked = false;
