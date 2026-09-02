@@ -278,6 +278,7 @@ public:
 	// Inserts a task graph task which is executed once all previously submitted GPU work has completed (across all queues, device and adapters).
 	void EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FD3D12Payload&)> ModifyPayloadCallback = {});
 	FGraphEventRef EopTask;
+	TArray<TPair<FGraphEventRef, double>> EopTaskQueue;
 
 	// Enumerates all queues across all devices and active adapters
 	void ForEachQueue(TFunctionRef<void(FD3D12Queue&)> Callback);
