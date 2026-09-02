@@ -190,8 +190,12 @@ static void DrawTranslucentBox(UCanvas* Canvas, FVector2D Min, FVector2D Size, f
 
 static constexpr int32 NumHorizontalGridLines = 3;
 
-/** The threshold (as a 0-1 percent) that needs to be met before we shrink the width of the panel. */
-static constexpr float BoxWidthShrinkThreshold = 0.90f;
+/**
+ * The threshold (as a 0-1 percent) that needs to be met before we shrink the width of the panel. Whatever the panel
+ * does not give back is dead space on the right edge, because the text is left aligned, so this is kept close to 1.
+ * It only needs to be low enough to absorb a digit or two changing in the longest line.
+ */
+static constexpr float BoxWidthShrinkThreshold = 0.95f;
 
 struct FGraphData
 {
@@ -516,6 +520,12 @@ static bool IsMouseCursorVisible(const UGameViewportClient* GameViewport, const 
 	return CursorOwner == nullptr || CursorOwner->ShouldShowMouseCursor();
 }
 
+/**
+ * How far past each edge of the panel the cursor still counts as hovering, in natural (unscaled) units. The panel starts
+ * fading before the cursor reaches it, so it is already out of the way by the time the cursor arrives.
+ */
+static constexpr float HoverAreaExpansion = 8.0f;
+
 /** Returns whether the cursor is both visible and currently hovering over the debug panel. */
 static bool IsMouseOverHud(const APlayerController* PlayerController, FVector2D BoxPosition, FVector2D BoxSize, float DPIScale)
 {
@@ -543,7 +553,7 @@ static bool IsMouseOverHud(const APlayerController* PlayerController, FVector2D 
 
 	MousePosition /= DPIScale;
 
-	return FBox2D(BoxPosition, BoxPosition + BoxSize).IsInsideOrOn(MousePosition);
+	return FBox2D(BoxPosition, BoxPosition + BoxSize).ExpandBy(HoverAreaExpansion).IsInsideOrOn(MousePosition);
 }
 
 /** Horizontal gap between the columns of a stat line row, in natural (unscaled) units. */
