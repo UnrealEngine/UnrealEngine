@@ -74,53 +74,53 @@ void AllignedFree(PointerType mem_block_aligned) {
   free(*(reinterpret_cast<void**>(mem_block_aligned) - 1));
 }
 
-// Class that allocates aligned memory. It is derived from std::allocator class
-// to be used with STL containers.
+// Class that allocates aligned memory, for use with STL containers.
 //
 // @tparam Type Datatype of container to allocate.
 // @tparam Alignment Size of memory alignment.
 template <typename Type, size_t Alignment>
-class AlignedAllocator : public std::allocator<Type> {
+class AlignedAllocator {
  public:
-  using Pointer = typename std::allocator_traits<std::allocator<Type>>::pointer;
-  using ConstPointer = typename std::allocator_traits<std::allocator<Type>>::const_pointer;
-  using SizeType = typename std::allocator_traits<std::allocator<Type>>::size_type;
+  using value_type = Type;
 
   AlignedAllocator() { StaticAlignmentCheck<sizeof(Type), Alignment>(); }
 
-  // Allocates memory for |size| elements and returns a pointer that is aligned
-  // to a multiple to |Alignment|.
-  //
-  // @param size Number of elements to allocate.
-  // @return Returns memory aligned pointer.
-  Pointer allocate(SizeType size) { return allocate(size, nullptr); }
-
-  // Allocates memory for |size| elements and returns a pointer that is aligned
-  // to a multiple to |Alignment|.
-  //
-  // @param size Number of elements to allocate.
-  // @return Returns memory aligned pointer.
-  Pointer allocate(SizeType size, ConstPointer /* hint */) {
-
-    return AllignedMalloc<Type, SizeType, Pointer>(size, Alignment);
-  }
-
-  void deallocate(Pointer mem_block_aligned, size_t size) {
-    AllignedFree<Pointer>(mem_block_aligned);
-  }
-
-  // Copy constructor to support rebind operation (to make MSVC happy).
   template <typename U>
-  explicit AlignedAllocator<Type, Alignment>(
-      const AlignedAllocator<U, Alignment>& other) {}
+  AlignedAllocator(const AlignedAllocator<U, Alignment>& other) {}
 
-  // Rebind is used to allocate container internal variables of type |U|
-  // (which don't need to be aligned).
+  // Allocates memory for |size| elements and returns a pointer that is aligned
+  // to a multiple to |Alignment|.
+  //
+  // @param size Number of elements to allocate.
+  // @return Returns memory aligned pointer.
+  Type* allocate(size_t size) {
+    return AllignedMalloc<Type, size_t, Type*>(size, Alignment);
+  }
+
+  void deallocate(Type* mem_block_aligned, size_t size) {
+    AllignedFree<Type*>(mem_block_aligned);
+  }
+
+  // Rebind is used to allocate container internal variables of type |U| (which
+  // don't need to be aligned). allocator_traits cannot synthesise it when a
+  // template parameter is a value rather than a type.
   template <typename U>
   struct rebind {
     typedef AlignedAllocator<U, Alignment> other;
   };
 };
+
+template <typename TypeA, typename TypeB, size_t Alignment>
+bool operator==(const AlignedAllocator<TypeA, Alignment>& /* lhs */,
+                const AlignedAllocator<TypeB, Alignment>& /* rhs */) {
+  return true;
+}
+
+template <typename TypeA, typename TypeB, size_t Alignment>
+bool operator!=(const AlignedAllocator<TypeA, Alignment>& /* lhs */,
+                const AlignedAllocator<TypeB, Alignment>& /* rhs */) {
+  return false;
+}
 
 }  // namespace vraudio
 
