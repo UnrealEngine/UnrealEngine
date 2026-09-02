@@ -121,6 +121,9 @@ struct SBuildParams
     /// version being used in all instances of the codebase, this can then be removed.
     uint32_t _UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest;
 
+    /// The Fortnite release this build is running as, same encoding as _UploadedAtFNVersion.
+    uint32_t _CurrentFNVersion = VerseFN::UploadedAtFNVersion::Latest;
+
     /// Maximum number of allowed persistent `var` definitions
     int32_t _MaxNumPersistentVars = 0;
 

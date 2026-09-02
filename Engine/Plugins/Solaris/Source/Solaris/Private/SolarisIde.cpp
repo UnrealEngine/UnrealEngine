@@ -70,6 +70,13 @@ namespace SolarisIde_Impl
 		VerseUploadedAtFNVersion,
 		TEXT(""));
 
+	// The release this build is running as, same convention as Verse.UploadedAtFNVersion.
+	static int32_t VerseCurrentFNVersion = VerseFN::UploadedAtFNVersion::Latest;
+	static FAutoConsoleVariableRef CVarVerseCurrentFNVersion(
+		TEXT("Verse.CurrentFNVersion"),
+		VerseCurrentFNVersion,
+		TEXT(""));
+
 	static FORCEINLINE uLang::TSRef<uLang::CSemanticProgram> MakeNewProgram(const uLang::TSRef<uLang::CSymbolTable>& SharedSymTable)
 	{
 		uLang::TSRef<uLang::CSemanticProgram> NewProgram = uLang::TSRef<uLang::CSemanticProgram>::New();
@@ -1387,6 +1394,7 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 
 		const uLang::SBuildParams BuildParams{
 			._UploadedAtFNVersion = static_cast<uint32_t>(SolarisIde_Impl::VerseUploadedAtFNVersion),
+			._CurrentFNVersion = static_cast<uint32_t>(SolarisIde_Impl::VerseCurrentFNVersion),
 			._MaxNumPersistentVars = Settings.MaxNumPersistentVars,
 			._MaxNumConcreteEntitlementSubclasses = Settings.MaxNumConcreteEntitlementSubclasses,
 			._LinkType = Settings.LinkSettings,
