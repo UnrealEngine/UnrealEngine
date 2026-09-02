@@ -7,6 +7,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "EditorAssetLibrary.h"
+#include "Engine/Engine.h"
 #include "UObject/Package.h"
 
 #include "Engine/UserDefinedEnum.h"
@@ -20,6 +21,7 @@ namespace UserDefinedEnumToolsetTest
 	/* RAII sandbox giving tests a writable, mounted content root for created enum assets.
 	 * Mounts /EnumToolsetTest/ on the project's automation-transient dir so the toolset's
 	 * CreateAsset resolves to a writable location, and deletes tracked assets on destruction.
+	 * Nothing is ever saved, so cleanup acts on in-memory packages only.
 	 */
 	class FEnumAssetSandbox
 	{
@@ -29,9 +31,6 @@ namespace UserDefinedEnumToolsetTest
 		FEnumAssetSandbox()
 		{
 			MountDir = FPaths::AutomationTransientDir() / TEXT("EnumToolset");
-			// Wipe leftovers from a prior run that crashed before cleanup, so CreateAsset
-			// resolves a fresh object instead of colliding with a stale .uasset.
-			IFileManager::Get().DeleteDirectory(*MountDir, /*RequireExists=*/false, /*Tree=*/true);
 			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
 			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
 		}
@@ -42,6 +41,9 @@ namespace UserDefinedEnumToolsetTest
 			{
 				UEditorAssetLibrary::DeleteAsset(Path);
 			}
+			// Collect the deleted packages before the root goes away; unmounting with packages
+			// still live under it makes later name resolution fail for the rest of the run.
+			GEngine->ForceGarbageCollection(true);
 			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
 		}
 

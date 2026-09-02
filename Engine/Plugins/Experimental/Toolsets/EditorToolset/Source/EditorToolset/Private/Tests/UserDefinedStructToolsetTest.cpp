@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "EditorAssetLibrary.h"
+#include "Engine/Engine.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
@@ -20,6 +21,7 @@ namespace UserDefinedStructToolsetTest
 	/* RAII sandbox giving tests a writable, mounted content root for created struct assets.
 	 * Mounts /StructToolsetTest/ on the project's automation-transient dir so the toolset's
 	 * CreateAsset resolves to a writable location, and deletes tracked assets on destruction.
+	 * Nothing is ever saved, so cleanup acts on in-memory packages only.
 	 */
 	class FStructAssetSandbox
 	{
@@ -29,7 +31,6 @@ namespace UserDefinedStructToolsetTest
 		FStructAssetSandbox()
 		{
 			MountDir = FPaths::AutomationTransientDir() / TEXT("StructToolset");
-			IFileManager::Get().DeleteDirectory(*MountDir, /*RequireExists=*/false, /*Tree=*/true);
 			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
 			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
 		}
@@ -40,6 +41,9 @@ namespace UserDefinedStructToolsetTest
 			{
 				UEditorAssetLibrary::DeleteAsset(Path);
 			}
+			// Collect the deleted packages before the root goes away; unmounting with packages
+			// still live under it makes later name resolution fail for the rest of the run.
+			GEngine->ForceGarbageCollection(true);
 			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
 		}
 
