@@ -446,9 +446,6 @@ void FSceneViewStateReference::Allocate(EShaderPlatform InShaderPlatform)
 	check(!Reference);
 
 	AllocateInternal(InShaderPlatform);
-
-	GlobalListLink = TLinkedList<FSceneViewStateReference*>(this);
-	GlobalListLink.LinkHead(GetSceneViewStateList());
 }
 
 void FSceneViewStateReference::Allocate(ERHIFeatureLevel::Type FeatureLevel)
@@ -468,19 +465,11 @@ void FSceneViewStateReference::ShareOrigin(FSceneViewStateReference* Target)
 
 void FSceneViewStateReference::Destroy()
 {
-	GlobalListLink.Unlink();
-
 	if (Reference)
 	{
 		Reference->Destroy();
-		Reference = NULL;
+		Reference = nullptr;
 	}
-}
-
-TLinkedList<FSceneViewStateReference*>*& FSceneViewStateReference::GetSceneViewStateList()
-{
-	static TLinkedList<FSceneViewStateReference*>* List = NULL;
-	return List;
 }
 
 FString LexToString(EMaterialQualityLevel::Type QualityLevel)

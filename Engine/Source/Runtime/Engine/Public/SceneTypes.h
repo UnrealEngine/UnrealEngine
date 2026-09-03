@@ -6,18 +6,16 @@
 #include "Templates/RefCounting.h"
 #include "Containers/List.h"
 
+#include "LightDefinitions.h"
 #include "PrimitiveDirtyState.h"
 #include "PrimitiveComponentId.h"
-#include "LightDefinitions.h"
+#include "RHIFwd.h"
 
 #include "SceneTypes.generated.h"
 
 class FLightMap;
 class FSceneViewStateInterface;
 class FShadowMap;
-
-namespace ERHIFeatureLevel { enum Type : int; }
-enum EShaderPlatform : uint16;
 
 /** A reference to a light-map. */
 typedef TRefCountPtr<FLightMap> FLightMapRef;
@@ -50,16 +48,10 @@ struct FCustomPrimitiveData
 class FSceneViewStateReference
 {
 public:
-	FSceneViewStateReference()
-	: Reference(nullptr), ShareOriginTarget(nullptr), ShareOriginRefCount(0)
-	{
-	}
+	FSceneViewStateReference() = default;
+	ENGINE_API ~FSceneViewStateReference();
 
-	ENGINE_API virtual ~FSceneViewStateReference();
-
-	/**
-	 * Allocates the Scene view state.
-	 */
+	/** Allocates the Scene view state. */
 	ENGINE_API void Allocate(EShaderPlatform InShaderPlatform);
 
 	UE_DEPRECATED(6.0, "Use the EShaderPlatform Allocate overload; a feature level no longer uniquely identifies a shader platform.")
@@ -73,7 +65,7 @@ public:
 	  */
 	ENGINE_API void ShareOrigin(FSceneViewStateReference* Target);
 
-	/** Destorys the Scene view state. */
+	/** Destroys the Scene view state. */
 	ENGINE_API void Destroy();
 
 	FSceneViewStateInterface* GetReference()
@@ -82,15 +74,14 @@ public:
 	}
 
 private:
-	FSceneViewStateInterface* Reference;
-	TLinkedList<FSceneViewStateReference*> GlobalListLink;
+	/** The renderer's view state. */
+	FSceneViewStateInterface* Reference = nullptr;
 
-	FSceneViewStateReference* ShareOriginTarget;
+	/** View state we borrow shared origin state from, or null. Set by ShareOrigin() before Allocate(). */
+	FSceneViewStateReference* ShareOriginTarget = nullptr;
 
 	/** Number of other view states that share this view state's origin. */
-	int32 ShareOriginRefCount;
-
-	static TLinkedList<FSceneViewStateReference*>*& GetSceneViewStateList();
+	int32 ShareOriginRefCount = 0;
 
 	void AllocateInternal(EShaderPlatform InShaderPlatform);
 };
