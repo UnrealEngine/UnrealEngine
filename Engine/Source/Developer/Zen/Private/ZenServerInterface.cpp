@@ -983,7 +983,7 @@ DetermineLocalDataCachePath(const TCHAR* ConfigSection, FString& DataPath)
 }
 
 static bool
-DetermineDataPath(const TCHAR* ConfigSection, FString& DataPath, bool& bHasInvalidPathConfigurations, bool& bIsDefaultDataPath)
+DetermineDataPath(const TCHAR* ConfigSection, FString& DataPath, bool& bHasInvalidPathConfigurations, bool& bIsDefaultDataPath, bool bQuiet = false)
 {
 	auto ValidateDataPath = [](const FString& InDataPath)
 	{
@@ -1101,7 +1101,12 @@ DetermineDataPath(const TCHAR* ConfigSection, FString& DataPath, bool& bHasInval
 		UE_LOGF(LogZenServiceInstance, Warning, "Skipping Zen config default=%ls due to an invalid path", *ConfigDefaultPath);
 		bHasInvalidPathConfigurations = true;
 	}
-	UE_LOGF(LogZenServiceInstance, Warning, "Unable to determine a valid Zen data path");
+
+	if (!bQuiet)
+	{
+		UE_LOGF(LogZenServiceInstance, Warning, "Unable to determine a valid Zen data path");
+	}
+
 	return false;
 }
 
@@ -1434,11 +1439,16 @@ void FServicePluginSettings::WriteToCompactBinary(FCbWriter& Writer) const
 static TOptional<FSystemServiceSettings> ReadSystemServiceSettingsFromConfig()
 {
 	const TCHAR* SystemServiceConfigSection = TEXT("Zen.SystemService");
+	const TCHAR* AutoLaunchConfigSection = TEXT("Zen.AutoLaunch");
 	FSystemServiceSettings SystemServiceSettings;
 	bool bHasInvalidPathConfigurations = false;
 	bool bIsDefaultDataPath = false;
 
-	if (!DetermineDataPath(SystemServiceConfigSection, SystemServiceSettings.DataPath, bHasInvalidPathConfigurations, bIsDefaultDataPath))
+	// Pass bQuiet = true for the first call here - we might not find anything in the SystemService config section,
+	// and we're okay with falling back to the AutoLaunch configuration in that case, so we don't want to log
+	// errors about missing data paths in SystemService.
+	if (!DetermineDataPath(SystemServiceConfigSection, SystemServiceSettings.DataPath, bHasInvalidPathConfigurations, bIsDefaultDataPath, true)
+		&& !DetermineDataPath(AutoLaunchConfigSection, SystemServiceSettings.DataPath, bHasInvalidPathConfigurations, bIsDefaultDataPath))
 	{
 		PromptUserInvalidSystemServiceDataPath();
 		return {};
@@ -1449,12 +1459,19 @@ static TOptional<FSystemServiceSettings> ReadSystemServiceSettingsFromConfig()
 	}
 
 	GConfig->GetString(SystemServiceConfigSection, TEXT("InstallPath"), SystemServiceSettings.InstallPath, GEngineIni);
-	GConfig->GetString(SystemServiceConfigSection, TEXT("ExtraArgs"), SystemServiceSettings.ExtraArgs, GEngineIni);
+	
+	if (!GConfig->GetString(SystemServiceConfigSection, TEXT("ExtraArgs"), SystemServiceSettings.ExtraArgs, GEngineIni))
+	{
+		GConfig->GetString(AutoLaunchConfigSection, TEXT("ExtraArgs"), SystemServiceSettings.ExtraArgs, GEngineIni);
+	}
+
 	FString RemoteNetworkServiceStr;
-	if (GConfig->GetString(SystemServiceConfigSection, TEXT("RemoteNetworkService"), RemoteNetworkServiceStr, GEngineIni))
+	if (GConfig->GetString(SystemServiceConfigSection, TEXT("RemoteNetworkService"), RemoteNetworkServiceStr, GEngineIni)
+		|| GConfig->GetString(AutoLaunchConfigSection, TEXT("RemoteNetworkService"), RemoteNetworkServiceStr, GEngineIni))
 	{
 		SystemServiceSettings.RemoteNetworkService = ZenGetRemoteNetworkServiceFromString(RemoteNetworkServiceStr);
 	}
+
 	EnsureEditorSettingsConfigLoaded();
 	GConfig->GetBool(TEXT("/Script/UnrealEd.CrashReportsPrivacySettings"), TEXT("bSendUnattendedBugReports"), SystemServiceSettings.bSendUnattendedBugReports, GEditorSettingsIni);
 
