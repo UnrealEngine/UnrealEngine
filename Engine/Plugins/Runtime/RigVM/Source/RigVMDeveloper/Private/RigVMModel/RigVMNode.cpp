@@ -623,7 +623,7 @@ URigVMPin* URigVMNode::FindExecutePin() const
 {
 	for(TObjectPtr<URigVMPin> Pin : Pins)
 	{
-		if(Pin->IsExecuteContext())
+		if(Pin && Pin->IsExecuteContext())
 		{
 			return Pin;
 		}

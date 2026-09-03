@@ -39,25 +39,50 @@ void URigVMGraph::PostLoad()
 	Nodes.Remove(nullptr);
 	Links.Remove(nullptr);
 
+	// nodes and pins are subobjects and are not post-loaded before their graph. Both must be
+	// sound before URigVMNode::PostLoad runs, since overrides of it walk the pins and resolve
+	// URigVMPin::CPPTypeObject.
+	for (URigVMNode* Node : Nodes)
+	{
+		Node->Pins.Remove(nullptr);
+		Node->OrphanedPins.Remove(nullptr);
+
+		for (const TObjectPtr<URigVMPin>& Pin : Node->Pins)
+		{
+			Pin->ConditionalPostLoad();
+		}
+		for (const TObjectPtr<URigVMPin>& OrphanedPin : Node->OrphanedPins)
+		{
+			OrphanedPin->ConditionalPostLoad();
+		}
+
+		Node->ConditionalPostLoad();
+	}
+
 	// update the bookkeeping on the links
+	TArray<URigVMLink*> UnresolvableLinks;
 	for(URigVMLink* Link : Links)
 	{
 		URigVMPin* SourcePin = Link->GetSourcePin();
 		URigVMPin* TargetPin = Link->GetTargetPin();
-		if ((SourcePin == nullptr) != (TargetPin == nullptr))
+
+		// an unresolved endpoint can never be restored, and keeping the link hands a null pin
+		// to everything walking Node->GetLinks()
+		if (SourcePin == nullptr || TargetPin == nullptr)
 		{
-			static constexpr ANSICHAR Format[] = "Cannot add link %ls in package %ls.";
-			UE_LOGF(LogRigVMDeveloper, Warning, Format, *Link->GetPinPathRepresentation(), *GetPackage()->GetPathName());
+			static constexpr TCHAR Format[] = TEXT("Cannot add link %s in package %s. Removing it.");
+			UE_LOG(LogRigVMDeveloper, Warning, Format, *Link->GetPinPathRepresentation(), *GetPackage()->GetPathName());
+			UnresolvableLinks.Add(Link);
+			continue;
 		}
-		
-		if(SourcePin)
-		{
-			SourcePin->Links.AddUnique(Link);
-		}
-		if(TargetPin)
-		{
-			TargetPin->Links.AddUnique(Link);
-		}
+
+		SourcePin->Links.AddUnique(Link);
+		TargetPin->Links.AddUnique(Link);
+	}
+
+	for (URigVMLink* UnresolvableLink : UnresolvableLinks)
+	{
+		Links.Remove(UnresolvableLink);
 	}
 
 	SetupScribbleGraph();
