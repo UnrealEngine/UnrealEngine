@@ -392,7 +392,7 @@ FText FSkeletonTreeBoneItem::GetBoneToolTip()
 			}
 			else
 			{
-				ToolTip = LOCTEXT( "BoneToolTipWeighted", "This bone (or one of its children) has vertices weighted against it" );
+				ToolTip = LOCTEXT( "BoneToolTipWeighted", "This bone has vertices weighted against it" );
 			}
 		}
 	}
@@ -528,7 +528,7 @@ bool FSkeletonTreeBoneItem::IsBoneWeighted(int32 MeshBoneIndex, UDebugSkelMeshCo
 	if (MeshBoneIndex == INDEX_NONE)
 	{
 		// If we get an invalid index, we are done here
-		return false; 
+		return false;
 	}
 
 	if (!PreviewComponent || !PreviewComponent->GetSkeletalMeshAsset() || !PreviewComponent->GetSkeletalMeshAsset()->GetResourceForRendering() || !PreviewComponent->GetSkeletalMeshAsset()->GetResourceForRendering()->LODRenderData.Num())
@@ -539,12 +539,13 @@ bool FSkeletonTreeBoneItem::IsBoneWeighted(int32 MeshBoneIndex, UDebugSkelMeshCo
 
 	//Get current LOD
 	const int32 LODIndex = FMath::Clamp(PreviewComponent->GetPredictedLODLevel(), 0, PreviewComponent->GetSkeletalMeshAsset()->GetResourceForRendering()->LODRenderData.Num() - 1);
-	FSkeletalMeshLODRenderData& LODData = PreviewComponent->GetSkeletalMeshAsset()->GetResourceForRendering()->LODRenderData[LODIndex];
-
-	//Check whether the bone is vertex weighted
-	int32 Index = LODData.ActiveBoneIndices.Find(IntCastChecked<FBoneIndexType>(MeshBoneIndex));
-
-	return Index != INDEX_NONE;
+	const FSkeletalMeshLODRenderData& LODData = PreviewComponent->GetSkeletalMeshAsset()->GetResourceForRendering()->LODRenderData[LODIndex];
+	
+	return LODData.RenderSections.ContainsByPredicate(
+		[&MeshBoneIndex](const FSkelMeshRenderSection& RenderSection)
+		{
+			return RenderSection.BoneMap.Contains(MeshBoneIndex);
+		});
 }
 
 bool FSkeletonTreeBoneItem::IsBoneRequired(int32 MeshBoneIndex, UDebugSkelMeshComponent* PreviewComponent)
