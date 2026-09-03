@@ -12,6 +12,8 @@ class UCustomizableObjectNodeRemapPins;
 namespace ENodeTitleType { enum Type : int; }
 
 
+/** Deprecated. The UCONodeBoolLogicOp node set to the OR operation replaces this node.
+ * The BackwardsCompatibleFixup spawns the replacement node and moves the data of this node to it. */
 UCLASS()
 class UCONodeBoolOr : public UCustomizableObjectNode
 {
@@ -26,6 +28,7 @@ public:
 	virtual void AddPinFromUI() override;
 	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 protected:
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;

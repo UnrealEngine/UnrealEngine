@@ -23,6 +23,10 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 
+protected:
+	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
+
+public:
 	UPROPERTY()
 	FEdGraphPinReference InputBoolPinReference;
 };

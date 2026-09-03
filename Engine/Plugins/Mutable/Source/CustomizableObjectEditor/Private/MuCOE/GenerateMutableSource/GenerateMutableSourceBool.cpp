@@ -10,10 +10,9 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeBoolConstant.h"
 #include "MuCOE/Nodes/CONodeBoolParameter.h"
-#include "MuCOE/Nodes/CONodeBoolAnd.h"
+#include "MuCOE/Nodes/CONodeBoolLogicOp.h"
 #include "MuCOE/Nodes/CONodeBoolPerPlatform.h"
 #include "MuCOE/Nodes/CONodeBoolNot.h"
-#include "MuCOE/Nodes/CONodeBoolOr.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureParameter.h"
 #include "MuCOE/Nodes/CONodeBoolIsNull.h"
@@ -131,7 +130,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 }
 
 
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolAnd(const UCONodeBoolAnd& Node, FMutableGraphGenerationContext& GenerationContext)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolLogicOp(const UCONodeBoolLogicOp& Node, FMutableGraphGenerationContext& GenerationContext)
 {
 	// Cache the connected pins to the node input bool pins
 	TArray<UEdGraphPin*> ConnectedOutputPins;
@@ -148,36 +147,23 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	
 	if (ConnectedOutputPins.Num() < 2)
 	{
-		GenerationContext.Log(LOCTEXT("NodeBoolAnd_InsufficientAmountOfConnections", "The node needs to have at least two connected nodes to function."), &Node, EMessageSeverity::Error);
+		GenerationContext.Log(LOCTEXT("NodeBoolLogicOp_InsufficientAmountOfConnections", "The node needs to have at least two connected nodes to function."), &Node, EMessageSeverity::Error);
 		return nullptr;
 	}
-	
-	return GenerateMutableSourceBoolComparisonNodeTree<UE::Mutable::Private::NodeBoolAnd>(ConnectedOutputPins, GenerationContext);;
-}
 
-
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolOr(const UCONodeBoolOr& Node, FMutableGraphGenerationContext& GenerationContext)
-{
-	// Cache the connected pins to the node input bool pins
-	TArray<UEdGraphPin*> ConnectedOutputPins;
-	for (FEdGraphPinReference InputBoolPin : Node.InputBoolPinReferences)
+	// Each logic operation compiles to a different Mutable node type
+	switch (Node.Operation)
 	{
-		const UEdGraphPin* InputBoolPinPointer = InputBoolPin.Get();
-		check(InputBoolPinPointer);
+		case EBoolLogicOperation::And:
+			return GenerateMutableSourceBoolComparisonNodeTree<UE::Mutable::Private::NodeBoolAnd>(ConnectedOutputPins, GenerationContext);
 
-		if (UEdGraphPin* ConnectedPin = FollowInputPin(*InputBoolPinPointer))
-		{
-			ConnectedOutputPins.Add(ConnectedPin);
-		}
+		case EBoolLogicOperation::Or:
+			return GenerateMutableSourceBoolComparisonNodeTree<UE::Mutable::Private::NodeBoolOr>(ConnectedOutputPins, GenerationContext);
+
+		default:
+			unimplemented();		// There is not a defined way of generating this logic operation.
+			return nullptr;
 	}
-	
-	if (ConnectedOutputPins.Num() < 2)
-	{
-		GenerationContext.Log(LOCTEXT("NodeBoolOr_InsufficientAmountOfConnections", "The node needs to have at least two connected nodes to function."), &Node, EMessageSeverity::Error);
-		return nullptr;
-	}
-	
-	return GenerateMutableSourceBoolComparisonNodeTree<UE::Mutable::Private::NodeBoolOr>(ConnectedOutputPins, GenerationContext);;
 }
 
 
@@ -276,13 +262,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	{
 		Result = GenerateMutableSourceBoolConstant(*BoolConstant, GenerationContext);
 	}
-	else if (const UCONodeBoolAnd* BoolAnd = Cast<UCONodeBoolAnd>(Node))
+	else if (const UCONodeBoolLogicOp* BoolLogicOp = Cast<UCONodeBoolLogicOp>(Node))
 	{
-		Result = GenerateMutableSourceBoolAnd(*BoolAnd, GenerationContext);
-	}
-	else if (const UCONodeBoolOr* BoolOr = Cast<UCONodeBoolOr>(Node))
-	{
-		Result = GenerateMutableSourceBoolOr(*BoolOr, GenerationContext);
+		Result = GenerateMutableSourceBoolLogicOp(*BoolLogicOp, GenerationContext);
 	}
 	else if (const UCONodeBoolNot* BoolNotNode = Cast<UCONodeBoolNot>(Node))
 	{

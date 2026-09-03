@@ -114,9 +114,8 @@
 #include "MuR/External/Operation.h"
 #include "MuR/External/TextureAdapter.h"
 #include "MuR/External/VectorAdapter.h"
-#include "Nodes/CONodeBoolAnd.h"
+#include "Nodes/CONodeBoolLogicOp.h"
 #include "Nodes/CONodeBoolNot.h"
-#include "Nodes/CONodeBoolOr.h"
 #include "Nodes/CONodeBoolParameter.h"
 #include "Nodes/CONodeBoolConstant.h"
 #include "Nodes/CONodeBoolIsNull.h"
@@ -803,15 +802,27 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolParameter>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolConstant>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolAnd>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolOr>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolNot>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolPerPlatform>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolLogicOp>(),
 		};
 		
 		AddNewNodeCategoryActionsFiltered(BoolTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Bool), GeneralGrouping, Filter);
 	}
-	
+
+	// Bool logical operations
+	{
+		UCONodeBoolLogicOp* BoolAndNode = ContextMenuBuilder.CreateTemplateNode<UCONodeBoolLogicOp>();
+		BoolAndNode->Operation = EBoolLogicOperation::And;
+		AddNewNodeActionFiltered(BoolAndNode, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Bool), LOCTEXT("Bool_Conjunction", "Bool Conjunction AND"), GeneralGrouping, Filter);
+
+		UCONodeBoolLogicOp* BoolOrNode = ContextMenuBuilder.CreateTemplateNode<UCONodeBoolLogicOp>();
+		BoolOrNode->Operation = EBoolLogicOperation::Or;
+		AddNewNodeActionFiltered(BoolOrNode, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Bool), LOCTEXT("Bool_Disjunction", "Bool Disjunction OR"), GeneralGrouping, Filter);
+		
+		UCONodeBoolNot* BoolNotNode = ContextMenuBuilder.CreateTemplateNode<UCONodeBoolNot>();
+		AddNewNodeActionFiltered(BoolNotNode, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Bool), LOCTEXT("Bool_Negation", "Bool Negation NOT"), GeneralGrouping, Filter);
+	}
+
 	// Is null
 	{
 		UCONodeBoolIsNull* SkeletalMeshObjectIsNullNode = ContextMenuBuilder.CreateTemplateNode<UCONodeBoolIsNull>();

@@ -319,41 +319,73 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 
 	else if (const UCustomizableObjectNodeFloatArithmeticOp* TypedNodeFloatArith = Cast<UCustomizableObjectNodeFloatArithmeticOp>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarArithmeticOperation> OpNode = new UE::Mutable::Private::NodeScalarArithmeticOperation();
-		Result = OpNode;
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeFloatArith->XPin()))
-		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> XNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-			OpNode->A = XNode;
-		}
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeFloatArith->YPin()))
-		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> YNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-			OpNode->B = YNode;
-		}
+		UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_ADD;
 
 		switch (TypedNodeFloatArith->Operation)
 		{
 		case EFloatArithmeticOperation::E_Add:
-			OpNode->Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_ADD;
+			Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_ADD;
 			break;
 
 		case EFloatArithmeticOperation::E_Sub:
-			OpNode->Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_SUBTRACT;
+			Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_SUBTRACT;
 			break;
 
 		case EFloatArithmeticOperation::E_Mul:
-			OpNode->Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_MULTIPLY;
+			Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_MULTIPLY;
 			break;
 
 		case EFloatArithmeticOperation::E_Div:
-			OpNode->Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_DIVIDE;
+			Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_DIVIDE;
 			break;
 
 		default:
 			unimplemented();
+		}
+
+		// Cache the pins connected to the node input float pins
+		TArray<UEdGraphPin*> ConnectedOutputPins;
+		for (const FEdGraphPinReference& InputFloatPin : TypedNodeFloatArith->InputFloatPinReferences)
+		{
+			const UEdGraphPin* InputFloatPinPointer = InputFloatPin.Get();
+			check(InputFloatPinPointer);
+
+			if (UEdGraphPin* ConnectedPin = FollowInputPin(*InputFloatPinPointer))
+			{
+				ConnectedOutputPins.Add(ConnectedPin);
+			}
+		}
+
+		if (ConnectedOutputPins.Num() < 2)
+		{
+			GenerationContext.Log(LOCTEXT("NodeFloatArithmeticOp_InsufficientAmountOfConnections", "The node needs to have at least two connected nodes to function."), Node, EMessageSeverity::Error);
+		}
+		else
+		{
+			// Generated tree structure if 3 connected output pins are found where A, B and C are the resulting nodes of the evaluation of those pins
+			//				OP
+			//			OP		C
+			//		A		B
+			// Leaf A will always be the one that gets expanded in the form of a tree.
+			// The tree grows to the left because the node applies the operation from the first pin to the last pin.
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> AccumulatedNode = GenerateMutableSourceFloat(ConnectedOutputPins[0], GenerationContext);
+
+			for (int32 PinIndex = 1; PinIndex < ConnectedOutputPins.Num(); ++PinIndex)
+			{
+				// The already accumulated result becomes the A operand of a new node, and the new pin becomes the B operand
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarArithmeticOperation> OpNode = new UE::Mutable::Private::NodeScalarArithmeticOperation();
+				OpNode->Operation = Operation;
+				OpNode->A = AccumulatedNode;
+				OpNode->B = GenerateMutableSourceFloat(ConnectedOutputPins[PinIndex], GenerationContext);
+
+				// Only the last node of the chain gets the context from the caller, so set it here too.
+				// The core reports the missing operands of every node of the chain, and needs the context to point at this node.
+				OpNode->SetMessageContext(Node);
+
+				AccumulatedNode = OpNode;
+			}
+
+			Result = AccumulatedNode;
 		}
 	}
 

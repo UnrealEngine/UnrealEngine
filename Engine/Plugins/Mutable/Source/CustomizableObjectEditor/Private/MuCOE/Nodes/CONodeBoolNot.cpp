@@ -3,6 +3,7 @@
 #include "CONodeBoolNot.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeBoolNot)
 
@@ -23,7 +24,13 @@ FLinearColor UCONodeBoolNot::GetNodeTitleColor() const
 
 FText UCONodeBoolNot::GetTooltipText() const
 {
-	return LOCTEXT("NodeBoolNot_NodeTooltip", "Returns the ivnerse of the input bool value. True becomes false and false becomes true.");
+	return LOCTEXT("NodeBoolNot_NodeTooltip", "Returns the inverse of the input bool value. True becomes false and false becomes true.");
+}
+
+
+UCustomizableObjectNodeRemapPins* UCONodeBoolNot::CreateRemapPinsDefault() const
+{
+	return NewObject<UCustomizableObjectNodeRemapPinsByPosition>();
 }
 
 
@@ -35,7 +42,7 @@ void UCONodeBoolNot::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* Remap
 	InputBoolPinReference = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Bool);
 	
 	// Output
-	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Bool);
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Bool, TEXT("Result"), LOCTEXT("Result", "Result"));
 }
 
 #undef LOCTEXT_NAMESPACE
