@@ -403,6 +403,11 @@ void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTrack
 			}
 		}
 	}
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// Config changed, so cached platform values and any active preview are stale
+	UDeviceProfileManager::Get().RefreshPreviewAfterDynamicConfig();
+#endif
 }
 
 // Read the cvars from a [DeviceProfileFragment] section.
@@ -1563,6 +1568,7 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 	RestorePreviewDeviceProfile(PreviewModeTag);
 
 	PreviewDeviceProfile = DeviceProfile;
+	ActivePreviewModeTag = PreviewModeTag;
 	
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(PreviewDeviceProfile);
 	
@@ -1619,6 +1625,7 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 	}
 
 	PreviewDeviceProfile = nullptr;
+	ActivePreviewModeTag = NAME_None;
 
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(nullptr);
 	
@@ -1647,6 +1654,22 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 
 	PreviewDeviceProfileChangedDelegate.Broadcast();
+}
+
+void UDeviceProfileManager::RefreshPreviewAfterDynamicConfig()
+{
+	if (!GIsEditor || IsRunningCommandlet())
+	{
+		return;
+	}
+
+	// cached other-platform values were read before the config change, so they no longer match the branches
+	IConsoleManager::Get().ClearAllPlatformCVars();
+
+	if (PreviewDeviceProfile != nullptr)
+	{
+		SetPreviewDeviceProfile(PreviewDeviceProfile, ActivePreviewModeTag);
+	}
 }
 #endif
 

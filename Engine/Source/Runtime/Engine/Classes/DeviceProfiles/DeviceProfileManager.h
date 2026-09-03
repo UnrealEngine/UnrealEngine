@@ -161,6 +161,12 @@ public:
 	ENGINE_API void RestorePreviewDeviceProfile(FName PreviewModeTag=NAME_None);
 
 	/**
+	* Drops every cached other-platform cvar value and, if a preview device profile is active, unsets and re-applies it.
+	* Called after dynamic config changes (GameFeaturePlugin activation/deactivation, hotfixes) so the preview follows them.
+	*/
+	ENGINE_API void RefreshPreviewAfterDynamicConfig();
+
+	/**
 	*	Invoked when the preview deviceprofile changes
 	*/
 	FOnPreviewDeviceProfileChanged& OnPreviewDeviceProfileChanged() { return PreviewDeviceProfileChangedDelegate; }
@@ -455,6 +461,11 @@ private:
 
 	// Holds the device profile that we are previewing.
 	UDeviceProfile* PreviewDeviceProfile = nullptr;
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// Tag the active preview was applied with, so a dynamic-config refresh unsets and re-applies the same set
+	FName ActivePreviewModeTag;
+#endif
 
 	// Stores any scalability group settings set by the active device profile.
 	static ENGINE_API TMap<FString, FString> DeviceProfileScalabilityCVars;

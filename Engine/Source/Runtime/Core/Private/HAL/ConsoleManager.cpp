@@ -3786,13 +3786,26 @@ void FConsoleManager::ClearAllPlatformCVars(FName PlatformName, const FString& D
 
 	// protect the cached CVar info from two threads trying to get a platform CVar at once, and both attempting to load all of the cvars at the same time
 	FScopeLock Lock(&CachedPlatformsAndDeviceProfilesLock);
-	
-	if (!CachedPlatformsAndDeviceProfiles.Contains(PlatformKey))
+
+	// If PlatformKey is NAME_None that means "every key"
+	if (PlatformKey == NAME_None)
 	{
-		return;
+		if (CachedPlatformsAndDeviceProfiles.IsEmpty() && UnknownCVarCache.IsEmpty())
+		{
+			return;
+		}
+		CachedPlatformsAndDeviceProfiles.Empty();
+		UnknownCVarCache.Empty();
 	}
-	CachedPlatformsAndDeviceProfiles.Remove(PlatformKey);
-	
+	else
+	{
+		if (!CachedPlatformsAndDeviceProfiles.Contains(PlatformKey))
+		{
+			return;
+		}
+		CachedPlatformsAndDeviceProfiles.Remove(PlatformKey);
+	}
+
 	for (auto Pair : ConsoleObjects)
 	{
 		if (Pair.Value->IsShadowObject())

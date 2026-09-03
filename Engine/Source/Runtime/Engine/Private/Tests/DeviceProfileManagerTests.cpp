@@ -7,6 +7,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
+#include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -688,5 +689,106 @@ bool FDeviceProfileCVarApplyModeRuntimeTransitionTest::RunTest(const FString& Pa
 
 	return true;
 }
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+
+namespace
+{
+	// Previewable so StompPlatformCVars will set it; owned by these tests so no project config touches it.
+	TAutoConsoleVariable<int32> CVarDPTestPreviewGFP(TEXT("r.DPTest.PreviewGFP"), -1, TEXT("Test cvar set through a simulated GameFeaturePlugin layer while a preview device profile is active."), ECVF_Preview);
+	const FName PreviewTestModeTag(TEXT("DPTestPreviewMode"));
+	const FName PreviewTestGFPTag(TEXT("DPTestPreviewGFP"));
+	const FString PreviewTestGFPLayer(TEXT("DPTestPreviewGFPEngine.ini"));
+}
+
+/**
+ * ClearAllPlatformCVars() with no platform is documented to wipe every cached platform/DP value; the dynamic-config
+ * preview refresh relies on that. Loads the host platform's values, wipes, and checks they are gone and reloadable.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfilePreviewClearAllPlatformCVarsTest, "System.Engine.DeviceProfiles.Preview.ClearAllPlatformCVars",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfilePreviewClearAllPlatformCVarsTest::RunTest(const FString& Parameters)
+{
+	const FName PlatformName(FPlatformProperties::IniPlatformName());
+	IConsoleVariable* CVar = CVarDPTestPreviewGFP.AsVariable();
+
+	// GetPlatformValueVariable loads and caches every cvar for the platform key
+	TSharedPtr<IConsoleVariable> PlatformValue = CVar->GetPlatformValueVariable(PlatformName);
+	TestTrue(TEXT("platform value cached after GetPlatformValueVariable"), CVar->HasPlatformValueVariable(PlatformName));
+
+	IConsoleManager::Get().ClearAllPlatformCVars();
+	TestFalse(TEXT("platform value dropped by ClearAllPlatformCVars()"), CVar->HasPlatformValueVariable(PlatformName));
+
+	PlatformValue = CVar->GetPlatformValueVariable(PlatformName);
+	TestTrue(TEXT("platform value re-cached on next lookup"), CVar->HasPlatformValueVariable(PlatformName));
+
+	return true;
+}
+
+/**
+ * Regression for FORT-1113281 / FORT-1145145: a GameFeaturePlugin layer added to the previewed platform's Engine branch
+ * after the preview was applied must show up in the live preview values, and must go away when the layer is removed.
+ * The GFP is simulated with a string layer on the host platform's own other-platform config, which is exactly what
+ * FConfigCacheIni::ForPlatform hands VisitPlatformCVarsForEmulation while previewing.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfilePreviewDynamicConfigRefreshTest, "System.Engine.DeviceProfiles.Preview.DynamicConfigRefresh",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfilePreviewDynamicConfigRefreshTest::RunTest(const FString& Parameters)
+{
+	const FName PlatformName(FPlatformProperties::IniPlatformName());
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	IConsoleVariable* CVar = CVarDPTestPreviewGFP.AsVariable();
+
+	// preview the host platform's own base profile; its DeviceType routes the preview through ForPlatform(host)
+	UDeviceProfile* PreviewProfile = DPManager.FindProfile(PlatformName.ToString(), false);
+	if (PreviewProfile == nullptr)
+	{
+		AddError(FString::Printf(TEXT("No device profile named %s to preview"), *PlatformName.ToString()));
+		return false;
+	}
+
+	FConfigCacheIni* PlatformConfig = FConfigCacheIni::ForPlatform(PlatformName);
+	FConfigBranch* EngineBranch = PlatformConfig ? PlatformConfig->FindBranch(FName(TEXT("Engine")), FString()) : nullptr;
+	if (EngineBranch == nullptr)
+	{
+		AddError(TEXT("Could not find the Engine branch of the host platform's other-platform config"));
+		return false;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		UE::DynamicConfig::PerformDynamicConfig(PreviewTestGFPTag, [](FConfigModificationTracker* ChangeTracker)
+		{
+			FConfigCacheIni::RemoveTagFromAllBranches(PreviewTestGFPTag, ChangeTracker);
+			IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewTestGFPTag);
+		});
+		DPManager.RestorePreviewDeviceProfile(PreviewTestModeTag);
+	};
+
+	DPManager.SetPreviewDeviceProfile(PreviewProfile, PreviewTestModeTag);
+	TestEqual(TEXT("cvar untouched by preview before the GFP layer exists"), CVar->GetInt(), -1);
+
+	// GFP activation: only the other-platform branch changes, so nothing but the preview refresh can move the live cvar
+	UE::DynamicConfig::PerformDynamicConfig(PreviewTestGFPTag, [EngineBranch](FConfigModificationTracker* ChangeTracker)
+	{
+		EngineBranch->AddDynamicLayerStringToHierarchy(PreviewTestGFPLayer, TEXT("[PluginCVars_HighPriority]\nr.DPTest.PreviewGFP=42\n"), PreviewTestGFPTag, DynamicLayerPriority::GameFeature, ChangeTracker);
+	});
+	TestEqual(TEXT("preview picked up the GFP value after activation"), CVar->GetInt(), 42);
+	TestEqual(TEXT("GFP value applied at preview priority"), (uint32)(CVar->GetFlags() & ECVF_SetByMask), (uint32)ECVF_SetByPreview);
+
+	// GFP deactivation, same calls FGameFeaturePluginState_Deactivating makes
+	UE::DynamicConfig::PerformDynamicConfig(PreviewTestGFPTag, [](FConfigModificationTracker* ChangeTracker)
+	{
+		FConfigCacheIni::RemoveTagFromAllBranches(PreviewTestGFPTag, ChangeTracker);
+		IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewTestGFPTag);
+	});
+	TestEqual(TEXT("preview dropped the GFP value after deactivation"), CVar->GetInt(), -1);
+
+	return true;
+}
+
+#endif // ALLOW_OTHER_PLATFORM_CONFIG
 
 #endif // WITH_DEV_AUTOMATION_TESTS
