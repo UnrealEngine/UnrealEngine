@@ -87,7 +87,5 @@ public class GLTFExporter : ModuleRules
 				}
 			);
 		}
-
-		bDisableAutoRTFMInstrumentation = true;
 	}
 }
