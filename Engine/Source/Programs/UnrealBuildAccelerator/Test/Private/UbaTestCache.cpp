@@ -1260,6 +1260,10 @@ namespace uba
 			CHECK_TRUE(tc.Store(TC("cmdConsumer"), consumerInput, consumerOutput)); // takes an input ref on the aliased key
 		}
 
+		// The disconnect above is processed asynchronously server-side and the connection holds a transient
+		// transfer ref until then. DropCasFileEvictReferenced refuses while CasEntry::refCount is nonzero
+		CHECK_TRUE(ts.WaitForTransferRefsReleased());
+
 		// The aliased key is the only cas with two refs (producer output + consumer input); force-delete it
 		CasKey aliasedKey = CasKeyZero;
 		{
