@@ -396,7 +396,7 @@ void FEvolution::SetSolverProperties(const FCollectionPropertyConstFacade& Prope
 {
 	bEnableForceBasedSolver = GetEnableForceBasedSolver(Properties, Private::EvolutionSolverDefault::bEnableForceBasedSolver);
 	MaxNumIterations = FMath::Max(GetMaxNumIterations(Properties, Private::EvolutionSolverDefault::MaxNumIterations), Private::EvolutionSolverDefault::MinNumIterations);
-	NumIterations = GetNumIterations(Properties, Private::EvolutionSolverDefault::NumIterations);
+	NumIterations = FMath::Clamp(GetNumIterations(Properties, Private::EvolutionSolverDefault::NumIterations), Private::EvolutionSolverDefault::MinNumIterations, MaxNumIterations);
 	bDoQuasistatics = GetDoQuasistatics(Properties, Private::EvolutionSolverDefault::bDoQuasistatics);
 	SolverFrequency = GetSolverFrequency(Properties, Private::EvolutionSolverDefault::SolverFrequency);
 	NumNewtonIterations = GetNumNewtonIterations(Properties, Private::EvolutionSolverDefault::NumNewtonIterations);
