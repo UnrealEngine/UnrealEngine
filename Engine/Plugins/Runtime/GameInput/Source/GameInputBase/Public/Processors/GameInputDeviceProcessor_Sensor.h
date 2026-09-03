@@ -11,10 +11,10 @@
 class UE_EXPERIMENTAL(5.8, "Experimental sensor data, API may change in the future") FGameInputGamepadSensorDeviceProcessor final : public IGameInputDeviceProcessor
 {
 protected:
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 	
 	/**
 	 * Process the current sensor state and report it to the engine via the message handler.
