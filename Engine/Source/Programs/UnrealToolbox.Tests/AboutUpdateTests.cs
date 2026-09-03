@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using FluentAvalonia.Styling;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,6 +55,14 @@ namespace UnrealToolbox.Tests
 
 				viewModel.IsUpdateAvailable = true;
 				Assert.True(badge.IsVisible);
+				window.UpdateLayout();
+				Viewbox icon = Assert.Single(aboutItem.GetVisualDescendants().OfType<Viewbox>(), control => control.Name == "IconBox");
+				Point badgeCenter = Assert.IsType<Point>(badge.TranslatePoint(new Point(badge.Bounds.Width / 2, badge.Bounds.Height / 2), aboutItem));
+				Point iconCorner = Assert.IsType<Point>(icon.TranslatePoint(new Point(icon.Bounds.Width, 0), aboutItem));
+				Assert.InRange(badge.Bounds.Width, 4, 8);
+				Assert.Equal(badge.Bounds.Width, badge.Bounds.Height);
+				Assert.Equal(iconCorner.X, badgeCenter.X, precision: 1);
+				Assert.Equal(iconCorner.Y, badgeCenter.Y, precision: 1);
 				Assert.True(button.IsVisible);
 				Assert.True(button.IsEnabled);
 				Assert.Equal("About (update available)", AutomationProperties.GetName(aboutItem));

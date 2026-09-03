@@ -3,6 +3,7 @@
 		xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
 		xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
 		xmlns:ui="using:FluentAvalonia.UI.Controls"
+		xmlns:uip="using:FluentAvalonia.UI.Controls.Primitives"
 		xmlns:local="using:UnrealToolbox"
 		mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
 		x:Class="UnrealToolbox.SettingsWindow"
@@ -25,6 +26,11 @@
 		</Style>
 		<Style Selector="ui|FANavigationView /template/ Grid#TopNavContentOverlayAreaGrid">
 			<Setter Property="Background" Value="{StaticResource NavigationSurfaceBackgroundBrush}"/>
+		</Style>
+		<Style Selector="ui|FANavigationViewItem#_aboutNavItem:topnav /template/ uip|FANavigationViewItemPresenter /template/ ContentPresenter#InfoBadgePresenter">
+			<Setter Property="Grid.Column" Value="0"/>
+			<Setter Property="HorizontalAlignment" Value="Right"/>
+			<Setter Property="Margin" Value="0 0 -3 18"/>
 		</Style>
 	</Window.Styles>
 
@@ -61,7 +67,7 @@
 						<ui:FASymbolIconSource Symbol="ContactInfo"/>
 					</ui:FANavigationViewItem.IconSource>
 					<ui:FANavigationViewItem.InfoBadge>
-						<ui:FAInfoBadge x:Name="_aboutUpdateBadge" Background="{DynamicResource SystemFillColorSuccessBrush}"
+						<ui:FAInfoBadge x:Name="_aboutUpdateBadge" Width="6" Height="6" MinWidth="6" Background="{DynamicResource SystemFillColorSuccessBrush}"
 							IsVisible="{Binding IsUpdateAvailable, FallbackValue=False}" />
 					</ui:FANavigationViewItem.InfoBadge>
 				</ui:FANavigationViewItem>
