@@ -16,6 +16,8 @@
 namespace UE
 {
 
+UE_OPS_NAMESPACE_VISIBLE()
+
 /**
  * A reference to an immutable, shared, reference-counted string.
  *
@@ -232,10 +234,5 @@ void TSharedString<CharType>::Release(CharType* const MaybeNullChars)
 		RefCount.Release<FMemory::Free>();
 	}
 }
-
-UE_OPS_NAMESPACE_VISIBLE(FSharedString);
-UE_OPS_NAMESPACE_VISIBLE(FAnsiSharedString);
-UE_OPS_NAMESPACE_VISIBLE(FWideSharedString);
-UE_OPS_NAMESPACE_VISIBLE(FUtf8SharedString);
 
 } // UE

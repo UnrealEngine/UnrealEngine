@@ -39,17 +39,17 @@
  * unrelated namespace, where the global operators are hidden and argument-dependent lookup cannot find the
  * operators because they are not in the same namespace as the type.
  *
- * UE_OPS_NAMESPACE_VISIBLE makes the operators visible in that type's namespace, allowing ADL to work as
+ * UE_OPS_NAMESPACE_VISIBLE makes the operators visible in that namespace, allowing ADL to work as
  * intended. Example:
  *
  * namespace N1
  * {
+ *     UE_OPS_NAMESPACE_VISIBLE()
+ *
  *     struct FMyType
  *     {
  *         bool UEOpEquals(const FMyType& Other) const;
  *     };
- *
- *     UE_OPS_NAMESPACE_VISIBLE(FMyType)
  * }
  *
  * namespace N2
@@ -339,9 +339,9 @@ template <typename LhsType, typename RhsType>
 }
 
 #if UE_OPS_WORKAROUND_PRIVATE
-	// Allows UEOps to be used on the given type when called from an unrelated namespace.
-	#define UE_OPS_NAMESPACE_VISIBLE(Type) \
-		static_assert(sizeof(Type) > 0); /* We don't use the Type parameter right now - just check that the name exists and the macro is placed after the full type definition as a basic usability check */ \
+	// Allows UEOps to be used on types in the current namespace when called from an unrelated namespace.
+	#define UE_OPS_NAMESPACE_VISIBLE(...) \
+		UE_IF(UE_IS_EMPTY(__VA_ARGS__), UE_EMPTY, UE_DEPRECATED_MACRO(6.0, "The argument to UE_OPS_NAMESPACE_VISIBLE is unused - please remove.")) \
 		using ::operator==; \
 		using ::operator!=; \
 		using ::operator<; \
@@ -349,9 +349,9 @@ template <typename LhsType, typename RhsType>
 		using ::operator<=; \
 		using ::operator>=;
 #else
-	// Allows UEOps to be used on the given type when called from an unrelated namespace.
-	#define UE_OPS_NAMESPACE_VISIBLE(Type) \
-		static_assert(sizeof(Type) > 0); /* We don't use the Type parameter right now - just check that the name exists and the macro is placed after the full type definition as a basic usability check */ \
+	// Allows UEOps to be used on types in the current namespace when called from an unrelated namespace.
+	#define UE_OPS_NAMESPACE_VISIBLE(...) \
+		UE_IF(UE_IS_EMPTY(__VA_ARGS__), UE_EMPTY, UE_DEPRECATED_MACRO(6.0, "The argument to UE_OPS_NAMESPACE_VISIBLE is unused - please remove.")) \
 		using ::operator==; \
 		using ::operator<; \
 		using ::operator>; \
@@ -360,4 +360,3 @@ template <typename LhsType, typename RhsType>
 #endif
 
 #undef UE_OPS_WORKAROUND_PRIVATE
-

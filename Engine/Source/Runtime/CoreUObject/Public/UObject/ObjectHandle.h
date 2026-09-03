@@ -61,6 +61,9 @@ inline bool IsObjectHandleTypeSafe(FObjectHandle Handle);
 //Private functions that forced public due to inlining.
 namespace UE::CoreUObject::Private
 {
+	// Allow generated operators to be accessible from comparisons in other namespaces.
+	UE_OPS_NAMESPACE_VISIBLE()
+
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || (UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC)
 
 	struct FObjectHandlePrivate
@@ -149,9 +152,6 @@ namespace UE::CoreUObject::Private
 
 		bool UEOpEquals(FObjectHandlePrivate Rhs) const;
 	};
-
-	// Allow generated operators to be accessible from comparisons in other namespaces.
-	UE_OPS_NAMESPACE_VISIBLE(FObjectHandlePrivate)
 
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	/* Returns the packed object ref for this object IF one exists otherwise returns a null PackedObjectRef */
@@ -290,9 +290,6 @@ namespace UE::CoreUObject::Private
 
 		COREUOBJECT_API bool UEOpEquals(FRemoteObjectHandlePrivate Rhs) const;
 	};
-
-	// Allow generated operators to be accessible from comparisons in other namespaces.
-	UE_OPS_NAMESPACE_VISIBLE(FRemoteObjectHandlePrivate)
 
 #endif
 

@@ -212,6 +212,8 @@ namespace UE::UnifiedError
 
 namespace UE::UnifiedError
 {
+	UE_OPS_NAMESPACE_VISIBLE()
+
 	/* Flags controlling verbosity of various error outputs */
 	enum class EDetailFilter : uint8
 	{
@@ -416,8 +418,6 @@ namespace UE::UnifiedError
 		/** Search the error details for an object with the matching declaration hash and return it if found */
 		CORE_API TRefCountPtr<const IErrorDetails> GetErrorDetails(uint64 DeclarationHash) const;
 	};
-
-	UE_OPS_NAMESPACE_VISIBLE(FError);
 
 	/** Integration for structured logging, serializing default details and wrapping the data in an object as structured logging expects. */
 	CORE_API void SerializeForLog(FCbWriter& Writer, const class FError& Error);

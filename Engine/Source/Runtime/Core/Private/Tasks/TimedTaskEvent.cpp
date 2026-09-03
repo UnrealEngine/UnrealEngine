@@ -17,6 +17,8 @@
 namespace UE::Tasks::Private
 {
 
+UE_OPS_NAMESPACE_VISIBLE()
+
 /**
  * Queue that fires FTimedTaskEvent when its deadline is reached.
  *
@@ -34,11 +36,6 @@ class FTimedTaskEventQueue
 		bool UEOpLessThan(const FTimedEvent& Other) const
 		{
 			return Deadline < Other.Deadline;
-		}
-
-		UE_REWRITE bool operator<(const FTimedEvent& Other) const
-		{
-			return UEOpLessThan(Other);
 		}
 	};
 
