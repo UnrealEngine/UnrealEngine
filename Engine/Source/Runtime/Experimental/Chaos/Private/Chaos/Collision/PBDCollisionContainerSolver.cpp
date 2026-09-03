@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/Collision/PBDCollisionContainerSolver.h"
 
+#include "Algo/Sort.h"
 #include "Chaos/Collision/CollisionApplyType.h"
 #include "Chaos/Collision/PBDCollisionConstraint.h"
 #include "Chaos/Collision/PBDCollisionSolverUtilities.h"
@@ -27,6 +28,7 @@ namespace Chaos
 		extern float Chaos_PBDCollisionSolver_Position_MinInvMassScale;
 		extern float Chaos_PBDCollisionSolver_Velocity_MinInvMassScale;
 		extern bool bChaos_PBDCollisionSolver_Use1DFriction;
+		extern int32 Chaos_SolverPartitionManager_Partitioning;
 
 		// If one body is more than MassRatio1 times the mass of the other, adjust the solver stiffness when the lighter body is underneath.
 		// Solver stiffness will be equal to 1 when the mass ratio is MassRatio1.
@@ -75,6 +77,16 @@ namespace Chaos
 			TEXT("p.Chaos.PBDCollisionSolver.RestitutionUsePreIntegrateVelocity"),
 			bChaos_Collision_RestitutionUsePreIntegrateVelocity,
 			TEXT("Experimental: when true, the restitution target velocity is computed against the contact velocity with this frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity. Applied on every contact (initial and persistent) since empirical testing showed per-frame compensation is helpful for sustained/rolling contacts on curved geometry. Default false preserves existing behavior. Only affects the restitution target; friction/tangent direction still uses post-integrate velocity."));
+
+		// When true, reorders each container's collision constraints so dynamic-vs-dynamic contacts
+		// are solved before dynamic-vs-static/kinematic contacts. No-ops when partitioning is enabled
+		// (p.Chaos.Solver.PartitionManager.Partitioning), since that partition's constraint order is
+		// required for thread-safe parallel solving and must not be disturbed.
+		bool bChaos_Collision_SolveDynamicContactsBeforeStatic = false;
+		FAutoConsoleVariableRef CVarChaosCollisionSolveDynamicContactsBeforeStatic(
+			TEXT("p.Chaos.Collision.SolveDynamicContactsBeforeStatic"),
+			bChaos_Collision_SolveDynamicContactsBeforeStatic,
+			TEXT("When true, solve each dynamic body's dynamic-vs-dynamic collision constraints before its dynamic-vs-static/kinematic ones. Default false preserves existing (discovery) order. No-ops if p.Chaos.Solver.PartitionManager.Partitioning is enabled."));
 	}
 
 
@@ -645,8 +657,42 @@ namespace Chaos
 		}
 	}
 
+	namespace
+	{
+		bool IsParticleDynamicOrSleeping(const FGeometryParticleHandle* Particle)
+		{
+			const EObjectStateType State = Particle->ObjectState();
+			return (State == EObjectStateType::Dynamic) || (State == EObjectStateType::Sleeping);
+		}
+
+		bool IsDynamicDynamicConstraint(const FPBDCollisionConstraint* Constraint)
+		{
+			return IsParticleDynamicOrSleeping(Constraint->GetParticle0()) && IsParticleDynamicOrSleeping(Constraint->GetParticle1());
+		}
+
+		// Reorders Constraints in place so every dynamic-vs-dynamic constraint comes before every
+		// dynamic-vs-static/kinematic constraint, preserving relative order within each group.
+		void SortDynamicContactsBeforeStatic(TArray<FPBDCollisionConstraint*>& Constraints)
+		{
+			Algo::StableSort(Constraints, [](const FPBDCollisionConstraint* A, const FPBDCollisionConstraint* B)
+			{
+				return IsDynamicDynamicConstraint(A) > IsDynamicDynamicConstraint(B);
+			});
+		}
+	}
+
 	void FPBDCollisionContainerSolver::AddBodies(FSolverBodyContainer& SolverBodyContainer)
 	{
+		// Order matters below: when enabled, a body's dynamic-vs-dynamic contacts are solved before
+		// its dynamic-vs-static/kinematic ones, so any velocity change from the dynamic-vs-dynamic
+		// contacts is already visible when the static/kinematic contacts are solved this pass.
+		// Graph-colour partitioning (if enabled) already fixed a constraint order that parallel
+		// solving depends on for thread safety, so this must not run on top of it.
+		if (CVars::bChaos_Collision_SolveDynamicContactsBeforeStatic && (CVars::Chaos_SolverPartitionManager_Partitioning == 0))
+		{
+			SortDynamicContactsBeforeStatic(CollisionConstraints);
+		}
+
 		// All constraints are now added. We can allocate the solver buffers.
 		PrepareSolverBuffer();
 
