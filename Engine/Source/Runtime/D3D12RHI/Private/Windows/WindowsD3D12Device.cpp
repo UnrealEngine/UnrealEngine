@@ -1477,15 +1477,13 @@ static void RegisterASDApplication()
 		return;
 	}
 
-	FString ManifestUrl;
 	ASDCore::EASDAutoRegisterMode Mode = ASDCore::EASDAutoRegisterMode::LocalOnly;
 #if !UE_BUILD_SHIPPING
-	FParse::Value(FCommandLine::Get(), TEXT("ASDManifestUrl="), ManifestUrl);
 	Mode = AutoRegisterMode >= 2
 		? ASDCore::EASDAutoRegisterMode::CheckManifest
 		: ASDCore::EASDAutoRegisterMode::LocalOnly;
 #endif // !UE_BUILD_SHIPPING
-	ASDCore::RegisterASDApplication(*Registration, AppDesc, PSDBDir, Mode, ManifestUrl);
+	ASDCore::RegisterASDApplication(*Registration, AppDesc, PSDBDir, Mode);
 #endif // D3D12RHI_USE_ASD
 }
 

@@ -13,7 +13,6 @@
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -204,185 +203,225 @@ namespace ASDCore
 		return WaitForRequest(Request, OutData, OutError);
 	}
 
-bool DownloadPSDBForLocalAdapter(
+bool ResolvePSDBDownloadPlan(
+	TConstArrayView<uint8> ManifestData,
 	const FString& ManifestUrl,
 	const FApplicationDesc& ExpectedIdentity,
 	const FLocalAdapterInfo& LocalAdapter,
 	const FString& DestinationDirectory,
-	FASDDownloadResult& OutResult)
+	FASDPSDBDownloadPlan& OutPlan,
+	FString& OutError)
 {
-	OutResult = FASDDownloadResult();
-	OutResult.SelectedAdapterFamily = LocalAdapter.AdapterFamily;
-
-	TArray<uint8> ManifestData;
-	if (!DownloadUrl(ManifestUrl, ManifestData, OutResult.Error))
+	OutPlan = FASDPSDBDownloadPlan();
+	OutError.Reset();
+	if (!ParseASDPSDBManifest(ManifestData, OutPlan.Manifest, OutError))
 	{
-		UE_LOGF(LogASDCore, Warning, "ASD download: manifest request failed: %ls", *OutResult.Error);
 		return false;
 	}
-
-	ASDCore::FASDPSDBManifest Manifest;
-	if (!ASDCore::ParseASDPSDBManifest(ManifestData, Manifest, OutResult.Error))
+	if (OutPlan.Manifest.Identity.AppName != ExpectedIdentity.AppName ||
+		OutPlan.Manifest.Identity.EngineName != ExpectedIdentity.EngineName ||
+		OutPlan.Manifest.Identity.EngineVersion != ExpectedIdentity.EngineVersion)
 	{
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *OutResult.Error);
-		return false;
-	}
-
-	if (Manifest.Identity.AppName != ExpectedIdentity.AppName ||
-		/*Manifest.Identity.ExeFilename != ExpectedIdentity.ExeFilename ||*/ // Doesn't need to match (perhaps subset check or something?)
-		Manifest.Identity.EngineName != ExpectedIdentity.EngineName ||
-		/*Manifest.Identity.AppVersion != ExpectedIdentity.AppVersion ||*/ // Also doesn't need to match
-		Manifest.Identity.EngineVersion != ExpectedIdentity.EngineVersion)
-	{
-		OutResult.Error = TEXT("PSDB manifest application identity does not match the running application");
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *OutResult.Error);
+		OutError = TEXT("PSDB manifest application identity does not match the running application");
 		return false;
 	}
 
 	const FString SanitizedAdapterFamily = SanitizeAdapterFamilyName(LocalAdapter.AdapterFamily);
-	const ASDCore::FASDPSDBManifestEntry* SelectedEntry = nullptr;
-	for (const ASDCore::FASDPSDBManifestEntry& Entry : Manifest.Files)
+	TMap<FString, int32> BestEntryByFilename;
+	for (int32 EntryIndex = 0; EntryIndex < OutPlan.Manifest.Files.Num(); ++EntryIndex)
 	{
-		const FString EntryFamily = SanitizeAdapterFamilyName(Entry.AdapterFamily);
-		if (EntryFamily == SanitizedAdapterFamily &&
-			Entry.ABI >= LocalAdapter.MinABIVersion &&
-			Entry.ABI <= LocalAdapter.MaxABIVersion &&
-			(SelectedEntry == nullptr || Entry.ABI > SelectedEntry->ABI))
+		const FASDPSDBManifestEntry& Entry = OutPlan.Manifest.Files[EntryIndex];
+		if (SanitizeAdapterFamilyName(Entry.AdapterFamily) != SanitizedAdapterFamily ||
+			Entry.ABI < LocalAdapter.MinABIVersion || Entry.ABI > LocalAdapter.MaxABIVersion)
 		{
-			SelectedEntry = &Entry;
+			continue;
+		}
+		const FString Filename = FPaths::GetCleanFilename(Entry.Path);
+		int32* ExistingIndex = BestEntryByFilename.Find(Filename);
+		if (ExistingIndex == nullptr || Entry.ABI > OutPlan.Manifest.Files[*ExistingIndex].ABI)
+		{
+			BestEntryByFilename.Add(Filename, EntryIndex);
 		}
 	}
-
-	if (SelectedEntry == nullptr)
+	if (BestEntryByFilename.IsEmpty())
 	{
-		OutResult.Error = FString::Printf(
-			TEXT("No PSDB matches adapter '%s' (sanitized '%s'), ABI range [%llu, %llu]"),
-			*LocalAdapter.AdapterFamily,
-			*SanitizedAdapterFamily,
+		OutError = FString::Printf(TEXT("No PSDB matches adapter '%s' (sanitized '%s'), ABI range [%llu, %llu]"),
+			*LocalAdapter.AdapterFamily, *SanitizedAdapterFamily,
 			static_cast<unsigned long long>(LocalAdapter.MinABIVersion),
 			static_cast<unsigned long long>(LocalAdapter.MaxABIVersion));
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *OutResult.Error);
 		return false;
 	}
 
-	OutResult.SelectedABI = SelectedEntry->ABI;
-	const FString InstalledPath = DestinationDirectory / TEXT("default.psdb");
-	const FString SidecarPath = DestinationDirectory / TEXT("installed.json");
-	OutResult.InstalledPath = InstalledPath;
-	UE_LOGF(LogASDCore, Display, "ASD download: selected '%ls', ABI %llu",
-		*SelectedEntry->AdapterFamily,
-		static_cast<unsigned long long>(SelectedEntry->ABI));
-
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	ASDCore::FASDInstalledPSDB InstalledRecord;
-	FString SidecarError;
-	if (PlatformFile.FileExists(*InstalledPath) &&
-		PlatformFile.FileExists(*SidecarPath) &&
-		ReadASDInstalledPSDB(SidecarPath, InstalledRecord, SidecarError) &&
-		InstalledRecord.ApplicationId == Manifest.Identity.AppName &&
-		InstalledRecord.AdapterFamily == LocalAdapter.AdapterFamily &&
-		InstalledRecord.ABI == SelectedEntry->ABI &&
-		InstalledRecord.PSDBId == SelectedEntry->PSDBId)
+	if (!PlatformFile.CreateDirectoryTree(*DestinationDirectory))
 	{
-		UE_LOGF(LogASDCore, Display, "ASD download: PSDB already exists at '%ls' with matching psdbId", *InstalledPath);
+		OutError = FString::Printf(TEXT("Could not create PSDB directory '%ls'"), *DestinationDirectory);
+		return false;
+	}
+	OutPlan.DestinationDirectory = DestinationDirectory;
+	OutPlan.SelectedAdapterFamily = LocalAdapter.AdapterFamily;
+
+	FString BaseUrl = ManifestUrl;
+	int32 QueryIndex = INDEX_NONE;
+	if (BaseUrl.FindChar(TEXT('?'), QueryIndex)) { BaseUrl.LeftInline(QueryIndex); }
+	int32 FragmentIndex = INDEX_NONE;
+	if (BaseUrl.FindChar(TEXT('#'), FragmentIndex)) { BaseUrl.LeftInline(FragmentIndex); }
+	int32 SlashIndex = INDEX_NONE;
+	if (!BaseUrl.FindLastChar(TEXT('/'), SlashIndex))
+	{
+		OutError = TEXT("PSDB manifest URL has no path separator");
+		return false;
+	}
+	BaseUrl = BaseUrl.Left(SlashIndex + 1);
+
+	TArray<FString> SortedFilenames;
+	BestEntryByFilename.GetKeys(SortedFilenames);
+	SortedFilenames.Sort();
+	for (const FString& Filename : SortedFilenames)
+	{
+		const FASDPSDBManifestEntry& Entry = OutPlan.Manifest.Files[BestEntryByFilename[Filename]];
+		FASDPSDBDownloadArtifact& Artifact = OutPlan.Artifacts.AddDefaulted_GetRef();
+		Artifact.Entry = Entry;
+		Artifact.ArtifactUrl = BaseUrl + Entry.Path;
+		Artifact.InstalledPath = DestinationDirectory / FPaths::GetCleanFilename(Entry.Path);
+		const FString SidecarPath = Artifact.InstalledPath + TEXT(".json");
+		FASDInstalledPSDB InstalledRecord;
+		FString SidecarError;
+		Artifact.bUpdateRequired = true;
+		if (PlatformFile.FileExists(*Artifact.InstalledPath) && PlatformFile.FileExists(*SidecarPath) &&
+			ReadASDInstalledPSDB(SidecarPath, InstalledRecord, SidecarError) &&
+			InstalledRecord.ApplicationId == OutPlan.Manifest.Identity.AppName &&
+			InstalledRecord.AdapterFamily == LocalAdapter.AdapterFamily &&
+			InstalledRecord.ABI == Entry.ABI && InstalledRecord.PSDBId == Entry.PSDBId)
+		{
+			Artifact.bUpdateRequired = false;
+		}
+		UE_LOGF(LogASDCore, Display, "ASD download: selected '%ls', ABI %llu",
+			*Entry.Path, static_cast<unsigned long long>(Entry.ABI));
+	}
+	return true;
+}
+
+bool FinalizePSDBDownload(
+	const FASDPSDBDownloadPlan& Plan,
+	const FASDPSDBDownloadArtifact& Artifact,
+	const FString& DownloadedArtifactPath)
+{
+	// Keep this exported entry point safe for callers that pass an already-current artifact.
+	if (!Artifact.bUpdateRequired)
+	{
 		return true;
 	}
 
-	if (!PlatformFile.CreateDirectoryTree(*DestinationDirectory))
-	{
-		OutResult.Error = FString::Printf(TEXT("Could not create PSDB directory '%ls'"), *DestinationDirectory);
-		return false;
-	}
-
-	FString ManifestBaseUrl = ManifestUrl;
-	if (int32 QueryIndex = INDEX_NONE; ManifestBaseUrl.FindChar(TEXT('?'), QueryIndex))
-	{
-		ManifestBaseUrl.LeftInline(QueryIndex);
-	}
-	if (int32 FragmentIndex = INDEX_NONE; ManifestBaseUrl.FindChar(TEXT('#'), FragmentIndex))
-	{
-		ManifestBaseUrl.LeftInline(FragmentIndex);
-	}
-
-	int32 SlashIndex = INDEX_NONE;
-	if (!ManifestBaseUrl.FindLastChar(TEXT('/'), SlashIndex))
-	{
-		OutResult.Error = TEXT("PSDB manifest URL has no path separator");
-		return false;
-	}
-	const FString BaseUrl = ManifestBaseUrl.Left(SlashIndex + 1);
-	const FString PSDBUrl = BaseUrl + SelectedEntry->Path;
-	TArray<uint8> PSDBData;
-	if (!DownloadUrl(PSDBUrl, PSDBData, OutResult.Error))
-	{
-		UE_LOGF(LogASDCore, Warning, "ASD download: PSDB request failed: %ls", *OutResult.Error);
-		return false;
-	}
-
-	if (SelectedEntry->ArtifactSize >= 0 && PSDBData.Num() != SelectedEntry->ArtifactSize)
-	{
-		OutResult.Error = FString::Printf(TEXT("PSDB artifact size mismatch: expected %lld bytes, received %d"), SelectedEntry->ArtifactSize, PSDBData.Num());
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *OutResult.Error);
-		return false;
-	}
-
-	const FString TempPath = InstalledPath + TEXT(".tmp");
-	PlatformFile.DeleteFile(*TempPath);
-	if (!FFileHelper::SaveArrayToFile(PSDBData, *TempPath))
-	{
-		OutResult.Error = FString::Printf(TEXT("Could not write temporary PSDB '%ls'"), *TempPath);
-		return false;
-	}
-
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	FIoHash ArtifactId;
 	int64 ArtifactSize = 0;
-	if (!ASDCore::HashFileContents(TempPath, ArtifactId, ArtifactSize) ||
-		(!SelectedEntry->ArtifactId.IsZero() && ArtifactId != SelectedEntry->ArtifactId))
+	if (!HashFileContents(DownloadedArtifactPath, ArtifactId, ArtifactSize) ||
+		(Artifact.Entry.ArtifactSize >= 0 && ArtifactSize != Artifact.Entry.ArtifactSize) ||
+		(!Artifact.Entry.ArtifactId.IsZero() && ArtifactId != Artifact.Entry.ArtifactId))
 	{
-		PlatformFile.DeleteFile(*TempPath);
-		OutResult.Error = TEXT("Downloaded PSDB artifact hash verification failed");
+		UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' hash verification failed", *Artifact.Entry.Path);
 		return false;
 	}
 
-	if (!ASDCore::DecompressFileInPlace(TempPath, ASDCore::PSDBCompressedMagic))
+	if (!DecompressFileInPlace(DownloadedArtifactPath, PSDBCompressedMagic))
 	{
-		PlatformFile.DeleteFile(*TempPath);
-		OutResult.Error = TEXT("PSDB decompression failed");
+		UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' decompression failed", *Artifact.Entry.Path);
 		return false;
 	}
 
 	FIoHash PSDBId;
 	int64 PSDBSize = 0;
-	if (!ASDCore::HashFileContents(TempPath, PSDBId, PSDBSize) ||
-		(SelectedEntry->PSDBSize >= 0 && PSDBSize != SelectedEntry->PSDBSize) ||
-		(!SelectedEntry->PSDBId.IsZero() && PSDBId != SelectedEntry->PSDBId))
+	if (!HashFileContents(DownloadedArtifactPath, PSDBId, PSDBSize) ||
+		(Artifact.Entry.PSDBSize >= 0 && PSDBSize != Artifact.Entry.PSDBSize) ||
+		(!Artifact.Entry.PSDBId.IsZero() && PSDBId != Artifact.Entry.PSDBId))
 	{
-		PlatformFile.DeleteFile(*TempPath);
-		OutResult.Error = TEXT("Decompressed PSDB verification failed");
+		UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' verification after decompression failed", *Artifact.Entry.Path);
 		return false;
 	}
 
-	if (!ReplaceFileWithBackup(PlatformFile, InstalledPath, TempPath, OutResult.Error))
+	FString InstallError;
+	if (!ReplaceFileWithBackup(PlatformFile, Artifact.InstalledPath, DownloadedArtifactPath, InstallError))
 	{
+		UE_LOGF(LogASDCore, Warning, "ASD download: could not install artifact '%ls': %ls", *Artifact.Entry.Path, *InstallError);
 		return false;
 	}
+	const FString InstalledFilename = FPaths::GetCleanFilename(Artifact.Entry.Path);
+	const FString SidecarPath = Artifact.InstalledPath + TEXT(".json");
+	PlatformFile.DeleteFile(*(Plan.DestinationDirectory / TEXT("installed.json")));
 	PlatformFile.DeleteFile(*SidecarPath);
-
-	ASDCore::FASDInstalledPSDB NewRecord;
-	NewRecord.ApplicationId = Manifest.Identity.AppName;
-	NewRecord.AdapterFamily = LocalAdapter.AdapterFamily;
-	NewRecord.ABI = SelectedEntry->ABI;
+	FASDInstalledPSDB NewRecord;
+	NewRecord.ApplicationId = Plan.Manifest.Identity.AppName;
+	NewRecord.AdapterFamily = Plan.SelectedAdapterFamily;
+	NewRecord.ABI = Artifact.Entry.ABI;
 	NewRecord.PSDBId = PSDBId;
-	NewRecord.InstalledFile = TEXT("default.psdb");
-	FString WriteSidecarError;
-	if (!WriteASDInstalledPSDB(SidecarPath, NewRecord, WriteSidecarError))
+	NewRecord.InstalledFile = InstalledFilename;
+	FString SidecarError;
+	if (!WriteASDInstalledPSDB(SidecarPath, NewRecord, SidecarError))
 	{
-		UE_LOGF(LogASDCore, Warning, "ASD download: installed PSDB but could not write sidecar: %ls", *WriteSidecarError);
+		// Installed but unrecorded: the next boot cannot tell it is current and will refetch it.
+		UE_LOGF(LogASDCore, Warning, "ASD download: installed '%ls' but could not write sidecar '%ls': %ls", *Artifact.InstalledPath, *SidecarPath, *SidecarError);
+		return false;
 	}
 
-	OutResult.bDownloaded = true;
-	UE_LOGF(LogASDCore, Display, "ASD download: installed '%ls'", *InstalledPath);
+	UE_LOGF(LogASDCore, Display, "ASD download: installed '%ls'", *Artifact.InstalledPath);
 	return true;
+}
+
+bool DownloadPSDBForLocalAdapter(
+	const FString& ManifestUrl,
+	const FApplicationDesc& ExpectedIdentity,
+	const FLocalAdapterInfo& LocalAdapter,
+	const FString& DestinationDirectory)
+{
+	TArray<uint8> ManifestData;
+	FString DownloadError;
+	if (!DownloadUrl(ManifestUrl, ManifestData, DownloadError))
+	{
+		UE_LOGF(LogASDCore, Warning, "ASD download: manifest request failed: %ls", *DownloadError);
+		return false;
+	}
+
+	FASDPSDBDownloadPlan Plan;
+	if (!ResolvePSDBDownloadPlan(ManifestData, ManifestUrl, ExpectedIdentity, LocalAdapter, DestinationDirectory, Plan, DownloadError))
+	{
+		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *DownloadError);
+		return false;
+	}
+
+	bool bAllArtifactsSucceeded = true;
+	for (const FASDPSDBDownloadArtifact& Artifact : Plan.Artifacts)
+	{
+		if (!Artifact.bUpdateRequired)
+		{
+			continue;
+		}
+
+		TArray<uint8> ArtifactData;
+		FString ArtifactError;
+		const FString DownloadedArtifactPath = Artifact.InstalledPath + TEXT(".tmp.download");
+		if (!DownloadUrl(Artifact.ArtifactUrl, ArtifactData, ArtifactError))
+		{
+			UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' request failed: %ls", *Artifact.Entry.Path, *ArtifactError);
+			bAllArtifactsSucceeded = false;
+			continue;
+		}
+		if (!FFileHelper::SaveArrayToFile(ArtifactData, *DownloadedArtifactPath))
+		{
+			UE_LOGF(LogASDCore, Warning, "ASD download: could not save artifact '%ls'", *Artifact.Entry.Path);
+			FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*DownloadedArtifactPath);
+			bAllArtifactsSucceeded = false;
+			continue;
+		}
+		const bool bFinalized = FinalizePSDBDownload(Plan, Artifact, DownloadedArtifactPath);
+		FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*DownloadedArtifactPath);
+		if (!bFinalized)
+		{
+			bAllArtifactsSucceeded = false;
+		}
+	}
+
+	return bAllArtifactsSucceeded;
 }
 
 }

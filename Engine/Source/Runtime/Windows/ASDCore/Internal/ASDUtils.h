@@ -65,11 +65,11 @@ ASDCORE_API FString SanitizeAdapterFamilyName(const FString& RawName);
 /** Streaming BLAKE3 over a file's contents. Reads in chunks so multi-gigabyte PSDBs never materialize in memory. */
 ASDCORE_API bool HashFileContents(const FString& FilePath, FIoHash& OutHash, int64& OutSize);
 
-/** Accept only an absolute https URL. Applied to both the packaged ASD.ini value and any
- *  command-line override so the transport policy cannot be widened from outside. */
-ASDCORE_API bool IsAllowedPSDBManifestUrl(const FString& ManifestUrl);
-
-/** Read the packaged ASD.ini manifest URL. Returns empty when it is absent or invalid. */
-ASDCORE_API FString GetConfiguredPSDBManifestUrl();
+/** Resolves this boot's manifest URL: the -ASDManifestUrl= override first, then the packaged ASD.ini
+ *  value. The override is compiled out in shipping so a shipped client cannot widen transport policy
+ *  from outside the packaged build. An override that fails validation returns empty instead of
+ *  falling back to ASD.ini, so a mistyped override cannot silently pass against the packaged
+ *  manifest. Empty means "nothing published", not an error. */
+ASDCORE_API FString ResolvePSDBManifestUrl();
 
 } // namespace ASDCore

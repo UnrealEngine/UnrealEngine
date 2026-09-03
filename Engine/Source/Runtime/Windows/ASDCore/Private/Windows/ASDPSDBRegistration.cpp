@@ -597,54 +597,34 @@ bool RegisterASDApplication(
 	FShaderCacheRegistration& Registration,
 	const FApplicationDesc& Desc,
 	const FString& PSDBDir,
-	EASDAutoRegisterMode Mode,
-	const FString& ExplicitManifestUrl)
+	EASDAutoRegisterMode Mode)
 {
 	if (PSDBDir.IsEmpty())
 	{
 		return false;
 	}
 
-	FString ManifestUrl = ExplicitManifestUrl;
-	ManifestUrl.TrimStartAndEndInline();
-	const bool bExplicitManifestUrlProvided = !ManifestUrl.IsEmpty();
-	bool bHasManifestUrl = IsAllowedPSDBManifestUrl(ManifestUrl);
-	if (bExplicitManifestUrlProvided && !bHasManifestUrl)
+	// LocalOnly is fully local: it must not read the command line, ASD.ini, or any manifest.
+	FString ManifestUrl;
+	if (Mode == EASDAutoRegisterMode::CheckManifest)
 	{
-		UE_LOGF(LogASDCore, Warning, "ASD auto-registration: ignoring explicit manifest URL because it is not an https URL: %ls", *ManifestUrl);
-	}
-	if (!bHasManifestUrl && Mode == EASDAutoRegisterMode::CheckManifest)
-	{
-		ManifestUrl = GetConfiguredPSDBManifestUrl();
-		bHasManifestUrl = !ManifestUrl.IsEmpty();
-		if (!bHasManifestUrl)
-		{
-			UE_LOGF(LogASDCore, Verbose, "ASD auto-registration: PSDBManifestUrl is empty; skipping runtime download");
-		}
+		ManifestUrl = ResolvePSDBManifestUrl();
 	}
 
-	if (bHasManifestUrl)
+	if (!ManifestUrl.IsEmpty())
 	{
-		FASDDownloadResult DownloadResult;
 		FLocalAdapterInfo LocalAdapter;
 		if (Registration.GetLocalAdapter(Desc, LocalAdapter))
 		{
-			if (!DownloadPSDBForLocalAdapter(ManifestUrl, Desc, LocalAdapter, PSDBDir, DownloadResult))
-			{
-				UE_LOGF(LogASDCore, Warning, "ASD auto-registration: download failed; attempting local PSDB fallback: %ls", *DownloadResult.Error);
-			}
 			UE_LOGF(LogASDCore, Log,
-				"ASD auto-registration: manifest='%ls', adapter='%ls', ABI range=[%llu, %llu], selected ABI=%llu, downloaded=%ls, path='%ls'",
+				"ASD auto-registration: manifest='%ls', adapter='%ls', ABI range=[%llu, %llu]",
 				*ManifestUrl,
 				*LocalAdapter.AdapterFamily,
 				static_cast<unsigned long long>(LocalAdapter.MinABIVersion),
-				static_cast<unsigned long long>(LocalAdapter.MaxABIVersion),
-				static_cast<unsigned long long>(DownloadResult.SelectedABI),
-				DownloadResult.bDownloaded ? TEXT("true") : TEXT("false"),
-				*DownloadResult.InstalledPath);
-			if (!DownloadResult.Error.IsEmpty())
+				static_cast<unsigned long long>(LocalAdapter.MaxABIVersion));
+			if (!DownloadPSDBForLocalAdapter(ManifestUrl, Desc, LocalAdapter, PSDBDir))
 			{
-				UE_LOGF(LogASDCore, Warning, "ASD auto-registration: download did not install a PSDB: %ls", *DownloadResult.Error);
+				UE_LOGF(LogASDCore, Warning, "ASD auto-registration: download failed; attempting local PSDB fallback");
 			}
 		}
 		else

@@ -1,16 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CompilePipeline.h"   // ASDTool types + CompileLocal/CompileUBA
-#include "Compile/CompilerContext.h"  // QueryApplicationProfileVersion
+#include "CompilePipeline.h"
+#include "Compile/CompilerContext.h"
 
 #include <atomic>
-#include "Commands/ASDToolCommands.h"   // LogASDTool
+#include "Commands/ASDToolCommands.h"
 
 #include "ASDCompileJobList.h"
 #include "DDCCacheKey.h"
 #include "ASDFiles/PSDBFile.h"
 #include "ASDFiles/SODBFile.h"
-#include "ASDCompression.h"   // ASDCore::CompressFileInPlace, DefaultCompressChunkSizeMB, PSDBCompressedMagic
+#include "ASDCompression.h"
 #include "ASDPSDBManifest.h"
 
 #include "Async/Async.h"
@@ -842,6 +842,7 @@ static bool SubmitJob(
 // ================================================================================================
 static int32 LogRunSummary(
 	const TArray<TUniquePtr<FJobState>>& States,
+	int32                                NumEmptyPSDBFailures,
 	double                               PutWaitSeconds,
 	double                               RunSeconds)
 {
@@ -871,6 +872,11 @@ static int32 LogRunSummary(
 			Status,
 			S.FetchSeconds, S.CompileSeconds, S.MergeSeconds);
 	}
+	if (NumEmptyPSDBFailures > 0)
+	{
+		UE_LOGF(LogASDTool, Display,
+			"  empty.psdb: %d (AdapterFamily, ABI) pair(s) failed to produce one", NumEmptyPSDBFailures);
+	}
 	if (PutWaitSeconds > 0.05)
 	{
 		UE_LOGF(LogASDTool, Display,
@@ -882,6 +888,133 @@ static int32 LogRunSummary(
 
 	// Partial = PSDB written but incomplete (some PSOs dropped). Treated as success for
 	// exit code purposes; the PART status in the table above makes it visible to operators.
+	// An empty.psdb failure belongs to no single job, so it is counted separately and still fails the run.
+	return NumFailed + NumEmptyPSDBFailures;
+}
+
+// ================================================================================================
+// Job-list validation (before any job is submitted) and empty.psdb production (after all tasks join).
+// ================================================================================================
+
+/** Reject job lists whose outputs would clobber each other: a shared PSDB path, or (with empty PSDB
+ *  generation on) one output directory serving two (AdapterFamily, ABI) pairs. */
+static bool ValidateCompileJobPaths(const FASDCompileJobList& JobList, bool bWriteEmptyPSDB)
+{
+	// Lowercased because TMap key equality is case-sensitive but these paths are not.
+	auto NormalizePath = [](const FString& Path)
+	{
+		FString Normalized = FPaths::ConvertRelativePathToFull(Path);
+		FPaths::NormalizeFilename(Normalized);
+		return Normalized.ToLower();
+	};
+
+	TMap<FString, FString> OutputPathOwners;
+	for (const FASDCompileJobItem& Job : JobList.Jobs)
+	{
+		const FString NormalizedOutputPath = NormalizePath(Job.OutputPath);
+		if (const FString* ExistingSODBPath = OutputPathOwners.Find(NormalizedOutputPath))
+		{
+			UE_LOGF(LogASDTool, Error,
+				"Duplicate PSDB output path '%ls' for jobs '%ls' and '%ls'",
+				*Job.OutputPath, **ExistingSODBPath, *Job.SODBPath);
+			return false;
+		}
+		OutputPathOwners.Add(NormalizedOutputPath, Job.SODBPath);
+	}
+
+	if (!bWriteEmptyPSDB)
+	{
+		return true;
+	}
+
+	TMap<FString, FString> EmptyDirectoryOwners;
+	for (const FASDCompileJobItem& Job : JobList.Jobs)
+	{
+		if (FPaths::GetBaseFilename(Job.SODBPath).Equals(TEXT("empty"), ESearchCase::IgnoreCase))
+		{
+			UE_LOGF(LogASDTool, Error, "Cannot generate empty.psdb because input SODB is also named empty.sodb");
+			return false;
+		}
+
+		// The generated file is named from the output directory, not from the SODB, so a job that
+		// writes empty.psdb itself would be overwritten after its manifest hashes were recorded.
+		if (FPaths::GetCleanFilename(Job.OutputPath).Equals(TEXT("empty.psdb"), ESearchCase::IgnoreCase))
+		{
+			UE_LOGF(LogASDTool, Error,
+				"Cannot generate empty.psdb: job '%ls' already writes that filename", *Job.OutputPath);
+			return false;
+		}
+
+		const FString NormalizedOutputDirectory = NormalizePath(FPaths::GetPath(Job.OutputPath));
+		const FString PairKey = Job.AdapterFamily + TEXT("|") + LexToString(Job.ABI);
+		if (const FString* ExistingPair = EmptyDirectoryOwners.Find(NormalizedOutputDirectory))
+		{
+			if (*ExistingPair != PairKey)
+			{
+				UE_LOGF(LogASDTool, Error,
+					"Cannot generate empty.psdb: output directory '%ls' is shared by pairs '%ls' and '%ls'",
+					*FPaths::GetPath(Job.OutputPath), **ExistingPair, *PairKey);
+				return false;
+			}
+		}
+		else
+		{
+			EmptyDirectoryOwners.Add(NormalizedOutputDirectory, PairKey);
+		}
+	}
+
+	return true;
+}
+
+/** Write one content-free empty.psdb per (AdapterFamily, ABI) pair, reusing a publishable job's
+ *  metadata so the empty database shares its identity. Never compressed, so PSDBId/PSDBSize serve
+ *  as both artifact and installed identity. Entries carry absolute paths; the caller makes them
+ *  manifest-relative. Returns the number of pairs that failed. */
+static int32 WriteEmptyPSDBs(
+	const TArray<TUniquePtr<FJobState>>& States,
+	TArray<ASDCore::FASDPSDBManifestEntry>& OutEntries)
+{
+	int32 NumFailed = 0;
+	TSet<FString> SeenPairs;
+	for (const TUniquePtr<FJobState>& State : States)
+	{
+		const FJobState& S = *State;
+		// Same gate as the manifest: a pair whose PSDB cannot be published gets no empty.psdb either.
+		if (!S.bWriteOk || !S.bCompressOk || !S.bIdentityOk)
+		{
+			continue;
+		}
+
+		bool bAlreadySeen = false;
+		SeenPairs.Add(S.Job->AdapterFamily + TEXT("|") + LexToString(S.Job->ABI), &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			continue;
+		}
+
+		const FString Path = FPaths::GetPath(S.Job->OutputPath) / TEXT("empty.psdb");
+		FIoHash PSDBId;
+		int64   PSDBSize = 0;
+		if (!WritePSDBEntries(Path, EPSDBBackend::Sql, S.Metadata, TConstArrayView<FPSDBEntry>()) ||
+			!ASDCore::HashFileContents(Path, PSDBId, PSDBSize))
+		{
+			UE_LOGF(LogASDTool, Error, "  Failed to write or hash empty PSDB: %ls", *Path);
+			++NumFailed;
+			continue;
+		}
+
+		UE_LOGF(LogASDTool, Display, "  Wrote empty PSDB: %ls (%lld bytes)",
+			*Path, static_cast<long long>(PSDBSize));
+
+		ASDCore::FASDPSDBManifestEntry& Entry = OutEntries.AddDefaulted_GetRef();
+		Entry.AdapterFamily = S.Job->AdapterFamily;
+		Entry.ABI          = S.Job->ABI;
+		Entry.Path         = Path;
+		Entry.ArtifactSize = PSDBSize;
+		Entry.ArtifactId   = PSDBId;
+		Entry.PSDBSize     = PSDBSize;
+		Entry.PSDBId       = PSDBId;
+	}
 	return NumFailed;
 }
 
@@ -914,6 +1047,11 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	const int32  MaxInFlight = Config.bSequential
 		? 1
 		: ((Config.MaxInFlight > 0) ? Config.MaxInFlight : MAX_int32);
+
+	if (!ValidateCompileJobPaths(JobList, Config.bWriteEmptyPSDB))
+	{
+		return 1;
+	}
 
 	UE_LOGF(LogASDTool, Display,
 		"CompilePSDBs: %d job(s), dispatch=%ls, compress=%d, max-in-flight=%ls%ls",
@@ -987,13 +1125,21 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	const double PutWaitStart = FPlatformTime::Seconds();
 	PutOwner.Wait();
 	const double PutWaitSeconds = FPlatformTime::Seconds() - PutWaitStart;
+	int32 NumEmptyPSDBFailures = 0;
+	TArray<ASDCore::FASDPSDBManifestEntry> EmptyEntries;
 
 	if (HasProfileVersionMismatch())
 	{
 		// Merge tasks may have written PSDB files; withhold the manifest and fail the run.
 		UE_LOGF(LogASDTool, Error,
 			"Application profile version mismatch detected during compilation; not publishing the PSDB manifest.");
-		return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+		return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+	}
+
+	// After the mismatch gate: a run that cannot publish must not leave a fresh empty.psdb behind.
+	if (Config.bWriteEmptyPSDB)
+	{
+		NumEmptyPSDBFailures = WriteEmptyPSDBs(States, EmptyEntries);
 	}
 
 	// Write a manifest only when requested.
@@ -1015,7 +1161,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 			if (S.SODBId.IsZero())
 			{
 				UE_LOGF(LogASDTool, Error, "PSDB manifest entry has no valid SODB ID: %ls", *S.Job->OutputPath);
-				return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+				return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
 			}
 
 			ASDCore::FASDPSDBManifestEntry& Entry = Manifest.Files.AddDefaulted_GetRef();
@@ -1031,7 +1177,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 				UE_LOGF(LogASDTool, Error,
 					"Could not make PSDB path '%ls' relative to manifest file '%ls'",
 					*S.Job->OutputPath, *ManifestPath);
-				return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+				return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
 			}
 			Entry.Path = RelativePath;
 			Entry.Path.ReplaceInline(TEXT("\\"), TEXT("/"));
@@ -1047,8 +1193,23 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 			else if (Manifest.SODBId != S.SODBId)
 			{
 				UE_LOGF(LogASDTool, Error, "PSDB manifest contains multiple source SODB IDs");
-				return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+				return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
 			}
+		}
+
+		for (ASDCore::FASDPSDBManifestEntry& EmptyEntry : EmptyEntries)
+		{
+			FString EmptyRelativePath = EmptyEntry.Path;
+			if (!FPaths::MakePathRelativeTo(EmptyRelativePath, *ManifestPath))
+			{
+				UE_LOGF(LogASDTool, Error,
+					"Could not make empty PSDB path '%ls' relative to manifest file '%ls'",
+					*EmptyEntry.Path, *ManifestPath);
+				return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+			}
+			EmptyEntry.Path = EmptyRelativePath;
+			EmptyEntry.Path.ReplaceInline(TEXT("\\"), TEXT("/"));
+			Manifest.Files.Add(MoveTemp(EmptyEntry));
 		}
 
 		// A manifest with no entries carries a zero SODBId and is rejected by the client parser, so
@@ -1056,14 +1217,14 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 		if (Manifest.Files.IsEmpty() || !bManifestSODBIdSet)
 		{
 			UE_LOGF(LogASDTool, Error, "No PSDBs available to publish; not writing manifest: %ls", *ManifestPath);
-			return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+			return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
 		}
 
 		FString ManifestError;
 		if (!ASDCore::WriteASDPSDBManifest(ManifestPath, Manifest, ManifestError))
 		{
 			UE_LOGF(LogASDTool, Error, "Failed to write PSDB manifest: %ls", *ManifestError);
-			return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+			return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
 		}
 		else
 		{
@@ -1071,7 +1232,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 		}
 	}
 
-	return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart);
+	return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart);
 }
 
 } // namespace ASDTool

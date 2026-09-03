@@ -99,8 +99,9 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 // Usage (build mode): ASDTool compilepsdbs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
-//          [-DDCCache] [-CompressChunkSize=<MB>] [-NoCompress]
+//          [-DDCCache] [-CompressChunkSize=<MB>] [-NoCompress] [-WriteEmptyPSDB]
 // Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path>
+// Shared: [-WriteEmptyPSDB]
 // Shared: [-CompileBackend=InProcess|Exe] [-MaxInFlight=<n>] [-Sequential]
 //         [-NoCompress] [-UBA] [-UBABatchSize=<n>] [-ManifestPath=<path>] [-SourceBuild=<id>]
 // ================================================================================================
@@ -155,6 +156,7 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 		Config.CompressChunkSizeMB = FCString::Atoi(*ChunkSizeStr);
 	}
 	Config.bUseDDCCache = FParse::Param(CmdLine, TEXT("DDCCache"));
+	Config.bWriteEmptyPSDB = FParse::Param(CmdLine, TEXT("WriteEmptyPSDB"));
 	FParse::Value(CmdLine, TEXT("-ManifestPath="), Config.ManifestPath);
 	FParse::Value(CmdLine, TEXT("-SourceBuild="), Config.SourceBuild);
 	if (Config.ManifestPath.IsEmpty() && !JobList.Jobs.IsEmpty())

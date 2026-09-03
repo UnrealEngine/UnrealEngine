@@ -113,11 +113,11 @@ private:
 	TUniquePtr<FShaderCacheInstallerClient> OwnedClient;
 };
 
-/** Selects whether boot registration uses local PSDBs only or checks the published manifest first. */
+/** Whether boot registration consults the published manifest. */
 enum class EASDAutoRegisterMode : uint8
 {
-	LocalOnly = 1,
-	CheckManifest = 2
+	LocalOnly     = 1,   // fully local: reads no command line, ASD.ini, or manifest, and does no network I/O
+	CheckManifest = 2    // resolves the manifest URL and may download a PSDB before registering
 };
 
 /** Resolve, optionally download, and register PSDBs for one application. The caller owns the
@@ -126,7 +126,6 @@ ASDCORE_API bool RegisterASDApplication(
 	FShaderCacheRegistration& Registration,
 	const FApplicationDesc& Desc,
 	const FString& PSDBDir,
-	EASDAutoRegisterMode Mode,
-	const FString& ManifestUrl);
+	EASDAutoRegisterMode Mode);
 
 } // namespace ASDCore

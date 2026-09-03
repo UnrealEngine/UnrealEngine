@@ -47,6 +47,7 @@ struct FCompilePSDBPipelineConfig
 	bool  bCompress = true;
 	int32 CompressChunkSizeMB = 0;
 	bool  bUseDDCCache = false;
+	bool  bWriteEmptyPSDB = false;
 	FString ManifestPath;
 	FString SourceBuild;
 

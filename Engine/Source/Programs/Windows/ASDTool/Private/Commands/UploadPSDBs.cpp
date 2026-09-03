@@ -61,7 +61,7 @@ struct FUploadPlan
 	FUploadItem         Manifest;
 };
 
-static void PrintUsage()
+static void PrintUploadUsage()
 {
 	UE_LOGF(LogASDTool, Display, "uploadpsdbs: upload manifest.json and PSDB files to S3");
 	UE_LOGF(LogASDTool, Display, "");
@@ -91,7 +91,7 @@ static bool ParseArgs(FUploadPSDBsArgs& OutArgs)
 
 	auto MissingArg = [](const TCHAR* Name) -> bool
 	{
-		PrintUsage();
+		PrintUploadUsage();
 		UE_LOGF(LogASDTool, Error, "uploadpsdbs: %ls is required", Name);
 		return false;
 	};
