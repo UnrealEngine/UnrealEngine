@@ -215,33 +215,59 @@ FVulkanBuffer::~FVulkanBuffer()
 
 void FVulkanBuffer::AllocateMemory(FBufferAlloc& OutAlloc)
 {
-	VkMemoryPropertyFlags BufferMemFlags = 0;
 	const bool bUnifiedMem = Device.HasUnifiedMemory();
 	const bool bDynamic = EnumHasAnyFlags(GetUsage(), BUF_Dynamic) || EnumHasAnyFlags(GetUsage(), BUF_Volatile);
-	if (bUnifiedMem)
-	{
-		BufferMemFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-	}
-	else if (bDynamic)
-	{
-		BufferMemFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-	}
-	else
-	{
-		BufferMemFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-	}
+
 	const uint32 BufferSize = Align(GetSize(), 4);  // keep allocated size a multiple of 4 (for use with vkCmdFillBuffer)
 	const uint32 BufferAlignment = VulkanRHI::FMemoryManager::CalculateBufferAlignment(Device, GetUsage(), (BufferSize == 0));
 
-	FBufferAlloc& NewBufferAlloc = OutAlloc;
-	if (!Device.GetMemoryManager().AllocateBufferPooled(NewBufferAlloc.Alloc, nullptr, BufferSize, BufferAlignment, BufferUsageFlags, BufferMemFlags, VulkanRHI::EVulkanAllocationMetaMultiBuffer, __FILE__, __LINE__))
+	if (EnumHasAnyFlags(GetUsage(), BUF_AccelerationStructure))
 	{
-		Device.GetMemoryManager().HandleOOM();
-	}
-	NewBufferAlloc.HostPtr = (bUnifiedMem || bDynamic) ? NewBufferAlloc.Alloc.GetMappedPointer(&Device) : nullptr;
-	NewBufferAlloc.DeviceAddress = GetBufferDeviceAddress(Device, NewBufferAlloc.Alloc.GetBufferHandle()) + NewBufferAlloc.Alloc.Offset;
+		OutAlloc.bPlacedResource = true;
 
-	UpdateVulkanBufferStats(GetDesc(), NewBufferAlloc.Alloc.Size, true);
+		const VkBuffer BufferHandle = Device.CreateBuffer(BufferSize, BufferUsageFlags);
+		const VulkanRHI::EVulkanAllocationFlags Flags =
+			VulkanRHI::EVulkanAllocationFlags::AutoBind |
+			(bDynamic ? VulkanRHI::EVulkanAllocationFlags::HostVisible : VulkanRHI::EVulkanAllocationFlags::None);
+		if (!Device.GetMemoryManager().AllocateBufferMemory(OutAlloc.Alloc, BufferHandle, Flags, GetName().IsNone() ? nullptr : *GetName().ToString(), BufferAlignment))
+		{
+			Device.GetMemoryManager().HandleOOM();
+		}
+
+		OutAlloc.Alloc.VulkanHandle = (uint64)BufferHandle;
+		if (UseVulkanDescriptorCache())
+		{
+			OutAlloc.Alloc.HandleId = ++GVulkanBufferViewHandleIdCounter;
+		}
+	}
+	else
+	{
+		VkMemoryPropertyFlags BufferMemFlags = 0;
+		if (bUnifiedMem)
+		{
+			BufferMemFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+		}
+		else if (bDynamic)
+		{
+			BufferMemFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+		}
+		else
+		{
+			BufferMemFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+		}
+
+		if (!Device.GetMemoryManager().AllocateBufferPooled(OutAlloc.Alloc, nullptr, BufferSize, BufferAlignment, BufferUsageFlags, BufferMemFlags, VulkanRHI::EVulkanAllocationMetaMultiBuffer, __FILE__, __LINE__))
+		{
+			Device.GetMemoryManager().HandleOOM();
+		}
+	}
+
+	OutAlloc.HostPtr = (bUnifiedMem || bDynamic) ? OutAlloc.Alloc.GetMappedPointer(&Device) : nullptr;
+
+	const uint32 BufferOffset = OutAlloc.bPlacedResource ? 0 : OutAlloc.Alloc.Offset;
+	OutAlloc.DeviceAddress = GetBufferDeviceAddress(Device, OutAlloc.Alloc.GetBufferHandle()) + BufferOffset;
+
+	UpdateVulkanBufferStats(GetDesc(), OutAlloc.Alloc.Size, true);
 }
 
 TArray<VkSparseMemoryBind> FVulkanBuffer::CommitReservedResource(uint64 RequiredCommitSizeInBytes)
@@ -366,7 +392,7 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 
 			VkBufferCopy Regions;
 			Regions.size = LockSize;
-			Regions.srcOffset = Offset + CurrentBufferAlloc.Alloc.Offset;
+			Regions.srcOffset = Offset + GetOffset();
 			Regions.dstOffset = 0;
 
 			VkBuffer BufferHandle = CurrentBufferAlloc.Alloc.GetBufferHandle();
@@ -449,6 +475,10 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 				[Buffer = this, NewAlloc](const FVulkanContextArray& Contexts)
 				{
 					UpdateVulkanBufferStats(Buffer->GetDesc(), Buffer->CurrentBufferAlloc.Alloc.Size, false);
+					if (Buffer->IsPlacedResource() && Buffer->GetHandle() != VK_NULL_HANDLE)
+					{
+						Buffer->Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, Buffer->GetHandle());
+					}
 					Buffer->CurrentBufferAlloc.Alloc.Free(Buffer->Device);
 					Buffer->CurrentBufferAlloc = NewAlloc;
 					Buffer->CurrentBufferAlloc.Alloc.Own();
@@ -521,7 +551,7 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 				FMemory::Memzero(Region);
 				Region.size = PendingLock.Size;
 				//Region.srcOffset = 0;
-				Region.dstOffset = PendingLock.Offset + Buffer->CurrentBufferAlloc.Alloc.Offset;
+				Region.dstOffset = PendingLock.Offset + Buffer->GetOffset();
 				VulkanRHI::vkCmdCopyBuffer(CommandBufferHandle, StagingBuffer->GetHandle(), Buffer->CurrentBufferAlloc.Alloc.GetBufferHandle(), 1, &Region);
 
 				// High level code expects the data in Buffer to be ready to read, unless the transitions are batched in a pass with multiple copies
@@ -559,6 +589,12 @@ void FVulkanBuffer::TakeOwnership(FVulkanBuffer& Other)
 void FVulkanBuffer::ReleaseOwnership()
 {
 	check(LockStatus == ELockStatus::Unlocked);
+
+	if (IsPlacedResource() && GetHandle() != VK_NULL_HANDLE)
+	{
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, GetHandle());
+		CurrentBufferAlloc.Alloc.VulkanHandle = 0;
+	}
 
 	if (CurrentBufferAlloc.Alloc.HasAllocation())
 	{
@@ -602,15 +638,12 @@ FRHIBufferInitializer FVulkanDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 				FVulkanUploadContext& UploadContext = FVulkanUploadContext::Get(RHICmdList);
 
 				FVulkanCommandBuffer& CommandBuffer = UploadContext.GetCommandBuffer();
-				const VulkanRHI::FVulkanAllocation& Allocation = Buffer->GetCurrentAllocation();
 
-				const auto Offset = Buffer->GetCurrentAllocation().Offset;
-				
 				VulkanRHI::vkCmdFillBuffer(
 					CommandBuffer.GetHandle(),
-					Allocation.GetBufferHandle(),
-					Allocation.Offset,
-					Allocation.Size,
+					Buffer->GetHandle(),
+					Buffer->GetOffset(),
+					Buffer->GetCurrentSize(),
 					0
 				);
 

@@ -948,10 +948,9 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 			BufferBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			BufferBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 
-			const VulkanRHI::FVulkanAllocation& BufferAlloc = Buffer->GetCurrentAllocation();
-			BufferBarrier.buffer = BufferAlloc.GetBufferHandle();
-			BufferBarrier.offset = BufferAlloc.Offset;
-			BufferBarrier.size = BufferAlloc.Size;
+			BufferBarrier.buffer = Buffer->GetHandle();
+			BufferBarrier.offset = Buffer->GetOffset();
+			BufferBarrier.size = Buffer->GetCurrentSize();
 
 			if constexpr (!bIsLegacyBarrier)
 			{

@@ -856,44 +856,50 @@ public:
 	FVulkanBuffer(FVulkanDevice& InDevice, const FRHIBufferCreateDesc& CreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation = nullptr);
 	virtual ~FVulkanBuffer();
 
-	inline const VulkanRHI::FVulkanAllocation& GetCurrentAllocation() const
+	const VulkanRHI::FVulkanAllocation& GetCurrentAllocation() const
 	{
 		return CurrentBufferAlloc.Alloc;
 	}
 
-	inline VkBuffer GetHandle() const
+	VkBuffer GetHandle() const
 	{
 		return (VkBuffer)GetCurrentAllocation().VulkanHandle;
 	}
 
-	inline bool IsVolatile() const
+	bool IsVolatile() const
 	{
 		return EnumHasAnyFlags(GetUsage(), BUF_Volatile);
 	}
 
-	// Offset used for Binding a VkBuffer
-	inline uint32 GetOffset() const
+	bool IsPlacedResource() const
 	{
-		return GetCurrentAllocation().Offset;
+		return CurrentBufferAlloc.bPlacedResource;
+	}
+
+	// Offset used for Binding a VkBuffer
+	uint32 GetOffset() const
+	{
+		// A placed buffer is bound at Alloc.Offset inside its pool memory; the VkBuffer itself starts at 0.
+		return CurrentBufferAlloc.bPlacedResource ? 0 : GetCurrentAllocation().Offset;
 	}
 
 	// Remaining size from the current offset
-	inline uint64 GetCurrentSize() const
+	uint64 GetCurrentSize() const
 	{
 		return GetCurrentAllocation().Size;
 	}
 
-	inline VkDeviceAddress GetDeviceAddress() const
+	VkDeviceAddress GetDeviceAddress() const
 	{
 		return CurrentBufferAlloc.DeviceAddress;
 	}
 
-	inline VkBufferUsageFlags GetBufferUsageFlags() const
+	VkBufferUsageFlags GetBufferUsageFlags() const
 	{
 		return BufferUsageFlags;
 	}
 
-	inline VkIndexType GetIndexType() const
+	VkIndexType GetIndexType() const
 	{
 		return (GetStride() == 4)? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
 	}
@@ -917,6 +923,7 @@ public:
 		VulkanRHI::FVulkanAllocation Alloc;
 		void* HostPtr = nullptr;
 		VkDeviceAddress DeviceAddress = 0;
+		bool bPlacedResource = false;
 	};
 
 	void* GetCurrentHostPointer()
