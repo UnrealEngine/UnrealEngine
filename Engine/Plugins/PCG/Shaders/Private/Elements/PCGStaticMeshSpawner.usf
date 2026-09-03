@@ -1,11 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Static mesh spawner kernel. Selects a primitive either using a primitive cumulative distribution function (CDF) or by an attribute, and packs attributes in custom floats.
-// Passes through points to output.
+// Static mesh spawner kernel: the second of the spawner's two GPU passes (after PCGSMSpawnerAnalysis.usf).
+// Selects a primitive either using a primitive cumulative distribution function (CDF) or by an attribute, writes
+// each instance's transform and packed custom floats into intermediate buffers, and passes through points to output.
 
 // When spawning by attribute, we don't know in advance how many instances of each mesh will be spawned, so the worst case NumPoints * NumPrims is allocated in the GPU Scene.
 
+// Each instance writes into a "slot": a (primitive, culling cell) bucket whose allocation size and output offset were
+// computed on the CPU from the analysis readback (InstanceData_GetIndexToWriteTo). Slot resolution matches the
+// analysis pass, selected at runtime by the CellHashTable pin's element count (1 = dense placeholder):
+//  - Dense: slot = primitive index * NumCellsTotal + linear cell id, recomputed inline.
+//  - Hashed: slot = a lookup in the analysis pass's hash table, received through the CellHashTable pin.
+//    A miss (-1) means the analysis table saturated and dropped this key; the instance is skipped.
+// Weighted selection has no analysis pass or hash table pin, so that path compiles out (PCG_HAS_CELL_HASH_TABLE).
+// Successful writes also bump a per-primitive total at the tail of WriteCounters; the scene writer
+// (PCGSceneWriter.usf) reads it to hide the unwritten remainder of each primitive's GPU Scene allocation.
+
 #define PCG_PRODUCE_OUTPUT_POINTS {ProduceOutputPoints}
+#define PCG_HAS_CELL_HASH_TABLE {HasCellHashTable}
+
+#if PCG_HAS_CELL_HASH_TABLE
+#include "/Plugin/PCG/Private/PCGCullingCellHashKey.ush"
+
+bool IsUsingHashedCells()
+{
+	// The dense mode emits a 1 element placeholder table; real tables have a minimum of 64 slots.
+	return CellHashTable_GetNumElements() > 1;
+}
+#endif // PCG_HAS_CELL_HASH_TABLE
 
 [numthreads(64, 1, 1)]
 void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
@@ -38,18 +60,19 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 	}
 
 	uint PrimitiveIndex = (uint)-1;
-	uint CullingCellId = 0;
+	int WriteSlot = 0;
+	int PrimitiveId = -1;
 
 	const int NumPrimitives = InstanceData_GetNumPrimitives();
 
 	if (NumPrimitives > 0)
 	{
 		const uint SelectorAttributeId = SMSpawner_GetSelectorAttributeId();
-		
+
 		if (SelectorAttributeId != (uint)-1)
 		{
 			// Primitive ID is either the stringkey of the mesh path, or an index into a primitive data table.
-			const int PrimitiveId = In_GetInt(In_DataIndex, In_ElementIndex, SelectorAttributeId);
+			PrimitiveId = In_GetInt(In_DataIndex, In_ElementIndex, SelectorAttributeId);
 			PrimitiveIndex = SMSpawner_GetPrimitiveIndexFromPrimitiveId(PrimitiveId);
 		}
 		else
@@ -75,7 +98,7 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 		}
 
 		const int NumCullingCellsTotal = SMSpawner_GetNumCullingCellsTotal();
-		if (NumCullingCellsTotal > 1)
+		if (NumCullingCellsTotal > 1 && PrimitiveIndex != (uint)-1)
 		{
 			const float3 Pos = In_GetPosition(In_DataIndex, In_ElementIndex);
 			const int3 CullingCellCoord = int3(floor(Pos / SMSpawner_GetBucketExtent()));
@@ -84,15 +107,34 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 			const int3 NumCullingCells = SMSpawner_GetNumCullingCells();
 			LocalCullingCellCoord = clamp(LocalCullingCellCoord, 0, NumCullingCells - 1);
 
-			CullingCellId = (NumCullingCells.y * NumCullingCells.x * LocalCullingCellCoord.z) + (NumCullingCells.x * LocalCullingCellCoord.y) + LocalCullingCellCoord.x;
+#if PCG_HAS_CELL_HASH_TABLE
+			if (IsUsingHashedCells())
+			{
+				// Sparse cells: same (value, cell) key the analysis kernel inserted. -1 means the analysis table saturated and the instance was dropped.
+				const uint Key = PCGCullingCell_KeyHash(PrimitiveId, LocalCullingCellCoord);
+				const uint InitialIndex = PCGCullingCell_IndexHash(PrimitiveId, LocalCullingCellCoord);
+
+				WriteSlot = CellHashTable_HashTableFind(Key, InitialIndex);
+			}
+			else
+#endif // PCG_HAS_CELL_HASH_TABLE
+			{
+				const uint CullingCellId = (NumCullingCells.y * NumCullingCells.x * LocalCullingCellCoord.z) + (NumCullingCells.x * LocalCullingCellCoord.y) + LocalCullingCellCoord.x;
+				WriteSlot = (int)(PrimitiveIndex * (uint)NumCullingCellsTotal + CullingCellId);
+			}
+		}
+		else
+		{
+			// Single cell: one slot per primitive.
+			WriteSlot = (int)PrimitiveIndex;
 		}
 	}
 
 	// Get instance index to write to. Will return a negative value if we have saturated instances for this primitive, in which case we will not push the data.
 	int InstanceIndexInt = -1;
-	if (PrimitiveIndex != (uint)-1)
+	if (PrimitiveIndex != (uint)-1 && WriteSlot >= 0)
 	{
-		InstanceIndexInt = InstanceData_GetIndexToWriteTo(PrimitiveIndex, CullingCellId);
+		InstanceIndexInt = InstanceData_GetIndexToWriteTo(PrimitiveIndex, (uint)WriteSlot);
 	}
 
 	// Write instance transform, only if not culled by primitive instance index

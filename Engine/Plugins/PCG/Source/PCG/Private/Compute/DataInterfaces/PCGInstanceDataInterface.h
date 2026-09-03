@@ -75,7 +75,14 @@ public:
 	/** Whether instance data has been applied to scene and operation is complete. */
 	bool bWroteInstances = false;
 
+	/** Number of culling cells per primitive when using the dense cell grid. */
 	int32 NumCullingCellsTotal = 1;
+
+	/** Slot count of the sparse culling cell hash table, 0 when using the dense cell grid. */
+	int32 CellHashTableSize = 0;
+
+	/** Hashed cells only: per-slot (instance count, cumulative instance offset), built by the spawner data provider. */
+	TArray<FUintVector2> SlotInstanceParams;
 
 	TWeakPtr<FPCGContextHandle> ContextHandle;
 };
@@ -89,6 +96,8 @@ public:
 		uint32 NumInstancesAllPrimitives = 0;
 		uint32 NumCustomFloatsPerInstance = 0;
 		int32 NumCullingCellsTotal = 1;
+		int32 CellHashTableSize = 0;
+		TArray<FUintVector2> SlotInstanceParams;
 		uint32 Seed = 42;
 		TWeakObjectPtr<UPCGInstanceDataProvider> DataProvider;
 		TWeakPtr<FPCGContextHandle> ContextHandle;
@@ -118,7 +127,7 @@ protected:
 	FRDGBufferRef InstanceCustomFloatData = nullptr;
 	FRDGBufferUAVRef InstanceCustomFloatDataUAV = nullptr;
 
-	/** A per-primitive instance counter. Updated atomically and used to place instances into a segmented array (one segment per primitive). */
+	/** NumInstanceSlots per-slot instance counters followed by NumPrimitives per-primitive written totals. Updated atomically; must match PCGInstanceDataInterface.ush. */
 	FRDGBufferRef WriteCounters = nullptr;
 	FRDGBufferUAVRef WriteCountersUAV = nullptr;
 
@@ -127,6 +136,12 @@ protected:
 	uint32 NumInstancesAllPrimitives = 0;
 	uint32 NumCustomFloatsPerInstance = 0;
 	int32 NumCullingCellsTotal = 1;
+	int32 CellHashTableSize = 0;
+	TArray<FUintVector2> SlotInstanceParams;
+
+	/** Total instance slots (dense: primitives x cells, hashed: hash table size). Computed in AllocateResources. */
+	uint32 NumInstanceSlots = 1;
+
 	uint32 Seed = 42;
 
 	TWeakObjectPtr<UPCGInstanceDataProvider> DataProvider;

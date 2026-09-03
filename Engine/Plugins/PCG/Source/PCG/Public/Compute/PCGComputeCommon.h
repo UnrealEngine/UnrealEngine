@@ -98,8 +98,40 @@ namespace PCGComputeConstants
 	constexpr uint32 THREAD_GROUP_SIZE = 64;
 }
 
+/** How culling cell data is stored on the GPU for one spawner: a dense (value, cell) grid or a sparse hash table. */
+struct FPCGCullingCellStorage
+{
+	/** Number of spatial culling cells covering the generation volume, per axis. */
+	FIntVector NumCells = FIntVector(1, 1, 1);
+
+	/** X*Y*Z, in 64 bits because large volumes overflow int32. */
+	int64 NumCellsTotal = 1;
+
+	/** Slot count of the hash table, 0 when dense. */
+	int32 HashTableSize = 0;
+
+	bool IsHashed() const { return HashTableSize > 0; }
+
+	/** Number of storage slots for per-(value, cell) analysis data (counters, min/max positions). Capped so 6-uint-per-slot buffers stay within int32 element counts. */
+	int32 GetNumCounterSlots(int32 InNumValues) const
+	{
+		const int64 NumSlots = FMath::Max(1, InNumValues) * NumCellsTotal;
+		ensureMsgf(IsHashed() || NumSlots <= MAX_int32 / 6, TEXT("Dense culling cell slot count (%lld) exceeds the addressable cap, kernels index the uncapped range. Increase the culling cell size."), NumSlots);
+		return IsHashed() ? HashTableSize : static_cast<int32>(FMath::Clamp<int64>(NumSlots, 1, MAX_int32 / 6));
+	}
+};
+
 namespace PCGComputeHelpers
 {
+	/** Whether a spawner uses hashed culling cells. Deterministic in the settings, cvars, execution source grid and bounds: the analysis and spawner kernels can run in different compute graph elements (separate bindings), so this must not rely on per-binding state. */
+	bool ShouldUseHashedCullingCells(const UPCGDataBinding* InBinding, int32 InCullingCellExtent);
+
+	/** Culling cell storage for a spawner, computed once per generation and cached on the binding so all analysis-side consumers agree. Pass the number of unique mesh values. */
+	FPCGCullingCellStorage GetOrComputeCullingCellStorage(UPCGDataBinding* InBinding, const UPCGSettings* InSettings, int32 InCullingCellExtent, int32 InNumValues);
+
+	/** Raises validation errors when the culling cell hash table is dangerously loaded or saturated. */
+	void ReportCellHashTableLoadFactor(const FPCGContext* InContext, const UPCGSettings* InSettings, int32 InHashTableSize, int32 InNumOccupiedSlots);
+
 	/** Gets the element count for a given data. E.g. number of points in a PointData, number of metadata entries in a ParamData, etc. */
 	FIntVector4 GetElementCount(const UPCGData* InData);
 

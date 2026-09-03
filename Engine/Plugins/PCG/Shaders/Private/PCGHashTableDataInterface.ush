@@ -1,0 +1,101 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/**
+ * Hash table stored in a raw buffer: every uint element is a slot holding (key + 1), 0 = empty.
+ * Linear probing, based on /Engine/Private/HashTable.ush but with the buffer and size as data interface
+ * resources, so tables are per-pin rather than fixed globals. Callers supply the key and the initial probe
+ * index, typically two independent hashes of the same source data (see PCGCullingCellHashKey.ush).
+ * Unlike the engine version, an exhausted probe loop in Find reports not-found instead of a hit on an unrelated slot.
+ *
+ * Appended to the raw buffer data interface template, which declares the buffer resources and GetNumElements.
+ */
+
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for both SRV and UAV use.
+{{BeginDuplicateForSRVUAV}}
+
+// Returns the slot holding the key, or -1 if absent.
+int HashTableFind_{NameSuffix}_{DataInterfaceName}(uint InKey, uint InInitialIndex)
+{
+	// Zero is reserved as the empty slot marker.
+	InKey++;
+
+	const uint NumSlots = GetNumElements_{DataInterfaceName}();
+	uint Index = InInitialIndex % NumSlots;
+
+	LOOP
+	for (uint ProbeCount = 0; ProbeCount < NumSlots; ++ProbeCount)
+	{
+		const uint StoredKey = {DataInterfaceName}_Data{BufferSuffix}.Load(Index << 2);
+
+		if (StoredKey == InKey)
+		{
+			return (int)Index;
+		}
+
+		if (StoredKey == 0)
+		{
+			return -1;
+		}
+
+		Index++;
+		Index = Index >= NumSlots ? 0 : Index;
+	}
+
+	return -1;
+}
+
+{{EndDuplicateForSRVUAV}}
+
+// Begin section which will have {NameSuffix} and {BufferSuffix} injected for UAV use.
+{{BeginUAVOnly}}
+
+// Inserts the key if not already present. Returns true if newly inserted. OutSlot receives the key's slot, or 0xFFFFFFFF if the table is full.
+bool HashTableAdd_{NameSuffix}_{DataInterfaceName}(uint InKey, uint InInitialIndex, out uint OutSlot)
+{
+	// Zero is reserved as the empty slot marker.
+	InKey++;
+
+	const uint NumSlots = GetNumElements_{DataInterfaceName}();
+	uint Index = InInitialIndex % NumSlots;
+
+	LOOP
+	ALLOW_UAV_CONDITION
+	for (uint ProbeCount = 0; ProbeCount < NumSlots; ++ProbeCount)
+	{
+		const uint StoredKey = {DataInterfaceName}_Data{BufferSuffix}.Load(Index << 2);
+
+		if (StoredKey == InKey)
+		{
+			OutSlot = Index;
+			return false;
+		}
+
+		if (StoredKey == 0)
+		{
+			uint PreviousKey;
+			{DataInterfaceName}_Data{BufferSuffix}.InterlockedCompareExchange(Index << 2, 0, InKey, PreviousKey);
+
+			if (PreviousKey == 0)
+			{
+				OutSlot = Index;
+				return true;
+			}
+
+			if (PreviousKey == InKey)
+			{
+				OutSlot = Index;
+				return false;
+			}
+
+			// Lost the race to a different key; fall through to advance and keep probing.
+		}
+
+		Index++;
+		Index = Index >= NumSlots ? 0 : Index;
+	}
+
+	OutSlot = 0xFFFFFFFFu;
+	return false;
+}
+
+{{EndUAVOnly}}

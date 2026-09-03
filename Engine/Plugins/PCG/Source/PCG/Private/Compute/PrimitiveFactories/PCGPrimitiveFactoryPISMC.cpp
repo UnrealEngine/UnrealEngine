@@ -125,7 +125,7 @@ bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 		FPCGProceduralISMCBuilderParameters Params =
 		{
 			.Descriptor = MoveTemp(Desc),
-			.CustomPrimitiveData = CustomPrimitiveData.GetViewForIndex(NumPrimitivesProcessed),
+			.CustomPrimitiveData = PrimitiveInfo.CustomPrimitiveDataIndex >= 0 ? CustomPrimitiveData.GetViewForIndex(PrimitiveInfo.CustomPrimitiveDataIndex) : TConstArrayView<float>(),
 			.bAllowDescriptorChanges = false,
 		};
 		

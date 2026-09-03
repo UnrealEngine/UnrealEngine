@@ -1,6 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Scene writer - used to inject final instance data into the GPU Scene. Dispatched in the scene update timeline.
+// Scene writer - injects the final instance data into the GPU Scene. Dispatched in the scene update timeline,
+// once per spawned primitive component, with one thread per instance allocated for that primitive.
+//
+// Reads the intermediate transform/custom-float buffers written by the spawner kernel (PCGStaticMeshSpawner.usf),
+// starting at this primitive's offset (InInstanceOffset). The spawner may write fewer instances than were allocated
+// (points removed, selection misses, dropped hash keys), so threads past the primitive's written total - read from
+// the per-primitive counters at InWriteCounters[InPrimitiveCountersOffset + primitive] - initialize their instance
+// as hidden instead.
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/ComputeShaderUtils.ush"
@@ -17,7 +24,7 @@ uint InPrimitiveId;
 uint InCustomDataCount;
 uint InPayloadDataFlags;
 uint InSeed;
-uint InNumCullingCellsTotal;
+uint InPrimitiveCountersOffset;
 
 // This follows the implementation in PCGHelpers.
 uint ComputeSeed(uint A, uint B)
@@ -56,12 +63,8 @@ void SceneWriter_CS(const uint3 GroupId : SV_GroupID, const uint GroupIndex : SV
 	
 	const uint InstanceId = PrimitiveData.InstanceSceneDataOffset + LocalInstanceId;
 	
-	// Loop over all culling cells for this primitive and add up total instance count for this primitive.
-	uint InstanceCount = 0;
-	for (uint CullingCellIndex = 0; CullingCellIndex < InNumCullingCellsTotal; ++CullingCellIndex)
-	{
-		InstanceCount += InWriteCounters[InNumCullingCellsTotal * InPrimitiveIndex + CullingCellIndex];
-	}
+	// Number of instances actually written for this primitive, maintained by the spawner kernel.
+	const uint InstanceCount = InWriteCounters[InPrimitiveCountersOffset + InPrimitiveIndex];
 
 	// Cull any instances at tail end (assume all valid instances are written).
 	if (LocalInstanceId >= InstanceCount)

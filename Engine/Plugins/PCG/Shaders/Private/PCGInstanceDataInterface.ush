@@ -3,13 +3,13 @@
 uint {DataInterfaceName}_NumPrimitives;
 uint {DataInterfaceName}_NumInstancesAllPrimitives;
 uint {DataInterfaceName}_NumCustomFloatsPerInstance;
-int {DataInterfaceName}_NumCullingCellsTotal;
+uint {DataInterfaceName}_NumInstanceSlots;
 
-StructuredBuffer<uint2> {DataInterfaceName}_PrimitiveParameters; // Per primitive, per culling cell: (NumInstancesAllocated, InstanceOffset)
+StructuredBuffer<uint2> {DataInterfaceName}_PrimitiveParameters; // Per instance slot: (NumInstancesAllocated, InstanceOffset)
 
 RWStructuredBuffer<uint4> {DataInterfaceName}_InstanceData;
 RWStructuredBuffer<uint> {DataInterfaceName}_InstanceCustomFloatData;
-RWStructuredBuffer<uint> {DataInterfaceName}_WriteCounters;
+RWStructuredBuffer<uint> {DataInterfaceName}_WriteCounters; // NumInstanceSlots per-slot counters, then NumPrimitives per-primitive totals
 
 uint InstanceData_GetNumPrimitives_{DataInterfaceName}()
 {
@@ -21,21 +21,23 @@ uint InstanceData_GetNumInstancesAllPrimitives_{DataInterfaceName}()
 	return {DataInterfaceName}_NumInstancesAllPrimitives;
 }
 
-int InstanceData_GetIndexToWriteTo_{DataInterfaceName}(uint InPrimitiveIndex, uint InCullingCellId)
+int InstanceData_GetIndexToWriteTo_{DataInterfaceName}(uint InPrimitiveIndex, uint InSlotIndex)
 {
-	const uint Index = {DataInterfaceName}_NumCullingCellsTotal * InPrimitiveIndex + InCullingCellId;
-
 	uint ValueBefore;
-	InterlockedAdd({DataInterfaceName}_WriteCounters[Index], 1u, ValueBefore);
+	InterlockedAdd({DataInterfaceName}_WriteCounters[InSlotIndex], 1u, ValueBefore);
 
-	uint2 PrimitiveParams = {DataInterfaceName}_PrimitiveParameters[Index];
+	uint2 PrimitiveParams = {DataInterfaceName}_PrimitiveParameters[InSlotIndex];
 
 	const uint NumInstancesAllocated = PrimitiveParams[0];
 	if (ValueBefore >= NumInstancesAllocated)
 	{
-		// All instances for this primitive have been written to. Should not happen if instance counts were computed correctly.
+		// All instances for this slot have been written to. Should not happen if instance counts were computed correctly.
 		return -1;
 	}
+
+	// Per-primitive total of instances actually written, read by the scene writer to cull the unwritten tail.
+	uint UnusedValueBefore;
+	InterlockedAdd({DataInterfaceName}_WriteCounters[{DataInterfaceName}_NumInstanceSlots + InPrimitiveIndex], 1u, UnusedValueBefore);
 
 	const uint InstanceOffset = PrimitiveParams[1];
 	return (int)(ValueBefore + InstanceOffset);

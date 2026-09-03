@@ -157,7 +157,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 
 			FFastGeoProceduralISMComponent& FastGeoComponent = static_cast<FFastGeoProceduralISMComponent&>(InCluster.AddComponent(FFastGeoProceduralISMComponent::Type));
 			FastGeoComponent.InitializeFromComponentDescriptor(Desc);
-			FastGeoComponent.SetCustomPrimitiveData(CustomPrimitiveData.GetViewForIndex(DescIndex));
+			FastGeoComponent.SetCustomPrimitiveData(PrimitiveInfo.CustomPrimitiveDataIndex >= 0 ? CustomPrimitiveData.GetViewForIndex(PrimitiveInfo.CustomPrimitiveDataIndex) : TConstArrayView<float>());
 			FastGeoComponent.SetSpatialHashes(MoveTemp(SpatialHashes));
 #if WITH_EDITOR
 			FastGeoComponent.SetHitProxyTargetActor(HitProxyTargetActor);

@@ -23,6 +23,8 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGTextureData.h"
 #include "Data/PCGTexture2DArrayData.h"
+#include "Grid/PCGPartitionActor.h"
+
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Editor/IPCGEditorModule.h"
 
@@ -45,6 +47,98 @@ namespace PCGComputeHelpers
 		TEXT("pcg.GraphExecution.GPU.MaxBufferSize"),
 		0.5f,
 		TEXT("Maximum GPU buffer size as proportion of total available graphics memory."));
+
+	static TAutoConsoleVariable<int32> CVarCullingCellStorage(
+		TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"),
+		0,
+		TEXT("How GPU mesh spawner culling cell data is stored. 0 = auto (hash table on 2D runtime grids, dense grid otherwise), 1 = force dense grid, 2 = force hash table."));
+
+	static TAutoConsoleVariable<float> CVarCullingCellsExpectedCellsPerColumn(
+		TEXT("pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn"),
+		0.5f,
+		TEXT("Expected occupied culling cells per XY column, per mesh value (fractional: most columns are typically empty). Sizes the culling cell hash table. Increase if the hash table load factor error fires."));
+
+	bool ShouldUseHashedCullingCells(const UPCGDataBinding* InBinding, int32 InCullingCellExtent)
+	{
+		check(InBinding);
+
+		const FIntVector NumCells = InBinding->GetMaxNumCullingCells(InCullingCellExtent);
+		const int64 NumCellsTotal = static_cast<int64>(NumCells.X) * NumCells.Y * NumCells.Z;
+
+		if (NumCellsTotal <= 1)
+		{
+			return false;
+		}
+
+		// Linear spatial cell ids are computed and read back as int32 throughout the pipeline.
+		if (!ensureMsgf(NumCellsTotal <= MAX_int32, TEXT("Culling cell count exceeds int32 range, falling back to dense cells.")))
+		{
+			return false;
+		}
+
+		const int32 StorageMode = CVarCullingCellStorage.GetValueOnAnyThread();
+		if (StorageMode != 0)
+		{
+			return StorageMode == 2;
+		}
+
+		// 2D runtime grids have tall generation bounds so the dense (value, cell) grid explodes with the Z cell count; other sources stay dense.
+		const UPCGComponent* Component = Cast<UPCGComponent>(InBinding->GetExecutionSource());
+		const APCGPartitionActor* PartitionActor = Component ? Cast<APCGPartitionActor>(Component->GetOwner()) : nullptr;
+		return PartitionActor && PartitionActor->GetGridDescriptor().Is2DGrid();
+	}
+
+	FPCGCullingCellStorage GetOrComputeCullingCellStorage(UPCGDataBinding* InBinding, const UPCGSettings* InSettings, int32 InCullingCellExtent, int32 InNumValues)
+	{
+		check(InBinding);
+
+		if (const TOptional<FPCGCullingCellStorage> Found = InBinding->FindCachedCullingCellStorage(InSettings))
+		{
+			return *Found;
+		}
+
+		FPCGCullingCellStorage Storage;
+		Storage.NumCells = InBinding->GetMaxNumCullingCells(InCullingCellExtent);
+		Storage.NumCellsTotal = static_cast<int64>(Storage.NumCells.X) * Storage.NumCells.Y * Storage.NumCells.Z;
+
+		if (ShouldUseHashedCullingCells(InBinding, InCullingCellExtent))
+		{
+			// Sized at load factor 0.5 (expected entries x 2). Any capacity works (slot = key mod size); the cap keeps 6-uint-per-slot buffers within int32.
+			const double NumValues = FMath::Max(1, InNumValues);
+			// No lower floor: the 64 slot minimum below is the real guard, and tiny values are useful to force saturation when testing.
+			const double ExpectedCellsPerColumn = FMath::Max(0.0f, CVarCullingCellsExpectedCellsPerColumn.GetValueOnAnyThread());
+			const double ExpectedEntries = static_cast<double>(Storage.NumCells.X) * Storage.NumCells.Y * ExpectedCellsPerColumn * NumValues;
+			Storage.HashTableSize = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(ExpectedEntries * 2.0), 64, MAX_int32 / 6));
+		}
+
+		InBinding->CacheCullingCellStorage(InSettings, Storage);
+		return Storage;
+	}
+
+	void ReportCellHashTableLoadFactor(const FPCGContext* InContext, const UPCGSettings* InSettings, int32 InHashTableSize, int32 InNumOccupiedSlots)
+	{
+		if (!InContext || !InSettings || InHashTableSize <= 0)
+		{
+			return;
+		}
+
+		const float LoadFactor = static_cast<float>(InNumOccupiedSlots) / InHashTableSize;
+
+		UE_LOGF(LogPCG, Verbose, "Culling cell hash table load: %d / %d slots (%.0f%%).", InNumOccupiedSlots, InHashTableSize, LoadFactor * 100.0f);
+
+		if (InNumOccupiedSlots >= InHashTableSize)
+		{
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(
+				NSLOCTEXT("PCGComputeCommon", "CellHashTableSaturated", "Culling cell hash table saturated ({0} slots), instances were dropped. Increase pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn or the culling cell size."),
+				FText::AsNumber(InHashTableSize)));
+		}
+		else if (LoadFactor >= 0.7f)
+		{
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(
+				NSLOCTEXT("PCGComputeCommon", "CellHashTableLoadUnsafe", "Culling cell hash table reached an unsafe load factor ({0} of {1} slots occupied). Instances may be dropped. Increase pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn or the culling cell size."),
+				FText::AsNumber(InNumOccupiedSlots), FText::AsNumber(InHashTableSize)));
+		}
+	}
 
 	FIntVector4 GetElementCount(const UPCGData* InData)
 	{
@@ -613,7 +707,7 @@ namespace PCGComputeHelpers
 			}
 		}
 
-		// Trim leading non-alpha characters — our code generation and parsing requires identifiers that start with a letter.
+		// Trim leading non-alpha characters - our code generation and parsing requires identifiers that start with a letter.
 		int32 FirstAlpha = 0;
 		while (FirstAlpha < Result.Len() && !FChar::IsAlpha(Result[FirstAlpha]))
 		{

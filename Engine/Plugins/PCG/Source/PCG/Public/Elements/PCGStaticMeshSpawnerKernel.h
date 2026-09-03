@@ -13,6 +13,7 @@ namespace PCGStaticMeshSpawnerKernelConstants
 	const FName InstanceCountsPinLabel = TEXT("InstanceCounts");
 	const FName PrimitiveTablePinLabel = TEXT("PrimitiveTable");
 	const FName CullingCellMinMaxPositionsPinLabel = TEXT("CullingCellMinMaxPositions");
+	const FName CellHashTablePinLabel = TEXT("CellHashTable");
 }
 
 UCLASS()
@@ -45,6 +46,9 @@ public:
 	int32 GetTargetCullingGridSize() const { return TargetCullingGridSize; }
 	void SetTargetCullingGridSize(int32 InTargetCullingGridSize) { TargetCullingGridSize = InTargetCullingGridSize; }
 
+	bool GetHasCellHashTable() const { return bHasCellHashTable; }
+	void SetHasCellHashTable(bool bInHasCellHashTable) { bHasCellHashTable = bInHasCellHashTable; }
+
 protected:
 #if WITH_EDITOR
 	virtual bool PerformStaticValidation() override;
@@ -61,4 +65,8 @@ protected:
 	/** Optionally divide primitive instances into cells and pass to renderer to aid culling. */
 	UPROPERTY()
 	int32 TargetCullingGridSize = 0;
+
+	/** True when an analysis kernel feeds the CellHashTable pin (by-attribute / primitive-data selection). Weighted selection has no analysis pass, so the pin and its shader references are compiled out. */
+	UPROPERTY()
+	bool bHasCellHashTable = false;
 };

@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Private/Hash.ush"
+
+// Sparse culling cell key hashing: a 32-bit stored key (the only value compared on match) plus an initial probe index.
+// A false hit needs a stored-key collision AND a probe chain connecting the two slots, so the probe index adds discrimination but not a full extra 32 bits.
+
+uint PCGCullingCell_KeyHash(int InValueKey, int3 InCellCoord)
+{
+	uint Hash = MurmurAdd(0u, 0x9E3779B9u);
+	Hash = MurmurAdd(Hash, (uint)InValueKey);
+	Hash = MurmurAdd(Hash, (uint)InCellCoord.x);
+	Hash = MurmurAdd(Hash, (uint)InCellCoord.y);
+	Hash = MurmurAdd(Hash, (uint)InCellCoord.z);
+	Hash = MurmurMix(Hash);
+
+	// HashTableAdd stores Key + 1 and reserves 0 for empty slots, so 0xFFFFFFFF would alias the empty sentinel.
+	return Hash == 0xFFFFFFFFu ? 0u : Hash;
+}
+
+uint PCGCullingCell_IndexHash(int InValueKey, int3 InCellCoord)
+{
+	uint Hash = MurmurAdd(0u, 0x85EBCA6Bu);
+	Hash = MurmurAdd(Hash, (uint)InValueKey);
+	Hash = MurmurAdd(Hash, (uint)InCellCoord.x);
+	Hash = MurmurAdd(Hash, (uint)InCellCoord.y);
+	Hash = MurmurAdd(Hash, (uint)InCellCoord.z);
+	return MurmurMix(Hash);
+}

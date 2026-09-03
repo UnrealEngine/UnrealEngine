@@ -10,9 +10,20 @@ namespace PCGSMSpawnerAnalysisConstants
 {
 	const FName CullingCellMinMaxPositionsPinLabel = TEXT("CullingCellMinMaxPositions");
 
+	/** Hash table of occupied (value, cell) slots when cells are hashed (1 element placeholder when dense). */
+	const FName CellHashTablePinLabel = TEXT("CellHashTable");
+
 	/** Number of uint32 entries per-(primitive, culling cell) in the CullingCellMinMaxPositions buffer: 3 inv-min position, 3 max position. */
 	constexpr int32 PositionStride = 6;
+
+	/** Attribute holding the linear spatial cell id per hash slot. Present only when cells are hashed. */
+	const FName CellIdAttributeName = TEXT("CellId");
+
+	/** Uints per counter slot in the raw output buffer when cells are hashed: (value key, cell id, count). Dense slots are (value key, count) pairs. */
+	constexpr int32 HashedCounterStride = 3;
 }
+
+struct FPCGCullingCellStorage;
 
 /**
 * Dedicated analysis kernel for the Static Mesh Spawner: counts unique attribute values like the generic analysis kernel,
@@ -39,12 +50,17 @@ public:
 	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/BuiltInKernels/PCGSMSpawnerAnalysis.usf"); }
 	virtual FString GetEntryPoint() const override { return TEXT("PCGSMSpawnerAnalysisCS"); }
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
+	virtual UPCGComputeDataInterface* CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const override;
 #endif
+	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override;
 	//~ End UPCGComputeKernel Interface
 
 	//~ Begin UPCGAttributeAnalysisKernelBase Interface
 	virtual int32 ComputeNumCountersRequired(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const override;
 	//~ End UPCGAttributeAnalysisKernelBase Interface
+
+	/** Computes (or fetches the cached) culling cell storage decision for this spawner. */
+	FPCGCullingCellStorage GetCullingCellStorage(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const;
 
 protected:
 	/** Attribute name in the primitive table that holds the static mesh path. Only set when spawning by primitive data. */

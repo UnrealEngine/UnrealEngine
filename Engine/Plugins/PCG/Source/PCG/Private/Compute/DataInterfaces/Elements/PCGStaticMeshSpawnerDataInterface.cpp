@@ -144,6 +144,12 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 
 	const UPCGData* AnalysisData = InBinding->GetInputDataCollection().TaggedData.IsValidIndex(AnalysisDataIndex) ? InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data.Get() : nullptr;
 
+	// The analysis kernel can run in a separate compute graph element (separate binding), so derive the storage mode from shared inputs and the slot count from the data.
+	const UPCGStaticMeshSpawnerSettings* SpawnerSettings = GetProducerKernel() ? Cast<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings()) : nullptr;
+	const bool bHashedCells = SpawnerSettings && PCGComputeHelpers::ShouldUseHashedCullingCells(InBinding, SpawnerSettings->GetCullingCellSize());
+	int32 NumOccupiedHashSlots = 0;
+	int32 NumHashSlots = 0;
+
 	if (const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(AnalysisData))
 	{
 		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData->ConstMetadata();
@@ -151,24 +157,126 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 
 		const FPCGMetadataAttributeBase* AnalysisValueAttributeBase = AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueAttributeName);
 		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName);
+		const FPCGMetadataAttributeBase* AnalysisCellIdAttributeBase = AnalysisMetadata->GetConstAttribute(PCGSMSpawnerAnalysisConstants::CellIdAttributeName);
+
+		const bool bCellIdValid = AnalysisCellIdAttributeBase && AnalysisCellIdAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id;
 
 		if (AnalysisValueAttributeBase && AnalysisValueAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id &&
-			AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id)
+			AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id &&
+			(!bHashedCells || bCellIdValid))
 		{
 			const FPCGMetadataAttribute<int32>* ValueAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisValueAttributeBase);
 			const FPCGMetadataAttribute<int32>* CountAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisCountAttributeBase);
+			const FPCGMetadataAttribute<int32>* CellIdAttribute = bCellIdValid ? static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisCellIdAttributeBase) : nullptr;
 
 			const int32 NumElements = AnalysisMetadata->GetItemCountForChild();
+
+			if (bHashedCells)
+			{
+				// Hashed cells: element index is the hash slot; only occupied slots have counts.
+				NumHashSlots = NumElements;
+
+				for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
+				{
+					const int32 InstanceCount = CountAttribute->GetValue(MetadataKey);
+					if (InstanceCount <= 0)
+					{
+						continue;
+					}
+
+					const int32 PrimitiveId = ValueAttribute->GetValue(MetadataKey);
+					const int32 CellId = CellIdAttribute->GetValue(MetadataKey);
+
+					PrimitiveIdToInstanceRanges.FindOrAdd(PrimitiveId).Add(FPCGInstanceRange(InstanceCount, CellId, static_cast<int32>(MetadataKey)));
+					++NumOccupiedHashSlots;
+				}
+			}
+			else
+			{
+				int32 LastPrimitiveId = INDEX_NONE;
+				uint32 CellId = 0;
+				TArray<FPCGInstanceRange>* CurrentInstanceRanges = nullptr;
+
+				// TODO: Range based get would scale better.
+				for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
+				{
+					const int32 PrimitiveId = ValueAttribute->GetValue(MetadataKey);
+					const int32 InstanceCount = CountAttribute->GetValue(MetadataKey);
+
+					if (LastPrimitiveId != PrimitiveId)
+					{
+						// Reset cell ID if we encounter a new primitive.
+						CellId = 0;
+
+						// Cache pointer to avoid repeated map finds.
+						CurrentInstanceRanges = &PrimitiveIdToInstanceRanges.FindOrAdd(PrimitiveId);
+					}
+
+					LastPrimitiveId = PrimitiveId;
+
+					if (InstanceCount > 0)
+					{
+						CurrentInstanceRanges->Add(FPCGInstanceRange(InstanceCount, CellId));
+					}
+
+					++CellId;
+				}
+			}
+		}
+		else
+		{
+			UE_LOGF(LogPCG, Warning, "No analysis data received by static mesh spawner kernel, worst case instance allocations will be made.");
+
+			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
+			{
+				UE_LOGF(LogPCG, Error, "Data was not read back.");
+			}
+
+			return true;
+		}
+	}
+	else if (const UPCGRawBufferData* RawAnalysisData = Cast<UPCGRawBufferData>(AnalysisData))
+	{
+		// Hardcoded data format - dense: (primitive ID, instance count) pairs; hashed: (primitive ID, cell id, instance count) triplets indexed by hash slot.
+		// This path is not supported for by-attribute spawning, for which the primitive ID is the string key value, because
+		// we can't currently remap string keys from upstream compute graph.
+		const int32 NumUints = RawAnalysisData->GetNumUint32s();
+		const uint32* RawData = RawAnalysisData->GetConstData().GetData();
+
+		if (bHashedCells)
+		{
+			// Smaller than one triplet = the 2-uint null output emitted when the selector attribute is absent; parses as zero slots.
+			ensure(NumUints < PCGSMSpawnerAnalysisConstants::HashedCounterStride || (NumUints % PCGSMSpawnerAnalysisConstants::HashedCounterStride) == 0);
+			NumHashSlots = NumUints / PCGSMSpawnerAnalysisConstants::HashedCounterStride;
+
+			for (int32 Slot = 0; Slot < NumHashSlots; ++Slot)
+			{
+				const uint32* SlotData = RawData + Slot * PCGSMSpawnerAnalysisConstants::HashedCounterStride;
+				const uint32 InstanceCount = SlotData[2];
+				if (InstanceCount == 0)
+				{
+					continue;
+				}
+
+				const int32 PrimitiveId = static_cast<int32>(SlotData[0]);
+				const int32 CellId = static_cast<int32>(SlotData[1]);
+
+				PrimitiveIdToInstanceRanges.FindOrAdd(PrimitiveId).Add(FPCGInstanceRange(InstanceCount, CellId, Slot));
+				++NumOccupiedHashSlots;
+			}
+		}
+		else
+		{
+			ensure((NumUints % 2) == 0);
 
 			int32 LastPrimitiveId = INDEX_NONE;
 			uint32 CellId = 0;
 			TArray<FPCGInstanceRange>* CurrentInstanceRanges = nullptr;
 
-			// TODO: Range based get would scale better.
-			for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
+			for (const uint32* It = RawData; It < RawData + NumUints; It += 2)
 			{
-				const int32 PrimitiveId = ValueAttribute->GetValue(MetadataKey);
-				const int32 InstanceCount = CountAttribute->GetValue(MetadataKey);
+				const int32 PrimitiveId = static_cast<int32>(It[0]);
+				const uint32 InstanceCount = It[1];
 
 				if (LastPrimitiveId != PrimitiveId)
 				{
@@ -189,54 +297,17 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 				++CellId;
 			}
 		}
-		else
-		{
-			UE_LOGF(LogPCG, Warning, "No analysis data received by static mesh spawner kernel, worst case instance allocations will be made.");
-
-			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
-			{
-				UE_LOGF(LogPCG, Error, "Data was not read back.");
-			}
-
-			return true;
-		}
 	}
-	else if (const UPCGRawBufferData* RawAnalysisData = Cast<UPCGRawBufferData>(AnalysisData))
+
+	if (bHashedCells)
 	{
-		// Hardcoded data format - uint array containing pairs of (primitive ID, instance count) pairs.
-		// This path is not supported for by-attribute spawning, for which the primitive ID is the string key value, because
-		// we can't currently remap string keys from upstream compute graph.
-		const int32 NumUints = RawAnalysisData->GetNumUint32s();
-		ensure((NumUints % 2) == 0);
+		CellHashTableSize = NumHashSlots;
 
-		int32 LastPrimitiveId = INDEX_NONE;
-		uint32 CellId = 0;
-		TArray<FPCGInstanceRange>* CurrentInstanceRanges = nullptr;
+		// Hash slot order is arbitrary and varies run to run; sort so component creation order stays deterministic like the dense scan.
+		PrimitiveIdToInstanceRanges.KeySort(TLess<int32>());
 
-		const uint32* RawData = RawAnalysisData->GetConstData().GetData();
-		for (const uint32* It = RawData; It < RawData + NumUints; It += 2)
-		{
-			const int32 PrimitiveId = static_cast<int32>(It[0]);
-			const uint32 InstanceCount = It[1];
-
-			if (LastPrimitiveId != PrimitiveId)
-			{
-				// Reset cell ID if we encounter a new primitive.
-				CellId = 0;
-
-				// Cache pointer to avoid repeated map finds.
-				CurrentInstanceRanges = &PrimitiveIdToInstanceRanges.FindOrAdd(PrimitiveId);
-			}
-
-			LastPrimitiveId = PrimitiveId;
-
-			if (InstanceCount > 0)
-			{
-				CurrentInstanceRanges->Add(FPCGInstanceRange(InstanceCount, CellId));
-			}
-
-			++CellId;
-		}
+		TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
+		PCGComputeHelpers::ReportCellHashTableLoadFactor(ContextHandle ? ContextHandle->GetContext() : nullptr, SpawnerSettings, NumHashSlots, NumOccupiedHashSlots);
 	}
 
 	const UPCGData* CullingCellMinMaxPosData = InBinding->GetInputDataCollection().TaggedData.IsValidIndex(CullingCellMinMaxPositionDataIndex) ? InBinding->GetInputDataCollection().TaggedData[CullingCellMinMaxPositionDataIndex].Data.Get() : nullptr;
@@ -246,9 +317,9 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 		TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
 		FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
 
-		// Data format: PositionStride uints per (primitive, culling cell).
-		// Layout: (BufferPrimitiveIndex * NumCullingCellsTotal + CullingCellIndex) * PositionStride + channel
-		// BufferPrimitiveIndex is a 0-based sequential slot (= AttributeValue in the shader).
+		// Data format: PositionStride uints per counter slot.
+		// Dense layout: (BufferPrimitiveIndex * NumCullingCellsTotal + CullingCellIndex) * PositionStride + channel, BufferPrimitiveIndex = AttributeValue in the shader.
+		// Hashed layout: StorageSlot * PositionStride + channel.
 		const TArray<uint32>& CullingCellData = CullingCellMinMaxPositionData->GetConstData();
 		const int32 Stride = PCGSMSpawnerAnalysisConstants::PositionStride;
 
@@ -260,9 +331,10 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 			const FVector& ExpandedMin = ExpandedBounds.Min;
 			const FVector& ExpandedMax = ExpandedBounds.Max;
 
-			const int32 NumPrimitivesInBuffer = CullingCellData.Num() / Stride / NumCullingCellsTotal;
+			const int32 NumSlotsInBuffer = CullingCellData.Num() / Stride;
+			const int32 NumPrimitivesInBuffer = bHashedCells ? 0 : NumSlotsInBuffer / NumCullingCellsTotal;
 
-			if (NumPrimitivesInBuffer > 0)
+			if (NumSlotsInBuffer > 0)
 			{
 				auto AsFloat = [&CullingCellData](int32 Index) { return FGenericPlatformMath::AsFloat(CullingCellData[Index]); };
 
@@ -271,7 +343,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 					const int32 BufferPrimitiveIndex = PrimIdAndRanges.Key;
 					const TArray<FPCGInstanceRange>& InstanceRanges = PrimIdAndRanges.Value;
 
-					if (InstanceRanges.IsEmpty() || !ensure(BufferPrimitiveIndex >= 0 && BufferPrimitiveIndex < NumPrimitivesInBuffer))
+					if (InstanceRanges.IsEmpty() || (!bHashedCells && !ensure(BufferPrimitiveIndex >= 0 && BufferPrimitiveIndex < NumPrimitivesInBuffer)))
 					{
 						continue;
 					}
@@ -284,14 +356,14 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 					for (int32 RangeIndex = 0; RangeIndex < InstanceRanges.Num(); ++RangeIndex)
 					{
 						const FPCGInstanceRange& Range = InstanceRanges[RangeIndex];
-						const uint32 CullingCellIndex = Range.GetCellID();
-						if (!ensure(CullingCellIndex < static_cast<uint32>(NumCullingCellsTotal)))
+						const int32 SlotIndex = bHashedCells ? Range.GetStorageSlot() : BufferPrimitiveIndex * NumCullingCellsTotal + Range.GetCellID();
+						if (!ensure(SlotIndex >= 0 && SlotIndex < NumSlotsInBuffer) || (!bHashedCells && !ensure(Range.GetCellID() < NumCullingCellsTotal)))
 						{
 							CullingCellBounds[RangeIndex] = FBox(EForceInit::ForceInit);
 							continue;
 						}
 
-						const int32 BaseIndex = Stride * (BufferPrimitiveIndex * NumCullingCellsTotal + static_cast<int32>(CullingCellIndex));
+						const int32 BaseIndex = Stride * SlotIndex;
 
 						FVector CullingCellMin, CullingCellMax;
 						// Min components are stored inverted (1.0 - pos) by the shader so it can use AtomicMax against a zero-initialized buffer; undo the inversion here.
@@ -698,9 +770,10 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		FPCGMeshMaterialOverrideHelper MaterialOverrideHelper;
 		MaterialOverrideHelper.Initialize(*InContext, /*bInByAttributeOverride=*/true, SelectorPrimitiveData->MaterialOverrideAttributes, PrimitiveMetadata);
 
-		SelectorPrimitiveData->PackCustomPrimitiveData(PrimitiveData, PrimitiveIdToInstanceRanges.Num(), CustomPrimitiveData, InContext);
-
 		const int32 NumPrimitiveDataElements = PrimitiveMetadata->GetItemCountForChild();
+
+		// Pack every table row so the packed data is indexable by row id; rows that spawn nothing keep their slot.
+		SelectorPrimitiveData->PackCustomPrimitiveData(PrimitiveData, NumPrimitiveDataElements, CustomPrimitiveData, InContext);
 
 		PrimitiveInfos.Reserve(PrimitiveIdToInstanceRanges.Num());
 		PrimitiveIds.Reserve(PrimitiveIdToInstanceRanges.Num());
@@ -769,6 +842,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			PrimitiveInfo.InstanceRanges = PrimitiveIdAndInstanceInfo.Value;
 			PrimitiveInfo.CullingCellExtent = CullingCellExtent;
 			PrimitiveInfo.NumCullingCells = NumCullingCells;
+			PrimitiveInfo.CustomPrimitiveDataIndex = PrimitiveId;
 
 			if (const TArray<FBox>* FoundCullingCellBounds = PrimitiveIdToCullingCellWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key))
 			{
@@ -877,6 +951,27 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 	Primitives.SelectorAttributeId = SelectorAttributeId;
 	Primitives.SelectionCDF = PrimitiveSelectionCDF;
 	Primitives.PrimitiveMeshBounds = PrimitiveMeshBounds;
+
+	// Hashed culling cells: build the per-slot (count, cumulative offset) table for the instance writer. CellHashTableSize was derived from the analysis readback.
+	if (CellHashTableSize > 0)
+	{
+		Primitives.CellHashTableSize = CellHashTableSize;
+		Primitives.SlotInstanceParams.SetNumZeroed(CellHashTableSize);
+
+		uint32 CumulativeInstanceCount = 0;
+		for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+		{
+			for (const FPCGInstanceRange& Range : PrimitiveInfo.InstanceRanges)
+			{
+				if (ensure(Primitives.SlotInstanceParams.IsValidIndex(Range.GetStorageSlot())))
+				{
+					Primitives.SlotInstanceParams[Range.GetStorageSlot()] = FUintVector2(Range.GetNumInstances(), CumulativeInstanceCount);
+				}
+
+				CumulativeInstanceCount += Range.GetNumInstances();
+			}
+		}
+	}
 
 #if !NO_LOGGING
 	for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)

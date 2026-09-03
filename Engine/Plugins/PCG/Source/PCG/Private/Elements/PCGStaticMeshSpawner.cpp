@@ -171,6 +171,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 		SpawnerKernel->SetUseRawInstanceCountsBuffer(bUseRawBuffer);
 		SpawnerKernel->SetProduceOutputPoints(bProduceOutputPoints);
 		SpawnerKernel->SetTargetCullingGridSize(GetCullingCellSize());
+		SpawnerKernel->SetHasCellHashTable(SelectorPrimitiveData || (MeshSelectorParameters && MeshSelectorParameters->IsA<UPCGMeshSelectorByAttribute>()));
 	}
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
@@ -203,6 +204,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 
 		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel));
 		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGSMSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel));
+		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGSMSpawnerAnalysisConstants::CellHashTablePinLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::CellHashTablePinLabel));
 	}
 }
 

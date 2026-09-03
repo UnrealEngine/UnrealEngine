@@ -1,13 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Counts how many times each unique value of an attribute is encountered in the input data elements.
-// Dedicated analysis kernel for the Static Mesh Spawner.
+// Dedicated analysis kernel for the Static Mesh Spawner: the first of the spawner's two GPU passes.
+// Counts how many instances land in each (mesh value, culling cell) bucket, and tracks per-bucket world bounds.
+// The results are read back to the CPU, which sizes the primitive components, builds per-cell instance ranges for
+// renderer culling, and computes the instance write offsets for the spawn pass (PCGStaticMeshSpawner.usf).
+//
+// Counter storage has two modes, selected at runtime by the CellHashTable pin's element count (1 = dense placeholder):
+//  - Dense: one counter slot per (value, cell), slot = value * NumCellsTotal + linear cell id.
+//    The pre-job initializes every slot's value key up front.
+//  - Hashed: slots live in a linear-probe hash table on the CellHashTable output pin, keyed on
+//    (value, local cell coord), sized for sparse occupancy so huge cell grids (e.g. 2D runtime grids with tall
+//    bounds) don't allocate dense buffers. Keys are written on first insertion; untouched slots stay zero.
+//    If the table saturates the instance is dropped and the CPU raises a validation error on readback.
+//
+// The spawn pass (PCGStaticMeshSpawner.usf) resolves the same slot per point: dense recomputes the index;
+// hashed receives this table through the pin and looks the key up.
 
 #define PCG_OUTPUT_TO_RAW_BUFFER {RawDataOutputEnabled}
 
+#include "/Plugin/PCG/Private/PCGCullingCellHashKey.ush"
+
+bool IsUsingHashedCells()
+{
+	// The dense mode emits a 1 element placeholder table; real tables have a minimum of 64 slots.
+	return CellHashTable_GetNumElements() > 1;
+}
+
 // Input: Input elements with attribute.
-// Output (PCG_OUTPUT_TO_RAW_BUFFER): Uint array consisting of (string key value, value instance count) pairs. Number of pairs is the number of unique values (known CPU-side).
-// Output (!PCG_OUTPUT_TO_RAW_BUFFER): Attribute set with a ValueCount attribute which has the count of each value. Number of elements is the number of unique values (known CPU-side).
+// Output (PCG_OUTPUT_TO_RAW_BUFFER): Uint array of (value key, count) pairs per dense slot, or (value key, cell id, count) triplets per hashed slot.
+// Output (!PCG_OUTPUT_TO_RAW_BUFFER): Attribute set with Value/ValueCount attributes per dense slot, plus a CellId attribute when hashed.
+// Output (CullingCellMinMaxPositions): Per-slot world bounds min/max, read back to build per-cell renderer culling bounds.
 
 // Number of uint32 entries per (primitive, culling cell) in the CullingCellMinMaxPositions buffer: 3 inv-min position, 3 max position.
 static const uint CullingCellMinMaxPositionScaleStride = 6;
@@ -36,7 +58,8 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 	const int NumCullingCellsTotal = SMSpawnerAnalysis_GetNumCullingCellsTotal(); // Should always be greater than 0
 
 	// Pre-job - if this thread maps to any element in the output, initialize the value key. The dispatch thread count will be large enough to ensure
-	// all output elements are initialized.
+	// all output elements are initialized. Hashed cells skip this: slots are keyed on first insertion and empty slots have zero counts.
+	if (!IsUsingHashedCells())
 	{
 #if PCG_OUTPUT_TO_RAW_BUFFER
 		// If outputting to raw buffer, always single data.
@@ -79,16 +102,33 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 		const uint Out_DataIndex = SMSpawnerAnalysis_GetEmitPerDataCounts() ? In_DataIndex : 0;
 
 		uint CullingCellIndex = 0;
+		int3 LocalCullingCellCoord = int3(0, 0, 0);
 		if (NumCullingCellsTotal > 1)
 		{
 			const float3 Pos = In_GetPosition(In_DataIndex, In_ElementIndex);
 			const int3 CullingCellCoord = int3(floor(Pos / SMSpawnerAnalysis_GetCullingCellExtent()));
-			int3 LocalCullingCellCoord = CullingCellCoord - int3(floor(SMSpawnerAnalysis_GetBoundsMin() / SMSpawnerAnalysis_GetCullingCellExtent()));
+			LocalCullingCellCoord = CullingCellCoord - int3(floor(SMSpawnerAnalysis_GetBoundsMin() / SMSpawnerAnalysis_GetCullingCellExtent()));
 
 			const int3 NumCullingCells = SMSpawnerAnalysis_GetNumCullingCells();
 			LocalCullingCellCoord = clamp(LocalCullingCellCoord, 0, NumCullingCells - 1);
 
 			CullingCellIndex = (NumCullingCells.y * NumCullingCells.x * LocalCullingCellCoord.z) + (NumCullingCells.x * LocalCullingCellCoord.y) + LocalCullingCellCoord.x;
+		}
+
+		// Counter slot: hash table slot when cells are hashed, otherwise the dense (value, cell) index.
+		uint CounterSlot = (uint)AttributeValue * (uint)NumCullingCellsTotal + CullingCellIndex;
+		bool bFirstCellAdd = false;
+		if (IsUsingHashedCells())
+		{
+			const uint Key = PCGCullingCell_KeyHash(AttributeValue, LocalCullingCellCoord);
+			const uint InitialIndex = PCGCullingCell_IndexHash(AttributeValue, LocalCullingCellCoord);
+
+			bFirstCellAdd = CellHashTable_HashTableAdd(Key, InitialIndex, CounterSlot);
+			if (CounterSlot == 0xFFFFFFFFu)
+			{
+				// Table saturated; drop the instance. The CPU raises a validation error when it sees a full table.
+				return;
+			}
 		}
 
 		// Expand culling cell bounds to this instance.
@@ -131,10 +171,10 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 			const float3 PosMinNorm = saturate((WorldCenter - WorldHalfExtent - ExpandedMin) / ExpandedExtent);
 			const float3 PosMaxNorm = saturate((WorldCenter + WorldHalfExtent - ExpandedMin) / ExpandedExtent);
 
-			// Per-culling-cell bounds, indexed by (primitive, culling cell).
+			// Per-culling-cell bounds, indexed by counter slot.
 			// Buffer is zero-initialized before the kernel runs. AtomicMax tracks the running maximum, so we store
 			// min components as (1.0 - pos) - taking the max of inverted positions is equivalent to taking the min of positions.
-			const uint CullingCellBase = CullingCellMinMaxPositionScaleStride * (AttributeValue * NumCullingCellsTotal + CullingCellIndex);
+			const uint CullingCellBase = CullingCellMinMaxPositionScaleStride * CounterSlot;
 			CullingCellMinMaxPositions_AtomicMax(CullingCellBase + 0, asuint(1.0f - PosMinNorm[0]));
 			CullingCellMinMaxPositions_AtomicMax(CullingCellBase + 1, asuint(1.0f - PosMinNorm[1]));
 			CullingCellMinMaxPositions_AtomicMax(CullingCellBase + 2, asuint(1.0f - PosMinNorm[2]));
@@ -143,18 +183,37 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 			CullingCellMinMaxPositions_AtomicMax(CullingCellBase + 5, asuint(PosMaxNorm[2]));
 		}
 
+		if (IsUsingHashedCells())
+		{
+			// Hashed cells: (value key, cell id, count) triplet per slot (raw) or Value/CellId/ValueCount attributes (attribute set). Keys written once by the inserting thread.
 #if PCG_OUTPUT_TO_RAW_BUFFER
-		const uint ElementIndex = (AttributeValue * NumCullingCellsTotal + CullingCellIndex) * 2u + 1;
-		Out_AtomicAdd(ElementIndex, 1u);
+			if (bFirstCellAdd)
+			{
+				Out_Store(CounterSlot * 3u + 0, AttributeValue);
+				Out_Store(CounterSlot * 3u + 1, CullingCellIndex);
+			}
+
+			Out_AtomicAdd(CounterSlot * 3u + 2, 1u);
 #else
-		// Always one culling cell per attribute value.
-		const uint Out_ElementIndex = AttributeValue * NumCullingCellsTotal + CullingCellIndex;
+			if (bFirstCellAdd)
+			{
+				Out_SetInt(Out_DataIndex, CounterSlot, SMSpawnerAnalysis_GetOutputValueAttributeId(), AttributeValue);
+				Out_SetInt(Out_DataIndex, CounterSlot, SMSpawnerAnalysis_GetOutputCellIdAttributeId(), (int)CullingCellIndex);
+			}
 
-		const int OutputCountAttributeId = SMSpawnerAnalysis_GetOutputCountAttributeId();
-
-		// Increment count of this attribute.
-		Out_AtomicAddInt(Out_DataIndex, Out_ElementIndex, OutputCountAttributeId, 1);
+			Out_AtomicAddInt(Out_DataIndex, CounterSlot, SMSpawnerAnalysis_GetOutputCountAttributeId(), 1);
 #endif
+		}
+		else
+		{
+			// Dense 3D grid of cells: the counter slot is the (value, cell) index, keys pre-initialized by the pre-job.
+#if PCG_OUTPUT_TO_RAW_BUFFER
+			Out_AtomicAdd(CounterSlot * 2u + 1, 1u);
+#else
+			// Increment count of this attribute.
+			Out_AtomicAddInt(Out_DataIndex, CounterSlot, SMSpawnerAnalysis_GetOutputCountAttributeId(), 1);
+#endif
+		}
 	}
 }
 

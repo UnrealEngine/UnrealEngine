@@ -24,6 +24,7 @@ public:
 	//~ Begin UComputeDataInterface Interface
 	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	//~ End UComputeDataInterface Interface
 
@@ -100,6 +101,9 @@ public:
 	float CullingCellExtent = 0.0f;
 
 	FVector3f BoundsMin = FVector3f::ZeroVector;
+
+	/** Slot count of the sparse culling cell hash table (from the analysis readback), 0 when using the dense cell grid. */
+	int32 CellHashTableSize = 0;
 };
 
 class FPCGMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy

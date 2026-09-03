@@ -8,10 +8,12 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGDataDescription.h"
 #include "Compute/BuiltInKernels/PCGAttributeAnalysisKernelBase.h"
+#include "Compute/BuiltInKernels/PCGSMSpawnerAnalysisKernel.h"
 
 #include "GlobalRenderResources.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
+#include "RenderGraphUtils.h"
 #include "RHIResources.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
@@ -52,6 +54,10 @@ void UPCGSMSpawnerAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFuncti
 		.AddReturnType(EShaderFundamentalType::Int);
 
 	OutFunctions.AddDefaulted_GetRef()
+		.SetName(Prefix + TEXT("_GetOutputCellIdAttributeId"))
+		.AddReturnType(EShaderFundamentalType::Int);
+
+	OutFunctions.AddDefaulted_GetRef()
 		.SetName(Prefix + TEXT("_GetMeshBoundsMin"))
 		.AddReturnType(EShaderFundamentalType::Float, 3) // Local bounds min
 		.AddParam(EShaderFundamentalType::Uint); // InAttributeValue (primitive table index)
@@ -71,6 +77,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGSMSpawnerAnalysisDataInterfaceParameters,)
 	SHADER_PARAMETER(FVector3f, BoundsExtent)
 	SHADER_PARAMETER(float, CullingCellExtent)
 	SHADER_PARAMETER(FIntVector, NumCullingCells)
+	SHADER_PARAMETER(int32, OutputCellIdAttributeId)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, MeshBoundsMin)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, MeshBoundsMax)
 END_SHADER_PARAMETER_STRUCT()
@@ -78,6 +85,14 @@ END_SHADER_PARAMETER_STRUCT()
 void UPCGSMSpawnerAnalysisDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
 {
 	InOutBuilder.AddNestedStruct<FPCGSMSpawnerAnalysisDataInterfaceParameters>(UID);
+}
+
+void UPCGSMSpawnerAnalysisDataInterface::GetShaderHash(FString& InOutKey) const
+{
+	Super::GetShaderHash(InOutKey);
+
+	// The kernel source includes this file; its contents are not covered by the source text hash.
+	GetShaderFileHashPlatformInvariant(TEXT("/Plugin/PCG/Private/PCGCullingCellHashKey.ush")).AppendString(InOutKey);
 }
 
 void UPCGSMSpawnerAnalysisDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
@@ -131,6 +146,13 @@ void UPCGSMSpawnerAnalysisDataInterface::GetHLSL(FString& OutHLSL, FString const
 		"float3 {Prefix}_GetMeshBoundsMax_{DataInterfaceName}(uint InAttributeValue)\n"
 		"{\n"
 		"	return {DataInterfaceName}_MeshBoundsMax[InAttributeValue].xyz;\n"
+		"}\n"
+		"\n"
+		"int {DataInterfaceName}_OutputCellIdAttributeId;\n"
+		"\n"
+		"int {Prefix}_GetOutputCellIdAttributeId_{DataInterfaceName}()\n"
+		"{\n"
+		"	return {DataInterfaceName}_OutputCellIdAttributeId;\n"
 		"}\n"
 	), TemplateArgs);
 }
@@ -191,6 +213,12 @@ bool UPCGSMSpawnerAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	if (!Super::PrepareForExecute_GameThread(InBinding))
 	{
 		return false;
+	}
+
+	if (!bOutputRawBuffer && OutputCellIdAttributeId == INDEX_NONE)
+	{
+		OutputCellIdAttributeId = InBinding->GetAttributeId(PCGSMSpawnerAnalysisConstants::CellIdAttributeName, EPCGKernelAttributeType::Int);
+		ensure(OutputCellIdAttributeId != INDEX_NONE);
 	}
 
 	// Mesh bounds: Step 1 populates MeshPaths for whichever spawning mode is active.
@@ -341,6 +369,7 @@ FComputeDataProviderRenderProxy* UPCGSMSpawnerAnalysisDataProvider::GetRenderPro
 		.BoundsExtent = BoundsExtent,
 		.CullingCellExtent = static_cast<float>(CullingCellExtent),
 		.NumCullingCells = NumCullingCells,
+		.OutputCellIdAttributeId = OutputCellIdAttributeId,
 		.MeshBoundsMin = MeshBoundsMin,
 		.MeshBoundsMax = MeshBoundsMax,
 	};
@@ -354,6 +383,7 @@ void UPCGSMSpawnerAnalysisDataProvider::Reset()
 	BoundsExtent = FVector3f::ZeroVector;
 	NumCullingCells = FIntVector();
 	CullingCellExtent = 0.0;
+	OutputCellIdAttributeId = INDEX_NONE;
 	MeshAttributeName = NAME_None;
 	UniqueValueTableDataIndex = INDEX_NONE;
 	MeshPaths.Reset();
@@ -414,6 +444,7 @@ void FPCGSMSpawnerAnalysisProviderProxy::GatherDispatchData(FDispatchData const&
 		Parameters.BoundsExtent = Data.BoundsExtent;
 		Parameters.CullingCellExtent = Data.CullingCellExtent;
 		Parameters.NumCullingCells = Data.NumCullingCells;
+		Parameters.OutputCellIdAttributeId = Data.OutputCellIdAttributeId;
 		Parameters.MeshBoundsMin = MeshBoundsMinBufferSRV;
 		Parameters.MeshBoundsMax = MeshBoundsMaxBufferSRV;
 	}

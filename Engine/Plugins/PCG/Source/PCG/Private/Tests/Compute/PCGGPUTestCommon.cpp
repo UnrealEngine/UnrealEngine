@@ -84,6 +84,8 @@ FPCGGPUGraphTestRunner::FPCGGPUGraphTestRunner(const FPCGGPUGraphTestRunnerConfi
 
 	UBoxComponent* BoundsBox = NewObject<UBoxComponent>(TestActor, FName(TEXT("BoundsBox")), RF_Transient);
 	BoundsBox->SetBoxExtent(InConfig.BoundsExtent);
+	// Static like production target actor roots, so spawned static primitive components can attach without mobility warnings.
+	BoundsBox->SetMobility(EComponentMobility::Static);
 	BoundsBox->RegisterComponent();
 	TestActor->AddInstanceComponent(BoundsBox);
 	TestActor->SetRootComponent(BoundsBox);

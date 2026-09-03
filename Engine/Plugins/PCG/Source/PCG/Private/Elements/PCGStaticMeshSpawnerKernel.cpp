@@ -176,6 +176,7 @@ FString UPCGStaticMeshSpawnerKernel::GetCookedSource(FPCGGPUCompilationContext& 
 	TMap<FString, FStringFormatArg> Defines =
 	{
 		{ TEXT("ProduceOutputPoints"), GetProduceOutputPoints() ? 1 : 0 },
+		{ TEXT("HasCellHashTable"), GetHasCellHashTable() ? 1 : 0 },
 	};
 
 	return FString::Format(*SourceFile, Defines);
@@ -239,6 +240,12 @@ void UPCGStaticMeshSpawnerKernel::GetInputPins(TArray<FPCGPinProperties>& OutPin
 
 	// Used to receive per-culling-cell min/max position data.
 	OutPins.Emplace(PCGStaticMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel, FPCGDataTypeInfoRawBuffer::AsId());
+
+	if (bHasCellHashTable)
+	{
+		// Hash table of occupied (value, cell) slots for looking up the instance write slot when cells are hashed.
+		OutPins.Emplace(PCGStaticMeshSpawnerKernelConstants::CellHashTablePinLabel, FPCGDataTypeInfoRawBuffer::AsId());
+	}
 }
 
 void UPCGStaticMeshSpawnerKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const

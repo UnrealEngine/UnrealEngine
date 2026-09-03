@@ -4,6 +4,7 @@
 
 #include "PCGData.h"
 #include "PCGSettings.h"
+#include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataDescription.h"
 #include "Compute/PCGKernelParamsCache.h"
 
@@ -38,6 +39,12 @@ struct FPCGSpawnerPrimitives
 	TArray<FUintVector4> AttributeIdOffsetStrides;
 
 	int32 SelectorAttributeId = INDEX_NONE;
+
+	/** Slot count of the sparse culling cell hash table, 0 when using the dense cell grid. */
+	int32 CellHashTableSize = 0;
+
+	/** Hashed cells only: per-slot (instance count, cumulative instance offset), consumed by the instance data provider. */
+	TArray<FUintVector2> SlotInstanceParams;
 };
 
 USTRUCT()
@@ -185,6 +192,10 @@ public:
 	/** Compute how many culling cells are needed to cover the current generation volume. */
 	FIntVector GetMaxNumCullingCells(int32 InCullingCellExtent) const;
 
+	/** Per-execution cache of culling cell storage sizing, so all analysis-side consumers agree. Thread-safe. */
+	TOptional<FPCGCullingCellStorage> FindCachedCullingCellStorage(const UPCGSettings* InSettings) const;
+	void CacheCullingCellStorage(const UPCGSettings* InSettings, const FPCGCullingCellStorage& InStorage);
+
 private:
 	/** Loop over all metadata attributes in all input data ensure all attributes are registered in attribute table. */
 	void AddInputDataAttributesToTable();
@@ -251,6 +262,10 @@ private:
 
 	/** Cache of overridden settings/values per-kernel, built during compute graph execution. */
 	FPCGKernelParamsCache KernelParamsCache;
+
+	/** Per-spawner culling cell storage sizing, guarded by CullingCellStorageLock (desc computation can run off the game thread). */
+	TMap<TObjectPtr<const UPCGSettings>, FPCGCullingCellStorage> CullingCellStorageCache;
+	mutable FCriticalSection CullingCellStorageLock;
 
 	// Deprecated section
 public:

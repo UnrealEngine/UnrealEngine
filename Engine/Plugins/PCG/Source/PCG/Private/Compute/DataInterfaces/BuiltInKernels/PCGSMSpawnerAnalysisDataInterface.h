@@ -20,6 +20,7 @@ public:
 	TCHAR const* GetClassName() const override { return TEXT("PCGSMSpawnerAnalysis"); }
 	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
@@ -66,6 +67,9 @@ public:
 	double CullingCellExtent = 0.0;
 	FIntVector NumCullingCells = FIntVector(1, 1, 1);
 
+	/** Attribute id of the per-slot cell id, INDEX_NONE for raw buffer output. */
+	int32 OutputCellIdAttributeId = INDEX_NONE;
+
 	/** Mesh attribute name in the primitive table. Empty when not in by-primitive-data mode. */
 	FName MeshAttributeName;
 
@@ -98,6 +102,7 @@ public:
 		FVector3f BoundsExtent = FVector3f::ZeroVector;
 		float CullingCellExtent = 0.0f;
 		FIntVector NumCullingCells = FIntVector(1, 1, 1);
+		int32 OutputCellIdAttributeId = INDEX_NONE;
 		TArray<FVector4f> MeshBoundsMin;
 		TArray<FVector4f> MeshBoundsMax;
 	};

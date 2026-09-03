@@ -14,23 +14,25 @@ struct FPCGContext;
 
 struct FPCGInstanceRange
 {
-	FPCGInstanceRange(uint32 InNumInstances)
-		: NumInstances(InNumInstances)
-	{
-	}
-
-	FPCGInstanceRange(uint32 InNumInstances, int32 InCellID)
+	FPCGInstanceRange(uint32 InNumInstances, int32 InCellID = 0, int32 InStorageSlot = INDEX_NONE)
 		: NumInstances(InNumInstances)
 		, CellID(InCellID)
+		, StorageSlot(InStorageSlot)
 	{
 	}
 
 	uint32 GetNumInstances() const { return NumInstances; }
 	int32 GetCellID() const { return CellID; }
+	int32 GetStorageSlot() const { return StorageSlot; }
 
 private:
 	uint32 NumInstances = 0;
+
+	/** Linear spatial culling cell id, used for renderer spatial hashes. */
 	int32 CellID = 0;
+
+	/** GPU storage slot for this (primitive, cell). Hash table slot when cells are hashed, otherwise INDEX_NONE. */
+	int32 StorageSlot = INDEX_NONE;
 };
 
 struct FPCGPrimitiveInfo
@@ -41,6 +43,8 @@ struct FPCGPrimitiveInfo
 	FIntVector NumCullingCells = FIntVector::ZeroValue;
 	/** Per-range world-space bounds from GPU readback, aligned 1:1 with InstanceRanges (same index, same length). Empty if no readback data is available. */
 	TArray<FBox> CullingCellWorldBounds;
+	/** Row of this primitive in the packed custom primitive data (the primitive table row id). INDEX_NONE when no custom data applies. */
+	int32 CustomPrimitiveDataIndex = INDEX_NONE;
 };
 
 class IPCGPrimitiveFactoryISMBase : public IPCGRuntimePrimitiveFactory

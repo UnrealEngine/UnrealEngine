@@ -16,6 +16,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RHIResources.h"
+#include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "SystemTextures.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
@@ -114,6 +115,14 @@ END_SHADER_PARAMETER_STRUCT()
 void UPCGMeshSpawnerDataInterfaceBase::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
 {
 	InOutBuilder.AddNestedStruct<FPCGMeshSpawnerDataInterfaceParameters>(UID);
+}
+
+void UPCGMeshSpawnerDataInterfaceBase::GetShaderHash(FString& InOutKey) const
+{
+	Super::GetShaderHash(InOutKey);
+
+	// The kernel source includes this file; its contents are not covered by the source text hash.
+	GetShaderFileHashPlatformInvariant(TEXT("/Plugin/PCG/Private/PCGCullingCellHashKey.ush")).AppendString(InOutKey);
 }
 
 void UPCGMeshSpawnerDataInterfaceBase::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
@@ -258,6 +267,7 @@ void UPCGMeshSpawnerDataProviderBase::Reset()
 	NumCullingCellsTotal = 1;
 	CullingCellExtent = 0.0f;
 	BoundsMin = FVector3f::ZeroVector;
+	CellHashTableSize = 0;
 }
 
 void UPCGMeshSpawnerDataProviderBase::ResolveSelectorAttributeId(FPCGContext* InContext, UPCGDataBinding* InBinding, FName InSelectorName, bool bAllowIntegerSelector)

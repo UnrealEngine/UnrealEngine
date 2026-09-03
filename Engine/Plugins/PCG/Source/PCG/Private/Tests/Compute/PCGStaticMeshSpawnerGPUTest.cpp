@@ -21,9 +21,14 @@
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include "Components/PCGProceduralISMComponent.h"
+
 #include "StaticMeshCompiler.h"
 #include "Engine/StaticMesh.h"
+#include "HAL/IConsoleManager.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
+#include "UObject/UObjectIterator.h"
 
 namespace PCGStaticMeshSpawnerGPUTest
 {
@@ -103,6 +108,61 @@ namespace PCGStaticMeshSpawnerGPUTest
 		OutValues.SetNum(Keys->GetNum());
 		return Test->TestTrue(TEXT("Read SelectedMesh values"),
 			Accessor->GetRange<FString>(OutValues, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible));
+	}
+
+	/** Scoped integer cvar override, restored on destruction. Console priority so a value set manually in the session cannot silently win over the test. */
+	struct FScopedCVarInt
+	{
+		FScopedCVarInt(const TCHAR* InName, int32 InValue)
+		{
+			CVar = IConsoleManager::Get().FindConsoleVariable(InName);
+			if (ensureMsgf(CVar, TEXT("Console variable %s not found, test would silently run in the default mode."), InName))
+			{
+				// String round-trip restores float cvars exactly (GetInt would truncate).
+				RestoreValue = CVar->GetString();
+				CVar->Set(InValue, ECVF_SetByConsole);
+			}
+		}
+
+		~FScopedCVarInt()
+		{
+			if (CVar)
+			{
+				CVar->Set(*RestoreValue, ECVF_SetByConsole);
+			}
+		}
+
+		IConsoleVariable* CVar = nullptr;
+		FString RestoreValue;
+	};
+
+	/** Enables culling cells on the spawner. The properties are edit-only, so set them through reflection. */
+	void EnableCullingCells(UPCGStaticMeshSpawnerSettings* InSettings, int32 InCellSize)
+	{
+		FBoolProperty* SetupProperty = FindFProperty<FBoolProperty>(UPCGStaticMeshSpawnerSettings::StaticClass(), TEXT("bSetupCullingCells"));
+		FIntProperty* CellSizeProperty = FindFProperty<FIntProperty>(UPCGStaticMeshSpawnerSettings::StaticClass(), TEXT("CullingCellSize"));
+		if (ensureMsgf(SetupProperty && CellSizeProperty, TEXT("Culling cell properties not found, test would silently run without culling cells.")))
+		{
+			SetupProperty->SetPropertyValue_InContainer(InSettings, true);
+			CellSizeProperty->SetPropertyValue_InContainer(InSettings, InCellSize);
+		}
+	}
+
+	/** Census of spawned procedural ISM components in the given world: mesh path to total allocated instance count. */
+	TMap<FString, int32> CountSpawnedInstancesByMesh(const UWorld* InWorld)
+	{
+		TMap<FString, int32> Census;
+
+		for (TObjectIterator<UPCGProceduralISMComponent> It; It; ++It)
+		{
+			if (IsValid(*It) && It->GetWorld() == InWorld)
+			{
+				const UStaticMesh* Mesh = It->GetStaticMesh();
+				Census.FindOrAdd(Mesh ? Mesh->GetPathName() : FString()) += It->GetNumInstances();
+			}
+		}
+
+		return Census;
 	}
 
 	/**
@@ -537,6 +597,447 @@ bool FPCGStaticMeshSpawnerGPUInstancePackerTest::RunTest(const FString& Paramete
 
 		return bPassed;
 	});
+}
+
+/**
+ * GPU test: culling cells with by-attribute selection, dense grid vs sparse hash table storage.
+ *
+ *   3x (CreatePoints[7] -> AddAttribute MeshPath=Mi) -> Merge -> StaticMeshSpawner (ByAttribute, culling cells, GPU) -> Gather
+ *
+ * The same graph runs once with pcg.RuntimeGeneration.ISM.CullingCellStorage forced dense and once forced hashed. Both runs must produce
+ * the same SelectedMesh output and the same per-mesh instance allocations (which come from the analysis cell counters),
+ * and every spawned component's world bounds (from the min/max readback) must contain its instance positions.
+ * By-attribute selection uses the attribute-set analysis output, so this covers the non-raw counter layout.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGStaticMeshSpawnerGPUCullingCellsByAttributeTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StaticMeshSpawner.CullingCellsByAttribute",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGStaticMeshSpawnerGPUCullingCellsByAttributeTest::RunTest(const FString& Parameters)
+{
+	using namespace PCGStaticMeshSpawnerGPUTest;
+
+	const TArray<FString> MeshPaths = { CubePath, CylinderPath, PlanePath };
+	const TArray<TStrongObjectPtr<UStaticMesh>> KeepMeshesResident = PreloadAndCompileMeshes(MeshPaths);
+
+	constexpr int32 NumUniquePositionsPerMesh = 6;
+	constexpr int32 CullingCellSize = 256;
+
+	// Positions spread across X, Y and Z so instances occupy many distinct culling cells, plus one duplicated
+	// position per mesh so at least one (mesh, cell) slot counts two instances.
+	auto MakePositions = [](int32 MeshIndex)
+	{
+		TArray<FTransform> Transforms;
+		Transforms.Reserve(NumUniquePositionsPerMesh + 1);
+		for (int32 Index = 0; Index < NumUniquePositionsPerMesh; ++Index)
+		{
+			Transforms.Emplace(FVector(Index * 300.0, MeshIndex * 300.0, (Index % 3) * 300.0));
+		}
+
+		// Copy first: TArray::Add asserts if the source element aliases the array being modified.
+		const FTransform DuplicatedPosition = Transforms[0];
+		Transforms.Add(DuplicatedPosition);
+		return Transforms;
+	};
+
+	auto RunWithStorageMode = [&](int32 InStorageMode, TMap<FString, int32>& OutCensus, TArray<FString>& OutSelectedPaths) -> bool
+	{
+		FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), InStorageMode);
+
+		// The census counts PISM components, so force the component-based factory (project config may enable the componentless FastGeo path).
+		FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+
+		FPCGGPUGraphTestRunner Runner;
+
+		UPCGMergeSettings* MergeSettings = nullptr;
+		UPCGNode* MergeNode = Runner.Graph->AddNodeOfType<UPCGMergeSettings>(MergeSettings);
+
+		for (int32 MeshIndex = 0; MeshIndex < MeshPaths.Num(); ++MeshIndex)
+		{
+			UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, MakePositions(MeshIndex));
+			UPCGNode* AttrNode = AddConstantPointAttribute(Runner.Graph, PointsNode, FName(TEXT("MeshPath")), FSoftObjectPath(MeshPaths[MeshIndex]));
+			Runner.Graph->AddEdge(AttrNode, PCGPinConstants::DefaultOutputLabel, MergeNode, PCGPinConstants::DefaultInputLabel);
+		}
+
+		UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
+		UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
+		SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorByAttribute::StaticClass());
+		CastChecked<UPCGMeshSelectorByAttribute>(SpawnerSettings->MeshSelectorParameters)->AttributeName = FName(TEXT("MeshPath"));
+		SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
+		SpawnerSettings->bApplyMeshBoundsToPoints = false;
+		SpawnerSettings->bSynchronousLoad = true;
+		SpawnerSettings->SetExecuteOnGPU(true);
+		EnableCullingCells(SpawnerSettings, CullingCellSize);
+
+		UPCGGatherSettings* GatherSettings = nullptr;
+		UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+		Runner.Graph->AddEdge(MergeNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
+		Runner.Graph->AddEdge(SpawnerNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+		TArray<FPCGDataCollection> OutNodeData;
+		if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+		{
+			return false;
+		}
+
+		bool bPassed = PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+		{
+			return ReadSelectedMeshPaths(this, TaggedData.Data, OutSelectedPaths);
+		});
+		OutSelectedPaths.Sort();
+
+		OutCensus = CountSpawnedInstancesByMesh(Runner.TestWorld);
+
+		// The world bounds read back per culling cell must cover the instance positions of each spawned mesh.
+		for (TObjectIterator<UPCGProceduralISMComponent> It; It; ++It)
+		{
+			if (!IsValid(*It) || It->GetWorld() != Runner.TestWorld || !It->GetStaticMesh())
+			{
+				continue;
+			}
+
+			const int32 MeshIndex = MeshPaths.IndexOfByKey(It->GetStaticMesh()->GetPathName());
+			if (!TestTrue(TEXT("Spawned component mesh is one of the test meshes"), MeshIndex != INDEX_NONE))
+			{
+				bPassed = false;
+				continue;
+			}
+
+			FBox WorldBounds(EForceInit::ForceInit);
+			It->GetBounds(WorldBounds);
+			bPassed &= TestTrue(*FString::Printf(TEXT("Component world bounds valid (mesh %d, storage %d)"), MeshIndex, InStorageMode), WorldBounds.IsValid != 0);
+
+			// Small tolerance for the normalized fixed-point encoding of the min/max readback.
+			const FBox ExpandedBounds = WorldBounds.ExpandBy(50.0);
+			for (const FTransform& Transform : MakePositions(MeshIndex))
+			{
+				bPassed &= TestTrue(*FString::Printf(TEXT("Instance position inside component bounds (mesh %d, storage %d)"), MeshIndex, InStorageMode),
+					ExpandedBounds.IsInsideOrOn(Transform.GetLocation()));
+			}
+		}
+
+		return bPassed;
+	};
+
+	TMap<FString, int32> DenseCensus, HashedCensus;
+	TArray<FString> DenseSelected, HashedSelected;
+
+	bool bPassed = RunWithStorageMode(/*Dense*/1, DenseCensus, DenseSelected);
+	bPassed &= RunWithStorageMode(/*Hashed*/2, HashedCensus, HashedSelected);
+
+	if (!bPassed)
+	{
+		return false;
+	}
+
+	// Absolute counts: the analysis counters allocate exactly one instance per input point of each mesh.
+	for (const FString& MeshPath : MeshPaths)
+	{
+		bPassed &= TestEqual(*FString::Printf(TEXT("Dense instance count for %s"), *MeshPath), DenseCensus.FindRef(MeshPath), NumUniquePositionsPerMesh + 1);
+		bPassed &= TestEqual(*FString::Printf(TEXT("Hashed instance count for %s"), *MeshPath), HashedCensus.FindRef(MeshPath), NumUniquePositionsPerMesh + 1);
+	}
+
+	// Dense vs hashed parity on the selection output.
+	bPassed &= TestEqual(TEXT("SelectedMesh count (dense vs hashed)"), HashedSelected.Num(), DenseSelected.Num());
+	for (int32 Index = 0; Index < FMath::Min(DenseSelected.Num(), HashedSelected.Num()); ++Index)
+	{
+		bPassed &= TestEqual(*FString::Printf(TEXT("SelectedMesh[%d] (dense vs hashed)"), Index), HashedSelected[Index], DenseSelected[Index]);
+	}
+
+	return bPassed;
+}
+
+/**
+ * GPU test: culling cells with primitive-data selection, dense grid vs sparse hash table storage.
+ *
+ *   3x (CreatePoints[Ni] -> AddAttribute PrimitiveIndex=i) -> Merge -> StaticMeshSpawner (PrimitiveData, culling cells, GPU) -> Gather
+ *   3x (CreatePoints[1] -> AddAttribute Mesh=Mi) -> Merge -> PointToAttributeSet -> (PrimitiveTable pin)
+ *
+ * Same dense-vs-hashed comparison as the by-attribute test, but the primitive-data selector uses the raw buffer
+ * analysis output, so this covers the raw (value, cell id, count) triplet layout. Rows get different point counts
+ * (3, 0, 2) so a bookkeeping error shows up as a per-row count mismatch, and the empty middle row exercises the
+ * packed custom primitive data row alignment. Each row carries a distinct custom primitive data value, fetched by
+ * table row id, so a scrambled or shifted readback shows up as a component carrying another row's value.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGStaticMeshSpawnerGPUCullingCellsPrimitiveDataTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StaticMeshSpawner.CullingCellsPrimitiveData",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGStaticMeshSpawnerGPUCullingCellsPrimitiveDataTest::RunTest(const FString& Parameters)
+{
+	using namespace PCGStaticMeshSpawnerGPUTest;
+
+	const TArray<FString> MeshPaths = { CubePath, CylinderPath, PlanePath };
+	const TArray<int32> PointsPerRow = { 3, 0, 2 };
+	constexpr int32 CullingCellSize = 256;
+
+	const TArray<TStrongObjectPtr<UStaticMesh>> KeepMeshesResident = PreloadAndCompileMeshes(MeshPaths);
+
+	auto RunWithStorageMode = [&](int32 InStorageMode, TMap<FString, int32>& OutCensus, TArray<FString>& OutSelectedPaths) -> bool
+	{
+		FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), InStorageMode);
+
+		// The census counts PISM components, so force the component-based factory (project config may enable the componentless FastGeo path).
+		FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+
+		FPCGGPUGraphTestRunner Runner;
+
+		// Primitive table: one row per mesh.
+		UPCGMergeSettings* TableMergeSettings = nullptr;
+		UPCGNode* TableMergeNode = Runner.Graph->AddNodeOfType<UPCGMergeSettings>(TableMergeSettings);
+		for (int32 Index = 0; Index < MeshPaths.Num(); ++Index)
+		{
+			const FTransform Transform(FVector(Index * 100.0, 0.0, 0.0));
+			UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, MakeArrayView(&Transform, 1));
+			UPCGNode* AttrNode = AddConstantPointAttribute(Runner.Graph, PointsNode, FName(TEXT("Mesh")), FSoftObjectPath(MeshPaths[Index]));
+			UPCGNode* CustomValNode = AddConstantPointAttribute(Runner.Graph, AttrNode, FName(TEXT("CustomVal")), 10.0f * (Index + 1));
+			Runner.Graph->AddEdge(CustomValNode, PCGPinConstants::DefaultOutputLabel, TableMergeNode, PCGPinConstants::DefaultInputLabel);
+		}
+
+		UPCGConvertToAttributeSetSettings* ConvertSettings = nullptr;
+		UPCGNode* ConvertNode = Runner.Graph->AddNodeOfType<UPCGConvertToAttributeSetSettings>(ConvertSettings);
+		Runner.Graph->AddEdge(TableMergeNode, PCGPinConstants::DefaultOutputLabel, ConvertNode, PCGPinConstants::DefaultInputLabel);
+
+		// Input points: PointsPerRow[i] points carrying PrimitiveIndex=i, spread over multiple culling cells.
+		UPCGMergeSettings* PointsMergeSettings = nullptr;
+		UPCGNode* PointsMergeNode = Runner.Graph->AddNodeOfType<UPCGMergeSettings>(PointsMergeSettings);
+		for (int32 RowIndex = 0; RowIndex < MeshPaths.Num(); ++RowIndex)
+		{
+			TArray<FTransform> Transforms;
+			for (int32 PointIndex = 0; PointIndex < PointsPerRow[RowIndex]; ++PointIndex)
+			{
+				Transforms.Emplace(FVector(PointIndex * 300.0, RowIndex * 300.0, PointIndex * 300.0));
+			}
+
+			UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, Transforms);
+			UPCGNode* AttrNode = AddConstantPointAttribute(Runner.Graph, PointsNode, FName(TEXT("PrimitiveIndex")), RowIndex);
+			Runner.Graph->AddEdge(AttrNode, PCGPinConstants::DefaultOutputLabel, PointsMergeNode, PCGPinConstants::DefaultInputLabel);
+		}
+
+		UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
+		UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
+		SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorPrimitiveData::StaticClass());
+		UPCGMeshSelectorPrimitiveData* Selector = CastChecked<UPCGMeshSelectorPrimitiveData>(SpawnerSettings->MeshSelectorParameters);
+		Selector->PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
+		Selector->MeshAttribute = FName(TEXT("Mesh"));
+		Selector->CustomPrimitiveDataAttributes.Add(FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(FName(TEXT("CustomVal"))));
+		SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
+		SpawnerSettings->bApplyMeshBoundsToPoints = false;
+		SpawnerSettings->bSynchronousLoad = true;
+		SpawnerSettings->SetExecuteOnGPU(true);
+		EnableCullingCells(SpawnerSettings, CullingCellSize);
+
+		// The PrimitiveTable input pin only exists for the primitive-data selector, so rebuild the node's pins after
+		// switching the selector type (the default pins were created for the weighted selector at node creation).
+		SpawnerNode->UpdateAfterSettingsChangeDuringCreation();
+
+		UPCGGatherSettings* GatherSettings = nullptr;
+		UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+		Runner.Graph->AddEdge(PointsMergeNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
+		Runner.Graph->AddEdge(ConvertNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+		Runner.Graph->AddEdge(SpawnerNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+		TArray<FPCGDataCollection> OutNodeData;
+		if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+		{
+			return false;
+		}
+
+		bool bPassed = PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+		{
+			return ReadSelectedMeshPaths(this, TaggedData.Data, OutSelectedPaths);
+		});
+		OutSelectedPaths.Sort();
+
+		OutCensus = CountSpawnedInstancesByMesh(Runner.TestWorld);
+
+		// Each component's custom primitive data must come from its own table row, regardless of the hash-slot order the readback saw.
+		for (TObjectIterator<UPCGProceduralISMComponent> It; It; ++It)
+		{
+			if (!IsValid(*It) || It->GetWorld() != Runner.TestWorld || !It->GetStaticMesh())
+			{
+				continue;
+			}
+
+			const int32 RowIndex = MeshPaths.IndexOfByKey(It->GetStaticMesh()->GetPathName());
+			const TArray<float>& CustomData = It->GetCustomPrimitiveData().Data;
+			bPassed &= TestTrue(TEXT("Component has a test mesh and custom primitive data"), RowIndex != INDEX_NONE && CustomData.Num() >= 1);
+			if (RowIndex != INDEX_NONE && CustomData.Num() >= 1)
+			{
+				bPassed &= TestEqual(*FString::Printf(TEXT("Custom primitive data for row %d (storage %d)"), RowIndex, InStorageMode), CustomData[0], 10.0f * (RowIndex + 1));
+			}
+		}
+
+		return bPassed;
+	};
+
+	TMap<FString, int32> DenseCensus, HashedCensus;
+	TArray<FString> DenseSelected, HashedSelected;
+
+	bool bPassed = RunWithStorageMode(/*Dense*/1, DenseCensus, DenseSelected);
+	bPassed &= RunWithStorageMode(/*Hashed*/2, HashedCensus, HashedSelected);
+
+	if (!bPassed)
+	{
+		return false;
+	}
+
+	// Absolute per-row counts from the analysis cell counters.
+	for (int32 RowIndex = 0; RowIndex < MeshPaths.Num(); ++RowIndex)
+	{
+		bPassed &= TestEqual(*FString::Printf(TEXT("Dense instance count for row %d"), RowIndex), DenseCensus.FindRef(MeshPaths[RowIndex]), PointsPerRow[RowIndex]);
+		bPassed &= TestEqual(*FString::Printf(TEXT("Hashed instance count for row %d"), RowIndex), HashedCensus.FindRef(MeshPaths[RowIndex]), PointsPerRow[RowIndex]);
+	}
+
+	// Dense vs hashed parity on the selection output.
+	bPassed &= TestEqual(TEXT("SelectedMesh count (dense vs hashed)"), HashedSelected.Num(), DenseSelected.Num());
+	for (int32 Index = 0; Index < FMath::Min(DenseSelected.Num(), HashedSelected.Num()); ++Index)
+	{
+		bPassed &= TestEqual(*FString::Printf(TEXT("SelectedMesh[%d] (dense vs hashed)"), Index), HashedSelected[Index], DenseSelected[Index]);
+	}
+
+	return bPassed;
+}
+
+/**
+ * Shared graph for the hash-table occupancy tests: one point per distinct culling cell, single-row primitive table (Cube).
+ * The caller forces hashed storage with the cells-per-column cvar at 1; bounds extent 160 with cell size 64 pins the table size to 6*6 * 1 * 1 * 2 = 72 slots.
+ * Returns the number of spawned cube instances, or INDEX_NONE if the graph failed to execute.
+ */
+static int32 RunHashTableOccupancyGraph(FPCGTestBaseClass* InTest, int32 InNumCellsX, int32 InNumCellsY, int32 InNumCellsZ)
+{
+	using namespace PCGStaticMeshSpawnerGPUTest;
+
+	const TArray<TStrongObjectPtr<UStaticMesh>> KeepMeshesResident = PreloadAndCompileMeshes({ CubePath });
+
+	constexpr int32 CullingCellSize = 64;
+
+	FPCGGPUGraphTestRunnerConfig Config;
+	Config.BoundsExtent = FVector(160.0);
+	FPCGGPUGraphTestRunner Runner(Config);
+
+	// Primitive table: a single row so the table sizing value count is exactly 1.
+	UPCGNode* TablePointsNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, MakeArrayView(&FTransform::Identity, 1));
+	UPCGNode* TableAttrNode = AddConstantPointAttribute(Runner.Graph, TablePointsNode, FName(TEXT("Mesh")), FSoftObjectPath(CubePath));
+
+	UPCGConvertToAttributeSetSettings* ConvertSettings = nullptr;
+	UPCGNode* ConvertNode = Runner.Graph->AddNodeOfType<UPCGConvertToAttributeSetSettings>(ConvertSettings);
+	Runner.Graph->AddEdge(TableAttrNode, PCGPinConstants::DefaultOutputLabel, ConvertNode, PCGPinConstants::DefaultInputLabel);
+
+	// One point per distinct culling cell: spacing 60 from -150 keeps every point in a unique 64cm cell inside the bounds.
+	TArray<FTransform> Transforms;
+	Transforms.Reserve(InNumCellsX * InNumCellsY * InNumCellsZ);
+	for (int32 IndexX = 0; IndexX < InNumCellsX; ++IndexX)
+	{
+		for (int32 IndexY = 0; IndexY < InNumCellsY; ++IndexY)
+		{
+			for (int32 IndexZ = 0; IndexZ < InNumCellsZ; ++IndexZ)
+			{
+				Transforms.Emplace(FVector(-150.0 + IndexX * 60.0, -150.0 + IndexY * 60.0, -150.0 + IndexZ * 60.0));
+			}
+		}
+	}
+
+	UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, Transforms);
+	UPCGNode* AttrNode = AddConstantPointAttribute(Runner.Graph, PointsNode, FName(TEXT("PrimitiveIndex")), 0);
+
+	UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
+	UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
+	SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorPrimitiveData::StaticClass());
+	UPCGMeshSelectorPrimitiveData* Selector = CastChecked<UPCGMeshSelectorPrimitiveData>(SpawnerSettings->MeshSelectorParameters);
+	Selector->PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
+	Selector->MeshAttribute = FName(TEXT("Mesh"));
+	SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
+	SpawnerSettings->bApplyMeshBoundsToPoints = false;
+	SpawnerSettings->bSynchronousLoad = true;
+	SpawnerSettings->SetExecuteOnGPU(true);
+	EnableCullingCells(SpawnerSettings, CullingCellSize);
+
+	// The PrimitiveTable input pin only exists for the primitive-data selector, so rebuild the node's pins after
+	// switching the selector type (the default pins were created for the weighted selector at node creation).
+	SpawnerNode->UpdateAfterSettingsChangeDuringCreation();
+
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+	Runner.Graph->AddEdge(AttrNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
+	Runner.Graph->AddEdge(ConvertNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+	Runner.Graph->AddEdge(SpawnerNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+	TArray<FPCGDataCollection> OutNodeData;
+	if (!Runner.Execute({ .Test = InTest, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+	{
+		return INDEX_NONE;
+	}
+
+	return CountSpawnedInstancesByMesh(Runner.TestWorld).FindRef(CubePath);
+}
+
+/**
+ * GPU test: culling cell hash table saturation - more distinct (value, cell) keys than table slots.
+ *
+ * 6x6x4 = 144 distinct cells go into the 72-slot table. The linear probe insert only fails once every slot is
+ * filled and occupied slots never empty, so the run must complete without hanging, spawn exactly 72 instances
+ * (the overflow keys drop) regardless of thread timing, and raise the saturation validation error.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGStaticMeshSpawnerGPUCullingCellsSaturationTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StaticMeshSpawner.CullingCellsSaturation",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGStaticMeshSpawnerGPUCullingCellsSaturationTest::RunTest(const FString& Parameters)
+{
+	using namespace PCGStaticMeshSpawnerGPUTest;
+
+	constexpr int32 ExpectedHashTableSize = 6 * 6 * 1 * 1 * 2; // XY cells x cells-per-column x values x 1/loadfactor = 72
+
+	FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), /*Force hashed*/2);
+	FScopedCVarInt CellsPerColumnScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn"), 1);
+
+	// The census counts PISM components, so force the component-based factory (project config may enable the componentless FastGeo path).
+	FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+
+	// The saturation validation error must fire exactly once (the test fails if it does not occur).
+	AddExpectedError(TEXT("Culling cell hash table saturated"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/1);
+
+	return TestEqual(TEXT("Spawned instances equal the hash table capacity"), RunHashTableOccupancyGraph(this, 6, 6, 4), ExpectedHashTableSize);
+}
+
+/**
+ * GPU test: culling cell hash table at a high load factor - table mostly full but not saturated.
+ *
+ * 6x5x2 = 60 distinct cells go into the 72-slot table (83% occupancy). Nothing drops, so all 60 instances must
+ * spawn, and the >= 70% load factor validation error must fire exactly once.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGStaticMeshSpawnerGPUCullingCellsLoadFactorTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StaticMeshSpawner.CullingCellsLoadFactor",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGStaticMeshSpawnerGPUCullingCellsLoadFactorTest::RunTest(const FString& Parameters)
+{
+	using namespace PCGStaticMeshSpawnerGPUTest;
+
+	constexpr int32 NumPoints = 6 * 5 * 2; // 60 occupied slots of 72 = 83% load factor
+
+	FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), /*Force hashed*/2);
+	FScopedCVarInt CellsPerColumnScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn"), 1);
+
+	// The census counts PISM components, so force the component-based factory (project config may enable the componentless FastGeo path).
+	FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+
+	// The unsafe load factor validation error must fire exactly once (the test fails if it does not occur).
+	AddExpectedError(TEXT("reached an unsafe load factor"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/1);
+
+	return TestEqual(TEXT("All instances spawned at high load factor"), RunHashTableOccupancyGraph(this, 6, 5, 2), NumPoints);
 }
 
 #endif // WITH_EDITOR
