@@ -8,6 +8,7 @@
 #include "UObject/ReflectedTypeAccessors.h"
 
 #include "AIAssistantTestFlags.h"
+#include "AIAssistantAgentEnvironmentTypes.h"
 #include "AIAssistantConversationTypes.h"
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantToolAccessPreference.h"
@@ -604,6 +605,78 @@ void AIAssistantTypesToolAccessPreference::Define()
 					LexToString(Value).IsEmpty());
 			}
 		});
+}
+
+BEGIN_DEFINE_SPEC(AIAssistantTypesAgentEnvironmentDescriptor,
+	"AIAssistant.Assistant.Types.AgentEnvironmentDescriptor", AIAssistantTest::Flags)
+END_DEFINE_SPEC(AIAssistantTypesAgentEnvironmentDescriptor)
+
+void AIAssistantTypesAgentEnvironmentDescriptor::Define()
+{
+	Describe(TEXT("JSON Serialization"), [this]
+	{
+		It(TEXT("emits the project id under projectId"), [this]
+		{
+			FAgentEnvironmentDescriptor Descriptor;
+			Descriptor.EnvironmentName = TEXT("UEFN");
+			Descriptor.ProjectId = TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d");
+
+			const FString Json = Descriptor.ToJson(false);
+			TSharedPtr<FJsonObject> Object;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+			if (!TestTrue(TEXT("Should parse as valid JSON"),
+				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
+			{
+				return;
+			}
+
+			FString ProjectId;
+			if (!TestTrue(TEXT("projectId exists"),
+				Object->TryGetStringField(TEXT("projectId"), ProjectId)))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("projectId"), ProjectId, TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d"));
+		});
+
+		It(TEXT("parses the project id back off the wire"), [this]
+		{
+			const FString Input = TEXT(
+				R"json({"environmentName":"UEFN","projectId":"2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d"})json");
+			FAgentEnvironmentDescriptor Descriptor;
+			if (!TestTrue(TEXT("FromJson should succeed"), Descriptor.FromJson(Input)))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("ProjectId"), Descriptor.ProjectId,
+				TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d"));
+		});
+
+		It(TEXT("emits an empty project id for a host that has no project"), [this]
+		{
+			FAgentEnvironmentDescriptor Descriptor;
+			Descriptor.EnvironmentName = TEXT("UE");
+
+			const FString Json = Descriptor.ToJson(false);
+			TSharedPtr<FJsonObject> Object;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+			if (!TestTrue(TEXT("Should parse as valid JSON"),
+				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
+			{
+				return;
+			}
+
+			FString ProjectId;
+			if (!TestTrue(TEXT("projectId exists"),
+				Object->TryGetStringField(TEXT("projectId"), ProjectId)))
+			{
+				return;
+			}
+			TestTrue(TEXT("projectId is empty"), ProjectId.IsEmpty());
+		});
+	});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

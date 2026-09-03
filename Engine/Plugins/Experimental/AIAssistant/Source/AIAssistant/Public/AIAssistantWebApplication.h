@@ -32,6 +32,7 @@ namespace UE::AIAssistant
 	class FSpyWebApplication;
 	struct FAgentEnvironment;
 	class FWebApi;
+	class FProjectIdSubscription;
 	class FUefnModeSubscription;
 	class IWebJavaScriptDelegateBinder;
 	class IWebJavaScriptExecutor;
@@ -260,6 +261,8 @@ namespace UE::AIAssistant
 		UE::FMutex InitializationMutex;
 		// Subscription to a cvar that controls the mode of the assistant.
 		TUniquePtr<FUefnModeSubscription> UefnModeSubscription;
+		// Subscription to a cvar that carries the id of the host's open project.
+		TUniquePtr<FProjectIdSubscription> ProjectIdSubscription;
 		// Reference to a culture change notification delegate.
 		UE::ToolsetRegistry::FDelegateHandleRaii CultureChangeDelegateHandle;
 

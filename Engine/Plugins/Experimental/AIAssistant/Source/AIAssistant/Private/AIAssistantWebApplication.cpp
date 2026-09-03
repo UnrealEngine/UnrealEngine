@@ -915,6 +915,29 @@ namespace UE::AIAssistant
 				});
 		}
 
+		// Subscribe to the host opening a different project. The descriptor is rebuilt rather
+		// than patched, and forced, because the UEFN mode it is keyed on has not changed.
+		if (!ProjectIdSubscription)
+		{
+			ProjectIdSubscription = MakeUnique<FProjectIdSubscription>(
+				[WeakThis = SharedThis(this).ToWeakPtr()]() -> void
+				{
+					TSharedPtr<FWebApplication> This = WeakThis.Pin();
+					if (!This)
+					{
+						return;
+					}
+
+					UE::TUniqueLock StateLock(This->StateMutex);
+					UE_LOGF(
+						LogAIAssistant, Log,
+						"Host project changed to '%ls', reloading environment",
+						*GetHostProjectId());
+					This->TryUpdateAgentEnvironment(
+						This->bRequestedAgentEnvironmentIsUefn, true);
+				});
+		}
+
 		// Ask the host to create its staging backend from the dev options.
 		if (!StagingBackend.IsValid() && HostServices.CreateStagingBackend)
 		{
@@ -1192,6 +1215,7 @@ namespace UE::AIAssistant
 		Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
 		Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
 		Descriptor.DevOptionsRawJson = DevOptionsRawJson.IsEmpty() ? TEXT("{}") : DevOptionsRawJson;
+		Descriptor.ProjectId = GetHostProjectId();
 		Descriptor.UserPreferences.ToolAccessMode = HostServices.GetDefaultToolAccessPreference ? HostServices.GetDefaultToolAccessPreference() : EAIAssistantToolAccessPreference::None;
 		// Logged because without it, "a tool ran without asking" leaves nothing in the log
 		// to say what mode the assistant was handed to begin with.

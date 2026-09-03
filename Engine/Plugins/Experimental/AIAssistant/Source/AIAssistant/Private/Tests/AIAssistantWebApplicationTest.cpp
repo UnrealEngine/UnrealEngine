@@ -28,6 +28,7 @@
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
 #include "Tests/AIAssistantFakeWebApi.h"
+#include "Tests/AIAssistantProjectIdConsoleVar.h"
 #include "Tests/AIAssistantTestFlags.h"
 #include "Tests/AIAssistantUefnModeConsoleVar.h"
 
@@ -464,6 +465,9 @@ namespace UE::AIAssistant
 		return HostServices;
 	}
 
+	const TCHAR* FirstProjectId = TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d");
+	const TCHAR* SecondProjectId = TEXT("7f6e5d4c-3b2a-4190-8877-665544332211");
+
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationTestGetAgentEnvironment,
 		"AIAssistant.Assistant.WebApplication.GetAgentEnvironment",
@@ -571,6 +575,70 @@ namespace UE::AIAssistant
 				*Preference = EAIAssistantToolAccessPreference::Execute;
 				auto AgentEnvironment = WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(false);
 				(void)TestEqual(TEXT("ToolAccessMode"), AgentEnvironment->Descriptor.UserPreferences.ToolAccessMode, EAIAssistantToolAccessPreference::Execute);
+			});
+
+		It(TEXT("should send the project id the host published"), [this]
+			{
+				IConsoleVariable* ProjectIdConsoleVariable = FindProjectIdConsoleVariable();
+				if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+					!ProjectIdConsoleVariable)
+				{
+					return;
+				}
+				ScopedProjectIdConsoleVariableRestorer Restorer;
+				ProjectIdConsoleVariable->Set(FirstProjectId);
+
+				FWebApplicationWithTracker WebApplicationWithTracker(*this);
+				const TUniquePtr<FAgentEnvironment> AgentEnvironment =
+					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(true);
+
+				TestEqual(
+					TEXT("ProjectId"),
+					AgentEnvironment->Descriptor.ProjectId, FirstProjectId);
+			});
+
+		// A UEFN session can open a different island without reloading the assistant page, so
+		// the descriptor has to carry the project that is open when it is built, not the one
+		// that was open when the assistant started.
+		It(TEXT("should send the project id current when the environment is built"), [this]
+			{
+				IConsoleVariable* ProjectIdConsoleVariable = FindProjectIdConsoleVariable();
+				if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+					!ProjectIdConsoleVariable)
+				{
+					return;
+				}
+				ScopedProjectIdConsoleVariableRestorer Restorer;
+				ProjectIdConsoleVariable->Set(FirstProjectId);
+
+				FWebApplicationWithTracker WebApplicationWithTracker(*this);
+				ProjectIdConsoleVariable->Set(SecondProjectId);
+				const TUniquePtr<FAgentEnvironment> AgentEnvironment =
+					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(true);
+
+				TestEqual(
+					TEXT("ProjectId"),
+					AgentEnvironment->Descriptor.ProjectId, SecondProjectId);
+			});
+
+		It(TEXT("should send an empty project id when the host published none"), [this]
+			{
+				IConsoleVariable* ProjectIdConsoleVariable = FindProjectIdConsoleVariable();
+				if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+					!ProjectIdConsoleVariable)
+				{
+					return;
+				}
+				ScopedProjectIdConsoleVariableRestorer Restorer;
+				ProjectIdConsoleVariable->Set(TEXT(""));
+
+				FWebApplicationWithTracker WebApplicationWithTracker(*this);
+				const TUniquePtr<FAgentEnvironment> AgentEnvironment =
+					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(false);
+
+				TestTrue(
+					TEXT("ProjectIdEmpty"),
+					AgentEnvironment->Descriptor.ProjectId.IsEmpty());
 			});
 	}
 

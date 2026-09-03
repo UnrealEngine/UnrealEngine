@@ -44,12 +44,16 @@ namespace UE::AIAssistant
 		FString EnvironmentVersion;
 		// JSON dict of arbitrary key-value pairs for development options.
 		FString DevOptionsRawJson;
+		// Identifier of the project the host currently has open. Empty when the 
+		// host has no project open, or has no concept of a project.
+		FString ProjectId;
 		FUserPreferences UserPreferences;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("environmentName", EnvironmentName);
 			JSON_SERIALIZE("environmentVersion", EnvironmentVersion);
 			JSON_SERIALIZE_RAW_JSON_STRING("devOptions", DevOptionsRawJson);
+			JSON_SERIALIZE("projectId", ProjectId);
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("userPreferences", UserPreferences);
 		END_JSON_SERIALIZER
 	};
