@@ -99,10 +99,13 @@ void FAmbientLightingVolumeSceneProxy::ApplyRenderData(const FAmbientLightingVol
 }
 
 FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent)
-	: FReflectionCaptureProxyBase(EReflectionCaptureProxyType::Runtime)
+	: FReflectionCaptureProxyBase(
+		InComponent->CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap
+			? EReflectionCaptureFillMode::RuntimeCubemapCopy
+			: EReflectionCaptureFillMode::RuntimeSceneCapture)
 	, ComponentGT(InComponent)
-	, bRuntimeCaptureEnabled(InComponent->bUseRuntimeReflectionCapture)
-	, bRuntimeCaptureContributesDiffuse(InComponent->bMobileDiffuseFromCapture)
+	, bSceneCaptureEnabled(InComponent->CaptureSource != EAmbientLightingVolumeCaptureSource::None)
+	, bSceneCaptureContributesDiffuse(InComponent->bMobileDiffuseFromCapture)
 {
 	// Initialize common reflection-capture settings
 	PackedIndex = INDEX_NONE;
@@ -113,6 +116,10 @@ FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLight
 
 	EncodedHDRCubemap = nullptr;			// A runtime capture has no baked encoded HDR cubemap.
 	EncodedHDRAverageBrightness = 1.0f;
+
+	const bool bUsingSourceCubemap = FillMode == EReflectionCaptureFillMode::RuntimeCubemapCopy;
+	SourceCubemap = (bUsingSourceCubemap && InComponent->Cubemap) ? InComponent->Cubemap.Get() : nullptr;
+	SourceCubemapRotation = FMath::DegreesToRadians(InComponent->SourceCubemapAngle);
 
 	// Ordering matters: SetTransform derives InfluenceRadius from Shape, which ApplyRenderData establishes.
 	ApplyRenderData(FAmbientLightingVolumeRenderData::FromComponent(*InComponent));

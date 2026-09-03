@@ -52,11 +52,18 @@ inline float PackReflectionCaptureShapeAndFlags(EReflectionCaptureShape::Type Sh
 	return FMath::AsFloat(uint32(Shape) | EnumToUnderlyingType(Flags));
 }
 
-/** Reflection capture types. Baked captures are owned by Reflection Capture components, and Runtime captures are owned by Ambient Lighting Volume components. */
-enum class EReflectionCaptureProxyType : uint8
+/**
+ * How a capture's cubemap array slot gets filled.
+ * BakedUpload always corresponds to a reflection capture component, while RuntimeSceneCapture and RuntimeCubemapCopy are used by ambient lighting volume components.
+ */
+enum class EReflectionCaptureFillMode : uint8
 {
-	Baked,			
-	Runtime
+	/** Precomputed bytes uploaded from FReflectionCaptureData. */
+	BakedUpload,
+	/** Scene rendered into the slot at runtime, timesliced across frames. */
+	RuntimeSceneCapture,
+	/** A user-supplied UTextureCube copied and filtered into the slot once. */
+	RuntimeCubemapCopy,
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -64,7 +71,7 @@ enum class EReflectionCaptureProxyType : uint8
 class FReflectionCaptureProxyBase
 {
 public:
-	EReflectionCaptureProxyType ProxyType;
+	EReflectionCaptureFillMode FillMode;
 
 	int32 PackedIndex;
 
@@ -89,8 +96,8 @@ public:
 	float BoxTransitionDistance = 0.0f;
 
 public:
-	explicit FReflectionCaptureProxyBase(EReflectionCaptureProxyType InProxyType)
-		: ProxyType(InProxyType)
+	explicit FReflectionCaptureProxyBase(EReflectionCaptureFillMode InFillMode)
+		: FillMode(InFillMode)
 	{}
 
 	virtual ~FReflectionCaptureProxyBase() = default;
@@ -98,7 +105,11 @@ public:
 	virtual void SetTransform(const FMatrix& InTransform) = 0;
 	ENGINE_API void UpdateMobileUniformBuffer(FRHICommandListBase& RHICmdList);
 
-	bool IsRuntimeCapture() const { return ProxyType == EReflectionCaptureProxyType::Runtime; }
+	/** 
+	 * If true, this proxy corresponds to an ambient lighting volume and can be safely cast to FAmbientLightingVolumeSceneProxy.
+	 * If false, it corresponds to a baked reflection capture and can be safely cast to FReflectionCaptureProxy.
+	 */
+	bool IsAmbientLightingVolume() const { return FillMode != EReflectionCaptureFillMode::BakedUpload; }
 };
 
 /** Represents a baked capture to the renderer. */

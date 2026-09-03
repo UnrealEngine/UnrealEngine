@@ -737,7 +737,7 @@ float GMinScreenBoundsRadiusRuntimeReflection = 0.02f;
 static FAutoConsoleVariableRef CVarMinScreenBoundsRadiusRuntimeReflection(
 	TEXT("r.MinScreenBoundsRadius.RuntimeReflection"),
 	GMinScreenBoundsRadiusRuntimeReflection,
-	TEXT("Specifies a minimum value for the screen space radius of the projected bounding sphere for visibility tests, for runtime reflection captures. ")
+	TEXT("Specifies a minimum value for the screen space radius of the projected bounding sphere for visibility tests, for ambient lighting volume scene captures. ")
 	TEXT("Value must be from 0.0 (disabled) to 1.0 (100% of the longest dimension of the screen). "),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );

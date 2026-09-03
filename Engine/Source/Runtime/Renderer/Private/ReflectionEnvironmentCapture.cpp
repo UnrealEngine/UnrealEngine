@@ -7,6 +7,7 @@
 #include "ReflectionEnvironmentCapture.h"
 #include "CoreMinimal.h"
 
+#include "AmbientLightingVolumeSceneProxy.h"
 #include "CommonRenderResources.h"
 #include "Components/ActorComponent.h"
 #include "Components/BoxReflectionCaptureComponent.h"
@@ -1083,7 +1084,8 @@ bool FReflectionEnvironmentSceneExtension::HasReflectionCapturesToUpdate() const
 	// Continuous-update mode keeps the tick alive even when nothing is queued, so a caller polling this returns work to do.
 	return CVarReflectionCaptureUpdateEveryFrame.GetValueOnGameThread() != 0
 		|| ReflectionSceneData.BakedReflectionCapturesToUpdate.Num() > 0
-		|| HasRuntimeReflectionCaptures();
+		|| HasRuntimeReflectionCaptures()
+		|| HasPendingCubemapFills();
 }
 
 void FReflectionEnvironmentSceneExtension::UpdateReflectionCaptures(bool bInsideTick, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile)
@@ -1137,8 +1139,9 @@ void FReflectionEnvironmentSceneExtension::UpdateReflectionCaptures(bool bInside
 
 	if (!bNeedsAnyUpdate)
 	{
-		// Runtime captures still need per-tick allocation/timeslice work even when no baked upload is queued.
-		if (HasRuntimeReflectionCaptures() && bInsideTick)
+		// Runtime captures still need per-tick allocation/timeslice work even when no baked upload is queued, as do
+		// cubemap-sourced volumes with an outstanding one-shot fill.
+		if ((HasRuntimeReflectionCaptures() || HasPendingCubemapFills()) && bInsideTick)
 		{
 			AllocateReflectionCaptures({}, CaptureReason, bVerifyOnlyCapturing, bCapturingForMobile, bInsideTick);
 		}
@@ -1174,9 +1177,134 @@ void FReflectionEnvironmentSceneExtension::UpdateReflectionCaptures(bool bInside
 	AllocateReflectionCaptures(WorldCombinedCaptures, CaptureReason, bVerifyOnlyCapturing, bCapturingForMobile, bInsideTick);
 }
 
+static void CopyToSceneArray(FRDGBuilder& GraphBuilder, FScene* Scene, FRDGTexture* FilteredCubeTexture, int32 CaptureIndex)
+{
+	RDG_EVENT_SCOPE(GraphBuilder, "CopyToSceneArray");
+
+	FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
+
+	const int32 NumMips = GetNumMips(ReflectionSceneData.CubemapArray.GetCubemapSize());
+
+	FRDGTexture* DestCubeTexture = GraphBuilder.RegisterExternalTexture(ReflectionSceneData.CubemapArray.GetRenderTarget());
+
+	// GPU copy back to the scene's texture array, which is not a render target
+	for (int32 MipIndex = 0; MipIndex < NumMips; MipIndex++)
+	{
+		for (int32 CubeFace = 0; CubeFace < CubeFace_MAX; CubeFace++)
+		{
+			FRHICopyTextureInfo CopyInfo;
+			CopyInfo.SourceMipIndex   = MipIndex;
+			CopyInfo.DestMipIndex     = MipIndex;
+			CopyInfo.SourceSliceIndex = CubeFace;
+			CopyInfo.DestSliceIndex   = CaptureIndex * CubeFace_MAX + CubeFace;
+
+			AddCopyTexturePass(GraphBuilder, FilteredCubeTexture, DestCubeTexture, CopyInfo);
+		}
+	}
+}
+
+/**
+ * Fills a cubemap-sourced ambient lighting volume's slot in the reflection cubemap array from its source asset.
+ * This mirrors the skylight's specified-cubemap path (see FScene::UpdateSkyCaptureContents).
+ *
+ * Called on the game thread, once per fill.  Must be sequenced after the PruneReflectionCaptures command that
+ * guarantees this volume a cubemap array slot, which is what the ensure below backstops.
+ */
+static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeSceneProxy* VolumeProxy, int32 ReflectionCaptureSize)
+{
+	check(IsInGameThread());
+	check(VolumeProxy && VolumeProxy->SourceCubemap);
+
+	// Resolved here rather than in the render command so the UTextureCube is only ever touched on the game thread.
+	UTextureCube* SourceCubemap = VolumeProxy->SourceCubemap;
+	const FTexture* SourceCubemapResource = SourceCubemap->GetResource();
+	if (SourceCubemapResource == nullptr)
+	{
+		UE_LOGF(LogRenderer, Warning, "Unable to fill reflection capture from cubemap %ls, its RHI resource is null", *SourceCubemap->GetPathName());
+		return;
+	}
+
+	ENQUEUE_RENDER_COMMAND(FillCubemapCapture)(
+		[&Scene,
+		 VolumeProxy,
+		 SourceCubemapResource,
+		 SourceCubemapRotation = VolumeProxy->SourceCubemapRotation,
+		 ReflectionCaptureSize](FRHICommandListImmediate& RHICmdList)
+	{
+		FReflectionEnvironmentSceneExtension& Extension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
+		FReflectionEnvironmentSceneData& ReflectionSceneData = Extension.ReflectionSceneData;
+
+		const FCaptureComponentSceneState* State = ReflectionSceneData.FindShadingState(VolumeProxy);
+		if (!ensure(State && State->CubemapIndex >= 0 && ReflectionSceneData.CubemapArray.IsValid()))
+		{
+			return;
+		}
+		const int32 CubemapIndex = State->CubemapIndex;
+
+		FRDGBuilder GraphBuilder(RHICmdList);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(Scene.GetShaderPlatform());
+
+		const FRDGTextureDesc ScratchDesc = FRDGTextureDesc::CreateCube(
+			ReflectionCaptureSize,
+			PF_FloatRGBA,
+			FClearValueBinding(FLinearColor(0, 10000, 0, 0)),
+			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_TargetArraySlicesIndependently | TexCreate_DisableDCC | TexCreate_UAV,
+			GetNumMips(ReflectionCaptureSize));
+
+		FRDGTexture* ScratchCube = GraphBuilder.CreateTexture(ScratchDesc, TEXT("SpecifiedCubemapScratch"));
+
+		CopyCubemapToScratchCubemapInner(
+			GraphBuilder,
+			ShaderMap,
+			SourceCubemapResource,
+			ScratchCube,
+			ReflectionCaptureSize,
+			/*bIsSkyLight*/ false,
+			/*bLowerHemisphereIsBlack*/ false,
+			SourceCubemapRotation,
+			FLinearColor(),
+			FLinearColor::White,
+			/*bClampToFP16*/ true);
+
+		FRDGTexture* FilteredCube = FilterReflectionEnvironment(GraphBuilder, ShaderMap, ScratchCube, nullptr);
+
+		static auto* CVarDiffuseFromCapture = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Mobile.DiffuseFromCapture"));
+		static auto* CVarDiffuseReference = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.SceneCapture.DiffuseIrradianceReference"));
+
+		// Matches logic in UpdateSceneCaptureContents
+		if (CVarDiffuseFromCapture && CVarDiffuseFromCapture->GetValueOnRenderThread())
+		{
+			if (CVarDiffuseReference && CVarDiffuseReference->GetValueOnAnyThread())
+			{
+				// Uses exhaustive convolution to 8x8 cube map mips and below
+				ComputeDiffuseIrradianceReference(GraphBuilder, Scene.GetShaderPlatform(), ShaderMap, FilteredCube, FilteredCube);
+			}
+			else
+			{
+				// Generates Spherical Harmonics from 32x32 mip, then evaluates that for the 8x8 cube map mips and below
+				ComputeDiffuseIrradiance(GraphBuilder, ShaderMap, FilteredCube, nullptr);
+			}
+		}
+
+		CopyToSceneArray(GraphBuilder, &Scene, FilteredCube, CubemapIndex);
+
+		GraphBuilder.Execute();
+
+		// Re-find rather than reusing State: the shading state lives in a TMap whose storage can relocate if anything executed above allocates a capture.
+		if (FCaptureComponentSceneState* StateForShading = ReflectionSceneData.FindShadingState(VolumeProxy))
+		{
+			if (!StateForShading->bRenderedForShading)
+			{
+				StateForShading->bRenderedForShading = true;
+				ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+			}
+		}
+	});
+}
+
 /**
  * Allocates reflection captures in the scene's reflection cubemap array and updates them by recapturing the scene.
- * Existing captures will only be uploaded.  Must be called from the game thread.
+ * Existing captures will only be uploaded. Must be called from the game thread.
  */
 void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent*>& NewBakedCaptures, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick)
 {
@@ -1186,9 +1314,13 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 	int32 RuntimeCaptureTimesliceFirst = 0;
 	int32 RuntimeCaptureTimesliceCount = CubeFace_MAX;
 
-	// Captures that should render all 6 faces this frame (fast render feature).  Items may be added on teleport,
+	// Captures that should render all 6 faces this frame (fast render feature). Items may be added on teleport,
 	// level load, or from explicit RefreshCapture(bFastRender=true) requests.
 	TSet<UAmbientLightingVolumeComponent*> RuntimeFastRenderSet;
+
+	// Specified cubemap-sourced volumes whose one-shot fill runs this frame, selected from ReflectionSceneData.PendingCubemapFills.
+	// These bypass the budget, the timeslice rotation and the scene capture actor entirely.
+	TArray<UAmbientLightingVolumeComponent*> CubemapFillsThisFrame;
 
 	// Captures that requested a smooth cross-fade refresh this frame (RefreshCapture(bSmoothBlend=true)).  Each entry
 	// will get a reserved-tail blend slot allocated on the render thread (if free), the current cubemap copied into it,
@@ -1196,7 +1328,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 	// the refresh pops without blending.
 	TArray<UAmbientLightingVolumeComponent*> SmoothBlendQueue;
 
-	// The editor world keeps ticking in the background while PIE is running.  Skip runtime capture refresh work
+	// The editor world keeps ticking in the background while PIE is running. Skip runtime capture refresh work
 	// in the editor scene whenever any PIE world is active, to eliminate the performance hit, and simplify debugging
 	// the runtime capture system by preventing breakpoints from also being hit for the editor scene.
 	bool bSkipRuntimeCaptureTickForEditor = false;
@@ -1492,6 +1624,11 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 			check(Capture);
 			check(Capture->SceneProxy);
 
+			if (Capture->SceneProxy->FillMode != EReflectionCaptureFillMode::RuntimeSceneCapture)
+			{
+				continue;
+			}
+
 			// Always finish the capture currently being timesliced, or honor debug visualization.
 			if (Capture == ReflectionSceneData.RuntimeCaptureTimesliceComponent
 				|| GVisualizeTexture.IsNamedView(*Capture->GetOwner()->GetActorNameOrLabel()))
@@ -1680,9 +1817,41 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 				}
 			}
 		}
+
+		// Collect the specified cubemap-sourced volumes whose one-shot fills can run this frame
+		CubemapFillsThisFrame.Reserve(ReflectionSceneData.PendingCubemapFills.Num());
+
+		for (int32 PendingIndex = ReflectionSceneData.PendingCubemapFills.Num() - 1; PendingIndex >= 0; PendingIndex--)
+		{
+			UAmbientLightingVolumeComponent* Comp = ReflectionSceneData.PendingCubemapFills[PendingIndex];
+
+			// Remove fully invalid pending fills
+			if (!IsValid(Comp) || !Comp->SceneProxy || !ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Contains(Comp))
+			{
+				ReflectionSceneData.PendingCubemapFills.RemoveAt(PendingIndex);
+				continue;
+			}
+
+			// Captures with null cubemaps should skip registration and not make it this far
+			const UTextureCube* Cubemap = Comp->SceneProxy->SourceCubemap;
+			check(Cubemap);
+			check(Cubemap->GetResource());
+
+#if WITH_EDITOR
+			// If the cubemap is still compiling, skip it for now and retry next frame
+			if (Cubemap->IsDefaultTexture())
+			{
+				continue;
+			}
+#endif
+
+			// Setting RuntimeLastRenderedFrame is also what gets this volume into the prune's RuntimeCaptures list, which allocates its slot.
+			Comp->RuntimeLastRenderedFrame = GFrameNumber;
+			CubemapFillsThisFrame.Add(Comp);
+		}
 	}
 
-	if (NewBakedCaptures.Num() > 0 || RuntimeCaptureToUpdate || RuntimeFastRenderSet.Num() > 0)
+	if (NewBakedCaptures.Num() > 0 || RuntimeCaptureToUpdate || RuntimeFastRenderSet.Num() > 0 || CubemapFillsThisFrame.Num() > 0)
 	{
 		// Create encoded HDR texture resources if platform requires it
 		// This has to be done before capture data is uploaded to GPU and discarded, see UpdateAllReflectionCaptures
@@ -1872,6 +2041,8 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 				ReflectionSceneData.SetGameThreadTrackingData(DesiredMaxCubemaps, ReflectionCaptureSize, DesiredCaptureSize);
 
 				// Reset runtime capture game thread state after the resize, as all runtime cubemaps have been discarded.
+				// Two loops are required since runtime cubemap copy proxies are excluded from RuntimeCaptureBudgetCandidates,
+				// and budget culled runtime scene capture proxies are excluded from AllocatedAmbientLightingVolumesGameThread.
 				for (UAmbientLightingVolumeComponent* Candidate : ReflectionSceneData.RuntimeCaptureBudgetCandidates)
 				{
 					if (IsValid(Candidate))
@@ -1879,6 +2050,19 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						Candidate->RuntimeCaptureResetState();
 					}
 				}
+				for (UAmbientLightingVolumeComponent* Allocated : ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread)
+				{
+					// Because the previous loop covered runtime scene captures, we only need to address runtime cubemap copies here
+					if (IsValid(Allocated) && Allocated->SceneProxy && Allocated->SceneProxy->FillMode == EReflectionCaptureFillMode::RuntimeCubemapCopy)
+					{
+						Allocated->RuntimeCaptureResetState();
+						ReflectionSceneData.PendingCubemapFills.AddUnique(Allocated);
+					}
+				}
+
+				// Abandon any fill selected earlier this tick.  The slot indices those were given came from a prune
+				// that ran against the pre-resize array, so dispatching them now would write through a stale index.
+				CubemapFillsThisFrame.Reset();
 				ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
 				ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT = 0;
 
@@ -2074,6 +2258,14 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						});
 						GRenderTargetPool.FreeUnusedResource(Intermediate);
 					});
+			}
+
+			// Cubemap fills are dispatched after PruneReflectionCaptures above, which is what guarantees each of these
+			// volumes a cubemap array slot, and after any array resize, so the fill writes into the final allocation.
+			for (UAmbientLightingVolumeComponent* FillComp : CubemapFillsThisFrame)
+			{
+				ReflectionSceneData.PendingCubemapFills.RemoveSingle(FillComp);
+				DispatchCubemapCaptureFill(Scene, FillComp->SceneProxy, ReflectionCaptureSize);
 			}
 
 			if (RuntimeCaptureToUpdate || RuntimeFastRenderSet.Num() > 0)
@@ -2690,32 +2882,6 @@ void CaptureSceneIntoScratchCubemap(
 	}
 }
 
-void CopyToSceneArray(FRDGBuilder& GraphBuilder, FScene* Scene, FRDGTexture* FilteredCubeTexture, FReflectionCaptureProxy* ReflectionProxy, int32 CaptureIndex)
-{
-	RDG_EVENT_SCOPE(GraphBuilder, "CopyToSceneArray");
-
-	FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
-
-	const int32 NumMips = GetNumMips(ReflectionSceneData.CubemapArray.GetCubemapSize());
-
-	FRDGTexture* DestCubeTexture = GraphBuilder.RegisterExternalTexture(ReflectionSceneData.CubemapArray.GetRenderTarget());
-
-	// GPU copy back to the scene's texture array, which is not a render target
-	for (int32 MipIndex = 0; MipIndex < NumMips; MipIndex++)
-	{
-		for (int32 CubeFace = 0; CubeFace < CubeFace_MAX; CubeFace++)
-		{
-			FRHICopyTextureInfo CopyInfo;
-			CopyInfo.SourceMipIndex   = MipIndex;
-			CopyInfo.DestMipIndex     = MipIndex;
-			CopyInfo.SourceSliceIndex = CubeFace;
-			CopyInfo.DestSliceIndex   = CaptureIndex * CubeFace_MAX + CubeFace;
-
-			AddCopyTexturePass(GraphBuilder, FilteredCubeTexture, DestCubeTexture, CopyInfo);
-		}
-	}
-}
-
 /** 
  * Updates the contents of the given reflection capture by rendering the scene. 
  * This must be called on the game thread.
@@ -2840,7 +3006,7 @@ void FReflectionEnvironmentSceneExtension::CaptureOrUploadReflectionCapture(URef
 
 				if (FeatureLevel >= ERHIFeatureLevel::SM5)
 				{
-					CopyToSceneArray(GraphBuilder, &Scene, FilteredSceneCubemapTexture, ReflectionProxy, CubemapIndex);
+					CopyToSceneArray(GraphBuilder, &Scene, FilteredSceneCubemapTexture, CubemapIndex);
 
 					// Baked data has been rendered into the cubemap slot; the capture is now valid for shading.
 					if (!FoundState.bRenderedForShading)
