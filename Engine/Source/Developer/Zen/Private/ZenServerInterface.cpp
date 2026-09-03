@@ -1149,6 +1149,18 @@ ApplyProcessLifetimeOverride(bool& bLimitProcessLifetime)
 	}
 }
 
+static bool
+IsSystemServiceDisabledByEnvironment()
+{
+	FString DisableServiceMode = FPlatformMisc::GetEnvironmentVariable(TEXT("UE-ZenDisableServiceMode"));
+	if (!DisableServiceMode.IsEmpty() && DisableServiceMode.ToBool())
+	{
+		return true;
+	}
+
+	return false;
+}
+
 static void
 PromptUserUnableToDetermineValidDataPath()
 {
@@ -1486,6 +1498,8 @@ FServiceSettings::ReadFromConfig()
 	bool bAutoLaunch = true;
 	GConfig->GetBool(ConfigSection, TEXT("AutoLaunch"), bAutoLaunch, GEngineIni);
 	GConfig->GetBool(ConfigSection, TEXT("SystemService"), bSystemService, GEngineIni);
+
+	bSystemService = bSystemService && !IsSystemServiceDisabledByEnvironment();
 
 	if (bSystemService)
 	{
@@ -2965,7 +2979,7 @@ static bool IsDefaultInstanceSystemService()
 	bool bSystemService = false;
 	GConfig->GetBool(ConfigSection, TEXT("SystemService"), bSystemService, GEngineIni);
 
-	return bSystemService;
+	return bSystemService && !IsSystemServiceDisabledByEnvironment();
 }
 
 static bool IsDefaultInstanceAutoLaunch()
