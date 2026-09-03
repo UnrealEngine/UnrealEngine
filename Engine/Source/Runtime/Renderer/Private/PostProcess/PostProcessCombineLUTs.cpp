@@ -507,8 +507,17 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const ETonemappingMethod TonemappingMethod = PermutationVector.Get<FTonemappingMethod>();
+
 		// GetTonemappingMethod never returns Project Default, and the shader has no code path for it.
-		return FPermutationDomain(Parameters.PermutationId).Get<FTonemappingMethod>() != ETonemappingMethod::Default;
+		if (TonemappingMethod == ETonemappingMethod::Default)
+		{
+			return false;
+		}
+
+		// Standard ACES bypasses legacy color grading texture LUTs, so only compile the neutral blend count.
+		return TonemappingMethod != ETonemappingMethod::StandardACES || PermutationVector.Get<FBlendCount>() == 1;
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters)
@@ -822,15 +831,16 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	const FSceneViewFamily& ViewFamily = *(View.Family);
 	const FTexture* LocalTextures[GMaxLUTBlendCount];
 	float LocalWeights[GMaxLUTBlendCount];
-	uint32 LocalCount = 1;
 
-	// Default to no LUTs.
+	// Default to the neutral LUT, which is the only Standard ACES permutation compiled.
+	uint32 ColorGradingBlendCount = 1;
 	LocalTextures[0] = nullptr;
 	LocalWeights[0] = 1.0f;
 
-	if (ViewFamily.EngineShowFlags.ColorGrading)
+	// Standard ACES bypasses legacy color grading texture LUTs, so keep the neutral table to avoid unnecessary cache invalidation.
+	if (ViewFamily.EngineShowFlags.ColorGrading && GetTonemappingMethod(View.FinalPostProcessSettings) != ETonemappingMethod::StandardACES)
 	{
-		LocalCount = GenerateFinalTable(View.FinalPostProcessSettings, LocalTextures, LocalWeights, GMaxLUTBlendCount);
+		ColorGradingBlendCount = GenerateFinalTable(View.FinalPostProcessSettings, LocalTextures, LocalWeights, GMaxLUTBlendCount);
 	}
 
 	const EDisplayOutputFormat OutputDevice = ViewFamily.RenderTarget->GetDisplayOutputFormat();
@@ -850,8 +860,8 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 		: FPostProcessSettings::GetDefault();
 
 	const int32 InnerLUTSize = CVarLUTInnerSize->GetInt();
-	const bool bHasInnerChanged = CachedInnerLUTSettings.UpdateCachedValues(GraphBuilder, View, InnerLUTSize, LocalTextures, LocalWeights, LocalCount, bUseFloatOutput);
-	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, Settings, LocalTextures, LocalWeights, LocalCount, bUseFloatOutput);
+	const bool bHasInnerChanged = CachedInnerLUTSettings.UpdateCachedValues(GraphBuilder, View, InnerLUTSize, LocalTextures, LocalWeights, ColorGradingBlendCount, bUseFloatOutput);
+	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, Settings, LocalTextures, LocalWeights, ColorGradingBlendCount, bUseFloatOutput);
 	// Only take the cache short-circuit if the ViewState has actually computed the LUT at least once. View.GetTonemappingLUT() returns nullptr until SetValidTonemappingLUT() has fired.
 	if (!bHasInnerChanged && !bHasChanged && OutputTexture && View.GetTonemappingLUT() != nullptr && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
 	{
@@ -917,7 +927,7 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	}
 
 	FLUTBlenderCS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FLUTBlenderCS::FBlendCount>(LocalCount);
+	PermutationVector.Set<FLUTBlenderCS::FBlendCount>(ColorGradingBlendCount);
 	PermutationVector.Set<FLUTBlenderCS::FTonemappingMethod>(CachedLUTSettings.TonemappingMethod);
 
 	FLUTBlenderCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTBlenderCS::FParameters>();
