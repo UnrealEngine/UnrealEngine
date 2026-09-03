@@ -6,6 +6,7 @@
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
 #include "Mass/ProcessingTypes.h"
+#include <atomic>
 
 #define UE_API MASSCORE_API
 
@@ -26,7 +27,7 @@ struct
  *
  * Expected static memory requirement for array of Page pointers can be computed:
  * MaxPages = MaxEntityCount / MaxEntitiesPerPage
- * MemorySize = MaxPages * sizeof(Page**)
+ * MemorySize = MaxPages * sizeof(std::atomic<Page*>)
  *
  * For default values, expectation is 128kB
  */
@@ -259,6 +260,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			/** Converts EntityData state into a SerialNumber for public usage */
 			int32 GetSerialNumber() const;
 
+			/**
+			 * Increments GenerationId, skipping 0 when the MaxGenerationBits-wide counter wraps.
+			 * FMassEntityHandle::IsSet treats SerialNumber == 0 as unset, so a slot in use must never report it.
+			 */
+			void AdvanceGeneration();
+
 			bool operator==(const FEntityData& Other) const;
 		};
 
@@ -266,6 +273,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FEntityData& LookupEntity(int32 Index);
 		const FEntityData& LookupEntity(int32 Index) const;
+
+		/**
+		 * Validating counterpart to LookupEntity, for callers that have not already established the index is usable.
+		 * Reads the EntityPages slot once, serving as both the publication test and the page pointer.
+		 * @param Index Entity index to resolve. Negative and out-of-range values are rejected rather than asserted on.
+		 * @return The entity data at Index, or null if Index is out of range or names a page that has not been published.
+		 */
+		FEntityData* TryLookupEntity(int32 Index);
+		const FEntityData* TryLookupEntity(int32 Index) const;
 
 		/** Returns size of a page in bytes */
 		uint64 ComputePageSize() const;
@@ -281,11 +297,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		uint32 MaximumEntityCountShift = 0;
 		uint32 MaxEntitiesPerPage = 0;
 		uint32 MaxEntitiesPerPageShift = 0;
-		uint32 PageCount = 0;
+		/**
+		 * Number of allocated pages, written only in AddPage under FreeListMutex and PageAllocateMutex.
+		 * A bound, not the publication point: pages are published through the EntityPages slots.
+		 * A reader that bounds a loop by an acquire load here observes every counted slot and its page.
+		 */
+		std::atomic<uint32> PageCount = 0;
 		/** ALWAYS acquire FreeListMutex before this one */
 		UE::FTransactionallySafeMutex PageAllocateMutex;
-		/** Pointer to array of pages */
-		FEntityData** EntityPages = nullptr;
+		/** Length of the EntityPages array, and the bound every unlocked slot read is tested against. */
+		uint32 PagePointerCount = 0;
+		/**
+		 * Array of PagePointerCount page pointers, null until their page is allocated.
+		 * A slot's release store in AddPage is the page's publication point, and a null slot means the page is not published.
+		 * Slot loads are relaxed; see the page-publication notes at the top of EntityManagerStorage.cpp.
+		 */
+		std::atomic<FEntityData*>* EntityPages = nullptr;
 
 		TArray<int32> EntityFreeIndexList;
 		UE::FTransactionallySafeMutex FreeListMutex;

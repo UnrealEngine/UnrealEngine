@@ -8,6 +8,23 @@
 #include "Templates/SharedPointer.h"
 #include "Async/UniqueLock.h"
 
+//-----------------------------------------------------------------------------
+// FConcurrentEntityStorage page publication
+//
+// AddPage release-stores a page pointer into its EntityPages slot; that store publishes the page. PageCount's own
+// release store is sequenced after it, so there are two ways to reach a page: test the slot for null
+// (TryLookupEntity, and IsValidIndex through it), or bound the index by an acquired PageCount snapshot and trust it
+// (ForceRelease, Num, the destructor). LookupEntity does neither and requires its caller to have done one.
+//
+// Slot loads are relaxed; the dereference is ordered after its load by the address dependency, honoured in hardware
+// by x86-64 and ARM. memory_order_consume names that dependency in the language, but compilers promote it to
+// acquire, costing an ldar on ARMv8.0 for ordering the hardware already gives.
+//
+// A happens-before race detector, under USING_THREAD_SANITISER or USING_INSTRUMENTATION, sees no edge from the
+// publishing store and flags the page-content reads made through a relaxed slot load. Do not answer it with
+// TSAN_AFTER on the slot: that grants a full happens-before edge, stronger than the dependency it stands in for.
+//-----------------------------------------------------------------------------
+
 namespace UE::Mass
 {
 	//-----------------------------------------------------------------------------
@@ -259,21 +276,33 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		MaximumEntityCountShift = FMath::FloorLog2(InInitializationParams.MaxEntityCount);
 		checkf(MaximumEntityCountShift < 32, TEXT("Invalid maximum entity count, cannot exceed 31 bits"));
 
-		const uint64 PagePointerCount = InInitializationParams.MaxEntityCount / InInitializationParams.MaxEntitiesPerPage;
+		// Both bounds are load-bearing: AddPage rejects the final page, and page 0 spends its first index on the sentinel.
+		// Stated without dividing, and ahead of the division: IsPowerOfTwo admits 0, so the divisor is still unvalidated here
+		checkf(InInitializationParams.MaxEntitiesPerPage >= 2
+				&& InInitializationParams.MaxEntityCount >= 2 * InInitializationParams.MaxEntitiesPerPage
+			, TEXT("MaxEntitiesPerPage (%u) must be at least 2 and at most half of MaxEntityCount (%u)")
+			, InInitializationParams.MaxEntitiesPerPage, InInitializationParams.MaxEntityCount);
 
-		const uint64 EntityPageSize = sizeof(void*) * PagePointerCount;
-		EntityPages = static_cast<FEntityData**>(FMemory::Malloc(EntityPageSize, alignof(FEntityData**)));
-		FMemory::Memzero(EntityPages, EntityPageSize);
+		PagePointerCount = InInitializationParams.MaxEntityCount / InInitializationParams.MaxEntitiesPerPage;
+
+		static_assert(std::atomic<FEntityData*>::is_always_lock_free);
+		const uint64 EntityPageSize = sizeof(std::atomic<FEntityData*>) * PagePointerCount;
+		EntityPages = static_cast<std::atomic<FEntityData*>*>(FMemory::Malloc(EntityPageSize, alignof(std::atomic<FEntityData*>)));
+		// Constructed rather than memzeroed: std::atomic is not an implicit-lifetime type, so zeroed bytes are not a live object
+		for (uint32 SlotIndex = 0; SlotIndex < PagePointerCount; ++SlotIndex)
+		{
+			new (EntityPages + SlotIndex) std::atomic<FEntityData*>(nullptr);
+		}
 	}
 
 	FConcurrentEntityStorage::~FConcurrentEntityStorage()
 	{
 		if (EntityPages != nullptr)
 		{
-			for (uint32 Index = 0; Index < PageCount; ++Index)
+			for (uint32 Index = 0, NumPages = PageCount.load(std::memory_order_acquire); Index < NumPages; ++Index)
 			{
-				FMemory::Free(EntityPages[Index]);
-				EntityPages[Index] = nullptr;
+				FMemory::Free(EntityPages[Index].load(std::memory_order_relaxed));
+				EntityPages[Index].store(nullptr, std::memory_order_relaxed);
 			}
 			FMemory::Free(EntityPages);
 			EntityPages = nullptr;
@@ -340,30 +369,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FConcurrentEntityStorage::IsValidIndex(int32 Index) const
 	{
-		// Page Index is which page in the array of pages we need to access
-		if (Index >= 0)
-		{
-			const uint32 PageIndex = static_cast<uint32>(Index) >> MaxEntitiesPerPageShift;
-			return PageIndex < PageCount;
-		}
-		return false;
+		return TryLookupEntity(Index) != nullptr;
 	}
 
 	bool FConcurrentEntityStorage::IsValidHandle(FMassEntityHandle EntityHandle) const
 	{
-		return IsValidIndex(EntityHandle.Index)
-			&& LookupEntity(EntityHandle.Index).GetSerialNumber() == EntityHandle.SerialNumber;
+		const FEntityData* EntityData = TryLookupEntity(EntityHandle.Index);
+		return EntityData != nullptr && EntityData->GetSerialNumber() == EntityHandle.SerialNumber;
 	}
 
 	bool FConcurrentEntityStorage::IsEntityActive(FMassEntityHandle EntityHandle) const
 	{
-		if (IsValidIndex(EntityHandle.Index))
-		{
-			const FEntityData& EntityData = LookupEntity(EntityHandle.Index);
-			return EntityData.GetSerialNumber() == EntityHandle.SerialNumber
-				&& GetEntityStateInternal(EntityData) == UE::Mass::IEntityStorageInterface::EEntityState::Created;
-		}
-		return false;
+		const FEntityData* EntityData = TryLookupEntity(EntityHandle.Index);
+		return EntityData != nullptr
+			&& EntityData->GetSerialNumber() == EntityHandle.SerialNumber
+			&& GetEntityStateInternal(*EntityData) == UE::Mass::IEntityStorageInterface::EEntityState::Created;
 	}
 
 	SIZE_T FConcurrentEntityStorage::GetAllocatedSize() const
@@ -372,12 +392,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Allocated size to pages
 		const SIZE_T PageSizeBytes = ComputePageSize();
-		const SIZE_T PageAllocatedSizeBytes = PageCount * PageSizeBytes;
+		const SIZE_T PageAllocatedSizeBytes = PageCount.load(std::memory_order_relaxed) * PageSizeBytes;
 
 		// Size of page pointer array
-		const uint32 MaxEntities = 1 << MaximumEntityCountShift;
-		const uint32 MaxPageCount = (MaxEntities / MaxEntitiesPerPage);
-		const SIZE_T PagePointerArraySizeBytes = MaxPageCount * sizeof(FEntityData**);
+		const SIZE_T PagePointerArraySizeBytes = PagePointerCount * sizeof(std::atomic<FEntityData*>);
 
 		return PageAllocatedSizeBytes + PagePointerArraySizeBytes + EntityFreeListSizeBytes;
 	}
@@ -394,7 +412,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE::TUniqueLock PageAllocateLock(PageAllocateMutex);
 
 		// Allocate new page
-		const uint32 NewPageIndex = PageCount;
+		const uint32 NewPageIndex = PageCount.load(std::memory_order_relaxed);
 		// One page stricter than the EntityPages bound: the final page is rejected, so its pointer slot is never used.
 		if (!testableEnsureMsgf(((NewPageIndex + 1) << MaxEntitiesPerPageShift) < (1u << MaximumEntityCountShift)
 			, "Exhausted number of entities"))
@@ -416,9 +434,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}*/
 		FMemory::Memzero(Page, PageSize);
 
-		EntityPages[PageCount] = Page;
-		++PageCount;
-
 		// Somewhat tricksy thing here to be aware of
 		// MassEntityManager expects the very first allocated entity to be at index 0
 		static_assert(UE::Mass::Private::InvalidEntityIndex == 0, "Free Entity list algorithm depends on InvalidEntityIndex being 0");
@@ -431,10 +446,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			NewEntityIndexStart = 1;
 			// Allocate the 0th entity. It will always be the sentinel entity that InvalidEntityIndex points to.
+			// Constructed before the page is published below, so a reader that reaches this page also sees the sentinel
 			FEntityData* SentinelEntity = new (Page + UE::Mass::Private::InvalidEntityIndex) FEntityData();
 			SentinelEntity->bIsAllocated = 1;
-			++SentinelEntity->GenerationId;
+			SentinelEntity->AdvanceGeneration();
 		}
+
+		EntityPages[NewPageIndex].store(Page, std::memory_order_release);
+		// Sequenced after the slot store, so an acquire load of the count also publishes every counted slot
+		PageCount.store(NewPageIndex + 1, std::memory_order_release);
 
 		const int32 NewEntityIndexEnd = (NewPageIndex + 1) << MaxEntitiesPerPageShift;
 
@@ -474,7 +494,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// NOTE: Technically should not be necessary, however FEntityHandle::IsValid() makes the assumption
 		// that SerialNum == 0 means an invalid Entity.  FMassArchetypeEntityCollection uses this assumption
 		// and will fail IsValid() checks otherwise.
-		++EntityData.GenerationId;
+		EntityData.AdvanceGeneration();
 		EntityData.bIsAllocated = 1;
 		int32 SerialNumber = EntityData.GetSerialNumber();
 
@@ -514,7 +534,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// NOTE: Technically should not be necessary, however FEntityHandle::IsValid() makes the assumption
 				// that SerialNum == 0 means an invalid Entity.  FMassArchetypeEntityCollection uses this assumption
 				// and will fail IsValid() checks otherwise.
-				++EntityData.GenerationId;
+				EntityData.AdvanceGeneration();
 				EntityData.bIsAllocated = 1;
 				const int32 SerialNumber = EntityData.GetSerialNumber();
 
@@ -557,14 +577,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		for (int32 Index = 0, End = Handles.Num(); Index < End; ++Index)
 		{
 			const FMassEntityHandle& Handle = Handles[Index];
-			FEntityData& EntityData = LookupEntity(Handle.Index);
-			if (EntityData.GetSerialNumber() == Handle.SerialNumber)
+			// A stale handle can name an index in a page that was never allocated, so the index is validated before it is dereferenced
+			FEntityData* EntityData = TryLookupEntity(Handle.Index);
+			if (EntityData != nullptr && EntityData->GetSerialNumber() == Handle.SerialNumber)
 			{
 				++AllocatedRunLength;
 
-				++EntityData.GenerationId;
-				EntityData.bIsAllocated = 0;
-				EntityData.CurrentArchetype.Reset();
+				EntityData->AdvanceGeneration();
+				EntityData->bIsAllocated = 0;
+				EntityData->CurrentArchetype.Reset();
 
 				++DeallocateCount;
 			}
@@ -598,27 +619,53 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		LLM_SCOPE_BYNAME(TEXT("Mass/ConcurrentStorage"));
 		// ForceRelease assumes the caller knows all handles are allocated
 		// no need to have complexity of tracking "runs" of handles
+		int32 DeallocateCount = 0;
+		int32 RejectedCount = 0;
+		int32 FirstRejectedIndex = INDEX_NONE;
+
+		// One snapshot shared by both loops below: they must agree per handle, and a per-handle test can flip from reject to accept between them
+		// The acquire pairs with the PageCount release store in AddPage, publishing every counted slot to the LookupEntity calls below
+		const uint32 PageCountSnapshot = PageCount.load(std::memory_order_acquire);
+		auto IsIndexInSnapshot = [this, PageCountSnapshot](const int32 Index)
+		{
+			return Index >= 0 && (static_cast<uint32>(Index) >> MaxEntitiesPerPageShift) < PageCountSnapshot;
+		};
+
 		for (const FMassEntityHandle& Handle : Handles)
 		{
+			if (IsIndexInSnapshot(Handle.Index) == false)
+			{
+				FirstRejectedIndex = RejectedCount == 0 ? Handle.Index : FirstRejectedIndex;
+				++RejectedCount;
+				continue;
+			}
 			FEntityData& EntityData = LookupEntity(Handle.Index);
 
-			++EntityData.GenerationId;
+			EntityData.AdvanceGeneration();
 			EntityData.bIsAllocated = 0;
 			EntityData.CurrentArchetype.Reset();
+			++DeallocateCount;
 		}
+
+		testableEnsureMsgf(RejectedCount == 0
+			, "Skipped %d out-of-range entity indices, first %d; ForceRelease callers guarantee every handle is allocated"
+			, RejectedCount, FirstRejectedIndex);
 
 		{
 			UE::TUniqueLock FreeListLock(FreeListMutex);
-			EntityFreeIndexList.Reserve(EntityFreeIndexList.Num() + Handles.Num());
+			EntityFreeIndexList.Reserve(EntityFreeIndexList.Num() + DeallocateCount);
 			for (const FMassEntityHandle& Handle : Handles)
 			{
-				EntityFreeIndexList.Add(Handle.Index);
+				if (IsIndexInSnapshot(Handle.Index))
+				{
+					EntityFreeIndexList.Add(Handle.Index);
+				}
 			}
 
-			EntityCount -= Handles.Num();
+			EntityCount -= DeallocateCount;
 		}
 
-		return Handles.Num();
+		return DeallocateCount;
 	}
 
 	int32 FConcurrentEntityStorage::ForceReleaseOne(FMassEntityHandle Handle)
@@ -628,7 +675,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	int32 FConcurrentEntityStorage::Num() const
 	{
-		return MaxEntitiesPerPage * PageCount;
+		// Acquire, not relaxed: debug callers bound a loop by this and then reach pages via LookupEntity without a slot check
+		// The count is what publishes those slots to them
+		return MaxEntitiesPerPage * PageCount.load(std::memory_order_acquire);
 	}
 
 	int32 FConcurrentEntityStorage::ComputeFreeSize() const
@@ -647,8 +696,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		check((Index >= 0) && (Index >= static_cast<int32>(EntityOffset))); // Check against negative values;
 
-		// Pointer to start of page
-		FEntityData* PageStart = EntityPages[PageIndex];
+		// Pointer to start of page. The caller has established that the page is published, through TryLookupEntity,
+		// an acquired PageCount snapshot, or a lock
+		FEntityData* PageStart = EntityPages[PageIndex].load(std::memory_order_relaxed);
 		FEntityData& EntityData = PageStart[InternalPageIndex];
 		return EntityData;
 	}
@@ -656,6 +706,32 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const FConcurrentEntityStorage::FEntityData& FConcurrentEntityStorage::LookupEntity(int32 Index) const
 	{
 		return const_cast<FConcurrentEntityStorage*>(this)->LookupEntity(Index);
+	}
+
+	FConcurrentEntityStorage::FEntityData* FConcurrentEntityStorage::TryLookupEntity(int32 Index)
+	{
+		if (UNLIKELY(Index < 0))
+		{
+			return nullptr;
+		}
+
+		// Bounded by the EntityPages length rather than by PageCount: the slot, not the count, says whether the page exists
+		const uint32 PageIndex = static_cast<uint32>(Index) >> MaxEntitiesPerPageShift;
+		if (UNLIKELY(PageIndex >= PagePointerCount))
+		{
+			return nullptr;
+		}
+
+		const uint32 InternalPageIndex = static_cast<uint32>(Index) - (PageIndex << MaxEntitiesPerPageShift);
+
+		// One load serves as both the publication test and the page pointer
+		FEntityData* PageStart = EntityPages[PageIndex].load(std::memory_order_relaxed);
+		return PageStart != nullptr ? PageStart + InternalPageIndex : nullptr;
+	}
+
+	const FConcurrentEntityStorage::FEntityData* FConcurrentEntityStorage::TryLookupEntity(int32 Index) const
+	{
+		return const_cast<FConcurrentEntityStorage*>(this)->TryLookupEntity(Index);
 	}
 
 	uint64 FConcurrentEntityStorage::ComputePageSize() const
@@ -690,6 +766,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 FConcurrentEntityStorage::FEntityData::GetSerialNumber() const
 	{
 		return static_cast<int32>(GenerationId);
+	}
+
+	void FConcurrentEntityStorage::FEntityData::AdvanceGeneration()
+	{
+		++GenerationId;
+		if (UNLIKELY(GenerationId == 0))
+		{
+			++GenerationId;
+		}
 	}
 
 	bool FConcurrentEntityStorage::FEntityData::operator==(const FEntityData& Other) const
