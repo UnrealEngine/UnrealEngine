@@ -172,7 +172,7 @@ void UMovementModeStateMachine::QueueNextModeInternal(FName DesiredNextModeName,
 		if ((NextModeName != NAME_None) &&
 		    (NextModeName != DesiredNextModeName || bShouldReenter != bShouldNextModeReenter))
 		{
-			UE_LOGF(LogMover, Log, "%ls Overwriting of queued mode change (%ls, reenter: %i) with (%ls, reenter: %i)", *GetNameSafe(GetTypedOuter<AActor>()), *NextModeName.ToString(), bShouldNextModeReenter, *DesiredNextModeName.ToString(), bShouldReenter);
+			UE_LOGF(LogMover, Log, "%ls Overwriting of queued mode change (%ls, reenter: %i) with (%ls, reenter: %i)", *GetNameSafe(GetSimulationOwner()), *NextModeName.ToString(), bShouldNextModeReenter, *DesiredNextModeName.ToString(), bShouldReenter);
 		}
 
 		if (Modes.Contains(DesiredNextModeName))
@@ -181,7 +181,7 @@ void UMovementModeStateMachine::QueueNextModeInternal(FName DesiredNextModeName,
 		}
 		else
 		{
-			UE_LOGF(LogMover, Warning, "Attempted to queue an unregistered movement mode: %ls on owner %ls", *DesiredNextModeName.ToString(), *GetNameSafe(GetTypedOuter<AActor>()));
+			UE_LOGF(LogMover, Warning, "Attempted to queue an unregistered movement mode: %ls on owner %ls", *DesiredNextModeName.ToString(), *GetNameSafe(GetSimulationOwner()));
 		}
 	}
 	else
@@ -873,7 +873,7 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 		(CurrentModeName != NextModeName || bShouldNextModeReenter))
 	{
 		UE_LOGF(LogMover, Verbose, "AdvanceToNextMode: %ls from %ls to %ls", 
-			*GetNameSafe(GetTypedOuter<AActor>()), *CurrentModeName.ToString(), *NextModeName.ToString());
+			*GetNameSafe(GetSimulationOwner()), *CurrentModeName.ToString(), *NextModeName.ToString());
 
 		const FName PreviousModeName = CurrentModeName;
 		CurrentModeName = NextModeName;
@@ -1168,6 +1168,11 @@ void UMovementModeStateMachine::ProcessSimulationEvent(const FMoverSimulationEve
 }
 
 
+UObject* UMovementModeStateMachine::GetSimulationOwner() const
+{
+	return Simulation ? Simulation->GetOuter() : nullptr;
+}
+
 FMoverSimContext UMovementModeStateMachine::GetSimContext() const
 {
 	FMoverSimContext SimContext;
@@ -1176,7 +1181,7 @@ FMoverSimContext UMovementModeStateMachine::GetSimContext() const
 	{
 		SimContext.Simulation = Simulation;
 		SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
-		SimContext.SimulationOwner = Simulation->GetOuter();
+		SimContext.SimulationOwner = GetSimulationOwner();
 	}
 
 	return SimContext;

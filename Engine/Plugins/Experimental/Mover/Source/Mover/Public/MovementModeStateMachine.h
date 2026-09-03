@@ -146,21 +146,24 @@ private:
 	mutable FTransactionallySafeRWLock ModifierCancelQueueLock;
 	mutable FTransactionallySafeRWLock TagCancellationRequestsLock;
 
-	UE_API void ConstructDefaultModes();
-	UE_API void AdvanceToNextMode();
-	UE_API void FlushQueuedMovesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveGroup& Group);
+	void ConstructDefaultModes();
+	void AdvanceToNextMode();
+	void FlushQueuedMovesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveGroup& Group);
 	// Flushes queued ActiveLayeredMoves to FLayeredMoveInstanceGroup for this frame
- 	UE_API void ActivateQueuedMoves(FLayeredMoveInstanceGroup& Group);
- 	UE_API void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
- 	UE_API void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
-	UE_API void FlushTagCancellationsToSyncState(FMoverSyncState& SyncState);
- 	UE_API void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& RollbackTimeStep);
-	UE_API void RollBackQueuedInstantMovementEffects(const FMoverTimeStep& NewBaseTimeStep);
-	UE_API void RollBackQueuedLayeredMoves(const FMoverTimeStep& NewBaseTimeStep);
-	UE_API bool HasAnyInstantEffectsQueued() const;
- 	UE_API bool ApplyInstantEffects(FApplyInstantMovementEffectParams& ApplyEffectParams);
- 	UE_API bool UpdateWorkingStateFromSyncState(FMoverSyncState& OutputState);
-	UE_API FMoverSimContext GetSimContext() const;
+ 	void ActivateQueuedMoves(FLayeredMoveInstanceGroup& Group);
+ 	void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
+ 	void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
+	void FlushTagCancellationsToSyncState(FMoverSyncState& SyncState);
+ 	void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& RollbackTimeStep);
+	void RollBackQueuedInstantMovementEffects(const FMoverTimeStep& NewBaseTimeStep);
+	void RollBackQueuedLayeredMoves(const FMoverTimeStep& NewBaseTimeStep);
+	bool HasAnyInstantEffectsQueued() const;
+ 	bool ApplyInstantEffects(FApplyInstantMovementEffectParams& ApplyEffectParams);
+ 	bool UpdateWorkingStateFromSyncState(FMoverSyncState& OutputState);
+	FMoverSimContext GetSimContext() const;
+
+	// Owner of the associated simulation. Null until SetSimulation runs and again after Uninit
+	UObject* GetSimulationOwner() const;
 };
 
 #undef UE_API
