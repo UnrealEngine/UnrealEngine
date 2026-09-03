@@ -826,5 +826,8 @@ FORTNITE_MAIN_VERSION(NaniteAssemblyMaterialUsage, 270)
 // Serialize root component absolute transform flags in world partition actor descs
 FORTNITE_MAIN_VERSION(WorldPartitionActorDescSerializeAbsoluteTransformFlags, 271)
 
+// Moved the deformable Skeletal Mesh clothing asset and model selection into an array
+FORTNITE_MAIN_VERSION(DeformableSKMClothingAssetModelArray, 272)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

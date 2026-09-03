@@ -2,6 +2,7 @@
 
 #include "ChaosDeformableBase/DeformableSKMClothingAssetBase.h"
 #include "ChaosDeformableBase/DeformableAssetBase.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
 #include "Components/SkeletalMeshComponent.h"
@@ -119,15 +120,39 @@ namespace UE::Chaos::Deformable::Private
 UDeformableSKMClothingAssetBase::UDeformableSKMClothingAssetBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	AssetModels.SetNum(1);
 	if (!IsTemplate())
 	{
 		UClothingAssetBase::AssetGuid = FGuid::NewGuid();
 	}
 }
 
+void UDeformableSKMClothingAssetBase::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+#if WITH_EDITORONLY_DATA
+	if (Ar.IsLoading() &&
+		Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::DeformableSKMClothingAssetModelArray)
+	{
+		// Move the pre-array asset and model selection into the first entry
+		FDeformableSKMClothingAssetModel& Model = EnsureSingleAssetModel();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Model.SimulationModelIndex = SimulationModelIndex_DEPRECATED;
+		SimulationModelIndex_DEPRECATED = INDEX_NONE;
+		Model.SimulationModelId = MoveTemp(SimulationModelId_DEPRECATED);
+		Model.Asset = Asset_DEPRECATED;
+		Asset_DEPRECATED = nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+#endif
+}
+
 bool UDeformableSKMClothingAssetBase::HasAnySimulationMeshData(const int32 LODIndex) const
 {
-	return ModelHasBindableData(SimulationModelIndex, LODIndex);
+	return ModelHasBindableData(GetSimulationModelIndex(), LODIndex);
 }
 
 TArray<FString> UDeformableSKMClothingAssetBase::GetSimulationModelIds() const
@@ -156,7 +181,7 @@ void UDeformableSKMClothingAssetBase::RefreshBoneMapping(USkeletalMesh* Skeletal
 	// Remove the transient simulation model. It is always recreated if a bone remap is needed.
 	ResetTransientSimulationModel();
 
-	if (!SkeletalMesh || !GetAssetBase() || !IsValid())
+	if (!SkeletalMesh || !GetAsset() || !IsValid())
 	{
 		return;
 	}
@@ -165,14 +190,15 @@ void UDeformableSKMClothingAssetBase::RefreshBoneMapping(USkeletalMesh* Skeletal
 }
 
 #if WITH_EDITOR
-void UDeformableSKMClothingAssetBase::OnAssetChanged(const bool bReregisterComponents)
+void UDeformableSKMClothingAssetBase::OnAssetChanged(const bool bReregisterComponents, const bool bForceInvalidate)
 {
 	// If the asset has changed, check whether the current specified model still exists in this new asset, otherwise update the model guid
+	const UChaosDeformableAssetBase* const Asset = GetAsset();
 	const FGuid SimulationModelGuid = GetSimulationModelGuid();
 	FGuid ModelGuid;
 	int32 ModelIndex = INDEX_NONE;
 
-	if (GetAssetBase())
+	if (Asset)
 	{
 		if (const int32 NumSimulationModels = GetNumSimulationModels())
 		{
@@ -210,9 +236,9 @@ void UDeformableSKMClothingAssetBase::OnAssetChanged(const bool bReregisterCompo
 	}
 
 	// Notify the model has changed
-	if (SimulationModelIndex != ModelIndex || SimulationModelGuid != ModelGuid)
+	if (bForceInvalidate || GetSimulationModelIndex() != ModelIndex || SimulationModelGuid != ModelGuid)
 	{
-		SimulationModelIndex = ModelIndex;
+		EnsureSingleAssetModel().SimulationModelIndex = ModelIndex;
 
 		OnModelChanged();
 	}
@@ -240,12 +266,16 @@ void UDeformableSKMClothingAssetBase::OnAssetChanged(const bool bReregisterCompo
 			if (const UDeformableSKMClothingAssetBase* const Other = Cast<const UDeformableSKMClothingAssetBase>(MeshClothingAsset))
 			{
 				if (Other != this &&
-					Other->GetAssetBase() == GetAssetBase() &&
-					Other->SimulationModelIndex == SimulationModelIndex)
+					Other->GetAsset() == Asset &&
+					Other->GetSimulationModelIndex() == GetSimulationModelIndex())
 				{
-					FNotificationInfo NotificationInfo(LOCTEXT("WarningUsingDuplicateAssetModel",
-						"This asset and simulation model is already set to another Clothing Data.\n"
-						"For performance reason, prefer binding a single Clothing Data to multiple LOD sections instead."));
+					const FText Text = FText::Format(
+						LOCTEXT("WarningUsingDuplicateAssetModel",
+							"Clothing Data [{0}]: this Asset and simulation model are already used by another Clothing Data [{1}].\n"
+							"For performance, bind a single Clothing Data to multiple LOD sections instead."),
+						FText::FromString(GetName()),
+						FText::FromString(Other->GetName()));
+					FNotificationInfo NotificationInfo(Text);
 					NotificationInfo.ExpireDuration = 10.f;
 					FSlateNotificationManager::Get().AddNotification(NotificationInfo);
 					UE_LOGF(LogChaosDeformableSKMClothing, Warning, "%ls", *NotificationInfo.Text.Get().ToString());
@@ -279,14 +309,42 @@ void UDeformableSKMClothingAssetBase::BeginDestroy()
 
 void UDeformableSKMClothingAssetBase::OnPostMeshCached(USkeletalMesh* /*SkeletalMesh*/)
 {
+#if WITH_EDITORONLY_DATA
 	// The mesh derived data was just cached against the live model guid, so re-sync the stored id here.
 	// Assign directly, no OnModelChanged (would re-enter the build) and no Modify (the id re-derives every load).
 	using namespace UE::Chaos::Deformable::Private;
-	if (SimulationModelIndex >= 0 && SimulationModelIndex < GetNumSimulationModels())
+	FDeformableSKMClothingAssetModel& Model = EnsureSingleAssetModel();
+	Model.SimulationModelId = (Model.SimulationModelIndex >= 0 && Model.SimulationModelIndex < GetNumSimulationModels()) ?
+		MakeSimulationModelIdString(
+			GetSimulationModelNameForIndex(Model.SimulationModelIndex),
+			GetSimulationModelGuidForIndex(Model.SimulationModelIndex)) :
+		FString();
+#endif
+}
+
+void UDeformableSKMClothingAssetBase::SetAsset(const UChaosDeformableAssetBase* InAsset)
+{
+	FDeformableSKMClothingAssetModel& Model = EnsureSingleAssetModel();
+	if (Model.Asset != InAsset)
 	{
-		SimulationModelId = MakeSimulationModelIdString(
-			GetSimulationModelNameForIndex(SimulationModelIndex),
-			GetSimulationModelGuidForIndex(SimulationModelIndex));
+		Model.Asset = InAsset;
+		DiscardMismatchedAsset();
+		OnAssetChanged();
+	}
+}
+
+void UDeformableSKMClothingAssetBase::DiscardMismatchedAsset()
+{
+	// Drop a wrong-family asset that GetAsset() reads as null, so it doesn't linger as an invisible hard reference.
+	FDeformableSKMClothingAssetModel& Model = EnsureSingleAssetModel();
+	if (Model.Asset && !GetAsset())
+	{
+		FNotificationInfo NotificationInfo(LOCTEXT("WarningMismatchedAssetType",
+			"The assigned asset is not a valid type for this Clothing Data and has been cleared."));
+		NotificationInfo.ExpireDuration = 10.f;
+		FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+		UE_LOGF(LogChaosDeformableSKMClothing, Warning, "%ls", *NotificationInfo.Text.Get().ToString());
+		Model.Asset = nullptr;
 	}
 }
 
@@ -294,18 +352,36 @@ void UDeformableSKMClothingAssetBase::PostEditChangeProperty(FPropertyChangedEve
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UDeformableSKMClothingAssetBase, SimulationModelId))
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(FDeformableSKMClothingAssetModel, Asset))
+	{
+		DiscardMismatchedAsset();
+		OnAssetChanged();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UDeformableSKMClothingAssetBase, AssetModels))
+	{
+		// An array clear, reset, or undo can disturb the single-entry invariant
+		EnsureSingleAssetModel();
+		DiscardMismatchedAsset();
+		constexpr bool bReregisterComponents = true;
+		constexpr bool bForceInvalidate = true;  // A whole-entry reset or paste bypasses the delta check; force the rebind
+		OnAssetChanged(bReregisterComponents, bForceInvalidate);
+	}
+#if WITH_EDITORONLY_DATA
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FDeformableSKMClothingAssetModel, SimulationModelId))
 	{
 		// Resolve the new model index first, otherwise OnModelChanged rewrites the Id from the stale index and the dropdown selection reverts
 		ResolveModelIndexFromId();
 		OnModelChanged();
 	}
+#endif
 }
 
 void UDeformableSKMClothingAssetBase::ResolveModelIndexFromId()
 {
+	int32& SimulationModelIndex = EnsureSingleAssetModel().SimulationModelIndex;
 	SimulationModelIndex = INDEX_NONE;
-	if (!GetAssetBase())
+	if (!GetAsset())
 	{
 		return;
 	}
@@ -332,11 +408,14 @@ void UDeformableSKMClothingAssetBase::ResolveModelIndexFromId()
 
 void UDeformableSKMClothingAssetBase::OnModelChanged()
 {
-	// Update the SimulationModelId dropdown property
+#if WITH_EDITORONLY_DATA
+	// Update the model id dropdown from the resolved index
 	using namespace UE::Chaos::Deformable::Private;
-	SimulationModelId = (SimulationModelIndex != INDEX_NONE) ?
-		MakeSimulationModelIdString(GetSimulationModelNameForIndex(SimulationModelIndex), GetSimulationModelGuidForIndex(SimulationModelIndex)) :
+	FDeformableSKMClothingAssetModel& Model = EnsureSingleAssetModel();
+	Model.SimulationModelId = (Model.SimulationModelIndex != INDEX_NONE) ?
+		MakeSimulationModelIdString(GetSimulationModelNameForIndex(Model.SimulationModelIndex), GetSimulationModelGuidForIndex(Model.SimulationModelIndex)) :
 		FString();
+#endif
 
 	// Unbind/rebind clothing with the new GUID
 	if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter()))
@@ -355,16 +434,34 @@ void UDeformableSKMClothingAssetBase::OnModelChanged()
 
 FGuid UDeformableSKMClothingAssetBase::GetSimulationModelGuid() const
 {
+#if WITH_EDITORONLY_DATA
+	if (!AssetModels.IsValidIndex(0))
+	{
+		return FGuid();
+	}
+	const FString& SimulationModelId = AssetModels[0].SimulationModelId;
 	int32 DashIndex;
 	return SimulationModelId.FindLastChar(TEXT('-'), DashIndex) ?
 		FGuid(SimulationModelId.RightChop(DashIndex + 1)) : FGuid();
+#else
+	return FGuid();
+#endif
 }
 
 FName UDeformableSKMClothingAssetBase::GetSimulationModelName() const
 {
+#if WITH_EDITORONLY_DATA
+	if (!AssetModels.IsValidIndex(0))
+	{
+		return FName();
+	}
+	const FString& SimulationModelId = AssetModels[0].SimulationModelId;
 	int32 DashIndex;
 	return SimulationModelId.FindLastChar(TEXT('-'), DashIndex) ?
 		FName(SimulationModelId.LeftChop(SimulationModelId.Len() - DashIndex)) : FName();
+#else
+	return FName();
+#endif
 }
 
 bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex)
@@ -382,15 +479,12 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 	// A bind from within this mesh's own build only logs its issues, since notifying on every rebuild would be noise.
 	// It also skips cache invalidation, since the rebuilt data is about to be cached under the current key.
 	const bool bIsInsideThisMeshBuild = !FSkinnedAssetAsyncBuildScope::ShouldWaitOnLockedProperties(SkeletalMesh);
-	auto ReportBindingIssue = [this, bIsInsideThisMeshBuild](const FText& Text)
+	auto ReportBindingIssue = [this, bIsInsideThisMeshBuild](const FText& LogText, const FText& NotificationText = FText())
 		{
-			if (bIsInsideThisMeshBuild)
+			UE_LOGF(LogChaosDeformableSKMClothing, Warning, "%ls", *LogText.ToString());
+			if (!bIsInsideThisMeshBuild)
 			{
-				UE_LOGF(LogChaosDeformableSKMClothing, Warning, "%ls", *Text.ToString());
-			}
-			else
-			{
-				WarningNotification(Text);
+				WarningNotification(NotificationText.IsEmpty() ? LogText : NotificationText);
 			}
 		};
 
@@ -418,34 +512,45 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 	verify(SkeletalMesh->GetMeshClothingAssets().Find(this, AssetIndex));
 	SkelMeshSection.CorrespondClothAssetIndex = (int16)AssetIndex;
 
+	const int32 SimulationModelIndex = GetSimulationModelIndex();
+	const UChaosDeformableAssetBase* const Asset = GetAsset();
+
 	// Retrieve the simulation model
-	if (!GetAssetBase())
+	if (!Asset)
 	{
 		const FText Text = FText::Format(
-			LOCTEXT("NoAssetHasBeenSet", "Clothing Data [{0}]: no Asset has been set."),
+			LOCTEXT("NoAssetHasBeenSet", "Clothing Data [{0}]: no Asset is assigned, so it will not simulate."),
 			FText::FromString(GetName()));
 		ReportBindingIssue(Text);
 		return true;  // Must return true, this is to avoid breaking the binding when the simulation model is invalid
 	}
 	if (SimulationModelIndex == INDEX_NONE)
 	{
-		const FText Text = FText::Format(
-			LOCTEXT("NotASimulationModelOfAsset", "Clothing Data [{0}]: [{1}] is not an existing Simulation Model of Asset [{2}]."),
+		const FText LogText = FText::Format(
+			LOCTEXT("NotASimulationModelOfAssetLog", "Clothing Data [{0}]: Simulation Model [{1}] does not exist in Asset [{2}]."),
 			FText::FromString(GetName()),
 			FText::FromName(GetSimulationModelName()),
-			FText::FromName(GetAssetBase()->GetFName()));
-		ReportBindingIssue(Text);
+			FText::FromName(Asset->GetFName()));
+		const FText NotificationText = FText::Format(
+			LOCTEXT("NotASimulationModelOfAsset", "Clothing Data [{0}]: its Simulation Model is missing from the Asset, so it will not simulate."),
+			FText::FromString(GetName()));
+		ReportBindingIssue(LogText, NotificationText);
 		return true;  // Must return true, this is to avoid breaking the binding when the simulation model is invalid
 	}
 	if (!ModelHasBindableData(SimulationModelIndex, AssetLodIndex))
 	{
-		const FText Text = FText::Format(
-			LOCTEXT("EmptySimulationModel", "Clothing Data [{0}]: [{1}] is an empty Simulation Model of Asset [{2}] at LOD{3}."),
+		const FText LogText = FText::Format(
+			LOCTEXT("EmptySimulationModelLog", "Clothing Data [{0}]: Simulation Model [{1}] of Asset [{2}] has no bindable data for section {3} at LOD{4}."),
 			FText::FromString(GetName()),
 			FText::FromName(GetSimulationModelName()),
-			FText::FromName(GetAssetBase()->GetFName()),
+			FText::FromName(Asset->GetFName()),
+			SectionIndex,
 			AssetLodIndex);
-		ReportBindingIssue(Text);
+		const FText NotificationText = FText::Format(
+			LOCTEXT("EmptySimulationModel", "Clothing Data [{0}]: the Asset has fewer simulation LODs than the skeletal mesh has render LODs, so it will not simulate at LOD{1}."),
+			FText::FromString(GetName()),
+			AssetLodIndex);
+		ReportBindingIssue(LogText, NotificationText);
 		return true;  // Must return true, this is to avoid breaking the binding when the simulation model is invalid
 	}
 
@@ -483,7 +588,7 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 
 	// Set the deformer mappings, first looking for a suitable asset render section to copy the mapping from
 	int32 MatchingDeformerSectionIndex = INDEX_NONE;
-	if (const FSkeletalMeshRenderData* const AssetRenderData = GetAssetBase()->GetResourceForRendering())
+	if (const FSkeletalMeshRenderData* const AssetRenderData = Asset->GetResourceForRendering())
 	{
 		if (AssetRenderData->LODRenderData.IsValidIndex(AssetLodIndex))
 		{
@@ -528,12 +633,17 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 			}
 			if (MatchingDeformerSectionIndex == INDEX_NONE && AssetLODRenderData.RenderSections.Num())
 			{
-				const FText Text = FText::Format(
-					LOCTEXT("NoMatchingRenderDeformerSection",
-						"No matching render section found in Clothing Data [{0}] Asset [{1}] to copy render deformer data from, even though the asset contains render data."),
+				const FText LogText = FText::Format(
+					LOCTEXT("NoMatchingRenderDeformerSectionLog",
+						"Clothing Data [{0}]: no matching render section in Asset [{1}] to copy render deformer data for section {2} at LOD{3}; the mapping will be recomputed."),
 					FText::FromString(GetName()),
-					FText::FromName(GetAssetBase()->GetFName()));
-				ReportBindingIssue(Text);
+					FText::FromName(Asset->GetFName()),
+					SectionIndex,
+					AssetLodIndex);
+				const FText NotificationText = FText::Format(
+					LOCTEXT("NoMatchingRenderDeformerSection", "Clothing Data [{0}]: could not reuse the Asset's render mapping, so it will be recomputed."),
+					FText::FromString(GetName()));
+				ReportBindingIssue(LogText, NotificationText);
 			}
 		}
 	}

@@ -26,28 +26,32 @@ UChaosClothAssetSKMClothingAsset::UChaosClothAssetSKMClothingAsset(const FObject
 {
 }
 
-const UChaosDeformableAssetBase* UChaosClothAssetSKMClothingAsset::GetAssetBase() const
+TArray<UClass*> UChaosClothAssetSKMClothingAsset::GetAssetAllowedClasses() const
 {
-	return Asset;
+	return { UChaosClothAssetBase::StaticClass() };
 }
 
 int32 UChaosClothAssetSKMClothingAsset::GetNumSimulationModels() const
 {
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	return Asset ? Asset->GetNumClothSimulationModels() : 0;
 }
 
 FName UChaosClothAssetSKMClothingAsset::GetSimulationModelNameForIndex(int32 ModelIndex) const
 {
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	return Asset ? Asset->GetClothSimulationModelName(ModelIndex) : NAME_None;
 }
 
 FGuid UChaosClothAssetSKMClothingAsset::GetSimulationModelGuidForIndex(int32 ModelIndex) const
 {
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	return Asset ? Asset->GetAssetGuid(ModelIndex) : FGuid();
 }
 
 bool UChaosClothAssetSKMClothingAsset::ModelHasBindableData(int32 ModelIndex, int32 LODIndex) const
 {
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	if (Asset && ModelIndex >= 0 && ModelIndex < Asset->GetNumClothSimulationModels())
 	{
 		if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset->GetClothSimulationModel(ModelIndex))
@@ -67,6 +71,7 @@ bool UChaosClothAssetSKMClothingAsset::ModelHasBindableData(int32 ModelIndex, in
 
 TArray<FName> UChaosClothAssetSKMClothingAsset::GetModelUsedBoneNames(int32 ModelIndex) const
 {
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	if (Asset)
 	{
 		if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset->GetClothSimulationModel(ModelIndex))
@@ -84,6 +89,7 @@ const TSharedPtr<const FChaosClothSimulationModel>& UChaosClothAssetSKMClothingA
 
 void UChaosClothAssetSKMClothingAsset::RebuildTransientSimulationModel(const USkeletalMesh& SkeletalMesh)
 {
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset ? Asset->GetClothSimulationModel(GetSimulationModelIndex()) : nullptr)
 	{
 		FChaosDeformableBoneRemapTables BoneRemapTables;
@@ -100,6 +106,7 @@ void UChaosClothAssetSKMClothingAsset::RebuildTransientSimulationModel(const USk
 FGuid UChaosClothAssetSKMClothingAsset::GetRenderDataKeyGuid() const
 {
 	// Rolls whenever the cloth simulation model is rebuilt, so bound meshes re-key on a cloth change
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	const int32 ClothSimulationModelIndex = GetSimulationModelIndex();
 	if (Asset && ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < Asset->GetNumClothSimulationModels())
 	{
@@ -109,34 +116,16 @@ FGuid UChaosClothAssetSKMClothingAsset::GetRenderDataKeyGuid() const
 }
 
 #if WITH_EDITOR
-void UChaosClothAssetSKMClothingAsset::SetAsset(const UChaosClothAssetBase* InAsset)
-{
-	if (Asset != InAsset)
-	{
-		Asset = InAsset;
-		OnAssetChanged();
-	}
-}
-
-void UChaosClothAssetSKMClothingAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAssetSKMClothingAsset, Asset))
-	{
-		OnAssetChanged();
-	}
-}
-
 USkinnedAsset* UChaosClothAssetSKMClothingAsset::GetSkinnedAssetDependency() const
 {
-	return const_cast<UChaosClothAssetBase*>(Asset.Get());
+	return const_cast<UChaosClothAssetBase*>(GetAsset());
 }
 
 bool UChaosClothAssetSKMClothingAsset::GenerateDeformerMappings(USkeletalMesh& SkeletalMesh, FSkeletalMeshLODModel& SkeletalMeshLODModel, FSkelMeshSection& SkelMeshSection, int32 AssetLodIndex)
 {
 	using namespace UE::Chaos::ClothAsset;
 
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	const int32 ClothSimulationModelIndex = GetSimulationModelIndex();
 	const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset ? Asset->GetClothSimulationModel(ClothSimulationModelIndex) : nullptr;
 	if (!ClothSimulationModel)
@@ -250,6 +239,7 @@ void UChaosClothAssetSKMClothingAsset::GetSimulationMesh(const int32 InMeshLodIn
 	OutIndices.Reset();
 	OutMaxDistances.Reset();
 
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	const int32 ClothSimulationModelIndex = GetSimulationModelIndex();
 	if (Asset && ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < Asset->GetNumClothSimulationModels())
 	{
@@ -276,6 +266,7 @@ void UChaosClothAssetSKMClothingAsset::GetSimulationMesh(const int32 InMeshLodIn
 TArray<TPair<FText, FText>> UChaosClothAssetSKMClothingAsset::GetStats() const
 {
 	TArray<TPair<FText, FText>> Stats;
+	const UChaosClothAssetBase* const Asset = GetAsset();
 	const int32 ClothSimulationModelIndex = GetSimulationModelIndex();
 	if (Asset && ClothSimulationModelIndex != INDEX_NONE)
 	{
