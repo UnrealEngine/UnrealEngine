@@ -55,7 +55,8 @@ namespace
 }
 
 TArray<FString> ULogsToolset::GetLogEntries(
-	const FString& LogCategory, const FString& Pattern, int32 MaxEntries, const FString& LogFilePath)
+	const FString& LogCategory, const FString& Pattern, int32 MaxEntries, const FString& LogFilePath,
+	int32 MaxCharsPerEntry)
 {
 	if (!LogFilePath.IsEmpty() && !IsAllowedExternalLogPath(LogFilePath))
 	{
@@ -129,6 +130,19 @@ TArray<FString> ULogsToolset::GetLogEntries(
 	if (MaxEntries > 0 && Results.Num() > MaxEntries)
 	{
 		Results.RemoveAt(0, Results.Num() - MaxEntries);
+	}
+
+	if (MaxCharsPerEntry > 0)
+	{
+		for (FString& Entry : Results)
+		{
+			if (Entry.Len() > MaxCharsPerEntry)
+			{
+				const int32 DroppedChars = Entry.Len() - MaxCharsPerEntry;
+				Entry.LeftInline(MaxCharsPerEntry);
+				Entry.Append(FString::Printf(TEXT(" [truncated, %d more chars]"), DroppedChars));
+			}
+		}
 	}
 
 	return Results;

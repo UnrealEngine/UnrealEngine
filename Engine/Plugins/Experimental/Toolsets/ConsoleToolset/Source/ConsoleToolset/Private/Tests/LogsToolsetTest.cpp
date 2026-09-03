@@ -4,6 +4,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CString.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 
@@ -26,6 +27,41 @@ BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AIAssistant.Toolsets.ConsoleToolset.LogsToo
 		return TestTrue(
 			FString::Printf(TEXT("%s: `%s` in `%s`"), *Context, *ToFind, *ToSearch),
 			ToSearch.Contains(ToFind, Case));
+	}
+
+	/**
+	 * Logs a uniquely marked line and returns its marker once the line is readable from the log
+	 * file. GetLogEntries searches the file on disk, which the log writer reaches on its own
+	 * schedule, so a search issued straight after UE_LOGF can run before the line it is looking
+	 * for has landed. Every test that hunts for a line it just wrote goes through this.
+	 *
+	 * Tag names the calling test within the marker, so a line in the log says which test wrote it.
+	 */
+	FString LogMarkedLine(const TCHAR* Tag, const FString& Suffix = FString())
+	{
+		const FString Marker = FString::Printf(
+			TEXT("LogsToolset%sMarker_%s"), Tag, *FGuid::NewGuid().ToString());
+		UE_LOGF(LogLogsToolsetTest, Log, "%ls%ls", *Marker, *Suffix);
+		GLog->Flush();
+
+		const FString LogFilePath = ULogsToolset::GetLogFilePathRaw();
+		const double GiveUpAt = FPlatformTime::Seconds() + 5.0;
+		while (FPlatformTime::Seconds() < GiveUpAt)
+		{
+			FString Content;
+			if (FFileHelper::LoadFileToString(Content, *LogFilePath,
+					FFileHelper::EHashOptions::None, FILEREAD_AllowWrite) &&
+				Content.Contains(Marker))
+			{
+				return Marker;
+			}
+
+			FPlatformProcess::Sleep(0.01f);
+		}
+
+		AddError(FString::Printf(
+			TEXT("Marked line never became readable from %s: %s"), *LogFilePath, *Marker));
+		return Marker;
 	}
 END_DEFINE_SPEC(FLogsToolsetSpec)
 
@@ -120,10 +156,7 @@ void FLogsToolsetSpec::Define()
 
 		It(TEXT("Filters by pattern"), [this]()
 		{
-			const FString Marker = FString::Printf(
-				TEXT("LogsToolsetPatternMarker_%s"), *FGuid::NewGuid().ToString());
-			UE_LOGF(LogLogsToolsetTest, Log, "%ls", *Marker);
-			GLog->Flush();
+			const FString Marker = LogMarkedLine(TEXT("Pattern"));
 
 			TArray<FString> Entries = ULogsToolset::GetLogEntries(TEXT(""), *Marker, 0);
 			if (TestEqual(TEXT("Exactly one entry matches"), Entries.Num(), 1))
@@ -134,10 +167,7 @@ void FLogsToolsetSpec::Define()
 
 		It(TEXT("Pattern matching is case-insensitive"), [this]()
 		{
-			const FString Marker = FString::Printf(
-				TEXT("LogsToolsetCaseMarker_%s"), *FGuid::NewGuid().ToString());
-			UE_LOGF(LogLogsToolsetTest, Log, "%ls", *Marker);
-			GLog->Flush();
+			const FString Marker = LogMarkedLine(TEXT("Case"));
 
 			TArray<FString> Entries = ULogsToolset::GetLogEntries(
 				TEXT(""), *Marker.ToLower(), 0);
@@ -177,12 +207,39 @@ void FLogsToolsetSpec::Define()
 			}
 		});
 
+		It(TEXT("Truncates entries longer than MaxCharsPerEntry"), [this]()
+		{
+			constexpr int32 CharLimit = 64;
+			const FString Marker = LogMarkedLine(TEXT("Long"), FString::ChrN(500, TEXT('x')));
+
+			TArray<FString> Whole = ULogsToolset::GetLogEntries(TEXT(""), *Marker, 0, TEXT(""), 0);
+			TArray<FString> Truncated = ULogsToolset::GetLogEntries(
+				TEXT(""), *Marker, 0, TEXT(""), CharLimit);
+			if (TestEqual(TEXT("Exactly one whole entry matches"), Whole.Num(), 1) &&
+				TestEqual(TEXT("Exactly one truncated entry matches"), Truncated.Num(), 1))
+			{
+				const FString Expected = Whole[0].Left(CharLimit) + FString::Printf(
+					TEXT(" [truncated, %d more chars]"), Whole[0].Len() - CharLimit);
+				TestEqual(TEXT("Entry keeps its first MaxCharsPerEntry chars, then says how much "
+					"was dropped"), Truncated[0], Expected);
+			}
+		});
+
+		It(TEXT("Returns whole entries when MaxCharsPerEntry is zero"), [this]()
+		{
+			const FString Marker = LogMarkedLine(TEXT("Uncapped"), FString::ChrN(500, TEXT('x')));
+
+			TArray<FString> Entries = ULogsToolset::GetLogEntries(
+				TEXT(""), *Marker, 0, TEXT(""), 0);
+			if (TestEqual(TEXT("Exactly one entry matches"), Entries.Num(), 1))
+			{
+				TestGreaterThan(TEXT("Entry keeps its full length"), Entries[0].Len(), 500);
+			}
+		});
+
 		It(TEXT("Combines category and pattern filters"), [this]()
 		{
-			const FString Marker = FString::Printf(
-				TEXT("LogsToolsetCombinedMarker_%s"), *FGuid::NewGuid().ToString());
-			UE_LOGF(LogLogsToolsetTest, Log, "%ls", *Marker);
-			GLog->Flush();
+			const FString Marker = LogMarkedLine(TEXT("Combined"));
 
 			TArray<FString> Entries = ULogsToolset::GetLogEntries(
 				TEXT("LogLogsToolsetTest"), *Marker, 0);

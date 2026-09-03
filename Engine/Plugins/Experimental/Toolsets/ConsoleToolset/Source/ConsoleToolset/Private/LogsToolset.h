@@ -23,15 +23,19 @@ public:
 	 * @param Pattern If non-empty, only returns entries whose text matches this regular
 	 *   expression.
 	 * @param MaxEntries Maximum number of entries to return, taken from the end of the log.
-	 *   Pass 0 for no limit. Defaults to 1000.
+	 *   Pass 0 for no limit.
 	 * @param LogFilePath Path to the log file to read. An empty string reads the current
 	 *   session's log file.
+	 * @param MaxCharsPerEntry Maximum length of a single entry, so that one very long line (such
+	 *   as a full plugin listing) cannot dominate the result. Longer entries are cut to this
+	 *   length and a short "[truncated, N more chars]" suffix is appended, so a returned entry
+	 *   can be slightly longer than this value. Pass 0 for no limit.
 	 * @return A list of matching log entries in chronological order.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "LogsToolset")
 	static TArray<FString> GetLogEntries(
 		const FString& LogCategory = TEXT(""), const FString& Pattern = TEXT(""), int32 MaxEntries = 1000,
-		const FString& LogFilePath = TEXT(""));
+		const FString& LogFilePath = TEXT(""), int32 MaxCharsPerEntry = 2000);
 
 	/**
 	 * Returns a sorted list of log categories.
