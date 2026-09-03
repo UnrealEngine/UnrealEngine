@@ -138,7 +138,7 @@ public:
 	UFUNCTION(BlueprintPure, Category=Settings)
 	ENGINE_API bool IsVSyncDirty() const;
 
-	/** Checks if the dynamic resolution user setting is different from current system setting */
+	/** Checks if the dynamic resolution user setting is different from the last applied one */
 	UFUNCTION(BlueprintPure, Category = Settings)
 	ENGINE_API bool IsDynamicResolutionDirty() const;
 
@@ -540,6 +540,9 @@ protected:
 	/** Dynamic resolution frame target */
 	UPROPERTY(config)
 	float DynamicResolutionFrameTarget;
+
+	/** Dynamic resolution user setting as of the last apply */
+	bool bLastConfirmedUseDynamicResolution;
 
 	/** Min resolution scale we allow in current display mode */
 	UE_DEPRECATED(5.3, "MinResolutionScale is now always Scalability::MinResolutionScale=0 that fallbacks to default project wide behavior defined by r.ScreenPercentage.Default")

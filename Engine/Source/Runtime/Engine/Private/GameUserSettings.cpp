@@ -251,12 +251,7 @@ bool UGameUserSettings::IsVSyncDirty() const
 
 bool UGameUserSettings::IsDynamicResolutionDirty() const
 {
-	bool bIsDirty = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
-	{
-		bIsDirty = (bUseDynamicResolution != GEngine->GetDynamicResolutionUserSetting());
-	}
-	return bIsDirty;
+	return bUseDynamicResolution != bLastConfirmedUseDynamicResolution;
 }
 
 bool UGameUserSettings::IsDirty() const
@@ -327,6 +322,7 @@ void UGameUserSettings::SetToDefaults()
 	}
 
 	bUseDynamicResolution = false;
+	bLastConfirmedUseDynamicResolution = false;
 	bUseHDRDisplayOutput = FPlatformMisc::UseHDRByDefault();
 	HDRDisplayOutputNits = 1000;
 	HDRPaperWhiteNits = 203.f; // HDR Reference White in BT.2408
@@ -456,11 +452,6 @@ void UGameUserSettings::ValidateSettings()
 			static const auto CVarVSync = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
 			SetVSyncEnabled(CVarVSync->GetValueOnGameThread() != 0);
 
-			if (GEngine)
-			{
-				SetDynamicResolutionEnabled(GEngine->GetDynamicResolutionUserSetting());
-			}
-
 			FConfigBranch* Branch = GConfig->FindBranch(FName("GameUserSettings"), FString());
 			Branch->Delete();
 
@@ -531,6 +522,7 @@ void UGameUserSettings::ApplyNonResolutionSettings()
 	}
 
 	GEngine->SetDynamicResolutionUserSetting(IsDynamicResolutionEnabled());
+	bLastConfirmedUseDynamicResolution = bUseDynamicResolution;
 
 	if (!IsRunningDedicatedServer())
 	{
@@ -866,8 +858,8 @@ void UGameUserSettings::ResetToCurrentSettings()
 		static const auto CVarVSync = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
 		SetVSyncEnabled(CVarVSync->GetValueOnGameThread() != 0);
 
-		// Set the current dynamic resolution state
-		SetDynamicResolutionEnabled(GEngine->GetDynamicResolutionUserSetting());
+		// Revert to the last applied dynamic resolution setting
+		SetDynamicResolutionEnabled(bLastConfirmedUseDynamicResolution);
 
 		// Reset confirmed settings
 		ConfirmVideoMode();
