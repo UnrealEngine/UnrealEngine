@@ -150,6 +150,16 @@ const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditorContextObject::GetBa
 	return Cache ? Cache->GetBaseMeshSymmetry() : nullptr;
 }
 
+bool USkeletalMeshEditorContextObject::IsBoneWeighted(const FName BoneName)
+{
+	if (!EditorMode.IsValid())
+	{
+		return true;
+	}
+	USkeletalMeshEditingCache* Cache = EditorMode->GetCurrentEditingCache();
+	return Cache ? Cache->IsBoneWeighted(BoneName) : true;
+}
+
 const TArray<int32>& USkeletalMeshEditorContextObject::GetIsolatedTriangles() const
 {
 	static const TArray<int32> Empty;

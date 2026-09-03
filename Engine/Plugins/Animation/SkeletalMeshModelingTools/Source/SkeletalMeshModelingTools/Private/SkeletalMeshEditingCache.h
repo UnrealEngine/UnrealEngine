@@ -144,7 +144,9 @@ public:
 	void HandleGeometryUpdate(const UE::Geometry::FDynamicMesh3& InMesh, FName MorphTargetName);
 
 	const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry();
-	
+
+	bool IsBoneWeighted(FName BoneName);
+
 	URefSkeletonPoser* GetSkeletonPoser() const;
 
 	// Geometry isolation — high-level APIs that compute 

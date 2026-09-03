@@ -58,6 +58,7 @@ public:
 	UE_API virtual TMap<FName, float> GetMorphTargetWeights() override;
 	UE_API virtual void NotifyMorphTargetEdited() override;
 	UE_API virtual const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry() override;
+	UE_API virtual bool IsBoneWeighted(FName BoneName) override;
 	UE_API virtual const TArray<int32>& GetIsolatedTriangles() const override;
 	
 

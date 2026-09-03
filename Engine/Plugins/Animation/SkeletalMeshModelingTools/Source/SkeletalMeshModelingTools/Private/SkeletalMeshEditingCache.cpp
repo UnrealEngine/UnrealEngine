@@ -821,6 +821,11 @@ const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditingCache::GetBaseMeshS
 	return EditingMeshComponent ? EditingMeshComponent->GetBaseMeshSymmetry() : nullptr;
 }
 
+bool USkeletalMeshEditingCache::IsBoneWeighted(const FName BoneName)
+{
+	return EditingMeshComponent ? EditingMeshComponent->IsBoneWeighted(BoneName) : true;
+}
+
 void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName)
 {
 	using namespace SkeletalMeshToolsHelper;

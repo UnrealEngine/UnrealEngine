@@ -1721,6 +1721,8 @@ TSharedPtr<SWidget> USkeletonEditingTool::GetCustomSkeletonTreeWidget(TSharedPtr
 			return true;
 		});
 
+	SkeletonTreeDelegates.OnGetBoneIsWeighted.BindUObject(this, &USkeletonEditingTool::IsBoneWeighted);
+
 	SAssignNew(SkeletonTree, SReferenceSkeletonTree)
 		.Modifier(Modifier)
 		.Delegates(SkeletonTreeDelegates);
@@ -1734,6 +1736,11 @@ TSharedPtr<SWidget> USkeletonEditingTool::GetCustomSkeletonTreeWidget(TSharedPtr
 	SkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);		
 	
 	return SkeletonTree;
+}
+
+bool USkeletonEditingTool::IsBoneWeighted(const FName BoneName) const
+{
+	return EditorContext.IsValid() ? EditorContext->IsBoneWeighted(BoneName) : true;
 }
 
 EEditingOperation USkeletonEditingTool::GetOperation() const
