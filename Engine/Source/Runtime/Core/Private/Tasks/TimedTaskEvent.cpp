@@ -35,6 +35,11 @@ class FTimedTaskEventQueue
 		{
 			return Deadline < Other.Deadline;
 		}
+
+		UE_REWRITE bool operator<(const FTimedEvent& Other) const
+		{
+			return UEOpLessThan(Other);
+		}
 	};
 
 public:
