@@ -4980,12 +4980,6 @@ static bool BindStructSchema(FBindId Id, const UStruct* Struct, FReverseDependen
 		TEXT("Non-transient struct '%s' has not been linked"), *Struct->GetFullName());
 #endif
 
-	if (GUE.Customs.FindStruct(Id))
-	{
-		GUE.DynamicIds.AddStruct(Struct, Id);
-		return false;
-	}
-
 	if (GUE.Schemas.FindStruct(Id))
 	{
 		return false;
@@ -5471,8 +5465,6 @@ void FNessBindingCapture::DispatchDefaultBinds()
 struct FNessBindingScope
 	: public FNessBindingCapture
 {
-	inline static const FTransform DefaultTransform;
-
 	// Default properties
 	const FIntProperty DefaultProperty{FFieldVariant{}, FName{}};			// FProperty is abstract in client config
 	const FBoolProperty DefaultBoolProperty{FFieldVariant{}, FName{}};
@@ -5485,13 +5477,6 @@ struct FNessBindingScope
 	FNessBindingScope(EBatchType BatchType)
 	: FNessBindingCapture(BatchType)
 	{
-		GUE.Defaults.BindStatic(Transform.BindId, &DefaultTransform);
-		GUE.Defaults.BindZeroes<FGuid>(Guid.BindId);
-		GUE.Defaults.BindZeroes<FColor>(Color.BindId);
-		GUE.Defaults.BindZeroes<FLinearColor>(LinearColor.BindId);
-		GUE.Defaults.BindZeroes<FInstancedStruct>(InstancedStruct.BindId);
-		GUE.Defaults.BindZeroes<FInstancedStructContainer>(InstancedStructContainer.BindId);
-		GUE.Defaults.BindZeroes<FPropertyBagContainerTypes>(PropertyBagContainerTypes.BindId);
 		GUE.Defaults.BindZeroes<FMulticastScriptDelegate>(InlineMulticast.BindId);
 
 		// Base properties; with unique schemas for saving/loading
@@ -5539,13 +5524,6 @@ struct FNessBindingScope
 
 	~FNessBindingScope()
 	{
-		GUE.Defaults.Drop(Transform.BindId);
-		GUE.Defaults.Drop(Guid.BindId);
-		GUE.Defaults.Drop(Color.BindId);
-		GUE.Defaults.Drop(LinearColor.BindId);
-		GUE.Defaults.Drop(InstancedStruct.BindId);
-		GUE.Defaults.Drop(InstancedStructContainer.BindId);
-		GUE.Defaults.Drop(PropertyBagContainerTypes.BindId);
 		GUE.Defaults.Drop(InlineMulticast.BindId);
 
 		// Base properties; with unique schemas for saving/loading
