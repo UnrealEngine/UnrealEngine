@@ -8,6 +8,8 @@
 #include "Math/Vector.h"
 #include "RHIFeatureLevel.h"
 
+class UWorld;
+
 namespace UE::DebugDraw
 {
 	/**
@@ -26,6 +28,39 @@ namespace UE::DebugDraw
 	 */
 	inline constexpr int32 SphereMaxSidesUserFloor = 4;
 	inline constexpr int32 SphereMaxSidesUserCeiling = 24;
+
+	/**
+	 * RAII scope that publishes the UWorld an IDebugDrawShapeSink call batch belongs to.
+	 * Implementations read it back via GetCurrentWorld() instead of taking World as a parameter on every virtual.
+	 *
+	 * The thread_local slot backing this lives in DebugDrawShapeSinkCache.cpp, not inline here, on purpose: this header
+	 * is included by both Engine.dll (DrawDebugHelpers.cpp, the writer) and the DebugDraw plugin's own DLL (the reader).
+	 * An inline thread_local class member gets a SEPARATE copy baked into each DLL that includes the header - the two
+	 * modules would each see their own always-nullptr slot instead of sharing one, so every scope push would be
+	 * invisible to the reader and every shape would resolve to the scene-agnostic key.
+	 * ENGINE_API on the methods below is what makes DebugDraw.dll call back into Engine.dll's single shared slot
+	 * instead of linking its own.
+	 * Backed by a thread_local slot rather than a plain static so a future off-GT caller gets its own slot instead of
+	 * racing with the GT one, even though every known caller today is GT-only (DrawDebugHelpers.cpp's dispatch gate,
+	 * VisualLoggerShaderPipeline.cpp's DispatchAllSources/EmitTimeline).
+	 * Nests correctly - restores the enclosing scope's world on destruction - so a caller does not need to know
+	 * whether one is already active before pushing its own.
+	 */
+	class FScopedDebugDrawWorld
+	{
+	public:
+		ENGINE_API explicit FScopedDebugDrawWorld(const UWorld* World);
+		ENGINE_API ~FScopedDebugDrawWorld();
+
+		FScopedDebugDrawWorld(const FScopedDebugDrawWorld&) = delete;
+		FScopedDebugDrawWorld& operator=(const FScopedDebugDrawWorld&) = delete;
+
+		/** The world the innermost active scope was constructed with, or nullptr with no scope currently active. */
+		static ENGINE_API const UWorld* GetCurrentWorld();
+
+	private:
+		const UWorld* PreviousWorld;
+	};
 }
 
 /**
@@ -37,6 +72,14 @@ namespace UE::DebugDraw
  * Each DrawDebug<Shape> function that can be migrated gets a method here; phases extend the surface incrementally.
  * Default no-op bodies mean a plugin that ships an older sink does not break the build when new methods are ADDED.
  * This protects additions only. Changing an existing method's signature requires deprecation.
+ *
+ * None of these methods take the world the shape was drawn for - the caller scopes it with
+ * UE::DebugDraw::FScopedDebugDrawWorld (above) before calling in, and an implementation that needs it reads
+ * UE::DebugDraw::FScopedDebugDrawWorld::GetCurrentWorld().
+ * The scope is what turns the world into a scene key (UWorld::Scene) and compares it by pointer; implementations
+ * must not defer or dereference the returned world past the call that read it.
+ * A caller that forgets to push the scope gets a world-agnostic shape (renders in every viewport) rather than a
+ * compile error, so review a new call site for a missing scope the way you would review for a missing null check.
  *
  * Fast-path contract (enforced by DrawDebugHelpers.cpp before dispatch): the caller is not on a dedicated server,
  * bPersistentLines is false, LifeTime is <= 0, and DrawDebugHelpers.UseShaderPipeline is on. The sink can assume

@@ -19,7 +19,8 @@ namespace
 {
 	constexpr int CircleSegments = 24;
 
-	void EmitLabel(const FVisualLogShapeElement* ElementToDraw,
+	void EmitLabel(const FSceneInterface* Scene,
+		const FVisualLogShapeElement* ElementToDraw,
 		const FVector& Position,
 		const FColor& Color,
 		const int Index,
@@ -46,21 +47,27 @@ namespace
 
 		if (Count == 1)
 		{
-			UE::DebugDraw::EnqueueLabel(Position, Color, ElementToDraw->Description, Policy);
+			UE::DebugDraw::EnqueueLabel(Scene, Position, Color, ElementToDraw->Description, Policy);
 		}
 		else
 		{
 			TStringBuilder<128> LabelBuilder;
 			LabelBuilder.Append(ElementToDraw->Description);
 			LabelBuilder.Appendf(TEXT("_%d"), Index);
-			UE::DebugDraw::EnqueueLabel(Position, Color, LabelBuilder.ToView(), Policy);
+			UE::DebugDraw::EnqueueLabel(Scene, Position, Color, LabelBuilder.ToView(), Policy);
 		}
 	}
 
 	// Utility wrapper for circles. Thin shim over UE::DebugDraw::Circle to centralize segment count.
-	void RenderCircle(const FVector& Center, const FVector& UpAxis, float Radius, float Thickness, const FColor& Color, UE::DebugDraw::EDepthTest Depth)
+	void RenderCircle(const FSceneInterface* Scene,
+		const FVector& Center,
+		const FVector& UpAxis,
+		float Radius,
+		float Thickness,
+		const FColor& Color,
+		UE::DebugDraw::EDepthTest Depth)
 	{
-		UE::DebugDraw::Circle(Center, UpAxis, Radius, CircleSegments, Color, Thickness, Depth);
+		UE::DebugDraw::Circle(Scene, Center, UpAxis, Radius, CircleSegments, Color, Thickness, Depth);
 	}
 
 	bool IsPolygonWindingCorrect(const TArray<FVector>& Verts)
@@ -147,6 +154,10 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 	}
 
 	const float InverseDPI = 1.f / Canvas->GetDPIScale();
+
+	// Key every emitted shape to the display world's scene so replay shapes render only in that world's viewports
+	// (see the scene-key contract in DebugDraw.h). Null world falls back to scene-agnostic.
+	const FSceneInterface* const Scene = UE::DebugDraw::GetSceneKey(World);
 
 	// Log lines and shape elements overwhelmingly share one category within an entry.
 	// Memoize the last decision of each caller-supplied gate so the per-element settings TMap lookups collapse to one per category run.
@@ -244,20 +255,20 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				if (ElementType == EVisualLoggerShapeElement::WireSphere)
 				{
 					// Three orthogonal great circles. Thickness 0 = hairline under the world-space Thickness semantics, matching ULineBatchComponent::DrawCircle defaults.
-					RenderCircle(Point, FVector(1, 0, 0), Radius, 0.0f, Color, Depth);
-					RenderCircle(Point, FVector(0, 1, 0), Radius, 0.0f, Color, Depth);
-					RenderCircle(Point, FVector(0, 0, 1), Radius, 0.0f, Color, Depth);
+					RenderCircle(Scene, Point, FVector(1, 0, 0), Radius, 0.0f, Color, Depth);
+					RenderCircle(Scene, Point, FVector(0, 1, 0), Radius, 0.0f, Color, Depth);
+					RenderCircle(Scene, Point, FVector(0, 0, 1), Radius, 0.0f, Color, Depth);
 				}
 				else if (Radius < UE_SMALL_NUMBER || ElementType == EVisualLoggerShapeElement::SinglePoint)
 				{
-					UE::DebugDraw::Point(Point, 16.0f, Color, Depth);
+					UE::DebugDraw::Point(Scene, Point, 16.0f, Color, Depth);
 				}
 				else
 				{
-					UE::DebugDraw::SolidSphere(Point, Radius, CircleSegments, Color, Depth);
+					UE::DebugDraw::SolidSphere(Scene, Point, Radius, CircleSegments, Color, Depth);
 				}
 
-				EmitLabel(ElementToDraw, Point, Color, Index, NumPoints, bShouldRenderLabel);
+				EmitLabel(Scene, ElementToDraw, Point, Color, Index, NumPoints, bShouldRenderLabel);
 			}
 		}
 			break;
@@ -269,7 +280,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				// User-supplied 2D polygon: render double-sided so it's visible from both above
 				// and below regardless of vertex order. WD-Translucent back-face cull would
 				// otherwise hide the polygon from one side.
-				UE::DebugDraw::MeshDoubleSided(MeshScratchVertices, MeshScratchIndices, Color, Depth);
+				UE::DebugDraw::MeshDoubleSided(Scene, MeshScratchVertices, MeshScratchIndices, Color, Depth);
 
 				// Cyan outline at thickness 2 matching the legacy AVLogRenderingActor path.
 				// The contrasting color makes the polygon edges readable against arbitrary fill colors.
@@ -282,7 +293,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					const FVector B = ElementToDraw->Points[(VIdx + 1) % NumPolyPoints] + CorridorOffset;
 					OutlineBatch.Add({ A, B, FColor::Cyan, 2.0f, Depth });
 				}
-				UE::DebugDraw::Lines(OutlineBatch);
+				UE::DebugDraw::Lines(Scene, OutlineBatch);
 			}
 			break;
 		case EVisualLoggerShapeElement::Mesh:
@@ -314,7 +325,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				}
 				// User-supplied mesh: winding is whatever the caller submitted. Render double-sided
 				// so the WD-Translucent back-face cull does not hide triangles wound the wrong way.
-				UE::DebugDraw::MeshDoubleSided(MeshScratchVertices, MeshScratchIndices, Color, Depth);
+				UE::DebugDraw::MeshDoubleSided(Scene, MeshScratchVertices, MeshScratchIndices, Color, Depth);
 			}
 			break;
 		case EVisualLoggerShapeElement::Segment:
@@ -326,9 +337,9 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 				{
 					SegmentBatch.Add({ Location[0], Location[1], Color, Thickness, Depth });
-					EmitLabel(ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+					EmitLabel(Scene, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 				}
-				UE::DebugDraw::Lines(SegmentBatch);
+				UE::DebugDraw::Lines(Scene, SegmentBatch);
 			}
 			break;
 		case EVisualLoggerShapeElement::Path:
@@ -343,7 +354,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					PathBatch.Add({ Location, CurrentLocation, Color, Thickness, Depth });
 					Location = CurrentLocation;
 				}
-				UE::DebugDraw::Lines(PathBatch);
+				UE::DebugDraw::Lines(Scene, PathBatch);
 			}
 			break;
 		case EVisualLoggerShapeElement::Box:
@@ -363,13 +374,13 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					const FQuat Rotation = Transform.GetRotation();
 					if (bWire)
 					{
-						UE::DebugDraw::Box(WorldCenter, Extent, Rotation, Color, Thickness, Depth);
+						UE::DebugDraw::Box(Scene, WorldCenter, Extent, Rotation, Color, Thickness, Depth);
 					}
 					else
 					{
-						UE::DebugDraw::SolidBox(WorldCenter, Extent, Rotation, Color, Depth);
+						UE::DebugDraw::SolidBox(Scene, WorldCenter, Extent, Rotation, Color, Depth);
 					}
-					EmitLabel(ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+					EmitLabel(Scene, ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -386,13 +397,13 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					const float Length = static_cast<float>(Angles.X);
 					if (bWire)
 					{
-						UE::DebugDraw::Cone(Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Thickness, Depth);
+						UE::DebugDraw::Cone(Scene, Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Thickness, Depth);
 					}
 					else
 					{
-						UE::DebugDraw::SolidCone(Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Depth);
+						UE::DebugDraw::SolidCone(Scene, Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Depth);
 					}
-					EmitLabel(ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
+					EmitLabel(Scene, ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -409,13 +420,13 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					const FVector Center = 0.5 * (Start + End);
 					if (bWire)
 					{
-						UE::DebugDraw::Cylinder(Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Thickness, Depth);
+						UE::DebugDraw::Cylinder(Scene, Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Thickness, Depth);
 					}
 					else
 					{
-						UE::DebugDraw::SolidCylinder(Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Depth);
+						UE::DebugDraw::SolidCylinder(Scene, Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Depth);
 					}
-					EmitLabel(ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
+					EmitLabel(Scene, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -436,13 +447,13 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					const FVector Center = Base + Rotation.RotateVector(FVector(0, 0, HalfHeight));
 					if (bWire)
 					{
-						UE::DebugDraw::Capsule(Center, HalfHeight, Radius, Rotation, Color, Thickness, Depth);
+						UE::DebugDraw::Capsule(Scene, Center, HalfHeight, Radius, Rotation, Color, Thickness, Depth);
 					}
 					else
 					{
-						UE::DebugDraw::SolidCapsule(Center, HalfHeight, Radius, Rotation, Color, Depth);
+						UE::DebugDraw::SolidCapsule(Scene, Center, HalfHeight, Radius, Rotation, Color, Depth);
 					}
-					EmitLabel(ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
+					EmitLabel(Scene, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -460,7 +471,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				const TArrayView Footprint(ElementToDraw->Points.GetData() + 1, ElementToDraw->Points.Num() - 1);
 
 				// Shared helper keeps this in lockstep with FImmediateRenderSink::DrawPulledConvex.
-				UE::RewindDebugger::VLog::DrawNavAreaPrism(Footprint, MinZ, MaxZ, Color, Depth);
+				UE::RewindDebugger::VLog::DrawNavAreaPrism(Scene, Footprint, MinZ, MaxZ, Color, Depth);
 			}
 			break;
 		case EVisualLoggerShapeElement::Arrow:
@@ -475,8 +486,8 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				constexpr float ShaftThickness = 0.0f;
 				for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 				{
-					UE::DebugDraw::Arrow(Location[0], Location[1], ArrowSize, Color, ShaftThickness, Depth);
-					EmitLabel(ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+					UE::DebugDraw::Arrow(Scene, Location[0], Location[1], ArrowSize, Color, ShaftThickness, Depth);
+					EmitLabel(Scene, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -493,16 +504,16 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					const float Thickness = ElementToDraw->Thickness;
 					if (!bWire)
 					{
-						UE::DebugDraw::SolidCircle(Center, UpAxis, Radius, CircleSegments, Color, Depth);
+						UE::DebugDraw::SolidCircle(Scene, Center, UpAxis, Radius, CircleSegments, Color, Depth);
 					}
 					// WireCircle always emits the outline; Solid Circle only when the caller asked for explicit thickness.
 					// Thickness is passed through unchanged - 0 means hairline (legacy default for UE_VLOG_CIRCLE / UE_VLOG_WIRECIRCLE),
 					// while UE_VLOG_CIRCLE_THICK / UE_VLOG_WIRECIRCLE_THICK propagate their requested width.
 					if (bWire || Thickness > 0)
 					{
-						RenderCircle(Center, UpAxis, Radius, Thickness, Color, Depth);
+						RenderCircle(Scene, Center, UpAxis, Radius, Thickness, Color, Depth);
 					}
-					EmitLabel(ElementToDraw, Center, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
+					EmitLabel(Scene, ElementToDraw, Center, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -515,8 +526,8 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					const FVector AxisLoc = ElementToDraw->Points[Index];
 					const FRotator AxisRot = ElementToDraw->Points[Index + 1].ToOrientationRotator();
 					const float Scale = static_cast<float>(ElementToDraw->Points[Index + 2].X);
-					UE::DebugDraw::CoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, Depth);
-					EmitLabel(ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
+					UE::DebugDraw::CoordinateSystem(Scene, AxisLoc, AxisRot, Scale, Thickness, Depth);
+					EmitLabel(Scene, ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -527,7 +538,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					, TEXT("FVisualLogEntry::AddWorldText always pushes exactly one anchor; any other count means a corrupted log entry. Got %d.")
 					, ElementToDraw->Points.Num()))
 				{
-					EmitLabel(ElementToDraw, ElementToDraw->Points[0], Color, /*Index*/ 0, /*Count*/ 1, bShouldRenderLabel);
+					EmitLabel(Scene, ElementToDraw, ElementToDraw->Points[0], Color, /*Index*/ 0, /*Count*/ 1, bShouldRenderLabel);
 				}
 			}
 			break;

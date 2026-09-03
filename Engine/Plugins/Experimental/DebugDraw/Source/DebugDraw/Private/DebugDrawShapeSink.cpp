@@ -10,6 +10,7 @@
 #include "DebugDraw.h"
 #include "DebugDrawInternal.h"
 #include "DebugDrawLabelPool.h"
+#include "Engine/World.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Engine/EngineTypes.h"
 #include "Features/IModularFeatures.h"
@@ -37,7 +38,7 @@ namespace UE::DebugDraw::Private
 	public:
 		virtual void DrawLine(const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
 		{
-			Line(Start, End, Color, Thickness, TranslateDepthPriority(DepthPriority));
+			Line(CurrentScene(), Start, End, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawLines(const TArrayView<const FLineSegment> Lines) override
@@ -49,88 +50,132 @@ namespace UE::DebugDraw::Private
 			{
 				Batch.Add({ Line.Start, Line.End, Line.Color, Line.Thickness, TranslateDepthPriority(Line.DepthPriority) });
 			}
-			DebugDraw::Lines(Batch);
+			DebugDraw::Lines(CurrentScene(), Batch);
 		}
 
 		virtual void DrawPoint(const FVector& Position, const FColor& Color, const float Size, const uint8 DepthPriority) override
 		{
-			Point(Position, Size, Color, TranslateDepthPriority(DepthPriority));
+			Point(CurrentScene(), Position, Size, Color, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawSphere(const FVector& Center, const float Radius, const int32 Segments, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
 		{
-			Sphere(Center, Radius, Segments, Color, Thickness, TranslateDepthPriority(DepthPriority));
+			Sphere(CurrentScene(), Center, Radius, Segments, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawBox(const FVector& Center, const FVector& Extent, const FQuat& Rotation, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
 		{
-			Box(Center, Extent, Rotation, Color, Thickness, TranslateDepthPriority(DepthPriority));
+			Box(CurrentScene(), Center, Extent, Rotation, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
-		virtual void DrawCapsule(const FVector& Center, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
+		virtual void DrawCapsule(const FVector& Center,
+			const float HalfHeight,
+			const float Radius,
+			const FQuat& Rotation,
+			const FColor& Color,
+			const float Thickness,
+			const uint8 DepthPriority) override
 		{
-			Capsule(Center, HalfHeight, Radius, Rotation, Color, Thickness, TranslateDepthPriority(DepthPriority));
+			Capsule(CurrentScene(), Center, HalfHeight, Radius, Rotation, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
-		virtual void DrawCylinder(const FVector& Start, const FVector& End, const float Radius, const int32 Segments, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
+		virtual void DrawCylinder(const FVector& Start,
+			const FVector& End,
+			const float Radius,
+			const int32 Segments,
+			const FColor& Color,
+			const float Thickness,
+			const uint8 DepthPriority) override
 		{
-			Cylinder(Start, End, Radius, Segments, Color, Thickness, TranslateDepthPriority(DepthPriority));
+			Cylinder(CurrentScene(), Start, End, Radius, Segments, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
-		virtual void DrawCone(const FVector& Origin, const FVector& Direction, const float Length, const float AngleWidth, const float AngleHeight, const int32 NumSides, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
+		virtual void DrawCone(const FVector& Origin,
+			const FVector& Direction,
+			const float Length,
+			const float AngleWidth,
+			const float AngleHeight,
+			const int32 NumSides,
+			const FColor& Color,
+			const float Thickness,
+			const uint8 DepthPriority) override
 		{
-			Cone(Origin, Direction, Length, AngleWidth, AngleHeight, NumSides, Color, Thickness, TranslateDepthPriority(DepthPriority));
+			Cone(CurrentScene(), Origin, Direction, Length, AngleWidth, AngleHeight, NumSides, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
-		virtual void DrawCircle(const FVector& Center, const FVector& UpAxis, const float Radius, const int32 NumSides, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
+		virtual void DrawCircle(const FVector& Center,
+			const FVector& UpAxis,
+			const float Radius,
+			const int32 NumSides,
+			const FColor& Color,
+			const float Thickness,
+			const uint8 DepthPriority) override
 		{
-			Circle(Center, UpAxis, Radius, NumSides, Color, Thickness, TranslateDepthPriority(DepthPriority));
+			Circle(CurrentScene(), Center, UpAxis, Radius, NumSides, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
-		virtual void DrawEllipse(const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, const int32 NumSides, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
+		virtual void DrawEllipse(const FVector& Center,
+			const FVector& MajorAxis,
+			const FVector& MinorAxis,
+			const int32 NumSides,
+			const FColor& Color,
+			const float Thickness,
+			const uint8 DepthPriority) override
 		{
-			Ellipse(Center, MajorAxis, MinorAxis, NumSides, Color, Thickness, TranslateDepthPriority(DepthPriority));
+			Ellipse(CurrentScene(), Center, MajorAxis, MinorAxis, NumSides, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawArrow(const FVector& Start, const FVector& End, const float Mag, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
 		{
 			// Mag is the arrowhead size; Thickness is the shaft / fin line width (0 = hairline).
-			Arrow(Start, End, Mag, Color, Thickness, TranslateDepthPriority(DepthPriority));
+			Arrow(CurrentScene(), Start, End, Mag, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawCoordinateSystem(const FVector& Location, const FRotator& Rotation, const float Scale, const float Thickness, const uint8 DepthPriority) override
 		{
-			CoordinateSystem(Location, Rotation, Scale, Thickness, TranslateDepthPriority(DepthPriority));
+			CoordinateSystem(CurrentScene(), Location, Rotation, Scale, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawSolidSphere(const FVector& Center, const float Radius, const int32 Segments, const FColor& Color, const uint8 DepthPriority) override
 		{
-			SolidSphere(Center, Radius, Segments, Color, TranslateDepthPriority(DepthPriority));
+			SolidSphere(CurrentScene(), Center, Radius, Segments, Color, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawSolidBox(const FVector& Center, const FVector& Extent, const FQuat& Rotation, const FColor& Color, const uint8 DepthPriority) override
 		{
-			SolidBox(Center, Extent, Rotation, Color, TranslateDepthPriority(DepthPriority));
+			SolidBox(CurrentScene(), Center, Extent, Rotation, Color, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawSolidCylinder(const FVector& Start, const FVector& End, const float Radius, const int32 Segments, const FColor& Color, const uint8 DepthPriority) override
 		{
-			SolidCylinder(Start, End, Radius, Segments, Color, TranslateDepthPriority(DepthPriority));
+			SolidCylinder(CurrentScene(), Start, End, Radius, Segments, Color, TranslateDepthPriority(DepthPriority));
 		}
 
-		virtual void DrawSolidCapsule(const FVector& Center, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const uint8 DepthPriority) override
+		virtual void DrawSolidCapsule(const FVector& Center,
+			const float HalfHeight,
+			const float Radius,
+			const FQuat& Rotation,
+			const FColor& Color,
+			const uint8 DepthPriority) override
 		{
-			SolidCapsule(Center, HalfHeight, Radius, Rotation, Color, TranslateDepthPriority(DepthPriority));
+			SolidCapsule(CurrentScene(), Center, HalfHeight, Radius, Rotation, Color, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawSolidCircle(const FVector& Center, const FVector& UpAxis, const float Radius, const int32 NumSides, const FColor& Color, const uint8 DepthPriority) override
 		{
-			SolidCircle(Center, UpAxis, Radius, NumSides, Color, TranslateDepthPriority(DepthPriority));
+			SolidCircle(CurrentScene(), Center, UpAxis, Radius, NumSides, Color, TranslateDepthPriority(DepthPriority));
 		}
 
-		virtual void DrawSolidCone(const FVector& Origin, const FVector& Direction, const float Length, const float AngleWidth, const float AngleHeight, const int32 NumSides, const FColor& Color, const uint8 DepthPriority) override
+		virtual void DrawSolidCone(const FVector& Origin,
+			const FVector& Direction,
+			const float Length,
+			const float AngleWidth,
+			const float AngleHeight,
+			const int32 NumSides,
+			const FColor& Color,
+			const uint8 DepthPriority) override
 		{
-			SolidCone(Origin, Direction, Length, AngleWidth, AngleHeight, NumSides, Color, TranslateDepthPriority(DepthPriority));
+			SolidCone(CurrentScene(), Origin, Direction, Length, AngleWidth, AngleHeight, NumSides, Color, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawLabel(const FVector& WorldLocation, const FStringView Description, const FColor& Color, const bool bSkipFrustumCull) override
@@ -141,13 +186,20 @@ namespace UE::DebugDraw::Private
 			const EFrustumCullPolicy Policy = bSkipFrustumCull
 				? EFrustumCullPolicy::Skip
 				: EFrustumCullPolicy::Apply;
-			EnqueueLabel(WorldLocation, Color, Description, Policy);
+			EnqueueLabel(CurrentScene(), WorldLocation, Color, Description, Policy);
 		}
 
 		virtual void DrawMesh(const TArrayView<const FVector> Verts, const TArrayView<const int32> Indices, const FColor& Color, const uint8 DepthPriority) override
 		{
 			// MeshDoubleSided emits each triangle in both windings so the surface stays visible regardless of producer winding.
-			MeshDoubleSided(Verts, Indices, Color, TranslateDepthPriority(DepthPriority));
+			MeshDoubleSided(CurrentScene(), Verts, Indices, Color, TranslateDepthPriority(DepthPriority));
+		}
+
+	private:
+		/** Scene key for the world the caller pushed via UE::DebugDraw::FScopedDebugDrawWorld before calling into this sink. */
+		static const FSceneInterface* CurrentScene()
+		{
+			return GetSceneKey(UE::DebugDraw::FScopedDebugDrawWorld::GetCurrentWorld());
 		}
 	};
 

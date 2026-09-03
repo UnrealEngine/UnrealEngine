@@ -9,6 +9,8 @@
 #include "Templates/RefCounting.h"
 #include "VisualLogger/VisualLoggerDefines.h"
 
+class FSceneInterface;
+
 // The view extension and its global shaders exist only to present the debug-draw pools.
 // When UE_DEBUG_RENDERING_ENABLED is off the pools are never allocated and nothing constructs this extension.
 // Guard it out to match the public API (DebugDraw.h) and the module lifecycle (DebugDrawModule.cpp).
@@ -57,13 +59,25 @@ protected:
 	static constexpr int32 MaxAtlasPages = 32;
 
 private:
+	/**
+	 * Element run of a Frame*Buffer_RT that the current view family draws: the scene-agnostic run and the run keyed to the
+	 * family's own scene, at most two per tier (see FFrameData_RT::Ranges).
+	 * One DrawPrimitive per window.
+	 */
+	struct FDrawWindow
+	{
+		int32 FirstIndex = 0;
+		int32 Count = 0;
+	};
+	using FDrawWindowArray = TArray<FDrawWindow, TInlineAllocator<2>>;
+
 	/** Valid for the duration of a single RDG build; populated in PostRenderViewFamily, consumed per view. */
 	FRDGBufferRef FrameLineBuffer_RT[NumTiers] = {};
 	FRDGBufferRef FrameTriangleBuffer_RT[NumTiers] = {};
 	FRDGBufferRef FramePointBuffer_RT[NumTiers] = {};
-	int32 FrameLineCount_RT[NumTiers] = {};
-	int32 FrameTriangleCount_RT[NumTiers] = {};
-	int32 FramePointCount_RT[NumTiers] = {};
+	FDrawWindowArray FrameLineWindows_RT[NumTiers];
+	FDrawWindowArray FrameTriangleWindows_RT[NumTiers];
+	FDrawWindowArray FramePointWindows_RT[NumTiers];
 	FRDGTextureRef FrameTargetTexture_RT = nullptr;
 
 	/**
@@ -83,12 +97,16 @@ private:
 	/**
 	 * Per-tier, per-atlas-page text rendering ranges into FrameTextGlyphBuffer_RT[Tier].
 	 * Each entry is one DrawPrimitive invocation; the atlas-page index selects which RHITexture to bind.
+	 * Scene is the run the glyphs came from: the pooled page-sorted upload is shared by every family of a generation and
+	 * carries every scene's glyphs, so the text pass skips the ranges keyed to another scene.
+	 * A family-local sorted upload (the WD-Translucent camera sort) is pre-filtered and marks its ranges nullptr.
 	 */
 	struct FTextPageRange
 	{
 		int32 BaseInstance = 0;
 		int32 NumInstances = 0;
 		uint8 AtlasPage = 0;
+		const FSceneInterface* Scene = nullptr;
 	};
 	FRDGBufferRef FrameTextGlyphBuffer_RT[NumTiers] = {};
 	TArray<FTextPageRange, TInlineAllocator<8>> FrameTextRanges_RT[NumTiers];

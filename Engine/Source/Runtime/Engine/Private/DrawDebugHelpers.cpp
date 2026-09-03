@@ -74,7 +74,12 @@ namespace UE::Private
 	 *   - The DebugDraw plugin is not loaded / has not registered yet.
 	 *
 	 * Each DrawDebug* helper calls this once:
-	 *     if (IDebugDrawShapeSink* const Sink = TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime)) { Sink->DrawXxx(...); return; }
+	 *     if (IDebugDrawShapeSink* const Sink = TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime))
+	 *     {
+	 *         UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
+	 *         Sink->DrawXxx(...);
+	 *         return;
+	 *     }
 	 *
 	 * Sink lookup is cached behind UE::Debug::TryGetShapeSink (Engine-private FDebugDrawShapeSinkCache + IModularFeatures register/unregister delegates), so the hot path is a plain pointer load after the CVar / persistence / feature-level / dedicated-server gates.
 	 * Game-thread only: the GEngine->GetNetMode call below is itself GT-only and the cache enforces that contract.
@@ -210,6 +215,7 @@ void DrawDebugLine(const UWorld* InWorld, FVector const& LineStart, FVector cons
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawLine(LineStart, LineEnd, Color, Thickness, DepthPriority);
 		return;
 	}
@@ -235,6 +241,7 @@ void DrawDebugPoint(const UWorld* InWorld, FVector const& Position, float Size, 
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawPoint(Position, Color, Size, DepthPriority);
 		return;
 	}
@@ -266,6 +273,7 @@ void DrawDebugDirectionalArrow(const UWorld* InWorld, FVector const& LineStart, 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
 		// Shaft + head fins render at Thickness (0 = hairline); UE::DebugDraw::Arrow honors it, so thick shafts no longer fall back to the LineBatcher.
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawArrow(LineStart, LineEnd, ArrowSize, Color, Thickness, DepthPriority);
 		return;
 	}
@@ -291,6 +299,7 @@ void DrawDebugBox(const UWorld* InWorld, FVector const& Center, FVector const& B
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawBox(Center, Box, FQuat::Identity, Color, Thickness, DepthPriority);
 		return;
 	}
@@ -317,6 +326,7 @@ void DrawDebugBox(const UWorld* InWorld, FVector const& Center, FVector const& B
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawBox(Center, Box, Rotation, Color, Thickness, DepthPriority);
 		return;
 	}
@@ -344,6 +354,7 @@ void DrawDebugMesh(const UWorld* InWorld, TArray<FVector> const& Verts, TArray<i
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawMesh(Verts, Indices, Color, DepthPriority);
 		return;
 	}
@@ -377,6 +388,7 @@ void DrawDebugSolidBox(const UWorld* InWorld, FBox const& Box, FColor const& Col
 			LocalExtent.X * FMath::Abs(Scale.X),
 			LocalExtent.Y * FMath::Abs(Scale.Y),
 			LocalExtent.Z * FMath::Abs(Scale.Z));
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawSolidBox(WorldCenter, WorldExtent, Transform.GetRotation(), Color, DepthPriority);
 		return;
 	}
@@ -402,6 +414,7 @@ void DrawDebugSolidBox(const UWorld* InWorld, FVector const& Center, FVector con
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawSolidBox(Center, Extent, FQuat::Identity, Color, DepthPriority);
 		return;
 	}
@@ -418,6 +431,7 @@ void DrawDebugSolidBox(const UWorld* InWorld, FVector const& Center, FVector con
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawSolidBox(Center, Extent, Rotation, Color, DepthPriority);
 		return;
 	}
@@ -480,6 +494,7 @@ void DrawDebugCoordinateSystem(const UWorld* InWorld, FVector const& AxisLoc, FR
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawCoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, DepthPriority);
 		return;
 	}
@@ -524,6 +539,7 @@ ENGINE_API void DrawDebugCrosshairs(const UWorld* InWorld, FVector const& AxisLo
 			{AxisLoc - Y*Scale, AxisLoc + Y*Scale, Color, 0.f, DepthPriority},
 			{AxisLoc - Z*Scale, AxisLoc + Z*Scale, Color, 0.f, DepthPriority},
 		};
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawLines(Segments);
 		return;
 	}
@@ -589,6 +605,8 @@ void DrawDebugCircle(const UWorld* InWorld, const FMatrix& TransformMatrix, doub
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
+
 		// Trace the ring on the matrix's Y/Z axes so non-uniform scale renders the correct ellipse (matches InternalDrawDebugCircle's Center + Radius * (AxisY*cos + AxisZ*sin)).
 		const FVector Center = TransformMatrix.GetOrigin();
 		const FVector AxisY = TransformMatrix.GetScaledAxis(EAxis::Y);
@@ -688,6 +706,7 @@ void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radi
 			ArcSegments.Add({PrevVertex, NextVertex, Color, Thickness, DepthPriority});
 			PrevVertex = NextVertex;
 		}
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawLines(ArcSegments);
 		return;
 	}
@@ -750,6 +769,7 @@ void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radi
 			ArcSegments.Add({PrevVertex, NextVertex, Color, Thickness, DepthPriority});
 			PrevVertex = NextVertex;
 		}
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawLines(ArcSegments);
 		return;
 	}
@@ -796,6 +816,8 @@ void DrawDebug2DDonut(const UWorld* InWorld, const FMatrix& TransformMatrix, flo
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
+
 		// Two concentric rings + 4 radial connectors, traced on the matrix's Y/Z axes so non-uniform scale renders elliptical rings (matches the LineBatcher path).
 		const FVector Center = TransformMatrix.GetOrigin();
 		const FVector AxisY = TransformMatrix.GetScaledAxis(EAxis::Y);
@@ -853,6 +875,7 @@ void DrawDebugSphere(const UWorld* InWorld, FVector const& Center, float Radius,
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawSphere(Center, Radius, Segments, Color, Thickness, DepthPriority);
 		return;
 	}
@@ -879,6 +902,7 @@ void DrawDebugCylinder(const UWorld* InWorld, FVector const& Start, FVector cons
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawCylinder(Start, End, Radius, Segments, Color, Thickness, DepthPriority);
 		return;
 	}
@@ -958,6 +982,7 @@ void DrawDebugAltCone(const UWorld* InWorld, FVector const& Origin, FRotator con
 		Emit(Origin, EndPoint - Right - HalfUp);
 		Emit(Origin, EndPoint - Right + HalfUp);
 
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawLines(Segments);
 		return;
 	}
@@ -1034,6 +1059,7 @@ void DrawDebugCone(const UWorld* InWorld, FVector const& Origin, FVector const& 
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawCone(Origin, Direction, Length, AngleWidth, AngleHeight, NumSides, DrawColor, Thickness, DepthPriority);
 		return;
 	}
@@ -1165,6 +1191,7 @@ void DrawDebugCapsule(const UWorld* InWorld, FVector const& Center, float HalfHe
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(InWorld);
 		Sink->DrawCapsule(Center, HalfHeight, Radius, Rotation, Color, Thickness, DepthPriority);
 		return;
 	}

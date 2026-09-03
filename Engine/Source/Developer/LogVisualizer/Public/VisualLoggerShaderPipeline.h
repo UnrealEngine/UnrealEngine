@@ -8,6 +8,7 @@
 #define UE_API LOGVISUALIZER_API
 
 class UCanvas;
+class UWorld;
 
 /**
  * Shader-pipeline dispatch surface for SVisualLogger replay + RewindDebugger live replay.
@@ -37,8 +38,15 @@ namespace UE::VisualLogger::ShaderPipeline
 	 * Per-frame emit of one timeline's cached shapes through the IDebugDrawShapeSink modular feature (same sink DrawDebug helpers and FVisualLogger immediate-render use).
 	 * No-op when no implementation is registered (DebugDraw plugin unloaded).
 	 * Walks every migrated shape array + the LogEntriesPath polyline; labels rely on the pool's published-view-set frustum cull (no per-canvas pre-cull).
+	 *
+	 * World scopes the shapes to that world's viewports (pushed via UE::DebugDraw::FScopedDebugDrawWorld internally); the
+	 * overload without it emits world-agnostic shapes that render in every viewport.
 	 */
-	UE_API void EmitTimeline(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes);
+	UE_API void EmitTimeline(const UWorld* World, const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes);
+	inline void EmitTimeline(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
+	{
+		EmitTimeline(nullptr, Shapes);
+	}
 
 	/**
 	 * Opt this actor into the per-frame "VisLog" UDebugDrawService callback that dispatches each registered source through EmitTimeline.

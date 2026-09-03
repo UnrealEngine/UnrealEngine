@@ -13,6 +13,8 @@
 
 #define UE_API REWINDDEBUGGERVLOGRUNTIME_API
 
+class FSceneInterface;
+
 namespace UE::RewindDebugger::VLog
 {
 	/**
@@ -20,13 +22,14 @@ namespace UE::RewindDebugger::VLog
 	 * Both the live immediate-render sink (FImmediateRenderSink) and the trace replay path (FVisualLogEntryRenderer) need this exact decomposition;
 	 * centralizing it here is the only way to keep them in lockstep when the geometry recipe changes.
 	 *
+	 * @param Scene   Scene key the prism is scoped to (see the scene-key contract in DebugDraw.h); nullptr renders in every viewport.
 	 * @param Points  Convex polygon footprint in world space. Z is ignored (replaced by MinZ/MaxZ). Caller passes the unique vertex set, no sentinel/duplicate.
 	 * @param MinZ    Bottom-cap Z, in world space.
 	 * @param MaxZ    Top-cap Z, in world space.
 	 * @param Color   Fill + outline color. Walls and caps emit double-winding so the prism is visible from inside-the-shape camera positions and from below.
 	 * @param Depth   Depth behavior for the prism
 	 */
-	UE_API void DrawNavAreaPrism(TArrayView<const FVector> Points, double MinZ, double MaxZ, const FColor& Color, DebugDraw::EDepthTest Depth = DebugDraw::EDepthTest::WorldDepth);
+	UE_API void DrawNavAreaPrism(const FSceneInterface* Scene, TArrayView<const FVector> Points, double MinZ, double MaxZ, const FColor& Color, DebugDraw::EDepthTest Depth = DebugDraw::EDepthTest::WorldDepth);
 }
 
 #undef UE_API

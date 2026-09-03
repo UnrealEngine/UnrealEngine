@@ -14,7 +14,7 @@ namespace
 	constexpr float NavPrismEdgeThickness = 0.0f;
 
 	// Fan-triangulate a convex polygon at a fixed Z, double-emitting each triangle so the cap is visible from above and below under WD-Translucent CM_CW culling.
-	void EmitDoubleSidedFan(const TArrayView<const FVector> Points, const float CapZ, const FColor& Color, const UE::DebugDraw::EDepthTest Depth)
+	void EmitDoubleSidedFan(const FSceneInterface* Scene, const TArrayView<const FVector> Points, const float CapZ, const FColor& Color, const UE::DebugDraw::EDepthTest Depth)
 	{
 		const int32 NumPoints = Points.Num();
 		if (NumPoints < 3)
@@ -26,13 +26,18 @@ namespace
 		{
 			const FVector A(Points[Idx].X, Points[Idx].Y, CapZ);
 			const FVector B(Points[Idx + 1].X, Points[Idx + 1].Y, CapZ);
-			UE::DebugDraw::Triangle(Anchor, A, B, Color, Depth);
-			UE::DebugDraw::Triangle(Anchor, B, A, Color, Depth);
+			UE::DebugDraw::Triangle(Scene, Anchor, A, B, Color, Depth);
+			UE::DebugDraw::Triangle(Scene, Anchor, B, A, Color, Depth);
 		}
 	}
 }
 
-void DrawNavAreaPrism(const TArrayView<const FVector> Points, const double MinZ, const double MaxZ, const FColor& Color, const UE::DebugDraw::EDepthTest Depth)
+void DrawNavAreaPrism(const FSceneInterface* Scene,
+	const TArrayView<const FVector> Points,
+	const double MinZ,
+	const double MaxZ,
+	const FColor& Color,
+	const UE::DebugDraw::EDepthTest Depth)
 {
 	const int32 NumUnique = Points.Num();
 	if (NumUnique < 3)
@@ -43,8 +48,8 @@ void DrawNavAreaPrism(const TArrayView<const FVector> Points, const double MinZ,
 	// Walls: two triangles per adjacent pair, each emitted with both windings so the prism renders correctly from any camera position - including INSIDE the prism, where one-winding walls would all be screen-space back-faces under WD-Translucent CM_CW culling.
 	auto EmitWallTri = [&](const FVector& V0, const FVector& V1, const FVector& V2)
 	{
-		UE::DebugDraw::Triangle(V0, V1, V2, Color, Depth);
-		UE::DebugDraw::Triangle(V0, V2, V1, Color, Depth);
+		UE::DebugDraw::Triangle(Scene, V0, V1, V2, Color, Depth);
+		UE::DebugDraw::Triangle(Scene, V0, V2, V1, Color, Depth);
 	};
 	for (int32 Idx = 0; Idx < NumUnique; ++Idx)
 	{
@@ -60,8 +65,8 @@ void DrawNavAreaPrism(const TArrayView<const FVector> Points, const double MinZ,
 
 	// Caps.
 	// Fan triangulation is correct for convex input (which is the contract for both UE_VLOG_PULLEDCONVEX call paths).
-	EmitDoubleSidedFan(Points, static_cast<float>(MaxZ), Color, Depth);
-	EmitDoubleSidedFan(Points, static_cast<float>(MinZ), Color, Depth);
+	EmitDoubleSidedFan(Scene, Points, static_cast<float>(MaxZ), Color, Depth);
+	EmitDoubleSidedFan(Scene, Points, static_cast<float>(MinZ), Color, Depth);
 
 	// Top + bottom edge outlines at explicit Z (replace, not add).
 	// Batched: 2 * NumUnique segments share one color + depth, so one Lines() call pays one pool reservation total.
@@ -73,7 +78,7 @@ void DrawNavAreaPrism(const TArrayView<const FVector> Points, const double MinZ,
 		EdgeBatch.Add({ FVector(Pa.X, Pa.Y, MaxZ), FVector(Pb.X, Pb.Y, MaxZ), Color, NavPrismEdgeThickness, Depth });
 		EdgeBatch.Add({ FVector(Pa.X, Pa.Y, MinZ), FVector(Pb.X, Pb.Y, MinZ), Color, NavPrismEdgeThickness, Depth });
 	}
-	UE::DebugDraw::Lines(EdgeBatch);
+	UE::DebugDraw::Lines(Scene, EdgeBatch);
 }
 
 } // UE::RewindDebugger::VLog

@@ -54,6 +54,7 @@ float3   PreViewTranslation;
 float3   CameraX;
 float3   CameraY;
 float2   ViewportSizePx;
+uint     FirstPointIndex;   // Offset into the shared PointDataBuffer for this draw's scene-keyed range.
 uint     PointCount;
 
 float4 UnpackColorR8G8B8A8(uint Packed)
@@ -71,7 +72,7 @@ void MainVS(
 	out float4 OutPosition : SV_POSITION,
 	out nointerpolation float4 OutColor : COLOR0)
 {
-	const uint SafeIndex = min(InstanceID, PointCount - 1u);
+	const uint SafeIndex = FirstPointIndex + min(InstanceID, PointCount - 1u);
 	const FGpuPoint PointData = PointDataBuffer[SafeIndex];
 
 	const float3 TranslatedPos = PointData.Position + PreViewTranslation;

@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Debug/DebugDrawShapeSink.h"
+#include "DebugDrawScenePartition.h"
 #include "HAL/Platform.h"
 #include "Math/Matrix.h"
 #include "Math/Vector.h"
@@ -14,6 +15,7 @@
 
 #include <atomic>
 
+class FSceneInterface;
 struct FSdfGlyphFontAtlasData;
 DECLARE_LOG_CATEGORY_EXTERN(LogDebugDraw, Log, All);
 
@@ -27,6 +29,16 @@ namespace UE::DebugDraw::Private
 	{
 		return FeatureLevel >= MinSupportedFeatureLevel;
 	}
+
+	/**
+	 * One scene's contiguous run inside a published tier array.
+	 * Key is the FSceneInterface the primitives were submitted for,
+	 * nullptr for the scene-agnostic run that every view family draws.
+	 * See the scene-key contract in DebugDraw.h.
+	 */
+	using FSceneRange = TKeyRange<const FSceneInterface*>;
+	/** Inline capacity covers the editor world, one PIE world and a preview or two without allocating. */
+	using FSceneRangeArray = TArray<FSceneRange, TInlineAllocator<4>>;
 
 	/**
 	 * GPU-side line record.
@@ -67,6 +79,10 @@ namespace UE::DebugDraw::Private
 	 * Writer threads atomically reserve a slot via fetch_add; overflow drops the primitive and sets bOverflowed.
 	 * Frame end snapshots the pool contents to the render thread and resets the cursor for the next frame.
 	 *
+	 * Scenes parallels Storage and records the scene key each slot was submitted for.
+	 * It never reaches the GPU: the snapshot partitions Storage by it (see PartitionByKey) so the render thread receives
+	 * per-scene runs instead of per-slot keys.
+	 *
 	 * WriteCursor occupies its own cache line so concurrent fetch_add traffic on it does not invalidate adjacent state.
 	 * bOverflowed sits on the same line as WriteCursor: it is only written on the rare over-cap path, so adjacency does not
 	 * create real false sharing, and grouping them onto one line reclaims a full cache-line slot of padding vs the prior
@@ -77,12 +93,13 @@ namespace UE::DebugDraw::Private
 	struct FLinePool
 	{
 		TArray<FGpuLine> Storage;
+		TArray<const FSceneInterface*> Scenes;
 		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
 		std::atomic<int32> bOverflowed{ 0 };
 
 		void Init(int32 MaxLines);
 		void Reset();
-		int32 Snapshot(TArray<FGpuLine>& OutLines);
+		int32 Snapshot(TArray<FGpuLine>& OutLines, FSceneRangeArray& OutRanges);
 	};
 
 	/**
@@ -113,12 +130,13 @@ namespace UE::DebugDraw::Private
 	struct FTrianglePool
 	{
 		TArray<FGpuTriangle> Storage;
+		TArray<const FSceneInterface*> Scenes;
 		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
 		std::atomic<int32> bOverflowed{ 0 };
 
 		void Init(int32 MaxTriangles);
 		void Reset();
-		int32 Snapshot(TArray<FGpuTriangle>& OutTriangles);
+		int32 Snapshot(TArray<FGpuTriangle>& OutTriangles, FSceneRangeArray& OutRanges);
 	};
 
 	FTrianglePool& GetTrianglePool(EPoolTier Tier);
@@ -152,12 +170,13 @@ namespace UE::DebugDraw::Private
 	struct FPointPool
 	{
 		TArray<FGpuPoint> Storage;
+		TArray<const FSceneInterface*> Scenes;
 		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
 		std::atomic<int32> bOverflowed{ 0 };
 
 		void Init(int32 MaxPoints);
 		void Reset();
-		int32 Snapshot(TArray<FGpuPoint>& OutPoints);
+		int32 Snapshot(TArray<FGpuPoint>& OutPoints, FSceneRangeArray& OutRanges);
 	};
 
 	FPointPool& GetPointPool(EPoolTier Tier);
@@ -192,19 +211,31 @@ namespace UE::DebugDraw::Private
 	struct FTextGlyphPool
 	{
 		TArray<FGpuTextGlyph> Storage;
+		TArray<const FSceneInterface*> Scenes;
 		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
 		std::atomic<int32> bOverflowed{ 0 };
 
 		void Init(int32 MaxGlyphs);
 		void Reset();
-		int32 Snapshot(TArray<FGpuTextGlyph>& OutGlyphs);
+		int32 Snapshot(TArray<FGpuTextGlyph>& OutGlyphs, FSceneRangeArray& OutRanges);
 	};
 
 	FTextGlyphPool& GetTextGlyphPool(EPoolTier Tier);
 
+	/** Per-scene runs of every tier of every pool, produced by the publish point alongside the snapshots they describe. */
+	struct FSceneRangesByTier
+	{
+		FSceneRangeArray Lines[(int32)EPoolTier::Count];
+		FSceneRangeArray Triangles[(int32)EPoolTier::Count];
+		FSceneRangeArray Points[(int32)EPoolTier::Count];
+		FSceneRangeArray TextGlyphs[(int32)EPoolTier::Count];
+	};
+
 	/**
 	 * Render-thread frame data handed off from the game thread at the frame's publish point (see PublishFrameIfNeeded).
-	 * Lines / Triangles / Points / TextGlyphs are indexed by EPoolTier.
+	 * Lines / Triangles / Points / TextGlyphs are indexed by EPoolTier, each laid out as the per-scene runs its Ranges entry
+	 * describes (scene-agnostic run first).
+	 * A view family draws the scene-agnostic run plus the run keyed to its own scene.
 	 *
 	 * TextAtlasPageTextures holds bake-time FTextureRHIRef handles keyed by the combined atlas-page index in FGpuTextGlyph::AtlasPage.
 	 * Shipping the RHI handles (instead of FSlateShaderResource* wrappers or re-fetching via GetAtlasPageResource) survives:
@@ -218,6 +249,7 @@ namespace UE::DebugDraw::Private
 		TArray<FGpuTriangle> Triangles[(int32)EPoolTier::Count];
 		TArray<FGpuPoint> Points[(int32)EPoolTier::Count];
 		TArray<FGpuTextGlyph> TextGlyphs[(int32)EPoolTier::Count];
+		FSceneRangesByTier Ranges;
 		TArray<FTextureRHIRef> TextAtlasPageTextures;
 		/**
 		 * Bumped by each handoff.

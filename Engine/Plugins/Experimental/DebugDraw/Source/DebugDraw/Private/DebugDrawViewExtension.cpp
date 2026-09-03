@@ -48,6 +48,8 @@ namespace UE::DebugDraw::Private
 		SHADER_PARAMETER(FVector3f, PreViewTranslation)
 		SHADER_PARAMETER(FVector2f, ViewportSizePx)
 		SHADER_PARAMETER(float, NearClippingDistance)
+		// First*Index / *Count select the run of the shared per-tier buffer this draw covers; see FDrawWindow.
+		SHADER_PARAMETER(uint32, FirstLineIndex)
 		SHADER_PARAMETER(uint32, LineCount)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -61,6 +63,7 @@ namespace UE::DebugDraw::Private
 		SHADER_PARAMETER(FVector3f, CameraX)
 		SHADER_PARAMETER(FVector3f, CameraY)
 		SHADER_PARAMETER(FVector2f, ViewportSizePx)
+		SHADER_PARAMETER(uint32, FirstPointIndex)
 		SHADER_PARAMETER(uint32, PointCount)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -69,6 +72,7 @@ namespace UE::DebugDraw::Private
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGpuTriangle>, TriangleDataBuffer)
 		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
 		SHADER_PARAMETER(FVector3f, PreViewTranslation)
+		SHADER_PARAMETER(uint32, FirstTriangleIndex)
 		SHADER_PARAMETER(uint32, TriangleCount)
 		// Face-normal fake-light shading strength applied in the triangle PS (DebugDrawTriangle.usf).
 		// 0 = no lighting (flat unlit), 0.3 = default.
@@ -525,9 +529,9 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		FrameTriangleBuffer_RT[TierIdx] = nullptr;
 		FramePointBuffer_RT[TierIdx] = nullptr;
 		FrameTextGlyphBuffer_RT[TierIdx] = nullptr;
-		FrameLineCount_RT[TierIdx] = 0;
-		FrameTriangleCount_RT[TierIdx] = 0;
-		FramePointCount_RT[TierIdx] = 0;
+		FrameLineWindows_RT[TierIdx].Reset();
+		FrameTriangleWindows_RT[TierIdx].Reset();
+		FramePointWindows_RT[TierIdx].Reset();
 		FrameTextRanges_RT[TierIdx].Reset();
 	}
 	FrameTargetTexture_RT = nullptr;
@@ -578,27 +582,43 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		}
 	}
 
+	// A family draws the scene-agnostic run plus the run keyed to its own scene (see the scene-key contract in DebugDraw.h).
+	// Pointer compare only: FamilyScene is never dereferenced here.
+	const FSceneInterface* const FamilyScene = InViewFamily.Scene;
+	auto SelectWindows = [FamilyScene](const FSceneRangeArray& Ranges, FDrawWindowArray& OutWindows) -> int32
+	{
+		int32 Total = 0;
+		for (const FSceneRange& Range : Ranges)
+		{
+			if (Range.Key == nullptr || Range.Key == FamilyScene)
+			{
+				OutWindows.Add({ Range.Offset, Range.Count });
+				Total += Range.Count;
+			}
+		}
+		return Total;
+	};
+
+	FDrawWindowArray TextWindows[NumTiers];
 	bool bAnyPrimitives = false;
 	bool bAnyWorldDepth = false;
 	bool bAnyTextGlyphs = false;
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
-		if (FrameData.Lines[TierIdx].Num() > 0 || FrameData.Triangles[TierIdx].Num() > 0 || FrameData.Points[TierIdx].Num() > 0)
+		const bool bWorldDepthTier = TierIdx == static_cast<int32>(EPoolTier::WorldDepthOpaque) || TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent);
+		int32 TierCount = 0;
+		TierCount += SelectWindows(FrameData.Ranges.Lines[TierIdx], FrameLineWindows_RT[TierIdx]);
+		TierCount += SelectWindows(FrameData.Ranges.Triangles[TierIdx], FrameTriangleWindows_RT[TierIdx]);
+		TierCount += SelectWindows(FrameData.Ranges.Points[TierIdx], FramePointWindows_RT[TierIdx]);
+		const int32 TierGlyphCount = SelectWindows(FrameData.Ranges.TextGlyphs[TierIdx], TextWindows[TierIdx]);
+		if (TierGlyphCount > 0)
 		{
-			bAnyPrimitives = true;
-			if (TierIdx == static_cast<int32>(EPoolTier::WorldDepthOpaque) || TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent))
-			{
-				bAnyWorldDepth = true;
-			}
-		}
-		if (FrameData.TextGlyphs[TierIdx].Num() > 0)
-		{
-			bAnyPrimitives = true;
 			bAnyTextGlyphs = true;
-			if (TierIdx == static_cast<int32>(EPoolTier::WorldDepthOpaque) || TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent))
-			{
-				bAnyWorldDepth = true;
-			}
+		}
+		if (TierCount + TierGlyphCount > 0)
+		{
+			bAnyPrimitives = true;
+			bAnyWorldDepth |= bWorldDepthTier;
 		}
 	}
 
@@ -664,7 +684,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		}
 	}
 
-	// Per-family RT state (FrameLineBuffer_RT, FrameTriangleBuffer_RT, FrameLineCount_RT, FrameTriangleCount_RT, FrameTargetTexture_RT, FrameDepthTexture_RT)
+	// Per-family RT state (FrameLineBuffer_RT, FrameTriangleBuffer_RT, FrameLineWindows_RT, FrameTriangleWindows_RT, FrameTargetTexture_RT, FrameDepthTexture_RT)
 	// is overwritten on every PostRenderViewFamily_RenderThread call.
 	// RDG buffer lifetime is fine because the per-pass parameter blocks (see further down) capture the FRDGBuffer pointers up front; the lambdas do not read these members.
 	// The hazard is interleaved RDG builders: if the renderer kicks two view families through different builders concurrently and our PostRenderView_RenderThread fires
@@ -677,19 +697,39 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	// FMemStack is render-thread-safe; FMemMark drops everything allocated under it on scope exit.
 	FMemMark MemMark(FMemStack::Get());
 
+	// Gathers the family's windows of a tier array into one MemStack scratch array, for the per-family camera sort.
+	auto GatherWindows = [](const auto& Source, const FDrawWindowArray& Windows, auto& OutScratch)
+	{
+		int32 Total = 0;
+		for (const FDrawWindow& Window : Windows)
+		{
+			Total += Window.Count;
+		}
+		OutScratch.Reserve(Total);
+		for (const FDrawWindow& Window : Windows)
+		{
+			OutScratch.Append(Source.GetData() + Window.FirstIndex, Window.Count);
+		}
+	};
+
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
 		// The camera sort makes WD-Translucent content per-family; everything else is identical across families and shares one pooled upload per generation.
+		// A per-family upload holds only this family's windows, so it is drawn as one window from index 0; the shared upload holds every scene's
+		// runs and is drawn through the windows selected above.
 		const bool bViewDependentOrder = bSortTranslucent && TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent);
 
 		const TArray<FGpuLine>& Lines = FrameData.Lines[TierIdx];
-		if (Lines.Num() > 0)
+		if (FrameLineWindows_RT[TierIdx].Num() > 0)
 		{
 			if (bViewDependentOrder)
 			{
-				TArray<FGpuLine, TMemStackAllocator<>> SortedLines(Lines);
+				TArray<FGpuLine, TMemStackAllocator<>> SortedLines;
+				GatherWindows(Lines, FrameLineWindows_RT[TierIdx], SortedLines);
 				SortLinesByCameraDistance(SortedLines, PrimaryViewOrigin);
 				FrameLineBuffer_RT[TierIdx] = UploadLineBuffer(GraphBuilder, SortedLines);
+				FrameLineWindows_RT[TierIdx].Reset();
+				FrameLineWindows_RT[TierIdx].Add({ 0, SortedLines.Num() });
 			}
 			else if (CachedLineBuffers_RT[TierIdx].IsValid())
 			{
@@ -700,17 +740,19 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 				FrameLineBuffer_RT[TierIdx] = UploadLineBuffer(GraphBuilder, Lines);
 				CachedLineBuffers_RT[TierIdx] = GraphBuilder.ConvertToExternalBuffer(FrameLineBuffer_RT[TierIdx]);
 			}
-			FrameLineCount_RT[TierIdx] = Lines.Num();
 		}
 
 		const TArray<FGpuTriangle>& Triangles = FrameData.Triangles[TierIdx];
-		if (Triangles.Num() > 0)
+		if (FrameTriangleWindows_RT[TierIdx].Num() > 0)
 		{
 			if (bViewDependentOrder)
 			{
-				TArray<FGpuTriangle, TMemStackAllocator<>> SortedTriangles(Triangles);
+				TArray<FGpuTriangle, TMemStackAllocator<>> SortedTriangles;
+				GatherWindows(Triangles, FrameTriangleWindows_RT[TierIdx], SortedTriangles);
 				SortTrianglesByCameraDistance(SortedTriangles, PrimaryViewOrigin);
 				FrameTriangleBuffer_RT[TierIdx] = UploadTriangleBuffer(GraphBuilder, SortedTriangles);
+				FrameTriangleWindows_RT[TierIdx].Reset();
+				FrameTriangleWindows_RT[TierIdx].Add({ 0, SortedTriangles.Num() });
 			}
 			else if (CachedTriangleBuffers_RT[TierIdx].IsValid())
 			{
@@ -721,7 +763,6 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 				FrameTriangleBuffer_RT[TierIdx] = UploadTriangleBuffer(GraphBuilder, Triangles);
 				CachedTriangleBuffers_RT[TierIdx] = GraphBuilder.ConvertToExternalBuffer(FrameTriangleBuffer_RT[TierIdx]);
 			}
-			FrameTriangleCount_RT[TierIdx] = Triangles.Num();
 		}
 
 		// Points are uploaded once per handoff generation and shared across families, like AOT / WD-Op lines.
@@ -730,7 +771,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		// the shared upload path, and it matches the legacy batcher, which never sorted points either. Revisit if translucent
 		// point overlap becomes a real readability problem.
 		const TArray<FGpuPoint>& Points = FrameData.Points[TierIdx];
-		if (Points.Num() > 0)
+		if (FramePointWindows_RT[TierIdx].Num() > 0)
 		{
 			if (CachedPointBuffers_RT[TierIdx].IsValid())
 			{
@@ -741,19 +782,27 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 				FramePointBuffer_RT[TierIdx] = UploadPointBuffer(GraphBuilder, Points);
 				CachedPointBuffers_RT[TierIdx] = GraphBuilder.ConvertToExternalBuffer(FramePointBuffer_RT[TierIdx]);
 			}
-			FramePointCount_RT[TierIdx] = Points.Num();
 		}
 
-		// Text glyphs. WD-Tr above the threshold sorts (DistSq desc, AtlasPage asc) for correct alpha blend + page-bind clustering;
-		// everything else sorts by AtlasPage only. Index sort: 4 B per swap instead of 64 B.
-		// The page-only sort is deterministic on the data, so its result (buffer + page ranges) is shared across families like the line / triangle uploads.
+		// Text glyphs.
+		// WD-Tr above the threshold sorts this family's glyphs (DistSq desc, AtlasPage asc) for correct alpha blend +
+		// page-bind clustering; everything else sorts the whole tier by (scene run, AtlasPage) so each page range stays
+		// inside one scene's run and the text pass can skip the ranges keyed to other scenes.
+		// Index sort: 4 B per swap instead of 64 B.
+		// The page sort is deterministic on the data, so its result (buffer + page ranges) is shared across families
+		// like the line / triangle uploads.
 		const TArray<FGpuTextGlyph>& Glyphs = FrameData.TextGlyphs[TierIdx];
-		if (Glyphs.Num() > 0)
+		if (TextWindows[TierIdx].Num() > 0)
 		{
 			const int32 WdTrThreshold = GetTextWdTrSortThreshold();
+			int32 FamilyGlyphCount = 0;
+			for (const FDrawWindow& Window : TextWindows[TierIdx])
+			{
+				FamilyGlyphCount += Window.Count;
+			}
 			const bool bWdTrSort = bSortTranslucent
 				&& TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent)
-				&& Glyphs.Num() >= WdTrThreshold;
+				&& FamilyGlyphCount >= WdTrThreshold;
 
 			if (!bWdTrSort && CachedTextGlyphBuffers_RT[TierIdx].IsValid())
 			{
@@ -762,20 +811,43 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 				continue;
 			}
 
+			// Scene run of every glyph, for the shared sort's primary key and the per-range scene tag.
+			const FSceneRangeArray& SceneRuns = FrameData.Ranges.TextGlyphs[TierIdx];
+			TArray<int32, TMemStackAllocator<>> RunOfGlyph;
+			RunOfGlyph.SetNumUninitialized(Glyphs.Num());
+			for (int32 RunIndex = 0; RunIndex < SceneRuns.Num(); ++RunIndex)
+			{
+				const FSceneRange& Run = SceneRuns[RunIndex];
+				for (int32 i = Run.Offset; i < Run.Offset + Run.Count; ++i)
+				{
+					RunOfGlyph[i] = RunIndex;
+				}
+			}
+
 			TArray<int32, TMemStackAllocator<>> SortedIndices;
 			if (bWdTrSort)
 			{
+				// Family-local: only the glyphs of this family's windows take part.
+				SortedIndices.Reserve(FamilyGlyphCount);
+				for (const FDrawWindow& Window : TextWindows[TierIdx])
+				{
+					for (int32 i = Window.FirstIndex; i < Window.FirstIndex + Window.Count; ++i)
+					{
+						SortedIndices.Add(i);
+					}
+				}
+
 				const FVector3f PrimaryViewOriginF(PrimaryViewOrigin);
 
 				// Pre-cache DistSq so the comparator does an O(1) float load instead of recomputing per swap.
 				TArray<float, TMemStackAllocator<>> DistSqCache;
 				DistSqCache.SetNumUninitialized(Glyphs.Num());
-				for (int32 i = 0; i < Glyphs.Num(); ++i)
+				for (const int32 i : SortedIndices)
 				{
 					DistSqCache[i] = FVector3f::DistSquared(Glyphs[i].AnchorWorld, PrimaryViewOriginF);
 				}
 
-				IndexSortGlyphs(Glyphs, SortedIndices,
+				Algo::Sort(SortedIndices,
 					[&Glyphs, &DistSqCache](int32 IndexA, int32 IndexB)
 					{
 						const float DistSqA = DistSqCache[IndexA];
@@ -796,8 +868,14 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 			else
 			{
 				IndexSortGlyphs(Glyphs, SortedIndices,
-					[&Glyphs](int32 IndexA, int32 IndexB)
+					[&Glyphs, &RunOfGlyph](int32 IndexA, int32 IndexB)
 					{
+						const int32 RunA = RunOfGlyph[IndexA];
+						const int32 RunB = RunOfGlyph[IndexB];
+						if (RunA != RunB)
+						{
+							return RunA < RunB; // keep each scene's run contiguous
+						}
 						const uint8 PageA = Glyphs[IndexA].AtlasPage;
 						const uint8 PageB = Glyphs[IndexB].AtlasPage;
 						if (PageA != PageB)
@@ -810,7 +888,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 
 			// Scatter records into the upload buffer in sorted order.
 			TArray<FGpuTextGlyph, TMemStackAllocator<>> SortedGlyphs;
-			SortedGlyphs.SetNumUninitialized(Glyphs.Num());
+			SortedGlyphs.SetNumUninitialized(SortedIndices.Num());
 			for (int32 i = 0; i < SortedIndices.Num(); ++i)
 			{
 				SortedGlyphs[i] = Glyphs[SortedIndices[i]];
@@ -824,16 +902,26 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 				SortedGlyphs.GetData(),
 				SortedGlyphs.Num() * sizeof(FGpuTextGlyph));
 
-			// Build per-page contiguous ranges. Each range becomes one DrawPrimitive call binding that page's atlas.
-			uint8 CurrentPage = SortedGlyphs[0].AtlasPage;
+			// Build contiguous ranges, one DrawPrimitive each binding that page's atlas.
+			// The shared sort also breaks ranges at scene-run boundaries and tags them with the run's scene; the
+			// family-local sort is pre-filtered, so its ranges carry nullptr (drawn unconditionally).
+			auto RangeSceneOf = [bWdTrSort, &SceneRuns, &RunOfGlyph](const int32 GlyphIndex) -> const FSceneInterface*
+			{
+				return bWdTrSort ? nullptr : SceneRuns[RunOfGlyph[GlyphIndex]].Key;
+			};
+			uint8 CurrentPage = Glyphs[SortedIndices[0]].AtlasPage;
+			const FSceneInterface* CurrentScene = RangeSceneOf(SortedIndices[0]);
 			int32 RangeBase = 0;
 			int32 RangeCount = 0;
-			for (int32 i = 0; i < SortedGlyphs.Num(); ++i)
+			for (int32 i = 0; i < SortedIndices.Num(); ++i)
 			{
-				if (SortedGlyphs[i].AtlasPage != CurrentPage)
+				const uint8 Page = Glyphs[SortedIndices[i]].AtlasPage;
+				const FSceneInterface* RangeScene = RangeSceneOf(SortedIndices[i]);
+				if (Page != CurrentPage || RangeScene != CurrentScene)
 				{
-					FrameTextRanges_RT[TierIdx].Add({ RangeBase, RangeCount, CurrentPage });
-					CurrentPage = SortedGlyphs[i].AtlasPage;
+					FrameTextRanges_RT[TierIdx].Add({ RangeBase, RangeCount, CurrentPage, CurrentScene });
+					CurrentPage = Page;
+					CurrentScene = RangeScene;
 					RangeBase = i;
 					RangeCount = 0;
 				}
@@ -841,7 +929,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 			}
 			if (RangeCount > 0)
 			{
-				FrameTextRanges_RT[TierIdx].Add({ RangeBase, RangeCount, CurrentPage });
+				FrameTextRanges_RT[TierIdx].Add({ RangeBase, RangeCount, CurrentPage, CurrentScene });
 			}
 
 			if (!bWdTrSort)
@@ -927,7 +1015,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	bool bAnyPrimitives = false;
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
-		if (FrameLineCount_RT[TierIdx] > 0 || FrameTriangleCount_RT[TierIdx] > 0 || FramePointCount_RT[TierIdx] > 0 || FrameTextRanges_RT[TierIdx].Num() > 0)
+		if (FrameLineWindows_RT[TierIdx].Num() > 0 || FrameTriangleWindows_RT[TierIdx].Num() > 0 || FramePointWindows_RT[TierIdx].Num() > 0 || FrameTextRanges_RT[TierIdx].Num() > 0)
 		{
 			bAnyPrimitives = true;
 			break;
@@ -937,6 +1025,10 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	{
 		return;
 	}
+
+	// The shared text upload carries every scene's glyphs; only the scene-agnostic ranges and this family's own are drawn.
+	// Pointer compare only.
+	const FSceneInterface* const FamilyScene = InView.Family->Scene;
 
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 	// Strip the TAA jitter before projecting.
@@ -1008,10 +1100,11 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		}
 	};
 
-	auto IssueTrianglePass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewRect, &GetTierState, GlobalShaderMap](const int32 TierIdx)
+	auto IssueTrianglePass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewRect, &GetTierState, GlobalShaderMap]
+		(const int32 TierIdx, const FDrawWindow& Window)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_IssueTrianglePass_RT);
-		const int32 TriangleCount = FrameTriangleCount_RT[TierIdx];
+		const int32 TriangleCount = Window.Count;
 		if (TriangleCount <= 0 || FrameTriangleBuffer_RT[TierIdx] == nullptr)
 		{
 			return;
@@ -1022,6 +1115,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		Parameters->TriangleDataBuffer = GraphBuilder.CreateSRV(FrameTriangleBuffer_RT[TierIdx]);
 		Parameters->TranslatedWorldToClip = TranslatedWorldToClip;
 		Parameters->PreViewTranslation = PreViewTranslation;
+		Parameters->FirstTriangleIndex = static_cast<uint32>(Window.FirstIndex);
 		Parameters->TriangleCount = TriangleCount;
 		Parameters->FakeLightingAmplitude = FMath::Clamp(CVarFakeLightingAmplitude.GetValueOnRenderThread(), 0.0f, 1.0f);
 		Parameters->RenderTargets[0] = FRenderTargetBinding(FrameTargetTexture_RT, ERenderTargetLoadAction::ELoad);
@@ -1038,7 +1132,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		TShaderMapRef<FDebugDrawTrianglePS> PixelShader(GlobalShaderMap);
 
 		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("DebugDraw.Triangles[%s](%d)", State.DebugTag, TriangleCount),
+			RDG_EVENT_NAME("DebugDraw.Triangles[%s](%d @%d)", State.DebugTag, TriangleCount, Window.FirstIndex),
 			Parameters,
 			ERDGPassFlags::Raster,
 			[Parameters, VertexShader, PixelShader, TriangleCount, ViewRect, State](FRHICommandList& RHICmdList)
@@ -1076,10 +1170,10 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 			});
 	};
 
-	auto IssueLinePass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewportSizePx, &ViewRect, &GetTierState, &InView, GlobalShaderMap](const int32 TierIdx)
+	auto IssueLinePass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewportSizePx, &ViewRect, &GetTierState, &InView, GlobalShaderMap](const int32 TierIdx, const FDrawWindow& Window)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_IssueLinePass_RT);
-		const int32 LineCount = FrameLineCount_RT[TierIdx];
+		const int32 LineCount = Window.Count;
 		if (LineCount <= 0 || FrameLineBuffer_RT[TierIdx] == nullptr)
 		{
 			return;
@@ -1106,6 +1200,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		Parameters->PreViewTranslation = PreViewTranslation;
 		Parameters->ViewportSizePx = ViewportSizePx;
 		Parameters->NearClippingDistance = static_cast<float>(InView.NearClippingDistance);
+		Parameters->FirstLineIndex = static_cast<uint32>(Window.FirstIndex);
 		Parameters->LineCount = LineCount;
 		Parameters->RenderTargets[0] = FRenderTargetBinding(FrameTargetTexture_RT, ERenderTargetLoadAction::ELoad);
 		if (State.bAttachDepth)
@@ -1122,7 +1217,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		TShaderMapRef<FDebugDrawLinePS> PixelShader(GlobalShaderMap);
 
 		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("DebugDraw.Lines[%s](%d)", State.DebugTag, LineCount),
+			RDG_EVENT_NAME("DebugDraw.Lines[%s](%d @%d)", State.DebugTag, LineCount, Window.FirstIndex),
 			Parameters,
 			ERDGPassFlags::Raster,
 			[Parameters, VertexShader, HairlineVertexShader, PixelShader, LineCount, ViewRect, State](FRHICommandList& RHICmdList)
@@ -1177,10 +1272,10 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	};
 
 	auto IssuePointPass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &PointCameraX,
-		&PointCameraY, &ViewportSizePx, &ViewRect, &GetTierState, GlobalShaderMap](const int32 TierIdx)
+		&PointCameraY, &ViewportSizePx, &ViewRect, &GetTierState, GlobalShaderMap](const int32 TierIdx, const FDrawWindow& Window)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_IssuePointPass_RT);
-		const int32 PointCount = FramePointCount_RT[TierIdx];
+		const int32 PointCount = Window.Count;
 		if (PointCount <= 0 || FramePointBuffer_RT[TierIdx] == nullptr)
 		{
 			return;
@@ -1194,6 +1289,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		Parameters->CameraX = PointCameraX;
 		Parameters->CameraY = PointCameraY;
 		Parameters->ViewportSizePx = ViewportSizePx;
+		Parameters->FirstPointIndex = static_cast<uint32>(Window.FirstIndex);
 		Parameters->PointCount = PointCount;
 		Parameters->RenderTargets[0] = FRenderTargetBinding(FrameTargetTexture_RT, ERenderTargetLoadAction::ELoad);
 		if (State.bAttachDepth)
@@ -1209,7 +1305,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		TShaderMapRef<FDebugDrawPointPS> PixelShader(GlobalShaderMap);
 
 		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("DebugDraw.Points[%s](%d)", State.DebugTag, PointCount),
+			RDG_EVENT_NAME("DebugDraw.Points[%s](%d @%d)", State.DebugTag, PointCount, Window.FirstIndex),
 			Parameters,
 			ERDGPassFlags::Raster,
 			[Parameters, VertexShader, PixelShader, PointCount, ViewRect, State](FRHICommandList& RHICmdList)
@@ -1252,7 +1348,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	TArray<FRDGTextureRef, TInlineAllocator<8>> AtlasPageRDGCache;
 	AtlasPageRDGCache.SetNum(FrameAtlasPageTextures_RT.Num());
 
-	auto IssueTextPass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewportSizePx, &ViewRect, &GetTierState, &AtlasPageRDGCache, GlobalShaderMap](const int32 TierIdx)
+	auto IssueTextPass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewportSizePx, &ViewRect, &GetTierState, &AtlasPageRDGCache, FamilyScene, GlobalShaderMap](const int32 TierIdx)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_IssueTextPass_RT);
 		const TArray<FTextPageRange, TInlineAllocator<8>>& Ranges = FrameTextRanges_RT[TierIdx];
@@ -1268,6 +1364,10 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 
 		for (const FTextPageRange& Range : Ranges)
 		{
+			if (Range.Scene != nullptr && Range.Scene != FamilyScene)
+			{
+				continue;
+			}
 			if (Range.AtlasPage >= FrameAtlasPageTextures_RT.Num() || !FrameAtlasPageTextures_RT[Range.AtlasPage].IsValid())
 			{
 				// One-shot warn when an atlas page slot is null (Slate page not yet initialized, or ResolveAtlasPageTexture cast failed).
@@ -1378,17 +1478,49 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	// wireframe it sits on paints over it. This does narrow the 'lines on top' rule above to 'lines on top of fills'.
 	//
 	// Text always last within each tier: labels overlay their own shape geometry.
-	IssueTrianglePass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
-	IssueLinePass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
-	IssuePointPass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
+	//
+	// Windows within a tier draw in range order (scene-agnostic run first, then the family's own scene), so shapes drawn for the
+	// scene paint over scene-agnostic ones regardless of submission interleaving.
+	enum class EPassOrder
+	{
+		TrianglesFirst,
+		LinesFirst,
+	};
+	auto IssueTierPasses = [this, &IssueTrianglePass, &IssueLinePass, &IssuePointPass](const EPoolTier Tier, const EPassOrder Order)
+	{
+		const int32 TierIdx = static_cast<int32>(Tier);
+		if (Order == EPassOrder::LinesFirst)
+		{
+			for (const FDrawWindow& Window : FrameLineWindows_RT[TierIdx])
+			{
+				IssueLinePass(TierIdx, Window);
+			}
+			for (const FDrawWindow& Window : FrameTriangleWindows_RT[TierIdx])
+			{
+				IssueTrianglePass(TierIdx, Window);
+			}
+		}
+		else
+		{
+			for (const FDrawWindow& Window : FrameTriangleWindows_RT[TierIdx])
+			{
+				IssueTrianglePass(TierIdx, Window);
+			}
+			for (const FDrawWindow& Window : FrameLineWindows_RT[TierIdx])
+			{
+				IssueLinePass(TierIdx, Window);
+			}
+		}
+		for (const FDrawWindow& Window : FramePointWindows_RT[TierIdx])
+		{
+			IssuePointPass(TierIdx, Window);
+		}
+	};
+	IssueTierPasses(EPoolTier::WorldDepthOpaque, EPassOrder::TrianglesFirst);
 	IssueTextPass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
-	IssueLinePass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
-	IssueTrianglePass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
-	IssuePointPass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
+	IssueTierPasses(EPoolTier::WorldDepthTranslucent, EPassOrder::LinesFirst);
 	IssueTextPass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
-	IssueTrianglePass(static_cast<int32>(EPoolTier::AlwaysOnTop));
-	IssueLinePass(static_cast<int32>(EPoolTier::AlwaysOnTop));
-	IssuePointPass(static_cast<int32>(EPoolTier::AlwaysOnTop));
+	IssueTierPasses(EPoolTier::AlwaysOnTop, EPassOrder::TrianglesFirst);
 	IssueTextPass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 }
 

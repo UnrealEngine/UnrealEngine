@@ -56,7 +56,7 @@ class FLabelPool
 public:
 	void Init(int32 MaxLabels);
 	void Reset();
-	void Add(const FVector& WorldLocation, const FColor& Color, FStringView Description, EFrustumCullPolicy FrustumCullPolicy);
+	void Add(const FSceneInterface* Scene, const FVector& WorldLocation, const FColor& Color, FStringView Description, EFrustumCullPolicy FrustumCullPolicy);
 	void EndFrameSnapshot(const FFrameContext& FrameContext, int32 MaxLabelsKept, bool& bOutOverflowed);
 	void DrainViaShaderText(float ScreenSizePx);
 	int32 AutoGrowIfNeeded(int32 ObservedDemand);
@@ -70,6 +70,8 @@ private:
 	// Hot cull fields, parallel to Storage: the distance + frustum loop only touches Positions and PreCulledFlags.
 	TArray<FVector> Positions;
 	TArray<uint8> PreCulledFlags;
+	// Scene key per slot (see DebugDraw.h); forwarded to UE::DebugDraw::Text at the drain so labels partition with their shapes.
+	TArray<const FSceneInterface*> Scenes;
 	// Cache-line aligned; bOverflowed shares the line (false sharing only on overflow, rare in practice).
 	alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
 	std::atomic<int32> bOverflowed{ 0 };
@@ -77,6 +79,14 @@ private:
 	TArray<TPair<double, int32>> Staging;
 	// Persistent top-N scratch for EndFrameSnapshot; a local would heap-allocate every frame once MaxLabelsKept exceeds any inline capacity.
 	TArray<TPair<double, int32>> KeptScratch;
+	// Per-scene candidate buckets for EndFrameSnapshot's top-N cap; see the comment there for why MaxLabelsKept applies per bucket, not globally.
+	// Persistent for the same reason as Staging/KeptScratch: reused every frame instead of heap-allocating a fresh TArray of TArrays.
+	struct FSceneBucket
+	{
+		const FSceneInterface* Scene = nullptr;
+		TArray<TPair<double, int32>> Candidates;
+	};
+	TArray<FSceneBucket> SceneBuckets;
 	int32 LastFrameDemand = 0;
 	int32 LastFrameKept = 0;
 };
@@ -109,13 +119,15 @@ namespace Private
 	FAutoConsoleVariableRef CVarMaxLabelsPerFrame(
 		UE::DebugDraw::CVarNames::LabelMaxPerFrame,
 		GMaxLabelsPerFrame,
-		TEXT("Max number of debug-draw labels kept after the top-N keep-nearest cull; 0 disables (keep all)."),
+		TEXT("Max number of debug-draw labels kept per scene after the top-N keep-nearest cull; 0 disables (keep all)."),
 		ECVF_Default);
 
 	// Soft minimum so UE.DebugDraw.Label.MaxSlots=0 does not disable labels entirely.
 	constexpr int32 MinPoolSize = 64;
 
-	// Upper bound on auto-grow. Worst-case residency at full clamp ~ 136 MB (256K * ~545 B per slot across Storage + Positions + PreCulledFlags; TCHAR is 2 B on all UE platforms).
+	// Upper bound on auto-grow.
+	// Worst-case residency at full clamp ~ 138 MB (256K * ~553 B per slot across Storage + Positions + PreCulledFlags
+	// + Scenes; TCHAR is 2 B on all UE platforms).
 	constexpr int32 MaxPoolSize = 256 * 1024;
 
 	FLabelPool GLabelPool;
@@ -133,9 +145,9 @@ namespace Private
 		ECVF_Default);
 } // namespace Private
 
-void EnqueueLabel(const FVector& WorldLocation, const FColor& Color, const FStringView Description, const EFrustumCullPolicy FrustumCullPolicy)
+void EnqueueLabel(const FSceneInterface* Scene, const FVector& WorldLocation, const FColor& Color, const FStringView Description, const EFrustumCullPolicy FrustumCullPolicy)
 {
-	Private::GLabelPool.Add(WorldLocation, Color, Description, FrustumCullPolicy);
+	Private::GLabelPool.Add(Scene, WorldLocation, Color, Description, FrustumCullPolicy);
 }
 
 void FLabelPool::Init(const int32 MaxLabels)
@@ -145,6 +157,7 @@ void FLabelPool::Init(const int32 MaxLabels)
 	Storage.SetNumZeroed(Clamped);
 	Positions.SetNumZeroed(Clamped);
 	PreCulledFlags.SetNumZeroed(Clamped);
+	Scenes.SetNumZeroed(Clamped);
 
 	WriteCursor.store(0, std::memory_order_relaxed);
 	bOverflowed.store(0, std::memory_order_relaxed);
@@ -184,12 +197,17 @@ int32 FLabelPool::AutoGrowIfNeeded(const int32 ObservedDemand)
 	Storage.SetNumZeroed(NewCap);
 	Positions.SetNumZeroed(NewCap);
 	PreCulledFlags.SetNumZeroed(NewCap);
+	Scenes.SetNumZeroed(NewCap);
 
 	Private::GMaxLabelSlots = NewCap;
 	return NewCap;
 }
 
-void FLabelPool::Add(const FVector& WorldLocation, const FColor& Color, const FStringView Description, const EFrustumCullPolicy FrustumCullPolicy)
+void FLabelPool::Add(const FSceneInterface* Scene,
+	const FVector& WorldLocation,
+	const FColor& Color,
+	const FStringView Description,
+	const EFrustumCullPolicy FrustumCullPolicy)
 {
 	// No CPU-profiler scope here: this is the any-thread hot path and the per-call scope cost rivals the memcpy of real work.
 	// The batched EndFrameSnapshot / DrainViaShaderText scopes cover the pool in captures.
@@ -214,6 +232,7 @@ void FLabelPool::Add(const FVector& WorldLocation, const FColor& Color, const FS
 
 	PreCulledFlags[Slot] = (FrustumCullPolicy == EFrustumCullPolicy::Skip) ? 1 : 0;
 	Positions[Slot] = WorldLocation;
+	Scenes[Slot] = Scene;
 
 	FLabelEntry& Entry = Storage[Slot];
 	Entry.Color = Color;
@@ -252,7 +271,34 @@ void FLabelPool::EndFrameSnapshot(const FFrameContext& FrameContext, const int32
 		? static_cast<double>(FrameContext.TextMaxDistance) * static_cast<double>(FrameContext.TextMaxDistance)
 		: 0.0;
 
-	Staging.Reserve(Count);
+	// Bucket survivors by scene BEFORE the top-N cap.
+	// MaxLabelsKept is a per-scene budget, not a shared one: a scene renders into a disjoint set of viewports from every
+	// other scene (see the scene-key contract in DebugDraw.h), so without this a multi-scene frame (editor + PIE, or an
+	// asset-preview viewport, open simultaneously) lets whichever scene submits more labels evict the other scene's
+	// labels out of the shared cap entirely - dropped from every viewport for the frame, not merely reordered.
+	// Bucketing keeps that eviction scoped to labels that actually compete for the same viewports.
+	// FrameContext.ViewOrigin/MinDistSquaredToViews/IsInFrustum stay scene-agnostic (a label near ANY viewport survives
+	// the distance/frustum guards by design - see FFrameContext), so a bucket's own ranking may still be ordered against
+	// a camera belonging to a different scene; that only affects WHICH of a scene's own labels are kept when its own
+	// bucket overflows, not whether another scene can starve it, which is the failure this bucketing exists to prevent.
+	for (FSceneBucket& Bucket : SceneBuckets)
+	{
+		Bucket.Candidates.Reset();
+	}
+	auto FindOrAddBucket = [this](const FSceneInterface* Scene) -> FSceneBucket&
+	{
+		for (FSceneBucket& Bucket : SceneBuckets)
+		{
+			if (Bucket.Scene == Scene)
+			{
+				return Bucket;
+			}
+		}
+		FSceneBucket& NewBucket = SceneBuckets.Emplace_GetRef();
+		NewBucket.Scene = Scene;
+		return NewBucket;
+	};
+
 	for (int32 Idx = 0; Idx < Count; ++Idx)
 	{
 		const FVector& Position = Positions[Idx];
@@ -266,34 +312,58 @@ void FLabelPool::EndFrameSnapshot(const FFrameContext& FrameContext, const int32
 		{
 			continue;
 		}
-		Staging.Emplace(DistSq, Idx);
+		FindOrAddBucket(Scenes[Idx]).Candidates.Emplace(DistSq, Idx);
 	}
+
+	// Drop buckets nobody fed this frame so SceneBuckets tracks only currently-active scenes, not every scene ever seen
+	// across an editor session's worth of PIE launches (each a distinct FSceneInterface).
+	SceneBuckets.RemoveAll([](const FSceneBucket& Bucket)
+		{
+			return Bucket.Candidates.IsEmpty();
+		});
 
 	auto LessByDistSq = [](const TPair<double, int32>& A, const TPair<double, int32>& B)
 	{
 		return A.Key < B.Key;
 	};
-	const bool bCapBinds = MaxLabelsKept > 0 && Staging.Num() > MaxLabelsKept;
-	if (bCapBinds)
-	{
-		Staging.Heapify(LessByDistSq);
 
-		KeptScratch.Reset();
-		KeptScratch.Reserve(MaxLabelsKept);
-		for (int32 Idx = 0; Idx < MaxLabelsKept; ++Idx)
+	// Cap each bucket independently, then concatenate.
+	// Staging is already empty (reset at function entry above).
+	Staging.Reserve(Count);
+	for (FSceneBucket& Bucket : SceneBuckets)
+	{
+		TArray<TPair<double, int32>>& Candidates = Bucket.Candidates;
+		const bool bCapBinds = MaxLabelsKept > 0 && Candidates.Num() > MaxLabelsKept;
+		if (bCapBinds)
 		{
-			TPair<double, int32> Top;
-			Staging.HeapPop(Top, LessByDistSq, EAllowShrinking::No);
-			KeptScratch.Add(MoveTemp(Top));
-		}
+			Candidates.Heapify(LessByDistSq);
 
-		// Swap instead of copy-back: both arrays are persistent members, so capacities stabilize after the first capped frame.
-		Swap(Staging, KeptScratch);
+			KeptScratch.Reset();
+			KeptScratch.Reserve(MaxLabelsKept);
+			for (int32 Idx = 0; Idx < MaxLabelsKept; ++Idx)
+			{
+				TPair<double, int32> Top;
+				Candidates.HeapPop(Top, LessByDistSq, EAllowShrinking::No);
+				KeptScratch.Add(MoveTemp(Top));
+			}
+			Staging.Append(KeptScratch);
+		}
+		else
+		{
+			// No per-bucket sort here: Staging.Sort(LessByDistSq) below re-sorts the full concatenation regardless
+			// of append order, so ordering this bucket first would be pure discarded work.
+			Staging.Append(Candidates);
+		}
 	}
-	else
-	{
-		Staging.Sort(LessByDistSq);
-	}
+
+	// Re-sort the concatenated (already per-scene-capped) result into one globally monotonic order.
+	// The scene-agnostic bucket (Scene == nullptr) renders into EVERY scene's viewports (see the scene-key contract in
+	// DebugDraw.h), so unlike two distinct real scenes it DOES share a viewport with every other bucket's labels - a
+	// per-bucket-only order would let a farther scene-agnostic label incorrectly paint over a nearer real-scene label
+	// (or vice versa) in that shared viewport, since DrainViaShaderText's reverse iteration only wins overlaps correctly
+	// against a globally distance-sorted sequence.
+	// Staging is bounded by Sum(bucket cap) here, not Count, so this is cheap.
+	Staging.Sort(LessByDistSq);
 
 	LastFrameKept = Staging.Num();
 }
@@ -330,7 +400,15 @@ void FLabelPool::DrainViaShaderText(const float ScreenSizePx)
 			? EFrustumCullPolicy::Skip
 			: EFrustumCullPolicy::Apply;
 		// Fully qualified to disambiguate from any 'Text' symbol the unity build may pull into scope.
-		UE::DebugDraw::Text(Positions[Pair.Value], DescView, Entry.Color, ScreenSizePx, EDepthTest::AlwaysOnTop, FVector2f::ZeroVector, FColor::Black, EntryCullPolicy);
+		UE::DebugDraw::Text(Scenes[Pair.Value],
+			Positions[Pair.Value],
+			DescView,
+			Entry.Color,
+			ScreenSizePx,
+			EDepthTest::AlwaysOnTop,
+			FVector2f::ZeroVector,
+			FColor::Black,
+			EntryCullPolicy);
 	}
 
 	Staging.Reset();

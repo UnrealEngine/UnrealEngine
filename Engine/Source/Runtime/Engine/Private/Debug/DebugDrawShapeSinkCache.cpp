@@ -100,3 +100,26 @@ namespace UE::Debug
 		return FDebugDrawShapeSinkCache::Get().TryGet();
 	}
 }
+
+namespace UE::DebugDraw
+{
+	// Single shared slot for FScopedDebugDrawWorld. Defined here (one TU, one DLL: Engine) rather than inline in the
+	// header so DebugDraw.dll's reads see the same slot as Engine.dll's writes - see the class comment in DebugDrawShapeSink.h.
+	static thread_local const UWorld* GCurrentDebugDrawWorld = nullptr;
+
+	FScopedDebugDrawWorld::FScopedDebugDrawWorld(const UWorld* World)
+		: PreviousWorld(GCurrentDebugDrawWorld)
+	{
+		GCurrentDebugDrawWorld = World;
+	}
+
+	FScopedDebugDrawWorld::~FScopedDebugDrawWorld()
+	{
+		GCurrentDebugDrawWorld = PreviousWorld;
+	}
+
+	const UWorld* FScopedDebugDrawWorld::GetCurrentWorld()
+	{
+		return GCurrentDebugDrawWorld;
+	}
+}

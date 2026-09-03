@@ -12,6 +12,7 @@
 #include "DebugDrawViewExtension.h"
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
+#include "Engine/World.h"
 #include "Fonts/FontCache.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Application/SlateApplication.h"
@@ -540,16 +541,37 @@ namespace UE::DebugDraw::Private
 
 	// Moves the pool's capacity buffer out (trimmed to the live count) for the RT consumer and installs a recycled
 	// (or, on warm-up frames, freshly allocated) buffer as the next write target; trades ~2x pool residency for skipping the live-set copy.
+	//
+	// The swap only works when the live set is already a single scene run.
+	// A frame where several scenes submitted (editor world plus PIE, say) has to be grouped by scene for the render
+	// side, so it scatters into a recycled buffer instead and keeps Storage as the write target - the copy the swap
+	// exists to avoid, paid only on those frames.
 	template <typename ElementType, typename PoolType>
-	static int32 TakePoolSnapshotBySwap(PoolType& Pool, TArray<ElementType>& OutSnapshot, TRecycledBuffers<ElementType>& Recycled)
+	static int32 TakePoolSnapshotBySwap(PoolType& Pool, TArray<ElementType>& OutSnapshot, FSceneRangeArray& OutRanges, TRecycledBuffers<ElementType>& Recycled)
 	{
 		const int32 Claimed = Pool.WriteCursor.load(std::memory_order_relaxed);
 		const int32 Capacity = Pool.Storage.Num();
 		const int32 Count = FMath::Min(Claimed, Capacity);
+		OutRanges.Reset();
 		if (Count <= 0)
 		{
 			return 0;
 		}
+
+		const TConstArrayView<const FSceneInterface*> Scenes = MakeConstArrayView(Pool.Scenes.GetData(), Count);
+		if (!AreKeysUniform(Scenes))
+		{
+			{
+				FScopeLock ScopeLock(&Recycled.Lock);
+				if (Recycled.Buffers.Num() > 0)
+				{
+					OutSnapshot = Recycled.Buffers.Pop(EAllowShrinking::No);
+				}
+			}
+			PartitionByKey(MakeConstArrayView(Pool.Storage.GetData(), Count), Scenes, static_cast<const FSceneInterface*>(nullptr), OutSnapshot, OutRanges);
+			return Count;
+		}
+		OutRanges.Add(FSceneRange{ Scenes[0], 0, Count });
 
 		OutSnapshot = MoveTemp(Pool.Storage);
 		OutSnapshot.SetNum(Count, EAllowShrinking::No);
@@ -610,6 +632,7 @@ namespace UE::DebugDraw::Private
 	void FLinePool::Init(const int32 MaxLines)
 	{
 		Storage.SetNumUninitialized(MaxLines);
+		Scenes.SetNumUninitialized(MaxLines);
 		WriteCursor.store(0, std::memory_order_relaxed);
 		bOverflowed.store(0, std::memory_order_relaxed);
 	}
@@ -620,23 +643,32 @@ namespace UE::DebugDraw::Private
 		bOverflowed.store(0, std::memory_order_relaxed);
 	}
 
-	int32 FLinePool::Snapshot(TArray<FGpuLine>& OutLines)
+	// Snapshot copies the live slots grouped by scene (see PartitionByKey); a single-scene frame is a straight copy.
+	// The pool snapshots share this one helper so the four Snapshot bodies stay identical.
+	template <typename PoolType, typename ElementType>
+	static int32 SnapshotPool(PoolType& Pool, TArray<ElementType>& OutElements, FSceneRangeArray& OutRanges)
 	{
 		// Relaxed: synchronization with writers is provided by the GT-drain barrier at the publish point (see DebugDraw.h).
-		const int32 Claimed = WriteCursor.load(std::memory_order_relaxed);
-		const int32 Count = FMath::Min(Claimed, Storage.Num());
-		if (Count > 0)
-		{
-			OutLines.SetNumUninitialized(Count);
-			// StreamingMemcpy: write-once destination, non-temporal store, no cache-line pollution of the GT working set.
-			FMemory::StreamingMemcpy(OutLines.GetData(), Storage.GetData(), Count * sizeof(FGpuLine));
-		}
+		const int32 Claimed = Pool.WriteCursor.load(std::memory_order_relaxed);
+		const int32 Count = FMath::Min(Claimed, Pool.Storage.Num());
+		PartitionByKey(
+			MakeConstArrayView(Pool.Storage.GetData(), Count),
+			MakeConstArrayView(Pool.Scenes.GetData(), Count),
+			static_cast<const FSceneInterface*>(nullptr),
+			OutElements,
+			OutRanges);
 		return Count;
+	}
+
+	int32 FLinePool::Snapshot(TArray<FGpuLine>& OutLines, FSceneRangeArray& OutRanges)
+	{
+		return SnapshotPool(*this, OutLines, OutRanges);
 	}
 
 	void FTrianglePool::Init(const int32 MaxTriangles)
 	{
 		Storage.SetNumUninitialized(MaxTriangles);
+		Scenes.SetNumUninitialized(MaxTriangles);
 		WriteCursor.store(0, std::memory_order_relaxed);
 		bOverflowed.store(0, std::memory_order_relaxed);
 	}
@@ -647,21 +679,15 @@ namespace UE::DebugDraw::Private
 		bOverflowed.store(0, std::memory_order_relaxed);
 	}
 
-	int32 FTrianglePool::Snapshot(TArray<FGpuTriangle>& OutTriangles)
+	int32 FTrianglePool::Snapshot(TArray<FGpuTriangle>& OutTriangles, FSceneRangeArray& OutRanges)
 	{
-		const int32 Claimed = WriteCursor.load(std::memory_order_relaxed);
-		const int32 Count = FMath::Min(Claimed, Storage.Num());
-		if (Count > 0)
-		{
-			OutTriangles.SetNumUninitialized(Count);
-			FMemory::StreamingMemcpy(OutTriangles.GetData(), Storage.GetData(), Count * sizeof(FGpuTriangle));
-		}
-		return Count;
+		return SnapshotPool(*this, OutTriangles, OutRanges);
 	}
 
 	void FPointPool::Init(const int32 MaxPoints)
 	{
 		Storage.SetNumUninitialized(MaxPoints);
+		Scenes.SetNumUninitialized(MaxPoints);
 		WriteCursor.store(0, std::memory_order_relaxed);
 		bOverflowed.store(0, std::memory_order_relaxed);
 	}
@@ -672,21 +698,15 @@ namespace UE::DebugDraw::Private
 		bOverflowed.store(0, std::memory_order_relaxed);
 	}
 
-	int32 FPointPool::Snapshot(TArray<FGpuPoint>& OutPoints)
+	int32 FPointPool::Snapshot(TArray<FGpuPoint>& OutPoints, FSceneRangeArray& OutRanges)
 	{
-		const int32 Claimed = WriteCursor.load(std::memory_order_relaxed);
-		const int32 Count = FMath::Min(Claimed, Storage.Num());
-		if (Count > 0)
-		{
-			OutPoints.SetNumUninitialized(Count);
-			FMemory::StreamingMemcpy(OutPoints.GetData(), Storage.GetData(), Count * sizeof(FGpuPoint));
-		}
-		return Count;
+		return SnapshotPool(*this, OutPoints, OutRanges);
 	}
 
 	void FTextGlyphPool::Init(const int32 MaxGlyphs)
 	{
 		Storage.SetNumUninitialized(MaxGlyphs);
+		Scenes.SetNumUninitialized(MaxGlyphs);
 		WriteCursor.store(0, std::memory_order_relaxed);
 		bOverflowed.store(0, std::memory_order_relaxed);
 	}
@@ -697,16 +717,9 @@ namespace UE::DebugDraw::Private
 		bOverflowed.store(0, std::memory_order_relaxed);
 	}
 
-	int32 FTextGlyphPool::Snapshot(TArray<FGpuTextGlyph>& OutGlyphs)
+	int32 FTextGlyphPool::Snapshot(TArray<FGpuTextGlyph>& OutGlyphs, FSceneRangeArray& OutRanges)
 	{
-		const int32 Claimed = WriteCursor.load(std::memory_order_relaxed);
-		const int32 Count = FMath::Min(Claimed, Storage.Num());
-		if (Count > 0)
-		{
-			OutGlyphs.SetNumUninitialized(Count);
-			FMemory::StreamingMemcpy(OutGlyphs.GetData(), Storage.GetData(), Count * sizeof(FGpuTextGlyph));
-		}
-		return Count;
+		return SnapshotPool(*this, OutGlyphs, OutRanges);
 	}
 
 	//------------------------------------------------------------------------------------------
@@ -1155,29 +1168,31 @@ namespace UE::DebugDraw::Private
 	struct FLineRouting
 	{
 		FLinePool* Pool;
-		uint32     PackedColor;
+		uint32 PackedColor;
+		const FSceneInterface* Scene;
 	};
 
 	struct FTriangleSubmission
 	{
 		FTrianglePool* Pool;
-		uint32         PackedColor;
+		uint32 PackedColor;
+		const FSceneInterface* Scene;
 	};
 
-	FORCEINLINE FLineRouting ResolveLineRouting(const FColor& InColor, const EDepthTest InDepth)
+	FORCEINLINE FLineRouting ResolveLineRouting(const FSceneInterface* Scene, const FColor& InColor, const EDepthTest InDepth)
 	{
 		EDepthTest EffDepth = InDepth;
 		FColor EffColor = InColor;
 		ApplySubmissionOverrides(EffDepth, EffColor);
-		return { &GetLinePool(RouteTier(EffDepth, EffColor)), PackColorR8G8B8A8(EffColor) };
+		return { &GetLinePool(RouteTier(EffDepth, EffColor)), PackColorR8G8B8A8(EffColor), Scene };
 	}
 
-	FORCEINLINE FTriangleSubmission ResolveTriangleSubmission(const FColor& InColor, const EDepthTest InDepth)
+	FORCEINLINE FTriangleSubmission ResolveTriangleSubmission(const FSceneInterface* Scene, const FColor& InColor, const EDepthTest InDepth)
 	{
 		EDepthTest EffDepth = InDepth;
 		FColor EffColor = InColor;
 		ApplySubmissionOverrides(EffDepth, EffColor);
-		return { &GetTrianglePool(RouteTier(EffDepth, EffColor)), PackColorR8G8B8A8(EffColor) };
+		return { &GetTrianglePool(RouteTier(EffDepth, EffColor)), PackColorR8G8B8A8(EffColor), Scene };
 	}
 
 	// Reserve Count slots in Pool.
@@ -1194,6 +1209,12 @@ namespace UE::DebugDraw::Private
 	// The closed-code slot writes that follow the reservation are rolled back on abort, leaving the range holding stale bytes from a previous frame.
 	// Left unhandled those stale bytes render as one-frame ghost shapes; the OnAbort handler zero-fills the range so leaked slots decode as degenerate, alpha-0 primitives.
 	// Registering the handler is free outside a transaction: SameAsClosed defers execution only when a transaction is open.
+	//
+	// The zero-fill only touches Storage, never the parallel Scenes array, so an aborted slot's Scenes entry keeps
+	// a stale scene key from whatever previously occupied that range.
+	// Harmless: the key is a range-membership tag PartitionByKey only ever pointer-compares, and the zero-filled
+	// Storage entry it tags is degenerate on every geometry type (see the per-pool comments below), so the leaked
+	// slot never rasterizes regardless of which scene's window it lands in.
 	FORCEINLINE int32 ReserveLineSlots(FLinePool& Pool, const int32 Count)
 	{
 		return AutoRTFM::Open([&]() -> int32
@@ -1205,6 +1226,18 @@ namespace UE::DebugDraw::Private
 			if (BaseSlot < 0 || EndSlot > Pool.Storage.Num())
 			{
 				Pool.bOverflowed.store(1, std::memory_order_relaxed);
+				// This reservation straddles capacity and writes nothing, but the publish point's snapshot still
+				// clamps Count up to Capacity, so its in-bounds tail [BaseSlot, Capacity) rides along unwritten.
+				// Null the scene key so that tail reads back as scene-agnostic instead of an indeterminate (cold
+				// buffer) or stale (recycled buffer, possibly a since-destroyed scene) FSceneInterface* fed into
+				// PartitionByKey, and zero the geometry too - same pairing as the abort-time zero-fill below,
+				// since scene-agnostic renders in every viewport and stale geometry must not ride along into all of them.
+				// fetch_add hands out disjoint ranges, so at most one reservation per pool per frame can straddle here.
+				if (BaseSlot >= 0 && BaseSlot < Pool.Scenes.Num())
+				{
+					FMemory::Memzero(Pool.Scenes.GetData() + BaseSlot, (Pool.Scenes.Num() - BaseSlot) * sizeof(const FSceneInterface*));
+					FMemory::Memzero(Pool.Storage.GetData() + BaseSlot, (Pool.Storage.Num() - BaseSlot) * sizeof(FGpuLine));
+				}
 				return INDEX_NONE;
 			}
 			// Explicit captures because the handler runs at abort time, after this scope is gone: BaseSlot/Count by value, Pool by reference (static-duration global, stays valid).
@@ -1230,6 +1263,12 @@ namespace UE::DebugDraw::Private
 			if (BaseSlot < 0 || EndSlot > Pool.Storage.Num())
 			{
 				Pool.bOverflowed.store(1, std::memory_order_relaxed);
+				// Same overflow-gap zero-fill pairing as ReserveLineSlots; see the contract comment there.
+				if (BaseSlot >= 0 && BaseSlot < Pool.Scenes.Num())
+				{
+					FMemory::Memzero(Pool.Scenes.GetData() + BaseSlot, (Pool.Scenes.Num() - BaseSlot) * sizeof(const FSceneInterface*));
+					FMemory::Memzero(Pool.Storage.GetData() + BaseSlot, (Pool.Storage.Num() - BaseSlot) * sizeof(FGpuPoint));
+				}
 				return INDEX_NONE;
 			}
 			// Same abort-time zero-fill as ReserveLineSlots; see the contract comment there.
@@ -1254,6 +1293,12 @@ namespace UE::DebugDraw::Private
 			if (BaseSlot < 0 || EndSlot > Pool.Storage.Num())
 			{
 				Pool.bOverflowed.store(1, std::memory_order_relaxed);
+				// Same overflow-gap zero-fill pairing as ReserveLineSlots; see the contract comment there.
+				if (BaseSlot >= 0 && BaseSlot < Pool.Scenes.Num())
+				{
+					FMemory::Memzero(Pool.Scenes.GetData() + BaseSlot, (Pool.Scenes.Num() - BaseSlot) * sizeof(const FSceneInterface*));
+					FMemory::Memzero(Pool.Storage.GetData() + BaseSlot, (Pool.Storage.Num() - BaseSlot) * sizeof(FGpuTriangle));
+				}
 				return INDEX_NONE;
 			}
 			// Same abort-time zero-fill as ReserveLineSlots; see the contract comment there.
@@ -1269,26 +1314,28 @@ namespace UE::DebugDraw::Private
 		});
 	}
 
-	FORCEINLINE void WriteLineSlot(FLinePool& Pool, const int32 Slot, const FVector& Start, const FVector& End, const float Thickness, const uint32 PackedColor)
+	FORCEINLINE void WriteLineSlot(const FLineRouting& Sub, const int32 Slot, const FVector& Start, const FVector& End, const float Thickness)
 	{
-		Pool.Storage[Slot] = FGpuLine{
+		Sub.Pool->Storage[Slot] = FGpuLine{
 			FVector3f(Start),
 			Thickness,
 			FVector3f(End),
-			PackedColor
+			Sub.PackedColor
 		};
+		Sub.Pool->Scenes[Slot] = Sub.Scene;
 	}
 
-	FORCEINLINE void WriteTriangleSlot(FTrianglePool& Pool, const int32 Slot, const FVector& V0, const FVector& V1, const FVector& V2, const uint32 PackedColor)
+	FORCEINLINE void WriteTriangleSlot(const FTriangleSubmission& Sub, const int32 Slot, const FVector& V0, const FVector& V1, const FVector& V2)
 	{
-		Pool.Storage[Slot] = FGpuTriangle{
+		Sub.Pool->Storage[Slot] = FGpuTriangle{
 			FVector3f(V0),
-			PackedColor,
+			Sub.PackedColor,
 			FVector3f(V1),
 			0u,
 			FVector3f(V2),
 			0u
 		};
+		Sub.Pool->Scenes[Slot] = Sub.Scene;
 	}
 }
 
@@ -1299,7 +1346,7 @@ namespace UE::DebugDraw
 {
 #if UE_DEBUG_RENDERING_ENABLED
 
-	void Line(const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	void Line(const FSceneInterface* Scene, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 
@@ -1308,15 +1355,15 @@ namespace UE::DebugDraw
 			return;
 		}
 
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		const int32 Slot = ReserveLineSlots(*Sub.Pool, 1);
 		if (Slot != INDEX_NONE)
 		{
-			WriteLineSlot(*Sub.Pool, Slot, Start, End, Thickness, Sub.PackedColor);
+			WriteLineSlot(Sub, Slot, Start, End, Thickness);
 		}
 	}
 
-	void Lines(TArrayView<const FLineSubmission> InLines)
+	void Lines(const FSceneInterface* Scene, TArrayView<const FLineSubmission> InLines)
 	{
 		using namespace UE::DebugDraw::Private;
 
@@ -1327,12 +1374,10 @@ namespace UE::DebugDraw
 
 		// Resolve each input line to its destination pool + packed color up front.
 		// Per-line routing because the alpha tier (opaque vs translucent) and Depth mode (WD vs AOT) can vary across the batch.
-		struct FResolvedSlot { FLinePool* Pool; uint32 PackedColor; };
-		TArray<FResolvedSlot, TInlineAllocator<32>> Resolved;
+		TArray<FLineRouting, TInlineAllocator<32>> Resolved;
 		for (const FLineSubmission& InLine : InLines)
 		{
-			const FLineRouting Routing = ResolveLineRouting(InLine.Color, InLine.Depth);
-			Resolved.Add({ Routing.Pool, Routing.PackedColor });
+			Resolved.Add(ResolveLineRouting(Scene, InLine.Color, InLine.Depth));
 		}
 
 		// Bucket by destination pool so we issue one fetch_add per pool instead of one per line.
@@ -1354,7 +1399,7 @@ namespace UE::DebugDraw
 			return INDEX_NONE;
 		};
 
-		for (const FResolvedSlot& Res : Resolved)
+		for (const FLineRouting& Res : Resolved)
 		{
 			int32 BucketIdx = FindBucket(Res.Pool);
 			if (BucketIdx == INDEX_NONE)
@@ -1386,7 +1431,7 @@ namespace UE::DebugDraw
 		int32 BucketCursors[MaxBuckets] = {};
 		for (int32 i = 0; i < InLines.Num(); ++i)
 		{
-			const FResolvedSlot& Res = Resolved[i];
+			const FLineRouting& Res = Resolved[i];
 			const int32 BucketIdx = FindBucket(Res.Pool);
 			if (BucketBaseSlots[BucketIdx] == INDEX_NONE)
 			{
@@ -1394,11 +1439,17 @@ namespace UE::DebugDraw
 			}
 			const FLineSubmission& InLine = InLines[i];
 			const int32 Slot = BucketBaseSlots[BucketIdx] + BucketCursors[BucketIdx]++;
-			WriteLineSlot(*Res.Pool, Slot, InLine.Start, InLine.End, InLine.Thickness, Res.PackedColor);
+			WriteLineSlot(Res, Slot, InLine.Start, InLine.End, InLine.Thickness);
 		}
 	}
 
-	void Box(const FVector& Center, const FVector& Extent, const FQuat& Rotation, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	void Box(const FSceneInterface* Scene,
+		const FVector& Center,
+		const FVector& Extent,
+		const FQuat& Rotation,
+		const FColor& Color,
+		const float Thickness,
+		const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 
@@ -1437,7 +1488,7 @@ namespace UE::DebugDraw
 		static_assert(UE_ARRAY_COUNT(Edges) == BoxEdgeCount, "Box edge table size must match BoxEdgeCount.");
 
 		// Resolve overrides + routing once for the whole shape, then a single batched reservation.
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, BoxEdgeCount);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1445,7 +1496,7 @@ namespace UE::DebugDraw
 		}
 		for (int32 i = 0; i < BoxEdgeCount; ++i)
 		{
-			WriteLineSlot(*Sub.Pool, BaseSlot + i, WorldCorners[Edges[i][0]], WorldCorners[Edges[i][1]], Thickness, Sub.PackedColor);
+			WriteLineSlot(Sub, BaseSlot + i, WorldCorners[Edges[i][0]], WorldCorners[Edges[i][1]], Thickness);
 		}
 	}
 
@@ -1473,7 +1524,7 @@ namespace UE::DebugDraw
 			for (int32 i = 0; i < NumSides; ++i)
 			{
 				const FVector Vertex = Base + XScaled * Ring[i + 1].X + YScaled * Ring[i + 1].Y;
-				WriteLineSlot(*Sub.Pool, InOutSlot++, LastVertex, Vertex, Thickness, Sub.PackedColor);
+				WriteLineSlot(Sub, InOutSlot++, LastVertex, Vertex, Thickness);
 				LastVertex = Vertex;
 			}
 		}
@@ -1497,7 +1548,7 @@ namespace UE::DebugDraw
 			for (int32 i = 0; i < HalfSides; ++i)
 			{
 				const FVector Vertex = Base + XScaled * Ring[i + 1].X + YScaled * Ring[i + 1].Y;
-				WriteLineSlot(*Sub.Pool, InOutSlot++, LastVertex, Vertex, Thickness, Sub.PackedColor);
+				WriteLineSlot(Sub, InOutSlot++, LastVertex, Vertex, Thickness);
 				LastVertex = Vertex;
 			}
 		}
@@ -1546,8 +1597,8 @@ namespace UE::DebugDraw
 					const FVector V4(Center.X + Radius * (CosX * SinY2), Center.Y + Radius * (SinX * SinY2), Center.Z + Radius * CosY2);
 
 					// Parallel (V1 -> V2, same latitude) and meridian (V1 -> V3, same longitude). 2 lines per (LatIdx, LonIdx) cell.
-					WriteLineSlot(*Sub.Pool, Slot++, V1, V2, Thickness, Sub.PackedColor);
-					WriteLineSlot(*Sub.Pool, Slot++, V1, V3, Thickness, Sub.PackedColor);
+					WriteLineSlot(Sub, Slot++, V1, V2, Thickness);
+					WriteLineSlot(Sub, Slot++, V1, V3, Thickness);
 
 					V1 = V2;
 					V3 = V4;
@@ -1586,9 +1637,9 @@ namespace UE::DebugDraw
 				const FVector P2 = Start + R2;
 				const FVector P4 = End + R2;
 
-				WriteLineSlot(*Sub.Pool, Slot++, P2, P4, Thickness, Sub.PackedColor); // vertical
-				WriteLineSlot(*Sub.Pool, Slot++, P1, P2, Thickness, Sub.PackedColor); // bottom arc
-				WriteLineSlot(*Sub.Pool, Slot++, P3, P4, Thickness, Sub.PackedColor); // top arc
+				WriteLineSlot(Sub, Slot++, P2, P4, Thickness); // vertical
+				WriteLineSlot(Sub, Slot++, P1, P2, Thickness); // bottom arc
+				WriteLineSlot(Sub, Slot++, P3, P4, Thickness); // top arc
 
 				P1 = P2;
 				P3 = P4;
@@ -1629,10 +1680,10 @@ namespace UE::DebugDraw
 			AddHalfCircleBatched(Sub, Slot, BottomEnd, YAxis, NegZAxis, Radius, Sides, Thickness);
 			AddHalfCircleBatched(Sub, Slot, BottomEnd, XAxis, NegZAxis, Radius, Sides, Thickness);
 
-			WriteLineSlot(*Sub.Pool, Slot++, TopEnd + Radius * XAxis, BottomEnd + Radius * XAxis, Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, TopEnd - Radius * XAxis, BottomEnd - Radius * XAxis, Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, TopEnd + Radius * YAxis, BottomEnd + Radius * YAxis, Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, TopEnd - Radius * YAxis, BottomEnd - Radius * YAxis, Thickness, Sub.PackedColor);
+			WriteLineSlot(Sub, Slot++, TopEnd + Radius * XAxis, BottomEnd + Radius * XAxis, Thickness);
+			WriteLineSlot(Sub, Slot++, TopEnd - Radius * XAxis, BottomEnd - Radius * XAxis, Thickness);
+			WriteLineSlot(Sub, Slot++, TopEnd + Radius * YAxis, BottomEnd + Radius * YAxis, Thickness);
+			WriteLineSlot(Sub, Slot++, TopEnd - Radius * YAxis, BottomEnd - Radius * YAxis, Thickness);
 		}
 
 		// 2*N lines: N apex-to-rim + N rim segments.
@@ -1649,13 +1700,13 @@ namespace UE::DebugDraw
 			int32 Slot = BaseSlot;
 			for (int32 i = 0; i < Rim.Num(); ++i)
 			{
-				WriteLineSlot(*Sub.Pool, Slot++, Apex, Rim[i], Thickness, Sub.PackedColor);
+				WriteLineSlot(Sub, Slot++, Apex, Rim[i], Thickness);
 				if (i > 0)
 				{
-					WriteLineSlot(*Sub.Pool, Slot++, Rim[i - 1], Rim[i], Thickness, Sub.PackedColor);
+					WriteLineSlot(Sub, Slot++, Rim[i - 1], Rim[i], Thickness);
 				}
 			}
-			WriteLineSlot(*Sub.Pool, Slot, Rim[Rim.Num() - 1], Rim[0], Thickness, Sub.PackedColor);
+			WriteLineSlot(Sub, Slot, Rim[Rim.Num() - 1], Rim[0], Thickness);
 		}
 
 		static void AddCircleWireBatched(const FLineRouting& Sub,
@@ -1679,7 +1730,7 @@ namespace UE::DebugDraw
 	// Note: Circle, SolidCircle, and SolidSphere/SolidCylinder/SolidCapsule/SolidCone scale their segment counts via ScaleSegments() at the entry of their bodies.
 	// The wireframe Sphere / Cylinder / Cone / Capsule already do the same.
 	// Box is unaffected (12 fixed edges).
-	void Sphere(const FVector& Center, const float Radius, const int32 Segments, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	void Sphere(const FSceneInterface* Scene, const FVector& Center, const float Radius, const int32 Segments, const FColor& Color, const float Thickness, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 
@@ -1695,11 +1746,11 @@ namespace UE::DebugDraw
 		const int32 SphereMaxSides = FMath::Max(GSphereMaxSides, MinCircleSides);
 		const int32 NumSegments = FMath::Min(ScaleSegments(Segments, MinCircleSides), SphereMaxSides);
 
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		AddSphereWireBatched(Sub, Center, Radius, NumSegments, Thickness);
 	}
 
-	void Arrow(const FVector& Start, const FVector& End, const float ArrowSize, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	void Arrow(const FSceneInterface* Scene, const FVector& Start, const FVector& End, const float ArrowSize, const FColor& Color, const float Thickness, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -1728,18 +1779,18 @@ namespace UE::DebugDraw
 		const FVector HeadA = End + TM.TransformPosition(FVector(-ArrowSqrt, ArrowSqrt, 0));
 		const FVector HeadB = End + TM.TransformPosition(FVector(-ArrowSqrt, -ArrowSqrt, 0));
 
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, 3);
 		if (BaseSlot == INDEX_NONE)
 		{
 			return;
 		}
-		WriteLineSlot(*Sub.Pool, BaseSlot + 0, Start, End, Thickness, Sub.PackedColor);
-		WriteLineSlot(*Sub.Pool, BaseSlot + 1, End, HeadA, Thickness, Sub.PackedColor);
-		WriteLineSlot(*Sub.Pool, BaseSlot + 2, End, HeadB, Thickness, Sub.PackedColor);
+		WriteLineSlot(Sub, BaseSlot + 0, Start, End, Thickness);
+		WriteLineSlot(Sub, BaseSlot + 1, End, HeadA, Thickness);
+		WriteLineSlot(Sub, BaseSlot + 2, End, HeadB, Thickness);
 	}
 
-	void CoordinateSystem(const FVector& Location, const FRotator& Rotation, const float Scale, const float Thickness, const EDepthTest Depth)
+	void CoordinateSystem(const FSceneInterface* Scene, const FVector& Location, const FRotator& Rotation, const float Scale, const float Thickness, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -1754,12 +1805,12 @@ namespace UE::DebugDraw
 
 		// Each axis is its own color so we can't share a single submission.
 		// Three scalar resolves + three single-slot reservations is still 3x cheaper than calling Line() since each Line() also re-resolves.
-		Line(Location, Location + X * Scale, FColor::Red, Thickness, Depth);
-		Line(Location, Location + Y * Scale, FColor::Green, Thickness, Depth);
-		Line(Location, Location + Z * Scale, FColor::Blue, Thickness, Depth);
+		Line(Scene, Location, Location + X * Scale, FColor::Red, Thickness, Depth);
+		Line(Scene, Location, Location + Y * Scale, FColor::Green, Thickness, Depth);
+		Line(Scene, Location, Location + Z * Scale, FColor::Blue, Thickness, Depth);
 	}
 
-	void Crosshairs(const FVector& Location, const FRotator& Rotation, const float Scale, const FColor& Color, const EDepthTest Depth)
+	void Crosshairs(const FSceneInterface* Scene, const FVector& Location, const FRotator& Rotation, const float Scale, const FColor& Color, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -1772,18 +1823,25 @@ namespace UE::DebugDraw
 		const FVector Y = 0.5f * R.GetScaledAxis(EAxis::Y);
 		const FVector Z = 0.5f * R.GetScaledAxis(EAxis::Z);
 
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, PointAxisCount);
 		if (BaseSlot == INDEX_NONE)
 		{
 			return;
 		}
-		WriteLineSlot(*Sub.Pool, BaseSlot + 0, Location - X * Scale, Location + X * Scale, HairlineThickness, Sub.PackedColor);
-		WriteLineSlot(*Sub.Pool, BaseSlot + 1, Location - Y * Scale, Location + Y * Scale, HairlineThickness, Sub.PackedColor);
-		WriteLineSlot(*Sub.Pool, BaseSlot + 2, Location - Z * Scale, Location + Z * Scale, HairlineThickness, Sub.PackedColor);
+		WriteLineSlot(Sub, BaseSlot + 0, Location - X * Scale, Location + X * Scale, HairlineThickness);
+		WriteLineSlot(Sub, BaseSlot + 1, Location - Y * Scale, Location + Y * Scale, HairlineThickness);
+		WriteLineSlot(Sub, BaseSlot + 2, Location - Z * Scale, Location + Z * Scale, HairlineThickness);
 	}
 
-	void Capsule(const FVector& Center, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	void Capsule(const FSceneInterface* Scene,
+		const FVector& Center,
+		const float HalfHeight,
+		const float Radius,
+		const FQuat& Rotation,
+		const FColor& Color,
+		const float Thickness,
+		const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -1801,11 +1859,11 @@ namespace UE::DebugDraw
 		const FVector TopEnd = Center + HalfAxis * ZAxis;
 		const FVector BottomEnd = Center - HalfAxis * ZAxis;
 
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		AddCapsuleWireBatched(Sub, TopEnd, BottomEnd, Radius, XAxis, YAxis, ZAxis, DrawCollisionSides, Thickness);
 	}
 
-	void Cone(const FVector& Origin,
+	void Cone(const FSceneInterface* Scene, const FVector& Origin,
 		const FVector& Direction,
 		const float Length,
 		const float AngleWidth,
@@ -1867,11 +1925,18 @@ namespace UE::DebugDraw
 			WorldRim[i] = ConeToWorld.TransformPosition(ConeVerts[i]);
 		}
 
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		AddConeWireBatched(Sub, Apex, WorldRim, Thickness);
 	}
 
-	void Cylinder(const FVector& Start, const FVector& End, const float Radius, int32 Segments, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	void Cylinder(const FSceneInterface* Scene,
+		const FVector& Start,
+		const FVector& End,
+		const float Radius,
+		int32 Segments,
+		const FColor& Color,
+		const float Thickness,
+		const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -1890,11 +1955,18 @@ namespace UE::DebugDraw
 		FVector Perp1, Perp2;
 		Axis.FindBestAxisVectors(Perp1, Perp2);
 
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		AddCylinderWireBatched(Sub, Start, End, Radius, Segments, Perp1, Perp2, Thickness);
 	}
 
-	void Circle(const FVector& Center, const FVector& UpAxis, const float Radius, const int32 NumSides, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	void Circle(const FSceneInterface* Scene,
+		const FVector& Center,
+		const FVector& UpAxis,
+		const float Radius,
+		const int32 NumSides,
+		const FColor& Color,
+		const float Thickness,
+		const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -1912,11 +1984,11 @@ namespace UE::DebugDraw
 		AxisZ.FindBestAxisVectors(AxisX, AxisY);
 
 		const int32 Sides = FMath::Max(ScaledSides, MinHalfCircleSides);
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		AddCircleWireBatched(Sub, Center, AxisX, AxisY, Radius, Sides, Thickness);
 	}
 
-	void Ellipse(const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, const int32 NumSides, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	void Ellipse(const FSceneInterface* Scene, const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, const int32 NumSides, const FColor& Color, const float Thickness, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -1926,7 +1998,7 @@ namespace UE::DebugDraw
 
 		const int32 ScaledSides = ScaleSegments(NumSides, MinCircleSides);
 		const int32 Sides = FMath::Max(ScaledSides, MinHalfCircleSides);
-		FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, Sides);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1937,7 +2009,7 @@ namespace UE::DebugDraw
 		AddCircleBatched(Sub, Slot, Center, MajorAxis, MinorAxis, 1.0f, Sides, Thickness);
 	}
 
-	void Point(const FVector& Position, const float Size, const FColor& Color, const EDepthTest Depth)
+	void Point(const FSceneInterface* Scene, const FVector& Position, const float Size, const FColor& Color, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -1962,6 +2034,7 @@ namespace UE::DebugDraw
 		{
 			return;
 		}
+		Pool.Scenes[Slot] = Scene;
 		FGpuPoint& Out = Pool.Storage[Slot];
 		Out.Position = FVector3f(Position);
 		Out.Size = Size;
@@ -1971,7 +2044,7 @@ namespace UE::DebugDraw
 		Out.Pad2 = 0;
 	}
 
-	void Triangle(const FVector& V0, const FVector& V1, const FVector& V2, const FColor& Color, const EDepthTest Depth)
+	void Triangle(const FSceneInterface* Scene, const FVector& V0, const FVector& V1, const FVector& V2, const FColor& Color, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 
@@ -1980,15 +2053,15 @@ namespace UE::DebugDraw
 			return;
 		}
 
-		const FTriangleSubmission Sub = ResolveTriangleSubmission(Color, Depth);
+		const FTriangleSubmission Sub = ResolveTriangleSubmission(Scene, Color, Depth);
 		const int32 Slot = ReserveTriangleSlots(*Sub.Pool, 1);
 		if (Slot != INDEX_NONE)
 		{
-			WriteTriangleSlot(*Sub.Pool, Slot, V0, V1, V2, Sub.PackedColor);
+			WriteTriangleSlot(Sub, Slot, V0, V1, V2);
 		}
 	}
 
-	void Mesh(const TArrayView<const FVector> Verts, const TArrayView<const int32> Indices, const FColor& Color, const EDepthTest Depth)
+	void Mesh(const FSceneInterface* Scene, const TArrayView<const FVector> Verts, const TArrayView<const int32> Indices, const FColor& Color, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -2002,7 +2075,7 @@ namespace UE::DebugDraw
 			return;
 		}
 
-		const FTriangleSubmission Sub = ResolveTriangleSubmission(Color, Depth);
+		const FTriangleSubmission Sub = ResolveTriangleSubmission(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveTriangleSlots(*Sub.Pool, NumTris);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -2020,14 +2093,14 @@ namespace UE::DebugDraw
 			const int32 Ic = Indices[i + 2];
 			if (Ia < 0 || Ia >= VertCount || Ib < 0 || Ib >= VertCount || Ic < 0 || Ic >= VertCount)
 			{
-				WriteTriangleSlot(*Sub.Pool, BaseSlot + t, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, Sub.PackedColor);
+				WriteTriangleSlot(Sub, BaseSlot + t, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector);
 				continue;
 			}
-			WriteTriangleSlot(*Sub.Pool, BaseSlot + t, Verts[Ia], Verts[Ib], Verts[Ic], Sub.PackedColor);
+			WriteTriangleSlot(Sub, BaseSlot + t, Verts[Ia], Verts[Ib], Verts[Ic]);
 		}
 	}
 
-	void MeshDoubleSided(const TArrayView<const FVector> Verts, const TArrayView<const int32> Indices, const FColor& Color, const EDepthTest Depth)
+	void MeshDoubleSided(const FSceneInterface* Scene, const TArrayView<const FVector> Verts, const TArrayView<const int32> Indices, const FColor& Color, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -2043,7 +2116,7 @@ namespace UE::DebugDraw
 
 		// Front face as submitted, then a second triangle with reversed winding so the surface is rasterized regardless of which side the camera views from.
 		// WD-Translucent culls back faces (CM_CW); without the second emission, wrong-wound user triangles disappear from the unintended viewing side.
-		const FTriangleSubmission Sub = ResolveTriangleSubmission(Color, Depth);
+		const FTriangleSubmission Sub = ResolveTriangleSubmission(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveTriangleSlots(*Sub.Pool, NumTris * 2);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -2061,16 +2134,16 @@ namespace UE::DebugDraw
 			const int32 SlotBack = SlotFront + 1;
 			if (Ia < 0 || Ia >= VertCount || Ib < 0 || Ib >= VertCount || Ic < 0 || Ic >= VertCount)
 			{
-				WriteTriangleSlot(*Sub.Pool, SlotFront, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, Sub.PackedColor);
-				WriteTriangleSlot(*Sub.Pool, SlotBack, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, Sub.PackedColor);
+				WriteTriangleSlot(Sub, SlotFront, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector);
+				WriteTriangleSlot(Sub, SlotBack, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector);
 				continue;
 			}
-			WriteTriangleSlot(*Sub.Pool, SlotFront, Verts[Ia], Verts[Ib], Verts[Ic], Sub.PackedColor);
-			WriteTriangleSlot(*Sub.Pool, SlotBack, Verts[Ia], Verts[Ic], Verts[Ib], Sub.PackedColor);
+			WriteTriangleSlot(Sub, SlotFront, Verts[Ia], Verts[Ib], Verts[Ic]);
+			WriteTriangleSlot(Sub, SlotBack, Verts[Ia], Verts[Ic], Verts[Ib]);
 		}
 	}
 
-	void SolidBox(const FVector& Center, const FVector& Extent, const FQuat& Rotation, const FColor& Color, const EDepthTest Depth)
+	void SolidBox(const FSceneInterface* Scene, const FVector& Center, const FVector& Extent, const FQuat& Rotation, const FColor& Color, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -2111,13 +2184,13 @@ namespace UE::DebugDraw
 			{3, 4, 0}, {3, 7, 4},
 		};
 		static_assert(UE_ARRAY_COUNT(TriIndices) == BoxTriangleCount, "SolidBox triangle table size must match BoxTriangleCount.");
-		const FTriangleSubmission TriSub = ResolveTriangleSubmission(Color, Depth);
+		const FTriangleSubmission TriSub = ResolveTriangleSubmission(Scene, Color, Depth);
 		const int32 TriBaseSlot = ReserveTriangleSlots(*TriSub.Pool, BoxTriangleCount);
 		if (TriBaseSlot != INDEX_NONE)
 		{
 			for (int32 i = 0; i < BoxTriangleCount; ++i)
 			{
-				WriteTriangleSlot(*TriSub.Pool, TriBaseSlot + i, C[TriIndices[i][0]], C[TriIndices[i][1]], C[TriIndices[i][2]], TriSub.PackedColor);
+				WriteTriangleSlot(TriSub, TriBaseSlot + i, C[TriIndices[i][0]], C[TriIndices[i][1]], C[TriIndices[i][2]]);
 			}
 		}
 
@@ -2133,19 +2206,19 @@ namespace UE::DebugDraw
 			};
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(Scene, OutlineColor, Depth);
 			const int32 LineBaseSlot = ReserveLineSlots(*LineSub.Pool, BoxEdgeCount);
 			if (LineBaseSlot != INDEX_NONE)
 			{
 				for (int32 i = 0; i < BoxEdgeCount; ++i)
 				{
-					WriteLineSlot(*LineSub.Pool, LineBaseSlot + i, C[Edges[i][0]], C[Edges[i][1]], HairlineThickness, LineSub.PackedColor);
+					WriteLineSlot(LineSub, LineBaseSlot + i, C[Edges[i][0]], C[Edges[i][1]], HairlineThickness);
 				}
 			}
 		}
 	}
 
-	void SolidSphere(const FVector& Center, const float Radius, const int32 Segments, const FColor& Color, const EDepthTest Depth)
+	void SolidSphere(const FSceneInterface* Scene, const FVector& Center, const float Radius, const int32 Segments, const FColor& Color, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -2176,7 +2249,7 @@ namespace UE::DebugDraw
 		// Single-sided: under WD-Translucent CM_CW back-face culling the sphere is visible only from outside.
 		// Inside-camera is not a supported viewing case for this debug pipeline.
 		const int32 NumTris = NumLat * NumLon * 2;
-		const FTriangleSubmission Sub = ResolveTriangleSubmission(Color, Depth);
+		const FTriangleSubmission Sub = ResolveTriangleSubmission(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveTriangleSlots(*Sub.Pool, NumTris);
 		if (BaseSlot != INDEX_NONE)
 		{
@@ -2202,8 +2275,8 @@ namespace UE::DebugDraw
 					const FVector V11 = Center + Radius * FVector(SinT2 * CosP2, SinT2 * SinP2, CosT2);
 
 					// CCW from outside (normal = (P - Center) / Radius).
-					WriteTriangleSlot(*Sub.Pool, Slot++, V00, V01, V11, Sub.PackedColor);
-					WriteTriangleSlot(*Sub.Pool, Slot++, V00, V11, V10, Sub.PackedColor);
+					WriteTriangleSlot(Sub, Slot++, V00, V01, V11);
+					WriteTriangleSlot(Sub, Slot++, V00, V11, V10);
 				}
 			}
 		}
@@ -2216,12 +2289,18 @@ namespace UE::DebugDraw
 		{
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(Scene, OutlineColor, Depth);
 			AddSphereWireBatched(LineSub, Center, Radius, NumLon, HairlineThickness);
 		}
 	}
 
-	void SolidCylinder(const FVector& Start, const FVector& End, const float Radius, const int32 Segments, const FColor& Color, const EDepthTest Depth)
+	void SolidCylinder(const FSceneInterface* Scene,
+		const FVector& Start,
+		const FVector& End,
+		const float Radius,
+		const int32 Segments,
+		const FColor& Color,
+		const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -2244,7 +2323,7 @@ namespace UE::DebugDraw
 		// Single-sided: under WD-Translucent CM_CW back-face culling the cylinder is visible only from outside.
 		// Inside-camera is not a supported viewing case.
 		const int32 NumTris = NumSegments * 4;
-		const FTriangleSubmission Sub = ResolveTriangleSubmission(Color, Depth);
+		const FTriangleSubmission Sub = ResolveTriangleSubmission(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveTriangleSlots(*Sub.Pool, NumTris);
 		if (BaseSlot != INDEX_NONE)
 		{
@@ -2267,14 +2346,14 @@ namespace UE::DebugDraw
 				// Wall: 2 triangles per quad.
 				// Wound so the right-hand-rule cross of (V1-V0, V2-V0) points INWARD (toward the cylinder axis),
 				// which under UE's CCW-front + CM_CW convention makes the triangle front-facing from outside the cylinder.
-				WriteTriangleSlot(*Sub.Pool, Slot++, S1, E2, E1, Sub.PackedColor);
-				WriteTriangleSlot(*Sub.Pool, Slot++, S1, S2, E2, Sub.PackedColor);
+				WriteTriangleSlot(Sub, Slot++, S1, E2, E1);
+				WriteTriangleSlot(Sub, Slot++, S1, S2, E2);
 				// End-side cap: triangle fan from End.
 				// Normal points along +Axis.
-				WriteTriangleSlot(*Sub.Pool, Slot++, End, E1, E2, Sub.PackedColor);
+				WriteTriangleSlot(Sub, Slot++, End, E1, E2);
 				// Start-side cap: triangle fan from Start.
 				// Normal points along -Axis (winding flipped).
-				WriteTriangleSlot(*Sub.Pool, Slot++, Start, S2, S1, Sub.PackedColor);
+				WriteTriangleSlot(Sub, Slot++, Start, S2, S1);
 
 				R1 = R2;
 			}
@@ -2286,12 +2365,18 @@ namespace UE::DebugDraw
 		{
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(Scene, OutlineColor, Depth);
 			AddCylinderWireBatched(LineSub, Start, End, Radius, NumSegments, Perp1, Perp2, HairlineThickness);
 		}
 	}
 
-	void SolidCapsule(const FVector& Center, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const EDepthTest Depth)
+	void SolidCapsule(const FSceneInterface* Scene,
+		const FVector& Center,
+		const float HalfHeight,
+		const float Radius,
+		const FQuat& Rotation,
+		const FColor& Color,
+		const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -2330,7 +2415,7 @@ namespace UE::DebugDraw
 		// Single-sided: under WD-Translucent CM_CW back-face culling the capsule is visible only from outside.
 		// Inside-camera is not a supported viewing case.
 		const int32 NumTris = (NumSides * 2) + (NumLat * NumSides * 2 * 2);
-		const FTriangleSubmission Sub = ResolveTriangleSubmission(Color, Depth);
+		const FTriangleSubmission Sub = ResolveTriangleSubmission(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveTriangleSlots(*Sub.Pool, NumTris);
 		if (BaseSlot != INDEX_NONE)
 		{
@@ -2343,8 +2428,8 @@ namespace UE::DebugDraw
 				const FVector& R2 = RadialRing[i + 1];
 				const FVector T1 = TopEnd + Radius * R1, T2 = TopEnd + Radius * R2;
 				const FVector B1 = BottomEnd + Radius * R1, B2 = BottomEnd + Radius * R2;
-				WriteTriangleSlot(*Sub.Pool, Slot++, B1, T1, T2, Sub.PackedColor);
-				WriteTriangleSlot(*Sub.Pool, Slot++, B1, T2, B2, Sub.PackedColor);
+				WriteTriangleSlot(Sub, Slot++, B1, T1, T2);
+				WriteTriangleSlot(Sub, Slot++, B1, T2, B2);
 			}
 
 			// Top hemisphere: latitude theta = 0 at the +AxisZ pole, PI/2 at the seam ring.
@@ -2366,8 +2451,8 @@ namespace UE::DebugDraw
 					const FVector V01 = TopEnd + Radius * (AxisZ * CosT1 + R2 * SinT1);
 					const FVector V10 = TopEnd + Radius * (AxisZ * CosT2 + R1 * SinT2);
 					const FVector V11 = TopEnd + Radius * (AxisZ * CosT2 + R2 * SinT2);
-					WriteTriangleSlot(*Sub.Pool, Slot++, V00, V01, V11, Sub.PackedColor);
-					WriteTriangleSlot(*Sub.Pool, Slot++, V00, V11, V10, Sub.PackedColor);
+					WriteTriangleSlot(Sub, Slot++, V00, V01, V11);
+					WriteTriangleSlot(Sub, Slot++, V00, V11, V10);
 				}
 			}
 
@@ -2390,8 +2475,8 @@ namespace UE::DebugDraw
 					const FVector V10 = BottomEnd + Radius * (-AxisZ * CosT2 + R1 * SinT2);
 					const FVector V11 = BottomEnd + Radius * (-AxisZ * CosT2 + R2 * SinT2);
 					// Reversed winding so outward normal points away from BottomEnd's hemisphere center.
-					WriteTriangleSlot(*Sub.Pool, Slot++, V00, V11, V01, Sub.PackedColor);
-					WriteTriangleSlot(*Sub.Pool, Slot++, V00, V10, V11, Sub.PackedColor);
+					WriteTriangleSlot(Sub, Slot++, V00, V11, V01);
+					WriteTriangleSlot(Sub, Slot++, V00, V10, V11);
 				}
 			}
 		}
@@ -2402,12 +2487,12 @@ namespace UE::DebugDraw
 		{
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(Scene, OutlineColor, Depth);
 			AddCapsuleWireBatched(LineSub, TopEnd, BottomEnd, Radius, AxisX, AxisY, AxisZ, NumSides, HairlineThickness);
 		}
 	}
 
-	void SolidCone(const FVector& Origin,
+	void SolidCone(const FSceneInterface* Scene, const FVector& Origin,
 		const FVector& Direction,
 		const float Length,
 		const float AngleWidth,
@@ -2480,7 +2565,7 @@ namespace UE::DebugDraw
 		// Single-sided: under WD-Translucent CM_CW back-face culling the cone is visible only from outside.
 		// Single batched reservation.
 		const int32 NumTris = ScaledSides * 2;
-		const FTriangleSubmission Sub = ResolveTriangleSubmission(Color, Depth);
+		const FTriangleSubmission Sub = ResolveTriangleSubmission(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveTriangleSlots(*Sub.Pool, NumTris);
 		if (BaseSlot != INDEX_NONE)
 		{
@@ -2497,8 +2582,8 @@ namespace UE::DebugDraw
 			{
 				const FVector& V1 = WorldRim[i];
 				const FVector& V2 = WorldRim[(i + 1) % ScaledSides];
-				WriteTriangleSlot(*Sub.Pool, Slot++, Apex,        V2, V1, Sub.PackedColor); // Lateral surface.
-				WriteTriangleSlot(*Sub.Pool, Slot++, RimCentroid, V1, V2, Sub.PackedColor); // Base cap.
+				WriteTriangleSlot(Sub, Slot++, Apex, V2, V1); // Lateral surface.
+				WriteTriangleSlot(Sub, Slot++, RimCentroid, V1, V2); // Base cap.
 			}
 		}
 
@@ -2509,12 +2594,18 @@ namespace UE::DebugDraw
 		{
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(Scene, OutlineColor, Depth);
 			AddConeWireBatched(LineSub, Apex, WorldRim, HairlineThickness);
 		}
 	}
 
-	void SolidCircle(const FVector& Center, const FVector& UpAxis, const float Radius, const int32 NumSides, const FColor& Color, const EDepthTest Depth)
+	void SolidCircle(const FSceneInterface* Scene,
+		const FVector& Center,
+		const FVector& UpAxis,
+		const float Radius,
+		const int32 NumSides,
+		const FColor& Color,
+		const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -2536,7 +2627,7 @@ namespace UE::DebugDraw
 		// CCW from +UpAxis side so the outward normal points along +UpAxis.
 		// Single-sided: under WD-Translucent the back face (-UpAxis) is culled.
 		// Single batched reservation.
-		const FTriangleSubmission Sub = ResolveTriangleSubmission(Color, Depth);
+		const FTriangleSubmission Sub = ResolveTriangleSubmission(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveTriangleSlots(*Sub.Pool, NumSegments);
 		if (BaseSlot != INDEX_NONE)
 		{
@@ -2550,7 +2641,7 @@ namespace UE::DebugDraw
 			for (int32 i = 0; i < NumSegments; ++i)
 			{
 				const FVector Curr = Center + AxisXScaled * Ring[i + 1].X + AxisYScaled * Ring[i + 1].Y;
-				WriteTriangleSlot(*Sub.Pool, Slot++, Center, Prev, Curr, Sub.PackedColor);
+				WriteTriangleSlot(Sub, Slot++, Center, Prev, Curr);
 				Prev = Curr;
 			}
 		}
@@ -2563,12 +2654,12 @@ namespace UE::DebugDraw
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
 			const int32 OutlineSides = FMath::Max(ScaleSegments(NumSides, MinCircleSides), MinHalfCircleSides);
-			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(Scene, OutlineColor, Depth);
 			AddCircleWireBatched(LineSub, Center, AxisX, AxisY, Radius, OutlineSides, HairlineThickness);
 		}
 	}
 
-	void Frustum(const FMatrix& FrustumToWorld, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	void Frustum(const FSceneInterface* Scene, const FMatrix& FrustumToWorld, const FColor& Color, const float Thickness, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;
 		if (!IsEnabled())
@@ -2595,29 +2686,30 @@ namespace UE::DebugDraw
 
 		// 12 edges: 4 along Z, 4 along Y, 4 along X.
 		// Single batched reservation.
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Scene, Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, 12);
 		if (BaseSlot != INDEX_NONE)
 		{
 			int32 Slot = BaseSlot;
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[0][0][0], Vertices[0][0][1], Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[1][0][0], Vertices[1][0][1], Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[0][1][0], Vertices[0][1][1], Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[1][1][0], Vertices[1][1][1], Thickness, Sub.PackedColor);
+			WriteLineSlot(Sub, Slot++, Vertices[0][0][0], Vertices[0][0][1], Thickness);
+			WriteLineSlot(Sub, Slot++, Vertices[1][0][0], Vertices[1][0][1], Thickness);
+			WriteLineSlot(Sub, Slot++, Vertices[0][1][0], Vertices[0][1][1], Thickness);
+			WriteLineSlot(Sub, Slot++, Vertices[1][1][0], Vertices[1][1][1], Thickness);
 
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[0][0][0], Vertices[0][1][0], Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[1][0][0], Vertices[1][1][0], Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[0][0][1], Vertices[0][1][1], Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[1][0][1], Vertices[1][1][1], Thickness, Sub.PackedColor);
+			WriteLineSlot(Sub, Slot++, Vertices[0][0][0], Vertices[0][1][0], Thickness);
+			WriteLineSlot(Sub, Slot++, Vertices[1][0][0], Vertices[1][1][0], Thickness);
+			WriteLineSlot(Sub, Slot++, Vertices[0][0][1], Vertices[0][1][1], Thickness);
+			WriteLineSlot(Sub, Slot++, Vertices[1][0][1], Vertices[1][1][1], Thickness);
 
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[0][0][0], Vertices[1][0][0], Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[0][1][0], Vertices[1][1][0], Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, Vertices[0][0][1], Vertices[1][0][1], Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot, Vertices[0][1][1], Vertices[1][1][1], Thickness, Sub.PackedColor);
+			WriteLineSlot(Sub, Slot++, Vertices[0][0][0], Vertices[1][0][0], Thickness);
+			WriteLineSlot(Sub, Slot++, Vertices[0][1][0], Vertices[1][1][0], Thickness);
+			WriteLineSlot(Sub, Slot++, Vertices[0][0][1], Vertices[1][0][1], Thickness);
+			WriteLineSlot(Sub, Slot, Vertices[0][1][1], Vertices[1][1][1], Thickness);
 		}
 	}
 
-	void Text(const FVector& WorldPosition,
+	void Text(const FSceneInterface* Scene,
+		const FVector& WorldPosition,
 		FStringView InText,
 		const FColor& InColor,
 		const float ScreenSizePx,
@@ -2813,6 +2905,12 @@ namespace UE::DebugDraw
 			{
 				// Drop the whole string; partial emit would look like a bug.
 				Pool.bOverflowed.store(1, std::memory_order_relaxed);
+				// Same overflow-gap zero-fill pairing as ReserveLineSlots; see the contract comment there.
+				if (BaseSlot >= 0 && BaseSlot < Pool.Scenes.Num())
+				{
+					FMemory::Memzero(Pool.Scenes.GetData() + BaseSlot, (Pool.Scenes.Num() - BaseSlot) * sizeof(const FSceneInterface*));
+					FMemory::Memzero(Pool.Storage.GetData() + BaseSlot, (Pool.Storage.Num() - BaseSlot) * sizeof(FGpuTextGlyph));
+				}
 				if (bStatsEnabled)
 				{
 					GTextStats.Overflowed.fetch_add(1, std::memory_order_relaxed);
@@ -2827,6 +2925,7 @@ namespace UE::DebugDraw
 			for (int32 i = 0; i < NumGlyphs; ++i)
 			{
 				const FGlyphLayout& L = Layouts[i];
+				Pool.Scenes[BaseSlot + i] = Scene;
 				FGpuTextGlyph& Slot = Pool.Storage[BaseSlot + i];
 				Slot.AnchorWorld = AnchorWorldF;
 				Slot.PackedColor = PackedColor;
@@ -2934,9 +3033,18 @@ namespace UE::DebugDraw
 					FrameData.Triangles[TierIdx].Reset();
 					FrameData.Points[TierIdx].Reset();
 					FrameData.TextGlyphs[TierIdx].Reset();
+					FrameData.Ranges.Lines[TierIdx].Reset();
+					FrameData.Ranges.Triangles[TierIdx].Reset();
+					FrameData.Ranges.Points[TierIdx].Reset();
+					FrameData.Ranges.TextGlyphs[TierIdx].Reset();
 				}
 				FrameData.TextAtlasPageTextures.Reset();
 			});
+	}
+
+	const FSceneInterface* GetSceneKey(const UWorld* World)
+	{
+		return World != nullptr ? World->Scene : nullptr;
 	}
 
 #endif // UE_DEBUG_RENDERING_ENABLED
@@ -3079,6 +3187,7 @@ namespace UE::DebugDraw::Private
 		TArray<FGpuTriangle> TriangleSnapshots[static_cast<int32>(EPoolTier::Count)];
 		TArray<FGpuPoint> PointSnapshots[static_cast<int32>(EPoolTier::Count)];
 		TArray<FGpuTextGlyph> TextGlyphSnapshots[static_cast<int32>(EPoolTier::Count)];
+		FSceneRangesByTier Ranges;
 		int32 TotalLineCount = 0;
 		int32 TotalTriangleCount = 0;
 		int32 TotalPointCount = 0;
@@ -3158,15 +3267,15 @@ namespace UE::DebugDraw::Private
 			FrameMaxTextGlyphDemand = FMath::Max(FrameMaxTextGlyphDemand, TextGlyphDemand);
 
 #if UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
-			TotalLineCount += TakePoolSnapshotBySwap(LinePool, LineSnapshots[TierIdx], GRecycledLineBuffers);
-			TotalTriangleCount += TakePoolSnapshotBySwap(TrianglePool, TriangleSnapshots[TierIdx], GRecycledTriangleBuffers);
-			TotalPointCount += TakePoolSnapshotBySwap(PointPool, PointSnapshots[TierIdx], GRecycledPointBuffers);
-			TotalTextGlyphCount += TakePoolSnapshotBySwap(TextGlyphPool, TextGlyphSnapshots[TierIdx], GRecycledTextGlyphBuffers);
+			TotalLineCount += TakePoolSnapshotBySwap(LinePool, LineSnapshots[TierIdx], Ranges.Lines[TierIdx], GRecycledLineBuffers);
+			TotalTriangleCount += TakePoolSnapshotBySwap(TrianglePool, TriangleSnapshots[TierIdx], Ranges.Triangles[TierIdx], GRecycledTriangleBuffers);
+			TotalPointCount += TakePoolSnapshotBySwap(PointPool, PointSnapshots[TierIdx], Ranges.Points[TierIdx], GRecycledPointBuffers);
+			TotalTextGlyphCount += TakePoolSnapshotBySwap(TextGlyphPool, TextGlyphSnapshots[TierIdx], Ranges.TextGlyphs[TierIdx], GRecycledTextGlyphBuffers);
 #else
-			TotalLineCount += LinePool.Snapshot(LineSnapshots[TierIdx]);
-			TotalTriangleCount += TrianglePool.Snapshot(TriangleSnapshots[TierIdx]);
-			TotalPointCount += PointPool.Snapshot(PointSnapshots[TierIdx]);
-			TotalTextGlyphCount += TextGlyphPool.Snapshot(TextGlyphSnapshots[TierIdx]);
+			TotalLineCount += LinePool.Snapshot(LineSnapshots[TierIdx], Ranges.Lines[TierIdx]);
+			TotalTriangleCount += TrianglePool.Snapshot(TriangleSnapshots[TierIdx], Ranges.Triangles[TierIdx]);
+			TotalPointCount += PointPool.Snapshot(PointSnapshots[TierIdx], Ranges.Points[TierIdx]);
+			TotalTextGlyphCount += TextGlyphPool.Snapshot(TextGlyphSnapshots[TierIdx], Ranges.TextGlyphs[TierIdx]);
 #endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
 			LinePool.Reset();
 			TrianglePool.Reset();
@@ -3207,6 +3316,7 @@ namespace UE::DebugDraw::Private
 			if (ClampedLines != LinePool.Storage.Num())
 			{
 				LinePool.Storage.SetNumUninitialized(ClampedLines);
+				LinePool.Scenes.SetNumUninitialized(ClampedLines);
 				UE_LOGF(LogDebugDraw, Log, "%hs: line pool (tier %d) resized to %d.", __FUNCTION__, TierIdx, ClampedLines);
 			}
 
@@ -3214,6 +3324,7 @@ namespace UE::DebugDraw::Private
 			if (ClampedTriangles != TrianglePool.Storage.Num())
 			{
 				TrianglePool.Storage.SetNumUninitialized(ClampedTriangles);
+				TrianglePool.Scenes.SetNumUninitialized(ClampedTriangles);
 				UE_LOGF(LogDebugDraw, Log, "%hs: triangle pool (tier %d) resized to %d.", __FUNCTION__, TierIdx, ClampedTriangles);
 			}
 
@@ -3221,6 +3332,7 @@ namespace UE::DebugDraw::Private
 			if (ClampedPoints != PointPool.Storage.Num())
 			{
 				PointPool.Storage.SetNumUninitialized(ClampedPoints);
+				PointPool.Scenes.SetNumUninitialized(ClampedPoints);
 				UE_LOGF(LogDebugDraw, Log, "%hs: point pool (tier %d) resized to %d.", __FUNCTION__, TierIdx, ClampedPoints);
 			}
 
@@ -3228,6 +3340,7 @@ namespace UE::DebugDraw::Private
 			if (ClampedTextGlyphs != TextGlyphPool.Storage.Num())
 			{
 				TextGlyphPool.Storage.SetNumUninitialized(ClampedTextGlyphs);
+				TextGlyphPool.Scenes.SetNumUninitialized(ClampedTextGlyphs);
 				UE_LOGF(LogDebugDraw, Log, "%hs: text glyph pool (tier %d) resized to %d.", __FUNCTION__, TierIdx, ClampedTextGlyphs);
 			}
 		}
@@ -3290,6 +3403,7 @@ namespace UE::DebugDraw::Private
 			TextDataAOT = MoveTemp(TextGlyphSnapshots[static_cast<int32>(EPoolTier::AlwaysOnTop)]),
 			TextDataOpaque = MoveTemp(TextGlyphSnapshots[static_cast<int32>(EPoolTier::WorldDepthOpaque)]),
 			TextDataTransl = MoveTemp(TextGlyphSnapshots[static_cast<int32>(EPoolTier::WorldDepthTranslucent)]),
+			RangesData = MoveTemp(Ranges),
 			AtlasPagesData = MoveTemp(AtlasPageTexturesSnapshot)](FRHICommandListImmediate&) mutable
 			{
 				FFrameData_RT& FrameData = GetFrameData_RT();
@@ -3316,6 +3430,7 @@ namespace UE::DebugDraw::Private
 				FrameData.TextGlyphs[static_cast<int32>(EPoolTier::AlwaysOnTop)] = MoveTemp(TextDataAOT);
 				FrameData.TextGlyphs[static_cast<int32>(EPoolTier::WorldDepthOpaque)] = MoveTemp(TextDataOpaque);
 				FrameData.TextGlyphs[static_cast<int32>(EPoolTier::WorldDepthTranslucent)] = MoveTemp(TextDataTransl);
+				FrameData.Ranges = MoveTemp(RangesData);
 				FrameData.TextAtlasPageTextures = MoveTemp(AtlasPagesData);
 				// New generation: the view extension drops its pooled uploads and the next family re-uploads this data.
 				++FrameData.Generation;

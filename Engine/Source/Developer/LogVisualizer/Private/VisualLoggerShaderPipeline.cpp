@@ -99,9 +99,12 @@ namespace UE::VisualLogger::ShaderPipeline::Private
 
 	// Internal emit path: dispatches one timeline's shapes through an already-resolved IDebugDrawShapeSink.
 	// DispatchAllSources resolves the sink once per frame and calls this for each source; the public EmitTimeline does its own per-call cache lookup for the direct-call test path.
-	void EmitTimelineToSink(IDebugDrawShapeSink& Sink, const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
+	void EmitTimelineToSink(IDebugDrawShapeSink& Sink, const UWorld* World, const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_EmitTimeline);
+
+		// One scope covers every Sink.DrawXxx call below instead of threading World through each of them individually.
+		UE::DebugDraw::FScopedDebugDrawWorld WorldScope(World);
 
 		// Honor UE.DebugDraw.SphereMaxSides at the call site so the values passed to the sink are not silently halved by the engine-wide cap.
 		// bTrackFrequentCalls=false suppresses the IConsoleManager "many FindConsoleObject() calls" warning without caching a pointer that would dangle on module unload.
@@ -356,13 +359,13 @@ bool IsHitProxyRefreshPass(const UCanvas* Canvas)
 		&& Canvas->SceneView->Family->EngineShowFlags.HitProxies;
 }
 
-void EmitTimeline(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
+void EmitTimeline(const UWorld* World, const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
 {
 	// Public wrapper for direct callers (tests, FRewindDebuggerVLog's legacy-actor emit): resolves the sink per call, then delegates to Private::EmitTimelineToSink.
 	// DispatchAllSources resolves the sink once per frame and calls EmitTimelineToSink directly so it does not pay the lookup per source.
 	if (IDebugDrawShapeSink* const Sink = UE::Debug::TryGetShapeSink())
 	{
-		Private::EmitTimelineToSink(*Sink, Shapes);
+		Private::EmitTimelineToSink(*Sink, World, Shapes);
 	}
 }
 
@@ -408,9 +411,11 @@ namespace Private
 			{
 				continue;
 			}
-			Source->IterateDebugShapes([Sink](const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
+			// Key the shapes to the source actor's world so a replay actor spawned in one world does not paint into every viewport.
+			const UWorld* const SourceWorld = Source->GetWorld();
+			Source->IterateDebugShapes([Sink, SourceWorld](const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
 				{
-					EmitTimelineToSink(*Sink, Shapes);
+					EmitTimelineToSink(*Sink, SourceWorld, Shapes);
 				});
 		}
 	}

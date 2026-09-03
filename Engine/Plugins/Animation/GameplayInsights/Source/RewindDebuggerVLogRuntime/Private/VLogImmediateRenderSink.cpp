@@ -6,6 +6,7 @@
 
 #include "DebugDraw.h"
 #include "DebugDrawLabelPool.h"
+#include "Engine/World.h"
 #include "Math/Box.h"
 #include "Math/Transform.h"
 #include "VLogShapeHelpers.h"
@@ -36,52 +37,62 @@ namespace
 	constexpr double NavCorridorMultiplier = 1.25;
 	const FVector NavCorridorOffset = FVector(0.0, 0.0, NavOffsetZ * NavCorridorMultiplier);
 
+	// Scene key for a VLog submission: the owner's world's scene, nullptr (renders everywhere) when the owner has no world.
+	// The macro contract guarantees Owner outlives the call; the scene pointer is only used as a comparison key downstream.
+	// The World-to-Scene step itself is UE::DebugDraw::GetSceneKey, shared with DebugDrawShapeSink.cpp and VisualLogEntryRenderer.cpp.
+	const FSceneInterface* SceneOf(const UObject* Owner)
+	{
+		const UWorld* const World = Owner != nullptr ? Owner->GetWorld() : nullptr;
+		return UE::DebugDraw::GetSceneKey(World);
+	}
+
 	// Fan-triangulate a convex polygon.
 	// Both DrawConvex (UE_VLOG_CONVEXPOLY) and DrawPulledConvex (UE_VLOG_PULLEDCONVEX caps) pass convex point sets, so a fan from Points[0] is correct without a full triangulation library.
-	void EmitConvexFan(const TArrayView<const FVector> Points, const FColor& Color, const FVector& Offset)
+	void EmitConvexFan(const FSceneInterface* Scene, const TArrayView<const FVector> Points, const FColor& Color, const FVector& Offset)
 	{
 		const int32 NumPoints = Points.Num();
 		for (int32 Idx = 1; Idx + 1 < NumPoints; ++Idx)
 		{
-			UE::DebugDraw::Triangle(Points[0] + Offset, Points[Idx] + Offset, Points[Idx + 1] + Offset, Color, DefaultDepth);
+			UE::DebugDraw::Triangle(Scene, Points[0] + Offset, Points[Idx] + Offset, Points[Idx + 1] + Offset, Color, DefaultDepth);
 			// Reverse winding so the cap is visible from both sides under translucent back-face cull.
-			UE::DebugDraw::Triangle(Points[0] + Offset, Points[Idx + 1] + Offset, Points[Idx] + Offset, Color, DefaultDepth);
+			UE::DebugDraw::Triangle(Scene, Points[0] + Offset, Points[Idx + 1] + Offset, Points[Idx] + Offset, Color, DefaultDepth);
 		}
 	}
 }
 
-void FImmediateRenderSink::DrawSegment(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness)
+void FImmediateRenderSink::DrawSegment(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness)
 {
-	UE::DebugDraw::Line(Start, End, Color, Thickness, DefaultDepth);
+	UE::DebugDraw::Line(SceneOf(Owner), Start, End, Color, Thickness, DefaultDepth);
 }
 
-void FImmediateRenderSink::DrawLocation(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Location, float /*Thickness*/, const FColor& Color)
+void FImmediateRenderSink::DrawLocation(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Location, float /*Thickness*/, const FColor& Color)
 {
 	// FVisualLogEntry::AddLocation produces a SinglePoint; the renderer's switch case forces Point(16.0f) regardless of the Thickness/Radius union value.
 	// Mirror that here.
-	UE::DebugDraw::Point(Location, SinglePointSize, Color, DefaultDepth);
+	UE::DebugDraw::Point(SceneOf(Owner), Location, SinglePointSize, Color, DefaultDepth);
 }
 
-void FImmediateRenderSink::DrawSphere(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Center, const float Radius, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawSphere(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Center, const float Radius, const FColor& Color, const bool bWireframe)
 {
 	if (bWireframe)
 	{
 		// 3 orthogonal great circles, matching the renderer's WireSphere case.
-		UE::DebugDraw::Circle(Center, FVector::XAxisVector, Radius, CircleSegments, Color, DefaultEdgeThickness, DefaultDepth);
-		UE::DebugDraw::Circle(Center, FVector::YAxisVector, Radius, CircleSegments, Color, DefaultEdgeThickness, DefaultDepth);
-		UE::DebugDraw::Circle(Center, FVector::ZAxisVector, Radius, CircleSegments, Color, DefaultEdgeThickness, DefaultDepth);
+		const FSceneInterface* const Scene = SceneOf(Owner);
+		UE::DebugDraw::Circle(Scene, Center, FVector::XAxisVector, Radius, CircleSegments, Color, DefaultEdgeThickness, DefaultDepth);
+		UE::DebugDraw::Circle(Scene, Center, FVector::YAxisVector, Radius, CircleSegments, Color, DefaultEdgeThickness, DefaultDepth);
+		UE::DebugDraw::Circle(Scene, Center, FVector::ZAxisVector, Radius, CircleSegments, Color, DefaultEdgeThickness, DefaultDepth);
 	}
 	else if (Radius < UE_SMALL_NUMBER)
 	{
-		UE::DebugDraw::Point(Center, SinglePointSize, Color, DefaultDepth);
+		UE::DebugDraw::Point(SceneOf(Owner), Center, SinglePointSize, Color, DefaultDepth);
 	}
 	else
 	{
-		UE::DebugDraw::SolidSphere(Center, Radius, CircleSegments, Color, DefaultDepth);
+		UE::DebugDraw::SolidSphere(SceneOf(Owner), Center, Radius, CircleSegments, Color, DefaultDepth);
 	}
 }
 
-void FImmediateRenderSink::DrawBox(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FBox& Box, const FMatrix& Matrix, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawBox(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FBox& Box, const FMatrix& Matrix, const FColor& Color, const bool bWireframe)
 {
 	const FTransform Transform(Matrix);
 	const FVector WorldCenter = Transform.TransformPosition(Box.GetCenter());
@@ -89,67 +100,67 @@ void FImmediateRenderSink::DrawBox(const UObject* /*Owner*/, const FName& /*Cate
 	const FQuat Rotation = Transform.GetRotation();
 	if (bWireframe)
 	{
-		DebugDraw::Box(WorldCenter, Extent, Rotation, Color, /*Thickness*/ 0.0f, DefaultDepth);
+		DebugDraw::Box(SceneOf(Owner), WorldCenter, Extent, Rotation, Color, /*Thickness*/ 0.0f, DefaultDepth);
 	}
 	else
 	{
-		UE::DebugDraw::SolidBox(WorldCenter, Extent, Rotation, Color, DefaultDepth);
+		UE::DebugDraw::SolidBox(SceneOf(Owner), WorldCenter, Extent, Rotation, Color, DefaultDepth);
 	}
 }
 
-void FImmediateRenderSink::DrawCone(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawCone(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, const bool bWireframe)
 {
 	const FVector NormalizedDir = Direction.GetSafeNormal();
 	if (bWireframe)
 	{
-		UE::DebugDraw::Cone(Origin, NormalizedDir, Length, Angle, Angle, CircleSegments, Color, /*Thickness*/ 0.0f, DefaultDepth);
+		UE::DebugDraw::Cone(SceneOf(Owner), Origin, NormalizedDir, Length, Angle, Angle, CircleSegments, Color, /*Thickness*/ 0.0f, DefaultDepth);
 	}
 	else
 	{
-		UE::DebugDraw::SolidCone(Origin, NormalizedDir, Length, Angle, Angle, CircleSegments, Color, DefaultDepth);
+		UE::DebugDraw::SolidCone(SceneOf(Owner), Origin, NormalizedDir, Length, Angle, Angle, CircleSegments, Color, DefaultDepth);
 	}
 }
 
-void FImmediateRenderSink::DrawCylinder(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawCylinder(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, const bool bWireframe)
 {
 	if (bWireframe)
 	{
-		UE::DebugDraw::Cylinder(Start, End, Radius, CircleSegments, Color, /*Thickness*/ 0.0f, DefaultDepth);
+		UE::DebugDraw::Cylinder(SceneOf(Owner), Start, End, Radius, CircleSegments, Color, /*Thickness*/ 0.0f, DefaultDepth);
 	}
 	else
 	{
-		UE::DebugDraw::SolidCylinder(Start, End, Radius, CircleSegments, Color, DefaultDepth);
+		UE::DebugDraw::SolidCylinder(SceneOf(Owner), Start, End, Radius, CircleSegments, Color, DefaultDepth);
 	}
 }
 
-void FImmediateRenderSink::DrawCapsule(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Base, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawCapsule(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Base, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const bool bWireframe)
 {
 	const FVector Center = Base + Rotation.RotateVector(FVector(0, 0, HalfHeight));
 	if (bWireframe)
 	{
-		UE::DebugDraw::Capsule(Center, HalfHeight, Radius, Rotation, Color, /*Thickness*/ 0.0f, DefaultDepth);
+		UE::DebugDraw::Capsule(SceneOf(Owner), Center, HalfHeight, Radius, Rotation, Color, /*Thickness*/ 0.0f, DefaultDepth);
 	}
 	else
 	{
-		UE::DebugDraw::SolidCapsule(Center, HalfHeight, Radius, Rotation, Color, DefaultDepth);
+		UE::DebugDraw::SolidCapsule(SceneOf(Owner), Center, HalfHeight, Radius, Rotation, Color, DefaultDepth);
 	}
 }
 
-void FImmediateRenderSink::DrawPulledConvex(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& ConvexPoints, const float MinZ, const float MaxZ, const FColor& Color)
+void FImmediateRenderSink::DrawPulledConvex(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& ConvexPoints, const float MinZ, const float MaxZ, const FColor& Color)
 {
 	// NavAreaMesh: walls between MinZ and MaxZ + top + bottom caps + outlines.
 	// Shared helper keeps this in lockstep with FVisualLogEntryRenderer's replay path.
-	DrawNavAreaPrism(ConvexPoints, MinZ, MaxZ, Color, DefaultDepth);
+	DrawNavAreaPrism(SceneOf(Owner), ConvexPoints, MinZ, MaxZ, Color, DefaultDepth);
 }
 
-void FImmediateRenderSink::DrawMesh(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color)
+void FImmediateRenderSink::DrawMesh(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color)
 {
 	// User-supplied mesh: winding is whatever the caller submitted.
 	// Render double-sided so translucent back-face cull does not hide triangles wound the wrong way.
-	UE::DebugDraw::MeshDoubleSided(Vertices, Indices, Color, DefaultDepth);
+	UE::DebugDraw::MeshDoubleSided(SceneOf(Owner), Vertices, Indices, Color, DefaultDepth);
 }
 
-void FImmediateRenderSink::DrawConvex(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& Points, const FColor& Color)
+void FImmediateRenderSink::DrawConvex(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& Points, const FColor& Color)
 {
 	const int32 NumPoints = Points.Num();
 	if (NumPoints < 3)
@@ -159,7 +170,7 @@ void FImmediateRenderSink::DrawConvex(const UObject* /*Owner*/, const FName& /*C
 
 	// Fill via fan triangulation (input polygon is convex by contract).
 	// Lift by the same NavCorridorOffset the legacy renderer applies so live and replay match visually.
-	EmitConvexFan(Points, Color, NavCorridorOffset);
+	EmitConvexFan(SceneOf(Owner), Points, Color, NavCorridorOffset);
 
 	// Cyan outline at 2 cm world thickness, matching the legacy AVLogRenderingActor path and the trace-replay renderer.
 	// Batched so the whole perimeter pays one pool reservation instead of N.
@@ -170,36 +181,36 @@ void FImmediateRenderSink::DrawConvex(const UObject* /*Owner*/, const FName& /*C
 		const FVector B = Points[(VIdx + 1) % NumPoints] + NavCorridorOffset;
 		OutlineBatch.Add({ A, B, FColor::Cyan, ConvexPolyOutlineThickness, DefaultDepth });
 	}
-	UE::DebugDraw::Lines(OutlineBatch);
+	UE::DebugDraw::Lines(SceneOf(Owner), OutlineBatch);
 }
 
-void FImmediateRenderSink::DrawArrow(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const FColor& Color, const float Mag)
+void FImmediateRenderSink::DrawArrow(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const FColor& Color, const float Mag)
 {
 	const float ArrowSize = (Mag > 0.0f) ? Mag : DefaultArrowSize;
-	UE::DebugDraw::Arrow(Start, End, ArrowSize, Color, DefaultEdgeThickness, DefaultDepth);
+	UE::DebugDraw::Arrow(SceneOf(Owner), Start, End, ArrowSize, Color, DefaultEdgeThickness, DefaultDepth);
 }
 
-void FImmediateRenderSink::DrawDisc(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, const bool bWireframe)
+void FImmediateRenderSink::DrawDisc(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, const bool bWireframe)
 {
 	if (!bWireframe)
 	{
-		UE::DebugDraw::SolidCircle(Center, UpAxis, Radius, CircleSegments, Color, DefaultDepth);
+		UE::DebugDraw::SolidCircle(SceneOf(Owner), Center, UpAxis, Radius, CircleSegments, Color, DefaultDepth);
 	}
 	// Pass Thickness through unchanged so the live-sink and trace-replay paths produce visually identical output:
 	// 0 stays 0 (hairline) for UE_VLOG_WIRECIRCLE / UE_VLOG_CIRCLE; UE_VLOG_*CIRCLE_THICK propagate their requested width.
 	if (bWireframe || Thickness > 0.0f)
 	{
-		UE::DebugDraw::Circle(Center, UpAxis, Radius, CircleSegments, Color, Thickness, DefaultDepth);
+		UE::DebugDraw::Circle(SceneOf(Owner), Center, UpAxis, Radius, CircleSegments, Color, Thickness, DefaultDepth);
 	}
 }
 
-void FImmediateRenderSink::DrawCoordinateSystem(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& /*Color*/, const float Thickness)
+void FImmediateRenderSink::DrawCoordinateSystem(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& /*Color*/, const float Thickness)
 {
 	// UE::DebugDraw::CoordinateSystem renders fixed red/green/blue axes; the macro Color arg is unused on this path (matches the renderer switch behavior).
-	UE::DebugDraw::CoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, DefaultDepth);
+	UE::DebugDraw::CoordinateSystem(SceneOf(Owner), AxisLoc, AxisRot, Scale, Thickness, DefaultDepth);
 }
 
-void FImmediateRenderSink::DrawLabel(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& WorldLocation, const FStringView Description, const FColor& Color)
+void FImmediateRenderSink::DrawLabel(const UObject* Owner, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& WorldLocation, const FStringView Description, const FColor& Color)
 {
 	// Mirrors FVisualLogEntryRenderer::EmitLabel; macro gate checks Fmt[0] but not the post-vprintf buffer.
 	if (Description.IsEmpty())
@@ -209,7 +220,7 @@ void FImmediateRenderSink::DrawLabel(const UObject* /*Owner*/, const FName& /*Ca
 
 	// Push to the DebugDraw plugin's label pool.
 	// Cull/cap/drain run on the game thread inside FDebugDrawModule::OnEndFrame before the text-pool snapshot.
-	UE::DebugDraw::EnqueueLabel(WorldLocation, Color, Description);
+	UE::DebugDraw::EnqueueLabel(SceneOf(Owner), WorldLocation, Color, Description);
 }
 
 } // UE::RewindDebugger::VLog

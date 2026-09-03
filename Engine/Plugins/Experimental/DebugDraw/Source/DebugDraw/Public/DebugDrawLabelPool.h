@@ -8,6 +8,7 @@
 #include "DebugDraw.h"
 #include "Math/Color.h"
 #include "Math/Vector.h"
+#include "Misc/CoreMiscDefines.h"
 
 #define UE_API DEBUGDRAW_API
 
@@ -30,13 +31,16 @@ namespace UE::DebugDraw
 	 *
 	 * End-of-frame cull pipeline (cheapest first): distance sanity guard (UE.DebugDraw.Text.MaxDistance), frustum cull, top-N keep-nearest (UE.DebugDraw.Label.MaxPerFrame).
 	 * Survivors render via UE::DebugDraw::Text at EDepthTest::AlwaysOnTop in submission-order reverse (nearest wins overlap).
+	 *
+	 * Scene follows the scene-key contract in DebugDraw.h; nullptr submits a scene-agnostic label.
 	 */
-	UE_API void EnqueueLabel(const FVector& WorldLocation,
+	UE_API void EnqueueLabel(const FSceneInterface* Scene,
+		const FVector& WorldLocation,
 		const FColor& Color,
 		FStringView Description,
 		EFrustumCullPolicy FrustumCullPolicy = EFrustumCullPolicy::Apply);
 #else
-	FORCEINLINE void EnqueueLabel(const FVector&, const FColor&, FStringView, EFrustumCullPolicy = EFrustumCullPolicy::Apply) {}
+	FORCEINLINE void EnqueueLabel(const FSceneInterface*, const FVector&, const FColor&, FStringView, EFrustumCullPolicy = EFrustumCullPolicy::Apply) {}
 #endif // UE_DEBUG_RENDERING_ENABLED
 }
 

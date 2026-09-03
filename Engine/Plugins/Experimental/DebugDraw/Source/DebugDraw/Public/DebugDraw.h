@@ -8,12 +8,36 @@
 #include "Math/Color.h"
 #include "Math/Matrix.h"
 #include "Math/Vector.h"
+#include "Misc/CoreMiscDefines.h"
 #include "VisualLogger/VisualLoggerDefines.h"
 
 #define UE_API DEBUGDRAW_API
 
+class FSceneInterface;
+class UWorld;
+
 namespace UE::DebugDraw
 {
+	/**
+	 * Every submission below takes the FSceneInterface the primitive was drawn for (UWorld::Scene) as its first argument.
+	 * Such a primitive renders only into view families of that scene;
+	 * nullptr submits a scene-agnostic primitive that renders into every scene -
+	 * level editor viewports, PIE windows, asset-editor previews and thumbnails alike.
+	 * A caller with no world in scope should pass nullptr explicitly, which says "this is deliberately scene-agnostic"
+	 * rather than there being a shorthand default that hides the choice.
+	 *
+	 * The scene is a key, not a reference: it is compared by pointer against FSceneViewFamily::Scene on the render
+	 * thread and never dereferenced.
+	 * Primitives live one frame, so the only aliasing window is a scene destroyed and another allocated at the same
+	 * address within that frame, and it costs one frame of misplaced shapes.
+	 *
+	 * GetSceneKey(World) is the canonical World-to-Scene derivation (null-safe both ways) for callers that have a UWorld rather
+	 * than an FSceneInterface in scope; defined out-of-line so this header does not need UWorld's full definition.
+	 *
+	 * DebugDraw is an Experimental plugin (see DebugDraw.uplugin): this API can and does change without a deprecation
+	 * period, so a signature change lands in place rather than growing a UE_DEPRECATED shim overload.
+	 */
+
 	/**
 	 * Depth behavior for a submitted primitive.
 	 * Selects which of the three render tiers the primitive routes to.
@@ -78,9 +102,14 @@ namespace UE::DebugDraw
 	 * Thickness < 0 is not a documented input; it renders as a hairline rather than being dropped.
 	 *
 	 * Lifetime is implicitly one frame (persistent primitives not yet supported).
-	 * See EDepthTest for the Depth parameter.
+	 * See EDepthTest for the Depth parameter and the scene-key contract at the top of this namespace for Scene.
 	 */
-	UE_API void Line(const FVector& Start, const FVector& End, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Line(const FSceneInterface* Scene,
+		const FVector& Start,
+		const FVector& End,
+		const FColor& Color,
+		float Thickness = 0.0f,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/** One entry in a batched Lines() submission. Each entry can route to a different pool (mixed alpha tiers or mixed Depth modes); the batched implementation buckets by destination pool internally. */
 	struct FLineSubmission
@@ -93,19 +122,25 @@ namespace UE::DebugDraw
 	};
 
 	/**
-	 * Submit a batch of single-frame line segments.
+	 * Submit a batch of single-frame line segments, all keyed to the same Scene.
 	 * Amortizes the atomic slot reservation: one fetch_add per destination pool (bucketed by alpha tier x depth mode) instead of one per line.
 	 * Per-line routing (CVar overrides + RouteTier) still runs once per line; the win is the atomic, not the CVar reads.
 	 * Same threading contract as Line(); empty input is a no-op.
 	 */
-	UE_API void Lines(TArrayView<const FLineSubmission> InLines);
+	UE_API void Lines(const FSceneInterface* Scene, TArrayView<const FLineSubmission> InLines);
 
 	/**
 	 * Submit a single-frame wireframe box (12 line segments along the edges).
 	 * Center + half-extents + rotation in world space.
 	 * Same threading contract as Line().
 	 */
-	UE_API void Box(const FVector& Center, const FVector& Extent, const FQuat& Rotation, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Box(const FSceneInterface* Scene,
+		const FVector& Center,
+		const FVector& Extent,
+		const FQuat& Rotation,
+		const FColor& Color,
+		float Thickness = 0.0f,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Submit a single-frame wireframe sphere as a UV grid (parallels and meridians).
@@ -117,40 +152,62 @@ namespace UE::DebugDraw
 	 *
 	 * Same threading contract as Line().
 	 */
-	UE_API void Sphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Sphere(const FSceneInterface* Scene,
+		const FVector& Center,
+		float Radius,
+		int32 Segments,
+		const FColor& Color,
+		float Thickness = 0.0f,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Line from Start to End with an arrowhead (2 fins) at End.
 	 * Head extents = sqrt(ArrowSize); producers pass area-like values and get length-like heads.
 	 */
-	UE_API void Arrow(const FVector& Start, const FVector& End, float ArrowSize, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Arrow(const FSceneInterface* Scene,
+		const FVector& Start,
+		const FVector& End,
+		float ArrowSize,
+		const FColor& Color,
+		float Thickness = 0.0f,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/** Three colored axis lines (red/green/blue) at Location, rotated by Rotation, of length Scale. */
-	UE_API void CoordinateSystem(const FVector& Location, const FRotator& Rotation, float Scale, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void CoordinateSystem(const FSceneInterface* Scene,
+		const FVector& Location,
+		const FRotator& Rotation,
+		float Scale,
+		float Thickness = 0.0f,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/** Three perpendicular lines centered at Location, rotated by Rotation, total length ~Scale on each axis. */
-	UE_API void Crosshairs(const FVector& Location, const FRotator& Rotation, float Scale, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Crosshairs(const FSceneInterface* Scene,
+		const FVector& Location,
+		const FRotator& Rotation,
+		float Scale,
+		const FColor& Color,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/** Wireframe capsule: two rim circles + 4 half-circle arcs (domes) + 4 vertical connector lines. */
-	UE_API void Capsule(const FVector& Center, float HalfHeight, float Radius, const FQuat& Rotation, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Capsule(const FSceneInterface* Scene, const FVector& Center, float HalfHeight, float Radius, const FQuat& Rotation, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Wireframe cone from Origin along Direction, length Length, full cone angles AngleWidth/AngleHeight (radians).
 	 * The implementation halves the angle internally for the rim-vertex parameterization, matching the FMath::DrawConeLines convention.
 	 */
-	UE_API void Cone(const FVector& Origin, const FVector& Direction, float Length, float AngleWidth, float AngleHeight, int32 NumSides, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Cone(const FSceneInterface* Scene, const FVector& Origin, const FVector& Direction, float Length, float AngleWidth, float AngleHeight, int32 NumSides, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/** Wireframe frustum: 8 corners from NDC-unit-cube transformed by FrustumToWorld, 12 edges. */
-	UE_API void Frustum(const FMatrix& FrustumToWorld, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Frustum(const FSceneInterface* Scene, const FMatrix& FrustumToWorld, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/** Wireframe cylinder from Start to End with given Radius: 2 circle caps + N vertical connectors. */
-	UE_API void Cylinder(const FVector& Start, const FVector& End, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Cylinder(const FSceneInterface* Scene, const FVector& Start, const FVector& End, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/** Wireframe circle on the plane perpendicular to UpAxis, centered at Center, NumSides line segments. */
-	UE_API void Circle(const FVector& Center, const FVector& UpAxis, float Radius, int32 NumSides, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Circle(const FSceneInterface* Scene, const FVector& Center, const FVector& UpAxis, float Radius, int32 NumSides, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/** Wireframe ellipse spanned by the semi-axis vectors MajorAxis / MinorAxis (radius baked in), centered at Center, NumSides line segments: Center + MajorAxis*cos(t) + MinorAxis*sin(t). */
-	UE_API void Ellipse(const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, int32 NumSides, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Ellipse(const FSceneInterface* Scene, const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, int32 NumSides, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Single point rendered as a filled camera-facing sprite.
@@ -164,13 +221,13 @@ namespace UE::DebugDraw
 	 * Inherited limitation, identical on the legacy path: the expansion scales by clip.w, so under an ORTHOGRAPHIC
 	 * projection Size collapses to world units and the sprite is effectively invisible.
 	 */
-	UE_API void Point(const FVector& Position, float Size, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Point(const FSceneInterface* Scene, const FVector& Position, float Size, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Single filled triangle (V0->V1->V2, CCW front-face convention).
 	 * Alpha-blended.
 	 */
-	UE_API void Triangle(const FVector& V0, const FVector& V1, const FVector& V2, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Triangle(const FSceneInterface* Scene, const FVector& V0, const FVector& V1, const FVector& V2, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Filled triangle mesh.
@@ -180,7 +237,11 @@ namespace UE::DebugDraw
 	 * Use MeshDoubleSided for user-supplied geometry of unknown winding.
 	 * Use UE::DebugDraw::Line in a loop if a wireframe rendering is desired instead.
 	 */
-	UE_API void Mesh(TArrayView<const FVector> Verts, TArrayView<const int32> Indices, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void Mesh(const FSceneInterface* Scene,
+		TArrayView<const FVector> Verts,
+		TArrayView<const int32> Indices,
+		const FColor& Color,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Like Mesh, but emits each triangle in both windings so the surface is visible from both sides regardless of submitted winding.
@@ -188,41 +249,68 @@ namespace UE::DebugDraw
 	 * Use for arbitrary user-supplied geometry where the winding convention of the producer is unknown
 	 * and the WorldDepth back-face cull would otherwise leave holes when viewed from the inward-facing side.
 	 */
-	UE_API void MeshDoubleSided(TArrayView<const FVector> Verts, TArrayView<const int32> Indices, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void MeshDoubleSided(const FSceneInterface* Scene,
+		TArrayView<const FVector> Verts,
+		TArrayView<const int32> Indices,
+		const FColor& Color,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/** Solid box: 6 faces (12 triangles) plus the 12 edge lines for outline definition. */
-	UE_API void SolidBox(const FVector& Center, const FVector& Extent, const FQuat& Rotation, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void SolidBox(const FSceneInterface* Scene,
+		const FVector& Center,
+		const FVector& Extent,
+		const FQuat& Rotation,
+		const FColor& Color,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Solid sphere rendered as a UV sphere (Segments longitudes x Segments/2 latitudes triangles) plus the UV-grid wireframe outline that UE::DebugDraw::Sphere emits.
 	 * Outline alpha is clamped to 255 internally so wireframe-on-fill renders as opaque.
 	 */
-	UE_API void SolidSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void SolidSphere(const FSceneInterface* Scene, const FVector& Center, float Radius, int32 Segments, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Solid cylinder from Start to End with given Radius.
 	 * Emits the cylindrical wall, top cap, and bottom cap (triangle fans) plus the wireframe outline (rim circles + N vertical connectors) with outline alpha clamped to 255.
 	 */
-	UE_API void SolidCylinder(const FVector& Start, const FVector& End, float Radius, int32 Segments, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void SolidCylinder(const FSceneInterface* Scene,
+		const FVector& Start,
+		const FVector& End,
+		float Radius,
+		int32 Segments,
+		const FColor& Color,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Solid capsule: cylindrical wall between the two hemisphere bases plus two end hemispheres, plus the wireframe outline (two rim circles + 4 half-circle domes + 4 vertical connectors) with outline alpha clamped to 255.
 	 */
-	UE_API void SolidCapsule(const FVector& Center, float HalfHeight, float Radius, const FQuat& Rotation, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void SolidCapsule(const FSceneInterface* Scene,
+		const FVector& Center,
+		float HalfHeight,
+		float Radius,
+		const FQuat& Rotation,
+		const FColor& Color,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Solid disc on the plane perpendicular to UpAxis, centered at Center, NumSides segments.
 	 * Emits a triangle fan from the center plus the wireframe ring outline with outline alpha clamped to 255.
 	 * Single-sided: visible from the +UpAxis direction; the back face is culled on both WorldDepth tiers.
 	 */
-	UE_API void SolidCircle(const FVector& Center, const FVector& UpAxis, float Radius, int32 NumSides, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void SolidCircle(const FSceneInterface* Scene,
+		const FVector& Center,
+		const FVector& UpAxis,
+		float Radius,
+		int32 NumSides,
+		const FColor& Color,
+		EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Solid cone from Origin along Direction with length Length and full elliptical cone angles AngleWidth/AngleHeight (radians).
 	 * Same vertex parameterization as the wireframe Cone (rim points lie on the unit sphere bounded by the elliptical solid angle; the implementation halves each angle internally).
 	 * Emits the lateral surface as a triangle fan from the apex plus the base cap as a triangle fan from the rim centroid, then the wireframe outline (slant lines + rim) with outline alpha clamped to 255.
 	 */
-	UE_API void SolidCone(const FVector& Origin, const FVector& Direction, float Length, float AngleWidth, float AngleHeight, int32 NumSides, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+	UE_API void SolidCone(const FSceneInterface* Scene, const FVector& Origin, const FVector& Direction, float Length, float AngleWidth, float AngleHeight, int32 NumSides, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Submit a single-frame world-anchored screen-aligned billboard text string. Same threading contract as Line() / Triangle().
@@ -245,7 +333,8 @@ namespace UE::DebugDraw
 	 *   - PackedColor applies to the entire string (no per-glyph color).
 	 *   - SM5+ desktop / consoles only; mobile / ES3.1 falls through to the no-op stub.
 	 */
-	UE_API void Text(const FVector& WorldPosition,
+	UE_API void Text(const FSceneInterface* Scene,
+		const FVector& WorldPosition,
 		FStringView InText,
 		const FColor& Color,
 		float ScreenSizePx = 9.0f,
@@ -314,9 +403,14 @@ namespace UE::DebugDraw
 	 */
 	UE_API void Reset();
 
+	/** World-to-Scene derivation for callers with a UWorld rather than an FSceneInterface in scope. Null-safe both ways. */
+	UE_API const FSceneInterface* GetSceneKey(const UWorld* World);
+
 #else
 
-	FORCEINLINE void Line(const FVector&, const FVector&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE const FSceneInterface* GetSceneKey(const UWorld*) { return nullptr; }
+
+	FORCEINLINE void Line(const FSceneInterface*, const FVector&, const FVector&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	struct FLineSubmission
 	{
 		FVector Start;
@@ -325,29 +419,29 @@ namespace UE::DebugDraw
 		float Thickness;
 		EDepthTest Depth;
 	};
-	FORCEINLINE void Lines(TArrayView<const FLineSubmission>) {}
-	FORCEINLINE void Box(const FVector&, const FVector&, const FQuat&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Sphere(const FVector&, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Arrow(const FVector&, const FVector&, float, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void CoordinateSystem(const FVector&, const FRotator&, float, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Crosshairs(const FVector&, const FRotator&, float, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Capsule(const FVector&, float, float, const FQuat&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Cone(const FVector&, const FVector&, float, float, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Frustum(const FMatrix&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Cylinder(const FVector&, const FVector&, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Circle(const FVector&, const FVector&, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Ellipse(const FVector&, const FVector&, const FVector&, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Point(const FVector&, float, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Triangle(const FVector&, const FVector&, const FVector&, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Mesh(TArrayView<const FVector>, TArrayView<const int32>, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void MeshDoubleSided(TArrayView<const FVector>, TArrayView<const int32>, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void SolidBox(const FVector&, const FVector&, const FQuat&, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void SolidSphere(const FVector&, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void SolidCylinder(const FVector&, const FVector&, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void SolidCapsule(const FVector&, float, float, const FQuat&, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void SolidCircle(const FVector&, const FVector&, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void SolidCone(const FVector&, const FVector&, float, float, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Text(const FVector&, FStringView, const FColor&, float = 9.0f, EDepthTest = EDepthTest::AlwaysOnTop, FVector2f = FVector2f::ZeroVector, FColor = FColor(0, 0, 0, 0), EFrustumCullPolicy = EFrustumCullPolicy::Apply) {}
+	FORCEINLINE void Lines(const FSceneInterface*, TArrayView<const FLineSubmission>) {}
+	FORCEINLINE void Box(const FSceneInterface*, const FVector&, const FVector&, const FQuat&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Sphere(const FSceneInterface*, const FVector&, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Arrow(const FSceneInterface*, const FVector&, const FVector&, float, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void CoordinateSystem(const FSceneInterface*, const FVector&, const FRotator&, float, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Crosshairs(const FSceneInterface*, const FVector&, const FRotator&, float, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Capsule(const FSceneInterface*, const FVector&, float, float, const FQuat&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Cone(const FSceneInterface*, const FVector&, const FVector&, float, float, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Frustum(const FSceneInterface*, const FMatrix&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Cylinder(const FSceneInterface*, const FVector&, const FVector&, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Circle(const FSceneInterface*, const FVector&, const FVector&, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Ellipse(const FSceneInterface*, const FVector&, const FVector&, const FVector&, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Point(const FSceneInterface*, const FVector&, float, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Triangle(const FSceneInterface*, const FVector&, const FVector&, const FVector&, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Mesh(const FSceneInterface*, TArrayView<const FVector>, TArrayView<const int32>, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void MeshDoubleSided(const FSceneInterface*, TArrayView<const FVector>, TArrayView<const int32>, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void SolidBox(const FSceneInterface*, const FVector&, const FVector&, const FQuat&, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void SolidSphere(const FSceneInterface*, const FVector&, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void SolidCylinder(const FSceneInterface*, const FVector&, const FVector&, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void SolidCapsule(const FSceneInterface*, const FVector&, float, float, const FQuat&, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void SolidCircle(const FSceneInterface*, const FVector&, const FVector&, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void SolidCone(const FSceneInterface*, const FVector&, const FVector&, float, float, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Text(const FSceneInterface*, const FVector&, FStringView, const FColor&, float = 9.0f, EDepthTest = EDepthTest::AlwaysOnTop, FVector2f = FVector2f::ZeroVector, FColor = FColor(0, 0, 0, 0), EFrustumCullPolicy = EFrustumCullPolicy::Apply) {}
 
 	struct FFrameContext
 	{

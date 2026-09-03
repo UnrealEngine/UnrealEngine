@@ -241,9 +241,11 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 						{
 							if (AVLogRenderingActor* RenderingActor = GetRenderingActor())
 							{
-								RenderingActor->IterateDebugShapes([](const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
+								// Key the shapes to the display world so replayed shapes render only in that world's viewports.
+								const UWorld* const DisplayWorld = RenderContext.World;
+								RenderingActor->IterateDebugShapes([DisplayWorld](const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
 									{
-										UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes);
+										UE::VisualLogger::ShaderPipeline::EmitTimeline(DisplayWorld, Shapes);
 									});
 							}
 						}
