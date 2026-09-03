@@ -7,11 +7,12 @@
 
 class ISequencer;
 struct FToolMenuSection;
+namespace UE::Sequencer { class FChannelModel; }
 
 namespace UE::ControlRig::SimpleView
 {
 
-/**  */
+/** Registers the Control Rig extensions to the sequencer simple view, for the lifetime of the Control Rig editor module */
 class FSequencerSimpleViewExtension
 {
 public:
@@ -29,6 +30,12 @@ private:
 
 	static void AddSequencerSimpleViewChannelFilters();
 	static void RemoveSequencerSimpleViewChannelFilters();
+
+	static bool IsChannelVisibleForAnimLayers(ISequencer& InSequencer, const Sequencer::FChannelModel& InChannelModel);
+	static bool IsChannelVisibleForAnimDetails(ISequencer& InSequencer, const Sequencer::FChannelModel& InChannelModel);
+
+	static void OnAnimDetailsSelectionChanged();
+	static void OnAnimDetailsOptionChanged(const FName InPropertyName);
 
 	static void AddAdditionalSelectedViewModels();
 	static void RemoveAdditionalSelectedViewModels();
