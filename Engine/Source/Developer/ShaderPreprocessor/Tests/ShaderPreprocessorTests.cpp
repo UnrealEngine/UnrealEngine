@@ -4,6 +4,9 @@
 
 #include "stb_preprocess/cond_expr.h"
 #include "stb_preprocess/preprocessor.h"
+#include "stb_preprocess/stb_alloc.h"
+#include "Containers/AnsiString.h"
+#include "Misc/CString.h"
 #include "ShaderSource.h"
 #include "TestHarness.h"
 
@@ -116,6 +119,41 @@ void TestFreeFile(const ANSICHAR* Filename, const ANSICHAR* Contents, void* RawC
 	// noop, no files are loaded for these tests but preprocessor calls the freefile callback unconditionally
 }
 
+// What the custom macro handler was handed. Only tests that register a custom macro touch this.
+struct FCustomMacroHandlerState
+{
+	FAnsiString InvocationText;
+	int NumInvocations = 0;
+	// Set if the invocation text contained the preprocessor's private re-expansion marker.
+	bool bSawInternalMarker = false;
+	// Return the text as given instead of substituting; the preprocessor then rescans it.
+	bool bEchoInvocationText = false;
+};
+
+static FCustomMacroHandlerState GCustomMacroHandler;
+
+// the callback contract requires 15 readable bytes past the NUL for SSE reads
+static ANSICHAR GCustomMacroSubstitution[64] = "CUSTOM_SUBSTITUTION";
+
+const ANSICHAR* TestCustomMacroBegin(const ANSICHAR* OriginalText, void* RawContext)
+{
+	++GCustomMacroHandler.NumInvocations;
+	GCustomMacroHandler.InvocationText = OriginalText;
+
+	// 0x01 is the preprocessor's private re-expansion marker; a handler must never see it
+	if (strchr(OriginalText, '\x01') != nullptr)
+	{
+		GCustomMacroHandler.bSawInternalMarker = true;
+	}
+
+	return GCustomMacroHandler.bEchoInvocationText ? OriginalText : GCustomMacroSubstitution;
+}
+
+void TestCustomMacroEnd(const ANSICHAR* OriginalText, void* RawContext, const ANSICHAR* SubstitutionText)
+{
+	// noop, the assertions are all on what begin was handed
+}
+
 struct FPreprocessTestResult
 {
 	char* Source = nullptr;
@@ -127,18 +165,110 @@ struct FPreprocessTestResult
 	}
 };
 
-FPreprocessTestResult ExecutePreprocessTest(const FShaderSource& Source)
+// Registers the custom macros for a test and resets the handler state. Custom macros can only be
+// supplied as predefined macros.
+struct FCustomMacroScope
+{
+	static constexpr int NumMacros = 2;
+
+	stb_arena MacroArena = { 0 };
+	macro_definition* Macros[NumMacros] = {};
+
+	FCustomMacroScope()
+	{
+		GCustomMacroHandler = FCustomMacroHandlerState();
+		// CustomText pre-expands its arguments, as ShaderPrint does; CustomRaw does not
+		Macros[0] = pp_define_custom_macro(&MacroArena, "CustomText", 1);
+		Macros[1] = pp_define_custom_macro(&MacroArena, "CustomRaw", 0);
+	}
+
+	~FCustomMacroScope()
+	{
+		stb_arena_free(&MacroArena);
+	}
+};
+
+FPreprocessTestResult ExecutePreprocessTest(const FShaderSource& Source, macro_definition** PredefinedMacros = nullptr, int NumPredefinedMacros = 0)
 {
 	FPreprocessTestResult Result;
 	static bool bInitialized = false;
 	if (!bInitialized)
 	{
-		init_preprocessor(&TestLoadFile, &TestFreeFile, nullptr, nullptr, nullptr);
+		// the custom macro callbacks only fire for macros passed in PredefinedMacros
+		init_preprocessor(&TestLoadFile, &TestFreeFile, nullptr, &TestCustomMacroBegin, &TestCustomMacroEnd);
 		bInitialized = true;
 	}
 	FShaderSource::FViewType SourceView = Source.GetView();
-	Result.Source = preprocess_file("preprocessor_test", &SourceView, nullptr, 0u, &Result.Diagnostics, &Result.NumDiagnostics, nullptr, 0u);
+	Result.Source = preprocess_file("preprocessor_test", &SourceView, PredefinedMacros, NumPredefinedMacros, &Result.Diagnostics, &Result.NumDiagnostics, nullptr, 0u);
 	return Result;
+}
+
+bool ResultContains(const FPreprocessTestResult& Result, const char* Substring)
+{
+	if (Result.Source != nullptr)
+	{
+		return strstr(Result.Source, Substring) != nullptr;
+	}
+	return false;
+}
+
+// Collapses every run of spaces and tabs to a single space and drops leading and trailing runs, so an
+// expectation only has to say where the preprocessor puts a gap, not how wide it is. Line breaks are
+// kept so an expectation cannot match across lines.
+//
+// Argument substitution pads the text it inserts, so TWOARG(a, b) yields "x =   a b ;". Collapsing
+// keeps the presence of a gap significant: "pre_NaniteRaster" only matches if the paste really fused
+// the tokens, since an unfused "pre_ NaniteRaster" keeps its space. Expectations below are therefore
+// written with the padding the preprocessor actually emits; "int c3 = pre_M ;" is not a typo.
+FAnsiString NormalizeWhitespace(const char* Text)
+{
+	FAnsiString Normalized;
+	if (Text == nullptr)
+	{
+		return Normalized;
+	}
+
+	Normalized.Reserve(static_cast<int32>(strlen(Text)));
+
+	bool bGapPending = false;
+	for (const char* Cursor = Text; *Cursor != '\0'; ++Cursor)
+	{
+		const char Character = *Cursor;
+		if (Character == ' ' || Character == '\t')
+		{
+			// no gap before the first character; a gap pending at the end is never emitted
+			bGapPending = !Normalized.IsEmpty();
+		}
+		else
+		{
+			if (bGapPending)
+			{
+				Normalized.AppendChar(' ');
+				bGapPending = false;
+			}
+			Normalized.AppendChar(Character);
+		}
+	}
+
+	return Normalized;
+}
+
+// Returns an empty string if preprocessing produced no output.
+FAnsiString NormalizeWhitespace(const FPreprocessTestResult& Result)
+{
+	return NormalizeWhitespace(Result.Source);
+}
+
+// Substrings are written in the normalized form, with single spaces.
+bool NormalizedContains(const FAnsiString& Normalized, const char* Substring)
+{
+	return Normalized.Contains(Substring, ESearchCase::CaseSensitive);
+}
+
+// Exact match, for where extra tokens matter too, such as the text a custom macro handler was given.
+bool NormalizedEquals(const FAnsiString& Normalized, const char* Expected)
+{
+	return strcmp(*Normalized, Expected) == 0;
 }
 
 bool HasDiagnosticContaining(const FPreprocessTestResult& Result, const char* Substring)
@@ -236,9 +366,9 @@ TEST_CASE("Shaders::ShaderPreprocessor::BuiltinMacros", "[EditorContext][EngineF
 	));
 	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 	CHECK(Result.NumDiagnostics == 0);
-	CHECK(strstr(Result.Source, "int A = 1") != nullptr);
-	CHECK(strstr(Result.Source, "int B = 0") != nullptr);
-	CHECK(strstr(Result.Source, "int C = 1") != nullptr);
+	CHECK(ResultContains(Result, "int A = 1"));
+	CHECK(ResultContains(Result, "int B = 0"));
+	CHECK(ResultContains(Result, "int C = 1"));
 }
 
 TEST_CASE("Shaders::ShaderPreprocessor::EmitLineDirective", "[EditorContext][EngineFilter]")
@@ -298,7 +428,7 @@ TEST_CASE("Shaders::ShaderPreprocessor::MacroArgumentTrimming", "[EditorContext]
 	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 	CHECK(Result.NumDiagnostics == 0);
 	REQUIRE(Result.Source != nullptr);
-	CHECK(strstr(Result.Source, "foobar") != nullptr);
+	CHECK(ResultContains(Result, "foobar"));
 }
 
 TEST_CASE("Shaders::ShaderPreprocessor::NestedMacroErrorNamesOuterMacro", "[EditorContext][EngineFilter]")
@@ -348,8 +478,8 @@ TEST_CASE("Shaders::ShaderPreprocessor::MacroArgumentIsEntirelyWhitespace", "[Ed
 	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 	CHECK(Result.NumDiagnostics == 0);
 	REQUIRE(Result.Source != nullptr);
-	CHECK(strstr(Result.Source, "1") != nullptr);
-	CHECK(strstr(Result.Source, "TWOARG") == nullptr);
+	CHECK(ResultContains(Result, "1"));
+	CHECK_FALSE(ResultContains(Result, "TWOARG"));
 }
 
 TEST_CASE("Shaders::ShaderPreprocessor::IncorrectIdentifier", "[EditorContext][EngineFilter]")
@@ -361,6 +491,516 @@ TEST_CASE("Shaders::ShaderPreprocessor::IncorrectIdentifier", "[EditorContext][E
 	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 	CHECK(Result.NumDiagnostics == 1);
 	CHECK(HasDiagnosticContaining(Result, "Unrecognized preprocessor directive '#defineBAD_DEFINE_WITH_A_VERY_LONG_NAME_OVER_64_CHARACTERS_USED_'"));
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::SelfReferentialMacroExpansion", "[EditorContext][EngineFilter]")
+{
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+		"#" "define TmpMacro2(Arg)  TmpMacro(Arg)\n"
+		"#" "define TmpMacro(Arg)   Arg\n"
+		"uint A = MaxNodes;\n"
+		"uint B = TmpMacro(MaxNodes);\n"
+		"uint C = TmpMacro2(MaxNodes);\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 0);
+	const FAnsiString Normalized = NormalizeWhitespace(Result);
+	INFO(*Normalized);
+	// MaxNodes expands exactly once however it reaches the output, including via a rescanned body
+	CHECK(NormalizedContains(Normalized, "uint A = NaniteRaster.MaxNodes;"));
+	CHECK(NormalizedContains(Normalized, "uint B = NaniteRaster.MaxNodes ;"));
+	CHECK(NormalizedContains(Normalized, "uint C = NaniteRaster.MaxNodes ;"));
+}
+
+// The expected results below were cross-checked against clang's preprocessor.
+TEST_CASE("Shaders::ShaderPreprocessor::MacroSelfReferenceThroughArguments", "[EditorContext][EngineFilter]")
+{
+	{
+		// the body's own mention of MaxNodes is a distinct use and must still expand
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define TWO(a) a + MaxNodes\n"
+			"uint D = TWO(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "uint D = NaniteRaster.MaxNodes + NaniteRaster.MaxNodes;"));
+	}
+
+	{
+		// suppressing one argument's expansion must not suppress a sibling argument's
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define PAIR(a,b) a | b\n"
+			"uint E = PAIR(MaxNodes, MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "uint E = NaniteRaster.MaxNodes | NaniteRaster.MaxNodes ;"));
+	}
+
+	{
+		// suppression must survive an arbitrary number of rescans, not just one
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define M1(a) a\n"
+			"#" "define M2(a) M1(a)\n"
+			"#" "define M3(a) M2(a)\n"
+			"uint t = M3(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "uint t = NaniteRaster.MaxNodes ;"));
+	}
+
+	{
+		// the same applies to a self-referential function-like macro reached through an argument
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define WRAP(x) inner(WRAP(x))\n"
+			"#" "define ID(a) a\n"
+			"int u = ID(WRAP(1));\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int u = inner(WRAP( 1 )) ;"));
+	}
+
+	{
+		// independent uses on one line each expand once
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define ID(a) a\n"
+			"uint w = ID(MaxNodes) + ID(MaxNodes) + MaxNodes;\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized,
+			"uint w = NaniteRaster.MaxNodes + NaniteRaster.MaxNodes + NaniteRaster.MaxNodes;"));
+	}
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::MacroSelfReferenceInConditionals", "[EditorContext][EngineFilter]")
+{
+	{
+		// RECUR expands to itself, leaving an identifier the expression evaluator treats as zero
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define RECUR RECUR\n"
+			"#" "if RECUR\n"
+			"int m = 1;\n"
+			"#" "else\n"
+			"int m = 2;\n"
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int m = 2;"));
+	}
+
+	{
+		// same, but reaching the condition through a function-like macro's argument
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define VAL VAL\n"
+			"#" "define ID(a) a\n"
+			"#" "if ID(VAL)\n"
+			"int m2 = 1;\n"
+			"#" "else\n"
+			"int m2 = 2;\n"
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int m2 = 2;"));
+	}
+
+	{
+		// a macro-expanded condition still evaluates arithmetically
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define TWO 2\n"
+			"#" "define ID(a) a\n"
+			"#" "if ID(TWO) + 1 == 3\n"
+			"int m3 = 1;\n"
+			"#" "else\n"
+			"int m3 = 2;\n"
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int m3 = 1;"));
+	}
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::MacroOperandsOfPastingAndStringify", "[EditorContext][EngineFilter]")
+{
+	{
+		// a stringified argument is never macro-expanded
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define STR(a) #a\n"
+			"const char* j = STR(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		INFO(Result.Source);
+		CHECK(ResultContains(Result, "\"MaxNodes\""));
+	}
+
+	{
+		// pasting forms the macro name MaxNodes, which the rescan then expands
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define CAT(a,b) a##b\n"
+			"int k = CAT(Max,Nodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int k = NaniteRaster.MaxNodes ;"));
+	}
+
+	{
+		// only the first token of a ## operand is pasted; the remainder is rescanned as usual
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define ID(a) a\n"
+			"#" "define CAT(a,b) a##b\n"
+			"int k2 = CAT(pre_, ID(MaxNodes));\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int k2 = pre_ID(NaniteRaster.MaxNodes) ;"));
+	}
+}
+
+// In an already-expanded '##' operand, only the token the paste consumes loses its protection.
+TEST_CASE("Shaders::ShaderPreprocessor::PastingAnAlreadyExpandedOperand", "[EditorContext][EngineFilter]")
+{
+	{
+		// the paste consumes NaniteRaster, so the MaxNodes after it must survive un-expanded
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define CATIT(a,b) a##b\n"
+			"#" "define RIGHT(a) CATIT(pre_, a)\n"
+			"int c1 = RIGHT(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int c1 = pre_NaniteRaster.MaxNodes ;"));
+	}
+
+	{
+		// the pasted token is a new one, so it is a fresh use and must still be expanded
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define pre_NaniteRaster SURPRISE\n"
+			"#" "define CATIT(a,b) a##b\n"
+			"#" "define RIGHT(a) CATIT(pre_, a)\n"
+			"int c2 = RIGHT(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int c2 = SURPRISE.MaxNodes ;"));
+	}
+
+	{
+		// same, with the protected token sitting at the very start of the operand
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define M M\n"
+			"#" "define CATIT(a,b) a##b\n"
+			"#" "define RIGHT(a) CATIT(pre_, a)\n"
+			"int c3 = RIGHT(M);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int c3 = pre_M ;"));
+	}
+
+	{
+		// the paste can also consume the token at the end of the left operand
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define CATIT(a,b) a##b\n"
+			"#" "define LEFT(a) CATIT(a, _sfx)\n"
+			"int c4 = LEFT(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int c4 = NaniteRaster.MaxNodes_sfx ;"));
+	}
+
+	{
+		// and the token it forms there is a fresh use too
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define M M\n"
+			"#" "define M_sfx EXPANDED\n"
+			"#" "define CATIT(a,b) a##b\n"
+			"#" "define LEFT(a) CATIT(a, _sfx)\n"
+			"int c5 = LEFT(M);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int c5 = EXPANDED ;"));
+	}
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::NestedMacroExpansion", "[EditorContext][EngineFilter]")
+{
+	{
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define X Y\n"
+			"#" "define Y Z\n"
+			"#" "define Z 42\n"
+			"int n = X;\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int n = 42;"));
+	}
+
+	{
+		// a function-like macro's name without a following '(' is not an invocation
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define foo(x) [x]\n"
+			"int o = foo(foo);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int o = [ foo ];"));
+	}
+
+	{
+		// mutually recursive macros terminate rather than expanding forever (C17 6.10.3.4 example)
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define f(a) a*g\n"
+			"#" "define g(a) f(a)\n"
+			"int r = f(2)(9);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int r = 2 * 9 *g;"));
+	}
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::VariadicMacroExpansion", "[EditorContext][EngineFilter]")
+{
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "define LOG(fmt,...) printf(fmt, __" "VA_ARGS__)\n"
+		"LOG(\"%d %d\", 1, 2);\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 0);
+	const FAnsiString Normalized = NormalizeWhitespace(Result);
+	INFO(*Normalized);
+	CHECK(NormalizedContains(Normalized, "printf( \"%d %d\" , 1, 2 );"));
+	// normalizing would hide a widened gap inside the literal, so check it raw as well
+	CHECK(ResultContains(Result, "\"%d %d\""));
+}
+
+// #pragma pack is the only directive whose text is macro-expanded and then re-parsed.
+TEST_CASE("Shaders::ShaderPreprocessor::MacroExpandedDirective", "[EditorContext][EngineFilter]")
+{
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+		"#" "define ID(a) a\n"
+		"#" "pragma pack(push, ID(MaxNodes))\n"
+		"int pk = 1;\n"
+		"#" "pragma pack(pop)\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 0);
+	const FAnsiString Normalized = NormalizeWhitespace(Result);
+	INFO(*Normalized);
+	// expands once, with no sentinel left in the text the pragma parser sees
+	CHECK(NormalizedContains(Normalized, "#pragma pack(push, NaniteRaster.MaxNodes )"));
+	CHECK(NormalizedContains(Normalized, "int pk = 1;"));
+	CHECK(NormalizedContains(Normalized, "#pragma pack(pop)"));
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::MacroArgumentExpandedOnce", "[EditorContext][EngineFilter]")
+{
+	// __COUNTER__ increments per expansion, so it detects an argument being expanded more than once
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "define ID(a) a\n"
+		"int F1 = ID(__" "COUNTER__);\n"
+		"int F2 = __" "COUNTER__;\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 0);
+	const FAnsiString Normalized = NormalizeWhitespace(Result);
+	INFO(*Normalized);
+	CHECK(NormalizedContains(Normalized, "int F1 = 0 ;"));
+	CHECK(NormalizedContains(Normalized, "int F2 = 1;"));
+}
+
+// With preprocess_args_first, a self-referential argument is suppressed in text that leaves the
+// preprocessor. The argument must expand exactly once, and the marker enforcing that must never
+// reach the handler.
+TEST_CASE("Shaders::ShaderPreprocessor::CustomMacroWithSelfReferentialArgument", "[EditorContext][EngineFilter]")
+{
+	{
+		FCustomMacroScope CustomMacros;
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"int s1 = CustomText(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source, CustomMacros.Macros, FCustomMacroScope::NumMacros);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(GCustomMacroHandler.NumInvocations == 1);
+		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
+		CHECK(NormalizedEquals(NormalizeWhitespace(*GCustomMacroHandler.InvocationText),
+			"CustomText(NaniteRaster.MaxNodes)"));
+		CHECK(NormalizedContains(Normalized, "int s1 = CUSTOM_SUBSTITUTION;"));
+	}
+
+	{
+		// the invocation reaches the handler through another macro's argument
+		FCustomMacroScope CustomMacros;
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define ID(a) a\n"
+			"int s2 = ID(CustomText(MaxNodes));\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source, CustomMacros.Macros, FCustomMacroScope::NumMacros);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(GCustomMacroHandler.NumInvocations == 1);
+		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
+		CHECK(NormalizedEquals(NormalizeWhitespace(*GCustomMacroHandler.InvocationText),
+			"CustomText(NaniteRaster.MaxNodes)"));
+		CHECK(NormalizedContains(Normalized, "int s2 = CUSTOM_SUBSTITUTION ;"));
+	}
+
+	{
+		// produced by another macro's body, so the marker lands mid-text rather than at the front
+		FCustomMacroScope CustomMacros;
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define WRAP(x) CustomText(x)\n"
+			"int s3 = WRAP(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source, CustomMacros.Macros, FCustomMacroScope::NumMacros);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(GCustomMacroHandler.NumInvocations == 1);
+		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
+		CHECK(NormalizedEquals(NormalizeWhitespace(*GCustomMacroHandler.InvocationText),
+			"CustomText( NaniteRaster.MaxNodes )"));
+		CHECK(NormalizedContains(Normalized, "int s3 = CUSTOM_SUBSTITUTION;"));
+	}
+
+	{
+		// a self-referential function-like macro as the argument
+		FCustomMacroScope CustomMacros;
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define WRAP(x) inner(WRAP(x))\n"
+			"int s4 = CustomText(WRAP(1));\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source, CustomMacros.Macros, FCustomMacroScope::NumMacros);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(GCustomMacroHandler.NumInvocations == 1);
+		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
+		CHECK(NormalizedEquals(NormalizeWhitespace(*GCustomMacroHandler.InvocationText),
+			"CustomText( inner(WRAP( 1 )))"));
+		CHECK(NormalizedContains(Normalized, "int s4 = CUSTOM_SUBSTITUTION;"));
+	}
+
+	{
+		// suppressing one argument must not disturb a sibling argument
+		FCustomMacroScope CustomMacros;
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"int s5 = CustomText(MaxNodes, MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source, CustomMacros.Macros, FCustomMacroScope::NumMacros);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(GCustomMacroHandler.NumInvocations == 1);
+		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
+		CHECK(NormalizedEquals(NormalizeWhitespace(*GCustomMacroHandler.InvocationText),
+			"CustomText(NaniteRaster.MaxNodes, NaniteRaster.MaxNodes)"));
+		CHECK(NormalizedContains(Normalized, "int s5 = CUSTOM_SUBSTITUTION;"));
+	}
+
+	{
+		// without preprocess_args_first the handler sees the invocation as written
+		FCustomMacroScope CustomMacros;
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define ID(a) a\n"
+			"int s6 = ID(CustomRaw(MaxNodes));\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source, CustomMacros.Macros, FCustomMacroScope::NumMacros);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(GCustomMacroHandler.NumInvocations == 1);
+		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
+		CHECK(NormalizedEquals(NormalizeWhitespace(*GCustomMacroHandler.InvocationText),
+			"CustomRaw(MaxNodes)"));
+		CHECK(NormalizedContains(Normalized, "int s6 = CUSTOM_SUBSTITUTION ;"));
+	}
+}
+
+// A handler may return the text it was given, which the preprocessor then rescans. Suppression
+// recorded while pre-expanding the arguments must still hold on that rescan.
+TEST_CASE("Shaders::ShaderPreprocessor::CustomMacroEchoingItsInvocationText", "[EditorContext][EngineFilter]")
+{
+	{
+		FCustomMacroScope CustomMacros;
+		GCustomMacroHandler.bEchoInvocationText = true;
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"int e1 = CustomText(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source, CustomMacros.Macros, FCustomMacroScope::NumMacros);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
+		CHECK(NormalizedContains(Normalized, "int e1 = CustomText(NaniteRaster.MaxNodes);"));
+	}
+
+	{
+		FCustomMacroScope CustomMacros;
+		GCustomMacroHandler.bEchoInvocationText = true;
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"#" "define WRAP(x) CustomText(x)\n"
+			"int e2 = WRAP(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source, CustomMacros.Macros, FCustomMacroScope::NumMacros);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
+		CHECK(NormalizedContains(Normalized, "int e2 = CustomText( NaniteRaster.MaxNodes );"));
+	}
+
+	{
+		// the raw invocation was never expanded, so the rescan is the first and only expansion of it
+		FCustomMacroScope CustomMacros;
+		GCustomMacroHandler.bEchoInvocationText = true;
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MaxNodes NaniteRaster.MaxNodes\n"
+			"int e3 = CustomRaw(MaxNodes);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source, CustomMacros.Macros, FCustomMacroScope::NumMacros);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
+		CHECK(NormalizedContains(Normalized, "int e3 = CustomRaw(NaniteRaster.MaxNodes);"));
+	}
 }
 
 #endif

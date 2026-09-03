@@ -246,6 +246,10 @@ typedef struct pp_context
 	int num_includes;
 	int counter;
 
+	// Set when a re-expansion sentinel is first written, never cleared. While clear, no buffer can hold
+	// one, so every scan for sentinels is skipped. See "Permanent suppression of re-expansion".
+	int wrote_noexpand_sentinel;
+
 	struct stb_arena macro_arena;
 	void* custom_context;
 } pp_context;
@@ -264,6 +268,10 @@ typedef struct parse_state
 
 	char* dest;
 	size_t copied_identifier_length;			// Set by copy_and_filter_macro, used by maybe_expand_macro
+
+	// Whether 'dest' will be scanned for macros again. A re-expansion sentinel is only written into a
+	// buffer that will be rescanned; anywhere else 'disabled' already covers the text's whole lifetime.
+	unsigned char dest_will_be_rescanned;
 
 	int src_line_number;
 	int dest_line_number;
@@ -2993,6 +3001,77 @@ static const char* copy_argument(const char* text, int* line_number, char** p_ou
 	}
 }
 
+//
+//  Permanent suppression of re-expansion
+//
+//  C17 6.10.3.4p2: a macro name left unexpanded because that macro was already being expanded can
+//  never be expanded again. The 'disabled' flag only covers the scan that produced the text, which
+//  is not enough: a function-like macro's argument is pre-expanded (step 4 in maybe_expand_macro),
+//  'disabled' clears, and the result is rescanned (step 5), where the name would expand again.
+//
+//  So the name is prefixed with a sentinel byte in the output buffer. That buffer is the source of
+//  the following rescan, so the sentinel survives every pass until the text is consumed rather than
+//  rescanned, where strip_noexpand_sentinels removes it. A '##' operand is the exception: it drops
+//  only the sentinels on the two tokens the paste fuses, since those form a new token.
+//
+//  0x01 cannot appear in valid shader source, and init_preprocessor asserts it stays in
+//  PP_CHAR_CLASS_default so the scanner copies it through without disturbing identifier detection.
+//  Writing one sets pp_context::wrote_noexpand_sentinel; every read is gated on that flag, so a
+//  translation unit that never needs suppression -- which is nearly all of them -- pays nothing.
+#define PP_NOEXPAND_SENTINEL '\x01'
+
+// Removes sentinel bytes in place and returns the new length. Store the result in a local before
+// passing it to arrsetlen, which evaluates its length argument more than once.
+static size_t strip_noexpand_sentinels(char* text, size_t length)
+{
+	char* read = (char*)memchr(text, PP_NOEXPAND_SENTINEL, length);
+	if (read == NULL)
+		return length;
+
+	char* write = read;
+	const char* end = text + length;
+	for (; read < end; ++read)
+	{
+		if (*read != PP_NOEXPAND_SENTINEL)
+			*write++ = *read;
+	}
+	return (size_t)(write - text);
+}
+
+// Removes the sentinel at 'offset', if there is one, and returns the new length.
+static size_t remove_noexpand_sentinel_at(char* text, size_t length, size_t offset)
+{
+	if (offset >= length || text[offset] != PP_NOEXPAND_SENTINEL)
+		return length;
+
+	memmove(text + offset, text + offset + 1, length - offset - 1);
+	return length - 1;
+}
+
+// Drops the sentinels on the two tokens a '##' fuses at 'junction', where a concatenated operand has
+// just been appended to 'text'. The paste forms a new token, which is a fresh use and must be able to
+// expand (pasting 'pre_' onto 'NaniteRaster' can name a pre_NaniteRaster macro). Sentinels elsewhere
+// in the operand still guard tokens the paste leaves intact, so they must stay.
+static size_t drop_noexpand_sentinels_at_paste_junction(char* text, size_t length, size_t junction)
+{
+	// nothing fuses unless an identifier ends right at the junction
+	if (junction == 0 || junction >= length || !char_is_pp_identifier(text[junction - 1]))
+		return length;
+
+	// the operand's leading token
+	length = remove_noexpand_sentinel_at(text, length, junction);
+
+	// the token the operand is pasted onto
+	size_t token_start = junction;
+	while (token_start > 0 && char_is_pp_identifier(text[token_start - 1]))
+		--token_start;
+
+	if (token_start > 0)
+		length = remove_noexpand_sentinel_at(text, length, token_start - 1);
+
+	return length;
+}
+
 // if the identifier is a function-type macro but it is followed by EOF, then the parent needs to check
 // if it's followed by '('
 static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending, int in_macro_expansion, char* in_macro, struct macro_definition** final_function_macro)
@@ -3006,6 +3085,8 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 
 	if (pending)
 	{
+		// No sentinel or 'disabled' check needed: 'pending' only comes from final_function_macro, which
+		// is assigned solely on the path below after both checks have passed.
 		md = pending;
 		identifier_length = 0;	// NOTUSED
 	}
@@ -3022,12 +3103,35 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		q += identifier_length;
 
 		md = (struct macro_definition*)stringhash_get(&c->macro_map, identifier, identifier_length);
-		if (md == NULL || md->disabled)
+		if (md == NULL)
 		{
 		not_macro:
 			cs->src_offset = p - cs->src;
 			arrsetlen(cs->dest, q - cs->dest);  // set the output buffer size to account for the above-copied identifier
 			return;
+		}
+
+		// marked by an earlier pass as permanently ineligible to expand
+		if (c->wrote_noexpand_sentinel && cs->src_offset > 0 && cs->src[cs->src_offset - 1] == PP_NOEXPAND_SENTINEL)
+			goto not_macro;
+
+		if (md->disabled)
+		{
+			// Inside this macro's own expansion, so the name stays as written. If the output will be
+			// rescanned after 'disabled' clears, record that decision permanently with a sentinel.
+			if (cs->dest_will_be_rescanned)
+			{
+				size_t identifier_offset = (size_t)(identifier - cs->dest);
+				cs->src_offset = p - cs->src;
+				arrsetlen(cs->dest, q - cs->dest);
+				arrput(cs->dest, 0);  // reserve one byte for the sentinel; may reallocate cs->dest
+				memmove(cs->dest + identifier_offset + 1, cs->dest + identifier_offset, identifier_length);
+				cs->dest[identifier_offset] = PP_NOEXPAND_SENTINEL;
+				c->wrote_noexpand_sentinel = 1;	 // the only place a sentinel enters a buffer
+				return;
+			}
+
+			goto not_macro;
 		}
 
 		cs->src_offset = p - cs->src;
@@ -3204,6 +3308,8 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					ncs.src_length = arrlennonull(custom_macro_buffer) - 1;
 					ncs.dest = 0;
 					arrsetcap(ncs.dest, ncs.src_length);
+					// the callback may return this text as its substitution, which is then rescanned
+					ncs.dest_will_be_rescanned = 1;
 					// Create new dest string
 					preprocess_string(&ncs, IN_MACRO_yes, md->symbol_name, NULL);
 
@@ -3220,16 +3326,38 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					arrput(custom_macro_buffer, 0);
 				}
 
+				// The callback must never see a sentinel, but it may also return this text as its
+				// substitution, which is then rescanned and needs the sentinels intact. So hand the
+				// callback a stripped copy and keep the original for the rescan.
+				const char* callback_text = custom_macro_buffer;
+				char* stripped_text = 0;
+				if (c->wrote_noexpand_sentinel
+					&& memchr(custom_macro_buffer, PP_NOEXPAND_SENTINEL, arrlennonull(custom_macro_buffer)) != NULL)
+				{
+					size_t buffer_length = (size_t)arrlen(custom_macro_buffer);
+					size_t stripped_length;
+					arrsetlen(stripped_text, (ptrdiff_t)buffer_length);
+					memcpy(stripped_text, custom_macro_buffer, buffer_length); // -V595
+					stripped_length = strip_noexpand_sentinels(stripped_text, buffer_length);
+					arrsetlen(stripped_text, stripped_length); // the trailing NUL is inside the length and moves with the text
+					callback_text = stripped_text;
+				}
+
 				// Send the custom macro text to the callback, preprocess it, then signal the end of the custom macro
-				const char* substitution_text = custommacro_begin(custom_macro_buffer, c->custom_context);
+				const char* substitution_text = custommacro_begin(callback_text, c->custom_context);
 
 				if (substitution_text == 0)
 				{
 					md->disabled = 0;
+					arrfree(stripped_text);
 					arrfree(custom_macro_buffer);
 					do_error(cs, "Custom macro handler for '%s' failed", md->symbol_name);
 					return;
 				}
+
+				// the callback echoed its input, so rescan the original that still carries the sentinels
+				if (substitution_text == callback_text && callback_text != custom_macro_buffer)
+					substitution_text = custom_macro_buffer;
 
 				parse_state ncs = *cs;
 				ncs.parent = cs;
@@ -3240,7 +3368,9 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				md->disabled = 0;
 				cs->dest = ncs.dest;
 
-				custommacro_end(custom_macro_buffer, c->custom_context, substitution_text);
+				// same pointer the begin call was handed
+				custommacro_end(callback_text, c->custom_context, substitution_text);
+				arrfree(stripped_text);
 				arrfree(custom_macro_buffer);
 
 				// Set source offset to the end of the macro
@@ -3514,6 +3644,8 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		// each argument will be parsed using acs, so set that up now
 		acs = *cs;
 		acs.dest = 0;
+		// the expanded arguments land in 'tmp', which step 5 below scans again
+		acs.dest_will_be_rescanned = 1;
 
 		// populate temporary buffer
 		char* tmp = 0;
@@ -3558,19 +3690,33 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 
 			if (md->expansion[i].stringify_argument || md->expansion[i].concat_argument)
 			{
+				// Raw argument text can carry sentinels from an enclosing expansion. None may end up
+				// inside a string literal; a '##' operand drops only those on the two tokens it fuses.
+				ptrdiff_t argument_length = arrlen(arguments[an]);
+
 				if (md->expansion[i].stringify_argument)
 				{
 					arrput(tmp, ' ');
 					arrput(tmp, '"');
 					// @TODO: stringify needs to insert backslashes before \ and "
-					off = arraddnindex(tmp, arrlen(arguments[an]));
-					memcpy(tmp + off, arguments[an], arrlen(arguments[an]));
+					off = arraddnindex(tmp, argument_length);
+					memcpy(tmp + off, arguments[an], argument_length);
+					if (c->wrote_noexpand_sentinel)
+					{
+						size_t stringified_length = off + strip_noexpand_sentinels(tmp + off, (size_t)argument_length);
+						arrsetlen(tmp, stringified_length);
+					}
 					arrput(tmp, '"');
 				}
 				else
 				{
-					off = arraddnindex(tmp, arrlen(arguments[an]));
-					memcpy(tmp + off, arguments[an], arrlen(arguments[an]));
+					off = arraddnindex(tmp, argument_length);
+					memcpy(tmp + off, arguments[an], argument_length);
+					if (c->wrote_noexpand_sentinel)
+					{
+						size_t pasted_length = drop_noexpand_sentinels_at_paste_junction(tmp, (size_t)arrlen(tmp), off);
+						arrsetlen(tmp, pasted_length);
+					}
 				}
 			}
 			else
@@ -3644,7 +3790,19 @@ static char* macro_expand_directive(parse_state* cs, const char* p, char* direct
 	ncs.src_offset = 0;
 	ncs.parent = cs;
 	ncs.dest = 0;
+	ncs.dest_will_be_rescanned = 0;	// directive text is parsed, not rescanned
 	preprocess_string(&ncs, IN_MACRO_directive, directive, NULL);
+
+	if (ncs.dest != NULL)
+	{
+		if (cs->context->wrote_noexpand_sentinel)
+		{
+			size_t stripped = strip_noexpand_sentinels(ncs.dest, (size_t)arrlen(ncs.dest));
+			arrsetlen(ncs.dest, stripped);
+		}
+		arrput(ncs.dest, 0);  // callers treat this buffer as a NUL-terminated string
+	}
+
 	return ncs.dest;
 }
 
@@ -3661,12 +3819,18 @@ static int evaluate_if(parse_state* cs, const char* p, int* syntax_error)
 	ncs.src_offset = 0;
 	ncs.parent = cs;
 	ncs.dest = dest;
+	ncs.dest_will_be_rescanned = 0;	// condition text is evaluated, not rescanned
 
 	preprocess_string(&ncs, IN_MACRO_if_condition, "#if", NULL);
 
 	// recursive descent evaluator
 	if (!cs->context->stop && ncs.dest != NULL)
 	{
+		if (cs->context->wrote_noexpand_sentinel)
+		{
+			size_t stripped = strip_noexpand_sentinels(ncs.dest, (size_t)arrlen(ncs.dest));
+			arrsetlen(ncs.dest, stripped);
+		}
 		arrput(ncs.dest, '\0');
 		result = evaluate_integer_constant_expression_as_condition(ncs.dest, syntax_error);
 	}
@@ -4797,6 +4961,9 @@ void init_preprocessor_scanner(void)
 
 	pp_char_class['#'] = PP_CHAR_CLASS_hash;
 
+	// the sentinel must be copied through by the scanner without joining or splitting an identifier
+	STB_COMMON_ASSERT(pp_char_class[(unsigned char)PP_NOEXPAND_SENTINEL] == PP_CHAR_CLASS_default);
+
 	// the scanner does the same as above, but doesn't stop on identifiers
 	memcpy(pp_scan_char_class, pp_char_class, 256);
 	for (i = 0; i < 256; ++i)
@@ -5036,7 +5203,7 @@ char* preprocess_file(const char* filename,
 
 	memset(c.macro_bloom_filter, 0, sizeof(c.macro_bloom_filter));
 
-	for (i = 0; i < arrlen(predefined_macros); ++i)
+	for (i = 0; i < num_predefined_macros; ++i)
 		define_macro(&c.macro_map, predefined_macros[i]);
 
 	define_macro(&c.macro_map, &predefined_defined);
@@ -5055,6 +5222,14 @@ char* preprocess_file(const char* filename,
 		ps.state_limit = PP_STATE_active_count;
 
 		output = preprocess_string_from_file(&ps, filename, main_file, length, 0, 0);
+
+		// nothing rescans the finished output, so remove any sentinels before handing it back
+		if (output != NULL && c.wrote_noexpand_sentinel)
+		{
+			size_t stripped = strip_noexpand_sentinels(output, (size_t)arrlen(output));
+			arrsetlen(output, stripped);
+		}
+
 		arrpush(output, 0);
 	}
 
