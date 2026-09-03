@@ -23,10 +23,6 @@
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "RendererInterface.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 class FRDGBarrierBatchBegin;
 class FRDGBarrierValidation;
 class FRDGBuffer;

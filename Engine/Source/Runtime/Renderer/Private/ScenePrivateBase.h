@@ -11,11 +11,6 @@
 #include "PersistentPrimitiveIndex.h"
 #include "SceneData.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "SceneViewOcclusionHistory.h"
-#include "RendererInterface.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 typedef TBitArray<SceneRenderingBitArrayAllocator> FSceneBitArray;
 typedef TConstSetBitIterator<SceneRenderingBitArrayAllocator> FSceneSetBitIterator;
 typedef TConstDualSetBitIterator<SceneRenderingBitArrayAllocator,SceneRenderingBitArrayAllocator> FSceneDualSetBitIterator;

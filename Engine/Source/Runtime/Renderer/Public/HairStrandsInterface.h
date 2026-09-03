@@ -18,16 +18,6 @@
 #include "CachedGeometry.h"
 #include "Serialization/BulkData.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "RendererInterface.h"
-#include "Engine/EngineTypes.h"
-#include "RenderResource.h"
-#include "RenderGraphResources.h"
-#include "ShaderPrintParameters.h"
-#include "GroomVisualizationData.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
-
 class UTexture2D;
 class FSceneInterface;
 class FGlobalShaderMap;

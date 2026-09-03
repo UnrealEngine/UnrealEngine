@@ -104,23 +104,6 @@
 #include "SceneViewOcclusionHistory.h"
 #include "VisualizeLightShape.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "RHI.h"
-#include "UniformBuffer.h"
-#include "PrimitiveViewRelevance.h"
-#include "LightComponentId.h"
-#include "Templates/UniquePtr.h"
-#include "PostProcess/PostProcessAmbientOcclusionMobile.h"
-#include "VirtualShadowMaps/VirtualShadowMapProjection.h"
-#include "RenderCore.h"
-#include "DBufferTextures.h"
-#include "TranslucencyPass.h"
-#include "TextureFallbacks.h"
-#include "SceneInterface.h"
-#include "DecalRenderingShared.h"
-#include "DecalRenderingCommon.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 #if RHI_RAYTRACING
 #include "RayTracing/RayTracingScene.h"
 #endif // RHI_RAYTRACING

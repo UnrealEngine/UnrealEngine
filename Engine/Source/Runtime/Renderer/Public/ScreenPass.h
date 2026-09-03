@@ -10,10 +10,6 @@
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "SceneView.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 struct FScreenPassTexture;
 struct FScreenPassTextureSlice;
 

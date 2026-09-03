@@ -7,7 +7,6 @@
 #include "MessageEndpointBuilder.h"
 #include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
-#include "RewindDebuggerRuntimeModule.h"
 #include "SessionInfo.h"
 
 namespace UE::RewindDebugger

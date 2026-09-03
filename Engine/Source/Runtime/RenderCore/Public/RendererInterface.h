@@ -20,15 +20,6 @@
 #include "SceneRenderingAllocator.h"
 #include "PooledRenderTarget.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "RHI.h"
-#include "RenderResource.h"
-#include "RenderUtils.h"
-#include "UniformBuffer.h"
-#include "VirtualTexturing.h"
-#include "RenderGraphDefinitions.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 class FCanvas;
 class FCanvasRenderContext;
 class FMaterial;

@@ -17,11 +17,6 @@
 #include "RayTracingMeshDrawCommands.h"
 #include "RayTracingGeometryInstance.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "MeshBatch.h"
-#include "RendererInterface.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 enum class ERayTracingPrimitiveFlags : uint8;
 
 class FPlanarReflectionSceneProxy;

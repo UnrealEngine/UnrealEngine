@@ -19,16 +19,6 @@
 #include "Misc/TVariant.h"
 #include "UObject/NameTypes.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "DynamicRenderScaling.h"
-#include "ProfilingDebugging/CsvProfilerConfig.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "ProfilingDebugging/RealtimeGPUProfiler.h"
-#include "RHI.h"
-#include "RendererInterface.h"
-#include "Stats/Stats.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 //////////////////////////////////////////////////////////////////////////
 //
 // GPU Events - Named hierarchical events emitted to external profiling tools.

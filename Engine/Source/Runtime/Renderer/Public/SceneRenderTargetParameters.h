@@ -11,10 +11,6 @@
 #include "SceneTexturesConfig.h"
 #include "PooledRenderTarget.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "RendererInterface.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 struct FSceneTextures;
 class FSceneTextureUniformParameters;
 class FSceneView;

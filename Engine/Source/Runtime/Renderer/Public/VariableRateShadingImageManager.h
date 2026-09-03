@@ -12,10 +12,6 @@
 #include "RenderGraphDefinitions.h"
 #include "RenderResource.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "RendererInterface.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 struct FMinimalSceneTextures; // Forward declaration from SceneTextures.
 
 class FViewInfo;

@@ -7,10 +7,6 @@
 #include "ShaderParameterStructDeclaration.h"
 #include "RenderGraphFwd.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "SceneView.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 class FScene;
 class FSceneUniformBuffer;
 class FPrimitiveSceneInfo;

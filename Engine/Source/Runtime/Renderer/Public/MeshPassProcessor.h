@@ -31,12 +31,6 @@
 #include <atomic>
 #include "PersistentPrimitiveIndex.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "MeshDrawCommandStatsDefines.h"
-#include "RendererInterface.h"
-#include "MeshMaterialShader.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 #define MESH_DRAW_COMMAND_DEBUG_DATA ((!UE_BUILD_SHIPPING && !UE_BUILD_TEST) || VALIDATE_MESH_COMMAND_BINDINGS || WANTS_DRAW_MESH_EVENTS || WITH_DEBUG_VIEW_MODES)
 
 class FScene;

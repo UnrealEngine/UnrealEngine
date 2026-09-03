@@ -30,11 +30,6 @@
 #include "Tasks/Pipe.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "ProfilingDebugging/CsvProfiler.h"
-#include "Stats/Stats.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 enum class ERenderTargetTexture : uint8;
 struct FParallelPassSet;
 struct FRHIRenderPassInfo;

@@ -50,28 +50,6 @@
 #include "VirtualShadowMapDefinitions.h"
 #include "Runtime/Renderer/Public/SystemTextures.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "RHI.h"
-#include "UniformBuffer.h"
-#include "SceneInterface.h"
-#include "ShaderParameters.h"
-#include "Shader.h"
-#include "HitProxies.h"
-#include "RendererInterface.h"
-#include "SceneManagement.h"
-#include "ScenePrivateBase.h"
-#include "SceneCore.h"
-#include "SystemTextures.h"
-#include "PostProcess/SceneRenderTargets.h"
-#include "SceneRenderTargetParameters.h"
-#include "ShaderParameterUtils.h"
-#include "HairStrands/HairStrandsRendering.h"
-#include "Substrate/Substrate.h"
-#include "SimpleMeshDrawCommandPass.h"
-#include "Engine/SubsurfaceProfile.h"
-#include "SceneCulling/SceneCulling.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
 class FProjectedShadowInfo;

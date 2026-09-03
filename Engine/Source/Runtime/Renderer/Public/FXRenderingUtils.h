@@ -8,11 +8,6 @@
 #include "RHIDefinitions.h"
 #include "SceneRenderTargetParameters.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "UObject/ObjectMacros.h"
-#include "RendererUtils.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-
 class FMaterial;
 class FPrimitiveSceneProxy;
 class FRDGBuilder;
