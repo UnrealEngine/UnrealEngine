@@ -318,9 +318,16 @@ namespace UE::Slate
 			: ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout).GetAccumulatedRenderTransform();
 	}
 
+	/** Whether a delta can be derived from where the widget currently is. */
+	bool CanDeriveRenderTransformDelta(const FSlateWidgetPersistentState& MyState)
+	{
+		const float Determinant = MyState.AllottedGeometry.GetAccumulatedRenderTransform().GetMatrix().Determinant();
+		return FMath::Abs(Determinant) > UE_SMALL_NUMBER;
+	}
+
 	/**
 	 * The delta needed to move the widget from where it is to where it should be.
-	 * @return Unset if it is already there, or there is no paint parent.
+	 * @return Unset if it is already there, there is no paint parent, or it cannot be derived.
 	 */
 	TOptional<FSlateRenderTransform> ComputeRenderTransformDelta(SWidget* Widget, const FSlateWidgetPersistentState& MyState)
 	{
@@ -332,6 +339,11 @@ namespace UE::Slate
 
 		const FSlateRenderTransform OldAccumulatedRenderTrans = MyState.AllottedGeometry.GetAccumulatedRenderTransform();
 		if (Target.GetValue() == OldAccumulatedRenderTrans)
+		{
+			return TOptional<FSlateRenderTransform>();
+		}
+
+		if (!CanDeriveRenderTransformDelta(MyState))
 		{
 			return TOptional<FSlateRenderTransform>();
 		}
@@ -353,6 +365,11 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Repaint(const FPaintArgs& PaintArgs, F
 		if (WinDelta.IsSet())
 		{
 			WidgetPtr->PersistentState.AllottedGeometry.AppendAccumulatedRenderTransform(WinDelta.GetValue());
+		}
+		else if (!UE::Slate::CanDeriveRenderTransformDelta(MyState))
+		{
+			// if we cannot apply the transform, we need to invalidate layout so our parent can properly paint.
+			WidgetPtr->Invalidate(EInvalidateWidgetReason::Layout);
 		}
 		WidgetPtr->RemoveUpdateFlags(EWidgetUpdateFlags::NeedsRenderTransform);
 	}
@@ -438,6 +455,14 @@ FWidgetProxy::FUpdateResult FWidgetProxy::UpdateRenderTransform(const FPaintArgs
 		FHittestGrid* HittestGrid = &PaintArgs.GetHittestGrid();
 
 		WidgetPtr->UpdateFastPathRenderTransform(WinDelta.GetValue(), HittestGrid, MyState.InitialClipState, MyState.CullingBounds);
+	}
+	else if (!UE::Slate::CanDeriveRenderTransformDelta(MyState))
+	{
+		// Zero-area geometry has no inverse, so no delta exists and there is nothing cached to move. Take the
+		// route the fast path takes when it is disabled: a layout invalidation, which rebuilds this widget's
+		// geometry from its parent. A paint invalidation would repaint against the same degenerate cached
+		// geometry and never recover the widget.
+		WidgetPtr->Invalidate(EInvalidateWidgetReason::Layout);
 	}
 
 	return Result;
