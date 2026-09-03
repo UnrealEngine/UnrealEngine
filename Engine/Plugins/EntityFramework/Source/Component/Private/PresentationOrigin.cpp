@@ -168,7 +168,7 @@ void presentation_origin::RegisterOriginChangedConnector() const
 		}
 	}
 
-	OriginChangedConnector = ExecManager->RegisterSyncNode(TEXT("PresentationOriginChanged"), /*bSignalable=*/false, Deps);
+	OriginChangedConnector = ExecManager->RegisterSyncNode(TEXT("PresentationOriginChanged"), /*bSignalable=*/true, Deps);
 }
 
 void presentation_origin::UnregisterOriginChangedConnector() const
