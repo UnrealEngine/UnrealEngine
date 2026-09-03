@@ -25,6 +25,24 @@
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
+#include "VerseVM/VVMNames.h"
+
+namespace
+{
+	// Verse @editable fields are CRC-mangled at the UPROPERTY level; UEPropToVerseName undoes that and no-ops on unmangled names.
+	FObjectProperty* FindObjectPropertyByVerseName(const UClass* Class, const FString& PropertyName)
+	{
+		for (TFieldIterator<FObjectProperty> PropertyIterator(Class); PropertyIterator; ++PropertyIterator)
+		{
+			if (Verse::Names::UEPropToVerseName(PropertyIterator->GetFName()) == PropertyName)
+			{
+				return *PropertyIterator;
+			}
+		}
+
+		return nullptr;
+	}
+}
 
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, LoadMap, const FString&, PackagePath)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, UnloadMap)
@@ -44,6 +62,8 @@ MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, SetActorLocation, const 
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, SetActorTransform, const FActorHandle&, Handle, const FTransform&, Transform)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, SetActorObjectProperty, const FActorHandle&, Handle, const FString&, PropertyName, const FActorHandle&, Value)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, FActorHandle, GetActorObjectProperty, const FActorHandle&, Handle, const FString&, PropertyName)
+MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, SetActorAssetProperty, const FActorHandle&, Handle, const FString&, PropertyName, const FSoftObjectPath&, Value)
+MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, FSoftObjectPath, GetActorAssetProperty, const FActorHandle&, Handle, const FString&, PropertyName)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, TeleportActor, const FActorHandle&, Handle, FVector, Location, FRotator, Rotation)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, TSubclassOf<AActor>, GetActorClass, const FActorHandle&, Handle)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, CollectGarbageNow)
@@ -217,7 +237,7 @@ bool UMTFBuiltInServerOps::SetActorObjectProperty_Impl(const FActorHandle& Handl
 		return false;
 	}
 
-	FObjectProperty* Property = FindFProperty<FObjectProperty>(TargetActor->GetClass(), *PropertyName);
+	FObjectProperty* Property = FindObjectPropertyByVerseName(TargetActor->GetClass(), PropertyName);
 	if (Property == nullptr)
 	{
 		return false;
@@ -247,7 +267,7 @@ FActorHandle UMTFBuiltInServerOps::GetActorObjectProperty_Impl(const FActorHandl
 		return FActorHandle();
 	}
 
-	FObjectProperty* Property = FindFProperty<FObjectProperty>(TargetActor->GetClass(), *PropertyName);
+	FObjectProperty* Property = FindObjectPropertyByVerseName(TargetActor->GetClass(), PropertyName);
 	if (Property == nullptr)
 	{
 		return FActorHandle();
@@ -260,6 +280,53 @@ FActorHandle UMTFBuiltInServerOps::GetActorObjectProperty_Impl(const FActorHandl
 	}
 
 	return FActorHandle::FromActor(ValueActor, EMTFRoleMask::Server);
+}
+
+bool UMTFBuiltInServerOps::SetActorAssetProperty_Impl(const FActorHandle& Handle, const FString& PropertyName, const FSoftObjectPath& Value)
+{
+	AActor* TargetActor = Handle.Resolve<AActor>(GetHandlerWorld());
+	if (TargetActor == nullptr)
+	{
+		return false;
+	}
+
+	FObjectProperty* Property = FindObjectPropertyByVerseName(TargetActor->GetClass(), PropertyName);
+	if (Property == nullptr)
+	{
+		return false;
+	}
+
+	UObject* ValueAsset = Value.TryLoad();
+	if (ValueAsset == nullptr)
+	{
+		return false;
+	}
+
+	if (!ValueAsset->IsA(Property->PropertyClass))
+	{
+		return false;
+	}
+
+	Property->SetObjectPropertyValue_InContainer(TargetActor, ValueAsset);
+	return true;
+}
+
+FSoftObjectPath UMTFBuiltInServerOps::GetActorAssetProperty_Impl(const FActorHandle& Handle, const FString& PropertyName)
+{
+	AActor* TargetActor = Handle.Resolve<AActor>(GetHandlerWorld());
+	if (TargetActor == nullptr)
+	{
+		return FSoftObjectPath();
+	}
+
+	FObjectProperty* Property = FindObjectPropertyByVerseName(TargetActor->GetClass(), PropertyName);
+	if (Property == nullptr)
+	{
+		return FSoftObjectPath();
+	}
+
+	UObject* ValueAsset = Property->GetObjectPropertyValue_InContainer(TargetActor);
+	return ValueAsset != nullptr ? FSoftObjectPath(ValueAsset) : FSoftObjectPath();
 }
 
 bool UMTFBuiltInServerOps::TeleportActor_Impl(const FActorHandle& Handle, FVector Location, FRotator Rotation)

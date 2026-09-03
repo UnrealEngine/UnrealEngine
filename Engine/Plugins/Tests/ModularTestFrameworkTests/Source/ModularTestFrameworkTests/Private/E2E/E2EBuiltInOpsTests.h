@@ -105,3 +105,39 @@ class UMTFAcc_BuiltIn_SetActorObjectProperty_UnresolvableValue : public UMTFAcc_
 public:
 	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
 };
+
+UCLASS()
+class UMTFAcc_BuiltIn_SetActorObjectProperty_MangledVerseName : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
+UCLASS()
+class UMTFAcc_BuiltIn_SetActorAssetProperty_RoundTrip : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
+UCLASS()
+class UMTFAcc_BuiltIn_SetActorAssetProperty_UnknownProperty : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
+UCLASS()
+class UMTFAcc_BuiltIn_SetActorAssetProperty_UnresolvableValue : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};

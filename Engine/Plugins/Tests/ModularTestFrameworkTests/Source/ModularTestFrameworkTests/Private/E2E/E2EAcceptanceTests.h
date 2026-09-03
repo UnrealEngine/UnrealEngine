@@ -65,6 +65,21 @@ class AMTFAcc_ObjectPropertyTarget : public AActor
 public:
 	UPROPERTY()
 	TObjectPtr<AActor> LinkedActor;
+
+	// Settable non-actor property for the SetActorAssetProperty/GetActorAssetProperty tests.
+	UPROPERTY()
+	TObjectPtr<UObject> LinkedAsset;
+
+	// Mimics a real Verse @editable field's CRC-mangled UPROPERTY name; proves the property lookup unmangles.
+	UPROPERTY()
+	TObjectPtr<AActor> __verse_0x1A2B3C4D_MangledStyleLinkedActor;
+};
+
+// Stand-in asset for SetActorAssetProperty/GetActorAssetProperty tests; its CDO is a stable, content-free load target.
+UCLASS()
+class UMTFAcc_AssetPropertyValue : public UObject
+{
+	GENERATED_BODY()
 };
 
 UCLASS()
