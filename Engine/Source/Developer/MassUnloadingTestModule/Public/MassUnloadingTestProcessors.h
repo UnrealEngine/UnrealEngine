@@ -10,8 +10,8 @@
 /**
  * Processors hosted by MassUnloadingTestModule. Loaded on demand by module-unloading tests, they
  * exercise the registration paths a runtime-loaded module goes through: one processor auto-registers
- * with the processing phases, one is meant for dynamic registration only, and one auto-registers as
- * an observer with the observer registry.
+ * with the processing phases, one is meant for dynamic registration only, one auto-registers as
+ * an observer with the observer registry, and one stands in for a phase group class a plugin supplies.
  */
 
 /** Auto-registers with the processing phases when the module loads (default registration path). */
@@ -63,4 +63,11 @@ protected:
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
+};
+
+/** Stands in for a phase group class supplied by a runtime-loaded module; inert, like every composite processor. */
+UCLASS(MinimalAPI)
+class UMassUnloadingTestPhaseGroupProcessor : public UMassCompositeProcessor
+{
+	GENERATED_BODY()
 };

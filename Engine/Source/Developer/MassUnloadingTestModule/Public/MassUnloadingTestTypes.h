@@ -4,6 +4,8 @@
 
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "MassSystem.h"
+#include "Subsystems/Subsystem.h"
 #include "MassUnloadingTestTypes.generated.h"
 
 /**
@@ -72,3 +74,22 @@ struct FMassUnloadingTestSharedFragment : public FMassSharedFragment
 
 	FMassUnloadingTestSharedFragment(const int32 InValue = 0) : Value(InValue) {}
 };
+
+/**
+ * Sacrificial subsystem: exists so a package that actually "unloads" defines a UE_DEFINE_MASS_SUBSYSTEM_WRAPPER
+ * registration, giving tests a wrapper whose FMassSystemBitSet index gets dead-marked and whose resolved registry
+ * entry gets swept. Derives from USubsystem directly so no subsystem collection ever instantiates it.
+ */
+UCLASS()
+class UMassUnloadingTestSubsystem : public USubsystem
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FMassSystem_MassUnloadingTestSubsystem : public FMassSystem
+{
+	GENERATED_BODY()
+};
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassUnloadingTestSubsystem, FMassSystem_MassUnloadingTestSubsystem, /*GameThreadOnly=*/true, /*ThreadSafeWrite=*/false);

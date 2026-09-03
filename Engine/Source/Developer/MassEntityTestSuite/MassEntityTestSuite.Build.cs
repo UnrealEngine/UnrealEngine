@@ -24,6 +24,8 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			PrivateDependencyModuleNames.Add("DeveloperSettings");
+
 			if (Target.bBuildEditor || Target.bCompileAgainstEditor)
 			{
 				PrivateIncludePathModuleNames.AddRange([
