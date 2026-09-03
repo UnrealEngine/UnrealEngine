@@ -15,6 +15,9 @@ namespace Private
 namespace
 {
 
+/** Determines whether execution is currently in capture scope */
+bool GCaptureScope = false;
+
 FLevelEditorModule& GetLevelEditorModule()
 {
 	return FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -23,22 +26,15 @@ FLevelEditorModule& GetLevelEditorModule()
 } // Anonymous namespace
 } // Private
 
-void UDoodleLevelEditorState::OpenCanvas() const
+FDoodleLevelEditorStateCaptureScope::FDoodleLevelEditorStateCaptureScope()
+	: bPreviousValue(Private::GCaptureScope)
 {
-	const TSharedPtr<ILevelEditor> LevelEditor = Private::GetLevelEditorModule().GetFirstLevelEditor();
-	if (!LevelEditor.IsValid())
-	{
-		return;
-	}
+	Private::GCaptureScope = true;
+}
 
-	const TSharedPtr<SLevelViewport> LevelViewport = LevelEditor->GetActiveViewportInterface();
-	if (!LevelViewport.IsValid())
-	{
-		return;
-	}
-
-	OpenViewportCanvas(LevelViewport);
-	ApplyScene(LevelViewport);
+FDoodleLevelEditorStateCaptureScope::~FDoodleLevelEditorStateCaptureScope()
+{
+	Private::GCaptureScope = bPreviousValue;
 }
 
 FText UDoodleLevelEditorState::GetCategoryText() const
@@ -48,6 +44,11 @@ FText UDoodleLevelEditorState::GetCategoryText() const
 
 UEditorState::FOperationResult UDoodleLevelEditorState::CaptureState()
 {
+	if (!Private::GCaptureScope)
+	{
+		return FOperationResult(FOperationResult::Skipped, LOCTEXT("CaptureStateSkipped_OutOfScope", "Doodle drawing not captured. Outside of Doodle Level Editor State Capture Scope."));
+	}
+
 	const TSharedPtr<ILevelEditor> LevelEditor = Private::GetLevelEditorModule().GetFirstLevelEditor();
 	if (!LevelEditor.IsValid())
 	{
@@ -63,14 +64,12 @@ UEditorState::FOperationResult UDoodleLevelEditorState::CaptureState()
 	if (const FDoodleScene* FoundScene = FindViewportScene(LevelViewport))
 	{
 		Scene = *FoundScene;
-	}
-	else
-	{
-		// We should not fail capturing state if a scene is not found.
-		Scene.Reset();
+		return FOperationResult(FOperationResult::Success);
 	}
 
-	return FOperationResult(FOperationResult::Success);
+	// We should not fail capturing state if a scene is not found.
+	Scene.Reset();
+	return FOperationResult(FOperationResult::Skipped, LOCTEXT("CaptureStateSkipped_NoDrawing", "Doodle scene not found"));
 }
 
 UEditorState::FOperationResult UDoodleLevelEditorState::RestoreState() const
@@ -108,11 +107,7 @@ void UDoodleLevelEditorState::RestoreCanvasState(TSharedPtr<ILevelEditor> InLeve
 		return;
 	}
 
-	if (bOpenCanvas)
-	{
-		OpenViewportCanvas(LevelViewport);
-	}
-
+	OpenViewportCanvas(LevelViewport);
 	ApplyScene(LevelViewport);
 }
 

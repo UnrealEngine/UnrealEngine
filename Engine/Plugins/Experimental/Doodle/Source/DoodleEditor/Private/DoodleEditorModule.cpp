@@ -10,6 +10,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "LevelEditor/DoodleLevelEditorState.h"
 #include "LevelEditor/DoodleWorldBookmarkColumn.h"
+#include "LevelEditor/DoodleWorldBookmarkShareTarget.h"
 #include "Modules/ModuleManager.h"
 #include "Share/DoodleEditorSaveShareTarget.h"
 #include "Share/DoodleEditorShareTargetRegistry.h"
@@ -187,6 +188,7 @@ void FEditorModule::RegisterShareTargets()
 	FShareTargetRegistry& Registry = FShareTargetRegistry::Get();
 	ShareTargetHandles =
 		{
+			Registry.RegisterShareTarget<FShareTargetWorldBookmark>(),
 			Registry.RegisterShareTarget<FShareTargetSaveAsPNG>(),
 			Registry.RegisterShareTarget<FShareTargetSaveAsTexture2D>(),
 		};
