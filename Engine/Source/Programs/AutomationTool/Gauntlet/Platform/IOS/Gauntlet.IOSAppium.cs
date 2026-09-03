@@ -101,13 +101,23 @@ namespace Gauntlet
 			public int WdaPort { get; set; } = 8100;
 
 			/// <summary>
-			/// Delay in ms after WDA/Appium are confirmed ready before launching the app under test.
+			/// Delay in ms after WDA is launched before launching the app under test (see
+			/// <see cref="AppiumContainer.LaunchWda"/>).
 			/// </summary>
 			public int WdaSettleDelayMs { get; set; } = 5000;
 
 			/// <summary>
+			/// Delay in ms after the app under test is launched before Appium/WDA's XCTest session connects to
+			/// and attaches to it (see <see cref="AppiumContainer.ConnectAppium"/>). Connecting too soon after
+			/// launch - while the app is still deep in dyld's startup initializers - has been linked to the app
+			/// crashing (SIGSEGV, a null-pointer dyld4::Loader crash) apparently caused by the accessibility
+			/// subsystem activating (for XCTest's UI-driving) concurrently with the app's own startup.
+			/// </summary>
+			public int AppiumConnectDelayMs { get; set; } = 5000;
+
+			/// <summary>
 			/// Builds capabilities for the WebDriver session. On devicectl-managed devices, WDA has already
-			/// been launched by Gauntlet itself (see <see cref="AppiumContainer.Start"/>) and Appium is told
+			/// been launched by Gauntlet itself (see <see cref="AppiumContainer.LaunchWda"/>) and Appium is told
 			/// about it via webDriverAgentUrl so it connects directly instead of trying to build/launch/
 			/// discover WDA itself, which fails for devices only reachable via the devicectl (CoreDevice)
 			/// tunnel rather than classic usbmuxd. On the legacy (non-devicectl) path, Appium still manages
@@ -286,11 +296,14 @@ namespace Gauntlet
 		}
 		#endregion
 
-		public void Start(string PackageName, string DeviceIPAddress, string OSVersion)
+		/// <summary>
+		/// Installs and launches WebDriverAgent's runner on the device. Call this before launching the app
+		/// under test - see <see cref="ConnectAppium"/>, called after launch, for why Appium itself doesn't
+		/// connect/attach here too.
+		/// </summary>
+		public void LaunchWda()
 		{
 			Stop();
-
-			this.PackageName = PackageName;
 
 			// Install WebdriverAgent
 			try
@@ -349,6 +362,32 @@ namespace Gauntlet
 				{
 					throw new AutomationException($"Exception while launching WebDriverAgent runner: {Ex.Message}");
 				}
+
+				// Give WDA's XCTest runner a moment to settle before the caller launches the app under test
+				// on the same device - see AppiumConfig.WdaSettleDelayMs.
+				if (AppiumConfig.WdaSettleDelayMs > 0)
+				{
+					Log.Info("Waiting {0}ms for WebDriverAgent to settle before launching the app under test on {1}...", AppiumConfig.WdaSettleDelayMs, UUID);
+					Thread.Sleep(AppiumConfig.WdaSettleDelayMs);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Starts the Appium server and connects/attaches Appium's WebDriver session to WDA. Call this after
+		/// the app under test has already been launched (see <see cref="LaunchWda"/>, called before launch,
+		/// and AppiumConfig.AppiumConnectDelayMs for why connecting is deliberately deferred until after).
+		/// </summary>
+		public void ConnectAppium(string PackageName, string DeviceIPAddress, string OSVersion)
+		{
+			this.PackageName = PackageName;
+
+			// Give the app under test time to get past its early startup/dyld-initializer window before
+			// Appium/WDA's XCTest session connects to and attaches to it - see AppiumConfig.AppiumConnectDelayMs.
+			if (TargetDeviceIOS.UseDeviceCtl && AppiumConfig.AppiumConnectDelayMs > 0)
+			{
+				Log.Info("Waiting {0}ms after launch before connecting Appium to {1} on {2}...", AppiumConfig.AppiumConnectDelayMs, PackageName, UUID);
+				Thread.Sleep(AppiumConfig.AppiumConnectDelayMs);
 			}
 
 			lock (Mutex)
@@ -448,15 +487,6 @@ namespace Gauntlet
 				{
 					throw new DeviceException($"Failed to start Appium and create WebDriver after {MaxRetries} attempts: {lastException?.Message}");
 				}
-			}
-
-			// Give WDA's XCTest runner a moment to settle before the caller launches the app under test on
-			// the same device. Launching immediately back-to-back has previously crashed the app on startup
-			// (SIGSEGV) early in engine init - see AppiumConfig.WdaSettleDelayMs.
-			if (TargetDeviceIOS.UseDeviceCtl && AppiumConfig.WdaSettleDelayMs > 0)
-			{
-				Log.Info("Waiting {0}ms for WebDriverAgent to settle before launching {1} on {2}...", AppiumConfig.WdaSettleDelayMs, PackageName, UUID);
-				Thread.Sleep(AppiumConfig.WdaSettleDelayMs);
 			}
 		}
 

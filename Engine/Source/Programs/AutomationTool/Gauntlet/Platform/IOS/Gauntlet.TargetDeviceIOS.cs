@@ -1071,14 +1071,18 @@ namespace Gauntlet
 				throw new DeviceException("Failed to copy uecommandline file to device!");
 			}
 			
+			// Major version only (e.g. "17") - needed so Appium doesn't try to auto-detect platformVersion
+			// by querying the connected real-device list via usbmuxd, which fails for devices only
+			// reachable via the devicectl (CoreDevice) tunnel ("Could not find the expected device").
+			string OSMajorVersionString = ConnectedDevices.TryGetValue(UUID, out ConnectedDevice ConnectedInfo) ? ConnectedInfo.IOSMajorVersion.ToString() : null;
+
 			if (AppiumContainer != null)
 			{
 				Log.Info("Appium Enabled: {0} on {1}", Install.Name, this);
-				// Major version only (e.g. "17") - needed so Appium doesn't try to auto-detect platformVersion
-				// by querying the connected real-device list via usbmuxd, which fails for devices only
-				// reachable via the devicectl (CoreDevice) tunnel ("Could not find the expected device").
-				string OSMajorVersionString = ConnectedDevices.TryGetValue(UUID, out ConnectedDevice ConnectedInfo) ? ConnectedInfo.IOSMajorVersion.ToString() : null;
-				AppiumContainer.Start(IOSInstall.PackageName, IPAddress, OSMajorVersionString);
+				// Only WDA itself is launched here, deliberately *before* the app under test below - see
+				// AppiumContainer.ConnectAppium (called after launch, further down) for why Appium doesn't
+				// connect/attach until after the app has had a chance to get past its own early startup.
+				AppiumContainer.LaunchWda();
 			}
 
 			Log.Info("Launching {0} on {1}", Install.Name, this);
@@ -1117,6 +1121,7 @@ namespace Gauntlet
 
 			if (AppiumContainer != null)
 			{
+				AppiumContainer.ConnectAppium(IOSInstall.PackageName, IPAddress, OSMajorVersionString);
 				AppiumContainer.StartMonitorThread();
 			}
 
