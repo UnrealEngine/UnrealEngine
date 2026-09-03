@@ -519,15 +519,43 @@ namespace UnrealConversionUtils
 					MakeManaged<FSkeleton>();
 			OutResult->SetSkeleton(MutableSkeleton);
 
-			const TArray<uint16>& RequiredBones = Context->OriginalLOD->RequiredBones;
+			const bool bHasUnifiedBoneMap = Context->OriginalLOD->HasUnifiedBoneMap();
+
+			const TConstArrayView<uint16> BoneMap = bHasUnifiedBoneMap
+					? Context->OriginalLOD->GetUnifiedBoneMap()
+					: TConstArrayView<uint16>(Section.BoneMap);
+
+			const int32 NumBonesInBoneMap = BoneMap.Num();
+
+			const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
+
+			// The unified BoneMap is the union of the bones used by all LODs, but RequiredBones is not
+			// updated to account for it. Bones removed from this LOD by bone reduction still have an entry
+			// in the BoneMap, so add them and their parents to be able to resolve all of its entries.
+			TArray<FBoneIndexType> UnifiedRequiredBones;
+			TConstArrayView<uint16> RequiredBones = Context->OriginalLOD->RequiredBones;
+
+			if (bHasUnifiedBoneMap)
+			{
+				UnifiedRequiredBones = Context->OriginalLOD->RequiredBones;
+				UnifiedRequiredBones.Reserve(UnifiedRequiredBones.Num() + NumBonesInBoneMap);
+
+				for (const uint16 BoneMapBoneIndex : BoneMap)
+				{
+					UnifiedRequiredBones.AddUnique(BoneMapBoneIndex);
+				}
+
+				// Parents must come before their children to compose the ref pose matrices below.
+				RefSkeleton.EnsureParentsExistAndSort(UnifiedRequiredBones);
+
+				RequiredBones = UnifiedRequiredBones;
+			}
+
 			const int32 NumRequiredBones = RequiredBones.Num();
 			OutResult->SetBonePoseCount(NumRequiredBones);
 
 			MutableSkeleton->BoneNames.Reserve(NumRequiredBones);
 			MutableSkeleton->BoneParents.Reserve(NumRequiredBones);
-
-			const TArray<uint16>& BoneMap = Section.BoneMap;
-			const int32 NumBonesInBoneMap = BoneMap.Num();
 
 			TArray<FBoneIdOrIndex> MutableBoneMap;
 			MutableBoneMap.SetNum(NumBonesInBoneMap);
@@ -535,7 +563,7 @@ namespace UnrealConversionUtils
 			TArray<FMatrix> ComposedRefPoseMatrices;
 			ComposedRefPoseMatrices.SetNum(NumRequiredBones);
 
-			const TArray<FMeshBoneInfo>& RefBoneInfo = SkeletalMesh->GetRefSkeleton().GetRefBoneInfo();
+			const TArray<FMeshBoneInfo>& RefBoneInfo = RefSkeleton.GetRefBoneInfo();
 			for (int32 BoneIndex = 0; BoneIndex < NumRequiredBones; ++BoneIndex)
 			{
 				const int32 RefSkeletonBoneIndex = RequiredBones[BoneIndex];
