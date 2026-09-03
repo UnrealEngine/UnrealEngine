@@ -4860,7 +4860,7 @@ private:
         {
             return;
         }
-        const EDeprecatedUsageStatus Status = ClassifyDeprecatedUsageForTelemetry(*Definition, *_Program, Package->_UploadedAtFNVersion);
+        const EDeprecatedUsageStatus Status = ClassifyDeprecatedUsage(ResolveDeprecatedUsage(*Definition, *_Program), _BuildParams._CurrentFNVersion);
         if (Status == EDeprecatedUsageStatus::None)
         {
             return;
@@ -12154,15 +12154,10 @@ private:
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode, OverridingDefinition]
         {
             const CDefinition& DefinitionAccessibilityRoot = Definition.GetDefinitionAccessibilityRoot();
-            // A definition is deprecated/experimental if it carries the attribute directly or if it lives
-            // (transitively) inside any enclosing definition that does - GetDeprecatedSource/GetExperimentalSource
-            // walk every enclosing CScope with a definition (module, class, struct, interface, enum) to find
-            // that source. This is what makes references into, and `using`/`import` of, an @experimental/
-            // @deprecated container - module, class, struct, interface, or enum - behave like any other use
-            // of such a definition.
-            const CDefinition* DeprecatedSource = DefinitionAccessibilityRoot.GetDeprecatedSource();
+            const SDeprecatedUsage DeprecatedUsage = ResolveDeprecatedUsage(Definition, *_Program);
+            const CDefinition* DeprecatedSource = DeprecatedUsage._Source;
             const CDefinition* ExperimentalSource = DefinitionAccessibilityRoot.GetExperimentalSource();
-            const bool bIsDeprecated = DeprecatedSource != nullptr;
+            const bool bIsDeprecated = DeprecatedUsage.IsDeprecated();
             const bool bIsExperimental = ExperimentalSource != nullptr;
             if (bIsDeprecated || bIsExperimental)
             {
@@ -12174,14 +12169,14 @@ private:
                     if (&UsingDefinitionAccessibilityRoot != &DefinitionAccessibilityRoot || UsingDefinition == &Definition)
                     {
                         bAllowExperimental = bAllowExperimental || UsingDefinitionAccessibilityRoot.GetExperimentalSource() != nullptr;
-                        bAllowDeprecated = bAllowDeprecated || UsingDefinitionAccessibilityRoot.GetDeprecatedSource() != nullptr;
+                        bAllowDeprecated = bAllowDeprecated || UsingDefinitionAccessibilityRoot.IsDeprecatedIncludingEnclosing();
                     }
                 }
                 // When validating an override, the overriding definition shares its accessibility root
                 // with the base definition, so the loop above skips it. Check it explicitly here.
                 if (OverridingDefinition)
                 {
-                    bAllowDeprecated = bAllowDeprecated || OverridingDefinition->GetDeprecatedSource() != nullptr;
+                    bAllowDeprecated = bAllowDeprecated || OverridingDefinition->IsDeprecatedIncludingEnclosing();
                 }
 
                 // When the source of the marker is not the leaf reference itself (i.e. the
@@ -12207,19 +12202,14 @@ private:
 
                 if (bIsDeprecated && !bAllowDeprecated)
                 {
-                    // Read the attribute payload from the definition that actually carries @deprecated (the
-                    // definition itself or the enclosing module it was inherited from), not the leaf reference.
-                    TOptional<CUTF8String> DeprecatedMessage = GetDeprecatedAttributeMessage(DeprecatedSource->GetAttributes());
-                    TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DeprecatedSource->GetAttributes(), *_Program);
-                    const uint32_t UploadedAtFNVersion = _Context._Package->_UploadedAtFNVersion;
+                    // The payload lives on whichever definition carries @deprecated.
+                    const TOptional<CUTF8String> DeprecatedMessage = GetDeprecatedAttributeMessage(DeprecatedSource->GetAttributes());
+                    const TOptional<uint64_t> DiscontinuedAtFNVersion = DeprecatedUsage._DiscontinuedAtFNVersion;
                     const CUTF8String PropagationClause = MakePropagationClause(DefinitionAccessibilityRoot, DeprecatedSource);
-                    // When DiscontinuedAtFNVersion is set and the project's pinned version is at or past
-                    // the cutoff, escalate the deprecation warning to a hard compile error - which then
-                    // naturally blocks publishing because no bytecode is produced. Below the cutoff (or
-                    // when DiscontinuedAtFNVersion isn't set at all), emit the regular warning so authors
-                    // get advance notice without breaking already-published projects.
-                    const bool bIsAtOrAboveCutoff = DiscontinuedAtFNVersion.IsSet()
-                        && static_cast<uint64_t>(UploadedAtFNVersion) >= DiscontinuedAtFNVersion.GetValue();
+                    // At or past the cutoff this escalates to a hard compile error, which blocks
+                    // publishing since no bytecode is produced. Below it, a warning gives advance notice.
+                    const bool bIsAtOrAboveCutoff = ClassifyDeprecatedUsage(DeprecatedUsage, _Context._Package->_UploadedAtFNVersion)
+                        == EDeprecatedUsageStatus::Discontinued;
                     const EDiagnostic DiagCode = bIsAtOrAboveCutoff
                         ? EDiagnostic::ErrSemantic_UseOfDiscontinuedDefinition
                         : EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition;

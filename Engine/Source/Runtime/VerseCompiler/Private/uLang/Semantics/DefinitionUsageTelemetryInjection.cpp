@@ -29,11 +29,12 @@ bool CDefinitionUsageTelemetryInjection::Ingest(
 	}
 
 	const CSemanticProgram& Program = *Args._Program;
+	const SBuildParams& BuildParams = BuildContext._Params;
 	CDiagnostics& Diagnostics = *BuildContext._Diagnostics;
 	ForEachDefinitionReferenceInUserPackages(Program,
-		[this, &Program, &Diagnostics](const CAstPackage& Package, const CDefinition& Definition)
+		[this, &Program, &BuildParams, &Diagnostics](const CAstPackage& Package, const CDefinition& Definition)
 		{
-			RecordIfRelevant(Program, Package, Definition, Diagnostics);
+			RecordIfRelevant(Program, BuildParams, Package, Definition, Diagnostics);
 		});
 
 	return false;

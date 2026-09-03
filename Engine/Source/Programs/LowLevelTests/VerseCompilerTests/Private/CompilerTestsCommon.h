@@ -95,14 +95,15 @@ public:
 	uLang::SBuildResults ParseVerseOneFileHelper(const uLang::CUTF8String& VerseFilePath, uLang::TSRef<uLang::CSemanticProgram>& OutProgram);
 	uLang::SBuildResults ParseVerseFilesHelper(const uLang::TArray<uLang::CUTF8String>& VerseFilePaths, uLang::TSRef<uLang::CSemanticProgram>& OutProgram);
 
-	/// As ParseSnippetMapHelper, but building any number of packages with explicit roles and a chosen
-	/// build UploadedAtFNVersion, optionally returning the build diagnostics (for tests that assert on
-	/// build statistics rather than the program).
+	/// As ParseSnippetMapHelper, but building any number of packages with explicit roles, a chosen
+	/// build UploadedAtFNVersion and a chosen CurrentFNVersion, optionally returning the build
+	/// diagnostics (for tests that assert on build statistics rather than the program).
 	uLang::SBuildResults BuildPackagesHelper(
 		const uLang::TArray<STestPackage>& Packages,
 		uLang::TSRef<uLang::CSemanticProgram>& OutProgram,
 		uLang::TSPtr<uLang::CDiagnostics>* OutDiagnostics = nullptr,
-		uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest);
+		uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest,
+		uint32_t CurrentFNVersion = VerseFN::UploadedAtFNVersion::Latest);
 
 protected:
 	uLang::CUTF8String PackageVersePath;

@@ -20,23 +20,39 @@ namespace uLang
 		const CAttributable& Attributable,
 		const CSemanticProgram& Program);
 
-	/// How a definition counts toward the @deprecated/@discontinued usage telemetry.
+	/// How a use of a definition counts as deprecated.
 	enum class EDeprecatedUsageStatus : uint8_t
 	{
 		None,         ///< Not deprecated, directly or via any enclosing container.
-		Deprecated,   ///< Deprecated but still available at the given UploadedAtFNVersion.
-		Discontinued, ///< Deprecated with a DiscontinuedAtFNVersion cutoff at or below the given UploadedAtFNVersion.
+		Deprecated,   ///< Deprecated, still available at the comparison version.
+		Discontinued, ///< Cutoff at or below the comparison version.
 	};
 
-	/// The single classification used by every @deprecated/@discontinued usage-telemetry path.
-	/// Propagation-aware: resolves GetDeprecatedSource() via the accessibility root, so a definition
-	/// deprecated only through an enclosing @deprecated container classifies like one marked directly
-	/// (plain IsDeprecated() would miss those). The deprecated-vs-discontinued split compares the
-	/// attribute's DiscontinuedAtFNVersion cutoff against UploadedAtFNVersion.
-	VERSECOMPILER_API EDeprecatedUsageStatus ClassifyDeprecatedUsageForTelemetry(
+	/// The @deprecated marker governing a use of a definition.
+	struct SDeprecatedUsage
+	{
+		/// The definition carrying the governing @deprecated. Null when the use is not deprecated.
+		const CDefinition* _Source = nullptr;
+
+		/// The cutoff read of that same attribute.
+		TOptional<uint64_t> _DiscontinuedAtFNVersion;
+
+		bool IsDeprecated() const { return _Source != nullptr; }
+	};
+
+	/// Resolves the @deprecated marker governing a use of Definition, following propagation from
+	/// enclosing containers. The earliest DiscontinuedAtFNVersion wins, since a member is unusable as
+	/// soon as any container around it is discontinued - the rule @available combines with in
+	/// CalculateCombinedAvailableAttributeVersion.
+	VERSECOMPILER_API SDeprecatedUsage ResolveDeprecatedUsage(
 		const CDefinition& Definition,
-		const CSemanticProgram& Program,
-		uint64_t UploadedAtFNVersion);
+		const CSemanticProgram& Program);
+
+	/// Splits a resolved use into deprecated vs discontinued at ComparisonFNVersion, so callers choose
+	/// which release to judge the use against.
+	VERSECOMPILER_API EDeprecatedUsageStatus ClassifyDeprecatedUsage(
+		const SDeprecatedUsage& Usage,
+		uint64_t ComparisonFNVersion);
 
 	/// The canonical telemetry identity for a definition: "<enclosing scope path>/<name>", e.g.
 	/// "/Verse.org/MyModule/my_type". Every @deprecated/@discontinued usage-telemetry path (Verse-source

@@ -42,6 +42,15 @@ std::string QualifiedNameOf(const uLang::CDefinition& Definition)
 	return std::string(uLang::MakeQualifiedNameForUsageTelemetry(Definition).AsCString());
 }
 
+// Resolve-then-split, the pairing every telemetry caller uses.
+uLang::EDeprecatedUsageStatus ClassifyAt(
+	const uLang::CDefinition& Definition,
+	const uLang::CSemanticProgram& Program,
+	uint64_t ComparisonFNVersion)
+{
+	return uLang::ClassifyDeprecatedUsage(uLang::ResolveDeprecatedUsage(Definition, Program), ComparisonFNVersion);
+}
+
 // Finds the emitted marker with the given qualified name, or null.
 const uLang::SDeprecatedTypeMarker* FindMarker(const uLang::TArray<uLang::SDeprecatedTypeMarker>& Markers, const char* QualifiedName)
 {
@@ -88,6 +97,21 @@ old_enum := enum{A, B}
 param_class(t:type) := class{}
 )fixture";
 
+// Several @deprecated markers governing one use at once: a container cutoff earlier than the
+// member's own, a member cutoff earlier than the container's, and a member with no cutoff at all.
+constexpr const char* NestedCutoffFixtureSource = R"fixture(
+@deprecated{Message := "Module going away.", DiscontinuedAtFNVersion := 2000}
+outer_module := module:
+    @deprecated{Message := "Class going away later.", DiscontinuedAtFNVersion := 3000}
+    late_class<public> := class{}
+
+    @deprecated{Message := "Class going away sooner.", DiscontinuedAtFNVersion := 1000}
+    early_class<public> := class{}
+
+    @deprecated{Message := "Class with no cutoff of its own."}
+    no_cutoff_class<public> := class{}
+)fixture";
+
 } // namespace
 
 TEST_CASE_METHOD(CMatcherBaseTest, "Deprecated usage telemetry classification and identity", "[DeprecatedUsageTelemetry]")
@@ -103,8 +127,8 @@ TEST_CASE_METHOD(CMatcherBaseTest, "Deprecated usage telemetry classification an
 	{
 		const uLang::CDefinition* DirectClass = FindTypeDefinitionByName(*Program, "direct_class");
 		REQUIRE(DirectClass != nullptr);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*DirectClass, *Program, VerseFN::UploadedAtFNVersion::Primordial) == EDeprecatedUsageStatus::Deprecated);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*DirectClass, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
+		CHECK(ClassifyAt(*DirectClass, *Program, VerseFN::UploadedAtFNVersion::Primordial) == EDeprecatedUsageStatus::Deprecated);
+		CHECK(ClassifyAt(*DirectClass, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
 		CHECK(QualifiedNameOf(*DirectClass) == "/UnrealEngine.com/TestCode/direct_class");
 	}
 
@@ -112,31 +136,31 @@ TEST_CASE_METHOD(CMatcherBaseTest, "Deprecated usage telemetry classification an
 	{
 		const uLang::CDefinition* PlainClass = FindTypeDefinitionByName(*Program, "plain_class");
 		REQUIRE(PlainClass != nullptr);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*PlainClass, *Program, Latest) == EDeprecatedUsageStatus::None);
+		CHECK(ClassifyAt(*PlainClass, *Program, Latest) == EDeprecatedUsageStatus::None);
 	}
 
-	SECTION("DiscontinuedAtFNVersion splits on >= against UploadedAtFNVersion")
+	SECTION("DiscontinuedAtFNVersion splits on >= against the comparison version")
 	{
 		const uLang::CDefinition* CutoffClass = FindTypeDefinitionByName(*Program, "cutoff_class");
 		REQUIRE(CutoffClass != nullptr);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*CutoffClass, *Program, 1999) == EDeprecatedUsageStatus::Deprecated);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*CutoffClass, *Program, 2000) == EDeprecatedUsageStatus::Discontinued);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*CutoffClass, *Program, 2001) == EDeprecatedUsageStatus::Discontinued);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*CutoffClass, *Program, Latest) == EDeprecatedUsageStatus::Discontinued);
+		CHECK(ClassifyAt(*CutoffClass, *Program, 1999) == EDeprecatedUsageStatus::Deprecated);
+		CHECK(ClassifyAt(*CutoffClass, *Program, 2000) == EDeprecatedUsageStatus::Discontinued);
+		CHECK(ClassifyAt(*CutoffClass, *Program, 2001) == EDeprecatedUsageStatus::Discontinued);
+		CHECK(ClassifyAt(*CutoffClass, *Program, Latest) == EDeprecatedUsageStatus::Discontinued);
 	}
 
 	SECTION("Types deprecated only via an enclosing @deprecated module classify the same as direct ones")
 	{
 		const uLang::CDefinition* InnerClass = FindTypeDefinitionByName(*Program, "inner_class");
 		REQUIRE(InnerClass != nullptr);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*InnerClass, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
+		CHECK(ClassifyAt(*InnerClass, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
 		CHECK(QualifiedNameOf(*InnerClass) == "/UnrealEngine.com/TestCode/old_module/inner_class");
 
 		// Propagation also crosses a nested submodule; the identity keeps every enclosing segment
 		// (the whole point of not using the dash-mangled cooked name).
 		const uLang::CDefinition* InnermostClass = FindTypeDefinitionByName(*Program, "innermost_class");
 		REQUIRE(InnermostClass != nullptr);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*InnermostClass, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
+		CHECK(ClassifyAt(*InnermostClass, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
 		CHECK(QualifiedNameOf(*InnermostClass) == "/UnrealEngine.com/TestCode/old_module/inner_module/innermost_class");
 	}
 
@@ -144,7 +168,7 @@ TEST_CASE_METHOD(CMatcherBaseTest, "Deprecated usage telemetry classification an
 	{
 		const uLang::CDefinition* OldEnum = FindTypeDefinitionByName(*Program, "old_enum");
 		REQUIRE(OldEnum != nullptr);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*OldEnum, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
+		CHECK(ClassifyAt(*OldEnum, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
 		CHECK(QualifiedNameOf(*OldEnum) == "/UnrealEngine.com/TestCode/old_enum");
 	}
 
@@ -154,12 +178,12 @@ TEST_CASE_METHOD(CMatcherBaseTest, "Deprecated usage telemetry classification an
 		// so cover both kinds explicitly.
 		const uLang::CDefinition* OldStruct = FindTypeDefinitionByName(*Program, "old_struct");
 		REQUIRE(OldStruct != nullptr);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*OldStruct, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
+		CHECK(ClassifyAt(*OldStruct, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
 		CHECK(QualifiedNameOf(*OldStruct) == "/UnrealEngine.com/TestCode/old_struct");
 
 		const uLang::CDefinition* OldInterface = FindTypeDefinitionByName(*Program, "old_interface");
 		REQUIRE(OldInterface != nullptr);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*OldInterface, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
+		CHECK(ClassifyAt(*OldInterface, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
 		CHECK(QualifiedNameOf(*OldInterface) == "/UnrealEngine.com/TestCode/old_interface");
 	}
 
@@ -167,8 +191,54 @@ TEST_CASE_METHOD(CMatcherBaseTest, "Deprecated usage telemetry classification an
 	{
 		const uLang::CDefinition* ParamClass = FindTypeDefinitionByName(*Program, "param_class");
 		REQUIRE(ParamClass != nullptr);
-		CHECK(uLang::ClassifyDeprecatedUsageForTelemetry(*ParamClass, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
+		CHECK(ClassifyAt(*ParamClass, *Program, Latest) == EDeprecatedUsageStatus::Deprecated);
 		CHECK(QualifiedNameOf(*ParamClass) == "/UnrealEngine.com/TestCode/param_class");
+	}
+}
+
+TEST_CASE_METHOD(CMatcherBaseTest, "The earliest DiscontinuedAtFNVersion in the chain governs a use", "[DeprecatedUsageTelemetry]")
+{
+	uLang::TSRef<uLang::CSemanticProgram> Program = uLang::TSRef<uLang::CSemanticProgram>::New();
+	uLang::TSPtr<uLang::CDiagnostics> Diagnostics;
+	const uLang::SBuildResults Results = BuildPackagesHelper(
+		{{"TempPackage", "/UnrealEngine.com/TestCode", uLang::EPackageRole::Source, {{"nested_fixture.verse", NestedCutoffFixtureSource}}}},
+		Program, &Diagnostics, VerseFN::UploadedAtFNVersion::Latest, 2500);
+	REQUIRE(!Results.HasFailure());
+	REQUIRE(Diagnostics.IsValid());
+
+	using uLang::EDeprecatedUsageStatus;
+
+	SECTION("A container cutoff earlier than the member's own is the one that applies")
+	{
+		const uLang::CDefinition* LateClass = FindTypeDefinitionByName(*Program, "late_class");
+		REQUIRE(LateClass != nullptr);
+		// Its own cutoff is 3000, the enclosing module's is 2000, so 2500 is already past it.
+		CHECK(ClassifyAt(*LateClass, *Program, 2500) == EDeprecatedUsageStatus::Discontinued);
+		CHECK(ClassifyAt(*LateClass, *Program, 1999) == EDeprecatedUsageStatus::Deprecated);
+	}
+
+	SECTION("A member cutoff earlier than the container's is the one that applies")
+	{
+		const uLang::CDefinition* EarlyClass = FindTypeDefinitionByName(*Program, "early_class");
+		REQUIRE(EarlyClass != nullptr);
+		CHECK(ClassifyAt(*EarlyClass, *Program, 1500) == EDeprecatedUsageStatus::Discontinued);
+		CHECK(ClassifyAt(*EarlyClass, *Program, 999) == EDeprecatedUsageStatus::Deprecated);
+	}
+
+	SECTION("A member with no cutoff of its own takes the container's")
+	{
+		const uLang::CDefinition* NoCutoffClass = FindTypeDefinitionByName(*Program, "no_cutoff_class");
+		REQUIRE(NoCutoffClass != nullptr);
+		CHECK(ClassifyAt(*NoCutoffClass, *Program, 2000) == EDeprecatedUsageStatus::Discontinued);
+		CHECK(ClassifyAt(*NoCutoffClass, *Program, 1999) == EDeprecatedUsageStatus::Deprecated);
+	}
+
+	SECTION("The emitted markers carry the same split")
+	{
+		const uLang::TArray<uLang::SDeprecatedTypeMarker>& Markers = Diagnostics->GetStatistics().DeprecatedTypeMarkers;
+		const uLang::SDeprecatedTypeMarker* Late = FindMarker(Markers, "/UnrealEngine.com/TestCode/outer_module/late_class");
+		REQUIRE(Late != nullptr);
+		CHECK(Late->bDiscontinued);
 	}
 }
 
@@ -221,7 +291,7 @@ TEST_CASE_METHOD(CMatcherBaseTest, "Deprecated type markers are emitted during a
 		CHECK(strcmp(Param->PackageRelativePath.AsCString(), "param_class") == 0);
 	}
 
-	SECTION("The discontinued split follows the build's UploadedAtFNVersion")
+	SECTION("The discontinued split follows the build's CurrentFNVersion")
 	{
 		const uLang::SDeprecatedTypeMarker* Cutoff = FindMarker(Markers, "/UnrealEngine.com/TestCode/cutoff_class");
 		REQUIRE(Cutoff != nullptr);
@@ -231,12 +301,13 @@ TEST_CASE_METHOD(CMatcherBaseTest, "Deprecated type markers are emitted during a
 		REQUIRE(Direct != nullptr);
 		CHECK(!Direct->bDiscontinued); // no cutoff - deprecated only
 
-		// Below the cutoff the same definition is merely deprecated.
+		// A release below the cutoff leaves the same definition merely deprecated. UploadedAtFNVersion
+		// stays at Latest, which is what pins the split to CurrentFNVersion rather than to the package.
 		uLang::TSRef<uLang::CSemanticProgram> PinnedProgram = uLang::TSRef<uLang::CSemanticProgram>::New();
 		uLang::TSPtr<uLang::CDiagnostics> PinnedDiagnostics;
 		const uLang::SBuildResults PinnedResults = BuildPackagesHelper(
 			{{"TempPackage", "/UnrealEngine.com/TestCode", uLang::EPackageRole::Source, {{"deprecated_fixture.verse", DeprecatedFixtureSource}}}},
-			PinnedProgram, &PinnedDiagnostics, 1999);
+			PinnedProgram, &PinnedDiagnostics, VerseFN::UploadedAtFNVersion::Latest, 1999);
 		REQUIRE(!PinnedResults.HasFailure());
 		const uLang::SDeprecatedTypeMarker* PinnedCutoff = FindMarker(PinnedDiagnostics->GetStatistics().DeprecatedTypeMarkers, "/UnrealEngine.com/TestCode/cutoff_class");
 		REQUIRE(PinnedCutoff != nullptr);

@@ -12,6 +12,7 @@ namespace uLang
 	class CDefinition;
 	class CDiagnostics;
 	class CSemanticProgram;
+	struct SBuildParams;
 
 	/// Abstract base for marker-attribute telemetry injections. Owns the pass gate, the
 	/// HasErrors() short-circuit, and the AST walk; concrete subclasses provide the filter
@@ -28,10 +29,11 @@ namespace uLang
 	protected:
 		/// Called once per identifier reference to a CDefinition in a user-scope package.
 		/// Subclasses check whatever marker attribute they care about and Append on Diagnostics
-		/// if relevant. Program is provided for subclasses that need to resolve attribute classes
-		/// (e.g. @deprecated{DiscontinuedAtFNVersion := N}).
+		/// if relevant. Program resolves attribute classes, BuildParams carries the build-wide version
+		/// the marker is evaluated against.
 		virtual void RecordIfRelevant(
 			const CSemanticProgram& Program,
+			const SBuildParams& BuildParams,
 			const CAstPackage& Package,
 			const CDefinition& Definition,
 			CDiagnostics& Diagnostics) const = 0;

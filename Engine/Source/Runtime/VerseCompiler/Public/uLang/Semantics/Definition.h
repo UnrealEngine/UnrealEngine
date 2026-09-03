@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Misc/Optional.h"
 #include "uLang/Common/Text/Named.h"
@@ -276,8 +277,8 @@ public:
     UE_API bool IsInstanceMember() const;
 
     // Returns whether `@deprecated` is on this definition directly (no propagation from enclosing
-    // containers). Use for declaration-site checks; for use-site checks call GetDeprecatedSource()
-    // instead, which walks enclosing scopes.
+    // containers). Use for declaration-site checks; for use-site checks call
+    // IsDeprecatedIncludingEnclosing() instead, which walks enclosing scopes.
     UE_API bool IsDeprecated() const;
 
     // Returns whether `@experimental` is on this definition directly (no propagation from enclosing
@@ -285,12 +286,14 @@ public:
     // instead, which walks enclosing scopes.
     UE_API bool IsExperimental() const;
 
-    // Returns the definition that makes this one deprecated: this definition itself if it carries
-    // `@deprecated` directly, otherwise the nearest enclosing definition that does (modules, classes,
-    // structs, interfaces, and enums all propagate), or nullptr if neither. Tests `this` directly -
-    // resolve through the accessibility root first if you want use-site semantics. Read payload
-    // (Message, DiscontinuedAtFNVersion) off the returned source, not the leaf.
-    UE_API const CDefinition* GetDeprecatedSource() const;
+    // Returns whether `@deprecated` is on this definition or any enclosing one (modules, classes,
+    // structs, interfaces, and enums all propagate). Tests `this` directly - resolve through the
+    // accessibility root first if you want use-site semantics.
+    UE_API bool IsDeprecatedIncludingEnclosing() const;
+
+    // Calls Visitor on every definition that deprecates this one, nearest first. Which of them governs
+    // a use depends on their payload; ResolveDeprecatedUsage decides that.
+    UE_API void ForEachDeprecatedSource(TFunctionRef<void(const CDefinition&)> Visitor) const;
 
     // Returns the definition that makes this one experimental: this definition itself if it carries
     // `@experimental` directly, otherwise the nearest enclosing definition that does (modules,

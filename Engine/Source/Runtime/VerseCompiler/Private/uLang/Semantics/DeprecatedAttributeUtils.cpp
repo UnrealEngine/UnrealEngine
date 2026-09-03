@@ -131,24 +131,34 @@ TOptional<uint64_t> GetDeprecatedAttributeDiscontinuedAtFNVersion(
 	return {};
 }
 
-EDeprecatedUsageStatus ClassifyDeprecatedUsageForTelemetry(
-	const CDefinition& Definition,
-	const CSemanticProgram& Program,
-	uint64_t UploadedAtFNVersion)
+SDeprecatedUsage ResolveDeprecatedUsage(const CDefinition& Definition, const CSemanticProgram& Program)
 {
-	// Mirrors the analyzer's ValidateDefinitionUseOrOverride: the accessibility root avoids the
-	// GetAttributes ensure on parametric instantiations, GetDeprecatedSource covers propagation.
+	// The accessibility root avoids the GetAttributes ensure on parametric instantiations.
 	const CDefinition& AttrRoot = Definition.GetDefinitionAccessibilityRoot();
-	const CDefinition* DeprecatedSource = AttrRoot.GetDeprecatedSource();
-	if (!DeprecatedSource)
+	SDeprecatedUsage Usage;
+	AttrRoot.ForEachDeprecatedSource([&Usage, &Program](const CDefinition& Source)
+	{
+		// Ties and cutoff-less markers keep the nearest source, whose Message is the most specific.
+		const TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(Source.GetAttributes(), Program);
+		const bool bIsEarlierCutoff = DiscontinuedAtFNVersion.IsSet()
+			&& (!Usage._DiscontinuedAtFNVersion.IsSet() || DiscontinuedAtFNVersion.GetValue() < Usage._DiscontinuedAtFNVersion.GetValue());
+		if (!Usage._Source || bIsEarlierCutoff)
+		{
+			Usage._Source = &Source;
+			Usage._DiscontinuedAtFNVersion = DiscontinuedAtFNVersion;
+		}
+	});
+	return Usage;
+}
+
+EDeprecatedUsageStatus ClassifyDeprecatedUsage(const SDeprecatedUsage& Usage, uint64_t ComparisonFNVersion)
+{
+	if (!Usage.IsDeprecated())
 	{
 		return EDeprecatedUsageStatus::None;
 	}
-
-	// The cutoff lives on whichever definition actually carries the attribute - the leaf when directly
-	// marked, the enclosing container otherwise.
-	const TOptional<uint64_t> CutoffVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DeprecatedSource->GetAttributes(), Program);
-	const bool bIsAtOrAboveCutoff = CutoffVersion.IsSet() && UploadedAtFNVersion >= CutoffVersion.GetValue();
+	const bool bIsAtOrAboveCutoff = Usage._DiscontinuedAtFNVersion.IsSet()
+		&& ComparisonFNVersion >= Usage._DiscontinuedAtFNVersion.GetValue();
 	return bIsAtOrAboveCutoff ? EDeprecatedUsageStatus::Discontinued : EDeprecatedUsageStatus::Deprecated;
 }
 

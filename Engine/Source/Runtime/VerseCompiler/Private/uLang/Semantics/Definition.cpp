@@ -104,48 +104,54 @@ bool CDefinition::IsExperimental() const
 
 namespace
 {
-    // Returns `Definition` (or its prototype) if it carries the attribute directly, otherwise
-    // the nearest enclosing definition's prototype that does, otherwise nullptr. `HasAttribute`
-    // is `&CDefinition::IsDeprecated` or `&CDefinition::IsExperimental`. The walk propagates
-    // the attribute down through every kind of enclosing scope that has a definition (module,
-    // class, struct, interface, enum), so that marking any container deprecates the references
-    // inside it - once the container reaches DiscontinuedAtFNVersion, code touching its members
-    // fails to compile too, so the warning should accompany the container's deprecation from
-    // the start.
-    // NOTE: this deliberately does not walk the override chain - callers that want accessibility-
-    // root semantics (a use of a definition) pass the already-resolved root, while the override
-    // check passes the overriding definition directly so an override of a deprecated base is not
-    // itself treated as deprecated. Parametric-instantiation resolution (GetPrototypeDefinition)
-    // is orthogonal to the override chain and is applied internally below: HasAttribute routes
-    // through GetAttributes, which ensures GetPrototypeDefinition() == this, so testing it on
-    // an instantiation would trip the ensure. We resolve every definition - both the input and
-    // each enclosing one - to its prototype before testing, and return prototypes so callers
-    // reading payload off the result don't trip the same ensure either.
-    const CDefinition* FindAttributeSource(const CDefinition& Definition, bool (CDefinition::*HasAttribute)() const)
+    void ForEachAttributeSource(
+        const CDefinition& Definition,
+        bool (CDefinition::*HasAttribute)() const,
+        TFunctionRef<bool(const CDefinition&)> ShouldContinue)
     {
         const CDefinition* DefinitionPrototype = Definition.GetPrototypeDefinition();
-        if ((DefinitionPrototype->*HasAttribute)())
+        if ((DefinitionPrototype->*HasAttribute)() && !ShouldContinue(*DefinitionPrototype))
         {
-            return DefinitionPrototype;
+            return;
         }
         for (const CScope* Scope = &Definition._EnclosingScope; Scope; Scope = Scope->GetParentScope())
         {
             if (const CDefinition* EnclosingDefinition = Scope->ScopeAsDefinition())
             {
                 const CDefinition* EnclosingPrototype = EnclosingDefinition->GetPrototypeDefinition();
-                if ((EnclosingPrototype->*HasAttribute)())
+                if ((EnclosingPrototype->*HasAttribute)() && !ShouldContinue(*EnclosingPrototype))
                 {
-                    return EnclosingPrototype;
+                    return;
                 }
             }
         }
-        return nullptr;
+    }
+
+    // Returns the nearest definition carrying the attribute, or nullptr if nothing in the chain does.
+    const CDefinition* FindAttributeSource(const CDefinition& Definition, bool (CDefinition::*HasAttribute)() const)
+    {
+        const CDefinition* Source = nullptr;
+        ForEachAttributeSource(Definition, HasAttribute, [&Source](const CDefinition& Candidate)
+        {
+            Source = &Candidate;
+            return false;
+        });
+        return Source;
     }
 }
 
-const CDefinition* CDefinition::GetDeprecatedSource() const
+bool CDefinition::IsDeprecatedIncludingEnclosing() const
 {
-    return FindAttributeSource(*this, &CDefinition::IsDeprecated);
+    return FindAttributeSource(*this, &CDefinition::IsDeprecated) != nullptr;
+}
+
+void CDefinition::ForEachDeprecatedSource(TFunctionRef<void(const CDefinition&)> Visitor) const
+{
+    ForEachAttributeSource(*this, &CDefinition::IsDeprecated, [Visitor](const CDefinition& Source)
+    {
+        Visitor(Source);
+        return true;
+    });
 }
 
 const CDefinition* CDefinition::GetExperimentalSource() const

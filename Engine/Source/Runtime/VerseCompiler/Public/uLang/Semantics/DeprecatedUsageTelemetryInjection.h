@@ -8,16 +8,16 @@
 
 namespace uLang
 {
-	/// Records uses of @deprecated definitions in user packages, routing each use to the
-	/// "deprecated" or "discontinued" bucket based on the package's _UploadedAtFNVersion vs.
-	/// the @deprecated{DiscontinuedAtFNVersion := N} cutoff. Registered only in publish-context
-	/// cooks (gated by ESolIdeFlags::WithDefinitionUsageTelemetry in Solaris) and by the verse
-	/// test runner.
+	/// Records uses of @deprecated definitions in user packages, bucketing each as "deprecated" or
+	/// "discontinued" by the build's _CurrentFNVersion against the DiscontinuedAtFNVersion cutoff.
+	/// Registered in publish-context cooks (ESolIdeFlags::WithDefinitionUsageTelemetry) and by the
+	/// verse test runner.
 	class AUTORTFM_DISABLE CDeprecatedUsageTelemetryInjection final : public CDefinitionUsageTelemetryInjection
 	{
 	protected:
 		VERSECOMPILER_API virtual void RecordIfRelevant(
 			const CSemanticProgram& Program,
+			const SBuildParams& BuildParams,
 			const CAstPackage& Package,
 			const CDefinition& Definition,
 			CDiagnostics& Diagnostics) const override;

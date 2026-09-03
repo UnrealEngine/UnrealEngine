@@ -131,13 +131,15 @@ uLang::SBuildResults CMatcherBaseTest::ParseSnippetMapHelper(const uLang::TArray
 uLang::SBuildResults CMatcherBaseTest::BuildPackagesHelper(const uLang::TArray<STestPackage>& Packages,
 	uLang::TSRef<uLang::CSemanticProgram>& OutProgram,
 	uLang::TSPtr<uLang::CDiagnostics>* OutDiagnostics,
-	uint32_t UploadedAtFNVersion)
+	uint32_t UploadedAtFNVersion,
+	uint32_t CurrentFNVersion)
 {
 	auto BuildManager = CreateBuildManager();
 	uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
 	uLang::SBuildParams BuildParams;
 	BuildParams._bSemanticAnalysisOnly = true;
 	BuildParams._UploadedAtFNVersion = UploadedAtFNVersion;
+	BuildParams._CurrentFNVersion = CurrentFNVersion;
 
 	for (const STestPackage& TestPackage : Packages)
 	{

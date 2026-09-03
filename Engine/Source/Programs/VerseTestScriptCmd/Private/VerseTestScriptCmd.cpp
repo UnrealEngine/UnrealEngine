@@ -2195,6 +2195,7 @@ void ProcessAssertValid(const Verse::SLocus& AssertLocus,
     TOptional<bool> MaybeExpectUseOfDeprecatedDefinition;
     TOptional<bool> MaybeExpectUseOfDiscontinuedDefinition;
     TOptional<int32_t> MaybeExpectedNumPersistentWeakMaps;
+    TOptional<uint32_t> MaybeCurrentFNVersion;
 
     // Parses an `?ExpectUseOf*Definition:=false|true` named argument. Returns true if the value
     // was a recognized boolean identifier, false otherwise (and reports a glitch).
@@ -2278,13 +2279,33 @@ void ProcessAssertValid(const Verse::SLocus& AssertLocus,
                 ParseBoolNamedArg(
                     ArgValueNode, "ExpectUseOfDiscontinuedDefinition", MaybeExpectUseOfDiscontinuedDefinition);
             }
+            else if (ArgNameIdentifier->GetSourceText() == "CurrentFNVersion")
+            {
+                uint32_t CurrentFNVersion = 0;
+                if (const IntLiteral* ArgValueIntLiteral = ArgValueNode->AsNullable<IntLiteral>();
+                    ArgValueIntLiteral &&
+                    ParseIntLiteral(ArgValueIntLiteral->GetStringValue(), CurrentFNVersion, 0u, UINT32_MAX))
+                {
+                    MaybeCurrentFNVersion = CurrentFNVersion;
+                }
+                else
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(
+                            EDiagnostic::ErrSystem_InvalidVerseVersion,
+                            "Malformed 'assert_valid' CurrentFNVersion value. Expected an integer representing the "
+                            "Fortnite release version (without the dot separator for the major/minor version)."),
+                        SGlitchLocus(ArgValueNode));
+                }
+            }
             else
             {
                 BuildContext._Diagnostics->AppendGlitch(
                     SGlitchResult(EDiagnostic::ErrSemantic_Internal,
                                   CUTF8String("Unknown 'assert_valid' named argument '%s'. Known named arguments: "
-                                              "ExpectedNumPersistentWeakMaps, ExpectUseOfExperimentalDefinition, "
-                                              "ExpectUseOfDeprecatedDefinition, ExpectUseOfDiscontinuedDefinition.",
+                                              "CurrentFNVersion, ExpectedNumPersistentWeakMaps, "
+                                              "ExpectUseOfExperimentalDefinition, ExpectUseOfDeprecatedDefinition, "
+                                              "ExpectUseOfDiscontinuedDefinition.",
                                               ArgNameIdentifier->GetSourceText().AsCString())),
                     SGlitchLocus(ArgNameIdentifier));
             }
@@ -2295,6 +2316,10 @@ void ProcessAssertValid(const Verse::SLocus& AssertLocus,
     // compilations to fail to link against task.
     SBuildContext NestedBuildContext;
     NestedBuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+    if (MaybeCurrentFNVersion.IsSet())
+    {
+        NestedBuildContext._Params._CurrentFNVersion = MaybeCurrentFNVersion.GetValue();
+    }
     const bool bSucceeded = AnalyzeAssertValidOrInvalid(
         AssertLocus, Attributes, BodyClause, "Valid", NestedBuildContext, EAssertValidOrInvalidStage::Ir);
 

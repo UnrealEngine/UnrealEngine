@@ -3,6 +3,7 @@
 #include "uLang/Semantics/DeprecatedUsageTelemetryInjection.h"
 
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Diagnostics/Diagnostics.h"
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/DeprecatedAttributeUtils.h"
@@ -14,14 +15,16 @@ namespace uLang
 
 void CDeprecatedUsageTelemetryInjection::RecordIfRelevant(
 	const CSemanticProgram& Program,
+	const SBuildParams& BuildParams,
 	const CAstPackage& Package,
 	const CDefinition& Definition,
 	CDiagnostics& Diagnostics) const
 {
-	// Shared propagation-aware classification and identity, so this Verse-source path and the
-	// serialized-asset detection always agree on both the split and the key for the same API.
-	const EDeprecatedUsageStatus Status = ClassifyDeprecatedUsageForTelemetry(
-		Definition, Program, static_cast<uint64_t>(Package._UploadedAtFNVersion));
+	// Shared resolution and identity, so this path, the serialized-asset detection and the compile
+	// diagnostic agree on the marker and the key. Split against the current release, which is the
+	// release the telemetry measures against.
+	const EDeprecatedUsageStatus Status = ClassifyDeprecatedUsage(
+		ResolveDeprecatedUsage(Definition, Program), BuildParams._CurrentFNVersion);
 	if (Status == EDeprecatedUsageStatus::None)
 	{
 		return;
