@@ -53,6 +53,12 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_PCGGraphInterface::GetAsset
 	return Categories;
 }
 
+FAssetOpenSupport UAssetDefinition_PCGGraphInterface::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const
+{
+	// Supporting View allows cooked graphs to be opened read-only (e.g. cooked module assets in UEFN).
+	return FAssetOpenSupport(OpenSupportArgs.OpenMethod, OpenSupportArgs.OpenMethod == EAssetOpenMethod::Edit || OpenSupportArgs.OpenMethod == EAssetOpenMethod::View);
+}
+
 // Menu Extensions
 //--------------------------------------------------------------------
 

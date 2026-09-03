@@ -425,6 +425,19 @@ bool PCGEditorUtils::PickGraphTemplate(FAssetData& OutAssetData, const FText& Ti
 	return Dialog->ShouldProceedWithAction();
 }
 
+EAssetTypeActivationOpenedMethod PCGEditorUtils::GetAssetOpenMethod(const UObject* InAsset)
+{
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+
+	// Cooked assets can't take the Edit path; fall back to a read-only view, mirroring the Content Browser behavior.
+	if (InAsset && AssetEditorSubsystem && !AssetEditorSubsystem->IsAssetEditable(InAsset))
+	{
+		return EAssetTypeActivationOpenedMethod::View;
+	}
+
+	return EAssetTypeActivationOpenedMethod::Edit;
+}
+
 void PCGEditorUtils::OpenAssetOrMoveToActorOrComponent(const FSoftObjectPath& InPath)
 {
 	if (!GEditor || !GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
@@ -457,7 +470,7 @@ void PCGEditorUtils::OpenAssetOrMoveToActorOrComponent(const FSoftObjectPath& In
 	// If it is not an actor or an actor component, we can try to open an editor for it.
 	if (!AssetClass->IsChildOf<AActor>() && !AssetClass->IsChildOf<UActorComponent>())
 	{
-		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(InPath);
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(InPath, PCGEditorUtils::GetAssetOpenMethod(InPath.TryLoad()));
 		return;
 	}
 	

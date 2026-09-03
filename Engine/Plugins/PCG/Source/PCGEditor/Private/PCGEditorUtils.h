@@ -6,6 +6,7 @@
 #include "Widgets/SNullWidget.h"
 
 template <typename FuncType> class TFunctionRef;
+enum class EAssetTypeActivationOpenedMethod : uint8;
 struct FAssetData;
 struct FARFilter;
 class FString;
@@ -39,6 +40,9 @@ namespace PCGEditorUtils
 
 	/** Open an asset or jumps to an actor/component and select it. Will load it, and won't load a new level*/
 	void OpenAssetOrMoveToActorOrComponent(const FSoftObjectPath& InPath);
+
+	/** Returns Edit when the asset can be modified, View for assets that only support read-only opening (e.g. cooked). */
+	EAssetTypeActivationOpenedMethod GetAssetOpenMethod(const UObject* InAsset);
 
 	void OpenConfirmationDialog(FText InMessage, TFunction<void()> OnOk, TFunction<void()> OnCancel = [] {}, TSharedPtr<SWidget> InAdditionalContent = SNullWidget::NullWidget);
 } // namespace PCGEditorUtils

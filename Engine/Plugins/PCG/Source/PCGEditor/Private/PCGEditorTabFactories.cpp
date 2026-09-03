@@ -41,6 +41,8 @@ FPCGGenericTabFactory::FPCGGenericTabFactory(const FPCGGenericTabFactoryParams& 
 		TabRole = InParams.Role.GetValue();
 	}
 
+	ReadOnlyBehavior = InParams.ReadOnlyBehavior;
+
 	Group = InParams.Group;
 }
 
@@ -59,6 +61,18 @@ TSharedRef<SDockTab> FPCGGenericTabFactory::SpawnTab(const FWorkflowTabSpawnInfo
 TSharedRef<SWidget> FPCGGenericTabFactory::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
 	return CreateTabBodyFunc();
+}
+
+FTabSpawnerEntry& FPCGGenericTabFactory::RegisterTabSpawner(TSharedRef<FTabManager> InTabManager, const FApplicationMode* CurrentApplicationMode) const
+{
+	FTabSpawnerEntry& SpawnerEntry = FWorkflowTabFactory::RegisterTabSpawner(InTabManager, CurrentApplicationMode);
+
+	if (ReadOnlyBehavior.IsSet())
+	{
+		SpawnerEntry.SetReadOnlyBehavior(ReadOnlyBehavior.GetValue());
+	}
+
+	return SpawnerEntry;
 }
 
 void FPCGGenericTabFactory::OnTabClosed(TSharedRef<SDockTab> DockTab) const

@@ -31,4 +31,9 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_PCGBuilderSettings::GetAsse
 	return Categories;
 }
 
+FAssetOpenSupport UAssetDefinition_PCGBuilderSettings::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const
+{
+	return FAssetOpenSupport(OpenSupportArgs.OpenMethod, OpenSupportArgs.OpenMethod == EAssetOpenMethod::Edit || OpenSupportArgs.OpenMethod == EAssetOpenMethod::View);
+}
+
 #undef LOCTEXT_NAMESPACE
