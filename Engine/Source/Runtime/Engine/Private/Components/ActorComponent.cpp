@@ -111,6 +111,14 @@ int32 FGlobalComponentReregisterContext::ActiveGlobalReregisterContextCount = 0;
 /** Static var indicating activity of recreate render state context */
 int32 FGlobalComponentRecreateRenderStateContext::ActiveGlobalRecreateRenderStateContextCount = 0;
 
+/** Nesting depth of no-arg-constructed FGlobalComponentRecreateRenderStateContext instances currently alive. */
+int32 FGlobalComponentRecreateRenderStateContext::ActiveGlobalRecreateRenderStateContextEventCount = 0;
+
+/** Static delegate broadcasted when the no-arg FGlobalComponentRecreateRenderStateContext builds its component list. */
+FGlobalComponentRecreateRenderStateContext::FOnGlobalComponentRecreateRenderStateContextCreated FGlobalComponentRecreateRenderStateContext::GlobalComponentRecreateRenderStateContextCreatedEvent;
+
+/** Static delegate broadcasted when a no-arg-constructed FGlobalComponentRecreateRenderStateContext is destroyed. */
+FGlobalComponentRecreateRenderStateContext::FOnGlobalComponentRecreateRenderStateContextDestroyed FGlobalComponentRecreateRenderStateContext::GlobalComponentRecreateRenderStateContextDestroyedEvent;
 
 bool GDefaultUseSubObjectReplicationList = false;
 static FAutoConsoleVariableRef CVarDefaultUseSubObjectReplicationList(
@@ -460,6 +468,12 @@ FGlobalComponentRecreateRenderStateContext::FGlobalComponentRecreateRenderStateC
 			}
 		}
 
+		bBroadcastEvents = true;
+		if (++ActiveGlobalRecreateRenderStateContextEventCount == 1)
+		{
+			GlobalComponentRecreateRenderStateContextCreatedEvent.Broadcast();
+		}
+
 		UpdateAllPrimitiveSceneInfos();
 	}
 }
@@ -511,6 +525,15 @@ FGlobalComponentRecreateRenderStateContext::~FGlobalComponentRecreateRenderState
 			ComponentContexts.Empty();
 
 			UpdateAllPrimitiveSceneInfos();
+
+			if (bBroadcastEvents)
+			{
+				check(ActiveGlobalRecreateRenderStateContextEventCount > 0);
+				if (--ActiveGlobalRecreateRenderStateContextEventCount == 0)
+				{
+					GlobalComponentRecreateRenderStateContextDestroyedEvent.Broadcast();
+				}
+			}
 		}
 	}
 }

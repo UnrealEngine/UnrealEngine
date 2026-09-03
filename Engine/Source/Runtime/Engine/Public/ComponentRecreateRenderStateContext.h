@@ -97,11 +97,40 @@ public:
 	/** Indicates that a FGlobalComponentRecreateRenderStateContext is currently active */
 	static int32 ActiveGlobalRecreateRenderStateContextCount;
 
+	// Only the no-arg constructor broadcasts these;
+	// the component-list overload targets a caller-supplied set and has nothing to do with a world-wide render-state refresh.
+	DECLARE_EVENT(FGlobalComponentRecreateRenderStateContext, FOnGlobalComponentRecreateRenderStateContextCreated);
+	static FOnGlobalComponentRecreateRenderStateContextCreated& OnGlobalComponentRecreateRenderStateContextCreated()
+	{
+		return GlobalComponentRecreateRenderStateContextCreatedEvent;
+	}
+
+	DECLARE_EVENT(FGlobalComponentRecreateRenderStateContext, FOnGlobalComponentRecreateRenderStateContextDestroyed);
+	static FOnGlobalComponentRecreateRenderStateContextDestroyed& OnGlobalComponentRecreateRenderStateContextDestroyed()
+	{
+		return GlobalComponentRecreateRenderStateContextDestroyedEvent;
+	}
+
 private:
 	/** The recreate contexts for the individual components. */
 	TArray<FComponentRecreateRenderStateContext> ComponentContexts;
 
 	TSet<FSceneInterface*> ScenesToUpdateAllPrimitiveSceneInfos;
+
+	/** Set by the no-arg constructor only; tells the shared destructor whether to broadcast Destroyed. */
+	bool bBroadcastEvents = false;
+
+	/**
+	 * Nesting depth of no-arg-constructed contexts currently alive; gates Created/Destroyed to fire only
+	 * on the outermost construction/destruction, mirroring FGlobalComponentReregisterContext's ActiveGlobalReregisterContextCount.
+	 */
+	static int32 ActiveGlobalRecreateRenderStateContextEventCount;
+
+	/** Static delegate broadcasted when the no-arg constructor builds its component list. */
+	ENGINE_API static FOnGlobalComponentRecreateRenderStateContextCreated GlobalComponentRecreateRenderStateContextCreatedEvent;
+
+	/** Static delegate broadcasted when a no-arg-constructed context is destroyed. */
+	ENGINE_API static FOnGlobalComponentRecreateRenderStateContextDestroyed GlobalComponentRecreateRenderStateContextDestroyedEvent;
 
 	void UpdateAllPrimitiveSceneInfos();
 };

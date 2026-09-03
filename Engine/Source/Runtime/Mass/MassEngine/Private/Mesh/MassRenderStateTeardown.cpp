@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Mesh/MassRenderStateTeardown.h"
 
+#include "ComponentRecreateRenderStateContext.h"
+#include "ComponentReregisterContext.h"
 #include "Engine/World.h"
 #include "Mass/EntityManager.h"
 #include "MassEntitySubsystem.h"
@@ -27,10 +29,7 @@ namespace UE::MassEngine::Mesh
 			FMassExecutionContext Context(EntityManager);
 			Query.ForEachEntityChunk(Context, [&Entities](FMassExecutionContext& ChunkContext)
 			{
-				for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
-				{
-					Entities.Add(ChunkContext.GetEntity(*EntityIt));
-				}
+				Entities.Append(ChunkContext.GetEntities());
 			});
 
 			if (Entities.Num() > 0)
@@ -58,6 +57,30 @@ namespace UE::MassEngine::Mesh
 			Query.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadOnly);
 		});
 		EntityManager.FlushCommands();
+	}
+
+	void RefreshAllRenderStateEntities(FMassEntityManager& EntityManager)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassEngine::RefreshAllRenderStateEntities);
+
+		FMassEntityQuery Query(EntityManager.AsShared());
+		Query.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadOnly);
+
+		TArray<FMassEntityHandle> Entities;
+		FMassExecutionContext Context(EntityManager);
+		Query.ForEachEntityChunk(Context, [&Entities](FMassExecutionContext& ChunkContext)
+		{
+			Entities.Append(ChunkContext.GetEntities());
+		});
+
+		// Mutated only after the chunk iteration completes: MarkRenderStateDirty can synchronously remove
+		// FMassSceneProxyCreatedTag, moving entities between archetypes underneath a live chunk iterator.
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			// Destroys the proxy synchronously: this sweep also runs off a material shader-map recompile, so a
+			// stale proxy must not survive to dispatch against the released uniform buffer.
+			EntityManager.GetFragmentDataChecked<FMassRenderStateFragment>(Entity).GetRenderStateHelper().MarkRenderStateDirty();
+		}
 	}
 }
 
@@ -92,11 +115,15 @@ void UMassRenderStateTeardownSubsystem::Initialize(FSubsystemCollectionBase& Col
 	Super::Initialize(Collection);
 
 	PostWorldCleanupHandle = FWorldDelegates::OnPostWorldCleanup.AddUObject(this, &UMassRenderStateTeardownSubsystem::OnPostWorldCleanup);
+	GlobalReregisterDestroyedHandle = FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
+	GlobalRecreateRenderStateDestroyedHandle = FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().AddUObject(this, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
 }
 
 void UMassRenderStateTeardownSubsystem::Deinitialize()
 {
 	FWorldDelegates::OnPostWorldCleanup.Remove(PostWorldCleanupHandle);
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().Remove(GlobalReregisterDestroyedHandle);
+	FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().Remove(GlobalRecreateRenderStateDestroyedHandle);
 
 	Super::Deinitialize();
 }
@@ -119,5 +146,21 @@ void UMassRenderStateTeardownSubsystem::OnPostWorldCleanup(UWorld* World, bool b
 	if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World))
 	{
 		UE::MassEngine::Mesh::DestroyAllRenderStateEntities(EntitySubsystem->GetMutableEntityManager());
+	}
+}
+
+void UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded()
+{
+	// Both source delegates are process-wide statics, so every world's subsystem instance gets this callback
+	// regardless of which world's components the sweep that triggered it actually concerned.
+	UWorld* World = GetWorld();
+	if (!World || World->Scene == nullptr)
+	{
+		return;
+	}
+
+	if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World))
+	{
+		UE::MassEngine::Mesh::RefreshAllRenderStateEntities(EntitySubsystem->GetMutableEntityManager());
 	}
 }
