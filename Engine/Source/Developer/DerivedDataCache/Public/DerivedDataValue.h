@@ -8,6 +8,7 @@
 #include "IO/IoHash.h"
 #include "Memory/MemoryFwd.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Templates/UnrealTemplate.h"
 
 #define UE_API DERIVEDDATACACHE_API
@@ -63,6 +64,11 @@ public:
 	/** A null value. */
 	static const FValue Null;
 
+	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+	using IntrusiveUnsetOptionalStateType = FValue;
+	[[nodiscard]] inline explicit FValue(FIntrusiveUnsetOptionalState Tag) : Data(Tag) {}
+	[[nodiscard]] inline bool operator==(FIntrusiveUnsetOptionalState Tag) const { return Data == Tag; }
+
 private:
 	FIoHash RawHash;
 	uint64 RawSize = 0;
@@ -102,6 +108,11 @@ public:
 
 	/** A null value with a null ID. */
 	static const FValueWithId Null;
+
+	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+	using IntrusiveUnsetOptionalStateType = FValueWithId;
+	[[nodiscard]] inline explicit FValueWithId(FIntrusiveUnsetOptionalState Tag) : FValue(Tag) {}
+	[[nodiscard]] inline bool operator==(FIntrusiveUnsetOptionalState Tag) const { return FValue::operator==(Tag); }
 
 private:
 	FValueId Id;

@@ -8,6 +8,7 @@
 #include "Memory/MemoryFwd.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Templates/RefCounting.h"
 #include "Templates/RemoveReference.h"
 #include "Templates/UnrealTemplate.h"
@@ -53,6 +54,9 @@ ENUM_CLASS_FLAGS(ECompressedBufferDecompressFlags);
 class FCompressedBuffer
 {
 public:
+	/** Construct a null compressed buffer. */
+	FCompressedBuffer() = default;
+
 	/**
 	 * Compress the buffer using a balanced level of compression.
 	 *
@@ -170,6 +174,11 @@ public:
 
 	/** A null compressed buffer. */
 	CORE_API static const FCompressedBuffer Null;
+
+	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+	using IntrusiveUnsetOptionalStateType = FCompressedBuffer;
+	[[nodiscard]] inline explicit FCompressedBuffer(FIntrusiveUnsetOptionalState Tag) : State(Tag) {}
+	[[nodiscard]] inline bool operator==(FIntrusiveUnsetOptionalState Tag) const { return State == Tag; }
 
 private:
 	[[nodiscard]] static FCompressedBuffer FromValidOrNull(FCompositeBuffer&& CompressedData);
