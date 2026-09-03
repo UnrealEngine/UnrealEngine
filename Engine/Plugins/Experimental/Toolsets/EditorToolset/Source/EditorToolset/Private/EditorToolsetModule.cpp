@@ -3,6 +3,7 @@
 #include "Modules/ModuleManager.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
+#include "CurveAtlasToolset.h"
 #include "EditorAppToolset.h"
 #include "SourceControlToolset.h"
 #include "UndoHistoryToolset.h"
@@ -15,6 +16,7 @@ class FEditorToolsetModule : public IModuleInterface
 {
 	void StartupModule()
 	{
+		UToolsetRegistry::RegisterToolsetClass(UCurveAtlasToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UEditorAppToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(USourceControlToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UUndoHistoryToolset::StaticClass());
@@ -29,6 +31,7 @@ class FEditorToolsetModule : public IModuleInterface
 		UToolsetRegistry::UnregisterToolsetClass(UUndoHistoryToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(USourceControlToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UEditorAppToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UCurveAtlasToolset::StaticClass());
 	}
 };
 
