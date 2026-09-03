@@ -657,7 +657,7 @@ namespace AutomationTool.Tasks
 
 			if (blockCount * (long)blockSize != reader.BaseStream.Length)
 			{
-				throw new Exception("Unexpected pdb stream length");
+				throw new Exception($"Unexpected pdb stream length. Expected {blockCount * (long)blockSize}. Got {reader.BaseStream.Length}");
 			}
 
 			// build the stream directory
