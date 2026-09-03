@@ -95,7 +95,7 @@
 #include "SpacePicker/Views/SRigSpacePickerMenuEntry.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tools/ControlRigFrustumSelectInteraction.h"
-#include "Tools/MotionTrailOptions.h"
+#include "Tools/MotionTrailMenuHelpers.h"
 #include "Transform/TransformableHandleUtils.h"
 #include "Features/IModularFeatures.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
@@ -3847,12 +3847,8 @@ void FControlRigEditMode::TogglePivotMode()
 
 void FControlRigEditMode::ToggleMotionTrails()
 {
-	if (UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>())
-	{
-		Settings->bShowTrails = !Settings->bShowTrails;
-		FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
-		Settings->PostEditChangeProperty(ShowTrailEvent);
-	}
+	const ETrailCategory ControlRigCategory = ETrailCategory::Transform | ETrailCategory::ControlRig;
+	UE::Sequencer::MotionTrailMenu::ToggleMotionTrailCategory(ControlRigCategory, /*bApplyModifierKeys*/ false);
 }
 
 FText FControlRigEditMode::GetToggleControlShapeTransformEditHotKey() const
