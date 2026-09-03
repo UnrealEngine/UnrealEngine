@@ -3811,7 +3811,8 @@ static bool UsesNaniteBuild(const ITargetPlatform* TargetPlatform, const UStatic
 		return true;
 	}
 
-	const bool bHasHiResSource = !const_cast<UStaticMesh*>(Mesh)->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty();
+	const FMeshDescriptionBulkData* HiResMeshDescriptionBulkData = const_cast<UStaticMesh*>(Mesh)->GetHiResSourceModel().GetMeshDescriptionBulkData();
+	const bool bHasHiResSource = HiResMeshDescriptionBulkData && !HiResMeshDescriptionBulkData->IsEmpty();
 	if (bHasHiResSource)
 	{
 		return false;
@@ -3837,7 +3838,7 @@ static void AppendNaniteMeshKeyInputs(UE::DerivedData::FCacheKeyBuilder& Key, co
 	}
 
 	UStaticMesh* MutableMesh = const_cast<UStaticMesh*>(Mesh);
-
+	
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
 	Key << bTargetSupportsNanite;
 
@@ -3846,16 +3847,22 @@ static void AppendNaniteMeshKeyInputs(UE::DerivedData::FCacheKeyBuilder& Key, co
 	FMeshDescriptionCacheId LOD0Id;
 	if (Mesh->IsSourceModelValid(0))
 	{
-		LOD0Id = MutableMesh->GetSourceModel(0).GetMeshDescriptionBulkData()->GetUnversionedCacheId();
+		if (const FMeshDescriptionBulkData* MeshDescriptionBulkData = MutableMesh->GetSourceModel(0).GetMeshDescriptionBulkData())
+		{
+			LOD0Id = MeshDescriptionBulkData->GetUnversionedCacheId();
+		}
 	}
 	Key << LOD0Id.Hash;
 
 	// Hi-res identity participates only when the target can consume it, mirroring the
 	// monolithic key's hi-res gate.
+	const FMeshDescriptionBulkData* HiResMeshDescriptionBulkData = Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData();
+	const bool bHasHiResSource = HiResMeshDescriptionBulkData && !HiResMeshDescriptionBulkData->IsEmpty();
+	
 	FMeshDescriptionCacheId HiResId;
-	if (bTargetSupportsNanite && !MutableMesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty())
+	if (bTargetSupportsNanite && bHasHiResSource)
 	{
-		HiResId = MutableMesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->GetUnversionedCacheId();
+		HiResId = HiResMeshDescriptionBulkData->GetUnversionedCacheId();
 	}
 	Key << HiResId.Hash;
 
@@ -4005,7 +4012,8 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	TArray<uint8> TempBytes;
 	TempBytes.Reserve(64);
 
-	const bool bHasHiResSource = !Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty();
+	const FMeshDescriptionBulkData* HiResMeshDescriptionBulkData = Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData();
+	const bool bHasHiResSource = HiResMeshDescriptionBulkData && !HiResMeshDescriptionBulkData->IsEmpty();
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
 
 	// The Nanite contribution to this key is the chained NaniteMesh record key: it covers the
@@ -4062,10 +4070,11 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		}
 		
 		check(SrcModel.RawMeshBulkData->IsEmpty());
-		const bool bMeshDescriptionValid = !SrcModel.GetMeshDescriptionBulkData()->IsEmpty();
+		const FMeshDescriptionBulkData* MeshDescriptionBulkData = SrcModel.GetMeshDescriptionBulkData();
+		const bool bMeshDescriptionValid = MeshDescriptionBulkData && !MeshDescriptionBulkData->IsEmpty();
 		if (bMeshDescriptionValid)
 		{
-			KeySuffix += SrcModel.GetMeshDescriptionBulkData()->GetUnversionedIdString();
+			KeySuffix += MeshDescriptionBulkData->GetUnversionedIdString();
 		}
 		else
 		{
@@ -4112,7 +4121,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	// Add hi-res mesh description into DDC key (only on platforms that build from it)
 	if (bTargetSupportsNanite && bHasHiResSource)
 	{
-		KeySuffix += Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->GetUnversionedIdString();
+		KeySuffix += HiResMeshDescriptionBulkData->GetUnversionedIdString();
 	}
 	else
 	{
@@ -8161,16 +8170,16 @@ int64 UStaticMesh::GetBuildRequiredMemoryEstimate() const
 {
 	// We have to base our estimate on something accessible and known before the build, for now use the biggest bulk data size.
 	int64 BiggestBulkDataSize = -1;
-	if (GetHiResSourceModel().GetMeshDescriptionBulkData())
+	if (FMeshDescriptionBulkData* HiResMeshDescriptionBulkData = GetHiResSourceModel().GetMeshDescriptionBulkData())
 	{
-		BiggestBulkDataSize = FMath::Max(BiggestBulkDataSize, GetHiResSourceModel().GetMeshDescriptionBulkData()->GetBulkDataSize());
+		BiggestBulkDataSize = FMath::Max(BiggestBulkDataSize, HiResMeshDescriptionBulkData->GetBulkDataSize());
 	}
 
 	for (const FStaticMeshSourceModel& Model : GetSourceModels())
 	{
-		if (Model.GetMeshDescriptionBulkData())
+		if (FMeshDescriptionBulkData* MeshDescriptionBulkData = Model.GetMeshDescriptionBulkData())
 		{
-			BiggestBulkDataSize = FMath::Max(BiggestBulkDataSize, Model.GetMeshDescriptionBulkData()->GetBulkDataSize());
+			BiggestBulkDataSize = FMath::Max(BiggestBulkDataSize, MeshDescriptionBulkData->GetBulkDataSize());
 		}
 
 		if (Model.RawMeshBulkData)
