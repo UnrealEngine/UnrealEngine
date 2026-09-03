@@ -13,7 +13,6 @@
 #include "Compression/CompressedBuffer.h"
 #include "Containers/AnsiString.h"
 #include "Containers/StringView.h"
-#include "Containers/Ticker.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCacheStore.h"
@@ -56,6 +55,9 @@
 #include "Serialization/JsonSerializer.h"
 #include "String/Find.h"
 #include "String/LexFromString.h"
+#include "Tasks/TimedTaskEvent.h"
+
+#include <atomic>
 
 #if PLATFORM_MICROSOFT
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
@@ -321,11 +323,13 @@ private:
 
 	FRecursiveMutex AccessMutex;
 	FHttpAccessToken Access;
-	FTSTicker::FDelegateHandle RefreshAccessTokenHandle;
-	double RefreshAccessTokenTime = 0.0;
-	uint32 LoginAttempts = 0;
-	uint32 FailedLoginAttempts = 0;
-	uint32 InteractiveLoginAttempts = 0;
+	TOptional<Tasks::FTimedTaskEvent> RefreshAccessTokenDelay;
+	FRequestOwner RefreshAccessTokenOwner{EPriority::Normal};
+	std::atomic<double> RefreshAccessTokenTime = 0.0;
+	std::atomic<uint32> LoginAttempts = 0;
+	std::atomic<uint32> FailedLoginAttempts = 0;
+	std::atomic<uint32> InteractiveLoginAttempts = 0;
+	std::atomic<bool> bRefreshAccessTokenShutdown = false;
 
 	bool bIsUsable = false;
 	bool bReadOnly = false;
@@ -2394,9 +2398,9 @@ FCloudCacheStore::FCloudCacheStore(const FCloudCacheStoreParams& Params, ICacheS
 		StoreStats->SetAttribute(TEXTVIEW("ResolvedDomain"), WriteToString<128>(ResolvedHost));
 		StoreStats->SetAttribute(TEXTVIEW("EffectiveDomain"), WriteToString<128>(EffectiveDomain));
 		StoreStats->SetAttribute(TEXTVIEW("Namespace"), Namespace);
-		StoreStats->SetAttribute(TEXTVIEW("LoginAttempts"), WriteToString<16>(LoginAttempts));
-		StoreStats->SetAttribute(TEXTVIEW("InteractiveLoginAttempts"), WriteToString<16>(InteractiveLoginAttempts));
-		StoreStats->SetAttribute(TEXTVIEW("FailedLoginAttempts"), WriteToString<16>(FailedLoginAttempts));
+		StoreStats->SetAttribute(TEXTVIEW("LoginAttempts"), WriteToString<16>(LoginAttempts.load(std::memory_order_relaxed)));
+		StoreStats->SetAttribute(TEXTVIEW("InteractiveLoginAttempts"), WriteToString<16>(InteractiveLoginAttempts.load(std::memory_order_relaxed)));
+		StoreStats->SetAttribute(TEXTVIEW("FailedLoginAttempts"), WriteToString<16>(FailedLoginAttempts.load(std::memory_order_relaxed)));
 	}
 
 	AnyInstance = this;
@@ -2404,10 +2408,17 @@ FCloudCacheStore::FCloudCacheStore(const FCloudCacheStoreParams& Params, ICacheS
 
 FCloudCacheStore::~FCloudCacheStore()
 {
-	if (RefreshAccessTokenHandle.IsValid())
+	TOptional<Tasks::FTimedTaskEvent> Delay;
 	{
-		FTSTicker::RemoveTicker(RefreshAccessTokenHandle);
+		TUniqueLock Lock(AccessMutex);
+		bRefreshAccessTokenShutdown.store(true, std::memory_order_relaxed);
+		Delay = MoveTemp(RefreshAccessTokenDelay);
 	}
+	if (Delay.IsSet())
+	{
+		Delay->Trigger();
+	}
+	RefreshAccessTokenOwner.Cancel();
 
 	if (StoreStats)
 	{
@@ -2485,16 +2496,16 @@ bool FCloudCacheStore::AcquireAccessToken(IHttpClient* Client)
 	{
 		if (StoreStats)
 		{
-			StoreStats->SetAttribute(TEXTVIEW("LoginAttempts"), WriteToString<16>(LoginAttempts));
-			StoreStats->SetAttribute(TEXTVIEW("InteractiveLoginAttempts"), WriteToString<16>(InteractiveLoginAttempts));
-			StoreStats->SetAttribute(TEXTVIEW("FailedLoginAttempts"), WriteToString<16>(FailedLoginAttempts));
+			StoreStats->SetAttribute(TEXTVIEW("LoginAttempts"), WriteToString<16>(LoginAttempts.load(std::memory_order_relaxed)));
+			StoreStats->SetAttribute(TEXTVIEW("InteractiveLoginAttempts"), WriteToString<16>(InteractiveLoginAttempts.load(std::memory_order_relaxed)));
+			StoreStats->SetAttribute(TEXTVIEW("FailedLoginAttempts"), WriteToString<16>(FailedLoginAttempts.load(std::memory_order_relaxed)));
 		}
 	};
 
-	LoginAttempts++;
+	LoginAttempts.fetch_add(1, std::memory_order_relaxed);
 
 	// Avoid spamming this if the service is down.
-	if (FailedLoginAttempts > UE_HTTPDDC_MAX_FAILED_LOGIN_ATTEMPTS)
+	if (FailedLoginAttempts.load(std::memory_order_relaxed) > UE_HTTPDDC_MAX_FAILED_LOGIN_ATTEMPTS)
 	{
 		return false;
 	}
@@ -2569,7 +2580,7 @@ bool FCloudCacheStore::AcquireAccessToken(IHttpClient* Client)
 		}
 
 		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to log in to HTTP services with request %ls.", *NodeName, *WriteToString<256>(Operation));
-		FailedLoginAttempts++;
+		FailedLoginAttempts.fetch_add(1, std::memory_order_relaxed);
 		return false;
 	}
 
@@ -2585,7 +2596,7 @@ bool FCloudCacheStore::AcquireAccessToken(IHttpClient* Client)
 		{
 			if (bWasInteractiveLogin)
 			{
-				InteractiveLoginAttempts++;
+				InteractiveLoginAttempts.fetch_add(1, std::memory_order_relaxed);
 			}
 
 			const double ExpiryTimeSeconds = (TokenExpiresAt - FDateTime::UtcNow()).GetTotalSeconds();
@@ -2598,63 +2609,66 @@ bool FCloudCacheStore::AcquireAccessToken(IHttpClient* Client)
 		else if (DesktopPlatform)
 		{
 			UE_LOGF(LogDerivedDataCache, Warning, "%ls: OidcToken: Failed to log in to HTTP services.", *NodeName);
-			FailedLoginAttempts++;
+			FailedLoginAttempts.fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}
 		else
 		{
 			UE_LOGF(LogDerivedDataCache, Warning, "%ls: OidcToken: Use of OAuthProviderIdentifier requires that the target depend on DesktopPlatform.", *NodeName);
-			FailedLoginAttempts++;
+			FailedLoginAttempts.fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}
 	}
 
 	UE_LOGF(LogDerivedDataCache, Warning, "%ls: No available configuration to acquire an access token.", *NodeName);
-	FailedLoginAttempts++;
+	FailedLoginAttempts.fetch_add(1, std::memory_order_relaxed);
 	return false;
 }
 
 void FCloudCacheStore::SetAccessTokenAndUnlock(TDynamicUniqueLock<FRecursiveMutex>& Lock, FStringView Token, double RefreshDelay)
 {
-	// Cache the expired refresh handle.
-	FTSTicker::FDelegateHandle ExpiredRefreshAccessTokenHandle = MoveTemp(RefreshAccessTokenHandle);
-	RefreshAccessTokenHandle.Reset();
+	// Cache the delay of the superseded refresh.
+	TOptional<Tasks::FTimedTaskEvent> ExpiredRefreshAccessTokenDelay = MoveTemp(RefreshAccessTokenDelay);
+	RefreshAccessTokenDelay.Reset();
 
 	Access.SetToken(AuthScheme, Token);
+	const uint32 TokenSerial = Access.GetSerial();
 
-	constexpr double RefreshGracePeriod = 20.0f;
+	constexpr double RefreshGracePeriod = 20.0;
 	if (RefreshDelay > RefreshGracePeriod)
 	{
-		// Schedule a refresh of the token ahead of expiry time (this will not work in commandlets)
-		if (!IsRunningCommandlet())
+		if (!bRefreshAccessTokenShutdown.load(std::memory_order_relaxed))
 		{
-			RefreshAccessTokenHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-				[this](float DeltaTime)
+			Tasks::FTimedTaskEvent& Delay = RefreshAccessTokenDelay.Emplace(TEXT("CloudDDCRefreshAccessTokenDelay"),
+				FMonotonicTimeSpan::FromSeconds(RefreshDelay - RefreshGracePeriod));
+
+			RefreshAccessTokenOwner.LaunchTask(TEXT("CloudDDCRefreshAccessToken"), [this, TokenSerial]
+			{
+				if (!bRefreshAccessTokenShutdown.load(std::memory_order_relaxed) && Access.GetSerial() == TokenSerial)
 				{
 					AcquireAccessToken();
-					return false;
 				}
-			), float(FMath::Min(RefreshDelay - RefreshGracePeriod, MAX_flt)));
+			}, {Delay});
 		}
 
-		// Schedule a forced refresh of the token when the scheduled refresh is starved or unavailable.
-		RefreshAccessTokenTime = FPlatformTime::Seconds() + RefreshDelay - RefreshGracePeriod * 0.5f;
+		// Schedule a forced refresh of the token when the scheduled refresh is starved.
+		RefreshAccessTokenTime.store(FPlatformTime::Seconds() + RefreshDelay - RefreshGracePeriod * 0.5, std::memory_order_relaxed);
 	}
 	else
 	{
-		RefreshAccessTokenTime = 0.0;
+		RefreshAccessTokenTime.store(0.0, std::memory_order_relaxed);
 	}
 
 	// Reset failed login attempts, the service is indeed alive.
-	FailedLoginAttempts = 0;
+	FailedLoginAttempts.store(0, std::memory_order_relaxed);
 
-	// Unlock the critical section before attempting to remove the expired refresh handle.
-	// The associated ticker delegate could already be executing, which could cause a
-	// hang in RemoveTicker when the critical section is locked.
+	// Complete the delay of the superseded refresh, which executes it and lets it observe that the
+	// token has been replaced, instead of leaving it pending in the owner until its deadline. The
+	// critical section is unlocked first because the refresh can execute on this thread.
 	Lock.Unlock();
-	if (ExpiredRefreshAccessTokenHandle.IsValid())
+	if (ExpiredRefreshAccessTokenDelay.IsSet())
 	{
-		FTSTicker::RemoveTicker(MoveTemp(ExpiredRefreshAccessTokenHandle));
+		ExpiredRefreshAccessTokenDelay->Trigger();
 	}
 }
 
@@ -2690,7 +2704,8 @@ void FCloudCacheStore::WaitForHttpOperationAsync(IRequestOwner& Owner, EOperatio
 			return;
 		}
 
-		if (RefreshAccessTokenTime > 0.0 && RefreshAccessTokenTime < FPlatformTime::Seconds())
+		const double RefreshTime = RefreshAccessTokenTime.load(std::memory_order_relaxed);
+		if (RefreshTime > 0.0 && RefreshTime < FPlatformTime::Seconds())
 		{
 			AcquireAccessToken();
 		}
