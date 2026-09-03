@@ -13,6 +13,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Build.h"
+#include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/Requires.h"
 #include "Templates/TypeHash.h"
@@ -340,7 +341,8 @@ public:
 
 	~TRefCountPtr()
 	{
-		if (Reference)
+		// Test for an intrusive unset optional state.
+		if (Reference && Reference != (ReferencedType*)-1)
 		{
 			Reference->Release();
 		}
@@ -481,6 +483,25 @@ public:
 	{
 		Serialize(static_cast<FArchive&>(Ar));
 	}
+
+	/////////////////////////////////////////////////////
+	// Start - intrusive TOptional<TRefCountPtr> state //
+	/////////////////////////////////////////////////////
+	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+	using IntrusiveUnsetOptionalStateType = TRefCountPtr;
+
+	[[nodiscard]] explicit TRefCountPtr(FIntrusiveUnsetOptionalState)
+		: Reference((ReferencedType*)-1)
+	{
+	}
+
+	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState) const
+	{
+		return Reference == (ReferencedType*)-1;
+	}
+	///////////////////////////////////////////////////
+	// End - intrusive TOptional<TRefCountPtr> state //
+	///////////////////////////////////////////////////
 
 private:
 	ReferencedType* Reference = nullptr;
