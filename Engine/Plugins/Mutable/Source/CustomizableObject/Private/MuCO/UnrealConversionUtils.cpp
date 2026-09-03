@@ -1317,7 +1317,7 @@ namespace UnrealConversionUtils
 			Result->MaterialSlotNames.Add(Material.MaterialSlotName);
 			Result->MaterialSlotIds.Add(MaterialIndex);
 			
-			UE::Mutable::Private::FMeshUVChannelInfo& UVChannelDensities = Result->MaterialSlotUVChannelDensities.AddDefaulted_GetRef();
+			UE::Mutable::Private::FMutableMeshUVChannelInfo& UVChannelDensities = Result->MaterialSlotUVChannelDensities.AddDefaulted_GetRef();
 			if (Material.UVChannelData.bInitialized)
 			{
 				UVChannelDensities.bOverrideDensities = Material.UVChannelData.bOverrideDensities;

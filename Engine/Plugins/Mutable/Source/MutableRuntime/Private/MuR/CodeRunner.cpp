@@ -7586,7 +7586,7 @@ namespace UE::Mutable::Private
 				const TArray<FOperation::ADDRESS>& MaterialSlotMaterials = Program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
 				const TArray<FOperation::CONSTANT_NAME>& MaterialSlotNames = Program.ConstantUInt32Lists[Args.MaterialSlotNames];
 				const TArray<uint32>& MaterialSlotIds = Program.ConstantUInt32Lists[Args.MaterialSlotIds];
-				const TArray<FMeshUVChannelInfo>& MaterialSlotUVChannelDensities = Program.ConstantUVChannelDensitiesLists[Args.MaterialSlotUVChannelDensities];
+				const TArray<FMutableMeshUVChannelInfo>& MaterialSlotUVChannelDensities = Program.ConstantUVChannelDensitiesLists[Args.MaterialSlotUVChannelDensities];
 				const TArray<FOperation::ADDRESS>& LODs = Program.ConstantUInt32Lists[Args.LODs];
 				
 				const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();

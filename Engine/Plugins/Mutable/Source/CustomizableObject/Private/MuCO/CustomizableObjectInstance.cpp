@@ -52,7 +52,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 
 #include "MuR/AnimClass.h"
-#include "MuR/MeshUVChannelInfo.h"
+#include "MuR/MutableMeshUVChannelInfo.h"
 #include "MuR/MutableEditorLogger.h"
 #include "MuR/PassthroughObject.h"
 #include "MuR/SkeletalMeshConversionUtils.h"

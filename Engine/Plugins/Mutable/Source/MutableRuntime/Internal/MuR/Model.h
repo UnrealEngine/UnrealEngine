@@ -14,7 +14,7 @@
 #include "MuR/Mesh.h"
 #include "MuR/PrimitiveExpr.h"
 #include "MuR/MutableRuntimeModule.h"
-#include "MuR/MeshUVChannelInfo.h"
+#include "MuR/MutableMeshUVChannelInfo.h"
 
 #include "Logging/LogMacros.h"
 #include "Templates/SharedPointer.h"
@@ -263,7 +263,7 @@ namespace UE::Mutable::Private
     	/** */
     	TArray<TArray<bool>> ConstantBoolLists;
 
-    	TArray<TArray<FMeshUVChannelInfo>> ConstantUVChannelDensitiesLists;
+    	TArray<TArray<FMutableMeshUVChannelInfo>> ConstantUVChannelDensitiesLists;
     	
         /** Constant layout data */
 		TArray<TManagedPtr<const FLayout>> ConstantLayouts;
@@ -400,7 +400,7 @@ namespace UE::Mutable::Private
 
     	UE_API FOperation::ADDRESS AddConstant(const TArray<bool>& BoolList);
 
-    	UE_API FOperation::CONSTANT_LIST_UVCHANNELDENSITIES AddConstant(const TArray<FMeshUVChannelInfo>& UVChannelDensitiesList);
+    	UE_API FOperation::CONSTANT_LIST_UVCHANNELDENSITIES AddConstant(const TArray<FMutableMeshUVChannelInfo>& UVChannelDensitiesList);
 
     	UE_API FOperation::ADDRESS AddParameterList(const TSet<FString>& ParameterNames);
 

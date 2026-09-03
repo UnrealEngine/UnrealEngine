@@ -707,7 +707,7 @@ void SMutableSkeletalMeshViewer::FillMaterialSlotsDataArray()
 
 		NewSlot->SlotId = FText::AsNumber(MutableSkeletalMesh->MaterialSlotIds[SlotIndex]);
 
-		const UE::Mutable::Private::FMeshUVChannelInfo& SlotDensities = MutableSkeletalMesh->MaterialSlotUVChannelDensities[SlotIndex];
+		const UE::Mutable::Private::FMutableMeshUVChannelInfo& SlotDensities = MutableSkeletalMesh->MaterialSlotUVChannelDensities[SlotIndex];
 
 		TArray<FString> DensityStrings;
 		DensityStrings.Reserve(TEXSTREAM_MAX_NUM_UVCHANNELS);

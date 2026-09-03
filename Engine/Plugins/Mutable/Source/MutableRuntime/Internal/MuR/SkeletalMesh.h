@@ -7,7 +7,7 @@
 #include "PassthroughObject.h"
 #include "Operations.h"
 
-#include "MuR/MeshUVChannelInfo.h"
+#include "MuR/MutableMeshUVChannelInfo.h"
 
 #include "Math/BoxSphereBounds.h"
 
@@ -88,7 +88,7 @@ namespace UE::Mutable::Private
 		TArray<FName> MaterialSlotNames;
 		TArray<uint32> MaterialSlotIds;
 
-		TArray<FMeshUVChannelInfo> MaterialSlotUVChannelDensities;
+		TArray<FMutableMeshUVChannelInfo> MaterialSlotUVChannelDensities;
 
 		uint8 FirstLODAvailable = MAX_uint8; // TODO SKMPIN SKO Only
 		uint8 FirstLODResident = MAX_uint8; // TODO SKMPIN SKO Only

@@ -524,7 +524,7 @@ namespace UE::Mutable::Private
 		return (FOperation::ADDRESS)ConstantBoolLists.AddUnique(BoolList);
     }
 
-    FOperation::CONSTANT_LIST_UVCHANNELDENSITIES FProgram::AddConstant(const TArray<FMeshUVChannelInfo>& UVChannelDensitiesList)
+    FOperation::CONSTANT_LIST_UVCHANNELDENSITIES FProgram::AddConstant(const TArray<FMutableMeshUVChannelInfo>& UVChannelDensitiesList)
     {
 		return (FOperation::CONSTANT_LIST_UVCHANNELDENSITIES)ConstantUVChannelDensitiesLists.AddUnique(UVChannelDensitiesList);
     }

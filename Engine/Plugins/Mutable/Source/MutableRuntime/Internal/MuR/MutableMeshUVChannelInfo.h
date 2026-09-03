@@ -14,13 +14,13 @@ namespace UE::Mutable::Private
 	class FInputArchive;
 	class FOutputArchive;
 
-	struct FMeshUVChannelInfo
+	struct FMutableMeshUVChannelInfo
 	{
 		float Densities[TEXSTREAM_MAX_NUM_UVCHANNELS] = {};
 
 		bool bOverrideDensities = false;
 
-		UE_API bool operator==(const FMeshUVChannelInfo& Other) const;
+		UE_API bool operator==(const FMutableMeshUVChannelInfo& Other) const;
 
 		UE_API void Serialise(FOutputArchive&) const;
 
@@ -28,7 +28,7 @@ namespace UE::Mutable::Private
 	};
 
 
-	UE_API uint32 GetTypeHash(const FMeshUVChannelInfo& In);
+	UE_API uint32 GetTypeHash(const FMutableMeshUVChannelInfo& In);
 }
 
 

@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuR/MeshUVChannelInfo.h"
+#include "MuR/MutableMeshUVChannelInfo.h"
 
 #include "MuR/Serialisation.h"
 
 namespace UE::Mutable::Private
 {
-	bool FMeshUVChannelInfo::operator==(const FMeshUVChannelInfo& Other) const
+	bool FMutableMeshUVChannelInfo::operator==(const FMutableMeshUVChannelInfo& Other) const
 	{
 		if (bOverrideDensities != Other.bOverrideDensities)
 		{
@@ -25,7 +25,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void FMeshUVChannelInfo::Serialise(FOutputArchive& Arch) const
+	void FMutableMeshUVChannelInfo::Serialise(FOutputArchive& Arch) const
 	{
 		for (float Density : Densities)
 		{
@@ -36,7 +36,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void FMeshUVChannelInfo::Unserialise(FInputArchive& Arch)
+	void FMutableMeshUVChannelInfo::Unserialise(FInputArchive& Arch)
 	{
 		for (float& Density : Densities)
 		{
@@ -47,7 +47,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint32 GetTypeHash(const FMeshUVChannelInfo& In)
+	uint32 GetTypeHash(const FMutableMeshUVChannelInfo& In)
 	{
 		// Qualified because this namespace declares its own GetTypeHash overloads, and a float argument brings no
 		// associated namespace for ADL to fall back on.

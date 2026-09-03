@@ -13,7 +13,7 @@
 #include "MuT/NodeString.h"
 #include "MuT/NodeColor.h"
 
-#include "MuR/MeshUVChannelInfo.h"
+#include "MuR/MutableMeshUVChannelInfo.h"
 
 #include "Misc/Guid.h"
 
@@ -36,7 +36,7 @@ namespace UE::Mutable::Private
 		/** Source surface Guid, used to share layouts between LODs and generate a deterministic SharedSurfaceId. */
 		FGuid SurfaceGuid;
 
-		FMeshUVChannelInfo UVChannelDensities;
+		FMutableMeshUVChannelInfo UVChannelDensities;
 
 		Ptr<NodeMesh> Mesh;
 

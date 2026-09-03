@@ -111,7 +111,7 @@ namespace UE::Mutable::Private
 		TArray<uint32> LinkedMaterialSlotIds;
 		LinkedMaterialSlotIds.Reserve(MaterialSlotMaterials.Num());
 
-		TArray<FMeshUVChannelInfo> LinkedMaterialSlotUVChannelDensities;
+		TArray<FMutableMeshUVChannelInfo> LinkedMaterialSlotUVChannelDensities;
 		LinkedMaterialSlotUVChannelDensities.Reserve(MaterialSlotMaterials.Num());
 
 		for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < MaterialSlotMaterials.Num(); ++MaterialSlotIndex)
