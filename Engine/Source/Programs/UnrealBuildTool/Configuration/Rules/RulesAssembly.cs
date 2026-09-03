@@ -179,11 +179,14 @@ namespace UnrealBuildTool
 				// Add the parent assemblies as references so they can be used
 				List<string>? ReferencedAssembies = null;
 				RulesAssembly? CurrentParent = Parent;
-				while (CurrentParent != null && CurrentParent.CompiledAssembly != null)
+				while (CurrentParent != null)
 				{
-					ReferencedAssembies ??= new List<string>();
+					if (CurrentParent.CompiledAssembly != null)
+					{
+						ReferencedAssembies ??= new List<string>();
 
-					ReferencedAssembies.Add(CurrentParent.CompiledAssembly.Location);
+						ReferencedAssembies.Add(CurrentParent.CompiledAssembly.Location);
+					}
 					CurrentParent = CurrentParent.Parent;
 				}
 
@@ -606,9 +609,12 @@ namespace UnrealBuildTool
 
 				// Add the parent assemblies to the assembly cache so the types in them can be used when the constructor is called
 				RulesAssembly? CurrentParent = Parent;
-				while (CurrentParent != null && CurrentParent.CompiledAssembly != null)
+				while (CurrentParent != null)
 				{
-					EpicGames.Core.AssemblyUtils.AddFileToAssemblyCache(CurrentParent.CompiledAssembly.Location);
+					if (CurrentParent.CompiledAssembly != null)
+					{
+						EpicGames.Core.AssemblyUtils.AddFileToAssemblyCache(CurrentParent.CompiledAssembly.Location);
+					}
 					CurrentParent = CurrentParent.Parent;
 				}
 
