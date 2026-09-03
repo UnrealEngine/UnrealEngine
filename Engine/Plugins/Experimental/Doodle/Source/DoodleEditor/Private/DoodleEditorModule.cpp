@@ -12,6 +12,7 @@
 #include "LevelEditor/DoodleWorldBookmarkColumn.h"
 #include "LevelEditor/DoodleWorldBookmarkShareTarget.h"
 #include "Modules/ModuleManager.h"
+#include "Share/Clipboard/DoodleEditorClipboardShareTarget.h"
 #include "Share/DoodleEditorSaveShareTarget.h"
 #include "Share/DoodleEditorShareTargetRegistry.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -189,6 +190,7 @@ void FEditorModule::RegisterShareTargets()
 	ShareTargetHandles =
 		{
 			Registry.RegisterShareTarget<FShareTargetWorldBookmark>(),
+			Registry.RegisterShareTarget<FShareTargetClipboard>(),
 			Registry.RegisterShareTarget<FShareTargetSaveAsPNG>(),
 			Registry.RegisterShareTarget<FShareTargetSaveAsTexture2D>(),
 		};

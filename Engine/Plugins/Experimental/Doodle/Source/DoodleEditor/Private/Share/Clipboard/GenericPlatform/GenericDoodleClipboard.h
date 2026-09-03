@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "HAL/Platform.h"
+#include "ImageCore.h"
+
+namespace UE::Doodle
+{
+
+/** Image clipboard for platforms. */
+struct FGenericDoodleClipboard
+{
+	/** Whether this platform can copy an image to the clipboard. */
+	static bool SupportsImages()
+	{
+		return false;
+	}
+
+	/** Copies the image to the OS clipboard. Returns false if the copy failed or the platform has no support. */
+	static bool CopyImage(FImageView InImageView)
+	{
+		return false;
+	}
+};
+
+} // UE::Doodle

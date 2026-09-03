@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Engine/DeveloperSettings.h"
 #include "UObject/Object.h"
+#include "UObject/SoftObjectPath.h"
 #include "DoodleEditorSettings.generated.h"
 
 namespace UE::Doodle

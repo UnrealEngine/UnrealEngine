@@ -28,6 +28,7 @@ public class DoodleEditor : ModuleRules
                 "Engine",
                 "Doodle",
                 "DoodleSlate",
+                "ImageCore",
                 "LevelEditor",
                 "Projects",
                 "RenderCore",
