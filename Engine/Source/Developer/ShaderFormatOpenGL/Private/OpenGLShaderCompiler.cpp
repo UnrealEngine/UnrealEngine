@@ -873,10 +873,15 @@ void BuildShaderOutputInternal(
 	if (Header.Bindings.NumSamplers > MaxSamplers)
 	{
 		ShaderOutput.bSucceeded = false;
+
+		FString SamplerList;
+		for (auto& Sampler : CCHeader.Samplers)
+		{
+			SamplerList += FString::Printf(TEXT("%d:%s\n"), Sampler.Offset, *Sampler.Name);
+		}
+
 		FShaderCompilerError& NewError = ShaderOutput.Errors.AddDefaulted_GetRef();
-		NewError.StrippedErrorMessage =
-			FString::Printf(TEXT("shader uses %d samplers exceeding the limit of %d"),
-				Header.Bindings.NumSamplers, MaxSamplers);
+		NewError.StrippedErrorMessage = FString::Printf(TEXT("shader uses %d samplers exceeding the limit of %d\nSamplers:\n%s"), Header.Bindings.NumSamplers, MaxSamplers, *SamplerList);
 	}
 	else if (ShaderOutput.bSucceeded)
 	{

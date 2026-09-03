@@ -318,6 +318,8 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 					{
 						if (!bSuccess)
 						{
+							UE_LOGF(LogComputeKernelShaderCompiler, Error, "Errors while compiling ComputeKernel %ls for platform %ls:", *Kernel->GetFriendlyName(), *LegacyShaderPlatformToShaderFormat(ShaderMap->GetShaderPlatform()).ToString());
+
 							// Propagate error messages
 							LogShaderCompilerErrors(ProcessedCompileResults);
 							Kernel->SetCompilationResults(ProcessedCompileResults);
