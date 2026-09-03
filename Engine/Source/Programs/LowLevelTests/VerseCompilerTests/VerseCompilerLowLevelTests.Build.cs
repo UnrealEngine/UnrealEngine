@@ -9,8 +9,8 @@ public class VerseCompilerLowLevelTests : TestModuleRules
 		if (InTestMode)
 		{
 			TestMetadata = new Metadata();
-			TestMetadata.TestName = "VerseCompiler";
-			TestMetadata.TestShortName = "Verse Compiler";
+			TestMetadata.TestName = "VerseMatcher";
+			TestMetadata.TestShortName = "VerseMatcher";
 		}
 	}
 	public VerseCompilerLowLevelTests(ReadOnlyTargetRules Target) : base(Target, true)
@@ -23,10 +23,8 @@ public class VerseCompilerLowLevelTests : TestModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
-				"VerseCompiler",
-				// VstLocusTests navigates to the nodes it asserts on with the AST matcher.
-				"VerseRefactoringTools",
-				"VerseAssist",
+				"VerseCompiler", 	
+				"VerseAssist", 	
 				"VerseProgramHostServices", 	
 
 				// "SolarisBridge",

@@ -11,6 +11,7 @@
 #include "Runtime/Solaris/uLangUE/Public/ULangUEUtils.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Text/StringUtils.h"
+#include "uLang/Semantics/AstMatcher.h"
 
 #include "Misc/CoreMiscDefines.h"
 // UE_DISABLE_OPTIMIZATION

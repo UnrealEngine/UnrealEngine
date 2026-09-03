@@ -3,11 +3,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "CoreMinimal.h"
-#include "MatcherTestsCommon.h"
+#include "CompilerTestsCommon.h"
 #include "TestHarness.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Containers/Array.h"
-#include "AstMatcher.h"
+#include "uLang/Semantics/AstMatcher.h"
 
 #include <string>
 
@@ -440,4 +440,5 @@ TEST_CASE_METHOD(CMatcherBaseTest, "VerseMatcher::NullArgumentPredicates", "[Ver
 	CHECK(TAstMatcher<CExprArchetypeInstantiation, EAstNodeType::Invoke_ArchetypeInstantiation>(
 		ArchetypeIsOfClass(nullptr)).GetList(*Program->_AstProject).IsEmpty());
 }
+
 
