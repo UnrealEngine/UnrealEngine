@@ -56,6 +56,7 @@ namespace UnrealToolbox
 		}
 
 		partial void ConfigureRestrictedIcons();
+		partial void CreateRestrictedToolNoticeDialog(Window owner, string toolName, ToolNotice notice, ref FAContentDialog? dialog);
 
 		void OnWorkspaceSettingsClick(object? sender, RoutedEventArgs e)
 		{
@@ -433,6 +434,13 @@ namespace UnrealToolbox
 			}
 		}
 
+		internal FAContentDialog? CreateRestrictedToolNoticeDialog(Window owner, string toolName, ToolNotice notice)
+		{
+			FAContentDialog? dialog = null;
+			CreateRestrictedToolNoticeDialog(owner, toolName, notice, ref dialog);
+			return dialog;
+		}
+
 		async void OnToolNoticeClickAsync(object? sender, RoutedEventArgs e)
 		{
 			e.Handled = true;
@@ -440,7 +448,15 @@ namespace UnrealToolbox
 			{
 				try
 				{
-					await ToolNoticeDialog.ShowAsync(owner, item.Name, notice);
+					FAContentDialog? dialog = CreateRestrictedToolNoticeDialog(owner, item.Name, notice);
+					if (dialog != null)
+					{
+						await dialog.ShowAsync(owner);
+					}
+					else
+					{
+						await ToolNoticeDialog.ShowAsync(owner, item.Name, notice);
+					}
 				}
 				catch (Exception ex)
 				{
