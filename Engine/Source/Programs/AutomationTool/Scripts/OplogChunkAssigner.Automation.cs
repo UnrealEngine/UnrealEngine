@@ -255,10 +255,6 @@ namespace AutomationScripts.Oplog
 			// ---- Run Commandlet ----
 			// Commandlet is used to fixup the AssetRegistry.bin; LocResChunker tool below used to write out the localization files.
 			StringBuilder CommandletArgs = new();
-			if (!skipLocalization)
-			{
-				CommandletArgs.Append(" -GenerateLocalization");
-			}
 			CommandletArgs.Append($" -CookDir=\"{normalizedCookDir}\"");
 			CommandletArgs.Append($" -Platform=\"{cookPlatform}\"");
 			// ChunkAssignerCommandlet reads chunk assignments from the per-platform Zen
@@ -284,6 +280,12 @@ namespace AutomationScripts.Oplog
 			}
 
 			CommandUtils.RunCommandlet(ProjectFile, UnrealExe: null, "ChunkAssignerCommandlet", CommandletArgs.ToString());
+
+			// ---- Generate per-chunk localization with the standalone LocResChunker tool ----
+			if (!skipLocalization)
+			{
+				RunLocResChunker(ProjectFile, projectId, oplogId, normalizedCookDir, TargetPlatform, engineIni);
+			}
 
 			Logger.LogInformation("OplogChunkAssigner complete.");
 		}

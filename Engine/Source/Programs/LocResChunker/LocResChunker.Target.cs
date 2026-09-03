@@ -14,6 +14,9 @@ public class LocResChunkerTarget : TargetRules
 		LaunchModuleName = "LocResChunker";
 
 		bBuildDeveloperTools			= false;
+		// FLocalizationChunkDataGenerator derives the set of potential content roots from IPluginManager, and
+		// FPluginManager::ReadAllPlugins is compiled out unless WITH_ENGINE (off here) or WITH_PLUGIN_SUPPORT is set.
+		bCompileWithPluginSupport		= true;
 		// IoStoreUtilities (FChunkAssignment) references editor-only-data types (e.g. FShaderMapAssetAssociations
 		// in IoStoreShaderLibraryProcessor) unconditionally, so this tool only compiles with editor-only data on.
 		bBuildWithEditorOnlyData		= true;
