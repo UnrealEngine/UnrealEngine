@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "MuR/MeshUVChannelInfo.h"
 #include "MuR/Operations.h"
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
@@ -23,7 +24,10 @@ namespace UE::Mutable::Private
 		
 		/** Key is the Material Slot. */
 		TArray<uint32> MaterialSlotIds;
-		
+
+		/** Key is the Material Slot. */
+		TArray<FMeshUVChannelInfo> MaterialSlotUVChannelDensities;
+
 		/** Key is the LOD Index. */
 		TArray<ASTChild> LODs;
 		

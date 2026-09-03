@@ -122,6 +122,7 @@ namespace UE::Mutable::Private
 		Arch << ConstantUInt64Lists;
 		Arch << ConstantFloatLists;
 		Arch << ConstantBoolLists;
+		Arch << ConstantUVChannelDensitiesLists;
 		Arch << ConstantLayouts;
 		Arch << ConstantProjectors;
 		Arch << ConstantMatrices;
@@ -158,6 +159,7 @@ namespace UE::Mutable::Private
 		Arch >> ConstantUInt64Lists;
 		Arch >> ConstantFloatLists;
 		Arch >> ConstantBoolLists;
+		Arch >> ConstantUVChannelDensitiesLists;
 		Arch >> ConstantLayouts;
 		Arch >> ConstantProjectors;
 		Arch >> ConstantMatrices;
@@ -520,6 +522,11 @@ namespace UE::Mutable::Private
     FOperation::ADDRESS FProgram::AddConstant(const TArray<bool>& BoolList)
     {
 		return (FOperation::ADDRESS)ConstantBoolLists.AddUnique(BoolList);
+    }
+
+    FOperation::CONSTANT_LIST_UVCHANNELDENSITIES FProgram::AddConstant(const TArray<FMeshUVChannelInfo>& UVChannelDensitiesList)
+    {
+		return (FOperation::CONSTANT_LIST_UVCHANNELDENSITIES)ConstantUVChannelDensitiesLists.AddUnique(UVChannelDensitiesList);
     }
 
     FOperation::ADDRESS FProgram::AddParameterList(const TSet<FString>& ParameterNames)

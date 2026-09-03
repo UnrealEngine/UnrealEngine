@@ -1860,6 +1860,7 @@ namespace impl
 					Surface->SurfaceId = SurfaceId;
 					Surface->MaterialSlotName = Component->SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
 					Surface->MaterialIndex = INDEX_NONE;
+					Surface->UVChannelDensities = Component->SkeletalMesh->MaterialSlotUVChannelDensities[MaterialSlotIndex];
 
 					const TVariant<UE::Mutable::Private::FOperation::ADDRESS, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>& MaterialOrAddress = 
 							Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex];

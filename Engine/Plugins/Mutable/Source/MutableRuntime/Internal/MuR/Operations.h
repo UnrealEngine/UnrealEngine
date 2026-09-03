@@ -838,6 +838,7 @@ namespace UE::Mutable::Private
     	typedef ADDRESS_TYPE CONSTANT_LIST_PASSTHROUGH_ID;
     	typedef ADDRESS_TYPE CONSTANT_LIST_FLOAT;
     	typedef ADDRESS_TYPE CONSTANT_LIST_BOOL;
+    	typedef ADDRESS_TYPE CONSTANT_LIST_UVCHANNELDENSITIES;
 
         static constexpr uint32 AddressByteCodeOffsetBits = 26;
         static constexpr uint32 MaxAddressByteCodeOffset = (1 << AddressByteCodeOffsetBits) - 1;
@@ -1594,6 +1595,7 @@ namespace UE::Mutable::Private
     		CONSTANT_LIST_ADDRESS MaterialSlotMaterials;
     		CONSTANT_LIST_UINT32 MaterialSlotNames;
     		CONSTANT_LIST_UINT32 MaterialSlotIds;
+    		CONSTANT_LIST_UVCHANNELDENSITIES MaterialSlotUVChannelDensities;
     		CONSTANT_LIST_ADDRESS LODs;
     	};
 
@@ -1700,7 +1702,6 @@ namespace UE::Mutable::Private
     		PASSTHROUGH_ID LODSettingsId;
     		PASSTHROUGH_ID SkeletonId;
     		bool bEnablePerPolyCollision = false;
-    		float DefaultUVChannelDensity = 0.f;
     		CONSTANT_NAME Name;
     		int32 NumLODs = 0;
     		int32 FirstLODAvailable = 0;

@@ -4,6 +4,7 @@
 
 #include "Async/Mutex.h"
 #include "MuR/Ptr.h"
+#include "MuR/MeshUVChannelInfo.h"
 #include "MuR/RefCounted.h"
 #include "MuR/ManagedPointer.h"
 #include "MuT/AST.h"
@@ -117,6 +118,7 @@ namespace UE::Mutable::Private
 			FName SlotName;
 			uint32 Id = 0;
 			uint32 ExternalId = 0;
+			FMeshUVChannelInfo UVChannelDensities;
 		};
 		TArray<FMaterialSlot> MaterialSlots;
 	};

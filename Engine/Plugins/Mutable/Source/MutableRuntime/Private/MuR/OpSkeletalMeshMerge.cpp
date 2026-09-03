@@ -101,6 +101,7 @@ namespace UE::Mutable::Private
 			Result.MaterialSlotIds.Add(NewId);
 			Result.MaterialSlotMaterials.Add(AddedMesh.MaterialSlotMaterials[Index]);
 			Result.MaterialSlotNames.Add(AddedMesh.MaterialSlotNames[Index]);
+			Result.MaterialSlotUVChannelDensities.Add(AddedMesh.MaterialSlotUVChannelDensities[Index]);
 		}
 
 		// Merge LODs

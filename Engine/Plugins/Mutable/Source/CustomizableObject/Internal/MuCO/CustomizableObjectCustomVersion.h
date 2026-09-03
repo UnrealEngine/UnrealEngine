@@ -302,6 +302,8 @@ struct FCustomizableObjectCustomVersion
 
 		MergedBoolAndOrNodes, // The Bool AND and Bool OR nodes became the Bool Logic Operation node.
 		
+		UVDensities,
+		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

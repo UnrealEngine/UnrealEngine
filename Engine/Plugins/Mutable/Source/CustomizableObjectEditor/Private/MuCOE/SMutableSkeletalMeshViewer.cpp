@@ -3,6 +3,8 @@
 
 #include "SMutableSkeletalMeshViewer.h"
 
+#include "Containers/UnrealString.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "MuCOE/SMutableMeshViewer.h"
 #include "MuR/LOD.h"
@@ -129,6 +131,7 @@ namespace MutableSkeletalMeshMaterialSlotsListColumns
 	static const FName SlotNameColumnID("Name");
 	static const FName SlotIdColumnID("Id");
 	static const FName MaterialTypeColumnID("Material");
+	static const FName UVChannelDensitiesColumnID("UVDensities");
 }
 
 
@@ -167,6 +170,10 @@ public:
 		else if (InColumnName == MutableSkeletalMeshMaterialSlotsListColumns::MaterialTypeColumnID)
 		{
 			CellText = RowItem->MaterialType;
+		}
+		else if (InColumnName == MutableSkeletalMeshMaterialSlotsListColumns::UVChannelDensitiesColumnID)
+		{
+			CellText = RowItem->UVChannelDensities;
 		}
 		else
 		{
@@ -355,7 +362,6 @@ TSharedRef<SWidget> SMutableSkeletalMeshViewer::GenerateDataTableSlates()
 	const FText FirstLODResidentTitle = LOCTEXT("SkM_FirstLODResidentTitle", "First LOD resident : ");
 	const FText MinLODTitle = LOCTEXT("SkM_MinLODTitle", "Min LOD : ");
 	const FText MinQualityLevelLODTitle = LOCTEXT("SkM_MinQualityLevelLODTitle", "Min quality level LOD : ");
-	const FText UVDensityTitle = LOCTEXT("SkM_UVDensityTitle", "Default UV channel density : ");
 
 	const FText LODsTitle = LOCTEXT("SkM_LODsTitle", "LODs");
 	const FText MaterialSlotsTitle = LOCTEXT("SkM_MaterialSlotsTitle", "Material Slots");
@@ -421,11 +427,6 @@ TSharedRef<SWidget> SMutableSkeletalMeshViewer::GenerateDataTableSlates()
 				+ SVerticalBox::Slot().Padding(0, SimpleSpacing).AutoHeight()
 				[
 					MakeDataRow(MaterialSlotCountTitle, &SMutableSkeletalMeshViewer::GetMaterialSlotCount)
-				]
-
-				+ SVerticalBox::Slot().Padding(0, SimpleSpacing).AutoHeight()
-				[
-					MakeDataRow(UVDensityTitle, &SMutableSkeletalMeshViewer::GetDefaultUVChannelDensity)
 				]
 			]
 
@@ -545,6 +546,10 @@ TSharedRef<SWidget> SMutableSkeletalMeshViewer::GenerateMaterialSlotsListView()
 
 			+ SHeaderRow::Column(MutableSkeletalMeshMaterialSlotsListColumns::MaterialTypeColumnID)
 				.DefaultLabel(LOCTEXT("MaterialSlotTypeLabel", "Material"))
+				.FillWidth(0.3f)
+
+			+ SHeaderRow::Column(MutableSkeletalMeshMaterialSlotsListColumns::UVChannelDensitiesColumnID)
+				.DefaultLabel(LOCTEXT("MaterialSlotUVDensitiesLabel", "UV Densities"))
 				.FillWidth(0.3f)
 		);
 }
@@ -686,20 +691,35 @@ void SMutableSkeletalMeshViewer::FillMaterialSlotsDataArray()
 	}
 
 	const int32 SlotCount = MutableSkeletalMesh->MaterialSlotMaterials.Num();
+
+	// Every producer appends to the four material slot arrays together, so they are always the same length.
+	check(MutableSkeletalMesh->MaterialSlotNames.Num() == SlotCount);
+	check(MutableSkeletalMesh->MaterialSlotIds.Num() == SlotCount);
+	check(MutableSkeletalMesh->MaterialSlotUVChannelDensities.Num() == SlotCount);
+
 	for (int32 SlotIndex = 0; SlotIndex < SlotCount; ++SlotIndex)
 	{
 		TSharedPtr<FMutableSkeletalMeshMaterialSlotElement> NewSlot = MakeShareable(new FMutableSkeletalMeshMaterialSlotElement());
 
 		NewSlot->SlotIndex = FText::AsNumber(SlotIndex);
 
-		NewSlot->SlotName = MutableSkeletalMesh->MaterialSlotNames.IsValidIndex(SlotIndex)
-			? FText::FromName(MutableSkeletalMesh->MaterialSlotNames[SlotIndex])
-			: FText(INVTEXT("N/A"));
+		NewSlot->SlotName = FText::FromName(MutableSkeletalMesh->MaterialSlotNames[SlotIndex]);
 
-		NewSlot->SlotId = MutableSkeletalMesh->MaterialSlotIds.IsValidIndex(SlotIndex)
-			? FText::AsNumber(MutableSkeletalMesh->MaterialSlotIds[SlotIndex])
-			: FText(INVTEXT("N/A"));
-		
+		NewSlot->SlotId = FText::AsNumber(MutableSkeletalMesh->MaterialSlotIds[SlotIndex]);
+
+		const UE::Mutable::Private::FMeshUVChannelInfo& SlotDensities = MutableSkeletalMesh->MaterialSlotUVChannelDensities[SlotIndex];
+
+		TArray<FString> DensityStrings;
+		DensityStrings.Reserve(TEXSTREAM_MAX_NUM_UVCHANNELS);
+		for (float Density : SlotDensities.Densities)
+		{
+			DensityStrings.Add(FString::SanitizeFloat(Density));
+		}
+
+		NewSlot->UVChannelDensities = FText::FromString(FString::Printf(TEXT("%s%s"),
+			*FString::Join(DensityStrings, TEXT(", ")),
+			SlotDensities.bOverrideDensities ? TEXT(" (override)") : TEXT("")));
+
 		// The material slot can either hold a resolved material or an unresolved operation address.
 		// The variant's first alternative (index 0) is the operation address, the second (index 1) is the resolved material.
 		// We discriminate by index to avoid naming the Mutable FMaterial, whose name collides with the engine's global FMaterial.
@@ -763,12 +783,6 @@ FText SMutableSkeletalMeshViewer::GetMinLOD() const
 FText SMutableSkeletalMeshViewer::GetMinQualityLevelLOD() const
 {
 	return FText::AsNumber(MutableSkeletalMesh ? MutableSkeletalMesh->MinQualityLevelLODs.Default : 0);
-}
-
-
-FText SMutableSkeletalMeshViewer::GetDefaultUVChannelDensity() const
-{
-	return FText::AsNumber(MutableSkeletalMesh ? MutableSkeletalMesh->DefaultUVChannelDensity : 0.f);
 }
 
 

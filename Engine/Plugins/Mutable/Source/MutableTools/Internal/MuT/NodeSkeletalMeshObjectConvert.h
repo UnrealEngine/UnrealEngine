@@ -27,7 +27,6 @@ namespace UE::Mutable::Private
 		PASSTHROUGH_ID ShadowPhysicsAssetId = PASSTHROUGH_ID_INVALID;
 
 		bool bEnablePerPolyCollision = false;
-		float DefaultUVChannelDensity = 0.f;
 
 		/** Per LOD settings. Both are NumLODs entries long. */
 		TArray<bool> bAllowCPUAccess;

@@ -34,6 +34,7 @@ namespace UE::Mutable::Private
 			return MaterialSlotMaterials == Other->MaterialSlotMaterials &&
 				MaterialSlotNames == Other->MaterialSlotNames &&
 				MaterialSlotIds == Other->MaterialSlotIds &&
+				MaterialSlotUVChannelDensities == Other->MaterialSlotUVChannelDensities &&
 				LODs == Other->LODs;
 		}
 		return false;
@@ -47,6 +48,7 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotMaterials));
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotNames));
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotIds));
+		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotUVChannelDensities));
 		Result = HashCombineFast(Result, GetTypeHash(LODs));
 		
 		return Result;
@@ -64,7 +66,8 @@ namespace UE::Mutable::Private
 		
 		New->MaterialSlotNames = MaterialSlotNames;
 		New->MaterialSlotIds = MaterialSlotIds;
-		
+		New->MaterialSlotUVChannelDensities = MaterialSlotUVChannelDensities;
+
 		for (const ASTChild& LOD : LODs)
 		{
 			New->LODs.Emplace(New, MapChild(LOD.child()));
@@ -99,18 +102,31 @@ namespace UE::Mutable::Private
 		FOperation::FSkeletalMeshNewArgs Args;
 		FMemory::Memzero(Args);
 		
-		TArray<FOperation::ADDRESS> MaterialAddresses;
-		MaterialAddresses.Reserve(MaterialSlotMaterials.Num());
-		
-		for (const ASTChild& Material : MaterialSlotMaterials)
+		TArray<FOperation::ADDRESS> LinkedMaterialAddresses;
+		LinkedMaterialAddresses.Reserve(MaterialSlotMaterials.Num());
+
+		TArray<FName> LinkedMaterialSlotNames;
+		LinkedMaterialSlotNames.Reserve(MaterialSlotMaterials.Num());
+
+		TArray<uint32> LinkedMaterialSlotIds;
+		LinkedMaterialSlotIds.Reserve(MaterialSlotMaterials.Num());
+
+		TArray<FMeshUVChannelInfo> LinkedMaterialSlotUVChannelDensities;
+		LinkedMaterialSlotUVChannelDensities.Reserve(MaterialSlotMaterials.Num());
+
+		for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < MaterialSlotMaterials.Num(); ++MaterialSlotIndex)
 		{
+			const ASTChild& Material = MaterialSlotMaterials[MaterialSlotIndex];
 			if (!Material)
 			{
 				continue;
 			}
-			
-			MaterialAddresses.Add(Material->LinkedAddress);
-			
+
+			LinkedMaterialAddresses.Add(Material->LinkedAddress);
+			LinkedMaterialSlotNames.Add(MaterialSlotNames[MaterialSlotIndex]);
+			LinkedMaterialSlotIds.Add(MaterialSlotIds[MaterialSlotIndex]);
+			LinkedMaterialSlotUVChannelDensities.Add(MaterialSlotUVChannelDensities[MaterialSlotIndex]);
+
 			// Find out relevant parameters. \todo: this may be optimised by reusing partial
 			// values in a LINK_CONTEXT or similar
 			SubtreeRelevantParametersVisitorAST Visitor;
@@ -145,10 +161,11 @@ namespace UE::Mutable::Private
 			}
 		} 
 		
-		Args.MaterialSlotMaterials = Program.AddConstant(MaterialAddresses);
-		Args.MaterialSlotNames = Program.AddConstant(MaterialSlotNames);
-		Args.MaterialSlotIds = Program.AddConstant(MaterialSlotIds);
-			
+		Args.MaterialSlotMaterials = Program.AddConstant(LinkedMaterialAddresses);
+		Args.MaterialSlotNames = Program.AddConstant(LinkedMaterialSlotNames);
+		Args.MaterialSlotIds = Program.AddConstant(LinkedMaterialSlotIds);
+		Args.MaterialSlotUVChannelDensities = Program.AddConstant(LinkedMaterialSlotUVChannelDensities);
+
 		TArray<FOperation::ADDRESS> LODAddresses;
 		LODAddresses.SetNum(LODs.Num());
 		for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)

@@ -7,6 +7,8 @@
 #include "PassthroughObject.h"
 #include "Operations.h"
 
+#include "MuR/MeshUVChannelInfo.h"
+
 #include "Math/BoxSphereBounds.h"
 
 class UPhysicsAsset;
@@ -36,7 +38,6 @@ namespace UE::Mutable::Private
 			New->PhysicsAsset = PhysicsAsset;
 			New->ShadowPhysicsAsset = ShadowPhysicsAsset;
 			New->bEnablePerPolyCollision = bEnablePerPolyCollision;
-			New->DefaultUVChannelDensity = DefaultUVChannelDensity;
 
 			// Shallow copy, LODs and Materials are not necesarily owned by the FSkeletalMesh.
 			New->LODs = LODs;	
@@ -44,7 +45,8 @@ namespace UE::Mutable::Private
 
 			New->MaterialSlotNames = MaterialSlotNames;
 			New->MaterialSlotIds = MaterialSlotIds;
-			
+			New->MaterialSlotUVChannelDensities = MaterialSlotUVChannelDensities;
+
 			New->FirstLODAvailable = FirstLODAvailable;
 			New->FirstLODResident = FirstLODResident;
 
@@ -80,14 +82,14 @@ namespace UE::Mutable::Private
 
 		bool bEnablePerPolyCollision = false;
 
-		float DefaultUVChannelDensity = 0.f;
-
 		TArray<TManagedPtr<const FLOD>> LODs;
 		
 		TArray<TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;
 		TArray<FName> MaterialSlotNames;
 		TArray<uint32> MaterialSlotIds;
-		
+
+		TArray<FMeshUVChannelInfo> MaterialSlotUVChannelDensities;
+
 		uint8 FirstLODAvailable = MAX_uint8; // TODO SKMPIN SKO Only
 		uint8 FirstLODResident = MAX_uint8; // TODO SKMPIN SKO Only
 

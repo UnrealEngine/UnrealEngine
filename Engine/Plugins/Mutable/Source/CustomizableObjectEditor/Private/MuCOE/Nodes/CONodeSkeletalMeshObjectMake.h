@@ -85,10 +85,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = SkeletalMesh)
 	bool bEnablePerPolyCollision = false;
 
-	/** UV density assigned to all the Material Slots of the generated Skeletal Mesh. If zero, a default of 150 is used. */
-	UPROPERTY(EditAnywhere, Category = SkeletalMesh, DisplayName = "Default UV Channel Density", meta = (ClampMin = 0))
-	float DefaultUVChannelDensity = 0.f;
-
 	/** Settings of each LOD of the generated Skeletal Mesh. Always NumLODs entries long. */
 	UPROPERTY(EditAnywhere, EditFixedSize, Category = SkeletalMesh, meta = (DisplayName = "LOD Info"))
 	TArray<FMutableSkeletalMeshLODInfo> LODInfo;

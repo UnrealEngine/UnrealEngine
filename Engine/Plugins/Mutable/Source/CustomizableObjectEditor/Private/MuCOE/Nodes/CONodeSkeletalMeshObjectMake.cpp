@@ -164,18 +164,6 @@ void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableO
 				PhysicsAsset = ReferenceSkeletalMesh->GetPhysicsAsset();
 				ShadowPhysicsAsset = ReferenceSkeletalMesh->GetShadowPhysicsAsset();
 				bEnablePerPolyCollision = ReferenceSkeletalMesh->GetEnablePerPolyCollision();
-
-				DefaultUVChannelDensity = 0.f;
-				for (const FSkeletalMaterial& Material : ReferenceSkeletalMesh->GetMaterials())
-				{
-					if (Material.UVChannelData.bInitialized)
-					{
-						for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
-						{
-							DefaultUVChannelDensity = FMath::Max(DefaultUVChannelDensity, Material.UVChannelData.LocalUVDensities[UVIndex]);
-						}
-					}
-				}
 			}
 		}
 		else

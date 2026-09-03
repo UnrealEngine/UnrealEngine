@@ -7586,6 +7586,7 @@ namespace UE::Mutable::Private
 				const TArray<FOperation::ADDRESS>& MaterialSlotMaterials = Program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
 				const TArray<FOperation::CONSTANT_NAME>& MaterialSlotNames = Program.ConstantUInt32Lists[Args.MaterialSlotNames];
 				const TArray<uint32>& MaterialSlotIds = Program.ConstantUInt32Lists[Args.MaterialSlotIds];
+				const TArray<FMeshUVChannelInfo>& MaterialSlotUVChannelDensities = Program.ConstantUVChannelDensitiesLists[Args.MaterialSlotUVChannelDensities];
 				const TArray<FOperation::ADDRESS>& LODs = Program.ConstantUInt32Lists[Args.LODs];
 				
 				const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
@@ -7661,6 +7662,8 @@ namespace UE::Mutable::Private
 							
 								const uint32 Id = MaterialSlotIds[MaterialIndex];
 								Result->MaterialSlotIds.Add(Id);
+
+								Result->MaterialSlotUVChannelDensities.Add(MaterialSlotUVChannelDensities[MaterialIndex]);
 							}
 							
 							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
@@ -7877,7 +7880,6 @@ namespace UE::Mutable::Private
 								NewSkeletalMesh->LODSettings = FindPassthrough<USkeletalMeshLODSettings>(Args.LODSettingsId);
 								NewSkeletalMesh->Skeleton = FindPassthrough<USkeleton>(Args.SkeletonId);
 								NewSkeletalMesh->bEnablePerPolyCollision = Args.bEnablePerPolyCollision;
-								NewSkeletalMesh->DefaultUVChannelDensity = Args.DefaultUVChannelDensity;
 
 								// Temp: Required for LOD stream in requests
 								NewSkeletalMesh->SkeletalMeshAddress = Args.SkeletalMesh;

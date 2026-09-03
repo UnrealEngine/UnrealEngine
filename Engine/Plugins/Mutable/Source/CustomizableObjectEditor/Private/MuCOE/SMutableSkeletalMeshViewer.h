@@ -61,6 +61,7 @@ struct FMutableSkeletalMeshMaterialSlotElement
 	FText SlotName;
 	FText SlotId;
 	FText MaterialType;
+	FText UVChannelDensities;
 };
 
 
@@ -112,7 +113,6 @@ private:
 	FText GetFirstLODResident() const;
 	FText GetMinLOD() const;
 	FText GetMinQualityLevelLOD() const;
-	FText GetDefaultUVChannelDensity() const;
 
 	/** Fills the LODs array with the per LOD configuration found on the mutable skeletal mesh */
 	void FillLODsDataArray();

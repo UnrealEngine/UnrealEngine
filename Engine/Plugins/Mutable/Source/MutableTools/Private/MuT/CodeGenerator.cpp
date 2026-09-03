@@ -1466,7 +1466,8 @@ namespace UE::Mutable::Private
 					MaterialSlot.SlotName = SurfaceData.Node->Name;
 					MaterialSlot.Id = SurfaceId > 0 ? SurfaceId : 1; // It cannot be 0 because it is a special case for the merge operation.
 					MaterialSlot.ExternalId = SurfaceData.Node->ExternalId;
-					
+					MaterialSlot.UVChannelDensities = SurfaceData.Node->UVChannelDensities;
+
 					Result.MaterialSlots.Add(MaterialSlot);
 
 					// Add the mesh with its condition

@@ -668,6 +668,7 @@ namespace UE::Mutable::Private
 		Program.ConstantUInt64Lists.Shrink();
 		Program.ConstantFloatLists.Shrink();
 		Program.ConstantBoolLists.Shrink();
+		Program.ConstantUVChannelDensitiesLists.Shrink();
 		Program.ConstantSkeletons.Shrink();
 		Program.ConstantPhysicsBodies.Shrink();
 		Program.Parameters.Shrink();

@@ -6,6 +6,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
 #include "EdGraph/EdGraphPin.h"
+#include "MeshUVChannelInfo.h"
 #include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 #include "Containers/StaticArray.h"
@@ -204,7 +205,12 @@ public:
 	/* Max LOD to propagate this section to, when using automatic LODs. */
 	UPROPERTY(EditAnywhere, Category = AdvancedSettings)
 	int32 MaxLOD = INDEX_NONE;
-	
+
+	/* UV densities the texture streamer uses to pick the mips of this section's textures. Defaults to the value Mutable
+	 * applied to every generated section before densities became per-section data, so an unauthored section streams as before. */
+	UPROPERTY(EditAnywhere, Category = AdvancedSettings, DisplayName = "UV Channel Densities")
+	FMeshUVChannelInfo UVChannelData = FMeshUVChannelInfo(150.f);
+
 	UPROPERTY(EditAnywhere, Category = Tags)
 	TArray<FString> Tags;
 

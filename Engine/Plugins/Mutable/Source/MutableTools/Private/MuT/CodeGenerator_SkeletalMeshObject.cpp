@@ -150,7 +150,6 @@ namespace UE::Mutable::Private
     	Op->bEnablePerPolyCollision = Node->bEnablePerPolyCollision;
     	Op->bSupportUniformlyDistributedSampling = Node->bSupportUniformlyDistributedSampling;
     	Op->bAllowCPUAccess = Node->bAllowCPUAccess;
-    	Op->DefaultUVChannelDensity = Node->DefaultUVChannelDensity;
 
     	Op->Name = Node->Name;
     	Op->NumLODs = Node->NumLODs;

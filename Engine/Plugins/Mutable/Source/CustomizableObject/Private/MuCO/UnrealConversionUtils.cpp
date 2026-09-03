@@ -19,6 +19,7 @@
 #include "Containers/StaticArray.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "UObject/StrongObjectPtr.h"
 #include "GPUSkinVertexFactory.h"
 #include "SkinnedAssetCompiler.h"
@@ -1315,6 +1316,17 @@ namespace UnrealConversionUtils
 			Result->MaterialSlotMaterials.Emplace(TInPlaceType<TManagedPtr<const UE::Mutable::Private::FMaterial>>{}, PassthroughMaterial);
 			Result->MaterialSlotNames.Add(Material.MaterialSlotName);
 			Result->MaterialSlotIds.Add(MaterialIndex);
+			
+			UE::Mutable::Private::FMeshUVChannelInfo& UVChannelDensities = Result->MaterialSlotUVChannelDensities.AddDefaulted_GetRef();
+			if (Material.UVChannelData.bInitialized)
+			{
+				UVChannelDensities.bOverrideDensities = Material.UVChannelData.bOverrideDensities;
+
+				for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+				{
+					UVChannelDensities.Densities[UVIndex] = Material.UVChannelData.LocalUVDensities[UVIndex];
+				}
+			}
 		}
 
 		return SkeletalMeshConvertTask;

@@ -2,6 +2,9 @@
 
 #include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetCommon.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
@@ -11,6 +14,7 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
+#include "MuCOE/Nodes/CONodeComponentSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
@@ -858,6 +862,39 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 			}
 			
 			check(InputMaterialPin.Get())
+		}
+	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UVDensities)
+	{
+		if (const UCONodeComponentSkeletalMesh* ComponentNode = GraphTraversal::BackwardsCompatible::FindLinkedComponentSkeletalMesh(*this))
+		{
+			if (const USkeletalMesh* ReferenceSkeletalMesh = ComponentNode->ReferenceSkeletalMesh)
+			{
+				// Densities used to be a single value per Customizable Object, taken from the highest one in the Reference
+				// Skeletal Mesh. Seed every section with it to keep the streamer requesting the same mips as before.
+				float Density = 0.f;
+				for (const FSkeletalMaterial& SkeletalMaterial : ReferenceSkeletalMesh->GetMaterials())
+				{
+					if (SkeletalMaterial.UVChannelData.bInitialized)
+					{
+						for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+						{
+							Density = FMath::Max(Density, SkeletalMaterial.UVChannelData.LocalUVDensities[UVIndex]);
+						}
+					}
+				}
+
+				if (Density > 0.f)
+				{
+					UVChannelData.bOverrideDensities = true;
+
+					for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+					{
+						UVChannelData.LocalUVDensities[UVIndex] = Density;
+					}
+				}
+			}
 		}
 	}
 }

@@ -1283,6 +1283,8 @@ enum class ECustomizableObjectVersions : int32
 
 	SK_TRANSFORMWITHBONE_V2,
 
+	MeshSectionUVChannelDensities,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

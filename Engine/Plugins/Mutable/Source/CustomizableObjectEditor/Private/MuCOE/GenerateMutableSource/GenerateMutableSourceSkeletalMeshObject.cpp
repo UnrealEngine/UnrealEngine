@@ -156,7 +156,6 @@ namespace UE::Mutable::Private
 		}
 
 		Result->bEnablePerPolyCollision = Node.bEnablePerPolyCollision;
-		Result->DefaultUVChannelDensity = Node.DefaultUVChannelDensity;
 
 		Result->bAllowCPUAccess.SetNum(NumLODs);
 		Result->bSupportUniformlyDistributedSampling.SetNum(NumLODs);

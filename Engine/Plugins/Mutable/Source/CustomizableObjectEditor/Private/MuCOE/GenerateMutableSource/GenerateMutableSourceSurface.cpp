@@ -113,10 +113,22 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 
 		SurfNode->SurfaceGuid = SurfaceGuid;
 
+		// bInitialized, not bOverrideDensities: the latter only means the artist typed the values, and gating on it
+		// would drop the node's own default and leave the section with no densities at all.
+		if (TypedNodeMat->UVChannelData.bInitialized)
+		{
+			SurfNode->UVChannelDensities.bOverrideDensities = TypedNodeMat->UVChannelData.bOverrideDensities;
+
+			for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+			{
+				SurfNode->UVChannelDensities.Densities[UVIndex] = TypedNodeMat->UVChannelData.LocalUVDensities[UVIndex];
+			}
+		}
+
 		GenerationContext.CurrentReferencedMaterial = TStrongObjectPtr(Material);
 
 		// Find reference mesh used to generate the surface metadata for this fragment.
-		if (ConnectedMaterialPin)
+		if (ConnectedMaterialPin)	
 		{
 			//NOTE: This is the same is done in GenerateMutableSourceSurface. 
 			if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, false, GenerationContext.MacroNodesStack))

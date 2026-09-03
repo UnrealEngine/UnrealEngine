@@ -10,6 +10,7 @@
 #include "MuCO/CustomizableObjectExtension.h"
 #include "Containers/Ticker.h"
 #include "Containers/Deque.h"
+#include "MuR/MeshUVChannelInfo.h"
 
 #include "MuCO/CustomizableObjectInstanceDescriptor.h"
 #include "MuR/Mesh.h"
@@ -121,6 +122,8 @@ struct FInstanceUpdateData
 		FName MaterialSlotName;
 		
 		uint32 MaterialIndex = INDEX_NONE;
+
+		UE::Mutable::Private::FMeshUVChannelInfo UVChannelDensities;
 	};
 
 	struct FLOD

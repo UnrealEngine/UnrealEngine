@@ -12,6 +12,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -51,6 +52,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 
 #include "MuR/AnimClass.h"
+#include "MuR/MeshUVChannelInfo.h"
 #include "MuR/MutableEditorLogger.h"
 #include "MuR/PassthroughObject.h"
 #include "MuR/SkeletalMeshConversionUtils.h"
@@ -1468,28 +1470,6 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 }
 
 
-static float MutableMeshesMinUVChannelDensity = 100.f;
-FAutoConsoleVariableRef CVarMutableMeshesMinUVChannelDensity(
-	TEXT("Mutable.MinUVChannelDensity"),
-	MutableMeshesMinUVChannelDensity,
-	TEXT("Min UV density to set on generated meshes. This value will influence the requested texture mip to stream in. Higher values will result in higher quality mips being streamed in earlier."));
-
-
-void SetMeshUVChannelDensity(FMeshUVChannelInfo& UVChannelInfo, float Density = 0.f)
-{
-	Density = Density > 0.f ? Density : 150.f;
-	Density = FMath::Max(MutableMeshesMinUVChannelDensity, Density);
-
-	UVChannelInfo.bInitialized = true;
-	UVChannelInfo.bOverrideDensities = false;
-
-	for (int32 i = 0; i < TEXSTREAM_MAX_NUM_UVCHANNELS; ++i)
-	{
-		UVChannelInfo.LocalUVDensities[i] = Density;
-	}
-}
-
-
 bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomizableObjectInstance* Instance, const TSharedRef<FUpdateContextPrivate>& Context)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0)
@@ -2893,9 +2873,7 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 		UMaterialInterface* UnrealMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 		SkeletalMesh->GetMaterials().SetNum(1);
 		SkeletalMesh->GetMaterials()[0] = UnrealMaterial;
-
-		// Default density
-		SetMeshUVChannelDensity(SkeletalMesh->GetMaterials()[0].UVChannelData);
+		SkeletalMesh->GetMaterials()[0].UVChannelData = FMeshUVChannelInfo(150.f);
 	}
 }
 
@@ -4236,7 +4214,16 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 
 				if (bIsTransientMesh)
 				{
-					SetMeshUVChannelDensity(MaterialSlot.UVChannelData, Component->SkeletalMesh->DefaultUVChannelDensity);
+					MaterialSlot.UVChannelData.bInitialized = true;
+					MaterialSlot.UVChannelData.bOverrideDensities = Surface->UVChannelDensities.bOverrideDensities;
+
+					for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+					{
+						MaterialSlot.UVChannelData.LocalUVDensities[UVIndex] = Surface->UVChannelDensities.Densities[UVIndex];
+					}
+
+					// Channel 0 is what the streamer falls back to. A zero here means a texel factor of zero, holding every texture on this slot at its lowest MIP.
+					ensure(MaterialSlot.UVChannelData.LocalUVDensities[0] > 0.f);
 				}
 
 				if (!bUseOverrideMaterialsOnly)
