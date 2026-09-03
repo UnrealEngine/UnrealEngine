@@ -20,7 +20,7 @@
 
 bool FSpatialVectorPropertyTypeIdentifier::IsPropertyTypeCustomized(const IPropertyHandle& PropertyHandle) const
 {
-	return PropertyHandle.HasMetaData(TEXT("Spatial"));
+	return PropertyHandle.HasMetaData(TEXT("Spatial")) || PropertyHandle.HasMetaData(TEXT("SpatialScale"));
 }
 
 FSpatialVectorCustomization::FSpatialVectorCustomization(FPrivateToken)
@@ -274,14 +274,14 @@ FSpatialVectorCustomization::NumericType FSpatialVectorCustomization::FromUnderl
 	const TSharedPtr<IPropertyHandle>& PropertyHandle) const
 {
 	const bool bUsingLuf = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
-	if (!bUsingLuf)
+	if (!bUsingLuf || IsScaleProperty())
 	{
 		return UnderlyingValue;
 	}
 	else
 	{
 		static const FName YProperty = FName("Y");
-		
+
 		// TODO: This could be more generic.  Instead of using hardcoded property name, it would be better
 		// to pass in a transformation that gets applied to convert from underlying to display values
 		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
@@ -306,7 +306,7 @@ FSpatialVectorCustomization::NumericType FSpatialVectorCustomization::FromDispla
 	const TSharedPtr<IPropertyHandle>& PropertyHandle) const
 {
 	const bool bUsingLuf = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
-	if (!bUsingLuf)
+	if (!bUsingLuf || IsScaleProperty())
 	{
 		return DisplayValue;
 	}
@@ -330,6 +330,12 @@ FSpatialVectorCustomization::NumericType FSpatialVectorCustomization::FromDispla
 			return DisplayValue;
 		}
 	}
+}
+
+bool FSpatialVectorCustomization::IsScaleProperty() const
+{
+	const TSharedPtr<IPropertyHandle> StructHandle = StructurePropertyHandle.Pin();
+	return StructHandle.IsValid() && StructHandle->HasMetaData(TEXT("SpatialScale"));
 }
 
 TSharedRef<SWidget> FSpatialVectorCustomization::MakeChildWidget(
@@ -395,7 +401,7 @@ void FSpatialVectorCustomization::OnPaste()
 	double Left = 0.0, Up = 0.0, Forward = 0.0;
 	if (VerseLiteralClipboard::TryParseVector3(Pasted, Left, Up, Forward))
 	{
-		const FVector Value = VerseLiteralClipboard::MakeEngineVectorFromLUF<FVector::FReal>(Left, Up, Forward, /*bFlipY=*/true);
+		const FVector Value = VerseLiteralClipboard::MakeEngineVectorFromLUF<FVector::FReal>(Left, Up, Forward, /*bFlipY=*/!IsScaleProperty());
 		Handle->SetValueFromFormattedString(FString::Printf(TEXT("(X=%s,Y=%s,Z=%s)"), *LexToString(Value.X), *LexToString(Value.Y), *LexToString(Value.Z)));
 	}
 	else

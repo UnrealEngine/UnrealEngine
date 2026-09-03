@@ -90,7 +90,7 @@ struct FMovieScene3DScaleKeyStruct
 	GENERATED_BODY()
 
 	/** The key's scale value. */
-	UPROPERTY(EditAnywhere, Category=Key, meta=(Spatial))
+	UPROPERTY(EditAnywhere, Category=Key, meta=(SpatialScale))
 	FVector Scale = FVector::OneVector;
 
 	/** The key's time. */
@@ -122,7 +122,7 @@ struct FMovieScene3DTransformKeyStruct
 	FRotator Rotation = FRotator::ZeroRotator;
 
 	/** The key's scale value. */
-	UPROPERTY(EditAnywhere, Category=Key, meta=(Spatial))
+	UPROPERTY(EditAnywhere, Category=Key, meta=(SpatialScale))
 	FVector Scale = FVector::OneVector;
 
 	/** The key's time. */

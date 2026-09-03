@@ -65,6 +65,9 @@ private:
 	// Convert from the display value to the underlying value
 	NumericType FromDisplayValue(NumericType DisplayValue, const TSharedPtr<IPropertyHandle>& PropertyHandle) const;
 
+	// True if the struct property this customization is attached to is tagged meta=(SpatialScale).
+	bool IsScaleProperty() const;
+
 protected:
 	virtual TSharedRef<SWidget>	MakeChildWidget(TSharedRef<IPropertyHandle>& StructurePropertyHandle, TSharedRef<IPropertyHandle>& PropertyHandle) override;
 
