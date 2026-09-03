@@ -825,10 +825,15 @@ void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTi
 
 			// Accept PIE/Game worlds with appropriate net modes, and the Editor world when no PIE session is active.
 			// Note: ListenServer is intentionally excluded (pre-existing limitation).
+			// DedicatedServer worlds are accepted unless build-target info positively rules it out (TargetType == Client,
+			// which can never legitimately host a DedicatedServer-NetMode world).
+			// Server is not required: TargetType can still be Unknown if Diagnostics.Session2 (an Important event sent
+			// once, at process boot) never reached this analysis session - e.g. attaching to an already-running
+			// server's trace stream well after boot - and PIE-hosted dedicated server instances report Editor, not Server.
 			const bool bShouldRecord =
 				   (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::Standalone)
 				|| (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::Client)
-				|| (TargetType == EBuildTargetType::Server && bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::DedicatedServer)
+				|| (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::DedicatedServer && TargetType != EBuildTargetType::Client)
 				|| (bIsEditor && !bAnyPIEWorld);
 
 			if (bShouldRecord)
