@@ -6,7 +6,7 @@
 #include "CompilerTestsCommon.h"
 #include "TestHarness.h"
 #include "uLang/Common/Text/UTF8String.h"
-#include "uLang/Semantics/AstMatcher.h"
+#include "AstMatcher.h"
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 

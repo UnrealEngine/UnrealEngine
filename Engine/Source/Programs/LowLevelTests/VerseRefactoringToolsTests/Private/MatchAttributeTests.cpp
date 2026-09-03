@@ -3,11 +3,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "CoreMinimal.h"
-#include "CompilerTestsCommon.h"
+#include "MatcherTestsCommon.h"
 #include "TestHarness.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Containers/Array.h"
-#include "uLang/Semantics/AstMatcher.h"
+#include "AstMatcher.h"
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
