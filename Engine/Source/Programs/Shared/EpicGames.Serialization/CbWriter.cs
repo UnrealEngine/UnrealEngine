@@ -111,7 +111,7 @@ namespace EpicGames.Serialization
 			public Utf8String _name;
 			public int _itemCount;
 			public ReadOnlyMemory<byte> _data;
-			public int _length;
+			public long _length;
 			public Scope? _firstChild;
 			public Scope? _lastChild;
 			public Scope? _nextSibling;
@@ -234,7 +234,7 @@ namespace EpicGames.Serialization
 			Scope scope = _openScopes.Peek();
 
 			// Measure the length of all children
-			int childrenLength = 0;
+			long childrenLength = 0;
 			for (Scope? child = scope._firstChild; child != null; child = child._nextSibling)
 			{
 				childrenLength += child._length;
@@ -266,7 +266,7 @@ namespace EpicGames.Serialization
 				}
 
 				// Measure the size of writing the payload
-				int payloadLengthBytes = VarInt.MeasureUnsigned(payloadLength + childrenLength);
+				int payloadLengthBytes = VarInt.MeasureUnsigned((ulong)(payloadLength + childrenLength));
 
 				// Allocate the header
 				Memory<byte> header = Allocate(headerLength + payloadLengthBytes + payloadLength);
@@ -501,17 +501,18 @@ namespace EpicGames.Serialization
 		}
 
 		/// <summary>
-		/// Gets the size of the serialized data
+		/// Gets the size of the serialized data. May exceed <see cref="Int32.MaxValue"/>, in which case the data can only be
+		/// written through <see cref="EpicGames.Serialization.CbWriterBase.GetSegments()"/> or <see cref="AsStream"/>.
 		/// </summary>
 		/// <returns></returns>
-		public int GetSize()
+		public long GetSize()
 		{
 			if (_openScopes.Count > 1)
 			{
 				throw new CbWriterException("Unfinished scope in writer");
 			}
 
-			int length = 0;
+			long length = 0;
 			for (Scope? child = _rootScope._firstChild; child != null; child = child._nextSibling)
 			{
 				length += child._length;
@@ -521,11 +522,18 @@ namespace EpicGames.Serialization
 		}
 
 		/// <summary>
-		/// Copy the data from this writer to a buffer
+		/// Copy the data from this writer to a buffer. Only valid for objects below 2 GB; use <see cref="EpicGames.Serialization.CbWriterBase.GetSegments()"/> or
+		/// <see cref="AsStream"/> for anything larger.
 		/// </summary>
 		/// <param name="buffer"></param>
 		public void CopyTo(Span<byte> buffer)
 		{
+			long size = GetSize();
+			if (size > buffer.Length)
+			{
+				throw new CbWriterException($"Buffer of {buffer.Length} bytes is too small for {size} bytes of serialized data");
+			}
+
 			Copy(_rootScope, buffer);
 		}
 
@@ -569,12 +577,19 @@ namespace EpicGames.Serialization
 		}
 
 		/// <summary>
-		/// Convert the data into a flat array
+		/// Convert the data into a flat array. Only valid for objects below 2 GB; use <see cref="EpicGames.Serialization.CbWriterBase.GetSegments()"/> or
+		/// <see cref="AsStream"/> for anything larger.
 		/// </summary>
 		/// <returns></returns>
 		public byte[] ToByteArray()
 		{
-			byte[] buffer = new byte[GetSize()];
+			long size = GetSize();
+			if (size > Array.MaxLength)
+			{
+				throw new CbWriterException($"Serialized data is {size} bytes, which is too large for a single array. Use GetSegments() or AsStream() instead.");
+			}
+
+			byte[] buffer = new byte[size];
 			CopyTo(buffer);
 			return buffer;
 		}
@@ -650,7 +665,7 @@ namespace EpicGames.Serialization
 						_segment = segments.Current;
 					}
 
-					int copyLength = Math.Min(_segment.Length, buffer.Length);
+					int copyLength = Math.Min(_segment.Length, buffer.Length - readLength);
 
 					_segment.Span.Slice(0, copyLength).CopyTo(buffer.Slice(readLength));
 					_segment = _segment.Slice(copyLength);
