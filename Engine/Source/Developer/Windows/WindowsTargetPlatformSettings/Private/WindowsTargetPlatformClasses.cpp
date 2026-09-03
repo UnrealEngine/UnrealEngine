@@ -44,7 +44,7 @@ void UWindowsTargetSettings::PostInitProperties()
 	Super::PostInitProperties();
 	
 	FConfigFile LocalEngineIni;
-	FConfigFile* EngineIni = FConfigCacheIni::FindOrLoadPlatformConfig(LocalEngineIni, TEXT("Engine"), TEXT("Win64"));
+	FConfigFile* EngineIni = FConfigCacheIni::FindOrLoadPlatformConfig(LocalEngineIni, TEXT("Engine"), TEXT("Windows"));
 	
 	// Convert and delete deprecated properties
 	// Deprecated properties are automatically deleted from .inis when updated via UpdateSinglePropertyInConfigFile()
