@@ -281,6 +281,80 @@ namespace FCoreComponentTest
 					ENTITY_TEST_TRUE(TEXT("Expecting the child transform to be at specified offset"), GetGlobalFTransformFunc(ChildTransComp).GetLocation().Equals(2.0 * StartTransform.GetLocation()));
 				});
 
+				It("Consuming a signal does not re-signal TransformChanged", [this, Iterator]()
+				{
+					// @Todo support when dependency is done with through the origin
+					if (Iterator != 0)
+					{
+						return;
+					}
+					const FTransform StartTransform(FVector(10.0f, 20.0f, 30.0f));
+
+					FExecutionManager::Get().Execute();
+
+					// The parent set's signal event marks the child's dependent chain
+					TransComp->SetGlobalFTransform(StartTransform);
+
+					const uint64 MarkedSerial = FExecutionManager::Get().GetSignalSerial(ChildTransComp->GetTransformChangedConnector());
+
+					// The getter heal consumes the event: fresh value, no new TransformChanged signal
+					ENTITY_TEST_TRUE(TEXT("Expecting the child transform to follow the parent"),
+						GetGlobalFTransformFunc(ChildTransComp).GetLocation().Equals(StartTransform.GetLocation()));
+
+					const uint64 AfterHealSerial = FExecutionManager::Get().GetSignalSerial(ChildTransComp->GetTransformChangedConnector());
+
+					ENTITY_TEST_EQUAL(TEXT("Expecting the consumption heal to not re-signal TransformChanged"), AfterHealSerial, MarkedSerial);
+				});
+
+				It("Set during a pending signal re-signals TransformChanged", [this, Iterator]()
+				{
+					// @Todo support when dependency is done with through the origin
+					if (Iterator != 0)
+					{
+						return;
+					}
+					const FTransform StartTransform(FVector(10.0f, 20.0f, 30.0f));
+
+					FExecutionManager::Get().Execute();
+
+					TransComp->SetGlobalFTransform(StartTransform);
+
+					const uint64 PendingSerial = FExecutionManager::Get().GetSignalSerial(ChildTransComp->GetTransformChangedConnector());
+
+					// A genuine change during the pending window must stay serial-observable
+					ChildTransComp->SetGlobalFTransform(FTransform(FVector(100.0f, 0.0f, 0.0f)));
+
+					const uint64 AfterSetSerial = FExecutionManager::Get().GetSignalSerial(ChildTransComp->GetTransformChangedConnector());
+
+					ENTITY_TEST_NOT_EQUAL(TEXT("Expecting a set during the pending window to signal TransformChanged"), AfterSetSerial, PendingSerial);
+				});
+
+				It("Losing the parent dependency re-signals TransformChanged", [this, Iterator]()
+				{
+					// @Todo support when dependency is done with through the origin
+					if (Iterator != 0)
+					{
+						return;
+					}
+					const FTransform StartTransform(FVector(10.0f, 20.0f, 30.0f));
+
+					TransComp->SetGlobalFTransform(StartTransform);
+					FExecutionManager::Get().Execute();
+
+					// Consumed and quiet: the child's dependency chain has nothing pending
+					const uint64 QuietSerial = FExecutionManager::Get().GetSignalSerial(ChildTransComp->GetTransformChangedConnector());
+
+					// Removing the parent transform un-gates the child's UpdateTransforms; its next run keeps
+					// the child's world position by rebasing Local - a change its dependents must hear about
+					TransComp->RemoveFromEntity();
+					FExecutionManager::Get().Execute();
+
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to keep its world position"),
+						GetGlobalFTransformFunc(ChildTransComp).GetLocation().Equals(StartTransform.GetLocation()));
+					ENTITY_TEST_NOT_EQUAL(TEXT("Expecting the structural refresh to signal TransformChanged"),
+						FExecutionManager::Get().GetSignalSerial(ChildTransComp->GetTransformChangedConnector()), QuietSerial);
+				});
+
 				It("Add a Parent transform", [this, Iterator]()
 				{
 					// @Todo support when dependency is done with through the origin

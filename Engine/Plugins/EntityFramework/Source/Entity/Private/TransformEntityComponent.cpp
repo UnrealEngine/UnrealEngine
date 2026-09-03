@@ -98,7 +98,7 @@ void transform_component::OnInitializedInternal()
 
 	InitializeTransformDependency();
 
-	UE::SceneGraphAPI::Mass::AddInitializationFragment(GetEntityChecked(), FInstancedStruct::Make(FTransformFragment(GetGlobalFTransform())));
+	UE::SceneGraphAPI::Mass::AddInitializationFragment(GetEntityChecked(), FInstancedStruct::Make(FTransformFragment(GetGlobalFTransformDirect())));
 	UE::SceneGraphAPI::Mass::AddInitializationSignal(GetEntityChecked(), UE::Mass::Signals::TransformChanged);
 }
 
@@ -118,14 +118,11 @@ FTransform transform_component::GetGlobalFTransform() const
 
 FVTransform transform_component::GetGlobalTransform() const
 {
-	// If the dependent transform was changed before calling this,
-	// need to update our dependent transform before changing ours
+	// Heal our dependent transform before returning ours if a dependency changed since our last
+	// reevaluation - a new signal, or the dependency itself went away
 	if (ensureMsgf(IsInGameThread(), TEXT("Consider using GetGlobalFTransformDirect on other threads")))
 	{
-		if (FExecutionManager::Get().IsSignaled(UpdateTransformsConnector))
-		{
-			const_cast<transform_component*>(this)->ReevaluateOriginAndUpdateTransform();
-		}
+		const_cast<transform_component*>(this)->ConditionalReevaluateOriginAndUpdateTransform();
 	}
 
 	return GlobalTransformInternal.Get();
@@ -138,14 +135,11 @@ void transform_component::GetGlobalTransform(Eaccessor, FVTransform& OutGlobalTr
 
 FVTransform transform_component::GetLocalTransform() const
 {
-	// If the dependent transform was changed before calling this,
-	// need to update our dependent transform before changing ours
+	// Heal our dependent transform before returning ours if a dependency changed since our last
+	// reevaluation - a new signal, or the dependency itself went away
 	if (ensureMsgf(IsInGameThread(), TEXT("Consider using GetLocalFTransformDirect on other threads")))
 	{
-		if (FExecutionManager::Get().IsSignaled(UpdateTransformsConnector))
-		{
-			const_cast<transform_component*>(this)->ReevaluateOriginAndUpdateTransform();
-		}
+		const_cast<transform_component*>(this)->ConditionalReevaluateOriginAndUpdateTransform();
 	}
 
 	return LocalTransformInternal.Get();
@@ -244,7 +238,7 @@ void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin
 
 	OriginInternal.Set(NewReplicatedOrigin, this);
 
-	ReevaluateOriginAndUpdateTransform();
+	ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
 }
 
 TOptional<TInterfaceInstance<origin>> transform_component::GetOrigin() const
@@ -289,7 +283,7 @@ void transform_component::ResetOrigin()
 			UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, OriginInternal.Get().GetValue().GetObject());
 		}
 		OriginInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
-		ReevaluateOriginAndUpdateTransform();
+		ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
 	}
 }
 
@@ -335,11 +329,12 @@ const FUpdateConnector& transform_component::GetTransformChangedConnector() cons
 	return TransformChangedConnector;
 }
 
-void transform_component::OnTransformUpdated()
+void transform_component::OnTransformUpdated(ETransformChangedSignal TransformChangedSignal)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::OnTransformUpdated);
 
-	if (TransformChangedConnector.IsConnected())
+	// SkipSignal: a heal consuming a signal event - propagation already marked the dependent chain
+	if (TransformChangedSignal == ETransformChangedSignal::Signal && TransformChangedConnector.IsConnected())
 	{
 		FExecutionManager::Get().Signal(TransformChangedConnector);
 	}
@@ -455,7 +450,7 @@ void transform_component::OnRep_LocalTransformInternal()
 		GetDependentInformation(NewDependentTransform, NewDependentTransformUpdateConnector);
 		if (NewDependentTransformUpdateConnector == LastDependentTransformUpdateConnectors)
 		{
-			ReevaluateOriginAndUpdateTransform(ChangedTransformBehavior);
+			ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal, ChangedTransformBehavior);
 		}
 	}
 }
@@ -468,7 +463,7 @@ void transform_component::OnRep_OriginInternal()
 
 	if (IsInitialized())
 	{
-		ReevaluateOriginAndUpdateTransform(EOriginChangedTransformBehavior::ForceOnTransformUpdate);
+		ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal, EOriginChangedTransformBehavior::ForceOnTransformUpdate);
 	}
 }
 
@@ -529,7 +524,7 @@ void transform_component::InitializeTransformDependency()
 		}
 	}
 
-	ReevaluateOriginAndUpdateTransform();
+	ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
 
 	// If this transform component was added while the entity was already in the scene graph,
 	// We need to make sure any descendant transform component knows about this new transform component
@@ -539,7 +534,7 @@ void transform_component::InitializeTransformDependency()
 		{
 			if (transform_component* ChildTransformComponent = Descendant->GetComponentByType<transform_component>())
 			{
-				ChildTransformComponent->ReevaluateOriginAndUpdateTransform();
+				ChildTransformComponent->ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
 				return FForEachEntityHelper::EControlFlow::StepOver;
 			}
 			return FForEachEntityHelper::EControlFlow::StepInto;
@@ -588,7 +583,7 @@ void transform_component::UninitializeTransformDependency()
 		{
 			if (transform_component* ChildTransformComponent = Descendant->GetComponentByType<transform_component>())
 			{
-				ChildTransformComponent->ReevaluateOriginAndUpdateTransform();
+				ChildTransformComponent->ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
 				return FForEachEntityHelper::EControlFlow::StepOver;
 			}
 			return FForEachEntityHelper::EControlFlow::StepInto;
@@ -598,10 +593,19 @@ void transform_component::UninitializeTransformDependency()
 
 void transform_component::UpdateTransforms(float)
 {
-	ReevaluateOriginAndUpdateTransform();
+	// The graph delivers the dependent-transform signal here, but a getter poll may already have
+	// consumed it: ConditionalReevaluateOriginAndUpdateTransform heals only when something is pending
+	ConditionalReevaluateOriginAndUpdateTransform();
 }
 
-void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTransformBehavior OriginChangedTransformBehavior)
+void transform_component::ReevaluateOriginAndUpdateTransform(ETransformChangedSignal TransformChangedSignal, EOriginChangedTransformBehavior OriginChangedTransformBehavior)
+{
+	// An originating reevaluation consumes whatever signal is pending on the node at this point
+	const uint64 ConsumedSerial = IsInitialized() ? FExecutionManager::Get().GetSignalSerial(UpdateTransformsConnector) : 0;
+	ReevaluateOriginAndUpdateTransformInternal(TransformChangedSignal, OriginChangedTransformBehavior, ConsumedSerial);
+}
+
+void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformChangedSignal TransformChangedSignal, EOriginChangedTransformBehavior OriginChangedTransformBehavior, uint64 ConsumedSerial)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::ReevaluateOriginAndUpdateTransform);
 
@@ -655,7 +659,10 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 			// (between the Gameplay and TransformUpdated windows, and at EndFrame); without a world it stays floating and runs with the signaled graphs.
 			UpdateTransformsConnector = UWorldExecutionSubsystem::GetTransformComputationOrGlobal(GetWorld()).RegisterObject(this, &transform_component::UpdateTransforms, GlobalTransformDeps);
 		}
-	
+
+		// A fresh connector has consumed nothing yet
+		ConsumedSerial = 0;
+
 		UWorld* World = GetWorld();
 		if (World && UE::Net::EntityReplicationUtil::IsClientWorld(World))
 		{
@@ -690,7 +697,7 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 		if (bForceOnTransformUpdate || !VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()).Equals(NewLocalTransform))
 		{
 			LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform), this);
-			OnTransformUpdated();
+			OnTransformUpdated(TransformChangedSignal);
 		}
 	}
 	else
@@ -700,7 +707,7 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 		if (bForceOnTransformUpdate || !VerseSpatialMath::GetFTransform(GlobalTransformInternal.Get()).Equals(NewGlobalTransform))
 		{
 			GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewGlobalTransform), this);
-			OnTransformUpdated();
+			OnTransformUpdated(TransformChangedSignal);
 		}
 	}
 
@@ -711,6 +718,25 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 	}
 	LastDependentTag = NewDependentTag;
 	bLastDependentTagSet = true;
+
+	LastUpdateTransformsSignalSerial = ConsumedSerial;
+}
+
+void transform_component::ConditionalReevaluateOriginAndUpdateTransform()
+{
+	// One walk answers both: whether a heal is needed at all, and the serial it consumes
+	uint64 ConsumedSerial = 0;
+	if (!FExecutionManager::Get().NeedsUpdate(UpdateTransformsConnector, LastUpdateTransformsSignalSerial, &ConsumedSerial))
+	{
+		return;
+	}
+
+	// A new event was already carried to our TransformChangedConnector, and beyond, by propagation. No
+	// new event means the node lost its signal gating (the signaled-by dependency unregistered) - a
+	// structural change the graph never announced to our dependents, so this reevaluation must broadcast
+	const ETransformChangedSignal TransformChangedSignal = ConsumedSerial != LastUpdateTransformsSignalSerial
+		? ETransformChangedSignal::SkipSignal : ETransformChangedSignal::Signal;
+	ReevaluateOriginAndUpdateTransformInternal(TransformChangedSignal, EOriginChangedTransformBehavior::Default, ConsumedSerial);
 }
 
 void transform_component::GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, uint32* OutDependentTag) const

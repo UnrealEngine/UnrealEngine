@@ -384,7 +384,7 @@ FExecutionManager::~FExecutionManager()
 // Shared tail of every node registration: wires dependencies and places the node, deferring
 // each step as the current phase requires.
 //
-// Outside Execute, dependencies are wired immediately (dependency-level queries like IsSignaled
+// Outside Execute, dependencies are wired immediately (dependency-level queries like GetSignalSerial
 // must behave exactly as in non-incremental mode) but incremental mode defers placement to the
 // next Execute's pending-operation drain: subgraph shape must only change when no execution is
 // in flight, never between a suspend and its Continue(). Placing inline into an already-signaled
@@ -722,7 +722,7 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 	// by the time it runs the Root connector is already assigned; a self-loop would leave the root
 	// subgraph headless and permanently dormant (zero heads classifies as signalable, never signaled).
 	// Signalable nodes must not take it either: under Root's non-signalable head the graph never
-	// classifies signalable, so IsSignaled() would report false for them forever. They stay heads
+	// classifies signalable, so their signals would never take effect. They stay heads
 	// of their own signalable graph until a dependent connects to them.
 	// Stand alone continuations must not take it either: they are graph re-entry points that must
 	// stay the first node of their graph, and the auto-edge puts Root ahead of them.
@@ -1538,8 +1538,10 @@ void FExecutionManager::Signal(FUpdateConnector& Connector)
 		// A node registered mid-frame carries no resolved dependencies until its deferred
 		// FinishRegisterNode runs, so its SignaledBy set cannot be inspected yet.
 		checkf(Connector.UpdateNode->IsInherentlySignalable() || Connector.UpdateNode->bPendingFinishRegister, TEXT("Expecting an explicitly signalable or signal-gated connector"));
-		// Coalesce through the back-index: one pending entry per node (repeat signals are
+		// Stamp unconditionally - repeat signals must stay observable through the serial - then
+		// coalesce through the back-index: one pending entry per node (repeat signals are
 		// idempotent on delivery anyway).
+		Connector.UpdateNode->SignalSerial = ++SignalEventCounter;
 		if (Connector.UpdateNode->DeferredSignalIndex == INDEX_NONE)
 		{
 			Connector.UpdateNode->DeferredSignalIndex = SignaledConnectors.Add(Connector);
@@ -1565,7 +1567,18 @@ void FExecutionManager::RemoveDeferredSignalAt(int32 Index)
 
 void FExecutionManager::Signal(TNotNull<FUpdateNodeBase*> UpdateNode)
 {
+	PropagateSignal(UpdateNode, ++SignalEventCounter);
+}
+
+void FExecutionManager::PropagateSignal(TNotNull<FUpdateNodeBase*> UpdateNode, uint64 EventSerial)
+{
 	checkf(UpdateNode->bIsSignalable, TEXT("Expecting a signalable connector"));
+
+	if (!ensureMsgf(UpdateNode->SignalSerial != EventSerial, TEXT("There seems to be a problem in the propagation logic, this should not happen")))
+	{
+		return;
+	}
+	UpdateNode->SignalSerial = EventSerial;
 
 	if (UpdateNode->SubGraph->bIsSignalable)
 	{
@@ -1578,52 +1591,69 @@ void FExecutionManager::Signal(TNotNull<FUpdateNodeBase*> UpdateNode)
 	}
 
 	// Immediately signal all bIsSignalable subnodes so they can be queried later
-	if(!UpdateNode->SubGraph->SignaledNode[UpdateNode->SubGraphIndex])
-	{
-		UpdateNode->SubGraph->SignaledNode[UpdateNode->SubGraphIndex] = true;
+	UpdateNode->SubGraph->SignaledNode[UpdateNode->SubGraphIndex] = true;
 
-		for(FUpdateNodeBase* SignalableNode : UpdateNode->Dependencies.RunBefore)
+	for (FUpdateNodeBase* SignalableNode : UpdateNode->Dependencies.RunBefore)
+	{
+		if (!SignalableNode->SubGraph || SignalableNode->SubGraph->bStaging)
 		{
-			if (SignalableNode->bIsSignalable && SignalableNode->SubGraph && 
-				!SignalableNode->SubGraph->SignaledNode[SignalableNode->SubGraphIndex])
+			// Ordering successor awaiting placement: bIsSignalable is only computed at placement, so
+			// gate on the declared signalability and keep the signal in the deferred list; it is
+			// delivered at the successor's placement or the next frame's drain
+			if (!SignalableNode->bPendingRemove && SignalableNode->IsInherentlySignalable())
 			{
-				Signal(SignalableNode);
+				SignalableNode->SignalSerial = EventSerial;
+				if (SignalableNode->DeferredSignalIndex == INDEX_NONE)
+				{
+					SignalableNode->DeferredSignalIndex = SignaledConnectors.Add(FUpdateConnectorWeak(*SignalableNode));
+				}
 			}
 		}
-
-		// Propagate to the signal propagation targets, which can live in separate graphs
-		for (FUpdateNodeBase* SignalTarget : UpdateNode->Dependencies.Signaling)
+		else if (SignalableNode->bIsSignalable && SignalableNode->SignalSerial != EventSerial)
 		{
-			if (!SignalTarget->SubGraph || SignalTarget->SubGraph->bStaging)
+			PropagateSignal(SignalableNode, EventSerial);
+		}
+	}
+
+	// Propagate to the signal propagation targets, which can live in separate graphs
+	for (FUpdateNodeBase* SignalTarget : UpdateNode->Dependencies.Signaling)
+	{
+		if (!SignalTarget->SubGraph || SignalTarget->SubGraph->bStaging)
+		{
+			// Not placed yet: bIsSignalable is only computed at placement, so gate on the
+			// declared signalability and keep the signal in the deferred list; it is
+			// delivered at the target's placement or the next frame's drain
+			if (!SignalTarget->bPendingRemove && SignalTarget->IsInherentlySignalable())
 			{
-				// Not placed yet: bIsSignalable is only computed at placement, so gate on the
-				// declared signalability and keep the signal in the deferred list; it is
-				// delivered at the target's placement or the next frame's drain
-				if (!SignalTarget->bPendingRemove && SignalTarget->IsInherentlySignalable() &&
-					SignalTarget->DeferredSignalIndex == INDEX_NONE)
+				SignalTarget->SignalSerial = EventSerial;
+				if (SignalTarget->DeferredSignalIndex == INDEX_NONE)
 				{
 					SignalTarget->DeferredSignalIndex = SignaledConnectors.Add(FUpdateConnectorWeak(*SignalTarget));
 				}
 			}
-			else if (SignalTarget->bIsSignalable &&
-				!SignalTarget->SubGraph->SignaledNode[SignalTarget->SubGraphIndex])
-			{
-				Signal(SignalTarget);
-			}
+		}
+		else if (SignalTarget->bIsSignalable &&
+			SignalTarget->SignalSerial != EventSerial)
+		{
+			PropagateSignal(SignalTarget, EventSerial);
 		}
 	}
 }
 
-bool FExecutionManager::IsSignaled(const FUpdateConnector& Connector) const
-{	
+uint64 FExecutionManager::GetSignalSerial(const FUpdateConnector& Connector) const
+{
+	// The newest of the node's own stamp - which survives consumption - and any still-pending
+	// upstream serial the walk surfaces for a node not yet placed
 	TSet<FUpdateNodeBase*> VisitedNodes;
-	return IsSignaled(Connector, VisitedNodes);
+	return FMath::Max(Connector.UpdateNode ? Connector.UpdateNode->SignalSerial : 0, GetSignalSerial(Connector, VisitedNodes));
 }
 
-bool FExecutionManager::IsSignaled(const FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const
+// Recursive walk: the serial still pending at a node - its own while its signal awaits delivery,
+// else the newest inherited through its ordering and signal sources - or 0 when none is pending
+uint64 FExecutionManager::GetSignalSerial(const FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const
 {
-	FUpdateNodeBase* UpdateNode = Connector.UpdateNode;	
-	
+	FUpdateNodeBase* UpdateNode = Connector.UpdateNode;
+
 	if (UpdateNode)
 	{
 		if (UpdateNode->SubGraph && !UpdateNode->SubGraph->bStaging)
@@ -1633,48 +1663,73 @@ bool FExecutionManager::IsSignaled(const FUpdateConnector& Connector, TSet<FUpda
 			// imply this node was signaled. Signal() sets the bits transitively, so chain-gated
 			// nodes that will run carry their own bit too.
 			// Dirty graphs can transiently carry an unsized bitset; they rebuild before running.
-			if (UpdateNode->SubGraph->SignaledNode.IsValidIndex(UpdateNode->SubGraphIndex))
+			if (UpdateNode->SubGraph->SignaledNode.IsValidIndex(UpdateNode->SubGraphIndex) &&
+				UpdateNode->SubGraph->SignaledNode[UpdateNode->SubGraphIndex])
 			{
-				return UpdateNode->SubGraph->SignaledNode[UpdateNode->SubGraphIndex];
+				return UpdateNode->SignalSerial;
 			}
-			return false;
-		}
-
-		// Not placed yet (or staging): a pending signal lives in the deferred list
-		if (UpdateNode->DeferredSignalIndex != INDEX_NONE)
-		{
-			return true;
+			return 0;
 		}
 
 		// avoid infinite recursion if the graph is not built correctly
 		VisitedNodes.Add(UpdateNode);
 
-		// check nodes we're running after to see if they're signaled
+		// Newest pending serial across the node's own deferred signal, every ordering dependency and
+		// every signal source: with several pending sources a poller must see the newest, not the first found
+		uint64 NewestPendingSerial = (UpdateNode->DeferredSignalIndex != INDEX_NONE) ? UpdateNode->SignalSerial : 0;
+
 		for (FUpdateNodeBase* RunAfter : UpdateNode->Dependencies.RunAfter)
 		{
-			FUpdateConnectorWeak WeakConnector(*RunAfter);
-
-			if (!VisitedNodes.Contains(RunAfter) && IsSignaled(WeakConnector, VisitedNodes))
+			if (!VisitedNodes.Contains(RunAfter))
 			{
-				return true;
+				FUpdateConnectorWeak WeakConnector(*RunAfter);
+				NewestPendingSerial = FMath::Max(NewestPendingSerial, GetSignalSerial(WeakConnector, VisitedNodes));
 			}
 		}
 
-		// check our signal sources to see if they're signaled
 		for (FUpdateNodeBase* SignalSource : UpdateNode->Dependencies.SignaledBy)
 		{
-			FUpdateConnectorWeak WeakConnector(*SignalSource);
-
-			if (!VisitedNodes.Contains(SignalSource) && IsSignaled(WeakConnector, VisitedNodes))
+			if (!VisitedNodes.Contains(SignalSource))
 			{
-				return true;
+				FUpdateConnectorWeak WeakConnector(*SignalSource);
+				NewestPendingSerial = FMath::Max(NewestPendingSerial, GetSignalSerial(WeakConnector, VisitedNodes));
 			}
 		}
+
+		return NewestPendingSerial;
 	}
 
-	return false;
+	return 0;
 }
 
+bool FExecutionManager::NeedsUpdate(const FUpdateConnector& Connector, uint64 LastSignalSerial, uint64* OutSignalSerial) const
+{
+	FUpdateNodeBase* UpdateNode = Connector.UpdateNode;
+	const uint64 SignalSerial = UpdateNode ? GetSignalSerial(Connector) : 0;
+	if (OutSignalSerial)
+	{
+		*OutSignalSerial = SignalSerial;
+	}
+
+	// Disconnected: nothing can signal it (a poller's refresh resets its stored serial too)
+	if (!UpdateNode)
+	{
+		return false;
+	}
+
+	// The node lost its signal gating (a dependency it was signaled by unregistered - no serial
+	// moves for that): it free-runs at the next Execute and serial comparison alone cannot
+	// dedupe, so the poller must refresh. A registration still pending has no wired dependencies
+	// yet, which is not a loss: it is judged by its serial alone until the drain wires it
+	if (!UpdateNode->bPendingFinishRegister && !UpdateNode->IsInherentlySignalable())
+	{
+		return true;
+	}
+
+	// Gated: an update is pending exactly when a signal event newer than the poller's last
+	// processed one reached the node
+	return SignalSerial != LastSignalSerial;
+}
 
 void FExecutionManager::ObjectUpdateNodeModified(FUObjectUpdateNode& Node)
 {

@@ -82,6 +82,11 @@ struct FUpdateNodeBase
 	// Slot of this node's pending entry in FExecutionManager::SignaledConnectors, INDEX_NONE when
 	// none. Back-index for O(1) dedup/removal/membership of deferred signals (no linear scans).
 	int32							DeferredSignalIndex = INDEX_NONE;
+	// Stamp of the last signal event delivered to this node, directly or through propagation; 0 = never signaled.
+	// Monotonic and never consumed by execution: readers compare it against a stored value to detect
+	// new signals (FExecutionManager::GetSignalSerial).
+	// Doubles as the per-event visited guard letting repeat signals re-stamp signaled subtrees.
+	uint64							SignalSerial = 0;
 	NodeType						Type = Invalid;
 
 	uint32							AllocIndex = INDEX_NONE;
@@ -513,11 +518,42 @@ public:
 	UE_API void Signal(FUpdateConnector& Connector);
 
 	/**
-	 * Queries the execution manager for the signaled state of a node.
+	 * Whether a poller that last processed the node's signals at LastSignalSerial needs to
+	 * update again. True in two cases:
+	 * - A signalable update: a signal event newer than LastSignalSerial reached the node -
+	 *   directly, through propagation, or still pending upstream of an unplaced node.
+	 * - A dependency the node was signaled by unregistered: no serial moves for that, the node
+	 *   free-runs at the next Execute, and serial comparison alone can no longer dedupe - the
+	 *   poller must refresh (typically re-registering or dropping its connector along the way).
+	 *   The unregistration is observed from the pending-removal flush at the next Execute.
+	 * A registration still pending (registered during Execute, dependencies wired at the next drain)
+	 * has no gating to lose and is judged by its serial alone.
+	 * False for a disconnected connector: nothing can signal it.
 	 *
-	 * @param Connector The node whose signaled state is queried.
+	 * @param Connector The node whose pending update state is queried.
+	 * @param LastSignalSerial The serial the poller captured when it last processed the node.
+	 *        Defaults to 0 - never processed: any signal ever delivered to the node counts as
+	 *        a pending update.
+	 * @param OutSignalSerial Optional receiver for the serial the query read, so a caller acting
+	 *        on the answer does not walk again.
 	 */
-	UE_API bool IsSignaled(const FUpdateConnector& Connector) const;
+	UE_API bool NeedsUpdate(const FUpdateConnector& Connector, uint64 LastSignalSerial = 0, uint64* OutSignalSerial = nullptr) const;
+
+	/**
+	 * Returns the serial of the last signal event delivered to a node, 0 if it was never signaled
+	 * (or the connector is disconnected). The serial moves on every Signal() reaching the node,
+	 * directly or through propagation, including signals on an already-signaled node, and is
+	 * never reset by execution - comparing it against the value read at the last processing
+	 * detects only NEW signals (edge-triggered).
+	 *
+	 * A placed node reads its own stamp (delivery stamps placed nodes transitively). A node
+	 * not yet placed (or staging) inherits a still-pending upstream serial through its
+	 * ordering/signal sources, so a node polled before its first placement still observes a
+	 * deferred upstream signal.
+	 *
+	 * @param Connector The node whose last signal serial is queried.
+	 */
+	UE_API uint64 GetSignalSerial(const FUpdateConnector& Connector) const;
 
 	/**
 	 * Triggers an execution run of the execution manager. If necessary the update node graphs will be
@@ -621,7 +657,8 @@ private:
 	UE_API bool RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* FromNode, float DT);
 	UE_API void RunLinkedGraph(FGraphLinkNode& LinkNode, float DT);
 	UE_API void Signal(TNotNull<FUpdateNodeBase*> UpdateNode);
-	UE_API bool IsSignaled(const FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const;
+	void PropagateSignal(TNotNull<FUpdateNodeBase*> UpdateNode, uint64 EventSerial);
+	uint64 GetSignalSerial(const FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const;
 
 
 	// SubGraphs owns the heap-allocated FExecutionSubGraph instances; SignaledGraphs and
@@ -637,6 +674,11 @@ private:
 
 	// pending signals
 	TArray<FUpdateConnectorWeak> SignaledConnectors;
+
+	// Monotonic count of Signal() events; each event stamps every node it reaches (see
+	// FUpdateNodeBase::SignalSerial). Pre-incremented per event: stamps start at 1, so a node's
+	// 0 always reads as "never signaled".
+	uint64 SignalEventCounter = 0;
 
 	bool bIsExecuting;
 	TArray<TFunction<void()>> PendingOperations;

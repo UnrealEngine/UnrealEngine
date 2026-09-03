@@ -503,7 +503,7 @@ namespace FExecutionManagerTest
 			{
 				EXECUTION_MANAGER_TEST_HARNESS
 				// Two signalable heads sharing a graph: the graph-level signaled flag must not
-				// leak one head's signal to the other, IsSignaled reads the node's own bit
+				// leak one head's signal to the other, GetSignalSerial reads the node's own stamp
 				FUpdateDependencies Deps;
 				int  JoinRunCount = 0;
 
@@ -519,10 +519,13 @@ namespace FExecutionManagerTest
 
 				ExecutionManager->Execute();
 
+				const uint64 SyncASerialBefore = ExecutionManager->GetSignalSerial(SyncA);
+				const uint64 SyncBSerialBefore = ExecutionManager->GetSignalSerial(SyncB);
+
 				ExecutionManager->Signal(SyncA);
 
-				ENTITY_TEST_EQUAL(TEXT("Expecting the signaled head to read signaled"), ExecutionManager->IsSignaled(SyncA), true);
-				ENTITY_TEST_EQUAL(TEXT("Expecting the unsignaled head to not read signaled"), ExecutionManager->IsSignaled(SyncB), false);
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting the signaled head's serial to move"), ExecutionManager->GetSignalSerial(SyncA), SyncASerialBefore);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unsignaled head's serial to be untouched"), ExecutionManager->GetSignalSerial(SyncB), SyncBSerialBefore);
 
 				ExecutionManager->Unregister(SyncA);
 				ExecutionManager->Unregister(SyncB);
@@ -804,6 +807,396 @@ namespace FExecutionManagerTest
 				ExecutionManager->Unregister(Connector2);
 				ExecutionManager->Unregister(SourceConnector);
 			});
+
+			It("UnplacedOrderingSuccessorReceivesTheDeferredSignal", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S placed; T (signalable, RunAfter S) and C (gated by T) register mid-frame and stay
+				// unplaced until the next Execute. Signal(S) must reach T like an unplaced signaling
+				// target - deferred - so the drain delivers it through T to C at that Execute.
+				FUpdateDependencies Deps;
+				int  FuncCRunCount = 0;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				// Settle: place the source
+				ExecutionManager->Execute();
+
+				Deps.RunAfter.Add(SourceConnector);
+				FUpdateConnector Successor = ExecutionManager->RegisterSyncNode("Successor", true, Deps);
+
+				Deps.Clear();
+				Deps.SignaledBy.Add(Successor);
+				FUpdateConnector ConnectorC = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					FuncCRunCount++;
+				}, Deps);
+
+				ExecutionManager->Signal(SourceConnector);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unplaced successor to see the pending signal"),
+					ExecutionManager->GetSignalSerial(Successor), ExecutionManager->GetSignalSerial(SourceConnector));
+
+				// Placement + drain: the deferred signal propagates from the successor to its consumer
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the consumer gated by the successor to run"), FuncCRunCount, 1);
+
+				ExecutionManager->Unregister(ConnectorC);
+				ExecutionManager->Unregister(Successor);
+				ExecutionManager->Unregister(SourceConnector);
+			});
+		});
+
+		Describe("SignalSerials", [this]()
+		{
+			It("BumpsOnEverySignalIncludingRepeats", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// The serial must move on EVERY Signal(S) - a repeat on an already-signaled node
+				// included - so pollers can tell a new signal from one they already processed
+				// (the pending signaled state looks the same for both until the consume).
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				// Settle: place the source
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting a zero serial before any signal"), ExecutionManager->GetSignalSerial(SourceConnector), uint64(0));
+
+				ExecutionManager->Signal(SourceConnector);
+				const uint64 FirstSerial = ExecutionManager->GetSignalSerial(SourceConnector);
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting a non-zero serial after the first signal"), FirstSerial, uint64(0));
+				ENTITY_TEST_EQUAL(TEXT("Expecting a never-processed poller to need an update"), ExecutionManager->NeedsUpdate(SourceConnector), true);
+
+				ExecutionManager->Signal(SourceConnector);
+				const uint64 RepeatSerial = ExecutionManager->GetSignalSerial(SourceConnector);
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting the serial to move on a repeat signal while still signaled"), RepeatSerial, FirstSerial);
+				ENTITY_TEST_EQUAL(TEXT("Expecting a poller that processed the first signal to need an update again"),
+					ExecutionManager->NeedsUpdate(SourceConnector, FirstSerial), true);
+
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("PropagatedSerialRefreshesOnRepeatSignals", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S ---(signal)---> F2: delivery must restamp the whole subtree on every event, so
+				// a poller on the gated node also observes repeat signals raised while its own
+				// signaled bit was already set.
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT) {}, Deps);
+
+				// Settle: place both nodes
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting a zero serial on the gated node before any signal"), ExecutionManager->GetSignalSerial(Connector2), uint64(0));
+
+				ExecutionManager->Signal(SourceConnector);
+				const uint64 FirstSerial = ExecutionManager->GetSignalSerial(Connector2);
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting the propagated signal to stamp the gated node"), FirstSerial, uint64(0));
+
+				ExecutionManager->Signal(SourceConnector);
+				const uint64 RepeatSerial = ExecutionManager->GetSignalSerial(Connector2);
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting a repeat source signal to restamp the already-signaled gated node"), RepeatSerial, FirstSerial);
+
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("SerialSurvivesTheConsumingExecute", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// Serials are never consumed: after the run the serial still names the last
+				// processed event, so a serial-comparing poller does not recompute again where a
+				// level-triggered signaled check would have.
+				FUpdateDependencies Deps;
+				int Func2RunCount = 0;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2RunCount++;
+				}, Deps);
+
+				// Settle: place both nodes
+				ExecutionManager->Execute();
+
+				ExecutionManager->Signal(SourceConnector);
+				const uint64 SignaledSerial = ExecutionManager->GetSignalSerial(SourceConnector);
+
+				// The consuming run clears the pending state but must not touch the serial
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the gated function to have consumed the signal"), Func2RunCount, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the serial to survive the consuming execute"), ExecutionManager->GetSignalSerial(SourceConnector), SignaledSerial);
+
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("StampsWhileDeferred", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// Signals raised before the node is placed sit in the deferred list; the serial
+				// must move on each of them too, and the drain's re-delivery may only move it
+				// forward (it counts as its own event).
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				ExecutionManager->Signal(SourceConnector);
+				const uint64 FirstSerial = ExecutionManager->GetSignalSerial(SourceConnector);
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting the deferred signal to stamp the unplaced node"), FirstSerial, uint64(0));
+
+				ExecutionManager->Signal(SourceConnector);
+				const uint64 RepeatSerial = ExecutionManager->GetSignalSerial(SourceConnector);
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting a repeat deferred signal to restamp the unplaced node"), RepeatSerial, FirstSerial);
+
+				// Build + drain: the kept signal is delivered at placement
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_LARGER_THAN_OR_EQUAL(TEXT("Expecting the drain delivery to keep the serial monotonic"),
+					ExecutionManager->GetSignalSerial(SourceConnector), RepeatSerial);
+
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("InheritsPendingUpstreamSerialBeforePlacement", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S ---(signal)---> F2 with NO Execute in between: everything stays unplaced and
+				// the signal sits in the deferred list, so no stamp has propagated. The gated node
+				// must still observe the pending upstream serial through the dependency walk,
+				// not just read its own unstamped serial.
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT) {}, Deps);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting a zero serial before any signal"), ExecutionManager->GetSignalSerial(Connector2), uint64(0));
+
+				ExecutionManager->Signal(SourceConnector);
+				const uint64 InheritedSerial = ExecutionManager->GetSignalSerial(Connector2);
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting the gated node to inherit the pending deferred serial before placement"), InheritedSerial, uint64(0));
+				ENTITY_TEST_EQUAL(TEXT("Expecting the inherited serial to match the pending source's"), InheritedSerial, ExecutionManager->GetSignalSerial(SourceConnector));
+
+				// Placement + drain delivers the signal; the serial may only move forward
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_LARGER_THAN_OR_EQUAL(TEXT("Expecting delivery to keep the serial monotonic"), ExecutionManager->GetSignalSerial(Connector2), InheritedSerial);
+
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("InheritsPendingSerialThroughAChain", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S ---(signal)---> F2 ---> F3 (RunAfter), all unplaced: the pending serial must
+				// be inherited transitively through the chain.
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT) {}, Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(Connector2);
+				FUpdateConnector Connector3 = ExecutionManager->RegisterFunction([&](float DT) {}, Deps);
+
+				ExecutionManager->Signal(SourceConnector);
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting the chained node to inherit the pending serial transitively"), ExecutionManager->GetSignalSerial(Connector3), uint64(0));
+
+				ExecutionManager->Unregister(Connector3);
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("SourceUnregistrationLeavesAnUpdatePending", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S ---(signal)---> F2: NeedsUpdate answers both trigger classes - a signal
+				// event newer than the poller's captured serial, and the loss of signal gating
+				// when a dependency unregisters, which moves no serial. The strip lands at the
+				// next Execute's pending-removal flush, where the ungated node also free-runs.
+				FUpdateDependencies Deps;
+				int Func2RunCount = 0;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2RunCount++;
+				}, Deps);
+
+				uint64 LastSerial = ExecutionManager->GetSignalSerial(Connector2);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting no pending update while gated and unsignaled"), ExecutionManager->NeedsUpdate(Connector2, LastSerial), false);
+
+				ExecutionManager->Signal(SourceConnector);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting a pending update after a signal"), ExecutionManager->NeedsUpdate(Connector2, LastSerial), true);
+
+				// Process it: capture the serial the way a poller would
+				LastSerial = ExecutionManager->GetSignalSerial(Connector2);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting no pending update once the serial is consumed"), ExecutionManager->NeedsUpdate(Connector2, LastSerial), false);
+
+				ExecutionManager->Unregister(SourceConnector);
+
+				// The strip lands at the flush: the ungated node free-runs, and the gating loss
+				// keeps the update pending with no serial movement
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting a pending update once the node lost its signal gating"), ExecutionManager->NeedsUpdate(Connector2, LastSerial), true);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the ungated node to free-run without a signal"), Func2RunCount, 1);
+
+				ExecutionManager->Unregister(Connector2);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting no pending update on a disconnected connector"), ExecutionManager->NeedsUpdate(Connector2, LastSerial), false);
+			});
+
+			It("InheritsTheNewestOfSeveralPendingSources", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// F3 gated by two unplaced sources A and B, nothing executed: a poller that captured
+				// the serial after Signal(A) must see Signal(B) as a new event whichever source the
+				// walk visits first - the walk reports the newest pending serial, not the first found
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceA = ExecutionManager->RegisterSyncNode("SourceA", true, Deps);
+				FUpdateConnector SourceB = ExecutionManager->RegisterSyncNode("SourceB", true, Deps);
+
+				Deps.SignaledBy.Add(SourceA);
+				Deps.SignaledBy.Add(SourceB);
+				FUpdateConnector Connector3 = ExecutionManager->RegisterFunction([&](float DT) {}, Deps);
+
+				ExecutionManager->Signal(SourceA);
+				const uint64 CapturedSerial = ExecutionManager->GetSignalSerial(Connector3);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the capture to reflect the pending signal on A"), CapturedSerial, ExecutionManager->GetSignalSerial(SourceA));
+				ENTITY_TEST_EQUAL(TEXT("Expecting no update right after the capture"), ExecutionManager->NeedsUpdate(Connector3, CapturedSerial), false);
+
+				ExecutionManager->Signal(SourceB);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the newest pending source serial to be inherited"),
+					ExecutionManager->GetSignalSerial(Connector3), ExecutionManager->GetSignalSerial(SourceB));
+				ENTITY_TEST_EQUAL(TEXT("Expecting a newer signal on the sibling source to need an update"), ExecutionManager->NeedsUpdate(Connector3, CapturedSerial), true);
+
+				uint64 ReportedSerial = 0;
+				ExecutionManager->NeedsUpdate(Connector3, CapturedSerial, &ReportedSerial);
+				ENTITY_TEST_EQUAL(TEXT("Expecting NeedsUpdate to report the serial it compared"), ReportedSerial, ExecutionManager->GetSignalSerial(Connector3));
+
+				ExecutionManager->Unregister(Connector3);
+				ExecutionManager->Unregister(SourceB);
+				ExecutionManager->Unregister(SourceA);
+			});
+
+			It("InheritsANewerUpstreamSerialOverItsOwnDeferredSignal", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S ---(signal)---> F2, both unplaced: F2 carries its own deferred signal AND a newer
+				// signal is pending upstream on S - the newer one must win over F2's own stamp
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT) {}, Deps);
+
+				ExecutionManager->Signal(SourceConnector);
+				ExecutionManager->Signal(Connector2);
+				const uint64 CapturedSerial = ExecutionManager->GetSignalSerial(Connector2);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting no update right after the capture"), ExecutionManager->NeedsUpdate(Connector2, CapturedSerial), false);
+
+				ExecutionManager->Signal(SourceConnector);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the newer upstream serial to win over the node's own deferred stamp"),
+					ExecutionManager->GetSignalSerial(Connector2), ExecutionManager->GetSignalSerial(SourceConnector));
+				ENTITY_TEST_EQUAL(TEXT("Expecting the newer upstream signal to need an update"), ExecutionManager->NeedsUpdate(Connector2, CapturedSerial), true);
+
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("PendingRegistrationInsideExecuteIsNotAGatingLoss", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// A node registered from inside a running node has its dependencies wired only at the drain
+				// that ends the run: until then it is neither gated nor un-gated, and a poller must not read
+				// that limbo as a lost gating (a full refresh on every poll)
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+				FUpdateConnector GatedConnector;
+				bool bRegistered = false;
+				bool bPolled = false;
+				bool bPolledNeedsUpdate = true;
+
+				FUpdateConnector RegistrarConnector = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					if (!bRegistered)
+					{
+						bRegistered = true;
+						FUpdateDependencies GatedDeps;
+						GatedDeps.SignaledBy.Add(SourceConnector);
+						GatedConnector = ExecutionManager->RegisterFunction([](float DT) {}, GatedDeps);
+					}
+				}, Deps);
+
+				// Runs after the registrar in the same Execute, while the registration is still pending
+				Deps.RunAfter.Add(RegistrarConnector);
+				FUpdateConnector PollerConnector = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					if (bRegistered && !bPolled)
+					{
+						bPolled = true;
+						bPolledNeedsUpdate = ExecutionManager->NeedsUpdate(GatedConnector);
+					}
+				}, Deps);
+
+				// The registrar registers the gated node mid-run, the poller reads it, and the drain that
+				// ends the run wires and places it
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the poller to have read the pending registration"), bPolled, true);
+				ENTITY_TEST_EQUAL(TEXT("Expecting a pending registration to need no update"), bPolledNeedsUpdate, false);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the placed gated node to need no update"), ExecutionManager->NeedsUpdate(GatedConnector), false);
+
+				ExecutionManager->Signal(SourceConnector);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the placed gated node to need an update once signaled"), ExecutionManager->NeedsUpdate(GatedConnector), true);
+
+				ExecutionManager->Unregister(GatedConnector);
+				ExecutionManager->Unregister(PollerConnector);
+				ExecutionManager->Unregister(RegistrarConnector);
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("DisconnectedConnectorReadsZero", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+				ExecutionManager->Execute();
+				ExecutionManager->Signal(SourceConnector);
+				ExecutionManager->Unregister(SourceConnector);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting a zero serial on a disconnected connector"), ExecutionManager->GetSignalSerial(SourceConnector), uint64(0));
+			});
 		});
 
 		Describe("OutOfGraphSignalable", [this]()
@@ -1057,7 +1450,7 @@ namespace FExecutionManagerTest
 					ExecutionManager->Unregister(Connector2);
 				});
 
-			It("IsSignaledOnUnbuiltGraph", [this]()
+			It("SignalSerialOnUnbuiltGraph", [this]()
 				{
 					EXECUTION_MANAGER_TEST_HARNESS
 					// sync ---> 2
@@ -1073,27 +1466,28 @@ namespace FExecutionManagerTest
 							Func1Order = ExecutionOrder++;
 						}, Deps);
 								
-					bool bIsSignaled = ExecutionManager->IsSignaled(SyncC);
-					bool bConnectorIsSignaled = ExecutionManager->IsSignaled(Connector);
+					uint64 SyncSerial = ExecutionManager->GetSignalSerial(SyncC);
+					uint64 ConnectorSerial = ExecutionManager->GetSignalSerial(Connector);
 
-					ENTITY_TEST_EQUAL(TEXT("Expecting SyncC not to be signaled "), bIsSignaled, false);
-					ENTITY_TEST_EQUAL(TEXT("Expecting Connector not to be signaled "), bConnectorIsSignaled, false);
+					ENTITY_TEST_EQUAL(TEXT("Expecting SyncC not to be signaled"), SyncSerial, uint64(0));
+					ENTITY_TEST_EQUAL(TEXT("Expecting Connector not to be signaled"), ConnectorSerial, uint64(0));
 
 					ExecutionManager->Signal(SyncC);
-					bIsSignaled = ExecutionManager->IsSignaled(SyncC);
-					bConnectorIsSignaled = ExecutionManager->IsSignaled(Connector);
+					SyncSerial = ExecutionManager->GetSignalSerial(SyncC);
+					ConnectorSerial = ExecutionManager->GetSignalSerial(Connector);
 
-					ENTITY_TEST_EQUAL(TEXT("Expecting SyncC to be signaled "), bIsSignaled, true);
-					ENTITY_TEST_EQUAL(TEXT("Expecting Connector to be signaled "), bConnectorIsSignaled, true);
+					ENTITY_TEST_NOT_EQUAL(TEXT("Expecting SyncC to be signaled"), SyncSerial, uint64(0));
+					ENTITY_TEST_NOT_EQUAL(TEXT("Expecting Connector to be signaled through its unbuilt dependency"), ConnectorSerial, uint64(0));
 
 					ExecutionManager->Execute();
 
+					// Built and consumed: a new signal must move both serials again
+					SyncSerial = ExecutionManager->GetSignalSerial(SyncC);
+					ConnectorSerial = ExecutionManager->GetSignalSerial(Connector);
 					ExecutionManager->Signal(SyncC);
-					bIsSignaled = ExecutionManager->IsSignaled(SyncC);
-					bConnectorIsSignaled = ExecutionManager->IsSignaled(Connector);
 
-					ENTITY_TEST_EQUAL(TEXT("Expecting SyncC to be signaled "), bIsSignaled, true);
-					ENTITY_TEST_EQUAL(TEXT("Expecting Connector to be signaled "), bConnectorIsSignaled, true);
+					ENTITY_TEST_NOT_EQUAL(TEXT("Expecting SyncC to be signaled again"), ExecutionManager->GetSignalSerial(SyncC), SyncSerial);
+					ENTITY_TEST_NOT_EQUAL(TEXT("Expecting Connector to be signaled again"), ExecutionManager->GetSignalSerial(Connector), ConnectorSerial);
 
 					ExecutionManager->Unregister(SyncC);
 					ExecutionManager->Unregister(Connector);
@@ -3623,7 +4017,7 @@ namespace FExecutionManagerTest
 		Describe("StandaloneSignalableNodes", [this]()
 		{
 			// A signalable node with no dependencies and no dependents must form its own
-			// signalable graph (not join Root's non-signalable one), so IsSignaled() reflects
+			// signalable graph (not join Root's non-signalable one), so GetSignalSerial() reflects
 			// Signal() after the graph is built.
 			It("DependencyFreeSignalableNodeIsSignaledAfterBuild", [this]()
 			{
@@ -3632,10 +4026,10 @@ namespace FExecutionManagerTest
 				FUpdateConnector Event = ExecutionManager->RegisterSyncNode(FName(TEXT("Event")), true, FUpdateDependencies{});
 				ExecutionManager->Execute();
 
-				ENTITY_TEST_EQUAL(TEXT("Unsignaled event should not read as signaled"), ExecutionManager->IsSignaled(Event), false);
+				ENTITY_TEST_EQUAL(TEXT("Unsignaled event should carry no signal serial"), ExecutionManager->GetSignalSerial(Event), uint64(0));
 
 				ExecutionManager->Signal(Event);
-				ENTITY_TEST_EQUAL(TEXT("Event should read as signaled after Signal"), ExecutionManager->IsSignaled(Event), true);
+				ENTITY_TEST_NOT_EQUAL(TEXT("Event should carry a signal serial after Signal"), ExecutionManager->GetSignalSerial(Event), uint64(0));
 
 				ExecutionManager->Unregister(Event);
 			});

@@ -174,12 +174,32 @@ private:
 		PreserveLocalTransform,
 		ForceOnTransformUpdate,
 	};
-	void ReevaluateOriginAndUpdateTransform(EOriginChangedTransformBehavior OriginChangedTransformBehavior = EOriginChangedTransformBehavior::Default);
+	// Whether a reevaluation broadcasts TransformChanged to dependents: a reevaluation that
+	// originates new information (gameplay set, origin change, replication, initialization)
+	// signals; a heal consuming a signal event skips it - propagation already marked the dependent chain.
+	enum class ETransformChangedSignal
+	{
+		Signal,
+		SkipSignal,
+	};
+
+	// Originating reevaluation: recomputes and broadcasts per TransformChangedSignal
+	void ReevaluateOriginAndUpdateTransform(ETransformChangedSignal TransformChangedSignal,
+		EOriginChangedTransformBehavior OriginChangedTransformBehavior = EOriginChangedTransformBehavior::Default);
+
+	// Heal: reevaluates only when FExecutionManager::NeedsUpdate reports a pending update - silently when it
+	// consumes a signal event (propagation already marked the dependents), broadcasting when the node lost its
+	// signal gating (the signaled-by dependency unregistered, an event the graph never announced)
+	void ConditionalReevaluateOriginAndUpdateTransform();
+
+	// Shared core; ConsumedSerial is the signal serial this reevaluation consumes, stored once it completes
+	void ReevaluateOriginAndUpdateTransformInternal(ETransformChangedSignal TransformChangedSignal,
+		EOriginChangedTransformBehavior OriginChangedTransformBehavior, uint64 ConsumedSerial);
 
 	void RegisterTransformChangedConnector() const;
 	void UnregisterTransformChangedConnector();
 
-	void OnTransformUpdated();
+	void OnTransformUpdated(ETransformChangedSignal TransformChangedSignal = ETransformChangedSignal::Signal);
 
 	ENTITY_API void OnRep_LocalTransformInternal();
 	ENTITY_API void OnRep_OriginInternal();
@@ -189,6 +209,9 @@ private:
 
 	FUpdateConnectorList LastDependentTransformUpdateConnectors;
 	uint32 LastDependentTag;
+	// Signal serial of UpdateTransformsConnector consumed by the last ReevaluateOriginAndUpdateTransform;
+	// the getters and UpdateTransforms reevaluate only when FExecutionManager::NeedsUpdate reports newer.
+	uint64 LastUpdateTransformsSignalSerial = 0;
 
 	bool bLastDependentTagSet:1 = false;
 	bool bReevaluatingTransform:1 = false;
