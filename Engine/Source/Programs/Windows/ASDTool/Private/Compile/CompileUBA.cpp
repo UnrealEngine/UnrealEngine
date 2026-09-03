@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CompilePipeline.h"  // CompileUBA, ECompileBackend, ASDCore types
-#include "Commands/ASDToolCommands.h"   // LogASDTool
+#include "CompilePipeline.h" 
+#include "Commands/ASDToolCommands.h"   
 
-#include "ASDCompileJobList.h"
+#include "Setup/ASDCompileJobList.h"
 
 // UBA controller interface (header-only module, no shadowing concern).
 #include "DistributedBuildControllerInterface.h"
@@ -11,7 +11,7 @@
 #include "Modules/ModuleManager.h"
 
 // ASDTool helpers.
-#include "Utils/ASDToolUtil.h"                // FindAgilitySDKFile
+#include "Utils/ASDToolUtil.h"
 
 // File system.
 #include "HAL/FileManager.h"

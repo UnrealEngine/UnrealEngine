@@ -1,18 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CompilePipeline.h"  // CompileLocal, ECompileBackend
+#include "CompilePipeline.h"  
 
-#include "Commands/ASDToolCommands.h"   // LogASDTool
-#include "Utils/ASDToolUtil.h"       // FindAgilitySDKFile, RunProcess (ASDTool's own copies)
-#include "SODBSharedRegion.h"  // FSODBSharedRegionWriter, FSODBSharedView, shared-memory layout
+#include "Commands/ASDToolCommands.h"   
+#include "Utils/ASDToolUtil.h"       
+#include "SODBSharedRegion.h"  
 
-// ASDCore engine module.
-#include "ASDCompileJobList.h"
+#include "Setup/ASDCompileJobList.h"
 
 #include "HAL/FileManager.h"
-#include "HAL/PlatformMisc.h"   // NumberOfCoresIncludingHyperthreads
-#include "HAL/PlatformProcess.h"// CreateProc, TerminateProc, WaitForProc, etc.
-#include "Misc/FileHelper.h"    // SaveStringToFile
+#include "HAL/PlatformMisc.h"   
+#include "HAL/PlatformProcess.h"
+#include "Misc/FileHelper.h"    
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"

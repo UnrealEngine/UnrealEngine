@@ -2,13 +2,13 @@
 
 #include "CompilerContext.h"
 
-#include "Commands/ASDToolCommands.h"   // LogASDTool
-#include "Utils/ASDToolUtil.h"          // FindAgilitySDKFile
-#include "ASDFiles/SODBFile.h"          // FSODBEntry (for FArrayItemSource)
-#include "ASDCompileJobList.h"          // ASDCore::FASDCompileJobItem / FApplicationDesc (compiler setup)
+#include "Commands/ASDToolCommands.h"   
+#include "Utils/ASDToolUtil.h"          
+#include "ASDFiles/SODBFile.h"          
+#include "Setup/ASDCompileJobList.h"    
 
-#include "HAL/FileManager.h"            // IFileManager::MakeDirectory
-#include "Misc/Paths.h"                 // FPaths::GetPath
+#include "HAL/FileManager.h"            
+#include "Misc/Paths.h"                 
 
 namespace ASDTool
 {

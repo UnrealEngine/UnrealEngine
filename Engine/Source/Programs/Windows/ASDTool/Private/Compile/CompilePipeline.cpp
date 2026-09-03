@@ -6,7 +6,7 @@
 #include <atomic>
 #include "Commands/ASDToolCommands.h"
 
-#include "ASDCompileJobList.h"
+#include "Setup/ASDCompileJobList.h"
 #include "DDCCacheKey.h"
 #include "ASDFiles/PSDBFile.h"
 #include "ASDFiles/SODBFile.h"

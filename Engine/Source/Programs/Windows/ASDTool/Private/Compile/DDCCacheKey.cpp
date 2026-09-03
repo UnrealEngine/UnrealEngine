@@ -6,7 +6,7 @@
 #include "Utils/ASDToolUtil.h"
 #include "ASDFiles/SODBFile.h"
 #include "ASDFiles/PSDBFile.h"
-#include "ASDCompileJobList.h"
+#include "Setup/ASDCompileJobList.h"
 
 #include "DerivedDataCacheKey.h"
 

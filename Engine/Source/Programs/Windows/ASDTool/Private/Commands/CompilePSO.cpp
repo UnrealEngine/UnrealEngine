@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Commands/ASDToolCommands.h"   // LogASDTool, command entry decls
+#include "Commands/ASDToolCommands.h"   
 
-#include "Compile/CompilerContext.h"    // RunCompileLoop, FArrayItemSource, FCompileLoopStats (compile kernel)
-#include "ASDCompileJobList.h"          // ASDCore::FASDCompileJobList / Item
-#include "ASDFiles/SODBFile.h"          // ReadSODBEntries, FSODBEntry
+#include "Compile/CompilerContext.h"    
+#include "Setup/ASDCompileJobList.h"  
+#include "ASDFiles/SODBFile.h"          
 
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"

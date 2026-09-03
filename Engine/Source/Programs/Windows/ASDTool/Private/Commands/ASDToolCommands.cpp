@@ -2,13 +2,13 @@
 
 #include "Commands/ASDToolCommands.h"
 
-#include "Compile/CompilePipeline.h"   // RunCompilePSDBPipeline, FCompilePSDBPipelineConfig, EDispatchMode, ECompileBackend, ParseCompileBackend
-#include "Setup/CompileJobBuilder.h"   // ASDTool::BuildCompileJobList, FBuildCompileJobListParams
+#include "Compile/CompilePipeline.h"  
+#include "Setup/CompileJobBuilder.h"  
 
-#include "ASDCompileJobList.h"  // ASDCore::FASDCompileJobList, ReadASDCompileJobList
-#include "Utils/ASDToolUtil.h"        // FindAgilitySDKFile
-#include "ASDFiles/SODBFile.h"  // ReadSODBEntries
-#include "ASDFiles/PSDBFile.h"  // WritePSDBEntries, FPSDBMetadata, EPSDBBackend
+#include "Setup/ASDCompileJobList.h"
+#include "Utils/ASDToolUtil.h"        
+#include "ASDFiles/SODBFile.h"  
+#include "ASDFiles/PSDBFile.h"  
 
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"

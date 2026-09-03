@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commands/ASDToolCommands.h"
-#include "CompilerContext.h"        // RunCompileLoop, FArrayItemSource, FSharedViewItemSource (compile kernel)
+#include "CompilerContext.h"        
 
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -11,9 +11,9 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMemory.h"
 
-#include "ASDCompileJobList.h"      // ASDCore::FASDCompileJobItem, FApplicationDesc
-#include "ASDFiles/SODBFile.h"      // ReadSODBEntries, FSODBEntry
-#include "SODBSharedRegion.h"       // FSODBSharedView
+#include "Setup/ASDCompileJobList.h"
+#include "ASDFiles/SODBFile.h"      
+#include "SODBSharedRegion.h"       
 
 namespace ASDTool
 {

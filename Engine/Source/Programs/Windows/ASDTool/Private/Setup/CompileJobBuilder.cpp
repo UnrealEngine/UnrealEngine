@@ -3,7 +3,7 @@
 #include "CompileJobBuilder.h"
 #include "Commands/ASDToolCommands.h"
 
-#include "ASDCompileJobList.h"
+#include "Setup/ASDCompileJobList.h"
 #include "CompileDiscovery.h"
 #include "CompileProfile.h"
 
