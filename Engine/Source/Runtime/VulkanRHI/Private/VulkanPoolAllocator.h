@@ -144,6 +144,11 @@ public:
 	void DumpPools(FOutputDevice& Ar);
 #endif
 
+	const FVulkanPoolConfig& GetConfig() const
+	{
+		return Config;
+	}
+
 protected:
 
 	virtual FRHIMemoryPool* CreateNewPool(int16 InPoolIndex, uint32 InMinimumAllocationSize, ERHIPoolResourceTypes InAllocationResourceType) override;

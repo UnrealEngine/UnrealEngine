@@ -844,7 +844,7 @@ namespace VulkanRHI
 
 		// Fills in the sizing and alignment for a request that has already picked its routing key.
 		FVulkanPoolConfig MakePlacedPoolConfig(EVulkanResourceType InResourceType, uint32 InMemoryTypeIndex) const;
-		FVulkanPoolConfig MakeManualPoolConfig(VkBufferUsageFlags InBufferUsageFlags, VkMemoryPropertyFlags InMemoryPropertyFlags) const;
+		FVulkanPoolConfig MakeManualPoolConfig(VkBufferUsageFlags InBufferUsageFlags, VkMemoryPropertyFlags InMemoryPropertyFlags, uint64 PoolSize = BufferAllocationSize) const;
 		uint64 GetPoolSizeForMemoryType(uint32 InMemoryTypeIndex, bool bInIsImage) const;
 
 		uint32 GetPlacedPoolCount() const
@@ -856,8 +856,12 @@ namespace VulkanRHI
 		FDeviceMemoryManager* DeviceMemoryManager;
 		TArray<FVulkanResourceHeap*> ResourceTypeHeaps;
 
+		static constexpr VkBufferUsageFlags kUniformBufferUsageFlags = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+		static constexpr VkMemoryPropertyFlags kUniformBufferMemoryFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
 		// Use RHICore's pool allocators
 		TStaticArray<TUniquePtr<FVulkanPoolAllocator>, VK_MAX_MEMORY_TYPES> PlacedResourcePoolAllocators[(int32)EVulkanResourceType::Count];
+		TArray<TUniquePtr<FVulkanPoolAllocator>> DedicatedSubAllocatedPoolAllocators;  // array of targeted allocators created on startup
 		FRWLock ManuallySubAllocatedPoolAllocatorsLock;  // protects against resizing of the array (RenderThread<->RHIThread)
 		TArray<TUniquePtr<FVulkanPoolAllocator>> ManuallySubAllocatedPoolAllocators;
 

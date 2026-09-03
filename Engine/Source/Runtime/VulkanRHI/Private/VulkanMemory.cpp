@@ -323,6 +323,13 @@ static FAutoConsoleVariableRef CVarVulkanPoolAllocatorPoolSizeKB(
 );
 #endif
 
+static TAutoConsoleVariable<int32> CVarVulkanPoolAllocatorPreCreateManualPools(
+	TEXT("r.Vulkan.PoolAllocator.PreCreateManualPools"),
+	1,
+	TEXT("Pre-allocate some of the pools with ManualSubAllocation to ensure more effective grouping of usage flags and more appropriate page sizes. (default=1)"),
+	ECVF_ReadOnly
+);
+
 
 FVulkanTrackInfo::FVulkanTrackInfo()
 	: Data(0)
@@ -2344,7 +2351,7 @@ namespace VulkanRHI
 		return Config;
 	}
 
-	FVulkanPoolConfig FMemoryManager::MakeManualPoolConfig(VkBufferUsageFlags InBufferUsageFlags, VkMemoryPropertyFlags InMemoryPropertyFlags) const
+	FVulkanPoolConfig FMemoryManager::MakeManualPoolConfig(VkBufferUsageFlags InBufferUsageFlags, VkMemoryPropertyFlags InMemoryPropertyFlags, uint64 PoolSize) const
 	{
 		FVulkanPoolConfig Config;
 		Config.ResourceTypes = ERHIPoolResourceTypes::Buffers;
@@ -2354,8 +2361,8 @@ namespace VulkanRHI
 		Config.PoolAlignment = BufferPoolAlignment;
 		Config.bDeviceLocal = VKHasAllFlags(InMemoryPropertyFlags, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
-		Config.PoolSize = UniformBufferAllocationSize;
-		Config.MaxAllocationSize = UniformBufferAllocationSize / 4;
+		Config.PoolSize = PoolSize;
+		Config.MaxAllocationSize = PoolSize / 4;
 
 		FinalizePoolConfig(Config);
 
@@ -2382,12 +2389,61 @@ namespace VulkanRHI
 				PlacedResourcePoolAllocators[ResourceTypeIndex][MemoryTypeIndex] = MakeUnique<FVulkanPoolAllocator>(Device, PoolConfig, NewAllocatorIndex);
 			}
 		}
+
+		// Make a set of dedicated manual sub allocators for certain flag combinations
+		if (CVarVulkanPoolAllocatorPreCreateManualPools.GetValueOnAnyThread() != 0)
+		{
+			// Dedicated manual sub allocator for uniform buffers
+			{
+				FVulkanPoolConfig PoolConfig = MakeManualPoolConfig(kUniformBufferUsageFlags, kUniformBufferMemoryFlags, UniformBufferAllocationSize);
+				DedicatedSubAllocatedPoolAllocators.Add(MakeUnique<FVulkanPoolAllocator>(Device, PoolConfig, GetPlacedPoolCount() + DedicatedSubAllocatedPoolAllocators.Num()));
+			}
+
+			// Dedicated manual sub allocator for most common pooled buffers
+			{
+				VkBufferUsageFlags BufferUsageFlags =
+					VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+					VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT |
+					VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+					VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+
+				if (Device.GetOptionalExtensions().HasRaytracingExtensions())
+				{
+					BufferUsageFlags |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+				}
+
+				if (Device.GetOptionalExtensions().HasBufferDeviceAddress)
+				{
+					BufferUsageFlags |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+				}
+
+				const VkMemoryPropertyFlags ManualMemoryFlags = Device.HasUnifiedMemory() ?
+					VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT :
+					VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+
+				uint32 MemoryTypeIndex = 0;
+				const uint32 TypeBits = (1 << DeviceMemoryManager->GetNumMemoryTypes()) - 1;
+				VERIFYVULKANRESULT(Device.GetDeviceMemoryManager().GetMemoryTypeFromProperties(TypeBits, ManualMemoryFlags, &MemoryTypeIndex));
+
+				const FVulkanPoolConfig PoolConfig = MakeManualPoolConfig(BufferUsageFlags, ManualMemoryFlags, GetPoolSizeForMemoryType(MemoryTypeIndex, false));
+				DedicatedSubAllocatedPoolAllocators.Add(MakeUnique<FVulkanPoolAllocator>(Device, PoolConfig, GetPlacedPoolCount() + DedicatedSubAllocatedPoolAllocators.Num()));
+			}
+		}
 	}
 
 	FVulkanPoolAllocator* FMemoryManager::FindOrCreatePoolAllocator(const FVulkanPoolConfig& InConfig)
 	{
 		if (InConfig.Strategy == ERHIResourceAllocationStrategy::ManualSubAllocation)
 		{
+			// Go through dedicated allocators that don't require a lock first
+			for (const TUniquePtr<FVulkanPoolAllocator>& PoolAllocator : DedicatedSubAllocatedPoolAllocators)
+			{
+				if (PoolAllocator->SupportsAllocation(InConfig))
+				{
+					return PoolAllocator.Get();
+				}
+			}
+
 			// Look for an existing pool with the read-only lock
 			{
 				FRWScopeLock ScopedLock(ManuallySubAllocatedPoolAllocatorsLock, SLT_ReadOnly);
@@ -2410,7 +2466,7 @@ namespace VulkanRHI
 				}
 			}
 
-			const uint32 NewAllocatorIndex = GetPlacedPoolCount() + (uint32)ManuallySubAllocatedPoolAllocators.Num();
+			const uint32 NewAllocatorIndex = GetPlacedPoolCount() + (uint32)DedicatedSubAllocatedPoolAllocators.Num() + (uint32)ManuallySubAllocatedPoolAllocators.Num();
 			if (NewAllocatorIndex >= (uint32)MAX_uint16)
 			{
 				return nullptr;
@@ -2494,7 +2550,7 @@ namespace VulkanRHI
 
 	void FMemoryManager::GetPoolAllocatorsSnapshot(TArray<FVulkanPoolAllocator*>& OutPoolAllocators)
 	{
-		OutPoolAllocators.Reset(GetPlacedPoolCount() + ManuallySubAllocatedPoolAllocators.Num());
+		OutPoolAllocators.Reset(GetPlacedPoolCount() + DedicatedSubAllocatedPoolAllocators.Num() + ManuallySubAllocatedPoolAllocators.Num());
 
 		// Placed resource pools
 		for (uint32 ResourceTypeIndex = 0; ResourceTypeIndex < (uint32)EVulkanResourceType::Count; ++ResourceTypeIndex)
@@ -2506,6 +2562,11 @@ namespace VulkanRHI
 					OutPoolAllocators.Add(PlacedResourcePoolAllocators[ResourceTypeIndex][MemoryTypeIndex].Get());
 				}
 			}
+		}
+
+		for (const TUniquePtr<FVulkanPoolAllocator>& PoolAllocator : DedicatedSubAllocatedPoolAllocators)
+		{
+			OutPoolAllocators.Add(PoolAllocator.Get());
 		}
 
 		FRWScopeLock ScopedLock(ManuallySubAllocatedPoolAllocatorsLock, SLT_ReadOnly);
@@ -2523,10 +2584,14 @@ namespace VulkanRHI
 			const uint32 MemoryTypeIndex = InAllocatorIndex % DeviceMemoryManager->GetNumMemoryTypes();
 			return *PlacedResourcePoolAllocators[ResourceIndex][MemoryTypeIndex];
 		}
+		else if (InAllocatorIndex < GetPlacedPoolCount() + DedicatedSubAllocatedPoolAllocators.Num())
+		{
+			return *DedicatedSubAllocatedPoolAllocators[InAllocatorIndex - GetPlacedPoolCount()];
+		}
 		else
 		{
 			FRWScopeLock ScopedLock(ManuallySubAllocatedPoolAllocatorsLock, SLT_ReadOnly);
-			return *ManuallySubAllocatedPoolAllocators[InAllocatorIndex - GetPlacedPoolCount()];
+			return *ManuallySubAllocatedPoolAllocators[InAllocatorIndex - GetPlacedPoolCount() - DedicatedSubAllocatedPoolAllocators.Num()];
 		}
 	}
 
@@ -2572,6 +2637,8 @@ namespace VulkanRHI
 					PlacedResourcePoolAllocators[ResourceTypeIndex][MemoryTypeIndex] = nullptr;
 				}
 			}
+
+			DedicatedSubAllocatedPoolAllocators.Empty();
 
 			FRWScopeLock ScopedLock(ManuallySubAllocatedPoolAllocatorsLock, SLT_Write);
 			ManuallySubAllocatedPoolAllocators.Empty();
@@ -3651,11 +3718,41 @@ namespace VulkanRHI
 					continue;
 				}
 
-				VULKAN_LOGMEMORY("PoolAllocator %d, Memory Type Index %d: %llu pages, %6.2fmb total, %6.2fmb used in %llu buffer / %llu image allocations",
-					PoolAllocator->GetAllocatorIndex(), MemoryTypeIndex, PoolStats.Pages,
+				FString PoolDetails;
+				if (PoolAllocator->GetConfig().Strategy == ERHIResourceAllocationStrategy::ManualSubAllocation)
+				{
+					check(PoolStats.UsedImageMemory == 0);
+					check(PoolAllocator->GetConfig().GetResourceType() == EVulkanResourceType::Buffer);
+					PoolDetails = FString::Printf(TEXT(" %6.2fmb used in %llu buffer allocations, BufferUsage=[%s]"),
+						PoolStats.UsedBufferMemory / (1024.f * 1024.f),
+						PoolStats.BufferAllocations,
+						VK_FLAGS_TO_STRING(VkBufferUsageFlags, PoolAllocator->GetConfig().BufferUsageFlags)
+					);
+				}
+				else if (PoolAllocator->GetConfig().GetResourceType() == EVulkanResourceType::Buffer)
+				{
+					check(PoolStats.UsedImageMemory == 0);
+					PoolDetails = FString::Printf(TEXT(" %6.2fmb used in %llu buffer allocations"),
+						PoolStats.UsedBufferMemory / (1024.f * 1024.f),
+						PoolStats.BufferAllocations
+					);
+				}
+				else if (PoolAllocator->GetConfig().GetResourceType() == EVulkanResourceType::Image)
+				{
+					check(PoolStats.UsedBufferMemory == 0);
+					PoolDetails = FString::Printf(TEXT(" %6.2fmb used in %llu image allocations"),
+						PoolStats.UsedImageMemory / (1024.f * 1024.f),
+						PoolStats.ImageAllocations
+					);
+				}
+
+				VULKAN_LOGMEMORY("PoolAllocator %2d, %ls, Memory Type Index %d: %llu pages, %6.2fmb total, %ls, MemoryFlags=[%ls]",
+					PoolAllocator->GetAllocatorIndex(),
+					(PoolAllocator->GetConfig().Strategy == ERHIResourceAllocationStrategy::PlacedResource) ? TEXT("Placed") : TEXT("Manual"),
+					MemoryTypeIndex, PoolStats.Pages,
 					PoolStats.TotalMemory / (1024.f * 1024.f),
-					(PoolStats.UsedBufferMemory + PoolStats.UsedImageMemory) / (1024.f * 1024.f),
-					PoolStats.BufferAllocations, PoolStats.ImageAllocations);
+					*PoolDetails,
+					VK_FLAGS_TO_STRING(VkMemoryPropertyFlags, PoolStats.MemoryFlags));
 
 				HeapSummary[MemoryProperties.memoryTypes[MemoryTypeIndex].heapIndex] += PoolStats;
 			}
@@ -4081,7 +4178,7 @@ namespace VulkanRHI
 	void FMemoryManager::AllocUniformBuffer(FVulkanAllocation& OutAllocation, uint32 Size)
 	{
 		const int32 UBAlignment = FMath::Max<uint32>(Device.GetLimits().minUniformBufferOffsetAlignment, 16u);
-		if (!AllocateBufferPooled(OutAllocation, nullptr, Size, UBAlignment, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, EVulkanAllocationMetaUniformBuffer, __FILE__, __LINE__))
+		if (!AllocateBufferPooled(OutAllocation, nullptr, Size, UBAlignment, kUniformBufferUsageFlags, kUniformBufferMemoryFlags, EVulkanAllocationMetaUniformBuffer, __FILE__, __LINE__))
 		{
 			HandleOOM(false);
 			checkNoEntry();
