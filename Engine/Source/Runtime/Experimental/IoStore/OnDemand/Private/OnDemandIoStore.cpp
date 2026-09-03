@@ -807,6 +807,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 	ResolveChunksToInstall(
 		PackageStoreBackend,
 		ContainersForInstallation,
+		Args.MountId,
 		PackageIdsToInstall,
 		Args.ExcludedPackageIds,
 		bIncludeSoftReferences,
@@ -851,6 +852,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 	ResolveChunksToInstall(
 		PackageStoreBackend,
 		ContainersForInstallation,
+		Args.MountId,
 		PackageIdsToInstall,
 		Args.ExcludedPackageIds,
 		bIncludeSoftReferences,

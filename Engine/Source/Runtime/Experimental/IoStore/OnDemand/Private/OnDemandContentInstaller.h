@@ -62,6 +62,7 @@ void VisitPackageDependencies(
 void ResolveChunksToInstall(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FSharedOnDemandContainer>& Containers,
+	const FStringView MountId,
 	const TSet<FPackageId>& PackageIds,
 	const TArray<FPackageId>& ExcludedPackageIds,
 	bool bIncludeSoftReferences,

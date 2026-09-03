@@ -324,6 +324,7 @@ static bool IsPackageStoreEntryMissing(EPackageStoreEntryStatus EntryStatus)
 void ResolveChunksToInstall(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FSharedOnDemandContainer>& Containers,
+	const FStringView MountId,
 	const TSet<FPackageId>& PackageIds,
 	const TArray<FPackageId>& ExcludedPackageIds,
 	bool bIncludeSoftReferences,
@@ -336,7 +337,12 @@ void ResolveChunksToInstall(
 	{
 		FOnDemandChunkInfoList& ResolvedChunks = OutResolvedContainerChunks.AddContainer(Container);
 
-		// Always install ShaderCodeLibrary chunks. Resolving shader chunks requires a second installer request 
+		if (Container->MountId != MountId)
+		{
+			continue;
+		}
+
+		// Install ShaderCodeLibrary chunks for the requested MountId. Resolving shader chunks requires a second installer request 
 		// after the ShaderCodeLibrary chunks are installed and the ShaderCodeLibrary is mounted. See GameFeatureSubsystem for an example.
 		// Shader library header chunks are keyed by (LibraryName, FormatName) rather than by package, so they are
 		// unreachable from the package walk below and cannot be named by a tag set either.
@@ -1150,6 +1156,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	Private::ResolveChunksToInstall(
 		IoStore.PackageStoreBackend,
 		ContainersForInstallation,
+		InstallRequest.Args.MountId,
 		PackageIdsToInstall,
 		InstallRequest.Args.ExcludedPackageIds,
 		bIncludeSoftReferences,
