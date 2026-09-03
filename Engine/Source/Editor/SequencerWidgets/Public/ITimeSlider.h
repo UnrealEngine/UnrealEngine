@@ -119,6 +119,9 @@ public:
 	/** Get the current selection range for this controller */
 	SEQUENCERWIDGETS_API virtual TRange<FFrameNumber> GetSelectionRange() const;
 
+	/** Get the current marked frames for this controller, one inclusive frame range per mark or mark range */
+	SEQUENCERWIDGETS_API virtual TArray<TRange<FFrameNumber>> GetMarkedFrameRanges() const;
+
 	/** Get the current time for the Scrub handle which indicates what range is being evaluated. */
 	SEQUENCERWIDGETS_API virtual FFrameTime GetScrubPosition() const;
 

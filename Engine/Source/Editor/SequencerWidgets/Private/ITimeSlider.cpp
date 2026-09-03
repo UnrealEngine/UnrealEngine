@@ -29,6 +29,11 @@ TRange<FFrameNumber> ITimeSliderController::GetSelectionRange() const
 	return TRange<FFrameNumber>();
 }
 
+TArray<TRange<FFrameNumber>> ITimeSliderController::GetMarkedFrameRanges() const
+{
+	return TArray<TRange<FFrameNumber>>();
+}
+
 FFrameTime ITimeSliderController::GetScrubPosition() const
 {
 	return FFrameTime();

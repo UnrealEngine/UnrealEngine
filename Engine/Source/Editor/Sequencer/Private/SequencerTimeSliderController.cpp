@@ -2704,6 +2704,21 @@ int32 FSequencerTimeSliderController::OnPaintViewArea( const FGeometry& Allotted
 	return LayerId;
 }
 
+TArray<TRange<FFrameNumber>> FSequencerTimeSliderController::GetMarkedFrameRanges() const
+{
+	const TArray<FMovieSceneMarkedFrame> MarkedFrames = TimeSliderArgs.MarkedFrames.Get(TArray<FMovieSceneMarkedFrame>());
+
+	TArray<TRange<FFrameNumber>> MarkedFrameRanges;
+	MarkedFrameRanges.Reserve(MarkedFrames.Num());
+
+	for (const FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
+	{
+		MarkedFrameRanges.Add(TRange<FFrameNumber>::Inclusive(MarkedFrame.GetStartFrame(), MarkedFrame.GetEndFrame()));
+	}
+
+	return MarkedFrameRanges;
+}
+
 void FSequencerTimeSliderController::SetStoppedPosition(FFrameTime InTime)
 {
 	if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
