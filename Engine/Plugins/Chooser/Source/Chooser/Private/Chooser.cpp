@@ -213,6 +213,20 @@ void UChooserTable::Compile(bool bForce)
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+void UChooserTable::CompileAll(bool bForce)
+{
+	Compile(bForce);
+	for (UObject* NestedObject :  NestedObjects)
+	{
+		if (UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
+		{
+			NestedChooser->Compile(bForce);
+		}
+	}
+}
+#endif
+
 void UChooserTable::Serialize(FArchive& Ar)
 {
 #if WITH_EDITORONLY_DATA
