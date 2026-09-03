@@ -348,7 +348,6 @@ static int compute_edit_distance(const char* s1, const char* s2, int max_dist)
 		for (y = 1, lastdiag = x - 1; y <= s1len; y++)
 		{
 			olddiag = column[y];
-			STB_COMMON_ASSERT(y - 1 < strlen(s1) && y > 1);
 			column[y] = MIN3(column[y] + 1, column[y - 1] + 1, lastdiag + (s1[y - 1] == s2[x - 1] ? 0 : 1));
 			lastdiag = olddiag;
 		}
@@ -2163,11 +2162,17 @@ static int parse_directive_after_hash(const char** ptr_p, int* newlines)
 	const char* start;
 	p = preprocessor_skip_whitespace_in_directive(p, newlines);
 	start = p;
-	while (char_is_pp_identifier_first(*p))
+	// digits are part of the identifier here, so that e.g. "#define2" doesn't scan as "define" with a
+	// stray "2" left over.  None of the directive names contain digits, so this doesn't move any hash.
+	while (char_is_pp_identifier(*p))
 		sum += (uint8)*p++;
 	sum &= (DIRECTIVE_HASH_SIZE - 1);
 
-	if (fast_preprocess_string_equals_short(start, directive_hash[sum].name, directive_hash[sum].name_len) && !char_is_pp_identifier(directive_hash[sum].name_len))
+	// The length test is what keeps a longer identifier that merely starts with a directive name, and
+	// whose characters happen to sum to the same slot, from being accepted as that directive -- e.g.
+	// "#elsea_" sums into the "#else" slot and would otherwise silently invert a conditional block.
+	if ((size_t)(p - start) == directive_hash[sum].name_len &&
+		fast_preprocess_string_equals_short(start, directive_hash[sum].name, directive_hash[sum].name_len))
 	{
 		*ptr_p = p;
 		return sum;

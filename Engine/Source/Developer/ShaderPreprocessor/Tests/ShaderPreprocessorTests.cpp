@@ -493,6 +493,65 @@ TEST_CASE("Shaders::ShaderPreprocessor::IncorrectIdentifier", "[EditorContext][E
 	CHECK(HasDiagnosticContaining(Result, "Unrecognized preprocessor directive '#defineBAD_DEFINE_WITH_A_VERY_LONG_NAME_OVER_64_CHARACTERS_USED_'"));
 }
 
+// A directive is matched by hashing the sum of its characters modulo 32, so an identifier that merely
+// starts with a directive name can land in that directive's slot. These check that such an identifier is
+// rejected rather than being run as the directive it collided with.
+TEST_CASE("Shaders::ShaderPreprocessor::DirectiveNameIsNotAPrefixMatch", "[EditorContext][EngineFilter]")
+{
+	{
+		// "ifa_" sums to 399, and 399 % 32 is the "#if" slot. This used to be accepted as #if with " 0"
+		// as its expression, silently discarding the block instead of reporting an unknown directive.
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "ifa_ 0\n"
+			"int x = 1;\n"
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Unrecognized preprocessor directive '#ifa_'"));
+	}
+
+	{
+		// "elsea_" sums to 617, and 617 % 32 is the "#else" slot. Run as #else this inverted the
+		// conditional and emitted the second branch, and reported nothing at all: the whole identifier
+		// had been consumed, so the directive's "expected end of line" check saw nothing after it.
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "if 0\n"
+			"int inside = 1;\n"
+			"#" "elsea_\n"
+			"int outside = 2;\n"
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		// an unknown directive inside a skipped block is ignored, as it should be, so nothing is reported
+		CHECK(Result.NumDiagnostics == 0);
+		CHECK(ResultContains(Result, "inside") == false);
+		CHECK(ResultContains(Result, "outside") == false);
+	}
+
+	{
+		// Trailing digits are part of the identifier. "#define2" used to scan as "#define" with a
+		// leftover "2", which reported a confusing invalid-character error against the macro name.
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define2 FOO 1\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Unrecognized preprocessor directive '#define2'"));
+	}
+
+	{
+		// the real directives must still be recognised, including at the boundary the length test added
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "if 1\n"
+			"int kept = 1;\n"
+			"#" "else\n"
+			"int dropped = 2;\n"
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		CHECK(ResultContains(Result, "kept"));
+		CHECK(ResultContains(Result, "dropped") == false);
+	}
+}
+
 TEST_CASE("Shaders::ShaderPreprocessor::SelfReferentialMacroExpansion", "[EditorContext][EngineFilter]")
 {
 	FShaderSource Source(ANSITEXTVIEW(
