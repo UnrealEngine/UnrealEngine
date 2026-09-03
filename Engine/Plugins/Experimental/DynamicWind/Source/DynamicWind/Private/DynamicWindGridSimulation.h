@@ -48,6 +48,13 @@ public:
 	/** Inflow condition for the field. Retained if the simulation does not exist yet. */
 	void SetGlobalWind(const FDynamicWindParameters& Parameters);
 
+	/**
+	 * Input to the sim as a 3D vector field RT. The caller is responsible for filling it.
+	 */
+	UTextureRenderTargetVolume* GetInputVolumeRT() const { return InputVolumeRT; }
+
+
+
 private:
 	void ApplyGlobalWindToSim() const;
 
@@ -60,7 +67,7 @@ private:
 
 	/** Event driven, not polled: the controller, pawn, and asset load events all call this. */
 	void TryInitialize();
-	void CreateOutputVolumeRT();
+	void CreateVolumeRTs();
 	void InitializeSimParameters();
 
 	/** Registers or updates the external volume from the UV-to-world matrix the simulation exposes. */
@@ -108,6 +115,10 @@ private:
 	/** The single volume registered with the external-volume API. Written by the simulation. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTargetVolume> OutputVolumeRT;
+
+	/** Read by the simulation as an input velocity. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTargetVolume> InputVolumeRT;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraDataChannelAsset> WindInjectionNDC;

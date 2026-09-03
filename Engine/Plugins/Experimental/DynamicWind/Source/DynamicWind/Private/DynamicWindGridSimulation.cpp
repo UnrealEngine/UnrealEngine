@@ -39,7 +39,8 @@ namespace
 	const FName NameGlobalWindDirection		= FName("GlobalWindDirection");
 	const FName NameGlobalWindSpeed			= FName("GlobalWindSpeed");
 	const FName NameOutputVolumeRT			= FName("VelocityRT");
-	const FName NameWorldGridSize			= FName("WorldSpaceSize");	
+	const FName NameInputVolumeRT			= FName("InputVelocityRT");
+	const FName NameWorldGridSize			= FName("WorldSpaceSize");		
 	const FName NameGridMotionOffsetIndexX	= FName("GridMotionOffsetIndexX");
 	const FName NameGridMotionOffsetIndexY	= FName("GridMotionOffsetIndexY");
 	const FName NameGridMotionOffsetIndexZ	= FName("GridMotionOffsetIndexZ");
@@ -347,7 +348,7 @@ void UDynamicWindGridSimulation::TryInitialize()
 	const double WorldCellSize = Settings->OutputVolume.GetCellSize();
 	const FVector SpawnLocation = TrackedLocation.GridSnap(WorldCellSize);
 
-	CreateOutputVolumeRT();
+	CreateVolumeRTs();
 
 	NiagaraWindGridSimulation = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 		WeakWorld.Get(), GridTemplate, SpawnLocation, FRotator::ZeroRotator, FVector::OneVector,
@@ -372,12 +373,15 @@ void UDynamicWindGridSimulation::TryInitialize()
 	UE_LOGF(LogDynamicWind, Log, "Wind grid initialized at %ls", *SpawnLocation.ToCompactString());
 }
 
-void UDynamicWindGridSimulation::CreateOutputVolumeRT()
+void UDynamicWindGridSimulation::CreateVolumeRTs()
 {
 	// Niagara's render target volume DI owns the dimensions, format, clear colour and UAV flag, and re-initializes the 
 	// target when they do not match. Sizing it here would be overwritten on the first tick.
 	OutputVolumeRT = NewObject<UTextureRenderTargetVolume>(this);
 	check(OutputVolumeRT);
+
+	InputVolumeRT = NewObject<UTextureRenderTargetVolume>(this);
+	check(InputVolumeRT);
 }
 
 void UDynamicWindGridSimulation::InitializeSimParameters()
@@ -393,6 +397,7 @@ void UDynamicWindGridSimulation::InitializeSimParameters()
 	NiagaraWindGridSimulation->SetVariableInt(NameResolutionMaxAxis, Settings->OutputVolume.ResolutionMaxAxis);
 	NiagaraWindGridSimulation->SetVariableVec3(NameWorldGridSize, Settings->OutputVolume.WorldSize);
 	NiagaraWindGridSimulation->SetVariableTextureRenderTarget(NameOutputVolumeRT, OutputVolumeRT);
+	NiagaraWindGridSimulation->SetVariableTextureRenderTarget(NameInputVolumeRT, InputVolumeRT);
 
 	// Applies wind set before the simulation existed, which is the normal case.
 	ApplyGlobalWindToSim();
@@ -648,6 +653,7 @@ void UDynamicWindGridSimulation::Shutdown()
 	}
 
 	OutputVolumeRT = nullptr;
+	InputVolumeRT = nullptr;
 	WindInjectionNDC = nullptr;
 	LoadedGridTemplate = nullptr;
 	WindSubsystem = nullptr;
