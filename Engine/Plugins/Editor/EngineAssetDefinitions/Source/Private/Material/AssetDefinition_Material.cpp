@@ -21,6 +21,13 @@ EAssetCommandResult UAssetDefinition_Material::OpenAssets(const FAssetOpenArgs& 
 	return EAssetCommandResult::Handled;
 }
 
+FAssetOpenSupport UAssetDefinition_Material::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const
+{
+	// Cooked/Read-Only materials open in a read-only editor that shows the preview and base properties without the graph
+	return FAssetOpenSupport(OpenSupportArgs.OpenMethod,
+		OpenSupportArgs.OpenMethod == EAssetOpenMethod::Edit || OpenSupportArgs.OpenMethod == EAssetOpenMethod::View);
+}
+
 EAssetCommandResult UAssetDefinition_Material::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
 {
 	UMaterial* OldMaterial = Cast<UMaterial>(DiffArgs.OldAsset);

@@ -13,6 +13,7 @@ struct FMaterialEditorApplicationModes
 {
 	// Mode identifiers
 	static UE_API const FName StandardMaterialEditorMode;
+	static UE_API const FName ViewMaterialEditorMode;
 	static FText GetLocalizedMode(const FName InMode)
 	{
 		static TMap< FName, FText > LocModes;
@@ -20,6 +21,7 @@ struct FMaterialEditorApplicationModes
 		if (LocModes.Num() == 0)
 		{
 			LocModes.Add(StandardMaterialEditorMode, NSLOCTEXT("MaterialEditor", "StandardMaterialEditorMode", "Graph"));
+			LocModes.Add(ViewMaterialEditorMode, NSLOCTEXT("MaterialEditor", "ViewMaterialEditorMode", "View"));
 		}
 
 		check(InMode != NAME_None);
@@ -28,6 +30,8 @@ struct FMaterialEditorApplicationModes
 		return *OutDesc;
 	}
 	static UE_API TSharedPtr<FTabManager::FLayout> GetDefaultEditorLayout(TSharedPtr<class FMaterialEditor> InMaterialEditor);
+	static UE_API TSharedPtr<FTabManager::FLayout> GetViewModeEditorLayout();
+
 private:
 	FMaterialEditorApplicationModes() {}
 };
@@ -46,6 +50,21 @@ protected:
 
 	// Set of spawnable tabs handled by workflow factories
 	FWorkflowAllowedTabSet MaterialEditorTabFactories;
+};
+
+/**
+ * Application mode used when the material is opened in View mode (EAssetOpenMethod::View). 
+ * Shows the preview viewport and the material base properties without exposing the graph.
+ */
+class FMaterialEditorViewApplicationMode : public FApplicationMode
+{
+public:
+	UE_API FMaterialEditorViewApplicationMode(TSharedPtr<class FMaterialEditor> InMaterialEditor);
+
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+
+protected:
+	TWeakPtr<FMaterialEditor> MyMaterialEditor;
 };
 
 #undef UE_API

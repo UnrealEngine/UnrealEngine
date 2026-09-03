@@ -39,6 +39,14 @@ EAssetCommandResult UAssetDefinition_MaterialFunction::OpenAssets(const FAssetOp
 	return EAssetCommandResult::Handled;
 }
 
+FAssetOpenSupport UAssetDefinition_MaterialFunction::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const
+{
+	// Cooked/Read-Only functions open in a read-only editor that shows the preview and base properties without the
+	// graph. Function instance asset definitions derive from this so it also includes them but they open in the material instance editor.
+	return FAssetOpenSupport(OpenSupportArgs.OpenMethod,
+		OpenSupportArgs.OpenMethod == EAssetOpenMethod::Edit || OpenSupportArgs.OpenMethod == EAssetOpenMethod::View);
+}
+
 UThumbnailInfo* UAssetDefinition_MaterialFunction::LoadThumbnailInfo(const FAssetData& InAsset) const
 {
 	return UE::Editor::FindOrCreateThumbnailInfo(InAsset.GetAsset(), USceneThumbnailInfoWithPrimitive::StaticClass());

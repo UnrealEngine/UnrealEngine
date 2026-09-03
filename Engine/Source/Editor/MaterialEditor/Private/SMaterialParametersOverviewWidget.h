@@ -73,11 +73,14 @@ public:
 	SLATE_ARGUMENT(UMaterialEditorPreviewParameters*, InMaterialEditorInstance)
 	SLATE_ARGUMENT(TSharedPtr<class IPropertyRowGenerator>, InGenerator)
 	SLATE_EVENT(FSelectMaterialNode, SelectMaterialNode)
+	SLATE_ATTRIBUTE(bool, InIsEditable)
 	SLATE_END_ARGS()
 	void Refresh();
 	void Construct(const FArguments& InArgs);
 	void UpdateEditorInstance(UMaterialEditorPreviewParameters* InMaterialEditorInstance);
 	TSharedPtr<class IPropertyRowGenerator> GetGenerator();
+
+	bool IsEditable() const { return IsEditableAttribute.Get(true); }
 
 private:
 	const FSlateBrush* GetBackgroundImage() const;
@@ -93,7 +96,9 @@ private:
 
 	TSharedPtr<class SScrollBar> ExternalScrollbar;
 	TWeakPtr<class IPropertyRowGenerator> Generator;
-	
+
+	/** True unless the hosting editor is read-only */
+	TAttribute<bool> IsEditableAttribute;
 };
 
 // ********* SMaterialParametersOverviewTree *******
@@ -113,6 +118,7 @@ public:
 	SLATE_ARGUMENT(TSharedPtr<SMaterialParametersOverviewPanel>, InOwner)
 	SLATE_ARGUMENT(TSharedPtr<SScrollBar>, InScrollbar)
 	SLATE_EVENT(FSelectMaterialNode, SelectMaterialNode)
+	SLATE_ATTRIBUTE(bool, InIsEditable)
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -133,6 +139,8 @@ public:
 	TWeakPtr<SMaterialParametersOverviewPanel> GetOwner() { return Owner; }
 	bool HasAnyParameters() const { return bHasAnyParameters; }
 
+	bool IsEditable() const { return IsEditableAttribute.Get(true); }
+
 	FDetailColumnSizeData& GetColumnSizeData() { return ColumnSizeData; }
 
 	virtual bool Private_OnItemDoubleClicked(TSharedPtr<FSortedParamData> TheItem) override;
@@ -150,6 +158,9 @@ private:
 	TWeakPtr<SMaterialParametersOverviewPanel> Owner;
 
 	bool bHasAnyParameters;
+
+	/** True unless the hosting editor is read-only */
+	TAttribute<bool> IsEditableAttribute;
 	
 	FDetailColumnSizeData ColumnSizeData;
 

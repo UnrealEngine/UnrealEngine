@@ -98,6 +98,9 @@ void SMaterialParametersOverviewTreeItem::Construct(const FArguments& InArgs, co
 
 		LeftSideWidget->SetToolTipText(FMaterialPropertyHelpers::GetParameterTooltip(StackParameterData->Parameter, MaterialEditorInstance->PreviewMaterial));
 
+		// Read-only editors keep the tree browsable but lock the value widgets
+		RightSideWidget->SetEnabled(InArgs._InTree->IsEditable());
+
 		RightSidePadding = FMargin(12.0f, 0.0f, 2.0f, 0.0f);	// Match DetailWidgetConstants::RightRowPadding
 	}
 // END PROPERTY
@@ -108,6 +111,8 @@ void SMaterialParametersOverviewTreeItem::Construct(const FArguments& InArgs, co
 		FNodeWidgets NodeWidgets = StackParameterData->ParameterNode->CreateNodeWidgets();
 		LeftSideWidget = NodeWidgets.NameWidget.ToSharedRef();
 		RightSideWidget = NodeWidgets.ValueWidget.ToSharedRef();
+
+		RightSideWidget->SetEnabled(InArgs._InTree->IsEditable());
 
 		RightSidePadding = FMargin(12.0f, 0.0f, 2.0f, 0.0f);	// Match DetailWidgetConstants::RightRowPadding
 	}
@@ -195,6 +200,7 @@ void SMaterialParametersOverviewTree::Construct(const FArguments& InArgs)
 	MaterialEditorInstance = InArgs._InMaterialEditorInstance;
 	Owner = InArgs._InOwner;
 	SelectMaterialNodeDelegate = InArgs._SelectMaterialNode;
+	IsEditableAttribute = InArgs._InIsEditable;
 	CreateGroupsWidget();
 
 	STreeView<TSharedPtr<FSortedParamData>>::Construct(
@@ -535,6 +541,7 @@ void SMaterialParametersOverviewPanel::Refresh()
 					.Text(LOCTEXT("SaveChild", "Save Child"))
 					.HAlign(HAlign_Center)
 					.OnClicked(OnChildButtonClicked)
+					.IsEnabled(IsEditableAttribute)
 					.ToolTipText(LOCTEXT("SaveToChildInstance", "Save To Child Instance"))
 				];
 		}
@@ -562,12 +569,14 @@ void SMaterialParametersOverviewPanel::Construct(const FArguments& InArgs)
 	ExternalScrollbar = SNew(SScrollBar);
 	TSharedPtr<IPropertyRowGenerator> InGenerator = InArgs._InGenerator;
 	Generator = InGenerator;
+	IsEditableAttribute = InArgs._InIsEditable;
 
 	NestedTree = SNew(SMaterialParametersOverviewTree)
 		.InMaterialEditorInstance(InArgs._InMaterialEditorInstance)
 		.InOwner(SharedThis(this))
 		.InScrollbar(ExternalScrollbar)
-		.SelectMaterialNode(InArgs._SelectMaterialNode);
+		.SelectMaterialNode(InArgs._SelectMaterialNode)
+		.InIsEditable(IsEditableAttribute);
 
 	MaterialEditorInstance = InArgs._InMaterialEditorInstance;
 	Refresh();

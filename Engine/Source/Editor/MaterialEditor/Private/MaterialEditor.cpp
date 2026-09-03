@@ -630,6 +630,39 @@ void FMaterialEditor::RegisterToolbarTab(const TSharedRef<class FTabManager>& In
 	OnRegisterTabSpawners().Broadcast(InTabManager);
 }
 
+void FMaterialEditor::RegisterViewModeTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
+{
+	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
+
+	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_MaterialEditor", "Material Editor"));
+	auto WorkspaceMenuCategoryRef = WorkspaceMenuCategory.ToSharedRef();
+
+	// Omit all graph related tab spawners
+	InTabManager->RegisterTabSpawner(FMaterialEditorTabs::PreviewTabId, FOnSpawnTab::CreateSP(this, &FMaterialEditor::SpawnTab_Preview) )
+		.SetDisplayName( LOCTEXT("ViewportTab", "Viewport") )
+		.SetGroup( WorkspaceMenuCategoryRef )
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"))
+		.SetReadOnlyBehavior( ETabReadOnlyBehavior::Custom );
+
+	InTabManager->RegisterTabSpawner(FMaterialEditorTabs::PreviewSettingsTabId, FOnSpawnTab::CreateSP(this, &FMaterialEditor::SpawnTab_PreviewSettings))
+		.SetDisplayName( LOCTEXT("PreviewSceneSettingsTab", "Preview Scene Settings") )
+		.SetGroup( WorkspaceMenuCategoryRef )
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"))
+		.SetReadOnlyBehavior( ETabReadOnlyBehavior::Custom );
+
+	InTabManager->RegisterTabSpawner(FMaterialEditorTabs::PropertiesTabId, FOnSpawnTab::CreateSP(this, &FMaterialEditor::SpawnTab_MaterialProperties) )
+		.SetDisplayName( LOCTEXT("DetailsTab", "Details") )
+		.SetGroup( WorkspaceMenuCategoryRef )
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"))
+		.SetReadOnlyBehavior( ETabReadOnlyBehavior::Custom );
+
+	InTabManager->RegisterTabSpawner(FMaterialEditorTabs::ParameterDefaultsTabId, FOnSpawnTab::CreateSP(this, &FMaterialEditor::SpawnTab_ParameterDefaults))
+		.SetDisplayName(LOCTEXT("ParametersTab", "Parameters"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"))
+		.SetReadOnlyBehavior( ETabReadOnlyBehavior::Custom );
+}
+
 void FMaterialEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	DocumentManager->SetTabManager(InTabManager);
@@ -768,20 +801,6 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 	BindCommands();
 	RegisterToolBar();
 
-	TSharedPtr<FMaterialEditor> ThisPtr(SharedThis(this));
-	DocumentManager->Initialize(ThisPtr);
-
-	// Register the document factories
-	{
-		TSharedRef<FDocumentTabFactory> GraphEditorFactory = MakeShareable(new FMaterialGraphEditorSummoner(ThisPtr,
-			FMaterialGraphEditorSummoner::FOnCreateGraphEditorWidget::CreateSP(this, &FMaterialEditor::CreateGraphEditorWidget)
-		));
-
-		// Also store off a reference to the grapheditor factory so we can find all the tabs spawned by it later.
-		GraphEditorTabFactoryPtr = GraphEditorFactory;
-		DocumentManager->RegisterDocumentFactory(GraphEditorFactory);
-	}
-
 	const bool bCreateDefaultStandaloneMenu = true;
 	const bool bCreateDefaultToolbar = true;
 
@@ -800,11 +819,38 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 	ExtendToolbar();
 	RegenerateMenusAndToolbars();
 
+	if (GetOpenMethod() == EAssetOpenMethod::View)
 	{
+		AddApplicationMode(
+			FMaterialEditorApplicationModes::ViewMaterialEditorMode,
+			MakeShareable(new FMaterialEditorViewApplicationMode(SharedThis(this))));
+		SetCurrentMode(FMaterialEditorApplicationModes::ViewMaterialEditorMode);
+	}
+	else
+	{
+		TSharedPtr<FMaterialEditor> ThisPtr(SharedThis(this));
+		DocumentManager->Initialize(ThisPtr);
+
+		//Register the document factories for graph viewing
+		TSharedRef<FDocumentTabFactory> GraphEditorFactory = MakeShareable(new FMaterialGraphEditorSummoner(ThisPtr, 
+			FMaterialGraphEditorSummoner::FOnCreateGraphEditorWidget::CreateSP(this, &FMaterialEditor::CreateGraphEditorWidget)));
+
+		// Also store off a reference to the grapheditor factory so we can find all the tabs spawned by it later.
+		GraphEditorTabFactoryPtr = GraphEditorFactory;
+		DocumentManager->RegisterDocumentFactory(GraphEditorFactory);
+	 
 		AddApplicationMode(
 			FMaterialEditorApplicationModes::StandardMaterialEditorMode,
 			MakeShareable(new FMaterialEditorApplicationMode(SharedThis(this))));
 		SetCurrentMode(FMaterialEditorApplicationModes::StandardMaterialEditorMode);
+	}
+
+	// In read-only mode, lock the details panel (no-op when editable)
+	MaterialDetailsView->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateSP(this, &FMaterialEditor::IsEditable));
+	if (!IsEditable())
+	{
+		// No graph selection events will ever fire in View mode
+		OnSelectedNodesChanged(TSet<UObject*>());
 	}
 
 	// @todo toolkit world centric editing
@@ -1850,7 +1896,8 @@ void FMaterialEditor::CreateInternalWidgets()
 	MaterialParametersOverviewWidget = SNew(SMaterialParametersOverviewPanel)
 		.InMaterialEditorInstance(MaterialEditorInstance)
 		.InGenerator(Generator)
-		.SelectMaterialNode(this, &FMaterialEditor::JumpToNodeByGuid);
+		.SelectMaterialNode(this, &FMaterialEditor::JumpToNodeByGuid)
+		.InIsEditable(TAttribute<bool>::CreateSP(this, &FMaterialEditor::IsEditable));
 
 	Generator->OnFinishedChangingProperties().AddSP(this, &FMaterialEditor::OnFinishedChangingParametersFromOverview);
 	Generator->OnRowsRefreshed().AddSP(this, &FMaterialEditor::GeneratorRowsRefreshed);
@@ -2415,6 +2462,12 @@ bool FMaterialEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 {
 	DestroyColorPicker();
 
+	// Nothing can be modified in read-only mode, so never prompt to save.
+	if (!IsEditable())
+	{
+		return true;
+	}
+
 	// If the asset has been deleted, we don't want to show the save changes prompt
 	if(InCloseReason == EAssetEditorCloseReason::AssetForceDeleted)
 	{
@@ -2740,11 +2793,17 @@ void FMaterialEditor::SaveEditorSettings()
 	if ( EditorOptions )
 	{
 		EditorOptions->bRealtimeMaterialViewport	= PreviewViewport->IsRealtime();
-		EditorOptions->bHideUnusedConnectorsSetting	= IsOnHideConnectorsChecked();
-		EditorOptions->bAlwaysRefreshAllPreviews	= IsOnAlwaysRefreshAllPreviews();
-		EditorOptions->bRealtimeExpressionViewport	= IsToggleRealTimeExpressionsChecked();
-		EditorOptions->bLivePreviewUpdate           = IsToggleLivePreviewChecked();
-		EditorOptions->bHideUnrelatedNodes          = bHideUnrelatedNodes;
+
+		// Don't override settings for properties not used in View mode
+		if (IsEditable())
+		{
+			EditorOptions->bHideUnusedConnectorsSetting	= IsOnHideConnectorsChecked();
+			EditorOptions->bAlwaysRefreshAllPreviews	= IsOnAlwaysRefreshAllPreviews();
+			EditorOptions->bRealtimeExpressionViewport	= IsToggleRealTimeExpressionsChecked();
+			EditorOptions->bLivePreviewUpdate           = IsToggleLivePreviewChecked();
+			EditorOptions->bHideUnrelatedNodes          = bHideUnrelatedNodes;
+		}
+
 		EditorOptions->SaveConfig();
 	}
 }
@@ -3526,11 +3585,13 @@ void FMaterialEditor::BindCommands()
 
 	ToolkitCommands->MapAction(
 		FGenericCommands::Get().Undo,
-		FExecuteAction::CreateSP(this, &FMaterialEditor::UndoGraphAction));
+		FExecuteAction::CreateSP(this, &FMaterialEditor::UndoGraphAction),
+		FCanExecuteAction::CreateSP(this, &FMaterialEditor::IsEditable));
 
 	ToolkitCommands->MapAction(
 		FGenericCommands::Get().Redo,
-		FExecuteAction::CreateSP(this, &FMaterialEditor::RedoGraphAction));
+		FExecuteAction::CreateSP(this, &FMaterialEditor::RedoGraphAction),
+		FCanExecuteAction::CreateSP(this, &FMaterialEditor::IsEditable));
 
 	ToolkitCommands->MapAction(
 		Commands.CameraHome,
@@ -3540,12 +3601,12 @@ void FMaterialEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.CleanUnusedExpressions,
 		FExecuteAction::CreateSP(this, &FMaterialEditor::CleanUnusedExpressions),
-		FCanExecuteAction() );
+		FCanExecuteAction::CreateSP(this, &FMaterialEditor::IsEditable) );
 
 	ToolkitCommands->MapAction(
 		Commands.FixupMismatchedSamplers,
 		FExecuteAction::CreateSP(this, &FMaterialEditor::FixupMismatchedSamplerExpressions),
-		FCanExecuteAction() );
+		FCanExecuteAction::CreateSP(this, &FMaterialEditor::IsEditable) );
 
 	ToolkitCommands->MapAction(
 		Commands.ShowHideConnectors,
@@ -3666,7 +3727,8 @@ void FMaterialEditor::BindCommands()
 
 	ToolkitCommands->MapAction(
 		Commands.FindInMaterial,
-		FExecuteAction::CreateSP(this, &FMaterialEditor::OnFindInMaterial));
+		FExecuteAction::CreateSP(this, &FMaterialEditor::OnFindInMaterial),
+		FCanExecuteAction::CreateSP(this, &FMaterialEditor::IsEditable));
 
 	ToolkitCommands->MapAction(
 		Commands.FindInAllMaterials,
@@ -3732,7 +3794,12 @@ void FMaterialEditor::OnApply()
 
 bool FMaterialEditor::OnApplyEnabled() const
 {
-	return bMaterialDirty == true;
+	return IsEditable() && bMaterialDirty == true;
+}
+
+bool FMaterialEditor::IsEditable() const
+{
+	return GetOpenMethod() == EAssetOpenMethod::Edit;
 }
 
 void FMaterialEditor::OnCameraHome()
@@ -6189,6 +6256,12 @@ bool FMaterialEditor::FindOpenTabsContainingDocument(const UObject* DocumentID, 
 
 TSharedPtr<SDockTab> FMaterialEditor::OpenDocument(const UObject* DocumentID, FDocumentTracker::EOpenDocumentCause Cause)
 {
+	// The read-only View mode does not register the graph editor document factory.
+	if (!IsEditable())
+	{
+		return nullptr;
+	}
+
 	TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(DocumentID);
 	TSharedPtr<SDockTab> DocumentTab = DocumentManager->OpenDocument(Payload, Cause);
 

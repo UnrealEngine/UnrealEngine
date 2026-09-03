@@ -240,6 +240,12 @@ class FMaterialEditor : public IMaterialEditor, public FGCObject, public FTickab
 public:
 	// @todo This is a hack for now until we reconcile the default toolbar with application modes
 	void RegisterToolbarTab(const TSharedRef<class FTabManager>& TabManager);
+
+	/** Registers the tab set used by the read-only View application mode */
+	void RegisterViewModeTabSpawners(const TSharedRef<class FTabManager>& TabManager);
+
+	/** Whether the asset was opened for edit (EAssetOpenMethod::Edit) */
+	bool IsEditable() const;
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 public:

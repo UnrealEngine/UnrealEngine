@@ -16,6 +16,7 @@
 #define LOCTEXT_NAMESPACE "MaterialEditor"
 
 const FName FMaterialEditorApplicationModes::StandardMaterialEditorMode(TEXT("GraphName"));
+const FName FMaterialEditorApplicationModes::ViewMaterialEditorMode(TEXT("ViewName"));
 
 TSharedPtr<FTabManager::FLayout> FMaterialEditorApplicationModes::GetDefaultEditorLayout(TSharedPtr<FMaterialEditor> InMaterialEditor)
 {
@@ -84,6 +85,34 @@ TSharedPtr<FTabManager::FLayout> FMaterialEditorApplicationModes::GetDefaultEdit
 	return StandaloneDefaultLayout;
 }
 
+TSharedPtr<FTabManager::FLayout> FMaterialEditorApplicationModes::GetViewModeEditorLayout()
+{
+	const TSharedRef<FTabManager::FStack> DetailsStack = FTabManager::NewStack()
+		->SetSizeCoefficient(0.30f)
+		->AddTab( FMaterialEditorTabs::PropertiesTabId, ETabState::OpenedTab )
+		->AddTab( FMaterialEditorTabs::ParameterDefaultsTabId, ETabState::OpenedTab )
+		->SetForegroundTab( FMaterialEditorTabs::PropertiesTabId );
+
+	const TSharedRef<FTabManager::FStack> ViewportStack = FTabManager::NewStack()
+		->SetSizeCoefficient(0.70f)
+		->SetHideTabWell( true )
+		->AddTab( FMaterialEditorTabs::PreviewTabId, ETabState::OpenedTab )
+		->AddTab( FMaterialEditorTabs::PreviewSettingsTabId, ETabState::ClosedTab );
+
+	TSharedRef<FTabManager::FSplitter> Splitter = FTabManager::NewSplitter() ->SetOrientation(Orient_Horizontal) ->SetSizeCoefficient(0.9f);
+	Splitter->Split(DetailsStack)->Split(ViewportStack);
+
+	return FTabManager::NewLayout(TEXT("Standalone_MaterialEditor_ViewModeLayout_v1"))
+	->AddArea
+	(
+		FTabManager::NewPrimaryArea() ->SetOrientation(Orient_Vertical)
+		->Split
+		(
+			Splitter
+		)
+	);
+}
+
 FMaterialEditorApplicationMode::FMaterialEditorApplicationMode(TSharedPtr<FMaterialEditor> InMaterialEditor)
 	: FApplicationMode(FMaterialEditorApplicationModes::StandardMaterialEditorMode, FMaterialEditorApplicationModes::GetLocalizedMode)
 {
@@ -104,6 +133,23 @@ void FMaterialEditorApplicationMode::RegisterTabFactories(TSharedPtr<FTabManager
 
 	// Mode-specific setup
 	MaterialEditor->PushTabFactories(MaterialEditorTabFactories);
+}
+
+FMaterialEditorViewApplicationMode::FMaterialEditorViewApplicationMode(TSharedPtr<FMaterialEditor> InMaterialEditor)
+	: FApplicationMode(FMaterialEditorApplicationModes::ViewMaterialEditorMode, FMaterialEditorApplicationModes::GetLocalizedMode)
+{
+	MyMaterialEditor = InMaterialEditor;
+
+	// The graph document tab factory is deliberately not registered: read-only mode must not expose the graph.
+	// External layout extensions are also skipped - they can reintroduce editing UI.
+	TabLayout = FMaterialEditorApplicationModes::GetViewModeEditorLayout();
+}
+
+void FMaterialEditorViewApplicationMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
+{
+	TSharedPtr<FMaterialEditor> MaterialEditor = MyMaterialEditor.Pin();
+
+	MaterialEditor->RegisterViewModeTabSpawners(InTabManager.ToSharedRef());
 }
 
 #undef LOCTEXT_NAMESPACE
