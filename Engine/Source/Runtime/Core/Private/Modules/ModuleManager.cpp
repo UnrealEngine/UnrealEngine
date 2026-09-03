@@ -50,11 +50,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogModuleManager, Log, All);
 		ECVF_Default);
 
 	// One key per physical library: unify module-path, dependency-path and other spellings of the same file.
-	static FString NormalizeLibraryPath(FString InPath)
+	static FString NormalizeLibraryPath(const FString& InPath)
 	{
-		FString Normalized = FPaths::ConvertRelativePathToFull(MoveTemp(InPath));
-		FPaths::RemoveDuplicateSlashes(Normalized);
-		return Normalized;
+		return FPaths::GetCleanFilename(InPath);
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -735,7 +733,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 	{
 		for (const TPair<FString, void*>& LibraryNameAndHandle : LibraryHandles)
 		{
-			const FString LibraryName = NormalizeLibraryPath(LibraryNameAndHandle.Key);
+			const FString& LibraryName = LibraryNameAndHandle.Key;
 			const TArray<FName> LoadedModules = GetLoadedModulesForLibrary(LibraryName);
 			const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName);
 
@@ -836,7 +834,7 @@ void FModuleManager::LogMergedLibraryUsage()
 {
 	for (const TPair<FString, void*>& LibraryNameAndHandle : LibraryHandles)
 	{
-		const FString LibraryName = NormalizeLibraryPath(LibraryNameAndHandle.Key);
+		const FString& LibraryName = LibraryNameAndHandle.Key;
 		const TArray<FName> LoadedModules = GetLoadedModulesForLibrary(LibraryName);
 		const TArray<FName> SharedLibraries = GetAllSharedLibrariesForLibrary(LibraryName);
 		const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName);
