@@ -1563,7 +1563,11 @@ struct FGameplayTagRequirements
 	UE_API bool operator==(const FGameplayTagRequirements& Other) const;
 	UE_API bool operator!=(const FGameplayTagRequirements& Other) const;
 
-	/** Converts the RequireTags and IgnoreTags fields into an equivalent FGameplayTagQuery */
+	/**
+	 * Converts the RequireTags and IgnoreTags fields into an equivalent FGameplayTagQuery.
+	 * Empty requirements convert to an empty query, which callers must treat as unrestricted
+	 * (Query.IsEmpty() || Query.Matches(Tags)) since Matches() returns false for empty queries.
+	 */
 	[[nodiscard]] UE_API FGameplayTagQuery ConvertTagFieldsToTagQuery() const;
 };
 

@@ -69,17 +69,19 @@ bool FGameplayTagQueryMatchesTagRequirementsTest::RunTest(const FString& Paramet
 	}
 	const int NumPossibleContainers = PossibleTagContainers.Num();
 
-	// Build up scenarios and then test them
+	// Build up scenarios and then test them.
+	// One stream across all scenarios; re-seeding per scenario from the static GetRandSeed() would make every scenario identical.
+	FRandomStream ScenarioStream{ FMath::GetRandSeed() };
+	AddInfo(FString::Printf(TEXT("Scenario stream seed: %d"), ScenarioStream.GetInitialSeed()));
 	for (int ScenarioNum = 0; ScenarioNum < NumTestScenarios; ++ScenarioNum)
 	{
 		// Assemble the TagRequirements
 		FGameplayTagRequirements TagReqs;
 		{
-			FRandomStream RandomStream{ FMath::GetRandSeed() };
 			for (int TagNum = 0; TagNum < NumDebugTags; ++TagNum)
 			{
 				FGameplayTag GameplayTag = PossibleTags[TagNum];
-				switch (RandomStream.RandHelper(3))
+				switch (ScenarioStream.RandHelper(3))
 				{
 				case 0:
 					TagReqs.RequireTags.AddTag(GameplayTag);
@@ -111,13 +113,17 @@ bool FGameplayTagQueryMatchesTagRequirementsTest::RunTest(const FString& Paramet
 		// Do TagQuery Test
 		FGameplayTagQuery TagQuery = TagReqs.ConvertTagFieldsToTagQuery();
 		{
+			// Empty query means unrestricted (same guard RequirementsMet uses); Matches() alone returns false for empty queries.
+			const bool bQueryIsEmpty = TagQuery.IsEmpty();
+			TestEqual(TEXT("ConvertTagFieldsToTagQuery should produce an empty query only for empty requirements"), bQueryIsEmpty, TagReqs.IsEmpty());
+
 			uint64 StartTime = FPlatformTime::Cycles64();
 
 			FRandomStream RandomStream{ SomeSeed };
 			for (int i = 0; i < NumTestsPerScenario; ++i)
 			{
 				FGameplayTagContainer& TestAgainstTags = PossibleTagContainers[RandomStream.RandHelper(NumPossibleContainers)];
-				NumQueryMatches += TagQuery.Matches(TestAgainstTags) ? 1 : 0;
+				NumQueryMatches += (bQueryIsEmpty || TagQuery.Matches(TestAgainstTags)) ? 1 : 0;
 			}
 
 			QueryMatchesCycles += FPlatformTime::Cycles64() - StartTime;
