@@ -97,9 +97,11 @@ namespace UnrealBuildTool
 		{
 			Logger.LogInformation("Using Distributed ThinLTO (DTLTO)");
 
+#pragma warning disable CA1308 // Normalize strings to uppercase
 			FileReference Distributor = OperatingSystem.IsWindows()
 				? FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "UnrealBuildAccelerator", RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), "UbaCli.exe")
 				: FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "UnrealBuildAccelerator", "UbaCli");
+#pragma warning restore CA1308 // Normalize strings to uppercase
 			if (bLldLink)
 			{
 				Arguments.Add($"/thinlto-distributor:\"{NormalizeCommandLinePath(Distributor, RootPaths)}\"");
