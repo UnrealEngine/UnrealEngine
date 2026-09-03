@@ -55,10 +55,7 @@ void FTexture2DStreamIn_IO_Virtual::Finalize(const FContext& Context)
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 	DoUnlockNewMips(RHICmdList, Context);
-	if (IntermediateTextureRHI)
-	{
-		RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
-	}
+	DoFinalizeVirtual(RHICmdList, Context);
 	DoFinishUpdate(RHICmdList, Context);
 }
 
@@ -84,10 +81,7 @@ void FTexture2DStreamIn_IO_Virtual::Cancel(const FContext& Context)
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 	DoUnlockNewMips(RHICmdList, Context);
-	if (IntermediateTextureRHI)
-	{
-		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
-	}
+	DoCancelVirtual(RHICmdList, Context);
 	DoFinishUpdate(RHICmdList, Context);
 	ReportIOError(Context);
 }

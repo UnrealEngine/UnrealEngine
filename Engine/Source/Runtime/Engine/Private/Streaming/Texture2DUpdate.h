@@ -72,6 +72,12 @@ protected:
 
 	/** Transform the texture into a non virtual texture. The new texture will have the size of the requested mips to avoid later reallocs. */
 	bool DoConvertToNonVirtual(FRHICommandListImmediate& RHICmdList, const FContext& Context);
+
+	/** Should be called from Finalize for virtual textures after their mips are unlocked */
+	void DoFinalizeVirtual(FRHICommandListImmediate& RHICmdList, const FContext& Context);
+
+	/** Should be called from Cancel for virtual textures after their mips are unlocked */
+	void DoCancelVirtual(FRHICommandListImmediate& RHICmdList, const FContext& Context);
 #endif
 
 	/** Apply the new texture (if not cancelled) and finish the update process. When cancelled, the intermediate texture simply gets discarded. */

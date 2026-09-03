@@ -312,7 +312,6 @@ void FTexture2DStreamIn_DerivedData_Virtual::PostLoadMips(const FContext& Contex
 	PushTask(Context, TT_Render, SRA_UPDATE_CALLBACK(Finalize), TT_Render, SRA_UPDATE_CALLBACK(Cancel));
 }
 
-
 void FTexture2DStreamIn_DerivedData_Virtual::Finalize(const FContext& Context)
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_DerivedData_Virtual::Finalize"), STAT_Texture2DStreamIn_DerivedData_Virtual_Finalize, STATGROUP_StreamingDetails);
@@ -321,10 +320,7 @@ void FTexture2DStreamIn_DerivedData_Virtual::Finalize(const FContext& Context)
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 	DoUnlockNewMips(RHICmdList, Context);
-	if (IntermediateTextureRHI)
-	{
-		RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
-	}
+	DoFinalizeVirtual(RHICmdList, Context);
 	DoFinishUpdate(RHICmdList, Context);
 }
 
@@ -339,10 +335,7 @@ void FTexture2DStreamIn_DerivedData_Virtual::Cancel(const FContext& Context)
 	DoEndIoRequests(Context);
 
 	DoUnlockNewMips(RHICmdList, Context);
-	if (IntermediateTextureRHI)
-	{
-		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
-	}
+	DoCancelVirtual(RHICmdList, Context);
 	DoFinishUpdate(RHICmdList, Context);
 }
 

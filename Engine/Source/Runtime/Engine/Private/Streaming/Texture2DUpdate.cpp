@@ -99,7 +99,8 @@ void FTexture2DUpdate::DoConvertToVirtualWithNewMips(FRHICommandListImmediate& R
 				FRHITextureCreateDesc::Create2D(TEXT("FTexture2DUpdate"), MipMap0.SizeX, MipMap0.SizeY, Context.Resource->GetPixelFormat())
 				.SetNumMips(ResourceState.MaxNumLODs)
 				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual)
-				.SetFirstVirtualMipLevel(CurrentFirstLODIdx)
+				// Note: intentional set of *pending* index for both InMemory and Visible mip, since this is a new resource, there's no risk of anyone trying to use it before Finalize
+				.SetFirstVirtualMipLevel(PendingFirstLODIdx)
 				.DetermineInititialState();
 
 			IntermediateTextureRHI = RHICmdList.CreateTexture(Desc);
@@ -113,8 +114,10 @@ void FTexture2DUpdate::DoConvertToVirtualWithNewMips(FRHICommandListImmediate& R
 		{
 			// Otherwise the current texture is already virtual and we can update it directly.
 			IntermediateTextureRHI = Context.Resource->GetTexture2DRHI();
+
+			// Update the existing texture to have the number of InMemory mips we will need for this update. Visibility will only be changed when we finalize.
+			RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, PendingFirstLODIdx);
 		}
-		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, PendingFirstLODIdx);
 	}
 }
 
@@ -148,6 +151,24 @@ bool FTexture2DUpdate::DoConvertToNonVirtual(FRHICommandListImmediate& RHICmdLis
 		}
 	}
 	return false;
+}
+
+void FTexture2DUpdate::DoFinalizeVirtual(FRHICommandListImmediate& RHICmdList, const FContext& Context)
+{
+	if (IntermediateTextureRHI)
+	{
+		// We were successful, so make the new mip data visible the next time the texture is used.
+		RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
+	}
+}
+
+void FTexture2DUpdate::DoCancelVirtual(FRHICommandListImmediate& RHICmdList, const FContext& Context)
+{
+	if (IntermediateTextureRHI)
+	{
+		// When cancelling, make sure we roll back to the mip residency from before we attempted the update.
+		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
+	}
 }
 #endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 
