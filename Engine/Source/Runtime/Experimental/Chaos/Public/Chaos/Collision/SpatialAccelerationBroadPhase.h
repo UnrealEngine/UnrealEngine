@@ -353,8 +353,23 @@ namespace Chaos
 
 		void GatherConstraints(bool bIsDeterministic)
 		{
+			// A constraint destroyed after activation but before the gather leaves a null entry in
+			// NewActiveConstraints. The sorts and merges below, and the allocator's ProcessNewConstraints,
+			// dereference every entry, so strip nulls first. The ensure reports the underlying constraint
+			// lifetime bug without crashing.
+			auto RemoveNullConstraints = [](TArray<FPBDCollisionConstraint*>& Constraints)
+				{
+					const int32 NumRemoved = Constraints.RemoveAllSwap(
+						[](const FPBDCollisionConstraint* Constraint)
+						{
+							return Constraint == nullptr;
+						}, EAllowShrinking::No);
+					ensureMsgf(NumRemoved == 0, TEXT("Removed %d null constraint(s) from NewActiveConstraints"), NumRemoved);
+				};
+
 			if (bSingleWorkerPhysics)
 			{
+				RemoveNullConstraints(BroadphaseContexts[0].CollisionContext.Allocator->NewActiveConstraints);
 				if (bIsDeterministic)
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_SortConstraint);
@@ -423,9 +438,10 @@ namespace Chaos
 					{
 						int32 CurrentIndex = ContextsWithConstraints[ContextIndex];
 						Private::FBroadPhaseContext& BroadphaseContext = BroadphaseContexts[CurrentIndex];
-						UE::Tasks::FTask SortConstraintTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &BroadphaseContext, CurrentIndex, &NextBatchToMerge, MergeLambda]()
+						UE::Tasks::FTask SortConstraintTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &BroadphaseContext, CurrentIndex, &NextBatchToMerge, MergeLambda, RemoveNullConstraints]()
 							{
 								QUICK_SCOPE_CYCLE_COUNTER(STAT_SortConstraintBatch);
+								RemoveNullConstraints(BroadphaseContext.CollisionContext.Allocator->NewActiveConstraints);
 								BroadphaseContext.CollisionContext.Allocator->NewActiveConstraints.Sort(
 									[](const FPBDCollisionConstraintHandle& L, const FPBDCollisionConstraintHandle& R)
 									{
@@ -496,6 +512,11 @@ namespace Chaos
 					ensure(PendingTasks.Num() <= 1);
 				}
 				UE::Tasks::Wait(PendingTasks);
+
+				if (!bIsDeterministic && !ContextsWithConstraints.IsEmpty())
+				{
+					RemoveNullConstraints(BroadphaseContexts[ContextsWithConstraints[0]].CollisionContext.Allocator->NewActiveConstraints);
+				}
 			}
 
 			// Lets move all constraints in the first allocator to be picked up by the CollisionConstraintAllocator
