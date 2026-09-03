@@ -126,8 +126,12 @@ bool UChaosClothAssetSKMClothingAsset::GenerateDeformerMappings(USkeletalMesh& S
 	using namespace UE::Chaos::ClothAsset;
 
 	const UChaosClothAssetBase* const Asset = GetAsset();
+	if (!Asset)
+	{
+		return false;
+	}
 	const int32 ClothSimulationModelIndex = GetSimulationModelIndex();
-	const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset ? Asset->GetClothSimulationModel(ClothSimulationModelIndex) : nullptr;
+	const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset->GetClothSimulationModel(ClothSimulationModelIndex);
 	if (!ClothSimulationModel)
 	{
 		return false;
