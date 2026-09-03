@@ -9,7 +9,6 @@
 #include "CoreTypes.h"
 #include "CurveEditorTypes.h"
 #include "Curves/KeyHandle.h"
-#include "Delegates/IDelegateInstance.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "KeyBarCurveModel.h"
 #include "Misc/Optional.h"
@@ -39,7 +38,6 @@ public:
 	static ECurveEditorViewID ViewID;
 
 	FConstraintChannelCurveModel(TMovieSceneChannelHandle<FMovieSceneConstraintChannel> InChannel, UMovieSceneSection* InOwningSection, TWeakPtr<ISequencer> InWeakSequencer);
-	~FConstraintChannelCurveModel();
 	//FCurveModel
 	virtual const void* GetCurve() const override;
 
@@ -77,7 +75,6 @@ public:
 
 
 private:
-	void FixupCurve();
 	FMovieSceneConstraintChannel* GetChannel() const;
 
 private:
@@ -87,6 +84,4 @@ private:
 	FGuid LastSignature;
 	TWeakPtr<ISequencer> WeakSequencer;
 	TWeakObjectPtr<UTickableConstraint> Constraint;
-
-	FDelegateHandle OnDestroyHandle;
 };
