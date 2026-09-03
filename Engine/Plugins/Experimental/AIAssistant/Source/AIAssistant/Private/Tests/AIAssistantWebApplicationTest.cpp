@@ -266,6 +266,7 @@ namespace UE::AIAssistant
 
 		using FWebApplication::OnConversationUpdate;
 		using FWebApplication::OnPendingFileDecision;
+		using FWebApplication::OnStopGenerating;
 		using FWebApplication::IsConversationCancelled;
 
 		TFuture<TValueOrError<FConversationId, FString>> AddUserMessageToConversation(
@@ -365,6 +366,11 @@ namespace UE::AIAssistant
 			FWebApplication& App, TSharedPtr<IAgentStagingBackend> Backend)
 		{
 			App.StagingBackend = MoveTemp(Backend);
+		}
+
+		static const TSet<FString>& GetRunningToolCallIds(const FWebApplication& App)
+		{
+			return App.RunningToolCallIds;
 		}
 	};
 
@@ -1841,6 +1847,10 @@ namespace UE::AIAssistant
 			++BeginCount;
 			LastToolCallName = ToolCallName;
 			LastConversationId = ConversationId;
+			if (BeginToolCallError.IsSet())
+			{
+				return MakeError(*BeginToolCallError);
+			}
 			return MakeValue(TUniquePtr<IToolCallScope>(
 				MakeUnique<FFakeToolCallScope>(CompleteCount, AbortCount)));
 		}
@@ -1868,6 +1878,8 @@ namespace UE::AIAssistant
 		int32 BeginCount = 0;
 		int32 CompleteCount = 0;
 		int32 AbortCount = 0;
+		// Set to make BeginToolCall fail with this message instead of opening a scope.
+		TOptional<FString> BeginToolCallError;
 		FString LastToolCallName;
 		FString LastConversationId;
 		FOnUpdatePendingFileList OnUpdatePendingFileList;
@@ -2009,6 +2021,29 @@ namespace UE::AIAssistant
 			(void)TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 0);
 		});
 
+		It(TEXT("stops tracking a dispatched call as running when its staging scope fails"),
+			[this]
+		{
+			// The tool never starts, so nothing marks the call settled. Whatever the
+			// dispatch tracked has to be released here or it is held for good: the running
+			// set is deliberately kept across page resets and never cleared wholesale.
+			Backend->BeginToolCallError = FString(TEXT("Scope unavailable"));
+
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+
+			if (!TestEqual(TEXT("BeginToolCallCount"), Backend->BeginCount, 1))
+			{
+				return;
+			}
+			TestTrue(TEXT("NoCallsTrackedAsRunning"),
+				FAIAssistantWebApplicationAccessor::GetRunningToolCallIds(*WebApplication)
+					.IsEmpty());
+		});
+
 		It(TEXT("answers a tool call normally when it settles inside the blocking window"), [this]
 		{
 			WebApplication->AddUserMessageToConversationCalls.Reset();
@@ -2127,6 +2162,123 @@ namespace UE::AIAssistant
 				Text->Text.Contains(TEXT("Sandwich.SpreadPeanutButter")));
 			(void)TestTrue(TEXT("SaysItFinished"), Text->Text.Contains(TEXT("finished")));
 			(void)TestTrue(TEXT("SaysItSucceeded"), Text->Text.Contains(TEXT("succeeded")));
+		});
+
+		It(TEXT("answers every unfinished call when the page resets"), [this]
+		{
+			// The scheduler's records do not survive the page they belong to, so the reset
+			// has to drain them while the answers can still be posted.
+			AddToolCall(TEXT("SpreadJelly"));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(1, 2))}),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			WebApplication->OnBeforeNavigation(
+				TEXT("https://localhost/other"), FWebNavigationRequest());
+
+			// Only the call that never started. The running one is not cancelled by the
+			// reset, so it still owes its own real answer and must not be answered here too.
+			if (!TestEqual(TEXT("AnsweredCount"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+			{
+				return;
+			}
+			const FToolResponseContent* Abandoned =
+				WebApplication->AddUserMessageToConversationCalls[0]
+					.Message.MessageContent[0].Content.TryGet<FToolResponseContent>();
+			if (!TestNotNull(TEXT("Abandoned"), Abandoned))
+			{
+				return;
+			}
+			TestEqual(TEXT("AnsweredThePendingCall"), Abandoned->ToolCallId, MakeToolCallId(1, 2));
+			// A navigation is not a stop gesture, and the agent is told which one it was.
+			TestEqual(TEXT("AbandonedReason"), Abandoned->ErrorMessage.Get(FString()),
+				FString(TEXT("Tool call aborted: the assistant page was reset")));
+
+			// The running tool lands afterwards and answers for itself.
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			if (!TestEqual(TEXT("AnsweredOnCompletion"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+			{
+				return;
+			}
+			const FToolResponseContent* Landed =
+				WebApplication->AddUserMessageToConversationCalls[0]
+					.Message.MessageContent[0].Content.TryGet<FToolResponseContent>();
+			if (!TestNotNull(TEXT("Landed"), Landed))
+			{
+				return;
+			}
+			TestEqual(TEXT("AnsweredTheRunningCall"), Landed->ToolCallId, MakeToolCallId(1, 1));
+		});
+
+		It(TEXT("answers a running call abandoned by a page reset once, when its tool lands"),
+			[this]
+		{
+			// The reset abandons the call in the scheduler but does not answer it, because
+			// the tool is not cancelled and still finishes: the one answer is the tool's
+			// own. The backend takes one response per tool call id and no more.
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			WebApplication->OnBeforeNavigation(
+				TEXT("https://localhost/other"), FWebNavigationRequest());
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			int32 ResponsesForTheCall = 0;
+			for (const FAddMessageToConversationOptions& Answered :
+				WebApplication->AddUserMessageToConversationCalls)
+			{
+				const FToolResponseContent* Response =
+					Answered.Message.MessageContent[0].Content.TryGet<FToolResponseContent>();
+				if (Response && Response->ToolCallId == MakeToolCallId(1, 1))
+				{
+					++ResponsesForTheCall;
+				}
+			}
+			TestEqual(TEXT("ResponsesForTheCall"), ResponsesForTheCall, 1);
+		});
+
+		It(TEXT("blames the user's stop when a call is cancelled rather than reset"), [this]
+		{
+			AddToolCall(TEXT("SpreadJelly"));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(1, 2))}),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+
+			// Same abandonment the page reset produces, reached without the reset.
+			if (!TestEqual(TEXT("AnsweredCount"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+			{
+				return;
+			}
+			const FToolResponseContent* Abandoned =
+				WebApplication->AddUserMessageToConversationCalls[0]
+					.Message.MessageContent[0].Content.TryGet<FToolResponseContent>();
+			if (!TestNotNull(TEXT("Abandoned"), Abandoned))
+			{
+				return;
+			}
+			TestEqual(TEXT("AbandonedReason"), Abandoned->ErrorMessage.Get(FString()),
+				FString(TEXT("Tool call aborted: user stopped generation")));
 		});
 
 		It(TEXT("reports a backgrounded call's failure as hidden context"), [this]

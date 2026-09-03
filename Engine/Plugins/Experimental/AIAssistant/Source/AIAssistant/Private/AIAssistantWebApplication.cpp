@@ -8,6 +8,7 @@
 #include "Misc/EngineVersion.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantBackgroundableToolCall.h"
 #include "AIAssistantConfig.h"
@@ -19,7 +20,6 @@
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
-#include "AIAssistantRunSequential.h"
 #include "AIAssistantMessages.h"
 #include "AIAssistantToolResponse.h"
 
@@ -156,6 +156,27 @@ namespace UE::AIAssistant
 			return bConfigured;
 		}
 
+		/**
+		 * What to tell the agent about a call the scheduler abandoned.
+		 *
+		 * @param State The record's state. Only Skipped is distinguishable on its own:
+		 *        a page reset drains through Canceled, which is also what a user's stop
+		 *        leaves behind.
+		 * @param bPageWasReset Whether the abandonment came from a page reset.
+		 * @return The abort text for the tool response.
+		 */
+		FString AbortReasonFor(EToolCallState State, bool bPageWasReset)
+		{
+			if (State == EToolCallState::Skipped)
+			{
+				return TEXT("Tool call aborted due to previous failure");
+			}
+			if (bPageWasReset)
+			{
+				return TEXT("Tool call aborted: the assistant page was reset");
+			}
+			return TEXT("Tool call aborted: user stopped generation");
+		}
 	}
 
 	FWebApplication::FWebApplication() :
@@ -562,92 +583,80 @@ namespace UE::AIAssistant
 		return Promise->GetFuture();
 	}
 
-	// Processes tool calls sequentially, aborting remaining calls if one fails
-	// or if the user stops generation. Allocated via MakeShared and shared across
-	// RunSequential iterations so that abort state is visible to all iterations
-	// without boxing.
-	class FSequentialToolCallProcessor
+	void FWebApplication::Dispatch(FToolCallRecord Record)
 	{
-	public:
-		FSequentialToolCallProcessor(
-			TWeakPtr<FWebApplication> InWebApplication,
-			FString InConversationId,
-			FMessage InMessage) :
-			WeakWebApplication(MoveTemp(InWebApplication)),
-			ConversationId(MoveTemp(InConversationId)),
-			Message(MoveTemp(InMessage))
-		{}
+		const FString ConversationId = Record.ConversationId.ToString();
 
-		TFuture<void> operator()(const FToolCallContent& ToolCall)
+		// A stop pressed before this round arrived left nothing for the scheduler to
+		// cancel, so the veto has to happen here, as the call is about to start.
+		if (IsConversationCancelled(ConversationId))
 		{
-			TSharedPtr<FWebApplication> WebApplication = WeakWebApplication.Pin();
-			if (!WebApplication)
-			{
-				return MakeFulfilledPromise<void>().GetFuture();
-			}
-
-			// Check if the user has stopped generation for this conversation.
-			if (CancellationReason == ECancellationReason::None &&
-				WebApplication->IsConversationCancelled(ConversationId))
-			{
-				CancellationReason = ECancellationReason::User;
-			}
-
-			if (CancellationReason != ECancellationReason::None)
-			{
-				// Abort: send an error response without executing.
-				FString AbortReason = CancellationReason == ECancellationReason::User
-					? TEXT("Tool call aborted: user stopped generation")
-					: TEXT("Tool call aborted due to previous failure");
-				TValueOrError<FString, FString> AbortResult = MakeError(AbortReason);
-				if (ToolCall.ToolCallId.IsSet())
-				{
-					WebApplication->AddUserMessageToConversation(CreateToolResponseMessage(
-						ToolCall.Name, *ToolCall.ToolCallId, ConversationId, AbortResult));
-				}
-				return MakeFulfilledPromise<void>().GetFuture();
-			}
-			return WebApplication->ProcessToolCallContent(ToolCall, ConversationId).Next(
-				[this](TValueOrError<void, FString> Result)
-				{
-					if (Result.HasError())
-					{
-						CancellationReason = ECancellationReason::ToolCallFailure;
-						UE_LOGF(
-							LogAIAssistant, Verbose,
-							"Error processing tool call for message %ls: %ls",
-							*Message.MessageId.Get(FMessageId()).Id,
-							*Result.GetError());
-					}
-
-					// Check for user cancellation after tool execution so that
-					// the next tool call in the sequence will be aborted.
-					TSharedPtr<FWebApplication> WebApp = WeakWebApplication.Pin();
-					if (CancellationReason == ECancellationReason::None &&
-						WebApp && WebApp->IsConversationCancelled(ConversationId))
-					{
-						CancellationReason = ECancellationReason::User;
-					}
-				});
+			ToolCallScheduler.RequestCancel(Record.ToolCallId);
+			// Nothing was started, so nothing will ever acknowledge for it.
+			ToolCallScheduler.NotifyCancelAcknowledged(Record.ToolCallId);
+			return;
 		}
 
-	private:
-		// Reason tool call execution was aborted.
-		// Written in a .Next() continuation and read in the subsequent operator() call.
-		// No synchronization is needed because RunSequential guarantees strict sequential
-		// execution operator() is never called concurrently with the previous continuation.
-		enum class ECancellationReason
-		{
-			None,            // No cancellation; continue executing tool calls.
-			ToolCallFailure, // A previous tool call failed.
-			User,            // The user requested stop generation.
-		};
+		// Copied because the continuation below outlives this call and captures the id.
+		const FName ToolCallId = Record.ToolCallId;
+		RunningToolCallIds.Add(ToolCallId.ToString());
 
-		TWeakPtr<FWebApplication> WeakWebApplication;
-		FString ConversationId;
-		FMessage Message;
-		ECancellationReason CancellationReason = ECancellationReason::None;
-	};
+		FToolCallContent ToolCall;
+		ToolCall.Name = Record.ToolName;
+		ToolCall.ArgumentsRawJson = Record.ArgumentsRawJson;
+		ToolCall.ToolCallId = ToolCallId.ToString();
+		ToolCall.ResponseRequired = true;
+
+		ProcessToolCallContent(ToolCall, ConversationId).Next(
+			[WeakThis = SharedThis(this).ToWeakPtr(), ToolCallId](
+				const TValueOrError<void, FString>& Result)
+			{
+				TSharedPtr<FWebApplication> This = WeakThis.Pin();
+				if (!This)
+				{
+					return;
+				}
+				// Paired with the Add above rather than left to OnToolCallSettled, which
+				// ProcessToolCallContent's early returns never reach. The set is never
+				// cleared wholesale, so an id dropped here would stay for good.
+				This->RunningToolCallIds.Remove(ToolCallId.ToString());
+				// Always the game thread: FBackgroundableToolCall settles the answer
+				// inside RunOnGameThread, and the scheduler is game-thread only.
+				// The scheduler only needs to know whether the round may continue;
+				// the tool's own output was already answered by OnToolCallSettled.
+				This->ToolCallScheduler.NotifyToolSettled(
+					ToolCallId,
+					Result.HasError()
+						? TValueOrError<FString, FString>(MakeError(Result.GetError()))
+						: TValueOrError<FString, FString>(MakeValue(FString())));
+			});
+	}
+
+	void FWebApplication::Answer(FToolCallRecord Record)
+	{
+		// A call that ran is answered by OnToolCallSettled, which has the tool's output.
+		// Only calls the scheduler abandoned need an answer from here.
+		if (Record.State == EToolCallState::Completed)
+		{
+			return;
+		}
+		// Abandoning a call does not stop its tool. One still running will answer with its
+		// real result when it lands, and the conversation takes one response per call, so
+		// the abort would be a duplicate. Matches "Stop Generating": only calls that never
+		// started are answered from here.
+		if (RunningToolCallIds.Contains(Record.ToolCallId.ToString()))
+		{
+			return;
+		}
+		AddUserMessageToConversation(CreateToolResponseMessage(
+			Record.ToolName, Record.ToolCallId.ToString(), Record.ConversationId.ToString(),
+			MakeError(AbortReasonFor(Record.State, bDrainingForPageReset))));
+	}
+
+	void FWebApplication::ReportOutcome(FToolCallRecord Record)
+	{
+		// Backgrounded outcomes are still reported by OnToolCallSettled.
+	}
 
 	void FWebApplication::TrackToolResponses(const TArray<FMessage>& Messages)
 	{
@@ -681,16 +690,8 @@ namespace UE::AIAssistant
 			},
 			[](const auto& Item) { return Item.Content.template Get<FToolCallContent>(); });
 
-		// Process each tool call sequentially. If a tool call fails, subsequent tool calls
-		// respond with an abort message rather than executing.
-		auto Processor = MakeShared<FSequentialToolCallProcessor>(
-			SharedThis(this).ToWeakPtr(), ConversationId, Message);
-		RunSequential(
-			MoveTemp(ToolCalls),
-			[Processor](const FToolCallContent& ToolCall) -> TFuture<void>
-			{
-				return (*Processor)(ToolCall);
-			});
+		ToolCallScheduler.EnqueueRound(
+			FName(*Message.MessageId->Id), FName(*ConversationId), MoveTemp(ToolCalls));
 		return true;
 	}
 
@@ -875,12 +876,25 @@ namespace UE::AIAssistant
 
 	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
 	{
-		UE::TUniqueLock StateLock(StateMutex);
-		CancelledConversationIds.Add(ConversationId.Id);
+		{
+			UE::TUniqueLock StateLock(StateMutex);
+			CancelledConversationIds.Add(ConversationId.Id);
+		}
 		UE_LOGF(
 			LogAIAssistant, Display,
 			"Stop generating requested for conversation: %ls",
 			*ConversationId.Id);
+
+		// Only calls that have not started are abandoned; one already running keeps its
+		// own answer.
+		for (const FName ToolCallId :
+			ToolCallScheduler.GetActiveToolCallIds(FName(*ConversationId.Id)))
+		{
+			if (ToolCallScheduler.GetState(ToolCallId) == EToolCallState::Pending)
+			{
+				ToolCallScheduler.RequestCancel(ToolCallId);
+			}
+		}
 	}
 
 	bool FWebApplication::IsConversationCancelled(const FString& ConversationId) const
@@ -1167,6 +1181,18 @@ namespace UE::AIAssistant
 	void FWebApplication::ResetPageState()
 	{
 		UE::TUniqueLock StateLock(StateMutex);
+		// A call belongs to the page that asked for it, so none may outlive the reset
+		// unanswered. Drained before anything else because answering runs back through this
+		// object, which still needs its web API and processed-id sets.
+		//
+		// Only while a shared instance exists: a reset reached from a destructor cannot
+		// answer, because that path takes SharedThis. The scheduler's own destructor logs
+		// whatever is left in that case.
+		if (DoesSharedInstanceExist())
+		{
+			const TGuardValue<bool> DrainGuard(bDrainingForPageReset, true);
+			ToolCallScheduler.Drain();
+		}
 		ResetConversationState();
 		AgentEnvironmentUpdateGeneration = 0;
 		ProcessedMessageIds.Empty();

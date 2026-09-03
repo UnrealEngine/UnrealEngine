@@ -20,6 +20,7 @@
 
 #include "AIAssistantAssetTypes.h"
 #include "AIAssistantConversationTypes.h"
+#include "AIAssistantToolCallScheduler.h"
 #include "AIAssistantWebHostServices.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
@@ -37,7 +38,9 @@ namespace UE::AIAssistant
 	class IWebJavaScriptDelegateBinder;
 	class IWebJavaScriptExecutor;
 	// Assistant web application.
-	class FWebApplication : public TSharedFromThis<FWebApplication, ESPMode::ThreadSafe>
+	class FWebApplication :
+		public TSharedFromThis<FWebApplication, ESPMode::ThreadSafe>,
+		public IToolCallSink
 	{
 	public:
 		static constexpr float DefaultToolCallBlockingWindowSeconds = 5.0f;
@@ -119,7 +122,6 @@ namespace UE::AIAssistant
 		// created to use the application.
 		AIASSISTANT_API ELoadState GetLoadState() const;
 
-		friend class FSequentialToolCallProcessor;
 		friend class FAIAssistantWebApplicationAccessor;
 
 	private:
@@ -243,6 +245,10 @@ namespace UE::AIAssistant
 			const TValueOrError<FString, FString>& ToolResult,
 			bool bWasBackgrounded);
 
+		// IToolCallSink.
+		virtual AIASSISTANT_API void Dispatch(FToolCallRecord Record) override;
+		virtual AIASSISTANT_API void Answer(FToolCallRecord Record) override;
+		virtual AIASSISTANT_API void ReportOutcome(FToolCallRecord Record) override;
 
 	private:
 		// Handles deferring adding messages until a conversation is ready.
@@ -276,6 +282,16 @@ namespace UE::AIAssistant
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.
 		TSet<FString> ProcessedToolCallIds;
+		// Tool calls whose tool is still running. A tool outlives the page that started it,
+		// so this deliberately survives a page reset: it is what tells the scheduler's
+		// abandon path that the tool will answer for itself.
+		TSet<FString> RunningToolCallIds;
+		// True only while ResetPageState drains the scheduler. Drain forces every unfinished
+		// call to Canceled, the state a user's stop also produces, so this is what keeps a
+		// navigation from being reported to the agent as a stop.
+		bool bDrainingForPageReset = false;
+		// Owns every in-flight tool call. Game thread only, so it is not guarded.
+		FToolCallScheduler ToolCallScheduler{this};
 		// Set of conversation IDs that the user has cancelled via "Stop Generating".
 		// Guarded by StateMutex.
 		TSet<FString> CancelledConversationIds;
