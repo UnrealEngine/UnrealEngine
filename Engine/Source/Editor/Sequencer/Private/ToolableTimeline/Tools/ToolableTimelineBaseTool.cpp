@@ -168,6 +168,11 @@ bool FToolableTimelineBaseTool::IsToolActivated() const
 		: false;
 }
 
+int32 FToolableTimelineBaseTool::PaintOverlay(FMouseDrawInputData& MouseDrawInput) const
+{
+	return MouseDrawInput.LayerId;
+}
+
 bool FToolableTimelineBaseTool::IsValidToolRange(const TRange<FFrameNumber>& InRange)
 {
 	return !InRange.IsEmpty()

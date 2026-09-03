@@ -7,6 +7,7 @@
 
 namespace UE::Sequencer::ToolableTimeline
 {
+	class FToolableTimeline;
 	struct FMouseDrawInputData;
 }
 
@@ -52,7 +53,8 @@ public:
 protected:
 	friend class FSimpleViewRetimeToolLattice;
 	
-	FGeometry GetGeometry(const FMouseInputData& InMouseInput) const;
+	/** Calculate the geometry for this button based on the supplied base timeline geometry. */
+	FGeometry GetGeometry(const TSharedRef<FToolableTimeline>& InTimeline, const FGeometry& InGeometry) const;
 
 	bool HitTest(const FMouseInputData& InMouseInput) const;
 

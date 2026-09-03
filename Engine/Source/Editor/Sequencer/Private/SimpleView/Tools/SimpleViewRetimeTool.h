@@ -62,7 +62,11 @@ public:
 
 	virtual int32 Paint(FMouseDrawInputData& MouseDrawInput) const override;
 
+	virtual int32 PaintOverlay(FMouseDrawInputData& MouseDrawInput) const override;
+
 	virtual bool WantsPriorityOverControllerHit(const FMouseInputData& InMouseInput) const override;
+
+	virtual bool WantsPriorityOverContent(const FMouseInputData& InMouseInput) const override;
 
 	virtual bool ShouldHideScrubberOnActivation() const override { return false; }
 

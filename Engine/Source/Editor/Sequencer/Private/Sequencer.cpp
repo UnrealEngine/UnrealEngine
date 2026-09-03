@@ -7466,6 +7466,14 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 		return;
 	}
 
+	// An undo syncs the selection twice, once here while transacting and again from the typed element notification
+	// deferred to the end of that same frame, by which point GIsTransacting is no longer set. Neither sync may
+	// clear the selection to empty, or it clears out control rig's incorrectly.
+	if (GIsTransacting)
+	{
+		LastUndoRedoFrameCounter = GFrameCounter;
+	}
+
 	UMovieSceneSequence* Sequence = GetFocusedMovieSceneSequence();
 	if( !IsLevelEditorSequencer() )
 	{
@@ -7546,9 +7554,16 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 			}
 		}
 	}
-	//Only test if none are selected if we are not transacting, otherwise it will clear out control rig's incorrectly.
 
-	if (!bAllAlreadySelected || (!GIsTransacting && (NodesToSelect.Num() == 0 && Selection->Outliner.Num())))
+	const bool bIsUndoSelectionSync = GFrameCounter == LastUndoRedoFrameCounter;
+
+	// Only the first sync after the transaction is the deferred one, so any later sync this frame behaves normally
+	if (!GIsTransacting)
+	{
+		LastUndoRedoFrameCounter = MAX_uint64;
+	}
+
+	if (!bAllAlreadySelected || (!bIsUndoSelectionSync && (NodesToSelect.Num() == 0 && Selection->Outliner.Num())))
 	{
 		FSelectionEventSuppressor EventSuppressor = Selection->SuppressEvents();
 

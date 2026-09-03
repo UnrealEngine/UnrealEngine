@@ -6,6 +6,7 @@
 #include "Input/Reply.h"
 #include "ITimeSlider.h"
 #include "Layout/Geometry.h"
+#include "Misc/FrameValue.h"
 #include "MVVM/ViewModelPtr.h"
 #include "SequencerSelectedKey.h"
 #include "SequencerTimeSliderController.h"
@@ -108,6 +109,13 @@ public:
 	/** @return Size to draw for a major tick */
 	double GetMajorTickDrawSize() const;
 
+	/**
+	 * The base timeline area below the marked frame band, which is where the ticks, keys and tools draw.
+	 * Mouse handlers receive the full widget geometry, so hit tests have to map into this to line up with the draw.
+	 * @return The supplied geometry when there is no band
+	 */
+	FGeometry GetBaseTimelineGeometry(const FGeometry& InGeometry) const;
+
 	bool IsDragging() const;
 	const TOptional<FToolableTimelineScrubDragOperation>& GetScrubDragOperation() const;
 	bool IsScrubHandleHidden() const;
@@ -170,6 +178,9 @@ protected:
 
 	void ResetInput();
 	void EndAnyInProgressTransactionalDrag();
+
+	/** Ends a scrub the caller is about to clear the drag state for. Does nothing when no scrub is in progress */
+	void EndAnyInProgressScrub();
 
 	/** Shared release handling for a zero-move click on a mark, mark range, or range edge. Requires
 	 * ActiveDragTarget to still identify that mark. Selects the mark unless the press already did (a
@@ -272,6 +283,7 @@ private:
 		TSet<FSequencerSelectedKey> HoveredKeys;
 
 		bool bToolHasPriorityHit = false;
+		bool bToolBlocksContent = false;
 		bool bHoveredKeysFromPixelFallback = false;
 		bool bIsRangeBody = false;
 		bool bIsRangeStartEdge = false;
@@ -280,6 +292,11 @@ private:
 
 	FResolvedDragTarget ResolveDragTarget(const FMouseInputData& InMouseInput
 		, const bool bInFromTimeSlider, const bool bUseMouseDownPosition) const;
+
+	/** Marked frame band row count for the current frame. GetMarkedFrameBandRowCount rebuilds the band's row
+	 * layout, and the hit tests that map into the base timeline geometry run it once per lattice button, anchor
+	 * and range test on every mouse move. */
+	int32 GetMarkedFrameBandRowCountThisFrame() const;
 
 	TSharedPtr<IToolableTimelineToolFactory> PendingToolFactory;
 	TSharedPtr<FToolableTimelineBaseTool> PendingTool;
@@ -302,6 +319,9 @@ private:
 	FKeyRenderer KeyRenderer;
 	mutable TOptional<FToolableTimelineKeyViewCacheState> KeyRendererCache;
 	mutable EViewDependentCacheFlags KeyRendererInvalidationFlags = EViewDependentCacheFlags::None;
+
+	/** Row count the band packed this frame, shared by every GetMarkedFrameBandRowCountThisFrame caller so the pack runs once a frame */
+	mutable TFrameValue<int32> CachedMarkedFrameBandRowCount;
 };
 
 } // namespace UE::Sequencer::ToolableTimeline

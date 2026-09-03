@@ -30,13 +30,14 @@ FVector2f FSimpleViewRetimeToolLatticeButton::GetSize() const
 	);
 }
 
-FGeometry FSimpleViewRetimeToolLatticeButton::GetGeometry(const FMouseInputData& InMouseInput) const
+FGeometry FSimpleViewRetimeToolLatticeButton::GetGeometry(const TSharedRef<FToolableTimeline>& InTimeline
+	, const FGeometry& InGeometry) const
 {
-	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InMouseInput.Timeline->GetTimeSliderController();
-	const UToolableTimelineSettings& TimelineSettings = InMouseInput.Timeline->GetTimelineSettings();
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InTimeline->GetTimeSliderController();
+	const UToolableTimelineSettings& TimelineSettings = InTimeline->GetTimelineSettings();
 
 	const float TickSize = TimeSliderController->GetMajorTickDrawSize();
-	const FVector2f LocalSize = InMouseInput.Geometry.GetLocalSize();
+	const FVector2f LocalSize = InGeometry.GetLocalSize();
 	const float FrameSize = LocalSize.Y - TickSize;
 	const FVector2f ButtonSize = GetSize();
 
@@ -57,7 +58,7 @@ FGeometry FSimpleViewRetimeToolLatticeButton::GetGeometry(const FMouseInputData&
 		break;
 	}
 
-	return InMouseInput.Geometry.MakeChild(
+	return InGeometry.MakeChild(
 		ButtonSize,
 		FSlateLayoutTransform(FVector2f(LocalPositionX, LocalPy))
 	);
@@ -70,7 +71,11 @@ bool FSimpleViewRetimeToolLatticeButton::HitTest(const FMouseInputData& InMouseI
 		return false;
 	}
 
-	const FGeometry ButtonGeometry = GetGeometry(InMouseInput);
+	// The buttons paint into the base timeline area below the marked frame band, so map the mouse geometry
+	// into it or the hit box sits above where the button is drawn
+	const FGeometry BaseGeometry = InMouseInput.Timeline->GetTimeSliderController()->GetBaseTimelineGeometry(InMouseInput.Geometry);
+	const FGeometry ButtonGeometry = GetGeometry(InMouseInput.Timeline, BaseGeometry);
+
 	return ButtonGeometry.IsUnderLocation(InMouseInput.PointerEvent.GetScreenSpacePosition());
 }
 
@@ -125,7 +130,7 @@ void FSimpleViewRetimeToolLatticeButton::Paint(FMouseDrawInputData& MouseDrawInp
 		return;
 	}
 
-	const FGeometry ButtonGeometry = GetGeometry(MouseDrawInput);
+	const FGeometry ButtonGeometry = GetGeometry(MouseDrawInput.Timeline, MouseDrawInput.Geometry);
 	const bool bHoveredOrPressed = bHovered || bPressed;
 
 	const FVector2f VisualSize(

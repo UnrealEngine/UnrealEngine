@@ -256,9 +256,7 @@ FFrameTime FToolableTimelineDragOperation::ComputeDraggedTickTime(const FFrameRa
 
 	if (bInSnapToDisplayFrame)
 	{
-		const FFrameTime DisplayTime = FFrameRate::TransformTime(TickTime, InTickResolution, InDisplayRate);
-		const FFrameNumber SnappedDisplayFrame = DisplayTime.RoundToFrame();
-		TickTime = FFrameRate::TransformTime(FFrameTime(SnappedDisplayFrame), InDisplayRate, InTickResolution);
+		TickTime = FFrameRate::Snap(TickTime, InTickResolution, InDisplayRate);
 	}
 
 	return TickTime;
@@ -358,10 +356,7 @@ FFrameTime FToolableTimelineDragOperation::SnapTime(const FFrameTime& InTime
 		return InTime;
 	}
 
-	const FFrameTime DisplayTime = FFrameRate::TransformTime(InTime, InTickResolution, InDisplayRate);
-
-	return FFrameRate::TransformTime(
-		FFrameTime(DisplayTime.RoundToFrame()), InDisplayRate, InTickResolution);
+	return FFrameRate::Snap(InTime, InTickResolution, InDisplayRate);
 }
 
 } // UE::Sequencer::ToolableTimeline

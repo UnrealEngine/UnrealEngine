@@ -13,6 +13,7 @@ namespace UE::Sequencer::ToolableTimeline
 {
 	class FToolableTimeline;
 	class FToolableTimelineKeySelection;
+	struct FMouseDrawInputData;
 	struct FMouseInputData;
 }
 
@@ -35,6 +36,8 @@ public:
 	virtual void RequestClose(const bool bInClose = true) override;
 
 	virtual TSet<FSequencerSelectedKey> GetToolRangeKeys() const override;
+
+	virtual int32 PaintOverlay(FMouseDrawInputData& MouseDrawInput) const override;
 
 	//~ End IToolableTimelineEditTool
 

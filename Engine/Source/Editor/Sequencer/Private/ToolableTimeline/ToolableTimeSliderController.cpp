@@ -89,7 +89,7 @@ double FToolableTimeSliderController::ComputeHeight() const
 		}
 
 		const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
-		return FMath::Clamp<int32>(TimelineSettings.Settings.Height, MinHeight, MaxHeight) + GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount());
+		return FMath::Clamp<int32>(TimelineSettings.Settings.Height, MinHeight, MaxHeight) + GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCountThisFrame());
 	}
 
 	return FSequencerTimeSliderController::ComputeHeight();
@@ -335,6 +335,11 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 	if (!bHideScrubHandle)
 	{
 		MouseDrawInput.LayerId = Drawing::DrawScrubHandle(MouseDrawInput.IncrementDrawLayer());
+	}
+
+	if (ActiveTool.IsValid())
+	{
+		MouseDrawInput.LayerId = ActiveTool->PaintOverlay(MouseDrawInput.IncrementDrawLayer());
 	}
 
 	return MouseDrawInput.IncrementDrawLayer().LayerId;
@@ -756,10 +761,18 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 
 		const FFrameTime MouseTime = ComputeMouseFrameTime(MouseInput, true);
 
+		const bool bBaseEndsScrub = MouseDragType == DRAG_SCRUBBING_TIME;
+
 		OutReply = OnMouseButtonUp_MouseDragType(OwnerWidget, InGeometry, InPointerEvent, MouseInput.RangeToScreen, MouseTime);
 
 		if (OutReply.IsEventHandled())
 		{
+			// The base scrub release branch already fired OnEndScrubberMovement, so drop the
+			// operation or ResetInput fires the end delegate a second time
+			if (bBaseEndsScrub)
+			{
+				ScrubDragOperation.Reset();
+			}
 			ResetInput();
 			return OutReply;
 		}
@@ -933,7 +946,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 			// the band's mark rows (not the tick/frame-number/key area below), and single-frame marks only on the
 			// band's bottom row, which in Stack mode is the single shared row. Edge/body dragging can still reach
 			// into the timeline area. That is resolved separately on mouse-down, so only the highlight is gated here.
-			const float MarkedFrameLayerHeight = GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount());
+			const float MarkedFrameLayerHeight = GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCountThisFrame());
 			const float SingleLayerHeight = GetMarkedFrameLayerHeight(1);
 			const float MarkRowTopY = FMath::Max(0.f, MarkedFrameLayerHeight - SingleLayerHeight);
 			const float MarkRowBottomY = FMath::Max(MarkedFrameLayerHeight, SingleLayerHeight);
@@ -951,7 +964,9 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 			// ResolveDragTarget's key query already produced the strict hovered-key set, except when the
 			// active tool pre-empted it before the query ran. Its X-pixel fallback keys are looser than
 			// the highlight wants, but that path only runs when the strict query found nothing.
-			if (HoverTarget->HitType == EResolvedMouseHit::Tool && HoverTarget->bToolHasPriorityHit)
+			if (HoverTarget->HitType == EResolvedMouseHit::Tool
+				&& HoverTarget->bToolHasPriorityHit
+				&& !HoverTarget->bToolBlocksContent)
 			{
 				TSet<FSequencerSelectedKey> NewHoveredKeys;
 				GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
@@ -1298,6 +1313,25 @@ double FToolableTimeSliderController::GetMajorTickDrawSize() const
 	return 0.;
 }
 
+int32 FToolableTimeSliderController::GetMarkedFrameBandRowCountThisFrame() const
+{
+	if (!CachedMarkedFrameBandRowCount.IsSet())
+	{
+		CachedMarkedFrameBandRowCount = GetMarkedFrameBandRowCount();
+	}
+
+	return CachedMarkedFrameBandRowCount.GetValue();
+}
+
+FGeometry FToolableTimeSliderController::GetBaseTimelineGeometry(const FGeometry& InGeometry) const
+{
+	// The SimpleView timeline shows the band whenever there's any base-timeline room, so min base height is 0
+	const FMarkedFrameBandGeometry BandGeometry = FMarkedFrameBandGeometry::Compute(InGeometry
+		, GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCountThisFrame()), /*InMinBaseTimelineHeight=*/0.f);
+
+	return BandGeometry.BaseGeometry;
+}
+
 bool FToolableTimeSliderController::IsDragging() const
 {
 	return KeyAndMarkDragOperation.IsValid()
@@ -1438,6 +1472,9 @@ FReply FToolableTimeSliderController::BeginScrubAt(const FMouseInputData& InMous
 	}
 
 	ClearMarkSelection();
+
+	// A second button press can reach here with the previous scrub still open, so close it first
+	EndAnyInProgressScrub();
 
 	LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
 	MouseDragType = DRAG_SCRUBBING_TIME;
@@ -1610,14 +1647,14 @@ FFrameTime FToolableTimeSliderController::SnapFrameTimeToDisplayFrame(const FFra
 	const FFrameRate TickResolution = GetTickResolution();
 	const FFrameRate DisplayRate = GetDisplayRate();
 
-	const FFrameTime DisplayTime = FFrameRate::TransformTime(InTickTime, TickResolution, DisplayRate);
-	const FFrameNumber SnappedDisplayFrame = DisplayTime.RoundToFrame();
-
-	return FFrameRate::TransformTime(FFrameTime(SnappedDisplayFrame), DisplayRate, TickResolution);
+	return FFrameRate::Snap(InTickTime, TickResolution, DisplayRate);
 }
 
 void FToolableTimeSliderController::ResetInput()
 {
+	// Several mouse up paths return before the base class end of drag handling, so close the scrub here
+	EndAnyInProgressScrub();
+
 	ResetMouseInput();
 
 	MouseDragType = DRAG_NONE;
@@ -1652,10 +1689,26 @@ void FToolableTimeSliderController::EndAnyInProgressTransactionalDrag()
 
 	FSequencerTimeSliderController::EndAnyInProgressTransactionalDrag();
 
+	// The clear below hides an in progress scrub from ResetInput, so close it first
+	EndAnyInProgressScrub();
+
 	// Unlike the base, always clear the drag state. The toolable callers fully reset input after
 	// this and must not treat an interrupted non-transactional drag as a click.
 	MouseDragType = DRAG_NONE;
 	bMouseDownInRegion = false;
+}
+
+void FToolableTimeSliderController::EndAnyInProgressScrub()
+{
+	// A scrub can be open under either signal alone: base class paths clear MouseDragType without
+	// ending the scrub, and base-started scrubs never set ScrubDragOperation. Reset the operation
+	// so a second call cannot fire the end delegate again.
+	if (MouseDragType == DRAG_SCRUBBING_TIME || ScrubDragOperation.IsSet())
+	{
+		TimeSliderArgs.OnEndScrubberMovement.ExecuteIfBound();
+	}
+
+	ScrubDragOperation.Reset();
 }
 
 FFrameTime FToolableTimeSliderController::ComputeMouseFrameTime(const FMouseInputData& InMouseInput, const bool bInCheckSnapping) const
@@ -1717,7 +1770,19 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 	{
 		Result.bToolHasPriorityHit = ActiveTool->WantsPriorityOverControllerHit(InMouseInput);
 
-		if (Result.bToolHasPriorityHit && ActiveTool->HasHoverHit())
+		// The tool paints over the keys, the marks and the range handles, so its own hit
+		// boxes take those pixels too. Only the scrub handle is resolved after the tool.
+		Result.bToolBlocksContent = ActiveTool->WantsPriorityOverContent(InMouseInput);
+
+		// The playhead draws over the tool's hit boxes, so it keeps its pixels
+		if (Result.bToolBlocksContent && bHitScrubber)
+		{
+			Result.HitType = EResolvedMouseHit::Scrubber;
+			return Result;
+		}
+
+		if ((Result.bToolHasPriorityHit && ActiveTool->HasHoverHit())
+			|| Result.bToolBlocksContent)
 		{
 			Result.HitType = EResolvedMouseHit::Tool;
 			return Result;
@@ -1740,7 +1805,7 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 	// orders its drag resolution the same way.
 	if (!bHitScrubber && !TimeSliderArgs.AreMarkedFramesLocked.Get())
 	{
-		const float MarkedFrameLayerHeight = GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount());
+		const float MarkedFrameLayerHeight = GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCountThisFrame());
 		const float MajorTickDrawSize = static_cast<float>(GetMajorTickDrawSize());
 		const float TickLabelAreaStartY = FMath::Max(0.f, InMouseInput.Geometry.GetLocalSize().Y - MajorTickDrawSize);
 
@@ -1897,14 +1962,14 @@ void FToolableTimeSliderController::GetKeysUnderMouse(const FMouseInputData& InM
 	}
 
 	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
-	const FVector2D MousePixel = InMouseInput.Geometry.AbsoluteToLocal(InMousePosition);
 
 	// Keys render in the base-timeline area below the marked frame band (the KeyRenderer draws into
-	// BaseGeometry). Use the same layout helper as the draw and map the cursor into that base area, so the key hover
-	// zone lines up with where keys are drawn instead of sitting up in the band.
-	const FMarkedFrameBandGeometry BandGeometry = FMarkedFrameBandGeometry::Compute(InMouseInput.Geometry, GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount()), /*InMinBaseTimelineHeight=*/0.f);
-	const float LocalHeight = BandGeometry.BaseGeometry.GetLocalSize().Y;
-	const float LocalMouseY = BandGeometry.BaseGeometry.AbsoluteToLocal(InMousePosition).Y;
+	// BaseGeometry). Map the cursor into that base area, so the key hover zone lines up with where keys
+	// are drawn instead of sitting up in the band.
+	const FGeometry BaseGeometry = GetBaseTimelineGeometry(InMouseInput.Geometry);
+	const FVector2D LocalMousePosition = BaseGeometry.AbsoluteToLocal(InMousePosition);
+	const float LocalHeight = BaseGeometry.GetLocalSize().Y;
+	const float LocalMouseY = LocalMousePosition.Y;
 
 	float KeyTop = 0.f;
 	float KeyBottom = LocalHeight;
@@ -1983,7 +2048,7 @@ void FToolableTimeSliderController::GetKeysUnderMouse(const FMouseInputData& InM
 
 	if (LocalMouseY >= KeyTop && LocalMouseY <= KeyBottom)
 	{
-		GetKeysAtPixelX(InMouseInput, MousePixel.X, OutKeys);
+		GetKeysAtPixelX(InMouseInput, LocalMousePosition.X, OutKeys);
 	}
 }
 
