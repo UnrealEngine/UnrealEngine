@@ -524,10 +524,12 @@ bool FDefaultGameMoviePlayer::IsMovieOwningBackBuffer() const
 	// elapsed check is repeated here for the same reason: it bounds the mode even if that never runs.
 	// IsLoadingFinished is deliberately not consulted: the hold only starts when bWaitForManualStop is set, so the movie outlives loading by design.
 	const TCHAR* RevokeReason = nullptr;
+	bool bRevokeIsAbnormal = true;
 
 	if (!bDetachedHoldActive)
 	{
 		RevokeReason = TEXT("HoldInactive");
+		bRevokeIsAbnormal = false;
 	}
 	else if (SyncMechanism == nullptr)
 	{
@@ -558,8 +560,8 @@ bool FDefaultGameMoviePlayer::IsMovieOwningBackBuffer() const
 		return true;
 	}
 
-	// Called every frame, so log the handback once per hold or it buries the timeline. Keyed off a hold having started, not off it still being active, or the HoldInactive case stays silent.
-	if (DetachedHoldStartTime > 0.0 && !bLoggedDetachedHoldRevoke)
+	// Only the abnormal reasons need a signal: HoldInactive means WaitForMovieToFinish cleared the hold and already logged the handback with its duration and frame count in this same frame.
+	if (bRevokeIsAbnormal && DetachedHoldStartTime > 0.0 && !bLoggedDetachedHoldRevoke)
 	{
 		bLoggedDetachedHoldRevoke = true;
 
