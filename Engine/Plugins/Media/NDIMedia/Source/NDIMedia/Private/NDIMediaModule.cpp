@@ -2,6 +2,7 @@
 
 #include "NDIMediaModule.h"
 
+#include "Containers/StringConv.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "IMediaIOCoreModule.h"
@@ -18,9 +19,56 @@
 #include "Player/NDIMediaStreamPlayer.h"
 #include "Player/NDIStreamReceiverManager.h"
 
+#if PLATFORM_LINUX
+#include <dlfcn.h>
+#endif
+
 DEFINE_LOG_CATEGORY(LogNDIMedia);
 
 #define LOCTEXT_NAMESPACE "NDIMediaModule"
+
+namespace UE::NDIMedia::Private
+{
+	/**
+	 * Loads the NDI runtime library, reporting the platform's reason in OutFailureReason when it cannot be loaded.
+	 *
+	 * A missing NDI runtime is an expected condition rather than a failure, but FUnixPlatformProcess::GetDllHandle
+	 * reports it as a warning, which alone is enough to raise a build health issue. It offers no silent variant
+	 * and no way to return the reason, which dlopen exposes only through dlerror. Linux therefore calls dlopen
+	 * directly so this module can report that reason at its own verbosity. The handle remains compatible with
+	 * FreeDllHandle and GetDllExport, which are dlclose and dlsym on that platform.
+	 *
+	 * Only Unix needs this. FWindowsPlatformProcess::GetDllHandle already logs a failure at Log verbosity and
+	 * FMacPlatformProcess::GetDllHandle does not log at all.
+	 */
+	void* LoadRuntimeLibrary(const FString& InLibraryPath, FString& OutFailureReason)
+	{
+#if PLATFORM_LINUX
+		// Mirrors FUnixPlatformProcess::GetDllHandle: resolve the path, settle on RTLD_GLOBAL for a library that
+		// is not an Unreal module, then let the loader search its own paths for a bare library name.
+		const FString AbsolutePath = FPaths::ConvertRelativePathToFull(InLibraryPath);
+
+		dlerror();
+		void* Handle = dlopen(TCHAR_TO_UTF8(*AbsolutePath), RTLD_LAZY | RTLD_GLOBAL);
+		if (Handle == nullptr && !InLibraryPath.Contains(TEXT("/")))
+		{
+			Handle = dlopen(TCHAR_TO_UTF8(*InLibraryPath), RTLD_LAZY | RTLD_GLOBAL);
+		}
+
+		if (Handle == nullptr)
+		{
+			if (const char* Error = dlerror())
+			{
+				OutFailureReason = UTF8_TO_TCHAR(Error);
+			}
+		}
+
+		return Handle;
+#else
+		return FPlatformProcess::GetDllHandle(*InLibraryPath);
+#endif
+	}
+}
 
 FNDIMediaRuntimeLibrary::FNDIMediaRuntimeLibrary(const FString& InLibraryPath)
 {
@@ -34,7 +82,8 @@ FNDIMediaRuntimeLibrary::FNDIMediaRuntimeLibrary(const FString& InLibraryPath)
 
 	const FString LibraryDirectory = FPaths::GetPath(LibraryPath);
 	FPlatformProcess::PushDllDirectory(*LibraryDirectory);
-	LibHandle = FPlatformProcess::GetDllHandle(*LibraryPath);
+	FString FailureReason;
+	LibHandle = UE::NDIMedia::Private::LoadRuntimeLibrary(LibraryPath, FailureReason);
 	FPlatformProcess::PopDllDirectory(*LibraryDirectory);
 
 	if (LibHandle)
@@ -66,9 +115,15 @@ FNDIMediaRuntimeLibrary::FNDIMediaRuntimeLibrary(const FString& InLibraryPath)
 			UE_LOGF(LogNDIMedia, Warning, "Unable to load NDI runtime library entry point: \"NDIlib_v5_load\" from \"%ls\".", *LibraryPath);
 		}
 	}
+	else if (FailureReason.IsEmpty())
+	{
+		// Below Warning because the library simply not being present is expected wherever the NDI SDK was never
+		// installed. Everything above this point is a warning, since the library was found but is unusable.
+		UE_LOGF(LogNDIMedia, Log, "Unable to load NDI runtime library: \"%ls\".", *LibraryPath);
+	}
 	else
 	{
-		UE_LOGF(LogNDIMedia, Warning, "Unable to load NDI runtime library: \"%ls\".", *LibraryPath);
+		UE_LOGF(LogNDIMedia, Log, "Unable to load NDI runtime library: \"%ls\". %ls", *LibraryPath, *FailureReason);
 	}
 
 	if (Lib == nullptr && LibHandle != nullptr)
