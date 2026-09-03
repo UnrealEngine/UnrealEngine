@@ -28,6 +28,7 @@ EmptyMessage<localizes>:message := ""
      }Dependencies:\n{
      }  * `transform_component` on the entity positions the `text_display_component`.")
 @experimental
+@deprecated{Message := "Use /Verse.org/SceneGraph/UI instead."}
 text_display_component<native><epic_internal> := class<final_super>(component, enableable):
  
     # component interface
