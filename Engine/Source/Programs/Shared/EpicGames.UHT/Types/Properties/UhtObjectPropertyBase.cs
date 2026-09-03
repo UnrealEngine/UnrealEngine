@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
@@ -938,7 +939,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtObjectCppForm.TInterfaceInstance:
-					builder.Append(CppForm.GetCppTypeText()).Append('<').Append(ReferencedClass.Namespace.FullSourceName).Append(ReferencedClass.SourceName).Append('>');
+					builder.Append(CppForm.GetCppTypeText()).Append('<').Append(ReferencedClass.Namespace.FullSourceName).Append(ReferencedClass.VerseProxyName).Append('>');
 					break;
 
 				default:

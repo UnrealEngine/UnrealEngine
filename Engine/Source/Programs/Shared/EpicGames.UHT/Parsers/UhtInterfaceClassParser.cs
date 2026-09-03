@@ -129,6 +129,12 @@ namespace EpicGames.UHT.Parsers
 
 					topScope.TokenReader.Require(';');
 
+					// Add virtual to all the properties
+					foreach (UhtProperty property in classObj.Properties)
+					{
+						property.PropertyFlags |= EPropertyFlags.Virtual;
+					}
+
 					if (classObj.GeneratedBodyLineNumber == -1)
 					{
 						topScope.TokenReader.LogError("Expected a GENERATED_BODY() at the start of the interface");

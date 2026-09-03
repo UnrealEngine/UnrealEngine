@@ -1083,7 +1083,10 @@ namespace EpicGames.Core
 		/// </summary>
 		NoClear = 0x0000000002000000,
 
-		// Unused = 0x0000000004000000,
+		/// <summary>
+		/// Property is defined on an interface and does not include a useful Offset_Internal.
+		/// </summary>
+		Virtual = 0x0000000004000000,
 
 		/// <summary>
 		/// Value is passed by reference; "OutParam" and "Param" should also be set.
