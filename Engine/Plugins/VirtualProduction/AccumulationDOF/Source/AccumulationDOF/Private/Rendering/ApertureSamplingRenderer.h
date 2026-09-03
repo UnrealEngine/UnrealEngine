@@ -127,6 +127,10 @@ public:
 
 	UApertureSamplingRenderer();
 
+	//~ Begin UObject interface
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	//~ End UObject interface
+
 	/** Initialize with world reference. Must be called after construction. */
 	void Initialize(UWorld* InWorld, FSceneViewStateInterface* InExposureViewState = nullptr);
 
