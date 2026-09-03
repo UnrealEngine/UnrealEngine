@@ -9,6 +9,7 @@
 #include "Async/TransactionallySafeSharedMutex.h"
 #include "Async/TransactionallySafeSharedRecursiveMutex.h"
 #include "Async/TransactionallySafeMutexPool.h"
+#include "Misc/ScopedCVar.h"
 #include "Tests/EnsureScope.h"
 
 #include <atomic>
@@ -1763,6 +1764,7 @@ TEMPLATE_TEST_CASE("MutexTests.UnbalancedLockingIsDiagnosed", "",
 	// A retry would re-run the body against the state the first attempt left behind.
 	AUTORTFM_SCOPED_DISABLE_RETRY();
 
+	FScopedCVar<bool> EnsureBreakEnabled(TEXT("core.EnsureBreakEnabled"), false, TEXT("AutoRTFMTests"));
 	FEnsureScope EnsureScope;
 
 	SECTION("Unlock Without Lock")
