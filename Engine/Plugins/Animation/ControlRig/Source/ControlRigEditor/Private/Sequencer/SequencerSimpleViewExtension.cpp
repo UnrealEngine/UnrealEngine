@@ -1,8 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerSimpleViewExtension.h"
+#include "AnimDetails/AnimDetailsProxyManager.h"
+#include "AnimDetails/AnimDetailsSelection.h"
+#include "AnimDetails/AnimDetailsSettings.h"
+#include "AnimDetails/Widgets/SAnimDetailsOptions.h"
 #include "AnimLayers/SAnimLayerComboBox.h"
 #include "ControlRigEditorStyle.h"
+#include "EditMode/ControlRigEditMode.h"
+#include "EditorModeManager.h"
 #include "ISequencer.h"
 #include "LevelSequence.h"
 #include "MovieSceneSequence.h"
@@ -24,6 +30,9 @@ namespace UE::ControlRig::SimpleView
 static const FName SimpleViewControlRigToolbarOwner(TEXT("SimpleViewControlRigToolbar"));
 
 static FDelegateHandle ChannelFilterDelegateHandle;
+static FDelegateHandle AnimDetailsChannelFilterDelegateHandle;
+static FDelegateHandle AnimDetailsSelectionChangedDelegateHandle;
+static FDelegateHandle AnimDetailsSettingChangedDelegateHandle;
 static FDelegateHandle AdditionalSelectedModelsDelegateHandle;
 
 void FSequencerSimpleViewExtension::Register()
@@ -152,79 +161,140 @@ EVisibility FSequencerSimpleViewExtension::GetAnimLayerComboBoxVisibility(const 
 
 void FSequencerSimpleViewExtension::AddSequencerSimpleViewChannelFilters()
 {
-	ChannelFilterDelegateHandle = Sequencer::SimpleView::FSequencerSimpleViewExtender::RegisterChannelFilter(
-		[](ISequencer& InSequencer, const Sequencer::FChannelModel& InChannelModel) -> bool
-		{
-			const UMovieSceneSection* const ChannelSection = InChannelModel.GetSection();
-			if (!ChannelSection)
-			{
-				return false;
-			}
+	using namespace Sequencer::SimpleView;
 
-			const UAnimLayers* const AnimLayers = UAnimLayers::GetAnimLayers(&InSequencer);
-			if (!AnimLayers)
-			{
-				return true;
-			}
+	ChannelFilterDelegateHandle = FSequencerSimpleViewExtender::RegisterChannelFilter(&IsChannelVisibleForAnimLayers);
+	AnimDetailsChannelFilterDelegateHandle = FSequencerSimpleViewExtender::RegisterChannelFilter(&IsChannelVisibleForAnimDetails);
 
-			TSet<const UMovieSceneSection*> SelectedLayerSections;
-			bool bHasAnySelectedLayer = false;
-			bool bBaseLayerSelected = false;
-
-			for (UAnimLayer* const AnimLayer : AnimLayers->AnimLayers)
-			{
-				if (!AnimLayer || !AnimLayer->GetSelectedInList())
-				{
-					continue;
-				}
-
-				bHasAnySelectedLayer = true;
-				if (AnimLayer->GetType() == EAnimLayerType::Base)
-				{
-					bBaseLayerSelected = true;
-				}
-
-				TArray<UMovieSceneSection*> LayerSections;
-				AnimLayer->GetSections(LayerSections);
-
-				for (UMovieSceneSection* const Section : LayerSections)
-				{
-					if (Section)
-					{
-						SelectedLayerSections.Add(Section);
-					}
-				}
-			}
-
-			// No layer selected in the Anim Layers list => no anim-layer filtering
-			if (!bHasAnySelectedLayer)
-			{
-				return true;
-			}
-
-			if (SelectedLayerSections.Contains(ChannelSection))
-			{
-				return true;
-			}
-
-			// The Base layer represents all base (absolute-blend) animation, but it only records its own
-			// sections when other layers exist (see UAnimLayers::SetUpBaseLayerSections), so GetSections()
-			// under-reports - and is empty when the Base layer is the only layer. Match absolute sections
-			// directly so the base keys stay visible and keyable.
-			if (bBaseLayerSelected
-				&& ChannelSection->GetBlendType().IsValid()
-				&& ChannelSection->GetBlendType() == EMovieSceneBlendType::Absolute)
-			{
-				return true;
-			}
-
-			return false;
-		});
+	// The anim details channel filter depends on the anim details selection and its own setting, so let the simple view timeline recache its channels when either changes
+	AnimDetailsSelectionChangedDelegateHandle = UAnimDetailsSelection::OnChanged().AddStatic(&OnAnimDetailsSelectionChanged);
+	AnimDetailsSettingChangedDelegateHandle = ControlRigEditor::SAnimDetailsOptions::OnChanged().AddStatic(&OnAnimDetailsOptionChanged);
 }
 
 void FSequencerSimpleViewExtension::RemoveSequencerSimpleViewChannelFilters()
 {
-	Sequencer::SimpleView::FSequencerSimpleViewExtender::UnregisterChannelFilter(ChannelFilterDelegateHandle);
+	using namespace Sequencer::SimpleView;
+
+	FSequencerSimpleViewExtender::UnregisterChannelFilter(ChannelFilterDelegateHandle);
+	FSequencerSimpleViewExtender::UnregisterChannelFilter(AnimDetailsChannelFilterDelegateHandle);
+
+	UAnimDetailsSelection::OnChanged().Remove(AnimDetailsSelectionChangedDelegateHandle);
+	ControlRigEditor::SAnimDetailsOptions::OnChanged().Remove(AnimDetailsSettingChangedDelegateHandle);
+}
+
+bool FSequencerSimpleViewExtension::IsChannelVisibleForAnimLayers(ISequencer& InSequencer, const Sequencer::FChannelModel& InChannelModel)
+{
+	const UMovieSceneSection* const ChannelSection = InChannelModel.GetSection();
+	if (!ChannelSection)
+	{
+		return false;
+	}
+
+	const UAnimLayers* const AnimLayers = UAnimLayers::GetAnimLayers(&InSequencer);
+	if (!AnimLayers)
+	{
+		return true;
+	}
+
+	TSet<const UMovieSceneSection*> SelectedLayerSections;
+	bool bHasAnySelectedLayer = false;
+	bool bBaseLayerSelected = false;
+
+	for (UAnimLayer* const AnimLayer : AnimLayers->AnimLayers)
+	{
+		if (!AnimLayer || !AnimLayer->GetSelectedInList())
+		{
+			continue;
+		}
+
+		bHasAnySelectedLayer = true;
+		if (AnimLayer->GetType() == EAnimLayerType::Base)
+		{
+			bBaseLayerSelected = true;
+		}
+
+		TArray<UMovieSceneSection*> LayerSections;
+		AnimLayer->GetSections(LayerSections);
+
+		for (UMovieSceneSection* const Section : LayerSections)
+		{
+			if (Section)
+			{
+				SelectedLayerSections.Add(Section);
+			}
+		}
+	}
+
+	// No layer selected in the Anim Layers list => no anim-layer filtering
+	if (!bHasAnySelectedLayer)
+	{
+		return true;
+	}
+
+	if (SelectedLayerSections.Contains(ChannelSection))
+	{
+		return true;
+	}
+
+	// The Base layer represents all base (absolute-blend) animation, but it only records its own
+	// sections when other layers exist (see UAnimLayers::SetUpBaseLayerSections), so GetSections()
+	// under-reports - and is empty when the Base layer is the only layer. Match absolute sections
+	// directly so the base keys stay visible and keyable.
+	if (bBaseLayerSelected
+		&& ChannelSection->GetBlendType().IsValid()
+		&& ChannelSection->GetBlendType() == EMovieSceneBlendType::Absolute)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool FSequencerSimpleViewExtension::IsChannelVisibleForAnimDetails(ISequencer& InSequencer, const Sequencer::FChannelModel& InChannelModel)
+{
+	if (!GetDefault<UAnimDetailsSettings>()->bSyncTimelineDisplay)
+	{
+		return true;
+	}
+
+	const FControlRigEditMode* const EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	const UAnimDetailsProxyManager* const ProxyManager = EditMode ? EditMode->GetAnimDetailsProxyManager() : nullptr;
+	if (!ProxyManager)
+	{
+		return true;
+	}
+
+	// Anim details only reflects the sequencer its proxy manager is assigned to
+	if (ProxyManager->GetSequencer().Get() != &InSequencer)
+	{
+		return true;
+	}
+
+	// Without a selection there is nothing to sync the timeline to
+	const UAnimDetailsSelection* const AnimDetailsSelection = ProxyManager->GetAnimDetailsSelection();
+	if (!AnimDetailsSelection || AnimDetailsSelection->GetNumSelectedProperties() == 0)
+	{
+		return true;
+	}
+
+	return AnimDetailsSelection->IsChannelSelected(InChannelModel.GetSection(), InChannelModel.GetChannelName());
+}
+
+void FSequencerSimpleViewExtension::OnAnimDetailsSelectionChanged()
+{
+	if (GetDefault<UAnimDetailsSettings>()->bSyncTimelineDisplay)
+	{
+		Sequencer::SimpleView::FSequencerSimpleViewExtender::OnChannelFiltersChanged().Broadcast();
+	}
+}
+
+void FSequencerSimpleViewExtension::OnAnimDetailsOptionChanged(const FName InPropertyName)
+{
+	// Recache both when the setting is turned on and off
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UAnimDetailsSettings, bSyncTimelineDisplay))
+	{
+		Sequencer::SimpleView::FSequencerSimpleViewExtender::OnChannelFiltersChanged().Broadcast();
+	}
 }
 
 static void EnumerateChannelModelsForCurrentControlSelection(const ISequencer& InSequencer

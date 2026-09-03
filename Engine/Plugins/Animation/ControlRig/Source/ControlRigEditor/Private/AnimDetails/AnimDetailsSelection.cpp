@@ -114,6 +114,12 @@ UAnimDetailsSelection::UAnimDetailsSelection()
 	}
 }
 
+FSimpleMulticastDelegate& UAnimDetailsSelection::OnChanged()
+{
+	static FSimpleMulticastDelegate OnChangedDelegate;
+	return OnChangedDelegate;
+}
+
 void UAnimDetailsSelection::SelectPropertyInProxies(const TArray<UAnimDetailsProxyBase*>& Proxies, const FName& PropertyName, const EAnimDetailsSelectionType SelectionType)
 {
 	if (bIsChangingSelection)
@@ -281,6 +287,86 @@ bool UAnimDetailsSelection::IsControlElementSelected(const UControlRig* ControlR
 		});
 }
 
+bool UAnimDetailsSelection::IsChannelSelected(const UMovieSceneSection* const InSection, const FName& InChannelName) const
+{
+	using namespace UE::ControlRigEditor;
+
+	const UMovieSceneTrack* const Track = InSection ? InSection->GetTypedOuter<UMovieSceneTrack>() : nullptr;
+	if (!Track)
+	{
+		return false;
+	}
+
+	TArray<FString> ChannelNameFragments;
+	InChannelName.ToString().ParseIntoArray(ChannelNameFragments, TEXT("."));
+	if (ChannelNameFragments.IsEmpty())
+	{
+		return false;
+	}
+
+	const UMovieSceneControlRigParameterTrack* const ControlRigParameterTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
+
+	for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& PropertyIDToPropertyDataPair : PropertyIDToPropertyDataMap)
+	{
+		const FAnimDetailsSelectionPropertyData& PropertyData = PropertyIDToPropertyDataPair.Value;
+		if (!PropertyData.IsVisible() || !PropertyData.IsSelected())
+		{
+			continue;
+		}
+
+		for (const TWeakObjectPtr<UAnimDetailsProxyBase>& WeakProxy : PropertyData.GetProxiesBeingEdited())
+		{
+			const UAnimDetailsProxyBase* const Proxy = WeakProxy.Get();
+			if (!Proxy)
+			{
+				continue;
+			}
+
+			// Resolve the channel name the way the proxy names its own channels, so it can be mapped to a property
+			TOptional<FString> ProxyChannelName;
+
+			if (ControlRigParameterTrack)
+			{
+				const UControlRig* const ControlRig = Proxy->GetControlRig();
+				const FRigControlElement* const ControlElement = Proxy->GetControlElement();
+				if (!ControlRig ||
+					!ControlElement ||
+					ControlRigParameterTrack->GetControlRig() != ControlRig)
+				{
+					continue;
+				}
+
+				ProxyChannelName = SelectionUtils::GetControlElementChannelName(ControlRig, ChannelNameFragments, ControlElement);
+			}
+			else if (Track == Proxy->GetSequencerItem().GetMovieSceneTrack())
+			{
+				if (ChannelNameFragments.Num() == 2)
+				{
+					ProxyChannelName = ChannelNameFragments[0] + TEXT(".") + ChannelNameFragments[1];
+				}
+				else if (ChannelNameFragments.Num() == 1)
+				{
+					ProxyChannelName = ChannelNameFragments[0];
+				}
+			}
+
+			if (!ProxyChannelName.IsSet())
+			{
+				continue;
+			}
+
+			const EControlRigContextChannelToKey ChannelToKeyFromProperty = Proxy->GetChannelToKeyFromPropertyName(PropertyData.GetProperyName());
+			const EControlRigContextChannelToKey ChannelToKeyFromChannel = Proxy->GetChannelToKeyFromChannelName(ProxyChannelName.GetValue());
+			if (ChannelToKeyFromProperty == ChannelToKeyFromChannel)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 TArray<UAnimDetailsProxyBase*> UAnimDetailsSelection::GetSelectedProxies() const
 {
 	TArray<UAnimDetailsProxyBase*> SelectedProxies;
@@ -437,6 +523,8 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 	using namespace UE::ControlRigEditor;
 
 	PropagateSelectionToCurveEditorTimerHandle.Invalidate();
+
+	OnChanged().Broadcast();
 
 	UAnimDetailsProxyManager* ProxyManager = GetTypedOuter<UAnimDetailsProxyManager>();
 	const TSharedPtr<ISequencer> Sequencer = ProxyManager ? ProxyManager->GetSequencer() : nullptr;
