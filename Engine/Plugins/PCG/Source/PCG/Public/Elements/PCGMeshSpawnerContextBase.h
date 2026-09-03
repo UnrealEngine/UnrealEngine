@@ -67,6 +67,7 @@ public:
 	// Per-input context variables
 	bool bCurrentInputSetup = false;
 	bool bSelectionDone = false;
+	bool bAnimSelectionExtracted = false;
 	bool bPartitionDone = false;
 	bool bCurrentDataSkippedDueToReuse = false;
 
@@ -87,10 +88,6 @@ public:
 	TMap<PCGMetadataValueKey, FPCGInstancesAndWeights> CategoryEntryToInstancesAndWeights;
 	PCGMetadataValueKey CategoryDefaultValueKey = PCGDefaultValueKey;
 	bool bHasCategoryDefaultValueKey = false;
-
-	// Per-point animation sequence index
-	TArray<int32> PointAnimationValues;
-	bool bAnimSelectionExtracted = false;
 
 	// Used for mesh property overrides.
 	TArray<TArray<int32>> AttributeOverridePartition;

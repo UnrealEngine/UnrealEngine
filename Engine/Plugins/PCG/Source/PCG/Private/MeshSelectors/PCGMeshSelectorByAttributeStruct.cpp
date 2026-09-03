@@ -13,7 +13,6 @@
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
-#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Utils/PCGLogErrors.h"
 
 #include "Algo/AnyOf.h"
@@ -196,30 +195,6 @@ bool FPCGMeshSelectorByAttributeStruct::SelectMeshInstances(
 		OutPointData->Metadata->CopyAttribute(InPointData->Metadata, MeshAttributeName, Settings->OutAttributeName);
 	}
 
-	if (!Context.bAnimSelectionExtracted)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSelectorByAttributeStruct::ExtractAnimSelection);
-
-		Context.bAnimSelectionExtracted = true;
-
-		const FPCGAttributePropertyInputSelector SequenceSelector = SequenceIndexAttribute.CopyAndFixLast(InPointData);
-		const FName SequenceAttributeName = SequenceSelector.GetAttributeName();
-
-		if (SequenceAttributeName != NAME_None && InPointData->Metadata->HasAttribute(SequenceAttributeName))
-		{
-			if (!PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, SequenceSelector, Context.PointAnimationValues, &Context))
-			{
-				Context.PointAnimationValues.Reset();
-			}
-		}
-
-		// Check if we're out of time this frame.
-		if (Context.ShouldStop())
-		{
-			return false;
-		}
-	}
-
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSelectorByAttributeStruct::SelectEntries);
 
 	if (!Context.bPartitionDone)
@@ -302,14 +277,6 @@ bool FPCGMeshSelectorByAttributeStruct::SelectMeshInstances(
 
 			auto AddPointsToInstanceList = [&](const TArray<int32>& PointIndices, bool bReverseTransform)
 			{
-				auto AddAnimationIndex = [&Context](FPCGMeshInstanceList& InInstanceList, int32 InPointIndex)
-				{
-					if (!Context.PointAnimationValues.IsEmpty())
-					{
-						InInstanceList.AnimationIndices.Emplace(Context.PointAnimationValues.IsValidIndex(InPointIndex) ? Context.PointAnimationValues[InPointIndex] : INDEX_NONE);
-					}
-				};
-
 				if (MaterialOverrideHelper.OverridesMaterials())
 				{
 					for (int32 PointIndex : PointIndices)
@@ -332,7 +299,6 @@ bool FPCGMeshSelectorByAttributeStruct::SelectMeshInstances(
 						FPCGMeshInstanceList& InstanceList = GetOrCreateInstanceList(OutMeshInstances, PartitionTemplate, Variation, InPointData);
 						InstanceList.Instances.Emplace(InTransform);
 						InstanceList.InstancesIndices.Emplace(PointIndex);
-						AddAnimationIndex(InstanceList, PointIndex);
 					}
 				}
 				else
@@ -349,11 +315,6 @@ bool FPCGMeshSelectorByAttributeStruct::SelectMeshInstances(
 					InstanceList.Instances.Reserve(InstanceOffset + PointIndices.Num());
 					InstanceList.InstancesIndices.Reserve(InstanceOffset + PointIndices.Num());
 
-					if (!Context.PointAnimationValues.IsEmpty())
-					{
-						InstanceList.AnimationIndices.Reserve(InstanceOffset + PointIndices.Num());
-					}
-
 					for (int32 PointIndex : PointIndices)
 					{
 						const FTransform& InTransform = InTransformRange[PointIndex];
@@ -366,7 +327,6 @@ bool FPCGMeshSelectorByAttributeStruct::SelectMeshInstances(
 
 						InstanceList.Instances.Emplace(InTransform);
 						InstanceList.InstancesIndices.Emplace(PointIndex);
-						AddAnimationIndex(InstanceList, PointIndex);
 					}
 				}
 			};

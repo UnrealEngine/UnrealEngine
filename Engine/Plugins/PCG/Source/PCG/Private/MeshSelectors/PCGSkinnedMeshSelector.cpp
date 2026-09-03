@@ -12,7 +12,6 @@
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
-#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "Algo/AnyOf.h"
@@ -219,25 +218,6 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectEntries::PushingPointsToInstanceLists);
 
-		if (!Context.bAnimSelectionExtracted)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectEntries::ExtractAnimSelection);
-
-			Context.bAnimSelectionExtracted = true;
-
-			// Extract the per-point sequence index that selects which animation each instance plays.
-			const FPCGAttributePropertyInputSelector SequenceSelector = SequenceIndexAttribute.CopyAndFixLast(InPointData);
-			const FName SequenceAttributeName = SequenceSelector.GetAttributeName();
-
-			if (SequenceAttributeName != NAME_None && InPointData->Metadata->HasAttribute(SequenceAttributeName))
-			{
-				if (!PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, SequenceSelector, Context.PointAnimationValues, &Context))
-				{
-					Context.PointAnimationValues.Reset();
-				}
-			}
-		}
-
 		// TODO: Revisit this when attribute partitioning is returned in a more optimized form
 		// The partition index is used to assign the point to the correct partition's instance
 		while (CurrentPartitionIndex < Context.AttributeOverridePartition.Num())
@@ -286,7 +266,7 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 
 			bool bHasInvalidRotations = false;
 
-			auto AddPointsToInstanceList = [&OutMeshInstances, &CurrentPartitionDescriptor, &Context, &MaterialOverrideHelper, &InTransformRange, &InMetadataEntryRange, &bHasInvalidRotations, PartitionIndex, InPointData](const TArray<int32>& PointIndices, bool bReverseTransform)
+			auto AddPointsToInstanceList = [&OutMeshInstances, &CurrentPartitionDescriptor, &MaterialOverrideHelper, &InTransformRange, &InMetadataEntryRange, &bHasInvalidRotations, PartitionIndex, InPointData](const TArray<int32>& PointIndices, bool bReverseTransform)
 			{
 				if (MaterialOverrideHelper.OverridesMaterials())
 				{
@@ -313,9 +293,6 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 
 						InstanceList.Instances.Emplace(InTransform);
 						InstanceList.InstancesIndices.Emplace(PointIndex);
-
-						// The animation index is the per-point sequence index; INDEX_NONE means no explicit selection.
-						InstanceList.AnimationIndices.Emplace(Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE);
 					}
 				}
 				else
@@ -334,7 +311,6 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 					const int32 InstanceOffset = InstanceList.Instances.Num();
 					InstanceList.Instances.Reserve(InstanceOffset + PointIndices.Num());
 					InstanceList.InstancesIndices.Reserve(InstanceOffset + PointIndices.Num());
-					InstanceList.AnimationIndices.Reserve(InstanceOffset + PointIndices.Num());
 
 					for (int32 PointIndex : PointIndices)
 					{
@@ -348,9 +324,6 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 
 						InstanceList.Instances.Emplace(InTransform);
 						InstanceList.InstancesIndices.Emplace(PointIndex);
-
-						// The animation index is the per-point sequence index; INDEX_NONE means no explicit selection.
-						InstanceList.AnimationIndices.Emplace(Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE);
 					}
 				}
 			};

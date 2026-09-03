@@ -95,10 +95,6 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, DisplayName = "By Attribute Material Overrides", Category = MeshSelector, meta = (EditCondition = "bUseAttributeMaterialOverrides"))
 	TArray<FName> MaterialOverrideAttributes;
 
-	/** Per-point attribute giving the animation sequence index for each instance. Indices wrap into the provider's sequence range via a modulo, so values beyond the sequence count are valid. Falls back to sequence 0 when the attribute is absent. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector, meta = (PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
-	FPCGAttributePropertyInputSelector SequenceIndexAttribute = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(TEXT("SequenceIndex"));
-
 	// Deprecated section
 public:
 	UE_DEPRECATED(6.0, "Call / Override SelectMeshInstances with UPCGBasePointData parameter")

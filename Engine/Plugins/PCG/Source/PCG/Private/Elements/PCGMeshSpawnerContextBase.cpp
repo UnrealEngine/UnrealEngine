@@ -9,6 +9,7 @@ void FPCGMeshSpawnerContextBase::ResetInputIterationData()
 {
 	bCurrentInputSetup = false;
 	bSelectionDone = false;
+	bAnimSelectionExtracted = false;
 	bPartitionDone = false;
 	bCurrentDataSkippedDueToReuse = false;
 	CurrentPointData = nullptr;
@@ -22,8 +23,6 @@ void FPCGMeshSpawnerContextBase::ResetInputIterationData()
 	CategoryEntryToInstancesAndWeights.Reset();
 	CategoryDefaultValueKey = PCGDefaultValueKey;
 	bHasCategoryDefaultValueKey = false;
-	PointAnimationValues.Reset();
-	bAnimSelectionExtracted = false;
 	AttributeOverridePartition.Reset();
 	OverriddenDescriptors.Reset();
 }

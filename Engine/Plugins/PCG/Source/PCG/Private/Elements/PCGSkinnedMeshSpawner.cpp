@@ -22,6 +22,7 @@
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "Animation/TransformProviderData.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
@@ -309,6 +310,18 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 		if (!bSkippedDueToReuse)
 		{
 			FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Last();
+
+			if (!Context->bAnimSelectionExtracted)
+			{
+				ExtractAnimationSequenceIndices(Context, Settings->SequenceIndexAttribute, Context->CurrentPointData, InstanceListData.MeshInstances);
+				Context->bAnimSelectionExtracted = true;
+
+				if (Context->ShouldStop())
+				{
+					return false;
+				}
+			}
+
 			TArray<FPCGPackedCustomData>& PackedCustomData = InstanceListData.PackedCustomData;
 			const TArray<FPCGMeshInstanceList>& MeshInstances = InstanceListData.MeshInstances;
 
@@ -483,6 +496,45 @@ bool FPCGSkinnedMeshSpawnerElement::CanExecuteOnlyOnMainThread(FPCGContext* Cont
 	// TODO: We can likely re-enable multi-threading for PrepareData if we move the call to MarkAsReused to Execute. There should hopefully not be
 	// wider contention on resources resources are not shared across nodes and are also per-component.
 	return !Context || Context->CurrentPhase == EPCGExecutionPhase::Execute || Context->CurrentPhase == EPCGExecutionPhase::PrepareData;
+}
+
+void FPCGSkinnedMeshSpawnerElement::ExtractAnimationSequenceIndices(
+	FPCGContext* InContext,
+	const FPCGAttributePropertyInputSelector& InSequenceIndexAttribute,
+	const UPCGBasePointData* InPointData,
+	TArrayView<FPCGMeshInstanceList> InOutMeshInstances) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::ExtractAnimationSequenceIndices);
+
+	if (!InPointData || !InPointData->Metadata || InOutMeshInstances.IsEmpty())
+	{
+		return;
+	}
+
+	const FPCGAttributePropertyInputSelector SequenceSelector = InSequenceIndexAttribute.CopyAndFixLast(InPointData);
+	const FName SequenceAttributeName = SequenceSelector.GetAttributeName();
+
+	if (SequenceAttributeName == NAME_None || !InPointData->Metadata->HasAttribute(SequenceAttributeName))
+	{
+		return;
+	}
+
+	TArray<int32> PointSequenceIndices;
+	if (!PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, SequenceSelector, PointSequenceIndices, InContext) || PointSequenceIndices.IsEmpty())
+	{
+		return;
+	}
+
+	for (FPCGMeshInstanceList& InstanceList : InOutMeshInstances)
+	{
+		// Instances record the point they came from, so the value is scattered rather than copied straight across.
+		InstanceList.AnimationIndices.Reset(InstanceList.InstancesIndices.Num());
+
+		for (int32 PointIndex : InstanceList.InstancesIndices)
+		{
+			InstanceList.AnimationIndices.Emplace(PointSequenceIndices.IsValidIndex(PointIndex) ? PointSequenceIndices[PointIndex] : INDEX_NONE);
+		}
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -777,7 +829,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	FPCGMeshSelectorByAttributeStruct Selector;
 	Selector.MeshAttribute = MeshSelectorParameters->MeshAttribute;
-	Selector.SequenceIndexAttribute = MeshSelectorParameters->SequenceIndexAttribute;
 	Selector.bUseAttributeMaterialOverrides = MeshSelectorParameters->bUseAttributeMaterialOverrides;
 	Selector.MaterialOverrideAttributes = MeshSelectorParameters->MaterialOverrideAttributes;
 	Selector.TemplateDescriptor.InitializeAs<FPCGSkinnedMeshDescriptorWrapper>(MeshSelectorParameters->TemplateDescriptor);

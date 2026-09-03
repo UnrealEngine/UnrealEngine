@@ -3,15 +3,21 @@
 #pragma once
 
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
+#include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 #include "Engine/CollisionProfile.h"
+
+#include "Containers/ArrayView.h"
+
 #include "PCGSkinnedMeshSpawner.generated.h"
 
 #define UE_API PCG_API
 
+class UPCGBasePointData;
 class UPCGSkinnedMeshInstanceDataPackerBase;
 class UPCGSkinnedMeshSelector;
 class UPCGSpatialData;
+struct FPCGContext;
 struct FPCGMeshInstanceList;
 struct FPCGPackedCustomData;
 struct FPCGSkinnedMeshInstanceList;
@@ -62,6 +68,10 @@ protected:
 #endif // WITH_EDITOR
 
 public:
+	/** Per-point attribute giving the animation sequence index for each instance. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
+	FPCGAttributePropertyInputSelector SequenceIndexAttribute = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(TEXT("SequenceIndex"));
+
 	// Deprecated section
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -97,6 +107,12 @@ protected:
 	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	UE_API virtual void AbortInternal(FPCGContext* Context) const override;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+
+	UE_API void ExtractAnimationSequenceIndices(
+		FPCGContext* InContext,
+		const FPCGAttributePropertyInputSelector& InSequenceIndexAttribute,
+		const UPCGBasePointData* InPointData,
+		TArrayView<FPCGMeshInstanceList> InOutMeshInstances) const;
 
 	UE_API void SpawnSkinnedMeshInstances(
 		FPCGSkinnedMeshSpawnerContext* Context,
