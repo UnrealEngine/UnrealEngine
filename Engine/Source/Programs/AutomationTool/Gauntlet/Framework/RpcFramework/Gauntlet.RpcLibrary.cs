@@ -105,6 +105,11 @@ namespace Gauntlet
 		{
 			try
 			{
+				if (InResponse?.Content is null)
+				{
+					throw new TestException("Response or response content is null.");
+				}
+
 				StreamReader responseReader = new StreamReader(InResponse.Content.ReadAsStream());
 				string ResponseString = responseReader.ReadToEnd();
 
@@ -117,6 +122,14 @@ namespace Gauntlet
 			catch (TestException)
 			{
 				throw;
+			}
+			catch (ObjectDisposedException Ex)
+			{
+				throw new TestException("Response content was disposed before it could be read: {0}", Ex.ObjectName);
+			}
+			catch (InvalidOperationException Ex)
+			{
+				throw new TestException("Response content stream could not be read: {0}", Ex.Message);
 			}
 			catch (Exception Ex)
 			{
