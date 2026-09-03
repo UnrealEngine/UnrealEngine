@@ -431,9 +431,8 @@ inline TMatrix<T> TMatrix<T>::TransposeAdjoint() const
 	return TA;
 }
 
-// NOTE: Tolerance is no longer used and remains for API backwards compatibility reasons
 template<typename T>
-inline void TMatrix<T>::RemoveScaling(T /*Tolerance=UE_SMALL_NUMBER*/)
+inline void TMatrix<T>::RemoveScaling(T /*Ignored*/)
 {
 	// For each row, find magnitude, and if its non-zero re-scale so its unit length.
 	const T SquareSum0 = (M[0][0] * M[0][0]) + (M[0][1] * M[0][1]) + (M[0][2] * M[0][2]);
@@ -454,18 +453,16 @@ inline void TMatrix<T>::RemoveScaling(T /*Tolerance=UE_SMALL_NUMBER*/)
 	DiagnosticCheckNaN();
 }
 
-// Returns matrix without scale information
 template<typename T>
-inline TMatrix<T> TMatrix<T>::GetMatrixWithoutScale(T Tolerance/*=UE_SMALL_NUMBER*/) const
+inline TMatrix<T> TMatrix<T>::GetMatrixWithoutScale(T /*Ignored*/) const
 {
-	TMatrix<T> Result = (TMatrix<T>&)*this;
-	Result.RemoveScaling(Tolerance);
+	TMatrix<T> Result = *this;
+	Result.RemoveScaling();
 	return Result;
 }
 
-/** Remove any scaling from this matrix (ie magnitude of each row is 1) and return the 3D scale vector that was initially present. */
 template<typename T>
-inline TVector<T> TMatrix<T>::ExtractScaling(T Tolerance/*=UE_SMALL_NUMBER*/)
+inline TVector<T> TMatrix<T>::ExtractScaling(T /*Ignored*/)
 {
 	TVector<T> Scale3D(0, 0, 0);
 
@@ -474,7 +471,7 @@ inline TVector<T> TMatrix<T>::ExtractScaling(T Tolerance/*=UE_SMALL_NUMBER*/)
 	const T SquareSum1 = (M[1][0] * M[1][0]) + (M[1][1] * M[1][1]) + (M[1][2] * M[1][2]);
 	const T SquareSum2 = (M[2][0] * M[2][0]) + (M[2][1] * M[2][1]) + (M[2][2] * M[2][2]);
 
-	if (SquareSum0 > Tolerance)
+	if (SquareSum0 > T(0))
 	{
 		T Scale0 = FMath::Sqrt(SquareSum0);
 		Scale3D[0] = Scale0;
@@ -483,12 +480,8 @@ inline TVector<T> TMatrix<T>::ExtractScaling(T Tolerance/*=UE_SMALL_NUMBER*/)
 		M[0][1] *= InvScale0;
 		M[0][2] *= InvScale0;
 	}
-	else
-	{
-		Scale3D[0] = 0;
-	}
 
-	if (SquareSum1 > Tolerance)
+	if (SquareSum1 > T(0))
 	{
 		T Scale1 = FMath::Sqrt(SquareSum1);
 		Scale3D[1] = Scale1;
@@ -497,12 +490,8 @@ inline TVector<T> TMatrix<T>::ExtractScaling(T Tolerance/*=UE_SMALL_NUMBER*/)
 		M[1][1] *= InvScale1;
 		M[1][2] *= InvScale1;
 	}
-	else
-	{
-		Scale3D[1] = 0;
-	}
 
-	if (SquareSum2 > Tolerance)
+	if (SquareSum2 > T(0))
 	{
 		T Scale2 = FMath::Sqrt(SquareSum2);
 		Scale3D[2] = Scale2;
@@ -511,32 +500,20 @@ inline TVector<T> TMatrix<T>::ExtractScaling(T Tolerance/*=UE_SMALL_NUMBER*/)
 		M[2][1] *= InvScale2;
 		M[2][2] *= InvScale2;
 	}
-	else
-	{
-		Scale3D[2] = 0;
-	}
 
 	return Scale3D;
 }
 
-/** return a 3D scale vector calculated from this matrix (where each component is the magnitude of a row vector). */
 template<typename T>
-inline TVector<T> TMatrix<T>::GetScaleVector(T Tolerance/*=UE_SMALL_NUMBER*/) const
+inline TVector<T> TMatrix<T>::GetScaleVector(T /*Ignored*/) const
 {
-	TVector<T> Scale3D(1, 1, 1);
+	TVector<T> Scale3D(0,0,0);
 
 	// For each row, find magnitude, and if its non-zero re-scale so its unit length.
 	for (int32 i = 0; i < 3; i++)
 	{
 		const T SquareSum = (M[i][0] * M[i][0]) + (M[i][1] * M[i][1]) + (M[i][2] * M[i][2]);
-		if (SquareSum > Tolerance)
-		{
-			Scale3D[i] = FMath::Sqrt(SquareSum);
-		}
-		else
-		{
-			Scale3D[i] = 0.f;
-		}
+		Scale3D[i] = FMath::Sqrt(SquareSum);
 	}
 
 	return Scale3D;

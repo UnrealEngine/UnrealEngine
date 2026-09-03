@@ -213,18 +213,20 @@ public:
 
 	[[nodiscard]] inline TMatrix<T> TransposeAdjoint() const;
 
-	// NOTE: There is some compiler optimization issues with WIN64 that cause FORCEINLINE to cause a crash
-	// Remove any scaling from this matrix (ie magnitude of each row is 1) with error Tolerance
-	inline void RemoveScaling(T Tolerance = UE_SMALL_NUMBER);
+	// Remove any scaling from this matrix (ie magnitude of each row is 1 after this)
+	//	rows with magnitude zero are not changed
+	inline void RemoveScaling(T Ignored = 0);
 
-	// Returns matrix after RemoveScaling with error Tolerance
-	[[nodiscard]] inline TMatrix<T> GetMatrixWithoutScale(T Tolerance = UE_SMALL_NUMBER) const;
+	// Returns matrix after RemoveScaling
+	[[nodiscard]] inline TMatrix<T> GetMatrixWithoutScale(T Ignored = 0) const;
 
-	/** Remove any scaling from this matrix (ie magnitude of each row is 1) and return the 3D scale vector that was initially present with error Tolerance */
-	inline TVector<T> ExtractScaling(T Tolerance = UE_SMALL_NUMBER);
+	// Remove any scaling from this matrix (ie magnitude of each row is 1 after this)
+	// and return the 3D scale vector that was initially present
+	//	rows with magnitude zero are not changed
+	inline TVector<T> ExtractScaling(T Ignored = 0);
 
-	/** return a 3D scale vector calculated from this matrix (where each component is the magnitude of a row vector) with error Tolerance. */
-	[[nodiscard]] inline TVector<T> GetScaleVector(T Tolerance = UE_SMALL_NUMBER) const;
+	// return a 3D scale vector calculated from this matrix (where each component is the magnitude of a row vector)
+	[[nodiscard]] inline TVector<T> GetScaleVector(T Ignored = 0) const;
 
 	// Remove any translation from this matrix
 	[[nodiscard]] inline TMatrix<T> RemoveTranslation() const;
