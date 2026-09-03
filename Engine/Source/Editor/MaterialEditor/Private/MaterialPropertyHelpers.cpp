@@ -113,16 +113,8 @@ EVisibility FMaterialPropertyHelpers::ShouldShowExpression(UDEditorParameterValu
 
 	ShowHiddenDelegate.ExecuteIfBound(bShowHidden);
 
-	bool bIsCooked = false;
-	if (MaterialEditorInstance->SourceInstance)
-	{
-		if (UMaterial* Material = MaterialEditorInstance->SourceInstance->GetMaterial())
-		{
-			bIsCooked = Material->GetPackage()->bIsCookedForEditor;
-		}
-	}
 
-	const bool bShouldShowExpression = bShowHidden || MaterialEditorInstance->VisibleExpressions.Contains(Parameter->ParameterInfo) || bIsCooked;
+	const bool bShouldShowExpression = bShowHidden || MaterialEditorInstance->VisibleExpressions.Contains(Parameter->ParameterInfo);
 
 	if (MaterialEditorInstance->bShowOnlyOverrides)
 	{
