@@ -211,6 +211,16 @@ protected:
 	UE_API void OnNodeSelectionChanged(const TSet<UObject*>& NewSelection);
 	UE_API void OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node);
 	UE_API void OnNodeDeleted(const TSet<UObject*>& NewSelection);
+
+	/**
+	 * Central deselection: drops the given nodes from SelectedDataflowNodes,
+	 * clears their bRenderInAssetEditor flag (which also removes them from
+	 * UDataflow::RenderTargets), and marks the construction scene dirty so it
+	 * rebuilds without their components. Every path that stops showing a node
+	 * (selection change, node deletion, editor close, editor reset) MUST go
+	 * through this to keep those three states in lockstep.
+	 */
+	UE_API void DeselectDataflowNodes(const TSet<TObjectPtr<UDataflowEdNode>>& NodesToDeselect);
 	UE_API void OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 	UE_API void OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
 	UE_API void OnSimulationViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);

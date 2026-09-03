@@ -858,6 +858,9 @@ bool FDataflowEditorToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReaso
 /** Called when this toolkit is being closed */
 void FDataflowEditorToolkit::OnClose()
 {
+	// Make sure we deselect nodes upon closing to prevent the editor from keeping any visualization component in the outliner across editor sessions
+	DeselectDataflowNodes(SelectedDataflowNodes);
+
 	// Tear down property gizmos before the mode's tools context is destroyed.
 	if (PropertyGizmoManager && PropertyGizmoManager->HasActiveGizmos())
 	{
@@ -2023,6 +2026,32 @@ const TObjectPtr<UDataflowEdNode> FDataflowEditorToolkit::GetOnlyFromSet(const T
 	return nullptr;
 }
 
+void FDataflowEditorToolkit::DeselectDataflowNodes(const TSet<TObjectPtr<UDataflowEdNode>>& InNodesToDeselect)
+{
+	if (InNodesToDeselect.IsEmpty())
+	{
+		return;
+	}
+
+	// Copy the set to make sure it is not the same as SelectedDataflowNodes and avoid removal while iterating 
+	TSet<TObjectPtr<UDataflowEdNode>> NodesToDeselect(InNodesToDeselect);
+	for (const TObjectPtr<UDataflowEdNode>& Node : NodesToDeselect)
+	{
+		if (Node)
+		{
+			// remove from renderable node for construction view
+			Node->SetShouldRenderNode(false);
+		}
+		SelectedDataflowNodes.Remove(Node);
+	}
+
+	// Force the construction scene to rebuild so any components owned by the deselected nodes are removed from the scene and the outliner.
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		EditorContent->SetConstructionDirty(true);
+	}
+}
+
 void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewSelection)
 {
 	// update the current selection set and keep the previous one
@@ -2039,24 +2068,16 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	TSet<TObjectPtr<UDataflowEdNode>> StillSelectedNodes = PreviouslySelectedNodes.Intersect(SelectedDataflowNodes);
 	TSet<TObjectPtr<UDataflowEdNode>> NewlySelectedNodes = SelectedDataflowNodes.Difference(PreviouslySelectedNodes);
 
-	// update the render flag 
-	auto SetShouldRenderNodeFlag = [](const TSet<TObjectPtr<UDataflowEdNode>>& Nodes, bool bValue)
-		{
-			for (UDataflowEdNode* const Node : Nodes)
-			{
-				if (Node)
-				{
-					Node->SetShouldRenderNode(bValue);
-				}
-			}
-		};
-
 	const TObjectPtr<UDataflowEdNode> PrevSelectedNode = GetOnlyFromSet(PreviouslySelectedNodes);
 	const TObjectPtr<UDataflowEdNode> NewSelectedNode = GetOnlyFromSet(SelectedDataflowNodes);
 	const bool bSingleSelectionChanged = (PrevSelectedNode != NewSelectedNode);
 
-	SetShouldRenderNodeFlag(DeselectedNodes, false);
-	SetShouldRenderNodeFlag({ NewSelectedNode }, true);
+	// DeselectDataflowNodes takes care of the book keeping required when unselected nodes
+	DeselectDataflowNodes(DeselectedNodes);
+	if (NewSelectedNode)
+	{
+		NewSelectedNode->SetShouldRenderNode(true);
+	}
 
 	// todo : move the tool logic somewhere else: we should not be activelly looking for a collection here, we should have some sort of interface to talk to the tools
 	UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId));
@@ -2288,13 +2309,11 @@ void FDataflowEditorToolkit::OnNodeDeleted(const TSet<UObject*>& NewSelection)
 {
 	const TSet<TObjectPtr<UDataflowEdNode>> DeletedNodes = FilterDataflowEdNodesFromSet(NewSelection);
 
+	DeselectDataflowNodes(DeletedNodes);
+
 	FGraphPanelSelectionSet DeletedNodesSet;
 	for (UDataflowEdNode* Node : DeletedNodes)
 	{
-		if (SelectedDataflowNodes.Contains(Node))
-		{
-			SelectedDataflowNodes.Remove(Node);
-		}
 		DeletedNodesSet.Add(Node);
 	}
 
