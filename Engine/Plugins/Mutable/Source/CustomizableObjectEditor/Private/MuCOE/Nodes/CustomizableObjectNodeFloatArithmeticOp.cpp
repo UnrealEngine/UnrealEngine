@@ -47,7 +47,7 @@ void UCustomizableObjectNodeFloatArithmeticOp::BackwardsCompatibleFixup(int32 Cu
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FloatArithmeticOpMultipleInputs)
 	{
-		InputFloatPinReferences.Reset(2);
+		InputFloatPinReferences.Reserve(2);
 		
 		auto RenameLegacyPin = [](UEdGraphPin& LegacyPin, const int32 NewPinSuffix) -> void
 		{
