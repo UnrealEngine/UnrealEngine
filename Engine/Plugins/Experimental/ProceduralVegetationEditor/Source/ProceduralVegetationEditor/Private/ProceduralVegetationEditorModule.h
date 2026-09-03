@@ -16,7 +16,7 @@ namespace PVEditor
 
 DECLARE_LOG_CATEGORY_EXTERN(LogProceduralVegetationEditor, Log, All);
 
-class PROCEDURALVEGETATIONEDITOR_API FProceduralVegetationEditorModule : public IModuleInterface
+class FProceduralVegetationEditorModule : public IModuleInterface
 {
 public:
 	/** IModuleInterface implementation */

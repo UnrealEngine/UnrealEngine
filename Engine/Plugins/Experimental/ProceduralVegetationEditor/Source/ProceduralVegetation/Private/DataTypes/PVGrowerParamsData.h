@@ -14,7 +14,7 @@ struct FPVDataTypeInfoGrowerParams : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+	PCG_DECLARE_TYPE_INFO();
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
