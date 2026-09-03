@@ -137,6 +137,18 @@ public:
 	}
 
 	/**
+	 * Maps a raw index onto the physical slot it addresses. Callers that hold monotonically increasing indices need this
+	 * before comparing against a slot position, since indexing wraps but the indices themselves do not.
+	 *
+	 * @param Index The raw, unwrapped index.
+	 * @return The physical slot the index addresses.
+	 */
+	[[nodiscard]] UE_FORCEINLINE_HINT uint32 GetSlotIndex(uint32 Index) const
+	{
+		return (Index & IndexMask);
+	}
+
+	/**
 	 * Calculates the index that follows the given index.
 	 *
 	 * @param CurrentIndex The current index.

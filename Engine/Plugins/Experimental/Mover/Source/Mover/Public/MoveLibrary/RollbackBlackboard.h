@@ -10,6 +10,8 @@
 #include "UObject/Object.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Casts.h"
+#include <atomic>
+#include <type_traits>
 #include "RollbackBlackboard.generated.h"
 
 struct FMoverTimeStep;
@@ -130,6 +132,58 @@ public:
 		UE_API bool Matches(const EntrySettings& Other) const;
 	};
 
+	struct FEntryDebugInfo
+	{
+		FName EntryName;
+		FName EntryTypeName;
+		EntrySettings Settings;
+		uint32 BufferCapacity = 0;
+
+		/** True once a value has been committed, meaning external readers have something to read. */
+		bool bHasCommittedValue = false;
+	};
+
+	struct FSnapshotSlot
+	{
+		uint32 SlotIndex = 0;
+		uint32 Frame = 0;
+		double TimeMs = -1.0;
+		bool bIsValid = false;
+
+		/** True for the slot holding the last committed value, which is what external readers see. */
+		bool bIsCommitted = false;
+
+		/** True for the slot an in-progress simulation frame reads and writes. Differs from the committed slot only mid-frame. */
+		bool bIsInProgress = false;
+
+		bool bIsPredictive = false;
+
+		/** False when another thread may be mid-write on this slot, in which case the value was deliberately not read. */
+		bool bIsReadable = true;
+
+		FString ValueDescription;
+	};
+
+	struct FEntrySnapshot
+	{
+		FName EntryName;
+		FName EntryTypeName;
+
+		/** The committed and in-progress views. These reference the same slot unless a simulation frame is underway. */
+		FSnapshotSlot CommittedSlot;
+		FSnapshotSlot InProgressSlot;
+
+		/** The predictive view. Only meaningful when the blackboard was created with prediction support. */
+		FSnapshotSlot PredictiveSlot;
+		bool bHasPredictiveSlot = false;
+
+		/** True while a prediction series is open, which distinguishes live predicted data from data left over from an earlier series. */
+		bool bIsPredictionInProgress = false;
+
+		/** Every buffer slot, followed by the predictive slot. Only populated when all slots are requested. */
+		TArray<FSnapshotSlot> Slots;
+	};
+
 private:
 
 	struct EntryTimeStamp
@@ -184,11 +238,54 @@ private:
 		{
 			return EntryTypeName;
 		}
+
+		const EntrySettings& GetSettings() const
+		{
+			return Settings;
+		}
+
+		uint32 GetBufferCapacity() const
+		{
+			return Timestamps.Capacity();
+		}
+
+		uint32 GetExternalIndex() const
+		{
+			return GetExternalIdx();
+		}
+
+		uint32 GetExternalSlotIndex() const
+		{
+			return Timestamps.GetSlotIndex(GetExternalIndex());
+		}
+
+		uint32 GetInternalIndex() const
+		{
+			return GetInternalIdx();
+		}
+
+		uint32 GetInternalSlotIndex() const
+		{
+			return Timestamps.GetSlotIndex(GetInternalIndex());
+		}
+
+		const EntryTimeStamp& GetTimestampAtIndex(uint32 Index) const
+		{
+			return Timestamps[Index];
+		}
+
+		const EntryTimeStamp& GetPredictiveTimestamp() const
+		{
+			return Timestamps.GetPredictiveElement();
+		}
+
+		virtual FString DescribeValueAtIndex(uint32 Index) const = 0;
+		virtual FString DescribePredictiveValue() const = 0;
 		
 		void OnSimulationFrameEnd()
 		{
 			//Advances the external index to match
-			ExternalIdx = InternalIdx;
+			SetExternalIdx(GetInternalIdx());
 		}
 
 		// Note that NewPendingFrame means the frame that will now be re-simulated. So any existing entries with a Frame >= NewPendingFrame can be invalidated.
@@ -205,6 +302,26 @@ private:
 
 		virtual void ResetPredictiveElement() {}
 
+		FORCEINLINE uint32 GetExternalIdx() const
+		{
+			return ExternalIdx.load(std::memory_order_relaxed);
+		}
+
+		FORCEINLINE void SetExternalIdx(uint32 InIdx)
+		{
+			ExternalIdx.store(InIdx, std::memory_order_relaxed);
+		}
+
+		FORCEINLINE uint32 GetInternalIdx() const
+		{
+			return InternalIdx.load(std::memory_order_relaxed);
+		}
+
+		FORCEINLINE void SetInternalIdx(uint32 InIdx)
+		{
+			InternalIdx.store(InIdx, std::memory_order_relaxed);
+		}
+
 		EntrySettings Settings;
 
 		// Identifies the type this entry stores. Entries are held type-erased, so this is the only way to detect a a differing type.
@@ -212,8 +329,10 @@ private:
 		
 		TRollbackCircularBuffer<EntryTimeStamp> Timestamps;
 
-		uint32 ExternalIdx;	// Indexes to the last entry on a committed frame
-		uint32 InternalIdx;	// Indexes to where in-progress simulations should read/write (matches ExternalIdx when not mid-simulation, and advances if written during simulation)
+		// Atomic because introspection reads these from other threads while the simulation advances them. Relaxed ordering is
+		// enough to avoid a torn index, but it does not make an index, its timestamp and its value a consistent triple.
+		std::atomic<uint32> ExternalIdx;	// Indexes to the external (committed) view. Matches InternalIdx when no simulation frame is underway; lags behind during an active frame.
+		std::atomic<uint32> InternalIdx;	// Indexes to where in-progress simulations should read/write (matches ExternalIdx when not mid-simulation, and advances if written during simulation)
 	};
 
 	template<typename EntryT>
@@ -246,15 +365,16 @@ private:
 
 		void SetValueAtTime_External(const EntryT& Value, const EntryTimeStamp& TimeStamp)
 		{
-			EntryBuffer[ExternalIdx] = Value;
-			Timestamps[ExternalIdx] = TimeStamp;
+			const uint32 CommittedIdx = GetExternalIdx();
+			EntryBuffer[CommittedIdx] = Value;
+			Timestamps[CommittedIdx] = TimeStamp;
 		}
 
 		bool TryGetValueAtTime_External(const EntryTimeStamp& CurrentExternalTime, EntryT& ValueOut) const
 		{
 			if (CanReadEntryAtTime(CurrentExternalTime, EEntryIndexType::External))
 			{
-				ValueOut = EntryBuffer[ExternalIdx];
+				ValueOut = EntryBuffer[GetExternalIdx()];
 				return true;
 			}
 
@@ -266,7 +386,7 @@ private:
 		{
 			if (CanReadEntryAtTime(CurrentExternalTime, EEntryIndexType::External))
 			{ 
-				return &EntryBuffer[ExternalIdx];
+				return &EntryBuffer[GetExternalIdx()];
 			}
 
 			return nullptr;
@@ -276,7 +396,7 @@ private:
 		{
 			if (CanReadEntryAtTime(InternalTime, EEntryIndexType::Internal))
 			{
-				ValueOut = EntryBuffer[InternalIdx];
+				ValueOut = EntryBuffer[GetInternalIdx()];
 				return true;
 			}
 
@@ -287,7 +407,7 @@ private:
 		{
 			if (CanReadEntryAtTime(InternalTime, EEntryIndexType::Internal))
 			{
-				return &EntryBuffer[InternalIdx];
+				return &EntryBuffer[GetInternalIdx()];
 			}
 
 			return nullptr;
@@ -295,10 +415,11 @@ private:
 
 		void SetValueAtTime_Internal(const EntryT& Value, const EntryTimeStamp& TimeStamp)
 		{
-			InternalIdx = ExternalIdx + 1;	// always writing internal, one slot ahead of external slot
+			const uint32 InProgressIdx = GetExternalIdx() + 1;	// always writing internal, one slot ahead of external slot
+			SetInternalIdx(InProgressIdx);
 
-			EntryBuffer[InternalIdx] = Value;
-			Timestamps[InternalIdx] = TimeStamp;
+			EntryBuffer[InProgressIdx] = Value;
+			Timestamps[InProgressIdx] = TimeStamp;
 		}
 
 		bool TryGetValueAtTime_Predictive(const EntryTimeStamp& PredictiveReaderTime, EntryT& ValueOut) const
@@ -358,10 +479,37 @@ private:
 			EntryBuffer.GetPredictiveElement() = DefaultValue;
 		}
 
+		virtual FString DescribeValueAtIndex(uint32 Index) const override
+		{
+			return DescribeValue(EntryBuffer[Index]);
+		}
+
+		virtual FString DescribePredictiveValue() const override
+		{
+			return DescribeValue(EntryBuffer.GetPredictiveElement());
+		}
+
 	
 		TRollbackCircularBuffer<EntryT> EntryBuffer;
 		EntryT DefaultValue;
 
+	private:
+		template<typename ValueT>
+		static FString DescribeValue(const ValueT& Value)
+		{
+			if constexpr (requires { requires std::is_same_v<decltype(LexToString(Value)), FString>; })
+			{
+				return LexToString(Value);
+			}
+			else if constexpr (requires { requires std::is_same_v<decltype(Value.ToString()), FString>; })
+			{
+				return Value.ToString();
+			}
+			else
+			{
+				return FString::Printf(TEXT("<%s: unprintable>"), GetGeneratedTypeName<ValueT>());
+			}
+		}
 
 	};	// end BlackboardEntry
 	
@@ -397,7 +545,33 @@ public:
 		return EntryMap.Contains(EntryName);
 	}
 
+	/** Returns true while any thread holds an open prediction series. */
+	UE_API bool IsPredictionInProgress() const;
+
+	/** Returns true if a simulation frame or rollback is underway, meaning the in-progress slot may be written at any moment. */
+	UE_API bool IsSimulationInProgress() const;
+
+	/** Fetches info about all entries in this blackboard */
+	UE_API void GetEntryDebugInfo(TArray<FEntryDebugInfo>& OutEntries) const;
+
+	/** Returns a formatted string describing all entries in this blackboard */
+	UE_API FString GetEntryManifestDebugText() const;
+	
+	/** Returns a formatted string of sizing information based on the settings */
+	UE_API static FString DescribeSizingPolicy(const EntrySettings& Settings);
+	
+	/** Fetches info about a single entry. The "current" value may be inconsistent if queried concurrently with 
+	 * an active simulation. Safe to call concurrently with a predictive simulation.
+	 */
+	UE_API bool CaptureEntrySnapshot(FName EntryName, bool bIncludeAllSlots, FEntrySnapshot& OutSnapshot) const;
+	
+	/** Returns a formatted string describing a single entry. Has the same concurrency notes as @CaptureEntrySnapshot */
+	UE_API FString GetEntrySnapshotDebugText(FName EntryName, bool bIncludeAllSlots) const;
+
 private:
+	/** Formats an already-captured snapshot. This is run outside of capture-time synchronization. */
+	static FString FormatEntrySnapshotDebugText(const FEntrySnapshot& Snapshot, bool bIncludeAllSlots);
+
 	/** Store object by a named key, overwriting any existing object */
 	template<typename EntryT>
 	bool TrySet_External(FName ObjName, const EntryT& Obj)
@@ -586,12 +760,13 @@ private:
 	TMap<FName, TUniquePtr<BlackboardEntryBase>> EntryMap;
 
 
-	bool bIsSimulationInProgress = false;
+	// These are read by introspection from other threads to decide whether a slot is safe to inspect, so they must not tear
+	std::atomic<bool> bIsSimulationInProgress = false;
 	bool bIsResimulating = false;
-	uint32 InProgressSimFrameThreadId = 0;
+	std::atomic<uint32> InProgressSimFrameThreadId = 0;
 
-	bool bIsRollbackInProgress = false;
-	uint32 InRollbackThreadId = 0;
+	std::atomic<bool> bIsRollbackInProgress = false;
+	std::atomic<uint32> InRollbackThreadId = 0;
 
 	mutable FTransactionallySafeRWLock PredictionSeriesLock;	// used to prevent multiple threads from predicting concurrently
 	std::atomic<uint32> InPredictionThreadId = 0;
