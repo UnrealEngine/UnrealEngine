@@ -1314,40 +1314,13 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady
 	}
 	else
 	{
-		EDialogFactoryResult DialogResult = EDialogFactoryResult::Confirm;
-		if (!FSlateApplication::IsInitialized())
-		{
-			// Headless -validate: same auto-default as the shelf-refresh guard above (create the shelf).
-			UE_LOGF(LogSubmitTool, Display, "CL %ls has no shelf; headless run auto-creates one.", *CLID);
-		}
-		else if (!FSubmitToolUserPrefs::Get()->bAutoShelfCreate)
-		{
-			const FText TextTitle = FText::FromString(TEXT("Create Shelf"));
-			const FText TextDescription = FText::FromString(TEXT("Submit tool needs a shelf. Do you want to create your shelf?"));
-		
-			DialogResult = ServiceProvider.Pin()->GetService<IDialogService>()->ShowDialog(
-				TextTitle,
-				TextDescription,
-				TArray<FString>{ TEXT("Create shelf"), TEXT("Cancel")},
-				FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoShelfCreate, FText::FromString(TEXT("Always create a shelf when it's empty, don't ask again"))));
-		}
-
-		if (DialogResult == EDialogFactoryResult::Confirm)
-		{
-			UE_LOGF(LogSubmitToolP4, Log, "Creating shelf");
-			CreateShelvedFiles([OnShelfReady](const FSCCommand& InCmd)
+		UE_LOGF(LogSubmitToolP4, Log, "Creating shelf");
+		CreateShelvedFiles([OnShelfReady](const FSCCommand& InCmd)
+			{
+				if (OnShelfReady)
 				{
-					if (OnShelfReady)
-					{
-						OnShelfReady(InCmd.bSuccess);
-					}
-				});
-		}
-		else if (OnShelfReady)
-		{
-			// No shelf exists and the user declined to create one - there is nothing to proceed with
-			UE_LOGF(LogSubmitToolP4, Log, "Shelf creation declined, skipping shelf-ready continuation");
-			OnShelfReady(false);
-		}
+					OnShelfReady(InCmd.bSuccess);
+				}
+			});
 	}
 }
