@@ -621,7 +621,7 @@ enum class EImageOwnerType : uint8
 	Aliased
 };
 
-class FVulkanTexture : public FRHITexture, public FRHIPoolResource, public FVulkanEvictable, public FVulkanViewableResource
+class FVulkanTexture : public FRHITexture, public FRHIPoolResource, public FVulkanViewableResource
 {
 public:
 	// Constructor without command list: targets will not be cleared, cannot contain initial data, will be left in VK_IMAGE_LAYOUT_UNDEFINED.
@@ -667,13 +667,6 @@ public:
 	// the request's graphics context. Returns false when the texture cannot be moved, which leaves it
 	// untouched on its original memory.
 	bool OnAllocationMoved(const FRHIPoolMoveRequest& InRequest);
-
-	// FVulkanEvictable interface.
-	bool CanMove() const override { return false; }
-	bool CanEvict() const override { return false; }
-	void Evict(FVulkanDevice& Device, const FVulkanContextArray& Contexts) override; ///evict to system memory
-	void Move(FVulkanDevice& Device, const FVulkanContextArray& Contexts, VulkanRHI::FVulkanAllocation& NewAllocation) override; //move to a full new allocation
-	FVulkanTexture* GetEvictableTexture() override { return CanEvict() ? this : nullptr; }
 
 	bool GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) const;
 

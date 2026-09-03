@@ -256,7 +256,7 @@ void FVulkanBuffer::AllocateMemory(FBufferAlloc& OutAlloc)
 			BufferMemFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 		}
 
-		if (!Device.GetMemoryManager().AllocateBufferPooled(OutAlloc.Alloc, nullptr, BufferSize, BufferAlignment, BufferUsageFlags, BufferMemFlags, VulkanRHI::EVulkanAllocationMetaMultiBuffer, __FILE__, __LINE__))
+		if (!Device.GetMemoryManager().AllocateBufferPooled(OutAlloc.Alloc, BufferSize, BufferAlignment, BufferUsageFlags, BufferMemFlags, VulkanRHI::EVulkanAllocationMetaMultiBuffer, __FILE__, __LINE__))
 		{
 			Device.GetMemoryManager().HandleOOM();
 		}
@@ -295,7 +295,7 @@ TArray<VkSparseMemoryBind> FVulkanBuffer::CommitReservedResource(uint64 Required
 			const uint32 BlockSize = (BlockCount == ReservedResourceData->BlockCount - 1) ? ReservedResourceData->LastBlockSize : SparseBlockSize;
 			FVulkanReservedResourceData::FSparseAllocation& NewBlockAlloc = ReservedResourceData->Allocations.AddDefaulted_GetRef();
 			if (!Device.GetMemoryManager().AllocateBufferPooled(
-				NewBlockAlloc.Allocation, nullptr, BlockSize,
+				NewBlockAlloc.Allocation, BlockSize,
 				ReservedResourceData->MemoryRequirements.alignment, BufferUsageFlags,
 				VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VulkanRHI::EVulkanAllocationMetaMultiBuffer,
 				__FILE__, __LINE__))

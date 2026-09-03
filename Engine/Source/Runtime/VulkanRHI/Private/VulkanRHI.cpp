@@ -1217,7 +1217,7 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 		Context.FreeUnusedCmdBuffers(bTrimMemory);
 
 		Context.Device.GetStagingManager().ProcessPendingFree(false, true);
-		Context.Device.GetMemoryManager().ReleaseFreedPages(Contexts);
+		Context.Device.GetMemoryManager().ReleaseFreedPages();
 
 		// If there is a frame delay, there is not point in processing the queue multiple times per frame
 		// in RHIProcessDeleteQueue, once per frame in RHIEndFrame is enough.

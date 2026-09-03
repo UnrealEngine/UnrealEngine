@@ -107,17 +107,6 @@ class FVulkanPoolAllocator;						// The RHICore backed pages for one config, rep
 struct FVulkanPoolConfig;						// Identifies one FVulkanPoolAllocator instance
 
 
-class FVulkanEvictable
-{
-public:
-	virtual bool CanMove() const { return false; }
-	virtual bool CanEvict() const { return false; }
-	virtual void Evict(FVulkanDevice& Device, const FVulkanContextArray& Contexts) { checkNoEntry(); }
-	virtual void Move(FVulkanDevice& Device, const FVulkanContextArray& Contexts, VulkanRHI::FVulkanAllocation& Allocation) { checkNoEntry(); }
-	virtual FVulkanTexture* GetEvictableTexture() { return nullptr; }
-};
-
-
 struct FVulkanTrackInfo
 {
 	FVulkanTrackInfo();
@@ -513,7 +502,7 @@ namespace VulkanRHI
 		};
 
 		int State = EUNUSED;
-		void Init(const FVulkanAllocation& Alloc, FVulkanEvictable* InAllocationOwner, uint32 AllocationOffset, uint32 AllocationSize, uint32 Alignment);
+		void Init(const FVulkanAllocation& Alloc, uint32 AllocationOffset, uint32 AllocationSize, uint32 Alignment);
 
 		EVulkanAllocationType Type = EVulkanAllocationEmpty;
 		EVulkanAllocationMetaType MetaType = EVulkanAllocationMetaUnknown;
@@ -521,7 +510,6 @@ namespace VulkanRHI
 		uint32 Size = 0;
 		uint32 AllocationSize = 0;
 		uint32 AllocationOffset = 0;
-		FVulkanEvictable* AllocationOwner = 0;
 		uint32 Alignment = 0;
 
 		int32 NextFree = -1;
@@ -554,7 +542,7 @@ namespace VulkanRHI
 		~FVulkanSubresourceAllocator();
 
 		void Destroy(FVulkanDevice* Device);
-		bool TryAllocate2(FVulkanAllocation& OutAllocation, FVulkanEvictable* Owner, uint32 InSize, uint32 InAlignment, EVulkanAllocationMetaType InMetaType, const char* File, uint32 Line);
+		bool TryAllocate2(FVulkanAllocation& OutAllocation, uint32 InSize, uint32 InAlignment, EVulkanAllocationMetaType InMetaType, const char* File, uint32 Line);
 		void Free(FVulkanAllocation& Allocation);
 
 		uint32 GetAlignment() const
@@ -598,17 +586,9 @@ namespace VulkanRHI
 		{
 			return BufferId;
 		}
-		bool GetIsDefragging() const
-		{
-			return bIsDefragging;
-		}
 
 	protected:
-		void SetIsDefragging(bool bInIsDefragging){ bIsDefragging = bInIsDefragging; }
 		void DumpFullHeap();
-		int32 DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, FVulkanResourceHeap* Heap, uint32 Count);
-		bool CanDefrag();
-		uint64 EvictToHost(FVulkanDevice& Device, const FVulkanContextArray& Contexts);
 		void SetFreePending(const FVulkanAllocation& Allocation);
 		void FreeInternalData(int32 Index);
 		int32 AllocateInternalData();
@@ -623,7 +603,6 @@ namespace VulkanRHI
 		uint32 MaxSize;
 		uint32 Alignment;
 		uint32 FrameFreed;
-		uint32 LastDefragFrame = 0;
 		int64 UsedSize;
 		VkBufferUsageFlags BufferUsageFlags;
 		VkBuffer Buffer;
@@ -631,9 +610,6 @@ namespace VulkanRHI
 		uint32 AllocatorIndex;
 		uint8 SubresourceAllocatorFlags;
 		uint8 BucketId;
-		bool bIsEvicting = false;
-		bool bLocked = false;
-		bool bIsDefragging = false;
 
 		uint32 NumSubAllocations = 0;
 		uint32 AllocCalls = 0;
@@ -690,12 +666,8 @@ namespace VulkanRHI
 			return MemoryTypeIndex;
 		}
 
-		uint64 EvictOne(FVulkanDevice& Device, const FVulkanContextArray& Contexts);
-		void DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, uint32 Count);
 		void DumpMemory(FResourceHeapStats& Stats);
 
-		void SetDefragging(FVulkanSubresourceAllocator* Allocator);
-		bool GetIsDefragging(FVulkanSubresourceAllocator* Allocator);
 		uint32 GetPageSizeBucket(FVulkanPageSizeBucket& BucketOut, EVulkanResourceType Type, uint32 AllocationSize, bool bForceSingleAllocation);
 
 	protected:
@@ -710,7 +682,6 @@ namespace VulkanRHI
 
 		bool bIsHostCachedSupported;
 		bool bIsLazilyAllocatedSupported;
-		uint8 DefragCountDown = 0;
 
 		uint32 OverridePageSize;
 
@@ -722,9 +693,8 @@ namespace VulkanRHI
 		TArray<FVulkanSubresourceAllocator*> ActivePages[MAX_BUCKETS];
 		TArray<FVulkanSubresourceAllocator*> UsedDedicatedImagePages;
 
-		bool TryRealloc(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, EVulkanResourceType Type, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType);
-		bool AllocateResource(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, EVulkanResourceType Type, uint32 Size, uint32 Alignment, bool bMapAllocation, bool bForceSeparateAllocation, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
-		bool AllocateDedicatedImage(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
+		bool AllocateResource(FVulkanAllocation& OutAllocation, EVulkanResourceType Type, uint32 Size, uint32 Alignment, bool bMapAllocation, bool bForceSeparateAllocation, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
+		bool AllocateDedicatedImage(FVulkanAllocation& OutAllocation, VkImage Image, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
 
 		friend class FMemoryManager;
 		friend class FVulkanSubresourceAllocator;
@@ -783,11 +753,11 @@ namespace VulkanRHI
 		void FreeVulkanAllocationImageDedicated(FVulkanAllocation& Allocation);
 
 		// Legacy calls
-		bool AllocateBufferPooled(FVulkanAllocation& Allocation, FVulkanEvictable* AllocationOwner, uint32 Size, uint32 MinAlignment, VkBufferUsageFlags BufferUsageFlags, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, const char* File, uint32 Line);
-		bool AllocateImageMemory(FVulkanAllocation& Allocation, FVulkanEvictable* AllocationOwner, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
-		bool AllocateDedicatedImageMemory(FVulkanAllocation& Allocation, FVulkanEvictable* AllocationOwner, VkImage Image, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceDedicatedAllocation, const char* File, uint32 Line);
+		bool AllocateBufferPooled(FVulkanAllocation& Allocation, uint32 Size, uint32 MinAlignment, VkBufferUsageFlags BufferUsageFlags, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, const char* File, uint32 Line);
+		bool AllocateImageMemory(FVulkanAllocation& Allocation, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
+		bool AllocateDedicatedImageMemory(FVulkanAllocation& Allocation, VkImage Image, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceDedicatedAllocation, const char* File, uint32 Line);
 	private:
-		bool AllocateBufferMemory(FVulkanAllocation& Allocation, FVulkanEvictable* AllocationOwner, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceSeparateAllocation, const char* File, uint32 Line);
+		bool AllocateBufferMemory(FVulkanAllocation& Allocation, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceSeparateAllocation, const char* File, uint32 Line);
 
 		// New calls
 	public:
@@ -798,7 +768,7 @@ namespace VulkanRHI
 		bool ReleaseSubresourceAllocator(FVulkanSubresourceAllocator* SubresourceAllocator);
 
 
-		void ReleaseFreedPages(const FVulkanContextArray& Contexts);
+		void ReleaseFreedPages();
 		void DumpMemory(bool bFullDump = true);
 
 
@@ -889,9 +859,8 @@ namespace VulkanRHI
 			return AllBufferAllocations[AllocatorIndex];
 		}
 
-		uint64 PendingEvictBytes = 0;
+		// Sticky above r.Vulkan.EvictionLimitPercentage, so the reenable limit can apply hysteresis.
 		bool bIsEvicting = false;
-		bool bWantEviction = false;
 
 		friend class FVulkanResourceHeap;
 

@@ -300,13 +300,6 @@ static FVulkanBindlessDescriptorManager::EBindlessType VerifySupport(FVulkanDevi
 		{
 			UE_LOGF(LogRHI, Warning, "Dynamic Uniform Buffers are enabled, but they will not be used with Vulkan bindless.");
 		}
-
-		extern int32 GVulkanEnableDefrag;
-		if (GVulkanEnableDefrag != 0)  // :todo-jn: to be turned back on with new defragger
-		{
-			UE_LOGF(LogRHI, Warning, "Memory defrag is enabled, but it will not be used with Vulkan bindless.");
-			GVulkanEnableDefrag = 0;
-		}
 	}
 
 	return BindlessType;

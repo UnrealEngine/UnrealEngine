@@ -150,45 +150,6 @@ static FAutoConsoleVariableRef CVarVulkanMemoryMemoryFallbackToHost(
 
 
 
-float GVulkanDefragSizeFactor = 1.3f;
-static FAutoConsoleVariableRef CVarVulkanDefragSizeFactor(
-	TEXT("r.Vulkan.DefragSizeFactor"),
-	GVulkanDefragSizeFactor,
-	TEXT("Amount of space required to be free, on other pages, before attempting to do a defrag of a page"),
-	ECVF_RenderThreadSafe
-);
-
-float GVulkanDefragSizeFraction = .7f;
-static FAutoConsoleVariableRef CVarGVulkanDefragSizeFraction(
-	TEXT("r.Vulkan.DefragSizeFraction"),
-	GVulkanDefragSizeFraction,
-	TEXT("Fill threshold, dont attempt defrag if free space is less than this fraction\n"),
-	ECVF_RenderThreadSafe
-);
-
-int32 GVulkanDefragAgeDelay = 100;
-static FAutoConsoleVariableRef CVarVulkanDefragAgeDelay(
-	TEXT("r.Vulkan.DefragAgeDelay"),
-	GVulkanDefragAgeDelay,
-	TEXT("Delay in Frames that needs to pass before attempting to defrag a page again\n"),
-	ECVF_RenderThreadSafe
-);
-int32 GVulkanDefragPaused = 0;
-static FAutoConsoleVariableRef CVarVulkanDefragPaused(
-	TEXT("r.Vulkan.DefragPaused"),
-	GVulkanDefragPaused,
-	TEXT("Pause Any defragging. Only for debugging defragmentation code"),
-	ECVF_RenderThreadSafe
-);
-
-int32 GVulkanDefragAutoPause = 0;
-static FAutoConsoleVariableRef CVarVulkanDefragAutoPause(
-	TEXT("r.Vulkan.DefragAutoPause"),
-	GVulkanDefragAutoPause,
-	TEXT("Automatically Pause defragging after a single page has been defragged. Only for debugging the defragmentation code."),
-	ECVF_RenderThreadSafe
-);
-
 static int32 GVulkanLogEvictStatus = 0;
 static FAutoConsoleVariableRef GVarVulkanLogEvictStatus(
 	TEXT("r.Vulkan.LogEvictStatus"),
@@ -225,14 +186,6 @@ static FAutoConsoleVariableRef CVarVulkanSingleAllocationPerResource(
 	ECVF_RenderThreadSafe
 );
 
-//debug variable to force evict one page
-int32 GVulkanEvictOnePage = 0;
-static FAutoConsoleVariableRef CVarVulkanEvictbLilleHestyMusOne(
-	TEXT("r.Vulkan.EvictOnePageDebug"),
-	GVulkanEvictOnePage,
-	TEXT("Set to 1 to test evict one page to host"),
-	ECVF_RenderThreadSafe
-);
 #if !UE_BUILD_SHIPPING
 static int32 GVulkanFakeMemoryLimit = 0;
 static FAutoConsoleVariableRef CVarVulkanFakeMemoryLimit(
@@ -242,26 +195,6 @@ static FAutoConsoleVariableRef CVarVulkanFakeMemoryLimit(
 	ECVF_RenderThreadSafe
 );
 #endif
-
-int32 GVulkanEnableDefrag = 1;
-static FAutoConsoleVariableRef CVarVulkanEnableDefrag(
-	TEXT("r.Vulkan.EnableDefrag"),
-	GVulkanEnableDefrag,
-	TEXT("Whether to enable defrag moves & evictions\n")
-	TEXT("0: Off\n")
-	TEXT("1: On\n"),
-	ECVF_RenderThreadSafe
-);
-
-int32 GVulkanDefragOnce = 0;
-static FAutoConsoleVariableRef CVarVulkanDefragOnce(
-	TEXT("r.Vulkan.DefragOnceDebug"),
-	GVulkanDefragOnce,
-	TEXT("Set to 1 to test defrag"),
-	ECVF_RenderThreadSafe
-);
-
-
 
 static float GVulkanEvictionLimitPercentage = 70.f;
 static FAutoConsoleVariableRef CVarVulkanEvictionLimitPercentage(
@@ -1738,176 +1671,6 @@ namespace VulkanRHI
 		ReleasePage(InPage);
 	}
 
-	uint64 FVulkanResourceHeap::EvictOne(FVulkanDevice& Device, const FVulkanContextArray& Contexts)
-	{
-		FScopeLock ScopeLock(&PagesLock);
-		for(int32 Index = MAX_BUCKETS - 2; Index >= 0; Index--)
-		{
-			TArray<FVulkanSubresourceAllocator*>& Pages = ActivePages[Index];
-			for (int32 Index2 = 0; Index2 < Pages.Num(); ++Index2)
-			{
-				FVulkanSubresourceAllocator* Allocator = Pages[Index2];
-				if (!Allocator->bIsEvicting && Allocator->GetSubresourceAllocatorFlags() & VulkanAllocationFlagsCanEvict)
-				{
-					return Allocator->EvictToHost(Device, Contexts);
-				}
-			}
-		}
-		return 0;
-	}
-
-	void FVulkanResourceHeap::SetDefragging(FVulkanSubresourceAllocator* Allocator)
-	{
-		uint32 Flags = Allocator->GetSubresourceAllocatorFlags();
-		int32 CurrentIndex = -1;
-		int32 LastIndex = -1;
-		uint32 BucketId = Allocator->BucketId;
-		TArray<FVulkanSubresourceAllocator*>& Pages = ActivePages[BucketId];
-		for(int32 Index = 0; Index < Pages.Num(); ++Index)
-		{
-			FVulkanSubresourceAllocator* Used = Pages[Index];
-			if(Flags == (Allocator->GetSubresourceAllocatorFlags()))
-			{
-				if(Used == Allocator)
-				{
-					CurrentIndex = Index;
-					Used->SetIsDefragging(true);
-				}
-				else
-				{
-					LastIndex = Index;
-					Used->SetIsDefragging(false);
-				}
-			}
-		}
-		check(CurrentIndex != -1);
-
-		//make sure heap being defragged is last, so we don't allocate from it unless its the only option
-		if(LastIndex > CurrentIndex)
-		{
-			Pages[CurrentIndex] = Pages[LastIndex];
-			Pages[LastIndex] = Allocator;
-		}
-	}
-
-	bool FVulkanResourceHeap::GetIsDefragging(FVulkanSubresourceAllocator* Allocator)
-	{
-		return Allocator->GetIsDefragging();
-	}
-
-	void FVulkanResourceHeap::DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, uint32 Count)
-	{
-		SCOPED_NAMED_EVENT(FVulkanSubresourceAllocator_DefragTick, FColor::Cyan);
-
-		FScopeLock ScopeLock(&PagesLock);
-
-		FVulkanSubresourceAllocator* CurrentDefragTarget = 0;
-		//Continue if defrag currently in progress.
-		for(TArray<FVulkanSubresourceAllocator*>& Pages : ActivePages) 
-		{
-			for (int32 Index = 0; Index < Pages.Num(); ++Index)
-			{
-				FVulkanSubresourceAllocator* Allocator = Pages[Index];
-				if(GetIsDefragging(Allocator))
-				{
-					CurrentDefragTarget = Allocator;
-				}
-			}
-		}
-
-
-		if(!GVulkanDefragPaused && !CurrentDefragTarget && (GVulkanDefragSizeFactor > 0.f || GVulkanDefragOnce == 1))
-		{
-			//    If no defragger is currently in progress, search for a new candidate.
-			//    search for a candiate that
-			// 1) is defraggable
-			// 2) has not recently been defragged
-			struct FPotentialDefragMove
-			{
-				uint64 Key;
-				FVulkanSubresourceAllocator* Allocator;
-			};
-			const uint32 FrameNumber = GFrameNumberRenderThread;
-			TArray<FPotentialDefragMove> PotentialDefrag;
-			for (TArray<FVulkanSubresourceAllocator*>& Pages : ActivePages)
-			{
-				uint32 FreeSpace = 0;
-				for (int32 Index = 0; Index < Pages.Num(); ++Index)
-				{
-					FVulkanSubresourceAllocator* Allocator = Pages[Index];
-					if (0 == (Allocator->GetSubresourceAllocatorFlags() & VulkanAllocationFlagsCanEvict))
-					{
-
-						uint32 MaxSize = Allocator->GetMaxSize();
-						uint32 UsedSize = Allocator->GetUsedSize();
-						FreeSpace += MaxSize - UsedSize;
-					}
-				}
-
-				for (int32 Index = 0; Index < Pages.Num(); ++Index)
-				{
-					FVulkanSubresourceAllocator* Allocator = Pages[Index];
-					if (0 == (Allocator->GetSubresourceAllocatorFlags() & VulkanAllocationFlagsCanEvict) && Allocator->CanDefrag())
-					{
-						uint32 MaxSize = Allocator->GetMaxSize();
-						uint32 UsedSize = Allocator->GetUsedSize();
-						uint32 Age = FrameNumber - Allocator->LastDefragFrame;
-						if(    FreeSpace > UsedSize
-							&& UsedSize * GVulkanDefragSizeFactor < FreeSpace - UsedSize
-							&& UsedSize < MaxSize * GVulkanDefragSizeFraction
-							&& Age > (uint32)GVulkanDefragAgeDelay)
-						{
-							float FillPrc = 1.f - (float(UsedSize) / MaxSize);
-							uint32 SortLow = uint16(FillPrc * 0xffff);
-							uint64 SortKey = (uint64(Age) << 32) | SortLow;
-							FPotentialDefragMove Potential = {SortKey, Allocator};
-							PotentialDefrag.Add(Potential);
-						}
-					}
-				}
-			}
-			if (PotentialDefrag.Num())
-			{
-				PotentialDefrag.Sort([](const FPotentialDefragMove& LHS, const FPotentialDefragMove& RHS)
-					{
-						return LHS.Key < RHS.Key;
-					});
-				CurrentDefragTarget = PotentialDefrag[0].Allocator;
-				SetDefragging(CurrentDefragTarget);
-				DefragCountDown = 3;
-			}
-		}
-
-
-		if (CurrentDefragTarget)
-		{
-			uint32 MaxSize = CurrentDefragTarget->GetMaxSize();
-			uint32 UsedSize = CurrentDefragTarget->GetUsedSize();
-			uint32 FreeSpace = MaxSize - UsedSize;
-
-			if (GVulkanLogDefrag)
-			{
-				VULKAN_LOGMEMORY("Defragging heap [%d] Max %6.2fMB Free %6.2fMB   %2d", CurrentDefragTarget->AllocatorIndex, MaxSize / (1024.f*1024.f), FreeSpace / (1024.f * 1024.f), DefragCountDown);
-			}
-			if (CurrentDefragTarget->DefragTick(Device, Contexts, this, Count) > 0)
-			{
-				DefragCountDown = 3;
-			}
-			else
-			{
-				if (0 == --DefragCountDown)
-				{
-					if(GVulkanDefragAutoPause)
-					{
-						GVulkanDefragPaused = 1;
-					}
-					CurrentDefragTarget->SetIsDefragging(false);
-				}
-			}
-		}
-	}
-
-
 	void FVulkanResourceHeap::DumpMemory(FResourceHeapStats& Stats)
 	{
 		auto DumpPages = [&](TArray<FVulkanSubresourceAllocator*>& UsedPages, const TCHAR* TypeName, bool bIsImage)
@@ -1958,44 +1721,7 @@ namespace VulkanRHI
 		}
 	}
 
-	//Try to reallocate an allocation on a different page. Used When defragging
-	bool FVulkanResourceHeap::TryRealloc(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, EVulkanResourceType Type, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType)
-	{
-		FDeviceMemoryManager& DeviceMemoryManager = Owner->GetDevice().GetDeviceMemoryManager();
-		FVulkanPageSizeBucket MemoryBucket;
-		uint32 BucketId = GetPageSizeBucket(MemoryBucket, Type, Size, false);
-
-
-		bool bHasUnifiedMemory = DeviceMemoryManager.HasUnifiedMemory();
-
-		TArray<FVulkanSubresourceAllocator*>& UsedPages = ActivePages[BucketId];
-		EVulkanAllocationType AllocationType = (Type == EVulkanResourceType::Image) ? EVulkanAllocationImage : EVulkanAllocationBuffer;
-		uint8 AllocationFlags = (!bHasUnifiedMemory && MetaTypeCanEvict(MetaType)) ? VulkanAllocationFlagsCanEvict : 0;
-
-		check(Size <= MemoryBucket.AllocationMax);
-		{
-			// Check Used pages to see if we can fit this in
-			for (int32 Index = 0; Index < UsedPages.Num(); ++Index)
-			{
-				FVulkanSubresourceAllocator* Page = UsedPages[Index];
-				if(!Page->bLocked)
-				{
-					if (Page->GetSubresourceAllocatorFlags() == AllocationFlags)
-					{
-						if (Page->TryAllocate2(OutAllocation, AllocationOwner, Size, Alignment, MetaType, __FILE__, __LINE__))
-						{
-							IncMetaStats(MetaType, OutAllocation.Size);
-							return true;
-						}
-					}
-				}
-			}
-		}
-		return false;
-	}
-
-
-	bool FVulkanResourceHeap::AllocateResource(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, EVulkanResourceType Type, uint32 Size, uint32 Alignment, bool bMapAllocation, bool bForceSeparateAllocation, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
+	bool FVulkanResourceHeap::AllocateResource(FVulkanAllocation& OutAllocation, EVulkanResourceType Type, uint32 Size, uint32 Alignment, bool bMapAllocation, bool bForceSeparateAllocation, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
 	{
 		SCOPED_NAMED_EVENT(FResourceHeap_AllocateResource, FColor::Cyan);
 		FScopeLock ScopeLock(&PagesLock);
@@ -2028,7 +1754,7 @@ namespace VulkanRHI
 					if(Page->GetSubresourceAllocatorFlags() == AllocationFlags)
 					{
 						check(Page->MemoryAllocation->IsMapped() == bMapAllocation);
-						if(Page->TryAllocate2(OutAllocation, AllocationOwner, Size, Alignment, MetaType, File, Line))
+						if(Page->TryAllocate2(OutAllocation, Size, Alignment, MetaType, File, Line))
 						{
 							IncMetaStats(MetaType, OutAllocation.Size);
 							return true;
@@ -2081,7 +1807,7 @@ namespace VulkanRHI
 		PeakPageSize = FMath::Max(PeakPageSize, AllocationSize);
 
 
-		bool bOk = Page->TryAllocate2(OutAllocation, AllocationOwner, Size, Alignment, MetaType, File, Line);
+		bool bOk = Page->TryAllocate2(OutAllocation, Size, Alignment, MetaType, File, Line);
 		if(bOk)
 		{
 			IncMetaStats(MetaType, OutAllocation.Size);
@@ -2089,7 +1815,7 @@ namespace VulkanRHI
 		return bOk;
 	}
 
-	bool FVulkanResourceHeap::AllocateDedicatedImage(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
+	bool FVulkanResourceHeap::AllocateDedicatedImage(FVulkanAllocation& OutAllocation, VkImage Image, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
 	{
 #if VULKAN_SUPPORTS_DEDICATED_ALLOCATION
 		FScopeLock ScopeLock(&PagesLock);
@@ -2122,7 +1848,7 @@ namespace VulkanRHI
 		UsedMemory += AllocationSize;
 
 		PeakPageSize = FMath::Max(PeakPageSize, AllocationSize);
-		return NewPage->TryAllocate2(OutAllocation, AllocationOwner, Size, Alignment, MetaType, File, Line);
+		return NewPage->TryAllocate2(OutAllocation, Size, Alignment, MetaType, File, Line);
 #else
 		checkNoEntry();
 		return false;
@@ -2709,109 +2435,16 @@ namespace VulkanRHI
 		DeviceMemoryManager->TrimMemory(bImmediately);
 	}
 
-	void FMemoryManager::ReleaseFreedPages(const FVulkanContextArray& Contexts)
+	void FMemoryManager::ReleaseFreedPages()
 	{
 		ReleaseEmptyPools(false);
-
-		auto CanDefragHeap = [](FVulkanResourceHeap* Heap)
-		{
-			if (!GVulkanEnableDefrag)
-			{
-				return false;
-			}
-
-			for(TArray<FVulkanSubresourceAllocator*>& Pages : Heap->ActivePages) 
-			{
-				for(FVulkanSubresourceAllocator* Allocator : Pages) 
-				{
-					if(0 == (Allocator->GetSubresourceAllocatorFlags() & VulkanAllocationFlagsCanEvict) && Allocator->CanDefrag())
-					{
-						return true;
-					}
-				}
-			}
-			return false;
-		};
-
-		auto CanEvictHeap = [](FVulkanResourceHeap* Heap)
-		{
-			if (!GVulkanEnableDefrag)
-			{
-				return false;
-			}
-
-			for(TArray<FVulkanSubresourceAllocator*>& Pages : Heap->ActivePages) 
-			{
-				for(FVulkanSubresourceAllocator* Allocator : Pages) 
-				{
-					if(VulkanAllocationFlagsCanEvict == (Allocator->GetSubresourceAllocatorFlags() & VulkanAllocationFlagsCanEvict))
-					{
-						return true;
-					}
-				}
-			}
-			return false;
-		};
-
 		ReleaseFreedResources(false);
 
-		const int32 PrimaryHeapIndex = DeviceMemoryManager->PrimaryHeapIndex;
-		FVulkanResourceHeap* BestEvictHeap = 0;
-		uint64 BestEvictHeapSize = 0;
-
-		FVulkanResourceHeap* BestDefragHeap = 0;
-		uint64 BestDefragHeapSize = 0;
-
+		if (GVulkanLogEvictStatus)
 		{
-			for (FVulkanResourceHeap* Heap : ResourceTypeHeaps)
-			{
-				if (Heap->HeapIndex == PrimaryHeapIndex)
-				{
-					FScopeLock ScopeLock(&Heap->PagesLock);
-
-					uint64 UsedSize = Heap->UsedMemory;
-					if (CanDefragHeap(Heap) && BestDefragHeapSize < UsedSize)
-					{
-						BestDefragHeap = Heap;
-						BestDefragHeapSize = UsedSize;
-					}
-					if (CanEvictHeap(Heap) && BestEvictHeapSize < UsedSize)
-					{
-						BestEvictHeap = Heap;
-						BestEvictHeapSize = UsedSize;
-					}
-				}
-			}
+			UpdateEvictThreshold(true);
 		}
 
-		if(BestEvictHeap && ((GVulkanEvictOnePage || UpdateEvictThreshold(true)) && PrimaryHeapIndex >= 0))
-		{
-			GVulkanEvictOnePage = 0;
-			PendingEvictBytes += BestEvictHeap->EvictOne(Device, Contexts);
-		}
-
-#if !PLATFORM_ANDROID
-		if(BestDefragHeap)
-		{
-			uint32 Count = 1;
-			if(GVulkanDefragOnce)
-			{
-				Count = 0x7fffffff;
-			}
-
-			if(GVulkanDefragOnce)
-			{
-				DumpMemory();
-			}
-			BestDefragHeap->DefragTick(Device, Contexts, Count);
-
-			if(GVulkanDefragOnce)
-			{
-				DumpMemory();
-				GVulkanDefragOnce = 0;
-			}
-		}
-#endif
 		DeviceMemoryManager->TrimMemory(false);
 	}
 
@@ -3195,7 +2828,7 @@ namespace VulkanRHI
 		return MemFlags;
 	}
 
-	bool FMemoryManager::AllocateBufferPooled(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, uint32 Size, uint32 MinAlignment, VkBufferUsageFlags BufferUsageFlags, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, const char* File, uint32 Line)
+	bool FMemoryManager::AllocateBufferPooled(FVulkanAllocation& OutAllocation, uint32 Size, uint32 MinAlignment, VkBufferUsageFlags BufferUsageFlags, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, const char* File, uint32 Line)
 	{
 		SCOPED_NAMED_EVENT(FResourceHeapManager_AllocateBufferPooled, FColor::Cyan);
 		check(OutAllocation.Type == EVulkanAllocationEmpty);
@@ -3231,7 +2864,7 @@ namespace VulkanRHI
 				(SubresourceAllocator->MemoryPropertyFlags & MemoryPropertyFlags) == MemoryPropertyFlags)
 			{
 
-				if(SubresourceAllocator->TryAllocate2(OutAllocation, AllocationOwner, Size, Alignment, MetaType, File, Line))
+				if(SubresourceAllocator->TryAllocate2(OutAllocation, Size, Alignment, MetaType, File, Line))
 				{
 					IncMetaStats(MetaType, OutAllocation.Size);
 					return true;
@@ -3245,7 +2878,7 @@ namespace VulkanRHI
 			if ((SubresourceAllocator->BufferUsageFlags & BufferUsageFlags) == BufferUsageFlags &&
 				(SubresourceAllocator->MemoryPropertyFlags & MemoryPropertyFlags) == MemoryPropertyFlags)
 			{
-				if(SubresourceAllocator->TryAllocate2(OutAllocation, AllocationOwner, Size, Alignment, MetaType, File, Line))
+				if(SubresourceAllocator->TryAllocate2(OutAllocation, Size, Alignment, MetaType, File, Line))
 				{
 					IncMetaStats(MetaType, OutAllocation.Size);
 					FreeBufferAllocations.RemoveAtSwap(Index, EAllowShrinking::No);
@@ -3304,7 +2937,7 @@ namespace VulkanRHI
 		RegisterSubresourceAllocator(SubresourceAllocator);
 		UsedBufferAllocations.Add(SubresourceAllocator);
 
-		if(SubresourceAllocator->TryAllocate2(OutAllocation, AllocationOwner, Size, Alignment, MetaType, File, Line))
+		if(SubresourceAllocator->TryAllocate2(OutAllocation, Size, Alignment, MetaType, File, Line))
 		{
 			IncMetaStats(MetaType, OutAllocation.Size);
 			return true;
@@ -3335,10 +2968,6 @@ namespace VulkanRHI
 
 	void FMemoryManager::UnregisterSubresourceAllocator(FVulkanSubresourceAllocator* SubresourceAllocator)
 	{
-		if (SubresourceAllocator->bIsEvicting)
-		{
-			PendingEvictBytes -= SubresourceAllocator->GetMemoryAllocation()->GetSize();
-		}
 		FRWScopeLock ScopedLock(AllBufferAllocationsLock, SLT_Write);
 		const uint32 Index = SubresourceAllocator->AllocatorIndex;
 		check(Index != 0xffffffff);
@@ -3375,7 +3004,7 @@ namespace VulkanRHI
 	{
 		uint64 PrimaryAllocated, PrimaryLimit;
 		DeviceMemoryManager->GetPrimaryHeapStatus(PrimaryAllocated, PrimaryLimit);
-		double AllocatedPercentage = 100.0 * (PrimaryAllocated - PendingEvictBytes) / PrimaryLimit;
+		double AllocatedPercentage = 100.0 * PrimaryAllocated / PrimaryLimit;
 
 		double EvictionLimit = GVulkanEvictionLimitPercentage;
 		double EvictionLimitLowered = EvictionLimit * (GVulkanEvictionLimitPercentageReenableLimit / 100.f);
@@ -3385,14 +3014,14 @@ namespace VulkanRHI
 		}
 		if(bLog && GVulkanLogEvictStatus)
 		{
-			VULKAN_LOGMEMORY("EVICT STATUS %6.2f%%/%6.2f%% :: A:%8.3fMB / E:%8.3fMB / T:%8.3fMB\n", AllocatedPercentage, EvictionLimit, PrimaryAllocated / (1024.f*1024.f), PendingEvictBytes/ (1024.f*1024.f), PrimaryLimit / (1024.f*1024.f));
+			VULKAN_LOGMEMORY("EVICT STATUS %6.2f%%/%6.2f%% :: A:%8.3fMB / T:%8.3fMB\n", AllocatedPercentage, EvictionLimit, PrimaryAllocated / (1024.f*1024.f), PrimaryLimit / (1024.f*1024.f));
 		}
 
 		bIsEvicting = AllocatedPercentage > EvictionLimit;
 		return bIsEvicting;
 	}
 
-	bool FMemoryManager::AllocateImageMemory(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
+	bool FMemoryManager::AllocateImageMemory(FVulkanAllocation& OutAllocation, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
 	{
 		const bool bHasUnifiedMemory = DeviceMemoryManager->HasUnifiedMemory();
 		const bool bCanEvict = MetaTypeCanEvict(MetaType);
@@ -3434,7 +3063,7 @@ namespace VulkanRHI
 			}
 		}
 
-		if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EVulkanResourceType::Image, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
+		if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, EVulkanResourceType::Image, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 		{
 			if(GVulkanMemoryMemoryFallbackToHost)
 			{
@@ -3443,7 +3072,7 @@ namespace VulkanRHI
 
 			VERIFYVULKANRESULT(DeviceMemoryManager->GetMemoryTypeFromPropertiesExcluding(MemoryReqs.memoryTypeBits, MemoryPropertyFlags, TypeIndex, &TypeIndex));
 			bMapped = VKHasAllFlags(MemoryPropertyFlags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
-			if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EVulkanResourceType::Image, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
+			if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, EVulkanResourceType::Image, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 			{
 				DumpMemory();
 				FPlatformMemory::bIsOOM = true;
@@ -3454,7 +3083,7 @@ namespace VulkanRHI
 		return true;
 	}
 
-	bool FMemoryManager::AllocateBufferMemory(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceSeparateAllocation, const char* File, uint32 Line)
+	bool FMemoryManager::AllocateBufferMemory(FVulkanAllocation& OutAllocation, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceSeparateAllocation, const char* File, uint32 Line)
 	{
 		SCOPED_NAMED_EVENT(FResourceHeapManager_AllocateBufferMemory, FColor::Cyan);
 		uint32 TypeIndex = 0;
@@ -3506,7 +3135,7 @@ namespace VulkanRHI
 			}
 		}
 
-		if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EVulkanResourceType::Buffer, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
+		if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, EVulkanResourceType::Buffer, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 		{
 			// Try another memory type if the allocation failed
 			if (bPreferBAR)
@@ -3520,7 +3149,7 @@ namespace VulkanRHI
 			{
 				UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
-			if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EVulkanResourceType::Buffer, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
+			if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, EVulkanResourceType::Buffer, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 			{
 				DumpMemory();
 				FPlatformMemory::bIsOOM = true;
@@ -3560,7 +3189,7 @@ namespace VulkanRHI
 		const VkMemoryPropertyFlags MemoryPropertyFlags = GetMemoryPropertyFlags(InAllocFlags, DeviceMemoryManager->HasUnifiedMemory());
 		const bool bExternal = EnumHasAllFlags(InAllocFlags, EVulkanAllocationFlags::External);
 		const bool bForceSeparateAllocation = EnumHasAllFlags(InAllocFlags, EVulkanAllocationFlags::Dedicated);
-		AllocateBufferMemory(OutAllocation, nullptr, MemoryRequirements.memoryRequirements, MemoryPropertyFlags, EVulkanAllocationMetaBufferOther, bExternal, bForceSeparateAllocation, __FILE__, __LINE__);
+		AllocateBufferMemory(OutAllocation, MemoryRequirements.memoryRequirements, MemoryPropertyFlags, EVulkanAllocationMetaBufferOther, bExternal, bForceSeparateAllocation, __FILE__, __LINE__);
 
 		if (OutAllocation.IsValid())
 		{
@@ -3592,7 +3221,7 @@ namespace VulkanRHI
 		return OutAllocation.IsValid();
 	}
 
-	bool FMemoryManager::AllocateDedicatedImageMemory(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceDedicatedAllocation, const char* File, uint32 Line)
+	bool FMemoryManager::AllocateDedicatedImageMemory(FVulkanAllocation& OutAllocation, VkImage Image, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceDedicatedAllocation, const char* File, uint32 Line)
 	{
 		SCOPED_NAMED_EVENT(FVulkanMemoryManager_AllocateDedicatedImageMemory, FColor::Cyan);
 		VkImageMemoryRequirementsInfo2KHR ImageMemoryReqs2;
@@ -3620,7 +3249,7 @@ namespace VulkanRHI
 			{
 				UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
-			if (!ResourceTypeHeaps[TypeIndex]->AllocateDedicatedImage(OutAllocation, AllocationOwner, Image, MemoryReqs.size, MemoryReqs.alignment, MetaType, bExternal, File, Line))
+			if (!ResourceTypeHeaps[TypeIndex]->AllocateDedicatedImage(OutAllocation, Image, MemoryReqs.size, MemoryReqs.alignment, MetaType, bExternal, File, Line))
 			{
 				if(GVulkanMemoryMemoryFallbackToHost)
 				{
@@ -3628,7 +3257,7 @@ namespace VulkanRHI
 				}
 				if(VK_SUCCESS == DeviceMemoryManager->GetMemoryTypeFromPropertiesExcluding(MemoryReqs.memoryTypeBits, MemoryPropertyFlags, TypeIndex, &TypeIndex))
 				{
-					if (ResourceTypeHeaps[TypeIndex]->AllocateDedicatedImage(OutAllocation, AllocationOwner, Image, MemoryReqs.size, MemoryReqs.alignment, MetaType, bExternal, File, Line))
+					if (ResourceTypeHeaps[TypeIndex]->AllocateDedicatedImage(OutAllocation, Image, MemoryReqs.size, MemoryReqs.alignment, MetaType, bExternal, File, Line))
 					{
 						return true;
 					}
@@ -3639,7 +3268,7 @@ namespace VulkanRHI
 		}
 		else
 		{
-			return AllocateImageMemory(OutAllocation, AllocationOwner, MemoryReqs, MemoryPropertyFlags, MetaType, bExternal, File, Line);
+			return AllocateImageMemory(OutAllocation, MemoryReqs, MemoryPropertyFlags, MetaType, bExternal, File, Line);
 		}
 	}
 
@@ -4178,7 +3807,7 @@ namespace VulkanRHI
 	void FMemoryManager::AllocUniformBuffer(FVulkanAllocation& OutAllocation, uint32 Size)
 	{
 		const int32 UBAlignment = FMath::Max<uint32>(Device.GetLimits().minUniformBufferOffsetAlignment, 16u);
-		if (!AllocateBufferPooled(OutAllocation, nullptr, Size, UBAlignment, kUniformBufferUsageFlags, kUniformBufferMemoryFlags, EVulkanAllocationMetaUniformBuffer, __FILE__, __LINE__))
+		if (!AllocateBufferPooled(OutAllocation, Size, UBAlignment, kUniformBufferUsageFlags, kUniformBufferMemoryFlags, EVulkanAllocationMetaUniformBuffer, __FILE__, __LINE__))
 		{
 			HandleOOM(false);
 			checkNoEntry();
@@ -4316,7 +3945,7 @@ namespace VulkanRHI
 	}
 
 
-	void FVulkanAllocationInternal::Init(const FVulkanAllocation& Alloc, FVulkanEvictable* InAllocationOwner, uint32 InAllocationOffset, uint32 InAllocationSize, uint32 InAlignment)
+	void FVulkanAllocationInternal::Init(const FVulkanAllocation& Alloc, uint32 InAllocationOffset, uint32 InAllocationSize, uint32 InAlignment)
 	{
 		check(State == EUNUSED);
 		State = EALLOCATED;
@@ -4326,7 +3955,6 @@ namespace VulkanRHI
 		Size = Alloc.Size;
 		AllocationSize = InAllocationSize;
 		AllocationOffset = InAllocationOffset;
-		AllocationOwner = InAllocationOwner;
 		Alignment = InAlignment;
 	}
 
@@ -4523,13 +4151,9 @@ namespace VulkanRHI
 
 
 
-	bool FVulkanSubresourceAllocator::TryAllocate2(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, uint32 InSize, uint32 InAlignment, EVulkanAllocationMetaType InMetaType, const char* File, uint32 Line)
+	bool FVulkanSubresourceAllocator::TryAllocate2(FVulkanAllocation& OutAllocation, uint32 InSize, uint32 InAlignment, EVulkanAllocationMetaType InMetaType, const char* File, uint32 Line)
 	{
 		FScopeLock ScopeLock(&SubresourceAllocatorCS);
-		if (bIsEvicting || bLocked)
-		{
-			return false;
-		}
 		InAlignment = FMath::Max(InAlignment, Alignment);
 		for (int32 Index = 0; Index < FreeList.Num(); ++Index)
 		{
@@ -4548,14 +4172,13 @@ namespace VulkanRHI
 				MemoryUsed[InMetaType] += AllocatedSize;
 				static uint32 UIDCounter = 0;
 				UIDCounter++;
-				InternalData[ExtraOffset].Init(OutAllocation, AllocationOwner, AllocatedOffset, AllocatedSize, InAlignment);
+				InternalData[ExtraOffset].Init(OutAllocation, AllocatedOffset, AllocatedSize, InAlignment);
 				VULKAN_FILL_TRACK_INFO(InternalData[ExtraOffset].Track, File, Line);
 				AllocCalls++;
 				NumSubAllocations++;
 
 				LLM_TRACK_VULKAN_HIGH_LEVEL_ALLOC(InternalData[ExtraOffset], OutAllocation.Size);
 				LLM_TRACK_VULKAN_SPARE_MEMORY_GPU(-(int64)OutAllocation.Size);
-				bIsDefragging = false;
 				return true;
 			}
 		}
@@ -4665,25 +4288,12 @@ namespace VulkanRHI
 				check(Entry.InternalIndex >= 0);
 				FVulkanAllocationInternal& Alloc = InternalData[Entry.InternalIndex];
 
-				if  (Alloc.State == FVulkanAllocationInternal::EALLOCATED)
+				if (Alloc.State == FVulkanAllocationInternal::EALLOCATED)
 				{
-				const TCHAR* TypeStr = VulkanAllocationMetaTypeToString(Alloc.MetaType);
-				const TCHAR* Name = TEXT("< ? >");
-				FString Tmp;
+					const TCHAR* TypeStr = VulkanAllocationMetaTypeToString(Alloc.MetaType);
 
-				if(Alloc.MetaType == EVulkanAllocationMetaImageRenderTarget)
-				{
-					FVulkanEvictable* Evictable = Alloc.AllocationOwner;
-					FVulkanTexture* Texture = Evictable->GetEvictableTexture();
-					if(Texture)
-					{
-						Tmp = Texture->GetName().ToString();
-						Name = *Tmp;
-					}
+					VULKAN_LOGMEMORY("\t\t    [%08x - %08x]  | %11.3fMB | %20ls", Entry.Offset, Entry.Offset + Entry.Size, Entry.Size / (1024.f * 1024.f), TypeStr);
 				}
-
-				VULKAN_LOGMEMORY("\t\t    [%08x - %08x]  | %11.3fMB | %20ls   %ls", Entry.Offset, Entry.Offset + Entry.Size, Entry.Size / (1024.f * 1024.f), TypeStr, Name);
-			}
 				else
 				{
 					const TCHAR* StateStr =
@@ -4696,144 +4306,6 @@ namespace VulkanRHI
 				}
 			}
 		}
-	}
-
-	bool FVulkanSubresourceAllocator::CanDefrag()
-	{
-		for (FVulkanAllocationInternal& Alloc : InternalData)
-		{
-			if (Alloc.State == FVulkanAllocationInternal::EALLOCATED)
-			{
-				FVulkanEvictable* EvictableOwner = Alloc.AllocationOwner;
-				if((EvictableOwner == nullptr) || !EvictableOwner->CanMove())
-				{
-					return false;
-				}
-			}
-		}
-		return true;
-	}
-	
-	// One tick of incremental defrag. This will move max Count_ allocations from this suballocator to other SubAllocators on the same Heap
-	// This will eventually free up the page, which can then be released
-	// Returns # of allocations moved.
-	int32 FVulkanSubresourceAllocator::DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, FVulkanResourceHeap* Heap, uint32 Count_)
-	{
-		LastDefragFrame = GFrameNumberRenderThread;
-		int32 DefragCount = 0;
-		int32 Count = (int32)Count_;
-		bLocked = true;
-
-		auto PrintFreeList = [&](int32 id)
-		{
-			uint32 mmin = 0xffffffff;
-			uint32 mmax = 0x0;
-			for (FRange& R : FreeList)
-			{
-				mmin = FMath::Min(R.Size, mmin);
-				mmax = FMath::Max(R.Size, mmax);
-			}
-
-			VULKAN_LOGMEMORY("**** %d   %02d  %6.2fMB   %6.2fMB     : ", id, FreeList.Num(), mmax / (1024.f * 1024.f), mmin / (1024.f * 1024.f));
-			for (FRange& R : FreeList)
-			{
-				VULKAN_LOGMEMORY("[%08x / %6.2fMB / %08x]", R.Offset, R.Size / (1024.f * 1024.f), R.Offset + R.Size);
-			}
-			VULKAN_LOGMEMORY("\n");
-
-		};
-
-		FScopeLock ScopeLock(&SubresourceAllocatorCS);
-
-		// Search for allocations to move to different pages.
-		for (FVulkanAllocationInternal& Alloc : InternalData)
-		{
-			if (Alloc.State == FVulkanAllocationInternal::EALLOCATED)
-			{
-				FVulkanEvictable* EvictableOwner = Alloc.AllocationOwner;
-				switch (Alloc.MetaType)
-				{
-					case EVulkanAllocationMetaImageRenderTarget: //only rendertargets can be defragged
-					{
-						FVulkanTexture* Texture = EvictableOwner->GetEvictableTexture();
-
-						// Only work with straightforward targets that are in a single layout
-						if (Texture)
-						{
-							FVulkanAllocation Allocation;
-							// The current SubAllocator is tagged as locked, this will never allocate in the current SubAllocator.
-							if (Heap->TryRealloc(Allocation, EvictableOwner, EVulkanResourceType::Image, Alloc.Size, Alloc.Alignment, Alloc.MetaType))
-							{
-								check(Allocation.HasAllocation());
-
-								if (GVulkanLogDefrag)
-								{
-									VULKAN_LOGMEMORY("Moving %6.2fMB : %d:%08x -> %d/%08x\n", Alloc.Size / (1024.f * 1024.f),
-										AllocatorIndex,
-										Alloc.AllocationOffset,
-										Allocation.AllocatorIndex,
-										Allocation.Offset);
-								}
-
-								//Move the Rendertarget to the new allocation
-								//Function swaps the old allocation into the Allocation object
-								Texture->Move(Device, Contexts, Allocation);
-								DefragCount++;
-								Device.GetMemoryManager().FreeVulkanAllocation(Allocation);
-
-								check(Alloc.State != FVulkanAllocationInternal::EALLOCATED);
-								check(!Allocation.HasAllocation()); //must be consumed by Move
-							}
-							else
-							{
-								check(!Allocation.HasAllocation());
-								bLocked = false;
-								return DefragCount;
-							}
-						}
-					}
-					break;
-					default:
-						checkNoEntry(); //not implemented.
-				}
-				if (0 >= --Count)
-				{
-					break;
-				}
-			}
-		}
-		bLocked = false;
-		return DefragCount;
-	}
-
-	uint64 FVulkanSubresourceAllocator::EvictToHost(FVulkanDevice& Device, const FVulkanContextArray& Contexts)
-	{
-		FScopeLock ScopeLock(&SubresourceAllocatorCS);
-		bIsEvicting = true;
-		for (FVulkanAllocationInternal& Alloc : InternalData)
-		{
-			if (Alloc.State == FVulkanAllocationInternal::EALLOCATED)
-			{
-				switch(Alloc.MetaType)
-				{
-				case EVulkanAllocationMetaImageOther:
-				{
-					FVulkanEvictable* Texture = Alloc.AllocationOwner;
-					if (Texture->CanEvict())
-					{
-						Texture->Evict(Device, Contexts);
-					}
-				}
-				break;
-				default:
-					//right now only there is only support for evicting non-rt images
-					checkNoEntry();
-
-				}
-			}
-
-		}
-		return MemoryAllocation->GetSize();
 	}
 
 	FStagingBuffer::FStagingBuffer(FVulkanDevice* InDevice)
@@ -5709,7 +5181,7 @@ public:
 
 		// AllocateDedicatedImageMemory will let the driver decide if allocation should be dedicated
 		VulkanRHI::FVulkanAllocation* Allocation = new VulkanRHI::FVulkanAllocation();
-		if (Device.GetMemoryManager().AllocateDedicatedImageMemory(*Allocation, nullptr, Image, Flags, MetaType, false, bForceDedicatedAllocation, __FILE__, __LINE__))
+		if (Device.GetMemoryManager().AllocateDedicatedImageMemory(*Allocation, Image, Flags, MetaType, false, bForceDedicatedAllocation, __FILE__, __LINE__))
 		{
 			(*OutAllocHandle) = Allocation;
 			return VK_SUCCESS;

@@ -912,7 +912,7 @@ TArray<VkSparseMemoryBind> FVulkanTexture::CommitReservedResource(uint64 Require
 			const uint32 BlockSize = (BlockCount == ReservedResourceData->BlockCount - 1) ? ReservedResourceData->LastBlockSize : SparseBlockSize;
 			FVulkanReservedResourceData::FSparseAllocation& NewBlockAlloc = ReservedResourceData->Allocations.AddDefaulted_GetRef();
 			if (!Device->GetMemoryManager().AllocateImageMemory(
-				NewBlockAlloc.Allocation, nullptr, BlockMemoryRequirements,
+				NewBlockAlloc.Allocation, BlockMemoryRequirements,
 				VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VulkanRHI::EVulkanAllocationMetaImageOther,
 				false, __FILE__, __LINE__))
 			{
@@ -1971,7 +1971,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 			if ((bRenderTarget || MemoryRequirements.size >= SizeToBeConsideredForDedicated) && !bMemoryless && GVulkanEnableDedicatedImageMemory)
 			{
 				constexpr bool bForceDedicated = false;  // it should be considered for dedicated, but don't force it and let driver decide
-				if (!InDevice.GetMemoryManager().AllocateDedicatedImageMemory(Allocation, this, Image, MemoryFlags, MetaType, bExternal, bForceDedicated, __FILE__, __LINE__))
+				if (!InDevice.GetMemoryManager().AllocateDedicatedImageMemory(Allocation, Image, MemoryFlags, MetaType, bExternal, bForceDedicated, __FILE__, __LINE__))
 				{
 					checkNoEntry();
 				}
@@ -1979,7 +1979,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 			else
 	#endif
 			{
-				if (!InDevice.GetMemoryManager().AllocateImageMemory(Allocation, this, MemoryRequirements, MemoryFlags, MetaType, bExternal, __FILE__, __LINE__))
+				if (!InDevice.GetMemoryManager().AllocateImageMemory(Allocation, MemoryRequirements, MemoryFlags, MetaType, bExternal, __FILE__, __LINE__))
 				{
 					checkNoEntry();
 				}
@@ -2548,31 +2548,6 @@ void FVulkanTexture::UpdateLinkedViews(const FVulkanContextArray& Contexts)
 	FVulkanViewableResource::UpdateLinkedViews(Contexts);
 }
 
-void FVulkanTexture::Move(FVulkanDevice& InDevice, const FVulkanContextArray& Contexts, VulkanRHI::FVulkanAllocation& NewAllocation)
-{
-	const uint64 Size = GetMemorySize();
-	static uint64 TotalSize = 0;
-	TotalSize += Size;
-	if (GVulkanLogDefrag)
-	{
-		UE_LOGF(LogVulkanRHI, Display, "Moving Surface, %d <<-- %d    :::: %ls\n", NewAllocation.Offset, 42, *GetName().ToString());
-		UE_LOGF(LogVulkanRHI, Display, "Moved %8.4fkb %8.4fkb   TB %p  :: IMG %p   %-40ls\n", Size / (1024.f), TotalSize / (1024.f), this, reinterpret_cast<const void*>(Image), *GetName().ToString());
-	}
-
-	const ETextureCreateFlags UEFlags = GetDesc().Flags;
-	const bool bRenderTarget = EnumHasAnyFlags(UEFlags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
-	const bool bUAV = EnumHasAnyFlags(UEFlags, TexCreate_UAV);
-	checkf(bRenderTarget || bUAV, TEXT("Surface must be a RenderTarget or a UAV in order to be moved.  UEFlags=0x%x"), (int32)UEFlags);
-	checkf(Tiling == VK_IMAGE_TILING_OPTIMAL, TEXT("Tiling [%s] is not supported for move, only VK_IMAGE_TILING_OPTIMAL"), VK_TYPE_TO_STRING(VkImageTiling, Tiling));
-
-	InternalMoveSurface(InDevice, *Contexts[ERHIPipeline::Graphics], NewAllocation);
-	
-	// Swap in the new allocation for this surface
-	Allocation.Swap(NewAllocation);
-
-	UpdateLinkedViews(Contexts);
-}
-
 bool FVulkanTexture::OnAllocationMoved(const FRHIPoolMoveRequest& InRequest)
 {
 	if (AliasedTexture != nullptr || CpuReadbackBuffer != nullptr)
@@ -2627,53 +2602,6 @@ bool FVulkanTexture::OnAllocationMoved(const FRHIPoolMoveRequest& InRequest)
 
 	UpdateLinkedViews(Contexts);
 	return true;
-}
-
-void FVulkanTexture::Evict(FVulkanDevice& InDevice, const FVulkanContextArray& Contexts)
-{
-	check(AliasedTexture == nullptr); //can't evict textures we don't own
-	const uint64 Size = GetMemorySize();
-	static uint64 TotalSize = 0;
-	TotalSize += Size;
-	if (GVulkanLogDefrag)
-	{
-		FGenericPlatformMisc::LowLevelOutputDebugStringf(TEXT("Evicted %8.4fkb %8.4fkb   TB %p  :: IMG %p   %-40s\n"), Size / (1024.f), TotalSize / (1024.f), this, Image, *GetName().ToString());
-	}
-
-	{
-		check(0 == CpuReadbackBuffer);
-		checkf(MemProps == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, TEXT("Can't evict surface that isn't device local.  MemoryProperties=%s"), VK_FLAGS_TO_STRING(VkMemoryPropertyFlags, MemProps));
-		checkf(VulkanRHI::GetAspectMaskFromUEFormat(GetDesc().Format, true, true) == FullAspectMask, TEXT("FullAspectMask (%s) does not match with PixelFormat (%d)"), VK_FLAGS_TO_STRING(VkImageAspectFlags, FullAspectMask), (int32)GetDesc().Format);
-		checkf(VulkanRHI::GetAspectMaskFromUEFormat(GetDesc().Format, false, true) == PartialAspectMask, TEXT("PartialAspectMask (%s) does not match with PixelFormat (%d)"), VK_FLAGS_TO_STRING(VkImageAspectFlags, PartialAspectMask), (int32)GetDesc().Format);
-
-		const ETextureCreateFlags UEFlags = GetDesc().Flags;
-		const bool bRenderTarget = EnumHasAnyFlags(UEFlags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
-		const bool bUAV = EnumHasAnyFlags(UEFlags, TexCreate_UAV);
-		//none of this is supported for eviction
-		checkf(!bRenderTarget, TEXT("RenderTargets do not support evict."));
-		checkf(!bUAV, TEXT("UAV do not support evict."));
-
-		MemProps = InDevice.GetDeviceMemoryManager().GetEvictedMemoryProperties();
-
-		// Create a new host allocation to move the surface to
-		VulkanRHI::FVulkanAllocation HostAllocation;
-		const VulkanRHI::EVulkanAllocationMetaType MetaType = VulkanRHI::EVulkanAllocationMetaImageOther;
-		if (!InDevice.GetMemoryManager().AllocateImageMemory(HostAllocation, this, MemoryRequirements, MemProps, MetaType, false, __FILE__, __LINE__))
-		{
-			InDevice.GetMemoryManager().HandleOOM();
-			checkNoEntry();
-		}
-
-		InternalMoveSurface(InDevice, *Contexts[ERHIPipeline::Graphics], HostAllocation);
-
-		// Delete the original allocation and swap in the new host allocation
-		Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
-		Allocation.Swap(HostAllocation);
-
-		VULKAN_SET_DEBUG_NAME(InDevice, VK_OBJECT_TYPE_IMAGE, Image, TEXT("(FVulkanTexture*)0x%p [hostimage]"), this);
-
-		UpdateLinkedViews(Contexts);
-	}
 }
 
 bool FVulkanTexture::GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) const
