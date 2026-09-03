@@ -36,7 +36,6 @@ namespace
 
 	// Niagara user parameters driven from here.
 	const FName NameResolutionMaxAxis		= FName("ResolutionMaxAxis");
-	const FName NameVerticalAnchor			= FName("VerticalAnchorFraction");
 	const FName NameGlobalWindDirection		= FName("GlobalWindDirection");
 	const FName NameGlobalWindSpeed			= FName("GlobalWindSpeed");
 	const FName NameOutputVolumeRT			= FName("VelocityRT");
@@ -393,7 +392,6 @@ void UDynamicWindGridSimulation::InitializeSimParameters()
 	// Max-axis scalar, matching shallow water. The simulation derives its own cubic per-axis grid.
 	NiagaraWindGridSimulation->SetVariableInt(NameResolutionMaxAxis, Settings->OutputVolume.ResolutionMaxAxis);
 	NiagaraWindGridSimulation->SetVariableVec3(NameWorldGridSize, Settings->OutputVolume.WorldSize);
-	NiagaraWindGridSimulation->SetVariableFloat(NameVerticalAnchor, Settings->VerticalAnchorFraction);
 	NiagaraWindGridSimulation->SetVariableTextureRenderTarget(NameOutputVolumeRT, OutputVolumeRT);
 
 	// Applies wind set before the simulation existed, which is the normal case.
@@ -524,7 +522,11 @@ bool UDynamicWindGridSimulation::TryGetTrackedLocation(FVector& OutLocation) con
 {
 	if (const APawn* Pawn = GetTheMostRelevantPlayerPawn())
 	{
+		// Anchor at the pawn's feet rather than its capsule centre, which sits mid-torso. This still
+		// lifts with a jumping pawn, accepted for now, but it drops the half-height bias and holds
+		// steady through a crouch, where the capsule shrinks about a maintained base location.
 		OutLocation = Pawn->GetActorLocation();
+		OutLocation.Z -= Pawn->GetSimpleCollisionHalfHeight();
 		return true;
 	}
 

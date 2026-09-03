@@ -61,10 +61,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Dynamic Wind Grid Simulation")
 	FDynamicWindGridLevelParameters OutputVolume;
 
-	/** Fraction of the Z extent below the tracked pawn. Biased low: foliage lives near the ground. */
-	UPROPERTY(Config, EditAnywhere, Category = "Dynamic Wind Grid Simulation", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float VerticalAnchorFraction = 0.25f;
-
 	/** Channel gameplay writes to in order to add velocity to the wind field. Read by the sim on GPU. */
 	UPROPERTY(Config, EditAnywhere, Category = "Dynamic Wind Grid Simulation")
 	TSoftObjectPtr<UNiagaraDataChannelAsset> WindInjectionNDC;
