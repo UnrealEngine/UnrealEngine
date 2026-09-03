@@ -573,7 +573,7 @@ bool UCommonInputSubsystem::PlatformSupportsHardwareCursor() const
 #endif
 }
 
-void UCommonInputSubsystem::SetCursorPosition(FVector2D NewPosition, bool bForce, bool bIsRecordedInteraction)
+void UCommonInputSubsystem::SetCursorPosition(FVector2D NewPosition, bool bForce, bool bIsRecordedInteraction, bool bTeleported)
 {
 	if (CommonInputPreprocessor)
 	{
@@ -583,11 +583,11 @@ void UCommonInputSubsystem::SetCursorPosition(FVector2D NewPosition, bool bForce
 	ULocalPlayer* LocalPlayer = GetLocalPlayerChecked();
 	if (TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : nullptr)
 	{
-		UpdateCursorPosition(SlateUser.ToSharedRef(), NewPosition, bForce, bIsRecordedInteraction);
+		UpdateCursorPosition(SlateUser.ToSharedRef(), NewPosition, bForce, bIsRecordedInteraction, bTeleported);
 	}
 }
 
-void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUser, const FVector2D& NewPosition, bool bForce, bool bIsRecordedInteraction)
+void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUser, const FVector2D& NewPosition, bool bForce, bool bIsRecordedInteraction, bool bTeleported)
 {
 	const FVector2D ClampedNewPosition = ClampPositionToViewport(NewPosition);
 
@@ -614,17 +614,21 @@ void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUse
 		// and the cursor is synced to the focused widget. Fabricating a movement delta across that jump feeds
 		// the captured game viewport a mouse move of ~2^31 px, which saturates its int32 delta accumulator and
 		// reaches player input as a huge MouseX/MouseY spike. Teleports report a zero delta instead.
-		const bool bTeleported = bZeroCursorDeltaOnTeleport && FVector2D::DistSquared(ClampPositionToViewport(OldPosition), OldPosition) >= 1.0;
+		bTeleported |= FVector2D::DistSquared(ClampPositionToViewport(OldPosition), OldPosition) >= 1.0;
+
+		const FInputDeviceId InputDeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(SlateUser->GetPlatformUserId());
 
 		//create a new mouse event
 		FPointerEvent MouseEvent(
+			InputDeviceId,
 			FSlateApplicationBase::CursorPointerIndex,
 			UpdatedPosition,
-			bTeleported ? UpdatedPosition : OldPosition,
+			bTeleported && bZeroCursorDeltaOnTeleport ? UpdatedPosition : OldPosition,
 			SlateApp.GetPressedMouseButtons(),
 			EKeys::Invalid,
 			0,
-			SlateApp.GetPlatformApplication()->GetModifierKeys()
+			SlateApp.GetPlatformApplication()->GetModifierKeys(),
+			SlateUser->GetUserIndex()
 		);
 
 		//process the event

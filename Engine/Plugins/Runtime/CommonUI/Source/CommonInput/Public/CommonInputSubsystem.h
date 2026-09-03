@@ -85,9 +85,29 @@ public:
 	/** Returns true if the current platform supports a hardware cursor */
 	UE_API bool PlatformSupportsHardwareCursor() const;
 
-	UE_API void SetCursorPosition(FVector2D NewPosition, bool bForce, bool bIsRecordedInteraction = true);
+	/**
+	 * Moves this local player's cursor to NewPosition.
+	 * @param NewPosition             Target position. Clamped to the viewport before being applied.
+	 * @param bForce                  Move even if the target position rounds to the cursor's current position.
+	 * @param bIsRecordedInteraction  Whether the resulting pointer event counts as a user interaction.
+	 * @param bTeleported             True when the move is a jump rather than continuous motion. Teleports report a
+	 *                                zero cursor delta, so the jump is not consumed downstream as mouse movement.
+	 *                                A move originating from off the viewport is treated as a teleport regardless.
+	 */
+	UE_API void SetCursorPosition(FVector2D NewPosition, bool bForce, bool bIsRecordedInteraction = true, bool bTeleported = false);
 
-	UE_API void UpdateCursorPosition(TSharedRef<FSlateUser> SlateUser, const FVector2D& NewPosition, bool bForce = false, bool bIsRecordedInteraction = true);
+	/**
+	 * Moves SlateUser's cursor to NewPosition.
+	 * @param SlateUser               The Slate user whose cursor is moved. The resulting pointer event is attributed
+	 *                                to this user's platform device and user index.
+	 * @param NewPosition             Target position. Clamped to the viewport before being applied.
+	 * @param bForce                  Move even if the target position rounds to the cursor's current position.
+	 * @param bIsRecordedInteraction  Whether the resulting pointer event counts as a user interaction.
+	 * @param bTeleported             True when the move is a jump rather than continuous motion. Teleports report a
+	 *                                zero cursor delta, so the jump is not consumed downstream as mouse movement.
+	 *                                A move originating from off the viewport is treated as a teleport regardless.
+	 */
+	UE_API void UpdateCursorPosition(TSharedRef<FSlateUser> SlateUser, const FVector2D& NewPosition, bool bForce = false, bool bIsRecordedInteraction = true, bool bTeleported = false);
 
 	/** Getter */
 	UE_API bool GetIsGamepadSimulatedClick() const;
