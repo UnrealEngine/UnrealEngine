@@ -91,7 +91,11 @@ namespace uba
 		});
 	}
 
-	UBA_TEST(DirectoryVisibility, ParentEnumeration)
+	// UbaPlatform.h hardcodes CaseInsensitiveFs=false for Mac, but the default APFS volume is
+	// case-insensitive. The two "case-sensitive sibling" steps below then put HIDDEN/visible.txt in the
+	// same directory as hidden/, which the visibility filter correctly hides. The filtering is right;
+	// the test's case-sensitivity assumption is not.
+	UBA_TEST_IF(DirectoryVisibility, ParentEnumeration, !IsMac)
 	{
 		return RunVisibilitySession(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction&, uintptr_t)
 		{

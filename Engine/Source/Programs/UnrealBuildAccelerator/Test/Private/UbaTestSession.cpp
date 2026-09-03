@@ -582,7 +582,10 @@ namespace uba
 		#endif
 	}
 
-	UBA_TEST(Session, CommonKnownInputs)
+	// Mac's GetSystemApplication is /usr/bin/zip, which carries the SIP restricted flag (dyld strips
+	// DYLD_INSERT_LIBRARIES so libUbaDetours never loads) and ships only x86_64/arm64e slices while the
+	// detours dylib is x86_64/arm64. UBA cannot detour it, so the process can never exit 0 here.
+	UBA_TEST_IF(Session, CommonKnownInputs, !IsMac)
 	{
 		return SetupServerSession(logger, testRootDir, true, true, {}, [&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)
 			{

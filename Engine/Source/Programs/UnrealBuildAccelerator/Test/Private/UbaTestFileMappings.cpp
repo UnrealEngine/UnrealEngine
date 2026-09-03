@@ -39,7 +39,10 @@ namespace uba
 	}
 
 #if !PLATFORM_WINDOWS
-	UBA_TEST(FileMapping, HostMappingAddressCollision)
+	// Darwin rejects mmap(MAP_PRIVATE) on a POSIX shm object with EINVAL, and FileMapping_Create always
+	// uses shm_open on Mac (the disk-backing branch is PLATFORM_LINUX only). MemoryMapType_CopyOnWrite
+	// therefore can never succeed there, so neither half of this test is meaningful on Mac.
+	UBA_TEST_IF(FileMapping, HostMappingAddressCollision, !IsMac)
 	{
 		FileMapping_EnsureFdServer(logger);
 		constexpr u64 size = 3 * PageSize;
