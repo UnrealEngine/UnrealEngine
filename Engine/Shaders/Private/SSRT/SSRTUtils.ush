@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#define SSR_QUALITY_VISUALIZE 0
+#define SSR_QUALITY_LOW 1
+#define SSR_QUALITY_MEDIUM 2
+#define SSR_QUALITY_HIGH 3
+#define SSR_QUALITY_EPIC 4
+
+struct FSSRTConfigs
+{
+	uint NumSteps;
+	uint NumRays;
+	bool bGlossy;
+};
+
+FSSRTConfigs GetSSRTConfigs(const uint SSRQuality, const bool bOutputForDenoiser)
+{
+	FSSRTConfigs Configs;
+	if (SSRQuality == SSR_QUALITY_LOW)
+	{
+		Configs.NumSteps = 8;
+		Configs.NumRays = 1;
+		Configs.bGlossy = false;
+	}
+	else if (SSRQuality == SSR_QUALITY_MEDIUM)
+	{
+		Configs.NumSteps = 16;
+		Configs.NumRays = 1;
+		Configs.bGlossy = bOutputForDenoiser;
+	}
+	else if (SSRQuality == SSR_QUALITY_HIGH)
+	{
+		Configs.NumSteps = 8;
+		Configs.NumRays = 4;
+		Configs.bGlossy = true;
+	}
+	else // SSRQuality == SSR_QUALITY_EPIC
+	{
+		Configs.NumSteps = 12;
+		Configs.NumRays = 12;
+		Configs.bGlossy = true;
+	}
+	return Configs;
+}
+
+float GetRoughnessFade(float Roughness, float4 SSRParams)
+{
+	// mask SSR to reduce noise and for better performance, roughness of 0 should have SSR, at MaxRoughness we fade to 0
+	return saturate(Roughness * SSRParams.y + 2.0);
+}

@@ -11,6 +11,9 @@
 #include "ShadingModels.ush"
 #include "SceneTextureParameters.ush"
 #include "LightGridCommon.ush"
+#include "HZB.ush"
+#include "SSRT/SSRTRayCast.ush"
+#include "SSRT/SSRTUtils.ush"
 #include "/Engine/Shared/SingleLayerWaterDefinitions.h"
 #define SINGLE_LAYER_WATER_USE_REFRACTION_MASK 0
 #include "SingleLayerWaterCommon.ush"
@@ -48,14 +51,65 @@ SamplerState SceneNoWaterDepthSampler;
 
 Texture2D<float4> SeparatedMainDirLightTexture;
 
+Texture2D PrevSceneColorTexture;
+SamplerState PrevSceneColorSampler;
+
+float4 SSRParams;
+float4 PrevScreenPositionScaleBias;
 float2 SceneNoWaterTextureSize;
 float2 SceneNoWaterInvTextureSize;
 float UseSeparatedMainDirLightTexture;
+float PrevSceneColorPreExposureCorrection;
+
+float4 GetRayTracedSpecularLighting(float2 BufferUV, float4 SvPosition, float SceneDepth, float3 TranslatedWorldPosition, float3 ReflectionVector, float Roughness)
+{
+#if INLINE_SSR
+	FSSRTConfigs SSRTConfigs = GetSSRTConfigs(SSR_QUALITY, false /*bOutputForDenoiser*/);
+	float StepOffset = InterleavedGradientNoise(SvPosition.xy, View.StateFrameIndexMod8) - 0.5;
+	bool bDebugPrint = all(uint2(SvPosition.xy) == uint2(View.ViewSizeAndInvSize.xy) / 2);
+	float3 HitUVz;
+	float Level = 0;
+
+	bool bHit = RayCast(
+		HZBTexture,
+		HZBSampler,
+		TranslatedWorldPosition,
+		ReflectionVector,
+		Roughness,
+		SceneDepth,
+		SSRTConfigs.NumSteps,
+		StepOffset,
+		HZBUvFactorAndInvFactor,
+		bDebugPrint,
+		HitUVz,
+		Level);
+
+	float4 OutColor = 0.0;
+
+	if(bHit)
+	{
+		float2 SampleUV;
+		float Vignette;
+		ReprojectHit(PrevScreenPositionScaleBias, GBufferVelocityTexture, GBufferVelocityTextureSampler, HitUVz, SampleUV, Vignette);
+
+		OutColor = SampleScreenColor(PrevSceneColorTexture, PrevSceneColorSampler, SampleUV) * Vignette;
+	}
+
+	float RoughnessFade = GetRoughnessFade(Roughness, SSRParams);
+
+	OutColor *= RoughnessFade;
+	OutColor *= SSRParams.r;
+	OutColor.rgb *= PrevSceneColorPreExposureCorrection;
+
+	return OutColor;
+#else
+	return Texture2DSample(ScreenSpaceReflectionsTexture, ScreenSpaceReflectionsSampler, BufferUV);
+#endif
+}
 
 struct SingleLayerWaterCompositeOutput
 {
 	float4 LuminanceTransmittance;
-	float  Clip;
 };
 
 SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float2 ScreenPosition, float4 SvPosition)
@@ -69,7 +123,6 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 
 	SingleLayerWaterCompositeOutput Output;
 	Output.LuminanceTransmittance = float4(0.0f, 0.0f, 0.0f, 1.0f);
-	Output.Clip = 1.0f; // no clipping
 
 	float3 TransmittanceToScene = 1.0f;
 	float3 SeparatedMainDirLightContribution = 0.0f;
@@ -140,12 +193,12 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 			float3 R = 2 * dot(V, N) * N - V;
 			float NoV = saturate(dot(N, V));
 			// Point lobe in off-specular peak direction
-			R = GetOffSpecularPeakReflectionDir(N, R, SafeRoughness);
+			float3 OffSpecularPeakR = GetOffSpecularPeakReflectionDir(N, R, SafeRoughness);
 			const bool bCompositeSkylight = true;
 			Reflection += View.PreExposure * CompositeReflectionCapturesAndSkylightTWS(
 				1,
 				TranslatedWorldPosition,
-				R,
+				OffSpecularPeakR,
 				SafeRoughness,
 				IndirectIrradiance,
 				IndirectSpecularOcclusion,
@@ -156,7 +209,7 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 				bCompositeSkylight);
 
 			// Then combine reflection with SSR
-			float4 SSR = Texture2DSample(ScreenSpaceReflectionsTexture, ScreenSpaceReflectionsSampler, BufferUV);
+			float4 SSR = GetRayTracedSpecularLighting(BufferUV, SvPosition, WaterDepth, TranslatedWorldPosition, R, SafeRoughness);
 			Reflection = SSR.rgb + Reflection * (1 - SSR.a);
 
 			const float3 BSDFCoverage = 1.0f;	// Since the SLW BSDF is always isolated and composited onto the Substrate material buffer, this is assumed to be 1 here.
@@ -213,12 +266,12 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 			float3 R = 2 * dot(V, N) * N - V;
 			float NoV = saturate(dot(N, V));
 			// Point lobe in off-specular peak direction
-			R = GetOffSpecularPeakReflectionDir(N, R, GBuffer.Roughness);
+			float3 OffSpecularPeakR = GetOffSpecularPeakReflectionDir(N, R, GBuffer.Roughness);
 			const bool bCompositeSkylight = true;
 			Reflection += View.PreExposure * CompositeReflectionCapturesAndSkylightTWS(
 				1,
 				TranslatedWorldPosition,
-				R,
+				OffSpecularPeakR,
 				GBuffer.Roughness,
 				IndirectIrradiance,
 				IndirectSpecularOcclusion,
@@ -229,7 +282,7 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 				bCompositeSkylight);
 
 			// Then combine reflection with SSR
-			float4 SSR = Texture2DSample(ScreenSpaceReflectionsTexture, ScreenSpaceReflectionsSampler, BufferUV);
+			float4 SSR = GetRayTracedSpecularLighting(BufferUV, SvPosition, WaterDepth, TranslatedWorldPosition, R, GBuffer.Roughness);
 			Reflection = SSR.rgb + Reflection * (1 - SSR.a);
 
 			// Apply the BRDF reflection integral to reflection. 
@@ -265,14 +318,6 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 
 			Output.LuminanceTransmittance = float4(Reflection + SeparatedMainDirLightContribution, dot(OneThird3, TransmittanceToScene));
 		}
-		else
-		{
-			Output.Clip = -1.0f;
-		}
-	}
-	else
-	{
-		Output.Clip = -1.0f;
 	}
 
 	return Output;
@@ -720,7 +765,6 @@ void SingleLayerWaterCompositePS(
 	// TODO use dual source blending to apply TransmittanceToScene
 	SingleLayerWaterCompositeOutput Result = SingleLayerWaterComposite(BufferUV, ScreenPosition, SvPosition);
 
-	clip(Result.Clip); // Since this shader does not write to depth or stencil it should still benefit from EarlyZ (See AMD depth-in-depth documentation)
 	OutColor = Result.LuminanceTransmittance;
 }
 

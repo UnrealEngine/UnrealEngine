@@ -15,6 +15,7 @@
 #include "Misc/LargeWorldCoordinates.h"
 #include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
+#include "PostProcess/SceneRenderTargets.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RendererInterface.h"
 #include "RenderGraphBuilder.h"
@@ -221,13 +222,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSSRCommonParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSSRPassCommonParameters, )
-	SHADER_PARAMETER(FVector4f, PrevScreenPositionScaleBias)
-	SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
 	SHADER_PARAMETER(uint32, ShouldReflectOnlyWater)
-	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SceneColor)
-	SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorSampler)
+	SHADER_PARAMETER_STRUCT_INCLUDE(ScreenSpaceRayTracing::FPrevSceneColorParameters, PrevSceneColorParameters)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, ScreenSpaceRayTracingDebugOutput)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 END_SHADER_PARAMETER_STRUCT()
 
 enum class ELightingTerm
@@ -502,6 +499,84 @@ void GetSSRQualityForView(const FViewInfo& View, ESSRQuality* OutQuality, IScree
 	GetSSRShaderOptionsForQuality(*OutQuality, OutRayTracingConfigs);
 }
 
+FPrevSceneColorParameters GetPrevSceneColorParameters(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FRDGTextureRef CurrentSceneColor,
+	const FIntRect& CurrentSceneColorViewRect,
+	ESSRQuality SSRQuality)
+{
+	FPrevSceneColorParameters OutParameters;
+
+	OutParameters.PrevSceneColorTexture = GraphBuilder.CreateSRV(CurrentSceneColor);
+
+	if (SSRQuality != ESSRQuality::VisualizeSSR)
+	{
+		if (View.PrevViewInfo.CustomSSRInput.IsValid())
+		{
+			OutParameters.PrevSceneColorTexture = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.CustomSSRInput.RT[0]));
+		}
+		else if (GSSRHalfResSceneColor && View.PrevViewInfo.HalfResTemporalAAHistory.IsValid())
+		{
+			FRDGTextureRef HalfResTemporalAAHistory = GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.HalfResTemporalAAHistory);
+
+			if (HalfResTemporalAAHistory->Desc.Dimension == ETextureDimension::Texture2DArray)
+			{
+				OutParameters.PrevSceneColorTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(HalfResTemporalAAHistory, /* SliceIndex = */ 0));
+			}
+			else
+			{
+				OutParameters.PrevSceneColorTexture = GraphBuilder.CreateSRV(HalfResTemporalAAHistory);
+			}
+		}
+		else if (View.PrevViewInfo.TemporalAAHistory.IsValid())
+		{
+			FRDGTextureRef TemporalAAHistoryTexture = GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.TemporalAAHistory.RT[0]);
+
+			OutParameters.PrevSceneColorTexture = GraphBuilder.CreateSRV(TemporalAAHistoryTexture->Desc.IsTextureArray() ?
+				FRDGTextureSRVDesc::CreateForSlice(TemporalAAHistoryTexture, View.PrevViewInfo.TemporalAAHistory.OutputSliceIndex) :
+				FRDGTextureSRVDesc(TemporalAAHistoryTexture));
+		}
+	}
+
+	{
+		FIntPoint ViewportOffset = CurrentSceneColorViewRect.Min;
+		FIntPoint ViewportExtent = CurrentSceneColorViewRect.Size();
+		FIntPoint BufferSize = CurrentSceneColor->Desc.Extent;
+
+		if (View.PrevViewInfo.CustomSSRInput.IsValid())
+		{
+			ViewportOffset = View.PrevViewInfo.CustomSSRInput.ViewportRect.Min;
+			ViewportExtent = View.PrevViewInfo.CustomSSRInput.ViewportRect.Size();
+			BufferSize = View.PrevViewInfo.CustomSSRInput.ReferenceBufferSize;
+			ensure(ViewportExtent.X > 0 && ViewportExtent.Y > 0);
+			ensure(BufferSize.X > 0 && BufferSize.Y > 0);
+		}
+		else if (View.PrevViewInfo.TemporalAAHistory.IsValid())
+		{
+			ViewportOffset = View.PrevViewInfo.TemporalAAHistory.ViewportRect.Min;
+			ViewportExtent = View.PrevViewInfo.TemporalAAHistory.ViewportRect.Size();
+			BufferSize = View.PrevViewInfo.TemporalAAHistory.ReferenceBufferSize;
+			ensure(ViewportExtent.X > 0 && ViewportExtent.Y > 0);
+			ensure(BufferSize.X > 0 && BufferSize.Y > 0);
+		}
+
+		const FVector2f InvBufferSize(1.0f / float(BufferSize.X), 1.0f / float(BufferSize.Y));
+
+		OutParameters.PrevScreenPositionScaleBias = FVector4f(
+			ViewportExtent.X * 0.5f * InvBufferSize.X,
+			-ViewportExtent.Y * 0.5f * InvBufferSize.Y,
+			(ViewportExtent.X * 0.5f + ViewportOffset.X) * InvBufferSize.X,
+			(ViewportExtent.Y * 0.5f + ViewportOffset.Y) * InvBufferSize.Y);
+	}
+
+	OutParameters.PrevSceneColorPreExposureCorrection = OutParameters.PrevSceneColorTexture->Desc.Texture != CurrentSceneColor ? View.PreExposure / View.PrevViewInfo.SceneColorPreExposure : 1.0f;
+	OutParameters.PrevSceneColorSampler = GSSRHalfResSceneColor ? TStaticSamplerState<SF_Bilinear>::GetRHI() : TStaticSamplerState<SF_Point>::GetRHI();
+	OutParameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
+
+	return OutParameters;
+}
+
 
 FSSRTTileClassificationParameters RenderHorizonTileClassification(
 	FRDGBuilder& GraphBuilder,
@@ -567,39 +642,12 @@ void RenderScreenSpaceReflections(
 	bool bDenoiser,
 	IScreenSpaceDenoiser::FReflectionsInputs* DenoiserInputs,
 	bool bSingleLayerWater,
+	bool bUseStencilSandboxBit,
 	FTiledReflection* TiledScreenSpaceReflection)
 {
-	FRDGTextureSRVRef InputColor = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(CurrentSceneColor));
-	if (SSRQuality != ESSRQuality::VisualizeSSR)
-	{
-		if (View.PrevViewInfo.CustomSSRInput.IsValid())
-		{
-			InputColor = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(
-				GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.CustomSSRInput.RT[0])));
-		}
-		else if (GSSRHalfResSceneColor && View.PrevViewInfo.HalfResTemporalAAHistory.IsValid())
-		{
-			FRDGTextureRef HalfResTemporalAAHistory = GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.HalfResTemporalAAHistory);
+	const FPrevSceneColorParameters PrevSceneColorParameters = GetPrevSceneColorParameters(GraphBuilder, View, CurrentSceneColor, View.ViewRect, SSRQuality);
 
-			if (HalfResTemporalAAHistory->Desc.Dimension == ETextureDimension::Texture2DArray)
-			{
-				InputColor = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(HalfResTemporalAAHistory, /* SliceIndex = */ 0));
-			}
-			else
-			{
-				InputColor = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(HalfResTemporalAAHistory));
-			}
-		}
-		else if (View.PrevViewInfo.TemporalAAHistory.IsValid())
-		{
-			FRDGTextureRef TemporalAAHistoryTexture = GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.TemporalAAHistory.RT[0]);
-			InputColor = GraphBuilder.CreateSRV(TemporalAAHistoryTexture->Desc.IsTextureArray()
-				? FRDGTextureSRVDesc::CreateForSlice(TemporalAAHistoryTexture, View.PrevViewInfo.TemporalAAHistory.OutputSliceIndex)
-				: FRDGTextureSRVDesc(TemporalAAHistoryTexture));
-		}
-	}
-
-	const bool SSRStencilPrePass = CVarSSRStencil.GetValueOnRenderThread() != 0 && SSRQuality != ESSRQuality::VisualizeSSR && TiledScreenSpaceReflection == nullptr;
+	const bool SSRStencilPrePass = CVarSSRStencil.GetValueOnRenderThread() != 0 && SSRQuality != ESSRQuality::VisualizeSSR && TiledScreenSpaceReflection == nullptr && !bUseStencilSandboxBit;
 	
 	// Alloc inputs for denoising.
 	{
@@ -627,7 +675,7 @@ void RenderScreenSpaceReflections(
 	CommonParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 	CommonParameters.SceneTextures = SceneTextures;
 	// Pipe down a mid grey texture when not using TAA's history to avoid wrongly reprojecting current scene color as if previous frame's TAA history.
-	if (InputColor->Desc.Texture == CurrentSceneColor || !CommonParameters.SceneTextures.GBufferVelocityTexture)
+	if (PrevSceneColorParameters.PrevSceneColorTexture->Desc.Texture == CurrentSceneColor || !CommonParameters.SceneTextures.GBufferVelocityTexture)
 	{
 		// Technically should be 32767.0f / 65535.0f to perfectly null out DecodeVelocityFromTexture(), but 0.5f is good enough.
 		CommonParameters.SceneTextures.GBufferVelocityTexture = GraphBuilder.RegisterExternalTexture(GSystemTextures.MidGreyDummy);
@@ -639,6 +687,11 @@ void RenderScreenSpaceReflections(
 	if (bDenoiser)
 	{
 		RenderTargets[1] = FRenderTargetBinding(DenoiserInputs->RayHitDistance, ERenderTargetLoadAction::ENoAction);
+	}
+
+	if (bUseStencilSandboxBit)
+	{
+		RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthNop_StencilRead);
 	}
 
 	// Do a pre pass that output 0, or set a stencil mask to run the more expensive pixel shader.
@@ -687,50 +740,14 @@ void RenderScreenSpaceReflections(
 	// Adds SSR pass.
 	auto SetSSRParameters = [&](auto* PassParameters)
 	{
-		{
-			FIntPoint ViewportOffset = View.ViewRect.Min;
-			FIntPoint ViewportExtent = View.ViewRect.Size();
-			FIntPoint BufferSize = SceneTextures.SceneDepthTexture->Desc.Extent;
-
-			if (View.PrevViewInfo.CustomSSRInput.IsValid())
-			{
-				ViewportOffset = View.PrevViewInfo.CustomSSRInput.ViewportRect.Min;
-				ViewportExtent = View.PrevViewInfo.CustomSSRInput.ViewportRect.Size();
-				BufferSize = View.PrevViewInfo.CustomSSRInput.ReferenceBufferSize;
-				ensure(ViewportExtent.X > 0 && ViewportExtent.Y > 0);
-				ensure(BufferSize.X > 0 && BufferSize.Y > 0);
-			}
-			else if (View.PrevViewInfo.TemporalAAHistory.IsValid())
-			{
-				ViewportOffset = View.PrevViewInfo.TemporalAAHistory.ViewportRect.Min;
-				ViewportExtent = View.PrevViewInfo.TemporalAAHistory.ViewportRect.Size();
-				BufferSize = View.PrevViewInfo.TemporalAAHistory.ReferenceBufferSize;
-				ensure(ViewportExtent.X > 0 && ViewportExtent.Y > 0);
-				ensure(BufferSize.X > 0 && BufferSize.Y > 0);
-			}
-
-			FVector2D InvBufferSize(1.0f / float(BufferSize.X), 1.0f / float(BufferSize.Y));
-
-			PassParameters->PrevScreenPositionScaleBias = FVector4f(
-				ViewportExtent.X * 0.5f * InvBufferSize.X,
-				-ViewportExtent.Y * 0.5f * InvBufferSize.Y,
-				(ViewportExtent.X * 0.5f + ViewportOffset.X) * InvBufferSize.X,
-				(ViewportExtent.Y * 0.5f + ViewportOffset.Y) * InvBufferSize.Y);
-
-			PassParameters->ScreenSpaceRayTracingDebugOutput = CreateScreenSpaceRayTracingDebugUAV(GraphBuilder, DenoiserInputs->Color->Desc, TEXT("DebugSSR"), true);
-		}
-		PassParameters->PrevSceneColorPreExposureCorrection = InputColor->Desc.Texture != CurrentSceneColor ? View.PreExposure / View.PrevViewInfo.SceneColorPreExposure : 1.0f;
 		PassParameters->ShouldReflectOnlyWater = bSingleLayerWater ? 1u : 0u;
-		
-		PassParameters->SceneColor = InputColor;
-		PassParameters->SceneColorSampler = GSSRHalfResSceneColor ? TStaticSamplerState<SF_Bilinear>::GetRHI() : TStaticSamplerState<SF_Point>::GetRHI();
-		
-		PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
+		PassParameters->PrevSceneColorParameters = PrevSceneColorParameters;
+		PassParameters->ScreenSpaceRayTracingDebugOutput = CreateScreenSpaceRayTracingDebugUAV(GraphBuilder, DenoiserInputs->Color->Desc, TEXT("DebugSSR"), true);
 	};
 
 	const int32 CVarSSRComputeValue = CVarSSRCompute.GetValueOnRenderThread();
 	// Compute path is only implemented for non-tiled SSR currently
-	const bool bCompute = CVarSSRComputeValue > 0 && !TiledScreenSpaceReflection && !SSRStencilPrePass && !bSingleLayerWater;
+	const bool bCompute = CVarSSRComputeValue > 0 && !TiledScreenSpaceReflection && !SSRStencilPrePass && !bSingleLayerWater && !bUseStencilSandboxBit;
 	const bool bAsyncCompute = bCompute && CVarSSRComputeValue == 2;
 
 	FScreenSpaceReflectionsPS::FPermutationDomain PermutationVectorPS;
@@ -799,19 +816,31 @@ void RenderScreenSpaceReflections(
 					View.ViewRect.Width(), View.ViewRect.Height()),
 				PassParametersPS,
 				ERDGPassFlags::Raster,
-				[PassParametersPS, &View, PixelShader, SSRStencilPrePass](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				[PassParametersPS, &View, PixelShader, SSRStencilPrePass, bUseStencilSandboxBit](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				FPixelShaderUtils::InitFullscreenPipelineState(RHICmdList, View.ShaderMap, PixelShader, /* out */ GraphicsPSOInit);
-				if (SSRStencilPrePass)
+
+				uint32 StencilRef = 0;
+				if (bUseStencilSandboxBit)
+				{
+					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
+						false, CF_Always,
+						true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+						true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+						STENCIL_SANDBOX_MASK, STENCIL_SANDBOX_MASK>::GetRHI();
+					StencilRef = STENCIL_SANDBOX_MASK;
+				}
+				else if (SSRStencilPrePass)
 				{
 					// Clobers the stencil to pixel that should not compute SSR
 					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_NotEqual, SO_Keep, SO_Keep, SO_Keep>::GetRHI();
+					StencilRef = 0x80;
 				}
 
-				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0x80);
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParametersPS);
 
 				FPixelShaderUtils::DrawFullscreenTriangle(RHICmdList);

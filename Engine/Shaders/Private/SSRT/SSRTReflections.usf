@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSRTRayCast.ush"
+#include "SSRTUtils.ush"
 #include "../Random.ush"
 #include "../BRDF.ush"
 #include "../MonteCarlo.ush"
@@ -21,8 +22,8 @@ float PrevSceneColorPreExposureCorrection;
 // Equivalent of View.ScreenPositionScaleBias, but for SSR.
 float4 PrevScreenPositionScaleBias;
 
-Texture2D SceneColor;
-SamplerState SceneColorSampler;
+Texture2D PrevSceneColorTexture;
+SamplerState PrevSceneColorSampler;
 
 uint ShouldReflectOnlyWater;
 
@@ -40,12 +41,6 @@ float GetRoughness(const in FGBufferData GBuffer)
 	}
 
 	return Roughness;
-}
-
-float GetRoughnessFade(in float Roughness)
-{
-	// mask SSR to reduce noise and for better performance, roughness of 0 should have SSR, at MaxRoughness we fade to 0
-	return min(Roughness * SSRParams.y + 2, 1.0);
 }
 
 // Used only if r.SSR.Stencil = 1
@@ -82,7 +77,7 @@ void ScreenSpaceReflectionsStencilPS(
 
 #endif // SUBSTRATE_GBUFFER_FORMAT==1
 
-	const float RoughnessFade = GetRoughnessFade(Roughness);
+	const float RoughnessFade = GetRoughnessFade(Roughness, SSRParams);
 
 #if !defined(TILE_COMPUTE_SSR)
 	if (RoughnessFade > 0.0 && bValidMaterial)
@@ -170,7 +165,7 @@ void ScreenSpaceReflections(
 
 #endif // SUBSTRATE_GBUFFER_FORMAT==1
 
-	float RoughnessFade = GetRoughnessFade(Roughness);
+	float RoughnessFade = GetRoughnessFade(Roughness, SSRParams);
 
 	// Early out. Useless if using the stencil prepass.
 	BRANCH if( RoughnessFade <= 0.0 || !bValidMaterial)
@@ -178,7 +173,7 @@ void ScreenSpaceReflections(
 		return;
 	}
 
-#if SSR_QUALITY == 0
+#if SSR_QUALITY == SSR_QUALITY_VISUALIZE
 	// visualize SSR
 
 	float PatternMask = ((PixelPos.x / 4 + PixelPos.y / 4) % 2);
@@ -195,27 +190,10 @@ void ScreenSpaceReflections(
 
 	float ClosestHitDistanceSqr = INFINITE_FLOAT;
 
-#if SSR_QUALITY == 1
-	uint NumSteps = 8;
-	uint NumRays = 1;
-	bool bGlossy = false;
-#elif SSR_QUALITY == 2
-	uint NumSteps = 16;
-	uint NumRays = 1;
-	#if SSR_OUTPUT_FOR_DENOISER
-		bool bGlossy = true;
-	#else
-		bool bGlossy = false;
-	#endif
-#elif SSR_QUALITY == 3
-	uint NumSteps = 8;
-	uint NumRays = 4;
-	bool bGlossy = true;
-#else // SSR_QUALITY == 4
-	uint NumSteps = 12;
-	uint NumRays = 12;
-	bool bGlossy = true;
-#endif
+	FSSRTConfigs SSRTConfigs = GetSSRTConfigs(SSR_QUALITY, SSR_OUTPUT_FOR_DENOISER);
+	uint NumSteps = SSRTConfigs.NumSteps;
+	uint NumRays = SSRTConfigs.NumRays;
+	bool bGlossy = SSRTConfigs.bGlossy;
 	
 	if( NumRays > 1 )
 	{
@@ -315,7 +293,7 @@ void ScreenSpaceReflections(
 				float Vignette;
 				ReprojectHit(PrevScreenPositionScaleBias, GBufferVelocityTexture, GBufferVelocityTextureSampler, HitUVz, SampleUV, Vignette);
 
-				float4 SampleColor = SampleScreenColor( SceneColor, SceneColorSampler, SampleUV ) * Vignette;
+				float4 SampleColor = SampleScreenColor( PrevSceneColorTexture, PrevSceneColorSampler, SampleUV ) * Vignette;
 
 				SampleColor.rgb *= rcp( 1 + Luminance(SampleColor.rgb) );
 
@@ -394,7 +372,7 @@ void ScreenSpaceReflections(
 			float Vignette;
 			ReprojectHit(PrevScreenPositionScaleBias, GBufferVelocityTexture, GBufferVelocityTextureSampler, HitUVz, SampleUV, Vignette);
 
-			OutColor = SampleScreenColor(SceneColor, SceneColorSampler, SampleUV) * Vignette;
+			OutColor = SampleScreenColor(PrevSceneColorTexture, PrevSceneColorSampler, SampleUV) * Vignette;
 		}
 	}
 	
@@ -412,7 +390,7 @@ void ScreenSpaceReflections(
 			sqrt(ClosestHitDistanceSqr));
 	}
 	#endif
-#endif // SSR_QUALITY == 0
+#endif // SSR_QUALITY == SSR_QUALITY_VISUALIZE
 }
 
 void ScreenSpaceReflectionsPS(

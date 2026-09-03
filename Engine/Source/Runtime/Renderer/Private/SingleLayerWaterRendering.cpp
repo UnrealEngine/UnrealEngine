@@ -29,6 +29,7 @@
 #include "HairStrands/HairStrandsComposition.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "SceneViewState.h"
+#include "OneColorShader.h"
 
 #include "DepthCopy.h"
 using namespace DepthCopy;
@@ -97,6 +98,20 @@ static TAutoConsoleVariable<int32> CVarWaterSingleLayerReflectionDenoising(
 static TAutoConsoleVariable<int32> CVarWaterSingleLayerTiledComposite(
 	TEXT("r.Water.SingleLayer.TiledComposite"), 1,
 	TEXT("Enable tiled optimization of the single layer water reflection rendering system."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<bool> CVarWaterSingleLayerStenciledComposite(
+	TEXT("r.Water.SingleLayer.StenciledComposite"), false,
+	TEXT("Whether to use stencil to cull non-water pixels during composite and other internal passes that support this option. This takes precedence over tiled composite."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<bool> CVarWaterSingleLayerAllowInlineSSR(
+	TEXT("r.Water.SingleLayer.AllowInlineSSR"), false,
+	TEXT("Whether to allow computing SSR during composite instead of running it as a separate pass. Only supports mirror reflections currently (i.e. low or medium SSR qualities)."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarWaterSingleLayerSSRTAA(
@@ -230,6 +245,43 @@ static int32 GetSingleLayerWaterRefractionDownsampleFactor()
 	return RefractionDownsampleFactor;
 }
 
+static bool NeedsSingleLayerWaterComposite(const FSceneViewFamily& ViewFamily, bool bOutputSceneColor)
+{
+	// No SSR or composite needed in Forward. Reflections are applied in the WaterGBuffer pass.
+	return !IsForwardShadingEnabled(ViewFamily.GetShaderPlatform())
+		&& bOutputSceneColor
+		// TODO: Should still composite when reflections are disabled if main directional lighting is separate
+		&& GetSingleLayerWaterReflectionTechnique() != ESingleLayerWaterReflections::Disabled
+		&& ViewFamily.EngineShowFlags.Lighting;
+}
+
+static bool UseSingleLayerWaterStenciledComposite(EShaderPlatform ShaderPlatform)
+{
+	return CVarWaterSingleLayerStenciledComposite.GetValueOnAnyThread()
+		&& !IsForwardShadingEnabled(ShaderPlatform);
+}
+
+static bool UseSingleLayerWaterSSRTAA(const FViewInfo& View)
+{
+	return CVarWaterSingleLayerSSRTAA.GetValueOnRenderThread() && ScreenSpaceRayTracing::IsSSRTemporalPassRequired(View);
+}
+
+static bool UseSingleLayerWaterInlineSSR(const FViewInfo& View, EReflectionsMethod WaterReflectionsMethod)
+{
+	if (WaterReflectionsMethod != EReflectionsMethod::SSR)
+	{
+		return false;
+	}
+
+	IScreenSpaceDenoiser::FReflectionsRayTracingConfig RayTracingConfig;
+	ESSRQuality SSRQuality;
+	ScreenSpaceRayTracing::GetSSRQualityForView(View, &SSRQuality, &RayTracingConfig);
+
+	return CVarWaterSingleLayerAllowInlineSSR.GetValueOnRenderThread()
+		&& (int32)SSRQuality >= (int32)ESSRQuality::Low
+		&& (int32)SSRQuality <= (int32)ESSRQuality::Medium
+		&& !UseSingleLayerWaterSSRTAA(View);
+}
 
 ESingleLayerWaterVelocityOutputPass GetSingleLayerWaterVelocityOutputPass(bool bIsGameThread)
 {
@@ -452,19 +504,35 @@ class FSingleLayerWaterCompositePS : public FGlobalShader
 
 	class FHasBoxCaptures : SHADER_PERMUTATION_BOOL("REFLECTION_COMPOSITE_HAS_BOX_CAPTURES");
 	class FHasSphereCaptures : SHADER_PERMUTATION_BOOL("REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES");
-	using FPermutationDomain = TShaderPermutationDomain<FHasBoxCaptures, FHasSphereCaptures>;
+	class FInlineSSR : SHADER_PERMUTATION_BOOL("INLINE_SSR");
+	class FSSRQuality : SHADER_PERMUTATION_SPARSE_INT("SSR_QUALITY", (int32)ESSRQuality::Low, (int32)ESSRQuality::Medium);
+	using FPermutationDomain = TShaderPermutationDomain<FHasBoxCaptures, FHasSphereCaptures, FInlineSSR, FSSRQuality>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FLinearColor, SSRParams)
+		SHADER_PARAMETER_STRUCT_INCLUDE(ScreenSpaceRayTracing::FPrevSceneColorParameters, PrevSceneColorParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSingleLayerWaterCommonShaderParameters, CommonParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
+		if (!PermutationVector.Get<FInlineSSR>())
+		{
+			PermutationVector.Set<FSSRQuality>((int32)ESSRQuality::Low);
+		}
+
 		return PermutationVector;
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 
@@ -1517,6 +1585,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 		return;
 	}
 
+	const bool bStenciledComposite = UseSingleLayerWaterStenciledComposite(ShaderPlatform);
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Resolve;
 
@@ -1571,8 +1640,17 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			Parameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		};
 
-		const bool bRunTiled = UseSingleLayerWaterIndirectDraw(View.GetShaderPlatform()) && CVarWaterSingleLayerTiledComposite.GetValueOnRenderThread();
 		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+		const FStaticShaderPlatform StaticShaderPlatform = View.GetShaderPlatform();
+		const bool bWaterVSMFiltering = IsWaterVirtualShadowMapFilteringEnabled_Runtime(StaticShaderPlatform);
+		const bool bWaterDistanceFieldShadow = IsWaterDistanceFieldShadowEnabled_Runtime(StaticShaderPlatform);
+
+		const bool bRunTiled = UseSingleLayerWaterIndirectDraw(View.GetShaderPlatform())
+			&& CVarWaterSingleLayerTiledComposite.GetValueOnRenderThread()
+			&& (!bStenciledComposite
+				|| bWaterVSMFiltering
+				|| bWaterDistanceFieldShadow
+				|| ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::Lumen);
 
 		FSingleLayerWaterTileClassification SingleLayerWaterTileClassification;
 		if (bRunTiled)
@@ -1587,9 +1665,6 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			}
 		}
 		FTiledReflection& TiledScreenSpaceReflection = SingleLayerWaterTileClassification.TiledReflection;
-		const FStaticShaderPlatform StaticShaderPlatform = View.GetShaderPlatform();
-		const bool bWaterVSMFiltering = IsWaterVirtualShadowMapFilteringEnabled_Runtime(StaticShaderPlatform);
-		const bool bWaterDistanceFieldShadow = IsWaterDistanceFieldShadowEnabled_Runtime(StaticShaderPlatform);
 
 		if (bWaterVSMFiltering || bWaterDistanceFieldShadow)
 		{
@@ -1692,11 +1767,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			}
 		}
 
-		// ReflectionsMethodWater can also be Disabled when only reflection captures are requested, so check CVarWaterSingleLayerReflection directly before early exiting.
-		if (GetSingleLayerWaterReflectionTechnique() == ESingleLayerWaterReflections::Disabled || !View.Family->EngineShowFlags.Lighting)
-		{
-			continue;
-		}
+		const bool bInlineSSR = UseSingleLayerWaterInlineSSR(View, ViewPipelineState.ReflectionsMethodWater);
 
 		if (ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::Lumen)
 		{
@@ -1724,7 +1795,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 				LumenReflectionsConfig,
 				ERDGPassFlags::Compute);
 		}
-		else if (ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::SSR)
+		else if (ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::SSR && !bInlineSSR)
 		{
 			check(ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflectionsWater(View));
 			// RUN SSR
@@ -1742,11 +1813,11 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			const bool bDenoise = false;
 			const bool bSingleLayerWater = true;
 			ScreenSpaceRayTracing::RenderScreenSpaceReflections(
-				GraphBuilder, SceneTextureParameters, SceneTextures.Color.Resolve, View, SSRQuality, bDenoise, &DenoiserInputs, bSingleLayerWater, bRunTiled ? &TiledScreenSpaceReflection : nullptr);
+				GraphBuilder, SceneTextureParameters, SceneTextures.Color.Resolve, View, SSRQuality, bDenoise, &DenoiserInputs, bSingleLayerWater, bStenciledComposite, bRunTiled && !bStenciledComposite ? &TiledScreenSpaceReflection : nullptr);
 
 			ReflectionsColor = DenoiserInputs.Color;
 
-			if (CVarWaterSingleLayerSSRTAA.GetValueOnRenderThread() && ScreenSpaceRayTracing::IsSSRTemporalPassRequired(View)) // TAA pass is an option
+			if (UseSingleLayerWaterSSRTAA(View)) // TAA pass is an option
 			{
 				check(View.ViewState);
 				FTAAPassParameters TAASettings(View);
@@ -1772,9 +1843,18 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			const bool bHasBoxCaptures = (View.NumBoxReflectionCaptures > 0);
 			const bool bHasSphereCaptures = (View.NumSphereReflectionCaptures > 0);
 
+			ESSRQuality SSRQuality = ESSRQuality::Low;
+			if (bInlineSSR)
+			{
+				IScreenSpaceDenoiser::FReflectionsRayTracingConfig RayTracingConfig;
+				ScreenSpaceRayTracing::GetSSRQualityForView(View, &SSRQuality, &RayTracingConfig);
+			}
+
 			FSingleLayerWaterCompositePS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FSingleLayerWaterCompositePS::FHasBoxCaptures>(bHasBoxCaptures);
 			PermutationVector.Set<FSingleLayerWaterCompositePS::FHasSphereCaptures>(bHasSphereCaptures);
+			PermutationVector.Set<FSingleLayerWaterCompositePS::FInlineSSR>(bInlineSSR);
+			PermutationVector.Set<FSingleLayerWaterCompositePS::FSSRQuality>((int32)SSRQuality);
 			TShaderMapRef<FSingleLayerWaterCompositePS> PixelShader(View.ShaderMap, PermutationVector);
 
 			FWaterCompositeParameters* PassParameters = GraphBuilder.AllocParameters<FWaterCompositeParameters>();
@@ -1789,13 +1869,40 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 				PassParameters->PS.CommonParameters.UseSeparatedMainDirLightTexture = 1.0f;
 			}
 
+			if (bInlineSSR)
+			{
+				FRDGTextureRef FallbackSceneColor = SceneWithoutWaterTextures.ColorTexture;
+				FIntRect FallbackViewRect = SceneWithoutWaterTextures.Views[ViewIndex].ViewRect;
+
+				if (View.IsInstancedStereo())
+				{
+					const int32 RefractionDownsampleFactor = GetSingleLayerWaterRefractionDownsampleFactor();
+					FallbackViewRect.Min = FIntPoint::DivideAndRoundDown(View.ViewRect.Min, RefractionDownsampleFactor);
+					FallbackViewRect.Max = FIntPoint::DivideAndRoundDown(View.ViewRect.Max, RefractionDownsampleFactor);
+				}
+
+				PassParameters->PS.SSRParams = ScreenSpaceRayTracing::ComputeSSRParams(View, SSRQuality, false /*bEnableDiscard*/);
+				PassParameters->PS.PrevSceneColorParameters = ScreenSpaceRayTracing::GetPrevSceneColorParameters(GraphBuilder, View, FallbackSceneColor, FallbackViewRect, SSRQuality);
+
+				// Pipe down a mid grey texture when not using TAA's history to avoid wrongly reprojecting current scene color as if previous frame's TAA history.
+				if (PassParameters->PS.PrevSceneColorParameters.PrevSceneColorTexture->Desc.Texture == SceneWithoutWaterTextures.ColorTexture || !HasBeenProduced(SceneTextures.Velocity))
+				{
+					// Technically should be 32767.0f / 65535.0f to perfectly null out DecodeVelocityFromTexture(), but 0.5f is good enough.
+					PassParameters->PS.CommonParameters.SceneTextures.GBufferVelocityTexture = GraphBuilder.RegisterExternalTexture(GSystemTextures.MidGreyDummy);
+				}
+			}
+
 			PassParameters->IndirectDrawParameter = TiledScreenSpaceReflection.DrawIndirectParametersBuffer;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
+			if (bStenciledComposite)
+			{
+				PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Resolve, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
+			}
 
 			ValidateShaderParameters(PixelShader, PassParameters->PS);
 			ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
 
-			if (bRunTiled)
+			if (bRunTiled && !bStenciledComposite)
 			{
 				TShaderMapRef<FWaterTileVS> VertexShader(View.ShaderMap);
 				ValidateShaderParameters(VertexShader, PassParameters->VS);
@@ -1832,7 +1939,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 					RDG_EVENT_NAME("SLW::Composite %dx%d", View.ViewRect.Width(), View.ViewRect.Height()),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[PassParameters, &View, TiledScreenSpaceReflection, PixelShader, bRunTiled](FRDGAsyncTask, FRHICommandList& InRHICmdList)
+					[PassParameters, &View, TiledScreenSpaceReflection, PixelShader, bRunTiled, bStenciledComposite](FRDGAsyncTask, FRHICommandList& InRHICmdList)
 				{
 					InRHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
@@ -1842,7 +1949,19 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 					// Premultiplied alpha where alpha is transmittance.
 					GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI();
 
-					SetGraphicsPipelineState(InRHICmdList, GraphicsPSOInit, 0);
+					uint32 StencilRef = 0;
+					if (bStenciledComposite)
+					{
+						// Also clears the sandbox bit
+						GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
+							false, CF_Always,
+							true, CF_Equal, SO_Keep, SO_Keep, SO_Zero,
+							true, CF_Equal, SO_Keep, SO_Keep, SO_Zero,
+							STENCIL_SANDBOX_MASK, STENCIL_SANDBOX_MASK>::GetRHI();
+						StencilRef = STENCIL_SANDBOX_MASK;
+					}
+
+					SetGraphicsPipelineState(InRHICmdList, GraphicsPSOInit, StencilRef);
 					SetShaderParameters(InRHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
 					FPixelShaderUtils::DrawFullscreenTriangle(InRHICmdList);
 				});
@@ -1909,8 +2028,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWater(
 		);
 	}
 
-	// No SSR or composite needed in Forward. Reflections are applied in the WaterGBuffer pass.
-	if (!IsForwardShadingEnabled(ShaderPlatform) && bFinalSceneColor)
+	if (NeedsSingleLayerWaterComposite(*InViews[0].Family, bFinalSceneColor))
 	{
 		// Reflection composite expects the depth buffer in FSceneTextures to contain water but the swap of the main depth buffer with the water prepass depth buffer
 		// is only done at the call site after this function returns (for visibility and to keep SceneTextures const), so we need to swap the depth buffers on an internal copy.
@@ -1925,6 +2043,39 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWater(
 		// If supported render SSR, the composite pass in non deferred and/or under water effect.
 		RenderSingleLayerWaterReflections(GraphBuilder, InViews, SceneTexturesInternal, SceneWithoutWaterTextures, SingleLayerWaterPrePassResult, LumenFrameTemporaries);
 	}
+}
+
+static void AddClearStencilSandboxBitPass(FRDGBuilder& GraphBuilder, FRDGTextureRef DepthStencilTexture, EShaderPlatform ShaderPlatform)
+{
+	TOneColorPixelShaderMRT::FParameters* PassParameters = GraphBuilder.AllocParameters<TOneColorPixelShaderMRT::FParameters>();
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthStencilTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthNop_StencilWrite);
+
+	const FIntPoint TextureExtent = DepthStencilTexture->Desc.Extent;
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
+
+	TOneColorPixelShaderMRT::FPermutationDomain PermutationVector;
+	PermutationVector.Set<TOneColorPixelShaderMRT::TOneColorPixelShader128bitRT>(false);
+	PermutationVector.Set<TOneColorPixelShaderMRT::TOneColorPixelShaderNumOutputs>(1);
+	PermutationVector.Set<TOneColorPixelShaderMRT::TOneColorPixelNumUintOutputs>(0);
+	auto PixelShader = ShaderMap->GetShader<TOneColorPixelShaderMRT>(PermutationVector);
+
+	FRHIDepthStencilState* DepthStencilState = TStaticDepthStencilState<
+		false, CF_Always,
+		true, CF_Always, SO_Replace, SO_Replace, SO_Replace,
+		true, CF_Always, SO_Replace, SO_Replace, SO_Replace,
+		STENCIL_SANDBOX_MASK, STENCIL_SANDBOX_MASK>::GetRHI();
+
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		ShaderMap,
+		RDG_EVENT_NAME("ClearStencilSandboxBit"),
+		PixelShader,
+		PassParameters,
+		FIntRect(0, 0, TextureExtent.X, TextureExtent.Y),
+		nullptr /*BlendState*/,
+		nullptr /*RasterizerState*/,
+		DepthStencilState,
+		0 /*StencilRef*/);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSingleLayerWaterPassParameters, )
@@ -1950,6 +2101,8 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 	RDG_EVENT_SCOPE(GraphBuilder, "SLW::Draw");
 
 	const bool bRenderInParallel = GRHICommandList.UseParallelAlgorithms() && CVarParallelSingleLayerWaterPass.GetValueOnRenderThread() == 1;
+	const bool bOutputSceneColor = !InViews[0].CustomRenderPass && GetRendererOutput() == ERendererOutput::FinalSceneColor;
+	const bool bStenciledComposite = UseSingleLayerWaterStenciledComposite(ShaderPlatform);
 
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
@@ -1988,7 +2141,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 	}
 	else
 	{
-		DepthStencilBinding = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
+		DepthStencilBinding = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, bStenciledComposite ? FExclusiveDepthStencil::DepthWrite_StencilWrite : FExclusiveDepthStencil::DepthWrite_StencilNop);
 	}
 
 	const bool bEnableSkylight = Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/true);
@@ -2053,13 +2206,20 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 		}
 	}
 
-	if (bHasDepthPrepass)
+	const bool bRunComposite = NeedsSingleLayerWaterComposite(*InViews[0].Family, bOutputSceneColor);
+
+	if (bHasDepthPrepass && (!bStenciledComposite || !bRunComposite))
 	{
 		AddClearStencilPass(GraphBuilder, SingleLayerWaterPrePassResult->DepthPrepassTexture.Target);
 	}
 
 	if (!bHasDepthPrepass)
 	{
+		if (bStenciledComposite && !bRunComposite)
+		{
+			AddClearStencilSandboxBitPass(GraphBuilder, SceneTextures.Depth.Target, ShaderPlatform);
+		}
+
 		AddResolveSceneDepthPass(GraphBuilder, InViews, SceneTextures.Depth);
 	}
 }
@@ -2253,7 +2413,8 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 		}
 
 		const bool bHasDepthPrepass = IsSingleLayerWaterDepthPrepassEnabled(GetFeatureLevelShaderPlatform(FeatureLevel), FeatureLevel);
-		RenderTargetsInfo.DepthStencilAccess = bHasDepthPrepass ? FExclusiveDepthStencil::DepthRead_StencilRead : FExclusiveDepthStencil::DepthWrite_StencilNop;
+		const bool bStenciledComposite = UseSingleLayerWaterStenciledComposite(GetFeatureLevelShaderPlatform(FeatureLevel));
+		RenderTargetsInfo.DepthStencilAccess = bHasDepthPrepass ? FExclusiveDepthStencil::DepthRead_StencilRead : (bStenciledComposite ? FExclusiveDepthStencil::DepthWrite_StencilWrite : FExclusiveDepthStencil::DepthWrite_StencilNop);
 
 		FBasePassMeshProcessor::AddBasePassGraphicsPipelineStateInitializer(
 			FeatureLevel,
@@ -2274,6 +2435,7 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 FMeshPassProcessor* CreateSingleLayerWaterPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	const bool bHasDepthPrepass = IsSingleLayerWaterDepthPrepassEnabled(GetFeatureLevelShaderPlatform(FeatureLevel), FeatureLevel);
+	const bool bStenciledComposite = UseSingleLayerWaterStenciledComposite(GetFeatureLevelShaderPlatform(FeatureLevel));
 	const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
 
 	FMeshPassProcessorRenderState DrawRenderState;
@@ -2289,6 +2451,16 @@ FMeshPassProcessor* CreateSingleLayerWaterPassProcessor(ERHIFeatureLevel::Type F
 			true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,	// Front face stencil 
 			true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,	// Back face stencil
 			STENCIL_SANDBOX_MASK, 0x0 					// Stencil read/write masks
+		>::GetRHI());
+		DrawRenderState.SetStencilRef(STENCIL_SANDBOX_MASK);
+	}
+	else if (bStenciledComposite)
+	{
+		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
+			true, CF_DepthNearOrEqual,
+			true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
+			true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
+			STENCIL_SANDBOX_MASK, STENCIL_SANDBOX_MASK
 		>::GetRHI());
 		DrawRenderState.SetStencilRef(STENCIL_SANDBOX_MASK);
 	}
