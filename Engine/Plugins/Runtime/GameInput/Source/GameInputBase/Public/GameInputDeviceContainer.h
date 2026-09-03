@@ -96,6 +96,15 @@ public:
 	*/
 	UE_API const int32 GetNumberOfProcessors() const;
 
+	/**
+	* Returns true if every processor on this device handles keyboard or mouse readings, i.e. the device can only ever
+	* produce keyboard/mouse events. Such devices are polled on the Platform input channel alongside message-pump
+	* keyboard/mouse input rather than the Game channel used for gamepads and other controllers.
+	*
+	* @see IGameInputDeviceInterface::SendPlatformInputEvents
+	*/
+	UE_API bool IsKeyboardMouseOnlyDevice() const;
+
 protected:
 
 	/** Create any device processors necessary for this Game Input device to process input and send input events */

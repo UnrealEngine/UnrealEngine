@@ -109,6 +109,9 @@ void IGameInputDeviceInterface::Tick(float DeltaTime)
 
 	FScopeLock Lock(&DeviceInfoCS);
 
+	// Tick opens every poll, ahead of both event passes, so the bookkeeping they share starts fresh here.
+	PlatformUsersWhoHaveHadInputThisFrame.Reset();
+
 	// At this point we normally will have a valid game input object.
 	// However, during boot it may be still getting created in the background, 
 	// so early exit in that case.
@@ -124,6 +127,37 @@ void IGameInputDeviceInterface::Tick(float DeltaTime)
 		ProcessDeferredDeviceConnectionChanges();
 	}
 	
+}
+
+void IGameInputDeviceInterface::SendPlatformInputEvents()
+{
+	if (!bWasinitialized || !GameInput)
+	{
+		return;
+	}
+
+	FScopeLock Lock(&DeviceInfoCS);
+
+	if (bIsAppCurrentlyConstrained)
+	{
+		return;
+	}
+
+	// Keyboards and mice are polled here, on the Platform input channel, so their events reach Slate like
+	// message-pump keyboard/mouse input does: not held back by the modal/focus gate that applies to gamepads,
+	// and drained ahead of any typed characters a platform sequences after the Platform drain (see
+	// GenericApplication::OnPlatformInputEventsDrained), which text entry such as the debug console requires
+	// to arrive after their key-down. A device combining either with other kinds (e.g. a gamepad with a
+	// chatpad) has a single reading cursor, so it stays on the Game channel with the rest of its input.
+	const GameInputKind AllowedInputKindsThisFrame = GetCurrentGameInputKindSupport();
+
+	for (const TSharedPtr<FGameInputDeviceContainer>& KnownDevice : DeviceData)
+	{
+		if (KnownDevice->IsKeyboardMouseOnlyDevice())
+		{
+			ProcessDeviceInput(KnownDevice, AllowedInputKindsThisFrame);
+		}
+	}
 }
 
 void IGameInputDeviceInterface::SendControllerEvents()
@@ -155,51 +189,55 @@ void IGameInputDeviceInterface::SendControllerEvents()
 	// Process any input devices so long as we are not constrained
 	if (!bIsAppCurrentlyConstrained)
 	{
-		// A map of Platform users to a bitmask of any reading kinds that were processed this frame.
-		// This is used by the devices to keep track of which users had which readings, and use that
-		// state to determine if we can process a given reading.
-		TMap<FPlatformUserId, GameInputKind> PlatformUsersWhoHaveHadInputThisFrame;
-
 		// The allowed input kinds that we can read from the IGameInput interface.
 		const GameInputKind AllowedInputKindsThisFrame = GetCurrentGameInputKindSupport();
 
 		for (const TSharedPtr<FGameInputDeviceContainer>& KnownDevice : DeviceData)
 		{
-			const FPlatformUserId UserId = KnownDevice->GetPlatformUserId();
-
-			// Figure out what GameInputKind's this platform user has already handled this frame.
-			GameInputKind& AlreadyProcessedInputKinds = PlatformUsersWhoHaveHadInputThisFrame.FindOrAdd(UserId, /* default init value */ GameInputKindUnknown);
-
-			// Actually process our input here, and get a bitmask back of what GameInputKind's have sent events.
-			const GameInputKind InputKindsWithEvents = KnownDevice->ProcessInput(GameInput, AllowedInputKindsThisFrame, AlreadyProcessedInputKinds);
-
-			// Keep track what kinds of input that this platform user has processed this frame for use on the next device
-			AlreadyProcessedInputKinds |= InputKindsWithEvents;
-			
-			// Keep track of the most recent device that is being used by each given platform user
-			// We need to do this whenever we receive input, which is true as long as there was an input kind processed this frame.
-			if (InputKindsWithEvents != GameInputKindUnknown)
+			// Keyboard/mouse-only devices were already polled on the Platform channel by SendPlatformInputEvents
+			if (!KnownDevice->IsKeyboardMouseOnlyDevice())
 			{
-				// If we know input came from a device associated to this platform user already, then check our timestamp to see if it is newer then it
-				if (const TSharedPtr<FGameInputDeviceContainer>* MostRecentKnownDevice = PlatformUserIdToMostRecentDeviceContainer.Find(UserId))
-				{
-					// If the current device that was just processed has a more recent timestamp then the known one, then
-					// use it as our most recent device instead
-					if (KnownDevice->GetLastReadingTimestamp() > (*MostRecentKnownDevice)->GetLastReadingTimestamp())
-					{
-						PlatformUserIdToMostRecentDeviceContainer[UserId] = KnownDevice;
-					}
-				}
-				else
-				{
-					PlatformUserIdToMostRecentDeviceContainer.Add(UserId, KnownDevice);
-				}
+				ProcessDeviceInput(KnownDevice, AllowedInputKindsThisFrame);
 			}
 		}
 	}
 
 	bWasAppConstrainedLastTick = bIsAppCurrentlyConstrained;
 
+}
+
+void IGameInputDeviceInterface::ProcessDeviceInput(const TSharedPtr<FGameInputDeviceContainer>& KnownDevice, GameInputKind AllowedInputKinds)
+{
+	const FPlatformUserId UserId = KnownDevice->GetPlatformUserId();
+
+	// Figure out what GameInputKind's this platform user has already handled this frame.
+	GameInputKind& AlreadyProcessedInputKinds = PlatformUsersWhoHaveHadInputThisFrame.FindOrAdd(UserId, /* default init value */ GameInputKindUnknown);
+
+	// Actually process our input here, and get a bitmask back of what GameInputKind's have sent events.
+	const GameInputKind InputKindsWithEvents = KnownDevice->ProcessInput(GameInput, AllowedInputKinds, AlreadyProcessedInputKinds);
+
+	// Keep track what kinds of input that this platform user has processed this frame for use on the next device
+	AlreadyProcessedInputKinds |= InputKindsWithEvents;
+
+	// Keep track of the most recent device that is being used by each given platform user
+	// We need to do this whenever we receive input, which is true as long as there was an input kind processed this frame.
+	if (InputKindsWithEvents != GameInputKindUnknown)
+	{
+		// If we know input came from a device associated to this platform user already, then check our timestamp to see if it is newer then it
+		if (const TSharedPtr<FGameInputDeviceContainer>* MostRecentKnownDevice = PlatformUserIdToMostRecentDeviceContainer.Find(UserId))
+		{
+			// If the current device that was just processed has a more recent timestamp then the known one, then
+			// use it as our most recent device instead
+			if (KnownDevice->GetLastReadingTimestamp() > (*MostRecentKnownDevice)->GetLastReadingTimestamp())
+			{
+				PlatformUserIdToMostRecentDeviceContainer[UserId] = KnownDevice;
+			}
+		}
+		else
+		{
+			PlatformUserIdToMostRecentDeviceContainer.Add(UserId, KnownDevice);
+		}
+	}
 }
 
 void IGameInputDeviceInterface::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)

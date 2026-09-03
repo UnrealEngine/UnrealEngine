@@ -28,6 +28,9 @@
 #include "Framework/Application/MenuStack.h"
 #include "Framework/SlateDelegates.h"
 #include "Framework/Application/GestureDetector.h"
+
+#include <atomic>
+
 #include "SlateApplication.generated.h"
 
 class FNavigationConfig;
@@ -875,7 +878,14 @@ public:
 	 * If this value is true, the mouse is captured and hidden by the widget that originally made the request.
 	 */
 	bool IsUsingHighPrecisionMouseMovment() const { return PlatformApplication.IsValid() ? PlatformApplication->IsUsingHighPrecisionMouseMode() : false; }
-	
+
+	/**
+	 * Thread-safe equivalent of IsUsingHighPrecisionMouseMovment(). FSlateApplication::Get() asserts
+	 * game/Slate-thread affinity, so input devices that poll off the game thread (e.g. GameInput on the
+	 * dedicated input thread) should call this instead of Get().IsUsingHighPrecisionMouseMovment().
+	 */
+	static bool IsUsingHighPrecisionMouseMovmentThreadSafe() { return bIsUsingHighPrecisionMouseModeThreadSafe.load(std::memory_order_relaxed); }
+
 	/**
 	 * @return True if the last mouse event was from a trackpad.
 	 */
@@ -2026,6 +2036,12 @@ private:
 
 	/** Application singleton */
 	static SLATE_API TSharedPtr< FSlateApplication > CurrentApplication;
+
+	/**
+	 * Mirrors PlatformApplication->IsUsingHighPrecisionMouseMode(), updated from the game thread everywhere
+	 * SetHighPrecisionMouseMode() is called. Backs IsUsingHighPrecisionMouseMovmentThreadSafe().
+	 */
+	static SLATE_API std::atomic<bool> bIsUsingHighPrecisionMouseModeThreadSafe;
 
 	TSet<FKey> PressedMouseButtons;
 

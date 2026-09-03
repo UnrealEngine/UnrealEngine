@@ -22,31 +22,54 @@ static FAutoConsoleVariableRef CVarKeyboardRepeatDelay(
 	GKeyboardRepeatDelay,
 	TEXT("Time in seconds between each subsequent key repeat"));
 
-bool FGameInputKeyboardDeviceProcessor::ProcessInput(const FGameInputEventParams& Params)
-{	
-	TSet<uint8> CurrentPressedKeys;
-
-	int32 KeyCount = Params.Reading->GetKeyCount();
+static void GetPressedKeysFromKeyboardReading(IGameInputReading& Reading, TSet<uint8>& OutPressedKeys)
+{
+	const int32 KeyCount = Reading.GetKeyCount();
 	if (KeyCount > 0)
 	{
-		// read the key state
 		TArray<GameInputKeyState> KeyStates;
 		KeyStates.AddUninitialized(KeyCount);
-		int32 ReadCount = Params.Reading->GetKeyState(KeyCount, KeyStates.GetData());
+		Reading.GetKeyState(KeyCount, KeyStates.GetData());
 
-		// build a set of the pressed keycodes
-		for (GameInputKeyState KeyState : KeyStates)
+		for (const GameInputKeyState& KeyState : KeyStates)
 		{
-			CurrentPressedKeys.Add(KeyState.virtualKey);
-		}		
+			OutPressedKeys.Add(KeyState.virtualKey);
+		}
 	}
+}
+
+bool FGameInputKeyboardDeviceProcessor::ProcessInput(const FGameInputEventParams& Params)
+{
+	TSet<uint8> CurrentPressedKeys;
+	GetPressedKeysFromKeyboardReading(*Params.Reading, CurrentPressedKeys);
 
 	UpdateUnifiedKeyboardState(Params, CurrentPressedKeys);
 	return true;
 }
 
-void FGameInputKeyboardDeviceProcessor::UpdateUnifiedKeyboardState(const FGameInputEventParams& Params, TSet<uint8>& CurrentPressedKeys)
+bool FGameInputKeyboardDeviceProcessor::PostProcessInput(const FGameInputEventParams& Params)
 {
+	ensure(Params.Reading == nullptr);
+	if (!Params.PreviousReading)
+	{
+		return false;
+	}
+
+	// GetNextReading only yields readings newer than the container's reference reading, so the key state carried
+	// by the reference itself never reaches ProcessInput. When that reference has just been (re)acquired through
+	// GetCurrentReading - the first reading a keyboard ever produces, or a re-sync after the input stream lost
+	// track of the previous one - it can already hold a key press, and without this pass only the release would
+	// ever be observed. Re-deriving the pressed keys from the latest reading here also drives key repeat while a
+	// key is held, since a held key produces no new readings.
+	TSet<uint8> CurrentPressedKeys;
+	GetPressedKeysFromKeyboardReading(*Params.PreviousReading, CurrentPressedKeys);
+	return UpdateUnifiedKeyboardState(Params, CurrentPressedKeys);
+}
+
+bool FGameInputKeyboardDeviceProcessor::UpdateUnifiedKeyboardState(const FGameInputEventParams& Params, TSet<uint8>& CurrentPressedKeys)
+{
+	bool bSentKeyEvents = false;
+
 	// process unified pressed keys
 	double CurrentTime = FPlatformTime::Seconds();
 	for (uint8 KeyCode : CurrentPressedKeys)
@@ -56,6 +79,7 @@ void FGameInputKeyboardDeviceProcessor::UpdateUnifiedKeyboardState(const FGameIn
 		{
 			KeyRepeatTime.Add(KeyCode, CurrentTime + GKeyboardRepeatInitialDelay);
 			Params.MessageHandler->OnKeyDown(KeyCode, 0, false);
+			bSentKeyEvents = true;
 			UE_LOGF(LogGameInput, Verbose, "Key Press 0x%X", KeyCode);
 
 			if (KeyCode == VK_CAPITAL)
@@ -68,6 +92,7 @@ void FGameInputKeyboardDeviceProcessor::UpdateUnifiedKeyboardState(const FGameIn
 		{
 			KeyRepeatTime.Add(KeyCode, CurrentTime + GKeyboardRepeatDelay);
 			Params.MessageHandler->OnKeyDown(KeyCode, 0, true);
+			bSentKeyEvents = true;
 			UE_LOGF(LogGameInput, Verbose, "Key Press 0x%X (repeat)", KeyCode);
 		}
 	}
@@ -79,12 +104,15 @@ void FGameInputKeyboardDeviceProcessor::UpdateUnifiedKeyboardState(const FGameIn
 		{
 			KeyRepeatTime.Remove(KeyCode);
 			Params.MessageHandler->OnKeyUp(KeyCode, 0, false);
+			bSentKeyEvents = true;
 			UE_LOGF(LogGameInput, Verbose, "Key Release 0x%X", KeyCode);
 		}
 	}
 
 	// update saved state
 	LastPressedKeys = CurrentPressedKeys;
+
+	return bSentKeyEvents;
 }
 
 bool FGameInputKeyboardDeviceProcessor::IsKeyPressed(uint8 VirtualKeyCode) const
@@ -188,7 +216,9 @@ bool FGameInputMouseDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 	const GameInputDeviceInfo* DeviceInfo = Params.GetDeviceInfo();
 	const bool bIsVirtualMouse = DeviceInfo ? DeviceInfo->deviceFamily == GameInputFamilyVirtual : false;
 
-	const bool bHighPrecisionMouseMode = FSlateApplication::Get().IsUsingHighPrecisionMouseMovment();
+	// This processor can be polled from the dedicated input thread (GameInput devices are InputThreadSafe),
+	// where FSlateApplication::Get() would assert on thread affinity - read the thread-safe cached mirror instead.
+	const bool bHighPrecisionMouseMode = FSlateApplication::IsUsingHighPrecisionMouseMovmentThreadSafe();
 
 	if (bIsVirtualMouse)
 	{

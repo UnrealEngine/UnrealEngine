@@ -446,4 +446,22 @@ const int32 FGameInputDeviceContainer::GetNumberOfProcessors() const
 {
 	return Processors.Num();
 }
+
+bool FGameInputDeviceContainer::IsKeyboardMouseOnlyDevice() const
+{
+	if (Processors.IsEmpty())
+	{
+		return false;
+	}
+
+	for (const TSharedPtr<IGameInputDeviceProcessor>& Processor : Processors)
+	{
+		if ((Processor->GetSupportedReadingKind() & ~(GameInputKindKeyboard | GameInputKindMouse)) != 0)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
 

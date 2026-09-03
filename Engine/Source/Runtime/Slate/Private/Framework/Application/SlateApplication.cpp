@@ -895,6 +895,7 @@ void FSlateApplication::Shutdown(bool bShutdownPlatform)
 
 TSharedPtr<FSlateApplication> FSlateApplication::CurrentApplication = nullptr;
 double FSlateApplication::FixedDeltaTime = 1 / 60.0;
+std::atomic<bool> FSlateApplication::bIsUsingHighPrecisionMouseModeThreadSafe = false;
 
 FSlateApplication::FSlateApplication()
 	: bAppIsActive(true)
@@ -1591,6 +1592,11 @@ void FSlateApplication::PollGameDeviceState()
 	// and discarded otherwise.
 	if (bShouldPollDeviceState)
 	{
+		// Some platforms have a Platform-channel input source that must be sequenced strictly after
+		// the drain above (see OnPlatformInputEventsDrained) and drain it themselves; guarded the same
+		// as PollGameDeviceState above, since that's what fed the queue this source depends on.
+		PlatformApplication->OnPlatformInputEventsDrained( GetDeltaTime() );
+
 		// Input thread support. If the input thread is on, the above call to PollGameDeviceState
 		// will have pushed a bunch of input events to the queue, and now we will process them.
 		PlatformApplication->ProcessGameInputEvents();
@@ -2307,6 +2313,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Disable high precision mouse mode when a modal window is added.  On some OS'es even when a window is diabled, raw input is sent to it.
 	PlatformApplication->SetHighPrecisionMouseMode( false, nullptr );
+	bIsUsingHighPrecisionMouseModeThreadSafe.store(false, std::memory_order_relaxed);
 
 	// Block on all modal windows unless its a slow task.  In that case the game thread is allowed to run.
 	if( !bSlowTaskWindow )
@@ -3714,6 +3721,7 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 				const TSharedRef< SWindow> Window = CurrentEventPath.GetWindow();
 				PlatformApplication->SetCapture(Window->GetNativeWindow());
 				PlatformApplication->SetHighPrecisionMouseMode(true, Window->GetNativeWindow());
+				bIsUsingHighPrecisionMouseModeThreadSafe.store(true, std::memory_order_relaxed);
 
 #if WITH_SLATE_DEBUGGING
 				//TODO Capture
@@ -3748,6 +3756,7 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 			{
 				const TSharedRef< SWindow> Window = CurrentEventPath.GetWindow();
 				PlatformApplication->SetHighPrecisionMouseMode(false, Window->GetNativeWindow());
+				bIsUsingHighPrecisionMouseModeThreadSafe.store(false, std::memory_order_relaxed);
 				PlatformApplication->SetCapture(nullptr);
 
 #if WITH_SLATE_DEBUGGING

@@ -516,6 +516,16 @@ public:
 
 	virtual void PollGameDeviceState( const float TimeDelta ) { }
 
+	/**
+	 * Called once ProcessPlatformInputEvents() has dispatched this frame's already-queued
+	 * PLATFORM-channel events. Lets a platform enqueue further Platform-channel input that must be
+	 * ordered after those events - e.g. a platform whose typed characters arrive via a separate,
+	 * synchronous OS message rather than through the same input-thread-polled device that reports
+	 * key-down - and drain it itself, so the two sources don't race through the queue with no
+	 * ordering guarantee between them.
+	 */
+	virtual void OnPlatformInputEventsDrained( const float TimeDelta ) { }
+
 	virtual void PumpMessages( const float TimeDelta ) { }
 
 	virtual void ProcessDeferredEvents( const float TimeDelta ) { }

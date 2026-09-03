@@ -11,11 +11,16 @@ class FGameInputKeyboardDeviceProcessor : public IGameInputDeviceProcessor
 {
 protected:
 	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
 	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
 	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
-	GAMEINPUTBASE_API virtual void UpdateUnifiedKeyboardState(const FGameInputEventParams& Params, TSet<uint8>& CurrentPressedKeys);
-	
+	/**
+	 * Diffs the given pressed keys against the last known keyboard state and sends the resulting key down, repeat and up events.
+	 * @return True if any key events were sent
+	 */
+	GAMEINPUTBASE_API virtual bool UpdateUnifiedKeyboardState(const FGameInputEventParams& Params, TSet<uint8>& CurrentPressedKeys);
+
 	GAMEINPUTBASE_API bool IsKeyPressed(uint8 VirtualKeyCode) const;
 
 	GAMEINPUTBASE_API virtual void SetSimulatedCapsLock(bool bVal);

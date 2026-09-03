@@ -35,6 +35,7 @@ protected:
 	// GameInput polling is designed for multi-threaded access per Microsoft docs.
 	virtual EInputDeviceThreadAffinity GetThreadAffinity() const override { return EInputDeviceThreadAffinity::InputThreadSafe; }
 	GAMEINPUTBASE_API virtual void Tick(float DeltaTime) override;
+	GAMEINPUTBASE_API virtual void SendPlatformInputEvents() override;
 	GAMEINPUTBASE_API virtual void SendControllerEvents() override;
 	GAMEINPUTBASE_API virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override;
 	GAMEINPUTBASE_API virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
@@ -86,7 +87,20 @@ private:
 	void HandleHapticsReady(IGameInputDevice* Device, uint64 Timestamp);
 
 	GAMEINPUTBASE_API void TeardownHapticAudio(IGameInputDevice* Device);
-	
+
+	/**
+	 * Polls one device for new readings and sends any resulting input events, then records what it produced
+	 * for the duplicate-capability filtering and most-recently-used device tracking shared by both event passes.
+	 */
+	void ProcessDeviceInput(const TSharedPtr<FGameInputDeviceContainer>& KnownDevice, GameInputKind AllowedInputKinds);
+
+	/**
+	 * Platform users mapped to the reading kinds already processed during the current poll. Reset in Tick, which
+	 * opens every poll ahead of SendPlatformInputEvents and SendControllerEvents, so a capability delivered by one
+	 * device for a user is not delivered again by another device in either pass.
+	 */
+	TMap<FPlatformUserId, GameInputKind> PlatformUsersWhoHaveHadInputThisFrame;
+
 protected:
 	
 	/**
