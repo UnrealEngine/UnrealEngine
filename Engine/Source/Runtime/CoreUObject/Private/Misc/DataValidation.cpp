@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataToken.h"
+#include "Async/ParallelFor.h"
 #include "Hash/Blake3.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/PackageName.h"
@@ -17,21 +18,10 @@ namespace UE::DataValidation
 	const FName MessageLogName("AssetCheck");
 
 #if WITH_EDITOR
-	TOptional<FIoHash> ComputePackageValidationHash(const FName PackageName, const bool bIncludeSoftRefs)
+	static FIoHash ComputePackageValidationHash(const FName PackageName, const FAssetPackageData& PackageData, const bool bIncludeSoftRefs, IAssetRegistryInterface* AssetRegistry, const TMap<FString, FBlake3Hash>* ResolvedSchemaHashes)
 	{
-		if (IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr())
-		{
-			FAssetPackageData PackageData;
-			if (AssetRegistry->TryGetAssetPackageData(PackageName, PackageData) == AssetRegistry::EExists::Exists)
-			{
-				return ComputePackageValidationHash(PackageName, PackageData, bIncludeSoftRefs);
-			}
-		}
-		return TOptional<FIoHash>();
-	}
+		// IMPORTANT: This may be called from multiple threads (via ComputePackageValidationHashes), so only do things in here that are thread-safe from that implementation (eg, using ResolvedSchemaHashes if provided rather than calling LoadObject)
 
-	FIoHash ComputePackageValidationHash(const FName PackageName, const FAssetPackageData& PackageData, const bool bIncludeSoftRefs)
-	{
 		FBlake3 Hasher;
 
 		// Include the package saved hash
@@ -48,12 +38,20 @@ namespace UE::DataValidation
 			for (const FName ClassName : ImportedClasses)
 			{
 				FNameBuilder ClassNameStr(ClassName);
+				FStringView ClassNameStrView = ClassNameStr.ToView();
 
 				// Note: This only includes C++ and Verse types, as BP classes will be handled via the dependency code below (without needing to load them)
-				if (FPackageName::IsScriptPackage(ClassNameStr.ToView()) || FPackageName::IsVersePackage(ClassNameStr.ToView()))
+				if (FPackageName::IsScriptPackage(ClassNameStrView) || FPackageName::IsVersePackage(ClassNameStrView))
 				{
-					// ImportedClasses lists imported script symbols, which can be UClass, UScriptStruct, or UEnum. Load as the common base UStruct
-					if (const UStruct* ImportedStruct = LoadObject<UStruct>(nullptr, ClassNameStr.ToView()))
+					if (ResolvedSchemaHashes)
+					{
+						if (const FBlake3Hash* SchemaHashPtr = ResolvedSchemaHashes->FindByHash(GetTypeHash(ClassNameStrView), ClassNameStrView);
+							SchemaHashPtr && !SchemaHashPtr->IsZero())
+						{
+							Hasher.Update(MakeMemoryView(SchemaHashPtr->GetBytes(), sizeof(FBlake3Hash)));
+						}
+					}
+					else if (const UStruct* ImportedStruct = LoadObject<UStruct>(nullptr, ClassNameStrView))
 					{
 						const FBlake3Hash& SchemaHash = ImportedStruct->GetSchemaHash(/*bSkipEditorOnly*/false);
 						Hasher.Update(MakeMemoryView(SchemaHash.GetBytes(), sizeof(FBlake3Hash)));
@@ -63,10 +61,10 @@ namespace UE::DataValidation
 		}
 
 		// Include the saved hash of each direct package dependency to detect changes in referenced assets
-		if (IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr())
+		if (AssetRegistry)
 		{
 			const AssetRegistry::FDependencyQuery Flags = bIncludeSoftRefs ? AssetRegistry::FDependencyQuery() : AssetRegistry::FDependencyQuery(AssetRegistry::EDependencyQuery::Hard);
-			
+
 			TArray<FName> Dependencies;
 			AssetRegistry->GetDependencies(PackageName, Dependencies, AssetRegistry::EDependencyCategory::Package, Flags);
 
@@ -74,9 +72,10 @@ namespace UE::DataValidation
 			for (const FName Dependency : Dependencies)
 			{
 				FNameBuilder DependencyStr(Dependency);
+				FStringView DependencyStrView = DependencyStr.ToView();
 
 				// Skip C++ and Verse packages, as they were handled via the class imports above
-				if (!FPackageName::IsScriptPackage(DependencyStr.ToView()) && !FPackageName::IsVersePackage(DependencyStr.ToView()))
+				if (!FPackageName::IsScriptPackage(DependencyStrView) && !FPackageName::IsVersePackage(DependencyStrView))
 				{
 					if (FAssetPackageData DependencyPackageData;
 						AssetRegistry->TryGetAssetPackageData(Dependency, DependencyPackageData) == AssetRegistry::EExists::Exists)
@@ -91,22 +90,121 @@ namespace UE::DataValidation
 		return FIoHash(Hasher.Finalize());
 	}
 
-	TMap<FName, FIoHash> ComputePackageValidationHashes(TConstArrayView<FName> PackageNames, const bool bIncludeSoftRefs)
+	TOptional<FIoHash> ComputePackageValidationHash(const FName PackageName, const bool bIncludeSoftRefs)
 	{
-		// Note: ComputePackageValidationHash can call LoadObject to resolve imported classes, so this loop runs
-		//       sequentially rather than in parallel, as a worker thread can't safely call LoadObject.
-		//       Making this parallel would require pre-loading all the imported classes prior to running the hash 
-		//       generation. TryGetAssetPackageData only takes a read-lock so is already safe to parallelize.
-		TMap<FName, FIoHash> Result;
-		Result.Reserve(PackageNames.Num());
-		for (const FName PackageName : PackageNames)
+		if (IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr())
 		{
-			if (TOptional<FIoHash> Hash = ComputePackageValidationHash(PackageName, bIncludeSoftRefs))
+			FAssetPackageData PackageData;
+			if (AssetRegistry->TryGetAssetPackageData(PackageName, PackageData) == AssetRegistry::EExists::Exists)
 			{
-				Result.Add(PackageName, *Hash);
+				return ComputePackageValidationHash(PackageName, PackageData, bIncludeSoftRefs, AssetRegistry, nullptr);
 			}
 		}
-		return Result;
+		return TOptional<FIoHash>();
+	}
+
+	FIoHash ComputePackageValidationHash(const FName PackageName, const FAssetPackageData& PackageData, const bool bIncludeSoftRefs)
+	{
+		return ComputePackageValidationHash(PackageName, PackageData, bIncludeSoftRefs, IAssetRegistryInterface::GetPtr(), nullptr);
+	}
+
+	TMap<FName, FIoHash> ComputePackageValidationHashes(TConstArrayView<FName> PackageNames, const bool bIncludeSoftRefs)
+	{
+		IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();
+		if (!AssetRegistry)
+		{
+			return {};
+		}
+
+		// Pre-resolve the package data and class import schema's before starting the hashing loop below
+		// Similar assets typically have similar imports, so resolving the class data first can have
+		// a significant performance improvement, even when running single-threaded
+		TArray<TOptional<FAssetPackageData>> PackageDatas;
+		PackageDatas.Reserve(PackageNames.Num());
+		TMap<FString, FBlake3Hash> ResolvedSchemaHashes;
+		for (const FName PackageName : PackageNames)
+		{
+			FAssetPackageData PackageData;
+			if (AssetRegistry->TryGetAssetPackageData(PackageName, PackageData) == AssetRegistry::EExists::Exists)
+			{
+				// Preload any imported classes
+				for (const FName ClassName : PackageData.ImportedClasses)
+				{
+					FNameBuilder ClassNameStr(ClassName);
+					FStringView ClassNameStrView = ClassNameStr.ToView();
+
+					// Note: This only includes C++ and Verse types (to match ComputePackageValidationHash)
+					if (FPackageName::IsScriptPackage(ClassNameStrView) || FPackageName::IsVersePackage(ClassNameStrView))
+					{
+						if (!ResolvedSchemaHashes.ContainsByHash(GetTypeHash(ClassNameStrView), ClassNameStrView))
+						{
+							if (const UStruct* ImportedStruct = LoadObject<UStruct>(nullptr, ClassNameStrView))
+							{
+								const FBlake3Hash& SchemaHash = ImportedStruct->GetSchemaHash(/*bSkipEditorOnly*/false);
+								ResolvedSchemaHashes.Add(FString(ClassNameStrView), SchemaHash);
+							}
+							else
+							{
+								// Add a zero hash (default constructed) so that we don't try and resolve this struct again
+								ResolvedSchemaHashes.Add(FString(ClassNameStrView));
+							}
+						}
+					}
+				}
+
+				PackageDatas.Emplace(MoveTemp(PackageData));
+			}
+			else
+			{
+				PackageDatas.Emplace(); // Unset TOptional
+			}
+		}
+
+		check(PackageNames.Num() == PackageDatas.Num());
+
+		// The actual hash is fast, so we have to be doing a considerable amount of work before running it in parallel yields an improvement
+		static constexpr int32 ParallelBatchSize = 2000;
+		if (PackageNames.Num() <= ParallelBatchSize)
+		{
+			TMap<FName, FIoHash> Result;
+			Result.Reserve(PackageNames.Num());
+			for (int32 Index = 0; Index < PackageNames.Num(); ++Index)
+			{
+				if (PackageDatas[Index])
+				{
+					Result.Add(PackageNames[Index], ComputePackageValidationHash(PackageNames[Index], *PackageDatas[Index], bIncludeSoftRefs, AssetRegistry, &ResolvedSchemaHashes));
+				}
+			}
+			return Result;
+		}
+		else
+		{
+			// Compute the hashes in parallel
+			TArray<TOptional<FIoHash>> PackageHashes;
+			PackageHashes.SetNum(PackageNames.Num());
+			ParallelFor(TEXT("ComputePackageValidationHashes"), PackageNames.Num(), ParallelBatchSize,
+				[&PackageNames, &PackageDatas, &PackageHashes, &ResolvedSchemaHashes, bIncludeSoftRefs, AssetRegistry](int32 Index)
+				{
+					if (PackageDatas[Index])
+					{
+						PackageHashes[Index] = ComputePackageValidationHash(PackageNames[Index], *PackageDatas[Index], bIncludeSoftRefs, AssetRegistry, &ResolvedSchemaHashes);
+					}
+				});
+
+			check(PackageNames.Num() == PackageHashes.Num());
+
+			// Zip the hash results back into the result map
+			TMap<FName, FIoHash> Result;
+			Result.Reserve(PackageNames.Num());
+			for (int32 Index = 0; Index < PackageNames.Num(); ++Index)
+			{
+				if (PackageHashes[Index])
+				{
+					Result.Add(PackageNames[Index], *PackageHashes[Index]);
+				}
+			}
+			return Result;
+		}
 	}
 #endif	// WITH_EDITOR
 } // namespace UE::DataValidation
