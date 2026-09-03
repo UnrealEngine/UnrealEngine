@@ -12,13 +12,25 @@ namespace UE::Doodle
 
 struct FShareRequest;
 
-/** Metadata information of the share target */
+enum class EShareTargetCategory : uint8
+{
+	/** For generic targets like Copy, Save to PNG, etc. */
+	General,
+
+	/** For a specific system (e.g. Save with World Bookmark) */
+	Apps,
+
+	Default = Apps,
+};
+
+/** Metadata of the share target */
 struct FShareTargetMetadata
 {
 	FName Name;
 	TOptional<FText> DisplayName;
 	TOptional<FText> ToolTip;
 	TOptional<FSlateIcon> Icon;
+	EShareTargetCategory Category = EShareTargetCategory::Default;
 };
 
 /**

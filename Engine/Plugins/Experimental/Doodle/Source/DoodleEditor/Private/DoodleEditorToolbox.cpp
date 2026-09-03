@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleEditorToolbox.h"
+#include "Algo/Find.h"
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorStyle.h"
 #include "DoodleEditorToolboxContext.h"
@@ -356,7 +357,30 @@ void FEditorToolbox::PopulateShareTargets(UToolMenu* InToolMenu) const
 		return;
 	}
 
-	const FShareRequest Request(Context);
+	struct FSectionInfo
+	{
+		EShareTargetCategory Category;
+		FName Name;
+		FText DisplayName;
+	};
+	const FSectionInfo SectionInfos[] =
+		{
+			{
+				.Category    = EShareTargetCategory::General,
+				.Name        = "General",
+				.DisplayName = LOCTEXT("GeneralSectionName", "General"),
+			},
+			{
+				.Category    = EShareTargetCategory::Apps,
+				.Name        = "Apps",
+				.DisplayName = LOCTEXT("AppsSectionName", "Apps"),
+			}
+		};
+
+	for (const FSectionInfo& SectionInfo : SectionInfos)
+	{
+		InToolMenu->FindOrAddSection(SectionInfo.Name, SectionInfo.DisplayName);
+	}
 
 	auto ToAttribute =
 		[]<typename T>(const TOptional<T>& In)->TAttribute<T>
@@ -368,7 +392,7 @@ void FEditorToolbox::PopulateShareTargets(UToolMenu* InToolMenu) const
 			return TAttribute<T>();
 		};
 
-	FToolMenuSection& Section = InToolMenu->FindOrAddSection("ShareTargets", LOCTEXT("ShareTargetsSectionDisplayName", "Share Targets"));
+	const FShareRequest Request(Context);
 
 	for (const TSharedRef<IShareTarget>& ShareTarget : ShareTargetRegistry->GetShareTargets())
 	{
@@ -379,6 +403,13 @@ void FEditorToolbox::PopulateShareTargets(UToolMenu* InToolMenu) const
 
 		const FShareTargetMetadata Metadata = ShareTarget->GetMetadata();
 
+		const FSectionInfo* const SectionInfo = Algo::FindBy(SectionInfos, Metadata.Category, &FSectionInfo::Category);
+		if (!ensure(SectionInfo))
+		{
+			continue;
+		}
+
+		FToolMenuSection& Section = InToolMenu->FindOrAddSection(SectionInfo->Name);
 		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Metadata.Name
 			, ToAttribute(Metadata.DisplayName)
 			, ToAttribute(Metadata.ToolTip)

@@ -21,6 +21,7 @@ FShareTargetMetadata FShareTargetClipboard::GetMetadata() const
 			.DisplayName = LOCTEXT("CopyDisplayName", "Copy"),
 			.ToolTip     = LOCTEXT("CopyTooltip", "Copies the drawing to the clipboard"),
 			.Icon        = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			.Category    = EShareTargetCategory::General,
 		};
 }
 

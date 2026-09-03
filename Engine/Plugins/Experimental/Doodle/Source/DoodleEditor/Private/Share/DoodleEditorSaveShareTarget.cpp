@@ -23,6 +23,7 @@ FShareTargetMetadata FShareTargetSaveAsTexture2D::GetMetadata() const
 			.DisplayName = LOCTEXT("SaveToTextureDisplayName", "Save as Texture 2D asset"),
 			.ToolTip     = LOCTEXT("SaveToTextureTooltip", "Saves the drawing as a Texture 2D asset"),
 			.Icon        = FSlateIconFinder::FindIconForClass(UTexture2D::StaticClass()),
+			.Category    = EShareTargetCategory::General,
 		};
 }
 
@@ -59,6 +60,7 @@ FShareTargetMetadata FShareTargetSaveAsPNG::GetMetadata() const
 			.DisplayName = LOCTEXT("SaveToImageFileDisplayName", "Save as PNG"),
 			.ToolTip     = LOCTEXT("SaveToImageFileTooltip", "Saves the drawing as a PNG file"),
 			.Icon        = FSlateIcon(FEditorStyle::Get().GetStyleSetName(), "DoodleEditor.SaveImage"),
+			.Category    = EShareTargetCategory::General,
 		};
 }
 

@@ -26,6 +26,7 @@ FShareTargetMetadata FShareTargetWorldBookmark::GetMetadata() const
 			.DisplayName = LOCTEXT("WorldBookmarkDisplayName", "Save Drawing with World Bookmark"),
 			.ToolTip     = LOCTEXT("WorldBookmarkTooltip", "Saves the drawing with a new World Bookmark"),
 			.Icon        = FSlateIconFinder::FindIconForClass(UWorldBookmark::StaticClass()),
+			.Category    = EShareTargetCategory::Apps,
 		};
 }
 
