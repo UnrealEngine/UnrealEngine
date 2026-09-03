@@ -22,7 +22,7 @@
  * does not run its viewports in realtime.
  */
 USTRUCT(meta = (DisplayName = "Viewport invalidation"))
-struct ENTITYPREFABEDITOR_API FViewportInvalidationColumn : public FEditorDataStorageColumn
+struct FViewportInvalidationColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 

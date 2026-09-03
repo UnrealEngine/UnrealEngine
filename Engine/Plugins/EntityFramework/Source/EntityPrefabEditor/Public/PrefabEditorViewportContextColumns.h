@@ -44,7 +44,7 @@ DECLARE_DELEGATE_TwoParams(FPrefabFocusOnPoint, FEditorViewportClient* /*Targete
  * The root entity of the prefab being edited.
  */
 USTRUCT(meta = (DisplayName = "Prefab editor root entity"))
-struct ENTITYPREFABEDITOR_API FPrefabEditorRootEntityColumn : public FEditorDataStorageColumn
+struct FPrefabEditorRootEntityColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
@@ -58,7 +58,7 @@ struct ENTITYPREFABEDITOR_API FPrefabEditorRootEntityColumn : public FEditorData
  *	TODO: This should be replaced with a column on the scope row instead so it can be shared between all widgets
  */
 USTRUCT(meta = (DisplayName = "Prefab editor mode manager"))
-struct ENTITYPREFABEDITOR_API FPrefabEditorModeManagerColumn : public FEditorDataStorageColumn
+struct FPrefabEditorModeManagerColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
@@ -70,7 +70,7 @@ struct ENTITYPREFABEDITOR_API FPrefabEditorModeManagerColumn : public FEditorDat
  * viewport toolbar uses.
  */
 USTRUCT(meta = (DisplayName = "Prefab editor preview scene"))
-struct ENTITYPREFABEDITOR_API FPrefabEditorPreviewSceneColumn : public FEditorDataStorageColumn
+struct FPrefabEditorPreviewSceneColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
@@ -82,7 +82,7 @@ struct ENTITYPREFABEDITOR_API FPrefabEditorPreviewSceneColumn : public FEditorDa
  * editor provides these, the viewport calls them.
  */
 USTRUCT(meta = (DisplayName = "Prefab editor focus request"))
-struct ENTITYPREFABEDITOR_API FPrefabEditorFocusRequestColumn : public FEditorDataStorageColumn
+struct FPrefabEditorFocusRequestColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
@@ -99,7 +99,7 @@ struct ENTITYPREFABEDITOR_API FPrefabEditorFocusRequestColumn : public FEditorDa
  * owns this row - keeping it would be a reference cycle that never frees.
  */
 USTRUCT(meta = (DisplayName = "Prefab editor viewport construction args"))
-struct ENTITYPREFABEDITOR_API FPrefabEditorViewportConstructionColumn : public FEditorDataStorageColumn
+struct FPrefabEditorViewportConstructionColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
