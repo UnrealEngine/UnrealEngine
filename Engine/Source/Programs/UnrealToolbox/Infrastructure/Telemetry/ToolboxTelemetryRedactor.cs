@@ -49,7 +49,9 @@ namespace UnrealToolbox
 
 		static readonly HashSet<string> s_scalarProperties = new HashSet<string>(StringComparer.Ordinal)
 		{
+			"availableContextCount",
 			"deliveryFailureCount",
+			"discoveredContextCount",
 			"droppedEventCount",
 			"durationMs",
 			"exitCode",
@@ -57,11 +59,15 @@ namespace UnrealToolbox
 			"isAuthoritative",
 			"pendingUpdateOnClose",
 			"previousSessionEndedCleanly",
+			"providerCount",
 			"requiresElevation",
+			"returnedContextCount",
 			"returnedToolCount",
 			"returnedExtensionCount",
+			"returnedProfileCount",
 			"sourceConfigured",
 			"success",
+			"timedOutProviderCount",
 			"uptimeSeconds",
 			"usedCachedResult",
 			"usesCustomManagedRoot",

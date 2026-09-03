@@ -84,6 +84,19 @@ namespace UnrealToolbox.Tests
 			Assert.False(redactedProperties.ContainsKey("rawException"));
 		}
 
+		[Theory]
+		[InlineData("availableContextCount")]
+		[InlineData("discoveredContextCount")]
+		[InlineData("providerCount")]
+		[InlineData("returnedContextCount")]
+		[InlineData("returnedProfileCount")]
+		[InlineData("timedOutProviderCount")]
+		public void WorkspaceMeasurementFieldsAcceptCountsButRejectIdentityStrings(string property)
+		{
+			Assert.Equal(3, ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?> { [property] = 3 })[property]);
+			Assert.Empty(ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?> { [property] = "private-workspace" }));
+		}
+
 		[Fact]
 		public void RedactorFiltersIdentifierLists()
 		{

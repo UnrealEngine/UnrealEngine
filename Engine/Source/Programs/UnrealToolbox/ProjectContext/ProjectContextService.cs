@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
 using System.Text.Json;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -11,12 +12,14 @@ namespace UnrealToolbox
 		readonly IReadOnlyList<IProjectContextProvider> _providers;
 		readonly ILogger<ProjectContextService> _logger;
 		readonly TimeSpan _providerTimeout;
+		readonly IToolboxTelemetry? _telemetry;
+		readonly ToolboxTelemetryEventBuilder? _telemetryEventBuilder;
 		readonly ProjectContextCache? _cache;
 		readonly Task _cacheLoadTask;
 		readonly object _lockObject = new object();
 		readonly object _disposeLockObject = new object();
 		readonly CancellationTokenSource _lifetimeCancellationSource = new CancellationTokenSource();
-		readonly Dictionary<IProjectContextProvider, Task<ProjectContextDiscoveryResult>> _providerDiscoveryTasks = new Dictionary<IProjectContextProvider, Task<ProjectContextDiscoveryResult>>(ReferenceEqualityComparer.Instance);
+		readonly Dictionary<IProjectContextProvider, (Task<ProjectContextDiscoveryResult> Task, CancellationToken TimeoutToken)> _providerDiscoveryTasks = new Dictionary<IProjectContextProvider, (Task<ProjectContextDiscoveryResult>, CancellationToken)>(ReferenceEqualityComparer.Instance);
 		ProjectContextSnapshot _snapshot = ProjectContextSnapshot.Empty;
 		bool _hasSnapshot;
 		bool _stopped;
@@ -24,8 +27,8 @@ namespace UnrealToolbox
 		Task? _stopTask;
 		Task? _disposeTask;
 
-		public ProjectContextService(IEnumerable<IProjectContextProvider> providers, ILogger<ProjectContextService> logger)
-			: this(providers, logger, TimeSpan.FromMinutes(1.0), FileReference.Combine(Program.DataDir, "ProjectContexts.json"))
+		public ProjectContextService(IEnumerable<IProjectContextProvider> providers, ILogger<ProjectContextService> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder)
+			: this(providers, logger, TimeSpan.FromMinutes(1.0), FileReference.Combine(Program.DataDir, "ProjectContexts.json"), null, telemetry, telemetryEventBuilder)
 		{
 		}
 
@@ -39,17 +42,23 @@ namespace UnrealToolbox
 		{
 		}
 
-		internal ProjectContextService(IEnumerable<IProjectContextProvider> providers, ILogger<ProjectContextService> logger, TimeSpan providerTimeout, FileReference? cacheFile, ProjectContextCache? cacheOverride)
+		internal ProjectContextService(IEnumerable<IProjectContextProvider> providers, ILogger<ProjectContextService> logger, TimeSpan providerTimeout, FileReference? cacheFile, ProjectContextCache? cacheOverride, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null)
 		{
 			_providers = providers.ToList();
 			_logger = logger;
 			_providerTimeout = providerTimeout;
+			_telemetry = telemetry;
+			_telemetryEventBuilder = telemetryEventBuilder;
 			_cache = cacheOverride ?? (cacheFile == null ? null : new ProjectContextCache(cacheFile));
 			_cacheLoadTask = _cache == null ? Task.CompletedTask : Task.Run(LoadCache);
 		}
 
 		void LoadCache()
 		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			bool loaded = false;
+			int contextCount = 0;
+			string reason = "missing";
 			try
 			{
 				string? cacheFailureReason = null;
@@ -59,11 +68,15 @@ namespace UnrealToolbox
 					{
 						if (_stopped)
 						{
+							reason = "cancelled";
 							return;
 						}
 						_snapshot = cachedSnapshot;
 						_hasSnapshot = true;
 					}
+					loaded = true;
+					contextCount = cachedSnapshot.Contexts.Count;
+					reason = ProjectContextCache.IsFresh(cachedSavedAt) ? "fresh" : "stale";
 					_logger.LogInformation(
 						"Loaded {ContextCount} project contexts from {CacheFreshness} cache",
 						cachedSnapshot.Contexts.Count,
@@ -71,12 +84,39 @@ namespace UnrealToolbox
 				}
 				else if (cacheFailureReason != null)
 				{
+					reason = "failed";
 					_logger.LogWarning("Unable to load project context cache: {Message}", cacheFailureReason);
 				}
 			}
 			catch (Exception ex)
 			{
+				reason = "failed";
 				_logger.LogWarning(ex, "Unable to load project context cache due to an unexpected error.");
+			}
+			finally
+			{
+				RecordTelemetry(ToolboxTelemetryEventNames.WorkspaceCacheLoadCompleted, new Dictionary<string, object?>
+				{
+					["durationMs"] = stopwatch.ElapsedMilliseconds,
+					["success"] = loaded,
+					["reason"] = reason,
+					["returnedContextCount"] = contextCount,
+				});
+			}
+		}
+
+		void RecordTelemetry(string eventName, IReadOnlyDictionary<string, object?> properties)
+		{
+			try
+			{
+				if (_telemetry != null && _telemetryEventBuilder != null)
+				{
+					_telemetry.Record(_telemetryEventBuilder.Create(eventName, properties));
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to record workspace telemetry");
 			}
 		}
 
@@ -137,6 +177,10 @@ namespace UnrealToolbox
 
 		async Task CompleteRefreshAsync(TaskCompletionSource<ProjectContextSnapshot> source, Task<ProjectContextSnapshot> task)
 		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			int discoveredContextCount = 0;
+			int timedOutProviderCount = 0;
+			bool usedCachedResult = false;
 			ProjectContextSnapshot? snapshot = null;
 			Exception? exception = null;
 			string? configurationKey = GetConfigurationKey();
@@ -157,6 +201,8 @@ namespace UnrealToolbox
 						.ToList(),
 					IsComplete = providerResults.All(x => x.IsComplete)
 				};
+				discoveredContextCount = discoveredSnapshot.Contexts.Count;
+				timedOutProviderCount = providerResults.Count(result => result.TimedOut);
 				bool refreshSucceeded = discoveredSnapshot.IsComplete;
 				DateTimeOffset? authoritativeRefreshTime = refreshSucceeded ? DateTimeOffset.UtcNow : null;
 				if (authoritativeRefreshTime.HasValue)
@@ -179,6 +225,9 @@ namespace UnrealToolbox
 						snapshot = _snapshot;
 					}
 				}
+
+				HashSet<ProjectContextId> discoveredIds = discoveredSnapshot.Contexts.Select(context => context.Id).ToHashSet();
+				usedCachedResult = snapshot.Contexts.Any(context => !discoveredIds.Contains(context.Id));
 
 				if (refreshSucceeded && _cache != null && String.Equals(configurationKey, GetConfigurationKey(), StringComparison.Ordinal))
 				{
@@ -205,6 +254,24 @@ namespace UnrealToolbox
 				}
 			}
 
+			bool cancelled = _lifetimeCancellationSource.IsCancellationRequested || exception is OperationCanceledException;
+			bool success = !cancelled && exception == null && snapshot?.IsComplete == true;
+			RecordTelemetry(ToolboxTelemetryEventNames.WorkspaceDiscoveryCompleted, new Dictionary<string, object?>
+			{
+				["durationMs"] = stopwatch.ElapsedMilliseconds,
+				["success"] = success,
+				["isAuthoritative"] = success,
+				["errorKind"] = cancelled ? ToolboxTelemetryErrorKind.Cancelled
+					: timedOutProviderCount > 0 ? ToolboxTelemetryErrorKind.Timeout
+					: success ? ToolboxTelemetryErrorKind.None : ToolboxTelemetryErrorKind.Unknown,
+				["providerCount"] = _providers.Count,
+				["timedOutProviderCount"] = timedOutProviderCount,
+				["discoveredContextCount"] = discoveredContextCount,
+				["returnedContextCount"] = snapshot?.Contexts.Count ?? 0,
+				["availableContextCount"] = snapshot?.Contexts.Count(context => context.Availability == ProjectContextAvailability.Available) ?? 0,
+				["usedCachedResult"] = usedCachedResult,
+			});
+
 			if (exception == null)
 			{
 				source.TrySetResult(snapshot!);
@@ -220,6 +287,7 @@ namespace UnrealToolbox
 			CancellationTokenSource? timeout = null;
 			CancellationTokenSource? cancellationSource = null;
 			CancellationToken timeoutToken = default;
+			CancellationToken discoveryTimeoutToken = default;
 			bool cancellationSourcesOwnedByDiscovery = false;
 			try
 			{
@@ -233,6 +301,7 @@ namespace UnrealToolbox
 					timeoutSource,
 					cancellationSourceValue,
 					out cancellationSourcesOwnedByDiscovery,
+					out discoveryTimeoutToken,
 					cancellationSourceValue.Token);
 				if (cancellationSourcesOwnedByDiscovery)
 				{
@@ -263,7 +332,8 @@ namespace UnrealToolbox
 					return new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), false);
 				}
 
-				bool timedOut = ex is OperationCanceledException && timeoutToken.IsCancellationRequested;
+				// A retry can join work still unwinding after an earlier refresh's timeout.
+				bool timedOut = ex is OperationCanceledException && (timeoutToken.IsCancellationRequested || discoveryTimeoutToken.IsCancellationRequested);
 				string failureCategory = timedOut ? "timed out" : "failed";
 				string message = timedOut ? $"Discovery timed out after {_providerTimeout.TotalSeconds} seconds." : ex.Message;
 				_logger.LogWarning(
@@ -274,6 +344,7 @@ namespace UnrealToolbox
 					message);
 				return new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), false)
 				{
+					TimedOut = timedOut,
 					Statuses = new[] { new ProjectContextDiscoveryStatus(provider.ProviderId, timedOut ? "Workspace discovery timed out." : "Workspace discovery failed. See the log for details.", false) }
 				};
 			}
@@ -289,16 +360,19 @@ namespace UnrealToolbox
 			CancellationTokenSource timeout,
 			CancellationTokenSource cancellationSource,
 			out bool cancellationSourcesOwnedByDiscovery,
+			out CancellationToken discoveryTimeoutToken,
 			CancellationToken cancellationToken)
 		{
 			cancellationSourcesOwnedByDiscovery = false;
+			discoveryTimeoutToken = timeout.Token;
 			lock (_lockObject)
 			{
-				if (_providerDiscoveryTasks.TryGetValue(provider, out Task<ProjectContextDiscoveryResult>? currentTask))
+				if (_providerDiscoveryTasks.TryGetValue(provider, out (Task<ProjectContextDiscoveryResult> Task, CancellationToken TimeoutToken) currentDiscovery))
 				{
-					if (!currentTask.IsCompleted)
+					if (!currentDiscovery.Task.IsCompleted)
 					{
-						return currentTask;
+						discoveryTimeoutToken = currentDiscovery.TimeoutToken;
+						return currentDiscovery.Task;
 					}
 					_providerDiscoveryTasks.Remove(provider);
 				}
@@ -317,7 +391,7 @@ namespace UnrealToolbox
 					discoveryTask = Task.FromException<ProjectContextDiscoveryResult>(ex);
 				}
 
-				_providerDiscoveryTasks.Add(provider, discoveryTask);
+				_providerDiscoveryTasks.Add(provider, (discoveryTask, discoveryTimeoutToken));
 				cancellationSourcesOwnedByDiscovery = true;
 				_ = ObserveProviderDiscoveryAsync(provider, discoveryTask, timeout, cancellationSource);
 				return discoveryTask;
@@ -333,7 +407,7 @@ namespace UnrealToolbox
 				{
 					_stopped = true;
 					Task<ProjectContextSnapshot>? refreshTask = _refreshTask;
-					Task<ProjectContextDiscoveryResult>[] providerTasks = _providerDiscoveryTasks.Values.ToArray();
+					Task<ProjectContextDiscoveryResult>[] providerTasks = _providerDiscoveryTasks.Values.Select(discovery => discovery.Task).ToArray();
 					_stopTask = StopCoreAsync(refreshTask, providerTasks);
 				}
 				stopTask = _stopTask;
@@ -417,8 +491,8 @@ namespace UnrealToolbox
 			{
 				lock (_lockObject)
 				{
-					if (_providerDiscoveryTasks.TryGetValue(provider, out Task<ProjectContextDiscoveryResult>? currentTask)
-						&& ReferenceEquals(currentTask, discoveryTask))
+					if (_providerDiscoveryTasks.TryGetValue(provider, out (Task<ProjectContextDiscoveryResult> Task, CancellationToken TimeoutToken) currentDiscovery)
+						&& ReferenceEquals(currentDiscovery.Task, discoveryTask))
 					{
 						_providerDiscoveryTasks.Remove(provider);
 					}

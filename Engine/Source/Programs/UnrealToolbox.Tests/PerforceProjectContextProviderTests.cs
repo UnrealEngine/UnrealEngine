@@ -148,6 +148,21 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(expectedKey, context.Workspace.Id.WorkspaceKey);
 		}
 
+		[Fact]
+		public async Task TimedOutDiscoveryKeepsCompletedContextsAndReportsIncompleteRefresh()
+		{
+			PerforceDiscoveryResult result = CreateDiscovery(CreateProject("Game/Game.uproject")) with { TimedOut = true };
+
+			ProjectContextDiscoveryResult discovery = await CreateProvider(result).DiscoverAsync(default);
+
+			Assert.Single(discovery.Contexts);
+			Assert.False(discovery.IsComplete);
+			Assert.True(discovery.TimedOut);
+			ProjectContextDiscoveryStatus status = Assert.Single(discovery.Statuses);
+			Assert.False(status.Succeeded);
+			Assert.Contains("timed out", status.Message);
+		}
+
 		static PerforceProjectContextProvider CreateProvider(PerforceDiscoveryResult result)
 		{
 			return new PerforceProjectContextProvider(new FakeSource(result), NullLogger<PerforceProjectContextProvider>.Instance);
@@ -197,7 +212,7 @@ namespace UnrealToolbox.Tests
 				_result = result;
 			}
 
-			public Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken cancellationToken)
+			public Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken timeoutToken, CancellationToken cancellationToken)
 			{
 				return Task.FromResult(_result);
 			}

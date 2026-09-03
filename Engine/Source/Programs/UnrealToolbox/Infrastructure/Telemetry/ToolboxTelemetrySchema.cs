@@ -13,6 +13,9 @@ namespace UnrealToolbox
 		public const string AppStartupCompleted = "Toolbox.AppStartupCompleted";
 		public const string AppClosed = "Toolbox.AppClosed";
 		public const string CatalogRefreshCompleted = "Toolbox.CatalogRefreshCompleted";
+		public const string WorkspaceCacheLoadCompleted = "Toolbox.WorkspaceCacheLoadCompleted";
+		public const string WorkspaceDiscoveryCompleted = "Toolbox.WorkspaceDiscoveryCompleted";
+		public const string WorkspaceProfilesGenerated = "Toolbox.WorkspaceProfilesGenerated";
 		public const string ToolExtensionCatalogRefreshCompleted = "Toolbox.ToolExtensionCatalogRefreshCompleted";
 		public const string ToolInstallCompleted = "Toolbox.ToolInstallCompleted";
 		public const string ToolUpdateCompleted = "Toolbox.ToolUpdateCompleted";

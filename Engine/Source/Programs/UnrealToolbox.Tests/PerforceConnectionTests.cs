@@ -181,7 +181,7 @@ namespace UnrealToolbox.Tests
 			readonly Func<PerforceSettings, PerforceDiscoveryResult> _discover;
 			public int Calls { get; private set; }
 			public FakeSource(Func<PerforceSettings, PerforceDiscoveryResult> discover) => _discover = discover;
-			public Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken cancellationToken)
+			public Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken timeoutToken, CancellationToken cancellationToken)
 			{
 				Calls++;
 				return Task.FromResult(_discover(settings));

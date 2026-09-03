@@ -7,6 +7,7 @@ namespace UnrealToolbox
 	record class ProjectContextDiscoveryResult(IReadOnlyList<ProjectContext> Contexts, bool IsComplete)
 	{
 		public IReadOnlyList<ProjectContextDiscoveryStatus> Statuses { get; init; } = Array.Empty<ProjectContextDiscoveryStatus>();
+		public bool TimedOut { get; init; }
 	}
 
 	interface IProjectContextProvider

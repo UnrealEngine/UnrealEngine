@@ -36,83 +36,102 @@ namespace UnrealToolbox
 		static readonly string[] s_projectPatterns = { "*.uproject", "*.uefnproject", "*/*.uproject", "*/*.uefnproject" };
 
 		readonly ILogger<PerforceProjectContextSource> _logger;
+		readonly Func<PerforceSettings, Task<IPerforceConnection>> _createConnection;
 
 		public PerforceProjectContextSource(ILogger<PerforceProjectContextSource> logger)
+			: this(logger, settings => PerforceConnection.CreateAsync(settings, logger))
 		{
-			_logger = logger;
 		}
 
-		public async Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken cancellationToken)
+		internal PerforceProjectContextSource(ILogger<PerforceProjectContextSource> logger, Func<PerforceSettings, Task<IPerforceConnection>> createConnection)
+		{
+			_logger = logger;
+			_createConnection = createConnection;
+		}
+
+		public async Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken timeoutToken, CancellationToken cancellationToken)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			using IPerforceConnection connection = await PerforceConnection.CreateAsync(settings, _logger);
-			InfoRecord info = await connection.GetInfoAsync(InfoOptions.ShortOutput, cancellationToken);
+			using CancellationTokenSource discoveryCancellation = CancellationTokenSource.CreateLinkedTokenSource(timeoutToken, cancellationToken);
+			CancellationToken discoveryToken = discoveryCancellation.Token;
+			discoveryToken.ThrowIfCancellationRequested();
+			using IPerforceConnection connection = await _createConnection(settings);
+			InfoRecord info = await connection.GetInfoAsync(InfoOptions.ShortOutput, discoveryToken);
 			string serverIdentity = GetServerIdentity(info);
 			string currentUser = info.UserName ?? settings.UserName;
-			List<ClientsRecord> clients = await connection.GetClientsAsync(ClientsOptions.None, currentUser, cancellationToken);
-			List<PerforceWorkspaceCandidate> workspaces = new List<PerforceWorkspaceCandidate>();
-			List<PerforceWorkspaceIssue> issues = new List<PerforceWorkspaceIssue>();
-			int eligibleWorkspaceCount = 0;
-
-			foreach (ClientsRecord client in clients)
+			List<ClientsRecord> clients = await connection.GetClientsAsync(ClientsOptions.None, currentUser, discoveryToken);
+			ClientsRecord[] eligibleClients = clients.Where(client => IsClientEligible(client.Name, client.Owner, client.Host, currentUser, info.ClientHost, info.IsCaseSensitive)).ToArray();
+			PerforceWorkspaceCandidate?[] workspaces = new PerforceWorkspaceCandidate?[eligibleClients.Length];
+			PerforceWorkspaceIssue?[] issues = new PerforceWorkspaceIssue?[eligibleClients.Length];
+			bool timedOut = false;
+			try
 			{
-				if (!IsClientEligible(client.Name, client.Owner, client.Host, currentUser, info.ClientHost, info.IsCaseSensitive))
+				await Parallel.ForEachAsync(Enumerable.Range(0, eligibleClients.Length), new ParallelOptions
 				{
-					continue;
-				}
-
-				eligibleWorkspaceCount++;
-				try
+					// ponytail: four scans per connection, tune only after measuring server load and latency.
+					MaxDegreeOfParallelism = 4,
+					CancellationToken = discoveryToken
+				}, async (index, token) =>
 				{
-					PerforceSettings clientSettings = new PerforceSettings(settings) { ClientName = client.Name };
-					using IPerforceConnection clientConnection = await PerforceConnection.CreateAsync(clientSettings, _logger);
-					InfoRecord clientInfo = await clientConnection.GetInfoAsync(ClientInfoOptions, cancellationToken);
-					if (!TryGetClientRoot(clientInfo, Directory.Exists, out string? rootDirectory, out string? rootIssue, out bool rootIssueIsTransient))
+					ClientsRecord client = eligibleClients[index];
+					try
 					{
-						issues.Add(new PerforceWorkspaceIssue
+						token.ThrowIfCancellationRequested();
+						PerforceSettings clientSettings = new PerforceSettings(settings) { ClientName = client.Name };
+						using IPerforceConnection clientConnection = await _createConnection(clientSettings);
+						InfoRecord clientInfo = await clientConnection.GetInfoAsync(ClientInfoOptions, token);
+						if (!TryGetClientRoot(clientInfo, Directory.Exists, out string? rootDirectory, out string? rootIssue, out bool rootIssueIsTransient))
+						{
+							issues[index] = new PerforceWorkspaceIssue
+							{
+								ClientName = client.Name,
+								Message = rootIssue,
+								IsTransient = rootIssueIsTransient
+							};
+							return;
+						}
+
+						IReadOnlyList<PerforceProjectCandidate> projects = await DiscoverProjectsAsync(
+							clientConnection,
+							client.Name,
+							rootDirectory,
+							info.IsCaseSensitive,
+							token);
+						if (projects.Count > 0)
+						{
+							workspaces[index] = CreateWorkspaceCandidate(client, rootDirectory, clientInfo.ClientStream, projects);
+						}
+					}
+					catch (OperationCanceledException)
+					{
+						throw;
+					}
+					catch (Exception ex)
+					{
+						_logger.LogWarning(ex, "Unable to inspect Perforce client {ClientName}: {Message}", client.Name, ex.Message);
+						issues[index] = new PerforceWorkspaceIssue
 						{
 							ClientName = client.Name,
-							Message = rootIssue,
-							IsTransient = rootIssueIsTransient
-						});
-						continue;
+							Message = ex.Message,
+							IsTransient = IsTransientClientInspectionFailure(ex)
+						};
 					}
-					string? currentStream = await clientConnection.GetCurrentStreamAsync(cancellationToken);
-
-					IReadOnlyList<PerforceProjectCandidate> projects = await DiscoverProjectsAsync(
-						clientConnection,
-						client.Name,
-						rootDirectory,
-						info.IsCaseSensitive,
-						cancellationToken);
-					if (projects.Count > 0)
-					{
-						workspaces.Add(CreateWorkspaceCandidate(client, rootDirectory, currentStream, projects));
-					}
-				}
-				catch (OperationCanceledException)
-				{
-					throw;
-				}
-				catch (Exception ex)
-				{
-					_logger.LogWarning(ex, "Unable to inspect Perforce client {ClientName}: {Message}", client.Name, ex.Message);
-					issues.Add(new PerforceWorkspaceIssue
-					{
-						ClientName = client.Name,
-						Message = ex.Message,
-						IsTransient = IsTransientClientInspectionFailure(ex)
-					});
-				}
+				});
 			}
+			catch (OperationCanceledException) when (timeoutToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+			{
+				timedOut = true;
+			}
+			cancellationToken.ThrowIfCancellationRequested();
 
 			return new PerforceDiscoveryResult
 			{
 				ServerIdentity = serverIdentity,
 				IsCaseSensitive = info.IsCaseSensitive,
-				EligibleWorkspaceCount = eligibleWorkspaceCount,
-				Workspaces = workspaces,
-				Issues = issues
+				EligibleWorkspaceCount = eligibleClients.Length,
+				TimedOut = timedOut,
+				Workspaces = workspaces.OfType<PerforceWorkspaceCandidate>().ToArray(),
+				Issues = issues.OfType<PerforceWorkspaceIssue>().ToArray()
 			};
 		}
 

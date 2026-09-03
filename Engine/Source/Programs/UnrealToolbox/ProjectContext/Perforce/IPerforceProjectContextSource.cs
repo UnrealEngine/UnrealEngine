@@ -6,7 +6,8 @@ namespace UnrealToolbox
 {
 	interface IPerforceProjectContextSource
 	{
-		Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken cancellationToken);
+		// A timeout may return incomplete results. Caller cancellation must still throw.
+		Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken timeoutToken, CancellationToken cancellationToken);
 	}
 
 	record class PerforceDiscoveryResult
@@ -14,6 +15,7 @@ namespace UnrealToolbox
 		public required string ServerIdentity { get; init; }
 		public required bool IsCaseSensitive { get; init; }
 		public int EligibleWorkspaceCount { get; init; }
+		public bool TimedOut { get; init; }
 		public required IReadOnlyList<PerforceWorkspaceCandidate> Workspaces { get; init; }
 		public required IReadOnlyList<PerforceWorkspaceIssue> Issues { get; init; }
 	}

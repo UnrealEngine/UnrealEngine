@@ -806,7 +806,38 @@ namespace UnrealToolbox
 			{
 				appliedSnapshot = MergeIncompleteProjectContextSnapshot(cachedSnapshot, snapshot);
 			}
-			WorkspaceProfileSnapshotResult profileResult = CreateWorkspaceProfileSnapshot(appliedSnapshot, cancellationToken);
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			WorkspaceProfileSnapshotResult? profileResult = null;
+			ToolboxTelemetryErrorKind errorKind = ToolboxTelemetryErrorKind.None;
+			try
+			{
+				profileResult = CreateWorkspaceProfileSnapshot(appliedSnapshot, cancellationToken);
+			}
+			catch (Exception ex)
+			{
+				errorKind = ex is OperationCanceledException ? ToolboxTelemetryErrorKind.Cancelled : ClassifyErrorKind(ex);
+				throw;
+			}
+			finally
+			{
+				try
+				{
+					_telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.WorkspaceProfilesGenerated, new Dictionary<string, object?>
+					{
+						["durationMs"] = stopwatch.ElapsedMilliseconds,
+						["stage"] = operation switch { "Loaded" => "loaded", "Replayed" => "replayed", "Discovered" => "discovered", _ => "unknown" },
+						["success"] = profileResult != null,
+						["errorKind"] = errorKind,
+						["isAuthoritative"] = appliedSnapshot.IsComplete,
+						["returnedContextCount"] = appliedSnapshot.Contexts.Count,
+						["returnedProfileCount"] = profileResult?.Profiles.Values.Sum(profiles => profiles.Count) ?? 0,
+					}));
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to record workspace profile telemetry");
+				}
+			}
 			bool requiresAuthoritativeRefresh = RequiresAuthoritativeProjectContextRefresh(snapshot) || profileResult.RequiresAuthoritativeRefresh;
 			bool notify;
 			lock (_workerThreadLockObject)

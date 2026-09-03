@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -8,7 +9,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Perforce;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenTelemetry.Trace;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -380,7 +383,237 @@ namespace UnrealToolbox.Tests
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 			cancellation.Cancel();
 
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.DiscoverAsync(new PerforceSettings("server:1666", "user"), cancellation.Token));
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.DiscoverAsync(new PerforceSettings("server:1666", "user"), default, cancellation.Token));
+		}
+
+		[Theory]
+		[InlineData("//Depot/Bound")]
+		[InlineData(null)]
+		public async Task DiscoveryUsesClientInfoStreamWithoutFetchingClientSpec(string? stream)
+		{
+			using DiscoveryServer server = new DiscoveryServer(1) { Stream = stream };
+			PerforceDiscoveryResult result = await server.Source.DiscoverAsync(server.Settings, default, default);
+
+			Assert.False(result.TimedOut);
+			Assert.Empty(result.Issues);
+			Assert.Equal(stream, Assert.Single(result.Workspaces).Stream);
+			Assert.DoesNotContain(server.Commands, command => command == "client");
+			Assert.Equal(0, server.ActiveConnections);
+		}
+
+		[Fact]
+		public async Task DiscoveryOverlapsWorkspaceRequestsWithoutExceedingFourConnections()
+		{
+			using DiscoveryServer server = new DiscoveryServer(8);
+			TaskCompletionSource firstFourStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int started = 0;
+			server.BeforeClientInfoAsync = async (_, token) =>
+			{
+				if (Interlocked.Increment(ref started) == 4)
+				{
+					firstFourStarted.TrySetResult();
+				}
+				await release.Task.WaitAsync(token);
+			};
+
+			Task<PerforceDiscoveryResult> discovery = server.Source.DiscoverAsync(server.Settings, default, default);
+			try
+			{
+				await firstFourStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(discovery.IsCompleted);
+			}
+			finally
+			{
+				release.TrySetResult();
+				await discovery.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			PerforceDiscoveryResult result = await discovery.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.False(result.TimedOut);
+			Assert.Empty(result.Issues);
+			Assert.Equal(4, server.PeakConnections);
+			Assert.Equal(0, server.ActiveConnections);
+			Assert.Equal(Enumerable.Range(0, 8).Select(index => $"client-{index}"), result.Workspaces.Select(workspace => workspace.ClientName));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TimeoutRetainsCompletedWorkspacesButCallerCancellationStillStopsDiscovery(bool cancelCaller)
+		{
+			using DiscoveryServer server = new DiscoveryServer(8);
+			using CancellationTokenSource timeout = new CancellationTokenSource();
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			TaskCompletionSource completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			server.BeforeClientInfoAsync = (client, token) => client == "client-0" ? Task.CompletedTask : Task.Delay(Timeout.Infinite, token);
+			server.ClientDisposed = client =>
+			{
+				if (client == "client-0")
+				{
+					completed.TrySetResult();
+				}
+			};
+
+			Task<PerforceDiscoveryResult> discovery = server.Source.DiscoverAsync(server.Settings, timeout.Token, cancellation.Token);
+			try
+			{
+				await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				if (cancelCaller)
+				{
+					await cancellation.CancelAsync();
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => discovery.WaitAsync(TimeSpan.FromSeconds(5)));
+				}
+				else
+				{
+					await timeout.CancelAsync();
+					PerforceDiscoveryResult result = await discovery.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.True(result.TimedOut);
+					Assert.Equal(8, result.EligibleWorkspaceCount);
+					Assert.Equal("client-0", Assert.Single(result.Workspaces).ClientName);
+					Assert.Empty(result.Issues);
+				}
+				Assert.Equal(0, server.ActiveConnections);
+			}
+			finally
+			{
+				await cancellation.CancelAsync();
+				try
+				{
+					await discovery.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (OperationCanceledException)
+				{
+				}
+			}
+		}
+
+		sealed class DiscoveryServer : IDisposable
+		{
+			readonly int _clientCount;
+			readonly object _lockObject = new object();
+			readonly string _root = Path.Combine(Path.GetTempPath(), "ToolboxDiscovery-" + Guid.NewGuid().ToString("N"));
+			public PerforceSettings Settings { get; } = new PerforceSettings("server:1666", "user");
+			public PerforceProjectContextSource Source { get; }
+			public ConcurrentQueue<string> Commands { get; } = new ConcurrentQueue<string>();
+			public Func<string, CancellationToken, Task> BeforeClientInfoAsync { get; set; } = (_, _) => Task.CompletedTask;
+			public Action<string>? ClientDisposed { get; set; }
+			public string? Stream { get; set; } = "//Depot/Bound";
+			public int ActiveConnections { get; private set; }
+			public int PeakConnections { get; private set; }
+			string ProjectFile => Path.Combine(_root, "Game.uproject");
+			string MarkerFile => Path.Combine(_root, "Engine", "Build", "Build.version");
+
+			public DiscoveryServer(int clientCount)
+			{
+				_clientCount = clientCount;
+				Directory.CreateDirectory(Path.GetDirectoryName(MarkerFile)!);
+				File.WriteAllText(ProjectFile, String.Empty);
+				File.WriteAllText(MarkerFile, String.Empty);
+				Source = new PerforceProjectContextSource(NullLogger<PerforceProjectContextSource>.Instance, settings =>
+				{
+					if (settings.ClientName != null)
+					{
+						lock (_lockObject)
+						{
+							ActiveConnections++;
+							PeakConnections = Math.Max(PeakConnections, ActiveConnections);
+						}
+					}
+					return Task.FromResult<IPerforceConnection>(new DiscoveryConnection(this, settings));
+				});
+			}
+
+			public void Dispose() => Directory.Delete(_root, recursive: true);
+
+			void DisposeClient(string? client)
+			{
+				if (client != null)
+				{
+					lock (_lockObject)
+					{
+						ActiveConnections--;
+					}
+					ClientDisposed?.Invoke(client);
+				}
+			}
+
+			async Task<byte[]> ReadCommandAsync(string? client, string command, IReadOnlyList<string>? files, CancellationToken token)
+			{
+				token.ThrowIfCancellationRequested();
+				Commands.Enqueue(command);
+				switch (command)
+				{
+					case "info":
+						if (client != null)
+						{
+							await BeforeClientInfoAsync(client, token);
+						}
+						return Record(("userName", "user"), ("clientHost", "HOST"), ("ServerID", "server-id"),
+							("clientRoot", _root), ("clientStream", Stream), ("caseHandling", "insensitive"));
+					case "clients":
+						return Enumerable.Range(0, _clientCount).SelectMany(index => Record(
+							("client", $"client-{index}"), ("Owner", "user"), ("Host", "HOST"), ("Root", _root),
+							("Update", "0"), ("Access", "0"), ("Options", "noallwrite noclobber nocompress unlocked nomodtime normdir"),
+							("SubmitOptions", "submitunchanged"), ("LineEnd", "local"), ("Stream", "//Depot/Listed"))).ToArray();
+					case "have":
+						return Record(("depotFile", "//Depot/Bound/Game.uproject"), ("clientFile", $"//{client}/Game.uproject"),
+							("path", ProjectFile), ("haveRev", "1"));
+					case "fstat":
+						bool isProject = files?.Contains("//Depot/Bound/Game.uproject") == true;
+						return Record(("depotFile", isProject ? "//Depot/Bound/Game.uproject" : "//Depot/Bound/Engine/Build/Build.version"),
+							("clientFile", PerforceUtils.EscapePath(isProject ? ProjectFile : MarkerFile)), ("isMapped", ""), ("haveRev", "1"));
+					default:
+						throw new InvalidOperationException("Unexpected Perforce command: " + command);
+				}
+			}
+
+			static byte[] Record(params (string Name, string? Value)[] fields)
+			{
+				return PerforceRecord.FromFields(new[] { new KeyValuePair<string, object>("code", "stat") }
+					.Concat(fields.Where(field => field.Value != null).Select(field => new KeyValuePair<string, object>(field.Name, field.Value!))), false).Serialize();
+			}
+
+			sealed class DiscoveryConnection : IPerforceConnection
+			{
+				readonly DiscoveryServer _server;
+				public IPerforceSettings Settings { get; }
+				public ILogger Logger => NullLogger.Instance;
+				public Tracer Tracer => PerforceConnection.DefaultTracer;
+
+				public DiscoveryConnection(DiscoveryServer server, PerforceSettings settings)
+				{
+					_server = server;
+					Settings = settings;
+				}
+
+				public IPerforceOutput Command(string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments, byte[]? inputData, string? promptResponse, bool interceptIo)
+					=> new DiscoveryOutput(token => _server.ReadCommandAsync(Settings.ClientName, command, fileArguments, token));
+
+				public PerforceRecord CreateRecord(List<KeyValuePair<string, object>> fields) => PerforceRecord.FromFields(fields, false);
+				public void Dispose() => _server.DisposeClient(Settings.ClientName);
+			}
+
+			sealed class DiscoveryOutput : IPerforceOutput
+			{
+				readonly Func<CancellationToken, Task<byte[]>> _read;
+				bool _readCompleted;
+				public ReadOnlyMemory<byte> Data { get; private set; }
+
+				public DiscoveryOutput(Func<CancellationToken, Task<byte[]>> read) => _read = read;
+				public async Task<bool> ReadAsync(CancellationToken token)
+				{
+					if (_readCompleted)
+					{
+						return false;
+					}
+					Data = await _read(token);
+					_readCompleted = true;
+					return !Data.IsEmpty;
+				}
+				public void Discard(int numBytes) => Data = Data.Slice(numBytes);
+				public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+			}
 		}
 
 		static StringComparer LocalPathComparer => ProjectContextPath.Comparer;

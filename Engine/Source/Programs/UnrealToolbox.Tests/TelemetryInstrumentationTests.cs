@@ -933,6 +933,245 @@ namespace UnrealToolbox.Tests
 			Assert.Single(telemetry.Events, x => x.EventName == ToolboxTelemetryEventNames.ToolUpdateCompleted);
 		}
 
+		[Theory]
+		[InlineData(true, false, "none", 1)]
+		[InlineData(false, false, "unknown", 2)]
+		[InlineData(false, true, "timeout", 2)]
+		public async Task WorkspaceDiscoveryTelemetryDistinguishesFreshResultsFromCachedFallback(bool complete, bool timedOut, string errorKind, int returnedCount)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ProjectContext cached = MakeTelemetryContext("cached-private-workspace");
+			ProjectContext discovered = MakeTelemetryContext("discovered-private-workspace");
+			FileReference cacheFile = FileReference.Combine(_tempRoot, "ProjectContexts.json");
+			new ProjectContextCache(cacheFile).Save(new ProjectContextSnapshot { Contexts = new[] { cached } }, DateTimeOffset.UtcNow);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			ContextProvider provider = new ContextProvider(async token =>
+			{
+				await release.Task.WaitAsync(token);
+				return new ProjectContextDiscoveryResult(new[] { discovered }, complete) { TimedOut = timedOut };
+			});
+			await using ProjectContextService service = new ProjectContextService(new[] { provider }, NullLogger<ProjectContextService>.Instance, TimeSpan.FromSeconds(5), cacheFile, null, telemetry, CreateBuilder(telemetry));
+			await service.GetSnapshotAsync();
+
+			Task<ProjectContextSnapshot> first = service.RefreshAsync();
+			Task<ProjectContextSnapshot> second = service.RefreshAsync();
+			release.SetResult();
+			await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+
+			ToolboxTelemetryEvent measurement = Assert.Single(telemetry.Events, item => item.EventName == ToolboxTelemetryEventNames.WorkspaceDiscoveryCompleted);
+			Assert.Equal(complete, measurement.Properties["success"]);
+			Assert.Equal(complete, measurement.Properties["isAuthoritative"]);
+			Assert.Equal(errorKind, measurement.Properties["errorKind"]);
+			Assert.Equal(1, measurement.Properties["providerCount"]);
+			Assert.Equal(timedOut ? 1 : 0, measurement.Properties["timedOutProviderCount"]);
+			Assert.Equal(1, measurement.Properties["discoveredContextCount"]);
+			Assert.Equal(returnedCount, measurement.Properties["returnedContextCount"]);
+			Assert.Equal(returnedCount, measurement.Properties["availableContextCount"]);
+			Assert.Equal(!complete, measurement.Properties["usedCachedResult"]);
+			Assert.True(Assert.IsType<long>(measurement.Properties["durationMs"]) >= 0);
+			string payload = JsonSerializer.Serialize(measurement);
+			Assert.DoesNotContain("private-workspace", payload);
+			Assert.DoesNotContain("private-project", payload);
+		}
+
+		[Fact]
+		public async Task WorkspaceDiscoveryRetryReportsOriginalTaskTimeout()
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int attempts = 0;
+			ContextProvider provider = new ContextProvider(async token =>
+			{
+				Interlocked.Increment(ref attempts);
+				await release.Task;
+				token.ThrowIfCancellationRequested();
+				return new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), true);
+			});
+			await using ProjectContextService service = new ProjectContextService(new[] { provider }, NullLogger<ProjectContextService>.Instance, TimeSpan.FromSeconds(1), null, null, telemetry, CreateBuilder(telemetry));
+			try
+			{
+				ProjectContextSnapshot first = await service.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(first.IsComplete);
+
+				Task<ProjectContextSnapshot> retry = service.RefreshAsync();
+				Assert.Equal(1, attempts);
+				release.TrySetResult();
+				ProjectContextSnapshot second = await retry.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.False(second.IsComplete);
+				Assert.Contains("timed out", Assert.Single(second.Statuses).Message);
+				Assert.Equal(1, attempts);
+				ToolboxTelemetryEvent[] measurements = telemetry.Events.Where(item => item.EventName == ToolboxTelemetryEventNames.WorkspaceDiscoveryCompleted).ToArray();
+				Assert.Equal(2, measurements.Length);
+				Assert.Equal("timeout", measurements[1].Properties["errorKind"]);
+				Assert.Equal(1, measurements[1].Properties["timedOutProviderCount"]);
+			}
+			finally
+			{
+				release.TrySetResult();
+			}
+		}
+
+		[Theory]
+		[InlineData(false, "timeout", 1)]
+		[InlineData(true, "cancelled", 0)]
+		public async Task WorkspaceDiscoveryTelemetrySeparatesProviderBudgetFromShutdown(bool shutdown, string errorKind, int timeoutCount)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			ContextProvider provider = new ContextProvider(async token =>
+			{
+				started.SetResult();
+				await Task.Delay(Timeout.Infinite, token);
+				return new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), true);
+			});
+			await using ProjectContextService service = new ProjectContextService(new[] { provider }, NullLogger<ProjectContextService>.Instance, shutdown ? TimeSpan.FromSeconds(5) : TimeSpan.FromMilliseconds(100), null, null, telemetry, CreateBuilder(telemetry));
+
+			Task<ProjectContextSnapshot> refresh = service.RefreshAsync();
+			if (shutdown)
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await service.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			await refresh.WaitAsync(TimeSpan.FromSeconds(5));
+
+			ToolboxTelemetryEvent measurement = Assert.Single(telemetry.Events);
+			Assert.Equal(ToolboxTelemetryEventNames.WorkspaceDiscoveryCompleted, measurement.EventName);
+			Assert.Equal(false, measurement.Properties["success"]);
+			Assert.Equal(errorKind, measurement.Properties["errorKind"]);
+			Assert.Equal(timeoutCount, measurement.Properties["timedOutProviderCount"]);
+			Assert.Equal(0, measurement.Properties["returnedContextCount"]);
+		}
+
+		[Theory]
+		[InlineData("fresh", true)]
+		[InlineData("stale", true)]
+		[InlineData("missing", false)]
+		[InlineData("invalid", false)]
+		public async Task WorkspaceCacheTelemetryReportsReadOutcome(string reason, bool loaded)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			FileReference cacheFile = FileReference.Combine(_tempRoot, "ProjectContexts.json");
+			if (loaded)
+			{
+				new ProjectContextCache(cacheFile).Save(new ProjectContextSnapshot { Contexts = new[] { MakeTelemetryContext("cached-private-workspace") } }, DateTimeOffset.UtcNow.AddDays(reason == "stale" ? -2 : 0));
+			}
+			else if (reason == "invalid")
+			{
+				DirectoryReference.CreateDirectory(_tempRoot);
+				FileReference.WriteAllText(cacheFile, "invalid-private-cache");
+			}
+			await using ProjectContextService service = new ProjectContextService(Array.Empty<IProjectContextProvider>(), NullLogger<ProjectContextService>.Instance, TimeSpan.FromSeconds(5), cacheFile, null, telemetry, CreateBuilder(telemetry));
+
+			await service.GetSnapshotAsync();
+
+			ToolboxTelemetryEvent measurement = Assert.Single(telemetry.Events);
+			Assert.Equal(ToolboxTelemetryEventNames.WorkspaceCacheLoadCompleted, measurement.EventName);
+			Assert.Equal(loaded, measurement.Properties["success"]);
+			Assert.Equal(reason == "invalid" ? "failed" : reason, measurement.Properties["reason"]);
+			Assert.Equal(loaded ? 1 : 0, measurement.Properties["returnedContextCount"]);
+			Assert.DoesNotContain("private", JsonSerializer.Serialize(measurement));
+		}
+
+		[Theory]
+		[InlineData("none", false)]
+		[InlineData("cancelled", false)]
+		[InlineData("unknown", false)]
+		[InlineData("none", true)]
+		[InlineData("cancelled", true)]
+		public async Task WorkspaceProfileTelemetryPreservesGenerationOutcomeAndPrivacy(string errorKind, bool telemetryFails)
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry { ThrowOnRecord = telemetryFails };
+			ProjectContext context = MakeTelemetryContext("generated-private-workspace");
+			ContextProvider provider = new ContextProvider(_ => Task.FromResult(new ProjectContextDiscoveryResult(new[] { context }, true)));
+			await using ProjectContextService service = new ProjectContextService(new[] { provider }, NullLogger<ProjectContextService>.Instance, TimeSpan.FromSeconds(5));
+			IWorkspaceProfileGenerator generator = errorKind == "none" ? new WorkspaceProfileGenerator() : new FailingWorkspaceProfileGenerator(errorKind == "cancelled" ? new OperationCanceledException() : new Exception("private-failure"));
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, service, generator, _configFile, _toolsDir);
+			IToolCatalogItem item = AddInstalledTool(catalog, "workspace-tool", new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					WorkspaceTool = true,
+					Name = "$(DisplayName)",
+					FileName = "LauncherTool.exe",
+					Arguments = new List<string> { "$(ProjectFile)" }
+				}
+			});
+
+			if (errorKind == "cancelled")
+			{
+				await Assert.ThrowsAsync<OperationCanceledException>(() => catalog.RefreshWorkspaceProfilesAsync(CancellationToken.None));
+			}
+			else
+			{
+				await catalog.RefreshWorkspaceProfilesAsync(CancellationToken.None);
+			}
+			catalog.UpdateMainThread();
+
+			Assert.Equal(errorKind == "none" ? 1 : 0, Assert.IsAssignableFrom<IToolProfileCatalogItem>(item).GetProfiles().Count);
+			if (telemetryFails)
+			{
+				Assert.Empty(telemetry.Events);
+			}
+			else
+			{
+				ToolboxTelemetryEvent measurement = Assert.Single(telemetry.Events, entry => entry.EventName == ToolboxTelemetryEventNames.WorkspaceProfilesGenerated && Equals(entry.Properties["stage"], "discovered"));
+				Assert.Equal(errorKind == "none", measurement.Properties["success"]);
+				Assert.Equal(errorKind, measurement.Properties["errorKind"]);
+				Assert.Equal(true, measurement.Properties["isAuthoritative"]);
+				Assert.Equal(1, measurement.Properties["returnedContextCount"]);
+				Assert.Equal(errorKind == "none" ? 1 : 0, measurement.Properties["returnedProfileCount"]);
+				Assert.DoesNotContain("private", JsonSerializer.Serialize(measurement));
+			}
+		}
+
+		sealed class FailingWorkspaceProfileGenerator(Exception exception) : IWorkspaceProfileGenerator
+		{
+			public IReadOnlyList<WorkspaceToolProfile> GenerateProfiles(ToolCommand template, IReadOnlyList<ProjectContext> contexts) => throw exception;
+		}
+
+		[Fact]
+		public async Task WorkspaceTelemetryFailureDoesNotBlockDiscovery()
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry { ThrowOnRecord = true };
+			ContextProvider provider = new ContextProvider(_ => Task.FromResult(new ProjectContextDiscoveryResult(new[] { MakeTelemetryContext("private-workspace") }, true)));
+			await using ProjectContextService service = new ProjectContextService(new[] { provider }, NullLogger<ProjectContextService>.Instance, TimeSpan.FromSeconds(5), null, null, telemetry, CreateBuilder(telemetry));
+
+			ProjectContextSnapshot snapshot = await service.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.True(snapshot.IsComplete);
+			Assert.Single(snapshot.Contexts);
+		}
+
+		ProjectContext MakeTelemetryContext(string workspaceKey)
+		{
+			string root = Path.Combine(_tempRoot.FullName, workspaceKey);
+			Directory.CreateDirectory(root);
+			string projectFile = Path.Combine(root, "private-project.uproject");
+			File.WriteAllText(projectFile, String.Empty);
+			SourceWorkspaceId workspaceId = new SourceWorkspaceId { ProviderId = "private-provider", WorkspaceKey = workspaceKey };
+			Dictionary<string, string> properties = new Dictionary<string, string>
+			{
+				["DisplayName"] = workspaceKey,
+				["ProjectFile"] = projectFile,
+				["BranchDir"] = root,
+			};
+			return new ProjectContext
+			{
+				Id = new ProjectContextId { WorkspaceId = workspaceId, ProjectPath = Path.GetFileName(projectFile) },
+				Workspace = new SourceWorkspace { Id = workspaceId, RootDirectory = root, DisplayName = workspaceKey, Properties = properties },
+				ProjectFile = projectFile,
+				Availability = ProjectContextAvailability.Available,
+				Properties = properties
+			};
+		}
+
+		sealed class ContextProvider(Func<CancellationToken, Task<ProjectContextDiscoveryResult>> discover) : IProjectContextProvider
+		{
+			public string ProviderId => "private-provider";
+			public Task<ProjectContextDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken) => discover(cancellationToken);
+		}
+
 		IToolCatalogItem AddInstalledTool(ToolCatalog catalog, string toolName, ToolConfig config)
 		{
 			ToolId toolId = new ToolId(toolName);
@@ -988,6 +1227,7 @@ namespace UnrealToolbox.Tests
 			readonly TaskCompletionSource<ToolboxTelemetryEvent> _uninstallCompleted = new TaskCompletionSource<ToolboxTelemetryEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
 			readonly TaskCompletionSource<ToolboxTelemetryEvent> _updateCompleted = new TaskCompletionSource<ToolboxTelemetryEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
 			readonly TaskCompletionSource<ToolboxTelemetryEvent> _installCompleted = new TaskCompletionSource<ToolboxTelemetryEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+			public bool ThrowOnRecord { get; init; }
 			public string SessionId { get; } = "session-1";
 			public List<ToolboxTelemetryEvent> Events { get; } = new List<ToolboxTelemetryEvent>();
 			public int FlushCount { get; private set; }
@@ -997,6 +1237,10 @@ namespace UnrealToolbox.Tests
 
 			public void Record(ToolboxTelemetryEvent telemetryEvent)
 			{
+				if (ThrowOnRecord)
+				{
+					throw new IOException("Telemetry unavailable");
+				}
 				lock (_lockObject)
 				{
 					Events.Add(telemetryEvent);

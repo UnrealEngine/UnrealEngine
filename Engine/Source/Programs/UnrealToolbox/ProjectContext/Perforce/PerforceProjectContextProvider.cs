@@ -35,14 +35,14 @@ namespace UnrealToolbox
 			ProjectContextDiscoveryResult[] results = await Task.WhenAll(GetConnections().Select(connection => DiscoverConnectionAsync(connection, cancellationToken)));
 			return new ProjectContextDiscoveryResult(results.SelectMany(result => result.Contexts).DistinctBy(context => context.Id).ToArray(), results.All(result => result.IsComplete))
 			{
-				Statuses = results.SelectMany(result => result.Statuses).ToArray()
+				Statuses = results.SelectMany(result => result.Statuses).ToArray(),
+				TimedOut = results.Any(result => result.TimedOut)
 			};
 		}
 
 		async Task<ProjectContextDiscoveryResult> DiscoverConnectionAsync(PerforceConnectionEntry entry, CancellationToken cancellationToken)
 		{
-			using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-			timeout.CancelAfter(TimeSpan.FromSeconds(30));
+			using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 			try
 			{
 				string? validationError = entry.Validate();
@@ -59,7 +59,8 @@ namespace UnrealToolbox
 						&& String.Equals(entry.UserName, _defaults.UserName, StringComparison.Ordinal) ? _defaults.Password : null
 				};
 				_logger.LogInformation("Discovering Perforce workspaces on {Server} for {User}", entry.ServerAndPort, entry.UserName);
-				PerforceDiscoveryResult discovery = await _source.DiscoverAsync(settings, timeout.Token);
+				PerforceDiscoveryResult discovery = await _source.DiscoverAsync(settings, timeout.Token, cancellationToken);
+				cancellationToken.ThrowIfCancellationRequested();
 				ProjectContextDiscoveryResult result = CreateContexts(discovery, entry);
 				int workspaceCount = Math.Max(discovery.EligibleWorkspaceCount, discovery.Workspaces.Count);
 				int availableCount = result.Contexts.Count(context => context.Availability == ProjectContextAvailability.Available);
@@ -72,6 +73,10 @@ namespace UnrealToolbox
 				{
 					message += $" {discovery.Issues.Count} workspaces could not be inspected. See the log for details.";
 				}
+				if (discovery.TimedOut)
+				{
+					message += " Discovery timed out. Completed workspaces have been retained. Refresh to try again.";
+				}
 				_logger.LogInformation("Perforce discovery on {Server}: {Result}", entry.ServerAndPort, message);
 				return result with { Statuses = new[] { new ProjectContextDiscoveryStatus(entry.DisplayName, message, result.IsComplete) } };
 			}
@@ -82,7 +87,7 @@ namespace UnrealToolbox
 			catch (OperationCanceledException)
 			{
 				_logger.LogWarning("Perforce discovery timed out on {Server}", entry.ServerAndPort);
-				return ConnectionFailure(entry, "Discovery timed out. Check the connection and refresh workspaces.");
+				return ConnectionFailure(entry, "Discovery timed out. Check the connection and refresh workspaces.") with { TimedOut = true };
 			}
 			catch (Exception ex)
 			{
@@ -153,7 +158,7 @@ namespace UnrealToolbox
 				}
 			}
 
-			return new ProjectContextDiscoveryResult(contexts, discovery.Issues.All(issue => !issue.IsTransient));
+			return new ProjectContextDiscoveryResult(contexts, !discovery.TimedOut && discovery.Issues.All(issue => !issue.IsTransient)) { TimedOut = discovery.TimedOut };
 		}
 
 		static ProjectContext CreateContext(
