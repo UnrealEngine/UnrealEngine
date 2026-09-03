@@ -18,7 +18,7 @@ enum class ECompositeColorKeyerVisualization : uint8
 	Alpha = 2
 };
 
-/** Background screen color type (red, green or blue).*/
+/** Background screen color type used by the legacy keyer (red, green or blue). */
 UENUM(BlueprintType)
 enum class ECompositeColorKeyerScreenType : uint8
 {
@@ -51,7 +51,9 @@ enum class ECompositeKeyerSource : uint8
 };
 
 /**
- * Extracts alpha from a colored background (red, green or blue) using chroma keying.
+ * Extracts alpha from a colored background using color difference keying.
+ * Chroma Projection keying is opt-in via Composite.ColorKeyer.UseChromaProjection.
+ * Accepts premultiplied input by default and always produces premultiplied output.
  * Supports clean-plate differencing, despill and denoising.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Color Keyer"))
@@ -106,7 +108,11 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCleanPlate(UTexture* InValue);
 
-	/** Type of screen color (required). The keyer works best against red, green or blue backgrounds. */
+	/** Whether input RGB is premultiplied by opacity. Disable for straight-alpha sources. Output is always premultiplied, so leave enabled when chaining keyers. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	bool bInputIsPremultiplied = true;
+
+	/** Backing channel for the legacy keyer. Chroma Projection derives its direction from the key color or clean plate instead. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetScreenType, BlueprintSetter = SetScreenType, Category = "Composite")
 	ECompositeColorKeyerScreenType ScreenType;
 
@@ -135,16 +141,16 @@ public:
 	float PlateTexturePreviewSize = 5.0f;
 #endif
 	
-	/** Weight of the foreground red channel contributing to the key matte hardness. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeColorKeyerScreenType::Red"))
+	/** Weight of red contributing to the key matte. Legacy ignores the selected backing channel's weight; Chroma Projection weights channels opposing the key color or clean-plate chroma. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float RedWeight;
 
-	/** Weight of the foreground green channel contributing to the key matte hardness. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeColorKeyerScreenType::Green"))
+	/** Weight of green contributing to the key matte. Legacy ignores the selected backing channel's weight; Chroma Projection weights channels opposing the key color or clean-plate chroma. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float GreenWeight;
 
-	/** Weight of the foreground blue channel contributing to the key matte hardness. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeColorKeyerScreenType::Blue"))
+	/** Weight of blue contributing to the key matte. Legacy ignores the selected backing channel's weight; Chroma Projection weights channels opposing the key color or clean-plate chroma. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (UIMin = 0.0f, UIMax = 1.0f))
 	float BlueWeight;
 
 	/** Thresholds any alpha value outside the specified range to zero or one respectively, with linear interpolation in-between. */
@@ -185,7 +191,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bDespillOnly;
 
-	/** Invert the alpha key. */
+	/** Invert this key before multiplying by existing input coverage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bInvertAlpha;
 
@@ -214,6 +220,10 @@ public:
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 public:
+	/** Whether input RGB is premultiplied by opacity. Disable for straight-alpha sources. Output is always premultiplied, so leave enabled when chaining keyers. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	bool bInputIsPremultiplied = true;
+
 	/** Luminance range [min, max] that maps to alpha [0, 1]. Pixels with luminance below min are fully transparent; above max are fully opaque. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (ClampMin = 0.0f, ClampMax = 1.0f, UIMin = 0.0f, UIMax = 1.0f))
 	FVector2f LumaRange;
@@ -222,7 +232,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	ECompositeColorKeyerVisualization Visualization;
 
-	/** Invert the alpha key. */
+	/** Invert this key before multiplying by existing input coverage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bInvertAlpha;
 
@@ -257,8 +267,10 @@ namespace UE
 
 				/** Whether this proxy uses chroma or luma keying. */
 				ECompositeColorKeyerMode          KeyerMode              = ECompositeColorKeyerMode::Chroma;
-				/** Background screen color used to drive the key algorithm. */
+				/** Explicit backing channel used only by the legacy keyer. */
 				ECompositeColorKeyerScreenType    ScreenType             = ECompositeColorKeyerScreenType::Green;
+				/** Input interpretation; output is always premultiplied. */
+				bool bInputIsPremultiplied = true;
 				/** Static background reference color; used when no clean plate is provided. */
 				FLinearColor                      KeyColor;
 				/** Shader parameter vector: (RedWeight, GreenWeight, BlueWeight, DespillStrength). */
@@ -273,7 +285,7 @@ namespace UE
 				ECompositeDenoiseMethod           DenoiseMethod          = ECompositeDenoiseMethod::None;
 				/** When true, only despill is applied; alpha is left unchanged. */
 				bool                              bDespillOnly           = false;
-				/** When true, the output alpha is inverted (1 − alpha). */
+				/** When true, this key is inverted before applying input coverage. */
 				bool                              bInvertAlpha           = false;
 				/** When true, luminance is computed in display (sRGB encoding) space to match other tools. */
 				bool                              bDisplaySpaceLuminance = false;

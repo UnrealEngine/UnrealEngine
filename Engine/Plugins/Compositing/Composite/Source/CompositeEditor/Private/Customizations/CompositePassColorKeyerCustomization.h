@@ -65,6 +65,9 @@ private:
 	/** Cached detail layout builder pointer, used to manually refresh the details panel */
 	TWeakPtr<IDetailLayoutBuilder> CachedDetailBuilder;
 
+	/** Legacy backing selection, hidden while Chroma Projection is enabled. */
+	TSharedPtr<IPropertyHandle> ScreenTypeHandle;
+
 	/** Property handle for UCompositePassColorKeyer.KeyerSource property */
 	TSharedPtr<IPropertyHandle> KeyerSourceHandle;
 

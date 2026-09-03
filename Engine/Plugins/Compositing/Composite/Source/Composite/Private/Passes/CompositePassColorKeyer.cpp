@@ -4,6 +4,7 @@
 
 #include "CompositeMediaProfileSource.h"
 #include "Engine/Texture.h"
+#include "HAL/IConsoleManager.h"
 #include "Passes/CompositeCorePassProxy.h"
 #include "PixelShaderUtils.h"
 #include "RenderGraphUtils.h"
@@ -21,6 +22,13 @@
 DECLARE_GPU_STAT_NAMED(FCompositeDenoise, TEXT("Composite.Denoise"));
 DECLARE_GPU_STAT_NAMED(FCompositeColorKeyer, TEXT("Composite.ColorKeyer"));
 
+static TAutoConsoleVariable<int32> CVarCompositeUseChromaProjection(
+	TEXT("Composite.ColorKeyer.UseChromaProjection"),
+	0,
+	TEXT("Use Chroma Projection keying. 0: legacy RGB keyer (default), 1: Chroma Projection.\n")
+	TEXT("Legacy uses ScreenType; Chroma Projection derives its direction from the key color or clean plate. Does not affect luma keying."),
+	ECVF_RenderThreadSafe);
+
 class FCompositePassDenoiseShader : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FCompositePassDenoiseShader);
@@ -29,6 +37,8 @@ class FCompositePassDenoiseShader : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
+		SHADER_PARAMETER(uint32, bInputIsPremultiplied)
+		SHADER_PARAMETER(uint32, bInputInvertedAlpha)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -49,7 +59,8 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 	class FUseCleanPlate : SHADER_PERMUTATION_BOOL("USE_CLEAN_PLATE");
 	class FDespillOnly : SHADER_PERMUTATION_BOOL("USE_DESPILL_ONLY");
 	class FUseChromaShift : SHADER_PERMUTATION_BOOL("USE_CHROMA_SHIFT");
-	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate, FDespillOnly, FUseChromaShift>;
+	class FUseChromaProjection : SHADER_PERMUTATION_BOOL("USE_CHROMA_PROJECTION");
+	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate, FDespillOnly, FUseChromaShift, FUseChromaProjection>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
@@ -60,6 +71,8 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, Params0)
 		SHADER_PARAMETER(FVector4f, Params1)
 		SHADER_PARAMETER(uint32, KeyerMode)
+		SHADER_PARAMETER(uint32, bInputIsPremultiplied)
+		SHADER_PARAMETER(uint32, bInputInvertedAlpha)
 		SHADER_PARAMETER(uint32, bDisplaySpaceLuminance)
 		SHADER_PARAMETER(uint32, ScreenType)
 		SHADER_PARAMETER(uint32, Visualization)
@@ -67,12 +80,23 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, bInvertAlpha)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		// Despill-only skips key extraction, so both algorithms share the non-projection variant.
+		if (PermutationVector.Get<FDespillOnly>() && PermutationVector.Get<FUseChromaProjection>())
+		{
+			return false;
+		}
+		return FGlobalShader::ShouldCompilePermutation(Parameters);
+	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FCompositePassDenoiseShader, "/Plugin/Composite/Private/CompositeDenoise.usf", "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FCompositePassColorKeyerShader, "/Plugin/Composite/Private/CompositeColorKeyer.usf", "MainPS", SF_Pixel);
 
-static FScreenPassTexture AddColorKeyerDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, EShaderPlatform InShaderPlatform)
+static FScreenPassTexture AddColorKeyerDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, EShaderPlatform InShaderPlatform, bool bInputIsPremultiplied, bool bInputInvertedAlpha)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDenoise, "Composite.Denoise");
 
@@ -86,6 +110,8 @@ static FScreenPassTexture AddColorKeyerDenoisePass(FRDGBuilder& GraphBuilder, co
 	// Always use point sampling: denoising needs exact texel values for its spatial filter.
 	PassParameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Point>::GetRHI());
 	PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
+	PassParameters->bInputIsPremultiplied = bInputIsPremultiplied;
+	PassParameters->bInputInvertedAlpha = bInputInvertedAlpha;
 
 	TShaderMapRef<FCompositePassDenoiseShader> ComputeShader(GlobalShaderMap);
 	FComputeShaderUtils::AddPass(
@@ -116,7 +142,7 @@ namespace UE::Composite::Private
 
 		if (DenoiseMethod != ECompositeDenoiseMethod::None)
 		{
-			Input = AddColorKeyerDenoisePass(GraphBuilder, Input, InView.GetShaderPlatform());
+			Input = AddColorKeyerDenoisePass(GraphBuilder, Input, InView.GetShaderPlatform(), bInputIsPremultiplied, Metadata.bInvertedAlpha);
 		}
 
 		// If the override output is provided, it means that this is the last pass in post processing.
@@ -140,6 +166,8 @@ namespace UE::Composite::Private
 		PassParameters->Params0 = Params0;
 		PassParameters->Params1 = Params1;
 		PassParameters->KeyerMode = static_cast<uint32>(KeyerMode);
+		PassParameters->bInputIsPremultiplied = bInputIsPremultiplied;
+		PassParameters->bInputInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
 		PassParameters->bDisplaySpaceLuminance = static_cast<uint32>(bDisplaySpaceLuminance);
 		PassParameters->ScreenType = static_cast<uint32>(ScreenType);
 		PassParameters->Visualization = static_cast<uint32>(Visualization);
@@ -173,6 +201,8 @@ namespace UE::Composite::Private
 		PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(CleanPlateResource != nullptr);
 		PermutationVector.Set<FCompositePassColorKeyerShader::FDespillOnly>(bDespillOnly);
 		PermutationVector.Set<FCompositePassColorKeyerShader::FUseChromaShift>(!FMath::IsNearlyZero(Params1.W));
+		PermutationVector.Set<FCompositePassColorKeyerShader::FUseChromaProjection>(
+			KeyerMode == ECompositeColorKeyerMode::Chroma && !bDespillOnly && CVarCompositeUseChromaProjection.GetValueOnRenderThread() != 0);
 
 		TShaderMapRef<FCompositePassColorKeyerShader> PixelShader(GlobalShaderMap, PermutationVector);
 		FPixelShaderUtils::AddFullscreenPass(
@@ -228,6 +258,7 @@ FCompositeCorePassProxy* UCompositePassColorKeyer::GetProxy(const UE::CompositeC
 	Proxy->DenoiseMethod = DenoiseMethod;
 	Proxy->bDespillOnly = bDespillOnly;
 	Proxy->bInvertAlpha = bInvertAlpha;
+	Proxy->bInputIsPremultiplied = bInputIsPremultiplied;
 	Proxy->Visualization = Visualization;
 
 	if (KeyerSource == ECompositeKeyerSource::CleanPlate)
@@ -399,6 +430,7 @@ FCompositeCorePassProxy* UCompositePassLumaKeyer::GetProxy(const UE::CompositeCo
 	Proxy->KeyerMode = ECompositeColorKeyerMode::Luma;
 	Proxy->DenoiseMethod = DenoiseMethod;
 	Proxy->bInvertAlpha = bInvertAlpha;
+	Proxy->bInputIsPremultiplied = bInputIsPremultiplied;
 	Proxy->Visualization = Visualization;
 	// Pack LumaRange into Params1.xy (the same slots chroma uses for AlphaThreshold).
 	Proxy->Params1 = FVector4f(LumaRange.X, LumaRange.Y, 0.0f, 0.0f);
@@ -406,4 +438,3 @@ FCompositeCorePassProxy* UCompositePassLumaKeyer::GetProxy(const UE::CompositeCo
 
 	return Proxy;
 }
-

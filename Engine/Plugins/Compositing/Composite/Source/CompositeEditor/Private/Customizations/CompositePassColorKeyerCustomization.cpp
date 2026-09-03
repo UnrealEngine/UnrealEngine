@@ -14,6 +14,7 @@
 #include "Editor.h"
 #include "EditorAssetLibrary.h"
 #include "FileHelpers.h"
+#include "HAL/IConsoleManager.h"
 #include "IContentBrowserSingleton.h"
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
@@ -40,6 +41,12 @@
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FCompositePassColorKeyerCustomization"
+
+static bool IsChromaProjectionEnabled()
+{
+	static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("Composite.ColorKeyer.UseChromaProjection"));
+	return CVar && CVar->GetValueOnGameThread() != 0;
+}
 
 class FContentBrowserModule;
 
@@ -431,7 +438,12 @@ void FCompositePassColorKeyerCustomization::CustomizeDetails(IDetailLayoutBuilde
 	// 'Customize' properties that should be above the 'Keyer Settings' custom group
 	DefaultCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, DisplayName), UCompositePassBase::StaticClass()));
 	CustomizeIsEnabledProperty(DetailBuilder, false);
-	DefaultCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, ScreenType)));
+	ScreenTypeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, ScreenType));
+	// Bound attributes update the existing panel when the CVar changes, without resetting any properties.
+	DefaultCategory.AddProperty(ScreenTypeHandle).Visibility(TAttribute<EVisibility>::CreateLambda([]
+	{
+		return IsChromaProjectionEnabled() ? EVisibility::Collapsed : EVisibility::Visible;
+	}));
 
 	KeyerSourceHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, KeyerSource));
 
@@ -493,9 +505,12 @@ void FCompositePassColorKeyerCustomization::CustomizeDetails(IDetailLayoutBuilde
 		CreateRGBNumericEntryWidget()
 	];
 	
-	ColorWeightGroup.AddPropertyRow(RedWeightHandle.ToSharedRef());
-	ColorWeightGroup.AddPropertyRow(GreenWeightHandle.ToSharedRef());
-	ColorWeightGroup.AddPropertyRow(BlueWeightHandle.ToSharedRef());
+	ColorWeightGroup.AddPropertyRow(RedWeightHandle.ToSharedRef())
+		.IsEnabled(TAttribute<bool>::CreateSP(this, &FCompositePassColorKeyerCustomization::IsRGBWeightEditable, RedWeightHandle));
+	ColorWeightGroup.AddPropertyRow(GreenWeightHandle.ToSharedRef())
+		.IsEnabled(TAttribute<bool>::CreateSP(this, &FCompositePassColorKeyerCustomization::IsRGBWeightEditable, GreenWeightHandle));
+	ColorWeightGroup.AddPropertyRow(BlueWeightHandle.ToSharedRef())
+		.IsEnabled(TAttribute<bool>::CreateSP(this, &FCompositePassColorKeyerCustomization::IsRGBWeightEditable, BlueWeightHandle));
 }
 
 void FCompositePassColorKeyerCustomization::CaptureMediaTexture()
@@ -807,12 +822,45 @@ void FCompositePassColorKeyerCustomization::CommitRGBWeightValue(float InNewValu
 
 bool FCompositePassColorKeyerCustomization::IsRGBWeightEditable(TSharedPtr<IPropertyHandle> InPropertyHandle) const
 {
-	if (InPropertyHandle.IsValid())
+	if (!InPropertyHandle.IsValid() || !InPropertyHandle->IsEditable())
 	{
-		return InPropertyHandle->IsEditable();
+		return false;
 	}
 
-	return false;
+	if (IsChromaProjectionEnabled())
+	{
+		return true;
+	}
+
+	if (!ScreenTypeHandle.IsValid())
+	{
+		return false;
+	}
+
+	const auto IsBackingWeight = [this, &InPropertyHandle](ECompositeColorKeyerScreenType ScreenType)
+	{
+		return (ScreenType == ECompositeColorKeyerScreenType::Red && InPropertyHandle == RedWeightHandle)
+			|| (ScreenType == ECompositeColorKeyerScreenType::Green && InPropertyHandle == GreenWeightHandle)
+			|| (ScreenType == ECompositeColorKeyerScreenType::Blue && InPropertyHandle == BlueWeightHandle);
+	};
+	uint8 ScreenType;
+	if (ScreenTypeHandle->GetValue(ScreenType) == FPropertyAccess::Success)
+	{
+		return !IsBackingWeight(static_cast<ECompositeColorKeyerScreenType>(ScreenType));
+	}
+
+	// For mixed selections, enable only weights that are applicable to every keyer.
+	TArray<UObject*> Objects;
+	ScreenTypeHandle->GetOuterObjects(Objects);
+	for (UObject* Object : Objects)
+	{
+		const UCompositePassColorKeyer* Keyer = Cast<UCompositePassColorKeyer>(Object);
+		if (!Keyer || IsBackingWeight(Keyer->GetScreenType()))
+		{
+			return false;
+		}
+	}
+	return !Objects.IsEmpty();
 }
 
 TOptional<float> FCompositePassColorKeyerCustomization::GetRGBWeightMin(TSharedPtr<IPropertyHandle> InPropertyHandle) const
