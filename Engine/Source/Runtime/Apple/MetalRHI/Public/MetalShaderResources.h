@@ -14,6 +14,9 @@ THIRD_PARTY_INCLUDES_START
 #include "metal_irconverter.h"
 THIRD_PARTY_INCLUDES_END
 
+// Must match between offline compilation and every runtime-synthesized function (stage-in, RT wrappers):
+constexpr IRCompatibilityFlags GMetalIRCompatibilityFlags = (IRCompatibilityFlags)(IRCompatibilityFlagBoundsCheck | IRCompatibilityFlagPositionInvariance | IRCompatibilityFlagSampleNanToZero | IRCompatibilityFlagTexWriteRoundingRTZ);
+
 /**
 * Buffer data-types for MetalRHI & MetalSL
 */

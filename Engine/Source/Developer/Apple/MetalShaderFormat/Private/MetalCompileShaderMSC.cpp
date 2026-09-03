@@ -1266,11 +1266,6 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			ExtraArgs.Add(TEXT("-Qembed_debug"));
 			ExtraArgs.Add(TEXT("--ignore-line-directives"));
 		}
-		else if (Input.IsRayTracingShader()) // This is required for RT shaders pending a discussion with Apple
-		{
-			ExtraArgs.Add(TEXT("-Zi"));
-			ExtraArgs.Add(TEXT("-Qembed_debug"));
-		}
 		
 		if (Input.Environment.CompilerFlags.Contains(CFLAG_Debug) || Input.Environment.CompilerFlags.Contains(CFLAG_SkipOptimizationsDXC))
 		{
@@ -1543,7 +1538,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		IRCompiler* CompilerInstance = IRCompilerCreate();
 		IRCompilerSetGlobalRootSignature(CompilerInstance, RootSignature);
 		IRCompilerSetStageInGenerationMode(CompilerInstance, IRStageInCodeGenerationModeUseSeparateStageInFunction);
-		IRCompilerSetCompatibilityFlags(CompilerInstance, (IRCompatibilityFlags)(IRCompatibilityFlagBoundsCheck | IRCompatibilityFlagPositionInvariance | IRCompatibilityFlagSampleNanToZero | IRCompatibilityFlagTexWriteRoundingRTZ));
+		IRCompilerSetCompatibilityFlags(CompilerInstance, GMetalIRCompatibilityFlags);
 		IRCompilerSetMinimumGPUFamily(CompilerInstance, IRGPUFamilyMetal3);
 		IRCompilerSetMinimumDeploymentTarget(CompilerInstance, IROperatingSystem_macOS, "15.0.0");
 		

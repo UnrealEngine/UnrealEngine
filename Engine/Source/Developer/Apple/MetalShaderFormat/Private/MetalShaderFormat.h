@@ -97,6 +97,9 @@ public:
 	// The first line of metal -v, which gives the version
 	const FString& GetCompilerVersionString(EShaderPlatform Platform) const;
 
+	// Metal Shader Converter version, from ir_version.h. The library has no runtime version query.
+	const FString& GetShaderConverterVersionString() const { return MetalShaderConverterVersionString; }
+
 	// Fully qualified path to a process-specific temporary directory on the local machine.
 	// This directory will be destroyed when the toolchain is destroyed
 	const FString& GetLocalTempDir() const
@@ -252,6 +255,8 @@ private:
 	PackedVersion MetalCompilerVersion[AppleSDKCount];
 	// The compiler target version, parsed out of metal -v. This is the number from 'Target: air64-apple-darwin##.##.##'
 	PackedVersion MetalTargetVersion[AppleSDKCount];
+	// Metal Shader Converter version, built from IR_VERSION_* at startup
+	FString MetalShaderConverterVersionString;
 
 	// Names of temporary directories, generated when the toolchain is initialized
 

@@ -1092,6 +1092,7 @@ public:
 		// Retrieve intersection function wrappers and raygen
 		{
 			IRCompiler* CompilerInstance = IRCompilerCreate();
+			IRCompilerSetCompatibilityFlags(CompilerInstance, GMetalIRCompatibilityFlags);
 			
 			IRRayTracingPipelineConfiguration* PipelineConfig = IRRayTracingPipelineConfigurationCreate();
 			IRRayTracingPipelineConfigurationSetPipelineFlags(PipelineConfig, IRRaytracingPipelineFlagNone);
