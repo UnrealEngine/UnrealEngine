@@ -21,11 +21,12 @@ class UCurveEditorReduceFilter : public UCurveEditorFilterBase
 {
 	GENERATED_BODY()
 public:
-	UCurveEditorReduceFilter() 
+	UCurveEditorReduceFilter()
 	{
 		Tolerance = 0.1f;
 		bTryRemoveUserSetTangentKeys = false;
 		SampleRate = FFrameRate(120,1);
+		bKeepOnlyMarkedKeys = false;
 	}
 
 protected:
@@ -33,14 +34,18 @@ protected:
 
 public:
 	/** Minimum change in values required for a key to be considered distinct enough to keep. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "!bKeepOnlyMarkedKeys"))
 	float Tolerance;
-	
+
 	/** Flag whether or not to use SampleRate for sampling between evaluated keys, which allows for removing user-tangent keys. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "!bKeepOnlyMarkedKeys"))
 	bool bTryRemoveUserSetTangentKeys;
-	
+
 	/** Rate at which the curve should be sampled to compare against value tolerance. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bTryRemoveUserSetTangentKeys"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bTryRemoveUserSetTangentKeys && !bKeepOnlyMarkedKeys"))
 	FFrameRate SampleRate;
+
+	/** Remove every key that is not on a mark or inside a mark range, ignoring the settings above. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (DisplayName = "Keep Only Marks or Mark Ranges"))
+	bool bKeepOnlyMarkedKeys;
 };

@@ -88,6 +88,9 @@ public:
 	/** Get the selection range */
 	virtual TRange<FFrameNumber> GetSelectionRange() const override { return TimeSliderArgs.SelectionRange.Get(TRange<FFrameNumber>()); }
 
+	/** Get the current marked frames for this controller, one inclusive frame range per mark or mark range */
+	virtual TArray<TRange<FFrameNumber>> GetMarkedFrameRanges() const override;
+
 	/** Get the current time for the Scrub handle which indicates what range is being evaluated. */
 	virtual FFrameTime GetScrubPosition() const override { return TimeSliderArgs.ScrubPosition.Get(FFrameTime()); }
 
