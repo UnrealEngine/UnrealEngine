@@ -329,4 +329,11 @@ class ULevelEntitySceneComponent : public USceneComponent
 	GENERATED_BODY()
 };
 
+// Obsolete but still referenced by too many assets to be removed. Keeping an empty shell.
+UCLASS(MinimalAPI, collapsecategories, hidden, hidecategories = (Tags, Activation, Cooking, AssetUserData, Collision))
+class ULevelEntityForwardNotificationComponent : public UActorComponent
+{
+	GENERATED_BODY()
+};
+
 #undef UE_API
