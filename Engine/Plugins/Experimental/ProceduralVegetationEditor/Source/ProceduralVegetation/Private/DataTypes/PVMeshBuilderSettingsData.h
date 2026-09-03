@@ -32,7 +32,7 @@ struct FPVDataTypeInfoMeshBuilderMeshDetail : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+	PCG_DECLARE_TYPE_INFO();
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
@@ -60,7 +60,7 @@ struct FPVDataTypeInfoMeshBuilderProfileDetail : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+	PCG_DECLARE_TYPE_INFO();
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
@@ -88,7 +88,7 @@ struct FPVDataTypeInfoMeshBuilderBranchRadius : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+	PCG_DECLARE_TYPE_INFO();
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
@@ -116,7 +116,7 @@ struct FPVDataTypeInfoMeshBuilderDisplacement : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+	PCG_DECLARE_TYPE_INFO();
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
@@ -147,7 +147,7 @@ struct FPVDataTypeInfoMeshBuilderSkeletonShaping : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+	PCG_DECLARE_TYPE_INFO();
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
@@ -175,7 +175,7 @@ struct FPVDataTypeInfoMeshBuilderMaterialDetail : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+	PCG_DECLARE_TYPE_INFO();
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };

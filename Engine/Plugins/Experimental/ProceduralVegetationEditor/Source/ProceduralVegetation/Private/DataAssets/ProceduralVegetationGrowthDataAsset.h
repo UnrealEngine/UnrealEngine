@@ -16,7 +16,7 @@ struct FPVGrowthVariationInfo
 };
 
 UCLASS(BlueprintType)
-class PROCEDURALVEGETATION_API UProceduralVegetationGrowthDataAsset : public UDataAsset
+class UProceduralVegetationGrowthDataAsset : public UDataAsset
 {
 	GENERATED_BODY()
 	
