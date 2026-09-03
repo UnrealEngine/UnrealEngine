@@ -3113,34 +3113,31 @@ UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 {
 	UBA_INIT_DETOUR(dlopen, path, mode);
 
+	const char* virtualPath = path;
+	StringBuffer<> devirt;
+	if (path && *path == '/' && IsVfsEnabled())
+	{
+		devirt.Append(path);
+		if (DevirtualizePath(devirt))
+			path = devirt.data; // Resolve bind aliases before either local loading or remote library lookup.
+	}
+
 	auto runTrue = [&]()
 		{
 			void* res = TRUE_WRAPPER(dlopen)(path, mode);
+			if (res && path && virtualPath && !Equals(path, virtualPath))
+			{
+				// dladdr must report the caller's virtual path, not the devirtualized or staged library path.
+				SCOPED_WRITE_LOCK(g_dlopenStagedToVirtualLock, lock);
+				g_dlopenStagedToVirtual.try_emplace(path, virtualPath);
+			}
 			DEBUG_LOG_TRUE("dlopen", "%s (%i) -> 0x%x", path, mode, res);
 			return res;
 		};
 
 	StringBuffer<> tempBuf;
 	if (g_isUsingLocalBinary || !path || !*path)
-	{
-		if (path && *path == '/' && IsVfsEnabled()) // absolute paths still need VFS devirt or NS-pinned dlopen returns NULL
-		{
-			StringBuffer<> devirt(path);
-			if (DevirtualizePath(devirt))
-			{
-				const char* oldPath = path;
-				path = devirt.data;
-				{
-					SCOPED_WRITE_LOCK(g_dlopenStagedToVirtualLock, lock);
-					g_dlopenStagedToVirtual.try_emplace(path, oldPath);
-				}
-				void* res = TRUE_WRAPPER(dlopen)(path, mode);
-				DEBUG_LOG_TRUE("dlopen", "%s (devirt %s) (%i) -> 0x%x", oldPath, path, mode, res);
-				return res;
-			}
-		}
 		return runTrue();
-	}
 
 #if PLATFORM_MAC
 	if (StartsWith(path, "@rpath/"))
@@ -3159,7 +3156,6 @@ UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 
 	if (!IsKnownSystemFile(ToView(path).GetFileName().data))
 	{
-		const tchar* virtualPath = path;
 		const char* loaderPaths[] = { "/", 0 };
 		bool fetched = false;
 		if (g_handledLibraries.insert(path).second)
@@ -3168,13 +3164,7 @@ UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 			fetched = tempBuf.count > 0 && tempBuf.data[0] == '/';
 		}
 		if (fetched)
-		{
-			// Record staged→virtual so dladdr returns virtual path (HotSpot os::jvm_path derives JAVA_HOME/lib from it).
-			SCOPED_WRITE_LOCK(g_dlopenStagedToVirtualLock, lock);
-			g_dlopenStagedToVirtual.try_emplace(tempBuf.data, virtualPath);
-			lock.Leave();
 			path = tempBuf.data;
-		}
 		else if (const char* name = TStrrchr(path, '/'))
 			path = name + 1;
 	}

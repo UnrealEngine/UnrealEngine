@@ -819,6 +819,15 @@ namespace uba
 			return res;
 		}
 
+		// The filesystem root cannot be removed, even when its directory-table entry has no children.
+		// Reject it before devirtualizing or enumerating it (the POSIX root is keyed by an empty path).
+		if (fixedPath.count == 1 && fixedPath[0] == '/')
+		{
+			error = EBUSY;
+			DEBUG_LOG_DETOURED(funcName, "%s -> -1 (EBUSY, root)", fixedPath.data);
+			return -1;
+		}
+
 		DevirtualizePath(fixedPath);
 
 		StringKey fixedPathKey = ToFilenameKey(fixedPath);

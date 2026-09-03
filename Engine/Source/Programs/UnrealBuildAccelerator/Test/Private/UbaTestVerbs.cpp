@@ -398,7 +398,7 @@ namespace uba
 	VN(Fail_StatThroughFile,        TC("touch=stf mustfail=stat=stf/inside"))
 #if !PLATFORM_WINDOWS
 	// VN(Fail_ReadDir, ...) — read on dir succeeds in remote (UBA returns 0 bytes via CAS path); kernel-level EISDIR not surfaced.
-	VN(Fail_RmdirRoot,              TC("mustfail=rmdir=/"))
+	VN(Fail_RmdirRoot,              TC("mustfail=rmdir=/ isdir=/ mustfail=rmdir=/// isdir=/"))
 	VN(Fail_UnlinkRoot,             TC("mustfail=unlink=/"))
 #endif
 	// VN(Fail_RenameMissing, ...) — hits existing UBA bug: MoveFile-missing-source asserts. See memory project_posix_rename_missing_assert.md
@@ -647,8 +647,10 @@ namespace uba
 		   " passthrough_check=/uba_iter70_pt"))
 
 #if !UBA_BUILD_MACHINE
-	// dlopen VFS-overlay devirt in local-binary mode: rust bindgen via libloading dlopens absolute namespace paths. The local-binary fast path skipped agent fetch but didn't translate VFS overlays — kernel dlopen returned NULL. Fix: DevirtualizePath before TRUE_WRAPPER(dlopen) when g_isUsingLocalBinary && IsVfsEnabled && absolute.
-	VN(BindVfsThenDlopen,           TC("findlibc=/sb/lib/libfake.so dlopenok=/sb/lib/libfake.so"))
+	// Translate bind aliases before both local loading and remote lookup, including aliases with a known-system basename.
+	VN(BindVfsThenDlopen,
+		TC("findlibc=/sb/lib/libfake.so dlopenok=/sb/lib/libfake.so dlopenok=/sb/lib/libfake.so"),
+		TC("findlibc=/sb/lib/libc.so.6 dlopenok=/sb/lib/libc.so.6"))
 #endif
 
 	VN(3P_BuildPyramid,

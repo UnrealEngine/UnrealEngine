@@ -217,7 +217,19 @@ extern "C" int* (*g_glibc_errno_hook_fn)(void) __attribute__((used)) = nullptr;
 extern "C" int* __errno_location()
 {
 	if (auto fn = __atomic_load_n(&g_glibc_errno_hook_fn, __ATOMIC_ACQUIRE))
-		return fn();
+	{
+		// DetourCore runs before the target's _start, so glibc's errno TLS does not exist yet.
+		// Once glibc initializes TLS, its threads (and fork children) have valid FS bases too.
+		static u32 tlsReady = 0;
+		if (__atomic_load_n(&tlsReady, __ATOMIC_ACQUIRE))
+			return fn();
+		u64 fsBase = 0;
+		if (RawSyscall3(SYS_arch_prctl, 0x1003 /* ARCH_GET_FS */, (s64)&fsBase, 0) == 0 && fsBase)
+		{
+			__atomic_store_n(&tlsReady, 1, __ATOMIC_RELEASE);
+			return fn();
+		}
+	}
 	static int errval = 0;
 	return &errval;
 }

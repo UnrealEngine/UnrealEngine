@@ -377,9 +377,12 @@ namespace uba
 			CHECK_TRUE(VisibilityCreateFile(logger, dir, TCV("shadowed.txt"), TCV("disk")));
 			CHECK_TRUE(VisibilityCreateFile(logger, dir, TCV("sibling.txt"), TCV("disk")));
 			session.WriteDirectoryEntries(VisibilityKey(dir), dir);
-			CHECK_TRUE(session.CreateVirtualFile(shadowed.data, "virtual", 7, true, false));
-			CHECK_TRUE(session.CreateVirtualFile(added.data, "virtual", 7, true, false));
-			CHECK_TRUE(session.CreateVirtualFile(onlyOverlay.data, "virtual", 7, true, false));
+			auto getFileInformation = [](FileInformation& out, StringKey, StringView) // Supply metadata directly: this tests lookup lifetime, while PopulateOverlayFiles uses disk metadata on POSIX.
+			{
+				out.size = 7;
+				out.attributes = DefaultAttributes();
+				return true;
+			};
 
 			DirTableSnapshot snapshot;
 			CHECK_TRUE(CreateDirectoryTableSnapshot(snapshot, 16 * 1024 * 1024, nullptr, 0, session.GetDirectoryTableMemory(), session.GetDirectoryTableSize(nullptr).main, nullptr, 0, TC("OverlayResetSnapshot"), logger));
@@ -414,9 +417,8 @@ namespace uba
 					OverlayEditScope scope(overlay);
 					session.ResetOverlay(overlay, nullptr, 0);
 				}
-				StringBuffer<> files;
-				files.Append(shadowed).Append(';').Append(added).Append(';').Append(onlyOverlay);
-				CHECK_TRUE(session.PopulateOverlayFiles(overlay, files));
+				for (auto file : { ToView(shadowed), ToView(added), ToView(onlyOverlay) })
+					CHECK_TRUE(session.PopulateOverlayFile(overlay, file, getFileInformation));
 				reader.InitOverlay(overlay.memory, overlay.size);
 
 				u64 size = 0;

@@ -52,7 +52,7 @@ namespace uba
 	enum : u32 { DirectoryEntryFlag = 0x80000000 };
 	enum : u32 { OverlayParentUnknown = 0x40000000 }; // Unqueried parent; a miss needs a main-table listing.
 	enum : u32 { OverlayParentInvisible = 0x80000000 }; // Other children remain invisible; no disk listing.
-	enum : u32 { OverlayParentFlags = OverlayParentUnknown | OverlayParentInvisible }; // Stored in overlay record sizes for parents that only hold explicit children.
+	enum : u32 { OverlayParentFlags = u32(OverlayParentUnknown) | u32(OverlayParentInvisible) }; // Stored in overlay record sizes for parents that only hold explicit children.
 
 	struct DirTableSize { u32 main = 0; u32 overlay = 0; };
 	inline DirTableSize FromU64(u64 v) { return {u32(v), u32(v >> 32u)}; }

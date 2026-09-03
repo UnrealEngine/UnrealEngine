@@ -761,6 +761,7 @@ namespace uba
 		CHECK_TRUE(storeId != 0 && storeId != u16(~0));
 		client.Disconnect();
 		disconnectClient.Cancel();
+		disconnectServer.Execute();
 		CHECK_TRUE(storage.GetActiveStoreRefCount() == 0);
 
 		UnorderedSet<CasKey> candidates;
