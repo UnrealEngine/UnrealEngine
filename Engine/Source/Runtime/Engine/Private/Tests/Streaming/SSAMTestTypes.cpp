@@ -7,6 +7,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "ContentStreaming.h"
+#include "Engine/StreamableRenderAsset.h"
+#include "Streaming/StreamingManagerTexture.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "Streaming/TextureInstanceView.h"
 
@@ -179,6 +181,14 @@ FSSAMTestEnvironment::FSSAMTestEnvironment()
 	: bDidInit(false)
 	, bWasEnabled(FSimpleStreamableAssetManager::IsEnabled())
 {
+	// Instance has to exist before the enable CVar goes live, otherwise a streaming worker can
+	// enter Process() with IsEnabled() true and nothing to drain.
+	if (!FSimpleStreamableAssetManager::IsInitialized())
+	{
+		FSimpleStreamableAssetManager::Init();
+		bDidInit = true;
+	}
+
 	if (!bWasEnabled)
 	{
 		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableAssets.UseSimpleStreamableAssetManager"));
@@ -188,26 +198,26 @@ FSSAMTestEnvironment::FSSAMTestEnvironment()
 		}
 	}
 
-	if (!FSimpleStreamableAssetManager::GetCriticalSection())
-	{
-		FSimpleStreamableAssetManager::Init();
-		bDidInit = true;
-	}
-
 	WorldWrapper.CreateTestWorld(EWorldType::Game);
 	WorldWrapper.BeginPlayInTestWorld();
 }
 
 FSSAMTestEnvironment::~FSSAMTestEnvironment()
 {
+	// Quiesce the streaming system first. A test that called UpdateResourceStreaming left the
+	// render asset instance task running on the thread pool, and that task drains SSAM using the
+	// components and assets this destructor is about to delete.
+	if (IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::None))
+	{
+		FRenderAssetStreamingManager& StreamingMgr = static_cast<FRenderAssetStreamingManager&>(IStreamingManager::Get().GetRenderAssetStreamingManager());
+		StreamingMgr.FlushAsyncStreamingWork();
+	}
+
 	CleanupAssets();
 	WorldWrapper.DestroyTestWorld(true);
 
-	if (bDidInit)
-	{
-		FSimpleStreamableAssetManager::Shutdown();
-	}
-
+	// Mirror of the constructor order: clear the enable CVar before Shutdown() nulls Instance,
+	// so a Process() call that lands during teardown short-circuits instead of blocking on the lock.
 	if (!bWasEnabled)
 	{
 		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableAssets.UseSimpleStreamableAssetManager"));
@@ -215,6 +225,11 @@ FSSAMTestEnvironment::~FSSAMTestEnvironment()
 		{
 			CVar->Set(0, ECVF_SetByCode);
 		}
+	}
+
+	if (bDidInit)
+	{
+		FSimpleStreamableAssetManager::Shutdown();
 	}
 }
 

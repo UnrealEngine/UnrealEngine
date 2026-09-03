@@ -34,6 +34,7 @@ TRACE_DECLARE_INT_COUNTER(SelfHealedRegistrations, TEXT("StreamableAssets/Simple
 
 
 FSimpleStreamableAssetManager* FSimpleStreamableAssetManager::Instance = nullptr;
+FCriticalSection               FSimpleStreamableAssetManager::CriticalSection;
 FSSAMAssetHandleTable          FSimpleStreamableAssetManager::AssetHandleTable;
 FDelegateHandle                FSimpleStreamableAssetManager::PostGCDelegateHandle;
 int32 FSimpleStreamableAssetManager::GUseSimpleStreamableAssetManager = 0;
@@ -80,7 +81,11 @@ ECVF_SetByGameSetting
 void FSimpleStreamableAssetManager::Init()
 {
 	check(Instance == nullptr);
-	Instance = new FSimpleStreamableAssetManager();
+
+	{
+		FScopedLock ScopedLock(GetCriticalSection(), true);
+		Instance = new FSimpleStreamableAssetManager();
+	}
 
 	// Drain producer queues after every GC pass. Commandlets and cookers don't tick the
 	// streaming manager, so without this the RemovedAssetsRecords queue grows unbounded
@@ -101,12 +106,13 @@ void FSimpleStreamableAssetManager::Shutdown()
 		PostGCDelegateHandle.Reset();
 	}
 
-	// Null first so late producers drop their records (see the Push helpers), flush so in-flight
-	// render commands finish against the live object, then delete. At engine exit the render
-	// thread is already stopped and the flush is a cheap no-op; it matters for live-RT callers
-	// (for example tests).
-	FSimpleStreamableAssetManager* ToDelete = Instance;
-	Instance = nullptr;
+	FSimpleStreamableAssetManager* ToDelete = nullptr;
+	{
+		FScopedLock ScopedLock(GetCriticalSection(), true);
+		ToDelete = Instance;
+		Instance = nullptr;
+	}
+
 	FlushRenderingCommands();
 	delete ToDelete;
 }
@@ -151,9 +157,11 @@ void FSimpleStreamableAssetManager::Process()
 {
 	if (IsEnabled())
 	{
-		check(Instance != nullptr);
-		FScopedLock ScopedLock(GetCriticalSection(), IsEnabled());
-		Instance->UpdateTask_Async();
+		FScopedLock ScopedLock(GetCriticalSection(), true);
+		if (Instance != nullptr)
+		{
+			Instance->UpdateTask_Async();
+		}
 	}
 }
 
@@ -293,18 +301,22 @@ uint32 FSimpleStreamableAssetManager::GetAllocatedSize()
 	constexpr uint32 StaticSize = sizeof(Instance) + sizeof(GUseSimpleStreamableAssetManager) + sizeof(CVarUseSimpleStreamableAssetManager); //-V568
 	if (IsEnabled())
 	{
-		check(Instance != nullptr);
 		FScopedLock SimpleScopedLock(GetCriticalSection(), IsEnabled());
-		return StaticSize + Instance->GetAllocatedSize_Impl();
+		if (Instance != nullptr)
+		{
+			return StaticSize + Instance->GetAllocatedSize_Impl();
+		}
 	}
 	return StaticSize;
 }
 
 void FSimpleStreamableAssetManager::GetAssetReferenceBounds(const UStreamableRenderAsset* Asset, TArray<FBox>& AssetBoxes)
 {
-	check(Instance != nullptr);
 	FScopedLock SimpleScopedLock(GetCriticalSection(), IsEnabled());
-	Instance->GetAssetReferenceBounds_Impl(Asset, AssetBoxes);
+	if (Instance != nullptr)
+	{
+		Instance->GetAssetReferenceBounds_Impl(Asset, AssetBoxes);
+	}
 }
 
 float FSimpleStreamableAssetManager::GetStreamingScaleFactor(const FPrimitiveSceneProxy* InPrimitiveSceneProxy, const FMatrix& LocalToWorld)

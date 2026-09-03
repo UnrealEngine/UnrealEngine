@@ -1419,6 +1419,20 @@ void FRenderAssetStreamingManager::SyncStates(bool bCompleteFullUpdateCycle)
 	UpdatePendingStates(false);
 }
 
+void FRenderAssetStreamingManager::FlushAsyncStreamingWork()
+{
+	check(IsInGameThread());
+	UE::TScopeLock ScopeLock(CriticalSection);
+
+	// SyncStates rather than a bare pair of EnsureCompletion calls: draining the cycle to
+	// ProcessingStage 0 is what reaches ReleaseAsyncViews, and UpdatePendingStates flushes assets
+	// still sitting in PendingStreamingRenderAssets. A caller tearing down the objects this manager
+	// references needs both, not just idle tasks. Note UpdateResourceStreaming restarts
+	// RenderAssetInstanceAsyncWork on its way out, so the EnsureCompletion inside SyncStates has to
+	// stay after that loop.
+	SyncStates(true);
+}
+
 /**
  * Returns the corresponding FStreamingRenderAsset for a texture or mesh.
  */

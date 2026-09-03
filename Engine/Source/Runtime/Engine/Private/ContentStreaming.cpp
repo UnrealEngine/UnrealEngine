@@ -776,11 +776,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FStreamingManagerCollection::~FStreamingManagerCollection()
 {
-	if (FSimpleStreamableAssetManager::IsEnabled())
-	{
-		FSimpleStreamableAssetManager::Shutdown();
-	}
-
 	RemoveStreamingManager(VirtualTextureStreamingManager);
 	delete VirtualTextureStreamingManager;
 	VirtualTextureStreamingManager = nullptr;
@@ -796,6 +791,11 @@ FStreamingManagerCollection::~FStreamingManagerCollection()
 	RemoveStreamingManager(RenderAssetStreamingManager);
 	delete RenderAssetStreamingManager;
 	RenderAssetStreamingManager = nullptr;
+
+	if (FSimpleStreamableAssetManager::IsInitialized())
+	{
+		FSimpleStreamableAssetManager::Shutdown();
+	}
 
 	UE_CLOGF(StreamingManagers.Num() > 0, LogContentStreaming, Display, "There are %d unreleased StreamingManagers", StreamingManagers.Num());
 }

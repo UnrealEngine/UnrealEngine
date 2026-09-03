@@ -73,6 +73,17 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	virtual int32 BlockTillAllRequestsFinished( float TimeLimit = 0.0f, bool bLogResults = false ) override;
 
 	/**
+	 * Bring the streaming system to rest: finish the current update cycle, wait out both async
+	 * tasks, and flush pending state.
+	 *
+	 * UpdateResourceStreaming leaves the render asset instance task running on the thread pool when
+	 * it returns, and that task drains FSimpleStreamableAssetManager. Call this before destroying
+	 * anything the manager or either task references. BlockTillAllRequestsFinished only does the
+	 * same when r.Streaming.SyncStatesWhenBlocking is set, so it is not a substitute.
+	 */
+	void FlushAsyncStreamingWork();
+
+	/**
 	 * Cancels the timed Forced resources (i.e used the Kismet action "Stream In Textures").
 	 */
 	virtual void CancelForcedResources() override;

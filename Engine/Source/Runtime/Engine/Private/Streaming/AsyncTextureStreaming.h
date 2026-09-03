@@ -48,6 +48,10 @@ public:
 
 	FORCEINLINE bool HasAnyView() const { return ViewInfos.Num() > 0; }
 
+	/** SSAM enable state sampled at Init(). Callers driving this data must lock SSAM on this value
+	 *  rather than re-reading the CVar, so the lock and the SSAM calls agree. */
+	FORCEINLINE bool IsSSAMEnabled() const { return bSSAMEnabled; }
+
 	// Release the view. Decrementing the refcounts. 
 	// This must be done on the gamethread as the refcount are not threadsafe.
 	void ReleaseViews()
@@ -91,6 +95,12 @@ private:
 
 	/** list of all static instances based on level index */
 	TArray<int32> StaticInstancesViewLevelIndices;
+
+	/** FSimpleStreamableAssetManager::IsEnabled() sampled once on the game thread in Init().
+	 *  The async task decides whether to take the SSAM lock and whether to call into SSAM from
+	 *  this one value. Reading the CVar again on the task would let a flip between those two
+	 *  decisions run the SSAM calls unlocked. */
+	bool bSSAMEnabled = false;
 };
 
 struct FCompareRenderAssetByRetentionPriority // Bigger retention priority first.

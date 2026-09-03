@@ -91,8 +91,8 @@ public:
 	{
 		FScopedLock(FCriticalSection* InCriticalSection, bool bInShouldLock)
 			: CriticalSection(InCriticalSection)
-			// GetCriticalSection() returns nullptr while Instance is null (pre-Init / post-Shutdown);
-			// fold the null check into bShouldLock so Lock/Unlock are only issued on a live CS.
+			// A null lock means "nothing to lock" rather than a programming error, so fold it into
+			// bShouldLock and spare every caller the branch.
 			, bShouldLock(bInShouldLock && InCriticalSection != nullptr)
 		{
 			if (bShouldLock)
@@ -369,7 +369,13 @@ private:
 	ENGINE_API static int32 GSimpleStreamableAssetManagerConsiderVisibility;
 	
 	static FSimpleStreamableAssetManager* Instance;
-	FCriticalSection CriticalSection;
+
+	// Static (process-lifetime) because it guards Instance's lifetime as well as its data.
+	// Shutdown() holds this lock while it clears Instance, so a consumer that already entered
+	// the lock finishes its work before the pointer goes null and every later lock holder reads
+	// nullptr. An instance-owned lock cannot do that: it would be destroyed underneath the
+	// thread waiting on it.
+	static ENGINE_API FCriticalSection CriticalSection;
 
 	static FDelegateHandle PostGCDelegateHandle;
 
@@ -493,7 +499,12 @@ private:
 
 	static void EnqueueOrReleaseCapturedHandle(FSSAMAssetHandle CapturedHandle, UStreamableRenderAsset* DebugAsset);
 public:
-	static FCriticalSection* GetCriticalSection() { return Instance ? &Instance->CriticalSection : nullptr; }
+	/** Always valid, including before Init and after Shutdown. */
+	static FCriticalSection* GetCriticalSection() { return &CriticalSection; }
+
+	/** True between Init() and Shutdown(). Hold GetCriticalSection() across the query and the work
+	 *  that depends on it, otherwise the answer can go stale before the caller acts on it. */
+	static bool IsInitialized() { return Instance != nullptr; }
 
 	/** Asset handle lifecycle. Callable from any thread, including before Init and after Shutdown.
 	 *  The asset table is a process-lifetime singleton so there is no "no instance" failure mode. */

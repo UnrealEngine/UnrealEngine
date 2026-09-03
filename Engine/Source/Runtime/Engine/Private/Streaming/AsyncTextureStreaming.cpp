@@ -31,6 +31,7 @@ void FAsyncRenderAssetStreamingData::Init(
 {
 	ViewInfos = InViewInfos;
 	LastUpdateTime = InLastUpdateTime;
+	bSSAMEnabled = FSimpleStreamableAssetManager::IsEnabled();
 
 	DynamicInstancesView = DynamicComponentManager.GetAsyncView(true);
 
@@ -67,7 +68,8 @@ void FAsyncRenderAssetStreamingData::Init(
 {
 	ViewInfos = InViewInfos;
 	LastUpdateTime = InLastUpdateTime;
-	
+	bSSAMEnabled = FSimpleStreamableAssetManager::IsEnabled();
+
 	StaticInstancesViews.Reset();
 	StaticInstancesViewIndices.Reset();
 	CulledStaticInstancesViewIndices.Reset();
@@ -122,7 +124,7 @@ void FAsyncRenderAssetStreamingData::UpdateBoundSizes_Async(const FRenderAssetSt
 			CulledStaticInstancesViewIndices.Add(StaticViewIndex);
 		}
 	}
-	if (FSimpleStreamableAssetManager::IsEnabled())
+	if (bSSAMEnabled)
 	{
 		FSimpleStreamableAssetManager::UpdateBoundSizes(ViewInfos, ViewInfoExtras, LastUpdateTime, Settings);
 	}
@@ -183,7 +185,7 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 		const EStreamableRenderAssetType AssetType = StreamingRenderAsset.RenderAssetType;
 		DynamicInstancesView.GetRenderAssetScreenSize(AssetType, RenderAsset, MaxSize, MaxSize_VisibleOnly, MaxNumForcedLODs, MaxAssetSize, bOutputToLog ? TEXT("Dynamic") : nullptr);
 		
-		if (FSimpleStreamableAssetManager::IsAssetRegistered(StreamingRenderAsset.SSAMAssetHandle))
+		if (bSSAMEnabled && FSimpleStreamableAssetManager::IsAssetRegistered(StreamingRenderAsset.SSAMAssetHandle))
 		{
 			// No need to iterate more if render asset is already at maximum resolution.
 			const bool bAlreadyAtMaximumResolution = MaxSize_VisibleOnly >= MaxAssetSize || MaxNumForcedLODs >= StreamingRenderAsset.MaxAllowedMips;
@@ -1056,7 +1058,9 @@ void FRenderAssetStreamingMipCalcTask::DoWork()
 
 	StreamingData.ComputeViewInfoExtras(Settings);
 
-	FSimpleStreamableAssetManager::FScopedLock ScopedLock(FSimpleStreamableAssetManager::GetCriticalSection(), FSimpleStreamableAssetManager::IsEnabled());
+	// Locked from the same sampled flag the SSAM calls below are gated on, so the lock decision and
+	// the call decision can never disagree.
+	FSimpleStreamableAssetManager::FScopedLock ScopedLock(FSimpleStreamableAssetManager::GetCriticalSection(), StreamingData.IsSSAMEnabled());
 
 	// Update the distance and size for each bounds.
 	StreamingData.UpdateBoundSizes_Async(Settings);
