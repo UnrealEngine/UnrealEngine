@@ -43,12 +43,12 @@ namespace AnimationCore
 		const float SoftenedLength = HardLength + SoftDistance * (1.0 - FMath::Exp(-PercentIntoSoftLength));
 
 		// apply the new effector location
-		float FinalAlpha = FMath::Clamp(Alpha, 0.0, 1.0f);
+		const float FinalAlpha = FMath::Clamp(Alpha, 0.0f, 1.0f);
 		if (FinalAlpha < 1.0f)
 		{
 			// alpha blend the softness (optional)
 			const float MaxLength = FMath::Min(CurrentLength, TotalChainLength);
-			const float AlphaBlendedLength = FMath::Lerp(MaxLength, SoftenedLength, Alpha);
+			const float AlphaBlendedLength = FMath::Lerp(MaxLength, SoftenedLength, FinalAlpha);
 			InOutEffectorPosition = RootLocation + StartToEffector * AlphaBlendedLength;
 		}
 		else

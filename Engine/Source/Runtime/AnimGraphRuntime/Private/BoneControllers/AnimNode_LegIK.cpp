@@ -58,6 +58,13 @@ static FVector GetBoneWorldLocation(const FTransform& InBoneTransform, FAnimInst
 #if ENABLE_DRAW_DEBUG
 static void DrawDebugLeg(const FAnimLegIKData& InLegData, FAnimInstanceProxy* MyAnimInstanceProxy, const FColor& InColor)
 {
+	// A caller that solves a leg directly, such as an automation test, owns no proxy. Debug drawing
+	// is optional, so skip it instead of dereferencing null. DrawDebugIKChain already does this.
+	if (MyAnimInstanceProxy == nullptr)
+	{
+		return;
+	}
+
 	const USkeletalMeshComponent* SkelMeshComp = MyAnimInstanceProxy->GetSkelMeshComponent();
 	for (int32 Index = 0; Index < InLegData.NumBones - 1; Index++)
 	{
@@ -331,6 +338,172 @@ void FIKChain::OrientAllLinksToDirection(const FVector& InDirection)
 	}
 }
 
+TAutoConsoleVariable<int32> CVarAnimLegIKStableBendDir(TEXT("a.AnimNode.LegIK.StableBendDir"), 1, TEXT("Two bone Leg IK knee bend direction. 1 = angle based test with a cached direction. 0 = legacy distance based test."));
+
+// Legacy knee bend direction, kept for rollback behind a.AnimNode.LegIK.StableBendDir 0.
+//
+// This accepts the knee offset from the hip to foot line down to 0.01 cm, which is about
+// 0.013 degrees of bend on a human thigh. At that scale the direction is numerical noise,
+// and its sign flips when the FK knee crosses the line. That mirrors the solved knee to the
+// far side of the leg for one frame. It also only caches a direction when the leg definition
+// configures a hinge axis, and EAxis::None is the default.
+static FVector ComputeLegacyKneeBendDir(
+	TArray<FIKChainLink>& Links,
+	const FVector& ProjKneeToKnee,
+	const FVector& HipToKnee,
+	const FVector& HipToFootDir,
+	const FVector& HingeRotationAxis,
+	const double a)
+{
+	FVector BendDir = ProjKneeToKnee.GetSafeNormal(KINDA_SMALL_NUMBER);
+
+	// If we have a HingeRotationAxis defined, we can cache 'BendDir'
+	// and use it when we can't determine it. (When limb is straight without a bend).
+	// We do this instead of using an explicit one, so we carry over the pole vector that animators use.
+	// So they can animate it, and we try to extract it from the animation.
+	if ((HingeRotationAxis != FVector::ZeroVector) && (HipToFootDir != FVector::ZeroVector) && !FMath::IsNearlyZero(a))
+	{
+		const FVector HipToKneeDir = HipToKnee / a;
+		const double KneeBendDot = HipToKneeDir | HipToFootDir;
+
+		FVector& CachedRealBendDir = Links[1].RealBendDir;
+		FVector& CachedBaseBendDir = Links[1].BaseBendDir;
+
+		// Valid 'bend', cache 'BendDir'
+		if ((BendDir != FVector::ZeroVector) && (KneeBendDot < 0.99))
+		{
+			CachedRealBendDir = BendDir;
+			CachedBaseBendDir = HingeRotationAxis ^ HipToFootDir;
+		}
+		// Limb is too straight, can't determine BendDir accurately, so use cached value if possible.
+		else
+		{
+			// If we have cached 'BendDir', then reorient it based on 'HingeRotationAxis'
+			if (CachedRealBendDir != FVector::ZeroVector)
+			{
+				const FVector CurrentBaseBendDir = HingeRotationAxis ^ HipToFootDir;
+				const FQuat DeltaCachedToCurrBendDir = FQuat::FindBetweenNormals(CachedBaseBendDir, CurrentBaseBendDir);
+				BendDir = DeltaCachedToCurrBendDir.RotateVector(CachedRealBendDir);
+			}
+		}
+	}
+
+	return BendDir;
+}
+
+// Stable knee bend direction.
+//
+// 'ProjKneeToKnee' is the knee offset from the hip to foot line, and its length is
+// 'HipToKneeLength * Sin(HipAngle)'. Measure it as an angle rather than a distance, cache the
+// last reliable direction whether or not a hinge axis exists, and rotate from the cache
+// towards the measurement about the leg.
+//
+// The result is always a unit vector perpendicular to the leg. SolveTwoBoneIK assumes both,
+// or the thigh does not keep its length.
+static FVector ComputeStableKneeBendDir(
+	TArray<FIKChainLink>& InOutLinks,
+	const FVector& ProjKneeToKnee,
+	const FVector& HipToFootDir,
+	const FVector& HingeRotationAxis,
+	const double HipToKneeLength)
+{
+	FVector MeasuredBendDir = FVector::ZeroVector;
+	double BendOffsetSize = 0.0;
+	ProjKneeToKnee.ToDirectionAndLength(MeasuredBendDir, BendOffsetSize);
+
+	if (HipToFootDir == FVector::ZeroVector)
+	{
+		// The hip and the foot are on top of each other, so there is no plane to work in.
+		return MeasuredBendDir;
+	}
+
+	// 0.141 is Sin(8.1 degrees). It matches the 'KneeBendDot < 0.99' gate that the legacy
+	// path uses to decide whether a bend is reliable.
+	constexpr double MinBendSine = 0.141;
+	const double BendSine = !FMath::IsNearlyZero(HipToKneeLength) ? (BendOffsetSize / HipToKneeLength) : 0.0;
+	const double MeasuredBendWeight = FMath::Clamp(BendSine / MinBendSine, 0.0, 1.0);
+
+	// Carry the last reliable bend direction forward, reoriented into the current leg frame.
+	// We cache the animated pole vector instead of using an explicit axis, so that animators
+	// keep control of the knee. The cache survives between frames because
+	// InitializeFromLegData only reallocates 'Links' when the bone count changes.
+	FVector& CachedRealBendDir = InOutLinks[1].RealBendDir;
+	FVector& CachedBaseBendDir = InOutLinks[1].BaseBendDir;
+
+	FVector CachedBendDir = FVector::ZeroVector;
+	if (CachedRealBendDir != FVector::ZeroVector)
+	{
+		if ((HingeRotationAxis != FVector::ZeroVector) && (CachedBaseBendDir != FVector::ZeroVector))
+		{
+			// Reorient the cached direction against the hinge axis. Both inputs must be unit
+			// length, because 'FindBetweenNormals' assumes a norm of 1 and under rotates
+			// otherwise.
+			const FVector CurrentBaseBendDir = (HingeRotationAxis ^ HipToFootDir).GetSafeNormal();
+			if (CurrentBaseBendDir != FVector::ZeroVector)
+			{
+				// The delta carries the hinge axis onto its current value. It does not carry
+				// the cached leg plane onto the current one, so re-project the result.
+				const FQuat DeltaCachedToCurrBendDir = FQuat::FindBetweenNormals(CachedBaseBendDir, CurrentBaseBendDir);
+				const FVector ReorientedBendDir = DeltaCachedToCurrBendDir.RotateVector(CachedRealBendDir);
+				CachedBendDir = FVector::VectorPlaneProject(ReorientedBendDir, HipToFootDir).GetSafeNormal();
+			}
+		}
+
+		if (CachedBendDir == FVector::ZeroVector)
+		{
+			// Either no hinge axis is configured, or the configured axis has swung too close
+			// to the leg direction for the cross product to define a frame. Re-project the
+			// cached direction onto the plane perpendicular to the leg instead. Without this
+			// fallback the stabilization silently switches itself off, and the noisy
+			// measurement takes over.
+			CachedBendDir = FVector::VectorPlaneProject(CachedRealBendDir, HipToFootDir).GetSafeNormal();
+		}
+	}
+
+	// Seed the cache on first use, or replace one that no longer resolves to a usable direction,
+	// so that a leg which starts out straight still holds one side instead of following the noise.
+	const bool bSeededBendDir = (CachedBendDir == FVector::ZeroVector);
+	if (bSeededBendDir)
+	{
+		if (MeasuredBendDir != FVector::ZeroVector)
+		{
+			CachedBendDir = MeasuredBendDir;
+		}
+		else
+		{
+			// A perfectly straight leg with no history. Any perpendicular direction keeps the
+			// thigh at full length. A zero direction would drop the knee onto the leg line and
+			// shorten the thigh to 'HipToKneeLength * Cos(C)'.
+			FVector UnusedBendSide = FVector::ZeroVector;
+			HipToFootDir.FindBestAxisVectors(CachedBendDir, UnusedBendSide);
+		}
+	}
+
+	// Rotate from the cache towards the measurement, about the leg. A lerp cannot do this: two
+	// opposed directions cancel at a weight of 0.5, which turns a genuine change of knee side
+	// into a 180 degree switch on one frame. A rotation stays continuous across that reversal.
+	// It costs a small wobble while the measurement is pure noise, because the measured
+	// direction flips while the weight is near zero. That wobble is bounded by
+	// 'MeasuredBendWeight * 180' degrees, which the noise itself keeps tiny.
+	const FVector CachedBendSide = (HipToFootDir ^ CachedBendDir).GetSafeNormal();
+	const double CosBlendAngle = CachedBendDir | MeasuredBendDir;
+	const double SinBlendAngle = CachedBendSide | MeasuredBendDir;
+	const double BlendAngle = FMath::Atan2(SinBlendAngle, CosBlendAngle) * MeasuredBendWeight;
+	const FVector BendDir = CachedBendDir * FMath::Cos(BlendAngle) + CachedBendSide * FMath::Sin(BlendAngle);
+
+	// Cache a direction that we measured reliably, or the seed we just chose.
+	const bool bShouldCacheBendDir = (MeasuredBendWeight >= 1.0) || bSeededBendDir;
+	if (bShouldCacheBendDir)
+	{
+		CachedRealBendDir = BendDir;
+		CachedBaseBendDir = (HingeRotationAxis != FVector::ZeroVector)
+			? (HingeRotationAxis ^ HipToFootDir).GetSafeNormal()
+			: FVector::ZeroVector;
+	}
+
+	return BendDir;
+}
+
 void FIKChain::SolveTwoBoneIK(const FVector& InTargetLocation)
 {
 	check(Links.Num() == 3);
@@ -360,38 +533,11 @@ void FIKChain::SolveTwoBoneIK(const FVector& InTargetLocation)
 	const FVector ProjKnee = pC + HipToKnee.ProjectOnToNormal(HipToFootDir);
 
 	const FVector ProjKneeToKnee = (pB - ProjKnee);
-	FVector BendDir = ProjKneeToKnee.GetSafeNormal(KINDA_SMALL_NUMBER);
-	
-	// If we have a HingeRotationAxis defined, we can cache 'BendDir'
-	// and use it when we can't determine it. (When limb is straight without a bend).
-	// We do this instead of using an explicit one, so we carry over the pole vector that animators use. 
-	// So they can animate it, and we try to extract it from the animation.
-	if ((HingeRotationAxis != FVector::ZeroVector) && (HipToFootDir != FVector::ZeroVector) && !FMath::IsNearlyZero(a))
-	{
-		const FVector HipToKneeDir = HipToKnee / a;
-		const double KneeBendDot = HipToKneeDir | HipToFootDir;
 
-		FVector& CachedRealBendDir = Links[1].RealBendDir;
-		FVector& CachedBaseBendDir = Links[1].BaseBendDir;
-
-		// Valid 'bend', cache 'BendDir'
-		if ((BendDir != FVector::ZeroVector) && (KneeBendDot < 0.99))
-		{
-			CachedRealBendDir = BendDir;
-			CachedBaseBendDir = HingeRotationAxis ^ HipToFootDir;
-		}
-		// Limb is too straight, can't determine BendDir accurately, so use cached value if possible.
-		else 
-		{
-			// If we have cached 'BendDir', then reorient it based on 'HingeRotationAxis'
-			if (CachedRealBendDir != FVector::ZeroVector)
-			{
-				const FVector CurrentBaseBendDir = HingeRotationAxis ^ HipToFootDir;
-				const FQuat DeltaCachedToCurrBendDir = FQuat::FindBetweenNormals(CachedBaseBendDir, CurrentBaseBendDir);
-				BendDir = DeltaCachedToCurrBendDir.RotateVector(CachedRealBendDir);
-			}
-		}
-	}
+	const bool bUseStableBendDir = (CVarAnimLegIKStableBendDir.GetValueOnAnyThread() != 0);
+	const FVector BendDir = bUseStableBendDir
+		? ComputeStableKneeBendDir(Links, ProjKneeToKnee, HipToFootDir, HingeRotationAxis, a)
+		: ComputeLegacyKneeBendDir(Links, ProjKneeToKnee, HipToKnee, HipToFootDir, HingeRotationAxis, a);
 
 	// We just combine both lines into one to save a multiplication.
 	// const FVector NewProjectedKneeLoc = pC + HipToFootDir * a * CosC;
@@ -415,7 +561,12 @@ bool FAnimNode_LegIK::DoLegReachIK(FAnimLegIKData& InLegData)
 	//	- Our FK foot is not at the IK goal.
 	//	- We're applying a rotation limit.
 	//  - We're using Soft IK (even if foot is at goal, it may be bent by the soft IK if limb is fully extended)
-	const bool bUsingSoftIK = SoftPercentLength < 1.0f && SoftAlpha > 0.f;
+	// ClampMin and ClampMax on the UPROPERTY only constrain the details panel. A pin driven
+	// value arrives unclamped, so guard the range and reject a non finite value here.
+	const float SafeSoftPercentLength = FMath::IsFinite(SoftPercentLength) ? FMath::Clamp(SoftPercentLength, 0.01f, 1.0f) : 1.0f;
+	const float SafeSoftAlpha = FMath::IsFinite(SoftAlpha) ? FMath::Clamp(SoftAlpha, 0.0f, 1.0f) : 0.0f;
+
+	const bool bUsingSoftIK = SafeSoftPercentLength < 1.0f && SafeSoftAlpha > 0.f;
 	const bool bFootAtGoal = FootFKLocation.Equals(FootIKLocation, ReachPrecision);
 	const bool bUsingRotationLimit = InLegData.LegDefPtr->bEnableRotationLimit;
 	const bool bNeedsSolver = !bFootAtGoal || bUsingRotationLimit || bUsingSoftIK || (CVarAnimLegIKForceAlwaysSolve.GetValueOnAnyThread() == 1);
@@ -430,7 +581,7 @@ bool FAnimNode_LegIK::DoLegReachIK(FAnimLegIKData& InLegData)
 	if (bNeedsSolver)
 	{
 		const int32 MaxIterationsOverride = CVarAnimLegIKMaxIterations.GetValueOnAnyThread() > 0 ? CVarAnimLegIKMaxIterations.GetValueOnAnyThread() : MaxIterations;
-		IKChain.ReachTarget(FootIKLocation, ReachPrecision, MaxIterationsOverride, SoftPercentLength, SoftAlpha);
+		IKChain.ReachTarget(FootIKLocation, ReachPrecision, MaxIterationsOverride, SafeSoftPercentLength, SafeSoftAlpha);
 	}
 
 	if (bHasTwistOffset)
@@ -795,9 +946,12 @@ void FIKChain::SolveFABRIK(const FVector& InTargetLocation, double InReachPrecis
 		{
 			DrawDebugIKChain(*this, FColor::Yellow);
 
-			FString DebugString = FString::Printf(TEXT("FABRIK IterationCount: [%d]/[%d], Slop: [%f]/[%f]")
-				, IterationCount, MaxIterations, Slop, ReachPrecision);
-			MyAnimInstanceProxy->AnimDrawDebugOnScreenMessage(DebugString, FColor::Red);
+			if (MyAnimInstanceProxy != nullptr)
+			{
+				FString DebugString = FString::Printf(TEXT("FABRIK IterationCount: [%d]/[%d], Slop: [%f]/[%f]")
+					, IterationCount, MaxIterations, Slop, ReachPrecision);
+				MyAnimInstanceProxy->AnimDrawDebugOnScreenMessage(DebugString, FColor::Red);
+			}
 		}
 #endif
 	}
