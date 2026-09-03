@@ -158,6 +158,21 @@ bool FSimpleViewRetimeTool::WantsPriorityOverControllerHit(const FMouseInputData
 	return ActiveDragTarget.IsSet() && ActiveDragTarget->IsToolRangeHit();
 }
 
+bool FSimpleViewRetimeTool::WantsPriorityOverContent(const FMouseInputData& InMouseInput) const
+{
+	if (!RetimeData || !HasValidToolRange())
+	{
+		return false;
+	}
+
+	// Resolve fresh rather than reading HoverTarget, which the controller resolves before the tool updates it.
+	// The tool range is left out so keys inside it still hover, only the handles and anchors drawn over them block.
+	const FResolvedDragTarget ResolvedTarget = ResolveDragTarget(InMouseInput);
+
+	return ResolvedTarget.IsLatticeTarget()
+		|| ResolvedTarget.IsAnchorTarget();
+}
+
 bool FSimpleViewRetimeTool::ShouldShowDragRangeIndicator() const
 {
 	if (!MouseDownOp.IsSet()
@@ -251,8 +266,6 @@ int32 FSimpleViewRetimeTool::Paint(FMouseDrawInputData& MouseDrawInput) const
 		return MouseDrawInput.LayerId;
 	}
 
-	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
-
 	MouseDrawInput.LayerId = RetimeData->PaintGradients(MouseDrawInput);
 
 	if (RetimeData->GetAnchorCount() > 1)
@@ -262,6 +275,22 @@ int32 FSimpleViewRetimeTool::Paint(FMouseDrawInputData& MouseDrawInput) const
 
 	MouseDrawInput.LayerId = RetimeData->PaintAnchors(MouseDrawInput.IncrementDrawLayer(10));
 
+	return MouseDrawInput.LayerId;
+}
+
+int32 FSimpleViewRetimeTool::PaintOverlay(FMouseDrawInputData& MouseDrawInput) const
+{
+	if (!RetimeData)
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TRange<FFrameNumber> ToolRange = GetToolRange();
+	if (!IsValidToolRange(ToolRange))
+	{
+		return MouseDrawInput.LayerId;
+	}
+
 	const float BubbleAlpha = FadeCurve.GetLerp();
 
 	const bool bShowFrameRangeBubbles = BubbleAlpha > KINDA_SMALL_NUMBER
@@ -269,52 +298,52 @@ int32 FSimpleViewRetimeTool::Paint(FMouseDrawInputData& MouseDrawInput) const
 		|| Lattice.IsAnyButtonHovered()
 		|| Lattice.IsAnyButtonPressed()
 		|| IsDragging();
-	if (bShowFrameRangeBubbles)
+	if (!bShowFrameRangeBubbles)
 	{
-		const UToolableTimelineSettings& TimelineSettings = Timeline->GetTimelineSettings();
-
-		FDrawFrameNumberBubbleArgs DrawArgs;
-		DrawArgs.LabelAlignment = TimelineSettings.Settings.LabelVerticalAlignment;
-		DrawArgs.BubbleFontSize = TimelineSettings.Settings.FrameNumberBubbleFontSize;
-		DrawArgs.BubblePadding = TimelineSettings.Settings.FrameNumberBubblePadding;
-		DrawArgs.BubbleColor = TimelineSettings.Settings.FrameNumberBubbleColor;
-		DrawArgs.BubbleTextColor = TimelineSettings.Settings.FrameNumberBubbleTextColor;
-		DrawArgs.bAlignToWholeFrame = false;
-		DrawArgs.bPreventLeadingZeros = true;
-		DrawArgs.bTryKeepOnScreen = true;
-		DrawArgs.AlphaOpacity = BubbleAlpha;
-
-		const FFrameNumber StartFrame = ToolRange.GetLowerBoundValue();
-		const FFrameNumber EndFrameExclusive = ToolRange.GetUpperBoundValue();
-		const FFrameNumber EndFrameInclusive = EndFrameExclusive - 1;
-
-		const TRange<FFrameNumber> StartToolRange(StartFrame, StartFrame);
-		const TRange<FFrameNumber> EndToolRange(EndFrameInclusive, EndFrameInclusive);
-
-		bool bShowStartBubble = false;
-		bool bShowEndBubble = false;
-		bool bShowCenterBubble = false;
-		GetVisibleFrameBubbles(bShowStartBubble, bShowEndBubble, bShowCenterBubble);
-
-		FFrameRangeBubbleDrawer FrameBubbleDrawer(DrawArgs);
-
-		if (bShowStartBubble)
-		{
-			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(StartToolRange, MouseDrawInput.IncrementDrawLayer());
-		}
-
-		if (bShowEndBubble)
-		{
-			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(EndToolRange, MouseDrawInput);
-		}
-
-		if (bShowCenterBubble)
-		{
-			// Draw on top of start and end frame bubbles.
-			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(ToolRange, MouseDrawInput.IncrementDrawLayer());
-		}
-
 		return MouseDrawInput.LayerId;
+	}
+
+	const UToolableTimelineSettings& TimelineSettings = GetTimelineChecked()->GetTimelineSettings();
+
+	FDrawFrameNumberBubbleArgs DrawArgs;
+	DrawArgs.LabelAlignment = TimelineSettings.Settings.LabelVerticalAlignment;
+	DrawArgs.BubbleFontSize = TimelineSettings.Settings.FrameNumberBubbleFontSize;
+	DrawArgs.BubblePadding = TimelineSettings.Settings.FrameNumberBubblePadding;
+	DrawArgs.BubbleColor = TimelineSettings.Settings.FrameNumberBubbleColor;
+	DrawArgs.BubbleTextColor = TimelineSettings.Settings.FrameNumberBubbleTextColor;
+	DrawArgs.bAlignToWholeFrame = false;
+	DrawArgs.bPreventLeadingZeros = true;
+	DrawArgs.bTryKeepOnScreen = true;
+	DrawArgs.AlphaOpacity = BubbleAlpha;
+
+	const FFrameNumber StartFrame = ToolRange.GetLowerBoundValue();
+	const FFrameNumber EndFrameExclusive = ToolRange.GetUpperBoundValue();
+	const FFrameNumber EndFrameInclusive = EndFrameExclusive - 1;
+
+	const TRange<FFrameNumber> StartToolRange(StartFrame, StartFrame);
+	const TRange<FFrameNumber> EndToolRange(EndFrameInclusive, EndFrameInclusive);
+
+	bool bShowStartBubble = false;
+	bool bShowEndBubble = false;
+	bool bShowCenterBubble = false;
+	GetVisibleFrameBubbles(bShowStartBubble, bShowEndBubble, bShowCenterBubble);
+
+	FFrameRangeBubbleDrawer FrameBubbleDrawer(DrawArgs);
+
+	if (bShowStartBubble)
+	{
+		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(StartToolRange, MouseDrawInput.IncrementDrawLayer());
+	}
+
+	if (bShowEndBubble)
+	{
+		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(EndToolRange, MouseDrawInput);
+	}
+
+	if (bShowCenterBubble)
+	{
+		// Draw on top of start and end frame bubbles.
+		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(ToolRange, MouseDrawInput.IncrementDrawLayer());
 	}
 
 	return MouseDrawInput.LayerId;
@@ -966,11 +995,15 @@ bool FSimpleViewRetimeTool::HitTestRange(const FMouseInputData& InMouseInput
 	static constexpr double MouseTolerance = 0.0;//2.0;
 	constexpr double TotalTolerance = DragToleranceSlateUnits + MouseTolerance;
 
-	const FVector2D LocalGeometrySize = InMouseInput.Geometry.GetLocalSize();
-	const FVector2D PointerPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
-	const FVector2D HitTestPixel = InMouseInput.Geometry.AbsoluteToLocal(PointerPosition);
-
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InMouseInput.Timeline->GetTimeSliderController();
+
+	// The tool paints into the base timeline area below the marked frame band, so map the mouse geometry
+	// into it or the vertical hit range reaches up into the band
+	const FGeometry BaseGeometry = TimeSliderController->GetBaseTimelineGeometry(InMouseInput.Geometry);
+
+	const FVector2D PointerPosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	const FVector2D HitTestPixel = BaseGeometry.AbsoluteToLocal(PointerPosition);
+
 	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
 
 	auto HitTestLowerBounds = [&InMouseInput, &InRange, &HitTestPixel, TotalTolerance, &TickResolution]() -> bool
@@ -995,6 +1028,7 @@ bool FSimpleViewRetimeTool::HitTestRange(const FMouseInputData& InMouseInput
 		return bPassLowerBoundsX && bPassUpperBoundsX;
 	}
 
+	const FVector2D LocalGeometrySize = BaseGeometry.GetLocalSize();
 	const bool bPassLowerBoundsY = HitTestPixel.Y >= 0.f;
 	const bool bPassUpperBoundsY = HitTestPixel.Y <= LocalGeometrySize.Y;
 

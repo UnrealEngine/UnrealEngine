@@ -27,12 +27,13 @@ struct FSimpleViewTimelineAnchor
 		return FrameTime == InOther.FrameTime;
 	}
 
+	/** Calculate the geometry for this anchor based on the supplied base timeline geometry from a paint pass. */
 	void GetPaintGeometry(const TSharedRef<UE::Sequencer::ToolableTimeline::FToolableTimeline>& InTimeline
 		, const FGeometry& InGeometry
 		, FGeometry& OutAnchorBarGeometry
 		, FGeometry& OutCloseButtonGeometry) const;
 
-	/** Calculate the geometry for this anchor based on the supplied geometry. */
+	/** Calculate the geometry for this anchor based on the supplied full time slider geometry from a mouse event. */
 	void GetHitGeometry(const TSharedRef<UE::Sequencer::ToolableTimeline::FToolableTimeline>& InTimeline
 		, const FGeometry& InGeometry
 		, FGeometry& OutAnchorBarGeometry

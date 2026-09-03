@@ -102,6 +102,12 @@ public:
 		return false;
 	}
 
+	/** @return True if the tool's own hit boxes are under the cursor, taking those pixels from the keys, marks and range handles drawn below them */
+	virtual bool WantsPriorityOverContent(const FMouseInputData& InMouseInput) const
+	{
+		return false;
+	}
+
 	/**
 	 * @return True if the tool wants to intercept the current mouse state in an input
 	 * prepass before standard hit testing and interaction dispatch by the controller.
@@ -111,8 +117,11 @@ public:
 	 */
 	virtual bool WantsInputPrepass(const FMouseInputData& InMouseInput) const = 0;
 
-	/**  */
+	/** Paints the tool over the keys, the marks and the range handles, and under the playhead */
 	virtual int32 Paint(FMouseDrawInputData& MouseDrawInput) const = 0;
+
+	/** Paints after the playhead, for tool visuals that need to sit on top of it */
+	virtual int32 PaintOverlay(FMouseDrawInputData& MouseDrawInput) const = 0;
 
 	/** Returns the range in tick resolution frames that the tool is currently operating on, using TRange bound semantics [InclusiveStart, ExclusiveEnd). */
 	virtual TRange<FFrameNumber> GetToolRange() const = 0;

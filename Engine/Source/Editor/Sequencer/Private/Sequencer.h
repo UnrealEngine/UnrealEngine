@@ -1711,6 +1711,9 @@ private:
 	/** When true the external selection is being updated from changes to the sequencer selection. */
 	bool bUpdatingExternalSelection;
 
+	/** Frame the last undo or redo synced the selection on, used to ignore the sync it defers to the end of that frame */
+	uint64 LastUndoRedoFrameCounter = MAX_uint64;
+
 	/** The maximum tick rate prior to playing (used for overriding delta time during playback). */
 	TOptional<double> OldMaxTickRate;
 
