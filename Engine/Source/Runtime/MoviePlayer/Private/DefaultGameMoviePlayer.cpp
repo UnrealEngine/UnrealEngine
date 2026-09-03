@@ -27,8 +27,23 @@
 #include "HttpManager.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Engine/UserInterfaceSettings.h"
+#include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMoviePlayer, Log, All);
+
+static bool GMoviePlayerAllowDetachedHold = true;
+static FAutoConsoleVariableRef CVarMoviePlayerAllowDetachedHold(
+	TEXT("MoviePlayer.AllowDetachedHold"),
+	GMoviePlayerAllowDetachedHold,
+	TEXT("Allow a held movie to keep presenting off the game thread while the game thread runs the normal engine loop. Set to 0 to make SetDetachedBackgroundPresent a no-op engine-side, so every caller falls back to the blocking spin without needing a game-side change."),
+	ECVF_Default);
+
+static float GMoviePlayerDetachedHoldMaxSeconds = 30.0f;
+static FAutoConsoleVariableRef CVarMoviePlayerDetachedHoldMaxSeconds(
+	TEXT("MoviePlayer.DetachedHoldMaxSeconds"),
+	GMoviePlayerDetachedHoldMaxSeconds,
+	TEXT("Max seconds a detached movie hold may run without a StopMovie before the movie player hands the backbuffer back to the game thread. Bounds the damage if whatever was meant to stop the movie never runs, so a failed travel shows a hitch instead of an endless movie. 0 disables the backstop."),
+	ECVF_Default);
 
 class SDefaultMovieBorder : public SBorder
 {
@@ -239,6 +254,11 @@ void FDefaultGameMoviePlayer::Initialize(FSlateRenderer& InSlateRenderer, TShare
 	MainWindow = GameWindow;
 
 	GameWindow->GetOnWindowClosedEvent().AddRaw(this, &FDefaultGameMoviePlayer::OnMainWindowClosed);
+
+	// Registered for the player's whole lifetime, not just while play-on-blocking is on: IsMovieOwningBackBuffer is a present-time query the engine makes every frame, and an unregistered server silently answers false.
+	FMoviePlayerProxy::RegisterServer(this);
+
+	UE_LOGF(LogMoviePlayer, Log, "Movie player registered as the FMoviePlayerProxy server; backbuffer-ownership queries now reach it.");
 }
 
 void FDefaultGameMoviePlayer::OnMainWindowClosed(const TSharedRef<SWindow>& Window)
@@ -403,8 +423,44 @@ bool FDefaultGameMoviePlayer::PlayMovie()
 				}
 			}
 
+			// Consumed rather than left set, so a request that went unused cannot silently detach some later
+			// unrelated movie.
+			const bool bWasDetachedHoldRequested = bDetachedHoldRequested;
+			bDetachedHoldRequested = false;
+			bDetachedHoldActive = false;
+
+			if (bWasDetachedHoldRequested)
+			{
+				const bool bAttributesAllowHold = LoadingScreenAttributes.bWaitForManualStop && LoadingScreenAttributes.bAllowEngineTick;
+				const bool bStreamerAllowsHold = !ActiveMovieStreamer.IsValid() || ActiveMovieStreamer->SupportsDetachedHold();
+
+				if (!GMoviePlayerAllowDetachedHold)
+				{
+					UE_LOGF(LogMoviePlayer, Warning, "Detached hold requested but MoviePlayer.AllowDetachedHold is 0; playing normally instead.");
+				}
+				else if (!bAttributesAllowHold)
+				{
+					UE_LOGF(LogMoviePlayer, Warning, "Detached hold requested but this is not a manual-stop engine-ticking loading screen (bWaitForManualStop=%d bAllowEngineTick=%d); playing normally instead.", LoadingScreenAttributes.bWaitForManualStop ? 1 : 0, LoadingScreenAttributes.bAllowEngineTick ? 1 : 0);
+				}
+				else if (!bStreamerAllowsHold)
+				{
+					UE_LOGF(LogMoviePlayer, Warning, "Detached hold requested but the active movie streamer does not support it; playing normally instead. A streamer that hand-pumps engine systems in place of a blocked game thread cannot run while the game thread is ticking.");
+				}
+				else
+				{
+					bDetachedHoldActive = true;
+					DetachedHoldStartTime = FPlatformTime::Seconds();
+					DetachedHoldStartFrame = GFrameCounter;
+					bLoggedDetachedHoldRevoke = false;
+					bLoggedDetachedHoldOwn = false;
+
+					UE_LOGF(LogMoviePlayer, Log, "Detached hold starting at frame %llu; WaitForMovieToFinish will return instead of spinning so the game thread runs the normal engine loop under the movie.", (unsigned long long)GFrameCounter);
+				}
+			}
+
 			{
 				FScopeLock SyncMechanismLock(&SyncMechanismCriticalSection);
+
 				SyncMechanism = new FSlateLoadingSynchronizationMechanism(WidgetRenderer, ActiveMovieStreamer);
 				SyncMechanism->Initialize();
 			}
@@ -441,12 +497,116 @@ void FDefaultGameMoviePlayer::StopMovie()
 	bUserCalledFinish = true;
 }
 
+void FDefaultGameMoviePlayer::SetDetachedBackgroundPresent(bool bEnable)
+{
+	check(IsInGameThread());
+
+	bDetachedHoldRequested = bEnable;
+
+	// Turning the mode off mid-hold ends the movie; the next WaitForMovieToFinish tears it down and the game
+	// thread presents again on its first ready frame.
+	if (!bEnable && bDetachedHoldActive)
+	{
+		StopMovie();
+	}
+}
+
+bool FDefaultGameMoviePlayer::IsDetachedBackgroundPresentActive() const
+{
+	return bDetachedHoldActive;
+}
+
+bool FDefaultGameMoviePlayer::IsMovieOwningBackBuffer() const
+{
+	// Where IsDetachedBackgroundPresentActive reports the mode, this reports whether the game thread must stay
+	// off the backbuffer right now. Derived from live state rather than latched, so a hold torn down by some path
+	// that never reaches WaitForMovieToFinish cannot leave the game thread permanently refusing to present. The
+	// elapsed check is repeated here for the same reason: it bounds the mode even if that never runs.
+	// IsLoadingFinished is deliberately not consulted: the hold only starts when bWaitForManualStop is set, so the movie outlives loading by design.
+	const TCHAR* RevokeReason = nullptr;
+
+	if (!bDetachedHoldActive)
+	{
+		RevokeReason = TEXT("HoldInactive");
+	}
+	else if (SyncMechanism == nullptr)
+	{
+		RevokeReason = TEXT("SyncMechanismNull");
+	}
+	else if (!MainWindow.IsValid())
+	{
+		RevokeReason = TEXT("MainWindowInvalid");
+	}
+	else if (IsEngineExitRequested())
+	{
+		RevokeReason = TEXT("EngineExitRequested");
+	}
+	else if (GMoviePlayerDetachedHoldMaxSeconds > 0.0f && (FPlatformTime::Seconds() - DetachedHoldStartTime) > (double)GMoviePlayerDetachedHoldMaxSeconds)
+	{
+		RevokeReason = TEXT("HoldTimedOut");
+	}
+
+	if (RevokeReason == nullptr)
+	{
+		if (!bLoggedDetachedHoldOwn)
+		{
+			bLoggedDetachedHoldOwn = true;
+
+			UE_LOGF(LogMoviePlayer, Log, "Detached hold owns the backbuffer; the game-thread present and Slate widget draw are suppressed from frame %llu.", (unsigned long long)GFrameCounter);
+		}
+
+		return true;
+	}
+
+	// Called every frame, so log the handback once per hold or it buries the timeline. Keyed off a hold having started, not off it still being active, or the HoldInactive case stays silent.
+	if (DetachedHoldStartTime > 0.0 && !bLoggedDetachedHoldRevoke)
+	{
+		bLoggedDetachedHoldRevoke = true;
+
+		UE_LOGF(LogMoviePlayer, Warning, "Detached hold handing the backbuffer back to the game thread after %.2fs; reason=[%ls] loadingFinished=%d frame=%llu. The stock loading screen becomes visible from here.", FPlatformTime::Seconds() - DetachedHoldStartTime, RevokeReason, IsLoadingFinished() ? 1 : 0, (unsigned long long)GFrameCounter);
+	}
+
+	return false;
+}
+
 void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 {
 	const bool bEnforceMinimumTime = LoadingScreenAttributes.MinimumLoadingScreenDisplayTime >= 0.0f;
 
 	if (LoadingScreenIsPrepared() && IsMovieCurrentlyPlaying())
 	{
+		// Detached hold: leave the movie presenting off the game thread and return now, so the caller's engine
+		// loop keeps advancing world begin-play and travel/join instead of this function owning the game thread.
+		// StopMovie sets bUserCalledFinish, which drops the next call straight through to the teardown below.
+		if (bDetachedHoldActive)
+		{
+			const double HoldSeconds = FPlatformTime::Seconds() - DetachedHoldStartTime;
+			const bool bHoldExpired = (GMoviePlayerDetachedHoldMaxSeconds > 0.0f) && (HoldSeconds > (double)GMoviePlayerDetachedHoldMaxSeconds);
+			const bool bWindowGone = !MainWindow.IsValid() || bMainWindowClosed.Load();
+
+			if (!bUserCalledFinish && !bHoldExpired && !bWindowGone && !IsEngineExitRequested())
+			{
+				return;
+			}
+
+			const bool bTimedOut = bHoldExpired && !bUserCalledFinish;
+
+			if (bTimedOut)
+			{
+				// Nothing stopped the movie in time. Force-finish so the teardown below runs to completion
+				// rather than dropping into the blocking spin, which would trap the game thread after all.
+				bUserCalledFinish = true;
+
+				UE_LOGF(LogMoviePlayer, Warning, "Detached hold ran %.1fs without a StopMovie (MoviePlayer.DetachedHoldMaxSeconds=%.1f); tearing it down so the game thread resumes presenting.", HoldSeconds, GMoviePlayerDetachedHoldMaxSeconds);
+			}
+			else
+			{
+				UE_LOGF(LogMoviePlayer, Log, "Detached hold ending after %.1fs and %llu game-thread frames under the movie; restoring game-thread present.", HoldSeconds, (unsigned long long)(GFrameCounter - DetachedHoldStartFrame));
+			}
+
+			// Cleared before the teardown so the rest of this function behaves exactly like the non-detached path.
+			bDetachedHoldActive = false;
+		}
 
 		if (SyncMechanism)
 		{
@@ -1079,14 +1239,10 @@ void FDefaultGameMoviePlayer::SetIsPlayOnBlockingEnabled(bool bIsEnabled)
 	{
 		bIsPlayOnBlockingEnabled = bIsEnabled;
 
-		if (bIsPlayOnBlockingEnabled)
-		{
-			FMoviePlayerProxy::RegisterServer(this);
-		}
-		else
+		// Registration is lifetime-scoped now (Initialize/Shutdown), so this only toggles the blocking behaviour. Every proxy forward is already gated on bIsPlayOnBlockingEnabled or IsMovieCurrentlyPlaying.
+		if (!bIsPlayOnBlockingEnabled)
 		{
 			BlockingFinished();
-			FMoviePlayerProxy::UnregisterServer();
 		}
 	}
 }

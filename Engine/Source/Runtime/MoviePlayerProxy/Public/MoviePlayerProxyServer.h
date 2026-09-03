@@ -19,5 +19,11 @@ public:
 	virtual void BlockingFinished() = 0;
 	/** Call this to prevent the movie player from using the Slate thread. */
 	virtual void SetIsSlateThreadAllowed(bool bInIsSlateThreadAllowed) = 0;
+	/**
+	 * True while a movie is presenting to the backbuffer off the game thread, so the game thread must not
+	 * draw or the two will fight over it. Unlike a blocking load this can be true while the game thread is
+	 * running the normal engine loop, so engine code has to ask rather than assume.
+	 */
+	virtual bool IsMovieOwningBackBuffer() const { return false; }
 };
 

@@ -6144,7 +6144,8 @@ void FEngineLoop::Tick()
 		// We split separate this action from the one above to permit running network replication concurrent with slate widget ticking and painting.
 		if (FSlateApplication::IsInitialized() && !bIdleMode)
 		{
-			const bool bRenderingSuspended = GEngine->IsRenderingSuspended();
+			// A movie presenting off the game thread owns the backbuffer, so the game thread must not draw into it.
+			const bool bRenderingSuspended = GEngine->IsRenderingSuspended() || FMoviePlayerProxy::IsMovieOwningBackBuffer();
 
 			FMoviePlayerProxy::SetIsSlateThreadAllowed(false);
 			FSlateApplication::Get().Tick(bRenderingSuspended ? ESlateTickType::Time : ESlateTickType::TimeAndWidgets);

@@ -124,6 +124,17 @@ public:
 	virtual void TickPostEngine() {};
 	/** Called after rendering is finished. */
 	virtual void TickPostRender() {};
+
+	/**
+	 * True if this streamer can be held across a detached hold, where the movie keeps presenting off the game
+	 * thread while the game thread runs the normal engine loop.
+	 *
+	 * Return false if the streamer only works while the game thread is blocked. In particular, return false if
+	 * the streamer implements the TickPreEngine/TickPostEngine/TickPostRender hooks above, or otherwise stands
+	 * in for the engine loop by driving global state. During a detached hold the engine loop is running and is
+	 * already doing that job, so a streamer that also does it would be doing it twice, from a second thread.
+	 */
+	virtual bool SupportsDetachedHold() const { return true; }
 };
 
 
@@ -282,6 +293,28 @@ public:
 
 	/** Call this to have the MoviePlayer play in blocking sections and not loadmap. */
 	virtual void SetIsPlayOnBlockingEnabled(bool bIsEnabled) {}
+
+	/**
+	 * Requests a detached hold for the next PlayMovie. In a detached hold WaitForMovieToFinish returns
+	 * immediately instead of spinning, so the game thread runs the normal FEngineLoop::Tick (world begin-play,
+	 * travel/join) while the movie keeps presenting off the game thread. The game thread does not draw for the
+	 * duration, so nothing fights the movie for the backbuffer.
+	 *
+	 * Requires FLoadingScreenAttributes::bWaitForManualStop and bAllowEngineTick, and an active streamer whose
+	 * SupportsDetachedHold returns true; the request is otherwise ignored with a warning. Call before PlayMovie.
+	 * StopMovie ends the hold; it also self-clears on movie player shutdown or after
+	 * MoviePlayer.DetachedHoldMaxSeconds, so a failed travel degrades to a hitch rather than a black screen.
+	 */
+	virtual void SetDetachedBackgroundPresent(bool bEnable) {}
+
+	/**
+	 * True if the last PlayMovie actually granted the requested detached hold. A request can be declined - wrong
+	 * loading screen attributes, a streamer that does not support it, or MoviePlayer.AllowDetachedHold 0 - and a
+	 * declined manual-stop hold falls back to WaitForMovieToFinish owning the game thread, which cannot advance
+	 * world begin-play and so will not complete a travel. Callers that need the hold must check this after
+	 * PlayMovie and take their non-movie path if it is false.
+	 */
+	virtual bool IsDetachedBackgroundPresentActive() const { return false; }
 };
 
 /** Creates the movie player */

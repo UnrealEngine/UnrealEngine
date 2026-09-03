@@ -2225,20 +2225,20 @@ EPixelFormat FSlateRHIRenderer::GetSlateRecommendedColorFormat()
 void FSlateRHIRenderer::DestroyCachedFastPathRenderingData(FSlateCachedFastPathRenderingData* CachedFastPathRenderingData)
 {
 	check(CachedFastPathRenderingData);
-	FScopeLock ScopeLock(GetResourceCriticalSection());
+	FScopeLock ScopeLock(&PendingDeletesCriticalSection);
 	PendingDeletes.CachedFastPathRenderingData.Emplace(CachedFastPathRenderingData);
 }
 
 void FSlateRHIRenderer::DestroyCachedFastPathElementData(FSlateCachedElementData* CachedElementData)
 {
 	check(CachedElementData);
-	FScopeLock ScopeLock(GetResourceCriticalSection());
+	FScopeLock ScopeLock(&PendingDeletesCriticalSection);
 	PendingDeletes.CachedElementData.Emplace(CachedElementData);
 }
 
 void FSlateRHIRenderer::FlushPendingDeletes()
 {
-	FScopeLock ScopeLock(GetResourceCriticalSection());
+	FScopeLock ScopeLock(&PendingDeletesCriticalSection);
 	if (!PendingDeletes.IsEmpty())
 	{
 		ENQUEUE_RENDER_COMMAND(SlateDeferredDelete)([InPendingDeletes = MoveTemp(PendingDeletes)](FRHICommandListBase&)

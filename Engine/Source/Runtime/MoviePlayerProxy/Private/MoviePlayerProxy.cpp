@@ -44,6 +44,11 @@ void FMoviePlayerProxy::SetIsSlateThreadAllowed(bool bInIsSlateThreadAllowed)
 	}
 }
 
+bool FMoviePlayerProxy::IsMovieOwningBackBuffer()
+{
+	return (Server != nullptr) ? Server->IsMovieOwningBackBuffer() : false;
+}
+
 void FMoviePlayerProxy::RegisterServer(IMoviePlayerProxyServer* InServer)
 {
 	Server = InServer;

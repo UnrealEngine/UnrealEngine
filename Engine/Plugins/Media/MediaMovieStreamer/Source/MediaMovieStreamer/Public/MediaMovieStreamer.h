@@ -97,7 +97,15 @@ public:
 	virtual void TickPreEngine() override;
 	virtual void TickPostEngine() override;
 	virtual void TickPostRender() override;
-	
+
+	/**
+	 * A detached hold leaves the game thread running the normal engine loop, which pumps IMediaModule itself.
+	 * This streamer would then be pumping the same FMediaClock from the loading thread at the same time, and
+	 * FMediaClock mutates its sink array mid-tick without a lock. Init also swaps the global media time source
+	 * for a wall-clock one, which is only valid while nothing else is ticking. So: not supported.
+	 */
+	virtual bool SupportsDetachedHold() const override { return false; }
+
 private:
 	/** Delegate for when the movie is finished. */
 	FOnCurrentMovieClipFinished OnCurrentMovieClipFinishedDelegate;

@@ -27,6 +27,12 @@ public:
 	static MOVIEPLAYERPROXY_API void BlockingForceFinished();
 	/** Call this to prevent the movie player from using the Slate thread. */
 	static MOVIEPLAYERPROXY_API void SetIsSlateThreadAllowed(bool bInIsSlateThreadAllowed);
+	/**
+	 * True while a movie is presenting to the backbuffer off the game thread. Engine code that would
+	 * otherwise draw on the game thread should treat this like rendering being suspended. Always false
+	 * when no movie player is registered, so this is safe to call from anywhere on the game thread.
+	 */
+	static MOVIEPLAYERPROXY_API bool IsMovieOwningBackBuffer();
 	/** Call this to hook up a server. */
 	static MOVIEPLAYERPROXY_API void RegisterServer(IMoviePlayerProxyServer* InServer);
 	/** Call this to unregister the current server. */

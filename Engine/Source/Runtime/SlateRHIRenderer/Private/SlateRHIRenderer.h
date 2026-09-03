@@ -169,6 +169,9 @@ private:
 
 	} PendingDeletes;
 
+	// Dedicated lock so mass cached-data destruction during GC/teardown does not convoy the renderer resource lock the loading-thread movie present waits on.
+	FCriticalSection PendingDeletesCriticalSection;
+
 	void FlushPendingDeletes();
 
 	TArray<FRenderThreadUpdateContext, FConcurrentLinearArrayAllocator> DeferredUpdateContexts;

@@ -107,6 +107,7 @@ public:
 	virtual void BlockingTick() override;
 	virtual void BlockingFinished() override;
 	virtual void SetIsSlateThreadAllowed(bool bInIsSlateThreadAllowed) override;
+	virtual bool IsMovieOwningBackBuffer() const override;
 
 	/** FTickableObjectRenderThread interface */
 	virtual void Tick( FRHICommandListImmediate& RHICmdList, float DeltaTime ) override;
@@ -129,6 +130,10 @@ public:
 	virtual void Resume() override;
 
 	virtual void SetIsPlayOnBlockingEnabled(bool bIsEnabled) override;
+
+	virtual void SetDetachedBackgroundPresent(bool bEnable) override;
+
+	virtual bool IsDetachedBackgroundPresentActive() const override;
 
 	float GetViewportDPIScale() const;
 
@@ -221,6 +226,25 @@ private:
 
 	/** If true then play movie when blocking starts, if false then play movie on loadmap. */
 	bool bIsPlayOnBlockingEnabled;
+
+	/** Set by SetDetachedBackgroundPresent. A request only; PlayMovie decides whether the hold can actually run. */
+	bool bDetachedHoldRequested = false;
+
+	/** True while a detached hold is live: WaitForMovieToFinish returns immediately and the game thread must not draw. */
+	bool bDetachedHoldActive = false;
+
+	/** FPlatformTime::Seconds when the detached hold began, for the max-duration backstop. */
+	double DetachedHoldStartTime = 0.0;
+
+	/** GFrameCounter when the detached hold began, so teardown can log how many game-thread frames advanced under the movie. */
+	uint64 DetachedHoldStartFrame = 0;
+
+	/** Latch so the once-per-hold backbuffer-handback log in IsMovieOwningBackBuffer does not fire every frame. */
+	mutable bool bLoggedDetachedHoldRevoke = false;
+
+	/** Latch so the once-per-hold backbuffer-claim log in IsMovieOwningBackBuffer does not fire every frame. */
+	mutable bool bLoggedDetachedHoldOwn = false;
+
 	/** If true then we can use the Slate thread. */
 	bool bIsSlateThreadAllowed;
 

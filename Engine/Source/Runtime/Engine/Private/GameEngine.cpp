@@ -2029,7 +2029,8 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		}
 	}
 
-	const bool bRenderingSuspended = IsRenderingSuspended();
+	// A movie presenting off the game thread owns the backbuffer, so treat that like rendering being suspended.
+	const bool bRenderingSuspended = IsRenderingSuspended() || FMoviePlayerProxy::IsMovieOwningBackBuffer();
 	const bool bIsRenderingScene = !bIdleMode && !IsRunningDedicatedServer() && !IsRunningCommandlet() && FEmbeddedCommunication::IsAwakeForRendering();
 
 	if (bIsRenderingScene && !bRenderingSuspended)
