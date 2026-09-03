@@ -24,7 +24,7 @@ namespace UE::Editor::DataStorage
 
 namespace UE::TedsAssetDataFactory
 {
-	/** Boot-time value of TEDS.TedsAssetDataFactory. */
+	/** Live value of the TEDS.TedsAssetDataFactory cvar; effective only when set at boot. */
 	bool IsFactoryEnabled();
 
 	/**

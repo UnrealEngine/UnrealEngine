@@ -659,11 +659,13 @@ FTimespan FTedsAssetData::ProcessAddedAssets(const FTimespan& AllowedTime)
 	}
 
 	// Stamps into the ProcessAssetAdd atomics would not survive the main pump (OnDatabaseUpdate
-	// resets them right after ProcessTaskQueues), so feed the average directly. Born rows are kept
-	// out of LastAddedAssetBatchSize so the processors' stamps divide by rows they actually touch.
+	// resets them right after ProcessTaskQueues), so feed the average directly. The timed window
+	// covers the populate-and-add pass for the whole batch, so divide by every row it processed,
+	// not the born-complete subset. Born rows stay out of LastAddedAssetBatchSize so the processors'
+	// stamps divide by rows they actually touch.
 	if (BornRowCount > 0)
 	{
-		UpdateAvgProcessedTime(AvgTimePerProcessedAssetAdd, BornCompleteStartTime, FPlatformTime::Cycles64(), BornRowCount);
+		UpdateAvgProcessedTime(AvgTimePerProcessedAssetAdd, BornCompleteStartTime, FPlatformTime::Cycles64(), NewRowsCount);
 		ProcessedAddedAssetBatchSize.fetch_add(BornRowCount);
 	}
 
