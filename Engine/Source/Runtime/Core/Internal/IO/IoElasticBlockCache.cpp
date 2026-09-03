@@ -83,6 +83,13 @@ static FAutoConsoleVariableRef CVarElasticIoCacheCommitBackoffMaxMs(
 	TEXT("Longest the cache will wait between growth retries, which consecutive commit failures double up to."),
 	ECVF_Default);
 
+static int32 GElasticIoCacheRegrowOnAllocatorRefresh = 1;
+static FAutoConsoleVariableRef CVarElasticIoCacheRegrowOnAllocatorRefresh(
+	TEXT("ElasticIoCache.RegrowOnAllocatorRefresh"),
+	GElasticIoCacheRegrowOnAllocatorRefresh,
+	TEXT("Grow the cache back towards its budget whenever the low level allocator is refreshed."),
+	ECVF_Default);
+
 static int32 GElasticIoCacheForceMiss = 0;
 static FAutoConsoleVariableRef CVarElasticIoCacheForceMiss(
 	TEXT("ElasticIoCache.ForceMiss"),
@@ -142,6 +149,14 @@ FIoStatus FIoElasticBlockCache::ApplyConfiguration()
 		EndFrameHandle = FCoreDelegates::OnEndFrame.AddLambda([this]()
 			{
 				ShrinkToFreeMemThreshold();
+			});
+	}
+
+	if (!AllocatorRefreshHandle.IsValid())
+	{
+		AllocatorRefreshHandle = FCoreDelegates::GetRefreshLowLevelAllocatorDelegate().AddLambda([this]()
+			{
+				OnAllocatorRefresh();
 			});
 	}
 
@@ -306,6 +321,17 @@ void FIoElasticBlockCache::GrowToBudget()
 	while (TryCommitOnePage() != INDEX_NONE)
 	{
 	}
+}
+
+void FIoElasticBlockCache::OnAllocatorRefresh()
+{
+	// This is registered after the VLPA refresh method, so it will only claim pages VLPA hasn't already taken as backstore
+	if (!GElasticIoCacheRegrowOnAllocatorRefresh || !IsValid())
+	{
+		return;
+	}
+
+	GrowToBudget();
 }
 
 #if ELASTIC_CACHE_CSV_STATS

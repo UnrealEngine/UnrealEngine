@@ -129,6 +129,11 @@ private:
 	void GrowToBudget();
 
 	/**
+	 * Optionally grows the cache up to the budget when the low level allocator is refreshed
+	 */
+	void OnAllocatorRefresh();
+
+	/**
 	 * Hands pages back if spare memory has fallen below ElasticIoCache.FreeMemShrinkThresholdMB. Polled once/frame
 	 */
 	void ShrinkToFreeMemThreshold();
@@ -228,6 +233,7 @@ private:
 	FCounters Counters;
 
 	FDelegateHandle EndFrameHandle;
+	FDelegateHandle AllocatorRefreshHandle;
 
 #if CSV_PROFILER_STATS
 	/** Counter values as of the last CSV update, so per frame deltas can be published. */
