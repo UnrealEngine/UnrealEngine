@@ -634,6 +634,12 @@ namespace UnrealBuildTool
 
 					// Use tpause on supported processors.
 					Arguments.Add("-mwaitpkg");
+
+					// Always allow cmpxchg16b.
+					// MS STL forces "cx16" for std::atomic in <atomic>, so CPU support is already required.
+					// Recent Clang does not support inlining between cx16 and non-cx16 sections,
+					// which was preventing std::atomic from inlining even when cmpxchg16b is not involved.
+					Arguments.Add("-mcx16");
 				}
 				else if (CompileEnvironment.Architecture == UnrealArch.Arm64)
 				{
