@@ -21,12 +21,12 @@ namespace UE::Doodle
 FShareTargetMetadata FShareTargetWorldBookmark::GetMetadata() const
 {
 	return
-	{
-		.Name        = "WorldBookmark",
-		.DisplayName = LOCTEXT("WorldBookmarkDisplayName", "Save as World Bookmark"),
-		.ToolTip     = LOCTEXT("WorldBookmarkTooltip", "Saves the drawing to a new World Bookmark"),
-		.Icon        = FSlateIconFinder::FindIconForClass(UWorldBookmark::StaticClass()),
-	};
+		{
+			.Name        = "WorldBookmark",
+			.DisplayName = LOCTEXT("WorldBookmarkDisplayName", "Save Drawing with World Bookmark"),
+			.ToolTip     = LOCTEXT("WorldBookmarkTooltip", "Saves the drawing with a new World Bookmark"),
+			.Icon        = FSlateIconFinder::FindIconForClass(UWorldBookmark::StaticClass()),
+		};
 }
 
 bool FShareTargetWorldBookmark::IsCompatible(const FShareRequest& InRequest) const
