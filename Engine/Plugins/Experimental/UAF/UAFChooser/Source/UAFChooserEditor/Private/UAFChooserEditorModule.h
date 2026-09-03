@@ -17,6 +17,7 @@ private:
 	
 	FTopLevelAssetPath ChooserClassPath;
 	FTopLevelAssetPath ProxyClassPath;
+	FTopLevelAssetPath AnimChooserTableClassPath;
 };
 
 }

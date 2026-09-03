@@ -28,6 +28,7 @@ public:
 	CHOOSER_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITORONLY_DATA
+	CHOOSER_API virtual void CompileAll(bool bForce = false);
 	CHOOSER_API void RemoveDisabledData();
 	CHOOSER_API void PopulateCookedData(bool bCooking);
 	CHOOSER_API void DeleteNestedChooser(UChooserTable* NestedChooser);

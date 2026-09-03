@@ -22,6 +22,7 @@
 #include "AnimNode/UAFChooserPlayerNode.h"
 
 #include "ChooserOutlinerItemDetails.h"
+#include "UAFAnimChooserCompilationHandler.h"
 #include "ProxyAsset.h"
 #include "ToolMenus.h"
 #include "AnimNode/UAFProxyPlayerNode.h"
@@ -92,9 +93,17 @@ void FModule::StartupModule()
 			return ProxyPlayer;
 		});
 
-	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");	
-	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UUAFAnimChooserTable::StaticClass()->GetClassPathName());
-	
+	AnimChooserTableClassPath = UUAFAnimChooserTable::StaticClass()->GetClassPathName();
+
+	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");
+	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(AnimChooserTableClassPath);
+
+	AnimNextEditorModule.RegisterAssetCompilationHandler(AnimChooserTableClassPath,
+		Editor::FAssetCompilationHandlerFactoryDelegate::CreateLambda([](UObject* InAsset)
+		{
+			return MakeShared<FUAFAnimChooserCompilationHandler>(InAsset);
+		}));
+
 	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 	
 	Workspace::FObjectDocumentArgs ChooserDocumentArgs(
@@ -250,7 +259,8 @@ void FModule::ShutdownModule()
 	
 		if( Editor::IAnimNextEditorModule* AnimNextEditorModule = FModuleManager::Get().GetModulePtr<Editor::IAnimNextEditorModule>("UAFEditor"))
 		{
-			AnimNextEditorModule->RemoveWorkspaceSupportedAssetClass(UUAFAnimChooserTable::StaticClass()->GetClassPathName());
+			AnimNextEditorModule->RemoveWorkspaceSupportedAssetClass(AnimChooserTableClassPath);
+			AnimNextEditorModule->UnregisterAssetCompilationHandler(AnimChooserTableClassPath);
 		}
 	}
 }

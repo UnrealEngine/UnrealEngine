@@ -220,7 +220,7 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 		return;
 	}
 
-	TArray<UUAFRigVMAsset*> AssetsToCompile;
+	TArray<UObject*> AssetsToCompile;
 
 	FText JobName = LOCTEXT("DefaultJobName", "Job");
 	if(UObject* FocusedDocument = WorkspaceEditor->GetFocusedWorkspaceDocument().GetObject())
@@ -232,10 +232,10 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 			FocussedObject = FocussedObject->GetOuter();
 		}
 
-		if(UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(FocussedObject))
+		if(FocussedObject != nullptr)
 		{
-			JobName = FText::FromName(Asset->GetFName());
-			AssetsToCompile.Add(Asset);
+			JobName = FText::FromName(FocussedObject->GetFName());
+			AssetsToCompile.Add(FocussedObject);
 		}
 	}
 
@@ -244,10 +244,20 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 		return;
 	}
 
-	// Open a batch compile scope
-	UE::UAF::UncookedOnly::FCompilationScope CompileScope(JobName, AssetsToCompile);
+	// Only RigVM assets take part in the batch, as the scope exists to defer RigVM reallocation
+	TArray<UUAFRigVMAsset*> RigVMAssetsToCompile;
+	RigVMAssetsToCompile.Reserve(AssetsToCompile.Num());
+	for(UObject* AssetToCompile : AssetsToCompile)
+	{
+		if(UUAFRigVMAsset* RigVMAsset = Cast<UUAFRigVMAsset>(AssetToCompile))
+		{
+			RigVMAssetsToCompile.Add(RigVMAsset);
+		}
+	}
 
-	UE::UAF::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::FAnimNextEditorModule>("UAFEditor");
+	// Open a batch compile scope
+	UE::UAF::UncookedOnly::FCompilationScope CompileScope(JobName, RigVMAssetsToCompile);
+
 	for(UObject* AssetToCompile : AssetsToCompile)
 	{
 		if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCompile))
@@ -306,23 +316,22 @@ void UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged(const UE::Worksp
 		AnimNextRigVMAsset = InObject->GetTypedOuter<UUAFRigVMAsset>();
 	}
 	
-	if(AnimNextRigVMAsset == nullptr)
+	if(AnimNextRigVMAsset != nullptr)
 	{
-		return;
+		// Subscribe to asset compilation/modification
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset);
+		TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData = EditorData;
+		EditorData->RigVMCompiledEvent.RemoveAll(this);
+		EditorData->RigVMCompiledEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMCompiledEvent);
+		EditorData->RigVMGraphModifiedEvent.RemoveAll(this);
+		EditorData->RigVMGraphModifiedEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent, WeakEditorData);
+		EditorData->RecompileRequiredChangedEvent.RemoveAll(this);
+		EditorData->RecompileRequiredChangedEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::UpdateCompileStatus);
+
+		WeakAssets.Add(AnimNextRigVMAsset);
 	}
 
-	// Subscribe to asset compilation/modification
-	UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset);
-	TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData = EditorData;
-	EditorData->RigVMCompiledEvent.RemoveAll(this);
-	EditorData->RigVMCompiledEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMCompiledEvent);
-	EditorData->RigVMGraphModifiedEvent.RemoveAll(this);
-	EditorData->RigVMGraphModifiedEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent, WeakEditorData);
-	EditorData->RecompileRequiredChangedEvent.RemoveAll(this);
-	EditorData->RecompileRequiredChangedEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::UpdateCompileStatus);
-
-	WeakAssets.Add(AnimNextRigVMAsset);
-
+	// Assets with no RigVM editor data notify status changes through their own compilation handler instead
 	UpdateCompileStatus();
 }
 
@@ -334,19 +343,16 @@ void UAnimNextWorkspaceEditorMode::UpdateCompileStatus()
 		return;
 	}
 
-	UUAFRigVMAsset* Asset = WorkspaceEditor->GetFocusedWorkspaceDocument().Export.GetFirstObjectOfType<UUAFRigVMAsset>();
+	UObject* Asset = WorkspaceEditor->GetFocusedAsset();
+
+	CompileStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 
 	if (Asset)
 	{
 		if (TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(Asset))
 		{
-			UE::UAF::Editor::ECompileStatus AssetCompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), Asset);
-			CompileStatus = AssetCompileStatus;
+			CompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), Asset);
 		}
-	}
-	else
-	{
-		CompileStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 	}
 }
 
