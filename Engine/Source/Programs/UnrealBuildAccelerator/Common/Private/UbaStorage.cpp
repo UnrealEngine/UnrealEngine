@@ -490,38 +490,56 @@ namespace uba
 		// after this point records its source without manual delete.
 		m_dropCasExternalNames.erase(fileNameKey);
 
-		auto it = m_deferredCasCreationLookupByName.find(fileNameKey);
-		if (it == m_deferredCasCreationLookupByName.end())
-			return;
-		CasKey key = it->second.key;
-		m_deferredCasCreationLookupByName.erase(it);
-
-		auto it2 = m_deferredCasCreationLookup.find(key);
-		if (it2 == m_deferredCasCreationLookup.end())
+		while (true)
 		{
-			UBA_ASSERT(false);
-			return;
-		}
+			auto it = m_deferredCasCreationLookupByName.find(fileNameKey);
+			if (it == m_deferredCasCreationLookupByName.end())
+				return;
+			CasKey key = it->second.key;
 
-		DeferredCasCreation& dcc = it2->second;
-		++dcc.refCount;
-		deferredLock.Leave();
+			// AddCasFile publishes the source in two steps, and HasCasFile uses it after releasing
+			// the lookup lock. Both hold the CAS entry lock throughout, so deletion must hold it too.
+			// Take it without the lookup lock to preserve the CAS-entry -> deferred-lookup lock order.
+			deferredLock.Leave();
+			CasEntryWriteLock casEntryLock(GetOrCreateCasEntry(key));
+			deferredLock.Enter();
 
-		SCOPED_FUTEX(dcc.lock, dccLock);
-
-		for (auto i=dcc.sources.begin(), e=dcc.sources.end(); i!=e; ++i)
-		{
-			if (*i != fileNameKey)
+			// The source may have been consumed or replaced while we waited for the CAS entry.
+			it = m_deferredCasCreationLookupByName.find(fileNameKey);
+			if (it == m_deferredCasCreationLookupByName.end())
+				return;
+			if (it->second.key != key)
 				continue;
-			dcc.sources.erase(i);
-			break;
-		}
+			m_deferredCasCreationLookupByName.erase(it);
 
-		deferredLock.Enter();
-		if (!--dcc.refCount && dcc.sources.empty())
-		{
-			dccLock.Leave();
-			m_deferredCasCreationLookup.erase(it2);
+			auto it2 = m_deferredCasCreationLookup.find(key);
+			if (it2 == m_deferredCasCreationLookup.end())
+			{
+				UBA_ASSERT(false);
+				return;
+			}
+
+			DeferredCasCreation& dcc = it2->second;
+			++dcc.refCount;
+			deferredLock.Leave();
+
+			SCOPED_FUTEX(dcc.lock, dccLock);
+
+			for (auto i=dcc.sources.begin(), e=dcc.sources.end(); i!=e; ++i)
+			{
+				if (*i != fileNameKey)
+					continue;
+				dcc.sources.erase(i);
+				break;
+			}
+
+			deferredLock.Enter();
+			if (!--dcc.refCount && dcc.sources.empty())
+			{
+				dccLock.Leave();
+				m_deferredCasCreationLookup.erase(key);
+			}
+			return;
 		}
 	}
 

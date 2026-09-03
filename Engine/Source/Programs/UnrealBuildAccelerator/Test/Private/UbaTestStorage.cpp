@@ -14,6 +14,80 @@ UBA_DEFINE_TEST_GROUP(Storage, 70)
 
 namespace uba
 {
+	UBA_TEST(Storage, DeferredSourceDeleteRace)
+	{
+		WorkManagerImpl workManager(1);
+		StringBuffer<> rootDir(testRootDir);
+		rootDir.Append(TCV("UbaDeferredSourceDeleteRace"));
+		StorageCreateInfo storageInfo(rootDir.data, logger.m_writer, workManager);
+		storageInfo.storeCompressed = false;
+		StorageImpl storage(storageInfo);
+		CHECK_TRUE(storage.LoadCasTable());
+
+		StringBuffer<> sourceFile;
+		const StringView contents = TCV("Deferred source contents");
+		CHECK_TRUE(CreateTestFile(sourceFile, logger, rootDir, TCV("source.bin"), contents));
+		StringKey sourceKey = CaseInsensitiveFs ? ToStringKeyLower(sourceFile) : ToStringKey(sourceFile);
+
+		Event deleteStarted(EventResetType_Auto);
+		Event deleteFinished(EventResetType_Auto);
+		Atomic<bool> stop = false;
+		Thread deleteThread([&]() -> u32
+			{
+				for (;;)
+				{
+					deleteStarted.IsSet();
+					if (stop)
+						return 0;
+					storage.DeleteExternalFileMapping(sourceKey, sourceFile.data);
+					deleteFinished.Set();
+				}
+			}, TC("DeleteDeferredSource"));
+		auto threadGuard = MakeGuard([&]() { stop = true; deleteStarted.Set(); deleteThread.Wait(); });
+
+		for (u32 i = 0; i != 4096; ++i)
+		{
+			storage.SetDropCasExternalName(sourceKey, true);
+			// Alternate deletion racing registration and deletion racing a fetch.
+			if (i & 1)
+				deleteStarted.Set();
+			CasKey casKey;
+			CHECK_TRUE(storage.StoreCasFile(casKey, sourceFile.data, CasKeyZero, true));
+			if (!(i & 1))
+			{
+				// A fetch owns these locks while using the source outside the lookup lock.
+				StorageImpl::CasEntryWriteLock entryLock(storage.GetOrCreateCasEntry(casKey));
+				SCOPED_FUTEX(storage.m_deferredCasCreationLookupLock, lookupLock);
+				auto& deferred = storage.m_deferredCasCreationLookup.find(casKey)->second;
+				SCOPED_FUTEX(deferred.lock, sourceLock);
+				lookupLock.Leave();
+				deleteStarted.Set();
+				for (u32 check = 0; check != 256; ++check)
+				{
+					SCOPED_FUTEX(storage.m_deferredCasCreationLookupLock, checkLock);
+					CHECK_TRUE(storage.m_deferredCasCreationLookupByName.contains(sourceKey));
+				}
+			}
+
+			StorageImpl::CasEntry* entry = nullptr;
+			if (storage.HasCasFile(casKey, &entry, true, false))
+			{
+				auto entryGuard = MakeGuard([&]() { storage.ReleaseCasEntry(*entry, true); });
+				CHECK_TRUE(entry->memorySize == contents.count * sizeof(tchar));
+				auto& sharedMemory = storage.GetSharedMemory();
+				u8* data = sharedMemory.MapView(entry->memoryHandle, sourceFile.data, SharedMemoryMapType_ReadOnly);
+				CHECK_TRUE(data);
+				auto viewGuard = MakeGuard([&]() { sharedMemory.UnmapView(entry->memoryHandle, data); });
+				CHECK_TRUE(memcmp(data, contents.data, entry->memorySize) == 0);
+			}
+			deleteFinished.IsSet();
+			storage.DeleteExternalFileMapping(sourceKey, sourceFile.data);
+			CHECK_TRUE(storage.m_deferredCasCreationLookupByName.empty());
+			CHECK_TRUE(storage.m_deferredCasCreationLookup.empty());
+		}
+		return true;
+	}
+
 	UBA_TEST(Storage, NtfsCompressionPolicy)
 	{
 		WorkManagerImpl workManager(1);
