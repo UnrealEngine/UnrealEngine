@@ -43,11 +43,46 @@ public:
 	 * @param Struct The struct to extract properties from.
 	 * @param bUserVisiblePropertiesOnly When true (default), only Blueprint-accessible properties
 	 *        are included. When false, all non-deprecated properties are returned.
+	 * @param RootPath Dotted path to the subtree to describe. Empty describes the whole struct. A
+	 *        subscript is refused rather than disregarded: it selects one element, which needs an
+	 *        instance to select it in, and a schema describes types. Omit it to describe the element
+	 *        type - which is what a subscripted path resolved to anyway.
+	 * @param MaxDepth Levels below RootPath to describe. Zero or less describes every level.
+	 *        Defaults to unbounded here so existing call sites stay byte-identical; the Python
+	 *        tool surface defaults to 1 instead, so an agent cannot dump a full schema by
+	 *        accident. The two are intentionally different - do not "fix" them into agreement.
 	 * @return A JSON Schema formatted string that describes the properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API FString ListStructProperties(
-		const UStruct* Struct, bool bUserVisiblePropertiesOnly = true);
+		const UStruct* Struct, bool bUserVisiblePropertiesOnly = true,
+		const FString& RootPath = TEXT(""), int32 MaxDepth = 0);
+
+	/*
+	 * Returns the property names of an object as a brace-nested listing, without types or
+	 * descriptions.
+	 *
+	 * Container brackets report which subscripts the live container will accept: an index range for
+	 * arrays, actual keys for maps, a bare count for sets (which are not indexable), empty brackets
+	 * for an empty container, and "[?]" when no instance reaches that position - either because
+	 * Object is a UClass or UScriptStruct, or because a container above it was crossed without a
+	 * subscript naming one element.
+	 *
+	 * @param Object The object to list. A UClass or UScriptStruct produces a type-only listing.
+	 * @param bUserVisiblePropertiesOnly When true (default), only Blueprint-accessible properties
+	 *        are included.
+	 * @param RootPath Dotted path to list from. Empty lists the object itself. A container segment
+	 *        without a subscript lists its element type, describing the subtree by type alone.
+	 * @param MaxDepth Levels below RootPath to expand. Zero or less expands every level.
+	 *        Defaults to unbounded here, matching ListStructProperties; the Python tool surface
+	 *        defaults to 1 instead, so an agent cannot dump a whole object tree by accident. The
+	 *        two are intentionally different - do not "fix" them into agreement.
+	 * @return The listing, one line per direct child of the root.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API FString ListObjectPropertyNames(
+		const UObject* Object, bool bUserVisiblePropertiesOnly = true,
+		const FString& RootPath = TEXT(""), int32 MaxDepth = 0);
 
 	/*
 	 * Returns the values of the requested properties.

@@ -93,6 +93,43 @@ public:
 	FToolsetLibraryTestStruct Inner;
 };
 
+/**
+ * Element type of UToolsetContainerTestObject::Codes, whose own static array shares that name. Lets
+ * "Codes[1].Codes" test that a leaf's static-array-ness comes from its own segment rather than from
+ * a name lookup that would collide with the outer array's subscript.
+ */
+USTRUCT(BlueprintType)
+struct FToolsetLibraryStaticArrayCollisionInner
+{
+	GENERATED_BODY()
+public:
+	// UHT rejects BlueprintReadWrite on a static array; CPF_Edit alone satisfies the read gate.
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 Codes[4] = {0, 0, 0, 0};
+};
+
+/**
+ * Element type for a struct-element TSet. A set needs GetTypeHash, which rules out the other inner
+ * structs here (they hold containers), and a struct element is what makes a set root capable of
+ * returning a subtree - the case that distinguishes "a set is elided like an array" from "a set is
+ * refused", where an int32 element would bottom out either way.
+ */
+USTRUCT(BlueprintType)
+struct FToolsetLibraryHashableStruct
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	int32 Id = 0;
+
+	bool operator==(const FToolsetLibraryHashableStruct& Other) const { return Id == Other.Id; }
+};
+
+FORCEINLINE uint32 GetTypeHash(const FToolsetLibraryHashableStruct& Value)
+{
+	return ::GetTypeHash(Value.Id);
+}
+
 /** One captured PostEditChangeChainProperty event. */
 struct FRecordedChangeEvent
 {
@@ -129,6 +166,9 @@ public:
 	TSet<int32> IntSet;
 
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TSet<FToolsetLibraryHashableStruct> StructSet;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	TMap<FString, int32> IntMap;
 
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
@@ -142,6 +182,11 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	FToolsetLibraryNestedStruct NestedStruct;
+
+	// Container whose element type has a nested struct of its own, unlike OuterArray's element. Gives
+	// a depth test something to prune below a container's element type.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TArray<FToolsetLibraryNestedStruct> NestedStructArray;
 
 	/**
 	 * Bare object reference used to exercise the ReferenceConverter rejection path through
@@ -179,6 +224,17 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	EToolsetEditCondMode EnumField = EToolsetEditCondMode::Off;
+
+	// Static C-array: bounded by ArrayDim rather than a FScriptArrayHelper, so it exercises the
+	// resolver's other bounds check. UHT rejects BlueprintReadWrite here; CPF_Edit alone satisfies
+	// the read gate.
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 FixedArray[4];
+
+	// Shares its name with the static array inside its own element type, so "Codes[1].Codes" must
+	// return that inner array whole rather than one scalar misread from this array's subscript.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TArray<FToolsetLibraryStaticArrayCollisionInner> Codes;
 
 	// FInstancedStruct: the converter recurses into the contained struct type rather than handing
 	// it to a registered converter, so unknown keys inside it are reported. (Instanced

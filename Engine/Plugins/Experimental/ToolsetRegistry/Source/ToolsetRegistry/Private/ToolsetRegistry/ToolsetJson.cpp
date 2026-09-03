@@ -39,25 +39,26 @@ namespace
 		}
 	};
 
-	EPropertyFlags GetCheckFlags(bool UserVisiblePropertiesOnly)
-	{
-		EPropertyFlags CheckFlags = CPF_None;
-		if (UserVisiblePropertiesOnly)
-		{
-			CheckFlags = CPF_BlueprintVisible | CPF_BlueprintAssignable;
-#if WITH_EDITOR
-			if (GEditor)
-			{
-				CheckFlags |= CPF_Edit;
-			}
-#endif
-		}
-		return CheckFlags;
-	}
 }
 
 namespace UE::ToolsetRegistry::Internal::ToolsetJson
 {
+
+EPropertyFlags GetCheckFlags(bool UserVisiblePropertiesOnly)
+{
+	EPropertyFlags CheckFlags = CPF_None;
+	if (UserVisiblePropertiesOnly)
+	{
+		CheckFlags = CPF_BlueprintVisible | CPF_BlueprintAssignable;
+#if WITH_EDITOR
+		if (GEditor)
+		{
+			CheckFlags |= CPF_Edit;
+		}
+#endif
+	}
+	return CheckFlags;
+}
 
 // This method generates customizes the default JSON schema generation logic in a way that is easier for an
 // LLM to use reliably. The primary motivation for this method is converting UObject* and UClass* from

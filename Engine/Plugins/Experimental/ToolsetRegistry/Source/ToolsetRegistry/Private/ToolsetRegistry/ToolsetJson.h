@@ -57,6 +57,14 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 		TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly = false,
 		const TSet<FString>& InSkipAuthoredNames = {});
 	/*
+	 * The property flags a conversion requires a property to carry, given the visibility mode. Shared
+	 * so a caller deciding what to include by itself, rather than through a conversion, applies the
+	 * same rule and cannot drift from it.
+	 * @param UserVisiblePropertiesOnly Whether to require the flags that make a property appear in editor.
+	 * @return The flags to test, or CPF_None when every property qualifies.
+	 */
+	TOOLSETREGISTRY_API EPropertyFlags GetCheckFlags(bool UserVisiblePropertiesOnly);
+	/*
 	 * Converts a UStruct instance to JSON data.
 	 * @param StructDefinition The UStruct type to convert.
 	 * @param Struct The UStruct instance to convert.

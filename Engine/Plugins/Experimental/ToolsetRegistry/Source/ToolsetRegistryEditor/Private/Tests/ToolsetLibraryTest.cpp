@@ -29,9 +29,12 @@
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
+#include "ToolsetRegistry/ToolsetPropertyListing.h"
+#include "ToolsetRegistry/ToolsetPropertyPath.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/UnrealType.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -47,6 +50,27 @@ namespace
 			MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), NamePrefix);
 		return FKismetEditorUtilities::CreateBlueprint(
 			UObject::StaticClass(), GetTransientPackage(), UniqueName, BPTYPE_Normal);
+	}
+
+	// Names the keys through which a schema node describes fields, so a pruned node can be checked
+	// for having none rather than for lacking each one by name. A node cut off at the depth limit
+	// keeps its identity - type, title, description - and must carry neither of these: one still
+	// listing names it no longer describes reads to a caller as "these exist, supply them".
+	FString FindFieldBearingKeys(const TSharedPtr<FJsonObject>& Node)
+	{
+		if (!Node.IsValid())
+		{
+			return TEXT("(invalid node)");
+		}
+		TArray<FString> Found;
+		for (const TCHAR* Key : { TEXT("properties"), TEXT("required") })
+		{
+			if (Node->HasField(Key))
+			{
+				Found.Add(Key);
+			}
+		}
+		return FString::Join(Found, TEXT(", "));
 	}
 }
 
@@ -132,6 +156,700 @@ void FToolsetLibrarySpec::Define()
 			const FString Exception = ExceptionHandler.GetException();
 			TestTrue(TEXT("Reports the struct as destroyed"), Exception.Contains(TEXT("has been destroyed")));
 			TestTrue(TEXT("Names the struct"), Exception.Contains(StructPath));
+		});
+	});
+
+	Describe(TEXT("ListStructProperties root and depth"), [this]()
+	{
+		It(TEXT("proves the default call is genuinely unbounded, not just different from a bounded one"), [this]()
+		{
+			// Comparing the defaults against themselves spelled out would be tautological, so this
+			// proves the short-circuit gates something instead: the unbounded output must disagree
+			// with a bounded call, and must still carry a key two levels down that MaxDepth=1 prunes.
+			UClass* Class = UToolsetContainerTestObject::StaticClass();
+			const FString Default = UToolsetLibrary::ListStructProperties(Class);
+			const FString Depth1 = UToolsetLibrary::ListStructProperties(Class, true, TEXT(""), 1);
+			TestNotEqual(TEXT("default output differs from a bounded call"), Default, Depth1);
+
+			// Navigate to "properties"."innerItems" structurally rather than doing a raw substring
+			// search on the whole JSON string: the schema generator writes each struct node's field
+			// names in several places (its own "required" array, and "properties" at every other
+			// depth), so a substring search can find the name somewhere unrelated and false-pass or
+			// false-fail regardless of what pruning did at this node.
+			auto HasInnerItemsUnderOuterArrayElement = [](const FString& Json) -> bool
+			{
+				TSharedPtr<FJsonObject> Root = JsonStringToJsonObject(Json);
+				const TSharedPtr<FJsonObject>* OuterArray = nullptr;
+				const TSharedPtr<FJsonObject>* Items = nullptr;
+				const TSharedPtr<FJsonObject>* Properties = nullptr;
+				return Root.IsValid()
+					&& Root->TryGetObjectField(TEXT("outerArray"), OuterArray)
+					&& (*OuterArray)->TryGetObjectField(TEXT("items"), Items)
+					&& (*Items)->TryGetObjectField(TEXT("properties"), Properties)
+					&& (*Properties)->HasField(TEXT("innerItems"));
+			};
+			TestTrue(TEXT("default output reaches two levels down"),
+				HasInnerItemsUnderOuterArrayElement(Default));
+			TestFalse(TEXT("depth-1 output does not"),
+				HasInnerItemsUnderOuterArrayElement(Depth1));
+		});
+
+		It(TEXT("extracts a subtree at the root"), [this]()
+		{
+			UClass* Class = UToolsetContainerTestObject::StaticClass();
+			const FString Subtree = UToolsetLibrary::ListStructProperties(Class, true, TEXT("StructProp"), 0);
+			TSharedPtr<FJsonObject> Json = JsonStringToJsonObject(Subtree);
+			if (TestTrue(TEXT("parsed"), Json.IsValid()))
+			{
+				TestTrue(TEXT("root's own fields"), Json->HasField(TEXT("name")));
+				TestFalse(TEXT("no siblings of the root"), Json->HasField(TEXT("intArray")));
+			}
+		});
+
+		It(TEXT("refuses every subscripted root, because a schema has no element to address"), [this]()
+		{
+			// A subscript selects one element, which needs an instance to select it in, and this walk
+			// never has one. Disregarding it returned the same answer as omitting it, so a caller who
+			// narrowed a bracket got no signal that the narrowing did nothing.
+			//
+			// Each handler is scoped and read out before the next exists: one records every script
+			// error raised during its lifetime, so two alive together would let an assertion pass on
+			// a different call's error.
+			auto SchemaRoot = [](const TCHAR* Root)
+			{
+				FToolCallExceptionHandler Handler;
+				Handler.CaptureErrorsIn([Root]()
+				{
+					UToolsetLibrary::ListStructProperties(
+						UToolsetContainerTestObject::StaticClass(), true, Root, 0);
+				});
+				return Handler.GetException();
+			};
+
+			// Every container kind, plus a non-container and a mismatched subscript: one rule now
+			// covers what used to be four separate outcomes.
+			for (const TCHAR* Root : { TEXT("StructProp[5]"), TEXT("OuterArray[0]"),
+				TEXT("OuterArray[\"a\"]"), TEXT("IntMap[\"Alpha\"]"), TEXT("StructSet[0]") })
+			{
+				TestTrue(FString::Printf(TEXT("refused: %s"), Root),
+					SchemaRoot(Root).Contains(TEXT("omit the subscript")));
+			}
+
+			// Omitting it is the recovery the message names, so it has to work.
+			TestTrue(TEXT("the same root without a subscript resolves"),
+				SchemaRoot(TEXT("OuterArray")).IsEmpty());
+		});
+
+		It(TEXT("names both recoveries when a class is listed with a subscripted root"), [this]()
+		{
+			// A class carries no memory, so the instance walk cannot apply the subscript either - but
+			// unlike a schema this caller can supply an object, so both escapes are named. An error
+			// offering only the one the caller cannot take is what sends an agent round a loop.
+			FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([]()
+			{
+				UToolsetLibrary::ListObjectPropertyNames(
+					UToolsetContainerTestObject::StaticClass(), true, TEXT("OuterArray[0]"), 1);
+			});
+			const FString Error = Handler.GetException();
+			TestTrue(TEXT("says no instance was listed"), Error.Contains(TEXT("no instance was listed")));
+			TestTrue(TEXT("offers supplying an object"), Error.Contains(TEXT("list an object")));
+			TestTrue(TEXT("offers omitting the subscript"), Error.Contains(TEXT("omit the subscript")));
+		});
+
+		It(TEXT("refuses a bare set root in both listings, with the same reason"), [this]()
+		{
+			// Unlike an array, a set has no addressable element even given an instance, so neither
+			// listing has anything to describe under one. The whole sentence is compared, not a
+			// fragment, but only the reason: each entry point prefixes its own call context.
+			auto ErrorFrom = [](TFunction<void()> Call)
+			{
+				FToolCallExceptionHandler Handler;
+				Handler.CaptureErrorsIn(MoveTemp(Call));
+				return Handler.GetException();
+			};
+			const FString SchemaError = ErrorFrom([]()
+			{
+				UToolsetLibrary::ListStructProperties(
+					UToolsetContainerTestObject::StaticClass(), true, TEXT("StructSet"), 0);
+			});
+			const FString InstanceError = ErrorFrom([]()
+			{
+				UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("StructSet"), 1);
+			});
+
+			const FString SetReason = TEXT("'StructSet' is a set: its elements cannot be addressed "
+				"individually, so there is nothing to list under it");
+			TestTrue(TEXT("schema listing refuses it"), SchemaError.Contains(SetReason));
+			TestTrue(TEXT("instance listing gives that same reason"), InstanceError.Contains(SetReason));
+		});
+
+		It(TEXT("bounds depth from the root"), [this]()
+		{
+			UClass* Class = UToolsetContainerTestObject::StaticClass();
+			const FString Depth1 = UToolsetLibrary::ListStructProperties(Class, true, TEXT(""), 1);
+			TSharedPtr<FJsonObject> Json = JsonStringToJsonObject(Depth1);
+			if (TestTrue(TEXT("parsed"), Json.IsValid()))
+			{
+				const TSharedPtr<FJsonObject>* StructProp = nullptr;
+				if (TestTrue(TEXT("top level present"), Json->TryGetObjectField(TEXT("structProp"), StructProp)))
+				{
+					TestEqual(TEXT("describes no fields at depth 1"),
+						FindFieldBearingKeys(*StructProp), FString());
+				}
+			}
+		});
+
+		It(TEXT("resolves a container root through to its element type"), [this]()
+		{
+			// Rooted at NestedStructArray rather than OuterArray: its element has a nested struct of
+			// its own, so eliding the container hop and charging it against MaxDepth produce visibly
+			// different output. OuterArray's scalar-array element looks the same either way.
+			UClass* Class = UToolsetContainerTestObject::StaticClass();
+			const FString Depth1 = UToolsetLibrary::ListStructProperties(Class, true, TEXT("NestedStructArray"), 1);
+			TSharedPtr<FJsonObject> Json = JsonStringToJsonObject(Depth1);
+			if (TestTrue(TEXT("parsed"), Json.IsValid()))
+			{
+				TestTrue(TEXT("element's own scalar field present"), Json->HasField(TEXT("name")));
+				const TSharedPtr<FJsonObject>* Inner = nullptr;
+				if (TestTrue(TEXT("element's own struct field present"), Json->TryGetObjectField(TEXT("inner"), Inner)))
+				{
+					TestEqual(TEXT("inner present but describes no fields"),
+						FindFieldBearingKeys(*Inner), FString());
+				}
+			}
+		});
+
+		It(TEXT("resolves a root crossing two containers down to a leaf, walking both elisions"), [this]()
+		{
+			// OuterArray (array, elided) -> InnerItems (array of int, elided again) lands on a scalar,
+			// which has no properties to list. The point is that the second segment gets the same
+			// container elision as the first: a bug that only special-cased the outermost segment
+			// would instead fail to find "InnerItems" as a key at all, or fail differently.
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]()
+			{
+				UToolsetLibrary::ListStructProperties(
+					UToolsetContainerTestObject::StaticClass(), true, TEXT("OuterArray.InnerItems"), 0);
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the leaf segment"), Exception.Contains(TEXT("InnerItems")));
+			TestTrue(TEXT("reports it as not listable"), Exception.Contains(TEXT("does not contain properties")));
+		});
+
+		It(TEXT("reports rooting at a leaf scalar rather than returning an empty or malformed schema"), [this]()
+		{
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]()
+			{
+				UToolsetLibrary::ListStructProperties(
+					UToolsetContainerTestObject::StaticClass(), true, TEXT("BoolFlag"), 0);
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the leaf"), Exception.Contains(TEXT("BoolFlag")));
+			TestTrue(TEXT("reports it as not listable"), Exception.Contains(TEXT("does not contain properties")));
+		});
+
+		It(TEXT("counts an elided container hop as a level during ordinary traversal"), [this]()
+		{
+			// OuterArray -> element -> InnerItems is two levels from the class root, not one: the
+			// container hop itself counts as a level even though root resolution (above) elides it.
+			UClass* Class = UToolsetContainerTestObject::StaticClass();
+			const FString Depth1 = UToolsetLibrary::ListStructProperties(Class, true, TEXT(""), 1);
+			TSharedPtr<FJsonObject> Json = JsonStringToJsonObject(Depth1);
+			if (TestTrue(TEXT("parsed"), Json.IsValid()))
+			{
+				const TSharedPtr<FJsonObject>* OuterArray = nullptr;
+				if (TestTrue(TEXT("top level present"), Json->TryGetObjectField(TEXT("outerArray"), OuterArray)))
+				{
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					if (TestTrue(TEXT("element type present"), (*OuterArray)->TryGetObjectField(TEXT("items"), Items)))
+					{
+						TestEqual(TEXT("innerItems does not surface a level too shallow"),
+							FindFieldBearingKeys(*Items), FString());
+					}
+				}
+			}
+		});
+
+		It(TEXT("reports an unknown root segment with suggestions"), [this]()
+		{
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]()
+			{
+				UToolsetLibrary::ListStructProperties(
+					UToolsetContainerTestObject::StaticClass(), true, TEXT("StructPrp"), 0);
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the bad segment"), Exception.Contains(TEXT("StructPrp")));
+			TestTrue(TEXT("suggests the real one"), Exception.Contains(TEXT("structProp")));
+		});
+	});
+
+	Describe(TEXT("PropertyPath::Parse"), [this]()
+	{
+		using namespace UE::ToolsetRegistry::Internal::PropertyPath;
+
+		It(TEXT("parses a dotted path with no subscripts"), [this]()
+		{
+			TValueOrError<TArray<FSegment>, FString> Result = Parse(TEXT("BodyInstance.DOFConstraint"));
+			if (!TestTrue(TEXT("parsed"), Result.HasValue()))
+			{
+				return;
+			}
+			const TArray<FSegment>& Segments = Result.GetValue();
+			TestEqual(TEXT("segment count"), Segments.Num(), 2);
+			TestEqual(TEXT("first name"), Segments[0].Name, FString(TEXT("BodyInstance")));
+			TestTrue(TEXT("first has no subscript"), Segments[0].Subscript == ESubscriptKind::None);
+			TestEqual(TEXT("second name"), Segments[1].Name, FString(TEXT("DOFConstraint")));
+		});
+
+		It(TEXT("parses an index subscript"), [this]()
+		{
+			TValueOrError<TArray<FSegment>, FString> Result = Parse(TEXT("OuterArray[3].InnerItems"));
+			if (!TestTrue(TEXT("parsed"), Result.HasValue()))
+			{
+				return;
+			}
+			TestTrue(TEXT("index kind"), Result.GetValue()[0].Subscript == ESubscriptKind::Index);
+			TestEqual(TEXT("index value"), Result.GetValue()[0].Index, 3);
+		});
+
+		It(TEXT("parses quoted and bare map keys identically"), [this]()
+		{
+			TValueOrError<TArray<FSegment>, FString> Quoted = Parse(TEXT("IntMap[\"Alpha\"]"));
+			TValueOrError<TArray<FSegment>, FString> Bare = Parse(TEXT("IntMap[Alpha]"));
+			const bool bQuotedOk = TestTrue(TEXT("quoted parsed"), Quoted.HasValue());
+			const bool bBareOk = TestTrue(TEXT("bare parsed"), Bare.HasValue());
+			if (!bQuotedOk || !bBareOk)
+			{
+				return;
+			}
+			TestEqual(TEXT("quoted key"), Quoted.GetValue()[0].Key, FString(TEXT("Alpha")));
+			TestEqual(TEXT("bare key"), Bare.GetValue()[0].Key, FString(TEXT("Alpha")));
+		});
+
+		It(TEXT("parses a key containing a dot only when quoted"), [this]()
+		{
+			TValueOrError<TArray<FSegment>, FString> Result = Parse(TEXT("IntMap[\"a.b\"].Weight"));
+			if (!TestTrue(TEXT("parsed"), Result.HasValue()))
+			{
+				return;
+			}
+			TestEqual(TEXT("segment count"), Result.GetValue().Num(), 2);
+			TestEqual(TEXT("key keeps its dot"), Result.GetValue()[0].Key, FString(TEXT("a.b")));
+		});
+
+		It(TEXT("round-trips through Render"), [this]()
+		{
+			const TArray<FString> Paths = {
+				TEXT("Simple"),
+				TEXT("A.B.C"),
+				TEXT("OuterArray[3].InnerItems"),
+				TEXT("IntMap[\"a.b\"].Weight"),
+				TEXT("IntMap[Alpha]"),
+				TEXT("A[\"A\\\"B\"]"), // key containing a literal quote
+				TEXT("A[\"A\\\\B\"]"), // key containing a literal backslash
+			};
+			for (const FString& Path : Paths)
+			{
+				TValueOrError<TArray<FSegment>, FString> Result = Parse(Path);
+				if (TestTrue(*FString::Printf(TEXT("parsed %s"), *Path), Result.HasValue()))
+				{
+					// A bare key renders quoted, so compare against the canonical form.
+					const FString Expected = Path == TEXT("IntMap[Alpha]") ? TEXT("IntMap[\"Alpha\"]") : Path;
+					TestEqual(*FString::Printf(TEXT("round-trip %s"), *Path),
+						Render(Result.GetValue()), Expected);
+				}
+			}
+		});
+
+		It(TEXT("rejects each listing-only bracket form by name"), [this]()
+		{
+			// The listing is dense and its brackets are not all completable; each form gets its own
+			// message because the recovery differs.
+			TValueOrError<TArray<FSegment>, FString> Range = Parse(TEXT("OuterArray[0..2]"));
+			TestTrue(TEXT("range rejected"), Range.HasError());
+			TestTrue(TEXT("range names the range form"), Range.GetError().Contains(TEXT("0..2")));
+
+			TValueOrError<TArray<FSegment>, FString> Keys = Parse(TEXT("IntMap[\"Alpha\", \"Beta\"]"));
+			TestTrue(TEXT("key list rejected"), Keys.HasError());
+			TestTrue(TEXT("key list says supply one key"), Keys.GetError().Contains(TEXT("one key")));
+
+			TValueOrError<TArray<FSegment>, FString> Empty = Parse(TEXT("OuterArray[]"));
+			TestTrue(TEXT("empty rejected"), Empty.HasError());
+			TestTrue(TEXT("empty says the container is empty"), Empty.GetError().Contains(TEXT("empty")));
+
+			TValueOrError<TArray<FSegment>, FString> Unknown = Parse(TEXT("OuterArray[?]"));
+			TestTrue(TEXT("unknown rejected"), Unknown.HasError());
+			TestTrue(TEXT("unknown mentions no instance"), Unknown.GetError().Contains(TEXT("no instance")));
+		});
+
+		It(TEXT("distinguishes a quoted key carrying ',' or '..' from the listing forms they resemble"), [this]()
+		{
+			// A single quoted key legally contains "," or "..", e.g. a TMap<FString, ...> key "a,b";
+			// only an un-quoted or multi-token bracket body is a listing paste.
+			TValueOrError<TArray<FSegment>, FString> CommaKey = Parse(TEXT("IntMap[\"a,b\"]"));
+			if (TestTrue(TEXT("comma key parsed"), CommaKey.HasValue()))
+			{
+				TestEqual(TEXT("comma key value"), CommaKey.GetValue()[0].Key, FString(TEXT("a,b")));
+			}
+
+			TValueOrError<TArray<FSegment>, FString> DotDotKey = Parse(TEXT("IntMap[\"a..b\"]"));
+			if (TestTrue(TEXT("dotdot key parsed"), DotDotKey.HasValue()))
+			{
+				TestEqual(TEXT("dotdot key value"), DotDotKey.GetValue()[0].Key, FString(TEXT("a..b")));
+			}
+
+			// The multi-key listing form also starts and ends with '"', so it must still be rejected.
+			TValueOrError<TArray<FSegment>, FString> Keys = Parse(TEXT("IntMap[\"A\", \"B\"]"));
+			TestTrue(TEXT("key list still rejected"), Keys.HasError());
+			TestTrue(TEXT("key list still says supply one key"), Keys.GetError().Contains(TEXT("one key")));
+		});
+
+		It(TEXT("rejects malformed brackets"), [this]()
+		{
+			TestTrue(TEXT("unclosed"), Parse(TEXT("A[3")).HasError());
+			TestTrue(TEXT("negative index"), Parse(TEXT("A[-1]")).HasError());
+			TestTrue(TEXT("empty segment"), Parse(TEXT("A..B")).HasError());
+			TestTrue(TEXT("trailing dot"), Parse(TEXT("A.")).HasError());
+			TestTrue(TEXT("leading dot"), Parse(TEXT(".A")).HasError());
+			TestTrue(TEXT("unterminated quote"), Parse(TEXT("A[\"x]")).HasError());
+			TestTrue(TEXT("fractional index"), Parse(TEXT("A[1.5]")).HasError());
+		});
+
+		It(TEXT("detects subscripts without a full parse"), [this]()
+		{
+			TestTrue(TEXT("index"), HasSubscript(TEXT("A[0].B")));
+			TestTrue(TEXT("key"), HasSubscript(TEXT("A[\"k\"]")));
+			TestFalse(TEXT("plain"), HasSubscript(TEXT("A.B.C")));
+		});
+	});
+
+	Describe(TEXT("PropertyListing::IsPropertyListable"), [this]()
+	{
+		using namespace UE::ToolsetRegistry::Internal::PropertyListing;
+
+		It(TEXT("agrees with the schema listing about which properties exist"), [this]()
+		{
+			// Drift between the predicate and ListStructProperties is the failure this exists to
+			// prevent: a name the agent reads from one tool that the other denies exists.
+			UClass* Class = UToolsetJsonTestObject::StaticClass();
+			const FString Schema = UToolsetLibrary::ListStructProperties(Class);
+			TSharedPtr<FJsonObject> SchemaObject = JsonStringToJsonObject(Schema);
+			if (!TestTrue(TEXT("schema parses"), SchemaObject.IsValid()))
+			{
+				return;
+			}
+
+			for (TFieldIterator<FProperty> It(Class); It; ++It)
+			{
+				const bool bListable = IsPropertyListable(Class, *It, /*bUserVisiblePropertiesOnly=*/true);
+				const bool bInSchema = SchemaObject->HasField(ToWireKey(*It));
+				TestEqual(*FString::Printf(TEXT("%s agreement"), *It->GetName()), bListable, bInSchema);
+			}
+		});
+
+		It(TEXT("excludes a property the read gate refuses"), [this]()
+		{
+			UClass* Class = UToolsetJsonTestObject::StaticClass();
+			FProperty* Hidden = Class->FindPropertyByName(TEXT("HiddenProperty"));
+			if (TestNotNull(TEXT("fixture has HiddenProperty"), Hidden))
+			{
+				TestFalse(TEXT("hidden excluded"),
+					IsPropertyListable(Class, Hidden, /*bUserVisiblePropertiesOnly=*/true));
+				TestTrue(TEXT("hidden included in the full view"),
+					IsPropertyListable(Class, Hidden, /*bUserVisiblePropertiesOnly=*/false));
+			}
+		});
+	});
+
+	Describe(TEXT("ListObjectPropertyNames"), [this]()
+	{
+		It(TEXT("reports the legal index range of a populated array"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntArray = {10, 20, 30};
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("range"), Listing.Contains(TEXT("intArray[0..2]")));
+		});
+
+		It(TEXT("reports a one-element array as a directly usable index"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntArray = {10};
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("single"), Listing.Contains(TEXT("intArray[0]")));
+			TestFalse(TEXT("not a range"), Listing.Contains(TEXT("intArray[0..")));
+		});
+
+		It(TEXT("reports an empty container with no legal subscript"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntArray.Reset();
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("empty"), Listing.Contains(TEXT("intArray[]")));
+		});
+
+		It(TEXT("reports map keys rather than a count"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntMap.Add(TEXT("Alpha"), 1);
+			Object->IntMap.Add(TEXT("Beta"), 2);
+			Object->IntMap.Add(TEXT("Gamma"), 3);
+			// Removing a key leaves a hole in the map's sparse storage, so this also exercises the
+			// GetMaxIndex()/IsValidIndex() iteration rather than only ever walking a dense Num().
+			Object->IntMap.Remove(TEXT("Beta"));
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("Alpha listed"), Listing.Contains(TEXT("\"Alpha\"")));
+			TestTrue(TEXT("Gamma listed"), Listing.Contains(TEXT("\"Gamma\"")));
+			TestFalse(TEXT("removed key not listed"), Listing.Contains(TEXT("\"Beta\"")));
+		});
+
+		It(TEXT("renders a single-key map bracket exactly"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntMap.Add(TEXT("Alpha"), 1);
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("exact one-key bracket"), Listing.Contains(TEXT("intMap[\"Alpha\"]")));
+		});
+
+		It(TEXT("truncates map keys past the cap of 8"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			for (int32 Index = 0; Index < 12; ++Index)
+			{
+				Object->IntMap.Add(FString::Printf(TEXT("Key%02d"), Index), Index);
+			}
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("truncation marker"), Listing.Contains(TEXT("+4 more")));
+		});
+
+		It(TEXT("reports a set as a bare count because no subscript is legal"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntSet = {1, 2, 3, 4};
+			// Removing an element leaves a hole in the set's sparse storage, exercising the
+			// GetMaxIndex()/IsValidIndex() iteration rather than only ever walking a dense Num().
+			Object->IntSet.Remove(2);
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("count"), Listing.Contains(TEXT("intSet[3]")));
+			TestFalse(TEXT("no range"), Listing.Contains(TEXT("intSet[0..")));
+		});
+
+		It(TEXT("rejects indexing into a set"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntSet = {1, 2, 3};
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("IntSet[0]"), 1);
+			});
+			TestTrue(TEXT("index access rejected"),
+				ExceptionHandler.GetException().Contains(TEXT("does not support index access")));
+		});
+
+		It(TEXT("surfaces a RootPath parse failure"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("IntArray["), 1);
+			});
+			TestTrue(TEXT("unclosed bracket reported"),
+				ExceptionHandler.GetException().Contains(TEXT("unclosed '['")));
+		});
+
+		It(TEXT("reports unknown occupancy when handed a class"), [this]()
+		{
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
+				UToolsetContainerTestObject::StaticClass());
+			TestTrue(TEXT("unknown"), Listing.Contains(TEXT("intArray[?]")));
+		});
+
+		It(TEXT("bounds depth from the root and marks what it cut off"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			const FString Depth1 = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT(""), /*MaxDepth=*/1);
+			TestTrue(TEXT("struct marked as having children"), Depth1.Contains(TEXT("structProp {...}")));
+			TestFalse(TEXT("children not expanded"), Depth1.Contains(TEXT("structProp { ")));
+
+			const FString Depth2 = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT(""), /*MaxDepth=*/2);
+			TestTrue(TEXT("children expanded"), Depth2.Contains(TEXT("structProp { name")));
+		});
+
+		It(TEXT("counts depth from the root, not from the object"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->StructProp.Items = {1, 2};
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT("StructProp"), /*MaxDepth=*/1);
+			TestTrue(TEXT("root's direct children"), Listing.Contains(TEXT("items[0..1]")));
+			TestFalse(TEXT("no ancestor prefix"), Listing.Contains(TEXT("structProp")));
+		});
+
+		It(TEXT("honors a subscript in the root and rejects one out of range"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(2);
+			Object->OuterArray[1].InnerItems = {7, 8, 9};
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT("OuterArray[1]"), /*MaxDepth=*/1);
+			TestTrue(TEXT("element's own occupancy"), Listing.Contains(TEXT("innerItems[0..2]")));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("OuterArray[5]"), 1);
+			});
+			TestTrue(TEXT("out of range reported"),
+				ExceptionHandler.GetException().Contains(TEXT("0..1")));
+		});
+
+		It(TEXT("lists an unsubscripted container root by type alone"), [this]()
+		{
+			// Crossing a container without naming an element leaves nothing to read occupancy from,
+			// so the shape is still listed and the counts under it are withheld rather than borrowed
+			// from whichever element happened to be first.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(1);
+			Object->OuterArray[0].InnerItems = {7, 8, 9};
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT("OuterArray"), /*MaxDepth=*/1);
+			TestTrue(TEXT("element type listed"), Listing.Contains(TEXT("innerItems[?]")));
+			TestFalse(TEXT("first element's occupancy not borrowed"),
+				Listing.Contains(TEXT("innerItems[0..2]")));
+		});
+
+		It(TEXT("keeps one line per property when a map key contains a line break"), [this]()
+		{
+			// The listing's whole structure is line oriented, so a raw newline inside a key does not
+			// just spoil that key - it splits one property across two lines and misleads anything
+			// reading the listing by line. Compared against an otherwise identical object whose key
+			// holds no break: counting lines containing "intMap" would not catch this, since the
+			// fragment before the break still contains it and still counts as one.
+			auto LineCountWithKey = [](const TCHAR* MapKey)
+			{
+				UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+				Object->IntMap.Add(MapKey, 1);
+				const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
+					Object, true, TEXT(""), /*MaxDepth=*/1);
+				TArray<FString> Lines;
+				Listing.ParseIntoArray(Lines, TEXT("\n"), /*InCullEmpty=*/false);
+				return Lines.Num();
+			};
+			TestEqual(TEXT("a break in a key does not add a line"),
+				LineCountWithKey(TEXT("a\nb")), LineCountWithKey(TEXT("ab")));
+			TestTrue(TEXT("the break is escaped in place"),
+				UToolsetLibrary::ListObjectPropertyNames(
+					[]{
+						UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+						Object->IntMap.Add(TEXT("a\nb"), 1);
+						return Object;
+					}(), true, TEXT(""), 1).Contains(TEXT("\"a\\nb\"")));
+		});
+
+		It(TEXT("refuses a set root rather than crossing it like an array"), [this]()
+		{
+			// A set accepts neither an index nor a key, so nothing under one is ever addressable and
+			// there is no subtree to list - unlike an array, whose element type is reachable without
+			// naming an element. An implementation that crossed every container alike would reach the
+			// generic "does not contain properties to list" here instead.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntSet = {1, 2};
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("IntSet"), 1);
+			});
+			TestTrue(TEXT("says elements are not addressable"),
+				ExceptionHandler.GetException().Contains(TEXT("cannot be addressed individually")));
+		});
+
+		It(TEXT("withholds occupancy below a container whether or not it is populated"), [this]()
+		{
+			// Occupancy is withheld because no element was named, not because there was none to name,
+			// so a populated container and an empty one report the same "[?]".
+			//
+			// The populated half asserts the absence of the borrowed counts, not the presence of
+			// "[?]": empty StructMap emits an "innerItems[?]" of its own into the same listing, which
+			// would satisfy a Contains check while outerArray borrowed element 0's counts beside it.
+			UToolsetContainerTestObject* Populated = NewObject<UToolsetContainerTestObject>();
+			Populated->OuterArray.SetNum(2);
+			Populated->OuterArray[0].InnerItems = {1, 2, 3};
+			const FString PopulatedListing = UToolsetLibrary::ListObjectPropertyNames(
+				Populated, true, TEXT(""), /*MaxDepth=*/2);
+			TestTrue(TEXT("the container's own occupancy is still read"),
+				PopulatedListing.Contains(TEXT("outerArray[0..1]")));
+			TestFalse(TEXT("its first element's occupancy is not borrowed"),
+				PopulatedListing.Contains(TEXT("innerItems[0..2]")));
+
+			UToolsetContainerTestObject* Empty = NewObject<UToolsetContainerTestObject>();
+			Empty->OuterArray.Reset();
+			const FString EmptyListing = UToolsetLibrary::ListObjectPropertyNames(
+				Empty, true, TEXT(""), /*MaxDepth=*/2);
+			// Anchored to outerArray's own line for the same reason: an unanchored "innerItems[?]"
+			// would be satisfied by StructMap whether or not the empty array expanded at all.
+			TestTrue(TEXT("empty container expands its element type"),
+				EmptyListing.Contains(TEXT("outerArray[] { innerItems[?] }")));
+		});
+
+		It(TEXT("names an unknown root segment the same way the resolver does"), [this]()
+		{
+			// The listing used to be the odd one out: the same typo reported its position and a
+			// suggestion through get_properties but neither through here, so a caller learning the
+			// message shape from one entry point could not carry it to the other.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("StructProp.Nme"), 1);
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the failing segment's position"),
+				Exception.Contains(TEXT("segment 2 of 'StructProp.Nme'")));
+			TestTrue(TEXT("suggests the real field"), Exception.Contains(TEXT("closest matches: name")));
+		});
+
+		It(TEXT("raises a clear error for a null object"), [this]()
+		{
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("No names"), UToolsetLibrary::ListObjectPropertyNames(nullptr).IsEmpty());
+			});
+			TestTrue(TEXT("Reports the null object"),
+				ExceptionHandler.GetException().Contains(TEXT("Null object provided")));
+		});
+
+		It(TEXT("treats object references and converter-owned structs as leaves"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), 0);
+			// FTransform has a registered converter; descending would expose fields it does not accept.
+			TestFalse(TEXT("transform not expanded"), Listing.Contains(TEXT("transformProp {")));
+			TestFalse(TEXT("object ref not expanded"), Listing.Contains(TEXT("refObj {")));
+		});
+
+		It(TEXT("raises error with destroyed object."), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			const FString ObjectPath = Object->GetPathName();
+			Object->MarkAsGarbage();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				TestTrue(TEXT("No names"),
+					UToolsetLibrary::ListObjectPropertyNames(Object).IsEmpty());
+			});
+			TestTrue(TEXT("Reports the object as destroyed"),
+				ExceptionHandler.GetException().Contains(TEXT("has been destroyed")));
+			TestTrue(TEXT("Names the object"), ExceptionHandler.GetException().Contains(ObjectPath));
 		});
 	});
 
@@ -336,6 +1054,296 @@ void FToolsetLibrarySpec::Define()
 			TSharedPtr<FJsonObject> JsonObject = JsonStringToJsonObject(PropertiesJson);
 			TestTrue("Accessible property is present", JsonObject->HasField(TEXT("visibleProperty")));
 			TestFalse("Protected property is absent", JsonObject->HasField(TEXT("hiddenProperty")));
+		});
+	});
+
+	Describe(TEXT("GetObjectProperties by path"), [this]()
+	{
+		It(TEXT("reads a nested struct field"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->NestedStruct.Inner.Name = TEXT("deep");
+			const FString Json = UToolsetLibrary::GetObjectProperties(
+				Object, {TEXT("NestedStruct.Inner.Name")});
+			TSharedPtr<FJsonObject> Parsed = JsonStringToJsonObject(Json);
+			if (TestTrue(TEXT("parsed"), Parsed.IsValid()))
+			{
+				// Keyed by the path exactly as written, so output feeds back into set_properties.
+				TestEqual(TEXT("value"), Parsed->GetStringField(TEXT("NestedStruct.Inner.Name")),
+					FString(TEXT("deep")));
+			}
+		});
+
+		It(TEXT("reads an array element field"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(2);
+			Object->OuterArray[1].InnerItems = {7, 8};
+			const FString Json = UToolsetLibrary::GetObjectProperties(
+				Object, {TEXT("OuterArray[1].InnerItems")});
+			TestTrue(TEXT("element read"), Json.Contains(TEXT("7")) && Json.Contains(TEXT("8")));
+		});
+
+		It(TEXT("reads a map value by key"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntMap.Add(TEXT("Alpha"), 42);
+			const FString Json = UToolsetLibrary::GetObjectProperties(Object, {TEXT("IntMap[\"Alpha\"]")});
+			TestTrue(TEXT("value read"), Json.Contains(TEXT("42")));
+		});
+
+		It(TEXT("refuses to index a set"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntSet = {1, 2, 3};
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("IntSet[0]")});
+			});
+			TestTrue(TEXT("explains sets are not indexable"),
+				ExceptionHandler.GetException().Contains(TEXT("not indexable")));
+		});
+
+		It(TEXT("reads a static C-array element"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->FixedArray[2] = 99;
+			TestTrue(TEXT("element read"),
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("FixedArray[2]")}).Contains(TEXT("99")));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("FixedArray[9]")});
+			});
+			TestTrue(TEXT("bounded by ArrayDim"),
+				ExceptionHandler.GetException().Contains(TEXT("0..3")));
+		});
+
+		It(TEXT("does not misread a name-colliding static-array leaf as an outer subscript element"), [this]()
+		{
+			// The leaf shares its short name with the outer array, whose subscript already recorded
+			// ElementIndices["Codes"] = 1. The final segment carries no subscript, so the whole array
+			// must come back; detection keyed off the name would return a scalar from a wrong address.
+			// Values are distinct in every slot so a wrong base cannot look right by coincidence.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->Codes.SetNum(2);
+			Object->Codes[0].Codes[0] = 1;
+			Object->Codes[0].Codes[1] = 2;
+			Object->Codes[0].Codes[2] = 3;
+			Object->Codes[0].Codes[3] = 4;
+			Object->Codes[1].Codes[0] = 10;
+			Object->Codes[1].Codes[1] = 20;
+			Object->Codes[1].Codes[2] = 30;
+			Object->Codes[1].Codes[3] = 40;
+
+			TSharedPtr<FJsonObject> Result =
+				JsonStringToJsonObject(UToolsetLibrary::GetObjectProperties(Object, {TEXT("Codes[1].Codes")}));
+			const TArray<TSharedPtr<FJsonValue>>* ResultArray = nullptr;
+			if (TestTrue(TEXT("leaf is a JSON array, not a single scalar"),
+				Result->TryGetArrayField(TEXT("Codes[1].Codes"), ResultArray)))
+			{
+				TestEqual(TEXT("array has all 4 elements"), ResultArray->Num(), 4);
+				if (ResultArray->Num() == 4)
+				{
+					TestEqual(TEXT("element 0"), (int32)(*ResultArray)[0]->AsNumber(), 10);
+					TestEqual(TEXT("element 1"), (int32)(*ResultArray)[1]->AsNumber(), 20);
+					TestEqual(TEXT("element 2"), (int32)(*ResultArray)[2]->AsNumber(), 30);
+					TestEqual(TEXT("element 3"), (int32)(*ResultArray)[3]->AsNumber(), 40);
+				}
+			}
+		});
+
+		It(TEXT("refuses a bracket on something that is not a container"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("IntField[0]")});
+			});
+			TestTrue(TEXT("names the actual type"),
+				ExceptionHandler.GetException().Contains(TEXT("int32")));
+		});
+
+		It(TEXT("refuses to descend past a leaf"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("RefObj.Anything")});
+			});
+			TestTrue(TEXT("explains paths stop at object references"),
+				ExceptionHandler.GetException().Contains(TEXT("do not cross object references")));
+		});
+
+		It(TEXT("names the failing segment and suggests a replacement"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("NestedStruct.Inner.Nme")});
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the bad segment"), Exception.Contains(TEXT("Nme")));
+			TestTrue(TEXT("names the struct it was matched against"),
+				Exception.Contains(TEXT("ToolsetLibraryTestStruct")));
+			// Anchored to the labeled list: "no property named" already contains "name", so a bare
+			// Contains would pass with an empty suggestion list.
+			TestTrue(TEXT("suggests the real field"), Exception.Contains(TEXT("closest matches: name")));
+		});
+
+		It(TEXT("suggests only names a listing would have disclosed"), [this]()
+		{
+			// The suggestion list walks the container's fields, so an unfiltered walk offers
+			// HiddenProperty - which every list and get entry point withholds - as the closest match
+			// to a near-miss typo, disclosing through an error what the API refuses to return.
+			// "HiddenProperti" is deliberately not a superstring of "hiddenProperty", so the
+			// case-insensitive Contains below cannot match the caller's own typo.
+			UToolsetJsonTestObject* Object = NewObject<UToolsetJsonTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("HiddenProperti.X")});
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the bad segment"), Exception.Contains(TEXT("HiddenProperti")));
+			TestTrue(TEXT("still suggests something"), Exception.Contains(TEXT("closest matches:")));
+			TestFalse(TEXT("does not suggest a property no listing shows"),
+				Exception.Contains(TEXT("hiddenProperty")));
+		});
+
+		It(TEXT("reports the legal index range when out of range"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(2);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("OuterArray[5].InnerItems")});
+			});
+			TestTrue(TEXT("states the legal range"),
+				ExceptionHandler.GetException().Contains(TEXT("0..1")));
+		});
+
+		It(TEXT("rejects a listing bracket pasted verbatim"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("OuterArray[0..1]")});
+			});
+			TestTrue(TEXT("explains it is a listing range"),
+				ExceptionHandler.GetException().Contains(TEXT("supply one index")));
+		});
+
+		It(TEXT("resolves a one-element listing bracket verbatim"), [this]()
+		{
+			// A one-element array lists [0] and a one-key map lists ["Alpha"]; both are pasteable
+			// and must mean the same thing on either side.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(1);
+			Object->OuterArray[0].InnerItems = {5};
+			Object->IntMap.Add(TEXT("Alpha"), 42);
+
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("listing shows [0]"), Listing.Contains(TEXT("outerArray[0]")));
+			TestTrue(TEXT("listing shows the key"), Listing.Contains(TEXT("\"Alpha\"")));
+
+			TestTrue(TEXT("array element resolves"),
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("OuterArray[0].InnerItems")})
+					.Contains(TEXT("5")));
+			TestTrue(TEXT("map key resolves"),
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("IntMap[\"Alpha\"]")})
+					.Contains(TEXT("42")));
+		});
+
+		It(TEXT("still applies the top-level read gate"), [this]()
+		{
+			// A genuine path (not a bare name) is required to exercise this: a bare name takes the
+			// plain-name fast path above and never reaches PropertyPath::ResolveOnObject at all, so it
+			// cannot prove the path branch gates before resolving.
+			UToolsetJsonTestObject* Object = NewObject<UToolsetJsonTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("HiddenProperty.Anything")});
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("refused"), Exception.Contains(TEXT("could not be read")));
+			// Gating after a failed resolve (rather than before) would leak HiddenProperty's actual
+			// type and the descend-past-a-leaf wording through the resolve error instead of the opaque
+			// refusal; neither may appear.
+			TestFalse(TEXT("does not leak the property's type"), Exception.Contains(TEXT("bool")));
+			TestFalse(TEXT("does not leak the resolve-failure wording"),
+				Exception.Contains(TEXT("has no fields to address further")));
+		});
+
+		It(TEXT("names a missing map key and suggests a replacement"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntMap.Add(TEXT("Alpha"), 42);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("IntMap[\"Alph\"]")});
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the missing key"), Exception.Contains(TEXT("Alph")));
+			TestTrue(TEXT("names the map"), Exception.Contains(TEXT("IntMap")));
+			TestTrue(TEXT("suggests the real key"), Exception.Contains(TEXT("Alpha")));
+		});
+
+		It(TEXT("refuses to descend into a converter-owned struct"), [this]()
+		{
+			// FTransform has a registered FToolsetJsonConverter, so its fields are not addressable by
+			// path even though FTransform is itself an FStructProperty with real Translation/Rotation/
+			// Scale3D members.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("TransformProp.Translation")});
+			});
+			TestTrue(TEXT("explains the converter owns its fields"),
+				ExceptionHandler.GetException().Contains(TEXT("converter")));
+		});
+
+		It(TEXT("records a map subscript's logical index, not its sparse storage slot"), [this]()
+		{
+			// ElementIndices carries FindLogicalIndex's result, not FindMapIndexWithKey's raw slot.
+			// UE_USE_COMPACT_SET_AS_DEFAULT makes the two identical in this target, so this documents
+			// the convention rather than verifying it - it would bite in a build where they differ.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntMap.Add(TEXT("Alpha"), 1);
+			Object->IntMap.Add(TEXT("Bravo"), 2);
+			Object->IntMap.Add(TEXT("Charlie"), 3);
+			Object->IntMap.Remove(TEXT("Alpha"));
+
+			const FMapProperty* MapProp = CastField<FMapProperty>(
+				UToolsetContainerTestObject::StaticClass()->FindPropertyByName(TEXT("IntMap")));
+			if (!TestNotNull(TEXT("found IntMap property"), MapProp))
+			{
+				return;
+			}
+			FScriptMapHelper Helper(MapProp, MapProp->ContainerPtrToValuePtr<void>(Object));
+			// FindMapIndexWithKey reads only the leading (key) bytes of the "pair" it is handed, so a
+			// key-sized buffer works exactly as it does in ToolsetPropertyPath.cpp's own map lookup.
+			const FString CharlieKey = TEXT("Charlie");
+			const int32 GroundTruthLogicalIndex = Helper.FindLogicalIndex(Helper.FindMapIndexWithKey(&CharlieKey));
+
+			using namespace UE::ToolsetRegistry::Internal;
+			TValueOrError<PropertyPath::FResolved, FString> Resolved =
+				PropertyPath::ResolveOnObject(Object, TEXT("IntMap[\"Charlie\"]"));
+			if (TestTrue(TEXT("resolved"), Resolved.HasValue()))
+			{
+				TestEqual(TEXT("records the logical index"),
+					Resolved.GetValue().ElementIndices.FindRef(TEXT("IntMap")), GroundTruthLogicalIndex);
+			}
 		});
 	});
 
@@ -891,6 +1899,26 @@ void FToolsetLibrarySpec::Define()
 			TestEqual(TEXT("ChangeType"), Evt.ChangeType, EPropertyChangeType::ArrayAdd);
 			TestEqual(TEXT("ActiveProperty"), Evt.ActivePropertyName, FString(TEXT("IntArray")));
 			TestEqual(TEXT("ElementIndex"), Evt.ElementIndices.FindRef(TEXT("IntArray")), 3);
+		});
+
+		It(TEXT("reports the innermost index when one name repeats at two chain depths."), [this]()
+		{
+			// "Codes[0].Codes[1]" crosses two containers sharing a name, which the name-keyed
+			// ElementIndices cannot both hold; ToolsetLibraryImpl.h settles that the inner wins.
+			// Pinned because that was only a comment, and no other path in the suite repeats a name
+			// across depths - a switch to outer-wins would pass every other notification test, and
+			// the write itself would still be correct, so only a listener would ever see it.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->Codes.SetNum(2);
+			Obj->ResetNotifications();
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"Codes[0].Codes[1]": 7})json")));
+
+			TestEqual(TEXT("wrote through to the inner element"), Obj->Codes[0].Codes[1], 7);
+			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
+			TestEqual(TEXT("reports the inner index, not the outer 0"),
+				Obj->RecordedNotifications[0].ElementIndices.FindRef(TEXT("Codes")), 1);
 		});
 
 		It(TEXT("emits ArrayAdd with correct index when inserting mid-array."), [this, ArrayJson]()
@@ -1745,6 +2773,29 @@ void FToolsetLibrarySpec::Define()
 			}
 		};
 
+		It(TEXT("matches a case-sensitive regex entry whatever casing the caller writes."), [this]()
+		{
+			// A plain block entry compiles to "(?i)\Q...\E", so casing never mattered for one. A
+			// "/regex/" entry is compiled as written and matches case-sensitively, so composing the
+			// subject from the caller's key let them resolve the property - resolution ignores case -
+			// while missing the pattern. The subject is the property's wire name for that reason.
+			FScopedBlockLists Guard({}, {TEXT("/ToolsetContainerTestObject\\.intMap/")});
+
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[&]()
+				{
+					TestFalse(TEXT("SetProp returns false"),
+						UToolsetLibrary::SetObjectProperties(
+							Obj, TEXT(R"json({"INTMAP": {"a": 1}})json")));
+				});
+			TestTrue(TEXT("reported as blocked"),
+				ExceptionHandler.GetException().Contains(
+					TEXT("SetObjectPropertiesBlockedProperties")));
+			TestEqual(TEXT("map unchanged"), Obj->IntMap.Num(), 0);
+		});
+
 		It(TEXT("rejects the call when the leaf class is on the block list."), [this]()
 		{
 			FScopedBlockLists Guard({TEXT("ToolsetJsonTestObject")}, {});
@@ -1834,6 +2885,34 @@ void FToolsetLibrarySpec::Define()
 							TestObject, JsonToString(JsonObject.ToSharedRef())));
 				});
 			TestFalse(TEXT("Property not modified"), TestObject->VisibleProperty);
+		});
+
+		It(TEXT("blocks a subscripted key without disclosing the container's contents."), [this]()
+		{
+			// The subscripted-key loop resolves the path itself, so a block-list check placed after
+			// that resolve never runs for a key whose subscript misses: the caller gets the map's
+			// real keys back for a property the block list forbids them to write at all. The bare
+			// sibling key {"intMap": ...} discloses nothing, and neither may this.
+			FScopedBlockLists Guard({}, {TEXT("ToolsetContainerTestObject.IntMap")});
+
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntMap.Add(TEXT("Alpha"), 1);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[&]()
+				{
+					TestFalse(TEXT("SetProp returns false"),
+						UToolsetLibrary::SetObjectProperties(
+							Obj, TEXT(R"json({"IntMap[\"zzz\"]": 5})json")));
+				});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("reported as blocked"),
+				Exception.Contains(TEXT("SetObjectPropertiesBlockedProperties")));
+			TestFalse(TEXT("does not disclose that the key list was consulted"),
+				Exception.Contains(TEXT("keys are:")));
+			TestFalse(TEXT("does not disclose a real key"), Exception.Contains(TEXT("Alpha")));
+			TestEqual(TEXT("map unchanged"), Obj->IntMap.Num(), 1);
 		});
 
 		It(TEXT("allows writes when block lists are empty."), [this]()
@@ -2300,6 +3379,365 @@ void FToolsetLibrarySpec::Define()
 		});
 	});
 
+	Describe(TEXT("SetObjectProperties by dotted key"), [this]()
+	{
+		It(TEXT("writes a nested struct field"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			TestTrue(TEXT("set"), UToolsetLibrary::SetObjectProperties(
+				Object, TEXT(R"json({"NestedStruct.Inner.Name": "deep"})json")));
+			TestEqual(TEXT("value"), Object->NestedStruct.Inner.Name, FString(TEXT("deep")));
+		});
+
+		It(TEXT("is indistinguishable from the equivalent nested JSON"), [this]()
+		{
+			UToolsetContainerTestObject* Dotted = NewObject<UToolsetContainerTestObject>();
+			UToolsetContainerTestObject* Nested = NewObject<UToolsetContainerTestObject>();
+			Dotted->ResetNotifications();
+			Nested->ResetNotifications();
+
+			UToolsetLibrary::SetObjectProperties(Dotted, TEXT(R"json({"StructProp.Name": "x"})json"));
+			UToolsetLibrary::SetObjectProperties(
+				Nested, TEXT(R"json({"StructProp": {"Name": "x"}})json"));
+
+			TestEqual(TEXT("same value"), Dotted->StructProp.Name, Nested->StructProp.Name);
+			TestEqual(TEXT("same notification count"),
+				Dotted->RecordedNotifications.Num(), Nested->RecordedNotifications.Num());
+		});
+
+		It(TEXT("reports a collision between a dotted key and an explicit nested object"), [this]()
+		{
+			// Anchored on the closing quote: an unanchored "StructProp" is a substring of
+			// "StructProp.Name" and would pass without the second key ever being named.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(Object,
+					TEXT(R"json({"StructProp.Name": "a", "StructProp": {"Name": "b"}})json"));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the dotted key"), Exception.Contains(TEXT("'StructProp.Name'")));
+			TestTrue(TEXT("names the nested key"), Exception.Contains(TEXT("'StructProp'")));
+		});
+
+		It(TEXT("reports a collision between a subscripted key and one addressing inside it"), [this]()
+		{
+			// The one collision class the bracketless-prefix check cannot see: Find("[") stops at the
+			// first bracket, so both keys reduce to "OuterArray", which neither key spells and which
+			// is therefore absent from the key list. Left undetected, both writes land on the same
+			// element and the survivor is whichever the subscripted-write loop reaches last.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(Object, TEXT(
+					R"json({"OuterArray[0]": {"InnerItems": [1]}, "OuterArray[0].InnerItems": [9]})json"));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the enclosing element key"),
+				Exception.Contains(TEXT("'OuterArray[0]'")));
+			TestTrue(TEXT("names the key reaching inside it"),
+				Exception.Contains(TEXT("'OuterArray[0].InnerItems'")));
+		});
+
+		It(TEXT("requires a separator before treating one subscripted key as enclosing another"), [this]()
+		{
+			// Exercised directly rather than through SetObjectProperties, because the vulnerable shape
+			// needs two sibling fields where one name prefixes the other, and no fixture struct has
+			// such a pair. A trailing "]" supplies its own boundary, so an index pair like "A[1]" and
+			// "A[10]" would pass even without the separator test - the case that actually needs it is
+			// a field name continuing past the shorter key.
+			using namespace UE::ToolsetRegistry::Internal;
+			auto Desugar = [](const TCHAR* Json)
+			{
+				TSharedPtr<FJsonObject> Parsed = JsonStringToJsonObject(Json);
+				TArray<FString> Subscripted;
+				TMap<FString, FString> Desugared;
+				return PropertyPath::DesugarDottedKeys(Parsed.ToSharedRef(), Subscripted, Desugared)
+					.HasError();
+			};
+
+			TestFalse(TEXT("sibling whose name merely extends the other is allowed"),
+				Desugar(TEXT(R"json({"A[0].B": 1, "A[0].BC": 2})json")));
+			TestTrue(TEXT("but a genuinely enclosed field is refused"),
+				Desugar(TEXT(R"json({"A[0].B": 1, "A[0].B.C": 2})json")));
+
+			// "[" encloses just as "." does: the shorter key writes the leaf container whole and the
+			// longer one writes into an element of it. Only "." was checked at first, so this pair
+			// slipped through while its dot-separated analogue directly above was refused.
+			TestTrue(TEXT("a subscript on the leaf the shorter key writes whole is refused"),
+				Desugar(TEXT(R"json({"A[0].B": [1, 2], "A[0].B[1]": 9})json")));
+			TestFalse(TEXT("a longer index is still not a prefix"),
+				Desugar(TEXT(R"json({"A[1]": 1, "A[10]": 2})json")));
+
+			// An enclosing key need not be the whole path before the bracket: checking only that
+			// spelling missed a dotted ancestor, which the plain-key loop writes whole while the
+			// subscripted loop writes inside it.
+			TestTrue(TEXT("a dotted ancestor of a subscripted key is refused"),
+				Desugar(TEXT(R"json({"A": {"B": [1]}, "A.B[0]": 2})json")));
+
+			// Distinct spellings of one element: Atoi reads both indices as 0, and a bare map key is
+			// the quoted key. Comparing raw text let both writes through.
+			TestTrue(TEXT("a padded index is the same element"),
+				Desugar(TEXT(R"json({"A[0]": 1, "A[00]": 2})json")));
+			TestTrue(TEXT("a bare key is the same element as its quoted form"),
+				Desugar(TEXT(R"json({"M[Alpha]": 1, "M[\"Alpha\"]": 2})json")));
+
+			// Different elements of one container still both apply - the rule refuses overlap, not
+			// sibling writes.
+			TestFalse(TEXT("distinct indices are not overlapping"),
+				Desugar(TEXT(R"json({"A[0]": 1, "A[1]": 2})json")));
+			TestFalse(TEXT("distinct keys are not overlapping"),
+				Desugar(TEXT(R"json({"M[\"a\"]": 1, "M[\"b\"]": 2})json")));
+		});
+
+		It(TEXT("names a real caller-supplied key on a 3-segment collision, not a synthesised intermediate"), [this]()
+		{
+			// "NestedStruct.Inner" only exists as an object node because this call's own desugar pass
+			// creates it while walking "NestedStruct.Inner.Name" - an implementation that names the
+			// top-level segment ("NestedStruct") would report a key the caller never wrote in either of
+			// their two literal keys ("NestedStruct.Inner.Name" and "NestedStruct.Inner" itself).
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(Object, TEXT(
+					R"json({"NestedStruct.Inner.Name": "x", "NestedStruct.Inner": {"Name": "y"}})json"));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the 3-segment key"), Exception.Contains(TEXT("'NestedStruct.Inner.Name'")));
+			TestTrue(TEXT("names the caller's other literal key"), Exception.Contains(TEXT("'NestedStruct.Inner'")));
+			TestFalse(TEXT("does not name the fictitious intermediate 'NestedStruct' alone"),
+				Exception.Contains(TEXT("'NestedStruct'")));
+		});
+
+		It(TEXT("names the caller's own key when a dotted key's first segment is unknown"), [this]()
+		{
+			// Desugaring turns "Bogus.Name" into a synthesised top-level "Bogus" before the
+			// unknown-key reporting runs, so an implementation that reports only what it finds in
+			// the JSON object names a key the caller never wrote and cannot search their request for.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"Bogus.Name": "x"})json"));
+			});
+			TestTrue(TEXT("names the key the caller wrote"),
+				ExceptionHandler.GetException().Contains(TEXT("'Bogus.Name'")));
+		});
+
+		It(TEXT("still reports an unknown nested field against the right struct"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(
+					Object, TEXT(R"json({"StructProp.Nme": "x"})json"));
+			});
+			TestTrue(TEXT("names the struct"),
+				ExceptionHandler.GetException().Contains(TEXT("ToolsetLibraryTestStruct")));
+		});
+
+		It(TEXT("writes a subscripted key rather than refusing it"), [this]()
+		{
+			// Once skipped with an explicit "not supported yet" refusal (Task 6's interim guard); now
+			// resolves the element and writes it through the same mid-chain notification path a plain
+			// nested-JSON write uses.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(2);
+			TArray<FName> SetNames;
+			const bool bResult = UToolsetLibrary::SetObjectProperties(
+				Object, TEXT(R"json({"OuterArray[1].InnerItems": [1, 2]})json"), SetNames);
+			TestTrue(TEXT("reports success"), bResult);
+			TestEqual(TEXT("element written"), Object->OuterArray[1].InnerItems.Num(), 2);
+			TestTrue(TEXT("key reported as set"), SetNames.Contains(FName(TEXT("OuterArray[1].InnerItems"))));
+		});
+	});
+
+	Describe(TEXT("SetObjectProperties by subscripted key"), [this]()
+	{
+		It(TEXT("writes one array element without touching its siblings"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(3);
+			Object->OuterArray[0].InnerItems = {1};
+			Object->OuterArray[2].InnerItems = {3};
+
+			TestTrue(TEXT("set"), UToolsetLibrary::SetObjectProperties(
+				Object, TEXT(R"json({"OuterArray[1].InnerItems": [9, 9]})json")));
+
+			TestEqual(TEXT("target written"), Object->OuterArray[1].InnerItems.Num(), 2);
+			TestEqual(TEXT("sibling 0 untouched"), Object->OuterArray[0].InnerItems[0], 1);
+			TestEqual(TEXT("sibling 2 untouched"), Object->OuterArray[2].InnerItems[0], 3);
+		});
+
+		It(TEXT("emits a notification carrying the element index"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(2);
+			Object->ResetNotifications();
+
+			UToolsetLibrary::SetObjectProperties(
+				Object, TEXT(R"json({"OuterArray[1].InnerItems": [4]})json"));
+
+			if (TestTrue(TEXT("notified"), Object->RecordedNotifications.Num() > 0))
+			{
+				const FRecordedChangeEvent& Event = Object->RecordedNotifications.Last();
+				TestEqual(TEXT("member property"), Event.MemberPropertyName, FString(TEXT("OuterArray")));
+				const int32* Index = Event.ElementIndices.Find(TEXT("OuterArray"));
+				if (TestNotNull(TEXT("element index recorded"), Index))
+				{
+					TestEqual(TEXT("element index"), *Index, 1);
+				}
+			}
+		});
+
+		It(TEXT("writes a map value by key"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->StructMap.Add(TEXT("Alpha"), FToolsetLibraryInnerStruct());
+			TestTrue(TEXT("set"), UToolsetLibrary::SetObjectProperties(
+				Object, TEXT(R"json({"StructMap[\"Alpha\"].InnerItems": [1, 2]})json")));
+			TestEqual(TEXT("written"), Object->StructMap[TEXT("Alpha")].InnerItems.Num(), 2);
+		});
+
+		It(TEXT("reports an unmatched nested field found through a subscripted key"), [this]()
+		{
+			// The subscript resolves clean, so the failure only surfaces once the import recurses into
+			// the element struct's own fields.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.AddDefaulted();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(
+					Object, TEXT(R"json({"OuterArray[0]": {"innerItems": [5], "bogus": 9}})json"));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("names the struct and field, got: %s"), *Exception),
+				Exception.Contains(TEXT("no such field on ToolsetLibraryInnerStruct: 'OuterArray[0].bogus'")));
+		});
+
+		It(TEXT("refuses to grow a container through a subscript"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(2);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(
+					Object, TEXT(R"json({"OuterArray[7].InnerItems": [1]})json"));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the subscripted key"),
+				Exception.Contains(TEXT("OuterArray[7].InnerItems")));
+			TestTrue(TEXT("states the legal range"), Exception.Contains(TEXT("0..1")));
+			TestTrue(TEXT("names the whole-container alternative"),
+				Exception.Contains(TEXT("whole")));
+			TestEqual(TEXT("array not grown"), Object->OuterArray.Num(), 2);
+		});
+
+		It(TEXT("commits sibling keys when one subscripted key fails"), [this]()
+		{
+			// Both keys are subscripted, so this exercises the subscripted-key loop rather than the
+			// plain-key loop that runs before it.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(2);
+			TArray<FName> SetNames;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object, &SetNames]()
+			{
+				UToolsetLibrary::SetObjectProperties(Object,
+					TEXT(R"json({"OuterArray[9].InnerItems": [1], "OuterArray[1].InnerItems": [4, 5]})json"),
+					SetNames);
+			});
+			TestEqual(TEXT("target written"), Object->OuterArray[1].InnerItems.Num(), 2);
+			TestTrue(TEXT("committed key reported"),
+				SetNames.Contains(FName(TEXT("OuterArray[1].InnerItems"))));
+			TestFalse(TEXT("failed key not reported"),
+				SetNames.Contains(FName(TEXT("OuterArray[9].InnerItems"))));
+		});
+
+		It(TEXT("rejects a JSON array value written to one element of a fixed-size array"), [this]()
+		{
+			// FixedArray is int32[4], so index 3 is the in-bounds neighbor an unguarded write would
+			// reach: LeafAddress is already offset to element 2, and the converter would treat it as
+			// a fresh base and stride from there.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->FixedArray[2] = 20;
+			Object->FixedArray[3] = 30;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(
+					Object, TEXT(R"json({"FixedArray[2]": [7, 8]})json"));
+			});
+			TestTrue(TEXT("names the key"),
+				ExceptionHandler.GetException().Contains(TEXT("FixedArray[2]")));
+			TestEqual(TEXT("target element unchanged"), Object->FixedArray[2], 20);
+			TestEqual(TEXT("neighbour element untouched"), Object->FixedArray[3], 30);
+		});
+
+		It(TEXT("refuses a subscripted key that collides with its whole-container sibling"), [this]()
+		{
+			// Accepting both would make the outcome depend on which of the two write loops runs last,
+			// which is what the dotted-key collision rule already refuses.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(Object,
+					TEXT(R"json({"OuterArray": [], "OuterArray[0].InnerItems": [9]})json"));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the subscripted key"),
+				Exception.Contains(TEXT("OuterArray[0].InnerItems")));
+			// Quote-anchored: "OuterArray" is a substring of "OuterArray[0].InnerItems", so a bare
+			// Contains would pass even if the message never named the second key at all.
+			TestTrue(TEXT("names the bare key"), Exception.Contains(TEXT("'OuterArray'")));
+		});
+
+		It(TEXT("writes one element of a fixed-size array"), [this]()
+		{
+			// The scalar case the guard above declares safe, so it has to land, and land only on the
+			// one index, since LeafAddress is already offset to it.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->FixedArray[2] = 20;
+			Object->FixedArray[3] = 30;
+			TestTrue(TEXT("set"), UToolsetLibrary::SetObjectProperties(
+				Object, TEXT(R"json({"FixedArray[2]": 7})json")));
+			TestEqual(TEXT("target element written"), Object->FixedArray[2], 7);
+			TestEqual(TEXT("neighbour element untouched"), Object->FixedArray[3], 30);
+		});
+
+		It(TEXT("gates the top-level segment before resolving the path"), [this]()
+		{
+			// The subscripted-key loop is the only write route that can be more permissive than the
+			// equivalent nested JSON, because it resolves the path itself instead of handing the
+			// desugared object to the importer. An implementation that resolved first and gated the
+			// result would answer a caller who may not write HiddenProperty at all with the
+			// resolver's diagnosis - naming its C++ type and that it takes no subscript - where
+			// {"hiddenProperty": ...} discloses only the opaque refusal.
+			UToolsetJsonTestObject* Object = NewObject<UToolsetJsonTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"hiddenProperty[0]": 1})json"));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("refused by the access gate"),
+				Exception.Contains(TEXT("is not marked for Blueprint or editor access")));
+			TestFalse(TEXT("does not leak the property's type"), Exception.Contains(TEXT("bool")));
+			TestFalse(TEXT("does not leak the subscript-support wording"),
+				Exception.Contains(TEXT("does not support")));
+			TestFalse(TEXT("does not leak occupancy"), Exception.Contains(TEXT("out of range")));
+		});
+	});
+
 	Describe(TEXT("GetAssetContentRoots"), [this]()
 	{
 		It(TEXT("includes the project's designated root."), [this]()
@@ -2611,6 +4049,60 @@ void FToolsetLibrarySpec::Define()
 				UToolsetLibrary::GetAssetContentRoots().Contains(Root));
 			TestFalse(TEXT("excluded when visibility is required"),
 				UToolsetLibrary::GetAssetContentRoots(/*bRequireVisible=*/true).Contains(Root));
+		});
+	});
+	Describe(TEXT("path access parity with nested JSON"), [this]()
+	{
+		// A path is no more and no less permissive than the nested JSON addressing the same field.
+		// Per-hop gating is a deliberate follow-up, so the second test below asserts the ABSENCE of
+		// gating: read the design doc before "fixing" it. The write side's gate ordering is pinned
+		// separately, under "SetObjectProperties by subscripted key".
+
+		It(TEXT("gates a bare name and its dotted-path spelling identically, without leaking type info "
+			"through the path form"), [this]()
+		{
+			UToolsetJsonTestObject* Object = NewObject<UToolsetJsonTestObject>();
+
+			FToolCallExceptionHandler BareHandler;
+			BareHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("HiddenProperty")});
+			});
+			const FString BareException = BareHandler.GetException();
+
+			FToolCallExceptionHandler PathHandler;
+			PathHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::GetObjectProperties(Object, {TEXT("HiddenProperty.Anything")});
+			});
+			const FString PathException = PathHandler.GetException();
+
+			TestTrue(TEXT("bare name refused"), BareException.Contains(TEXT("could not be read")));
+			TestTrue(TEXT("path form refused the same way"), PathException.Contains(TEXT("could not be read")));
+
+			// Task 5 fixed a leak where the path form, resolving before gating, returned
+			// "'HiddenProperty' is a bool, which has no fields to address further" - disclosing both
+			// the property's existence and its type. Neither spelling may disclose either.
+			TestFalse(TEXT("bare form does not leak the type"), BareException.Contains(TEXT("bool")));
+			TestFalse(TEXT("path form does not leak the type"), PathException.Contains(TEXT("bool")));
+			TestFalse(TEXT("path form does not leak the resolve-failure wording"),
+				PathException.Contains(TEXT("has no fields to address further")));
+		});
+
+		It(TEXT("leaves a nested field ungated, matching nested JSON today"), [this]()
+		{
+			// Deliberate: workflows depend on nested fields not being gated. If this starts failing,
+			// per-hop gating has been enabled early - check the spec's Access gates section before
+			// "fixing" the test.
+			UToolsetContainerTestObject* DottedObject = NewObject<UToolsetContainerTestObject>();
+			TestTrue(TEXT("dotted write allowed"), UToolsetLibrary::SetObjectProperties(
+				DottedObject, TEXT(R"json({"StructProp.Name": "x"})json")));
+			TestEqual(TEXT("dotted write applied"), DottedObject->StructProp.Name, FString(TEXT("x")));
+
+			UToolsetContainerTestObject* NestedObject = NewObject<UToolsetContainerTestObject>();
+			TestTrue(TEXT("nested write allowed"), UToolsetLibrary::SetObjectProperties(
+				NestedObject, TEXT(R"json({"StructProp": {"Name": "y"}})json")));
+			TestEqual(TEXT("nested write applied"), NestedObject->StructProp.Name, FString(TEXT("y")));
 		});
 	});
 }
