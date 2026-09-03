@@ -50,9 +50,6 @@ public:
 	/** An optional property is always written set. False when it could not be resolved on this class. */
 	ENTITYINTERACTIVEVISUALIZERS_API bool Write(UObject& Object, double NewValue, EPropertyChangeType::Type ChangeType) const;
 
-	/** Puts an optional property back to holding nothing. False unless it resolves to an optional. */
-	ENTITYINTERACTIVEVISUALIZERS_API bool WriteUnset(UObject& Object, EPropertyChangeType::Type ChangeType) const;
-
 private:
 	/** An FDoubleProperty, or an FOptionalProperty wrapping one. Null when the class carries neither. */
 	FProperty* Resolve(const UObject& Object) const;

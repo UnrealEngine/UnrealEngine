@@ -16,7 +16,6 @@
 
 class IToolsContextRenderAPI;
 class IToolsContextQueriesAPI;
-class IToolsContextTransactionsAPI;
 class SWidget;
 
 struct FInputDeviceRay;
@@ -119,13 +118,18 @@ public:
 		const bool bAltPressed;
 	};
 
+	/** Names the undo transaction UVisualizerTool opens around the whole gesture. */
+	virtual FText GetTransactionLabel() const = 0;
+
 	virtual void Begin(const FBeginParams& InParams) = 0;
 	virtual void ApplyTranslation(const FVector& InTranslation) = 0;
 	virtual void ApplyRotation(const FQuat& InRotation) = 0;
 	virtual void ApplyScale(const FVector& InScale) = 0;
 	virtual void PostUpdate() {}
-	virtual void End(IToolsContextTransactionsAPI* TransactionsAPI) = 0;
-	virtual void Cancel() = 0;
+	virtual void End() = 0;
+
+	/** Abandons the gesture. To be re-implemented if the transaction is not enough to track the state. */
+	virtual void Cancel() {}
 };
 
 /**

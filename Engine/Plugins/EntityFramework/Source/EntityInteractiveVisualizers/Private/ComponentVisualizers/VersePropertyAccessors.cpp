@@ -113,18 +113,6 @@ bool FVerseScalarAccessor::Write(UObject& Object, double NewValue, EPropertyChan
 		Object, Resolved, &NewValue, ChangeType);
 }
 
-bool FVerseScalarAccessor::WriteUnset(UObject& Object, EPropertyChangeType::Type ChangeType) const
-{
-	FProperty* Resolved = Resolve(Object);
-	if (Resolved == nullptr || !Resolved->IsA<FOptionalProperty>())
-	{
-		return false;
-	}
-
-	const TOptional<double> SourceValue;
-	return VersePropertyAccessorsLocals::SetPropertyValueWithNotify(Object, Resolved, &SourceValue, ChangeType);
-}
-
 TOptional<FVector> FVerseVectorAccessor::Read(const UObject& Object) const
 {
 	// A different field class means the verse declaration has moved on, so report nothing.

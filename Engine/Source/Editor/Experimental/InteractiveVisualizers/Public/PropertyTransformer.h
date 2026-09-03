@@ -6,6 +6,7 @@
 #include "DataStorage/Handles.h"
 #include "FrameTypes.h"
 #include "VisualizerInterfaces.h"
+#include "UObject/Object.h"
 #include "UObject/UnrealType.h"
 #include "VisualizerRowUtils.h"
 
@@ -29,8 +30,8 @@ inline EPropertyChangeType::Type ToPropertyChangeType(EPropertyWritePhase Phase)
 
 /**
  * Machinery shared by transformers that drive a single property of a visualized object from a constrained
- * drag: pivot capture, offset accumulation, initial-value capture, and restore on cancel. Subclasses supply
- * only how to read and write the property and how a drag offset maps to a value.
+ * drag: pivot capture, offset accumulation and initial-value capture. Subclasses supply only how to read and
+ * write the property and how a drag offset maps to a value.
  */
 template <typename TObject, typename TValue>
 class TPropertyTransformer : public ITransformer
@@ -56,7 +57,9 @@ public:
 		}
 
 		InitialValue = ReadValue(*Object);
-		OnEditBegin(*Object);
+
+		// Capture the whole object before any write
+		Object->Modify();
 	}
 
 	virtual void ApplyTranslation(const FVector& InTranslation) override final
@@ -79,7 +82,7 @@ public:
 	virtual void ApplyRotation(const FQuat& InRotation) override final {}
 	virtual void ApplyScale(const FVector& InScale) override final {}
 
-	virtual void End(IToolsContextTransactionsAPI* TransactionsAPI) override final
+	virtual void End() override final
 	{
 		if (!InitialValue.IsSet())
 		{
@@ -93,27 +96,6 @@ public:
 				WriteValue(*Object, MapOffsetToValue(*Object, InitialValue.GetValue(), AccumulatedLocalOffset), EPropertyWritePhase::Committed);
 			}
 		}
-
-		OnEditEnd(/* bCancelled = */ false);
-	}
-
-	virtual void Cancel() override final
-	{
-		if (!InitialValue.IsSet())
-		{
-			return;
-		}
-
-		// As in End: a press that never dragged wrote nothing, so there is nothing to put back.
-		if (bAppliedTranslation)
-		{
-			if (TObject* Object = ResolveObject())
-			{
-				RestoreInitialValue(*Object, InitialValue.GetValue());
-			}
-		}
-
-		OnEditEnd(/* bCancelled = */ true);
 	}
 	//~ End ITransformer Interface
 
@@ -124,10 +106,7 @@ protected:
 		return ResolveObjectFromRow<TObject>(Row);
 	}
 
-	/**
-	 * Runs before the initial value is captured. Returning false abandons the gesture, so nothing is written
-	 * and OnEditBegin never runs.
-	 */
+	/** Runs before the initial value is captured. Returning false abandons this transformer's edit, so  object is never modified. */
 	virtual bool CanBeginEdit(TObject& Object) const
 	{
 		return true;
@@ -143,22 +122,6 @@ protected:
 	 * implementation that cannot express Phase downstream may ignore it.
 	 */
 	virtual void WriteValue(TObject& Object, const TValue& Value, EPropertyWritePhase Phase) const = 0;
-
-	/**
-	 * Puts the property back as Begin found it. Overridden where the captured value cannot express the
-	 * original state, the way no double expresses an optional holding nothing.
-	 */
-	virtual void RestoreInitialValue(TObject& Object, const TValue& Value) const
-	{
-		// The restore is the gesture's last write, so it is a completed one.
-		WriteValue(Object, Value, EPropertyWritePhase::Committed);
-	}
-
-	/** Not called if the object has gone. */
-	virtual void OnEditBegin(TObject& Object) {}
-
-	/** Always paired with a preceding OnEditBegin, whether the drag was committed or cancelled. */
-	virtual void OnEditEnd(bool bCancelled) {}
 
 private:
 	const UE::Editor::DataStorage::RowHandle Row;

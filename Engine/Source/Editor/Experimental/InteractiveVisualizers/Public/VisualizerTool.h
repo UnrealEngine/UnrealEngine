@@ -98,6 +98,15 @@ private:
 	void UpdateTransform(UTransformProxy* Proxy, FTransform Transform);
 	void EndTransform(UTransformProxy* Proxy);
 
+	/**
+	 * Commits or reverts the gesture's undo transaction. Cancelling reverts every object/property the gesture touched.
+	 * Safe to call when none was opened.
+	 */
+	void CloseTransaction(bool bCancel);
+
+	/** One transaction spans the whole gesture, however many transformers it drives. */
+	bool bTransactionOpen = false;
+
 	/** Set in BeginTransform, updated each frame in UpdateTransform, reset in EndTransform. */
 	TOptional<FTransform> LastProxyTransform;
 

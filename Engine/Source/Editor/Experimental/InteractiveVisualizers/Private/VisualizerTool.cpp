@@ -280,6 +280,10 @@ void UVisualizerTool::Shutdown(EToolShutdownType ShutdownType)
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
+	// The transaction outlives this tool. Ensure transformer and transaction are correctly closed
+	Transformers.Empty();
+	CloseTransaction(/* bCancel = */ ShutdownType == EToolShutdownType::Cancel);
+
 	if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
 		DataStorage->UnregisterQuery(ROVisualizerQuery);
@@ -694,6 +698,7 @@ void UVisualizerTool::EndHandleDrag(bool bCancel)
 		{
 			Transformer->Cancel();
 		});
+		CloseTransaction(/* bCancel = */ true);
 		Transformers.Empty();
 	}
 
@@ -720,6 +725,7 @@ void UVisualizerTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
 		{
 			Transformer->Cancel();
 		});
+		CloseTransaction(/* bCancel = */ true);
 		Transformers.Empty();
 		TransformProxy->EndTransformEditSequence();  // balance the BeginTransformEditSequence that started this mode
 		TransformGizmo->SetActiveTarget(TransformProxy, nullptr);
@@ -733,7 +739,8 @@ void UVisualizerTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
 		return;
 	}
 
-	if (bIsOn && !MouseTransformState.IsSet())
+	// Ensure only one transaction at a time
+	if (bIsOn && !MouseTransformState.IsSet() && !HandleDragState.IsSet() && Transformers.Num() == 0)
 	{
 		// Begin screen-plane drag if there's an active selection
 		bool bHasSelection = false;
@@ -861,6 +868,9 @@ void UVisualizerTool::BeginTransform(UTransformProxy* InTransformProxy)
 	using namespace UE::InteractiveVisualizers;
 	using namespace UE::Geometry;
 
+	// Should not be called if transaction already opened
+	ensure(!bTransactionOpen && Transformers.Num() == 0);
+
 	LastProxyTransform = InTransformProxy->GetTransform();
 
 	ForEachSelector([](ISelector* Selector)
@@ -980,11 +990,54 @@ void UVisualizerTool::BeginTransform(UTransformProxy* InTransformProxy)
 		bAltPressed = IsAltDown(FocusedViewport);
 	}
 
+	FText TransactionLabel;
+	ForEachTransformer([&TransactionLabel](ITransformer* Transformer, const UE::Geometry::FFrame3d&)
+	{
+		if (TransactionLabel.IsEmpty())
+		{
+			TransactionLabel = Transformer->GetTransactionLabel();
+		}
+	});
+
+	IToolsContextTransactionsAPI* TransactionsAPI = GetToolManager()->GetContextTransactionsAPI();
+
+	// A context is allowed to offer no transactions API at all, in which case the drag is untransacted.
+	if (TransactionsAPI != nullptr && Transformers.Num() > 0)
+	{
+		ensure(!TransactionLabel.IsEmpty());
+		TransactionsAPI->BeginUndoTransaction(TransactionLabel);
+		bTransactionOpen = true;
+	}
+
 	// Begin the transform
 	ForEachTransformer([bAltPressed](ITransformer* Transformer, const UE::Geometry::FFrame3d& Frame)
 	{
 		Transformer->Begin({ Frame, bAltPressed });
 	});
+}
+
+void UVisualizerTool::CloseTransaction(bool bCancel)
+{
+	if (!bTransactionOpen)
+	{
+		return;
+	}
+	bTransactionOpen = false;
+
+	IToolsContextTransactionsAPI* TransactionsAPI = GetToolManager()->GetContextTransactionsAPI();
+	if (TransactionsAPI == nullptr)
+	{
+		return;
+	}
+
+	if (bCancel)
+	{
+		TransactionsAPI->CancelUndoTransaction();
+	}
+	else
+	{
+		TransactionsAPI->EndUndoTransaction();
+	}
 }
 
 void UVisualizerTool::UpdateTransform(UTransformProxy* InProxy, FTransform Transform)
@@ -1035,13 +1088,13 @@ void UVisualizerTool::UpdateTransform(UTransformProxy* InProxy, FTransform Trans
 
 void UVisualizerTool::EndTransform(UTransformProxy*)
 {
-	IToolsContextTransactionsAPI* TransactionsAPI = GetToolManager()->GetContextTransactionsAPI();
-
 	// Notify all transformers of transform end
-	ForEachTransformer([TransactionsAPI](ITransformer* Transformer, const UE::Geometry::FFrame3d& Frame)
+	ForEachTransformer([](ITransformer* Transformer, const UE::Geometry::FFrame3d& Frame)
 	{
-		Transformer->End(TransactionsAPI);
+		Transformer->End();
 	});
+
+	CloseTransaction(/* bCancel = */ false);
 
 	Transformers.Empty();
 	LastProxyTransform.Reset();

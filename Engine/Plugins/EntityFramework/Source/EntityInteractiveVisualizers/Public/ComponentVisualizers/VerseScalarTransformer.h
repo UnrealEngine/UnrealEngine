@@ -3,7 +3,6 @@
 #pragma once
 
 #include "ComponentVisualizers/VersePropertyAccessors.h"
-#include "ComponentVisualizers/VerseTransactedTransformer.h"
 #include "CoreMinimal.h"
 #include "DataStorage/Handles.h"
 #include "PropertyTransformer.h"
@@ -16,12 +15,12 @@ namespace UE::InteractiveVisualizers::Entity
  * and the range; subclasses supply the label and the offset-to-value geometry.
  */
 template <typename TComponent>
-class TVerseScalarTransformer : public TVerseTransactedTransformer<TComponent, double>
+class TVerseScalarTransformer : public UE::InteractiveVisualizers::TPropertyTransformer<TComponent, double>
 {
 public:
 	/** VersePropertyName is the verse-side spelling, e.g. TEXT("_AttenuationRadius"). */
 	TVerseScalarTransformer(UE::Editor::DataStorage::RowHandle InRow, FStringView VersePropertyName)
-		: TVerseTransactedTransformer<TComponent, double>(InRow)
+		: UE::InteractiveVisualizers::TPropertyTransformer<TComponent, double>(InRow)
 		, Property(VersePropertyName)
 	{
 	}
@@ -40,27 +39,13 @@ protected:
 private:
 	virtual bool CanBeginEdit(TComponent& Component) const override final
 	{
-		bInitialValueWasUnset = !Property.Read(Component).IsSet();
-
-		// Nothing to drive, so the gesture would only leave an empty undo entry behind.
+		// Check the property exists
 		return Property.IsResolved(Component);
 	}
 
 	virtual double ReadValue(TComponent& Component) const override final
 	{
 		return Property.Read(Component).Get(GetValueWhenUnset(Component));
-	}
-
-	virtual void RestoreInitialValue(TComponent& Component, const double& Value) const override final
-	{
-		// GetValueWhenUnset stood in for "holds nothing", which no double can express on the way back.
-		if (bInitialValueWasUnset
-			&& Property.WriteUnset(Component, UE::InteractiveVisualizers::ToPropertyChangeType(EPropertyWritePhase::Committed)))
-		{
-			return;
-		}
-
-		WriteValue(Component, Value, EPropertyWritePhase::Committed);
 	}
 
 	virtual void WriteValue(TComponent& Component, const double& Value, EPropertyWritePhase Phase) const override final
@@ -70,8 +55,6 @@ private:
 	}
 
 	const FVerseScalarAccessor Property;
-
-	mutable bool bInitialValueWasUnset = false;
 };
 
 } // namespace UE::InteractiveVisualizers::Entity
