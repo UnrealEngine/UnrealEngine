@@ -170,6 +170,7 @@ namespace UE::Mutable::Private
 	class NodePrimitiveParameter;
 	class NodePrimitiveSwitch;
 	class NodeMatrixConditional;
+	class NodeMatrixSwitch;
 	class NodeProjectorConditional;
 	class NodeMeshTransformWithBone;
 	class NodeMeshTransformInMesh;
@@ -1349,6 +1350,7 @@ namespace UE::Mutable::Private
     	void GenerateMatrix_Constant(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixConstant>&);
     	void GenerateMatrix_Parameter(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixParameter>&);
     	void GenerateMatrix_Conditional(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixConditional>&);
+    	void GenerateMatrix_Switch(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixSwitch>&);
 
     	//-----------------------------------------------------------------------------------------
     	// Primitives

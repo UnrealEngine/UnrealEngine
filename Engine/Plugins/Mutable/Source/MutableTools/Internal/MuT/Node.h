@@ -216,6 +216,7 @@ namespace UE::Mutable::Private
 			MatrixConstant,
 			MatrixParameter,
 			MatrixConditional,
+			MatrixSwitch,
 
 			Material,
 			MaterialConstant,

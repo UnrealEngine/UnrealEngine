@@ -5,9 +5,11 @@
 
 #include "MuT/ASTOpConstantMatrix.h"
 #include "MuT/ASTOpConditional.h"
+#include "MuT/ASTOpSwitch.h"
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMatrixParameter.h"
 #include "MuT/NodeMatrixConditional.h"
+#include "MuT/NodeMatrixSwitch.h"
 
 namespace UE::Mutable::Private
 {
@@ -48,6 +50,11 @@ namespace UE::Mutable::Private
 		{
 			const NodeMatrixConditional* Conditional = static_cast<const NodeMatrixConditional*>(Untyped.get());
 			GenerateMatrix_Conditional(Result, Options, Conditional);
+		}
+		else if (Untyped->GetType() == NodeMatrixSwitch::GetStaticType())
+		{
+			const NodeMatrixSwitch* Switch = static_cast<const NodeMatrixSwitch*>(Untyped.get());
+			GenerateMatrix_Switch(Result, Options, Switch);
 		}
 
 		{
@@ -143,6 +150,54 @@ namespace UE::Mutable::Private
 			FMatrixGenerationResult OptionResult;
 			GenerateMatrix(OptionResult, Options, node.False);
 			op->no = OptionResult.op;
+		}
+
+		result.op = op;
+	}
+
+	//-------------------------------------------------------------------------------------------------
+	void CodeGenerator::GenerateMatrix_Switch(FMatrixGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeMatrixSwitch>& Typed)
+	{
+		const NodeMatrixSwitch& node = *Typed;
+
+		if (node.Options.IsEmpty())
+		{
+			result = FMatrixGenerationResult();
+			return;
+		}
+
+		Ptr<ASTOpSwitch> op = new ASTOpSwitch();
+		op->Type = EOpType::MA_SWITCH;
+
+		// Variable value
+		if (node.Parameter)
+		{
+			FScalarGenerationResult ParameterResult;
+			GenerateScalar(ParameterResult, Options, node.Parameter.get());
+			op->Variable = ParameterResult.op;
+		}
+		else
+		{
+			// This argument is required
+			op->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Typed->GetMessageContext());
+		}
+
+		// Options
+		op->Cases.Reserve(node.Options.Num());
+		for (int32 OptionIndex = 0; OptionIndex < node.Options.Num(); ++OptionIndex)
+		{
+			Ptr<ASTOp> Branch = nullptr;
+
+			if (node.Options[OptionIndex])
+			{
+				FMatrixGenerationResult OptionResult;
+				GenerateMatrix(OptionResult, Options, node.Options[OptionIndex]);
+				Branch = OptionResult.op;
+			}
+
+			// An unconnected option is kept as a null branch, so the case indices stay aligned with the
+			// enum values the selector produces.
+			op->Cases.Emplace(OptionIndex, op, Branch);
 		}
 
 		result.op = op;

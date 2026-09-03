@@ -350,6 +350,7 @@ namespace UE::Mutable::Private
 		TEXT("MA_CONSTANT"),
 		TEXT("MA_PARAMETER"),
     	TEXT("MA_CONDITIONAL"),
+    	TEXT("MA_SWITCH"),
 	
 		TEXT("ED_CONSTANT"),
 		TEXT("ED_CONDITIONAL"),

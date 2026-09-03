@@ -102,6 +102,7 @@
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMatrixParameter.h"
 #include "MuT/NodeMatrixConditional.h"
+#include "MuT/NodeMatrixSwitch.h"
 #include "MuT/NodeString.h"
 #include "MuT/NodeStringConstant.h"
 #include "MuT/NodeStringParameter.h"
@@ -341,6 +342,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeMatrixConstant::StaticType = FNodeType(Node::EType::MatrixConstant, Node::GetStaticType());
 	FNodeType NodeMatrixParameter::StaticType = FNodeType(Node::EType::MatrixParameter, Node::GetStaticType());
 	FNodeType NodeMatrixConditional::StaticType = FNodeType(Node::EType::MatrixConditional, NodeMatrix::GetStaticType());
+	FNodeType NodeMatrixSwitch::StaticType = FNodeType(Node::EType::MatrixSwitch, NodeMatrix::GetStaticType());
 
 	FNodeType NodeString::StaticType = FNodeType(Node::EType::String, Node::GetStaticType());
 	FNodeType NodeStringConstant::StaticType = FNodeType(Node::EType::StringConstant, NodeString::GetStaticType());

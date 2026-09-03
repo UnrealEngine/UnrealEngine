@@ -277,6 +277,7 @@ namespace UE::Mutable::Private
             case EOpType::AC_SWITCH:
             case EOpType::LD_SWITCH:
             case EOpType::MI_SWITCH:
+            case EOpType::MA_SWITCH:
             case EOpType::HO_SWITCH:
             	{
             		bRecurse = false;

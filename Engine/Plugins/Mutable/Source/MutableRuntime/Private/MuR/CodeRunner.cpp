@@ -475,6 +475,7 @@ namespace UE::Mutable::Private
 				case EDataType::Scalar:				StoreScalar(Item, 0.0f); break;
 				case EDataType::String:				StoreString(Item, nullptr); break;
 				case EDataType::Color:				StoreColor(Item, FVector4f()); break;
+				case EDataType::Matrix:				StoreMatrix(Item, FMatrix44f::Identity); break;
 				case EDataType::Projector:			StoreProjector(Item, FProjector()); break;
 				case EDataType::Mesh:				StoreMesh(Item, nullptr); break;
 				case EDataType::Image:				StoreImage(Item, nullptr); break;
@@ -567,6 +568,7 @@ namespace UE::Mutable::Private
             case EDataType::Scalar:				StoreScalar(ItemAddress, LoadScalar(ResultAddress)); break;
             case EDataType::String:				StoreString(ItemAddress, LoadString(ResultAddress)); break;
             case EDataType::Color:				StoreColor(ItemAddress, LoadColor(ResultAddress)); break;
+            case EDataType::Matrix:				StoreMatrix(ItemAddress, LoadMatrix(ResultAddress)); break;
             case EDataType::Projector:			StoreProjector(ItemAddress, LoadProjector(ResultAddress)); break;
 			case EDataType::Mesh:				StoreMesh(ItemAddress, LoadMesh(ResultAddress)); break;
             case EDataType::Image:				StoreImage(ItemAddress, LoadImage(ResultAddress)); break;
@@ -7160,6 +7162,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
 		case EOpType::MI_SWITCH:
+		case EOpType::MA_SWITCH:
 		case EOpType::IS_SWITCH:
 		case EOpType::SK_SWITCH:
 		case EOpType::AC_SWITCH:

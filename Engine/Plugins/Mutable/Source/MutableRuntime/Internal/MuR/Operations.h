@@ -575,6 +575,9 @@ namespace UE::Mutable::Private
         /** Select one value or the other depending on a boolean input */
     	MA_CONDITIONAL,
 
+        /** Select one of several values depending on an int input */
+    	MA_SWITCH,
+
     	//-----------------------------------------------------------------------------------------
 	    // ExtensionData operations
 	    //-----------------------------------------------------------------------------------------
@@ -1895,6 +1898,7 @@ namespace UE::Mutable::Private
 		case EDataType::AnimClass: return EOpType::AC_SWITCH;
 		case EDataType::LOD: return EOpType::LD_SWITCH;
 		case EDataType::Material: return EOpType::MI_SWITCH;
+		case EDataType::Matrix: return EOpType::MA_SWITCH;
 		case EDataType::PrimitiveExpr: return EOpType::PE_SWITCH;
 		case EDataType::StrongObject: return EOpType::HO_SWITCH;
 

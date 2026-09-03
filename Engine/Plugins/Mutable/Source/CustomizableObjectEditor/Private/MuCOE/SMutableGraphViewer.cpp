@@ -87,6 +87,7 @@
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
 #include "MuT/NodeSurfaceConditional.h"
 #include "MuT/NodeMatrixConditional.h"
+#include "MuT/NodeMatrixSwitch.h"
 #include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -297,6 +298,7 @@ static const char* MutableNodeNames[] =
 	"MatrixConstant",
 	"MatrixParameter",
 	"MatrixConditional",
+	"MatrixSwitch",
 
 	"Material",
 	"MaterialConstant",
@@ -1050,6 +1052,16 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(NodeMatrixConditional->Condition.get(), TEXT("CONDITION"));
 		AddChildFunc(NodeMatrixConditional->True.get(), TEXT("TRUE"));
 		AddChildFunc(NodeMatrixConditional->False.get(), TEXT("FALSE"));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMatrixSwitch::GetStaticType())
+	{
+		UE::Mutable::Private::NodeMatrixSwitch* MatrixSwitchVar = StaticCast<UE::Mutable::Private::NodeMatrixSwitch*>(ParentNode);
+		AddChildFunc(MatrixSwitchVar->Parameter.get(), TEXT("PARAM"));
+		for (int32 OptionIndex = 0; OptionIndex < MatrixSwitchVar->Options.Num(); ++OptionIndex)
+		{
+			AddChildFunc(MatrixSwitchVar->Options[OptionIndex].get(), FString::Printf(TEXT("OPTION [%d]"), OptionIndex));
+		}
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeScalarCurve::GetStaticType())

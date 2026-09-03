@@ -569,6 +569,7 @@ namespace UE::Mutable::Private
 			case EOpType::NU_SWITCH:
 			case EOpType::SC_SWITCH:
 			case EOpType::MI_SWITCH:
+			case EOpType::MA_SWITCH:
 			case EOpType::IS_SWITCH:
 			case EOpType::SK_SWITCH:
 			case EOpType::AC_SWITCH:
@@ -619,6 +620,7 @@ namespace UE::Mutable::Private
 
 									case EDataType::ExtensionData:
 									case EDataType::Color:			
+									case EDataType::Matrix:
 									case EDataType::Projector:		
 									case EDataType::Mesh:			
 									case EDataType::Image:			
@@ -729,6 +731,7 @@ namespace UE::Mutable::Private
 
 								case EDataType::ExtensionData:
 								case EDataType::Color:			
+								case EDataType::Matrix:
 								case EDataType::Projector:		
 								case EDataType::Mesh:			
 								case EDataType::Image:			
