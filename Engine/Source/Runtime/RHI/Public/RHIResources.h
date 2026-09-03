@@ -23,7 +23,6 @@
 #include "Math/IntRect.h"
 #include "Math/IntVector.h"
 
-
 #include <atomic>
 
 class FHazardPointerCollection;
@@ -40,8 +39,6 @@ struct FClearValueBinding;
 struct FRHIResourceInfo;
 struct FGenerateMipsStruct;
 enum class EClearBinding;
-
-typedef TArray<FGraphEventRef, TInlineAllocator<4> > FGraphEventArray;
 
 struct FRHISizeAndStride
 {

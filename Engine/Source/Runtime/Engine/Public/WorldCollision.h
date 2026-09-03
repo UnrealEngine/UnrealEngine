@@ -13,7 +13,6 @@ struct FOverlapDatum;
 struct FTraceDatum;
 struct FHitResult;
 struct FOverlapResult;
-typedef TArray<FGraphEventRef, TInlineAllocator<4> > FGraphEventArray;
 
 /** Trace Data Structs that are used for Async Trace */
 
