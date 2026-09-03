@@ -254,6 +254,13 @@ void FSODBSharedView::IncrementCompiled()
 	Counter.fetch_add(1, std::memory_order_relaxed);
 }
 
+void FSODBSharedView::IncrementSkippedUnsupported()
+{
+	if (!Header) { return; }
+	std::atomic_ref<uint32> Counter(Header->SkippedUnsupportedCount);
+	Counter.fetch_add(1, std::memory_order_relaxed);
+}
+
 void FSODBSharedView::IncrementFailed()
 {
 	if (!Header) { return; }
@@ -265,6 +272,13 @@ uint32 FSODBSharedView::GetCompiledCount() const
 {
 	if (!Header) { return 0; }
 	std::atomic_ref<uint32> Counter(Header->CompiledCount);
+	return Counter.load(std::memory_order_relaxed);
+}
+
+uint32 FSODBSharedView::GetSkippedUnsupportedCount() const
+{
+	if (!Header) { return 0; }
+	std::atomic_ref<uint32> Counter(Header->SkippedUnsupportedCount);
 	return Counter.load(std::memory_order_relaxed);
 }
 

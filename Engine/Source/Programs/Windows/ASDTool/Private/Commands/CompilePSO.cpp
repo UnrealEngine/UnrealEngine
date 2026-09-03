@@ -108,8 +108,7 @@ static bool ParseCompilePSOArgs(FCompilePSOArgs& OutArgs)
 	return true;
 }
 
-/** Parse a fail file (one per line: "index=<n> hresult=0x<hex>"). Lines that don't match the
- *  expected shape are skipped with a warning. */
+/** Parse fail-file indices. Optional trailing fields, such as reason=, are ignored. */
 static bool ParseFailFile(const FString& Path, TArray<int32>& OutIndices)
 {
 	FString Contents;
@@ -141,8 +140,26 @@ static bool ParseFailFile(const FString& Path, TArray<int32>& OutIndices)
 		{
 			Tail = Tail.Left(Sp);
 		}
-		const int32 Idx = FCString::Atoi(*Tail);
-		OutIndices.Add(Idx);
+		if (Tail.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Warning, "Skipping fail-file line with an empty index: '%ls'", *Trimmed);
+			continue;
+		}
+		bool bValidIndex = true;
+		for (TCHAR Character : Tail)
+		{
+			if (Character < TEXT('0') || Character > TEXT('9'))
+			{
+				bValidIndex = false;
+				break;
+			}
+		}
+		if (!bValidIndex)
+		{
+			UE_LOGF(LogASDTool, Warning, "Skipping fail-file line with an invalid index: '%ls'", *Trimmed);
+			continue;
+		}
+		OutIndices.Add(FCString::Atoi(*Tail));
 	}
 	return true;
 }
@@ -233,10 +250,11 @@ int32 CompilePSO(const ASDCore::FApplicationDesc& AppDesc)
 	FArrayItemSource Source(SODBEntries, Indices);
 	FString CompileError;
 	FCompileLoopStats Stats = RunCompileLoop(Source, Job, AppDesc, TempPSDB,
-		[](int32 SourceIndex, HRESULT Hr)
+		[](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
 		{
-			UE_LOGF(LogASDTool, Display, "  PSO %d: CompilePipelineState -> HRESULT 0x%08X (%ls)",
-				SourceIndex, (int32)Hr, SUCCEEDED(Hr) ? TEXT("OK") : TEXT("FAILED"));
+			UE_LOGF(LogASDTool, Display,
+				"  PSO %d: CompilePipelineState -> HRESULT 0x%08X (%ls, reason=%ls)",
+				SourceIndex, (int32)Hr, SUCCEEDED(Hr) ? TEXT("OK") : TEXT("FAILED"), CompileOutcomeToString(Outcome));
 		},
 		Args.bDebug, CompileError);
 
@@ -249,10 +267,12 @@ int32 CompilePSO(const ASDCore::FApplicationDesc& AppDesc)
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "=== compilepso Summary ===");
 	UE_LOGF(LogASDTool, Display, "  Compiled OK:    %d", Stats.NumOk);
-	UE_LOGF(LogASDTool, Display, "  Compile failed: %d", Stats.NumFailed);
+	UE_LOGF(LogASDTool, Display, "  Skipped unsupported: %d", Stats.NumSkippedUnsupported);
+	UE_LOGF(LogASDTool, Display, "  Malformed input:   %d", Stats.NumMalformed);
+	UE_LOGF(LogASDTool, Display, "  Compile failed:    %d", Stats.NumFailed);
 
-	// Non-zero exit if any PSO failed -- useful for scripts detecting regressions.
-	return (Stats.NumFailed == 0) ? 0 : 1;
+	// compilepso is a diagnostic repro command, so every selected non-success result is an error.
+	return (Stats.NumSkippedUnsupported == 0 && Stats.NumFatal() == 0) ? 0 : 1;
 }
 
 } // namespace ASDTool

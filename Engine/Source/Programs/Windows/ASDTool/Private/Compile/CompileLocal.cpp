@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CompilePipeline.h"  
+#include "CompilePipeline.h"
+#include "CompilerContext.h"
 
 #include "Commands/ASDToolCommands.h"   
 #include "Utils/ASDToolUtil.h"       
@@ -268,18 +269,21 @@ static bool PollUntilDone(
 		}
 
 		const uint32 CompiledNow = SharedView.GetCompiledCount();
-		const uint32 Milestone   = (CompiledNow / 500) * 500;
+		const uint32 SkippedNow  = SharedView.GetSkippedUnsupportedCount();
+		const uint32 Milestone   = ((CompiledNow + SkippedNow) / 500) * 500;
 		if (Milestone > LastProgress && Milestone > 0)
 		{
-			UE_LOGF(LogASDTool, Display, "    Progress: %u / %d compiled", Milestone, TotalPSOs);
+			UE_LOGF(LogASDTool, Display, "    Progress: %u / %d processed (%u skipped unsupported)",
+				Milestone, TotalPSOs, SkippedNow);
 			LastProgress = Milestone;
 		}
 
 		if (FPlatformTime::Seconds() - StartTime > TimeoutSec)
 		{
 			UE_LOGF(LogASDTool, Error,
-				"PerProcess: compile exceeded %.0f s (%u / %d compiled, %u failed); terminating workers.",
-				TimeoutSec, CompiledNow, TotalPSOs, SharedView.GetFailedCount());
+				"PerProcess: compile exceeded %.0f s (%u / %d processed, %u skipped, %u failed); terminating workers.",
+				TimeoutSec, CompiledNow + SkippedNow, TotalPSOs,
+				SkippedNow, SharedView.GetFailedCount());
 			OutDispatchSeconds = FPlatformTime::Seconds() - StartTime;
 			return false;
 		}
@@ -339,9 +343,10 @@ static void ReportStats(
 	int32                     NumWorkers,
 	double                    DispatchSeconds)
 {
-	const int32 NumCompiled  = (int32)SharedView.GetCompiledCount();
-	const int32 NumFailed    = (int32)SharedView.GetFailedCount();
-	const int32 NumProcessed = NumCompiled + NumFailed;
+	const int32 NumCompiled            = (int32)SharedView.GetCompiledCount();
+	const int32 NumSkippedUnsupported = (int32)SharedView.GetSkippedUnsupportedCount();
+	const int32 NumFailed              = (int32)SharedView.GetFailedCount();
+	const int32 NumProcessed           = NumCompiled + NumSkippedUnsupported + NumFailed;
 
 	const double PSOsPerSec  = (DispatchSeconds > 0.0) ? (double)NumProcessed / DispatchSeconds : 0.0;
 	const double PerWorkerMs = (NumProcessed > 0 && NumWorkers > 0)
@@ -349,8 +354,8 @@ static void ReportStats(
 		: 0.0;
 
 	UE_LOGF(LogASDTool, Display,
-		"  PerProcess: %d compiled, %d failed (%d processed) in %.1f s | %d workers | %.1f PSO/s | %.1f ms/PSO/worker",
-		NumCompiled, NumFailed, NumProcessed, DispatchSeconds, NumWorkers, PSOsPerSec, PerWorkerMs);
+		"  PerProcess: %d compiled, %d skipped unsupported, %d failed (%d processed) in %.1f s | %d workers | %.1f PSO/s | %.1f ms/PSO/worker",
+		NumCompiled, NumSkippedUnsupported, NumFailed, NumProcessed, DispatchSeconds, NumWorkers, PSOsPerSec, PerWorkerMs);
 	if (Harvest.NumFailedExit > 0)
 	{
 		UE_LOGF(LogASDTool, Warning, "  %d / %d workers exited non-zero", Harvest.NumFailedExit, Harvest.NumExited);
@@ -363,7 +368,12 @@ static void ReportStats(
 			"  %d PSO(s) claimed but never reported -- worker likely crashed mid-compile", NumMissing);
 	}
 
-	// Write .fail file for individual PSO failures.
+	if (NumSkippedUnsupported > 0)
+	{
+		UE_LOGF(LogASDTool, Display, "  %d PSO(s) skipped as unsupported by the compiler target.", NumSkippedUnsupported);
+	}
+
+	// Write .fail file for fatal failures only.
 	if (NumFailed > 0)
 	{
 		TArray<FSODBSharedFailureRecord> FailureRecords;
@@ -374,16 +384,19 @@ static void ReportStats(
 		FailContent.Reserve(NumRecorded * 48);
 		for (const FSODBSharedFailureRecord& R : FailureRecords)
 		{
+			// The shared record buffer contains fatal failures only. Keep the legacy format;
+			// compilepso parses the index and ignores any optional trailing fields.
 			FailContent += FString::Printf(TEXT("index=%u hresult=0x%08X\n"), R.PSOIndex, R.HResult);
 		}
 		if ((int32)NumRecorded < NumFailed)
 		{
 			FailContent += FString::Printf(
 				TEXT("# %d additional failures beyond the in-memory cap of %u were dropped\n"),
-				NumFailed - (int32)NumRecorded, (uint32)SODB_MAX_FAILURE_RECORDS);
+				NumFailed - (int32)NumRecorded,
+				(uint32)SODB_MAX_FAILURE_RECORDS);
 		}
 		FFileHelper::SaveStringToFile(FailContent, *FailPath);
-		UE_LOGF(LogASDTool, Warning, "  %d PSO compile failure(s) logged in %ls", NumFailed, *FailPath);
+		UE_LOGF(LogASDTool, Warning, "  %d fatal PSO compile failure(s) logged in %ls", NumFailed, *FailPath);
 	}
 }
 
@@ -479,13 +492,14 @@ static TArray<FPSDBEntry> HarvestShards(
 
 } // namespace PerProcess
 
-static TArray<FPSDBEntry> CompilePerProcess(
+static FCompileDispatchResult CompilePerProcess(
 	const TArray<FSODBEntry>& SODBEntries,
 	TConstArrayView<int32>                      MissIndices,
 	const ASDCore::FASDCompileJobItem&          Job,
 	const ASDCore::FApplicationDesc&       	 	AppDesc,
 	uint64                                      ExpectedProfileVersion)
 {
+	FCompileDispatchResult Result;
 	using namespace PerProcess;
 
 	const int32 NumWorkers = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
@@ -493,14 +507,15 @@ static TArray<FPSDBEntry> CompilePerProcess(
 
 	if (TotalPSOs == 0)
 	{
-		return {};
+		return Result;
 	}
 
 	const FString CompilerDllPath = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
 	if (CompilerDllPath.IsEmpty())
 	{
 		UE_LOGF(LogASDTool, Error, "  [Compile:PerProcess] D3D12StateObjectCompiler.dll not found.");
-		return {};
+		Result.bDispatchFailed = true;
+		return Result;
 	}
 
 	const FString TempBaseDir = MakeTransientDir(Job.OutputPath);
@@ -520,7 +535,8 @@ static TArray<FPSDBEntry> CompilePerProcess(
 	FSODBSharedView CoordView;
 	if (!PublishSharedRegion(SODBEntries, MissIndices, SharedRegion, CoordView))
 	{
-		return {};
+		Result.bDispatchFailed = true;
+		return Result;
 	}
 
 	UE_LOGF(LogASDTool, Display, "=== Compiling %d PSOs (%d workers) per-process for %ls / ABI %llu ===",
@@ -532,7 +548,8 @@ static TArray<FPSDBEntry> CompilePerProcess(
 	if (!SpawnWorkers(ExePath, Job, AppDesc, TempBaseDir,
 		SharedRegion.Name, SharedRegion.Size, NumWorkers, Handlers))
 	{
-		return {};
+		Result.bDispatchFailed = true;
+		return Result;
 	}
 
 	// Wait for workers to finish.
@@ -553,15 +570,23 @@ static TArray<FPSDBEntry> CompilePerProcess(
 	}
 
 	const FHarvestStats Harvest = HarvestExits(Handlers);
+	if (bTimedOut || Harvest.NumFailedExit > 0)
+	{
+		// A worker timeout or non-zero exit is fatal even when the harvested shards happen to
+		// contain enough entries to avoid the ordinary missing-entry check.
+		Result.bDispatchFailed = true;
+	}
+	Result.NumSkippedUnsupported = (int32)CoordView.GetSkippedUnsupportedCount();
+	Result.NumFailed             = (int32)CoordView.GetFailedCount();
 	ReportStats(Job.OutputPath, CoordView, Harvest, TotalPSOs, NumWorkers, DispatchSeconds);
 
 	// Read all worker shards back into plugin-type PSDB entries.
-	TArray<FPSDBEntry> Compiled = HarvestShards(Handlers, Job, AppDesc, ExpectedProfileVersion, bPreserveTempDir);
+	Result.Entries = HarvestShards(Handlers, Job, AppDesc, ExpectedProfileVersion, bPreserveTempDir);
 
 	UE_LOGF(LogASDTool, Display, "  [Compile:PerProcess] %d PSO(s) compiled across %d shard(s)%ls",
-		Compiled.Num(), Handlers.Num(), bTimedOut ? TEXT(" (partial -- timed out)") : TEXT(""));
+		Result.Entries.Num(), Handlers.Num(), bTimedOut ? TEXT(" (partial -- timed out)") : TEXT(""));
 
-	return Compiled;
+	return Result;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -569,7 +594,7 @@ static TArray<FPSDBEntry> CompilePerProcess(
 //   InProcess -> spawn N compileworker children over a shared SODB region (the fast local path).
 //   Exe       -> shell the external D3D12StateObjectCompiler.exe.
 //--------------------------------------------------------------------------------------------------
-TArray<FPSDBEntry> CompileLocal(
+FCompileDispatchResult CompileLocal(
 	const TArray<FSODBEntry>& SODBEntries,
 	TConstArrayView<int32>                      MissIndices,
 	const ASDCore::FASDCompileJobItem&          Job,
@@ -583,11 +608,19 @@ TArray<FPSDBEntry> CompileLocal(
 		return CompilePerProcess(SODBEntries, MissIndices, Job, AppDesc, ExpectedProfileVersion);
 
 	case ECompileBackend::Exe:
-		return CompileExe(SODBEntries, MissIndices, Job, AppDesc, ExpectedProfileVersion);
+	{
+		// The external compiler reports no per-PSO outcome breakdown, so both counts stay zero
+		// rather than claiming there were no skips or failures.
+		FCompileDispatchResult Result;
+		Result.Entries = CompileExe(SODBEntries, MissIndices, Job, AppDesc, ExpectedProfileVersion);
+		return Result;
+	}
 
 	default:
 		checkNoEntry();
-		return {};
+		FCompileDispatchResult Result;
+		Result.bDispatchFailed = true;
+		return Result;
 	}
 }
 

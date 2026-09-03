@@ -9,6 +9,7 @@
 
 namespace ASDTool
 {
+	enum class ECompileOutcome : uint8;
 
 // Shared-memory SODB layout. Coordinator writes once, workers map read-only.
 //
@@ -26,13 +27,12 @@ namespace ASDTool
 // raw materials only and never carries process-specific pointers.
 
 inline constexpr uint32 SODB_SHARED_MAGIC   = 0x42444F53; // 'SODB' little-endian
-inline constexpr uint32 SODB_SHARED_VERSION = 3;
+inline constexpr uint32 SODB_SHARED_VERSION = 4;
 
 // Assumed cache line for false-sharing avoidance on the mutable counters.
 inline constexpr uint64 SODB_CACHELINE = 64;
 
-// Bounded -- workers past the cap drop their record but still bump FailedCount, so the
-// aggregate total stays correct.
+// Bounded failure records. Unsupported skips are counted separately and are not recorded.
 inline constexpr uint32 SODB_MAX_FAILURE_RECORDS = 1024;
 
 // Layout is byte-controlled by explicit padding (_pad0, _pad[11]) and verified by the
@@ -58,10 +58,11 @@ struct FSODBSharedHeader
 
 	// ---- Mutable counters (read/write by every worker via std::atomic_ref) ----
 	// Each on its own cache line to avoid false sharing. Workers fetch_add(1) on NextIndex
-	// to claim work; on completion they ++ either CompiledCount or FailedCount.
+	// to claim work; on completion they increment CompiledCount, SkippedUnsupportedCount, or FailedCount.
 	alignas(SODB_CACHELINE) uint32 NextIndex;
 	alignas(SODB_CACHELINE) uint32 CompiledCount;
 	alignas(SODB_CACHELINE) uint32 FailedCount;
+	alignas(SODB_CACHELINE) uint32 SkippedUnsupportedCount;
 
 	// Workers fetch_add to claim a FailureRecords slot; >= MAX means "full, drop".
 	alignas(SODB_CACHELINE) uint32 FailureSlotsClaimed;
@@ -166,16 +167,17 @@ public:
 	/** Atomically claim the next PSO index. Returns -1 once the queue is exhausted. */
 	int32 ClaimNextIndex();
 
-	/** Increment shared compiled / failed counters. */
+	/** Increment shared compiled, skipped, and failed counters. */
 	void IncrementCompiled();
+	void IncrementSkippedUnsupported();
 	void IncrementFailed();
 
 	/** Read shared progress counters (coordinator polls these). */
 	uint32 GetCompiledCount() const;
+	uint32 GetSkippedUnsupportedCount() const;
 	uint32 GetFailedCount()   const;
 
-	/** Record a per-PSO failure. Bounded by SODB_MAX_FAILURE_RECORDS; pair with
-	 *  IncrementFailed() so the aggregate count stays correct on overflow. */
+	/** Record a fatal per-PSO failure. Records beyond the cap are dropped. */
 	void RecordFailure(uint32 PSOIndex, int32 HResult);
 
 	/** Bounded failure list. Compare returned count to GetFailedCount() to detect overflow. */

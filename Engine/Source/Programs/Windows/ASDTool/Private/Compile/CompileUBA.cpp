@@ -5,7 +5,7 @@
 
 #include "Setup/ASDCompileJobList.h"
 
-// UBA controller interface (header-only module, no shadowing concern).
+// UBA controller interface.
 #include "DistributedBuildControllerInterface.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
@@ -13,7 +13,7 @@
 // ASDTool helpers.
 #include "Utils/ASDToolUtil.h"
 
-// File system.
+// File-system helpers.
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
@@ -27,8 +27,7 @@ namespace ASDTool
 {
 
 // ================================================================================================
-// AcquireUbaController  --  load the UbaController plugin module and return the first supported
-// IDistributedBuildController, initialized. All UBA/Horde plumbing is confined to this file.
+// AcquireUbaController -- load and initialize the supported UBA controller.
 // ================================================================================================
 
 IDistributedBuildController* AcquireUbaController(FString& OutError)
@@ -62,7 +61,7 @@ IDistributedBuildController* AcquireUbaController(FString& OutError)
 }
 
 // ================================================================================================
-// SplitBatches  --  split a flat index array into roughly-equal chunks of at most BatchSize.
+// SplitBatches -- split indices into chunks of at most BatchSize.
 // ================================================================================================
 
 static TArray<TArray<int32>> SplitBatches(TArray<int32> Indices, int32 BatchSize)
@@ -89,7 +88,7 @@ static TArray<TArray<int32>> SplitBatches(TArray<int32> Indices, int32 BatchSize
 }
 
 // ================================================================================================
-// MakeUniqueTempDir  --  unique directory next to the job output (shared path, agent-accessible).
+// MakeUniqueTempDir -- create a unique shared directory next to the output.
 // ================================================================================================
 
 static FString MakeUniqueTempDir(const FString& JobOutputPath)
@@ -99,13 +98,7 @@ static FString MakeUniqueTempDir(const FString& JobOutputPath)
 }
 
 // ================================================================================================
-// BuildCompileArgs  --  worker command line for the selected compile backend.
-//
-//   Exe       -> D3D12StateObjectCompiler.exe: CLI11 `compile <sodb> <psdb> --flag value` form.
-//   InProcess -> ASDTool.exe: FParse `compileworker -Flag=value` worker form. ASDTool ignores the
-//                UBA-injected -TimeToLive flag that the CLI11 compiler rejects.
-//
-// DEFERRED: manual quoting needs a shared Windows argv quoting/parser helper.
+// BuildCompileArgs -- build the command line for the selected worker backend.
 // ================================================================================================
 
 static FString BuildCompileArgs(ECompileBackend Backend, const FString& TempSODBPath, const FString& TempPSDBPath, const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc)
@@ -131,9 +124,7 @@ static FString BuildCompileArgs(ECompileBackend Backend, const FString& TempSODB
 }
 
 // ================================================================================================
-// FindWorkerExePath  --  resolve the worker executable for the selected compile backend.
-//   Exe       -> D3D12StateObjectCompiler.exe in the AgilitySDK directories.
-//   InProcess -> the running ASDTool.exe (FPlatformProcess::ExecutablePath()).
+// FindWorkerExePath -- resolve the worker executable for the selected backend.
 // ================================================================================================
 
 static FString FindWorkerExePath(ECompileBackend Backend)
@@ -147,18 +138,23 @@ static FString FindWorkerExePath(ECompileBackend Backend)
 }
 
 // ================================================================================================
-// RemapAndAppendFailures  --  a file-mode worker writes per-PSO failures to <PSDB>.fail using SODB-
-// local indices (0..N within its batch SODB). Translate each back to the global SODB index via the
-// batch's GlobalIndices map and append to the job-level .fail accumulator.
+// RemapAndAppendFailures -- remap batch-local fail-file indices to global SODB indices.
 // ================================================================================================
-static void RemapAndAppendFailures(const FString& BatchFailPath, const TArray<int32>& GlobalIndices, FString& OutGlobalFail)
+struct FRemappedFailureCounts
+{
+	int32 NumFailed = 0;
+	int32 NumSkippedUnsupported = 0;
+};
+
+static FRemappedFailureCounts RemapAndAppendFailures(const FString& BatchFailPath, const TArray<int32>& GlobalIndices, FString& OutGlobalFail)
 {
 	FString Contents;
 	if (!FFileHelper::LoadFileToString(Contents, *BatchFailPath))
 	{
-		return;   // no failures recorded for this batch
+		return {};
 	}
 
+	FRemappedFailureCounts Counts;
 	TArray<FString> Lines;
 	Contents.ParseIntoArrayLines(Lines);
 	for (const FString& Line : Lines)
@@ -168,6 +164,18 @@ static void RemapAndAppendFailures(const FString& BatchFailPath, const TArray<in
 		{
 			continue;
 		}
+		const int32 ReasonOffset = Trimmed.Find(TEXT("reason="));
+		FString Reason;
+		if (ReasonOffset != INDEX_NONE)
+		{
+			Reason = Trimmed.Mid(ReasonOffset + 7);
+			const int32 ReasonEnd = Reason.Find(TEXT(" "));
+			if (ReasonEnd != INDEX_NONE)
+			{
+				Reason.LeftInline(ReasonEnd, EAllowShrinking::No);
+			}
+		}
+		const bool bSkippedUnsupported = Reason == TEXT("unsupported");
 		const int32 Eq = Trimmed.Find(TEXT("index="));
 		if (Eq == INDEX_NONE)
 		{
@@ -183,20 +191,43 @@ static void RemapAndAppendFailures(const FString& BatchFailPath, const TArray<in
 			LocalStr    = Rest.Left(Sp);
 			HResultPart = Rest.RightChop(Sp);       // includes leading space
 		}
-		// Atoi returns 0 on invalid input; a malformed line would silently map to GlobalIndices[0].
-		// Guard: if Atoi returns 0 but the string isn't literally "0", the line is unparseable.
-		const int32 Local = FCString::Atoi(*LocalStr);
-		if (Local == 0 && (LocalStr.IsEmpty() || LocalStr[0] != TEXT('0')))
+		// Require a complete decimal index before converting it; malformed text must not map to
+		// an unrelated batch entry through Atoi's prefix parsing.
+		if (LocalStr.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Warning, "  [UBA] Skipping malformed fail-file entry (empty index): '%ls'", *Trimmed);
+			continue;
+		}
+		bool bValidIndex = true;
+		for (TCHAR Character : LocalStr)
+		{
+			if (Character < TEXT('0') || Character > TEXT('9'))
+			{
+				bValidIndex = false;
+				break;
+			}
+		}
+		if (!bValidIndex)
 		{
 			UE_LOGF(LogASDTool, Warning, "  [UBA] Skipping malformed fail-file entry (unparseable index): '%ls'", *Trimmed);
 			continue;
 		}
+		const int32 Local = FCString::Atoi(*LocalStr);
 		if (!GlobalIndices.IsValidIndex(Local))
 		{
 			continue;
 		}
-		OutGlobalFail += FString::Printf(TEXT("index=%d%s\n"), GlobalIndices[Local], *HResultPart);
+		if (bSkippedUnsupported)
+		{
+			++Counts.NumSkippedUnsupported;
+		}
+		else
+		{
+			++Counts.NumFailed;
+			OutGlobalFail += FString::Printf(TEXT("index=%d%s\n"), GlobalIndices[Local], *HResultPart);
+		}
 	}
+	return Counts;
 }
 
 // Per-batch state tracked during UBA dispatch. This struct is an implementation detail --
@@ -324,17 +355,17 @@ static bool DispatchUbaBatches(
 // CollectUbaResults  --  Phase 2: wait for every task, read back each PSDB shard, and aggregate
 // per-PSO failures (remapped batch-local -> global) into the job-level <OutputPath>.fail.
 // ================================================================================================
-static TArray<FPSDBEntry> CollectUbaResults(
+static FCompileDispatchResult CollectUbaResults(
 	TArray<FUbaBatch>&                  BatchesData,
 	const TArray<TArray<int32>>&        Batches,
 	const ASDCore::FASDCompileJobItem&  Job,
 	uint64                              ExpectedProfileVersion)
 {
+	FCompileDispatchResult Result;
 	const int32 NumBatches = BatchesData.Num();
 	TArray<FPSDBEntry> CombinedResult;
 	FString GlobalFailContent;          // aggregated per-PSO failures, global SODB indices
 	int32 NumSucceeded = 0;
-	int32 NumFailed    = 0;
 
 	for (int32 i = 0; i < NumBatches; ++i)
 	{
@@ -346,7 +377,10 @@ static TArray<FPSDBEntry> CollectUbaResults(
 		{
 			UE_LOGF(LogASDTool, Warning, "  [UBA] Batch %d/%d FAILED (exit=%d completed=%d) -- logging %d PSO(s) as failed",
 				i + 1, NumBatches, TaskResult.ReturnCode, TaskResult.bCompleted ? 1 : 0, Batches[i].Num());
-			++NumFailed;
+			Result.NumFailed += Batches[i].Num();
+			// The worker only exits non-zero on setup failure, so a failed task is an
+			// infrastructure error, not a per-PSO compile failure.
+			Result.bDispatchFailed = true;
 			// Record every PSO in the failed batch so they appear in the .fail file rather
 			// than silently vanishing from the output. Use E_FAIL as a synthetic HRESULT.
 			for (int32 GlobalIdx : Batches[i])
@@ -382,13 +416,23 @@ static TArray<FPSDBEntry> CollectUbaResults(
 			{
 				ReportProfileVersionMismatch(ShardMeta.AppProfileVersion, ExpectedProfileVersion, B.TempPSDBPath);
 			}
+			// The shard is unusable; count the whole batch once and do not parse its fail file.
 			UE_LOGF(LogASDTool, Warning, "  [UBA] Batch %d/%d: failed to read PSDB result %ls",
 				i + 1, NumBatches, *B.TempPSDBPath);
-			++NumFailed;
+			Result.NumFailed += Batches[i].Num();
+			Result.bDispatchFailed = true;
+			for (int32 GlobalIdx : Batches[i])
+			{
+				GlobalFailContent += FString::Printf(TEXT("index=%d hresult=0x%08X\n"), GlobalIdx, (uint32)E_FAIL);
+			}
+			continue;
 		}
 
 		// Per-PSO failures the worker recorded, remapped from batch-local to global SODB indices.
-		RemapAndAppendFailures(B.TempPSDBPath + TEXT(".fail"), Batches[i], GlobalFailContent);
+		const FRemappedFailureCounts Counts = RemapAndAppendFailures(
+			B.TempPSDBPath + TEXT(".fail"), Batches[i], GlobalFailContent);
+		Result.NumFailed += Counts.NumFailed;
+		Result.NumSkippedUnsupported += Counts.NumSkippedUnsupported;
 	}
 
 	if (!GlobalFailContent.IsEmpty())
@@ -398,13 +442,15 @@ static TArray<FPSDBEntry> CollectUbaResults(
 		UE_LOGF(LogASDTool, Warning, "  [UBA] per-PSO compile failure(s) logged in %ls", *JobFailPath);
 	}
 
-	UE_LOGF(LogASDTool, Display, "  [UBA] %d PSO(s) compiled for %ls (ABI %llu) -- %d batch(es) OK, %d failed",
-		CombinedResult.Num(), *Job.AdapterFamily, Job.ABI, NumSucceeded, NumFailed);
+	UE_LOGF(LogASDTool, Display,
+		"  [UBA] %d PSO(s) compiled for %ls (ABI %llu) -- %d batch(es) OK, %d skipped unsupported, %d fatal PSO failures",
+		CombinedResult.Num(), *Job.AdapterFamily, Job.ABI, NumSucceeded, Result.NumSkippedUnsupported, Result.NumFailed);
 
-	return CombinedResult;
+	Result.Entries = MoveTemp(CombinedResult);
+	return Result;
 }
 
-TArray<FPSDBEntry> CompileUBA(
+FCompileDispatchResult CompileUBA(
 	IDistributedBuildController& Controller,
 	const TArray<FSODBEntry>& SODBEntries,
 	TConstArrayView<int32> IndicesToCompileView,
@@ -414,6 +460,7 @@ TArray<FPSDBEntry> CompileUBA(
 	ECompileBackend Backend,
 	int32 BatchSize)
 {
+	FCompileDispatchResult Result;
 	BatchSize = FMath::Max(1, BatchSize);
 	TArray<int32> IndicesToCompile(IndicesToCompileView);
 
@@ -430,7 +477,8 @@ TArray<FPSDBEntry> CompileUBA(
 	{
 		UE_LOGF(LogASDTool, Error, "  [UBA] Worker executable not found for backend '%ls' -- cannot dispatch.",
 			ASDTool::CompileBackendToString(Backend));
-		return {};
+		Result.bDispatchFailed = true;
+		return Result;
 	}
 
 	// Split misses into batches.
@@ -446,7 +494,8 @@ TArray<FPSDBEntry> CompileUBA(
 	if (!IFileManager::Get().MakeDirectory(*TempDir, /*Tree=*/true))
 	{
 		UE_LOGF(LogASDTool, Error, "  [UBA] Failed to create temp directory %ls", *TempDir);
-		return {};
+		Result.bDispatchFailed = true;
+		return Result;
 	}
 	ON_SCOPE_EXIT
 	{
@@ -458,7 +507,8 @@ TArray<FPSDBEntry> CompileUBA(
 	if (!DispatchUbaBatches(Controller, SODBEntries, Batches, TempDir, WorkerExe,
 		Backend, Job, Common, bUseVirtualFiles, BatchesData))
 	{
-		return {};
+		Result.bDispatchFailed = true;
+		return Result;
 	}
 
 	// Phase 2: wait for every task, read back shards, aggregate per-PSO failures.

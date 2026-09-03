@@ -56,6 +56,19 @@ struct FCompilePSDBPipelineConfig
 	bool  bDebug      = false;
 };
 
+/** Result of one job's compile dispatch.
+ *  Counts are per-PSO. The Exe backend does not report per-PSO outcomes. */
+struct FCompileDispatchResult
+{
+	TArray<FPSDBEntry> Entries;
+	int32              NumSkippedUnsupported = 0;
+	int32              NumFailed             = 0;
+
+	/** A fatal compile or dispatch infrastructure error occurred. The job must not publish a
+	 *  PSDB assembled only from DDC hits. */
+	bool               bDispatchFailed       = false;
+};
+
 int32 RunCompilePSDBPipeline(
 	const ASDCore::FASDCompileJobList& JobList,
 	FCompilePSDBPipelineConfig Config);
@@ -66,7 +79,7 @@ IDistributedBuildController* AcquireUbaController(FString& OutError);
 void ReportProfileVersionMismatch(uint64 ShardVersion, uint64 ExpectedVersion, const FString& ShardPath);
 bool HasProfileVersionMismatch();
 
-TArray<FPSDBEntry> CompileLocal(
+FCompileDispatchResult CompileLocal(
 	const TArray<FSODBEntry>&              SODBEntries,
 	TConstArrayView<int32>                 IndicesToCompile,
 	const ASDCore::FASDCompileJobItem&     Job,
@@ -74,7 +87,7 @@ TArray<FPSDBEntry> CompileLocal(
 	uint64                                 ExpectedProfileVersion,
 	ECompileBackend                        Backend);
 
-TArray<FPSDBEntry> CompileUBA(
+FCompileDispatchResult CompileUBA(
 	IDistributedBuildController&           Controller,
 	const TArray<FSODBEntry>&              SODBEntries,
 	TConstArrayView<int32>                 IndicesToCompile,

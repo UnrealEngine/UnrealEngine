@@ -381,6 +381,39 @@ bool FArrayItemSource::Next(FCompileItem& Out)
 	return true;
 }
 
+ECompileOutcome ParseCompileOutcome(const FString& Token)
+{
+	if (Token == TEXT("unsupported"))
+	{
+		return ECompileOutcome::SkippedUnsupported;
+	}
+	if (Token == TEXT("malformed"))
+	{
+		return ECompileOutcome::MalformedInput;
+	}
+	if (Token == TEXT("success"))
+	{
+		return ECompileOutcome::Succeeded;
+	}
+	return ECompileOutcome::CompilerFailure;
+}
+
+const TCHAR* CompileOutcomeToString(ECompileOutcome Outcome)
+{
+	switch (Outcome)
+	{
+		case ECompileOutcome::Succeeded:
+			return TEXT("success");
+		case ECompileOutcome::SkippedUnsupported:
+			return TEXT("unsupported");
+		case ECompileOutcome::MalformedInput:
+			return TEXT("malformed");
+		case ECompileOutcome::CompilerFailure:
+		default:
+			return TEXT("compiler_failure");
+	}
+}
+
 //--------------------------------------------------------------------------------------------------
 // RunCompileLoop
 //--------------------------------------------------------------------------------------------------
@@ -390,7 +423,7 @@ FCompileLoopStats RunCompileLoop(
 	const ASDCore::FASDCompileJobItem&            Job,
 	const ASDCore::FApplicationDesc&              AppDesc,
 	const FString&                                OutputPSDBPath,
-	TFunctionRef<void(int32, HRESULT)>            OnResult,
+	TFunctionRef<void(int32, HRESULT, ECompileOutcome)> OnResult,
 	bool                                          bDebug,
 	FString&                                      OutError)
 {
@@ -419,27 +452,41 @@ FCompileLoopStats RunCompileLoop(
 	while (Source.Next(Item))
 	{
 		HRESULT CompileHr = E_FAIL;
+		ECompileOutcome Outcome = ECompileOutcome::CompilerFailure;
 
 		if (Item.StreamDesc.SizeInBytes == 0 || Item.StreamDesc.pPipelineStateSubobjectStream == nullptr)
 		{
 			// Empty/malformed stream (SharedView BuildStreamForCompile returned false).
+			// Keep this distinct from compiler-returned E_INVALIDARG: this is an ASD input failure.
 			CompileHr = E_INVALIDARG;
+			Outcome = ECompileOutcome::MalformedInput;
 		}
 		else
 		{
 			CompileHr = Ctx.Compiler->CompilePipelineState(
 				&Item.GroupKey, Item.Version, &Item.StreamDesc);
+			Outcome = SUCCEEDED(CompileHr)
+				? ECompileOutcome::Succeeded
+				: CompileHr == E_INVALIDARG ? ECompileOutcome::SkippedUnsupported : ECompileOutcome::CompilerFailure;
 		}
 
-		OnResult(Item.SourceIndex, CompileHr);
+		OnResult(Item.SourceIndex, CompileHr, Outcome);
 
-		if (SUCCEEDED(CompileHr))
+		switch (Outcome)
 		{
-			++Stats.NumOk;
-		}
-		else
-		{
-			++Stats.NumFailed;
+			case ECompileOutcome::Succeeded:
+				++Stats.NumOk;
+				break;
+			case ECompileOutcome::SkippedUnsupported:
+				++Stats.NumSkippedUnsupported;
+				break;
+			case ECompileOutcome::MalformedInput:
+				++Stats.NumMalformed;
+				break;
+			case ECompileOutcome::CompilerFailure:
+			default:
+				++Stats.NumFailed;
+				break;
 		}
 
 		if (bDebugReady)

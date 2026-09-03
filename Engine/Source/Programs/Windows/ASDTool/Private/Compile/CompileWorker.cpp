@@ -213,11 +213,17 @@ static int32 RunSharedMode(const FCompileWorkerArgs& Args,
 	FSharedViewItemSource Source(SharedView);
 	FString CompileError;
 	RunCompileLoop(Source, Job, AppDesc, Args.OutputPath,
-		[&SharedView](int32 SourceIndex, HRESULT Hr)
+		[&SharedView](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
 		{
-			if (SUCCEEDED(Hr))
+			if (Outcome == ECompileOutcome::Succeeded)
 			{
 				SharedView.IncrementCompiled();
+			}
+			else if (Outcome == ECompileOutcome::SkippedUnsupported)
+			{
+				// Counted only. Recording these would let a large skip wave evict real
+				// failures from the bounded shared record buffer.
+				SharedView.IncrementSkippedUnsupported();
 			}
 			else
 			{
@@ -261,11 +267,13 @@ static int32 RunFileMode(const FCompileWorkerArgs& Args,
 	FArrayItemSource Source(SODBEntries, Indices);
 	FString CompileError;
 	RunCompileLoop(Source, Job, AppDesc, Args.OutputPath,
-		[&FailContent](int32 SourceIndex, HRESULT Hr)
+		[&FailContent](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
 		{
-			if (FAILED(Hr))
+			if (Outcome != ECompileOutcome::Succeeded)
 			{
-				FailContent += FString::Printf(TEXT("index=%d hresult=0x%08X\n"), SourceIndex, (int32)Hr);
+				FailContent += FString::Printf(
+					TEXT("index=%d hresult=0x%08X reason=%ls\n"),
+					SourceIndex, (int32)Hr, CompileOutcomeToString(Outcome));
 			}
 		},
 		/*bDebug=*/false, CompileError);

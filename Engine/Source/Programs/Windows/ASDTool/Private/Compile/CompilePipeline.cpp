@@ -144,7 +144,7 @@ struct FJobState
 	// DDC fetch of the hits (see LaunchFetch) and the dispatcher-owned compile. Symmetric:
 	// both complete with their entries; the merge task GetResult()s both.
 	UE::Tasks::TTask<TArray<FPSDBEntry>> FetchTask;
-	UE::Tasks::TTask<TArray<FPSDBEntry>> CompileTask;
+	UE::Tasks::TTask<FCompileDispatchResult> CompileTask;
 
 	// Graph nodes -- both built up front in SubmitJob. CompressTask nops when compression is
 	// disabled or the write failed; its body issues the dispatcher call (dependent dispatch)
@@ -164,6 +164,9 @@ struct FJobState
 	FIoHash ArtifactId;
 	int64   ArtifactSize = 0;
 	int32  NumCompiled  = 0;
+	int32  NumSkippedUnsupported = 0;
+	int32  NumFailed = 0;
+	bool   bDispatchFailed = false;
 	int32  NumDecoded   = 0;
 	int32  NumWritten   = 0;
 	double SubmitTime     = 0.0;
@@ -615,8 +618,12 @@ static void MergeAndWriteJob(
 	const double MergeStart = FPlatformTime::Seconds();
 	const FASDCompileJobItem& Job = *S.Job;
 
-	TArray<FPSDBEntry> CachedEntries   = MoveTemp(S.FetchTask.GetResult());
-	TArray<FPSDBEntry> CompiledEntries = MoveTemp(S.CompileTask.GetResult());
+	TArray<FPSDBEntry> CachedEntries = MoveTemp(S.FetchTask.GetResult());
+	FCompileDispatchResult CompileResult = MoveTemp(S.CompileTask.GetResult());
+	TArray<FPSDBEntry> CompiledEntries = MoveTemp(CompileResult.Entries);
+	S.NumSkippedUnsupported = CompileResult.NumSkippedUnsupported;
+	S.NumFailed = CompileResult.NumFailed;
+	S.bDispatchFailed = CompileResult.bDispatchFailed;
 	S.NumDecoded  = CachedEntries.Num();
 	S.NumCompiled = CompiledEntries.Num();
 
@@ -646,6 +653,7 @@ static void MergeAndWriteJob(
 
 	if (AllEntries.IsEmpty())
 	{
+		// An all-skipped job with no DDC hits still fails deliberately; no output PSDB is useful.
 		UE_LOGF(LogASDTool, Error, "  No PSO entries to write for: %ls", *Job.OutputPath);
 	}
 	else if (!WritePSDBEntries(Job.OutputPath, EPSDBBackend::Sql, S.Metadata, AllEntries))
@@ -661,13 +669,20 @@ static void MergeAndWriteJob(
 		{
 			UE_LOGF(LogASDTool, Error, "  Failed to hash uncompressed PSDB: %ls", *Job.OutputPath);
 		}
-		if (S.NumWritten < S.Plan.NumTotalPSOs)
+		const int32 NumExpectedWritten = S.Plan.NumTotalPSOs - S.NumSkippedUnsupported;
+		if (S.NumWritten < NumExpectedWritten)
 		{
 			S.bPartial = true;
 			UE_LOGF(LogASDTool, Warning,
-				"  PSDB is PARTIAL: wrote %d / %d PSO(s) -- some entries were lost (DDC eviction, "
-				"compile failure, or timeout). See above warnings for details.",
-				S.NumWritten, S.Plan.NumTotalPSOs);
+				"  PSDB is PARTIAL: wrote %d / %d expected PSO(s) (%d skipped unsupported, %d fatal failures) -- "
+				"some entries were lost (DDC eviction, compile failure, or timeout). See above warnings for details.",
+				S.NumWritten, NumExpectedWritten, S.NumSkippedUnsupported, S.NumFailed);
+		}
+		else if (S.NumSkippedUnsupported > 0)
+		{
+			UE_LOGF(LogASDTool, Display,
+				"  PSDB omitted %d PSO(s) classified as unsupported by the compiler target.",
+				S.NumSkippedUnsupported);
 		}
 		UE_LOGF(LogASDTool, Display, "  PSDB write done: %d PSO(s) -> %ls",
 			AllEntries.Num(), *Job.OutputPath);
@@ -692,7 +707,7 @@ static void MergeAndWriteJob(
 // required of its implementations.
 // ================================================================================================
 
-static UE::Tasks::TTask<TArray<FPSDBEntry>> DispatchCompileJob(
+static UE::Tasks::TTask<FCompileDispatchResult> DispatchCompileJob(
 	const FCompilePSDBPipelineConfig& Config,
 	TSharedRef<const TArray<FSODBEntry>> SODBEntries,
 	TArray<int32> IndicesToCompile,
@@ -701,8 +716,8 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> DispatchCompileJob(
 	uint64 ExpectedProfileVersion)
 {
 	using namespace UE::Tasks;
-	TSharedRef<TArray<FPSDBEntry>, ESPMode::ThreadSafe> Result =
-		MakeShared<TArray<FPSDBEntry>, ESPMode::ThreadSafe>();
+	TSharedRef<FCompileDispatchResult, ESPMode::ThreadSafe> Result =
+		MakeShared<FCompileDispatchResult, ESPMode::ThreadSafe>();
 	FTaskEvent Done{ UE_SOURCE_LOCATION };
 
 	if (Config.DispatchMode == EDispatchMode::UBA)
@@ -713,7 +728,9 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> DispatchCompileJob(
 			  [Controller, Result, Done, SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, ExpectedProfileVersion, Backend = Config.CompileBackend, BatchSize = Config.UbaBatchSize]() mutable
 			{
 				ON_SCOPE_EXIT { Done.Trigger(); };
-				*Result = CompileUBA(*Controller, *SODBEntries, IndicesToCompile, Job, AppDesc, ExpectedProfileVersion, Backend, BatchSize);
+				*Result = CompileUBA(
+					*Controller, *SODBEntries, IndicesToCompile, Job, AppDesc,
+					ExpectedProfileVersion, Backend, BatchSize);
 			});
 	}
 	else
@@ -723,7 +740,9 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> DispatchCompileJob(
 			  [Result, Done, SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, ExpectedProfileVersion, Backend]() mutable
 			{
 				ON_SCOPE_EXIT { Done.Trigger(); };
-				*Result = CompileLocal(*SODBEntries, IndicesToCompile, Job, AppDesc, ExpectedProfileVersion, Backend);
+				*Result = CompileLocal(
+					*SODBEntries, IndicesToCompile, Job, AppDesc,
+					ExpectedProfileVersion, Backend);
 			});
 	}
 
@@ -781,7 +800,7 @@ static bool SubmitJob(
 	S.FetchTask = LaunchFetch(S.Plan);
 
 	S.CompileTask = S.Plan.IndicesToCompile.IsEmpty()
-		? MakeCompletedTask<TArray<FPSDBEntry>>()
+		? MakeCompletedTask<FCompileDispatchResult>()
 		: DispatchCompileJob(Config, S.SODBEntries.ToSharedRef(), S.Plan.IndicesToCompile, Job, AppDesc, S.Metadata.AppProfileVersion);
 
 	// Tiny timestamp tasks record per-stage wall durations the moment each input completes.
@@ -853,22 +872,22 @@ static int32 LogRunSummary(
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "=== CompilePSDBs Summary ===");
 	UE_LOGF(LogASDTool, Display,
-		"  %-4ls %-28ls %-14ls %-20ls %7ls %7ls %9ls %8ls %6ls %9ls %9ls %8ls",
+		"  %-4ls %-28ls %-14ls %-20ls %7ls %7ls %9ls %9ls %8ls %6ls %9ls %9ls %8ls",
 		TEXT("Job"), TEXT("Family"), TEXT("ABI"), TEXT("SODB"),
-		TEXT("PSOs"), TEXT("Hits"), TEXT("Compiled"), TEXT("Written"),
+		TEXT("PSOs"), TEXT("Hits"), TEXT("Compiled"), TEXT("Skipped"), TEXT("Written"),
 		TEXT("OK"), TEXT("Fetch"), TEXT("Compile"), TEXT("Merge"));
 	for (int32 i = 0; i < States.Num(); ++i)
 	{
 		const FJobState& S = *States[i];
-		const bool bJobOk = S.bPlanOk && S.bWriteOk && S.bCompressOk && S.bIdentityOk;
+		const bool bJobOk = S.bPlanOk && !S.bDispatchFailed && S.bWriteOk && S.bCompressOk && S.bIdentityOk;
 		if (!bJobOk)         { ++NumFailed;  }
 		else if (S.bPartial) { ++NumPartial; }
 		else                 { ++NumOk;      }
 		const TCHAR* Status = !bJobOk ? TEXT("FAIL") : S.bPartial ? TEXT("PART") : TEXT("OK");
 		UE_LOGF(LogASDTool, Display,
-			"  %-4d %-28ls %-14llu %-20ls %7d %7d %9d %8d %6ls %8.1fs %8.1fs %7.1fs",
+			"  %-4d %-28ls %-14llu %-20ls %7d %7d %9d %9d %8d %6ls %8.1fs %8.1fs %7.1fs",
 			i, *S.Job->AdapterFamily, S.Job->ABI, *S.Job->SODBName,
-			S.Plan.NumTotalPSOs, S.Plan.NumHits, S.NumCompiled, S.NumWritten,
+			S.Plan.NumTotalPSOs, S.Plan.NumHits, S.NumCompiled, S.NumSkippedUnsupported, S.NumWritten,
 			Status,
 			S.FetchSeconds, S.CompileSeconds, S.MergeSeconds);
 	}
@@ -886,8 +905,8 @@ static int32 LogRunSummary(
 		"=== CompilePSDBs complete: %d succeeded, %d partial, %d failed in %.1fs ===",
 		NumOk, NumPartial, NumFailed, RunSeconds);
 
-	// Partial = PSDB written but incomplete (some PSOs dropped). Treated as success for
-	// exit code purposes; the PART status in the table above makes it visible to operators.
+	// PARTIAL means the written PSDB is missing entries beyond those classified as unsupported.
+	// Expected unsupported skips are shown in the Skipped column and do not make the job partial.
 	// An empty.psdb failure belongs to no single job, so it is counted separately and still fails the run.
 	return NumFailed + NumEmptyPSDBFailures;
 }
@@ -979,8 +998,8 @@ static int32 WriteEmptyPSDBs(
 	for (const TUniquePtr<FJobState>& State : States)
 	{
 		const FJobState& S = *State;
-		// Same gate as the manifest: a pair whose PSDB cannot be published gets no empty.psdb either.
-		if (!S.bWriteOk || !S.bCompressOk || !S.bIdentityOk)
+		// Match the manifest gate, including fatal dispatch failures.
+		if (S.bDispatchFailed || !S.bWriteOk || !S.bCompressOk || !S.bIdentityOk)
 		{
 			continue;
 		}
@@ -1154,7 +1173,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 		for (const TUniquePtr<FJobState>& State : States)
 		{
 			const FJobState& S = *State;
-			if (!S.bWriteOk || !S.bCompressOk || !S.bIdentityOk)
+			if (S.bDispatchFailed || !S.bWriteOk || !S.bCompressOk || !S.bIdentityOk)
 			{
 				continue;
 			}
