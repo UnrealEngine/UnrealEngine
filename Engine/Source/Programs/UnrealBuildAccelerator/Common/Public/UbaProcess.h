@@ -173,6 +173,9 @@ namespace uba
 		u32 m_nativeProcessId = 0;
 		u32 m_nativeProcessExitCode = ~0u;
 		u64 m_nativeProcessCreationTime = 0;
+		#if PLATFORM_MAC
+		u64 m_nativeProcessStartTime = 0; // Start time of m_nativeProcessId. Used to tell a live process apart from an unrelated one that recycled the same pid
+		#endif
 		u32 m_exitCode = ~0u;
 		u32 m_messageCount = 0;
 		Atomic<bool> m_cancelAllowed = true;

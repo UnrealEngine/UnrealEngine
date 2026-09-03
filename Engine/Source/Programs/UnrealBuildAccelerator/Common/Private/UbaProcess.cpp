@@ -55,6 +55,39 @@ namespace uba
 	static constexpr const tchar g_extractExportsStr[] = TC("/extractexports");
 	static constexpr const tchar g_radObjStr[] = TC("/radobj");
 
+	#if PLATFORM_MAC
+	// Mac has no PR_SET_CHILD_SUBREAPER, so waitid(P_PID, grandchildPid, ...) returns ECHILD whether the
+	// grandchild is alive or dead -- it only means "not waitable by this caller". These helpers ask the
+	// kernel about the process directly instead, so liveness is never inferred from ECHILD.
+
+	// Returns the process start time in microseconds, or 0 if no process with that pid exists.
+	u64 GetProcessStartTime(u32 pid)
+	{
+		if (!pid)
+			return 0;
+		struct kinfo_proc kp;
+		memset(&kp, 0, sizeof(kp));
+		size_t len = sizeof(kp);
+		int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)pid };
+		if (sysctl(mib, 4, &kp, &len, nullptr, 0) != 0 || len == 0)
+			return 0;
+		u64 t = u64(kp.kp_proc.p_starttime.tv_sec) * 1000000ull + u64(kp.kp_proc.p_starttime.tv_usec);
+		return t ? t : 1; // never report 0 for a process that does exist
+	}
+
+	// True if the pid still refers to the same process we started. A pid that exists but has a different
+	// start time was recycled by an unrelated process, and counts as gone.
+	bool IsSameProcessStillAlive(u32 pid, u64 expectedStartTime)
+	{
+		u64 startTime = GetProcessStartTime(pid);
+		if (!startTime)
+			return false;
+		if (expectedStartTime && startTime != expectedStartTime)
+			return false;
+		return true;
+	}
+	#endif
+
 	void Process::AddRef()
 	{
 		++m_refCount;
@@ -489,18 +522,19 @@ namespace uba
 				if (errno == ECHILD)
 				{
 #if PLATFORM_MAC
-					if (m_messageCount == 0)
-					{
-						err.Appendf(TC("NO MESSAGES RECEIVED BEFORE EXIT. Use \"UbaCli -validate %s\" to verify DYLD env support"), m_startInfo.application);
-						LogLine(false, err.data, LogEntryType_Error);
-						m_nativeProcessExitCode = UBA_EXIT_CODE(667);
-						return false;
-					}
-					// Mac has no PR_SET_CHILD_SUBREAPER, so waitid(P_PID, grandchild_pid, ...) always returns ECHILD even while the grandchild is alive.
-					// UBT spawns clang++ which spawns cc1 — cc1 is a grandchild. Treating ECHILD here as "exited" causes ProcessImpl::~ProcessImpl
-					// to destroy the comm-slot events while cc1 is still mid-RPC, deadlocking it on Destroyed events.
-					// We've already received messages (m_messageCount > 0), so trust the comm channel's exit message to mark exit instead.
-					return true;
+					// Mac has no PR_SET_CHILD_SUBREAPER, so waitid(P_PID, grandchild_pid, ...) returns ECHILD whether
+					// the grandchild is alive or dead. ECHILD means "this caller cannot wait for that pid as its child";
+					// it is NOT evidence of exit. Treating it as exit destroys the comm-slot events and returns the
+					// communication slot to the allocator while the process is still running and still has the slot
+					// mapped -- which both deadlocks that process in Shared_Init/Flush and lets a later process be
+					// handed the same slot. Ask the kernel about the process instead.
+					if (IsSameProcessStillAlive(m_nativeProcessId, m_nativeProcessStartTime))
+						return true;
+
+					// The process is genuinely gone (no such pid, or the pid was recycled by an unrelated process).
+					// Fall through to the shared post-loop handling below, which does one final poll for a late exit
+					// message and otherwise reports the missing-exit-message / no-messages diagnostics.
+					break;
 #else
 					// ECHILD: process unreachable (WSL2/CHILD_SUBREAPER reparenting, or child reaped via another path). Mark exited so the message loop stops.
 					m_nativeProcessId = 0;
@@ -1555,6 +1589,9 @@ namespace uba
 		u64 nativeThreadHandle = reader.ReadU64();
 		process.m_nativeProcessHandle = (ProcHandle)nativeProcessHandle;
 		process.m_nativeProcessId = nativeProcessId;
+		#if PLATFORM_MAC
+		process.m_nativeProcessStartTime = GetProcessStartTime(nativeProcessId); // Capture the child's identity now: waitid can never observe a grandchild on Mac, so liveness checks later rely on (pid, startTime) instead.
+		#endif
 #endif
 		
 		#if UBA_DEBUG_TRACK_PROCESS
@@ -3003,6 +3040,10 @@ namespace uba
 
 			m_nativeProcessHandle = (ProcHandle)1;
 			m_nativeProcessId = u32(processID);
+			#if PLATFORM_MAC
+			m_nativeProcessStartTime = GetProcessStartTime(u32(processID));
+			#endif
+
 		#if PLATFORM_LINUX
 			// Add wrapper to session cgroup so the host-exit watchdog's cgroup.kill reaches every descendant atomically.
 			if (const char* cgroup = GetOrphanReaperCgroup(); cgroup && *cgroup)
