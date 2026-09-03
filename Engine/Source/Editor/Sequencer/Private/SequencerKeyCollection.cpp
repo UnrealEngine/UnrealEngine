@@ -19,6 +19,23 @@
 #include "MovieSceneSection.h"
 #include "SequencerCoreFwd.h"
 #include "Templates/Tuple.h"
+#include "Templates/UnrealTemplate.h"
+
+void FSequencerKeyCollectionSignature::AddSection(UMovieSceneSection* Section, const TRange<FFrameNumber>& SectionRange)
+{
+	const FGuid SectionSignature = Section->GetSignature();
+
+	SignatureToSectionBounds.Add(SectionSignature, SectionRange);
+
+	const bool bGetSectionBorders = false;
+	TArray<FFrameNumber> SnapTimes;
+	Section->GetSnapTimes(SnapTimes, bGetSectionBorders);
+	if (SnapTimes.Num() > 0)
+	{
+		SnapTimes.Sort();
+		SignatureToSectionSnapTimes.Add(SectionSignature, MoveTemp(SnapTimes));
+	}
+}
 
 FSequencerKeyCollectionSignature FSequencerKeyCollectionSignature::FromNodes(const TArray<TSharedRef<FViewModel>>& InNodes, FFrameNumber InDuplicateThresholdTime)
 {
@@ -46,8 +63,7 @@ FSequencerKeyCollectionSignature FSequencerKeyCollectionSignature::FromNodes(con
 		{
 			if (UMovieSceneSection* Section = SectionModel->GetSection())
 			{
-				TRange<FFrameNumber> SectionRange = SectionModel->GetRange();
-				Result.SignatureToSectionBounds.Add(Section->GetSignature(), SectionRange);
+				Result.AddSection(Section, SectionModel->GetRange());
 			}
 		}
 	}
@@ -80,8 +96,7 @@ FSequencerKeyCollectionSignature FSequencerKeyCollectionSignature::FromNodesRecu
 		{
 			if (UMovieSceneSection* Section = SectionModel->GetSection())
 			{
-				TRange<FFrameNumber> SectionRange = SectionModel->GetRange();
-				Result.SignatureToSectionBounds.Add(Section->GetSignature(), SectionRange);
+				Result.AddSection(Section, SectionModel->GetRange());
 			}
 		}
 	}
@@ -120,8 +135,7 @@ FSequencerKeyCollectionSignature FSequencerKeyCollectionSignature::FromNodeRecur
 	{
 		if (UMovieSceneSection* Section = SectionModel->GetSection())
 		{
-			TRange<FFrameNumber> SectionRange = SectionModel->GetRange();
-			Result.SignatureToSectionBounds.Add(Section->GetSignature(), SectionRange);
+			Result.AddSection(Section, SectionModel->GetRange());
 		}
 	}
 
@@ -163,7 +177,7 @@ bool operator!=(const FSequencerKeyCollectionSignature& A, const FSequencerKeyCo
 		return true;
 	}
 
-	if (A.KeyAreaToSignature.Num() != B.KeyAreaToSignature.Num() || A.DuplicateThresholdTime != B.DuplicateThresholdTime || A.SignatureToSectionBounds.Num() != B.SignatureToSectionBounds.Num())
+	if (A.KeyAreaToSignature.Num() != B.KeyAreaToSignature.Num() || A.DuplicateThresholdTime != B.DuplicateThresholdTime || A.SignatureToSectionBounds.Num() != B.SignatureToSectionBounds.Num() || A.SignatureToSectionSnapTimes.Num() != B.SignatureToSectionSnapTimes.Num())
 	{
 		return true;
 	}
@@ -186,6 +200,15 @@ bool operator!=(const FSequencerKeyCollectionSignature& A, const FSequencerKeyCo
 		}
 	}
 
+	for (auto& Pair : A.SignatureToSectionSnapTimes)
+	{
+		const TArray<FFrameNumber>* SectionSnapTimes = B.SignatureToSectionSnapTimes.Find(Pair.Key);
+		if (!SectionSnapTimes || *SectionSnapTimes != Pair.Value)
+		{
+			return true;
+		}
+	}
+
 	return false;
 }
 
@@ -196,7 +219,7 @@ bool operator==(const FSequencerKeyCollectionSignature& A, const FSequencerKeyCo
 		return false;
 	}
 
-	if (A.KeyAreaToSignature.Num() != B.KeyAreaToSignature.Num() || A.DuplicateThresholdTime != B.DuplicateThresholdTime || A.SignatureToSectionBounds.Num() != B.SignatureToSectionBounds.Num())
+	if (A.KeyAreaToSignature.Num() != B.KeyAreaToSignature.Num() || A.DuplicateThresholdTime != B.DuplicateThresholdTime || A.SignatureToSectionBounds.Num() != B.SignatureToSectionBounds.Num() || A.SignatureToSectionSnapTimes.Num() != B.SignatureToSectionSnapTimes.Num())
 	{
 		return false;
 	}
@@ -214,6 +237,15 @@ bool operator==(const FSequencerKeyCollectionSignature& A, const FSequencerKeyCo
 	{
 		const TRange<FFrameNumber>* SectionBounds = B.SignatureToSectionBounds.Find(Pair.Key);
 		if (!SectionBounds || *SectionBounds != Pair.Value)
+		{
+			return false;
+		}
+	}
+
+	for (auto& Pair : A.SignatureToSectionSnapTimes)
+	{
+		const TArray<FFrameNumber>* SectionSnapTimes = B.SignatureToSectionSnapTimes.Find(Pair.Key);
+		if (!SectionSnapTimes || *SectionSnapTimes != Pair.Value)
 		{
 			return false;
 		}
@@ -251,6 +283,11 @@ bool FSequencerKeyCollection::Update(const FSequencerKeyCollectionSignature& InS
 		{
 			AllSectionTimes.Add(Pair.Value.GetUpperBoundValue());
 		}
+	}
+
+	for (auto& Pair : InSignature.GetSectionSnapTimes())
+	{
+		AllSectionTimes.Append(Pair.Value);
 	}
 
 	AllTimes.Sort();
