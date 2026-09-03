@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
 {
@@ -59,6 +60,18 @@ namespace UnrealBuildTool
 						if (thinLTOCachePruningArgs != null)
 						{
 							arguments.Add($"-Wl,--thinlto-cache-policy,{thinLTOCachePruningArgs}");
+						}
+					}
+
+					if (Options.HasFlag(ClangToolChainOptions.ThinLTODistributed))
+					{
+						if (bSupportsThinLTODistributor)
+						{
+							AddThinLTODistributorArguments(arguments, Info.Clang, linkEnvironment.RootPaths, bLldLink: false);
+						}
+						else
+						{
+							Logger.LogWarning("Distributed ThinLTO requested but Clang {Version} does not support it; linking ThinLTO in-process", Info.ClangVersion);
 						}
 					}
 				}

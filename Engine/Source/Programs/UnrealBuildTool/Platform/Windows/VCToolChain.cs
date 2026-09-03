@@ -3788,6 +3788,34 @@ namespace UnrealBuildTool
 							Arguments.Add($"/lldltocachepolicy:{thinLTOCachePruningArgs}");
 						}
 					}
+
+					if (Target.bThinLTODistributed)
+					{
+						if (EnvVars.ClangVersion >= new VersionNumber(22))
+						{
+							// DTLTO should generate remote arguments automatically, but clang-cl support is still fresh.
+							List<string> RemoteCompilerArguments = Target.OptimizationLevel switch
+							{
+								OptimizationMode.Size => ["-Xclang", "-Oz"],
+								OptimizationMode.SizeAndSpeed => (bPGOProfile || bPGOOptimize) ? ["-Xclang", "-Os"] : ["/Ox", "/Os"],
+								_ => (bPGOProfile || bPGOOptimize) ? ["-Xclang", "-Os"] : ["/Ox", "/Ot"],
+							};
+							AddThinLTODistributorArguments(Arguments, EnvVars.CompilerPath, LinkEnvironment.RootPaths, bLldLink: true, RemoteCompilerArguments);
+
+							if (Target.bMergeModules)
+							{
+								// DTLTO backends keep dllimport (__imp_) references to symbols that resolve within the merged
+								// image, and lld-link /OPT:REF strips such locally-imported definitions, zeroing their import
+								// slots. The last /OPT wins, so this overrides the /OPT:REF added earlier.
+								Arguments.Add("/OPT:NOREF");
+								Arguments.Add("/ignore:4217"); // locally defined symbol imported
+							}
+						}
+						else
+						{
+							Logger.LogWarning("Distributed ThinLTO requested but Clang {Version} does not support it; linking ThinLTO in-process", EnvVars.ClangVersion);
+						}
+					}
 				}
 
 				// Link arguments used for PGO on Clang/Intel compiler

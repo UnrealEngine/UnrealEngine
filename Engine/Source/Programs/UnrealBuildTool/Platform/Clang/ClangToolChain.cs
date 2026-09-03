@@ -356,6 +356,11 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (Target.bThinLTODistributed)
+			{
+				Options |= ClangToolChainOptions.ThinLTODistributed;
+			}
+
 			if (LazyInfo.Value.BasePath != null)
 			{
 				GlobalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
@@ -488,6 +493,12 @@ namespace UnrealBuildTool
 		/// Checks if compiler version matches the requirements
 		/// </summary>
 		protected bool CompilerVersionLessThan(int Major, int Minor, int Patch) => Info.ClangVersion < new Version(Major, Minor, Patch);
+
+		/// <summary>
+		/// Whether the linker supports the upstream distributed ThinLTO interface (--thinlto-distributor), added in LLVM 22.
+		/// Platforms whose toolchain versioning diverges from upstream should override.
+		/// </summary>
+		protected virtual bool bSupportsThinLTODistributor => CompilerVersionGreaterOrEqual(22, 0, 0);
 
 		protected static bool IsPreprocessing(CppCompileEnvironment CompileEnvironment) =>
 				CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create

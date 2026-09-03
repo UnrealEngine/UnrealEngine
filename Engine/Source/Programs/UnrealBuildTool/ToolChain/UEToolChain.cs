@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -81,6 +82,43 @@ namespace UnrealBuildTool
 		/// <param name="RootPaths">The root paths to use for normalization</param>
 		/// <returns>Normalized path as a string</returns>
 		public virtual string NormalizeCommandLinePath(FileItem Item, CppRootPaths RootPaths) => NormalizeCommandLinePath(Item.Location, RootPaths);
+
+		/// <summary>
+		/// Adds the arguments enabling the upstream distributed ThinLTO (DTLTO) interface, which hands the
+		/// ThinLTO backend compilations to a distributor process as jobs. lld-link takes COFF-style options
+		/// while ELF-style linkers take gnu-style options through the compiler driver.
+		/// </summary>
+		/// <param name="Arguments">List to receive the linker arguments</param>
+		/// <param name="RemoteCompiler">Compiler for the distributor to run for backend compilations</param>
+		/// <param name="RootPaths">Root paths for path normalization; the paths must be virtualizable because build machines run with vfs roots and reject raw paths</param>
+		/// <param name="bLldLink">True to emit COFF-style (lld-link) options, false for gnu-style</param>
+		/// <param name="RemoteCompilerArguments">Optional extra arguments for the remote compiler; appended after the distributor-generated arguments</param>
+		protected void AddThinLTODistributorArguments(List<string> Arguments, FileReference RemoteCompiler, CppRootPaths RootPaths, bool bLldLink, IEnumerable<string>? RemoteCompilerArguments = null)
+		{
+			Logger.LogInformation("Using Distributed ThinLTO (DTLTO)");
+
+			FileReference Distributor = OperatingSystem.IsWindows()
+				? FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "UnrealBuildAccelerator", RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), "UbaCli.exe")
+				: FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "UnrealBuildAccelerator", "UbaCli");
+			if (bLldLink)
+			{
+				Arguments.Add($"/thinlto-distributor:\"{NormalizeCommandLinePath(Distributor, RootPaths)}\"");
+				Arguments.Add($"/thinlto-remote-compiler:\"{NormalizeCommandLinePath(RemoteCompiler, RootPaths)}\"");
+			}
+			else
+			{
+				Arguments.Add($"-Wl,--thinlto-distributor=\"{NormalizeCommandLinePath(Distributor, RootPaths)}\"");
+				Arguments.Add($"-Wl,--thinlto-remote-compiler=\"{NormalizeCommandLinePath(RemoteCompiler, RootPaths)}\"");
+			}
+
+			if (RemoteCompilerArguments != null)
+			{
+				foreach (string RemoteArg in RemoteCompilerArguments)
+				{
+					Arguments.Add(bLldLink ? $"/thinlto-remote-compiler-arg:{RemoteArg}" : $"-Wl,--thinlto-remote-compiler-arg={RemoteArg}");
+				}
+			}
+		}
 
 		public static DirectoryReference GetModuleInterfaceDir(DirectoryReference OutputDir)
 		{
