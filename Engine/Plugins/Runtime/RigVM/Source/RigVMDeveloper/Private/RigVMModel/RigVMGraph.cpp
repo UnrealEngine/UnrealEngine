@@ -70,8 +70,7 @@ void URigVMGraph::PostLoad()
 		// to everything walking Node->GetLinks()
 		if (SourcePin == nullptr || TargetPin == nullptr)
 		{
-			static constexpr TCHAR Format[] = TEXT("Cannot add link %s in package %s. Removing it.");
-			UE_LOG(LogRigVMDeveloper, Warning, Format, *Link->GetPinPathRepresentation(), *GetPackage()->GetPathName());
+			UE_LOGF(LogRigVMDeveloper, Warning, "Cannot add link %ls in package %ls. Removing it.", *Link->GetPinPathRepresentation(), *GetPackage()->GetPathName());
 			UnresolvableLinks.Add(Link);
 			continue;
 		}
