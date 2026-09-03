@@ -1067,7 +1067,7 @@ void FMaterialEditorUtilities::BuildTextureStreamingData(UMaterialInterface* Upd
 
 		// Skip compilation for cooked materials
 		UMaterial* RootMaterial = UpdatedMaterial->GetMaterial();
-		if (!RootMaterial || !RootMaterial->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
+		if (!RootMaterial)
 		{
 			TSet<UMaterialInterface*> Materials;
 			Materials.Add(UpdatedMaterial);
