@@ -32,6 +32,11 @@ public:
 	 * order-sensitive markers (device mapping changes, flushes) must partition the stream at the
 	 * moment they were issued, not at the moment their producer won the enqueue race.
 	 *
+	 * Re-entrant on the consumer thread: an event handler that pumps the platform (a modal window or
+	 * slow-task dialog opened from input) drains this consumer again from inside the outer drain. The
+	 * nested drain delivers whatever was queued since the outer drain took its snapshot, ahead of the
+	 * outer drain's remaining events, and leaves that snapshot intact.
+	 *
 	 * If bCoalesceAnalogAxisInput is set, controller analog-axis samples (gamepad sticks /
 	 * triggers) are collapsed to the latest value per (axis, device) for this drain — see that
 	 * flag for why. All other events still dispatch, in order.
@@ -168,7 +173,9 @@ private:
 
 	// Scratch buffers reused by ProcessQueuedEvents so it allocates nothing in steady state. Only
 	// ever touched on the single consumer thread (enforced by ConsumerThreadId), so they need no
-	// synchronization; Reset() each drain to keep capacity. CoalesceLastAnalogIndex is unused (and
+	// synchronization. A drain moves them out into locals and moves them back (Reset, so capacity is
+	// kept) on exit, which is what keeps a nested drain from clobbering the outer drain's snapshot;
+	// they are therefore empty for the duration of any drain. CoalesceLastAnalogIndex is unused (and
 	// empty) when bCoalesceAnalogAxisInput is false.
 	TArray<FGenericPlatformInputEvent>         ScratchEvents;
 	TMap<TTuple<FName, FInputDeviceId>, int32> CoalesceLastAnalogIndex;

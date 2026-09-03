@@ -5,6 +5,7 @@
 #include "Containers/Map.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/TVariant.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -78,10 +79,26 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 	// same-stamp events keep their enqueue order; per-producer timestamps are monotonic, so each
 	// producer's own ordering is preserved either way.
 	//
-	// Scratch buffers are members reused across drains (single-consumer-thread, so no locking) to
-	// avoid per-frame heap allocation on the game thread. Reset() keeps their capacity.
-	TArray<FGenericPlatformInputEvent>& Events = ScratchEvents;
-	Events.Reset();
+	// The scratch buffers are members so a steady-state drain allocates nothing, but each drain checks
+	// them out into locals and hands them back on exit rather than working through the members: a
+	// drain can re-enter itself on the consumer thread. HandleInputEvent dispatches into Slate, and an
+	// input handler that opens a modal window or slow-task dialog pumps FSlateApplication::TickPlatform,
+	// which drains this consumer again while the outer drain is still iterating its snapshot. The
+	// nested drain finds the members empty and works off its own storage, hands it back, and the outer
+	// drain replaces it with its own on the way out. While the outer drain is parked in the dialog's
+	// pump loop, each nested drain reuses the buffer the previous one handed back, so nothing allocates
+	// per pump there either. Reset() before handing back keeps the capacity.
+	TArray<FGenericPlatformInputEvent>         Events          = MoveTemp(ScratchEvents);
+	TMap<TTuple<FName, FInputDeviceId>, int32> LastAnalogIndex = MoveTemp(CoalesceLastAnalogIndex);
+	ON_SCOPE_EXIT
+	{
+		// Drop the dispatched events now (releasing any window TSharedPtrs they hold) rather than
+		// keeping them alive until the next drain.
+		Events.Reset();
+		LastAnalogIndex.Reset();
+		ScratchEvents           = MoveTemp(Events);
+		CoalesceLastAnalogIndex = MoveTemp(LastAnalogIndex);
+	};
 	{
 		FGenericPlatformInputEvent Event;
 		while (EventQueue.Dequeue(Event))
@@ -105,7 +122,6 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 			}
 			HandleInputEvent(Event);
 		}
-		Events.Reset();
 		return;
 	}
 
@@ -121,8 +137,6 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 	// Record the index of the LAST analog sample for each (axis key, device). PlatformUser is
 	// intentionally not part of the key — FInputDeviceId already uniquely identifies the source
 	// device, and each dispatched event still carries its own (device, user) payload.
-	TMap<TTuple<FName, FInputDeviceId>, int32>& LastAnalogIndex = CoalesceLastAnalogIndex;
-	LastAnalogIndex.Reset();
 	for (int32 Index = 0; Index < Events.Num(); ++Index)
 	{
 		if (Events[Index].Payload.IsType<FInputEventControllerAnalog>())
@@ -153,10 +167,6 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 		}
 		HandleInputEvent(Events[Index]);
 	}
-
-	// Drop the dispatched events now (releasing any window TSharedPtrs they hold) rather than
-	// keeping them alive until the next drain; capacity is retained for reuse.
-	Events.Reset();
 }
 
 void FAsyncInputConsumer::EnqueueEvent(FGenericPlatformInputEvent&& InEvent)

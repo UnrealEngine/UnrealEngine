@@ -104,6 +104,42 @@ namespace UE::AsyncInputConsumerTest::Private
 	{
 		return FInputDeviceId::CreateFromInternalId(Id);
 	}
+
+	// Re-enters the drain from inside an event handler, standing in for an input handler that opens a
+	// modal window or slow-task dialog: the dialog pumps FSlateApplication::TickPlatform, which drains
+	// the same consumer again before the outer drain has finished its snapshot. The events it queues
+	// first are the input that arrives while the dialog is up.
+	class FNestedDrainConsumer final : public FAsyncInputConsumer
+	{
+	public:
+		FNestedDrainConsumer(bool bInCoalesceAnalog, int32 InNestOnKeyCode)
+			: NestOnKeyCode(InNestOnKeyCode)
+		{
+			bCoalesceAnalogAxisInput = bInCoalesceAnalog;
+		}
+
+		static constexpr int32 NestedKeyCodeA = 100;
+		static constexpr int32 NestedKeyCodeB = 101;
+
+		// Ordered log of every key-down KeyCode dispatched, across both the outer and the nested drain.
+		TArray<int32> KeyDowns;
+
+		virtual void OnKeyDown(uint64 /*EventTimestamp*/, const FInputEventKeyDown& Event) override
+		{
+			KeyDowns.Add(Event.KeyCode);
+			if (Event.KeyCode == NestOnKeyCode && !bHasNested)
+			{
+				bHasNested = true;
+				EnqueueKeyDown(*this, NestedKeyCodeA, /*Timestamp*/ 10);
+				EnqueueKeyDown(*this, NestedKeyCodeB, /*Timestamp*/ 11);
+				ProcessQueuedEvents();
+			}
+		}
+
+	private:
+		int32 NestOnKeyCode;
+		bool  bHasNested = false;
+	};
 }
 
 using namespace UE::AsyncInputConsumerTest::Private;
@@ -387,6 +423,38 @@ bool FAsyncInputConsumerTimestampOrderTest::RunTest(const FString& /*Parameters*
 		TestEqual(TEXT("Timestamp 10 dispatches first (analog)"), Consumer.Order[0], TCHAR('A'));
 		TestEqual(TEXT("Timestamp 20 dispatches second"), Consumer.KeyDowns[0], 20);
 		TestEqual(TEXT("Timestamp 30 dispatches last"), Consumer.KeyDowns[1], 30);
+	}
+	return true;
+}
+
+// A drain can re-enter itself: HandleInputEvent dispatches into Slate, and an input handler that opens
+// a modal window or slow-task dialog pumps FSlateApplication::TickPlatform, which drains this consumer
+// again while the outer drain is still iterating its snapshot. Regression guard for the "Array has
+// changed during ranged-for iteration" ensure on editor launch / new-asset creation: the nested drain
+// used to reset and refill the member scratch buffer the outer drain was iterating, so the outer drain
+// went on reading destroyed slots. Every event must dispatch exactly once, with the nested drain's
+// events landing ahead of the outer drain's remainder, in both dispatch modes (the coalescing path
+// indexes the same buffer).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncInputConsumerNestedDrainTest,
+	"System.Runtime.ApplicationCore.AsyncInputConsumer.NestedDrainLeavesOuterSnapshotIntact",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FAsyncInputConsumerNestedDrainTest::RunTest(const FString& /*Parameters*/)
+{
+	const bool CoalesceModes[] = { false, true };
+	for (const bool bCoalesceAnalog : CoalesceModes)
+	{
+		FNestedDrainConsumer Consumer(bCoalesceAnalog, /*InNestOnKeyCode*/ 2);
+		EnqueueKeyDown(Consumer, 1, /*Timestamp*/ 1);
+		EnqueueKeyDown(Consumer, 2, /*Timestamp*/ 2);
+		EnqueueKeyDown(Consumer, 3, /*Timestamp*/ 3);
+
+		Consumer.ProcessQueuedEvents();
+
+		const TArray<int32> Expected = { 1, 2, FNestedDrainConsumer::NestedKeyCodeA, FNestedDrainConsumer::NestedKeyCodeB, 3 };
+		const FString Actual = FString::JoinBy(Consumer.KeyDowns, TEXT(", "), [](int32 KeyCode) { return FString::FromInt(KeyCode); });
+		TestTrue(FString::Printf(TEXT("Outer and nested drains each dispatch their events exactly once with coalescing %s (got: %s)"),
+			bCoalesceAnalog ? TEXT("on") : TEXT("off"), *Actual), Consumer.KeyDowns == Expected);
 	}
 	return true;
 }
