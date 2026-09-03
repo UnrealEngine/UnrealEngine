@@ -19,9 +19,9 @@ class UActorEntityPrefabComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
-	UActorEntityPrefabComponent();
+	ACTORENTITY_API UActorEntityPrefabComponent();
 
-	verse::entity* CreateEntity(UObject* Outer, FName Name);
+	verse::entity* CreateEntity(UObject* Outer, FName Name, bool bEnableEntityReplication);
 	
 protected:
 

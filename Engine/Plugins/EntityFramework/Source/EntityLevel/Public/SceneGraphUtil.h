@@ -106,7 +106,7 @@ namespace UE::SceneGraphUtil
 		EObjectFlags EntityFlags = RF_NoFlags;
 
 		/** Optional: enable entity replication */
-		bool bEnableReplication = false;
+		TOptional<bool> EnableReplication;
 
 		// Optional parameters setters
 		FCreateEntityParams& SetInitialTransform(const FTransform& InInitialTransform) { InitialTransform = InInitialTransform; return *this; }
@@ -115,7 +115,7 @@ namespace UE::SceneGraphUtil
 		FCreateEntityParams& SetEntityName(FName InEntityName) { EntityName = InEntityName; return *this; }
 		FCreateEntityParams& SetEntityFlags(EObjectFlags InEntityFlags) { EntityFlags = InEntityFlags; return *this; }
 		FCreateEntityParams& SetParentEntity(verse::entity* InParentEntity) { ParentEntity = InParentEntity; return *this; }
-		FCreateEntityParams& SetReplicates(bool InReplicates) { bEnableReplication = InReplicates; return *this; }
+		FCreateEntityParams& SetReplicates(bool InReplicates) { EnableReplication = InReplicates; return *this; }
 	};
 
 	/**

@@ -1902,7 +1902,7 @@ TNotNull<verse::entity*> ALevelEntity::CreateEntity(const UE::SceneGraphUtil::FC
 {
 	verse::entity* ParentEntity = (IsValid(InParams.ParentEntity) ? InParams.ParentEntity : NotNullGet(GetLevelEntity()));
 	bool bForceExactName = false;
-	TNotNull<verse::entity*> NewEntity = CreateEntityInternal(InParams.EntityType.Get(), ParentEntity, InParams.InitialTransform.GetPtrOrNull(), InParams.TransformedElements, InParams.ProxyActor, InParams.EntityName, InParams.EntityFlags, bForceExactName, InParams.bEnableReplication);
+	TNotNull<verse::entity*> NewEntity = CreateEntityInternal(InParams.EntityType.Get(), ParentEntity, InParams.InitialTransform.GetPtrOrNull(), InParams.TransformedElements, InParams.ProxyActor, InParams.EntityName, InParams.EntityFlags, bForceExactName, InParams.EnableReplication);
 	
 	if (ParentEntity && !ParentEntity->IsRootEntity())
 	{
@@ -2381,7 +2381,7 @@ void ALevelEntity::AddAllEntitiesAndCreateProxies()
 #endif // WITH_EDITOR
 }
 
-TNotNull<verse::entity*> ALevelEntity::CreateEntityInternal(TNotNull<const UClass*> EntityClass, UObject* EntityOuter, const FTransform* CreationTransform, const ETransformElements TransformedElements, AEntityProxyActor* Proxy, const FName EntityName, EObjectFlags EntityFlags, bool bForceExactName, bool bEnableReplication)
+TNotNull<verse::entity*> ALevelEntity::CreateEntityInternal(TNotNull<const UClass*> EntityClass, UObject* EntityOuter, const FTransform* CreationTransform, const ETransformElements TransformedElements, AEntityProxyActor* Proxy, const FName EntityName, EObjectFlags EntityFlags, bool bForceExactName, TOptional<bool> EnableReplication)
 {
 	FName NewEntityName = EntityName;
 
@@ -2438,12 +2438,11 @@ TNotNull<verse::entity*> ALevelEntity::CreateEntityInternal(TNotNull<const UClas
 		}
 	}
 
-	if (bEnableReplication)
+	if (EnableReplication.IsSet())
 	{
-		// Enable Replication
 		if (verse::replication_component* ReplicationComponent = NewEntity->GetOrCreateComponentByType<verse::replication_component>())
 		{
-			ReplicationComponent->SetReplicationEnabled(true);
+			ReplicationComponent->SetReplicationEnabled(EnableReplication.GetValue());
 		}
 	}
 

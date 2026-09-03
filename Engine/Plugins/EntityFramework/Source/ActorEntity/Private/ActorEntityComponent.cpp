@@ -289,17 +289,17 @@ TNotNull<verse::entity*> UActorEntityComponent::CreateInteropEntity(UObject* Out
 	UActorEntityPrefabComponent* PrefabComponent = OwnerActor->GetComponentByClass<UActorEntityPrefabComponent>();
 	if (PrefabComponent)
 	{
-		Entity = PrefabComponent->CreateEntity(Outer, Name);
+		Entity = PrefabComponent->CreateEntity(Outer, Name, bEnableEntityReplication);
 	}
 	else
 	{
 		Entity = NewObject<verse::entity>(Outer, MakeUniqueObjectName(Outer, verse::entity::StaticClass(), Name), RF_Transactional);
+		if (verse::replication_component* ReplicationComponent = Entity->GetOrCreateComponentByType<verse::replication_component>())
+		{
+			ReplicationComponent->SetReplicationEnabled(bEnableEntityReplication);
+		}
 	}
 	check(Entity);
-	if (verse::replication_component* ReplicationComponent = Entity->GetOrCreateComponentByType<verse::replication_component>())
-	{
-		ReplicationComponent->SetReplicationEnabled(bEnableEntityReplication);
-	}
 
 	return Entity;
 }

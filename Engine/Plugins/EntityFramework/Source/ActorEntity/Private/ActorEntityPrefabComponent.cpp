@@ -10,7 +10,7 @@ UActorEntityPrefabComponent::UActorEntityPrefabComponent()
 	SetIsReplicatedByDefault(false);
 }
 
-verse::entity* UActorEntityPrefabComponent::CreateEntity(UObject* Outer, FName Name)
+verse::entity* UActorEntityPrefabComponent::CreateEntity(UObject* Outer, FName Name, bool bEnableEntityReplication)
 {
 	AActor* OwnerActor = GetOwner();
 	check(OwnerActor);
@@ -28,7 +28,8 @@ verse::entity* UActorEntityPrefabComponent::CreateEntity(UObject* Outer, FName N
 		UE::SceneGraphUtil::FCreateEntityParams(Level, ClassToSpawn)
 			.SetInitialTransform(ActorToWorld)
 			.SetEntityName(EntityName)
-			.SetEntityFlags(EntityFlags);
+			.SetEntityFlags(EntityFlags)
+			.SetReplicates(bEnableEntityReplication);
 
 	TNotNull<verse::entity*> Entity = UE::SceneGraphUtil::CreateEntity(CreateEntityParams);
 	return Entity;
