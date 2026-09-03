@@ -7,6 +7,7 @@
 #include "Containers/BitArray.h"
 #include "Containers/MpscQueue.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/LowLevelMemTrackerUMR.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -19,7 +20,12 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/TVariant.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include <atomic>
+
+LLM_DEFINE_TAG(LinearAllocator_OutputDevice);
+
+CSV_DECLARE_CATEGORY_EXTERN(FMsgLogf);
 
 /*-----------------------------------------------------------------------------
 	FOutputDeviceRedirector.
@@ -96,6 +102,7 @@ struct FOutputDeviceLine
 private:
 	inline static const TCHAR* CopyData(const TCHAR* const InData)
 	{
+		LLM_SCOPE_BYTAG(LinearAllocator_OutputDevice);
 		const int32 Len = FCString::Strlen(InData) + 1;
 		void* const Dest = FOutputDeviceLinearAllocator::Malloc(sizeof(TCHAR) * Len, alignof(TCHAR));
 		return static_cast<TCHAR*>(FMemory::Memcpy(Dest, InData, sizeof(TCHAR) * Len));
@@ -611,6 +618,7 @@ void FOutputDeviceRedirectorState::FlushBufferedItemsTo(VisitorType&& Visitor)
 
 uint64 FOutputDeviceRedirectorState::CreateFence()
 {
+	LLM_SCOPE_BYTAG(LinearAllocator_OutputDevice);
 	uint64 Index = FenceCreateIndex.fetch_add(1, std::memory_order_relaxed) + 1;
 	BufferedItems.Enqueue(Index);
 	if (!BufferedItemCount.fetch_add(1, std::memory_order_relaxed))
@@ -790,6 +798,9 @@ bool FOutputDeviceRedirector::IsRedirectingTo(FOutputDevice* OutputDevice)
 
 void FOutputDeviceRedirector::FlushThreadedLogs(EOutputDeviceRedirectorFlushOptions Options)
 {
+	// A drain claims the whole count up front, so a sample taken during one reports only later arrivals.
+	CSV_CUSTOM_STAT(FMsgLogf, BufferedItemCount, int32(State->BufferedItemCount.load(std::memory_order_relaxed)), ECsvCustomStatOp::Set);
+
 	State->ConditionalFlushBufferedItems(Options);
 }
 
@@ -870,6 +881,7 @@ void FOutputDeviceRedirector::SerializeRecord(const UE::FLogRecord& Record)
 	}
 
 	// Queue the record to serialize to buffered output devices from the primary thread.
+	LLM_SCOPE_BYTAG(LinearAllocator_OutputDevice);
 	State->BufferedItems.Enqueue(Record);
 	if (!State->BufferedItemCount.fetch_add(1, std::memory_order_relaxed))
 	{
@@ -932,6 +944,7 @@ void FOutputDeviceRedirector::Serialize(const TCHAR* const Data, const ELogVerbo
 	}
 
 	// Queue the line to serialize to buffered output devices from the primary thread.
+	LLM_SCOPE_BYTAG(LinearAllocator_OutputDevice);
 	State->BufferedItems.Enqueue(Data, Category, Verbosity, RealTime);
 	if (!State->BufferedItemCount.fetch_add(1, std::memory_order_relaxed))
 	{
