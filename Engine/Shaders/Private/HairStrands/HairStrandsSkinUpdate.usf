@@ -45,6 +45,7 @@ FComputeBoneMatrixInputs MakeBoneInputs(FCompressedBoneTransformBuffer InBoneMat
 	Inputs.BoneTransformOffset = InBoneTransformOffset;
 	Inputs.SectionBoneOffset = 0;
 	Inputs.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+	Inputs.bIsRefPose = false;
 	return Inputs;
 }
 
