@@ -85,11 +85,6 @@ struct FTexture2DMipMap
 	/** Whether this mip-map is stored in the derived data cache. */
 	inline bool IsPagedToDerivedData() const { return DerivedData.HasData(); }
 
-	UE_DEPRECATED(5.1, "Setting DerivedData is sufficient to control this state.")
-	inline void SetPagedToDerivedData(bool InValue)
-	{
-	}
-
 	/** Place mip-map data in the derived data cache associated with the provided key. */
 	int64 StoreInDerivedDataCache(FStringView Key, FStringView Name, bool bReplaceExisting);
 #endif // #if WITH_EDITORONLY_DATA
@@ -545,9 +540,6 @@ protected:
 private:
 	/** The UTextureRenderTarget2D which this resource represents. */
 	const class UTextureRenderTarget2D* Owner;
-	/** Texture resource used for rendering with and resolving to */
-	UE_DEPRECATED(5.1, "Texture2DRHI is deprecated. Use TextureRHI instead.")
-	FTextureRHIRef Texture2DRHI;
 	/** Optional Unordered Access View for the resource, automatically created if bCanCreateUAV is true */
 	FUnorderedAccessViewRHIRef UnorderedAccessViewRHI;
 	/** the color the texture is cleared to */
@@ -627,26 +619,6 @@ public:
 	*/
 	float GetDisplayGamma() const override;
 
-	/**
-	* Copy the texels of a single face of the cube into an array.
-	* @param OutImageData - float16 values will be stored in this array.
-	* @param InFlags - read flags. ensure cubeface member has been set.
-	* @param InRect - Rectangle of texels to copy.
-	* @return true if the read succeeded.
-	*/
-	UE_DEPRECATED(5.4, "Use FRenderTarget's ReadPixels, which is functionally equivalent")
-	ENGINE_API bool ReadPixels(TArray< FColor >& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InRect = FIntRect(0, 0, 0, 0));
-
-	/**
-	* Copy the texels of a single face of the cube into an array.
-	* @param OutImageData - float16 values will be stored in this array.
-	* @param InFlags - read flags. ensure cubeface member has been set.
-	* @param InRect - Rectangle of texels to copy.
-	* @return true if the read succeeded.
-	*/
-	UE_DEPRECATED(5.4, "Use FRenderTarget's ReadFloat16Pixels, which is functionally equivalent")
-	ENGINE_API bool ReadPixels(TArray<FFloat16Color>& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InRect = FIntRect(0, 0, 0, 0));
-
 protected:
 	/**
 	* Updates (resolves) the render target texture.
@@ -659,15 +631,6 @@ protected:
 private:
 	/** The UTextureRenderTargetCube which this resource represents. */
 	const class UTextureRenderTargetCube* Owner;
-
-	UE_DEPRECATED(5.1, "TextureCubeRHI is deprecated. Use TextureRHI instead.")
-	FTextureRHIRef TextureCubeRHI;
-
-	UE_DEPRECATED(5.1, "CubeFaceSurfaceRHI is deprecated. Use TextureRHI instead.")
-	FTextureRHIRef CubeFaceSurfaceRHI;
-
-	UE_DEPRECATED(5.1, "RenderTargetCubeRHI is deprecated. Use TextureRHI instead.")
-	FTextureRHIRef RenderTargetCubeRHI;
 
 	/** Optional Unordered Access View for the resource, automatically created if bCanCreateUAV is true */
 	FUnorderedAccessViewRHIRef UnorderedAccessViewRHI;

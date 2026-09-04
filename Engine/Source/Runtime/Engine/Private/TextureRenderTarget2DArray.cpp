@@ -381,18 +381,3 @@ float FTextureRenderTarget2DArrayResource::GetDisplayGamma() const
 	return Owner->GetDisplayGamma();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FTextureRenderTarget2DArrayResource::ReadPixels(TArray<FColor>& OutImageData, int32 InSlice, FIntRect InRect)
-{
-	FReadSurfaceDataFlags Flags;
-	Flags.SetArrayIndex(InSlice);
-	return FRenderTarget::ReadPixels(OutImageData, Flags, InRect);
-}
-
-bool FTextureRenderTarget2DArrayResource::ReadPixels(TArray<FFloat16Color>& OutImageData, int32 InSlice, FIntRect InRect)
-{
-	FReadSurfaceDataFlags Flags;
-	Flags.SetArrayIndex(InSlice);
-	return FRenderTarget::ReadFloat16Pixels(OutImageData, Flags, InRect);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

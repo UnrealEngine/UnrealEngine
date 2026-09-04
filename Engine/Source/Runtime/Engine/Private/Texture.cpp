@@ -3909,14 +3909,6 @@ void UTexture::SetLayerFormatSettings(int32 LayerIndex, const FTextureFormatSett
 		//	but you just get them directly from the texture they are not!
 	}
 }
-
-int64 UTexture::GetBuildRequiredMemory() const
-{
-	// DEPRECATED use GetBuildRequiredMemoryEstimate
-
-	return -1; /* Unknown */
-}
-
 #endif // #if WITH_EDITOR
 
 // GetMaximumDimensionOfNonVT is static

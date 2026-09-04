@@ -274,11 +274,6 @@ void FStreamableTextureResource::FinalizeStreaming(FRHICommandListBase& RHICmdLi
 	State.NumResidentLODs = State.NumRequestedLODs;
 }
 
-void FStreamableTextureResource::FinalizeStreaming(FRHITexture* InTextureRHI)
-{
-	FinalizeStreaming(FRHICommandListImmediate::Get(), InTextureRHI);
-}
-
 // Recreate the sampler states (used when updating mip map lod bias offset)
 void FStreamableTextureResource::RefreshSamplerStates()
 {

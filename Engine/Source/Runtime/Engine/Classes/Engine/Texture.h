@@ -361,10 +361,6 @@ struct FTextureSource
 	ENGINE_API int64 GetBytesPerPixel(int32 LayerIndex = 0) const;
 
 	/** Return true if the source XY size is power-of-2.  Does not check Z size for volumes.  */
-	UE_DEPRECATED(5.5,"Prefer AreAllBlocksPowerOfTwo, or IsBlockPowerOfTwo if you really only want one block")
-	bool IsPowerOfTwo(int32 BlockIndex = 0) const { return IsBlockPowerOfTwo(BlockIndex); }
-	
-	/** Return true if the source XY size is power-of-2.  Does not check Z size for volumes.  */
 	ENGINE_API bool IsBlockPowerOfTwo(int32 BlockIndex) const;
 	ENGINE_API bool AreAllBlocksPowerOfTwo() const;
 
@@ -444,18 +440,7 @@ struct FTextureSource
 	//	the shared buffer should be treated as read only!
 	//	to modify, make a copy and call Init() on the source with the changed copy
 	ENGINE_API FSharedBuffer GetBulkDataPayload();
-		
-	/** Returns true if the texture's bulkdata payload is either already in memory or if the payload is 0 bytes in length. It will return false if the payload needs to load from disk */
-	//  broken function, did the opposite of its name (was == DoesPayloadNeedLoading, which is usually == HasPayloadData)
-	UE_DEPRECATED(5.5, "IsBulkDataLoaded was broken, do not use")
-	inline bool IsBulkDataLoaded() const { return true; }
 
-	UE_DEPRECATED(5.0, "There is no longer a need to call LoadBulkDataWithFileReader, FTextureSource::BulkData can now load the data on demand without it.")
-	inline bool LoadBulkDataWithFileReader() { return true; }
-	
-	UE_DEPRECATED(5.5, "RemoveBulkData did not actually remove bulkdata; use ReleaseBulkDataCachedMemory if that's what you wanted")
-	inline void RemoveBulkData() { }
-	
 	/** Sets the GUID to use, and whether that GUID is actually a hash of some data. */
 	ENGINE_API void SetId(const FGuid& InId, bool bInGuidIsHash);
 
@@ -499,9 +484,6 @@ struct FTextureSource
 
 		/** Returns a FSharedBuffer that contains the current texture data but cannot be directly modified */
 		const FSharedBuffer& GetDataReadOnly() const { return ReadOnlyReference; }
-
-		UE_DEPRECATED(5.4, "Use GetDataReadWriteView instead")
-		uint8* GetDataReadWrite() { return (uint8*)GetDataReadWriteView().GetData(); }
 
 		/** Returns a pointer that contains the current texture data and can be written to */
 		FMutableMemoryView GetDataReadWriteView();
@@ -741,12 +723,6 @@ public:
 	/** Uses a hash as the GUID, useful to prevent creating new GUIDs on load for legacy assets.
 	This is automatically done by Init() and Mip Lock/Unlock.  New textures should always have the data hash as Id. */
 	ENGINE_API void UseHashAsGuid();
-
-	UE_DEPRECATED(5.5, "Remove call to ReleaseSourceMemory.")
-	inline void ReleaseSourceMemory() { }
-
-	UE_DEPRECATED(5.5, "Remove call to HasHadBulkDataCleared.")
-	inline bool HasHadBulkDataCleared() const { return false; }
 #endif // WITH_EDITOR
 
 private:
@@ -1757,13 +1733,6 @@ public:
 	 */
 	virtual class FTextureResource* CreateResource() PURE_VIRTUAL(UTexture::CreateResource,return NULL;);
 
-	/** Cache the combined LOD bias based on texture LOD group and LOD bias. */
-	UE_DEPRECATED(5.2, "UpdateCachedLODBias does nothing, remove call")
-	void UpdateCachedLODBias()
-	{
-		// no longer cached, now does nothing
-	}
-	
 	int32 GetCachedLODBias() const override
 	{
 		// this is the combined LOD Bias with cinematic bias
@@ -1944,12 +1913,6 @@ public:
 	 * creation when it's missing and has subtle caveats. You probably want to use UpdateResourceWithParams(EUpdateResourceFlags::ForceRebuild)!
 	 */
 	ENGINE_API void ForceRebuildPlatformData();
-
-	/**
-	 * Get an estimate of the peak amount of memory required to build this texture.
-	 */
-	UE_DEPRECATED(5.1,"Use GetBuildRequiredMemoryEstimate instead")
-	ENGINE_API int64 GetBuildRequiredMemory() const;
 
 	/**
 	 * Marks platform data as transient. This optionally removes persistent or cached data associated with the platform.

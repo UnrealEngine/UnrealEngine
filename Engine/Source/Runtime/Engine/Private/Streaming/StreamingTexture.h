@@ -351,40 +351,12 @@ struct FStreamingRenderAsset
 	/** (2) Cached state on disk of the optional mips for this streaming texture */
 	EOptionalMipsState	OptionalMipsState;
 
-	union
-	{
-		/** Atomic bitset holding all the per-asset boolean flags. See FStreamingRenderAssetFlags::EBit
-		 *  for the bit assignments and category (1)-(5). Accessed only via GetFlag / SetFlag, which
-		 *  issue single-bit atomic loads / fetch_or / fetch_and stores immune to the read-modify-write
-		 *  byte-store races that the old ': 1' bitfield layout exposed when GT and async-task threads
-		 *  touched bits in the same byte. */
-		FStreamingRenderAssetFlags Flags;
-		struct
-		{
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bIsVirtualTexture : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bLoadWithHigherPriority : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bIsTerrainTexture : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bForceFullyLoad : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bIgnoreStreamingMipBias : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bHasUpdatePending : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bForceFullyLoadHeuristic : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bUseUnkownRefHeuristic : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bLooksLowRes : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bMissingTooManyMips : 1;
-			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
-			uint8			bCachedForceFullyLoadHeuristic : 1;
-		};
-	};
+	/** Atomic bitset holding all the per-asset boolean flags. See FStreamingRenderAssetFlags::EBit
+	 *  for the bit assignments and category (1)-(5). Accessed only via GetFlag / SetFlag, which
+	 *  issue single-bit atomic loads / fetch_or / fetch_and stores immune to the read-modify-write
+	 *  byte-store races that the old ': 1' bitfield layout exposed when GT and async-task threads
+	 *  touched bits in the same byte. */
+	FStreamingRenderAssetFlags Flags;
 
 	/** (5) */
 	TBitArray<>		LevelIndexUsage;

@@ -171,20 +171,6 @@ float UTexture2DDynamic::GetSurfaceHeight() const
 	return SizeY;
 }
 
-UTexture2DDynamic* UTexture2DDynamic::Create(int32 InSizeX, int32 InSizeY, EPixelFormat InFormat)
-{
-	FTexture2DDynamicCreateInfo CreateInfo(InFormat);
-
-	return Create(InSizeX, InSizeY, CreateInfo);
-}
-
-UTexture2DDynamic* UTexture2DDynamic::Create(int32 InSizeX, int32 InSizeY, EPixelFormat InFormat, bool InIsResolveTarget)
-{
-	FTexture2DDynamicCreateInfo CreateInfo(InFormat, InIsResolveTarget);
-
-	return Create(InSizeX, InSizeY, CreateInfo);
-}
-
 UTexture2DDynamic* UTexture2DDynamic::Create(int32 InSizeX, int32 InSizeY, const FTexture2DDynamicCreateInfo& InCreateInfo)
 {
 	EPixelFormat DesiredFormat = EPixelFormat(InCreateInfo.Format);

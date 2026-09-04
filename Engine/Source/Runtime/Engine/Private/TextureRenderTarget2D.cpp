@@ -379,21 +379,6 @@ UTexture2D* UTextureRenderTarget2D::ConstructTexture2D(UObject* InOuter, const F
 	return Result;
 }
 
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-ETextureSourceFormat UTextureRenderTarget2D::GetTextureFormatForConversionToTexture2D() const
-{
-	ETextureSourceFormat TextureSourceFormat = TSF_Invalid;
-	EPixelFormat PixelFormat = PF_Unknown;
-	if (!CanConvertToTexture(TextureSourceFormat, PixelFormat, /*OutErrorMessage = */nullptr))
-	{
-		return TSF_Invalid;
-	}
-
-	return TextureSourceFormat;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 TSubclassOf<UTexture> UTextureRenderTarget2D::GetTextureUClass() const
 {
 	return UTexture2D::StaticClass();
@@ -428,27 +413,6 @@ bool UTextureRenderTarget2D::CanConvertToTexture(ETextureSourceFormat& OutTextur
 	return true;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UTextureRenderTarget2D::UpdateTexture2D(UTexture2D* InTexture2D, ETextureSourceFormat InTextureFormat, uint32 Flags, TArray<uint8>* AlphaOverride)
-{
-	UpdateTexture2D(InTexture2D, InTextureFormat, Flags, AlphaOverride, FTextureChangingDelegate());
-}
-
-void UTextureRenderTarget2D::UpdateTexture2D(UTexture2D* InTexture2D, ETextureSourceFormat InTextureFormat, uint32 Flags, TArray<uint8>* AlphaOverride, FTextureChangingDelegate TextureChangingDelegate)
-{
-#if WITH_EDITOR
-	// Simply forward the internal delegate to the external one (the only difference being the specialized type of the texture) :
-	auto OnTextureChangingDelegate = [TextureChangingDelegate](UTexture* InTexture) { TextureChangingDelegate.ExecuteIfBound(CastChecked<UTexture2D>(InTexture)); };
-	FText ErrorMessage;
-	bool bSuccess = UpdateTexture(InTexture2D, static_cast<EConstructTextureFlags>(Flags), AlphaOverride, OnTextureChangingDelegate, &ErrorMessage);
-	if (!bSuccess)
-	{
-		UE_LOGF(LogTexture, Error, "Cannot update texture : %ls", *ErrorMessage.ToString());
-	}
-#endif // WITH_EDITOR
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 /*-----------------------------------------------------------------------------
 	FTextureRenderTarget2DResource
 -----------------------------------------------------------------------------*/
@@ -464,9 +428,7 @@ FTextureRenderTarget2DResource::FTextureRenderTarget2DResource(const class UText
 	// note: Resource has a bSRGB field which is not set or checked in the RenderTarget code
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FTextureRenderTarget2DResource::~FTextureRenderTarget2DResource() = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * Clamp size of the render target resource to max values

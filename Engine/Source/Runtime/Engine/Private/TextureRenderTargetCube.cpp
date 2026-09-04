@@ -453,29 +453,3 @@ float FTextureRenderTargetCubeResource::GetDisplayGamma() const
 {
 	return Owner->GetDisplayGamma();
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-/**
-* Copy the texels of a single face of a cube texture into an array.
-* @param OutImageData - RGBA8 values will be stored in this array.
-* @param InFlags - read flags. ensure cubeface member has been set.
-* @param InRect - Rectangle of texels to copy. Empty InRect (0,0,0,0) defaults to the whole surface size.
-* @return True if the read succeeded.
-*/
-bool FTextureRenderTargetCubeResource::ReadPixels(TArray< FColor >& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InRect)
-{
-	return FRenderTarget::ReadPixels(OutImageData, InFlags, InRect);
-}
-
-/**
-* Copy the texels of a single face of a cube texture into an array.
-* @param OutImageData - float16 values will be stored in this array.
-* @param InFlags - read flags. ensure cubeface member has been set.
-* @param InRect - Rectangle of texels to copy. Empty InRect (0,0,0,0) defaults to the whole surface size.
-* @return True if the read succeeded.
-*/
-bool FTextureRenderTargetCubeResource::ReadPixels(TArray<FFloat16Color>& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InRect)
-{
-	return FRenderTarget::ReadFloat16Pixels(OutImageData, InFlags, InRect);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -74,26 +74,6 @@ public:
 
 	virtual bool ReadLinearColorPixels(TArray<FLinearColor>& OutImageData, FReadSurfaceDataFlags InFlags = FReadSurfaceDataFlags(RCM_UNorm, CubeFace_MAX), FIntRect InSrcRect = FIntRect(0, 0, 0, 0)) override;
 
-	/**
-	* Copy the texels of a single depth slice of the volume into an array.
-	* @param OutImageData - float16 values will be stored in this array.
-	* @param InDepthSlice - which depth slice to read.
-	* @param InRect - Rectangle of texels to copy.
-	* @return true if the read succeeded.
-	*/
-	UE_DEPRECATED(5.4, "Use FRenderTarget's ReadPixels, which is functionally equivalent")
-	ENGINE_API bool ReadPixels(TArray<FColor>& OutImageData, int32 InDepthSlice, FIntRect InRect = FIntRect(0, 0, 0, 0));
-
-	/**
-	* Copy the texels of a single depth slice of the cube into an array.
-	* @param OutImageData - float16 values will be stored in this array.
-	* @param InDepthSlice - which depth slice to read.
-	* @param InRect - Rectangle of texels to copy.
-	* @return true if the read succeeded.
-	*/
-	UE_DEPRECATED(5.4, "Use FRenderTarget's ReadFloat16Pixels, which is functionally equivalent")
-	ENGINE_API bool ReadPixels(TArray<FFloat16Color>& OutImageData, int32 InDepthSlice, FIntRect InRect = FIntRect(0, 0, 0, 0));
-
 protected:
 	/**
 	* Updates (resolves) the render target texture.
@@ -105,11 +85,6 @@ protected:
 private:
 	/** The UTextureRenderTargetVolume which this resource represents. */
 	const class UTextureRenderTargetVolume* Owner;
-
-	UE_DEPRECATED(5.1, "RenderTargetVolumeRHI has been deprecated. Use RenderTargetTextureRHI instead.")
-	FTextureRHIRef RenderTargetVolumeRHI;
-	UE_DEPRECATED(5.1, "TextureVolumeRHI has been deprecated. Use TextureRHI instead.")
-	FTextureRHIRef TextureVolumeRHI;
 
 	/** Optional Unordered Access View for the resource, automatically created if bCanCreateUAV is true */
 	FUnorderedAccessViewRHIRef UnorderedAccessViewRHI;

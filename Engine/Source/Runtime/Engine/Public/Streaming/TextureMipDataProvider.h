@@ -154,14 +154,7 @@ public:
 	* Once the texture has been uploaded to the GPU, the mip provider has the opportunity to perform any modifications necessary
 	* before the texture is finalized and applied to the texture resource.
 	*/
-	UE_DEPRECATED(5.7, "Implement the version that takes FirstMip and NumMips.")
-	virtual bool PostprocessGPUMipData(const FTextureUpdateContext& Context, const FTextureRHIRef& NewTextureRHI, const FTextureUpdateSyncOptions& SyncOptions) { return true; }
-
-	/*
-	* Once the texture has been uploaded to the GPU, the mip provider has the opportunity to perform any modifications necessary
-	* before the texture is finalized and applied to the texture resource.
-	*/
-	ENGINE_API virtual bool PostprocessGPUMipData(const FTextureUpdateContext& Context, const FTextureRHIRef& TextureRHI, int32 FirstMip, int32 NumMips, const FTextureUpdateSyncOptions& SyncOptions);
+	virtual bool PostprocessGPUMipData(const FTextureUpdateContext& Context, const FTextureRHIRef& TextureRHI, int32 FirstMip, int32 NumMips, const FTextureUpdateSyncOptions& SyncOptions) { return true; }
 
 	/**
 	* Abort anything that could be stalling the update in PollMips(). Called from an async task.

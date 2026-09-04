@@ -408,28 +408,3 @@ bool FTextureRenderTargetVolumeResource::ReadLinearColorPixels(TArray<FLinearCol
 	checkf(false, TEXT("Not implemented : volume textures only support float16 ATM. Use ReadFloat16Pixels and convert to the desired format"));
 	return false;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FTextureRenderTargetVolumeResource::ReadPixels(TArray<FColor>& OutImageData, int32 InDepthSlice, FIntRect InRect)
-{
-	FReadSurfaceDataFlags Flags;
-	Flags.SetArrayIndex(InDepthSlice);
-	TArray<FFloat16Color> TempData;
-	if (FRenderTarget::ReadFloat16Pixels(TempData, Flags, InRect))
-	{
-		for (const FFloat16Color& SrcColor : TempData)
-		{
-			OutImageData.Emplace(FLinearColor(SrcColor).ToFColor(bSRGB));
-		}
-	}
-
-	return true;
-}
-
-bool FTextureRenderTargetVolumeResource::ReadPixels(TArray<FFloat16Color>& OutImageData, int32 InDepthSlice, FIntRect InRect)
-{
-	FReadSurfaceDataFlags Flags;
-	Flags.SetArrayIndex(InDepthSlice);
-	return FRenderTarget::ReadFloat16Pixels(OutImageData, Flags, InRect);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

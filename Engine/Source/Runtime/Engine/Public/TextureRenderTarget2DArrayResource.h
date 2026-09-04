@@ -75,29 +75,6 @@ public:
 	*/
 	float GetDisplayGamma() const override;
 
-	// UE_DEPRECATED(5.4, "This using is there temporarily until the 2 deprecated ReadPixels 'overrides' are removed : they were hiding FRenderTarget's virtual functions")
-	using FRenderTarget::ReadPixels;
-
-	/**
-	* Copy the texels of a single depth slice of the 2d array into an array.
-	* @param OutImageData - float16 values will be stored in this array.
-	* @param InDepthSlice - which depth slice to read.
-	* @param InRect - Rectangle of texels to copy.
-	* @return true if the read succeeded.
-	*/
-	UE_DEPRECATED(5.4, "Use FRenderTarget's ReadPixels, which is functionally equivalent")
-	ENGINE_API bool ReadPixels(TArray<FColor>& OutImageData, int32 InDepthSlice, FIntRect InRect = FIntRect(0, 0, 0, 0));
-
-	/**
-	* Copy the texels of a single depth slice of the cube into an array.
-	* @param OutImageData - float16 values will be stored in this array.
-	* @param InDepthSlice - which depth slice to read.
-	* @param InRect - Rectangle of texels to copy.
-	* @return true if the read succeeded.
-	*/
-	UE_DEPRECATED(5.4, "Use FRenderTarget's ReadFloat16Pixels, which is functionally equivalent")
-	ENGINE_API bool ReadPixels(TArray<FFloat16Color>& OutImageData, int32 InDepthSlice, FIntRect InRect = FIntRect(0, 0, 0, 0));
-
 protected:
 	/**
 	* Updates (resolves) the render target texture.
@@ -110,12 +87,6 @@ private:
 	/** The UTextureRenderTarget2DArray which this resource represents. */
 	const class UTextureRenderTarget2DArray* Owner;
 
-	/** Represents the current render target (from one of the slices)*/
-	UE_DEPRECATED(5.1, "RenderTarget2DArrayRHI is deprecated. Use TextureRHI instead.")
-	FTextureRHIRef RenderTarget2DArrayRHI;
-	/** Texture resource used for rendering with and resolving to */
-	UE_DEPRECATED(5.1, "Texture2DArrayRHI is deprecated. Use TextureRHI instead.")
-	FTextureRHIRef Texture2DArrayRHI;
 	/** Optional Unordered Access View for the resource, automatically created if bCanCreateUAV is true */
 	FUnorderedAccessViewRHIRef UnorderedAccessViewRHI;
 };
