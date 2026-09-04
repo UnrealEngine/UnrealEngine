@@ -96,7 +96,7 @@ namespace UE::GatherText::Tests
 	}
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherContentExclusionsTest, "System::Editor::Localization::FuzzyPathMatcher::ContentExclusions", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherContentExclusionsTest, "System::Editor::Localization::FuzzyPathMatcher::ContentExclusions", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -130,7 +130,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherContentExclusionsTest, "System::Editor::Localiz
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherMultipleContentRootsTest, "System::Editor::Localization::FuzzyPathMatcher::MultipleContentRoots", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherMultipleContentRootsTest, "System::Editor::Localization::FuzzyPathMatcher::MultipleContentRoots", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -156,7 +156,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherMultipleContentRootsTest, "System::Editor::Loca
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherCarveOutThenReincludeTest, "System::Editor::Localization::FuzzyPathMatcher::CarveOutThenReinclude", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherCarveOutThenReincludeTest, "System::Editor::Localization::FuzzyPathMatcher::CarveOutThenReinclude", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -184,7 +184,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherCarveOutThenReincludeTest, "System::Editor::Loc
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherWildcardSpansFoldersTest, "System::Editor::Localization::FuzzyPathMatcher::WildcardSpansFolders", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherWildcardSpansFoldersTest, "System::Editor::Localization::FuzzyPathMatcher::WildcardSpansFolders", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -207,7 +207,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherWildcardSpansFoldersTest, "System::Editor::Loca
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherWildcardCharactersTest, "System::Editor::Localization::FuzzyPathMatcher::WildcardCharacters", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherWildcardCharactersTest, "System::Editor::Localization::FuzzyPathMatcher::WildcardCharacters", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -234,7 +234,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherWildcardCharactersTest, "System::Editor::Locali
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherEmptyConfigurationTest, "System::Editor::Localization::FuzzyPathMatcher::EmptyConfiguration", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherEmptyConfigurationTest, "System::Editor::Localization::FuzzyPathMatcher::EmptyConfiguration", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -283,7 +283,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherEmptyConfigurationTest, "System::Editor::Locali
 	}
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherAbsolutePathRequirementTest, "System::Editor::Localization::FuzzyPathMatcher::AbsolutePathRequirement", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherAbsolutePathRequirementTest, "System::Editor::Localization::FuzzyPathMatcher::AbsolutePathRequirement", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -319,7 +319,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherAbsolutePathRequirementTest, "System::Editor::L
 	}
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherBareWildcardMatchesEverythingTest, "System::Editor::Localization::FuzzyPathMatcher::BareWildcardMatchesEverything", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherBareWildcardMatchesEverythingTest, "System::Editor::Localization::FuzzyPathMatcher::BareWildcardMatchesEverything", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -344,7 +344,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherBareWildcardMatchesEverythingTest, "System::Edi
 // regardless of which kind it is and regardless of the order the author wrote them in. Locking the
 // current verdicts in means the replacement matcher's behaviour change shows up as a test diff.
 
-TEST_CASE_NAMED(FFuzzyPathMatcherNestedIncludeDefeatsParentExclusionTest, "System::Editor::Localization::FuzzyPathMatcher::NestedIncludeDefeatsParentExclusion", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherNestedIncludeDefeatsParentExclusionTest, "System::Editor::Localization::FuzzyPathMatcher::NestedIncludeDefeatsParentExclusion", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -370,7 +370,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherNestedIncludeDefeatsParentExclusionTest, "Syste
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherWildcardCountDefeatsSpecificityTest, "System::Editor::Localization::FuzzyPathMatcher::WildcardCountDefeatsSpecificity", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherWildcardCountDefeatsSpecificityTest, "System::Editor::Localization::FuzzyPathMatcher::WildcardCountDefeatsSpecificity", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -396,7 +396,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherWildcardCountDefeatsSpecificityTest, "System::E
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherExactPathBeatsSubtreeFilterTest, "System::Editor::Localization::FuzzyPathMatcher::ExactPathBeatsSubtreeFilter", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherExactPathBeatsSubtreeFilterTest, "System::Editor::Localization::FuzzyPathMatcher::ExactPathBeatsSubtreeFilter", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -435,7 +435,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherExactPathBeatsSubtreeFilterTest, "System::Edito
 	}
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherAuthoringOrderIsIgnoredTest, "System::Editor::Localization::FuzzyPathMatcher::AuthoringOrderIsIgnored", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherAuthoringOrderIsIgnoredTest, "System::Editor::Localization::FuzzyPathMatcher::AuthoringOrderIsIgnored", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -477,7 +477,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherAuthoringOrderIsIgnoredTest, "System::Editor::L
 	CheckExpectations(MatcherReversed, ExpectationsReversed);
 }
 
-TEST_CASE_NAMED(FFuzzyPathMatcherIdenticalPatternsFavourExclusionTest, "System::Editor::Localization::FuzzyPathMatcher::IdenticalPatternsFavourExclusion", "[Editor][Localization][FuzzyPathMatcher]")
+TEST_CASE_NAMED(FFuzzyPathMatcherIdenticalPatternsFavourExclusionTest, "System::Editor::Localization::FuzzyPathMatcher::IdenticalPatternsFavourExclusion", "[EditorContext][Localization][FuzzyPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -497,7 +497,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherIdenticalPatternsFavourExclusionTest, "System::
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherContentExclusionsTest, "System::Editor::Localization::OrderedPathMatcher::ContentExclusions", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherContentExclusionsTest, "System::Editor::Localization::OrderedPathMatcher::ContentExclusions", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -528,7 +528,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherContentExclusionsTest, "System::Editor::Local
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherMultipleContentRootsTest, "System::Editor::Localization::OrderedPathMatcher::MultipleContentRoots", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherMultipleContentRootsTest, "System::Editor::Localization::OrderedPathMatcher::MultipleContentRoots", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -553,7 +553,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherMultipleContentRootsTest, "System::Editor::Lo
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherCarveOutThenReincludeTest, "System::Editor::Localization::OrderedPathMatcher::CarveOutThenReinclude", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherCarveOutThenReincludeTest, "System::Editor::Localization::OrderedPathMatcher::CarveOutThenReinclude", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -578,7 +578,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherCarveOutThenReincludeTest, "System::Editor::L
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherWildcardSpansFoldersTest, "System::Editor::Localization::OrderedPathMatcher::WildcardSpansFolders", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherWildcardSpansFoldersTest, "System::Editor::Localization::OrderedPathMatcher::WildcardSpansFolders", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -600,7 +600,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherWildcardSpansFoldersTest, "System::Editor::Lo
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherWildcardCharactersTest, "System::Editor::Localization::OrderedPathMatcher::WildcardCharacters", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherWildcardCharactersTest, "System::Editor::Localization::OrderedPathMatcher::WildcardCharacters", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -626,7 +626,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherWildcardCharactersTest, "System::Editor::Loca
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherEmptyConfigurationTest, "System::Editor::Localization::OrderedPathMatcher::EmptyConfiguration", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherEmptyConfigurationTest, "System::Editor::Localization::OrderedPathMatcher::EmptyConfiguration", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -681,7 +681,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherEmptyConfigurationTest, "System::Editor::Loca
 	}
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherAbsolutePathRequirementTest, "System::Editor::Localization::OrderedPathMatcher::AbsolutePathRequirement", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherAbsolutePathRequirementTest, "System::Editor::Localization::OrderedPathMatcher::AbsolutePathRequirement", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -722,7 +722,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherAbsolutePathRequirementTest, "System::Editor:
 	}
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherBareWildcardMatchesEverythingTest, "System::Editor::Localization::OrderedPathMatcher::BareWildcardMatchesEverything", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherBareWildcardMatchesEverythingTest, "System::Editor::Localization::OrderedPathMatcher::BareWildcardMatchesEverything", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -747,7 +747,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherBareWildcardMatchesEverythingTest, "System::E
 // The tests below assert intended behaviour. FOrderedPathMatcher resolves precedence by authored
 // order rather than by wildcard count and depth, so each verdict below is the corrected one.
 
-TEST_CASE_NAMED(FOrderedPathMatcherNestedIncludeDefeatsParentExclusionTest, "System::Editor::Localization::OrderedPathMatcher::NestedIncludeDefeatsParentExclusion", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherNestedIncludeDefeatsParentExclusionTest, "System::Editor::Localization::OrderedPathMatcher::NestedIncludeDefeatsParentExclusion", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -770,7 +770,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherNestedIncludeDefeatsParentExclusionTest, "Sys
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherWildcardCountDefeatsSpecificityTest, "System::Editor::Localization::OrderedPathMatcher::WildcardCountDefeatsSpecificity", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherWildcardCountDefeatsSpecificityTest, "System::Editor::Localization::OrderedPathMatcher::WildcardCountDefeatsSpecificity", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -793,7 +793,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherWildcardCountDefeatsSpecificityTest, "System:
 	CheckExpectations(Matcher, Expectations);
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherExactPathBeatsSubtreeFilterTest, "System::Editor::Localization::OrderedPathMatcher::ExactPathBeatsSubtreeFilter", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherExactPathBeatsSubtreeFilterTest, "System::Editor::Localization::OrderedPathMatcher::ExactPathBeatsSubtreeFilter", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -838,7 +838,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherExactPathBeatsSubtreeFilterTest, "System::Edi
 	}
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherAuthoringOrderDecidesVerdictTest, "System::Editor::Localization::OrderedPathMatcher::AuthoringOrderDecidesVerdict", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherAuthoringOrderDecidesVerdictTest, "System::Editor::Localization::OrderedPathMatcher::AuthoringOrderDecidesVerdict", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
@@ -877,7 +877,7 @@ TEST_CASE_NAMED(FOrderedPathMatcherAuthoringOrderDecidesVerdictTest, "System::Ed
 	CheckExpectations(MatcherReversed, ExpectationsReversed);
 }
 
-TEST_CASE_NAMED(FOrderedPathMatcherLastAuthoredEntryWinsTest, "System::Editor::Localization::OrderedPathMatcher::LastAuthoredEntryWins", "[Editor][Localization][OrderedPathMatcher]")
+TEST_CASE_NAMED(FOrderedPathMatcherLastAuthoredEntryWinsTest, "System::Editor::Localization::OrderedPathMatcher::LastAuthoredEntryWins", "[EditorContext][Localization][OrderedPathMatcher]")
 {
 	using namespace UE::GatherText::Tests;
 
