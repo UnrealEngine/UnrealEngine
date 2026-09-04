@@ -1,6 +1,15 @@
 <?xml version='1.0' ?>
 <BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../Schema.xsd" >
 
+	<EnvVar Name="UE_HORDE_JOBID"/>
+	<EnvVar Name="UE_HORDE_STEPID"/>
+	<EnvVar Name="UE_HORDE_TEMPLATEID"/>
+
+	<EnvVar Name="UE-CloudPublishHost"/>
+	<EnvVar Name="UE-CloudPublishHttpVersion"/>
+	<EnvVar Name="UE-CloudPublishNamespace"/>
+	<EnvVar Name="UE-CloudPublishBaselineBranch"/>
+
 	<!--
 	    Project Options. In AutomationTool commandline, ProjectFile, ProjectDir, and ProjectName options can be set by
 	    -project=<shortname>
@@ -10,6 +19,7 @@
 	 -->
 	<Option Name="ProjectFile" DefaultValue="_Unknown_" Restrict=".+" Description="The project to cook"/>
 	<Option Name="ProjectName" DefaultValue="_Unknown_" Restrict=".+" Description="The project to cook"/>
+	<Option Name="ProjectZenName" DefaultValue="$(ProjectName)" Restrict=".+" Description="The name of the Project for use in Zen commands"/>
 	<Option Name="EditorTarget" DefaultValue="$(ProjectName)Editor" Description="Compile name of the editor target"/>
 
 	<!-- Note we can not make the default='', because the default is used for some validation. -->
@@ -40,6 +50,7 @@
 
 	<!-- Config Options -->
 	<Option Name="CustomConfig" DefaultValue="" Description="What custom configuration to apply (see -CustomConfig commandline argument)"/>
+	<Option Name="PublishCloudSnapshot" DefaultValue="false" Restrict="true|false" Description="Publish build to cloud host" />
 
 	<!-- Agent=IncrementalValidate variables -->
 	<!--
@@ -72,6 +83,36 @@
 	<Property Name="IncrementalValidatePhase1Name" Value="Cook IncrementalValidatePhase1 $(ProjectName) $(TargetPlatform)"/>
 	<Property Name="IncrementalValidatePhase2Name" Value="Cook IncrementalValidatePhase2 $(ProjectName) $(TargetPlatform)"/>
 
+	<Macro Name="Snapshot Publish" OptionalArguments="NameSuffix">
+		<Property Name="ShouldSnapshotPublishCloud" Value="false"/>
+		<Property Name="ShouldSnapshotPublishCloud" Value="true" If="$(PublishCloudSnapshot) and '$(UE-CloudPublishHost)' != ''"/>
+
+		<Do If="$(ShouldSnapshotPublishCloud)">
+			<Property Name="IsPreflight" Value="false"/>
+			<Property Name="PreflightChange" Value=""/>
+			<Property Name="SnapshotBranch" Value="$(EscapedBranch)"/>
+			<StringOp Input="$(EscapedBranch)" Method="Replace" Arguments=".;-" Output="SnapshotBranch"/>
+			<Property Name="StepId" Value="$(UE_HORDE_STEPID)"/>
+			<Property Name="BuildVersion" Value="$(EscapedBranch)-CL-$(Change)"/>
+			<Property Name="BuildVersion" Value="$(BuildVersion)-$(NameSuffix)" If="'$(NameSuffix)' !=''" />
+			<Property Name="SnapshotIdentifier" Value="$(UE_HORDE_TEMPLATEID).$(BuildVersion).$(UE_HORDE_JOBID:-6).$(StepId)"/>
+			<Property Name="SnapshotBuildBaselineBranch" Value="$(Branch)"/>
+			<Property Name="SnapshotBuildBaselineBranch" Value="$(UE-CloudPublishBaselineBranch)" If="'$(UE-CloudPublishBaselineBranch)' != ''"/>
+			<Property Name="IsHordeEnv" Value="false"/>
+			<Property Name="IsHordeEnv" Value="true" If="'$(UE_HORDE_JOBID)' != ''"/>
+			<Property Name="TargetType" Value="Server"/>
+			<Property Name="ClientPrefix" Value=""/>
+			<StringOp Input="$(TargetPlatform)" Method="SplitFirst" Arguments="Client" Output="ClientPrefix"/>
+			<Property Name="TargetType" Value="Client" If="'$(ClientPrefix)' != ''"/>
+
+			<Property Name="SnapshotBuildMetaData" Value="name=$(SnapshotIdentifier).$(TargetPlatform);depot=$(Depot);buildGroup=$(BuildVersion);branch=$(Branch);baselineBranch=$(SnapshotBuildBaselineBranch);project=$(ProjectZenName);runtime=$(TargetType);platform=Win64;cookPlatform=$(TargetPlatform);changelist=$(Change);commit=$(Change);codeChangelist=$(CodeChange);codeCommit=$(CodeChange);isPreflight=$(IsPreflight);isBuildMachine=$(IsBuildMachine);isHordeEnv=$(IsHordeEnv)"/>
+			<Property Name="SnapshotBuildMetaData" Value="$(SnapshotBuildMetaData);preflightChangelist=$(PreflightChange)" If="'$(PreflightChange)' != ''" />
+			<Property Name="SnapshotBuildMetaData" Value="$(SnapshotBuildMetaData);hordeTemplateId=$(UE_HORDE_TEMPLATEID)" If="'$(UE_HORDE_TEMPLATEID)' != ''" />
+			<Log Message="Exporting cook state with metadata '$(SnapshotBuildMetaData)'"/>
+			<ZenExportSnapshot Project="$(ProjectFile)" Platform="$(TargetPlatform)" DestinationStorageType="Builds" DestinationCloudHost="$(UE-CloudPublishHost)" DestinationCloudHttpVersion="$(UE-CloudPublishHttpVersion)" DestinationCloudNamespace="$(UE-CloudPublishNamespace)" DestinationCloudBucket="$(ProjectZenName).oplog-incrementalvalidate.$(SnapshotBranch).$(TargetPlatform)" DestinationIdentifier="$(SnapshotIdentifier).$(TargetPlatform)" Metadata="$(SnapshotBuildMetaData)"/>
+		</Do>
+	</Macro>
+
 	<Agent Name="IncrementalValidateAgent" Type="$(AgentType)">
 		<!-- Update the Version.h and Build.version files if we're making a formal build on a build machine -->
 		<Node Name="Update Version Files $(EditorPlatform)">
@@ -96,6 +137,9 @@
 				<Copy Files="ModifiedEditorPackages.txt" From="$(CookedMetaDataDir)" To="$(HordeArtifactDir)"/>
 				<Copy Files="ModifiedCookedPackages.txt" From="$(CookedMetaDataDir)" To="$(HordeArtifactDir)"/>
 			</Do>
+
+			<!-- Exporting snapshot for developer debugging needs -->
+			<Expand Name="Snapshot Publish" NameSuffix="AfterSinglePhaseCook"/>
 		</Node>
 		<Node Name="$(IncrementalValidatePhase1Name)" Requires="$(CompileNodeName)">
 			<Property Name="TraceArgsFinal" Value=""/>
@@ -104,6 +148,9 @@
 				<Delete Files="$(ProfilingFilesLocalRootPath)/..."/>
 			</Do>
 			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs) $(TraceArgsFinal) -IncrementalValidatePhase1 -IncrementalValidateAllowWrite" ErrorLevel="999"/>
+
+			<!-- Exporting snapshot for developer debugging needs -->
+			<Expand Name="Snapshot Publish" NameSuffix="AfterPhase1Cook"/>
 		</Node>
 		<Node Name="$(IncrementalValidatePhase2Name)" Requires="$(IncrementalValidatePhase1Name)">
 			<Property Name="TraceArgsFinal" Value=""/>
@@ -117,6 +164,9 @@
 				<Copy Files="ModifiedEditorPackages.txt" From="$(CookedMetaDataDir)" To="$(HordeArtifactDir)"/>
 				<Copy Files="ModifiedCookedPackages.txt" From="$(CookedMetaDataDir)" To="$(HordeArtifactDir)"/>
 			</Do>
+
+			<!-- Exporting snapshot for developer debugging needs -->
+			<Expand Name="Snapshot Publish" NameSuffix="AfterPhase2Cook"/>
 		</Node>
 	</Agent>
 
