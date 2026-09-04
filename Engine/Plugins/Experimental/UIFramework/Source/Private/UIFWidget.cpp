@@ -217,7 +217,8 @@ void UUIFrameworkWidget::LocalCreateUMGWidget(IUIFrameworkWidgetTreeOwner* InOwn
 			else
 			{
 				check(Class->IsChildOf(UWidget::StaticClass()));
-				LocalUMGWidget = NewObject<UWidget>(this, Class, FName(), RF_Transient);
+				const FName UMGWidgetName = *FString::Printf(TEXT("%s_%" INT64_FMT), *Class->GetName(), Id.GetKey());
+				LocalUMGWidget = NewObject<UWidget>(this, Class, UMGWidgetName, RF_Transient);
 			}
 			
 			bIsNewWidget = LocalUMGWidget != nullptr;
