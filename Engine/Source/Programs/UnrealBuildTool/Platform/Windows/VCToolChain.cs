@@ -3292,7 +3292,7 @@ namespace UnrealBuildTool
 
 				if (Target.WindowsPlatform.bAllowRadObj)
 				{
-					Arguments.Add("/RAD_COBJ_ONE_SHOT");
+					Arguments.Add("/RAD_COBJ_ONE_SHOT:NO"); // This often actually makes it take longer to shutdown because of kernel releasing mappings etc
 				}
 
 				// Speeds up linking. We don't want this enabled on shipping since it will affect security
