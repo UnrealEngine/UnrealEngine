@@ -33,6 +33,8 @@
 #include "HAL/IPlatformFileManagedStorageWrapper.h"
 #endif //PLATFORM_USE_PLATFORM_FILE_MANAGED_STORAGE_WRAPPER
 
+DEFINE_LOG_CATEGORY_STATIC(LogIOSPlatformFile, Log, All);
+
 // make an FTimeSpan object that represents the "epoch" for time_t (from a stat struct)
 const FDateTime IOSEpoch(1970, 1, 1);
 
@@ -787,23 +789,43 @@ IFileHandle* FIOSPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWrite)
 	int32 Handle = open(TCHAR_TO_UTF8(*FinalPath), O_RDONLY);
 	if(Handle == -1)
 	{
+		const int ErrorBundle = errno;
+
 		// if not in the read path, check the private write path
 		FinalPath = ConvertToPlatformPath(NormalizedFilename, true, false);
 		Handle = open(TCHAR_TO_UTF8(*FinalPath), O_RDONLY);
-		
+
 		if(Handle == -1)
 		{
+			const int ErrorPrivate = errno;
+
 			// if not in the private write path, check the public write path
 			FinalPath = ConvertToPlatformPath(NormalizedFilename, true, true);
 			Handle = open(TCHAR_TO_UTF8(*FinalPath), O_RDONLY);
+			if (Handle == -1)
+			{
+				const int ErrorPublic = errno;
+
+				// Skip common case (for probing) and only log real problems
+				if (ErrorBundle != ENOENT || ErrorPrivate != ENOENT || ErrorPublic != ENOENT)
+				{
+					const char* ErrorBundleStr = strerror(ErrorBundle);
+					const char* ErrorPrivateStr = strerror(ErrorPrivate);
+					const char* ErrorPublicStr = strerror(ErrorPublic);
+					
+					UE_LOGF(LogIOSPlatformFile, Warning,
+						"OpenRead('%ls') failed: errno %d='%hs', %d='%hs', %d='%hs' (bundle / private / public)",
+						Filename, 
+						ErrorBundle, ErrorBundleStr,
+						ErrorPrivate, ErrorPrivateStr,
+						ErrorPublic, ErrorPublicStr);
+				}
+				return NULL;
+			}
 		}
 	}
 
-	if (Handle != -1)
-	{
-		return new FIOSFileHandle(Handle, FinalPath, true);
-	}
-	return NULL;
+	return new FIOSFileHandle(Handle, FinalPath, true);
 }
 
 IFileHandle* FIOSPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bool bAllowRead)
