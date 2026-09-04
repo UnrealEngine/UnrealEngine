@@ -144,6 +144,7 @@ namespace JOULE
 		void BuildEdgePartners(std::vector<int32>& OutPartner) const
 		{
 			const int32 NumFaces = NumFaceSlots();
+			const int32 NumVerts = NumVertSlots();
 			std::vector<FCellItem> Slots;
 			Slots.reserve(static_cast<size_t>(NumFaces) * 3);
 
@@ -160,7 +161,7 @@ namespace JOULE
 				}
 			}
 
-			std::sort(Slots.begin(), Slots.end());
+			SortBucketed(Slots, [NumVerts](const FCellItem& Slot) { return EdgeKeyBucket(Slot.Cell, NumVerts); });
 			OutPartner.assign(static_cast<size_t>(NumFaces) * 3, GNonManifoldSlot);
 
 			size_t i = 0;
@@ -186,11 +187,33 @@ namespace JOULE
 			}
 		}
 
+		const std::vector<int32>& EdgePartners() const
+		{
+			if (!bEdgePartnersValid)
+			{
+				BuildEdgePartners(EdgePartner);
+				bEdgePartnersValid = true;
+			}
+
+			return EdgePartner;
+		}
+
+		void InvalidateEdgePartners()
+		{
+			bEdgePartnersValid = false;
+		}
+
+		void SwapPartnersForFlip(int32 Face)
+		{
+			if (bEdgePartnersValid)
+			{
+				std::swap(EdgePartner[3 * Face], EdgePartner[3 * Face + 2]);
+			}
+		}
+
 		void MarkBoundary()
 		{
-			std::vector<int32> Partner;
-			BuildEdgePartners(Partner);
-			MarkBoundary(Partner);
+			MarkBoundary(EdgePartners());
 		}
 
 		void MarkBoundary(const std::vector<int32>& Partner)
@@ -329,5 +352,11 @@ namespace JOULE
 		 * foreign stamp never compares equal.
 		 */
 		std::vector<int32> Mark, CntA, CntB, CntN;
+
+		/** The cached partner table, see EdgePartners() */
+		mutable std::vector<int32> EdgePartner;
+
+		/** EdgePartner reflects the current Tri / FDead */
+		mutable bool bEdgePartnersValid = false;
 	};
 }

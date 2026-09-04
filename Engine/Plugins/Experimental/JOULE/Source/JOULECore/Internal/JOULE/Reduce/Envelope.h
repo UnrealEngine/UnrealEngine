@@ -3,9 +3,11 @@
 #pragma once
 
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>
+#include <array>
 #include <vector>
 
 namespace JOULE
@@ -15,6 +17,9 @@ namespace JOULE
 	inline constexpr double GEnvelopeLevel1Scale   = 16.0;
 	inline constexpr double GEnvelopeCellEdgeScale = 1.5;
 	inline constexpr int64  GMaxCellSpan           = 64;
+	inline constexpr size_t GBucketSortParallelMin = 1u << 16;
+	inline constexpr int32  GBucketSortNumBuckets  = 256;
+	inline constexpr double GEnvelopeBoxSlack      = 1e-9;
 
 	struct FCellItem
 	{
@@ -26,6 +31,72 @@ namespace JOULE
 			return Cell < Rhs.Cell || (!(Rhs.Cell < Cell) && Item < Rhs.Item);
 		}
 	};
+
+	template <typename T, typename FBucketOf>
+	static void SortBucketed(std::vector<T>& Items, const FBucketOf& BucketOf)
+	{
+		if (Items.size() < GBucketSortParallelMin)
+		{
+			std::sort(Items.begin(), Items.end());
+			return;
+		}
+
+		std::array<size_t, GBucketSortNumBuckets + 1> Start{};
+		for (const T& Item : Items)
+		{
+			Start[BucketOf(Item) + 1]++;
+		}
+
+		for (int32 Bucket = 0; Bucket < GBucketSortNumBuckets; Bucket++)
+		{
+			Start[Bucket + 1] += Start[Bucket];
+		}
+
+		std::vector<T> Scattered(Items.size());
+		{
+			std::array<size_t, GBucketSortNumBuckets> Cursor{};
+			for (int32 Bucket = 0; Bucket < GBucketSortNumBuckets; Bucket++)
+			{
+				Cursor[Bucket] = Start[Bucket];
+			}
+
+			for (const T& Item : Items)
+			{
+				Scattered[Cursor[BucketOf(Item)]++] = Item;
+			}
+		}
+
+		Items.swap(Scattered);
+
+		ParallelFor(GBucketSortNumBuckets, [&Items, &Start](int32 Bucket)
+		{
+			std::sort(Items.begin() + Start[Bucket], Items.begin() + Start[Bucket + 1]);
+		});
+	}
+
+	static int32 EdgeKeyBucket(uint64 Key, int32 NumVerts)
+	{
+		const uint64 Bucket = (Key >> 32) * static_cast<uint64>(GBucketSortNumBuckets) / static_cast<uint64>(std::max(NumVerts, 1));
+
+		return static_cast<int32>(std::min<uint64>(Bucket, GBucketSortNumBuckets - 1));
+	}
+
+	static void SortCellItems(std::vector<FCellItem>& Items)
+	{
+		uint64 ZLo = ~0ull;
+		uint64 ZHi = 0;
+		for (const FCellItem& Item : Items)
+		{
+			ZLo = std::min(ZLo, Item.Cell >> (2 * GCellKeyBits));
+			ZHi = std::max(ZHi, Item.Cell >> (2 * GCellKeyBits));
+		}
+
+		const uint64 ZSpan = Items.empty() ? 1 : ZHi - ZLo + 1;
+		SortBucketed(Items, [ZLo, ZSpan](const FCellItem& Item)
+		{
+			return static_cast<int32>(((Item.Cell >> (2 * GCellKeyBits)) - ZLo) * static_cast<uint64>(GBucketSortNumBuckets) / ZSpan);
+		});
+	}
 
 	inline uint64 Mix64(uint64 Z)
 	{
@@ -132,6 +203,12 @@ namespace JOULE
 		return (Ap - (Ab * (Vb * Den) + Ac * (Vc * Den))).norm();
 	}
 
+	inline bool OutsideBox(const Vec3& Point, const Vec3& Lo, const Vec3& Hi, double Pad)
+	{
+		return Point.x() < Lo.x() - Pad || Point.y() < Lo.y() - Pad || Point.z() < Lo.z() - Pad
+			|| Point.x() > Hi.x() + Pad || Point.y() > Hi.y() + Pad || Point.z() > Hi.z() + Pad;
+	}
+
 	struct FEnvelopeGrid
 	{
 		static uint64 CellKey(int64 Ix, int64 Iy, int64 Iz)
@@ -150,12 +227,16 @@ namespace JOULE
 			const size_t NumTris = TriIdx.size() / 3;
 			std::vector<FCellItem> Ins0, Ins1;
 			Ins0.reserve(NumTris * 2);
+			BoxLo.resize(NumTris);
+			BoxHi.resize(NumTris);
 
 			for (size_t Tri = 0; Tri < NumTris; Tri++)
 			{
 				const Vec3 A = Verts[TriIdx[3 * Tri]], B = Verts[TriIdx[3 * Tri + 1]], C = Verts[TriIdx[3 * Tri + 2]];
 				const Vec3 TriLo = A.cwiseMin(B).cwiseMin(C);
 				const Vec3 TriHi = A.cwiseMax(B).cwiseMax(C);
+				BoxLo[Tri] = TriLo;
+				BoxHi[Tri] = TriHi;
 
 				for (int32 Level = 0; Level < 2; Level++)
 				{
@@ -195,7 +276,7 @@ namespace JOULE
 			const auto Finish = [](std::vector<FCellItem>& Ins, FLinearMap& Start,
 				std::vector<uint64>& CellKeys, std::vector<int32>& Items)
 			{
-				std::sort(Ins.begin(), Ins.end());
+				SortCellItems(Ins);
 				CellKeys.resize(Ins.size());
 				Items.resize(Ins.size());
 
@@ -235,17 +316,22 @@ namespace JOULE
 		{
 			const std::vector<Vec3>& Verts = *VP;
 			const std::vector<int32>& TriIdx = *TP;
+			const double Pad = Eps * (1.0 + GEnvelopeBoxSlack);
 
-			if (LastHit >= 0 &&
-			    DistPointTri(Point, Verts[TriIdx[3 * LastHit]], Verts[TriIdx[3 * LastHit + 1]],
-			        Verts[TriIdx[3 * LastHit + 2]]) <= Eps)
+			const auto Hit = [&Point, &Verts, &TriIdx, Eps, Pad, this](int32 Tri)
+			{
+				return !OutsideBox(Point, BoxLo[Tri], BoxHi[Tri], Pad)
+					&& DistPointTri(Point, Verts[TriIdx[3 * Tri]], Verts[TriIdx[3 * Tri + 1]], Verts[TriIdx[3 * Tri + 2]]) <= Eps;
+			};
+
+			if (LastHit >= 0 && Hit(LastHit))
 			{
 				return true;
 			}
 
 			for (int32 Tri : Always)
 			{
-				if (DistPointTri(Point, Verts[TriIdx[3 * Tri]], Verts[TriIdx[3 * Tri + 1]], Verts[TriIdx[3 * Tri + 2]]) <= Eps)
+				if (Hit(Tri))
 				{
 					LastHit = Tri;
 					return true;
@@ -254,9 +340,14 @@ namespace JOULE
 
 			for (int32 Level = 0; Level < 2; Level++)
 			{
+				const std::vector<uint64>& CellKeys = Level ? Key1 : Key0;
+				if (CellKeys.empty())
+				{
+					continue;
+				}
+
 				const double Cell = Level ? C1 : C0;
 				const FLinearMap& Start = Level ? Start1 : Start0;
-				const std::vector<uint64>& CellKeys = Level ? Key1 : Key0;
 				const std::vector<int32>& Items = Level ? It1 : It0;
 
 				const int64 x0 = (int64)std::floor((Point.x() - Eps - Lo.x()) / Cell);
@@ -282,8 +373,7 @@ namespace JOULE
 							for (size_t i = (size_t)First; i < CellKeys.size() && CellKeys[i] == Key; i++)
 							{
 								const int32 Tri = Items[i];
-								if (DistPointTri(Point, Verts[TriIdx[3 * Tri]], Verts[TriIdx[3 * Tri + 1]],
-								        Verts[TriIdx[3 * Tri + 2]]) <= Eps)
+								if (Hit(Tri))
 								{
 									LastHit = Tri;
 									return true;
@@ -304,5 +394,8 @@ namespace JOULE
 		std::vector<int32> It0, It1, Always;
 		const std::vector<Vec3>* VP = nullptr;
 		const std::vector<int32>* TP = nullptr;
+
+		/** Per-triangle bounding box, the pre-reject of Within */
+		std::vector<Vec3> BoxLo, BoxHi;
 	};
 }

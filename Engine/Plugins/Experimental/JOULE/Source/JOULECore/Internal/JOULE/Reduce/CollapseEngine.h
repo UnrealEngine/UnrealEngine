@@ -251,6 +251,7 @@ namespace JOULE
 				return false;
 			}
 
+			ProbedVerts.clear();
 			for (int32 Face : SurvF)
 			{
 				Vec3 Opposite[2];
@@ -261,17 +262,20 @@ namespace JOULE
 					if (Vert != Keep && Vert != Gone && NumOpposite < 2)
 					{
 						Opposite[NumOpposite++] = Mesh.Pos[Vert];
+						if (std::find(ProbedVerts.begin(), ProbedVerts.end(), Vert) == ProbedVerts.end())
+						{
+							ProbedVerts.push_back(Vert);
+							if (!Env.Grid.Within((NewPos + Mesh.Pos[Vert]) * 0.5, Env.Eps, EnvLastHit))
+							{
+								return false;
+							}
+						}
 					}
 				}
 
-				const Vec3 Probe[3] = {(NewPos + Opposite[0]) * 0.5, (NewPos + Opposite[1]) * 0.5,
-					(NewPos + Opposite[0] + Opposite[1]) * (1.0 / 3.0)};
-				for (const Vec3& Point : Probe)
+				if (!Env.Grid.Within((NewPos + Opposite[0] + Opposite[1]) * (1.0 / 3.0), Env.Eps, EnvLastHit))
 				{
-					if (!Env.Grid.Within(Point, Env.Eps, EnvLastHit))
-					{
-						return false;
-					}
+					return false;
 				}
 			}
 
@@ -583,6 +587,7 @@ namespace JOULE
 
 		int32 TryCollapse(int32 Keep, int32 Gone)
 		{
+
 			if (!Mesh.VAlive[Keep] || !Mesh.VAlive[Gone])
 			{
 				return -1;
@@ -828,13 +833,13 @@ namespace JOULE
 					continue;
 				}
 
-				if (Rules.Envelope && Rules.Envelope->Eps > 0.0
-					&& (!WithinEnvelope(NewPos, Keep, Gone) || !CertificatesHold(NewPos, Keep, Gone)))
+				if (Rules.Voxel && Rules.Voxel->CrossSection > 0.0 && !VoxelsOk(NewPos, Keep, Gone))
 				{
 					continue;
 				}
 
-				if (Rules.Voxel && Rules.Voxel->CrossSection > 0.0 && !VoxelsOk(NewPos, Keep, Gone))
+				if (Rules.Envelope && Rules.Envelope->Eps > 0.0
+					&& (!WithinEnvelope(NewPos, Keep, Gone) || !CertificatesHold(NewPos, Keep, Gone)))
 				{
 					continue;
 				}
@@ -945,6 +950,9 @@ namespace JOULE
 
 		/** This attempt's ring */
 		std::vector<int32> Ring;
+
+		/** Opposite vertices whose midpoint probe this attempt has already queried */
+		std::vector<int32> ProbedVerts;
 
 		/** Per-attempt face scratch: the two stars, the faces on the edge, and the survivors */
 		std::vector<int32> FA, FB, FacesAB, SurvF, WideF;

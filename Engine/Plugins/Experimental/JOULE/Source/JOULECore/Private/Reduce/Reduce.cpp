@@ -71,41 +71,79 @@ struct FHangingVert
 	}
 };
 
+struct FReduceWeldKey
+{
+	double X = 0.0;
+	double Y = 0.0;
+	double Z = 0.0;
+	int32 Vert = 0;
+
+	bool operator<(const FReduceWeldKey& Rhs) const
+	{
+		if (X != Rhs.X)
+		{
+			return X < Rhs.X;
+		}
+		if (Y != Rhs.Y)
+		{
+			return Y < Rhs.Y;
+		}
+		if (Z != Rhs.Z)
+		{
+			return Z < Rhs.Z;
+		}
+		return Vert < Rhs.Vert;
+	}
+};
+
 static void WeldVertices(JOULE::FWorkMesh& Mesh, int32& OutMerged, int32& OutDropped, int32& OutRefused)
 {
 	const int32 NumIn = Mesh.NumVertSlots();
 	std::vector<int32> Rep(NumIn, -1);
 
 	{
-		const auto SamePos = [&Mesh](int32 Lhs, int32 Rhs)
+		const auto SamePos = [](const FReduceWeldKey& Lhs, const FReduceWeldKey& Rhs)
 		{
-			return Mesh.Pos[Lhs].x() == Mesh.Pos[Rhs].x() && Mesh.Pos[Lhs].y() == Mesh.Pos[Rhs].y()
-			    && Mesh.Pos[Lhs].z() == Mesh.Pos[Rhs].z();
+			return Lhs.X == Rhs.X && Lhs.Y == Rhs.Y && Lhs.Z == Rhs.Z;
 		};
 
-		std::vector<int32> ByPos(NumIn);
+		std::vector<FReduceWeldKey> ByPos(NumIn);
+		double XMin = GBigCoord;
+		double XMax = -GBigCoord;
 		for (int32 i = 0; i < NumIn; i++)
 		{
-			ByPos[i] = i;
+			const JOULE::Vec3& P = Mesh.Pos[i];
+			ByPos[i] = {P.x(), P.y(), P.z(), i};
+			XMin = std::min(XMin, P.x());
+			XMax = std::max(XMax, P.x());
 		}
-		std::sort(ByPos.begin(), ByPos.end(), [&Mesh](int32 Lhs, int32 Rhs)
+
+		const double XScale = XMax > XMin ? static_cast<double>(JOULE::GBucketSortNumBuckets) / (XMax - XMin) : 0.0;
+		JOULE::SortBucketed(ByPos, [XMin, XScale](const FReduceWeldKey& Key)
 		{
-			const JOULE::Vec3& A = Mesh.Pos[Lhs];
-			const JOULE::Vec3& B = Mesh.Pos[Rhs];
-			if (A.x() != B.x())
-			{
-				return A.x() < B.x();
-			}
-			if (A.y() != B.y())
-			{
-				return A.y() < B.y();
-			}
-			if (A.z() != B.z())
-			{
-				return A.z() < B.z();
-			}
-			return Lhs < Rhs;
+			return std::min(JOULE::GBucketSortNumBuckets - 1, static_cast<int32>((Key.X - XMin) * XScale));
 		});
+
+		std::vector<int32> MemberIndex(NumIn, -1);
+		int32 NumMembers = 0;
+		for (size_t Run = 0; Run < ByPos.size();)
+		{
+			size_t End = Run + 1;
+			while (End < ByPos.size() && SamePos(ByPos[End], ByPos[Run]))
+			{
+				End++;
+			}
+
+			if (End - Run > 1)
+			{
+				for (size_t i = Run; i < End; i++)
+				{
+					MemberIndex[ByPos[i].Vert] = NumMembers++;
+				}
+			}
+
+			Run = End;
+		}
 
 		std::vector<int32> Parent(NumIn);
 		for (int32 i = 0; i < NumIn; i++)
@@ -122,50 +160,64 @@ static void WeldVertices(JOULE::FWorkMesh& Mesh, int32& OutMerged, int32& OutDro
 			return X;
 		};
 
-		// Per-vertex edge face counts: the gate's evidence
-		std::vector<std::map<int32, int32>> Adj(NumIn);
-		const int32 NumFaces = Mesh.NumFaceSlots();
-		for (int32 Face = 0; Face < NumFaces; Face++)
+		std::vector<std::map<int32, int32>> Adj(NumMembers);
+		if (NumMembers > 0)
 		{
-			for (int32 k = 0; k < 3; k++)
+			const int32 NumFaces = Mesh.NumFaceSlots();
+			for (int32 Face = 0; Face < NumFaces; Face++)
 			{
-				const int32 A = Mesh.Corner(Face, k);
-				const int32 B = Mesh.Corner(Face, (k + 1) % 3);
-				Adj[A][B]++;
-				Adj[B][A]++;
+				for (int32 k = 0; k < 3; k++)
+				{
+					const int32 A = Mesh.Corner(Face, k);
+					const int32 B = Mesh.Corner(Face, (k + 1) % 3);
+					if (MemberIndex[A] >= 0)
+					{
+						Adj[MemberIndex[A]][B]++;
+					}
+					if (MemberIndex[B] >= 0)
+					{
+						Adj[MemberIndex[B]][A]++;
+					}
+				}
 			}
 		}
 
-		const auto TryMerge = [&Adj, &Parent, &OutMerged, &OutRefused](int32 Ra, int32 Rb)
+		const auto TryMerge = [&Adj, &MemberIndex, &Parent, &OutMerged, &OutRefused](int32 Ra, int32 Rb)
 		{
-			if (Adj[Ra].size() < Adj[Rb].size())
+			std::map<int32, int32>* AdjA = &Adj[MemberIndex[Ra]];
+			std::map<int32, int32>* AdjB = &Adj[MemberIndex[Rb]];
+			if (AdjA->size() < AdjB->size())
 			{
 				std::swap(Ra, Rb);
+				std::swap(AdjA, AdjB);
 			}
-			if (Adj[Rb].count(Ra))
+			if (AdjB->count(Ra))
 			{
 				// Direct edge between the two: merging collapses a face
 				OutRefused++;
 				return false;
 			}
-			for (const auto& [Other, Count] : Adj[Rb])
+			for (const auto& [Other, Count] : *AdjB)
 			{
-				const auto Found = Adj[Ra].find(Other);
-				if ((Found != Adj[Ra].end() ? Found->second : 0) + Count > 2)
+				const auto Found = AdjA->find(Other);
+				if ((Found != AdjA->end() ? Found->second : 0) + Count > 2)
 				{
 					// Distinct sheets: the fused edge would carry more than two faces
 					OutRefused++;
 					return false;
 				}
 			}
-			for (const auto& [Other, Count] : Adj[Rb])
+			for (const auto& [Other, Count] : *AdjB)
 			{
-				Adj[Ra][Other] += Count;
-				std::map<int32, int32>& Back = Adj[Other];
-				Back[Ra] += Count;
-				Back.erase(Rb);
+				(*AdjA)[Other] += Count;
+				if (MemberIndex[Other] >= 0)
+				{
+					std::map<int32, int32>& Back = Adj[MemberIndex[Other]];
+					Back[Ra] += Count;
+					Back.erase(Rb);
+				}
 			}
-			Adj[Rb].clear();
+			AdjB->clear();
 			Parent[Rb] = Ra;
 			OutMerged++;
 			return true;
@@ -185,7 +237,7 @@ static void WeldVertices(JOULE::FWorkMesh& Mesh, int32& OutMerged, int32& OutDro
 				Groups.clear();
 				for (size_t i = Run; i < End; i++)
 				{
-					const int32 Rv = Find(ByPos[i]);
+					const int32 Rv = Find(ByPos[i].Vert);
 					bool bPlaced = false;
 					for (int32& Group : Groups)
 					{
@@ -237,23 +289,22 @@ static void WeldVertices(JOULE::FWorkMesh& Mesh, int32& OutMerged, int32& OutDro
 		Order[i] = static_cast<int32>(i);
 	}
 
-	const auto SortedTri = [&Kept](int32 Face)
+	std::vector<std::array<int32, 3>> SortedTri(Kept.size());
+	for (size_t i = 0; i < Kept.size(); i++)
 	{
-		std::array<int32, 3> Sorted = Kept[Face];
-		std::sort(Sorted.begin(), Sorted.end());
-
-		return Sorted;
-	};
+		SortedTri[i] = Kept[i];
+		std::sort(SortedTri[i].begin(), SortedTri[i].end());
+	}
 
 	std::sort(Order.begin(), Order.end(), [&SortedTri](int32 Lhs, int32 Rhs)
 	{
-		return SortedTri(Lhs) < SortedTri(Rhs);
+		return SortedTri[Lhs] < SortedTri[Rhs];
 	});
 
 	std::vector<uint8> Drop(Kept.size(), 0);
 	for (size_t i = 1; i < Order.size(); i++)
 	{
-		if (SortedTri(Order[i]) == SortedTri(Order[i - 1]))
+		if (SortedTri[Order[i]] == SortedTri[Order[i - 1]])
 		{
 			Drop[Order[i]] = 1;
 			OutDropped++;
@@ -289,6 +340,7 @@ static void WeldVertices(JOULE::FWorkMesh& Mesh, int32& OutMerged, int32& OutDro
 	Mesh.Pos.swap(NewPos);
 	Mesh.Tri.swap(NewTri);
 	Mesh.FDead.assign(Mesh.Tri.size() / 3, 0);
+	Mesh.InvalidateEdgePartners();
 }
 
 static void SplitNonManifoldFans(JOULE::FWorkMesh& Mesh, int32& OutSplits)
@@ -296,8 +348,8 @@ static void SplitNonManifoldFans(JOULE::FWorkMesh& Mesh, int32& OutSplits)
 	const int32 NumFaces = Mesh.NumFaceSlots();
 	const int32 NumVerts = Mesh.NumVertSlots();
 
-	std::vector<int32> PartnerFace;
-	Mesh.BuildEdgePartners(PartnerFace);
+	const std::vector<int32>& PartnerFace = Mesh.EdgePartners();
+	const int32 SplitsBefore = OutSplits;
 
 	std::vector<int32> Start(NumVerts + 1, 0);
 	std::vector<int32> Incident(static_cast<size_t>(NumFaces) * 3);
@@ -419,14 +471,18 @@ static void SplitNonManifoldFans(JOULE::FWorkMesh& Mesh, int32& OutSplits)
 			}
 		}
 	}
+
+	if (OutSplits > SplitsBefore)
+	{
+		Mesh.InvalidateEdgePartners();
+	}
 }
 
 static void OrientFaces(JOULE::FWorkMesh& Mesh, int32& OutFlipped)
 {
 	const int32 NumFaces = Mesh.NumFaceSlots();
 
-	std::vector<int32> Neighbour;
-	Mesh.BuildEdgePartners(Neighbour);
+	const std::vector<int32>& Neighbour = Mesh.EdgePartners();
 
 	std::vector<int8> Sign(NumFaces, 0);
 	std::vector<int32> Root(NumFaces, 0);
@@ -488,6 +544,7 @@ static void OrientFaces(JOULE::FWorkMesh& Mesh, int32& OutFlipped)
 		}
 
 		std::swap(Mesh.Tri[3 * Face + 1], Mesh.Tri[3 * Face + 2]);
+		Mesh.SwapPartnersForFlip(Face);
 		OutFlipped++;
 	}
 }
@@ -566,6 +623,7 @@ static int32 CloseHairlineCracks(JOULE::FWorkMesh& Mesh, double Tol)
 
 	Mesh.Tri.swap(NewTri);
 	Mesh.FDead.assign(Mesh.Tri.size() / 3, 0);
+	Mesh.InvalidateEdgePartners();
 
 	return NumMerged;
 }
@@ -575,8 +633,7 @@ static int32 SplitTJunctions(JOULE::FWorkMesh& Mesh, double Tol, int32& OutNewFa
 	const int32 NumFaces = Mesh.NumFaceSlots();
 
 	// Boundary edges and the single face behind each
-	std::vector<int32> Partner;
-	Mesh.BuildEdgePartners(Partner);
+	const std::vector<int32>& Partner = Mesh.EdgePartners();
 
 	std::vector<int32> BoundarySlot;
 	std::vector<int32> BoundaryVert;
@@ -778,6 +835,7 @@ static int32 SplitTJunctions(JOULE::FWorkMesh& Mesh, double Tol, int32& OutNewFa
 
 	Mesh.Tri.swap(NewTri);
 	Mesh.FDead.assign(Mesh.Tri.size() / 3, 0);
+	Mesh.InvalidateEdgePartners();
 
 	return NumSplit;
 }
@@ -789,8 +847,7 @@ static int32 FillSmallLoops(JOULE::FWorkMesh& Mesh, double Diag, int32& OutFaces
 
 	// Boundary edges, kept in the direction the HOLE sees them: the incident face traverses u -> w,
 	// so the missing surface runs w -> u, and chaining those gives a correctly wound ring
-	std::vector<int32> Partner;
-	Mesh.BuildEdgePartners(Partner);
+	const std::vector<int32>& Partner = Mesh.EdgePartners();
 
 	std::vector<int32> NextOnLoop(NumVerts, -1);
 	std::vector<int32> Degree(NumVerts, 0);
@@ -1036,6 +1093,7 @@ static int32 FillSmallLoops(JOULE::FWorkMesh& Mesh, double Diag, int32& OutFaces
 
 	Mesh.Tri.insert(Mesh.Tri.end(), Extra.begin(), Extra.end());
 	Mesh.FDead.assign(Mesh.Tri.size() / 3, 0);
+	Mesh.InvalidateEdgePartners();
 	OutFaces += static_cast<int32>(Extra.size() / 3);
 
 	return NumFilled;
@@ -1068,8 +1126,7 @@ static void BuildQuadrics(const JOULE::FWorkMesh& Mesh, double MeanEdge, std::ve
 
 	// A heavy plane through each boundary edge, perpendicular to its face, pins chart outlines in the
 	// cost ORDER; what actually bounds their simplification is the envelope
-	std::vector<int32> Partner;
-	Mesh.BuildEdgePartners(Partner);
+	const std::vector<int32>& Partner = Mesh.EdgePartners();
 
 	for (int32 Face = 0; Face < NumFaces; Face++)
 	{
@@ -1121,7 +1178,11 @@ static int64 DrainHeap(JOULE::FCollapseEngine& Engine, std::vector<JOULE::FHeapE
 			continue;
 		}
 
-		if (Engine.TryCollapse(Entry.A, Entry.B) < 0)
+		const bool bFutileRetry = Entry.Retry > 0 && Entry.CollapsesAtPush == static_cast<uint32>(NumCollapses);
+
+		const int32 Result = bFutileRetry ? -1 : Engine.TryCollapse(Entry.A, Entry.B);
+
+		if (Result < 0)
 		{
 			// A refused edge gets a couple of penalized retries: its neighbourhood may free up later
 			if (Entry.Retry < GMaxRetry && Mesh.VAlive[Entry.A] && Mesh.VAlive[Entry.B])
@@ -1130,6 +1191,7 @@ static int64 DrainHeap(JOULE::FCollapseEngine& Engine, std::vector<JOULE::FHeapE
 				Entry.Retry++;
 				Entry.VerA = Mesh.Version[Entry.A];
 				Entry.VerB = Mesh.Version[Entry.B];
+				Entry.CollapsesAtPush = static_cast<uint32>(NumCollapses);
 				Heap.push_back(Entry);
 				std::push_heap(Heap.begin(), Heap.end(), Compare);
 			}
@@ -1168,6 +1230,7 @@ static int64 DrainHeap(JOULE::FCollapseEngine& Engine, std::vector<JOULE::FHeapE
 			Fresh.VerA = Mesh.Version[Keep];
 			Fresh.VerB = Mesh.Version[Nbr];
 			Fresh.Retry = 0;
+			Fresh.CollapsesAtPush = 0;
 
 			Heap.push_back(Fresh);
 			std::push_heap(Heap.begin(), Heap.end(), Compare);
@@ -1353,6 +1416,7 @@ static int64 DecimateRegions(JOULE::FWorkMesh& Mesh, const JOULE::FCollapseRules
 			Entry.VerA = Mesh.Version[Entry.A];
 			Entry.VerB = Mesh.Version[Entry.B];
 			Entry.Retry = 0;
+			Entry.CollapsesAtPush = 0;
 			Entry.Cost = Engine.EdgeCost(Entry.A, Entry.B);
 		}
 
@@ -1473,7 +1537,8 @@ static int64 Decimate(JOULE::FCollapseEngine& Engine, bool bVerbose, double RunS
 			}
 		}
 
-		std::sort(EdgeKeys.begin(), EdgeKeys.end());
+		const int32 NumVerts = Mesh.NumVertSlots();
+		JOULE::SortBucketed(EdgeKeys, [NumVerts](uint64 Key) { return JOULE::EdgeKeyBucket(Key, NumVerts); });
 		EdgeKeys.erase(std::unique(EdgeKeys.begin(), EdgeKeys.end()), EdgeKeys.end());
 
 		// Pricing is a read-only quadric solve per edge, so the fill is per-slot and order-free
@@ -1486,6 +1551,7 @@ static int64 Decimate(JOULE::FCollapseEngine& Engine, bool bVerbose, double RunS
 			Entry.VerA = Mesh.Version[Entry.A];
 			Entry.VerB = Mesh.Version[Entry.B];
 			Entry.Retry = 0;
+			Entry.CollapsesAtPush = 0;
 		};
 
 		for (int32 i = 0; i < static_cast<int32>(EdgeKeys.size()); i++)
@@ -1657,6 +1723,7 @@ static bool TryFlip(JOULE::FWorkMesh& Mesh, int32 Face)
 		Mesh.VF[B].Faces.push_back(Face);
 		ForgetFace(Mesh, U, Other);
 		ForgetFace(Mesh, W, Face);
+		Mesh.InvalidateEdgePartners();
 
 		return true;
 	}
@@ -2055,8 +2122,6 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 		}
 	}
 
-	Stats.LoopsFilled += FillSmallLoops(Work, Diag, Stats.FillFaces);
-
 	Work.BuildIncidence();
 	Work.BuildComponents();
 
@@ -2079,9 +2144,12 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 
 	if (Stats.ConditionedPre > 0)
 	{
+		Work.InvalidateEdgePartners();
 		Work.BuildIncidence();
 		Work.BuildComponents();
 	}
+
+	std::fill(Work.Mark.begin(), Work.Mark.end(), -1);
 
 	FVoxelGuard Voxel;
 	BuildVoxelGuard(Work, Options.CoverageRes, Options.AreaCap, Voxel);
@@ -2152,6 +2220,7 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 		Stats.Collapses = static_cast<int32>(Decimate(Engine, Options.bVerbose, RunStart));
 	}
 
+	Work.InvalidateEdgePartners();
 	Work.BuildIncidence();
 	Work.BuildComponents();
 

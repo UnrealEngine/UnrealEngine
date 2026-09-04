@@ -56,7 +56,12 @@ namespace JOULE
 		double Cost;
 		int32 A, B;
 		uint32 VerA, VerB;
+
+		/** Penalized re-tests this entry has had */
 		uint32 Retry;
+
+		/** The drain's commit count when a retry was queued; still equal at pop time, its verdict is too */
+		uint32 CollapsesAtPush;
 	};
 
 	struct FHeapCompare
