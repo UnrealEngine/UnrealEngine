@@ -18,12 +18,22 @@ namespace Gauntlet
 	/// <summary>
 	/// Represents a packaged GDK build that can be installed
 	/// </summary>
-	public class GDKPackagedBuild : IBuild
+	public class GDKPackagedBuild : IBuild, IBuildWithDLC
 	{
 		/// <summary>
 		/// Preference Order for this build over other types (loose file)
 		/// </summary>
 		public int PreferenceOrder { get { return 0; } }
+
+		/// <summary>
+		/// GDK supports both features & DLC as separate add-on content mechanisms. Currently only Feature install flows are supported.
+		/// </summary>
+		public IReadOnlyList<DLCPackage> AvailableDLC => PackageFeatures;
+
+		/// <summary>
+		/// Features declared by this package that can be selected at install time.
+		/// </summary>
+		private List<DLCPackage> PackageFeatures = new List<DLCPackage>();
 
 		/// <summary>
 		/// Metadata for this package
@@ -57,6 +67,9 @@ namespace Gauntlet
 		/// </summary>
 		public string PackageFilename;
 
+		private const string LayoutFileSearchPattern = "layout_*.xml";
+		private const string FeaturesArgumentPrefix = "/Features=";
+
 		/// <summary>
 		/// /Constructor that takes all relevant info
 		/// </summary>
@@ -82,6 +95,90 @@ namespace Gauntlet
 		public bool CanSupportRole(UnrealTargetRole Role)
 		{
 			return Role.IsClient();
+		}
+
+		/// <summary>
+		/// Caches the found package feature content as being available.
+		/// </summary>
+		public void SetAvailableFeatures(IEnumerable<DLCPackage> InPackageFeatures)
+		{
+			PackageFeatures = InPackageFeatures.ToList();
+		}
+
+		/// <summary>
+		/// Returns the install arguments that select the requested features, or an empty string if none were requested.
+		/// Note that /Features cannot be combined with /Tags.
+		/// </summary>
+		public static string GetFeatureInstallArguments(IEnumerable<DLCPackage> RequestedDLC)
+		{
+			if (RequestedDLC == null || !RequestedDLC.Any())
+			{
+				return string.Empty;
+			}
+
+			return FeaturesArgumentPrefix + string.Join(";", RequestedDLC.Select(DLC => DLC.Name));
+		}
+
+		/// <summary>
+		/// Reads the installable features declared in the layout file that packaging emits alongside a package.
+		/// </summary>
+		public static List<DLCPackage> GetPackageFeatures(string PackageName)
+		{
+			List<DLCPackage> Features = new List<DLCPackage>();
+			string LayoutFile = null;
+
+			try
+			{
+				string PackageDirectory = Path.GetDirectoryName(PackageName);
+				string[] LayoutFiles = string.IsNullOrEmpty(PackageDirectory) ? new string[0] : Directory.GetFiles(PackageDirectory, LayoutFileSearchPattern);
+
+				if (!LayoutFiles.Any())
+				{
+					Log.Verbose("No {Pattern} file alongside package {Package}. It declares no installable features.", LayoutFileSearchPattern, PackageName);
+					return Features;
+				}
+
+				LayoutFile = LayoutFiles.FirstOrDefault(Layout => GetPackageFlavorToken(Layout) == GetPackageFlavorToken(PackageName));
+
+				if (string.IsNullOrEmpty(LayoutFile) && LayoutFiles.Length == 1)
+				{
+					// Nothing else it could describe, so use it even though its name does not line up with the package's.
+					LayoutFile = LayoutFiles.First();
+					Log.Verbose("Layout file {File} does not share a flavor suffix with package {Package}, but it is the only one present so assuming it describes it.", Path.GetFileName(LayoutFile), PackageName);
+				}
+
+				if (string.IsNullOrEmpty(LayoutFile))
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Unable to determine which of {Count} layout files ({Candidates}) describes package {Package}. Its features will not be available to install.", LayoutFiles.Length, string.Join(", ", LayoutFiles.Select(Path.GetFileName)), PackageName);
+					return Features;
+				}
+
+				XDocument LayoutXML = XDocument.Load(LayoutFile);
+
+				foreach (XElement FeatureNode in LayoutXML.Descendants().Where(Node => Node.Name.LocalName == "Feature"))
+				{
+					string FeatureId = FeatureNode.Attribute("Id")?.Value;
+
+					if (!string.IsNullOrEmpty(FeatureId))
+					{
+						// Features are in the main package; so have no location.
+						Features.Add(new DLCPackage(FeatureId, null));
+					}
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Error reading installable features for package {Package} from {File} : {Exception}, ignoring", PackageName, LayoutFile ?? "(no layout file resolved)", Ex.Message);
+			}
+
+			return Features;
+		}
+
+		private static string GetPackageFlavorToken(string FileName)
+		{
+			string Name = Path.GetFileNameWithoutExtension(FileName);
+			int SeparatorIndex = Name.LastIndexOf('_');
+			return SeparatorIndex < 0 ? string.Empty : Name.Substring(SeparatorIndex);
 		}
 
 		/// <summary>
@@ -137,8 +234,10 @@ namespace Gauntlet
 				if (PackageBinaries.Length == 0)
 				{
 					Log.Warning(KnownLogEvents.Gauntlet_BuildDropEvent, "Unable to parse application binary from appxmanifest {File}, ignoring", AppxManifestFilename);
-					return DiscoveredBuilds;
+					continue;
 				}
+
+				List<DLCPackage> PackageFeatures = GetPackageFeatures(PackageName);
 				foreach (string PackageBinary in PackageBinaries)
 				{
 					string PackageBinaryFileName = Path.GetFileName(PackageBinary);
@@ -155,6 +254,7 @@ namespace Gauntlet
 					}
 
 					T DiscoveredBuild = Activator.CreateInstance(typeof(T), InPlatform, UnrealConfig, Flags, PackageName, PackageMetaData) as T;
+					DiscoveredBuild.SetAvailableFeatures(PackageFeatures);
 					DiscoveredBuilds.Add(DiscoveredBuild);
 				}
 			}
@@ -237,10 +337,10 @@ namespace Gauntlet
 			// Find all matching files
 			IEnumerable<FileInfo> PackageFiles = RootFolders.SelectMany(D => DirectoryUtils.FindMatchingFiles(D.FullName, PackageFileRexEx, MaxRecursion));
 
-			// Now try to create something out of their locations
-			foreach (FileInfo Package in PackageFiles)
+			// Now try to create something out of their locations.
+			foreach (string PackageDirectory in PackageFiles.Select(Package => Package.DirectoryName).Distinct(StringComparer.OrdinalIgnoreCase))
 			{
-				var FoundBuilds = GDKPackagedBuild.CreateFromPath<T>(Platform, InProjectName, Package.DirectoryName, PackageFileRexEx);
+				var FoundBuilds = GDKPackagedBuild.CreateFromPath<T>(Platform, InProjectName, PackageDirectory, PackageFileRexEx);
 				Builds.AddRange(FoundBuilds);
 			}			
 

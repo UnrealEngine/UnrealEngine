@@ -23,10 +23,22 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="PackagePath"></param>
 		/// <returns></returns>
-		public static bool InstallPackage(string PackagePath)
+		public static bool InstallPackage(string PackagePath, string AdditionalArguments = "")
 		{
-			Log.Info("Installing {Package}...",  new FileInfo(PackagePath).Name);
-			IProcessResult Result = RunGDKCommand("wdapp", string.Format("install \"{0}\"", PackagePath));
+			string InstallArgs = string.IsNullOrEmpty(AdditionalArguments)
+				? string.Format("install \"{0}\"", PackagePath)
+				: string.Format("install \"{0}\" {1}", PackagePath, AdditionalArguments);
+
+			if (string.IsNullOrEmpty(AdditionalArguments))
+			{
+				Log.Info("Installing {Package}...", new FileInfo(PackagePath).Name);
+			}
+			else
+			{
+				Log.Info("Installing {Package} with {Arguments}...", new FileInfo(PackagePath).Name, AdditionalArguments);
+			}
+
+			IProcessResult Result = RunGDKCommand("wdapp", InstallArgs);
 			return Result.ExitCode == 0;
 		}
 

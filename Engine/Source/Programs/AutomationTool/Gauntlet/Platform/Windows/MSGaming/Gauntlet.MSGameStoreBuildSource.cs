@@ -76,8 +76,10 @@ namespace Gauntlet
 			// remove old package
 			MSGameStoreUtils.UninstallPreviousPackageIfNewer(Build.MetaData.PackageFamilyName, Build.MetaData.Version, bRemoveAllPackages: true, bRemoveAllStaged: true);
 
+			string FeatureArguments = GDKPackagedBuild.GetFeatureInstallArguments(AppConfig.RequestedDLC);
+
 			// install new package
-			if (!MSGameStoreUtils.InstallPackage(Build.PackageFilename))
+			if (!MSGameStoreUtils.InstallPackage(Build.PackageFilename, FeatureArguments))
 			{
 				throw new AutomationException($"Unable to install package {Build.PackageFilename}");
 			}
