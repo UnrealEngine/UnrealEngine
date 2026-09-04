@@ -142,7 +142,7 @@ private:
 	struct FSavedObject;
 	struct FSavedDefault;
 
-	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch);
+	FBuiltStruct* SaveImpl(FBindId Id, const UClass* Class, const UObject* Object, const UClass* ArchClass, const UObject* Arch);
 	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;
 	TArray64<uint8> Write(const FWriter&, bool bWithNames) const;
 	void Write(const FWriter&, bool bWithNames, FUObjectPacketBuilder& Builder) const;

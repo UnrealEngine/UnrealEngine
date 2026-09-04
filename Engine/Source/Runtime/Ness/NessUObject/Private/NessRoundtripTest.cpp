@@ -537,7 +537,9 @@ struct FInstance
 			Orig->SetFlags(RF_NewerVersionExists);
 		}
 
-		Id = GUE.Names.IndexBindId(IndexType(Class));
+		const UClass* EffectiveClass = FindEffectiveClass(Class);
+		checkf(EffectiveClass, TEXT("Memory roundtrip objects are expected to have passed the IncludeObject check"));
+		Id = GUE.Names.IndexBindId(IndexType(EffectiveClass));
 	}
 };
 
@@ -959,21 +961,25 @@ bool UseObjectOverride(UObject* Object, FArchive& Ar)
 bool					IsUnsupportedStruct(FBindId Id);
 bool					IsStrictSave();
 const TSet<FBindId>*	FindUnsupportedStructs(FBindId Id);
-FBindId					IndexEffectiveStructBindId(const UStruct*);
 
-// Strict save mode (-strictsave) report of the objects skipped during save because their class reaches a
-// custom-serialize struct with no explicit Ness binding.
-struct FStrictSaveReport
+// Report of the exports the Ness save skips: objects of classes with no schema binding
+// (chain has no bindable content), and under -strictsave also objects whose effective class
+// reaches a custom-serialize struct with no explicit Ness binding.
+struct FSaveSkipReport
 {
 	// Distinct unsupported struct bind id -> number of skipped objects that referenced it.
 	TMap<FBindId, int32>				StructObjectCounts;
 	// Distinct unsupported struct bind id -> path of one example object that referenced it.
 	TMap<FBindId, FString>				StructExampleOwners;
+	// Distinct unbound property-less class bind id -> number of objects skipped because the class has no schema.
+	TMap<FBindId, int32>				PropertyLessClassObjectCounts;
 	// Total number of objects skipped during save because of an unsupported struct binding.
 	int32								NumSkippedObjects = 0;
+	// Total number of objects skipped during save because their property-less class is unbound.
+	int32								NumPropertyLessObjects = 0;
 };
 
-static void ReportStrictSaveSkip(FBindId Id, const UObject* Object, FStrictSaveReport& Report)
+static void ReportUnsupportedStructSkip(FBindId Id, const UObject* Object, FSaveSkipReport& Report)
 {
 	++Report.NumSkippedObjects;
 
@@ -991,14 +997,9 @@ static void ReportStrictSaveSkip(FBindId Id, const UObject* Object, FStrictSaveR
 	}
 }
 
-// Mirrors the CreateUObjectPacket export loop, but only records which exports strict save will skip.
-static void ReportStrictSaveSkips(const FLinkerSave& LinkerSave, FStrictSaveReport& Report)
+// Mirrors the CreateUObjectPacket export loop, but only records which exports the save will skip.
+static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Report)
 {
-	if (!IsStrictSave())
-	{
-		return;
-	}
-
 	for (const FObjectExport& Export : LinkerSave.ExportMap)
 	{
 		if (UField* Field = Cast<UField>(Export.Object))
@@ -1010,16 +1011,50 @@ static void ReportStrictSaveSkips(const FLinkerSave& LinkerSave, FStrictSaveRepo
 			}
 		}
 
-		FBindId Id = IndexEffectiveStructBindId(Export.Object->GetClass());
-		if (IsUnsupportedStruct(Id))
+		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
+		if (Class == nullptr)
 		{
-			ReportStrictSaveSkip(Id, Export.Object, Report);
+			++Report.PropertyLessClassObjectCounts.FindOrAdd(GUE.Names.IndexBindId(IndexType(Export.Object->GetClass())));
+			++Report.NumPropertyLessObjects;
+			continue;
+		}
+
+		if (IsStrictSave())
+		{
+			FBindId Id = GUE.Names.IndexBindId(IndexType(Class));
+			if (IsUnsupportedStruct(Id))
+			{
+				ReportUnsupportedStructSkip(Id, Export.Object, Report);
+			}
 		}
 	}
 }
 
-static void PrintStrictSaveReport(const FStrictSaveReport& Report)
+static void PrintSaveSkipReport(const FSaveSkipReport& Report)
 {
+	if (Report.PropertyLessClassObjectCounts.Num())
+	{
+		// Report each distinct unbound property-less class once, most objects first.
+		TArray<FBindId> PropertyLessClasses;
+		Report.PropertyLessClassObjectCounts.GetKeys(PropertyLessClasses);
+		Algo::Sort(PropertyLessClasses, [&Report](FBindId A, FBindId B)
+		{
+			return Report.PropertyLessClassObjectCounts[A] > Report.PropertyLessClassObjectCounts[B];
+		});
+
+		UE_LOGFMT(LogNessUObject, Display, "");
+		UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
+		UE_LOGFMT(LogNessUObject, Display, "Unbound property-less classes ({Num})", PropertyLessClasses.Num());
+		UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
+		for (FBindId Class : PropertyLessClasses)
+		{
+			UE_LOGFMT(LogNessUObject, Display, "  {Class} - skipped {Count} object(s)",
+				GUE.Debug.Print(Class), Report.PropertyLessClassObjectCounts[Class]);
+		}
+		UE_LOGFMT(LogNessUObject, Display, "Save skipped {NumUnbound} object(s) ({NumClasses} unbound property-less classes)",
+			Report.NumPropertyLessObjects, Report.PropertyLessClassObjectCounts.Num());
+	}
+
 	if (!IsStrictSave())
 	{
 		return;
@@ -1091,7 +1126,7 @@ private:
 	TArray<UPackage*> SavedPackages;
 	TMap<FName, TUniquePtr<FLoadingHooks>> LoadingNessPackages;
 	TSet<const UObject*> SkippedObjects;
-	FStrictSaveReport StrictSaveReport;
+	FSaveSkipReport SaveSkipReport;
 };
 
 void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
@@ -1100,7 +1135,7 @@ void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
 	FName PackageName = LinkerSave.LinkerRoot->GetFName();
 
 	UE_LOGFMT(LogNessUObject, Log, " Saving Ness for {PackageName}...", PackageName);
-	ReportStrictSaveSkips(LinkerSave, StrictSaveReport);
+	ReportSaveSkips(LinkerSave, SaveSkipReport);
 	FUObjectPacket Packet = CreateUObjectPacket(LinkerSave);
 	if (!Packet.IsValid())
 	{
@@ -1248,7 +1283,7 @@ static bool IncludeObject(UObject* Object)
 		return false;
 	}
 	
-	if (!ShouldBind(Class) || !IncludeClass(Class))
+	if (!FindEffectiveClass(Class) || !IncludeClass(Class))
 	{
 		return false;
 	}
@@ -1329,7 +1364,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 					return true;
 				});
 			}
-			else
+			else if (IncludeObject(Object))
 			{
 				Instances.Emplace(Object->GetPathName(), Object);
 			}
@@ -1955,7 +1990,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 		DropPackages(CopyTemp(BasePackages), DropPackagesFunc, FLinkerSandbox::BaseNumber);
 	}
 
-	PrintStrictSaveReport(StrictSaveReport);
+	PrintSaveSkipReport(SaveSkipReport);
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DiffPackages);

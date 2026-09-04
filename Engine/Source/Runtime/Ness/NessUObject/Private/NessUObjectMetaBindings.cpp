@@ -1417,18 +1417,17 @@ public:
 		}
 		else if (Struct->HasAnyCastFlags(CASTCLASS_UClass))
 		{
-			FType Type = IndexType(Struct->GetClass());
+			const UClass* Class = FindEffectiveClass(Struct->GetClass());
+			check(Class);
+			FType Type = IndexType(Class);
 			return FDualStructId(GUE.Names.IndexDeclId(Type)); // e.g. UBlueprintGeneratedClass
 		}
-		else if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+		check(Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct));
+		if (Struct->IsA<UUserDefinedStruct>())
 		{
-			if (Struct->IsA<UUserDefinedStruct>())
-			{
-				return GUE.Structs.UserDefinedStruct; // Schema based super
-			}
-			return GUE.Structs.ScriptStruct;
+			return GUE.Structs.UserDefinedStruct; // Schema based super
 		}
-		return GUE.Structs.Struct;
+		return GUE.Structs.ScriptStruct;
 	}
 
 	void BindAllMembers(const UStruct* Struct)

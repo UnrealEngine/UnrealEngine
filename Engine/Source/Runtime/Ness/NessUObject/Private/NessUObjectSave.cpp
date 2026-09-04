@@ -3,6 +3,7 @@
 #include "NessBuildSchema.h"
 #include "NessLinker.h"
 #include "NessUeCoreBindings.h"
+#include "NessUObjectBindingsInternal.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"
@@ -17,9 +18,6 @@
 namespace UE::Ness
 {
 
-const UStruct* SkipEmptyBases(const UStruct*);
-FType IndexStructDefaultInstance(const UStruct*);
-bool HasStructDefaultInstance(const UStruct*);
 FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet&, FBaseline, FBindId, const FSaveContext&);
 
 template<typename ArrayType>
@@ -99,36 +97,35 @@ FBatchSaver::FBatchSaver(FCustomBindings& InCustoms, int32 NumReserve)
 	ObjectMap.Reserve(NumReserve);
 }
 
-FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch)
+FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UClass* Class, const UObject* Object, const UClass* ArchClass, const UObject* Arch)
 {
-	// If Arch, delta-serialize the matching part of the object inheritance chain
-
+	// Normal objects delta serialize with or without a baseline of the same class
 	if (ArchClass == nullptr || Class == ArchClass)
 	{
 		return SaveStructDelta(Object, FBaseline(Arch), Id, DeltaCtx);
 	}
 
-	// Archetype is some super class, save derived part(s) with null archetype
+	// Blueprint CDOs should be the only objects delta-serializing against a super class
+	check(Object->HasAllFlags(RF_ClassDefaultObject));
+	check(!Object->GetClass()->HasAllClassFlags(CLASS_Native));
+
+	// Archetype is some super class, save derived part(s) with null archetype,
+	// and delta-serialize the matching part of the object inheritance chain
 	check(Class->IsChildOf(ArchClass));
 	TArray<FDefaultLink, TInlineAllocator<4>> Chain;
-	const UStruct* SuperIt = Class;
-	while ((SuperIt = SkipEmptyBases(SuperIt->GetInheritanceSuper())))
+	const UClass* SuperIt = Class;
+	while ((SuperIt = FindEffectiveClass(SuperIt->GetSuperClass())))
 	{
 		Chain.Emplace(nullptr);
 		if (SuperIt == ArchClass)
 		{
 			Chain.Emplace(Arch);
-			check(Object->HasAllFlags(RF_ClassDefaultObject));
-			check(!Object->GetClass()->HasAllClassFlags(CLASS_Native));
-			return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, DeltaCtx);
+			break;
 		}
 	}
 
-	checkf(!SkipEmptyBases(ArchClass), TEXT("Code missing for skipped ArchClass without skipping all ArchClass's supers"));
-
-	// ArchClass was skipped so skip delta serialization, but use
-	// DeltaCtx for IDefaultStructs lookup of range-of-structs
-	return SaveStruct(Object, Id, DeltaCtx);
+	checkf(SuperIt == ArchClass, TEXT("The super walk was expected to find the passed in archetype class"));
+	return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, DeltaCtx);
 }
 
 void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch)
@@ -136,8 +133,8 @@ void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch)
 	FBuiltStruct* Built;
 	if (Arch)
 	{
-		const UStruct* Class = SkipEmptyBases(Object->GetClass());
-		const UStruct* ArchClass = SkipEmptyBases(Arch->GetClass());
+		const UClass* Class = FindEffectiveClass(Object->GetClass());
+		const UClass* ArchClass = FindEffectiveClass(Arch->GetClass());
 		Arch = ArchClass ? Arch : nullptr;
 		check(Class);
 		Built = SaveImpl(Id, Class, Object, ArchClass, Arch);

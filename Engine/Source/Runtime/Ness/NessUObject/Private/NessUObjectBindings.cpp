@@ -4155,44 +4155,7 @@ const ILeafRangeBinding& GetVerseStringLeafBinding()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Serialize property-less UObject and UScriptStructs as their super class.
-//
-// E.g. FVector_NetQuantize10 is a pure runtime abstraction serialized as FVector.
-//		FAttenuationSubmixSendSettings is just a FSoundSubmixSendInfoBase but has a different 
-//		default constructor that matters in sparse delta serialization.
-//		UObjects are never instantiated during serialization so can be safely simplified.
-//		Structs with native serializers should be kept.
-//		Custom bound classes like UClass and UFunction should also be kept.
-//
-// These heuristics might need more tuning
-const UStruct* SkipEmptyBases(const UStruct* In)
-{
-	const UStruct* FirstOwner = In->PropertyLink ? In->PropertyLink->GetOwnerChecked<UStruct>() : In;
-	if (In != FirstOwner)
-	{
-		if (const UScriptStruct* Struct = Cast<const UScriptStruct>(In))
-		{
-			if (!(Struct->StructFlags & STRUCT_ZeroConstructor))
-			{
-				return In;
-			}
-			if (Struct->StructFlags & STRUCT_SerializeNative)
-			{
-				return In;
-			}
-		}
-		// todo: optimize this, see ShouldBind comments
-		FBindId Id = GUE.Names.IndexBindId(IndexType(In));
-		if (GUE.Customs.FindStruct(Id))
-		{
-			return In;
-		}
-		return FirstOwner;
-	}
-	return In;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
+const UScriptStruct* GetEffectiveStruct(const UScriptStruct* InStruct);
 
 class FPropertyBinder
 {
@@ -4272,9 +4235,9 @@ private:
 		return Out;
 	}
 
-	inline FMemberBinding BindAsStruct(FProperty* Property, UStruct* Struct)
+	inline FMemberBinding BindAsStruct(FProperty* Property, UScriptStruct* Struct)
 	{
-		const FType Type = IndexType(SkipEmptyBases(Struct));
+		const FType Type = IndexType(GetEffectiveStruct(Struct));
 		const FBindId BindId = GUE.Names.IndexBindId(Type);
 		DirectStructDependencies.Add(BindId);
 		return BindAsStruct(Property, BindId);
@@ -4599,6 +4562,8 @@ TConstArrayView<EPropertyFlags> FMetadataBindings::GetMemberFlags(FBindId Id) co
 
 static EPropertyFlags GDontBind;
 
+static const UStruct* FindNearestStructToBind(const UStruct* Struct);
+
 static bool ShouldBind(const FProperty* Property)
 {
 	if (Property->PropertyFlags & GDontBind)
@@ -4606,39 +4571,78 @@ static bool ShouldBind(const FProperty* Property)
 		return false;
 	}
 
+	// Direct members of structs with no serializable state can safely be excluded from the schema
+	// as an optimization. For TPS compliance such an exclusion is not applicable for container properties.
 	if (HasAny<CASTCLASS_FStructProperty>(Property->GetCastFlags()))
 	{
-		return ShouldBind(static_cast<const FStructProperty*>(Property)->Struct);
+		return !!FindNearestStructToBind(static_cast<const FStructProperty*>(Property)->Struct);
 	}
 
 	return true;
 }
 
-bool ShouldBind(const UStruct* Struct)
+// Helper to enable serializing empty UObject and UScriptStructs as their super class.
+//
+// E.g. FVector_NetQuantize10 is a pure runtime abstraction serialized as FVector.
+//		FAttenuationSubmixSendSettings is just a FSoundSubmixSendInfoBase but has a different 
+//		default constructor that matters in sparse delta serialization.
+//		UObjects are never instantiated during serialization so can be safely simplified.
+//
+// This heuristic might need more tuning
+static bool ShouldBindAsSelf(const UStruct* Struct)
 {
-	for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
+	for (const FField* Field = Struct->ChildProperties; Field; Field = Field->Next)
 	{
-		if (ShouldBind(Property))
+		checkSlow(Field->IsA<FProperty>());
+		if (ShouldBind(static_cast<const FProperty*>(Field)))
 		{
 			return true;
 		}
 	}
-	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct) && !!(static_cast<const UScriptStruct*>(Struct)->StructFlags & STRUCT_SerializeNative))
+
+	if (const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(Struct))
 	{
-		return true;
+		if (ScriptStruct->StructFlags & STRUCT_SerializeNative)
+		{
+			return true;
+		}
+		if (!(ScriptStruct->StructFlags & STRUCT_ZeroConstructor))
+		{
+			return true;
+		}
 	}
-	// Just as we need to include custom serialize structs without properties for BindMembers and GetSuperToBind,
-	// we also need to include all custom bound structs that lacks the WithSerialize type trait (FPropertyBagContainerTypes)
-	// and all custom bound classes (they don't have any trait or reflection info like WithSerialize for structs).
-	// temp: for now it is enough to check for the global common structs, but re-indexing every time is wasteful.
-	// todo: optimize and simplify and check for structs where the custom binding may not exist yet,
-	// probably needs a type trait...
-	FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
-	if (GUE.Customs.FindStruct(Id))
+
+	// Todo: Optimize this and replace with a UHT-generated CLASS_HasSerializer (similar to STRUCT_SerializeNative)
+	// or with some ness specific mechanism. Needs to catch classes where the custom binding may not exist yet.
+	return GUE.Customs.FindStruct(GUE.Names.IndexBindId(IndexType(Struct))) != nullptr;
+}
+
+static const UStruct* FindNearestStructToBind(const UStruct* Struct)
+{
+	for (const UStruct* It = Struct; It; It = It->GetInheritanceSuper())
 	{
-		return true;
+		if (ShouldBindAsSelf(It))
+		{
+			return It;
+		}
 	}
-	return false;
+	return nullptr;
+}
+
+const UScriptStruct* GetEffectiveStruct(const UScriptStruct* InStruct)
+{
+	const UStruct* Found = FindNearestStructToBind(InStruct);
+	return static_cast<const UScriptStruct*>(Found ? Found : InStruct);
+}
+
+const UClass* FindEffectiveClass(const UClass* InClass)
+{
+	// Duplicate the ShouldBindStructSchema class filter that is currently not part of the inner ShouldBindAsSelf heuristic
+	if (InClass && !InClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+	{
+		return static_cast<const UClass*>(FindNearestStructToBind(InClass));
+	}
+	return nullptr;
 }
 
 bool IsStrictSave()
@@ -4947,30 +4951,50 @@ inline void BindMembers(FPropertyBinder& Out, const UStruct* Struct)
 	}
 }
 
-static void BindSuperMembers(FPropertyBinder& Out, const UStruct* Struct)
-{
-	if (const UStruct* Super = Struct->GetInheritanceSuper())
-	{
-		BindSuperMembers(Out, Super);
-		if (ShouldBind(Super))
-		{
-			BindMembers(Out, Super);
-		}
-	}
-}
-
 static const UStruct* GetSuperToBind(const UStruct* Struct)
 {
-	const UStruct* Super = Struct->GetInheritanceSuper();
-	while (Super)
+	return FindNearestStructToBind(Struct->GetInheritanceSuper());
+}
+
+// Should this UStruct have a struct schema?
+// This heuristic might need more tuning
+static bool ShouldBindStructSchema(const UStruct* Struct)
+{
+	if (Struct->HasAnyCastFlags(CASTCLASS_UFunction))
 	{
-		if (ShouldBind(Super))
+		// Never bind native functions
+		if (static_cast<const UFunction*>(Struct)->FunctionFlags & FUNC_Native)
 		{
-			return SkipEmptyBases(Super);
+			return false;
 		}
-		Super = Super->GetInheritanceSuper();
+		if (Struct->GetPackage()->HasAnyPackageFlags(PKG_CompiledIn))
+		{
+			return false;
+		}
+		// Always bind all data defined functions
+		return true;
 	}
-	return nullptr;
+	if (Struct->HasAnyCastFlags(CASTCLASS_UClass))
+	{
+		const UClass* Class = static_cast<const UClass*>(Struct);
+		// Never bind REINST_/TRASHCLASS_ classes retired by blueprint recompilation
+		if (Class->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			return false;
+		}
+		// Never bind empty native classes
+		if (Class->HasAnyClassFlags(CLASS_Native))
+		{
+			return ShouldBindAsSelf(Struct);
+		}
+		// Always bind all data defined classes
+		return true;
+	}
+	// Always bind all UScriptStructs, including empty ones.
+	// Unlike classes, they may be referenced, saved and used in numerous ways like in
+	// typed containers or in custom bound dynamic struct members, see e.g. FInstancedStructBinding
+	check(Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct));
+	return true;
 }
 
 static bool BindStructSchema(FBindId Id, const UStruct* Struct, FReverseDependencies* ReverseDependencies)
@@ -4981,6 +5005,11 @@ static bool BindStructSchema(FBindId Id, const UStruct* Struct, FReverseDependen
 #endif
 
 	if (GUE.Schemas.FindStruct(Id))
+	{
+		return false;
+	}
+
+	if (!ShouldBindStructSchema(Struct))
 	{
 		return false;
 	}
@@ -5378,11 +5407,6 @@ void FNessBindingCapture::OnNewLoadedTypes(TConstArrayView<UPackage*> LoadedPack
 
 	for (UPackage* Package : LoadedPackages)
 	{
-		if (Package == nullptr || Package->HasAnyPackageFlags(PKG_CompiledIn))
-		{
-			continue;
-		}
-
 		ForEachObjectWithPackage(Package, [&NewEnums, &NewStructs](UObject* Obj)
 		{
 			if (UEnum* Enum = Cast<UEnum>(Obj))

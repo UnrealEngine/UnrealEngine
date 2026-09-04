@@ -17,12 +17,8 @@ namespace UE::Ness
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-FType			IndexType(const UField*);
-FType			IndexMetaType(const UField*);
-const UStruct*	SkipEmptyBases(const UStruct*);
 bool			IsStrictSave();
 bool			IsUnsupportedStruct(FBindId Id);
-
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -33,12 +29,6 @@ enum ENessMarker : uint32
 };
 
 static const FPackageOffsetTable::FFourCc PacketSpotFourCc("ness");
-
-FBindId IndexEffectiveStructBindId(const UStruct* Struct)
-{
-	const UStruct* EffectiveStruct = SkipEmptyBases(Struct);
-	return GUE.Names.IndexBindId(IndexType(EffectiveStruct));
-}
 
 ////////////////////////////////////////////////////////////////////////////////
 FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
@@ -71,23 +61,26 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 			}
 		}
 
-		FBindId Id = IndexEffectiveStructBindId(Export.Object->GetClass());
+		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
+		if (!Class)
+		{
+			FBindId Id = GUE.Names.IndexBindId(IndexType(Export.Object->GetClass()));
+			BatchSaver.Skip(Id, Export.Object);
+			continue;
+		}
+		FBindId Id = GUE.Names.IndexBindId(IndexType(Class));
+		check(GUE.Schemas.FindStruct(Id));
 		if (IsStrictSave() && IsUnsupportedStruct(Id))
 		{
-			// The unsupported type will save and load via its legacy stream
 			BatchSaver.Skip(Id, Export.Object);
 		}
 		else if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
 		{
 			BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());
 		}
-		else if (GUE.Schemas.FindStruct(Id))
-		{
-			BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
-		}
 		else
 		{
-			BatchSaver.Skip(Id, Export.Object);
+			BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
 		}
 	}
 

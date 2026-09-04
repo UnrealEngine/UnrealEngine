@@ -29,8 +29,10 @@ UE_API void		BindStruct(FBindId Id, const UStruct* Struct); // Bind both Schema 
 UE_API FType 	IndexType(const UField* Field);
 
 void			SchemaBindAllTypes();
-bool			ShouldBind(const UStruct* Struct);
-const UStruct*	SkipEmptyBases(const UStruct* Struct);
+// Nearest class in InClass's super chain (self included) with bindable content, or null when the whole chain is empty
+const UClass*		FindEffectiveClass(const UClass* InClass);
+// Nearest struct in InStruct's super chain (self included) with bindable content, or InStruct itself when the whole chain is empty
+const UScriptStruct*	GetEffectiveStruct(const UScriptStruct* InStruct);
 
 bool			IsTypeNative(FType Type);
 
