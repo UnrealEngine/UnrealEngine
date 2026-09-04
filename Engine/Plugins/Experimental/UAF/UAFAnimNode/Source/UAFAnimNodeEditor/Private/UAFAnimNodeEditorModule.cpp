@@ -36,6 +36,7 @@
 #include "ScopedTransaction.h"
 #include "ToolMenuSection.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "UAF/AnimTree/AnimTreeViewportController.h"
 #include "UAF/AnimTree/UAFAnimTreeCompilationHandler.h"
 #include "UAF/AnimTree/UAFAnimTreeDetails.h"
 #include "UAF/AnimTree/UAFAnimTreeGraphEditorUtils.h"
@@ -139,7 +140,7 @@ void FModule::StartupModule()
 
 	PropertiesToUnregisterOnShutdown.Add(FUAFAnimNodeDescEx::StaticStruct()->GetFName());
 	PropertyModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FUAFAnimNodeDescExDetails::MakeInstance));
-	
+
 	PropertiesToUnregisterOnShutdown.Add(FUAFAnimStructDebugProperties::StaticStruct()->GetFName());
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		PropertiesToUnregisterOnShutdown.Last(),
@@ -448,6 +449,11 @@ void FModule::RegisterAnimTreeGraphEditor()
 
 	AnimTreeConnectionFactory = MakeShared<FUAFAnimTreeConnectionDrawingPolicyFactory>();
 	FEdGraphUtilities::RegisterVisualPinConnectionFactory(AnimTreeConnectionFactory);
+
+	WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFAnimTree::StaticClass(), []
+		{
+			return MakeUnique<FAnimTreeViewportController>();
+		});
 }
 
 void FModule::UnregisterAnimTreeGraphEditor()
@@ -491,6 +497,10 @@ void FModule::UnregisterAnimTreeGraphEditor()
 		WorkspaceEditorModule->UnregisterObjectDocumentType(UAFAnimTreeAssetPath);
 		WorkspaceEditorModule->UnregisterObjectDocumentType(UAFAnimTreeEdGraphPath);
 		WorkspaceEditorModule->UnregisterDocumentSubObjectType(UAFAnimTreeEdGraphNodePath);
+		if (UObjectInitialized())
+		{
+			WorkspaceEditorModule->UnregisterViewportControllerFactory(UUAFAnimTree::StaticClass());
+		}
 	}
 }
 
