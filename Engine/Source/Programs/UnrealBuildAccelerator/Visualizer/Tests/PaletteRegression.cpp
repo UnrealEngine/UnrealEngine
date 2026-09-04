@@ -24,11 +24,11 @@ static double Contrast(COLORREF a, COLORREF b)
 	return (Max(x, y) + 0.05) / (Min(x, y) + 0.05);
 }
 
-static double Hue(COLORREF color)
+static double Hue(COLORREF color, bool requireSaturation = true)
 {
 	double r = color & 255, g = (color >> 8) & 255, b = (color >> 16) & 255;
 	double hi = Max(r, Max(g, b)), lo = Min(r, Min(g, b)), range = hi - lo;
-	Check(hi > 0 && range / hi >= 0.35, "resource series are not near-neutral lookalikes");
+	Check(hi > 0 && range > 0 && (!requireSaturation || range / hi >= 0.35), "resource series are not near-neutral lookalikes");
 	double hue = hi == r ? (g - b) / range : hi == g ? 2 + (b - r) / range : 4 + (r - g) / range;
 	return hue < 0 ? hue * 60 + 360 : hue * 60;
 }
@@ -89,9 +89,8 @@ int wmain()
 			}
 			for (int shift : {0, 8, 16})
 				Check(abs(int((PaletteBackend::Color(p.recv) >> shift) & 255) - int((PaletteBackend::Color(p.success) >> shift) & 255)) <= 8, "read shading remains a quiet nearby completed-bar color");
-			int writeDistance = 0;
-			for (int shift : {0, 8, 16}) writeDistance += abs(int((PaletteBackend::Color(p.send) >> shift) & 255) - int((PaletteBackend::Color(p.success) >> shift) & 255));
-			Check(writeDistance >= 20 && Luminance(PaletteBackend::Color(p.send)) > Luminance(PaletteBackend::Color(p.success)), "WriteFile shading is visibly brighter than the completed-bar fill");
+			Check(fabs(Hue(PaletteBackend::Color(p.send), false) - Hue(PaletteBackend::Color(p.success), false)) >= 60, "write tails have a distinct blue hue against green execution bars");
+			if (dark) Check(Contrast(PaletteBackend::Color(p.send), PaletteBackend::Color(p.success)) >= 1.7, "dark write tails also have a clear luminance boundary");
 		}
 		if (dark)
 		{
@@ -101,7 +100,7 @@ int wmain()
 			firstCanvas = view.m_canvasColor;
 		}
 		else Check(Luminance(view.m_canvasColor) > 0.9 && Luminance(PaletteBackend::Color(view.m_summaryHealthyBrush)) > 0.7, "light mode has light canvas and badges, not inherited dark fills");
-		printf("PASS: %s palette; minimum process-label contrast %.2f:1; UI, alerts, graphs, and quiet I/O\n", dark ? "dark" : "light", minimum);
+		printf("PASS: %s palette; minimum process-label contrast %.2f:1; distinct write shading\n", dark ? "dark" : "light", minimum);
 	}
 	auto& process = view.m_traceView.sessions.emplace_back().processors.emplace_back().processes.emplace_back();
 	auto& work = view.m_traceView.workTracks.emplace_back().records.emplace_back();

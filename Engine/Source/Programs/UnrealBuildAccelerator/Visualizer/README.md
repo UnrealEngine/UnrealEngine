@@ -146,8 +146,8 @@ supplies them. Some details still require recording with `-UbaDetailedTrace`.
   layouts, grayscale antialiasing and no pixel snapping; the overview retains its
   crisp pixel-fitted/atlas path. This reduces integer stepping, without promising
   perfectly uniform glyph coverage on every monitor or DPI.
-- Read/write sections use nearby shades of the completed green bar, in both dark
-  and light themes. They still represent aggregate timing fractions, not separate
+- Read sections use a nearby green; write sections use a distinct blue against the
+  completed green bar in both themes. They represent aggregate timing fractions, not separate
   timestamped events. Muted greens, slate blues, and subdued cache colors keep
   dense traces quiet. Graph series retain distinct colors; session metric text is
   neutral, with small matching series keys. Errors and scheduler alerts retain
@@ -443,8 +443,8 @@ embedding application; macOS adaptations have not been compiled here.
 ### Brighter dark theme and corrected light theme
 
 Dark mode lifts the canvas/header surfaces, process labels, secondary text and
-graph strokes. Completed bars use brighter greens while read/write phases remain
-nearby shades. Selection colors keep enough contrast for their text rather than
+graph strokes. Completed bars use brighter greens, reads a nearby green and writes
+a distinct blue. Selection colors keep enough contrast for their text rather than
 simply increasing every fill's brightness.
 
 Light mode uses an off-white canvas, white tooltips, dark ink, and dedicated light
