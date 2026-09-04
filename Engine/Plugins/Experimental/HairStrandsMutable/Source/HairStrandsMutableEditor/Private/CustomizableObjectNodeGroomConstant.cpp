@@ -36,6 +36,12 @@ FText UCustomizableObjectNodeGroomConstant::GetTooltipText() const
 	return LOCTEXT("Groom_Constant_Tooltip", "Imports a Groom");
 }
 
+void UCustomizableObjectNodeGroomConstant::PostLoad()
+{
+	Super::PostLoad();
+
+	CopyCompiledData();
+}
 
 void UCustomizableObjectNodeGroomConstant::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
